@@ -31,9 +31,8 @@ def loose (k : Nat) : Core.Expr := .call .lt [.col k, .lit .float64 (some (.floa
 def asked (a : Aging) (i k : Nat) : Core.Expr :=
   .ite (.call .le [.lit .date (some (.date firstDay)), .call (.lib (.time .dateOf)) [.col i]])
     (.ite (.call .le [.call (.lib (.time .dateOf)) [.col i], .lit .date (some (.date lastDay))])
-      (.ite (.call .le [.call (.lib (.time .datetimeOf)) [.call (.lib (.time (.trunc a.unit)))
-          [.safe (.lib (.time (.shift .microsecond))) [.call .now [], .lit .int64 (some (.int (slack - a.kept)))]]],
-          .call (.lib (.time .datetimeOf)) [.col i]])
+      (.ite (.call .lt [.call (.lib (.time .datetimeOf)) [.safe (.lib (.time (.shift .microsecond))) [.call .now [], .lit .int64 (some (.int (slack - a.kept)))]],
+          .call (.lib (.time (.trunc a.unit))) [.call (.lib (.time .datetimeOf)) [.col i]]])
         (.lit .bool (some (.bool true))) (loose k)) (loose (k + 1))) (loose (k + 2))
 
 /-- 意味: 行のそれぞれの後ろに、0 以上 1 未満の、決まっていない数を 1 つ加えたもの。 -/
@@ -110,19 +109,19 @@ theorem asked_true {a : Aging} (hu : [TimePart.hour, .day, .month, .year].contai
     rw [Int.mul_one]
     show (if Core.timestampMin ≤ m ∧ m ≤ Core.timestampMax then Except.ok (some (Datum.timestamp (w.env.now + (slack - a.kept) * 1))) else _) = _
     rw [ite_eq_left h3, Int.mul_one]
-  have htr : (Core.Expr.call (.lib (.time (.trunc a.unit))) [.safe (.lib (.time (.shift .microsecond))) [.call .now [], .lit .int64 (some (.int (slack - a.kept)))]]).eval
-      w.env o.full r.full = .pure (some (.timestamp (Core.truncMicros a.unit m))) := by
+  have hre : (Core.Expr.call (.lib (.time .datetimeOf)) [.safe (.lib (.time (.shift .microsecond))) [.call .now [], .lit .int64 (some (.int (slack - a.kept)))]]).eval
+      w.env o.full r.full = .pure (some (.datetime m)) := by
     rw [Core.Expr.eval, Core.Expr.evalList, Core.Expr.evalList, hsh]
-    refine call_pure (vs := [some (.timestamp m)]) (one_value (w := w) (t := .timestamp) (u := .timestamp) (by rcases hu with e | e | e | e <;> rw [e] <;> rfl)
-      (by rcases hu with e | e | e | e <;> rw [e] <;> rfl) ?_ (Core.hasType_some.2 h3))
+    refine call_pure (vs := [some (.timestamp m)]) (one_value (w := w) (t := .timestamp) (u := .datetime) rfl rfl ?_ (Core.hasType_some.2 h3))
     rintro _ ⟨⟩; rfl
-  have hst : (Core.Expr.call (.lib (.time .datetimeOf)) [.call (.lib (.time (.trunc a.unit)))
-      [.safe (.lib (.time (.shift .microsecond))) [.call .now [], .lit .int64 (some (.int (slack - a.kept)))]]]).eval w.env o.full r.full =
-      .pure (some (.datetime (Core.truncMicros a.unit m))) := by
-    rw [Core.Expr.eval, Core.Expr.evalList, Core.Expr.evalList, htr]
-    refine call_pure (vs := [some (.timestamp (Core.truncMicros a.unit m))]) (one_value (w := w) (t := .timestamp) (u := .datetime) rfl rfl ?_
-      (Core.hasType_some.2 (Core.TimeFn.trunc_range (by rcases hu with e | e | e | e <;> rw [e] <;> rfl) h3)))
-    rintro _ ⟨⟩; rfl
+  have hst : (Core.Expr.call (.lib (.time (.trunc a.unit))) [.call (.lib (.time .datetimeOf)) [.col i]]).eval w.env o.full r.full =
+      .pure (some (.datetime (Core.truncMicros a.unit t))) := by
+    rw [Core.Expr.eval, Core.Expr.evalList, Core.Expr.evalList, hmom]
+    refine call_pure (vs := [some (.datetime t)]) (one_value (w := w) (t := .datetime) (u := .datetime) (by rcases hu with e | e | e | e <;> rw [e] <;> rfl)
+      (by rcases hu with e | e | e | e <;> rw [e] <;> rfl) ?_ (Core.hasType_some.2 ?_))
+    · rintro _ ⟨⟩; rfl
+    · show Core.timestampMin ≤ t ∧ t ≤ Core.timestampMax
+      simp only [firstDay, lastDay, Core.dayMicros, Core.timestampMin, Core.timestampMax, Core.dateMin, Core.dateMax] at *; omega
   have c1 : (Core.Expr.call .le [.lit .date (some (.date firstDay)), .call (.lib (.time .dateOf)) [.col i]]).eval w.env o.full r.full = .pure (some (.bool true)) := by
     rw [Core.Expr.eval, Core.Expr.evalList, Core.Expr.evalList, Core.Expr.evalList, hday]
     refine call_pure (vs := [some (.date firstDay), some (.date (t / Core.dayMicros))]) ?_
@@ -133,13 +132,12 @@ theorem asked_true {a : Aging} (hu : [TimePart.hour, .day, .month, .year].contai
     refine call_pure (vs := [some (.date (t / Core.dayMicros)), some (.date lastDay)]) ?_
     show Except.ok (some (Datum.bool (decide (t / Core.dayMicros ≤ lastDay)))) = _
     rw [decide_eq_true (by simp only [Core.dayMicros] at *; omega)]
-  have c3 := call_pure (f := Core.Fn.le.app w.env) (vs := [some (.datetime (Core.truncMicros a.unit m)), some (.datetime t)]) (v := some (.bool true)) (by
-    show Except.ok (some (Datum.bool (decide (Core.truncMicros a.unit m ≤ t)))) = _
+  have c3 := call_pure (f := Core.Fn.lt.app w.env) (vs := [some (.datetime m), some (.datetime (Core.truncMicros a.unit t))]) (v := some (.bool true)) (by
+    show Except.ok (some (Datum.bool (decide (m < Core.truncMicros a.unit t)))) = _
     rw [decide_eq_true h4])
-  have c3 : (Core.Expr.call .le [.call (.lib (.time .datetimeOf)) [.call (.lib (.time (.trunc a.unit)))
-      [.safe (.lib (.time (.shift .microsecond))) [.call .now [], .lit .int64 (some (.int (slack - a.kept)))]]],
-      .call (.lib (.time .datetimeOf)) [.col i]]).eval w.env o.full r.full = .pure (some (.bool true)) := by
-    rw [Core.Expr.eval, Core.Expr.evalList, Core.Expr.evalList, Core.Expr.evalList, hst, hmom]
+  have c3 : (Core.Expr.call .lt [.call (.lib (.time .datetimeOf)) [.safe (.lib (.time (.shift .microsecond))) [.call .now [], .lit .int64 (some (.int (slack - a.kept)))]],
+      .call (.lib (.time (.trunc a.unit))) [.call (.lib (.time .datetimeOf)) [.col i]]]).eval w.env o.full r.full = .pure (some (.bool true)) := by
+    rw [Core.Expr.eval, Core.Expr.evalList, Core.Expr.evalList, Core.Expr.evalList, hre, hst]
     exact c3
   rw [asked, Core.Expr.eval, c1, Core.Expr.eval, c2, Core.Expr.eval, c3]
   rfl
@@ -241,15 +239,15 @@ end
 
 /-! ## Which rows stay -/
 
-/-- 題名: 日ごとの分割で期限が `n` 日なら、文を始めた日の `n - 1` 日前からの日の行は、消えていない
+/-- 題名: 日ごとの分割で期限が `n` 日なら、文を始めた日の `n - 2` 日前からの日の行は、消えていない
 
 変数:
 * `a` — 分割の期限。例: 日ごとの分割で 30 日
 * `n` — 期限の日数。例: 30
 * `c` — 文を始める時点
-* `d` — 分割の日。例: 文を始めた日の 29 日前 -/
+* `d` — 分割の日。例: 文を始めた日の 28 日前 -/
 theorem stays_day {a : Aging} {n : Nat} (hu : a.unit = .day) (hn : a.kept = n * 86400000000) (hn' : n ≤ 10000) {c : Clock} (hc : c.InService) {d : Int}
-    (h : c.today - n < d) (hd : d ≤ lastDay) : a.stays c.now (some (.date d)) = true := by
+    (h : c.today - n + 1 < d) (hd : d ≤ lastDay) : a.stays c.now (some (.date d)) = true := by
   simp only [Clock.InService, Core.serviceStart, Core.serviceEnd, Clock.today, Core.dayMicros] at hc h
   simp only [stays, moment, hu, hn, decide_eq_true_eq, Core.truncMicros, TimePart.isTime, Core.truncDate, slack, firstDay, lastDay, Core.dayMicros,
     Core.timestampMin, Core.timestampMax, Core.dateMin, Core.dateMax, Bool.false_eq_true, ↓reduceIte] at hd ⊢
@@ -262,7 +260,7 @@ theorem stays_day {a : Aging} {n : Nat} (hu : a.unit = .day) (hn : a.kept = n * 
 * `early` — 前の文を始める時点
 * `late` — 後の文を始める時点
 * `v` — 分割の列の値 -/
-theorem stays_before {a : Aging} (hu : [TimePart.hour, .day, .month, .year].contains a.unit = true) {early late : Clock} (hc : early.InService)
+theorem stays_before {a : Aging} {early late : Clock} (hc : early.InService)
     (hk : a.kept ≤ 60000000000000000) (h : early.now ≤ late.now) {v : Value} (hs : a.stays late.now v = true) : a.stays early.now v = true :=
-  a.stays_mono hu h (by simp only [Clock.InService, Core.serviceStart, slack, Core.dayMicros, Core.timestampMin, Core.dateMin] at *; omega) hs
+  a.stays_mono h (by simp only [Clock.InService, Core.serviceStart, slack, Core.dayMicros, Core.timestampMin, Core.dateMin] at *; omega) hs
 end Flowtract.GoogleSql.Tree.Aging

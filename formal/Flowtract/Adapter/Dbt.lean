@@ -954,7 +954,9 @@ def seedConfigFields : List Field :=
     { key := "persist_docs", cls := .noEffect, why := "writes descriptions to the table after the load" },
     { key := "labels", cls := .noEffect, why := "labels attached to the table" },
     { key := "labels_from_meta", cls := .noEffect, why := "labels attached to the table" },
-    { key := "resource_tags", cls := .noEffect, why := "tags attached to the table" },
+    { key := "resource_tags", cls := .premise [.null, .obj []]
+        "Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables."
+      why := "tags attached to the table" },
     { key := "reservation", cls := .noEffect, why := "the slots the job uses" },
     { key := "job_execution_timeout_seconds", cls := .noEffect
       why := "a load that takes longer fails; the fact to confirm is about the last load that succeeded" },

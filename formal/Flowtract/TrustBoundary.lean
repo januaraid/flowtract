@@ -392,8 +392,11 @@ External obligations (not established by Lean):
     inside it reads from the same table, and
     that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
     the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
-    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that BigQuery counts the age from the end of the partition in UTC is
-    taken from the documents. That an input table without the member `expires` has no such
+    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that no row goes before the declared time has
+    passed since the start of its partition in UTC is taken from the documents. They do not agree on more: the page on managing partitioned tables counts "from the partition
+    boundary in UTC", and its example is a day whose rows go after the day is over, while the flags of the command line tool add the time to "the partition's date". The model
+    takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where an operation makes the table anew
+    (`Translate.step_ages`), because the documents do not say whether the new table takes the default of its dataset. That an input table without the member `expires` has no such
     setting is an outside confirmation;
   - the tables of keys: that every setting is in the right class with a true reason
     (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a
@@ -853,7 +856,10 @@ formal model. What it rests on and does not establish:
   else writes a table between the nodes.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
-  and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`). Where an operation of the closure writes the table,
+  and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).
+  A statement that names one table at two points in time, the present included, is none that BigQuery runs: "a single query statement cannot refer to a single table at more than one point
+  in time" (the section FOR SYSTEM_TIME AS OF of the query syntax). The documents do not say this of a table that is reached through a view, so such a statement is refused
+  (`Translate.step_moments`). Where an operation of the closure writes the table,
   nothing relates the rows of the version to those the operation finds or leaves.
   An outside premise: the moment can be computed and lies inside the time travel window, and what is read was a table then, no view, with these columns
   (`Translate.versionPremise`). Trusted, from the documentation: that one statement reads a table at one point in time only (BigQuery refuses others), that a text without a time zone is a time of America/Los_Angeles

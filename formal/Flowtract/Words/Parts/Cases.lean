@@ -67,9 +67,9 @@ reading_phrase pcReading (moved : List String) (q : Rel) (s : Tree.Stmt) :
 reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : String) :
     "実行の種類ごとの、ノード{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
   := Translate.deskOf ds rs cs e ts n
-reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
-    "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、論理ビューかマテリアライズドビューを読んだ時点のテーブルとして扱うか：{snap}）"
-  note "1 つの問い合わせのノードでは、コンパイル済み SQL への答え。ほかのノードでは、実行の種類ごとに送るジョブの、文ごとの答え。全件更新の処理は、宣言が許すときに限りある。自分のテーブルの前の内容を持ち越す操作では、テーブルが無いときも在るときも、同じ文。" := Translate.Origin snap desk ts moved n sql s
+reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ages ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
+    "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、期限つきの宣言：{ages}、増分更新で内容の変わったノード：{moved}、論理ビューかマテリアライズドビューを読んだ時点のテーブルとして扱うか：{snap}）"
+  note "1 つの問い合わせのノードでは、コンパイル済み SQL への答え。ほかのノードでは、実行の種類ごとに送るジョブの、文ごとの答え。全件更新の処理は、宣言が許すときに限りある。自分のテーブルの前の内容を持ち越す操作では、テーブルが無いときも在るときも、同じ文。" := Translate.Origin snap desk ages ts moved n sql s
 reading_phrase pcCaseDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) (p : String → Core.Branch) :
     "ノードごとの場合が{p}のときに、{d}の SQL の文から見える、解析木の宣言（プロジェクトの契約：{cs}）"
   note "外部の入力テーブルと、実行の前からあるノードのテーブルを読める。契約は、閉包が使うものだけ。" := d.caseDecls cs p

@@ -84,9 +84,26 @@ reading_phrase pcLeftTables (n : String) (s : Tree.Stage) : "ノード{n}の処�
 reading_phrase pcScopeFading (s : Tree.Scope) : "{s}までの文が分割の期限を設定したテーブルと、その写し" note "どの行も、いつ消えてもよいものとして扱う。" := s.fading
 reading_phrase pcFadingExpiry (fs : List String) (t : String) (e : Schema.Expiry) : "テーブル{t}の期限（文が分割の期限を設定した{fs}にあれば、どの行も消えうるもの、ほかは{e}）" := Translate.fadingExpiry fs t e
 reading_phrase pcFadingNode (fs : List String) (n : Adapter.RawNode) : "{n}のテーブルが{fs}にあれば、どの行も消えうる期限を持つとしたもの" := Translate.fadingNode fs n
-reading_phrase pcOperationCommands (n : Adapter.RawNode) (ts : List Schema.Table) (fs : List String) (cs : List Tree.Command) :
-    "操作{n}の文の並び{cs}に、依存先{ts}のうち期限のあるものと、文が分割の期限を設定した{fs}の、消えうる行が欠けていてもよいことを書き加えたもの"
-  note "どちらも無ければ、同じ並び。" := Translate.operationCommands n ts fs cs
+reading_phrase pcOperationCommands (ages : List Schema.Table) (n : Adapter.RawNode) (ts : List Schema.Table) (fs : List String) (cs : List Tree.Command) :
+    "操作{n}の文の並び{cs}に、依存先{ts}のうち期限のあるものと、文が分割の期限を設定した{fs}と、期限つきの宣言{ages}のうち文が作るものの、消えうる行が欠けていてもよいことを書き加えたもの"
+  note "どれも無ければ、同じ並び。" := Translate.operationCommands ages n ts fs cs
+reading_phrase pcInputAges (i : Translate.StepInput) : "{i}のスキーマの宣言のうち、行が期限で消えるもの" := i.ages
+reading_phrase pcAgesOf (ts : List Schema.Table) : "宣言{ts}のうち、行が期限で消えるもの" := Translate.agesOf ts
+reading_phrase pcDeclaredExpiry (ages : List Schema.Table) (t : String) : "期限つきの宣言{ages}が言う、テーブル{t}の期限"
+  note "当たる宣言がワイルドカードテーブルのものか、2 つ以上あれば、どの行も消えうる。無ければ、消えない。" := Translate.declaredExpiry ages t
+reading_phrase pcCopiedAges (ages : List Schema.Table) (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になったテーブルのうち、期限つきの宣言{ages}が当たるもの" := Translate.copiedAges ages s
+reading_phrase pcAged (ages : List Schema.Table) (t : Schema.Table) : "入力テーブル{t}に、期限つきの宣言{ages}のうち、同じ行を含みうるほかの宣言の期限も及ぼしたもの" := Translate.aged ages t
+reading_phrase pcAging (i : Translate.StepInput) (ts : List Schema.Table) : "{i}の期限つきの宣言が当たるテーブルが{ts}にあれば、その期限か、どの行も消えうるという期限を持つ"
+  note "同じ名前のテーブルと、ワイルドカードテーブルの名前で、含むか含まれるテーブルについて言う。" := Translate.Aging i ts
+reading_phrase pcInherited (ts : List Schema.Table) (t : Schema.Table) : "作り直したテーブル{t}に、{ts}にある同じ名前のテーブルの期限を持たせたもの" := Translate.inherited ts t
+reading_phrase pcKeeping (ts : List Schema.Table) (t : Schema.Table) : "{ts}に、同じ名前のテーブルがあって、入力テーブル{t}の期限か、どの行も消えうるという期限を持つ" := Translate.Keeping ts t
+
+/-! ## One table at more than one point in time -/
+
+reading_phrase pcHeldBy (names : List String) (n : String) : "内容の名前{n}の、もとのテーブルの名前（{names}のうち、処理の後の内容の名前がこれであるものか、過去の版の印を除いた名前）" := Translate.heldBy names n
+reading_phrase pcViewsAfter (vs : Core.Views) (es : Core.Stages) : "{vs}と、処理の並び{es}が作るビューとの、開いた定義" := Translate.viewsAfter vs es
+reading_phrase pcMomentsOf (names : List String) (vs : Core.Views) (q : Rel) : "問い合わせ{q}が、ビュー{vs}を通して 2 つ以上の時点で読むテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsOf names vs q
+reading_phrase pcMomentsIn (names : List String) (vs : Core.Views) (es : Core.Stages) : "処理の並び{es}のうち、ビュー（{vs}から始める）を通して、同じテーブルを 2 つ以上の時点で読む最初のノードと、そのテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsIn names vs es
 
 reading_phrase pcLastingPlan (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (ts : List Schema.Table) (n : Adapter.RawNode) (s : Tree.Names) (texts : List String) :
     "ビュー{n}の送るジョブ{texts}を、どのテーブルにも期限が無いものとして読んだ、問い合わせの計画か、まだ要る要求（読めなければ止まる理由、識別値の計算：{sha}、読み取りの材料：{desk}、宣言：{D}、依存先のテーブル：{ts}、前もって分かっている名前：{s}）" := Translate.lastingPlan sha desk D ts n s texts
@@ -129,7 +146,7 @@ reading_phrase pcNodeTable (n : Adapter.RawNode) (cs : List (String × SqlType))
 reading_noun expiryNoun : "期限で消えうる行" := Schema.Expiry
 reading_phrase expiryNever : "どの行も消えない" := Schema.Expiry.never
 reading_phrase expiryAnyRow : "どの行も消えうる" := Schema.Expiry.anyRow
-reading_phrase expiryPartitions (c : String) (u : Schema.PartitionUnit) (n : Nat) : "列{c}を{u}で区切った分割の行が、分割の終わりから{n}ミリ秒を過ぎると消えうる" := Schema.Expiry.partitions c u n
+reading_phrase expiryPartitions (c : String) (u : Schema.PartitionUnit) (n : Nat) : "列{c}を{u}で区切った分割の行が、分割の始まりから{n}ミリ秒を過ぎると消えうる" := Schema.Expiry.partitions c u n
 reading_phrase expiryLoses (e : Schema.Expiry) : "{e}のうちに、消えうる行があるかどうか" := e.loses
 reading_phrase expiryDaysMs (s : String) : "書かれた日数{s}をミリ秒にしたもの（読めなければ値なし）" := Schema.daysMs? s
 reading_phrase expiryOfDays (p : Option (String × Schema.PartitionUnit)) (d : Option String) : "分割{p}と、書かれた日数{d}から、消えうる行"
@@ -158,14 +175,14 @@ reading_names Flowtract.Translate.Script.commands_same : "w" => "スクリプト
 reading_names Flowtract.Translate.losing_same : "n" => "ノード", "tables" => "依存先テーブル", "s" => "問い合わせ文"
 reading_names Flowtract.GoogleSql.Tree.Target.lose_some : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "f" => "消えうる行の規則", "t" => "期限付きテーブル", "ts" => "文の前の行", "ks" => "残る行", "kept" => "残る行の値", "rows" => "文の後の行"
 
-reading_noun agRule : "分割と期限" note "テーブルを分ける列と、分ける単位と、分割の終わりから消えうるようになるまでの長さ。" := Tree.Aging
+reading_noun agRule : "分割と期限" note "テーブルを分ける列と、分ける単位と、分割の始まりから消えうるようになるまでの長さ。" := Tree.Aging
 reading_phrase agAt (a : Tree.Aging) : "{a}の、分割の列の位置（先頭が 0）" := a.at
 reading_phrase agName (a : Tree.Aging) : "{a}の、分割の列の名前" := a.name
 reading_phrase agType (a : Tree.Aging) : "{a}の、分割の列の型" := a.type
 reading_phrase agUnit (a : Tree.Aging) : "{a}の、分ける単位" := a.unit
 reading_phrase agKept (a : Tree.Aging) : "{a}の、期限の長さ（マイクロ秒）" := a.kept
 reading_phrase agStays (a : Tree.Aging) (now : Int) (v : Value) : "時点{now}に始まる文が読むときに、分割の列の値が{v}の行が、{a}で消えているはずのないかどうか"
-  note "分割の終わりに期限を足した時点が、文の始まりの 24 時間後より後のとき。NULL の分割と、日付で分けられない範囲の分割は、消えうるとする。" := a.stays now v
+  note "分割の始まりに期限を足した時点が、文の始まりの 24 時間後より後のとき。NULL の分割と、日付で分けられない範囲の分割は、消えうるとする。" := a.stays now v
 reading_phrase agFits (a : Tree.Aging) : "{a}で、消えうる行を決められるかどうか" note "列が DATE、DATETIME、TIMESTAMP で、単位が時、日、月、年のとき。" := a.fits
 reading_phrase agFree (D : Tree.Decls) : "{D}が、期限の判定に使う組み込み関数の名前に、外部処理を宣言していない" := Tree.Aging.Free D
 reading_phrase agTimed (v : Value) : "{v}が、DATE、DATETIME、TIMESTAMP のどれかの値である" := Tree.Aging.Timed v
@@ -194,6 +211,8 @@ reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List 
 /-! ## Names of variables -/
 
 reading_names Flowtract.Translate.step_metadata_once : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "t" => "情報の入力テーブル", "n" => "一つ目のノード", "m" => "もう一つのノード"
+reading_names Flowtract.Translate.step_ages : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "メッセージの型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "snap" => "読んだ結果の写し取り", "tables" => "依存先テーブル", "moved" => "更新されたノードの一覧", "t" => "依存先テーブルの一つ"
+reading_names Flowtract.Translate.step_moments : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "pre" => "前の処理の並び", "post" => "後の処理の並び", "x" => "ノードの処理", "q" => "文の問い合わせ", "a" => "過去の版の名前", "b" => "内容の名前"
 reading_names Flowtract.Translate.step_versions : "sha" => "ハッシュ関数", "format" => "出力の形式", "toFile" => "ファイル出力の指定", "v" => "過去の版の名前"
 reading_names Flowtract.GoogleSql.Tree.current_version : "n" => "テーブルの名前", "e" => "時点の式"
 reading_names Flowtract.GoogleSql.Tree.read_times : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "時点の定数", "t" => "定数の書かれ方"
