@@ -459,13 +459,13 @@ contracts, so nothing has to be said about it, unless the author's premise speak
 theorem Witness.of_input (hD : D.Sound) (hs : sizes nodes target = []) (db : Database) (hf : D.Fits db)
     (hr : Required required db) (ha : ∀ E : RunWorld, E.Conforms D.contracts → assume E db) :
     Witness D required nodes target assume :=
-  let ⟨E, _, _, hE⟩ := hD.exists_world (fun _ => .ofDay 0 (by decide)) .plain
+  let ⟨E, _, _, hE⟩ := hD.exists_world (fun _ => .sample) .plain
   ⟨E, db, fun _ => {}, hE, hf, hr, ha E hE, by simp [hs]⟩
 
 /-- The witness of empty tables, if the author's premise allows them and `calm` is computed. -/
 theorem Witness.of_empty (hD : D.Sound) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true)
     (ha : ∀ E : RunWorld, E.Conforms D.contracts → assume E (emptyInputs D)) : Witness D required nodes target assume :=
-  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together ⟨.ofDay 0 (by decide), .plain⟩ hD.distinct hD.realizable hc
+  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together ⟨.sample, .plain⟩ hD.distinct hD.realizable hc
   ⟨E, emptyInputs D, fun _ => {}, hE, hf, hq required, ha E hE, hs _⟩
 
 end

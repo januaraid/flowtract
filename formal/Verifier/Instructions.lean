@@ -216,7 +216,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "",
      "* `world`: the answers of external processing satisfy the contracts of the functions the SQL calls;",
      "* `input` (`Admissible`): every declared input table exists, holds only rows its declared schema permits (`InputRow`), and every assumption of the list holds;",
-     "* `sizes`: the numbers of rows and the lengths this SQL measures fit INT64 (only for a query that measures one).",
+     "* `sizes`: the numbers of rows and the lengths this SQL measures fit INT64 (only for a query that measures one);",
+     "* `clock`: every statement of the list `clocks` of the model, that is, every one that uses the current date or time, begins from 2000-01-01 on and before 2100-01-01 (UTC) (`Clock.InService`). With it, `Clock.InService.today`, `.sub`, `.add` and `.dateAt` give that a date or a time near the current one is in the range of its type. It says nothing about dates and times in the input tables.",
      "",
      "The goals (`Flowtract.Verify`):",
      "",
@@ -231,7 +232,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
        "* `Program.satGoal` asks for one run in a case in which every table that keeps its content exists. For `Program.satShown … .filled` those tables have rows as well."]) ++
      ["",
      "The exact definitions are in \"Definitions of the formal package\" below; they are authoritative, this summary is not."]
-  let printed := Library.items.filter fun it => !it.isFunction && !(i.plain && it.isState)
+  let printed := Library.items.filter fun it => !it.isFunction && !(i.plain && it.isState) && !(i.model.clocks.isEmpty && it.isClock)
   -- what is not printed, by the modules it stands in
   let functionModules := ((Library.items.filter (·.isFunction)).map (·.modul)).eraseDups
   let shownItems (group : String) : List String :=
@@ -441,7 +442,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "",
       "* `inputs`: for every declared input table its rows. A row holds exactly the columns of the value model, in declared order;",
       "* `answers`: what the run gets from external processing, one item per call the run makes (node, place in its query, function, constant arguments, rows, and the result or `none` for a failure). Leave it out when the SQL calls nothing external. **Every answer is an assumption about the outside that the contract permits; the real function need not behave so**, and the report says it;",
-      "* `days`: the day of the run per node (days since 1970-01-01), only for a query that reads the date or the time; `times`: the same as microseconds since 1970-01-01 00:00:00 UTC, when the beginning of the day (UTC) is not the moment wanted;",
+      "* `days`: the day of the run per node (days since 1970-01-01), only for a query that reads the date or the time; `times`: the same as microseconds since 1970-01-01 00:00:00 UTC, when the beginning of the day (UTC) is not the moment wanted. The moment has to be from 2000-01-01 on and before 2100-01-01 (UTC), as in the goals;",
       "* `builtins`: values of functions of which Flowtract knows only some facts (`UPPER` beyond ASCII, for example), one item per function and arguments, `⟨<function as the model writes it>, [<arguments>], .ok <value>⟩`. They have to fit the known facts; that the real function gives them is an assumption, and the report says it;",
       "* `shown`: what the run shows, `.success <rows of the target>` or `.failure <kind of error>` (`.overflow`, `.divByZero`, …);",
       "* `cause` (optional, for a failure): `some ⟨\"<node>\", ⟨<path to the operator>, <expression>, <place inside the expression>, <row>, <kind of error>⟩⟩`, the place of the error. The path goes from the root of the plan to the operator (which input, counted from 0); the expression is `some <number>`, or `none` when the operator itself fails (a SUM, an external call); the place inside the expression goes from the whole expression to the call that fails (which operand, counted from 0; `[]` is the whole expression). It is then confirmed with the rest, as one cause and not as the only one, and the report names the function. Data for a proposition of the kind `post` state none;",

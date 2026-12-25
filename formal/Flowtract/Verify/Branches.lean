@@ -38,7 +38,7 @@ theorem satShown_empty {m : Model} {all : List GoogleSql.Core.Contract} {as : Li
     (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true)
     (ha : ∀ a ∈ as, ∀ db : Database, (∀ n t, db n = some t → t = []) → a.pred db) (hn : m.absent = [] := by rfl) : satShown m all as .empty := by
-  obtain ⟨E, -, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.ofDay 0 (by decide), .plain⟩ hd hc h
+  obtain ⟨E, hv, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.sample, .plain⟩ hd hc h
   have he : NoRows m (Closure.emptyInputs (m.decls all)) := by
     intro t ht
     have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩
@@ -49,6 +49,6 @@ theorem satShown_empty {m : Model} {all : List GoogleSql.Core.Contract} {as : Li
     · split at ht <;> cases ht
       rfl
     · cases ht
-  exact ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, hp⟩, by simp [hn], hs _⟩, he⟩
+  exact ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, hp⟩, by simp [hn], hs _, sample_env hv⟩, he⟩
 
 end Flowtract.Verify

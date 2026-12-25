@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.ClockUse
 import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
@@ -566,6 +567,9 @@ theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMa
 def premises (d : Delivered) : List (SizeKind × List String) :=
   d.sizes.map fun k => (k,
     if d.onlyViews then [d.target] else ((measured [] d.stages).filter (·.2.contains k)).map (·.1))
+
+/-- 意味: 現在の日付か時刻を使う文を持つノード。1 つも無ければ、実行の時点についての前提は生成しない。 -/
+def clockNodes (d : Delivered) : List String := ((d.stages.clocked d.target).map (·.1)).eraseDups
 
 /-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
 

@@ -2,6 +2,8 @@ import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Translate.Sends
+import Flowtract.Verify.ModelConditions
+import Flowtract.Assess.Rests
 
 /-!
 # Words for a whole pipeline of statements (`Tree.Script.Runs`, `Translate.Sends`)
@@ -51,5 +53,32 @@ reading_phrase incrMadeAs (n : String) (own : Tree.ScopeTable) (c : List Tree.No
 
 reading_names Flowtract.Translate.step_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧",
   "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の実行前のテーブル", "ws" => "各ノードの実行内容", "ds" => "型の表", "t" => "結果のテーブル"
+
+/-! ## The moment of the run -/
+
+reading_phrase clockInService (c : Clock) : "{c}は、UTC で 2000-01-01 以後、2100-01-01 より前である" := c.InService
+reading_noun clockSample : "2000-01-01 00:00:00（UTC）" := Clock.sample
+reading_noun clockServiceStart : "2000-01-01 00:00:00 UTC のマイクロ秒での値" := Core.serviceStart
+reading_noun clockServiceEnd : "2100-01-01 00:00:00 UTC のマイクロ秒での値" := Core.serviceEnd
+reading_phrase clockReads (ns : Closure) (t : String) : "ノード{ns}から対象{t}を作るどれかの計画が、現在の日付か時刻を使うかどうか" := Core.Closure.readsClock ns t
+reading_phrase clockClocked (es : Core.Stages) (t : String) : "対象{t}のための{es}の文のうち、現在の日付か時刻を使うもの（属するノードと、文の名前の組の一覧）"
+  note "どの場合の文も数える。ビューの中の文は、それを読むノードのものになる。" := es.clocked t
+reading_phrase clockModelClocks (m : Verify.Model) : "{m}の文のうち、現在の日付か時刻を使うものの名前の一覧" := m.clocks
+reading_phrase clockProgramClocks (P : Verify.Program) : "{P}の文のうち、現在の日付か時刻を使うものの名前の一覧" note "どの場合の文も含む。" := P.clocks
+reading_phrase clockFits (m : Verify.Model) (E : RunWorld) : "世界{E}で、現在の日付か時刻を使う{m}のどの文も、2000-01-01 以後、2100-01-01 より前（UTC）に始まる"
+  note "そのような文が無ければ、何も求めない。入力データの中の日付や時刻については、何も述べない。" := m.ClockFits E
+reading_phrase clockPremiseOf (P : Verify.Program) : "現在の日付か時刻を使う{P}のどの文も、2000-01-01 以後、2100-01-01 より前（UTC）に始まるという前提"
+  note "入力データの中の日付や時刻については、何も述べない。" := P.clockPremise
+reading_phrase clockRefOf (P : Verify.Program) : "{P}についての、実行の時点の前提を指す参照" := P.clockRef
+reading_phrase clockAlone (m : Verify.Model) : "{m}は、場合の無いパイプラインの全体を表す"
+  note "実行の前に無いテーブルが無く、時点の一覧が、文から計算したものであること。" := m.Alone
+reading_phrase clockNodesOf (d : Translate.Delivered) : "{d}のノードのうち、現在の日付か時刻を使う文を持つもの" := d.clockNodes
+reading_noun clockStatementText : "実行の時点についての前提の文" := Translate.clockStatement
+reading_phrase clockGenerated (d : Translate.Delivered) : "{d}のために Flowtract が生成した、実行環境についての前提の一覧" note "容量についてのものと、実行の時点についてのもの。"
+  := Verify.generatedPremises d
+reading_phrase clockPrinted (ns : List String) : "ノード{ns}のための、実行の時点についての前提" := Verify.PrintedPremise.clock ns
+reading_noun clockTopic : "現在の日付と時刻についての確認事項" := Verify.ModelConditions.Topic.currentTime
+reading_phrase clockMark : "実行の時点についての前提に頼ることを示す印" := Assess.Mark.clock
+reading_phrase clockRests (r : Assess.Rests) : "{r}のうち、現在の日付や時刻を使うノードの一覧" := r.clock
 
 end Flowtract.Words

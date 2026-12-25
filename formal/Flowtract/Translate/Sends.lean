@@ -61,17 +61,14 @@ theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → Go
     Helpers (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) := by
   refine GoogleSql.Tree.helpers_meaning fun e he hm => ?_
   have he : e ∈ externs cs := he
-  have : ∃ s, e.name = "GoogleSQL:" ++ s := by
-    simp only [GoogleSql.Tree.helperNames, List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with h | h | h | h | h | h
-    · exact ⟨"row_number", h⟩
-    · exact ⟨"$is_null", h⟩
-    · exact ⟨"$greater", h⟩
-    · exact ⟨"length", h⟩
-    · exact ⟨"if", h⟩
-    · exact ⟨"$case_with_value", h⟩
-  obtain ⟨s, hs⟩ := this
-  exact externs_not_builtin cs e he s hs
+  simp only [GoogleSql.Tree.helperNames, List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with h | h | h | h | h | h
+  · exact absurd (externs_not_builtin cs e he "row_number" h).2 (by rw [h]; decide +kernel)
+  · exact absurd (externs_not_builtin cs e he "$is_null" h).2 (by rw [h]; decide +kernel)
+  · exact absurd (externs_not_builtin cs e he "$greater" h).2 (by rw [h]; decide +kernel)
+  · exact absurd (externs_not_builtin cs e he "length" h).2 (by rw [h]; decide +kernel)
+  · exact absurd (externs_not_builtin cs e he "if" h).2 (by rw [h]; decide +kernel)
+  · exact absurd (externs_not_builtin cs e he "$case_with_value" h).2 (by rw [h]; decide +kernel)
 
 theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
 

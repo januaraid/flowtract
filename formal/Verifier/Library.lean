@@ -30,12 +30,12 @@ with, and are part of the executable:
   declarations by line. A theorem is never followed into its proof.
 * **Lemmas** (`group = "lemma"`): every theorem and definition of the module
   `Flowtract.GoogleSql.Core.Lemmas` (supporting lemmas about the evaluation of SQL, written for
-  authors of proofs), then the fixed lists `goalLemmas` and `stateLemmas`, the latter for tables that keep their content. A theorem is shown by its
+  authors of proofs), then the fixed lists `goalLemmas`, `stateLemmas` for tables that keep their content and `clockLemmas` for the current date and time. A theorem is shown by its
   documentation comment and its statement as Lean prints it from the checked type (with
   the namespaces `Flowtract`, `Flowtract.Verify` and `Flowtract.GoogleSql.Core` open) — not as
   written, and never with a part of its proof.
 
-The instruction text prints less than these lists where a reader does not need it (`Item.isFunction`, `Item.isState`); the
+The instruction text prints less than these lists where a reader does not need it (`Item.isFunction`, `Item.isState`, `Item.isClock`); the
 machine-readable work package has all of them.
 
 The selection is for the reader; it is not a definition of what a proof may use (a proof
@@ -116,6 +116,14 @@ def stateLemmas : List Name :=
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows]
 
+open Flowtract.GoogleSql.Core in
+/-- The lemmas about the current date and time, shown where a statement uses them. -/
+def clockLemmas : List Name :=
+  [``Clock.InService.today, ``Clock.InService.near, ``Clock.InService.sub, ``Clock.InService.add, ``Clock.InService.dateAt]
+
+/-- Said of statements that use the current date or time only. -/
+def Item.isClock (x : Item) : Bool := clockLemmas.any (·.toString == x.name)
+
 /-- Said of tables that keep their content only. -/
 def Item.isState (x : Item) : Bool :=
   x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." || x.modul == "Flowtract.Verify.Branches" || stateLemmas.any (·.toString == x.name)
@@ -183,8 +191,8 @@ def collect (roots : List Name) (withLemmas : Bool) : TermElabM (List Item) := d
   let mut lemmas : Array (Name × Nat) := #[]
   for n in env.header.moduleData[lemmasIdx]!.constNames do
     if let some (_, a, _) ← written n then lemmas := lemmas.push (n, a)
-  let lemmaNames := if withLemmas then (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas ++ stateLemmas else []
-  for n in goalLemmas ++ stateLemmas do
+  let lemmaNames := if withLemmas then (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas ++ stateLemmas ++ clockLemmas else []
+  for n in goalLemmas ++ stateLemmas ++ clockLemmas do
     unless env.contains n do throwError "library: no declaration {n}"
   for n in roots do
     unless env.contains n do throwError "library: no declaration {n}"
@@ -249,6 +257,7 @@ elab "library_items%" : term => do return toExpr (← collect goalRoots true)
 open Lean Elab Term Meta in
 elab "author_items%" : term => do return toExpr (← collect authorRoots false)
 
+set_option maxRecDepth 16000 in
 /-- **The declarations of the formal package a work package shows.** -/
 def items : List Item := library_items%
 

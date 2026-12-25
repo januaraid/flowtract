@@ -82,6 +82,10 @@ External obligations (not established by Lean):
                            them (`Verify.PrintedPremise.environment`, the hypothesis `GoogleSql.Core.Closure.SizeFits` of a goal).
                            Flowtract adds these premises itself, only for operations the closure uses, and
                            lists them. It adds none about the values of the data.
+* Moment of the run      : that every statement that uses the current date or time begins from 2000-01-01 on and
+                           before 2100-01-01 UTC (`Verify.PrintedPremise.clock`, the hypothesis `Verify.Model.ClockFits` of a goal). Added by
+                           Flowtract, one rule for the whole product, only where the closure has such a statement, and listed. It says
+                           nothing about dates and times in the input.
 * `CheckersSound` (Verification): soundness of every trusted checker the verification
                            re-run.
 * Reader faithfulness: `Checkers.graph`, `catalog` and `config` read the official CLI

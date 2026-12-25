@@ -399,10 +399,11 @@ theorem run_proof : Shop.Goals.normalExecution := by
 
 **`+` や合計は、桁あふれで失敗しうる。** 実行時エラーがありうるなら、SQL の側で処理するか、起こらないことを上流の SQL から証明するか、
 それを除く入力の性質を、前提として Lean に明示する（前提は、外部で確かめるものとして報告される）。偽の目標を、こじつけて証明しない。
-COUNT の結果が INT64 に収まることのように、実行環境の容量から来る前提だけは、Flowtract が必要なときに加え、目標と報告に示す。
+COUNT の結果が INT64 に収まることのように、実行環境から来る前提（容量と、次に述べる実行の時点）だけは、Flowtract が必要なときに加え、目標と報告に示す。
 
-**今の日付と時刻は、1 年から 9999 年までのどれでもありうるものとして扱う（モデルの限界）。** `DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)` や `CURRENT_DATE('Asia/Tokyo')` は、その範囲の端の近くで失敗しうるので、
-そのままでは正常実行を証明できない。そうした日を書いた反例は、モデルの上で確認されるが、現在の時刻で動く BigQuery では起こらない。前提では除けないので、SQL の側で `SAFE.` の形か `IF` を使う（書き方は docs/translate-guide.md の 5 章「今の日付と時刻について」）。
+**今の日付と時刻を使う文は、2000-01-01 以後、2100-01-01 より前（UTC）に始まるものとする。** Flowtract がこの前提を加え、目標（`Runs` の `clock`）と報告に示す。
+`DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)` や `CURRENT_DATE('Asia/Tokyo')` が失敗しないことは、補題 `Clock.InService.today`・`.sub`・`.add`・`.dateAt` で示せる。
+反例に書く時刻も、この範囲になければならない。データの中の日付や時刻については、何も仮定しない（docs/translate-guide.md の 5 章「今の日付と時刻について」）。
 
 **WHERE の条件は、SELECT の式の実行時エラーを、モデルの上では除かない（モデルの限界）。** 形式意味論は、条件と SELECT の式の
 評価の順序を仮定せず、**WHERE が落とす行の上でも、SELECT の式の失敗を許す**。たとえば `SELECT x + 1 FROM t WHERE x < 100` は、
@@ -662,7 +663,7 @@ ON FALSE の MERGE になるのは、パーティションを入れ替える `in
 `insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。
 
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
-増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、モデルの中で失敗しうるので、このままでは正常実行を証明できない。`SAFE.TIMESTAMP_SUB(…)` と書く（理由は translate-guide.md の「今の日付と時刻について」）。
+増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
 
 `Merge.upsert` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
 キーの列の型は、`=` が値の一致と同じ意味になるもの（`Value.plain`）に限る。FLOAT64 のキーには使えない。

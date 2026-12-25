@@ -283,6 +283,10 @@ def sizeStatement : SizeKind → String
   | .rowNumber => "Every number that ROW_NUMBER gives in this run is within INT64."
   | .length => "Every length of a string or an array that this run measures or builds is within INT64."
 
+/-- 意味: Flowtract が生成する、実行の時点についての前提の文。 -/
+def clockStatement : String :=
+  "Every statement of this run that uses the current date or time begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC)."
+
 /-- 意味: 行ごとの表関数の契約について、外部で確認することを述べる文。結果の列の順序、入力の列の写し、1 行あたりの行数。 -/
 def rowwiseStatement (p : Option GoogleSql.Core.Placement) : String :=
   " It is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns of the contract, " ++
@@ -361,8 +365,9 @@ def Delivered.toJson (d : Delivered) : Json :=
     ("states", .arr (d.states.map sourceJson)),
     ("contracts", .arr (d.contracts.map (·.toJson))),
     ("unusedContracts", .arr (d.unusedContracts.map (·.toJson))),
-    ("generatedPremises", .arr (d.premises.map fun p =>
-      .obj [("kind", .str (sizeName p.1)), ("nodes", strs p.2), ("text", .str (sizeStatement p.1))])),
+    ("generatedPremises", .arr <| (d.premises.map fun p =>
+      .obj [("kind", .str (sizeName p.1)), ("nodes", strs p.2), ("text", .str (sizeStatement p.1))]) ++
+      if d.clockNodes.isEmpty then [] else [.obj [("kind", .str "currentTime"), ("nodes", strs d.clockNodes), ("text", .str clockStatement)]]),
     ("ordering", .arr (d.ordering.map fun o => .obj [("node", .str o.node), ("assertion", .str o.assertion)])),
     ("identity", .obj
       [("analyzer", .obj

@@ -650,6 +650,35 @@ theorem sizes_closure : ∀ (es : Stages) (vs : Views), ∀ k ∈ Closure.sizes.
       · exact .inl (.inr hy)
       · exact .inr (by simpa [hs] using hy)
 
+/-- With a node that keeps its content, every case has a node that is no view. -/
+theorem closure_not_views {D : Decls} {es : Stages} (h : WellTyped D es) (he : es.states ≠ []) : (es.closure p).all (·.2.isView) = false := by
+  obtain ⟨⟨n, u⟩, hu⟩ := List.exists_mem_of_ne_nil _ he
+  have hw := h.closure p
+  have hm := mem_states.1 hu
+  have : u.segment (p n) ≠ [] := by
+    obtain ⟨pre, post, he⟩ := List.append_of_mem hm
+    have : ∀ {pre : Stages} {D vs}, typed D vs (pre ++ (n, .update u) :: post) = true → ∃ D₁ D₂ D₃ vs,
+        u.create.ok D₁ vs [(after n, u.cols)] = true ∧ u.update.ok D₂ vs [(after n, u.cols)] = true ∧
+          (u.refresh.all fun s => s.ok D₃ vs [(after n, u.cols)]) = true := by
+      intro pre
+      induction pre with
+      | nil =>
+        intro D vs ht
+        simp only [List.nil_append, typed, Bool.and_eq_true] at ht
+        exact ⟨_, _, _, _, ht.1.1.1, ht.1.1.2, ht.1.2⟩
+      | cons x pre ih =>
+        obtain ⟨m, x⟩ := x
+        intro D vs ht
+        cases x <;> simp only [List.cons_append, typed, Bool.and_eq_true] at ht <;> exact ih ht.2
+    obtain ⟨_, _, _, _, h1, h2, h3⟩ := this (he ▸ h.types)
+    intro hn
+    rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs, e⟩
+    · rw [← e, hn] at h1; simp [Segment.ok] at h1
+    · rw [← e, hn] at h2; simp [Segment.ok] at h2
+    · rw [hs, ← e, hn] at h3; simp [Segment.ok] at h3
+  obtain ⟨y, hy⟩ := List.exists_mem_of_ne_nil _ this
+  refine List.all_eq_false.2 ⟨(y.1, y.2.node), List.mem_flatMap.2 ⟨_, hm, List.mem_map.2 ⟨y, hy, rfl⟩⟩, by simp [Made.node, Node.isView]⟩
+
 /-- 題名: どの場合に測られる大きさの種類も、全体の一覧に載る -/
 theorem sizes_all {D : Decls} {es : Stages} (h : WellTyped D es) (t t' : String) (ht : es.states = [] → t = t') :
     ∀ k ∈ Closure.sizes (es.closure p) t, k ∈ es.sizes t' := by
@@ -658,33 +687,7 @@ theorem sizes_all {D : Decls} {es : Stages} (h : WellTyped D es) (t t' : String)
   split
   · rename_i he; rw [closure_const he _ p, ← ht he]; exact hk
   · rename_i he
-    obtain ⟨⟨n, u⟩, hu⟩ := List.exists_mem_of_ne_nil _ he
-    have hv : (es.closure p).all (·.2.isView) = false := by
-      have hw := h.closure p
-      have hm := mem_states.1 hu
-      have : u.segment (p n) ≠ [] := by
-        obtain ⟨pre, post, he⟩ := List.append_of_mem hm
-        have : ∀ {pre : Stages} {D vs}, typed D vs (pre ++ (n, .update u) :: post) = true → ∃ D₁ D₂ D₃ vs,
-            u.create.ok D₁ vs [(after n, u.cols)] = true ∧ u.update.ok D₂ vs [(after n, u.cols)] = true ∧
-              (u.refresh.all fun s => s.ok D₃ vs [(after n, u.cols)]) = true := by
-          intro pre
-          induction pre with
-          | nil =>
-            intro D vs ht
-            simp only [List.nil_append, typed, Bool.and_eq_true] at ht
-            exact ⟨_, _, _, _, ht.1.1.1, ht.1.1.2, ht.1.2⟩
-          | cons x pre ih =>
-            obtain ⟨m, x⟩ := x
-            intro D vs ht
-            cases x <;> simp only [List.cons_append, typed, Bool.and_eq_true] at ht <;> exact ih ht.2
-        obtain ⟨_, _, _, _, h1, h2, h3⟩ := this (he ▸ h.types)
-        intro hn
-        rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs, e⟩
-        · rw [← e, hn] at h1; simp [Segment.ok] at h1
-        · rw [← e, hn] at h2; simp [Segment.ok] at h2
-        · rw [hs, ← e, hn] at h3; simp [Segment.ok] at h3
-      obtain ⟨y, hy⟩ := List.exists_mem_of_ne_nil _ this
-      refine List.all_eq_false.2 ⟨(y.1, y.2.node), List.mem_flatMap.2 ⟨_, hm, List.mem_map.2 ⟨y, hy, rfl⟩⟩, by simp [Made.node, Node.isView]⟩
+    have hv := closure_not_views (p := p) h he
     simp only [Closure.sizes, hv, Bool.false_eq_true, ↓reduceIte, List.mem_eraseDups] at hk
     exact List.mem_eraseDups.2 (sizes_closure es [] k hk)
 

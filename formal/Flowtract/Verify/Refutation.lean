@@ -169,8 +169,8 @@ def Counterexample.world (cx : Counterexample) (base : RunWorld) : RunWorld wher
     | some x => x.result
     | none => base.ext s g a
 
-/-- A world for counterexamples without external calls: every node on 1970-01-01, every call fails. -/
-def plainWorld : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
+/-- A world for counterexamples without external calls: every node on 2000-01-01, every call fails. -/
+def plainWorld : RunWorld := ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external⟩
 
 /-- 意味: データの形が整っていること。同じテーブル、同じノードの日や時刻、同じ関数の同じ引数での値、同じ呼び出しを 2 回書いていない。テーブルは宣言された
 入力テーブルのどれか、日は DATE の範囲、時刻は TIMESTAMP の範囲にある。関数の値は、分かっていることに合い、Flowtract が値を定めている引数には書いていない。示すエラーは、SQL の処理が起こす種類のもので、実行計画の不備を表す種類ではない。 -/
@@ -546,12 +546,14 @@ theorem Counterexample.Presents.answers {m : Model} {all : List GoogleSql.Core.C
 /-- 意味: 反例の候補について、計算で確かめられること。契約と作成者の前提は含まない。 -/
 def Counterexample.Checks (m : Model) (cx : Counterexample) (base : RunWorld) (st : Nat → Step) : Prop :=
   cx.WellFormed m ∧ (∀ t ∈ m.inputs, ∃ rows, cx.db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) ∧ (∀ n ∈ m.absent, cx.db n = none) ∧
-    ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits (cx.world base) m.nodes m.target cx.db st k
+    (∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits (cx.world base) m.nodes m.target cx.db st k) ∧ m.ClockFits (cx.world base)
 
 instance {db : Database} {t : Schema.Table} : Decidable (∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) :=
   match h : db t.table with
   | none => .isFalse fun ⟨_, h', _⟩ => by cases h'
   | some rows => decidable_of_iff (∀ r ∈ rows, InputRow t r) ⟨fun hx => ⟨rows, rfl, hx⟩, fun ⟨_, h', hx⟩ => by cases h'; exact hx⟩
+
+instance {E : RunWorld} : Decidable (m.ClockFits E) := inferInstanceAs (Decidable (∀ n ∈ m.clocks, _))
 
 instance {base : RunWorld} {st : Nat → Step} : Decidable (cx.Checks m base st) := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -566,7 +568,7 @@ def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) 
 theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, a.holds cx.db)
     (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
-  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2⟩,
+  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩,
     fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
     fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2⟩⟩
 
@@ -998,11 +1000,11 @@ theorem Program.case_data {p : Case} {db : Database} (ht : P.WellTyped all) (had
     exact hy.2
   exact ⟨hk, he, by rw [he]; exact ha, by rw [he]; exact hb, hc⟩
 
-theorem Model.program_postRefutes (h : m.absent = []) (hr : cx.refresh = []) (hp : Verify.postRefutes m all rd as cx) :
+theorem Model.program_postRefutes (h : m.Alone) (hr : cx.refresh = []) (hp : Verify.postRefutes m all rd as cx) :
     m.program.postRefutes all rd as cx :=
   ⟨by simp [Counterexample.RefreshOk, hr], by rw [Counterexample.model, Model.program_at h]; exact hp⟩
 
-theorem Model.program_runRefutes (h : m.absent = []) (hr : cx.refresh = []) (hp : Verify.runRefutes m all as cx) :
+theorem Model.program_runRefutes (h : m.Alone) (hr : cx.refresh = []) (hp : Verify.runRefutes m all as cx) :
     m.program.runRefutes all as cx :=
   ⟨by simp [Counterexample.RefreshOk, hr], by rw [Counterexample.model, Model.program_at h]; exact hp⟩
 

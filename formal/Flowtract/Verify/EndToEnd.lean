@@ -80,13 +80,15 @@ def SqlRun (sha : ByteArray → String) (si : StepInput) (T : Delivered) (p : Ca
 * `matching` — 実行の前の状態を持つテーブルの有無が、`p` のとおりである。
 * `rows`、`input` — 入力テーブルと、在る状態のテーブルの行は、宣言されたすべての列を持ち、宣言に合う（`InputRow`）。
 * `world` — 外部の処理は、宣言された契約に従う。
-* `sizes` — 測られる大きさは、どの実行でも INT64 に収まる。`E'` は、同じ呼び出しに、`E` と同じノードのどこかでの答えを返す世界。 -/
+* `sizes` — 測られる大きさは、どの実行でも INT64 に収まる。`E'` は、同じ呼び出しに、`E` と同じノードのどこかでの答えを返す世界。
+* `clock` — 現在の日付や時刻を使う文を始める時点は、2000 年から 2099 年まで（UTC）にある。 -/
 structure Setting (T : Delivered) (all : List GoogleSql.Core.Contract) (p : Case) (E : RunWorld) (F : FullTables U) : Prop where
   matching : (modelOf T).Matches p F.kept
   rows : F.Fits (T.inputs ++ T.present p)
   input : inputsConform ((modelOf T).at p) F.kept
   world : E.Conforms (((modelOf T).at p).contractsOf all)
   sizes : ∀ E', E.Varies E' → ∀ st, ((modelOf T).at p).Fits E' F.kept st
+  clock : ((modelOf T).at p).ClockFits E
 
 /-- A table the case says is not there is not in the input. -/
 theorem Setting.absent {T : Delivered} {all : List GoogleSql.Core.Contract} {p : Case} {E : RunWorld} {F : FullTables U} (hs : Setting T all p E F) :
@@ -131,7 +133,7 @@ theorem postGoal_run {T : Delivered} (h : step sha si = .done format toFile T) {
   refine step_preserved h hcs p hc hs.world hs.rows hs.input.fits (fun E' hE' => ?_) hv
   rw [← step_final h hcs]
   refine Closure.holds_iff.2 fun st => ⟨he E' hE' st, hp p E' _ st ?_ (Closure.run_good st (he E' hE' st))⟩
-  exact ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, ha⟩, hs.absent, hs.sizes E' hE' st⟩
+  exact ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, ha⟩, hs.absent, hs.sizes E' hE' st, fun n hn => by rw [show E'.day n = E.day n from congrArg Env.toClock (congrFun hE'.1 n)]; exact hs.clock n hn⟩
 
 /-- 題名: 正常実行が証明されていれば、その前提を満たす入力では、形式モデルでエラーが起こりえない
 
@@ -139,7 +141,7 @@ theorem postGoal_run {T : Delivered} (h : step sha si = .done format toFile T) {
 theorem runGoal_errorFree {T : Delivered} {all : List GoogleSql.Core.Contract} {bs : List AssumptionDef}
     (hr : (modelOf T).runGoal all bs) {p : Case} {E : RunWorld} {F : FullTables U} (hs : Setting T all p E F) (hb : ∀ b ∈ bs, b.holds F.kept) :
     ErrorFree ((modelOf T).at p) E F.kept := fun E' hE' st =>
-  hr p E' _ st ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, hb⟩, hs.absent, hs.sizes E' hE' st⟩
+  hr p E' _ st ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, hb⟩, hs.absent, hs.sizes E' hE' st, fun n hn => by rw [show E'.day n = E.day n from congrArg Env.toClock (congrFun hE'.1 n)]; exact hs.clock n hn⟩
 
 /-- 題名: 正常実行と事後条件が証明されていれば、この実行の SQL のどの実行も成功し、対象は要件の文の条件を満たす
 
@@ -753,7 +755,7 @@ theorem verified_run (i : Input) (L : Project)
     exact ha a h1 b h2
   have hc : i.translation.ContractsOk L.contracts := (hf.model h').describes
   have hR : ∀ st, Runs (i.model.at c) L.contracts bs E F.kept st := fun st =>
-    ⟨hs.world, ⟨hs.input, hb⟩, hs.absent, hs.sizes E (GoogleSql.Tree.varies_refl E) st⟩
+    ⟨hs.world, ⟨hs.input, hb⟩, hs.absent, hs.sizes E (GoogleSql.Tree.varies_refl E) st, hs.clock⟩
   refine ⟨fun st => ⟨Verify.runGoal.ok (hr c) (hR st), hr c E _ st (hR st)⟩, fun res hv => ?_, fun p hp hk => ?_⟩
   · obtain ⟨t, ht, -⟩ := goals_run (rd := ⟨"", [], fun _ _ => True⟩) hstep hc hr (fun _ _ _ _ _ _ => trivial) hs hb hb hv
     exact ⟨t, ht⟩
