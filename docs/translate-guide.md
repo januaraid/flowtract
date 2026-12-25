@@ -256,24 +256,24 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - テーブル、増分更新のテーブル、論理ビューからなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルか、依存閉包がビューだけのビューである。
 - 値の型: BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP（列の値として。リテラルと、TIMESTAMP の関数は対象外）、JSON（列の値として）、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、
-  `DISTINCT`、`UNION ALL`・`UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT`（`BY NAME`・`CORRESPONDING` も）、`WITH`（再帰でないもの）、`PIVOT`・`UNPIVOT`、`TABLESAMPLE`、`UNNEST`（`WITH OFFSET`、`LEFT JOIN UNNEST(…) ON TRUE` も）、`ORDER BY`（`NULLS FIRST`・`NULLS LAST` も）、`LIMIT`・`OFFSET`（定数）、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`= ANY (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む）、内部結合の `ON` の中のサブクエリ、式の `WITH(a AS …, 式)`、パイプ記法で同じ木になるもの。
+  `DISTINCT`、`UNION ALL`・`UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT`（`BY NAME`・`CORRESPONDING` も）、`WITH`、`WITH RECURSIVE`（`UNION ALL` のもの。500 回で終わらない再帰は、実行時のエラーになりうるものとして扱う。終わることは証明の対象になる）、`PIVOT`・`UNPIVOT`、`TABLESAMPLE`、`UNNEST`（`WITH OFFSET`、`LEFT JOIN UNNEST(…) ON 条件` も。条件にはサブクエリも書ける）、`ORDER BY`（`NULLS FIRST`・`NULLS LAST` も）、`LIMIT`・`OFFSET`（定数）、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`= ANY (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む）、内部結合の `ON` の中のサブクエリ、式の `WITH(a AS …, 式)`、パイプ記法で同じ木になるもの。
 - `GROUP BY`・`SELECT DISTINCT`・`UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT` のキーと、`PIVOT` が使わずに残す列: JSON と GEOGRAPHY（それらを含む配列と STRUCT も）のほかの、値を扱えるすべての型。NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは同じ組で、
   配列は要素ごと、STRUCT は欄ごとに比べる。組の中に違う値があるとき、どれが表示されるかを公式文書は述べないので、列ごとに、組のどの値も許される結果として扱う。
   `PARTITION BY` には INTERVAL も使える。FLOAT64、配列、STRUCT は、公式文書が `PARTITION BY` に認めていないので断る。
 - `PIVOT` の `IN` の値は定数に限り、その集約に `HAVING MAX`／`MIN` は書けない。
 - `TABLESAMPLE` は、どの行の集まりも許される結果として扱う。割合に合うことや、どの行も抜けないことは、仮定しない。
 - 疑似列 `_PARTITIONTIME`・`_PARTITIONDATE`・`_TABLE_SUFFIX` と、名前が `*` で終わるワイルドカードテーブル。宣言に書いてあるとき（3 章）。
-- 演算と関数: 四則、比較、`BETWEEN`、`IN`、`LIKE`、`IS NULL`・`IS TRUE`・`IS FALSE`・`IS DISTINCT FROM`、`AND`・`OR`・`NOT`、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、`SAFE_ADD` などと `SAFE.` の形のほか、
-  数、文字列、正規表現、日付と時刻、INTERVAL、RANGE、配列、JSON、ハッシュの関数の多く。関数と引数の型の一覧は、`flowtract describe --format json` の `functions` にある。
-  公式文書だけでは値が決まらない関数は、文書が述べる性質（型、NULL になる場合など）だけを使って扱う。
+- 演算と関数: 四則、比較、`BETWEEN`、`IN`、`LIKE`、`IS NULL`・`IS TRUE`・`IS FALSE`・`IS DISTINCT FROM`、`AND`・`OR`・`NOT`、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、`SAFE_ADD` などと `SAFE.` の形（`IF`・`COALESCE`・`NULLIF`・`CONCAT` なども）のほか、
+  数、文字列、正規表現、日付と時刻、INTERVAL、RANGE、配列、JSON、ハッシュ、地理、暗号、スケッチの関数の多く。`CONTAINS_SUBSTR`（`json_scope` を書かないもの）、`REGEXP_EXTRACT_GROUPS`（欄の型を変えないもの）。関数と引数の型の一覧は、`flowtract describe --format json` の `functions` にある。
+  公式文書だけでは値が決まらない関数は、文書が述べる性質（型、NULL になる場合など）だけを使って扱う。地理と暗号の関数のページは、失敗しない場合をほとんど述べない。そのため `ST_ASTEXT(g)` なども失敗しうるものとして扱い、正常に実行されることは、`SAFE.` を付けたものでだけ証明できる（範囲の中の定数による `ST_GEOGPOINT` は除く）。
 - STRUCT: `STRUCT(…)`・`(a, b)` で作ること、欄の参照、`=`・`!=`・`IN (…)`（欄が、配列を含まない比べられる型のもの）。
 - 型変換と文字列への変換: `CAST`・`SAFE_CAST` の `FORMAT` と `AT TIME ZONE`（日付や時刻を文字列にする定数の書式は、その型に使える要素だけなら失敗しないものとし、`YYYY`・`MM`・`DD`・`HH24`・`MI`・`SS` など、書き方が公式文書から決まる要素だけの書式では値も定める。`DAY`・`D`・`FFn` を含む書式の値は「決まっていない」。文字列から日付、時刻、数への変換と、数の書式は、失敗しうるものとして扱う）、`STRING(L)`・`BYTES(L)`・`NUMERIC(P, S)`・`BIGNUMERIC(P, S)` への変換、
   STRUCT どうし・配列どうしの変換、`TO_JSON`・`TO_JSON_STRING`・`FORMAT`・`TYPEOF` に STRUCT や配列を渡すこと、JSON の欄の参照（`j.a`）。値を公式文書から決められない場合は、「決まっていない」として扱う。`FORMAT` に GEOGRAPHY の値を渡すことと、`%P` は、結果の大きさの上限が分からないので、失敗しうるものとして扱う。
-- 集約: `COUNT`・`COUNTIF`・`SUM`・`AVG`・`MIN`・`MAX`、論理とビットの集約（ビットの集約は INT64 と BYTES。長さの違う BYTES があるとエラー）、`ANY_VALUE`、`ARRAY_AGG`・`ARRAY_CONCAT_AGG`・`STRING_AGG`、統計の集約（`STDDEV` など）、近似の集約（`APPROX_COUNT_DISTINCT` など）。関数が許す範囲の `DISTINCT`・`IGNORE NULLS`・`HAVING MAX`／`MIN`・`ORDER BY`・`LIMIT`。`STRING_AGG` と `ARRAY_CONCAT_AGG` の `LIMIT` は NULL を数えず、`ARRAY_AGG` の `LIMIT` は数える。`DISTINCT` は FLOAT64 と INTERVAL の値にも使える（NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは 1 つの値。どれが残るかは決まらない）。
+- 集約: `COUNT`・`COUNTIF`・`SUM`・`AVG`・`MIN`・`MAX`、`MAX_BY`・`MIN_BY`（`ANY_VALUE` に `HAVING MAX`／`MIN` を付けたものとして）、論理とビットの集約（ビットの集約は INT64 と BYTES。長さの違う BYTES があるとエラー）、`ANY_VALUE`、`ARRAY_AGG`・`ARRAY_CONCAT_AGG`・`STRING_AGG`、統計の集約（`STDDEV` など）、近似の集約（`APPROX_COUNT_DISTINCT` など）。関数が許す範囲の `DISTINCT`・`IGNORE NULLS`・`HAVING MAX`／`MIN`・`ORDER BY`・`LIMIT`。`STRING_AGG` と `ARRAY_CONCAT_AGG` の `LIMIT` は NULL を数えず、`ARRAY_AGG` の `LIMIT` は数える。`DISTINCT` は FLOAT64 と INTERVAL の値にも使える（NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは 1 つの値。どれが残るかは決まらない）。
   `GROUPING SETS`・`ROLLUP`・`CUBE` と `GROUPING`。
 - ウィンドウ: 番号付けの関数（`ROW_NUMBER`・`RANK` など）、`LAG`・`LEAD`・`FIRST_VALUE`・`LAST_VALUE`・`NTH_VALUE`、`PERCENTILE_CONT`・`PERCENTILE_DISC`、上の集約。枠は `ROWS` と `RANGE`（行数や値の差で指定するものを含む。値の差のキーは INT64・NUMERIC・BIGNUMERIC・FLOAT64 で、FLOAT64 の差は 2⁹⁷⁰ 未満の定数）。
 - 値が行だけでは決まらない関数（FLOAT64 の合計、統計と近似の集約、`RAND`、`GENERATE_UUID`）は、公式文書が述べる性質（型、NULL になる場合、範囲、形）だけを使って扱う。要件の証明は、その性質を満たすどの値でも成り立つものになる。
-- 定数: 上の型のリテラルと、定数の `CAST`・`SAFE_CAST`、定数の配列と STRUCT。断られる書き方は下にある。日付や時刻の定数に書ける時間帯は、UTC（`Z`、`UTC`、終わりの `Etc/UTC`）と、`+09:00` のような時差だけである。
+- 定数: 上の型のリテラルと、定数の `CAST`・`SAFE_CAST`、定数の配列と STRUCT。断られる書き方は下にある。日付や時刻の定数に書ける時間帯は、UTC（`Z`、`UTC`、終わりの `Etc/UTC`）、`+09:00` のような時差、1952 年以後の時刻の終わりの `Asia/Tokyo` である。
 - 契約を宣言した外部の関数とモデル（2 章）。
 - Dataform のアサーションへの依存。**実行の順序の情報としてだけ**扱い、答えに名前を挙げる。アサーションの内容を前提にすることは無い。
 - SQL が読まない依存先の宣言。テーブルやビューなら依存閉包に含めて変換し、外部の入力テーブルならスキーマの宣言を求める。答えの `nodes[].dependencies` が宣言された依存先の全部、`nodes[].unread` が読まないものである。
@@ -283,11 +283,11 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 依存閉包に操作（operations）がある対象。マテリアライズドビュー。
 - 対応していない更新の方式の増分更新。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: `LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ（変数や引数を、2 度以上、または `IF`・`CASE`・`AND` などの中だけで読む、式の `WITH` と、計算した引数を渡す一時的な関数の呼び出しも、サブクエリとして扱うので同じ）、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、再帰の `WITH`、`FOR SYSTEM_TIME`、`UNNEST` との外部結合の TRUE でない条件、複数の配列の `UNNEST`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`（同じ意味の `ANY_VALUE(x HAVING MAX y)`・`ANY_VALUE(x HAVING MIN y)` は扱える）、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
-- UTC のほかの時間帯の名前や `AT TIME ZONE` を書いた、日付や時刻の定数。例: `TIMESTAMP '2024-01-01 00:00:00 Asia/Tokyo'`。解析器の時間帯のデータが、一部の名前と年で BigQuery と違うからである。
-- DATE の定数から作る DATETIME の定数。例: `CAST(DATE '2024-01-31' AS DATETIME)`、DATETIME の列と比べた `DATE '2024-01-31'`。解析器の公式のソースを最適化してビルドすると、値が 1970-01-01 になる。同梱の解析器では直してあるが、文面での検査は残してある。`DATETIME '2024-01-31 00:00:00'` と書く。
-- 上の 2 つは、定数の文面で見分ける。そのため、`STRUCT(DATE '2024-01-31' AS a, '2024-01 report' AS b)` のように、日付と、日付のように始まって（4 桁か 5 桁の数字と `-`）ほかの語を含む文字列を 1 つの定数に並べたもの、DATE と DATETIME を 1 つの定数に並べたもの、逆引用符の名前の中に `\` を書いたものも断る。
-- 契約の無い外部の関数・モデル。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
+- 上に無い演算、関数、構文。例: `= ALL (SELECT …)`、テーブルどうしの外部結合の `ON` の中のサブクエリ（変数や引数を、2 度以上、または `IF`・`CASE`・`AND` などの中だけで読む、式の `WITH` と、計算した引数を渡す一時的な関数の呼び出しも、サブクエリとして扱うので同じ）、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、`WITH RECURSIVE` の `UNION DISTINCT`（BigQuery も受け付けない）と `WITH DEPTH`、再帰の中の再帰、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、地理の集約（`ST_UNION_AGG` など）、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
+- 解析器は受け付けるが、BigQuery が受け付けない書き方。例: `LIMIT 1 + 1`（BigQuery で書けるのは、整数のリテラルとパラメータだけ）、複数の配列の `UNNEST`、`LIKE ANY (SELECT …)`。
+- ほかの時間帯の名前や `AT TIME ZONE` を書いた、日付や時刻の定数。例: `TIMESTAMP '2024-01-01 00:00:00 America/New_York'`。解析器の時間帯のデータが、一部の名前と年で BigQuery と違うからである。
+- 上の時間帯の名前は、定数の文面で見分ける。そのため、`STRUCT(DATE '2024-01-31' AS a, '2024-01 report' AS b)` のように、日付と、日付のように始まって（4 桁か 5 桁の数字と `-`）ほかの語を含む文字列を 1 つの定数に並べたもの、逆引用符の名前の中に `\` を書いたものも断る。
+- 契約の無い外部の関数・モデル。dbt のプロジェクトが定義する関数（`functions`）も、呼び出しには契約が要る。関数の定義は読まない。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
 - 名前の無い出力の列、同じ名前の出力の列（大文字・小文字の違いは区別しない）、英字か `_` で始まり英数字と `_` だけからなる名前でない出力の列（日本語の名前など）、BigQuery が予約している語（`_PARTITION`、`_TABLE_` など）で始まる名前の出力の列。
 - 外部の表関数に渡す表に、名前の無い列、同じ名前の列、関数の新しい列と同じ名前の列があるもの。BigQuery では有効なことがあり、Flowtract の制限である。
 - 解析器が知らない型の列や、照合順序つきの列を持つテーブルを読む文（その列を使わなくても断る）。
@@ -295,7 +295,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 **解析器が SQL を受け付けることは、Flowtract が検証できることを意味しない**（上の多くは、解析器は受け付け、変換が断る）。また、BigQuery で有効であることも意味しない。
 コンパイル済みの SQL が、対象の BigQuery の環境で有効であることは、外部で確認する前提である（オーナーの決定、9 回目の指示）。
 
-**パイプ記法について。** パイプ記法のための規則は無い。標準の記法と同じ木になれば、同じ形式モデルになる。例えば `FROM t |> WHERE c |> SELECT 列` への解析器の答えは、標準の記法への答えとバイト単位で同じだった（有限回の観察）。
+**パイプ記法について。** パイプ記法のための規則は無い。標準の記法と同じ木になれば、同じ形式モデルになる。例えば `FROM t |> WHERE c |> SELECT 列` への解析器の答えは、標準の記法への答えとバイト単位で同じだった（有限回の観察）。`ORDER BY` のあとに `SELECT`・`EXTEND`・`SET` などを挟んだ `LIMIT` は、その順の先頭の行を取るものとして扱う（公式文書の Order preservation）。`ASSERT` は対応範囲の外。
 
 **式の `WITH` と `IF`。** `WITH(a AS …, 式)` の変数は、列か定数であるか、必ず計算される所で 1 度だけ読まれるなら、その所に式を直接書いたものとして扱う。`IF` や `CASE` の選ばれない側にあれば、中の失敗は起こらない。変数を 2 度以上読むとき、または `IF`、`CASE`、`AND` などの中だけで読むときは、1 行だけを返すサブクエリとして扱う。サブクエリと同じく、選ばれない側に書いても、中で起こりうる失敗は許される結果に含まれる。
 
@@ -308,7 +308,9 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。
-- `CREATE TABLE … LIKE`、`COPY`、`CLONE`。元のテーブルがスクリプトの外にあるときは、その列（STRUCT の項目を含む）に NOT NULL、長さ、既定の値が無いことが前提になる。宣言したスキーマにあるときは断る（4）。
+- `NUMERIC(P, S)`・`BIGNUMERIC(P, S)` の列（強制される dbt の契約が書くものを含む）。書く値は小数点以下 S 桁に丸められ、P 桁に収まらなければ文は失敗する。データセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、
+  外部で確認する前提になる。桁数のある列の既定の値を使う文と、桁数を変える `ALTER` は断る（4）。
+- `CREATE TABLE … LIKE`、`COPY`、`CLONE`。元のテーブルがスクリプトの外にあるときは、その列（STRUCT の項目を含む）に NOT NULL、長さ、桁数、既定の値が無いことが前提になる。宣言したスキーマにあるときは断る（4）。
   その場合は、新しいテーブルの列を書く。
 
 **早い評価と失敗について。** BigQuery は、`WHERE` が落とす行の上で、`SELECT` の式を先に評価することがある。そのとき起こりうる失敗を、形式モデルは許される結果に含めている。ビューを読む問い合わせでも同じである。

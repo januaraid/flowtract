@@ -1,7 +1,9 @@
+import Flowtract.GoogleSql.Tree.ArrayOn
 import Flowtract.GoogleSql.Tree.Grouping
 import Flowtract.GoogleSql.Tree.WithExpr
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
+import Flowtract.GoogleSql.Core.Rel
 
 /-!
 # Flowtract.GoogleSql.Tree.Read — from the analyzer's answer to the tree
@@ -517,7 +519,52 @@ theorem Agg.written_values {f : Fn} {t : Ty} {as vs : List Expr} (h : Agg.values
   · rename_i hm
     rw [ite_eq_right hm]; cases h; rfl
 
-/-- 意味: 集約関数の呼び出しの規則。条件（`where_expr`）や複数段の集約には規則が無い。 -/
+/-! `MAX_BY(x, y)`: "Synonym for ANY_VALUE(x HAVING MAX y)" (page "Aggregate functions"), and `MIN_BY` with MIN. So they are read as `ANY_VALUE` with
+that clause. The signature keeps its two arguments, by which the call can be written again as it was. -/
+
+/-- 意味: `MAX_BY(x, y)` か `MIN_BY(x, y)` を、`ANY_VALUE(x HAVING MAX y)` か `ANY_VALUE(x HAVING MIN y)` として読む。ほかの関数は、そのまま。引数が 2 つでない `MAX_BY` と
+`MIN_BY`、2 つの引数のシグネチャを持つ `ANY_VALUE` は、解析器の答えに現れないので、「なし」。 -/
+def Agg.byRead (f : Fn) (as : List Expr) (h : Option (String × Expr)) : Option (Fn × List Expr × Option (String × Expr)) :=
+  match byKind f.name with
+  | some k => match as, h with
+    | [x, y], none => if f.sig.args.length = 2 then some ({ f with name := anyValueName }, [x], some (k, y)) else none
+    | _, _ => none
+  | none => if f.name = anyValueName ∧ f.sig.args.length = 2 then none else some (f, as, h)
+
+/-- `Agg.byRead` the other way round. -/
+def Agg.byWritten (f : Fn) (as : List Expr) (h : Option (String × Expr)) : Fn × List Expr × Option (String × Expr) :=
+  if f.name = anyValueName ∧ f.sig.args.length = 2 then match h with
+    | some (k, y) => ({ f with name := if k = "MAX" then maxByName else minByName }, as ++ [y], none)
+    | none => (f, as, h)
+  else (f, as, h)
+
+theorem Agg.byWritten_read {f g : Fn} {as bs : List Expr} {h i : Option (String × Expr)} (e : Agg.byRead f as h = some (g, bs, i)) :
+    Agg.byWritten g bs i = (f, as, h) := by
+  obtain ⟨n, s, b⟩ := f
+  unfold Agg.byRead at e
+  split at e
+  · rename_i k hk
+    split at e
+    · split at e
+      · rename_i hs
+        cases e
+        have : (if k = "MAX" then maxByName else minByName) = n := by
+          dsimp only [byKind] at hk
+          split at hk
+          · cases hk; subst n; rfl
+          · split at hk
+            · cases hk; subst n; rfl
+            · cases hk
+        simp only [Agg.byWritten, hs, and_self, ↓reduceIte, this, List.cons_append, List.nil_append]
+      · cases e
+    · cases e
+  · split at e
+    · cases e
+    · rename_i hn
+      cases e
+      simp only [Agg.byWritten, hn, ↓reduceIte]
+
+/-- 意味: 集約関数の呼び出しの規則。条件（`where_expr`）や複数段の集約には規則が無い。`MAX_BY` と `MIN_BY` は、`HAVING` の付いた `ANY_VALUE` として読む。 -/
 def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
   nonScalar "resolved_aggregate_function_call_node"
     ((message "ResolvedAggregateFunctionCallProto"
@@ -526,16 +573,23 @@ def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
         fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
       (Rule.build
         (fun (((f, t, as), d, n), o, l, h, _) => match Agg.values f t as with
-          | some vs => .ok (Agg.mk f t (Agg.join vs h o) d n (h.map (·.1)) o l)
+          | some vs => match Agg.byRead f vs h with
+            | some (f, vs, h) => .ok (Agg.mk f t (Agg.join vs h o) d n (h.map (·.1)) o l)
+            | none => refuse (.inconsistent "ResolvedAggregateFunctionCallProto" "the arguments of MAX_BY, MIN_BY or ANY_VALUE")
           | none => refuse (.value "ResolvedAggregateFunctionCallProto" "argument_list" "mode" "STRICT, which is the default"))
-        (fun (.mk f t as d n h o l) => (((f, t, Agg.written f t (Agg.split as h o).1), d, n), o, l, (Agg.split as h o).2, ()))
+        (fun (.mk f t as d n h o l) =>
+          let (f, vs, h) := Agg.byWritten f (Agg.split as h o).1 (Agg.split as h o).2
+          (((f, t, Agg.written f t vs), d, n), o, l, h, ()))
         (by
           intro (((f, t, as), d, n), o, l, h, _) b e
           dsimp only at e
           split at e
           · rename_i vs hv
-            cases e
-            simp only [Agg.split_join, Agg.written_values hv]
+            split at e
+            · rename_i hb
+              cases e
+              simp only [Agg.split_join, Agg.byWritten_read hb, Agg.written_values hv]
+            · cases e
           · cases e)))
 
 /-- 意味: 窓の範囲の端の規則。 -/
@@ -688,6 +742,10 @@ def matched : Head × String × List (Scan × List Col) × String × String → 
     if h.notes ≠ [] then refuse (.value "ResolvedSetOperationScanProto" "parent" "a node_source" "none")
     else .ok (readSetOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
 
+/-- 意味: 再帰する問い合わせの走査。基底と再帰のそれぞれの部分を `UNION ALL` でつなぐもの。文書が認めるつなぎ方はこれだけである。 -/
+def recursiveOf : Head × String × (Scan × List Col) × (Scan × List Col) → V Scan
+  | (h, k, b, st) => if k = "UNION_ALL" then .ok (.recursive h [b] [st]) else refuse (.value "ResolvedRecursiveScanProto" "op_type" k "UNION_ALL")
+
 /-- 意味: 種類が 1 つの構成子に当たるノードの規則を、`choice` の 1 つにする。`un` は構成子の中身を
 取り出す。 -/
 def arm {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (name : String) (r : Rule Msg γ)
@@ -759,12 +817,15 @@ def writtenCall (name : String) (t : Ty) (args : List Expr) (safe : Bool) : Expr
 /-- The numbers written with a type: the length of STRING and BYTES, or the precision and the scale of NUMERIC and BIGNUMERIC. -/
 abbrev TypeNumbers := Option Int × Option (Int × Option Int)
 
+def typeNumbersRule : Rule Msg TypeNumbers :=
+  message "TypeParametersProto"
+    (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")) **
+      fMsg? _ "numeric_type_parameters" (message "NumericTypeParametersProto"
+        (fInt _ "precision" ** (fOpt "NumericTypeParametersProto" "scale").andThen (Rule.opt (vInt "NumericTypeParametersProto" "scale")))))
+
 def modifiersRule : Rule Msg (Option TypeNumbers) :=
   (message "TypeModifiersProto"
-    (fMsg? _ "type_parameters" (message "TypeParametersProto"
-      (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")) **
-        fMsg? _ "numeric_type_parameters" (message "NumericTypeParametersProto"
-          (fInt _ "precision" ** (fOpt "NumericTypeParametersProto" "scale").andThen (Rule.opt (vInt "NumericTypeParametersProto" "scale")))))) **
+    (fMsg? _ "type_parameters" typeNumbersRule **
       fOnly _ "collation" (emptyMsg "CollationProto"))).comp (Rule.iso (·.1) (·, ()) fun _ => rfl)
 
 /-- The parts of a cast. -/
@@ -804,6 +865,20 @@ theorem castParts_eq (c : CastData) (e : Expr) (h : castExpr c = .ok e) : castPa
   unfold castExpr at h
   split at h <;> cases h <;> rfl
 
+/-- **A function that may answer differently every time** (`drawnNames`) is a function of its arguments and of a text drawn anew at every evaluation. So
+nothing says that the same arguments give the same result again, and nothing more has to be known of such a function than of the others.
+
+意味: 関数 `f` の引数。評価のたびに違う値になりうる関数では、最後に `GENERATE_UUID()` を付け加える。 -/
+def drawnArgs (f : Fn) (as : List Expr) : List Expr :=
+  if f.name ∈ drawnNames then as ++ [.call (builtin "generate_uuid") (.simple "STRING") []] else as
+
+/-- `drawnArgs` the other way round. -/
+def writtenArgs (f : Fn) (as : List Expr) : List Expr := if f.name ∈ drawnNames then as.dropLast else as
+
+theorem writtenArgs_drawn (f : Fn) (as : List Expr) : writtenArgs f (drawnArgs f as) = as := by
+  unfold writtenArgs drawnArgs
+  split <;> simp
+
 /-- 意味: 式の種類の表。`e` と `s` は、中にある式と走査の規則。 -/
 def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Expr) :=
   [arm "resolved_literal_node" (literalRule env) (fun (t, l, x, f) => .lit t l x f)
@@ -816,8 +891,8 @@ def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Exp
           (fMsg _ "parent" (callBase env .scalar e) **
             fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
           (Rule.iso (·.1) (fun c => (c, ())) fun _ => rfl)))
-      (fun (f, t, as) => .call f t as)
-      (fun | .call f t as => some (f, t, as) | _ => none) (fun _ => rfl),
+      (fun (f, t, as) => .call f t (drawnArgs f as))
+      (fun | .call f t as => some (f, t, writtenArgs f as) | _ => none) (fun (f, _, as) => by simp only [writtenArgs_drawn]),
     arm "resolved_cast_node"
       ((message "ResolvedCastProto"
         (fMsg _ "parent" (valueBase env) ** fMsg _ "expr" e ** fBool _ "return_null_on_error" **
@@ -870,6 +945,8 @@ def scanTag : Scan → String
   | .array .. => "resolved_array_scan_node"
   | .withs .. => "resolved_with_scan_node"
   | .withRef .. => "resolved_with_ref_scan_node"
+  | .recursive .. => "resolved_recursive_scan_node"
+  | .recursiveRef .. => "resolved_recursive_ref_scan_node"
   | .tvf .. => "resolved_tvfscan_node"
   | .pivot .. => "resolved_pivot_scan_node"
   | .unpivot .. => "resolved_unpivot_scan_node"
@@ -970,11 +1047,13 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
       (message "ResolvedTableScanProto"
         (fMsg _ "parent" headRule **
           fMsg _ "table" ((refRule "TableRefProto" (id := fNum _ "serialization_id")).comp
-            (Rule.build (fun (n, i) => if i = 0 then .ok n else
-                refuse (.value "TableRefProto" "serialization_id" (toString i) "0"))
+            (Rule.build (fun (n, i) => if n = Core.workName then refuse (.value "TableRefProto" "name" n "the name of a table") else
+                if i = 0 then .ok n else refuse (.value "TableRefProto" "serialization_id" (toString i) "0"))
               (fun n => (n, 0)) (by
                 intro ⟨n, i⟩ b h
                 dsimp only at h
+                split at h
+                · cases h
                 split at h
                 · rename_i hc; cases h; rw [hc]
                 · cases h))) **
@@ -1061,8 +1140,9 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
           fMsg? _ "array_offset_column"
             (message "ResolvedColumnHolderProto" (fMsg _ "column" colRule)) **
           fMsg? _ "join_expr" e ** fBool _ "is_outer"))
-      (fun (h, i, as, es, o, j, b) => .array h i as es o j b)
-      (fun | .array h i as es o j b => some (h, i, as, es, o, j, b) | _ => none) (fun _ => rfl),
+      (fun (h, i, as, es, o, j, b) => readArray h i as es o j b)
+      (fun | .array h i as es o j b | .keyed _ (.array h i as es o j b) _ => some (h, i, as, es, o, j, b) | _ => none)
+      (fun (h, i, as, es, o, j, b) => by rcases readArray_eq h i as es o j b with e | ⟨_, e⟩ <;> simp only [e]),
     armIf "resolved_with_scan_node"
       (message "ResolvedWithScanProto"
         (fMsg _ "parent" headRule **
@@ -1074,6 +1154,24 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
       (message "ResolvedWithRefScanProto" (fMsg _ "parent" headRule ** fStr _ "with_query_name"))
       (fun (h, n) => .withRef h n)
       (fun | .withRef h n => some (h, n) | _ => none) (fun _ => rfl),
+    armIf "resolved_recursive_scan_node"
+      (message "ResolvedRecursiveScanProto"
+        (fMsg _ "parent" headRule ** fEnum _ "op_type" **
+          fMsg _ "non_recursive_term" (message "ResolvedSetOperationItemProto"
+            (fMsg _ "scan" s ** fMsgs _ "output_column_list" colRule)) **
+          fMsg _ "recursive_term" (message "ResolvedSetOperationItemProto"
+            (fMsg _ "scan" s ** fMsgs _ "output_column_list" colRule))))
+      recursiveOf
+      (fun | .recursive h [b] [st] => some (h, "UNION_ALL", b, st) | _ => none)
+      (by
+        rintro ⟨h, k, b, st⟩ t ht
+        simp only [recursiveOf] at ht
+        split at ht
+        · rename_i e; cases ht; rw [e]
+        · cases ht),
+    arm "resolved_recursive_ref_scan_node"
+      (message "ResolvedRecursiveRefScanProto" (fMsg _ "parent" headRule))
+      (fun h => .recursiveRef h) (fun | .recursiveRef h => some h | _ => none) (fun _ => rfl),
     arm "resolved_tvfscan_node"
       (message "ResolvedTVFScanProto"
         (fMsg _ "parent" headRule **

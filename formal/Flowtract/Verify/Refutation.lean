@@ -654,12 +654,13 @@ def errTree : Err → Tree
   | .unknownTable => .node [.nat 8]
   | .typeMismatch => .node [.nat 9]
   | .argument => .node [.nat 10]
+  | .iterations => .node [.nat 11]
 
 theorem errTree_inj (a b : Err) : errTree a = errTree b ↔ a = b := by
   constructor
   · intro h
-    rcases a with _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;>
-      rcases b with _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;> first | rfl | (simp [errTree] at h)
+    rcases a with _ | _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;>
+      rcases b with _ | _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;> first | rfl | (simp [errTree] at h)
   · rintro rfl; rfl
 
 /-- 意味: 実行が示すものの木。 -/

@@ -26,13 +26,13 @@ def helperNames : List String :=
 * `w` — 世界
 * `n` — ノードの名前 -/
 theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e ∈ D.externs, e.name ∉ helperNames) : Helpers (meaning D w n) := by
-  have ext : ∀ {m}, m ∈ helperNames → ∀ c k, D.extern? m c k = none := fun {m} hm c k => by
-    rw [Decls.extern?, Decls.registered?, Option.map_eq_none_iff, List.find?_eq_none]
+  have ext : ∀ {m}, m ∈ helperNames → ∀ k, D.extern? m k = none := fun {m} hm k => by
+    rw [Decls.extern?, Option.map_eq_none_iff, List.find?_eq_none]
     intro e he h
-    exact hD e he ((of_decide_eq_true h).1 ▸ hm)
+    exact hD e he ((of_decide_eq_true (Bool.and_eq_true_iff.1 h).1).1 ▸ hm)
   have callee : ∀ {m}, m ∈ helperNames → scalarCallee D (fn m) = none := fun {m} hm => by
     rw [scalarCallee]
-    show (D.extern? m 0).bind _ = none
+    show (D.extern? m (fn m).sig).bind _ = none
     rw [ext hm]; rfl
   have scalar : ∀ {m} {op : Op}, m ∈ helperNames → freshOf m = none → (∀ t k, calledOp m [] false t k = some op) → ∀ t vs res,
       (meaning D w n).scalar (fn m) [] t vs res ↔ res = op.value w.env vs := fun {m op} hm hf ho t vs res => by
@@ -51,7 +51,7 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
     · rintro ⟨-, p, v, hp, h⟩
       cases hp
       exact ((h0 v).trans (h0 none).symm).1 h
-    · exact fun h => ⟨ext (by decide) _ _, .rowNumber, none, rfl, h⟩
+    · exact fun h => ⟨ext (by decide) _, .rowNumber, none, rfl, h⟩
   · rintro t rows res ⟨s, sh, f, -, ⟨c, hc, -⟩, -⟩
     rw [show (fn "GoogleSQL:row_number").name = "GoogleSQL:row_number" from rfl, ext (by decide)] at hc
     cases hc

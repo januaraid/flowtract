@@ -7,6 +7,7 @@ import Flowtract.GoogleSql.Tree.Names.Arr
 import Flowtract.GoogleSql.Tree.Names.Cast
 import Flowtract.GoogleSql.Tree.Names.Json
 import Flowtract.GoogleSql.Tree.Names.Other
+import Flowtract.GoogleSql.Tree.Names.Geo
 
 /-!
 # Flowtract.GoogleSql.Tree.Table — which function of GoogleSQL is meant by which name
@@ -45,7 +46,7 @@ def ops : List ((String × List Int) × Op) :=
    (("GoogleSQL:array_length", []), .fn .arrayLength),
    (("GoogleSQL:$array_at_offset", []), .fn .offset),
    (("GoogleSQL:$safe_array_at_offset", []), .safe .offset)] ++ textOps ++ timeOps ++ numberOps ++ arrOps ++ castOps ++
-     jsonOps ++ otherOps
+     jsonOps ++ otherOps ++ geoOps ++ cryptOps ++ sketchOps
 
 /-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分の番号から、関数を決める。定めていないものは「なし」。 -/
 def opOf (name : String) (parts : List Int) : Option Op := ops.lookup (name, parts)
@@ -72,11 +73,15 @@ def castOf (a t : Ty) : Option Core.Fn := do castFn (← a.sql?) (← t.sql?)
 /-- 意味: 関数 `f` で行う変換。`SAFE_CAST`（`safe`）では、変換のエラーが NULL になる。 -/
 def castOp (safe : Bool) (f : Core.Fn) : Op := if safe then .safe f else .fn f
 
-/-- `SAFE.` in front of a function: only for a function whose own errors are those of the table. -/
+/-- `SAFE.` in front of a function: only for a function whose own errors are those of the table. `NULLIF` and `CONCAT` have no error of their own that
+the analyzer lets through (`plain_error`), so `SAFE.` changes nothing for them. Operators cannot be written with `SAFE.` -/
 def Op.withSafe : Bool → Op → Option Op
   | false, o => some o
   | true, .fn f => some (.safe f)
+  | true, .safe f => some (.safe f)
   | true, .byForm _ l => some (.byForm true l)
+  | true, .nullIf => some .nullIf
+  | true, .concat => some .concat
   | true, _ => none
 
 /-- 意味: 名前 `name`、日付や時刻の部分の番号 `parts`、`SAFE.` の有無、結果の型 `t`、引数の数 `n` で決まる、行ごとの関数の意味。 -/
@@ -84,7 +89,7 @@ def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlTyp
   ((opOf name parts).bind (·.withSafe safe)).bind (·.at t n)
 
 /-- 意味: 意味が、引数の型によって変わる関数。`FORMAT`（NULL の引数で失敗するかどうかが型による）、STRUCT を含む値（欄の名前が要る）や RANGE を渡した
-JSON の関数、種類の違う値を並べた `JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
+JSON の関数、種類の違う値を並べた `JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`、`CONTAINS_SUBSTR`、`REGEXP_EXTRACT_GROUPS`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
 * `$cast_format` — 書式を指定した `CAST`。引数は、値、書式、あればタイムゾーン。
 * `$type_length`、`$type_digits` — `STRING(L)`、`NUMERIC(P, S)` などの引数付きの型への `CAST` の、制限の部分。引数は、変換した値と、その数。
 * `$json_field` — JSON の欄の参照 `j.name`。引数は、JSON と、欄の名前。
@@ -115,7 +120,12 @@ def typedOf (f : Fn) : Option Core.Fn := do
   | "GoogleSQL:json_array_append" => beyond (.json .arrayAppend) .jsonArrayAppend
   | "GoogleSQL:json_array_insert" => beyond (.json .arrayInsert) .jsonArrayInsert
   | "GoogleSQL:format" => typed .format
+  | "GoogleSQL:contains_substr" => typed .contains
+  | "GoogleSQL:regexp_extract_groups" => typed (.groups t)
   | _ => none
+
+/-- 意味: `ops` に無く、`typedOf` だけで意味が決まる関数の、解析器での名前。 -/
+def typedNames : List String := ["GoogleSQL:typeof", "GoogleSQL:contains_substr", "GoogleSQL:regexp_extract_groups"]
 
 /-- 意味: 関数 `f` の、日付や時刻の部分の番号 `parts`、結果の型 `t`、引数の数 `n` での意味。引数の型によって意味の変わる関数では、その関数。 -/
 def calledFor (f : Fn) (parts : List Int) (t : Option SqlType) (n : Nat) : Option Op :=
@@ -257,6 +267,14 @@ def freshNames : List (String × Core.FreshFn) := [("GoogleSQL:rand", .rand), ("
 
 /-- 意味: 名前 `name` の、呼び出すたびに新しい値を返す関数。 -/
 def freshOf (name : String) : Option Core.FreshFn := freshNames.lookup name
+
+/-- 意味: 解析器での `ANY_VALUE`、`MAX_BY`、`MIN_BY` の名前。 -/
+def anyValueName : String := "GoogleSQL:any_value"
+def maxByName : String := "GoogleSQL:max_by"
+def minByName : String := "GoogleSQL:min_by"
+
+/-- 意味: `MAX_BY` は `HAVING MAX`、`MIN_BY` は `HAVING MIN` の付いた `ANY_VALUE` である。ほかの名前では「なし」。 -/
+def byKind (name : String) : Option String := if name = maxByName then some "MAX" else if name = minByName then some "MIN" else none
 
 theorem aggNames_known : ∀ e ∈ aggNames, ∀ (t : Core.SqlType) (a : AggFn), e.2 t = some a → a.external = false := by
   simp only [aggNames, List.forall_mem_cons]

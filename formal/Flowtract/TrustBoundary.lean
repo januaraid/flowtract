@@ -584,6 +584,8 @@ formal model. What it rests on and does not establish:
   signatures, the folding of literals — is assumed; a finite number of comparisons was
   made, which is not a proof. The module is identified by the SHA-256 of its bytes
   (`GoogleSql.Analyzer.pinned`); a different module ends every run with a failure (5).
+  Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
+  types of their pages (`Translate.ownFunctions`).
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
   applied, `Translate.step` compares the report). That the runtime executes the module
@@ -674,6 +676,10 @@ formal model. What it rests on and does not establish:
   statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant or
   a call is its place in the text; and that a function name and signature the analyzer states denote the function of the
   core the table of the conversion gives them.
+* **The order of the output columns of a call.** A contract may leave it open. The analyzer is then told one order, and a statement
+  is accepted only if it reads the result of the call by the names of its columns (`GoogleSql.Tree.order_ok`). **Trusted**: that a
+  statement which passes this check (`GoogleSql.Tree.byName` on its words, `GoogleSql.Tree.wholeRow` on the answer) has the same result
+  for every order of the columns of that result.
 * **The meaning of the resolved statement.** `GoogleSql.Tree.Pipeline.preserved` relates the meaning of the trees
   (`GoogleSql.Tree.Pipeline.Ev`) with the delivered model. That this meaning is the one GoogleSQL and BigQuery give to a
   resolved tree is the judgement of the people who write and review the specification, aided by finite comparisons with the
@@ -706,7 +712,8 @@ formal model. What it rests on and does not establish:
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
   STRUCT may have been cast, by how the whole statement is written, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
-  accepted form names a zone other than UTC (also as `Etc/UTC`) or an offset. The core states by itself, and it is trusted that BigQuery
+  accepted form names a zone other than UTC (also as `Etc/UTC`), an offset, or Asia/Tokyo in a year from 1952 on, where every edition of
+  the data has 9 hours. The core states by itself, and it is trusted that BigQuery
   agrees: the documented form of an offset; that Asia/Tokyo is 9 hours ahead of UTC from 1888 to 1947 and since 1952
   (`GoogleSql.Core.tokyoSure`); that the names of `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
   with a valid zone fails only for a result outside the years 1 to 9999. Where the SQL names no time zone, UTC is used. That it is the
@@ -781,6 +788,13 @@ formal model. What it rests on and does not establish:
   inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes. **Materialized views** are a third way of execution and are refused by the reading
   (kind `materialized view`).
+* **Recursive queries** (WITH RECURSIVE with UNION ALL; `GoogleSql.Tree.Rounds.Ev`, `GoogleSql.Core.Rel.recur`). UNION DISTINCT, WITH
+  DEPTH and a recursion inside a recursion are refused. The meaning rests on the documentation: an iteration reads the new rows of the one before it
+  only, the recursion ends when an iteration gives no new row, and it fails after reaching 500 iterations. Whether the limit counts
+  the base is not documented exactly; the failure is permitted from the first count that can be meant, and certain at the last.
+  Assumed, because results of recursive queries are documented to be materialized: a row an iteration computes early
+  and drops later is neither read by the next iteration nor seen by the reader of the recursion. A failure on such a row inside the
+  iteration that computes it stays possible.
 * **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
   function gives only answers its contract permits, including where the contract says that equal arguments give equal results;
   that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.

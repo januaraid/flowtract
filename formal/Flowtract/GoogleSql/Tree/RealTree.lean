@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.RealWin
 import Flowtract.GoogleSql.Tree.Progress
 import Flowtract.GoogleSql.Tree.RealOver
 import Flowtract.GoogleSql.Tree.RealSorted
+import Flowtract.GoogleSql.Tree.RealRec
 import Flowtract.GoogleSql.Tree.Preserve
 
 /-!
@@ -19,8 +20,8 @@ theorem RSim.plain {M : Meaning} {x : Ctx} {o : Asn} {ρo : Row} {cur : Slots} {
     ValsAt M x o w ρo (Reads cur) [a] [e] := fun _ ρ hr => h.one.vals ⟨ρ, ρ, [], by simp, rfl, hr⟩
 
 /-- The types of a call of a table function: the contract the call was matched with is the one it is typed by. -/
-theorem tvf_type {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {os us : List Core.SqlType}
-    (hk : D.Known) (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs rs nout q m = some r) (ht : r.type? D.core os = some us)
+theorem tvf_type {n : String} {k : Sig} {c : Contract} {vs : Row} {ws : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {os us : List Core.SqlType}
+    (hk : D.Known) (he : D.tvf? n k c.callee.model rs vs = some c) (hr : tvfRel c ws rs nout q m = some r) (ht : r.type? D.core os = some us)
     (hm : ∀ ts, q.type? D.core os = some ts → ts.length = m) :
     D.core.contract? c.callee = some c ∧ us.length = nout := by
   unfold tvfRel at hr
@@ -33,30 +34,31 @@ theorem tvf_type {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kep
       simp only [Rel.type?] at ht
       split at ht; rotate_left; · cases ht
       rename_i hq hc
-      cases hk _ _ _ _ he _ hc
+      cases hk.tvf he hc
       split at ht; rotate_left; · cases ht
       simp only [hform] at ht
       split at ht <;> cases ht
       exact ⟨hc, by rw [(hu (by simp [hm _ hq])).2, placing_length, hn]⟩
     · cases hr
-  · rename_i ti to hform
-    split at hr
-    · rename_i hn
-      cases hr
-      simp only [Rel.type?] at ht
-      split at ht; rotate_left; · cases ht
-      rename_i hq hc
-      cases hk _ _ _ _ he _ hc
-      split at ht; rotate_left; · cases ht
-      simp only [hform] at ht
-      split at ht <;> cases ht
-      exact ⟨hc, by simp [hn]⟩
+  · split at hr
+    · rename_i ti to hform
+      split at hr
+      · rename_i hn
+        cases hr
+        simp only [Rel.type?] at ht
+        split at ht; rotate_left; · cases ht
+        rename_i hq hc
+        cases hk.tvf he hc
+        split at ht; rotate_left; · cases ht
+        simp only [hform] at ht
+        split at ht <;> cases ht
+        exact ⟨hc, by simp [hn]⟩
+      · cases hr
     · cases hr
-  · cases hr
 
 mutual
 
-theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
+theorem Expr.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
     ∀ (a : Expr) {e : Core.Expr} {hs : List Hoist}, a.conv D W O cur = .ok (e, hs) → RSim (meaning D w node) x o w G node ρo cur a e hs
   | .lit t l _ _, _, _, h => by
@@ -79,7 +81,7 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     · simp only [refuse_else, bind_ok, orRefuse_ok] at h
       obtain ⟨h3, e, h4, h⟩ := h
       cases h
-      rw [lazy_parts fun e => h3 (.inr e)] at L
+      rw [lazy_parts h3] at L
       exact rsim_lazy h4 L
     · split at h
       · simp only [refuse_else] at h
@@ -132,7 +134,7 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
       · exact .inl ⟨rfl, rfl, by simpa using h3⟩
       · exact .inr ⟨rfl, rfl⟩
 
-theorem Exprs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
+theorem Exprs.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List Expr) {es : List Core.Expr} {hs : List Hoist}, Exprs.conv D W O cur as = .ok (es, hs) →
       RLSim (meaning D w node) x o w G node ρo cur (valueArgs as) es hs ∧ es.length = (valueArgs as).length
@@ -149,7 +151,7 @@ theorem Exprs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.w
       obtain ⟨L, hl⟩ := Exprs.real hk hG hx hO as h2
       exact ⟨RLSim.cons (Expr.real hk hG hx hO a h1) L, congrArg (· + 1) hl⟩
 
-theorem Computed.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
+theorem Computed.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
     ∀ (cs : List (Col × Expr)) {es : List Core.Expr} {hs : List Hoist}, Computed.conv D W O cur cs = .ok (es, hs) →
       RLSim (meaning D w node) x o w G node ρo cur (cs.map (·.2)) es hs ∧ es.length = cs.length
@@ -161,7 +163,7 @@ theorem Computed.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.cor
     obtain ⟨L, hl⟩ := Computed.real hk hG hx hO as h2
     exact ⟨RLSim.cons (Expr.real hk hG hx hO a h1) L, congrArg (· + 1) hl⟩
 
-theorem Aggs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
+theorem Aggs.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
       ∃ ys : List (List Core.Expr × Core.AggCall), gs = ys.map (·.2) ∧ AggsAs D as ys ∧
@@ -176,7 +178,7 @@ theorem Aggs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     obtain ⟨ys, rfl, h8, L'⟩ := Aggs.real hk hG hx hO rest h7
     exact ⟨(es, g) :: ys, rfl, ⟨⟨c, f, t, as, d, n, hv, is, l, m, rfl, by simpa using h5, h1, h6⟩, h8⟩, L.append L'⟩
 
-theorem Wins.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
+theorem Wins.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
     ∀ (fs : List (Col × Win)) {ess : List (List Core.Expr)} {hs : List Hoist}, Wins.conv D W O cur fs = .ok (ess, hs) →
       RLSim (meaning D w node) x o w G node ρo cur (fs.flatMap fun f => f.2.args) ess.flatten hs ∧ Each (fun (f : Col × Win) es => es.length = f.2.args.length) fs ess
@@ -190,7 +192,7 @@ theorem Wins.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     obtain ⟨L', hl'⟩ := Wins.real hk hG hx hO rest h7
     exact ⟨L.append L', show es.length = as.length by simpa using h5, hl'⟩
 
-theorem Groups.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
+theorem Groups.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
     ∀ (gs : List WinGroup) {ess : List (List Core.Expr)} {hs : List Hoist}, Groups.conv D W O cur gs = .ok (ess, hs) →
       RLSim (meaning D w node) x o w G node ρo cur ((gs.flatMap WinGroup.flat).flatMap WinSpec.args) ess.flatten hs ∧
@@ -205,13 +207,13 @@ theorem Groups.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.
     rw [List.flatMap_cons, List.flatMap_append, winGroups_args, List.flatten_append]
     exact ⟨L.append L', Each.append (Each.map_left.1 hl) hl'⟩
 
-theorem On.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
+theorem On.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
     ∀ (on : Option Expr) {e : Core.Expr}, On.conv D W O cur on = .ok (e, []) → OnReal (meaning D w node) x o w ρo cur on e
   | none, _, h => by cases h; exact .inl ⟨rfl, rfl⟩
   | some p, _, h => .inr ⟨p, rfl, (Expr.real hk hG hx hO p h).plain⟩
 
-theorem Cond.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
+theorem Cond.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} {outer : Bool} :
     ∀ (on : Option Expr) {p : Option Core.Expr}, Cond.conv D W O cur outer on = .ok p → (on = none ∧ p = none) ∨
       ∃ on' p', on = some on' ∧ p = some p' ∧ outer = false ∧ ValsAt (meaning D w node) x o w ρo (Reads cur) [on'] [p']
@@ -222,12 +224,12 @@ theorem Cond.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     cases h; cases noHoist_ok h2
     exact .inr ⟨p, e, rfl, rfl, by simpa using h0, (Expr.real hk hG hx hO p h1).plain⟩
 
-theorem Input.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
+theorem Input.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
     ∀ (i : Option Scan) {q : Plan}, Input.conv D W O i = .ok q → InputReal (meaning D w node) x w G node O i q
   | none, _, h => by cases h; rfl
   | some i, _, h => Scan.real hk hG hx i h
 
-theorem Entries.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (o : Asn) :
+theorem Entries.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (o : Asn) :
     ∀ (es : List (String × Scan)) {W' : Withs}, Entries.conv D W es = .ok W' → CtxReal D w G node W' (x.addAll o es)
   | [], _, h => by cases h; exact hx
   | (n, s) :: es, _, h => by
@@ -236,7 +238,7 @@ theorem Entries.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core
     exact Entries.real (x := x.add n s o) hk hG ⟨hx.1, show Each _ ((n, p) :: _) ((n, s, o, x) :: x.withs) from
       ⟨⟨rfl, conv_cols h1, Scan.real hk hG hx s h1⟩, hx.2⟩⟩ o es h
 
-theorem Inputs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
+theorem Inputs.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
     ∀ (is : List (Scan × List Col)) {qs : List Rel}, Inputs.conv D W O is = .ok qs → IReal (meaning D w node) x w G node O is qs
   | [], _, h => by cases h; exact ireal_nil
   | (s, cs) :: is, _, h => by
@@ -246,10 +248,10 @@ theorem Inputs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.
     exact ireal_cons (Scan.real hk hG hx s h1) h2 (Inputs.real hk hG hx is h4)
 
 /-- The second part: the rows handed over have a value for every column. -/
-theorem TvfArgs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
-    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TReal D x w G node O as vs m q ∧
-      ∀ q', q = some q' → ∀ {o ρo u}, Sees O o ρo → q'.1.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = q'.2
-  | [], _, _, _, h => by cases h; exact ⟨treal_nil, nofun⟩
+theorem TvfArgs.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
+    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : List (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TReal D x w G node O as vs m q ∧
+      ∀ {o ρo}, Sees O o ρo → ∀ r ∈ q, ∀ {u}, r.1.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = r.2
+  | [], _, _, _, h => by cases h; exact ⟨treal_nil, fun _ _ h => by cases h⟩
   | .scalar e :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, orRefuse_ok] at h
     obtain ⟨v, h1, ⟨vs, m, q⟩, h2, h⟩ := h
@@ -265,12 +267,14 @@ theorem TvfArgs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core
     exact ⟨treal_model h4 h5, h6⟩
   | .relation s cs :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, refuse_else] at h
-    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h4, h⟩ := h
+    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h⟩ := h
     cases h
-    obtain rfl : q = none := by simpa using h4
+    obtain ⟨h4, h9⟩ := TvfArgs.real hk hG hx as h3
     have hp := Scan.real hk hG hx s h1
-    refine ⟨treal_relation hp h2 (TvfArgs.real hk hG hx as h3).1, ?_⟩
-    rintro _ ⟨⟩ o ρo t hO hr ρ hρ
+    refine ⟨treal_relation hp h2 h4, ?_⟩
+    intro o ρo hO r hm t hr ρ hρ
+    rcases List.mem_cons.1 hm with rfl | hm
+    rotate_left; · exact h9 hO r hm hr ρ hρ
     obtain ⟨u, h5, h6⟩ := select_runs rfl hr
     obtain ⟨l, t', h7, -, h8, -⟩ := hp o ρo u hO h5
     have h7 := perm_of_order h7
@@ -284,7 +288,7 @@ theorem TvfArgs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core
 
 意味: 変換が受け付けた走査の計画が、エラーなしにテーブルを返すとき、解析木の意味でも、同じ行から成る結果が許される。だから、形式モデルでの成功は、
 問い合わせに書かれていない結果を作り出さない。 -/
-theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
+theorem Scan.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
     ∀ (s : Scan) {P : Plan}, s.conv D W O = .ok P → RSSim (meaning D w node) x w G node O s P
   | .singleRow hd, _, h => by
     simp only [Scan.conv] at h
@@ -408,16 +412,22 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
     obtain ⟨p, h1, h2, h3, h⟩ := h
     exact with_real hx h1 (by simpa using h2) (by simpa using h3) h
+  | .recursive hd b st, _, h => by
+    obtain ⟨_, h1, h2, h3, ts, ps, p, qs, q, h4, h5, h6, h7, h8, h9⟩ := recursive_ok h
+    exact recursive_real (ts := ts) h2 (Inputs.real hk hG hx b h5) (fun rows rows' hp hl => by
+      rw [← meaning_bind (ts := ts)]; exact Inputs.real (D := D.bind ts) (G := G.bind rows) hk hG (hx.bind h1 hp hl) st h7) h6 h8 h3 h4 h9
+  | .recursiveRef hd, _, h => by
+    obtain ⟨_, _, h1, h2, h3, _, h4, h5⟩ := recursiveRef_ok h
+    exact ref_real hx.1 h1 h2 h3 h4 h5
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
-    cases h3
     obtain rfl : c.callee.model = m := by simpa using h6
     obtain ⟨us, h8, _⟩ := checked_type h
     obtain ⟨tr, h9, h10⟩ := select_type h8
-    obtain ⟨h11, h12⟩ := tvf_type hk h1 h7 h9 (TvfArgs.types as h2 _ _ rfl)
+    obtain ⟨h11, h12⟩ := tvf_type hk h1 h7 h9 (fun _ => handed_type h3 (TvfArgs.types as h2))
     obtain ⟨h15, h16⟩ := TvfArgs.real hk hG hx as h2
-    exact tvf_real (by rw [hG]; simp [Core.Decls.width, h11]) (fun hO hr => h16 _ rfl hO hr)
+    exact tvf_real (by rw [hG]; simp [Core.Decls.width, h11]) h16 h3
       h1 h15 (by simpa using h4) (by simpa using h5) (h10 h12).1 h7 h
   | .orderBy hd i is, _, h => by
     simp only [Scan.conv, bind_ok] at h
@@ -430,13 +440,20 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
       obtain ⟨n, h3, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
       exact top_real (Scan.real hk hG hx i h4) h3 h5 (by simpa using h6) h7 h8 h
     | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
-    | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
+    | .array .., h | .withs .., h | .withRef .., h | .recursive .., h | .recursiveRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
-      simp only [bind_ok, refuse_else] at h
-      obtain ⟨n, h3, h0, q, h4, P0, h5, h⟩ := h
+      simp only [bind_ok] at h
+      obtain ⟨n, h3, h⟩ := h
+      split at h
+      · simp only [bind_ok] at h
+        obtain ⟨r, h4, P0, h5, h⟩ := h
+        exact ordered_limit_real (Scan.sorted_real hk hG hx _ h4) h3 h5 h
+      rename_i h0
+      simp only [bind_ok] at h
+      obtain ⟨q, h4, P0, h5, h⟩ := h
       exact limit_real (Scan.real hk hG hx _ h4) h3 (by simpa using h0) h5 h
 
-theorem Scan.sorted_real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
+theorem Scan.sorted_real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
     ∀ (s : Scan) {P : OrderedPlan}, s.sorted D W O = .ok P → SortedReal (meaning D w node) x w G node O s P
   | .orderBy hd i is, _, h => by
     obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
@@ -448,7 +465,7 @@ theorem Scan.sorted_real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.
     obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h
     exact sorted_project_real (Scan.sorted_real hk hG hx i h1) (fun hO => (Computed.real hk hG hx hO cs h2).1) (fun hO => (Computed.real hk hG hx hO cs h2).2) h3 h4 hh
   | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .keyed .., _, h | .analytic .., _, h | .setOp .., _, h
-  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
+  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .recursive .., _, h | .recursiveRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end
 

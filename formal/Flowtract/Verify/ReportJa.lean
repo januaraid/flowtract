@@ -241,6 +241,9 @@ def fixed : List (String × String) :=
     ("the failure of an external call",
      "外部の呼び出しの失敗"),
     -- cx.content.outcome.error.text
+    ("a recursive query (WITH RECURSIVE) that has not ended within 500 iterations",
+     "500 回の繰り返しで終わらない再帰（WITH RECURSIVE）"),
+    -- cx.content.outcome.error.text
     ("a row count outside INT64",
      "INT64 に収まらない行数"),
     -- cx.content.outcome.error.text
@@ -474,18 +477,23 @@ def expiryTemplate : Template where
 
 /-- 意味: 前からあるテーブルの列の制限についての前提。入る名前は、テーブルと、制限の一覧。 -/
 def limitTemplate : Template where
-  en := ["If the table ", " is there before the run, its columns have no stricter limits than the statements creating it write: ", "; the other columns have none."]
-  ja := ["表 ", " が実行の前に在るなら、その列の制限は、表を作る文が書くもの（", "）より厳しくない。ほかの列には、制限が無い。"]
+  en := ["If the table ", " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: ", "; the other columns have none."]
+  ja := ["表 ", " が実行の前に在るなら、その列の制限は、表を作る文が書くもの（", "）より厳しくない。桁数の指定は、書かれたものと同じである。ほかの列には、制限が無い。"]
+
+/-- 意味: NUMERIC(P, S) の列を持つテーブルを作ることについての前提。入る名前は、テーブル。 -/
+def roundingTemplate : Template where
+  en := ["The values written to the columns with a precision of ", " are rounded with halves away from zero. Confirm outside that the dataset has no default rounding mode ROUND_HALF_EVEN."]
+  ja := ["表 ", " の桁数の指定がある列に書く値は、ちょうど中間なら 0 から遠いほうに丸められる。データセットの既定の丸め方が ROUND_HALF_EVEN でないことを、外部で確認する。"]
 
 /-- 意味: パーティションの条件を求めるテーブルについての前提。入る名前は、テーブル。 -/
 def partitionFilterTemplate : Template where
   en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."]
   ja := ["表 ", " は、パーティションの条件を求める設定で作られる。この表を読むどの問合せも、パーティションの列だけについての条件を持つこと。条件の無い問合せは失敗する。"]
 
-/-- 意味: 行ごとに呼ぶ表関数の契約について、外部で確認する 3 つのことの日本語。`side` は、新しい列の置き場所（前か後）。 -/
+/-- 意味: 行ごとに呼ぶ表関数の契約について、外部で確認する 3 つのことの日本語。`side` は、新しい列の置き場所についての文。 -/
 def rowwiseJa (side : String) : String :=
-  "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなり、新しい列は、表の列の" ++ side ++
-    "に来る。表の 1 行に返る行の数は、契約が述べるとおりである。この 3 つも確認する。BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。契約の条項は、契約が名指した列についてだけ述べる。"
+  "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなる。" ++ side ++
+    "表の 1 行に返る行の数は、契約が述べるとおりである。これも確認する。BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。契約の条項は、契約が名指した列についてだけ述べる。"
 
 /-- 意味: 外部の処理の契約についての前提の文。`en`、`ja` は、続きの文（行ごとに呼ぶ表関数のとき）とその日本語。 -/
 def contractTemplate (en ja : String) : Template where
@@ -512,10 +520,11 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates "" "" ++ schemaTemplates pseudoEn pseudoJa ++ schemaTemplates wildcardEn wildcardJa ++
     schemaTemplates (pseudoEn ++ wildcardEn) (pseudoJa ++ wildcardJa) ++
-  [ existingSchemaTemplate, expiryTemplate, limitTemplate, partitionFilterTemplate,
+  [ existingSchemaTemplate, expiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
     contractTemplate "" "",
-    contractTemplate (Translate.rowwiseStatement .before) (rowwiseJa "前"),
-    contractTemplate (Translate.rowwiseStatement .after) (rowwiseJa "後"),
+    contractTemplate (Translate.rowwiseStatement (some .before)) (rowwiseJa "新しい列は、表の列の前に来る。"),
+    contractTemplate (Translate.rowwiseStatement (some .after)) (rowwiseJa "新しい列は、表の列の後に来る。"),
+    contractTemplate (Translate.rowwiseStatement none) (rowwiseJa "新しい列と表の列の順序は、契約が述べていない。SQL は列を名前で読むので、結果は順序に依らない。"),
     passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
     filterTemplate ]
 

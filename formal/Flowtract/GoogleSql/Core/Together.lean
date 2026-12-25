@@ -36,6 +36,7 @@ def Rel.dry (E : String → Bool) : Rel → Bool
   | .join _ _ _ _ l r | .union l r => l.dry E && r.dry E
   | .agg keys _ q => !keys.isEmpty && q.dry E
   | .apply _ _ sub q => sub.dry E && q.dry E
+  | .recur _ b _ => b.dry E
   | .table .. => false
 
 /-- **No size is measured where there may be something**: every operator that measures a size
@@ -57,6 +58,8 @@ def Rel.calm (E : String → Bool) : Rel → Bool
   | .apply _ _ sub q => sub.calm E && q.calm E
   | .call _ _ args q => q.calm E && (q.dry E || (Expr.sizesAll args).isEmpty)
   | .rowwise _ _ _ _ q | .table _ _ q => q.calm E
+  -- the sizes measured in an iteration depend on the rows found, so there are none
+  | .recur _ b st => b.dry E || (b.calm E && st.sizes.isEmpty)
 
 /-- **No row is kept, although something may be evaluated.** `dry` asks that no operator meets a row; here it is enough that one side of an
 inner join is empty, or the input of a subquery. A table filled from such a query is empty, and the next statement reads nothing.
@@ -143,6 +146,8 @@ theorem Rel.den_dry (hdb : db.EmptyAt E) : ∀ (q : Rel), q.dry E = true → ∀
     simp only [Rel.den, q.den_dry hdb h.2, sub.den_dry hdb h.1]
     cases k <;> simp [Den.apply, Den.append, Den.subMore, Den.subVal, Den.void, Den.settle, Den.reach]
   | .table .., h, _, _, _ => nomatch h
+  | .recur d b st, h, ch, s, out => by
+    simp [Rel.den, b.den_dry hdb h, Den.recur, Den.turn, Den.after, Den.void, Den.fresh_nil, Den.rounds_empty]
 
 theorem Den.settle_nil {d : Den} (h : d.rows = []) (b : Bool) (p : Part) : (d.settle b p).rows = [] := by
   unfold Den.settle; split <;> first | exact h | rfl
@@ -203,10 +208,10 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
   have void : ∀ {q : Rel} {ch s out}, q.den w db ch s out = .void → Sized [] (q.den w db ch s out).errs := fun h => by
     rw [h]; exact .nil
   have one : ∀ (q : Rel) {q' : Rel}, (∀ s, q.inputs s = [(q', 0, s.at 0)] ∨ q.inputs s = [(q', 0, s)]) →
-      (∀ k m sub q', q ≠ .apply k m sub q') → (∀ ch s out, Sized [] (q'.den w db ch s out).errs) →
+      (∀ sub db', ¬ Rel.Inner db q sub db') → (∀ ch s out, Sized [] (q'.den w db ch s out).errs) →
       q.ownSizes.isEmpty = true → ∀ ch s out, Sized [] (q.den w db ch s out).errs := by
     intro q q' hi hn hq hS ch s out
-    refine Rel.size_step q (fun x hx => ?_) (fun k m sub q' e => absurd e (hn k m sub q')) (by simp [List.isEmpty_iff.1 hS])
+    refine Rel.size_step q (fun x hx => ?_) (fun sub db' e => absurd e (hn sub db')) (by simp [List.isEmpty_iff.1 hS])
     rcases hi s with h | h <;> (rw [h] at hx; cases List.mem_singleton.1 hx; exact hq _ _ _)
   intro q
   induction q with
@@ -218,10 +223,10 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
     rcases h.2 with hd | hS
     · refine void (Rel.den_dry hdb _ ?_ _ _ _); exact hd
-    · refine one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h.1) ?_ ch s out; exact hS
+    · refine one _ (fun s => by simp [Rel.inputs]) (fun _ _ e => by cases e) (ih h.1) ?_ ch s out; exact hS
   | distinct q ih | rowwise f consts is m q ih | table f consts q ih =>
     intro h ch s out
-    exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h) rfl ch s out
+    exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ e => by cases e) (ih h) rfl ch s out
   | join k wl wr on l r hl hr =>
     intro h ch s out
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
@@ -243,9 +248,18 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
   | apply k m sub q hs hq =>
     intro h ch s out
     simp only [Rel.calm, Bool.and_eq_true] at h
-    refine Rel.size_step _ (fun x hx => ?_) (fun _ _ _ _ e _ _ _ => ?_) nofun
+    refine Rel.size_step _ (fun x hx => ?_) (fun _ _ e _ _ _ => ?_) nofun
     · cases List.mem_singleton.1 hx; exact hq h.2 _ _ _
     · cases e; exact hs h.1 _ _ _
+  | recur d b st hb _ =>
+    intro h ch s out
+    simp only [Rel.calm, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with hd | ⟨hc, hS⟩
+    · exact void (Rel.den_dry hdb (.recur d b st) hd _ _ _)
+    · refine Rel.size_step _ (fun x hx => ?_) (fun _ _ e _ _ _ => ?_) nofun
+      · cases List.mem_singleton.1 hx; exact hb hc _ _ _
+      · cases e
+        exact (Rel.size_errs _ _ _ _ _ _).mono fun k hk => by rw [List.isEmpty_iff.1 hS] at hk; exact hk
   | agg keys aggs q ih =>
     intro h ch s out
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
@@ -263,7 +277,7 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
           List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.flatMap_cons, List.eraseDups_nil]
         exact .flatMap fun d hd => by
           obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd; exact hr a ha _
-    · exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h.1) hS ch s out
+    · exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ e => by cases e) (ih h.1) hS ch s out
 
 end
 

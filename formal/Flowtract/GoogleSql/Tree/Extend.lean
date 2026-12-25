@@ -36,6 +36,19 @@ structure Decls.Within (D D' : Decls) : Prop where
   contracts : ∀ f c, D.core.contract? f = some c → D'.core.contract? f = some c
   externs : D'.externs = D.externs
   models : D'.models = D.models
+  inner : D'.inner = D.inner
+
+/-- Inside a recursion both see the same working table. -/
+theorem Decls.Within.bind {D D' : Decls} (h : D.Within D') (ts : List Core.SqlType) : (D.bind ts).Within (D'.bind ts) where
+  tables n l hl := by
+    simp only [Decls.bind] at hl ⊢
+    split at hl
+    · rename_i e; rw [ite_eq_left e]; exact hl
+    · rename_i e; rw [ite_eq_right e]; exact h.tables n l hl
+  contracts := h.contracts
+  externs := h.externs
+  models := h.models
+  inner := rfl
 
 theorem Decls.Within.core {D D' : Decls} (h : D.Within D') : D.core.Within D'.core where
   tables n ts ht := by
@@ -45,10 +58,12 @@ theorem Decls.Within.core {D D' : Decls} (h : D.Within D') : D.core.Within D'.co
   contracts := h.contracts
 
 section
-variable {T T' : String → Option Layout} {E : List Extern} {C C' : List Core.Contract} {M : List (String × Int × String)}
+variable {T T' : String → Option Layout} {E : List Extern} {C C' : List Core.Contract} {M : List (String × Int × String)} {I : Bool}
 
-local notation "D₁" => (Decls.mk T E C M)
-local notation "D₂" => (Decls.mk T' E C' M)
+set_option hygiene false in
+local notation "D₁" => (Decls.mk T E C M I)
+set_option hygiene false in
+local notation "D₂" => (Decls.mk T' E C' M I)
 
 theorem checked_within (h : Decls.Within D₁ D₂) (o : Outer) (p : Plan) : Keeps (checked D₁ o p) (checked D₂ o p) := by
   unfold checked
@@ -104,7 +119,7 @@ local macro "steps" : tactic => `(tactic| repeat' first
   | split)
 
 mutual
-theorem Expr.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ e : Expr, Keeps (e.conv D₁ W o cur) (e.conv D₂ W o cur)
+theorem Expr.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ e : Expr, Keeps (e.conv D₁ W o cur) (e.conv D₂ W o cur)
   | .lit .. | .col .. => by simp only [Expr.conv]; exact .refl _
   | .call f t as => by simp only [Expr.conv]; steps
   | .cast t a safe => by simp only [Expr.conv]; steps
@@ -116,22 +131,22 @@ theorem Expr.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (c
     by_cases hk : kind = "ARRAY"
     · subst hk; simp only [Expr.conv]; steps
     · rw [Expr.conv.eq_10 _ _ _ _ _ _ _ _ hk, Expr.conv.eq_10 _ _ _ _ _ _ _ _ hk]; steps
-theorem Exprs.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List Expr, Keeps (Exprs.conv D₁ W o cur es) (Exprs.conv D₂ W o cur es)
+theorem Exprs.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List Expr, Keeps (Exprs.conv D₁ W o cur es) (Exprs.conv D₂ W o cur es)
   | [] => by simp only [Exprs.conv]; exact .refl _
   | a :: as => by simp only [Exprs.conv]; steps
-theorem Computed.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List (Col × Expr), Keeps (Computed.conv D₁ W o cur es) (Computed.conv D₂ W o cur es)
+theorem Computed.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List (Col × Expr), Keeps (Computed.conv D₁ W o cur es) (Computed.conv D₂ W o cur es)
   | [] => by simp only [Computed.conv]; exact .refl _
   | (_, a) :: as => by simp only [Computed.conv]; steps
-theorem Aggs.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List (Col × Agg), Keeps (Aggs.conv D₁ W o cur es) (Aggs.conv D₂ W o cur es)
+theorem Aggs.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List (Col × Agg), Keeps (Aggs.conv D₁ W o cur es) (Aggs.conv D₂ W o cur es)
   | [] => by simp only [Aggs.conv]; exact .refl _
   | (_, .mk f _ as d nulls having order limit) :: rest => by simp only [Aggs.conv]; steps
-theorem Wins.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List (Col × Win), Keeps (Wins.conv D₁ W o cur es) (Wins.conv D₂ W o cur es)
+theorem Wins.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List (Col × Win), Keeps (Wins.conv D₁ W o cur es) (Wins.conv D₂ W o cur es)
   | [] => by simp only [Wins.conv]; exact .refl _
   | (_, .mk f _ as _ _ _) :: rest => by simp only [Wins.conv]; steps
-theorem Groups.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List WinGroup, Keeps (Groups.conv D₁ W o cur es) (Groups.conv D₂ W o cur es)
+theorem Groups.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List WinGroup, Keeps (Groups.conv D₁ W o cur es) (Groups.conv D₂ W o cur es)
   | [] => by simp only [Groups.conv]; exact .refl _
   | .mk _ _ fs :: rest => by simp only [Groups.conv]; steps
-theorem Scan.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ s : Scan, Keeps (s.conv D₁ W o) (s.conv D₂ W o)
+theorem Scan.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ s : Scan, Keeps (s.conv D₁ W o) (s.conv D₂ W o)
   | .singleRow .. => by simp only [Scan.conv]; exact .refl _
   | .table hd n _ is => by
     simp only [Scan.conv]
@@ -156,40 +171,54 @@ theorem Scan.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : 
   | .keyed .. => by simp only [Scan.conv]; steps
   | .pivot .. | .unpivot .. | .sample .. => by simp only [Scan.conv]; exact .refl _
   | .withRef .. => by simp only [Scan.conv]; steps
+  | .recursive hd b st => by
+    simp only [Scan.conv]
+    repeat' first
+      | with_reducible exact .refl _
+      | exact checked_within h _ _
+      | with_reducible apply Inputs.conv_within h
+      | exact Inputs.conv_within (h.bind _) W o st
+      | with_reducible apply Keeps.ite
+      | with_reducible refine .bind ?_ fun _ => ?_
+      | exact .refl _
+  | .recursiveRef hd => by
+    simp only [Scan.conv]
+    refine .bind (orRefuse_within (h.tables _)) fun _ => ?_
+    steps
   | .tvf .. => by
-    simp only [Scan.conv, show Decls.callFits D₂ = Decls.callFits D₁ from rfl, show Decls.difference D₂ = Decls.difference D₁ from rfl]
+    simp only [Scan.conv, show Decls.tvf? D₂ = Decls.tvf? D₁ from rfl, show Decls.noTvf D₂ = Decls.noTvf D₁ from rfl]
     steps
   | .orderBy .. => by simp only [Scan.conv]; steps
   | .limit _ (.orderBy ..) _ _ => by simp only [Scan.conv]; steps
   | .limit _ (.singleRow ..) _ _ | .limit _ (.table ..) _ _ | .limit _ (.filter ..) _ _ | .limit _ (.project ..) _ _ | .limit _ (.join ..) _ _
   | .limit _ (.aggregate ..) _ _ | .limit _ (.analytic ..) _ _ | .limit _ (.setOp ..) _ _ | .limit _ (.array ..) _ _ | .limit _ (.withs ..) _ _ | .limit _ (.grouping ..) _ _ | .limit _ (.keyed ..) _ _
   | .limit _ (.pivot ..) _ _ | .limit _ (.unpivot ..) _ _ | .limit _ (.sample ..) _ _
-  | .limit _ (.withRef ..) _ _ | .limit _ (.tvf ..) _ _ | .limit _ (.limit ..) _ _ => by rw [Scan.conv, Scan.conv] <;> first | steps | (intros; contradiction)
-theorem Scan.sorted_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ s : Scan, Keeps (s.sorted D₁ W o) (s.sorted D₂ W o)
+  | .limit _ (.withRef ..) _ _ | .limit _ (.recursive ..) _ _ | .limit _ (.recursiveRef ..) _ _ | .limit _ (.tvf ..) _ _ | .limit _ (.limit ..) _ _ => by rw [Scan.conv, Scan.conv] <;> first | steps | (intros; contradiction)
+theorem Scan.sorted_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ s : Scan, Keeps (s.sorted D₁ W o) (s.sorted D₂ W o)
   | .orderBy .. => by simp only [Scan.sorted]; steps
   | .limit .. => by simp only [Scan.sorted]; steps
   | .project .. => by simp only [Scan.sorted]; steps
-  | .singleRow .. | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .keyed .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf ..
+  | .singleRow .. | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .keyed .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .recursive .. | .recursiveRef .. | .tvf ..
   | .pivot .. | .unpivot .. | .sample .. => by
     simp only [Scan.sorted]; exact .refl _
-theorem On.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ e : Option Expr, Keeps (On.conv D₁ W o cur e) (On.conv D₂ W o cur e)
+theorem On.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ e : Option Expr, Keeps (On.conv D₁ W o cur e) (On.conv D₂ W o cur e)
   | none => by simp only [On.conv]; exact .refl _
   | some e => by simp only [On.conv]; steps
-theorem Input.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ e : Option Scan, Keeps (Input.conv D₁ W o e) (Input.conv D₂ W o e)
+theorem Input.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ e : Option Scan, Keeps (Input.conv D₁ W o e) (Input.conv D₂ W o e)
   | none => by simp only [Input.conv]; exact .refl _
   | some e => by simp only [Input.conv]; steps
-theorem Cond.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) (outer : Bool) : ∀ e : Option Expr, Keeps (Cond.conv D₁ W o cur outer e) (Cond.conv D₂ W o cur outer e)
+theorem Cond.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) (outer : Bool) : ∀ e : Option Expr, Keeps (Cond.conv D₁ W o cur outer e) (Cond.conv D₂ W o cur outer e)
   | none => by simp only [Cond.conv]; exact .refl _
   | some e => by simp only [Cond.conv]; steps
-theorem Entries.conv_within (h : Decls.Within D₁ D₂) (W : Withs) : ∀ e : List (String × Scan), Keeps (Entries.conv D₁ W e) (Entries.conv D₂ W e)
+theorem Entries.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) : ∀ e : List (String × Scan), Keeps (Entries.conv D₁ W e) (Entries.conv D₂ W e)
   | [] => by simp only [Entries.conv]; exact .refl _
   | (n, s) :: es => by simp only [Entries.conv]; steps
-theorem Inputs.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ e : List (Scan × List Col), Keeps (Inputs.conv D₁ W o e) (Inputs.conv D₂ W o e)
+theorem Inputs.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ e : List (Scan × List Col), Keeps (Inputs.conv D₁ W o e) (Inputs.conv D₂ W o e)
   | [] => by simp only [Inputs.conv]; exact .refl _
   | (s, cs) :: is => by
     simp only [Inputs.conv]
     refine .bind (both_within ?_ ?_) fun _ => ?_ <;> steps
-theorem TvfArgs.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ e : List TvfArg, Keeps (TvfArgs.conv D₁ W o e) (TvfArgs.conv D₂ W o e)
+theorem TvfArgs.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ e : List TvfArg, Keeps (TvfArgs.conv D₁ W o e) (TvfArgs.conv D₂ W o e)
   | [] => by simp only [TvfArgs.conv]; exact .refl _
   | .scalar e :: as => by simp only [TvfArgs.conv]; steps
   | .model n i :: as => by simp only [TvfArgs.conv]; steps
@@ -202,10 +231,11 @@ end
 
 **A statement converts to the same plan wherever it stands.** `Stmt.conv` is the conversion the product runs. -/
 theorem Stmt.conv_within {D D' : Decls} (h : D.Within D') (s : Stmt) : Keeps (s.conv D) (s.conv D') := by
-  obtain ⟨T, E, C, M⟩ := D
-  obtain ⟨T', E', C', M'⟩ := D'
+  obtain ⟨T, E, C, M, I⟩ := D
+  obtain ⟨T', E', C', M', I'⟩ := D'
   obtain rfl : E' = E := h.externs
   obtain rfl : M' = M := h.models
+  obtain rfl : I' = I := h.inner
   unfold Stmt.conv Stmt.convPlain
   refine .bind (Scan.conv_within h _ _ _) fun q => .bind (.refl _) fun ts => .bind (.refl _) fun ps x hx => ?_
   dsimp only at hx ⊢

@@ -49,6 +49,7 @@ corpus 081 0   # 081_cte_simple: WITH
 corpus 082 0   # 082_cte_chained: a CTE that reads an earlier CTE
 corpus 083 0   # 083_cte_shadows_table_name: a CTE named like a table: the unqualified name is the CTE
 corpus 084 0   # 084_cte_inner_shadows_outer: an inner WITH shadows an outer CTE of the same name
+corpus 085 0   # 085_cte_recursive: WITH RECURSIVE with UNION ALL
 corpus 088 0   # 088_subquery_scalar: scalar subquery
 corpus 089 0   # 089_subquery_in: IN (SELECT ...)
 corpus 090 0   # 090_subquery_exists_correlated: correlated EXISTS

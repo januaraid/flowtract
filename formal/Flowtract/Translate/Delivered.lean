@@ -253,6 +253,7 @@ def droppedReason (c : Schema.Column) : String :=
 * `index` — プロジェクトが名前を挙げた定数（`List Core.Contract`）の中での位置（先頭が 0）。
 * `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
 * `placement` — 行ごとの表関数の新しい列が、入力の列の前に来るか後に来るか。契約に書かれていなければ「なし」。
+* `options` — 表関数の定数の引数の名前。`consts` と同じ順。
 * `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。 -/
 structure ContractDecl where
   index : Nat
@@ -261,6 +262,7 @@ structure ContractDecl where
   inputs : List String := []
   placement : Option Core.Placement := none
   consts : List SqlType
+  options : List String := []
   rows : RowCount
   same : Option Same
   digest : String
@@ -268,13 +270,13 @@ structure ContractDecl where
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.rows = d.rows ∧ c.same = d.same
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, rows := d.rows, same := d.same }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same }
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -310,25 +312,30 @@ theorem SameData.aggs (os ts : List SqlType) : ∀ l, Core.aggTypes? D os ts l =
   | [] => rfl
   | a :: l => by simp only [Core.aggTypes?, SameData.aggs os ts l, h.agg]
 
-theorem SameData.type : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
+end
+
+theorem SameData.set {D D' : Core.Decls} (h : SameData D D') (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
+  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
+
+theorem SameData.type {D D' : Core.Decls} (h : SameData D D') : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
   | .scan n, _ => by simp [Rel.type?, h.tables]
   | .values .., _ => rfl
   | .filter p q, os | .project es q, os | .unnest e o q, os | .distinct q, os | .limit o n q, os => by
-    simp only [Rel.type?, SameData.type q os]
-  | .join k a b on l r, os | .union l r, os => by simp only [Rel.type?, SameData.type l os, SameData.type r os]
-  | .agg keys aggs q, os => by simp only [Rel.type?, SameData.type q os, h.aggs]
+    simp only [Rel.type?, SameData.type h q os]
+  | .join k a b on l r, os | .union l r, os => by simp only [Rel.type?, SameData.type h l os, SameData.type h r os]
+  | .agg keys aggs q, os => by simp only [Rel.type?, SameData.type h q os, h.aggs]
   | .window part order f args q, os => by
-    simp only [Rel.type?, SameData.type q os, show f.type? D = f.type? D' from funext (h.win f)]
-  | .apply k n sub q, os => by simp only [Rel.type?, SameData.type q os, SameData.type sub]
+    simp only [Rel.type?, SameData.type h q os, show f.type? D = f.type? D' from funext (h.win f)]
+  | .apply k n sub q, os => by simp only [Rel.type?, SameData.type h q os, SameData.type h sub]
   | .call f consts args q, os | .rowwise f consts is n q, os | .table f consts q, os => by
     rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;>
-      simp only [Rel.type?, SameData.type q os, h1, h2] <;>
+      simp only [Rel.type?, SameData.type h q os, h1, h2] <;>
       cases q.type? D' os <;> simp only [h3, h4]
-
-theorem SameData.set (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
-  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
-
-end
+  | .recur d b st, os => by
+    simp only [Rel.type?, SameData.type h b os]
+    cases b.type? D' os with
+    | none => rfl
+    | some ts => simp only [SameData.type (h.set Core.workName ts) st os]
 
 theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (nodes : Closure),
     Closure.typed D vs nodes = Closure.typed D' vs nodes
@@ -487,7 +494,7 @@ def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contra
 
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まない。 -/
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
   target : d.target ∈ d.nodes.map (·.name)

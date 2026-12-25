@@ -1,6 +1,5 @@
 import Flowtract.GoogleSql.Tree.Syntax
-import Flowtract.GoogleSql.Core.Expr
-import Flowtract.GoogleSql.Core.Agg.Pos
+import Flowtract.GoogleSql.Core.Rel
 
 /-!
 # Flowtract.GoogleSql.Tree.Sem — what a resolved query means, stated on the analyzer's tree
@@ -8,8 +7,8 @@ import Flowtract.GoogleSql.Core.Agg.Pos
 This is the meaning a conversion is measured against. It follows the GoogleSQL documentation scan by
 scan, on the tree as the analyzer gives it: a row assigns values to **column ids**, and everything is
 a relation ("this outcome is permitted"). It uses neither the conversion nor an operator of the core;
-shared with the core are only the values, the order and equality of two values, and the rule for the
-outcomes of AND and OR.
+shared with the core are only the values, the order and equality of two values, the rule for the
+outcomes of AND and OR, and two constants: the number of iterations of a recursive query and the name under which it reads itself.
 
 * `Expr.Ev`, `Scan.Ev`, … are defined together, because a subquery is an expression.
 * An outcome is a result or an error. A result of a scan is a **list** of rows: its order is any
@@ -212,7 +211,7 @@ inductive ArgVal where
 * `agg` — 集約関数。引数の値の並びを、行の並びとして、読む順に受け取る。
 * `win` — 外部の窓関数。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
 * `pos` — 番号付けや前後の行の窓関数。NULL の扱いの指定と、行の場所を受け取る。
-* `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
+* `tvf` — テーブル関数。名前と、シグネチャで決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
 * `apart` — 外部の処理が答える、行ごとの関数。式の中にあっても、式とは別に計算される。 -/
 structure Meaning where
   scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
@@ -221,7 +220,7 @@ structure Meaning where
   agg : Fn → Ty → List (List Value) → Except Err Value → Prop
   win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
   pos : Fn → Ty → String → Core.Spot → Except Err Value → Prop
-  tvf : String → Int → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
+  tvf : String → Sig → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
   apart : Fn → Prop
 
 /-- 意味: 日付の部分などの列挙型の定数の番号。SQL の値ではない引数で、関数の働きを選ぶ。 -/
@@ -270,6 +269,10 @@ def Ctx.add (c : Ctx) (n : String) (s : Scan) (o : Asn) : Ctx := .mk c.tables ((
 /-- Every entry sees the entries before it. -/
 def Ctx.addAll (c : Ctx) (o : Asn) (es : List (String × Scan)) : Ctx :=
   es.foldl (fun c e => c.add e.1 e.2 o) c
+
+/-- 意味: 再帰する問い合わせの 1 回の繰り返しから見えるもの。自分自身の名前は、直前の回で得た行 `rows` を返す。ほかの名前は変わらない。 -/
+def Ctx.bind (c : Ctx) (rows : List (List Value)) : Ctx :=
+  .mk (fun n r => if n = Core.workName then r = .ok (rows.map fun v i => v[i]?) else c.tables n r) c.withs
 
 /-- The special forms: calls whose arguments are not all evaluated. -/
 def isAnd (f : Fn) : Prop := f.name = "GoogleSQL:$and"
@@ -787,6 +790,16 @@ inductive Inputs.Ev : Ctx → Asn → List (Scan × List Col) → Except Err (Li
       Inputs.Ev x o rest (.ok l') → Inputs.Ev x o ((s, cs) :: rest) (.ok (vs ++ l'))
   | err {x o is s cs e} : (s, cs) ∈ is → Scan.Ev x o s (.error e) → Inputs.Ev x o is (.error e)
 
+/-- 意味: `WITH RECURSIVE … UNION ALL` の繰り返し。`f` は残りの回数、`seen` はそれまでに得たすべての行、`new` は直前の回で得た行。毎回、`new` だけを
+自分自身の名前の中身として問い合わせを評価し、行が得られなくなったら `seen` が結果になる。上限の回数を終えても行が得られているときは、必ず
+エラーになる。文書は「500 回」が何回目の終わりを指すかを述べないので、残りが 2 回以下になってまだ行があるときから、エラーを許す。 -/
+inductive Rounds.Ev : Ctx → Asn → List (Scan × List Col) → Nat → List (List Value) → List (List Value) → Except Err (List (List Value)) → Prop
+  | done {x o st f seen} : Rounds.Ev x o st f seen [] (.ok seen)
+  | next {x o st f seen new vs res} : new ≠ [] → Inputs.Ev (x.bind new) o st (.ok vs) → Rounds.Ev x o st f (seen ++ vs) vs res →
+      Rounds.Ev x o st (f + 1) seen new res
+  | err {x o st f seen new e} : new ≠ [] → Inputs.Ev (x.bind new) o st (.error e) → Rounds.Ev x o st (f + 1) seen new (.error e)
+  | limit {x o st f seen new} : new ≠ [] → f ≤ 2 → Rounds.Ev x o st f seen new (.error .iterations)
+
 /-- 意味: テーブル関数の引数の値の並び。 -/
 inductive TvfArgs.Ev : Ctx → Asn → List TvfArg → Except Err (List ArgVal) → Prop
   | nil {x o} : TvfArgs.Ev x o [] (.ok [])
@@ -870,7 +883,7 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | grouping {x o h i ks as gs cs b l l'} : Scan.Ev x o b (.ok l) → (if h.ordered then l' = l else l'.Perm l) →
       Scan.Ev x o (.grouping h i ks as gs cs b) (.ok l')
   | groupingErr {x o h i ks as gs cs b e} : Scan.Ev x o b (.error e) → Scan.Ev x o (.grouping h i ks as gs cs b) (.error e)
-  /-- The body the reader wrote (`Tree.Keys`). -/
+  /-- The body the reader wrote (`Tree.Keys`, `Tree.ArrayOn`). -/
   | keyed {x o h s b l l'} : Scan.Ev x o b (.ok l) → (if h.ordered then l' = l else l'.Perm l) → Scan.Ev x o (.keyed h s b) (.ok l')
   | keyedErr {x o h s b e} : Scan.Ev x o b (.error e) → Scan.Ev x o (.keyed h s b) (.error e)
   | withsErr {x o h es q e} : Scan.Ev (x.addAll o es) o q (.error e) → Scan.Ev x o (.withs h es q) (.error e)
@@ -879,11 +892,20 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
       Scan.Ev x o (.withRef h n) (.ok l')
   | withErr {x o h n s o' x' e} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.error e) →
       Scan.Ev x o (.withRef h n) (.error e)
+  /-- `WITH RECURSIVE`: first the base, then the recursive part again and again on the rows of the iteration before. The working table
+  holds the rows by the positions of the columns. -/
+  | recursive {x o h b st vs r l} : Inputs.Ev x o b (.ok vs) → Rounds.Ev x o st Core.iterationLimit vs vs (.ok r) →
+      l.Perm (r.map (Asn.of h.ids)) → Scan.Ev x o (.recursive h b st) (.ok l)
+  | recursiveBaseErr {x o h b st e} : Inputs.Ev x o b (.error e) → Scan.Ev x o (.recursive h b st) (.error e)
+  | recursiveErr {x o h b st vs e} : Inputs.Ev x o b (.ok vs) → Rounds.Ev x o st Core.iterationLimit vs vs (.error e) →
+      Scan.Ev x o (.recursive h b st) (.error e)
+  /-- Inside the recursive part the name reads the working table, like a table with these columns. -/
+  | recursiveRef {x o h res} : Scan.Ev x o (.table h Core.workName "" (List.range h.all.length)) res → Scan.Ev x o (.recursiveRef h) res
   /-- `is`: which columns of the function's output the scan passes on. -/
-  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context rs vs (.ok t) →
+  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig rs vs (.ok t) →
       (∀ r ∈ t, r.length = out.length) → t.mapM (fun r => is.mapM (r[·]?)) = some rows →
       l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.tvf h n a rs out as is sig) (.ok l)
-  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context rs vs (.error e) →
+  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig rs vs (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
   | tvfArgErr {x o h n a rs out as is sig e} : TvfArgs.Ev x o as (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)

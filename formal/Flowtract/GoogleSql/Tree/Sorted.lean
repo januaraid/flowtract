@@ -127,6 +127,21 @@ theorem sorted_limit {P : OrderedPlan} {c off : Option Expr} {n : Core.Span} (hi
       obtain ⟨_, _, e, _⟩ := hi.2 _ _ _ hO hc.1 h3
       cases e⟩
 
+/-- LIMIT over a scan with an order, whose own rows have none. -/
+theorem ordered_limit_node {Q : OrderedPlan} {P P0 : Plan} {c off : Option Expr} {n : Core.Span} (hi : SortedSim (meaning D w node) x w db node O i Q) (hn : limitSpan c off = .ok n)
+    (h1 : pick Q.cur h.cols (.limit Q.order n Q.rel) = .ok P0) (h2 : checked D O P0 = .ok P) : SSim (meaning D w node) x w db node O (.limit h i c off) P :=
+  picked_node h1 h2 fun hO hc hv => by
+    cases hv with
+    | limit h3 h4 h5 h6 =>
+      obtain ⟨l, t, e', h7, h8, h9⟩ := hi.2 _ _ _ hO hc.1 h3
+      cases e'; obtain ⟨rfl, e2⟩ := limitSpan_ok hn h4 h5
+      rw [e2] at h6
+      exact ⟨_, rfl, _, h6, _, limit_doc h7 (.refl _) h9, Each.cut n h8⟩
+    | input hm h3 =>
+      obtain rfl := List.mem_singleton.1 hm
+      obtain ⟨_, _, e, _⟩ := hi.2 _ _ _ hO hc.1 h3
+      cases e
+
 theorem with_computed {cs : List (Col × Expr)} (hn : distinctIds (cs.map (·.1)) = true) (hd : separateIds (cur.filterMap id) (cs.map (·.1)) = true)
     {a : Asn} {ρ : Row} (hr : Reads cur a ρ) {vs : List Value} (hl : vs.length = cs.length) :
     Reads (cur ++ slots (cs.map (·.1))) (a.with (.of (cs.map (·.1.id)) vs)) (ρ ++ vs) := by
