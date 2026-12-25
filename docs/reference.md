@@ -1166,8 +1166,9 @@ are the three standard Lean axioms `propext`, `Classical.choice` and `Quot.sound
   which says nothing about the SQL. The memory limit does not bound the `flowtract`
   process itself (it no longer compiles the analyzer module when it starts; about
   0.2 GiB at the peak in one measurement of `verify` on the fixture). Not
-  covered by the time limit: the printing of the end, and the first judgement of the
-  command line by `translate`. If `flowtract` itself is killed, a program it started
+  covered by the time limit: the printing of the end. The first judgement of the command
+  line, which states the limits of the run, has a fixed limit of 60 seconds and 8,192
+  megabytes that no option changes; stopped by it the run ends with exit code 5. If `flowtract` itself is killed, a program it started
   ends with it on Windows; on Linux and macOS it may be left running. A run stopped by
   a limit ends with exit code 5, delivers no answer and writes no partial file (an
   output file is written whole or not at all). That a limit really stops a run is the

@@ -99,7 +99,7 @@ use crate::Outcome;
 
 /// What is enforced of the resource limits, per operating system, as stated in the usage text of every
 /// operation that has the options.
-pub const LIMITS_BOUNDARY: &str = "Resource limits of read, translate and docs (docs-site has none): --time-limit (seconds, the whole run; default 3600) and --memory-limit (megabytes, each started program; default 8192) are enforced by this program. The time limit is enforced on every system: a started program is killed at the deadline, and what this program does itself is given up at the deadline; a run stopped by a limit ends with exit code 5, prints no answer and writes no output, and an output that has begun to be written when the deadline comes is completed (an output file is written completely or not at all). Not covered by the time limit: printing the end of the run, and for translate the first judgement of the command line. The memory limit is applied on Windows and Linux only, by sampling the memory of a started program every few milliseconds and killing it at the limit (on Windows the system in addition refuses memory beyond the limit plus one eighth, to the started program and to every program it starts; on Linux the programs a started program starts itself, such as the compilers of lake, are sampled several times a second, each on its own); there is no memory limit on any other system (macOS among them). The memory of this program itself is not bounded. If this program itself is killed, a program it started ends with it on Windows; on Linux and macOS it may be left running.";
+pub const LIMITS_BOUNDARY: &str = "Resource limits of read, translate and docs (docs-site has none): --time-limit (seconds, the whole run; default 3600) and --memory-limit (megabytes, each started program; default 8192) are enforced by this program. The time limit is enforced on every system: a started program is killed at the deadline, and what this program does itself is given up at the deadline; a run stopped by a limit ends with exit code 5, prints no answer and writes no output, and an output that has begun to be written when the deadline comes is completed (an output file is written completely or not at all). Not covered by the time limit: printing the end of the run. The first judgement of the command line, which states the limits of the run, and the wording of an end by the verifier are calls of their own with a fixed limit of 60 seconds and 8192 megabytes, which no option changes; a judgement stopped by it ends the run with exit code 5. The memory limit is applied on Windows and Linux only, by sampling the memory of a started program every few milliseconds and killing it at the limit (on Windows the system in addition refuses memory beyond the limit plus one eighth, to the started program and to every program it starts; on Linux the programs a started program starts itself, such as the compilers of lake, are sampled several times a second, each on its own); there is no memory limit on any other system (macOS among them). The memory of this program itself is not bounded. If this program itself is killed, a program it started ends with it on Windows; on Linux and macOS it may be left running.";
 
 /// The limits applied to started programs.
 #[derive(Debug, Clone, Copy)]
@@ -140,6 +140,20 @@ pub(crate) struct Limits {
 
 /// `Flowtract.Cli.defaultLimits`.
 pub(crate) const DEFAULT_LIMITS: Limits = Limits { seconds: 3600, megabytes: 8192 };
+
+/// The fixed limits of a call that comes before the limits of the run are known, or that only words an end:
+/// a pure definition is asked, which answers within a second or so. No option changes them
+/// (`LIMITS_BOUNDARY` states them).
+pub(crate) const JUDGEMENT_LIMITS: Limits = Limits { seconds: 60, megabytes: 8192 };
+
+/// The end of a run whose first call was stopped by `JUDGEMENT_LIMITS` (exit code 5).
+pub(crate) fn judgement_stopped(who: &str, by: Stopped) -> Outcome {
+    let limit = match by {
+        Stopped::Time => format!("did not answer within {} seconds", JUDGEMENT_LIMITS.seconds),
+        Stopped::Memory => format!("used more than {} megabytes", JUDGEMENT_LIMITS.megabytes),
+    };
+    Outcome::Failed(format!("the {} {} when it was asked about the command line (a fixed limit of this program, which no option changes); it was stopped before any input was read. This is a failure of the tool, not a result about the input", who, limit))
+}
 
 /// The value of a limit option: ASCII digits only, not zero. A number beyond 64 bits is the largest one
 /// (a limit that is never reached).
