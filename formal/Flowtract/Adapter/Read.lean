@@ -566,7 +566,7 @@ def UpdateStatement.toJson : UpdateStatement → Json
       ("excludeColumns", .arr (d.excludeColumns.map .str)), ("columnsCompared", .bool d.compared),
       ("header", optStr d.header),
       ("contract", .arr (d.contract.map (·.toJson))),
-      ("clusterBy", .arr (d.clusterBy.map .str)) ]
+      ("clusterBy", .arr (d.clusterBy.map .str)), ("declarations", .arr (d.declarations.map .str)) ]
 
 /-- The canonical text of a node's definition: what its digest is computed from. It names
 every part of the definition: kind, creation query, the declaration of the update (query,

@@ -48,7 +48,7 @@ def MacroFree (k : String) (m : Json) : Prop :=
 /-- What the added entry is assumed to be.
 
 意味: 足すマクロ `kv` についての条件。キーが、その `package_name` と `name` から作った識別名であり、
-組み込みのパッケージのマクロでなく、フックの中の語 `this`、`ref`、`source` に取って代わらず、値（作成時刻を除く）がそれ自身と
+組み込みのパッケージのマクロでなく、フックと本文の中の語 `this`、`ref`、`source`、`config` に取って代わらず、値（作成時刻を除く）がそれ自身と
 等しいこと（同じキーが 2 度現れない値なら等しい）。 -/
 structure ForeignMacro (kv : String × Json) : Prop where
   key : macroKeyOk kv = true
@@ -228,8 +228,8 @@ theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
   have hs : statementOf (inc.map (addMacro kv)) e = statementOf inc e := by
     unfold statementOf
     rw [addMacro_otherEntry]
-  have hi : incrementalOf (inc.map (addMacro kv)) (fr.map (addMacro kv)) e =
-      incrementalOf inc fr e := by
+  have hi : incrementalOf ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e =
+      incrementalOf ctx inc fr e := by
     unfold incrementalOf
     rw [addMacro_incrementalCode, addMacro_incrementalCode, hs]
   have hf : flagDependence (inc.map (addMacro kv)) (fr.map (addMacro kv)) e =

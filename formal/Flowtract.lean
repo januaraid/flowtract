@@ -178,6 +178,7 @@ import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.Translate
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.StepSound
+import Flowtract.Translate.BatchWindow
 import Flowtract.Translate.Contracts
 import Flowtract.Translate.Declare
 import Flowtract.Translate.Phases

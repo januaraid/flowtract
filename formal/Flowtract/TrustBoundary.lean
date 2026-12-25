@@ -416,6 +416,10 @@ External obligations (not established by Lean):
     analyzer resolves these names against the table; a name that denotes no column of it is refused. A run that overrides the declaration (Dataform `--override-protected`;
     `--full-refresh` on a `protected` table still runs the incremental statement) is
     outside the model;
+  - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
+    a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core 1.12.8. Verified is
+    one batch, for every aligned time span; that dbt adds this filter and nothing else, that every batch succeeds, that the tables read stay the same during the run, and
+    that parallel batches act as if one after another is confirmed outside (`Dbt.batchPremise`);
   - declared dependencies: they are what the artifact lists. dbt computes them with the
     creation branch (they can miss a `source()` used only in the incremental branch and
     never contain the model's own table). The declared sources that the code of an incremental model names are added

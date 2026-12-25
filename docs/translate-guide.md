@@ -250,7 +250,8 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 対応している（いま）:
 
 - 増分更新のテーブル。初回の作成、既にあるテーブルの更新、許されていれば全件更新の、すべてを変換する。Dataform では、追加、`uniqueKey` による `MERGE`、`INSERT_OVERWRITE`。dbt では、`merge`（キーが無ければ追加）と `insert_overwrite`。
-  dbt の `microbatch`、`copy_partitions`、知らない方式は断る。設定ごとの扱いは `docs/settings.md` にある。
+  dbt の `microbatch` は、バッチ一つの実行を、どの期間についても変換する（期間の条件は成果物に無いので、本文から組み立てる。できなければ断る）。
+  `copy_partitions`、知らない方式は断る。設定ごとの扱いは `docs/settings.md` にある。
 - テーブル、増分更新のテーブル、論理ビューからなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルか、依存閉包がビューだけのビューである。
 - 値の型: BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP（列の値として。リテラルと、TIMESTAMP の関数は対象外）、JSON（列の値として）、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、

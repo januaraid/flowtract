@@ -291,7 +291,7 @@ it does not know dbt stops before it writes.
 
 例: `full_refresh: true` で方式が `merge` のモデルは真、`microbatch` のモデルは偽。 -/
 def alwaysRebuilt (e : Json) : Bool :=
-  ((configOf e).get? "full_refresh").bind Json.bool? == some true &&
+  ((configOf e).get? "full_refresh").bind Json.bool? == some true && (configOf e).getStr? "incremental_strategy" != some "microbatch" &&
     match dbtUpdate ((configOf e).getStr? "incremental_strategy") .absent with
     | .other _ => false
     | _ => true
@@ -340,7 +340,10 @@ def kindOf (e : Json) : NodeKind :=
 theorem other_strategy_not_table (e : Json) (name : String) (hi : (configOf e).getStr? "materialized" = some "incremental")
     (hs : (configOf e).getStr? "incremental_strategy" = some name) (hm : name ≠ "merge") (ho : name ≠ "insert_overwrite") :
     kindOf e ≠ .table := by
-  have hr : alwaysRebuilt e = false := by simp [alwaysRebuilt, hs, dbtUpdate_unknown name .absent hm ho]
+  have hr : alwaysRebuilt e = false := by
+    by_cases hb : name = "microbatch"
+    · subst hb; simp [alwaysRebuilt, hs]
+    · simp [alwaysRebuilt, hs, dbtUpdate_unknown name .absent hm ho hb]
   unfold kindOf
   simp only [hi, hr, Option.getD_some]
   repeat' split
@@ -394,7 +397,7 @@ structure Context where
   hookRefs : List (String × HookTable)
   /-- 意味: ソースの識別名と、フックの `source` が指せるテーブルとしての記述。 -/
   hookSources : List (String × HookTable)
-  /-- 意味: フックの中で、プロジェクトのマクロかパッケージが取って代わる語（`this`、`ref`、`source` のうち）。 -/
+  /-- 意味: フックと本文の中で、プロジェクトのマクロかパッケージが取って代わる語（`this`、`ref`、`source`、`config` のうち）。 -/
   hookShadows : List String
   /-- 意味: ソースの、SQL の中での書き方（`relation_name`）と名前。同じプロジェクトのノードが作るテーブルを指すソースは
   入れない（`ref()` で読む SQL と、書き方が同じだから）。 -/
@@ -519,15 +522,11 @@ def configFields (k : NodeKind) : List Field :=
     { key := "column_types", cls := .noEffect
       why := "used only by seeds" },
     { key := "event_time", cls := .noEffect
-      why := "used only by microbatch models and by --sample, neither of which is supported" },
-    { key := "batch_size", cls := .noEffect
-      why := "used only by the microbatch strategy, which is not supported" },
+      why := "no effect on this table; a microbatch model that reads it gets a filter on it, which is read there. --sample, the other use, is refused" },
     { key := "lookback", cls := .noEffect, initial := [.num "1"]
-      why := "used only by the microbatch strategy, which is not supported" },
+      why := "selects which batches of a microbatch model run; the verification is about every batch" },
     { key := "begin", cls := .noEffect
-      why := "used only by the microbatch strategy, which is not supported" },
-    { key := "concurrent_batches", cls := .noEffect
-      why := "used only by the microbatch strategy, which is not supported" },
+      why := "selects which batches of a microbatch model run; the verification is about every batch" },
     { key := "on_configuration_change", cls := .noEffect, initial := [.str "apply"]
       why := "used only by materialized views, which are not supported" },
     { key := "freshness", cls := .noEffect
@@ -637,6 +636,8 @@ def configFields (k : NodeKind) : List Field :=
       { key := "incremental_predicates", cls := .read
         why := "part of the update statement: a row of the table outside the conditions is not matched" },
       { key := "partitions", cls := .read, why := "the partitions that insert_overwrite replaces" },
+      { key := "batch_size", cls := .read, shape := isStrOrNull, why := "the length of the time span of a batch of microbatch" },
+      { key := "concurrent_batches", cls := .read, shape := isBoolOrNull, why := "whether batches of microbatch may run at the same time" },
       { key := "merge_update_columns", cls := .read, why := "the columns the update statement changes" },
       { key := "merge_exclude_columns", cls := .read, why := "the columns the update statement leaves" },
       { key := "on_schema_change", cls := .premise [.str "ignore"]
@@ -657,6 +658,10 @@ def configFields (k : NodeKind) : List Field :=
       { key := "incremental_predicates", cls := .noEffect
         why := "not used: the model is not incremental" },
       { key := "partitions", cls := .noEffect
+        why := "not used: the model is not incremental" },
+      { key := "batch_size", cls := .noEffect
+        why := "not used: the model is not incremental" },
+      { key := "concurrent_batches", cls := .noEffect
         why := "not used: the model is not incremental" },
       { key := "merge_update_columns", cls := .noEffect
         why := "not used: the model is not incremental" },
@@ -1089,10 +1094,28 @@ def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
   settingsIn nodeFields "" e ++ settingsIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap fun x => settingsIn x.1 (x.2.1 ++ ".") x.2.2
 
+/-- 意味: 増分更新のモデルが、期間ごとに分けて実行されること（方式が `microbatch`）。 -/
+def microbatch (e : Json) : Bool :=
+  (configOf e).getStr? "incremental_strategy" == some "microbatch" && kindOf e == .incremental
+
+/-- What no artifact says of a model that is run in batches, and what the verification of one batch needs in order to say something
+about a run of dbt.
+
+意味: `microbatch` のモデルについて、成果物に書かれていないことと、外で確認する事実。 -/
+def batchPremise : String :=
+  "The artifact contains neither the filter on event_time that dbt puts around the tables a batch reads nor which batches a run has (that depends on begin, lookback, the clock, --event-time-start, --event-time-end and dbt retry). " ++
+  "Verified is one batch, for every time span of the length batch_size that is aligned in UTC and starts before 9999-01-01, with the filter as dbt 1.12 writes it. To be confirmed outside Flowtract: " ++
+  "(1) the project has no macro get_incremental_microbatch_sql of its own, and dbt puts this filter around every ref and source whose table declares event_time and changes nothing else in the SQL from batch to batch; " ++
+  "(2) every batch of the run succeeded (dbt goes on after a failed batch and reports a partial success); " ++
+  "(3) the tables the model reads do not change between the batches of a run, and batches that run at the same time leave the table as if they had run one after another; " ++
+  "(4) what the specification assumes about this table before a run holds before every batch, that is, also of the content the previous batch left. " ++
+  "Not verified: that the batches that ran cover all the data (a row whose event_time is NULL is in no batch)."
+
 /-- 意味: モデルの設定が伴う、外で確認する事実の一覧。 -/
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn (configTable custom e) "config." (configOf e) ++
-    (nestedObjects custom e).flatMap fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2
+    (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
+    if microbatch e then [("config.incremental_strategy", batchPremise)] else []
 
 /-- 意味: `depends_on` の形の検査（`nodes` があれば、文字列の配列）。対応していない種別の要素
 （シードなど）には `nodes` が無いことがある。 -/
@@ -1238,6 +1261,20 @@ def neverRebuilt (e : Json) : Bool :=
 def otherEntry (other : Option Json) (id : String) : Option Json :=
   other.bind fun m => (m.get? "nodes").bind (·.get? id)
 
+/-- 意味: `microbatch` のバッチの大きさ（書かれたまま。無ければ空）。 -/
+def batchSize (e : Json) : String := ((configOf e).getStr? "batch_size").getD ""
+
+/-- 意味: バッチの期間を表す変数の宣言。`microbatch` のモデルでなければ空。 -/
+def batchDeclarations (e : Json) : List String := if microbatch e then windowDeclarations (batchSize e) else []
+
+/-- The rendering of a compiled text for one batch. dbt renders the model again in every batch, with a filter around the tables that
+declare `event_time`; no compile result has that rendering.
+
+意味: コンパイル済みコード `code` に、dbt がバッチごとに加える期間の条件を付けたもの。`microbatch` のモデルでなければ `code` のまま。条件を付けられない
+ものも `code` のままで、そのモデルは対応範囲外になる（`batchProblems`）。 -/
+def batchedQuery (ctx : Context) (e : Json) (code : String) : String :=
+  if microbatch e then (batchCode (hookNames ctx e) ((e.getStr? "raw_code").getD "") code).getD code else code
+
 /-- 意味: 増分更新のモデルの、更新の文を書くもとになる宣言。`sql_header` は、増分の状態のコンパイル結果の
 もの、ほかは作成の状態のものを読む。 -/
 def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
@@ -1254,25 +1291,30 @@ def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
         (((configOf e).getStr? "on_schema_change").getD "")
       header := (otherEntry inc (idOf e)).bind headerOf
       contract := contractOf e
-      clusterBy := clusterOf e }
+      clusterBy := clusterOf e
+      declarations := batchDeclarations e }
 
 /-- 意味: 増分更新のモデルの、更新の宣言（成果物から読んだもの）。増分クエリは、増分の状態の
 コンパイル結果の同じノードのコンパイル済みコード。全件更新のクエリは、全件更新のコンパイル結果の
 同じノードのコンパイル済みコード（作成のクエリと同じでも、そのまま持つ。契約を強制するときは、契約の列を
-選ぶ形に包む）。ただし、作り直さないと宣言されたモデルは、全件更新のクエリを持たない。 -/
-def incrementalOf (inc fr : Option Json) (e : Json) : RawIncremental :=
+選ぶ形に包む）。ただし、作り直さないと宣言されたモデルは、全件更新のクエリを持たない。`microbatch` のモデルでは、どちらのクエリにも、
+バッチの期間の条件を付ける（`batchedQuery`）。 -/
+def incrementalOf (ctx : Context) (inc fr : Option Json) (e : Json) : RawIncremental :=
   let cfg := configOf e
   let strategy := cfg.getStr? "incremental_strategy"
   let key := DeclaredKey.ofJson (cfg.get? "unique_key")
-  { query := incrementalCode inc (idOf e), strategy := strategy, uniqueKey := key
+  { query := (incrementalCode inc (idOf e)).map (batchedQuery ctx e), strategy := strategy, uniqueKey := key
     update := (dbtUpdate strategy key).settled (statementOf inc e)
     fullRefresh := dbtFullRefresh ((cfg.get? "full_refresh").bind Json.bool?)
-    refresh := if neverRebuilt e then none else (incrementalCode fr (idOf e)).map (contractQuery (contractOf e))
+    refresh := if neverRebuilt e then none
+      else ((incrementalCode fr (idOf e)).map (batchedQuery ctx e)).map (contractQuery (contractOf e))
     statement := statementOf inc e }
 
 /-- 意味: テーブルを作る文を含むジョブ。`sql_header` があれば、同じジョブの先頭に置く。クエリ `code` が
-`_dbt_max_partition` を含む増分更新のモデルでは、dbt が加える変数の宣言が、その前に付く。常に作り直すモデル（`alwaysRebuilt`）でも付く。 -/
+`_dbt_max_partition` を含む増分更新のモデルでは、dbt が加える変数の宣言が、その前に付く。常に作り直すモデル（`alwaysRebuilt`）でも付く。
+`microbatch` のモデルでは、期間の変数の宣言（`batchDeclarations`）が、いちばん前に付く。 -/
 def creationJob (e : Json) (header code : Option String) : List Piece :=
+  (batchDeclarations e).map (fun s => .sql .declaration (s ++ ";")) ++
   (if (configOf e).getStr? "materialized" == some "incremental" then
     (maxPartition (partitionOf e) (relationOf e) (code.getD "")).toList.map fun s => .sql .declaration (s ++ ";")
   else []) ++ header.toList.map (.sql .header) ++ [.main]
@@ -1456,6 +1498,59 @@ def changedProblems (what : String) (e o : Json) : List (String × String) :=
     ("config." ++ k ++ what,
       "differs from the one of the creation state: the value changes from compile to compile (invocation_id, run_started_at, the full-refresh flag)")
 
+/-- 意味: モデルの本文に、自分のテーブルを表す `{{ this }}` があること。 -/
+def namesThis (raw : String) : Bool :=
+  let text := lineFeeds raw.toList
+  ((hookPieces text.length text).getD []).any fun p =>
+    match p.tableName with
+    | some (.own _) => true
+    | _ => false
+
+/-- Whether the code may read the table of the model itself, or a table whose name is not written in full.
+
+意味: コードが、モデル自身のテーブルを読むかもしれないこと。注釈と文字列の外に、自分のテーブルの名前（大文字と小文字は区別しない）か、`_dbt_max_partition`、
+名前の中の逆斜線、ワイルドカード、テーブルの情報の一覧があれば、真。 -/
+def mayReadOwn (e : Json) (code : String) : Bool :=
+  let text := (String.ofList (uncommented .code [] code.toList)).toLower
+  (((e.getStr? "alias").getD "").toLower :: ["_dbt_max_partition", "\\", "*`", "information_schema", "__tables__"]).any fun w =>
+    (text.splitOn w).length > 1
+
+/-- Batches of dbt can run at the same time. If a batch reads the table of the model, what it finds then depends on the other batches. dbt runs them one
+after another if `concurrent_batches` is false, or if it is not set and the model names `this`.
+
+意味: `microbatch` のモデルについての、対応範囲の外にある理由。バッチの大きさ、分割の単位との一致（違うか、単位が書かれていなければ、dbt が止まる）、フックと `sql_header`（最初か最後のバッチでだけ
+送られる）、Flowtract が加える変数と同じ名前、同時に動きうるバッチが自分のテーブルを読むこと、期間の条件を付けられない本文（`batchCode`）を挙げる。
+
+例: 本文に `{% if is_incremental() %}` があるモデルでは、最後の理由。 -/
+def batchProblems (ctx : Context) (e : Json) : List (String × String) :=
+  if !microbatch e then [] else
+  let raw := (e.getStr? "raw_code").getD ""
+  let code := (e.getStr? "compiled_code").getD ""
+  (if ["hour", "day", "month", "year"].contains (batchSize e) then [] else
+    [("config.batch_size of a microbatch model is none of hour, day, month and year", Json.quote (batchSize e))]) ++
+  (if ((configOf e).get? "partition_by").bind (·.getStr? "granularity") == some (batchSize e) then [] else
+    [("config.partition_by.granularity of a microbatch model is not written or is not its batch_size: dbt stops", Json.quote (batchSize e))]) ++
+  (if (hooksOf "pre-hook" e ++ hooksOf "post-hook" e).any hookRuns then
+    [("hook of a microbatch model", "dbt sends it only before the first or after the last batch of a run, and the artifact does not say which batches a run has")] else []) ++
+  (if (headerOf e).isSome then
+    [("config.sql_header of a microbatch model", "it is rendered again for every batch, and the artifact has only the rendering without a batch")] else []) ++
+  (if ((raw ++ code).toLower.splitOn "flowtract_batch").length > 1 then
+    [("microbatch", "the text contains flowtract_batch, the beginning of names that Flowtract uses for the time span of a batch")] else []) ++
+  (if mayReadOwn e code && !(match ((configOf e).get? "concurrent_batches").bind Json.bool? with
+      | some b => !b
+      | none => namesThis raw) then
+    [("a microbatch model that may read its own table while other batches run", "set concurrent_batches: false")] else []) ++
+  if (batchCode (hookNames ctx e) raw code).isSome then [] else
+    [("microbatch model whose text for a batch cannot be derived",
+      "the filter on event_time that dbt adds in every batch is in no artifact. Flowtract derives it if raw_code consists of SQL, {# comments #}, one or more calls of config() and {{ this }}, {{ ref('model') }} and {{ source('source', 'table') }} outside quotations and comments, "
+      ++ "if every event_time is the plain name of a column that is not declared to be quoted (dbt writes it in double quotes, which BigQuery reads as a text), if no referenced model is ephemeral, and if the result without the filters is compiled_code; Jinja statements, other macros, var() and the marks {{- and -}} are not read")]
+
+/-- 意味: ほかのコンパイル結果の、`microbatch` のモデルの要素 `o` が、作成の状態のもの `e` と違うこと。本文に展開のたびに変わるものが無ければ、同じになる。 -/
+def renderingProblems (e o : Json) : List (String × String) :=
+  if microbatch e && (o.getStr? "compiled_code" != e.getStr? "compiled_code" || (headerOf o).isSome) then
+    [("compiled code of a microbatch model", "differs between the compile results: the SQL of a batch is not known")]
+  else []
+
 /-- The node read from one entry of `nodes`.
 
 意味: `nodes` の要素一つから読み取ったノード。作成のクエリは、1 つ目のコンパイル結果の
@@ -1466,12 +1561,13 @@ def changedProblems (what : String) (e o : Json) : List (String × String) :=
 加える。対応している種別のモデルでは、
 ノードのキー、設定のキー、中のオブジェクトのキーを表に照らし、関係の書き方、送られる SQL を決められること
 （`settingProblems`）、設定がほかのコンパイル結果でも同じこと（`changedSettings`）、依存するソースも確かめて、
-対応範囲の外にある理由を挙げる。 -/
+対応範囲の外にある理由を挙げる。`microbatch` のモデルでは、クエリにバッチの期間の条件を付け（`batchedQuery`）、付けられない理由も
+挙げる（`batchProblems`、`renderingProblems`）。 -/
 def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
   let kind := nodeKind inc fr e
   { name := nameOf "alias" e, kind := kind, aliases := [], declaredDeps := modelDeps ctx inc fr e
-    compiledSql := (e.getStr? "compiled_code").map (sentQuery kind e)
-    incremental := if kind = .incremental then some (incrementalOf inc fr e) else none
+    compiledSql := ((e.getStr? "compiled_code").map (batchedQuery ctx e)).map (sentQuery kind e)
+    incremental := if kind = .incremental then some (incrementalOf ctx inc fr e) else none
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
@@ -1482,7 +1578,8 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         (if relationOk "alias" e then [] else
           [("relation_name is not `database`.`schema`.`alias`",
             ((e.get? "relation_name").getD .null).render)]) ++
-        settingProblems ctx e ++
+        (settingProblems ctx e ++ batchProblems ctx e ++
+          ((otherEntry inc (idOf e)).toList ++ (otherEntry fr (idOf e)).toList).flatMap (renderingProblems e)) ++
         ((otherEntry inc (idOf e)).toList.flatMap fun o =>
           headerProblems " (incremental compile result)" o ++ changedProblems " (incremental compile result)" e o) ++
         ((otherEntry fr (idOf e)).toList.flatMap fun o =>
@@ -1513,18 +1610,40 @@ the keys that are read known.
 マクロが、作成・更新の文を変えないことは、そのマクロについての警告が確認を求める（`macroWarnings`）。 -/
 def customAllowed (m : Json) : Bool := confirmedVersions.contains (version m)
 
+/-- What dbt writes for the declared `event_time` of a table in the filter. dbt quotes it if the entry of the column says so, or else the configuration of the
+source, and it does so with the general column class (`dbt.adapters.base.column`), not with that of BigQuery: the filter then has the name in double quotes, which
+BigQuery reads as a text, and the cast of that text to TIMESTAMP fails. Such a declaration is therefore not read.
+
+意味: 要素に宣言された `event_time` の、SQL での書き方。宣言が無ければ「なし」。列の名前一つでなければ、読めないものとして空の文字列。列の記述の `quote`（無ければ、ソースの
+`quoting.column`）が真のときも、空の文字列: dbt は名前を二重引用符で囲み、BigQuery はそれを列でなく文字列として読む。
+
+例: `event_time: at` は `at`、`event_time: "date(at)"` は空の文字列。 -/
+def eventField (e : Json) : Option String :=
+  match (configOf e).get? "event_time" with
+  | none | some .null => none
+  | some (.str f) =>
+    if f.isEmpty then none
+    else if !plainColumn f then some ""
+    else
+      let own := ((columnEntries e).find? fun kv => (kv.2.getStr? "name").getD kv.1 == f).bind fun kv =>
+        (kv.2.get? "quote").bind Json.bool?
+      let all := ((e.get? "quoting").bind (·.get? "column")).bind Json.bool?
+      some (if own.getD (all.getD false) then "" else f)
+  | some _ => some ""
+
 /-- 意味: 要素を、フックが名前で指せるテーブルとして見たもの。識別名と組にする。`name` が無ければ「なし」。テーブルを持たない
 一時的なモデルなど、`relation_name` が決まった形でないものには、書き方が無い。 -/
 def hookTable (leaf group : String) (e : Json) : Option (String × HookTable) :=
   (e.getStr? "name").map fun name =>
-    (idOf e, { group := e.getStr? group, name, text := if relationOk leaf e then e.getStr? "relation_name" else none })
+    (idOf e, { group := e.getStr? group, name, text := if relationOk leaf e then e.getStr? "relation_name" else none
+               eventTime := eventField e })
 
-/-- dbt looks a name of a hook up among the macros and packages of the project before its own
-`this`, `ref` and `source`.
+/-- dbt looks a name of a hook or a model up among the macros and packages of the project before its own
+`this`, `ref`, `source` and `config`.
 
-意味: マクロ `e` が、フックの中で取って代わる語。マクロかそのパッケージの名前が `this`、`ref`、`source` のどれかなら、その語。 -/
+意味: マクロ `e` が、フックと本文の中で取って代わる語。マクロかそのパッケージの名前が `this`、`ref`、`source`、`config` のどれかなら、その語。 -/
 def shadowedBy (e : Json) : List String :=
-  ["this", "ref", "source"].filter fun w => e.getStr? "name" == some w || e.getStr? "package_name" == some w
+  ["this", "ref", "source", "config"].filter fun w => e.getStr? "name" == some w || e.getStr? "package_name" == some w
 
 /-- 意味: 組み込みでないマクロが、フックの中で取って代わる語の一覧。 -/
 def hookShadowsOf (m : Json) : List String :=
@@ -2261,7 +2380,8 @@ rule gives for `incremental_strategy` and `unique_key`.
 `compiled_code` そのもの、全件更新のクエリは、作り直さないと宣言されたモデルでは「なし」、それ
 以外では全件更新のコンパイル結果の同じノードの `compiled_code` そのもの（どちらも、作成のクエリで
 代えることはない）、更新は、書かれた `incremental_strategy` と `unique_key` に対応づけの規則を
-当てたもの、全件更新を許すかどうかは `full_refresh` から決めたものである。
+当てたもの、全件更新を許すかどうかは `full_refresh` から決めたものである。`microbatch` のモデルでは、3 つのクエリのどれも、`compiled_code` に
+dbt がバッチごとに加える期間の条件を付けたもの（`batchedQuery`）である。ほかのモデルでは、付けるものは無い（`batchedQuery_other`）。
 
 変数:
 * `c` — 作成の状態のコンパイル結果。例: `--compiled` で指定したディレクトリの内容
@@ -2278,12 +2398,12 @@ theorem node_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.mani
       n.name = nameOf "alias" e ∧
       n.kind = nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e ∧
       (kindOf e ≠ .incremental → n.kind = kindOf e) ∧
-      n.compiledSql = (e.getStr? "compiled_code").map (sentQuery n.kind e) ∧ n.declaredDeps = modelDeps (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e ∧
+      n.compiledSql = ((e.getStr? "compiled_code").map (batchedQuery (contextOf m) e)).map (sentQuery n.kind e) ∧ n.declaredDeps = modelDeps (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e ∧
       (n.kind ≠ .incremental → n.incremental = none) ∧
       (n.kind = .incremental → ∃ inc, n.incremental = some inc ∧
-        inc.query = incrementalCode (i.bind (·.manifest)) (idOf e) ∧
+        inc.query = (incrementalCode (i.bind (·.manifest)) (idOf e)).map (batchedQuery (contextOf m) e) ∧
         inc.refresh = (if neverRebuilt e then none
-          else (incrementalCode (f.bind (·.manifest)) (idOf e)).map (contractQuery (contractOf e))) ∧
+          else ((incrementalCode (f.bind (·.manifest)) (idOf e)).map (batchedQuery (contextOf m) e)).map (contractQuery (contractOf e))) ∧
         inc.strategy = (configOf e).getStr? "incremental_strategy" ∧
         inc.uniqueKey = DeclaredKey.ofJson ((configOf e).get? "unique_key") ∧
         inc.update = (dbtUpdate inc.strategy inc.uniqueKey).settled inc.statement ∧
@@ -2299,8 +2419,48 @@ theorem node_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.mani
   · have hk' : nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e ≠ .incremental := hk
     simp [modelNode, hk']
   · have hk' : nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e = .incremental := hk
-    exact ⟨incrementalOf (i.bind (·.manifest)) (f.bind (·.manifest)) e, by simp [modelNode, hk'],
+    exact ⟨incrementalOf (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e, by simp [modelNode, hk'],
       rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 題名: microbatch でない dbt のモデルのクエリには、何も付け加えられない
+
+変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
+* `e` — `nodes` の要素。例: 方式が `merge` のモデル
+* `code` — コンパイル済みコード。例: `select 1 as id` -/
+theorem batchedQuery_other (ctx : Context) (e : Json) (code : String) (h : microbatch e = false) :
+    batchedQuery ctx e code = code := by simp [batchedQuery, h]
+
+/-- 題名: 期間の条件を付けられない microbatch の dbt のモデルは、対応範囲外の理由を持つ
+
+**The compiled code, which has no filter, is never verified in the place of the code of a batch.** If no text for a batch can be
+derived, there is a reason; if one can, it is the query (`batchCode_written` says what it is).
+
+変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
+* `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
+* `e` — `nodes` の要素。例: 方式が `microbatch` のモデル
+* `code` — 作成の状態のコンパイル済みコード。例: `` select * from `p`.`raw`.`ev` `` -/
+theorem batch_text_derived (ctx : Context) (inc fr : Option Json) (e : Json) (code : String) (hb : microbatch e = true)
+    (hc : e.getStr? "compiled_code" = some code) (h : (modelNode ctx inc fr e).unsupported = []) :
+    batchCode (hookNames ctx e) ((e.getStr? "raw_code").getD "") code = some (batchedQuery ctx e code) := by
+  simp only [RawNode.unsupported, List.append_eq_nil_iff] at h
+  obtain ⟨⟨hkind, hdecl⟩, -⟩ := h
+  have hs : supportedNodeKind (nodeKind inc fr e) = true := by
+    cases hsk : supportedNodeKind (nodeKind inc fr e) with
+    | true => rfl
+    | false => simp [modelNode, hsk] at hkind
+  simp only [modelNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
+  have hp : batchProblems ctx e = [] := hdecl.1.1.1.2.1.2
+  unfold batchProblems at hp
+  simp only [hb, hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.getD_some, List.append_eq_nil_iff] at hp
+  have hd := hp.2
+  unfold batchedQuery
+  rw [ite_eq_left hb]
+  cases hx : batchCode (hookNames ctx e) ((e.getStr? "raw_code").getD "") code with
+  | some s => rfl
+  | none => simp [hx] at hd
 
 /-- 題名: dbt のモデルの項目かその設定に、規則に無いキーか、既定値以外の値を持つ意味の無い機能のキーがあれば、そのモデルは対応範囲外の理由を持つ
 
@@ -2789,7 +2949,7 @@ theorem unwritable_setting_unsupported (ctx : Context) (inc fr : Option Json) (e
     | false => simp [modelNode, hsk] at hkind
   simp only [modelNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
   rcases h with h | h
-  · exact h hdecl.1.1.1.2
+  · exact h hdecl.1.1.1.2.1.1
   · exact h hdecl.2
 
 private theorem lookup_of_mem {β : Type} {a : String} :
@@ -2988,10 +3148,10 @@ theorem custom_key_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm 
       w.subject = nameOf "alias" kv.2 ++ ": " ++ place ∧ w.confirm = customKeyPremise := by
   rcases h with ⟨h1, h2, rfl⟩ | ⟨d, hd, h1, h2, rfl⟩
   · refine premise_warned c i f m hm kv hkv hs ("config." ++ k, customKeyPremise) ?_
-    exact List.mem_append_left _ (custom_premise hc h1 h2)
+    exact List.mem_append_left _ (List.mem_append_left _ (custom_premise hc h1 h2))
   · refine premise_warned c i f m hm kv hkv hs ("columns." ++ d.1 ++ "." ++ k, customKeyPremise) ?_
-    refine List.mem_append_right _ (List.mem_flatMap.2
-      ⟨(withCustom (customAllowed m) columnFields d.2, "columns." ++ d.1, d.2), ?_, custom_premise hc h1 h2⟩)
+    refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2
+      ⟨(withCustom (customAllowed m) columnFields d.2, "columns." ++ d.1, d.2), ?_, custom_premise hc h1 h2⟩))
     simp only [nestedObjects, List.mem_append]
     exact .inl (.inl (.inl (.inl (.inr (List.mem_map.2 ⟨d, hd, rfl⟩)))))
 

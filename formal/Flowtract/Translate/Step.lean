@@ -499,27 +499,37 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
           scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
         | _ => stopFailed ("node " ++ n.name ++ ": a script was not read")
 
-/-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていず、プロジェクトのワイルドカードテーブルにも合わないことの確認。 -/
-def namesFree (names : List String) (n : RawNode) : M Unit :=
+/-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていず、プロジェクトのワイルドカードテーブルにも合わないことと、
+読むテーブルの列 `columns` に、Flowtract が加える変数と同じ名前（大文字と小文字は区別しない）が無いことの確認。同じ名前なら、変数の位置で列が読まれる。 -/
+def namesFree (names columns : List String) (n : RawNode) : M Unit :=
   match n.taken? with
   | some t => stopUnsupported n.name "SQL" ("the text contains " ++ t ++ ", a name that the statements of the tool use")
   | none =>
     match n.helpers.find? fun x => names.any fun s => s == x || Schema.Table.covers ⟨s, []⟩ x with
     | some h => stopUnsupported n.name "update" ("the project has a table " ++ h ++ ", or a wildcard table whose name matches it, and this is the intermediate table of the tool")
-    | none => .ok ()
+    | none =>
+      match columns.find? fun c => Adapter.addedVariables.any fun v => v == c.toLower with
+      | some c => stopUnsupported n.name "SQL" ("a table the node reads has a column " ++ c ++ ", a name that Flowtract uses for a variable")
+      | none => .ok ()
 
-theorem namesFree_ok {names : List String} {n : RawNode} (h : namesFree names n = .ok ()) :
-    ∀ x ∈ n.helpers, ∀ s ∈ names, s ≠ x ∧ Schema.Table.covers ⟨s, []⟩ x = false := by
-  intro x hx s hs
+/-- 題名: 途中のテーブルの名前とプロジェクトのテーブルの名前は重ならず、読むテーブルの列は Flowtract が加える変数の名前を持たない -/
+theorem namesFree_ok {names columns : List String} {n : RawNode} (h : namesFree names columns n = .ok ()) :
+    (∀ x ∈ n.helpers, ∀ s ∈ names, s ≠ x ∧ Schema.Table.covers ⟨s, []⟩ x = false) ∧
+      ∀ c ∈ columns, c.toLower ∉ Adapter.addedVariables := by
   unfold namesFree at h
   split at h
   · cases h
   · split at h
     · cases h
     · rename_i hf
-      have := List.find?_eq_none.1 hf x hx
-      simp only [List.any_eq_true, Bool.or_eq_true, beq_iff_eq, not_exists, not_and, not_or, Bool.not_eq_true] at this
-      exact this s hs
+      split at h
+      · cases h
+      · rename_i hv
+        refine ⟨fun x hx s hs => ?_, fun c hc hm => ?_⟩
+        · have := List.find?_eq_none.1 hf x hx
+          simp only [List.any_eq_true, Bool.or_eq_true, beq_iff_eq, not_exists, not_and, not_or, Bool.not_eq_true] at this
+          exact this s hs
+        · exact List.find?_eq_none.1 hv c hc (List.any_eq_true.2 ⟨_, hm, beq_self_eq_true _⟩)
 
 /-- 意味: プロジェクトのテーブルの名前。 -/
 def Fixed.tableNames (f : Fixed) : List String := f.static.content.nodes.map (·.name) ++ f.static.content.sources
@@ -549,7 +559,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
   let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path⟩
-  namesFree names n
+  namesFree names (tables.flatMap fun t => t.columns.map (·.name)) n
   let start := startNames moved (tables.map (·.table))
   let creation ← jobsOf n [] .create
   match n.incremental with

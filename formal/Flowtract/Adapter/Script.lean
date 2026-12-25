@@ -357,6 +357,8 @@ structure DbtUpdate where
   contract : List ContractColumn := []
   /-- 意味: 中間テーブルの `cluster by` の列（書かれたまま）。 -/
   clusterBy : List String := []
+  /-- 意味: クエリを使うジョブの先頭に Flowtract が置く変数の宣言（`windowDeclarations`）。dbt が送る文には無い。`microbatch` でなければ空。 -/
+  declarations : List String := []
   deriving DecidableEq, Repr
 
 /-- The declaration from which the update statement is written.
@@ -453,6 +455,41 @@ def nullsFlag : String := "flowtract_nulls_match"
 /-- 意味: `nullsFlag` の宣言。値は `rand()` から作るので、TRUE も FALSE も許される。 -/
 def nullsFlagDeclaration : String := "declare " ++ nullsFlag ++ " bool default (rand() < 0.5)"
 
+/-- 意味: バッチの始まりの時刻を決める、0001-01-01 からの時間数の変数の名前。Flowtract が加える変数で、dbt が送る文には無い。 -/
+def batchHour : String := "flowtract_batch_hour"
+
+/-- 意味: バッチの期間の始まり（含む）を表す変数の名前。dbt は、この位置に時刻の文字列を書く。 -/
+def batchStart : String := "flowtract_batch_start"
+
+/-- 意味: バッチの期間の終わり（含まない）を表す変数の名前。dbt は、この位置に時刻の文字列を書く。 -/
+def batchEnd : String := "flowtract_batch_end"
+
+/-- 意味: Flowtract が、値の分からないものを表すために文に加える変数の名前。テーブルの列が同じ名前を持つと、列のほうが読まれる。 -/
+def addedVariables : List String := [nullsFlag, batchHour, batchStart, batchEnd]
+
+/-- The window of one batch of dbt, as variables of the script. Which windows a run has is decided when it runs, so the
+window is any one: the hour is a new value of seven hexadecimal digits (every number below 16 ^ 7 can be drawn,
+`Translate.every_hour_reached`), the start is cut to the size of the batch in UTC, as dbt does. The last
+window dbt makes can be empty (start = end), so that is drawn too; one whose end lies before its start selects no row either. A start at or
+after 9999-01-01 is not represented. The declarations are not sent by dbt, so they must not bring a failure or a premise of their own: `safe_cast`,
+`ifnull` and the two bounds make them succeed for every value of the hour, without an argument about the text of a UUID, and the zone is written, so that
+nothing is supposed about the default time zone.
+
+意味: バッチ一つの期間を、値の分からない変数として宣言する文。始まりは、UTC で大きさ `size` に切りそろえた、どの時刻でもありうる
+（0001-01-01 から 9998 年の終わりまで）。終わりは、その次の区切りか、始まりと同じ時刻（空の期間）。どの期間を実行するかは、実行のとき
+に決まり、成果物に書かれていないので、どの期間についても検証する。
+
+例: 大きさが `day` なら、始まりは 2024-05-01 00:00:00、終わりは 2024-05-02 00:00:00 でありうる。 -/
+def windowDeclarations (size : String) : List String :=
+  let next :=
+    if size = "month" then "timestamp_trunc(timestamp_add(" ++ batchStart ++ ", interval 31 day), month, 'UTC')"
+    else if size = "year" then "timestamp_trunc(timestamp_add(" ++ batchStart ++ ", interval 366 day), year, 'UTC')"
+    else "timestamp_add(" ++ batchStart ++ ", interval 1 " ++ size ++ ")"
+  [ "declare " ++ batchHour ++ " int64 default (ifnull(safe_cast(concat('0x', substr(generate_uuid(), 1, 7)) as int64), 0))",
+    "declare " ++ batchStart ++ " timestamp default (timestamp_trunc(timestamp_seconds(if(" ++ batchHour ++ " >= 0 and " ++ batchHour ++
+      " < 87640656, " ++ batchHour ++ ", 0) * 3600 - 62135596800), " ++ size ++ ", 'UTC'))",
+    "declare " ++ batchEnd ++ " timestamp default (if(rand() < 0.5, " ++ batchStart ++ ", " ++ next ++ "))" ]
+
 /-- 意味: dbt が、更新の条件（`on`）に書く条件の一覧。追加の条件、分割の列についての常に真の条件、
 キーの条件の順。 -/
 def DbtUpdate.matching (d : DbtUpdate) (key : DbtKey) (nullsMatch : Option Bool) : List String :=
@@ -485,7 +522,7 @@ def DbtUpdate.updated (d : DbtUpdate) (columns : List String) : List String :=
 意味: dbt が、既存のテーブルを変えるために送るジョブの並び。各ジョブは文の並び。`sql_header` は、
 ツールが書く位置に、書かれたまま置く。 -/
 def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (List String) :=
-  let header := d.header.toList
+  let header := d.declarations ++ d.header.toList
   let cols := columnList t.columns
   let createTemp : List String :=
     (maxPartition d.partition t.table query).toList ++ header ++
@@ -657,11 +694,13 @@ def hookName : List HookWord → Option HookName
   | _ => none
 
 /-- 意味: フックが名前で指せるテーブル。`group` はパッケージかソースの名前、`text` は SQL での書き方（テーブルを持たないか、決まった
-形でなければ「なし」）。 -/
+形でなければ「なし」）。`eventTime` は、テーブルに宣言された `event_time` の、SQL での書き方（宣言が無ければ「なし」、読めない宣言では空の文字列）で、
+`microbatch` のモデルの本文だけが使う。 -/
 structure HookTable where
   group : Option String
   name : String
   text : Option String
+  eventTime : Option String := none
   deriving DecidableEq, Repr
 
 /-- What the names of a hook stand for, for one model.
@@ -727,12 +766,117 @@ def hookText (n : HookNames) (raw : String) : Option String :=
   else if raw.toList.contains '\r' then none
   else ((hookPieces raw.toList.length raw.toList).bind (sentPieces n)).map String.join
 
+/-! ## The text of a dbt model, once per batch
+
+A `microbatch` model is rendered again for every batch. The rendering in the compile result is the one without a batch: it has no filter. The
+model is therefore rendered here a second time, from `raw_code`, by the rules for hooks and one more: a call of `config` gives nothing. The rendering
+without filters has to be the compiled code; otherwise nothing is known of the text of a batch. -/
+
+/-- 意味: 名前に合うテーブルがちょうど一つのときの、その `event_time` の書き方。 -/
+def theEventTime (ts : List HookTable) (group : Option String) (name : String) : Option String :=
+  match ts.filter (·.named group name) with
+  | [t] => t.eventTime
+  | _ => none
+
+/-- 意味: 名前が指すテーブルに宣言された `event_time` の書き方。`this` には、dbt が条件を付けないので「なし」。 -/
+def HookNames.eventTime (n : HookNames) : HookName → Option String
+  | .own _ => none
+  | .ref g name => theEventTime n.refs g name
+  | .source s name => theEventTime n.sources (some s) name
+
+/-- What dbt writes in the place of a table with an `event_time`, with the variables of the window in the place of the two times.
+
+意味: dbt が、`event_time` の宣言されたテーブルの代わりに書く、期間で絞った問い合わせ。時刻の文字列の位置に、期間の変数を置く。
+
+例: `` (select * from `p`.`raw`.`ev` where cast(at as timestamp) >= flowtract_batch_start and cast(at as timestamp) < flowtract_batch_end) ``。 -/
+def batchFilter (table field : String) : String :=
+  "(select * from " ++ table ++ " where cast(" ++ field ++ " as timestamp) >= " ++ batchStart ++ " and cast(" ++ field ++
+    " as timestamp) < " ++ batchEnd ++ ")"
+
+/-- 意味: 開いた括弧（と、その中の `depth` 段の括弧）が閉じた後の文字の並び。`quote` は、読んでいる文字列を囲む引用符。閉じなければ「なし」。 -/
+def callEnds (quote : Option Char) (depth : Nat) : List Char → Option (List Char)
+  | [] => none
+  | '\\' :: [] => none
+  | '\\' :: c :: r => if quote.isSome then callEnds quote depth r else callEnds quote depth (c :: r)
+  | c :: r =>
+    match quote with
+    | some q => callEnds (if c == q then none else some q) depth r
+    | none =>
+      if c == '\'' || c == '"' then callEnds (some c) depth r
+      else if c == '(' || c == '[' || c == '{' then callEnds none (depth + 1) r
+      else if c == ')' || c == ']' || c == '}' then
+        match depth with
+        | 0 => some r
+        | d + 1 => callEnds none d r
+      else callEnds none depth r
+
+/-- 意味: `{{ … }}` の中身が、`config(…)` の呼び出し一つだけであること。展開すると空になる。
+
+例: ` config(materialized='incremental') ` は真、` config.get('x') ` は偽。 -/
+def configCall (s : List Char) : Bool :=
+  let s := s.dropWhile (·.isWhitespace)
+  s.take 6 == ['c', 'o', 'n', 'f', 'i', 'g'] &&
+    match (s.drop 6).dropWhile (·.isWhitespace) with
+    | '(' :: r => (callEnds none 0 r).any fun rest => rest.all (·.isWhitespace)
+    | _ => false
+
+/-- 意味: 部分が指すテーブルの名前。`{{ … }}` でないか、名前として読めなければ「なし」。 -/
+def HookPiece.tableName : HookPiece → Option HookName
+  | .value s => (hookWords none [] s).bind hookName
+  | _ => none
+
+/-- 意味: モデルの本文の部分の代わりに書かれるもの。バッチの無い展開（コンパイル結果）での文字列と、バッチごとの展開での文字列の組。2 つが違うのは、
+`event_time` の宣言されたテーブルを指す `ref` と `source` だけである。値が決まらないか、`event_time` の宣言が読めなければ「なし」。 -/
+def HookPiece.batched (n : HookNames) (p : HookPiece) : Option (String × String) :=
+  match p with
+  | .value s =>
+    if configCall s then if n.shadowed.contains "config" then none else some ("", "")
+    else p.tableName.bind fun x => (n.value x).bind fun v =>
+      match n.eventTime x with
+      | none => some (v, v)
+      | some f => if f.isEmpty then none else some (v, batchFilter v f)
+  | _ => (p.sent n).map fun s => (s, s)
+
+/-- 意味: 部分の並びの代わりに書かれるものの並び。一つでも決まらなければ「なし」。 -/
+def batchedPieces (n : HookNames) : List HookPiece → Option (List (String × String))
+  | [] => some []
+  | p :: ps => (p.batched n).bind fun s => (batchedPieces n ps).map (s :: ·)
+
+/-- 意味: 改行の書き方を `\n` にそろえた文字の並び。展開すると、どの改行も `\n` になる。 -/
+def lineFeeds : List Char → List Char
+  | [] => []
+  | '\r' :: '\n' :: r => '\n' :: lineFeeds r
+  | '\r' :: r => '\n' :: lineFeeds r
+  | c :: r => c :: lineFeeds r
+
+/-- 意味: 両端の空白を除いた文字の並び。 -/
+def trimSpace (cs : List Char) : List Char :=
+  ((cs.dropWhile (·.isWhitespace)).reverse.dropWhile (·.isWhitespace)).reverse
+
+/-- 意味: バッチごとの展開で変わる部分が、どれも、文字列、引用符で囲んだ名前、`/* */` の注釈の途中に無いこと。行末までの注釈の中にあってもよい: 条件は改行を含まないので、注釈の中に収まる。
+`before` は、それまでの展開。 -/
+def filtersInCode (before : String) : List (String × String) → Bool
+  | [] => true
+  | p :: ps => (p.1 == p.2 || wholeText before) && filtersInCode (before ++ p.1) ps
+
+/-- The code of a `microbatch` model with the filter of a batch, from the text of the model.
+
+意味: `microbatch` のモデルの、バッチごとの展開。`raw` は書かれた本文、`compiled` はコンパイル結果のコード（条件が無い）。書かれた本文を規則で展開し、条件を
+除いたものが、両端の空白を除いてコンパイル結果のコードと同じときだけ、条件を付けたものを渡す。Jinja の文、マクロの呼び出し、`var` などがあれば「なし」。
+
+例: `` select * from {{ source('raw', 'ev') }} `` では、`from` の後が、期間で絞った問い合わせになる。 -/
+def batchCode (n : HookNames) (raw compiled : String) : Option String :=
+  ((hookPieces (lineFeeds raw.toList).length (lineFeeds raw.toList)).bind (batchedPieces n)).bind fun ps =>
+    if trimSpace (String.join (ps.map (·.1))).toList = trimSpace compiled.toList ∧ filtersInCode "" ps = true then
+      some (String.join (ps.map (·.2)))
+    else none
+
 /-! ## What the texts keep -/
 
 /-- 題名: 文を正確に書けない宣言からは、更新の文は一つも作られない
 
 変数:
-* `reason` — 書けない理由。例: `microbatch`
+* `reason` — 書けない理由。例: `delete+insert`
 * `t` — 対象のテーブル。例: `` `p.mart.t` ``
 * `query` — 増分クエリ。例: `SELECT 1 AS id` -/
 theorem updateText_unknown (reason : String) (t : Destination) (query : String) :
@@ -874,6 +1018,91 @@ theorem hookText_rendered (n : HookNames) (raw s : String) (h : isRendered raw.t
     have h4 := hookPieces_written hps
     rw [← h1, List.flatMap_map] at h4
     exact h4
+
+private theorem batchedPieces_each {n : HookNames} : ∀ {ps : List HookPiece} {ts : List (String × String)}, batchedPieces n ps = some ts →
+    ∃ parts : List (HookPiece × String × String),
+      parts.map (·.1) = ps ∧ (∀ x ∈ parts, x.1.batched n = some x.2) ∧ parts.map (·.2) = ts
+  | [], ts, h => by
+    have h' : some ([] : List (String × String)) = some ts := h
+    cases h'
+    exact ⟨[], rfl, by simp, rfl⟩
+  | p :: ps, ts, h => by
+    simp only [batchedPieces] at h
+    obtain ⟨s, hs, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨qs, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+    obtain ⟨parts, h1, h2, h3⟩ := batchedPieces_each hq
+    refine ⟨(p, s) :: parts, by simp [h1], fun x hx => ?_, by simp [h3]⟩
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact hs
+    · exact h2 x hx
+
+/-- 題名: dbt の microbatch のモデルの、バッチごとの展開は、書かれた本文の部分を順に置き換えたもので、期間の条件を除けば、コンパイル結果のコードと同じである
+
+**The text of a batch is the text of the model, part by part, and without the filters it is the compiled code** (up to blanks at both ends).
+What a part becomes is `HookPiece.batched`; that the two renderings differ in filters only is `HookPiece.batched_value`.
+
+変数:
+* `n` — 本文の中で使える名前。例: `source('raw', 'ev')` が `` `p`.`raw`.`ev` ``
+* `raw` — 書かれた本文。例: `select * from {{ source('raw', 'ev') }}`
+* `compiled` — コンパイル結果のコード。例: `` select * from `p`.`raw`.`ev` ``
+* `s` — バッチごとの展開。例: `from` の後に期間の条件が付いたもの
+* `parts` — 書かれた部分と、その 2 通りの展開の並び。例: `s` と、（`s`、`s`） -/
+theorem batchCode_written {n : HookNames} {raw compiled s : String} (h : batchCode n raw compiled = some s) :
+    ∃ parts : List (HookPiece × String × String), (parts.flatMap fun x => x.1.written) = lineFeeds raw.toList ∧
+      (∀ x ∈ parts, x.1.batched n = some x.2) ∧
+      trimSpace (String.join (parts.map (·.2.1))).toList = trimSpace compiled.toList ∧ s = String.join (parts.map (·.2.2)) := by
+  unfold batchCode at h
+  obtain ⟨ps, hps, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨qs, hq, hb⟩ := Option.bind_eq_some_iff.1 hps
+  obtain ⟨parts, h1, h2, h3⟩ := batchedPieces_each hb
+  split at h
+  · rename_i hc
+    cases h
+    refine ⟨parts, ?_, h2, ?_, ?_⟩
+    · have h4 := hookPieces_written hq
+      rw [← h1, List.flatMap_map] at h4
+      exact h4
+    · have h5 := hc.1
+      rw [← h3, List.map_map] at h5
+      exact h5
+    · rw [← h3, List.map_map]
+      rfl
+  · cases h
+
+/-- 題名: dbt の microbatch のモデルの本文の部分は、event_time の宣言されたテーブルを指す名前のほかは、バッチごとの展開でもコンパイル結果と同じになる
+
+変数:
+* `n` — 本文の中で使える名前。例: `source('raw', 'ev')` が `` `p`.`raw`.`ev` ``
+* `p` — 書かれた部分。例: `{{ source('raw', 'ev') }}`
+* `a` — コンパイル結果での文字列。例: `` `p`.`raw`.`ev` ``
+* `b` — バッチごとの展開での文字列。例: `` (select * from `p`.`raw`.`ev` where …) ``
+* `x` — 部分が指すテーブルの名前。例: ソース `raw` のテーブル `ev`
+* `f` — そのテーブルの `event_time`。例: `at` -/
+theorem HookPiece.batched_value {n : HookNames} {p : HookPiece} {a b : String} (h : p.batched n = some (a, b)) :
+    a = b ∨ ∃ x f, p.tableName = some x ∧ n.value x = some a ∧ n.eventTime x = some f ∧ b = batchFilter a f := by
+  cases p with
+  | value s =>
+    simp only [HookPiece.batched] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h; exact .inl rfl
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
+      split at h
+      · cases h; exact .inl rfl
+      · rename_i f hf
+        split at h
+        · cases h
+        · cases h; exact .inr ⟨x, f, hx, hv, hf, rfl⟩
+  | text c =>
+    change ((HookPiece.text c).sent n).map (fun s => (s, s)) = some (a, b) at h
+    obtain ⟨t, -, e⟩ := Option.map_eq_some_iff.1 h
+    cases e; exact .inl rfl
+  | comment c =>
+    change ((HookPiece.comment c).sent n).map (fun s => (s, s)) = some (a, b) at h
+    obtain ⟨t, -, e⟩ := Option.map_eq_some_iff.1 h
+    cases e; exact .inl rfl
 
 /-- A name that a table is found for is the name of exactly one table that has a text. -/
 theorem theTable_mem {ts : List HookTable} {g : Option String} {name s : String} (h : theTable ts g name = some s) :

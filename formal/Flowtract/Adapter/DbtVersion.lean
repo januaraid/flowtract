@@ -325,8 +325,8 @@ private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e :
     unfold nodeKind; rw [h1, h2]
   have hs : statementOf (inc.map (withVersion · v)) e = statementOf inc e := by
     unfold statementOf; rw [other_eq]
-  have hi : incrementalOf (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
-      incrementalOf inc fr e := by
+  have hi : incrementalOf ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
+      incrementalOf ctx inc fr e := by
     unfold incrementalOf; rw [incremental_eq, incremental_eq, hs]
   have hf : flagDependence (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
       flagDependence inc fr e := by
