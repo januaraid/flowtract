@@ -89,7 +89,7 @@ theorem Scope.began_scope (s : Scope) (n : String) (os : List RawOption) :
 theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : RawTable} (hm : c.mode = "CREATE_OR_REPLACE")
     (hP : ∀ (cs : List Command) (s1 s' : Scope) (t' : ScopeTable) (os : List RawOption) (temp : Bool) (u : Unit), t'.name = c.name → createTemp c.1.1.2.2.1 = .ok temp →
       (s1.tables = s.tables ∧ s1.dropped = s.dropped ∧ s1.replaced = s.replaced) → (s'.tables = s.tables ∧ s'.dropped = s.dropped ∧ s'.replaced = s.replaced) →
-      s1.replaces .replace c.name (c.splitAfter t') = .ok u → (c.2.1.1.isSome = true ∨ c.2.1.2.isSome = true → splitOf c = ([], [])) →
+      s1.replaces .replace c.name (c.splitAfter t') = .ok u →
       P (cs, (s'.replacing .replace temp c.name (c.splitAfter t')).withTable (t'.optioned os (c.splitAfter t')))) :
     Yields P (s.createOf c) := by
   obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
@@ -98,7 +98,6 @@ theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : Raw
   unfold Scope.createOf
   dsimp only
   generalize RawTable.splitAfter _ = split at hP ⊢
-  generalize splitOf _ = own at hP ⊢
   refine yields_bind fun src _ => ?_
   have h1 := Scope.began_scope s (pathName path) options
   generalize s.began (pathName path) options = s1 at *
@@ -114,33 +113,28 @@ theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : Raw
   · exact yields_bind nofun
   split
   · refine yields_ite (fun _ => nofun) fun _ => ?_
-    refine yields_ite (fun _ => nofun) fun hw => ?_
     refine yields_ite (fun _ => nofun) fun _ => ?_
     split
     · refine yields_ite (fun _ => nofun) fun _ => ?_
       refine yields_bind fun y hy => ?_
       refine yields_bind fun u ha => ?_
       have h2 := Scope.inherited_scope hy
-      exact yields_ok (hP _ _ _ _ _ _ u (Scope.inherited_named hy) ht h1 ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩ ha fun _ => Decidable.not_not.1 hw)
+      exact yields_ok (hP _ _ _ _ _ _ u (Scope.inherited_named hy) ht h1 ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩ ha)
     · nofun
-  · rename_i hsource
-    refine yields_bind fun y hy => ?_
+  · refine yields_bind fun y hy => ?_
     refine yields_bind fun u ha => ?_
-    have hc : clone.isSome = true ∨ copy.isSome = true → own = ([], []) := by
-      obtain ⟨rfl, rfl⟩ := Option.or_eq_none_iff.1 hsource
-      exact fun h => h.elim nofun nofun
     have hn : y.1.name = pathName path ∧ y.2.tables = s1.tables ∧ y.2.dropped = s1.dropped ∧ y.2.replaced = s1.replaced := by
       split at hy
       · exact ⟨Scope.inherited_named (refused_else hy), Scope.inherited_scope (refused_else hy)⟩
       · cases hy; exact ⟨rfl, rfl, rfl, rfl⟩
     have h2 : y.2.tables = s.tables ∧ y.2.dropped = s.dropped ∧ y.2.replaced = s.replaced := ⟨hn.2.1.trans h1.1, hn.2.2.1.trans h1.2.1, hn.2.2.2.trans h1.2.2⟩
     split
-    · exact yields_ok (hP _ _ _ _ _ _ u hn.1 ht h1 h2 ha hc)
+    · exact yields_ok (hP _ _ _ _ _ _ u hn.1 ht h1 h2 ha)
     · refine yields_ite (fun _ => nofun) fun _ => ?_
-      refine yields_ite (fun _ => yields_ok (hP _ _ _ _ _ _ u hn.1 ht h1 h2 ha hc)) fun _ => ?_
+      refine yields_ite (fun _ => yields_ok (hP _ _ _ _ _ _ u hn.1 ht h1 h2 ha)) fun _ => ?_
       refine yields_ite (fun _ => nofun) fun _ => ?_
       refine yields_ite (fun _ => nofun) fun _ => ?_
-      exact yields_ok (hP _ _ _ _ _ _ u hn.1 ht h1 h2 ha hc)
+      exact yields_ok (hP _ _ _ _ _ _ u hn.1 ht h1 h2 ha)
 
 theorem Scope.table?_tables {s s' : Scope} (h : s'.tables = s.tables) (n : String) : s'.table? n = s.table? n := by unfold Scope.table?; rw [h]
 
@@ -150,7 +144,7 @@ theorem createOf_replaced {P : List Command × Scope → Prop} {s : Scope} {c : 
     (hP : ∀ (cs : List Command) (s' : Scope) (t' : ScopeTable) (os : List RawOption), t'.name = c.name → splitReason t (c.splitAfter t') = none →
       P (cs, s'.withTable (t'.optioned os (c.splitAfter t')))) :
     Yields P (s.createOf c) :=
-  createOf_makes hm fun _ _ _ _ _ _ _ hn _ h1 _ ha _ => hP _ _ _ _ hn (Scope.replaces_ok ((Scope.table?_tables h1.1 _).trans ht) ha)
+  createOf_makes hm fun _ _ _ _ _ _ _ hn _ h1 _ ha => hP _ _ _ _ hn (Scope.replaces_ok ((Scope.table?_tables h1.1 _).trans ht) ha)
 
 /-- **What the statement asks of a table that may be there before the script is remembered**, to be compared with what the script leaves (`Translate.split_sound`).
 
@@ -167,7 +161,7 @@ theorem first_split {s : Scope} {c : RawTable} {r : List Command × Scope} (h : 
     (hs : createTemp c.1.1.2.2.1 = .ok false) (ht : s.table? c.name = none) (hd : c.name ∉ s.dropped) :
     ∃ t, r.2.table? c.name = some t ∧ (c.name, t.split) ∈ r.2.replaced := by
   refine createOf_makes (P := fun r => ∃ t, r.2.table? c.name = some t ∧ (c.name, t.split) ∈ r.2.replaced) hm ?_ r h
-  intro cs s1 s' t' os temp _ hn he _ h2 _ _
+  intro cs s1 s' t' os temp _ hn he _ h2 _
   cases hs.symm.trans he
   refine ⟨t'.optioned os (c.splitAfter t'), ?_, ?_⟩
   · have := Scope.withTable_table? (s'.replacing .replace false c.name (c.splitAfter t')) (t'.optioned os (c.splitAfter t'))
@@ -212,38 +206,6 @@ theorem replaced_split {s : Scope} {c : RawTable} {r : List Command × Scope} (h
   intro cs s' t' os hn hx
   obtain ⟨u, new, h1, h2, h3, h4⟩ := made_split (s := s') (os := os) hn hx
   exact ⟨u, new, h1, h2, h3, RawTable.splitAfter_written h4⟩
-
-/-- **A copy has the partitioning and the clustering of its source.** On BigQuery the clause was refused, with empty tables, also where it was that of the source.
-
-題名: テーブルを COPY か CLONE で作る文を受け付けたなら、文に PARTITION BY も CLUSTER BY も書かれていない
-
-新しいテーブルの分割とクラスタ化は、元のテーブルのものである（`RawTable.splitAfter`）。
-
-変数:
-* `s` — 文の前に見えるもの
-* `c` — CREATE TABLE の文。例: `CREATE OR REPLACE TABLE p.d.t COPY p.d.s`
-* `r` — 残る文と、その後に見えるもの -/
-theorem copied_split {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r)
-    (hc : c.2.1.1.isSome = true ∨ c.2.1.2.isSome = true) : splitOf c = ([], []) := by
-  refine (show Yields (fun _ => splitOf c = ([], [])) (s.createOf c) from ?_) r h
-  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
-  unfold Scope.createOf
-  dsimp only at hc ⊢
-  generalize RawTable.splitAfter _ = split
-  generalize splitOf _ = own
-  refine yields_bind fun _ _ => yields_bind fun _ _ => yields_bind fun _ _ => ?_
-  refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  refine yields_bind fun _ _ => yields_bind fun _ _ => ?_
-  refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  split
-  · exact yields_bind nofun
-  split
-  · refine yields_ite (fun _ => nofun) fun _ => ?_
-    exact yields_ite (fun _ => nofun) fun hw _ _ => Decidable.not_not.1 hw
-  · rename_i hsource
-    obtain ⟨rfl, rfl⟩ := Option.or_eq_none_iff.1 hsource
-    exact hc.elim nofun nofun
 
 /-- **ALTER TABLE leaves the columns alone by which the table is partitioned or clustered.**
 

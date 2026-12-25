@@ -1382,10 +1382,12 @@ def RawTable.name (c : RawTable) : String := pathName c.1.1.2.1
 /-- 意味: CREATE TABLE の文の、OR REPLACE と IF NOT EXISTS の有無を表す語。 -/
 def RawTable.mode (c : RawTable) : String := c.1.1.2.2.2
 
-/-- 意味: CREATE TABLE の文に、LIKE、COPY、CLONE の元が書かれていること。 -/
-def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.1.isSome || c.2.1.1.isSome || c.2.1.2.isSome
+/-- Without LIKE the answer has a table reference without a name (`RawLike`).
 
-/-- 意味: CREATE TABLE の文が作るテーブルの、分割とクラスタ化。`t` は、LIKE、COPY、CLONE の元について分かっていること。文に書かれた方を使い、書かれていない方は、元のものを引き継ぐ。COPY と CLONE には書けない（`Scope.createOf`）。
+意味: CREATE TABLE の文に、LIKE、COPY、CLONE の元が書かれていること。 -/
+def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.1.any (·.1.isSome) || c.2.1.1.isSome || c.2.1.2.isSome
+
+/-- 意味: CREATE TABLE の文が作るテーブルの、分割とクラスタ化。`t` は、LIKE、COPY、CLONE の元について分かっていること。文に書かれた方を使い、書かれていない方は、元のものを引き継ぐ。COPY と CLONE では、書いた文を解析器が拒む（BigQuery も拒む）。
 どちらか決まらなければ「なし」。 -/
 def RawTable.splitAfter (c : RawTable) (t : ScopeTable) : Option (List Kept × List Kept) :=
   let w := splitOf c
@@ -1464,8 +1466,6 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   | some source =>
     let what := if c.2.1.1.isSome then "CREATE TABLE CLONE" else "CREATE TABLE COPY"
     if temp then notCovered what "a temporary table" "a table that stays"
-    -- seen on BigQuery: the clause is refused, also where it is that of the source
-    else if splitOf c ≠ ([], []) then notCovered what "PARTITION BY or CLUSTER BY" "neither of them: the copy has the partitioning and the clustering of its source"
     else if !defs.isEmpty || source?.isSome || c.2.2.2.2.isSome then refuse (.inconsistent "ResolvedCreateTableStmtProto" "a copy with columns or a query of its own")
     else match source with
       | .table h n _ is =>

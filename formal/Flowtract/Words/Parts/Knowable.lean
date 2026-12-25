@@ -66,7 +66,6 @@ reading_names Flowtract.Translate.taken_sound : done => "変換したノード",
 reading_names Flowtract.Translate.rounds_sound : done => "変換したノード", d => "ノード", t => "そのテーブル", l => "列の制限"
 reading_names Flowtract.GoogleSql.Tree.replaced_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "前のテーブル", "t'" => "新しいテーブル", new => "分割方法"
 reading_names Flowtract.GoogleSql.Tree.altered_split : s => "文の前の範囲", place => "文の場所", name => "テーブルの名前", quiet => "IF_EXISTSの有無", actions => "文の操作", r => "文の結果", t => "テーブル", a => "操作"
-reading_names Flowtract.GoogleSql.Tree.copied_split : s => "文の前の範囲", c => "作成の文", r => "文の結果"
 reading_names Flowtract.GoogleSql.Tree.first_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "新しいテーブル"
 reading_names Flowtract.Translate.split_sound : done => "変換したノード", d => "ノード", r => "求めるもの", t => "残るテーブル"
 reading_names Flowtract.Translate.kinds_sound : nodes => "プロジェクトのノード", done => "変換したノード", d => "ノード", x => "呼ばれた対象", k => "分かる種類"
