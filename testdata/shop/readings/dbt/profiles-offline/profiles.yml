@@ -1,0 +1,22 @@
+# Offline profile of the fixture. It holds NO credential:
+# - "token" is a placeholder string. dbt-bigquery needs some credential object before it
+#   can compile anything; with method oauth-secrets it builds that object locally.
+# - "api_endpoint" points at this machine (tools/bq_stub.py, when it runs), so a request that dbt sends to
+#   BigQuery never leaves this machine.
+# Profile name, target name, project and dataset are the same as in ../profiles.yml, so
+# that the compiled SQL and the target variables do not differ.
+shop:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth-secrets
+      token: placeholder-not-a-credential
+      api_endpoint: http://127.0.0.1:19050
+      project: flowtract-fixture
+      dataset: staging
+      location: US
+      threads: 1
+      job_retries: 0
+      job_creation_timeout_seconds: 5
+      job_execution_timeout_seconds: 5

@@ -1,0 +1,6 @@
+config {
+  type: "declaration",
+  schema: "raw",
+  name: "orders",
+  description: "External input: one row per order (fictional). It is written while the pipeline runs."
+}
