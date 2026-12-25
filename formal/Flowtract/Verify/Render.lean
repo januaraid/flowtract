@@ -1008,7 +1008,7 @@ def readBy (i : Input) (c : Case) (n : String) : Option String :=
     if x.table = n && x.several then
       let happen := ((i.model.amongAt c).lookup n).getD x.names |>.filter fun r => (x.statement branch r).isSome
       some (if happen.isEmpty then "the plain name; no statement of this case reads the table, so a requirement with this name has to hold for any rows that fit the declaration"
-        else "the plain name; its rows are those of a reading whose statement this run carries out (a statement in a branch that is not taken is none; if none of them is carried out, the rows are free). The readings of this case: " ++ ", ".intercalate happen)
+        else "the plain name; its rows are those of a reading whose statement this run carries out (a statement in a branch that is not taken is none; if none of them is carried out, the rows of any of the readings). The readings of this case: " ++ ", ".intercalate happen)
     else if x.names.contains n then some ((x.statement branch n).getD "no statement of this case reads the table under this name, so its rows have no influence on the run") else none
 
 /-- 意味: 前提の行に書くテーブル。入力のスキーマの前提は、その入力だけを書く。複数の文が読む入力では、名前の定めがほかのテーブルにもよるが、確認することではない。 -/
@@ -1157,6 +1157,14 @@ def batchLines (i : Input) : List String :=
 /-- 意味: 名前 `n` の要件の文か前提の条件が、実行の時点を名指しするか。 -/
 def namesMoment (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.moment
 
+/-- 意味: 名前 `n` の要件の文か前提の条件が時点を名指しする、最終テーブルを作る文のほかの、実行の文の名前。 -/
+def momentsNamed (i : Input) (n : String) : List String := (i.consts.find? (·.name.toString == n)).elim [] (·.moments)
+
+/-- 意味: 報告の行のうち、要件の文か前提 `n` が、どの文の時点を名指しするかを述べるもの。無ければ空。 -/
+def momentsText (i : Input) (n : String) : String :=
+  (if (momentsNamed i n).isEmpty then "" else " Statements of the run whose moments it names: " ++ ", ".intercalate (momentsNamed i n) ++ ".") ++
+    if i.consts.any fun c => c.name.toString == n && c.momentsOpen then " Some moment it names could not be read from its definition." else ""
+
 def obligationJson (i : Input) (row : ObligationRow) : Json :=
   let t := findText i.system row.key
   .obj [("id", .str row.key.1), ("kind", .str (kindName row.key.2)),
@@ -1166,6 +1174,7 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
     ("statement", optStr (t.map (·.proposition.statement.toString))),
     ("statementDigest", .str row.statement),
     ("momentOfRun", if (t.map (·.proposition.statement.toString)).any (namesMoment i) then .str Translate.momentStatementText else .null),
+    ("momentsOfStatements", .arr (((t.map (·.proposition.statement.toString)).elim [] (momentsNamed i)).map .str)),
     ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
     ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
     ("coverage", coverageJson row.coverage),
@@ -1284,6 +1293,7 @@ def assumptionJson (i : Input) (row : AssumptionRow) : Json :=
     ("stateBeforeRun", if (stateTables i row).isEmpty then .null else
       .obj [("tables", strs (stateTables i row)), ("text", .str Translate.stateBeforeRunText)]),
     ("momentOfRun", if namesMoment i row.assumption.1 then .str Translate.momentAssumptionText else .null),
+    ("momentsOfStatements", .arr ((momentsNamed i row.assumption.1).map .str)),
     ("use", .str (useName row.use))]
 
 /-- The two kinds of stated assumptions; written in the report and in the work package.
@@ -2090,7 +2100,7 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
    "      statement: " ++ ((t.map (·.proposition.statement.toString)).getD row.statement),
    "      stated assumptions: common: " ++ namesText i.system.commonAssumptions ++ "; individual: " ++
       namesText ((t.map (·.proposition.assumptions)).getD [])] ++
-  (if (t.map (·.proposition.statement.toString)).any (namesMoment i) then ["      moment of the run: " ++ Translate.momentStatementText] else []) ++
+  (if (t.map (·.proposition.statement.toString)).any (namesMoment i) then ["      moment of the run: " ++ Translate.momentStatementText ++ (t.map (·.proposition.statement.toString)).elim "" (momentsText i)] else []) ++
   (if (t.map (·.proposition.statement.toString)).any (openNames i) then ["      names of tables: " ++ openNamesText] else []) ++
   ((unreadNote i (t.map (·.proposition.statement.toString))).map ("      table not read: " ++ ·)).toList ++
   (match row.result, row.key.2 with
@@ -2300,7 +2310,7 @@ def itemLines (i : Input) : ReportItem → List String
           ((a.origin.map fun o => ": " ++ originText o ++ (if o = .author then "" else " (what to confirm: under the outside premises)")).getD "") ++
           (if (stateTables i a).isEmpty then "" else
             ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ " before the run: " ++ Translate.stateBeforeRunText) ++
-          (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText else "")
+          (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText ++ momentsText i a.assumption.1 else "")
       | _ => a.assumption.1)]
   | .node n => if n.support != .supported || !n.declaredUnsupported.isEmpty then
       ["  - " ++ (n.name ++ ": " ++ supportName n.support)] else []

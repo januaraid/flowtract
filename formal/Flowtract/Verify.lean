@@ -30,9 +30,9 @@ The propositions an author proves and the kernel checks, stated over the relatio
 assumptions normal execution was proved under. The statement of a proposition may be proved under
 fewer assumptions than normal execution needs; it is then about every run that succeeds.
 
-What a statement can name: the input tables, the final table, and one moment, that at which the statement making the final table begins
-(`RunMoment`, `Model.moment`). The moments of the other statements it cannot name; the premise about the moments of a run (`Model.ClockFits`)
-says that they are not later.
+What a statement can name: the input tables, the final table, and the moments at which the statements begin (`RunMoment`, `Model.moment`): that of the
+one that makes the final table, and, by their names, those of the others that use the current time. The premise about the moments of a run (`Model.ClockFits`)
+gives their range and their order.
 -/
 
 namespace Flowtract.Verify
@@ -130,7 +130,7 @@ def schemaHolds (t : Schema.Table) (db : Database) : Prop := ∃ rows, db t.tabl
 def inputsConform (m : Model) (db : Database) : Prop := ∀ t ∈ m.inputs, schemaHolds t db
 
 /-- 意味: 要件の文と前提が名指しする時点。実行の世界 `E` で、対象を作る文を始める時点である。 -/
-@[reducible] def Model.moment (m : Model) (E : RunWorld) : RunMoment := ⟨E.day m.target⟩
+@[reducible] def Model.moment (m : Model) (E : RunWorld) : RunMoment := ⟨E.day m.target, E.day⟩
 
 /-- 意味: 証明の対象になる入力。どの入力テーブルも宣言に合い、作成者の前提 `as` がどれも成り立つ。 -/
 def Admissible [RunMoment] (m : Model) (as : List AssumptionDef) (db : Database) : Prop :=
@@ -338,7 +338,7 @@ abbrev assumeOf (m : Model) (as : List AssumptionDef) (E : RunWorld) (db : Datab
 
 /-- The statement as the core states it. `node` is the node whose moment the statement may name (`RunMoment`); where the statement names none,
 it does not matter. -/
-abbrev postOf (rd : ReqDef) (node : String := rd.target) (E : RunWorld) (db : Database) (t : Table) : Prop := @rd.post ⟨E.day node⟩ db t
+abbrev postOf (rd : ReqDef) (node : String := rd.target) (E : RunWorld) (db : Database) (t : Table) : Prop := @rd.post ⟨E.day node, E.day⟩ db t
 
 /-- 題名: 正常実行と事後条件の証明目標がともに成り立つことは、中核の証明の対象が成り立つことと同じである
 
@@ -420,7 +420,7 @@ theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀
 **入力のデータベースと、実行の時点 `c` を 1 つずつ示せば、充足可能性の証明になる。** 実行の時点を名指しする前提のためのもの。どの文も `c` に
 始まる実行を示す。 -/
 theorem satShown_at (c : Clock) (hv : c.InService) (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible ⟨c⟩ m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl)
+    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible (.all c) m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl)
     (hm : NamedBy m.among db := by first | exact named_nil rfl | decide) :
     satShown m all as .filled :=
   let ⟨E, he, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => c) .plain
@@ -431,13 +431,13 @@ theorem satShown_at (c : Clock) (hv : c.InService) (hd : ((m.contractsOf all).ma
 **入力のデータベースを 1 つ示せば、充足可能性の証明になる。** 外部の処理の答えは、契約が満たせることから決まる。どの入力テーブルにも
 行があるデータベースなら、前提が、行のあるテーブルでも両立することの証明になる。 -/
 theorem satShown_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible ⟨.sample⟩ m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl)
+    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible (.all .sample) m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl)
     (hm : NamedBy m.among db := by first | exact named_nil rfl | decide) :
     satShown m all as .filled :=
   satShown_at .sample Clock.sample_inService hd hc hs db ha hf hn hm
 
 theorem satGoal_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible ⟨.sample⟩ m as db) (hn : m.absent = [] := by rfl)
+    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible (.all .sample) m as db) (hn : m.absent = [] := by rfl)
     (hm : NamedBy m.among db := by first | exact named_nil rfl | decide) : satGoal m all as :=
   let ⟨E, hv, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => .sample) .plain
   ⟨E, db, fun _ => {}, hE, by rw [Model.moment, hv]; exact ha, by simp [hn], by simp [Model.Fits, hs], sample_day hv, hm⟩
