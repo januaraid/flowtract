@@ -674,6 +674,14 @@ def certificateFailure (c : Certificates) : Option String :=
     ofCheck "the contracts as they were read from the project, or the types of the queries under them" c.declared).orElse fun _ =>
     ofCheck "the schemas of the external input tables as they were read from the project" c.schemas
 
+/-- 意味: 証明目標のデータベースが内容を定める名前。入力とその読み取り、実行の前の状態。 -/
+def heldNames (i : Input) : List String := (i.model.inputs ++ i.model.states).map (·.table)
+
+/-- 意味: 要件体系の文のうち、内容を引くテーブルの名前に誤りのあるものと、その誤り。定義から読めた名前について調べる。 -/
+def lookedFaults (i : Input) : List (Lean.Name × NameFault) :=
+  i.system.statements.flatMap fun n => ((Spec.lookup i.consts n).elim [] (·.tables)).filterMap fun t =>
+    (lookedFault? i.translation.readings (heldNames i) (i.closure.map (·.1)) t).map (n, ·)
+
 /-- 意味: 要件体系の前提のうち、宣言するテーブルの名前に誤りのあるものと、その誤り。 -/
 def nameFaults (i : Input) : List (Lean.Name × NameFault) :=
   i.system.assumptions.filterMap fun n => ((Spec.lookup i.consts n).bind fun c => match c.shape with
@@ -685,7 +693,8 @@ def nameFaults (i : Input) : List (Lean.Name × NameFault) :=
 終了コード 5）、入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の
 成功した値を渡す限り起こらない）、作成者の要件か命題が正常実行のための識別子を使っている（入力が
 使えない、終了コード 3）、要件の文を読み取れないか、仕様の述べる出力の列に問題がある（入力が使えない、終了コード 3。列が無い、名前が空、
-名前の重複、文どうしの違い）、前提が、どの読み取りかの決まらない名前か、読み取りでない名前を宣言している（入力が使えない、終了コード 3）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
+名前の重複、文どうしの違い）、前提が、どの読み取りかの決まらない名前か、読み取りでない名前を宣言している（入力が使えない、終了コード 3）、要件の文が、入力でも
+実行の前の状態でもない名前の内容を引いている（入力が使えない、終了コード 3）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
 無ければ「なし」。 -/
 def fault (i : Input) : Option Cli.Outcome :=
   match checkFailure i with
@@ -702,8 +711,8 @@ def fault (i : Input) : Option Cli.Outcome :=
         some (.input (.artifact (Spec.Problem.describe .reservedRequirement)))
       else if (i.system.statementFaults i.consts).isEmpty = false then
         some (.input (.artifact ("; ".intercalate ((i.system.statementFaults i.consts).map Spec.Problem.describe))))
-      else if (nameFaults i).isEmpty = false then
-        some (.input (.artifact ("; ".intercalate ((nameFaults i).map fun x => x.1.toString ++ ": " ++ x.2.text))))
+      else if (nameFaults i ++ lookedFaults i).isEmpty = false then
+        some (.input (.artifact ("; ".intercalate ((nameFaults i ++ lookedFaults i).map fun x => x.1.toString ++ ": " ++ x.2.text))))
       else if premisesOk i then none
       else some (.input (.artifact
         "the declared input tables, the contracts, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
@@ -787,7 +796,10 @@ theorem outcome_display_irrelevant (i : Input) :
       simp only [Spec.System.withoutDisplay, List.any_map]; rfl
     have hcp : i.system.withoutDisplay.statementFaults i.consts = i.system.statementFaults i.consts :=
       Spec.System.statementFaults_statements _ (by simp only [Spec.System.statements, hp])
-    simp only [fault, nameFaults, premisesOk, hp, ha, hr, hcp]
+    have hst : i.system.withoutDisplay.statements = i.system.statements := by simp only [Spec.System.statements, hp]
+    have hl : lookedFaults { i with system := i.system.withoutDisplay } = lookedFaults i := by
+      simp only [lookedFaults, hst]; rfl
+    simp only [fault, hl, nameFaults, premisesOk, hp, ha, hr, hcp]
     rfl
   simp only [outcome, outcomeWith, hreq, hchk, hfault]
 
@@ -846,7 +858,10 @@ theorem outcome_formalized (i : Input) :
   have hfault : fault { i with system := i.system.formalized } = fault i := by
     have hcp : i.system.formalized.statementFaults i.consts = i.system.statementFaults i.consts :=
       Spec.System.statementFaults_statements _ (by simp only [Spec.System.statements, hp])
-    simp only [fault, nameFaults, premisesOk, hp, ha, i.system.formalized_reserved, hcp]
+    have hst : i.system.formalized.statements = i.system.statements := by simp only [Spec.System.statements, hp]
+    have hl : lookedFaults { i with system := i.system.formalized } = lookedFaults i := by
+      simp only [lookedFaults, hst]; rfl
+    simp only [fault, hl, nameFaults, premisesOk, hp, ha, i.system.formalized_reserved, hcp]
     rfl
   have hno : ∀ o, fault i = some o → withoutUnformalized o = o := by
     intro o h
@@ -996,12 +1011,28 @@ theorem fault_none (i : Input) (h : fault i = none) :
 
 変数:
 * `i` — 検証の入力。例: 2 つの文が読む `raw.orders` を、テーブル名だけで宣言した前提を持つもの -/
-theorem fault_none_names (i : Input) (h : fault i = none) : nameFaults i = [] := by
+theorem fault_none_names (i : Input) (h : fault i = none) : nameFaults i = [] ∧ lookedFaults i = [] := by
   unfold fault at h
   repeat' split at h
   all_goals try cases h
   rename_i hp _
   simpa using hp
+
+/-- 題名: 検証が判定に進むなら、要件の文が内容を引く名前のうち、定義から読めたものは、どれも、入力か、その読み取りか、実行の前の状態である
+
+**A name that is read from a statement and stands for nothing ends the run.** What is read is program code: a name the program could not read is reported
+(`Render.openNames`).
+
+変数:
+* `i` — 検証の入力
+* `n` — 要件の文。例: `Shop.amountsAddUp`
+* `c` — その文について読み取った項目
+* `t` — 文が内容を引く名前。例: `raw.orders@mart.sales` -/
+theorem fault_none_looked (i : Input) (h : fault i = none) {n : Lean.Name} (hn : n ∈ i.system.statements) {c : Spec.ConstInfo}
+    (hc : Spec.lookup i.consts n = some c) {t : String} (ht : t ∈ c.tables) : t ∈ heldNames i := by
+  have h1 := List.flatMap_eq_nil_iff.1 (fault_none_names i h).2 n hn
+  rw [hc] at h1
+  exact lookedFault_none.1 (Option.map_eq_none_iff.1 (List.filterMap_eq_nil_iff.1 h1 t ht))
 
 /-- 題名: 仕様の述べる出力の列に問題があれば、検証は判定に進まない
 

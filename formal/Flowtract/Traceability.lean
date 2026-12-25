@@ -40,6 +40,7 @@ import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
 import Flowtract.GoogleSql.Core.PathsRun
 import Flowtract.Verify.CaseParts
+import Flowtract.Verify.Unheld
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
 import Flowtract.Translate.Refusal
@@ -1730,15 +1731,15 @@ def requirements : List Entry := [
           technical := "文ごとに違う内容の入力を見つける実行の意味（Delivered.EvAt）と、読み取りごとに名前を分けた 1 つのデータベースの上の意味とが、同じ結果を許す。どの変わり方にもそのデータベースがあり、証明目標の語るどのデータベースも、ある変わり方である。"
           limits := "1 つの文の中では、入力の行は変わらないとする。実行の前の状態と、1 つに決まった過去の時点の版は、どの文にも同じである。" },
         statements := [``Flowtract.Translate.step_separate, ``Flowtract.Translate.Delivered.Separate.ev, ``Flowtract.Translate.Delivered.Separate.covers, ``Flowtract.Translate.Delivered.Separate.history] },
-      { title := "複数の文が読む入力をテーブル名だけで書いた要件は、どの読み取りの内容と解しても成り立つときに限って証明でき、後から文を加えても、既に書いた名前が別の読み取りを指すようにはならない",
+      { title := "複数の文が読む入力をテーブル名だけで書いた要件は、どの読み取りの内容と解しても成り立つときに限って証明でき、後からノードを加えても、既に書いた名前が別の読み取りを指すようにはならない",
         description := {
           summary := "読み取りの区別が要るかどうかは、要件ごとに違う。「注文番号は NULL でない」には要らず、「売上は注文の合計に等しい」には要る。区別が要る要件は、読み取りの名前（`raw.orders@mart.sales`）を書く。"
           scene := some {
             who := "売上の要件を書いた担当者"
             situation := "後から、同じ注文のテーブルを読む集計がパイプラインに加わった"
             wants := "売上の要件の指す注文が、黙って別の時点のものに変わらないことを当てにする" }
-          limits := "1 つのノードの、同じ入力を読み同じテーブルを書く 2 つの文は、順番で名前を分ける。順番を入れ替えると、名前の指す文も入れ替わる。報告は、名前ごとに、それが指す文を書く。" },
-        statements := [``Flowtract.Translate.Delivered.Separate.plain_any, ``Flowtract.Translate.plain_no_reading, ``Flowtract.Translate.later_reader] },
+          limits := "1 つのノードの、同じ入力を読み同じテーブルを書く 2 つの文は、順番で名前を分ける。順番を入れ替えると、名前の指す文も入れ替わる。報告は、名前ごとに、それが指す文を書く。証明が述べるのは、入力を読むノードの一覧に 1 つ加えたときの名前についてで、SQL にノードを加えると一覧に 1 つ加わることは、定義を読んで確かめる。" },
+        statements := [``Flowtract.Translate.Delivered.Separate.plain_any, ``Flowtract.Translate.namesOf_plain, ``Flowtract.Translate.plain_no_reading, ``Flowtract.Translate.later_reader] },
       { title := "前提が、複数の文が読む入力を、どの読み取りかを言わずに挙げているか、無い読み取りの名前を挙げていれば、検証は判定に進まない",
         description := {
           summary := "入力が使えない（終了コード 3）として終わり、どの前提のどの名前が誤りで、どの名前があるかを述べる。"
@@ -1747,6 +1748,15 @@ def requirements : List Entry := [
             situation := "注文のテーブルを読む文が 2 つに増えたことに気付いていない"
             wants := "前提がどちらの読み取りについてのものかを、決めてから検証する" } },
         statements := [``Flowtract.Verify.fault_none_names, ``Flowtract.Verify.declaredFault_none] },
+      { title := "要件の文が、入力でも実行の前の状態でもない名前のテーブルについて述べていれば、検証は判定に進まず、そのテーブルが無いことを理由に要件が証明されることも無い",
+        description := {
+          summary := "入力が使えない（終了コード 3）として終わり、文の名前と、使える名前を述べる。書き誤った名前も、パイプラインが途中で作るテーブルの名前も、これに当たる。"
+          scene := some {
+            who := "売上の要件を書いたデータ開発者"
+            situation := "文の中の `raw.orders@mart.sales` を、`raw.orders@mart.sale` と書き誤った"
+            wants := "何も述べていない要件が、証明済みと報告されないことを当てにする" }
+          limits := "名前は、定義をたどって文字列として読む。計算で作る名前は読めないことがあり、そのときは報告がそう述べる。" },
+        statements := [``Flowtract.Verify.fault_none_looked, ``Flowtract.Verify.lookedFault_none, ``Flowtract.Verify.Program.unheld_free, ``Flowtract.Verify.Program.unheld_not_vacuous] },
       { title := "外部の入力テーブルで REQUIRED と宣言した列が NULL でないことは、どの証明目標でも前提になり、Flowtract が加える",
         description := {
           summary := "要件を書く人が、同じことを前提として書く必要は無い。事後条件、成功の保証、正常実行、前提の充足可能性のどの目標も、同じ前提を使う。配列の列が NULL にならず、配列の中に NULL の要素が無いことと、FLOAT64 の値が -0.0 でないこと（表には 0.0 が保存される）も、同じ前提に入る。BigQuery は、NULL の配列を空の配列として保存し、NULL の要素を持つ配列を保存しないからである。"

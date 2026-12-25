@@ -58,16 +58,16 @@ def allReadings (es : Tree.Stages) : List Reading :=
     let ks := (b.2.map fun x => statementOf x.name).eraseDups
     b.2.map fun x => ⟨e.1, b.1, ks.idxOf (statementOf x.name), x, reachOf vs x.stmt⟩
 
-/-- **Who reads a target that is a view**: whoever reads it after the run. The name of the target stands for this reader. A materialized view is also computed by a
-statement of its own, which has the name of the node; there the reader has a longer one.
+/-- **The word for a node in the name of a reading.** Whoever reads a target that is a view, after the run, has the name of the target: a requirement
+speaks about the rows this reader finds, for a logical view and for a materialized one. The statement that computes a materialized target gets a longer name.
 
-意味: ビューである対象を実行の後に読む者の、読み取りの名前に書く名前。`es` は、読む者を加えたパイプライン。マテリアライズドビューでは、計算する文がノードの名前を使うので、
-後ろに `/reader` を付ける。 -/
-def readerWord (es : Tree.Stages) (target : String) : String :=
-  if es.any fun e => e.1 == target && !(e.2.branches e.1).isEmpty then target ++ "/reader" else target
+意味: ノード `n` の、読み取りの名前に書く名前。`es` は、対象のビューを実行の後に読む者を加えたパイプライン。読む者には、対象の名前を使う。マテリアライズドビューである
+対象を計算する文には、後ろに `/refresh` を付ける。ほかはノードの名前。
 
-/-- 意味: ノード `n` の、読み取りの名前に書く名前。対象を読む者なら `readerWord`、ほかはノードの名前。 -/
-def wordOf (es : Tree.Stages) (target n : String) : String := if n == GoogleSql.Tree.readerName then readerWord es target else n
+例: 対象が `mart.mv` なら、読む者の読み取りは `raw.orders@mart.mv`、計算する文の読み取りは `raw.orders@mart.mv/refresh`。 -/
+def wordOf (es : Tree.Stages) (target n : String) : String :=
+  if n == GoogleSql.Tree.readerName then target
+  else if n == target && es.any (·.1 == GoogleSql.Tree.readerName) then target ++ "/refresh" else n
 
 /-- 意味: テーブルかビュー `t` を読む文を、ノードごとにまとめたもの。対象 `target` を実行の後に読む者も、1 つのノードに数える。その読み取りは、ノードの SQL の文ではないので、番号は 0。`lines` は、ノードと場合とテーブルについての、そのテーブルを書く文の最初の行の並び。数が合わなければ
 使わない。 -/

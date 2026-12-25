@@ -4,8 +4,8 @@ import Flowtract.Translate.ReadNames
 /-!
 # Flowtract.Verify.ReadNames — the names of the readings, where an author writes them
 
-`Translate.ReadNames` gives the names. Here: what an assumption may declare. A statement may write any name: with the plain name of an input that several
-statements read, it is proved only if it holds whichever reading is meant, and the report says so.
+`Translate.ReadNames` gives the names. Here: what an assumption may declare, and which names a statement may look up. With the plain name of an input that several
+statements read, a statement is proved only if it holds whichever reading is meant, and the report says so.
 -/
 
 namespace Flowtract.Verify
@@ -18,10 +18,14 @@ open Flowtract.Translate (InputNames)
 /-- 意味: 前提の宣言するテーブルの名前の、誤り。
 
 * `plain` — 複数の文が読む入力 `t` を、テーブル名だけで挙げ、読み取り `names` のすべてを挙げてはいない
-* `gone` — 入力 `t` の読み取りを指す形の名前 `name` が、読み取りの名前 `names` のどれでもない -/
+* `gone` — 入力 `t` の読み取りを指す形の名前 `name` が、読み取りの名前 `names` のどれでもない
+* `made` — 要件の文が内容を引く名前 `name` が、パイプラインが途中で作るテーブルを指す。`names` は、文が使える名前
+* `nowhere` — 要件の文が内容を引く名前 `name` が、入力でも、対象の実行の前の状態でもない。`names` は、文が使える名前 -/
 inductive NameFault where
   | plain (t : String) (names : List String)
   | gone (name t : String) (names : List String)
+  | made (name : String) (names : List String)
+  | nowhere (name : String) (names : List String)
   deriving DecidableEq, Repr
 
 /-- 意味: 宣言された名前 `n` が、入力 `x` について誤っていれば、その誤り。`declared` は、同じ前提の宣言する名前のすべて、`known` は、入力とその読み取りの名前のすべて。 -/
@@ -69,6 +73,34 @@ theorem declaredFault_none {inputs : List InputNames} {declared : List String} (
           rw [Bool.and_eq_true]
           exact ⟨List.isPrefixOf_iff_prefix.2 hp, by simpa using hd⟩) hc
 
+/-! ## What a statement looks up -/
+
+/-- **A name a statement may not look up.** The database a statement speaks about has the inputs, their readings and the tables that are there
+before the run. Under any other name it may hold anything or nothing, so a condition on it says nothing about the pipeline.
+
+意味: 要件の文が内容を引く名前 `n` の、誤り。`held` は、証明目標のデータベースが内容を定める名前（入力とその読み取り、実行の前の状態）、`makes` は、パイプラインが
+作るテーブルの名前。 -/
+def lookedFault? (inputs : List InputNames) (held makes : List String) (n : String) : Option NameFault :=
+  if held.contains n then none
+  else match inputs.find? fun x => (x.table ++ "@").toList.isPrefixOf n.toList with
+    | some x => some (.gone n x.table x.names)
+    | none => some (if makes.contains n then .made n held else .nowhere n held)
+
+/-- 題名: 要件の文が内容を引く名前に誤りが無いのは、それが、証明目標のデータベースが内容を定める名前であるときに限る
+
+変数:
+* `inputs` — 入力と、その読み取りの名前
+* `held` — 内容の定まる名前。例: `raw.orders`
+* `makes` — パイプラインが作るテーブルの名前。例: `mart.customers`
+* `n` — 文が内容を引く名前 -/
+theorem lookedFault_none {inputs : List InputNames} {held makes : List String} {n : String} : lookedFault? inputs held makes n = none ↔ n ∈ held := by
+  unfold lookedFault?
+  split
+  · rename_i h; simpa using h
+  · rename_i h
+    refine iff_of_false ?_ (by simpa using h)
+    split <;> simp
+
 /-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。作成者の前提（出どころ `o`）で、宣言する名前 `declared` に
 誤りがあれば、無い。Flowtract が置くスキーマの前提は、テーブル名だけの内容についても、それぞれの読み取りの内容についても、1 つずつ述べるので、テーブル名だけでも誤りでない。 -/
 def inputOf (inputs : List InputNames) (o : PremiseOrigin) (declared : List String) (n : String) : Option String :=
@@ -100,11 +132,17 @@ def NameFault.text : NameFault → String
     if ns = [t] then n ++ " is no reading: only one statement reads " ++ t ++ " now, and its reading has the plain name " ++ t
     else if ns.isEmpty then n ++ " is no reading: no statement reads " ++ t
     else n ++ " is no reading of " ++ t ++ "; its readings are " ++ listed ns
+  | .made n ns => "the statement looks up " ++ n ++ ", which the pipeline makes. A requirement speaks about the inputs and the final table: what holds of a table made on the way is said of the inputs it is made from. The names a statement can look up here: " ++ listed ns
+  | .nowhere n ns => "the statement looks up " ++ n ++ ", which is no input of this pipeline and no table it finds before the run, so a condition on it would say nothing about the pipeline. The names a statement can look up here: " ++ listed ns
 
 /-! ## Examples -/
 
 example : declaredFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a"] = some (.plain "a" ["a@x", "a@y"]) ∧
     declaredFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a", "a@x", "a@y"] = none ∧ declaredFault? [⟨"a", ["a"], []⟩] ["a@x"] = some (.gone "a@x" "a" ["a"]) ∧
     declaredFault? [⟨"a", ["a"], []⟩, ⟨"a@past:5", ["a@past:5"], []⟩] ["a@past:5"] = none := by decide +kernel
+
+example : lookedFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a", "a@x", "a@y"] ["m"] "a@z" = some (.gone "a@z" "a" ["a@x", "a@y"]) ∧
+    lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m"] "m" = some (.made "m" ["a"]) ∧ lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m"] "b" = some (.nowhere "b" ["a"]) := by
+  decide +kernel
 
 end Flowtract.Verify

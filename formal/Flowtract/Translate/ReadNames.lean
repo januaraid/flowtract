@@ -79,22 +79,6 @@ def namedReadings (t : String) (rs : List NodeReads) : List (String × ReadPlace
 /-- 意味: 入力 `t` の読み取りの名前。同じ名前は 1 度だけ。 -/
 def readNames (t : String) (rs : List NodeReads) : List String := ((namedReadings t rs).map (·.1)).eraseDups
 
-/-- 意味: 1 つの実行に現れる 2 つの読み取りが、同じ名前を持たないこと。
-
-テーブルの名前に `@` や `/` があると、違う読み取りの名前が同じ文字列になりうる。変換は、そのときに断る。 -/
-def distinctIn (names : List (String × ReadPlace)) : Bool :=
-  names.all fun x => names.all fun y => x.1 != y.1 || x.2 == y.2 || (x.2.node == y.2.node && x.2.case != y.2.case)
-
-/-- 題名: 確かめた名前では、同じ名前を持つ 2 つの読み取りは、同じ文か、同じ実行には現れない、同じノードの別の場合の文である
-
-変数:
-* `names` — 読み取りの名前と場所
-* `x`、`y` — そのうちの 2 つ -/
-theorem distinctIn_sound {names : List (String × ReadPlace)} (h : distinctIn names = true) {x y : String × ReadPlace} (hx : x ∈ names) (hy : y ∈ names)
-    (e : x.1 = y.1) : x.2 = y.2 ∨ (x.2.node = y.2.node ∧ x.2.case ≠ y.2.case) := by
-  have := List.all_eq_true.1 (List.all_eq_true.1 h x hx) y hy
-  simpa [e] using this
-
 /-- The name of a reading is never the plain name. -/
 theorem at_ne (t s : String) : t ++ "@" ++ s ≠ t := fun e => by
   have := congrArg (·.toList.length) e

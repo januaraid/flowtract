@@ -481,8 +481,12 @@ private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
   have hn : nameFaults (i.from t rv) = nameFaults i := by
     have hr : t.readings = i.translation.readings := h.readings
     simp only [nameFaults, Input.from, hr]
+  have hl : lookedFaults (i.from t rv) = lookedFaults i := by
+    have hr : t.readings = i.translation.readings := h.readings
+    simp only [lookedFaults, heldNames, hmo, hcl]
+    simp only [Input.from, hr]
   unfold fault
-  rw [hd, hp, hn]
+  rw [hd, hp, hn, hl]
   rfl
 
 /-- 題名: 内容が同じ変換の結果についての 2 つの検証は、フレームワークや成果物のファイルが違っても、同じ終了コードで終わり、どの命題の結果と理由も同じである
