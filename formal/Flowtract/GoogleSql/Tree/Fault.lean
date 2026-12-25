@@ -99,6 +99,10 @@ def relFault (D : Core.Decls) (os : List SqlType) : Rel → Option String
   | .call _ _ as q => (relFault D os q).or <| (q.type? D os).bind fun ts => exprsFault os ts as
   | .rowwise f _ is _ q => (relFault D os q).or <| (q.type? D os).bind fun ts => callFault f (is.filterMap (ts[·]?))
   | .table f _ q => (relFault D os q).or <| (q.type? D os).bind (callFault f)
+  | .recur d b s => (relFault D os b).or <| (b.type? D os).bind fun ts => (relFault (D.set Core.workName ts) os s).or <|
+    (s.type? (D.set Core.workName ts) os).bind fun us =>
+      if ts ≠ us then some ("a recursion from the columns " ++ typeList ts ++ " to the columns " ++ typeList us)
+      else if d then keyFault "UNION DISTINCT of a recursion over" SqlType.keyed (some ts) else none
 where
   /-- The types a table function is given, where they are not those of its contract. -/
   callFault (f : Core.Callee) (ts : List SqlType) : Option String := match D.contract? f with

@@ -414,7 +414,7 @@ theorem merge_steps {M0 M1 M2 : Meaning} (hP0 : Helpers M0) (hP1 : Helpers M1) (
   have s0 := step_old (M := M0) (T := T0) ht hP0 hd3.table hk0
   simp only [h0] at s0
   have p1 : ∀ R, SameParts M1 (.mk T []) (.mk (T1 R) []) s on cs := fun R => .of (h1 R) hn
-  have p2 : ∀ R, SameParts M1 (.mk (T1 R) []) (.mk T []) s on cs := fun R => .of (fun n hp r => (h1 R n hp r).symm) hn
+  have p2 : ∀ R, SameParts M1 (.mk (T1 R) []) (.mk T []) s on cs := fun R => .of ⟨fun n hp r => ((h1 R).tables n hp r).symm, (h1 R).work, rfl⟩ hn
   have s1 := fun {R ts} (h : Scan.Ev M1 (.mk T []) .empty t.scan (.ok ts)) (hR : R.Perm (ts.zipIdx.map t.row)) =>
     step_acts ht hP1 hd3 h hR (h1o R) hon hc (p1 R) (p2 R)
   have s2 := fun {R A ts zs} (h : Scan.Ev M1 (.mk T []) .empty t.scan (.ok ts)) (hR : R.Perm (ts.zipIdx.map t.row)) (hz : ∀ z ∈ zs, z.Is M1 (.mk T []) cs)

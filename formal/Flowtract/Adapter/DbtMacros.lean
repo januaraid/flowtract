@@ -48,7 +48,7 @@ def MacroFree (k : String) (m : Json) : Prop :=
 /-- What the added entry is assumed to be.
 
 意味: 足すマクロ `kv` についての条件。キーが、その `package_name` と `name` から作った識別名であり、
-組み込みのパッケージのマクロでなく、フックの中の語 `this`、`ref`、`source` に取って代わらず、値（作成時刻を除く）がそれ自身と
+組み込みのパッケージのマクロでなく、フックと本文の中の語 `this`、`ref`、`source`、`config` に取って代わらず、値（作成時刻を除く）がそれ自身と
 等しいこと（同じキーが 2 度現れない値なら等しい）。 -/
 structure ForeignMacro (kv : String × Json) : Prop where
   key : macroKeyOk kv = true
@@ -228,8 +228,8 @@ theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
   have hs : statementOf (inc.map (addMacro kv)) e = statementOf inc e := by
     unfold statementOf
     rw [addMacro_otherEntry]
-  have hi : incrementalOf (inc.map (addMacro kv)) (fr.map (addMacro kv)) e =
-      incrementalOf inc fr e := by
+  have hi : incrementalOf ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e =
+      incrementalOf ctx inc fr e := by
     unfold incrementalOf
     rw [addMacro_incrementalCode, addMacro_incrementalCode, hs]
   have hf : flagDependence (inc.map (addMacro kv)) (fr.map (addMacro kv)) e =
@@ -250,6 +250,20 @@ theorem addMacro_programAt (kv : String × Json) (ctx : Context) (inc fr : Optio
     programAt ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e n = programAt ctx inc fr e n := by
   unfold programAt programReasons
   rw [addMacro_otherEntry, addMacro_otherEntry]
+
+theorem addMacro_snapshotNode (kv : String × Json) (ctx : Context) (inc fr : Option Json) (e : Json) :
+    snapshotNode ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = snapshotNode ctx inc fr e := by
+  have hf : flagDependence (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = flagDependence inc fr e := by
+    unfold flagDependence
+    rw [Option.isNone_map, addMacro_incrementalCode, addMacro_incrementalCode, addMacro_otherEntry,
+      addMacro_otherEntry]
+  unfold snapshotNode snapshotUnsupported
+  rw [hf]
+
+theorem addMacro_entryNode (kv : String × Json) (ctx : Context) (inc fr : Option Json) (e : Json) :
+    entryNode ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = entryNode ctx inc fr e := by
+  unfold entryNode
+  rw [addMacro_snapshotNode, addMacro_modelNode]
 
 theorem addMacro_customAllowed (kv : String × Json) (m : Json) :
     customAllowed (addMacro kv m) = customAllowed m := by
@@ -272,7 +286,7 @@ theorem addMacro_nodes (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) 
     (inc fr : Option Json) :
     nodes (addMacro kv m) (inc.map (addMacro kv)) (fr.map (addMacro kv)) = nodes m inc fr := by
   unfold nodes
-  simp only [addMacro_contextOf kv hkv m hm, addMacro_modelNode, addMacro_programAt, addMacro_entries kv m "nodes" (by decide)]
+  simp only [addMacro_contextOf kv hkv m hm, addMacro_entryNode, addMacro_programAt, addMacro_entries kv m "nodes" (by decide)]
   rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m) sec kv.2]
 
 theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))

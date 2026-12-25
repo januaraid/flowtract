@@ -32,6 +32,17 @@ theorem Rel.full_rows {wl wr : Nat} {on : Expr} {l r : Rel} (h : ((Rel.join .ful
   refine ⟨h.1.1, h.1.2, ?_⟩
   simp only [Den.settle_rows, hg, ↓reduceIte, JoinKind.outerLeft, JoinKind.outerRight]
 
+/-- The rows of a LEFT JOIN. -/
+theorem Rel.left_rows {wl wr : Nat} {on : Expr} {l r : Rel} (h : ((Rel.join .left wl wr on l r).den w db ch s o.full).errs = []) :
+    (l.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧ (r.den w db (ch.kid 1) (s.at 1) o.full).errs = [] ∧
+      ((Rel.join .left wl wr on l r).den w db ch s o.full).rows =
+        (l.den w db (ch.kid 0) (s.at 0) o.full).rows.flatMap fun a =>
+          Den.leftRows true wr a (Den.matched (on.eval w.env o.full) a (r.den w db (ch.kid 1) (s.at 1) o.full).rows) := by
+  have hg := Rel.den_good w db (.join .left wl wr on l r) ch s o h
+  simp only [Rel.den, Den.join, List.append_eq_nil_iff] at h hg ⊢
+  refine ⟨h.1.1, h.1.2, ?_⟩
+  simp only [Den.settle_rows, hg, ↓reduceIte, JoinKind.outerLeft, JoinKind.outerRight, Bool.false_eq_true, List.append_nil]
+
 /-- No expression of a select list fails on a row it is computed on. -/
 theorem Rel.project_clean {es : List Expr} {q : Rel} (h : ((Rel.project es q).den w db ch s o.full).errs = []) :
     ∀ r ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows, ∀ e ∈ es, (e.eval w.env o.full r.full).errs = [] := by

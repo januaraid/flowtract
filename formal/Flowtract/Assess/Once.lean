@@ -73,7 +73,7 @@ def fits (o : Once ds cs) (tables : String → Option Layout) (uses : Callee →
 
 theorem within_of {tables tables' : String → Option Layout} {uses uses' : Callee → Bool} (ht : ∀ n l, tables n = some l → tables' n = some l)
     (hu : ∀ f, uses f = true → uses' f = true) : (declared cs tables uses).Within (declared cs tables' uses') := by
-  refine ⟨ht, fun f c hc => ?_, rfl, rfl⟩
+  refine ⟨ht, fun f c hc => ?_, rfl, rfl, rfl⟩
   rw [declared_contract] at hc ⊢
   split at hc
   · rename_i h; rw [hu f h]; exact hc
@@ -466,7 +466,7 @@ def singleConv (C : GoogleSql.Core.Decls) (vs : Views) (taken : Bool) (n : Strin
   let ts := found.map (·.2)
   let plan := vs.plan r
   if plan.type? C [] ≠ some ts then GoogleSql.Tree.bad "pipeline" s!"the types of {n} differ with the views in place"
-  if !plan.tables.all fun n => (C.tables n).isSome then GoogleSql.Tree.bad "pipeline" s!"{n} reads a table that is not there"
+  if !plan.tables.all fun n => decide (n ≠ GoogleSql.Core.workName) && (C.tables n).isSome then GoogleSql.Tree.bad "pipeline" s!"{n} reads a table that is not there"
   let cols := names.zip ts
   if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ names then GoogleSql.Tree.bad "pipeline" s!"the columns of {n}"
   .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .table r ts⟩
@@ -506,12 +506,13 @@ theorem stageConv_single {D : GoogleSql.Tree.Decls} {C : GoogleSql.Core.Decls} {
   · simp only [h1, ↓reduceIte]; rfl
   simp only [h1, bind, Except.bind]
   by_cases h3 : (vs.plan r).type? C [] = some (found.map (·.2))
-  · by_cases h4 : (vs.plan r).tables.all (fun n => (C.tables n).isSome) = true
+  · generalize (vs.plan r).tables.all (fun n => decide (n ≠ GoogleSql.Core.workName) && (C.tables n).isSome) = there
+    cases there
+    · cases v <;> simp [h3] <;> rfl
     · by_cases h5 : List.map (·.2) ((s.output.map (·.1)).zip (found.map (·.2))) ≠ found.map (·.2) ∨
         List.map (·.1) ((s.output.map (·.1)).zip (found.map (·.2))) ≠ s.output.map (·.1)
-      · cases v <;> simp [h3, h4, h5] <;> rfl
-      · cases v <;> simp [h3, h4, h5] <;> rfl
-    · cases v <;> simp [h3, h4] <;> rfl
+      · cases v <;> simp [h3, h5] <;> rfl
+      · cases v <;> simp [h3, h5] <;> rfl
   · cases v <;> simp [h3] <;> rfl
 
 theorem readyConv_eq (uses : Callee → Bool) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views) (y : Ready ds cs) :

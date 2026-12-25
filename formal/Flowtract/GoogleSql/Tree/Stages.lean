@@ -226,18 +226,20 @@ theorem Stmt.conv_columns {s : Stmt} {D : Decls} {cols r} (h : s.conv D = .ok (c
 
 theorem nodesConv_next {D : Decls} {C : Core.Decls} {vs : Views} {x : Node} {rest : List Node} {cols : List (String × SqlType)} {r : Rel} {cl : Closure}
     (hv : x.isView = false) (h1 : D.tables x.name = none) (h2 : x.stmt.conv D = .ok (cols, r)) (h3 : (vs.plan r).type? C [] = some (cols.map (·.2)))
-    (h4 : ∀ m ∈ (vs.plan r).tables, (C.tables m).isSome)
+    (h4 : ∀ m ∈ (vs.plan r).tables, m ≠ Core.workName ∧ (C.tables m).isSome)
     (h5 : nodesConv (D.add x.name (cols.map (·.1)) (cols.map (·.2))) (addTable C x.name (cols.map (·.2))) vs rest = .ok cl) :
     nodesConv D C vs (x :: rest) = .ok ((x.name, .table r (cols.map (·.2))) :: cl) := by
-  have h4' : ((vs.plan r).tables.all fun n => (C.tables n).isSome) = true := List.all_eq_true.2 h4
+  have h4' : ((vs.plan r).tables.all fun n => decide (n ≠ Core.workName) && (C.tables n).isSome) = true :=
+    List.all_eq_true.2 fun m hm => by simp only [(h4 m hm).2, Bool.and_true, decide_eq_true_eq]; exact (h4 m hm).1
   simp only [nodesConv, h1, h2, h3, h4', hv, h5, bind, Except.bind]; simp
 
 theorem nodesConv_next_view {D : Decls} {C : Core.Decls} {vs : Views} {x : Node} {rest : List Node} {cols : List (String × SqlType)} {r : Rel} {cl : Closure}
     (hv : x.isView = true) (h1 : D.tables x.name = none) (h2 : x.stmt.conv D = .ok (cols, r)) (h3 : (vs.plan r).type? C [] = some (cols.map (·.2)))
-    (h4 : ∀ m ∈ (vs.plan r).tables, (C.tables m).isSome)
+    (h4 : ∀ m ∈ (vs.plan r).tables, m ≠ Core.workName ∧ (C.tables m).isSome)
     (h5 : nodesConv (D.add x.name (cols.map (·.1)) (cols.map (·.2))) C ((x.name, vs.plan r) :: vs) rest = .ok cl) :
     nodesConv D C vs (x :: rest) = .ok ((x.name, .view r (cols.map (·.2))) :: cl) := by
-  have h4' : ((vs.plan r).tables.all fun n => (C.tables n).isSome) = true := List.all_eq_true.2 h4
+  have h4' : ((vs.plan r).tables.all fun n => decide (n ≠ Core.workName) && (C.tables n).isSome) = true :=
+    List.all_eq_true.2 fun m hm => by simp only [(h4 m hm).2, Bool.and_true, decide_eq_true_eq]; exact (h4 m hm).1
   simp only [nodesConv, h1, h2, h3, h4', hv, h5, bind, Except.bind]; simp
 
 theorem Decls.Within.add {D D' : Decls} (h : D.Within D') (n : String) (ns : List String) (ts : List SqlType) : (D.add n ns ts).Within (D'.add n ns ts) where
@@ -249,6 +251,7 @@ theorem Decls.Within.add {D D' : Decls} (h : D.Within D') (n : String) (ns : Lis
   contracts := h.contracts
   externs := h.externs
   models := h.models
+  inner := h.inner
 
 theorem addTable_within {C C' : Core.Decls} (h : C.Within C') (n : String) (ts : List SqlType) : (addTable C n ts).Within (addTable C' n ts) :=
   h.set n ts
@@ -259,6 +262,7 @@ structure Follows (D : Decls) (C : Core.Decls) (made : List String) (D' : Decls)
   contracts : D'.contracts = D.contracts ∧ C'.contracts = C.contracts
   externs : D'.externs = D.externs
   models : D'.models = D.models
+  inner : D'.inner = D.inner
 
 /-- **Statements convert to the same plans when more is declared, and what follows them is converted after them.** -/
 theorem nodesConv_append : ∀ (a : List Node) {D D' : Decls} {C C' : Core.Decls} {vs : Views} {cl : Closure}, nodesConv D C vs a = .ok cl →
@@ -269,7 +273,7 @@ theorem nodesConv_append : ∀ (a : List Node) {D D' : Decls} {C C' : Core.Decls
       ∀ rest k, nodesConv D'' C'' vs rest = .ok k → nodesConv D' C' vs (a ++ rest) = .ok (cl ++ k)
   | [], D, D', C, C', vs, cl, h, _, _, _, _ => by
     cases h
-    exact ⟨D', C', ⟨fun _ _ => ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl, rfl⟩, fun k _ _ h => by simp at h, fun _ _ hk => hk⟩
+    exact ⟨D', C', ⟨fun _ _ => ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, fun k _ _ h => by simp at h, fun _ _ hk => hk⟩
   | x :: a, D, D', C, C', vs, cl, h, hv, hD, hC, hf => by
     obtain ⟨-, cols, r, cl', h1, h2, h3, h4⟩ := nodesConv_cons h
     rcases h4 with ⟨e, -⟩ | ⟨e, h4, rfl⟩
@@ -282,7 +286,7 @@ theorem nodesConv_append : ∀ (a : List Node) {D D' : Decls} {C C' : Core.Decls
     obtain ⟨D'', C'', f, hl, hr⟩ := nodesConv_append a h4 (fun y hy => hv y (List.mem_cons_of_mem _ hy))
       (hD.add x.name _ _) (addTable_within hC x.name _) (fun y hy => by simp [Decls.add, hne y hy, hf y (List.mem_cons_of_mem _ hy)])
     have hx : x.name ∉ a.map (·.name) := fun hm => by obtain ⟨y, hy, e⟩ := List.mem_map.1 hm; exact hne y hy e
-    refine ⟨D'', C'', ⟨fun m hm => ?_, ⟨f.contracts.1, f.contracts.2⟩, f.externs, f.models⟩, fun k y z hy hz => ?_, fun rest k hk => ?_⟩
+    refine ⟨D'', C'', ⟨fun m hm => ?_, ⟨f.contracts.1, f.contracts.2⟩, f.externs, f.models, f.inner⟩, fun k y z hy hz => ?_, fun rest k hk => ?_⟩
     · simp only [List.map_cons, List.mem_cons, not_or] at hm
       simpa [Decls.add, addTable, hm.1] using f.other m hm.2
     · cases k with
@@ -294,7 +298,8 @@ theorem nodesConv_append : ∀ (a : List Node) {D D' : Decls} {C C' : Core.Decls
       | succ k => exact hl k y z (by simpa using hy) (by simpa using hz)
     · exact nodesConv_next (hv x List.mem_cons_self) (hf x List.mem_cons_self) (Stmt.conv_within hD _ _ h1)
         (Core.Rel.type_within hC h2) (fun m hm => by
-          obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.1 (h3 m hm); rw [hC.tables m ts ht]; rfl) (hr rest k hk)
+          refine ⟨(h3 m hm).1, ?_⟩
+          obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.1 (h3 m hm).2; rw [hC.tables m ts ht]; rfl) (hr rest k hk)
 
 /-! ## One node -/
 
@@ -401,7 +406,7 @@ theorem lookup_made {α : Type} : ∀ {made : List (String × String × α)} {n 
 
 theorem addCols_within {D D'' : Decls} (h : D.Within D'') {n : String} {cols : List (String × SqlType)} (ht : D''.tables n = some (layoutOf cols)) :
     (D.addCols n cols).Within D'' := by
-  refine ⟨fun m l hm => ?_, h.contracts, h.externs, h.models⟩
+  refine ⟨fun m l hm => ?_, h.contracts, h.externs, h.models, h.inner⟩
   by_cases e : m = n
   · rw [e, addCols_self] at hm; cases hm; rw [e]; exact ht
   · rw [addCols_other _ _ e] at hm; exact h.tables m l hm
@@ -431,7 +436,7 @@ theorem statements_case {D D₀ D' : Decls} {C C₀ C' : Core.Decls} {vs : Views
       ∀ rest k, nodesConv D'' C'' vs rest = .ok k → nodesConv D' C' vs (ns ++ rest) = .ok (cl ++ k) := by
   obtain ⟨D'', C'', f, hl, hr⟩ := nodesConv_append ns h1 h2 h0 c0 fun x hx => hf _ (List.mem_map_of_mem hx)
   have wD : D.Within D'' := by
-    refine ⟨fun m l hm => ?_, fun g c hg => ?_, by rw [f.externs]; exact hD.externs, by rw [f.models]; exact hD.models⟩
+    refine ⟨fun m l hm => ?_, fun g c hg => ?_, by rw [f.externs]; exact hD.externs, by rw [f.models]; exact hD.models, by rw [f.inner]; exact hD.inner⟩
     · have hm := hD.tables m l hm
       rw [(f.other m fun hi => by rw [hf m hi] at hm; cases hm).1]; exact hm
     · have := hD.contracts g c hg
@@ -555,21 +560,22 @@ theorem stagesConv_case (p : String → Branch) : ∀ (es : Stages) {D D' : Decl
     have hfree : D'.tables n = none := hr.free n (by simp [Stages.made, Stage.made])
     have hz : (s.output.map (·.1)).zip (cols.map (·.2)) = cols := by
       rw [← (Stmt.conv_columns g1).1]; exact (List.zip_of_prod rfl rfl).symm
-    have g3' : ∀ m ∈ (vs.plan r).tables, (C'.tables m).isSome := fun m hm => by
-      obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.1 (g3 m hm); rw [hC.tables m ts ht]; rfl
+    have g3' : ∀ m ∈ (vs.plan r).tables, m ≠ Core.workName ∧ (C'.tables m).isSome := fun m hm => by
+      refine ⟨(g3 m hm).1, ?_⟩
+      obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.1 (g3 m hm).2; rw [hC.tables m ts ht]; rfl
     rcases g4 with ⟨e, g4, rfl⟩ | ⟨e, g4, rfl⟩ <;> cases g4 <;> dsimp only at e h
     · simp only [hz, bad_else, bind_ok, Except.ok.injEq] at h
       obtain ⟨-, cs', h', rfl⟩ := h
       refine nodesConv_next_view e hfree (Stmt.conv_within hD _ _ g1) (Core.Rel.type_within hC g2) g3' ?_
       refine stagesConv_case p rest h' (hD.add n _ _) hC (fun m hm => hDC m (add_none hm).2) (List.nodup_append.1 hn).2.1 ?_
       exact hr.next hn (stagesConv_state h') (ms := [n]) (by simp [Stage.made])
-        ⟨fun m hm => ⟨by simp only [List.mem_singleton] at hm; simp [Decls.add, hm], rfl⟩, ⟨rfl, rfl⟩, rfl, rfl⟩
+        ⟨fun m hm => ⟨by simp only [List.mem_singleton] at hm; simp [Decls.add, hm], rfl⟩, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
     · simp only [hz, bad_else, bind_ok, Except.ok.injEq] at h
       obtain ⟨-, cs', h', rfl⟩ := h
       refine nodesConv_next e hfree (Stmt.conv_within hD _ _ g1) (Core.Rel.type_within hC g2) g3' ?_
       refine stagesConv_case p rest h' (hD.add n _ _) (addTable_within hC n _) (addTable_core hDC n cols) (List.nodup_append.1 hn).2.1 ?_
       exact hr.next hn (stagesConv_state h') (ms := [n]) (by simp [Stage.made])
-        ⟨fun m hm => by simp only [List.mem_singleton] at hm; simp [Decls.add, addTable, hm], ⟨rfl, rfl⟩, rfl, rfl⟩
+        ⟨fun m hm => by simp only [List.mem_singleton] at hm; simp [Decls.add, addTable, hm], ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
   | (n, .script s outs) :: rest, D, D', C, C', vs, cs, h, hD, hC, hDC, hn, hr => by
     simp only [stagesConv, bind_ok, Except.ok.injEq] at h
     obtain ⟨⟨seg, made⟩, h1, cs', h', rfl⟩ := h
@@ -602,7 +608,7 @@ theorem stagesConv_case (p : String → Branch) : ∀ (es : Stages) {D D' : Decl
         | false => exact ⟨D, C, hD, hC, h1⟩
         | true =>
           obtain ⟨s1, s2⟩ := hr.states _ List.mem_cons_self rfl hp
-          refine ⟨D.addCols n cols', addTable C n (cols'.map (·.2)), ⟨fun m l hm => ?_, hD.contracts, hD.externs, hD.models⟩, ⟨fun m ts hm => ?_, hC.contracts⟩, h2⟩
+          refine ⟨D.addCols n cols', addTable C n (cols'.map (·.2)), ⟨fun m l hm => ?_, hD.contracts, hD.externs, hD.models, hD.inner⟩, ⟨fun m ts hm => ?_, hC.contracts⟩, h2⟩
           · by_cases e : m = n
             · rw [e, addCols_self] at hm; cases hm; rw [e]; exact s1
             · rw [addCols_other _ _ e] at hm; exact hD.tables m l hm
@@ -949,7 +955,7 @@ theorem Stages.conv_case {D : Decls} {es : Stages} {target : String} {cs : List 
       exact absurd (hst ▸ List.mem_map.2 ⟨y, List.mem_filter.2 ⟨List.mem_of_find?_eq_some hy, this.2⟩, this.1⟩) hm
     · rfl
   have within : D.Within (caseDecls D cs p) := by
-    refine ⟨fun m l hm => ?_, fun _ _ h => h, rfl, rfl⟩
+    refine ⟨fun m l hm => ?_, fun _ _ h => h, rfl, rfl, rfl⟩
     rw [other m fun hs => by rw [h2 m ((Stages.stateNames_sublist es).subset hs)] at hm; cases hm]; exact hm
   have ready : Ready p es cs (caseDecls D cs p) (caseDecls D cs p).core := by
     refine ⟨fun y hy hs hp => ?_, fun m hm => ?_⟩

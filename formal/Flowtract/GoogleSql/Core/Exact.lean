@@ -179,6 +179,7 @@ def Rel.uses (p : Fn → Bool) : Rel → Bool
   | .agg keys aggs q => Expr.usesAny p keys || (aggs.any (fun a => Expr.usesAny p a.args) || q.uses p)
   | .window part order _ args q => Expr.usesAny p part || (Expr.usesAny p (order.map (·.1)) || (Expr.usesAny p args || q.uses p))
   | .union l r => l.uses p || r.uses p
+  | .recur _ b st => b.uses p || st.uses p
   | .distinct q | .rowwise _ _ _ _ q | .table _ _ q => q.uses p
   | .limit order _ q => Expr.usesAny p (order.map (·.1)) || q.uses p
   | .apply _ _ sub q => sub.uses p || q.uses p
@@ -202,25 +203,25 @@ theorem Rel.den_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env')
     ∀ (ch : Choice) (s : Site) (o : Cells), q.den ⟨env, x⟩ db ch s o = q.den ⟨env', x⟩ db ch s o := by
   have one : ∀ {e : Expr}, e.uses p = false → ∀ o : Cells, e.eval env o = e.eval env' o :=
     fun {e} h o => funext fun c => Expr.eval_uses H o c e h
-  induction q with
+  induction q generalizing db with
   | scan n => exact fun _ _ _ _ => rfl
   | values ts rows => exact fun _ _ _ _ => rfl
   | filter e q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
-    simp only [Rel.den, one h.1, ih h.2]
+    simp only [Rel.den, one h.1, ih _ h.2]
   | unnest e b q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
-    simp only [Rel.den, one h.1, ih h.2]
+    simp only [Rel.den, one h.1, ih _ h.2]
   | project es q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
-    simp only [Rel.den, exprsOf_uses H o es h.1, ih h.2]
+    simp only [Rel.den, exprsOf_uses H o es h.1, ih _ h.2]
   | join k wl wr on l r ihl ihr =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
-    simp only [Rel.den, one h.1, ihl h.2.1, ihr h.2.2]
+    simp only [Rel.den, one h.1, ihl _ h.2.1, ihr _ h.2.2]
   | agg keys aggs q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h
@@ -229,7 +230,7 @@ theorem Rel.den_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env')
       refine List.map_congr_left fun a ha => ?_
       refine Prod.ext (exprsOf_uses H o _ (h.2.1 _ (List.fst_mem_of_mem_zipIdx ha))) ?_
       exact funext fun i => funext fun rows => AggFn.run_same (w := ⟨env', x⟩) (w' := ⟨env, x⟩) rfl
-    simp only [Rel.den, exprsOf_uses H o keys h.1, ha, ih h.2.2]
+    simp only [Rel.den, exprsOf_uses H o keys h.1, ha, ih _ h.2.2]
   | window part order f args q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
@@ -240,27 +241,32 @@ theorem Rel.den_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env')
       | whole a => exact AggFn.run_same (w := ⟨env', x⟩) (w' := ⟨env, x⟩) rfl
       | frame a _ _ _ => exact AggFn.run_same (w := ⟨env', x⟩) (w' := ⟨env, x⟩) rfl
       | _ => rfl
-    simp only [Rel.den, exprsOf_uses H o part h.1, exprsOf_uses H o _ h.2.1, exprsOf_uses H o args h.2.2.1, hf, ih h.2.2.2]
+    simp only [Rel.den, exprsOf_uses H o part h.1, exprsOf_uses H o _ h.2.1, exprsOf_uses H o args h.2.2.1, hf, ih _ h.2.2.2]
   | union l r ihl ihr =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
-    simp only [Rel.den, ihl h.1, ihr h.2]
-  | distinct q ih => intro h ch s o; simp only [Rel.den, ih h]
+    simp only [Rel.den, ihl _ h.1, ihr _ h.2]
+  | distinct q ih => intro h ch s o; simp only [Rel.den, ih _ h]
   | limit order n q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
-    simp only [Rel.den, exprsOf_uses H o _ h.1, ih h.2]
+    simp only [Rel.den, exprsOf_uses H o _ h.1, ih _ h.2]
   | apply k n sub q ihs ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
-    simp only [Rel.den, ihs h.1, ih h.2]
+    simp only [Rel.den, ihs _ h.1, ih _ h.2]
   | call f consts args q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
-    simp only [Rel.den, exprsOf_uses H o args h.1, ih h.2]
+    simp only [Rel.den, exprsOf_uses H o args h.1, ih _ h.2]
     rfl
-  | rowwise f consts is n q ih => intro h ch s o; simp only [Rel.den, ih h]; rfl
-  | table f consts q ih => intro h ch s o; simp only [Rel.den, ih h]; rfl
+  | rowwise f consts is n q ih => intro h ch s o; simp only [Rel.den, ih _ h]; rfl
+  | table f consts q ih => intro h ch s o; simp only [Rel.den, ih _ h]; rfl
+  | recur d b st ihb ihs =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.den, ihb _ h.1]
+    exact congrArg _ (funext fun i => funext fun t => ihs _ h.2 _ _ _)
 
 theorem Rel.answer_uses {E E' : RunWorld} (H : ∀ (n : String) (f : Fn), p f = false → f.app (E.env n) = f.app (E'.env n))
     (hx : E.ext = E'.ext) {q : Rel} (h : (q.push []).uses p = false) (cols : List SqlType) (n : String) (db : Database) (ch : Choice) (node : String) :

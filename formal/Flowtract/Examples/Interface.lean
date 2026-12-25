@@ -148,7 +148,7 @@ open Adapter in
 key means update-and-insert by that key, no key means append, also when the strategy
 `MERGE` is written. dbt (BigQuery): a key written as a list of column names means
 update-and-insert by key. The replacement of partitions and a dbt key written as a string are
-updates that only their statements describe; `microbatch` and unknown names are refused. -/
+updates that only their statements describe, and so is `microbatch`; unknown names are refused. -/
 theorem update_mapping :
     dataformUpdate none (.columns ["order_id"]) = .mergeByKey ["order_id"] ∧
     dataformUpdate (some "MERGE") .absent = .append ∧
@@ -157,7 +157,8 @@ theorem update_mapping :
     dbtUpdate none .absent = .append ∧
     dbtUpdate (some "insert_overwrite") (.columns ["order_id"]) = .byStatement ∧
     dbtUpdate (some "merge") (.text "order_id") = .byStatement ∧
-    dbtUpdate (some "microbatch") .absent = .other "microbatch" := by
+    dbtUpdate (some "microbatch") .absent = .byStatement ∧
+    dbtUpdate (some "delete+insert") .absent = .other "delete+insert" := by
   decide
 
 open Adapter in

@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Tree.Clean
 import Flowtract.GoogleSql.Tree.Vary
 
@@ -59,6 +60,15 @@ structure Source where
 
 instance : Coe Database Source := ⟨fun db => ⟨fun n _ t => db n = some t, fun n _ => ∃ t, db n = some t, id⟩⟩
 
+/-- 意味: 再帰の 1 回の繰り返しが読む表。作業テーブルの名前は、直前の回の新しい行 `x` を、任意の順で返す。ほかの名前は `db` のまま。 -/
+def Source.bind (db : Source) (x : Table) : Source where
+  gives n o t := if n = workName then x.Perm t else db.gives n o t
+  clean n o := if n = workName then True else db.clean n o
+  total {n o} h := by
+    by_cases e : n = workName
+    · exact ⟨x, by simp only [ite_eq_left e]; exact .refl _⟩
+    · simp only [ite_eq_right e] at h ⊢; exact db.total h
+
 variable (w : World) (db : Source) (node : String)
 
 /-- 意味: このノードの中のどこかの呼び出しが、この引数に対してする答え。 -/
@@ -83,36 +93,38 @@ says nothing.
 
 意味: 書かれたとおりの実行計画が返しうるテーブル。外部呼び出しは、同じノードのどこかの呼び出しと同じ答えをする。行の順序は
 意味を持たない。 -/
-def Rel.Doc : Rel → Row → Table → Prop
+def Rel.Doc (w : World) (db : Source) (node : String) : Rel → Row → Table → Prop
   | .scan n, o, t => ∃ u, db.gives n o u ∧ u.Perm t
   | .values _ rows, _, t => rows.Perm t
-  | .filter p q, o, t => ∃ u, q.Doc o u ∧ (u.filter fun r => (p.eval w.env o.full r.full).val.isTrue).Perm t
-  | .project es q, o, t => ∃ u, q.Doc o u ∧ (u.map (rowOf (exprsOf w.env o.full es))).Perm t
-  | .join k wl wr on l r, o, t => ∃ a b, l.Doc o a ∧ r.Doc o b ∧ (joinRows k wl wr (on.eval w.env o.full) a b).Perm t
-  | .agg keys aggs q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List Row,
+  | .filter p q, o, t => ∃ u, q.Doc w db node o u ∧ (u.filter fun r => (p.eval w.env o.full r.full).val.isTrue).Perm t
+  | .project es q, o, t => ∃ u, q.Doc w db node o u ∧ (u.map (rowOf (exprsOf w.env o.full es))).Perm t
+  | .join k wl wr on l r, o, t => ∃ a b, l.Doc w db node o a ∧ r.Doc w db node o b ∧ (joinRows k wl wr (on.eval w.env o.full) a b).Perm t
+  | .agg keys aggs q, o, t => ∃ u, q.Doc w db node o u ∧ ∃ out : List Row,
       Each (fun (g : Row × List Row) (r : Row) => ∃ vs, r = g.1 ++ vs ∧
         Each (fun (a : AggCall) v => a.fn.Gives w node (g.2.map (rowOf (exprsOf w.env o.full a.args))) v) aggs vs)
         (Den.keptGroups (exprsOf w.env o.full keys) u) out ∧ out.Perm t
-  | .window part order f args q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List (List Row),
+  | .window part order f args q, o, t => ∃ u, q.Doc w db node o u ∧ ∃ out : List (List Row),
       Each (fun (g : Row × List Row) (rs : List Row) => ∃ (p : List Row) (vs : List Value), p.Perm g.2 ∧
         p.Pairwise (fun a b => keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) a)
           (rowOf (exprsOf w.env o.full (order.map (·.1))) b) = true) ∧
         f.Gives w node (p.map (rowOf (exprsOf w.env o.full args))) vs ∧ rs = List.zipWith (fun r v => r ++ [v]) p vs)
         (Den.groups (rowOf (exprsOf w.env o.full part)) u) out ∧ out.flatten.Perm t
-  | .unnest e outer q, o, t => ∃ u, q.Doc o u ∧ (u.flatMap (Den.unnestRow (e.eval w.env o.full) outer)).Perm t
-  | .union l r, o, t => ∃ a b, l.Doc o a ∧ r.Doc o b ∧ (a ++ b).Perm t
-  | .distinct q, o, t => ∃ u, q.Doc o u ∧ u.eraseDups.Perm t
-  | .limit order n q, o, t => ∃ u, q.Doc o u ∧ ∃ p : Table, p.Perm u ∧
+  | .unnest e outer q, o, t => ∃ u, q.Doc w db node o u ∧ (u.flatMap (Den.unnestRow (e.eval w.env o.full) outer)).Perm t
+  | .union l r, o, t => ∃ a b, l.Doc w db node o a ∧ r.Doc w db node o b ∧ (a ++ b).Perm t
+  | .distinct q, o, t => ∃ u, q.Doc w db node o u ∧ u.eraseDups.Perm t
+  | .limit order n q, o, t => ∃ u, q.Doc w db node o u ∧ ∃ p : Table, p.Perm u ∧
       p.Pairwise (fun a b => keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) a)
         (rowOf (exprsOf w.env o.full (order.map (·.1))) b) = true) ∧ (n.cut p).Perm t
-  | .apply k _ sub q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List Row,
-      Each (fun r r' => ∃ s, sub.Doc r s ∧ r' = r ++ [(Den.subVal k ⟨s, true, [], [], []⟩).val]) u out ∧ out.Perm t
-  | .call f consts args q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List Row,
+  | .apply k _ sub q, o, t => ∃ u, q.Doc w db node o u ∧ ∃ out : List Row,
+      Each (fun r r' => ∃ s, sub.Doc w db node r s ∧ r' = r ++ [(Den.subVal k ⟨s, true, [], [], []⟩).val]) u out ∧ out.Perm t
+  | .call f consts args q, o, t => ∃ u, q.Doc w db node o u ∧ ∃ out : List Row,
       Each (fun r r' => ∃ v, w.Answers node f consts [rowOf (exprsOf w.env o.full args) r] (.ok [[v]]) ∧
         r' = r ++ [v]) u out ∧ out.Perm t
-  | .rowwise f consts is _ q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List (List Row),
+  | .rowwise f consts is _ q, o, t => ∃ u, q.Doc w db node o u ∧ ∃ out : List (List Row),
       Each (fun r rs => ∃ a, w.Answers node f consts [Den.argRow is r] (.ok a) ∧ rs = a.map (r ++ ·)) u out ∧ out.flatten.Perm t
-  | .table f consts q, o, t => ∃ u, q.Doc o u ∧ ∃ a, w.Answers node f consts u (.ok a) ∧ a.Perm t
+  | .table f consts q, o, t => ∃ u, q.Doc w db node o u ∧ ∃ a, w.Answers node f consts u (.ok a) ∧ a.Perm t
+  | .recur d b st, o, t => ∃ u, b.Doc w db node o u ∧ ∃ v, Den.Loop d (fun x y => st.Doc w (db.bind x) node o y) iterationLimit
+      (Den.fresh d [] u) (Den.fresh d [] u) v ∧ v.Perm t
 
 /-- The order of the rows says nothing. -/
 theorem Rel.Doc.perm {q : Rel} {o : Row} {t t' : Table} (h : q.Doc w db node o t)
@@ -122,7 +134,49 @@ theorem Rel.Doc.perm {q : Rel} {o : Row} {t t' : Table} (h : q.Doc w db node o t
   case values => exact h.trans hp
   case filter | project | unnest | distinct => obtain ⟨u, h1, h2⟩ := h; exact ⟨u, h1, h2.trans hp⟩
   case join | union => obtain ⟨a, b, h1, h2, h3⟩ := h; exact ⟨a, b, h1, h2, h3.trans hp⟩
-  case agg | window | apply | call | rowwise | table => obtain ⟨u, h1, x, h2, h3⟩ := h; exact ⟨u, h1, x, h2, h3.trans hp⟩
+  case agg | window | apply | call | rowwise | table | recur => obtain ⟨u, h1, x, h2, h3⟩ := h; exact ⟨u, h1, x, h2, h3.trans hp⟩
   case limit => obtain ⟨u, h1, p, h2, h3, h4⟩ := h; exact ⟨u, h1, p, h2, h3, h4.trans hp⟩
+
+/-! ## What a plan reads -/
+
+/-- 意味: 名前 `n` が、行の順序を除いて、同じ表を返すこと。 -/
+def Source.GivesAt (db db' : Source) (n : String) : Prop :=
+  ∀ o t, (∃ u, db.gives n o u ∧ u.Perm t) ↔ ∃ u, db'.gives n o u ∧ u.Perm t
+
+theorem Source.GivesAt.bind {db db' : Source} {n : String} (x : Table) (h : n ≠ workName → db.GivesAt db' n) :
+    (db.bind x).GivesAt (db'.bind x) n := by
+  by_cases e : n = workName
+  · intro o t; simp only [Source.bind, ite_eq_left e]
+  · intro o t; simpa only [Source.bind, ite_eq_right e] using h e o t
+
+/-- **What a plan may give depends on the tables that are read only**, and not on the order of their rows. -/
+theorem Rel.doc_alike {w : World} {node : String} (q : Rel) : ∀ {db db' : Source}, (∀ n ∈ q.tables, db.GivesAt db' n) →
+    ∀ o t, q.Doc w db node o t ↔ q.Doc w db' node o t := by
+  induction q with
+  | scan n => exact fun h o t => h n (List.mem_singleton.2 rfl) o t
+  | values ts rows => exact fun _ _ _ => .rfl
+  | join k wl wr on l r ihl ihr | union l r ihl ihr =>
+    intro db db' h o t
+    simp only [Rel.Doc, ihl fun n hn => h n (List.mem_append_left _ hn), ihr fun n hn => h n (List.mem_append_right _ hn)]
+  | apply k n sub q ihs ih =>
+    intro db db' h o t
+    simp only [Rel.Doc, ihs fun n hn => h n (List.mem_append_left _ hn), ih fun n hn => h n (List.mem_append_right _ hn)]
+  | recur d b st ihb ihs =>
+    intro db db' h o t
+    have hs : ∀ x o t, st.Doc w (db.bind x) node o t ↔ st.Doc w (db'.bind x) node o t := fun x => ihs fun n hn =>
+      .bind x fun hw => h n (List.mem_append_right _ (List.mem_filter.2 ⟨hn, by simpa using hw⟩))
+    have hl : ∀ f seen new t, Den.Loop d (fun x y => st.Doc w (db.bind x) node o y) f seen new t ↔
+        Den.Loop d (fun x y => st.Doc w (db'.bind x) node o y) f seen new t := fun _ _ _ _ => Den.Loop.congr fun x y => hs x o y
+    simp only [Rel.Doc, ihb fun n hn => h n (List.mem_append_left _ hn), hl]
+  | _ => rename_i ih; intro db db' h o t; simp only [Rel.Doc, ih h]
+
+/-- The working table with the rows `y`, read by a run, and with the same rows in another order, read without choices. -/
+theorem Source.set_gives {db : Database} {x y : Table} (h : y.Perm x) (n : String) :
+    Source.GivesAt (db.set workName y : Database) ((db : Source).bind x) n := by
+  intro o t
+  by_cases e : n = workName
+  · simp only [Database.set, Source.bind, ite_eq_left e, Option.some.injEq]
+    exact ⟨fun ⟨u, hu, hp⟩ => ⟨x, .refl _, h.symm.trans (hu ▸ hp)⟩, fun ⟨u, hu, hp⟩ => ⟨y, rfl, h.trans (hu.trans hp)⟩⟩
+  · simp only [Database.set, Source.bind, ite_eq_right e]
 
 end Flowtract.GoogleSql.Core

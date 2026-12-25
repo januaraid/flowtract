@@ -186,7 +186,7 @@ External obligations (not established by Lean):
   and are run as they are. Lean establishes that every entry of the sections the rules
   read is read, a table / node with its queries, its declared dependencies and its
   declaration of the update as written (`Dataform.table_read`, `Dataform.actions_read`,
-  `Dbt.node_read`, `Dbt.entries_read`; a disabled Dataform operation that sends nothing is no
+  `Dbt.node_read`, `Dbt.snapshot_read`, `Dbt.entries_read`; a disabled Dataform operation that sends nothing is no
   node, and its dependencies are handed on: `Dataform.step_disabled`,
   `Dataform.steps_handed_over`), that an unknown key and a used feature without
   formal meaning — also inside the objects of a node — are reported and make the node
@@ -277,6 +277,15 @@ External obligations (not established by Lean):
     is written with a `.` segment, which the comparison with the compiled files
     normalises (`Dbt.normalPath`: separators and `.` segments only; `..` is never
     resolved). The form of that path on Linux or macOS was not examined;
+  - **dbt snapshots** (implementer's work, not approved): the statements of the creation and of the update
+    (`SnapshotUpdate.creation`, `SnapshotUpdate.jobs`) were written from the macros of dbt-core 1.12.8 and dbt-bigquery
+    1.12.5. Those of the strategy `check` with all columns, one key, `dbt_valid_to_current` and `hard_deletes: invalidate`
+    were also compared with the statements of one run; those of the strategy `timestamp`, of a list of keys and of
+    `hard_deletes: new_record` were read in the macros only. That the existing table has the columns of the creation, the place of the
+    snapshot in the order of a run, and that no macro replaces the standard ones are listed as warnings (`Dbt.snapshotFacts`). Whether
+    two NULLs are equal in the comparisons is a project flag that is not recorded: both are permitted runs. The identifier
+    of a record is the MD5 as RFC 1321 defines it. That no two texts collide is false and never assumed: an author who needs that the
+    identifiers of the records of a table differ states it as an assumption about that table (`Hash.NoCollision`);
   - **dbt macros that replace the built-in ones** (owner decision 2026-12-13, seventh
     directive). The compiled code is the SELECT only; the statements that create and
     update a table come from the materialization and strategy macros, and the mapping of
@@ -422,6 +431,10 @@ External obligations (not established by Lean):
     analyzer resolves these names against the table; a name that denotes no column of it is refused. A run that overrides the declaration (Dataform `--override-protected`;
     `--full-refresh` on a `protected` table still runs the incremental statement) is
     outside the model;
+  - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
+    a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core 1.12.8. Verified is
+    one batch, for every aligned time span; that dbt adds this filter and nothing else, that every batch succeeds, that the tables read stay the same during the run, and
+    that parallel batches act as if one after another is confirmed outside (`Dbt.batchPremise`);
   - declared dependencies: they are what the artifact lists. dbt computes them with the
     creation branch (they can miss a `source()` used only in the incremental branch and
     never contain the model's own table). The declared sources that the code of an incremental model names are added
@@ -705,7 +718,8 @@ formal model. What it rests on and does not establish:
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
   STRUCT may have been cast, by how the whole statement is written, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
-  accepted form names a zone other than UTC (also as `Etc/UTC`) or an offset. The core states by itself, and it is trusted that BigQuery
+  accepted form names a zone other than UTC (also as `Etc/UTC`), an offset, or Asia/Tokyo in a year from 1952 on, where every edition of
+  the data has 9 hours. The core states by itself, and it is trusted that BigQuery
   agrees: the documented form of an offset; that Asia/Tokyo is 9 hours ahead of UTC from 1888 to 1947 and since 1952
   (`GoogleSql.Core.tokyoSure`); that the names of `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
   with a valid zone fails only for a result outside the years 1 to 9999. Where the SQL names no time zone, UTC is used. That it is the
@@ -780,6 +794,13 @@ formal model. What it rests on and does not establish:
   inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes. **Materialized views** are a third way of execution and are refused by the reading
   (kind `materialized view`).
+* **Recursive queries** (WITH RECURSIVE with UNION ALL; `GoogleSql.Tree.Rounds.Ev`, `GoogleSql.Core.Rel.recur`). UNION DISTINCT, WITH
+  DEPTH and a recursion inside a recursion are refused. The meaning rests on the documentation: an iteration reads the new rows of the one before it
+  only, the recursion ends when an iteration gives no new row, and it fails after reaching 500 iterations. Whether the limit counts
+  the base is not documented exactly; the failure is permitted from the first count that can be meant, and certain at the last.
+  Assumed, because results of recursive queries are documented to be materialized: a row an iteration computes early
+  and drops later is neither read by the next iteration nor seen by the reader of the recursion. A failure on such a row inside the
+  iteration that computes it stays possible.
 * **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
   function gives only answers its contract permits, including where the contract says that equal arguments give equal results;
   that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.

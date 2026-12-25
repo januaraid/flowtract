@@ -302,8 +302,9 @@ query rendered under an explicit full refresh, the declared update method with i
 and the full-refresh declaration from real Dataform and dbt artifacts.
 `flowtract translate` converts the statements the frameworks send for the first creation,
 for the update of an existing table and, where it is permitted, for a full refresh, and
-the proof goals speak about every one of these cases. dbt `microbatch`,
-`copy_partitions` and update methods it does not know are refused.
+the proof goals speak about every one of these cases. Of a dbt `microbatch` model one batch
+is verified, for every time span; which batches ran is confirmed outside.
+dbt `copy_partitions` and update methods it does not know are refused.
 
 ### What Flowtract does not do
 
@@ -486,7 +487,7 @@ Limits, all refused or reported, never guessed around:
   described above. Only the local command lines were checked, not managed Dataform or
   dbt Cloud.
 - **Update methods.** Append and merge by a list of key columns only. Partition
-  replacement, `microbatch`, `delete+insert`, merge with predicates or restricted
+  replacement, `delete+insert`, merge with predicates or restricted
   columns, schema-change handling, pre/post operations and hooks are outside the
   supported range. In dbt a `unique_key` written as a string is outside it as well
   (write it as a list): how NULL keys match then depends on a flag no artifact records.
