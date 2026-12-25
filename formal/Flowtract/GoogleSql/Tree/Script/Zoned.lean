@@ -207,9 +207,10 @@ def statedMsg (sql : String) (free : Bool) (m : Msg) : Msg :=
   | m => statedExpr sql free m
 
 /-- 意味: 文 `sql` の答え `m` の、確かでない定数と、過去の時点を、書かれた文字列の呼び出しにしたもの（`statedMsg`）。テーブルの名前が書かれたとおりでない答えは、
-変えない。読み取りが、その名前のために断る（`tableReasons`）。 -/
+変えない。読み取りが、その名前のために断る（`tableReasons`）。`STRUCT(…)` の中の定数のために断る答え（`structReasons`）も、変えない。書かれた文字列に戻すと、STRUCT の型の変換が
+途中で変えた値（日付への切り捨てなど）も、断る理由も、失われるからである。 -/
 def stated (sql : String) (free : Bool) (m : Msg) : Msg :=
-  if tableReasons sql m = [] then mapUnless (fun _ => false) (statedMsg sql free) m else m
+  if tableReasons sql m = [] ∧ structReasons sql m = [] then mapUnless (fun _ => false) (statedMsg sql free) m else m
 
 /-- 題名: 定数と時点を書き直した答えに、テーブルの名前のために断る理由が無ければ、解析器の答えそのものにも無い
 
@@ -221,7 +222,21 @@ theorem stated_tables {sql : String} {free : Bool} {m : Msg} (h : ∀ c ∈ tabl
     ∀ c ∈ tablesOf m, TableNamed sql c := by
   unfold stated at h
   split at h
-  · exact tables_ok ‹_›
+  · rename_i hr
+    exact tables_ok hr.1
+  · exact h
+
+/-- 題名: 定数と時点を書き直した答えに、`STRUCT(…)` の中の定数のために断る理由が無ければ、解析器の答えそのものにも無い
+
+変数:
+* `sql` — 解析した文
+* `free` — 既定のタイムゾーンが UTC と限らないか
+* `m` — 解析器の答え -/
+theorem stated_structs {sql : String} {free : Bool} {m : Msg} (h : structReasons sql (stated sql free m) = []) : structReasons sql m = [] := by
+  unfold stated at h
+  split at h
+  · rename_i hr
+    exact hr.2
   · exact h
 
 /-! ## What does not change -/
@@ -304,7 +319,7 @@ end
 * `m` — 解析器の答え
 * `z` — 書き入れるタイムゾーンの式 -/
 theorem inZone_unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes sql m) (z : Msg) :
-    inZone z m = m ∧ ∀ l ∈ literals m, literalDepends sql l = false := by
+    inZone z m = m ∧ (∀ l ∈ literals m, literalDepends sql l = false) ∧ structDepends sql m = false := by
   obtain ⟨h1, h2, h3, h4⟩ := unnoted h
   refine ⟨mapUnless_same (fun _ => exprIn_same) m ?_, h4⟩
   unfold codeDepends

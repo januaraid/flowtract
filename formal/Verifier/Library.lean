@@ -172,7 +172,8 @@ open Flowtract in
 requirement system, the statement of a requirement and of an assumption, the columns of the
 final table, the declared schema of an input table, the evidence, and a contract with the usual clauses. -/
 def authorRoots : List Name :=
-  [``Spec.System, ``ReqDef, ``AssumptionDef, ``Verify.stateSatisfies, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
+  [``Spec.System, ``ReqDef, ``AssumptionDef, ``Verify.stateSatisfies, ``Verify.everyRead, ``Verify.fixedRows,
+    ``Verify.rowsOnlyAdded, ``Verify.unchanged, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
     ``GoogleSql.Core.Clause.eachRow, ``GoogleSql.Core.Clause.notNull, ``GoogleSql.Core.Clause.floatBetween,
     ``GoogleSql.Core.Clause.intBetween, ``GoogleSql.Core.Clause.never, ``GoogleSql.Core.Clause.anyNull,
     ``GoogleSql.Core.Clause.noNullElement]

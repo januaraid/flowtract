@@ -1563,10 +1563,13 @@ Japanese, the build stops here. -/
       GoogleSql.Tree.absentNote "ALTER TABLE DROP COLUMN x" "p.d.t",
       GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" true, GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" false]).all fun n =>
   (ReportJa.ja n).isSome
-#guard (ReportJa.ja (GoogleSql.Tree.fadeNote (GoogleSql.Tree.shortly "line 3, column 1 of SQL text 2 the artifact gives to run before the query, incremental run"
+#guard (ReportJa.ja (GoogleSql.Tree.fadeNote (GoogleSql.Tree.shortly (some "line 3, column 1 of SQL text 2 the artifact gives to run before the query, incremental run")
     fun all => "ALTER TABLE x " ++ GoogleSql.Tree.unsaid all) "p.d.t")).any fun s => (s.splitOn "（一部を省いた。文の場所は 行 3、文字 1、成果物がクエリの前に実行する 2 番目の SQL（増分更新））").length == 2
-#guard ([none, some .before, some .after, some .header, some .declaration, some .operation, some .library] : List (Option Adapter.Role)).all fun r =>
+#guard (ReportJa.ja (GoogleSql.Tree.absentNote (GoogleSql.Tree.shortly none fun all => "ALTER TABLE x " ++ GoogleSql.Tree.unsaid all) "p.d.t")).isSome
+#guard [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa (Adapter.placeName none 2 (Adapter.runWords p)) |>.startsWith "Flowtract がクエリのために"
+#guard ([some .before, some .after, some .header, some .declaration, some .operation, some .library] : List (Option Adapter.Role)).all fun r =>
   [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa ("line 3, column 1 of " ++ Adapter.placeName r 2 (Adapter.runWords p)) |>.startsWith "行 3、文字 1、"
+#guard [true, false].all fun own => (ReportJa.ja (Translate.takenNote "p.d.t" own)).any fun s => (s.splitOn "p.d.t").length == 3
 #guard (GoogleSql.Tree.rolesNotes ["projects/p/roles/a", "organizations/1/roles/b"]).all fun n => (ReportJa.ja n).isSome
 #guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++

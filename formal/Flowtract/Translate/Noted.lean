@@ -177,8 +177,8 @@ theorem noted_of {t : Desk} {s s' : Scope} {texts cs} {notes : List String} (h :
 
 variable {sha : ByteArray → String} {i : StepInput}
 
-theorem scripted_notes {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex plain fading d cols ex'}
-    (h : scripted sha moved tables x source parts notes ex plain fading = .ok (.done d cols ex')) : notes ⊆ d.notes := by
+theorem scripted_notes {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex plain fading scopes d cols ex'}
+    (h : scripted sha moved tables x source parts notes ex plain fading scopes = .ok (.done d cols ex')) : notes ⊆ d.notes := by
   unfold scripted at h
   obtain ⟨a, -, h⟩ := bind_ok h
   dsimp only at h
@@ -188,8 +188,8 @@ theorem scripted_notes {moved : List String} {tables : List Schema.Table} {x : M
   · cases h
     exact fun _ ht => List.mem_eraseDups.2 ht
 
-theorem operated_notes {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table} {x : Mentioned} {ns outs notes ex fading d cols ex'}
-    (h : operated sha D moved tables x ns outs notes ex fading = .ok (.done d cols ex')) : notes ⊆ d.notes := by
+theorem operated_notes {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table} {x : Mentioned} {ns outs notes ex fading scopes d cols ex'}
+    (h : operated sha D moved tables x ns outs notes ex fading scopes = .ok (.done d cols ex')) : notes ⊆ d.notes := by
   unfold operated at h
   obtain ⟨a, -, h⟩ := bind_ok h
   dsimp only at h
@@ -574,7 +574,7 @@ theorem JobIn.does {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s t
 def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : Prop :=
   (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧ (∀ b, z.item.kind = .transaction b → told GoogleSql.Tree.transactionNote) ∧
     (∀ n, z.item.kind = .noted n → GoogleSql.Tree.toConfirm n = true → told n) ∧
-      ∀ ddl, z.item.kind = .statement ddl → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes z.item.place, told t) ∧
+      ∀ ddl, z.item.kind = .statement ddl → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes z.before z.item.place, told t) ∧
         (z.does.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes z.before z.item.place ≠ [] ∧ ∀ t ∈ st.silentNotes z.before z.item.place, told t))
 
 /-- **No statement is passed over in silence.**
@@ -624,7 +624,7 @@ theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   refine ⟨fun hk => told _ (GoogleSql.Tree.item_unread hr hk) ?_, fun b hk => told _ (GoogleSql.Tree.item_transaction hr hk) ?_,
     fun n hk => told n (GoogleSql.Tree.item_note hr hk), fun ddl hk => ?_⟩
   · unfold GoogleSql.Tree.toConfirm; rw [GoogleSql.Tree.skippedNote_isPassed, Bool.true_or]
-  · decide +kernel
+  · exact GoogleSql.Tree.transaction_toConfirm
   · obtain ⟨st, joined, e, h1, h2⟩ := GoogleSql.Tree.item_silent hr hk
     have sure := GoogleSql.Tree.silentNotes_toConfirm (s := z.before) (place := z.item.place) (st := st)
     exact ⟨st, joined, e, fun t ht => told t (h1 t ht) (sure t (List.mem_append_right _ ht)),

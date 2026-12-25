@@ -277,30 +277,11 @@ def bigqueryOf (a : Json) : Json := (a.get? "bigquery").getD (.obj [])
 /-- 意味: パーティションの式が書かれていること。 -/
 def partitioned (a : Json) : Bool := ((bigqueryOf a).getStr? "partitionBy").any (· ≠ "")
 
-/-- 意味: 文字列が、オプションの値の場所から出ないこと。引用符と括弧が値の中で閉じ、引用符の外は英数字と
-値を書くための記号だけで、注釈を含まない。オプションの値は、そのまま SQL に書き込まれるからである。
-`q` はいまいる引用符、`depth` は開いている括弧の数。
-
-例: `"text"`、`true`、`[("team","a")]` は真。`1) as select 2 --` は偽。 -/
-def enclosed (q : Option Char) (depth : Nat) : List Char → Bool
-  | [] => q.isNone && depth == 0
-  | c :: r =>
-    match q with
-    | some k =>
-      if c == '\\' || c == '\n' || c == '\r' then false
-      else enclosed (if c == k then none else some k) depth r
-    | none =>
-      if c == '"' || c == '\'' then enclosed (some c) depth r
-      else if c == '(' || c == '[' then enclosed none (depth + 1) r
-      else if c == ')' || c == ']' then depth != 0 && enclosed none (depth - 1) r
-      else if c == '-' && r.head? == some '-' then false
-      else (c.isAlphanum || c.isWhitespace || "_.,+-:".contains c) && enclosed none depth r
-
 /-- 意味: `bigquery.additionalOptions` の値のうち、一つの値として読めないもの。 -/
 def optionProblems (options : Json) : List (String × String) :=
   options.fields.filterMap fun kv =>
     match kv.2.str? with
-    | some s => if !blankText s && enclosed none 0 s.toList then none
+    | some s => if optionValue s then none
         else some ("not a plain value: bigquery.additionalOptions." ++ kv.1, kv.2.render)
     | none => some ("not a text: bigquery.additionalOptions." ++ kv.1, kv.2.render)
 
@@ -731,8 +712,31 @@ def materializedProblems (t : Json) : List (String × String) :=
     [Never.materializedFilter.on "true"]
   else []
 
+/-- 意味: 増分テーブルの宣言のうち、ツールが更新の文にそのまま書き入れる文字列。書かれた設定の名前と組にして並べる。
+`where` と `updatePartitionFilter` には、ツールが直後に書く改行を付ける。 -/
+def writtenTexts (t : Json) : List (String × String) :=
+  if kindOf t = .incremental then
+    (match DeclaredKey.ofJson (t.get? "uniqueKey") with
+      | .text s => [("uniqueKey", s)]
+      | .columns names => names.map ("uniqueKey", ·)
+      | _ => []) ++
+    (nonempty t "where").toList.map (fun s => ("where", s ++ "\n")) ++
+    (nonempty (bigqueryOf t) "updatePartitionFilter").toList.map (fun s => ("bigquery.updatePartitionFilter", s ++ "\n")) ++
+    ((textsOf (bigqueryOf t) "incrementalPredicates").filter (!blankText ·)).map ("bigquery.incrementalPredicates", ·)
+  else []
+
+/-- 意味: テーブルを作る文の `OPTIONS` に書かれる `partitionExpirationDays` と `requirePartitionFilter` のうち、数でないものと、真偽値でないもの。 -/
+def plainProblems (t : Json) : List (String × String) :=
+  (bigqueryOf t).fields.filterMap fun kv =>
+    match kv.1, kv.2 with
+    | "partitionExpirationDays", .num _ | "requirePartitionFilter", .bool _ => none
+    | "partitionExpirationDays", v => some ("bigquery.partitionExpirationDays is not a number", v.render)
+    | "requirePartitionFilter", v => some ("bigquery.requirePartitionFilter is neither true nor false", v.render)
+    | _, _ => none
+
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
-def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++ materializedProblems t
+def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
+  (materializedProblems t ++ plainProblems t ++ placedProblems (writtenTexts t))
 
 /-- Both options permit rows older than the base tables. That every run makes the view anew bounds nothing: the documentation does not say
 that a reader sees no content from before the creation.
@@ -806,6 +810,7 @@ def tableNode (t : Json) : RawNode :=
     expires := if kind = .view then .never else expiryOf t
     layout := layoutOf t
     filterOn := if requiresFilter t then ((bigqueryOf t).getStr? "partitionBy").bind partitionColumn else none
+    rounds := (((bigqueryOf t).get? "additionalOptions").bind (·.get? "default_rounding_mode")).isSome
     serves := servesOf t
     declaredUnsupported :=
       if supportedNodeKind kind then
@@ -1720,6 +1725,39 @@ theorem clause_text_unsupported (t : Json) (s : String)
   rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2⟩
   · exact hp s (by simp [h1]) (by simp [h2, h3])
   · exact hc s h1 (by simp [h2])
+
+/-- 題名: `additionalOptions` に、1 つの値として読めない文字列を持つ Dataform のテーブルは、対応範囲外の理由を持つ
+
+変数:
+* `t` — `tables` の要素
+* `o` — その `bigquery.additionalOptions` の値
+* `k` — オプションの名前。例: `friendly_name`
+* `s` — 書かれた文字列。例: `1) as select 2 --` -/
+theorem option_text_unsupported (t o : Json) (k s : String) (ho : (bigqueryOf t).get? "additionalOptions" = some o) (hk : (k, .str s) ∈ o.fields)
+    (hs : optionValue s = false) : (tableNode t).unsupported ≠ [] := by
+  refine table_nested_unsupported t fun hnil => ?_
+  have hp : optionProblems o ≠ [] := by
+    intro h
+    have := List.filterMap_eq_nil_iff.1 h _ hk
+    simp [Json.str?, hs] at this
+  unfold nestedUnsupported at hnil
+  have h1 := (List.append_eq_nil_iff.1 hnil).2
+  rw [ho] at h1
+  exact hp h1
+
+/-- 題名: 更新の文に書き入れる場所を終わらせうる文字列を持つ Dataform の増分テーブルは、対応範囲外の理由を持つ
+
+変数:
+* `t` — `tables` の要素。例: 増分テーブル
+* `x` — 書かれた設定の名前と文字列。例: `where` と `1 = 1) as x; drop table y --` -/
+theorem written_text_unsupported (t : Json) (x : String × String) (h : x ∈ writtenTexts t) (hx : GoogleSql.Lex.standsAlone x.2 = false) :
+    (tableNode t).unsupported ≠ [] := by
+  refine table_value_unsupported t fun hnil => ?_
+  unfold valueProblems at hnil
+  have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 hnil).2).2
+  unfold placedProblems at h1
+  have h2 := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h1) x h
+  simp [hx] at h2
 
 /-- 題名: 知らない値の `onSchemaChange` を持つ Dataform のテーブルは、対応範囲外の理由を持つ
 

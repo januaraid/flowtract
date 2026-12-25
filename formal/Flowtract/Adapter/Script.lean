@@ -144,7 +144,7 @@ def placeWords : Option Role → String × String
   | some .declaration => ("declaration ", " the tool adds")
   | some .operation => ("SQL text ", " of the operation in the artifact")
   | some .library => ("SQL text ", " of the operations in the artifact that make the functions it calls")
-  | none => ("job ", " of the statements Flowtract writes for the query")
+  | none => ("job ", " of the statements Flowtract writes for the query, which contain its sql_header, if it has one")
 
 /-- 意味: 実行の種類を、呼び名の終わりに付ける形で書いたもの。 -/
 def runWords : RunPath → String
