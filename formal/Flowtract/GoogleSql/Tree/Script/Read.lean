@@ -681,6 +681,30 @@ def readDefault (e : Rule Msg Expr) (m : Msg) : Default :=
       | .ok v => .expr ⟨eraseMsg x⟩ v
       | .error r => .unknown ("it is outside the supported range: " ++ r.first.describe)
 
+/-- 題名: 既定の値の式として読めたものは、現在の時刻を、行が書かれる時点の分からない値に置き換えた式を読んだもので、そこに現在の時刻を使う所は残っていない
+
+変数:
+* `e` — 式を読む規則
+* `m` — 解析器の答えの、既定の値
+* `k` — 書かれた式の写し
+* `v` — 読んだ式。例: `DEFAULT CURRENT_TIMESTAMP()` では、分からない TIMESTAMP の値 -/
+theorem default_written {e : Rule Msg Expr} {m : Msg} {k : Kept} {v : Expr} (h : readDefault e m = .expr k v) :
+    ∃ x, oneMsg m "expression" = some x ∧ nowKinds (atWriting e x) = [] ∧ e.parse (atWriting e x) = .ok v := by
+  unfold readDefault at h
+  split at h
+  · cases h
+  · rename_i x hx
+    split at h
+    · cases h
+    split at h
+    · cases h
+    · rename_i hn
+      split at h
+      · rename_i w hw
+        cases h
+        exact ⟨x, hx, by simpa using hn, hw⟩
+      · cases h
+
 /-- 意味: 既定の値の規則。書かれたものを写しに残し、その意味を添える。 -/
 def defaultRule (e : Rule Msg Expr) : Rule Msg RawDefault where
   parse m := .ok (⟨eraseMsg m⟩, readDefault e m)
