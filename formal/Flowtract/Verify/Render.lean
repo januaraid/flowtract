@@ -1190,9 +1190,9 @@ def generatedPremises (T : Translate.Delivered) : List PrintedPremise :=
 it builds a table. A closure of views is evaluated by one statement.
 
 意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという前提。閉包がテーブルを作り、外部の入力テーブルを持つときだけある。
-閉包の操作が書くテーブルは、実行の途中で変わるので、挙げない。 -/
+閉包の操作が残すテーブルは、入力ではないので、挙げない。 -/
 def inputsUnchangedOf (i : Input) : List PrintedPremise :=
-  if buildsTables i.translation && !i.translation.steady.isEmpty then [.inputsUnchanged (i.translation.steady.map (·.table))] else []
+  if buildsTables i.translation && !i.translation.inputs.isEmpty then [.inputsUnchanged (i.translation.inputs.map (·.table))] else []
 
 /-- The outside premises of a run: those of the report, the concrete schema of every
 declared input table (which column of which table is expected to be what), that these tables hold still during the run, the contracts of the external

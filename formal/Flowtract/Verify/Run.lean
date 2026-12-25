@@ -519,21 +519,23 @@ theorem kindOf_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNodeKind
 tables or views, the tables its translated query reads as its references, and the declared input tables as sources. (`Translate.step`
 has already compared what each query reads with the dependency information of the
 artifact.) An incremental node also has the references of its update: the tables the node reads and, if a statement of the update reads
-it, the node itself, which is its state before the run. `sqlRefs` never has the node itself, so a creation that reads the own table is refused.
+it, the node itself, which is its state before the run. A table an operation leaves beside its own stands for this operation wherever a
+node depends on it or reads it (`Delivered.maker`), also where the project declares the table. `sqlRefs` never has the node itself, so a creation that reads the own table is refused.
 
 意味: 変換の結果から作る、依存閉包の依存グラフ。各ノードは、成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
 あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。種別が増分更新のノードは、更新の処理の参照も持ち、更新の処理が自分のテーブルの
-実行の前の内容を読むときだけ、その中に自分自身を含む。操作が自分の名前のほかに書くテーブルは、別に挙げる（`Graph.written`）。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
+実行の前の内容を読むときだけ、その中に自分自身を含む。操作が自分の名前のほかに書くテーブルは、別に挙げ（`Graph.written`）、
+依存先と参照では、それを書く操作に置き換える（プロジェクトが宣言しているテーブルでも同じ）。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
 変換が済ませている。） -/
 def graphOf (t : Delivered) : Dependency.Graph :=
   { nodes := t.nodes.map fun n =>
       { name := n.name, kind := kindOf n.kind, aliases := [],
-        declaredDeps := n.dependencies.filter fun d => (t.inputs.map (·.table)).contains d || (t.nodes.map (·.name)).contains d
-        sqlRefs := n.reads, sqlDigest := n.definitionDigest
+        declaredDeps := (n.dependencies.map t.maker).filter fun d => d != n.name && ((t.inputs.map (·.table)).contains d || (t.nodes.map (·.name)).contains d)
+        sqlRefs := n.reads.map t.maker, sqlDigest := n.definitionDigest
         incrementalRefs := if kindOf n.kind = .incremental then
-          some (n.reads ++ (GoogleSql.Core.Stages.readsOnUpdate n.stage).filter (· = n.name)) else none }
+          some (n.reads.map t.maker ++ (GoogleSql.Core.Stages.readsOnUpdate n.stage).filter (· = n.name)) else none }
     sources := t.inputs.map (·.table)
-    written := t.nodes.flatMap fun n => (n.source.others n.name).map (·.1) }
+    written := t.nodes.flatMap fun n => (n.source.others n.name).map fun w => (w.1, n.name) }
 
 /-- The output columns of a translated node, as the translation derived them from its resolved
 statement.

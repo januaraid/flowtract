@@ -492,18 +492,20 @@ theorem other_kind_unsupported (g : Dependency.Graph) (n : String)
     simp [a, b, c, e]
   · rfl
 
-/-- 意味: 依存先 `d` を、形式モデルの問い合わせが読むときの名前。増分更新のノードと、操作が自分の名前のほかに書くテーブルなら、その実行の後のテーブルの名前。
-ほかのソースと、ほかの種別のノードなら、そのままの名前。 -/
-def dependencyName (g : Dependency.Graph) (d : String) : String :=
-  if (g.find? d).any (·.kind == .incremental) || g.written.contains d then after d else d
+/-- 意味: 依存先 `d` に依存するノードの問い合わせが、`d` について読んでよい名前。`d` が増分更新のノードなら、その実行の後のテーブルの名前、ほかなら
+`d` そのもの。`d` が、自分の名前のほかにもテーブルを残す操作なら、それぞれのテーブルの、実行の後の名前も入る。
+
+例: 操作 `ops.audit` が `mart.audit` を残すなら、`ops.audit` と、`mart.audit` の実行の後の名前。 -/
+def dependencyNames (g : Dependency.Graph) (d : String) : List String :=
+  (if (g.find? d).any (·.kind == .incremental) then after d else d) :: (g.written.filter (·.2 == d)).map fun w => after w.1
 
 /-- The resolved definition of a node agrees with the dependency graph. The semantics of a node is given by its resolved definition
 alone (`versionSem`), the dependency closure by the graph alone; this check ties the two together. What a node reads are its
-declared dependencies, and of an incremental dependency the table **after** the run. The update of an incremental node may read the
+declared dependencies: of an incremental dependency the table **after** the run, of an operation also the tables it leaves beside its own. The update of an incremental node may read the
 node's own table — its state before the run — and then only if the graph records that reference. A node has a state before the run
 exactly if its kind is incremental. A node whose compiled definition does not resolve passes here and is reported by `closureStatus`.
 
-意味: 依存グラフ g のノード n について、解決して得たノードの定義が依存グラフと合っているかを計算する。ノードが読むどのテーブルも、宣言された依存先の一つであること。依存先が増分更新のノードなら、その実行の**後**のテーブルを読むこと。実行の前の状態に応じた処理を持つのは種別が incremental のときで、かつそのときに限ること。自分自身の、実行の前の状態を読めるのは更新の処理だけで、依存グラフが増分クエリの中の自分自身への参照を記録しているときに限ること。グラフに無いノードは false。定義が解決できないノードはここでは true とし、解決できないことは `closureStatus` が扱う。
+意味: 依存グラフ g のノード n について、解決して得たノードの定義が依存グラフと合っているかを計算する。ノードが読むどのテーブルも、宣言された依存先の一つであること。依存先が増分更新のノードなら、その実行の**後**のテーブルを読むこと。依存先が操作なら、その操作が自分の名前のほかに残すテーブルの、実行の後のものも読んでよい。実行の前の状態に応じた処理を持つのは種別が incremental のときで、かつそのときに限ること。自分自身の、実行の前の状態を読めるのは更新の処理だけで、依存グラフが増分クエリの中の自分自身への参照を記録しているときに限ること。グラフに無いノードは false。定義が解決できないノードはここでは true とし、解決できないことは `closureStatus` が扱う。
 
 例: `mart.sales` の依存先が `stg.orders` だけなのに、解決したクエリが `hidden.t` を読むなら false。種別が table なのに更新の処理があれば false。作成の処理が自分自身を読むなら false。 -/
 def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option Stage) (n : String) : Bool :=
@@ -511,7 +513,7 @@ def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option Stage) (n 
   | some nd =>
     match resolve nd.sqlDigest with
     | some x =>
-      let deps := nd.declaredDeps.map (dependencyName g)
+      let deps := nd.declaredDeps.flatMap (dependencyNames g)
       (x.state?.isSome == (nd.kind == .incremental)) && (Stages.readsOf x).all deps.contains &&
         (Stages.readsOnUpdate x).all fun t => deps.contains t ||
           (t == n && (nd.incrementalRefs.getD []).any fun r => g.resolve r == some n)
@@ -2317,7 +2319,7 @@ theorem mapM_some_mem {α β : Type} (f : α → Option β) :
 **検証が成立したなら、依存閉包のどのノードも、そのノードの宣言された依存先だけを読む。** 証明目標が対象とする意味論を作る解決済みの
 ノードの定義それぞれについて: (1) 実行の前の状態を持つのは、種別が増分更新のノードで、かつそのときに限る。(2) テーブル・ビュー・
 スクリプトの問い合わせと、作成と全件更新の処理が読むテーブルは、依存グラフでそのノードの依存先として宣言された名前（増分更新のノードなら、
-その実行の後のテーブル）であり、その依存先は、そのノード自身ではなく、宣言されたソースであるか、閉包の並びでより前にあるノードである。
+その実行の後のテーブル。操作なら、それが自分の名前のほかに残すテーブルの、実行の後のものでもよい）であり、その依存先は、そのノード自身ではなく、宣言されたソースであるか、閉包の並びでより前にあるノードである。
 (3) 更新の処理が読むテーブルは、(2) と同じか、そのノード自身の実行の前の状態（依存グラフが増分クエリの中の自分自身への参照を記録
 している）である。何が「ソース」として宣言されているかは、コンパイル成果物から読み取ったとおりに扱う。
 
@@ -2338,10 +2340,10 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
       pipelineNodes c.resolve r.impl.closure = some ns ∧
       ∀ np ∈ ns, ∃ node, gr.find? np.1 = some node ∧
         (np.2.state?.isSome = true ↔ node.kind = .incremental) ∧
-        (∀ t ∈ Stages.readsOf np.2, ∃ d ∈ node.declaredDeps, t = dependencyName gr d ∧ d ≠ np.1 ∧
+        (∀ t ∈ Stages.readsOf np.2, ∃ d ∈ node.declaredDeps, t ∈ dependencyNames gr d ∧ d ≠ np.1 ∧
           (d ∈ gr.sources ∨ (d ∈ r.closureOrder ∧ r.closureOrder.idxOf d < r.closureOrder.idxOf np.1))) ∧
         ∀ t ∈ Stages.readsOnUpdate np.2,
-          (∃ d ∈ node.declaredDeps, t = dependencyName gr d ∧
+          (∃ d ∈ node.declaredDeps, t ∈ dependencyNames gr d ∧
             (d ∈ gr.sources ∨ (d ∈ r.closureOrder ∧ r.closureOrder.idxOf d < r.closureOrder.idxOf np.1))) ∨
           (t = np.1 ∧ ∃ x ∈ node.incrementalRefs.getD [], gr.resolve x = some np.1) := by
   obtain ⟨gr, _, hgr, _, hck, hid, _, _, _, _, _, hreads⟩ := (hg r h).version
@@ -2359,7 +2361,7 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
     simp only [hq, Option.map_some, Option.some.injEq] at hres
     subst hres
     have hr := hreads n hn
-    simp only [readsDeclared, hf, hq, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem, Bool.or_eq_true, List.mem_map,
+    simp only [readsDeclared, hf, hq, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem, Bool.or_eq_true, List.mem_flatMap,
       beq_iff_eq, List.any_eq_true] at hr
     obtain ⟨⟨hkind, hcreate⟩, hupd⟩ := hr
     obtain ⟨node', hf', hself, _⟩ := Dependency.checkClosure_refs gr _ _ hck n hn
@@ -2367,10 +2369,10 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
     cases hf'
     refine ⟨node, hf, ?_, fun t ht => ?_, fun t ht => ?_⟩
     · simp only [hkind, beq_iff_eq]
-    · obtain ⟨d, hd, rfl⟩ := hcreate t ht
-      exact ⟨d, hd, rfl, fun (he : d = n) => hself (he ▸ hd), hdeps _ hd⟩
-    · rcases hupd t ht with ⟨d, hd, rfl⟩ | ⟨rfl, x, hx, he⟩
-      · exact .inl ⟨d, hd, rfl, hdeps _ hd⟩
+    · obtain ⟨d, hd, hn⟩ := hcreate t ht
+      exact ⟨d, hd, hn, fun (he : d = n) => hself (he ▸ hd), hdeps _ hd⟩
+    · rcases hupd t ht with ⟨d, hd, hn⟩ | ⟨rfl, x, hx, he⟩
+      · exact .inl ⟨d, hd, hn, hdeps _ hd⟩
       · exact .inr ⟨rfl, x, hx, he⟩
 
 /-- 題名: 事後条件の証明目標が主張するのは、要件の文が定義されて対象テーブルが合い、その版の意味論があり、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功した実行の結果が要件の文の条件を満たすことである

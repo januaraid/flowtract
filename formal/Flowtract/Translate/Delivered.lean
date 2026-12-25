@@ -248,7 +248,7 @@ def viewReadingPremise : String :=
 
 意味: 閉包の中の操作について、外部で確認する前提の文。 -/
 def operationPremise : String :=
-  "The SQL of this operation is part of the model. Five things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: the job is not sent again after a run of it that stopped part way; a part of the statements may have been carried out then. Third: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Fourth: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fifth: a table that the operation leaves with an expiry is still there, with all its rows, when the last node of the closure that depends on it reads it. A declared table that the operation writes is in the model as if it were there before the run; no node of the closure reads what it holds then."
+  "The SQL of this operation is part of the model. Five things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: the job is not sent again after a run of it that stopped part way; a part of the statements may have been carried out then. Third: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Fourth: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fifth: a table that the operation leaves with an expiry is still there, with all its rows, when the last node of the closure that depends on it reads it. Of a declared table that the operation leaves nothing is assumed for the time before the run: it is no input of the model, its declared columns were compared with the columns that the operation makes, by name, type and order, and no node of the closure reads what it held before."
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
@@ -417,6 +417,9 @@ def _root_.Flowtract.GoogleSql.Tree.Stage.columnsOf (v : String) : GoogleSql.Tre
     | none => []
   | _ => []
 
+/-- 意味: 処理の並び `es` の操作が、自分の名前のほかに後のノードへ残すテーブルの名前。 -/
+def _root_.Flowtract.GoogleSql.Tree.Stages.leaves (es : GoogleSql.Tree.Stages) : List String := es.flatMap fun x => (x.2.others x.1).map (·.1)
+
 /-- 意味: `waiters` の 1 段。`x` は、ノードの名前と、宣言された依存先。 -/
 def waiterStep (acc : List String) (x : String × List String) : List String := if x.2.any acc.contains then acc ++ [x.1] else acc
 
@@ -499,6 +502,7 @@ structure ProjectConstants where
 意味: 成功した変換の結果。
 * `nodes` — 依存の順に並べた閉包。
 * `inputs` — 閉包の文が名前で挙げる、宣言された外部の入力テーブル。順序のためだけに宣言されたものは入らない。値の意味を持たない列も、宣言のまま残す。
+  閉包の操作が残すテーブルは、宣言されていても、入力ではない。実行の前の内容について、何も仮定しない。
 * `contracts` — 閉包が呼ぶ相手の契約。プロジェクトにあっても、閉包が呼ばないものは `unusedContracts` に入り、前提にならない。
 * `ordering` — 順序だけの依存。
 残りは、出所と識別、報告に載せる警告と外部の前提で、証明の対象には入らない。 -/
@@ -543,9 +547,9 @@ def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.sta
 /-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
 def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.contracts.filterMap (all[·.index]?)
 
-/-- 意味: 宣言された入力テーブルのうち、閉包の操作が書かないもの。操作が書くテーブルの行は、実行の途中で変わる。 -/
-def steady (d : Delivered) : List Schema.Table :=
-  d.inputs.filter fun t => !d.nodes.any fun n => ((n.source.others n.name).map (·.1)).contains t.table
+/-- 意味: 名前 `t` のテーブルを作るノード。閉包の操作が、自分の名前のほかに `t` を残すなら、その操作。ほかの名前は、そのまま。 -/
+def maker (d : Delivered) (t : String) : String :=
+  ((d.nodes.find? fun n => ((n.source.others n.name).map (·.1)).contains t).map (·.name)).getD t
 
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
@@ -564,15 +568,18 @@ def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contra
 /-- **Nothing of the closure meets a table of an operation at the wrong time.**
 
 意味: 閉包の操作が、自分の名前のほかに残すどのテーブル `w` についても、`w` は閉包のノードの名前ではなく、`w` を依存先に宣言するどのノードも、
-宣言された依存をたどってその操作を待ち、`w` を残す操作はほかに無く、閉包が読むワイルドカードテーブルの名前は `w` に合わないこと。操作が作って消すテーブルは、`others` に入らないので、ここでは
+宣言された依存をたどってその操作を待ち、`w` を残す操作はほかに無く、操作は、`w` の前からあった行を読まず、`w` は外部の入力テーブルではなく、閉包が読むワイルド
+カードテーブルの名前は `w` に合わないこと。操作が作って消すテーブルは、`others` に入らないので、ここでは
 比べない。変換が、時点の決まらない別の操作があれば断る（`leftFault?`）。 -/
 def Ordered (d : Delivered) : Prop :=
   ∀ n ∈ d.nodes, ∀ w ∈ (n.source.others n.name).map (·.1),
     (∀ m ∈ d.nodes, m.name ≠ w) ∧
     (∀ m ∈ d.nodes, w ∈ m.dependencies → m.name ∈ waiters n.name (d.nodes.map fun m => (m.name, m.dependencies))) ∧
     (∀ m ∈ d.nodes, w ∈ (m.source.others m.name).map (·.1) → m.name = n.name) ∧
-    ∀ t ∈ d.inputs, t.covers w = false
+    w ∉ n.reads ∧ ∀ t ∈ d.inputs, t.table ≠ w ∧ t.covers w = false
 
+set_option synthInstance.maxSize 512 in
+set_option synthInstance.maxHeartbeats 80000 in
 instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_instance
 
 /-- **What the conversion guarantees of its result.** Every part is computed.

@@ -792,7 +792,9 @@ theorem stagesOnce_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Partial ds cs) : M Translate.Delivered :=
   if !p.needed.isEmpty then Translate.stopNeed i.responses p.needed
   else if p.done.length ≠ f.static.sqls.length then Translate.stopFailed "a node of the closure could be neither converted nor asked for"
-  else
+  else match Translate.declaredFault? f p.plain.done with
+  | some t => Translate.stopInput t
+  | none =>
     let visible := (Translate.treeDecls (Translate.usedInputs f p.plain.done) cs).tables
     let uses := fun c => p.done.any (·.done.calls.contains c)
     let es : GoogleSql.Tree.Stages := p.done.map fun y => (y.done.raw.name, y.done.source)
@@ -817,7 +819,7 @@ theorem finished_eq (sha : ByteArray → String) (i : StepInput) (f : Fixed) (hf
     unfold Translate.finalDecls declared Translate.usedContracts Partial.plain
     simp only [List.any_map]
     rfl
-  have hn : (p.plain.done.map fun d => (d.raw.name, d.source)) = p.done.map fun y => (y.done.raw.name, y.done.source) := by simp [Partial.plain]
+  have hn : Translate.treesOf p.plain.done = p.done.map fun y => (y.done.raw.name, y.done.source) := by simp [Translate.treesOf, Partial.plain]
   have hl : p.plain.done.length = p.done.length := by simp [Partial.plain]
   rw [hd, hn, hl]
   dsimp only

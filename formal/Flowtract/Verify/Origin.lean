@@ -296,7 +296,8 @@ private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Diges
   have hcl : (i.from t rv).closure = i.closure := by
     simp only [Input.closure, Input.from, h.nodes]
   have hgr : graphOf t = graphOf i.translation := by
-    simp only [graphOf, h.nodes, h.inputs]
+    have hm : t.maker = i.translation.maker := by funext n; simp only [Delivered.maker, h.nodes]
+    simp only [graphOf, hm, h.nodes, h.inputs]
   have hcc : (request (i.from t rv)).impl.version.closure = (request i).impl.version.closure := hcl
   have hlib : (checkers (i.from t rv) L).lib = (checkers i L).lib := by
     simp only [checkers, hmo, hre]
