@@ -234,7 +234,10 @@ def check_dbt(r, real):
         if not check(uid in unique, f"dbt: {uid} is in the report exactly once"):
             continue
         n = by_id[uid]
-        check(n["createSql"] == m.get("compiled_code"), f"dbt: createSql of {uid} is compiled_code of the creation manifest")
+        # the first build of a snapshot puts the query into one that adds dbt's columns (written by the reading, as dbt sends it)
+        code = m.get("compiled_code")
+        same = code in n["createSql"] if m["resource_type"] == "snapshot" else n["createSql"] == code
+        check(same, f"dbt: createSql of {uid} is (for a snapshot: contains) compiled_code of the creation manifest")
         # the naming rule: a node is named as the report names it, a source database.schema.identifier
         # (an ephemeral model has no table: what it reads is read by the model that uses it)
         def names(ids):
