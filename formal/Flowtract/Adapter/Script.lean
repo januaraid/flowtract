@@ -21,6 +21,9 @@ writes the update statement as the tool does (`UpdateStatement.jobs`).
   statement sent through it sees no variable of the script but those it is given: an update that
   reads another one is refused (`RawNode.dynamicSource`, `Translate.Script.leaks`).
 * **Names of intermediate tables** contain a random or time dependent part; the caller gives one.
+* **Snapshots of dbt** (`SnapshotUpdate`): the query of the creation and the two jobs of the update. The columns are those of
+  the table the creation makes. Not in the texts: the statement that drops the intermediate table afterwards, and the statements
+  by which dbt asks for columns. That the existing table has these columns is a premise the reading states.
 * That the tools send these texts is a trust boundary. They were read in the sources of Dataform
   3.2.1 and of dbt-core 1.12.8 with dbt-bigquery 1.12.5. For the update methods, the schema change
   policies, headers, contracts and hooks named above they were compared once with the statements
@@ -357,6 +360,87 @@ structure DbtUpdate where
   contract : List ContractColumn := []
   /-- 意味: 中間テーブルの `cluster by` の列（書かれたまま）。 -/
   clusterBy : List String := []
+  /-- 意味: クエリを使うジョブの先頭に Flowtract が置く変数の宣言（`windowDeclarations`）。dbt が送る文には無い。`microbatch` でなければ空。 -/
+  declarations : List String := []
+  deriving DecidableEq, Repr
+
+/-- How a dbt snapshot tells that a row has changed.
+
+意味: dbt の `snapshot` が、行が変わったことを見分ける方法（`strategy`）。
+
+例: `strategy: timestamp`、`updated_at: updated_at` では `timestamp "updated_at"`。 -/
+inductive SnapshotStrategy where
+  /-- 意味: 更新の時刻の式 `updatedAt` が、記録の `dbt_valid_from` より後なら、変わったとみなす。 -/
+  | timestamp (updatedAt : String)
+  /-- 意味: 列の値を比べる。`columns` が「なし」なら、クエリのすべての列（`check_cols: all`）。`updatedAt` が「なし」なら、
+  更新の時刻として、いまの時刻を使う。 -/
+  | check (columns : Option (List String)) (updatedAt : Option String)
+  deriving DecidableEq, Repr
+
+/-- What a dbt snapshot does with a key that the query no longer returns.
+
+意味: dbt の `snapshot` が、クエリの結果から消えたキーをどう扱うか（`hard_deletes`）。
+
+例: `hard_deletes: new_record` では `newRecord`。 -/
+inductive HardDeletes where
+  /-- 意味: 何もしない（既定）。 -/
+  | ignore
+  /-- 意味: 開いている記録を、いまの時刻で閉じる。 -/
+  | invalidate
+  /-- 意味: 開いている記録を閉じて、削除を表す新しい記録を加える。 -/
+  | newRecord
+  deriving DecidableEq, Repr
+
+/-- The key of a dbt snapshot.
+
+意味: dbt の `snapshot` のキー（`unique_key`）。文字列で書かれたものと、一覧で書かれたものでは、dbt の書く文が違う。
+
+例: `unique_key: order_id` は `one "order_id"`。 -/
+inductive SnapshotKey where
+  /-- 意味: 文字列で書かれた式。 -/
+  | one (expression : String)
+  /-- 意味: 一覧で書かれた式の並び。 -/
+  | listed (expressions : List String)
+  deriving DecidableEq, Repr
+
+/-- The names of the columns that dbt adds to a snapshot.
+
+意味: dbt が `snapshot` のテーブルに加える列の名前（`snapshot_meta_column_names`）。書かれていなければ、dbt の決めた名前。
+
+例: `dbt_valid_from` を `valid_from` に替えたもの。 -/
+structure SnapshotNames where
+  /-- 意味: 記録が有効になった時刻の列。 -/
+  validFrom : String := "dbt_valid_from"
+  /-- 意味: 記録が無効になった時刻の列。 -/
+  validTo : String := "dbt_valid_to"
+  /-- 意味: 記録の識別子の列。 -/
+  scdId : String := "dbt_scd_id"
+  /-- 意味: 更新の時刻の列。 -/
+  updatedAt : String := "dbt_updated_at"
+  /-- 意味: 削除を表す記録かどうかの列。`hard_deletes: new_record` のときだけ在る。 -/
+  isDeleted : String := "dbt_is_deleted"
+  deriving DecidableEq, Repr
+
+/-- What a dbt artifact declares about a snapshot.
+
+意味: dbt の `snapshot` の、テーブルを作る文と更新の文を書くのに要る宣言。式はどれも書かれたまま。
+
+例: 方法 `timestamp "updated_at"`、キー `one "order_id"`、消えたキーは無視。 -/
+structure SnapshotUpdate where
+  /-- 意味: 行が変わったことを見分ける方法。 -/
+  strategy : SnapshotStrategy
+  /-- 意味: キー。 -/
+  key : SnapshotKey
+  /-- 意味: クエリの結果から消えたキーの扱い。 -/
+  hardDeletes : HardDeletes := .ignore
+  /-- 意味: 開いている記録の、無効になった時刻として書く式（`dbt_valid_to_current`）。「なし」なら NULL。 -/
+  validToCurrent : Option String := none
+  /-- 意味: dbt が加える列の名前。 -/
+  names : SnapshotNames := {}
+  /-- 意味: パーティションの宣言。中間テーブルにも付く。 -/
+  partition : Option PartitionSpec := none
+  /-- 意味: `cluster by` の列（書かれたまま）。中間テーブルにも付く。 -/
+  clusterBy : List String := []
   deriving DecidableEq, Repr
 
 /-- The declaration from which the update statement is written.
@@ -367,6 +451,8 @@ structure DbtUpdate where
 inductive UpdateStatement where
   | dataform (declared : DataformUpdate)
   | dbt (declared : DbtUpdate)
+  /-- 意味: dbt の `snapshot`。 -/
+  | snapshot (declared : SnapshotUpdate)
   /-- 意味: 更新の文を正確に書けない。`reason` は理由。 -/
   | unknown (reason : String)
   deriving DecidableEq, Repr
@@ -386,7 +472,7 @@ structure Destination where
   /-- 意味: 既存のテーブルの列名（引用符なし、並び順のまま）。 -/
   columns : List String
   /-- 意味: 文字列で書かれた dbt のキーで、NULL どうしを等しいとみなすか。成果物からは分からないので、既定は「なし」。そのときは、
-  どちらでもありうる文を書く（`nullsFlag`）。ほかの宣言では使わない。 -/
+  どちらでもありうる文を書く（`nullsFlag`）。`snapshot` の、一覧で書かれたキーと `dbt_valid_to_current` にも使う。 -/
   nullsMatch : Option Bool := none
   deriving DecidableEq, Repr
 
@@ -453,6 +539,41 @@ def nullsFlag : String := "flowtract_nulls_match"
 /-- 意味: `nullsFlag` の宣言。値は `rand()` から作るので、TRUE も FALSE も許される。 -/
 def nullsFlagDeclaration : String := "declare " ++ nullsFlag ++ " bool default (rand() < 0.5)"
 
+/-- 意味: バッチの始まりの時刻を決める、0001-01-01 からの時間数の変数の名前。Flowtract が加える変数で、dbt が送る文には無い。 -/
+def batchHour : String := "flowtract_batch_hour"
+
+/-- 意味: バッチの期間の始まり（含む）を表す変数の名前。dbt は、この位置に時刻の文字列を書く。 -/
+def batchStart : String := "flowtract_batch_start"
+
+/-- 意味: バッチの期間の終わり（含まない）を表す変数の名前。dbt は、この位置に時刻の文字列を書く。 -/
+def batchEnd : String := "flowtract_batch_end"
+
+/-- 意味: Flowtract が、値の分からないものを表すために文に加える変数の名前。テーブルの列が同じ名前を持つと、列のほうが読まれる。 -/
+def addedVariables : List String := [nullsFlag, batchHour, batchStart, batchEnd]
+
+/-- The window of one batch of dbt, as variables of the script. Which windows a run has is decided when it runs, so the
+window is any one: the hour is a new value of seven hexadecimal digits (every number below 16 ^ 7 can be drawn,
+`Translate.every_hour_reached`), the start is cut to the size of the batch in UTC, as dbt does. The last
+window dbt makes can be empty (start = end), so that is drawn too; one whose end lies before its start selects no row either. A start at or
+after 9999-01-01 is not represented. The declarations are not sent by dbt, so they must not bring a failure or a premise of their own: `safe_cast`,
+`ifnull` and the two bounds make them succeed for every value of the hour, without an argument about the text of a UUID, and the zone is written, so that
+nothing is supposed about the default time zone.
+
+意味: バッチ一つの期間を、値の分からない変数として宣言する文。始まりは、UTC で大きさ `size` に切りそろえた、どの時刻でもありうる
+（0001-01-01 から 9998 年の終わりまで）。終わりは、その次の区切りか、始まりと同じ時刻（空の期間）。どの期間を実行するかは、実行のとき
+に決まり、成果物に書かれていないので、どの期間についても検証する。
+
+例: 大きさが `day` なら、始まりは 2024-05-01 00:00:00、終わりは 2024-05-02 00:00:00 でありうる。 -/
+def windowDeclarations (size : String) : List String :=
+  let next :=
+    if size = "month" then "timestamp_trunc(timestamp_add(" ++ batchStart ++ ", interval 31 day), month, 'UTC')"
+    else if size = "year" then "timestamp_trunc(timestamp_add(" ++ batchStart ++ ", interval 366 day), year, 'UTC')"
+    else "timestamp_add(" ++ batchStart ++ ", interval 1 " ++ size ++ ")"
+  [ "declare " ++ batchHour ++ " int64 default (ifnull(safe_cast(concat('0x', substr(generate_uuid(), 1, 7)) as int64), 0))",
+    "declare " ++ batchStart ++ " timestamp default (timestamp_trunc(timestamp_seconds(if(" ++ batchHour ++ " >= 0 and " ++ batchHour ++
+      " < 87640656, " ++ batchHour ++ ", 0) * 3600 - 62135596800), " ++ size ++ ", 'UTC'))",
+    "declare " ++ batchEnd ++ " timestamp default (if(rand() < 0.5, " ++ batchStart ++ ", " ++ next ++ "))" ]
+
 /-- 意味: dbt が、更新の条件（`on`）に書く条件の一覧。追加の条件、分割の列についての常に真の条件、
 キーの条件の順。 -/
 def DbtUpdate.matching (d : DbtUpdate) (key : DbtKey) (nullsMatch : Option Bool) : List String :=
@@ -485,7 +606,7 @@ def DbtUpdate.updated (d : DbtUpdate) (columns : List String) : List String :=
 意味: dbt が、既存のテーブルを変えるために送るジョブの並び。各ジョブは文の並び。`sql_header` は、
 ツールが書く位置に、書かれたまま置く。 -/
 def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (List String) :=
-  let header := d.header.toList
+  let header := d.declarations ++ d.header.toList
   let cols := columnList t.columns
   let createTemp : List String :=
     (maxPartition d.partition t.table query).toList ++ header ++
@@ -523,6 +644,229 @@ def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (Li
       [replaced source (p.wrapped "dbt_internal_dest." ++ " in (\n" ++ ", ".intercalate partitions ++ "\n)")] ++
       if d.compared then ["drop table if exists " ++ t.temp] else []]
 
+/-! ## Snapshots of dbt
+
+The texts are those of the macros `snapshot_staging_table`, `build_snapshot_table`, `snapshot_merge_sql`,
+`snapshot_timestamp_strategy`, `snapshot_check_strategy` of dbt-core 1.12.8 and `snapshot_hash_arguments` of dbt-bigquery 1.12.5, up
+to white space and comments. The order of the columns in the parts of the `UNION ALL` is dbt's: the parts for deleted keys
+write the start of the validity before the time of the update, the other parts the other way round, and the union goes by position. -/
+
+/-- 意味: dbt が、いまの時刻として書く式。 -/
+def snapshotClock : String := "current_timestamp()"
+
+/-- Equality as the macro `equals` of dbt writes it. Whether two NULLs are equal is a project flag no artifact records.
+
+意味: dbt が 2 つの式 `a`、`b` の等しさを書いたもの。NULL どうしを等しいとみなすかが分からなければ（「なし」）、どちらでもありうる変数
+（`nullsFlag`）で書き分ける。 -/
+def snapshotEquals (nullsMatch : Option Bool) (a b : String) : String :=
+  match nullsMatch with
+  | some true => "(" ++ a ++ " is not distinct from " ++ b ++ ")"
+  | some false => "(" ++ a ++ " = " ++ b ++ ")"
+  | none => "if(" ++ nullsFlag ++ ", " ++ a ++ " is not distinct from " ++ b ++ ", " ++ a ++ " = " ++ b ++ ")"
+
+/-- The identifier of a record: the MD5 of the texts of its arguments. Nothing says that two records have different
+identifiers.
+
+意味: 記録の識別子の式。引数を文字列に変え、`|` でつないだものの MD5。違う記録の識別子が同じことはありうる。 -/
+def snapshotHash (args : List String) : String :=
+  "to_hex(md5(concat(" ++ ", '|',".intercalate (args.map fun a => "coalesce(cast(" ++ a ++ " as string), '')") ++ ")))"
+
+/-- 意味: 更新の時刻の式。 -/
+def SnapshotStrategy.updated : SnapshotStrategy → String
+  | .timestamp u => u
+  | .check _ u => u.getD snapshotClock
+
+/-- 意味: キーの式の一覧。 -/
+def SnapshotKey.expressions : SnapshotKey → List String
+  | .one e => [e]
+  | .listed es => es
+
+/-- 意味: キーの式と、それに dbt が付ける列の名前の組の一覧。
+
+例: 一覧 `["a", "b"]` では、`a` と `dbt_unique_key_1`、`b` と `dbt_unique_key_2`。 -/
+def SnapshotKey.named : SnapshotKey → List (String × String)
+  | .one e => [(e, "dbt_unique_key")]
+  | .listed es => es.zipIdx.map fun x => (x.1, "dbt_unique_key_" ++ toString (x.2 + 1))
+
+/-- 意味: キーの列を SELECT 句に書いたもの。 -/
+def SnapshotKey.fields (k : SnapshotKey) : String :=
+  ", ".intercalate (k.named.map fun x => x.1 ++ " as " ++ x.2)
+
+/-- 意味: 記録とクエリの行を、キーで結び付ける条件。一覧で書かれたキーでは、dbt の `equals` で比べる。 -/
+def SnapshotKey.join (k : SnapshotKey) (nullsMatch : Option Bool) : String :=
+  match k with
+  | .one _ => "snapshotted_data.dbt_unique_key = source_data.dbt_unique_key"
+  | .listed _ => " and ".intercalate (k.named.map fun x =>
+      snapshotEquals nullsMatch ("snapshotted_data." ++ x.2) ("source_data." ++ x.2))
+
+/-- 意味: 結び付く行の有無を見分けるために、dbt が NULL かどうかを調べる列。一覧で書かれたキーでは、最初の列だけ。 -/
+def SnapshotKey.first : SnapshotKey → String
+  | .one _ => "dbt_unique_key"
+  | .listed _ => "dbt_unique_key_1"
+
+/-- 意味: キーが一覧で書かれているか。 -/
+def SnapshotKey.isListed : SnapshotKey → Bool
+  | .one _ => false
+  | .listed _ => true
+
+/-- 意味: 消えたキーについて、削除を表す記録を加えるか。 -/
+def SnapshotUpdate.recordsDeletes (u : SnapshotUpdate) : Bool := u.hardDeletes == .newRecord
+
+/-- 意味: dbt がクエリの列の後に加える列の名前。テーブルを作る文での順。 -/
+def SnapshotUpdate.metaColumns (u : SnapshotUpdate) : List String :=
+  [u.names.scdId, u.names.updatedAt, u.names.validFrom, u.names.validTo] ++
+    if u.recordsDeletes then [u.names.isDeleted] else []
+
+/-- 意味: 作られるテーブルの列 `created` のうち、クエリの列。dbt の加える列を後ろから除いたもの。 -/
+def SnapshotUpdate.sourceColumns (u : SnapshotUpdate) (created : List String) : List String :=
+  created.take (created.length - u.metaColumns.length)
+
+/-- 意味: 記録の識別子の式。キーと更新の時刻から作る。 -/
+def SnapshotUpdate.scdId (u : SnapshotUpdate) : String := snapshotHash (u.key.expressions ++ [u.strategy.updated])
+
+/-- 意味: 開いている記録の、無効になった時刻として書く式。 -/
+def SnapshotUpdate.openEnd (u : SnapshotUpdate) : String :=
+  "coalesce(nullif(" ++ u.strategy.updated ++ ", " ++ u.strategy.updated ++ "), " ++ u.validToCurrent.getD "null" ++ ")"
+
+/-- The query of the statement that creates the table of a snapshot.
+
+意味: `snapshot` のテーブルを作る文のクエリ。書かれたクエリ `query` の行に、識別子と時刻の列を加える。
+
+例: ``select *, to_hex(…) as dbt_scd_id, updated_at as dbt_updated_at, … from (…) sbq``。 -/
+def SnapshotUpdate.creation (u : SnapshotUpdate) (query : String) : String :=
+  "select *,\n  " ++ u.scdId ++ " as " ++ u.names.scdId ++ ",\n  " ++ u.strategy.updated ++ " as " ++ u.names.updatedAt ++
+    ",\n  " ++ u.strategy.updated ++ " as " ++ u.names.validFrom ++ ",\n  " ++ u.openEnd ++ " as " ++ u.names.validTo ++
+    (if u.recordsDeletes then ",\n  'False' as " ++ u.names.isDeleted else "") ++ "\nfrom (\n" ++ query ++ "\n) sbq"
+
+/-- 意味: 開いている記録と、同じキーのクエリの行が違うという条件。`source` は、クエリの列。 -/
+def SnapshotUpdate.changed (u : SnapshotUpdate) (source : List String) : String :=
+  match u.strategy with
+  | .timestamp at_ => "(snapshotted_data." ++ u.names.validFrom ++ " < source_data." ++ at_ ++ ")"
+  | .check columns _ => "(" ++ " or ".intercalate ((columns.getD source).map fun c =>
+      let old := "snapshotted_data." ++ backquoted c
+      let new := "source_data." ++ backquoted c
+      old ++ " != " ++ new ++ " or (((" ++ old ++ " is null) and not (" ++ new ++ " is null)) or ((not " ++ old ++
+        " is null) and (" ++ new ++ " is null)))") ++ ")"
+
+/-- The query of the intermediate table: which records are added and which are closed.
+
+意味: 中間テーブルのクエリ。加える記録（`insert`）、閉じる記録（`update`、`delete`）を、`UNION ALL` で並べる。 -/
+def SnapshotUpdate.staging (u : SnapshotUpdate) (t : Destination) (query : String) : String :=
+  let source := u.sourceColumns t.columns
+  let n := u.names
+  let at_ := u.strategy.updated
+  let deletes := u.hardDeletes != .ignore
+  let on_ := u.key.join t.nullsMatch
+  let first := u.key.first
+  let changed := u.changed source ++
+    (if u.recordsDeletes then " or snapshotted_data." ++ n.isDeleted ++ " = 'True'" else "")
+  let isOpen := match u.validToCurrent with
+    | some v => "(" ++ snapshotEquals t.nullsMatch n.validTo v ++ " or " ++ n.validTo ++ " is null)"
+    | none => n.validTo ++ " is null"
+  let gone := "\n  from snapshotted_data left join deletes_source_data as source_data on " ++ on_ ++
+    "\n  where source_data." ++ first ++ " is null" ++
+    (if u.recordsDeletes then "\n  and not (snapshotted_data." ++ n.isDeleted ++ " = 'True' and snapshotted_data." ++ n.validTo ++
+      (match u.validToCurrent with
+        | some v => " = " ++ v
+        | none => " is null") ++ ")" else "")
+  "with snapshot_query as (\n" ++ query ++ "\n),\nsnapshotted_data as (\n  select *, " ++ u.key.fields ++ "\n  from " ++ t.table ++
+    "\n  where " ++ isOpen ++ "\n),\ninsertions_source_data as (\n  select *, " ++ u.key.fields ++ ", " ++ at_ ++ " as " ++
+    n.updatedAt ++ ", " ++ at_ ++ " as " ++ n.validFrom ++ ", " ++ u.openEnd ++ " as " ++ n.validTo ++ ", " ++ u.scdId ++ " as " ++
+    n.scdId ++ "\n  from snapshot_query\n),\nupdates_source_data as (\n  select *, " ++ u.key.fields ++ ", " ++ at_ ++ " as " ++
+    n.updatedAt ++ ", " ++ at_ ++ " as " ++ n.validFrom ++ ", " ++ at_ ++ " as " ++ n.validTo ++ "\n  from snapshot_query\n),\n" ++
+    (if deletes then "deletes_source_data as (\n  select *, " ++ u.key.fields ++ "\n  from snapshot_query\n),\n" else "") ++
+    "insertions as (\n  select 'insert' as dbt_change_type, source_data.*" ++
+    (if u.recordsDeletes then ", 'False' as " ++ n.isDeleted else "") ++
+    "\n  from insertions_source_data as source_data left outer join snapshotted_data on " ++ on_ ++
+    "\n  where snapshotted_data." ++ first ++ " is null or (snapshotted_data." ++ first ++ " is not null and (" ++ changed ++
+    "))\n),\nupdates as (\n  select 'update' as dbt_change_type, source_data.*, snapshotted_data." ++ n.scdId ++
+    (if u.recordsDeletes then ", snapshotted_data." ++ n.isDeleted else "") ++
+    "\n  from updates_source_data as source_data join snapshotted_data on " ++ on_ ++ "\n  where (" ++ changed ++ ")\n)" ++
+    (if deletes then ",\ndeletes as (\n  select 'delete' as dbt_change_type, source_data.*, " ++ snapshotClock ++ " as " ++
+      n.validFrom ++ ", " ++ snapshotClock ++ " as " ++ n.updatedAt ++ ", " ++ snapshotClock ++ " as " ++ n.validTo ++
+      ", snapshotted_data." ++ n.scdId ++ (if u.recordsDeletes then ", snapshotted_data." ++ n.isDeleted else "") ++ gone ++
+      "\n)" else "") ++
+    (if u.recordsDeletes then ",\ndeletion_records as (\n  select 'insert' as dbt_change_type, " ++
+      String.join (source.map fun c => "snapshotted_data." ++ backquoted c ++ ", ") ++
+      (match u.key with
+        | .one _ => "snapshotted_data.dbt_unique_key as dbt_unique_key, "
+        | .listed _ => String.join (u.key.named.map fun x => "snapshotted_data." ++ x.1 ++ " as " ++ x.2 ++ ", ")) ++
+      snapshotClock ++ " as " ++ n.validFrom ++ ", " ++ snapshotClock ++ " as " ++ n.updatedAt ++ ", snapshotted_data." ++
+      n.validTo ++ " as " ++ n.validTo ++ ", " ++ snapshotHash [n.scdId, snapshotClock] ++ " as " ++ n.scdId ++ ", 'True' as " ++
+      n.isDeleted ++ gone ++ "\n)" else "") ++
+    "\nselect * from insertions\nunion all\nselect * from updates" ++
+    (if deletes then "\nunion all\nselect * from deletes" else "") ++
+    (if u.recordsDeletes then "\nunion all\nselect * from deletion_records" else "")
+
+/-- 意味: 中間テーブルの行を、テーブルに反映する `MERGE`。開いている記録だけを閉じ、新しい記録を加える。 -/
+def SnapshotUpdate.merge (u : SnapshotUpdate) (t : Destination) : String :=
+  let n := u.names
+  let dest := "DBT_INTERNAL_DEST." ++ n.validTo
+  let cols := columnList t.columns
+  "merge into " ++ t.table ++ " as DBT_INTERNAL_DEST\nusing " ++ t.temp ++ " as DBT_INTERNAL_SOURCE\non DBT_INTERNAL_SOURCE." ++
+    n.scdId ++ " = DBT_INTERNAL_DEST." ++ n.scdId ++ "\nwhen matched and " ++
+    (match u.validToCurrent with
+      | some v => "(" ++ snapshotEquals t.nullsMatch dest v ++ " or " ++ dest ++ " is null)"
+      | none => dest ++ " is null") ++
+    " and DBT_INTERNAL_SOURCE.dbt_change_type in ('update', 'delete')\n  then update set " ++ n.validTo ++
+    " = DBT_INTERNAL_SOURCE." ++ n.validTo ++
+    "\nwhen not matched and DBT_INTERNAL_SOURCE.dbt_change_type = 'insert'\n  then insert (" ++ cols ++ ")\n  values (" ++ cols ++ ")"
+
+/-- The two jobs by which dbt updates the table of a snapshot. Each job that compares with `equals` declares the variable of the
+unknown flag for itself, so the model also has runs in which the two jobs differ in it: more than dbt can do, never less.
+
+意味: `snapshot` のテーブルを更新するジョブ。中間テーブルを作るジョブと、`MERGE` のジョブの 2 つ。NULL の比べ方の変数はジョブごとに宣言する
+ので、2 つのジョブで違う場合も、許される実行に入る。 -/
+def SnapshotUpdate.jobs (u : SnapshotUpdate) (t : Destination) (query : String) : List (List String) :=
+  let flag (used : Bool) : List String := if used && t.nullsMatch.isNone then [nullsFlagDeclaration] else []
+  [flag (u.key.isListed || u.validToCurrent.isSome) ++
+      ["create or replace table " ++ t.temp ++ ((u.partition.map fun p => "\n" ++ p.clause).getD "") ++
+        (if u.clusterBy.isEmpty then "" else "\ncluster by " ++ ", ".intercalate u.clusterBy) ++
+        "\nas (\n" ++ u.staging t query ++ "\n)"],
+    flag u.validToCurrent.isSome ++ [u.merge t]]
+
+/-- Why the update of a snapshot cannot be written for a table with these columns. The macros of dbt take columns of the query and
+columns of their own by name out of one list; a query with a column of such a name gives another statement or none.
+
+意味: 作られるテーブルの列が `created` のとき、更新の文を正確に書けない理由。無ければ「なし」。クエリの列が、dbt の加える列と同じ名前か、
+dbt が途中で使う名前（`dbt_change_type`、`dbt_unique_key` で始まるもの）であるときと、`check_cols` に書かれた名前が、クエリの列の名前と
+大文字・小文字まで同じでないとき。
+
+例: クエリが列 `dbt_valid_to` を出力すれば、その名前を挙げる。 -/
+def SnapshotUpdate.fault? (u : SnapshotUpdate) (created : List String) : Option String :=
+  let source := u.sourceColumns created
+  if source ++ u.metaColumns != created then
+    some "the columns of the table are not those of the query followed by those dbt adds"
+  else
+    match source.find? fun c => ("dbt_change_type" :: u.metaColumns.map String.toLower).contains c.toLower ||
+        c.toLower.startsWith "dbt_unique_key" with
+    | some c => some ("the query of the snapshot has a column with a name that dbt uses itself: " ++ c)
+    | none =>
+      match u.strategy with
+      | .check (some columns) _ =>
+        (columns.find? fun c => !source.contains c).map fun c =>
+          "check_cols names no column of the query, compared letter by letter: " ++ c
+      | _ => none
+
+/-- 題名: snapshot の更新は、中間テーブルを作るジョブと、MERGE のジョブの、2 つで行う
+
+変数:
+* `u` — 宣言。例: 方法が `timestamp` のもの
+* `t` — 対象のテーブル
+* `query` — 書かれたクエリ -/
+theorem SnapshotUpdate.jobs_two (u : SnapshotUpdate) (t : Destination) (query : String) :
+    (u.jobs t query).length = 2 := rfl
+
+/-- 題名: 作られる列から dbt の加える列を除くと、クエリの列がちょうど残る
+
+変数:
+* `u` — 宣言
+* `columns` — クエリの列。例: `order_id`、`updated_at` -/
+theorem SnapshotUpdate.sourceColumns_created (u : SnapshotUpdate) (columns : List String) :
+    u.sourceColumns (columns ++ u.metaColumns) = columns := by
+  unfold SnapshotUpdate.sourceColumns
+  rw [List.length_append, Nat.add_sub_cancel, List.take_left]
+
 /-- The jobs of the statement that changes the existing table.
 
 意味: 既存のテーブルを変える文を、ジョブごとに、送る順に並べたもの。`query` は成果物に書かれた増分
@@ -533,6 +877,7 @@ def UpdateStatement.jobs (u : UpdateStatement) (t : Destination) (query : String
   match u with
   | .dataform d => [d.statements t query]
   | .dbt d => d.jobs t query
+  | .snapshot d => d.jobs t query
   | .unknown _ => []
 
 /-- 意味: 既存のテーブルを変えるために送る文を、ジョブの区切りを除いて並べたもの。 -/
@@ -657,11 +1002,13 @@ def hookName : List HookWord → Option HookName
   | _ => none
 
 /-- 意味: フックが名前で指せるテーブル。`group` はパッケージかソースの名前、`text` は SQL での書き方（テーブルを持たないか、決まった
-形でなければ「なし」）。 -/
+形でなければ「なし」）。`eventTime` は、テーブルに宣言された `event_time` の、SQL での書き方（宣言が無ければ「なし」、読めない宣言では空の文字列）で、
+`microbatch` のモデルの本文だけが使う。 -/
 structure HookTable where
   group : Option String
   name : String
   text : Option String
+  eventTime : Option String := none
   deriving DecidableEq, Repr
 
 /-- What the names of a hook stand for, for one model.
@@ -727,12 +1074,117 @@ def hookText (n : HookNames) (raw : String) : Option String :=
   else if raw.toList.contains '\r' then none
   else ((hookPieces raw.toList.length raw.toList).bind (sentPieces n)).map String.join
 
+/-! ## The text of a dbt model, once per batch
+
+A `microbatch` model is rendered again for every batch. The rendering in the compile result is the one without a batch: it has no filter. The
+model is therefore rendered here a second time, from `raw_code`, by the rules for hooks and one more: a call of `config` gives nothing. The rendering
+without filters has to be the compiled code; otherwise nothing is known of the text of a batch. -/
+
+/-- 意味: 名前に合うテーブルがちょうど一つのときの、その `event_time` の書き方。 -/
+def theEventTime (ts : List HookTable) (group : Option String) (name : String) : Option String :=
+  match ts.filter (·.named group name) with
+  | [t] => t.eventTime
+  | _ => none
+
+/-- 意味: 名前が指すテーブルに宣言された `event_time` の書き方。`this` には、dbt が条件を付けないので「なし」。 -/
+def HookNames.eventTime (n : HookNames) : HookName → Option String
+  | .own _ => none
+  | .ref g name => theEventTime n.refs g name
+  | .source s name => theEventTime n.sources (some s) name
+
+/-- What dbt writes in the place of a table with an `event_time`, with the variables of the window in the place of the two times.
+
+意味: dbt が、`event_time` の宣言されたテーブルの代わりに書く、期間で絞った問い合わせ。時刻の文字列の位置に、期間の変数を置く。
+
+例: `` (select * from `p`.`raw`.`ev` where cast(at as timestamp) >= flowtract_batch_start and cast(at as timestamp) < flowtract_batch_end) ``。 -/
+def batchFilter (table field : String) : String :=
+  "(select * from " ++ table ++ " where cast(" ++ field ++ " as timestamp) >= " ++ batchStart ++ " and cast(" ++ field ++
+    " as timestamp) < " ++ batchEnd ++ ")"
+
+/-- 意味: 開いた括弧（と、その中の `depth` 段の括弧）が閉じた後の文字の並び。`quote` は、読んでいる文字列を囲む引用符。閉じなければ「なし」。 -/
+def callEnds (quote : Option Char) (depth : Nat) : List Char → Option (List Char)
+  | [] => none
+  | '\\' :: [] => none
+  | '\\' :: c :: r => if quote.isSome then callEnds quote depth r else callEnds quote depth (c :: r)
+  | c :: r =>
+    match quote with
+    | some q => callEnds (if c == q then none else some q) depth r
+    | none =>
+      if c == '\'' || c == '"' then callEnds (some c) depth r
+      else if c == '(' || c == '[' || c == '{' then callEnds none (depth + 1) r
+      else if c == ')' || c == ']' || c == '}' then
+        match depth with
+        | 0 => some r
+        | d + 1 => callEnds none d r
+      else callEnds none depth r
+
+/-- 意味: `{{ … }}` の中身が、`config(…)` の呼び出し一つだけであること。展開すると空になる。
+
+例: ` config(materialized='incremental') ` は真、` config.get('x') ` は偽。 -/
+def configCall (s : List Char) : Bool :=
+  let s := s.dropWhile (·.isWhitespace)
+  s.take 6 == ['c', 'o', 'n', 'f', 'i', 'g'] &&
+    match (s.drop 6).dropWhile (·.isWhitespace) with
+    | '(' :: r => (callEnds none 0 r).any fun rest => rest.all (·.isWhitespace)
+    | _ => false
+
+/-- 意味: 部分が指すテーブルの名前。`{{ … }}` でないか、名前として読めなければ「なし」。 -/
+def HookPiece.tableName : HookPiece → Option HookName
+  | .value s => (hookWords none [] s).bind hookName
+  | _ => none
+
+/-- 意味: モデルの本文の部分の代わりに書かれるもの。バッチの無い展開（コンパイル結果）での文字列と、バッチごとの展開での文字列の組。2 つが違うのは、
+`event_time` の宣言されたテーブルを指す `ref` と `source` だけである。値が決まらないか、`event_time` の宣言が読めなければ「なし」。 -/
+def HookPiece.batched (n : HookNames) (p : HookPiece) : Option (String × String) :=
+  match p with
+  | .value s =>
+    if configCall s then if n.shadowed.contains "config" then none else some ("", "")
+    else p.tableName.bind fun x => (n.value x).bind fun v =>
+      match n.eventTime x with
+      | none => some (v, v)
+      | some f => if f.isEmpty then none else some (v, batchFilter v f)
+  | _ => (p.sent n).map fun s => (s, s)
+
+/-- 意味: 部分の並びの代わりに書かれるものの並び。一つでも決まらなければ「なし」。 -/
+def batchedPieces (n : HookNames) : List HookPiece → Option (List (String × String))
+  | [] => some []
+  | p :: ps => (p.batched n).bind fun s => (batchedPieces n ps).map (s :: ·)
+
+/-- 意味: 改行の書き方を `\n` にそろえた文字の並び。展開すると、どの改行も `\n` になる。 -/
+def lineFeeds : List Char → List Char
+  | [] => []
+  | '\r' :: '\n' :: r => '\n' :: lineFeeds r
+  | '\r' :: r => '\n' :: lineFeeds r
+  | c :: r => c :: lineFeeds r
+
+/-- 意味: 両端の空白を除いた文字の並び。 -/
+def trimSpace (cs : List Char) : List Char :=
+  ((cs.dropWhile (·.isWhitespace)).reverse.dropWhile (·.isWhitespace)).reverse
+
+/-- 意味: バッチごとの展開で変わる部分が、どれも、文字列、引用符で囲んだ名前、`/* */` の注釈の途中に無いこと。行末までの注釈の中にあってもよい: 条件は改行を含まないので、注釈の中に収まる。
+`before` は、それまでの展開。 -/
+def filtersInCode (before : String) : List (String × String) → Bool
+  | [] => true
+  | p :: ps => (p.1 == p.2 || wholeText before) && filtersInCode (before ++ p.1) ps
+
+/-- The code of a `microbatch` model with the filter of a batch, from the text of the model.
+
+意味: `microbatch` のモデルの、バッチごとの展開。`raw` は書かれた本文、`compiled` はコンパイル結果のコード（条件が無い）。書かれた本文を規則で展開し、条件を
+除いたものが、両端の空白を除いてコンパイル結果のコードと同じときだけ、条件を付けたものを渡す。Jinja の文、マクロの呼び出し、`var` などがあれば「なし」。
+
+例: `` select * from {{ source('raw', 'ev') }} `` では、`from` の後が、期間で絞った問い合わせになる。 -/
+def batchCode (n : HookNames) (raw compiled : String) : Option String :=
+  ((hookPieces (lineFeeds raw.toList).length (lineFeeds raw.toList)).bind (batchedPieces n)).bind fun ps =>
+    if trimSpace (String.join (ps.map (·.1))).toList = trimSpace compiled.toList ∧ filtersInCode "" ps = true then
+      some (String.join (ps.map (·.2)))
+    else none
+
 /-! ## What the texts keep -/
 
 /-- 題名: 文を正確に書けない宣言からは、更新の文は一つも作られない
 
 変数:
-* `reason` — 書けない理由。例: `microbatch`
+* `reason` — 書けない理由。例: `delete+insert`
 * `t` — 対象のテーブル。例: `` `p.mart.t` ``
 * `query` — 増分クエリ。例: `SELECT 1 AS id` -/
 theorem updateText_unknown (reason : String) (t : Destination) (query : String) :
@@ -759,6 +1211,10 @@ theorem UpdateStatement.jobs_nonempty (u : UpdateStatement) (t : Destination) (q
     simp only [UpdateStatement.jobs]
     unfold DbtUpdate.jobs
     cases d.method <;> cases d.compared <;> simp
+  | snapshot d =>
+    simp only [UpdateStatement.jobs]
+    unfold SnapshotUpdate.jobs
+    simp
 
 /-- 題名: Jinja の印の無いフックの SQL は、成果物に書かれたまま渡される
 
@@ -874,6 +1330,91 @@ theorem hookText_rendered (n : HookNames) (raw s : String) (h : isRendered raw.t
     have h4 := hookPieces_written hps
     rw [← h1, List.flatMap_map] at h4
     exact h4
+
+private theorem batchedPieces_each {n : HookNames} : ∀ {ps : List HookPiece} {ts : List (String × String)}, batchedPieces n ps = some ts →
+    ∃ parts : List (HookPiece × String × String),
+      parts.map (·.1) = ps ∧ (∀ x ∈ parts, x.1.batched n = some x.2) ∧ parts.map (·.2) = ts
+  | [], ts, h => by
+    have h' : some ([] : List (String × String)) = some ts := h
+    cases h'
+    exact ⟨[], rfl, by simp, rfl⟩
+  | p :: ps, ts, h => by
+    simp only [batchedPieces] at h
+    obtain ⟨s, hs, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨qs, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+    obtain ⟨parts, h1, h2, h3⟩ := batchedPieces_each hq
+    refine ⟨(p, s) :: parts, by simp [h1], fun x hx => ?_, by simp [h3]⟩
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact hs
+    · exact h2 x hx
+
+/-- 題名: dbt の microbatch のモデルの、バッチごとの展開は、書かれた本文の部分を順に置き換えたもので、期間の条件を除けば、コンパイル結果のコードと同じである
+
+**The text of a batch is the text of the model, part by part, and without the filters it is the compiled code** (up to blanks at both ends).
+What a part becomes is `HookPiece.batched`; that the two renderings differ in filters only is `HookPiece.batched_value`.
+
+変数:
+* `n` — 本文の中で使える名前。例: `source('raw', 'ev')` が `` `p`.`raw`.`ev` ``
+* `raw` — 書かれた本文。例: `select * from {{ source('raw', 'ev') }}`
+* `compiled` — コンパイル結果のコード。例: `` select * from `p`.`raw`.`ev` ``
+* `s` — バッチごとの展開。例: `from` の後に期間の条件が付いたもの
+* `parts` — 書かれた部分と、その 2 通りの展開の並び。例: `s` と、（`s`、`s`） -/
+theorem batchCode_written {n : HookNames} {raw compiled s : String} (h : batchCode n raw compiled = some s) :
+    ∃ parts : List (HookPiece × String × String), (parts.flatMap fun x => x.1.written) = lineFeeds raw.toList ∧
+      (∀ x ∈ parts, x.1.batched n = some x.2) ∧
+      trimSpace (String.join (parts.map (·.2.1))).toList = trimSpace compiled.toList ∧ s = String.join (parts.map (·.2.2)) := by
+  unfold batchCode at h
+  obtain ⟨ps, hps, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨qs, hq, hb⟩ := Option.bind_eq_some_iff.1 hps
+  obtain ⟨parts, h1, h2, h3⟩ := batchedPieces_each hb
+  split at h
+  · rename_i hc
+    cases h
+    refine ⟨parts, ?_, h2, ?_, ?_⟩
+    · have h4 := hookPieces_written hq
+      rw [← h1, List.flatMap_map] at h4
+      exact h4
+    · have h5 := hc.1
+      rw [← h3, List.map_map] at h5
+      exact h5
+    · rw [← h3, List.map_map]
+      rfl
+  · cases h
+
+/-- 題名: dbt の microbatch のモデルの本文の部分は、event_time の宣言されたテーブルを指す名前のほかは、バッチごとの展開でもコンパイル結果と同じになる
+
+変数:
+* `n` — 本文の中で使える名前。例: `source('raw', 'ev')` が `` `p`.`raw`.`ev` ``
+* `p` — 書かれた部分。例: `{{ source('raw', 'ev') }}`
+* `a` — コンパイル結果での文字列。例: `` `p`.`raw`.`ev` ``
+* `b` — バッチごとの展開での文字列。例: `` (select * from `p`.`raw`.`ev` where …) ``
+* `x` — 部分が指すテーブルの名前。例: ソース `raw` のテーブル `ev`
+* `f` — そのテーブルの `event_time`。例: `at` -/
+theorem HookPiece.batched_value {n : HookNames} {p : HookPiece} {a b : String} (h : p.batched n = some (a, b)) :
+    a = b ∨ ∃ x f, p.tableName = some x ∧ n.value x = some a ∧ n.eventTime x = some f ∧ b = batchFilter a f := by
+  cases p with
+  | value s =>
+    simp only [HookPiece.batched] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h; exact .inl rfl
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
+      split at h
+      · cases h; exact .inl rfl
+      · rename_i f hf
+        split at h
+        · cases h
+        · cases h; exact .inr ⟨x, f, hx, hv, hf, rfl⟩
+  | text c =>
+    change ((HookPiece.text c).sent n).map (fun s => (s, s)) = some (a, b) at h
+    obtain ⟨t, -, e⟩ := Option.map_eq_some_iff.1 h
+    cases e; exact .inl rfl
+  | comment c =>
+    change ((HookPiece.comment c).sent n).map (fun s => (s, s)) = some (a, b) at h
+    obtain ⟨t, -, e⟩ := Option.map_eq_some_iff.1 h
+    cases e; exact .inl rfl
 
 /-- A name that a table is found for is the name of exactly one table that has a text. -/
 theorem theTable_mem {ts : List HookTable} {g : Option String} {name s : String} (h : theTable ts g name = some s) :

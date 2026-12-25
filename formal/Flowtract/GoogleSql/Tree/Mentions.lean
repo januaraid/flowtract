@@ -43,9 +43,10 @@ def TvfArg.allMentions : List TvfArg → List String
   | .scalar e :: as => e.mentions ++ TvfArg.allMentions as
   | .relation s _ :: as => s.mentions ++ TvfArg.allMentions as
   | .model _ _ :: as => TvfArg.allMentions as
-/-- 意味: 走査が名前で挙げるテーブル。どこからも参照されない WITH の中のものも含む。WITH の名前は含めない。 -/
+/-- 意味: 走査が名前で挙げるテーブル。どこからも参照されない WITH の中のものも含む。WITH の名前と、再帰の途中の行は含めない。 -/
 def Scan.mentions : Scan → List String
-  | .singleRow _ | .withRef .. => []
+  | .singleRow _ | .withRef .. | .recursiveRef _ => []
+  | .recursive _ b st => Scan.sideMentions b ++ Scan.sideMentions st
   | .table _ n _ _ => [n]
   | .filter _ i p => i.mentions ++ p.mentions
   | .project _ cs i => Expr.columnMentions cs ++ i.mentions

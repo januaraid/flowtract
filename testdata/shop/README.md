@@ -155,7 +155,7 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 | dbt | What |
 | --- | --- |
 | `models/unsupported/events_insert_overwrite` | `incremental_strategy: insert_overwrite`, `partition_by` |
-| `models/unsupported/events_microbatch` | `incremental_strategy: microbatch` |
+| `models/unsupported/events_microbatch` | `incremental_strategy: microbatch`. **Not unsupported** any more: one batch is translated, for every span. No source of the fixture declares `event_time`, so the query has no filter. The text in the project stays, because changing it would change the committed compile results |
 | `models/unsupported/events_partitioned` | partitioned MERGE, `unique_key` as a list, `incremental_predicates`, `cluster_by`, `require_partition_filter` |
 | `models/unsupported/orders_merge_columns` | `merge_update_columns`, `on_schema_change: append_new_columns`; generic data tests (`unique`, `not_null`) |
 | `models/unsupported/orders_with_hooks` | `pre_hook`, `post_hook` |
@@ -170,7 +170,7 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 | `models/unsupported/py_order_counts.py` | a Python model |
 | `models/unsupported/schema.yml` (`unit_tests`) | unit tests with `overrides: macros: is_incremental` |
 | `seeds/country_names.csv` | a seed |
-| `snapshots/orders_snapshot.sql` | a snapshot |
+| `snapshots/orders_snapshot.sql` | a snapshot. **Not unsupported** any more, although its comment still says so, for the same reason |
 | `tests/assert_revenue_not_negative.sql` | a singular data test |
 
 `dbt/macros/generate_schema_name.sql` makes dbt use the configured schema name as it is

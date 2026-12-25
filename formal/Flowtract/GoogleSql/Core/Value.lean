@@ -412,6 +412,8 @@ inductive Err where
   | nullElement
   /-- An external call has failed. -/
   | external
+  /-- A recursive query has not ended within the number of iterations the documentation states (`iterationLimit`). -/
+  | iterations
   /-- A size that does not fit INT64. -/
   | size (k : SizeKind)
   /-- The plan is not well formed (never in a run of a converted plan: `Closure.run_proper`). -/

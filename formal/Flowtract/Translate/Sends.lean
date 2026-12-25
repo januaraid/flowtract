@@ -56,25 +56,20 @@ theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names
   cases h
   exact GoogleSql.Tree.steps_names h2
 
-/-- The functions the conversion writes into its queries have a meaning of their own. -/
-theorem helpers_used : ∀ s ∈ GoogleSql.Tree.helperNames, GoogleSql.Tree.usesOf s ≠ [] := by decide +kernel
-
-/-- What the conversion writes into its queries are functions of GoogleSQL: no contract of the project is about them. -/
+/-- What the conversion writes into its queries are functions of GoogleSQL that have a semantics: no contract of the project has their names. -/
 theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :
     Helpers (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) := by
   refine GoogleSql.Tree.helpers_meaning fun e he hm => ?_
   have he : e ∈ externs cs := he
-  have : ∃ s, e.name = "GoogleSQL:" ++ s := by
-    simp only [GoogleSql.Tree.helperNames, List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with h | h | h | h | h | h
-    · exact ⟨"row_number", h⟩
-    · exact ⟨"$is_null", h⟩
-    · exact ⟨"$greater", h⟩
-    · exact ⟨"length", h⟩
-    · exact ⟨"if", h⟩
-    · exact ⟨"$case_with_value", h⟩
-  obtain ⟨s, hs⟩ := this
-  exact helpers_used e.name hm (externs_not_builtin cs e he s hs).2
+  have key : ∀ s, GoogleSql.Tree.usesOf ("GoogleSQL:" ++ s) ≠ [] → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => hu (hs ▸ (externs_not_builtin cs e he s hs).2)
+  simp only [GoogleSql.Tree.helperNames, List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with h | h | h | h | h | h
+  · exact key "row_number" (by decide +kernel) h
+  · exact key "$is_null" (by decide +kernel) h
+  · exact key "$greater" (by decide +kernel) h
+  · exact key "length" (by decide +kernel) h
+  · exact key "if" (by decide +kernel) h
+  · exact key "$case_with_value" (by decide +kernel) h
 
 theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
 
@@ -307,9 +302,7 @@ def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds 
 内容だけである。`step_preserved` と合わせると、形式モデルで成り立つことは、送る文の許すどの実行でも成り立つ。
 
 述べていないこと: 起きるエラーの種類。解析木の意味が GoogleSQL の意味であること。枠組みが、実際にその文字列を送ること。行も列も変えないために
-読み飛ばした文が成功すること。変数と一時関数を、文を読むときに本体に置き換えることが、意味を変えないこと。文の並びは、制御文、`EXECUTE IMMEDIATE`、
-手続きの呼び出し、`ROLLBACK`、宣言された外部の処理を書き直した後のものである。その書き直しについては、分岐を `Control.flat_ok` が、繰り返しを
-`Control.loops_ok` が述べ、ほかは信頼する。
+読み飛ばした文が成功すること。変数と一時関数を、文を読むときに本体に置き換えることが、意味を変えないこと。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -350,7 +343,7 @@ theorem step_statements (h : step sha i = .done format toFile d) {cs : List Cont
   obtain ⟨ws, hws⟩ := pick d.nodes fun _ h => h
   refine ⟨rep, ds, ws, hrep, hds, each_imp (fun h => h.1) hws, fun all E U F hF hf => ?_⟩
   obtain ⟨hnd, hown⟩ := step_owns h
-  have hap := (step_checked h).apart
+  obtain ⟨hwork, hap⟩ := Bool.and_eq_true_iff.1 (step_checked h).apart
   have self : ∀ n ∈ d.nodes, n.source.own? n.name = some (d.trees.final n.name) := by
     intro n hnd
     obtain ⟨raw, -, snap, -, a2, -, -, -, -, sql, tables, moved, -, a5, -⟩ := hn n hnd
@@ -408,7 +401,7 @@ theorem step_statements (h : step sha i = .done format toFile d) {cs : List Cont
       exact owner_unique hnd hm hn (GoogleSql.Tree.Stage.made_names _ _ _ hx1.1) h1
     subst this
     exact hx1.2 (self m hn)
-  have := GoogleSql.Tree.works_nodes (M := fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) (fun n => case_helpers d cs p E n) e4 hnames ht
+  have := GoogleSql.Tree.works_nodes (M := fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) (fun n => case_helpers d cs p E n) e4 hnames ht (by simpa using hwork)
   rw [hnodes, e1] at this
   exact this
 

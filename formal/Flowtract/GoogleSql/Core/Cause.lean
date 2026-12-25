@@ -183,6 +183,7 @@ def Rel.kids : Rel → List Rel
   | .filter _ q | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q
   | .apply _ _ _ q | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => [q]
   | .join _ _ _ _ l r | .union l r => [l, r]
+  | .recur _ b st => [b, st]
 
 /-- 意味: 実行計画の中の、位置 `path` の演算。 -/
 def Rel.at : Rel → List Nat → Option Rel
@@ -251,6 +252,9 @@ def Rel.causes (w : World) (db : Database) : Rel → Choice → Site → Cells �
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.rowwise f consts is n q).den w db ch s out).errs
   | .table f consts q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) []
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.table f consts q).den w db ch s out).errs
+  -- what may fail in an iteration is listed at the recursion: the same expression may fail in several, each time on other rows
+  | .recur d b st, ch, s, out, rev => allCauses rev.reverse w.env out (b.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) [] []
+      ((Rel.recur d b st).den w db ch s out).errs
 
 section
 variable {w : World} {db : Database}
@@ -294,8 +298,9 @@ theorem Rel.causes_err (q : Rel) : ∀ (ch : Choice) (s : Site) (out : Cells) (r
   case apply.refine_1 ih1 ih2 =>
     have := ih2 _ _ _ _ c hc
     simp [Rel.den, Den.apply, Den.append, this]
+  case recur.refine_1 ih1 _ => rw [Rel.den]; exact Den.recur_errs_base (ih1 _ _ _ _ c hc)
   case join.refine_2 => simp only [Rel.den, Den.join, List.mem_append]; exact .inr (by simpa [exprsOf] using he)
-  case union.refine_2 | distinct.refine_2 | apply.refine_2 | rowwise.refine_2 | table.refine_2 => simp [errsOn, exprsOf] at he
+  case union.refine_2 | distinct.refine_2 | apply.refine_2 | rowwise.refine_2 | table.refine_2 | recur.refine_2 => simp [errsOn, exprsOf] at he
   case agg.refine_2 =>
     simp only [Rel.den, Den.agg, Den.settle_errs, aggSpec_args, List.mem_append]
     exact .inl (.inl (.inr (by simpa [exprsOf] using he)))
