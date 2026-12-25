@@ -1,8 +1,7 @@
-import Flowtract.GoogleSql.Core.ClockUse
+import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
-import Flowtract.GoogleSql.Core.ViewSizes
 import Flowtract.GoogleSql.Tree.ConvViews
 import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Analyzer.Pinned
