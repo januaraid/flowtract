@@ -114,6 +114,8 @@ reading_phrase treeStructConstant (sql : String) (l : Proto.Msg) :
   := Tree.StructConstant sql l
 reading_phrase treeCalls (m : Proto.Msg) : "{m}の中の関数の呼び出しの一覧（どの深さにあるものも含む）" := Tree.callsOf m
 reading_phrase treeCasts (m : Proto.Msg) : "{m}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOf m
+reading_phrase treeKeyPremise : "`SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのための前提の文" := Tree.keyPremise
+reading_phrase treeKeyNotes (m : Proto.Msg) : "解析器の答え{m}のために、Cloud KMS の鍵について確認する前提の文" := Tree.keyNotes m
 reading_phrase treeZonePremise : "既定のタイムゾーンが UTC であるという前提の文" := Tree.zonePremise
 reading_phrase treeEnvironmentPremises : "実行環境の全体について 1 回だけ述べる前提の文の一覧" := Tree.environmentPremises
 reading_phrase treeEnvironmentNotes (sql : String) (m : Proto.Msg) :

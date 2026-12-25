@@ -23,13 +23,21 @@ def Datum.finite : Datum → Bool
   | _ => true
 
 /-- The values of the exact types are bounded by their types: even their squares stay below 2^256, so no number of rows that can exist makes a sum of
-them leave FLOAT64. "AVG() should never overflow" (reference_impl/function.cc).
+them leave FLOAT64.
 
 意味: `n` 個の値を足すとき、桁あふれを起こしえない値であること。FLOAT64 では、有限でないか、絶対値が 2 の 400 乗より小さく、`n` が 2 の 53 乗より小さいこと
 （2 乗したものを足しても、FLOAT64 の範囲を出ない）。ほかの型の値は、型の範囲が狭いので、いつも当てはまる。 -/
 def Datum.small (n : Nat) : Datum → Bool
   | .float x => x.isNaN || x.isInf ||
       decide (-6408622269748215808 < floatKey x ∧ floatKey x < 6408622269748215808 ∧ n < 9007199254740992)
+  | _ => true
+
+/-- CORR multiplies two sums of squares; BigQuery was seen to give 0 for points on a line with values of 1e80.
+
+意味: `Datum.small` より狭い範囲。FLOAT64 では、絶対値が 2 の 200 乗より小さい（2 乗の合計どうしを掛けても、FLOAT64 の範囲を出ない）。 -/
+def Datum.tiny (n : Nat) : Datum → Bool
+  | .float x => x.isNaN || x.isInf ||
+      decide (-5507902344274116608 < floatKey x ∧ floatKey x < 5507902344274116608 ∧ n < 9007199254740992)
   | _ => true
 
 def floatZero : Datum := .float (.ofInt 0)
@@ -83,9 +91,9 @@ def allSmall (rows : List Row) : Bool := (datums rows).all (Datum.small rows.len
 theorem allSmall_perm {rows rows' : List Row} (hp : rows'.Perm rows) (h : allSmall rows = true) : allSmall rows' = true := by
   simp only [allSmall, (datums_perm hp).all_eq, hp.length_eq] at h ⊢; exact h
 
-/-- 題名: INT64、NUMERIC、BIGNUMERIC の平均と統計は、何行あっても桁あふれしない
+/-- 題名: INT64、NUMERIC、BIGNUMERIC の統計は、何行あっても桁あふれしない
 
-What a proof needs for `AggFn.Safe` of AVG, STDDEV and VAR over a column of an exact type. -/
+What a proof needs for `AggFn.Safe` of STDDEV and VAR over a column of an exact type; AVG over INT64 also needs `intsFit`. -/
 theorem allSmall_exact {t : SqlType} {rows : List Row} (ht : t = .int64 ∨ t = .numeric ∨ t = .bignumeric) (h : ∀ r ∈ rows, r.Typed [t]) :
     allSmall rows = true := by
   refine List.all_eq_true.2 fun d hd => ?_
@@ -93,6 +101,31 @@ theorem allSmall_exact {t : SqlType} {rows : List Row} (ht : t = .int64 ∨ t = 
   cases d with
   | float x => rcases ht with rfl | rfl | rfl <;> exact hd.elim
   | _ => rfl
+
+/-- 意味: INT64 の値を、どの順に足しても、途中で INT64 の範囲を出ないこと。INT64 でない値は 0 と数える。 -/
+def intsFit (rows : List Row) : Bool := decide (InInt64 (posSum (firstCol rows)) ∧ InInt64 (negSum (firstCol rows)))
+
+theorem intsFit_perm {rows rows' : List Row} (hp : rows'.Perm rows) (h : intsFit rows = true) : intsFit rows' = true := by
+  have h1 : posSum (firstCol rows') = posSum (firstCol rows) := sum_perm' ((hp.map _).map _)
+  have h2 : negSum (firstCol rows') = negSum (firstCol rows) := sum_perm' ((hp.map _).map _)
+  simp only [intsFit, h1, h2] at h ⊢; exact h
+
+/-- 題名: FLOAT64 の列の平均には、INT64 の合計についての条件が要らない -/
+theorem intsFit_float {rows : List Row} (h : ∀ r ∈ rows, r.Typed [.float64]) : intsFit rows = true := by
+  have h0 : ∀ v ∈ firstCol rows, intOf v = 0 := fun v hv => by
+    have ht := firstCol_of_typed h v hv
+    cases v with
+    | none => rfl
+    | some d => cases d <;> first | rfl | exact (hasType_some.1 ht).elim
+  have : ∀ vs : List Value, (∀ v ∈ vs, intOf v = 0) → posSum vs = 0 ∧ negSum vs = 0 := by
+    intro vs hv
+    induction vs with
+    | nil => exact ⟨rfl, rfl⟩
+    | cons v vs ih =>
+      have h1 := hv v (.head _)
+      have h2 := ih fun x hx => hv x (.tail _ hx)
+      simp only [posSum, negSum, List.map_cons, List.sum_cons, h1] at h2 ⊢; omega
+  simp only [intsFit, this _ h0]; decide
 
 def errUnless (b : Bool) (e : Err) : List Err := if b then [] else [e]
 
@@ -126,20 +159,25 @@ theorem sumFloat_ok : sumFloat.Ok where
   perm hp h := errUnless_nil.2 (allSmall_perm hp (errUnless_nil.1 h))
   sample _ _ _ _ := sumSample_fits _
 
-/-- 意味: INT64 と FLOAT64 の AVG。結果は FLOAT64 で、足す順序によって変わりうる。INT64 の平均は、何行あっても桁あふれしない（`allSmall_exact`）。 -/
+/-- For INT64 see `avgEntry`: the page lists overflow as an error of AVG and does not say in which type the total is formed.
+
+意味: INT64 と FLOAT64 の AVG。結果は FLOAT64 で、足す順序によって変わりうる。INT64 では、合計が途中で INT64 の範囲を出うるなら、失敗しうる。 -/
 def avgFloat : OpenAgg where
   text := "AVG"
   sig ts := if ts = [.int64] ∨ ts = [.float64] then some .float64 else none
   ret := .float64
   null := noValue
-  fails rows := errUnless (allSmall rows) .overflow
+  fails rows := errUnless (allSmall rows && intsFit rows) .overflow
   fact rows := sumFact (datums rows)
   sample rows := sumSample (datums rows)
 
 theorem avgFloat_ok : avgFloat.Ok where
   ret h := sig_ret h
   fails _ _ hx := errUnless_kind (.inl rfl) hx
-  perm hp h := errUnless_nil.2 (allSmall_perm hp (errUnless_nil.1 h))
+  perm hp h := by
+    have h := errUnless_nil.1 h
+    rw [Bool.and_eq_true] at h
+    exact errUnless_nil.2 (Bool.and_eq_true_iff.2 ⟨allSmall_perm hp h.1, intsFit_perm hp h.2⟩)
   sample _ _ _ _ := sumSample_fits _
 
 /-- How the parts of an INTERVAL are divided and rounded is not documented.
@@ -176,17 +214,20 @@ def Stat.least : Stat → Nat
   | .varSamp | .stddevSamp => 2
 
 /-- An overflow is taken as possible where the squares of the values may be too large; BigQuery was seen to return infinity there, which `fact` permits too.
-For a single infinite value the page says both 0 ("a single non-NULL input") and NaN ("any input value is positive infinity"); the source and BigQuery give NaN.
+For a single value that is NaN or infinite two rules of the page meet: 0 ("a single non-NULL input"), or NULL for the sample ("fewer than two non-NULL
+inputs"), and NaN ("any input value is NaN"). Both are permitted. The source and BigQuery give NULL for the sample and NaN for the population.
 
-意味: 分散と標準偏差。NULL でない値が足りなければ NULL。有限でない値があれば NaN。母集団についての値は、値が 1 つなら 0。ほかでは、0 以上。 -/
+意味: 分散と標準偏差。NULL でない値が足りなければ NULL。有限でない値があれば NaN。母集団についての値は、値が 1 つなら 0。ほかでは、0 以上。有限でない値が 1 つだけのときは、
+どちらの規則による結果もありうる。 -/
 def statAgg (s : Stat) : OpenAgg where
   text := s.text
   sig ts := if ts = [.int64] ∨ ts = [.numeric] ∨ ts = [.bignumeric] ∨ ts = [.float64] then some .float64 else none
   ret := .float64
-  null rows := decide ((datums rows).length < s.least)
+  null rows := decide ((datums rows).length < s.least) && (datums rows).all (·.finite)
+  mayNull rows := decide ((datums rows).length < s.least)
   fails rows := errUnless (allSmall rows) .overflow
   fact rows d :=
-    if (datums rows).any (!·.finite) then d.isNaN
+    if (datums rows).any (!·.finite) then d.isNaN || (decide (s.least = 1 ∧ (datums rows).length = 1) && d.nonNeg && d.nonPos)
     else !allSmall rows || (d.nonNeg && (decide ((datums rows).length ≠ 1) || d.nonPos))
   sample rows := if (datums rows).any (!·.finite) then floatNaN else floatZero
 
@@ -197,7 +238,7 @@ theorem statAgg_ok (s : Stat) : (statAgg s).Ok where
   sample {ts t rows} _ _ _ _ := by
     simp only [OpenAgg.Fits, statAgg]
     split
-    · exact ⟨trivial, by decide⟩
+    · exact ⟨trivial, by simp [show Datum.isNaN floatNaN = true by decide]⟩
     · refine ⟨trivial, ?_⟩
       have h2 : Datum.nonNeg floatZero = true := by decide
       have h3 : Datum.nonPos floatZero = true := by decide
@@ -215,11 +256,15 @@ def PairStat.least : PairStat → Nat
   | .covarPop => 1
   | _ => 2
 
+/-- 意味: `n` 個の組で、桁あふれを起こしえない値であること。相関係数では、共分散より狭い範囲（`Datum.tiny`）。 -/
+def PairStat.fits (s : PairStat) (n : Nat) (d : Datum) : Bool := if s = .corr then d.tiny n else d.small n
+
 /-- 意味: どちらの値も NULL でない組。 -/
 def pairsOf (rows : List Row) : List (Datum × Datum) :=
   rows.filterMap fun | [some a, some b] => some (a, b) | _ => none
 
-/-- 意味: 相関係数と共分散。NULL を含む組は数えない。組が足りなければ NULL。有限でない値があれば NaN。相関係数は、NaN か、−1 以上 1 以下（丸めの誤差は、
+/-- 意味: 相関係数と共分散。NULL を含む組は数えない。組が足りなければ NULL。有限でない値があれば NaN。両方に当たるとき
+（組が 1 つで、有限でない値がある）は、どちらの結果もありうる（`statAgg` と同じ）。相関係数は、NaN か、−1 以上 1 以下（丸めの誤差は、
 文書に書かれていないので、範囲については何も述べない）。母集団の共分散は、組が 1 つなら 0。 -/
 def pairAgg (s : PairStat) : OpenAgg where
   text := s.text
@@ -227,10 +272,12 @@ def pairAgg (s : PairStat) : OpenAgg where
     | [a, b] => if a = b ∧ (a = .int64 ∨ a = .numeric ∨ a = .bignumeric ∨ a = .float64) then some .float64 else none
     | _ => none
   ret := .float64
-  null rows := decide ((pairsOf rows).length < s.least)
-  fails rows := errUnless ((pairsOf rows).all fun p => p.1.small rows.length && p.2.small rows.length) .overflow
+  null rows := decide ((pairsOf rows).length < s.least) && (pairsOf rows).all fun p => p.1.finite && p.2.finite
+  mayNull rows := decide ((pairsOf rows).length < s.least)
+  fails rows := errUnless ((pairsOf rows).all fun p => s.fits rows.length p.1 && s.fits rows.length p.2) .overflow
   fact rows d :=
-    if (pairsOf rows).any (fun p => !p.1.finite || !p.2.finite) then d.isNaN
+    if (pairsOf rows).any (fun p => !p.1.finite || !p.2.finite) then
+      d.isNaN || (decide (s = .covarPop ∧ (pairsOf rows).length = 1) && d.nonNeg && d.nonPos)
     else !decide (s = .covarPop ∧ (pairsOf rows).length = 1) || (d.nonNeg && d.nonPos)
   sample rows := if (pairsOf rows).any (fun p => !p.1.finite || !p.2.finite) then floatNaN else floatZero
 
@@ -249,7 +296,7 @@ theorem pairAgg_ok (s : PairStat) : (pairAgg s).Ok where
   sample {ts t rows} _ _ _ _ := by
     simp only [OpenAgg.Fits, pairAgg]
     split
-    · exact ⟨trivial, by decide⟩
+    · exact ⟨trivial, by simp [show Datum.isNaN floatNaN = true by decide]⟩
     · refine ⟨trivial, ?_⟩
       have h2 : Datum.nonNeg floatZero = true := by decide
       have h3 : Datum.nonPos floatZero = true := by decide
@@ -472,6 +519,11 @@ def makes : Sketch → Bool
   | hllInit | kllInitInt | kllInitFloat => true
   | _ => false
 
+/-- 意味: スケッチから分位の値を読む関数であること。 -/
+def quantiles : Sketch → Bool
+  | kllMergeInt | kllMergeFloat | kllPointInt | kllPointFloat => true
+  | _ => false
+
 /-- 意味: スケッチのほかの引数（精度、重み、分位の個数、分位の位置）が、文書にある範囲にあること。書かれていなければ、既定の値である。 -/
 def paramsFit : Sketch → Row → Bool
   | hllInit, r => within r[1]? 10 24
@@ -498,13 +550,14 @@ def nullTold : Sketch → List Row → Bool
   | _, _ => false
 
 /-- 意味: スケッチの集約関数。NULL でない値が 1 つも無いとき、`HLL_COUNT.MERGE` は 0。文書が NULL になると述べている関数は NULL。ほかの関数については、文書に
-書かれていないので、NULL も、NULL でない値もありうる。 -/
+書かれていないので、NULL も、NULL でない値もありうる。分位の値を読む関数は、NULL でないスケッチがあっても NULL になりうる。値を 1 つも
+含まないスケッチがありうるかも、その分位も、文書に書かれていない。 -/
 def agg (s : Sketch) : OpenAgg where
   text := s.text
   sig ts := if s.takes ts = true then some s.ret else none
   ret := s.ret
   null rows := s.nullTold rows && noValue rows
-  mayNull rows := decide (s ≠ hllMerge) && noValue rows
+  mayNull rows := decide (s ≠ hllMerge) && (s.quantiles || noValue rows)
   fails rows := errUnless (s.safe rows) .argument
   fact rows d := !decide (s = hllMerge) || (d.nonNeg && (!noValue rows || d.nonPos))
   sample _ := s.ret.someValue

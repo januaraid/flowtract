@@ -130,7 +130,10 @@ def unitFraction : Value → Option (Nat × Nat)
       if e < 1024 ∧ m ≤ 2 ^ 1074 then some (m, 2 ^ 1074) else none
   | _ => none
 
-/-- 意味: 並べた `n` 個の値のうち、累積分布が割合 `p` 以上になる最初のものの番号（0 から）。`k` 番目（1 から）の累積分布は `k / n`。 -/
+/-- Ground: the page of PERCENTILE_DISC; the comparison is exact, as in the source (`percentile.h`), also for a FLOAT64 fraction such as 0.1, which is a little more than
+one tenth. BigQuery was seen to do so.
+
+意味: 並べた `n` 個の値のうち、累積分布が割合 `p` 以上になる最初のものの番号（0 から）。`k` 番目（1 から）の累積分布は `k / n`。 -/
 def percentileIndex (p : Nat × Nat) (n : Nat) : Nat := (p.1 * n + p.2 - 1) / p.2 - 1
 
 /-! ## Functions with a new value at every call -/

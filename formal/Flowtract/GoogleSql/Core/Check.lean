@@ -1064,7 +1064,7 @@ theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      exact ih ha _ (AggMods.apply_typed ho)
+      exact ih ha _ (AggMods.apply_typed fun r hr => ho r (AggFn.given_mem hr))
     · cases ha
   case lib f => exact ⟨(f.ok.typed ha ho).1, (f.ok.typed ha ho).2⟩
   case ext f consts =>
@@ -1609,7 +1609,8 @@ theorem AggFn.Safe.errs (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      exact ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 hr)) (hs _ (ord.perm rows))
+      refine ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 (AggFn.given_mem hr))) ?_
+      cases a <;> first | exact hs _ (ord.perm rows) | trivial
     · cases ha
   case lib f => exact f.ok.safe ha h hs (ord.perm rows)
   case ext f consts =>
