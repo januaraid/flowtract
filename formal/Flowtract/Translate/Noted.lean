@@ -153,22 +153,22 @@ def creationOf (n : RawNode) : M (List String) :=
 
 /-- 意味: ノード `n` が、実行の種類 `path` で、`before` が見えるところから、ジョブの文字列 `texts` を送ること。作成、更新、全件更新の 3 つの場合がある。更新は、作成が残すテーブル
 `own` が在るところから始まる。自分のテーブルの内容を持ち越す操作では、更新でも作成と同じ文字列を送る。 -/
-inductive Sent (desk : String → Desk) (n : RawNode) : String → Scope → List String → Prop
-  | create {texts} : creationOf n = .ok texts → Sent desk n "create" (.start n.name none) texts
-  | update {creation cs s own texts} : creationOf n = .ok creation → Jobs (desk "create") 0 (.start n.name none) creation cs s → s.table? n.name = some own →
+inductive Sent (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) : String → Scope → List String → Prop
+  | create {texts} : creationOf n = .ok texts → Sent desk there n "create" (.start n.name none there) texts
+  | update {creation cs s own texts} : creationOf n = .ok creation → Jobs (desk "create") 0 (.start n.name none there) creation cs s → s.table? n.name = some own →
       (n.incremental.isSome = true ∧ jobsOf n (own.cols.map (·.1)) .incremental = .ok texts ∨ n.incremental = none ∧ n.kind = .operation ∧ keepsOwn n cs = true ∧ texts = creation) →
-      Sent desk n "incremental" (.start n.name (some own)) texts
-  | refresh {creation cs s own texts inc} : creationOf n = .ok creation → Jobs (desk "create") 0 (.start n.name none) creation cs s → s.table? n.name = some own →
+      Sent desk there n "incremental" (.start n.name (some own) there) texts
+  | refresh {creation cs s own texts inc} : creationOf n = .ok creation → Jobs (desk "create") 0 (.start n.name none there) creation cs s → s.table? n.name = some own →
       n.incremental = some inc → inc.fullRefresh = .allowed → jobsOf n (own.cols.map (·.1)) .refresh = .ok texts →
-      Sent desk n (if texts = creation then "create" else "refresh") (.start n.name none) texts
+      Sent desk there n (if texts = creation then "create" else "refresh") (.start n.name none there) texts
 
 /-- 意味: ノード `n` が作成のスクリプトを送り、増分更新のノードなら、更新のスクリプトも送ること。 -/
-def Sending (desk : String → Desk) (n : RawNode) : Prop :=
-  (∃ before texts, Sent desk n "create" before texts) ∧ (n.incremental.isSome = true → ∃ before texts, Sent desk n "incremental" before texts)
+def Sending (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) : Prop :=
+  (∃ before texts, Sent desk there n "create" before texts) ∧ (n.incremental.isSome = true → ∃ before texts, Sent desk there n "incremental" before texts)
 
 /-- 意味: ノード `n` がスクリプトを送り、送るどのスクリプトも読み終えてあり、そのどの文の記録も、`notes` にあること。 -/
-def AllNoted (desk : String → Desk) (n : RawNode) (notes : List String) : Prop :=
-  Sending desk n ∧ ∀ path before texts, Sent desk n path before texts → (∃ cs s, Jobs (desk path) 0 before texts cs s) ∧
+def AllNoted (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) (notes : List String) : Prop :=
+  Sending desk there n ∧ ∀ path before texts, Sent desk there n path before texts → (∃ cs s, Jobs (desk path) 0 before texts cs s) ∧
     ∀ z, JobIn (desk path) 0 before texts z → ∀ t ∈ z.does.2.notes, t ∈ notes
 
 theorem noted_of {t : Desk} {s s' : Scope} {texts cs} {notes : List String} (h : Jobs t 0 s texts cs s') (hn : s'.notes ⊆ notes) :
@@ -206,9 +206,9 @@ theorem Script.read_jobs {w : Script} {desk : String → Desk} {ns s ex} (h : w.
   ⟨cs, h⟩
 
 /-- For a node that is made in one way only. -/
-theorem allNoted_once {desk : String → Desk} {n : RawNode} {notes : List String} {texts : List String} {cs s} (hi : n.incremental = none)
-    (hc : creationOf n = .ok texts) (hj : Jobs (desk "create") 0 (.start n.name none) texts cs s) (hk : keepsOwn n cs = false ∨ n.kind ≠ .operation)
-    (hn : s.notes ⊆ notes) : AllNoted desk n notes := by
+theorem allNoted_once {desk : String → Desk} {there : List GoogleSql.Tree.ScopeTable} {n : RawNode} {notes : List String} {texts : List String} {cs s} (hi : n.incremental = none)
+    (hc : creationOf n = .ok texts) (hj : Jobs (desk "create") 0 (.start n.name none there) texts cs s) (hk : keepsOwn n cs = false ∨ n.kind ≠ .operation)
+    (hn : s.notes ⊆ notes) : AllNoted desk there n notes := by
   refine ⟨⟨⟨_, _, .create hc⟩, fun h => by rw [hi] at h; cases h⟩, ?_⟩
   intro path before ts h
   cases h with
@@ -223,9 +223,9 @@ theorem allNoted_once {desk : String → Desk} {n : RawNode} {notes : List Strin
       · exact absurd h4 hk
   | refresh _ _ _ h4 => rw [hi] at h4; cases h4
 
-theorem updateStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {creation : List String} {start}
+theorem updateStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {creation : List String} {start : Start}
     {inc : Adapter.RawIncremental} {d : Done} {cols ex} (hi : x.node.incremental = some inc) (hc : jobsOf x.node [] .create = .ok creation)
-    (h : updateStep sha desk D moved x start creation inc = .ok (.done d cols ex)) : AllNoted desk x.node d.notes := by
+    (h : updateStep sha desk D moved x start creation inc = .ok (.done d cols ex)) : AllNoted desk start.there x.node d.notes := by
   have hc' : creationOf x.node = .ok creation := by unfold creationOf; rw [hi]; exact hc
   unfold updateStep at h
   dsimp only at h
@@ -300,10 +300,10 @@ theorem updateStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mo
             cases h6; cases h7
         · cases h
 
-theorem keptStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start}
+theorem keptStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {texts fading : List String} {cs s} {d : Done} {cols ex} (hi : x.node.incremental = none) (hc : creationOf x.node = .ok texts)
-    (hj : Jobs (desk "create") 0 (.start x.node.name none) texts cs s)
-    (h : keptStep sha desk D moved tables x start texts fading = .ok (.done d cols ex)) : AllNoted desk x.node d.notes := by
+    (hj : Jobs (desk "create") 0 (.start x.node.name none start.there) texts cs s)
+    (h : keptStep sha desk D moved tables x start texts fading = .ok (.done d cols ex)) : AllNoted desk start.there x.node d.notes := by
   unfold keptStep at h
   dsimp only at h
   obtain ⟨a, h1, h⟩ := bind_ok h
@@ -337,9 +337,9 @@ theorem keptStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
               | refresh _ _ _ e4 => rw [hi] at e4; cases e4
       · cases h
 
-theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {a : Around} {x : Mentioned} {tables : List Schema.Table} {start}
+theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {a : Around} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {texts : List String} {d : Done} {cols ex} (hi : x.node.incremental = none) (hc : creationOf x.node = .ok texts)
-    (h : operationStep sha desk D moved a tables x start texts = .ok (.done d cols ex)) : AllNoted desk x.node d.notes := by
+    (h : operationStep sha desk D moved a tables x start texts = .ok (.done d cols ex)) : AllNoted desk start.there x.node d.notes := by
   unfold operationStep at h
   dsimp only at h
   split at h
@@ -364,9 +364,9 @@ theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} 
             · obtain ⟨_, -, h⟩ := bind_ok h
               exact allNoted_once hi hc hj (.inl (by simpa using hk)) (operated_notes h)
 
-theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start}
+theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {d : Done} {cols ex} (hi : x.node.incremental = none) (hv : x.node.kind.computed = true)
-    (h : viewStep sha desk D moved tables x start = .ok (.done d cols ex)) : AllNoted desk x.node d.notes := by
+    (h : viewStep sha desk D moved tables x start = .ok (.done d cols ex)) : AllNoted desk start.there x.node d.notes := by
   unfold viewStep at h
   obtain ⟨texts, hc, h⟩ := bind_ok h
   obtain ⟨a, h1, h⟩ := bind_ok h
@@ -390,9 +390,10 @@ theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
 
 theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) :
-    AllNoted (deskOf ds rs cs D.env tables x.node) x.node d.notes := by
+    AllNoted (deskOf ds rs cs D.env tables x.node) (besideTables x.node tables) x.node d.notes := by
   unfold scriptStep at h
   dsimp only at h
+  obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨creation, hc, h⟩ := bind_ok h
   split at h
@@ -419,7 +420,7 @@ theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List Cont
 
 /-- 意味: 読み終えたノード `d` が、`x` を読んだもので、ほかの SQL も送るノードなら、そのどの文の記録も持つこと。 -/
 def Carried (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (x : Mentioned) (d : Done) : Prop :=
-  d.raw = x.node ∧ (queryOnly x.node = false → ∃ tables, AllNoted (deskOf ds rs cs env tables x.node) x.node d.notes)
+  d.raw = x.node ∧ (queryOnly x.node = false → ∃ tables, AllNoted (deskOf ds rs cs env tables x.node) (besideTables x.node tables) x.node d.notes)
 
 theorem nodeStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {g : Dependency.Graph} {p p' : Progress} {x : Mentioned}
     (h : nodeStep sha ds rs f g p x = .ok p') :
@@ -459,7 +460,7 @@ theorem settled_notes {t : String} {ds : List Done} {e : Done} (h : e ∈ settle
 theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ f ds, FixedFacts sha i f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
       ∀ n ∈ d.nodes, ∃ raw sql, (raw, sql) ∈ f.static.sqls ∧ raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables notes, AllNoted (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables raw) raw notes ∧
+        ∃ tables notes, AllNoted (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables raw) (besideTables raw tables) raw notes ∧
           ∀ t ∈ notes, GoogleSql.Tree.toConfirm t = true → (n.name, t) ∈ d.statementPremises) := by
   unfold run at h
   split at h
@@ -543,8 +544,8 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
 theorem step_passed {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw ∧
-          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw path before texts →
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
+          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
           (∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s) ∧
             ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
               ∀ t ∈ z.does.2.notes, GoogleSql.Tree.toConfirm t = true → (n.name, t) ∈ d.statementPremises) := by
@@ -609,8 +610,8 @@ def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : 
 theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw ∧
-          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw path before texts →
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
+          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
             ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
               Spoken (d.treeDecls cs).env z fun t => (n.name, t) ∈ d.statementPremises) := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passed h

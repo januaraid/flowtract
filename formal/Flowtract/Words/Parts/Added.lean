@@ -363,7 +363,7 @@ reading_noun nwSettledViewScope : "パイプラインのテーブルを読むビ
 reading_phrase nwMentionedRefs (x : Translate.Mentioned) : "{x}の、宣言された依存と照合する名前の一覧" note "前後に文を実行するノードと更新するノードでは、部分が 1 つだけの名前を除く。" := x.refs
 reading_phrase nwColumnsText (w : Translate.Script) (cs : List Tree.Command) : "作成の問い合わせと、更新のコマンド{cs}で、列が違うことを述べる文（スクリプト：{w}）" := w.columnsText cs
 reading_phrase nwLimitsText (w : Translate.Script) (s : Tree.Scope) : "作成の後と、更新の後に見えるもの{s}で、列の制限が違うことを述べる文（スクリプト：{w}）" := w.limitsText s
-reading_phrase nwViewStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) (start : Tree.Names) :
+reading_phrase nwViewStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) (start : Translate.Start) :
     "クエリの前後に文のある論理ビュー{x}の文を読んだ結果（識別値の計算：{sha}、文ごとの読み取りの材料：{desk}、宣言：{D}、実行の中で作られるテーブル：{moved}、入力テーブルの宣言：{ts}、はじめの名前：{start}）"
   note "クエリのほかに、行か列を変える文や問い合わせがあれば断る。" := Translate.viewStep sha desk D moved ts x start
 

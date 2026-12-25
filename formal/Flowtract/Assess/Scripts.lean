@@ -146,6 +146,10 @@ theorem startNames_congr (hm : SameMoved tables moved moved') :
   unfold startNames
   rw [show (tables.map (·.table)).filter moved.contains = (tables.map (·.table)).filter moved'.contains from List.filter_congr hm]
 
+theorem startOf_congr (hm : SameMoved tables moved moved') (n : Adapter.RawNode) : startOf n moved tables = startOf n moved' tables := by
+  unfold startOf
+  rw [startNames_congr hm]
+
 theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} {plain : Option GoogleSql.Core.Rel} {fading : List String} {scopes : List GoogleSql.Tree.Scope} (ps : Paired)
     (hp : ∀ p ∈ ps, p.1.Within p.2.1) (hm : SameMoved tables moved moved') :
     Keeps (scripted sha moved tables x source ps.first notes ex plain fading scopes) (scripted sha moved' tables x source ps.second notes ex plain fading scopes) := by
@@ -183,7 +187,7 @@ theorem namesFree_of {names names' columns : List String} {n : Adapter.RawNode} 
       exact h
 
 section
-variable {D D' : Decls} {x : Mentioned} {start : GoogleSql.Tree.Names} {d : Done} {cols : List (String × GoogleSql.Core.SqlType)} {ex : List Exchange}
+variable {D D' : Decls} {x : Mentioned} {start : Start} {d : Done} {cols : List (String × GoogleSql.Core.SqlType)} {ex : List Exchange}
 
 theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
     (h : updateStep sha desk D moved x start creation inc = .ok (.done d cols ex)) (ht : (desk "").tables = tables)
@@ -245,7 +249,7 @@ theorem one_part (hw : D.Within D') (ns : List Node) : ∀ p ∈ ([(D, D', ns)] 
   subst hp
   exact hw
 
-theorem lastingPlan_keeps {n : Adapter.RawNode} {start : GoogleSql.Tree.Names} {texts : List String} {q : GoogleSql.Core.Rel}
+theorem lastingPlan_keeps {n : Adapter.RawNode} {start : Start} {texts : List String} {q : GoogleSql.Core.Rel}
     (h : lastingPlan sha desk D tables n start texts = .ok (.inr q)) (hk : Desks desk desk' rs') (hw : D.Within D') :
     lastingPlan sha desk' D' tables n start texts = .ok (.inr q) := by
   unfold lastingPlan at h ⊢
@@ -309,10 +313,11 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
     ⟨fun _ => rfl, fun _ => hr⟩
   unfold scriptStep at h ⊢
   dsimp only at h ⊢
-  rw [he, ← startNames_congr hm]
+  rw [he, ← startOf_congr hm]
   obtain ⟨_, h0, h⟩ := bind_ok h
+  obtain ⟨_, hb, h⟩ := bind_ok h
   obtain ⟨creation, h1, h⟩ := bind_ok h
-  refine bind_ok_iff.2 ⟨(), namesFree_of h0 hn, bind_ok_iff.2 ⟨creation, h1, ?_⟩⟩
+  refine bind_ok_iff.2 ⟨(), namesFree_of h0 hn, bind_ok_iff.2 ⟨_, hb, bind_ok_iff.2 ⟨creation, h1, ?_⟩⟩⟩
   split at h
   · exact updateStep_keeps h rfl hk hw hm
   · have hop : (x.node.kind == .operation) = false := beq_eq_false_iff_ne.2 hop

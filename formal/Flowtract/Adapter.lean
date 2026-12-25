@@ -297,6 +297,9 @@ structure RawNode where
   /-- 意味: このノードが作る、ジョブの後にも残る関数のうち、成果物が名前を述べているもの（dbt の節 `functions`）。操作の SQL が定義する関数は、
   ここではなく、その SQL から見つける（`RawNode.defines`）。例: `p.mart.js_len`。 -/
   defined : List String := []
+  /-- 意味: 前後の文が書く、このノードのものでないテーブルのうち、プロジェクトのどのノードも作らず、名前の紛らわしくないもの。変換は、対象のほかに、
+  このテーブルへの書き込みを、ノードの文として読む（`besideNodes`）。例: 監査の記録を書くフックの `p.log.audit`。 -/
+  beside : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に

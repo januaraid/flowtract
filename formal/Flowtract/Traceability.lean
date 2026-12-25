@@ -1510,6 +1510,25 @@ def requirements : List Entry := [
             "操作が作るか消すテーブルの名前に、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないもの（ビューなど）が無いこと。",
             "操作がテーブルの期限（expiration_timestamp）を付けて残すテーブルが、それに依存する閉包の最後のノードが読むときまで残っていること。"]] },
         statements := [``Flowtract.Translate.step_operations, ``Flowtract.Translate.step_made_declared, ``Flowtract.Translate.step_update_shape, ``Flowtract.Translate.step_target_own, ``Flowtract.Translate.step_statements, ``Flowtract.GoogleSql.Tree.script_tables] },
+      { title := "ノードの前後の文が書く、プロジェクトのどのノードも作らないテーブルは、書いたノードの後の文だけが読み、ほかのノードには渡らない",
+        description := {
+          summary := "監査の記録を書くフックのように、テーブルを作るノードの前後の文が、別のテーブルに書くことがある。その文も、ほかの文と同じに評価する。起こりうるエラーは正常実行の証明の対象になり、文が読むものは読み取りになり、同じノードの後の文は、書いた後の内容を読む。書くテーブルを、ほかのノードが読むなら、変換は断る。"
+          scene := some {
+            who := "dbt の post-hook で、各テーブルの作成を監査のテーブルに記録しているデータ開発者"
+            situation := "記録の行を求める式が、値によっては失敗し、作成の実行ごと止まりうる"
+            wants := "フックのあるテーブルも検証でき、フックの失敗が見落とされないことを確かめる" }
+          confirm := [
+            { what := "書くテーブルが、実行の前に、宣言した列、NOT NULL、長さ、桁のとおりに在ること"
+              how := "報告が示す期待するスキーマと、実際のテーブルのスキーマを見比べる" }]
+          technical := [.list [
+            "前後の文が書くほかのテーブルは、閉包のどの処理の名前でもなく、それを書かないほかのノードは読まない（step_beside）。",
+            "そのテーブルを作らないどの処理もそれを読まなければ、どちらの実行も成功するとき、対象の行は、実行の前にそのテーブルに何があったかによらない（run_aside）。",
+            "いくつものノードが同じテーブルを書くのは、どのノードも、そのテーブルから計算しない行を INSERT で加えるだけのときに限る（besideFault_appends）。",
+            "文のまま順に実行したときに許される対象の行と失敗は、直したノードが許すものと同じである（step_statements）。"]]
+          scope := "名前が project.dataset.table の形で書かれ、ノード、途中のテーブル、dbt の seed のどれとも違うテーブルに限る。書く前の内容が要るときは、スキーマの宣言が要る。配列を含む列、値の意味を持たない型の列、NOT NULL の項目を持つ STRUCT の列、疑似列があれば、断る。ビューの前後の文が書くものも断る。終わりに、宣言した列と制限のまま残らないものも断る。"
+          limits := "書いたノード自身の後の文がそのテーブルを読んで対象を変えるときは、対象の行はその内容による。run_aside は、そのような処理が無いことを前提とし、エラーについては述べない。書いた後のテーブルの行は、要件の対象にできない。"
+          trust := "依存閉包の外のものが、実行の間にそのテーブルの列や種類を変えないこと。" },
+        statements := [``Flowtract.Translate.step_beside, ``Flowtract.GoogleSql.Core.Closure.run_aside, ``Flowtract.Translate.besideFault_appends, ``Flowtract.Translate.step_statements] },
       { title := "解析器の答えを使う前の判定と、解析器への最初の依頼は、渡された答えによって変わらない",
         description := {
           summary := "成果物の読み取り、解析器とランタイムの照合、スキーマと契約の宣言、論理ビューに更新か NULL を許さない列の宣言があるかの判定と、最初に解析器へ尋ねる内容は、解析器が何を答えても同じである。"

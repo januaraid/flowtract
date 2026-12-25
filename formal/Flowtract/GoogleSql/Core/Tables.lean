@@ -201,6 +201,68 @@ theorem holds_tables {nodes : Closure} {S : String → Prop} {db db' : Database}
       | false => exact absurd (holds_iff.1 h fun _ => {}).1 (by simp [run, hv, ht, noRun])
   exact ⟨key hd, key fun n hn => (hd n hn).symm⟩
 
+/-- 意味: テーブル `W` を作らないどの処理も、`W` を読まないこと。ビューは、それを読む処理の中に展開する。例: `W` は、監査の記録のテーブルとその版。 -/
+def Aside (W : String → Prop) : Views → Closure → Prop
+  | _, [] => True
+  | vs, (n, .view q _) :: rest => (W n ∨ ∀ m ∈ (vs.plan q).tables, ¬ W m) ∧ Aside W ((n, vs.plan q) :: vs) rest
+  | vs, (n, .result q d) :: rest => (W n ∨ ∀ m ∈ (vs.plan q).tables ++ d.reads, ¬ W m) ∧ Aside W vs rest
+
+theorem runNodes_aside {W : String → Prop} : ∀ (nodes : Closure) {vs : Views} {st : Nat → Step} {db db' : Database}, Aside W vs nodes →
+    (∀ n, ¬ W n → db n = db' n) → (runNodes E vs nodes st db).ok = true → (runNodes E vs nodes st db').ok = true →
+    ∀ n, ¬ W n → (runNodes E vs nodes st db).db n = (runNodes E vs nodes st db').db n
+  | [], _, _, _, _, _, hd, _, _, n, hn => hd n hn
+  | (_, .view _ _) :: rest, _, _, _, _, hr, hd, ok, ok', n, hn => runNodes_aside rest hr.2 hd ok ok' n hn
+  | (k, .result q cols) :: rest, vs, st, db, db', hr, hd, ok, ok', n, hn => by
+    unfold runNodes at ok ok' ⊢
+    dsimp only at ok ok' ⊢
+    split at ok
+    case isFalse => cases ok
+    rename_i h1
+    split at ok'
+    case isFalse => cases ok'
+    rename_i h2
+    simp only [h1, h2, ↓reduceIte]
+    refine runNodes_aside rest hr.2 (fun m hm => ?_) ok ok' n hn
+    by_cases hmk : m = k
+    · subst hmk
+      have he := Delivery.answer_tables (d := cols) (q := vs.plan q) (fun x hx => hd x ((hr.1.resolve_left hm) x hx)) (E.at m) (st 0).choice m
+      simp [Database.set, he]
+    · simpa [Database.set, hmk] using hd m hm
+
+/-- 題名: テーブル `W` を作らないどの処理も `W` を読まなければ、パイプラインの渡す行は、実行の前に `W` に何があるかによらない
+
+**What is written beside the pipeline has no influence on what the pipeline delivers.** Two runs with the same choices, on inputs that differ in `W` only,
+leave the same rows in the target if both succeed.
+
+述べていないこと: エラー。`W` を作る処理が `W` の前の内容を読むなら、`W` の内容によって、エラーが起こるかどうかは変わりうる。
+
+変数:
+* `W` — パイプラインの外に書くテーブルと、その版。例: `p.log.audit`
+* `nodes` — 依存の順に並べた閉包
+* `target` — 対象の名前。`W` ではない
+* `st` — 実行の途中の選択
+* `hd` — 2 つの入力で、`W` のほかのテーブルの内容が同じである
+* `he`、`he'` — 2 つの実行に、起こりうるエラーが無い -/
+theorem run_aside {W : String → Prop} {nodes : Closure} {st : Nat → Step} {db db' : Database} (hr : Aside W [] nodes) (ht : ¬ W target)
+    (hv : nodes.all (·.2.isView) = false) (hd : ∀ n, ¬ W n → db n = db' n) (he : (run E nodes target st db).errs = [])
+    (he' : (run E nodes target st db').errs = []) : (run E nodes target st db').rows = (run E nodes target st db).rows := by
+  unfold run at he he' ⊢
+  simp only [hv, Bool.false_eq_true, ↓reduceIte] at he he' ⊢
+  split
+  · rename_i h1
+    simp only [h1, ↓reduceIte] at he he'
+    have key : ∀ {db : Database}, (match (runNodes E [] nodes st db).db target with
+        | some t => (⟨t, (runNodes E [] nodes st db).ok, (runNodes E [] nodes st db).errs⟩ : Run)
+        | none => ⟨[], false, noTable (runNodes E [] nodes st db).errs⟩).errs = [] → (runNodes E [] nodes st db).ok = true := by
+      intro db h
+      refine runNodes_good nodes [] st db ?_
+      split at h
+      · exact h
+      · exact absurd h (noTable_ne _)
+    rw [runNodes_aside nodes hr hd (key he) (key he') target ht]
+    split <;> rfl
+  · rfl
+
 /-- 意味: 閉包の処理が読むテーブルの名前の並び。ビューは、それを読む処理の中に展開する。どの処理も読まないビューの読むものは、対象がそのビューであるときだけ
 数える。条件の付いた文の読むものと、条件のために読むものは、条件が成り立つかどうかによらず数える。 -/
 def reads (target : String) : Views → Closure → List String

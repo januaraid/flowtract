@@ -106,7 +106,7 @@ reading_phrase pcViewsAfter (vs : Core.Views) (es : Core.Stages) : "{vs}と、�
 reading_phrase pcMomentsOf (names : List String) (vs : Core.Views) (q : Rel) : "問い合わせ{q}が、ビュー{vs}を通して 2 つ以上の時点で読むテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsOf names vs q
 reading_phrase pcMomentsIn (names : List String) (vs : Core.Views) (es : Core.Stages) : "処理の並び{es}のうち、ビュー（{vs}から始める）を通して、同じテーブルを 2 つ以上の時点で読む最初のノードと、そのテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsIn names vs es
 
-reading_phrase pcLastingPlan (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (ts : List Schema.Table) (n : Adapter.RawNode) (s : Tree.Names) (texts : List String) :
+reading_phrase pcLastingPlan (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (ts : List Schema.Table) (n : Adapter.RawNode) (s : Translate.Start) (texts : List String) :
     "ビュー{n}の送るジョブ{texts}を、どのテーブルにも期限が無いものとして読んだ、問い合わせの計画か、まだ要る要求（読めなければ止まる理由、識別値の計算：{sha}、読み取りの材料：{desk}、宣言：{D}、依存先のテーブル：{ts}、前もって分かっている名前：{s}）" := Translate.lastingPlan sha desk D ts n s texts
 
 /-! ## Script.Lossy — tables that lose rows by age -/

@@ -1,7 +1,7 @@
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.Copies
-import Flowtract.Adapter.Library
+import Flowtract.Adapter.Logs
 import Flowtract.Ask
 
 /-!
@@ -158,13 +158,14 @@ def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
 
 /-- 意味: `Reading.linked` のノード。 -/
 def Reading.linkedNodes (r : Reading) : List RawNode :=
-  (linkFunctions r.extraction.content.nodes).map fun n => n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n)
+  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources (linkFunctions r.extraction.content.nodes)).map fun n =>
+    n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n)
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
-読むか呼ぶノードには警告を加える。 -/
+読むか呼ぶノードには警告を加える。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。 -/
 def Reading.linked (r : Reading) : Reading :=
-  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes } }
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes, sources := besideSources r.extraction.content.sources r.linkedNodes } }
            warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
              pointerReads r.pointers r.extraction.content.sources (r.fileTables.map (·.name)) r.extraction.content.nodes }
 

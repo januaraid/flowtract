@@ -210,10 +210,6 @@ structure Scope where
   assumed : List (String × Bool) := []
   kinds : List (String × String) := []
 
-/-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
-def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
-  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList }
-
 /-- 意味: 次のジョブの前に見えるもの。変数と一時的な関数と一時テーブルはジョブとともに終わり、ほかのテーブルと関数は残る。一時テーブルは、名前の部分が
 1 つだけのテーブルである（`Scope.createOf`）。 -/
 def Scope.nextJob (s : Scope) : Scope :=
@@ -266,6 +262,17 @@ def ScopeTable.limitNotes (t : ScopeTable) : List String :=
   if ls.isEmpty then [] else
     ["If the table " ++ t.name ++ " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: " ++ ", ".intercalate ls ++
       "; the other columns have none."] ++ roundingNotes t.name ((t.cols.map (·.1)).zip t.limits)
+
+/-- 意味: 文が書いてよい、対象のほかの、前からあるテーブルについて、外で確かめること。在ることと、列の制限と、書く値の丸め方。 -/
+def ScopeTable.thereNotes (t : ScopeTable) : List String :=
+  ("The table " ++ t.name ++ ", which a statement around the query writes, is there before the run, with the columns of its declaration in this order" ++
+    (if t.limitTexts.isEmpty then ", without NOT NULL, a length or a precision." else " and exactly these limits: " ++ ", ".intercalate t.limitTexts ++ ".")) ::
+    roundingNotes t.name ((t.cols.map (·.1)).zip t.limits)
+
+/-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、文が書いてよい、対象のほかの、
+前からあるテーブル。それが宣言のとおりに在ることは、外で確かめる。 -/
+def Scope.start (target : String) (existing : Option ScopeTable) (others : List ScopeTable := []) : Scope :=
+  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others, notes := others.flatMap (·.thereNotes) }
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
 

@@ -844,30 +844,76 @@ theorem snapshot_fault_refused {n : RawNode} {columns : List String} {path : Ada
 def tableOf (n : RawNode) (cs : List (String × GoogleSql.Tree.Ty)) : GoogleSql.Tree.Target :=
   ⟨n.name, GoogleSql.Tree.fresh 1 (cs.map fun c => GoogleSql.Tree.Build.new 0 c.1 c.2), []⟩
 
+mutual
+/-- 意味: 型の中の STRUCT に、NOT NULL の項目があること。 -/
+def requiredInside : Schema.ColType → Bool
+  | .struct fs => requiredField fs
+  | _ => false
+/-- 意味: 項目の並びに、NOT NULL の項目があること。項目の型の中も見る。 -/
+def requiredField : List Schema.Field → Bool
+  | [] => false
+  | .mk _ t m :: fs => decide (m = .required) || requiredInside t || requiredField fs
+end
+
+/-- **The columns of a declared table that a script may write**, as the statements see them. An array column is left to the refusal (`besideText?`): its
+rows would have to be shown to be stored as they are.
+
+意味: 前後の文が書くほかのテーブル `t` が、最初の文の前に在るときの、文から見えるもの。列と制限は宣言から来る。既定の値は分からないので、使う文は断る。どの列も、
+値の意味を持ち、配列を含まない型で、疑似列でも、NOT NULL の項目を持つ STRUCT でもないときに限る。 -/
+def writable? (t : Schema.Table) : Option GoogleSql.Tree.ScopeTable :=
+  if t.columns.all fun c => !c.pseudo && !requiredInside c.type && (columnType? c).any (·.storedAsIs) then
+    some { name := t.table, cols := (modelColumns t).map fun c => (c.1.name, GoogleSql.Tree.plainTy c.2)
+           limits := t.columns.map fun c =>
+             let l : GoogleSql.Tree.Limit := { required := decide (c.mode = .required) }
+             match c.type, c.params with
+             | .string, [n] | .bytes, [n] => { l with length := some n }
+             | .numeric, p :: s | .bignumeric, p :: s => { l with digits := some (p, s.head?.map (·)) }
+             | _, _ => l }
+  else none
+
+/-- 意味: ノード `n` の前後の文が書くほかのテーブルのうち、宣言されていて、最初の文の前に在るもの。 -/
+def besideTables (n : RawNode) (tables : List Schema.Table) : List GoogleSql.Tree.ScopeTable :=
+  (tables.filter fun t => n.beside.contains t.table).filterMap writable?
+
+/-- 意味: スクリプトの前に分かっていること。`names` は、依存先の名前と、`there` の名前。`there` は、文が書いてよい、対象のほかの、前からあるテーブル。 -/
+structure Start where
+  names : GoogleSql.Tree.Names
+  there : List GoogleSql.Tree.ScopeTable := []
+
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
-def tableScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none, start, n.helpers, n.name, n.expires, none, none, none, none, n.layout⟩
+def tableScript (n : RawNode) (start : Start) (texts : List String) : Script :=
+  ⟨"create", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, n.name, n.expires, none, none, none, none, n.layout⟩
 
 /-- 意味: 更新するノードの、テーブルが無いときのスクリプト。 -/
-def createScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none, { start with has := (n.name, false) :: start.has }, n.helpers, GoogleSql.Core.after n.name, n.expires, none, none, none, none, n.layout⟩
+def createScript (n : RawNode) (start : Start) (texts : List String) : Script :=
+  ⟨"create", texts, .start n.name none start.there, { start.names with has := (n.name, false) :: start.names.has }, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, none, none, n.layout⟩
 
 /-- 意味: 更新するノードの、テーブルが在るときのスクリプト。`own` は、作成の後のテーブル。 -/
-def updateScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
-  let before : GoogleSql.Tree.Scope := .start n.name (some own)
+def updateScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
+  let before : GoogleSql.Tree.Scope := .start n.name (some own) start.there
   let names := before.names n.name
-  ⟨"incremental", texts, before, ⟨names.cur ++ start.cur, names.has ++ start.has, start.temps, names.types ++ start.types, names.used ++ start.used, names.made ++ start.made⟩,
-    n.helpers, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?, n.layout⟩
+  let known := start.names
+  ⟨"incremental", texts, before, ⟨names.cur ++ known.cur, names.has ++ known.has, known.temps, names.types ++ known.types, names.used ++ known.used, names.made ++ known.made⟩,
+    n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?, n.layout⟩
 
 /-- 意味: 全件更新のスクリプト。テーブルは、在ることも無いこともある。在るときの行は、どの文も読めないので、期限で消えることは最初の文の後から書き加える。送る文字列が作成のときと同じなら、同じ要求の答えを使う。
 `own` は、作成の後のテーブル。 -/
-def refreshScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (created texts : List String) : Script :=
-  ⟨if texts = created then "create" else "refresh", texts, .start n.name none, start, n.helpers, GoogleSql.Core.after n.name, n.expires, none, none, some own, none, n.layout⟩
+def refreshScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (created texts : List String) : Script :=
+  ⟨if texts = created then "create" else "refresh", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, some own, none, n.layout⟩
 
 /-- 意味: スクリプトの前に分かっている、依存先の名前。 -/
 def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
   let changed := deps.filter moved.contains
   { cur := changed.map fun d => (d, GoogleSql.Core.after d), used := changed.map GoogleSql.Core.after }
+
+/-- 意味: 依存先の名前に、文が書いてよい、前からあるテーブル `there` を加えたもの。その前の内容は、同じ名前の外部の入力テーブルが持つ。 -/
+def besideNames (there : List GoogleSql.Tree.ScopeTable) (s : GoogleSql.Tree.Names) : GoogleSql.Tree.Names :=
+  { s with cur := there.map (fun t => (t.name, t.name)) ++ s.cur, has := there.map (fun t => (t.name, true)) ++ s.has
+           types := there.map (fun t => (t.name, t.cols.filterMap (·.2.sql?))) ++ s.types, used := there.map (·.name) ++ s.used }
+
+/-- 意味: ノード `n` のスクリプトの前に分かっていること。`moved` は、更新した後の内容を読むノード、`tables` は、宣言された依存先。 -/
+def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : Start :=
+  ⟨besideNames (besideTables n tables) (startNames moved (tables.map (·.table))), besideTables n tables⟩
 
 /-- 意味: 読み終えたスクリプトのノード。`parts` は、実行の種類ごとの、文から見える宣言と文の並びで、最初のものが作成。列は、作成の
 文のうち、ノードのテーブルを作るものの列である。`plain` と `fading` は、`Done` のもの。`scopes` は、スクリプトの後に見えるもの。 -/
@@ -891,20 +937,9 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
 
 /-- 意味: 全件更新のスクリプト。宣言が許さなければ、無い。 -/
-def refreshScripts (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (creation columns : List String) (inc : Adapter.RawIncremental) :
+def refreshScripts (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (creation columns : List String) (inc : Adapter.RawIncremental) :
     M (List Script) :=
   if inc.fullRefresh = .allowed then (jobsOf n columns .refresh).map fun ts => [refreshScript n start own creation ts] else .ok []
-
-mutual
-/-- 意味: 型の中の STRUCT に、NOT NULL の項目があること。 -/
-def requiredInside : Schema.ColType → Bool
-  | .struct fs => requiredField fs
-  | _ => false
-/-- 意味: 項目の並びに、NOT NULL の項目があること。項目の型の中も見る。 -/
-def requiredField : List Schema.Field → Bool
-  | [] => false
-  | .mk _ t m :: fs => decide (m = .required) || requiredInside t || requiredField fs
-end
 
 /-- 意味: LIKE、COPY、CLONE の元のテーブルのうち、新しいテーブルが引き継ぐものを、読み取りが無いものとしている（`GoogleSql.Tree.Scope.inherited`）最初の
 ものと、その理由。古い分割の行が消える期限を持つもの（ノード `n` 自身のテーブルを含む）と、宣言されたスキーマに NOT NULL の列か項目、または、長さや桁の
@@ -979,7 +1014,7 @@ def madeAs (n : String) (own : GoogleSql.Tree.ScopeTable) (c : List GoogleSql.Tr
 /-- **The update of a table that exists**: the update and the full refresh are read when the creation is, because the statements
 that the tools write name its columns. -/
 def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (x : Mentioned)
-    (start : GoogleSql.Tree.Names) (creation : List String) (inc : Adapter.RawIncremental) : M Looked := do
+    (start : Start) (creation : List String) (inc : Adapter.RawIncremental) : M Looked := do
   let n := x.node
   let tables := (desk "").tables
   match ← (createScript n start creation).read desk sha with
@@ -1167,7 +1202,7 @@ not there, and once with the table there that this creation leaves. There is no 
 意味: 自分のテーブルの前の内容を持ち越す操作を、読み終えるか、要求を出す。同じ文の並び `texts` を、テーブルが無いときと、作成が残すテーブルが在るときの
 それぞれについて読む。文が自分のテーブルに分割の期限を設定するなら、前からある行も含めて、どの行も、いつ消えてもよいとする。 -/
 def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
-    (start : GoogleSql.Tree.Names) (texts : List String) (fading : List String) : M Looked := do
+    (start : Start) (texts : List String) (fading : List String) : M Looked := do
   let n := fadingNode fading x.node
   match ← (createScript n start texts).read desk sha with
   | .inl rs => .ok (.wait rs)
@@ -1194,12 +1229,12 @@ refused. Later nodes read its own table under its name and the other ones under 
 the content of its own table is read by `keptStep`; it may write no other table. Rows that an expiration takes away, of a table it reads or of one it makes, are
 written into the statements (`operationCommands`). -/
 def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around)
-    (tables : List Schema.Table) (x : Mentioned) (start : GoogleSql.Tree.Names) (texts : List String) : M Looked :=
+    (tables : List Schema.Table) (x : Mentioned) (start : Start) (texts : List String) : M Looked :=
   let n := x.node
   if a.target = some n.name ∧ ownName? n = none then
     stopUnsupported n.name "operation" "it declares no output (hasOutput), so that there is no table to verify"
   else do
-  match ← (desk "create").jobs 0 (.start n.name none) texts with
+  match ← (desk "create").jobs 0 (.start n.name none start.there) texts with
   | .wait rs => .ok (.wait rs)
   | .read cs s ex =>
     let ws := (GoogleSql.Tree.Script.outside [] cs).filter fun w => some w != ownName? n
@@ -1215,7 +1250,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
           else keptStep sha desk D moved tables x start texts s.fading
         | w :: _ => stopUnsupported n.name "operation" ("it keeps the content of its table " ++ n.name ++ " between the runs (CREATE TABLE IF NOT EXISTS) and writes " ++ w ++
             " too; write this table in an operation of its own, or create it with CREATE TEMP TABLE")
-      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start n.name (operationCommands a.ages n tables s.fading cs) with
+      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start.names n.name (operationCommands a.ages n tables s.fading cs) with
       | .error r => stopReasons n.name r
       | .ok (ns, _, t) =>
         match leftFault? a n ws (t.kept (operationOuts n ws)) with
@@ -1227,7 +1262,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
 /-- 意味: ほかの SQL も送るビューの、期限で行が消えることを書き加える前の、問い合わせの計画（`Done.plain`）。同じ文を、どのテーブルにも期限が無いものとして
 読む。答えが足りなければ、まだ要る要求。 -/
 def lastingPlan (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (tables : List Schema.Table) (n : RawNode)
-    (start : GoogleSql.Tree.Names) (texts : List String) : M (List Request ⊕ Rel) := do
+    (start : Start) (texts : List String) : M (List Request ⊕ Rel) := do
   match ← (tableScript { n with expires := .never } start texts).read (fun path => { desk path with tables := tables.map fun t => { t with expires := .never } }) sha with
   | .inl rs => .ok (.inl rs)
   | .inr ([c], _, _) =>
@@ -1242,7 +1277,7 @@ gives a node of its own (`GoogleSql.Tree.Command.nodes`); GRANT and an ALTER of 
 made give none, and neither does CREATE OR REPLACE FUNCTION of a function that stays. CREATE TEMP FUNCTION gives none either and is refused here, because BigQuery lets no view use a temporary function. The query is then the
 definition of the view, which is computed when the view is read. The columns of a contract are written for a table only. -/
 def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
-    (start : GoogleSql.Tree.Names) : M Looked := do
+    (start : Start) : M Looked := do
   let texts ← jobsOf { x.node with contract := [] } [] .create
   match ← (tableScript x.node start texts).read desk sha with
   | .inl rs => .ok (.wait rs)
@@ -1293,13 +1328,21 @@ theorem tableStage_nodes (n : RawNode) (tables : List Schema.Table) (ns : List G
     (tableStage n tables ns).nodes n.name b = ns := by
   rcases tableStage_cases n tables ns with e | ⟨s, rfl, e⟩ <;> rw [e] <;> rfl
 
+/-- 意味: 前後の文が書くほかのテーブルの宣言のどれもが、文から見えるものとして表せること（`writable?`）の確認。 -/
+def besideFree (tables : List Schema.Table) (n : RawNode) : M Unit :=
+  match tables.find? fun t => n.beside.contains t.table && (writable? t).isNone with
+  | some t => stopUnsupported n.name "SQL" ("a statement around the query writes " ++ t.table ++
+      ", whose declaration has a column of an ARRAY type (also inside a STRUCT), of a type without values in the model, a pseudo column, or a STRUCT with a NOT NULL field; move the statement to an operation, or write the table with CREATE OR REPLACE TABLE in the same statement")
+  | none => .ok ()
+
 /-- A node that sends more than one query, or that updates its table. The analyzer is given all its declared dependencies. -/
 def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
   let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path, jobPlaces n path⟩
   namesFree a.names (tables.flatMap fun t => t.columns.map (·.name)) n
-  let start := startNames moved (tables.map (·.table))
+  besideFree tables n
+  let start := startOf n moved tables
   let creation ← jobsOf n [] .create
   match n.incremental with
   | some inc => updateStep sha desk D moved x start creation inc
@@ -2033,9 +2076,120 @@ theorem rounds_sound {done : List Done} (h : roundsFault? done = none) {d : Done
   simp only [hn, beq_self_eq_true, Bool.true_and, List.any_eq_true, not_exists, not_and] at this
   simpa using this l hl
 
+/-! ### Tables written beside the pipeline's own
+
+A statement around the query of a node can write a table that no node makes (`Adapter.RawNode.beside`), a log for example. The statements of that node see
+what it wrote. No other node may read the table: the model hands the content after the write to nobody else. Several nodes may write the same table only if each does nothing but add
+rows to it: then no row and no error of any of them depends on what is in the table, so it does not matter which of them ran before. -/
+
+/-- 意味: 文 `x` が、テーブル `w` に行を加えるだけのもので、加える行を求めるのに `w` を読まないこと。`own` は、`w` とその版の名前。INSERT の翻訳の形で見る。 -/
+def appends (own : List String) (x : GoogleSql.Tree.Node) : Bool :=
+  match x.stmt.scan with
+  | .setOp _ "UNION_ALL" [(.table _ t _ _, _), (rows, _)] => own.contains t && !rows.mentions.any own.contains && (x.gate.all fun g => !own.contains g.flag)
+  | _ => false
+
+/-- 意味: ノード `d` のどの場合のどの文も、テーブル `w` に行を加えるだけか、`w` を読まないこと。 -/
+def Done.onlyAppends (d : Done) (w : String) : Bool :=
+  let all := d.source.every d.raw.name
+  let writes := all.filter fun x => writtenTable d.raw.name x == w
+  let own := w :: writes.map (·.name)
+  all.all fun x => if writtenTable d.raw.name x == w then appends own x else !(namedIn x).any own.contains
+
+/-- 意味: ノード `d` のどのスクリプトの後にも、テーブル `t` が、宣言された列と制限のまま残ること。 -/
+def Done.keepsBeside (d : Done) (t : GoogleSql.Tree.ScopeTable) : Bool :=
+  let left := d.leaves.filter (·.name == t.name)
+  left.length == (d.leaves.filter (·.name == d.raw.name)).length && left.all fun u => u.cols == t.cols && u.limits == t.limits
+
+/-- 意味: ノード `d` の前後の文が書くほかのテーブル `w` のために、変換を断る理由。`all` は、終わったノードのすべて。 -/
+def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
+  let others := all.filter fun e => e.raw.name != d.raw.name
+  if (treesOf all).names.contains w then some "which is a name of a node's own"
+  else match others.find? fun e => e.makes w && !e.raw.beside.contains w with
+  | some e => some ("which " ++ e.raw.name ++ " makes")
+  | none =>
+  match others.find? fun e => e.uses w && !e.raw.beside.contains w with
+  | some e => some ("which " ++ e.raw.name ++ " reads: what it finds there depends on the write. Make the table a node of the project")
+  | none =>
+  match (all.flatMap fun e => e.tables.filter fun t => e.reads.contains t.table).find? (·.covers w) with
+  | some t => some ("whose name matches the wildcard table " ++ t.table ++ ", which the pipeline reads")
+  | none =>
+  match others.find? fun e => e.raw.beside.contains w && !(e.onlyAppends w && d.onlyAppends w) with
+  | some e => some ("which " ++ e.raw.name ++ " writes too; that is supported only where every one of the nodes does nothing but INSERT rows into it that are not computed from it")
+  | none =>
+  match d.tables.find? (·.table == w) with
+  | none => none
+  | some t =>
+    if t.expires.loses && !d.onlyAppends w then some "which loses rows by age (expires); that is supported only for a statement that does nothing but INSERT rows into it"
+    else if ((besideTables d.raw [t]).any fun s => !d.keepsBeside s) then some "which is dropped or gets other columns or limits, so that the next run does not find the declared table"
+    else none
+
+/-- 意味: 前後の文が書くほかのテーブルのために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def besideFault? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => d.raw.beside.findSome? fun w => (besideText? done d w).map fun why =>
+    (d.raw.name, "SQL", "a statement around the query writes " ++ w ++ ", " ++ why)
+
+/-- 題名: 前後の文が書くほかのテーブルは、パイプラインのどの処理の名前でもなく、それを書かないほかのノードは、読みも作りもしない
+
+変数:
+* `done` — 読み終えたノード
+* `d` — 前後に文を送るノード
+* `w` — その文が書くテーブル。例: `p.log.audit`
+* `e` — ほかのノード -/
+theorem besideFault_none {done : List Done} (h : besideFault? done = none) {d : Done} (hd : d ∈ done) {w : String} (hw : w ∈ d.raw.beside) :
+    w ∉ (treesOf done).names ∧ ∀ e ∈ done, e.raw.name ≠ d.raw.name → w ∉ e.raw.beside → e.uses w = false ∧ e.makes w = false := by
+  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) w hw
+  rw [Option.map_eq_none_iff] at h1
+  unfold besideText? at h1
+  dsimp only at h1
+  split at h1
+  · cases h1
+  · rename_i hn
+    refine ⟨by simpa using hn, fun e he hne hb => ?_⟩
+    have ho : e ∈ done.filter fun e => e.raw.name != d.raw.name := List.mem_filter.2 ⟨he, by simpa using hne⟩
+    split at h1
+    · cases h1
+    · rename_i h2
+      split at h1
+      · cases h1
+      · rename_i h3
+        have h2 := List.find?_eq_none.1 h2 e ho
+        have h3 := List.find?_eq_none.1 h3 e ho
+        have hb : e.raw.beside.contains w = false := by simpa using hb
+        simp only [hb, Bool.not_false, Bool.and_true, Bool.not_eq_true] at h2 h3
+        exact ⟨h3, h2⟩
+
+/-- **Of several nodes that write one table beside their own, each only adds rows**, none of which is computed from it.
+
+題名: いくつものノードが同じほかのテーブルを書くときは、どのノードも、そのテーブルから計算しない行を加えるだけである
+
+変数:
+* `done` — 読み終えたノード
+* `d`、`e` — 同じテーブルを書く 2 つのノード
+* `w` — そのテーブル。例: `p.log.audit` -/
+theorem besideFault_appends {done : List Done} (h : besideFault? done = none) {d e : Done} (hd : d ∈ done) (he : e ∈ done) (hne : e.raw.name ≠ d.raw.name)
+    {w : String} (hw : w ∈ d.raw.beside) (hw' : w ∈ e.raw.beside) : d.onlyAppends w = true ∧ e.onlyAppends w = true := by
+  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) w hw
+  rw [Option.map_eq_none_iff] at h1
+  unfold besideText? at h1
+  dsimp only at h1
+  split at h1
+  · cases h1
+  split at h1
+  · cases h1
+  split at h1
+  · cases h1
+  split at h1
+  · cases h1
+  split at h1
+  · cases h1
+  · rename_i h2
+    have h2 := List.find?_eq_none.1 h2 e (List.mem_filter.2 ⟨he, by simpa using hne⟩)
+    simp only [List.contains_iff_mem.2 hw', Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at h2
+    exact ⟨h2.2, h2.1⟩
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`nodes` は、プロジェクトのノード。無ければ「なし」。 -/
 def crossFault? (nodes : List RawNode) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  (((viewFault? done cs).or (takenFault? done)).or (kindFault? nodes done)).or (roundsFault? done)
+  ((((viewFault? done cs).or (takenFault? done)).or (kindFault? nodes done)).or (roundsFault? done)).or (besideFault? done)
 
 /-! ### Readings of an input at different moments
 
