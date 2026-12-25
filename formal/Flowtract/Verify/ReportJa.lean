@@ -323,8 +323,8 @@ def fixed : List (String × String) :=
     ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
      "コンパイル済み成果物は、実行されるプロジェクトについての公式 CLI の無改変の出力であり、実行の設定でコンパイルされている。"),
     -- op.statement
-    ("No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure (the detectable candidates are listed, per target, in target.notAnalysed; they are information, not a rejection).",
-     "検証される表の依存閉包の外からの干渉が無いこと。依存閉包の外のアクション、フック、操作、ほかのプロジェクト、手作業の変更のいずれも、依存閉包の表に書き込んだり、それを変えたりしない（検出できる候補は対象ごとに target.notAnalysed に挙げられる。それらは情報であり、拒否ではない）。"),
+    (Adapter.noInterferencePremise,
+     "検証される表の依存閉包の外からの干渉が無いこと。依存閉包の外のアクション、フック、操作、ほかのプロジェクト、手作業の変更のいずれも、依存閉包の表に書き込んだり、それを変えたりしない（そのようなノードがプロジェクトに在ることは、対象を断る理由にはならない。そのどれかがこれらの表に書き込むかどうかは、調べていない）。"),
     -- op.statement
     (Adapter.standardStatementsPremise,
      "フレームワークは、宣言された設定について Flowtract が書く文で、ちょうどそのとおりに表を作成・更新する。文の内容、順序、ジョブへの分け方が同じで、ノードの問合せの前後の文も含む。コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。"),
