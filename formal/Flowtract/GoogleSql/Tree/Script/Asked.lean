@@ -12,33 +12,6 @@ namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg)
 
-/-- 意味: `x` が読めたなら、その後に見えるものにも、置き換えるテーブルに求めること `l` がすべて残っていること。 -/
-def Recalls {α : Type} (l : List (String × Option SplitForm)) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → l ⊆ r.2.replaced
-
-variable {α β : Type} {l : List (String × Option SplitForm)}
-
-theorem recalls_ok {a : α} {s : Scope} (h : l ⊆ s.replaced) : Recalls l (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
-
-theorem recalls_of {a b : List (String × Option SplitForm)} (h : b = a) : a ⊆ b := h ▸ fun _ h => h
-
-theorem recalls_refuse {r : ReadRefusal} : Recalls l (refuse r : V (α × Scope)) := nofun
-
-theorem recalls_notCovered {a b c : String} : Recalls l (notCovered a b c : V (α × Scope)) := nofun
-
-theorem recalls_bind {x : V β} {f : β → V (α × Scope)} (h : ∀ b, x = .ok b → Recalls l (f b)) : Recalls l (x >>= f) := fun r e =>
-  let ⟨b, h1, h2⟩ := bind_ok.1 e
-  h b h1 r h2
-
-theorem recalls_refused {r : ReadRefusal} {f : β → V (α × Scope)} : Recalls l (refuse r >>= f) := nofun
-
-theorem recalls_uncovered {a b c : String} {f : β → V (α × Scope)} : Recalls l (notCovered a b c >>= f) := nofun
-
-theorem recalls_ite {c : Prop} [Decidable c] {x y : V (α × Scope)} (hx : Recalls l x) (hy : Recalls l y) : Recalls l (if c then x else y) := by
-  split <;> assumption
-
-theorem recalls_next {x : V (β × Scope)} {f : β × Scope → V (α × Scope)} (h : Recalls l x) (hf : ∀ b, l ⊆ b.2.replaced → Recalls l (f b)) : Recalls l (x >>= f) :=
-  recalls_bind fun b e => hf b (h b e)
-
 theorem relies_recalled (s : Scope) (x : ScopeTable) (cols : List String) : (s.relies x cols).replaced = s.replaced := by
   unfold Scope.relies; split <;> rfl
 
@@ -55,64 +28,53 @@ theorem unzoned_form (s : Scope) (n : String) : (s.unzoned.table? n).map (·.for
     rw [List.find?_map, Option.map_map]
     rfl
 
-/-- Reads through the steps of a `do` block up to the scopes it gives. -/
-macro "recalls" : tactic => `(tactic| repeat' first
-  | with_reducible exact recalls_notCovered
-  | with_reducible exact recalls_refuse
-  | with_reducible exact recalls_uncovered
-  | with_reducible exact recalls_refused
-  | with_reducible refine recalls_ok ?_
-  | assumption
-  | exact fun _ h => h
-  | with_reducible refine recalls_ite ?_ ?_
-  | with_reducible refine recalls_bind fun _ _ => ?_
-  | split)
+theorem recalled_of {a b : List (String × Option SplitForm)} (h : b = a) : a ⊆ b := h ▸ fun _ h => h
 
 theorem passOver_recalled {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} :
-    Recalls s.replaced (s.passOver what name notes kind quiet) := by
+    LeavesAll Scope.replaced s.replaced (s.passOver what name notes kind quiet) := by
   unfold Scope.passOver
-  recalls
+  retains
 
 theorem setOptions_recalled {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
-    Recalls s.replaced (s.setOptions place view name actions quiet) := by
+    LeavesAll Scope.replaced s.replaced (s.setOptions place view name actions quiet) := by
   unfold Scope.setOptions
   dsimp only
   split
-  · exact recalls_notCovered
-  · refine fun r h => recalls_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
+  · exact retains_notCovered
+  · refine fun r h => retains_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h
     exact fades_recalled s name _ ▸ passOver_recalled r h
 
 theorem alterOf_recalled {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
-    Recalls s.replaced (s.alterOf place name quiet actions) := by
+    LeavesAll Scope.replaced s.replaced (s.alterOf place name quiet actions) := by
   unfold Scope.alterOf
   split
-  · recalls
+  · retains
   · dsimp only
-    recalls
+    retains
 
-theorem setOf_recalled {s : Scope} {declared : Bool} {names : List String} {q : Stmt} : Recalls s.replaced (s.setOf declared names q) := by
+theorem setOf_recalled {s : Scope} {declared : Bool} {names : List String} {q : Stmt} : LeavesAll Scope.replaced s.replaced (s.setOf declared names q) := by
   unfold Scope.setOf
   dsimp only
-  recalls
+  retains
 
-theorem functionOf_recalled {s : Scope} {f : RawFunction} : Recalls s.replaced (s.functionOf f) := by
+theorem functionOf_recalled {s : Scope} {f : RawFunction} : LeavesAll Scope.replaced s.replaced (s.functionOf f) := by
   unfold Scope.functionOf
   dsimp only
-  recalls
-  all_goals exact recalls_ok fun _ h => h
+  retains
+  all_goals exact retains_ok fun _ h => h
 
-theorem holdZone_recalled {s : Scope} {q : Stmt} : Recalls s.replaced (s.holdZone q) := by
+theorem holdZone_recalled {s : Scope} {q : Stmt} : LeavesAll Scope.replaced s.replaced (s.holdZone q) := by
   unfold Scope.holdZone
   dsimp only
   split
   · split
-    · exact recalls_notCovered
-    · refine recalls_ok ?_
+    · exact retains_notCovered
+    · refine retains_ok ?_
       unfold Scope.inZone
       rw [unzoned_recalled]
       exact fun _ h => h
-  · exact recalls_refuse
+  · exact retains_refuse
 
 theorem made_recalled {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} (h : s0.replaced ⊆ s.replaced) :
     s0.replaced ⊆ (if c then s else (s.replacing asks temp n w).withTable t).replaced := by
@@ -120,29 +82,29 @@ theorem made_recalled {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool}
   · exact h
   · exact fun _ hx => List.mem_append_left _ (h hx)
 
-theorem createOf_recalled {s : Scope} {c : RawTable} : Recalls s.replaced (s.createOf c) := by
-  have began (n : String) (os : List RawOption) : s.replaced ⊆ (s.began n os).replaced := recalls_of (Scope.began_scope s n os).2.2
+theorem createOf_recalled {s : Scope} {c : RawTable} : LeavesAll Scope.replaced s.replaced (s.createOf c) := by
+  have began (n : String) (os : List RawOption) : s.replaced ⊆ (s.began n os).replaced := recalled_of (Scope.began_scope s n os).2.2
   have taken {n : String} {os os' : List RawOption} {what name source : String} {cols : List (String × Ty)} :
-      Recalls s.replaced ((s.began n os').inherited what name source cols os) := fun r h => by
+      LeavesAll Scope.replaced s.replaced ((s.began n os').inherited what name source cols os) := fun r h => by
     rw [(Scope.inherited_scope h).2.2]; exact began n os'
   unfold Scope.createOf
   dsimp only
   repeat' first
-    | with_reducible exact recalls_notCovered
-    | with_reducible exact recalls_refuse
-    | with_reducible exact recalls_uncovered
-    | with_reducible exact recalls_refused
+    | with_reducible exact retains_notCovered
+    | with_reducible exact retains_refuse
+    | with_reducible exact retains_uncovered
+    | with_reducible exact retains_refused
     | with_reducible exact taken
-    | with_reducible refine recalls_ok ?_
+    | with_reducible refine retains_ok ?_
     | with_reducible refine made_recalled ?_
     | assumption
     | exact began _ _
-    | with_reducible refine recalls_ite ?_ ?_
-    | with_reducible refine recalls_next ?_ fun _ _ => ?_
-    | with_reducible refine recalls_bind fun _ _ => ?_
+    | with_reducible refine retains_ite ?_ ?_
+    | with_reducible refine retains_next ?_ fun _ _ => ?_
+    | with_reducible refine retains_bind fun _ _ => ?_
     | split
 
-theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : Recalls s.replaced (r.commands s place joined) := by
+theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : LeavesAll Scope.replaced s.replaced (r.commands s place joined) := by
   unfold RawStmt.commands
   split
   case h_7 =>
@@ -150,49 +112,47 @@ theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Co
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_recalled b h1
   case h_8 => exact functionOf_recalled
-  case h_11 => exact recalls_notCovered
+  case h_11 => exact retains_notCovered
   case h_12 =>
     dsimp only
-    recalls
+    retains
     all_goals exact passOver_recalled
   case h_13 =>
     split
     · exact setOptions_recalled
     · split
-      · exact recalls_notCovered
+      · exact retains_notCovered
       · intro r h
         obtain ⟨b, h1, rfl⟩ := map_ok.1 h
         exact alterOf_recalled b h1
   case h_14 => exact setOptions_recalled
   all_goals
-    recalls
+    retains
     all_goals first
-      | exact recalls_of (relies_recalled s _ _)
-      | (dsimp only; split <;> exact recalls_ok (recalls_of (relies_recalled s _ _)))
+      | exact recalled_of (relies_recalled s _ _)
+      | (dsimp only; split <;> exact retains_ok (recalled_of (relies_recalled s _ _)))
 
-theorem steps_recalled {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Recalls s.replaced (it.steps s m read) := by
+theorem steps_recalled {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.replaced s.replaced (it.steps s m read) := by
   unfold Script.Item.steps
   dsimp only
   split
   · split
     · exact setOf_recalled
-    · exact recalls_refuse
-  · refine recalls_ok ?_
+    · exact retains_refuse
+  · refine retains_ok ?_
     split <;> exact fun _ h => h
-  · exact recalls_ok fun _ h => h
-  · split <;> exact recalls_bind fun _ _ => recalls_ok fun _ h => h
-  · refine recalls_ok ?_
+  · exact retains_ok fun _ h => h
+  · split <;> exact retains_bind fun _ _ => retains_ok fun _ h => h
+  · refine retains_ok ?_
     unfold Scope.inZone
     rw [unzoned_recalled]
     exact fun _ h => h
-  · exact recalls_bind fun _ _ => recalls_bind fun _ _ => holdZone_recalled
-  · refine recalls_bind fun _ _ => recalls_next commands_recalled fun _ h => ?_
-    split
-    · exact recalls_bind fun _ _ => recalls_ok h
-    · exact recalls_ok h
-  · exact recalls_bind fun _ _ => recalls_bind fun _ _ => setOf_recalled
-  · exact recalls_bind fun _ _ => recalls_bind fun _ _ => setOf_recalled
-  · exact recalls_bind fun _ _ => recalls_bind fun _ _ => recalls_bind fun _ _ => setOf_recalled
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => holdZone_recalled
+  · exact retains_bind fun _ _ => retains_next commands_recalled fun _ h => retains_gate h
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_recalled
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_recalled
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_recalled
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_ite setOf_recalled retains_notCovered
 
 /-- What is seen after a statement is what its steps leave, as far as the tables and what is asked of them go. -/
 theorem item_leaves {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
@@ -200,8 +160,6 @@ theorem item_leaves {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
       ∀ n, (r.2.table? n).map (·.form) = (x.2.table? n).map (·.form) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
-  split at h
-  · cases h
   split at h
   · cases h
   split at h

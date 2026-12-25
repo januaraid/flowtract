@@ -847,7 +847,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
           (Translate.pastFault? (Translate.usedInputs f p.plain.done ++ p.plain.done.flatMap fun d => Translate.leftTables d.raw.name d.source) (cl.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => Translate.stopUnsupported n "SQL" t
       | none =>
-        match (Translate.cachedFault? (f.static.sources.map (·.table)) p.plain.done cl).or (Translate.crossFault? f.static.drops f.static.content.nodes p.plain.done cl) with
+        match (Translate.cachedFault? (f.static.sources.map (·.table)) p.plain.done cl).or (Translate.crossFault? f.static.drops f.static.content.nodes f.contracts p.plain.done cl) with
         | some (n, c, t) => Translate.stopUnsupported n c t
         | none =>
           let d := Translate.assembled sha i f p.plain cl

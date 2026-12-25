@@ -225,6 +225,30 @@ theorem by_key {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Vie
     (fun src hS a ha => .inl (Rules.one_of_key (k := (·[i]?)) (k' := (·[j]?)) (ks src hS).2 (fun a ha b hb h => (hon src hS a ha b hb).1 h) a ha))
     (fun src t t₁ t₂ hS ht => next src t t₁ t₂ hS (hon src hS) ht) (by simp [ok1, ok2]) hAO h₁ h₂ h₃
 
+/-- 題名: MERGE の後のどの行も、テーブルの列の数だけの値を持つ
+
+For a node that reads the table a MERGE has made.
+
+変数:
+* `x` — 生成された計画から読んだ、MERGE の形 -/
+theorem Shape.result_length {x : Shape} {env : Env} {vs : Row} {old src : Table} (hv : x.vals.length = x.n) (wid : ∀ a ∈ old, a.length = x.n) :
+    ∀ r ∈ (x.rules env vs).result old src, r.length = x.n := by
+  have cell : ∀ r, (x.cell env vs r).2.length = x.n := fun r => by simp [Shape.cell, rowOf, exprsOf, hv]
+  have acts : ∀ a, ∀ y ∈ (x.rules env vs).acts src a, y.2.length = x.n := by
+    intro a y hy
+    unfold Rules.acts at hy
+    split at hy
+    · rw [List.mem_singleton.1 hy]; exact cell _
+    · obtain ⟨b, -, rfl⟩ := List.mem_map.1 hy; exact cell _
+  refine Rules.result_forall (fun a ha r hr => ?_) fun b _ r hr => ?_
+  · rcases List.mem_append.1 hr with hr | hr
+    · split at hr
+      · rw [List.mem_singleton.1 hr]; exact wid a ha
+      · cases hr
+    · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hr; exact acts a y (List.mem_filter.1 hy).1
+  · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hr
+    rw [List.mem_singleton.1 (List.mem_filter.1 hy).1]; exact cell _
+
 /-! ## MERGE ON FALSE -/
 
 /-- 意味: ON の条件が FALSE であること。テーブルの行とソースの行は、どれも対応しない。 -/

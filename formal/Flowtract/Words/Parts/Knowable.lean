@@ -70,6 +70,16 @@ reading_names Flowtract.GoogleSql.Tree.altered_split : s => "文の前の範囲"
 reading_names Flowtract.GoogleSql.Tree.first_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "新しいテーブル"
 reading_phrase knMeets (s : Tree.Scope) (c : Tree.RawTable) : "{c}が、{s}で作っても消してもいないテーブルを置き換える、一時テーブルでも CLONE でもない CREATE OR REPLACE TABLE であること" := s.Meets c
 reading_names Flowtract.Translate.split_sound : drops => "ツールの先消しの有無", done => "変換したノード", d => "求めるノード", "d'" => "残すノード", r => "求めるもの", t => "残るテーブル"
+reading_phrase knMade (d : Translate.Done) : "{d}の文が定義する、本体を読む関数と手続きの名前の一覧" := d.made
+reading_phrase knAbout (c : Translate.ContractDecl) : "{c}が述べる関数と、効果を述べる手続きの名前の一覧" := c.about
+reading_phrase knTwofold (cs : List Translate.ContractDecl) (ds : List Translate.Done) : "契約{cs}のうちノード{ds}が呼ぶもののどれかが、同じノードのどれかの文が定義する関数か手続きについてのものでありうるときの、断る理由" note "無ければ値なし。" := Translate.twofoldFault? cs ds
+reading_phrase knMayName (a b : String) : "名前{a}と名前{b}が、同じ関数、手続き、モデルを指しうるかどうか" note "プロジェクトの無い名前は、どのプロジェクトのものとも比べる。大文字と小文字は区別しない。" := GoogleSql.mayName a b
+reading_phrase knResolved (p n : String) : "既定のプロジェクトが{p}のときに名前{n}が指すもの（小文字の部分の並び）" := GoogleSql.resolved p n
+reading_phrase knPairRefusals (cs : List Translate.ContractDecl) : "契約{cs}の 1 つずつと、2 つずつの組について、断る理由の一覧" := Translate.pairRefusals cs
+reading_phrase knProcedure (c : Translate.ContractDecl) : "{c}が効果を述べる手続きの名前" note "手続きの効果を述べていなければ値なし。" := c.procedure?
+reading_names Flowtract.GoogleSql.mayName_iff : a => "一方の名前", b => "他方の名前", p => "一方の文の既定のプロジェクト", q => "他方の文の既定のプロジェクト"
+reading_names Flowtract.Translate.one_spelling : cs => "プロジェクトの契約"
+reading_names Flowtract.Translate.contract_apart : cs => "プロジェクトの契約", done => "変換したノード", e => "呼ぶノード", c => "契約", n => "契約の述べる名前", d => "定義するノード", f => "定義される名前", p => "契約の名前の既定のプロジェクト", q => "定義の既定のプロジェクト"
 reading_names Flowtract.Translate.kinds_sound : nodes => "プロジェクトのノード", done => "変換したノード", d => "ノード", x => "呼ばれた対象", k => "分かる種類"
 
 reading_noun knExpirationText : "閉包のテーブルが古さによって消えないという前提の文（宣言した期限に頼る事項を含む）" := Adapter.expirationPremise

@@ -520,6 +520,19 @@ def clusterProblems (loc : String) (texts : List String) : List (String × Strin
   (if (texts.flatMap fun s => (clauseColumns s).getD []).length ≤ 4 then [] else
     [(loc ++ " names more than the 4 columns BigQuery allows", ", ".intercalate texts)])
 
+/-- The requirements for labels in the documentation of BigQuery (docs/labels-intro, read 2026-12-26): at most 63 characters; lowercase letters, digits, `_`,
+`-` and international characters; a key is not empty and begins with a lowercase or an international letter. Which characters outside ASCII are no letters
+the page does not say, so all of them are accepted here. Tried on BigQuery with 14 statements `CREATE TABLE … OPTIONS (labels = …)` on that day: all agreed.
+
+意味: 文字列 `s` が、BigQuery の文書がラベルの値（`key` が真なら、ラベルのキー）に許すものであること。例: `sales_team`、値だけなら `1` と空の文字列も。`Sales Team` は違う。 -/
+def labelText (key : Bool) (s : String) : Bool :=
+  s.length ≤ 63 && s.toList.all (fun c => 127 < c.val || c.isLower || c.isDigit || c == '_' || c == '-') &&
+    (!key || s.toList.head?.any fun c => decide (127 < c.val) || c.isLower)
+
+/-- 意味: BigQuery が許さないラベルについての報告が述べる、ラベルの決まり（`labelText`）。 -/
+def labelRule : String :=
+  "a key and a value have at most 63 characters, lowercase letters, digits, _ and - or characters outside ASCII, and a key begins with a letter"
+
 /-! ## Texts that the tool writes into its statements as they are
 
 Two questions, asked apart. Can the text end the place it stands in? `Lex.standsAlone` decides that for every place alike (`Lex.stands_alone`). Is it what belongs there: a

@@ -95,16 +95,16 @@ def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
       widths := if c.callee.model.isSome || !c.consts.isEmpty then none
         else match c.form with | .table is _ => some [is.length] | .tables is _ => some (is.map List.length) | _ => none }
 
-/-- 意味: 本体を読んだ、残る関数のうち、同じ関数の契約もあるもの。どちらに従うかを選ばないために断る。 -/
+/-- 意味: 本体を読んだ、残る関数のうち、同じ関数でありうる名前の契約もあるもの（`GoogleSql.mayName`）。どちらに従うかを選ばないために断る。 -/
 def declaredTwice? (cs : List ContractDecl) (s : Scope) : Option String :=
-  (s.funs.find? fun f => cs.any fun c => fold c.callee.fn == fold f.name).map (·.name)
+  (s.funs.find? fun f => cs.any fun c => GoogleSql.mayName c.callee.fn f.name).map (·.name)
 
-/-- 意味: SQL が、見える関数 `f` を、`f` と大文字・小文字だけが違う名前で呼ぶとき、その書かれた名前と `f` の名前。BigQuery は関数の名前の大文字と
-小文字を区別するが、解析器は区別しない。一時的な関数は、違えば BigQuery が拒否するだけなので調べない。 -/
+/-- 意味: SQL が、見える関数 `f` を指しうる、`f` と違う名前で呼ぶとき、その書かれた名前と `f` の名前。違いは、大文字と小文字か、プロジェクトの
+有無である。BigQuery は関数の名前の大文字と小文字を区別するが、解析器は区別しない。プロジェクトの無い名前が指すものは、実行するプロジェクトで決まる。一時的な関数は、違えば BigQuery が拒否するだけなので調べない。 -/
 def miswritten? (s : Scope) (sql : String) : Option (String × String) :=
-  let called := Adapter.calledNames sql
+  let called := Adapter.calledPaths sql
   (s.funs.filter fun f => (GoogleSql.Tree.lastingParts? f.name).isSome).findSome? fun f =>
-    (called.find? fun c => fold c == fold f.name && c != f.name).map (·, f.name)
+    (called.find? fun c => GoogleSql.mayName c f.name && c != f.name).map (·, f.name)
 
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
   encodeRequest t.ds (parseId t.node t.path j) .parseScript (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings text)
@@ -113,8 +113,8 @@ def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
 作った関数どうしに、大文字と小文字だけが違う名前があれば、解析器が区別できないので断る。 -/
 def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Script.Item) : M Request :=
   match declaredTwice? t.contracts s, miswritten? s it.sql with
-  | some f, _ => stopUnsupported t.node "SQL" ("the function " ++ f ++ " has a definition that Flowtract reads, in an operation of the project, and an external contract too; remove the contract")
-  | none, some (c, f) => stopUnsupported t.node "SQL" ("the statement calls " ++ c ++ ", and the project defines " ++ f ++ ": BigQuery tells the names of functions apart by letter case; write the call as the function is defined")
+  | some f, _ => stopUnsupported t.node "SQL" ("the function " ++ f ++ " has a definition that Flowtract reads, in an operation of the project, and an external contract is about that name too, or about the same name without a project; remove the contract")
+  | none, some (c, f) => stopUnsupported t.node "SQL" ("the statement calls " ++ c ++ ", and the project defines " ++ f ++ ": BigQuery tells the names of functions apart by letter case, and gives a name without a project the project that runs the statement, which the artifact does not state; write the call as the function is defined")
   | none, none =>
   match (GoogleSql.Tree.firstOnlyCase? (s.tables.map (·.name) ++ t.tables.map (·.table) ++
       (contractEntries t.contracts it.sql).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? (s.funs.map (·.name))) with

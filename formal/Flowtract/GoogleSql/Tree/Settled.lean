@@ -23,6 +23,34 @@ theorem col_settled {r : Asn} {c : Col} {v : Value} (h : r c.id = some v) : Sett
     | col h' => rw [h] at h'; cases h'; rfl
   · rintro rfl; exact .col h
 
+/-- 意味: IF の条件の値が 1 つに決まるとき、IF に許される結果は、選ばれた側に許される結果と同じである。 -/
+theorem if_ev_settled {r : Asn} {f : Fn} {t : Ty} {c a b : Expr} {v : Value} (hf : f.name = "GoogleSQL:if") (ha : ∀ {p}, ¬ Apart M c p) (ha' : ∀ {p}, ¬ Apart M a p)
+    (hb' : ∀ {p}, ¬ Apart M b p) (hc : Settled M x o r c v) (hb : v.isBoolish = true) {res : Except Err Value} :
+    Expr.Ev M x o r (.call f t [c, a, b]) res ↔ Expr.Ev M x o r (if v = some (.bool true) then a else b) res := by
+  constructor
+  · intro h
+    cases h with
+    | call h _ _ | callErr h _ | callForm h _ _ => rw [hf] at h; exact absurd (by decide) h
+    | conn h _ _ => rcases h with ⟨h, -⟩ | ⟨h, -⟩ <;> (first | unfold isAnd at h | unfold isOr at h) <;> rw [hf] at h <;> exact absurd h (by decide)
+    | connBad h _ _ _ => rcases h with h | h <;> (first | unfold isAnd at h | unfold isOr at h) <;> rw [hf] at h <;> exact absurd h (by decide)
+    | ifTrue _ h1 h2 => cases (hc _).1 h1; simpa using h2
+    | ifElse _ h1 h2 h3 => cases (hc _).1 h1; rwa [ite_eq_right h2]
+    | ifErr _ h1 => cases (hc _).1 h1
+    | ifBad _ h1 h2 => cases (hc _).1 h1; rw [hb] at h2; cases h2
+    | caseNo h _ | caseWith h _ _ | caseErr h _ => rw [hf] at h; exact absurd h (by decide)
+    | first h _ => rcases h with h | h <;> rw [hf] at h <;> exact absurd h (by decide)
+    | early _ h1 h2 _ =>
+      have := (List.mem_filter.1 h1).1
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at this
+      rcases this with rfl | rfl | rfl
+      · exact (ha h2).elim
+      · exact (ha' h2).elim
+      · exact (hb' h2).elim
+  · intro h
+    split at h
+    · rename_i hv; subst hv; exact .ifTrue hf ((hc _).2 rfl) h
+    · rename_i hv; exact .ifElse hf ((hc _).2 rfl) hv h
+
 theorem lit_settled {r : Asn} {t : Ty} {l : Lit} {b : Bool} {i : Int} {v : Value} (h : l.value? = some v) : Settled M x o r (.lit t l b i) v := by
   intro res
   constructor
