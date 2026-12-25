@@ -177,6 +177,14 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
   中身については何も仮定しない。いま作ったテーブルが一覧にあることなども、仮定しない。
   成果物のソースとしても宣言し（dbt では `schema: raw.INFORMATION_SCHEMA`、`identifier: TABLES`。Dataform の宣言も、名前をつないだ形が同じなら読む）、列は、BigQuery の文書を見て Lean に書く（`import-bq-schema` と、`assess` が示す問い合わせは使えない）。
   プロジェクトを省いた `INFORMATION_SCHEMA.TABLES` は断る。
+- **過去の時点の内容**（`FROM t FOR SYSTEM_TIME AS OF …`）は、`t` とは別の入力テーブルとして、`t` と同じ列を、同じ順序で宣言する。名前は次のとおり。宣言が無ければ、足す名前を示して断る（4）。
+  - 時点が `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)` のような式か、`'2024-01-01 00:00:00+00'` のような型の無い文字列のとき: `t@past`。例: `"my-project.raw.orders@past"`
+  - 時点が `TIMESTAMP '2024-01-01 00:00:00+00'` のような定数のとき: `t@past:` の後に、1970-01-01 00:00:00 UTC からのマイクロ秒。例: `"my-project.raw.orders@past:1704067200000000"`。タイムゾーンの無い定数は断る（4）。
+    この句では、BigQuery がそれを、UTC ではなく America/Los_Angeles の時刻として読むからである。
+
+  版の行について、`t` の行との関係は何も仮定しない。証明に要ること（キーが重複しないことなど）は、版の名前についての前提として書く。`t` についての前提は、版には及ばない。列は、その時点に確かに NULL が無かったと
+  言えるのでなければ、NULLABLE と宣言する。`t@past` を読む文は、1 回の実行に 1 つだけとする。文ごとに時点が違うからである。2 つ以上の文で要るときは、1 つのテーブルに保存して、それを読む。
+  時点の式に、スクリプトの変数は使えない（4）。
 - 規則の無い項目を持つメタデータは断る。知らない型の名前は「知らない型」として宣言に残し、近い型に読み替えない
   （その列を持つテーブルを読む SQL は、いまは断られる。5 章）。
 - 終了コード: 0 ソースを書いた、3 メタデータを断った（理由は標準エラー出力）、2 引数の誤り。
@@ -264,6 +272,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   `PARTITION BY` には INTERVAL も使える。FLOAT64、配列、STRUCT は、公式文書が `PARTITION BY` に認めていないので断る。
 - `PIVOT` の `IN` の値は定数に限り、その集約に `HAVING MAX`／`MIN` は書けない。
 - `TABLESAMPLE` は、どの行の集まりも許される結果として扱う。割合に合うことや、どの行も抜けないことは、仮定しない。
+- `FOR SYSTEM_TIME AS OF`（タイムトラベル）。外部の入力テーブルにも、パイプラインのテーブルにも使える。過去の版を宣言してあるとき（3 章）。パイプラインの論理ビューには使えない（4）。
 - 疑似列 `_PARTITIONTIME`・`_PARTITIONDATE`・`_TABLE_SUFFIX` と、名前が `*` で終わるワイルドカードテーブル。宣言に書いてあるとき（3 章）。
 - 演算と関数: 四則、比較、`BETWEEN`、`IN`、`LIKE`、`IS NULL`・`IS TRUE`・`IS FALSE`・`IS DISTINCT FROM`、`AND`・`OR`・`NOT`、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、`SAFE_ADD` などと `SAFE.` の形のほか、
   数、文字列、正規表現、日付と時刻、INTERVAL、RANGE、配列、JSON、ハッシュの関数の多く。関数と引数の型の一覧は、`flowtract describe --format json` の `functions` にある。
@@ -285,7 +294,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 依存閉包に操作（operations）がある対象。マテリアライズドビュー。
 - 対応していない更新の方式の増分更新。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: `LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ（変数や引数を、2 度以上、または `IF`・`CASE`・`AND` などの中だけで読む、式の `WITH` と、計算した引数を渡す一時的な関数の呼び出しも、サブクエリとして扱うので同じ）、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、再帰の `WITH`、`FOR SYSTEM_TIME`、`UNNEST` との外部結合の TRUE でない条件、複数の配列の `UNNEST`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`（同じ意味の `ANY_VALUE(x HAVING MAX y)`・`ANY_VALUE(x HAVING MIN y)` は扱える）、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
+- 上に無い演算、関数、構文。例: `LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ（変数や引数を、2 度以上、または `IF`・`CASE`・`AND` などの中だけで読む、式の `WITH` と、計算した引数を渡す一時的な関数の呼び出しも、サブクエリとして扱うので同じ）、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、再帰の `WITH`、版の宣言の無い `FOR SYSTEM_TIME AS OF`、`UNNEST` との外部結合の TRUE でない条件、複数の配列の `UNNEST`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`（同じ意味の `ANY_VALUE(x HAVING MAX y)`・`ANY_VALUE(x HAVING MIN y)` は扱える）、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
 - UTC のほかの時間帯の名前や `AT TIME ZONE` を書いた、日付や時刻の定数。例: `TIMESTAMP '2024-01-01 00:00:00 Asia/Tokyo'`。解析器の時間帯のデータが、一部の名前と年で BigQuery と違うからである。
 - DATE の定数から作る DATETIME の定数。例: `CAST(DATE '2024-01-31' AS DATETIME)`、DATETIME の列と比べた `DATE '2024-01-31'`。解析器の公式のソースを最適化してビルドすると、値が 1970-01-01 になる。同梱の解析器では直してあるが、文面での検査は残してある。`DATETIME '2024-01-31 00:00:00'` と書く。
 - 上の 2 つは、定数の文面で見分ける。そのため、`STRUCT(DATE '2024-01-31' AS a, '2024-01 report' AS b)` のように、日付と、日付のように始まって（4 桁か 5 桁の数字と `-`）ほかの語を含む文字列を 1 つの定数に並べたもの、DATE と DATETIME を 1 つの定数に並べたもの、逆引用符の名前の中に `\` を書いたものも断る。

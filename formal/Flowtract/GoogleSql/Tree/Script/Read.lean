@@ -1477,7 +1477,7 @@ def Scope.readable (s : Scope) (m : Msg) : Msg × List (Col × String) :=
 
 /-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。 -/
 def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
-  withReasons (constantReasons it.sql m ++ nameReasons env.spelling it.sql m)
+  withReasons (constantReasons it.sql m ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql m))
     (((rawRule env).parse (s.readable (unplaced m)).1).map (·, (s.readable (unplaced m)).2))
 
 /-- 意味: メッセージが、問い合わせを含む式か、GoogleSQL の組み込みでない関数の呼び出しであること。 -/

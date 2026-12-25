@@ -362,10 +362,10 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
     | .error e => .error e
     | .ok none => .ok (.wait [r])
     | .ok (some a) =>
-        if !a.plan.tables.all ((tables.map (·.table)).contains ·) then
+        if !a.plan.tables.all fun n => (tables.map (·.table)).contains (GoogleSql.Tree.current n) then
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done
-            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, a.plan.tables.eraseDups, a.notes⟩,
+            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, (a.plan.tables.map GoogleSql.Tree.current).eraseDups, a.notes⟩,
               a.kept p.moved, a.kept_same p.moved _⟩ a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload⟩, 
               ⟨r.id, r.entry.name, digest sha (k.map (·.requestDigest)) r.payload, digest sha (k.map (·.replyDigest)) a.payload⟩])
@@ -584,7 +584,8 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
     match conv with
     | .error r => Translate.stopReasons f.static.tr.name r
     | .ok cl =>
-      match cl.findSome? fun x => (Translate.outputFault? f x).map (x.name, ·) with
+      match (cl.findSome? fun x => (Translate.outputFault? f x).map (x.name, ·)).or
+          (Translate.pastFault? f.static.sources (cl.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => Translate.stopUnsupported n "SQL" t
       | none =>
         let d := Translate.assembled sha i f p.plain cl

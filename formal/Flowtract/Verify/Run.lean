@@ -514,7 +514,8 @@ theorem kindOf_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNodeKind
   | other n => simp [Adapter.supportedNodeKind] at h
 
 /-- The dependency graph of the closure, from the translation: every node with the declared dependencies that are
-tables or views, the tables its translated query reads as its references, and the declared input tables as sources. (`Translate.step`
+tables or views, the tables its translated query reads as its references (a version of a table at an earlier point in time, `Tree.Past`, is both, so
+that an assumption may be about it), and the declared input tables as sources. (`Translate.step`
 has already compared what each query reads with the dependency information of the
 artifact.) An incremental node also has the references of its update: the tables the node reads and, if a statement of the update reads
 it, the node itself, which is its state before the run. `sqlRefs` never has the node itself, so a creation that reads the own table is refused.
@@ -526,10 +527,10 @@ it, the node itself, which is its state before the run. `sqlRefs` never has the 
 def graphOf (t : Delivered) : Dependency.Graph :=
   { nodes := t.nodes.map fun n =>
       { name := n.name, kind := kindOf n.kind, aliases := [],
-        declaredDeps := n.dependencies.filter fun d => (t.inputs.map (·.table)).contains d || (t.nodes.map (·.name)).contains d
-        sqlRefs := n.reads, sqlDigest := n.definitionDigest
+        declaredDeps := (n.dependencies.filter fun d => (t.inputs.map (·.table)).contains d || (t.nodes.map (·.name)).contains d) ++ Translate.pastReads n.stage
+        sqlRefs := n.reads ++ Translate.pastReads n.stage, sqlDigest := n.definitionDigest
         incrementalRefs := if kindOf n.kind = .incremental then
-          some (n.reads ++ (GoogleSql.Core.Stages.readsOnUpdate n.stage).filter (· = n.name)) else none }
+          some (n.reads ++ Translate.pastReads n.stage ++ (GoogleSql.Core.Stages.readsOnUpdate n.stage).filter (· = n.name)) else none }
     sources := t.inputs.map (·.table) }
 
 /-- The output columns of a translated node, as the translation derived them from its resolved

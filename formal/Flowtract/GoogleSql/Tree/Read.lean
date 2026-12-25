@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Grouping
 import Flowtract.GoogleSql.Tree.WithExpr
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
+import Flowtract.GoogleSql.Tree.Past
 
 /-!
 # Flowtract.GoogleSql.Tree.Read — from the analyzer's answer to the tree
@@ -966,7 +967,7 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
   [arm "resolved_single_row_scan_node"
       (message "ResolvedSingleRowScanProto" (fMsg _ "parent" headRule))
       (fun h => .singleRow h) (fun | .singleRow h => some h | _ => none) (fun _ => rfl),
-    arm "resolved_table_scan_node"
+    armIf "resolved_table_scan_node"
       (message "ResolvedTableScanProto"
         (fMsg _ "parent" headRule **
           fMsg _ "table" ((refRule "TableRefProto" (id := fNum _ "serialization_id")).comp
@@ -979,9 +980,8 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
                 · rename_i hc; cases h; rw [hc]
                 · cases h))) **
           fNats _ "column_index_list" ** fText _ "alias" **
-          fOnly _ "read_as_row_type" (.bool false) ** fOnly _ "name_string" (.str "")))
-      (fun (h, n, is, a, _, _) => .table h n a is)
-      (fun | .table h n a is => some (h, n, is, a, (), ()) | _ => none) (fun _ => rfl),
+          fOnly _ "read_as_row_type" (.bool false) ** fOnly _ "name_string" (.str "") ** fMsg? _ "for_system_time_expr" e))
+      timed timed? timed_back,
     arm "resolved_filter_scan_node"
       (message "ResolvedFilterScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fMsg _ "filter_expr" e))
@@ -1192,7 +1192,7 @@ theorem completed_ok {env : Env} {m : Msg} {x : V Stmt} {s : Stmt} : completed e
 
 /-- 意味: 解析器の答えを読む。読めなければ、断る理由のすべて。 -/
 def read (env : Env) (sql : String) (m : Msg) : V Stmt :=
-  withReasons (constantReasons sql m ++ nameReasons env.spelling sql m) (completed env (unplaced m) ((answerRule env).parse (unplaced m)))
+  withReasons (constantReasons sql m ++ (nameReasons env.spelling sql m ++ timeReasons sql m)) (completed env (unplaced m) ((answerRule env).parse (unplaced m)))
 
 /-! ## What a statement delivers, also when it cannot be read -/
 
@@ -1245,7 +1245,20 @@ theorem read_struct_constants (h : read env sql m = .ok s) : ∀ l ∈ structLit
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
 theorem read_names (h : read env sql m = .ok s) : ∀ c ∈ callsOf m, Named env.spelling sql c :=
-  names_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2
+  names_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2).1
+
+/-- 題名: 読めた答えの中の、時点が過去の版の名前に入る定数は、どれも、SQL にタイムゾーンとともに書かれている
+
+したがって、名前の表す時点は、BigQuery が読む時点と同じである。タイムゾーンが無ければ、BigQuery は America/Los_Angeles の時刻として読み、解析器は UTC の時刻として読む。
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_times (h : read env sql m = .ok s) :
+    ∀ l ∈ fixedTimes m, ∃ t, (placeOf l).bind (textAt sql) = some t ∧ textDepends true t = false :=
+  times_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2).2
 
 /-- 題名: 読めた答えは、文の中での場所、書き方だけを表す印、既定値の項目を除けば、読んだ木から書き戻したものと一致する
 

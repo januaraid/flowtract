@@ -181,7 +181,7 @@ SQL_CASES = [
     ("cast-format-time-zone.json", {"valid_orders": f"SELECT order_id, CAST(CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING FORMAT 'HH24' AT TIME ZONE 'Asia/Tokyo') AS INT64) AS x FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone.", UNSUPPORTED),
     ("system-time-as-of.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"},
-     VALID_ORDERS, "mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time.", UNSUPPORTED),
+     VALID_ORDERS, "mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time; the project declares no such version.", UNSUPPORTED),
     ("timestamp-literal-factory-zone.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE TIMESTAMP '2020-01-01 00:00:00 Factory' IS NULL"},
      VALID_ORDERS, "The filter of mart.valid_orders asks whether a TIMESTAMP literal with the zone name Factory is NULL.", UNSUPPORTED),
     ("undeclared-dependency.json", {"valid_orders": "SELECT customer_id FROM `flowtract-fixture.raw.customers`"},

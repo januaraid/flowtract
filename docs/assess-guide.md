@@ -123,6 +123,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `a table that is there before the run has the columns its SQL makes` | 閉包に、実行の前の内容を持ち越すテーブル（増分更新のテーブル）がある。在るなら、その SQL が作る列と型をちょうど持つことが、目標の前提になる。実際のテーブルがそうであることは、外で確かめる。テーブルの名前も並ぶ |
 | `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。モデルは UTC で計算する。プロジェクトや組織が別の既定を設定していないことは、外で確かめる |
 | `something to confirm outside about single statements` | 読み飛ばした `GRANT` が成功することなど、個々の文について外で確かめることがある。ノードの名前も並ぶ。文は、`translate` の `outsidePremises` にある |
+| `a table read at an earlier point in time` | 対象か、その上流のどこかが、テーブルを過去の時点の内容で読む（`FOR SYSTEM_TIME AS OF`）。過去の版は、Lean プロジェクトで別の入力テーブルとして宣言する（`docs/translate-guide.md` の 3 章）。時点がタイムトラベルの期間の中にあり、その時点のテーブルが宣言した列を持っていたことは、外で確かめる。宣言が無ければ印ではなく `unsupported feature` になり、足す名前が示される |
 
 **ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。`nodes` の `queries` には、クエリごとの項目のほかに、更新の文とクエリの前後の文をまとめた `statements` の項目が並ぶことがある。前後の文を変換できなかったときは、その字面だけから使っている機能を挙げ（`syntaxOnly`）、宣言された依存先のすべてを読むとみなす。
 

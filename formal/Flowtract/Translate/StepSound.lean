@@ -28,6 +28,32 @@ variable {sha : ByteArray → String} {i : StepInput}
 
 /-! ## The phases -/
 
+theorem found_tables {ts : List Schema.Table} : ∀ (l : List String), (∀ d ∈ l, (ts.any (·.table = d)) = true) →
+    (l.filterMap fun d => ts.find? (·.table = d)).map (·.table) = l
+  | [], _ => rfl
+  | a :: l, h => by
+    obtain ⟨t, ht, he⟩ := List.any_eq_true.1 (h a List.mem_cons_self)
+    obtain ⟨t', ht'⟩ := Option.isSome_iff_exists.1 (List.find?_isSome (p := fun t => decide (t.table = a)) |>.2 ⟨t, ht, he⟩)
+    simp only [List.filterMap_cons, ht', List.map_cons]
+    rw [found_tables l fun d hd => h d (List.mem_cons_of_mem _ hd)]
+    congr 1; simpa using List.find?_some ht'
+
+/-- The declared versions: each once, none under the name of a table of the closure or of an input, none a wildcard table. -/
+theorem versionsOf_spec (declared : List Schema.Table) (sources closure : List String) :
+    ((versionsOf declared sources closure).map (·.table)).Nodup ∧ ∀ t ∈ versionsOf declared sources closure,
+      GoogleSql.Tree.current t.table ≠ t.table ∧ t.table ∉ sources ∧ t.table ∉ closure ∧ t.wildcard = false ∧ Schema.metadataName t.table = false := by
+  have hn : (versionsOf declared sources closure).map (·.table) = ((declared.map (·.table)).filter (isVersionOf sources closure)).eraseDups :=
+    found_tables _ fun n hn => by
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 (List.mem_filter.1 (List.mem_eraseDups.1 hn)).1
+      exact List.any_eq_true.2 ⟨t, ht, by simp⟩
+  refine ⟨by rw [hn]; exact GoogleSql.Core.nodup_eraseDups _ _ (Nat.le_refl _), fun t ht => ?_⟩
+  have h : t.table ∈ (versionsOf declared sources closure).map (·.table) := List.mem_map_of_mem ht
+  rw [hn] at h
+  have h := (List.mem_filter.1 (List.mem_eraseDups.1 h)).2
+  simp only [isVersionOf, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem, List.mem_append, not_or] at h
+  obtain ⟨⟨⟨⟨h1, -⟩, h2, h3⟩, h4⟩, h5⟩ := h
+  exact ⟨h1, h2, h3, by simpa [Schema.Table.wildcard] using h4, by simpa using h5⟩
+
 /-- 意味: 解析器の答えを見る前の段階が終わったときに、成果物について成り立っていること。 -/
 structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : Prop where
   delivered : i.reading.outcome = .delivered
@@ -35,7 +61,9 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   target : f.static.report.target = some f.static.tr
   contracts : contractsOf sha i = .ok f.contracts
   external : ∀ n ∈ f.external, n ∈ f.static.tr.sources ∧ isExternal f.contracts n = true
-  sources : f.static.sources.map (·.table) = f.static.tr.sources.filter (¬ f.external.contains ·)
+  /-- The inputs: those the reading found, then the declared versions of tables at an earlier point in time. -/
+  sources : ∃ vs : List String, f.static.sources.map (·.table) = f.static.tr.sources.filter (¬ f.external.contains ·) ++ vs ∧ vs.Nodup ∧
+    ∀ v ∈ vs, GoogleSql.Tree.current v ≠ v ∧ v ∉ f.static.tr.sources ∧ v ∉ f.static.tr.closure
   names : f.static.sqls.map (·.1.name) = f.static.tr.closure
   nodes : ∀ x ∈ f.static.sqls, x.1 ∈ f.static.content.nodes ∧ x.1.compiledSql = some x.2 ∧ (x.1.kind = .view → plainView x.1 = true)
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
@@ -66,7 +94,10 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
     simpa using this
   have hone : ∀ t ∈ sources, Schema.metadataName t.table = true → oneReading tr.name (sqls.map (·.1)) t = true := by
     rw [hfst]; exact checkMetadata_ok hmeta
-  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_, checkWildcards_ok hwild, hone⟩
+  have hvs := versionsOf_spec declared tr.sources tr.closure
+  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_, fun t ht n hn => (List.mem_append.1 ht).elim (fun ht => checkWildcards_ok hwild t ht n hn)
+    fun ht => by simp [Schema.Table.covers, (hvs.2 t ht).2.2.2.1], fun t ht hm => (List.mem_append.1 ht).elim (fun ht => hone t ht hm)
+    fun ht => absurd hm (by rw [(hvs.2 t ht).2.2.2.2]; exact Bool.false_ne_true)⟩
   · obtain ⟨h1, h2⟩ := List.mem_filter.1 hn
     simp only [Bool.and_eq_true] at h2
     exact ⟨h1, h2.1⟩
@@ -77,7 +108,13 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
           cases hxy
           simpa using List.find?_some ht
         · cases hxy) _ sources hsrc
-    simpa using this
+    refine ⟨(versionsOf declared tr.sources tr.closure).map (·.table), ?_, hvs.1, fun v hv => ?_⟩
+    · show (sources ++ versionsOf declared tr.sources tr.closure).map (·.table) = _
+      rw [List.map_append]
+      exact congrArg (· ++ _) (by simpa using this)
+    · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hv
+      obtain ⟨a, b, c, -⟩ := hvs.2 t ht
+      exact ⟨a, b, c⟩
   · have := mapM_map_eq _ (fun s : String => s) (fun n : RawNode => n.name)
       (fun x y hxy => by
         split at hxy
@@ -240,16 +277,6 @@ structure NodeFacts (snap : Bool) (ds : Descriptors) (rs : List Response) (f : F
 
 theorem env_add (D : GoogleSql.Tree.Decls) (n : String) (ns : List String) (ts : List GoogleSql.Core.SqlType) : (D.add n ns ts).env = D.env := rfl
 
-theorem found_tables {ts : List Schema.Table} : ∀ (l : List String), (∀ d ∈ l, (ts.any (·.table = d)) = true) →
-    (l.filterMap fun d => ts.find? (·.table = d)).map (·.table) = l
-  | [], _ => rfl
-  | a :: l, h => by
-    obtain ⟨t, ht, he⟩ := List.any_eq_true.1 (h a List.mem_cons_self)
-    obtain ⟨t', ht'⟩ := Option.isSome_iff_exists.1 (List.find?_isSome (p := fun t => decide (t.table = a)) |>.2 ⟨t, ht, he⟩)
-    simp only [List.filterMap_cons, ht', List.map_cons]
-    rw [found_tables l fun d hd => h d (List.mem_cons_of_mem _ hd)]
-    congr 1; simpa using List.find?_some ht'
-
 theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (hq : queryOnly x.node = true) (h : queryStep sha ds rs f D moved tables x = .ok (.done d cols ex)) :
     d.raw = x.node ∧ d.sql = x.sql ∧ d.tables = tables ∧
@@ -274,7 +301,8 @@ theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
           obtain ⟨resp, hf, hrep, hd⟩ := answerOf_some hans
           refine ⟨rfl, rfl, rfl, .query hq ⟨r, resp, payload, m, hr, hf, hrep, he ▸ hd, h1⟩, fun t ht => ?_⟩
           simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hreads
-          simpa using hreads t (List.mem_eraseDups.1 ht)
+          obtain ⟨n, hn, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 ht)
+          simpa using hreads n hn
 
 theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Ends desk ns s := by
   unfold Script.read at h
@@ -593,7 +621,7 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
 /-- 題名: 読み終えたノードが実行環境について挙げた前提は、渡される変換の前提に必ず載る -/
 theorem assembled_environment {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
     (ht : t ∈ GoogleSql.Tree.environmentPremises) (hn : t ∈ e.notes) : t ∈ (assembled sha i f p cs).readingPremises :=
-  List.mem_append_left _ (List.mem_append_right _ (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hn⟩⟩))
+  List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hn⟩⟩)))
 
 theorem assembled_nodes {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.map (·.name) = p.done.map (·.raw.name)) :
     (assembled sha i f p cs).nodes.map (fun n => (n.name, n.columns, n.stage)) = cs.map (fun x => (x.name, x.cols, x.stage)) ∧
@@ -713,14 +741,15 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                       rw [List.getElem_zipWith]
                       refine ⟨rfl, hv, rfl, rfl, rfl, rfl, rfl, ?_⟩
                       have hout : outputFault? f cs[k] = none := by
-                        simpa using List.findSome?_eq_none_iff.1 hfault cs[k] (List.getElem_mem _)
+                        simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 cs[k] (List.getElem_mem _)
                       simpa [coreNode] using outputFault_none hout
                   · cases hfin
 
 /-- What a run delivers is put together from its phases. -/
 theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ f p cs, fixed sha i = .ok f ∧ d = assembled sha i f p cs ∧ cs.length = p.done.length ∧
-      cs.map (·.name) = p.done.map (·.raw.name) ∧ ∀ x ∈ cs, outputFault? f x = none := by
+      cs.map (·.name) = p.done.map (·.raw.name) ∧ (∀ x ∈ cs, outputFault? f x = none) ∧
+      pastFault? d.inputs (d.nodes.map fun n => (n.name, n.columns, n.stage)) = none := by
   unfold run at h
   split at h
   · cases h
@@ -750,9 +779,12 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
                   dsimp only at hfin
                   split at hfin <;> cases hfin
                   have hshape := GoogleSql.Tree.stagesConv_shape (GoogleSql.Tree.Stages.conv_ok hconv).2.2.2
-                  exact ⟨f, p.settled f.static.tr.name, cs, hf, rfl, by simpa using congrArg List.length hshape,
-                    by simpa [Function.comp_def] using congrArg (List.map (·.1)) hshape,
-                    fun x hx => by simpa using List.findSome?_eq_none_iff.1 hfault x hx⟩
+                  have hnames : cs.map (·.name) = (p.settled f.static.tr.name).done.map (·.raw.name) := by
+                    simpa [Function.comp_def] using congrArg (List.map (·.1)) hshape
+                  refine ⟨f, p.settled f.static.tr.name, cs, hf, rfl, by simpa using congrArg List.length hshape, hnames,
+                    fun x hx => by simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 x hx, ?_⟩
+                  rw [(assembled_nodes (sha := sha) (i := i) hnames).1]
+                  exact (Option.or_eq_none_iff.1 hfault).2
 
 theorem run_premises {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ r, ∀ p ∈ Adapter.outsidePremises r, p ∈ d.readingPremises := by
@@ -1017,8 +1049,13 @@ theorem step_tables : ((d.inputs ++ d.states).map (·.table)).Nodup := by
   have h1 : (d.inputs.map (·.table)).Nodup := by
     obtain ⟨f, -, -, hf, -, -, -, -, h2, -⟩ := run_facts (step_done h)
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hsrc⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
-    rw [h2, hf.sources, show f.static.tr.sources = Adapter.closureSources f.static.content f.static.tr.closure from hsrc]
-    exact (GoogleSql.Core.nodup_eraseDups _ _ (Nat.le_refl _)).filter _
+    obtain ⟨vs, hvs, hnd, hout⟩ := hf.sources
+    rw [h2, hvs]
+    refine List.nodup_append.2 ⟨?_, hnd, ?_⟩
+    · rw [show f.static.tr.sources = Adapter.closureSources f.static.content f.static.tr.closure from hsrc]
+      exact (GoogleSql.Core.nodup_eraseDups _ _ (Nat.le_refl _)).filter _
+    · rintro a ha b hb rfl
+      exact (hout a hb).2.1 (List.mem_filter.1 ha).1
   obtain ⟨cs, hc, -⟩ := run_contracts (step_done h)
   obtain ⟨L, hconv, hL, -⟩ := step_stages h hc
   obtain ⟨hnd, hin, -, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hconv
@@ -1136,7 +1173,7 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isI
 * `x` — ノードの出力の列の、名前と型 -/
 theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∀ raw ∈ rep.reading.extraction.content.nodes,
     raw.name = n.name → ∀ c ∈ raw.layout, ∃ x ∈ n.columns, fold x.1 = fold c := by
-  obtain ⟨f, p, cl, hok, rfl, -, hnames, hfault⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, rfl, -, hnames, hfault, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
   refine ⟨_, hf.report, fun n hn raw hr hname c hc => ?_⟩
@@ -1189,10 +1226,11 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
   have placed : ∀ t ∈ x.node.declaredDeps, t ∉ f.external → isPlaced d n.name t := by
     intro t ht hx
     unfold isPlaced
-    rw [h2, h3, hf.sources, hname]
+    obtain ⟨vs, hvs, -, -⟩ := hf.sources
+    rw [h2, h3, hvs, hname]
     rcases place t ht with hp | hp
     · exact .inr hp
-    · exact .inl (List.mem_filter.2 ⟨source t ht hp, by simpa using hx⟩)
+    · exact .inl (List.mem_append_left _ (List.mem_filter.2 ⟨source t ht hp, by simpa using hx⟩))
   refine ⟨x.node, m1, snap, hN.raw ▸ hsnap, hname.symm, by rw [e2, hN.raw], by rw [e3, hN.raw], m3, by rw [e8, hN.raw], x.sql, e.tables, moved, m2, ?_, fun t ht => ?_, fun t ht => ?_, fun t ht => ⟨fun he => ?_, ?_⟩⟩
   · rw [e4]; rw [hN.raw, hN.sql] at ho; exact ho
   · exact hN.reads t (e5 ▸ ht)
@@ -1345,11 +1383,31 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
     · have hc := hu.columns rfl hs
       exact hc
 
+/-- 題名: 渡された変換が読む過去の版は、どれも、もとのテーブルと同じ列を持つと宣言されていて、1 回の実行の中でただ 1 つの時点を指し、パイプラインの論理ビューの版ではない
+
+したがって、版を 1 つの入力テーブルとすることで、違う時点の行が同じものとされることも、ビューの問い合わせの失敗が見落とされることも無い。
+
+述べていないこと: 宣言した列が、その時点のテーブルの列と同じであること。時点が計算でき、タイムトラベルの期間の中にあること。どちらも、外部で確認する前提（`versionPremise`）である。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `n` — 変換したノード
+* `v` — ノードの問い合わせが読む、過去の版の名前。例: `p.raw.orders@past` -/
+theorem step_versions : ∀ n ∈ d.nodes, ∀ v ∈ pastReads n.stage,
+    versionColumns (d.inputs ++ d.nodes.map fun m => outputTable m.name m.columns) v = true ∧ oneMoment d.stages v = true ∧
+      versionOfView d.stages v = false := by
+  obtain ⟨-, -, -, -, -, -, -, -, hp⟩ := run_assembled (step_done h)
+  intro n hn v hv
+  simpa [Delivered.stages, Function.comp_def] using pastFault?_none hp (n.name, n.columns, n.stage) (List.mem_map.2 ⟨n, hn, rfl⟩) v hv
+
 /-- 題名: 渡された変換のどのノードも、成果物が依存先と宣言した表だけを読み、宣言された依存先は、読まないものも含めて変換に載り、ノード自身ではなく、並びでより前にあるか、外部の入力か、契約が名前を挙げる外部の処理である
 
 読む表は、どれも宣言されている。SQL が読むかどうかによらず、宣言された依存先は、外部の入力か、並びでより前にあるノードか、契約が名前を挙げる外部の処理（モデルやルーチンのように表でないもの）のどれかである。読まない依存先も
 変換の結果に載る（`Delivered.unread`）。どのノードも、自分自身を依存先に持たず、自分自身を
-読まない。
+読まない。過去の時点の内容を読むこと（`FOR SYSTEM_TIME AS OF`）は、もとのテーブルを読むこととして数える。
 
 述べていないこと: SQL の中の、解析器が答えに載せない参照。問い合わせが、宣言された依存先を実際に読むか呼ぶこと。成果物の宣言が、実際のプロジェクトの依存を正しく表していること。順序だけの依存は、
 `ordering` に別に載る。更新するノードが読む、更新の前の自分の表は、依存先に含めない。

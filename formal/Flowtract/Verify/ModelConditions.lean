@@ -41,6 +41,7 @@ inductive Topic where
   | existingSchema
   | inputs
   | viewReading
+  | earlier
   | other (text : String)
   deriving DecidableEq, Repr
 
@@ -62,6 +63,7 @@ def Topic.nameJa : Topic → String
   | .existingSchema => "実行の前からあるテーブルの列"
   | .inputs => "実行中の入力テーブル"
   | .viewReading => "ビューを読む時点"
+  | .earlier => "過去の時点の内容"
   | .other _ => "その他"
 
 /-- 意味: 確認する内容を述べる文（日本語）。知らない文は、書かれていたまま。 -/
@@ -82,6 +84,7 @@ def Topic.textJa : Topic → String
   | .existingSchema => "実行の前からあるテーブルが、もとの文が挙げる列を、その順序と型で持つこと。前からある行に NULL が無いことや文字列の長さは、作成者が前提として述べない限り、保証の中で使っていない。"
   | .inputs => "外部の入力テーブルの行が、1 回の実行の間に変わらないこと。変わると、パイプラインのテーブルが、違う時点の行から作られる。1 つの文だけが読む入力は、その文の中で同じであればよい。"
   | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままで、ビューが直接読む外部の入力テーブルも、その実行のときと同じ行を持つこと。INFORMATION_SCHEMA のビューと __TABLES__ は、ビューの 1 回の評価の中で同じであればよい。"
+  | .earlier => "SQL が過去の時点の内容で読むテーブルについて、時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、過去の版として宣言した列を持っていたこと。"
   | .other t => t
 
 /-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
@@ -105,7 +108,7 @@ def readingTopics : List (String × Topic) :=
     ("Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts.", .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone) ]
 
-/-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提と、ビューを読む時点の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
+/-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提と、ビューを読む時点の前提と、過去の時点の内容の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
 def topicOf (e : Entry) : Topic :=
   if e.kind = "noInterference" then .interference
   else if e.kind = "standardUpdate" then .update
@@ -116,6 +119,7 @@ def topicOf (e : Entry) : Topic :=
   else if e.kind = "existingSchema" then .existingSchema
   else if e.kind = "inputsUnchanged" then .inputs
   else if e.text = Translate.viewReadingPremise then .viewReading
+  else if e.text = Translate.versionPremise then .earlier
   else match readingTopics.find? (·.1 == e.text) with
     | some x => x.2
     | none => .other e.text

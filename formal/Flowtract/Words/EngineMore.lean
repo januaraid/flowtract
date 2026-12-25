@@ -259,10 +259,6 @@ reading_phrase columnCollation (c : Schema.Column) : "{c}の照合順序（宣�
 reading_phrase columnMk (n : String) (t : Schema.ColType) (m : Schema.Mode) (ps : List Nat) (co : Option String) (p : Bool) :
     "名前：{n}、型：{t}、モード：{m}、型の引数：{ps}、照合順序：{co}、疑似列であるか：{p}の宣言された列" := Schema.Column.mk n t m ps co p
 reading_phrase columnPseudo (c : Schema.Column) : "{c}が疑似列であるか" := c.pseudo
-reading_phrase schemaMetadataName (n : String) : "{n}が、テーブルやジョブについての情報を BigQuery が答える名前であるかどうか"
-  note "`.` で区切った部分のどれかが、INFORMATION_SCHEMA であるか、__TABLES で始まること。英字の大文字と小文字は区別しない。" := Schema.metadataName n
-reading_phrase schemaMetadataNameOk (n : String) : "{n}が、入力として宣言できる、BigQuery の情報のビューの名前であるかどうか"
-  note "3 つの部分から成るか、4 つの部分から成って 3 つ目が INFORMATION_SCHEMA である名前。" := Schema.metadataNameOk n
 reading_phrase tableWildcard (t : Schema.Table) : "{t}がワイルドカードテーブルの宣言であるか" := t.wildcard
 reading_phrase tableMk (n : String) (cs : List Schema.Column) : "名前：{n}、列：{cs}の入力テーブル宣言" := Schema.Table.mk n cs
 reading_noun valueShapeWord : "値の形" note "NULL、値、STRUCT、配列のどれか。" := Schema.Shape

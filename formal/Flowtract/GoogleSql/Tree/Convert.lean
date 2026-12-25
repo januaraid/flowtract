@@ -668,7 +668,7 @@ def Groups.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List WinGrou
 def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
   | .singleRow h => if h.cols = [] then .ok ⟨.values [] [[]], []⟩ else bad "ResolvedSingleRowScan" "a column"
   | .table h n _ is => do
-    let l ← orRefuse (.inconsistent "ResolvedTableScan" s!"table {n} is not declared") (D.tables n)
+    let l ← orRefuse (undeclared n) (D.tables n)
     if h.all.length ≠ is.length then bad "ResolvedTableScan" "column lists of different lengths"
     if h.cols.length ≠ (h.at is).length then bad "ResolvedTableScan" "column lists of different lengths"
     if !distinctIds h.cols then bad "ResolvedTableScan" "an id occurs twice"

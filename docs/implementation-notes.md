@@ -91,7 +91,7 @@ State after E2 — schemas of external input tables. `Flowtract.Schema` (formal/
 
 - The model has one content per external input for a whole run (premise `Translate.inputsUnchangedText`). `INFORMATION_SCHEMA` views and `__TABLES__` (`Schema.metadataName`, the only definition of these names) change with the run. `Translate.checkMetadata` accepts them only where one statement of the run reads them, counted from the declared dependencies with a logical view put into its readers (`readersOf`); their rows are free. Readers with an update, readers with SQL beside the query that may read a table (`readsNoTable`: judged by words) and several readers are refused with 4.
 - A wildcard table that matches a table of the closure stays refused (`Translate.checkWildcards`): it would make a table of the pipeline an external input.
-- A metadata view of four parts stands in the catalog of the analyzer under its whole name, as `p` / `d` / `INFORMATION_SCHEMA` / `V` and as `p` / `d.INFORMATION_SCHEMA` / `V` (`Analyzer.placesOf?`).
+- A table stands in the catalog of the analyzer under its whole name, as `p` / `d` / `t` and as `p.d` / `t`, because the analyzer looks a name up quoted part by quoted part; a metadata view of four parts as `p` / `d` / `INFORMATION_SCHEMA` / `V`, `p` / `d.INFORMATION_SCHEMA` / `V` and `p.d` / `INFORMATION_SCHEMA` / `V` (`Analyzer.placesOf?`).
 - One that the SQL names and the artifact declares as no source ends with 3, as every undeclared table does.
 - Which column names BigQuery reserves is `Schema.reservedPrefixes` alone; declarations, output columns and the columns `LIKE` and `COPY` leave out use it.
 

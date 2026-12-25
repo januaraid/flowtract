@@ -6,7 +6,7 @@ import Flowtract.Translate
 "Within the technical range" says that a table converts. What can then be proved for it can still rest on
 something outside: on external contracts, on the premises Flowtract generates about the capacity of the
 execution environment, on failures that the model permits although the SQL seems to avoid them, on the columns of a table that is
-there before the run, on the default time zone, and on facts about single statements. All of these are taken
+there before the run, on the default time zone, on a table at an earlier point in time, and on facts about single statements. All of these are taken
 from the conversion of this very target (`Translate.Delivered`), so that they are what `translate` and `verify` state.
 -/
 
@@ -217,7 +217,8 @@ open Flowtract.GoogleSql.Core (Callee SizeKind)
 * `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューで、テーブルができた後に読むことを前提とするか（`Translate.viewReadingPremise`）。
 * `states` — 実行の前の内容を持ち越すテーブル。在るなら期待する列を持つことが、目標の前提になる（`Translate.Delivered.states`）。
 * `statements` — 文について外で確かめることのあるノード（`Translate.Delivered.statementPremises`）。
-* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。 -/
+* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。
+* `earlier` — 閉包のどこかで、テーブルを過去の時点の内容で読むか（`Translate.versionPremise`）。 -/
 structure Rests where
   contracts : List Callee
   premises : List (SizeKind × List String)
@@ -226,6 +227,7 @@ structure Rests where
   states : List String
   statements : List String
   zone : Bool
+  earlier : Bool
 
 /-- 意味: 変換の結果から取り出す。`cs` はプロジェクトの契約。 -/
 def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rests :=
@@ -235,7 +237,8 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     laterRead := T.readingPremises.contains Translate.viewReadingPremise
     states := T.states.map (·.table)
     statements := (T.statementPremises.map (·.1)).eraseDups
-    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise }
+    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
+    earlier := T.readingPremises.contains Translate.versionPremise }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
     f ∈ (Rests.of cs T).contracts ↔ ∃ n ∈ T.nodes, f ∈ n.calls := by
@@ -244,7 +247,7 @@ theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.De
 /-- One thing the result about a target rests on. Closed: no constructor carries a text.
 
 意味: 「範囲内」の対象に付ける印。外部契約に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること、テーブルを読む論理ビュー
-であること、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめること。 -/
+であること、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめること、テーブルを過去の時点の内容で読むこと。 -/
 inductive Mark where
   | contract
   | size (k : SizeKind)
@@ -253,11 +256,12 @@ inductive Mark where
   | state
   | zone
   | statements
+  | earlier
   deriving DecidableEq
 
 namespace Mark
 
-def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .unprotected, .laterRead, .state, .zone, .statements]
+def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .unprotected, .laterRead, .state, .zone, .statements, .earlier]
 
 theorem mem_all (m : Mark) : m ∈ all := by
   cases m with
@@ -272,6 +276,7 @@ def name : Mark → String
   | .size .length => "premise added by Flowtract: length of a string or an array within INT64"
   | .unprotected => "a condition that does not protect a subquery or an external call"
   | .laterRead => "a logical view that is read after its tables were built"
+  | .earlier => "a table read at an earlier point in time"
   | .state => "a table that is there before the run has the columns its SQL makes"
   | .zone => "the default time zone is UTC"
   | .statements => "something to confirm outside about single statements"
@@ -283,6 +288,8 @@ def text : Mark → String
   | .size k => Translate.sizeStatement k ++ " Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report."
   | .unprotected =>
     "A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it."
+  | .earlier =>
+    "The SQL of the table, or of a table upstream, reads a table at an earlier point in time (FOR SYSTEM_TIME AS OF). In the model that version is an input table of its own. That the point in time lies inside the time travel window and that the table had the declared columns then is confirmed outside Flowtract."
   | .laterRead =>
     "The table is a logical view over tables of the project. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. What it shows at other times is not part of the model."
   | .state =>
@@ -301,6 +308,7 @@ def Rests.marks (r : Rests) : List Mark :=
     | .size k => r.premises.any (·.1 == k)
     | .unprotected => !r.unprotected.isEmpty
     | .laterRead => r.laterRead
+    | .earlier => r.earlier
     | .state => !r.states.isEmpty
     | .zone => r.zone
     | .statements => !r.statements.isEmpty
@@ -325,6 +333,12 @@ theorem Rests.laterRead_marked {cs : List Translate.ContractDecl} {T : Translate
     (h : Translate.viewReadingPremise ∈ T.readingPremises) : .laterRead ∈ (Rests.of cs T).marks := by
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
   show T.readingPremises.contains Translate.viewReadingPremise = true
+  exact List.contains_iff_mem.2 h
+
+theorem Rests.earlier_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
+    (h : Translate.versionPremise ∈ T.readingPremises) : .earlier ∈ (Rests.of cs T).marks := by
+  refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
+  show T.readingPremises.contains Translate.versionPremise = true
   exact List.contains_iff_mem.2 h
 
 theorem Rests.zone_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}

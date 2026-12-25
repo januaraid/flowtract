@@ -35,7 +35,8 @@ checks it.
 3. **The analyzer, its runtime and the descriptor set** must be the pinned ones: otherwise 5.
 4. **The declared schemas and contracts**: the documents must be readable and have the digest stated for
    them (5: our own program wrote them); a type nested too deeply is 4; declarations must be well formed,
-   every external input needs one and no node of the project may have one (3).
+   every external input needs one and no node of the project may have one (3). A declared version of a table of the closure or of an
+   input (`Tree.Past`) is an input, too (`versionsOf`); a statement that reads a version without a declaration is 4, in step 7.
    A wildcard table that a table of the closure belongs to is 4 (`checkWildcards`).
 5. **The kinds of the nodes** (`checkKinds`): a logical view with an update or a column that is NOT NULL is 4. Other SQL beside the
    query of a view is judged in step 7 (`viewStep`): it is 4 unless it changes neither rows nor columns.
@@ -152,7 +153,7 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   checkKinds nodes
   checkMetadata tr.name sources nodes
   let sqls ← nodeSqls nodes
-  pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
+  pure ⟨⟨inv, report, tr, schemasDigest, sources ++ versionsOf declared tr.sources tr.closure, sqls⟩, cs, external⟩
 
 /-- Step 6: round A, and the declared dependencies against the tables the SQL mentions. -/
 def prepared (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) : M (List Mentioned × Dependency.Graph) := do
@@ -183,6 +184,71 @@ def columnFault? (cols : List (String × SqlType)) : Option String :=
   match nameFault? (cols.map (·.1)) with
   | some f => some f
   | none => (cols.find? (!·.2.exists)).map fun c => "the output column " ++ c.1 ++ " has the type " ++ c.2.text ++ ", which BigQuery cannot store"
+
+/-! ## Tables at an earlier point in time (`Tree.Past`) -/
+
+/-- 意味: 名前 `n` のテーブルを読む問い合わせの、ノードの 1 回の実行での数の最大。問い合わせが読むテーブルは、`reads` が答える。 -/
+def readers (reads : Rel → List String) (n : String) (x : GoogleSql.Core.Stage) : Nat :=
+  ((runsOf x).map fun qs => (qs.filter fun q => (reads q).contains n).length).foldl max 0
+
+/-- 意味: 名前 `n` が書かれている問い合わせの数。論理ビューの定義も数える。 -/
+def writtenIn (n : String) (es : GoogleSql.Core.Stages) : Nat := (es.map fun x => readers Rel.tables n x.2).foldl (· + ·) 0
+
+/-- 意味: パイプラインの 1 回の実行で、名前 `n` のテーブルを読む文の数。論理ビューは、それを読む文の中で読む。 -/
+def readIn (n : String) : GoogleSql.Core.Views → GoogleSql.Core.Stages → Nat
+  | _, [] => 0
+  | vs, (m, .view q _) :: es => readIn n ((m, vs.plan q) :: vs) es
+  | vs, (_, x) :: es => readers (fun q => (vs.plan q).tables) n x + readIn n vs es
+
+/-- 意味: 過去の版の名前 `n` が、パイプラインの 1 回の実行の中で、ただ 1 つの時点を指すこと。時点が名前に入っているか、
+書かれているのが 1 つの問い合わせだけで、それを読む文も 1 つだけのとき。 -/
+def oneMoment (es : GoogleSql.Core.Stages) (n : String) : Bool :=
+  n != GoogleSql.Tree.current n ++ String.ofList GoogleSql.Tree.pastMark || (writtenIn n es ≤ 1 && readIn n [] es ≤ 1)
+
+/-- 意味: 過去の版 `n` の宣言が、もとのテーブルと同じ列を、同じ型と順序で持つこと。`SELECT *` は、いまの列の名前で展開されるので、これが要る。 -/
+def versionColumns (tables : List Schema.Table) (n : String) : Bool :=
+  match tables.find? (·.table = n), tables.find? (·.table = GoogleSql.Tree.current n) with
+  | some a, some b => (layout a).names == (layout b).names && (layout a).types == (layout b).types && (layout a).pos == (layout b).pos
+  | _, _ => false
+
+/-- 意味: 過去の版 `n` が、パイプラインの論理ビューの版であること。そのような版を読むと、ビューの問い合わせがその時点の内容で実行され、
+失敗することもあるので、入力テーブルとしては扱えない。 -/
+def versionOfView (es : GoogleSql.Core.Stages) (n : String) : Bool :=
+  es.any fun x => x.1 == GoogleSql.Tree.current n && x.2.isView
+
+/-- 意味: 変換したパイプラインの、過去の版の読み方を断る理由と、そのノード。論理ビューの版であるか、列が違うか、1 つの名前が 2 つ以上の時点を指しうるとき。
+
+`inputs` は入力テーブル、`nodes` はノードの名前と列と処理。 -/
+def pastFault? (inputs : List Schema.Table) (nodes : List (String × List (String × SqlType) × GoogleSql.Core.Stage)) : Option (String × String) :=
+  nodes.findSome? fun x => (pastReads x.2.2).findSome? fun n =>
+    if versionOfView (nodes.map fun y => (y.1, y.2.2)) n then
+      some (x.1, GoogleSql.Tree.current n ++ " is a logical view of the pipeline; reading a view at an earlier point in time (FOR SYSTEM_TIME AS OF) runs its query on earlier rows, " ++
+        "which is not modelled; read the tables of the view at that time, or store its rows in a table")
+    else if !versionColumns (inputs ++ nodes.map fun y => outputTable y.1 y.2.1) n then
+      some (x.1, "the schema declared for " ++ n ++ " has not the same columns, types and order as " ++ GoogleSql.Tree.current n ++
+        "; a table is read at an earlier point in time (FOR SYSTEM_TIME AS OF) only with the columns it has now")
+    else if !oneMoment (nodes.map fun y => (y.1, y.2.2)) n then
+      some (x.1, "more than one statement may read " ++ GoogleSql.Tree.current n ++
+        " at an earlier point in time that is no TIMESTAMP constant, each at another moment; store that version in one table and read this table instead")
+    else none
+
+theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × List (String × SqlType) × GoogleSql.Core.Stage)}
+    (h : pastFault? inputs nodes = none) : ∀ x ∈ nodes, ∀ n ∈ pastReads x.2.2,
+      versionColumns (inputs ++ nodes.map fun y => outputTable y.1 y.2.1) n = true ∧ oneMoment (nodes.map fun y => (y.1, y.2.2)) n = true ∧
+        versionOfView (nodes.map fun y => (y.1, y.2.2)) n = false := by
+  intro x hx n hn
+  simp only [pastFault?, List.findSome?_eq_none_iff] at h
+  have h := h x hx n hn
+  split at h
+  · cases h
+  · rename_i h0
+    split at h
+    · cases h
+    · rename_i h1
+      split at h
+      · cases h
+      · rename_i h2
+        exact ⟨by simpa using h1, by simpa using h2, Bool.eq_false_iff.2 h0⟩
 
 /-! ## One node -/
 
@@ -288,9 +354,9 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
       match understood D x.node.name x.sql m with
       | .error e => .error e
       | .ok (s, cols, q) =>
-        if !q.tables.all ((tables.map (·.table)).contains ·) then
+        if !q.tables.all fun n => (tables.map (·.table)).contains (GoogleSql.Tree.current n) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
+        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, (q.tables.map GoogleSql.Tree.current).eraseDups, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
 /-! ## A node of several statements -/
@@ -430,7 +496,8 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
   | some (_, cols, _) =>
     let plans := conv.flatten.map (·.2)
     let read := plans.flatMap (·.tables)
-    let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d)
+    let past := (read.filter fun n => GoogleSql.Tree.current n != n).map GoogleSql.Tree.current
+    let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, notes.eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
@@ -619,7 +686,8 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
     readingPremises := (Adapter.outsidePremises f.static.report.reading ++
-        GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
+        ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
+          if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else [])) ++
       if p.done.any (fun d => d.raw.kind == .view && !d.source.isView) then [viewReadingPremise] else []
     notAnalysed := f.static.tr.outside }
 
@@ -661,7 +729,8 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
   else match GoogleSql.Tree.Stages.conv (finalDecls f p.done) (p.done.map fun d => (d.raw.name, d.source)) f.static.tr.name with
     | .error r => stopReasons f.static.tr.name r
     | .ok cs =>
-      match cs.findSome? fun x => (outputFault? f x).map (x.name, ·) with
+      match (cs.findSome? fun x => (outputFault? f x).map (x.name, ·)).or
+          (pastFault? f.static.sources (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
         let d := assembled sha i f p cs

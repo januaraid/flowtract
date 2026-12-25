@@ -198,15 +198,6 @@ reading_phrase answersOf (ds : Proto.Descriptors) (rs : List Translate.Response)
 
 
 reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も無い）かどうか" := Translate.queryOnly n
-reading_phrase inputReaders (target : String) (held : List String) (ns : List Adapter.RawNode) :
-    "{ns}のうち、{held}のどれかを読みうる文を送るノードの一覧（対象は{target}）"
-  note "論理ビューを通して読むノードも含む。論理ビュー自身は、対象であるときだけ含む。" := Translate.readersOf target held ns
-reading_phrase sqlReadsNoTable (s : String) : "SQL：{s}に、テーブルを読む文が無いと語だけから分かるかどうか"
-  note "FROM、USING、CLONE、COPY、LIKE、GRAPH、EXECUTE、CALL のどの語も含まず、TABLE は、作るか変えるものを指すと分かる位置にだけあり、そのときは注釈が無いこと。英字の大文字と小文字は区別しない。" := Translate.readsNoTable s
-reading_phrase nodeReadsOnce (n : Adapter.RawNode) : "{n}が、ほかのテーブルを読む文を、1 回の実行で 1 つだけ送るかどうか"
-  note "論理ビューか、更新でないテーブルであること。テーブルの前後に SQL を送るなら、本体の文が 1 つで、クエリに ; が無く、前後の SQL にテーブルを読む文が無いこと。" := Translate.readsOnce n
-reading_phrase inputOneReading (target : String) (ns : List Adapter.RawNode) (t : Schema.Table) :
-    "対象{target}を作るノード{ns}の 1 回の実行で、入力テーブル{t}を読む文が多くとも 1 つであるかどうか" := Translate.oneReading target ns t
 reading_phrase nodePlainView (n : Adapter.RawNode) : "{n}に、更新の宣言も、NULL を許さない列の宣言も無いかどうか" := Translate.plainView n
 reading_phrase nodeOnlyQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) :
     "{n}を作るときに送る文の全体を、{desk}で読み（宣言したテーブル：{tables}、更新された依存先：{moved}）、直した並びに残るのが、{s}だけである"
@@ -243,7 +234,6 @@ reading_names Flowtract.Translate.step_columns : "sha" => "SHA-256の計算", "f
 reading_names Flowtract.Translate.step_contracts : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧"
 reading_names Flowtract.Translate.step_checked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_closure : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
-reading_names Flowtract.Translate.step_metadata_once : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "t" => "情報の入力テーブル", "n" => "一つ目のノード", "m" => "もう一つのノード"
 reading_names Flowtract.Translate.step_converts : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧"
 reading_names Flowtract.Translate.step_names : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_layout : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"

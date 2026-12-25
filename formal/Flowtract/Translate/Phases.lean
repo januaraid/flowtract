@@ -451,6 +451,15 @@ theorem checkWildcards_ok {sources : List Schema.Table} {closure : List String} 
     simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at this
     exact this t ht
 
+/-- 意味: 名前が、閉包のテーブルか、閉包が読む外部入力テーブルの、過去の版の名前であること。ワイルドカードの形の名前と、BigQuery の情報の名前は除く。 -/
+def isVersionOf (sources closure : List String) (n : String) : Bool :=
+  GoogleSql.Tree.current n != n && (sources ++ closure).contains (GoogleSql.Tree.current n) && !(sources ++ closure).contains n &&
+    n.toList.getLast? != some '*' && !Schema.metadataName n
+
+/-- 意味: プロジェクトが宣言した、閉包に関わるテーブルの過去の版。SQL が読むかどうかは問わない。 -/
+def versionsOf (declared : List Schema.Table) (sources closure : List String) : List Schema.Table :=
+  ((declared.map (·.table)).filter (isVersionOf sources closure)).eraseDups.filterMap fun d => declared.find? (·.table = d)
+
 /-- The nodes of the closure as the reading has them, in the order of the closure. -/
 def closureNodes (content : Content) (closure : List String) : M (List RawNode) :=
   closure.mapM fun n =>

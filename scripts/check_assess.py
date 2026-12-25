@@ -344,7 +344,7 @@ def main(argv):
             ("HAVING MAX", f"SELECT ANY_VALUE(id HAVING MAX EXT.f(s)) AS x FROM {wide}", {"function defined by a user"}),
             ("WHERE in an aggregate", f"SELECT SUM(id WHERE EXT.f(s) = 'a') AS x FROM {wide}", {"function defined by a user"}),
             ("lambda", f"SELECT ARRAY_TRANSFORM([1, 2], e -> EXT.f(CAST(e AS STRING))) AS x FROM {wide}", {"function defined by a user"}),
-            ("FOR SYSTEM_TIME", f"SELECT id FROM {wide} FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)", {"construct for_system_time_expr", "function TIMESTAMP_SUB", "function CURRENT_TIMESTAMP"}),
+            ("FOR SYSTEM_TIME", f"SELECT id FROM {wide} FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)", {"construct for_system_time_expr"}),
             ("WITH RECURSIVE", f"WITH RECURSIVE r AS (SELECT id AS n FROM {wide} UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT LOWER('a') AS l FROM r", {"construct recursive_scan", "function LOWER"}),
             ("window frame", f"SELECT SUM(id) OVER (PARTITION BY EXT.f(s) ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS w FROM {wide}", {"function defined by a user"}),
             ("casts", f"SELECT CAST(s AS INT64) AS a, price FROM {wide}", {"construct cast", "type NUMERIC"}),

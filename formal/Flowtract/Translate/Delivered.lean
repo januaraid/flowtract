@@ -230,6 +230,10 @@ def settledViewScope : String :=
 def viewReadingPremise : String :=
   "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run; of an INFORMATION_SCHEMA view or __TABLES__, which only the view reads, it is asked only that all reads inside one evaluation of the view find the same rows. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
+/-- 意味: SQL がテーブルを過去の時点の内容で読むときの、外部で確認する前提の文。 -/
+def versionPremise : String :=
+  "The SQL reads a table as it was at an earlier point in time (FOR SYSTEM_TIME AS OF). In the model such a version is an input table of its own, named after the table with @past, and with the microseconds since 1970-01-01 00:00:00 UTC where the point in time is written as a TIMESTAMP constant with its time zone. The point in time is the one BigQuery computes: in this clause a text without a time zone is a time of America/Los_Angeles, not of UTC. To be confirmed outside: the point in time can be computed, is not NULL, does not lie in the future and lies inside the time travel window of the table; and what is read was a table at that time, not a view, with the columns declared for the version. The model states no relation between the rows of a version and the rows the table holds during the run, and nothing that is assumed of the table is assumed of a version of it. The rows of a version named with @past only are those of the moment at which the one statement of the run that reads it is run."
+
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
@@ -373,6 +377,18 @@ end
 /-- 意味: ノードの出力を、それを読む文の解析のために宣言した表。増分更新のテーブルでは、実行の前の状態の、期待するスキーマでもある。 -/
 def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table :=
   { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2 } }
+
+/-! ## Tables at an earlier point in time (`Tree.Past`) -/
+
+/-- 意味: ノードの 1 回の実行で送りうる、問い合わせの並び。状態で処理の変わるノードでは、作成、更新、全件更新のどれか 1 つが実行される。 -/
+def runsOf : GoogleSql.Core.Stage → List (List Rel)
+  | .table q _ | .view q _ => [[q]]
+  | .script s _ => [s.map (·.2.1)]
+  | .update u => [u.create.map (·.2.1), u.update.map (·.2.1), (u.refresh.getD []).map (·.2.1)]
+
+/-- 意味: ノードの問い合わせに書かれた、過去の版の名前。 -/
+def pastReads (x : GoogleSql.Core.Stage) : List String :=
+  (((runsOf x).flatten.flatMap (·.tables)).filter fun n => GoogleSql.Tree.current n != n).eraseDups
 
 /-! ## The result -/
 

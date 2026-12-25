@@ -771,6 +771,13 @@ formal model. What it rests on and does not establish:
   `Translate.step_metadata_once`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes. **Materialized views** are a third way of execution and are refused by the reading
   (kind `materialized view`).
+* **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
+  Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
+  and is no version of a logical view of the pipeline (`Translate.step_versions`).
+  An outside premise: the moment can be computed and lies inside the time travel window, and what is read was a table then, no view, with these columns
+  (`Translate.versionPremise`). Trusted, from the documentation: that one statement reads a table at one point in time only (BigQuery refuses others), that a text without a time zone is a time of America/Los_Angeles
+  in this clause (a constant whose moment goes into the name has to be written with its zone: `GoogleSql.Tree.read_times`), and that what a table
+  held at a fixed moment that has passed does not change.
 * **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
   function gives only answers its contract permits, including where the contract says that equal arguments give equal results;
   that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.

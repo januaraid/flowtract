@@ -325,6 +325,8 @@ structure Project where
   order : List String
   descriptors : Proto.Descriptors
   schemas : Std.HashMap String Schema.Table
+  /-- The declared tables at an earlier point in time (`GoogleSql.Tree.Past`). -/
+  versions : List Schema.Table
   contracts : List ContractDecl
   nodeMetadata : Std.HashMap String Schema.Table
   graph : Dependency.Graph
@@ -333,6 +335,10 @@ structure Project where
 同じ決め方）。 -/
 def Project.externalsOf (p : Project) (n : RawNode) : List String :=
   n.declaredDeps.eraseDups.filter fun d => Translate.isExternal p.contracts d && (p.look d).isNone && (p.schemas[d]?).isNone
+
+/-- 意味: クエリの変換に見せるテーブル。クエリが読むテーブルと、その過去の版の宣言。解析器には、版を渡さない。 -/
+def Project.visible (p : Project) (tables : List Schema.Table) : List Schema.Table :=
+  tables ++ p.versions.filter fun v => tables.any (·.table = GoogleSql.Tree.current v.table)
 
 /-- 意味: ノードのクエリ（どのクエリかと SQL）。テストのクエリは、テーブルを作らないので含めない。
 Python のモデルのコードは、SQL ではないので含めない。全件
@@ -521,7 +527,7 @@ def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads
   match Translate.understood D node sql m with
   | .ok (_, cols, q) =>
     { part, used, basis := .analysis, reads, converted := true
-      obstacles := if q.tables.all reads.contains then [] else [⟨.matter .toolFailure, some part, .conversion,
+      obstacles := if q.tables.all fun n => reads.contains (GoogleSql.Tree.current n) then [] else [⟨.matter .toolFailure, some part, .conversion,
           "the converted query reads a table the analyzer did not list for the statement"⟩]
       columns := some (Translate.outputTable node cols)
       underContract := Walk.underContract D m }
@@ -656,7 +662,7 @@ def lookBehind (p : Project) (pool : Pool) (node : String) (tables : List Schema
     let giveUp := unanalysed p.contracts part sql reads
       (why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail))
     match answer p pool node id' .analyze with
-    | .ok (some (m, _)) => .done (lookedBehind (Translate.treeDecls tables p.contracts) part sql reads why ds m)
+    | .ok (some (m, _)) => .done (lookedBehind (Translate.treeDecls (p.visible tables) p.contracts) part sql reads why ds m)
     | .error s => lookBehind p pool node tables part sql reads id why fuel ds (Provisional.next ds (unknownScalar? s))
     | .ok none =>
       match Provisional.request tables p.contracts sql ds with
@@ -717,7 +723,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
           | none => .done (unanalysed p.contracts part sql reads why)
           | some path => lookBehind p pool n.name tables part sql reads id why Provisional.attempts []
               (Provisional.next [] (some path))
-        | .ok (some (m, _)) => .done (analysed (Translate.treeDecls tables p.contracts) part n.name sql reads m)
+        | .ok (some (m, _)) => .done (analysed (Translate.treeDecls (p.visible tables) p.contracts) part n.name sql reads m)
         | .ok none =>
           match Translate.ask GoogleSql.Analyzer.settings tables p.contracts sql with
           | .error l => .done (unanalysed p.contracts part sql reads (l.map (ofAskRefusal part)))
@@ -814,7 +820,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
     if tables.length ≠ deps.length then .done (parts ++ unreadStatements n, [skipped])
     else
       let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome
-      let D := tables.foldl (init := Translate.treeDecls tables p.contracts) fun D t =>
+      let D := tables.foldl (init := Translate.treeDecls (p.visible tables) p.contracts) fun D t =>
         if moved.contains t.table then { D with tables := fun x => if x = GoogleSql.Core.after t.table then D.tables t.table else D.tables x } else D
       let responses := scriptAnswers pool n.name
       let names := p.content.nodes.map (·.name) ++ p.content.sources
