@@ -163,11 +163,14 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
 - PowerShell では、`cmd` を通す: `cmd /c "bq show --format=json my-project:raw.orders > orders.json"`、`cmd /c "flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean"`。
   PowerShell には `<` が無く、Windows PowerShell 5.1 の `>` は UTF-16 で書き、パイプは ASCII の外の文字を別の文字に変える（列名が `????` になっても、エラーにならない）。`dataform compile --json` の出力を保存するときも同じである（UTF-16 の成果物は、理由とともに断る〔3〕）。
 - 入力は、1 つのテーブルの JSON（`bq show --format=json` の出力の全体。`tableReference`・`schema`・`type` を持つ）、または、そのようなテーブルの JSON の配列である（複数のテーブルを 1 つの定数にするときは、配列にまとめる）。
+- `INFORMATION_SCHEMA.COLUMNS` の行の JSON の配列も受け付ける。**診断（`flowtract assess --metadata`）のために用意したファイルを、そのまま渡せる**（`docs/assess-guide.md`。読み方は同じ定義である）。2 つの形を 1 つの配列に混ぜてもよいが、同じテーブルを 2 度入れると断る。
+  診断と違い、読めない項目が 1 つでもあれば全体を断る。STRING の照合順序が分からないテーブル（`collation_name` の項目が無いか、STRUCT の中に STRING がある）も、名前を挙げて断る。そのテーブルだけ、`bq show` の形で渡す。
+  行には、テーブルかビューかなどの種別が書かれていない。宣言するのがテーブルであることは、利用者が確かめる。
 - 出力は、`import Flowtract.Schema` で始まり、`def Shop.inputs : List Flowtract.Schema.Table := [...]` を定義するソースである。同じ入力からは、常に同じ文字になる。
   名前空間の中に置くなどの整形は、利用者が行ってよい（値を変えないこと）。
 - 列の一覧だけ（`bq show --schema` の出力）は断る。どのテーブルか、どの種別かが書かれていないためである。列の `description` は宣言に写さない。
 - 定数の名前を `<モジュール>.inputs` にすれば、出力をそのまま、`flowtract init` が書いた `Inputs.lean` と置き換えられる。
-- 受け付けるのは、種別が TABLE のものだけである。ビュー、マテリアライズドビュー、外部テーブル、スナップショット、種別の無いものは断る。
+- `bq show` の形で受け付けるのは、種別が TABLE のものだけである。ビュー、マテリアライズドビュー、外部テーブル、スナップショット、種別の無いものは断る。
 - 取り込み時刻で分割したテーブルには、疑似列 `_PARTITIONTIME`（日ごとの分割なら `_PARTITIONDATE` も）を宣言に加える。疑似列には `pseudo := true` が付き、`SELECT *` には現れない。
   値は NULL もあり得るとする（ストリーミングバッファにある行）。2 つの疑似列の値の関係など、要件の証明に要ることは、前提として書く。
 - **ワイルドカードテーブル**（``FROM `my-project.raw.events_*` ``）は、1 つのテーブルとして宣言する。最も新しいテーブルのメタデータの `tableId` を `events_*` に書き換えて渡すと、

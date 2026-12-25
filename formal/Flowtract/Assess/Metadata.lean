@@ -14,7 +14,10 @@ obtained from BigQuery before, in one of two forms:
   `is_nullable`, `data_type`, `collation_name`: one query lists all tables and views of a dataset.
   Rows that leave the collation of a text open are used, and the tables are named (`Read.collationUnknown`).
 
-Nothing here connects to anything. An entry that cannot be read is no end of the assessment:
+`flowtract import-bq-schema` writes the Lean declarations from the same reading (`declare`); there an entry that
+cannot be read, or a collation that is not known, is a refusal.
+
+Nothing here connects to anything. An entry that cannot be read is no end of an assessment:
 its reason is kept, and the table counts as one without a schema. That the metadata are those
 of the tables the pipeline reads is an outside premise.
 -/
@@ -212,5 +215,35 @@ def ofJson (j : Json) : Read :=
     let part (k : String) : String := (ref.getStr? k).getD "?"
     one r (Schema.ofBigQueryTableJson x)
       (if ref.isObj then part "projectId" ++ "." ++ part "datasetId" ++ "." ++ part "tableId" else "")) r
+
+/-- 意味: メタデータの値から、Lean の宣言にするテーブルの一覧を作る。読み方は、診断の `--metadata` と同じ（`ofJson`）。診断は、読めないものを
+除いて続けるが、宣言は、そのまま検証の前提になるので、読めないものか、照合順序の分からないテーブルが 1 つでもあれば、理由を示して断る。 -/
+def declare (j : Json) : Except String (List Table) :=
+  let r := ofJson j
+  match r.refused, r.collationUnknown with
+  | (t, e) :: _, _ => .error ((if t = "" then "" else t ++ ": ") ++ e)
+  | [], t :: ts => .error ("the rows of INFORMATION_SCHEMA.COLUMNS do not say the collation of every STRING in these tables: " ++
+      ", ".intercalate (t :: ts) ++ " (the member collation_name is missing, or the STRING stands inside a STRUCT, of which that member says nothing); a declaration would say that there is none. Give these tables as the output of `bq show --format=json <project>:<dataset>.<table>` instead of their rows; both forms can stand in one JSON array")
+  | [], [] => .ok r.tables
+
+/-- 題名: 宣言が作られるのは、メタデータに読めないものも照合順序の分からないテーブルも無いときに限り、その宣言は、診断が同じメタデータから読むテーブルと同じである
+
+**One reading of the metadata for the diagnosis and for the declaration**: what `import-bq-schema` declares is what
+`assess --metadata` reads, and nothing is left out of it without a word.
+
+変数:
+* `j` — メタデータの値。例: `INFORMATION_SCHEMA.COLUMNS` の行の一覧
+* `ts` — 作った宣言 -/
+theorem declare_ok (j : Json) (ts : List Table) :
+    declare j = .ok ts ↔ (ofJson j).refused = [] ∧ (ofJson j).collationUnknown = [] ∧ ts = (ofJson j).tables := by
+  unfold declare
+  dsimp only
+  split
+  · rename_i h
+    simp [h]
+  · rename_i h h'
+    simp [h, h']
+  · rename_i h h'
+    simp [h, h', eq_comm]
 
 end Flowtract.Assess.Metadata

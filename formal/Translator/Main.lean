@@ -40,8 +40,9 @@ nothing:
     flowtract-translate --import-bq-schema <Constant>
 
 reads from the standard input the JSON of one table (the output of
-`bq show --format=json`) or a JSON array of such tables, and writes the Lean source of the
-constant (`Flowtract.Schema.ofBigQueryTableJson`, `Flowtract.Schema.render`) to the standard
+`bq show --format=json`), a JSON array of such tables, or the rows of
+`INFORMATION_SCHEMA.COLUMNS` as a JSON array (the forms `assess --metadata` reads), and writes the Lean source of the
+constant (`Flowtract.Assess.Metadata.declare`, `Flowtract.Schema.render`) to the standard
 output. Exit status 0 if the source was written, 3 if the metadata is refused (the reason
 is on the standard error), 2 for wrong arguments.
 
