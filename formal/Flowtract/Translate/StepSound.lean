@@ -612,8 +612,8 @@ theorem Script.Ends.columns {w : Script} {desk : String → Desk} {ns s own t ty
     rw [h5] at h4
     simpa using h4
 
-theorem scripted_done {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex plain fading d cols ex'}
-    (h : scripted sha moved tables x source parts notes ex plain fading = .ok (.done d cols ex')) :
+theorem scripted_done {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex plain fading scopes d cols ex'}
+    (h : scripted sha moved tables x source parts notes ex plain fading scopes = .ok (.done d cols ex')) :
     d.raw = x.node ∧ d.sql = x.sql ∧ d.tables = tables ∧ d.source = source ∧ ∀ t ∈ d.reads, t ∈ tables.map (·.table) := by
   unfold scripted at h
   obtain ⟨a, -, h⟩ := bind_ok h
@@ -704,14 +704,15 @@ theorem viewStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
   obtain ⟨a, h1, h⟩ := bind_ok h
   split at h
   · cases h
-  · split at h
+  · rename_i s _
+    split at h
     · cases h
     · split at h
       · cases h
       · split at h
         · rename_i c
           obtain ⟨_, -, h⟩ := bind_ok h
-          obtain ⟨n1, e1, plain, h⟩ : ∃ n1 e1 plain, scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] n1 e1 plain = .ok (.done d cols ex) := by
+          obtain ⟨n1, e1, plain, h⟩ : ∃ n1 e1 plain, scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] n1 e1 plain [] [s] = .ok (.done d cols ex) := by
             split at h
             · obtain ⟨_, -, h⟩ := bind_ok h
               split at h
@@ -724,8 +725,8 @@ theorem viewStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
           exact .view (snap := false) hq hv hi ⟨texts, c, hc, Script.read_gives h1, rfl⟩
         · cases h
 
-theorem operated_done {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table} {x : Mentioned} {ns outs notes ex fading d cols ex'}
-    (h : operated sha D moved tables x ns outs notes ex fading = .ok (.done d cols ex')) :
+theorem operated_done {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table} {x : Mentioned} {ns outs notes ex fading scopes d cols ex'}
+    (h : operated sha D moved tables x ns outs notes ex fading scopes = .ok (.done d cols ex')) :
     d.raw = x.node ∧ d.sql = x.sql ∧ d.tables = tables ∧ d.source = .script ns outs ∧ ∀ t ∈ d.reads, t ∈ tables.map (·.table) := by
   unfold operated at h
   obtain ⟨a, -, h⟩ := bind_ok h
@@ -1044,7 +1045,7 @@ theorem assembled_reader {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Co
 /-- 補助定理: プログラムが作るテーブルについて外部で確認する文は、渡される変換の前提に、ノードの名前とともに必ず載る。 -/
 theorem assembled_external {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
     (ht : t ∈ externalTexts) (hn : t ∈ e.notes) : (e.raw.name, t) ∈ (assembled sha i f p cs).statementPremises :=
-  List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, by simp [GoogleSql.Tree.toConfirm, externalTexts_apart t ht, externalTexts_shown t ht]⟩, rfl⟩⟩
+  List.mem_append_left _ <| List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, by simp [GoogleSql.Tree.toConfirm, externalTexts_apart t ht, externalTexts_shown t ht]⟩, rfl⟩⟩
 
 /-- 補助定理: 操作の文が分割の期限を設定したテーブルの名前は、渡される変換に必ず残る。 -/
 theorem assembled_fading {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done) (hn : t ∈ e.fading) :
@@ -1054,7 +1055,7 @@ theorem assembled_fading {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Co
 /-- 題名: 読み終えたノードについて記録した、文ごとの前提は、渡される変換の前提に、ノードの名前とともに必ず載る -/
 theorem assembled_passed {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
     (ht : GoogleSql.Tree.toConfirm t = true) (hn : t ∈ e.notes) : (e.raw.name, t) ∈ (assembled sha i f p cs).statementPremises :=
-  List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, ht⟩, rfl⟩⟩
+  List.mem_append_left _ <| List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, ht⟩, rfl⟩⟩
 
 theorem assembled_nodes {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.map (·.name) = p.done.map (·.raw.name)) :
     (assembled sha i f p cs).nodes.map (fun n => (n.name, n.columns, n.stage)) = cs.map (fun x => (x.name, x.cols, x.stage)) ∧

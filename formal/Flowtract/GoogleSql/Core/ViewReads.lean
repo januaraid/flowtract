@@ -379,6 +379,61 @@ private theorem clockViews_marked (p : String → Branch) : ∀ (es : Stages) {v
     | some q => simp only [Option.all_some, Option.map_some, Option.getD_some, Bool.not_not, Rel.placed_uses]
   · rw [clockedOver_eq es .nil]
 
+/-! ## What a full refresh reads, against the creation -/
+
+/-- 意味: 文の並びと、文の条件が読むテーブルの名前。`ms` は、ビューのもとのテーブルの名前。 -/
+def segmentReads (ms : ViewBases) (s : Segment) : List String := s.flatMap fun x => x.2.rel.bases ms ++ x.2.delivery.reads
+
+/-- 意味: ノード `n` の全件更新の文が、名前 `rs` のうち、作成の文と同じものを読むこと。テーブルが前にあってもなくてもである。ほかのノードの文は見ない。`ms` は、
+前のビューのもとのテーブルの名前。 -/
+def refreshReads (rs : List String) (n : String) : ViewBases → Stages → Bool
+  | _, [] => true
+  | ms, (m, .view q _) :: es | ms, (m, .cached q _) :: es => refreshReads rs n ((m, q.bases ms) :: ms) es
+  | ms, (m, .update u) :: es => (m != n || [true, false].all fun b => rs.all fun r =>
+      (segmentReads ms (u.segment ⟨b, true⟩)).contains r == (segmentReads ms u.create).contains r) && refreshReads rs n ms es
+  | ms, (_, .result ..) :: es | ms, (_, .script ..) :: es => refreshReads rs n ms es
+
+private theorem sources_segment (target : String) (ms : ViewBases) (rest : Closure) : ∀ s : Segment,
+    Closure.sources target ms (s.closure ++ rest) = segmentReads ms s ++ Closure.sources target ms rest
+  | [] => rfl
+  | x :: s => (congrArg (x.2.rel.bases ms ++ x.2.delivery.reads ++ ·) (sources_segment target ms rest s)).trans (List.append_assoc ..).symm
+
+/-- 題名: 全件更新の文が、名前のうち作成の文と同じものを読むなら、ほかのテーブルの場合が何であっても、パイプラインの読むものは、その名前については変わらない
+
+変数:
+* `rs` — 名前。例: `raw.orders@mart.log`
+* `n` — 実行の前の内容を持つノード。例: `mart.log`
+* `p`、`q` — `n` の全件更新の場合と、作成の場合。ほかのノードの場合は同じ
+* `target`、`ms` — 対象と、前のビューのもとのテーブルの名前 -/
+theorem refresh_sources {rs : List String} {n target : String} {p q : String → Branch} (hp : (p n).refresh = true) (hq : q n = ⟨false, false⟩)
+    (hpq : ∀ m, m ≠ n → q m = p m) : ∀ (es : Stages) {ms : ViewBases}, refreshReads rs n ms es = true →
+      ∀ r ∈ rs, r ∈ Closure.sources target ms (es.closure p) ↔ r ∈ Closure.sources target ms (es.closure q)
+  | [], _, _, _, _ => .rfl
+  | (m, .view v _) :: es, _, h, r, hr => refresh_sources hp hq hpq es h r hr
+  | (m, .cached v _) :: es, _, h, r, hr => by
+    refine (List.mem_append (s := _ ++ _)).trans (.trans ?_ (List.mem_append (s := _ ++ _)).symm)
+    exact or_congr_right (refresh_sources hp hq hpq es h r hr)
+  | (m, .result v _) :: es, _, h, r, hr => by
+    refine (List.mem_append (s := _ ++ _)).trans (.trans ?_ (List.mem_append (s := _ ++ _)).symm)
+    exact or_congr_right (refresh_sources hp hq hpq es h r hr)
+  | (m, .script s _) :: es, ms, h, r, hr => by
+    rw [closure_cons, closure_cons]
+    show r ∈ Closure.sources target ms (s.closure ++ _) ↔ r ∈ Closure.sources target ms (s.closure ++ _)
+    rw [sources_segment, sources_segment, List.mem_append, List.mem_append]
+    exact or_congr_right (refresh_sources hp hq hpq es h r hr)
+  | (m, .update u) :: es, ms, h, r, hr => by
+    simp only [refreshReads, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, List.all_eq_true, beq_iff_eq] at h
+    rw [closure_cons, closure_cons]
+    show r ∈ Closure.sources target ms ((u.segment (p m)).closure ++ _) ↔ r ∈ Closure.sources target ms ((u.segment (q m)).closure ++ _)
+    rw [sources_segment, sources_segment, List.mem_append, List.mem_append]
+    refine or_congr ?_ (refresh_sources hp hq hpq es h.2 r hr)
+    by_cases hm : m = n
+    · subst hm
+      have h := h.1.resolve_left (fun h => h rfl) (p m).present (by cases (p m).present <;> simp) r hr
+      rw [show (⟨(p m).present, true⟩ : Branch) = p m from hp ▸ rfl] at h
+      rw [hq, show u.segment ⟨false, false⟩ = u.create from rfl, ← List.contains_iff_mem, ← List.contains_iff_mem, h]
+    · rw [hpq m hm]
+
 end Stages
 
 end Flowtract.GoogleSql.Core

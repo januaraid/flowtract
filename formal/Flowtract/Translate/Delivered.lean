@@ -668,6 +668,17 @@ end
 def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table :=
   { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2 } }
 
+/-- 意味: `takenNote` の、元の名前が最初に出た後から、もう一度出るまでの文。 -/
+def takenMiddle : String := " with LIKE, COPY or CLONE, and the new table takes over the settings of "
+
+/-- 意味: `takenNote` の、元の名前が 2 度目に出た後の文。 -/
+def takenEnding : String := ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has " ++
+  "no default rounding mode and no expiration and demands no partition filter."
+
+/-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。 -/
+def takenNote (s : String) : String :=
+  "A script makes a table from " ++ s ++ takenMiddle ++ s ++ takenEnding
+
 /-! ## Tables at an earlier point in time (`Tree.Past`) -/
 
 /-- 意味: ノードの 1 回の実行で送りうる、問い合わせの並び。マテリアライズドビューは、作成と更新のときと、読まれるときに計算される。状態で処理の変わるノードでは、作成、更新、全件更新のどれか 1 つが実行される。 -/
@@ -887,7 +898,8 @@ def refers (vs : List (String × List String)) (q : Rel) : List String := q.tabl
 def viewRefers (d : Delivered) : List (String × List String) :=
   d.nodes.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, refers vs q) :: vs | _ => vs) []
 
-/-- **The inputs that one statement refers to more than once**, a view counted as what it refers to. The version of a table at a fixed moment has one content anyway.
+/-- **The inputs that one statement refers to more than once**, a view counted as what it refers to. The version of a table at a fixed moment has one content anyway. Counted per query: the main query
+of an UPDATE or a MERGE holds the source and every condition and value of the statement, so each reference of the statement stands in it.
 
 意味: 1 つの文が 2 度以上参照する入力の名前。過去の決まった時点の版は除く。 -/
 def repeated (d : Delivered) : List String :=

@@ -204,7 +204,7 @@ def Original.readsB (τ : VarTypes) (n : Nat) : Original → Original → Bool
   | .other (.empty m p q cs), .other (.empty m' p' q' cs') => decide (m = m') && decide (p = p') && decide (q = q') && decide (cs = cs')
   | .other (.drop m q), .other (.drop m' q') => decide (m = m') && decide (q = q')
   | .other (.assert ⟨o, s, false⟩), .other (.assert ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
-  | .other (.query ⟨o, s, false⟩), .other (.query ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
+  | .other (.query false ⟨o, s, false⟩), .other (.query false ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
   | _, _ => false
 
 theorem Original.readsB_sound {n : Nat} {a b : Original} (h : Original.readsB τ n a b = true) : Original.Reads τ a b.command := by
@@ -244,7 +244,7 @@ theorem Original.readsB_sound {n : Nat} {a b : Original} (h : Original.readsB τ
 
 /-- 意味: `Command.Made` の検査。 -/
 def Original.made : Original → Bool
-  | .other (.query _) | .other (.gated _ (.query _)) => true
+  | .other (.query ..) | .other (.gated _ (.query ..)) => true
   | _ => false
 
 theorem Original.made_ok {w : Original} (h : w.made = true) : w.command.Made := by

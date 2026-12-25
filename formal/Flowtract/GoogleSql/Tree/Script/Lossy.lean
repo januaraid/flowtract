@@ -90,7 +90,7 @@ def Command.lossy : Command → Command
   | .create n m p q => .create n m p (q.lossy es)
   | .set ns q => .set ns (q.lossy es)
   | .assert q => .assert (q.lossy es)
-  | .query q => .query (q.lossy es)
+  | .query b q => .query b (q.lossy es)
   | .empty n m p cs => .empty n m p cs
   | .drop n q => .drop n q
   | .gated f c => .gated f c.lossy
@@ -121,17 +121,17 @@ def Command.leaves (n : String) (before : Option Target) : Command → Option Ta
     if m = n then (if mode = .keep && before.isSome then before else some ⟨n, fresh 1 (q.output.map fun c => { c.2 with name := c.1 }), []⟩) else before
   | .empty m mode _ cs => if m = n then (if mode = .keep && before.isSome then before else some ⟨n, fresh 1 cs, []⟩) else before
   | .drop m _ => if m = n then none else before
-  | .set .. | .assert _ | .query _ => before
+  | .set .. | .assert _ | .query .. => before
   | .gated _ c => c.leaves n before
 
 /-- 意味: テーブル `now` が在り、期限 `e` で行が消えうるなら、消えうる行のどれを消してもよい DELETE の文。 -/
 def lossNow (e : Schema.Expiry) (now : Option Target) : List Command := (now.bind fun t => (t.fading e).map t.loseRows).toList
 
 /-- 意味: 文の並びに、期限で行が消えることを書き加えたもの。`es` のテーブルと、期限 `e` のあるテーブル `n` を読む走査は、消えうる行が欠けていてもよいものに
-替え、`n` が在る文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。`now` は、最初の文の前の `n`。 -/
+替え、`n` が在る文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。`now` は、最初の文の前の `n`。1 つの文の中では、行は消えないので、次の文の一部である計算（`Command.isBeside`）の後には挟まない。 -/
 def withLoss (es : List Fading) (e : Schema.Expiry) (n : String) (now : Option Target) : List Command → List Command
   | [] => []
-  | c :: cs => c.lossy ((now.bind (Target.fading e)).toList ++ es) :: (lossNow e (c.leaves n now) ++ withLoss es e n (c.leaves n now) cs)
+  | c :: cs => c.lossy ((now.bind (Target.fading e)).toList ++ es) :: ((if c.isBeside then [] else lossNow e (c.leaves n now)) ++ withLoss es e n (c.leaves n now) cs)
 
 /-! ## What the parts mean -/
 
@@ -158,7 +158,7 @@ theorem withLoss_same (n : String) : ∀ (cs : List Command) (now : Option Targe
   | [], _ => rfl
   | c :: cs, now => by
     have h : (now.bind (Target.fading .never)).toList = [] := by cases now <;> rfl
-    rw [withLoss, h, List.append_nil, c.lossy_nil, lossNow_never, List.nil_append, withLoss_same n cs]
+    rw [withLoss, h, List.append_nil, c.lossy_nil, lossNow_never, ite_self, List.nil_append, withLoss_same n cs]
 
 theorem Lost.tagged {α : Type} {may : α → Prop} {t t' : List α} (h : Lost may t t') :
     ∃ u : List (α × Bool), t = u.map (·.1) ∧ ((u.filter (·.2)).map (·.1)).Perm t' ∧ ∀ p ∈ u, p.2 = false → may p.1 := by

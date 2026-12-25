@@ -28,6 +28,7 @@ inductive NameFault where
   | made (name : String) (names : List String)
   | final (name : String)
   | nowhere (name : String) (names : List String)
+  | unread (name : String) (names : List String)
   deriving DecidableEq, Repr
 
 /-- 意味: 宣言された名前 `n` が、入力 `x` について誤っていれば、その誤り。`declared` は、同じ前提の宣言する名前のすべて、`known` は、入力とその読み取りの名前のすべて。 -/
@@ -74,6 +75,17 @@ theorem declaredFault_none {inputs : List InputNames} {declared : List String} (
       · exact absurd (show ((x.table ++ "@").toList.isPrefixOf n.toList && !(knownNames inputs).contains n) = true by
           rw [Bool.and_eq_true]
           exact ⟨List.isPrefixOf_iff_prefix.2 hp, by simpa using hd⟩) hc
+
+/-- 意味: 前提の宣言する名前 `declared` のうち、`held`（読まれる入力とその読み取り、実行の前の状態）に無い最初のもの。 -/
+def unreadFault? (held declared : List String) : Option NameFault := (declared.find? fun n => !held.contains n).map (.unread · held)
+
+/-- 題名: 前提の宣言する名前に、読まれないテーブルについての誤りが無いのは、どれも、パイプラインに与えられるテーブルの名前であるときに限る
+
+変数:
+* `held` — 読まれる入力とその読み取り、実行の前の状態の名前
+* `declared` — 前提の宣言するテーブルの名前。例: `raw.orders@mart.sales` -/
+theorem unreadFault_none {held declared : List String} : unreadFault? held declared = none ↔ ∀ n ∈ declared, n ∈ held := by
+  simp [unreadFault?]
 
 /-! ## What a statement looks up -/
 
@@ -138,6 +150,7 @@ def NameFault.text : NameFault → String
   | .made n ns => "the statement looks up " ++ n ++ ", which the pipeline makes. A requirement speaks about the inputs and the final table: what holds of a table made on the way is said of the inputs it is made from. The names a statement can look up here: " ++ listed ns
   | .final n => "the statement looks up " ++ n ++ ", which is the target itself, and the target keeps no rows between runs. Speak of its rows as the output"
   | .nowhere n ns => "the statement looks up " ++ n ++ ", which is no declared table and no table the pipeline finds before the run, so a condition on it would say nothing about the pipeline. If it is a table from outside the project, declare its schema. If a node of the project makes it, the SQL of the target does not depend on that node: do not declare it as an input. The names a statement can look up here: " ++ listed ns
+  | .unread n ns => "the assumption is about " ++ n ++ ", which no statement of the pipeline reads and which is no table with rows from before the run. An assumption can only be about what the pipeline is given. If the SQL read this table before, check whether a join was lost; if the name is misspelt, correct it. The names an assumption can be about here: " ++ listed ns
 
 /-! ## Examples -/
 

@@ -188,8 +188,9 @@ External obligations (not established by Lean):
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
-  and the expiration of partitions. A source that is declared with an expiration of partitions is refused. That a statement succeeds, and that
-  a source outside the script has no such limits or default values, no expiry and no expiration that is not declared, is confirmed outside.
+  and the expiration of partitions. A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
+  pipeline makes with one of the others (`Translate.takenFault?`). That a statement succeeds, and that a source outside the pipeline has none of
+  them, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
   table. The names are not part of that theorem. If the closure is not well typed the expected tables are "not available", never a partial
@@ -881,8 +882,12 @@ formal model. What it rests on and does not establish:
   tables of the closure is evaluated once, after the run built them (`Translate.settled`); that it is read so is an outside premise (`Translate.viewReadingPremise`). An external input may have another content for every
   statement and for the reader of a view (`Translate.Delivered.Separate.covers`). Inside one statement it has one: where the statement refers to it more than once, this is an outside premise (`Translate.inputsUnchangedText`). That a statement finds one content
   of a table BigQuery stores is taken from its documentation (read 2026-12-26): the guide for migrating from Teradata, section on consistency guarantees and transaction isolation, says that a query
-  reads the data committed before it starts, and the blog post "DML without limits, now in BigQuery" that one snapshot time is determined for the tables of a query when its job starts.
-  The reference pages on queries and on DML do not say it; the page on transactions says it of a transaction. None of the pages found speaks of external tables, of the tables behind a
+  reads the data committed before it starts, and extends the same consistency to each mutation and to the rows of one DML statement; the blog post "DML without limits, now in BigQuery" that one snapshot time is determined for the tables of a query when its job starts.
+  The reference pages on queries and on DML do not say it. The guide on data manipulation language says (section on limitations) that every DML statement starts an implicit transaction, and
+  the page on transactions names snapshot isolation in its introduction; that a DML statement therefore reads one snapshot is an inference from the two. No page found speaks of a MERGE with
+  subqueries. So that all parts of one DML statement read one content is trusted, not established. A statement that changes rows can be several queries of the model (the values computed for rows it drops, the rows a MERGE leaves alone);
+  all of them find one content (`Translate.Delivered.History`, field `one`), because they are parts of one statement: the names of the queries say so (`GoogleSql.Tree.nodes_together`,
+  `GoogleSql.Tree.item_closed`). None of the pages found speaks of external tables, of the tables behind a
   wildcard, of a logical view outside the pipeline, or of whether two references of one statement find the same rows of a table into which rows are being streamed. Metadata of BigQuery
   (`Schema.metadataName`) changes with the run: it is accepted only where one statement reads it (`Translate.checkMetadata`,
   `Translate.step_metadata_once`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its

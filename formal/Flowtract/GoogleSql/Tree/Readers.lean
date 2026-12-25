@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Core.Groups
 import Flowtract.GoogleSql.Tree.Reads
+import Flowtract.GoogleSql.Tree.Script.Nodes
 
 /-!
 # Flowtract.GoogleSql.Tree.Readers — which name a statement of a pipeline has for a reading
@@ -101,8 +102,11 @@ def Stages.viewNames (es : Stages) : List String := (es.filter (·.2.query?.isSo
 /-- 意味: ビューのほかの、パイプラインの使う名前。 -/
 def Stages.tabNames (es : Stages) : List String := es.names.filter (!es.viewNames.contains ·)
 
-/-- 意味: 2 つの文が、同じ 1 回の実行にあってよいこと。 -/
-def Reader.together (r r' : Reader) : Bool := r.stage != r'.stage || (r.branch == r'.branch && r.stmt != r'.stmt)
+/-- 意味: 2 つの問い合わせが、同じ 1 回の実行にあってよい、違う SQL の文のものであること。 -/
+def Reader.together (r r' : Reader) : Bool := r.stage != r'.stage || (r.branch == r'.branch && statementOf r.stmt != statementOf r'.stmt)
+
+/-- 意味: 2 つの問い合わせが、1 つの SQL の文のものであること。1 つの文は、1 つの時点の内容を読む。 -/
+def Reader.joined (r r' : Reader) : Bool := r.stage == r'.stage && r.branch == r'.branch && statementOf r.stmt == statementOf r'.stmt
 
 /-- 意味: 文 `r` の読むビュー `k` の問い合わせ `s` について、確かめること。読むものは文の読むもので、`k` のほか。`r` がビューを新しい名前で読むなら、その名前の写しは `r` の名前に書き直したもので、
 もとの名前で読むなら、書き直すものが無い。 -/
@@ -122,7 +126,8 @@ def Readers.viewOk (rs : Readers) (r : Reader) (k : String) (s : Stmt) : Bool :=
 4. 新しい名前は、もとの名前を 1 つに決める。
 5. ビューの写しは、それを読む文の名前に書き直したものである。
 6. 1 回の実行にある 2 つの文は、文ごとに内容が違いうるものを、同じ名前で読まない。
-7. どれかの文が別の名前で読むものを、もとの名前で読む文は無い。だから、もとの名前は、どの読み取りの名前でもない。 -/
+7. どれかの文が別の名前で読むものを、もとの名前で読む文は無い。だから、もとの名前は、どの読み取りの名前でもない。
+8. 1 つの SQL の文がいくつかの問い合わせになっていれば、どれも、同じものを同じ名前で読む。 -/
 def Readers.ok (rs : Readers) (outside : String → Bool) (es : Stages) : Bool :=
   let tabs := es.tabNames
   let all := es.names
@@ -136,7 +141,8 @@ def Readers.ok (rs : Readers) (outside : String → Bool) (es : Stages) : Bool :
   (added.all fun a => added.all fun b => a.2 != b.2 || a.1 == b.1) &&
   (es.all fun e => e.2.query?.all fun s => rs.all fun r => !r.reach.contains e.1 || rs.viewOk r e.1 s) &&
   (rs.all fun r => rs.all fun r' => !r.together r' || r.reach.all fun m => !r'.reach.contains m || r.name m != r'.name m || (!outside m && r.name m == m)) &&
-  rs.all fun r => olds.all fun m => !r.reach.contains m || r.name m != m
+  (rs.all fun r => olds.all fun m => !r.reach.contains m || r.name m != m) &&
+  rs.all fun r => rs.all fun r' => !r.joined r' || r.reach.all fun m => !r'.reach.contains m || r.name m == r'.name m
 
 /-- 意味: 場合 `p` に、文 `k` の読むもの。 -/
 def Stages.readerIn (es : Stages) (rs : Readers) (p : String → Branch) (k : String) : Option Reader :=
@@ -147,6 +153,10 @@ def Stages.nameIn (es : Stages) (rs : Readers) (p : String → Branch) (k m : St
 
 /-- 意味: 場合 `p` に、文 `k` が、ビューを通してでも、`m` を読むこと。 -/
 def Stages.readsIn (es : Stages) (rs : Readers) (p : String → Branch) (k m : String) : Bool := (es.readerIn rs p k).any (·.reach.contains m)
+
+/-- 意味: 場合 `p` に実行する問い合わせ `k` と `k'` が、1 つの SQL の文のものであること。落とす行の上の計算は、行を変える文と 1 つの文である（`Script.numbers`）。 -/
+def Stages.sameStatement (es : Stages) (p : String → Branch) (k k' : String) : Prop :=
+  ∃ e ∈ es, (∃ x ∈ e.2.nodes e.1 (p e.1), x.isView = false ∧ x.name = k) ∧ (∃ y ∈ e.2.nodes e.1 (p e.1), y.isView = false ∧ y.name = k') ∧ statementOf k = statementOf k'
 
 /-- 意味: 場合 `p` に実行する文の名前。 -/
 def Stages.runs (es : Stages) (p : String → Branch) (k : String) : Prop := ∃ x ∈ es.nodes p, x.isView = false ∧ x.name = k
@@ -168,13 +178,15 @@ structure Good (rs : Readers) (outside : String → Bool) (es : Stages) : Prop w
   view : ∀ e ∈ es, ∀ s, e.2.query? = some s → ∀ r ∈ rs, e.1 ∈ r.reach → rs.viewOk r e.1 s = true
   apart : ∀ r ∈ rs, ∀ r' ∈ rs, r.together r' = true → ∀ m ∈ r.reach, m ∈ r'.reach → r.name m = r'.name m → outside m = false ∧ r.name m = m
   plain : ∀ r ∈ rs, ∀ a ∈ rs.added, a.1 ∈ r.reach → r.name a.1 ≠ a.1
+  joined : ∀ r ∈ rs, ∀ r' ∈ rs, r.joined r' = true → ∀ m ∈ r.reach, m ∈ r'.reach → r.name m = r'.name m
 
 theorem ok_good (h : rs.ok outside es = true) : rs.Good outside es := by
   simp only [ok, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.not_eq_true', Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq,
     List.contains_eq_mem, decide_eq_false_iff_not, Option.any_eq_true, Option.all_eq_true, List.any_eq_false] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h1'⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h1'⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
   refine ⟨h1, h1', h2, fun e he b hb x hx => ?_, fun r hr => ?_, fun a ha b hb e => (h5 a ha b hb).resolve_left (· e), fun e he s hs r hr hm => ?_, fun r hr r' hr' ht m hm hm' e => ?_,
-    fun r hr a ha hm => (h8 r hr _ (List.mem_eraseDups.2 (List.mem_map_of_mem ha))).resolve_left (· hm)⟩
+    fun r hr a ha hm => (h8 r hr _ (List.mem_eraseDups.2 (List.mem_map_of_mem ha))).resolve_left (· hm),
+    fun r hr r' hr' hj m hm hm' => (((h9 r hr r' hr').resolve_left fun h => by rw [hj] at h; cases h) m hm).resolve_left (· hm')⟩
   · obtain ⟨⟨a, b⟩, r, c, d, g⟩ := h3 e he b hb x hx
     exact ⟨a, b, r, c, by simpa [Function.comp_def] using d, g⟩
   · obtain ⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩ := h4 r hr
@@ -525,12 +537,48 @@ theorem Good.split_same {T : String → Tables} {T' : Tables} {M : String → Me
   rw [hg.split_nodes p]
   exact Pipeline.split_same (hg.toNames p hT) (fun _ hx => hg.fine p hx) ht r
 
+omit hg in
+theorem same_runs {k k' : String} (h : es.sameStatement p k k') : es.runs p k ∧ es.runs p k' := by
+  obtain ⟨e, he, ⟨x, hx, h1, h2⟩, ⟨y, hy, h3, h4⟩, -⟩ := h
+  exact ⟨⟨x, List.mem_flatMap.2 ⟨e, he, hx⟩, h1, h2⟩, ⟨y, List.mem_flatMap.2 ⟨e, he, hy⟩, h3, h4⟩⟩
+
+omit hg in
+theorem same_symm {k k' : String} (h : es.sameStatement p k k') : es.sameStatement p k' k :=
+  let ⟨e, he, h1, h2, h3⟩ := h; ⟨e, he, h2, h1, h3.symm⟩
+
+theorem Good.same_trans {k k' k'' : String} (h : es.sameStatement p k k') (h' : es.sameStatement p k' k'') : es.sameStatement p k k'' := by
+  obtain ⟨e, he, h1, ⟨y, hy, -, rfl⟩, h2⟩ := h
+  obtain ⟨e', he', ⟨z, hz, -, h4⟩, h5, h3⟩ := h'
+  cases Stages.apart_names hg.nodup he he' (Stage.nodes_names hy) (h4 ▸ Stage.nodes_names hz)
+  exact ⟨e, he, h1, h5, h2.trans h3⟩
+
+omit hg in
+theorem same_refl {k : String} (h : es.runs p k) : es.sameStatement p k k := by
+  obtain ⟨x, hx, h1, h2⟩ := h
+  obtain ⟨e, he, hx⟩ := List.mem_flatMap.1 hx
+  exact ⟨e, he, ⟨x, hx, h1, h2⟩, ⟨x, hx, h1, h2⟩, rfl⟩
+
+/-- 題名: 1 つの SQL の文がいくつかの問い合わせになっていても、どれも、同じものを同じ名前で読む -/
+theorem Good.same_name {k k' m : String} (h : es.sameStatement p k k') (hm : es.readsIn rs p k m = true) (hm' : es.readsIn rs p k' m = true) :
+    es.nameIn rs p k m = es.nameIn rs p k' m := by
+  obtain ⟨a, ha, h1, s1, x, hx, t1, b1⟩ := hg.runs p (same_runs p h).1
+  obtain ⟨b, hb, h2, s2, y, hy, t2, b2⟩ := hg.runs p (same_runs p h).2
+  obtain ⟨e, he, ⟨u, hu, hv, eu⟩, ⟨w, hw, hv', ew⟩, hs⟩ := h
+  have r1 := eu ▸ hg.readerIn p he hu hv
+  have r2 := ew ▸ hg.readerIn p he hw hv'
+  rw [h1] at r1; rw [h2] at r2
+  have f1 := List.find?_some r1.symm
+  have f2 := List.find?_some r2.symm
+  simp only [Bool.and_eq_true, beq_iff_eq] at f1 f2
+  rw [nameIn_of h1, nameIn_of h2]
+  exact hg.joined a ha b hb (by simp [Reader.joined, f1.1.1, f1.1.2, f2.1.1, f2.1.2, s1, s2, hs]) m ((readsIn_of h1).1 hm) ((readsIn_of h2).1 hm')
+
 /-- 題名: 名前を付けた読み取りは、入力のどんな変わり方も表せる
 
 `H n m` は、文 `n` の見つける、名前 `m` の内容。`outside` でない名前（実行の前の状態など）の内容だけは、どの文にも同じとする。そのとき、読み取りの名前ごとに
-その文の見つける内容を持つ 1 つの割り当てがある。どの文の読み取りでもない名前には、好きな内容 `d` を持たせられる。 -/
+その文の見つける内容を持つ 1 つの割り当てがある。1 つの SQL の文から来る問い合わせどうしは、同じ内容を見つけるものとする（`hS`）。どの文の読み取りでもない名前には、好きな内容 `d` を持たせられる。 -/
 theorem Good.every_history {α : Type} (H : String → String → α) (d : String → α)
-    (hH : ∀ n n', es.runs p n → es.runs p n' → ∀ m, outside m = false → H n m = H n' m) :
+    (hH : ∀ n n', es.runs p n → es.runs p n' → ∀ m, outside m = false → H n m = H n' m) (hS : ∀ n n', es.sameStatement p n n' → H n = H n') :
     ∃ F : String → α, (∀ n, es.runs p n → ∀ m, es.readsIn rs p n m = true → F (es.nameIn rs p n m) = H n m) ∧
       ∀ y, (∀ n, es.runs p n → ∀ m, es.readsIn rs p n m = true → es.nameIn rs p n m ≠ y) → F y = d y := by
   classical
@@ -547,13 +595,26 @@ theorem Good.every_history {α : Type} (H : String → String → α) (d : Strin
     have hma := (readsIn_of h1).1 hm
     have hmb := (readsIn_of h2).1 hm'
     cases hg.name_eq hb ha hmb hma e
-    by_cases hnn : n = n'
-    · subst hnn; rfl
+    by_cases hnn : es.sameStatement p n n'
+    · rw [hS n n' hnn]
     · have ht : a.together b = true := by
         unfold Reader.together
         by_cases hs : a.stage = b.stage
         · have : a.branch = b.branch := by rw [b1, b2, unique_of_nodup hg.keys hx hy (t1.symm.trans (hs.trans t2))]
-          simp [this, s1, s2, hnn]
+          have hd : statementOf n ≠ statementOf n' := by
+            intro hd
+            cases unique_of_nodup hg.keys hx hy (t1.symm.trans (hs.trans t2))
+            obtain ⟨u, hu, hv, eu⟩ := hn
+            obtain ⟨w, hw, hv', ew⟩ := hn'
+            obtain ⟨e1, he1, hu⟩ := List.mem_flatMap.1 hu
+            obtain ⟨e2, he2, hw⟩ := List.mem_flatMap.1 hw
+            have k1 := List.find?_some ((eu ▸ hg.readerIn p he1 hu hv).symm.trans h1)
+            have k2 := List.find?_some ((ew ▸ hg.readerIn p he2 hw hv').symm.trans h2)
+            simp only [Bool.and_eq_true, beq_iff_eq] at k1 k2
+            cases unique_of_nodup hg.keys he1 hx (k1.1.1.symm.trans t1)
+            cases unique_of_nodup hg.keys he2 hx (k2.1.1.symm.trans t2)
+            exact hnn ⟨_, hx, ⟨u, hu, hv, eu⟩, ⟨w, hw, hv', ew⟩, hd⟩
+          simp [this, s1, s2, hd]
         · simp [hs]
       exact (hH n n' hn hn' m (hg.apart a ha b hb ht m hma hmb e.symm).1).symm
   · refine dite_eq_right ?_
@@ -1012,13 +1073,36 @@ theorem Readers.Good.result_same {outside : String → Bool} {target : String} (
       simp only [Nodes.evAt_const]
     rw [Split.endsAt_iff, e1, left, ← e3, ← Split.endsAt_iff, mid, e4, const, ← right, ← e2', ← const]
 
-/-- One database is always a history of the inputs: every statement finds what its readings have there. -/
+/-- One database is always a history of the inputs: every statement finds what its readings have there, and all queries of one statement find the same. -/
 theorem Readers.Good.back {outside : String → Bool} {target : String} (hg : rs.Good outside (es.withReader target)) (hs : es.settled rs target = true) (p : String → Branch)
     {α : Type} (F : String → α) :
-    ∃ H : String → String → α, (∀ k m, (es.withReader target).runs p k → H (finder target k) m = F ((es.withReader target).nameIn rs p k m)) ∧
-      ∀ k m, H k m = F m ∨ ∃ a ∈ rs.added, a.1 = m ∧ H k m = F a.2 := by
-  have cases : ∀ (es : Stages) k m, F (es.nameIn rs p k m) = F m ∨ ∃ a ∈ rs.added, a.1 = m ∧ F (es.nameIn rs p k m) = F a.2 := fun es k m =>
-    (Readers.nameIn_cases p k m).imp (congrArg F) fun h => ⟨_, h, rfl, rfl⟩
+    ∃ H : String → String → α, (∀ k m, (es.withReader target).runs p k → (es.withReader target).readsIn rs p k m = true →
+        H (finder target k) m = F ((es.withReader target).nameIn rs p k m)) ∧
+      (∀ k m, H k m = F m ∨ ∃ a ∈ rs.added, a.1 = m ∧ H k m = F a.2) ∧ ∀ k k', es.sameStatement p k k' → H k = H k' := by
+  classical
+  -- what the statement of `k` finds: what any of its queries reads
+  let G : Stages → String → String → α := fun es k m =>
+    if h : ∃ k', es.sameStatement p k k' ∧ es.readsIn rs p k' m = true then F (es.nameIn rs p h.choose m) else F m
+  have cases : ∀ (es : Stages) k m, G es k m = F m ∨ ∃ a ∈ rs.added, a.1 = m ∧ G es k m = F a.2 := fun es k m => by
+    dsimp only [G]
+    split
+    · exact (Readers.nameIn_cases p _ m).imp (congrArg F) fun h => ⟨_, h, rfl, rfl⟩
+    · exact .inl rfl
+  have finds : ∀ {es : Stages}, rs.Good outside es → ∀ {k m}, es.runs p k → es.readsIn rs p k m = true → G es k m = F (es.nameIn rs p k m) := by
+    intro es hg k m hk hm
+    have h : ∃ k', es.sameStatement p k k' ∧ es.readsIn rs p k' m = true := ⟨k, same_refl p hk, hm⟩
+    refine (dite_eq_left h).trans (congrArg F ?_)
+    exact (hg.same_name p h.choose_spec.1 hm h.choose_spec.2).symm
+  have one : ∀ {es : Stages}, rs.Good outside es → ∀ {k k'}, es.sameStatement p k k' → G es k = G es k' := by
+    intro es hg k k' hk
+    funext m
+    by_cases h : ∃ k1, es.sameStatement p k k1 ∧ es.readsIn rs p k1 m = true
+    · have h' : ∃ k1, es.sameStatement p k' k1 ∧ es.readsIn rs p k1 m = true :=
+        ⟨h.choose, hg.same_trans p (same_symm p hk) h.choose_spec.1, h.choose_spec.2⟩
+      refine (dite_eq_left h).trans (.trans (congrArg F ?_) (show G es k' m = _ from dite_eq_left h').symm)
+      exact hg.same_name p (hg.same_trans p (same_symm p h.choose_spec.1) (hg.same_trans p hk h'.choose_spec.1)) h.choose_spec.2 h'.choose_spec.2
+    · have h' : ¬∃ k1, es.sameStatement p k' k1 ∧ es.readsIn rs p k1 m = true := fun ⟨k1, a, b⟩ => h ⟨k1, hg.same_trans p hk a, b⟩
+      exact (dite_eq_right h).trans (show G es k' m = _ from dite_eq_right h').symm
   unfold Stages.settled at hs
   cases hv : es.viewed? target with
   | none =>
@@ -1026,21 +1110,20 @@ theorem Readers.Good.back {outside : String → Bool} {target : String} (hg : rs
     have he : es.withReader target = es := by unfold Stages.withReader; rw [hv]
     rw [he] at hg ⊢
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at hs
-    refine ⟨fun k m => F (es.nameIn rs p k m), fun k m hk => ?_, cases es⟩
+    refine ⟨G es, fun k m hk hm => ?_, cases es, fun _ _ h => one hg h⟩
     have : k ≠ readerName := by
       rintro rfl
       obtain ⟨x, hx, -, e⟩ := hk
       obtain ⟨y, hy, hx⟩ := List.mem_flatMap.1 hx
       exact hs.2 (List.mem_flatMap.2 ⟨y, hy, e ▸ Stage.nodes_names hx⟩)
     rw [finder, ite_eq_right this]
+    exact finds hg hk hm
   | some s =>
     rw [hv] at hs
     have he : es.withReader target = es ++ [(readerName, Stage.single false s.read)] := by unfold Stages.withReader; rw [hv]
     rw [he] at hg ⊢
-    refine ⟨fun k m => F ((es ++ [(readerName, Stage.single false s.read)]).nameIn rs p (if k = target then readerName else k) m), fun k m hk => ?_, fun k m => cases _ _ m⟩
-    by_cases h : k = readerName
-    · subst h; dsimp only [finder]; simp only [↓reduceIte]
-    · have hne : k ≠ target := by
+    have ne : ∀ {k}, (es ++ [(readerName, Stage.single false s.read)]).runs p k → k ≠ target := by
+        intro k hk
         rintro rfl
         obtain ⟨x, hx, hv', rfl⟩ := hk
         obtain ⟨e, hee, hx⟩ := List.mem_flatMap.1 hx
@@ -1059,8 +1142,17 @@ theorem Readers.Good.back {outside : String → Bool} {target : String} (hg : rs
             · cases hv
         have h2 := (List.mem_filter.1 ht).2
         simp [this] at h2
-      have e : finder target k = k := by unfold finder; exact ite_eq_right h
-      rw [e]; dsimp only; rw [ite_eq_right hne]
+    refine ⟨fun k m => G (es ++ [(readerName, Stage.single false s.read)]) (if k = target then readerName else k) m, fun k m hk hm => ?_, fun k m => cases _ _ m, fun k k' h => ?_⟩
+    · refine .trans ?_ (finds hg hk hm)
+      by_cases h : k = readerName
+      · subst h; dsimp only [finder]; simp only [↓reduceIte]
+      · have e : finder target k = k := by unfold finder; exact ite_eq_right h
+        rw [e]; dsimp only; rw [ite_eq_right (ne hk)]
+    · obtain ⟨e, he, h⟩ := h
+      have h : (es ++ [(readerName, Stage.single false s.read)]).sameStatement p k k' := ⟨e, List.mem_append_left _ he, h⟩
+      dsimp only
+      rw [ite_eq_right (ne (same_runs p h).1), ite_eq_right (ne (same_runs p h).2)]
+      exact one hg h
 
 end
 

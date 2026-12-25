@@ -342,7 +342,7 @@ inductive Original.Reads (τ : VarTypes) : Original → Command → Prop
   | empty {n m p cs} : Original.Reads τ (.other (.empty n m p cs)) (.empty n m p cs)
   | drop {n quiet} : Original.Reads τ (.other (.drop n quiet)) (.drop n quiet)
   | assert {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.assert ⟨out, s, false⟩)) (.assert ⟨out, s', false⟩)
-  | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query ⟨out, s, false⟩)) (.query ⟨out, s', false⟩)
+  | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query false ⟨out, s, false⟩)) (.query false ⟨out, s', false⟩)
 
 /-- 意味: 文 `w` の後に変数 `τ'` が見えるとき、どれも、`w` が値を入れたものか、前から見えて、`w` が書きも消しもしないものであること。 -/
 def Original.Leaves (τ : VarTypes) (w : Original) (τ' : VarTypes) : Prop := ∀ n t, τ' n = some t → match w with
@@ -351,8 +351,8 @@ def Original.Leaves (τ : VarTypes) (w : Original) (τ' : VarTypes) : Prop := �
 
 /-- 意味: 結果を誰も読まない問い合わせであること。条件が付いていてもよい。 -/
 inductive Command.Made : Command → Prop
-  | query {q} : Command.Made (.query q)
-  | gated {f q} : Command.Made (.gated f (.query q))
+  | query {b q} : Command.Made (.query b q)
+  | gated {f b q} : Command.Made (.gated f (.query b q))
 
 /-- A query that nobody reads changes nothing. -/
 theorem Command.Made.stays {c : Command} (hc : c.Made) {M : Meaning} {E T} {st st' : State} (h : Step.Ev M E T st c (.ok st')) : st' = st := by

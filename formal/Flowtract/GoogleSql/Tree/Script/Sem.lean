@@ -272,12 +272,12 @@ inductive Command.Ev (T : Tables) : Command → Except Err (List (List (List Val
   /-- FALSE and NULL. -/
   | assertFails {q v} : Stmt.Ev M T q (.ok [[v]]) → v ≠ some (.bool true) → Command.Ev T (.assert q) (.error .argument)
   | assertErr {q e} : Stmt.Ev M T q (.error e) → Command.Ev T (.assert q) (.error e)
-  | query {q rows} : Put q.types (Stmt.Ev M T q) (.ok rows) → Command.Ev T (.query q) (.ok [])
-  | queryErr {q e} : Put q.types (Stmt.Ev M T q) (.error e) → Command.Ev T (.query q) (.error e)
+  | query {b q rows} : Put q.types (Stmt.Ev M T q) (.ok rows) → Command.Ev T (.query b q) (.ok [])
+  | queryErr {b q e} : Put q.types (Stmt.Ev M T q) (.error e) → Command.Ev T (.query b q) (.error e)
   | taken {f c l res} : T f (.ok l) → Opened l → Command.Ev T c res → Command.Ev T (.gated f c) res
   | passed {f t d l rows} : T f (.ok l) → ¬ Opened l → Put t.types (Stmt.Ev M T t.all) (.ok rows) → Command.Ev T (.gated f (.dml t d)) (.ok [rows])
   | passedErr {f t d l e} : T f (.ok l) → ¬ Opened l → Put t.types (Stmt.Ev M T t.all) (.error e) → Command.Ev T (.gated f (.dml t d)) (.error e)
-  | skipped {f q l} : T f (.ok l) → ¬ Opened l → Command.Ev T (.gated f (.query q)) (.ok [])
+  | skipped {f b q l} : T f (.ok l) → ¬ Opened l → Command.Ev T (.gated f (.query b q)) (.ok [])
   | flagErr {f c e} : T f (.error e) → Command.Ev T (.gated f c) (.error e)
 
 /-- 意味: CREATE TABLE がテーブルを作りうること。OR REPLACE か、テーブルが無いとき。そのほかの、内容を書く文は、いつも行う。 -/

@@ -70,7 +70,7 @@ theorem Command.ev_rename (hT : SameTables p σ T T') (hb : ∀ n, p n = true �
     constructor <;> intro h1 <;> cases h1 with
     | set h1 => first | exact .set (h.1 h1) | exact .set (h.2 h1)
     | setErr h1 => first | exact .setErr (h.1 h1) | exact .setErr (h.2 h1)
-  | query q =>
+  | query _ q =>
     have h := fun {r} => put (ts := q.types) (r := r) (hq hc)
     constructor <;> intro h1 <;> cases h1 with
     | query h1 => first | exact .query (h.1 h1) | exact .query (h.2 h1)
@@ -621,7 +621,7 @@ theorem script_nodes (hP : ∀ n, Helpers (M n)) {helpers : List String} {target
     simp only [bind, Except.bind, noScript, refuse] at h
     repeat' split at h
     all_goals first | (cases h; done) | skip
-    rename_i h1 _ v h2 h3 h4
+    rename_i h1 _ v h2 h3 h4 _
     cases h
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem, bne_iff_ne, List.isEmpty_iff] at h1
     exact ⟨_, h2, h1.1.1.1, h1.1.1.2, h1.1.2, h1.2, Classical.not_not.1 h3, h4⟩
@@ -692,7 +692,11 @@ theorem script_tables (hP : ∀ n, Helpers (M n)) {others : List (String × Stri
     · rename_i h1
       simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem,
         Option.isNone_iff_eq_none, List.isEmpty_iff] at h1
-      exact ⟨h, h1.1.1.1.1, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2⟩
+      split at h
+      · cases h
+      rename_i v h2
+      split at h <;> cases h
+      exact ⟨h2, h1.1.1.1.1, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2⟩
   obtain ⟨h1, h2, h3, h4, hm, h5⟩ := hspec
   have hk : Keeps T its start start [] its :=
     ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
