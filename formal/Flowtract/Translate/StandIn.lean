@@ -113,6 +113,9 @@ def standIn (c : ContractDecl) (deps : List String) (n : String) : Except String
     else fault "the name of the table or of a declared dependency is not of the form project.dataset.table with letters, digits and _"
   | _ => fault "the program that makes a table takes the rows of the dependencies as one table: write the form table"
 
+/-- 意味: プログラムが作るテーブルに契約が無いことの、断る理由の名前。診断（`Flowtract.Assess`）は、この名前で、契約を書けばよい場合を見分ける。 -/
+def programFeature : String := "program without an external contract"
+
 /-- 意味: ノードについて解析する SQL。コンパイル済み SQL。SQL が無く、プログラムがテーブルを作るなら、契約から書いた問い合わせ（`standIn`）。
 契約が無いとき、依存先が契約の相手の関数かモデルであるときは断る。 -/
 def queryOf (cs : List ContractDecl) (n : RawNode) : M String :=
@@ -125,7 +128,7 @@ def queryOf (cs : List ContractDecl) (n : RawNode) : M String :=
     if queryOnly n = true ∧ n.kind = .table then
       match cs.find? fun c => c.callee = nodeCallee n.name with
       | none =>
-        stopUnsupported n.name "program without an external contract"
+        stopUnsupported n.name programFeature
           ("a program makes this table, not a query. Flowtract does not read the program; declare an external contract of the form table with the callee node:" ++
             n.name ++ " that says what the rows of the table are")
       | some c =>

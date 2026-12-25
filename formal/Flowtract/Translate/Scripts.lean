@@ -65,9 +65,13 @@ def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
   encodeRequest t.ds (parseId t.node t.path j) .parseScript (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings text)
 
-/-- 意味: 文 1 つの解析の要求。スクリプトがそれまでに作ったテーブルは、同じ名前の依存先のテーブルに代わる。 -/
+/-- 意味: 文 1 つの解析の要求。スクリプトがそれまでに作ったテーブルは、同じ名前の依存先のテーブルに代わる。見えるテーブルどうしか、スクリプトが
+作った関数どうしに、大文字と小文字だけが違う名前があれば、解析器が区別できないので断る。 -/
 def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Script.Item) : M Request :=
-  match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) (t.tables.filter fun x => (s.table? x.table).isNone) t.contracts it.sql with
+  match (GoogleSql.Tree.firstOnlyCase? (s.tables.map (·.name) ++ t.tables.map (·.table) ++
+      (contractEntries t.contracts it.sql).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? (s.funs.map (·.name))) with
+  | some (a, b) => stopAsk t.node [.confused a b]
+  | none => match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) (t.tables.filter fun x => (s.table? x.table).isNone) t.contracts it.sql with
   | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze ((s.hiding it.hides).extend m)
   | .error l => stopAsk t.node l
 
@@ -192,5 +196,34 @@ theorem Desk.jobs_ok {t : Desk} : ∀ {texts : List String} {j : Nat} {s : Scope
           · cases h
           · cases h
             exact .cons h1 (answered_of h2) h3 (Desk.items_ok h4).2 (Desk.jobs_ok h5)
+
+/-- 意味: 解析器の答え `m` が文 `sql` について挙げるどのテーブルの名前も、文に、大文字と小文字まで同じに書かれていること。 -/
+def AsWritten (sql : String) (m : Msg) : Prop := ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql c
+
+/-- 意味: ジョブの文字列 `texts` のどれについても、切り出したどの文にも、要求への答えがあり、答えの挙げるどのテーブルの名前も、文に、大文字と小文字まで
+同じに書かれていること。`EXECUTE IMMEDIATE` の文字列、手続きの本体、繰り返しの中の文も、切り出した文に含まれる。 -/
+def Desk.AsWritten (t : Desk) (texts : List String) : Prop :=
+  ∀ text ∈ texts, ∃ j r m its, t.parse j text = .ok r ∧ Answered t.ds t.responses r m ∧ GoogleSql.Tree.Script.items t.served text m = .ok its ∧
+    ∀ it ∈ its, ∃ k s r m, t.statement j k s it = .ok r ∧ Answered t.ds t.responses r m ∧ Translate.AsWritten it.sql m
+
+theorem Items.asWritten {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql.Tree.Script.Item} {cs : List Command} {s' : Scope} (h : Items t j k s its cs s') :
+    ∀ it ∈ its, ∃ k s r m, t.statement j k s it = .ok r ∧ Answered t.ds t.responses r m ∧ Translate.AsWritten it.sql m := by
+  induction h with
+  | nil => exact nofun
+  | cons h1 h2 h3 _ ih =>
+    intro it hit
+    rcases List.mem_cons.1 hit with rfl | hit
+    · exact ⟨_, _, _, _, h1, h2, GoogleSql.Tree.item_tables h3⟩
+    · exact ih it hit
+
+/-- Every table is written as it is named, in every statement of a script that was read. -/
+theorem Jobs.asWritten {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs : List Command} {s' : Scope} (h : Jobs t j s texts cs s') : t.AsWritten texts := by
+  induction h with
+  | nil => exact nofun
+  | cons h1 h2 h3 h4 _ ih =>
+    intro x hx
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨_, _, _, _, h1, h2, h3, h4.asWritten⟩
+    · exact ih x hx
 
 end Flowtract.Translate

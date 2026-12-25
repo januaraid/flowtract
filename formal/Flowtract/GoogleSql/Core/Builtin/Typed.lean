@@ -336,7 +336,7 @@ end
 /-- 意味: `CONTAINS_SUBSTR` の、分かっている値。NULL の中を探せば NULL。ASCII の文字だけの文字列の中で、空でない、ASCII の文字だけの文字列を探せば、大文字と小文字を
 区別せずに続いて現れるかどうか。 -/
 def knownContains : List Value → Option (Except Err Value)
-  | [none, _] => give none
+  | [none, some _] => give none
   | [some (.str s), some (.str p)] =>
     if p ≠ "" ∧ TextFact.isAscii s.toList ∧ TextFact.isAscii p.toList then
       give (some (.bool (Txt.isPart (p.toList.map Char.toLower) (s.toList.map Char.toLower)))) else none
@@ -408,14 +408,23 @@ def result : TypedKind → SqlType
 def entry (f : TypedFact) : Entry :=
   let base (text : String) := Entry.table text (if wellFormed f.kind f.types then [f.types] else []) (result f.kind) (result f.kind)
   let wide := f.types.any (SqlType.risky true)
+  -- whether the types alone leave room for a value that is nested too deeply; without a JSON in them they do not
+  let nests (extra : Nat) := decide (valueDepth < extra + typeLevels f.types)
   match f.kind with
   | .toJson => .sure { base "TO_JSON" with
-      nonNull := true, strict := false, fails := fun vs => f.types.any (SqlType.risky false) || JsonFact.wideFails wide vs } fun
+      nonNull := true, strict := false, fails := fun vs => f.types.any (SqlType.risky false) || JsonFact.wideFails wide vs || (nests 0 && JsonFact.valueDeep vs),
+      fact := JsonFact.shallow (fun _ => none) JsonFact.firstNesting } fun
       | [_, none] => give none
       | _ => none
-  | .toJsonString => .sure { base "TO_JSON_STRING" with nonNull := true, strict := false, total := true } (knownText f.types)
-  | .jsonArray => .sure { base "JSON_ARRAY" with nonNull := true, strict := false, fails := fun _ => wide } fun _ => none
-  | .jsonObject => .sure { base "JSON_OBJECT" with nonNull := true, strict := false, fails := fun vs => wide || JsonFact.objectFails vs } fun _ => none
+  -- The source limits the text to 1 MiB by default (json_format_helpers.h) and lets an engine choose another limit; BigQuery was seen to
+  -- give 2,000,007 characters, so that limit is not the one of BigQuery. The documents have no JSON form for GEOGRAPHY.
+  | .toJsonString => .sure { base "TO_JSON_STRING" with nonNull := true, strict := false, total := !f.types.any (SqlType.risky false) } (knownText f.types)
+  | .jsonArray => .sure { base "JSON_ARRAY" with
+      nonNull := true, strict := false, fails := fun vs => wide || (nests 1 && tooDeep 1 vs),
+      fact := JsonFact.shallow (fun _ => none) fun vs => nestings vs + 1 } fun _ => none
+  | .jsonObject => .sure { base "JSON_OBJECT" with
+      nonNull := true, strict := false, fails := fun vs => wide || JsonFact.objectFails vs || (nests 1 && tooDeep 1 vs),
+      fact := JsonFact.shallow (fun _ => none) fun vs => nestings vs + 1 } fun _ => none
   | .format => .sure { base "FORMAT" with nonNull := true, strict := false, fails := formatFails f.types } (knownFormat f.types)
   | .typeName => .sure { base "TYPEOF" with nonNull := true, strict := false, total := true } fun _ => match f.types with
       | [t] => if t.hasStruct then none else give (some (.str t.text))
@@ -423,13 +432,18 @@ def entry (f : TypedFact) : Entry :=
   | .castTo t => .sure { base ("CAST(… AS " ++ t.text ++ " FORMAT …)") with
       nonNull := true, strict := false, fails := fun vs => CastFormat.fails (f.types.headD t) t vs && Entry.outside (knownCast (f.types.headD t) t) vs }
       (knownCast (f.types.headD t) t)
-  | .castNested t => .sure { base ("CAST(… AS " ++ t.text ++ ")") with
-      strict := true, nonNull := true, fails := fun vs => !nestedSure f.types t && Entry.outside (knownNested f.types t) vs } (knownNested f.types t)
+  | .castNested t => .sure { base ("CAST(… AS " ++ t.text ++ ")") with strict := true, nonNull := true, fails := fun vs => !nestedSure f.types t && Entry.outside (knownNested f.types t) vs } (knownNested f.types t)
   | .castInner t => .sure { base ("SAFE_CAST(… AS " ++ t.text ++ ")") with
       strict := true, total := true, nonNull := false, fact := innerFact f.types t } (knownNested f.types t)
-  | .jsonSet => .sure { base "JSON_SET" with nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails false vs } fun _ => none
-  | .jsonArrayAppend => .sure { base "JSON_ARRAY_APPEND" with nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails true vs } fun _ => none
-  | .jsonArrayInsert => .sure { base "JSON_ARRAY_INSERT" with nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails true vs } fun _ => none
+  | .jsonSet => .sure { base "JSON_SET" with
+      nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails false vs || JsonFact.changeDeep false vs,
+      fact := JsonFact.shallow (fun _ => none) (JsonFact.changedNesting false) } fun _ => none
+  | .jsonArrayAppend => .sure { base "JSON_ARRAY_APPEND" with
+      nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails true vs || JsonFact.changeDeep true vs,
+      fact := JsonFact.shallow (fun _ => none) (JsonFact.changedNesting true) } fun _ => none
+  | .jsonArrayInsert => .sure { base "JSON_ARRAY_INSERT" with
+      nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails true vs || JsonFact.changeDeep true vs,
+      fact := JsonFact.shallow (fun _ => none) (JsonFact.changedNesting true) } fun _ => none
   | .date => .sure { base "DATE" with strict := true, nonNull := true, fails := fun vs => f.types != [.date] && Entry.outside knownDate vs } knownDate
   | .contains => .sure { base "CONTAINS_SUBSTR" with
       strict := false, nonNull := !f.types.head?.any (fun t => t.hasStruct || t == .json || t matches .array _),
@@ -460,6 +474,11 @@ theorem entry_ok (f : TypedFact) : f.entry.Ok := by
     unfold byFirst; split <;> trivial
   case castInner => exact Entry.table_ok_of (.inl rfl) nofun
   case groups => exact Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, groupsFact_empty vs _⟩
+  case toJson | jsonArray | jsonObject | jsonSet | jsonArrayAppend | jsonArrayInsert =>
+    refine Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, JsonFact.shallow_of_le ?_⟩
+    simp only [Entry.table, byFirst, result]
+    have := JsonFact.nesting_null
+    split <;> simp only [SqlType.someValue] <;> omega
   all_goals exact Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, rfl⟩
 
 -- The examples of the documentation, and the finite trial of a case where a group takes no part.

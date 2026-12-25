@@ -125,7 +125,6 @@ reading_phrase txLikeManyOnFn (decisive negated : Bool) : "値といくつかの
 reading_phrase txLikeManySig (ts : List SqlType) : "値とパターンの型が{ts}のときの、LIKE ANY や LIKE ALL の結果の型（受け付けなければ値なし）"
   note "値と 1 つ以上のパターンが、どれも STRING か、どれも BYTES なら、BOOL。" := TextFn.likeManySig ts
 reading_phrase txLikeManySigFn : "LIKE ANY や LIKE ALL の、引数の型からの結果の型の決め方" := TextFn.likeManySig
-reading_phrase txLikeMany (text : String) (decisive negated : Bool) : "値をいくつかのパターンと照合する関数{text}の定め方（1 つで全体を決める結果：{decisive}、NOT の有無：{negated}）" := TextFn.likeMany text decisive negated
 reading_phrase txTextRule (f : TextFn) : "{f}の名前、型、値の定め方" := TextFn.rule f
 
 /-! ## Operations on the characters or bytes of a value (`Core.Lib.Text.Seq`) -/

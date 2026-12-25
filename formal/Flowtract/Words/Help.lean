@@ -60,6 +60,8 @@ reading_phrase ovReport (ns : List String) : "{ns}が使う、未対応の機能
 reading_phrase ovFormalize (ts : List String) : "{ts}の要件を書き始めること" := NextStep.formalize ts
 reading_phrase ovStepNames (x : NextStep) : "{x}が挙げる名前の一覧" := x.names
 reading_phrase ovNodesWhere (r : _root_.Flowtract.Assess.Result) (p : Obstacle → Bool) : "{r}の中で、条件{p}に当てはまる妨げを持つノードの一覧" := nodesWhere r p
+reading_phrase ovSwitchedOff (f : Feature) : "{f}が、ノードを止めてある設定かどうか" := f.switchedOff
+reading_phrase ovReportable (o : Obstacle) : "{o}が、未対応の機能として報告するとよいものかどうか" := o.reportable
 reading_phrase ovNextSteps {sha : ByteArray → String} (b : Base sha) (r : _root_.Flowtract.Assess.Result) : "{b}と{r}から決まる、次にできることの一覧" := nextSteps b r
 reading_phrase ovWithoutSchema {sha : ByteArray → String} (b : Base sha) (r : _root_.Flowtract.Assess.Result) :
     "{b}と{r}で、スキーマが要るのに分からない外部の入力テーブルの一覧" := withoutSchema b r

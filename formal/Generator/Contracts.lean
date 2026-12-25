@@ -136,8 +136,9 @@ def read (env : Environment) (own : Name → Bool) (constant : Name) : IO (Excep
     | .error e => return .error e
   let names := elements.filterMap fun e => match peel e with | .const n _ => some n | _ => none
   let x ← Verifier.Digest.extraction env own {} names
+  let tables := Verifier.Digest.Tables.of x
   let digest (n : Name) : Except String String :=
-    match Verifier.Digest.closureDigest x [n] with
+    match tables.digest [n.toString] with
     | some d => .ok d
     | none => .error s!"{n}: the identification of the contract cannot be computed (a declaration it uses could not be read)"
   return elements.zipIdx.mapM fun (e, i) => contract env c i e digest

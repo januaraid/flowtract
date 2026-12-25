@@ -11,7 +11,7 @@ a group share (`Core.Value.groupText`, `Core.groupText_sameGroup`).
 
 **Which value of the group is shown** the documentation does not say. The body shows ANY_VALUE of the column: each value of the group is
 permitted, for every column by itself. That it is one of the values of the group, and not another value equal to them (`0` for a group of `-0`), is an
-assumption that rests on observations of BigQuery, not on the documentation.
+assumption that rests on observations of BigQuery, not on the documentation, and is stated in the trust statements (`Translate.trustStatements`).
 
 PARTITION BY takes no FLOAT64, ARRAY or STRUCT ("Groupable data types", data-types): there only INTERVAL is written so.
 -/

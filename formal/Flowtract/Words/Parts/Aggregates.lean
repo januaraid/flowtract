@@ -112,7 +112,7 @@ reading_phrase agfAvgValue (t : SqlType) (rows : List Row) : "引数の行{rows}
 reading_phrase agfSumMore (t : SqlType) (rows : List Row) : "引数の行{rows}の値を型{t}で足す途中に起こりうるエラーの一覧"
   note "足す順序によっては途中で型の範囲を出うるなら、桁あふれのエラー 1 つ。そうでなければ空。" := sumMore t rows
 reading_phrase agfSumEntry (t : SqlType) : "型{t}の合計（SUM）の定義" note "NUMERIC、BIGNUMERIC、INTERVAL の引数だけを受け付ける。" := sumEntry t
-reading_phrase agfAvgEntry (t : SqlType) : "型{t}の平均（AVG）の定義" note "NUMERIC と BIGNUMERIC の引数だけを受け付ける。合計が型の範囲を出ても、失敗しない。" := avgEntry t
+reading_phrase agfAvgEntry (t : SqlType) : "型{t}の平均（AVG）の定義" note "NUMERIC と BIGNUMERIC の引数だけを受け付ける。平均は型の範囲を出ないが、足す途中で型の範囲を出うるなら、失敗しうる。" := avgEntry t
 reading_noun agfBitOpWord : "ビット演算の種類" note "論理積、論理和、排他的論理和のどれか。" := BitOp
 reading_phrase agfDatumBits (d : Datum) : "整数{d}を 2 の補数で表した 64 ビット" note "整数でない値では、すべて 0 のビット。" := d.bits
 reading_phrase agfBitValue (o : BitOp) (rows : List Row) : "引数の行{rows}の INT64 か BYTES の値をビットごとに合わせた結果（演算は{o}、値かエラー）"
@@ -162,18 +162,23 @@ reading_phrase agfSumSample (ds : List Datum) : "浮動小数点数の値{ds}の
   note "NaN、正の無限大、0 のどれか。実際の合計や平均とは限らない。" := sumSample ds
 reading_phrase agfAllSmall (rows : List Row) : "引数の行{rows}が、FLOAT64 で足しても桁あふれしないと言える範囲にあるかどうか"
   note "どの値も、この行の数では、足す途中で桁あふれを起こしえない大きさであること。FLOAT64 でない値なら、いつも真。偽でも、桁あふれするとは限らない。" := allSmall rows
+reading_phrase agfIntsFit (rows : List Row) : "引数の行{rows}の先頭の列の INT64 の値を、どの順に足しても、途中で INT64 の範囲を出ないかどうか"
+  note "正の数だけの合計と、負の数だけの合計が、どちらも INT64 の範囲にあること。INT64 でない値は 0 と数える。" := intsFit rows
+reading_phrase agfDatumTiny (n : Nat) (d : Datum) : "値{d}が、{n}個の組の相関係数の計算で桁あふれを起こしえない大きさかどうか"
+  note "FLOAT64 では、有限でないか、絶対値が 2 の 200 乗より小さいこと。ほかの型の値では、いつも真。" := d.tiny n
+reading_phrase agfPairFits (s : PairStat) (n : Nat) (d : Datum) : "値{d}が、{n}個の組の{s}の計算で桁あふれを起こしえない大きさかどうか" := s.fits n d
 reading_phrase agfErrUnless (b : Bool) (e : Err) : "条件{b}が偽なら{e}だけ、真なら空になるエラーの一覧" := errUnless b e
 reading_phrase agfNoValue (rows : List Row) : "引数の行{rows}の先頭の列が、NULL だけかどうか" note "行が無いときも真。" := noValue rows
 reading_noun agfSumFloat : "浮動小数点数の合計（SUM）の定義" note "FLOAT64 の合計。値は、足す順序によって変わりうる。" := sumFloat
-reading_noun agfAvgFloat : "浮動小数点数の平均（AVG）の定義" note "引数は INT64 か FLOAT64、結果は FLOAT64。値は、足す順序によって変わりうる。" := avgFloat
+reading_noun agfAvgFloat : "浮動小数点数の平均（AVG）の定義" note "引数は INT64 か FLOAT64、結果は FLOAT64。値は、足す順序によって変わりうる。INT64 では、合計が途中で INT64 の範囲を出うるなら、失敗しうる。" := avgFloat
 reading_noun agfAvgInterval : "期間の平均（AVG）の定義" note "NULL でない値が無ければ NULL。そのほかの値については、型のほかに何も定めていない。" := avgInterval
 reading_noun agfStatWord : "一変数の統計の種類" note "母分散、標本分散、母標準偏差、標本標準偏差のどれか。" := Stat
 reading_phrase agfStatAgg (s : Stat) : "統計の集計の定義：{s}"
-  note "NULL でない値の数が足りなければ NULL（母集団についての値では 1 つ、標本からの推定値では 2 つ要る）。NaN か無限大があれば NaN。ほかでは、桁あふれしないと言える範囲なら 0 以上であること、値が 1 つなら 0 であることだけが分かっている。" := statAgg s
+  note "NULL でない値の数が足りなければ NULL（母集団についての値では 1 つ、標本からの推定値では 2 つ要る）。NaN か無限大があれば NaN（値が 1 つだけなら、母集団についての値は 0 でもよく、標本からの推定値は NULL でもよい）。ほかでは、桁あふれしないと言える範囲なら 0 以上であること、値が 1 つなら 0 であることだけが分かっている。" := statAgg s
 reading_noun agfPairStatWord : "二変数の統計の種類" note "相関係数、母共分散、標本共分散のどれか。" := PairStat
 reading_phrase agfPairsOf (rows : List Row) : "引数の行{rows}のうち、2 つの値がどちらも NULL でない組の一覧" := pairsOf rows
 reading_phrase agfPairAgg (s : PairStat) : "2 つの値の統計の集計の定義：{s}"
-  note "NULL を含む組は数えない。組の数が足りなければ NULL（母共分散では 1 つ、ほかでは 2 つ要る）。NaN か無限大があれば NaN。ほかでは、組が 1 つの母共分散が 0 であることだけが分かっている。" := pairAgg s
+  note "NULL を含む組は数えない。組の数が足りなければ NULL（母共分散では 1 つ、ほかでは 2 つ要る）。NaN か無限大があれば NaN（組が 1 つだけなら、母共分散は 0 でもよく、ほかは NULL でもよい）。ほかでは、組が 1 つの母共分散が 0 であることだけが分かっている。" := pairAgg s
 reading_noun agfApproxCount : "異なる値のおおよその数（APPROX_COUNT_DISTINCT）の定義" note "0 以上であることだけが分かっている。NULL でない値が無いときの値は、文書に書かれていない。" := approxCount
 reading_phrase agfNumberAt (i : Nat) (rows : List Row) : "引数の行{rows}の位置{i}の列に書かれた個数（使えなければ値なし）"
   note "先頭の行の値を読む。位置は 0 から数える。1 以上で、INT64 の最大より小さい整数だけが使える。" := numberAt i rows

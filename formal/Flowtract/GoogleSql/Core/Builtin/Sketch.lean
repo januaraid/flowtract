@@ -5,8 +5,8 @@ import Flowtract.GoogleSql.Core.Builtin.Says
 
 Source: the pages "HyperLogLog++ functions" and "KLL quantile functions" of the documentation. As for the aggregate functions over sketches (`Core.Sketch`) the bytes of
 a sketch are not documented, and whether bytes are a sketch of the right kind cannot be seen, so reading one may fail. For a NULL sketch
-`HLL_COUNT.EXTRACT` gives 0; the page of the KLL functions says nothing about it, nor
-whether a sketch can give NULL.
+`HLL_COUNT.EXTRACT` gives 0; the page of the KLL functions says nothing about it.
+It also does not say whether a sketch can hold no value, and what its quantiles are; so these functions may give NULL for every sketch.
 -/
 
 namespace Flowtract.GoogleSql.Core

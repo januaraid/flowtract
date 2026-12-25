@@ -45,11 +45,6 @@ inductive TextFn where
   | unicode
   | toCodePoints
   | codePointsToBytes
-  | like
-  | likeAny
-  | likeAll
-  | notLikeAny
-  | notLikeAll
   deriving DecidableEq, Repr
 
 namespace TextFn
@@ -248,7 +243,9 @@ def codePointsToBytesOn : List Datum → Except Err Value
       | none => .error .argument
   | _ => .error .typeMismatch
 
-/-! ### LIKE -/
+/-! ### LIKE
+
+What a pattern matches. The functions themselves are in `Core.Builtin.Text`, because BigQuery can refuse a long pattern for its size. -/
 
 /-- `x LIKE pattern`. A backslash before any character makes it that character, and a pattern must not end with a backslash:
 the reference names only `\`, `_` and `%` after a backslash, the rest is the published source of GoogleSQL.
@@ -302,13 +299,6 @@ def likeManyOn (decisive negated : Bool) : List Value → Except Err Value
 def likeManySig (ts : List SqlType) : Option SqlType :=
   if 2 ≤ ts.length ∧ ((∀ t ∈ ts, t = .string) ∨ ∀ t ∈ ts, t = .bytes) then some .bool else none
 
-def likeMany (text : String) (decisive negated : Bool) : TextRule where
-  text := text
-  sig := likeManySig
-  forms := [2, 3, 4].flatMap fun n => [List.replicate n .string, List.replicate n .bytes]
-  app := likeManyOn decisive negated
-  refuses := true
-
 /-! ### The functions -/
 
 /-- 意味: 文字列とバイト列の関数それぞれの、SQL での名前、引数と結果の型、値。 -/
@@ -344,11 +334,6 @@ def rule : TextFn → TextRule
   | .unicode => .strict "UNICODE" [([.string], .int64)] unicodeOn
   | .toCodePoints => .strict "TO_CODE_POINTS" [([.string], .array .int64), ([.bytes], .array .int64)] toCodePointsOn false true
   | .codePointsToBytes => .strict "CODE_POINTS_TO_BYTES" [([.array .int64], .bytes)] codePointsToBytesOn true
-  | .like => .strict "LIKE" [([.string, .string], .bool), ([.bytes, .bytes], .bool)] likeOn true
-  | .likeAny => likeMany "LIKE ANY" true false
-  | .likeAll => likeMany "LIKE ALL" false false
-  | .notLikeAny => likeMany "NOT LIKE ANY" true true
-  | .notLikeAll => likeMany "NOT LIKE ALL" false true
 
 /-! ### Proofs -/
 
@@ -384,88 +369,6 @@ theorem rpadOn_ok {s p : String} {n : Int} (h0 : 0 ≤ n) (hn : 4 * n.toNat ≤ 
   rw [ite_eq_right h]
   exact shortStr?_ok (by rw [padRight_length hp]; exact hn)
 
-theorem matchesOne_error {s p : Datum} {t : SqlType} {e : Err} (ht : t = .string ∨ t = .bytes) (hs : s.HasType t) (hp : p.HasType t)
-    (h : matchesOne s p = .error e) : e = .argument := by
-  rcases ht with rfl | rfl <;> cases s <;> simp only [Datum.HasType] at hs <;> cases p <;> simp only [Datum.HasType] at hp <;>
-    simp only [matchesOne] at h <;> split at h <;> cases h <;> rfl
-
-theorem matchesOne_str {s p : String} {e : Err} (h : matchesOne (.str s) (.str p) = .error e) : e = .argument :=
-  matchesOne_error (s := .str s) (p := .str p) (.inl rfl) (t := .string) trivial trivial h
-theorem matchesOne_bytes {s p : List UInt8} {e : Err} (h : matchesOne (.bytes s) (.bytes p) = .error e) : e = .argument :=
-  matchesOne_error (s := .bytes s) (p := .bytes p) (.inr rfl) (t := .bytes) trivial trivial h
-
-theorem matchesOne_size {s p : Datum} {k : SizeKind} : matchesOne s p ≠ .error (.size k) := by
-  intro h; unfold matchesOne at h; (repeat' split at h) <;> cases h
-
-theorem matchesOne_not_size {s p : Datum} {e : Err} {k : SizeKind} {P : Prop} (h : matchesOne s p = .error e)
-    (h' : (Except.error e : Except Err Value) = .error (.size k)) : P := by
-  cases h'; exact absurd h matchesOne_size
-
-theorem matchesAll_error {neg : Bool} {s : Datum} {t : SqlType} (ht : t = .string ∨ t = .bytes) (hs : s.HasType t) :
-    ∀ {ps : List Value} {e : Err}, (∀ p ∈ ps, p.HasType t) → matchesAll neg s ps = .error e → e = .argument
-  | [], _, _, h => by cases h
-  | none :: ps, e, hp, h => by
-    simp only [matchesAll] at h
-    split at h <;> cases h
-    exact matchesAll_error ht hs (fun p hq => hp p (.tail _ hq)) ‹_›
-  | some p :: ps, e, hp, h => by
-    simp only [matchesAll] at h
-    split at h <;> cases h
-    · exact matchesOne_error ht hs (hp _ (.head _) p rfl) ‹_›
-    · exact matchesAll_error ht hs (fun p hq => hp p (.tail _ hq)) ‹_›
-
-theorem matchesAll_size {neg : Bool} {s : Datum} {k : SizeKind} : ∀ {ps : List Value}, matchesAll neg s ps ≠ .error (.size k)
-  | [], h => by cases h
-  | none :: ps, h => by
-    simp only [matchesAll] at h
-    split at h <;> cases h
-    exact matchesAll_size ‹_›
-  | some p :: ps, h => by
-    simp only [matchesAll] at h
-    split at h <;> cases h
-    · exact matchesOne_size ‹_›
-    · exact matchesAll_size ‹_›
-
-theorem typed_all {t : SqlType} : ∀ {vs : List Value} {ts : List SqlType}, (∀ u ∈ ts, u = t) → Row.Typed vs ts → ∀ v ∈ vs, v.HasType t
-  | [], _, _, _ => by simp
-  | v :: vs, [], _, h => h.elim
-  | v :: vs, u :: ts, hu, h => by
-    intro w hw
-    cases hw with
-    | head => exact hu u (.head _) ▸ Datum.optHasType_iff.1 h.1
-    | tail _ hw => exact typed_all (fun x hx => hu x (.tail _ hx)) h.2 w hw
-
-theorem likeMany_ok {text : String} {d n : Bool} : (likeMany text d n).Ok where
-  forms {ts u} h hl := by
-    simp only [likeMany, likeManySig, Option.ite_none_right_eq_some] at h ⊢
-    have key : ∀ t, (∀ x ∈ ts, x = t) → ts = List.replicate ts.length t := fun t h => List.eq_replicate_iff.2 ⟨rfl, h⟩
-    have hn : ts.length = 2 ∨ ts.length = 3 ∨ ts.length = 4 := by omega
-    rcases h.1.2 with h | h <;> (have e := key _ h; rcases hn with hn | hn | hn <;> rw [hn] at e <;> rw [e] <;> simp)
-  typed {ts u vs} h hv := by
-    simp only [likeMany, likeManySig, Option.ite_none_right_eq_some] at h ⊢
-    obtain ⟨⟨hl, h⟩, hu⟩ := h; cases hu
-    obtain ⟨t, ht, h⟩ : ∃ t, (t = .string ∨ t = .bytes) ∧ ∀ u ∈ ts, u = t := by
-      rcases h with h | h
-      · exact ⟨_, .inl rfl, h⟩
-      · exact ⟨_, .inr rfl, h⟩
-    have all := typed_all h hv
-    match vs, hv with
-    | [], hv => match ts, hl, hv with | _ :: _, _, hv => exact hv.elim
-    | none :: _, _ => exact Value.null_hasType _
-    | some s :: ps, _ =>
-      simp only [likeManyOn]
-      cases hm : matchesAll n s ps with
-      | ok rs => simp only [quantified, TextRule.Gives]; (repeat' split) <;> first | exact hasType_some.2 trivial | exact Value.null_hasType _
-      | error e => exact .inr ⟨rfl, matchesAll_error ht (all _ (.head _) s rfl) (fun p hp => all p (.tail _ hp)) hm⟩
-  size {vs k} h := by
-    simp only [likeMany] at h
-    unfold likeManyOn at h
-    split at h
-    · cases h
-    · split at h <;> cases h
-      exact absurd ‹_› matchesAll_size
-    · cases h
-
 theorem rule_ok (f : TextFn) : f.rule.Ok := by
   cases f
   case startsWith => text_rule startsWithOn
@@ -499,13 +402,6 @@ theorem rule_ok (f : TextFn) : f.rule.Ok := by
         | exact arr?_map fun _ => hasType_some.2 (char_int64 _)
         | exact arr?_map fun _ => hasType_some.2 (byte_int64 _)
   case codePointsToBytes => text_rule codePointsToBytesOn
-  case like =>
-    text_rule likeOn with
-      first
-        | exact .inr ⟨rfl, matchesOne_str ‹_›⟩
-        | exact .inr ⟨rfl, matchesOne_bytes ‹_›⟩
-        | exact matchesOne_not_size ‹_› ‹_›
-  all_goals exact likeMany_ok
 
 end TextFn
 
@@ -545,11 +441,6 @@ instance : Family TextFn where
     | .unicode => .mk "unicode" []
     | .toCodePoints => .mk "toCodePoints" []
     | .codePointsToBytes => .mk "codePointsToBytes" []
-    | .like => .mk "like" []
-    | .likeAny => .mk "likeAny" []
-    | .likeAll => .mk "likeAll" []
-    | .notLikeAny => .mk "notLikeAny" []
-    | .notLikeAll => .mk "notLikeAll" []
   forms_all {f _ _ hl} hs _ := f.rule_ok.forms hs hl
   code_inj {f g} h := by cases f <;> cases g <;> first | rfl | (revert h; decide)
   typed {f _ _ _ _} hs ht h := by have := f.rule_ok.typed hs ht; rw [h] at this; exact this
@@ -626,14 +517,6 @@ example : call .toCodePoints [str "foo"] = some (some (.arr [int 102, int 111, i
     call .toCodePoints [b [0, 1, 0x10, 0xff]] = some (some (.arr [int 0, int 1, int 16, int 255])) ∧
     call .codePointsToBytes [some (.arr [int 65, int 98, int 67, int 100])] = some (b [0x41, 0x62, 0x43, 0x64]) ∧
     call .codePointsToBytes [some (.arr [int 65, none])] = some none ∧ call .codePointsToBytes [some (.arr [int 256])] = none := by decide
-example : call .like [str "abcd", str "a%d"] = some (bool true) ∧ call .like [str "abcd", str "a_d"] = some (bool false) ∧
-    call .like [str "a\nb", str "a_b"] = some (bool true) ∧ call .like [str "50%", str "50\\%"] = some (bool true) ∧
-    call .like [str "50x", str "50\\%"] = some (bool false) ∧ call .like [str "a", str "a\\"] = none ∧
-    call .like [b [1, 2, 3], b [1, 0x25]] = some (bool true) := by decide
-example : call .likeAny [str "Intend with clarity.", str "Intend%", str "%intention%"] = some (bool true) ∧
-    call .likeAny [str "x", str "a%", none] = some none ∧ call .likeAll [str "x", str "a%", none] = some (bool false) ∧
-    call .notLikeAny [str "ab", str "a%", str "b%"] = some (bool true) ∧ call .notLikeAll [str "ab", str "a%", str "b%"] = some (bool false) ∧
-    call .notLikeAll [str "ab", str "c%", none] = some none ∧ call .likeAny [none, str "a%"] = some none := by decide
 end
 
 end Flowtract.GoogleSql.Core

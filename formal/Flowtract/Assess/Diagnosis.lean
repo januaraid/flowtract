@@ -274,7 +274,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .function n _ | .call n _ => Walk.ofCalled D n
   | .external form n => if form = "model" then .matter .missingContract else Walk.ofCalled D n
   | .constant _ => .matter .constantForm
-  | .spelled .. => .matter .spelling
+  | .spelled .. | .written .. => .matter .spelling
   | .types _ => .matter .typeOperation
   | .arguments .. | .ordered _ => .matter .contractMismatch
   | .tooLarge .. => .matter .size
@@ -784,14 +784,15 @@ def artifactObstacles (n : RawNode) : List Obstacle :=
   (if n.compiledSql.isNone && n.external.isNone && Adapter.supportedNodeKind n.kind then
     [⟨.matter .missingSql, none, .artifact, "the artifact has no compiled SQL for this node"⟩] else [])
 
-/-- 意味: プログラムが作るテーブルの、契約についての妨げ。契約が無いか、合わない。判定は、変換が使うもの（`Translate.queryOf`）そのもの。 -/
+/-- 意味: プログラムが作るテーブルについての妨げ。判定は、変換が使うもの（`Translate.queryOf`）そのもの。契約が無いこと、契約が合わないこと、
+契約を書いても断られること（プログラムがモデルや関数に依存する、前後に文がある）を分ける。最後のものを、契約の不足とは言わない。 -/
 def externalObstacles (p : Project) (n : RawNode) : List Obstacle :=
   if n.external.isNone then [] else
   match Translate.queryOf p.contracts n with
   | .ok _ => []
-  | .error s =>
-    let known := p.contracts.any fun c => c.callee = Translate.nodeCallee n.name
-    [{ ofStop none s with feature := .matter (if known then .contractMismatch else .missingContract), basis := .artifact }]
+  | .error (.stopped (.unsupported (.artifact l)) _) =>
+    l.map fun x => ⟨.matter (if x.2.1 == Translate.programFeature then .missingContract else .conversion), none, .artifact, x.2.2⟩
+  | .error s => [{ ofStop none s with feature := .matter .contractMismatch, basis := .artifact }]
 
 /-! ### The statements a node sends -/
 
@@ -854,18 +855,20 @@ def unreadStatements (n : RawNode) : List PartReport :=
 ある。文の並びを読めれば、クエリはその中で変換できたことになり、クエリだけを切り出して解析したときの妨げ（前の文が宣言した変数を知らない、など）は
 挙げない。文が使うもの、読むテーブル、呼ぶ契約は、クエリとは別の項目（`Part.statements`）にする。クエリだけでは解析できなかったとき、クエリの
 使うものとして、文の全体が使うもの（クエリのものを含む）を示す。操作では、文の全体の項目が、作るテーブルの列も持つ。ほかのノードの文と時点が合わないことは、対象を
-決めた変換で見つける（`Translate.writeFault?`）。読めなければ、文の理由と、クエリを解析して見つけた理由を挙げる。依存先の列が分からないあいだは、文を調べず、調べていないことを妨げとして
-挙げる。 -/
+決めた変換で見つける（`Translate.writeFault?`）。読めなければ、文の理由と、クエリを解析して見つけた理由を挙げる。文を調べられないときは、調べていないことを、その理由
+（クエリの SQL が無い、列の分からない依存先がある）とともに妨げとして挙げる。 -/
 def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) (parts : List PartReport) : Progress (List PartReport × List Obstacle) :=
-  let skipped := (⟨.matter .notExamined, some .statements, .artifact,
-    "the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known"⟩ : Obstacle)
+  let skipped (why : String) := (⟨.matter .notExamined, some .statements, .artifact,
+    "the statements this node sends" ++ (if n.kind == .operation then "" else " beside its query") ++ " were not examined, because " ++ why ++
+      "; obstacles in them are not known"⟩ : Obstacle)
   if Translate.queryOnly n then .done (parts, [])
-  else if parts.isEmpty && n.kind != .operation then .done (parts, [skipped])
+  else if parts.isEmpty && n.kind != .operation then .done (parts, [skipped "no SQL of the query itself is known (the compiled artifact has none, or a program makes the rows)"])
   else
     let bare (d : String) : Bool := (p.look d).any fun m => m.kind == .operation && m.relation == ""
     let deps := n.declaredDeps.filter fun d => !(p.externalsOf n).contains d && !bare d
     let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some t | .missing _ => none
-    if tables.length ≠ deps.length then .done (parts ++ unreadStatements n, [skipped])
+    let unknown := deps.filter fun d => match known p done .statements d with | .table _ => false | .missing _ => true
+    if !unknown.isEmpty then .done (parts ++ unreadStatements n, [skipped ("the columns of " ++ ", ".intercalate unknown ++ ", which it depends on, are not known")])
     else
       let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome || done[d]?.any fun r => r.parts.any (·.keeps)
       let D := tables.foldl (init := Translate.treeDecls tables p.contracts) fun D t =>

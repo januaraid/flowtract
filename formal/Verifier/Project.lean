@@ -370,13 +370,13 @@ partial def isCtor (e : Expr) : GoogleSql.Core.Ctor → Bool
     | some (c, xs) => c.getString! == k && xs.size == as.length && (xs.toList.zip as).all fun x => isCtor x.1 x.2
     | none => false
 
-/-- The functions of which only some facts are known, apart from those that exist once per list of types of arguments. -/
+/-- The functions of which only some facts are known, apart from those that exist once per type. -/
 def untypedFns : List GoogleSql.Core.BuiltinFn :=
   let all (α : Type) [GoogleSql.Core.Partly α] : List α := GoogleSql.Core.Partly.all
   (all GoogleSql.Core.TextFact).map .text ++ (all GoogleSql.Core.NumberFact).map .number ++ (all GoogleSql.Core.ArrFact).map .arr ++
     (all GoogleSql.Core.TimeFact).map .time ++ (all GoogleSql.Core.CastFact).map .cast ++ (all GoogleSql.Core.JsonFact).map .json ++
     (all GoogleSql.Core.OtherFact).map .other ++ (all GoogleSql.Core.GeoFact).map .geo ++ (all GoogleSql.Core.CryptFact).map .crypt ++
-    (all GoogleSql.Core.SketchFact).map .sketch
+    (all GoogleSql.Core.SketchFact).map .sketch ++ (all GoogleSql.Core.TwofoldFact).map .twofold
 
 /-- A kind of function that exists once per list of types of arguments. -/
 def typedKind (what : String) (e : Expr) : Except String GoogleSql.Core.TypedKind :=
@@ -403,7 +403,15 @@ def builtinFn (what : String) (e : Expr) : Except String GoogleSql.Core.BuiltinF
       let types ← (← list what ts).mapM (valueType what)
       return .typed ⟨kind, types⟩
     | _ => bad
-  | _ => match untypedFns.find? (isCtor e ·.ctor) with
+  | some (``GoogleSql.Core.BuiltinFn.twofold, #[f]) => match ctorApp f with
+    | some (``GoogleSql.Core.TwofoldFact.slice, #[t]) => (valueType what t).map fun t => .twofold (.slice t)
+    | some (``GoogleSql.Core.TwofoldFact.rangeBucket, #[t]) => (valueType what t).map fun t => .twofold (.rangeBucket t)
+    | _ => plain bad
+  | _ => plain bad
+where
+  /-- One of those that exist once. -/
+  plain (bad : Except String GoogleSql.Core.BuiltinFn) : Except String GoogleSql.Core.BuiltinFn :=
+    match untypedFns.find? (isCtor e ·.ctor) with
     | some f => .ok f
     | none => bad
 

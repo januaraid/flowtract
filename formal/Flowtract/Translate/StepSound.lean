@@ -1845,6 +1845,107 @@ theorem step_reads_declared : ∃ rep cs, i.reading.report = some rep ∧ contra
     · exact .inr (.inr (.inr (.inl h5)))
     · exact .inr (.inr (.inr (.inr h5)))
 
+/-- 意味: ノード `n` に、実行の種類 `path` が在ること。作成は、どのノードにも在る。増分更新は、更新の宣言が在るとき、全件更新は、その宣言が許すときである。 -/
+def Has (n : RawNode) : Adapter.RunPath → Prop
+  | .create => True
+  | .incremental => n.incremental.isSome
+  | .refresh => ∃ inc, n.incremental = some inc ∧ inc.fullRefresh = .allowed
+
+/-- **Every table is written as it is named, on every path.**
+
+題名: 渡された変換のどのノードでも、作成、増分更新、全件更新のどの文に書かれたテーブルの名前も、解析器がそこで見つけたテーブルの名前と、大文字と小文字まで同じである
+
+1 つの問い合わせだけのノードでは、そのノードについて解析する SQL（`queryOf`。コンパイル済みの SQL か、テーブルを作るプログラムの契約から書いた問い合わせ）について、そのほかのノードでは、実行の種類ごとに送るジョブの文字列のすべての文について述べる。
+更新の宣言の無いノードで、自分のテーブルの前の内容を持ち越す操作は、テーブルが無いときと在るときの 2 度読む。そのどちらについても述べる。
+前後に実行する文、書く先のテーブル、ツールの送る文、`EXECUTE IMMEDIATE` の文、手続きの本体、繰り返しの中の文も含む。解析器は、名前の大文字と小文字を
+区別せずにテーブルを探すので、BigQuery では別のテーブルを読む文が、これが無ければ宣言されたテーブルを読む文として通る。解析器が見つけられるのは、要求に
+載せた、宣言された依存先と、スクリプトが前の文で作ったテーブルだけである。答えの挙げるテーブルが、読み取った文から失われないことは、`Tree.read_written` と
+`Tree.raw_written` が述べる。
+
+述べていないこと: 解析器が答えに載せない参照。解析器の述べる場所が正しいこと。CREATE、DROP、ALTER、GRANT の対象の名前は、答えに書かれたままに載るので、ここには
+含まれない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `ds` — 記述子
+* `cs` — 渡された契約の全体
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `sql` — そのノードについて解析する SQL
+* `tables` — 解析のときに宣言した表
+* `columns` — 作成の後のテーブルの列
+* `r`、`m` — 解析器への要求と、その答え
+* `path` — 実行の種類。例: 増分更新
+* `texts` — そのときに送るジョブの文字列
+* `key` — 要求の名前に入る、実行の種類の名前 -/
+theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables columns, queryOf cs raw = .ok sql ∧
+      (queryOnly raw = true → ∃ r m, request ds tables cs raw.name sql = .ok r ∧ Answered ds i.responses r m ∧ AsWritten sql m) ∧
+      (queryOnly raw = false → ∀ path, Has raw path → ∃ texts key,
+        jobsOf (if raw.kind.computed then { raw with contract := [] } else raw) (if path = .create then [] else columns) path = .ok texts ∧
+        (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name key).AsWritten texts) ∧
+      (raw.incremental = none → ∀ c u r, n.source = .update c u r → ∃ texts, jobsOf raw [] .create = .ok texts ∧
+        (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name "incremental").AsWritten texts) := by
+  obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
+  refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
+  obtain ⟨raw, a1, snap, -, a2, -, -, hpv, -, sql, tables, moved, hsql, a5, -⟩ := hn n hn'
+  generalize n.source = source at a5 ⊢
+  cases a5 with
+  | query hq ha =>
+    obtain ⟨r, resp, payload, m, b1, b2, b3, b4, b5⟩ := ha
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun _ => ⟨r, m, b1, ⟨resp, payload, b2, b3, ?_⟩, GoogleSql.Tree.read_tables b5⟩, fun e => absurd (hq.symm.trans e) (by decide),
+      fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' <;> rw [e'] at e <;> cases e⟩
+    rw [(request_entry b1).2]; exact b4
+  | view hq hk hi ho =>
+    obtain ⟨texts, c, b1, ⟨s, _, _, hj, -⟩, -⟩ := ho
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' <;> rw [e'] at e <;> cases e⟩
+    cases path with
+    | create => exact ⟨texts, _, by simpa only [hk, ↓reduceIte] using b1, hj.asWritten⟩
+    | incremental => simp [Has, hi] at hp
+    | refresh => simp [Has, hi] at hp
+  | @script texts ns hq hk hi hj hg =>
+    obtain ⟨s, _, _, hg, -⟩ := hg
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by cases e⟩
+    cases path with
+    | create => exact ⟨texts, _, by simpa only [hk, Bool.false_eq_true, ↓reduceIte] using hj, hg.asWritten⟩
+    | incremental => simp [Has, hi] at hp
+    | refresh => simp [Has, hi] at hp
+  | @operation texts cs' s ws ns ms t hq hk hi hj hg =>
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by cases e⟩
+    cases path with
+    | create => exact ⟨texts, _, by simpa only [hk, Dependency.NodeKind.computed, Bool.false_eq_true, ↓reduceIte] using hj, hg.asWritten⟩
+    | incremental => simp [Has, hi] at hp
+    | refresh => simp [Has, hi] at hp
+  | @keeps texts c s own u hq hk hi hj hc ho hm hu =>
+    obtain ⟨_, _, _, hu, -⟩ := hu
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ _ _ _ _ => ⟨texts, hj, hu.asWritten⟩⟩
+    obtain ⟨_, _, hc, -⟩ := hc
+    cases path with
+    | create => exact ⟨texts, _, by simpa only [hk, Dependency.NodeKind.computed, Bool.false_eq_true, ↓reduceIte] using hj, hc.asWritten⟩
+    | incremental => simp [Has, hi] at hp
+    | refresh => simp [Has, hi] at hp
+  | @update inc creation c s own columns texts u refresh hi hj hc ho hm ht hu hcols hr hall =>
+    have hk : raw.kind.computed = false := Bool.eq_false_iff.2 fun e => by have := hpv e; simp [plainView, hi] at this
+    refine ⟨raw, a1, a2, sql, tables, columns, hsql, fun e => by simp [queryOnly, hi] at e, fun _ path hp => ?_, fun e => by simp [hi] at e⟩
+    simp only [hk, Bool.false_eq_true, ↓reduceIte]
+    cases path with
+    | create =>
+      obtain ⟨_, _, hc, -⟩ := hc
+      exact ⟨creation, _, by simpa only [↓reduceIte] using hj, hc.asWritten⟩
+    | incremental =>
+      obtain ⟨_, _, _, hu, -⟩ := hu
+      exact ⟨texts, _, by simpa only [reduceCtorEq, ↓reduceIte] using ht, hu.asWritten⟩
+    | refresh =>
+      obtain ⟨inc', e, ha⟩ := hp
+      cases hi.symm.trans e
+      obtain ⟨r, hr'⟩ := Option.isSome_iff_exists.1 (hall ha)
+      obtain ⟨-, ts, h8, _, _, _, hg, -⟩ := hr r hr'
+      exact ⟨ts, _, by simpa only [reduceCtorEq, ↓reduceIte] using h8, hg.asWritten⟩
+
 /-- 題名: 渡された変換の外部の入力テーブルは、どれも、閉包のどれかのノードが、宣言された依存先として読む
 
 実行の順序のためだけに宣言されたテーブルは、外部の入力に入らない。だから、証明目標が、SQL の読まないテーブルについての前提を置くことは無い。

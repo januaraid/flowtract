@@ -93,6 +93,7 @@ reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前
 reading_phrase asMarkMoment : "書式を指定した CAST の結果が実行の時点に依りうることを示す印" := Mark.moment
 reading_phrase asMarkSession : "結果が実行する人に依りうることを示す印" := Mark.session
 reading_phrase asMarkUnprotected : "条件に守られない式があることを示す印" := Mark.unprotected
+reading_phrase asMarkLimit (k : GoogleSql.Tree.DataLimit) : "データによる上限のある呼び出し（{k}）があることを示す印" := Mark.limit k
 reading_phrase asMarkLaterRead : "テーブルができた後に読む論理ビューかマテリアライズドビューであることを示す印" := Mark.laterRead
 reading_phrase asMarkState : "実行の前からあるテーブルの列に頼ることを示す印" := Mark.state
 reading_phrase asMarkZone : "既定のタイムゾーンが UTC であることに頼ることを示す印" := Mark.zone

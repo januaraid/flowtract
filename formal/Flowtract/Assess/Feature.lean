@@ -148,7 +148,7 @@ inductive Matter where
   | declaration
   /-- The table given to an external table function has columns the declaration cannot take. -/
   | externalTableColumns
-  /-- The name of an external function or model is not written as the contract writes it. -/
+  /-- The name of a table, or of an external function or model, is not written as it is declared. -/
   | spelling
   /-- A constant that is not written in an accepted form. -/
   | constantForm
@@ -201,7 +201,7 @@ def name : Matter → String
   | .contractMismatch => "call that differs from its external contract"
   | .declaration => "declaration the analyzer cannot be given"
   | .externalTableColumns => "columns of a table given to an external table function"
-  | .spelling => "name of an external function or model not written as declared"
+  | .spelling => "name of a table, external function or model not written as declared"
   | .constantForm => "constant in a form that is not accepted"
   | .typeOperation => "operation on types without a defined meaning"
   | .outputColumn => "output column that cannot be stored under its name or type"
