@@ -2735,10 +2735,10 @@ def requirements : List Entry := [
             who := "大きなプロジェクトで処理を速くしたい保守担当者"
             situation := "依存をたどる定義を、速く計算できる形に書き換えた"
             wants := "速くしたことで、たどれる依存が変わっていないことを確かめる" }
-          technical := "そうした実装は 5 つある。依存の探索（Reach.reach）、JSON の文字への書き出し（renderJson）、保存した結果を読むときの改行の変換（feeds）、ビューの列の型を 1 回だけ求める変換（Stages.conv_eq_by）、どのビューも 1 回だけ調べて求める前提の一覧（premises_eq_by）である。Lean は、等しいことの証明がある実装だけを、定義の代わりにコンパイルする（@[csimp]）。"
+          technical := "そうした実装は 6 つある。依存の探索（Reach.reach）、JSON の文字への書き出し（renderJson）、保存した結果を読むときの改行の変換（feeds）、ビューの列の型を 1 回だけ求める変換（Stages.conv_eq_by）、どのビューも 1 回だけ調べて求める前提の一覧（premises_eq_by）、名前が同じかの判定（nameEq_run）である。Lean は、等しいことの証明がある実装だけを、定義の代わりにコンパイルする（@[csimp]）。"
           limits := "カタログを作るプログラム（formal/Generator）は、形式仕様の定義の外にある。そこでは、2 つの値がメモリの上で同じものかを調べる関数（sameObject）が、証明の無い実装に置き換えられている。使うのは、計算を省くための控えの鍵としてだけである。" },
         statements := [``Flowtract.Reach.reach_eq_impl, ``Flowtract.Translate.renderJson_eq_fast, ``Flowtract.Verify.Saved.feeds_eq_fast,
-          ``Flowtract.GoogleSql.Tree.Stages.conv_eq_by, ``Flowtract.Translate.Delivered.premises_eq_by] },
+          ``Flowtract.GoogleSql.Tree.Stages.conv_eq_by, ``Flowtract.Translate.Delivered.premises_eq_by, ``Flowtract.GoogleSql.Core.nameEq_run] },
       { title := "参照定義と一致する実装は、参照定義について証明した性質を受け継ぐ",
         description := {
           summary := "製品の実装が参照定義と一致すれば、参照定義について証明した性質がそのまま当てはまる。"

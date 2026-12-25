@@ -60,6 +60,7 @@ def nameEq (a b : String) : Decidable (a = b) :=
   if h : Nat.beq (nameCode a) (nameCode b) = true then .isTrue (nameCode_inj (Nat.eq_of_beq_eq_true h))
   else .isFalse fun e => h (e ▸ Nat.beq_refl _)
 
+/-- 題名: 名前を数で比べる判定は、文字列を比べる判定と同じである -/
 @[csimp] theorem nameEq_run : @nameEq = @instDecidableEqString := by funext a b; exact Subsingleton.elim _ _
 
 /-- Both decisions give the same truth value. -/

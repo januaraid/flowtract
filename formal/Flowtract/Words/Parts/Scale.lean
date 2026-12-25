@@ -15,6 +15,8 @@ reading_noun scStagesConv : "パイプラインの変換（定義どおりのも
 reading_noun scStagesConvBy : "ビューの列の型を 1 回だけ求める、パイプラインの変換" := @GoogleSql.Tree.Stages.convBy
 reading_noun scPremises : "生成する前提の一覧（定義どおりのもの）" := @Translate.Delivered.premises
 reading_noun scPremisesBy : "どのビューも 1 回だけ調べて求める、生成する前提の一覧" := @Translate.Delivered.premisesBy
+reading_noun scNameEq : "名前が同じかの、数で比べる判定" := @GoogleSql.Core.nameEq
+reading_noun scStringEq : "名前が同じかの、文字列を比べる判定" := @instDecidableEqString
 reading_phrase scCollected (sha : ByteArray → String) (i : Translate.StepInput) (asked : Std.HashMap String String) (rs : List Translate.Response) :
     "まとめて集めた答え{rs}での{i}の変換の結果（{sha}と、送った要求{asked}に照らす）" := Assess.collected sha i asked rs
 
