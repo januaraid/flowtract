@@ -39,7 +39,7 @@ structure Target where
 def Target.ids (t : Target) : List ColId := t.cols.map (·.id)
 
 /-- 意味: テーブルのすべての行を、すべての列とともに読む走査。 -/
-def Target.scan (t : Target) : Scan := .table ⟨t.cols, false, false⟩ t.name "" (List.range t.cols.length)
+def Target.scan (t : Target) : Scan := .table ⟨t.cols, false, []⟩ t.name "" (List.range t.cols.length)
 
 /-- 意味: MERGE の結合の結果の行が、どの行からできたか。`both` は対応する組、`target` は、対応するソースの行が無いテーブルの行
 （NOT MATCHED BY SOURCE）、`source` は、対応するテーブルの行が無いソースの行（NOT MATCHED BY TARGET）。 -/

@@ -31,7 +31,7 @@ def intT : Ty := .simple "INT64"
 def new (i : ColId) (name : String) (t : Ty) : Col := ⟨i, "", name, t⟩
 
 /-- 意味: 翻訳が作る走査の先頭。行を、計算した順に渡す。 -/
-def hd (cs : List Col) : Head := ⟨cs, true, false⟩
+def hd (cs : List Col) : Head := ⟨cs, true, []⟩
 
 /-- 意味: 組み込み関数の名前から作る関数。 -/
 def fn (name : String) : Fn := ⟨name, ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
@@ -61,7 +61,7 @@ open Build
 def Scan.plus (s : Scan) (cs : List (Col × Expr)) : Scan := .project (hd (s.head.all ++ cs.map (·.1))) cs s
 
 /-- 意味: 走査の行をつなげたもの。 -/
-def unionOf (cs : List Col) (is : List (Scan × List Col)) : Scan := .setOp ⟨cs, false, false⟩ "UNION_ALL" is
+def unionOf (cs : List Col) (is : List (Scan × List Col)) : Scan := .setOp ⟨cs, false, []⟩ "UNION_ALL" is
 
 /-- 意味: 2 行からなる走査。`b` は、使ってよい識別番号。 -/
 def twoRows (b : ColId) : Scan :=
@@ -162,7 +162,7 @@ def mergeCols (b : ColId) (t : Target) : MergeCols where
 
 /-- 意味: 番号を付けたテーブルの行を読む走査。 -/
 def oldRows (k : MergeCols) (t : Target) (old : String) : Scan :=
-  .table ⟨t.cols ++ [k.row], false, false⟩ old "" (List.range (t.cols.length + 1))
+  .table ⟨t.cols ++ [k.row], false, []⟩ old "" (List.range (t.cols.length + 1))
 
 /-- 意味: テーブルの行に、1 からの番号を付ける走査。 -/
 def numberScan (k : MergeCols) (t : Target) : Scan :=
@@ -193,15 +193,15 @@ def actScan (k : MergeCols) (t : Target) (old : String) (src : Scan) (on : Expr)
 /-- 意味: どの句も変えないテーブルの行。 -/
 def keptScan (k : MergeCols) (t : Target) (old acts : String) : Scan :=
   .filter (hd t.cols) ((oldRows k t old).plus [(k.flag, .subquery boolT "EXISTS" [(k.row, false)] none
-    (.filter (hd [k.other]) (.table ⟨[k.other, k.otherAct], false, false⟩ acts "" [0, 1])
+    (.filter (hd [k.other]) (.table ⟨[k.other, k.otherAct], false, []⟩ acts "" [0, 1])
       (caseE boolT (at_ k.other) [(out k.row, caseE boolT (at_ k.otherAct) [(num 0, no)] yes)] no)))])
     (ifE boolT (at_ k.flag) no yes)
 
 /-- 意味: 句が書く行。テーブルの行を変える句が、その行の複数の組の 1 つに当てはまれば、実行時エラー。 -/
 def writtenScan (k : MergeCols) (t : Target) (acts : String) (cs : List Clause) : Scan :=
-  .filter (hd k.vals) (Scan.plus (.table ⟨k.row :: k.act :: k.vals, false, false⟩ acts "" (List.range (t.cols.length + 2)))
+  .filter (hd k.vals) (Scan.plus (.table ⟨k.row :: k.act :: k.vals, false, []⟩ acts "" (List.range (t.cols.length + 2)))
     [(new (k.next + 1) "guard" intT, .subquery intT "SCALAR" [(k.row, false), (k.act, false)] none
-      (.filter (hd [k.other]) (.table ⟨[k.other], false, false⟩ acts "" [0])
+      (.filter (hd [k.other]) (.table ⟨[k.other], false, []⟩ acts "" [0])
         (caseE boolT (out k.act) [(num 0, no)] (caseE boolT (at_ k.other) [(out k.row, yes)] no))))])
     (writesExpr k cs)
 

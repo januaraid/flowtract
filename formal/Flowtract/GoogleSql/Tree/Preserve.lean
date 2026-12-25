@@ -66,6 +66,7 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
       simp only [Scan.conv, bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
     | [], _ | _ :: _ :: _, _ | [_], [] | [_], _ :: _ :: _ => simp [Scan.conv, bind_ok] at h
+  | pivot | unpivot | sample => simp [Scan.conv] at h
   | grouping hd i ks as gs cs b =>
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, h⟩ := h
@@ -94,8 +95,8 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
   | limit hd i c off =>
-    simp only [Scan.conv, bind_ok, refuse_else] at h
-    obtain ⟨_, _, _, h⟩ := h
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, _, h⟩ := h
     split at h
     · simp only [bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
@@ -176,10 +177,10 @@ theorem sorted_order_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {is : Lis
   exact ⟨by simpa using h1, q, h2, os, h3, rfl⟩
 
 theorem sorted_limit_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {c off : Option Expr} {P : OrderedPlan} (h : (Scan.limit hd i c off).sorted D W O = .ok P) :
-    hd.ordered = true ∧ off = none ∧ ∃ c' n r, c = some c' ∧ countOf c' = .ok n ∧ i.sorted D W O = .ok r ∧ P = ⟨shown hd.cols r.cur, .limit r.order n r.rel, r.order⟩ := by
-  simp only [Scan.sorted, bind_ok, bad_else, refuse_else, orRefuse_ok, Except.ok.injEq] at h
-  obtain ⟨h1, h2, n, ⟨c, rfl, h3⟩, r, h4, rfl⟩ := h
-  exact ⟨by simpa using h1, by simpa using h2, c, n, r, rfl, h3, h4, rfl⟩
+    hd.ordered = true ∧ ∃ n r, limitSpan c off = .ok n ∧ i.sorted D W O = .ok r ∧ P = ⟨shown hd.cols r.cur, .limit r.order n r.rel, r.order⟩ := by
+  simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
+  obtain ⟨h1, n, h3, r, h4, rfl⟩ := h
+  exact ⟨by simpa using h1, n, r, h3, h4, rfl⟩
 
 theorem sorted_project_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {cs : List (Col × Expr)} {P : OrderedPlan} (h : (Scan.project hd cs i).sorted D W O = .ok P) :
     hd.ordered = true ∧ ∃ r es hs, i.sorted D W O = .ok r ∧ Computed.conv D W O r.cur cs = .ok (es, hs) ∧ distinctIds (cs.map (·.1)) = true ∧
@@ -523,6 +524,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     exact array_node (Input.sim hx i h1) (fun hO => (Expr.sim hx hO a h2).1) h3.1 h3.2 (fun hO => Cond.sim hx hO on h4) h5 h
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
+  | .pivot .., _, h | .unpivot .., _, h | .sample .., _, h => by simp [Scan.conv] at h
   | .grouping hd i ks as gs cs b, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨p, h2, h⟩ := h
@@ -588,18 +590,14 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
   | .limit hd i c off, P, hi => by
     match i, hi with
     | .orderBy h' i is, h =>
-      simp only [Scan.conv, bind_ok, refuse_else, orRefuse_ok, bad_else] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
-      cases h2
-      obtain rfl : off = none := by simpa using h1
+      simp only [Scan.conv, bind_ok, bad_else] at h
+      obtain ⟨n, h3, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
       exact first_node (Scan.sim hx i h4) h3 h5 (by simpa using h6) h7 h8 h
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
-      simp only [bind_ok, refuse_else, orRefuse_ok] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, _, q, h4, P0, h5, h⟩ := h
-      cases h2
-      obtain rfl : off = none := by simpa using h1
+      simp only [bind_ok, refuse_else] at h
+      obtain ⟨n, h3, _, q, h4, P0, h5, h⟩ := h
       exact limit_node (Scan.sim hx _ h4) h3 h5 h
 
 theorem Scan.sorted_sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
@@ -608,7 +606,7 @@ theorem Scan.sorted_sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : 
     obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
     exact sorted_order (Scan.sim hx i h1) h2 hh
   | .limit hd i c off, _, h => by
-    obtain ⟨hh, rfl, c, n, r, rfl, h1, h2, rfl⟩ := sorted_limit_ok h
+    obtain ⟨hh, n, r, h1, h2, rfl⟩ := sorted_limit_ok h
     exact sorted_limit (Scan.sorted_sim hx i h2) h1 hh
   | .project hd cs i, _, h => by
     obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h

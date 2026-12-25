@@ -23,7 +23,10 @@ variable {D D0 : Decls} {w : World} {node : String} {T : Tables} {x' : Site → 
 theorem Stmt.fails {G : Core.Reading} {F : String → Row → Prop} (hw : Regular D w) (hG : G.width = D.core.width) (hT : TablesReal D T G) (hR : TablesRun D T)
     (hF : TablesFail D T F) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r)) {ρo : Row} (hr : r.Fails w G F node ρo) :
     ∃ e, Stmt.Ev (meaning D w node) T s (.error e) := by
-  simp only [Stmt.conv, bind_ok] at h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  simp only [fun res => Stmt.plain_ev (D := D) (w := w) (node := node) (tables := T) (s := s) (res := res)]
+  generalize s.plain D.externs = s at h ⊢
+  simp only [Stmt.convPlain, bind_ok] at h
   obtain ⟨q, h1, ts, h3, ps, h2, h⟩ := h
   generalize hr' : (if ps = List.range q.cols.length then q.rel else Rel.project (ps.map .col) q.rel) = r' at h
   split at h

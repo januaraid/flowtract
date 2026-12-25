@@ -262,7 +262,7 @@ variable {b : ColId} {acts : String} {ls : List Line} {A : List (List Value)}
 theorem kept_flag (hP : Helpers M) (hA : A.Perm (ls.map Line.vals)) (hT : ∀ r, x.tables acts r ↔ r = .ok (A.map store)) {r : Asn} {i : Nat}
     (hr : r b = some (some (.int (i + 1)))) :
     Is M x o r (.subquery boolT "EXISTS" [((mergeCols b t).row, false)] none
-      (.filter (hd [(mergeCols b t).other]) (.table ⟨[(mergeCols b t).other, (mergeCols b t).otherAct], false, false⟩ acts "" [0, 1])
+      (.filter (hd [(mergeCols b t).other]) (.table ⟨[(mergeCols b t).other, (mergeCols b t).otherAct], false, []⟩ acts "" [0, 1])
         (caseE boolT (at_ (mergeCols b t).other) [(out (mergeCols b t).row, caseE boolT (at_ (mergeCols b t).otherAct) [(num 0, no)] yes)] no)))
       (some (.bool (ls.any fun a => decide (a.1 = some i) && decide (a.2.1 ≠ 0)))) := by
   let k := mergeCols b t
@@ -270,7 +270,7 @@ theorem kept_flag (hP : Helpers M) (hA : A.Perm (ls.map Line.vals)) (hT : ∀ r,
     have hr' : r k.row.id = some (some (.int (i + 1))) := hr
     simp only [Params, List.mapM_cons, List.mapM_nil, hr']
     simp; rfl
-  have h1 : RowsRun M x (.of [b] [some (.int (i + 1))]) (.table ⟨[k.other, k.otherAct], false, false⟩ acts "" [0, 1]) ls
+  have h1 : RowsRun M x (.of [b] [some (.int (i + 1))]) (.table ⟨[k.other, k.otherAct], false, []⟩ acts "" [0, 1]) ls
       fun a => .of [b + 4, b + 5] [a.1.map fun (i : Nat) => .int (i + 1), some (.int a.2.1)] :=
     rows_table hT hA fun a _ => rfl
   have h2 := rows_filter (cs := [k.other]) (e := caseE boolT (at_ k.other) [(out k.row, caseE boolT (at_ k.otherAct) [(num 0, no)] yes)] no)
@@ -304,7 +304,7 @@ theorem kept_flag (hP : Helpers M) (hA : A.Perm (ls.map Line.vals)) (hT : ∀ r,
 theorem guard_res (hP : Helpers M) (hA : A.Perm (ls.map Line.vals)) (hT : ∀ r, x.tables acts r ↔ r = .ok (A.map store)) {r : Asn} {a : Line}
     (hr : r b = some (a.1.map fun (i : Nat) => .int (i + 1))) (hr' : r (b + 3) = some (some (.int a.2.1))) :
     let e : Expr := .subquery intT "SCALAR" [((mergeCols b t).row, false), ((mergeCols b t).act, false)] none
-      (.filter (hd [(mergeCols b t).other]) (.table ⟨[(mergeCols b t).other], false, false⟩ acts "" [0])
+      (.filter (hd [(mergeCols b t).other]) (.table ⟨[(mergeCols b t).other], false, []⟩ acts "" [0])
         (caseE boolT (out (mergeCols b t).act) [(num 0, no)] (caseE boolT (at_ (mergeCols b t).other) [(out (mergeCols b t).row, yes)] no)))
     (a.Bad ls → ∀ res, Expr.Ev M x o r e res ↔ res = .error .manyRows) ∧ (¬ a.Bad ls → ∃ v, Is M x o r e v) := by
   intro e
@@ -316,7 +316,7 @@ theorem guard_res (hP : Helpers M) (hA : A.Perm (ls.map Line.vals)) (hT : ∀ r,
     have h2 : r k.act.id = _ := hr'
     simp only [Params, List.mapM_cons, List.mapM_nil, h1, h2]
     simp; rfl
-  have h1 : RowsRun M x p (.table ⟨[k.other], false, false⟩ acts "" [0]) ls fun a => .of [b + 4] [a.1.map fun (i : Nat) => .int (i + 1)] :=
+  have h1 : RowsRun M x p (.table ⟨[k.other], false, []⟩ acts "" [0]) ls fun a => .of [b + 4] [a.1.map fun (i : Nat) => .int (i + 1)] :=
     rows_table hT hA fun a _ => rfl
   have h2 := rows_filter (cs := [k.other]) (e := caseE boolT (out k.act) [(num 0, no)] (caseE boolT (at_ k.other) [(out k.row, yes)] no))
     (k := fun a' : Line => decide (a.2.1 ≠ 0) && decide (a'.1 = a.1 ∧ a.1.isSome = true)) h1 (fun a' _ => by
@@ -365,9 +365,9 @@ theorem kept_gives (hP : Helpers M) (ht : t.Sound) (hb : ∀ i ∈ t.ids, i < b)
     rcases List.mem_append.1 hc with h | h
     · exact ht.types c h
     · cases List.mem_singleton.1 h; rfl
-  have hids : Head.ids ⟨t.cols ++ [k.row], false, false⟩ = t.ids ++ [b] := (ids_snoc (c := k.row) rfl).trans (by rw [ht.types.ids]; rfl)
+  have hids : Head.ids ⟨t.cols ++ [k.row], false, []⟩ = t.ids ++ [b] := (ids_snoc (c := k.row) rfl).trans (by rw [ht.types.ids]; rfl)
   have hlen : (t.cols ++ [k.row]).length = t.cols.length + 1 := by simp
-  have h1 := rows_table (M := M) (o := o) (h := ⟨t.cols ++ [k.row], false, false⟩) (a := "") (is := List.range (t.cols.length + 1)) (row := t.row) (g := t.row) hO hR fun q hq => by
+  have h1 := rows_table (M := M) (o := o) (h := ⟨t.cols ++ [k.row], false, []⟩) (a := "") (is := List.range (t.cols.length + 1)) (row := t.row) (g := t.row) hO hR fun q hq => by
     rw [← hlen, at_all hka, hlen, ← ht.row_length (a := q) (by obtain ⟨v, h, _⟩ := hts q hq; simp [h])]
     exact store_range
   rw [hids] at h1
@@ -397,7 +397,7 @@ theorem kept_gives (hP : Helpers M) (ht : t.Sound) (hb : ∀ i ∈ t.ids, i < b)
       rw [h4]
       exact congrArg some (List.append_inj h6 (by rw [vals_length h4, (hts q hq).length])).1
     · rw [only_of hi, only_of (mem_ids_append.2 (.inl (by
-        show i ∈ Head.ids ⟨t.cols ++ [k.row], false, false⟩
+        show i ∈ Head.ids ⟨t.cols ++ [k.row], false, []⟩
         rw [hids]; exact List.mem_append_left _ hi))), with_other]
       intro h
       have : i = b + 6 := List.mem_singleton.1 h
@@ -414,7 +414,7 @@ theorem written_gives (hP : Helpers M) (ht : t.Sound) {cs : List Clause} (hl : �
   have hka : AllKept (k.row :: k.act :: k.vals) := by
     intro c hc; rcases List.mem_cons.1 hc with rfl | hc; rfl
     rcases List.mem_cons.1 hc with rfl | hc; rfl; exact hk c hc
-  have hids : Head.ids ⟨k.row :: k.act :: k.vals, false, false⟩ = b :: (b + 3) :: k.vals.map (·.id) := hka.ids
+  have hids : Head.ids ⟨k.row :: k.act :: k.vals, false, []⟩ = b :: (b + 3) :: k.vals.map (·.id) := hka.ids
   have hvl : k.vals.length = t.cols.length := fresh_length
   have hval : ∀ i ∈ k.vals.map (·.id), b + 7 ≤ i ∧ i < k.next := fun i hi => by
     obtain ⟨d, h1, rfl⟩ := List.mem_map.1 hi; exact (mem_fresh h1).1
@@ -423,11 +423,11 @@ theorem written_gives (hP : Helpers M) (ht : t.Sound) {cs : List Clause} (hl : �
   have hlen : (k.row :: k.act :: k.vals).length = t.cols.length + 2 := by simp [hvl]
   have hal : ∀ a ∈ ls, a.vals.length = t.cols.length + 2 := fun a ha => by simp [Line.vals, hl a ha]
   let g : Expr := .subquery intT "SCALAR" [(k.row, false), (k.act, false)] none
-      (.filter (hd [k.other]) (.table ⟨[k.other], false, false⟩ acts "" [0])
+      (.filter (hd [k.other]) (.table ⟨[k.other], false, []⟩ acts "" [0])
         (caseE boolT (out k.act) [(num 0, no)] (caseE boolT (at_ k.other) [(out k.row, yes)] no)))
   let G : Col := new (k.next + 1) "guard" intT
-  have hw : writtenScan k t acts cs = .filter (hd k.vals) (Scan.plus (.table ⟨k.row :: k.act :: k.vals, false, false⟩ acts "" (List.range (t.cols.length + 2))) [(G, g)]) (writesExpr k cs) := rfl
-  have h1 := rows_table (M := M) (o := o) (h := ⟨k.row :: k.act :: k.vals, false, false⟩) (a := "") (is := List.range (t.cols.length + 2)) (g := Line.vals) hT hA fun a ha => by
+  have hw : writtenScan k t acts cs = .filter (hd k.vals) (Scan.plus (.table ⟨k.row :: k.act :: k.vals, false, []⟩ acts "" (List.range (t.cols.length + 2))) [(G, g)]) (writesExpr k cs) := rfl
+  have h1 := rows_table (M := M) (o := o) (h := ⟨k.row :: k.act :: k.vals, false, []⟩) (a := "") (is := List.range (t.cols.length + 2)) (g := Line.vals) hT hA fun a ha => by
     rw [← hlen, at_all hka, hlen, ← hal a ha]
     exact store_range
   rw [hids] at h1
@@ -443,7 +443,7 @@ theorem written_gives (hP : Helpers M) (ht : t.Sound) {cs : List Clause} (hl : �
       exact pick_values fun a ha => (hg a).2 (hbad a ha)
     have h2 := rows_plus (c := G) h1 hv
     have hin : ∀ i ∈ b :: (b + 3) :: k.vals.map (·.id), i ∈ (hd ((k.row :: k.act :: k.vals) ++ [G])).ids := fun i hi =>
-      mem_ids_append.2 (.inl (by show i ∈ Head.ids ⟨k.row :: k.act :: k.vals, false, false⟩; rw [hids]; exact hi))
+      mem_ids_append.2 (.inl (by show i ∈ Head.ids ⟨k.row :: k.act :: k.vals, false, []⟩; rw [hids]; exact hi))
     have hng : ∀ i ∈ b :: (b + 3) :: k.vals.map (·.id), i ∉ [G.id] := fun i hi h => by
       have h3 : i = k.next + 1 := List.mem_singleton.1 h
       have h4 : i < k.next := by

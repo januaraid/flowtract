@@ -46,7 +46,7 @@ theorem stored_err {h : Head} {n a : String} {is : List Nat} {R : List (List Val
   | input hm _ => simp [Scan.inputs] at hm
 
 /-- All columns of a row. -/
-theorem at_all {cs : List Col} (hk : AllKept cs) {b c : Bool} : Head.at ⟨cs, b, c⟩ (List.range cs.length) = List.range cs.length := by
+theorem at_all {cs : List Col} (hk : AllKept cs) {b : Bool} {c : List String} : Head.at ⟨cs, b, c⟩ (List.range cs.length) = List.range cs.length := by
   have h : ∀ (cs : List Col) (is : List Nat), AllKept cs → is.length = cs.length → Head.at ⟨cs, b, c⟩ is = is := by
     intro cs is hk hl
     simp only [Head.at]

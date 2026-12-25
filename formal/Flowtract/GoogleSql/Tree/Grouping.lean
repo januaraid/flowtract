@@ -68,8 +68,8 @@ def openTotal (cols : List Col) (input : Scan) (aggs : List (Col × Agg)) : Scan
   let bool : Ty := .simple "BOOL"
   let double : Ty := .simple "DOUBLE"
   let rows : Col := ⟨(aggs.map (·.1.id)).foldl max 0 + 1, "$grouping", "$rows", int⟩
-  .filter ⟨cols, false, false⟩
-    (.aggregate ⟨cols ++ [rows], false, false⟩ input [] (aggs ++ [(rows, .mk (builtin "$count_star") int [] false "" none [] none)]))
+  .filter ⟨cols, false, []⟩
+    (.aggregate ⟨cols ++ [rows], false, []⟩ input [] (aggs ++ [(rows, .mk (builtin "$count_star") int [] false "" none [] none)]))
     (.call (builtin "$or") bool
       [.call (builtin "$greater") bool [.col rows false, .lit int (.int 0) false 0],
         .call (builtin "$less") bool [.call (builtin "rand") double [], .lit double (.double 0x3FE0000000000000) false 0]])
@@ -82,8 +82,8 @@ def groupedBy (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List
   let added := h.all.filterMap fun c => match calls.find? (·.2 = c) with
     | some k => some (c, .lit (.simple "INT64") (.int (if set.contains k.1 then 0 else 1)) false 0)
     | none => if (keys.map (·.1)).contains c && !set.contains c then some (c, .lit c.type .null false 0) else none
-  .project ⟨h.all, false, false⟩ added
-    (if here.isEmpty then openTotal cols input aggs else keyedAggregate ⟨cols, false, false⟩ input here aggs)
+  .project ⟨h.all, false, []⟩ added
+    (if here.isEmpty then openTotal cols input aggs else keyedAggregate ⟨cols, false, []⟩ input here aggs)
 
 /-- 意味: `GROUPING SETS`・`ROLLUP`・`CUBE` の付いた集約を、集合ごとの集約の `UNION ALL` として書いたもの。 -/
 def groupingBody (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (sets : List GroupingSet)

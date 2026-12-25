@@ -21,8 +21,8 @@ variable {h : Head} {i : Scan}
 theorem sorted_order_fail {q : Plan} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (hf : RSFail M x w G F node O i q) :
     SortedFail M x w G F node O (.orderBy h i is) ⟨shown h.cols (slots q.cols), q.rel, os⟩ := fun o ρo hO hr => input_fails (.head _) (hf o ρo hO hr)
 
-theorem sorted_limit_fail {P : OrderedPlan} {c : Option Expr} {n : Nat} (hk : P.Keys) (hf : SortedFail M x w G F node O i P) :
-    SortedFail M x w G F node O (.limit h i c none) ⟨shown h.cols P.cur, .limit P.order n P.rel, P.order⟩ := fun o ρo hO hr => by
+theorem sorted_limit_fail {P : OrderedPlan} {c off : Option Expr} {n : Core.Span} (hk : P.Keys) (hf : SortedFail M x w G F node O i P) :
+    SortedFail M x w G F node O (.limit h i c off) ⟨shown h.cols P.cur, .limit P.order n P.rel, P.order⟩ := fun o ρo hO hr => by
   rcases hr with hr | ⟨_, _, hb⟩
   · exact input_fails (.head _) (hf o ρo hO hr)
   · refine (hb.columns fun e he => ?_).elim

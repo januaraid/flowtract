@@ -173,12 +173,13 @@ where
 /-- 意味: 列の並びのうち、型に値の意味があるもの。 -/
 def kept (cs : List Col) : List Col := cs.filter (·.type.sql?.isSome)
 
-/-- 意味: 走査が上に渡す列の並び（`all`。答えのとおり）と、行の順序に意味があると解析器が述べているか。`tableClause` は、
-テーブル関数の引数に `TABLE t` と書かれた走査か（`(SELECT * FROM t)` と同じ行を渡す。意味は変わらない）。 -/
+/-- 意味: 走査が上に渡す列の並び（`all`。答えのとおり）と、行の順序に意味があると解析器が述べているか。`notes` は、SQL での
+書き方についての解析器の注記で、行は変わらない。テーブル関数の引数に `TABLE t` と書かれた走査（`(SELECT * FROM t)` と同じ行を渡す）や、
+集合演算の列の対応の付け方（`BY NAME`・`CORRESPONDING`。解析器が列を並べ替え済みなので、対応は位置による）を記す。 -/
 structure Head where
   all : List Col
   ordered : Bool
-  tableClause : Bool := false
+  notes : List String := []
   deriving DecidableEq
 
 /-- **The columns of the rows of a scan**: a column of a type without value semantics is no part of
@@ -224,7 +225,7 @@ inductive Expr where
   | subquery (type : Ty) (kind : String) (params : List (Col × Bool)) (input : Option Expr)
       (scan : Scan)
 /-- 意味: 集約関数の呼び出し。`args` は、グループの行ごとに計算する式の全部で、関数の引数、`HAVING MAX`・`HAVING MIN` の式（`having` があれば
-1 つ）、`ORDER BY` のキーの列の順に並ぶ。`having` は `MAX` か `MIN`。
+1 つ）、`ORDER BY` のキーの列の順に並ぶ。`having` は `MAX` か `MIN`。`PIVOT` の意味を述べるところでは `WHERE` で、式の値が TRUE の行だけを読む。
 
 例: `ARRAY_AGG(x ORDER BY k LIMIT 3)` の `args` は `x` と `k`。 -/
 inductive Agg where
@@ -279,12 +280,21 @@ inductive Scan where
   `resolved`: the types of the arguments once more, as the analyzer saw them. -/
   | tvf (head : Head) (name alias : String) (resolved : List Kept) (output : List (String × Ty))
       (args : List TvfArg) (indexes : List Nat) (sig : Sig)
+  /-- PIVOT. `cols`: every column it makes, with the positions of its call and of its value. -/
+  | pivot (head : Head) (input : Scan) (keys : List (Col × Expr)) (calls : List Agg) (target : Expr) (values : List Expr)
+      (cols : List (Col × Int × Int))
+  /-- UNPIVOT. For every one of `args` a row, with the values of its columns in `values` and its label in `label`; `passed`: the other
+  columns; `nulls`: INCLUDE NULLS. -/
+  | unpivot (head : Head) (input : Scan) (values : List Col) (label : Col) (labels : List Expr) (args : List (List Col))
+      (passed : List (Col × Expr)) (nulls : Bool)
+  /-- TABLESAMPLE. -/
+  | sample (head : Head) (input : Scan) (method : String) (size : Expr) (unit : String)
   | orderBy (head : Head) (input : Scan) (items : List OrderItem)
   | limit (head : Head) (input : Scan) (count : Option Expr) (offset : Option Expr)
 end
 
 instance : Inhabited Expr := ⟨.lit default .null false 0⟩
-instance : Inhabited Scan := ⟨.singleRow ⟨[], false, false⟩⟩
+instance : Inhabited Scan := ⟨.singleRow ⟨[], false, []⟩⟩
 
 /-- 意味: 解析を終えた問い合わせ文 1 つ。出力する列（名前と、走査の列）と走査の木。 -/
 structure Stmt where
@@ -305,7 +315,7 @@ def Expr.type : Expr → Ty
 def Scan.head : Scan → Head
   | .singleRow h | .table h .. | .filter h .. | .project h .. | .join h .. | .aggregate h .. | .grouping h .. | .keyed h ..
   | .analytic h .. | .setOp h .. | .array h .. | .withs h .. | .withRef h _ | .tvf h ..
-  | .orderBy h .. | .limit h .. => h
+  | .pivot h .. | .unpivot h .. | .sample h .. | .orderBy h .. | .limit h .. => h
 
 /-- The name of a type, for messages. -/
 def Ty.show : Ty → String
