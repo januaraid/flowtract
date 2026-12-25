@@ -289,7 +289,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
   | some resp =>
     match resp.reply with
     | .trap text =>
-      stopFailed ("request " ++ r.id ++ ": the analyzer module trapped or exceeded a limit: " ++ text)
+      stopFailed ("node " ++ node ++ ": the analyzer module trapped or exceeded a limit on a statement of this node (request " ++ r.id ++ "): " ++ text)
     | .answer 0 payload =>
       match Proto.decode ds r.entry.responseType payload with
       | .ok m => .ok (some (m, payload))
@@ -304,7 +304,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
       else stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
         payloadText payload)
     | .answer 3 payload =>
-      stopFailed ("request " ++ r.id ++ ": the analyzer module failed: " ++ payloadText payload)
+      stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ payloadText payload)
     | .answer s _ =>
       stopFailed ("request " ++ r.id ++ ": unknown status " ++ toString s)
 
