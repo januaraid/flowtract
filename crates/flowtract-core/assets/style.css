@@ -41,6 +41,10 @@ code, .code { font-family: var(--mono); font-size: .9em; }
 .top button { font: inherit; font-size: .86rem; background: none; border: 1px solid var(--rule); border-radius: 3px; padding: .2em .7em; color: var(--ink); cursor: pointer; }
 .top button:hover { border-color: var(--soft); }
 .menu { display: none; }
+@media (min-width: 860.02px) {
+  body.noside #side, body.noside #grip { display: none; }
+  body.noside .body { grid-template-columns: minmax(0, 1fr); }
+}
 .body { display: grid; grid-template-columns: var(--sidew) minmax(0, 1fr); align-items: start; }
 #side { position: sticky; top: var(--top); height: calc(100vh - var(--top)); overflow: auto; padding: .8rem .8rem 3rem;
   border-right: 1px solid var(--rule); font-size: .88rem; background: var(--faint); }
@@ -105,6 +109,7 @@ tr.cdiff td { background: var(--faint); font-weight: 600; }
 .gt .tn.leaf { padding-left: 1.2rem; border-left: 1px solid var(--rule); }
 .gt .gk { flex: none; font-size: .74rem; color: var(--soft); min-width: 2.6em; }
 .gt .gtt { font-weight: 600; }
+.gt .gid { flex: none; font-family: var(--mono); font-size: .74rem; font-weight: 400; color: var(--soft); }
 .gt .lv-purpose > summary .gtt { font-size: 1.12rem; }
 .gt .lv-req > summary .gtt, .gt .lv-cond .gtt { font-weight: 400; }
 .gt .gab { margin: 0 0 .3rem 1.3rem; }
@@ -142,6 +147,17 @@ ul.dl > li { padding: .3rem 0; border-top: 1px solid var(--rule); }
 /* requirement page */
 .gpath { margin: .6rem 0; font-size: .9rem; }
 .gpath .gk { font-size: .72rem; color: var(--soft); }
+/* the table of contents stays at the upper edge; its list opens over the text */
+nav.toc { position: sticky; top: var(--top); z-index: 10; margin: -.9rem 0 .8rem; background: var(--paper); border-bottom: 1px solid var(--rule); }
+nav.toc[hidden] { display: none; }
+nav.toc > details.fold { margin: 0; }
+nav.toc > details.fold > summary { width: auto; }
+nav.toc > details.fold[open] > ol { position: absolute; left: 0; right: 0; margin: 0; padding: .5rem 1rem .7rem 1.4rem; list-style: none; max-height: 60vh; overflow: auto;
+  background: var(--paper); border: 1px solid var(--rule); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
+nav.toc li button { font: inherit; font-size: .9rem; text-align: left; background: none; border: 0; padding: .15rem 0; color: var(--brand-ink); cursor: pointer; }
+nav.toc li button:hover { text-decoration: underline; }
+nav.toc li .cn { margin-right: .6em; font-size: .86em; color: var(--soft); }
+nav.toc:not([hidden]) ~ * :is(h2, h3, h4, details, section, tr, [id]) { scroll-margin-top: calc(var(--top) + 3rem); }
 nav.cindex { margin: 1.4rem 0 .6rem; }
 nav.cindex ol { margin: .2rem 0; padding-left: 1.6em; }
 nav.cindex li { padding: .1rem 0; }
@@ -346,6 +362,7 @@ ul.projects li > a { font-size: 1.1rem; font-weight: 700; }
 @media (min-width: 1180px) {
   body.with-panel { --sidew: min(var(--side), 30vw); }
   body.with-panel .body { grid-template-columns: var(--sidew) minmax(0, 1fr) var(--panel); }
+  body.noside.with-panel .body { grid-template-columns: minmax(0, 1fr) var(--panel); }
   #panel { position: sticky; top: var(--top); height: calc(100vh - var(--top)); overflow: auto; border-left: 1px solid var(--rule); }
 }
 @media (max-width: 1179.98px) {
@@ -355,6 +372,7 @@ ul.projects li > a { font-size: 1.1rem; font-weight: 700; }
 }
 @media (max-width: 860px) {
   .menu { display: inline-block; }
+  .foldside { display: none; }
   .body { grid-template-columns: minmax(0, 1fr); }
   #side, #grip { display: none; }
   body.drawer #side { display: block; position: fixed; z-index: 35; left: 0; top: var(--top); width: min(88vw, 340px); box-shadow: 6px 0 24px rgba(0, 0, 0, .15); }

@@ -55,6 +55,12 @@
   }
   function node(p) { return p.reduce(function (e, i) { return e && e.childNodes[i]; }, root); }
   function top(e) { return e && e.isConnected ? e.getBoundingClientRect().top : null; }
+  /* The innermost element of the text that the upper edge of the reading area meets first. */
+  function line(e) {
+    var y = document.querySelector('.top').getBoundingClientRect().bottom, k;
+    while (e && (k = Array.prototype.find.call(e.children, function (c) { return c.getBoundingClientRect().bottom > y; }))) e = k;
+    return e;
+  }
 
   /* ----- the commands ----- */
   function keep(tab, k, v) { try { (tab ? sessionStorage : localStorage).setItem(k, v); } catch (e) { /* the browser keeps nothing */ } }
@@ -73,7 +79,15 @@
     scroll: function (y) { window.scrollTo(0, y); },
     shift: function (dy) { window.scrollBy(0, dy); },
     into: function (p, center) { var e = node(p); if (e) e.scrollIntoView({ block: center ? 'center' : 'start' }); },
-    focus: function (p) { var e = node(p); if (e) e.focus({ preventScroll: true }); },
+    /* A heading takes the keyboard only while it has it. */
+    focus: function (p) {
+      var e = node(p);
+      if (!e) return;
+      e.focus({ preventScroll: true });
+      if (document.activeElement === e) return;
+      e.tabIndex = -1; e.focus({ preventScroll: true });
+      e.addEventListener('blur', function () { e.removeAttribute('tabindex'); }, { once: true });
+    },
     refocus: function () { if (held && held.isConnected) held.focus({ preventScroll: true }); held = null; },
     top: function (p) { var e = node(p); if (e) e.scrollTop = 0; },
     remember: function (h, o) { try { history.replaceState({ h: h, y: Math.round(window.scrollY), o: o }, ''); } catch (e) { /* the browser refuses for a while */ } },
@@ -96,10 +110,11 @@
   function put(which, b) { var at = X.buffer(which, b.length); new Uint8Array(X.memory.buffer, at, b.length).set(b); }
   function turn(m, bytes, event) {
     put(0, enc.encode(JSON.stringify(m))); if (bytes) put(1, bytes);
-    var at = X.step(), r = JSON.parse(dec.decode(new Uint8Array(X.memory.buffer, at, X.length()))), q = r.q, y = null;
+    var at = X.step(), r = JSON.parse(dec.decode(new Uint8Array(X.memory.buffer, at, X.length()))), q = r.q, y = null, l = null, ly;
     if (q.d && event) event.preventDefault();
     if (q.h) held = node(q.h);
     if (q.m) y = top(held);
+    if (q.r) { l = line(node(q.r)); ly = top(l); }
     patch(root, r.p);
     if (document.body.className !== q.b) document.body.className = q.b;
     document.documentElement.style.setProperty('--side', q.w + 'px');
@@ -108,6 +123,7 @@
       var b = held.getBoundingClientRect(), s = document.getElementById('panel');
       turn({ e: 'held', before: Math.round(y), top: Math.round(b.top), bottom: Math.round(b.bottom), sheet: getComputedStyle(s).position === 'fixed' ? Math.round(s.getBoundingClientRect().top) : null });
     }
+    if (l) turn({ e: 'moved', before: Math.round(ly), top: Math.round(top(l)) });
     q.c.forEach(function (c) { DO[c[0]].apply(null, c.slice(1)); });
   }
   /* An event during a turn (the browser reports the loss of the keyboard while an element is removed) waits for its end; the way

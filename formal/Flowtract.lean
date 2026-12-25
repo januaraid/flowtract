@@ -1,9 +1,11 @@
 import Flowtract.Notation
 import Flowtract.Words
 import Flowtract.Words.Viewer
+import Flowtract.Words.Parts.ViewNav
 import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations
+import Flowtract.Viewer.Ways
 import Flowtract.Viewer.EncodeSound
 import Flowtract.Viewer.DiffSound
 import Flowtract.Viewer.ChangeSound
