@@ -99,7 +99,7 @@ def Program.at (P : Program) (p : Case) : Model where
   among := P.amongAt p
 
 /-- 意味: 要件の文と前提が名指しする時点。どの場合にも、対象を作る文を始める時点である。 -/
-@[reducible] def Program.moment (P : Program) (E : RunWorld) : RunMoment := ⟨E.day (P.nodes.final P.target)⟩
+@[reducible] def Program.moment (P : Program) (E : RunWorld) : RunMoment := ⟨E.day (P.nodes.final P.target), E.day⟩
 
 /-- 意味: 入力のデータベースで、実行の前の状態を持つテーブルの有無が、場合 `p` のとおりであること。 -/
 def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈ P.states, (p t.table).present = (db t.table).isSome

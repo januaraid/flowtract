@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Merge.Forms
+import Flowtract.GoogleSql.Core.Builtin.CastLaws
 
 /-!
 # Flowtract.GoogleSql.Core.Merge.Snapshot — the conditions of a dbt snapshot
@@ -9,6 +10,8 @@ conditions are the same in every snapshot; only the columns differ. With the str
 * `Snapshot.isNew_iff`, `isNew_absent` — which rows are staged to be inserted;
 * `Snapshot.isChanged_iff` — which open records are staged to be ended;
 * `Snapshot.noEnd_eval` — a new record has no end;
+* `Snapshot.recordId` — the identifier of a record; `Snapshot.idOf_eval`: the query computes it; `Snapshot.recordId_inj`, `Snapshot.new_apart` — what is needed so
+  that a new record has an identifier of its own;
 * `Merge.part_sublist` — a key that is unique among some of the rows only, as that of the open records.
 -/
 
@@ -108,6 +111,76 @@ theorem noEnd_eval (h : r[u]? = some a) (ha : a.alike a = true) : (noEnd u).eval
     fun _ _ _ => by rw [Expr.eval]
   rw [noEnd, Expr.eval, e, q, decide_eq_true rfl]
   simp only [Expr.eval, cellAt_full h]
+  rfl
+
+/-! ### The identifier of a record
+
+Where the identifier of a new record is that of an open one, the MERGE finds two rows for the open record and fails. So normal execution needs two things: that no two
+texts that occur have the same MD5 (`Hash.NoCollision`), and that no two records have the same text. With the strategy `timestamp` the second follows from the
+condition of the update, which asks for a later time. With the strategy `check` and no `updated_at` the time is the moment at which the staging
+statement begins: then the records from before the run have to be older than that moment, which only an assumption can say (`RunMoment.nowOf`). -/
+
+/-- 意味: 記録の識別子のために、dbt がハッシュ関数に渡すバイトの並び。鍵を文字列にした `key` と、更新の時刻 `u` を、`|` でつないだものである。
+`strategy='check'` で `updated_at` が無ければ、`u` は、差分を求める文を始めた時点である。 -/
+def idText (key : String) (u : Int) : List UInt8 := Txt.utf8 (key ++ "|" ++ String.ofList (timestampChars u)).toList
+
+/-- 意味: 記録の識別子 `dbt_scd_id`。`idText` の MD5 を 16 進数で書いた文字列。 -/
+def recordId (key : String) (u : Int) : String := String.ofList (Txt.toHex (Hash.md5 (idText key u)))
+
+/-- No written time contains the separator. -/
+theorem time_free {u : Int} : '|' ∉ timestampChars u := by
+  intro h
+  unfold timestampChars datetimeChars dateChars timeChars at h
+  have hs : ∀ n, '|' ∉ subsecondChars n := fun n h => by
+    unfold subsecondChars at h
+    repeat' split at h
+    all_goals simp [padChars_free (c := '|') (by decide)] at h
+  simp only [List.mem_append, List.mem_cons, padChars_free (c := '|') (by decide), hs, false_or, or_false] at h
+  revert h; decide
+
+/-- 題名: 鍵か更新の時刻が違えば、識別子のもとになる文字列は違う
+
+The key may contain the separator: the time after the last one does not. -/
+theorem idText_inj {k l : String} {u v : Int} (hu : timestampMin ≤ u ∧ u ≤ timestampMax) (hv : timestampMin ≤ v ∧ v ≤ timestampMax)
+    (h : idText k u = idText l v) : k = l ∧ u = v := by
+  have h := congrArg List.reverse (Hash.utf8_inj.1 h)
+  simp only [String.toList_append, String.toList_ofList, List.reverse_append, show ("|" : String).toList.reverse = ['|'] from rfl, List.singleton_append] at h
+  obtain ⟨h1, h2⟩ := append_sep_inj (by simpa using time_free) (by simpa using time_free) h
+  exact ⟨String.toList_injective (List.reverse_inj.1 h2), timestampChars_inj hu hv (List.reverse_inj.1 h1)⟩
+
+/-- 題名: 実際に現れる文字列の中で MD5 が衝突しなければ、識別子の同じ記録は、鍵も更新の時刻も同じである
+
+変数:
+* `ha` — 前提。`texts` は、表と注文に実際に現れるものだけでよい -/
+theorem recordId_inj {texts : List (List UInt8)} (ha : Hash.NoCollision Hash.md5 texts) {k l : String} {u v : Int}
+    (hu : timestampMin ≤ u ∧ u ≤ timestampMax) (hv : timestampMin ≤ v ∧ v ≤ timestampMax) (h1 : idText k u ∈ texts) (h2 : idText l v ∈ texts)
+    (h : recordId k u = recordId l v) : k = l ∧ u = v :=
+  idText_inj hu hv (ha _ h1 _ h2 (Hash.toHex_inj.1 (String.ofList_injective h)))
+
+/-- 題名: 前からの記録がどれも、差分を求める文を始める時点より古ければ、新しい記録の識別子は、前からの記録のどれとも違う
+
+**What the strategy `check` needs where the snapshot names no column with the time of the update.** That the records are older (`hu`) is an assumption about the
+table and that moment (`Verify.recordsBefore`).
+
+変数:
+* `c` — 差分を求める文を始める時点。前提の中では `RunMoment.nowOf`
+* `k`、`u` — 前からの記録の鍵と時刻
+* `l` — 新しい記録の鍵 -/
+theorem new_apart {texts : List (List UInt8)} (ha : Hash.NoCollision Hash.md5 texts) {k l : String} {u : Int} {c : Clock}
+    (hu : timestampMin ≤ u ∧ u < c.now) (h1 : idText k u ∈ texts) (h2 : idText l c.now ∈ texts) : recordId k u ≠ recordId l c.now := fun h => by
+  have hc : timestampMin ≤ c.now ∧ c.now ≤ timestampMax := c.now_ok
+  have := (recordId_inj ha ⟨hu.1, by omega⟩ hc h1 h2 h).2
+  omega
+
+/-- 意味: dbt が書く、識別子を求める式。`key` は鍵を文字列にする式、`time` は更新の時刻の式。 -/
+def idOf (key time : Expr) : Expr :=
+  .call (.lib (.text .toHex)) [.call (.lib (.hash .md5)) [.call .concat [.call .concat [.ifNull key (.lit .string (some (.str ""))), .lit .string (some (.str "|"))],
+    .ifNull (.call (.lib (.cast .timestampToString)) [time]) (.lit .string (some (.str "")))]]]
+
+/-- 題名: dbt の式が求める識別子は、鍵と更新の時刻の `recordId` であり、求めるときに失敗しない -/
+theorem idOf_eval {key time : Expr} {s : String} {t : Int} (hk : key.eval env out r.full = .pure (some (.str s)))
+    (ht : time.eval env out r.full = .pure (some (.timestamp t))) : (idOf key time).eval env out r.full = .pure (some (.str (recordId s t))) := by
+  simp only [idOf, Expr.eval, Expr.evalList, hk, ht]
   rfl
 
 end Snapshot

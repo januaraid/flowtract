@@ -67,7 +67,7 @@ written that computes the value.
 * **BEGIN TRANSACTION and COMMIT** do nothing in a run that succeeds; between them only queries, statements that change rows, variables and temporary tables
   are accepted (`transactions`). A run that ends without COMMIT is rolled back, so every transaction has to be closed in the same script.
 * **ROLLBACK** outside a branch: the rows of every table that the statements since BEGIN name as their target are kept in a temporary table at BEGIN and put back at ROLLBACK
-  (`undoPieces`); the statements between them run and can fail. A transaction that makes, changes or drops a table or sets a variable before its ROLLBACK is refused (the documents do not say what becomes of the variable), and so is a
+  (`Saved`); the statements between them run and can fail. The names are found in the text; that no other table is written is checked when the statements are read (`Scope.undoing`). A transaction that makes, changes or drops a table or sets a variable before its ROLLBACK is refused (the documents do not say what becomes of the variable), and so is a
   ROLLBACK that is run on some paths only, unless its branch ends with RAISE. That the rows are the whole of what ROLLBACK puts back is trusted.
 
 **What is proved and what is trusted.** The statements and conditions occur in the script in their order, and nothing but white space, comments,
@@ -726,7 +726,7 @@ def silent (cs : List Char) : Bool :=
 
 /-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
-モデルの外で確かめることがある文。`transaction` は、トランザクションの始まり（真）か終わり（偽）。
+モデルの外で確かめることがある文。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
 `zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
@@ -735,7 +735,7 @@ inductive ItemKind where
   | fields (names : List String)
   | passed (unread : Bool)
   | noted (note : String)
-  | transaction (begins : Bool)
+  | transaction (begins : Bool) (undone : Option (List String))
   | zone (name : Option String)
   deriving DecidableEq, Repr
 
@@ -760,7 +760,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. | .zone _ => true
-  | .set _ | .fields _ | .passed _ | .noted _ | .transaction _ => false
+  | .set _ | .fields _ | .passed _ | .noted _ | .transaction .. => false
 
 /-- 意味: 変数の名前は、大文字と小文字を区別しない。 -/
 def variableKey (n : String) : String := n.map Char.toLower
@@ -1211,6 +1211,27 @@ def callPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) 
   let texts := ps.filterMap fun x => if x.1.mode = .out then none else (guessText st.texts x.2).map (variableKey x.1.name, ·)
   .ok (idle, r.1, (⟨r.2, texts, (st.known, st.texts) :: st.frames, false⟩ : Cutting).typed r.2)
 
+/-- 題名: 手続きの呼び出しの始まりを書き直した後の文には、呼び出しの前に宣言されていた変数は、Flowtract が作ったものを除き、どれも見えない
+
+変数:
+* `sql` — スクリプト
+* `st` — 呼び出しの前に覚えていること
+* `gate` — 呼び出しに付く条件
+* `c` — 手続きの呼び出し
+* `r` — 書き直した文と、その後に覚えていること
+* `n` — 変数の名前 -/
+theorem call_hides {sql : String} {st : Cutting} {gate : Option Nat} {c : ProcCall} {r : Piece × List Piece × Cutting} (h : callPieces sql st gate c = .ok r) :
+    ∀ n ∈ st.known.map (·.1), Dynamic.isOwn n = false → n ∈ r.2.2.hides := by
+  unfold callPieces at h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  cases h
+  intro n hn ho
+  exact List.mem_filter.2 ⟨hn, by simp [ho]⟩
+
 /-- 意味: 手続きの呼び出しの終わり。OUT と INOUT の引数の値を、呼び出し側の変数に入れ、手続きの変数を終わらせる。 -/
 def backPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) : V (Piece × List Piece × Cutting) :=
   match st.frames with
@@ -1227,14 +1248,11 @@ def backPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) 
 def procedureNote (name : String) : String :=
   "The script creates or replaces the procedure " ++ name ++ ", which stays after the run. The calls in this script were read with the body written here. Confirm outside that no other processing changes the procedure during the run."
 
-/-- **ROLLBACK.** The rows that a table had when the transaction began are kept in a temporary table and put back.
-
-意味: `ROLLBACK` で終わるトランザクションが書くテーブル `t` 1 つのために、始まり（`begins`）では内容を一時テーブルに控える文、終わりではそれを戻す文。`i` は、テーブルの番号。 -/
-def undoPieces (begins : Bool) (x : String × Nat) : V (List Piece) := do
-  let t ← quotedName x.1
-  let kept := "`flowtract_saved_" ++ toString x.2 ++ "`"
-  .ok (if begins then [⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ kept ++ " AS SELECT * FROM " ++ t, []⟩]
-    else [⟨.statement false, "DELETE FROM " ++ t ++ " WHERE TRUE", []⟩, ⟨.statement false, "INSERT INTO " ++ t ++ " SELECT * FROM " ++ kept, []⟩])
+/-- 意味: `SET` が値を入れる変数。 -/
+def Shape.sets : Shape → List String
+  | .set n _ => [n]
+  | .fields ns _ => ns
+  | _ => []
 
 /-- 意味: 書かれたままの文 `whole` が、関数を作る文であること。 -/
 def Shape.makesFunction : Shape → (whole : String) → Bool
@@ -1265,15 +1283,15 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
       else callPieces sql st c.gate p
     | .plain (.back p) => backPieces sql st c.gate p
     | .plain (.defined name) => .ok (⟨.noted (procedureNote name), "SELECT 1", []⟩, [], st)
-    | .plain (.transaction begins undone) => do
-      let ps ← mapV (undoPieces begins) (undone.getD []).zipIdx
-      .ok (⟨.transaction begins, "SELECT 1", []⟩, ps.flatten, st)
+    | .plain (.transaction begins undone) => .ok (⟨.transaction begins undone, "SELECT 1", []⟩, [], st)
     | .plain (.zone _) => do
       if c.away || !st.frames.isEmpty then
         refuse (.value "script" "SET" "@@time_zone in a procedure" "SET @@time_zone in the script itself; the documents do not say which time zone holds after the CALL")
       let y ← c.item sql whole st.known
       .ok (⟨y.1, y.2.1, st.hides⟩, [], { st with zoned := true })
     | .plain s => do
+      if s.sets.any fun n => st.hides.contains (variableKey n) then
+        refuse (.value "script" "SET" "a variable of the script in a procedure, which does not see it" "a variable or a parameter of the procedure")
       if c.away && s.makesFunction whole then
         refuse (.value "script" "CREATE FUNCTION" "in a procedure" "a function made by the script itself; a temporary function made in a procedure ends with the procedure")
       let y ← c.item sql whole st.known

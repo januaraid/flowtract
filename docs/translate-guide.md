@@ -370,8 +370,8 @@ dbt では、関数を作るのは `dbt build` で、`dbt run` は作らない�
 
 - `EXECUTE IMMEDIATE`。文字列が、文字列の定数、値の分かっている変数、`||`、`CONCAT`、`%s` だけの `FORMAT` から作られるとき。文字列の値は、`ASSERT` として
   正常実行の証明の対象にもなる。`USING`（`?` と `@名前`）と `INTO` も扱う。条件によって実行されたりされなかったりする所では断る。
-- 同じスクリプトの前の方で、`CREATE OR REPLACE PROCEDURE` が作った手続きの `CALL`。引数の名前が、スクリプトの変数と同じなら断る。本体の中で作る一時関数も断る。
-- `BEGIN TRANSACTION` と、`COMMIT TRANSACTION` か `ROLLBACK TRANSACTION`。`ROLLBACK` は、`BEGIN` からそこまでの文が書いたテーブルの行を、`BEGIN` の時のものに戻す。その間に、テーブルを作るか消す文か、変数の値を変える文があれば断る。間に書けるのは、問い合わせ、行を変える文、変数の文、一時テーブルの作成と削除だけ。
+- 同じスクリプトの前の方で、`CREATE OR REPLACE PROCEDURE` が作った手続きの `CALL`。本体から見えるのは、引数と、本体の中で宣言した変数だけ。本体の `SET` がスクリプトの変数に値を入れていれば断る。引数の名前が、スクリプトの変数と同じなら断る。本体の中で作る一時関数も断る。
+- `BEGIN TRANSACTION` と、`COMMIT TRANSACTION` か `ROLLBACK TRANSACTION`。`ROLLBACK` は、`BEGIN` からそこまでの文が書いたテーブルの行を、`BEGIN` の時のものに戻す。その間に、テーブルを作るか消す文か、変数の値を変える文があれば断る。書いたテーブルに、値を扱えない型の列があるときも断る。間に書けるのは、問い合わせ、行を変える文、変数の文、一時テーブルの作成と削除だけ。
   トランザクションの中では、`CURRENT_TIMESTAMP`・`CURRENT_DATE`・`CURRENT_TIME` は `BEGIN` の時点、`CURRENT_DATETIME` は文の始まりの時点を使う。1 つのトランザクションで両方を使うと断る。
 - それ以外の手続きの `CALL` と、計算できない文字列の `EXECUTE IMMEDIATE` は、その**効果のすべて**を契約で宣言したときだけ扱う（`docs/external-contracts.md` 2.1 節）。
   宣言が無ければ、欠けている契約として断る（4）。

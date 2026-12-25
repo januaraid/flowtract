@@ -972,6 +972,15 @@ def entryJson (i : Input) (en : Entry) : Json :=
 報告で同じ文を使う）。 -/
 def expectedRun : String := "no run of the formal model on an admissible input, with any answers the contracts permit, can meet an error"
 def expectedPost : String := "the table of every successful run on an admissible input satisfies the statement"
+
+/-- 意味: 名前 `n` の要件の文か前提を、人に示す書き方。作成者の題名があれば、題名に続けて、括弧の中に名前。無ければ、名前だけ。 -/
+def titled (i : Input) (n : String) : String := match i.aids.titles.lookup n with
+  | some t => t ++ " (" ++ n ++ ")"
+  | none => n
+
+/-- 意味: 要件の文か前提の一覧を、題名つきで並べた文。 -/
+def titledText (i : Input) (ns : List Lean.Name) : String :=
+  if ns.isEmpty then "(none)" else "; ".intercalate (ns.map fun n => titled i n.toString)
 def reasonRun : String := "on the input below the formal model permits a run that can meet a run-time error"
 def reasonPost : String := "on the input below the formal model permits a successful run whose table does not satisfy the statement"
 
@@ -999,6 +1008,15 @@ def unreadNote (i : Input) (n : Option String) : Option String :=
 def unreadNotes (i : Input) : List String :=
   i.system.propositions.filterMap fun p => (unreadNote i (some p.statement.toString)).map ("table not read, " ++ p.id ++ ": " ++ ·)
 
+/-- 意味: 要件の文が、複数の読み取りがある入力を、テーブルの名前だけで引く命題ごとの、そのことを述べる文。`instruct` が添える。 -/
+def plainNotes (i : Input) : List String :=
+  let several := i.translation.readings.filter fun x => x.apart && x.several
+  i.system.propositions.filterMap fun p =>
+    let used := several.filter fun x => i.consts.any fun c => c.name == p.statement && c.tables.contains x.table
+    if used.isEmpty then none else
+      some (p.id ++ " looks up " ++ "; ".intercalate (used.map fun x => x.table ++ ", which has several readings (" ++ ", ".intercalate x.names ++ ")") ++
+        ": it can be proved only if it holds whichever reading is meant. If one reading is meant, write its name in the statement.")
+
 /-- 意味: 名前 `n` で書いた入力の内容が、どの文が読んだものか。文ごとに読み取りの名前を分けた入力についてだけ、値がある。`c` は、反例の場合。その場合に、その名前で読む文が無ければ、そう述べる。 -/
 def readBy (i : Input) (c : Case) (n : String) : Option String :=
   let branch (m : String) : Nat := match i.model.nodes.lookup m with
@@ -1008,7 +1026,7 @@ def readBy (i : Input) (c : Case) (n : String) : Option String :=
     if x.table = n && x.several then
       let happen := ((i.model.amongAt c).lookup n).getD x.names |>.filter fun r => (x.statement branch r).isSome
       some (if happen.isEmpty then "the plain name; no statement of this case reads the table, so a requirement with this name has to hold for any rows that fit the declaration"
-        else "the plain name; its rows are those of a reading whose statement this run carries out (a statement in a branch that is not taken is none; if none of them is carried out, the rows are free). The readings of this case: " ++ ", ".intercalate happen)
+        else "the plain name; its rows are those of a reading whose statement this run carries out (a statement in a branch that is not taken is none; if none of them is carried out, the rows of any of the readings). The readings of this case: " ++ ", ".intercalate happen)
     else if x.names.contains n then some ((x.statement branch n).getD "no statement of this case reads the table under this name, so its rows have no influence on the run") else none
 
 /-- 意味: 前提の行に書くテーブル。入力のスキーマの前提は、その入力だけを書く。複数の文が読む入力では、名前の定めがほかのテーブルにもよるが、確認することではない。 -/
@@ -1054,7 +1072,7 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
     ("expected", .str (if run || row.key.2 == .success
       then expectedRun
       else expectedPost ++
-        ((t.map fun x => " " ++ x.proposition.statement.toString ++ " (condition: " ++ x.condition ++ ")").getD ""))),
+        ((t.map fun x => ": " ++ titled i x.proposition.statement.toString ++ " (condition: " ++ x.condition ++ ")").getD ""))),
     ("reason", .str (if run || row.key.2 == .success
       then reasonRun
       else reasonPost)),
@@ -1157,6 +1175,14 @@ def batchLines (i : Input) : List String :=
 /-- 意味: 名前 `n` の要件の文か前提の条件が、実行の時点を名指しするか。 -/
 def namesMoment (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.moment
 
+/-- 意味: 名前 `n` の要件の文か前提の条件が時点を名指しする、最終テーブルを作る文のほかの、実行の文の名前。 -/
+def momentsNamed (i : Input) (n : String) : List String := (i.consts.find? (·.name.toString == n)).elim [] (·.moments)
+
+/-- 意味: 報告の行のうち、要件の文か前提 `n` が、どの文の時点を名指しするかを述べるもの。無ければ空。 -/
+def momentsText (i : Input) (n : String) : String :=
+  (if (momentsNamed i n).isEmpty then "" else " Statements of the run whose moments it names: " ++ ", ".intercalate (momentsNamed i n) ++ ".") ++
+    if i.consts.any fun c => c.name.toString == n && c.momentsOpen then " Some moment it names could not be read from its definition." else ""
+
 def obligationJson (i : Input) (row : ObligationRow) : Json :=
   let t := findText i.system row.key
   .obj [("id", .str row.key.1), ("kind", .str (kindName row.key.2)),
@@ -1166,6 +1192,7 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
     ("statement", optStr (t.map (·.proposition.statement.toString))),
     ("statementDigest", .str row.statement),
     ("momentOfRun", if (t.map (·.proposition.statement.toString)).any (namesMoment i) then .str Translate.momentStatementText else .null),
+    ("momentsOfStatements", .arr (((t.map (·.proposition.statement.toString)).elim [] (momentsNamed i)).map .str)),
     ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
     ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
     ("coverage", coverageJson row.coverage),
@@ -1284,6 +1311,7 @@ def assumptionJson (i : Input) (row : AssumptionRow) : Json :=
     ("stateBeforeRun", if (stateTables i row).isEmpty then .null else
       .obj [("tables", strs (stateTables i row)), ("text", .str Translate.stateBeforeRunText)]),
     ("momentOfRun", if namesMoment i row.assumption.1 then .str Translate.momentAssumptionText else .null),
+    ("momentsOfStatements", .arr ((momentsNamed i row.assumption.1).map .str)),
     ("use", .str (useName row.use))]
 
 /-- The two kinds of stated assumptions; written in the report and in the work package.
@@ -1921,13 +1949,41 @@ def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleS
      else "          cause stated by the author (NOT confirmed): ") ++
       "node " ++ c.node ++ "; " ++ placeText (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
-      "; error: " ++ errorText c.at_.err] ++
-  (if confirmed then ["          " ++ causeScope] else []) ++ ["          " ++ namesScope]
+      "; error: " ++ errorText c.at_.err]
 
 def tableLines (indent : String) (columns : List String) (t : Table) : List String :=
   [indent ++ "columns: " ++ (if columns.isEmpty then "(by position)" else ", ".intercalate columns)] ++
   (if t.isEmpty then [indent ++ "(no rows)"] else
     t.map fun r => indent ++ "row: " ++ ", ".intercalate (r.map valueText))
+
+/-- 意味: 条件の評価の位置についての主張を、短く言ったもの。意味は、報告の反例についての注意（`counterexampleNotes`）にある。 -/
+def referenceWord : Reference → String
+  | .written => "in the written order"
+  | .early => "may rest on an early evaluation"
+
+/-- **What holds of every counterexample of the report, said once**: each text only if a counterexample of this report calls for it.
+
+意味: 報告の反例に共通する注意。反例ごとには繰り返さず、1 度だけ書く。当てはまる反例があるものだけを書く。 -/
+def counterexampleNotes (i : Input) : List String :=
+  let cxs := (entries i).filterMap fun en => if en.refutes then en.fact.bind (·.counterexample) else none
+  let note (head : String) (p : Counterexample → Bool) (text : String) : List String := if cxs.any p then ["  - " ++ head ++ ": " ++ text] else []
+  let fails (cx : Counterexample) : Bool := match cx.shown with | .failure _ => true | .success _ => false
+  let written (cx : Counterexample) : Bool := cx.reference == .written
+  if cxs.isEmpty then [] else
+  ["", "About the counterexamples of this report (said once; \"below\" and \"here\" mean the data printed with a counterexample):"] ++
+    note "what it is" (fun _ => true) counterexampleScope ++
+    note "its input" (fun _ => true) realizabilityText ++
+    note "its run" (fun _ => true) i.contextText ++
+    note "in the written order" written (referenceText .written) ++
+    note "may rest on an early evaluation" (!written ·) (referenceText .early) ++
+    note "the SQL, for a successful run in the written order" (fun cx => written cx && !fails cx) inSqlSuccess ++
+    note "the SQL, for a failing run in the written order" (fun cx => written cx && fails cx) inSqlFailure ++
+    note "the SQL, for a run that may rest on an early evaluation" (!written ·) inSqlEarly ++
+    note "a confirmed cause" (·.cause.isSome) (causeScope ++ " " ++ namesScope) ++
+    note "no cause" (fun cx => fails cx && cx.cause.isNone) noCauseText ++
+    note "rows that appeared or are gone" (fun cx => (cx.change i.model).isSome) changeText ++
+    note "values of functions" (!·.builtins.isEmpty) assumedValuesText ++
+    note "answers of external processing" (!·.answers.isEmpty) assumedAnswersText
 
 /-- The lines of the data of a counterexample in the text report.
 
@@ -1942,9 +1998,9 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
       tableLines "          " (((i.before x.1).map keptNames).getD []) x.2) ++
   cx.days.map (fun d => "        day of the run of " ++ d.1 ++ ": " ++ dateText d.2) ++
   cx.times.map (fun d => "        beginning of the run of " ++ d.1 ++ ": " ++ timestampText d.2) ++
-  (if cx.builtins.isEmpty then [] else ["        values of functions. " ++ assumedValuesText]) ++
+  (if cx.builtins.isEmpty then [] else ["        values of functions (assumed, not observed):"]) ++
   cx.builtins.map (fun x => "          " ++ builtinValueLine x) ++
-  (if cx.answers.isEmpty then [] else ["        answers of external processing. " ++ assumedAnswersText]) ++
+  (if cx.answers.isEmpty then [] else ["        answers of external processing (assumed, not observed):"]) ++
   cx.answers.flatMap (fun x =>
     ["          " ++ calleeName x.callee ++ " in node " ++ x.node ++
         (if x.consts.isEmpty then "" else ", with the constants (" ++ ", ".intercalate (x.consts.map valueText) ++ ")") ++ ", for the rows"] ++
@@ -1959,15 +2015,15 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
         (match cx.change i.model with
           | some c =>
             ["        rows that appeared in this run (" ++ toString c.kept.length ++ " rows stayed):"] ++ tableLines "          " (targetColumns i) c.added ++
-              ["        rows that are gone after this run:"] ++ tableLines "          " (targetColumns i) c.removed ++ ["        " ++ changeText]
+              ["        rows that are gone after this run:"] ++ tableLines "          " (targetColumns i) c.removed
           | none => [])
     | .failure e =>
       ["        result of the run in the formal model: FAILURE is possible, by " ++ errorText e ++ " (a failing run writes no result)"] ++
         (match cx.cause with
           | some c => causeLines i confirmed cx c
-          | none => ["          " ++ noCauseText])) ++
+          | none => ["          (the data state no cause, so none is confirmed)"])) ++
   branchLines i cx ++
-  [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceText cx.reference] ++
+  [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference] ++
   (if cx.note.isEmpty then [] else
     ["        note of the author (an explanation, NOT checked by Flowtract): " ++ cx.note])
 
@@ -1983,14 +2039,14 @@ def candidateLines (i : Input) (en : Entry) : List String :=
   let run := isRunKey key || en.evidence.kind == .success
   let t := findText i.system key
   if en.refutes then
-    ["      counterexample CONFIRMED: data `" ++ data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`",
+    ["      counterexample CONFIRMED in the formal model (not a reproduction on BigQuery): data `" ++ data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`",
      "        violated: " ++ (if isRunKey key then "requirement " ++ Spec.normalExecutionId ++ " (" ++ runTitle ++ "), which Flowtract adds"
         else match t with
           | some x => "requirement " ++ x.requirement ++ " (" ++ x.title ++ "); condition: " ++ x.condition ++
-              "; statement: " ++ x.proposition.statement.toString
+""
           | none => "the proposition " ++ key.1),
      "        expected: " ++ (if run then expectedRun else expectedPost ++
-        ((t.map fun x => " " ++ x.proposition.statement.toString).getD "")),
+        ((t.map fun x => ": " ++ titled i x.proposition.statement.toString).getD "")),
      "        reason: " ++ (if run then reasonRun else reasonPost),
      "        final table: " ++ i.translation.target ++ "; input tables upstream: " ++
         ", ".intercalate (i.model.inputs.map (·.table)) ++ "; dependency closure: " ++
@@ -2004,18 +2060,14 @@ def candidateLines (i : Input) (en : Entry) : List String :=
         (if isRunKey key then "all the requirement system states" else "the common ones and the individual ones of this proposition") ++ "): " ++
         (match en.expected.map (·.proof) with
           | some (.postRefutes _ as _) | some (.runRefutes as _) =>
-            if as.isEmpty then "(none stated)" else ", ".intercalate (as.map (·.toString))
+            if as.isEmpty then "(none stated)" else titledText i as
           | _ => "")] ++
     (if (t.map (·.proposition.statement.toString)).any (openNames i) then ["        names of tables: " ++ openNamesText] else []) ++
     ((unreadNote i (t.map (·.proposition.statement.toString))).map ("        table not read: " ++ ·)).toList ++
     (match en.fact.bind (·.counterexample) with
       | some cx =>
         dataLines i true cx
-      | none => []) ++
-    ["        " ++ counterexampleScope,
-     "        " ++ realizabilityText] ++
-    ((en.fact.bind (·.counterexample)).map fun cx => "        " ++ cx.inSqlText).toList ++
-    ["        " ++ i.contextText]
+      | none => [])
   else
     ["      counterexample candidate NOT CONFIRMED (it is not a counterexample; nothing follows from it about the requirement or the SQL): data `" ++
         data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`"] ++
@@ -2087,10 +2139,10 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
         | .notProved => "NOT PROVED" ++ onlyColumnsNote row
         | .refuted => "COUNTEREXAMPLE (in the formal model: the requirement is violated; see the confirmed counterexample below)"),
    "      condition " ++ ((t.map (·.label)).getD "") ++ ": " ++ ((t.map (·.condition)).getD "(not found in the requirement system)"),
-   "      statement: " ++ ((t.map (·.proposition.statement.toString)).getD row.statement),
+   "      statement: " ++ ((t.map fun x => titled i x.proposition.statement.toString).getD row.statement),
    "      stated assumptions: common: " ++ namesText i.system.commonAssumptions ++ "; individual: " ++
       namesText ((t.map (·.proposition.assumptions)).getD [])] ++
-  (if (t.map (·.proposition.statement.toString)).any (namesMoment i) then ["      moment of the run: " ++ Translate.momentStatementText] else []) ++
+  (if (t.map (·.proposition.statement.toString)).any (namesMoment i) then ["      moment of the run: " ++ Translate.momentStatementText ++ (t.map (·.proposition.statement.toString)).elim "" (momentsText i)] else []) ++
   (if (t.map (·.proposition.statement.toString)).any (openNames i) then ["      names of tables: " ++ openNamesText] else []) ++
   ((unreadNote i (t.map (·.proposition.statement.toString))).map ("      table not read: " ++ ·)).toList ++
   (match row.result, row.key.2 with
@@ -2296,12 +2348,12 @@ def itemLines (i : Input) : ReportItem → List String
       "      " ++ (if x.reason = "" then "why it is not formalized: not stated by the author" else
         "why it is not formalized (the author's words): " ++ x.reason)]
   | .assumption a => ["  - " ++ (match a.use with
-      | .needsConfirmation => a.assumption.1 ++ (if (askedTables a).isEmpty then "" else " (tables: " ++ ", ".intercalate (askedTables a) ++ ")") ++
+      | .needsConfirmation => titled i a.assumption.1 ++ (if (askedTables a).isEmpty then "" else " (tables: " ++ ", ".intercalate (askedTables a) ++ ")") ++
           ((a.origin.map fun o => ": " ++ originText o ++ (if o = .author then "" else " (what to confirm: under the outside premises)")).getD "") ++
           (if (stateTables i a).isEmpty then "" else
             ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ " before the run: " ++ Translate.stateBeforeRunText) ++
-          (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText else "")
-      | _ => a.assumption.1)]
+          (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText ++ momentsText i a.assumption.1 else "")
+      | _ => titled i a.assumption.1)]
   | .node n => if n.support != .supported || !n.declaredUnsupported.isEmpty then
       ["  - " ++ (n.name ++ ": " ++ supportName n.support)] else []
   | .unmatched u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++
@@ -2355,6 +2407,7 @@ def textSections (i : Input) (r : Report) : List TextSection :=
      empty := if r.obligations.isEmpty then ["  (none: there is nothing to verify)"] else [] },
    { head := ["Normal execution (the requirement " ++ Spec.normalExecutionId ++ ", which Flowtract adds to every requirement system; its author did not write it):"]
      kinds := [.normalExecution]
+     other := counterexampleNotes i
      empty := ["  (none: a requirement system without a proposition has nothing to verify)"] },
    { head := ["Conditions written in words without a formal proposition (nothing is claimed for them):"]
      kinds := [.unformalized] },

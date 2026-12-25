@@ -36,21 +36,36 @@ structure OutputColumn where
 
 /-- **The moment a statement or an assumption may name.** Whoever writes `post` or `pred` may use `RunMoment.now` or `RunMoment.today` in
 it; who does not name it writes the same as without it. The goals fill it in: it is the moment at which the statement that makes the final
-table begins (for a view: the statement that reads it).
+table begins (for a view: the statement that reads it). `RunMoment.nowOf` and `RunMoment.todayOf` say the same of another statement of the run, by its
+name: a table upstream can depend on the moment at which its own statement begins, which is not later than that of the final table and may be earlier.
 
-意味: 要件の文と作成者の前提が名指しできる、実行の時点。最終テーブルを作る文（ビューなら、それを読む文）を始める時点である。文も前提も、
-使わなければ、この時点によらない。
+意味: 要件の文と作成者の前提が名指しできる、実行の時点。最終テーブルを作る文（ビューなら、それを読む文）を始める時点と、ほかの文を始める
+時点からなる。文も前提も、使わなければ、時点によらない。
 
 例: 「直近 2 日の注文は、どれも出力に在る」の「直近」の基準。 -/
 class RunMoment where
   /-- 意味: 最終テーブルを作る文を始める時点。 -/
   clock : Clock
+  /-- 意味: モデルの中での名前から、その文を始める時点。 -/
+  begins : String → Clock
+
+/-- 意味: どの文も時点 `c` に始まる実行の、名指しできる時点。 -/
+abbrev RunMoment.all (c : Clock) : RunMoment := ⟨c, fun _ => c⟩
 
 /-- 意味: 最終テーブルを作る文を始める時点。1970-01-01 00:00:00 UTC からのマイクロ秒で、TIMESTAMP の値と同じ数え方である。 -/
 def RunMoment.now [m : RunMoment] : Int := m.clock.now
 
 /-- 意味: 最終テーブルを作る文を始める時点の、UTC での日付。1970-01-01 からの日数で、DATE の値と同じ数え方である。 -/
 def RunMoment.today [m : RunMoment] : Int := m.clock.today
+
+/-- 意味: 文 `n` を始める時点。数え方は `RunMoment.now` と同じである。文の名前は、証明目標のモデルの `clocks` に並ぶ。現在の日付か時刻を求めない
+文の時点は、名指しできない（`verify` が断る）。
+
+例: スナップショットの差分を求める文の時点。どの履歴の日時も、これより前である。 -/
+def RunMoment.nowOf [m : RunMoment] (n : String) : Int := (m.begins n).now
+
+/-- 意味: 文 `n` を始める時点の、UTC での日付。数え方は `RunMoment.today` と同じである。 -/
+def RunMoment.todayOf [m : RunMoment] (n : String) : Int := (m.begins n).today
 
 /-- 意味: 要件の文 1 つの定義。対象テーブル名、対象テーブルの列の名前と型、対象テーブルが満たすべき条件からなる。
 
@@ -66,7 +81,7 @@ structure ReqDef where
   例: `[⟨"order_id", .int64⟩, ⟨"amount_cents", .int64⟩]`。 -/
   columns : List OutputColumn
   /-- 意味: 要件が求める条件そのもの。入力データベースと、できあがった対象テーブルの内容について述べる。実行の時点（`RunMoment.now`、
-  `RunMoment.today`）を使ってもよい。
+  `RunMoment.today`、`RunMoment.nowOf`）を使ってもよい。
 
   例: 「対象テーブルのどの行も売上金額が 0 以上である」。 -/
   post : [RunMoment] → Database → Table → Prop
@@ -89,7 +104,7 @@ structure AssumptionDef where
   例: `orders`。更新前の状態について述べる前提なら `sales_daily`。テーブルがまだ無い実行では、そのテーブルについての前提は何も求めない。 -/
   tables : List String
   /-- 意味: 前提の内容。宣言したテーブル（`tables`）だけを残した入力データベースが満たしているはずの条件。実行の時点（`RunMoment.now`、
-  `RunMoment.today`）を使ってもよい。その前提は、時点の範囲を狭めることがあるので、報告はそのことを示す。
+  `RunMoment.today`、`RunMoment.nowOf`）を使ってもよい。その前提は、時点の範囲を狭めることがあるので、報告はそのことを示す。
 
   例: 「どの注文の日時も、実行の時点より後ではない」。 -/
   pred : [RunMoment] → Database → Prop

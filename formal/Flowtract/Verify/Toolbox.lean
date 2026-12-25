@@ -2,6 +2,7 @@ import Flowtract.Verify
 import Flowtract.Verify.CaseParts
 import Flowtract.Verify.Branches
 import Flowtract.Verify.Reads
+import Flowtract.Verify.Records
 import Flowtract.Verify.Counterexample
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.AggRows

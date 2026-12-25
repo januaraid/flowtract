@@ -1213,7 +1213,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         projectSemantics := r.projectSemantics.getD "unavailable"
         toolSemantics := Digest.toolSemantics
         toolVersions }
-    let i := { i with aids := { goals := ← goalsOnDisk cfg i, states := if p.proofs then Facts.states l evidence else [], elsewhere := stated.length - evidence.length } }
+    let i := { i with aids := { goals := ← goalsOnDisk cfg i, states := if p.proofs then Facts.states l evidence else [], elsewhere := stated.length - evidence.length, titles := ← Facts.titles l (Facts.namedConstants s evidence) } }
     match mode with
     | .verify =>
       let o := Verify.outcome i
@@ -1338,7 +1338,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       let instructions := Instructions.text i package info moduleSource
       let message := firstLine ("WORK PACKAGE DELIVERED for " ++ target ++
         "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++
-        (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: " ++ "; ".intercalate (unavailableLines (some texts) package) ++ ".")) ++ "\n"
+        (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: " ++ "; ".intercalate (unavailableLines (some texts) package) ++ ".")) ++ "\n" ++
+        String.join ((Verify.plainNotes i).map fun x => firstLine ("note: " ++ x) ++ "\n")
       if p.out then
         -- as files, the work package and the instruction text carry the marker line of generated
         -- files too (`Effects.generatedAs`), so that the next run replaces all three while nobody has

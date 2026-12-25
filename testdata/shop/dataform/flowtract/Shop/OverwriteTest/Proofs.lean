@@ -23,7 +23,7 @@ abbrev staging : String := "flowtract-fixture.mart.events_insert_overwrite@after
 
 abbrev table : String := "flowtract-fixture.mart.events_insert_overwrite"
 abbrev list : String := "flowtract-fixture.mart.events_insert_overwrite@after@1/@0:dataform_partitions_for_replacement"
-abbrev check : String := "flowtract-fixture.mart.events_insert_overwrite@after@2"
+abbrev check : String := "flowtract-fixture.mart.events_insert_overwrite@after#2"
 
 /-- What the SQL selects from an event. -/
 abbrev picked : List Expr := [.col 0, .col 1, .col 3]

@@ -10,6 +10,7 @@ import Flowtract.GoogleSql.Tree.Script.Nodes
 import Flowtract.GoogleSql.Core.Operands
 import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.GoogleSql.Tree.Script.VariablesCommand
+import Flowtract.GoogleSql.Tree.Script.Undone
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -189,6 +190,7 @@ def nowKinds (m : Msg) : List NowKind :=
 * `fading` — 文が分割の期限を設定したテーブルと、そこから LIKE、COPY、CLONE で作ったテーブル。どの行も、いつ消えてもよいものとして扱う。消して作り直しても、
   ここからは除かない
 * `within` — トランザクションの中なら、その中のここまでの文が使った、現在の時刻の種類
+* `undoing` — `ROLLBACK` で終わるトランザクションの中なら、元に戻すテーブル
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
 * `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など） -/
@@ -204,6 +206,7 @@ structure Scope where
   ended : List String := []
   copied : List String := []
   within : Option (List NowKind) := none
+  undoing : Option (List Saved) := none
   fading : List String := []
   zone : Option ZoneSet := none
   folded : List String := []
@@ -218,7 +221,7 @@ def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
 1 つだけのテーブルである（`Scope.createOf`）。 -/
 def Scope.nextJob (s : Scope) : Scope :=
   let stays (t : ScopeTable) : Bool := t.name == s.target || (Analyzer.nameParts? t.name).isSome
-  { s with vars := [], funs := s.funs.filter fun f => (lastingParts? f.name).isSome, zone := none,
+  { s with vars := [], funs := s.funs.filter fun f => (lastingParts? f.name).isSome, zone := none, undoing := none,
              folded := s.folded.filter fun f => (lastingParts? f).isSome, job := s.job + 1, tables := s.tables.filter stays,
            ended := s.ended ++ (s.tables.filter fun t => !stays t).map (·.name) }
 
@@ -2274,6 +2277,21 @@ def Scope.underZones (s : Scope) (m : Msg) : List String := if s.zone.isSome the
 /-- 意味: 一部の道でだけ実行する文 `it` の答え `m` に、実行しない道でも計算されうる式があること。文ごと行わないことにする文（`Script.Item.gate`）には無い。 -/
 def Script.Item.exposed (it : Script.Item) (m : Msg) : Bool := it.guarded && it.gate.isNone && unprotected m
 
+/-- 意味: `ROLLBACK` で元に戻すテーブル `ts` の、いまの列と、行を控えるテーブル。どれも、文が書いてよいテーブルとして見えなければならない。 -/
+def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
+  let ss ← mapV (fun (x : String × Nat) => match s.table? x.1 with
+    | none => notCovered "ROLLBACK" ("a transaction that writes " ++ x.1) "the table of the pipeline, or a table made before in the script, by the name under which it was made"
+    | some t =>
+      if t.cols.any (·.2.sql?.isNone) then notCovered "ROLLBACK" ("a transaction that writes " ++ x.1 ++ ", which has a column of a type without values in the formal model") "a table without such a column"
+      else .ok ⟨⟨t.name, (List.range t.cols.length).map t.col, []⟩, t.name != s.target && (Analyzer.nameParts? t.name).isNone, "flowtract_saved_" ++ toString x.2⟩) ts.zipIdx
+  if Saved.fineB ss then .ok ss else refuse (.inconsistent "script" "the tables that ROLLBACK puts back")
+
+/-- 意味: 文の後の、元に戻すテーブル。トランザクションの始まりと終わりだけが変える。 -/
+def Script.Item.undoing (s : Scope) (it : Script.Item) : Option (List Saved) := match it.kind with
+  | .transaction true (some ts) => (s.toUndo ts).toOption
+  | .transaction .. => none
+  | _ => s.undoing
+
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。 -/
 def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V (RawStmt × List (Col × String))) : V (List Original × Scope) :=
@@ -2286,7 +2304,13 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
   | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
-  | .transaction begins => .ok ([], { s with notes := s.notes ++ [transactionNote], within := if begins then some [] else none })
+  | .transaction begins undone => do
+    let os : List Original ← match begins, undone, s.undoing with
+      | _, none, none => .ok []
+      | true, some ts, none => (s.toUndo ts).map fun ss => ss.map fun x => .other x.save
+      | false, some _, some ss => .ok (ss.map fun x => .other x.back)
+      | _, _, _ => refuse (.inconsistent "script" "the beginning and the end of a transaction")
+    .ok (os, { s with notes := s.notes ++ [transactionNote], within := if begins then some [] else none })
   | .zone (some z) => .ok ([], s.inZone (.named z))
   | .zone none => do s.holdZone (← (← read m).1.asQuery)
   | .statement _ => do
@@ -2305,29 +2329,51 @@ def withoutBeside (os : List Original) : List Original :=
 
 /-- **The statement as it is written, with its variables.**
 
-意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。 -/
+意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。
+`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。 -/
 def Script.Item.original (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
   let x ← it.steps s m fun m => ((rawRule env.withVariables).parse (s.withCalls env (unplaced (s.placed it.sql m))).1).map (·, [])
   let ds ← mapV (·.definition env) (s.withCalls env (unplaced (s.placed it.sql m))).2
-  .ok (withoutBeside x.1, ds)
+  let os := withoutBeside x.1
+  if s.undoing.all (fun ss => os.all (·.undoable ss)) = false then
+    notCovered "ROLLBACK" "a transaction with a statement that changes another table than the one its text names" "statements that change rows, and queries"
+  .ok (os, ds)
 
 /-- 意味: 見える変数の、テーブルの名前と型。 -/
 def Scope.types (s : Scope) : List (String × Ty) := s.vars.map fun v => (v.table, v.type)
+
+/-- 題名: 見えなくした変数があるとき、文が読める変数は、宣言された変数のうち、見えなくした名前でないものだけである
+
+文を読んだ結果は、この型の並び（`Scope.rewritten`）で確かめる。
+
+変数:
+* `s` — 文の前に見えるもの
+* `names` — 見えなくした変数の名前
+* `n` — 変数のテーブルの名前
+* `t` — その型
+* `v` — 変数 -/
+theorem visible_seen {s : Scope} {names : List String} {n : String} {t : Ty} (h : (typesOf (s.hiding names).types) n = some t) :
+    ∃ v ∈ s.vars, v.table = n ∧ v.type = t ∧ variableKey v.name ∉ names := by
+  obtain ⟨v, h1, h2⟩ := List.mem_map.1 (typesOf_mem h)
+  cases h2
+  obtain ⟨h1, h2⟩ := List.mem_filter.1 h1
+  exact ⟨v, h1, rfl, rfl, by simpa using h2⟩
 
 /-- 意味: 式の深さと並びの長さの上限。これを超える文は、変数の検査が断る。 -/
 def checkDepth : Nat := 1000000
 
 /-- 意味: 文の並び `bs` が、変数と関数の呼び出しを残したままの文の並び `os` の、変数を読む所を変数のテーブルを使って、呼び出しを定義 `ds` の本体を使って書き直しただけのもので、
-`s'` に見える変数がどれも値を持つことの検査。 -/
-def Scope.rewritten (s s' : Scope) (ds : List (String × FunDef)) (os bs : List Original) : Bool :=
-  ((typesOf s.types) Core.workName).isNone && Originals.readsB (typesOf s.types ds) checkDepth os bs && Originals.keeps s.types s'.types os
+`s'` に見える変数がどれも値を持つことの検査。`hides` は、文に見えない変数の名前。元の文がその変数を読んでいれば、検査は通らない。 -/
+def Scope.rewritten (s s' : Scope) (hides : List String) (ds : List (String × FunDef)) (os bs : List Original) : Bool :=
+  ((typesOf s.types) Core.workName).isNone && ((s.hiding hides).types.all fun v => decide ((typesOf s.types) v.1 = some v.2)) &&
+    Originals.readsB (typesOf (s.hiding hides).types ds) checkDepth os bs && Originals.keeps s.types s'.types os
 
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
   let x ← it.steps s m (it.raw env s)
   let os ← it.original env s m
-  if s.rewritten x.2 os.2 os.1 x.1 = false then
+  if s.rewritten x.2 it.hides os.2 os.1 x.1 = false then
     notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly" "values computed into variables of their own before the statement"
   let cs := x.1.map Original.command
   -- no part of this statement is taken for a part of the next one
@@ -2377,12 +2423,13 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
         let after := x.2.unzoned
         .ok (x.1, { after with
           within := after.within.map fun _ => (s.momentsAfter m).getD []
+          undoing := it.undoing s
           notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones m
           folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded })
 
 /-! ## Nothing is lost -/
 
-/-- 題名: 読めた文は、変数と関数の呼び出しを残したままの文の、変数を読む所と呼び出しだけを書き直したものだと確かめてある
+/-- 題名: 読めた文は、変数と関数の呼び出しを残したままの文の、変数を読む所と呼び出しだけを書き直したものだと確かめてある。手続きの本体の文は、呼び出し側の変数を読んでいない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -2391,7 +2438,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ os ds bs, it.original env s m = .ok (os, ds) ∧ s.rewritten x.2 ds os bs = true ∧ x.1 = bs.map Original.command := by
+    ∃ os ds bs, it.original env s m = .ok (os, ds) ∧ s.rewritten x.2 it.hides ds os bs = true ∧ x.1 = bs.map Original.command := by
   have h := (withReasons_ok.1 h).2
   split at h
   · cases h
@@ -2408,7 +2455,7 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
       obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
       obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
       dsimp only at h6
-      cases h7 : s.rewritten z.2 os.2 os.1 z.1 with
+      cases h7 : s.rewritten z.2 it.hides os.2 os.1 z.1 with
       | false => rw [h7] at h6; cases h6
       | true =>
         rw [h7] at h6
