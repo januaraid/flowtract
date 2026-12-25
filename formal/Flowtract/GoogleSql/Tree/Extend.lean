@@ -186,7 +186,7 @@ theorem Scan.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls
     refine .bind (orRefuse_within (h.tables _)) fun _ => ?_
     steps
   | .tvf .. => by
-    simp only [Scan.conv, show Decls.callFits D₂ = Decls.callFits D₁ from rfl, show Decls.difference D₂ = Decls.difference D₁ from rfl]
+    simp only [Scan.conv, show Decls.tvf? D₂ = Decls.tvf? D₁ from rfl, show Decls.noTvf D₂ = Decls.noTvf D₁ from rfl]
     steps
   | .orderBy .. => by simp only [Scan.conv]; steps
   | .limit _ (.orderBy ..) _ _ => by simp only [Scan.conv]; steps

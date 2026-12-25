@@ -347,7 +347,7 @@ theorem Inputs.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D
     exact isim_cons (Scan.sim hx s h1) h2 (Inputs.sim hx is h4)
 
 theorem TvfArgs.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
-    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TSim D x w db node O as vs m q
+    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : List (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TSim D x w db node O as vs m q
   | [], _, _, _, h => by cases h; exact tsim_nil
   | .scalar e :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, orRefuse_ok] at h
@@ -361,9 +361,8 @@ theorem TvfArgs.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk 
     exact tsim_model h4 (TvfArgs.sim hx as h2)
   | .relation s cs :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, refuse_else] at h
-    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h4, h⟩ := h
+    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h⟩ := h
     cases h
-    obtain rfl : q = none := by simpa using h4
     exact tsim_relation (Scan.sim hx s h1) h2 (TvfArgs.sim hx as h3)
 
 /-- **The rows a scan of the tree may give are rows its plan may give.** -/
@@ -508,9 +507,8 @@ theorem Scan.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
-    cases h3
     obtain rfl : c.callee.model = m := by simpa using h6
-    exact tvf_node h1 (TvfArgs.sim hx as h2) (by simpa using h4) (by simpa using h5) h7 h
+    exact tvf_node h1 (TvfArgs.sim hx as h2) h3 (by simpa using h4) (by simpa using h5) h7 h
   | .orderBy hd i is, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, os, h2, P0, h3, h⟩ := h

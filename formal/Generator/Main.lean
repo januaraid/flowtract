@@ -57,7 +57,7 @@ standard output:
                     --schemas <Constant> [--contracts <Constant>]
 
 With `--contracts`, a second line follows: the contracts of external processing that the constant lists
-(`flowtract-contracts/1`, `Flowtract.Translate.contractsJson`, read by `Generator.Contracts`).
+(`flowtract-contracts/2`, `Flowtract.Translate.contractsJson`, read by `Generator.Contracts`).
 
 The constant is read as a literal, without evaluating any code of the project
 (`Generator.Schemas`). The modules of the project import the formal package

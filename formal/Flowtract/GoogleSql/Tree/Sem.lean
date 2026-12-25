@@ -211,7 +211,7 @@ inductive ArgVal where
 * `agg` — 集約関数。引数の値の並びを、行の並びとして、読む順に受け取る。
 * `win` — 外部の窓関数。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
 * `pos` — 番号付けや前後の行の窓関数。NULL の扱いの指定と、行の場所を受け取る。
-* `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
+* `tvf` — テーブル関数。名前と、シグネチャで決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
 * `apart` — 外部の処理が答える、行ごとの関数。式の中にあっても、式とは別に計算される。 -/
 structure Meaning where
   scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
@@ -220,7 +220,7 @@ structure Meaning where
   agg : Fn → Ty → List (List Value) → Except Err Value → Prop
   win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
   pos : Fn → Ty → String → Core.Spot → Except Err Value → Prop
-  tvf : String → Int → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
+  tvf : String → Sig → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
   apart : Fn → Prop
 
 /-- 意味: 日付の部分などの列挙型の定数の番号。SQL の値ではない引数で、関数の働きを選ぶ。 -/
@@ -902,10 +902,10 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   /-- Inside the recursive part the name reads the working table, like a table with these columns. -/
   | recursiveRef {x o h res} : Scan.Ev x o (.table h Core.workName "" (List.range h.all.length)) res → Scan.Ev x o (.recursiveRef h) res
   /-- `is`: which columns of the function's output the scan passes on. -/
-  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context rs vs (.ok t) →
+  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig rs vs (.ok t) →
       (∀ r ∈ t, r.length = out.length) → t.mapM (fun r => is.mapM (r[·]?)) = some rows →
       l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.tvf h n a rs out as is sig) (.ok l)
-  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context rs vs (.error e) →
+  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig rs vs (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
   | tvfArgErr {x o h n a rs out as is sig e} : TvfArgs.Ev x o as (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)

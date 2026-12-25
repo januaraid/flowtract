@@ -88,6 +88,7 @@ import Flowtract.GoogleSql.Core.Recur
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Inputs
+import Flowtract.GoogleSql.Core.SeveralTables
 import Flowtract.GoogleSql.Core.Cases.OrderedAggregates
 import Flowtract.GoogleSql.Core.Cases.ExceptDistinct
 import Flowtract.GoogleSql.Core.Together

@@ -502,8 +502,8 @@ def Rel.type? (D : Decls) (os : List SqlType) : Rel → Option (List SqlType)
     | _, _ => none
   | .table f consts q => match q.type? D os, D.contract? f with
     | some ts, some c => if consts.Typed c.consts then
-        match c.form with
-        | .table i o => if i = ts then some (o.map (·.2)) else none
+        match c.form.whole? with
+        | some (i, o) => if i = ts then some (o.map (·.2)) else none
         | _ => none
       else none
     | _, _ => none
@@ -1405,9 +1405,10 @@ theorem Rel.den_given {D : Decls} {w : World} {db : Database} (hw : w.Conforms D
           subst ha
           refine (q.den_given hw hdb hq (ch.kid 0) (s.at 0) ho).table (fun i t ht => ?_) ch.here.place
           have ho : ∀ r ∈ (ch.here.order i).run t, r.Typed _ := fun r hr => ht r (((ch.here.order i).perm t).mem_iff.1 hr)
+          obtain ⟨e1, e2, e3⟩ := Form.whole_spec hform
           have := outRows_typed hw hc s i (consts := consts) (rows := (ch.here.order i).run t)
-            ⟨‹_›, by rw [hform]; exact ho, by simp [hform, Form.oneRow]⟩
-          rwa [hform] at this
+            ⟨‹_›, by rw [e1]; exact ho, by simp [e3]⟩
+          rwa [e2] at this
         · cases h
       · cases h
     · cases h
@@ -2297,9 +2298,10 @@ theorem Rel.no_errors_given {D : Decls} {w : World} {db : Database} (hw : w.Conf
               (∀ t' : List Row, t'.Perm t → ¬ (‹Contract›).fails ⟨consts, t'⟩) → Den.extErrs (tableRun w f consts ch s i t) = [] := by
             intro i t htt hnf
             have hp := (ch.here.order i).perm t
+            obtain ⟨e1, -, e3⟩ := Form.whole_spec hform
             have := D.answer hw hc ((s.at 1).at i) ⟨consts, (ch.here.order i).run t⟩ ⟨‹consts.Typed _›,
-              by rw [hform]; exact fun r hr => htt r (hp.mem_iff.1 hr),
-              by simp [hform, Form.oneRow]⟩
+              by rw [e1]; exact fun r hr => htt r (hp.mem_iff.1 hr),
+              by simp [e3]⟩
             unfold tableRun extRun
             cases hu : w.ext ((s.at 1).at i) f ⟨consts, (ch.here.order i).run t⟩ with
             | error e => rw [hu] at this; exact absurd this.2 (hnf _ hp)
