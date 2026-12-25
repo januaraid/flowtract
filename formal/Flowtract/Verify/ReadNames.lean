@@ -137,7 +137,7 @@ def NameFault.text : NameFault → String
     else n ++ " is no reading of " ++ t ++ "; its readings are " ++ listed ns
   | .made n ns => "the statement looks up " ++ n ++ ", which the pipeline makes. A requirement speaks about the inputs and the final table: what holds of a table made on the way is said of the inputs it is made from. The names a statement can look up here: " ++ listed ns
   | .final n => "the statement looks up " ++ n ++ ", which is the target itself, and the target keeps no rows between runs. Speak of its rows as the output"
-  | .nowhere n ns => "the statement looks up " ++ n ++ ", which is no declared table and no table the pipeline finds before the run, so a condition on it would say nothing about the pipeline. If it is an input table, declare its schema. The names a statement can look up here: " ++ listed ns
+  | .nowhere n ns => "the statement looks up " ++ n ++ ", which is no declared table and no table the pipeline finds before the run, so a condition on it would say nothing about the pipeline. If it is a table from outside the project, declare its schema. If a node of the project makes it, the SQL of the target does not depend on that node: do not declare it as an input. The names a statement can look up here: " ++ listed ns
 
 /-! ## Examples -/
 

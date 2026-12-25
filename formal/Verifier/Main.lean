@@ -1286,7 +1286,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         | _ => none).head?
       let notes := Verify.goalsNotes i ++ (differences.map fun ds =>
         Verify.columnsHeadline ds ++ ". This difference is no defect of a proof: correct the SQL, or the stated columns if they are wrong").toList ++
-        (i.translation.readings.filter (·.apart)).map fun x => x.sentence ++ " " ++ "; ".intercalate x.lines
+        ((i.translation.readings.filter (·.apart)).map fun x => x.sentence ++ " " ++ "; ".intercalate x.lines) ++
+        Verify.unreadNotes i
       let problems := match o with
         | .checked _ => problems
         | .failed d => [d]

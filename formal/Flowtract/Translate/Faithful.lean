@@ -748,7 +748,7 @@ theorem Delivered.Separate.among_goal {d : Delivered} {cs : List ContractDecl} (
 
 **What the goals say of the plain names is no premise about the real tables**: for every choice of one reading per input there is a database of the goals for the
 same history, in which each plain name has the content of the chosen reading, and nothing else is changed. So a requirement that writes a plain name is
-proved exactly if it holds whichever reading is meant.
+proved only if it holds whichever reading is meant, unless an assumption of the author ties the name to a reading (`Verify.unchanged`).
 
 変数:
 * `d` — 渡された変換
