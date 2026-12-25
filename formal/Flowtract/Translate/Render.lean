@@ -393,7 +393,8 @@ def stageFields : Stage → List (String × Json)
 /-! ## The conditions of a script, in words -/
 
 /-- 意味: スクリプトの、文を実行するかどうかを決める条件 1 つを、人に分かる言葉で指すもの。`number` は、IF と CASE の条件のうち、文を実行するかどうかを決めるものを、
-書かれた順に 1 から数えた番号（CASE の WHEN と ELSEIF も、1 つずつ数える）。`other` なら、その条件が成り立たないときの側（ELSE）。 -/
+書かれた順に 1 から数えた番号（CASE の WHEN と ELSEIF も、1 つずつ数える）。繰り返しと手続きの中の条件は、回ごと、呼び出しごとに新しい番号になる。作成と更新でスクリプトが
+分かれるノードでは、それぞれを 1 から数える。`other` なら、その条件が成り立たないときの側（ELSE）。 -/
 structure ScriptCondition where
   number : Nat
   other : Bool
@@ -422,7 +423,7 @@ def stageConditions : Stage → List String
 
 /-- 意味: 条件の番号の数え方と、条件が成り立たないときの文の扱いについての説明。 -/
 def conditionsText : String :=
-  "The conditions of a script that are numbered are those of IF, ELSEIF and WHEN that decide whether a statement is run, in the order of the text. A statement is run if its condition is TRUE. If it is FALSE or NULL, or if an enclosing branch is not taken, the statement is not run: nothing of it is computed, it cannot fail, and the table it writes keeps its content."
+  "The conditions of a script that are numbered are those of IF, ELSEIF and WHEN that decide whether a statement is run, counted from 1 in the order of the text. A condition inside a loop or a procedure gets a new number in every round and in every call. Where a table has one script for its creation and one for its update, each is counted by itself. A statement is run if its condition is TRUE. If it is FALSE or NULL, or if an enclosing branch is not taken, the statement is not run: nothing of it is computed, it cannot fail, and the table it writes keeps its content."
 
 /-- 意味: ノード `n` の条件を、名前ごとに言葉で述べた行。 -/
 def conditionLines (n : String × Stage) : List String :=
