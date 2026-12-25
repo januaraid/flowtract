@@ -144,6 +144,11 @@ def rows : List Row := [
     why := "依存する前提がすべて挙がっているかは、定理の仮定と報告を読み比べて分かる。" },
   { principle := "B-5", number := 8, start := "外部の契約を扱う機能を加えるこ", use := .judged
     why := "2 つを取り違えていないかは、文の意味による。機能を加えることは条件 6 の規則が、契約の成立を認めることは C-2 の条件 1 の規則が問う。" },
+  { principle := "B-5", number := 9, start := "公式の仕様と検証対象の情報から", use := .byFacts,
+    rules := [
+      { key := "asks-knowable", effect := .forbid
+        applies := .is .asksKnowable
+        why := "公式の仕様と検証対象の情報から決められることは、厳密な意味論か、保守的な意味論か、契約で扱う。どれも安全にできない場合に限り、未対応として断る。" }] },
   { principle := "B-6", number := 1, start := "技術的な実現方式の変更と、利", use := .judged
     why := "文の違いが作り方だけのものかは、両方の意味を読み比べて分かる。" },
   { principle := "B-6", number := 2, start := "1 つの定理の文が弱くなるこ", use := .judged
@@ -171,6 +176,8 @@ def rows : List Row := [
     why := "心配が具体的かは、内容による。" },
   { principle := "C-1", number := 9, start := "公式の仕様が複数の結果を許す動", use := .judged
     why := "モデルが、許される結果をすべて含むかは、仕様の文と定義を読み比べて分かる。" },
+  { principle := "C-1", number := 10, start := "関数の決定性は、関数の名前だけ", use := .judged
+    why := "結果に影響するものがすべて挙がっているかは、関数の仕様の文を読んで分かる。" },
   { principle := "C-2", number := 1, start := "確かでない情報を、確定した事", use := .byFacts,
     rules := [
       { key := "overclaim", effect := .forbid
