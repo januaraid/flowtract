@@ -281,8 +281,10 @@ def posOf (name : String) (t : SqlType) (nulls : String) : Option PosFn := (posN
 /-- 意味: 意味を定めた、番号付けや前後の行の窓関数の名前であること。 -/
 def isPos (name : String) : Bool := (posNames.lookup name).isSome
 
-/-- 意味: 呼び出すたびに新しい値を返す関数の、解析器での名前。 -/
-def freshNames : List (String × Core.FreshFn) := [("GoogleSQL:rand", .rand), ("GoogleSQL:generate_uuid", .uuid)]
+/-- 意味: 呼び出すたびに新しい値を返す関数の、解析器での名前。列の既定の値の現在の時刻は、読み取りが付け加える名前（`writtenNames`）による。 -/
+def freshNames : List (String × Core.FreshFn) :=
+  [("GoogleSQL:rand", .rand), ("GoogleSQL:generate_uuid", .uuid), ("Flowtract:$written_timestamp", .writtenTimestamp),
+    ("Flowtract:$written_date", .writtenDate), ("Flowtract:$written_datetime", .writtenDatetime), ("Flowtract:$written_time", .writtenTime)]
 
 /-- 意味: 名前 `name` の、呼び出すたびに新しい値を返す関数。 -/
 def freshOf (name : String) : Option Core.FreshFn := freshNames.lookup name
@@ -353,7 +355,7 @@ def tableNames : List String :=
   (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ freshNames.map (·.1)).eraseDups
 
 /-- 意味: 解析器の答えには現れず、読み取りだけが書く関数の名前。`GROUP BY` のキー、タイムゾーンを決めた後の TIMESTAMP の文字列、`SET @@time_zone` の値に付け加える。 -/
-def readerNames : List String := [groupKeyName, "GoogleSQL:$timestamp_in", "GoogleSQL:$zone_name"]
+def readerNames : List String := addedNames ++ ["GoogleSQL:$timestamp_in", "GoogleSQL:$zone_name"]
 
 /-- 意味: `tableNames` のうち、SQL の文に現れうるもの。読み取りだけが書くもの（`readerNames`）を除く。 -/
 def sqlNames : List String := tableNames.filter (· ∉ readerNames)

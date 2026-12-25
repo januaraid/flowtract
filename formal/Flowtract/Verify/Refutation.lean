@@ -1,5 +1,6 @@
 import Flowtract.Verify.Certificate
 import Flowtract.GoogleSql.Core.Fails
+import Flowtract.GoogleSql.Core.Taken
 
 /-!
 # Flowtract.Verify.Refutation — a counterexample as data and a Lean proposition
@@ -234,6 +235,18 @@ def Counterexample.WrittenShows (m : Model) (cx : Counterexample) (E : RunWorld)
 instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : Decidable (cx.WrittenShows m E st) := by
   unfold Counterexample.WrittenShows; split <;> infer_instance
 
+/-- 意味: 1 回の実行で、実行しない分岐（スクリプトの IF や CASE）の文が読むソースを計算しない形式モデル。 -/
+def Model.taken (m : Model) (E : RunWorld) (st : Nat → Step) (db : Database) : Model := { m with nodes := m.nodes.taken E st db }
+
+/-- 意味: データの示すことが、実行しない分岐の文が読むソースを計算しない形式モデルでも、同じ選択で示されること。述べた場所と、書かれた順で起こるという主張も、
+そのモデルで成り立つ。 -/
+def Counterexample.TakenShows (m : Model) (cx : Counterexample) (E : RunWorld) (st : Nat → Step) : Prop :=
+  cx.shown.Of ((m.taken E st cx.db).run E cx.db st) ∧ cx.CauseHolds (m.taken E st cx.db) E st ∧
+    (cx.reference = .written → cx.WrittenShows (m.taken E st cx.db) E st)
+
+instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : Decidable (cx.TakenShows m E st) :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+
 /-- **What is confirmed about every counterexample candidate.**
 
 意味: どの反例の候補についても確かめること。
@@ -244,6 +257,8 @@ instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : 
   場所はそのエラーが起こりうる場所である。つまり、データは、違反が外部の何に頼るかを、すべて書いている。
 * `written` — データがそう主張するなら、どの条件も書かれた位置で評価する実行も、同じことを示す。示すエラーも、述べた場所も、その評価が
   結果を持たない原因の 1 つである。
+* `taken` — スクリプトの IF や CASE の分岐の文があるとき、データの示すエラーは、実行しない分岐の文が読むソースを計算しなくても起こりうる。
+  BigQuery は、実行しない分岐の文を実行しない。モデルはそのソースも計算するので、モデルだけで起こるエラーを、反例にしない。
 
 例: `raw.orders` に、4 つの値をその型で持つ行が 1 つあり、モデルがその行から、書かれたテーブルを作る。 -/
 structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef)
@@ -252,6 +267,7 @@ structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contrac
   runs : Runs m all as (cx.world base) cx.db st
   shows : ∀ other, cx.shown.Of (m.run (cx.world other) cx.db st) ∧ cx.CauseHolds m (cx.world other) st
   written : cx.reference = .written → ∃ st', ∀ other, cx.WrittenShows m (cx.world other) st'
+  taken : cx.shown.fails = true → m.nodes.branched = true → ∃ st', ∀ other, cx.TakenShows m (cx.world other) st'
 
 /-- **A counterexample to a postcondition proposition.**
 
@@ -314,12 +330,13 @@ counterexamples speak about the same contents of the input tables.
 * `t` — 宣言された入力テーブル。例: `raw.orders` の宣言 -/
 theorem admissible_data [RunMoment] {m : Model} {as : List AssumptionDef} {db : Database}
     (hadm : Admissible m as db)
-    (habs : ∀ n ∈ m.absent, db n = none)
+    (habs : ∀ n ∈ m.absent, db n = none) (hnam : NamedBy m.among db)
+    (hin : ∀ x ∈ m.among, x.1 ∈ m.inputs.map (·.table) ∧ ∀ r ∈ x.2, r ∈ m.inputs.map (·.table))
     (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ m.inputs.map (·.table) ∨ n ∈ m.absent) :
     ∃ inputs : List (String × Table),
       (inputs.map (·.1)).Nodup ∧ (∀ x ∈ inputs, x.1 ∈ m.inputs.map (·.table)) ∧
       ∀ cx : Counterexample, cx.inputs = inputs →
-        Admissible m as cx.db ∧ (∀ n ∈ m.absent, cx.db n = none) ∧ ∀ t ∈ m.inputs, cx.db t.table = db t.table := by
+        Admissible m as cx.db ∧ (∀ n ∈ m.absent, cx.db n = none) ∧ NamedBy m.among cx.db ∧ ∀ t ∈ m.inputs, cx.db t.table = db t.table := by
   obtain ⟨names, hnd, hmem⟩ := exists_nodup_names (m.inputs.map (·.table))
   refine ⟨names.map fun n => (n, (db n).getD []), ?_, ?_, fun cx hcx => ?_⟩
   · simpa [Function.comp_def] using hnd
@@ -346,7 +363,7 @@ theorem admissible_data [RunMoment] {m : Model} {as : List AssumptionDef} {db : 
       obtain ⟨t, ht, rfl⟩ := List.mem_map.1 ((hmem _).1 hn')
       obtain ⟨rows, e, -⟩ := inputsConform_iff.1 hadm.1 t ht
       rw [habs _ hn] at e; cases e
-    refine ⟨⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩, hnone, hsame⟩
+    refine ⟨⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩, hnone, fun x hx => ?_, hsame⟩
     · obtain ⟨rows, hdb, hrows⟩ := inputsConform_iff.1 hadm.1 t ht
       exact ⟨rows, (hsame t ht).trans hdb, hrows⟩
     · refine (a.toPremise.holds_congr plainWorld cx.db db fun n hn => ?_).2 (hadm.2 a ha)
@@ -354,6 +371,9 @@ theorem admissible_data [RunMoment] {m : Model} {as : List AssumptionDef} {db : 
       · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 h
         exact hsame t ht
       · rw [hnone n h, habs n h]
+    · have same : ∀ n ∈ m.inputs.map (·.table), cx.db n = db n := List.forall_mem_map.2 hsame
+      obtain ⟨r, hr, e⟩ := hnam x hx
+      exact ⟨r, hr, by rw [same _ (hin x hx).1, same _ ((hin x hx).2 r hr), e]⟩
 
 /-! ## A counterexample refutes the goal -/
 
@@ -405,7 +425,7 @@ theorem runRefutes_not_success (h : runRefutes m all as cx) : ¬ successGoal m a
 
 theorem Counterexample.Presents.mono (hsub : ∀ a ∈ as, a ∈ bs) {base : RunWorld} {st : Nat → Step}
     (h : cx.Presents m all bs base st) : cx.Presents m all as base st :=
-  ⟨h.wellFormed, h.runs.mono hsub, h.shows, h.written⟩
+  ⟨h.wellFormed, h.runs.mono hsub, h.shows, h.written, h.taken⟩
 
 /-- 題名: 「書かれたとおりの評価で起こる」と述べた事後条件の反例には、契約に従う世界での、書かれたとおりの評価が成功し、その結果が文を満たさない実行がある
 
@@ -455,6 +475,24 @@ theorem runRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {as 
   · exact List.ne_nil_of_mem h2 ((Closure.failures_told _ ht _ _).1 hk)
   · have h5 := ((hp.shows base).2 c hc).1
     rw [he] at h5; cases h5; rfl
+
+/-- 題名: 確認された正常実行の反例が示すエラーは、実行しない分岐の文が読むソースを計算しなくても、契約に従う世界で起こりうる
+
+**No confirmed failure comes only from a branch that is not taken.** A script with IF or CASE is turned into queries that read the source of every
+statement; the counterexample is confirmed for the pipeline that does not read it where the branch is not taken.
+
+変数:
+* `m` — 今回のモデル。例: `IF n > 0 THEN INSERT … SELECT DIV(k, n) …; END IF` のあるスクリプト
+* `all` — 宣言されたすべての契約。例: 契約なし
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: `n` が 2 になり、足し算が桁あふれする入力 -/
+theorem runRefutes_taken (h : runRefutes m all as cx) (hb : m.nodes.branched = true) :
+    ∃ e, cx.shown = .failure e ∧ ∃ E st, E.Conforms (m.contractsOf all) ∧ e ∈ ((m.taken E st cx.db).run E cx.db st).errs := by
+  obtain ⟨⟨base, st, hp⟩, e, he⟩ := h
+  obtain ⟨st', ht⟩ := hp.taken (by rw [he]; rfl) hb
+  have h1 := (ht base).1
+  rw [he] at h1
+  exact ⟨e, he, cx.world base, st', hp.runs.world, h1⟩
 
 /-- 題名: 確認された反例が示すエラーには、同じ入力と答えの実行の中に、それを起こす場所があり、その種類は、SQL の処理が起こすものである
 
@@ -550,7 +588,7 @@ theorem Counterexample.Presents.answers {m : Model} {all : List GoogleSql.Core.C
 /-- 意味: 反例の候補について、計算で確かめられること。契約と作成者の前提は含まない。 -/
 def Counterexample.Checks (m : Model) (cx : Counterexample) (base : RunWorld) (st : Nat → Step) : Prop :=
   cx.WellFormed m ∧ (∀ t ∈ m.inputs, ∃ rows, cx.db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) ∧ (∀ n ∈ m.absent, cx.db n = none) ∧
-    (∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits (cx.world base) m.nodes m.target cx.db st k) ∧ m.ClockFits (cx.world base)
+    (∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits (cx.world base) m.nodes m.target cx.db st k) ∧ m.ClockFits (cx.world base) ∧ NamedBy m.among cx.db
 
 instance {db : Database} {t : Schema.Table} : Decidable (∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) :=
   match h : db t.table with
@@ -561,20 +599,29 @@ instance {E : RunWorld} : Decidable (m.ClockFits E) := inferInstanceAs (Decidabl
 
 instance {base : RunWorld} {st : Nat → Step} : Decidable (cx.Checks m base st) := inferInstanceAs (Decidable (_ ∧ _))
 
+/-- Computed only where the pipeline has a statement of a branch. -/
+def Counterexample.takenB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
+  !(cx.shown.fails && m.nodes.branched) || decide (cx.TakenShows m (cx.world E) st)
+
 /-- What the run shows, as a computation. -/
 def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
   decide (cx.shown.Of (m.run (cx.world E) cx.db st)) && decide (cx.CauseHolds m (cx.world E) st) &&
     match cx.reference with
-    | .written => decide (cx.WrittenShows m (cx.world E) st)
-    | .early => true
+    | .written => decide (cx.WrittenShows m (cx.world E) st) && cx.takenB m st E
+    | .early => cx.takenB m st E
 
 /-- 題名: 計算で確かめた内容が、どの選択でも同じ実行を示すなら、反例のデータは実行を正しく示している -/
 theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, @a.holds (m.moment (cx.world base)) cx.db)
     (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
-  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩,
+  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩,
     fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
-    fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2⟩⟩
+    fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2.1⟩,
+    fun hf hb => ⟨st, fun o => by
+      have := hc o
+      cases hr : cx.reference <;> simp only [showsB, hr, takenB, hf, hb, Bool.and_eq_true, Bool.and_self, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
+      · exact this.2.2
+      · exact this.2⟩⟩
 
 /-- 題名: 計算で確かめた成功の結果が要件の文の条件を破るなら、事後条件への反例が成り立つ
 
@@ -939,12 +986,14 @@ theorem Program.runRefutes_mono (hsub : ∀ a ∈ as, a ∈ bs) (h : P.runRefute
 * `db` — 証明目標が対象にする入力。例: `raw.orders` に 3 行あるデータベース
 * `inputs` — 反例のデータに書く、テーブルごとの内容
 * `cx` — その内容を持つ、どの反例のデータでもよい -/
-theorem Program.admissible_data [RunMoment] {p : Case} {db : Database} (hadm : Admissible (P.at p) as db) (habs : ∀ n ∈ (P.at p).absent, db n = none)
+theorem Program.admissible_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyped all) (hadm : Admissible (P.at p) as db)
+    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hnam : NamedBy (P.amongAt p) db)
     (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
     ∃ inputs : List (String × Table), ∀ cx : Counterexample, cx.inputs = inputs →
-      Admissible (P.at p) as cx.db ∧ (∀ n ∈ (P.at p).absent, cx.db n = none) ∧ (∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table) ∧
+      Admissible (P.at p) as cx.db ∧ (∀ n ∈ (P.at p).absent, cx.db n = none) ∧ NamedBy (P.amongAt p) cx.db ∧ (∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table) ∧
       P.Matches cx.case cx.db := by
-  obtain ⟨inputs, -, -, h⟩ := Verify.admissible_data hadm habs fun a ha n hn => by
+  have hin : ∀ n ∈ P.inputs.map (·.table), n ∈ (P.at p).inputs.map (·.table) := fun n hn => List.map_append ▸ List.mem_append_left _ hn
+  obtain ⟨inputs, -, -, h⟩ := Verify.admissible_data hadm habs hnam (fun x hx => ⟨hin _ (ht.amongAt p x hx).1, fun r hr => hin r ((ht.amongAt p x hx).2.2 r hr)⟩) fun a ha n hn => by
     obtain ⟨t, ht, rfl⟩ := List.mem_map.1 (hdecl a ha n hn)
     rcases List.mem_append.1 ht with ht | ht
     · exact .inl (List.mem_map_of_mem (List.mem_append_left _ ht))
@@ -952,8 +1001,8 @@ theorem Program.admissible_data [RunMoment] {p : Case} {db : Database} (hadm : A
       | true => exact .inl (List.mem_map_of_mem (List.mem_append_right _ (List.mem_filter.2 ⟨ht, hp⟩)))
       | false => exact .inr (List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simp [hp]⟩))
   refine ⟨inputs, fun cx hcx => ?_⟩
-  obtain ⟨h1, h2, h3⟩ := h cx hcx
-  refine ⟨h1, h2, fun t ht => ?_, fun _ _ => rfl⟩
+  obtain ⟨h1, h2, h4, h3⟩ := h cx hcx
+  refine ⟨h1, h2, h4, fun t ht => ?_, fun _ _ => rfl⟩
   rcases List.mem_append.1 ht with ht | ht
   · exact h3 t (List.mem_append_left _ ht)
   · cases hp : (p t.table).present with
@@ -978,13 +1027,13 @@ is not written, because the run is then the ordinary one.
 * `refresh` — 反例のデータに書く、全件更新を求めるノード
 * `cx` — その内容を持つ、どの反例のデータでもよい -/
 theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyped all) (hadm : Admissible (P.at p) as db)
-    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
+    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hnam : NamedBy (P.amongAt p) db) (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
     ∃ (inputs : List (String × Table)) (refresh : List String), ∀ cx : Counterexample, cx.inputs = inputs → cx.refresh = refresh →
-      cx.RefreshOk P ∧ cx.model P = P.at p ∧ Admissible (cx.model P) as cx.db ∧ (∀ n ∈ (cx.model P).absent, cx.db n = none) ∧
+      cx.RefreshOk P ∧ cx.model P = P.at p ∧ Admissible (cx.model P) as cx.db ∧ (∀ n ∈ (cx.model P).absent, cx.db n = none) ∧ NamedBy (cx.model P).among cx.db ∧
       ∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table := by
-  obtain ⟨inputs, hin⟩ := Program.admissible_data hadm habs hdecl
+  obtain ⟨inputs, hin⟩ := Program.admissible_data ht hadm habs hnam hdecl
   refine ⟨inputs, (P.nodes.states.filter fun x => (p x.1).refresh && x.2.refresh.isSome).map (·.1), fun cx e1 e2 => ?_⟩
-  obtain ⟨ha, hb, hc, -⟩ := hin cx e1
+  obtain ⟨ha, hb, hd, hc, -⟩ := hin cx e1
   -- the tables that are there are those of the case
   have hp : ∀ t ∈ P.states, (cx.db t.table).isSome = (p t.table).present := fun t hm => by
     cases hq : (p t.table).present with
@@ -1025,7 +1074,7 @@ theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyp
       | update u => exact congrArg Segment.closure (hr n u hx)
       | result | view | script | cached => rfl
     show P.at cx.case = P.at p
-    unfold Program.at
+    unfold Program.at Program.amongAt
     rw [h5, h6, h7]
   have hk : cx.RefreshOk P := by
     intro n hn
@@ -1037,7 +1086,7 @@ theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyp
     show ((P.nodes.states.lookup m).any fun u => u.refresh.isSome) = true
     rw [Stages.lookup_of_mem ht.nodes.names (Stages.mem_states.1 hx)]
     exact hy.2
-  exact ⟨hk, he, by rw [he]; exact ha, by rw [he]; exact hb, hc⟩
+  exact ⟨hk, he, by rw [he]; exact ha, by rw [he]; exact hb, by rw [he]; exact hd, hc⟩
 
 theorem Model.program_postRefutes (h : m.Alone) (hr : cx.refresh = []) (hp : Verify.postRefutes m all rd as cx) :
     m.program.postRefutes all rd as cx :=

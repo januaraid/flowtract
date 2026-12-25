@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Roles
 import Flowtract.GoogleSql.Tree.Script.Sem
 
 /-!
@@ -20,18 +21,19 @@ open Core (Err)
 /-! ## Which settings are passed over -/
 
 /-- 意味: テーブル、ビュー、列に付ける設定 1 つ。`later` は、その設定が、後の文か、後で読む人に何を及ぼすか。「なし」なら、行にも列にも後の文にも
-関わらないので、読み飛ばせる。`tableOnly` は、テーブルだけに付けられること。 -/
+関わらないので、読み飛ばせる。`tableOnly` は、テーブルだけに付けられること。`ofColumns` は、列にも付けられること。 -/
 structure Setting where
   name : String
   later : Option String := none
   tableOnly : Bool := false
+  ofColumns : Bool := false
 
 /-- **The options of tables, views and columns**, with what each does to later statements. An option that is not listed is refused as well.
 
 意味: 設定の一覧。読み飛ばすのは `later` の無いものだけである。テーブルの期限と分割の期限には、読み飛ばすのとは別の規則がある
 （`optionReasons`、`Scope.fades`）。 -/
 def settings : List Setting :=
-  [ { name := "description" },
+  [ { name := "description", ofColumns := true },
     { name := "friendly_name" },
     { name := "labels" },
     { name := "enable_change_history", tableOnly := true },
@@ -53,25 +55,19 @@ def describingOptions : List String := (settings.filter (·.later.isNone)).map (
 /-- 意味: 設定 `n` が、テーブルだけに付けられること。ビューと列に付ける文は、失敗する。 -/
 def ofTablesOnly (n : String) : Bool := (settings.find? (·.name == n)).any (·.tableOnly)
 
+/-- The documentation lists the options of a column: of those that are passed over only `description` is one.
+
+意味: 読み飛ばす設定のうち、列に付けられるものの名前。ほかの設定を列に付ける文は、いつも失敗する。 -/
+def columnOptions : List String := (settings.filter fun s => s.later.isNone && s.ofColumns).map (·.name)
+
 /-- 意味: 設定 `n` を断るときに、受け付けるものとして挙げる文。`n` が後の文に何を及ぼすかも述べる。 -/
 def acceptedInstead (accepted : List String) (n : String) : String :=
   ", ".intercalate accepted ++ " (" ++ n ++ ": " ++
     ((settings.find? (·.name == n)).bind (·.later)).getD "what it does to later statements is not known here" ++ ")"
 
-/-! ## Rights -/
+/-! ## Rights
 
-/-- **The roles that may be given**: predefined roles of BigQuery that hold none of the permissions `rowAccessPolicies.getFilteredData`,
-`rowAccessPolicies.overrideTimeTravelRestrictions`, `dataPolicies.maskedGet` and `dataPolicies.getRawData`, by the table of permissions in the documentation.
-A role that is not listed is refused, also one that is new.
-
-意味: 与えてよい役割の一覧。どれも、行のアクセス制御で絞られた行、行のアクセス制御のあるテーブルの過去の内容、列の保護を通した値を見せる権限を含まない。 -/
-def plainRoles : List String :=
-  ["dataViewer", "dataEditor", "dataOwner", "metadataViewer", "jobUser", "user", "readSessionUser", "connectionUser", "connectionAdmin",
-    "resourceViewer", "resourceEditor", "resourceAdmin", "studioUser"].map ("roles/bigquery." ++ ·)
-
-/-- 意味: GRANT を断る理由。`plainRoles` の役割だけを受け付ける。ほかの役割は、見える行と値を変えるか、変えないと分かっていないので断る。 -/
-def grantReason (roles : List String) : Option String :=
-  (roles.find? (!plainRoles.contains ·)).map fun r => r ++ ", which can change which rows and values a reader gets, or is not known here"
+Which roles may be given: `Flowtract.GoogleSql.Roles`. -/
 
 /-- 意味: REVOKE を断る理由。 -/
 def revokeReason : String := "rights that are taken away: a later statement, or a reader of a view, can lose the access it needs"
@@ -82,22 +78,51 @@ def revokeReason : String := "rights that are taken away: a later statement, or 
 def passedEnding : String :=
   ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."
 
-/-- 意味: 読み飛ばした文 `what`（対象は `name`）についての前提の文。`effect` は、その文が変えるもの。 -/
-def passedNote (what name effect : String) : String := what ++ " on " ++ name ++ " " ++ effect ++ passedEnding
+/-- 意味: 読み飛ばした文についての前提の文。`what` は文が言うこと（`RawStmt.passedNotes` が作る）、`name` は対象、`effect` は、その文が変えるもの。 -/
+def passedNote (what name effect : String) : String := "On " ++ name ++ ": " ++ what ++ " " ++ effect ++ passedEnding
+
+/-- 意味: 設定だけの文が変えるもの。 -/
+def optionEffect : String := "changes what is written about it or recorded beside it"
+
+/-- 意味: 権限を与える文が変えるもの。 -/
+def grantEffect : String := "changes who may use it"
+
+/-- 意味: 分割の期限を設定する文についての前提の文の終わり。 -/
+def fadeEnding : String :=
+  " lets the rows of old partitions disappear from then on; the formal model allows for that. Confirm outside that the statement succeeds: the permission is given, and the table is partitioned by time."
+
+/-- 意味: 分割の期限を設定する文についての前提の文。引数は、文が言うことと、対象。 -/
+def fadeNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ fadeEnding
+
+/-- **A table that records its changes.** The documentation of the function CHANGES: with the option set to TRUE, data manipulation statements over
+rows that were streamed recently fail.
+
+意味: 変更の履歴を残すテーブル `name` についての前提の文。 -/
+def historyNote (name : String) : String :=
+  "On " ++ name ++ ": enable_change_history is TRUE, and BigQuery then refuses UPDATE, DELETE and MERGE over rows that were streamed recently. Confirm outside that no rows were streamed into the table shortly before a statement of a run changes it in this way."
 
 /-- 意味: 列の名前も型も値も変えない ALTER が変えるもの。 -/
 def alterEffect : String := "changes no more than which values its columns accept and get by default"
 
+/-- 意味: 列を変える ALTER（`what` は、それが言うこと）が成功することについて、外で確かめることの文。`cast` は、列の型を変えること。 -/
+def alterNote (what name : String) (cast : Bool) : String :=
+  "On " ++ name ++ ": " ++ what ++ " changes the columns. Confirm outside that the statement succeeds: the permission is given, and no column that it drops, renames or converts is a partitioning, clustering or key column or is protected by a policy." ++
+    (if cast then " A converted column has the values that CAST gives." else "")
+
 /-- Said once for every node with a part of a script that is not read. -/
 def skippedNote : String :=
-  "A part of a script that runs only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) was not read: it changes nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."
+  "One or more parts of a script that run only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) were not read: they change nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."
 
 /-- 意味: 文についての前提の文 `t` が、読み飛ばした文か、読まなかった部分についてのものであること。 -/
-def isPassed (t : String) : Bool := passedEnding.toList.isSuffixOf t.toList || t == skippedNote
+def isPassed (t : String) : Bool := passedEnding.toList.isSuffixOf t.toList || fadeEnding.toList.isSuffixOf t.toList || t == skippedNote
 
 theorem passedNote_isPassed (what name effect : String) : isPassed (passedNote what name effect) = true := by
   simp only [isPassed, passedNote, String.toList_append, Bool.or_eq_true, List.isSuffixOf_iff_suffix]
-  exact .inl ⟨_, rfl⟩
+  exact .inl (.inl ⟨_, rfl⟩)
+
+theorem fadeNote_isPassed (what name : String) : isPassed (fadeNote what name) = true := by
+  simp only [isPassed, fadeNote, String.toList_append, Bool.or_eq_true, List.isSuffixOf_iff_suffix]
+  exact .inl (.inr ⟨_, rfl⟩)
 
 theorem skippedNote_isPassed : isPassed skippedNote = true := by simp only [isPassed, beq_self_eq_true, Bool.or_true]
 

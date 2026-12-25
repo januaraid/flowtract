@@ -1,4 +1,5 @@
 import Flowtract.Assess.Overview
+import Flowtract.Assess.Refused
 
 /-!
 # Flowtract.Assess.Render — the diagnosis as a document and as text
@@ -37,6 +38,7 @@ def notes : List String :=
     "Basis provisional: " ++
       Basis.text .provisional ++ ". It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.",
     "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.",
+    "Where an obstacle is \"not accepted by\" BigQuery or dbt itself (refusedBy in the JSON form), the pipeline cannot run as it is written, whatever Flowtract supports: repair it. Without these words nothing is said about whether BigQuery accepts it; above all, a statement the analyzer rejects is not known to be refused by BigQuery.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
     "Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.",
     "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline." ]
@@ -45,12 +47,16 @@ def frameworkName : Cli.Framework → String
   | .dataform => "dataform"
   | .dbt => "dbt"
 
-def obstacleJson (o : Obstacle) : Json :=
+/-- 意味: 種別 `kind` のノードの妨げの内容。BigQuery かツール自身が受け付けないと分かっていれば、その相手と根拠も書く。 -/
+def obstacleJson (kind : String) (o : Obstacle) : Json :=
   .obj ([("feature", .str o.feature.name)] ++
     (match o.feature.words with | some w => [("inSql", .str w)] | none => []) ++
     [("class", .str o.cls.word)] ++
     (match o.part with | some p => [("query", .str p.word)] | none => []) ++
-    [("basis", .str o.basis.word), ("detail", .str o.detail)])
+    [("basis", .str o.basis.word), ("detail", .str o.detail)] ++
+    (match refusal? kind o with
+      | some x => [("refusedBy", .str x.by_.word), ("ground", .str x.ground)]
+      | none => []))
 
 def classesJson (cs : List Class) : Json := strs (cs.map Class.word)
 
@@ -71,7 +77,7 @@ def nodeJson (r : NodeReport) : Json :=
     ("columns", match r.table with
       | some t => .arr (t.columns.map columnJson)
       | none => .null),
-    ("obstacles", .arr (r.obstacles.map obstacleJson))]
+    ("obstacles", .arr (r.obstacles.map (obstacleJson r.kind)))]
 
 /-- 意味: 契約の相手の書き方。例: `ML.PREDICT with the model shop.churn`。 -/
 def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model with | some m => " with the model " ++ m | none => "") ++
@@ -92,7 +98,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
 def targetJson (t : TargetReport) : Json :=
   .obj [("name", .str t.name), ("kind", .str t.sort.name), ("final", .bool t.final),
     ("classes", classesJson t.classes), ("restsOn", (t.rests.map (.obj <| restsFields t.marks ·)).getD .null), ("closure", strs t.closure), ("externalInputs", strs t.sources),
-    ("obstacles", .arr (t.own.map obstacleJson)),
+    ("obstacles", .arr (t.own.map (obstacleJson ""))),
     ("obstaclesOfNodes", .arr (((t.below.map (·.1)).eraseDups).map fun n =>
       .obj [("node", .str n), ("features", strs
         (((t.below.filter (·.1 == n)).map (·.2.feature.name)).eraseDups))]))]
@@ -111,6 +117,12 @@ def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :
 /-- 意味: 欠陥のあるノードがある成果物についての注意。無ければ空。 -/
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
   if b.sound then [] else [Label.text .defectsText]
+
+/-- 意味: 診断した表のどれかに当たる、外部で確認する前提の一覧。`translate` と同じ規則で、診断した表の依存閉包の何にも当たらない全件更新の指定についての文は
+挙げない。期限についての文は、いつも、宣言した期限に頼る事項を含めて挙げる。操作の文が設定する期限を、診断の結果は持たないので、期限の宣言が無いとは言えない。 -/
+def premisesOf {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let closures : Std.HashSet String := r.targets.foldl (fun s t => s.insertMany t.closure) ∅
+  Adapter.closurePremises b.reading (b.content.nodes.filter fun n => closures.contains n.name) true
 
 /-- The document `flowtract-assess-output/1`. -/
 def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
@@ -136,9 +148,8 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
       ("refused", .arr (b.schemaUse.refused.map fun p => .obj [("table", .str p.1), ("reason", .str p.2)]))]),
     ("tables", .arr (r.targets.map targetJson)),
     ("nodes", .arr (r.nodes.map nodeJson)),
-    ("warnings", .arr (x.warnings.map fun w =>
-      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
-    ("outsidePremises", strs (Adapter.outsidePremises x)),
+    ("warnings", .arr (x.warnings.map Translate.warningJson)),
+    ("outsidePremises", strs (premisesOf b r)),
     ("notes", strs (defectsNote b ++ notes))]
 
 /-! ## The text for people -/
@@ -200,14 +211,19 @@ def withClosure (first : Bool) (n : NodeReport) (t : TargetReport) : String :=
     (if above.isEmpty then "" else
       " (obstacles in " ++ oneLine (", ".intercalate (above.take 5)) ++ (if 5 < above.length then ", …)" else ")"))
 
+/-- 意味: 種類 `kind` のノードの妨げ 1 つについて書く行。機能、区分、何から分かったか、理由、BigQuery やフレームワーク自身が受け付けないものなら、その根拠。 -/
+def obstacleLine (kind : String) (o : Obstacle) : String :=
+  "      " ++ (featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
+    (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail ++
+    (match refusal? kind o with
+      | some x => " — not accepted by " ++ x.by_.word ++ " itself: " ++ x.ground
+      | none => ""))
+
 /-- 意味: ノードの一覧で、ノード `n` について書く行。ノード自身のことと、閉包を含めたことを分けて書き、対象としての診断が
 何かに頼るなら、続く行に必ず書く。 -/
 def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) : List String :=
   let targets := r.targets.filter (·.name == n.name)
   let first (t : TargetReport) : Bool := b.target.isSome || t.final
-  let line (o : Obstacle) : String :=
-    featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
-      (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail
   ("  " ++ oneLine n.name ++ " (" ++ n.sort.name ++ ") — " ++ itself n ++
     (if targets.isEmpty then (if n.sort.buildsRelation && n.counted.isEmpty then "; its closure is not judged in this run" else "")
       else String.join (targets.map fun t => withClosure (first t) n t))) ::
@@ -215,7 +231,7 @@ def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Node
   (if n.deps.isEmpty || n.sort = .test && n.counted.isEmpty then [] else
     ["      depends on " ++ oneLine (", ".intercalate n.deps) ++
       (if n.unread.isEmpty then "" else " (declared and not read by the SQL: " ++ oneLine (", ".intercalate n.unread) ++ ")")]) ++
-  n.counted.map fun o => "      " ++ line o
+  n.counted.map (obstacleLine n.kind)
 
 /-- 意味: 呼び出しの形 1 つについて書く行。 -/
 def formLine (w : Wanted) : String :=
@@ -247,6 +263,8 @@ def nextLines (x : NextStep) : List String :=
           "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json",
           "  (in PowerShell inside cmd /c \"…\"; the query can cost money; datasets in different locations need one query each,",
           "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
+          "  For a table (not a view) with a STRING inside a STRUCT take bq show at once: the query does not give the collation of such a",
+          "  field, and flowtract import-bq-schema, which later makes the declarations in the Lean project from the same file, asks for it.",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
     | .declareMade ts => ts.map fun s => "      " ++ oneLine s
@@ -274,7 +292,7 @@ def needLines (x : ContractNeed) : List String :=
       (if c.arguments.isEmpty then "none" else ", ".intercalate c.arguments) ++
       (if c.settled then "" else " (they can rest on the assumed result of another call)") ++
       "; type of the result: not known (analysed as if it were " ++ c.assumed ++ ")" ++
-      (if declarableName c then "" else "; a contract needs the full name project.dataset.function"))
+      (if contractible c.name then "" else "; a contract needs the full name project.dataset.function"))
 
 def contractLines (r : Result) : List String :=
   if (contractsNeeded r).isEmpty then [] else
@@ -286,8 +304,9 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
   let finals := summarised b r
   let blocking := s.features.filter fun c => 0 < c.blocked + c.finals
   let used := s.features.filter fun c => 0 < c.using_
+  let under := Lookup.setOf (underFinals b r)
   let nodesWith (f : Feature) : List String :=
-    (r.nodes.filter fun n => n.counted.any (·.feature == f)).map (·.name)
+    (r.nodes.filter fun n => (n.blocking under).any (·.feature == f)).map (·.name)
   (finals.flatMap fun t => t.own.map fun o => "    " ++ oneLine t.name ++ ": " ++ o.feature.name ++ ": " ++ oneLine o.detail) ++
   (if s.marks.isEmpty then [] else
     ["", "What these final tables rest on:"] ++ s.marks.map fun x => "  " ++ x.1.name ++ " — " ++ countText x.2 "final table(s). " ++ x.1.text) ++
@@ -299,7 +318,7 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
       ts.map fun x => "  " ++ oneLine x) ++
   contractLines r ++
   (if blocking.isEmpty then [] else
-    ["", "What stands in the way (feature — class — nodes, final tables):"] ++
+    ["", "What stands in the way of a final table (feature — class — nodes, final tables; the obstacles of every other node stand in the list of the nodes below):"] ++
       blocking.flatMap fun c =>
         let ns := nodesWith c.feature
         ["  " ++ featureText c.feature ++ " — " ++ c.feature.cls.name ++ " — " ++ toString c.blocked ++ ", " ++ toString c.finals] ++
@@ -318,21 +337,21 @@ def firstSentence (s : String) : String :=
   | _ => s
 
 /-- 意味: 成果物の読み取りについて、外で確認する前提の行。どの前提も 1 行ずつ、最初の文だけを書く。全文は JSON の `outsidePremises` にある。 -/
-def premiseLines (r : Adapter.Reading) : List String :=
-  ["", "To be confirmed outside Flowtract for every table (in short; in full in outsidePremises of --format json):"] ++
-    (Adapter.outsidePremises r).map fun p => "  " ++ oneLine (firstSentence p)
+def premiseLines (premises : List String) : List String :=
+  ["", "To be confirmed outside Flowtract, for all these tables together (translate and verify name those of one table; in short; in full in outsidePremises of --format json):"] ++
+    premises.map fun p => "  " ++ oneLine (firstSentence p)
 
-def tailLines {sha : ByteArray → String} (b : Base sha) : List String :=
+def tailLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   (if b.reading.warnings.isEmpty then [] else
     ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
       b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++
-  premiseLines b.reading ++
+  premiseLines (premisesOf b r) ++
   ["", "How to read this:"] ++ notes.map ("  * " ++ ·) ++
   ["  * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence."]
 
 /-- 意味: 文字の出力の行の全体。 -/
 def textLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b
+  headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b r
 
 def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
   String.join ((textLines b r).map (· ++ "\n"))
@@ -375,7 +394,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
         · rename_i hb
           exact List.mem_filter.2 ⟨ht, by simpa [hb] using hs⟩
       refine ⟨finalLines t, .inl rfl, (infix_flatMap finalLines hin).trans ?_, l, List.mem_cons_of_mem _ hl, hmore⟩
-      exact ⟨headLines b r, middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b, by
+      exact ⟨headLines b r, middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b r, by
         simp only [textLines, List.append_assoc]⟩
     · have hnone : b.target = none := by
         cases hb : b.target with
@@ -383,7 +402,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
         | some _ => simp [hb] at hs
       obtain ⟨n, hn, he⟩ := List.mem_map.1 (targets_reported b x h r hr hnone t ht)
       refine ⟨nodeLines b r n, .inr ⟨n, hn, he, rfl⟩, (infix_flatMap (nodeLines b r) hn).trans ?_, l, ?_, hmore⟩
-      · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b, rfl⟩
+      · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b r, rfl⟩
       · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨t, ?_, List.mem_append_left _ hl⟩)))
         exact List.mem_filter.2 ⟨List.mem_filter.2 ⟨ht, by simp [he]⟩, by simpa using hs⟩
 
@@ -453,6 +472,29 @@ theorem contract_need_shown {sha : ByteArray → String} (b : Base sha) (r : Res
       simp only [List.mem_append, h1, true_or, or_true]
     simp only [textLines, List.mem_append, h2, true_or, or_true]
   · exact ⟨_, rfl, by simp⟩
+
+/-- 題名: ノードについて示す妨げは、最終テーブルが依存しないノードのものも、文字の出力ではそのノードの名前で始まる行に続く行に、JSON の出力ではそのノードの項目に、1 つ残らず現れる
+
+**Nothing that a shorter list leaves out is lost.** The next steps and the counts name only what stands in the way of a final table
+(`toReport`, `NodeReport.blocking`); the list of the nodes under DETAILS has every obstacle of every node.
+
+変数:
+* `n` — ノードの診断。例: どのテーブルも依存しない操作
+* `o` — その妨げ。例: 対応していない文 -/
+theorem obstacle_shown {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) (hn : n ∈ r.nodes) (o : Obstacle)
+    (ho : o ∈ n.counted) :
+    (nodeLines b r n <:+: textLines b r ∧ obstacleLine n.kind o ∈ nodeLines b r n ∧
+      ∃ more rest, nodeLines b r n = ("  " ++ oneLine n.name ++ more) :: rest) ∧
+    ∃ fields node, json b r = .obj fields ∧ ("nodes", .arr (r.nodes.map nodeJson)) ∈ fields ∧
+      nodeJson n = .obj node ∧ ("name", .str n.name) ∈ node ∧ ("obstacles", .arr (n.obstacles.map (obstacleJson n.kind))) ∈ node ∧ o ∈ n.obstacles := by
+  refine ⟨⟨(infix_flatMap (nodeLines b r) hn).trans ?_, List.mem_append_right _ (List.mem_map_of_mem ho), ?_⟩, ?_⟩
+  · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b r, rfl⟩
+  · exact ⟨_, _, by simp only [nodeLines, List.cons_append, String.append_assoc]; rfl⟩
+  · refine ⟨_, _, rfl, by simp, rfl, by simp, by simp, ?_⟩
+    unfold NodeReport.counted at ho
+    split at ho
+    · exact (List.mem_filter.1 ho).1
+    · exact ho
 
 /-! ## The end of a run -/
 

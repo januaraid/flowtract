@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Policy
+import Flowtract.Adapter.Refused
 
 /-!
 # Flowtract.Adapter.Dataform — reading the compile result of Dataform
@@ -184,13 +185,14 @@ def descriptorFields : List Field :=
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
 
-意味: `bigquery.additionalOptions` に書ける、テーブルのオプションの表。これ以外のオプションは、効果を
+意味: `bigquery.additionalOptions` に書ける、テーブルのオプションの表。`keeps` は、テーブルが実行をまたいで行を保つこと。これ以外のオプションは、効果を
 決めていないので断る。 -/
-def optionFields : List Field :=
+def optionFields (keeps : Bool) : List Field :=
   [ { key := "description", cls := .noEffect, why := "a text attached to the table" },
     { key := "friendly_name", cls := .noEffect, why := "a text attached to the table" },
     { key := "labels", cls := .noEffect, why := "labels attached to the table" },
-    { key := "enable_change_history", cls := .noEffect, why := "keeps a history of changes beside the table; its rows are unchanged" },
+    { key := "enable_change_history", cls := if keeps then .premise [.str "false", .str "FALSE", .bool false] historyPremise else .noEffect
+      why := "keeps a history of changes beside the table; its rows are unchanged, but UPDATE, DELETE and MERGE over rows that were streamed recently fail" },
     { key := "kms_key_name", cls := .premise []
         "The account that runs the pipeline may use the encryption key."
       why := "the rows are unchanged; without access to the key the job fails" },
@@ -200,8 +202,9 @@ def optionFields : List Field :=
       why := "the rows are unchanged until the table is deleted as a whole" },
     { key := "partition_expiration_days", cls := .premise [] partitionExpiryPremise
       why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
-    { key := "default_rounding_mode", cls := .feature []
-      why := "changes the decimal values that are stored; the effect on the creating statement is not established" },
+    { key := "default_rounding_mode", cls := .premise []
+        "No column of the table has a precision (NUMERIC(P, S), BIGNUMERIC(P, S)). The statement Dataform writes declares no columns, and the mode decides only how a value is rounded that is written to a column with a precision."
+      why := "decides how values are rounded that are written to columns with a precision, and the table is created from a query without a list of columns" },
     { key := "max_staleness", cls := .feature []
       why := "a reader can see rows older than the last change" } ]
 
@@ -224,7 +227,8 @@ def materializedOptionFields : List Field :=
       why := "a reader may see rows older than the base tables" },
     { key := "allow_non_incremental_definition", cls := .read
       why := "BigQuery accepts more queries, and a reader may see rows older than the base tables" },
-    { key := "expiration_timestamp", cls := .feature [], why := "the view disappears at that time" },
+    { key := "expiration_timestamp", cls := .premise [] tableExpiryPremise
+      why := "what the view shows is unchanged until it is deleted as a whole" },
     { key := "require_partition_filter", cls := .feature [], why := "no option of a materialized view: the statement fails" },
     { key := "partition_expiration_days", cls := .feature [], why := "no option of a materialized view: the statement fails" },
     { key := "default_rounding_mode", cls := .feature [], why := "no option of a materialized view: the statement fails" },
@@ -309,7 +313,7 @@ def isMaterializedView (t : Json) : Bool :=
   | _ => false
 
 /-- 意味: アクションの `bigquery.additionalOptions` に使うオプションの表。マテリアライズドビューでは、テーブルとは別の表。 -/
-def optionsOf (a : Json) : List Field := if isMaterializedView a then materializedOptionFields else optionFields
+def optionsOf (a : Json) : List Field := if isMaterializedView a then materializedOptionFields else optionFields (a.get? "type" matches some (.str "incremental"))
 
 /-- What the objects inside an action declare that is refused: unknown keys and refused settings of
 `target`, `canonicalTarget`, the entries of `dependencyTargets`, `actionDescriptor`, the entries
@@ -480,7 +484,7 @@ def declarationFields : List Field :=
 
 /-- 意味: Dataform の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
-  [targetFields, columnFields, descriptorFields, optionFields, materializedOptionFields, bigqueryFields true, bigqueryFields false,
+  [targetFields, columnFields, descriptorFields, optionFields true, optionFields false, materializedOptionFields, bigqueryFields true, bigqueryFields false,
     plainFields, materializedFields, incrementalFields, jitFields, operationFields, topFields, projectFields, declarationFields]
 
 /-- 題名: Dataform のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
@@ -685,7 +689,7 @@ def layoutOf (t : Json) : List LayoutColumn :=
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=
   (premisesIn (bigqueryFields (partitioned t)) "" (bigqueryOf t)).any (·.1 == "requirePartitionFilter") ||
-  (premisesIn optionFields "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "require_partition_filter")
+  (premisesIn (optionFields false) "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "require_partition_filter")
 
 /-- The `MERGE` of the tool compares the keys only; unlike dbt it adds no condition on the partitions.
 On a table that requires a filter the author has to give one.
@@ -724,7 +728,7 @@ def policyProblems (t : Json) : List (String × String) :=
 /-- 意味: マテリアライズドビューに書かれた設定のうち、マテリアライズドビューには無いオプションとして送られ、文を失敗させるもの。 -/
 def materializedProblems (t : Json) : List (String × String) :=
   if kindOf t = .materializedView ∧ partitioned t ∧ ((bigqueryOf t).get? "requirePartitionFilter").bind Json.bool? = some true then
-    [("bigquery.requirePartitionFilter is no option of a materialized view: the statement fails", "true")]
+    [Never.materializedFilter.on "true"]
   else []
 
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
@@ -762,6 +766,29 @@ def expiryOf (t : Json) : Schema.Expiry :=
   | [.num d] | [.str d] => .ofDays ((((bigqueryOf t).getStr? "partitionBy").bind partitionBy?).bind fun p => p.2.map (p.1, ·)) (some d)
   | _ => .anyRow
 
+/-- 意味: 文字の並び `w` が、もう一方の並びの中に、続けて現れること。 -/
+def containsChars (w : List Char) : List Char → Bool
+  | [] => w.isEmpty
+  | c :: s => w.isPrefixOf (c :: s) || containsChars w s
+
+/-- What is said where a disabled table has a partition expiration, and what to do. -/
+def restingExpiryText : String :=
+  "a partition expiration on a disabled table: a run does not write the table, but an earlier run may have set the expiration, which then still deletes rows, and nothing compares it with the declared schema. Enable the table, or remove the action, list the table in declarations and state the expiration in its declared schema (expires)"
+
+/-- 意味: 無効なテーブルに書かれた、分割の期限の設定。設定の値と、クエリの前後に送る SQL のうち `partition_expiration` を含むもの。以前の実行が期限を設定していれば、無効にした後も、
+行は消え続ける。SQL は解析せず、文字の並びだけを見る。オプションの名前は文にそのまま書かれるので、直接に設定する文は、どれも含まれる。文を文字列から組み立てて送るもの
+（`EXECUTE IMMEDIATE`）は、含まれないことがある。注釈の中にだけある言葉でも含まれ、そのテーブルは断られる（安全側）。無効でなければ空。
+
+例: `postOps` に `ALTER TABLE … SET OPTIONS (partition_expiration_days = 30)` を書いた無効なテーブルでは、その文。 -/
+def restingExpiry (t : Json) : List (String × String) :=
+  if (t.get? "disabled").bind Json.bool? = some true then
+    ((expirationDays t).map Json.render ++ (["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t)).filter fun s =>
+      containsChars "partition_expiration".toList (s.toList.map Char.toLower)).map (restingExpiryText, ·)
+  else []
+
+example : (restingExpiry (.obj [("disabled", .bool true), ("postOps", .arr [.str "ALTER TABLE t SET OPTIONS (Partition_Expiration_Days = 30)", .str "SELECT 1"])])).length = 1 ∧
+    restingExpiry (.obj [("postOps", .arr [.str "ALTER TABLE t SET OPTIONS (partition_expiration_days = 30)"])]) = [] := by decide +kernel
+
 /-- The node read from one entry of `tables`.
 
 意味: `tables` の要素一つから読み取ったノード。名前は `target` から、種別は `type` と `enumType`
@@ -782,7 +809,7 @@ def tableNode (t : Json) : RawNode :=
     serves := servesOf t
     declaredUnsupported :=
       if supportedNodeKind kind then
-        classify (fieldsFor kind) "" t ++ nestedUnsupported t ++ openTexts (runsOf t) ++ (namePartProblems t ++ valueProblems t)
+        classify (fieldsFor kind) "" t ++ nestedUnsupported t ++ openTexts (runsOf t) ++ (namePartProblems t ++ (valueProblems t ++ restingExpiry t))
       else [] }
 
 /-- 意味: 操作（`operations` の要素）から読み取ったノード。種別は「操作」で、SQL は一つのジョブとして
@@ -893,13 +920,13 @@ def readDeps (j a : Json) : List String := passOn (steps j) (steps j).length (de
 /-- A disabled table whose other settings are all known: one that lets rows disappear, or a key no rule knows, keeps the refusal, because
 the table may have been made with it.
 
-意味: `tables` の要素が、無効にされたテーブルか増分テーブルで、キーと名前について、ほかに対応範囲の外にある理由を持たず、分割の期限も書かれていないこと。ビュー、
+意味: `tables` の要素が、無効にされたテーブルか増分テーブルで、キーと名前について、ほかに対応範囲の外にある理由を持たず、分割の期限の設定も無いこと（`restingExpiry`）。ビュー、
 マテリアライズドビュー、実行時にコンパイルされるテーブルは含まない。
 
 例: `disabled: true` だけを書いたテーブルは真。同じことを書いたビューは偽。 -/
 def restingTable (t : Json) : Bool :=
   (t.get? "disabled").bind Json.bool? == some true && (kindOf t == .table || kindOf t == .incremental) &&
-    (classify (fieldsFor (kindOf t)) "" t ++ nestedUnsupported t ++ namePartProblems t).all (·.1 == "disabled") && (expirationDays t).isEmpty
+    (classify (fieldsFor (kindOf t)) "" t ++ nestedUnsupported t ++ namePartProblems t).all (·.1 == "disabled") && (restingExpiry t).isEmpty
 
 /-- 意味: テーブル `t` を、ノードではなく、実行の前からある行のまま読まれる入力テーブルとすること。無効なテーブル（`restingTable`）で、その名前が
 文書に一度だけ現れるときに限る。 -/
@@ -913,7 +940,7 @@ def restingNames (j : Json) : List String := ((entries j "tables").filter (isRes
 意味: 無効なテーブルを入力テーブルとして読むときに、外で確認する事実の警告。 -/
 def restingWarning (name : String) : Warning :=
   { code := "disabled_table_is_input", subject := name, node := name
-    confirm := "This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, it has the declared schema, and nothing writes it during the run, the actions it depends on included. The processing that makes its rows is no part of what is verified: its query in the compile result is not used and says nothing about them." }
+    confirm := "This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, and it has the declared schema. Its rows may change between two statements of a run; what is assumed of them has to hold whenever a statement reads them. The processing that makes its rows is no part of what is verified: its query in the compile result is not used and says nothing about them. If the table has a partition expiration (from an earlier run, a statement of another action, such as an operation or the postOps of another table, a default of its dataset, or a change by hand), rows go on being deleted by age: state it in the declared schema (expires)." }
 
 /-- What an action waits for once the disabled operations are passed through.
 
@@ -1487,7 +1514,13 @@ theorem expiry_carried (j t : Json) (ht : t ∈ entries j "tables")
     have : (expirationDays t).isEmpty = false := by cases h : expirationDays t with
       | nil => rw [h] at hv; cases hv
       | cons => rfl
-    simp [isResting, restingTable, this]
+    by_cases hd : (t.get? "disabled").bind Json.bool? = some true
+    · have : (restingExpiry t).isEmpty = false := by
+        cases h : expirationDays t with
+        | nil => rw [h] at this; cases this
+        | cons => simp [restingExpiry, hd, h]
+      simp [isResting, restingTable, this]
+    · simp [isResting, restingTable, hd]
   refine ⟨atRun j t ((((tableNode t).dependingOn (readDeps j t)).orderedBy (orderingNames j) (stoppingNames j)).withReasons
       (sourceProblems j (readDeps j t) ++ operationsByVersion j t)), ?_, rfl, ?_⟩
   · show _ ∈ nodes j
@@ -1501,6 +1534,36 @@ theorem expiry_carried (j t : Json) (ht : t ∈ entries j "tables")
       | false => exact hk
       | true => rw [jitTable_kind t hjit] at hk; cases hk
     · rw [ite_eq_right hk]; exact .inl (expiryOf_loses hv)
+
+/-- **A disabled table with a partition expiration is refused, and the reason says so.** The setting is looked for in the options and in the SQL around the query.
+
+題名: 分割の期限の設定が書かれた、無効な Dataform のテーブルは、入力テーブルとは読まれず、期限のことを理由に挙げて断られるノードになる
+
+述べていないこと: 書かれていない期限があるか。`EXECUTE IMMEDIATE` が組み立てる文、データセットの既定の期限、ほかの処理（同じプロジェクトの操作や、ほかの表の前後に送る SQL を含む）が設定した期限は、ここでは調べない。外で確認する事実として、警告が挙げる。
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `t` — `tables` の要素。例: `disabled: true` と、期限を設定する `postOps` を書いたテーブル
+* `n` — 読み取ったノード
+* `x` — 期限の設定についての理由。例: `restingExpiryText` と、その文 -/
+theorem resting_expiry_refused (j t : Json) (ht : t ∈ entries j "tables") (hk : kindOf t = .table ∨ kindOf t = .incremental)
+    (hx : restingExpiry t ≠ []) :
+    ∃ n ∈ (read j).extraction.content.nodes, n.name = nameOf t ∧ ∀ x ∈ restingExpiry t, x ∈ n.unsupported := by
+  have hr : isResting j t = false := by
+    simp [isResting, restingTable, hx]
+  refine ⟨atRun j t ((((tableNode t).dependingOn (readDeps j t)).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+      (sourceProblems j (readDeps j t) ++ operationsByVersion j t)), ?_, rfl, fun x h => ?_⟩
+  · show _ ∈ nodes j
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simp [hr]⟩, rfl⟩)))
+  · have hj : isJitTable t = false := by
+      cases h' : isJitTable t with
+      | false => rfl
+      | true => have := jitTable_kind t h'; rcases hk with hk | hk <;> rw [hk] at this <;> cases this
+    rw [atRun_other _ _ _ hj]
+    have hs : supportedNodeKind (kindOf t) = true := by rcases hk with hk | hk <;> rw [hk] <;> rfl
+    have : x ∈ (tableNode t).declaredUnsupported := by simp [tableNode, hs, h]
+    exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ this))
 
 /-- 題名: 無効にされた Dataform のテーブルを入力として読むのは、テーブルか増分テーブルのときに限り、その名前は入力の一覧にあって、行について外で確認する事実が必ず警告に挙がり、そのクエリはどのノードにもならない
 
@@ -1634,7 +1697,7 @@ theorem table_value_unsupported (t : Json) (h : valueProblems t ≠ []) : (table
     | true => rfl
     | false => simp [tableNode, hsk] at hkind
   simp only [tableNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
-  exact h hdecl.2.2
+  exact h hdecl.2.2.1
 
 /-- 題名: 分割の式か列の名前の並びとして読めない文字列を `partitionBy` か `clusterBy` に持つ Dataform のテーブルは、対応範囲外の理由を持つ
 

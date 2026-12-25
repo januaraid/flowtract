@@ -26,6 +26,20 @@ theorem ages_free {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.ext
   rw [hs] at h1
   rw [hu n hn] at h1; cases h1
 
+/-- 題名: マテリアライズドビューの、保存した値と計算した値の違いを書く式に使う関数の名前を、契約が取ることは無い
+
+変数:
+* `D` — 解析木の宣言
+* `cs` — プロジェクトの契約の並び -/
+theorem answers_free {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.externs = externs cs) :
+    ∀ n ∈ GoogleSql.Tree.answerNames, GoogleSql.Tree.Extern.leaves D.externs (GoogleSql.Tree.builtin n) = true := by
+  have hu : ∀ n ∈ GoogleSql.Tree.answerNames, GoogleSql.Tree.hasMeaning (GoogleSql.Tree.builtin n).name = true := by decide +kernel
+  intro n hn
+  rw [h]
+  refine List.all_eq_true.2 fun e he => decide_eq_true fun hs => ?_
+  have h1 := (externs_not_builtin cs e he n hs).2
+  rw [hs, hu n hn] at h1; cases h1
+
 /-- 題名: 宣言のとおりの行を持つテーブルは、期限の規則が前提とする形をしている
 
 値の意味を持つ列のすべてに値があり、分割の列の値は、日付か時刻である。
@@ -98,5 +112,25 @@ theorem expiring_full {U : Type} {t : Schema.Table} {f : GoogleSql.Tree.Fading} 
     · rw [e] at h10; exact .inl (key _ h10.symm)
     · rw [e] at h10; exact .inr (.inl (key _ h10.symm))
     · rw [e] at h10; exact .inr (.inr (key _ h10.symm))
+
+/-- **The expiration of the other declarations only adds runs.** Whatever rows a table can lose by its own declaration, it can lose by the one the model takes.
+
+題名: 同じ行についてのほかの宣言の期限を加えても、許される行の消え方は増えるだけで、減らない
+
+期限の無い宣言では、行は 1 つも消えない。
+
+変数:
+* `ages` — 行が期限で消えると宣言されたテーブル
+* `t` — 入力テーブルの宣言。例: `p.raw.log_*`
+* `cols` — その列の名前と型
+* `now` — 文が始まった時点
+* `rows` — テーブルの行
+* `left` — 消えずに残った行 -/
+theorem aged_lost (ages : List Schema.Table) (t : Schema.Table) (cols : List (String × GoogleSql.Tree.Ty)) (now : Int) (rows left : List (Nat → Option GoogleSql.Core.Value))
+    (h : GoogleSql.Tree.Lost (fun r => ∃ f, GoogleSql.Tree.Fading.of t.table cols t.expires = some f ∧ f.May now r) rows left) :
+    GoogleSql.Tree.Lost (fun r => ∃ f, GoogleSql.Tree.Fading.of t.table cols (aged ages t).expires = some f ∧ f.May now r) rows left := by
+  rcases (aged_same ages t).2.2 with e | e
+  · rw [e]; exact h
+  · rw [e]; exact h.mono fun r _ _ => ⟨_, rfl, fun _ h => by cases h⟩
 
 end Flowtract.Translate

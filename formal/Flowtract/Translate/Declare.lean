@@ -551,6 +551,22 @@ theorem externs_not_builtin (cs : List ContractDecl) :
     simp only [isOwn, decide_eq_true_eq] at this
     exact ⟨rfl, this.2⟩
 
+/-- No contract answers a function whose name has a meaning. -/
+theorem known_no_contract (tables : List Schema.Table) (cs : List ContractDecl) {f : Tree.Fn} (hk : Tree.hasMeaning f.name = true) :
+    (treeDecls tables cs).extern? f.name f.sig = none := by
+  unfold Tree.Decls.extern?
+  refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he h' => ?_)
+  have h1 : e.name = f.name := (of_decide_eq_true (Bool.and_eq_true_iff.1 h').1).1
+  rw [← h1] at hk
+  rcases List.mem_append.1 he with he | he
+  · obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
+    obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
+    obtain ⟨q, hq, s, hs⟩ := Tree.hasMeaning_own hk
+    exact answered_not_builtin hr hq s hs
+  · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
+    have := (of_decide_eq_true (List.mem_filter.1 hc).2).2
+    exact absurd (hk.symm.trans this) nofun
+
 /-- 題名: 変換が契約なしで意味を与える呼び出しに、契約が結び付くことは無い
 
 **No contract takes the place of a meaning Flowtract has**: if the conversion gives a call a meaning when no contract answers it (as an expression, an aggregate
@@ -561,19 +577,7 @@ or a window function, or read as another call), no contract of a project answers
 * `cs` — 契約の並び
 * `f` — 解析器の答えの中の、呼び出された関数。例: `GoogleSQL:typeof` -/
 theorem meant_no_contract (tables : List Schema.Table) (cs : List ContractDecl) {f : Tree.Fn} (h : f.Meant) :
-    (treeDecls tables cs).extern? f.name f.sig = none := by
-  unfold Tree.Decls.extern?
-  refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he h' => ?_)
-  have h1 : e.name = f.name := (of_decide_eq_true (Bool.and_eq_true_iff.1 h').1).1
-  have hk := h1 ▸ h.known
-  rcases List.mem_append.1 he with he | he
-  · obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
-    obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
-    obtain ⟨q, hq, s, hs⟩ := Tree.hasMeaning_own hk
-    exact answered_not_builtin hr hq s hs
-  · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
-    have := (of_decide_eq_true (List.mem_filter.1 hc).2).2
-    exact absurd (hk.symm.trans this) nofun
+    (treeDecls tables cs).extern? f.name f.sig = none := known_no_contract tables cs h.known
 
 /-- Every contract of the list the conversion uses is a declared one. -/
 theorem externs_declared {cs : List ContractDecl} {e : Tree.Extern} (h : e ∈ externs cs) : ∃ d ∈ cs, e.contract = d.contract := by

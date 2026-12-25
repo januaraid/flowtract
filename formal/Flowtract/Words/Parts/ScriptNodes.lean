@@ -15,7 +15,7 @@ namespace Flowtract.Words
 
 /-! ## Script/Rename.lean — the names of the tables a query reads -/
 
-reading_noun scriptSwap : "走査の置き換え方" note "テーブルを読む走査のそれぞれの代わりに、どの走査を置くか。渡す列は変わらない。" := Tree.Swap
+reading_noun scriptSwap : "走査の置き換え方" note "テーブルを読む走査のそれぞれの代わりに、どの走査を置くか。渡す列は変わらない。テーブルを読まずに行を作る走査の代わりに置くものも決める。" := Tree.Swap
 reading_phrase scriptSwapNames (f : String → String) : "テーブルの名前の付け替え{f}" := Tree.Swap.names f
 reading_phrase scriptSwapScan (σ : Tree.Swap) (h : Tree.Head) (n a : String) (is : List Nat) :
     "{σ}で、テーブル{n}（別名{a}）の位置{is}の列を読んで{h}を渡す走査の代わりに置く走査" := σ.scan h n a is

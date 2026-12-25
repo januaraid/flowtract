@@ -225,6 +225,26 @@ theorem closure_congr {p q : String → Branch} : ∀ {es : Stages}, (∀ m v, (
     | update v => simp only [h m v List.mem_cons_self]
     | result | view | script | cached => rfl
 
+/-- A full refresh with the statements of the creation is the creation. -/
+theorem closure_refresh {pre post : Stages} {n : String} {u : Update} (hn : (names (pre ++ (n, .update u) :: post)).Nodup)
+    (hs : u.refresh = some u.create) {p q : String → Branch} (hp : (p n).refresh = true) (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m) :
+    closure (pre ++ (n, .update u) :: post) p = closure (pre ++ (n, .update u) :: post) q := by
+  have e1 : u.segment (p n) = u.create := by simp [Update.segment, hp, hs]
+  have e2 : u.segment (q n) = u.create := by simp [Update.segment, hq]
+  rw [names_append] at hn
+  obtain ⟨-, hn2, hn3⟩ := List.nodup_append.1 hn
+  have hn2 : (Stage.names n (.update u) ++ names post).Nodup := hn2
+  have own : n ∈ Stage.names n (.update u) := List.mem_cons_self
+  have hA : closure pre q = closure pre p := closure_congr fun m v hv => hpq m fun e =>
+    hn3 m (state_mem_names hv) n (List.mem_append_left _ own) e
+  have hB : closure post q = closure post p := closure_congr fun m v hv => hpq m fun e =>
+    (List.nodup_append.1 hn2).2.2 n own m (state_mem_names hv) e.symm
+  have cp : closure (pre ++ (n, .update u) :: post) p = closure pre p ++ (u.create.closure ++ closure post p) := by
+    simp only [closure, List.flatMap_append, List.flatMap_cons, Stage.closure, e1]
+  have cq : closure (pre ++ (n, .update u) :: post) q = closure pre q ++ (u.create.closure ++ closure post q) := by
+    simp only [closure, List.flatMap_append, List.flatMap_cons, Stage.closure, e2]
+  rw [cp, cq, hA, hB]
+
 /-- 題名: 全件更新の文が、作成の文と同じ結果を与えるなら、全件更新のどの実行にも、テーブルの無い状態からの作成の、結果の同じ実行がある
 
 **A full refresh is a creation.** `db'` is the input without the content before the run. The queries of the two may differ, the names of the tables they make on

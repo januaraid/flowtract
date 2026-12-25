@@ -34,10 +34,22 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - **Targets that were refused before** and read a dbt seed, a disabled Dataform table, a materialized view or a table that an operation
      makes: declare the columns of a seed or a disabled table like those of a source. A table that an operation of the pipeline makes is
      no input, so an assumption about it is refused: its rows follow from the statements of the operation.
+   - **An input table that several statements read** may have another content for each of them, because somebody may write it during the run. Every reading has a
+     name, `raw.orders@mart.sales`. A statement that writes `raw.orders` can be proved only if it holds whichever reading is meant; if not, name the reading.
+     An assumption with the plain name is refused (3), and the message lists the names (`docs/verify-guide.md` 3.5); it may use the plain name beside all
+     the readings. `flowtract translate` lists the names (`readings`). A target view counts the query that reads it as one more reader, and a materialized
+     view its refresh (`raw.orders@mart.view/refresh`).
+     In a counterexample and in a witness, give rows for every reading and for the plain name; those of the plain name equal the rows of one reading
+     that happens in the case. A proof that names the plan of a statement has to write the reading, `.scan "raw.orders@mart.sales"`. The goals of a target that is
+     a view of tables change in any case: their last node is a `.reading`, the query that reads the view.
+   - **A statement that looks up a table under a name** that is neither an input, nor declared, nor there before the run ends the verification with 3. Under
+     such a name it said nothing about the pipeline. A declared table that no statement of the SQL reads is an input of the goals now: the requirement is
+     judged, and a counterexample lists the rows of this table. The report has the members `tableNames` and `unreadTables` for these cases.
 4. `flowtract instruct --task prove` for every target, with the same options and the same `--out` as before.
 5. Correct the proofs; `lake build` shows what is left.
    - The premise about the input tables: `inputsConform_iff.1 ha.1` becomes `inputsConform_iff.1 ha.1.1`.
    - A callee, as in step 3, also in the plan of a proof and in the `answers` of a counterexample.
+   - The place of a call or a scan (`Site`) has a third part: `⟨"p.mart.scores", []⟩` in a proof becomes `.top "p.mart.scores"`.
    - `post` and `pred` can read the moment of the run. A lemma with `s.post db t` or `a.holds db` for a requirement `s` or
      an assumption `a` it does not name ends with "failed to synthesize RunMoment". Take the moment as an implicit
      argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of
@@ -48,7 +60,8 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - A target with a FLOAT64 or ARRAY column: `Closure.Goal.storedTables` and `Closure.StoredSteps.table` take the place of
      `Closure.Goal.tables` and `Closure.Steps.table`, because such a value can change or fail when it is stored. The proof also has to
      show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`), and speaks of the
-     written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`.
+     written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`: it says
+     that the array can be written, not that its elements stay the same (`obtain ⟨ys, h⟩ := …`; finished: `ReviewEmbeddings/Proofs.lean` beside the example below).
      A finished example is `testdata/shop/contracts/flowtract/Contracts/ChurnScores/Proofs.lean`.
    - A run written out, in a witness or a counterexample (`RunWorld`): `⟨fun _ => ⟨0, by decide⟩, answers⟩` becomes
      `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`. The new parts are the values of the built-in functions that the
@@ -56,6 +69,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - A counterexample whose SQL reads the current date: a day before 2000 in `days` is refused. Take a later one.
    - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
      under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
+   - A materialized view may have a column that is a FLOAT64 value or an array. Stored rows and rows computed again differ there (a NULL array is
+     stored as an empty one, -0.0 as 0.0), so the query of the view has a column `IF(RAND() < 0.5, <stored>, <computed>)` in its place, and a proof
+     has to hold for either value. Such values inside a STRUCT or an array stay refused.
    - Joins: in `Rel.join_adds` the two sides stand at the sites `s.left k` and `s.right k` instead of `s.at 0` and `s.at 1`, and the hypothesis
      `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side.
      `Tree.where_errs` and `Rel.push_placed` take a proof that every condition can drop a row
@@ -66,25 +82,34 @@ To move a project from `v0.1.0-dev.5`, in this order:
 
 ### Added
 
-- **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
-  type of its place and is a run-time error, so a proof has to show that it is not reached.
-- **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
-  (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
-  an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
-  the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **Incremental tables**, as the target and upstream: append, MERGE by key and replaced partitions in Dataform; `merge`,
   `insert_overwrite`, `microbatch` and snapshots in dbt, which needs up to three compile results
   (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first
   creation, an update and, where it is allowed, a full refresh. The report says per requirement which of them are proved.
-- **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF`, loops whose rounds can
-  be counted, temporary functions, `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself,
-  transactions, `ALTER TABLE` on columns.
+- **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF` (with INSERT,
+  UPDATE, MERGE, TRUNCATE and DELETE in its branches), loops whose rounds can be counted, temporary functions,
+  `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
+  `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
+- «widen: what became possible for `microbatch`, clones and functions that stay after a script»
+- **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
+- **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
+  from it: a NULL array is NULL there, not `[]`.
+- **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
+  So is one with a FLOAT64 value or an array inside a STRUCT or an array.
+- **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.
+- **Tables that a program makes** (a dbt model in Python or with a materialization of the project, a Dataform table compiled at run time) under a contract
+  for the table.
 - **All value types of BigQuery**, constants of them, and most functions. What is listed by `flowtract describe`
   is computed from the conversion.
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
-- **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
-  from it: a NULL array is NULL there, not `[]`.
+- **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
+  (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
+  an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
+  the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
+- **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
+  type of its place and is a run-time error, so a proof has to show that it is not reached.
+- **The moment of the run in requirements and assumptions:** `RunMoment.now` and `RunMoment.today`.
 - **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
   of a run (`docs/translate-guide.md` chapter 3).
 - **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
@@ -95,29 +120,27 @@ To move a project from `v0.1.0-dev.5`, in this order:
   may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
   not old enough is there; the age is counted from the start of the partition in UTC (30 days: the day of the run and the 28 days before it stay). An expiration that you declare for
   a table stays with it where an operation makes the table anew. Where the statements of an operation set the expiration, any row of the table may be missing. Expirations of dbt snapshots
-  and of tables that a program makes count as well; a disabled Dataform table with an expiration is refused (4). A counterexample names the tables that
+  and of tables that a program makes count as well; a disabled Dataform table with an expiration, in its settings or in the SQL around its query, is refused (4). A counterexample names the tables that
   lose rows. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
-- **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
-- **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
-  So is one with an ARRAY or a FLOAT64 column.
-- **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.
-- **Tables that a program makes** (a dbt model in Python or with a materialization of the project, a Dataform table compiled at run time) under a contract
-  for the table.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
   contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
-- **The moment of the run in requirements and assumptions:** `RunMoment.now` and `RunMoment.today`.
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
   When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else.
+  The next steps and the summary name only the obstacles in the way of a final table; those of other nodes, an operation nothing depends on for example,
+  stand in the list of the nodes under `DETAILS`. Final tables whose SQL could not be analysed have a next step of their own (`readObstacles`).
+  A function the statements make themselves (`CREATE TEMP FUNCTION`) no longer counts as one that is not known.
+- **Tables with a STRING inside a STRUCT:** get their metadata with `bq show --format=json`. The rows of `INFORMATION_SCHEMA.COLUMNS` do for a
+  diagnosis, but `flowtract import-bq-schema` refuses them, because they do not say the collation of such a STRING.
 - `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
 
 ### Changed
 
 - **Premises to confirm outside** are listed by `translate` and `verify` only where the closure is concerned (the full-refresh request of dbt,
-  declared partition expirations), and the report has each of them once. The warnings about the full-refresh request say whether the model
-  lies in the closure of the target.
+  declared partition expirations), and the report has each of them once. `read` can list more, and says so. In the JSON of `read`, `translate` and `verify` a warning about
+  the full-refresh request has a new member `inClosure` (`true` or `false`): whether the model lies in the closure of the target.
 - **The current date and time:** a goal now has the premise that the statements of a run that use them begin from 2000 to
   2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
   a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose
@@ -132,8 +155,24 @@ To move a project from `v0.1.0-dev.5`, in this order:
   data masking hides rows or values from the account that runs the pipeline.
 - **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`
   query has been put in each place that reads it; the limit is 5,000,000.
-- **Format:** `flowtract read` writes `flowtract-read-output/3`. The names of the other formats are unchanged; the answers have
-  members they did not have before.
+- **An input table that several statements of a run read** may have another content for each of them. A goal speaks about every such run, so a proof that used the
+  same rows for two statements does not hold any more. The report, the work package and `check` list the names of the readings with the statements they stand for
+  (`readings`), and four premises state a relation between readings where a requirement needs one: `everyRead`, `fixedRows`, `rowsOnlyAdded`, `unchanged`
+  (`docs/verify-guide.md` 3.5, example `testdata/shop/readings/`).
+- «checks: values a counterexample can state»
+- «catalog: which definitions the catalog shows in full»
+- «rounds: `assess` and `translate` on projects with many statements»
+
+### Formats
+
+| Format | `v0.1.0-dev.5` | `v0.1.0-dev.6` |
+|---|---|---|
+| answer of `read` | `flowtract-read-output/2` | `flowtract-read-output/3` |
+| saved result | `flowtract-saved-result/5` | `flowtract-saved-result/6` (`/5` is not read) |
+
+All others keep their version: `flowtract-translate-output/3`, `flowtract-verify-output/5`, `flowtract-check-output/3`, `flowtract-work-package/4`,
+`flowtract-assess-output/1`, `flowtract-assess-summary/1`. Their answers have members they did not have before.
+
 
 ## v0.1.0-dev.5
 

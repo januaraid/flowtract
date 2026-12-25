@@ -75,6 +75,10 @@ reading_phrase winPos (p : PosFn) (n : Nat) (f : Option Core.Frame) (ds : List D
 reading_noun freshFnWord : "行ごとに新しい値を返す関数" := FreshFn
 reading_noun freshRand : "乱数（RAND）" := FreshFn.rand
 reading_noun freshUuid : "新しい UUID（GENERATE_UUID）" := FreshFn.uuid
+reading_noun freshWrittenTimestamp : "行が書かれる時点（列の既定の値の CURRENT_TIMESTAMP）" := FreshFn.writtenTimestamp
+reading_noun freshWrittenDate : "行が書かれる時点の日付（列の既定の値の CURRENT_DATE）" := FreshFn.writtenDate
+reading_noun freshWrittenDatetime : "行が書かれる時点の日時（列の既定の値の CURRENT_DATETIME）" := FreshFn.writtenDatetime
+reading_noun freshWrittenTime : "行が書かれる時点の時刻（列の既定の値の CURRENT_TIME）" := FreshFn.writtenTime
 reading_phrase freshAllows (f : FreshFn) (v : Value) : "{v}が{f}の返しうる値であるかどうか" := f.Allows v
 reading_phrase freshValue (f : FreshFn) (v : Value) : "{f}の値（返しうるなら{v}、そうでなければ決まった値）" := f.value v
 reading_phrase freshSample (f : FreshFn) : "{f}の返しうる値の 1 つ" := f.sample

@@ -1626,7 +1626,7 @@ theorem coverage_creation (E : Elab) (c : Checkers) (hc : CheckersSound E c)
 /-- 題名: （検査器が健全なら）既にある実行について「すべて」と示された事後条件の命題は、対象テーブルのどの更新前の状態からの成功した実行についても成り立つ。求められるのは、ほかの入力についての前提と、期待するスキーマと実行環境についての前提だけである
 
 検査器が健全なとき: 受理された証明が使う「ほかの入力」の前提を満たすどの入力についても、対象テーブルの更新前の状態をどう差し替えても
-（テーブルが無い場合を含む）、差し替えた入力がこのツールの置く前提（期待するスキーマと実行環境の容量）を満たす限り、成功した実行の
+（テーブルが無い場合を含む）、差し替えた入力がこのツールの置く前提（期待するスキーマ、実行環境の容量、テーブル名だけの名前が、テーブルの有無で決まる場合に起こる読み取りを指すこと）を満たす限り、成功した実行の
 結果は要件の条件を満たす。
 
 変数:
@@ -2804,7 +2804,7 @@ gives the place — the node — and the reason — the declared feature — of 
 * `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
 * `nd` — 依存閉包の項目（ノード名と定義の識別子）。例: （`sales_daily`、`h1`）
 * `node` — グラフの中でその名前を持つノード。例: 述語つきの MERGE を宣言した増分更新のノード
-* `f` — 宣言されている、意味を定めていない機能。例: （`copy_partitions`、`true`）
+* `f` — 宣言されている、意味を定めていない機能。例: （`max_staleness`、`INTERVAL 4 HOUR`）
 * `row` — 報告のノードの行。例: `sales_daily` の行 -/
 theorem declared_unsupported_located (c : Checkers) (v : VersionIdentity) (g : Dependency.Graph)
     (hg : c.graph v.compiledArtifact = some g) (nd : String × Digest) (hnd : nd ∈ v.closure)

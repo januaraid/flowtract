@@ -6,6 +6,7 @@ import Flowtract.GoogleSql.Tree.ConvViews
 import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Translate.Document
+import Flowtract.Translate.ReadNames
 
 /-!
 # Flowtract.Translate.Delivered — what a translation hands to the verification
@@ -123,7 +124,7 @@ theorem mem_requiredNames (t : Schema.Table) (p : List String) : p ∈ requiredN
 
 /-- 意味: REQUIRED の場所についての文の、名前と「NULL を持たない」の後に続く部分。 -/
 def requiredText : String :=
-  " is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
+  " is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise), and that no data masking shows the account of the run a NULL in it."
 
 /-- 意味: STRUCT の中の REQUIRED の項目を挙げたときに加える文。 -/
 def nestedRequiredText : String :=
@@ -150,7 +151,7 @@ def pseudoStatement (t : Schema.Table) : String :=
   match t.expires with
   | .never => ""
   | .anyRow =>
-    " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read."
+    " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read. Where this table is declared without an expiration, or with a narrower one, the expiration is that of another declaration of the same rows: a wildcard table that stands for this table, or a table that this wildcard table stands for."
   | .partitions c u ms =>
     " The table loses rows by age: BigQuery deletes the rows of old partitions, at a time that is not known. Declared is that the table is partitioned by the column " ++ c ++ " by " ++ u.name ++
       ", in UTC, and that a partition expires " ++ toString ms ++ " milliseconds after its start, the earlier of the two readings of the documentation. The formal model allows that the rows whose partition can have reached that age are gone, also the rows without a value in that column and those outside the years 1960 to 2159, for every place that reads the table different ones; if the declared column is no DATE, DATETIME or TIMESTAMP column of the table, any rows. Confirm that the table has this partitioning, and that its expiration is and was never shorter."
@@ -210,11 +211,12 @@ def existingRowsText : String :=
 def existingColumnsText : String :=
   "This is what the SQL of the node makes; the real table was not looked at. Every column is NULLABLE, and an array is REPEATED; no column has a length, a precision or a scale of its own. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more. Excepted are the limits that the statements creating the table write: where there are any, a further premise of this report lists them. " ++ existingRowsText
 
-/-- The premise that the external inputs stand still during a run. The model has one content of every input for a whole run.
+/-- The premise about an input that one statement refers to several times. Between two statements the content may be another one; inside one statement the model has
+one content. BigQuery reads a table it stores as of one moment; of an external table the documents do not say so. Whether an input is one, the artifact does not say.
 
-意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという、外部で確認する前提の文。モデルは、どの入力テーブルにも、実行の全体で 1 つの内容だけを持つ。 -/
+意味: 1 つの文が何度も参照する外部の入力の行が、その文の中では同じであるという、外部で確認する前提の文。文と文の間では、変わってよい。 -/
 def inputsUnchangedText : String :=
-  "Each external input table listed here holds the same rows from the first statement of a run that reads it to the last. A view over tables of the pipeline, or a source whose rows differ from one read to the next, does not satisfy this where two statements read it. Of an input that only one statement of a run reads, a logical view of the pipeline being read by every statement that uses it (this is so of every INFORMATION_SCHEMA view and of __TABLES__), it is asked only of the reads inside that statement. The model has one content of every input for the whole run, while the framework sends the statements one after another. If an input changes in between, two tables of the pipeline can be made from different rows. The model has no such run, and no result of this report speaks about one. The rows and values are those that the account running a statement gets to see: every statement that reads an input, and whoever reads a target that is a view over it, sees the same ones. So they run under one account, or no row access policy and no data masking gives them different content. What this account sees also fits the declaration: masking puts no NULL into a column declared REQUIRED."
+  "One statement refers to each external input listed here more than once, a view of the pipeline counted with what it refers to. The model gives all references of one statement the same rows, as BigQuery does for a table it stores. Confirm that each of them is such a table, or at least does not change while one statement runs: the references of one statement can find different rows in an external table over files, and in a view whose rows differ from one evaluation to the next. Between two statements of a run the rows may change; the model covers that, and nothing is asked here."
 
 /-- **What the content of a table is, where access rules hide rows or values.** In the model it is what the account of the run gets to see. For
 an external input this is a matter of meaning and needs no premise. For a table the pipeline itself wrote it is one: the model gives a later
@@ -223,7 +225,7 @@ statement the rows that were written. BigQuery drops the row access policies of 
 意味: 行を持ち越すテーブルの行と値が、実行するアカウントから隠されていないという、外部で確認する前提の文。モデルでは、テーブルの内容は、実行するアカウントに見えるものである。
 後の文は、パイプラインが書いた行をそのまま読む。 -/
 def rowsVisibleText : String :=
-  "The account that runs the pipeline sees every row of each table listed here, with its real values: no row access policy hides a row of it from this account, and no data masking changes a value. These tables keep their rows between runs, so such a rule can be on them, while a table that is replaced loses its row access policies. A policy or masking of columns, set outside the project on a table that is replaced, is meant too, if it stays. A later statement that reads the table would silently work on fewer rows or on other values than the pipeline wrote. Of an external input the model has what this account gets to see; that every statement sees the same is the premise on the inputs. What a reader of the target table with fewer rights sees is no subject of this report."
+  "The account that runs the pipeline sees every row of each table listed here, with its real values: no row access policy hides a row of it from this account, and no data masking changes a value. These tables keep their rows between runs, so such a rule can be on them, while a table that is replaced loses its row access policies. A policy or masking of columns, set outside the project on a table that is replaced, is meant too, if it stays. A later statement that reads the table would silently work on fewer rows or on other values than the pipeline wrote. Of an external input the model has what this account gets to see, which may be other rows for every statement. What a reader of the target table with fewer rights sees is no subject of this report."
 
 /-- What an assumption about a table that keeps its content is about.
 
@@ -257,21 +259,21 @@ def viewRowsText : String :=
 
 意味: 対象が、パイプラインのテーブルを読む論理ビューか、マテリアライズドビューであるとき、検証が何を述べ、何を述べないか。 -/
 def settledViewScope : String :=
-  "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise; for a materialized view that may answer with older rows, the premise is about the contents of the base tables one answer rests on, whatever their moments. Who reads it, and when, may differ from the run: a value such as SESSION_USER in the view is that of the reader. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)." ++ viewRowsText
+  "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so is listed as an outside premise; the external inputs it reads itself may have changed since that run; for a materialized view that may answer with older rows, the premise is about the contents of the base tables one answer rests on, whatever their moments. Who reads it, and when, may differ from the run: a value such as SESSION_USER in the view is that of the reader. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)." ++ viewRowsText
 
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
 def viewReadingPremise : String :=
-  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run; of an INFORMATION_SCHEMA view or __TABLES__, which only the view reads, it is asked only that all reads inside one evaluation of the view find the same rows. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run - all but the default time zone, which a premise of its own fixes where the view uses it -, and so may the result of an external function. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
+  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left. An external input that the view itself reads may hold other rows than during that run: the reading by the reader of the view is one of the readings listed in this report, and has the plain name only where no other statement reads the input. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run - all but the default time zone, which a premise of its own fixes where the view uses it -, and so may the result of an external function. What the view shows while the tables are being rebuilt is not part of the model. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
 
 /-- 意味: 対象が、いつも最新の行を返すマテリアライズドビューであるとき、外部で確認する前提の文。 -/
 def materializedReadingPremise : String :=
-  "The target is a materialized view. What is verified are the rows of its query when it is read after a run: the tables of the pipeline it depends on then hold what one run of the dependency closure left, and the external input tables it reads itself hold the rows they held during that run. The time of reading, the user who reads and the results of external functions may differ from the run. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again. What it shows while tables are being rebuilt, or after such an input changed and before the next run, is not part of the model. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
+  "The target is a materialized view. What is verified are the rows of its query when it is read after a run: the tables of the pipeline it depends on then hold what one run of the dependency closure left. An external input it reads itself may hold other rows than during that run. The time of reading, the user who reads and the results of external functions may differ from the run. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again. What it shows while tables are being rebuilt is not part of the model. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
 
 /-- What the documentation of BigQuery permits for `max_staleness` is wider than "the result of the last refresh", and the premise covers all of it.
 
 意味: 対象が、もとのテーブルより古い行を返してよいマテリアライズドビューであるとき、外部で確認する前提の文。1 回の答えは、公式文書が許すどの内容にもとづいてもよい。 -/
 def staleReadingPremise : String :=
-  "The materialized view may answer with rows older than its base tables. By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are; that they are the latest is not verified. The time of reading, the user who reads and the results of external functions may differ from the run. To be confirmed: these contents have the declared schemas and satisfy the stated assumptions, also where they come from different moments or lack streamed rows; and where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content). A view that was not refreshed for more than three days can make a query on it fail. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
+  "The materialized view may answer with rows older than its base tables. By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are; that they are the latest is not verified. The time of reading, the user who reads and the results of external functions may differ from the run. To be confirmed: these contents have the declared schemas and satisfy the stated assumptions, also where they come from different moments or lack streamed rows; and where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content). An assumption about single rows that is true at every moment holds of such contents. An assumption about several rows or tables (a key that exists in another table, a total) can fail on contents of different moments: where one is stated, set no max_staleness, or do not rely on this result. A view that was not refreshed for more than three days can make a query on it fail. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
 
 /-- The reader of a view runs a statement of their own, possibly in another project and with a session of their own. What default time zone it has cannot be
 known from the artifacts, and the model evaluates the view in UTC.
@@ -620,6 +622,8 @@ structure ProjectConstants where
   閉包の操作が残すテーブルは、宣言されていても、入力ではない。実行の前の内容について、何も仮定しない。
 * `contracts` — 閉包が呼ぶ相手の契約。プロジェクトにあっても、閉包が呼ばないものは `unusedContracts` に入り、前提にならない。
 * `ordering` — 順序だけの依存。
+* `readings` — 入力ごとの、読み取りの名前。
+* `apart` — 名前を分けた読み取りがあるとき、証明目標に置くノードと入力（`goal`）。無ければ `nodes` と `inputs` をそのまま置く。
 残りは、出所と識別、報告に載せる警告と外部の前提で、証明の対象には入らない。 -/
 structure Delivered where
   framework : String
@@ -639,6 +643,11 @@ structure Delivered where
   /-- The statements that were passed over, as they change neither rows nor columns: the node, and what to confirm. -/
   statementPremises : List (String × String)
   notAnalysed : List (String × String × String)
+  /-- The names of the readings of every input. -/
+  readings : List InputNames := []
+  /-- Where a reading has a name of its own: the nodes and the inputs of the goals, and the names of the readings of each input that has several. `nodes` and
+  `inputs` are those of the project. -/
+  apart : Option (List CoreNode × List Schema.Table × List (String × List String)) := none
   /-- The tables to which the statements of an operation of the closure give an expiration of partitions: any of their rows may be gone. -/
   fading : List String := []
 
@@ -663,6 +672,20 @@ theorem kindOfName_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNode
 
 namespace Delivered
 
+/-- **What the goals are about.** The same translation, where every reading of an input that may change during the run has a name of its own.
+
+意味: 証明目標に置く変換。読み取りの名前を分けていなければ、渡された変換そのもの。 -/
+def goal (d : Delivered) : Delivered := match d.apart with
+  | none => d
+  | some (ns, is, _) => { d with nodes := ns, inputs := is, apart := none }
+
+/-- 意味: 証明目標での、複数の文が読む入力と、その読み取りの名前の一覧。テーブル名だけの名前は、このどれかを指す。 -/
+def among (d : Delivered) : List (String × List String) := (d.apart.map (·.2.2)).getD []
+
+theorem goal_same (d : Delivered) : d.goal.target = d.target ∧ d.goal.contracts = d.contracts ∧ d.goal.constants = d.constants ∧ d.goal.bundle = d.bundle ∧
+    d.goal.artifacts = d.artifacts ∧ d.goal.framework = d.framework := by
+  unfold goal; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- 意味: 宣言されていて、SQL が読みも呼びもしない依存先。ノードの名前と依存先の名前の組。閉包のノードの順。 -/
 def unread (d : Delivered) : List (String × String) := d.nodes.flatMap fun n => n.unread.map (n.name, ·)
 
@@ -671,6 +694,26 @@ def trees (d : Delivered) : GoogleSql.Tree.Stages := d.nodes.map fun n => (n.nam
 
 /-- 意味: 証明の対象になるパイプライン。 -/
 def stages (d : Delivered) : Stages := d.nodes.map fun n => (n.name, n.stage)
+
+/-- 意味: ノードの問い合わせの計画の並び。 -/
+def plansOf : Stage → List Rel
+  | .result q _ | .view q _ | .cached q _ => [q]
+  | .script s _ => s.map (·.2.rel)
+  | .update u => (u.create ++ u.update ++ u.refresh.getD []).map (·.2.rel)
+
+/-- 意味: 計画が参照するテーブルの名前。参照するたびに並ぶ。ビュー `vs` は、それが参照するものに開く。 -/
+def refers (vs : List (String × List String)) (q : Rel) : List String := q.tables.flatMap fun n => (vs.lookup n).getD [n]
+
+/-- 意味: 閉包のビューのそれぞれの、参照するテーブルの名前。 -/
+def viewRefers (d : Delivered) : List (String × List String) :=
+  d.nodes.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, refers vs q) :: vs | _ => vs) []
+
+/-- **The inputs that one statement refers to more than once**, a view counted as what it refers to. The version of a table at a fixed moment has one content anyway.
+
+意味: 1 つの文が 2 度以上参照する入力の名前。過去の決まった時点の版は除く。 -/
+def repeated (d : Delivered) : List String :=
+  (d.inputs.map (·.table)).filter fun t => !((t.splitOn "@past:").length > 1) &&
+    d.nodes.any fun n => (plansOf n.stage).any fun q => 1 < (refers d.viewRefers q).count t
 
 /-- **The schema every table with a state is expected to have before a run**: the columns of its node.
 
@@ -779,6 +822,23 @@ structure Checked (d : Delivered) : Prop where
   apart : d.trees.apart = true
   reads : d.readsAgree = true
 
+/-- **What a goal needs of the translation it is about**: the parts of `Checked` that do not speak of the dependency graph. -/
+structure Fit (d : Delivered) : Prop where
+  typed : Stages.WellTyped d.data d.stages
+  target : d.target ∈ d.nodes.map (·.name)
+  view : ∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true
+  distinct : (d.contracts.map (·.callee)).Nodup
+  states : d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = d.stages.states.map fun x => (x.1, x.2.cols)
+
+theorem Checked.fit {d : Delivered} (h : d.Checked) : d.Fit := ⟨h.typed, h.target, h.view, h.distinct, h.states⟩
+
+theorem fit_iff {d : Delivered} : d.Fit ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
+    (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) :=
+  ⟨fun h => ⟨h.typed, h.target, h.view, h.distinct, h.states⟩, fun ⟨a, b, c, d, e⟩ => ⟨a, b, c, d, e⟩⟩
+
+instance (d : Delivered) : Decidable d.Fit := decidable_of_iff _ fit_iff.symm
+
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
     d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true :=
@@ -852,14 +912,16 @@ theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨
 **The part `typed` of an established verification**, for the contracts of the project.
 
 **読み取った契約がプロジェクトの定数と一致するなら、変換が確かめた型は、証明の対象でもそのまま成り立つ。** -/
-theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Stages.WellTyped (d.decls all) d.stages :=
+theorem Fit.wellTyped (h : d.Fit) (hc : d.ContractsOk all) : Stages.WellTyped (d.decls all) d.stages :=
   ⟨h.typed.names, h.typed.inputs, (sameData hc).stages [] _ ▸ h.typed.types, h.typed.columns⟩
 
-/-- The part `distinct` of the declarations being sound. -/
-theorem Checked.contracts_distinct (h : d.Checked) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := by
-  show ((d.contractsOf all).map (·.callee)).Nodup
+theorem contractsOf_nodup (d : Delivered) {all : List Core.Contract} (h : (d.contracts.map (·.callee)).Nodup) (hc : d.ContractsOk all) :
+    ((d.contractsOf all).map (·.callee)).Nodup := by
   unfold contractsOf
-  rw [(describes hc).1, d.goalContracts_callee]; exact h.distinct
+  rw [(describes hc).1, d.goalContracts_callee]; exact h
+
+/-- The part `distinct` of the declarations being sound. -/
+theorem Fit.contracts_distinct (h : d.Fit) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := d.contractsOf_nodup h.distinct hc
 
 end
 

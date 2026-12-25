@@ -557,7 +557,22 @@ structure Warning where
   confirm : String
   /-- 意味: 一つのノードだけについての警告なら、そのノードの名前。成果物の全体についての警告では空。 -/
   node : String := ""
+  /-- 意味: 警告が一つのノードの SQL についてのもので、対象が決まっているときの、そのノードが対象の依存閉包にあるかどうか。そのほかの警告では、値なし。 -/
+  inClosure : Option Bool := none
   deriving DecidableEq, Repr
+
+/-- 意味: 警告の対象の名前。対象の依存閉包にあるかどうかが分かっていれば、それを書き添える。人が読む文に使う。 -/
+def Warning.about (w : Warning) : String :=
+  w.subject ++ match w.inClosure with
+    | none => ""
+    | some true => " (in the dependency closure of the target)"
+    | some false => " (outside the dependency closure of the target)"
+
+/-- The documentation of the function CHANGES: with this option set to TRUE, data manipulation statements over rows that were streamed recently fail.
+
+意味: 変更の履歴を残し、実行をまたいで行を保つテーブルについての前提の文。 -/
+def historyPremise : String :=
+  "No rows were streamed into the table shortly before the run changes it: with enable_change_history, BigQuery refuses UPDATE, DELETE and MERGE over rows that were streamed recently."
 
 /-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
 def filterPremise : String :=
@@ -582,7 +597,7 @@ def Dbt.batchPremise : String :=
   "Verified is one batch, for every time span of the length batch_size that is aligned in UTC and starts before 9999-01-01, with the filter as dbt 1.12 writes it. To be confirmed outside Flowtract: " ++
   "(1) the project has no macro get_incremental_microbatch_sql of its own, and dbt puts this filter around every ref and source whose table declares event_time and changes nothing else in the SQL from batch to batch; " ++
   "(2) every batch of the run succeeded (dbt goes on after a failed batch and reports a partial success); " ++
-  "(3) the tables the model reads do not change between the batches of a run, and batches that run at the same time leave the table as if they had run one after another; " ++
+  "(3) batches that run at the same time leave the table as if they had run one after another. The external inputs the model reads may change between two batches; what is proved of an input and this table then relates one batch to what this batch read, and not the whole table to one content of the input; " ++
   "(4) what the specification assumes about this table before a run holds before every batch, that is, also of the content the previous batch left. " ++
   "Not verified: that the batches that ran cover all the data (a row whose event_time is NULL is in no batch)."
 
@@ -649,6 +664,9 @@ structure Reading where
   fileTables : List FileTable := []
   /-- 意味: 無効にされていて、どの実行も書き込まないテーブルの名前（Dataform の `disabled`）。どれも、宣言されたソースの一覧にもある。 -/
   restingTables : List String := []
+  /-- 意味: ノードのテーブルのほかに、ツールが書くビューの名前と、もとのノードの名前（dbt の `latest_version_pointer`）。どのノードの名前でもないので、
+  これを読むノードの依存先には現れない。例: `p.mart.orders` と `p.mart.orders_v2`。 -/
+  pointers : List (String × String) := []
   deriving Repr
 
 /-- 意味: プロジェクトの要素でありながら、入力テーブルとして読むものの名前。dbt のシードと、Dataform の無効なテーブル。 -/

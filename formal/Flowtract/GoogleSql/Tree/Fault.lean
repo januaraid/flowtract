@@ -37,6 +37,8 @@ def posText : Core.PosFn → String
   | .shift true => "LAG" | .shift false => "LEAD" | .first _ => "FIRST_VALUE" | .last _ => "LAST_VALUE" | .nth _ => "NTH_VALUE"
   | .percentileCont _ _ => "PERCENTILE_CONT" | .percentileDisc _ => "PERCENTILE_DISC"
   | .fresh .rand => "RAND" | .fresh .uuid => "GENERATE_UUID"
+  | .fresh .writtenTimestamp => "CURRENT_TIMESTAMP in a default value" | .fresh .writtenDate => "CURRENT_DATE in a default value"
+  | .fresh .writtenDatetime => "CURRENT_DATETIME in a default value" | .fresh .writtenTime => "CURRENT_TIME in a default value"
 
 def winText : Core.WinFn → String
   | .rowNumber => "ROW_NUMBER" | .lag => "LAG" | .lead => "LEAD" | .sumRows => "SUM over ROWS" | .whole a => aggText a ++ " over a partition"

@@ -178,6 +178,13 @@ reading_phrase dbtUpdateCompared (d : Adapter.DbtUpdate) : "{d}のon_schema_chan
 reading_phrase dbtUpdateHeader (d : Adapter.DbtUpdate) : "{d}のsql_headerの文" := d.header
 reading_phrase dbtUpdateContract (d : Adapter.DbtUpdate) : "{d}の強制される契約の列" := d.contract
 reading_phrase dbtUpdateCluster (d : Adapter.DbtUpdate) : "{d}の中間テーブルのクラスタ列" := d.clusterBy
+reading_phrase dbtUpdateCopied (d : Adapter.DbtUpdate) : "{d}がパーティションを複製のジョブで置き換えるか" note "設定 copy_partitions。" := d.copied
+reading_phrase dbtCopyable (p : Adapter.PartitionSpec) (temp : String) :
+    "中間テーブル{temp}に、複製のジョブを書けない行が無いことを確かめる文（分割は{p}）" note "分割の値が NULL の行と、1000 年より前の行。" := Adapter.copyable p temp
+reading_phrase copiesOne {α β : Type} [DecidableEq β] (part : α → β) (new old : List α) (p : β) :
+    "既存の行{old}のパーティション{p}を、中間テーブルの行{new}の同じパーティションで置き換えた行（パーティションの決め方：{part}）" := Adapter.copyOne part new old p
+reading_phrase copiesAll {α β : Type} [DecidableEq β] (part : α → β) (new old : List α) (ps : List β) :
+    "既存の行{old}のパーティション{ps}を、順に、中間テーブルの行{new}の同じパーティションで置き換えた行（パーティションの決め方：{part}）" := Adapter.copyAll part new old ps
 
 reading_noun updateStatementWord : "更新の文の宣言"
   note "既存のテーブルを更新する文を書くもとになる宣言。Dataform のもの、dbt のもの、正確に書けないもののどれか。" := Adapter.UpdateStatement
@@ -259,7 +266,7 @@ reading_phrase jobsJsonOf (jobs : List (List Adapter.Piece)) : "ジョブの並�
 
 /-! ## Flowtract.Adapter.Dataform -/
 
-reading_noun dataformOptionFields : "additionalOptions に書けるテーブルのオプションの表" := Adapter.Dataform.optionFields
+reading_phrase dataformOptionFields (k : Bool) : "additionalOptions に書けるテーブルのオプションの表（実行をまたいで行を保つテーブルか：{k}）" := Adapter.Dataform.optionFields k
 reading_phrase dataformBigqueryFields (partitioned : Bool) : "Dataform の bigquery のキーの表（パーティションの式があるか：{partitioned}）"
   note "パーティションの有効期限と絞り込みの必須化は、式があるときだけ送られるので、扱いが変わる。" := Adapter.Dataform.bigqueryFields partitioned
 reading_phrase dataformPartitioned (a : Adapter.Json) : "Dataform のアクション{a}にパーティションの式が書かれているかどうか" := Adapter.Dataform.partitioned a
@@ -280,6 +287,10 @@ reading_phrase dataformSettingsOf (j : Adapter.Json) (name : String) : "Dataform
 
 /-! ## Flowtract.Adapter.Dbt -/
 
+reading_phrase dbtContextNames (c : Adapter.Dbt.Context) : "{c}での、識別名から名前への対応表" := c.names
+reading_phrase dbtContextEphemeral (c : Adapter.Dbt.Context) : "{c}での、一時的なモデルの識別名とその依存先の一覧" := c.ephemeral
+reading_phrase dbtFunctionProblems (e : Adapter.Json) : "dbt の関数の要素{e}を、関数を定義するだけのものとは扱えない理由の一覧（フックと、標準でない作り方）" := Adapter.Dbt.functionProblems e
+reading_phrase dbtBehindEphemeral (l : List (String × List String)) (id x : String) : "一時的なモデルの一覧{l}で、識別名{id}から一時的なモデルだけを通って、一時的なモデルでない{x}にたどり着く" := Adapter.Dbt.BehindEphemeral l id x
 reading_phrase dbtDependsOn (e : Adapter.Json) : "dbt の要素{e}の depends_on に書かれたノードの識別名の一覧" := Adapter.Dbt.dependsOn e
 reading_phrase dbtThroughEphemeral (ephemeral : List (String × List String)) (n : Nat) (id : String) :
     "識別名{id}を、ephemeral のモデルならその依存先に置き換えた一覧（ephemeral のモデルと依存先は{ephemeral}、置き換えは{n}回まで）"

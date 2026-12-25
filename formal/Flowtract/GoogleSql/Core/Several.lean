@@ -242,6 +242,22 @@ theorem Steps.table {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : V
     (hp : (vs.plan q).push [] = plan := by rfl) : Steps E inv D vs ((n, .result q cols) :: rest) db := by
   subst hp; exact h
 
+/-- 題名: 保存されたテーブルの行は、作った問い合わせの列の型を持つ
+
+**The table just made has the types of its query**, whatever its rows are: what is known of the answer of a program, of a model or of a function whose contract
+says nothing about its values. For the next table the same holds with the database and the declarations this gives; `Decls.Fits.typed` reads one table of it.
+
+変数:
+* `D`、`db` — テーブルを作る前の、テーブルの列の型と内容
+* `n` — 作ったテーブル。例: `mart.scores`
+* `plan` — それを作った問い合わせ。条件を置いたもの
+* `ts` — その列の型。例: `[INT64, INT64]`
+* `t` — 保存された行 -/
+theorem Steps.fits {E : RunWorld} {D : Decls} {db : Database} {n : String} {plan : Rel} {ts : List SqlType} {ch : Choice} {t : Table}
+    (hE : E.Conforms D.contracts) (hf : D.Fits db) (ht : (plan.den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t)
+    (hq : plan.type? D [] = some ts := by rfl) (hs : ts.all SqlType.storedAsIs = true := by decide) : (D.set n ts).Fits (db.set n t) :=
+  hf.set fun r hr => (Row.stored_asIs hs).2 ((Rel.den_typed (hE n) hf plan hq ch (.top n) (show CellsTyped [] [] from trivial)).rows r (ht.mem_iff.2 hr))
+
 /-- **`Steps`, also for tables with array columns.** Such a column is not stored as the query gives it: a NULL
 array becomes an empty one, and an array with a NULL element makes the statement fail (`Row.write`). A FLOAT64 column is one of these too: -0.0 becomes 0.0. The rows of a view that is read after the run are not changed (`Row.give_asRead`).
 

@@ -1,0 +1,636 @@
+import Flowtract.GoogleSql.Tree.Script.Read
+
+/-!
+# Flowtract.GoogleSql.Tree.Script.Notes — what a script has to confirm outside is never dropped
+
+Reading a statement adds to the notes of the scope (`Scope.notes`) and takes none away: `item_noted`. So a note is still there after the last statement,
+whichever statement it came from; `Translate.Noted` carries it on to the premises of a delivered translation.
+
+A statement that gives no command is not silent: it defines a function, or a note names it (`item_silent`).
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Flowtract.Proto (Msg)
+
+/-- 意味: `x` が読めたなら、その後に見えるものにも、記録 `l` がすべて残っていること。 -/
+def Retains {α : Type} (l : List String) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → l ⊆ r.2.notes
+
+variable {α β : Type} {l : List String}
+
+theorem retains_ok {a : α} {s : Scope} (h : l ⊆ s.notes) : Retains l (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
+
+theorem retains_refuse {r : ReadRefusal} : Retains l (refuse r : V (α × Scope)) := nofun
+
+theorem retains_notCovered {a b c : String} : Retains l (notCovered a b c : V (α × Scope)) := nofun
+
+theorem retains_bind {x : V β} {f : β → V (α × Scope)} (h : ∀ b, x = .ok b → Retains l (f b)) : Retains l (x >>= f) := fun r e =>
+  let ⟨b, h1, h2⟩ := bind_ok.1 e
+  h b h1 r h2
+
+theorem retains_refused {r : ReadRefusal} {f : β → V (α × Scope)} : Retains l (refuse r >>= f) := nofun
+
+theorem retains_uncovered {a b c : String} {f : β → V (α × Scope)} : Retains l (notCovered a b c >>= f) := nofun
+
+theorem retains_ite {c : Prop} [Decidable c] {x y : V (α × Scope)} (hx : Retains l x) (hy : Retains l y) : Retains l (if c then x else y) := by
+  split <;> assumption
+
+theorem relies_noted (s : Scope) (x : ScopeTable) (cols : List String) : s.notes ⊆ (s.relies x cols).notes := by
+  unfold Scope.relies
+  split
+  · exact fun _ h => h
+  · exact List.subset_append_left _ _
+
+/-- Reads through the steps of a `do` block up to the scopes it gives. -/
+macro "retains" : tactic => `(tactic| repeat' first
+  | with_reducible exact retains_notCovered
+  | with_reducible exact retains_refuse
+  | with_reducible exact retains_uncovered
+  | with_reducible exact retains_refused
+  | with_reducible exact retains_ok (relies_noted _ _ _)
+  | with_reducible refine retains_ok ?_
+  | exact fun _ h => h
+  | exact List.subset_append_left _ _
+  | with_reducible refine retains_ite ?_ ?_
+  | with_reducible refine retains_bind fun _ _ => ?_
+  | split)
+
+/-- For a step that gives a scope itself. -/
+theorem retains_next {x : V (β × Scope)} {f : β × Scope → V (α × Scope)} (h : Retains l x) (hf : ∀ b, l ⊆ b.2.notes → Retains l (f b)) : Retains l (x >>= f) :=
+  retains_bind fun b e => hf b (h b e)
+
+theorem Retains.mono {l' : List String} {x : V (α × Scope)} (h : l ⊆ l') (hx : Retains l' x) : Retains l x := fun r e _ ht => hx r e (h ht)
+
+theorem retains_withReasons {rs : List ReadRefusal} {x : V (α × Scope)} (h : Retains l x) : Retains l (withReasons rs x) := fun r e => h r (withReasons_ok.1 e).2
+
+theorem fades_noted (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).notes = s.notes := by
+  unfold Scope.fades; split <;> rfl
+
+theorem unzoned_noted (s : Scope) : s.unzoned.notes = s.notes := by unfold Scope.unzoned; split <;> rfl
+
+theorem inherited_noted {s : Scope} {what name source : String} {cols : List (String × Ty)} : Retains s.notes (s.inherited what name source cols) := by
+  unfold Scope.inherited
+  split
+  · exact retains_notCovered
+  · split
+    · split
+      · refine retains_ok fun t h => ?_
+        simp only [List.mem_append]
+        exact .inl (.inl (.inl (relies_noted s _ _ h)))
+      · exact retains_refuse
+    · split
+      · exact retains_notCovered
+      · split
+        · exact retains_notCovered
+        · exact retains_ok (List.subset_append_left _ _)
+
+theorem passOver_retains {s : Scope} {what name : String} {notes : List String} {table quiet : Bool} :
+    Retains s.notes (s.passOver what name notes table quiet) := fun r h => by
+  rw [(passOver_noted (s' := r.2) (cs := r.1) h).2]
+  exact List.subset_append_left _ _
+
+theorem setOptions_notes {s s' : Scope} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} {cs : List Command}
+    (h : s.setOptions view name actions quiet = .ok (cs, s')) :
+    s'.notes = s.notes ++ optionNotes (if view then "ALTER VIEW" else "ALTER TABLE") name actions := by
+  unfold Scope.setOptions at h
+  dsimp only at h
+  split at h
+  · cases h
+  · obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
+    rw [(passOver_noted h).2, fades_noted]
+
+theorem setOptions_noted {s : Scope} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
+    Retains s.notes (s.setOptions view name actions quiet) := fun r h => by
+  rw [setOptions_notes (s' := r.2) (cs := r.1) h]
+  exact List.subset_append_left _ _
+
+theorem alterOf_noted {s : Scope} {name : String} {quiet : Bool} {actions : List RawAction} : Retains s.notes (s.alterOf name quiet actions) := by
+  unfold Scope.alterOf
+  split
+  · split
+    · exact retains_ok (List.subset_append_left _ _)
+    · exact retains_notCovered
+  · dsimp only
+    retains
+
+theorem setOf_noted {s : Scope} {declared : Bool} {names : List String} {q : Stmt} : Retains s.notes (s.setOf declared names q) := by
+  unfold Scope.setOf
+  dsimp only
+  retains
+
+theorem functionOf_noted {s : Scope} {f : RawFunction} : Retains s.notes (s.functionOf f) := by
+  unfold Scope.functionOf
+  dsimp only
+  retains
+  exact retains_ok (List.subset_append_left _ _)
+
+theorem holdZone_noted {s : Scope} {q : Stmt} : Retains s.notes (s.holdZone q) := by
+  unfold Scope.holdZone
+  dsimp only
+  split
+  · split
+    · exact retains_notCovered
+    · refine retains_ok ?_
+      unfold Scope.inZone
+      rw [unzoned_noted]
+      exact fun _ h => h
+  · exact retains_refuse
+
+/-- The scope of a CREATE TABLE before its columns are looked at. -/
+theorem begun_noted (s : Scope) (n : String) (os : List RawOption) :
+    s.notes ⊆ (if demandsFilter os then { s.fades n os with notes := (s.fades n os).notes ++ [filterNote n] } else s.fades n os).notes := by
+  split
+  · rw [fades_noted]; exact List.subset_append_left _ _
+  · rw [fades_noted]; exact fun _ h => h
+
+theorem createOf_noted {s : Scope} {c : RawTable} : Retains s.notes (s.createOf c) := by
+  unfold Scope.createOf
+  dsimp only
+  repeat' first
+    | with_reducible exact retains_notCovered
+    | with_reducible exact retains_refuse
+    | with_reducible exact retains_uncovered
+    | with_reducible exact retains_refused
+    | with_reducible exact Retains.mono (begun_noted s _ _) inherited_noted
+    | with_reducible refine retains_ok ?_
+    | assumption
+    | exact fun _ h => begun_noted s _ _ h
+    | exact fun _ h => List.mem_append_left _ (begun_noted s _ _ h)
+    | with_reducible refine retains_ite ?_ ?_
+    | with_reducible refine retains_next ?_ fun _ _ => ?_
+    | with_reducible refine retains_bind fun _ _ => ?_
+    | split
+
+theorem commands_noted {s : Scope} {joined : List (Col × String)} {r : RawStmt} : Retains s.notes (r.commands s joined) := by
+  unfold RawStmt.commands
+  split
+  case h_7 =>
+    intro r h
+    obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht))
+  case h_8 => exact functionOf_noted
+  case h_11 => exact retains_notCovered
+  case h_12 =>
+    dsimp only
+    retains
+    all_goals
+      intro r h
+      obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+      exact fun t ht => List.mem_append_left _ (passOver_retains b h1 ht)
+  case h_13 =>
+    split
+    · exact setOptions_noted
+    · split
+      · exact retains_notCovered
+      · intro r h
+        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+        exact fun t ht => List.mem_append_left _ (alterOf_noted b h1 ht)
+  case h_14 => exact setOptions_noted
+  case h_3 =>
+    refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
+    dsimp only
+    retains
+  all_goals retains
+
+/-- The condition of a branch is written into the commands; what follows sees the same. -/
+theorem retains_gate {s s' : Scope} {gate : Option String} {cs : List Command} {ns : List String} (hn : ns ⊆ s'.notes) :
+    Retains ns (match gate with
+      | some n => do .ok (← s.branch n cs, s')
+      | none => .ok (cs.map Original.other, s') : V (List Original × Scope)) := by
+  split
+  · exact retains_bind fun _ _ => retains_ok hn
+  · exact retains_ok hn
+
+/-! ## A statement without a command is named -/
+
+/-- 意味: `x` が読めたなら、実行する文が 1 つはあること。 -/
+def Acts {β α : Type} (x : V (List β × α)) : Prop := ∀ r, x = .ok r → r.1 ≠ []
+
+theorem acts_ok {β α : Type} {cs : List β} {a : α} (h : cs ≠ []) : Acts (.ok (cs, a)) := fun _ e => by cases e; exact h
+
+theorem acts_last {β α : Type} {cs : List β} {c : β} {a : α} : Acts (.ok (cs ++ [c], a)) :=
+  acts_ok (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _))
+
+theorem acts_bind {β α γ : Type} {x : V γ} {f : γ → V (List β × α)} (h : ∀ b, Acts (f b)) : Acts (x >>= f) := fun r e =>
+  let ⟨b, _, h2⟩ := bind_ok.1 e
+  h b r h2
+
+theorem acts_ite {β α : Type} {c : Prop} [Decidable c] {x y : V (List β × α)} (hx : Acts x) (hy : Acts y) : Acts (if c then x else y) := by
+  split <;> assumption
+
+theorem acts_refuse {β α : Type} {r : ReadRefusal} : Acts (refuse r : V (List β × α)) := nofun
+
+theorem acts_notCovered {β α : Type} {a b c : String} : Acts (notCovered a b c : V (List β × α)) := nofun
+
+theorem acts_refused {β α γ : Type} {r : ReadRefusal} {f : γ → V (List β × α)} : Acts (refuse r >>= f) := nofun
+
+theorem acts_uncovered {β α γ : Type} {a b c : String} {f : γ → V (List β × α)} : Acts (notCovered a b c >>= f) := nofun
+
+theorem changed_acts {t : Target} {d : Dml} {s : Scope} : Acts (.ok (t.changed d, s)) := acts_last
+
+macro "acts" : tactic => `(tactic| repeat' first
+  | with_reducible exact acts_notCovered
+  | with_reducible exact acts_refuse
+  | with_reducible exact acts_uncovered
+  | with_reducible exact acts_refused
+  | with_reducible exact acts_last
+  | with_reducible exact changed_acts
+  | with_reducible exact acts_ok (List.cons_ne_nil _ _)
+  | with_reducible exact acts_ok (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _))
+  | with_reducible refine acts_ite ?_ ?_
+  | with_reducible refine acts_bind fun _ => ?_
+  | split)
+
+theorem createOf_acts {s : Scope} {c : RawTable} : Acts (s.createOf c) := by
+  unfold Scope.createOf
+  dsimp only
+  acts
+
+theorem alterOf_silent {s s' : Scope} {name : String} {quiet : Bool} {actions : List RawAction}
+    (h : s.alterOf name quiet actions = .ok ([], s')) : limitsNote name actions ∈ s'.notes := by
+  unfold Scope.alterOf at h
+  split at h
+  · split at h
+    · cases h; exact List.mem_append_right _ (List.mem_cons_self ..)
+    · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · obtain ⟨_, -, h⟩ := bind_ok.1 h
+      split at h
+      · cases h
+      · split at h
+        · cases h; exact List.mem_append_right _ (List.mem_cons_self ..)
+        · cases h
+
+/-- **What is passed over is said**, statement by statement: the note is made from what this statement says.
+
+題名: 読めた文についての前提（その文か、その一部を読み飛ばすことについてのもの）は、すべて記録に加わっている
+
+変数:
+* `s` — 文の前に見えるもの
+* `joined` — ソースに結合する変数のテーブル
+* `st` — 読んだ文。例: `GRANT …`
+* `cs` — 文がすること
+* `s'` — 文の後に見えるもの -/
+theorem commands_passed {s s' : Scope} {joined : List (Col × String)} {st : RawStmt} {cs : List Command} (h : st.commands s joined = .ok (cs, s')) :
+    ∀ t ∈ st.passedNotes, t ∈ s'.notes := by
+  intro t ht
+  unfold RawStmt.commands at h
+  split at h
+  case h_7 =>
+    obtain ⟨b, -, h2⟩ := map_ok.1 h
+    cases h2
+    exact List.mem_append_right _ ht
+  case h_12 =>
+    dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · obtain ⟨b, h1, h2⟩ := map_ok.1 h
+          cases h2
+          exact List.mem_append_left _ ((passOver_noted (s' := b.2) (cs := b.1) h1).2 ▸ List.mem_append_right _ ht)
+  case h_13 view path actions quiet =>
+    split at h
+    · rename_i ha
+      simp only [RawStmt.passedNotes, ha, Bool.true_or, ite_true] at ht
+      rw [setOptions_notes h]
+      exact List.mem_append_right _ ht
+    · split at h
+      · cases h
+      · obtain ⟨b, -, h2⟩ := map_ok.1 h
+        cases h2
+        exact List.mem_append_right _ ht
+  case h_14 => rw [setOptions_notes h]; exact List.mem_append_right _ ht
+  all_goals cases ht
+
+theorem optionNotes_some {kind name : String} {actions : List RawAction} : optionNotes kind name actions ≠ [] := by
+  unfold optionNotes
+  dsimp only
+  intro h
+  simp only [List.append_eq_nil_iff] at h
+  obtain ⟨⟨h1, h2⟩, -⟩ := h
+  split at h1
+  · rename_i hc
+    split at h2
+    · rename_i hf; simp [hf] at hc
+    · cases h2
+  · cases h1
+
+/-- **A statement that gives no command defines a function, or notes name it.**
+
+題名: 読めたのに実行する文を何も残さない文は、関数の定義か、その文が言うことと対象を挙げる前提が、少なくとも 1 つあり、すべて記録に加わっている文である
+
+変数:
+* `s` — 文の前に見えるもの
+* `joined` — ソースに結合する変数のテーブル
+* `st` — 読んだ文。例: `GRANT …`
+* `s'` — 文の後に見えるもの -/
+theorem commands_silent {s s' : Scope} {joined : List (Col × String)} {st : RawStmt} (h : st.commands s joined = .ok ([], s')) :
+    (∃ f, st = .function f) ∨ (st.silentNotes ≠ [] ∧ ∀ t ∈ st.silentNotes, t ∈ s'.notes) := by
+  have no {x : V (List Command × Scope)} (a : Acts x) (e : x = .ok ([], s')) : False := a _ e rfl
+  have hp := commands_passed h
+  unfold RawStmt.commands at h
+  split at h
+  case h_7 =>
+    obtain ⟨b, h1, h2⟩ := map_ok.1 h
+    exact absurd (congrArg Prod.fst h2) (createOf_acts b h1)
+  case h_8 => exact .inl ⟨_, rfl⟩
+  case h_11 => cases h
+  case h_12 => exact .inr ⟨List.cons_ne_nil _ _, hp⟩
+  case h_13 view path actions quiet =>
+    refine .inr ?_
+    split at h
+    · rename_i ha
+      simp only [RawStmt.silentNotes, ha, ite_true, List.nil_append]
+      exact ⟨by simp only [RawStmt.passedNotes, ha, Bool.true_or, ite_true]; exact optionNotes_some, hp⟩
+    · rename_i ha
+      split at h
+      · cases h
+      · obtain ⟨⟨b1, b2⟩, h1, h2⟩ := map_ok.1 h
+        cases h2
+        simp only [RawStmt.silentNotes, ha]
+        refine ⟨List.cons_ne_nil _ _, fun t ht => ?_⟩
+        rcases List.mem_cons.1 ht with rfl | ht
+        · exact List.mem_append_left _ (alterOf_silent h1)
+        · exact hp t ht
+  case h_14 => exact .inr ⟨optionNotes_some, hp⟩
+  all_goals
+    refine (no ?_ h).elim
+    try dsimp only
+    acts
+
+theorem steps_noted {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Retains s.notes (it.steps s m read) := by
+  unfold Script.Item.steps
+  dsimp only
+  split
+  · split
+    · exact setOf_noted
+    · exact retains_refuse
+  · refine retains_ok ?_
+    split
+    · exact List.subset_append_left _ _
+    · exact fun _ h => h
+  · exact retains_ok (List.subset_append_left _ _)
+  · exact retains_ok (List.subset_append_left _ _)
+  · refine retains_ok ?_
+    unfold Scope.inZone
+    rw [unzoned_noted]
+    exact fun _ h => h
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => holdZone_noted
+  · exact retains_bind fun _ _ => retains_next commands_noted fun _ h => retains_gate h
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
+
+/-- What a statement notes, and what was noted before it, is there after it.
+
+意味: 読めた文 `it` の後に見えるものには、文がすることを読んだとき（`Script.Item.steps`）の記録がすべて残り、その記録には、文の前の記録がすべて残っている。 -/
+theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
+    ∃ x, it.steps s m (it.raw env s) = .ok x ∧ s.notes ⊆ x.2.notes ∧ x.2.notes ⊆ r.2.notes := by
+  unfold Script.Item.read at h
+  replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+        split at h2
+        · cases h2
+        · cases h2
+          obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
+          obtain ⟨os, -, h6⟩ := bind_ok.1 h4
+          obtain ⟨bs, -, h6⟩ := bind_ok.1 h6
+          dsimp only at h6
+          have e : y.2 = z.2 := by
+            cases h7 : s.rewritten z.2 os bs.flatten with
+            | false => rw [h7] at h6; cases h6
+            | true => rw [h7] at h6; cases h6; rfl
+          refine ⟨z, h3, steps_noted z h3, fun t ht => ?_⟩
+          simp only [List.mem_append]
+          rw [e, unzoned_noted]
+          exact .inl (.inl (.inl (.inl ht)))
+
+/-- 題名: スクリプトの文を 1 つ読んでも、それまでに記録した、外部で確認することは、どれも失われない
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `r` — 読んだ結果 -/
+theorem item_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
+    ∀ t ∈ s.notes, t ∈ r.2.notes := fun _ ht =>
+  let ⟨_, _, h1, h2⟩ := item_steps h
+  h2 (h1 ht)
+
+/-- 題名: 文を実行する並びに直すときに加わった記録は、文を読み終えた後にも残っている
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `ddl` — テーブルを作るか消す文かどうか
+* `m` — 解析器の答え
+* `r` — 読んだ結果
+* `st` — 読んだ文。例: `GRANT …`
+* `joined` — ソースに結合する変数のテーブル
+* `cs` — 直した並び
+* `s'` — 直した後に見えるもの -/
+theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
+    {cs : List Command} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined))
+    (hc : st.commands s joined = .ok (cs, s')) : ∀ t ∈ s'.notes, t ∈ r.2.notes := by
+  obtain ⟨x, h1, -, h2⟩ := item_steps h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
+  cases hr.symm.trans e1
+  obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
+  cases hc.symm.trans e2
+  have e : x.2 = s' := by
+    split at h1
+    · obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
+    · cases h1; rfl
+  exact fun t ht => h2 (e ▸ ht)
+
+theorem gated_acts {o : Original} {os : List Original} (h : o.gated = .ok os) : os ≠ [] := by
+  unfold Original.gated at h
+  split at h
+  · dsimp only at h
+    split at h
+    · cases h
+    · cases h; exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
+  · cases h; exact List.cons_ne_nil _ _
+
+theorem gated_silent {os : List Original} {bs : List (List Original)} (h : os.mapM Original.gated = .ok bs) (h0 : bs.flatten = []) : os = [] := by
+  cases os with
+  | nil => rfl
+  | cons o os =>
+    rw [List.mapM_cons] at h
+    obtain ⟨b, h1, h⟩ := bind_ok.1 h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
+    cases h
+    exact absurd (List.append_eq_nil_iff.1 h0).1 (gated_acts h1)
+
+theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (h0 : r.1 = []) :
+    ∃ x, it.steps s m (it.raw env s) = .ok ([], x) := by
+  unfold Script.Item.read at h
+  replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+        split at h2
+        · cases h2
+        · cases h2
+          obtain ⟨⟨os, x⟩, h3, h4⟩ := bind_ok.1 h1
+          obtain ⟨_, -, h6⟩ := bind_ok.1 h4
+          obtain ⟨bs, h5, h6⟩ := bind_ok.1 h6
+          dsimp only at h6
+          split at h6
+          · cases h6
+          · cases h6
+            cases gated_silent h5 (List.map_eq_nil_iff.1 h0)
+            exact ⟨x, h3⟩
+
+/-- **A statement of a script that gives no command defines a function, or is named among what has to be confirmed outside.**
+
+題名: 読み終えたスクリプトの文についての前提は、すべて記録に残っており、実行する文を何も残さない文には、関数の定義を除き、その文が言うことと対象を挙げる前提がある
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `ddl` — テーブルを作るか消す文かどうか
+* `m` — 解析器の答え
+* `r` — 読んだ結果 -/
+theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
+    (hk : it.kind = .statement ddl) : ∃ st joined, it.raw env s m = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes, t ∈ r.2.notes) ∧
+      (r.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes ≠ [] ∧ ∀ t ∈ st.silentNotes, t ∈ r.2.notes)) := by
+  obtain ⟨x, h1, -, -⟩ := item_steps h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
+  obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
+  refine ⟨st, joined, e1, fun t ht => item_passed h hk e1 e2 t (commands_passed e2 t ht), fun h0 => ?_⟩
+  clear h1
+  obtain ⟨x, h1⟩ := item_steps_silent h h0
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  obtain ⟨⟨st', joined'⟩, e1', h1⟩ := bind_ok.1 h1
+  cases e1.symm.trans e1'
+  obtain ⟨⟨cs', s2⟩, e2', h1⟩ := bind_ok.1 h1
+  cases e2.symm.trans e2'
+  have e : cs = [] := by
+    split at h1
+    · obtain ⟨os, hb, h1⟩ := bind_ok.1 h1
+      cases h1
+      unfold Scope.branch at hb
+      split at hb
+      · split at hb <;> cases hb
+      · cases hb
+    · exact List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
+  subst e
+  exact (commands_silent e2).imp id fun ⟨h1, h2⟩ => ⟨h1, fun t ht => item_passed h hk e1 e2 t (h2 t ht)⟩
+
+/-- A part that is not read is said to be there. -/
+theorem item_unread {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hk : it.kind = .passed true) :
+    skippedNote ∈ r.2.notes := by
+  obtain ⟨x, h1, -, h2⟩ := item_steps h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  cases h1
+  exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
+
+/-- What a statement without an answer of its own asks to confirm is said. -/
+theorem item_note {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {n : String} (h : it.read env s m = .ok r)
+    (hk : it.kind = .noted n) : n ∈ r.2.notes := by
+  obtain ⟨x, h1, -, h2⟩ := item_steps h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  cases h1
+  exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
+
+theorem item_transaction {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {b : Bool} (h : it.read env s m = .ok r)
+    (hk : it.kind = .transaction b) : transactionNote ∈ r.2.notes := by
+  obtain ⟨x, h1, -, h2⟩ := item_steps h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  cases h1
+  exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
+
+/-! ## Such a note is a premise of the node -/
+
+theorem on_toConfirm (t : String) : toConfirm ("On " ++ t) = true := by
+  have e1 : zonePremise.toList.head? ≠ some 'O' := by decide +kernel
+  have e2 : datetimePremise.toList.head? ≠ some 'O' := by decide +kernel
+  have e3 : underZoneMark.toList.head?.any (· != 'O') = true := by decide +kernel
+  have e : ("On " ++ t).toList = 'O' :: 'n' :: ' ' :: t.toList := by rw [String.toList_append]; rfl
+  have h1 : environmentPremises.contains ("On " ++ t) = false := by
+    simp only [environmentPremises, List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false, decide_eq_false_iff_not, not_or]
+    exact ⟨fun h => e1 (by rw [← h, e]; rfl), fun h => e2 (by rw [← h, e]; rfl)⟩
+  have h2 : isUnderZone ("On " ++ t) = false := by
+    unfold isUnderZone
+    rw [e]
+    generalize underZoneMark.toList = l at e3
+    cases l with
+    | nil => cases e3
+    | cons a l => simp only [List.head?_cons, Option.any_some, bne_iff_ne] at e3; simp [List.isPrefixOf, e3]
+  unfold toConfirm
+  rw [h1, h2]
+  exact Bool.or_true _
+
+theorem optionNotes_toConfirm {kind name : String} {actions : List RawAction} : ∀ t ∈ optionNotes kind name actions, toConfirm t = true := by
+  intro t ht
+  unfold optionNotes historyNotes at ht
+  simp only [List.mem_append] at ht
+  rcases ht with (ht | ht) | ht
+  all_goals
+    split at ht
+    all_goals first
+      | cases ht; done
+      | (cases List.mem_singleton.1 ht
+         first
+           | (unfold passedNote; simp only [String.append_assoc]; exact on_toConfirm _)
+           | (unfold fadeNote; simp only [String.append_assoc]; exact on_toConfirm _)
+           | (unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _))
+
+/-- 補助定理: 読み飛ばす文についての前提は、どれも、ノードの名前とともに挙げるものである。 -/
+theorem silentNotes_toConfirm {st : RawStmt} : ∀ t ∈ st.silentNotes, toConfirm t = true := by
+  have passed (w n e : String) : toConfirm (passedNote w n e) = true := by unfold toConfirm; rw [passedNote_isPassed, Bool.true_or]
+  intro t ht
+  rcases List.mem_append.1 ht with ht | ht
+  · split at ht
+    · split at ht
+      · cases ht
+      · cases List.mem_singleton.1 ht; exact passed ..
+    · cases ht
+  · unfold RawStmt.passedNotes at ht
+    split at ht
+    · cases List.mem_singleton.1 ht; exact passed ..
+    · split at ht
+      · exact optionNotes_toConfirm t ht
+      · cases ht
+    · exact optionNotes_toConfirm t ht
+    · unfold describedNotes historyNotes at ht
+      dsimp only at ht
+      rcases List.mem_append.1 ht with ht | ht
+      · obtain rfl := List.mem_singleton.1 (List.mem_ite_nil_left.1 ht).2
+        exact passed ..
+      · obtain rfl := List.mem_singleton.1 (List.mem_ite_nil_right.1 (List.mem_ite_nil_left.1 ht).2).2
+        unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _
+    · cases ht
+
+end Flowtract.GoogleSql.Tree

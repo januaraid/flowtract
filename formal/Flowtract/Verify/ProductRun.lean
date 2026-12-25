@@ -829,7 +829,7 @@ theorem confirmed_not_established (i : Input) (L : Project) (en : Entry) (hen : 
       · simp [hp, Input.goalRefs, hc]
       · simp only [Entry.refutes, Bool.and_eq_true]; exact ⟨hc, hm⟩
 
-/-- 題名: 事後条件・成功・正常実行・充足可能性のどの証明目標も、契約、入力テーブルの宣言、作成者の前提、まだ無いテーブル、生成された大きさと時点の前提を条件に持つ
+/-- 題名: 事後条件・成功・正常実行・充足可能性のどの証明目標も、契約、入力テーブルの宣言、作成者の前提、まだ無いテーブル、生成された大きさと時点の前提、テーブル名だけの名前の指すものを条件に持つ
 
 **The premises of every goal, written out.** The first three speak about every run that
 satisfies them, the last one says that there is one. There is no other premise.
@@ -847,20 +847,20 @@ satisfies them, the last one says that there is one. There is no other premise.
 theorem goals_input_premise (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) :
     (postGoal m all rd as ↔ ∀ E db st, E.Conforms (m.contractsOf all) → inputsConform m db → (∀ a ∈ as, @a.holds (m.moment E) db) →
       (∀ n ∈ m.absent, db n = none) → (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
-      GoogleSql.Core.MomentsFit m.clocks m.order E →
+      GoogleSql.Core.MomentsFit m.clocks m.order E → NamedBy m.among db →
       (m.run E db st).ok = true → @rd.post (m.moment E) db (m.run E db st).rows) ∧
     (runGoal m all as ↔ ∀ E db st, E.Conforms (m.contractsOf all) → inputsConform m db → (∀ a ∈ as, @a.holds (m.moment E) db) →
       (∀ n ∈ m.absent, db n = none) → (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
-      GoogleSql.Core.MomentsFit m.clocks m.order E →
+      GoogleSql.Core.MomentsFit m.clocks m.order E → NamedBy m.among db →
       (m.run E db st).errs = []) ∧
     (successGoal m all rd as ↔ runGoal m all as) ∧
     (satGoal m all as ↔ ∃ E db st, E.Conforms (m.contractsOf all) ∧ inputsConform m db ∧ (∀ a ∈ as, @a.holds (m.moment E) db) ∧
       (∀ n ∈ m.absent, db n = none) ∧ (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) ∧
-      GoogleSql.Core.MomentsFit m.clocks m.order E) :=
-  ⟨⟨fun h E db st h1 h2 h3 h4 h5 h6 => h E db st ⟨h1, ⟨h2, h3⟩, h4, h5, h6⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.absent hr.sizes hr.clock⟩,
-   ⟨fun h E db st h1 h2 h3 h4 h5 h6 => h E db st ⟨h1, ⟨h2, h3⟩, h4, h5, h6⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.absent hr.sizes hr.clock⟩,
+      GoogleSql.Core.MomentsFit m.clocks m.order E ∧ NamedBy m.among db) :=
+  ⟨⟨fun h E db st h1 h2 h3 h4 h5 h6 h7 => h E db st ⟨h1, ⟨h2, h3⟩, h4, h5, h6, h7⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.absent hr.sizes hr.clock hr.named⟩,
+   ⟨fun h E db st h1 h2 h3 h4 h5 h6 h7 => h E db st ⟨h1, ⟨h2, h3⟩, h4, h5, h6, h7⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.absent hr.sizes hr.clock hr.named⟩,
    successGoal_iff_runGoal,
-   ⟨fun ⟨E, db, st, hr⟩ => ⟨E, db, st, hr.world, hr.input.1, hr.input.2, hr.absent, hr.sizes, hr.clock⟩,
-    fun ⟨E, db, st, h1, h2, h3, h4, h5, h6⟩ => ⟨E, db, st, h1, ⟨h2, h3⟩, h4, h5, h6⟩⟩⟩
+   ⟨fun ⟨E, db, st, hr⟩ => ⟨E, db, st, hr.world, hr.input.1, hr.input.2, hr.absent, hr.sizes, hr.clock, hr.named⟩,
+    fun ⟨E, db, st, h1, h2, h3, h4, h5, h6, h7⟩ => ⟨E, db, st, h1, ⟨h2, h3⟩, h4, h5, h6, h7⟩⟩⟩
 
 end Flowtract.Verify

@@ -125,7 +125,7 @@ def read (env : Environment) (own : Name → Bool) (constant : Name) : IO (Excep
   let c := constant.toString
   if let some t := shapeFault? env then
     return .error s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
-  let some ci := env.find? constant | return .error s!"{c}: no such constant"
+  let some ci := env.find? constant | return .error (absent c)
   let typeOk := match peel ci.type with
     | .app (.const ``List _) (.const ``Contract _) => true
     | _ => false
