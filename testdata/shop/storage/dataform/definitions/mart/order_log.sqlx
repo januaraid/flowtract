@@ -1,0 +1,5 @@
+config { type: "incremental", schema: "mart", description: "Every run appends the orders of the day of the run and of the day before." }
+
+SELECT order_id, day
+FROM ${ref("mart", "orders_30d")}
+${when(incremental(), `WHERE DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY) <= day`)}

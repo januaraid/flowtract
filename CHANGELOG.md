@@ -24,6 +24,10 @@ To move a project from `v0.1.0-dev.5`, in this order:
      in a run in which the table is not there, and every such run is a case of the goals.
    - **Declared columns** whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) are refused (3) unless they are
      marked `pseudo := true` (`docs/translate-guide.md` chapter 3).
+   - **Declared tables in the short form** `⟨"p.raw.orders", […]⟩` no longer compile: `Flowtract.Schema.Table` has a third field, `expires`. Write
+     `{ table := "p.raw.orders", columns := […] }`; a declaration with field names, and everything `import-bq-schema` wrote, stays as it is.
+     If an input table has a partition expiration, add it: `expires := .partitions "day" .day 2592000000` (the partitioning column, its unit, the
+     expiration in milliseconds), or `expires := .anyRow` if you do not know them. `import-bq-schema` now writes this from the metadata.
    - **Lemmas of your own about any requirement:** `post` and `pred` can read the moment of the run. Where a lemma has
      `s.post db t` as a hypothesis for a requirement `s` it does not name, write `∀ [RunMoment] db t, …`.
 4. `flowtract instruct --task prove` for every target, with the same options as before.
@@ -48,6 +52,14 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
 - **A view that reads tables of the project** can be the target.
+- **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
+  of a run (`docs/translate-guide.md` chapter 3).
+- **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
+  `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. All that a proof knows of its rows is what you state.
+- **Partitions that expire** (`partitionExpirationDays`, `partition_expiration_days`, `expires` of a declared table): the rows that can be old enough
+  may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
+  not old enough is there. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
+- Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
   contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.

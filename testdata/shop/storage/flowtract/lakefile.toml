@@ -1,0 +1,14 @@
+name = "shop-storage"
+version = "0.1.0"
+defaultTargets = ["ShopStorage"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# Requirement systems about what BigQuery keeps of a table (its metadata, its rows at an earlier time, partitions that expire), their goals and proofs.
+[[lean_lib]]
+name = "ShopStorage"
+
+# The formal package. In this repository it is the sibling directory; a real project names the
+# released package instead.
+[[require]]
+name = "flowtract-formal"
+path = "../../../../formal"

@@ -394,7 +394,7 @@ def dataform_cases():
             "no effect on the result, or with a fact to confirm outside.", df_settings)
     df_case("partition-expiration",
             "mart.valid_orders is partitioned and has `bigquery.partitionExpirationDays` 30: rows "
-            "disappear by age; the model allows the loss of any rows.", df_expiration)
+            "disappear by age; the model allows the loss of every row that can be old enough.", df_expiration)
 
 
 # ---------------------------------------------------------------- dbt
