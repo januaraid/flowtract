@@ -936,7 +936,28 @@ def requirements : List Entry := [
               "作成の状態のもの、または増分の状態のものとして渡したコンパイル結果の args.full_refresh が true の場合。"],
             "初めの 2 つは、渡したコンパイル結果のどれについても同じである。"]
           notes := "ツールの版の番号は、使えない理由にしない。形式の版が違う dbt のマニフェスト・run-results は、構造が違うものとして使えないとする。"
-          state := "dbt のそのほかの検査（形式の版、成功しなかったノード、コンパイル済みのファイルと compiled_code の一致 — compiled_path は区切りと「.」だけの区切りを正規化して比べ、「..」は解決しない —、コンパイル結果どうしの一致、空のコンパイル済みコード、全件更新のコンパイル結果にコードが無い増分更新のモデル）は定義（compiledOf、Dbt.malformed）にあり、個別の命題にはしていない。" }, statements := [``Flowtract.Adapter.Dataform.graph_errors_unusable, ``Flowtract.Adapter.Dbt.run_unusable, ``Flowtract.Adapter.malformed_unusable, ``Flowtract.Adapter.Dbt.wrong_role_unusable] },
+          state := "dbt の、コンパイル済みのファイルと compiled_code の一致（compiled_path は区切りと「.」だけの区切りを正規化して比べ、「..」は解決しない）、空のコンパイル済みコード、全件更新のコンパイル結果にコードが無い増分更新のモデルの検査は定義（compiledOf、Dbt.malformed）にあり、個別の命題にはしていない。" }, statements := [``Flowtract.Adapter.Dataform.graph_errors_unusable, ``Flowtract.Adapter.Dbt.run_unusable, ``Flowtract.Adapter.malformed_unusable, ``Flowtract.Adapter.Dbt.wrong_role_unusable] },
+      { title := "渡された変換のもとになったのは、使えるコンパイル結果だけである。dbt では、どれも役割に合った 1 回の dbt compile の結果で、同じプロジェクトの、同じ設定での、別々の実行のものであり、Dataform では、誤りの報告が無く、名前をプロジェクトから書いた文書である",
+        description := {
+          summary := "使えない理由を断るだけでなく、断られずに変換まで届いたときに、コンパイル結果について何が言えるかを述べる。"
+          scene := some {
+            who := "作成、増分、全件更新の 3 つのコンパイル結果を CI で作り、検証に渡すデータ開発者"
+            situation := "1 つだけ、別のブランチか、別の変数でコンパイルしたものが混ざった"
+            wants := "違うプロジェクトの状態を組み合わせたものについて、検証が成立したと示されることを防ぐ" }
+          technical := [
+            .heading "dbt のコンパイル結果 1 つ",
+            "manifest.json と run_results.json に同じ実行の識別子があり、コマンドは compile、--empty は無く、どのノードも成功していて、SQL の参照先や範囲を変える引数（Dbt.argTable）は、受け付ける値である。全件更新のものにだけ、全件更新の指定がある（OneCompile）。読み取りの頼る組み込みのマクロは、どれも組み込みのパッケージのものとして載っている（BuiltinsKnown）。",
+            .heading "dbt のコンパイル結果どうし",
+            "実行の識別子は互いに違う。作成の状態のものと比べて、版、プロジェクト、環境、変数、ターゲット、プロファイルが同じで、どの要素も、コンパイルのたびに決まる部分を除いて、もう一方に同じ内容であり、宣言された列の並びも同じである（SameProject）。",
+            .heading "Dataform",
+            "graphErrors は空である。テーブル、操作、アサーション、宣言のどれも、その依存先も、プロジェクトまで書いた名前を持つ（Dataform.Usable）。",
+            .heading "つながり",
+            "delivered_usable は操作 read の届けた読み取りについて、step_compile_results は、渡された変換のもとになった読み取りについて述べる。"]
+          limits := [.list [
+            "作成の状態のものと増分の状態のものを取り違えても、記録からは分からない。",
+            "argTable に無い引数と、内容を比べない節（derivedSections）の違いは、使えない理由にしない。"]]
+          trust := "成果物が、公式の CLI の、手を加えていない出力であること。" },
+        statements := [``Flowtract.Translate.step_compile_results, ``Flowtract.Adapter.delivered_usable, ``Flowtract.Adapter.Dbt.read_usable, ``Flowtract.Adapter.Dataform.read_usable] },
       { title := "宣言された依存を順に並べられたなら循環は無く、循環のある成果物は、読み取りの時点で受け付けない",
         description := {
           summary := "依存の宣言に循環がある成果物は、読み取りの段階で受け付けない。受け付けた依存グラフには循環が無い。"

@@ -1,3 +1,4 @@
+import Flowtract.Adapter.Usable
 import Flowtract.Translate.Followed
 import Flowtract.Translate.Graph
 
@@ -228,5 +229,28 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
     have hv' : v ∈ d.nodes ∧ v.Shown := by cases hv <;> exact ⟨‹_›, ‹_›⟩
     exact free v hv'.1 hv'.2 (up t v hv h1)
   · exact unzoned_of hz.does (fun e => by rw [e] at hzone; cases hzone) (fun h => (zoneFault?_none hz' he).1 (e3 hs) (hk.notes (hj.noted hz _ h)))
+
+/-! ## The compile results -/
+
+/-- **A delivered translation was made from usable compile results.**
+
+題名: 渡された変換のもとになった読み取りは、渡された成果物の、使えるコンパイル結果から作ったものである
+
+使えるとは、Dataform では、コンパイラが誤りを報告しておらず、アクションと依存先の名前がどれもプロジェクトから書いてあること（`Dataform.Usable`）、dbt では、どのコンパイル結果も、
+役割に合った 1 回の `dbt compile` の結果で、同じプロジェクトの別々の実行のものであること（`Dbt.Usable`）である。
+
+述べていないこと: 成果物が、公式の CLI の、手を加えていない出力であること。dbt の作成の状態のものと増分の状態のものを、取り違えて渡していないこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告 -/
+theorem step_compile_results {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep, i.reading.report = some rep ∧
+      Adapter.FromUsable { operation := Cli.Operation.read.name, options := readOptions i.read.options, artifacts := i.read.artifacts } rep.reading := by
+  obtain ⟨f, _, _, hf, -⟩ := run_noted (step_done h)
+  exact ⟨_, hf.report, Adapter.delivered_usable hf.delivered hf.report⟩
 
 end Flowtract.Translate
