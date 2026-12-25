@@ -20,7 +20,7 @@ def Fn.variesBy (r : Rest) : Fn → Bool
 
 /-- 意味: ノードの、どの場合の文も含めた、問い合わせの一覧。 -/
 def Stage.queries : Stage → List Rel
-  | .table q _ | .view q _ | .cached q _ => [q]
+  | .result q _ | .view q _ | .cached q _ => [q]
   | .script s _ => s.map (·.2.rel)
   | .update u => (u.create ++ u.update ++ u.refresh.getD []).map (·.2.rel)
 
