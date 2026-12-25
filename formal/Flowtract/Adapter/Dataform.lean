@@ -1725,6 +1725,25 @@ theorem clause_text_unsupported (t : Json) (s : String)
   · exact hp s (by simp [h1]) (by simp [h2, h3])
   · exact hc s h1 (by simp [h2])
 
+/-- 題名: `additionalOptions` に、1 つの値として読めない文字列を持つ Dataform のテーブルは、対応範囲外の理由を持つ
+
+変数:
+* `t` — `tables` の要素
+* `o` — その `bigquery.additionalOptions` の値
+* `k` — オプションの名前。例: `friendly_name`
+* `s` — 書かれた文字列。例: `1) as select 2 --` -/
+theorem option_text_unsupported (t o : Json) (k s : String) (ho : (bigqueryOf t).get? "additionalOptions" = some o) (hk : (k, .str s) ∈ o.fields)
+    (hs : optionValue s = false) : (tableNode t).unsupported ≠ [] := by
+  refine table_nested_unsupported t fun hnil => ?_
+  have hp : optionProblems o ≠ [] := by
+    intro h
+    have := List.filterMap_eq_nil_iff.1 h _ hk
+    simp [Json.str?, hs] at this
+  unfold nestedUnsupported at hnil
+  have h1 := (List.append_eq_nil_iff.1 hnil).2
+  rw [ho] at h1
+  exact hp h1
+
 /-- 題名: 更新の文に書き入れる場所を終わらせうる文字列を持つ Dataform の増分テーブルは、対応範囲外の理由を持つ
 
 変数:

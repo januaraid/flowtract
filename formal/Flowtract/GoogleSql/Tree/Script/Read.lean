@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Tree.Read
-import Flowtract.Translate.OwnNames
+import Flowtract.GoogleSql.Analyzer.OwnNames
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Inline
 import Flowtract.GoogleSql.Tree.Script.Zoned
@@ -1140,16 +1140,6 @@ def expiryNotes (c : RawTable) : List String :=
 A premise about a statement names it by what it says, so that a reader finds it in the SQL. Every part is written, or it is counted as left out (`unsaid`): a long one,
 an expression, a value of a kind that `shownValue` does not know. `shortly` then names the place of the statement. -/
 
-/-- 意味: 1 行に書いた `s`。`n` 文字より長ければ、始めの `n` 文字と、全体の長さ。改行などの制御文字は、空白にする。`all` なら、`s` のまま。 -/
-def clipped (all : Bool) (n : Nat) (s : String) : String :=
-  if all then s else
-  let cs := s.toList.map fun c => if c.toNat < 32 then ' ' else c
-  if cs.length ≤ n then String.ofList cs else String.ofList (cs.take n) ++ "… (" ++ toString cs.length ++ " characters)"
-
-/-- 意味: `xs` を並べて書いたもの。6 つより多ければ、始めの 6 つと、残りの数。`all` なら、全部。 -/
-def briefly (all : Bool) (xs : List String) : String :=
-  if all || decide (xs.length ≤ 6) then ", ".intercalate xs else ", ".intercalate (xs.take 6) ++ " and " ++ toString (xs.length - 6) ++ " more"
-
 /-- 意味: 文が言うことのうち、式や型のように、書かないもの。書かないことが `shortly` に見えるように、`all` なら印を付ける。 -/
 def unsaid (all : Bool) : String := if all then "… (left out)" else "…"
 
@@ -1170,7 +1160,7 @@ mutual
 def shownValue (all : Bool) : Msg → Option String
   | .mk _ [] => some "NULL"
   | .mk _ [(n, [v])] => match v with
-    | .str s => if n == "string_value" then some ("\"" ++ clipped all 40 s ++ "\"") else none
+    | .str s => if n == "string_value" then some (shownString all s) else none
     | .int i => if n == "int64_value" then some (toString i) else none
     | .bool b => if n == "bool_value" then some (toString b) else none
     | .double b => if n == "double_value" then decimalText b else none
@@ -1195,12 +1185,6 @@ def keptText (all : Bool) (k : Kept) : String := ((hoursFromNow.literal? k.msg).
 def Kept.isNull (k : Kept) : Bool := match hoursFromNow.literal? k.msg with
   | some (.mk _ []) => true
   | _ => false
-
-/-- **Two statements never give one text because a part of them is left out.** `text true` is what the statement says and `text false` the short form of it.
-
-意味: 文が言うことの、短く書いたもの。何かを縮めたか省いたなら、そのことと、分かっていれば文の場所 `place` を添える。 -/
-def shortly (place : Option String) (text : Bool → String) : String :=
-  if text true = text false then text false else text false ++ shortenedAt place
 
 /-- 題名: 文が言うことを書いた文は、何も省いていないか、省いたことと、分かっている文の場所とを挙げている
 
@@ -1427,8 +1411,8 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
       notCovered "CREATE FUNCTION" (if g.name = name then "a second temporary function " ++ name ++ "; BigQuery refused the same name again when observed"
         else "the temporary functions " ++ g.name ++ " and " ++ name ++ "; BigQuery tells the two names apart, but the catalog of the SQL analyzer cannot hold both") "names that differ in more than letter case"
     -- the analyzer could not take the name into its catalog for the statements that follow
-    if Translate.ownNames.any (sameName · name) then
-      notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which a built-in function has; BigQuery refused such a name when observed") "a name that no built-in function has"
+    if Analyzer.ownNames.any (sameName · name) then
+      notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which the SQL analyzer has as a function of its own, so that it cannot take yours; BigQuery itself refuses the names of its own built-in functions") "a name that the analyzer does not have"
   -- A function read before may call the one that is replaced; its body was put together with the old one.
   if lasting && s.functions.any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
@@ -1757,15 +1741,11 @@ def Scope.setOptions (s : Scope) (place : Option String) (view : Bool) (name : S
 /-- 意味: 文の対象の種類（大文字）と名前。 -/
 def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUpper ++ " " ++ pathName g.2.2.1
 
-/-- 意味: GRANT が言うこと。与える役割と、与える相手。 -/
-def grantText (place : Option String) (g : RawGrant) : String := shortly place fun all =>
-  "GRANT " ++ briefly all (g.1.map (clipped all 120)) ++ " TO " ++ briefly all (g.2.2.2.map (keptText all))
-
 /-- **What a statement asks to confirm because it, or a part of it, is passed over.**
 
 意味: 文か、その一部を読み飛ばすことについての前提の文。文が言うこと（役割と相手、設定、列）と対象を挙げる。`s` は、文の前に見えるもの、`place` は、文の場所で、言うことの何かを縮めたか省いたときだけ書く（`shortly`）。読み飛ばすものが無い文では、空。 -/
 def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List String
-  | .access false g => [passedNote (grantText place g) (grantObject g) grantEffect]
+  | .access false g => grantNotes place g.1 (fun all => g.2.2.2.map (keptText all)) (grantObject g)
   | .alter view (path, actions, quiet) =>
     if actions.all (·.only?.isSome) || actions.any (·.only?.isSome) then optionNotes (quiet.getD false && !view && s.lacks (pathName path)) place (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) actions else []
   | .options path os quiet => optionNotes (quiet.getD false && !false && s.lacks (pathName path)) place "ALTER TABLE" (pathName path) [.options os]
@@ -1888,11 +1868,9 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .access false (roles, object, path, who) =>
     let what := "GRANT"
     let kind := (" ".intercalate object).map Char.toUpper
-    if !["TABLE", "VIEW", "EXTERNAL TABLE", "SCHEMA", "PROJECT"].contains kind then notCovered what kind "TABLE, VIEW, EXTERNAL TABLE, SCHEMA and PROJECT"
-    else if let some r := grantReason roles then notCovered what r (", ".intercalate plainRoles ++ ", and roles that the organisation or the project defines")
+    if let some r := grantRefusal kind roles then notCovered what r.1 r.2
     else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
-    else (s.passOver what (pathName path) ((RawStmt.access false (roles, object, path, who)).passedNotes s place) (["TABLE", "VIEW"].contains kind) false).map fun r =>
-      (r.1, { r.2 with notes := r.2.notes ++ rolesNotes roles })
+    else s.passOver what (pathName path) ((RawStmt.access false (roles, object, path, who)).passedNotes s place) (["TABLE", "VIEW"].contains kind) false
   | .alter view (path, actions, quiet) =>
     if actions.all (·.only?.isSome) then s.setOptions place view (pathName path) actions (quiet.getD false)
     else if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
@@ -2237,16 +2215,28 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
 def Scope.momentsAfter (s : Scope) (m : Msg) : Option (List NowKind) := s.within.map fun l => (l ++ nowKinds (inlined s.funs m)).eraseDups
 
+/-- The documentation of BigQuery says that a persistent function cannot refer to a temporary one, which ends with the job.
+
+意味: 残る関数を作る文 `m` を、本体が一時的な関数を呼ぶために断る理由。呼ばれる関数ごとに 1 つ。
+例: 同じスクリプトの `CREATE TEMP FUNCTION f` の後の、本体が `f(x)` の `CREATE OR REPLACE FUNCTION p.d.g`。 -/
+def Scope.shortLived (s : Scope) (m : Msg) : List ReadRefusal :=
+  if makesFunction m && tally (fun _ => false) (fun x => x.get? "create_scope" == some [.enum "CREATE_TEMP"]) m == 0 then
+    let called := (callsOf m).filterMap fun c => (calledName c).map (·.1)
+    (s.funs.filter fun f => (lastingParts? f.name).isNone && f.answered.any called.contains).map fun f =>
+      .value "script" "CREATE FUNCTION" ("a call of the temporary function " ++ f.name ++ " in the body of a function that stays, which BigQuery does not allow")
+        "a body that calls functions that stay"
+  else []
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
 既定が UTC であるという前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。式の一部を変数の値によって計算したり
-しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文では、走査の外だけを見る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
+しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文では、走査の外だけを見る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m) <| if it.exposed (inlined s.funs (unplaced m)) then
+  withReasons (tableReasons it.sql m ++ s.shortLived m) <| if it.exposed (inlined s.funs (unplaced m)) then
     refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
       "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
   else if hidesFlag m then
@@ -2352,7 +2342,7 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∀ c ∈ tablesOf m, TableNamed it.sql c := tables_ok (withReasons_ok.1 h).1
+    ∀ c ∈ tablesOf m, TableNamed it.sql c := tables_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
 
 /-- 題名: 読めた文の答えは、場所、書き方だけを表す印、既定値の項目を除き、関数の呼び出しを本体に、変数を読む式をテーブルを読む式に置き換え、既定のタイムゾーンを書き入れれば、読んだものから書き戻したものと一致する
 

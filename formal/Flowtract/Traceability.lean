@@ -988,13 +988,36 @@ def requirements : List Entry := [
             wants := "書いた処理が、書いた順のまま、どの実行で送られるものとして読み取られたかを確かめる" }
           technical := [
             .heading "Dataform",
-            "一つのノードの SQL は、すべて一つのジョブで送る。作成と全件更新では preOps と postOps、増分更新では incrementalPreOps と incrementalPostOps を、空白だけの文字列を除いて、書かれた順に置く。版が 1.4.8 以前の文書では、ツールが増分更新でも preOps と postOps を送るので、2 組の一覧が違う増分テーブルは断る。テーブルを作る文に書き込まれる partitionBy と clusterBy は、決まった形で読めなければ断る（clause_text_unsupported）。そこに書かれた列が、テーブルを作る文のどれかの結果に無ければ、変換（translate）が断る（step_layout）。増分更新の文に書き込まれる uniqueKey、where などは、そこで文を終わらせうる文字列なら断る（written_text_unsupported）。`OPTIONS` に書き込まれる値は、1 つの値として読めなければ断る。操作のノードは queries を書かれた順に並べたものである。",
+            "一つのノードの SQL は、すべて一つのジョブで送る。作成と全件更新では preOps と postOps、増分更新では incrementalPreOps と incrementalPostOps を、空白だけの文字列を除いて、書かれた順に置く。版が 1.4.8 以前の文書では、ツールが増分更新でも preOps と postOps を送るので、2 組の一覧が違う増分テーブルは断る。テーブルを作る文に書き込まれる partitionBy と clusterBy の列が、テーブルを作る文のどれかの結果に無ければ、変換（translate）が断る（step_layout）。設定の文字列がツールの文に書き込まれるときの決まりは、次の条件が述べる。操作のノードは queries を書かれた順に並べたものである。",
             .heading "dbt",
-            "フックは一つずつ別のジョブで、pre-hook、本体、post-hook の順に送る。`sql_header` は本体と同じジョブの先頭に置く。フックの中の `{{ this }}` とその部分（`this.schema` など）、`{{ ref(…) }}`、`{{ source(…) }}` は、テーブルの名前に置き換わる。`ref` と `source` が指せるのは、そのモデルが依存すると書かれたものだけである。ほかの Jinja を含むフック、同じ名前のマクロがあるプロジェクトでこれらの語を使うフック、文として終わっていない `sql_header`、書き込まれた場所を終わらせうる設定（述語、キー、`OPTIONS` の値、制約、権限を与える相手など）は、対応範囲外の理由になる。`transaction: false` のフックは、dbt が表・ビュー・増分更新のモデルでは実行しないので、送るものに入れず、警告で知らせる。"]
+            "フックは一つずつ別のジョブで、pre-hook、本体、post-hook の順に送る。`sql_header` は本体と同じジョブの先頭に置く。フックの中の `{{ this }}` とその部分（`this.schema` など）、`{{ ref(…) }}`、`{{ source(…) }}` は、テーブルの名前に置き換わる。`ref` と `source` が指せるのは、そのモデルが依存すると書かれたものだけである。ほかの Jinja を含むフック、同じ名前のマクロがあるプロジェクトでこれらの語を使うフック、文として終わっていない `sql_header` などは、対応範囲外の理由になる。`transaction: false` のフックは、dbt が表・ビュー・増分更新のモデルでは実行しないので、送るものに入れず、警告で知らせる。"]
           scope := "読み取りは、SQL の中身を解析しない。テーブルと増分更新のノードがクエリのほかに送る SQL は、変換（translate）が、文ごとに解析して変換する。意味を定めていない文があれば断る。操作の文も、同じように読む。操作だけについての決まりは、別の条件が述べる。前後に SQL を送る論理ビューは、行も列も変えない文だけを送るもののほかは断る。"
           trust := "フレームワークが、成果物に書かれたものをこの順で送ること。" },
-        statements := [``Flowtract.Adapter.Dataform.sends_written, ``Flowtract.GoogleSql.Lex.stands_alone, ``Flowtract.Adapter.Dataform.written_text_unsupported, ``Flowtract.Adapter.Dbt.written_text_unsupported, ``Flowtract.Adapter.Dbt.contract_text_unsupported,
-          ``Flowtract.Adapter.Dataform.clause_text_unsupported, ``Flowtract.Translate.step_layout, ``Flowtract.Adapter.Dbt.sends_written, ``Flowtract.Adapter.hookText_verbatim, ``Flowtract.Adapter.hookText_rendered, ``Flowtract.Adapter.Dbt.hook_names_dependency, ``Flowtract.Adapter.Dbt.unwritable_setting_unsupported] },
+        statements := [``Flowtract.Adapter.Dataform.sends_written, ``Flowtract.Translate.step_layout, ``Flowtract.Adapter.Dbt.sends_written, ``Flowtract.Adapter.hookText_verbatim, ``Flowtract.Adapter.hookText_rendered, ``Flowtract.Adapter.Dbt.hook_names_dependency, ``Flowtract.Adapter.Dbt.unwritable_setting_unsupported] },
+      { title := "ツールが自分の文にそのまま書き込む設定の文字列は、書き込まれた場所で一つの式、値、名前になっている。そうでなければ、そのノードは対応範囲外になる",
+        description := {
+          summary := "分割の式、更新の条件、キー、`OPTIONS` の値、契約の列の型と制約、権限を与える相手などは、プロジェクトに書かれた文字列のまま、ツールの作る文の途中に入る。その文字列が括弧や引用符を閉じて文を終わらせると、ツールは、Flowtract が読んだものと違うテーブルを作りうる。そうなりうる文字列は受け付けない。"
+          scene := some {
+            who := "既にあるプロジェクトを Flowtract で検証しようとしているデータ開発者"
+            situation := "有効期限や暗号鍵などの設定の値を、変数やマクロの結果から組み立てていて、値に何が入るかを一つずつは見ていない"
+            wants := "設定の値のせいで、検証したクエリと違うものが実行されることが無いと分かる。値がおかしければ、どの設定かを知る" }
+          technical := [
+            "場所を終わらせないとは、空でなく、`;` が無く、引用符、注釈、括弧が文字列の中で閉じていることである（Lex.standsAlone）。そのとき、文全体の部分（語、文字列、記号など）は、前の部分、文字列の部分、後の部分をこの順につないだものになる（stands_alone）。前後の文字が、文字列の端の部分とつながって一つの部分にならないことを仮定する。",
+            "モデルの文にも同じ文字列が入る場所（更新の条件、キーなど）では、これだけを求める。モデルの文に入れない場所（`OPTIONS`、契約、権限）では、一つの値、型、名前、参照先であることも求める。",
+            .heading "Dataform", "uniqueKey、where、updatePartitionFilter、incrementalPredicates、partitionBy、clusterBy、additionalOptions。where と updatePartitionFilter は、ツールが直後に書く改行と合わせて調べるので、末尾に注釈があってもよい。",
+            .heading "dbt", "unique_key、predicates、incremental_predicates、partitions、merge_update_columns、OPTIONS に書かれる 7 つの設定、強制される契約の列の名前と型と制約、grants の役割と相手。契約の名前と型は、ビューでも調べる。dbt が、確認の問い合わせに書くからである。"]
+          limits := [.list [
+            "次のものは、読み取りの定義が調べるが、この条件の命題は述べない。dbt の分割、クラスタリング、パーティションの有効期限、スナップショットの式、シードの設定、sql_header とフック、Dataform のパーティションの有効期限と絞り込みの必須化。",
+            "grants についての命題は、断る理由が無いときに役割と相手の文字列に含まれない文字を述べる。GRANT の文の部分については述べない。",
+            "正しく動く文字列でも、ツールの括弧を閉じて開き直すもの（`false) or (true` など）は断る。"]]
+          trust := [.list [
+            "ツールが、ここに挙げた設定を、調べた版のとおりの場所にそのまま書くこと。ほかの設定を、文にそのまま書かないこと。",
+            "dbt が、説明、ラベル、リソースタグを、自分で引用符と逆斜線を付けて書くこと。Dataform が、ラベルと説明を SQL に書かないこと。",
+            "公式の解析器が、文を、Lex.lex と同じ部分に分けること。"]] },
+        statements := [``Flowtract.GoogleSql.Lex.stands_alone, ``Flowtract.Adapter.accepted_texts_alone, ``Flowtract.Adapter.quoted_once,
+          ``Flowtract.Adapter.Dataform.written_text_unsupported, ``Flowtract.Adapter.Dataform.clause_text_unsupported, ``Flowtract.Adapter.Dataform.option_text_unsupported,
+          ``Flowtract.Adapter.Dbt.written_text_unsupported, ``Flowtract.Adapter.Dbt.option_unsupported, ``Flowtract.Adapter.Dbt.contract_text_unsupported,
+          ``Flowtract.Adapter.Dbt.constraint_unsupported, ``Flowtract.Adapter.Dbt.grants_plain, ``Flowtract.GoogleSql.Tree.grantRefusal_plain] },
       { title := "結果は変えないが、成果物の外の事実に依る設定があれば、そのノードの名前と確認する事実を、警告として挙げる",
         description := {
           summary := "分割、列の違いの扱い、ポリシータグなど、実行の成否や読める範囲が実際のテーブルや環境に依る設定は、それだけを理由に断らず、何を確かめればよいかを知らせる。"

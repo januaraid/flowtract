@@ -101,8 +101,15 @@ reading_names Flowtract.GoogleSql.Core.Stages.state_kept : "es" => "ノードの
 
 reading_noun psSightPermissions : "表の読み手に見える行と値を変える権限の一覧" := Tree.sightPermissions
 reading_noun psPlainRoles : "GRANT で与えてよい、BigQuery が定めた役割の一覧" := Tree.plainRoles
+reading_phrase psRoleChar (c : Char) : "文字{c}が、役割の名前に使ってよい文字かどうか" := Tree.roleChar c
+reading_phrase psIsRoleName (r : String) : "{r}が、役割の名前の形かどうか" := Tree.isRoleName r
+reading_phrase psRoleNameReason (r : String) : "{r}が役割の名前の形でないことを述べる理由（形が正しければ値なし）" := Tree.roleNameReason r
 reading_phrase psIsOwnRole (r : String) : "役割の名前{r}が、組織かプロジェクトが定義した役割のものかどうか" := Tree.isOwnRole r
-reading_phrase psGrantReason (rs : List String) : "役割{rs}を与える GRANT を断る理由（断らなければ値なし）" := Tree.grantReason rs
+reading_noun psGrantKinds : "GRANT の文書が挙げる、対象の種類の一覧" := Tree.grantKinds
+reading_noun psRoleTable : "GRANT で与えてよい、BigQuery が定めた役割と、それを与えられる対象の種類の一覧" := Tree.roleTable
+reading_phrase psGrantRefusal (k : String) (rs : List String) : "種類{k}の対象に役割{rs}を与えることを断る理由と、代わりに受け付けるもの（断らなければ値なし）" := Tree.grantRefusal k rs
+reading_phrase psShownString (a : Bool) (s : String) : "文字列{s}を引用符で囲んだもの（縮めずに書くか：{a}）" := Tree.shownString a s
+reading_phrase psGrantNotes (p : Option String) (rs : List String) (w : Bool → List String) (o : String) : "場所{p}で、対象{o}について、役割{rs}を{w}が書く相手に与えることについて、外部で確認する文の一覧" := Tree.grantNotes p rs w o
 reading_phrase psRolesNotes (rs : List String) : "{rs}のうち、組織かプロジェクトが定義した役割について、外部で確認する文の一覧" := Tree.rolesNotes rs
 reading_phrase psIsPassed (t : String) : "文についての前提の文{t}が、読み飛ばした文か、読まなかった部分についてのものかどうか" := Tree.isPassed t
 reading_phrase psPassing (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Option (Tree.Meaning × Tree.Command))) (r : Tree.State × Option Err) :
@@ -147,7 +154,6 @@ reading_phrase psOptionNotes (g : Bool) (p : Option String) (k n : String) (as :
 reading_phrase psShortenedAt (p : Option String) : "何かを省いたことと、文の場所{p}（分かっているとき）を書いた文" := Tree.shortenedAt p
 reading_phrase psLacks (s : Tree.Scope) (n : String) : "{s}のもとで、{n}が、消してあるか、前の実行のものかもしれない対象で、在るとは扱わないこと" := s.lacks n
 reading_phrase psGrantObject (g : Tree.RawGrant) : "{g}の対象の種類と名前" := Tree.grantObject g
-reading_phrase psGrantText (p : Option String) (g : Tree.RawGrant) : "場所{p}の{g}が言うこと（役割と、与える相手）" := Tree.grantText p g
 reading_phrase psPassedNotes (z : Tree.Scope) (p : Option String) (s : Tree.RawStmt) : "{z}のもとで、場所{p}の{s}か、その一部を読み飛ばすことについて、外部で確認する文の一覧" := s.passedNotes z p
 reading_phrase psSilentNotes (z : Tree.Scope) (p : Option String) (s : Tree.RawStmt) : "{z}のもとで、場所{p}の{s}が実行する文を何も残さないときに、それについて外部で確認する文の一覧" := s.silentNotes z p
 reading_phrase psToConfirm (t : String) : "記録{t}が、文ごとの前提として挙げるものかどうか" := Tree.toConfirm t

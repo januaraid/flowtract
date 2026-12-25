@@ -549,13 +549,13 @@ def namePieces (ps : List GoogleSql.Lex.Piece) : Bool :=
   !ps.isEmpty && ps.all fun p => p.kind == .word || p.kind == .name || p.is '.' || p.is '-'
 
 /-- 意味: 列かテーブルの名前だけの文字列であること。 -/
-def nameText (s : String) : Bool := namePieces (GoogleSql.Lex.lex s.toList)
+def nameText (s : String) : Bool := GoogleSql.Lex.standsAlone s && namePieces (GoogleSql.Lex.lex s.toList)
 
 /-- 意味: `REFERENCES` の後に書ける、テーブルの名前と、括弧の中の列の名前の並びであること。例: `` `p.d.t` (id) ``。 -/
 def referenceText (s : String) : Bool :=
   let ps := GoogleSql.Lex.lex s.toList
   let table := ((ps.takeWhile (!·.is '(')).reverse.dropWhile (·.kind == .blank)).reverse
-  match ((ps.dropWhile (!·.is '(')).filter (·.kind != .blank)).reverse with
+  GoogleSql.Lex.standsAlone s && match ((ps.dropWhile (!·.is '(')).filter (·.kind != .blank)).reverse with
   | last :: columns => namePieces table && last.is ')' && 1 < columns.length &&
       columns.dropLast.all fun p => p.kind == .word || p.kind == .name || p.is ','
   | [] => false
@@ -576,6 +576,30 @@ def typeText (s : String) : Bool :=
 
 #guard ["int64", " STRING (10) ", "numeric(10, 2)", "array<struct<a int64, `b` string>>"].all typeText &&
   !["", "int64)", "int64 as x", "int64, b int64", "int64) as a) ; delete from t where true; select * from (select cast(null as int64", "int64 -- x\n", "array<int64", "a.b"].any typeText
+/-- 題名: OPTIONS の値、型、名前、外部キーの参照先として受け付けた文字列は、どれも、書き入れる場所を終わらせない（`stands_alone` が当てはまる）
+
+変数:
+* `s` — 受け付けた文字列。例: `numeric(10, 2)` -/
+theorem accepted_texts_alone {s : String} (h : optionValue s = true ∨ typeText s = true ∨ nameText s = true ∨ referenceText s = true) :
+    GoogleSql.Lex.standsAlone s = true := by
+  rcases h with h | h | h | h
+  · unfold optionValue at h; exact (Bool.and_eq_true_iff.1 h).1
+  · unfold typeText at h; exact (Bool.and_eq_true_iff.1 h).1
+  · unfold nameText at h; exact (Bool.and_eq_true_iff.1 h).1
+  · unfold referenceText at h; exact (Bool.and_eq_true_iff.1 h).1
+
+/-- 題名: 引用符の間に書いてよいとした文字列は、前後の引用符と合わせて、ちょうど 1 つの文字列になる
+
+変数:
+* `q` — 引用符。例: `'`
+* `s` — 受け付けた文字列。例: 暗号鍵の名前 -/
+theorem quoted_once {q : Char} {s : String} (h : quotedOnce q s = true) :
+    ∃ p, GoogleSql.Lex.lex (q :: s.toList ++ [q]) = [p] ∧ p.kind = .text := by
+  unfold quotedOnce at h
+  split at h
+  · rename_i p hp; exact ⟨p, hp, by simpa using h⟩
+  · cases h
+
 #guard optionValue "\"a) -- b\"" && optionValue "[('k', '''v''')]" && optionValue "INTERVAL '0-0 0 4:0:0' YEAR TO SECOND"
 #guard !["", "1, x = 2", "1)", "1 -- a\n", "\"\"\"a\"b\"\"\") as select 2 as id union all --\""].any optionValue
 #guard quotedOnce '\'' "projects/p/keys/k" && !["a'b", "a\\", "x\ny", "', b='"].any (quotedOnce '\'')
