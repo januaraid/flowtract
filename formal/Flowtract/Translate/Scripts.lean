@@ -65,8 +65,9 @@ def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
   encodeRequest t.ds (parseId t.node t.path j) .parseScript (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings text)
 
+/-- 意味: 文 1 つの解析の要求。スクリプトがそれまでに作ったテーブルは、同じ名前の依存先のテーブルに代わる。 -/
 def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Script.Item) : M Request :=
-  match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) t.tables t.contracts it.sql with
+  match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) (t.tables.filter fun x => (s.table? x.table).isNone) t.contracts it.sql with
   | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze ((s.hiding it.hides).extend m)
   | .error l => stopAsk t.node l
 
