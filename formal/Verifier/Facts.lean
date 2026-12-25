@@ -85,7 +85,7 @@ def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List 
   let consts := named.filterMap fun n => do
     let digest ← Digest.closureDigest x [n]
     let shape ← Project.shapeOfConst l.env n
-    pure { name := n, digest, shape }
+    pure { name := n, digest, shape, moment := Project.namesMoment l.env n }
   let present (ns : List Name) := ns.filter l.env.contains
   let specDigest := SemanticsDigest.closureDigest Digest.hash Digest.limit x
     (SemanticsDigest.specRoots systemsConst (present s.statements) (present s.assumptions))

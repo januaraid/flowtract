@@ -40,7 +40,7 @@ inductive Fact where
 
 /-- Whether a statement can determine a table; others are not kept. -/
 def Fact.useful (e : Expr) : Bool :=
-  e.isAppOfArity ``Eq 3 || e.isAppOfArity ``Membership.mem 5 || e.isAppOfArity ``Flowtract.ReqDef.post 3
+  e.isAppOfArity ``Eq 3 || e.isAppOfArity ``Membership.mem 5 || e.isAppOfArity ``Flowtract.ReqDef.post 4
 
 /-- The target table of a requirement statement that is a constant: its columns are called by the
 names the statement states (`Vocabulary.targets`). -/
@@ -98,7 +98,7 @@ partial def tableOf (v : Vocabulary) (facts : List Fact) (e : Expr) : MetaM (Opt
           -- the content of a database computed from another one is of no declared table
           if ← anyDatabase facts db then
             if let some t ← textOf n then out := out.push (t, none)
-      if p.isAppOfArity ``Flowtract.ReqDef.post 3 && p.getArg! 2 == e then
+      if p.isAppOfArity ``Flowtract.ReqDef.post 4 && p.getArg! 3 == e then
         if let some t := targetTable v (p.getArg! 0) then out := out.push (t, none)
     | .elem .. => pure ()
   return oneOrigin out
