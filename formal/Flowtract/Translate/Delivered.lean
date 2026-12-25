@@ -880,11 +880,13 @@ theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨
 theorem Fit.wellTyped (h : d.Fit) (hc : d.ContractsOk all) : Stages.WellTyped (d.decls all) d.stages :=
   ⟨h.typed.names, h.typed.inputs, (sameData hc).stages [] _ ▸ h.typed.types, h.typed.columns⟩
 
-/-- The part `distinct` of the declarations being sound. -/
-theorem Fit.contracts_distinct (h : d.Fit) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := by
-  show ((d.contractsOf all).map (·.callee)).Nodup
+theorem contractsOf_nodup (d : Delivered) {all : List Core.Contract} (h : (d.contracts.map (·.callee)).Nodup) (hc : d.ContractsOk all) :
+    ((d.contractsOf all).map (·.callee)).Nodup := by
   unfold contractsOf
-  rw [(describes hc).1, d.goalContracts_callee]; exact h.distinct
+  rw [(describes hc).1, d.goalContracts_callee]; exact h
+
+/-- The part `distinct` of the declarations being sound. -/
+theorem Fit.contracts_distinct (h : d.Fit) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := d.contractsOf_nodup h.distinct hc
 
 end
 

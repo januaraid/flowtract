@@ -765,8 +765,11 @@ theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : L
     | exact refuses_map (refuses_queryStep _ _ _ _ _ _ _ _)
     | exact refuses_map (refuses_scriptStep _ _ _ _ _ _ _ _ _)
 
+theorem refuses_separated (cs : List ContractDecl) (d : Delivered) : Refuses k (separated cs d) := by
+  unfold separated; dsimp only; refuses
+
 theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : Refuses i.responses.length (finished sha i f p) := by
-  unfold finished; dsimp only; refuses
+  unfold finished; dsimp only; refuses; exact refuses_separated _ _; refuses
 
 end
 

@@ -71,11 +71,11 @@ def single (rs : List NodeReads) : Bool :=
 /-- **The readings of the input `t`, with their names.**
 
 意味: 入力 `t` の読み取りの、名前と場所。 -/
-def readings (t : String) (rs : List NodeReads) : List (String × ReadPlace) :=
+def namedReadings (t : String) (rs : List NodeReads) : List (String × ReadPlace) :=
   (rs.flatMap (·.labelled)).map fun x => (if single rs then t else t ++ "@" ++ x.1, x.2)
 
 /-- 意味: 入力 `t` の読み取りの名前。同じ名前は 1 度だけ。 -/
-def readNames (t : String) (rs : List NodeReads) : List String := ((readings t rs).map (·.1)).eraseDups
+def readNames (t : String) (rs : List NodeReads) : List String := ((namedReadings t rs).map (·.1)).eraseDups
 
 /-- 意味: 1 つの実行に現れる 2 つの読み取りが、同じ名前を持たないこと。
 
@@ -141,8 +141,8 @@ name, the name of none; then the plain name says nothing that does not hold of e
 * `rs` — それを読むノード。例: `mart.sales`
 * `r` — 後から加えた、それを読むノード。例: `mart.customers`
 * `x` — 加える前の読み取りの、名前と場所 -/
-theorem later_reader {t : String} {rs : List NodeReads} {r : NodeReads} (hr : r.reads = true) {x : String × ReadPlace} (hx : x ∈ readings t rs) :
-    x ∈ readings t (rs ++ [r]) ∨ (x.1 = t ∧ t ∉ readNames t (rs ++ [r])) := by
+theorem later_reader {t : String} {rs : List NodeReads} {r : NodeReads} (hr : r.reads = true) {x : String × ReadPlace} (hx : x ∈ namedReadings t rs) :
+    x ∈ namedReadings t (rs ++ [r]) ∨ (x.1 = t ∧ t ∉ readNames t (rs ++ [r])) := by
   obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
   have hn : single (rs ++ [r]) = false := by
     cases hs : single (rs ++ [r]) with
@@ -175,7 +175,7 @@ def readPlaceText (rs : List NodeReads) (p : ReadPlace) : String :=
 
 /-- 意味: 入力 `t` の、読み取りの名前と、それが指す文。 -/
 def inputNames (t : String) (rs : List NodeReads) : InputNames :=
-  ⟨t, readNames t rs, (readings t rs).map fun x => (x.1, readPlaceText rs x.2)⟩
+  ⟨t, readNames t rs, (namedReadings t rs).map fun x => (x.1, readPlaceText rs x.2)⟩
 
 /-- 題名: どの読み取りの名前にも、それが指す文が添えられる
 

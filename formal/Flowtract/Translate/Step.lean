@@ -1575,6 +1575,9 @@ goals are about one database, in which every such reading has a name of its own 
 def Delivered.treeDecls (d : Delivered) (cs : List ContractDecl) : GoogleSql.Tree.Decls :=
   { Translate.treeDecls d.inputs cs with contracts := d.contracts.map (·.contract) }
 
+/-- 意味: 渡された変換の、読み取りの名前。 -/
+def Delivered.readers (d : Delivered) : GoogleSql.Tree.Readers := (readers? (d.inputs.map (·.table)) d.trees d.target).getD []
+
 /-- 意味: 証明目標に置くノード。`rs` の名前で書き直したパイプラインと、その変換 `L` から作る。ビューの写しは、もとのビューの記録を持つ。 -/
 def Delivered.goalNodes (d : Delivered) (rs : GoogleSql.Tree.Readers) (L : List GoogleSql.Tree.Converted) : List CoreNode :=
   List.zipWith (fun (x : CoreNode × String × GoogleSql.Tree.Stage) (c : GoogleSql.Tree.Converted) =>
@@ -1595,16 +1598,16 @@ def readingsUnclear : String :=
 意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
 def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
   let names := d.inputs.map (·.table)
-  match readers? names d.trees with
+  match readers? names d.trees d.target with
   | none => stopUnsupported d.target "SQL" readingsUnclear
   | some rs =>
-    if rs.added.isEmpty then .ok { d with readings := namesOf names d.trees }
+    if rs.added.isEmpty then .ok { d with readings := namesOf names d.trees d.target }
     else
       match (d.trees.split rs).conv (({ d with inputs := d.goalInputs rs } : Delivered).treeDecls cs) d.target with
       | .error r => stopReasons d.target r
       | .ok L =>
-        let d' := { d with readings := namesOf names d.trees, apart := some (d.goalNodes rs L, d.goalInputs rs) }
-        if d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup then .ok d'
+        let d' := { d with readings := namesOf names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs) }
+        if d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup ∧ d'.goal.states = d.states ∧ ∀ a ∈ rs.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) then .ok d'
         else stopFailed "the pipeline with the names of the readings does not pass its own checks"
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/

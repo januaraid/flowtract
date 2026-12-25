@@ -514,7 +514,387 @@ theorem Good.every_history {α : Type} (H : String → String → α) (d : Strin
     rintro ⟨x, h1, h2, h3⟩
     exact hy _ h1 _ h2 h3
 
+omit hg p in
+theorem nameIn_none (h : rs.added = []) (p : String → Branch) (n : String) : es.nameIn rs p n = id := by
+  funext m
+  unfold Stages.nameIn Stages.readerIn
+  cases hf : (es.find? fun e => (e.2.nodes e.1 (p e.1)).any fun x => x.name == n && !x.isView).bind fun e => rs.of e.1 (e.2.branch (p e.1)) n with
+  | none => rfl
+  | some r =>
+    obtain ⟨e, -, h1⟩ := Option.bind_eq_some_iff.1 hf
+    have : r.names = [] := List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+      have := added_of (List.mem_of_find?_eq_some h1) hx; rw [h] at this; cases this
+    simp [Reader.name, this]
+
+omit hg p in
+theorem copies_none (h : rs.added = []) (k : String) (s : Stmt) : rs.copies k s = [] := by
+  have : rs.filterMap (·.names.lookup k) = [] := List.filterMap_eq_nil_iff.2 fun r hr => by
+    cases hl : r.names.lookup k with
+    | none => rfl
+    | some x => have := added_of hr (lookup_mem hl); rw [h] at this; cases this
+  unfold Readers.copies; rw [this]; rfl
+
+omit hg in
+/-- Without a new name nothing is written anew. -/
+theorem splitBy_none (h : rs.added = []) : ∀ ns : List Node, splitBy (es.nameIn rs p) rs.copies ns = ns
+  | [] => rfl
+  | ⟨n, true, s⟩ :: ns => by rw [splitBy, copies_none h, splitBy_none h ns]; rfl
+  | ⟨n, false, s⟩ :: ns => by rw [splitBy, nameIn_none h, stmt_rename_id, splitBy_none h ns]
+
+omit hg p in
+/-- The names of the readings leave the tables with a state as they are. -/
+theorem split_final (es : Stages) (rs : Readers) (n : String) : (es.split rs).final n = es.final n := by
+  have one : ∀ (k : String) (st : Stage), (Stages.stateNames (st.split rs k)) = Stages.stateNames [(k, st)] := by
+    intro k st
+    have copies : ∀ vs : List (String × Stmt), Stages.stateNames (vs.map fun v => (v.1, Stage.single true v.2)) = [] := by
+      intro vs; induction vs with
+      | nil => rfl
+      | cons v vs ih => exact ih
+    cases st with
+    | single v s => cases v with
+      | true => exact copies _
+      | false => rfl
+    | cached s => exact copies _
+    | script => rfl
+    | update => rfl
+  have : (es.split rs).stateNames = es.stateNames := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      have h1 : Stages.stateNames (Stages.split rs (e :: es)) = Stages.stateNames (e.2.split rs e.1) ++ Stages.stateNames (Stages.split rs es) := by
+        unfold Stages.stateNames Stages.split; simp only [List.flatMap_cons, List.filter_append, List.map_append]
+      have h2 : Stages.stateNames (e :: es) = Stages.stateNames [e] ++ Stages.stateNames es := by
+        unfold Stages.stateNames; rw [show e :: es = [e] ++ es from rfl, List.filter_append, List.map_append]
+      rw [h1, h2, one, ih]
+  unfold Stages.final; rw [this]
+
+/-- A new name of a reading in a case is the name of the input it is a reading of. -/
+theorem Good.reading_of {n m y t : String} (hn : es.runs p n) (hm : es.readsIn rs p n m = true) (h : es.nameIn rs p n m = y) (ht : (t, y) ∈ rs.added) : m = t := by
+  obtain ⟨r, hr, h1, -⟩ := hg.runs p hn
+  rw [nameIn_of h1] at h
+  rcases name_cases r m with ⟨-, a⟩ | a
+  · exact absurd (h.symm.trans a) ((hg.reader r hr).2.2.2.2 m ((readsIn_of h1).1 hm) _ ht)
+  · exact hg.one _ (added_of hr a) _ ht h
+
+/-- A name that is no new one is read as the input of this name. -/
+theorem Good.reading_plain {n m y : String} (hn : es.runs p n) (h : es.nameIn rs p n m = y) (hy : ∀ x ∈ rs.added, x.2 ≠ y) : m = y := by
+  obtain ⟨r, hr, h1, -⟩ := hg.runs p hn
+  rw [nameIn_of h1] at h
+  rcases name_cases r m with ⟨-, a⟩ | a
+  · exact a.symm.trans h
+  · exact absurd h (hy _ (added_of hr a))
+
 end
 end Readers
+
+/-! ## The reader of the target
+
+A target that is a view is evaluated by whoever reads it after the run, on the inputs this reader finds. So the reader counts as one more
+statement. It reads the inputs under their plain names. -/
+
+/-- 意味: 対象を読む文の名前。パイプラインの、どの名前でもない。 -/
+def readerName : String := "@reader"
+
+/-- 意味: 対象がビューなら、その問い合わせ。対象は、最後のノードである。 -/
+def Stages.viewed? (es : Stages) (target : String) : Option Stmt := match es.getLast? with
+  | some (n, st) => if n = target then st.query? else none
+  | none => none
+
+/-- 意味: 対象がビューなら、パイプラインの後に、対象を読む文を加えたもの。 -/
+def Stages.withReader (es : Stages) (target : String) : Stages := match es.viewed? target with
+  | some s => es ++ [(readerName, .single false s.read)]
+  | none => es
+
+/-- 意味: 対象の内容が、読み取りの名前で変わらないこと。対象が文の作るテーブルであるか、対象を読む文が、すべてをもとの名前で読み、対象の写しが無い。 -/
+def Stages.settled (es : Stages) (rs : Readers) (target : String) : Bool := match es.viewed? target with
+  | some s => s.scan.only (· != target) && target != Core.workName && target != readerName && rs.all (fun r => (r.names.lookup target).isNone) &&
+      (rs.of readerName 0 readerName).any (·.names.isEmpty) && es.final target == target
+  | none => es.tabNames.contains (es.final target) && !es.names.contains readerName
+
+/-- 意味: 文の名前 `k` の、もとのパイプラインでの読み手。対象を読む文なら、対象の名前。 -/
+def finder (target k : String) : String := if k = readerName then target else k
+
+section
+variable {T T1 : String → Tables} {M M1 : String → Meaning} {n w : String} {s : Stmt}
+
+theorem Split.endsAt_nil {its : List (String × Item)} {target r} : Split.EndsAt T M target its [] r ↔ Content (T target) (M target) its target r := by
+  constructor
+  · rintro (⟨out, h, hc⟩ | ⟨e, rfl, h⟩) <;> cases h
+    exact hc
+  · exact fun h => .inl ⟨_, .nil, h⟩
+
+theorem Split.endsAt_last (h1 : T1 w = T n) (h2 : M1 w = M n) (hT : ∀ k, k ≠ w → T1 k = T k ∧ M1 k = M k) (hs : s.scan.only (· != n) = true) (hw : Core.workName ≠ n) :
+    ∀ {pre : List Node}, (∀ x ∈ pre, x.isView = false → x.name ≠ w) → ∀ {its : List (String × Item)} {r},
+      Split.EndsAt T M n its (pre ++ [⟨n, true, s⟩]) r ↔ Split.EndsAt T1 M1 w its (pre ++ [⟨n, true, s⟩, ⟨w, false, s.read⟩]) r
+  | [], _, its, r => by
+    have hv : ∀ res, Written (T1 w) (M1 w) ((n, .view s) :: its) s.read res ↔ Written (T n) (M n) its s.read res := by
+      intro res
+      unfold Written; rw [h1, h2]
+      refine exists_congr fun a => and_congr_left fun _ => ?_
+      have := Stmt.ev_rename (M := M n) (τ := id) (σ := id) (p := (· != n)) (s := s.read) (res := a) (T := seen (T n) (M n) ((n, .view s) :: its)) (T' := seen (T n) (M n) its)
+        ⟨fun m hm r => Split.seen_ne (by simpa using hm), by simpa using hw, rfl⟩ (fun _ _ => rfl) hs
+      rwa [Readers.stmt_rename_id] at this
+    rw [List.nil_append, List.nil_append, Split.endsAt_view, Split.endsAt_nil, Split.endsAt_view, Split.endsAt_table]
+    have hc : ∀ {rows : List (List Value)}, Split.EndsAt T1 M1 w ((w, .table rows) :: (n, .view s) :: its) [] r ↔ r = .ok rows := by
+      intro rows; rw [Split.endsAt_nil]; unfold Content; simp only [↓reduceIte]
+    conv => lhs; unfold Content
+    simp only [↓reduceIte, hc, hv]
+    constructor
+    · intro h
+      cases r with
+      | ok rows => exact .inl ⟨rows, h, rfl⟩
+      | error e => exact .inr ⟨e, rfl, h⟩
+    · rintro (⟨rows, h, rfl⟩ | ⟨e, rfl, h⟩) <;> exact h
+  | ⟨k, true, q⟩ :: pre, hp, its, r => by
+    rw [List.cons_append, List.cons_append, Split.endsAt_view, Split.endsAt_view]
+    exact Split.endsAt_last h1 h2 hT hs hw fun x hx => hp x (.tail _ hx)
+  | ⟨k, false, q⟩ :: pre, hp, its, r => by
+    obtain ⟨e1, e2⟩ := hT k (hp _ (.head _) rfl)
+    rw [List.cons_append, List.cons_append, Split.endsAt_table, Split.endsAt_table, e1, e2]
+    exact or_congr (exists_congr fun rows => and_congr_right fun _ => Split.endsAt_last h1 h2 hT hs hw fun x hx => hp x (.tail _ hx)) Iff.rfl
+
+end
+
+section
+variable {rs : Readers} {es : Stages}
+
+theorem Stage.split_none (h : rs.added = []) (n : String) (st : Stage) : st.split rs n = [(n, st)] ∨ ∃ s, st = .cached s := by
+  have hn : ∀ b k, rs.nameOf n b k = id := by
+    intro b k; funext m; unfold Readers.nameOf
+    cases hf : rs.of n b k with
+    | none => rfl
+    | some r =>
+      have : r.names = [] := List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+        have := Readers.added_of (List.mem_of_find?_eq_some hf) hx; rw [h] at this; cases this
+      simp [Reader.name, this]
+  have hr : ∀ b ns, renameNodes rs n b ns = ns := by
+    intro b ns; unfold renameNodes
+    refine (List.map_congr_left fun x _ => ?_).trans (List.map_id _)
+    rw [hn, Readers.stmt_rename_id]; rfl
+  cases st with
+  | single v s => cases v with
+    | true => exact .inl (by simp only [Stage.split, Readers.copies_none h, List.map_nil])
+    | false => exact .inl (by simp only [Stage.split, hn, Readers.stmt_rename_id])
+  | cached s => exact .inr ⟨s, rfl⟩
+  | script s o => exact .inl (by simp only [Stage.split, hr])
+  | update c u r => exact .inl (by cases r <;> simp only [Stage.split, hr, Option.map_none, Option.map_some])
+
+/-- Where no reading has a new name, nothing changes in any case. -/
+theorem split_nodes_none (h : rs.added = []) (p : String → Branch) : (es.split rs).nodes p = es.nodes p := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    have e1 : Stages.nodes (Stages.split rs (e :: es)) p = Stages.nodes (e.2.split rs e.1) p ++ Stages.nodes (Stages.split rs es) p := by
+      unfold Stages.nodes Stages.split; rw [List.flatMap_cons, List.flatMap_append]
+    have e2 : Stages.nodes (e :: es) p = e.2.nodes e.1 (p e.1) ++ Stages.nodes es p := rfl
+    rw [e1, e2, ih]
+    refine congrArg (· ++ _) ?_
+    rcases Stage.split_none h e.1 e.2 with h1 | ⟨s, h1⟩
+    · rw [h1]; exact List.append_nil _
+    · have : rs.nameOf e.1 0 (refreshOf e.1) = id := by
+        funext m; unfold Readers.nameOf
+        cases hf : rs.of e.1 0 (refreshOf e.1) with
+        | none => rfl
+        | some r =>
+          have : r.names = [] := List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+            have := Readers.added_of (List.mem_of_find?_eq_some hf) hx; rw [h] at this; cases this
+          simp [Reader.name, this]
+      rw [h1]; simp only [Stage.split, Readers.copies_none h, this, Readers.stmt_rename_id]; rfl
+
+/-- 題名: 読み取りごとに名前を分けたパイプラインは、どの場合にも、入力が文ごとに変わってよいもとのパイプラインと、同じ結果を対象に許す
+
+対象がビューなら、それを読む文も、入力を読む文の 1 つに数える。
+
+変数:
+* `T` — 文ごとに、その文の見つける入力の内容。対象がビューなら、`T target` は、対象を読む文の見つける内容
+* `T'` — 書き直したパイプラインのデータベース。`hT`: どの読み取りの名前にも、その文の見つける内容を持つ -/
+theorem Readers.Good.result_same {outside : String → Bool} {target : String} (hg : rs.Good outside (es.withReader target)) (hs : es.settled rs target = true) (p : String → Branch)
+    {T : String → Tables} {T' : Tables} {M : String → Meaning}
+    (hT : ∀ k, (es.withReader target).runs p k → ∀ m, (es.withReader target).readsIn rs p k m = true → ∀ r, T (finder target k) m r ↔ T' ((es.withReader target).nameIn rs p k m) r) (r) :
+    Pipeline.EvAt T M (es.nodes p) (es.final target) r ↔ Pipeline.Ev T' M ((es.split rs).nodes p) (es.final target) r := by
+  unfold Stages.settled at hs
+  cases hv : es.viewed? target with
+  | none =>
+    rw [hv] at hs
+    have he : es.withReader target = es := by unfold Stages.withReader; rw [hv]
+    rw [he] at hg hT
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_true_eq, decide_eq_false_iff_not] at hs
+    refine hg.split_same p (fun k hk m hm r => ?_) hs.1 r
+    have : k ≠ readerName := by
+      rintro rfl
+      obtain ⟨x, hx, -, e⟩ := hk
+      obtain ⟨y, hy, hx⟩ := List.mem_flatMap.1 hx
+      exact hs.2 (List.mem_flatMap.2 ⟨y, hy, e ▸ Stage.nodes_names hx⟩)
+    have h := hT k hk m hm r
+    rwa [finder, ite_eq_right this] at h
+  | some s =>
+    rw [hv] at hs
+    have he : es.withReader target = es ++ [(readerName, .single false s.read)] := by unfold Stages.withReader; rw [hv]
+    rw [he] at hg hT
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true, Option.isNone_iff_eq_none, Option.any_eq_true, List.isEmpty_iff, beq_iff_eq] at hs
+    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, w, h5, h6⟩, h7⟩ := hs
+    rw [h7]
+    -- the target is the last node
+    obtain ⟨pre, st, hes, hq⟩ : ∃ pre st, es = pre ++ [(target, st)] ∧ st.query? = some s := by
+      unfold Stages.viewed? at hv
+      cases hl : es.getLast? with
+      | none => rw [hl] at hv; cases hv
+      | some e =>
+        obtain ⟨n, st⟩ := e
+        rw [hl] at hv; dsimp only at hv
+        split at hv
+        · rename_i e; subst e
+          obtain ⟨pre, h⟩ := List.getLast?_eq_some_iff.1 hl
+          exact ⟨pre, st, h, hv⟩
+        · cases hv
+    have cp : rs.copies target s = [] := by
+      have : rs.filterMap (·.names.lookup target) = [] := List.filterMap_eq_nil_iff.2 h4
+      unfold Readers.copies; rw [this]; rfl
+    obtain ⟨ns, e1⟩ : ∃ ns, es.nodes p = ns ++ [⟨target, true, s⟩] := by
+      rw [hes]; unfold Stages.nodes; rw [List.flatMap_append]
+      cases st with
+      | single v q => cases v with
+        | true => cases hq; exact ⟨_, rfl⟩
+        | false => cases hq
+      | cached q => cases hq; exact ⟨pre.flatMap (fun x => x.2.nodes x.1 (p x.1)) ++ [⟨refreshOf target, false, s.saved⟩], by simp [Stage.nodes]⟩
+      | script => cases hq
+      | update => cases hq
+    obtain ⟨ms, e2⟩ : ∃ ms, (es.split rs).nodes p = ms ++ [⟨target, true, s⟩] := by
+      rw [hes]; unfold Stages.nodes Stages.split; rw [List.flatMap_append, List.flatMap_append]
+      cases st with
+      | single v q => cases v with
+        | true => cases hq; exact ⟨(pre.flatMap fun x => x.2.split rs x.1).flatMap fun x => x.2.nodes x.1 (p x.1), by simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, Stage.split, cp, List.map_nil, Stage.nodes]⟩
+        | false => cases hq
+      | cached q =>
+        cases hq
+        exact ⟨(pre.flatMap fun x => x.2.split rs x.1).flatMap (fun x => x.2.nodes x.1 (p x.1)) ++ [⟨refreshOf target, false, s.saved.rename (rs.nameOf target 0 (refreshOf target))⟩],
+          by simp [Stage.split, cp, Stage.nodes]⟩
+      | script => cases hq
+      | update => cases hq
+    have e3 : Stages.nodes (es ++ [(readerName, .single false s.read)]) p = ns ++ [⟨target, true, s⟩, ⟨readerName, false, s.read⟩] := by
+      have : Stages.nodes (es ++ [(readerName, .single false s.read)]) p = es.nodes p ++ [⟨readerName, false, s.read⟩] := by
+        unfold Stages.nodes; rw [List.flatMap_append]; rfl
+      rw [this, e1, List.append_assoc]; rfl
+    have e4 : Stages.nodes (Stages.split rs (es ++ [(readerName, .single false s.read)])) p = ms ++ [⟨target, true, s⟩, ⟨readerName, false, s.read⟩] := by
+      have hn : rs.nameOf readerName 0 readerName = id := by
+        funext m; unfold Readers.nameOf; rw [show rs.of readerName 0 readerName = some w from h5]; simp [Reader.name, h6]
+      have : Stages.nodes (Stages.split rs (es ++ [(readerName, .single false s.read)])) p = (es.split rs).nodes p ++ [⟨readerName, false, s.read⟩] := by
+        unfold Stages.nodes Stages.split; rw [List.flatMap_append, List.flatMap_append]
+        simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, Stage.split, hn, Readers.stmt_rename_id, Stage.nodes]
+      rw [this, e2, List.append_assoc]; rfl
+    have hnd : (Stages.names (es ++ [(readerName, .single false s.read)])).Nodup := hg.nodup
+    have hfresh : readerName ∉ es.names := by
+      unfold Stages.names at hnd; rw [List.flatMap_append] at hnd
+      exact fun h => (List.nodup_append.1 hnd).2.2 _ h readerName (by simp [Stage.names, Stage.made]) rfl
+    have hns : ∀ x ∈ ns, x.isView = false → x.name ≠ readerName := by
+      intro x hx _ e
+      have : x ∈ es.nodes p := e1 ▸ List.mem_append_left _ hx
+      obtain ⟨y, hy, hx⟩ := List.mem_flatMap.1 this
+      exact hfresh (List.mem_flatMap.2 ⟨y, hy, e ▸ Stage.nodes_names hx⟩)
+    have hsplit := hg.split_nodes p
+    rw [e3, e4] at hsplit
+    have hms : ∀ x ∈ ms, x.isView = false → x.name ≠ readerName := by
+      intro x hx hv
+      have hcut : ms = splitBy (Stages.nameIn (es ++ [(readerName, .single false s.read)]) rs p) rs.copies ns := by
+        rw [splitBy_append] at hsplit
+        simp only [splitBy, cp, List.map_nil, List.nil_append] at hsplit
+        exact List.append_inj_left' hsplit rfl
+      rw [hcut] at hx
+      clear hcut hsplit e1 e2 e3 e4
+      induction ns with
+      | nil => cases hx
+      | cons y ns ih =>
+        obtain ⟨k, v, q⟩ := y
+        cases v with
+        | true =>
+          simp only [splitBy, List.mem_cons, List.mem_append, List.mem_map] at hx
+          rcases hx with rfl | ⟨v, -, rfl⟩ | hx
+          · cases hv
+          · cases hv
+          · exact ih (fun z hz => hns z (.tail _ hz)) hx
+        | false =>
+          simp only [splitBy, List.mem_cons] at hx
+          rcases hx with rfl | hx
+          · exact hns ⟨k, false, q⟩ (.head _) rfl
+          · exact ih (fun z hz => hns z (.tail _ hz)) hx
+    have a1 : ∀ k, k ≠ readerName → T (finder target k) = T k ∧ M (finder target k) = M k := fun k hk => by rw [finder, ite_eq_right hk]; exact ⟨rfl, rfl⟩
+    have a2 : finder target readerName = target := by unfold finder; exact ite_eq_left rfl
+    have left := Split.endsAt_last (T := T) (M := M) (T1 := fun k => T (finder target k)) (M1 := fun k => M (finder target k)) (n := target) (w := readerName) (s := s)
+      (congrArg T a2) (congrArg M a2) a1 h1 (fun e => h2 e.symm) hns (its := []) (r := r)
+    have right := Split.endsAt_last (T := fun _ => T') (M := M) (T1 := fun _ => T') (M1 := fun k => M (finder target k)) (n := target) (w := readerName) (s := s)
+      rfl (congrArg M a2) (fun k hk => ⟨rfl, (a1 k hk).2⟩) h1 (fun e => h2 e.symm) hms (its := []) (r := r)
+    have mid := hg.split_same p (T := fun k => T (finder target k)) (T' := T') (M := fun k => M (finder target k)) hT (target := readerName) (List.mem_filter.2
+      ⟨List.mem_flatMap.2 ⟨_, List.mem_append_right _ (.head _), by simp [Stage.names, Stage.made]⟩, by
+        have : readerName ∉ Stages.viewNames (es ++ [(readerName, .single false s.read)]) := by
+          intro h
+          obtain ⟨e, h, e'⟩ := List.mem_map.1 h
+          obtain ⟨h, hq⟩ := List.mem_filter.1 h
+          rcases List.mem_append.1 h with h | h
+          · refine hfresh (List.mem_flatMap.2 ⟨e, h, ?_⟩)
+            obtain ⟨n, st⟩ := e
+            cases st <;> simp_all [Stage.names, Stage.made, Stage.query?]
+          · rw [List.mem_singleton.1 h] at hq; cases hq
+        simp [this]⟩) r
+    have const : ∀ {N : String → Meaning} {ns : List Node} {n : String}, Pipeline.Ev T' N ns n r ↔ Split.EndsAt (fun _ => T') N n [] ns r := by
+      intro N ns n
+      rw [Split.ends_iff]; unfold Split.Ends Split.EndsAt
+      simp only [Nodes.evAt_const]
+    rw [Split.endsAt_iff, e1, left, ← e3, ← Split.endsAt_iff, mid, e4, const, ← right, ← e2, ← const]
+
+/-- One database is always a history of the inputs: every statement finds what its readings have there. -/
+theorem Readers.Good.back {outside : String → Bool} {target : String} (hg : rs.Good outside (es.withReader target)) (hs : es.settled rs target = true) (p : String → Branch)
+    {α : Type} (F : String → α) :
+    ∃ H : String → String → α, ∀ k m, (es.withReader target).runs p k → H (finder target k) m = F ((es.withReader target).nameIn rs p k m) := by
+  unfold Stages.settled at hs
+  cases hv : es.viewed? target with
+  | none =>
+    rw [hv] at hs
+    have he : es.withReader target = es := by unfold Stages.withReader; rw [hv]
+    rw [he] at hg ⊢
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at hs
+    refine ⟨fun k m => F (es.nameIn rs p k m), fun k m hk => ?_⟩
+    have : k ≠ readerName := by
+      rintro rfl
+      obtain ⟨x, hx, -, e⟩ := hk
+      obtain ⟨y, hy, hx⟩ := List.mem_flatMap.1 hx
+      exact hs.2 (List.mem_flatMap.2 ⟨y, hy, e ▸ Stage.nodes_names hx⟩)
+    rw [finder, ite_eq_right this]
+  | some s =>
+    rw [hv] at hs
+    have he : es.withReader target = es ++ [(readerName, Stage.single false s.read)] := by unfold Stages.withReader; rw [hv]
+    rw [he] at hg ⊢
+    simp only [Bool.and_eq_true, Option.any_eq_true, List.isEmpty_iff] at hs
+    obtain ⟨⟨-, w, h5, h6⟩, -⟩ := hs
+    refine ⟨fun k m => if k = target then F m else F ((es ++ [(readerName, Stage.single false s.read)]).nameIn rs p k m), fun k m hk => ?_⟩
+    by_cases h : k = readerName
+    · subst h
+      have hl : (readerName, Stage.single false s.read) ∈ es ++ [(readerName, Stage.single false s.read)] := List.mem_append_right _ (.head _)
+      have := hg.readerIn p hl (x := ⟨readerName, false, s.read⟩) (.head _) rfl
+      have e : (es ++ [(readerName, Stage.single false s.read)]).nameIn rs p readerName m = m := by
+        unfold Stages.nameIn; rw [this, show rs.of readerName (Stage.branch (p readerName) (.single false s.read)) readerName = some w from h5]; simp [Reader.name, h6]
+      rw [e]; dsimp only [finder]; simp only [↓reduceIte]
+    · have hne : k ≠ target := by
+        rintro rfl
+        obtain ⟨x, hx, hv', rfl⟩ := hk
+        obtain ⟨e, hee, hx⟩ := List.mem_flatMap.1 hx
+        obtain ⟨ns, hb, hn⟩ := Stage.nodes_branch hx hv'
+        have ht := (hg.statement e hee _ hb x hn).2.1
+        have : x.name ∈ (es ++ [(readerName, Stage.single false s.read)]).viewNames := by
+          unfold Stages.viewed? at hv
+          cases hl : es.getLast? with
+          | none => rw [hl] at hv; cases hv
+          | some e =>
+            obtain ⟨n, st⟩ := e
+            rw [hl] at hv; dsimp only at hv
+            split at hv
+            · rename_i e; subst e
+              exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨List.mem_append_left _ (List.mem_of_getLast? hl), by dsimp only; rw [hv]; rfl⟩, rfl⟩
+            · cases hv
+        have h2 := (List.mem_filter.1 ht).2
+        simp [this] at h2
+      have e : finder target k = k := by unfold finder; exact ite_eq_right h
+      rw [e]; dsimp only; rw [ite_eq_right hne]
+
+end
 
 end Flowtract.GoogleSql.Tree

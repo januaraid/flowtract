@@ -78,8 +78,9 @@ def labelOf (rs : List NodeReads) (x : Reading) : Option String :=
 
 /-- **The readers of a pipeline.** `long`: the copies of the views get names that are longer and never the same for two statements.
 
-意味: パイプラインの文ごとの、読むものと、その新しい名前。1 つの文しか読まない入力の名前は変えない。新しい名前で読む入力を通るビューは、写しを読む。 -/
-def readersOf (inputs : List String) (es : Tree.Stages) (long : Bool) : Tree.Readers :=
+意味: パイプラインの文ごとの、読むものと、その新しい名前。1 つの文しか読まない入力の名前は変えない。新しい名前で読む入力を通るビューは、写しを読む。対象のビューを
+実行の後に読む文（`Tree.readerName`）は、もとの名前で読む。 -/
+def namedReaders (inputs : List String) (es : Tree.Stages) (long : Bool) : Tree.Readers :=
   let all := allReadings es
   let vs := viewReach es
   let several := ((all.flatMap (·.reach)).eraseDups.filter (varies inputs)).filterMap fun t =>
@@ -88,32 +89,41 @@ def readersOf (inputs : List String) (es : Tree.Stages) (long : Bool) : Tree.Rea
   let views := vs.filterMap fun v => if v.2.any fun m => several.any (·.1 == m) then some (v.1, nodeReads es all v.1) else none
   all.map fun x =>
     { stage := x.stage, branch := x.branch, stmt := x.node.name, reach := (GoogleSql.Core.workName :: x.reach).eraseDups
-      names :=
+      names := if x.stage == GoogleSql.Tree.readerName then [] else
         ((several.filter (x.reach.contains ·.1)).filterMap fun t => (labelOf t.2 x).map fun l => (t.1, t.1 ++ "@" ++ l)) ++
         (views.filter (x.reach.contains ·.1)).filterMap fun v =>
           if long then some (v.1, v.1 ++ "@" ++ x.node.name ++ "#" ++ toString x.branch) else (labelOf v.2 x).map fun l => (v.1, v.1 ++ "@" ++ l) }
 
-/-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。 -/
-def namesOf (inputs : List String) (es : Tree.Stages) : List InputNames :=
+/-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` のビューを読む文の読み取りは、もとの名前である。 -/
+def namesOf (inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
+  let es := es.withReader target
   let all := allReadings es
-  inputs.map fun t => if varies inputs t then inputNames t (nodeReads es all t) else ⟨t, [t], []⟩
+  inputs.map fun t =>
+    if !varies inputs t then ⟨t, [t], []⟩
+    else
+      let x := inputNames t (nodeReads es all t)
+      let own := t ++ "@" ++ GoogleSql.Tree.readerName
+      if x.names.contains own then
+        ⟨t, t :: x.names.filter (· != own), (t, "whoever reads " ++ target ++ " after the run") :: x.standsFor.filter (·.1 != own)⟩
+      else x
 
 /-- 意味: 確かめた読み取りの名前。確かめられなければ「なし」。 -/
-def readers? (inputs : List String) (es : Tree.Stages) : Option Tree.Readers :=
-  let short := readersOf inputs es false
-  if short.ok (varies inputs) es then some short
+def readers? (inputs : List String) (es : Tree.Stages) (target : String) : Option Tree.Readers :=
+  let short := namedReaders inputs (es.withReader target) false
+  if short.ok (varies inputs) (es.withReader target) && es.settled short target then some short
   else
-    let long := readersOf inputs es true
-    if long.ok (varies inputs) es then some long else none
+    let long := namedReaders inputs (es.withReader target) true
+    if long.ok (varies inputs) (es.withReader target) && es.settled long target then some long else none
 
 /-- 題名: 渡された読み取りの名前は、確かめたものである -/
-theorem readers?_good {inputs : List String} {es : Tree.Stages} {rs : Tree.Readers} (h : readers? inputs es = some rs) : rs.Good (varies inputs) es := by
+theorem readers?_good {inputs : List String} {es : Tree.Stages} {target : String} {rs : Tree.Readers} (h : readers? inputs es target = some rs) :
+    rs.Good (varies inputs) (es.withReader target) ∧ es.settled rs target = true := by
   unfold readers? at h
   dsimp only at h
   split at h
-  · rename_i h1; cases h; exact GoogleSql.Tree.Readers.ok_good h1
+  · rename_i h1; cases h; rw [Bool.and_eq_true] at h1; exact ⟨GoogleSql.Tree.Readers.ok_good h1.1, h1.2⟩
   · split at h
-    · rename_i h1; cases h; exact GoogleSql.Tree.Readers.ok_good h1
+    · rename_i h1; cases h; rw [Bool.and_eq_true] at h1; exact ⟨GoogleSql.Tree.Readers.ok_good h1.1, h1.2⟩
     · cases h
 
 end Flowtract.Translate
