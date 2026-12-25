@@ -177,13 +177,14 @@ theorem each_choose {α β γ : Type} [Nonempty γ] {R : α → β → Prop} {P 
 theorem AggFn.run_ext {w w' : World} {s s' : Site} (h : w'.ext s' = w.ext s) (ord : Shuffle Row) (rows : List Row) :
     ∀ f : AggFn, f.run w' s' ord rows = f.run w s ord rows
   | .ext f consts => by simp only [AggFn.run, h]
-  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ => rfl
+  | .of m a => by simp only [AggFn.run]; rw [AggFn.run_ext h _ _ a]
+  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .lib _ => rfl
 
 theorem WinFn.run_ext {w w' : World} {s s' : Site} (h : w'.ext s' = w.ext s) (ord : Shuffle Row) (rows : List Row) (i : Nat) :
     ∀ f : WinFn, f.run w' s' ord rows i = f.run w s ord rows i
   | .ext f consts => by simp only [WinFn.run, h]
-  | .whole a => by simp only [WinFn.run, AggFn.run_ext h]
-  | .rowNumber | .lag | .lead | .sumRows => rfl
+  | .whole a | .frame a .. => by simp only [WinFn.run, AggFn.run_ext h]
+  | .rowNumber | .lag | .lead | .sumRows | .pos .. => rfl
 
 /-- A partition with its values, row by row. -/
 theorem zip_values {α β : Type} (f : Row → α → β) (g : Nat → α) : ∀ (p : List Row) (n : Nat),
@@ -258,7 +259,7 @@ theorem doc_run : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}, s.node = node 
         (∀ a, (σ a).1.node = node) ∧ r = g.1 ++ aggs.zipIdx.map fun a =>
           (a.1.fn.run w (σ a.2).1 (σ a.2).2 (g.2.map (rowOf (exprsOf w.env o.full a.1.args)))).val) (Each.comp hg2 h2) (by
       rintro i g r _ ⟨x, ⟨hk, hx⟩, vs, rfl, hvs⟩
-      have : Nonempty {x : Site × Shuffle Row // x.1.node = node} := ⟨⟨(⟨node, []⟩, ⟨id, fun _ => .refl _⟩), rfl⟩⟩
+      have : Nonempty {x : Site × Shuffle Row // x.1.node = node} := ⟨⟨(⟨node, []⟩, default), rfl⟩⟩
       obtain ⟨τ, hτ⟩ := each_choose (γ := {x : Site × Shuffle Row // x.1.node = node}) (P := fun _ (a : AggCall) v τ =>
           (a.fn.run w τ.1.1 τ.1.2 (g.2.map (rowOf (exprsOf w.env o.full a.args)))).val = v) hvs (by
         rintro j a v _ ⟨s', sh, h3, h4⟩

@@ -8,8 +8,7 @@ namespace Flowtract.GoogleSql.Tree
 def roundHalfAway : Int := 1
 def roundHalfEven : Int := 2
 
-/-- The arithmetic operators also work on dates, times and INTERVAL (`timeOr`). `CEILING` and `POWER` arrive as `ceil` and `pow`. `RAND` is not here: it gives another value at every call, and no function
-of its arguments has this meaning.
+/-- The arithmetic operators also work on dates, times and INTERVAL (`timeOr`). `CEILING` and `POWER` arrive as `ceil` and `pow`. `RAND` is not here: it gives another value at every call (`Tree.freshNames`).
 
 意味: 数の関数の表。解析器での関数名と、引数のうち日付や時刻の部分か丸め方の番号の組から、関数を決める。 -/
 def numberOps : List ((String × List Int) × Op) :=

@@ -70,10 +70,10 @@ theorem left_join_keeps_rows :
 **グループ化のキーが無い集約は、入力が空でも 1 行を返す。** -/
 theorem aggregate_of_nothing (f : Fn) (t : Ty) (v : Value) (h : M.agg f t [] (.ok v)) :
     ∃ l, Scan.Ev M (.mk tables []) .empty
-        (.aggregate (hd [c 4 "INT64"]) e [] [(c 4 "INT64", .mk f t [] false "" [] none)]) (.ok l) ∧
+        (.aggregate (hd [c 4 "INT64"]) e [] [(c 4 "INT64", .mk f t [] false "" none [] none)]) (.ok l) ∧
       l.mapM (Asn.vals · [4]) = some [[v]] :=
   ⟨_, .aggregate (kv := []) (ks := [[]]) (.table (t := []) (rows := []) ⟨_, rfl, rfl⟩ rfl (.refl _)) .nil rfl
-    (.cons (.cons (.mk (rows' := []) (vs := []) (used := []) ⟨.refl _, .nil⟩ .nil ⟨[], rfl, rfl⟩ h) .nil) .nil)
+    (.cons (.cons (.mk (vs := []) (used := []) .nil ⟨[], none, rfl, fun h => absurd h (by decide), nofun, .refl _, .nil, rfl⟩ h) .nil) .nil)
     (List.Perm.refl _), rfl⟩
 
 /-- 題名: グループ化のキーがある集約は、入力が空なら行を返さない

@@ -348,7 +348,7 @@ def Good (E : RunWorld) (vs : Views) (nodes : Closure) (db : Database) (inv : Da
 open Classical in
 /-- Every order of a list is the order of some shuffle. -/
 theorem exists_shuffle {α : Type} {l t : List α} (h : l.Perm t) : ∃ sh : Shuffle α, sh.run l = t :=
-  ⟨⟨fun x => if x = l then t else x, fun x => by split <;> simp_all [List.Perm.symm]⟩, ite_eq_left rfl⟩
+  ⟨{ run := fun x => if x = l then t else x, perm := fun x => by split <;> simp_all [List.Perm.symm] }, ite_eq_left rfl⟩
 
 theorem good_nil {inv : Database → Prop} : Good E vs [] db inv ↔ inv db :=
   ⟨fun h => (h fun _ => {}).2, fun h _ => ⟨rfl, h⟩⟩

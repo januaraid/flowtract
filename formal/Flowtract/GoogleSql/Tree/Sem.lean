@@ -1,6 +1,6 @@
 import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.GoogleSql.Core.Expr
-import Flowtract.GoogleSql.Core.Sort
+import Flowtract.GoogleSql.Core.Agg.Pos
 
 /-!
 # Flowtract.GoogleSql.Tree.Sem — what a resolved query means, stated on the analyzer's tree
@@ -209,8 +209,9 @@ inductive ArgVal where
 * `form` — 行ごとの関数のうち、引数のどれかがエラーでも、ほかの引数だけで結果が決まりうるもの。引数の値ではなく、引数の
   結果（値かエラー）の並びを受け取る。`scalar` の結果に加えて許される結果を述べる。
 * `cast` — 型変換。
-* `agg` — 集約関数。引数の値の並びを、行の並びとして受け取る。
-* `win` — 窓関数（番号付けや前後の行）。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
+* `agg` — 集約関数。引数の値の並びを、行の並びとして、読む順に受け取る。
+* `win` — 外部の窓関数。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
+* `pos` — 番号付けや前後の行の窓関数。NULL の扱いの指定と、行の場所を受け取る。
 * `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
 * `apart` — 外部の処理が答える、行ごとの関数。式の中にあっても、式とは別に計算される。 -/
 structure Meaning where
@@ -219,6 +220,7 @@ structure Meaning where
   cast : Ty → Ty → Bool → Value → Except Err Value → Prop
   agg : Fn → Ty → List (List Value) → Except Err Value → Prop
   win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
+  pos : Fn → Ty → String → Core.Spot → Except Err Value → Prop
   tvf : String → Int → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
   apart : Fn → Prop
 
@@ -241,28 +243,6 @@ def inValue (x : Value) (vs : List Value) : Value :=
 
 /-- The value a comparison of `CASE x WHEN w` takes as a match. -/
 def sameValue (x w : Value) : Bool := (do Core.eqD (← x) (← w)) == some true
-
-/-- 意味: 窓の範囲。並んだ区画 `rows` の `i` 番目の行に対して、集約する行。ROWS は行の位置で、RANGE は
-同順位の行をまとめて数える。`offset` の付く端は ROWS だけで、数は定数。 -/
-def frameRows (peers : Nat → Nat → Prop) (unit : String) (s e : String × Option Int) (n i j : Nat) : Prop :=
-  j < n ∧ low ∧ high
-where
-  low : Prop := match s with
-    | ("UNBOUNDED_PRECEDING", none) => True
-    | ("CURRENT_ROW", none) => i ≤ j ∨ (unit = "RANGE" ∧ peers i j)
-    | ("OFFSET_PRECEDING", some k) => unit = "ROWS" ∧ (i : Int) - k ≤ j
-    | ("OFFSET_FOLLOWING", some k) => unit = "ROWS" ∧ (i : Int) + k ≤ j
-    | _ => False
-  high : Prop := match e with
-    | ("UNBOUNDED_FOLLOWING", none) => True
-    | ("CURRENT_ROW", none) => j ≤ i ∨ (unit = "RANGE" ∧ peers i j)
-    | ("OFFSET_PRECEDING", some k) => unit = "ROWS" ∧ (j : Int) ≤ i - k
-    | ("OFFSET_FOLLOWING", some k) => unit = "ROWS" ∧ (j : Int) ≤ i + k
-    | _ => False
-
-/-- 意味: 範囲が、どの行に対しても区画の全体であること。このとき、集約の値は区画に 1 つだけある（零の符号だけが違う値のように、
-MIN と MAX の答えが 1 つに決まらない場合も、行ごとに選び直すことはない）。 -/
-def WholeFrame (s e : String × Option Int) : Prop := s = ("UNBOUNDED_PRECEDING", none) ∧ e = ("UNBOUNDED_FOLLOWING", none)
 
 /-! ## Context -/
 
@@ -298,11 +278,33 @@ def lazyNames : List String :=
   ["GoogleSQL:$and", "GoogleSQL:$or", "GoogleSQL:if", "GoogleSQL:ifnull", "GoogleSQL:coalesce",
     "GoogleSQL:$case_no_value", "GoogleSQL:$case_with_value"]
 
-/-- The rows an aggregate function reads, after DISTINCT and IGNORE NULLS. `d` is some list of the
-different rows. -/
+/-- 意味: `IGNORE NULLS` なら、引数が NULL の行を除く。 -/
+def withoutNulls (nulls : String) (rows : List (List Value)) : List (List Value) :=
+  if nulls = "IGNORE_NULLS" then rows.filter fun r => (r.headD none).isSome else rows
+
+/-- 意味: `DISTINCT` なら、同じ引数の行を 1 つずつにする。最初に出てきたものを残す。 -/
+def once (distinct : Bool) (rows : List (List Value)) : List (List Value) := if distinct then rows.eraseDups else rows
+
+/-- The rows an aggregate function reads in a window, in any order, after IGNORE NULLS and DISTINCT. -/
 def ReadBy (distinct : Bool) (nulls : String) (rows used : List (List Value)) : Prop :=
-  ∃ d, (if distinct then d.Nodup ∧ ∀ r, r ∈ d ↔ r ∈ rows else d = rows) ∧
-    used = if nulls = "IGNORE_NULLS" then d.filter fun r => (r.headD none).isSome else d
+  ∃ rows', rows'.Perm rows ∧ used = once distinct (withoutNulls nulls rows')
+
+/-- 意味: `ORDER BY` のキーの値の並び `a` が、`b` より必ず前に来ること。 -/
+def KeysBefore : List OrderItem → List Value → List Value → Prop
+  | i :: is, a :: as, b :: bs => i.before a b = true ∨ (i.before a b = false ∧ i.before b a = false ∧ KeysBefore is as bs)
+  | _, _, _ => False
+
+/-- 意味: 位置 `k` の値が NULL でなく、行の並び `rows` の中で最大（`MAX`）または最小（`MIN`）であること。 -/
+def Extreme (kind : String) (k : Nat) (rows : List (List Value)) (r : List Value) : Prop :=
+  ∃ x, r[k]? = some (some x) ∧ ∀ r' ∈ rows, ∀ y, r'[k]? = some (some y) →
+    if kind = "MAX" then Core.Value.le (some y) (some x) = true else Core.Value.le (some x) (some y) = true
+
+open Classical in
+/-- 意味: `HAVING MAX`・`HAVING MIN` に合う行。指定が無ければ、すべての行。 -/
+noncomputable def chosenRows (having : Option String) (k : Nat) (rows : List (List Value)) : List (List Value) :=
+  match having with
+  | none => rows
+  | some kind => rows.filter fun r => Extreme kind k rows r
 
 /-! ## Parts of the rules that evaluate nothing -/
 
@@ -324,15 +326,105 @@ def CountOf : Option Expr → Option Nat → Prop
   | some (.lit _ (.int k) _ _), n => 0 ≤ k ∧ n = some k.toNat
   | some _, _ => False
 
-/-- The end of a frame as a kind and a constant. -/
-def BoundNum : Bound → String × Option Int → Prop
-  | .mk k none, b => b = (k, none)
-  | .mk k (some (.lit _ (.int n) _ _)), b => 0 ≤ n ∧ b = (k, some n)
-  | .mk _ (some _), _ => False
+/-- **What an aggregate function reads of the rows of a group.** A row has `width` columns: the arguments, the value of HAVING, the
+order keys.
 
-/-- Two rows of a partition that the order does not tell apart. -/
-def Peers (o : Asn) (is : List OrderItem) (part : List Asn) (i j : Nat) : Prop :=
-  ∃ a b, part[i]? = some a ∧ part[j]? = some b ∧ ¬ Before o is a b ∧ ¬ Before o is b a
+意味: グループの行の値の並び `rows` から、集約関数 `f` が読む引数の並び `used`。行を、`ORDER BY` のキーの順（同順位は任意の順、キーが無ければ任意の
+順）に並べ、`HAVING MAX`・`HAVING MIN` に合う行を選び、引数の列だけを取り出し、`IGNORE NULLS`、`DISTINCT`、`LIMIT` の順に減らす。
+`RESPECT NULLS` は、それが既定である ARRAY_AGG にだけ、ここでの意味がある。 -/
+def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem)
+    (limit : Option Expr) (rows used : List (List Value)) : Prop :=
+  let k := width - order.length - having.toList.length
+  let keys (r : List Value) := r.drop (k + having.toList.length)
+  ∃ rows' n, CountOf limit n ∧ (nulls = "RESPECT_NULLS" → f.name = "GoogleSQL:array_agg") ∧
+    (∀ kind, having = some kind → kind = "MAX" ∨ kind = "MIN") ∧
+    rows'.Perm rows ∧ (rows'.Pairwise fun a b => ¬ KeysBefore order (keys b) (keys a)) ∧
+    let l := once distinct (withoutNulls nulls ((chosenRows having k rows').map (·.take k)))
+    used = match n with
+      | none => l
+      | some n => l.take n
+
+/-! ### Window frames -/
+
+/-- 意味: 範囲の端に書かれた数。ROWS では 0 以上の INT64 の定数で、行の数。RANGE では、ただ 1 つの `ORDER BY` のキーと同じ型の、0 以上の数の定数。
+ほかの書き方では「なし」。 -/
+def offsetOf (range : Bool) (is : List OrderItem) : Expr → Option Nat
+  | .lit _ l _ _ => match l.value? with
+    | some (some (.int n)) => if 0 ≤ n ∧ (range = false ∨ keyType = some .int64) then some n.toNat else none
+    | some (some (.numeric n)) => if 0 ≤ n ∧ range = true ∧ keyType = some .numeric then some n.toNat else none
+    | some (some (.bignumeric n)) => if 0 ≤ n ∧ range = true ∧ keyType = some .bignumeric then some n.toNat else none
+    | _ => none
+  | _ => none
+where
+  keyType : Option Core.SqlType := match is with
+    | [i] => i.col.type.sql?
+    | _ => none
+
+/-- 意味: 範囲の端の書き方。`start` は、始まりの端であること。 -/
+def boundOf (start range : Bool) (is : List OrderItem) : Bound → Option Core.Bnd
+  | .mk k none =>
+    if k = "CURRENT_ROW" then some .cur
+    else if k = (if start then "UNBOUNDED_PRECEDING" else "UNBOUNDED_FOLLOWING") then some .free else none
+  | .mk k (some e) =>
+    if k = "OFFSET_PRECEDING" then (offsetOf range is e).map .back
+    else if k = "OFFSET_FOLLOWING" then (offsetOf range is e).map .ahead else none
+
+/-- 意味: 書かれた窓の範囲。ROWS か RANGE で、両端が意味を持つ書き方であるもの。 -/
+def windowFrame (is : List OrderItem) : String × Bound × Bound → Option Core.Frame
+  | (u, s, e) => if u = "ROWS" then both s e false else if u = "RANGE" then both s e true else none
+where
+  both (s e : Bound) (range : Bool) : Option Core.Frame := do some ⟨range, ← boundOf true range is s, ← boundOf false range is e⟩
+
+/-- 意味: 並んだ区画の `i` 番目の行が、`ORDER BY` の順で、`j` 番目の行より必ず前に来ること。 -/
+def Precedes (o : Asn) (is : List OrderItem) (part : List Asn) (i j : Nat) : Prop :=
+  ∃ a b, part[i]? = some a ∧ part[j]? = some b ∧ Before o is a b
+
+/-- 意味: `i` 番目の行のキーから、順の先へ `k` だけ進めた（負なら戻した）ところより、`j` 番目の行のキーが前にあること（`start` のとき）、または後ろに
+あること。降順では、先へ進むと値が小さくなる。NULL のキーは、進めても NULL のまま。 -/
+def Beyond (o : Asn) (is : List OrderItem) (part : List Asn) (start : Bool) (k : Int) (i j : Nat) : Prop :=
+  ∃ it a b x y, is = [it] ∧ part[i]? = some a ∧ part[j]? = some b ∧ Before.get o it a = some x ∧ Before.get o it b = some y ∧
+    (if start then it.before y (Core.Value.plus (if it.descending then -k else k) x)
+      else it.before (Core.Value.plus (if it.descending then -k else k) x) y) = true
+
+/-- 意味: 窓の範囲。並んだ区画の `i` 番目の行に対して、`j` 番目の行が範囲に入ること。ROWS は行の位置で、RANGE は `ORDER BY` のキーで数える。RANGE の
+`CURRENT ROW` は、同順位の行をすべて含む。 -/
+def InFrame (o : Asn) (is : List OrderItem) (part : List Asn) (f : Core.Frame) (i j : Nat) : Prop :=
+  j < part.length ∧ starts ∧ ends
+where
+  starts : Prop := match f.lo, f.range with
+    | .free, _ => True
+    | .cur, false => i ≤ j
+    | .back k, false => i ≤ j + k
+    | .ahead k, false => i + k ≤ j
+    | .cur, true => ¬ Precedes o is part j i
+    | .back k, true => ¬ Beyond o is part true (-k) i j
+    | .ahead k, true => ¬ Beyond o is part true k i j
+  ends : Prop := match f.hi, f.range with
+    | .free, _ => True
+    | .cur, false => j ≤ i
+    | .back k, false => j + k ≤ i
+    | .ahead k, false => j ≤ i + k
+    | .cur, true => ¬ Precedes o is part i j
+    | .back k, true => ¬ Beyond o is part false (-k) i j
+    | .ahead k, true => ¬ Beyond o is part false k i j
+
+/-- 意味: `l` が、`p` に当てはまる番号を、小さい順にすべて並べたものであること。 -/
+def Lists (l : List Nat) (p : Nat → Prop) : Prop := l.Pairwise (· < ·) ∧ ∀ j, j ∈ l ↔ p j
+
+/-- 意味: 並んだ区画の `i` 番目の行の、窓関数から見た場所。行ごとの引数の値 `vals` と、範囲の指定 `fr` に対するもの。 -/
+def SpotAt (o : Asn) (is : List OrderItem) (part : List Asn) (vals : List (List Value)) (fr : Option Core.Frame) (i : Nat) (s : Core.Spot) : Prop :=
+  s.rows = vals ∧ s.row = i ∧
+  (∃ l, Lists l (fun j => j < part.length ∧ Precedes o is part j i) ∧ s.before = l.length) ∧
+  (∃ l, Lists l (fun j => j < part.length ∧ ¬ Precedes o is part i j) ∧ s.upto = l.length) ∧
+  (∃ l, Lists l (fun j => j < part.length ∧ j ≤ i ∧ (j = 0 ∨ Precedes o is part (j - 1) j)) ∧ s.group = l.length) ∧
+  match fr with
+    | none => s.frame = []
+    | some f => Lists s.frame (InFrame o is part f i)
+
+/-- 意味: 範囲の指定が、無いか、意味を持つこと。 -/
+def FrameRead (is : List OrderItem) : Option (String × Bound × Bound) → Option Core.Frame → Prop
+  | none, f => f = none
+  | some fr, f => ∃ g, windowFrame is fr = some g ∧ f = some g
 
 /-- 意味: 行を、区画の列の値が等しいものどうしにまとめ、それぞれを並べたもの。NULL どうしは同じ区画。
 区画の指定が無ければ、すべての行が 1 つの区画。 -/
@@ -516,18 +608,12 @@ inductive ArgRows.Ev : Ctx → Asn → List Expr → List Asn → Except Err (Li
       ArgRows.Ev x o as (r :: rs) (.ok (v :: vs))
   | err {x o as r rs e} : r ∈ rs → Exprs.Ev x o r as (.error e) → ArgRows.Ev x o as rs (.error e)
 
-/-- 意味: 1 つのグループの行に対する集約関数の値。ORDER BY があればその順、無ければ任意の順に行を読む。
-LIMIT は、読む行の数の上限。 -/
+/-- 意味: 1 つのグループの行に対する集約関数の値。行ごとに引数と `HAVING`・`ORDER BY` の式を計算し、読む行（`ReadRows`）の並びに関数を適用する。 -/
 inductive Agg.Ev : Ctx → Asn → Agg → List Asn → Except Err Value → Prop
-  | mk {x o f t as d n is l rows rows' vs used res} : Arranged o is rows rows' →
-      ArgRows.Ev x o as rows' (.ok vs) → ReadBy d n vs used →
-      (match l with
-        | none => M.agg f t used res
-        | some (.lit _ (.int k) _ _) => 0 ≤ k ∧ M.agg f t (used.take k.toNat) res
-        | some _ => False) →
-      Agg.Ev x o (.mk f t as d n is l) rows res
-  | err {x o f t as d n is l rows e} : ArgRows.Ev x o as rows (.error e) →
-      Agg.Ev x o (.mk f t as d n is l) rows (.error e)
+  | mk {x o f t as d n hv is l rows vs used res} : ArgRows.Ev x o as rows (.ok vs) →
+      ReadRows f as.length d n hv is l vs used → M.agg f t used res → Agg.Ev x o (.mk f t as d n hv is l) rows res
+  | err {x o f t as d n hv is l rows e} : ArgRows.Ev x o as rows (.error e) →
+      Agg.Ev x o (.mk f t as d n hv is l) rows (.error e)
 
 /-- 意味: 1 つのグループの、集約の列の値の並び。 -/
 inductive Aggs.Ev : Ctx → Asn → List (Col × Agg) → List Asn → Except Err (List Value) → Prop
@@ -547,23 +633,25 @@ inductive Groups.Ev : Ctx → Asn → List ColId → List (Col × Agg) → (keye
       Aggs.Ev x o as ((rows.filter fun r => r.2 = k).map (·.1)) (.error e) →
       Groups.Ev x o cs as rows ks (.error e)
 
-/-- 意味: 並んだ 1 つの区画に対する、窓関数の行ごとの値。範囲の指定が無ければ関数そのものの意味、
-あれば、行ごとに、その範囲の行を集約した値。 -/
+/-- 意味: 並んだ 1 つの区画に対する、窓関数の行ごとの値。外部の関数は、区画に対して 1 度に答える。番号付けや前後の行の関数は、行ごとに、その行の
+場所から決まる。集約関数は、行ごとに、その範囲の行を集約する。結果が 1 つに決まらない関数では、行ごとに別の値になりうる。 -/
 inductive Win.Ev : Ctx → Asn → List OrderItem → Win → List Asn → Except Err (List Value) → Prop
   | whole {x o is f t as n part vs res} : ArgRows.Ev x o as part (.ok vs) → M.win f t vs res →
       Win.Ev x o is (.mk f t as false n none) part res
-  | frame {x o is f t as d n u s e so eo part vs out} : ArgRows.Ev x o as part (.ok vs) →
-      BoundNum s so → BoundNum e eo → out.length = part.length →
-      (WholeFrame so eo → ∀ v ∈ out, ∀ v' ∈ out, v = v') →
-      (∀ i v, out[i]? = some v → ∃ (idx : List Nat) (used : List (List Value)), idx.Pairwise (· < ·) ∧
-        (∀ j, j ∈ idx ↔ frameRows (Peers o is part) u so eo part.length i j) ∧
+  | place {x o is f t as n fr part vs out} {g : Option Core.Frame} : ArgRows.Ev x o as part (.ok vs) → FrameRead is fr g → out.length = part.length →
+      (∀ i v, out[i]? = some v → ∃ s, SpotAt o is part vs g i s ∧ M.pos f t n s (.ok v)) →
+      Win.Ev x o is (.mk f t as false n fr) part (.ok out)
+  | placeErr {x o is f t as n fr part vs i} {g : Option Core.Frame} {s err} : ArgRows.Ev x o as part (.ok vs) → FrameRead is fr g → i < part.length →
+      SpotAt o is part vs g i s → M.pos f t n s (.error err) →
+      Win.Ev x o is (.mk f t as false n fr) part (.error err)
+  | frame {x o is f t as d n fr part vs out} {g : Core.Frame} : ArgRows.Ev x o as part (.ok vs) → windowFrame is fr = some g → out.length = part.length →
+      (∀ i v, out[i]? = some v → ∃ (idx : List Nat) (used : List (List Value)), Lists idx (InFrame o is part g i) ∧
         ReadBy d n (idx.filterMap (vs[·]?)) used ∧ M.agg f t used (.ok v)) →
-      Win.Ev x o is (.mk f t as d n (some (u, s, e))) part (.ok out)
-  | frameErr {x o is f t as d n u s e so eo part vs i} {idx : List Nat} {used : List (List Value)} {err} : ArgRows.Ev x o as part (.ok vs) →
-      BoundNum s so → BoundNum e eo → i < part.length → idx.Pairwise (· < ·) →
-      (∀ j, j ∈ idx ↔ frameRows (Peers o is part) u so eo part.length i j) →
+      Win.Ev x o is (.mk f t as d n (some fr)) part (.ok out)
+  | frameErr {x o is f t as d n fr part vs i} {g : Core.Frame} {idx : List Nat} {used : List (List Value)} {err} : ArgRows.Ev x o as part (.ok vs) →
+      windowFrame is fr = some g → i < part.length → Lists idx (InFrame o is part g i) →
       ReadBy d n (idx.filterMap (vs[·]?)) used → M.agg f t used (.error err) →
-      Win.Ev x o is (.mk f t as d n (some (u, s, e))) part (.error err)
+      Win.Ev x o is (.mk f t as d n (some fr)) part (.error err)
   | err {x o is f t as d n fr part e} : ArgRows.Ev x o as part (.error e) →
       Win.Ev x o is (.mk f t as d n fr) part (.error e)
 
@@ -704,6 +792,10 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   rows says something only where the analyzer calls the scan itself ordered. -/
   | withs {x o h es q l l'} : Scan.Ev (x.addAll o es) o q (.ok l) → (if h.ordered then l' = l else l'.Perm l) →
       Scan.Ev x o (.withs h es q) (.ok l')
+  /-- GROUPING SETS, ROLLUP and CUBE mean the union the reader wrote for them (`groupingBody`). -/
+  | grouping {x o h i ks as gs cs b l l'} : Scan.Ev x o b (.ok l) → (if h.ordered then l' = l else l'.Perm l) →
+      Scan.Ev x o (.grouping h i ks as gs cs b) (.ok l')
+  | groupingErr {x o h i ks as gs cs b e} : Scan.Ev x o b (.error e) → Scan.Ev x o (.grouping h i ks as gs cs b) (.error e)
   | withsErr {x o h es q e} : Scan.Ev (x.addAll o es) o q (.error e) → Scan.Ev x o (.withs h es q) (.error e)
   | withRef {x o h n s o' x' l vs l'} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some vs → l'.Perm (vs.map (Asn.of h.ids)) →

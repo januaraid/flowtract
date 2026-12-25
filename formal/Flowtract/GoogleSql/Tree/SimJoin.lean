@@ -256,8 +256,8 @@ theorem wins_fine {O : Outer} : ∀ {ws : List WinSpec} {ass : List (List Core.E
   | [], _ :: _, _, _, _, _, _, h, _, _, _, _, _, _ => by simp [winsConv, bad] at h
   | (_, _, _, .mk ..) :: _, [], _, _, _, _, _, h, _, _, _, _, _, _ => by simp [winsConv, bad] at h
   | (p, is, c, .mk f ty as d n fr) :: ws, es :: ass, _, _, _, _, t, h, hq, hc, ρ, hρ, e, he => by
-    simp only [winsConv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨part, _, order, _, _, ⟨fn, args⟩, h3, _, h⟩ := h
+    simp only [winsConv, bind_ok, bad_else] at h
+    obtain ⟨part, _, order, _, ⟨fn, args⟩, h3, _, h⟩ := h
     have hcl := winsConv_clean h hc
     rcases List.mem_append.1 (List.flatten_cons ▸ he) with he | he
     · exact ⟨[], by simpa using winArgs_fine h3 (fun e he => (hcl.2 t hq).1 ρ hρ e (List.mem_append.2 (.inr he))) e he⟩
@@ -269,8 +269,8 @@ theorem wins_fine {O : Outer} : ∀ {ws : List WinSpec} {ass : List (List Core.E
 theorem winsConv_fresh {O : Outer} : ∀ {ws : List WinSpec} {ass : List (List Core.Expr)} {cur cur' : Slots} {q q' : Rel},
     winsConv D O ws ass cur q = .ok (cur', q') → ∀ f ∈ ws, ∀ c', some c' ∈ cur → c'.id ≠ f.2.2.1.id
   | (p, is, c, .mk f ty as d n fr) :: ws, es :: ass, cur, _, _, _, h, g, hg, c', hc => by
-    simp only [winsConv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, _, h4, h⟩ := h
+    simp only [winsConv, bind_ok, bad_else] at h
+    obtain ⟨_, _, _, _, _, _, h4, h⟩ := h
     rcases List.mem_cons.1 hg with rfl | hg
     · exact fun e => h4 (List.any_eq_true.2 ⟨_, hc, by simpa using e⟩)
     · exact winsConv_fresh h g hg c' (List.mem_append.2 (.inl hc))

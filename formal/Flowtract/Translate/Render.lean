@@ -24,7 +24,7 @@ namespace Flowtract.Translate
 
 open Flowtract.Adapter (Json)
 open Flowtract.Schema (leanStr)
-open Flowtract.GoogleSql.Core (Rel Expr SqlType Value Datum Row Fn DatePart Dir JoinKind SubKind AggFn AggCall WinFn Callee SizeKind Ctor Family Segment Stage Stages)
+open Flowtract.GoogleSql.Core (Rel Expr SqlType Value Datum Row Fn DatePart Dir JoinKind SubKind AggFn AggMods AggLib AggCall WinFn PosFn Bnd Frame Callee SizeKind Ctor Family Segment Stage Stages)
 
 /-! ## A tree of named parts -/
 
@@ -182,16 +182,61 @@ def calleeSyn (f : Callee) : Syn := .tuple [("function", .str f.fn), ("model", o
 
 def rowSyn (r : Row) : Syn := .list (valueSyns r)
 
-def dirSyn (d : Dir) : Syn := .tuple [("descending", .bool d.desc)]
+def dirSyn (d : Dir) : Syn := .tuple [("descending", .bool d.desc), ("farNulls", .bool d.farNulls)]
+
+def modsSyn (m : AggMods) : Syn :=
+  .tuple [("arguments", .nat m.args), ("distinct", .bool m.distinct), ("ignoreNulls", .bool m.ignoreNulls), ("havingMax", optSyn .bool m.having),
+    ("order", .list (m.order.map dirSyn)), ("limit", optSyn .nat m.limit)]
+
+def aggLibSyn : AggLib → Syn
+  | .countIf => .node "countIf" [] | .concat => .node "concat" [] | .openSum => .node "openSum" [] | .openAvg => .node "openAvg" []
+  | .openAvgInterval => .node "openAvgInterval" [] | .approxCount => .node "approxCount" []
+  | .exactSum t => .node "exactSum" [("type", typeSyn t)]
+  | .exactAvg t => .node "exactAvg" [("type", typeSyn t)]
+  | .bits o => .node "bits" [("operation", .node (match o with | .and => "and" | .or => "or" | .xor => "xor") [])]
+  | .extreme m t => .node "extreme" [("max", .bool m), ("type", typeSyn t)]
+  | .join b => .node "join" [("bytes", .bool b)]
+  | .stat s => .node "stat" [("function", .node (match s with
+      | .varPop => "varPop" | .varSamp => "varSamp" | .stddevPop => "stddevPop" | .stddevSamp => "stddevSamp") [])]
+  | .pairStat s => .node "pairStat" [("function", .node (match s with | .corr => "corr" | .covarPop => "covarPop" | .covarSamp => "covarSamp") [])]
+  | .approxQuantiles t => .node "approxQuantiles" [("type", typeSyn t)]
+  | .approxTopCount t => .node "approxTopCount" [("type", typeSyn t)]
+  | .approxTopSum t w => .node "approxTopSum" [("type", typeSyn t), ("weight", typeSyn w)]
+  | .sketch s => .node "sketch" [("function", .node (match s with
+      | .hllInit => "hllInit" | .hllMerge => "hllMerge" | .hllMergePartial => "hllMergePartial" | .kllInitInt => "kllInitInt"
+      | .kllInitFloat => "kllInitFloat" | .kllMergePartial => "kllMergePartial" | .kllMergeInt => "kllMergeInt" | .kllMergeFloat => "kllMergeFloat"
+      | .kllPointInt => "kllPointInt" | .kllPointFloat => "kllPointFloat") [])]
 
 def aggFnSyn : AggFn → Syn
+  | .of m a => .node "of" [("modifiers", modsSyn m), ("aggregate", aggFnSyn a)]
+  | .lib f => .node "lib" [("function", aggLibSyn f)]
   | .countStar => .node "countStar" [] | .count => .node "count" [] | .countDistinct => .node "countDistinct" [] | .sum => .node "sum" []
   | .min => .node "min" [] | .max => .node "max" [] | .anyValue => .node "anyValue" [] | .arrayAgg => .node "arrayAgg" []
   | .arrayAggBy l ds => .node "arrayAggBy" [("limit", optSyn .nat l), ("order", .list (ds.map dirSyn))]
   | .stringAgg s l ds => .node "stringAgg" [("separator", .str s), ("limit", optSyn .nat l), ("order", .list (ds.map dirSyn))]
   | .ext f consts => .node "ext" [("callee", calleeSyn f), ("constants", rowSyn consts)]
 
+def bndSyn : Bnd → Syn
+  | .free => .node "free" [] | .cur => .node "cur" []
+  | .back k => .node "back" [("distance", .nat k)]
+  | .ahead k => .node "ahead" [("distance", .nat k)]
+
+def frameSyn (f : Frame) : Syn := .tuple [("range", .bool f.range), ("start", bndSyn f.lo), ("end", bndSyn f.hi)]
+
+def posFnSyn : PosFn → Syn
+  | .rowNumber => .node "rowNumber" [] | .rank => .node "rank" [] | .denseRank => .node "denseRank" [] | .percentRank => .node "percentRank" []
+  | .cumeDist => .node "cumeDist" [] | .ntile => .node "ntile" []
+  | .shift b => .node "shift" [("back", .bool b)]
+  | .first b => .node "first" [("ignoreNulls", .bool b)]
+  | .last b => .node "last" [("ignoreNulls", .bool b)]
+  | .nth b => .node "nth" [("ignoreNulls", .bool b)]
+  | .percentileCont t b => .node "percentileCont" [("type", typeSyn t), ("respectNulls", .bool b)]
+  | .percentileDisc b => .node "percentileDisc" [("respectNulls", .bool b)]
+  | .fresh .rand => .node "rand" [] | .fresh .uuid => .node "generateUuid" []
+
 def winFnSyn : WinFn → Syn
+  | .frame a n fr ds => .node "frame" [("aggregate", aggFnSyn a), ("arguments", .nat n), ("frame", frameSyn fr), ("order", .list (ds.map dirSyn))]
+  | .pos f n fr ds => .node "pos" [("function", posFnSyn f), ("arguments", .nat n), ("frame", optSyn frameSyn fr), ("order", .list (ds.map dirSyn))]
   | .rowNumber => .node "rowNumber" [] | .lag => .node "lag" [] | .lead => .node "lead" [] | .sumRows => .node "sumRows" []
   | .whole a => .node "whole" [("aggregate", aggFnSyn a)]
   | .ext f consts => .node "ext" [("callee", calleeSyn f), ("constants", rowSyn consts)]

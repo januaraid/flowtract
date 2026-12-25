@@ -109,7 +109,12 @@ theorem Rel.den_dry (hdb : db.EmptyAt E) : ∀ (q : Rel), q.dry E = true → ∀
   | .table .., h, _, _, _ => nomatch h
 
 theorem AggFn.size_none (w : World) (s : Site) (ord : Shuffle Row) (a : AggFn) : Sized [] (a.run w s ord []).errs := by
-  cases a <;> simp only [AggFn.run, Shuffle.run_nil]
+  induction a generalizing ord <;> simp only [AggFn.run, Shuffle.run_nil, AggMods.apply_nil]
+  case of m a ih =>
+    split
+    · exact .single nofun
+    · exact ih _
+  case lib f => exact fun k hk => absurd hk (f.ok.empty _ k)
   case countStar | count | countDistinct => exact .nil
   case sum => exact sumDen_sized _
   case min | max | anyValue | stringAgg => exact .nil

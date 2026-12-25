@@ -132,17 +132,19 @@ abbrev Slots := List (Option Col)
 /-- What an operator below the expression has to compute first. It appends one column.
 
 意味: 式の中のサブクエリか外部呼び出し。下に置く演算になり、その値の列を 1 つ足す。`value` は、サブクエリの中から見える列にするために、
-先に計算しておく式。 -/
+先に計算しておく式。`fresh` は、行ごとに新しい値を返す関数の呼び出し。 -/
 inductive Hoist where
   | sub (k : Core.SubKind) (q : Rel)
   | call (f : Callee) (args : List Core.Expr)
   | value (e : Core.Expr)
+  | fresh (f : Core.FreshFn)
 
 def Hoist.over (h : Hoist) (n : Nat) (q : Rel) : Rel :=
   match h with
   | .sub k s => .apply k n s q
   | .call f as => .call f [] as q
   | .value e => .project ((List.range n).map .col ++ [e]) q
+  | .fresh f => .window [] [] (.pos (.fresh f) 0 none []) [] q
 
 /-- The hoisted operators over `q`, which has `n` columns. -/
 def hoist : List Hoist → Nat → Rel → Rel
@@ -298,73 +300,109 @@ def outExpr (cur : Slots) (cs : List Col) (es : List Core.Expr) (c : Col) : V Co
 /-! ## Order, aggregates, windows -/
 
 def dirOf (i : OrderItem) : V Core.Dir :=
-  if i.nulls = "ORDER_UNSPECIFIED" ∨ i.nulls = "" ∨ (i.nulls = "NULLS_FIRST" ∧ !i.descending) ∨ (i.nulls = "NULLS_LAST" ∧ i.descending)
-  then .ok ⟨i.descending⟩
-  else refuse (.value "ResolvedOrderByItem" "null_order" i.nulls "the default place of NULL")
+  if i.nulls = "ORDER_UNSPECIFIED" ∨ i.nulls = "" then .ok { desc := i.descending }
+  else if i.nulls = "NULLS_FIRST" then .ok { desc := i.descending, farNulls := i.descending }
+  else if i.nulls = "NULLS_LAST" then .ok { desc := i.descending, farNulls := !i.descending }
+  else refuse (.value "ResolvedOrderByItem" "null_order" i.nulls "NULLS FIRST and NULLS LAST")
 
 def orderExprs (o : Outer) (cur : Slots) (is : List OrderItem) : V (List (Core.Expr × Core.Dir)) :=
   is.mapM fun i => do .ok (← colExpr o cur i.col i.correlated, ← dirOf i)
-
-def defaultNulls (s : String) : Bool := s = "" || s = "DEFAULT_NULL_HANDLING"
-
-/-- 意味: 集約関数を中核の関数で書く。LOGICAL_OR は最大値、LOGICAL_AND は最小値、COUNTIF は、TRUE でない行を NULL に
-した COUNT。 -/
-def aggCall (D : Decls) (f : Fn) (distinct : Bool) (as : List Core.Expr) : V Core.AggCall :=
-  if f.safe then refuse (bareFn f) else
-  match D.extern? f.name f.sig.context with
-  | some c => match c.form, distinct with
-    | .aggregate .., false => if c.consts = [] then .ok ⟨.ext c.callee [], as⟩ else refuse (.external "aggregate function" f.name)
-    | _, _ => refuse (if distinct then badCall f true else .external "aggregate function" f.name)
-  | none => match aggOf f.name, distinct, as with
-    | some .countStar, false, [] => .ok ⟨.countStar, []⟩
-    | some .count, false, [a] => .ok ⟨.count, [a]⟩
-    | some .count, true, [a] => .ok ⟨.countDistinct, [a]⟩
-    | some .countIf, false, [a] => .ok ⟨.count, [.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)]⟩
-    | some .sum, false, [a] => .ok ⟨.sum, [a]⟩
-    | some .min, false, [a] | some .all, false, [a] => .ok ⟨.min, [a]⟩
-    | some .max, false, [a] | some .any, false, [a] => .ok ⟨.max, [a]⟩
-    | some .anyValue, false, [a] => .ok ⟨.anyValue, [a]⟩
-    | some .arrayAgg, false, [a] => .ok ⟨.arrayAgg, [a]⟩
-    | _, true, _ => refuse (badCall f true)
-    | _, _, _ => refuse (bareFn f)
-
-/-- 意味: 区画の行の集まりで値が決まる集約関数。ANY_VALUE、ARRAY_AGG と外部の集約は、同じ区画でも、行ごとに違う値を
-返しうるので、区画全体にわたる窓関数としては扱わない。 -/
-def _root_.Flowtract.GoogleSql.Core.AggFn.fixedValue : Core.AggFn → Bool
-  | .countStar | .count | .countDistinct | .sum | .min | .max => true
-  | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .ext _ _ => false
-
-/-- 意味: 窓関数。範囲は、区画の全体か、SUM の、先頭の行から現在の行まで（ROWS）だけ。 -/
-def winCall (D : Decls) (f : Fn) (distinct : Bool) (frame : Option (String × Bound × Bound)) (as : List Core.Expr) :
-    V (Core.WinFn × List Core.Expr) :=
-  match frame with
-  | none =>
-    if distinct ∨ f.safe then refuse (badCall f distinct) else
-    match D.extern? f.name f.sig.context with
-    | some c => match c.form with
-      | .window .. => if c.consts = [] then .ok (.ext c.callee [], as) else refuse (.external "window function" f.name)
-      | _ => refuse (.external "window function" f.name)
-    | none => match winOf f.name, as with
-      | some .rowNumber, [] => .ok (.rowNumber, [])
-      | some .lag, [a] => .ok (.lag, [a])
-      | some .lead, [a] => .ok (.lead, [a])
-      | _, _ => refuse (bareFn f)
-  | some (u, .mk s none, .mk e none) =>
-    if s = "UNBOUNDED_PRECEDING" ∧ e = "UNBOUNDED_FOLLOWING" then do
-      let a ← aggCall D f distinct as
-      if a.fn.fixedValue then .ok (.whole a.fn, a.args)
-      else refuse (.value "ResolvedAnalyticFunctionCall" "function" f.name "COUNT, COUNTIF, SUM, MIN, MAX, LOGICAL_AND and LOGICAL_OR over a whole partition")
-    else if u = "ROWS" ∧ s = "UNBOUNDED_PRECEDING" ∧ e = "CURRENT_ROW" ∧ aggOf f.name = some .sum ∧ !distinct ∧ !f.safe
-        ∧ (D.extern? f.name f.sig.context).isNone then .ok (.sumRows, as)
-    else refuse (.value "ResolvedWindowFrame" "frame" (u ++ " " ++ s ++ " .. " ++ e)
-      "the whole partition, and SUM over ROWS from the first to the current row")
-  | some _ => refuse (.value "ResolvedWindowFrame" "frame" "an offset"
-      "the whole partition, and SUM over ROWS from the first to the current row")
 
 /-- A constant argument: of LIMIT, or an option of a table function. -/
 def countOf : Expr → V Nat
   | .lit _ (.int k) _ _ => if 0 ≤ k then .ok k.toNat else refuse (.value "ResolvedLimitOffsetScan" "limit" "a negative number" "a constant")
   | _ => refuse (.value "ResolvedLimitOffsetScan" "limit" "an expression" "a constant")
+
+/-- Whether the call leaves out NULLs. RESPECT NULLS is what ARRAY_AGG does without it. -/
+def ignoreOf (f : Fn) (nulls : String) : V Bool :=
+  if defaultNulls nulls ∨ (nulls = "RESPECT_NULLS" ∧ f.name = "GoogleSQL:array_agg") then .ok false
+  else if nulls = "IGNORE_NULLS" then .ok true
+  else refuse (.value "ResolvedAggregateFunctionCall" "null_handling_modifier" nulls "IGNORE NULLS")
+
+def havingOf : Option String → V (Option Bool)
+  | none => .ok none
+  | some kind =>
+    if kind = "MAX" then .ok (some true) else if kind = "MIN" then .ok (some false)
+    else refuse (.value "ResolvedAggregateHavingModifier" "kind" kind "MAX and MIN")
+
+def limitOf : Option Expr → V (Option Nat)
+  | none => .ok none
+  | some e => do .ok (some (← countOf e))
+
+/-- 意味: 集約関数に付く指定を、中核の指定で書く。`width` は、行ごとに計算する式の数（関数の引数、`HAVING` の式、`ORDER BY` のキー）。`DISTINCT` の
+ほかに指定が無ければ「なし」。 -/
+def aggMods (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem) (limit : Option Expr) :
+    V (Option Core.AggMods) := do
+  let ignore ← ignoreOf f nulls
+  let max ← havingOf having
+  let dirs ← order.mapM dirOf
+  let n ← limitOf limit
+  if ignore = false ∧ max = none ∧ dirs = [] ∧ n = none then .ok none
+  else .ok (some ⟨width - order.length - having.toList.length, distinct, ignore, max, dirs, n⟩)
+
+/-- 意味: 集約関数を中核の関数で書く。指定が無ければ中核の関数そのもの、あれば、指定の付いた関数。COUNT(DISTINCT x) は中核の関数の 1 つ、
+指定の無い COUNTIF は、TRUE でない行を NULL にした COUNT。 -/
+def aggCall (D : Decls) (f : Fn) (t : Ty) (distinct : Bool) (m : Option Core.AggMods) (as : List Core.Expr) : V Core.AggCall :=
+  if f.safe then refuse (bareFn f) else
+  match D.extern? f.name f.sig.context with
+  | some c => match c.form, distinct, m with
+    | .aggregate .., false, none => if c.consts = [] then .ok ⟨.ext c.callee [], as⟩ else refuse (.external "aggregate function" f.name)
+    | _, _, _ => refuse (if distinct then badCall f true else .external "aggregate function" f.name)
+  | none => match t.sql?.bind (aggOf f.name) with
+    | none => refuse (bareFn f)
+    | some a => match m, distinct with
+      | some m, _ => .ok ⟨.of m a, as⟩
+      | none, true => match a, as with
+        | .count, [e] => .ok ⟨.countDistinct, [e]⟩
+        | _, _ => .ok ⟨.of { args := as.length, distinct := true } a, as⟩
+      | none, false => match a, as with
+        | .lib .countIf, [e] => .ok ⟨.count, [.ite e (.lit .int64 (Value.int 1)) (.lit .int64 none)]⟩
+        | _, _ => .ok ⟨a, as⟩
+
+/-- 意味: 窓の範囲を中核の範囲で書く。 -/
+def frameConv (is : List OrderItem) : Option (String × Bound × Bound) → V (Option Core.Frame)
+  | none => .ok none
+  | some fr => match windowFrame is fr with
+    | some g => .ok (some g)
+    | none => refuse (.value "ResolvedWindowFrame" "frame" (fr.1 ++ " " ++ kind fr.2.1 ++ " .. " ++ kind fr.2.2)
+        "ROWS and RANGE between UNBOUNDED, CURRENT ROW and a constant that is not negative, in RANGE of the type of the one ORDER BY key (INT64, NUMERIC, BIGNUMERIC)")
+where
+  kind : Bound → String | .mk k _ => k
+
+/-- A function of a place in the partition. The keys of the order stand after the arguments, except for the functions that have a name of their own. -/
+def posCall (p : Core.PosFn) (es : List Core.Expr) (order : List (Core.Expr × Core.Dir)) (g : Option Core.Frame) : Core.WinFn × List Core.Expr :=
+  match p, es, g with
+  | .rowNumber, [], none => (.rowNumber, [])
+  | .shift true, [a], none => (.lag, [a])
+  | .shift false, [a], none => (.lead, [a])
+  | p, es, g => (.pos p es.length g (order.map (·.2)), es ++ order.map (·.1))
+
+/-- An aggregate function over a frame. -/
+def frameCall (a : Core.AggCall) (order : List (Core.Expr × Core.Dir)) (g : Core.Frame) : Core.WinFn × List Core.Expr :=
+  if g.lo = .free ∧ g.hi = .free then (.whole a.fn, a.args)
+  else if a.fn = .sum ∧ g = ⟨false, .free, .cur⟩ then (.sumRows, a.args)
+  else (.frame a.fn a.args.length g (order.map (·.2)), a.args ++ order.map (·.1))
+
+/-- 意味: 窓関数を中核の関数と引数で書く。`is` と `order` は、窓の `ORDER BY` と、それを変換したもの。 -/
+def winCall (D : Decls) (f : Fn) (t : Ty) (distinct : Bool) (nulls : String) (is : List OrderItem) (fr : Option (String × Bound × Bound))
+    (as : List Core.Expr) (order : List (Core.Expr × Core.Dir)) : V (Core.WinFn × List Core.Expr) :=
+  if f.safe then refuse (badCall f distinct) else
+  match D.extern? f.name f.sig.context with
+  | some c => match c.form, fr, distinct with
+    | .window .., none, false => if c.consts = [] ∧ defaultNulls nulls = true then .ok (.ext c.callee [], as) else refuse (.external "window function" f.name)
+    | _, _, _ => refuse (.external "window function" f.name)
+  | none => match t.sql?.bind (posOf f.name · nulls), fr with
+    | some p, fr => do
+      let g ← frameConv is fr
+      if distinct = false ∧ g.isSome = p.framed then .ok (posCall p as order g) else refuse (badCall f distinct)
+    | none, none => refuse (badCall f distinct)
+    | none, some fr => do
+      let g ← frameConv is (some fr)
+      let m ← aggMods f as.length distinct nulls none [] none
+      let a ← aggCall D f t distinct m as
+      match g with
+      | some g => .ok (frameCall a order g)
+      | none => refuse (badCall f distinct)
 
 mutual
 /-- 意味: 定数の式の値。STRUCT の並びも定数とみなす。 -/
@@ -388,11 +426,10 @@ abbrev noHoist (n : Nat) (hs : List Hoist) (where_ : String) : V Unit :=
 /-- One window function after the other; every one appends its column. -/
 def winsConv (D : Decls) (o : Outer) : List (List (Col × Bool) × List OrderItem × Col × Win) → List (List Core.Expr) →
     Slots → Rel → V (Slots × Rel)
-  | (p, is, c, .mk f _ _ d nulls fr) :: ws, as :: ass, cur, q => do
+  | (p, is, c, .mk f t _ d nulls fr) :: ws, as :: ass, cur, q => do
     let part ← p.mapM fun x => colExpr o cur x.1 x.2
     let order ← orderExprs o cur is
-    if !defaultNulls nulls then refuse (.value "ResolvedAnalyticFunctionCall" "null_handling_modifier" nulls "none")
-    let (fn, args) ← winCall D f d fr as
+    let (fn, args) ← winCall D f t d nulls is fr as order
     if cur.any (·.any (·.id = c.id)) then bad "column" s!"id {c.id} is introduced twice"
     winsConv D o ws ass (cur ++ [some c]) (.window part order fn args q)
   | [], [], cur, q => .ok (cur, q)
@@ -467,6 +504,10 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
       | some c =>
         if as.any fun a => (partOf a).isSome then refuse (.external "function" f.name)
         .ok (.col (cur.length + hs.length), hs ++ [.call c es])
+      | none => match freshOf f.name with
+      | some g =>
+        if as.length ≠ 0 ∨ f.safe ∨ g.type ≠ s then refuse (bareFn f)
+        .ok (.col (cur.length + hs.length), hs ++ [.fresh g])
       | none =>
         let e ← orRefuse (bareFn f) ((calledOp f.name (as.filterMap partOf) f.safe (some s) es.length).bind (·.expr s es))
         .ok (e, hs)
@@ -525,13 +566,11 @@ def Computed.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List (Col 
 
 def Aggs.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List (Col × Agg) → V (List Core.AggCall × List Hoist)
   | [] => .ok ([], [])
-  | (_, .mk f _ as d nulls order limit) :: rest => do
-    if !defaultNulls nulls then refuse (.value "ResolvedAggregateFunctionCall" "null_handling_modifier" nulls "none")
-    if !order.isEmpty then refuse (.field "ResolvedAggregateFunctionCall" "order_by_item_list")
-    if limit.isSome then refuse (.field "ResolvedAggregateFunctionCall" "limit")
+  | (_, .mk f t as d nulls having order limit) :: rest => do
+    let m ← aggMods f as.length d nulls having order limit
     let (es, hs) ← Exprs.conv D W o cur as
     if es.length ≠ as.length then refuse (bareFn f)
-    let a ← aggCall D f d es
+    let a ← aggCall D f t d m es
     let (as', hs') ← Aggs.conv D W o (cur ++ hs.map fun _ => none) rest
     .ok (a :: as', hs ++ hs')
 
@@ -620,6 +659,9 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
       let p ← Cond.conv D W o cur outer on
       checked D o (← pick cur h.cols (arrayRel e outer (hoist hs q.cols.length q.rel) p))
     | _, _ => refuse (.value "ResolvedArrayScan" "array_expr_list" "several arrays" "one array")
+  | .grouping h _ _ _ _ _ b => do
+    let p ← b.conv D W o
+    if p.cols = h.cols then .ok p else bad "ResolvedAggregateScan" "other columns than its grouping sets"
   | .withs h es q => do
     let W' ← Entries.conv D W es
     let p ← q.conv D W' o
@@ -724,9 +766,9 @@ end
 def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
   if D.externs.any fun e => decide (e.name = name ∧ e.context = sig.context) then [] else
   let known := match kind with
-    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name)
-    | .aggregate => (aggOf name).isSome
-    | .window => (winOf name).isSome || (aggOf name).isSome
+    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name) || (freshOf name).isSome
+    | .aggregate => isAgg name
+    | .window => isPos name || isAgg name
     | .table => false
   if known then []
   else if kind != .table && name.startsWith "GoogleSQL:" then [.function name sig.context]

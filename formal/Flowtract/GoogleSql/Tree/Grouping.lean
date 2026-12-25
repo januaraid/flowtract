@@ -1,0 +1,130 @@
+import Flowtract.GoogleSql.Tree.Syntax
+
+/-!
+# Flowtract.GoogleSql.Tree.Grouping — GROUPING SETS, ROLLUP, CUBE and GROUPING as a union
+
+`GROUP BY GROUPING SETS`, `ROLLUP` and `CUBE` "take a grouping list, generate grouping sets from it, and then produce a table as a union
+of queries grouped by each grouping set"; keys outside the set are NULL (query-syntax, "Group rows by GROUPING SETS"), and `GROUPING(k)`
+is 0 where `k` is in the set, else 1 (aggregate_functions, `GROUPING`). `groupingBody` writes this union down.
+
+Two points are left open on the safe side:
+
+* The analyzer says that the input is computed once for all sets. Here every query of the union computes it anew, which permits that
+  and more (a difference only where the input has several permitted results).
+* **The grand total of no row.** The documentation calls the empty set "equivalent to no `GROUP BY`", which gives a row also for an empty
+  input; the reference implementation gives none when there are keys besides. Both are permitted: the row stays if there was an input row,
+  and otherwise by a condition with an open value (`RAND() < 0.5`).
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+/-- 意味: 組の並びから、いくつかを選んだ並びのすべて。 -/
+def subsets {α : Type} : List α → List (List α)
+  | [] => [[]]
+  | a :: as => (subsets as).map (a :: ·) ++ subsets as
+
+mutual
+/-- 意味: 1 つの項目が表す、グループ化の集合の数。 -/
+def GroupingSet.count : GroupingSet → Nat
+  | .set _ => 1
+  | .rollup ps => ps.length + 1
+  | .cube ps => 2 ^ ps.length
+  | .list gs => GroupingSet.countAll gs
+  | .product gs => GroupingSet.countProduct gs
+def GroupingSet.countAll : List GroupingSet → Nat
+  | [] => 0
+  | g :: gs => g.count + GroupingSet.countAll gs
+def GroupingSet.countProduct : List GroupingSet → Nat
+  | [] => 1
+  | g :: gs => g.count * GroupingSet.countProduct gs
+end
+
+mutual
+/-- 意味: 1 つの項目が表す、グループ化の集合の並び。同じ集合が 2 度現れれば、行も 2 度現れる。
+
+例: `ROLLUP(a, b)` は `()`・`(a)`・`(a, b)`、`CUBE(a, b)` は `(a, b)`・`(a)`・`(b)`・`()`、`a, ROLLUP(b)` は `(a)`・`(a, b)`。 -/
+def GroupingSet.expand : GroupingSet → List (List Col)
+  | .set cs => [cs]
+  | .rollup ps => (List.range (ps.length + 1)).map fun n => (ps.take n).flatten
+  | .cube ps => (subsets ps).map List.flatten
+  | .list gs => GroupingSet.expandAll gs
+  | .product gs => GroupingSet.expandProduct gs
+/-- 意味: 項目の並びが表す集合の、すべての並び。 -/
+def GroupingSet.expandAll : List GroupingSet → List (List Col)
+  | [] => []
+  | g :: gs => g.expand ++ GroupingSet.expandAll gs
+/-- 意味: 項目ごとに 1 つずつ集合を選んで合わせたもの、のすべて。 -/
+def GroupingSet.expandProduct : List GroupingSet → List (List Col)
+  | [] => [[]]
+  | g :: gs => g.expand.flatMap fun s => (GroupingSet.expandProduct gs).map (s ++ ·)
+end
+
+/-- A function of the analyzer, for the parts `groupingBody` adds. -/
+private def builtin (n : String) : Fn := ⟨"GoogleSQL:" ++ n, ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
+
+/-- 意味: キーの無い集約の 1 行。ただし、入力に行が無いときは、行があることも無いことも許す（公式文書と参照実装が一致しない）。 -/
+def openTotal (cols : List Col) (input : Scan) (aggs : List (Col × Agg)) : Scan :=
+  let int : Ty := .simple "INT64"
+  let bool : Ty := .simple "BOOL"
+  let double : Ty := .simple "DOUBLE"
+  let rows : Col := ⟨(aggs.map (·.1.id)).foldl max 0 + 1, "$grouping", "$rows", int⟩
+  .filter ⟨cols, false, false⟩
+    (.aggregate ⟨cols ++ [rows], false, false⟩ input [] (aggs ++ [(rows, .mk (builtin "$count_star") int [] false "" none [] none)]))
+    (.call (builtin "$or") bool
+      [.call (builtin "$greater") bool [.col rows false, .lit int (.int 0) false 0],
+        .call (builtin "$less") bool [.call (builtin "rand") double [], .lit double (.double 0x3FE0000000000000) false 0]])
+
+/-- 意味: 1 つの集合 `set` による集約。集合に無いキーは NULL、`GROUPING(k)` は `k` が集合にあれば 0、無ければ 1。 -/
+def groupedBy (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (calls : List (Col × Col))
+    (set : List Col) : Scan :=
+  let here := keys.filter (set.contains ·.1)
+  let cols := h.all.filter (here.map (·.1) ++ aggs.map (·.1)).contains
+  let added := h.all.filterMap fun c => match calls.find? (·.2 = c) with
+    | some k => some (c, .lit (.simple "INT64") (.int (if set.contains k.1 then 0 else 1)) false 0)
+    | none => if (keys.map (·.1)).contains c && !set.contains c then some (c, .lit c.type .null false 0) else none
+  .project ⟨h.all, false, false⟩ added
+    (if here.isEmpty && !keys.isEmpty then openTotal cols input aggs else .aggregate ⟨cols, false, false⟩ input here aggs)
+
+/-- 意味: `GROUPING SETS`・`ROLLUP`・`CUBE` の付いた集約を、集合ごとの集約の `UNION ALL` として書いたもの。 -/
+def groupingBody (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (sets : List GroupingSet)
+    (calls : List (Col × Col)) : Scan :=
+  .setOp h "UNION_ALL" ((GroupingSet.expandAll sets).map fun s => (groupedBy h input keys aggs calls s, h.all))
+
+mutual
+/-- The columns an item names. -/
+def GroupingSet.cols : GroupingSet → List Col
+  | .set cs => cs
+  | .rollup ps | .cube ps => ps.flatten
+  | .list gs | .product gs => GroupingSet.colsAll gs
+def GroupingSet.colsAll : List GroupingSet → List Col
+  | [] => []
+  | g :: gs => g.cols ++ GroupingSet.colsAll gs
+end
+
+/-- 意味: 1 つの集約に許すグループ化の集合の数の上限。解析器の参照実装の上限（`AggregateOp::kMaxGroupingSets`）と同じ。 -/
+def maxGroupingSets : Nat := 4096
+
+/-- 意味: `GROUPING SETS` などの記述を断る理由。キーでない列を指すもの、集合の無い `GROUPING`、多すぎる集合。 -/
+def groupingReasons (keys : List (Col × Expr)) (sets : List GroupingSet) (calls : List (Col × Col)) : List ReadRefusal :=
+  (if (GroupingSet.colsAll sets ++ calls.map (·.1)).all (keys.map (·.1)).contains then []
+    else [.inconsistent "ResolvedAggregateScan" "a grouping set with a column that is no key"]) ++
+  (if sets.isEmpty && !calls.isEmpty then [.value "ResolvedAggregateScan" "grouping_call_list" "GROUPING without grouping sets" "none"] else []) ++
+  (if GroupingSet.countAll sets ≤ maxGroupingSets then []
+    else [.value "ResolvedAggregateScan" "grouping_set_list" "more than 4096 grouping sets" "at most 4096"])
+
+section
+private def a : Col := ⟨1, "", "a", .simple "INT64"⟩
+private def b : Col := ⟨2, "", "b", .simple "INT64"⟩
+private def c : Col := ⟨3, "", "c", .simple "INT64"⟩
+
+/-- `ROLLUP(a, b)` -/
+example : (GroupingSet.rollup [[a], [b]]).expand = [[], [a], [a, b]] := by rfl
+/-- `CUBE(a, b)` -/
+example : (GroupingSet.cube [[a], [b]]).expand = [[a, b], [a], [b], []] := by rfl
+/-- `GROUPING SETS (a, ROLLUP(b, c))` -/
+example : (GroupingSet.list [.set [a], .rollup [[b], [c]]]).expand = [[a], [], [b], [b, c]] := by rfl
+/-- `GROUP BY a, ROLLUP(b)` -/
+example : (GroupingSet.product [.set [a], .rollup [[b]]]).expand = [[a], [a, b]] := by rfl
+end
+
+end Flowtract.GoogleSql.Tree

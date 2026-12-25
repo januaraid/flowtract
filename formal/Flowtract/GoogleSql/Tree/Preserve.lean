@@ -65,6 +65,12 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
       simp only [Scan.conv, bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
     | [], _ | _ :: _ :: _, _ | [_], [] | [_], _ :: _ :: _ => simp [Scan.conv, bind_ok] at h
+  | grouping hd i ks as gs cs b =>
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, _, h⟩ := h
+    split at h
+    · cases h; assumption
+    · simp at h
   | withs hd es q =>
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, h⟩ := h
@@ -214,12 +220,19 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
         cases hp with
         | extern _ => exact S.column (by simp) hc hr
         | call ha hp => exact Q ρ hc.left r hr _ ha p e hp
-      · simp only [bind_ok, orRefuse_ok, Option.bind_eq_some_iff] at h
+      · split at h
+        · obtain ⟨rfl, rfl, rfl⟩ := fresh_ok h1 h
+          have S := esim_fresh (D := D) (w := w) (db := db) (node := node) (x := x) (o := o) (ρo := ρo) (cur := cur) (t := t) (by assumption) (by assumption) (by assumption)
+          refine ⟨S, fun ρ hc r hr p e hp => ?_⟩
+          cases hp with
+          | extern _ => exact S.column (by simp) hc hr
+          | call ha _ => cases ha
+        simp only [bind_ok, orRefuse_ok, Option.bind_eq_some_iff] at h
         obtain ⟨e, ⟨op, h4, h5⟩, h⟩ := h
         cases h
         have hn : f.name ∉ lazyNames := by assumption
         have hs' : scalarCallee D f = none := by assumption
-        refine ⟨esim_call hn hs' (sqlType_ok h2) h4 h5 L, fun ρ hc r hr p e hp => ?_⟩
+        refine ⟨esim_call hn hs' (by assumption) (sqlType_ok h2) h4 h5 L, fun ρ hc r hr p e hp => ?_⟩
         cases hp with
         | extern h => have := h.2; rw [hs'] at this; cases this
         | call ha hp => exact Q ρ hc r hr _ ha p e hp
@@ -289,20 +302,17 @@ theorem Computed.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Out
 
 theorem Aggs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
-      ∃ ys : List (List Core.Expr × Core.AggCall), gs = ys.map (·.2) ∧ AggsAs D as ys ∧ (∀ a ∈ as, PlainAgg a) ∧
+      ∃ ys : List (List Core.Expr × Core.AggCall), gs = ys.map (·.2) ∧ AggsAs D as ys ∧
         LSim (meaning D w node) x o w db node ρo cur (as.flatMap aggArgs) (ys.flatMap (·.1)) hs
-  | [], _, _, h => by cases h; exact ⟨[], rfl, trivial, nofun, LSim.nil⟩
-  | (c, .mk f t as d n is l) :: rest, _, _, h => by
+  | [], _, _, h => by cases h; exact ⟨[], rfl, trivial, LSim.nil⟩
+  | (c, .mk f t as d n hv is l) :: rest, _, _, h => by
     simp only [Aggs.conv, bind_ok, refuse_else] at h
-    obtain ⟨h1, h2, h3, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
+    obtain ⟨m, h1, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
     cases h
     obtain ⟨L, hl, _⟩ := Exprs.sim hx hO as h4
     rw [valueArgs_all (by simpa [hl] using h5)] at L
-    obtain ⟨ys, rfl, h8, h9, L'⟩ := Aggs.sim hx hO rest h7
-    refine ⟨(es, g) :: ys, rfl, ⟨⟨c, f, t, as, d, n, is, l, rfl, by simpa using h1, by simpa using h5, h6⟩, h8⟩, fun a ha => ?_, L.append L'⟩
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact ⟨by simpa using h2, by simpa using h3⟩
-    · exact h9 a ha
+    obtain ⟨ys, rfl, h8, L'⟩ := Aggs.sim hx hO rest h7
+    exact ⟨(es, g) :: ys, rfl, ⟨⟨c, f, t, as, d, n, hv, is, l, m, rfl, by simpa using h5, h1, h6⟩, h8⟩, L.append L'⟩
 
 theorem Wins.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (fs : List (Col × Win)) {ess : List (List Core.Expr)} {hs : List Hoist}, Wins.conv D W O cur fs = .ok (ess, hs) →
@@ -437,8 +447,8 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     obtain ⟨q, h1, ⟨ks, hs⟩, h2, ⟨gs, hs'⟩, h3, h4, P0, h5, h⟩ := h
     refine aggregate_node (Scan.sim hx i h1) (by simpa using h4) (fun hO => ?_) h5 h
     obtain ⟨L, hl⟩ := Computed.sim hx hO keys h2
-    obtain ⟨ys, h6, h7, h8, L'⟩ := Aggs.sim hx hO as h3
-    exact ⟨hl, ys, h6, h7, h8, L.append L'⟩
+    obtain ⟨ys, h6, h7, L'⟩ := Aggs.sim hx hO as h3
+    exact ⟨hl, ys, h6, h7, L.append L'⟩
   | .analytic hd i gs, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, ⟨ass, hs⟩, h2, ⟨cur, r⟩, h3, P0, h4, h⟩ := h
@@ -461,6 +471,22 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     exact array_node (Input.sim hx i h1) (fun hO => (Expr.sim hx hO a h2).1) h3.1 h3.2 (fun hO => Cond.sim hx hO on h4) h5 h
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
+  | .grouping hd i ks as gs cs b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨p, h2, h⟩ := h
+    split at h
+    · cases h
+      refine ssim_intro rfl fun {o _ _} hO hc hv => ?_
+      cases hv with
+      | grouping hv hp =>
+        obtain ⟨_, e, t, h3, h4, h5⟩ := (Scan.sim hx b h2).ok hO hc hv
+        cases e
+        have hp := perm_of_ite hp
+        obtain ⟨t', h6, h7⟩ := Each.perm hp.symm h4
+        exact ⟨_, rfl, t', h3.perm _ _ _ h6, h7, fun r hr => h5 r (hp.mem_iff.1 hr)⟩
+      | groupingErr hv => exact not_ok ((Scan.sim hx b h2).ok hO hc hv)
+      | input hm => cases hm
+    · simp at h
   | .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨W', h1, p, h2, h⟩ := h
@@ -499,7 +525,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact first_node (Scan.sim hx i h4) h3 h5 (by simpa using h6) h7 h8 h
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else, orRefuse_ok] at h

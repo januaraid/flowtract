@@ -28,10 +28,20 @@ def aggText : Core.AggFn → String
   | .countStar | .count => "COUNT" | .countDistinct => "COUNT(DISTINCT …)" | .sum => "SUM" | .min => "MIN or LOGICAL_AND"
   | .max => "MAX or LOGICAL_OR" | .anyValue => "ANY_VALUE" | .arrayAgg | .arrayAggBy _ _ => "ARRAY_AGG" | .stringAgg _ _ _ => "STRING_AGG"
   | .ext f _ => f.fn
+  | .of m a => aggText a ++ (if m.distinct then " with DISTINCT" else "") ++ (if m.having.isSome then " with HAVING MAX or HAVING MIN" else "") ++
+      (if m.order.isEmpty then "" else " with ORDER BY")
+  | .lib f => f.entry.text
+
+def posText : Core.PosFn → String
+  | .rowNumber => "ROW_NUMBER" | .rank => "RANK" | .denseRank => "DENSE_RANK" | .percentRank => "PERCENT_RANK" | .cumeDist => "CUME_DIST" | .ntile => "NTILE"
+  | .shift true => "LAG" | .shift false => "LEAD" | .first _ => "FIRST_VALUE" | .last _ => "LAST_VALUE" | .nth _ => "NTH_VALUE"
+  | .percentileCont _ _ => "PERCENTILE_CONT" | .percentileDisc _ => "PERCENTILE_DISC"
+  | .fresh .rand => "RAND" | .fresh .uuid => "GENERATE_UUID"
 
 def winText : Core.WinFn → String
   | .rowNumber => "ROW_NUMBER" | .lag => "LAG" | .lead => "LEAD" | .sumRows => "SUM over ROWS" | .whole a => aggText a ++ " over a partition"
   | .ext f _ => f.fn
+  | .frame a _ _ _ => aggText a ++ " over a window frame" | .pos f _ _ _ => posText f
 
 mutual
 /-- The innermost operation of an expression without a type. -/

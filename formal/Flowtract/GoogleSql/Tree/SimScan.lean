@@ -252,17 +252,28 @@ theorem col_val {O : Outer} {c : Col} {k : Bool} {e : Core.Expr} {r : Asn} {ρ :
     · simp at h
 
 theorem dirOf_ok {i : OrderItem} {d : Core.Dir} (h : dirOf i = .ok d) (a b : Value) : i.before a b = !Core.keyLe d b a := by
+  have key : ∀ far : Bool, OrderItem.before.nullsFirst i = (far == i.descending) → i.before a b = !Core.keyLe ⟨i.descending, far⟩ b a := fun far hf => by
+    have h1 : ∀ d : Core.Datum, Core.Value.le none (some d) = true := fun d => by cases d <;> simp [Core.Value.le, Core.Value.key]
+    have h2 : ∀ d : Core.Datum, Core.Value.le (some d) none = false := fun d => by cases d <;> simp [Core.Value.le, Core.Value.key]
+    cases a <;> cases b <;> simp only [OrderItem.before, Core.keyLe, hf, h1, h2] <;> cases i.descending <;> cases far <;> simp [Core.Value.le]
   unfold dirOf at h
   split at h
   · rename_i hn
     cases h
-    have hf : OrderItem.before.nullsFirst i = !i.descending := by
+    refine key false ?_
+    unfold OrderItem.before.nullsFirst
+    rcases hn with h | h <;> cases hd : i.descending <;> simp [h]
+  · split at h
+    · rename_i hn; cases h
+      refine key _ ?_
       unfold OrderItem.before.nullsFirst
-      rcases hn with h | h | ⟨h, h'⟩ | ⟨h, h'⟩ <;> simp_all
-    have h1 : ∀ d : Core.Datum, Core.Value.le none (some d) = true := fun d => by cases d <;> simp [Core.Value.le, Core.Value.key]
-    have h2 : ∀ d : Core.Datum, Core.Value.le (some d) none = false := fun d => by cases d <;> simp [Core.Value.le, Core.Value.key]
-    cases a <;> cases b <;> simp only [OrderItem.before, Core.keyLe, hf, h1, h2] <;> cases i.descending <;> simp [Core.Value.le]
-  · simp at h
+      simp [hn]
+    · split at h
+      · rename_i hn; cases h
+        refine key _ ?_
+        unfold OrderItem.before.nullsFirst
+        cases hd : i.descending <;> simp [hn]
+      · simp at h
 
 theorem before_keys {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} {O : Outer} {a b : Asn} {ρa ρb : Row}
     (h : Each (fun (i : OrderItem) (e : Core.Expr × Core.Dir) => colExpr O cur i.col i.correlated = .ok e.1 ∧ dirOf i = .ok e.2) is os)

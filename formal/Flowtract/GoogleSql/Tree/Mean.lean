@@ -59,34 +59,25 @@ theorem called_early {env : Core.Env} {name : String} {parts : List Int} {safe :
   rw [h', Option.bind_some] at h
   cases op' <;> first | exact he.elim | exact Option.some.inj h
 
-/-- 意味: 集約関数の値。COUNTIF は TRUE の行の数。LOGICAL_OR と LOGICAL_AND は、FALSE < TRUE の順での最大値と
-最小値。ほかは、中核の集約関数。 -/
-def AggOp.den (w : World) (s : Site) (sh : Core.Shuffle Core.Row) (rows : List (List Value)) : AggOp → EDen
-  | .countIf => Core.sizeDen .count (rows.filter fun r => r.headD none = some (.bool true)).length
-  | .countStar => AggFn.countStar.run w s sh rows
-  | .count => AggFn.count.run w s sh rows
-  | .sum => AggFn.sum.run w s sh rows
-  | .min | .all => AggFn.min.run w s sh rows
-  | .max | .any => AggFn.max.run w s sh rows
-  | .anyValue => AggFn.anyValue.run w s sh rows
-  | .arrayAgg => AggFn.arrayAgg.run w s sh rows
-
-/-- 意味: 宣言した契約と世界 `w` の下での、関数の意味。外部の関数の答えは、`node` の中のどこかの呼び出しの答え。 -/
+/-- 意味: 宣言した契約と世界 `w` の下での、関数の意味。外部の関数の答えは、`node` の中のどこかの呼び出しの答え。
+呼び出すたびに新しい値を返す関数の答えは、返しうる値のどれか。 -/
 def meaning (D : Decls) (w : World) (node : String) : Meaning where
   scalar f parts t vs res := match scalarCallee D f with
     | some c => ∃ s : Site, s.node = node ∧ res = oneRes (w.ext s c ⟨[], [vs]⟩)
-    | none => ∃ op, calledOp f.name parts f.safe t.sql? vs.length = some op ∧ res = op.value w.env vs
-  form f parts rs res := scalarCallee D f = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
+    | none => match freshOf f.name with
+      | some g => ∃ v, g.Allows v = true ∧ res = .ok v
+      | none => ∃ op, calledOp f.name parts f.safe t.sql? vs.length = some op ∧ res = op.value w.env vs
+  form f parts rs res := scalarCallee D f = none ∧ freshOf f.name = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
   cast a t safe v res := if a = t then res = .ok v else ∃ f, castOf a t = some f ∧ res = (castOp safe f).value w.env [v]
-  agg f _ rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig.context with
-    | some c => (AggFn.run w s sh rows (.ext c.callee [])).Out res
-    | none => ∃ op, aggOf f.name = some op ∧ (op.den w s sh rows).Out res
+  agg f t rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig.context with
+    | some c => (AggFn.run w s sh.still rows (.ext c.callee [])).Out res
+    | none => ∃ a, t.sql?.bind (aggOf f.name) = some a ∧ (a.run w s sh.still rows).Out res
   win f _ rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row) (fn : WinFn), s.node = node ∧
-    (match D.extern? f.name f.sig.context with
-      | some c => fn = .ext c.callee []
-      | none => ∃ op, winOf f.name = some op ∧ fn = match op with | .rowNumber => .rowNumber | .lag => .lag | .lead => .lead) ∧
+    (∃ c, D.extern? f.name f.sig.context = some c ∧ fn = .ext c.callee []) ∧
     ((∃ i < rows.length, ∃ e ∈ (fn.run w s sh rows i).errs, res = .error e) ∨
       ((∀ i < rows.length, (fn.run w s sh rows i).ok = true) ∧ res = .ok ((List.range rows.length).map fun i => (fn.run w s sh rows i).val)))
+  pos f t nulls s res := D.extern? f.name f.sig.context = none ∧
+    ∃ (p : Core.PosFn) (v : Value), t.sql?.bind (posOf f.name · nulls) = some p ∧ (p.run v s).Out res
   apart f := f.name ∉ lazyNames ∧ (scalarCallee D f).isSome = true
   tvf n context resolved args res := ∃ (s : Site) (c : Contract) (consts : Core.Row) (rows : List (List Value)),
     s.node = node ∧ D.extern? n context c.callee.model = some c ∧ Given D args = some (consts, c.callee.model, some rows) ∧

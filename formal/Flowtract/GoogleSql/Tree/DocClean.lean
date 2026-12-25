@@ -76,16 +76,16 @@ theorem always_kid {F q : Rel} {s s' : Site} {o : Row} (H : Always w db F s o)
     (h : ∀ w' ch, F.Clean w' db (.node {} fun _ => ch) s o → q.Clean w' db ch s' o) : Always w db q s' o :=
   fun w' hv ch => h w' ch (H w' hv _)
 
-/-- The choice of the order `t`, for whatever listing of these rows. -/
-noncomputable def fixed {α : Type} (t : List α) : Shuffle α := by
-  classical exact ⟨fun x => if x.Perm t then t else x, fun x => by split <;> first | exact List.Perm.symm ‹_› | exact .refl _⟩
+/-- The choice of the order `t`, for whatever listing of these rows; the values of open functions are those of `sh`. -/
+noncomputable def fixed {α : Type} (sh : Shuffle α) (t : List α) : Shuffle α := by
+  classical exact ⟨fun x => if x.Perm t then t else x, fun x => by split <;> first | exact List.Perm.symm ‹_› | exact .refl _, sh.free, sh.each⟩
 
-theorem fixed_run {α : Type} {t x : List α} (h : x.Perm t) : (fixed t).run x = t := by
+theorem fixed_run {α : Type} {sh : Shuffle α} {t x : List α} (h : x.Perm t) : (fixed sh t).run x = t := by
   unfold fixed; simp only [h, ↓reduceIte]
 
 theorem AggFn.run_fixed {w : World} {s : Site} {rows rows' : List Row} (h : rows'.Perm rows) (a : AggFn) (ord : Shuffle Row) :
-    a.run w s (fixed (ord.run rows)) rows' = a.run w s ord rows := by
-  have ho := fixed_run (h.trans (ord.perm rows).symm)
+    a.run w s (fixed ord (ord.run rows)) rows' = a.run w s ord rows := by
+  have ho := fixed_run (sh := ord) (h.trans (ord.perm rows).symm)
   have h := h.symm
   cases a <;> simp only [AggFn.run, ho]
   case countStar => rw [h.length_eq]
@@ -93,6 +93,8 @@ theorem AggFn.run_fixed {w : World} {s : Site} {rows rows' : List Row} (h : rows
   case countDistinct => exact congrArg _ (eraseDups_perm_length ((firstCol_perm h).filter _)).symm
   case sum => exact (sumDen_perm (firstCol_perm h)).symm
   case arrayAgg | arrayAggBy => rw [h.isEmpty_eq]
+  case of => rfl
+  case lib => rfl
 
 theorem subVal_errs_bag {k : SubKind} {d d' : Den} (hk : d.ok = true) (hk' : d'.ok = true) (h : d.rows.Perm d'.rows)
     (he : (Den.subVal k { d with errs := [] }).errs = []) (hd : d'.errs = []) : (Den.subVal k d').errs = [] := by
@@ -151,11 +153,11 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
   | .agg keys aggs q, s, o, hs, H => by
     have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
     refine ⟨docClean_of_always q (s := s.at 0) hs Hq, fun u hu => ⟨fun r hr e he => ?_, fun g hg a ha s' sh hs' => ?_⟩⟩
-    · obtain ⟨w1, ch, hv, -, hp, -, h⟩ := run_with hs Hq hu (fun _ => ⟨id, fun _ => .refl _⟩) s hs H
+    · obtain ⟨w1, ch, hv, -, hp, -, h⟩ := run_with hs Hq hu (fun _ => default) s hs H
       have := h.2.1 r (hp.mem_iff.2 hr) e he
       rwa [hv.env] at this
     · obtain ⟨w1, ch, hv, ho, hp, hx, h⟩ := run_with hs Hq hu
-        (fun _ => fixed (sh.run (g.2.map (rowOf (exprsOf w.env o.full a.args))))) s' hs' H
+        (fun _ => fixed sh (sh.run (g.2.map (rowOf (exprsOf w.env o.full a.args))))) s' hs' H
       obtain ⟨gs, hg1, hg2⟩ := keptGroups_bag (keys := exprsOf w.env o.full keys) hp
       obtain ⟨i, hi⟩ := List.getElem?_of_mem (hg1.mem_iff.1 hg)
       obtain ⟨g', hi', hr⟩ : ∃ g', (Den.keptGroups (exprsOf w.env o.full keys) (q.den w1 db (ch.kid 0) (s.at 0) o.full).rows)[i]? = some g' ∧
@@ -179,10 +181,10 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
   | .window part order f args q, s, o, hs, H => by
     have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
     refine ⟨docClean_of_always q (s := s.at 0) hs Hq, fun u hu => ⟨fun r hr e he => ?_, fun g hg p hpg hps s' sh hs' i hi => ?_⟩⟩
-    · obtain ⟨w1, ch, hv, -, hp, -, h⟩ := run_with hs Hq hu (fun _ => ⟨id, fun _ => .refl _⟩) s hs H
+    · obtain ⟨w1, ch, hv, -, hp, -, h⟩ := run_with hs Hq hu (fun _ => default) s hs H
       have := h.2.1 r (hp.mem_iff.2 hr) e he
       rwa [hv.env] at this
-    · obtain ⟨w1, ch, hv, ho, hp, hx, h⟩ := run_with hs Hq hu (fun m => if m % 2 = 0 then fixed p else sh) s' hs' H
+    · obtain ⟨w1, ch, hv, ho, hp, hx, h⟩ := run_with hs Hq hu (fun m => if m % 2 = 0 then fixed default p else sh) s' hs' H
       obtain ⟨gs, hg1, hg2⟩ := groups_bag (key := rowOf (exprsOf w.env o.full part)) hp
       obtain ⟨j, hj⟩ := List.getElem?_of_mem (hg1.mem_iff.1 hg)
       obtain ⟨g', hj', hr⟩ : ∃ g', (Den.groups (rowOf (exprsOf w.env o.full part)) (q.den w1 db (ch.kid 0) (s.at 0) o.full).rows)[j]? = some g' ∧
@@ -230,10 +232,10 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
   | .call f consts args q, s, o, hs, H => by
     have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
     refine ⟨docClean_of_always q (s := s.at 0) hs Hq, fun u hu r hr => ⟨fun e he => ?_, fun s' hs' => ?_⟩⟩
-    · obtain ⟨w1, ch, hv, -, hp, -, h⟩ := run_with hs Hq hu (fun _ => ⟨id, fun _ => .refl _⟩) s hs H
+    · obtain ⟨w1, ch, hv, -, hp, -, h⟩ := run_with hs Hq hu (fun _ => default) s hs H
       have := h.2.1 r (hp.mem_iff.2 hr) e he
       rwa [hv.env] at this
-    · obtain ⟨w1, ch, hv, -, hp, hx, h⟩ := run_with hs Hq hu (fun _ => ⟨id, fun _ => .refl _⟩) s' hs' H
+    · obtain ⟨w1, ch, hv, -, hp, hx, h⟩ := run_with hs Hq hu (fun _ => default) s' hs' H
       obtain ⟨i, hi⟩ := List.getElem?_of_mem (hp.mem_iff.2 hr)
       have := h.2.2 (r, i) (List.mem_zipIdx_iff_getElem?.2 hi)
       unfold extRun at this
@@ -241,7 +243,7 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
   | .rowwise f consts is n q, s, o, hs, H => by
     have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
     refine ⟨docClean_of_always q (s := s.at 0) hs Hq, fun u hu r hr s' hs' => ?_⟩
-    obtain ⟨w1, ch, hv, -, hp, hx, h⟩ := run_with hs Hq hu (fun _ => ⟨id, fun _ => .refl _⟩) s' hs' H
+    obtain ⟨w1, ch, hv, -, hp, hx, h⟩ := run_with hs Hq hu (fun _ => default) s' hs' H
     obtain ⟨i, hi⟩ := List.getElem?_of_mem (hp.mem_iff.2 hr)
     have := h.2 (r, i) (List.mem_zipIdx_iff_getElem?.2 hi)
     unfold extRun at this
@@ -249,7 +251,7 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
   | .table f consts q, s, o, hs, H => by
     have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
     refine ⟨docClean_of_always q (s := s.at 0) hs Hq, fun u hu s' hs' => ?_⟩
-    obtain ⟨w1, ch, hv, ho, hp, hx, h⟩ := run_with hs Hq hu (fun _ => fixed u) s' hs' H
+    obtain ⟨w1, ch, hv, ho, hp, hx, h⟩ := run_with hs Hq hu (fun _ => fixed default u) s' hs' H
     have := h.2
     unfold tableRun extRun at this
     rwa [hx 0 0, ho, fixed_run hp] at this
@@ -279,7 +281,7 @@ theorem doc_exists {db : Source} : ∀ (q : Rel) {o : Row}, q.DocClean w db node
   | .distinct q, _, h => let ⟨u, hu⟩ := doc_exists q h; ⟨_, u, hu, .refl _⟩
   | .limit order n q, o, h => by
     obtain ⟨u, hu⟩ := doc_exists q h.1
-    let sh : Shuffle Row := ⟨id, fun _ => .refl _⟩
+    let sh : Shuffle Row := default
     exact ⟨_, u, hu, Den.sorted (rowOf (exprsOf w.env o.full (order.map (·.1)))) (order.map (·.2)) sh u,
       Den.sorted_perm _ _ _ _, Den.sorted_pairwise (fun a => by simp [rowOf, exprsOf]) sh u, .refl _⟩
   | .join _ _ _ _ l r, _, h | .union l r, _, h =>
@@ -291,12 +293,12 @@ theorem doc_exists {db : Source} : ∀ (q : Rel) {o : Row}, q.DocClean w db node
         ∃ vs, r = g.1 ++ vs ∧ Each (fun (a : AggCall) v => a.fn.Gives w node (g.2.map (rowOf (exprsOf w.env o.full a.args))) v) aggs vs)
       fun g _ => by
         obtain ⟨vs, hv⟩ := Each.exists (l := aggs) (R := fun (a : AggCall) v =>
-          a.fn.Gives w node (g.2.map (rowOf (exprsOf w.env o.full a.args))) v) fun a _ => ⟨_, ⟨node, []⟩, ⟨id, fun _ => .refl _⟩, rfl, rfl⟩
+          a.fn.Gives w node (g.2.map (rowOf (exprsOf w.env o.full a.args))) v) fun a _ => ⟨_, ⟨node, []⟩, default, rfl, rfl⟩
         exact ⟨_, vs, rfl, hv⟩
     exact ⟨_, u, hu, out, ho, .refl _⟩
   | .window part order f args q, o, h => by
     obtain ⟨u, hu⟩ := doc_exists q h.1
-    let sh : Shuffle Row := ⟨id, fun _ => .refl _⟩
+    let sh : Shuffle Row := default
     obtain ⟨out, ho⟩ := Each.exists (l := Den.groups (rowOf (exprsOf w.env o.full part)) u) (R := fun (g : Row × List Row) (rs : List Row) =>
         ∃ (p : List Row) (vs : List Value), p.Perm g.2 ∧
         p.Pairwise (fun a b => keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) a)

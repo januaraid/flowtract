@@ -111,14 +111,14 @@ example : nul.le (i int64Min) = true ∧ (i int64Min).le nul = false ∧ nul.le 
     (fl (.ofInt (-5))).le (fl (.ofInt 3)) = true ∧ (fl (.ofInt 3)).le (fl (.ofInt (-5))) = false ∧
     (b false).le (b true) = true ∧ (b true).le (b false) = false ∧ (s "a").le (s "b") = true ∧ (s "b").le (s "a") = false ∧
     (d 1).le (d 2) = true ∧ (d 2).le (d 1) = false := by decide
-example : keyLe ⟨true⟩ (i 1) nul = true ∧ keyLe ⟨true⟩ nul (i 1) = false ∧ keyLe ⟨true⟩ (i 2) (i 1) = true := by decide
+example : keyLe { desc := true } (i 1) nul = true ∧ keyLe { desc := true } nul (i 1) = false ∧ keyLe { desc := true } (i 2) (i 1) = true := by decide
 
 /-! ## Aggregates, windows and rows, on the plain choice of the engine -/
 
 def rows (t : Table) (q : Rel) : Table := (q.run w (fun n => if n = "t" then some t else none) .plain).rows
 def t : Rel := .scan "t"
 def agg (f : AggFn) : Rel := .agg [] [⟨f, [.col 0]⟩] t
-def win (f : WinFn) (desc : Bool) : Rel := .project [.col 0, .col 1] (.window [] [(.col 0, ⟨desc⟩)] f [.col 0] t)
+def win (f : WinFn) (desc : Bool) : Rel := .project [.col 0, .col 1] (.window [] [(.col 0, ⟨desc, false⟩)] f [.col 0] t)
 def some3 : Table := [[i 2], [nul], [i 1]]
 
 /-- Aggregates skip NULL, COUNT(*) and ARRAY_AGG do not. -/
@@ -135,7 +135,7 @@ example : rows some3 (win .rowNumber false) = [[nul, i 1], [i 1, i 2], [i 2, i 3
     rows some3 (win .lag false) = [[nul, nul], [i 1, nul], [i 2, i 1]] ∧
     rows some3 (win .lead false) = [[nul, i 1], [i 1, i 2], [i 2, nul]] ∧
     rows some3 (win .sumRows false) = [[nul, nul], [i 1, i 1], [i 2, i 3]] := by decide
-example : rows some3 (.limit [(.col 0, ⟨true⟩)] 2 t) = [[i 2], [i 1]] ∧ rows some3 (.limit [(.col 0, ⟨false⟩)] 2 t) = [[nul], [i 1]] ∧
+example : rows some3 (.limit [(.col 0, ⟨true, false⟩)] 2 t) = [[i 2], [i 1]] ∧ rows some3 (.limit [(.col 0, ⟨false, false⟩)] 2 t) = [[nul], [i 1]] ∧
     rows [[i 1], [nul], [i 1], [nul]] (.distinct t) = [[i 1], [nul]] ∧ rows [[i 1]] (.union t t) = [[i 1], [i 1]] := by decide
 /-- UNNEST gives element and position from 0; a LEFT JOIN keeps the row of an empty array. -/
 example : rows [[arr [i 5, i 6]], [arr []]] (.project [.col 1, .col 2] (.unnest (.col 0) false t)) = [[i 5, i 0], [i 6, i 1]] ∧
@@ -152,16 +152,16 @@ example : rows [[nul]] (.apply .exists 1 t t) = [[nul, b true]] ∧
     rows [[i 1]] (.apply .scalar 1 (.filter (.call .lt [.outer 0, .col 0]) t) t) = [[i 1, nul]] ∧
     rows [[i 1]] (.apply .scalar 1 t t) = [[i 1, i 1]] := by decide
 /-- STRING_AGG and ARRAY_AGG in an order. -/
-example : rows [[s "b"], [nul], [s "a"]] (.agg [] [⟨.stringAgg "," none [⟨false⟩], [.col 0, .col 0]⟩] t) = [[s "a,b"]] ∧
-    rows [[i 1], [i 3], [i 2]] (.agg [] [⟨.arrayAggBy (some 2) [⟨true⟩], [.col 0, .col 0]⟩] t) = [[arr [i 3, i 2]]] := by decide
+example : rows [[s "b"], [nul], [s "a"]] (.agg [] [⟨.stringAgg "," none [{ desc := false }], [.col 0, .col 0]⟩] t) = [[s "a,b"]] ∧
+    rows [[i 1], [i 3], [i 2]] (.agg [] [⟨.arrayAggBy (some 2) [{ desc := true }], [.col 0, .col 0]⟩] t) = [[arr [i 3, i 2]]] := by decide
 /-- LIMIT counts the values STRING_AGG joins, without the NULLs; ARRAY_AGG counts the NULLs too. -/
 example : rows [[nul, i 1], [s "a", i 2], [s "b", i 3], [s "c", i 4]]
-      (.agg [] [⟨.stringAgg "," (some 2) [⟨false⟩], [.col 0, .col 1]⟩, ⟨.arrayAggBy (some 2) [⟨false⟩], [.col 0, .col 1]⟩] t) =
+      (.agg [] [⟨.stringAgg "," (some 2) [{ desc := false }], [.col 0, .col 1]⟩, ⟨.arrayAggBy (some 2) [{ desc := false }], [.col 0, .col 1]⟩] t) =
     [[s "a,b", arr [nul, s "a"]]] := by decide
 /-- The two zeros are one value in an order: the next key decides. -/
 example : rows [[fl (.ofInt 0), i 2], [fl negZero, i 1]]
-      (.agg [] [⟨.arrayAggBy none [⟨false⟩, ⟨false⟩], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] ∧
+      (.agg [] [⟨.arrayAggBy none [{ desc := false }, { desc := false }], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] ∧
     rows [[fl negZero, i 2], [fl (.ofInt 0), i 1]]
-      (.agg [] [⟨.arrayAggBy none [⟨false⟩, ⟨false⟩], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] := by decide
+      (.agg [] [⟨.arrayAggBy none [{ desc := false }, { desc := false }], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] := by decide
 
 end Flowtract.GoogleSql.Core.Cases.Functions

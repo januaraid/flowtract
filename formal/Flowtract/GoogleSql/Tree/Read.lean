@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Tree.Grouping
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
 
@@ -444,15 +444,45 @@ def nonScalar {β : Type} [Erase β] [Plain β] (arm : String) (r : Rule Msg β)
     (oneArm "AnyResolvedFunctionCallBaseProto" "resolved_non_scalar_function_call_base_node"
       (oneArm "AnyResolvedNonScalarFunctionCallBaseProto" arm r))
 
-/-- 意味: 集約関数の呼び出しの規則。`HAVING MAX` などの修飾、複数段の集約には規則が無い。 -/
+/-- An order key as an expression. -/
+def OrderItem.expr (i : OrderItem) : Expr := .col i.col i.correlated
+
+/-- The expressions computed for every row: the arguments, the one of HAVING, the order keys. -/
+def Agg.join (as : List Expr) (h : Option (String × Expr)) (o : List OrderItem) : List Expr :=
+  as ++ (h.toList.map (·.2) ++ o.map OrderItem.expr)
+
+/-- The arguments and the expression of HAVING again. -/
+def Agg.split (as : List Expr) (h : Option String) (o : List OrderItem) : List Expr × Option (String × Expr) :=
+  let as := as.take (as.length - o.length)
+  match h with
+  | none => (as, none)
+  | some k => (as.dropLast, as.getLast?.map (k, ·))
+
+theorem Agg.split_join (as : List Expr) (h : Option (String × Expr)) (o : List OrderItem) :
+    Agg.split (Agg.join as h o) (h.map (·.1)) o = (as, h) := by
+  have : (Agg.join as h o).take ((Agg.join as h o).length - o.length) = as ++ h.toList.map (·.2) := by
+    unfold Agg.join
+    rw [← List.append_assoc, List.length_append, List.length_map, Nat.add_sub_cancel, List.take_left]
+  unfold Agg.split
+  simp only [this]
+  cases h with
+  | none => simp
+  | some h => obtain ⟨k, e⟩ := h; simp
+
+/-- 意味: `HAVING MAX`・`HAVING MIN` の規則。 -/
+def havingRule (e : Rule Msg Expr) : Rule Msg (String × Expr) :=
+  message "ResolvedAggregateHavingModifierProto" (fEnum _ "kind" ** fMsg _ "having_expr" e)
+
+/-- 意味: 集約関数の呼び出しの規則。条件（`where_expr`）や複数段の集約には規則が無い。 -/
 def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
   nonScalar "resolved_aggregate_function_call_node"
     ((message "ResolvedAggregateFunctionCallProto"
       (fMsg _ "parent" (nonScalarBase env .aggregate e) **
-        fMsgs _ "order_by_item_list" orderItem ** fMsg? _ "limit" e **
+        fMsgs _ "order_by_item_list" orderItem ** fMsg? _ "limit" e ** fMsg? _ "having_modifier" (havingRule e) **
         fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
-      (Rule.iso (fun (((f, t, as), d, n), o, l, _) => Agg.mk f t as d n o l)
-        (fun (.mk f t as d n o l) => (((f, t, as), d, n), o, l, ())) fun _ => rfl))
+      (Rule.iso (fun (((f, t, as), d, n), o, l, h, _) => Agg.mk f t (Agg.join as h o) d n (h.map (·.1)) o l)
+        (fun (.mk f t as d n h o l) => (((f, t, (Agg.split as h o).1), d, n), o, l, (Agg.split as h o).2, ()))
+        fun (((f, t, as), d, n), o, l, h, _) => by simp only [Agg.split_join]))
 
 /-- 意味: 窓の範囲の端の規則。 -/
 def boundRule (e : Rule Msg Expr) : Rule Msg Bound :=
@@ -659,7 +689,7 @@ def scanTag : Scan → String
   | .filter .. => "resolved_filter_scan_node"
   | .project .. => "resolved_project_scan_node"
   | .join .. => "resolved_join_scan_node"
-  | .aggregate .. => "resolved_aggregate_scan_base_node"
+  | .aggregate .. | .grouping .. => "resolved_aggregate_scan_base_node"
   | .analytic .. => "resolved_analytic_scan_node"
   | .setOp .. => "resolved_set_operation_scan_node"
   | .array .. => "resolved_array_scan_node"
@@ -668,6 +698,45 @@ def scanTag : Scan → String
   | .tvf .. => "resolved_tvfscan_node"
   | .orderBy .. => "resolved_order_by_scan_node"
   | .limit .. => "resolved_limit_offset_scan_node"
+
+/-- 意味: グループ化のキーの列を指す規則。 -/
+def keyRef : Rule Msg Col :=
+  columnRef.comp (Rule.build (fun (c, b) => if b then refuse (.inconsistent "ResolvedColumnRefProto" "a key of an outer query") else .ok c)
+    (fun c => (c, false)) (by
+      intro ⟨c, b⟩ r h
+      dsimp only at h
+      split at h
+      · cases h
+      · rename_i hb; cases h; simp at hb; rw [hb]))
+
+/-- 意味: `ROLLUP` と `CUBE` の、まとめて扱う列の組の規則。 -/
+def multiColumn : Rule Msg (List Col) :=
+  message "ResolvedGroupingSetMultiColumnProto" (fMsgs _ "column_list" keyRef)
+
+/-- The node kind of an item of GROUP BY. -/
+def groupingTag : GroupingSet → String
+  | .set _ => "resolved_grouping_set_node"
+  | .rollup _ => "resolved_rollup_node"
+  | .cube _ => "resolved_cube_node"
+  | .list _ => "resolved_grouping_set_list_node"
+  | .product _ => "resolved_grouping_set_product_node"
+
+/-- 意味: `GROUPING SETS`・`ROLLUP`・`CUBE` の 1 項目の規則。数は、入れ子の深さの残り。解析器の答えの入れ子は 3 段まで。 -/
+def groupingRule : Nat → Rule Msg GroupingSet
+  | 0 => tooDeep
+  | n + 1 =>
+    choice "AnyResolvedGroupingSetBaseProto"
+      [arm "resolved_grouping_set_node" (message "ResolvedGroupingSetProto" (fMsgs _ "group_by_column_list" keyRef))
+          .set (fun | .set x => some x | _ => none) (fun _ => rfl),
+        arm "resolved_rollup_node" (message "ResolvedRollupProto" (fMsgs _ "rollup_column_list" multiColumn))
+          .rollup (fun | .rollup x => some x | _ => none) (fun _ => rfl),
+        arm "resolved_cube_node" (message "ResolvedCubeProto" (fMsgs _ "cube_column_list" multiColumn))
+          .cube (fun | .cube x => some x | _ => none) (fun _ => rfl),
+        arm "resolved_grouping_set_list_node" (message "ResolvedGroupingSetListProto" (fMsgs _ "elem_list" (groupingRule n)))
+          .list (fun | .list x => some x | _ => none) (fun _ => rfl),
+        arm "resolved_grouping_set_product_node" (message "ResolvedGroupingSetProductProto" (fMsgs _ "input_list" (groupingRule n)))
+          .product (fun | .product x => some x | _ => none) (fun _ => rfl)]
+      groupingTag (fun _ => [])
 
 /-- 意味: 走査の種類の表。 -/
 def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Scan) :=
@@ -711,12 +780,22 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
     arm "resolved_aggregate_scan_base_node"
       (oneArm "AnyResolvedAggregateScanBaseProto" "resolved_aggregate_scan_node"
         (message "ResolvedAggregateScanProto" (fMsg _ "parent"
-          (message "ResolvedAggregateScanBaseProto"
+          ((message "ResolvedAggregateScanBaseProto"
             (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **
               fMsgs _ "group_by_list" (computed Expr.type e) **
-              fMsgs _ "aggregate_list" (computedCall Agg.type (aggRule env e)))))))
-      (fun (h, i, k, a) => .aggregate h i k a)
-      (fun | .aggregate h i k a => some (h, i, k, a) | _ => none) (fun _ => rfl),
+              fMsgs _ "aggregate_list" (computedCall Agg.type (aggRule env e)) **
+              fMsgs _ "grouping_set_list" (groupingRule 4) **
+              fMsgs _ "grouping_call_list" (message "ResolvedGroupingCallProto"
+                (fMsg _ "group_by_column" keyRef ** fMsg _ "output_column" colRule)))).comp
+            (Rule.check fun (_, _, k, _, g, c) => groupingReasons k g c)))))
+      (fun (h, i, k, a, g, c) => if g.isEmpty && c.isEmpty then .aggregate h i k a else .grouping h i k a g c (groupingBody h i k a g c))
+      (fun | .aggregate h i k a => some (h, i, k, a, [], []) | .grouping h i k a g c _ => some (h, i, k, a, g, c) | _ => none)
+      (by
+        intro ⟨h, i, k, a, g, c⟩
+        by_cases he : (g.isEmpty && c.isEmpty) = true
+        · simp only [he, ↓reduceIte]
+          simp only [Bool.and_eq_true, List.isEmpty_iff] at he; rw [he.1, he.2]
+        · simp only [he, Bool.false_eq_true, ↓reduceIte]),
     arm "resolved_analytic_scan_node"
       (message "ResolvedAnalyticScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **

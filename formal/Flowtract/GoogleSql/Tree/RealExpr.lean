@@ -401,6 +401,7 @@ def Hoist.Ran (h : Hoist) (ρ : Row) (v : Value) : Prop :=
   | .sub k q => ∃ t, q.Runs w G node ρ t ∧ (Core.Den.subVal k ⟨t, true, [], [], []⟩).ok = true ∧ v = (Core.Den.subVal k ⟨t, true, [], [], []⟩).val
   | .call f as => Core.OkOn w ρo as [ρ] ∧ w.Answers node f [] [Core.rowOf (Core.exprsOf w.env ρo.full as) ρ] (.ok [[v]])
   | .value e => Core.OkOn w ρo [e] [ρ] ∧ v = valOf w.env ρo ρ e
+  | .fresh f => f.Allows v = true
 
 def HRuns : List Hoist → Row → Row → Prop
   | [], ρ, ρ' => ρ' = ρ
@@ -428,6 +429,26 @@ theorem Each.trans_split {α β γ : Type} {R : α → β → Prop} {S : β → 
   | [], [], [], _, _ => trivial
   | _ :: _, _ :: _, _ :: _, h1, h2 => ⟨h _ _ _ h1.1 h2.1, Each.trans_split h h1.2 h2.2⟩
 
+theorem fresh_runs {f : Core.FreshFn} {q : Core.Rel} {m : Table} (h : (Core.Rel.window [] [] (.pos (.fresh f) 0 none []) [] q).Runs w G node ρo m) :
+    ∃ u out, q.Runs w G node ρo u ∧ Each (fun ρ ρ' => ∃ v, f.Allows v = true ∧ ρ' = ρ ++ [v]) u out ∧ out.Perm m := by
+  obtain ⟨u, h1, -, out, h2, h3⟩ := h
+  by_cases hu : u = []
+  · subst hu
+    cases out with
+    | nil => exact ⟨[], [], h1, trivial, h3⟩
+    | cons => exact h2.elim
+  · rw [groups_one _ _ u hu] at h2
+    obtain ⟨rs, rfl⟩ : ∃ rs, out = [rs] := by
+      match out, h2 with
+      | [rs], _ => exact ⟨rs, rfl⟩
+      | _ :: _ :: _, h => exact h.2.elim
+    obtain ⟨⟨p, vs, h4, -, ⟨s, sh, -, -, rfl⟩, rfl⟩, -⟩ := h2
+    rw [List.flatten_singleton] at h3
+    refine ⟨p, _, h1.perm _ _ _ h4.symm, fresh_join ?_ fun v hv => ?_, h3⟩
+    · rw [List.length_map, List.length_range, List.length_map]
+    obtain ⟨i, -, rfl⟩ := List.mem_map.1 hv
+    rw [fresh_run]; exact f.value_allowed _
+
 /-- The input of the hoisted operators, row by row. -/
 theorem hoist_runs : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u' : Table}, (∀ u, q.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = n) → (hoist hs n q).Runs w G node ρo u' →
     ∃ u v, q.Runs w G node ρo u ∧ Each (HRuns w G node ρo hs) u v ∧ v.Perm u'
@@ -444,6 +465,7 @@ theorem hoist_runs : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u' : Table}
       | .value e, ⟨u, h4, h0, h6⟩ =>
         refine ⟨u, _, h4, Each.map_right.1 (Each.same fun ρ hρ => ⟨_, ⟨fun r hr e' he => ?_, rfl⟩, row_value e (hn u h4 ρ hρ)⟩), h6⟩
         rw [List.mem_singleton.1 hr, List.mem_singleton.1 he]; exact h0 ρ hρ e (by simp)
+      | .fresh f, h1 => exact fresh_runs h1
     obtain ⟨m, v, h1, h2, h3⟩ := hoist_runs hs (n + 1) (h.over n q) (fun m hm ρ hρ => by
       obtain ⟨u, out, h4, h5, h6⟩ := back m hm
       obtain ⟨a, ha, _, _, e⟩ := Each.of_mem h5 _ (h6.mem_iff.2 hρ)
@@ -573,7 +595,7 @@ theorem rsim_colExpr {O : Outer} {c : Col} {k : Bool} {e : Core.Expr} (hO : Sees
     · simp at h
 
 theorem rsim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {op : Op} {s : Core.SqlType} {e : Core.Expr}
-    (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none)
+    (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none) (hg : freshOf f.name = none)
     (ht : t.sql? = some s) (ho : calledOp f.name (as.filterMap partOf) f.safe (some s) es.length = some op) (he : op.expr s es = some e)
     (L : RLSim (meaning D w node) x o w G node ρo cur (valueArgs as) es hs) :
     RSim (meaning D w node) x o w G node ρo cur (.call f t as) e hs := by
@@ -585,8 +607,8 @@ theorem rsim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
   · exact .callErr hn (operands_error h2 h5)
   · have hl := Each.length h1
     rw [List.length_map] at hl
-    exact .call hn (operands_vals h2) (by simp only [meaning, hc, ht, ← hl]; exact ⟨op, ho, rfl⟩)
-  · exact .callForm hn h2 ⟨hc, op, early_called ho h5, h5⟩
+    exact .call hn (operands_vals h2) (by simp only [meaning, hc, hg, ht, ← hl]; exact ⟨op, ho, rfl⟩)
+  · exact .callForm hn h2 ⟨hc, hg, op, early_called ho h5, h5⟩
 
 /-- The column a hoisted operator has appended. -/
 theorem tells_last {hs : List Hoist} {ρ ρ' : Row} (hl : ρ.length = cur.length) (h : HRuns w G node ρo hs ρ ρ') (v : Value) (tail : Row) :
@@ -594,6 +616,11 @@ theorem tells_last {hs : List Hoist} {ρ ρ' : Row} (hl : ρ.length = cur.length
   obtain ⟨e, rfl, he⟩ := h.ext
   refine tells_col ?_ tail
   rw [List.getElem?_append_right (by simp [hl, he]), List.length_append, hl, he, Nat.sub_self]; rfl
+
+theorem rsim_fresh {f : Fn} {t : Ty} {g : Core.FreshFn} (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none) (hg : freshOf f.name = some g) :
+    RSim (meaning D w node) x o w G node ρo cur (.call f t []) (.col cur.length) [.fresh g] := by
+  rintro ρ _ r ⟨v, h1, rfl⟩ hr tail
+  exact ⟨.ok v, tells_last (G := G) (node := node) (hs := []) hr.1 rfl v tail, .call hn (vs := []) .nil (by simp only [meaning, hc, hg]; exact ⟨v, h1, rfl⟩)⟩
 
 theorem rsim_extern {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {c : Callee}
     (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = some c)

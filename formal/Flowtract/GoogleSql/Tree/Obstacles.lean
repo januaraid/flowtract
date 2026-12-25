@@ -75,8 +75,8 @@ def Expr.obstacles? (D : Decls) : Option Expr → List ReadRefusal
   | some e => e.obstacles D
 def Aggs.obstacles (D : Decls) (h : Head) (i : Scan) : List (Col × Agg) → List ReadRefusal
   | [] => []
-  | (c, .mk f t as d n o l) :: rest =>
-    scanReasons D [i] (.aggregate { h with all := [c] } (.withRef i.head stubName) [] [(c, .mk f t (as.map (·.stub)) d n o l)]) ++
+  | (c, .mk f t as d n h' o l) :: rest =>
+    scanReasons D [i] (.aggregate { h with all := [c] } (.withRef i.head stubName) [] [(c, .mk f t (as.map (·.stub)) d n h' o l)]) ++
       Expr.obstaclesAll D as ++ Aggs.obstacles D h i rest
 def Wins.obstacles (D : Decls) (h : Head) (i : Scan) (part : Option (List (Col × Bool))) (order : Option (List OrderItem)) :
     List (Col × Win) → List ReadRefusal
@@ -106,7 +106,7 @@ def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
   | .join _ k l r on _ =>
     -- the kind of the join, over one row: the columns of both sides are not needed for it
     ownReasons (joinOf k ⟨.values [] [], []⟩ ⟨.values [] [], []⟩) ++ l.obstacles D ++ r.obstacles D ++ Expr.obstacles? D on
-  | .aggregate h i ks as =>
+  | .aggregate h i ks as | .grouping h i ks as _ _ _ =>
     scanReasons D [i] (.aggregate { h with all := ks.map (·.1) } i.stub (ks.map fun c => (c.1, c.2.stub)) []) ++
       i.obstacles D ++ Computed.obstacles D ks ++ Aggs.obstacles D h i as
   | .analytic h i gs => i.obstacles D ++ Groups.obstacles D h i gs

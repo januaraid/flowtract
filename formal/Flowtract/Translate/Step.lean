@@ -78,11 +78,12 @@ namespace Flowtract.GoogleSql.Core
 
 def AggFn.callees : AggFn → List Callee
   | .ext f _ => [f]
+  | .of _ a => a.callees
   | _ => []
 
 def WinFn.callees : WinFn → List Callee
   | .ext f _ => [f]
-  | .whole a => a.callees
+  | .whole a | .frame a .. => a.callees
   | _ => []
 
 /-- 意味: 実行計画が呼ぶ、外部の処理の並び。 -/

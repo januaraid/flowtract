@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.SimScan
+import Flowtract.GoogleSql.Tree.AggRead
 
 /-!
 # Flowtract.GoogleSql.Tree.SimAgg — GROUP BY
@@ -37,137 +37,50 @@ theorem LSim.append {as as' : List Expr} {es es' : List Core.Expr} {hs hs' : Lis
 
 /-! ## One aggregate function -/
 
-/-- How the conversion writes an aggregate function. -/
-theorem aggCall_ok {f : Fn} {d : Bool} {es : List Core.Expr} {c : AggCall} (h : aggCall D f d es = .ok c) :
-    (∃ k, D.extern? f.name f.sig.context = some k ∧ d = false ∧ c = ⟨.ext k.callee [], es⟩) ∨
-    (D.extern? f.name f.sig.context = none ∧ ∃ op, aggOf f.name = some op ∧
-      ((d = false ∧ c.args = es ∧ ∀ w s sh rows, op.den w s sh rows = c.fn.run w s sh rows) ∨
-        (op = .count ∧ d = true ∧ ∃ a, es = [a] ∧ c = ⟨.countDistinct, [a]⟩) ∨
-        (op = .countIf ∧ d = false ∧ ∃ a, es = [a] ∧ c = ⟨.count, [.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)]⟩))) := by
-  unfold aggCall at h
-  split at h
-  · simp at h
-  · split at h
-    · rename_i k hk
-      split at h
-      · split at h
-        · cases h; exact .inl ⟨k, hk, rfl, rfl⟩
-        · simp at h
-      · simp at h
-    · rename_i hk
-      refine .inr ⟨hk, ?_⟩
-      split at h <;> first
-        | (rename_i ho; cases h; exact ⟨_, ho, .inl ⟨rfl, rfl, fun _ _ _ _ => rfl⟩⟩)
-        | (rename_i ho; cases h; exact ⟨_, ho, .inr (.inl ⟨rfl, rfl, _, rfl, rfl⟩)⟩)
-        | (rename_i ho; cases h; exact ⟨_, ho, .inr (.inr ⟨rfl, rfl, _, rfl, rfl⟩)⟩)
-        | simp at h
-
 theorem out_ok {d : EDen} {res : Res} (h : d.Out res) (he : d.errs = []) : res = .ok d.val := by
   rcases h with ⟨e, h, _⟩ | ⟨_, h⟩
   · rw [he] at h; cases h
   · exact h
 
-/-- The argument values of an aggregate function on the rows `g`. -/
-abbrev argsOn (w : World) (ρo : Row) (es : List Core.Expr) (g : List Row) : List Row := g.map (Core.rowOf (Core.exprsOf w.env ρo.full es))
-
-theorem argsOn_eq {es : List Core.Expr} {g : List Row} : argsOn w ρo es g = g.map fun ρ => es.map (valOf w.env ρo ρ) := by
-  refine List.map_congr_left fun ρ _ => ?_
-  simp [Core.rowOf, Core.exprsOf]
-
-theorem aggArgs_fine {f : Fn} {d : Bool} {es : List Core.Expr} {c : AggCall} (h : aggCall D f d es = .ok c) {ρ : Row}
+theorem aggArgs_fine {f : Fn} {t : Ty} {d : Bool} {m : Option Core.AggMods} {es : List Core.Expr} {c : AggCall} (h : aggCall D f t d m es = .ok c) {ρ : Row}
     (hf : ∀ e ∈ c.args, Fine w.env ρo ρ e) : ∀ e ∈ es, Fine w.env ρo ρ e := by
-  rcases aggCall_ok h with ⟨k, _, _, rfl⟩ | ⟨_, op, _, ⟨_, h, _⟩ | ⟨_, _, a, rfl, rfl⟩ | ⟨_, _, a, rfl, rfl⟩⟩
+  rcases aggCall_ok h with ⟨k, _, _, _, rfl⟩ | ⟨_, a, _, ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, a, rfl, rfl⟩ | ⟨_, _, _, a, rfl, rfl⟩⟩
   · exact hf
-  · rwa [h] at hf
+  · exact hf
+  · exact hf
   · exact hf
   · intro e he
     rw [List.mem_singleton.1 he]
     exact (fine_ite (hf _ (.head _))).1
 
-theorem count_distinct {vs used : List Row} (h1 : used.Nodup) (h2 : ∀ r, r ∈ used ↔ r ∈ vs) (hl : ∀ r ∈ vs, r.length = 1) :
-    (Core.nonNull (Core.firstCol used)).length = (Core.nonNull (Core.firstCol vs)).eraseDups.length := by
-  refine List.Perm.length_eq ((List.perm_ext_iff_of_nodup ?_ (Core.nodup_eraseDups _ _ (Nat.le_refl _))).2 fun v => ?_)
-  · refine List.Pairwise.filter _ ?_
-    unfold Core.firstCol
-    refine (List.pairwise_map.2 (List.Pairwise.imp_of_mem (fun {a b} ha hb hab e => hab ?_) h1))
-    have ha := hl a ((h2 a).1 ha)
-    have hb := hl b ((h2 b).1 hb)
-    match a, b, ha, hb, e with
-    | [_], [_], _, _, e => simpa using e
-  · simp only [Core.nonNull, Core.firstCol, List.mem_eraseDups, List.mem_filter, List.mem_map, h2]
-
-theorem count_if {a : Core.Expr} : ∀ {g : List Row}, (∀ ρ ∈ g, Fine w.env ρo ρ (.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none))) →
-    (Core.nonNull (Core.firstCol (argsOn w ρo [.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)] g))).length =
-      ((argsOn w ρo [a] g).filter fun r => r.headD none = some (.bool true)).length
-  | [], _ => rfl
-  | ρ :: g, h => by
-    have ih := count_if (g := g) fun ρ hρ => h ρ (.tail _ hρ)
-    have h1 := (fine_ite (h ρ (.head _))).2.2
-    rw [argsOn_eq, argsOn_eq] at ih ⊢
-    simp only [Core.firstCol, Core.nonNull, List.map_cons, List.map_nil, List.filter_cons, List.headD_cons, h1] at ih ⊢
-    by_cases ht : (valOf w.env ρo ρ a).isTrue = true
-    · have := Core.Value.isTrue_iff.1 ht
-      simp only [↓reduceIte, this, decide_true, List.length_cons, ← ih]
-      rfl
-    · have : valOf w.env ρo ρ a ≠ some (.bool true) := fun e => ht (Core.Value.isTrue_iff.2 e)
-      simp only [ht, ↓reduceIte, this, decide_false, Bool.false_eq_true, ← ih]
-      rfl
-
 theorem gives_perm {g g' : List Row} (hp : g'.Perm g) {a : AggFn} {v : Value} (h : a.Gives w node g' v) : a.Gives w node g v := by
   obtain ⟨s, sh, h1, h2⟩ := h
-  exact ⟨s, fixed (sh.run g'), h1, by rw [Flowtract.GoogleSql.Tree.AggFn.run_fixed hp.symm]; exact h2⟩
+  exact ⟨s, fixed sh (sh.run g'), h1, by rw [Flowtract.GoogleSql.Tree.AggFn.run_fixed hp.symm]; exact h2⟩
 
 /-- The outcome of an aggregate function in the tree is the value of the converted one. -/
-theorem agg_value {f : Fn} {d : Bool} {es : List Core.Expr} {c : AggCall} (h : aggCall D f d es = .ok c) {g g' : List Row} (hp : g'.Perm g)
-    (hf : ∀ ρ ∈ g, ∀ e ∈ c.args, Fine w.env ρo ρ e) {n : String} (hn : defaultNulls n = true) {used : List (List Value)} {t : Ty} {res : Res}
-    (hu : ReadBy d n (g'.map fun ρ => es.map (valOf w.env ρo ρ)) used) (hm : (meaning D w node).agg f t used res)
+theorem agg_value {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {m : Option Core.AggMods}
+    {es : List Core.Expr} {c : AggCall} (hm : aggMods f es.length d n hv is l = .ok m) (h : aggCall D f t d m es = .ok c) {g g' : List Row} (hp : g'.Perm g)
+    (hf : ∀ ρ ∈ g, ∀ e ∈ c.args, Fine w.env ρo ρ e) {used : List (List Value)} {res : Res}
+    (hu : ReadRows f es.length d n hv is l (g'.map fun ρ => es.map (valOf w.env ρo ρ)) used) (hr : (meaning D w node).agg f t used res)
     (hc : ∀ (s : Site) (sh : Shuffle Row), s.node = node → (c.fn.run w s sh (argsOn w ρo c.args g)).errs = []) :
     ∃ v, res = .ok v ∧ c.fn.Gives w node (argsOn w ρo c.args g) v := by
-  have hn' : n ≠ "IGNORE_NULLS" := by rintro rfl; simp [defaultNulls] at hn
-  obtain ⟨u, hu, rfl⟩ := hu
-  rw [ite_eq_right hn'] at hm
-  have clean : ∀ (s : Site) (sh : Shuffle Row), s.node = node → (c.fn.run w s sh (argsOn w ρo c.args g')).errs = [] := fun s sh hs => by
+  obtain ⟨s, sh, hs, ho⟩ := (call_iff hm h (g := g') (fun ρ hρ e he => e.eval_good _ _ _ (hf ρ (hp.mem_iff.1 hρ) e he))).1 ⟨used, argsOn_eq ▸ hu, hr⟩
+  have clean : (c.fn.run w s sh (argsOn w ρo c.args g')).errs = [] := by
     rw [← Flowtract.GoogleSql.Tree.AggFn.run_fixed (hp.map _).symm c.fn sh]; exact hc s _ hs
-  suffices ∃ v, res = .ok v ∧ c.fn.Gives w node (argsOn w ρo c.args g') v by
-    obtain ⟨v, h1, h2⟩ := this; exact ⟨v, h1, gives_perm (hp.map _) h2⟩
-  obtain ⟨s, sh, hs, hm⟩ := hm
-  have key : ∀ {dn : EDen}, dn = c.fn.run w s sh (argsOn w ρo c.args g') → dn.Out res → ∃ v, res = .ok v ∧ c.fn.Gives w node (argsOn w ρo c.args g') v :=
-    fun {dn} e ho => ⟨_, out_ok ho (e ▸ clean s sh hs), s, sh, hs, by rw [e]⟩
-  rcases aggCall_ok h with ⟨k, hk, rfl, rfl⟩ | ⟨hk, op, hop, ⟨rfl, h1, h2⟩ | ⟨rfl, rfl, a, rfl, rfl⟩ | ⟨rfl, rfl, a, rfl, rfl⟩⟩
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hu; subst hu
-    simp only [hk] at hm
-    exact key (by rw [argsOn_eq]) hm
-  all_goals
-    simp only [hk] at hm
-    obtain ⟨op', h3, hm⟩ := hm
-    rw [hop] at h3; cases h3
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hu; subst hu
-    exact key (by rw [h2, argsOn_eq, h1]) hm
-  · simp only [↓reduceIte] at hu
-    refine key ?_ hm
-    simp only [AggOp.den, AggFn.run, argsOn_eq]
-    rw [count_distinct hu.1 hu.2 fun r hr => by obtain ⟨_, _, rfl⟩ := List.mem_map.1 hr; rfl]
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hu; subst hu
-    refine key ?_ hm
-    simp only [AggOp.den, AggFn.run]
-    rw [count_if fun ρ hρ => hf ρ (hp.mem_iff.1 hρ) _ (.head _), argsOn_eq]
+  exact ⟨_, out_ok ho clean, gives_perm (hp.map _) ⟨s, sh, hs, rfl⟩⟩
 
 /-! ## The aggregate functions of one group -/
 
 def aggArgs : Col × Agg → List Expr
-  | (_, .mk _ _ as _ _ _ _) => as
+  | (_, .mk _ _ as _ _ _ _ _) => as
 
 /-- 意味: 1 つのグループで木が選んだこと。行ごとの引数の結果 `PP` と、関数ごとの結果 `outs`（評価していなければ「なし」）。 -/
 def Chosen (M : Meaning) : List (Col × Agg) → List (List Pick) → List (Option Res) → Prop
   | [], _, outs => outs = []
-  | (_, .mk f t as d n _ _) :: aggs, PP, outs => ∃ out outs', outs = out :: outs' ∧
-      (∀ res, out = some res → ∃ vals vals' used, Each (fun (pp : List Pick) (v : List Value) => ∃ r, pp.take as.length = v.map fun v => some (r, .ok v)) PP vals ∧
-        vals'.Perm vals ∧ ReadBy d n vals' used ∧ M.agg f t used res) ∧
+  | (_, .mk f t as d n hv is l) :: aggs, PP, outs => ∃ out outs', outs = out :: outs' ∧
+      (∀ res, out = some res → ∃ vals used, Each (fun (pp : List Pick) (v : List Value) => ∃ r, pp.take as.length = v.map fun v => some (r, .ok v)) PP vals ∧
+        ReadRows f as.length d n hv is l vals used ∧ M.agg f t used res) ∧
       Chosen M aggs (PP.map (·.drop as.length)) outs'
-
-/-- Aggregates the conversion accepts have no ORDER BY and no LIMIT. -/
-def PlainAgg : Col × Agg → Prop
-  | (_, .mk _ _ _ _ _ is l) => is = [] ∧ l = none
 
 theorem chosen_none : ∀ (aggs : List (Col × Agg)) (PP : List (List Pick)), Chosen M aggs PP (aggs.map fun _ => none)
   | [], _ => rfl
@@ -209,22 +122,23 @@ theorem Each.of_mapped {α β γ : Type} {R : β → γ → Prop} {f : α → β
   | _ :: _, _ :: _, h => ⟨h.1, Each.of_mapped h.2⟩
 
 /-- What one function has chosen on the rows of its group, in the order of the group. -/
-theorem agg_picks {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {R : List Asn} {res : Res}
-    (h : Agg.Ev M x o (.mk f t as d n [] none) R res) (hr : ∀ e, res = .error e → ¬ ∃ r ∈ R, Exprs.Ev M x o r as (.error e)) :
-    ∃ PP, PickedRows M x o as R PP ∧ ∃ vals vals' used, Each (fun (pp : List Pick) (v : List Value) => ∃ r, pp = v.map fun v => some (r, .ok v)) PP vals ∧
-      vals'.Perm vals ∧ ReadBy d n vals' used ∧ M.agg f t used res := by
+theorem agg_picks {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {R : List Asn} {res : Res}
+    (h : Agg.Ev M x o (.mk f t as d n hv is l) R res) (hr : ∀ e, res = .error e → ¬ ∃ r ∈ R, Exprs.Ev M x o r as (.error e)) :
+    ∃ PP, PickedRows M x o as R PP ∧ ∃ vals used, Each (fun (pp : List Pick) (v : List Value) => ∃ r, pp = v.map fun v => some (r, .ok v)) PP vals ∧
+      ReadRows f as.length d n hv is l vals used ∧ M.agg f t used res := by
   cases h with
-  | mk ha hv hu hm =>
-    obtain ⟨vals, h1, h2⟩ := Each.perm ha.1 (argRows_each hv)
-    refine ⟨List.zipWith (fun r v => v.map fun v => some (r, .ok v)) R vals, ?_, vals, _, _, ?_, h1, hu, hm⟩
-    · clear h1 hu hm ha hv hr
+  | mk ha hu hm =>
+    rename_i vals _
+    have h2 := argRows_each ha
+    refine ⟨List.zipWith (fun r v => v.map fun v => some (r, .ok v)) R vals, ?_, vals, _, ?_, hu, hm⟩
+    · clear hu hm ha hr
       induction R generalizing vals with
       | nil => cases vals with | nil => exact trivial | cons => exact h2.elim
-      | cons r R ih => match vals, h2 with | v :: vals, h2 => exact ⟨fun cur => permitted_ok h2.1, ih _ h2.2⟩
-    · clear h1 hu hm ha hv hr
+      | cons r R ih => match vals, h2 with | v :: vals, h2 => exact ⟨fun cur => permitted_ok h2.1, ih h2.2⟩
+    · clear hu hm ha hr
       induction R generalizing vals with
       | nil => cases vals with | nil => exact trivial | cons => exact h2.elim
-      | cons r R ih => match vals, h2 with | v :: vals, h2 => exact ⟨⟨r, rfl⟩, ih _ h2.2⟩
+      | cons r R ih => match vals, h2 with | v :: vals, h2 => exact ⟨⟨r, rfl⟩, ih h2.2⟩
   | err h =>
     cases h with
     | err hm hv => exact absurd ⟨_, hm, hv⟩ (hr _ rfl)
@@ -232,41 +146,39 @@ theorem agg_picks {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {R 
 theorem Each.map_same {α β : Type} {R : α → β → Prop} {l : List α} {m m' : List β} (h : Each R l m) (e : m' = m) : Each R l m' := e ▸ h
 
 /-- One function more. -/
-theorem chosen_cons {c : Col} {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {aggs : List (Col × Agg)} {R : List Asn}
+theorem chosen_cons {c : Col} {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {aggs : List (Col × Agg)} {R : List Asn}
     {PP PP' : List (List Pick)} {out : Option Res} {outs : List (Option Res)}
     (h1 : PickedRows M x o as R PP) (h2 : PickedRows M x o (aggs.flatMap aggArgs) R PP') (h3 : Chosen M aggs PP' outs)
-    (h4 : ∀ res, out = some res → ∃ vals vals' used, Each (fun (pp : List Pick) (v : List Value) => ∃ r, pp = v.map fun v => some (r, .ok v)) PP vals ∧
-      vals'.Perm vals ∧ ReadBy d n vals' used ∧ M.agg f t used res) :
-    ∃ PP'', PickedRows M x o (((c, Agg.mk f t as d n [] none) :: aggs).flatMap aggArgs) R PP'' ∧
-      Chosen M ((c, .mk f t as d n [] none) :: aggs) PP'' (out :: outs) := by
+    (h4 : ∀ res, out = some res → ∃ vals used, Each (fun (pp : List Pick) (v : List Value) => ∃ r, pp = v.map fun v => some (r, .ok v)) PP vals ∧
+      ReadRows f as.length d n hv is l vals used ∧ M.agg f t used res) :
+    ∃ PP'', PickedRows M x o (((c, Agg.mk f t as d n hv is l) :: aggs).flatMap aggArgs) R PP'' ∧
+      Chosen M ((c, .mk f t as d n hv is l) :: aggs) PP'' (out :: outs) := by
   obtain ⟨h5, h6, h7⟩ := h1.zip h2
   refine ⟨_, by rw [List.flatMap_cons]; exact h5, out, outs, rfl, fun res hr => ?_, by rw [h7]; exact h3⟩
-  obtain ⟨vals, vals', used, h8, h9⟩ := h4 res hr
-  exact ⟨vals, vals', used, Each.of_mapped (R := fun pp (v : List Value) => ∃ r, pp = v.map fun v => some (r, Except.ok v)) (by rw [h6]; exact h8), h9⟩
+  obtain ⟨vals, used, h8, h9⟩ := h4 res hr
+  exact ⟨vals, used, Each.of_mapped (R := fun pp (v : List Value) => ∃ r, pp = v.map fun v => some (r, Except.ok v)) (by rw [h6]; exact h8), h9⟩
 
-theorem group_ok : ∀ {aggs : List (Col × Agg)} {R : List Asn} {vs : List Value}, (∀ a ∈ aggs, PlainAgg a) → Aggs.Ev M x o aggs R (.ok vs) →
+theorem group_ok : ∀ {aggs : List (Col × Agg)} {R : List Asn} {vs : List Value}, Aggs.Ev M x o aggs R (.ok vs) →
     ∃ PP, PickedRows M x o (aggs.flatMap aggArgs) R PP ∧ Chosen M aggs PP (vs.map fun v => some (.ok v))
-  | [], R, _, _, .nil => ⟨_, picked_none [] R, rfl⟩
-  | (c, .mk f t as d n is l) :: aggs, R, _, hp, .cons h h' => by
-    obtain ⟨rfl, rfl⟩ : is = [] ∧ l = none := hp _ (.head _)
-    obtain ⟨PP', h1, h2⟩ := group_ok (fun a ha => hp a (.tail _ ha)) h'
+  | [], R, _, .nil => ⟨_, picked_none [] R, rfl⟩
+  | (c, .mk f t as d n hv is l) :: aggs, R, _, .cons h h' => by
+    obtain ⟨PP', h1, h2⟩ := group_ok h'
     obtain ⟨PP, h3, h4⟩ := agg_picks h nofun
     exact chosen_cons h3 h1 h2 fun res e => by cases e; exact h4
 
 /-- A function that fails, although its arguments have values. -/
-theorem group_error {c : Col} {a : Agg} {e : Err} {R : List Asn} : ∀ {aggs : List (Col × Agg)}, (∀ a ∈ aggs, PlainAgg a) → (c, a) ∈ aggs →
+theorem group_error {c : Col} {a : Agg} {e : Err} {R : List Asn} : ∀ {aggs : List (Col × Agg)}, (c, a) ∈ aggs →
     Agg.Ev M x o a R (.error e) → (¬ ∃ r ∈ R, Exprs.Ev M x o r (aggArgs (c, a)) (.error e)) →
     ∃ PP outs, PickedRows M x o (aggs.flatMap aggArgs) R PP ∧ Chosen M aggs PP outs ∧ some (.error e) ∈ outs
-  | (c', .mk f t as d n is l) :: aggs, hp, hm, h, hn => by
-    obtain ⟨rfl, rfl⟩ : is = [] ∧ l = none := hp _ (.head _)
-    by_cases he : (c, a) = (c', Agg.mk f t as d n [] none)
+  | (c', .mk f t as d n hv is l) :: aggs, hm, h, hn => by
+    by_cases he : (c, a) = (c', Agg.mk f t as d n hv is l)
     · cases he
       obtain ⟨PP, h3, h4⟩ := agg_picks h fun e' he' => by cases he'; exact hn
       obtain ⟨PP'', h5, h6⟩ := chosen_cons (c := c) h3 (picked_none (aggs.flatMap aggArgs) R) (chosen_none aggs _) (out := some (.error e)) fun res e' => by
         cases e'; exact h4
       exact ⟨PP'', _, h5, h6, .head _⟩
-    · obtain ⟨PP', outs, h1, h2, h3⟩ := group_error (fun a ha => hp a (.tail _ ha)) ((List.mem_cons.1 hm).resolve_left he) h hn
-      obtain ⟨PP'', h5, h6⟩ := chosen_cons (c := c') (d := d) (n := n) (f := f) (t := t) (picked_none as R) h1 h2 (out := none) nofun
+    · obtain ⟨PP', outs, h1, h2, h3⟩ := group_error ((List.mem_cons.1 hm).resolve_left he) h hn
+      obtain ⟨PP'', h5, h6⟩ := chosen_cons (c := c') (d := d) (n := n) (f := f) (t := t) (hv := hv) (is := is) (l := l) (picked_none as R) h1 h2 (out := none) nofun
       exact ⟨PP'', _, h5, h6, .tail _ h3⟩
 
 theorem perm_map {α β : Type} {f : α → β} {l : List α} {l' : List β} (h : l'.Perm (l.map f)) : ∃ g : List α, g.Perm l ∧ l' = g.map f := by
@@ -279,8 +191,8 @@ theorem perm_map {α β : Type} {f : α → β} {l : List α} {l' : List β} (h 
 
 /-- What the tree has chosen on a group is what the converted functions give on the group of the plan. -/
 theorem chosen_values {aggs : List (Col × Agg)} {ys : List (List Core.Expr × AggCall)}
-    (hy : Each (fun (a : Col × Agg) (y : List Core.Expr × AggCall) => ∃ c f t as d n is l, a = (c, .mk f t as d n is l) ∧ defaultNulls n = true ∧
-      y.1.length = as.length ∧ aggCall D f d y.1 = .ok y.2) aggs ys)
+    (hy : Each (fun (a : Col × Agg) (y : List Core.Expr × AggCall) => ∃ c f t as d n hv is l m, a = (c, .mk f t as d n hv is l) ∧
+      y.1.length = as.length ∧ aggMods f as.length d n hv is l = .ok m ∧ aggCall D f t d m y.1 = .ok y.2) aggs ys)
     {g : List Row} (hf : ∀ ρ ∈ g, ∀ e ∈ ys.flatMap (·.2.args), Fine w.env ρo ρ e)
     (hc : ∀ y ∈ ys, ∀ (s : Site) (sh : Shuffle Row), s.node = node → (y.2.fn.run w s sh (argsOn w ρo y.2.args g)).errs = [])
     {PP : List (List Pick)} {outs : List (Option Res)} (h : Chosen (meaning D w node) aggs PP outs)
@@ -292,7 +204,7 @@ theorem chosen_values {aggs : List (Col × Agg)} {ys : List (List Core.Expr × A
   | cons a aggs ih =>
     match ys, hy with
     | (es, call) :: ys, hy =>
-      obtain ⟨c, f, t, as, d, n, is, l, rfl, hn, hl, ha⟩ := hy.1
+      obtain ⟨c, f, t, as, d, n, hv, is, l, m, rfl, hl, hm, ha⟩ := hy.1
       obtain ⟨out, outs, rfl, h1, h2⟩ := h
       simp only [List.flatMap_cons, List.mem_append] at hf
       have hsplit : Each (fun pp ρ => Each (Got w ρo ρ) es (pp.take as.length) ∧ Each (Got w ρo ρ) (ys.flatMap (·.1)) (pp.drop as.length)) PP g := by
@@ -307,15 +219,14 @@ theorem chosen_values {aggs : List (Col × Agg)} {ys : List (List Core.Expr × A
       | none =>
         exact ⟨_ :: vs, ⟨⟨⟨node, []⟩, default, rfl, rfl⟩, h3⟩, nofun, h4⟩
       | some res =>
-        obtain ⟨vals, vals', used, h5, h6, h7, h8⟩ := h1 res rfl
-        have hv : vals = g.map fun ρ => es.map (valOf w.env ρo ρ) := by
+        obtain ⟨vals, used, h5, h7, h8⟩ := h1 res rfl
+        have hvs : vals = g.map fun ρ => es.map (valOf w.env ρo ρ) := by
           refine Each.eq_map (Each.flip (Each.mono ?_ (Each.comp (Each.flip h5) (Each.with_mem hsplit))))
           rintro v ρ ⟨pp, ⟨r, hpp⟩, ⟨hg1, _⟩, hρ⟩
           rw [hpp] at hg1
           exact (got_ok hg1 (aggArgs_fine ha fun e he => hf ρ hρ e (.inl he))).symm
-        subst hv
-        obtain ⟨g', hg', rfl⟩ := perm_map h6
-        obtain ⟨v, h9, h10⟩ := agg_value ha hg' (fun ρ hρ e he => hf ρ hρ e (.inl he)) hn h7 h8 (hc _ (.head _))
+        subst hvs
+        obtain ⟨v, h9, h10⟩ := agg_value (by rw [hl]; exact hm) ha (.refl _) (fun ρ hρ e he => hf ρ hρ e (.inl he)) (g' := g) (by rw [hl]; exact h7) h8 (hc _ (.head _))
         exact ⟨v :: vs, ⟨h10, h3⟩, fun res' e => by cases e; exact h9, h4⟩
 
 /-! ## All groups -/
@@ -375,8 +286,8 @@ theorem aggs_length {aggs : List (Col × Agg)} {R : List Asn} : ∀ {vs : List V
 
 /-- The converted aggregate functions. -/
 abbrev AggsAs (D : Decls) (aggs : List (Col × Agg)) (ys : List (List Core.Expr × AggCall)) : Prop :=
-  Each (fun (a : Col × Agg) (y : List Core.Expr × AggCall) => ∃ c f t as d n is l, a = (c, .mk f t as d n is l) ∧ defaultNulls n = true ∧
-      y.1.length = as.length ∧ aggCall D f d y.1 = .ok y.2) aggs ys
+  Each (fun (a : Col × Agg) (y : List Core.Expr × AggCall) => ∃ c f t as d n hv is l m, a = (c, .mk f t as d n hv is l) ∧
+      y.1.length = as.length ∧ aggMods f as.length d n hv is l = .ok m ∧ aggCall D f t d m y.1 = .ok y.2) aggs ys
 
 theorem keptGroups_perm {ks : List Core.Expr} {t : Table} {kk : List (List Value)}
     (h : if ks = [] then kk = [[]] else kk.Nodup ∧ ∀ k, k ∈ kk ↔ ∃ ρ ∈ t, Core.rowOf (Core.exprsOf w.env ρo.full ks) ρ = k) :
@@ -511,7 +422,7 @@ theorem Each.function {α β : Type} [Inhabited β] {R : α → β → Prop} : �
 
 theorem agg_sim {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : List Core.Expr} {ys : List (List Core.Expr × AggCall)} {hs : List Hoist}
     {q : Rel} {n : Nat} (hcn : n = cur.length) {l : List Asn} {t : Table} {res : Except Err (List Asn)} (hy : AggsAs D aggs ys)
-    (hlk : ks.length = keys.length) (hp : ∀ a ∈ aggs, PlainAgg a) (hd : distinctIds (keys.map (·.1) ++ aggs.map (·.1)) = true)
+    (hlk : ks.length = keys.length) (hd : distinctIds (keys.map (·.1) ++ aggs.map (·.1)) = true)
     (L : LSim (meaning D w node) x o w db node ρo cur (keys.map (·.2) ++ aggs.flatMap aggArgs) (ks ++ ys.flatMap (·.1)) hs)
     (hc : (Rel.agg ks (ys.map (·.2)) (hoist hs n q)).DocClean w db node ρo) (hq : q.Doc w db node ρo t) (hr : Rows cur l t)
     (hk : (∃ e, ArgRows.Ev (meaning D w node) x o (keys.map (·.2)) l (.error e) ∧ res = .error e) ∨
@@ -527,7 +438,7 @@ theorem agg_sim {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : Lis
     rcases List.mem_append.1 he with he | he
     · exact (hc.2 t' h4).1 ρ hρ e (List.mem_append.2 (.inl he))
     · obtain ⟨y, hyy, he⟩ := List.mem_flatMap.1 he
-      obtain ⟨_, _, c, f, t, as, d, n, is, l, _, _, _, ha⟩ := Each.of_mem hy y hyy
+      obtain ⟨_, _, c, f, t, as, d, n, hv, is, l, m, _, _, _, ha⟩ := Each.of_mem hy y hyy
       exact aggArgs_fine ha (fun e he => (hc.2 t' h4).1 ρ hρ e (List.mem_append.2 (.inr (List.mem_flatMap.2 ⟨_, List.mem_map.2 ⟨y, hyy, rfl⟩, he⟩)))) e he
   rcases hk with ⟨e, h, rfl⟩ | ⟨kv, kk, hk, hkk, hg⟩
   · cases h with
@@ -547,7 +458,7 @@ theorem agg_sim {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : Lis
         rename_i k
         cases h with
         | err hm h =>
-          obtain ⟨PP, outs, h1, h2, h3⟩ := group_error hp hm h (noarg hm)
+          obtain ⟨PP, outs, h1, h2, h3⟩ := group_error hm h (noarg hm)
           obtain ⟨vss, h4, _⟩ := agg_core hcn hy hlk L hc hq hr hk hkk (F := fun k' => if k' = k then PP else (((l.zip kv).filter fun r => r.2 = k').map (·.1)).map fun _ => (aggs.flatMap aggArgs).map fun _ => none)
             (outs := fun k' => if k' = k then outs else aggs.map fun _ => none) fun k' _ => by
               by_cases e : k' = k
@@ -574,7 +485,7 @@ theorem agg_sim {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : Lis
           f k = (Asn.of (keys.map (·.1.id)) k).with (.of (aggs.map (·.1.id)) y.2) := fun k => by
         by_cases hm : k ∈ kk
         · obtain ⟨vs, h1, h2⟩ := hf k hm
-          obtain ⟨PP, h3⟩ := group_ok hp h1
+          obtain ⟨PP, h3⟩ := group_ok h1
           exact ⟨(PP, vs), fun _ => ⟨h3, aggs_length h1, h2⟩⟩
         · exact ⟨default, fun h => absurd h hm⟩
       obtain ⟨y, hy'⟩ := Classical.axiomOfChoice this
