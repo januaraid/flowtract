@@ -1313,17 +1313,17 @@ def requirements : List Entry := [
             "定理（read_constants と read_struct_constants）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文にも同じ検査を行うが、それを述べた定理は無い。"]]
           trust := "解析器の答えが述べる、定数の文の中での場所。定数の値の作られ方のうち、その場所の文字列に現れないのは、STRUCT の型の変換だけであり、その途中の型は STRUCT<…> として文に書かれていること。数字、符号、括弧、空白のどれでも始まらない文字列が、日付や時刻としては読まれないこと。数字で始まる文字列が時間帯の名前を持つ時刻として読まれるのは、4 桁か 5 桁の数字に `-` が続くときだけであること。時計の進み方の表が、解析器と BigQuery の時間帯のデータと合っていること。ここで断るもののほかは、解析器が定数の変換を正しく計算すること。" },
         statements := [``Flowtract.GoogleSql.Tree.read_constants, ``Flowtract.GoogleSql.Tree.read_struct_constants] },
-      { title := "既定のタイムゾーンが UTC であることを確かめる前提が挙がらない文には、既定のタイムゾーンによりうるところが無い",
+      { title := "既定のタイムゾーンが UTC であることを確かめる前提が挙がらない文では、TIMESTAMP を扱う関数の呼び出しはどれも、タイムゾーンを書いているか、既定によらない理由が述べてある",
         description := {
           summary := "SQL の外の設定に頼るのは、既定のタイムゾーンを使う文だけであり、そのときは必ず、確かめることとして示す。SQL がタイムゾーンを書いているところには、前提を挙げない。"
           scene := some {
             who := "日本時間で日次の集計を作るデータ開発者"
             situation := "日付への変換に、どこも 'Asia/Tokyo' と書いてある"
             wants := "関係の無い UTC の設定を、確かめることとして求められない。書き忘れたところがあれば、前提として知る" }
-          technical := "前提が挙がらなければ、どのタイムゾーンを書き入れても答えは変わらず（inZone はそのまま）、既定のタイムゾーンで読まれる定数も無い（literalDepends）。"
-          trust := "TIMESTAMP を扱う関数のうち、既定のタイムゾーンによらないものの一覧（GoogleSql.Tree.zoneFree）。"
+          technical := "前提が挙がらなければ、どのタイムゾーンを書き入れても答えは変わらず（inZone はそのまま）、既定のタイムゾーンで読まれる定数も無い（literalDepends）。関数の名前だけでは決めない。TIMESTAMP_BUCKET は、起点を書いた呼び出しだけがよらない（zoneGrounds）。理由の無い関数は、よりうるものとして数える。"
+          trust := "TIMESTAMP を扱う関数のうち、既定のタイムゾーンによらないものと、その理由（GoogleSql.Tree.zoneGrounds）が正しいこと。"
           limits := "逆は求めない。結果が実際には変わらないときにも、前提が挙がることがある。" },
-        statements := [``Flowtract.GoogleSql.Tree.inZone_unnoted] },
+        statements := [``Flowtract.GoogleSql.Tree.unnoted, ``Flowtract.GoogleSql.Tree.inZone_unnoted] },
       { title := "`SET @@time_zone` の後の文は、スクリプトが決めたタイムゾーンで読み、UTC で計算したものを残さない",
         description := {
           summary := "スクリプトが既定のタイムゾーンを決めると、その後の文の、タイムゾーンを書いていない関数、型の変換、定数に、それを書き入れて読む。既定のタイムゾーンについての前提は挙げない。書き入れられない形が残れば、断る。"
@@ -1331,7 +1331,7 @@ def requirements : List Entry := [
             who := "先頭に SET @@time_zone = 'Asia/Tokyo' を置いたスクリプトを持つデータ開発者"
             situation := "その後の文が、DATE(created_at) と書いている"
             wants := "UTC の日付についての証明が、日本の日付の集計に使われることを防ぐ" }
-          technical := "書き入れたタイムゾーンは、関数の最後の引数になり、ほかの引数は変わらない（callIn_last）。読めた文には、既定のタイムゾーンによりうる定数も、組み込みの関数も、型の変換も残っていない（read_settled）。"
+          technical := "書き入れたタイムゾーンは、関数の最後の引数になり、ほかの引数は変わらない。起点を省いた TIMESTAMP_BUCKET には、そのタイムゾーンでの 1950-01-01 の始まりを加える（callIn_last）。読めた文には、既定のタイムゾーンによりうる定数も、組み込みの関数も、型の変換も残っていない（read_settled）。"
           limits := [.list [
             "関数を作る文は、呼び出すときのタイムゾーンで読むので、この定理の対象に含まれない。",
             "列の既定の値と設定（OPTIONS）の中の式は、文が実行されるときには計算されないので、除いて述べる。"]]

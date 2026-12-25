@@ -75,7 +75,7 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     laterRead := Translate.readingTexts.any T.readingPremises.contains
     states := T.states.map (·.table)
     statements := (T.statementPremises.map (·.1)).eraseDups
-    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
+    zone := GoogleSql.Tree.environmentPremises.any T.readingPremises.contains
     earlier := T.readingPremises.contains Translate.versionPremise }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
@@ -150,7 +150,7 @@ def text : Mark → String
   | .state =>
     "A table of the closure keeps its content between the runs (an incremental table, or an operation that makes its table with CREATE TABLE IF NOT EXISTS and writes it). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
   | .zone =>
-    "A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone, and that the readers of a view that is the table have the same default, is confirmed outside Flowtract."
+    "A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone (its documentation names queries with a DATETIME written as text as affected too), and that the readers of a view that is the table have the same default, is confirmed outside Flowtract."
   | .statements =>
     "The conversion states something about single statements that is confirmed outside Flowtract, for example that a GRANT it passes over succeeds, or that a table that is there before the run has no stricter limits than the statements creating it write. flowtract translate lists the sentences (outsidePremises, kind statementSuccess)."
 
@@ -229,10 +229,10 @@ theorem Rests.earlier_marked {cs : List Translate.ContractDecl} {T : Translate.D
   exact List.contains_iff_mem.2 h
 
 theorem Rests.zone_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
-    (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by
+    {t : String} (ht : t ∈ GoogleSql.Tree.environmentPremises) (h : t ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
-  show T.readingPremises.contains GoogleSql.Tree.zonePremise = true
-  exact List.contains_iff_mem.2 h
+  show GoogleSql.Tree.environmentPremises.any T.readingPremises.contains = true
+  exact List.any_eq_true.2 ⟨t, ht, List.contains_iff_mem.2 h⟩
 
 theorem Rests.state_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {x : Schema.Table}
     (h : x ∈ T.states) : .state ∈ (Rests.of cs T).marks := by

@@ -88,7 +88,8 @@ reading_phrase nwExprBack (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (w 
 reading_phrase nwCastsOfF (fs : List (String × List Proto.Val)) : "メッセージの項目の並び{fs}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOfF fs
 reading_phrase nwCastsOfV (vs : List Proto.Val) : "メッセージの項目の値の並び{vs}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOfV vs
 reading_phrase nwHasTimestamp (m : Proto.Msg) : "解析器の答えの一部{m}のどこかの型に、TIMESTAMP があるかどうか" := Tree.hasTimestamp m
-reading_noun nwZoneFree : "TIMESTAMP を扱うがタイムゾーンによらない関数の一覧" := Tree.zoneFree
+reading_noun nwZoneGrounds : "TIMESTAMP を扱うが既定のタイムゾーンによらない関数と、その理由の一覧" := Tree.zoneGrounds
+reading_phrase nwZoneFree (n : String) (k : Nat) : "引数が{k}個の関数{n}の呼び出しに、既定のタイムゾーンによらない理由が述べてあるかどうか" := Tree.zoneFree n k
 reading_noun nwZonedNow : "今の日付や時刻をタイムゾーンに従って返す関数の一覧" := Tree.zonedNow
 reading_noun nwZoneForms : "タイムゾーンを最後の引数に取れる関数の一覧" note "それぞれに、タイムゾーンがあるときの引数の数を添える。" := Tree.zoneForms
 reading_phrase nwIsGiven (a : Proto.Msg) : "シグネチャの引数{a}が、呼び出しに実際に書かれているかどうか" := Tree.isGiven a
