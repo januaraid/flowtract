@@ -605,14 +605,14 @@ def keptTypes (t : Schema.Table) : List String := (modelColumns t).map (·.2.tex
 
 /-- 意味: ノードの出力の列の名前（変換が導出したもの）。ノードが無ければ空。 -/
 def nodeColumns (i : Input) (node : String) : List String :=
-  match i.translation.nodes.find? (·.name == node) with
+  match i.translation.goal.nodes.find? (·.name == node) with
   | some n => n.columns.map (·.1)
   | none => []
 
 /-- 意味: 場合 `p` に実行する文のうち、`node` という名前のテーブルを作る文の、出力の列の名前と型の名前。いくつもの文からなるノードの、途中の
 テーブルにも使える。無ければ空。 -/
 def statementColumns (i : Input) (p : Case) (node : String) : List String × List String :=
-  match (i.translation.trees.nodes p).find? (·.name == node) with
+  match (i.translation.goal.trees.nodes p).find? (·.name == node) with
   | some y => (y.stmt.output.map (·.1), y.stmt.output.map fun c =>
       match GoogleSql.Tree.sqlType c.2.type with | .ok t => t.text | .error _ => "")
   | none => ([], [])
@@ -2354,7 +2354,7 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     text := fun d => (text d).or (ownPremiseText i d)
     deps := fun d => if (ownPremiseText i d).isSome then some ((deps d).getD []) else deps d
     limit := limit
-    lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
+    lowered := fun d => (i.translation.goal.nodes.find? (·.definitionDigest == d)).map fun n =>
       match n.stage with
         | .result q _ | .view q _ => (relSyn q).lean ""
         | x => (stageSyn x).lean ""
@@ -2499,7 +2499,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("model", .obj [("target", .str i.model.target),
       ("inputs", .arr (i.model.inputs.map Translate.sourceJson)),
       ("tablesThatKeepTheirContent", .arr (i.model.states.map Translate.sourceJson)),
-      ("nodes", .arr (i.translation.nodes.map Translate.nodeJson)),
+      ("nodes", .arr (i.translation.goal.nodes.map Translate.nodeJson)),
       ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm i.translation.reader))),
       ("readings", .arr ((i.translation.readings.filter (·.apart)).map Translate.readingJson)),
       ("generatedPremises", .arr ((generatedPremises i.translation).map PrintedPremise.toJson))]),

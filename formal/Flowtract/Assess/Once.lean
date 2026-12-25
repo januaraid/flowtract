@@ -451,14 +451,14 @@ theorem next_plain (p : Partial ds cs) (l : Seen ds cs) : (p.next l).plain = p.p
       Translate.Progress.mk.injEq, and_true]
     exact seen_declared _ _ _
 
-/-- 意味: 使った変換が、名前を替えず、期限で行が消えることも書き加えていない木のものなら、それを残す。 -/
+/-- 意味: 使った変換が、名前を替えず、何も書き加えていない木のものなら、それを残す。 -/
 def Answered.kept (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) : Option (Once ds cs) :=
-  if a.plan.tables.any moved.contains then none else if Translate.loses n tables then none else a.once
+  if a.plan.tables.any moved.contains then none else if Translate.rewrites n tables a.stmt then none else a.once
 
-theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) (k : Dependency.NodeKind) :
-    ∀ o ∈ a.kept n tables moved, (∃ v r, Translate.queryStage k (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) =
+theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) :
+    ∀ o ∈ a.kept n tables moved, (∃ v r, Translate.queryStage n.kind (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) =
         .single v { o.stmt with asRead := r }) ∨
-      Translate.queryStage k (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) = .cached o.stmt := by
+      Translate.queryStage n.kind (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) = .cached o.stmt := by
   intro o ho
   unfold Answered.kept at ho
   split at ho
@@ -467,10 +467,13 @@ theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : 
     split at ho
     · cases ho
     · rename_i hl
+      obtain ⟨hl, hk⟩ := Bool.or_eq_false_iff.1 (Bool.eq_false_iff.2 hl)
       have e : Translate.reading moved a.plan (Translate.losing n tables a.stmt) = o.stmt := by
-        rw [a.same o ho, Translate.losing_same (Bool.eq_false_iff.2 hl)]; unfold Translate.reading; rw [ite_eq_right h]
+        rw [a.same o ho, Translate.losing_same hl]; unfold Translate.reading; rw [ite_eq_right h]
       rw [e]
-      cases k <;> first | exact .inl ⟨_, o.stmt.asRead, rfl⟩ | exact .inr rfl
+      have ha : n.kind = .materializedView → o.stmt.answered = o.stmt := fun h => GoogleSql.Tree.Stmt.answered_same (by
+        rw [a.same o ho]; simpa [h] using hk)
+      cases h : n.kind <;> first | exact .inl ⟨_, o.stmt.asRead, rfl⟩ | exact .inr (congrArg GoogleSql.Tree.Stage.cached (ha h))
 
 /-- `Translate.queryStep`, with the statements that were converted once. -/
 def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
@@ -491,8 +494,8 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
             { done := { raw := x.node, sql := x.sql, tables
                         source := Translate.queryStage x.node.kind (Translate.reading p.moved a.plan (Translate.losing x.node tables a.stmt))
                         calls := a.plan.callees.eraseDups, reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node
-                        plain := if Translate.loses x.node tables then some a.plan else none }
-              once := a.kept x.node tables p.moved, same := a.kept_same x.node tables p.moved _ } a.columns
+                        plain := if Translate.rewrites x.node tables a.stmt then some a.plan else none }
+              once := a.kept x.node tables p.moved, same := a.kept_same x.node tables p.moved } a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload, []⟩, 
               ⟨r.id, r.entry.name, digest sha (k.map (·.requestDigest)) r.payload, digest sha (k.map (·.replyDigest)) a.payload, []⟩])
 

@@ -1508,14 +1508,14 @@ def requirements : List Entry := [
       { title := "依存閉包の中のマテリアライズドビューは、作成と更新の計算と、読む文に見える問い合わせの結果との両方として変換され、作成と更新の失敗が無いことも正常実行に含まれる。対象のマテリアライズドビューは、読む時点についての前提とともに変換される",
         description := {
           summary := "マテリアライズドビューは、BigQuery が問い合わせの結果を持ち、もとのテーブルが変わると更新するビューである。読む文には、もとのテーブルのいまの内容での結果が見える。誰も読まなくても、作成と更新が失敗すれば実行は失敗するので、その計算もモデルに入る。"
-          technical := "変換したノードの形は step_materialized が、作成と更新の計算が失敗しないことは kept_never_fails が、断らなかったマテリアライズドビューの性質は cachedFault?_sound と step_cached が、古い行を返してよい対象の性質は cachedFault?_stale が、対象の列の性質は cachedFault?_reading が述べる。"
-          limits := "BigQuery が、保存した行と計算し直した行を合わせて、いつも問い合わせの結果のとおりに答えることは、文書による仮定である。古い行を返してよいと宣言されたもの（max_staleness など）が対象のときは、答えのもとになる内容の時点が、テーブルごと、パーティションごとに違いうることを含めて、外部で確認する前提として示し、パイプラインのテーブルの、どの 1 回の実行にも無い組み合わせがありうるものは断る。返る行が最新であることは述べない。依存閉包の中では、配列か FLOAT64 の値を含む列、時刻、事実だけが分かっている関数、外部の処理を使うものと、古い行を返してよいと宣言されたものを、理由つきで断る。対象でも、配列か FLOAT64 の値を含む列があれば断る。実行がもとのテーブルを作り直すのに、dbt がビューを作り直さないものも断る（kept_over_replaced_unsupported）。プロジェクトの外の処理がもとのテーブルを作り直していないことは、外部で確認する前提である。"
+          technical := "変換したノードの形は step_materialized が、作成と更新の計算が失敗しないことは kept_never_fails が、断らなかったマテリアライズドビューの性質は cachedFault?_sound と step_cached が、古い行を返してよい対象の性質は cachedFault?_stale が、対象の列の性質は cachedFault?_reading が、保存した値と計算した値のどちらも許されることは answered_ev が述べる。"
+          limits := "BigQuery が、保存した行と計算し直した行を合わせて、いつも問い合わせの結果のとおりに答えることは、文書による仮定である。古い行を返してよいと宣言されたもの（max_staleness など）が対象のときは、答えのもとになる内容の時点が、テーブルごと、パーティションごとに違いうることを含めて、外部で確認する前提として示し、パイプラインのテーブルの、どの 1 回の実行にも無い組み合わせがありうるものは断る。返る行が最新であることは述べない。保存すると、NULL の配列は空の配列に、FLOAT64 の -0.0 は 0.0 になる。列そのものが FLOAT64 か配列なら、どちらの値でも読まれうるものとして変換する。STRUCT や配列の中にそのような値がある列は、対象でも断る。依存閉包の中では、時刻、事実だけが分かっている関数、外部の処理を使うものと、古い行を返してよいと宣言されたものも、理由つきで断る。実行がもとのテーブルを作り直すのに、dbt がビューを作り直さないものも断る（kept_over_replaced_unsupported）。プロジェクトの外の処理がもとのテーブルを作り直していないことは、外部で確認する前提である。"
           scene := some {
             who := "集計をマテリアライズドビューに置き、それを読むテーブルを作っているデータ開発者"
             situation := "そのテーブルの要件を検証したいが、途中にマテリアライズドビューがある"
             wants := "マテリアライズドビューがあっても検証でき、その更新の失敗が見落とされず、行の新しさについて何を確認すればよいかが分かる" } },
         statements := [``Flowtract.Translate.step_materialized, ``Flowtract.GoogleSql.Core.Stages.kept_never_fails,
-          ``Flowtract.Translate.cachedFault?_sound, ``Flowtract.Translate.cachedFault?_stale, ``Flowtract.Translate.cachedFault?_reading, ``Flowtract.Translate.step_cached,
+          ``Flowtract.Translate.cachedFault?_sound, ``Flowtract.Translate.cachedFault?_stale, ``Flowtract.Translate.cachedFault?_reading, ``Flowtract.Translate.step_cached, ``Flowtract.GoogleSql.Tree.Stmt.answered_ev, ``Flowtract.Translate.answers_free,
           ``Flowtract.Adapter.Dbt.kept_over_replaced_unsupported] },
       { title := "SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る",
         description := {

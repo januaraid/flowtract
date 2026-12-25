@@ -634,8 +634,9 @@ tables, as a view does, and creating and refreshing it is part of the run, so a 
 nothing reads it. As the target it is read after one run. If its declaration permits older rows (`max_staleness`,
 `allow_non_incremental_definition`), the answer states what has to be confirmed about the contents an answer rests on, which can be of different moments per
 base table and partition; it is refused where tables of the pipeline could be mixed so that no single run leaves the combination. Between other nodes a materialized view
-is refused when it has a column with an array or a FLOAT64 value, uses the current time, a function of which only facts are known or an external function,
-or when its declaration permits older rows. An expression may fail on a row a filter drops: the
+is refused when it uses the current time, a function of which only facts are known or an external function,
+or when its declaration permits older rows. In a column that is a FLOAT64 value or an array, each value may be read as stored
+(an empty array for NULL, 0.0 for -0.0) or as computed; with such values inside a STRUCT or an array the view is refused, as a target too. An expression may fail on a row a filter drops: the
 engine may evaluate the expressions of a statement in another order, and the model
 permits that failure.
 

@@ -26,6 +26,20 @@ theorem ages_free {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.ext
   rw [hs] at h1
   rw [hu n hn] at h1; cases h1
 
+/-- 題名: マテリアライズドビューの、保存した値と計算した値の違いを書く式に使う関数の名前を、契約が取ることは無い
+
+変数:
+* `D` — 解析木の宣言
+* `cs` — プロジェクトの契約の並び -/
+theorem answers_free {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.externs = externs cs) :
+    ∀ n ∈ GoogleSql.Tree.answerNames, GoogleSql.Tree.Extern.leaves D.externs (GoogleSql.Tree.builtin n) = true := by
+  have hu : ∀ n ∈ GoogleSql.Tree.answerNames, GoogleSql.Tree.hasMeaning (GoogleSql.Tree.builtin n).name = true := by decide +kernel
+  intro n hn
+  rw [h]
+  refine List.all_eq_true.2 fun e he => decide_eq_true fun hs => ?_
+  have h1 := (externs_not_builtin cs e he n hs).2
+  rw [hs, hu n hn] at h1; cases h1
+
 /-- 題名: 宣言のとおりの行を持つテーブルは、期限の規則が前提とする形をしている
 
 値の意味を持つ列のすべてに値があり、分割の列の値は、日付か時刻である。

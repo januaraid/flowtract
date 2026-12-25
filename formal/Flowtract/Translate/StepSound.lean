@@ -246,7 +246,7 @@ def OnlyQuery (desk : String → Desk) (tables : List Schema.Table) (moved : Lis
 
 /-- 意味: 種別 `k` のノードの、1 つの問い合わせ `s` からなる処理が、モデルに載る形。`snap` なら、読んだ時点の結果を写し取ったテーブル。 -/
 def stageOf (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tree.Stmt) : GoogleSql.Tree.Stage :=
-  if snap then .single false (if k == .view then s.read else s) else queryStage k s
+  if snap then .single false (match k with | .view => s.read | .materializedView => s.answered | _ => s) else queryStage k s
 
 theorem stageOf_isView (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tree.Stmt) : (stageOf snap k s).isView = (!snap && k == .view) := by
   cases snap <;> cases k <;> simp [stageOf, queryStage, GoogleSql.Tree.Stage.isView]
@@ -255,8 +255,9 @@ theorem stageOf_isRead (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tr
   cases snap <;> cases k <;> simp [stageOf, queryStage, GoogleSql.Tree.Stage.isRead, Dependency.NodeKind.computed]
 
 theorem stageOf_forms (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tree.Stmt) :
-    stageOf snap k s = .single (!snap && k == .view) s ∨ stageOf snap k s = .single false s.read ∨ stageOf snap k s = .cached s := by
-  cases snap <;> cases k <;> first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl) | exact .inl (by simp [stageOf, queryStage])
+    stageOf snap k s = .single (!snap && k == .view) s ∨ stageOf snap k s = .single false s.read ∨
+      stageOf snap k s = .single false s.answered ∨ stageOf snap k s = .cached s.answered := by
+  cases snap <;> cases k <;> first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr (.inl rfl)) | exact .inr (.inr (.inr rfl)) | exact .inl (by simp [stageOf, queryStage])
 
 theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .view) = false := by
   cases k <;> simp_all [Dependency.NodeKind.computed]
@@ -1975,7 +1976,8 @@ theorem step_view_statements : ∃ rep ds cs, i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (raw.kind.computed = true → queryOnly raw = false →
       ∃ tables moved v stmt, OnlyQuery (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) tables moved raw stmt ∧
-        (n.source = .single v stmt ∨ n.source = .single false stmt.read ∨ n.source = .cached stmt)) := by
+        (n.source = .single v stmt ∨ n.source = .single false stmt.read ∨ n.source = .single false stmt.answered ∨
+          n.source = .cached stmt.answered)) := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
   obtain ⟨raw, a1, snap, -, a2, -, -, hp, -, sql, tables, moved, -, a5, -⟩ := hn n hn'
@@ -1990,7 +1992,7 @@ theorem step_view_statements : ∃ rep ds cs, i.reading.report = some rep ∧
 
 /-- 題名: 渡された変換では、マテリアライズドビューは、対象のほかはどれも、作成と更新の計算と読む文に見えるビューとの組として載り、対象なら、読んだ時点の結果を写し取ったテーブルとして、前提の文とともに載る
 
-黙って通常のテーブルや論理ビューとして扱うことは無い。
+黙って通常のテーブルや論理ビューとして扱うことは無い。どちらでも、問い合わせは、保存した値でも計算した値でも読まれうるもの（`Tree.Stmt.answered`）になる。
 
 述べていないこと: BigQuery が、マテリアライズドビューの問い合わせに、問い合わせの結果の行で答えること（信頼境界）。前提の文の内容が成り立つこと。
 
@@ -2005,8 +2007,8 @@ theorem step_view_statements : ∃ rep ds cs, i.reading.report = some rep ∧
 * `s` — ノードの問い合わせの解析木 -/
 theorem step_materialized : ∃ rep, i.reading.report = some rep ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (raw.kind = .materializedView →
-      (n.name ≠ d.target → ∃ s, n.source = .cached s) ∧
-      (n.name = d.target → (∃ s, n.source = .single false s) ∧ targetPremise raw ∈ d.readingPremises)) := by
+      (n.name ≠ d.target → ∃ s : GoogleSql.Tree.Stmt, n.source = .cached s.answered) ∧
+      (n.name = d.target → (∃ s : GoogleSql.Tree.Stmt, n.source = .single false s.answered) ∧ targetPremise raw ∈ d.readingPremises)) := by
   obtain ⟨rep, ds, cs, -, h2, -, -, hn⟩ := node_facts h
   obtain ⟨f, _, _, hf, -, -, -, -, -, h3, -, ⟨L, hconv, -⟩, -⟩ := run_facts (step_done h)
   obtain ⟨-, -, ⟨x, hx, hxn, -, hxc, -⟩, -⟩ := GoogleSql.Tree.Stages.conv_ok hconv
@@ -2039,9 +2041,9 @@ theorem step_materialized : ∃ rep, i.reading.report = some rep ∧
       rw [e2, e3, hs] at hxc
       cases hxc
 
-/-- 題名: 渡された変換にある、対象でないマテリアライズドビューの列は、どれも、配列も FLOAT64 の値も含まない
+/-- 題名: 渡された変換にある、対象でないマテリアライズドビューの列は、どれも、保存した値と計算した値の違いをモデルに書ける型である
 
-保存すると値が変わりうる列を持つマテリアライズドビューは、依存閉包の中では断られる。ほかの断る理由は `cachedFault?_sound` が述べる。
+STRUCT や配列の中に配列か FLOAT64 の値がある列を持つマテリアライズドビューは、断られる。ほかの断る理由は `cachedFault?_sound` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -2050,7 +2052,7 @@ theorem step_materialized : ∃ rep, i.reading.report = some rep ∧
 * `d` — 渡された変換
 * `n` — 変換したノード
 * `q`、`cols` — マテリアライズドビューの問い合わせの計画と、列の型 -/
-theorem step_cached : ∀ n ∈ d.nodes, ∀ q cols, n.stage = .cached q cols → cols.all (·.storedAsIs) = true := by
+theorem step_cached : ∀ n ∈ d.nodes, ∀ q cols, n.stage = .cached q cols → cols.all GoogleSql.Tree.answerable = true := by
   obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, hlen, -, -, hc⟩ := run_assembled (step_done h)
   intro n hn q cols hs
   obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
@@ -2145,7 +2147,7 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
   generalize n.source = s at hs a5
   cases a5 with
   | query | view =>
-    rcases stageOf_forms snap raw.kind _ with e | e | e <;> rw [e] at hs <;> cases hs
+    rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> rw [e] at hs <;> cases hs
   | script | only | operation => cases hs
   | update _ hj hc ho _ ht hu hcols hr _ =>
     cases hs
@@ -2293,11 +2295,11 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
   | query hq ha =>
     obtain ⟨r, resp, payload, m, b1, b2, b3, b4, b5⟩ := ha
     refine ⟨raw, a1, a2, sql, tables, [], hsql, fun _ => ⟨r, m, b1, ⟨resp, payload, b2, b3, ?_⟩, GoogleSql.Tree.stated_tables (GoogleSql.Tree.read_tables b5)⟩, fun e => absurd (hq.symm.trans e) (by decide),
-      fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' <;> rw [e'] at e <;> cases e⟩
+      fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' | e' <;> rw [e'] at e <;> cases e⟩
     rw [(request_entry b1).2]; exact b4
   | view hq hk hi ho =>
     obtain ⟨texts, c, b1, ⟨s, _, _, hj, -⟩, -⟩ := ho
-    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' <;> rw [e'] at e <;> cases e⟩
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' | e' <;> rw [e'] at e <;> cases e⟩
     cases path with
     | create => exact ⟨texts, _, by simpa only [hk, ↓reduceIte] using b1, hj.asWritten⟩
     | incremental => simp [Has, hi] at hp
