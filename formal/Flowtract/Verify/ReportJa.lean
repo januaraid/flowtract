@@ -555,7 +555,7 @@ def Template.values (t : Template) (vs : List String) : List String :=
 
 /-- 意味: 組織かプロジェクトが定義した役割を与えることについての前提（`GoogleSql.Tree.rolesNotes`）。入るのは、役割の一覧。 -/
 def rolesTemplate : Template where
-  en := ["The organisation or the project defines the roles [", "] itself. Confirm outside that none of them holds one of the permissions " ++
+  en := ["On the roles [", "]: the organisation or the project defines them itself. Confirm outside that none of them holds one of the permissions " ++
     ", ".intercalate GoogleSql.Tree.sightPermissions ++ ": with one of them a reader can get other rows or values."]
   ja := ["役割 [", "] は、組織かプロジェクトが自分で定義したものである。どの役割も、権限 " ++ "、".intercalate GoogleSql.Tree.sightPermissions ++
     " のどれも持たないことを、外部で確認する。どれかを持つと、表を読む人に見える行や値が変わりうる。"]
