@@ -151,7 +151,9 @@ theorem tok_nobreak (G : Grammar) {scope : List Txt} {k : Tok} {cs : Txt}
   simp only [Grammar.tokOk, Bool.and_eq_true] at h
   replace h := h.2
   cases k with
-  | var => simp [Grammar.tokOk.kindOk] at h; exact h.2
+  | var =>
+    simp only [Grammar.tokOk.kindOk, Bool.and_eq_true] at h
+    exact name_nobreak h.2
   | const =>
     simp only [Grammar.tokOk.kindOk, Bool.and_eq_true] at h
     exact name_nobreak h.1.2
