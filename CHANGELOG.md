@@ -47,7 +47,11 @@ nothing; the other steps hold all the same.
   UPDATE, MERGE, TRUNCATE and DELETE in its branches), loops whose rounds can be counted, temporary functions,
   `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
   `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
-- «widen: what became possible for `microbatch`, clones and functions that stay after a script»
+- **SQL functions the project defines** need no contract: a Dataform operation with `CREATE OR REPLACE FUNCTION`, or an entry under `functions` of
+  dbt. A call is replaced by the body. Not for a body with a subquery, an argument without a type, or another language than SQL
+  (`docs/translate-guide.md` chapter 5).
+- **`copy_partitions` of dbt**, with `insert_overwrite` and `microbatch`: the partitions are replaced as one step. A run in which a copy job fails in
+  between is not covered, and the report says so.
 - **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
 - **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
   from it: a NULL array is NULL there, not `[]`.
@@ -126,9 +130,10 @@ nothing; the other steps hold all the same.
   (`docs/verify-guide.md` 3.5, example `testdata/shop/readings/`).
   One SQL statement counts as one reading, however often it names the input (`MERGE` with subqueries), and a fixed past version is no reading of the
   present content. An assumption about a table the pipeline is not given ends `instruct`, `check` and `verify` alike with 3.
-- «checks: values a counterexample can state»
+- **Counterexamples** can state a value of every type, `FLOAT64` (`some (.float (.ofBits 0))`) and `BYTES` (`some (.bytes [1, 2])`) among them. The work
+  package has a sample for every column.
 - «catalog: which definitions the catalog shows in full»
-- «rounds: `assess` and `translate` on projects with many statements»
+- **`assess` takes less time** for a node that sends many statements, and for a dbt project with many ephemeral models.
 
 ### Formats
 

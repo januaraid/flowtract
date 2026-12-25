@@ -525,7 +525,7 @@ Limits, all refused or reported, never guessed around:
 - **dbt macros that may replace built-in ones.** The statements that update a table come
   from dbt's macros, not from the compiled SQL. A macro outside the packages `dbt` and
   `dbt_bigquery` whose name (without a leading `default__` / `bigquery__`) equals that of
-  a built-in macro, or whose name starts with `materialization_`, no longer refuses the
+  a built-in macro, or whose name starts with `materialization_`, does not refuse the
   artifact: it is reported as the warning `macro_may_replace_builtin` with the macro's
   identity, and that the update statements are the standard ones becomes a premise to
   confirm outside (`generate_schema_name`, `generate_alias_name` and
@@ -1137,7 +1137,7 @@ are the three standard Lean axioms `propext`, `Classical.choice` and `Quot.sound
   fixed limits (stack 8 MiB, memory 1 GiB, a fuel budget per statement), which the
   options do not change; a statement that exceeds one ends the run with exit code 5,
   which says nothing about the SQL. The memory limit does not bound the `flowtract`
-  process itself (it no longer compiles the analyzer module when it starts; about
+  process itself (about
   0.2 GiB at the peak in one measurement of `verify` on the fixture). Not
   covered by the time limit: the printing of the end. The first judgement of the command
   line, which states the limits of the run, has a fixed limit of 60 seconds and 8,192
