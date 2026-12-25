@@ -145,13 +145,18 @@ def table (constant : String) (e : Expr) : Except String Table :=
     return { table := name, columns, expires }
   | _ => notLiteral (constant ++ ": a table declaration") e
 
+/-- What is said of a constant `flowtract.toml` names and no loaded module has. Most often its module exists and only the
+root of the project imports it. -/
+def absent (constant : String) : String :=
+  s!"{constant}: no such constant in the modules that were built for this run: those named under specification in the table [verify] of flowtract.toml (without that table the roots under [catalog]) and what they import. Check the name; if another module of the project has the constant, import that module in one of these"
+
 /-- The declarations the constant states, read from its value as written. The type of the
 constant must be `List Flowtract.Schema.Table`, written as such. -/
 def read (env : Environment) (constant : Name) : Except String (List Table) := do
   let c := constant.toString
   if let some t := shapeFault? env then
     throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
-  let some ci := env.find? constant | throw s!"{c}: no such constant"
+  let some ci := env.find? constant | throw (absent c)
   let typeOk := match peel ci.type with
     | .app (.const ``List _) (.const ``Table _) => true
     | _ => false

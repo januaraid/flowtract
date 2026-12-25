@@ -91,7 +91,7 @@ file disagrees with them, they win.
 - **Declare contracts of external functions and models** (`ML.PREDICT`, `ML.GENERATE_TEXT`, a user-defined
   function, …): only when the SQL calls processing that Flowtract gives no meaning. Write what its
   documentation says, by the rule `contractSaysWhatIsKnown` (`describe` prints it), and name the list under
-  `contracts` in `[catalog]`. A contract is a premise about processing outside the SQL: never write a
+  `contracts` in `[catalog]`; a module of its own has to be imported by one named under `specification` in `[verify]`. A contract is a premise about processing outside the SQL: never write a
   requirement, or the property a proof is missing, as a contract. Tell the user every contract and how to
   confirm it.
 - **Compile**: run `dataform compile --json` or `dbt compile` yourself. `dbt compile` connects to

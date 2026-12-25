@@ -152,9 +152,10 @@ schemas = "Shop.inputs"
 contracts = "Shop.contracts"
 ```
 
+- 契約とスキーマのモジュールは、`[verify]` の `specification` に挙げたモジュールから `import` する（`[verify]` が無ければ、`roots` のモジュールから）。`import` していなければ、定数が無いとして断る（3）。
 - 契約は 1 つずつ、名前の付いた定数にする。名前、型、行数などの、解析に使う部分は**リテラル**で書く。`allows` と `fails` は Lean の命題で、自由に書ける。
-- 相手は、関数の名前（`SEARCH`、`ML.PREDICT`、`dataset.f`、`project.dataset.f`）と、モデルを取る関数ではモデルの名前で決まる。SQL の書き方と文字まで同じでなければ、
-  契約があるとはみなさない。Flowtract が意味を与えている関数（`flowtract describe` の `functions`）の契約は、断る。
+- 相手は、関数の名前（`SEARCH`、`ML.PREDICT`、`dataset.f`、`project.dataset.f`）と、モデルを取る関数ではモデルの名前で決まる。BigQuery の関数の名前は、契約では大文字で書く
+  （SQL の側は、小文字でもよい）。それ以外の名前は、SQL の書き方と文字まで同じでなければ、契約があるとはみなさない。Flowtract が意味を与えている関数（`flowtract describe` の `functions`）の契約は、断る。
 - 引数の型と名前は、呼び出しと一致しなければならない。名前は、表関数に渡す表の列と、式の中の関数の名前付きの引数なら `inputs` に、表関数の定数の引数なら `options` に書く。
   書いた引数を省いた呼び出しや、書いていない引数を渡す呼び出しには使えない。呼び方ごとに契約を書き、`callee` の `variant` に別々の短い語を付けて見分ける。
 - 行ごとの関数（`.rowwise`）の `inputs` に無い列も渡してよく、値を変えずに出力される。契約が `same`（同じ引数には同じ結果）も書いていると、結果がその列に依らないことまで約束したことになる。

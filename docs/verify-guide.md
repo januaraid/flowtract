@@ -262,7 +262,7 @@ SELECT customer_id, `my-project.tools.grade`(customer_id) AS grade FROM `my-proj
 SELECT customer_id, grade, `my-project.tools.grade`(customer_id) AS grade_now FROM `my-project.mart.grades`
 ```
 
-1. 契約を書き、`flowtract.toml` の `[catalog]` に `contracts = "Shop.contracts"` と書く。
+1. 契約を書き、`flowtract.toml` の `[catalog]` に `contracts = "Shop.contracts"` と書く。契約を新しいモジュールに書いたら、そのモジュールを、`[verify]` の `specification` に挙げたモジュール（`Shop.Requirements` など）で `import` する。ほかのモジュールは、契約とスキーマを読むときにビルドされない。
 
 ```lean
 import Flowtract.Verify
