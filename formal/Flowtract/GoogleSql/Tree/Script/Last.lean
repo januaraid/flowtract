@@ -221,7 +221,7 @@ def Line.Bad (ls : List Line) (a : Line) : Prop := a.2.1 ≠ 0 ∧ a.1.isSome = 
 
 theorem same_label {l : Option Nat} {i : Nat} : sameValue (l.map fun (i : Nat) => .int (i + 1)) (some (.int (i + 1))) = decide (l = some i) := by
   cases l with
-  | none => simp [sameValue]
+  | none => simp [same_none]
   | some j =>
     simp only [Option.map_some, same_int, Option.some.injEq]
     exact decide_eq_decide.2 ⟨fun h => by omega, fun h => by omega⟩
@@ -229,7 +229,7 @@ theorem same_label {l : Option Nat} {i : Nat} : sameValue (l.map fun (i : Nat) =
 theorem same_labels {l l' : Option Nat} : sameValue (l.map fun (i : Nat) => .int (i + 1)) (l'.map fun (i : Nat) => .int (i + 1)) =
     decide (l = l' ∧ l'.isSome = true) := by
   cases l' with
-  | none => cases l <;> simp [sameValue]
+  | none => simp [none_same]
   | some i => rw [Option.map_some, same_label]; simp
 
 theorem whole_label {l : Option Nat} : Whole (l.map fun (i : Nat) => .int (i + 1)) := by

@@ -44,6 +44,54 @@ def Value.key : Value → Nat × Int × String
   | some (.range a b) => (14, rangeKey a b, "")
   | some (.arr _) | some (.struct _) | some (.json _) | some (.geography _) => (7, 0, "")
 
+/-- 意味: 値が NaN であること。 -/
+def Value.isNaN : Value → Bool
+  | some (.float x) => x.isNaN
+  | _ => false
+
+/-- **The value that stands for all values equal to it where values are grouped.** All NaN values are one, `0` and `-0` are one ("Grouping
+with floating point types", data-types), and two INTERVAL values are one if they are as long. Every other value stands for itself.
+
+意味: 重複を除くときに、等しい値を代表する値。NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは、同じ代表を持つ。ほかの値の代表は、その値自身。 -/
+def Value.standard : Value → Value
+  | some (.float x) => some (.float (if x.isNaN then .nan else if x.beq (.ofInt 0) then .ofInt 0 else x))
+  | some (.interval m d u) => some (.interval 0 0 (intervalMicros m d u))
+  | v => v
+
+theorem Value.standard_isSome (v : Value) : v.standard.isSome = v.isSome := by
+  cases v with
+  | none => rfl
+  | some d => cases d <;> rfl
+
+/-- 意味: 列ごとに、値を代表する値にした行。 -/
+def Row.standard (r : Row) : Row := r.map Value.standard
+
+/-- 意味: 等しい行を 1 つずつにした並び。等しいものの中では、最初に出てきたものを残す。 -/
+def distinctRows (rows : List Row) : List Row := rows.eraseDupsBy fun a b => decide (a.standard = b.standard)
+
+theorem distinctRows_cons (r : Row) (rows : List Row) :
+    distinctRows (r :: rows) = r :: distinctRows (rows.filter fun a => !decide (a.standard = r.standard)) := by
+  unfold distinctRows
+  rw [List.eraseDupsBy_cons]
+  simp
+
+/-- What is left are the rows without repetition, up to the choice among equal ones. -/
+theorem distinctRows_standard : ∀ (n : Nat) (rows : List Row), rows.length ≤ n → (distinctRows rows).map Row.standard = (rows.map Row.standard).eraseDups
+  | _, [], _ => by simp [distinctRows]
+  | n + 1, r :: rows, h => by
+    rw [distinctRows_cons, List.map_cons, List.map_cons, List.eraseDups_cons,
+      distinctRows_standard n _ (Nat.le_trans (List.length_filter_le _ _) (Nat.le_of_succ_le_succ h)), List.filter_map]
+    refine congrArg _ (congrArg _ (congrArg _ (List.filter_congr fun a _ => ?_)))
+    by_cases e : a.standard = r.standard <;> simp [e]
+
+theorem distinctRows_mem : ∀ (n : Nat) (rows : List Row), rows.length ≤ n → ∀ r ∈ distinctRows rows, r ∈ rows
+  | _, [], _, _, h => by simp [distinctRows] at h
+  | n + 1, r :: rows, h, a, ha => by
+    rw [distinctRows_cons] at ha
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact .head _
+    · exact .tail _ (List.mem_filter.1 (distinctRows_mem n _ (Nat.le_trans (List.length_filter_le _ _) (Nat.le_of_succ_le_succ h)) a ha)).1
+
 /-- `a ≤ b` in ascending order, NULL first. -/
 def Value.le (a b : Value) : Bool :=
   let (k, i, s) := a.key

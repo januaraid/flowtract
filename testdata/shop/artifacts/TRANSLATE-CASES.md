@@ -108,7 +108,7 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/order-and-limit.json` | mart.valid_orders has ORDER BY and LIMIT. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/in-subquery.json` | mart.valid_orders uses `x IN (SELECT ...)` in its filter and in its output. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/array-subquery.json` | mart.valid_orders outputs `ARRAY(SELECT ...)` over a query without an order. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
-| `dataform/array-subquery-ordered.json` | The same with ORDER BY inside the ARRAY. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/array-subquery-ordered.json` | The same with ORDER BY inside the ARRAY. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/pipe-where-select.json` | mart.valid_orders is the SQL of the fixture written in pipe syntax: FROM, then WHERE, then SELECT. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/pipe-select-only.json` | mart.valid_orders in pipe syntax without the filter: FROM, then SELECT. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/pipe-select-then-where.json` | mart.valid_orders in pipe syntax with the filter after the SELECT (a filter over a projection). | `flowtract-fixture.mart.valid_orders` | delivered (0) |

@@ -90,7 +90,7 @@ theorem AggFn.run_fixed {w : World} {s : Site} {rows rows' : List Row} (h : rows
   cases a <;> simp only [AggFn.run, ho]
   case countStar => rw [h.length_eq]
   case count => exact congrArg _ ((firstCol_perm h).filter _).length_eq.symm
-  case countDistinct => exact congrArg _ (eraseDups_perm_length ((firstCol_perm h).filter _)).symm
+  case countDistinct => exact congrArg _ (eraseDups_perm_length (((firstCol_perm h).filter _).map _)).symm
   case sum => exact (sumDen_perm (firstCol_perm h)).symm
   case arrayAgg | arrayAggBy => rw [h.isEmpty_eq]
   case of => rfl

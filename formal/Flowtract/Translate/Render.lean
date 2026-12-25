@@ -156,6 +156,7 @@ def fnSyn : Fn → Syn
   | .is b => .node "is" [("value", .bool b)]
   | .extract p => .node "extract" [("part", .node (match p with | .year => "year" | .month => "month" | .day => "day") [])]
   | .field i => .node "field" [("position", .nat i)]
+  | .struct names => .node "struct" [("names", .list (names.map .str))]
   | .add => .node "add" [] | .sub => .node "sub" [] | .mul => .node "mul" [] | .div => .node "div" [] | .mod => .node "mod" []
   | .fdiv => .node "fdiv" [] | .neg => .node "neg" [] | .abs => .node "abs" [] | .eq => .node "eq" [] | .lt => .node "lt" []
   | .le => .node "le" [] | .not => .node "not" [] | .isNull => .node "isNull" [] | .concat => .node "concat" []

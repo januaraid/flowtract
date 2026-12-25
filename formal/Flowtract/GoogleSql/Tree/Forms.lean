@@ -124,7 +124,7 @@ def forms : List Form :=
    ⟨"SUM(…) OVER (… ORDER BY …) without a frame, which means RANGE up to the current row", win "sum" int (some ("RANGE", bounds "UNBOUNDED_PRECEDING" "CURRENT_ROW"))⟩,
    ⟨"another aggregate up to the current row, for example COUNT", win "count" int (some ("ROWS", bounds "UNBOUNDED_PRECEDING" "CURRENT_ROW"))⟩,
    ⟨"a frame with an offset (ROWS BETWEEN 1 PRECEDING AND …)", win "sum" int (some ("ROWS", bounds "OFFSET_PRECEDING" "CURRENT_ROW" (some (num 1))))⟩,
-   ⟨"a frame with an offset on the value of the ORDER BY (RANGE BETWEEN 1 PRECEDING AND …), for a key of INT64, NUMERIC or BIGNUMERIC", win "sum" int (some ("RANGE", bounds "OFFSET_PRECEDING" "CURRENT_ROW" (some (num 1))))⟩,
+   ⟨"a frame with an offset on the value of the ORDER BY (RANGE BETWEEN 1 PRECEDING AND …), for a key of INT64, NUMERIC, BIGNUMERIC or FLOAT64", win "sum" int (some ("RANGE", bounds "OFFSET_PRECEDING" "CURRENT_ROW" (some (num 1))))⟩,
    ⟨"FIRST_VALUE(… IGNORE NULLS) OVER (…)", win "first_value" int (some ("ROWS", bounds "UNBOUNDED_PRECEDING" "CURRENT_ROW")) false "IGNORE_NULLS"⟩]
 
 -- Every example is one the analyzer can write: none is refused because it contradicts itself.

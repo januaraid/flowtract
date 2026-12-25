@@ -24,7 +24,7 @@ inductive Bnd where
   deriving DecidableEq, Repr
 
 /-- 意味: 窓の範囲。`range` が真なら `RANGE`（`ORDER BY` の値で数える）、偽なら `ROWS`（行の位置で数える）。`RANGE` での `k` は、キーと同じ型の値を、
-内部の整数で書いたもの（NUMERIC なら 10⁹ 倍）。
+内部の整数で書いたもの（NUMERIC なら 10⁹ 倍、FLOAT64 なら 64 ビットの表現を整数として読んだもの）。
 
 例: `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` は、2 行前から現在の行まで。 -/
 structure Frame where
@@ -33,16 +33,22 @@ structure Frame where
   hi : Bnd
   deriving DecidableEq, Repr
 
-/-- 意味: 数に `k` を足した値。NULL は NULL のまま。桁あふれは起こらない（端の位置を決めるだけで、値として使わない）。 -/
+/-- What a frame of `RANGE` with a number compares the keys with. For FLOAT64, `k` is the 64 bits of the distance, and the sum is the one of
+IEEE 754: "The provided range value is added or subtracted to the current row's key value" (window-function-calls). A NaN or an infinite key
+stays what it is, so that the frame ends with its peers.
+
+意味: 数に `k` を足した値。NULL は NULL のまま。桁あふれは起こらない（端の位置を決めるだけで、値として使わない）。FLOAT64 では、`k` は足す（負なら引く）数の
+64 ビットの表現で、和は IEEE 754 の丸めた和である。 -/
 def Value.plus (k : Int) : Value → Value
   | some (.int a) => some (.int (a + k))
   | some (.numeric a) => some (.numeric (a + k))
   | some (.bignumeric a) => some (.bignumeric (a + k))
+  | some (.float a) => some (.float (if 0 ≤ k then a + .ofBits (.ofNat k.toNat) else a - .ofBits (.ofNat (-k).toNat)))
   | v => v
 
 /-- Types a frame can count in with `RANGE` and a number. -/
 def SqlType.counted : SqlType → Bool
-  | .int64 | .numeric | .bignumeric => true
+  | .int64 | .numeric | .bignumeric | .float64 => true
   | _ => false
 
 /-- The key where a frame of `RANGE` ends: before in the order is less for ascending keys and more for descending ones. -/
@@ -494,6 +500,10 @@ example : ex [1, 2, 2, 5, 8, 10, 10] .ntile [Value.int 3] = [1, 1, 1, 2, 2, 3, 3
 example : ex [1, 2, 2, 5] (.last false) [] (some ⟨true, .free, .cur⟩) = [1, 2, 2, 5].map Value.int := by decide
 example : ex [1, 2, 3, 5] (.last false) [] (some ⟨false, .back 1, .ahead 1⟩) = [2, 3, 5, 5].map Value.int := by decide
 example : ex [1, 2, 3, 5] (.first false) [] (some ⟨true, .back 2, .cur⟩) = [1, 1, 1, 3].map Value.int := by decide
+/-- `RANGE BETWEEN 0.5 PRECEDING AND 0.5 FOLLOWING` over the keys NaN, 0.0, 0.5, 2.0, +inf. -/
+example : (List.range 5).map (Frame.rows ⟨true, .back 0x3FE0000000000000, .ahead 0x3FE0000000000000⟩ [⟨false, false⟩]
+      (fun i => [([.nan, .ofInt 0, .ofBits 0x3FE0000000000000, .ofInt 2, .inf][i]?).map .float]) 5) =
+    [[0], [1, 2], [1, 2], [3], [4]] := by decide
 example : ex [1, 2, 3, 5] (.nth false) [Value.int 2] (some ⟨false, .free, .cur⟩) = [none, Value.int 2, Value.int 2, Value.int 2] := by decide
 example : (PosFn.percentileDisc false).run none { rows := [[Value.int 3, some (.numeric 500000000)], [none, some (.numeric 500000000)],
     [Value.int 1, some (.numeric 500000000)], [Value.int 2, some (.numeric 500000000)]], row := 0 } = .pure (Value.int 2) := by decide

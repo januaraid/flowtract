@@ -10,6 +10,7 @@ import Flowtract.GoogleSql.Tree.Script.Updates
 * `Script.Nodes`, `Script.Translate` — the nodes of the pipeline model that a script becomes (`Script.nodes`)
 * `Script.Equiv` — the script and its nodes have the same outcomes (`script_nodes`)
 * `Script.Items` — the statements of a script text, one by one (`Script.items`)
+* `Script.Inline` — a call of a temporary function is replaced by the function's body
 * `Script.Read` — what the analyzer's answer for one of them says (`Script.Item.read`)
 * `Script.Fit` — when a script may start as the pipeline starts it
 * `Script.Updates` — what INSERT, MERGE and CREATE OR REPLACE do to a table, and that their nodes do the same (`one_statement`)

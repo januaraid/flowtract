@@ -60,7 +60,7 @@ theorem AggFn.fixed_run {w w' : World} {s s' : Site} {ord ord' : Shuffle Row} {r
   cases a <;> simp only [AggFn.fixed, Bool.false_eq_true] at ha <;> simp only [AggFn.run]
   · rw [h.length_eq]
   · exact congrArg _ ((firstCol_perm h).filter _).length_eq
-  · exact congrArg _ (eraseDups_perm_length ((firstCol_perm h).filter _))
+  · exact congrArg _ (eraseDups_perm_length (((firstCol_perm h).filter _).map _))
   · exact sumDen_perm (firstCol_perm h)
 
 theorem Den.keptGroups_perm {γ : Type} {keys : List CellFn} {rows rows' : List Row} (h : rows.Perm rows') {f : Row × List Row → γ}

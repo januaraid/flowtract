@@ -332,7 +332,7 @@ def aggType (a : AggFn) (d : Bool) (ts : List SqlType) : Option SqlType :=
   (if d then AggFn.of { args := ts.length, distinct := true } a else a).type? noDecls.core ts
 
 theorem count_distinct_type {D : Core.Decls} (t : SqlType) : AggFn.countDistinct.type? D [t] = aggType .count true [t] := by
-  cases h : t.groupable <;> simp [aggType, Core.AggFn.type?, Core.AggMods.Accepts, Core.AggMods.keysAt, Core.AggFn.external, h]
+  cases h : t.comparable <;> simp [aggType, Core.AggFn.type?, Core.AggMods.Accepts, Core.AggMods.keysAt, Core.AggFn.external, h]
 
 /-- A call of an aggregate function of the table, without modifiers other than DISTINCT: what is written, and its type. -/
 theorem aggCall_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {es : List Core.Expr} {os us ts : List SqlType} {a : AggFn}
@@ -425,7 +425,7 @@ theorem posOf_default {name n : String} {s : SqlType} (hn : defaultNulls n = tru
 
 theorem ignoreOf_default {f : Fn} {n : String} (hn : defaultNulls n = true) {k : Nat} {d : Bool} : aggMods f k d n none [] none = .ok none := by
   have : ignoreOf f n = .ok false := by unfold ignoreOf; rw [ite_eq_left (.inl hn)]
-  simp [aggMods, this, havingOf, limitOf, bind, Except.bind, pure, Except.pure]
+  simp [aggMods, this, havingOf, limitOf, nullsRead, (show n ≠ "IGNORE_NULLS" from fun e => by subst e; revert hn; decide), bind, Except.bind, pure, Except.pure]
 
 theorem window_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {n : String} {is : List OrderItem} {fr : Option (String × Bound × Bound)} {g : Option Core.Frame}
     {es : List Core.Expr} {order : List (Core.Expr × Core.Dir)} {s : SqlType} {os us ts ks : List SqlType}
