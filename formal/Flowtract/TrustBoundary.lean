@@ -780,8 +780,10 @@ formal model. What it rests on and does not establish:
   (`Translate.trustStatements`); neither says which of these functions a closure uses.
 * **Where the documentation is silent and the model is not open.** AVG of NUMERIC and BIGNUMERIC rounds half away from zero (`GoogleSql.Core.avgValue`; source and
   observation); a range variable of the optional side of an outer join is a STRUCT of NULLs in a row without a partner (`GoogleSql.Tree.Expr.Ev.makeStruct`; one
-  observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a temporary SQL function computes an argument once for
-  a call (`GoogleSql.Tree.inlined`; one observation). Every translation and every report says so.
+  observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a SQL function computes an argument once for
+  a call (`GoogleSql.Tree.inlined`; one observation, of a temporary function; for a function that stays, one an operation or dbt makes, it is assumed in the
+  same way, without an observation); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
+  (`Scope.zoned`; a few observations). Every translation and every report says so.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose

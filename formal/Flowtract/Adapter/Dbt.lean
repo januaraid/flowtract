@@ -230,6 +230,14 @@ def runResultsSchema : String := "https://schemas.getdbt.com/dbt/run-results/v6.
 def pointerPremise : String :=
   "The additional view that dbt writes under the name without the version is none of the tables of the verified closure."
 
+/-- 意味: 関数の権限の設定について、外で確認する事実。 -/
+def functionGrantPremise : String :=
+  "The account that runs the pipeline may change the rights on the function, and BigQuery accepts the statement that dbt sends for it."
+
+/-- 意味: 関数の説明を書き込む設定について、外で確認する事実。 -/
+def functionDocsPremise : String :=
+  "dbt can write the descriptions to the function after it made it. That BigQuery accepts this for a function was not confirmed."
+
 /-- The dbt-core versions whose artifacts were examined when the rules were written.
 
 意味: 読み取りの規則を作るときに、実際の成果物を調べた dbt-core の版の一覧。これ以外の版は
@@ -1016,6 +1024,16 @@ def seedFields : List Field :=
     { key := "meta", cls := .noEffect, record := true }, { key := "group", cls := .noEffect, record := true },
     { key := "docs", cls := .noEffect, record := true } ]
 
+/-- Keys of a function of the project. dbt writes a function like a model, with three keys of its own.
+
+意味: 関数（節 `functions` の要素）のキーの表。モデルのキーに、結果の型、引数、多重定義を加えたもの。 -/
+def functionFields : List Field :=
+  nodeFields ++
+    [ { key := "returns", cls := .read, shape := Json.isObj, required := true, record := true },
+      { key := "arguments", cls := .read, shape := isArr, record := true },
+      -- Read where the statement that makes the function is written (`functionText?`): with an overload no definition is read.
+      { key := "overloads", cls := .read, shape := isArr, record := true } ]
+
 /-- 意味: シードを読み込むときに dbt が使わない設定の定義。`initial` は、何も設定していないときに dbt が書く値。 -/
 def seedUnused (key : String) (initial : List Json := []) : Field :=
   { key, cls := .noEffect, initial, why := "not used when a seed is loaded" }
@@ -1131,12 +1149,47 @@ adapter reads was examined for models.
 def snapshotFields : List Field :=
   ((configFields .table).filter fun f => !snapshotOwnFields.any (·.key == f.key)) ++ snapshotOwnFields
 
+/-- 意味: 関数の設定のうち、モデルとは扱いの違うものの表。 -/
+def functionOwnFields : List Field :=
+  [ { key := "materialized", cls := .read, shape := isStr, required := true, record := true },
+    { key := "enabled", cls := .feature [.bool true], why := "a disabled function is not made" },
+    { key := "pre-hook", cls := .read, shape := isArr
+      why := "SQL that dbt sends before it makes the function: a function with a hook is refused" },
+    { key := "post-hook", cls := .read, shape := isArr
+      why := "SQL that dbt sends after it made the function: a function with a hook is refused" },
+    { key := "type", cls := .read, shape := isStr
+      why := "the statement is written for a scalar function only; another kind needs an external contract" },
+    { key := "volatility", cls := .noEffect
+      why := "dbt sends nothing for it: it warns that BigQuery has no such setting" },
+    { key := "runtime_version", cls := .noEffect
+      why := "read by a function in Python only, which needs an external contract" },
+    { key := "entry_point", cls := .noEffect
+      why := "read by a function in Python only, which needs an external contract" },
+    { key := "packages", cls := .noEffect
+      why := "read by a function in Python only, which needs an external contract" },
+    { key := "snowflake", cls := .noEffect
+      why := "read by the adapter of Snowflake only" },
+    { key := "grants", cls := .premise [.null, .obj []] functionGrantPremise
+      why := "changes who may call the function; a failure happens after the function is made, and the models that call it are then skipped" },
+    { key := "persist_docs", cls := .premise [.null, .obj [], .obj [("relation", .bool false)], .obj [("columns", .bool false), ("relation", .bool false)]]
+        functionDocsPremise
+      why := "dbt writes descriptions after the function is made; a failure makes it skip the models that call it" } ]
+
+/-- Keys of `config` of a function. A key that is in no table is never accepted for a function, as for a seed and a snapshot: the list of the keys
+that the adapter reads was examined for models. The settings of a table have no effect: the materialization of a function reads none of them (dbt-adapters 1.25.0,
+dbt-bigquery 1.12.5).
+
+意味: 関数の設定のキーの表。モデル（テーブル）の設定は、どれも効果が無い。それに、関数だけの扱いを重ねたもの。 -/
+def functionConfigFields : List Field :=
+  (((configFields .table).filter fun f => !functionOwnFields.any (·.key == f.key)).map fun f =>
+    { key := f.key, cls := .noEffect, why := "not used when a function is made" }) ++ functionOwnFields
+
 /-- 意味: dbt の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
   [nodeFields, configFields .table, configFields .view, configFields .materializedView, configFields .incremental, configFields (.other "model/table/python"),
     contractFields,
     hookFields, partitionFields, topFields, metadataFields, sourceFields, dependsOnFields, columnFields,
-    seedFields, seedConfigFields, snapshotFields]
+    seedFields, seedConfigFields, snapshotFields, functionFields, functionConfigFields]
 
 /-- 題名: dbt のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
 
@@ -2214,10 +2267,11 @@ theorem program_key_unsupported (ctx : Context) (inc fr : Option Json) (e : Json
     rw [hdef defaults hcls] at hany
     cases hany
 
-/-- What dbt sends for a function besides its definition, or in its place. dbt runs the hooks before and after the definition, and they can write any
+/-- What dbt sends for a function besides its definition, or in its place, and what no rule knows. dbt runs the hooks before and after the definition, and they can write any
 table.
 
-意味: 節 `functions` の要素を、関数を定義するだけのものとは扱えない理由。フックと、別の方法で実体化する設定。
+意味: 節 `functions` の要素を、関数を定義するだけのものとは扱えない理由。フックと、別の方法で実体化する設定と、規則の知らないキー（最上位、設定、
+`depends_on` の中）。
 
 例: `pre-hook` に `delete from t where true` を持つ関数では、そのフック。 -/
 def functionProblems (e : Json) : List (String × String) :=
@@ -2226,8 +2280,10 @@ def functionProblems (e : Json) : List (String × String) :=
     | none | some .null => []
     | some (.arr hs) => hs.map fun h => ("config." ++ k ++ " of a function: dbt sends this SQL when it makes the function", h.render)
     | some v => [("config." ++ k ++ " of a function: dbt sends this SQL when it makes the function", v.render)]) ++
-  if config.getStr? "materialized" == some "function" then []
-  else [("a function that is not made in the standard way: config.materialized", ((config.get? "materialized").getD .null).render)]
+  (if config.getStr? "materialized" == some "function" then []
+  else [("a function that is not made in the standard way: config.materialized", ((config.get? "materialized").getD .null).render)]) ++
+  (classify functionFields "" e ++ classifyAt functionConfigFields "" e "config" ++ classifyAt dependsOnFields "" e "depends_on").map
+    fun f => ("function: " ++ f.1, f.2)
 
 /-- 意味: 関数の要素のうち、それを作る文とフックを決める部分。 -/
 def functionParts (e : Json) : List String :=
@@ -3119,17 +3175,29 @@ def modelWarnings (custom : Bool) (e : Json) : List Warning :=
       confirm := "dbt does not run a hook with transaction: false for a table, a view or an incremental model on BigQuery. To be confirmed outside Flowtract: nothing depends on this SQL having been run."
       node := nameOf "alias" e })
 
+/-- 意味: 一時的なモデルの `sql_header` について、外で確認する事実。 -/
+def headerPremise : String :=
+  "dbt does not send the sql_header of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run."
+
 /-- The warnings about an ephemeral model. It is no node of a closure, so that they belong to no node and are handed on for every target.
 
-意味: 一時的なモデル一つについての警告。設定が伴う確認する事実と、実行されないフック。dbt は、一時的なモデルをコンパイルするだけで、実行しない。 -/
+意味: 一時的なモデル一つについての警告。設定が伴う確認する事実と、実行されないフックと、送られない `sql_header`。dbt は、一時的なモデルを
+コンパイルするだけで、実行しない。 -/
 def ephemeralWarnings (e : Json) : List Warning :=
   (premisesIn nodeFields "" e ++ premisesIn (ephemeralTable e) "config." (configOf e)).map (fun p =>
     { code := "setting_premise", subject := nameOf "alias" e ++ ": " ++ p.1, confirm := p.2 }) ++
+  (match (configOf e).get? "sql_header" with
+  | none | some .null | some (.str "") => []
+  | some h => [{ code := "header_not_sent", subject := nameOf "alias" e ++ ": config.sql_header " ++ h.render, confirm := headerPremise }]) ++
   ["pre-hook", "post-hook"].flatMap fun key => (hooksOf key e).map fun h =>
     { code := "hook_not_run", subject := nameOf "alias" e ++ ": config." ++ key ++ " " ++ ((h.get? "sql").getD .null).render
       confirm := "dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run." }
 
-/-- 意味: モデル（一時的なものも）、ソース、シード、`snapshot` ごとの警告。`rr` は、作成の状態の `run_results.json`。 -/
+/-- 意味: 関数一つについての警告。設定が伴う確認する事実。 -/
+def functionWarnings (e : Json) : List Warning :=
+  settingWarnings (idOf e) (premisesIn functionFields "" e ++ premisesIn functionConfigFields "config." (configOf e))
+
+/-- 意味: モデル（一時的なものも）、関数、ソース、シード、`snapshot` ごとの警告。`rr` は、作成の状態の `run_results.json`。 -/
 def nodeWarnings (m : Json) (rr : Option Json) : List Warning :=
   ((entries m "nodes").filter fun kv => supportedNodeKind (kindOf kv.2) || isProgramTable kv.2).flatMap
     (fun kv => modelWarnings (customAllowed m) kv.2) ++
@@ -3137,7 +3205,7 @@ def nodeWarnings (m : Json) (rr : Option Json) : List Warning :=
     settingWarnings (nameOf "identifier" kv.2) (premisesIn sourceFields "" kv.2 ++
       (columnEntries kv.2).flatMap fun c => premisesIn columnFields ("columns." ++ c.1 ++ ".") c.2)) ++
   pointerWarnings m rr ++ (((entries m "nodes").filter fun kv => isEphemeral kv.2).flatMap fun kv => ephemeralWarnings kv.2) ++
-  snapshotWarnings m) ++
+  ((entries m "functions").flatMap fun kv => functionWarnings kv.2) ++ snapshotWarnings m) ++
   ((entries m "nodes").filter fun kv => isSeed kv.2).flatMap fun kv => seedWarnings kv.2)
 
 /-- 意味: この読み取りの警告。ツールの版が調べた版でないこと、組み込みのマクロに取って代わりうる
@@ -3688,7 +3756,27 @@ theorem function_flag_warned (c : Compiled) (i f : Option Compiled) (m : Json) (
   rw [hm, hf]
   exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hkv)))
 
-/-- 題名: フックのある dbt の関数と、標準でない方法で作る関数は、対応範囲の外のノードとして読み取られる
+/-- 意味: 関数の、規則の知らないキーは、最上位にあっても設定の中にあっても、理由に挙がる。 -/
+theorem function_unknown_key (e : Json) (k : String) (v : Json)
+    (h : (k, v) ∈ e.fields ∧ findField functionFields k = none ∨ (k, v) ∈ (configOf e).fields ∧ findField functionConfigFields k = none) :
+    ∃ x ∈ functionProblems e, x.2 = v.render := by
+  unfold functionProblems
+  dsimp only
+  rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · exact ⟨_, List.mem_append_right _ (List.mem_map.2 ⟨_, List.mem_append_left _ (List.mem_append_left _ (classify_unknown _ _ _ k v h1 h2)), rfl⟩), rfl⟩
+  · refine ⟨_, List.mem_append_right _ (List.mem_map.2 ⟨("unknown key: " ++ "config." ++ k, v.render),
+      List.mem_append_left _ (List.mem_append_right _ ?_), rfl⟩), rfl⟩
+    unfold configOf at h1
+    unfold classifyAt
+    cases hc : e.get? "config" with
+    | none => rw [hc] at h1; cases h1
+    | some c =>
+      rw [hc] at h1
+      cases c with
+      | obj fs => exact classify_unknown functionConfigFields "config." (.obj fs) k v h1 h2
+      | _ => cases h1
+
+/-- 題名: フックのある dbt の関数、標準でない方法で作る関数、規則の知らないキーのある関数は、対応範囲の外のノードとして読み取られる
 
 **The SQL that dbt sends beside the definition of a function is never overlooked.** With `dependency_kept`: a node that declares the function as a
 dependency has a node outside the supported range in its closure.
