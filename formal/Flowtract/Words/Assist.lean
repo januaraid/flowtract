@@ -200,6 +200,7 @@ reading_noun vaUnprovedIsNotViolation : "証明できないことを要件の違
 reading_noun vaInvestigateSatisfiability : "充足可能性を証明できないとき、前提の矛盾と証明の方法の不足を調べ、どちらかを区別して報告するという規則" := Directive.investigateSatisfiability
 reading_noun vaJustifyAddedPremise : "新しく加える前提に、必要な理由・根拠・保証が狭まる範囲・実データでの確かめ方・種類を添えるという規則" := Directive.justifyAddedPremise
 reading_noun vaContractSaysWhatIsKnown : "外部の処理の契約には、その処理について分かっていることだけを、できるだけ弱く書くという規則" := Directive.contractSaysWhatIsKnown
+reading_noun vaNameTheReading : "複数の文が読む入力について、読み取りの区別が要る要件には、どの読み取りかを書き、分からなければ人に尋ねるという規則" := Directive.nameTheReading
 reading_noun vaSeparateImplementationAndRequirement : "実装の変更と業務要件の変更を分けるという規則" := Directive.separateImplementationAndRequirement
 reading_noun vaSqlIsNotTheRequirement : "いまの SQL の挙動を業務要件とみなさないという規則" := Directive.sqlIsNotTheRequirement
 reading_noun vaSmallCounterexamples : "反例は、違反を示すのに要るだけの少ない行と単純な値で書くという規則" := Directive.smallCounterexamples

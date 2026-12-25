@@ -169,14 +169,14 @@ structure InputNames where
   deriving DecidableEq, Repr
 
 /-- The statement a reading stands for: its place and its first line. -/
-def placeText (rs : List NodeReads) (p : ReadPlace) : String :=
+def readPlaceText (rs : List NodeReads) (p : ReadPlace) : String :=
   let r := rs.find? (·.node == p.node)
   let case := if (r.map (·.cases.length)).getD 0 ≤ 1 then "" else ((r.bind (·.cases[p.case]?)).map fun x => " (" ++ x.1 ++ ")").getD ""
   "statement " ++ toString p.statement.number ++ " of " ++ p.node ++ case ++ ": " ++ p.statement.line
 
 /-- 意味: 入力 `t` の、読み取りの名前と、それが指す文。 -/
 def inputNames (t : String) (rs : List NodeReads) : InputNames :=
-  ⟨t, readNames t rs, (readings t rs).map fun x => (x.1, placeText rs x.2)⟩
+  ⟨t, readNames t rs, (readings t rs).map fun x => (x.1, readPlaceText rs x.2)⟩
 
 /-- 題名: どの読み取りの名前にも、それが指す文が添えられる
 
