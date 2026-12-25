@@ -4,6 +4,7 @@ import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Refusal
+import Flowtract.Translate.Noted
 
 /-!
 # Flowtract.Translate — the operation `translate`
@@ -16,6 +17,6 @@ From the compiled SQL of a run to the formal model that the verification uses.
 | the judgement as a whole, `step`: what the executable runs | `Step` |
 | the declarations made of the contracts, and the request to the analyzer | `Declare`, `Contracts` |
 | the result, `Delivered`, and how it is written | `Delivered`, `Document`, `Render` |
-| what is proved of a delivered translation | `StepSound`, `Faithful` |
+| what is proved of a delivered translation | `StepSound`, `Faithful`, `Noted` |
 | what is proved of a refusal | `Refusal` |
 -/

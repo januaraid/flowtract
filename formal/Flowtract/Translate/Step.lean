@@ -1548,7 +1548,7 @@ def cachedReasonOf? (d : Done) (calls differs : Bool) (cols : List SqlType) : Op
   else if calls then
     some ("materialized view", "a materialized view that calls an external function: whether a reader gets the stored answer or a new one is not known. Make the node a table")
   else if differs then
-    some ("materialized view", "a materialized view that uses the current time, or a function of which only facts are known: stored and computed rows can differ. Make the node a logical view or a table, or compute the value in the node that reads it")
+    some ("materialized view", "a materialized view that uses the current time, or a function of which only facts are known (a conversion with a time zone written in the call is one): stored and computed rows can differ. Make the node a logical view or a table, or compute the value in the node that reads it")
   else if d.raw.serves != Adapter.Freshness.current then
     some ("materialized view", "a materialized view inside the closure that may answer with older rows (max_staleness, allow_non_incremental_definition): a node that reads it can combine them with present rows, also where every run creates the view again. Drop the option, or make the node a table or a logical view")
   else none
@@ -1811,7 +1811,7 @@ def zoneFault? (done : List Done) : Option (String × String × String) :=
   let read (d : Done) : Option String := d.reads.find? fun v => vs.contains v && d.notes.contains (GoogleSql.Tree.underZone v)
   (done.find? fun d => (read d).isSome).map fun d =>
     (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
-      ", whose query depends on the default time zone. The documents do not say whether a view uses the time zone that the script sets; write the time zone in the query of the view")
+      ", whose query depends on the default time zone. The documents do not say whether a view uses the time zone that the script sets. In a logical view write the time zone in its query. A materialized view is refused with such a conversion: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
