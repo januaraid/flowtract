@@ -66,6 +66,7 @@ reading_names Flowtract.Adapter.Dbt.seed_problem_unsupported : "m" => "マニフ
 reading_names Flowtract.Adapter.Dbt.snapshot_seed_unsupported : "m" => "マニフェスト", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "s" => "シードの要素", "id" => "シードの識別名"
 reading_names Flowtract.Adapter.Dbt.seed_read : "kv" => "マニフェストのnodesの項目", "m" => "マニフェスト", "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果"
 reading_names Flowtract.Adapter.Dbt.flag_dependence_warned : "kv" => "マニフェストのnodesの項目"
+reading_names Flowtract.Adapter.Dbt.function_flag_warned : "kv" => "マニフェストのnodesの項目"
 reading_names Flowtract.Adapter.Dbt.incremental_without_refresh_missing : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "e" => "モデルの要素"
 reading_names Flowtract.Adapter.Dbt.incremental_without_result_missing : "ctx" => "読み取りの文脈", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素"
 reading_names Flowtract.Adapter.Dbt.program_key_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "n" => "ノード", "table" => "キーの表", "obj" => "JSONオブジェクト", "pre" => "キーの前置き", "k" => "キー", "v" => "キーの値", "f" => "キーの定義", "defaults" => "既定値の一覧"

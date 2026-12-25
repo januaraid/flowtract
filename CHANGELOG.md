@@ -76,9 +76,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
   `insert_overwrite`, `microbatch` and snapshots in dbt, which needs up to three compile results
   (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first
   creation, an update and, where it is allowed, a full refresh. The report says per requirement which of them are proved.
-- **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF`, loops whose rounds can
-  be counted, temporary functions, `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself,
-  transactions, `ALTER TABLE` on columns.
+- **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF` (with INSERT,
+  UPDATE, MERGE, TRUNCATE and DELETE in its branches), loops whose rounds can be counted, temporary functions,
+  `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns.
 - **All value types of BigQuery**, constants of them, and most functions. What is listed by `flowtract describe`
   is computed from the conversion.
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
@@ -115,6 +115,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
 
 ### Changed
 
+- **Premises to confirm outside** are listed by `translate` and `verify` only where the closure is concerned (the full-refresh request of dbt,
+  declared partition expirations), and the report has each of them once. The warnings about the full-refresh request say whether the model
+  lies in the closure of the target.
 - **The current date and time:** a goal now has the premise that the statements of a run that use them begin from 2000 to
   2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
   a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose

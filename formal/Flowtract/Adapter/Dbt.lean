@@ -3035,6 +3035,11 @@ def sameRefresh (m : Json) (fr : Option Json) : List String :=
 /-- 意味: 要素が、テーブル、ビュー、マテリアライズドビューのどれかのモデルであること。 -/
 def isTableOrView (e : Json) : Bool := kindOf e == .table || kindOf e == .view || kindOf e == .materializedView
 
+/-- 意味: 名前が `name` の `snapshot` か関数を、全件更新の指定つきの展開と比べていないことの警告。 -/
+def flagUnseen (name : String) : Warning :=
+  { code := "flag_dependence_not_checked", subject := name
+    confirm := "No compile result of the explicit full refresh was given, so the SQL of this snapshot or function was not compared with its rendering under the full-refresh flag. dbt passes the flag (flags.FULL_REFRESH) to every rendering, and a run with the flag does not rebuild a snapshot. To be confirmed outside Flowtract: this SQL does not depend on the full-refresh request of a run." }
+
 /-- The warnings about SQL that may depend on the full-refresh request of a run.
 
 意味: 本文が実行時の全件更新の指定に依存しうることについての警告。全件更新の指定は、増分更新の
@@ -3042,9 +3047,9 @@ def isTableOrView (e : Json) : Bool := kindOf e == .table || kindOf e == .view |
 ビューにはクエリを一つ、作り直さないと宣言された増分更新のモデルには作成のクエリと増分クエリ
 だけを持つので、これらの本文が指定に依存しないことが、検証結果の前提になる。
 
-* 全件更新のコンパイル結果が与えられていないとき: テーブル・ビューのモデル（プログラムがテーブルを作るものも含む）と、作り直さないと宣言
+* 全件更新のコンパイル結果が与えられていないとき: テーブル・ビューのモデル（プログラムがテーブルを作るものも含む）、`snapshot`、関数と、作り直さないと宣言
   された増分更新のモデルの**すべて**に、`flag_dependence_not_checked`（何も比べていない）。
-* 与えられているとき: テーブル・ビューは比べてあり（違えば対応範囲外。`flagDependence`）、警告は
+* 与えられているとき: テーブル・ビュー・`snapshot`・関数は比べてあり（違えば対応範囲外。`flagDependence`、`functionVaries`）、警告は
   出さない。作り直さないと宣言された増分更新のモデルには `flag_dependence_one_rendering`（指定つきの
   展開の一つとだけ比べた。そのコンパイルのときの倉庫の状態は記録されていない）。
 
@@ -3053,8 +3058,10 @@ def isTableOrView (e : Json) : Bool := kindOf e == .table || kindOf e == .view |
 対象の指定がテーブル・ビューだけを閉包に持つときにも全件更新のコンパイル結果を要求する、という
 規則にはしていない（実装者の判断、未承認。オーナーの未決事項）。 -/
 def flagWarnings (m : Json) (fr : Option Json) : List Warning :=
+  (if fr.isNone then (entries m "functions").map fun kv => flagUnseen (idOf kv.2) else []) ++
   (entries m "nodes").filterMap fun kv =>
     if fr.isNone then
+      if isSnapshot kv.2 then some (flagUnseen (nameOf "alias" kv.2)) else
       if isTableOrView kv.2 || isProgramTable kv.2 then
         some { code := "flag_dependence_not_checked", subject := nameOf "alias" kv.2
                confirm := "No compile result of the explicit full refresh was given, so the compiled code of this table or view was not compared with its rendering under the full-refresh flag. dbt passes the flag (flags.FULL_REFRESH) to the body of every model. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run." }
@@ -3609,13 +3616,13 @@ theorem macro_replacement_warned (c : Compiled) (i f : Option Compiled) (m : Jso
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw))
 
-/-- 題名: 全件更新のコンパイル結果が無いときのテーブル・ビューのモデルと、作り直さないと宣言された増分更新のモデルには、本文が全件更新の指定に依存しうることの警告が必ず付く
+/-- 題名: 全件更新のコンパイル結果が無いときのテーブル・ビューのモデルと `snapshot`、作り直さないと宣言された増分更新のモデルには、本文が全件更新の指定に依存しうることの警告が必ず付く
 
 **Every model whose SQL may depend on the full-refresh request of a run, without the
 model having a place for it, is named in a warning.**
 
 **本文が実行時の全件更新の指定に依存しても形式モデルがそれを表せないモデルは、必ず警告に挙がる。**
-全件更新のコンパイル結果が与えられていなければ、テーブル・ビューのモデル（Python のものと、プロジェクトの作った方法で実体化するものも含む）と、作り直さないと宣言
+全件更新のコンパイル結果が与えられていなければ、テーブル・ビューのモデル（Python のものと、プロジェクトの作った方法で実体化するものも含む）、`snapshot`、作り直さないと宣言
 された増分更新のモデルのどれにも、警告がある（何も比べていない）。与えられていても、作り直さないと
 宣言された増分更新のモデルには、警告がある（指定つきの展開の一つとだけ比べた）。警告は、その依存が
 無いことを確かめたという意味ではなく、外部で確認する事項として挙げるものである。
@@ -3629,7 +3636,7 @@ model having a place for it, is named in a warning.**
 * `w` — その警告。例: 対象が `flowtract-fixture.mart.customer_revenue` の警告 -/
 theorem flag_dependence_warned (c : Compiled) (i f : Option Compiled) (m : Json)
     (hm : c.manifest = some m) (kv : String × Json) (hkv : kv ∈ entries m "nodes")
-    (h : ((isTableOrView kv.2 || isProgramTable kv.2) = true ∧ f.bind (·.manifest) = none) ∨
+    (h : ((isSnapshot kv.2 || (isTableOrView kv.2 || isProgramTable kv.2)) = true ∧ f.bind (·.manifest) = none) ∨
       (isIncrementalModel kv.2 && neverRebuilt kv.2) = true) :
     ∃ w ∈ (read c i f).warnings, w.subject = nameOf "alias" kv.2 ∧
       (w.code = "flag_dependence_not_checked" ∨ w.code = "flag_dependence_one_rendering") := by
@@ -3638,27 +3645,48 @@ theorem flag_dependence_warned (c : Compiled) (i f : Option Compiled) (m : Json)
     unfold flagWarnings
     cases hf : f.bind (·.manifest) with
     | none =>
+      by_cases hs : isSnapshot kv.2 = true
+      · exact ⟨_, List.mem_append_right _ (List.mem_filterMap.2 ⟨kv, hkv, by simp only [Option.isNone_none, ↓reduceIte, hs]; rfl⟩),
+          rfl, Or.inl rfl⟩
       by_cases ht : (isTableOrView kv.2 || isProgramTable kv.2) = true
-      · exact ⟨_, List.mem_filterMap.2 ⟨kv, hkv, by simp only [Option.isNone_none, ↓reduceIte, ht]; rfl⟩,
+      · exact ⟨_, List.mem_append_right _ (List.mem_filterMap.2 ⟨kv, hkv, by simp only [Option.isNone_none, ↓reduceIte, hs, ht]; rfl⟩),
           rfl, Or.inl rfl⟩
       · have hn : (isIncrementalModel kv.2 && neverRebuilt kv.2) = true := by
           rcases h with ⟨h1, -⟩ | h2
-          · exact absurd h1 ht
+          · exact absurd h1 (by simp [hs, ht])
           · exact h2
-        exact ⟨_, List.mem_filterMap.2 ⟨kv, hkv, by simp only [Option.isNone_none, ↓reduceIte, ht, hn]; rfl⟩,
+        exact ⟨_, List.mem_append_right _ (List.mem_filterMap.2 ⟨kv, hkv, by simp only [Option.isNone_none, ↓reduceIte, hs, ht, hn]; rfl⟩),
           rfl, Or.inl rfl⟩
     | some fm =>
       have hn : (isIncrementalModel kv.2 && neverRebuilt kv.2) = true := by
         rcases h with ⟨-, h1⟩ | h2
         · rw [hf] at h1; cases h1
         · exact h2
-      exact ⟨_, List.mem_filterMap.2 ⟨kv, hkv, by simp only [Option.isNone_some, Bool.false_eq_true, ↓reduceIte, hn]; rfl⟩,
+      exact ⟨_, List.mem_append_right _ (List.mem_filterMap.2 ⟨kv, hkv, by simp only [Option.isNone_some, Bool.false_eq_true, ↓reduceIte, hn]; rfl⟩),
         rfl, Or.inr rfl⟩
   obtain ⟨w, hw, hsubject, hcode⟩ := hw
   refine ⟨w, ?_, hsubject, hcode⟩
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_right _ hw)
+
+/-- 題名: 全件更新のコンパイル結果が無いとき、dbt の関数には、定義が全件更新の指定に依存しうることの警告が必ず付く
+
+With such a result the definitions are compared, and a function whose definition differs is outside the supported range (`functionVaries`).
+
+変数:
+* `c` — 作成の状態のコンパイル結果。例: `target` ディレクトリを読んだもの
+* `i`、`f` — 増分の状態のもの、全件更新のもの（あれば）。例: 無し
+* `m` — 作成の状態のマニフェスト。例: `manifest.json` の値
+* `kv` — 節 `functions` の要素（識別名と値）。例: 関数 `function.shop.net`
+* `w` — その警告 -/
+theorem function_flag_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m) (kv : String × Json)
+    (hkv : kv ∈ entries m "functions") (hf : f.bind (·.manifest) = none) :
+    ∃ w ∈ (read c i f).warnings, w.subject = idOf kv.2 ∧ w.code = "flag_dependence_not_checked" := by
+  refine ⟨flagUnseen (idOf kv.2), ?_, rfl, rfl⟩
+  show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
+  rw [hm, hf]
+  exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hkv)))
 
 /-- 題名: フックのある dbt の関数と、標準でない方法で作る関数は、対応範囲の外のノードとして読み取られる
 

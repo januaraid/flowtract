@@ -40,6 +40,7 @@ theorem SameTables.forth {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n,
         simp only [Tables.working, ite_eq_right fun e => hn (hw n hp e)]
         exact (h.tables n hp r).1 hr
   refine .mk (fun _ => .mk T' []) (fun r hr => h.stays ▸ (h.tables _ h.work r).1 hr) (fun b _ n _ _ hp _ _ _ _ hr => ?_)
+    (fun _ _ _ _ _ _ h => h) (fun _ _ _ => .none)
     (fun _ _ _ _ h => by simp at h) (fun _ _ _ _ h => by simp at h)
   cases hr with
   | table h1 h2 h3 => exact .table (ht b n _ hp h1) h2 h3
