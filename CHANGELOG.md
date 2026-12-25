@@ -104,7 +104,7 @@ To move a project from `v0.1.0-dev.5`, in this order:
   may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
   not old enough is there; the age is counted from the start of the partition in UTC (30 days: the day of the run and the 28 days before it stay). An expiration that you declare for
   a table stays with it where an operation makes the table anew. Where the statements of an operation set the expiration, any row of the table may be missing. Expirations of dbt snapshots
-  and of tables that a program makes count as well; a disabled Dataform table with an expiration is refused (4). A counterexample names the tables that
+  and of tables that a program makes count as well; a disabled Dataform table with an expiration, in its settings or in the SQL around its query, is refused (4). A counterexample names the tables that
   lose rows. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own

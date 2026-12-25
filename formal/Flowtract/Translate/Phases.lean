@@ -518,6 +518,31 @@ def declaredSchemas (sha : ByteArray → String) (i : StepInput) (content : Cont
             "and declare the other tables under names that do not match the node")
         | none => .ok (declared, schemasDigest)
 
+/-- The declarations that are accepted are those of the document, each table once. -/
+theorem declaredSchemas_once {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
+    (h : declaredSchemas sha i content = .ok (declared, digest)) : Schema.ofJson i.schemas = .ok declared ∧ (declared.map (·.table)).Nodup := by
+  unfold declaredSchemas at h
+  split at h
+  · split at h <;> cases h
+  · rename_i ts hts
+    simp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · rename_i hw
+        have hn : (ts.map fun t => Schema.nameKey t.table).Nodup := by
+          have := Bool.not_eq_false _ ▸ (Bool.not_eq_true' _ ▸ hw)
+          simp only [Schema.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at this
+          exact this.2
+        have ho : (ts.map (·.table)).Nodup := by
+          rw [show (ts.map fun t => Schema.nameKey t.table) = (ts.map (·.table)).map Schema.nameKey by rw [List.map_map]; rfl] at hn
+          exact List.Pairwise.of_map Schema.nameKey (fun _ _ hne e => hne (congrArg _ e)) hn
+        split at h
+        · cases h
+        · split at h <;> cases h
+          exact ⟨hts, ho⟩
+
 /-- 題名: 受け付けた宣言では、行が期限で消えると宣言されたテーブルは、プロジェクトのノードのテーブルではなく、ワイルドカードテーブルとしてそれを含むことも、それに含まれることも無い
 
 変数:
