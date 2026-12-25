@@ -96,7 +96,7 @@ def forms : List Form :=
    ⟨"ORDER BY … LIMIT", .limit (hd [x]) (sorted [by_ x]) (some (num 5)) none⟩,
    ⟨"LIMIT … OFFSET", .limit (hd [x]) t (some (num 5)) (some (num 2))⟩,
    ⟨"a scalar subquery", select [sub "SCALAR" int]⟩, ⟨"EXISTS (SELECT …)", select [sub "EXISTS" (.simple "BOOL")]⟩,
-   ⟨"IN (SELECT …)", select [sub "IN" (.simple "BOOL") (some (.col x false))]⟩,
+   ⟨"= ANY (SELECT …)", select [sub "EQ_ANY" (.simple "BOOL") (some (.col x false))]⟩, ⟨"IN (SELECT …)", select [sub "IN" (.simple "BOOL") (some (.col x false))]⟩,
    ⟨"ARRAY(SELECT …)", select [sub "ARRAY" (.array int)]⟩,
    ⟨"ARRAY(SELECT … ORDER BY …)", select [sub "ARRAY" (.array int) none (.orderBy (hd [u] true) other [by_ u])]⟩,
    ⟨"two subqueries in one SELECT list or condition", select [sub "SCALAR" int, sub "SCALAR" int]⟩,

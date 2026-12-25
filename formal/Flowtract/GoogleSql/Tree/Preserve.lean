@@ -216,7 +216,7 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
     cases h
     obtain ⟨ih, Q⟩ := Expr.sim hx hO a h2
-    have S := esim_in (t := t) (by simpa using h1) ih (by simpa using h6) (conv_cols h5) (handed_ok h4 hO) (Scan.sim hx s h5)
+    have S := esim_in (t := t) (Decidable.not_not.1 h1) ih (by simpa using h6) (conv_cols h5) (handed_ok h4 hO) (Scan.sim hx s h5)
     refine ⟨S, fun ρ hc r hr p e hp => ?_⟩
     cases hp with
     | sub => exact S.column (by simp) hc hr

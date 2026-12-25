@@ -123,8 +123,8 @@ theorem Expr.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
     cases h
-    obtain rfl : kind = "IN" := by simpa using h1
-    exact rfail_in (Expr.real hk hG hx hO a h2) (Expr.fails hk hw hG hx hr hf hO a h2) (handed_ok h4 hO) (Scan.fails hk hw hG hx hr hf s h5)
+    have hc : Compares kind := Decidable.not_not.1 h1
+    exact rfail_in hc (Expr.real hk hG hx hO a h2) (Expr.fails hk hw hG hx hr hf hO a h2) (handed_ok h4 hO) (Scan.fails hk hw hG hx hr hf s h5)
   | .subquery t kind ps none s, _, _, h => by
     rcases subquery_ok h with ⟨rfl, ho, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨rfl, ⟨cols, outs⟩, h1, types, ty, P, c, j, h2, h3, h4, rfl, rfl⟩ | ⟨k, hk', ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
     · exact rfail_array (handed_ok h1 hO) (Scan.real hk hG hx s h2) (Scan.fails hk hw hG hx hr hf s h2)

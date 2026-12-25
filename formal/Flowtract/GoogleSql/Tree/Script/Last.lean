@@ -148,7 +148,8 @@ theorem exists_is {r p : Asn} {ty : Ty} {ps : List (Col × Bool)} {s : Scan} (hp
     | subErr h1 h2 =>
       rw [(hp _).1 h1] at h2
       obtain ⟨_, _, h⟩ := (hs _).1 h2; cases h
-    | scalarNone | scalarOne | scalarMany | array | arrayMany | «in» | inNone | inErr => simp at hk
+    | scalarNone | scalarOne | scalarMany | array | arrayMany => simp at hk
+    | «in» | inNone | inErr => cases hi
   · rintro rfl
     rw [← he (.refl _)]
     exact .exists ((hp _).2 rfl) ((hs _).2 ⟨_, .refl _, rfl⟩)
@@ -188,7 +189,8 @@ theorem scalar_res {r p : Asn} {ty : Ty} {ps : List (Col × Bool)} {s : Scan} (h
     | subErr h1 h2 =>
       rw [(hp _).1 h1] at h2
       obtain ⟨_, _, h⟩ := (hs _).1 h2; cases h
-    | «exists» | array | arrayMany | «in» | inNone | inErr => simp at hk
+    | «exists» | array | arrayMany => simp at hk
+    | «in» | inNone | inErr => cases hi
   have hself := (hs _).2 ⟨ds, .refl _, rfl⟩
   match ds, hinv, hself, hv with
   | [], hinv, hself, _ =>

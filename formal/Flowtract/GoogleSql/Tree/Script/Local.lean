@@ -118,13 +118,13 @@ theorem Expr.Ev.on {a : Expr} {res} (h : Expr.Ev M x o r a res) (hr : Asn.Same a
   | .scalarMany hp h1 => simp only [Expr.reads] at hr; exact .scalarMany (hp.on hr) h1
   | .array hp h1 hv => simp only [Expr.reads] at hr; exact .array (hp.on hr) h1 hv
   | .arrayMany hp h1 hv => simp only [Expr.reads] at hr; exact .arrayMany (hp.on hr) h1 hv
-  | .in h1 hp h2 hv =>
+  | .in hk h1 hp h2 hv =>
     simp only [Expr.reads] at hr
-    exact .in (h1.on (hr.sub fun _ h => List.mem_append_right _ h)) (hp.on (hr.sub fun _ h => List.mem_append_left _ h)) h2 hv
-  | .inNone h1 hp h2 =>
+    exact .in hk (h1.on (hr.sub fun _ h => List.mem_append_right _ h)) (hp.on (hr.sub fun _ h => List.mem_append_left _ h)) h2 hv
+  | .inNone hk h1 hp h2 =>
     simp only [Expr.reads] at hr
-    exact .inNone (h1.on (hr.sub fun _ h => List.mem_append_right _ h)) (hp.on (hr.sub fun _ h => List.mem_append_left _ h)) h2
-  | .inErr h1 => simp only [Expr.reads] at hr; exact .inErr (h1.on (hr.sub fun _ h => List.mem_append_right _ h))
+    exact .inNone hk (h1.on (hr.sub fun _ h => List.mem_append_right _ h)) (hp.on (hr.sub fun _ h => List.mem_append_left _ h)) h2
+  | .inErr hk h1 => simp only [Expr.reads] at hr; exact .inErr hk (h1.on (hr.sub fun _ h => List.mem_append_right _ h))
   | .subErr (i := none) hp h1 => simp only [Expr.reads] at hr; exact .subErr (hp.on hr) h1
   | .subErr (i := some _) hp h1 => simp only [Expr.reads] at hr; exact .subErr (hp.on (hr.sub fun _ h => List.mem_append_left _ h)) h1
 

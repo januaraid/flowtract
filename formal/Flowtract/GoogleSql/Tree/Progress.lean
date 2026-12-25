@@ -461,15 +461,15 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
   | .subquery t kind ps (some a) s, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
-    obtain rfl : kind = "IN" := by simpa using h1
+    have hc : Compares kind := Decidable.not_not.1 h1
     obtain ⟨p, hp, ho⟩ := handed_run (k := hs.length + 1) (types := types ++ ty :: more) hr hO h4
     obtain ⟨res, h7, h8⟩ := Scan.run hw hx ho s h5
     match res, h7, h8, Expr.run hw hx hO a h2 r hr with
     | .error e, h7, _, _ => exact ⟨_, .subErr hp h7⟩
-    | .ok l, h7, _, ⟨.error e, h9⟩ => exact ⟨_, .inErr h9⟩
+    | .ok l, h7, _, ⟨.error e, h9⟩ => exact ⟨_, .inErr hc h9⟩
     | .ok l, h7, h8, ⟨.ok v, h9⟩ =>
       obtain ⟨vs, h10⟩ := ones_run (by rw [← conv_cols h5]; simpa using h6) (h8 _ rfl)
-      exact ⟨_, .in h9 hp h7 h10⟩
+      exact ⟨_, .in hc h9 hp h7 h10⟩
   | .subquery t kind ps none s, _, _, h => fun r hr => by
     rcases subquery_ok h with ⟨rfl, -, ⟨cols, outs⟩, h1, types, ty, P, h4, h5, -⟩ | ⟨rfl, ⟨cols, outs⟩, h1, types, ty, P, c, j, h4, h5, h5', -⟩ | ⟨k, hk, ⟨cols, outs⟩, h1, types, P, h4, h5, -⟩
     · obtain ⟨p, hp, ho⟩ := handed_run (k := 0) (types := types) hr hO h1

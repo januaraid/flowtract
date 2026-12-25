@@ -405,9 +405,9 @@ theorem Expr.Ev.rename {x y : Ctx} {o r a res} (h : Expr.Ev M x o r a res) (hc :
   | .scalarMany hp h1 => simp only [Expr.rename]; exact .scalarMany hp (h1.rename hc (by part hn))
   | .array hp h1 hv => simp only [Expr.rename]; exact .array hp (h1.rename hc (by part hn)) (by rw [head_rename]; exact hv)
   | .arrayMany hp h1 hv => simp only [Expr.rename]; exact .arrayMany hp (h1.rename hc (by part hn)) hv
-  | .in h1 hp h2 hv => simp only [Expr.rename]; exact .in (h1.rename hc (by part hn)) hp (h2.rename hc (by part hn)) (by rw [head_rename]; exact hv)
-  | .inNone h1 hp h2 => simp only [Expr.rename]; exact .inNone (h1.rename hc (by part hn)) hp (h2.rename hc (by part hn))
-  | .inErr h1 => simp only [Expr.rename]; exact .inErr (h1.rename hc (by part hn))
+  | .in hk h1 hp h2 hv => simp only [Expr.rename]; exact .in hk (h1.rename hc (by part hn)) hp (h2.rename hc (by part hn)) (by rw [head_rename]; exact hv)
+  | .inNone hk h1 hp h2 => simp only [Expr.rename]; exact .inNone hk (h1.rename hc (by part hn)) hp (h2.rename hc (by part hn))
+  | .inErr hk h1 => simp only [Expr.rename]; exact .inErr hk (h1.rename hc (by part hn))
   | .subErr (i := none) hp h1 => simp only [Expr.rename]; exact .subErr hp (h1.rename hc (by part hn))
   | .subErr (i := some _) hp h1 => simp only [Expr.rename]; exact .subErr hp (h1.rename hc (by part hn))
 

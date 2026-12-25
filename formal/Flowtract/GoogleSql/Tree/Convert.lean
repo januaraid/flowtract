@@ -496,7 +496,7 @@ def joinOf (kind : String) (p q : Plan) : V (Core.JoinKind × Plan × Plan) :=
 
 def subKind (kind : String) : V Core.SubKind :=
   if kind = "SCALAR" then .ok .scalar else if kind = "EXISTS" then .ok .exists
-  else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
+  else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY, IN and EQ_ANY")
 
 /-- The columns handed to a subquery, with their positions in the row in which it is evaluated. A column of a query two levels out is not
 in that row; it is computed as one more column first, the next of which has the position `n`. -/
@@ -579,7 +579,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
     let (e, hs) ← a.conv D W o cur
     .ok (.call (.field i) [e], hs)
   | .subquery _ kind ps (some a) s => do
-    if kind ≠ "IN" then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
+    if ¬ Compares kind then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY, IN and EQ_ANY")
     let (e, hs) ← a.conv D W o cur
     let r ← handed o cur (cur.length + hs.length + 1) ps
     let types ← rowTypes (cur ++ hs.map fun _ => none)
