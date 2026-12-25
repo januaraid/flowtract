@@ -47,7 +47,8 @@ def definition (ds : List (String × FunDef)) (f : Fn) : Option FunDef :=
   if f.variable? = none ∧ f.name ∉ lazyNames ∧ calledPrefix.toList.isPrefixOf f.name.toList = true then ds.lookup f.name else none
 
 /-- **The meaning of the functions where variables have the values `V`.** A read has exactly one outcome, the value. A call of a function of the script has the
-outcomes of its body, once the arguments are computed.
+outcomes of its body, once the arguments are computed. An external call inside the body is not given the early failure it has elsewhere (`apart`): the rewritten statement permits this
+failure as well, and the proofs are about that statement.
 
 意味: 変数の値が `V` であるときの、関数の意味。変数を読むことの結果は、その変数の値だけで、失敗しない。`V` が定義する関数の結果は、引数の値の上で本体を計算した
 結果である。ほかの関数の意味は `M` のまま。 -/
@@ -95,7 +96,6 @@ structure FunDef.Takes (ds : List (String × FunDef)) (d : FunDef) (as cs : List
   ids : (d.params.map (·.id)).Nodup
   count : as.length = d.params.length
   plain : ∀ a ∈ as, partOf a = none
-  body : d.body.sealed (d.params.zip cs) = true
   fitting : Fitted (d.params.zip cs)
   once : ∀ w ∈ d.params.zip as, w.2.quiet ds = true ∨ d.body.needs w.1 = true
 
@@ -166,8 +166,8 @@ inductive Expr.Reads (V : Values) : HeldCols → Bool → Expr → Expr → Prop
   | lit {N J t l e i} : Expr.Reads V N J (.lit t l e i) (.lit t l e i)
   | col {N c} : N.lookup c.id = none → Expr.Reads V N false (.col c false) (.col c false)
   | outer {N c} : Expr.Reads V N false (.col c true) (.col c true)
-  | fn {N J f t as cs d} : definition V.defs f = some d → d.type = t → Exprs.Reads V N J as cs → d.Takes V.defs as cs →
-      Expr.Reads V N J (.call f t as) (d.body.fill (d.params.zip cs))
+  | fn {N J f t as cs d n b} : definition V.defs f = some d → d.type = t → Exprs.Reads V N J as cs → d.Takes V.defs as cs →
+      Expr.becomes n (.of (d.params.zip cs)) d.body b = true → Expr.Reads V N J (.call f t as) b
   | call {N J f t as bs} : f.variable? = none → definition V.defs f = none → Exprs.Reads V N J as bs → Expr.Reads V N J (.call f t as) (.call f t bs)
   | cast {N J t a b s} : Expr.Reads V N J a b → Expr.Reads V N J (.cast t a s) (.cast t b s)
   | makeStruct {N J t as bs} : Exprs.Reads V N J as bs → Expr.Reads V N J (.makeStruct t as) (.makeStruct t bs)
@@ -508,8 +508,8 @@ theorem takenFrom_part {t e} (h : partOf e = none) : partOf (takenFrom t e) = no
 theorem Expr.Reads.part {N J a b} (h : Expr.Reads V N J a b) : partOf b = partOf a := by
   cases h with
   | sub | ref => exact takenFrom_part rfl
-  | fn _ h1 _ h2 =>
-    rw [Expr.fill_part h2.fitting, h2.value]; rfl
+  | fn _ h1 _ h2 h3 =>
+    rw [(Expr.becomes_shape h2.fitting h3).2, h2.value]; rfl
   | _ => rfl
 
 theorem takenFrom_type {t e} (h : e.type = heldIn t) : (takenFrom t e).type = t := by cases t <;> first | exact h | rfl
@@ -518,7 +518,8 @@ theorem Expr.Reads.type {N J a b} (h : Expr.Reads V N J a b) : b.type = a.type :
   cases h with
   | sub => exact takenFrom_type rfl
   | ref _ _ hh _ => exact takenFrom_type hh.1
-  | fn _ h1 _ h2 => rw [Expr.fill_type h2.fitting, h2.type, h1]; rfl
+  | fn _ h1 _ h2 h3 =>
+    rw [(Expr.becomes_shape h2.fitting h3).1, h2.type, h1]; rfl
   | _ => rfl
 
 theorem Exprs.Reads.length {N J} : ∀ {as bs}, Exprs.Reads V N J as bs → bs.length = as.length
@@ -712,11 +713,11 @@ theorem Apart.withTables {a p : Expr} {N J} (h : Apart (M.reading V) a p) {y : C
     | call h1 h0 h2 => exact ⟨_, .extern hf.2.2, hp (.call h1 h0 h2)⟩
   | call hm _ ih => intro b hr; cases hr with
     | sub | ref => cases hm
-    | fn h1 _ h2 h3 =>
+    | fn h1 _ h2 h3 hl =>
       obtain ⟨p', c, h4, h5, h6⟩ := h2.placed h3 (List.mem_filter.1 hm).1
       rcases h3.once _ h4 with h7 | h7
       · exact (Expr.quiet_apart h7 ‹_›).elim
-      · obtain ⟨q, h8, h9⟩ := ih hp h6; exact ⟨q, Expr.fill_apart h3.fitting h5 h8 _ h7, h9⟩
+      · obtain ⟨q, h8, h9⟩ := ih hp h6; exact ⟨q, (Expr.becomes_needs (x := y) (o := o') (r := r') h3.fitting h5 _ _ _ h7 hl).2 _ h8, h9⟩
     | call h1 _ h2 => obtain ⟨c, hc, h3⟩ := h2.values.mem hm; obtain ⟨q, h4, h5⟩ := ih hp h3; exact ⟨q, .call hc h4, h5⟩
   | cast _ ih => intro b hr; cases hr with | cast h => obtain ⟨q, h4, h5⟩ := ih hp h; exact ⟨q, .cast h4, h5⟩
   | makeStruct hm _ ih => intro b hr; cases hr with
@@ -834,17 +835,17 @@ theorem Expr.Ev.reads {x y : Ctx} {o r o' r' a b res N J} (h : Expr.Ev (M.readin
     have hf := hnv _ _ _ rfl
     cases hr with
     | sub h | ref h => rw [hf] at h; cases h
-    | fn hd ht hs hk =>
+    | fn hd ht hs hk hl =>
       simp only [Meaning.reading, hf, hd] at hm
       have h2 := h1.reads hc hs.values ha
       rw [valueArgs_plain (hs.plain hk.plain)] at h2
-      exact hm.2.filled h2 hk.ids hk.fitting hk.body
+      exact hm.2.filled h2 hk.ids hk.fitting hl
     | call _ hd hs => exact .call hz (h1.reads hc hs.values ha) (by simp only [Meaning.reading, hf, hd] at hm; rw [hs.parts]; exact hm)
   | .callErr hz h1 =>
     have hf := hnv _ _ _ rfl
     cases hr with
     | sub h | ref h => rw [hf] at h; cases h
-    | fn hd ht hs hk => exact h1.readsFilled hc rfl (fun _ h => (List.mem_filter.1 h).1) hs hk ha
+    | fn hd ht hs hk hl => exact h1.readsFilled hc rfl (fun _ h => (List.mem_filter.1 h).1) hs hk ha hl
     | call _ hd hs => exact .callErr hz (h1.reads hc hs.values ha)
   | .callForm hz h1 hm =>
     have hf := hnv _ _ _ rfl
@@ -930,8 +931,8 @@ theorem Exprs.Ev.reads {x y : Ctx} {o r o' r' as bs res N J} (h : Exprs.Ev (M.re
   | .err hm h1 => obtain ⟨b, hb, r1⟩ := hr.mem hm; exact .err hb (h1.reads hc r1 ha)
 
 theorem Exprs.Ev.readsFilled {x y : Ctx} {o r o' r' as as' cs res e d N J} (h : Exprs.Ev (M.reading V) x o r as' res) (hc : Ctx.Keeps V x y)
-    (he : res = .error e) (hm : ∀ a ∈ as', a ∈ as) (hs : Exprs.Reads V N J as cs) (hk : FunDef.Takes V.defs d as cs) (ha : RowsAgree V N J o r o' r') :
-    Expr.Ev M y o' r' (d.body.fill (d.params.zip cs)) (.error e) := by
+    (he : res = .error e) (hm : ∀ a ∈ as', a ∈ as) (hs : Exprs.Reads V N J as cs) (hk : FunDef.Takes V.defs d as cs) (ha : RowsAgree V N J o r o' r')
+    {n b} (hl : Expr.becomes n (.of (d.params.zip cs)) d.body b = true) : Expr.Ev M y o' r' b (.error e) := by
   match h with
   | .nil | .cons _ _ => cases he
   | .err h1 h2 =>
@@ -940,7 +941,7 @@ theorem Exprs.Ev.readsFilled {x y : Ctx} {o r o' r' as as' cs res e d N J} (h : 
     cases he
     rcases hk.once _ h4 with h7 | h7
     · exact (Expr.quiet_ok h7 h2).elim
-    · exact Expr.fill_err hk.fitting h5 h8 _ h7
+    · exact (Expr.becomes_needs hk.fitting h5 _ _ _ h7 hl).1 _ h8
 
 theorem Exprs.Ev.readsColumns {x y : Ctx} {o r o' r' as res N} (h : Exprs.Ev (M.reading V) x o r as res) (hc : Ctx.Keeps V x y)
     {cs ds} (he : as = cs.map (·.2)) (hr : Columns.Reads V N cs ds) (ha : RowsAgree V N false o r o' r') : Exprs.Ev M y o' r' (ds.map (·.2)) res := by

@@ -206,6 +206,11 @@ theorem passedB_ok {N J ps} (h : passedB N J ps = true) : Passed N J ps := by
 
 /-! ## The calls of the functions of the script -/
 
+/-- 意味: 列 `ps` を受け取る副問い合わせの中の列を、その外での形に戻したもの。 -/
+def Expr.outward (ps : List (Col × Bool)) : Expr → Expr
+  | .col c true => .col c ((ps.find? (·.1 = c)).any (·.2))
+  | e => e
+
 mutual
 /-- 意味: 関数の本体の、列 `c` を読む最初の所に、書き直した後の式が持つ部分。正しさは `takesB` が後から確かめる。 -/
 def Expr.found (c : Col) : Expr → Expr → Option Expr
@@ -215,9 +220,16 @@ def Expr.found (c : Col) : Expr → Expr → Option Expr
   | .makeStruct _ as, .makeStruct _ bs => Exprs.found c as bs
   | .getField _ a _, .getField _ b _ => Expr.found c a b
   | .withExpr _ _ _ a, .withExpr _ _ _ b => Expr.found c a b
+  | .subquery _ _ _ none s, .subquery _ _ qs none q => (Scan.found c s q).map (·.outward qs)
   | _, _ => none
 def Exprs.found (c : Col) : List Expr → List Expr → Option Expr
   | a :: as, b :: bs => (Expr.found c a b).orElse fun _ => Exprs.found c as bs
+  | _, _ => none
+def Columns.found (c : Col) : List (Col × Expr) → List (Col × Expr) → Option Expr
+  | (_, a) :: as, (_, b) :: bs => (Expr.found c a b).orElse fun _ => Columns.found c as bs
+  | _, _ => none
+def Scan.found (c : Col) : Scan → Scan → Option Expr
+  | .project _ as s, .project _ bs q => (Columns.found c as bs).orElse fun _ => Scan.found c s q
   | _, _ => none
 end
 
@@ -235,13 +247,13 @@ def FunDef.placed (d : FunDef) (as : List Expr) (b : Expr) : List Expr :=
 /-- 意味: `FunDef.Takes` の検査。 -/
 def FunDef.takesB (ds : List (String × FunDef)) (d : FunDef) (as cs : List Expr) : Bool :=
   d.body.type = d.type && (partOf d.body).isNone && decide (d.params.map (·.id)).Nodup && as.length = d.params.length && as.all (fun a => (partOf a).isNone) &&
-    d.body.sealed (d.params.zip cs) && (d.params.zip cs).all (fun w => w.2.type = w.1.type && (partOf w.2).isNone) &&
+    (d.params.zip cs).all (fun w => w.2.type = w.1.type && (partOf w.2).isNone) &&
     (d.params.zip as).all fun w => w.2.quiet ds || d.body.needs w.1
 
 theorem FunDef.takesB_ok {ds : List (String × FunDef)} {d : FunDef} {as cs : List Expr} (h : d.takesB ds as cs = true) : d.Takes ds as cs := by
   simp only [FunDef.takesB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Option.isNone_iff_eq_none, Bool.or_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
 
 /-! ## The check -/
 
@@ -254,7 +266,7 @@ def Expr.readsB (τ : VarTypes) : Nat → HeldCols → Bool → Expr → Expr �
     | some x => as.isEmpty && τ x = some t && heldRead τ N t x b
     | none => match definition τ.defs f with
       | some d => d.type = t && d.takesB τ.defs as (d.placed as b) && Exprs.readsB τ n N J as (d.placed as b) &&
-          Expr.same (n + 1) (d.body.fill (d.params.zip (d.placed as b))) b
+          Expr.becomes (n + 1) (.of (d.params.zip (d.placed as b))) d.body b
       | none => match b with
         | .call g u bs => f = g && t = u && Exprs.readsB τ n N J as bs
         | _ => false
@@ -401,8 +413,7 @@ theorem Expr.readsB_sound (hV : Typed τ V) : ∀ (n : Nat) {N J a b}, Expr.read
         · rename_i hd
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h
           obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-          rw [← Expr.same_eq _ _ _ h4]
-          exact .fn (hV.2 ▸ hd) h1 (Exprs.readsB_sound hV _ h3) (hV.2 ▸ FunDef.takesB_ok h2)
+          exact .fn (hV.2 ▸ hd) h1 (Exprs.readsB_sound hV _ h3) (hV.2 ▸ FunDef.takesB_ok h2) h4
         · rename_i hd
           split at h
           · simp only [Bool.and_eq_true, decide_eq_true_eq] at h

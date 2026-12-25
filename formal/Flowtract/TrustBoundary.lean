@@ -746,7 +746,7 @@ formal model. What it rests on and does not establish:
   function of the script is replaced by its body. Proved: what a script permits whose variables are values and whose calls compute the arguments first and then the body on their values
   (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its two exceptions); every statement is
   checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that BigQuery means this by a call, that the body stated for a call (`GoogleSql.Tree.CallSite`) is the one the script
-  wrote, with the calls inside it replaced, new column numbers and the time zone written in, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
+  wrote, with the calls inside it replaced, new column numbers and the default time zone in force at the call written in (observed in a few calls; not documented), that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back the rows of the tables written since `BEGIN` and does nothing else
   (`GoogleSql.Tree.undoPieces`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
@@ -779,7 +779,7 @@ formal model. What it rests on and does not establish:
 * **Where the documentation is silent and the model is not open.** AVG of NUMERIC and BIGNUMERIC rounds half away from zero (`GoogleSql.Core.avgValue`; source and
   observation); a range variable of the optional side of an outer join is a STRUCT of NULLs in a row without a partner (`GoogleSql.Tree.Expr.Ev.makeStruct`; one
   observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a temporary SQL function computes an argument once for
-  a call (`GoogleSql.Tree.inlined`; one observation). Every translation and every report says so.
+  a call (`GoogleSql.Tree.inlined`; one observation, and one of a function called by another). Every translation and every report says so.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose

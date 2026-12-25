@@ -1,11 +1,13 @@
-import Flowtract.GoogleSql.Tree.WithDirect
+import Flowtract.GoogleSql.Tree.WithQuery
+import Flowtract.GoogleSql.Tree.Equal
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Called — the body of a function on the values of its arguments
 
 A temporary function has parameters and a body. A call computes the arguments, each once, and then the body on a row that has their
-values in the columns of the parameters (`FunDef.Ev`). `Expr.fill` writes the arguments at the places of the parameters instead. It has every outcome of
-the call if an argument that can fail stands at a place that is always computed (`fill_to`, `fill_err`).
+values in the columns of the parameters (`FunDef.Ev`). The statement Flowtract reads has the arguments at the places of the parameters instead, which
+`Expr.becomes` checks, also inside the subquery a `WITH` in the body is rewritten to. It has every outcome of the call (`FunDef.Ev.filled`) if an argument
+that can fail stands at a place that is always computed (`Expr.becomes_needs`).
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -20,47 +22,16 @@ structure FunDef where
   type : Ty
   body : Expr
 
-/-- 意味: 関数を引数の値 `vs` で呼んだ結果。引数の列に `vs` を入れた 1 行の上で、本体を計算した結果で、テーブルもほかの列も見えない。 -/
+/-- The order, the arguments first and then the body, is a choice of this model: the documentation says nothing of the order, of how often an argument is computed, nor of
+one the body does not read. With the rule of an ordinary call the error of every argument is permitted, also of one that is not read.
+
+意味: 関数を引数の値 `vs` で呼んだ結果。引数の列に `vs` を入れた 1 行の上で、本体を計算した結果で、テーブルもほかの列も見えない。引数を先に計算してから本体を計算するという順は、
+このモデルが決めたもので、BigQuery の文書には書かれていない。 -/
 def FunDef.Ev (M : Meaning) (d : FunDef) (vs : List Value) (res : Except Err Value) : Prop :=
   vs.length = d.params.length ∧ Expr.Ev M (.mk (fun _ _ => False) []) .empty (.of (d.params.map (·.id)) vs) d.body res
 
 /-- 意味: 列 `c` に決めた式。 -/
 def given (σ : List (Col × Expr)) (c : Col) : Option Expr := (σ.find? fun w => w.1 = c).map (·.2)
-
-mutual
-/-- 意味: 問い合わせを含まず、いまの行の列は `σ` にあるものだけを読む式であること。 -/
-def Expr.sealed (σ : List (Col × Expr)) : Expr → Bool
-  | .lit .. => true
-  | .col c k => !k && (given σ c).isSome
-  | .call _ _ as => Exprs.sealed σ as
-  | .cast _ a _ => a.sealed σ
-  | .makeStruct _ as => Exprs.sealed σ as
-  | .getField _ a _ => a.sealed σ
-  | .withExpr _ _ _ b => b.sealed σ
-  | .subquery .. => false
-def Exprs.sealed (σ : List (Col × Expr)) : List Expr → Bool
-  | [] => true
-  | a :: as => a.sealed σ && Exprs.sealed σ as
-end
-
-mutual
-/-- 意味: 列を読む所に、`σ` が決めた式を置いたもの。 -/
-def Expr.fill (σ : List (Col × Expr)) : Expr → Expr
-  | .lit t l e i => .lit t l e i
-  | .col c k => (given σ c).getD (.col c k)
-  | .call f t as => .call f t (Exprs.fill σ as)
-  | .cast t a s => .cast t (a.fill σ) s
-  | .makeStruct t as => .makeStruct t (Exprs.fill σ as)
-  | .getField t a i => .getField t (a.fill σ) i
-  | .withExpr t vs a b => .withExpr t (Columns.fill σ vs) (a.fill σ) (b.fill σ)
-  | .subquery t k ps i s => .subquery t k ps i s
-def Exprs.fill (σ : List (Col × Expr)) : List Expr → List Expr
-  | [] => []
-  | a :: as => a.fill σ :: Exprs.fill σ as
-def Columns.fill (σ : List (Col × Expr)) : List (Col × Expr) → List (Col × Expr)
-  | [] => []
-  | (c, a) :: as => (c, a.fill σ) :: Columns.fill σ as
-end
 
 theorem given_mem {σ : List (Col × Expr)} {c : Col} {e : Expr} (h : given σ c = some e) : (c, e) ∈ σ := by
   simp only [given, Option.map_eq_some_iff] at h
@@ -70,7 +41,49 @@ theorem given_mem {σ : List (Col × Expr)} {c : Col} {e : Expr} (h : given σ c
   subst h2
   exact List.mem_of_find?_eq_some h1
 
-variable {σ : List (Col × Expr)} {x y : Ctx} {o r o' r' : Asn}
+/-! ## The arguments at the places of the parameters -/
+
+/-- 意味: 列を読む所に置く式。`true` は、外側の問い合わせの列。「なし」の列は、読んではならない。 -/
+abbrev Filler := Col → Bool → Option Expr
+
+/-- 意味: 関数の本体の、引数の列に置く式。 -/
+def Filler.of (σ : List (Col × Expr)) : Filler := fun c k => if k then none else given σ c
+
+/-- 意味: 列 `ps` を受け取る副問い合わせの中で、列を読む所に置く式。中の行の列は、そのまま残す。 -/
+def Filler.inner (ρ : Filler) (ps : List (Col × Bool)) : Filler := fun c k =>
+  if k then (ps.find? fun p => p.1 = c).bind fun p => (ρ p.1 p.2).map (·.inward []) else some (.col c false)
+
+/-- 意味: 副問い合わせが、列 `ps` の代わりに列 `qs` を受け取ってよいこと。置く式は、`qs` のほかの列を読まず、`qs` の列はどれも、置く式の 1 つである。 -/
+def Filler.handed (ρ : Filler) (ps qs : List (Col × Bool)) : Bool :=
+  decide (ps.map (·.1.id)).Nodup && decide (qs.map (·.1.id)).Nodup &&
+    ps.all (fun c => (ρ c.1 c.2).any fun e => (e.free []).all fun d => qs.contains d) &&
+    qs.all fun d => ps.any fun c => match ρ c.1 c.2 with
+      | some (.col e k) => decide (e = d.1) && decide (k = d.2)
+      | _ => false
+
+mutual
+/-- 意味: 式 `b` が、式 `a` の列を読む所に `ρ` の式を置いたものであることの検査。`WITH` の意味を持つ式に添えた、変数と結果の式の写し（計算には使わない）は、比べない。`n` は深さの上限。
+問い合わせのうちで中を調べるのは、`WITH` を書き直した、1 行の上の計算だけである。 -/
+def Expr.becomes : Nat → Filler → Expr → Expr → Bool
+  | 0, _, _, _ => false
+  | n + 1, _, .lit t l e i, b => Expr.same (n + 1) (.lit t l e i) b
+  | n + 1, ρ, .col c k, b => (ρ c k).any fun e => Expr.same (n + 1) e b
+  | n + 1, ρ, .call f t as, .call g u bs => f = g && t = u && sameAll (Expr.becomes n ρ) as bs
+  | n + 1, ρ, .cast t a s, .cast u b q => t = u && s = q && Expr.becomes n ρ a b
+  | n + 1, ρ, .makeStruct t as, .makeStruct u bs => t = u && sameAll (Expr.becomes n ρ) as bs
+  | n + 1, ρ, .getField t a i, .getField u b k => t = u && i = k && Expr.becomes n ρ a b
+  | n + 1, ρ, .withExpr t _ _ a, .withExpr u _ _ b => t = u && Expr.becomes n ρ a b
+  | n + 1, ρ, .subquery t k ps none s, .subquery u l qs none q => t = u && k = l && ρ.handed ps qs && Scan.becomes n (ρ.inner ps) s q
+  | _ + 1, _, _, _ => false
+/-- 意味: 1 行の上の計算についての、同じ検査。 -/
+def Scan.becomes : Nat → Filler → Scan → Scan → Bool
+  | 0, _, _, _ => false
+  | _ + 1, _, .singleRow h, .singleRow g => h = g
+  | n + 1, ρ, .project h cs i, .project g ds j => h = g && sameAll (fun c d => c.1 = d.1 && Expr.becomes n ρ c.2 d.2) cs ds && Scan.becomes n ρ i j
+  | _ + 1, _, _, _ => false
+end
+
+variable {σ : List (Col × Expr)} {ρ : Filler} {x y : Ctx} {o r o' r' p p' : Asn}
 
 theorem withExpr_part (t : Ty) (vs : List (Col × Expr)) (a : Expr) (vs' : List (Col × Expr)) (a' : Expr) {b b' : Expr} (h : Expr.To M x o r y o' r' b b') :
     Expr.To M x o r y o' r' (.withExpr t vs a b) (.withExpr t vs' a' b') := by
@@ -80,130 +93,285 @@ theorem withExpr_part (t : Ty) (vs : List (Col × Expr)) (a : Expr) (vs' : List 
     cases h1 with
     | withExpr h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .withExpr h5, h6⟩
 
-mutual
-/-- 意味: 置いた式のそれぞれに、列に入れた値が許されるなら、式を置いたものにも、元の式に許される結果がすべて許される。 -/
-theorem Expr.fill_to (h : ∀ c e, given σ c = some e → Expr.To M x o r y o' r' (.col c false) e) :
-    ∀ e : Expr, e.sealed σ = true → Expr.To M x o r y o' r' e (e.fill σ)
-  | .lit t l b i, _ => by
-    simp only [Expr.fill]
-    refine ⟨rfl, rfl, fun h => ?_, ?_⟩
-    · cases h with | lit h => exact .lit h
-    · rintro e ⟨p, h, -⟩; cases h
-  | .col c k, hp => by
-    simp only [Expr.sealed, Bool.and_eq_true, Bool.not_eq_true'] at hp
-    obtain ⟨rfl, hp⟩ := hp
-    obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 hp
-    simp only [Expr.fill, he, Option.getD_some]; exact h c e he
-  | .call f t as, hp => by simp only [Expr.sealed] at hp; simp only [Expr.fill]; exact call_to f t (Exprs.fill_to h as hp)
-  | .cast t a s, hp => by simp only [Expr.sealed] at hp; simp only [Expr.fill]; exact cast_to t s (Expr.fill_to h a hp)
-  | .makeStruct t as, hp => by simp only [Expr.sealed] at hp; simp only [Expr.fill]; exact makeStruct_to t (Exprs.fill_to h as hp)
-  | .getField t a i, hp => by simp only [Expr.sealed] at hp; simp only [Expr.fill]; exact getField_to t i (Expr.fill_to h a hp)
-  | .withExpr t vs a b, hp => by simp only [Expr.sealed] at hp; simp only [Expr.fill]; exact withExpr_part t vs a _ _ (Expr.fill_to h b hp)
-  | .subquery .., hp => by simp [Expr.sealed] at hp
-theorem Exprs.fill_to (h : ∀ c e, given σ c = some e → Expr.To M x o r y o' r' (.col c false) e) :
-    ∀ as : List Expr, Exprs.sealed σ as = true → Each (Expr.To M x o r y o' r') as (Exprs.fill σ as)
-  | [], _ => by simp only [Exprs.fill]; trivial
-  | a :: as, hp => by
-    simp only [Exprs.sealed, Bool.and_eq_true] at hp; simp only [Exprs.fill]
-    exact ⟨Expr.fill_to h a hp.1, Exprs.fill_to h as hp.2⟩
-end
+/-- The value of a column handed to a subquery. -/
+theorem params_value : ∀ {ps : List (Col × Bool)} {p : Asn}, Params o r ps p → (ps.map (·.1.id)).Nodup → ∀ c ∈ ps, ∃ v, p c.1.id = some v ∧ readFrom o r c = some v
+  | [], _, _, _, _, hc => by cases hc
+  | d :: ps, _, ⟨vs, h, rfl⟩, hn, c, hc => by
+    simp only [List.map_cons, List.nodup_cons] at hn
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+    obtain ⟨v, h1, ws, h2, rfl⟩ := h
+    rcases List.mem_cons.1 hc with rfl | hc
+    · exact ⟨v, by simp [Asn.of], h1⟩
+    · obtain ⟨u, h3, h4⟩ := params_value ⟨ws, h2, rfl⟩ hn.2 c hc
+      have : c.1.id ≠ d.1.id := fun e => hn.1 (e ▸ List.mem_map_of_mem hc)
+      exact ⟨u, by simpa [Asn.of, this] using h3, h4⟩
 
-theorem Exprs.fill_eq : ∀ as : List Expr, Exprs.fill σ as = as.map (Expr.fill σ)
-  | [] => by simp only [Exprs.fill, List.map_nil]
-  | a :: as => by simp only [Exprs.fill, List.map_cons, Exprs.fill_eq as]
+theorem nodup_inj {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup → ∀ {a b}, a ∈ l → b ∈ l → f a = f b → a = b
+  | [], _, _, _, h, _, _ => by cases h
+  | c :: l, hn, a, b, ha, hb, e => by
+    simp only [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.1 ha with rfl | h1 <;> rcases List.mem_cons.1 hb with rfl | h2
+    · rfl
+    · exact absurd (e ▸ List.mem_map_of_mem h2) hn.1
+    · exact absurd (e ▸ List.mem_map_of_mem h1) hn.1
+    · exact nodup_inj hn.2 h1 h2 e
+
+/-- 意味: 置く式には、列に入れた値が許されること。 -/
+def Filler.Right (M : Meaning) (x : Ctx) (o r : Asn) (y : Ctx) (o' r' : Asn) (ρ : Filler) : Prop := ∀ c k e, ρ c k = some e → Expr.To M x o r y o' r' (.col c k) e
+
+/-- What a subquery receives in the place of what it received. -/
+theorem Filler.Right.handed (h : ρ.Right M x o r y o' r') {ps qs : List (Col × Bool)} (hq : ρ.handed ps qs = true) (hp : Params o r ps p) :
+    ∃ p', Params o' r' qs p' ∧ ∀ q, (ρ.inner ps).Right M x p q y p' q := by
+  simp only [Filler.handed, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Option.any_eq_true, List.any_eq_true] at hq
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hq
+  obtain ⟨p', h5, h6, -⟩ := params_exist (o := o') (r := r') qs (fun d hd => by
+    obtain ⟨c, hc, h7⟩ := h4 d hd
+    split at h7
+    · rename_i e k he
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h7
+      obtain ⟨rfl, rfl⟩ := h7
+      obtain ⟨v, -, h8⟩ := params_value hp h1 c hc
+      have h9 : Expr.Ev M x o r (.col c.1 c.2) (.ok v) := by
+        unfold readFrom at h8
+        cases h : c.2 with
+        | true => rw [h] at h8; exact .outer h8
+        | false => rw [h] at h8; exact .col h8
+      have h10 := (h _ _ _ he).ev h9
+      unfold readFrom
+      cases hk : d.2 with
+      | true => rw [hk] at h10; cases h10 with | outer h11 => simp [h11]
+      | false => rw [hk] at h10; cases h10 with | col h11 => simp [h11]
+    · cases h7) fun c hc d hd e => by rw [nodup_inj h2 hc hd e]
+  refine ⟨p', h5, fun q c k e he => ?_⟩
+  cases k with
+  | false =>
+    simp only [Filler.inner, Bool.false_eq_true, ite_false, Option.some.injEq] at he
+    subst he
+    refine ⟨rfl, rfl, fun h7 => ?_, ?_⟩
+    · cases h7 with | col h7 => exact .col h7
+    · rintro _ ⟨_, h7, -⟩; cases h7
+  | true =>
+    simp only [Filler.inner, ite_true, Option.bind_eq_some_iff, Option.map_eq_some_iff] at he
+    obtain ⟨c', h7, a, h8, rfl⟩ := he
+    have h9 := List.find?_some h7
+    simp only [decide_eq_true_eq] at h9
+    subst h9
+    have hc := List.mem_of_find?_eq_some h7
+    obtain ⟨a', h10, h11⟩ := h3 c' hc
+    rw [h8] at h10; cases h10
+    have h12 := (Expr.inward_to (M := M) (x := y) (bound := []) (o := o') (r := r') (p := p') (q := q) (fun _ h => by cases h) (fun _ h => by cases h) a
+      fun d hd => h6 d (by simpa using h11 d hd)).1
+    have h13 := h _ _ _ h8
+    refine ⟨h13.type.trans h12.type, h13.part.trans h12.part, fun h14 => ?_, ?_⟩
+    · cases h14 with
+      | outer h14 =>
+        obtain ⟨v, h15, h16⟩ := params_value hp h1 c' hc
+        rw [h15] at h14; cases h14
+        refine h12.ev (h13.ev ?_)
+        unfold readFrom at h16
+        cases h : c'.2 with
+        | true => rw [h] at h16; exact .outer h16
+        | false => rw [h] at h16; exact .col h16
+    · rintro _ ⟨_, h14, -⟩; cases h14
+
+theorem subquery_into (t : Ty) (k : String) {ps qs : List (Col × Bool)} {s s' : Scan} (hh : s.head = s'.head)
+    (h : ∀ p, Params o r ps p → ∃ p', Params o' r' qs p' ∧ ∀ res, Scan.Ev M x p s res → Scan.Ev M y p' s' res) :
+    Expr.To M x o r y o' r' (.subquery t k ps none s) (.subquery t k qs none s') := by
+  have ev : ∀ {res}, Expr.Ev M x o r (.subquery t k ps none s) res → Expr.Ev M y o' r' (.subquery t k qs none s') res := by
+    intro res hv
+    cases hv with
+    | «exists» h1 h2 => obtain ⟨_, h3, h4⟩ := h _ h1; exact .exists h3 (h4 _ h2)
+    | scalarNone h1 h2 => obtain ⟨_, h3, h4⟩ := h _ h1; exact .scalarNone h3 (h4 _ h2)
+    | scalarOne h1 h2 hv => obtain ⟨_, h3, h4⟩ := h _ h1; exact .scalarOne h3 (h4 _ h2) (hh ▸ hv)
+    | scalarMany h1 h2 => obtain ⟨_, h3, h4⟩ := h _ h1; exact .scalarMany h3 (h4 _ h2)
+    | array h1 h2 hv => obtain ⟨_, h3, h4⟩ := h _ h1; exact .array h3 (h4 _ h2) (hh ▸ hv)
+    | arrayMany h1 h2 hv => obtain ⟨_, h3, h4⟩ := h _ h1; exact .arrayMany h3 (h4 _ h2) hv
+    | subErr h1 h2 => obtain ⟨_, h3, h4⟩ := h _ h1; exact .subErr h3 (h4 _ h2)
+  refine ⟨rfl, rfl, ev, ?_⟩
+  rintro e ⟨p, h1, h2⟩
+  cases h1 with
+  | sub => exact ⟨_, .sub, ev h2⟩
+
+theorem sameAll_each {α : Type} {f : α → α → Bool} {R : α → α → Prop} (h : ∀ a b, f a b = true → R a b) : ∀ as bs : List α, sameAll f as bs = true → Each R as bs
+  | [], [], _ => trivial
+  | a :: as, b :: bs, h1 => by
+    simp only [sameAll, Bool.and_eq_true] at h1
+    exact ⟨h a b h1.1, sameAll_each h as bs h1.2⟩
+  | [], _ :: _, h1 | _ :: _, [], h1 => by cases h1
+
+theorem sameAll_mem {α : Type} {f : α → α → Bool} : ∀ {as bs : List α}, sameAll f as bs = true → ∀ a ∈ as, ∃ b ∈ bs, f a b = true
+  | [], _, _, _, ha => by cases ha
+  | _ :: _, [], h1, _, _ => by cases h1
+  | a :: as, b :: bs, h1, c, hc => by
+    simp only [sameAll, Bool.and_eq_true] at h1
+    rcases List.mem_cons.1 hc with rfl | hc
+    · exact ⟨b, List.mem_cons_self, h1.1⟩
+    · obtain ⟨d, h2, h3⟩ := sameAll_mem h1.2 c hc; exact ⟨d, List.mem_cons_of_mem _ h2, h3⟩
+
+theorem computed_to {cs ds : List (Col × Expr)} (hc : cs.map (·.1.id) = ds.map (·.1.id)) (h : ∀ q, Each (Expr.To M x p q y p' q) (cs.map (·.2)) (ds.map (·.2))) :
+    ∀ {l res}, Computed.Ev M x p cs l res → Computed.Ev M y p' ds l res
+  | _, _, .nil => .nil
+  | _, _, .cons h1 h2 => by rw [hc]; exact .cons (h1.to (h _)) (computed_to hc h h2)
+  | _, _, .err h1 h2 => .err h1 (h2.to (h _))
+
+theorem Scan.becomes_head {n : Nat} {ρ : Filler} {s t : Scan} (h : Scan.becomes n ρ s t = true) : s.head = t.head := by
+  unfold Scan.becomes at h
+  split at h
+  · contradiction
+  · simpa [Scan.head] using h
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact h.1.1
+  · cases h
+
+theorem becomes_to : ∀ n : Nat,
+    (∀ {ρ : Filler} {o r o' r' : Asn} (a b : Expr), ρ.Right M x o r y o' r' → Expr.becomes n ρ a b = true → Expr.To M x o r y o' r' a b) ∧
+    ∀ {ρ : Filler} {p p' : Asn} (s t : Scan), (∀ q, ρ.Right M x p q y p' q) → Scan.becomes n ρ s t = true →
+      ∀ res, Scan.Ev M x p s res → Scan.Ev M y p' t res
+  | 0 => ⟨fun _ _ _ h => by simp [Expr.becomes] at h, fun _ _ _ h => by simp [Scan.becomes] at h⟩
+  | n + 1 => by
+    have ih := becomes_to n
+    constructor
+    · intro ρ o r o' r' a b hr h
+      unfold Expr.becomes at h
+      split at h
+      all_goals try cases ‹n + 1 = _ + 1›
+      · contradiction
+      · rw [← Expr.same_eq _ _ _ h]
+        refine ⟨rfl, rfl, fun h => ?_, ?_⟩
+        · cases h with | lit h => exact .lit h
+        · rintro e ⟨p, h, -⟩; cases h
+      · obtain ⟨e, h1, h2⟩ := (Option.any_eq_true ..).1 h
+        rw [← Expr.same_eq _ _ _ h2]; exact hr _ _ _ h1
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact call_to _ _ (sameAll_each (fun a b => ih.1 a b hr) _ _ h)
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact cast_to _ _ (ih.1 _ _ hr h)
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨rfl, h⟩ := h; exact makeStruct_to _ (sameAll_each (fun a b => ih.1 a b hr) _ _ h)
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact getField_to _ _ (ih.1 _ _ hr h)
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨rfl, h⟩ := h; exact withExpr_part _ _ _ _ _ (ih.1 _ _ hr h)
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h
+        exact subquery_into _ _ (Scan.becomes_head h2) fun p hp => by
+          obtain ⟨p', h3, h4⟩ := hr.handed h1 hp
+          exact ⟨p', h3, ih.2 _ _ h4 h2⟩
+      · cases h
+    · intro ρ p p' s t hr h
+      unfold Scan.becomes at h
+      split at h
+      all_goals try cases ‹n + 1 = _ + 1›
+      · contradiction
+      · simp only [decide_eq_true_eq] at h
+        subst h; intro res h1; cases h1 with | singleRow => exact .singleRow | input hm _ => simp [Scan.inputs] at hm
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, h1⟩, h2⟩ := h
+        rename_i cs i ds j
+        have h3 := ih.2 _ _ hr h2
+        have h4 : ∀ q, Each (fun c d : Col × Expr => c.1 = d.1 ∧ Expr.To M x p q y p' q c.2 d.2) cs ds := fun q =>
+          sameAll_each (fun c d h => by simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨h.1, ih.1 _ _ (hr q) h.2⟩) _ _ h1
+        have h5 : cs.map (·.1.id) = ds.map (·.1.id) := by
+          have := h4 .empty
+          clear h4 h1
+          induction cs generalizing ds with
+          | nil => cases ds with | nil => rfl | cons => exact this.elim
+          | cons c cs ih => cases ds with
+            | nil => exact this.elim
+            | cons d ds => simp only [List.map_cons, this.1.1, ih _ this.2]
+        have h6 : ∀ q, Each (Expr.To M x p q y p' q) (cs.map (·.2)) (ds.map (·.2)) := fun q => by
+          have := h4 q
+          clear h4 h1 h5
+          induction cs generalizing ds with
+          | nil => cases ds with | nil => trivial | cons => exact this.elim
+          | cons c cs ih => cases ds with
+            | nil => exact this.elim
+            | cons d ds => exact ⟨this.1.2, ih _ this.2⟩
+        intro res h7
+        cases h7 with
+        | project h8 h9 h10 => exact .project (h3 _ h8) (computed_to h5 h6 h9) h10
+        | projectErr h8 h9 => exact .projectErr (h3 _ h8) (computed_to h5 h6 h9)
+        | input hm h8 =>
+          simp only [Scan.inputs, List.mem_singleton] at hm
+          subst hm; exact .input List.mem_cons_self (h3 _ h8)
+      · cases h
 
 /-- 意味: 置く式がどれも、列と同じ型の、普通の値の式であること。 -/
 def Fitted (σ : List (Col × Expr)) : Prop := ∀ w ∈ σ, w.2.type = w.1.type ∧ partOf w.2 = none
 
-theorem Expr.fill_part (hf : Fitted σ) (e : Expr) : partOf (e.fill σ) = partOf e := by
-  cases e with
-  | col c k =>
-    simp only [Expr.fill]
-    cases h : given σ c with
-    | none => rfl
-    | some a => exact (hf _ (given_mem h)).2
-  | _ => simp only [Expr.fill, partOf]
+theorem Expr.becomes_shape {n : Nat} {a b : Expr} (hf : Fitted σ) (h : Expr.becomes n (.of σ) a b = true) : b.type = a.type ∧ partOf b = partOf a := by
+  unfold Expr.becomes at h
+  split at h
+  · contradiction
+  · rw [← Expr.same_eq _ _ _ h]; exact ⟨rfl, rfl⟩
+  · obtain ⟨e, h1, h2⟩ := (Option.any_eq_true ..).1 h
+    rw [← Expr.same_eq _ _ _ h2]
+    unfold Filler.of at h1
+    split at h1
+    · cases h1
+    · exact hf _ (given_mem h1)
+  all_goals first
+    | (simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by simp only [Expr.type, h], rfl⟩)
+    | cases h
 
-theorem Expr.fill_type (hf : Fitted σ) (e : Expr) : (e.fill σ).type = e.type := by
-  cases e with
-  | col c k =>
-    simp only [Expr.fill]
-    cases h : given σ c with
-    | none => rfl
-    | some a => exact (hf _ (given_mem h)).1
-  | _ => simp only [Expr.fill, Expr.type]
+theorem Expr.becomes_mem {n : Nat} {bs : List Expr} {a b : Expr} (hf : Fitted σ) (hb : b ∈ bs) (hp : partOf a = none)
+    (h : Expr.becomes n (.of σ) a b = true) : b ∈ valueArgs bs :=
+  List.mem_filter.2 ⟨hb, by simp [(Expr.becomes_shape hf h).2, hp]⟩
 
-theorem Exprs.fill_mem (hf : Fitted σ) {as : List Expr} {b : Expr} (hb : b ∈ as) (hp : partOf b = none) : b.fill σ ∈ valueArgs (Exprs.fill σ as) := by
-  rw [Exprs.fill_eq]
-  exact List.mem_filter.2 ⟨List.mem_map_of_mem hb, by simp [Expr.fill_part hf, hp]⟩
-
-mutual
-/-- 意味: 必ず計算される所に置いた式が失敗しうるなら、全体も、同じエラーで失敗しうる。 -/
-theorem Expr.fill_err (hf : Fitted σ) {c : Col} {a : Expr} (hc : given σ c = some a) {er : Err} (h0 : Expr.Ev M x o r a (.error er)) :
-    ∀ e : Expr, e.needs c = true → Expr.Ev M x o r (e.fill σ) (.error er)
-  | .lit .., h => by simp [Expr.needs] at h
-  | .subquery .., h => by simp [Expr.needs] at h
-  | .col d k, h => by
-    simp only [Expr.needs, decide_eq_true_eq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    simp only [Expr.fill, hc, Option.getD_some]; exact h0
-  | .call f t as, h => by
-    simp only [Expr.needs, Bool.and_eq_true] at h
-    obtain ⟨b, hb, h1, h2⟩ := Exprs.fill_err hf hc h0 as h.2
-    simp only [Expr.fill]
-    exact .callErr (Fn.ordinary_name h.1) (.err (Exprs.fill_mem hf hb (Expr.needs_part h1)) h2)
-  | .cast t b s, h => by simp only [Expr.needs] at h; simp only [Expr.fill]; exact .castErr (Expr.fill_err hf hc h0 b h)
-  | .getField t b i, h => by simp only [Expr.needs] at h; simp only [Expr.fill]; exact .getErr (Expr.fill_err hf hc h0 b h)
-  | .withExpr t vs a b, h => by simp only [Expr.needs] at h; simp only [Expr.fill]; exact .withExpr (Expr.fill_err hf hc h0 b h)
-  | .makeStruct t as, h => by
-    simp only [Expr.needs] at h
-    obtain ⟨b, hb, -, h2⟩ := Exprs.fill_err hf hc h0 as h
-    simp only [Expr.fill]
-    exact .makeErr (.err (by rw [Exprs.fill_eq]; exact List.mem_map_of_mem hb) h2)
-theorem Exprs.fill_err (hf : Fitted σ) {c : Col} {a : Expr} (hc : given σ c = some a) {er : Err} (h0 : Expr.Ev M x o r a (.error er)) :
-    ∀ as : List Expr, Expr.needsOne c as = true → ∃ b ∈ as, b.needs c = true ∧ Expr.Ev M x o r (b.fill σ) (.error er)
+theorem Expr.needsOne_mem {c : Col} : ∀ {as : List Expr}, Expr.needsOne c as = true → ∃ a ∈ as, a.needs c = true
   | [], h => by simp [Expr.needsOne] at h
   | a :: as, h => by
     simp only [Expr.needsOne, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
     rcases h with ⟨h1, -⟩ | ⟨-, h2⟩
-    · exact ⟨a, List.mem_cons_self, h1, Expr.fill_err hf hc h0 a h1⟩
-    · obtain ⟨b, hb, h3⟩ := Exprs.fill_err hf hc h0 as h2
-      exact ⟨b, List.mem_cons_of_mem _ hb, h3⟩
-end
+    · exact ⟨a, List.mem_cons_self, h1⟩
+    · obtain ⟨b, hb, h3⟩ := Expr.needsOne_mem h2; exact ⟨b, List.mem_cons_of_mem _ hb, h3⟩
 
-mutual
-/-- 意味: 必ず計算される所に置いた式の中の、ほかの計算を待たずに計算される部分は、全体の中でもそうである。 -/
-theorem Expr.fill_apart (hf : Fitted σ) {c : Col} {a p : Expr} (hc : given σ c = some a) (h0 : Apart M a p) :
-    ∀ e : Expr, e.needs c = true → Apart M (e.fill σ) p
-  | .lit .., h => by simp [Expr.needs] at h
-  | .subquery .., h => by simp [Expr.needs] at h
-  | .col d k, h => by
-    simp only [Expr.needs, decide_eq_true_eq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    simp only [Expr.fill, hc, Option.getD_some]; exact h0
-  | .call f t as, h => by
-    simp only [Expr.needs, Bool.and_eq_true] at h
-    obtain ⟨b, hb, h1, h2⟩ := Exprs.fill_apart hf hc h0 as h.2
-    simp only [Expr.fill]
-    exact .call (Exprs.fill_mem hf hb (Expr.needs_part h1)) h2
-  | .cast t b s, h => by simp only [Expr.needs] at h; simp only [Expr.fill]; exact .cast (Expr.fill_apart hf hc h0 b h)
-  | .getField t b i, h => by simp only [Expr.needs] at h; simp only [Expr.fill]; exact .getField (Expr.fill_apart hf hc h0 b h)
-  | .withExpr t vs a b, h => by simp only [Expr.needs] at h; simp only [Expr.fill]; exact .withExpr (Expr.fill_apart hf hc h0 b h)
-  | .makeStruct t as, h => by
-    simp only [Expr.needs] at h
-    obtain ⟨b, hb, -, h2⟩ := Exprs.fill_apart hf hc h0 as h
-    simp only [Expr.fill]
-    exact .makeStruct (by rw [Exprs.fill_eq]; exact List.mem_map_of_mem hb) h2
-theorem Exprs.fill_apart (hf : Fitted σ) {c : Col} {a p : Expr} (hc : given σ c = some a) (h0 : Apart M a p) :
-    ∀ as : List Expr, Expr.needsOne c as = true → ∃ b ∈ as, b.needs c = true ∧ Apart M (b.fill σ) p
-  | [], h => by simp [Expr.needsOne] at h
-  | a :: as, h => by
-    simp only [Expr.needsOne, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    rcases h with ⟨h1, -⟩ | ⟨-, h2⟩
-    · exact ⟨a, List.mem_cons_self, h1, Expr.fill_apart hf hc h0 a h1⟩
-    · obtain ⟨b, hb, h3⟩ := Exprs.fill_apart hf hc h0 as h2
-      exact ⟨b, List.mem_cons_of_mem _ hb, h3⟩
-end
+/-- 意味: 必ず計算される所に置いた式が失敗しうるなら全体も同じエラーで失敗しうること、置いた式の中の、ほかの計算を待たずに計算される部分が全体の中でもそうであること。 -/
+theorem Expr.becomes_needs (hf : Fitted σ) {c : Col} {e : Expr} (hc : given σ c = some e) : ∀ (n : Nat) (a b : Expr), a.needs c = true → Expr.becomes n (.of σ) a b = true →
+    (∀ er, Expr.Ev M x o r e (.error er) → Expr.Ev M x o r b (.error er)) ∧ ∀ p, Apart M e p → Apart M b p
+  | 0, _, _, _, h => by simp [Expr.becomes] at h
+  | n + 1, a, b, hn, h => by
+    have ih := Expr.becomes_needs hf hc n
+    unfold Expr.becomes at h
+    split at h
+    all_goals try cases ‹n + 1 = _ + 1›
+    · contradiction
+    · simp [Expr.needs] at hn
+    · simp only [Expr.needs, decide_eq_true_eq] at hn
+      obtain ⟨rfl, rfl⟩ := hn
+      simp only [Filler.of, Bool.false_eq_true, ite_false, hc, Option.any_some] at h
+      rw [← Expr.same_eq _ _ _ h]; exact ⟨fun _ => id, fun _ => id⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+      simp only [Expr.needs, Bool.and_eq_true] at hn
+      obtain ⟨a', ha, h1⟩ := Expr.needsOne_mem hn.2
+      obtain ⟨b', hb, h2⟩ := sameAll_mem h a' ha
+      have h3 := ih a' b' h1 h2
+      have h4 := Expr.becomes_mem hf hb (Expr.needs_part h1) h2
+      exact ⟨fun er h5 => .callErr (Fn.ordinary_name hn.1) (.err h4 (h3.1 er h5)), fun p h5 => .call h4 (h3.2 p h5)⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+      simp only [Expr.needs] at hn
+      have h3 := ih _ _ hn h
+      exact ⟨fun er h5 => .castErr (h3.1 er h5), fun p h5 => .cast (h3.2 p h5)⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      simp only [Expr.needs] at hn
+      obtain ⟨a', ha, h1⟩ := Expr.needsOne_mem hn
+      obtain ⟨b', hb, h2⟩ := sameAll_mem h a' ha
+      have h3 := ih a' b' h1 h2
+      exact ⟨fun er h5 => .makeErr (.err hb (h3.1 er h5)), fun p h5 => .makeStruct hb (h3.2 p h5)⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+      simp only [Expr.needs] at hn
+      have h3 := ih _ _ hn h
+      exact ⟨fun er h5 => .getErr (h3.1 er h5), fun p h5 => .getField (h3.2 p h5)⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      simp only [Expr.needs] at hn
+      have h3 := ih _ _ hn h
+      exact ⟨fun er h5 => .withExpr (h3.1 er h5), fun p h5 => .withExpr (h3.2 p h5)⟩
+    · simp [Expr.needs] at hn
+    · cases h
 
 /-- 意味: 引数の列 `ps` に式 `cs` を置くこと。列の番号は重ならない。 -/
 theorem given_zip : ∀ {ps : List Col} {cs : List Expr} {vs : List Value}, (ps.map (·.id)).Nodup → Exprs.Ev M y o' r' cs (.ok vs) →
@@ -229,17 +397,23 @@ theorem given_zip : ∀ {ps : List Col} {cs : List Expr} {vs : List Value}, (ps.
 * `d` — 関数
 * `cs` — 引数
 * `vs` — 引数の値
-* `res` — 本体の結果 -/
-theorem FunDef.Ev.filled {d : FunDef} {cs : List Expr} {vs : List Value} {res : Except Err Value} (h : d.Ev M vs res) (hv : Exprs.Ev M y o' r' cs (.ok vs))
-    (hn : (d.params.map (·.id)).Nodup) (hf : Fitted (d.params.zip cs)) (hp : d.body.sealed (d.params.zip cs) = true) :
-    Expr.Ev M y o' r' (d.body.fill (d.params.zip cs)) res := by
-  refine (Expr.fill_to (fun c e he => ?_) d.body hp).ev h.2
-  obtain ⟨v, h1, h2⟩ := given_zip hn hv c e he
-  have := hf _ (given_mem he)
-  refine ⟨this.1.symm, this.2.symm, fun h3 => ?_, ?_⟩
-  · cases h3 with
-    | col h3 => rw [h1] at h3; cases h3; exact h2
-  · rintro _ ⟨_, h3, -⟩; cases h3
+* `res` — 本体の結果
+* `b` — 引数を本体の中に置いた式 -/
+theorem FunDef.Ev.filled {d : FunDef} {cs : List Expr} {vs : List Value} {res : Except Err Value} {n : Nat} {b : Expr} (h : d.Ev M vs res) (hv : Exprs.Ev M y o' r' cs (.ok vs))
+    (hn : (d.params.map (·.id)).Nodup) (hf : Fitted (d.params.zip cs)) (hb : Expr.becomes n (.of (d.params.zip cs)) d.body b = true) :
+    Expr.Ev M y o' r' b res := by
+  refine ((becomes_to n).1 _ _ (fun c k e he => ?_) hb).ev h.2
+  unfold Filler.of at he
+  split at he
+  · cases he
+  · rename_i hk
+    obtain rfl : k = false := by simpa using hk
+    obtain ⟨v, h1, h2⟩ := given_zip hn hv c e he
+    have := hf _ (given_mem he)
+    refine ⟨this.1.symm, this.2.symm, fun h3 => ?_, ?_⟩
+    · cases h3 with
+      | col h3 => rw [h1] at h3; cases h3; exact h2
+    · rintro _ ⟨_, h3, -⟩; cases h3
 
 /-- 意味: 式の中の、ほかの計算を待たずに計算される部分が失敗しうるなら、式も、同じエラーで失敗しうる。 -/
 theorem Apart.fails {a p : Expr} {e : Err} (h : Apart M a p) (hp : Expr.Ev M x o r p (.error e)) : Expr.Ev M x o r a (.error e) := by

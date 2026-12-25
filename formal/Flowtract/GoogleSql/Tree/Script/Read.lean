@@ -1206,10 +1206,12 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   let ((_, path, scope, mode), _, type, names, signature, _, language, _, body, _) := f
   let name := pathName path
   if scope ≠ "CREATE_TEMP" then notCovered "CREATE FUNCTION" "a function that stays after the script" "CREATE TEMP FUNCTION"
-  if mode = "CREATE_IF_NOT_EXISTS" then notCovered "CREATE FUNCTION" "IF NOT EXISTS" "CREATE TEMP FUNCTION and CREATE OR REPLACE TEMP FUNCTION"
-  -- BigQuery tells names apart by letter case, the catalog of the analyzer does not, so it cannot hold both functions
-  if s.funs.any (fun g => sameName g.name name && (g.name != name || mode != "CREATE_OR_REPLACE")) then
-    notCovered "CREATE FUNCTION" ("a second function " ++ name) "names that differ in more than letter case; CREATE OR REPLACE replaces a function of exactly the same name"
+  -- BigQuery refuses OR REPLACE and a second definition of a temporary function (observed once each, 2026-12-26; not documented). So a function never changes
+  -- behind another one whose body calls it. For names that differ in letter case only: BigQuery tells them apart, the catalog of the analyzer cannot hold both
+  if mode ≠ "CREATE_DEFAULT" then
+    notCovered "CREATE FUNCTION" "OR REPLACE (which BigQuery does not accept for a temporary function, as far as observed) or IF NOT EXISTS" "CREATE TEMP FUNCTION, once for each name"
+  if s.funs.any (fun g => sameName g.name name) then
+    notCovered "CREATE FUNCTION" ("a second temporary function " ++ name ++ "; BigQuery does not accept the same name again, as far as observed") "names that differ in more than letter case"
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun
@@ -1222,7 +1224,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   | none => notCovered "CREATE FUNCTION" ("no resolved body of " ++ name) "a body whose type is known"
   | some e =>
     if !queryFree e.msg then notCovered "CREATE FUNCTION" ("a query or a variable in the body of " ++ name) "an expression of the parameters"
-    else .ok ([], { s with functions := name :: s.functions, funs := ⟨name, names.zip types, type, e.msg⟩ :: s.funs.filter fun g => !sameName g.name name })
+    else .ok ([], { s with functions := name :: s.functions, funs := ⟨name, names.zip types, type, e.msg⟩ :: s.funs })
 
 
 
