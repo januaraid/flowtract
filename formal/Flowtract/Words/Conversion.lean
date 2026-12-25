@@ -159,12 +159,10 @@ reading_phrase coreNodeColumns (n : Translate.CoreNode) : "{n}の出力の列（
 reading_phrase coreNodeDependencies (n : Translate.CoreNode) : "{n}の宣言された依存先の一覧（読まないものを含む）" := n.dependencies
 reading_phrase coreNodeReads (n : Translate.CoreNode) : "{n}が読むテーブルの名前の一覧" := n.reads
 reading_phrase coreNodeCalls (n : Translate.CoreNode) : "{n}が呼ぶ外部の処理の一覧" := n.calls
-reading_phrase coreNodeStmt (n : Translate.CoreNode) : "{n}のもとの解析木" := n.stmt
 reading_phrase deliveredNodes (d : Translate.Delivered) : "{d}のノードの並び" := d.nodes
 reading_phrase deliveredContracts (d : Translate.Delivered) : "{d}で使う契約の一覧" := d.contracts
 reading_phrase deliveredUnused (d : Translate.Delivered) : "{d}で使わない契約の一覧"
   note "プロジェクトにはあるが、閉包のどのノードも相手を呼んでいない契約。" := d.unusedContracts
-reading_phrase deliveredClosure (d : Translate.Delivered) : "{d}の変換後の閉包" := d.closure
 reading_phrase deliveredDecls (d : Translate.Delivered) (all : List Core.Contract) :
     "{d}の入力テーブルの列の型と、契約の定数{all}のうち使うものとからなる宣言" := d.decls all
 reading_phrase deliveredPremises (d : Translate.Delivered) : "{d}について Flowtract が加える、実行環境の容量の前提の一覧"

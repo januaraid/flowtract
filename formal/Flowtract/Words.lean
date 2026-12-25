@@ -69,8 +69,6 @@ reading_phrase entryGoal (e : Verify.Entry) : "{e}の目標の識別情報"
 reading_phrase entryWitnesses (e : Verify.Entry) (as : AssumptionSet) (d : Digest) :
     "{e}は反例の証拠ではなく、{as}が同時に成り立ちうることを示す識別値{d}の定理が、カーネルに受理され認められた公理だけに依ると記録されている"
   note "記録とは、検証プログラムが Lean のカーネルに問うて作った事実の表のこと。命題に明示された前提の並びか、証明が使う前提の並びについての定理。" := e.witnesses as d = true
-reading_phrase modelTree (m : Verify.Model) : "{m}の木"
-  note "モデルの対象の名前、入力テーブルの宣言、依存閉包のノードと実行計画、契約のすべてを、数・文字列・並びだけで書いたもの。検査のプログラムが Lean のカーネルに問うときに使う。" := m.toTree
 reading_phrase certPostWords (all : List GoogleSql.Core.Contract) (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
     "木が{T}に等しいどのモデルについても、契約{all}と前提{as}のもとで{rd}についての事後条件の証明目標が成り立つ"
   note "検査のプログラムがカーネルに問う形の命題。木が同じモデルは 1 つしかないので、モデルの木について述べれば、そのモデルの事後条件の証明目標と同じである。" := Verify.certPost all T rd as
@@ -148,7 +146,6 @@ reading_phrase verifySound (c : Checkers) (g : Flowtract.Request → Bool) : "{g
   note "依頼ごとに真偽を返す判定が健全であること。" := VerifySound c g
 reading_noun elabWord : "SQLの解釈環境"
   note "実装の版の意味、コンパイル済みの定義の解決、明示された要件ライブラリの組。" := Elab
-reading_phrase nodeIncremental {α : Type} (n : NodeProgram α) : "{n}の増分実行の宣言" := n.incremental
 reading_noun dependencyGraph : "依存グラフ" := Dependency.Graph
 reading_phrase evidenceVerdictWords (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (e : ProofEvidence) :
     "{s}と{v}から{p}について生成した証明目標に対して、{c}で{e}を検査した判定" := evidenceVerdict c s v p e
@@ -174,13 +171,6 @@ reading_noun invocation : "コマンドの呼び出し"
 
 reading_phrase semanticsOf (I S : Type) : "{I}から{S}への実行の意味"
   note "入力ごとに、どの結果が許されるかを定める関係。1 つの入力に複数の結果が許されることがある。" := Semantics I S
-reading_phrase nodeProgramOf (α : Type) : "ノードの定義（クエリの型は{α}）"
-  note "テーブルを作るクエリと、増分更新のノードなら増分実行の宣言。" := NodeProgram α
-reading_phrase incrementalOf (α : Type) : "増分実行の宣言（クエリの型は{α}）"
-  note "増分クエリ、更新方式、全件更新のクエリと、全件更新を許すかどうか。" := Incremental α
-reading_phrase nodeMeaning {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) :
-    "{sem}でクエリを解釈したときの、名前{n}のノード{P}の実行の意味"
-  note "増分更新のノードでは、許されるどの実行（増分実行と、許されるなら全件更新）の結果も許される。" := nodeSem sem n P
 reading_phrase reportExitClass (x : Report) : "{x}の終了の大分類" := x.exitClass
 reading_noun adapterJson : "JSONデータ" := Adapter.Json
 reading_noun nodeDefinition : "ノードのコンパイル済みの定義"

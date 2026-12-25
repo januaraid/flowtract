@@ -164,37 +164,13 @@ reading_phrase vvProjectLib (L : Verify.Project) : "{L}から作る、要件の�
 /-! ## The runs of the SQL (`Flowtract.Verify.EndToEnd`) -/
 
 reading_phrase vvModelOf (t : Translate.Delivered) : "変換の結果{t}から作った形式モデル" := Verify.modelOf t
-reading_phrase vvSqlRun {U : Type} (sha : ByteArray → String) (si : Translate.StepInput) (T : Translate.Delivered) (E : RunWorld) (F : Translate.FullTables U) (res : Except Err Table) :
-    "{si}（要約値の計算：{sha}）から変換した{T}の SQL を、世界{E}と入力{F}で実行すると、対象は{res}になりうる"
-  note "解析木の意味だけで述べた、SQL の実行の結果。形式モデルは使わない。" := Verify.SqlRun sha si T E F res
-reading_phrase vvSetting {U : Type} (T : Translate.Delivered) (all : List GoogleSql.Core.Contract) (E : RunWorld) (F : Translate.FullTables U) :
-    "世界{E}と入力{F}は、{T}と契約{all}について、Flowtract が自分で置く前提をすべて満たす"
-  note "入力が宣言に合い、外部の処理が契約に従い、数えた行数などが、どの実行でも INT64 に収まること。" := Verify.Setting T all E F
 
 /-! ## The elaboration of a run (`Flowtract.Verify.Bridge`) -/
 
-reading_phrase vvModelElab (m : Verify.Model) (closure : List (String × Digest)) (ref : Schema.Table → String × Digest) (L : Verify.Project) :
-    "{m}、{closure}、{ref}、{L}から決まる識別値の解釈"
-  note "検証のモデルの識別値が、この実行で何を意味するか。実装の版はモデルを、ノードの識別値はモデルのその位置のノードの定義を、要件の文と前提の参照は定義集の定義を、実行が自分で置く前提の参照はその前提を指す。" := m.elab closure ref L
-reading_phrase vvResolveOf (closure : List (String × Digest)) (m : Verify.Model) :
-    "{closure}の識別値から{m}のノードの定義を引く対応"
-  note "並びの同じ位置のノードを、全件置換の定義として返す。型付けと依存の検査のためで、目標の意味には使わない。" := Verify.resolveOf closure m
 reading_phrase vvWithPremises (L : ReqLib) (ps : List ((String × Digest) × Premise)) :
     "{L}に、実行が自分で置く前提{ps}を加えた定義集"
   note "前提の一覧にある参照はその前提を、それ以外の参照は元の定義集の定義を指す。" := Verify.withPremises L ps
-reading_phrase vvPremises (m : Verify.Model) (ref : Schema.Table → String × Digest) (all : List GoogleSql.Core.Contract) :
-    "{m}と契約{all}について、実行が自分で置く前提（スキーマ、契約、容量）と、{ref}などによるその参照の一覧" := m.premises ref all
-reading_phrase vvPremiseRefs (m : Verify.Model) (ref : Schema.Table → String × Digest) : "{m}について実行が自分で置く前提の参照の一覧（スキーマの前提の参照は{ref}による）" := m.premiseRefs ref
-reading_phrase vvAllRefs (m : Verify.Model) (ref : Schema.Table → String × Digest) (user : AssumptionSet) :
-    "{m}について実行が自分で置く前提の参照（スキーマは{ref}による）に、作成者の前提{user}を続けた一覧" := m.allRefs ref user
-reading_phrase vvResolves (m : Verify.Model) (ref : Schema.Table → String × Digest) (L : Verify.Project) (user : AssumptionSet) (as : List AssumptionDef) :
-    "{L}のもとで、{m}に型が付き、前提の参照{user}が{as}に解決され、{ref}などによる実行の前提の参照が互いに、また作成者の前提とも重ならない"
-  note "実行がカーネルに問う前に確かめること。" := Verify.Resolves m ref L user as
 
-reading_phrase vvTableNodes (vs : Core.Views) (c : Core.Closure) : "{c}のテーブルのノードを、読むビュー（{vs}を含む）を文の中に入れて、全件置換のノードとして並べたもの"
-  := Verify.tableNodes vs c
-reading_names Flowtract.goal_byNode : db => "入力データベース", ns => "ノードの並び", "f" => "クエリの意味"
-reading_names Flowtract.Verify.outcomes_byNode : sem => "この版の意味", "closure" => "依存閉包の識別", "ref" => "スキーマの参照"
 
 /-! ## Reports (`Flowtract.Verify.Render`) -/
 
@@ -327,20 +303,6 @@ reading_noun vvSavedNotice : "保存結果の読み手への注意の文"
 /-! ## Round 2 (E5-C2) -/
 
 reading_phrase vvCxDbAt (cx : Verify.Counterexample) (n : String) : "{cx}が表す入力データで名前{n}のテーブル（無ければ値なし）" := cx.db n
-reading_noun vuPath : "更新の実行の経路" note "初回の作成（テーブルがまだ無い）、増分実行、全件更新（プロジェクトが許すとき）のどれか。" := Verify.Update.UpdatePath
-reading_noun vuPathCreation : "初回の作成の経路" := Verify.Update.UpdatePath.creation
-reading_noun vuPathIncremental : "増分実行の経路" := Verify.Update.UpdatePath.incremental
-reading_noun vuPathFullRefresh : "全件更新の経路" := Verify.Update.UpdatePath.fullRefresh
-reading_noun vuCounterexample : "増分更新の実行の提示"
-  note "更新前の対象テーブルの状態、今回の入力データ、実行の経路、更新後の状態、違反した行（表示のため）。" := Verify.Update.UpdateCounterexample
-reading_phrase vuPre (c : Verify.Update.UpdateCounterexample) : "{c}の更新前の状態" := c.preState
-reading_phrase vuInputs (c : Verify.Update.UpdateCounterexample) : "{c}の今回の入力データ" := c.inputs
-reading_phrase vuPathOf (c : Verify.Update.UpdateCounterexample) : "{c}の実行の経路" := c.path
-reading_phrase vuPost (c : Verify.Update.UpdateCounterexample) : "{c}の更新後の状態" := c.postState
-reading_phrase vuViolation (c : Verify.Update.UpdateCounterexample) : "{c}の違反を示す行" note "表示のため。確認は反駁の定理による。" := c.violation
-reading_phrase vuDb (c : Verify.Update.UpdateCounterexample) (n : String) : "{c}の今回の入力で、ノード{n}のテーブルだけを更新前の状態に差し替えたデータ" := c.db n
-reading_phrase vuAdmissible (I : Database → Prop) (P : PreState → Prop) (c : Verify.Update.UpdateCounterexample) :
-    "{c}の今回の入力は{I}を満たし、更新前の状態は{P}を満たす" := Verify.Update.Admissible I P c
 reading_noun obligationWord : "証明義務" note "Rust の項目が、Lean の参照定義と同じ値を計算する、または働きかけが許可の範囲内であるという義務。" := Obligations.Obligation
 reading_phrase obligationId (o : Obligations.Obligation) : "{o}の識別子" := o.id
 reading_noun obligationCatalog : "証明義務の一覧" := Obligations.catalog

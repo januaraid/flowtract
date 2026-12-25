@@ -21,7 +21,6 @@ namespace Flowtract.Words
 
 /-! ## The model of a pipeline -/
 
-reading_names Flowtract.Pipeline.Catalog.set : "cat" => "元の列の型の表"
 
 /-! ## The dependency graph and the reading of artifacts -/
 
