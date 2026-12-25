@@ -63,8 +63,10 @@ def settingTexts : List (String × String) :=
      "表に、field に書かれた名前で、宣言された data_type とちょうど同じ型（書かれていなければ date）の列が在ること。クエリの列でも、dbt が足す列でもよい。そうでないと、表の作成と、更新のたびの途中の表の作成が失敗する。Flowtract は、これらを比べていない。"),
     ("The table has the columns named here, among the columns of the query or those dbt adds, with types BigQuery can cluster by; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract does not compare them.",
      "表に、ここに書かれた名前で、BigQuery がクラスタ化に使える型の列が在ること。クエリの列でも、dbt が足す列でもよい。そうでないと、表の作成と、更新のたびの途中の表の作成が失敗する。Flowtract は、これらを比べていない。"),
-    ("Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it.",
-     "使っている dbt-bigquery も、表に書き込むときに動くマクロも、このキーを読まないこと。調べた版（dbt-core 1.12.8、dbt-bigquery 1.12.5）は、表、ビュー、増分のモデルについて、このキーを読まない。ただし、dbt-bigquery の版は成果物に書かれていない。コンパイル済みの SQL がこのキーから受け取ったものは、既にその SQL に入っている。"),
+    ("Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view, a materialized view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it.",
+     "使っている dbt-bigquery も、表に書き込むときに動くマクロも、このキーを読まないこと。調べた版（dbt-core 1.12.8、dbt-bigquery 1.12.5）は、表、ビュー、マテリアライズドビュー、増分のモデルについて、このキーを読まない。ただし、dbt-bigquery の版は成果物に書かれていない。コンパイル済みの SQL がこのキーから受け取ったものは、既にその SQL に入っている。"),
+    ("The installed dbt-bigquery does not read this key for this model. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but the version of dbt-bigquery is not in the artifacts.",
+     "使っている dbt-bigquery が、このモデルについて、このキーを読まないこと。調べた版（dbt-core 1.12.8、dbt-bigquery 1.12.5）は、ほかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）でだけ、このキーを読む。ただし、dbt-bigquery の版は成果物に書かれていない。"),
     ("The options, the partitioning and the clustering of the existing materialized view are those declared here; otherwise dbt leaves it as it is (continue) or fails (fail). With max_staleness or hours_to_expiration dbt finds a difference in every run after the creation, so that fail then always fails.",
      "既に在るマテリアライズドビューのオプション、パーティション、クラスタ化が、ここに宣言したものであること。そうでないと、dbt は、それをそのまま残す（continue）か、失敗する（fail）。max_staleness か hours_to_expiration が在ると、dbt は、作成の後のどの実行でも違いを見つけるので、fail なら必ず失敗する。"),
     ("BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile.",
@@ -136,7 +138,7 @@ def readingTexts : List (String × String) := settingTexts ++ warningTexts
 
 #guard
   let known := (Dataform.allFields ++ Dbt.allFields).flatMap fun fs => fs.filterMap fun f => match f.cls with | .premise _ t => some t | _ => none
-  settingTexts.all (fun x => (known ++ [filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise, Dbt.columnDocsPremise]).contains x.1) &&
+  settingTexts.all (fun x => (known ++ [filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise, Dbt.elsewhereKeyPremise, Dbt.columnDocsPremise]).contains x.1) &&
     known.all fun t => settingTexts.any (·.1 == t)
 #guard Dbt.snapshotFacts.all fun t => warningTexts.any (·.1 == t)
 
