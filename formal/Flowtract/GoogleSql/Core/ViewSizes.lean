@@ -255,6 +255,9 @@ theorem sizes_eq_by (es : Stages) (target : String) : es.sizes target = es.sizes
   · simp only [hs, false_and, ↓reduceIte]
     exact SizeKind.among_congr fun k => (mem_nodeKinds es .nil).symm
 
+/-- 題名: 実行するときの、測りうる大きさの種類の一覧は、どのビューも 1 回だけ調べて得たものである -/
+@[csimp] theorem sizes_run : @sizes = @sizesBy := by funext es target; exact sizes_eq_by es target
+
 end Stages
 
 end Flowtract.GoogleSql.Core
