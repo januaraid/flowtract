@@ -45,15 +45,15 @@ reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回�
   := Tree.LoopsWritten
 reading_noun flEffectsDeclared : "スクリプトの作らない手続きの呼び出しは、契約が宣言した効果に置き換えてあり、EXECUTE IMMEDIATE は、計算した文字列と同じことを確かめる ASSERT とその文字列から書いた文か、契約が宣言した効果に置き換えてあること"
   := Tree.EffectsDeclared
-reading_phrase flDeclares (d : List Tree.Served) (its : List Tree.Script.Item) (w s : String) :
-    "{its}は、{w}の処理{s}の代わりに、{d}の契約が宣言した効果を置いたものである"
-  note "宣言されたテーブルと、結果を受け取る変数のどれにも、契約の関数の結果を入れる文がある。それらをちょうど挙げて、宣言が効果の全部であることを確かめる前提もある。" := Tree.Declares d its w s
+reading_phrase flDeclares (d : List Tree.Served) (its : List Tree.Script.Item) (w s : String) (es : List String) (v : Nat → Option String) :
+    "{its}は、{w}の処理{s}（引数の式：{es}、結果の入る変数：{v}）の代わりに、{d}の契約が宣言した効果を置いたものである"
+  note "引数の値を変数に入れる文と、宣言されたテーブルと、結果の場所の変数のどれにも、その引数で契約の関数を呼んだ結果を入れる文がある。テーブルも結果も挙げない契約は、ASSERT で呼ぶ。宣言されたテーブルと変数をちょうど挙げて、宣言が効果の全部であることを確かめる前提もある。" := Tree.Declares d its w s es v
 reading_phrase flMade (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) (m : Proto.Msg) (its : List Tree.Script.Item) (p : Tree.Control.Prog Tree.Part)
     (ops : List (Tree.Control.Op Tree.Part)) (cs : List Tree.Cut) :
     "スクリプト{sql}（構文木：{m}、もとの文字列：{w}、宣言：{d}）から作った{its}の、途中のものは、回数を書き入れた{p}、書き並べた{ops}、切り出した{cs}である" := Tree.Script.Made d w sql m its p ops cs
 reading_phrase flReads (sql : String) (c : Tree.Cut) (t : String) : "{c}の、スクリプト{sql}に書かれたままの文字列は{t}である" := Tree.Cut.Reads sql c t
 reading_phrase flAround (n : Adapter.RawNode) (p : String) (ts : List String) : "{p}の実行で送る文字列{ts}は、{n}のジョブを順に並べ、書かれた SQL を、書かれたとおり、テーブルに書く文の前か後か、別のジョブに置いたものである"
-  note "空白だけのものは除いてある。" := Translate.SentAround n p ts
+  note "テーブルに書く文は、ノードの宣言から書いたものである。空白だけのものは除いてある。" := Translate.SentAround n p ts
 reading_phrase flKeepsSplit (s s' : Tree.Scope) (st : Tree.RawStmt) : "{s}の後に{s'}を残す{st}が、在るテーブルの分割とクラスタ化を変えない"
   note "置き換える CREATE OR REPLACE TABLE では、分割とクラスタ化が分かっていて同じである。ALTER TABLE は、それに使われていると分かる列に触れない。" := Tree.KeepsSplit s s' st
 reading_phrase flTemporary (m : Proto.Msg) : "答え{m}が一時的な関数を作るものかどうか" := Translate.forThisJob m
