@@ -298,8 +298,8 @@ def fixed : List (String × String) :=
     ("Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
      "要件が正しい要件であるかどうか、そしてその Lean の言明が意図したことを述べているかどうかは、どの証明によっても確立されない。それは人が判断する。"),
     -- trust
-    ("The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, that nothing outside the dependency closure writes the tables, that an external input keeps its rows while one statement reads it more than once, and that the framework sends exactly the statements Flowtract writes is not established.",
-     "検証される対象は、与えられたコンパイル済み成果物の形式モデルである。これらの成果物が本番で実行されるものであること、コンパイル条件が網羅的であること、コンパイルされた SQL が実際の BigQuery 環境で有効であること、依存閉包の外の何物もその表に書き込まないこと、外部の入力テーブルの行が実行の間に変わらないこと、そしてフレームワークが送る文が、Flowtract が書く文とちょうど同じであることは、確立されていない。"),
+    ("The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, that nothing outside the dependency closure writes the tables, that an external input keeps its rows while one statement reads it (a MERGE and its subqueries are one statement), and that the framework sends exactly the statements Flowtract writes is not established.",
+     "検証される対象は、与えられたコンパイル済み成果物の形式モデルである。これらの成果物が本番で実行されるものであること、コンパイル条件が網羅的であること、コンパイルされた SQL が実際の BigQuery 環境で有効であること、依存閉包の外の何物もその表に書き込まないこと、1 つの文が外部の入力テーブルを読む間に、その行が変わらないこと（MERGE とその中の副問い合わせは 1 つの文である）、そしてフレームワークが送る文が、Flowtract が書く文とちょうど同じであることは、確立されていない。"),
     -- trust
     ("The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, the reading of the Lean environment it is computed from, and the hash function, are trusted.",
      "意味論ダイジェストは、目標が述べられている形式的な意味論を識別する。ツールに組み込まれた値がツールにコンパイルされた定義のダイジェストであること、それを計算するもととなる Lean 環境の読み取り、そしてハッシュ関数は信頼する。"),

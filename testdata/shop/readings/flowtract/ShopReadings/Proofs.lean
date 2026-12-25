@@ -11,6 +11,8 @@ statement of `mart.sales` read (`Goals.model` has them under the name `raw.order
 * `sales_shape`: the rows of the final table are the valid orders of that reading, each with its number, its amount and one more value.
 * `orderNumberKnown` and `amountPositive` follow for each row; their statements name no reading.
 * `amountsAddUp` compares with the orders of that reading, which its statement names.
+* `oldOrdersMatch` writes the plain name, which has the rows of one of the two readings, and nothing says of which (`Goals.model.among`). The proof takes any of
+  them and carries a row of the reading of `mart.sales` over with the premise `oldOrdersFixed`.
 -/
 
 namespace ShopReadings
@@ -98,15 +100,16 @@ theorem sales_shape {w : World} {db : Database} {ch : Choice} {s : Site} {orders
     exact (hp.map validAmount).foldr_eq' (fun _ _ _ _ _ => by omega) 0
 
 /-- Normal execution and the statement `d`, as one proposition (`goals_iff`). -/
-abbrev Both (d : ReqDef) : Prop :=
-  Closure.Goal (Goals.model.decls []) Goals.model.required Goals.model.nodes Goals.model.target (assumeOf Goals.model []) (postOf d)
+abbrev Both (as : List AssumptionDef) (d : ReqDef) : Prop :=
+  Closure.Goal (Goals.model.decls []) Goals.model.required Goals.model.nodes Goals.model.target (assumeOf Goals.model as) (postOf d)
 
 /-- **Normal execution and any statement that holds of every order of the final table's rows.** The orders that `mart.customers` read are not mentioned. -/
-theorem sales_goal (d : ReqDef)
-    (h : ∀ {_ : RunMoment} db orders t (kept : List (Row × Value)), db ordersOfSales = some orders → (∀ r ∈ orders, Order r) →
+theorem sales_goal {as : List AssumptionDef} (d : ReqDef)
+    (h : ∀ {_ : RunMoment} db orders t (kept : List (Row × Value)), Admissible Goals.model as db → NamedBy Goals.model.among db → db ordersOfSales = some orders → (∀ r ∈ orders, Order r) →
       (∀ x ∈ kept, x.1 ∈ orders ∧ ∃ n : Int, x.1[2]? = some (Value.int n) ∧ 0 < n ∧ validAmount x.1 = n) →
       (kept.map fun x => validAmount x.1).sum = (orders.map validAmount).sum →
-      (kept.map fun x => [x.1.getD 0 none, x.1.getD 2 none, x.2]).Perm t → d.post db t) : Both d := by
+      (kept.map fun x => [x.1.getD 0 none, x.1.getD 2 none, x.2]).Perm t → d.post db t)
+    (same : d.target = Goals.model.target := by rfl) : Both as d := by
   refine Closure.Goal.tables fun E db _ _ _ ha => ?_
   obtain ⟨orders, ho, hrows⟩ := inputsConform_iff.1 ha.1.1 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   replace ho : db ordersOfSales = some orders := ho
@@ -122,12 +125,13 @@ theorem sales_goal (d : ReqDef)
   refine Closure.Steps.table customers fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun _ _ _ => ?_⟩
   refine Closure.Steps.table sales fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun he t ht => ⟨t, rfl, ?_⟩⟩
   obtain ⟨kept, h1, h2, h3⟩ := sales_shape ((ite_eq_right (by decide)).trans ho) hr he
-  exact h db orders t kept ho hr h1 h2 (h3 ▸ ht)
+  have m : Goals.model.moment E = ⟨E.day d.target⟩ := by rw [same]
+  exact h db orders t kept (m ▸ ha.1) ha.2.1.2 ho hr h1 h2 (h3 ▸ ht)
 
 end ProofAux
 
 /-- Proof of SALES-01.order-number, whichever reading is meant. -/
-theorem orderNumber_goal : ProofAux.Both orderNumberKnown := ProofAux.sales_goal orderNumberKnown fun _ _ _ kept _ hr h1 _ hp row hrow => by
+theorem orderNumber_goal {as : List AssumptionDef} : ProofAux.Both as orderNumberKnown := ProofAux.sales_goal orderNumberKnown fun _ _ _ kept _ _ _ hr h1 _ hp row hrow => by
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (hp.mem_iff.2 hrow)
   obtain ⟨a, b, c, d, e, -, -⟩ := hr _ (h1 x hx).1
   exact ⟨a, by rw [e]; rfl⟩
@@ -136,20 +140,46 @@ theorem orderNumber_post : Goals.«SALES-01.order-number».post := (goals_iff.2 
 
 /-- Proof of SALES-01.amount-positive, whichever reading is meant. -/
 theorem amountPositive_post : Goals.«SALES-01.amount-positive».post :=
-  (goals_iff.2 <| ProofAux.sales_goal amountPositive fun _ _ _ kept _ _ h1 _ hp row hrow => by
+  (goals_iff.2 <| ProofAux.sales_goal amountPositive fun _ _ _ kept _ _ _ _ h1 _ hp row hrow => by
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (hp.mem_iff.2 hrow)
     obtain ⟨-, n, hn, h0, -⟩ := h1 x hx
     exact ⟨n, by simp [List.getD_eq_getElem?_getD, hn], h0⟩).2
 
 /-- Proof of SALES-02.total, about the orders that the statement of `mart.sales` read. -/
 theorem total_post : Goals.«SALES-02.total».post :=
-  (goals_iff.2 <| ProofAux.sales_goal amountsAddUp fun _ orders t kept ho _ h1 h2 hp => by
+  (goals_iff.2 <| ProofAux.sales_goal amountsAddUp fun _ orders t kept _ _ ho _ h1 h2 hp => by
     refine ⟨orders, ho, ((hp.map salesAmount).foldr_eq' (fun _ _ _ _ _ => by omega) 0).symm.trans ?_⟩
     refine Eq.trans (congrArg List.sum ?_) h2
     rw [List.map_map]
     refine List.map_congr_left fun x hx => ?_
     obtain ⟨-, n, hn, -, hv⟩ := h1 x hx
     simp [salesAmount, List.getD_eq_getElem?_getD, hn, hv, Value.int]).2
+
+/-- Proof of SALES-02.old-orders. The plain name `raw.orders` has the rows of one of the two readings; whichever it is, an old order is in both. -/
+theorem oldOrders_post : Goals.«SALES-02.old-orders».post :=
+  (goals_iff.2 <| ProofAux.sales_goal oldOrdersMatch fun db orders t kept ha hn ho _ h1 _ hp => by
+    obtain ⟨name, hname, same⟩ := hn _ List.mem_cons_self
+    obtain ⟨plain, hplain, -⟩ := inputsConform_iff.1 ha.1 _ List.mem_cons_self
+    replace hplain : db "flowtract-fixture.raw.orders" = some plain := hplain
+    have there : ∀ r ∈ oldOrdersFixed.tables, (db r).isSome := fun r hr => by
+      rcases List.mem_cons.1 hr with rfl | hr
+      · obtain ⟨_, h, -⟩ := inputsConform_iff.1 ha.1 _ (List.mem_cons_of_mem _ List.mem_cons_self)
+        exact Option.isSome_iff_exists.2 ⟨_, h⟩
+      · obtain rfl := List.mem_singleton.1 hr
+        exact Option.isSome_iff_exists.2 ⟨_, ho⟩
+    have fixed := (fixedRows_holds there).1 (ha.2 _ List.mem_cons_self) ordersOfSales (List.mem_cons_of_mem _ List.mem_cons_self) name hname orders plain ho
+      (same.symm.trans hplain)
+    refine ⟨plain, hplain, fun row hrow old => ?_⟩
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (hp.mem_iff.2 hrow)
+    obtain ⟨hm, n, hn, -, hv⟩ := h1 x hx
+    obtain ⟨number, e⟩ : ∃ v, x.1[0]? = some v := by
+      cases hx0 : x.1 with
+      | nil => rw [hx0] at hn; cases hn
+      | cons v _ => exact ⟨v, rfl⟩
+    have hold : isOld x.1 = true := by simpa [isOld, List.getD_eq_getElem?_getD, e] using old
+    refine ⟨x.1, (List.mem_filter.1 (fixed.mem_iff.1 (List.mem_filter.2 ⟨hm, hold⟩))).1, ?_, ?_⟩
+    · simp [List.getD_eq_getElem?_getD, e]
+    · simp [salesAmount, List.getD_eq_getElem?_getD, hn, hv, Value.int]).2
 
 /-- Proof of normal execution: no expression of the two queries can fail on rows of the declared types. -/
 theorem normalExecution_run : Goals.normalExecution := (goals_iff.2 orderNumber_goal).1
@@ -166,11 +196,29 @@ theorem premises_sat : satShown Goals.model [] [] .filled := by
   simp only [Goals.model, List.mem_cons, List.not_mem_nil, or_false] at ht
   rcases ht with rfl | rfl | rfl <;> exact ⟨_, rfl, by decide⟩
 
+/-- The premise `oldOrdersFixed` can hold too, while a new order arrives between the two statements. -/
+theorem fixed_sat : satShown Goals.model [] [oldOrdersFixed] .filled := by
+  let old : Row := [Value.int 1, Value.int 10, Value.int 500, Value.bool false]
+  let new : Row := [Value.int 2000, Value.int 11, Value.int 300, Value.bool false]
+  refine satShown_of_input (by decide) nofun (by decide)
+    (fun n =>
+      if n = "flowtract-fixture.raw.orders" then some [old] else
+      if n = "flowtract-fixture.raw.orders@flowtract-fixture.mart.customers" then some [old] else
+      if n = ordersOfSales then some [old, new] else none)
+    ⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩ (by unfold AllFilled Goals.model; decide)
+  · simp only [Goals.model, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl <;> exact ⟨_, rfl, by decide⟩
+  · obtain rfl := List.mem_singleton.1 ha
+    refine (fixedRows_holds (by decide)).2 fun r hr s hs a b h1 h2 => ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr hs
+    rcases hr with rfl | rfl <;> rcases hs with rfl | rfl <;> cases h1 <;> cases h2 <;> decide
+
 /-- 意味: 要件体系 `ShopReadings.systems` の証拠の一覧。命題ごとに、目標の定理と充足可能性の定理。 -/
 def evidence : List Flowtract.Spec.Evidence :=
   [ { proposition := "SALES-01.order-number", proof := ``ShopReadings.orderNumber_post, witness := ``ShopReadings.premises_sat },
     { proposition := "SALES-01.amount-positive", proof := ``ShopReadings.amountPositive_post, witness := ``ShopReadings.premises_sat },
     { proposition := "SALES-02.total", proof := ``ShopReadings.total_post, witness := ``ShopReadings.premises_sat },
-    { proposition := "flowtract:normal-execution", kind := .success, proof := ``ShopReadings.normalExecution_run, witness := ``ShopReadings.premises_sat } ]
+    { proposition := "SALES-02.old-orders", proof := ``ShopReadings.oldOrders_post, witness := ``ShopReadings.fixed_sat },
+    { proposition := "flowtract:normal-execution", kind := .success, proof := ``ShopReadings.normalExecution_run, witness := ``ShopReadings.fixed_sat } ]
 
 end ShopReadings

@@ -493,6 +493,42 @@ theorem steps_names {may : List String} {others : List (String × String)} {targ
       cases h
       simp [steps_names h2]
 
+/-- 題名: スクリプトを直したノードのうち、文の式を計算するものの名前が、1 つの SQL の文に共通の部分で一致すれば、それらは書かれた同じ文のものである
+
+変数:
+* `helpers` — 対象のほかに、スクリプトが書いてよいテーブル
+* `start` — スクリプトの前に分かっていること
+* `target`、`final` — 対象のテーブルと、その最後の版の名前
+* `cs` — スクリプトの文
+* `ns`、`ms` — 直したノードと、文ごとの、式を計算するノードの名前 -/
+theorem nodes_together {helpers : List String} {start : Names} {target final : String} {cs : List Command} {ns : List Node} {ms : List String}
+    (h : Script.nodes helpers start target final cs = .ok (ns, ms)) : Script.together cs ms = true := by
+  unfold Script.nodes at h
+  simp only [bind, Except.bind, noScript, refuse] at h
+  repeat' split at h
+  all_goals first | (cases h; done) | skip
+  rename_i h1
+  cases h
+  simpa using h1
+
+/-- 題名: 操作を直したノードのうち、文の式を計算するものの名前が、1 つの SQL の文に共通の部分で一致すれば、それらは書かれた同じ文のものである
+
+変数:
+* `others` — ほかに書いてよいテーブルと、その最後の版の名前
+* `start` — スクリプトの前に分かっていること
+* `target` — 途中の版の名前の頭に付ける名前
+* `cs` — スクリプトの文
+* `ns`、`ms`、`s` — 直したノード、文ごとの、式を計算するノードの名前、スクリプトの後に分かっていること -/
+theorem tables_together {others : List (String × String)} {start : Names} {target : String} {cs : List Command} {ns : List Node} {ms : List String} {s : Names}
+    (h : Script.tables others start target cs = .ok (ns, ms, s)) : Script.together cs ms = true := by
+  unfold Script.tables at h
+  simp only [bind, Except.bind, noScript, refuse] at h
+  repeat' split at h
+  all_goals first | (cases h; done) | skip
+  rename_i h1
+  cases h
+  simpa using h1
+
 /-- 題名: 行を変える文の後のテーブルは、文が作る行を、列の型で書き込んだものである
 
 変数:
@@ -543,7 +579,7 @@ theorem one_statement {M : String → Meaning} {T : Tables} {its : List (String 
     repeat' split at h
     all_goals first | (cases h; done) | skip
     all_goals
-      rename_i v h2 _ _
+      rename_i v h2 _ _ _
       cases h
       exact steps_names h2
   match ms, hl with

@@ -884,7 +884,8 @@ def refers (vs : List (String × List String)) (q : Rel) : List String := q.tabl
 def viewRefers (d : Delivered) : List (String × List String) :=
   d.nodes.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, refers vs q) :: vs | _ => vs) []
 
-/-- **The inputs that one statement refers to more than once**, a view counted as what it refers to. The version of a table at a fixed moment has one content anyway.
+/-- **The inputs that one statement refers to more than once**, a view counted as what it refers to. The version of a table at a fixed moment has one content anyway. Counted per query: the main query
+of an UPDATE or a MERGE holds the source and every condition and value of the statement, so each reference of the statement stands in it.
 
 意味: 1 つの文が 2 度以上参照する入力の名前。過去の決まった時点の版は除く。 -/
 def repeated (d : Delivered) : List String :=

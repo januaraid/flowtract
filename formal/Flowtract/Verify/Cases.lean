@@ -108,17 +108,29 @@ def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈
 名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。 -/
 def Program.InCase (P : Program) (p : Case) (db : Database) : Prop := P.Matches p db ∧ NamedBy (P.amongAt p) db
 
-/-- **The names of the refresh, by the branch of its table**: for a pipeline with one table that keeps its content, or with several of which the others
-do not change what is read. -/
+/-- **The names of the refresh.** Only the statements of `n` are compared, so it does not matter how many other tables keep their content.
+
+題名: 全件更新の文が、作成の文と同じ読み取りをするなら、テーブル名だけの名前が全件更新で指せる読み取りは、作成でも指せる
+
+変数:
+* `n` — 全件更新のできるノード。例: `mart.log`
+* `h` — `n` の全件更新と作成の文が、入力の同じ読み取りをすること。プロジェクトのモデルでは、計算で確かめられる
+* `p`、`db` — `n` を全件更新する場合と、入力のデータベース -/
 theorem Program.refresh_named {P : Program} (n : String)
-    (h : ∀ (there : Bool) db, NamedBy (P.amongAt fun _ => ⟨there, true⟩) db → NamedBy (P.amongAt fun _ => ⟨false, false⟩) db := by
-      intro there; cases there <;> exact fun _ h => h)
-    (one : ∀ p : Case, P.amongAt p = P.amongAt fun _ => p n := by intro p; rfl) :
+    (h : P.nodes.refreshReads (P.among.flatMap (·.2)) n [] = true := by decide +kernel) :
     ∀ (p : Case) db, (p n).refresh = true → NamedBy (P.amongAt p) db → NamedBy (P.amongAt fun m => if m = n then ⟨false, false⟩ else p m) db := by
   intro p db hp hd
-  rw [one] at hd ⊢
-  simp only [↓reduceIte]
-  exact h (p n).present db (hp ▸ hd)
+  suffices e : P.amongAt (fun m => if m = n then ⟨false, false⟩ else p m) = P.amongAt p by rw [e]; exact hd
+  unfold Program.amongAt
+  split
+  · rfl
+  · refine List.map_congr_left fun x hx => congrArg (x.1, ·) ?_
+    have : ∀ r ∈ x.2, (Closure.sources (P.nodes.final P.target) [] (P.nodes.closure fun m => if m = n then ⟨false, false⟩ else p m)).contains r =
+        (Closure.sources (P.nodes.final P.target) [] (P.nodes.closure p)).contains r := fun r hr => by
+      rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]
+      exact (Stages.refresh_sources hp (by simp only [↓reduceIte]) (fun m hm => by simp only [hm, ↓reduceIte]) P.nodes h r (List.mem_flatMap.2 ⟨x, hx, hr⟩)).symm
+    unfold readingsIn
+    rw [List.filter_congr this]
 
 /-! ## The goals -/
 
