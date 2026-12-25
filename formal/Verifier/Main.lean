@@ -162,7 +162,7 @@ judgement:
   `cause`. Some ends also have the member `path`: the path the end is about, as the caller
   would write it (`endDocument`);
 * `verify --save-result <dir>` writes, beside the report, the result as the document
-  `flowtract-saved-result/5` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
+  `flowtract-saved-result/6` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
   the run has a report — also when the verification is not established —, under a name of
   its own per target (`Saved.fileName`), with the list of source files the shell copied
   (`sources` of the project). A run without a report saves nothing and says so. Saving does
@@ -671,10 +671,13 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
         work := refs n ++ work
   -- what the extraction of the run does not hold is read here (`v.all` of a mutual type, for example)
   let held : NameSet := x.decls.foldl (fun s d => s.insert d.entry.name.toName) {}
-  let missing := seen.filter fun n => !held.contains n && (Digest.closureDigest x [n]).isNone
-  let more ← if missing.isEmpty then pure x else Digest.extraction l.env l.own {} missing
-  let digestOf (n : Name) : Option Digest :=
-    (Digest.closureDigest x [n]).orElse fun _ => Digest.closureDigest more [n]
+  let tables := Digest.Tables.of x
+  let missing := seen.filter fun n => !held.contains n && (tables.digest [n.toString]).isNone
+  let more ← if missing.isEmpty then pure tables else Digest.Tables.of <$> Digest.extraction l.env l.own {} missing
+  -- each identity once: a constant is asked for by everything that refers to it
+  let read (n : Name) : Option Digest := (tables.digest [n.toString]).orElse fun _ => more.digest [n.toString]
+  let ids : NameMap (Option Digest) := seen.foldl (fun m n => m.insert n (read n)) {}
+  let digestOf (n : Name) : Option Digest := (ids.find? n).getD (read n)
   let mut names : List (Digest × Name) := []
   let mut gaps : List (Name × List Name) := []
   let mut sources : Std.HashMap Name (Option String) := {}
@@ -1186,7 +1189,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
           (← loadingSaid e) ++ loadingAdvice)
     -- the certificates of the model term and of the reading, then the facts about the theorems
     let checked ← try
-        pure (Except.ok (← Facts.facts l base r.extraction terms (schemasConst, declared) systemsConst systems s
+        pure (Except.ok (← Facts.facts l base r.tables terms (schemasConst, declared) systemsConst systems s
           (if p.proofs then some (cfg.evidence.toName, stated) else none) evidence))
       catch e => pure (Except.error (toString e))
     let (certificates, facts) ← match checked with
