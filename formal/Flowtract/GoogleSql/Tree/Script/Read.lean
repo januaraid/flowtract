@@ -10,8 +10,9 @@ import Flowtract.GoogleSql.Tree.Script.Nodes
 
 1. **A variable is a table.** The analyzer is told the variables as constants without a value (`Scope.extend`) and answers a
    `ResolvedConstant` where one is read. This is replaced by a scalar subquery over the variable's table, which has one row and one
-   column. In the condition of a MERGE and of an UPDATE with FROM, where a subquery has no conversion, the variable's table is
-   joined to the source instead; it has exactly one row, so that the rows of the source stay what they are.
+   column. An expression that reads two variables, or a variable beside a subquery, and the conditions of joins and of a MERGE have no
+   conversion with such subqueries. There the variable's table is joined to the rows that the expression is computed for
+   (`Scope.joinReads`, `Scope.ownRow`, `stmtFields`); it has exactly one row, so that those rows stay what they are.
 2. **The answer is read by rules** (`rawRule`), as that of a query: every field is read or refused, and what was read can be written
    back (`raw_written`). So nothing is dropped silently.
 3. **The raw statement becomes a `Command`** (`RawStmt.commands`): a new row gets one expression for every column of the table.
@@ -227,53 +228,190 @@ def tableRule : Rule Msg (Head × String × List Nat × String × Unit × Unit) 
 /-- The column of a variable's table. -/
 def ScopeVar.col (v : ScopeVar) (id : Nat) : Col := ⟨id, v.table, variableKey v.name, v.type⟩
 
+/-- The read of a variable's table. -/
+def ScopeVar.scan (v : ScopeVar) (id : Nat) : Msg :=
+  .mk "googlesql.AnyResolvedScanProto" [("resolved_table_scan_node", [.msg (tableRule.write (⟨[v.col id], false, false⟩, v.table, [0], "", (), ()))])]
+
 /-- 意味: 変数の値を読む式。変数のテーブルの、スカラーのサブクエリ。 -/
 def ScopeVar.subquery (v : ScopeVar) (id : Nat) : Msg :=
   .mk "googlesql.AnyResolvedExprProto" [("resolved_subquery_expr_node", [.msg (.mk "googlesql.ResolvedSubqueryExprProto"
     [("parent", [.msg (.mk "googlesql.ResolvedExprProto" [("type", [.msg (ty.write v.type)])])]), ("subquery_type", [.enum "SCALAR"]),
-     ("subquery", [.msg (.mk "googlesql.AnyResolvedScanProto"
-       [("resolved_table_scan_node", [.msg (tableRule.write (⟨[v.col id], false, false⟩, v.table, [0], "", (), ()))])])])])])]
+     ("subquery", [.msg (v.scan id)])])])]
 
 /-- A reference to the column of a variable that was joined. -/
 def ScopeVar.ref (v : ScopeVar) (id : Nat) : Msg :=
   .mk "googlesql.AnyResolvedExprProto" [("resolved_column_ref_node", [.msg (columnRef.write (v.col id, false))])]
 
-/-- 意味: 結合の条件を持つ文の、その条件の項目の名前。MERGE と、FROM のある UPDATE だけにある。 -/
-def joinField (stmt : Msg) : Option String :=
-  if stmt.type = "googlesql.ResolvedMergeStmtProto" then some "merge_expr"
-  else if stmt.type = "googlesql.ResolvedUpdateStmtProto" && (stmt.get? "from_scan").isSome then some "where_expr"
+mutual
+/-- 意味: `f` に当てはまるメッセージの数。`stop` のメッセージの中は数えない。 -/
+def tally (stop f : Msg → Bool) : Msg → Nat
+  | .mk t fs => if f (.mk t fs) then 1 + (if stop (.mk t fs) then 0 else tallyF stop f fs) else if stop (.mk t fs) then 0 else tallyF stop f fs
+def tallyF (stop f : Msg → Bool) : List (String × List Val) → Nat
+  | [] => 0
+  | (_, vs) :: rest => tallyV stop f vs + tallyF stop f rest
+def tallyV (stop f : Msg → Bool) : List Val → Nat
+  | [] => 0
+  | .msg m :: vs => tally stop f m + tallyV stop f vs
+  | _ :: vs => tallyV stop f vs
+end
+
+mutual
+/-- 意味: メッセージを、中のものから順に `f` で置き換える。数は、これから使う列の番号。 -/
+def rebuild (f : Nat → Msg → Msg × Nat) : Msg → Nat → Msg × Nat
+  | .mk t fs, n =>
+    let x := rebuildF f fs n
+    f x.2 (.mk t x.1)
+def rebuildF (f : Nat → Msg → Msg × Nat) : List (String × List Val) → Nat → List (String × List Val) × Nat
+  | [], n => ([], n)
+  | (g, vs) :: rest, n =>
+    let x := rebuildV f vs n
+    let y := rebuildF f rest x.2
+    ((g, x.1) :: y.1, y.2)
+def rebuildV (f : Nat → Msg → Msg × Nat) : List Val → Nat → List Val × Nat
+  | [], n => ([], n)
+  | .msg m :: vs, n =>
+    let x := rebuild f m n
+    let y := rebuildV f vs x.2
+    (.msg x.1 :: y.1, y.2)
+  | v :: vs, n =>
+    let y := rebuildV f vs n
+    (v :: y.1, y.2)
+end
+
+/-- A scan inside an expression: the rows of a subquery, which has its own reads of variables. -/
+def isScan (m : Msg) : Bool := m.type == "googlesql.AnyResolvedScanProto"
+
+/-- The variables that the values read, without those that a subquery in them reads. -/
+def Scope.readsOf (s : Scope) (vs : List Val) : List ScopeVar :=
+  s.vars.filter fun v => tallyV isScan (fun m => (s.constant? m).any (·.table == v.table)) vs != 0
+
+/-- 意味: 値の中の、並べては変換できないものの数。変数を読む所と、サブクエリを数える。 -/
+def Scope.load (s : Scope) (vs : List Val) : Nat :=
+  tallyV isScan (fun m => (s.constant? m).isSome || m.type == "googlesql.ResolvedSubqueryExprProto") vs
+
+/-- The columns of a scan, as the answer writes them. -/
+def columnsOf : Nat → Msg → List Val
+  | 0, _ => []
+  | fuel + 1, m =>
+    if m.type = "googlesql.ResolvedScanProto" then (m.get? "column_list").getD []
+    else match oneMsg m "parent", m with
+      | some p, _ => columnsOf fuel p
+      | none, .mk _ [(_, [.msg x])] => columnsOf fuel x
+      | none, _ => []
+
+/-- 意味: 走査に、変数のテーブルを結合したもの。変数のテーブルはちょうど 1 行を持つので、走査の行は変わらず、変数の列が増えるだけである。 -/
+def withVariables (scan : Msg) : List (ScopeVar × Nat) → Msg
+  | [] => scan
+  | (v, id) :: rest =>
+    withVariables (.mk "googlesql.AnyResolvedScanProto" [("resolved_join_scan_node", [.msg (.mk "googlesql.ResolvedJoinScanProto"
+      [("parent", [.msg (.mk "googlesql.ResolvedScanProto" [("column_list", columnsOf 8 scan ++ [.msg (colRule.write (v.col id))])])]),
+       ("join_type", [.enum "INNER"]), ("left_scan", [.msg scan]), ("right_scan", [.msg (v.scan id)])])])]) rest
+
+/-- 意味: 走査の、行ごとに計算する式の項目と、変数のテーブルを結合する入力の項目。結合の条件では、左に結合する。左の行は減らず、増えないので、
+どの種類の結合でも、条件を満たす組は変わらない。 -/
+def rowFields (scan : String) : Option (List String × String) :=
+  if scan = "googlesql.ResolvedFilterScanProto" then some (["filter_expr"], "input_scan")
+  else if scan = "googlesql.ResolvedProjectScanProto" then some (["expr_list"], "input_scan")
+  else if scan = "googlesql.ResolvedAggregateScanBaseProto" then some (["group_by_list", "aggregate_list"], "input_scan")
+  else if scan = "googlesql.ResolvedJoinScanProto" then some (["join_expr"], "left_scan")
   else none
 
-/-- 意味: 文の、変数を読む式を、変数のテーブルを読む式に置き換える。ソースに結合する変数のテーブルとその列も返す。 -/
+/-- 意味: `fields` の式で変数を読む所を、結合した変数の列を読む式に置き換えたもの。読む変数と、その列の番号も返す。 -/
+def Scope.refsIn (s : Scope) (fields : String × List Val → Bool) (n : Nat) (fs : List (String × List Val)) : List (String × List Val) × List (ScopeVar × Nat) :=
+  let vars := (s.readsOf ((fs.filter fields).flatMap (·.2))).zipIdx n
+  let ref : Nat → Msg → Option Msg := fun _ m => (s.constant? m).bind fun v => (vars.find? (·.1.table == v.table)).map fun x => x.1.ref x.2
+  (fs.map fun x => if fields x then (x.1, (swapV isScan ref x.2 0).1) else x, vars)
+
+/-- 意味: 走査の 1 つの式の組が、変数を 2 つ以上読むか、変数とサブクエリを並べて使うとき、変数のテーブルを入力に結合する。結合の条件では、1 つでも
+結合する。 -/
+def Scope.joinReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
+  match m, rowFields m.type with
+  | .mk t fs, some (exprs, input) =>
+    let r := s.refsIn (fun x => exprs.contains x.1) n fs
+    let many := t == "googlesql.ResolvedJoinScanProto" || 2 ≤ s.load ((fs.filter fun x => exprs.contains x.1).flatMap (·.2))
+    match r.2, oneMsg m input with
+    | _ :: _, some scan =>
+      if many then (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (withVariables scan r.2)]) else x), n + r.2.length) else (m, n)
+    | _, _ => (m, n)
+  | _, none => (m, n)
+
+/-- The type of an expression, as the answer writes it. -/
+def typeOf : Nat → Msg → Option Msg
+  | 0, _ => none
+  | fuel + 1, m =>
+    if m.type = "googlesql.ResolvedExprProto" then oneMsg m "type"
+    else match oneMsg m "parent", m with
+      | some p, _ => typeOf fuel p
+      | none, .mk _ [(_, [.msg x])] => typeOf fuel x
+      | none, _ => none
+
+/-- 意味: 変数を 2 つ以上読むか、変数とサブクエリを並べて使う式を、`(SELECT 式)` にする。式の値は変わらない。中の走査には、`Scope.joinReads` で
+変数のテーブルを結合できる。 -/
+def Scope.ownRow (s : Scope) (n : Nat) (e : Msg) : Option Msg := do
+  if e.type ≠ "googlesql.AnyResolvedExprProto" || (s.readsOf [.msg e]).isEmpty || s.load [.msg e] < 2 then none
+  let type ← typeOf 8 e
+  let col : Msg := .mk "googlesql.ResolvedColumnProto" [("column_id", [.int n]), ("table_name", [.str "$query"]), ("name", [.str "value"]), ("type", [.msg type])]
+  let scan (arm t : String) (cols : List Val) (fs : List (String × List Val)) : Msg :=
+    .mk "googlesql.AnyResolvedScanProto" [(arm, [.msg (.mk t (("parent", [.msg (.mk "googlesql.ResolvedScanProto" (if cols.isEmpty then [] else [("column_list", cols)]))]) :: fs))])]
+  some (.mk "googlesql.AnyResolvedExprProto" [("resolved_subquery_expr_node", [.msg (.mk "googlesql.ResolvedSubqueryExprProto"
+    [("parent", [.msg (.mk "googlesql.ResolvedExprProto" [("type", [.msg type])])]), ("subquery_type", [.enum "SCALAR"]),
+     ("subquery", [.msg (scan "resolved_project_scan_node" "googlesql.ResolvedProjectScanProto" [.msg col]
+       [("expr_list", [.msg (.mk "googlesql.ResolvedComputedColumnProto" [("column", [.msg col]), ("expr", [.msg e])])]),
+        ("input_scan", [.msg (scan "resolved_single_row_scan_node" "googlesql.ResolvedSingleRowScanProto" [] [])])])])])])])
+
+/-- 意味: `SELECT 式, …` と ASSERT の、式ごとの `Scope.ownRow`。変数に入れる値は、入力が 1 行の問い合わせでなければならないので、結合でなく、式の中の
+サブクエリにする。 -/
+def Scope.ownRows (s : Scope) (n : Nat) (stmt : Msg) : Msg × Nat :=
+  if stmt.type = "googlesql.ResolvedAssertStmtProto" then swap isScan s.ownRow stmt n
+  else if stmt.type = "googlesql.ResolvedQueryStmtProto" then
+    match stmt with
+    | .mk t fs =>
+      let x := swapTop s.ownRow fs n
+      (.mk t x.1, x.2)
+  else (stmt, n)
+where
+  swapTop (f : Nat → Msg → Option Msg) (fs : List (String × List Val)) (n : Nat) : List (String × List Val) × Nat :=
+    match fs.lookup "query" with
+    | some [.msg (.mk a [("resolved_project_scan_node", [.msg (.mk p ps)])])] =>
+      if (oneMsg (.mk p ps) "input_scan").any fun i => (oneMsg i "resolved_single_row_scan_node").isSome then
+        let x := swapV isScan f ((ps.lookup "expr_list").getD []) n
+        let ps' := ps.map fun g => if g.1 = "expr_list" then (g.1, x.1) else g
+        (fs.map fun g => if g.1 = "query" then (g.1, [.msg (.mk a [("resolved_project_scan_node", [.msg (.mk p ps')])])]) else g, x.2)
+      else (fs, n)
+    | _ => (fs, n)
+
+/-- 意味: 文が、テーブルの行ごと（MERGE では、組ごと）に計算する式。ここで変数を読むと、変数のテーブルをソースに結合する。MERGE の
+`NOT MATCHED BY SOURCE` の句は、ソースの行を持たないので、含まない。 -/
+def stmtFields (stmt : Msg) : String × List Val → Bool :=
+  if stmt.type = "googlesql.ResolvedMergeStmtProto" then fun x => x.1 == "merge_expr" || x.1 == "when_clause_list"
+  else if stmt.type = "googlesql.ResolvedUpdateStmtProto" then fun x => x.1 == "where_expr" || x.1 == "update_item_list"
+  else if stmt.type = "googlesql.ResolvedDeleteStmtProto" then fun x => x.1 == "where_expr"
+  else if stmt.type = "googlesql.ResolvedInsertStmtProto" then fun x => x.1 == "row_list"
+  else fun _ => false
+
+/-- A clause of a MERGE that has no row of the source. -/
+def noSource (m : Msg) : Bool := isScan m || (m.type == "googlesql.ResolvedMergeWhenProto" && m.get? "match_type" != some [.enum "NOT_MATCHED_BY_TARGET"] &&
+  m.get? "match_type" != some [.enum "MATCHED"])
+
+/-- **An answer without variables**, and the tables of variables that the statement's source is joined with.
+
+意味: 文の、変数を読む式を、変数のテーブルを読む式に置き換える。1 つだけ読む式では、スカラーのサブクエリにする。2 つ以上読む式では、
+変数のテーブルを、式が読む行に結合する。どちらも、変数のテーブルがちょうど 1 行を持つので、元の文と同じ値になる。文のソースに結合する変数のテーブルと
+その列も返す。 -/
 def Scope.withoutConstants (s : Scope) (stmt : Msg) : Msg × List (Col × String) :=
   if s.vars.isEmpty then (stmt, [])
   else
-    let first := lastColumn stmt + 1
-    let read : Nat → Msg → Option Msg := fun n m => (s.constant? m).map (·.subquery n)
-    match joinField stmt, stmt with
-    | some f, .mk t fs =>
-      -- every variable of the scope has its number, also one that the condition does not read
-      let numbered := s.vars.zipIdx first
-      let ref : Nat → Msg → Option Msg := fun _ m => (s.constant? m).bind fun v =>
-        (numbered.find? (·.1.table == v.table)).map fun x => x.1.ref x.2
-      let isSubquery (m : Msg) : Bool := m.type == "googlesql.ResolvedSubqueryExprProto"
-      let cond := (fs.filter (·.1 == f)).map fun x => (x.1, (swapV isSubquery ref x.2 first).1)
-      let joined := numbered.filter fun x => cond.any fun c => mentioned x.2 c.2
-      let fs' := fs.map fun x => if x.1 = f then (cond.lookup f).elim x fun vs => (f, vs) else x
-      ((swap (fun _ => false) read (.mk t fs') (first + s.vars.length)).1, joined.map fun x => (x.1.col x.2, x.1.table))
-    | none, _ => ((swap (fun _ => false) read stmt first).1, [])
-where
-  /-- The number of a column occurs. The numbers from `first` on are new, so that only a reference made here has one. -/
-  mentioned (id : Nat) (vs : List Val) : Bool := (columnsV vs).contains id
-  columns : Msg → List Nat
-    | .mk _ fs => columnsF fs
-  columnsF : List (String × List Val) → List Nat
-    | [] => []
-    | (f, vs) :: rest => (if f = "column_id" then vs.filterMap (fun | .int i => some i.toNat | _ => none) else columnsV vs) ++ columnsF rest
-  columnsV : List Val → List Nat
-    | [] => []
-    | .msg m :: vs => columns m ++ columnsV vs
-    | _ :: vs => columnsV vs
+    let own := s.ownRows (lastColumn stmt + 1) stmt
+    let x := rebuild s.joinReads own.1 own.2
+    match x.1 with
+    | .mk t fs =>
+      let fields := stmtFields x.1
+      let joins := t == "googlesql.ResolvedMergeStmtProto" || (x.1.get? "from_scan").isSome || 2 ≤ s.load ((fs.filter fields).flatMap (·.2))
+      let seen := if joins then s.vars.filter fun v => tallyF noSource (fun m => (s.constant? m).any (·.table == v.table)) (fs.filter fields) != 0 else []
+      let vars := seen.zipIdx x.2
+      let ref : Nat → Msg → Option Msg := fun _ m => (s.constant? m).bind fun v => (vars.find? (·.1.table == v.table)).map fun y => y.1.ref y.2
+      let fs' := fs.map fun y => if fields y then (y.1, (swapV noSource ref y.2 0).1) else y
+      ((swap (fun _ => false) (fun n m => (s.constant? m).map (·.subquery n)) (.mk t fs') (x.2 + vars.length)).1, vars.map fun y => (y.1.col y.2, y.1.table))
 
 /-! ## The rules -/
 
@@ -584,7 +722,8 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
 
 /-- **The commands of a statement**, and what the next one sees.
 
-意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースに結合する変数のテーブル。 -/
+意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースに結合する変数のテーブル。ソースの無い UPDATE と DELETE では、変数の行だけをソースに
+持つ MERGE にする。ソースはちょうど 1 行なので、条件を満たす行だけが、1 回ずつ変わる。 -/
 def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V (List Command × Scope)
   | .query q => .ok ([.query q], s)
   | .insert t mode cols src out rows _ => do
@@ -596,17 +735,19 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
       .ok ([.dml t (.insert [(q, row)])], s)
     | none, _ :: _ => do
       let rows ← mapV (Scope.rowOf t made cols) rows
-      .ok ([.dml t (.insert (rows.map fun r => (.singleRow ⟨[], false, false⟩, r)))], s)
+      .ok ([.dml t (.insert (rows.map fun r => (joinVariables (.singleRow ⟨[], false, false⟩) joined, r)))], s)
     | _, _ => refuse (.inconsistent "ResolvedInsertStmtProto" "neither rows nor a query, or both")
   | .update t _ cond items source => do
     let (t, _) ← s.targetOf t
     let sets ← setsOf t items
-    match source with
+    let single : Option Scan := if joined.isEmpty then none else some (.singleRow ⟨[], false, false⟩)
+    match source.or single with
     | none => .ok ([.dml t (.update cond (t.cols.map fun c => (sets.find? (·.1 == c)).map (·.2)))], s)
     | some q => .ok ([.dml t (.merge (joinVariables q joined) cond [⟨.both, trueExpr, some (newRow t sets fun c => .col c false)⟩])], s)
   | .delete t _ cond => do
     let (t, _) ← s.targetOf t
-    .ok ([.dml t (.delete cond)], s)
+    if joined.isEmpty then .ok ([.dml t (.delete cond)], s)
+    else .ok ([.dml t (.merge (joinVariables (.singleRow ⟨[], false, false⟩) joined) cond [⟨.both, trueExpr, none⟩])], s)
   | .merge t _ source on clauses => do
     let (t, made) ← s.targetOf t
     let cs ← mapV (Scope.clauseOf t made) clauses
@@ -624,33 +765,38 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
 
 /-! ## Variables -/
 
-/-- One row for every input: no FROM, or an aggregation without GROUP BY. -/
-def Scan.oneRow : Scan → Bool
+/-- One row for every input: no FROM, an aggregation without GROUP BY, or one of these joined with tables of variables. -/
+def Scope.oneRow (s : Scope) : Scan → Bool
   | .singleRow _ => true
   | .aggregate _ _ keys _ => keys.isEmpty
-  | .project _ _ i => i.oneRow
+  | .project _ _ i => s.oneRow i
+  | .join _ "INNER" l (.table _ n _ _) none _ => s.vars.any (·.table == n) && s.oneRow l
   | _ => false
+
+/-- 意味: 式を 1 つずつ、別の射影で計算する走査。1 つの行の計算に、サブクエリを 2 つ並べないためのもの。 -/
+def layered (i : Scan) (cs : List (Col × Expr)) : Scan :=
+  (cs.foldl (fun (x : List Col × Scan) c => (x.1 ++ [c.1], .project ⟨x.1 ++ [c.1], false, false⟩ [c] x.2)) ([], i)).2
 
 /-- **The fields of a STRUCT that is not NULL by its form.**
 
 意味: 値が NULL でないと形から分かる STRUCT の、フィールドごとの式。いつも 1 行を渡すサブクエリの STRUCT では、フィールドごとに 1 つの
 サブクエリになる。サブクエリの値が 1 つに決まらないとき、フィールドごとに別に決まる結果も許すので、許される結果は減らない。 -/
-def structFields : Expr → Option (List Expr)
+def Scope.structFields (s : Scope) : Expr → Option (List Expr)
   | .makeStruct _ as => some as
   | .lit (.struct fs) (.struct ls) _ _ => if fs.length = ls.length then some (List.zipWith (fun f l => .lit f.2 l false 0) fs ls) else none
   | .subquery _ "SCALAR" [] none (.project h [(c, .makeStruct _ as)] i) =>
-    if h.all = [c] ∧ i.oneRow then some (as.map fun a =>
+    if h.all = [c] ∧ s.oneRow i then some (as.map fun a =>
       let d : Col := ⟨c.id, "$query", "field", a.type⟩
       .subquery a.type "SCALAR" [] none (.project ⟨[d], false, false⟩ [(d, a)] i))
     else none
   | _ => none
 
 /-- 意味: `SELECT (e)` を、STRUCT の `e` のフィールドを 1 列ずつ出力する問い合わせに直す。 -/
-def fieldsQuery (q : Stmt) : V Stmt :=
+def Scope.fieldsQuery (s : Scope) (q : Stmt) : V Stmt :=
   match q.output, q.scan with
   | [(_, c)], .project _ [(c', e)] i =>
     if c ≠ c' then refuse (.inconsistent "ResolvedProjectScanProto" "the output is not the computed column")
-    else match structFields e with
+    else match s.structFields e with
       | some as =>
         let cols := as.zipIdx.map fun (a, k) => (⟨c.id + 1 + k, "$query", "field", a.type⟩ : Col)
         .ok ⟨cols.map fun x => (x.name, x), .project ⟨cols, false, false⟩ (cols.zip as) i⟩
@@ -661,7 +807,10 @@ def fieldsQuery (q : Stmt) : V Stmt :=
 def namedQuery (names : List String) (q : Stmt) : Stmt :=
   let next := ((q.scan.head.all ++ q.output.map (·.2)).map (·.id)).foldl max 0 + 1
   let cols := (names.zip q.output).zipIdx.map fun ((n, o), k) => (⟨next + k, "$query", variableKey n, o.2.type⟩ : Col)
-  ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, false⟩ (cols.zip (q.output.map fun o => .col o.2 false)) q.scan⟩
+  let scan := match q.scan with
+    | .project h cs (.singleRow g) => if h.all = cs.map (·.1) then layered (.singleRow g) cs else .project h cs (.singleRow g)
+    | x => x
+  ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, false⟩ (cols.zip (q.output.map fun o => .col o.2 false)) scan⟩
 
 /-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型が変数の型と同じであることを確かめる。 -/
 def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) : V (List Command × Scope) := do
@@ -705,7 +854,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
   | .statement _ => do let (r, joined) ← it.raw env s m; r.commands s joined
   | .declare names true => do s.setOf true names (← (← it.raw env s m).1.asQuery)
   | .set name => do s.setOf false [name] (← (← it.raw env s m).1.asQuery)
-  | .fields names => do s.setOf false names (← fieldsQuery (← (← it.raw env s m).1.asQuery))
+  | .fields names => do s.setOf false names (← s.fieldsQuery (← (← it.raw env s m).1.asQuery))
 
 /-! ## Nothing is lost -/
 
