@@ -141,13 +141,13 @@ def NameFault.text : NameFault → String
 
 /-! ## Examples -/
 
-example : declaredFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a"] = some (.plain "a" ["a@x", "a@y"]) ∧
-    declaredFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a", "a@x", "a@y"] = none ∧ declaredFault? [⟨"a", ["a"], []⟩] ["a@x"] = some (.gone "a@x" "a" ["a"]) ∧
-    declaredFault? [⟨"a", ["a"], []⟩, ⟨"a@past:5", ["a@past:5"], []⟩] ["a@past:5"] = none := by decide +kernel
+example : declaredFault? [⟨"a", ["a@x", "a@y"], [], []⟩] ["a"] = some (.plain "a" ["a@x", "a@y"]) ∧
+    declaredFault? [⟨"a", ["a@x", "a@y"], [], []⟩] ["a", "a@x", "a@y"] = none ∧ declaredFault? [⟨"a", ["a"], [], []⟩] ["a@x"] = some (.gone "a@x" "a" ["a"]) ∧
+    declaredFault? [⟨"a", ["a"], [], []⟩, ⟨"a@past:5", ["a@past:5"], [], []⟩] ["a@past:5"] = none := by decide +kernel
 
-example : lookedFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a", "a@x", "a@y"] ["m"] "o" "a@z" = some (.gone "a@z" "a" ["a@x", "a@y"]) ∧
-    lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m"] "o" "m" = some (.made "m" ["a"]) ∧ lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m"] "o" "b" = some (.nowhere "b" ["a"]) ∧
-    lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m", "o"] "o" "o" = some (.final "o") := by
+example : lookedFault? [⟨"a", ["a@x", "a@y"], [], []⟩] ["a", "a@x", "a@y"] ["m"] "o" "a@z" = some (.gone "a@z" "a" ["a@x", "a@y"]) ∧
+    lookedFault? [⟨"a", ["a"], [], []⟩] ["a"] ["m"] "o" "m" = some (.made "m" ["a"]) ∧ lookedFault? [⟨"a", ["a"], [], []⟩] ["a"] ["m"] "o" "b" = some (.nowhere "b" ["a"]) ∧
+    lookedFault? [⟨"a", ["a"], [], []⟩] ["a"] ["m", "o"] "o" "o" = some (.final "o") := by
   decide +kernel
 
 end Flowtract.Verify

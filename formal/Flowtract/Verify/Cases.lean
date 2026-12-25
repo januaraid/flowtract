@@ -1,5 +1,6 @@
 import Flowtract.Verify
 import Flowtract.GoogleSql.Core.Paths
+import Flowtract.GoogleSql.Core.ViewReads
 
 /-!
 # Flowtract.Verify.Cases — a pipeline with tables that keep their content between the runs
@@ -69,7 +70,7 @@ its rows do not matter to the run, and the plain name stands for any of the read
 def Program.amongAt (P : Program) (p : Case) : List (String × List String) :=
   match P.nodes.states with
   | [] => P.among
-  | _ :: _ => P.among.map fun x => (x.1, readingsIn (Closure.reads (P.nodes.final P.target) [] (P.nodes.closure p)) x.2)
+  | _ :: _ => P.among.map fun x => (x.1, readingsIn (Closure.sources (P.nodes.final P.target) [] (P.nodes.closure p)) x.2)
 
 theorem Program.mem_amongAt {P : Program} {p : Case} {y : String × List String} (h : y ∈ P.amongAt p) :
     ∃ x ∈ P.among, x.1 = y.1 ∧ (∀ r ∈ y.2, r ∈ x.2) ∧ (x.2 ≠ [] → y.2 ≠ []) := by
@@ -106,6 +107,18 @@ def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈
 /-- 意味: 入力のデータベースが、場合 `p` のものであること。実行の前の状態を持つテーブルの有無が `p` のとおりで、複数の文が読む入力の、テーブル名だけの
 名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。 -/
 def Program.InCase (P : Program) (p : Case) (db : Database) : Prop := P.Matches p db ∧ NamedBy (P.amongAt p) db
+
+/-- **The names of the refresh, by the branch of its table**: for a pipeline with one table that keeps its content, or with several of which the others
+do not change what is read. -/
+theorem Program.refresh_named {P : Program} (n : String)
+    (h : ∀ (there : Bool) db, NamedBy (P.amongAt fun _ => ⟨there, true⟩) db → NamedBy (P.amongAt fun _ => ⟨false, false⟩) db := by
+      intro there; cases there <;> exact fun _ h => h)
+    (one : ∀ p : Case, P.amongAt p = P.amongAt fun _ => p n := by intro p; rfl) :
+    ∀ (p : Case) db, (p n).refresh = true → NamedBy (P.amongAt p) db → NamedBy (P.amongAt fun m => if m = n then ⟨false, false⟩ else p m) db := by
+  intro p db hp hd
+  rw [one] at hd ⊢
+  simp only [↓reduceIte]
+  exact h (p n).present db (hp ▸ hd)
 
 /-! ## The goals -/
 
