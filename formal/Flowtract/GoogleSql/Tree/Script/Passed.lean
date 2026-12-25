@@ -9,7 +9,8 @@ and per option, from the public documentation of BigQuery (`settings`, `grantRea
 
 That a statement that is passed over succeeds is no part of normal execution. If one fails, BigQuery runs no later statement of the
 script, and the run is no successful run: `Script.Passing.done_exact` says that the successful runs are exactly those of the script
-without these statements, and `Script.Passing.failed_prefix` what a failed run leaves behind.
+without these statements, and `Script.Passing.failed_prefix` what a failed run leaves behind outside a transaction. BigQuery rolls a
+transaction back when a statement in it fails, which these definitions do not describe: they have no transactions.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -69,24 +70,31 @@ def revokeReason : String := "rights that are taken away: a later statement, or 
 
 /-- 意味: 読み飛ばした文についての前提の文の終わり。 -/
 def passedEnding : String :=
-  ", not rows or columns. Confirm outside that the statement succeeds: the object exists and the permission is given."
+  ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, and the object exists unless the statement says IF EXISTS."
 
 /-- 意味: 読み飛ばした文 `what`（対象は `name`）についての前提の文。`effect` は、その文が変えるもの。 -/
 def passedNote (what name effect : String) : String := what ++ " on " ++ name ++ " " ++ effect ++ passedEnding
 
-/-- 意味: 文についての前提の文 `t` が、読み飛ばした文についてのものであること。 -/
-def isPassed (t : String) : Bool := passedEnding.toList.isSuffixOf t.toList
+/-- Said once for every node with a part of a script that is not read. -/
+def skippedNote : String :=
+  "A part of a script that runs only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) was not read: it changes nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."
+
+/-- 意味: 文についての前提の文 `t` が、読み飛ばした文か、読まなかった部分についてのものであること。 -/
+def isPassed (t : String) : Bool := passedEnding.toList.isSuffixOf t.toList || t == skippedNote
 
 theorem passedNote_isPassed (what name effect : String) : isPassed (passedNote what name effect) = true := by
-  simp only [isPassed, passedNote, String.toList_append, List.isSuffixOf_iff_suffix]
-  exact ⟨_, rfl⟩
+  simp only [isPassed, passedNote, String.toList_append, Bool.or_eq_true, List.isSuffixOf_iff_suffix]
+  exact .inl ⟨_, rfl⟩
+
+theorem skippedNote_isPassed : isPassed skippedNote = true := by simp only [isPassed, beq_self_eq_true, Bool.or_true]
 
 /-! ## What a failure of such a statement means -/
 
 /-- **A script with the places of the statements that are passed over** (`none`). Such a statement changes nothing the model has, or it
 fails for a reason outside the model and ends the script.
 
-意味: 読み飛ばした文の場所（「なし」）も持つスクリプトの結果。読み飛ばした文は、何も変えずに終わるか、モデルの外の理由で失敗してスクリプトを終わらせる。 -/
+意味: 読み飛ばした文の場所（「なし」）も持つスクリプトの結果。読み飛ばした文は、何も変えずに終わるか、モデルの外の理由で失敗してスクリプトを終わらせる。
+トランザクションは表さない。トランザクションの中で失敗すると、BigQuery は、その中の変更を取り消す。 -/
 inductive Script.Passing (E : String → Option Bool) (S : Meaning → Tables) : State → List (Option (Meaning × Command)) → State × Option Err → Prop
   | done {st} : Script.Passing E S st [] (st, none)
   | next {st M c st' cs res} : Step.Ev M E (S M) st c (.ok st') → Script.Passing E S st' cs res → Script.Passing E S st (some (M, c) :: cs) res
@@ -125,9 +133,11 @@ theorem Script.Passing.done_exact {E : String → Option Bool} {S : Meaning → 
         cases h with
         | next h1 h2 => exact .next h1 (ih h2)
 
-/-- **A script that fails has done what its statements before the failure do**, and nothing after it.
+/-- **A script that fails has done what its statements before the failure do**, and nothing after it: the statement at the split is
+one that is passed over, or it fails with this error in the state that is left. This is about scripts without transactions: a failure
+inside BEGIN TRANSACTION … COMMIT TRANSACTION takes back what the transaction did.
 
-題名: 失敗したスクリプトは、失敗した文より前の文がしたことだけを残し、それより後の文は実行しない
+題名: トランザクションの外で失敗したスクリプトは、失敗した文より前の文がしたことだけを残し、それより後の文は実行しない
 
 変数:
 * `E` — スクリプトの前に、どのテーブルが在るか
@@ -138,17 +148,18 @@ theorem Script.Passing.done_exact {E : String → Option Bool} {S : Meaning → 
 * `e` — エラー -/
 theorem Script.Passing.failed_prefix {E : String → Option Bool} {S : Meaning → Tables} {st st' : State} {cs : List (Option (Meaning × Command))} {e : Err}
     (h : Script.Passing E S st cs (st', some e)) :
-    ∃ before failed after, cs = before ++ failed :: after ∧ Script.Ev E S st (before.filterMap id) (st', none) := by
+    ∃ before failed after, cs = before ++ failed :: after ∧ Script.Ev E S st (before.filterMap id) (st', none) ∧
+      (failed = none ∨ ∃ M c, failed = some (M, c) ∧ Step.Ev M E (S M) st' c (.error e)) := by
   generalize hr : (st', some e) = res at h
   induction h with
   | done => cases hr
   | next h1 _ ih =>
-    obtain ⟨a, f, b, h2, h3⟩ := ih hr
-    exact ⟨some _ :: a, f, b, by rw [h2]; rfl, .next h1 h3⟩
-  | stop _ => cases hr; exact ⟨[], _, _, rfl, .done⟩
+    obtain ⟨a, f, b, h2, h3, h4⟩ := ih hr
+    exact ⟨some _ :: a, f, b, by rw [h2]; rfl, .next h1 h3, h4⟩
+  | stop h1 => cases hr; exact ⟨[], _, _, rfl, .done, .inr ⟨_, _, rfl, h1⟩⟩
   | passed _ ih =>
     obtain ⟨a, f, b, h2, h3⟩ := ih hr
     exact ⟨none :: a, f, b, by rw [h2]; rfl, h3⟩
-  | refused => cases hr; exact ⟨[], _, _, rfl, .done⟩
+  | refused => cases hr; exact ⟨[], _, _, rfl, .done, .inl rfl⟩
 
 end Flowtract.GoogleSql.Tree

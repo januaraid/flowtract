@@ -990,10 +990,15 @@ where
 def demandsFilter (os : List RawOption) : Bool :=
   os.any fun (_, n, v, _) => n == "require_partition_filter" && (hoursFromNow.literal? v.msg >>= (·.get? "bool_value")) != some [.bool false]
 
-/-- 意味: 新しいテーブルの設定を断る理由。 -/
+/-- Whether a value is written as a constant. -/
+def Kept.isConstant (k : Kept) : Bool := (oneMsg k.msg "resolved_literal_node").isSome
+
+/-- 意味: 新しいテーブルの設定を断る理由。式で書いた値は、計算が失敗しうるので断る（期限の `hoursFromNow` を除く）。 -/
 def optionReasons (isTarget : Bool) (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
-    if harmlessOptions.contains n || (!isTarget && n == "expiration_timestamp" && hoursFromNow v.msg) then none
+    if !isTarget && n == "expiration_timestamp" && hoursFromNow v.msg then none
+    else if harmlessOptions.contains n then
+      if v.isConstant then none else some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
     else some (.value "ResolvedOptionProto" "name" n (acceptedInstead harmlessOptions n))
 
 /-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの）。 -/
@@ -1005,6 +1010,11 @@ def expiryNotes (c : RawTable) : List String :=
         | _ => "some"
       some ("The table " ++ pathName c.1.1.2.1 ++ " is created with an expiry of " ++ hours ++
         " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table with all its rows.")
+
+/-- 意味: 新しいテーブルかその列に、説明や札（`describingOptions`）が付いているとき、それについて外部で確認する前提の文。 -/
+def describedNotes (c : RawTable) : List String :=
+  if ((c.1.2.1 ++ c.1.2.2.1.flatMap fun d => (d.2.2.1.map (·.2.1)).getD []).any fun o => describingOptions.contains o.2.1) then
+    [passedNote "The part of CREATE TABLE with descriptions and labels" (pathName c.1.1.2.1) "changes what is written about it"] else []
 
 /-- 意味: 新しいテーブルの列の制限。 -/
 def columnLimit (c : RawColumn) : V Limit :=
@@ -1024,9 +1034,6 @@ def Limit.initial (l : Limit) (d : Default) : Default :=
   | none, d => d
   | some _, .none => .none
   | some _, _ => .unknown "the column has a precision"
-
-/-- Whether a value is written as a constant. -/
-def Kept.isConstant (k : Kept) : Bool := (oneMsg k.msg "resolved_literal_node").isSome
 
 /-- 意味: ALTER の設定と、新しいテーブルの列の設定を断る理由。 -/
 def alterReasons (os : List RawOption) : List ReadRefusal :=
@@ -1177,7 +1184,7 @@ def Scope.passOver (s : Scope) (what name effect : String) (table quiet : Bool) 
 
 /-- **A statement that is passed over gives no command, and is noted.**
 
-題名: 読み飛ばした文は、実行する文を何も残さず、成功を外部で確認する文として必ず挙がる
+題名: 読み飛ばした文は、実行する文を何も残さず、その種類と対象と変えるものを述べる文が、外部で確認することに加わる
 
 変数:
 * `s` — その文までに分かっていること
@@ -1189,12 +1196,13 @@ def Scope.passOver (s : Scope) (what name effect : String) (table quiet : Bool) 
 * `cs` — 残る文
 * `s'` — その文の後に分かっていること -/
 theorem passOver_noted {s s' : Scope} {what name effect : String} {table quiet : Bool} {cs : List Command}
-    (h : s.passOver what name effect table quiet = .ok (cs, s')) : cs = [] ∧ ∃ t ∈ s'.notes, isPassed t = true := by
+    (h : s.passOver what name effect table quiet = .ok (cs, s')) :
+    cs = [] ∧ s'.notes = s.notes ++ [passedNote what name effect] := by
   unfold Scope.passOver at h
   split at h
   · cases h
   · cases h
-    exact ⟨rfl, _, List.mem_append_right _ List.mem_cons_self, passedNote_isPassed what name effect⟩
+    exact ⟨rfl, rfl⟩
 
 /-! ## ALTER TABLE on columns -/
 
@@ -1319,6 +1327,9 @@ def alterNote (name : String) (cast : Bool) : String :=
   "ALTER TABLE on " ++ name ++ ": confirm outside that the statement succeeds. The permission is given, and no column that it drops, renames or converts is a partitioning, clustering or key column or is protected by a policy." ++
     (if cast then " A converted column has the values that CAST gives." else "")
 
+/-- 意味: 列の名前も型も値も変えない ALTER が変えるもの。 -/
+def alterEffect : String := "changes no more than which values its columns accept and get by default"
+
 /-- 意味: 操作が、列の名前を変えるものであること。 -/
 def RawAction.isRename : RawAction → Bool
   | .rename .. => true
@@ -1333,7 +1344,7 @@ again, because it is not in `tables`.
 def Scope.alterOf (s : Scope) (name : String) (quiet : Bool) (actions : List RawAction) : V (List Command × Scope) :=
   match s.table? name with
   | none =>
-    if quiet && (name == s.target || (s.dropped ++ s.ended).contains name) then .ok ([], { s with notes := s.notes ++ [alterNote name false] })
+    if quiet && (name == s.target || (s.dropped ++ s.ended).contains name) then .ok ([], { s with notes := s.notes ++ [passedNote "ALTER TABLE" name alterEffect] })
     else notCovered "ALTER TABLE" ("changes the columns of " ++ name) "the table of the pipeline, when it exists, or a table made before in the script"
   | some t => do
     let renames := (actions.filter (·.isRename)).length
@@ -1346,7 +1357,7 @@ def Scope.alterOf (s : Scope) (name : String) (quiet : Bool) (actions : List Raw
       | .cast _ => true
       | _ => false
     let temp := name != s.target && (Analyzer.nameParts? name).isNone
-    .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with notes := s.notes ++ [alterNote name cast] ++ roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map (·.limit)) })
+    .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with notes := s.notes ++ [if same then passedNote "ALTER TABLE" name alterEffect else alterNote name cast] ++ roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map (·.limit)) })
 
 /-- 意味: 設定だけを変える操作なら、その設定。 -/
 def RawAction.only? : RawAction → Option (List RawOption)
@@ -1421,7 +1432,7 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
   | .truncate t => do
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
-  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with notes := x.2.notes ++ expiryNotes c })
+  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with notes := x.2.notes ++ expiryNotes c ++ describedNotes c })
   | .function f => s.functionOf f
   | .drop object quiet path _ =>
     if object ≠ "TABLE" then notCovered "DROP" object "TABLE"

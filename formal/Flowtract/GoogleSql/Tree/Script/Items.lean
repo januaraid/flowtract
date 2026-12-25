@@ -1671,8 +1671,4 @@ theorem transactions_closed {sql : String} : ∀ {cs : List Cut} {inside : Bool}
       · rw [List.filterMap_cons_none hb]
         exact transactions_closed h
 
-/-- Said once for every node with a part of a script that is not read. -/
-def skippedNote : String :=
-  "A part of a script that runs only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) was not read: it changes nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."
-
 end Flowtract.GoogleSql.Tree
