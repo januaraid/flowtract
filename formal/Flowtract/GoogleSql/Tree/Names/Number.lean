@@ -30,7 +30,7 @@ def numberOps : List ((String × List Int) × Op) :=
    (("GoogleSQL:floor", []), .fn (.lib (.number .floor))),
    (("GoogleSQL:is_nan", []), .fn (.lib (.number .isNan))),
    (("GoogleSQL:is_inf", []), .fn (.lib (.number .isInf))),
-   (("GoogleSQL:ieee_divide", []), .fn (.lib (.number .ieeeDivide))),
+   (("GoogleSQL:ieee_divide", []), .fn (.builtin (.number .ieeeDivide))),
    (("GoogleSQL:$bitwise_not", []), .fn (.lib (.number .bitNot))),
    (("GoogleSQL:$bitwise_and", []), .fn (.lib (.number .bitAnd))),
    (("GoogleSQL:$bitwise_or", []), .fn (.lib (.number .bitOr))),

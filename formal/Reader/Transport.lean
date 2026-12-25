@@ -221,7 +221,7 @@ def nodeJ (info : List NodeInfo) (n : RawNode) : Lean.Json :=
         | some cs => .arr (cs.map fun c =>
             Lean.Json.mkObj [("name", .str c.1), ("type", .str c.2)]).toArray
         | none => .null),
-      ("definitionDigest", .str (sha n.definition.canonical)) ]
+      ("definitionDigest", .str (sha n.identityText)) ]
 
 /-- One defect of the extraction, as JSON. -/
 def problemJ : AdapterError → Lean.Json

@@ -10,7 +10,7 @@ product of NUMERIC, the sign of a zero), the source of GoogleSQL (`public/numeri
 
 NUMERIC and BIGNUMERIC are integers times 10⁻⁹ and 10⁻³⁸, so their sums are exact, and products and quotients are rounded
 to the last digit, half away from zero. FLOAT64 is computed as IEEE 754 says. Functions whose last digit is not certain
-(`EXP`, `ROUND(x, n)` of FLOAT64) are in `Core.Builtin.Number`.
+(`EXP`, `ROUND(x, n)` of FLOAT64) are in `Core.Builtin.Number`, and so are those in which the sign of a zero argument decides (`IEEE_DIVIDE`, `ATAN2`).
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -132,7 +132,7 @@ inductive NumberFn where
   /-- `/`: INT64 arrives here as FLOAT64. -/
   | divide
   | div | mod | neg | abs | sign | ceil | floor
-  | isNan | isInf | ieeeDivide
+  | isNan | isInf
   | bitNot | bitAnd | bitOr | bitXor | shiftLeft | shiftRight | bitCount
   | rangeBucket
   deriving DecidableEq, Repr
@@ -155,7 +155,6 @@ def sig : NumberFn → List SqlType → Option SqlType
   | .neg | .abs | .sign => same (.float64 :: exactTypes) 1
   | .ceil | .floor => same pointTypes 1
   | .isNan | .isInf => fun ts => if ts = [.float64] then some .bool else none
-  | .ieeeDivide => same [.float64] 2
   | .bitNot => same [.int64, .bytes] 1
   | .bitAnd | .bitOr | .bitXor => same [.int64, .bytes] 2
   | .shiftLeft | .shiftRight => fun ts => if ts = [.int64, .int64] then some .int64 else if ts = [.bytes, .int64] then some .bytes else none
@@ -233,9 +232,6 @@ def on : NumberFn → List Datum → Except Err Value
   | .isInf => fun
     | [.float a] => .ok (some (.bool a.isInf))
     | _ => .error .typeMismatch
-  | .ieeeDivide => fun
-    | [.float a, .float b] => .ok (some (.float (a / b)))
-    | _ => .error .typeMismatch
   | .bitNot => fun
     | [.int a] => .ok (some (.int (~~~ bits64 a).toInt))
     | [.bytes a] => .ok (some (.bytes (a.map (~~~ ·))))
@@ -276,7 +272,7 @@ def on : NumberFn → List Datum → Except Err Value
 def app (f : NumberFn) (vs : List Value) : Except Err Value := strictN f.on vs
 
 def total : NumberFn → Bool
-  | .sign | .isNan | .isInf | .ieeeDivide | .bitNot => true
+  | .sign | .isNan | .isInf | .bitNot => true
   | _ => false
 
 def measures : NumberFn → Option SizeKind
@@ -286,14 +282,14 @@ def measures : NumberFn → Option SizeKind
 def text : NumberFn → String
   | .add => "+" | .sub => "-" | .mul => "*" | .divide => "/" | .div => "DIV" | .mod => "MOD" | .neg => "- (sign)"
   | .abs => "ABS" | .sign => "SIGN" | .ceil => "CEIL" | .floor => "FLOOR" | .isNan => "IS_NAN" | .isInf => "IS_INF"
-  | .ieeeDivide => "IEEE_DIVIDE" | .bitNot => "~" | .bitAnd => "&" | .bitOr => "|" | .bitXor => "^" | .shiftLeft => "<<"
+  | .bitNot => "~" | .bitAnd => "&" | .bitOr => "|" | .bitXor => "^" | .shiftLeft => "<<"
   | .shiftRight => ">>" | .bitCount => "BIT_COUNT" | .rangeBucket => "RANGE_BUCKET"
 
 /-- What Lean calls the function. -/
 def name : NumberFn → String
   | .add => "add" | .sub => "sub" | .mul => "mul" | .divide => "divide" | .div => "div" | .mod => "mod" | .neg => "neg"
   | .abs => "abs" | .sign => "sign" | .ceil => "ceil" | .floor => "floor" | .isNan => "isNan" | .isInf => "isInf"
-  | .ieeeDivide => "ieeeDivide" | .bitNot => "bitNot" | .bitAnd => "bitAnd" | .bitOr => "bitOr" | .bitXor => "bitXor"
+  | .bitNot => "bitNot" | .bitAnd => "bitAnd" | .bitOr => "bitOr" | .bitXor => "bitXor"
   | .shiftLeft => "shiftLeft" | .shiftRight => "shiftRight" | .bitCount => "bitCount" | .rangeBucket => "rangeBucket"
 
 /-! ## Types -/
@@ -482,7 +478,6 @@ def forms : NumberFn → List (List SqlType)
   | .neg | .abs | .sign => (SqlType.float64 :: exactTypes).map fun t => [t]
   | .ceil | .floor => pointTypes.map fun t => [t]
   | .isNan | .isInf => [[.float64]]
-  | .ieeeDivide => [[.float64, .float64]]
   | .bitNot => [[.int64], [.bytes]]
   | .bitAnd | .bitOr | .bitXor => [[.int64, .int64], [.bytes, .bytes]]
   | .shiftLeft | .shiftRight => [[.int64, .int64], [.bytes, .int64]]

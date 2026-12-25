@@ -185,7 +185,7 @@ def OnlyQuery (desk : String → Desk) (tables : List Schema.Table) (moved : Lis
 * `view` — ほかの文も実行する論理ビュー。文の並びに残るのは、ビューの問い合わせだけである（`OnlyQuery`）。
 * `script` — ほかの文も実行するテーブル。文の並びは、作成のときに送るジョブの文字列から来る。
 * `update` — 更新するテーブル。3 つの実行の種類のそれぞれの文の並びが、そのときに送るジョブの文字列から来る。全件更新は、宣言が許すときに限り
-  在る。`own` は、作成の後のテーブル。 -/
+  在る。`own` は、作成のスクリプトが残すテーブル。更新も全件更新も、その列の制限を変えない（`Script.Ends`）。 -/
 inductive Origin (snap : Bool) (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (sql : String) : GoogleSql.Tree.Stage → Prop
   | query {stmt q} : queryOnly n = true →
       Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name sql stmt →
@@ -194,11 +194,11 @@ inductive Origin (snap : Bool) (desk : String → Desk) (tables : List Schema.Ta
       Origin snap desk tables moved n sql (.single (!snap) stmt)
   | script {texts ns} : queryOnly n = false → n.kind ≠ .view → n.incremental = none → jobsOf n [] .create = .ok texts →
       (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk ns → Origin snap desk tables moved n sql (.script ns)
-  | update {inc creation c own columns texts u refresh} : n.incremental = some inc → jobsOf n [] .create = .ok creation →
-      (createScript n (startNames moved (tables.map (·.table))) creation).Gives desk c → jobsOf n columns .incremental = .ok texts →
+  | update {inc creation c s own columns texts u refresh} : n.incremental = some inc → jobsOf n [] .create = .ok creation →
+      (createScript n (startNames moved (tables.map (·.table))) creation).Ends desk c s → s.table? n.name = some own → jobsOf n columns .incremental = .ok texts →
       (updateScript n (startNames moved (tables.map (·.table))) own texts).Gives desk u → columns = own.cols.map (·.1) →
       (∀ r, refresh = some r → inc.fullRefresh = .allowed ∧ ∃ ts, jobsOf n columns .refresh = .ok ts ∧
-        (refreshScript n (startNames moved (tables.map (·.table))) creation ts).Gives desk r) →
+        (refreshScript n (startNames moved (tables.map (·.table))) own creation ts).Gives desk r) →
       (inc.fullRefresh = .allowed → refresh.isSome) → Origin snap desk tables moved n sql (.update c u refresh)
 
 /-- The tree says which node is a view. -/
@@ -263,7 +263,7 @@ theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
           simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hreads
           simpa using hreads t (List.mem_eraseDups.1 ht)
 
-theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns := by
+theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Ends desk ns s := by
   unfold Script.read at h
   obtain ⟨a, h1, h⟩ := bind_ok h
   split at h
@@ -272,9 +272,53 @@ theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w
     · cases h
     · rename_i hl
       split at h
-      · exact absurd h stopReasons_ne
-      · rename_i h2; cases h
-        exact ⟨_, _, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl⟩
+      · cases h
+      · rename_i hc
+        split at h
+        · cases h
+        · rename_i hk
+          split at h
+          · exact absurd h stopReasons_ne
+          · rename_i h2; cases h
+            exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk⟩
+
+theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns :=
+  ⟨s, Script.read_ends h⟩
+
+/-- 意味: 作成の後のテーブル `own` を渡して読んだスクリプトは、対象のテーブルを、同じ列に同じ制限がある形で残す。 -/
+theorem Script.Ends.limits {w : Script} {desk : String → Desk} {ns s own} (h : w.Ends desk ns s) (ho : w.own = some own) :
+    ∃ t, s.table? w.before.target = some t ∧ t.limited = own.limited := by
+  obtain ⟨cs, ms, -, -, -, -, hk⟩ := h
+  unfold Script.keepsLimits at hk
+  rw [ho] at hk
+  cases ht : s.table? w.before.target with
+  | none => rw [ht] at hk; simp at hk
+  | some t =>
+    rw [ht] at hk
+    exact ⟨t, rfl, by simpa using hk⟩
+
+/-- 意味: ツールが列を比べるスクリプトには、途中のテーブル `t` を作る文が在り、途中のテーブルか対象を作る文は、どれも、作成の後のテーブル `own` と
+同じ列を作る。 -/
+theorem Script.Ends.columns {w : Script} {desk : String → Desk} {ns s own t types} (h : w.Ends desk ns s) (ho : w.own = some own) (hs : w.staged = some (t, types)) :
+    ∃ cs, Jobs (desk w.path) 0 w.before w.texts cs s ∧ (∃ c ∈ cs, ∃ cols, c.makes? = some (t, cols)) ∧
+      ∀ c ∈ cs, ∀ m, c.makes? = some m → m.1 = t ∨ m.1 = w.before.target → GoogleSql.Tree.sameColumns types own.cols m.2 = true := by
+  obtain ⟨cs, ms, hj, -, -, hk, -⟩ := h
+  simp only [Script.keepsColumns, ho, hs, Bool.and_eq_true, List.any_eq_true, List.all_eq_true] at hk
+  obtain ⟨⟨c, hc, h1⟩, h2⟩ := hk
+  refine ⟨cs, hj, ⟨c, hc, ?_⟩, fun c hc m hm hn => ?_⟩
+  · cases hm : c.makes? with
+    | none => rw [hm] at h1; simp at h1
+    | some m =>
+      obtain ⟨a, b⟩ := m
+      rw [hm] at h1
+      have e : a = t := by simpa using h1
+      exact ⟨b, by rw [e]⟩
+  · have h3 := h2 c hc
+    rw [hm] at h3
+    have h4 : (!(m.1 == t || m.1 == w.before.target) || GoogleSql.Tree.sameColumns types own.cols m.2) = true := h3
+    have h5 : (m.1 == t || m.1 == w.before.target) = true := by simpa using hn
+    rw [h5] at h4
+    simpa using h4
 
 theorem scripted_done {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex d cols ex'}
     (h : scripted sha moved tables x source parts notes ex = .ok (.done d cols ex')) :
@@ -310,7 +354,7 @@ theorem updateStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mov
   · rename_i c s ex0
     split at h
     · cases h
-    · rename_i own _
+    · rename_i own ho
       obtain ⟨texts, h2, h⟩ := bind_ok h
       obtain ⟨refresh, h3, h⟩ := bind_ok h
       obtain ⟨read, h4, h⟩ := bind_ok h
@@ -333,7 +377,7 @@ theorem updateStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mov
             simp only [List.mapM_cons, List.mapM_nil, bind_ok_iff] at h4
             obtain ⟨_, h5, _, h6, h7⟩ := h4
             cases h6; cases h7
-            exact ⟨e1, e2, e3, .update hi hc (Script.read_gives h1) h2 (Script.read_gives h5) rfl nofun (fun h => absurd h ha), e5⟩
+            exact ⟨e1, e2, e3, .update hi hc (Script.read_ends h1) ho h2 (Script.read_gives h5) rfl nofun (fun h => absurd h ha), e5⟩
         · rename_i u _ ex1 r _ ex2 _
           obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
           rw [e4]
@@ -345,7 +389,7 @@ theorem updateStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mov
             simp only [List.mapM_cons, List.mapM_nil, bind_ok_iff] at h4
             obtain ⟨_, h5, _, ⟨_, h9, _, h10, h6⟩, h7⟩ := h4
             cases h10; cases h6; cases h7
-            refine ⟨e1, e2, e3, .update hi hc (Script.read_gives h1) h2 (Script.read_gives h5) rfl ?_ (fun _ => rfl), e5⟩
+            refine ⟨e1, e2, e3, .update hi hc (Script.read_ends h1) ho h2 (Script.read_gives h5) rfl ?_ (fun _ => rfl), e5⟩
             rintro _ ⟨⟩
             exact ⟨ha, ts, h8, Script.read_gives h9⟩
           · cases h3
@@ -1171,6 +1215,72 @@ theorem step_view_statements : ∃ rep ds cs, i.reading.report = some rep ∧
   | view _ _ _ hs => exact ⟨tables, moved, _, _, hs, rfl⟩
   | script _ hk' => exact absurd hk hk'
   | update hi => have := hp hk; simp [plainView, hi] at this
+
+/-- **The shape a run leaves is the shape the next run finds.**
+
+題名: 渡された変換にある増分更新のノードでは、更新も全件更新も、テーブルの NOT NULL と長さの制限を、作成の後と同じままにし、ツールが列を比べる設定では、増分クエリの列が作成の後のテーブルの列と同じである
+
+更新の文は、作成の後のテーブルを、実行の前のテーブルとして読む。更新が制限を変えれば、次の実行の前のテーブルは、もうそれではない。列を比べる設定は、
+`onSchemaChange` の `IGNORE` 以外と、`on_schema_change` の `ignore` 以外である。違いがあれば、ツールは実行のたびに失敗するか、テーブルの列を
+変えるので、変換は渡されない。同じ列とは、同じ名前（大文字と小文字を区別する）の列が互いに在ることで、dbt では型も同じことである
+（`Tree.sameColumns`、`Tree.columnsWithin_iff`）。
+
+述べていないこと: 実際に在るテーブルが、その列と制限を持つこと。ツールが、列に違いが無いときにテーブルを変えないこと。列の名前と型と順序が更新の後も
+同じことは、変換の別の確認が述べる（`step_outputs`）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `ds` — 記述子
+* `cs` — 渡された契約の全体
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `c`、`u`、`refresh` — 作成、更新、全件更新の文の並び
+* `tables` — 解析のときに宣言した表
+* `start` — スクリプトの前に分かっている名前
+* `own` — 作成の後のテーブル
+* `creation`、`texts`、`again` — 作成、更新、全件更新で送るジョブの文字列
+* `r` — 全件更新が在るときの、その文の並び
+* `s1`、`s2`、`s3` — 作成、更新、全件更新の、最後の文の後に見えるもの
+* `after`、`rebuilt` — 更新の後と、全件更新の後のテーブル
+* `t`、`types` — ツールが列を比べる途中のテーブルと、型も比べるかどうか
+* `commands` — 更新で送る文を読んだもの。`x` は、その 1 つ
+* `cols` — 途中のテーブルの列
+* `m` — 文が作るテーブルの名前と列 -/
+theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
+    Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ c u refresh, n.source = .update c u refresh →
+      ∃ tables start own creation texts s1 s2,
+        jobsOf raw [] .create = .ok creation ∧ jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts ∧
+        (createScript raw start creation).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) c s1 ∧ s1.table? raw.name = some own ∧
+        (updateScript raw start own texts).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) u s2 ∧
+        (∃ after, s2.table? raw.name = some after ∧ after.limited = own.limited) ∧
+        (∀ r, refresh = some r → ∃ again s3, jobsOf raw (own.cols.map (·.1)) .refresh = .ok again ∧
+          (refreshScript raw start own creation again).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) r s3 ∧
+          ∃ rebuilt, s3.table? raw.name = some rebuilt ∧ rebuilt.limited = own.limited) ∧
+        ∀ t types, raw.staging? = some (t, types) → ∃ commands,
+          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name "incremental") 0 (updateScript raw start own texts).before texts commands s2 ∧
+          (∃ x ∈ commands, ∃ cols, x.makes? = some (t, cols)) ∧
+          ∀ x ∈ commands, ∀ m, x.makes? = some m → m.1 = t ∨ m.1 = raw.name → GoogleSql.Tree.sameColumns types own.cols m.2 = true := by
+  obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
+  refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
+  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, -, a5, -⟩ := hn n hn'
+  refine ⟨raw, a1, a2, fun c u refresh hs => ?_⟩
+  rw [hs] at a5
+  cases a5 with
+  | update _ hj hc ho ht hu hcols hr _ =>
+    subst hcols
+    obtain ⟨s2, hu⟩ := hu
+    have hl := hu.limits rfl
+    refine ⟨tables, _, _, _, _, _, s2, hj, ht, hc, ho, hu, hl, fun r e => ?_, fun t types hs => ?_⟩
+    · obtain ⟨-, ts, h8, s3, hg⟩ := hr r e
+      have hl := hg.limits rfl
+      exact ⟨ts, s3, h8, hg, hl⟩
+    · have hc := hu.columns rfl hs
+      exact hc
 
 /-- 題名: 渡された変換のどのノードも、成果物が依存先と宣言した表だけを読み、宣言された依存先は、読まないものも含めて変換に載り、ノード自身ではなく、並びでより前にあるか、外部の入力か、契約が名前を挙げる外部の処理である
 

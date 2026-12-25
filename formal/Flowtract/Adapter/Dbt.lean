@@ -389,6 +389,12 @@ structure Context where
   badSources : List (String × List (String × String))
   /-- 意味: 規則が知らない設定を、確認する事実を付けて受け入れてよいか（`customAllowed`）。 -/
   custom : Bool
+  /-- 意味: ノードの識別名と、フックの `ref` が指せるテーブルとしての記述。 -/
+  hookRefs : List (String × HookTable)
+  /-- 意味: ソースの識別名と、フックの `source` が指せるテーブルとしての記述。 -/
+  hookSources : List (String × HookTable)
+  /-- 意味: フックの中で、プロジェクトのマクロかパッケージが取って代わる語（`this`、`ref`、`source` のうち）。 -/
+  hookShadows : List String
   /-- 意味: ソースの、SQL の中での書き方（`relation_name`）と名前。同じプロジェクトのノードが作るテーブルを指すソースは
   入れない（`ref()` で読む SQL と、書き方が同じだから）。 -/
   sourceTexts : List (String × String)
@@ -883,20 +889,36 @@ def hookRuns (h : Json) : Bool := (h.get? "transaction").bind Json.bool? != some
 /-- 意味: モデルのテーブルの名前（SQL に書く形）。 -/
 def relationOf (e : Json) : String := (e.getStr? "relation_name").getD ""
 
+/-- The names a hook of the model can use. dbt collects every `ref` and `source` of a hook when it
+parses the project, so that what they stand for is in `depends_on.nodes`, and refuses at run time a
+reference that is not there. `this` has the parts of the relation as plain texts.
+
+意味: モデル `e` のフックの中で使える名前。`ref` と `source` が指せるのは、`depends_on.nodes` に書かれたものだけである。 -/
+def hookNames (ctx : Context) (e : Json) : HookNames :=
+  { own := relationOf e
+    parts := match relationParts "alias" e with
+      | some p => [("database", p.1), ("schema", p.2.1), ("identifier", p.2.2), ("table", p.2.2), ("name", p.2.2)]
+      | none => []
+    refs := (ctx.hookRefs.filter fun x => (dependsOn e).contains x.1).map (·.2)
+    sources := (ctx.hookSources.filter fun x => (dependsOn e).contains x.1).map (·.2)
+    shadowed := ctx.hookShadows }
+
 /-- 意味: 名前 `key` のフックのうち実行されるものの SQL を、書かれた順に並べたもの。空白だけのものは、
 dbt が送らないので除く。 -/
-def hookSql (key : String) (e : Json) : List String :=
-  (((hooksOf key e).filter hookRuns).filterMap fun h => (h.getStr? "sql").bind (hookText (relationOf e))).filter
+def hookSql (ctx : Context) (key : String) (e : Json) : List String :=
+  (((hooksOf key e).filter hookRuns).filterMap fun h => (h.getStr? "sql").bind fun raw => hookText (hookNames ctx e) raw).filter
     (!blankText ·)
 
 /-- 意味: 実行されるフックのうち、送られる SQL を成果物から決められないもの。 -/
-def hookProblems (key : String) (e : Json) : List (String × String) :=
+def hookProblems (ctx : Context) (key : String) (e : Json) : List (String × String) :=
   ((hooksOf key e).filter hookRuns).filterMap fun h =>
     match h.getStr? "sql" with
     | none => some ("hook without SQL: config." ++ key, h.render)
     | some raw =>
-      match hookText (relationOf e) raw with
-      | none => some ("hook with Jinja that is rendered at run time (only {{ this }} is supported): config." ++ key, Json.quote raw)
+      match hookText (hookNames ctx e) raw with
+      | none => some ("hook with Jinja whose value is not in the artifact: config." ++ key ++
+          " (read are {{ this }}, {{ this.schema }} and the like, {{ ref('model') }}, {{ source('source', 'table') }}, for tables the model depends on, if no macro or package of the project is named this, ref or source; "
+          ++ "call a macro inside config() of the model file, where its text is written into the manifest, or move the statement into the model)", Json.quote raw)
       | some s => if wholeText s then none
           else some ("SQL with an unterminated comment or quotation: config." ++ key, Json.quote raw)
 
@@ -1046,8 +1068,8 @@ def clauseProblems (e : Json) : List (String × String) :=
       [("config.partition_by.granularity is none of hour, day, month and year", Json.quote p.granularity)])
 
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないもの。 -/
-def settingProblems (e : Json) : List (String × String) :=
-  hookProblems "pre-hook" e ++ hookProblems "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
+def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
+  hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
@@ -1248,9 +1270,9 @@ def creationJob (e : Json) (header code : Option String) : List Piece :=
 意味: モデルの実行の種類ごとに送るもの。`pre-hook` を一つずつ別のジョブで、次にテーブルを書く文のジョブ、
 最後に `post-hook` を一つずつ別のジョブで送る。増分更新の文のジョブの中の `sql_header` は、更新の宣言
 （`DbtUpdate.header`）が持つ。 -/
-def runsOf (fr : Option Json) (e : Json) : Runs :=
+def runsOf (ctx : Context) (fr : Option Json) (e : Json) : Runs :=
   let around (main : List Piece) : List (List Piece) :=
-    (hookSql "pre-hook" e).map ([.sql .before ·]) ++ [main] ++ (hookSql "post-hook" e).map ([.sql .after ·])
+    (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++ [main] ++ (hookSql ctx "post-hook" e).map ([.sql .after ·])
   let creation := around (creationJob e (headerOf e) (e.getStr? "compiled_code"))
   if kindOf e == .incremental then
     { create := creation
@@ -1416,7 +1438,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     compiledSql := (e.getStr? "compiled_code").map (sentQuery kind e)
     incremental := if kind = .incremental then some (incrementalOf inc fr e) else none
     relation := relationOf e
-    runs := if supportedNodeKind kind then runsOf fr e else {}
+    runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
     declaredUnsupported :=
       if supportedNodeKind kind then
@@ -1425,7 +1447,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         (if relationOk "alias" e then [] else
           [("relation_name is not `database`.`schema`.`alias`",
             ((e.get? "relation_name").getD .null).render)]) ++
-        settingProblems e ++
+        settingProblems ctx e ++
         ((otherEntry inc (idOf e)).toList.flatMap (headerProblems " (incremental compile result)")) ++
         ((otherEntry fr (idOf e)).toList.flatMap (headerProblems " (full-refresh compile result)")) ++
         sourceProblems ctx inc fr e
@@ -1454,6 +1476,23 @@ the keys that are read known.
 マクロが、作成・更新の文を変えないことは、そのマクロについての警告が確認を求める（`macroWarnings`）。 -/
 def customAllowed (m : Json) : Bool := confirmedVersions.contains (version m)
 
+/-- 意味: 要素を、フックが名前で指せるテーブルとして見たもの。識別名と組にする。`name` が無ければ「なし」。テーブルを持たない
+一時的なモデルなど、`relation_name` が決まった形でないものには、書き方が無い。 -/
+def hookTable (leaf group : String) (e : Json) : Option (String × HookTable) :=
+  (e.getStr? "name").map fun name =>
+    (idOf e, { group := e.getStr? group, name, text := if relationOk leaf e then e.getStr? "relation_name" else none })
+
+/-- dbt looks a name of a hook up among the macros and packages of the project before its own
+`this`, `ref` and `source`.
+
+意味: マクロ `e` が、フックの中で取って代わる語。マクロかそのパッケージの名前が `this`、`ref`、`source` のどれかなら、その語。 -/
+def shadowedBy (e : Json) : List String :=
+  ["this", "ref", "source"].filter fun w => e.getStr? "name" == some w || e.getStr? "package_name" == some w
+
+/-- 意味: 組み込みでないマクロが、フックの中で取って代わる語の一覧。 -/
+def hookShadowsOf (m : Json) : List String :=
+  ((entries m "macros").filter fun kv => !isBuiltinMacro kv.2).flatMap fun kv => shadowedBy kv.2
+
 /-- 意味: ソース一つについての、対応範囲の外にある理由。`names`（ノードの名前の一覧）に同じ名前があることも、理由になる。 -/
 def problemsOfSource (names : List String) (e : Json) : List (String × String) :=
   (classify sourceFields "" e ++
@@ -1470,6 +1509,9 @@ def problemsOfSource (names : List String) (e : Json) : List (String × String) 
 def contextOf (m : Json) : Context :=
   let names := nodeNames m
   { names := idMap m
+    hookRefs := (entries m "nodes").filterMap fun kv => hookTable "alias" "package_name" kv.2
+    hookSources := (entries m "sources").filterMap fun kv => hookTable "identifier" "source_name" kv.2
+    hookShadows := hookShadowsOf m
     ephemeral := ((entries m "nodes").filter fun kv =>
       kv.2.getStr? "resource_type" == some "model" && (configOf kv.2).getStr? "materialized" == some "ephemeral").map
         fun kv => (idOf kv.2, dependsOn kv.2)
@@ -2660,7 +2702,7 @@ theorem custom_key_unsupported (ctx : Context) (hc : ctx.custom = false) (inc fr
 * `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
 * `e` — `nodes` の要素。例: `pre-hook` に `{{ my_macro() }}` を書いたモデル -/
 theorem unwritable_setting_unsupported (ctx : Context) (inc fr : Option Json) (e : Json)
-    (h : settingProblems e ≠ [] ∨ sourceProblems ctx inc fr e ≠ []) : (modelNode ctx inc fr e).unsupported ≠ [] := by
+    (h : settingProblems ctx e ≠ [] ∨ sourceProblems ctx inc fr e ≠ []) : (modelNode ctx inc fr e).unsupported ≠ [] := by
   intro hnil
   simp only [RawNode.unsupported, List.append_eq_nil_iff] at hnil
   obtain ⟨⟨hkind, hdecl⟩, -⟩ := hnil
@@ -2729,9 +2771,11 @@ theorem source_of_node_unsupported (m : Json) (inc fr : Option Json) (e s : Json
 
 **What is sent around the query is what is written, in the order written.** Of the hooks only those
 that dbt does not run and blank ones are left out (`hookSql`); the text of a hook is the one of the
-artifact with `{{ this }}` replaced by the name of the table.
+artifact with `{{ this }}`, `{{ ref(…) }}` and `{{ source(…) }}` replaced by the names of the tables
+(`hookText_rendered`, `hook_names_dependency`).
 
 変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
 * `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
 * `e` — `nodes` の要素。例: `pre-hook` を 2 つ持つモデル
 * `path` — 実行の種類。例: 増分更新
@@ -2739,12 +2783,12 @@ artifact with `{{ this }}` replaced by the name of the table.
 * `s` — フックの SQL。例: `{{ this }}` をテーブルの名前に置き換えた `delete` 文
 * `h` — 成果物に書かれたフック。例: `{"sql": "delete from {{ this }} …", "transaction": true}`
 * `raw` — その SQL。例: `delete from {{ this }} …` -/
-theorem sends_written (fr : Option Json) (e : Json) :
+theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
     (∀ path, ∃ job, job.getLast? = some Piece.main ∧
-      (runsOf fr e).on path = (hookSql "pre-hook" e).map ([.sql .before ·]) ++ [job] ++
-        (hookSql "post-hook" e).map ([.sql .after ·])) ∧
-    ∀ key, ∀ s ∈ hookSql key e, ∃ h ∈ hooksOf key e, hookRuns h = true ∧
-      ∃ raw, h.getStr? "sql" = some raw ∧ hookText (relationOf e) raw = some s := by
+      (runsOf ctx fr e).on path = (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++ [job] ++
+        (hookSql ctx "post-hook" e).map ([.sql .after ·])) ∧
+    ∀ key, ∀ s ∈ hookSql ctx key e, ∃ h ∈ hooksOf key e, hookRuns h = true ∧
+      ∃ raw, h.getStr? "sql" = some raw ∧ hookText (hookNames ctx e) raw = some s := by
   refine ⟨fun path => ?_, fun key s hs => ?_⟩
   · unfold runsOf
     split
@@ -2759,6 +2803,56 @@ theorem sends_written (fr : Option Json) (e : Json) :
     obtain ⟨hh, hr⟩ := List.mem_filter.1 hh
     obtain ⟨raw, h1, h2⟩ := Option.bind_eq_some_iff.1 hb
     exact ⟨h, hh, hr, raw, h1, h2⟩
+
+private theorem near_mem {es : List (String × Json)} {leaf group : String} {e : Json} {t : HookTable}
+    (h : t ∈ ((es.filterMap fun kv => hookTable leaf group kv.2).filter fun x => (dependsOn e).contains x.1).map (·.2)) :
+    ∃ kv ∈ es, idOf kv.2 ∈ dependsOn e ∧ kv.2.getStr? "name" = some t.name ∧ kv.2.getStr? group = t.group ∧
+      ∀ s, t.text = some s → kv.2.getStr? "relation_name" = some s := by
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+  obtain ⟨hx, hd⟩ := List.mem_filter.1 hx
+  obtain ⟨kv, hkv, hx⟩ := List.mem_filterMap.1 hx
+  unfold hookTable at hx
+  obtain ⟨name, hn, rfl⟩ := Option.map_eq_some_iff.1 hx
+  refine ⟨kv, hkv, by simpa using hd, hn, rfl, fun s hs => ?_⟩
+  change (if relationOk leaf kv.2 then kv.2.getStr? "relation_name" else none) = some s at hs
+  split at hs
+  · exact hs
+  · cases hs
+
+/-- 題名: dbt のフックの中の ref と source の値は、そのモデルが依存すると書かれた、その名前の要素の relation_name である
+
+dbt も、フックの `ref` と `source` を、プロジェクトを読むときに `depends_on.nodes` に加える。したがって、フックが `ref` か `source` で
+指すテーブルは、モデルの依存先にある。名前を直接書いたテーブルについては、何も述べない。
+
+変数:
+* `m` — 作成の状態のマニフェスト。例: `manifest.json` の値
+* `e` — `nodes` の要素。例: `post-hook` に `{{ ref('orders') }}` を書いたモデル
+* `s` — 置き換える値。例: `` `p`.`mart`.`orders` ``
+* `g` — 書かれたパッケージかソースの名前。例: 無し
+* `name` — 書かれた名前。例: `orders`
+* `kv` — 指される要素。例: モデル `model.shop.orders` -/
+theorem hook_names_dependency (m e : Json) (s : String) :
+    (∀ g name, (hookNames (contextOf m) e).value (.ref g name) = some s →
+      ∃ kv ∈ entries m "nodes", idOf kv.2 ∈ dependsOn e ∧ kv.2.getStr? "name" = some name ∧
+        (∀ p, g = some p → kv.2.getStr? "package_name" = some p) ∧ kv.2.getStr? "relation_name" = some s) ∧
+    ∀ g name, (hookNames (contextOf m) e).value (.source g name) = some s →
+      ∃ kv ∈ entries m "sources", idOf kv.2 ∈ dependsOn e ∧ kv.2.getStr? "name" = some name ∧
+        kv.2.getStr? "source_name" = some g ∧ kv.2.getStr? "relation_name" = some s := by
+  refine ⟨fun g name h => ?_, fun g name h => ?_⟩
+  · simp only [HookNames.value] at h
+    split at h
+    · cases h
+    · obtain ⟨t, ht, hn, hg, hs⟩ := theTable_mem h
+      obtain ⟨kv, hkv, h1, h2, h3, h4⟩ :=
+        near_mem (es := entries m "nodes") (leaf := "alias") (group := "package_name") (e := e) ht
+      exact ⟨kv, hkv, h1, by rw [h2, hn], fun p hp => by rw [h3, hg p hp], h4 s hs⟩
+  · simp only [HookNames.value] at h
+    split at h
+    · cases h
+    · obtain ⟨t, ht, hn, hg, hs⟩ := theTable_mem h
+      obtain ⟨kv, hkv, h1, h2, h3, h4⟩ :=
+        near_mem (es := entries m "sources") (leaf := "identifier") (group := "source_name") (e := e) ht
+      exact ⟨kv, hkv, h1, by rw [h2, hn], by rw [h3, hg g rfl], h4 s hs⟩
 
 /-- 題名: 確認する事実を伴う dbt のモデルの設定は、必ず、そのモデルについての警告になる
 

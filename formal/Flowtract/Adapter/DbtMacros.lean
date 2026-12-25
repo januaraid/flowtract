@@ -13,7 +13,8 @@ with it and without it (`added_macro_same_judgement`).
 The macro is added to every compile result of the run, as dbt lists the macros of the
 project in each of them. What the statement assumes about the macro is what an entry of a
 manifest of dbt is: its key is the identifier made of its package and its name, it belongs
-to no built-in package, its identifier is not in use, and its value is a JSON value without
+to no built-in package, neither it nor its package is named `this`, `ref` or `source` (such a macro
+changes what a hook sends, so the hooks that use the word are refused), its identifier is not in use, and its value is a JSON value without
 a repeated key, so that it equals itself (`Json.same` compares the members by key; the
 shell refuses a file with a repeated key).
 -/
@@ -47,11 +48,12 @@ def MacroFree (k : String) (m : Json) : Prop :=
 /-- What the added entry is assumed to be.
 
 意味: 足すマクロ `kv` についての条件。キーが、その `package_name` と `name` から作った識別名であり、
-組み込みのパッケージのマクロでなく、値（作成時刻を除く）がそれ自身と等しいこと（同じキーが 2 度現れない
-値なら等しい）。 -/
+組み込みのパッケージのマクロでなく、フックの中の語 `this`、`ref`、`source` に取って代わらず、値（作成時刻を除く）がそれ自身と
+等しいこと（同じキーが 2 度現れない値なら等しい）。 -/
 structure ForeignMacro (kv : String × Json) : Prop where
   key : macroKeyOk kv = true
   foreign : isBuiltinMacro kv.2 = false
+  apart : shadowedBy kv.2 = []
   plain : (kv.2.without ["created_at"]).same (kv.2.without ["created_at"]) = true
 
 /-- A macro of the project that replaces a built-in one is such an entry. -/
@@ -60,6 +62,7 @@ example : ForeignMacro ("macro.shop.bigquery__get_merge_sql",
       ("macro_sql", .str "select 1")]) where
   key := by decide +kernel
   foreign := by decide +kernel
+  apart := by decide +kernel
   plain := by decide +kernel
 
 theorem addMacro_get?_other (kv : String × Json) (m : Json) (k : String) (hk : k ≠ "macros") :
@@ -234,7 +237,7 @@ theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
     unfold flagDependence
     rw [Option.isNone_map, addMacro_incrementalCode, addMacro_incrementalCode, addMacro_otherEntry,
       addMacro_otherEntry]
-  have hr : runsOf (fr.map (addMacro kv)) e = runsOf fr e := by
+  have hr : runsOf ctx (fr.map (addMacro kv)) e = runsOf ctx fr e := by
     unfold runsOf
     rw [addMacro_incrementalCode, addMacro_otherEntry]
   have hd : modelDeps ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = modelDeps ctx inc fr e := by
@@ -248,15 +251,23 @@ theorem addMacro_customAllowed (kv : String × Json) (m : Json) :
   unfold customAllowed version
   rw [addMacro_metadata]
 
-theorem addMacro_contextOf (kv : String × Json) (m : Json) : contextOf (addMacro kv m) = contextOf m := by
+theorem addMacro_hookShadowsOf (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) (hm : MacroFree kv.1 m) :
+    hookShadowsOf (addMacro kv m) = hookShadowsOf m := by
+  unfold hookShadowsOf
+  rw [addMacro_entries_macros kv m hm]
+  simp [hkv.foreign, hkv.apart]
+
+theorem addMacro_contextOf (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) (hm : MacroFree kv.1 m) :
+    contextOf (addMacro kv m) = contextOf m := by
   unfold contextOf
   rw [addMacro_idMap, addMacro_nodeNames, addMacro_entries kv m "nodes" (by decide),
-    addMacro_entries kv m "sources" (by decide), addMacro_customAllowed]
+    addMacro_entries kv m "sources" (by decide), addMacro_customAllowed, addMacro_hookShadowsOf kv hkv m hm]
 
-theorem addMacro_nodes (kv : String × Json) (m : Json) (inc fr : Option Json) :
+theorem addMacro_nodes (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) (hm : MacroFree kv.1 m)
+    (inc fr : Option Json) :
     nodes (addMacro kv m) (inc.map (addMacro kv)) (fr.map (addMacro kv)) = nodes m inc fr := by
   unfold nodes
-  simp only [addMacro_contextOf, addMacro_modelNode, addMacro_entries kv m "nodes" (by decide)]
+  simp only [addMacro_contextOf kv hkv m hm, addMacro_modelNode, addMacro_entries kv m "nodes" (by decide)]
   rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m) sec kv.2]
 
 theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))
@@ -390,8 +401,8 @@ theorem addMacro_malformed (kv : String × Json) (hkv : ForeignMacro kv) (c : Co
 /-- 題名: 組み込み以外のパッケージのマクロを足しても、dbt の成果物の読み取り結果で変わるのは警告だけである
 
 **Adding a macro of another package to the compile results changes nothing of the
-reading but the warnings** — whatever its name is, also one that can take the place of a
-built-in macro: no reason to call the artifacts unusable, no reason to put them outside
+reading but the warnings** — also with a name that can take the place of a
+built-in macro (only `this`, `ref` and `source`, the words of a hook, are excepted): no reason to call the artifacts unusable, no reason to put them outside
 the supported range, and no difference in a node, a source or their queries.
 
 **組み込み以外のパッケージのマクロを、与えられたどのコンパイル結果のマニフェストに足しても、読み取り結果で
@@ -443,6 +454,8 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
     unfold notes
     rw [hn, hsb, hsr, hver, Option.isNone_map, Option.isNone_map]
   unfold read
+  -- The name of the general statement, for this macro and this manifest.
+  have addMacro_nodes := addMacro_nodes kv hkv m (hc m hm)
   rw [hmal, hbind, hbind, hmc, hm]
   simp only [Option.getD_some]
   rw [addMacro_nodes, hsrc, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,

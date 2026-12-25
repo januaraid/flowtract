@@ -19,7 +19,9 @@ document has no format version; the only identification of its form is
   supported kinds; a table of another type is carried as kind `other` with the type as
   written. Operations are carried as kind `operation`, assertions as `other "assertion"`,
   with their names and dependencies, so that nothing a table depends on is dropped; they
-  are never supported. Declarations are the declared sources.
+  are never supported. The one exception is a disabled operation that declares no output: a run sends
+  nothing for it, so it is no node, and what depends on it takes over its dependencies
+  (`isStep`, `readDeps`). Declarations are the declared sources.
 * **Keys.** Every key of a table of a supported kind is classified by `commonFields` /
   `incrementalFields`, every key of the document by `topFields`, of `projectConfig` by
   `projectFields`, of a declaration by `declarationFields`, and the keys of the objects
@@ -730,10 +732,139 @@ def stoppingNames (j : Json) : List String :=
 def declarationProblems (d : Json) : List (String × String) :=
   (classify declarationFields "" d ++ nestedUnsupported d).map fun f => ("declaration " ++ nameOf d ++ ": " ++ f.1, f.2)
 
-/-- 意味: アクションが依存する宣言についての、対応範囲の外にある理由。宣言の欠陥は、それを読むノードの
+/-- 意味: 依存先 `ds` にある宣言についての、対応範囲の外にある理由。宣言の欠陥は、それに依存するノードの
 理由になる。 -/
-def sourceProblems (j a : Json) : List (String × String) :=
-  ((entries j "declarations").filter fun d => (depsOf a).contains (nameOf d)).flatMap declarationProblems
+def sourceProblems (j : Json) (ds : List String) : List (String × String) :=
+  ((entries j "declarations").filter fun d => ds.contains (nameOf d)).flatMap declarationProblems
+
+/-! ## Disabled operations
+
+The tool sends nothing for a disabled action and counts it as a success. What depends on it still waits
+for what the disabled action depends on. A disabled operation without an output is therefore
+no node; its dependencies are handed to the actions that depend on it. A disabled action that owns
+a table stays a node with its reason: its table exists or not, whatever this project says. -/
+
+/-- Its own SQL and job labels are not looked at: neither is sent.
+
+意味: 操作 `a` が、無効にされ、テーブルを作るとは宣言されておらず、キーと名前について、ほかに対応範囲の外にある理由を持たないこと。
+送られない SQL とジョブの名札は、調べない。
+
+例: `disabled: true` だけを書いた `op_purge` は真。`hasOutput: true` もあれば偽。 -/
+def disabledStep (a : Json) : Bool :=
+  (a.get? "disabled").bind Json.bool? == some true && (a.get? "hasOutput").bind Json.bool? != some true &&
+    (classify operationFields "" a ++ nestedUnsupported a ++ namePartProblems a).all (·.1 == "disabled")
+
+/-- 意味: 文書のすべてのアクションと宣言の名前の一覧。同じ名前が 2 度あれば、2 度現れる。 -/
+def allNames (j : Json) : List String :=
+  (entries j "tables" ++ entries j "operations" ++ entries j "assertions" ++ entries j "declarations" ++ entries j "tests").map nameOf ++
+    otherSections.flatMap fun s => (entries j s.1).flatMap fun a => (otherNodes s.2 a).map (·.name)
+
+/-- The name has to be unique, so that no other action is lost with it.
+
+意味: 操作 `a` を、ノードにせずに、その依存先だけを引き継ぐこと。何も送らない無効な操作で、その名前が文書に
+一度だけ現れるときに限る。 -/
+def isStep (j a : Json) : Bool := disabledStep a && (allNames j).count (nameOf a) == 1
+
+/-- 意味: 依存先を引き継ぐ無効な操作の、名前と依存先の一覧。 -/
+def steps (j : Json) : List (String × List String) :=
+  ((entries j "operations").filter (isStep j)).map fun a => (nameOf a, depsOf a)
+
+/-- 意味: 名前の一覧 `ds` にある無効な操作を、一度だけ、その依存先に置き換えたもの。 -/
+def passRound (ss : List (String × List String)) (ds : List String) : List String :=
+  (ds.flatMap fun d => (ss.lookup d).getD [d]).eraseDups
+
+/-- 意味: 名前の一覧にある無効な操作を、無くなるまで、多くて `n` 回、その依存先に置き換えたもの。無効な操作が
+無ければ、書かれたままである。循環していれば操作の名前が残り、どのノードの名前でもないので、受け付けられない。
+
+例: `op_purge` が `raw.events` に依存する無効な操作なら、`[op_purge, raw.orders]` は `[raw.events, raw.orders]`。 -/
+def passOn (ss : List (String × List String)) : Nat → List String → List String
+  | 0, ds => ds
+  | n + 1, ds => if ds.any fun d => (ss.lookup d).isSome then passOn ss n (passRound ss ds) else ds
+
+/-- 意味: アクションの依存先の名前の一覧。`dependencyTargets` に書かれた無効な操作は、その依存先に置き換える。 -/
+def readDeps (j a : Json) : List String := passOn (steps j) (steps j).length (depsOf a)
+
+/-- What an action waits for once the disabled operations are passed through.
+
+意味: 書かれた依存先 `ds` から、無効な操作 `ss` を通って届く名前。書かれた依存先はどれも届き、届いた無効な操作の
+依存先も届く。 -/
+inductive Handed (ss : List (String × List String)) (ds : List String) : String → Prop where
+  | own {x : String} (h : x ∈ ds) : Handed ss ds x
+  | through {s x : String} {more : List String} (hs : Handed ss ds s) (hl : ss.lookup s = some more) (hx : x ∈ more) :
+      Handed ss ds x
+
+/-- 題名: 無効な操作に依存しないアクションの依存先は、書かれたままである
+
+変数:
+* `ss` — 無効な操作の名前と依存先の一覧。例: `op_purge` と `[raw.events]`
+* `n` — 置き換えの回数の上限。例: 無効な操作の数
+* `ds` — 書かれた依存先の一覧。例: `[raw.orders]` -/
+theorem passOn_none (ss : List (String × List String)) (n : Nat) (ds : List String)
+    (h : ∀ d ∈ ds, ss.lookup d = none) : passOn ss n ds = ds := by
+  cases n with
+  | zero => rfl
+  | succ n =>
+    have h' : (ds.any fun d => (ss.lookup d).isSome) = false := by
+      rw [List.any_eq_false]
+      intro d hd
+      simp [h d hd]
+    simp [passOn, h']
+
+private theorem handed_round_back {ss : List (String × List String)} {ds : List String} {x : String}
+    (h : Handed ss (passRound ss ds) x) : Handed ss ds x := by
+  induction h with
+  | @own x h =>
+    obtain ⟨d, hd, hx⟩ := List.mem_flatMap.1 (List.mem_eraseDups.1 h)
+    cases hl : ss.lookup d with
+    | none =>
+      have hxd : x = d := by simpa [hl] using hx
+      rw [hxd]
+      exact .own hd
+    | some more => exact .through (.own hd) hl (by simpa [hl] using hx)
+  | through _ hl hx ih => exact .through ih hl hx
+
+private theorem handed_round {ss : List (String × List String)} {ds : List String} {x : String}
+    (h : Handed ss ds x) : Handed ss (passRound ss ds) x ∨ (x ∈ ds ∧ ∃ more, ss.lookup x = some more) := by
+  induction h with
+  | @own x h =>
+    cases hl : ss.lookup x with
+    | none => exact .inl (.own (List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨x, h, by simp [hl]⟩)))
+    | some more => exact .inr ⟨h, more, rfl⟩
+  | @through s x more _ hl hx ih =>
+    rcases ih with ih | ⟨hs, -⟩
+    · exact .inl (.through ih hl hx)
+    · exact .inl (.own (List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨s, hs, by simpa [hl] using hx⟩)))
+
+private theorem handed_own {ss : List (String × List String)} {ds : List String} {x : String}
+    (h : ∀ d ∈ ds, ss.lookup d = none) (hx : Handed ss ds x) : x ∈ ds := by
+  induction hx with
+  | own h => exact h
+  | through _ hl _ ih => rw [h _ ih] at hl; cases hl
+
+/-- 題名: 無効な操作が残らなければ、置き換えた依存先は、書かれた依存先から無効な操作を通って届く名前のうち、無効な操作でないもののすべてである
+
+変数:
+* `ss` — 無効な操作の名前と依存先の一覧。例: `op_purge` と `[raw.events]`
+* `n` — 置き換えの回数の上限。例: 無効な操作の数
+* `ds` — 書かれた依存先の一覧。例: `[op_purge]`
+* `x` — 名前。例: `raw.events` -/
+theorem passOn_exact (ss : List (String × List String)) (n : Nat) (ds : List String)
+    (h : ∀ d ∈ passOn ss n ds, ss.lookup d = none) (x : String) :
+    x ∈ passOn ss n ds ↔ Handed ss ds x ∧ ss.lookup x = none := by
+  induction n generalizing ds with
+  | zero => exact ⟨fun hx => ⟨.own hx, h x hx⟩, fun hx => handed_own h hx.1⟩
+  | succ n ih =>
+    have hs : passOn ss (n + 1) ds = if (ds.any fun d => (ss.lookup d).isSome) = true then passOn ss n (passRound ss ds) else ds := rfl
+    by_cases hc : (ds.any fun d => (ss.lookup d).isSome) = true
+    · rw [ite_eq_left hc] at hs
+      rw [hs] at h ⊢
+      refine (ih _ h).trans ⟨fun hx => ⟨handed_round_back hx.1, hx.2⟩, fun hx => ⟨?_, hx.2⟩⟩
+      rcases handed_round hx.1 with h1 | ⟨-, more, h1⟩
+      · exact h1
+      · rw [hx.2] at h1; cases h1
+    · rw [ite_eq_right hc] at hs
+      rw [hs] at h ⊢
+      exact ⟨fun hx => ⟨.own hx, h x hx⟩, fun hx => handed_own h hx.1⟩
 
 /-- 意味: 文書に書かれたツールの版。 -/
 def version (j : Json) : String := (j.getStr? "dataformCoreVersion").getD ""
@@ -768,14 +899,20 @@ def operationsByVersion (j t : Json) : List (String × String) :=
 
 /-- 意味: 文書から読み取ったノードの一覧。テーブル、操作、アサーション、そのほかの節の順。テーブルと操作は、
 アサーションと単体テストを読む依存から除き、失敗すると止まるアサーションを順序だけの依存として持つ。依存する宣言の欠陥と、
-版によって前後に送る SQL が違うことを、理由に加える。 -/
+版によって前後に送る SQL が違うことを、理由に加える。何も送らない無効な操作（`isStep`）はノードにせず、どのアクションも、その
+依存先を引き継ぐ。 -/
 def nodes (j : Json) : List RawNode :=
-  (entries j "tables").map (fun t => ((tableNode t).orderedBy (orderingNames j) (stoppingNames j)).withReasons
-      (sourceProblems j t ++ operationsByVersion j t)) ++
-    (entries j "operations").map (fun a => ((operationNode a).orderedBy (orderingNames j) (stoppingNames j)).withReasons
-      (sourceProblems j a)) ++
-    (entries j "assertions").map assertionNode ++
-    otherSections.flatMap fun s => (entries j s.1).flatMap (otherNodes s.2)
+  let ss := steps j
+  (entries j "tables").map (fun t =>
+      let ds := passOn ss ss.length (depsOf t)
+      (((tableNode t).dependingOn ds).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+        (sourceProblems j ds ++ operationsByVersion j t)) ++
+    ((entries j "operations").filter fun a => !isStep j a).map (fun a =>
+      let ds := passOn ss ss.length (depsOf a)
+      (((operationNode a).dependingOn ds).orderedBy (orderingNames j) (stoppingNames j)).withReasons (sourceProblems j ds)) ++
+    (entries j "assertions").map (fun a => (assertionNode a).dependingOn (passOn ss ss.length (depsOf a))) ++
+    otherSections.flatMap fun s => (entries j s.1).flatMap fun a =>
+      (otherNodes s.2 a).map (·.dependingOn (passOn ss ss.length (depsOf a)))
 
 /-- 意味: アクション一つに宣言された設定の一覧。`fields` は、アクションの種類に応じたキーの表。 -/
 def actionSettings (fields : List Field) (t : Json) : List DeclaredSetting :=
@@ -817,8 +954,9 @@ def filteredTables (j : Json) : List String := ((entries j "tables").filter requ
 
 /-- 意味: 絞り込みが必須のテーブルに依存するテーブルと操作の、一つずつについての警告。 -/
 def filterWarnings (j : Json) : List Warning :=
+  let ss := steps j
   (entries j "tables" ++ entries j "operations").flatMap fun a =>
-    ((depsOf a).filter (filteredTables j).contains).map fun d =>
+    ((passOn ss ss.length (depsOf a)).filter (filteredTables j).contains).map fun d =>
       { code := "setting_premise", subject := nameOf a ++ ": reads " ++ d
         confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
         node := nameOf a }
@@ -929,6 +1067,11 @@ def notes (j : Json) : List String :=
     "A full refresh is modelled as running the creation query (`query`). The compile result does not depend on the run flag --full-refresh.",
     "Dependencies are those of each action's own definition. Statements of other actions (operations, pre/post operations of other tables) that write a table are not analysed here and are not part of that table's closure. That nothing outside the closure of a verified table (such an action, another project, a manual change) writes the tables of the closure is an outside premise, not checked.",
     "A table compiled at run time (JiT: jitCode, compilationMode JIT) has no SQL in the compile result; it is carried as an unsupported node and its SQL is never derived from jitCode." ] ++
+  (match (entries j "operations").filter (isStep j) with
+    | [] => []
+    | as =>
+      [ "Disabled operations that declare no output are no nodes: a run sends nothing for them, and what depends on them waits for their dependencies instead. Left out: " ++
+          ", ".intercalate (as.map nameOf) ++ "." ]) ++
   (if confirmedVersions.contains (version j) then [] else
     [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (3.2.1). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
 
@@ -978,7 +1121,7 @@ key, and the creation query is never used as the incremental one.
 
 **文書の `tables` のどの要素についても、読み取り結果にノードがあり、その作成のクエリは要素の
 `query` そのもの、宣言された依存先は `dependencyTargets` からアサーションと単体テストを除いたものである（除いたもののうち、無効にされて
-いないアサーションは、順序だけの依存として別に持つ）。** 増分テーブルなら、
+いないアサーションは、順序だけの依存として別に持つ。何も送らない無効な操作は、その依存先に置き換える: `steps_handed_over`）。** 増分テーブルなら、
 増分クエリは `incrementalQuery` そのもの、更新は、書かれた `incrementalStrategy` と `uniqueKey` に
 対応づけの規則を当て、更新の文のほかの宣言を反映したもの、全件更新を許すかどうかは `protected` から決めたものである。全件更新の
 クエリは別に持たない（Dataform の全件更新は、作成のクエリを使う）。ほかの
@@ -992,8 +1135,8 @@ key, and the creation query is never used as the incremental one.
 theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
     ∃ n ∈ (read j).extraction.content.nodes,
       n.name = nameOf t ∧ n.kind = kindOf t ∧ n.compiledSql = t.getStr? "query" ∧
-      n.declaredDeps = (depsOf t).filter (¬ (orderingNames j).contains ·) ∧
-      n.ordering = (depsOf t).filter (stoppingNames j).contains ∧
+      n.declaredDeps = (readDeps j t).filter (¬ (orderingNames j).contains ·) ∧
+      n.ordering = (readDeps j t).filter (stoppingNames j).contains ∧
       (n.kind ≠ .incremental → n.incremental = none) ∧
       (n.kind = .incremental → ∃ inc, n.incremental = some inc ∧
         inc.query = t.getStr? "incrementalQuery" ∧
@@ -1003,14 +1146,15 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
         inc.statement = statementOf t ∧
         inc.fullRefresh = dataformFullRefresh ((t.get? "protected").bind Json.bool?) ∧
         inc.refresh = none) := by
-  refine ⟨((tableNode t).orderedBy (orderingNames j) (stoppingNames j)).withReasons (sourceProblems j t ++ operationsByVersion j t),
+  refine ⟨(((tableNode t).dependingOn (readDeps j t)).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+      (sourceProblems j (readDeps j t) ++ operationsByVersion j t),
     ?_, rfl, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
   · show _ ∈ nodes j
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
   · have hk' : kindOf t ≠ .incremental := hk
-    simp [RawNode.withReasons, RawNode.orderedBy, tableNode, hk']
+    simp [RawNode.withReasons, RawNode.orderedBy, RawNode.dependingOn, tableNode, hk']
   · have hk' : kindOf t = .incremental := hk
-    exact ⟨incrementalOf t, by simp [RawNode.withReasons, RawNode.orderedBy, tableNode, hk'], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨incrementalOf t, by simp [RawNode.withReasons, RawNode.orderedBy, RawNode.dependingOn, tableNode, hk'], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 題名: Dataform のノードに、規則に無いキーか、既定値以外の値を持つ意味の無い機能のキーがあれば、そのノードは対応範囲外の理由を持つ
 
@@ -1185,11 +1329,12 @@ theorem table_nested_key_unsupported (t : Json) (table : List Field) (v : Json)
 
 **Every operation, assertion, notebook, data preparation, property graph and declaration of the
 document is read.** Together with `table_read`: no entry of a section of actions a run executes is
-dropped.
+dropped. The only entries of these sections without a node are the disabled operations for which a run sends
+nothing (`isStep`, `step_disabled`).
 
 **文書の `operations`・`assertions`・`notebooks`・`dataPreparations`・`propertyGraphs` のどの要素に
 ついても、読み取り結果に、その名前のノードがあり、`declarations` のどの要素の名前も、宣言された
-ソースにある。** 操作の依存先からは、アサーションと単体テストを除き、無効にされていないアサーションを、順序だけの依存として別に持つ。どのノードの種別も、
+ソースにある。** 例外は、何も送らない無効な操作で、ノードにならず、その依存先を、それに依存するアクションが引き継ぐ。操作の依存先からは、アサーションと単体テストを除き、無効にされていないアサーションを、順序だけの依存として別に持つ。どのノードの種別も、
 対応している種別ではない。単体テスト（`tests`）は、ふつうの実行では実行されないので、ノードにならない。
 
 変数:
@@ -1199,28 +1344,55 @@ dropped.
 * `s` — そのほかの節の名前と種別の名前。例: `notebooks` と `notebook`
 * `x` — その要素が挙げる対象。例: ノートブックの `target` -/
 theorem actions_read (j : Json) :
-    (∀ a ∈ entries j "operations", ∃ n ∈ (read j).extraction.content.nodes,
+    (∀ a ∈ entries j "operations", isStep j a = false → ∃ n ∈ (read j).extraction.content.nodes,
       n.name = nameOf a ∧ n.kind = .operation ∧
-      n.declaredDeps = (depsOf a).filter (¬ (orderingNames j).contains ·) ∧
-      n.ordering = (depsOf a).filter (stoppingNames j).contains) ∧
+      n.declaredDeps = (readDeps j a).filter (¬ (orderingNames j).contains ·) ∧
+      n.ordering = (readDeps j a).filter (stoppingNames j).contains) ∧
     (∀ a ∈ entries j "assertions", ∃ n ∈ (read j).extraction.content.nodes,
-      n.name = nameOf a ∧ n.kind = .other "assertion" ∧ n.declaredDeps = depsOf a) ∧
+      n.name = nameOf a ∧ n.kind = .other "assertion" ∧ n.declaredDeps = readDeps j a) ∧
     (∀ s ∈ otherSections, ∀ a ∈ entries j s.1, ∀ x ∈ (a.get? "target").toList, ∀ name, targetName x = some name →
-      ∃ n ∈ (read j).extraction.content.nodes, n.name = name ∧ n.kind = .other s.2 ∧ n.declaredDeps = depsOf a) ∧
+      ∃ n ∈ (read j).extraction.content.nodes, n.name = name ∧ n.kind = .other s.2 ∧ n.declaredDeps = readDeps j a) ∧
     ∀ a ∈ entries j "declarations", nameOf a ∈ (read j).extraction.content.sources := by
-  refine ⟨fun a ha => ⟨((operationNode a).orderedBy (orderingNames j) (stoppingNames j)).withReasons (sourceProblems j a),
-      ?_, rfl, rfl, rfl, rfl⟩,
-    fun a ha => ⟨assertionNode a, ?_, rfl, rfl, rfl⟩, fun s hs a ha x hx name hn => ?_, fun a ha => ?_⟩
+  refine ⟨fun a ha hs => ⟨(((operationNode a).dependingOn (readDeps j a)).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+        (sourceProblems j (readDeps j a)), ?_, rfl, rfl, rfl, rfl⟩,
+    fun a ha => ⟨(assertionNode a).dependingOn (readDeps j a), ?_, rfl, rfl, rfl⟩, fun s hs a ha x hx name hn => ?_, fun a ha => ?_⟩
   · show _ ∈ nodes j
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨a, ha, rfl⟩)))
-  · show assertionNode a ∈ nodes j
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_map.2 ⟨a, List.mem_filter.2 ⟨ha, by simp [hs]⟩, rfl⟩)))
+  · show _ ∈ nodes j
     exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨a, ha, rfl⟩))
-  · refine ⟨{ name, kind := .other s.2, aliases := [], declaredDeps := depsOf a, compiledSql := none }, ?_, rfl, rfl, rfl⟩
+  · refine ⟨{ name, kind := .other s.2, aliases := [], declaredDeps := readDeps j a, compiledSql := none }, ?_, rfl, rfl, rfl⟩
     show _ ∈ nodes j
-    refine List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, List.mem_flatMap.2 ⟨a, ha, List.mem_map.2 ⟨name, ?_, rfl⟩⟩⟩)
+    refine List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, List.mem_flatMap.2 ⟨a, ha, List.mem_map.2 ⟨_, List.mem_map.2 ⟨name, ?_, rfl⟩, rfl⟩⟩⟩)
     exact List.mem_eraseDups.2 (List.mem_filterMap.2 ⟨x, List.mem_append_left _ hx, hn⟩)
   · show nameOf a ∈ sources j
     exact List.mem_map.2 ⟨a, ha, rfl⟩
+
+/-- 題名: ノードにしない Dataform の操作は、無効にされ、テーブルを作ると宣言されておらず、キーと名前について、ほかに対応範囲外の理由を持たないものに限る
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `a` — `operations` の要素。例: `disabled: true` を書いた `op_purge`
+* `x` — その操作のキーと名前についての、対応範囲外の理由。例: `disabled` と `true` -/
+theorem step_disabled (j a : Json) (h : isStep j a = true) :
+    (a.get? "disabled").bind Json.bool? = some true ∧ (a.get? "hasOutput").bind Json.bool? ≠ some true ∧
+      ∀ x ∈ classify operationFields "" a ++ nestedUnsupported a ++ namePartProblems a, x.1 = "disabled" := by
+  simp only [isStep, disabledStep, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, -⟩ := h
+  exact ⟨by simpa using h1, by simpa using h2, fun x hx => by simpa using List.all_eq_true.1 h3 x hx⟩
+
+/-- 題名: Dataform のアクションの依存先に無効な操作が残らなければ、依存先は、書かれた依存先から無効な操作を通って届く名前のうち、無効な操作でないもののすべてである
+
+**No order is lost with a disabled operation.** Where a name of a disabled operation is left (a cycle), no node and no source has
+it, and the document is rejected (`dangling_dependency_rejected`).
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `a` — アクション。例: `op_purge` に依存するテーブル
+* `x` — 名前。例: `op_purge` が依存する `raw.events` -/
+theorem steps_handed_over (j a : Json) (h : ∀ d ∈ readDeps j a, (steps j).lookup d = none) (x : String) :
+    x ∈ readDeps j a ↔ Handed (steps j) (depsOf a) x ∧ (steps j).lookup x = none :=
+  passOn_exact _ _ _ h x
 
 /-- 題名: 規則に合わない宣言に依存する Dataform のテーブルと操作は、対応範囲外の理由を持つ
 
@@ -1229,11 +1401,11 @@ theorem actions_read (j : Json) :
 変数:
 * `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
 * `d` — 宣言。例: 知らないキー `region` を持つ `raw.orders`
-* `t` — `tables` か `operations` の要素。例: `raw.orders` に依存するテーブル
+* `ds` — `tables` か `operations` の要素の依存先の一覧。例: `[raw.orders]`
 * `n` — もとのノード。例: そのテーブルのノード -/
-theorem declaration_unsupported (j d t : Json) (hd : d ∈ entries j "declarations")
-    (ht : nameOf d ∈ depsOf t) (h : declarationProblems d ≠ []) (n : RawNode) :
-    (n.withReasons (sourceProblems j t)).unsupported ≠ [] := by
+theorem declaration_unsupported (j d : Json) (ds : List String) (hd : d ∈ entries j "declarations")
+    (ht : nameOf d ∈ ds) (h : declarationProblems d ≠ []) (n : RawNode) :
+    (n.withReasons (sourceProblems j ds)).unsupported ≠ [] := by
   obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ h
   refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n x).2 (.inr ?_))
   exact List.mem_flatMap.2 ⟨d, List.mem_filter.2 ⟨hd, by simpa using ht⟩, hx⟩
@@ -1305,7 +1477,7 @@ theorem action_premise_warned (j a : Json) (x : String × String)
 * `a` — それに依存するテーブルか操作。例: `mart.daily`
 * `w` — その警告。例: 対象が `p.mart.daily: reads p.mart.events` の警告 -/
 theorem filter_reader_warned (j t a : Json) (ht : t ∈ entries j "tables") (hr : requiresFilter t = true)
-    (ha : a ∈ entries j "tables" ∨ a ∈ entries j "operations") (hd : nameOf t ∈ depsOf a) :
+    (ha : a ∈ entries j "tables" ∨ a ∈ entries j "operations") (hd : nameOf t ∈ readDeps j a) :
     ∃ w ∈ (read j).warnings, w.node = nameOf a ∧ w.subject = nameOf a ++ ": reads " ++ nameOf t := by
   have hf : (filteredTables j).contains (nameOf t) = true :=
     List.contains_iff_mem.2 (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, hr⟩, rfl⟩)
@@ -1524,7 +1696,15 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
     have e0 : ∀ t, operationsByVersion (withVersion j v) t = operationsByVersion j t := fun t => by
       simp only [operationsByVersion, hv', hu]
     show (⟨nodes (withVersion j v), sources (withVersion j v)⟩ : Content) = ⟨nodes j, sources j⟩
-    simp only [nodes, sources, orderingNames, stoppingNames, sourceProblems, e0, otherSections, List.flatMap_cons, List.flatMap_nil,
+    have hn : allNames (withVersion j v) = allNames j := by
+      simp only [allNames, otherSections, List.flatMap_cons, List.flatMap_nil, e1, e2, e3, e4, e5, e6, e7, e8]
+    have hi : isStep (withVersion j v) = isStep j := by
+      funext a
+      simp only [isStep, hn]
+    have hst : steps (withVersion j v) = steps j := by
+      unfold steps
+      rw [hi, e2]
+    simp only [nodes, hst, hi, sources, orderingNames, stoppingNames, sourceProblems, e0, otherSections, List.flatMap_cons, List.flatMap_nil,
       e1, e2, e3, e4, e5, e6, e7, e8]
 
 end Flowtract.Adapter.Dataform

@@ -102,11 +102,36 @@ def Scope.nextJob (s : Scope) : Scope :=
   { s with vars := [], funs := [], job := s.job + 1, tables := s.tables.filter stays,
            ended := s.ended ++ (s.tables.filter fun t => !stays t).map (·.name) }
 
+/-- 意味: 制限のある列の名前と、その制限。列の順。 -/
+def ScopeTable.limited (t : ScopeTable) : List (String × Limit) :=
+  (t.cols.zip t.limits).filterMap fun x => if x.2 = {} then none else some (x.1.1, x.2)
+
+/-- The limits in words, for a message. -/
+def ScopeTable.limitTexts (t : ScopeTable) : List String :=
+  t.limited.map fun x => x.1 ++ " " ++
+    " and ".intercalate ((if x.2.required then ["NOT NULL"] else []) ++ (x.2.length.map fun n => "length " ++ toString n).toList)
+
+/-- 意味: 文が作るテーブルの名前と、その列の名前と型。テーブルを作らない文では「なし」。 -/
+def Command.makes? : Command → Option (String × List (String × Ty))
+  | .create n _ _ q => some (n, q.output.map fun x => (x.1, x.2.type))
+  | .empty n _ _ cs => some (n, cs.map fun c => (c.name, c.type))
+  | _ => none
+
+/-- 意味: `a` のどの列も、同じ名前の列として `b` に在ること。`types` なら、型も同じであること。名前は、大文字と小文字を区別する。 -/
+def columnsWithin (types : Bool) (a b : List (String × Ty)) : Bool :=
+  a.all fun c => b.any fun d => decide (c.1 = d.1) && (!types || decide (c.2 = d.2))
+
+/-- 意味: 2 つの列の並びに、同じ名前の列が在ること。`types` なら、型も同じであること。順序は比べない。 -/
+def sameColumns (types : Bool) (a b : List (String × Ty)) : Bool := columnsWithin types a b && columnsWithin types b a
+
+/-- 意味: `columnsWithin` が確かめること。 -/
+theorem columnsWithin_iff {types : Bool} {a b : List (String × Ty)} :
+    columnsWithin types a b = true ↔ ∀ c ∈ a, ∃ d ∈ b, c.1 = d.1 ∧ (types = true → c.2 = d.2) := by
+  cases types <;> simp [columnsWithin]
+
 /-- 意味: 前からあるテーブルの列の制限について、外で確かめること。文が書いた制限より厳しくないこと。制限が無ければ、空。 -/
 def ScopeTable.limitNotes (t : ScopeTable) : List String :=
-  let ls := (t.cols.zip t.limits).filterMap fun (c, l) =>
-    let ws := (if l.required then ["NOT NULL"] else []) ++ (l.length.map fun n => "length " ++ toString n).toList
-    if ws.isEmpty then none else some (c.1 ++ " " ++ " and ".intercalate ws)
+  let ls := t.limitTexts
   if ls.isEmpty then [] else
     ["If the table " ++ t.name ++ " is there before the run, its columns have no stricter limits than the statements creating it write: " ++ ", ".intercalate ls ++
       "; the other columns have none."]

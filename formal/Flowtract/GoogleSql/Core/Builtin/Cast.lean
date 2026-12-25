@@ -30,14 +30,14 @@ inductive CastFact where
   deriving DecidableEq, Repr
 
 /-- FLOAT64 as a text: whole numbers of up to 15 digits, which every way of writing the shortest or the first 15 digits
-writes alike. The text of -0.0 is open: the documentation says that a zero has no sign, and BigQuery was seen to write `-0`
-for a computed value and `0` for a constant. So the test is `=` and not `beq`, for which the two zeros are equal.
+writes alike. The text of a zero is open: BigQuery was seen to write `-0` for a computed -0.0, `0` for a constant one and `0` after it was
+stored in a table, and a zero of the model may have the other sign in BigQuery, because a table never holds -0.0 (`Core.Stored`).
 
-意味: FLOAT64 の値の書き方。絶対値が 10¹⁵ より小さい整数は、整数として書く。`-0` と、ほかの値は、決まっていないものとする。 -/
+意味: FLOAT64 の値の書き方。0 でなく、絶対値が 10¹⁵ より小さい整数は、整数として書く。0 と、ほかの値は、決まっていないものとする。 -/
 def writeFloat (x : Float.Model) : TextRead :=
   match floatScaled? 1 x with
   | some n =>
-    if n.natAbs < 10 ^ 15 ∧ Float.Model.ofInt n = x then .value (.str (String.ofList (intChars n))) else .unsettled
+    if n ≠ 0 ∧ n.natAbs < 10 ^ 15 ∧ Float.Model.ofInt n = x then .value (.str (String.ofList (intChars n))) else .unsettled
   | none => .unsettled
 
 namespace CastFact
@@ -101,8 +101,36 @@ def text : CastFact → String
   | .parseBignumeric => "PARSE_BIGNUMERIC"
   | f => "a cast of " ++ f.source.text ++ " to " ++ f.target.text
 
+/-- 意味: 結果について言えること。FLOAT64 の 0 を文字列にしたものは、`0` か `-0` である。ほかの変換と、ほかの値では、何も述べない。 -/
+def fact (f : CastFact) (vs : List Value) (d : Datum) : Bool :=
+  (f.known vs).isSome || match f, vs with
+    | .floatToString, [some (.float x)] => !x.beq (.ofInt 0) || d == .str "0" || d == .str "-0"
+    | _, _ => true
+
+/-- 意味: `fact` に合う結果の 1 つ。 -/
+def sample : CastFact → Datum
+  | .floatToString => .str "0"
+  | f => f.target.someValue
+
 def entry (f : CastFact) : Entry :=
-  { Entry.of f.text [[f.source]] f.target with known := f.known, total := decide (f = .floatToString) }
+  { Entry.of f.text [[f.source]] f.target with
+    known := f.known, total := decide (f = .floatToString), fact := f.fact, sample := fun _ => f.sample }
+
+theorem fact_known {f : CastFact} {vs : List Value} {r : Except Err Value} (h : f.known vs = some r) (d : Datum) : f.fact vs d = true := by
+  unfold fact
+  simp only [h, Option.isSome_some, Bool.true_or]
+
+theorem sample_ok (f : CastFact) (vs : List Value) : f.sample.HasType f.target ∧ f.fact vs f.sample = true := by
+  constructor
+  · cases f with
+    | floatToString => exact trivial
+    | _ => dsimp only [sample]; exact SqlType.someValue_hasType _
+  · unfold fact
+    rw [Bool.or_eq_true]
+    refine .inr ?_
+    cases f with
+    | floatToString => split <;> first | simp [sample] | rfl
+    | _ => rfl
 
 theorem known_error {f : CastFact} {vs : List Value} {x : Err} (h : f.known vs = some (.error x)) : f ≠ .floatToString ∧ x = .argument := by
   unfold known at h
@@ -117,7 +145,7 @@ theorem known_error {f : CastFact} {vs : List Value} {x : Err} (h : f.known vs =
 theorem entry_ok (f : CastFact) : f.entry.Ok := by
   refine Entry.ok_of (takes := (decide <| · ∈ [[f.source]])) (u := f.target) rfl rfl
     (fun h _ => by simpa [entry, Entry.of, Entry.giving] using h) (fun {ts vs r} _ _ h => ?_) (fun h => (known_error h).2)
-    fun _ => ⟨SqlType.someValue_hasType _, rfl⟩
+    f.sample_ok
   change f.known vs = some r at h
   refine ⟨?_, fun x hx => (known_error (hx ▸ h)).2⟩
   match r, h with
@@ -134,11 +162,13 @@ theorem entry_ok (f : CastFact) : f.entry.Ok := by
     · (repeat' split at h) <;> cases h
     · cases h
   | .ok (some d), h =>
+    have hf : f.entry.fact vs d = true := fact_known h d
+    suffices hs : (f.entry.strict = true → none ∉ vs) ∧ d.HasType f.target from ⟨hs.1, hs.2, hf⟩
     unfold known at h
     split at h
     · cases h
     · split at h
-      · split at h <;> cases h; exact ⟨by simp, ‹_›, rfl⟩
+      · split at h <;> cases h; exact ⟨by simp, ‹_›⟩
       · split at h <;> cases h
       · cases h
     · cases h
@@ -188,7 +218,10 @@ private def bad (r : Option (Except Err Value)) : Bool := match r with
   | some (.error _) => true
   | _ => false
 
-example : is (one .floatToString (.float (.ofInt 1))) (some (.str "1")) ∧ is (one .floatToString (.float (.ofInt 0))) (some (.str "0")) ∧
+-- a zero of either sign: the text is open, and is `0` or `-0`
+example : (one .floatToString (.float (.ofInt 0))).isNone ∧ CastFact.fact .floatToString [some (.float (.ofInt 0))] (.str "-0") = true ∧
+    CastFact.fact .floatToString [some (.float (.neg (.ofInt 0)))] (.str "0.0") = false := by decide +kernel
+example : is (one .floatToString (.float (.ofInt 1))) (some (.str "1")) ∧
     (one .floatToString (.float (.neg (.ofInt 0)))).isNone ∧
     is (one .floatToString (.float (.ofInt (-120)))) (some (.str "-120")) ∧ (one .floatToString (.float (.ofScientific 5 (-1)))).isNone ∧
     (one .floatToString (.float .nan)).isNone ∧ (one .floatToString (.float (.ofScientific 1 15))).isNone := by decide +kernel

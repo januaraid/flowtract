@@ -69,7 +69,7 @@ reading_phrase warningConfirm (w : Adapter.Warning) : "{w}が確認を求める�
 reading_phrase dataformTextsOf (t : Adapter.Json) (k : String) : "{t}のキー{k}に書かれた文字列の一覧" := Adapter.Dataform.textsOf t k
 reading_phrase blankTextOf (s : String) : "{s}が空白だけかどうか" := Adapter.blankText s
 reading_phrase dataformOperationNode (a : Adapter.Json) : "Dataform の operations の要素{a}から読み取ったノード" := Adapter.Dataform.operationNode a
-reading_phrase dataformSourceProblems (j a : Adapter.Json) : "{a}が依存する宣言のうち規則に合わないものの理由の一覧（文書は{j}）" := Adapter.Dataform.sourceProblems j a
+reading_phrase dataformSourceProblems (j : Adapter.Json) (ds : List String) : "依存先{ds}にある宣言のうち規則に合わないものの理由の一覧（文書は{j}）" := Adapter.Dataform.sourceProblems j ds
 reading_phrase dataformDeclarationProblems (d : Adapter.Json) : "Dataform の宣言{d}が規則に合わない理由の一覧" := Adapter.Dataform.declarationProblems d
 reading_noun dataformOtherSections : "ノートブックなど、そのほかのアクションの節の名前と種別の名前の一覧" := Adapter.Dataform.otherSections
 reading_phrase dataformTargetName (x : Adapter.Json) : "対象の記述{x}が表す名前（読めなければ値なし）" := Adapter.Dataform.targetName x
@@ -88,13 +88,26 @@ reading_noun roleBefore : "クエリの前の SQL" := Adapter.Role.before
 reading_noun roleAfter : "クエリの後の SQL" := Adapter.Role.after
 reading_noun roleHeader : "sql_header" := Adapter.Role.header
 reading_noun roleOperation : "操作の本体" := Adapter.Role.operation
-reading_phrase dbtRunsOf (fr : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}の、実行の種類ごとに送るジョブ（全件更新のマニフェストは{fr}）" := Adapter.Dbt.runsOf fr e
-reading_phrase dbtHookSql (key : String) (e : Adapter.Json) : "dbt のモデル{e}の、名前{key}のフックのうち実行されるものの SQL の一覧（書かれた順）" := Adapter.Dbt.hookSql key e
+reading_phrase dbtRunsOf (c : Adapter.Dbt.Context) (fr : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}の、実行の種類ごとに送るジョブ（文脈は{c}、全件更新のマニフェストは{fr}）" := Adapter.Dbt.runsOf c fr e
+reading_phrase dbtHookSql (c : Adapter.Dbt.Context) (key : String) (e : Adapter.Json) : "dbt のモデル{e}の、名前{key}のフックのうち実行されるものの SQL の一覧（書かれた順、文脈は{c}）" := Adapter.Dbt.hookSql c key e
 reading_phrase dbtHooksOf (key : String) (e : Adapter.Json) : "dbt のモデル{e}に書かれた、名前{key}のフックの一覧" := Adapter.Dbt.hooksOf key e
 reading_phrase dbtHookRuns (h : Adapter.Json) : "フック{h}が実行されるか（transaction が false でないか）" := Adapter.Dbt.hookRuns h
-reading_phrase hookTextOf (rel raw : String) : "フックの SQL {raw}の、テーブルの名前{rel}を埋めた文字列（実行時に展開される Jinja が残れば値なし）" := Adapter.hookText rel raw
+reading_phrase hookTextOf (n : Adapter.HookNames) (raw : String) : "フックの SQL {raw}の、名前を{n}の値に置き換えた文字列（値の決まらない Jinja があれば値なし）" := Adapter.hookText n raw
+reading_noun hookNamesWord : "フックの中で使える名前" note "自分のテーブルを表す this、モデルを指す ref、ソースを指す source と、それぞれの値。" := Adapter.HookNames
+reading_phrase dbtHookNames (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}のフックの中で使える名前（文脈は{c}）" := Adapter.Dbt.hookNames c e
+reading_phrase hookNamesValue (n : Adapter.HookNames) (x : Adapter.HookName) : "{n}での、{x}の値（決まらなければ値なし）" := n.value x
+reading_noun hookNameWord : "フックの中の名前" := Adapter.HookName
+reading_phrase hookNameThis (part : Option String) : "自分のテーブル（部分の指定は{part}）" := Adapter.HookName.own part
+reading_phrase hookNameRef (g : Option String) (name : String) : "モデル{name}への ref（パッケージの指定は{g}）" := Adapter.HookName.ref g name
+reading_phrase hookNameSource (g name : String) : "ソース{g}のテーブル{name}への source" := Adapter.HookName.source g name
+reading_phrase isRenderedWords (cs : List Char) : "文字の並び{cs}に、Jinja の始まりか終わりの印があるかどうか" := Adapter.isRendered cs
+reading_noun hookPieceWord : "フックの SQL の部分" note "そのまま送る 1 文字、二重の波括弧の中身、注釈の中身のどれか。" := Adapter.HookPiece
+reading_phrase hookPieceWritten (p : Adapter.HookPiece) : "部分{p}の、フックに書かれた形の文字の並び" := p.written
+reading_phrase hookPieceSent (n : Adapter.HookNames) (p : Adapter.HookPiece) : "部分{p}の代わりに送る文字列（名前の値は{n}、決まらなければ値なし）" := p.sent n
+reading_phrase hookPiecesOf (n : Nat) (cs : List Char) : "フックの文字の並び{cs}を部分に分けたもの（繰り返しは{n}回まで、読めなければ値なし）" := Adapter.hookPieces n cs
+reading_phrase dbtShadowedBy (e : Adapter.Json) : "マクロ{e}が、フックの中で取って代わる語（this、ref、source のうち）の一覧" := Adapter.Dbt.shadowedBy e
 reading_phrase dbtRelationOf (e : Adapter.Json) : "dbt のモデル{e}のテーブルの名前（SQL に書く形）" := Adapter.Dbt.relationOf e
-reading_phrase dbtSettingProblems (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものの一覧" := Adapter.Dbt.settingProblems e
+reading_phrase dbtSettingProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものの一覧（文脈は{c}）" := Adapter.Dbt.settingProblems c e
 reading_phrase dbtContextSourceTexts (c : Adapter.Dbt.Context) : "{c}での、ソースの書き方と名前の一覧" := c.sourceTexts
 reading_phrase dbtNamedSources (c : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) : "増分更新のモデル{e}のコードに書かれているソースの名前の一覧（文脈は{c}、増分の結果は{inc}、全件更新の結果は{fr}）" := Adapter.Dbt.namedSources c inc fr e
 reading_phrase dbtModelDeps (c : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}の依存先の一覧（文脈は{c}、増分の結果は{inc}、全件更新の結果は{fr}）" := Adapter.Dbt.modelDeps c inc fr e
@@ -141,11 +154,16 @@ reading_names Flowtract.Adapter.Dataform.table_nested_key_unsupported : "table" 
 reading_names Flowtract.Adapter.Dbt.model_nested_key_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "table" => "キーの表", "e" => "モデルの要素", "v" => "中のオブジェクト"
 reading_names Flowtract.Adapter.one_class : "table" => "キーの表", "f" => "キーの定義", "g" => "同じ表のキーの定義"
 reading_names Flowtract.Adapter.premise_listed : "table" => "キーの表", "pre" => "場所の名前", "obj" => "設定の並び", "k" => "キーの名前", "v" => "書かれた値", "f" => "キーの定義", "defaults" => "既定値の一覧", "confirm" => "確認事項の文"
-reading_names Flowtract.Adapter.hookText_verbatim : "relation" => "テーブルの名前", "raw" => "書かれたフックの文", "s" => "送る文"
+reading_names Flowtract.Adapter.hookText_verbatim : "n" => "使える名前", "raw" => "書かれたフックの文"
+reading_names Flowtract.Adapter.hookText_rendered : "n" => "使える名前", "raw" => "書かれたフックの文", "s" => "送る文", "parts" => "送信文字列つき部分の並び", "x" => "送信文字列つき部分"
+reading_names Flowtract.Adapter.hookPieces_written : "n" => "繰り返しの上限", "raw" => "書かれた文字の並び", "ps" => "分けた部分の並び"
+reading_names Flowtract.Adapter.Dbt.hook_names_dependency : "m" => "マニフェスト", "e" => "モデルの要素", "s" => "置き換える値", "g" => "パッケージかソースの名前", "name" => "書かれた名前", "kv" => "指される要素", "p" => "書かれたパッケージの名前"
+reading_names Flowtract.Adapter.Dataform.step_disabled : "j" => "文書", "a" => "操作の要素", "x" => "対応範囲外の理由"
+reading_names Flowtract.Adapter.Dataform.steps_handed_over : "j" => "文書", "a" => "アクションの要素", "x" => "依存先の名前", "d" => "引き継いだ依存先"
 reading_names Flowtract.Adapter.DeclaredUpdate.settled_plain : "u" => "宣言から決めた更新", "v" => "確定した更新", "s" => "更新の文の宣言", "cols" => "キーの列名"
 reading_names Flowtract.Adapter.DeclaredUpdate.settled_unknown : "u" => "宣言から決めた更新", "reason" => "拒否の理由", "r" => "答えの理由"
 reading_names Flowtract.Adapter.Dataform.settings_classified : "table" => "キーの表", "f" => "キーの定義"
-reading_names Flowtract.Adapter.Dataform.declaration_unsupported : "j" => "文書", "d" => "ソースの宣言", "t" => "テーブルの要素", "n" => "読み取ったノード"
+reading_names Flowtract.Adapter.Dataform.declaration_unsupported : "j" => "文書", "d" => "ソースの宣言", "ds" => "依存先の一覧", "n" => "読み取ったノード"
 reading_names Flowtract.Adapter.Dataform.sends_written : "t" => "テーブルの要素", "a" => "操作の要素", "path" => "実行の種類"
 reading_names Flowtract.Adapter.Dataform.premise_warned : "j" => "文書", "t" => "テーブルの要素", "x" => "確認する事実", "w" => "警告"
 reading_names Flowtract.Adapter.Dataform.action_premise_warned : "j" => "文書", "a" => "操作か宣言の要素", "x" => "確認する事実", "w" => "警告"
@@ -155,7 +173,7 @@ reading_names Flowtract.Adapter.Dbt.settings_classified : "table" => "キーの�
 reading_names Flowtract.Adapter.Dbt.custom_key_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "k" => "キーの名前", "v" => "書かれた値"
 reading_names Flowtract.Adapter.Dbt.custom_key_warned : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "マニフェストのnodesの項目", "k" => "キーの名前", "v" => "書かれた値", "place" => "キーの場所", "d" => "列の記述", "w" => "警告"
 reading_names Flowtract.Adapter.Dbt.unwritable_setting_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素"
-reading_names Flowtract.Adapter.Dbt.sends_written : "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "path" => "実行の種類", "job" => "ジョブ", "key" => "フックのキー", "s" => "送る文", "h" => "フックの要素", "raw" => "書かれたフックの文"
+reading_names Flowtract.Adapter.Dbt.sends_written : "ctx" => "読み取りの文脈", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "path" => "実行の種類", "job" => "ジョブ", "key" => "フックのキー", "s" => "送る文", "h" => "フックの要素", "raw" => "書かれたフックの文"
 reading_names Flowtract.Adapter.Dbt.premise_warned : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "マニフェストのnodesの項目", "x" => "確認する事実", "w" => "警告"
 reading_names Flowtract.Pipeline.expectedTables_complete : "ty" => "文の型付け", "names" => "列名の求め方", "nodes" => "閉包のノード", "cat" => "テーブルの列の型", "es" => "期待するスキーマの一覧"
 

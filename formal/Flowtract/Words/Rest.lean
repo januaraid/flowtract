@@ -51,6 +51,13 @@ reading_phrase elabLib (e : Elab) : "{e}が信頼する、要件の文と前提�
 reading_phrase rawNodeOrdering (n : Adapter.RawNode) : "{n}の順序だけの依存先の一覧" note "Dataform のアサーション。SQL はその結果を読まない。前提にも結論にも使わない。" := n.ordering
 reading_phrase dataformOrderingNames (j : Adapter.Json) : "成果物{j}のアサーションと単体テストの名前の一覧" := Adapter.Dataform.orderingNames j
 reading_phrase dataformStoppingNames (j : Adapter.Json) : "成果物{j}のアサーションのうち、無効にされていないものの名前の一覧" := Adapter.Dataform.stoppingNames j
+reading_phrase dataformIsStep (j a : Adapter.Json) : "成果物{j}の操作{a}を、ノードにせずに、その依存先だけを引き継ぐかどうか"
+  note "無効にされ、テーブルを作ると宣言されておらず、キーと名前についてほかに対応範囲外の理由が無く、名前が文書に一度だけ現れる操作。実行しても何も送られない。" := Adapter.Dataform.isStep j a
+reading_phrase dataformNamePartProblems (a : Adapter.Json) : "Dataform のアクション{a}の名前の部分のうち、そのままつなげないものの報告の一覧" := Adapter.Dataform.namePartProblems a
+reading_phrase dataformSteps (j : Adapter.Json) : "成果物{j}の、ノードにしない無効な操作の名前と依存先の一覧" := Adapter.Dataform.steps j
+reading_phrase dataformReadDeps (j a : Adapter.Json) : "{a}の依存先の名前の一覧（{j}の、ノードにしない無効な操作は、その依存先に置き換える）" := Adapter.Dataform.readDeps j a
+reading_phrase dataformPassOn (ss : List (String × List String)) (n : Nat) (ds : List String) : "{ds}にある無効な操作を、一覧{ss}に従って、多くて{n}回、その依存先に置き換えたもの" := Adapter.Dataform.passOn ss n ds
+reading_phrase dataformHanded (ss : List (String × List String)) (ds : List String) (x : String) : "{x}は、依存先{ds}にあるか、そこから無効な操作{ss}を通って届く" := Adapter.Dataform.Handed ss ds x
 reading_phrase readNodesWords : "変換が読む式と走査のノードの種類の一覧" := SelfDescription.readNodes
 reading_phrase ruleReadsExpr (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を式として読んだ結果" := (GoogleSql.Tree.rules e n).1.parse m
 reading_phrase ruleReadsScan (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を走査として読んだ結果" := (GoogleSql.Tree.rules e n).2.parse m

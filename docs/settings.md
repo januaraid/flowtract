@@ -38,8 +38,8 @@
 | `incrementalStrategy`、`uniqueKey` | 2 | 更新の文の方式とキー | 更新の宣言。知らない方式は断る |
 | `where` | 2（増分テーブルでなければ 1） | 増分クエリを包む条件 | 更新の宣言 |
 | `protected` | 3 | 全件更新で作り直さない | `fullRefresh: never` |
-| `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。ただし、更新の文は `EXECUTE IMMEDIATE` で実行され、スクリプトの変数が見えないので、更新先を絞る条件が変数を読むものは断る。列に違いがあれば失敗するか、テーブルの列を変える | 前提: 既存のテーブルの列が、クエリの列と同じである |
-| `disabled` | 4 | 実行されないので、テーブルはこのクエリから作られない | |
+| `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。ただし、更新の文は `EXECUTE IMMEDIATE` で実行され、スクリプトの変数が見えないので、更新先を絞る条件が変数を読むものは断る。列に違いがあれば失敗するか、テーブルの列を変える | 作成のクエリと増分クエリの列の名前（大文字と小文字を区別する）を比べ、違えば断る。代わりの書き方: 両方のクエリに同じ列を書くか、`IGNORE` にする。前提: 既存のテーブルの列が、クエリの列と同じである |
+| `disabled` | 4 | 実行されないので、テーブルはこのクエリから作られない | 有効にするか、このテーブルを読まない対象を選ぶ。前からあるテーブルを読むのなら、`declarations` に宣言し、そのアクションをプロジェクトから除く |
 | `materialized` | 4 | 更新するのは BigQuery で、内容の新しさが成果物から決まらない | |
 | 実行時のコンパイル（`jitCode`、`compilationMode`） | 4 | コンパイル結果に SQL が無い | |
 
@@ -85,7 +85,7 @@
 | `defaultLocation`、`defaultReservation`、`defaultJobLabels` | 1 | ジョブの実行場所と名札 |
 | `disableAssertions`、`includeTestsInCompiledGraph` | 1 | アサーションとテストは、前提にも証明の代わりにもしない。失敗するとノードが実行されないものとして挙げるのは、無効にされていないアサーションだけ |
 | `lineageEnabled`、`defaultNotebookRuntimeOptions` | 1 | 来歴の送信、ノートブックだけに関わる |
-| 操作（`operations`） | 4 | SQL を `runs` に載せた「操作」のノードとして読む。`hasOutput` は、その名前のテーブルを作るという宣言。閉包に含む対象は断る |
+| 操作（`operations`） | 4（無効にされ、`hasOutput` を宣言していなければ 1） | SQL を `runs` に載せた「操作」のノードとして読む。`hasOutput` は、その名前のテーブルを作るという宣言。閉包に含む対象は断る。無効にされ、`hasOutput` を宣言していない操作は、何も送らないので、ノードにしない。それに依存するアクションは、その依存先を引き継ぐ。読み取りの注記に名前を挙げる。対象に指定すると、その名前のノードが無いので、終了コードは 3 |
 | アサーション、テスト、ノートブック、データの準備、プロパティグラフ | 4 | 対応しないノードとして読む。閉包に無ければ、検証を妨げない |
 
 ## dbt
@@ -97,10 +97,10 @@
 | `tags`、`meta`、`docs`、`group`、`access`、`static_analysis`、`freshness` | 1 | 選択、文書、解析のときの検査だけに使う | |
 | `labels`、`labels_from_meta`、`resource_tags`、`persist_docs` | 1 | テーブルに付く名札と説明 | |
 | `reservation` | 1 | ジョブが使う処理能力 | |
-| `pre-hook`、`post-hook` | 2 | テーブルを書く文の前後に、フックごとに別のジョブで送る | `runs`。`{{ this }}` だけを名前に置き換える。ほかの Jinja を含めば断る（送る文が実行のときに決まる） |
+| `pre-hook`、`post-hook` | 2 | テーブルを書く文の前後に、フックごとに別のジョブで送る | `runs`。`{{ this }}`、`{{ this.schema }}` など（`database`、`schema`、`identifier`、`table`、`name`）、`{{ ref('モデル') }}`、`{{ ref('パッケージ', 'モデル') }}`、`{{ source('ソース', 'テーブル') }}` を名前に置き換え、注釈 `{# … #}` を除く。ほかの Jinja を含めば断る（送る文が実行のときに決まる）。プロジェクトに `this`、`ref`、`source` という名前のマクロかパッケージがあれば、その語を使うフックも断る。マクロは、モデルのファイルの `config()` の中で呼べば、展開した文が成果物に書かれる |
 | `transaction: false` のフック | – | 表・ビュー・増分更新のモデルでは、dbt が実行しない | `runs` に入れず、警告 `hook_not_run` |
 | `sql_header` | 2 | テーブルを書く文と同じジョブの先頭に送る | `runs`。`;` で終わっていなければ断る |
-| `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | クエリを、列を契約の順に選ぶ問い合わせで包む。`not_null` の列は `notNull`。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
+| `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | 契約のあるテーブルは、クエリだけでなく、dbt が送る `CREATE TABLE` の文として読む。列の順序、契約の型への変換、`not_null`、`STRING(L)` と `BYTES(L)` の長さは、その文の意味になり、制限に合わない値があれば実行は失敗する。`NUMERIC(P, S)` などの桁数の指定は断る。代わりの書き方: 契約の型を `NUMERIC` にし、丸めはクエリに `ROUND` で書く。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
 | `grants`、`grant_access_to` | 3 | 読める人が変わる。行は変わらない | 前提: 実行するアカウントが権限を変えられる |
 | `kms_key_name` | 3 | 鍵を使えなければ失敗する | 前提: 鍵を使える |
 | `job_execution_timeout_seconds` | 3 | 長くかかるジョブが失敗する | 前提: その時間の中に終わる |
@@ -127,7 +127,7 @@
 | `enable_change_history` | 1（ビューでは 4） | 履歴を別に残す。ビューでは文が失敗する | |
 | `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。`microbatch` と知らない方式は断る |
 | 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ（`nullsMatchChoices`） |
-| `on_schema_change`（`ignore` 以外） | 3 | Dataform の `onSchemaChange` と同じ | 同じ |
+| `on_schema_change`（`ignore` 以外） | 3 | Dataform の `onSchemaChange` と同じ。dbt は列の型も比べる | 同じ。型の違いも断る（`append_new_columns` で型だけが違うときは、dbt は何も変えないが、これも断る） |
 | `full_refresh: false` | 3 | 全件更新で作り直さない | `fullRefresh: never`。`settings` の一覧には現れない |
 | `full_refresh: true` | 2（方式が `microbatch` などなら 4） | 毎回作り直し、増分クエリは実行されない。`microbatch` は、この設定があっても期間ごとに実行する | テーブルとして読む（`alwaysRebuilt`） |
 

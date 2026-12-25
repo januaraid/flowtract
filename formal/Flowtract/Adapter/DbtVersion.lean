@@ -331,7 +331,7 @@ private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e :
   have hf : flagDependence (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
       flagDependence inc fr e := by
     unfold flagDependence; rw [h2, incremental_eq, incremental_eq, other_eq, other_eq]
-  have hr : runsOf (fr.map (withVersion · v)) e = runsOf fr e := by
+  have hr : runsOf ctx (fr.map (withVersion · v)) e = runsOf ctx fr e := by
     unfold runsOf; rw [incremental_eq, other_eq]
   have hd : modelDeps ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e = modelDeps ctx inc fr e := by
     unfold modelDeps namedSources
@@ -498,8 +498,11 @@ private theorem context_eq (m : Json) (v : String) :
     unfold idMap
     rw [names_eq, withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide),
       flatMap_congr fun sec hs => by rw [ha sec hs]]
+  have hsh : hookShadowsOf (withVersion m v) = hookShadowsOf m := by
+    unfold hookShadowsOf
+    rw [withVersion_entries m v "macros" (by decide)]
   unfold contextOf
-  rw [hid, names_eq, withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide)]
+  rw [hid, names_eq, withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide), hsh]
 
 /-- 題名: dbt の版の値を変えて、モデルの読み取りで変わるのは、規則の知らないキーを挙げる理由があるかどうかだけである
 

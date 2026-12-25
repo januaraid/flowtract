@@ -107,6 +107,16 @@ def RawNode.dynamicSource (n : RawNode) : Option String :=
   | some (.dataform d) => if d.compared then some dataformStaging else none
   | _ => none
 
+/-- With a schema change policy other than `IGNORE` the tool puts the result of the query into an intermediate table and compares the
+columns of this table with those of the existing one: Dataform the names, dbt the names and the types.
+
+意味: ツールが列の違いを確かめてから更新するときの、列を比べる途中のテーブルの名前と、型も比べるかどうか。確かめないときは「なし」。 -/
+def RawNode.staging? (n : RawNode) : Option (String × Bool) :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.dataform d) => if d.compared then some (dataformStaging, false) else none
+  | some (.dbt d) => if d.compared then some (n.name ++ "__dbt_tmp", true) else none
+  | _ => none
+
 /-- 意味: Dataform の更新の文に書き込まれる、作者の書いた条件。 -/
 def RawNode.conditions (n : RawNode) : List String :=
   match (n.incremental.map (·.statement) : Option UpdateStatement) with

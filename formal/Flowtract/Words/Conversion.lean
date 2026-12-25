@@ -192,7 +192,7 @@ reading_phrase answersOf (ds : Proto.Descriptors) (rs : List Translate.Response)
   := Translate.Answers ds rs cs env tables node sql s
 
 
-reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、NULL を許さない列の宣言も無い）かどうか" := Translate.queryOnly n
+reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も無い）かどうか" := Translate.queryOnly n
 reading_phrase nodePlainView (n : Adapter.RawNode) : "{n}に、更新の宣言も、NULL を許さない列の宣言も無いかどうか" := Translate.plainView n
 reading_phrase nodeOnlyQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) :
     "{n}を作るときに送る文の全体を、{desk}で読み（宣言したテーブル：{tables}、更新された依存先：{moved}）、直した並びに残るのが、{s}だけである"
@@ -221,6 +221,7 @@ reading_names Flowtract.Translate.context_unique : "cs" => "契約の一覧"
 reading_names Flowtract.Translate.extern_registered : "cs" => "契約の一覧", "n" => "答えの中の名前", "k" => "文脈番号", "m" => "モデルの名前", "d" => "由来の契約"
 reading_names Flowtract.Translate.step_origin : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "ノードのSQL", "tables" => "解析用のテーブル宣言", "t" => "宣言されたテーブル"
 reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "moved" => "更新された依存先", "v" => "ビューのまま載るか", "stmt" => "残った問い合わせ"
+reading_names Flowtract.Translate.step_update_shape : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "c" => "作成の文の並び", "u" => "更新の文の並び", "refresh" => "全件更新の文の並び", "tables" => "解析用のテーブル宣言", "start" => "前もって分かっている名前", "own" => "作成の後のテーブル", "creation" => "作成のジョブ", "texts" => "更新のジョブ", "again" => "全件更新のジョブ", "s1" => "作成後の見える範囲", "s2" => "更新後の見える範囲", "s3" => "全件更新後の見える範囲", "after" => "更新の後のテーブル", "rebuilt" => "全件更新の後のテーブル", "r" => "全件更新の並び", "t" => "途中のテーブルの名前", "types" => "型も比べるか", "commands" => "更新時の送信文", "x" => "送る文", "cols" => "途中のテーブルの列", "m" => "作られるテーブル"
 reading_names Flowtract.Translate.fixed_responses : "sha" => "SHA-256の計算", "rs" => "差し替えた答えの一覧"
 reading_names Flowtract.Translate.refused_reading_never_translated : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_columns : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"

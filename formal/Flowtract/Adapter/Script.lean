@@ -548,18 +548,184 @@ def suffixed (table suffix : String) : String :=
   | '`' :: r => String.ofList r.reverse ++ suffix ++ "`"
   | _ => table ++ suffix
 
-/-! ## Hooks of dbt -/
+/-! ## Hooks of dbt
 
-/-- The SQL of a dbt hook after the only substitution that is made.
+dbt writes the text of a hook into the manifest as the author wrote it and renders it when the model
+runs. This is no interpreter of Jinja: a closed list of names is read, and any other expression
+or statement refuses the hook. -/
 
-意味: dbt のフックの SQL。成果物には Jinja を展開する前の形で書かれている。`{{ this }}` は、そのノードの
-テーブルの名前に置き換える。それ以外の Jinja を含むものは、値が実行時に決まるので「なし」。
+/-- The marks at which dbt renders a text; a text without one is sent as it is
+(`_HAS_RENDER_CHARS_PAT` of dbt).
+
+意味: 文字の並びに、Jinja の始まり（`{{`、`{%`、`{#`）か終わり（`}}`、`%}`、`#}`）の印があること。無ければ、dbt は文字列を
+そのまま使う。 -/
+def isRendered : List Char → Bool
+  | [] => false
+  | a :: r =>
+    (a == '{' && (r.head? == some '{' || r.head? == some '%' || r.head? == some '#')) ||
+      ((a == '}' || a == '%' || a == '#') && r.head? == some '}') || isRendered r
+
+/-- A part of a hook.
+
+意味: フックの文字列の部分。そのまま送る 1 文字、`{{ … }}` の中身、`{# … #}` の中身のどれか。 -/
+inductive HookPiece where
+  | text (c : Char)
+  | value (s : List Char)
+  | comment (s : List Char)
+  deriving DecidableEq, Repr
+
+/-- 意味: 部分を、フックに書かれた形に戻した文字の並び。 -/
+def HookPiece.written : HookPiece → List Char
+  | .text c => [c]
+  | .value s => '{' :: '{' :: (s ++ ['}', '}'])
+  | .comment s => '{' :: '#' :: (s ++ ['#', '}'])
+
+/-- 意味: 文字の並びを、最初に `c` と `}` が続くところの、前と後に分けたもの。無ければ「なし」。 -/
+def closedBy (c : Char) : List Char → Option (List Char × List Char)
+  | [] => none
+  | a :: r =>
+    if a == c && r.head? == some '}' then some ([], r.drop 1)
+    else (closedBy c r).map fun x => (a :: x.1, x.2)
+
+/-- 意味: フックの文字の並びを部分に分けたもの。`{% … %}` があるか、閉じない `{{`、`{#` があれば「なし」。最初の数は、繰り返しの
+上限（文字の数で足りる）。
+
+例: `drop table {{ this }}` は、`drop table ` の 11 文字と、中身が ` this ` の `{{ … }}`。 -/
+def hookPieces : Nat → List Char → Option (List HookPiece)
+  | _, [] => some []
+  | 0, _ :: _ => none
+  | n + 1, a :: r =>
+    if a == '{' && r.head? == some '{' then
+      (closedBy '}' (r.drop 1)).bind fun x => (hookPieces n x.2).map (.value x.1 :: ·)
+    else if a == '{' && r.head? == some '#' then
+      (closedBy '#' (r.drop 1)).bind fun x => (hookPieces n x.2).map (.comment x.1 :: ·)
+    else if a == '{' && r.head? == some '%' then none
+    else (hookPieces n r).map (.text a :: ·)
+
+/-- 意味: `{{ … }}` の中の語。名前、引用符で囲んだ文字列、記号（`(`、`)`、`,`、`.`）のどれか。 -/
+inductive HookWord where
+  | name (s : String)
+  | text (s : String)
+  | mark (c : Char)
+  deriving DecidableEq, Repr
+
+/-- 意味: 読みかけの名前（逆順の文字の並び）を、語の並びの先頭に加えたもの。空なら何もしない。 -/
+def withHookName (word : List Char) (rest : List HookWord) : List HookWord :=
+  if word.isEmpty then rest else .name (String.ofList word.reverse) :: rest
+
+/-- 意味: `{{ … }}` の中身を語に分けたもの。`quote` は、読んでいる文字列を囲む引用符、`word` は読みかけの語。名前・文字列・4 つの
+記号・空白のほかの文字、文字列の中の逆斜線か改行、閉じない文字列があれば「なし」。空白を削る印（`{{-`）と絞り込み（`|`）も、これで断る。 -/
+def hookWords (quote : Option Char) (word : List Char) : List Char → Option (List HookWord)
+  | [] => if quote.isSome then none else some (withHookName word [])
+  | c :: r =>
+    match quote with
+    | some q =>
+      if c == q then (hookWords none [] r).map (.text (String.ofList word.reverse) :: ·)
+      else if c == '\\' || c == '\n' then none
+      else hookWords (some q) (c :: word) r
+    | none =>
+      if c.isAlphanum || c == '_' then hookWords none (c :: word) r
+      else if c.isWhitespace then (hookWords none [] r).map (withHookName word)
+      else if c == '\'' || c == '"' then (hookWords (some c) [] r).map (withHookName word)
+      else if c == '(' || c == ')' || c == ',' || c == '.' then
+        (hookWords none [] r).map fun ws => withHookName word (.mark c :: ws)
+      else none
+
+/-- 意味: フックの中で値が決まる名前。`this`（とその部分）、`ref`、`source` の 3 つに限る。
+
+例: `this.schema` は、部分が `schema` の `this`。 -/
+inductive HookName where
+  /-- 意味: 自分のテーブル。部分の指定があれば、名前のその部分。 -/
+  | own (part : Option String)
+  /-- 意味: モデルの参照。パッケージの指定は無くてもよい。 -/
+  | ref (package : Option String) (model : String)
+  /-- 意味: ソースの参照。 -/
+  | source (source table : String)
+  deriving DecidableEq, Repr
+
+/-- 意味: 語の並びが表す名前。`this`、`this.部分`、`ref('モデル')`、`ref('パッケージ', 'モデル')`、`source('ソース', 'テーブル')` の形に
+ちょうど一致しなければ「なし」。 -/
+def hookName : List HookWord → Option HookName
+  | [.name w] => if w == "this" then some (.own none) else none
+  | [.name w, .mark p, .name k] => if w == "this" && p == '.' then some (.own (some k)) else none
+  | [.name w, .mark o, .text a, .mark c] =>
+    if w == "ref" && o == '(' && c == ')' then some (.ref none a) else none
+  | [.name w, .mark o, .text a, .mark m, .text b, .mark c] =>
+    if o == '(' && m == ',' && c == ')' then
+      if w == "ref" then some (.ref (some a) b) else if w == "source" then some (.source a b) else none
+    else none
+  | _ => none
+
+/-- 意味: フックが名前で指せるテーブル。`group` はパッケージかソースの名前、`text` は SQL での書き方（テーブルを持たないか、決まった
+形でなければ「なし」）。 -/
+structure HookTable where
+  group : Option String
+  name : String
+  text : Option String
+  deriving DecidableEq, Repr
+
+/-- What the names of a hook stand for, for one model.
+
+意味: モデル一つのフックの中で使える名前と、その値。
+
+例: `this` の値 `own` が `` `p`.`mart`.`sales` ``、参照できるモデルが `orders` だけ。 -/
+structure HookNames where
+  /-- 意味: 自分のテーブルの、SQL での書き方。 -/
+  own : String
+  /-- 意味: `this` の部分の名前と値。 -/
+  parts : List (String × String)
+  /-- 意味: `ref` で指せるモデルなど。 -/
+  refs : List HookTable
+  /-- 意味: `source` で指せるソースのテーブル。 -/
+  sources : List HookTable
+  /-- 意味: プロジェクトのマクロかパッケージが同じ名前を持つので、意味が決まらない語。 -/
+  shadowed : List String
+
+/-- 意味: テーブルの名前が `name` で、`group` の指定があればそれとも一致すること。 -/
+def HookTable.named (group : Option String) (name : String) (t : HookTable) : Bool :=
+  t.name == name && group.all fun g => t.group == some g
+
+/-- 意味: 名前に合うテーブルがちょうど一つのときの、その書き方。 -/
+def theTable (ts : List HookTable) (group : Option String) (name : String) : Option String :=
+  match ts.filter (·.named group name) with
+  | [t] => t.text
+  | _ => none
+
+/-- 意味: 名前の値。同じ名前のマクロかパッケージがあれば「なし」。 -/
+def HookNames.value (n : HookNames) : HookName → Option String
+  | .own part =>
+    if n.shadowed.contains "this" then none
+    else match part with
+      | none => some n.own
+      | some k => n.parts.lookup k
+  | .ref g name => if n.shadowed.contains "ref" then none else theTable n.refs g name
+  | .source s name => if n.shadowed.contains "source" then none else theTable n.sources (some s) name
+
+/-- 意味: 文字が、Jinja の空白の扱いを変える印（`-` か `+`）であること。 -/
+def trimMark (c : Option Char) : Bool := c == some '-' || c == some '+'
+
+/-- 意味: 部分の代わりに送る文字列。`{{ … }}` は名前の値、注釈は空。値が決まらなければ「なし」。 -/
+def HookPiece.sent (n : HookNames) : HookPiece → Option String
+  | .text c => some (String.singleton c)
+  | .value s => ((hookWords none [] s).bind hookName).bind n.value
+  | .comment s => if trimMark s.head? || trimMark s.getLast? then none else some ""
+
+/-- 意味: 部分の並びの代わりに送る文字列の並び。一つでも決まらなければ「なし」。 -/
+def sentPieces (n : HookNames) : List HookPiece → Option (List String)
+  | [] => some []
+  | p :: ps => (p.sent n).bind fun s => (sentPieces n ps).map (s :: ·)
+
+/-- The SQL of a dbt hook after the only substitutions that are made. Rendering also makes every line end a
+line feed; a text where that would change something is refused.
+
+意味: dbt のフックの SQL。成果物には Jinja を展開する前の形で書かれている。Jinja の印が無ければ、書かれたまま。あれば、
+`{{ this }}`、`{{ ref(…) }}`、`{{ source(…) }}` を名前の値に置き換え、注釈を除く。それ以外の Jinja を含むものは、値が実行時に決まるので「なし」。
 
 例: `delete from {{ this }} where d is null` は、`{{ this }}` を `` `p`.`d`.`t` `` に置き換えたもの。 -/
-def hookText (relation raw : String) : Option String :=
-  let parts := (raw.splitOn "{{ this }}").flatMap (·.splitOn "{{this}}")
-  if parts.any fun s => ["{{", "{%", "{#"].any fun m => (s.splitOn m).length > 1 then none
-  else some (relation.intercalate parts)
+def hookText (n : HookNames) (raw : String) : Option String :=
+  if isRendered raw.toList = false then some raw
+  else if raw.toList.contains '\r' then none
+  else ((hookPieces raw.toList.length raw.toList).bind (sentPieces n)).map String.join
 
 /-! ## What the texts keep -/
 
@@ -594,17 +760,133 @@ theorem UpdateStatement.jobs_nonempty (u : UpdateStatement) (t : Destination) (q
     unfold DbtUpdate.jobs
     cases d.method <;> cases d.compared <;> simp
 
-/-- 題名: Jinja を含まないフックの SQL は、成果物に書かれたまま渡される
+/-- 題名: Jinja の印の無いフックの SQL は、成果物に書かれたまま渡される
 
 変数:
-* `relation` — ノードのテーブルの名前。例: `` `p`.`d`.`t` ``
+* `n` — フックの中で使える名前。例: `this` が `` `p`.`d`.`t` ``
 * `raw` — 成果物に書かれたフックの SQL。例: `select 1` -/
-theorem hookText_verbatim (relation raw : String) (h : raw.splitOn "{{ this }}" = [raw])
-    (h' : raw.splitOn "{{this}}" = [raw]) (s : String) (hs : hookText relation raw = some s) :
-    s = raw := by
-  simp only [hookText, h, h', List.flatMap_cons, List.flatMap_nil, List.append_nil] at hs
+theorem hookText_verbatim (n : HookNames) (raw : String) (h : isRendered raw.toList = false) :
+    hookText n raw = some raw := by
+  simp [hookText, h]
+
+private theorem closedBy_written {c : Char} : ∀ {l : List Char} {x : List Char × List Char},
+    closedBy c l = some x → l = x.1 ++ c :: '}' :: x.2
+  | [], x, h => by simp [closedBy] at h
+  | a :: r, x, h => by
+    simp only [closedBy] at h
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain ⟨rfl, hr⟩ := hc
+      cases h
+      cases r with
+      | nil => simp at hr
+      | cons b r =>
+        have hb : b = '}' := by simpa using hr
+        subst hb
+        rfl
+    · obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.1 h
+      show a :: r = a :: (y.1 ++ c :: '}' :: y.2)
+      rw [← closedBy_written hy]
+
+private theorem opened {a c : Char} {r : List Char} (h : (a == '{' && r.head? == some c) = true) :
+    a :: r = '{' :: c :: r.drop 1 := by
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨rfl, hr⟩ := h
+  cases r with
+  | nil => simp at hr
+  | cons b r =>
+    have hb : b = c := by simpa using hr
+    subst hb
+    rfl
+
+/-- 題名: フックを分けた部分を、書かれた形に戻してつなぐと、もとの文字の並びになる
+
+変数:
+* `n` — 繰り返しの上限。例: 文字の数
+* `raw` — フックの文字の並び。例: `drop table {{ this }}`
+* `ps` — 分けた部分。例: 11 文字と、`{{ this }}` -/
+theorem hookPieces_written : ∀ {n : Nat} {raw : List Char} {ps : List HookPiece},
+    hookPieces n raw = some ps → ps.flatMap HookPiece.written = raw
+  | n, [], ps, h => by
+    have h' : some ([] : List HookPiece) = some ps := by cases n <;> simpa [hookPieces] using h
+    cases h'
+    rfl
+  | 0, _ :: _, ps, h => by simp [hookPieces] at h
+  | n + 1, a :: r, ps, h => by
+    simp only [hookPieces] at h
+    split at h
+    · rename_i hc
+      obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨qs, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+      rw [List.flatMap_cons, hookPieces_written hq, opened hc, closedBy_written hx]
+      simp [HookPiece.written]
+    · split at h
+      · rename_i _ hc
+        obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨qs, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+        rw [List.flatMap_cons, hookPieces_written hq, opened hc, closedBy_written hx]
+        simp [HookPiece.written]
+      · split at h
+        · cases h
+        · obtain ⟨qs, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+          rw [List.flatMap_cons, hookPieces_written hq]
+          rfl
+
+private theorem sentPieces_each {n : HookNames} : ∀ {ps : List HookPiece} {ts : List String}, sentPieces n ps = some ts →
+    ∃ parts : List (HookPiece × String), parts.map (·.1) = ps ∧ (∀ x ∈ parts, x.1.sent n = some x.2) ∧ parts.map (·.2) = ts
+  | [], ts, h => by
+    have h' : some ([] : List String) = some ts := h
+    cases h'
+    exact ⟨[], rfl, by simp, rfl⟩
+  | p :: ps, ts, h => by
+    simp only [sentPieces] at h
+    obtain ⟨s, hs, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨qs, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+    obtain ⟨parts, h1, h2, h3⟩ := sentPieces_each hq
+    refine ⟨(p, s) :: parts, by simp [h1], fun x hx => ?_, by simp [h3]⟩
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact hs
+    · exact h2 x hx
+
+/-- 題名: Jinja の印のあるフックから送る SQL は、書かれた文字列を余さず部分に分け、どの部分も値の決まるものに置き換えて、順につないだものである
+
+**Nothing of the text is passed over**: the parts written one after the other are the text of the artifact, and each
+part has a value (`HookPiece.sent`): a character itself, one of the known names, or a comment.
+
+変数:
+* `n` — フックの中で使える名前。例: `this` が `` `p`.`d`.`t` ``
+* `raw` — 成果物に書かれたフックの SQL。例: `drop table {{ this }}`
+* `s` — 送る SQL。例: `` drop table `p`.`d`.`t` ``
+* `parts` — 書かれた部分と、その代わりに送る文字列の並び。例: `{{ this }}` と `` `p`.`d`.`t` `` -/
+theorem hookText_rendered (n : HookNames) (raw s : String) (h : isRendered raw.toList = true) (hs : hookText n raw = some s) :
+    ∃ parts : List (HookPiece × String), (parts.flatMap fun x => x.1.written) = raw.toList ∧
+      (∀ x ∈ parts, x.1.sent n = some x.2) ∧ s = String.join (parts.map (·.2)) := by
+  have hn : ¬ isRendered raw.toList = false := by simp [h]
+  unfold hookText at hs
+  rw [ite_eq_right hn] at hs
   split at hs
   · cases hs
-  · simpa using hs.symm
+  · obtain ⟨ts, hts, rfl⟩ := Option.map_eq_some_iff.1 hs
+    obtain ⟨ps, hps, hts⟩ := Option.bind_eq_some_iff.1 hts
+    obtain ⟨parts, h1, h2, h3⟩ := sentPieces_each hts
+    refine ⟨parts, ?_, h2, by rw [h3]⟩
+    have h4 := hookPieces_written hps
+    rw [← h1, List.flatMap_map] at h4
+    exact h4
+
+/-- A name that a table is found for is the name of exactly one table that has a text. -/
+theorem theTable_mem {ts : List HookTable} {g : Option String} {name s : String} (h : theTable ts g name = some s) :
+    ∃ t ∈ ts, t.name = name ∧ (∀ p, g = some p → t.group = some p) ∧ t.text = some s := by
+  unfold theTable at h
+  split at h
+  · rename_i t hf
+    have ht : t ∈ ts.filter (·.named g name) := by rw [hf]; exact List.mem_singleton.2 rfl
+    obtain ⟨hm, hn⟩ := List.mem_filter.1 ht
+    simp only [HookTable.named, Bool.and_eq_true] at hn
+    refine ⟨t, hm, by simpa using hn.1, fun p hp => ?_, h⟩
+    subst hp
+    simpa using hn.2
+  · cases h
 
 end Flowtract.Adapter

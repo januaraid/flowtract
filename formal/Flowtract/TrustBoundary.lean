@@ -178,7 +178,9 @@ External obligations (not established by Lean):
   and are run as they are. Lean establishes that every entry of the sections the rules
   read is read, a table / node with its queries, its declared dependencies and its
   declaration of the update as written (`Dataform.table_read`, `Dataform.actions_read`,
-  `Dbt.node_read`, `Dbt.entries_read`), that an unknown key and a used feature without
+  `Dbt.node_read`, `Dbt.entries_read`; a disabled Dataform operation that sends nothing is no
+  node, and its dependencies are handed on: `Dataform.step_disabled`,
+  `Dataform.steps_handed_over`), that an unknown key and a used feature without
   formal meaning — also inside the objects of a node — are reported and make the node
   unsupported (`classify_unknown`, `classify_feature`, `classifyAt_unknown`,
   `unsupported_node_rejected`), that a missing incremental query is never filled in
@@ -244,7 +246,12 @@ External obligations (not established by Lean):
     run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The SQL that is
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
-    order (`Dataform.sends_written`, `Dbt.sends_written`), and is translated with the query as one
+    order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
+    names of tables (`hookText_rendered`, `Dbt.hook_names_dependency`). That dbt renders these forms so — the name in
+    `relation_name`, a comment to nothing, every other character as written, apart from white space at both ends —, that it
+    takes only a macro or package of the project before its own words, and that a disabled Dataform operation sends
+    nothing while its dependents wait for what it depends on, was read in the sources of the examined versions and
+    is trusted. The SQL is translated with the query as one
     script; a statement the conversion does not support, or one around a logical view, makes the target unsupported, and
     none is set aside silently (`Translate.checkKinds`). The
     `on-run-start` / `on-run-end` hooks of dbt are processing outside the closure, and
@@ -340,7 +347,9 @@ External obligations (not established by Lean):
   - what the tools send: that they send the texts of `RawNode.runs` and
     `UpdateStatement.jobs`, in this order and in these jobs, and that their own checks of the
     columns (a schema change policy, a contract) send nothing that changes a table when the
-    columns agree. With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
+    columns agree. That the query of the creation and the query of an update have the same columns,
+    as the tool compares them, is checked (`Translate.Script.keepsColumns`); that the table that is really
+    there has them is confirmed outside. With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
     sees no variable of the script but the one it is given; an update that reads another one is refused
     (`Translate.Script.leaks`), and that nothing else differs there is taken from the documents. The texts were compared with a finite number of runs of the examined
     versions (`Flowtract.Adapter.Script`);
@@ -401,8 +410,9 @@ External obligations (not established by Lean):
     never contain the model's own table). The declared sources that the code of an incremental model names are added
     (`Dbt.namedSources`), which is a search in the text; the
     references of the SQL are checked against them when the SQL is analysed;
-  - the digest of a node's definition: SHA-256 of `Definition.canonical`. That the
-    canonical text determines the definition, and the hash, are not established by Lean.
+  - the digest of a node: SHA-256 of `RawNode.identityText`, which has the name of the node and
+    `Definition.canonical`. That the text determines the name and the definition, and the hash, are not
+    established by Lean.
 * Enforcement of effects (`Flowtract.Effects`): that a path is inside a directory, that
   two directory names denote different places, that a file is created rather than
   replaced — operating system. The permission is about what Flowtract itself does.
@@ -688,9 +698,11 @@ formal model. What it rests on and does not establish:
   row is written; constraints it does not enforce (PRIMARY KEY, FOREIGN KEY) have no place
   in a declaration and are premises only as stated assumptions. That a stored array is not NULL and has no NULL element is
   a premise too (`GoogleSql.Core.Row.Stored`): by the documentation of BigQuery a NULL array is stored as an
-  empty one and an array with a NULL element is not stored. That a FLOAT64 -0.0 keeps its sign in the table of a node is trusted
-  although the documentation says that a table cannot store it, and so is that a statement with such a result succeeds
-  (`Core/Stored.lean`). The premise on arrays is one about the external input tables only, never
+  empty one and an array with a NULL element is not stored. A table never holds a FLOAT64 -0.0 (documentation; that
+  0.0 is stored and the statement succeeds was observed for CREATE TABLE AS SELECT and INSERT, not for UPDATE and MERGE). The model keeps the
+  sign in the rows of a node and settles no value that depends on the sign of a zero argument (`Core/Stored.lean`). Not covered, and so
+  trusted: that no statement compares, joins or groups by an unsettled result of a stored zero and one of a computed zero, which are one value
+  in the model (the same holds for an external function with the clause `Contract.same`); and that no requirement, assumption or contract tells 0.0 and -0.0 apart. The premise on arrays is one about the external input tables only, never
   about the result of an upstream node, a logical view or an intermediate value (the rows that a table which keeps its content
   has before the run are an input too, with the same premise: `Verify.statePremise`); that an external input with an
   array column is a stored table, or a view whose arrays are so, is an outside confirmation. By the documentation of

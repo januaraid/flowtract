@@ -595,6 +595,14 @@ def Definition.canonical (d : Definition) : String :=
         .arr [.str f.1, .str f.2])),
       ("runs", d.runs.toJson), ("contract", .arr (d.contract.map (·.toJson))) ]).render
 
+/-- What identifies a node of a closure: its name and its definition. The name belongs to it: a script and an update write under the name of
+the node, so two nodes with the same definition have different meanings, and `Verify.resolveOf` finds a node by this digest alone.
+
+意味: ノードの識別値を計算する文字列。ノードの名前と、コンパイル済みの定義の正準な文字列からなる。
+
+例: 同じクエリを追記する `mart.a` と `mart.b` は、定義が同じでも、別の文字列になる。 -/
+def RawNode.identityText (n : RawNode) : String := (Json.arr [.str n.name, .str n.definition.canonical]).render
+
 /-! ## What the operation guarantees -/
 
 /-- 意味: 結果が、操作 `read` の出しうる種類（答えを届けた、呼び出し方の誤り、入力が使えない、

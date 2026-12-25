@@ -27,7 +27,8 @@ open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 reading_noun floatModel : "浮動小数点数" note "64 ビットの IEEE 754 の値。Lean の形式モデルで計算する。" := Float.Model
 reading_phrase floatLe (a b : Float.Model) : "{a}が{b}以下かどうか（どちらかが NaN なら偽）" := Float.Model.le a b
 reading_phrase datumDate (d : Int) : "1970-01-01 から{d}日目の日付" := Datum.date d
-reading_phrase datumFloat (x : Float.Model) : "FLOAT64 の値{x}" := Datum.float x
+reading_phrase datumFloat (x : Float.Model) : "FLOAT64 の値{x}"
+  note "0.0 と -0.0 は、ここでは違う値。SQL では等しく、テーブルには 0.0 しか入らない。" := Datum.float x
 reading_phrase datumStr (s : String) : "NULL でない文字列{s}" := Datum.str s
 reading_phrase structType (fs : List (String × SqlType)) : "項目：{fs}の STRUCT" := SqlType.struct fs
 reading_phrase typeComparable (t : SqlType) : "{t}が比較できる型かどうか" note "= や < で比べられる型。配列、STRUCT、JSON は含まない。" := t.comparable

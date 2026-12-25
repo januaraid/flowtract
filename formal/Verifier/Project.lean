@@ -37,7 +37,8 @@ What the verifier reads from the compiled modules of the user's project, and how
 * **The shape of a named constant** (`Flowtract.Spec.ConstShape`) is read the same way: a
   constant whose type is `Flowtract.ReqDef`, written as a structure instance whose
   `target` and `columns` are literals, is a statement; a constant of type
-  `Flowtract.AssumptionDef` whose `tables` and `absent` are literals is an assumption;
+  `Flowtract.AssumptionDef` whose `tables` is a literal, or which is written
+  `Flowtract.Verify.stateSatisfies "<table>" <property>` with the name as a literal, is an assumption;
   everything else is `other`.
 * **The data of a counterexample** (`Flowtract.Verify.Counterexample`) are read the same
   way (`counterexample`): the tables, rows and values written out — `none`, `Value.int n`,
@@ -485,14 +486,24 @@ def texts (e : Expr) : Option (List String) :=
   | .ok xs => xs.mapM fun x => (text "" x).toOption
   | .error _ => none
 
+/-- The value `e` of a constant; an application of `Flowtract.Verify.stateSatisfies` is replaced by the body of that definition, as the
+loaded formal package has it. It is the form in which the work package asks for an assumption on the content before the run. -/
+def stateOpened (env : Environment) (e : Expr) : Expr :=
+  let v := peel e
+  if v.getAppFn.isConstOf ``Flowtract.Verify.stateSatisfies then
+    match (env.find? ``Flowtract.Verify.stateSatisfies).bind (·.value?) with
+    | some body => (peel body).beta v.getAppArgs
+    | none => e
+  else e
+
 /-- **What a named constant is** (`Flowtract.Spec.ConstShape`), read from its type and from
-its value as written. `none`: no constant of that name. -/
+its value as written (`stateOpened`). `none`: no constant of that name. -/
 def shapeOfConst (env : Environment) (n : Name) : Option Spec.ConstShape := do
   let ci ← env.find? n
   let head := match peel ci.type with
     | .const t _ => some t
     | _ => none
-  let value := ci.value?.bind fun v => ctorApp v
+  let value := ci.value?.bind fun v => ctorApp (stateOpened env v)
   match head, value with
   | some ``ReqDef, some (``ReqDef.mk, #[tg, cols, _]) =>
     match (text "" tg).toOption, outputColumns env cols with

@@ -73,6 +73,7 @@ reading_phrase rawNodeMk (name : String) (k : Dependency.NodeKind) (al : List St
     "名前{name}、種別{k}、別名{al}、依存先{deps}、順序だけの依存先{od}、コンパイル済みSQL{sql}、増分更新の宣言{inc}、意味未定義の機能{du}の読み取ったノード" :=
   Adapter.RawNode.mk name k al deps sql inc du od
 reading_phrase rawDefinition (n : Adapter.RawNode) : "{n}のコンパイル済みの定義" := n.definition
+reading_phrase rawIdentityText (n : Adapter.RawNode) : "{n}の識別値を計算する文字列（名前とコンパイル済みの定義）" := n.identityText
 reading_phrase rawUpdateUnsupported (n : Adapter.RawNode) : "{n}の更新の宣言に意味が未定義であることを表す項目（それ以外では空）" := n.updateUnsupported
 reading_phrase rawStrategy (r : Adapter.RawIncremental) : "{r}の宣言された方式名（宣言が無ければ値なし）" := r.strategy
 reading_phrase rawUniqueKey (r : Adapter.RawIncremental) : "{r}の宣言された一意キー" := r.uniqueKey

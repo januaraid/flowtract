@@ -249,6 +249,9 @@ structure RawNode where
 def RawNode.orderedBy (names stops : List String) (n : RawNode) : RawNode :=
   { n with declaredDeps := n.declaredDeps.filter (¬ names.contains ·), ordering := n.declaredDeps.filter stops.contains }
 
+/-- 意味: ノードの、宣言された依存先の一覧を `deps` にしたもの。ほかは変えない。 -/
+def RawNode.dependingOn (deps : List String) (n : RawNode) : RawNode := { n with declaredDeps := deps }
+
 /-- 意味: ノードに、対応範囲の外にある理由を加えたもの（読む相手の宣言についての理由など）。 -/
 def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawNode :=
   { n with declaredUnsupported := n.declaredUnsupported ++ reasons }

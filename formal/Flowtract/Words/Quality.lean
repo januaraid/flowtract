@@ -51,7 +51,7 @@ reading_phrase vqClassify (k : List (String × String)) (i : Issue) : "{i}の分
 reading_phrase vqMathLike (s : String) : "名前{s}は、短い数学の変数の形である" note "1 文字と、それに続く数字・プライムだけの名前。" := mathLike s = true
 
 reading_phrase dbtForeignMacro (kv : String × Adapter.Json) : "{kv}は、組み込み以外のパッケージの、正しい形のマクロの要素である"
-  note "キーがパッケージ名と名前から作った識別名で、組み込みのパッケージのものでなく、値に同じキーが 2 度現れない（作成時刻を除いた値が、それ自身と等しい）。" := Adapter.Dbt.ForeignMacro kv
+  note "キーがパッケージ名と名前から作った識別名で、組み込みのパッケージのものでなく、マクロもパッケージも this、ref、source という名前でなく、値に同じキーが 2 度現れない（作成時刻を除いた値が、それ自身と等しい）。" := Adapter.Dbt.ForeignMacro kv
 reading_phrase dbtAddMacro (kv : String × Adapter.Json) (c : Adapter.Dbt.Compiled) : "{c}のマクロの一覧に{kv}を足したもの" := c.addMacro kv
 reading_phrase dbtMacroFree (k : String) (c : Adapter.Dbt.Compiled) : "{c}のマニフェストにはマクロの一覧があり、識別名{k}はまだ使われていない"
   note "マニフェストが無いときは、何も求めない。" := c.MacroFree k

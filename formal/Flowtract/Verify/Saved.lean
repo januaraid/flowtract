@@ -406,7 +406,7 @@ def implementationOf (sha : String → String) (i : Adapter.ReadInput) :
         | none => Except.error ("the node " ++ n ++ " has no compiled SQL")
         | some sql => Except.ok
             { name := x.name, kind := Adapter.kindName x.kind, dependencies := x.declaredDeps
-              sql, definitionDigest := sha x.definition.canonical }
+              sql, definitionDigest := sha x.identityText }
     pure { target := t.name, nodes, inputTables := t.sources }
   | .delivered, none => .error "the compiled artifacts were read and give no dependency closure of the target"
   | o, _ => .error ("the compiled artifacts could not be read for the target (`flowtract read` with the same options ends with exit code " ++

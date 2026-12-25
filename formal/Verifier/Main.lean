@@ -1289,7 +1289,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       let texts ← projectTexts l r.extraction cfg (Facts.namedConstants s [] ++ cfg.contractsConst.toList) t.constants.schemasSha256 schemasText
       let libraryText (d : Digest) : Option String :=
         (Library.items.find? (·.digest == d)).map (·.text)
-      let ctx := Verify.contextOf i ("Flowtract.Verify" :: cfg.specification)
+      let ctx := Verify.contextOf i ("Flowtract.Verify" :: (if i.model.plain?.isSome then [] else ["Flowtract.Verify.Cases"]) ++ cfg.specification)
         (Library.items.map (·.digest))
         (fun d => (libraryText d).orElse fun _ => texts.text d)
         (fun d => if (libraryText d).isSome then some [] else texts.deps d) 100000
