@@ -488,7 +488,7 @@ theorem obstacle_shown {sha : ByteArray → String} (b : Base sha) (r : Result) 
     ∃ fields node, json b r = .obj fields ∧ ("nodes", .arr (r.nodes.map nodeJson)) ∈ fields ∧
       nodeJson n = .obj node ∧ ("name", .str n.name) ∈ node ∧ ("obstacles", .arr (n.obstacles.map (obstacleJson n.kind))) ∈ node ∧ o ∈ n.obstacles := by
   refine ⟨⟨(infix_flatMap (nodeLines b r) hn).trans ?_, List.mem_append_right _ (List.mem_map_of_mem ho), ?_⟩, ?_⟩
-  · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b, rfl⟩
+  · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b r, rfl⟩
   · exact ⟨_, _, by simp only [nodeLines, List.cons_append, String.append_assoc]; rfl⟩
   · refine ⟨_, _, rfl, by simp, rfl, by simp, by simp, ?_⟩
     unfold NodeReport.counted at ho
