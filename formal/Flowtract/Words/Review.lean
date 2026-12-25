@@ -301,23 +301,6 @@ reading_phrase conditionSections (t : Describe.ConditionText) : "{t}を役割つ
 
 /-! ## The fixtures of the examples (examples only; no real data) -/
 
-reading_phrase exOrder (i a : Int) : "例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Incremental.order i a
-reading_phrase exOrderDml (i a : Int) : "DML の例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Dml.order i a
-reading_phrase exSalesAppend (fr : Pipeline.FullRefresh) : "例の、追加で更新する増分更新のノード（全件更新の宣言は{fr}）"
-  note "作成のクエリの結果は注文 1・2、増分クエリの結果は注文 3。" := Examples.Incremental.salesAppend fr
-reading_noun exDbAbsent : "mart.sales がまだ無い例の入力" := Examples.Incremental.dbAbsent
-reading_phrase exDbWith (rows : GoogleSql.Core.Table) : "mart.sales があって行が{rows}である例の入力" := Examples.Incremental.dbWith rows
-reading_phrase exWorld (res : Digest → Option (Pipeline.NodeProgram Statement)) (g : Dependency.Graph) (sp : SpecIdentity) :
-    "例の検査器の一式（解決表：{res}、依存グラフ：{g}、仕様：{sp}）" := Examples.Incremental.world res g sp
-reading_phrase exResInc (m : Pipeline.UpdateMethod) : "更新方式が{m}の、例の増分更新の解決表" := Examples.Incremental.resInc m
-reading_noun exGOk : "増分クエリの自己参照を記録した例の依存グラフ" := Examples.Incremental.gOk
-reading_phrase exGInc (k : Dependency.NodeKind) (r : Option (List String)) : "mart.sales の種別が{k}、増分クエリの参照が{r}の、例の依存グラフ" := Examples.Incremental.gInc k r
-reading_phrase exReqOf (sp : SpecIdentity) (used : AssumptionSet) : "仕様：{sp}と、前提：{used}を使う証明 1 件の、例の検証の依頼" := Examples.Incremental.reqOf sp used
-reading_noun exAPre : "例の、更新前の状態についての前提（既存の mart.sales に金額が NULL の行が無い）" := Examples.Incremental.aPre
-reading_noun exSpec0 : "例の仕様（mart.sales、命題 P1、共通の前提 A1）" := Examples.spec₀
-reading_noun exImpl0 : "例の実装の識別情報" := Examples.impl₀
-reading_noun exOrder0 : "例の依存閉包の並び（stg.orders、mart.sales）" := Examples.order₀
-reading_noun exByIdMerge : "例の MERGE の句（キーは列 0、列は 2 つ）" := Examples.Dml.byId
 
 /-! ## Further words of the command line (asked for by the readings of REQ-17 to REQ-22) -/
 

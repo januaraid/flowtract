@@ -141,6 +141,5 @@ reading_names Flowtract.Adapter.Dbt.unwritable_setting_unsupported : "ctx" => "�
 reading_names Flowtract.Adapter.Dbt.sends_written : "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "path" => "実行の種類", "job" => "ジョブ", "key" => "フックのキー", "s" => "送る文", "h" => "フックの要素", "raw" => "書かれたフックの文"
 reading_names Flowtract.Adapter.Dbt.premise_warned : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "マニフェストのnodesの項目", "x" => "確認する事実", "w" => "警告"
 reading_names Flowtract.Pipeline.expectedTables_complete : "ty" => "文の型付け", "names" => "列名の求め方", "nodes" => "閉包のノード", "cat" => "テーブルの列の型", "es" => "期待するスキーマの一覧"
-reading_names Flowtract.Pipeline.typeNode_same_columns : "ty" => "文の型付け", "cat" => "テーブルの列の型", "os" => "作成時の出力列の型", "inc" => "増分更新の宣言", "n" => "ノードの名前", "P" => "ノードの定義", "r" => "全件更新のクエリ"
 
 end Flowtract.Words

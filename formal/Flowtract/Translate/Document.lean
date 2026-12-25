@@ -193,6 +193,7 @@ def runtimeJson (r : GoogleSql.Analyzer.Runtime) : Json :=
 
 def settingsJson (s : GoogleSql.Analyzer.Settings) : Json :=
   .obj [("productMode", .str s.productMode), ("statementKinds", strs s.statementKinds),
+    ("reservedKeywords", strs s.reservedKeywords),
     ("defaultTimeZone", .str s.defaultTimeZone), ("errorMessageMode", .str s.errorMessageMode),
     ("pruneUnusedColumns", .bool s.pruneUnusedColumns),
     ("preserveColumnAliases", .bool s.preserveColumnAliases),

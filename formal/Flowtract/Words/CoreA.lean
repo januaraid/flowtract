@@ -124,7 +124,6 @@ reading_phrase vcExecMk (a : Bool) (d e : String) : "書込みの不可分さ：
 
 reading_phrase vcPremiseOrigin (d : Premise) : "{d}の出どころ" := d.origin
 reading_phrase vcPremiseTables (d : Premise) : "{d}が内容を読むテーブルの名前の一覧" := d.tables
-reading_phrase vcPremiseAbsent (d : Premise) : "{d}が存在しないと述べるテーブルの名前の一覧" := d.absent
 reading_phrase vcToPremise (d : AssumptionDef) : "作成者の前提{d}を、共通の形で見たもの" := d.toPremise
 reading_noun vcOrigin : "前提の出どころ" note "要件の作成者、入力テーブルのスキーマ、実行環境の容量、外部の処理の契約の 4 つ。" := PremiseOrigin
 reading_noun vcOriginAuthor : "要件の作成者" := PremiseOrigin.author
@@ -134,12 +133,8 @@ reading_noun vcOriginContract : "外部の処理の契約からの前提" := Pre
 reading_phrase vcAssumptionAboutOf (d : Premise) (target : String) : "{d}が{target}に対して何についての前提かの区分"
   note "宣言だけから決まり、条件の中身は読まない。対象を存在しないと宣言していれば初期状態、そうでなく対象を内容を読むテーブルに宣言していれば更新前の状態、どちらでもなければほかの入力。" := d.about target
 
-reading_phrase vcAssumptionDeclared (d : Premise) : "{d}が宣言したテーブル名の全部"
-  note "前提が内容を読むテーブルと、存在しないと述べるテーブルを合わせたもの。" := d.declared
 reading_noun vcAssumptionAbout : "前提の対象の区分"
   note "明示された前提が、対象テーブルに対して何についての前提か。初期状態、更新前の状態、ほかの入力のどれか。" := AssumptionAbout
-reading_phrase vcAboutInitial : "初期状態についての前提"
-  note "対象テーブルが実行前に存在しないと述べる前提。これに依る証明は、テーブルがまだ無い状態からの実行だけについての証明である。" := AssumptionAbout.initialState
 reading_phrase vcAboutPreState : "更新前の状態についての前提"
   note "対象テーブルの更新前の内容について述べる前提。それが実際の更新前の状態で成り立つことは、証明からは出てこない。" := AssumptionAbout.preState
 reading_phrase vcAboutOther : "ほかの入力についての前提"
@@ -313,7 +308,6 @@ reading_noun vcNodeSupport : "ノードの対応状況" note "ノードのコン
 reading_phrase vcNodeSupported : "ノードが形式化の範囲内であること"
   note "定義を解決でき、更新方式に意味が定められている。" := NodeSupport.supported
 reading_phrase vcNodeUnresolved : "ノードの定義を解決できないこと" := NodeSupport.unresolved
-reading_phrase vcNodeUnsupportedUpdate (m : String) : "意味の定められていない更新方式{m}の増分更新であること" := NodeSupport.unsupportedUpdate m
 
 reading_noun vcNodeRow : "報告書のノードの行" note "パイプラインのノード一つの名前、コンパイル済み定義の識別値、対応状況、型付けの失敗、意味の定められていない宣言。" := NodeRow
 reading_phrase vcNodeRowName (x : NodeRow) : "{x}に載るノード名" := x.name
@@ -323,15 +317,11 @@ reading_phrase vcNodeRowTypeFault (x : NodeRow) : "{x}に載る型付けの失�
   note "依存閉包の型が合わず、このノードが依存の順で最初に型付けに失敗するノードのときだけ値がある。値なしは、このノードの型が合っているという意味ではない。" := x.typeFault
 reading_phrase vcNodeRowDeclared (x : NodeRow) : "{x}に載る、意味の定められていない宣言済みの機能の一覧"
   note "一つでもあれば、このノードは対応範囲外。依存グラフを読めないときは空。" := x.declaredUnsupported
-reading_phrase vcNodeRowMk (n : String) (s : Digest) (sp : NodeSupport) (tf : Option TypeFault) (du : List (String × String)) :
-    "ノード名：{n}、定義：{s}、対応状況：{sp}、型付けの失敗：{tf}、意味の無い宣言：{du}からなるノードの行" := NodeRow.mk n s sp tf du
 
 /-! ## Status of a whole closure -/
 
 reading_phrase vcClosureUnresolved : "解決できないノードがある状態" := ClosureStatus.unresolved
 reading_phrase vcClosureIllTyped : "型が合わないノードがある状態"
   note "カタログに対して型が合わない。増分更新のノードでは、増分クエリの列が作成のクエリと違うか、キーが列でない場合も含む。" := ClosureStatus.illTyped
-reading_phrase vcClosureUnsupportedUpdate : "意味の定められていない更新方式のノードがある状態"
-  note "例: dbt の insert_overwrite。" := ClosureStatus.unsupportedUpdate
 
 end Flowtract.Words

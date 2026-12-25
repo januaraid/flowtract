@@ -143,13 +143,7 @@ reading_noun pvArchiveWrong : "渡された書庫の内容が違うこと" := Pr
 
 /-! ## A closure node by node, the runs of a goal -/
 
-reading_phrase nodeMeaningAt {α : Type} (sem : α → Semantics GoogleSql.Core.Database GoogleSql.Core.Table) (n : String) :
-    "{sem}でクエリを解釈したときに、名前{n}のノードの定義から、その実行の意味を求める関数" := Pipeline.nodeSem sem n
-reading_phrase elabNodeByNode (E : Elab) (s : GoogleSql.Core.RunWorld → String → Statement → Semantics GoogleSql.Core.Database GoogleSql.Core.Table) :
-    "{E}での版の意味は、クエリを{s}で解釈して、ノードを依存の順に実行したものである" := E.NodeByNode s
 reading_noun witnessEmpty : "空の入力テーブルで両立することだけが示されていること" := Verify.WitnessRows.empty
-reading_names Flowtract.Elab.NodeByNode : ns => "ノードの並び", target => "対象テーブル名"
-reading_names Flowtract.Verify.run_byNode : st => "選択"
 reading_names Flowtract.Verify.runGoal_total : all => "契約の一覧", as => "前提の一覧"
 reading_names Flowtract.Verify.satShown_total : all => "契約の一覧"
 reading_names Flowtract.Dependency.unread_dependency_accepted : root => "対象の名前"

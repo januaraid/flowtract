@@ -31,53 +31,22 @@ reading_phrase stringToUpper (s : String) : "{s}を大文字にしたもの" := 
 
 /-! ## Statements and pipelines -/
 
-reading_noun statementWord : "SQLの文" note "問い合わせの実行計画と、結果の列の型。" := Statement
-reading_phrase statementQuery (s : Statement) : "{s}の問い合わせ" := s.query
-reading_phrase statementCols (s : Statement) : "{s}の出力の列の型" := s.cols
-reading_phrase statementReads (s : Statement) : "{s}が読むテーブルの名前一覧" := s.reads
-reading_phrase statementSemAt (w : World) (n : String) : "{w}のノード{n}での文の意味" := Flowtract.Verify.statementSem w n
-reading_phrase statementTypeWords (cs : List Core.Contract) (cat : Pipeline.Catalog) (s : Statement) : "契約{cs}と{cat}のもとでの{s}の列の型（型が付かなければ値なし）" := Flowtract.Verify.statementType cs cat s
-reading_phrase statementTypeFn (cs : List Core.Contract) : "契約{cs}のもとで文の列の型を求める関数" := Flowtract.Verify.statementType cs
 reading_noun schemaWord : "ノードの列の型" := Pipeline.Schema
-reading_phrase catalogSet (cat : Pipeline.Catalog) (n : String) (s : Pipeline.Schema) : "テーブル{n}の列の型を{s}にした{cat}" := cat.set n s
-reading_phrase typeNodeWords {α : Type} (f : Pipeline.Catalog → α → Option Pipeline.Schema) (cat : Pipeline.Catalog) (n : String) (p : Pipeline.NodeProgram α) :
-    "{f}で文に型を付けるときの、{cat}のもとでのノード{n}の定義{p}の型付けの結果" := Pipeline.typeNode f cat n p
-reading_phrase typeDagWords {α : Type} (f : Pipeline.Catalog → α → Option Pipeline.Schema) (cat : Pipeline.Catalog) (ns : List (String × Pipeline.NodeProgram α)) :
-    "{f}で文に型を付けるとき、{cat}から始めてノード{ns}に順に型を付けた後のカタログ（型が付かなければ値なし）" := Pipeline.typeDag f cat ns
-reading_phrase typeCulpritWords {α : Type} (f : Pipeline.Catalog → α → Option Pipeline.Schema) (cat : Pipeline.Catalog) (ns : List (String × Pipeline.NodeProgram α)) :
-    "{f}で文に型を付けるとき、{cat}から始めてノード{ns}のうち最初に型の付かないノード" := Pipeline.typeCulprit f cat ns
-reading_phrase incrementalFaultWords {α : Type} (f : Pipeline.Catalog → α → Option Pipeline.Schema) (cat : Pipeline.Catalog) (n : String) (s : Pipeline.Schema) (i : Pipeline.Incremental α) :
-    "{f}で文に型を付けるとき、{cat}のもとでの、列の型が{s}のノード{n}の増分更新{i}の誤り（無ければ値なし）" := Pipeline.incrementalFault f cat n s i
-reading_phrase incrementalTypedWords {α : Type} (f : Pipeline.Catalog → α → Option Pipeline.Schema) (cat : Pipeline.Catalog) (n : String) (s : Pipeline.Schema) (i : Pipeline.Incremental α) :
-    "{f}で文に型を付けるとき、{cat}のもとで、列の型が{s}のノード{n}の増分更新{i}の宣言に誤りが無いかどうか" := Pipeline.incrementalTyped f cat n s i
-reading_phrase refreshTypedWords {α : Type} (f : Pipeline.Catalog → α → Option Pipeline.Schema) (cat : Pipeline.Catalog) (s : Pipeline.Schema) (i : Pipeline.Incremental α) :
-    "{f}で文に型を付けるとき、{cat}のもとで、増分更新{i}の全件更新のクエリの列の型が{s}かどうか（別に持たなければ真）" := Pipeline.refreshTyped f cat s i
-reading_phrase faultRefresh : "全件更新のクエリの列の型が作成のクエリの列の型でないという誤り" := Pipeline.TypeFault.refreshQuery
-reading_phrase expectedTableWords (n : String) (ns : Option (List String)) (s : Pipeline.Schema) : "増分更新のノード{n}の、列名{ns}、列の型{s}から決まる、既にあるテーブルに期待するスキーマ" := Pipeline.expectedTable n ns s
-reading_phrase expectedTablesWords {α : Type} (f : Pipeline.Catalog → α → Option Pipeline.Schema) (g : String → Option (List String)) (cat : Pipeline.Catalog) (ns : List (String × Pipeline.NodeProgram α)) :
-    "{f}で文に型を付け、列名を{g}から得るときの、{cat}のもとでのノード{ns}の既にあるテーブルに期待するスキーマの一覧（型が付かなければ値なし）" := Pipeline.expectedTables f g cat ns
 reading_phrase expectedColumns (t : Pipeline.ExpectedTable) : "{t}の期待する列の並び" := t.columns
-reading_phrase expectedTableMk (n : String) (k : Pipeline.RelationKind) (cs : List Pipeline.ExpectedColumn) : "名前：{n}、種類：{k}、列：{cs}からなる期待するテーブル" := Pipeline.ExpectedTable.mk n k cs
 reading_phrase expectedColType (c : Pipeline.ExpectedColumn) : "{c}の期待する型" := c.type
-reading_phrase expectedColMk (n : Option String) (t : SqlType) (b : Bool) : "名前：{n}、型：{t}、NULL を持ちうるか：{b}からなる期待する列" := Pipeline.ExpectedColumn.mk n t b
 
 /-! ## Results, assumptions, checkers -/
 
 reading_phrase contractMkWords {I S : Type} (a : I → Prop) (p : I → S → Prop) (b : Bool) : "入力の条件：{a}、事後条件：{p}、成功まで求めるか：{b}からなる要件の契約" := Flowtract.Contract.mk a p b
 reading_phrase totalSuccessWords {I S : Type} (m : Semantics I S) (c : Flowtract.Contract I S) :
     "{c}の入力の条件を満たすどの入力でも、{m}には成功する結果があり、失敗する結果も停止しない結果も無い" := TotalSuccess m c
-reading_phrase assumptionDeclared (d : AssumptionDef) : "{d}の宣言する対象テーブルの名前一覧" note "内容を読むテーブルと、存在しないと述べるテーブルの両方。" := d.declared
 reading_phrase assumptionRowMk (a : String × Digest) (ts : List String) (b : Option AssumptionAbout) (o : Option PremiseOrigin) (u : AssumptionUse) :
     "前提：{a}、テーブル：{ts}、対象の区分：{b}、出どころ：{o}、使用の区分：{u}からなる前提の行" := AssumptionRow.mk a ts b o u
 reading_phrase usedAssumptionOrigin (u : UsedAssumption) : "{u}に書いた出どころ" := u.origin
 reading_phrase usedAssumptionMkWords (a : String × Digest) (b : Option AssumptionAbout) (o : Option PremiseOrigin) : "前提：{a}、対象の区分：{b}、出どころ：{o}からなる使われた前提" := UsedAssumption.mk a b o
 reading_phrase originOfWords (c : Checkers) (a : String × Digest) : "{c}で調べた前提{a}の出どころ（定義が無ければ値なし）" := originOf c a
 reading_phrase checkersContracts (c : Checkers) : "{c}の外部の処理の契約の一覧" := c.contracts
-reading_phrase checkersTypeOf (c : Checkers) (cat : Pipeline.Catalog) (s : Statement) : "{c}が{cat}のもとで{s}に付ける型（付かなければ値なし）" := c.typeOf cat s
-reading_phrase checkersTypeFn (c : Checkers) : "{c}が文に付ける型を求める関数" := c.typeOf
 reading_phrase elabLib (e : Elab) : "{e}が信頼する、要件の文と前提の定義集" := e.lib
-reading_phrase elabMk (f : RunWorld → VersionIdentity → String → Option (Semantics Database Table)) (r : Digest → Option (Pipeline.NodeProgram Statement)) (l : ReqLib) :
-    "実装の意味：{f}、ノードの定義：{r}、定義集：{l}からなる解釈" := Elab.mk f r l
 reading_phrase rawNodeOrdering (n : Adapter.RawNode) : "{n}の順序だけの依存先の一覧" note "Dataform のアサーション。SQL はその結果を読まない。前提にも結論にも使わない。" := n.ordering
 reading_phrase dataformOrderingNames (j : Adapter.Json) : "成果物{j}のアサーションと単体テストの名前の一覧" := Adapter.Dataform.orderingNames j
 reading_phrase readNodesWords : "変換が読む式と走査のノードの種類の一覧" := SelfDescription.readNodes
@@ -112,7 +81,6 @@ reading_phrase contractsFormatWords : "契約の受け渡しの形式の名前" 
 reading_phrase contractsJsonWords (cs : List Translate.ContractDecl) : "契約{cs}を書いた受け渡しの文書" := Translate.contractsJson cs
 reading_phrase contractsOfJsonWords (j : Adapter.Json) : "受け渡しの文書{j}から契約の並びを読んだ結果" := Translate.contractsOfJson j
 reading_phrase exampleContractsWords : "例に使う契約の並び" := Translate.exampleContracts
-reading_phrase coreNodeOf (n : Translate.CoreNode) : "{n}の、形式モデルでのノード" := n.node
 reading_phrase deliveredConstants (d : Translate.Delivered) : "{d}の使うプロジェクトの定数" := d.constants
 reading_phrase deliveredReading (d : Translate.Delivered) : "{d}の読み取りの前提" := d.readingPremises
 reading_phrase constantsContracts (c : Translate.ProjectConstants) : "{c}の契約の定数の名前" := c.contracts
@@ -161,19 +129,10 @@ reading_phrase printedReading (s : String) : "成果物の読み取りについ�
 reading_phrase printedValidity : "SQL が BigQuery で有効であるという前提" := Verify.PrintedPremise.sqlValidity
 reading_phrase printedValidityScope : "SQL の有効性の前提に含まれないことの断り" := Verify.PrintedPremise.sqlValidityScope
 reading_phrase savedKindContracts : "契約の全体という比較の項目" := Verify.Saved.Kind.contracts
-reading_phrase updatePermits {α : Type} (f : α → Semantics Database Table) (n : String) (p : Pipeline.NodeProgram α) (i : Pipeline.Incremental α) (db : Database) (u : Verify.Update.UpdatePath) (o : Flowtract.Outcome Table) :
-    "{f}を文の意味としたとき、ノード{n}の定義{p}と増分更新{i}は、入力{db}での経路{u}の実行に結果{o}を許す" := Verify.Update.Permits f n p i db u o
-reading_phrase updateViolatesPost {α : Type} (f : α → Semantics Database Table) (n : String) (p : Pipeline.NodeProgram α) (i : Pipeline.Incremental α) (q : Table → Prop) (c : Verify.Update.UpdateCounterexample) :
-    "{f}を文の意味としたとき、ノード{n}の定義{p}と増分更新{i}について、{c}は、条件{q}を破る成功を示す" := Verify.Update.ViolatesPost f n p i q c
-reading_phrase updateViolatesSuccess {α : Type} (f : α → Semantics Database Table) (n : String) (p : Pipeline.NodeProgram α) (i : Pipeline.Incremental α) (c : Verify.Update.UpdateCounterexample) :
-    "{f}を文の意味としたとき、ノード{n}の定義{p}と増分更新{i}について、{c}は、失敗する実行を示す" := Verify.Update.ViolatesSuccess f n p i c
 
 /-! ## The examples of a verification -/
 
-reading_phrase exClosureOf (ns : List (String × Pipeline.NodeProgram Statement)) : "例のノード{ns}からなる形式モデルの閉包" := Examples.EndToEnd.closureOf ns
 reading_phrase exDecls : "終端までの例の宣言" := Examples.EndToEnd.decls
-reading_phrase exSemOf (w : RunWorld) (ns : List (String × Pipeline.NodeProgram Statement)) (t : String) : "{w}で例のノード{ns}を順に実行したときの対象{t}の意味" := Examples.EndToEnd.semOf w ns t
-reading_phrase exElabOf (r : Digest → Option (Pipeline.NodeProgram Statement)) (l : ReqLib) : "ノードを順に実行した意味を実装の意味とする、定義{r}と定義集{l}の解釈" := Examples.elabOf r l
 
 /-! ## Variables -/
 
@@ -220,7 +179,6 @@ reading_names Flowtract.GoogleSql.Core.Cases.EarlyFailures.running_refuted : "po
 reading_names Flowtract.GoogleSql.Core.Cases.EarlyFailures.positive_refuted : "post" => "要件の条件"
 reading_names Flowtract.GoogleSql.Core.Cases.EarlyFailures.outside_refuted : "post" => "要件の条件"
 reading_names Flowtract.GoogleSql.Core.EDen.conn_errs_nil : "abs" => "決め手の値", "ds" => "オペランドの評価結果"
-reading_names Flowtract.Verify.typedNode_keeps_schema : "contracts" => "契約の一覧", "cat" => "スキーマの表"
 reading_names Flowtract.SelfDescription.meantName_iff : "name" => "関数の名前"
 reading_names Flowtract.GoogleSql.Core.World.Conforms.answer : "cs" => "契約の一覧"
 reading_names Flowtract.GoogleSql.Core.permitted_failure : "cs" => "契約の一覧", "post" => "要件の条件", "node" => "ノード名"
@@ -256,28 +214,15 @@ reading_names Flowtract.GoogleSql.Core.Closure.total_run : "target" => "対象�
 reading_names Flowtract.GoogleSql.Core.Closure.fixed_run : db => "入力データベース", "target" => "対象テーブル名", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
 reading_names Flowtract.Verify.run_unique : db => "入力データベース", all => "契約の一覧", as => "前提の一覧", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
 reading_names Flowtract.GoogleSql.Core.Closure.calm : "target" => "対象テーブル名"
-reading_names Flowtract.Examples.EndToEnd.closureOf : "ns" => "ノードの並び"
 reading_names Flowtract.Examples.EndToEnd.semOf : "ns" => "ノードの並び", "target" => "対象テーブル名", "db" => "入力データ"
 reading_names Flowtract.TotalSuccess : "run" => "意味"
 reading_names Flowtract.versionSem : "target" => "対象テーブル名"
-reading_names Flowtract.Verify.Update.Permits : "sem" => "文の意味", "inc" => "増分更新", "db" => "入力データ", "pre" => "更新前の状態"
-reading_names Flowtract.Verify.Update.ViolatesPost : "sem" => "文の意味", "inc" => "増分更新", "post" => "要件の条件"
-reading_names Flowtract.Verify.Update.ViolatesSuccess : "sem" => "文の意味", "inc" => "増分更新"
 reading_names Flowtract.GoogleSql.Core.Closure.causes : "target" => "対象テーブル名", "st" => "各ノードの選択"
 reading_names Flowtract.GoogleSql.Core.Closure.run : "target" => "対象テーブル名", "st" => "各ノードの選択"
 reading_names Flowtract.Verify.Counterexample.Checks : "st" => "各ノードの選択"
 reading_names Flowtract.Verify.Counterexample.showsB : "st" => "各ノードの選択"
-reading_names Flowtract.Checkers.typeOf : "cat" => "スキーマの表"
-reading_names Flowtract.Pipeline.typeNode : "ty" => "文の型付け", "cat" => "スキーマの表", "os" => "列の型の並び", "inc" => "増分更新"
-reading_names Flowtract.Pipeline.incrementalTyped : "ty" => "文の型付け", "cat" => "スキーマの表", "os" => "列の型の並び", "inc" => "増分更新", "keys" => "キーの列の位置"
-reading_names Flowtract.Pipeline.refreshTyped : "ty" => "文の型付け", "cat" => "スキーマの表", "os" => "列の型の並び", "inc" => "増分更新"
-reading_names Flowtract.Pipeline.incrementalFault : "ty" => "文の型付け", "cat" => "スキーマの表", "os" => "列の型の並び", "inc" => "増分更新", "keys" => "キーの列の位置"
 reading_names Flowtract.GoogleSql.Core.Cases.Dedup.OneLatest : "out" => "結果の行", "orders" => "注文テーブルの行"
 reading_names Flowtract.GoogleSql.Core.EDen.conn : "abs" => "決め手の値", "ds" => "オペランドの評価結果", "errs" => "エラーの一覧"
-reading_names Flowtract.Verify.statementType : "contracts" => "契約の一覧", "cat" => "スキーマの表"
-reading_names Flowtract.Verify.statementSem : "node" => "ノード名", "db" => "入力データ"
-reading_names Flowtract.Examples.elabOf : "res" => "実行の結果", "target" => "対象テーブル名", "ns" => "ノードの並び"
-reading_names Flowtract.Pipeline.expectedTable : "names" => "列名の並び", "os" => "列の型の並び", "ns" => "得られた列名の並び"
 reading_names Flowtract.SelfDescription.HasMeaning : "name" => "関数の名前", "parts" => "日付の部分の番号"
 reading_names Flowtract.Verify.PrintedPremise.toJson : "constant" => "契約の定数名", "nodes" => "ノードの並び"
 reading_names Flowtract.GoogleSql.Core.Contract.Shape : "out" => "結果の行"
@@ -290,8 +235,6 @@ reading_noun verifyModelWord : "検証対象の形式モデル" note "対象テ�
 reading_phrase versionSemWords (e : Elab) (w : RunWorld) (v : VersionIdentity) (t : String) : "解釈{e}のもとでの、世界{w}における{v}の、対象テーブル{t}についての意味（解決できなければ値なし）"
   note "解釈が識別に対して与える実行の意味そのもの。" := versionSem e w v t
 reading_phrase certDeclaredWords (l : List Core.Contract) (T : Verify.Tree) : "木が{T}に等しいどの形式モデルにも、契約の宣言{l}が合う" := Verify.certDeclared l T
-reading_phrase declaredWords (m : Verify.Model) (l : List Core.Contract) : "契約の宣言{l}は{m}に合う"
-  note "モデルが読み取った契約は宣言と同じで、相手は互いに異なり、どのノードの問い合わせにも書かれたとおりの型が付く。" := Verify.Declared m l
 reading_phrase schemasTreeWords (l : List Schema.Table) : "宣言{l}の木" := Verify.schemasTree l
 reading_phrase inputDeclared (i : Verify.Input) : "{i}にある、プロジェクトから読み取った外部入力テーブルの宣言の一覧" := i.declared
 reading_phrase projectSchemas (L : Verify.Project) : "{L}が宣言した外部入力テーブルの一覧" := L.schemas
