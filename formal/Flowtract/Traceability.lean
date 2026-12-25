@@ -35,6 +35,8 @@ import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Rollback
+import Flowtract.GoogleSql.Tree.Script.Aim
+import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.Translate.Losses
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
@@ -1236,12 +1238,12 @@ def requirements : List Entry := [
           limits := [.list [
             "エラーの無い実行があることは、この条件は述べない。それは、証明目標の一部として利用者が証明する。",
             "テーブルを読む論理ビューが対象のとき、パイプラインの途中や、入力が変わってから次の実行までの間に読んだ内容については述べない。",
-            "step_statements は、起きるエラーの種類を述べない。その文の並びは、分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK、宣言された外部の処理を、文に書き直した後のものである。変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が述べる。向きは、変数を変数として扱い、呼び出しを、引数を計算してからその値の上で本体を計算することとして扱う元の文に許される結果が、書き直した文にも許されるか、書き直した文がエラーになりうる、というものであり、逆の向き（書き直した文の結果が、どれも元の文の結果であること）は述べない。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、変換が加えた問い合わせに、許される結果が 1 つも無い場合は除く。行を変える文が落とす行の上で起こしうるエラーは、元の文の意味に含めておらず、これらの定理は述べない（書き直した文には、それを表す問い合わせがある）。元の文は、SET @@time_zone が決めたタイムゾーンを書き入れた後のものである。関数の本体は、その中で呼ぶ関数を先に置き換え、列に新しい番号を付け、タイムゾーンを書き入れたものである。これらが意味を変えないことは、定理ではない。"]]
+            "step_statements は、起きるエラーの種類を述べない。その文の並びは、分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK、宣言された外部の処理を、文に書き直した後のものである。変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が述べる。向きは、変数を変数として扱い、呼び出しを、引数を計算してからその値の上で本体を計算することとして扱う元の文に許される結果が、書き直した文にも許されるか、書き直した文がエラーになりうる、というものであり、逆の向き（書き直した文の結果が、どれも元の文の結果であること）は述べない。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、変換が加えた問い合わせに、許される結果が 1 つも無い場合は除く。行を変える文が落とす行の上で起こしうるエラーは、元の文の意味に含めておらず、これらの定理は述べない（書き直した文には、それを表す問い合わせがある）。元の文は、SET @@time_zone が決めたタイムゾーンを書き入れた後のものである。関数の本体は、その中で呼ぶ関数を先に置き換え、列に新しい番号を付け、タイムゾーンを書き入れたものである。中の呼び出しを置き換えても、書かれた本体に許される結果が失われないことは、関数を作る文ごとに確かめる（item_inner）。列の番号とタイムゾーンの書き入れが意味を変えないことは、定理ではない。"]]
           outOfScope := [.list [
               "1 回の実行の中で、シェルが、どの段の呼び出しにも同じ答えを渡すこと。",
               "答えが、その依頼に対する解析器の答えであること（識別子だけで対応づける）。"]]
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であること、SQL の文字列から木を作る解析器の正しさ、枠組みと BigQuery が文をこの順に実行することは、信頼境界である。" },
-        statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_statements, ``Flowtract.Translate.step_run, ``Flowtract.Translate.step_converts, ``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.Translate.Jobs.reads, ``Flowtract.Translate.Jobs.nodes] },
+        statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_statements, ``Flowtract.Translate.step_run, ``Flowtract.Translate.step_converts, ``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.Translate.Jobs.reads, ``Flowtract.Translate.Jobs.nodes, ``Flowtract.GoogleSql.Tree.item_inner] },
       { title := "形式モデルを書かれたとおりに実行して得られる結果は、SQL の解析木の意味でも許される結果である",
         description := {
           summary := "要件を満たさない結果が形式モデルの実行で見つかったとき、それは変換が作り出したものではなく、渡された SQL から得られる結果である。"
@@ -1728,7 +1730,43 @@ def requirements : List Entry := [
             "外部の処理の答えは、型の合わない呼び出しについてだけ変えることがある。契約は、そのような呼び出しについて何も述べない。"]]
           limits := "解析木の意味で許されるエラーが、形式モデルで示されたものと同じ種類で、同じ場所にあるとは述べない。条件を早く評価する実行だけで起こる失敗についても述べない。"
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であることは、信頼境界である。" },
-        statements := [``Flowtract.Translate.step_failed] }],
+        statements := [``Flowtract.Translate.step_failed] },
+      { title := "IF、CASE、RAISE の条件のために Flowtract が書いた文は、書いたとおりの形に読めたことを確かめてあり、条件が決める結果をどれも許す",
+        description := {
+          summary := "分岐のあるスクリプトは、条件の値を変数に入れる文や、条件を確かめる ASSERT に書き直して検証する。書いた文が、つもりと違う意味に読まれていれば、断る。"
+          technical := [.list [
+            "文ごとに役目（Aim）を記録し、解析の結果を、変数を残したまま読んだ文が、役目のとおりの形であることを計算で確かめる（item_aimed）。",
+            "この形の文は、条件の式の結果が TRUE か、FALSE か NULL か、エラーかに応じて、続くか、失敗するか、変数に真偽を入れるかの、求められた結果をどれも許す（permits）。",
+            "分岐の中の SET、DECLARE などの、値を入れる文は、分岐の変数が真なら、書かれた式だけの文の結果をどれも許し（guarded_open）、偽なら、変数の前の値を入れ直して成功することを許す（guarded_shut）。"]]
+          limits := [.list [
+            "向きは、求められた結果が許されることだけである。書いた文が、それより多くの結果を許すことはありうる。IF の値を選ぶ前に、選ばれない側の式がエラーになることを、解析木の意味が許すからである。",
+            "文の並び全体が、IF や CASE の道筋のとおりに進むことは、文ごとのこの命題からは出ない。並びの理屈（flat_ok）は、文と条件を抽象的なものとして証明してあり、この命題とつなぐ定理は無い。",
+            "guarded_shut は、変数の前の値が、書き込んでも変わらない値であることを仮定する。"]]
+          trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
+          scene := some {
+            who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"
+            situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
+            wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
+        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.GoogleSql.Tree.guarded_open, ``Flowtract.GoogleSql.Tree.guarded_shut] },
+      { title := "1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す",
+        description := {
+          summary := "SET (a, b) = 式 と、EXECUTE IMMEDIATE … INTO a, b は、変数ごとの列や文に書き直して検証する。"
+          technical := [.list [
+            "SET (a, b) = 式：式に許される STRUCT のどのフィールドの並びも、式に許されるどのエラーも、直した問い合わせに許される（fields_permits）。フィールドごとの値は、1 つずつ順に計算するように分けるが、それで失われる値は無く、式がエラーになりうるなら、分けた後もエラーになりうる（layered_permits）。",
+            "INTO：書いた文が、かっこの中の問い合わせの、ただ 1 つの行の値を返すだけの形に読めたことを計算で確かめる（item_into）。この形の文は、行が無ければ NULL を、1 行ならその値を、2 行以上ならエラーを許す（picks_permits）。",
+            "変数が 2 つ以上の INTO：問い合わせは 1 回だけ実行してテーブルに控え、変数ごとの文が、そのテーブルの、その変数の場所だけを読むことも確かめる（held_permits）。"]]
+          limits := [.list [
+            "向きは、求められた結果が許されることだけである。",
+            "フィールドの列は、どれも、形式モデルに値の意味がある型であることを仮定する。",
+            "layered_permits が述べるエラーは、起きうることだけで、同じ種類のエラーとは限らない。どの式にも、値かエラーの結果があることを仮定する。",
+            "文の並びをつなぎ、控えたテーブルの行が問い合わせの行であることまで述べる定理は無い。信頼する。",
+            "Flowtract が書いた文字列の中で、元の問い合わせと式が、BigQuery の読むとおりに読まれることは信頼する。"]]
+          trust := "BigQuery の INTO が、行が無ければ NULL を入れ、2 行以上なら失敗すること。変数の型への変換が、CAST と同じであること。"
+          scene := some {
+            who := "計算した SQL の結果を、件数と合計の 2 つの変数に受け取るスクリプトを検証するデータ開発者"
+            situation := "2 つの変数の値が入れ替わって扱われていないかが気になる"
+            wants := "どの変数にも、その場所の列の値が入るものとして検証されていると分かる" } },
+        statements := [``Flowtract.GoogleSql.Tree.fields_permits, ``Flowtract.GoogleSql.Tree.layered_permits, ``Flowtract.GoogleSql.Tree.item_into, ``Flowtract.GoogleSql.Tree.picks_permits, ``Flowtract.GoogleSql.Tree.held_permits] }],
     theorems := [``Flowtract.Assess.collected_step, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",

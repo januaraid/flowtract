@@ -29,7 +29,7 @@ written that computes the value.
   expression with an open value (RAND) this permits also different values, which is the safe side for proofs. BigQuery was seen to give one value to
   all (a finite observation), so a counterexample that needs different ones may not happen there.
 * **IF, CASE, RAISE and blocks with a handler** become a list of statements by `Control.Flow.flat`, whose outcomes are proved to be those of the script
-  (`Control.flat_ok`). A condition is written as `ASSERT (c) IS NOT TRUE` before a branch that ends with RAISE, and otherwise as two variables,
+  (`Control.flat_ok`). A condition is written as `ASSERT NOT ((c) IS TRUE)` before a branch that ends with RAISE, and otherwise as two variables,
   `flowtract_if_<n>` for THEN and `flowtract_if_<n+1>` for ELSE. Under such a variable g, `SET x = e` becomes `SELECT IF(g, CAST(e AS T), x)`, the
   value of a DECLARE and the `x` of `CASE x` become NULL where g is FALSE (nothing that is run there reads them). INSERT, UPDATE, DELETE, MERGE and TRUNCATE keep their text
   and become commands under g (`Script.Item.gate`, `Command.gated`): where g is not TRUE, no part of them is computed. Every other statement is refused there. A
@@ -724,10 +724,18 @@ def structureWords : List String := ["BEGIN", "END", "IF", "THEN", "ELSE", "CASE
 def silent (cs : List Char) : Bool :=
   (Lex.lex cs).all fun p => p.isGap || p.is ';' || structureWords.contains p.upper
 
+/-- 意味: 結果を控えた、幅 `width` のテーブル `table` の、`k` 番目の列（先頭が 0）。 -/
+structure Held where
+  table : String
+  k : Nat
+  width : Nat
+  deriving DecidableEq, Repr
+
 /-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
 モデルの外で確かめることがある文で、`made` は、その文が作る手続きの名前。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
-`zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。 -/
+`zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。`into` は、問い合わせのただ 1 つの行の値を変数に入れる、Flowtract が書いた文。
+`place` があれば、その場所を読む。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
   | declare (names : List String) (value : Bool)
@@ -737,6 +745,22 @@ inductive ItemKind where
   | noted (note : String) (made : List String)
   | transaction (begins : Bool) (undone : Option (List String))
   | zone (name : Option String)
+  | into (name : String) (place : Option Held)
+  deriving DecidableEq, Repr
+
+/-- 意味: Flowtract が、スクリプトの条件か RAISE のために書いた文の役目。変数は、名前か、変数のテーブルの名前で書く。`gate` は、文を実行するかどうかを決める変数。「なし」なら、いつも実行する。
+
+* `ask` — 条件が TRUE かどうかが `want` と違えば、失敗する
+* `raise` — 失敗する
+* `flag` — 条件が TRUE かどうかを変数に入れる
+* `otherwise` — 変数 `yes` の値の否定を変数に入れる
+* `value` — 変数 `gate` が真のときだけ、書かれた式の値を変数に入れる。真でないときの値は、`own` があればその変数の前の値、無ければ NULL -/
+inductive Aim where
+  | ask (gate : Option String) (want : Bool)
+  | raise (gate : Option String)
+  | flag (gate : Option String)
+  | otherwise (gate : Option String) (yes : String)
+  | value (gate : String) (own : Option String)
   deriving DecidableEq, Repr
 
 /-- **One statement of a script.**
@@ -744,7 +768,7 @@ inductive ItemKind where
 意味: スクリプトの文か条件 1 つ。`whole` は、書かれたままの文。`sql` は、解析器に渡す文字列。DECLARE と SET では、値を計算する SELECT。条件では、
 変数に値を入れる SELECT か、ASSERT。`guarded` は、`sql` の式の一部を、変数の値によって計算したりしなかったりすること。`hides` は、`sql` から見えない変数の名前（小文字）。文字列として
 実行する文からは、スクリプトの変数が見えず、手続きの本体からは、呼び出し側の変数が見えない。`gate` は、`sql` に条件が書かれていない文を実行するかどうかを決める
-変数の名前。`place` は、ジョブの文字列の中の、文の始まりの場所を書いたもの。 -/
+変数の名前。`aim` は、Flowtract が条件のために書いた文なら、その役目。読んだ文がそのとおりの形でなければ断る。`place` は、ジョブの文字列の中の、文の始まりの場所を書いたもの。 -/
 structure Script.Item where
   kind : ItemKind
   whole : String
@@ -752,6 +776,7 @@ structure Script.Item where
   guarded : Bool
   hides : List String
   gate : Option String
+  aim : Option Aim
   place : Option String
   deriving DecidableEq, Repr
 
@@ -760,7 +785,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. | .zone _ => true
-  | .set _ | .fields _ | .passed _ | .noted .. | .transaction .. => false
+  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .transaction .. => false
 
 /-- 意味: 変数の名前は、大文字と小文字を区別しない。 -/
 def variableKey (n : String) : String := n.map Char.toLower
@@ -884,13 +909,12 @@ def Cut.item (sql whole : String) (known : Declared) (c : Cut) : V (ItemKind × 
       | none => "FALSE"
       | some g => "NOT " ++ openName g), known)
     | .ask x v want => do
-      .ok (.statement false, "ASSERT " ++ whenOpen c.gate ((← conditionText sql x v) ++ if want then " IS TRUE" else " IS NOT TRUE") "TRUE", known)
+      let e := (← conditionText sql x v) ++ " IS TRUE"
+      .ok (.statement false, "ASSERT " ++ whenOpen c.gate (if want then e else "NOT (" ++ e ++ ")") "TRUE", known)
     | .flag x v k => do
       .ok (.declare [openName k] true, "SELECT " ++ whenOpen c.gate (← conditionText sql x v) "FALSE" ++ " IS TRUE", ← known.withOwn (openName k) (some "BOOL"))
     | .otherwise k => do
-      .ok (.declare [openName (k + 1)] true, "SELECT " ++ (match c.gate with
-        | none => ""
-        | some g => openName g ++ " AND ") ++ "NOT " ++ openName k, ← known.withOwn (openName (k + 1)) (some "BOOL"))
+      .ok (.declare [openName (k + 1)] true, "SELECT " ++ whenOpen c.gate ("NOT " ++ openName k) "FALSE", ← known.withOwn (openName (k + 1)) (some "BOOL"))
 
 /-- 意味: 条件と、`CASE x` の `x` と、FOR の問い合わせであること。 -/
 def Duty.isCondition : Duty → Bool
@@ -1048,15 +1072,16 @@ def intoPieces (st : Cutting) (hides : List String) (start : Nat) (q : String) (
   let _ ← mapV (st.target "EXECUTE IMMEDIATE") names
   distinctTargets "EXECUTE IMMEDIATE" names
   match names with
-  | [n] => .ok [⟨.set n, "SELECT (\n" ++ q ++ "\n)", hides⟩]
+  | [n] => .ok [⟨.into n none, "SELECT (\n" ++ q ++ "\n)", hides⟩]
   | _ => do
     let types ← mapV (fun n => match (st.known.lookup (variableKey n)).bind id with
       | some t => if ((Lex.lex t.toList).any (·.upper == "ARRAY")) then refuse (.value "script" "EXECUTE IMMEDIATE" ("INTO with the array " ++ n ++ " and other variables") "INTO this variable alone") else .ok t
       | none => refuse (.value "script" "EXECUTE IMMEDIATE" ("INTO with several variables, one of them " ++ n ++ ", which was declared without a type") "DECLARE with a type")) names
-    let table := "`flowtract_into_" ++ toString start ++ "`"
+    let name := "flowtract_into_" ++ toString start
+    let table := "`" ++ name ++ "`"
     let columns := types.zipIdx.map fun (t, i) => "c" ++ toString (i + 1) ++ " " ++ t
     .ok (⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ table ++ " (" ++ ", ".intercalate columns ++ ") AS (\n" ++ q ++ "\n)", hides⟩ ::
-      names.zipIdx.map fun (n, i) => ⟨.set n, "SELECT (SELECT c" ++ toString (i + 1) ++ " FROM " ++ table ++ ")", hides⟩)
+      names.zipIdx.map fun (n, i) => ⟨.into n (some ⟨name, i, names.length⟩), "SELECT (SELECT c" ++ toString (i + 1) ++ " FROM " ++ table ++ ")", hides⟩)
 
 /-- **EXECUTE IMMEDIATE with a text that was computed.** The first statement asserts that the text is `t`, so no established verification rests on how `t` was found.
 
@@ -1187,7 +1212,7 @@ def paramPieces (sql : String) (hides : List String) (gate : Option Nat) : Decla
     if (known.lookup key).isSome then
       refuse (.value "script" "CALL" ("a procedure whose parameter " ++ p.name ++ " has the name of a variable of the script or of an earlier parameter") "another name")
     let t ← spanText sql p.type
-    let value := if p.mode = .out then "CAST(NULL AS " ++ t ++ ")" else whenOpen gate (valueText (some t) e) "NULL"
+    let value := whenOpen gate (if p.mode = .out then "CAST(NULL AS " ++ t ++ ")" else valueText (some t) e) "NULL"
     let r ← paramPieces sql hides gate ((key, some t) :: known) rest
     .ok (⟨.declare [p.name] true, "SELECT " ++ value, hides⟩ :: r.1, r.2)
 
@@ -1306,6 +1331,21 @@ def Cut.flag? (c : Cut) : Option String :=
   | .plain .change => c.gate.map openName
   | _ => none
 
+/-- 意味: 切り出すもの 1 つから作る種類 `k` の文が、条件か RAISE のためのものか、フラグの下で変数に値を入れるものなら、その役目。 -/
+def Cut.aimOf (c : Cut) (k : ItemKind) : Option Aim :=
+  let g := c.gate.map openName
+  match c.duty with
+  | .ask _ _ want => some (.ask g want)
+  | .raise => some (.raise g)
+  | .flag .. => some (.flag g)
+  | .otherwise k => some (.otherwise g (openName k))
+  | .skip => none
+  | .plain _ =>
+    match k with
+    | .set n => g.map (.value · (some n))
+    | .declare _ true => g.map (.value · none)
+    | _ => none
+
 /-- The texts one job was joined from. What stands between the texts before and those after is written by Flowtract, and its length is not known here.
 
 意味: 1 つのジョブの文字列をつないだもとの文字列。`before` は、ジョブの始めから順に並ぶもの、`after` は、ジョブの終わりまで順に並ぶもので、どちらも、つないだ後のバイト数と呼び名の組。
@@ -1334,8 +1374,8 @@ def linePlace (w : JobTexts) (sql : String) (p : Nat) : Option String :=
 
 /-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。どの文の場所も、書かれた文の場所 `place`。 -/
 def Cut.items (c : Cut) (whole : String) (place : Option String) (p : Piece) (ps : List Piece) : List Script.Item :=
-  ⟨p.kind, whole, p.sql, c.gate.isSome, p.hides, c.flag?, place⟩ ::
-    ps.map fun q => ⟨q.kind, "", q.sql, c.gate.isSome, q.hides, none, place⟩
+  ⟨p.kind, whole, p.sql, c.gate.isSome, p.hides, c.flag?, c.aimOf p.kind, place⟩ ::
+    ps.map fun q => ⟨q.kind, "", q.sql, c.gate.isSome, q.hides, none, c.aimOf q.kind, place⟩
 
 /-- 意味: トランザクションの始まり（真）か終わり（偽）なら、そのどちらか。 -/
 def Cut.begins? (c : Cut) : Option Bool :=
@@ -1630,8 +1670,8 @@ theorem covers_blank {cs : List Char} {its : List Script.Item} : ∀ {bs : List 
     have := Covers.cons (gap := []) (it := b) (by decide +kernel) (covers_blank (fun x hx => hb x (List.mem_cons_of_mem _ hx)) h)
     simpa only [e, List.nil_append, List.cons_append] using this
 
-theorem blank_items (g : Bool) (place : Option String) (ps : List Piece) :
-    ∀ b ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides, none, place⟩ : Script.Item)), b.whole = "" := by
+theorem blank_items (g : Bool) (f : ItemKind → Option Aim) (place : Option String) (ps : List Piece) :
+    ∀ b ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides, none, f q.kind, place⟩ : Script.Item)), b.whole = "" := by
   intro b hb
   obtain ⟨q, _, rfl⟩ := List.mem_map.1 hb
   rfl
@@ -1655,7 +1695,7 @@ theorem cutItems_cover {served : List Served} {w : JobTexts} {sql : String} {loo
         refine covers_blank (fun b hb => ?_) (cutItems_cover h3)
         rcases List.mem_cons.1 hb with rfl | hb
         · rfl
-        · exact blank_items _ _ _ b hb
+        · exact blank_items _ _ _ _ b hb
       · split at h
         · cases h
         · split at h
@@ -1676,8 +1716,8 @@ theorem cutItems_cover {served : List Served} {w : JobTexts} {sql : String} {loo
                 have e : cs = gap ++ (String.ofList (whole ++ (closing c.duty cs2).1)).toList ++ (closing c.duty cs2).2 := by
                   rw [e1, e2, String.toList_ofList, List.append_assoc, List.append_assoc, closing_append]
                 rw [e]
-                have h4 := covers_blank (blank_items c.gate.isSome (c.span.bind fun s => linePlace w sql s.1) y.2.1) (cutItems_cover h3)
-                have h5 := Covers.cons (it := ⟨y.1.kind, String.ofList (whole ++ (closing c.duty cs2).1), y.1.sql, c.gate.isSome, y.1.hides, c.flag?, c.span.bind fun s => linePlace w sql s.1⟩) (gap := gap)
+                have h4 := covers_blank (blank_items c.gate.isSome c.aimOf (c.span.bind fun s => linePlace w sql s.1) y.2.1) (cutItems_cover h3)
+                have h5 := Covers.cons (it := ⟨y.1.kind, String.ofList (whole ++ (closing c.duty cs2).1), y.1.sql, c.gate.isSome, y.1.hides, c.flag?, c.aimOf y.1.kind, c.span.bind fun s => linePlace w sql s.1⟩) (gap := gap)
                   (by simpa using hg) h4
                 exact h5
 
