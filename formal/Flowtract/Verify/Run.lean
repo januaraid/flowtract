@@ -172,13 +172,15 @@ def TheoremFact.clean (f : TheoremFact) : Bool := f.axioms.all allowedAxioms.con
 `counterexample` は、検査のプログラムが反例のデータの定数から読み取った値（リテラルとして読めなければ
 「なし」）である。反例の定理についての `typeMatches` が「はい」のとき、カーネルは、その定数の木が
 読み取った値の木と等しいことも確かめている（`certPostRefutes_intro`）。`witnessRows` は、明示された前提の両立の定理が、入力テーブルの
-行の有無について述べていて、カーネルがその形（`certShown`）の証明として受理したもの。述べていなければ `unstated`。報告にだけ使う。 -/
+行の有無について述べていて、カーネルがその形（`certShown`）の証明として受理したもの。述べていなければ `unstated`。報告にだけ使う。
+`unread` は、反例のデータを読み取れなかったときの、読み取れなかった箇所と理由。報告にだけ使う。 -/
 structure EvidenceFact where
   proof : TheoremFact
   witness : TheoremFact
   usedWitness : Option TheoremFact := none
   counterexample : Option Counterexample := none
   witnessRows : WitnessRows := .unstated
+  unread : String := ""
   deriving DecidableEq
 
 /-- The goals the theorems of one item of evidence must have.

@@ -1,17 +1,5 @@
 import Lean
-import Flowtract.Verify
-import Flowtract.GoogleSql.Core.Several
-import Flowtract.GoogleSql.Core.OneRow
-import Flowtract.GoogleSql.Core.Inputs
-import Flowtract.GoogleSql.Core.Recur
-import Flowtract.Verify.Counterexample
-import Flowtract.Verify.Branches
-import Flowtract.Verify.Reads
-import Flowtract.GoogleSql.Core.Merge.Newest
-import Flowtract.GoogleSql.Core.Merge.Asserts
-import Flowtract.GoogleSql.Core.Merge.Variable
-import Flowtract.GoogleSql.Core.Merge.Partitions
-import Flowtract.GoogleSql.Core.Merge.Snapshot
+import Flowtract.Verify.Toolbox
 import Flowtract.Spec
 import Verifier.Closure
 
@@ -106,7 +94,10 @@ def goalLemmas : List Name :=
     -- an input that several statements read
     ``everyRead_holds, ``fixedRows_holds, ``rowsOnlyAdded_holds, ``unchanged_holds, ``unchanged_same, ``unchanged_added, ``unchanged_fixed,
     -- the premises can hold together
-    ``satShown_of_input, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
+    ``satShown_of_input, ``satShown_empty, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
+    -- the parts of a query that `Lemmas` does not have
+    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.agg_mem, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell, ``Rel.den_typed,
+    ``Datum.optHasType_iff, ``Row.write_asIs, ``Fn.dateAt_ok,
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
     ``Rel.rowwise_once, ``Rel.rowwise_once_map, ``Rel.table_rows, ``Closure.Steps.fits, ``Decls.Fits.typed,
@@ -123,15 +114,17 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
   [``Program.goals_by_branch, ``Program.goals_of_one, ``Closure.Steps.kept, ``Program.goals_by_node, ``Program.NodeShown, ``Program.Given, ``Stages.NodeSteps, ``Stages.Before, ``Closure.Steps.stored,
-    ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
+    ``restrictTo_eq, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
     ``Merge.Rules.upsert_rows,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
     -- statements under a condition of a script, variables, a dbt microbatch, and partitions that are replaced
-    ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Rel.single_rows, ``Rel.union_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach,
+    ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Rel.single_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach,
     ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.inWindow_some, ``Partitions.declared_step,
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
     ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
+    -- the variables and the loops of a script
+    ``Rel.checked_risks, ``Rel.next_risks, ``Rel.next_rows, ``Rel.beside_variable, ``Rel.variable_alone_reach, ``Rel.variable_one,
     -- a dbt snapshot
     ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.noEnd_eval,
     ``Merge.part_sublist, ``eq_alike]
@@ -139,14 +132,14 @@ def stateLemmas : List Name :=
 open Flowtract.GoogleSql.Core in
 /-- The lemmas about the current date and time, shown where a statement uses them. -/
 def clockLemmas : List Name :=
-  [``Clock.InService.today, ``Clock.InService.near, ``Clock.InService.sub, ``Clock.InService.add, ``Clock.InService.dateAt]
+  [``Clock.InService.today, ``Clock.InService.near, ``Clock.InService.sub, ``Clock.InService.add, ``Clock.InService.subDays, ``Clock.InService.addDays, ``Clock.InService.dateAt]
 
 /-- Said of statements that use the current date or time only. -/
 def Item.isClock (x : Item) : Bool := clockLemmas.any (·.toString == x.name)
 
 /-- Said of tables that keep their content only. -/
 def Item.isState (x : Item) : Bool :=
-  x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." || x.modul == "Flowtract.Verify.Branches" || stateLemmas.any (·.toString == x.name)
+  x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." && x.modul != "Flowtract.GoogleSql.Core.Merge.Rows" || (x.modul == "Flowtract.Verify.Branches" && x.name != "Flowtract.Verify.satShown_empty") || stateLemmas.any (·.toString == x.name)
 
 /-- The module of the supporting lemmas. -/
 def lemmasModule : Name := `Flowtract.GoogleSql.Core.Lemmas

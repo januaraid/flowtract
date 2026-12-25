@@ -1,0 +1,98 @@
+import Flowtract.Words.Parts.Scripts
+import Flowtract.Words.Parts.Zone
+import Flowtract.Words.Parts.Cases
+import Flowtract.Words.Parts.Knowable
+import Flowtract.Words.EngineArtifact
+import Flowtract.Translate.Followed
+
+/-!
+# Flowtract.Words.Parts.Followed — words for what holds of the texts a delivered translation was read from
+
+Each entry was written after reading its definition.
+-/
+
+open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
+namespace Flowtract.Words
+
+/-! ## The way there (`Translate.Followed`) -/
+
+reading_phrase flEveryNode (sha : ByteArray → String) (i : Translate.StepInput) (d : Translate.Delivered)
+    (P : Proto.Descriptors → List Translate.ContractDecl → Adapter.RawNode → Prop) :
+    "{i}から渡された{d}の、どのノードについても、もとになった成果物のノードが、次を満たす：{P}（SHA-256 は{sha}で求める）"
+  note "ノードは、読み取りの報告にある、同じ名前のもの。" := Translate.EveryNode sha i d P
+reading_phrase flOfScripts (i : Translate.StepInput) (d : Translate.Delivered) (P : Translate.Desk → Tree.Scope → List String → Prop) :
+    "クエリのほかにも SQL を送るなら、作成、更新、全件更新で送るどのスクリプトも、次を満たすという条件：{P}（{i}と{d}の、答えと宣言で読む）"
+  note "作成のスクリプトは必ず送り、増分更新のノードは更新のスクリプトも送る。クエリの結果を書くだけのノードについては、何も述べない。" := Translate.OfScripts i d P
+reading_phrase flOfTexts (Q : List Tree.Served → Tree.JobTexts → String → Proto.Msg → List Tree.Script.Item → Prop) :
+    "どのジョブの文字列も、解析器の答えから文の並びに切ってあり、その並びが次を満たすという条件：{Q}" := Translate.OfTexts Q
+reading_phrase flOfStatements (Q : Translate.Desk → Translate.ReadItem → Prop) : "読んだどの文も、次を満たすという条件：{Q}" := Translate.OfStatements Q
+reading_phrase flOfQuery (i : Translate.StepInput) (Q : Adapter.RawNode → String → Proto.Msg → Prop) :
+    "送るのがクエリだけなら、それが{i}の解析器の答えで読んであり、文字列と答えが次を満たすという条件：{Q}"
+  note "プログラムが作るテーブルでは、契約から書いた問い合わせについて述べる。" := Translate.OfQuery i Q
+reading_phrase flFinished (ds : Proto.Descriptors) (rs : List Translate.Response) (f : Translate.Fixed) (d : Translate.Delivered) (done : List Translate.Done) :
+    "{done}は、{d}を渡した実行の、読み終えたノードの並びである（決まっているもの：{f}、解析器の答え：{rs}、メッセージの型の表：{ds}）"
+  note "ノードどうしを比べる検査を通っている。どれも成果物のノードを読んだもので、前提が、渡されたものに載っている。" := Translate.Finished ds rs f d done
+reading_phrase flExternalTexts : "プログラムが作るテーブルについて、外部で確認する文の一覧" := Translate.externalTexts
+
+reading_phrase flReadItemBefore (z : Translate.ReadItem) : "{z}の前に見えるもの" := z.before
+reading_phrase flReadItemItem (z : Translate.ReadItem) : "{z}の、文" := z.item
+reading_phrase flReadItemAnswer (z : Translate.ReadItem) : "{z}についての解析器の答え" := z.answer
+
+/-! ## Statements of a script (`GoogleSql.Tree.Script.Items`, `Functions`) -/
+
+reading_noun flTransactionsEnd : "トランザクションの始まりと終わりが、切り出した並びに交互に現れ、どれも並びの中で終わること" := Tree.TransactionsEnd
+reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回数だけ書き並べたものから作ってあり、書き並べたものが失敗しえないなら、繰り返しのあるスクリプトも、その回数を超えて続かず、同じ状態で成功すること"
+  := Tree.LoopsWritten
+reading_noun flEffectsDeclared : "スクリプトの作らない手続きの呼び出しのどれにも、効果を宣言した契約があり、EXECUTE IMMEDIATE で実行する文字列には、契約か、計算した文字列と同じことを確かめる ASSERT があること"
+  := Tree.EffectsDeclared
+reading_phrase flDeclares (d : List Tree.Served) (its : List Tree.Script.Item) (s : String) :
+    "処理{s}の効果を宣言した契約が{d}にあり、宣言が効果の全部であることを確かめる前提が{its}にある" := Tree.Declares d its s
+reading_phrase flMade (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) (m : Proto.Msg) (its : List Tree.Script.Item) (p : Tree.Control.Prog Tree.Part)
+    (ops : List (Tree.Control.Op Tree.Part)) (cs : List Tree.Cut) :
+    "スクリプト{sql}（構文木：{m}、もとの文字列：{w}、宣言：{d}）から作った{its}の、途中のものは、回数を書き入れた{p}、書き並べた{ops}、切り出した{cs}である" := Tree.Script.Made d w sql m its p ops cs
+reading_phrase flReads (sql : String) (c : Tree.Cut) (t : String) : "{c}の、スクリプト{sql}に書かれたままの文字列は{t}である" := Tree.Cut.Reads sql c t
+reading_phrase flMadeBy (t : Translate.Desk) (z : Translate.ReadItem) (g : Tree.ScopeFun) : "{g}は、{t}で読んだ{z}が作る関数で、名前、引数の名前、結果の型、本体は、その文にあるものである"
+  := Translate.MadeBy t z g
+reading_phrase flDefines (f : Tree.RawFunction) (g : Tree.ScopeFun) : "{g}の名前、引数の名前、結果の型、本体の式は、{f}にあるものである" := Tree.Defines f g
+
+reading_phrase flCovers (cs : List Char) (its : List Tree.Script.Item) : "文の並び{its}の書かれたままの文字列は、{cs}を順に覆い、その外にあるのは、空白、注釈、セミコロン、スクリプトの構造を書く語だけである"
+  := Tree.Covers cs its
+
+/-! ## Default values -/
+
+reading_phrase flReadDefault (e : Tree.Rule Proto.Msg Tree.Expr) (m : Proto.Msg) : "規則{e}で、テーブルを定義する文の{m}を読んだ、列の既定の値"
+  note "読めないものは、理由とともに、分からない値とする。" := Tree.readDefault e m
+reading_phrase flAtWriting (e : Tree.Rule Proto.Msg Tree.Expr) (m : Proto.Msg) : "式{m}の、現在の時刻の呼び出しを、行が書かれる時点の、分からない値に置き換えたもの（読む規則：{e}）" := Tree.atWriting e m
+reading_phrase flNowKinds (m : Proto.Msg) : "{m}の中の、現在の時刻を使う所の種類の一覧" := Tree.nowKinds m
+
+reading_phrase flStructDepends (sql : String) (m : Proto.Msg) : "SQL：{sql}についての答え{m}に、STRUCT(…) の中の、値が既定のタイムゾーンによりうる定数があるかどうか" := Tree.structDepends sql m
+
+/-! ## Texts around the query -/
+
+reading_phrase flHooksSent (c : Adapter.Dbt.Context) (key : String) (e : Adapter.Json) (sent : List String) :
+    "{sent}は、dbt のモデル{e}の、名前{key}のフックのうち dbt が実行するものの SQL の、空白だけのものを除くすべてを、書かれた順に並べたものである（文脈は{c}）"
+  note "SQL の中のテーブルを指す語は、名前に置き換えてある。" := Adapter.Dbt.HooksSent c key e sent
+
+/-! ## Names in the theorems -/
+
+reading_names Flowtract.Adapter.Dbt.hooks_kept : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "path" => "実行の種類",
+  "before" => "前のフック", "job" => "本体のジョブ", "after" => "後のフック"
+reading_names Flowtract.Adapter.jobs_texts : "n" => "ノード", "t" => "書き込み先", "path" => "実行の種類", "js" => "送るスクリプト", "groups" => "文字列の組"
+reading_names Flowtract.Translate.step_transactions : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_effects : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_loops : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_called : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "before" => "初めの範囲", "texts" => "送る文字列",
+  "t" => "読み取りの材料", "z" => "読んだ文", "z'" => "関数の定義文", "g" => "呼べる関数"
+reading_names Flowtract.Translate.step_unnoted : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "sql" => "ノードのSQL", "m" => "解析器の答え", "c" => "式", "l" => "定数"
+reading_names Flowtract.Translate.step_unnoted_scripts : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "z" => "読んだ文", "l" => "定数"
+reading_names Flowtract.Translate.step_settled : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "z" => "読んだ文", "l" => "定数", "c" => "式"
+reading_names Flowtract.Translate.step_external : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード",
+  "c" => "このテーブルの契約", "sql" => "書いた問い合わせ", "tables" => "宣言した表", "r" => "要求", "m" => "解析器の答え", "t" => "前提の文"
+reading_names Flowtract.Translate.step_taken : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "e" => "写すノード", "x" => "元のテーブル", "e'" => "ほかのノード"
+reading_names Flowtract.Translate.step_kinds : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "e" => "読み終えたノード", "x" => "呼ばれた対象", "k" => "分かる種類"
+reading_names Flowtract.GoogleSql.Tree.default_written : "e" => "読む規則", "m" => "解析器の答え", "k" => "書かれた式の写し", "v" => "読んだ式", "x" => "書かれた式"
+reading_names Flowtract.GoogleSql.Tree.items_cover : "served" => "宣言一覧", "w" => "元の文字列", "sql" => "スクリプト", "m" => "構文木", "its" => "文の並び"
+
+end Flowtract.Words

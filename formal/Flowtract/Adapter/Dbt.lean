@@ -3428,6 +3428,47 @@ def textProblems (label : String) (m : Json) (texts : List (String × Option Str
           else [label ++ ": the compiled file of node " ++ kv.1 ++
             " differs from compiled_code in the manifest"]
 
+/-- The items of a list in an order that depends on the items only.
+
+意味: 配列の要素を、書き方の順に並べ直したもの。配列でない値は、そのまま。並びに意味の無い一覧を比べるために使う。 -/
+def inAnyOrder : Json → Json
+  | .arr xs => .arr (xs.mergeSort fun a b => decide (a.render ≤ b.render))
+  | j => j
+
+/-- 意味: 要素の書き方のうち、同じ本文を読み直すだけで並びが変わりうる一覧の並びを、そろえたもの。依存先（`depends_on.nodes`）と、`source` の呼び出しの一覧（`sources`）、`ref` の呼び出しの
+一覧（`refs`）である。dbt は、本文を実行せずに読んだとき、`source` の呼び出しを集合で受け渡すので、2 つ以上のソースを読むモデルでは、並びがコンパイルの
+たびに変わる（調べた版で観察した）。どの規則も、この並びを使わない: 依存先は作成の状態のものを読み、`refs` と `sources` は「効果が無い」。何が入っているかの違いは、残る（`inAnyOrder_perm`）。 -/
+def withoutListOrder (e : Json) : Json :=
+  match e with
+  | .obj fs => .obj (fs.map fun kv =>
+      if kv.1 == "sources" || kv.1 == "refs" then (kv.1, inAnyOrder kv.2)
+      else if kv.1 == "depends_on" then (kv.1, match kv.2 with
+        | .obj ds => .obj (ds.map fun d => if d.1 == "nodes" then (d.1, inAnyOrder d.2) else d)
+        | j => j)
+      else kv)
+  | j => j
+
+theorem sameItems_texts : ∀ {a b : List Json}, (∀ x ∈ a, ∃ s, x = .str s) → Json.sameItems a b = true → a = b
+  | [], [], _, _ => rfl
+  | [], _ :: _, _, h => by simp [Json.sameItems] at h
+  | _ :: _, [], _, h => by simp [Json.sameItems] at h
+  | x :: xs, y :: ys, hx, h => by
+    obtain ⟨s, rfl⟩ := hx x (List.mem_cons_self ..)
+    rw [Json.sameItems, Bool.and_eq_true] at h
+    rw [sameItems_texts (fun z hz => hx z (List.mem_cons_of_mem _ hz)) h.2]
+    cases y <;> simp_all [Json.same]
+
+/-- 題名: 並びをそろえて同じになる文字列の一覧は、同じ文字列を同じ回数だけ持つ
+
+変数:
+* `a` — 一方の一覧
+* `b` — もう一方の一覧 -/
+theorem inAnyOrder_perm {a b : List Json} (ha : ∀ x ∈ a, ∃ s, x = .str s)
+    (h : (inAnyOrder (.arr a)).same (inAnyOrder (.arr b)) = true) : a.Perm b := by
+  unfold inAnyOrder Json.same at h
+  have := sameItems_texts (fun x hx => ha x (List.mem_mergeSort.1 hx)) h
+  exact (List.mergeSort_perm a _).symm.trans (this ▸ List.mergeSort_perm b _)
+
 /-- 意味: ノードの値から、コンパイルのたびに決まる部分を取り除いたもの: 作成時刻と、展開の結果である `compiled_code`、`extra_ctes`（使った
 一時的なモデルの展開済みの SQL。`compiled_code` に含まれている）、`depends_on` の `macros`、設定の `sql_header`（コンパイル結果ごとに別に
 読む）と、コンパイルした場所を含む `compiled_path`（ファイルとの対応は、コンパイル結果ごとに `textProblems` が
@@ -3437,14 +3478,22 @@ def textProblems (label : String) (m : Json) (texts : List (String × Option Str
 を持たなかった）。読み取りの規則は、この一覧を使わない（`dependsOnFields` で「効果が無い」）。
 対応している種別のモデルでは、設定（`config`）の全体と、その写し（`unrendered_config`、`tags`、`meta`。どれも読み取りに
 使わない）も取り除く。設定の違いは、モデルごとに判定する（`changedSettings`）。ほかの種別の要素の設定は、比べるために残す。
-種別が、一方でだけ対応しているものになるときも、残した設定の違いとして見つかる。 -/
+種別が、一方でだけ対応しているものになるときも、残した設定の違いとして見つかる。依存先と、`source`、`ref` の呼び出しの一覧は、並びをそろえる（`withoutListOrder`）。 -/
 def withoutRendering (e : Json) : Json :=
-  match e.without (["created_at", "compiled_code", "compiled_path", "root_path", "extra_ctes"] ++
+  withoutListOrder <| match e.without (["created_at", "compiled_code", "compiled_path", "root_path", "extra_ctes"] ++
       (if supportedNodeKind (kindOf e) then ["config", "unrendered_config", "tags", "meta"] else [])) with
   | .obj fs => .obj (fs.map fun kv =>
       if kv.1 == "depends_on" then (kv.1, kv.2.without ["macros"])
       else if kv.1 == "config" then (kv.1, kv.2.without ["sql_header"]) else kv)
   | j => j
+
+-- Two sources in another order are no difference; another source is one, and so is one of them twice.
+#guard
+    let node (a b : String) : Json := .obj [("sources", .arr [.arr [.str "raw", .str a], .arr [.str "raw", .str b]]),
+      ("depends_on", .obj [("macros", .arr []), ("nodes", .arr [.str ("source.p.raw." ++ a), .str ("source.p.raw." ++ b)])])]
+    (withoutRendering (node "eu" "us")).same (withoutRendering (node "us" "eu")) &&
+      !(withoutRendering (node "eu" "us")).same (withoutRendering (node "us" "ca")) &&
+      !(withoutRendering (node "eu" "us")).same (withoutRendering (node "us" "us"))
 
 /-- The sections whose content is not compared between two compile results: `disabled` has no effect on what is
 read, and its entries are lists with times of their own; the other three are computed by dbt from sections that are compared.
@@ -5066,6 +5115,79 @@ theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
     obtain ⟨hh, hr⟩ := List.mem_filter.1 hh
     obtain ⟨raw, h1, h2⟩ := Option.bind_eq_some_iff.1 hb
     exact ⟨h, hh, hr, raw, h1, h2⟩
+
+/-- 意味: 並び `sent` が、モデル `e` に `key` で書かれたフックのうち、dbt が実行するものの SQL のすべてを、書かれた順に並べたものから、空白だけのものを除いたものであること。
+どのフックの SQL も、名前の置き換え（`hookText`）で決まる。 -/
+def HooksSent (ctx : Context) (key : String) (e : Json) (sent : List String) : Prop :=
+  ∃ texts : List String, sent = texts.filter (!blankText ·) ∧
+    texts.map some = ((hooksOf key e).filter hookRuns).map fun h => (h.getStr? "sql").bind (hookText (hookNames ctx e))
+
+theorem hookSql_sent {ctx : Context} {key : String} {e : Json} (h : hookProblems ctx key e = []) : HooksSent ctx key e (hookSql ctx key e) := by
+  refine ⟨_, rfl, ?_⟩
+  have h : ∀ x ∈ (hooksOf key e).filter hookRuns, ∃ s, (x.getStr? "sql").bind (hookText (hookNames ctx e)) = some s := fun x hx => by
+    have hp := List.filterMap_eq_nil_iff.1 h x hx
+    cases hs : x.getStr? "sql" with
+    | none => rw [hs] at hp; cases hp
+    | some raw =>
+      cases ht : hookText (hookNames ctx e) raw with
+      | none => simp only [hs, ht, reduceCtorEq] at hp
+      | some s => exact ⟨s, ht⟩
+  generalize (hooksOf key e).filter hookRuns = l at h
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    obtain ⟨s, hs⟩ := h x List.mem_cons_self
+    rw [List.filterMap_cons_some (f := fun h : Json => (h.getStr? "sql").bind fun raw => hookText (hookNames ctx e) raw) hs, List.map_cons, List.map_cons, hs, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
+/-- **No hook is left out in silence.**
+
+題名: 対応しているノードとして読み取った dbt のモデルと snapshot では、書かれたフックのうち dbt が実行するものは、空白だけのものを除いてすべて、書かれた順に、一つずつ別のジョブで、本体の文の前後に置かれる
+
+SQL を決められないフックが 1 つでもあれば、ノードは対応範囲外である。dbt が実行しない `transaction: false` のフックは、モデルでは警告が挙がり、snapshot では対応範囲外の理由になる
+（`snapshot_outside_hook`）。
+
+変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
+* `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
+* `e` — `nodes` の要素。例: `pre-hook` を 2 つ持つモデル
+* `path` — 実行の種類。例: 増分更新
+* `before` — 本体の前に送るフックの SQL
+* `job` — テーブルを書く文を含むジョブ
+* `after` — 本体の後に送るフックの SQL -/
+theorem hooks_kept (ctx : Context) (inc fr : Option Json) (e : Json) (h : (entryNode ctx inc fr e).unsupported = []) :
+    ∀ path, ∃ before job after, (entryNode ctx inc fr e).runs.on path = before.map ([.sql .before ·]) ++ [job] ++ after.map ([.sql .after ·]) ∧
+      job.getLast? = some Piece.main ∧ HooksSent ctx "pre-hook" e before ∧ HooksSent ctx "post-hook" e after := by
+  intro path
+  unfold entryNode at h ⊢
+  split at h
+  · rename_i hs
+    rw [ite_eq_left hs]
+    have hd : snapshotUnsupported ctx inc fr e = [] ∧ (snapshotNode ctx inc fr e).runs = snapshotRuns ctx e := by
+      unfold snapshotNode at h ⊢
+      split at h
+      · simp only [RawNode.unsupported, List.append_eq_nil_iff] at h
+        exact ⟨h.1.2, rfl⟩
+      · simp [RawNode.unsupported, supportedNodeKind] at h
+    have hp : settingProblems ctx e = [] := by
+      have := hd.1
+      simp only [snapshotUnsupported, List.append_eq_nil_iff] at this
+      simp only [this]
+    simp only [settingProblems, List.append_eq_nil_iff] at hp
+    rw [hd.2]
+    exact ⟨_, [.main], _, by cases path <;> rfl, rfl, hookSql_sent (by simp only [hp]), hookSql_sent (by simp only [hp])⟩
+  · rename_i hs
+    rw [ite_eq_right hs]
+    have hp : settingProblems ctx e = [] := Classical.byContradiction fun hn => unwritable_setting_unsupported ctx inc fr e (.inl hn) h
+    have hk : supportedNodeKind (nodeKind inc fr e) = true := by
+      cases hsk : supportedNodeKind (nodeKind inc fr e) with
+      | true => rfl
+      | false => simp [RawNode.unsupported, modelNode, hsk] at h
+    have hr : (modelNode ctx inc fr e).runs = runsOf ctx fr e := by simp [modelNode, hk]
+    simp only [settingProblems, List.append_eq_nil_iff] at hp
+    obtain ⟨job, h1, h2⟩ := (sends_written ctx fr e).1 path
+    rw [hr]
+    exact ⟨_, job, _, h2, h1, hookSql_sent (by simp only [hp]), hookSql_sent (by simp only [hp])⟩
 
 private theorem near_mem {es : List (String × Json)} {leaf group : String} {e : Json} {t : HookTable}
     (h : t ∈ ((es.filterMap fun kv => hookTable leaf group kv.2).filter fun x => (dependsOn e).contains x.1).map (·.2)) :

@@ -338,12 +338,13 @@ def facts (l : Kernel.Loaded) (base : Environment) (x : Digest.Tables) (t : Kern
           theorem is asked about with the tree literal of what was read. Data that cannot
           be read: the question is put with the tree of the model in the place of the tree
           of the data, which is the tree of no data, so the answer is no. -/
-          let cx := (Project.counterexample l.env c).toOption
+          let read := Project.counterexample l.env c
+          let cx := read.toOption
           let proof ← theoremFact l x t e.proof want.proof (cx.map fun d => quoteTree d.toTree)
           let none' : Verify.TheoremFact :=
             { name := e.witness, present := false, digest := "", goal := want.witness
               typeMatches := .no, replayed := .no, axioms := [] }
-          return some { proof, witness := none', usedWitness := none, counterexample := cx }
+          return some { proof, witness := none', usedWitness := none, counterexample := cx, unread := match read with | .ok _ => "" | .error m => m }
         let proof ← theoremFact l x t e.proof want.proof
         let (witness, witnessRows) ← witnessFact l x t e.witness want.witness
         let usedWitness ← match e.usedWitness, want.usedWitness with
