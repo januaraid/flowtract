@@ -378,7 +378,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
         if !a.plan.tables.all ((tables.map (·.table)).contains ·) then
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done
-            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, a.plan.tables.eraseDups, a.notes⟩,
+            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, a.plan.tables.eraseDups, a.notes ++ Translate.externalNotes x.node⟩,
               a.kept p.moved, a.kept_same p.moved _⟩ a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload⟩, 
               ⟨r.id, r.entry.name, digest sha (k.map (·.requestDigest)) r.payload, digest sha (k.map (·.replyDigest)) a.payload⟩])
@@ -636,8 +636,8 @@ structure Stock (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List
 def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (tables : Std.HashMap String Schema.Table)
     (names replies : String → Option Translate.Reply) (nodes : List Adapter.RawNode) : Stock sha ds cs :=
   (nodes.foldl (fun (layouts, tables, acc) n =>
-    match n.compiledSql, replies n.name with
-    | some sql, some (.answer 0 payload) =>
+    match Translate.queryOf cs n, replies n.name with
+    | .ok sql, some (.answer 0 payload) =>
       match Once.of ds cs sql payload (n.declaredDeps.filterMap fun d => (layouts[d]?).map (d, ·)) with
       | some o =>
         let kept := match names n.name with

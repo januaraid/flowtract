@@ -343,6 +343,15 @@ def partsOf (n : RawNode) : List (Part × String) :=
       ((n.incremental.bind (·.query)).map (Part.incremental, ·)).toList ++
       (((n.incremental.bind (·.refresh)).filter fun s => n.compiledSql ≠ some s).map (Part.fullRefresh, ·)).toList
 
+/-- 意味: 診断で SQL として調べるものを、変換と同じにしたノード。プログラムが作るテーブルでは、契約から書いた問い合わせ（`Translate.queryOf`）が
+SQL の代わりになる。それを書けなければ、元のまま（調べる SQL は無い）。 -/
+def asked (cs : List ContractDecl) (n : RawNode) : RawNode :=
+  if n.external.isSome then
+    match Translate.queryOf cs n with
+    | .ok sql => { n with compiledSql := some sql }
+    | .error _ => n
+  else n
+
 /-- 意味: 要求の識別名。作成のクエリでは、`translate` の要求と同じ名前にする（同じ答えを変換にも使う）。 -/
 def requestId (base : String → String) (part : Part) (node : String) : String :=
   match part with
@@ -738,8 +747,17 @@ def artifactObstacles (n : RawNode) : List Obstacle :=
   (match Translate.checkKinds [n] with
    | .ok _ => []
    | .error s => [{ ofStop none s with feature := .matter .surroundingSql, basis := .artifact }]) ++
-  (if n.compiledSql.isNone && Adapter.supportedNodeKind n.kind then
+  (if n.compiledSql.isNone && n.external.isNone && Adapter.supportedNodeKind n.kind then
     [⟨.matter .missingSql, none, .artifact, "the artifact has no compiled SQL for this node"⟩] else [])
+
+/-- 意味: プログラムが作るテーブルの、契約についての妨げ。契約が無いか、合わない。判定は、変換が使うもの（`Translate.queryOf`）そのもの。 -/
+def externalObstacles (p : Project) (n : RawNode) : List Obstacle :=
+  if n.external.isNone then [] else
+  match Translate.queryOf p.contracts n with
+  | .ok _ => []
+  | .error s =>
+    let known := p.contracts.any fun c => c.callee = Translate.nodeCallee n.name
+    [{ ofStop none s with feature := .matter (if known then .contractMismatch else .missingContract), basis := .artifact }]
 
 /-! ### The statements a node sends -/
 
@@ -852,11 +870,11 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++ unreadStatements n, reasons)
 
 /-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
-読むテーブルが分からないときは空。 -/
+読むテーブルが分からないときは空。プログラムが作るテーブルでは、契約がどの依存先の行も受け取るので、空。 -/
 def unread (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
   let reads := parts.flatMap (·.reads)
   let external := p.externalsOf n
-  if listed parts then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d && !external.contains d else []
+  if listed parts && n.external.isNone then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d && !external.contains d else []
 
 /-- 意味: 宣言された依存についての妨げ。クエリが読まない外部の入力テーブルにも、変換はスキーマの宣言を求めるので、無ければ挙げる。
 クエリが読むテーブルとの食い違いの判定は、変換が使う検査（`Dependency.nodeOk`）そのもの。 -/
@@ -879,10 +897,12 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
     else bare ++ [⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
 
 /-- 意味: 診断したクエリと、その前後の文から、ノードの診断を組み立てる。依存についての妨げは、クエリだけから判定する（前後の文の依存は、
-`Translate.scriptStep` が確かめる）。 -/
+`Translate.scriptStep` が確かめる）。プログラムが作るテーブルでは、使っているものとして、契約の相手だけを挙げる（調べた問い合わせは
+Flowtract が書いたもので、利用者の SQL ではない）。 -/
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements : List Obstacle) : NodeReport :=
   let sort := NodeSort.of n.kind
-  let found := artifactObstacles n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
+  let parts := if n.external.isSome then parts.map fun q => { q with used := q.underContract } else parts
+  let found := artifactObstacles n ++ externalObstacles p n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
   let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))
   { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, parts
     own := found
@@ -902,7 +922,7 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       match diagnosePart p pool done n self x.1 x.2 with
       | .need rs => (acc.1 ++ rs, acc.2)
       | .done r => (acc.1, acc.2 ++ [r])
-  let (requests, parts) := (partsOf n).foldl step ([], [])
+  let (requests, parts) := (partsOf (asked p.contracts n)).foldl step ([], [])
   if !requests.isEmpty then .need requests
   else
     match diagnoseStatements p pool done n parts with
@@ -933,7 +953,7 @@ def advance (p : Project) (pool : Pool) (blocked : Std.HashSet String) : List Ra
 
 /-- 意味: 最初にまとめて求める要求: どのクエリについても、読むテーブルの名前。 -/
 def firstRequests (p : Project) (nodes : List RawNode) : List Translate.Request :=
-  nodes.flatMap fun n => (partsOf n).filterMap fun x =>
+  nodes.flatMap fun n => (partsOf (asked p.contracts n)).filterMap fun x =>
     match Translate.encodeRequest p.descriptors (requestId Translate.namesId x.1 n.name) .extractTableNames
         (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings x.2) with
     | .ok r => some r

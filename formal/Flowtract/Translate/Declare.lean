@@ -9,9 +9,10 @@ The analyzer resolves a call of an external function only if the catalog of the 
 it. Every declaration is built here from the data of the contracts (`ContractDecl`); nobody writes
 one by hand, and nothing of it is taken from elsewhere.
 
-* `names` — a contract is about `ML.F`, `AI.F` or a routine `project.dataset.f`. Every one of the ways
+* `names` — a contract is about `ML.F`, `AI.F`, a routine `project.dataset.f`, or the program that makes a table of the project
+  (`node:project.dataset.table`, `Flowtract.Translate.StandIn`). Every one of the ways
   to write such a call is one **registration** (`Place`): a routine is found as one quoted name and
-  as a path.
+  as a path, a program as one quoted name only.
 * `refusals` — what cannot be declared, or not without confusing it with something else.
 * `registrations` — one per function and place, each with a number of its own. The analyzer repeats
   the number in its answer; name and number together say which contract is meant.
@@ -77,11 +78,33 @@ def routine? (s : String) : Option (String × String × String) := do
 /-- The two places of a routine, a model: as one quoted name, and as a path. -/
 def routinePlaces (s : String) : Option (List Place) := (routine? s).map fun (p, d, f) => [⟨[], s⟩, ⟨[p, d], f⟩]
 
-/-- 意味: 関数の登録の場所。`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`p.d.f` は 2 つ。どちらの形でもなければ「なし」。 -/
+/-- 意味: `project.dataset.table` の形で、どの部分も、引用符の中にそのまま書ける文字だけからなること。 -/
+def properTable (s : String) : Bool := match Analyzer.nameParts? s with
+  | some (p, d, t) => isProject p && isIdent d && isIdent t
+  | none => false
+
+/-- No routine has this form: the name of a project has no colon.
+
+意味: `node:` の後の部分。`node:` で始まらなければ「なし」。例: `node:shop.mart.py_counts` では `shop.mart.py_counts`。 -/
+def nodeTable? (fn : String) : Option String := match fn.toList with
+  | 'n' :: 'o' :: 'd' :: 'e' :: ':' :: s => some (String.ofList s)
+  | _ => none
+
+theorem nodeTable_head {fn s : String} (h : nodeTable? fn = some s) : fn.toList.head? = some 'n' := by
+  unfold nodeTable? at h
+  split at h
+  · rename_i e
+    exact (congrArg List.head? e).trans rfl
+  · cases h
+
+/-- 意味: 関数の登録の場所。`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`p.d.f` は 2 つ、テーブルを作るプログラム `node:p.d.t` は 1 つ。
+どの形でもなければ「なし」。 -/
 def names (fn : String) : Option (List Place) :=
   match fn.splitOn "." with
   | [ns, f] => if ns ∈ namespaces ∧ isIdent f ∧ f.toUpper = f ∧ ':' ∉ f.toList then some [⟨[ns], f⟩] else none
-  | _ => routinePlaces fn
+  | _ => match nodeTable? fn with
+    | some s => if properTable s = true then some [⟨[], fn⟩] else none
+    | none => routinePlaces fn
 
 /-! ## What cannot be declared -/
 
@@ -119,7 +142,7 @@ inductive DeclareRefusal where
   deriving DecidableEq, Repr
 
 def DeclareRefusal.describe : DeclareRefusal → String
-  | .name f => "the contract of " ++ f ++ ": the name is neither ML.NAME or AI.NAME, in capital letters, nor project.dataset.name"
+  | .name f => "the contract of " ++ f ++ ": the name is neither ML.NAME or AI.NAME, in capital letters, nor project.dataset.name, nor node:project.dataset.table for the program that makes a table"
   | .builtin f => "the contract of " ++ f ++ ": the analyzer knows this name as a function of GoogleSQL, and a declaration cannot replace it"
   | .model f m => "the contract of " ++ f ++ ": the name of the model, " ++ m ++ ", is not of the form project.dataset.name"
   | .modelOfScalar f => "the contract of " ++ f ++ ": only a table function has a model"
@@ -301,8 +324,8 @@ theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (
   omega
 
 theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) :
-    ':' ∉ p.name.toList ∧ (groupOf p = "routine" ∨ groupOf p ∈ namespaces) := by
-  have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList ∧ (groupOf p = "routine" ∨ groupOf p ∈ namespaces) := fun h => by
+    (':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n') ∧ (groupOf p = "routine" ∨ groupOf p ∈ namespaces) := by
+  have hr : p ∈ (routinePlaces fn).getD [] → (':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n') ∧ (groupOf p = "routine" ∨ groupOf p ∈ namespaces) := fun h => by
     unfold routinePlaces routine? at h
     cases h1 : Analyzer.nameParts? fn with
     | none => simp [h1] at h
@@ -312,18 +335,24 @@ theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) :
       split at h
       · rename_i h2
         rcases List.mem_cons.1 h with rfl | h
-        · exact ⟨h2.2.2.2.2.2, .inl rfl⟩
+        · exact ⟨.inl h2.2.2.2.2.2, .inl rfl⟩
         · obtain rfl := List.mem_singleton.1 h
-          exact ⟨h2.2.2.2.1, .inl rfl⟩
+          exact ⟨.inl h2.2.2.2.1, .inl rfl⟩
       · simp at h
   unfold names at h
   split at h
   · split at h
     · rename_i h1
       obtain rfl := List.mem_singleton.1 h
-      exact ⟨h1.2.2.2, .inr h1.1⟩
+      exact ⟨.inl h1.2.2.2, .inr h1.1⟩
     · simp at h
-  · exact hr h
+  · split at h
+    · rename_i s hs
+      split at h
+      · obtain rfl := List.mem_singleton.1 h
+        exact ⟨.inr (nodeTable_head hs), .inl rfl⟩
+      · simp at h
+    · exact hr h
 
 /-- 題名: 登録される契約は、どれも宣言された契約であり、その相手の名前の場所に置かれる -/
 theorem registered {cs : List ContractDecl} {r : Registration} (h : r ∈ registrations cs) :
@@ -351,7 +380,10 @@ theorem externs_not_builtin (cs : List ContractDecl) : ∀ e ∈ externs cs, ∀
   have hs : r.answered.toList = ("GoogleSQL:" ++ s).toList := congrArg _ hs
   unfold Registration.answered at hs
   split at hs
-  · exact h1 (by rw [hs, String.toList_append]; simp)
+  · rcases h1 with h1 | h1
+    · exact h1 (by rw [hs, String.toList_append]; simp)
+    · rw [hs, String.toList_append] at h1
+      simp at h1
   · simp only [String.toList_append] at hs
     rcases h2 with h2 | h2
     · rw [h2] at hs; simp at hs

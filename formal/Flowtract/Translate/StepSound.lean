@@ -37,7 +37,8 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   external : ∀ n ∈ f.external, n ∈ f.static.tr.sources ∧ isExternal f.contracts n = true
   sources : f.static.sources.map (·.table) = f.static.tr.sources.filter (¬ f.external.contains ·)
   names : f.static.sqls.map (·.1.name) = f.static.tr.closure
-  nodes : ∀ x ∈ f.static.sqls, x.1 ∈ f.static.content.nodes ∧ x.1.compiledSql = some x.2 ∧ (x.1.kind = .view → plainView x.1 = true)
+  /-- The SQL is the compiled SQL of the node; for a table that a program makes it is the query written from its contract (`queryOf`). -/
+  nodes : ∀ x ∈ f.static.sqls, x.1 ∈ f.static.content.nodes ∧ queryOf f.contracts x.1 = .ok x.2 ∧ (x.1.kind = .view → plainView x.1 = true)
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
   apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
 
@@ -294,6 +295,28 @@ theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
           refine ⟨rfl, rfl, rfl, .query hq ⟨r, resp, payload, m, hr, hf, hrep, he ▸ hd, h1⟩, fun t ht => ?_⟩
           simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hreads
           simpa using hreads t (List.mem_eraseDups.1 ht)
+
+/-- 補助定理: プログラムが作るテーブルを読み終えたとき、外部で確認する文のすべてが、そのノードの前提に載っている。 -/
+theorem external_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
+    {x : Mentioned} {d : Done} {cols ex} (h : queryStep sha ds rs f D moved tables x = .ok (.done d cols ex)) (he : x.node.external.isSome = true) :
+    ∀ t ∈ externalTexts, t ∈ d.notes := by
+  intro t ht
+  rw [← externalNotes_of he] at ht
+  unfold queryStep at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · cases h
+          exact List.mem_append_right _ ht
+
+/-- No text about a program is one of those that are reported once for the whole pipeline. -/
+theorem externalTexts_apart : ∀ t ∈ externalTexts, t ∉ GoogleSql.Tree.environmentPremises := by decide +kernel
 
 theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Ends desk ns s := by
   unfold Script.read at h
@@ -653,6 +676,11 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
 theorem assembled_environment {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
     (ht : t ∈ GoogleSql.Tree.environmentPremises) (hn : t ∈ e.notes) : t ∈ (assembled sha i f p cs).readingPremises :=
   List.mem_append_left _ (List.mem_append_right _ (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hn⟩⟩))
+
+/-- 補助定理: プログラムが作るテーブルについて外部で確認する文は、渡される変換の前提に、ノードの名前とともに必ず載る。 -/
+theorem assembled_external {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
+    (ht : t ∈ externalTexts) (hn : t ∈ e.notes) : (e.raw.name, t) ∈ (assembled sha i f p cs).statementPremises :=
+  List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, by simpa using externalTexts_apart t ht⟩, rfl⟩⟩
 
 theorem assembled_nodes {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.map (·.name) = p.done.map (·.raw.name)) :
     (assembled sha i f p cs).nodes.map (fun n => (n.name, n.columns, n.stage)) = cs.map (fun x => (x.name, x.cols, x.stage)) ∧
@@ -1271,7 +1299,7 @@ private def isPlaced (d : Delivered) (n t : String) : Prop :=
 theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, ∃ snap, (snap = true → n.name = d.target ∧ raw.kind = .view ∧ viewReadingPremise ∈ d.readingPremises) ∧
-      raw.name = n.name ∧ n.view = (!snap && raw.kind == .view) ∧ n.kind = Adapter.kindName raw.kind ∧ (raw.kind = .view → plainView raw = true) ∧ n.dependencies = raw.declaredDeps ∧ ∃ sql tables moved, raw.compiledSql = some sql ∧
+      raw.name = n.name ∧ n.view = (!snap && raw.kind == .view) ∧ n.kind = Adapter.kindName raw.kind ∧ (raw.kind = .view → plainView raw = true) ∧ n.dependencies = raw.declaredDeps ∧ ∃ sql tables moved, queryOf cs raw = .ok sql ∧
         Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) tables moved raw sql n.source ∧
         (∀ t ∈ n.reads, t ∈ tables.map (·.table)) ∧ (∀ t ∈ tables.map (·.table), t ∈ raw.declaredDeps ∧ isPlaced d n.name t) ∧
           ∀ t ∈ raw.declaredDeps, t ≠ n.name ∧ (isPlaced d n.name t ∨ isExternal cs t = true) := by
@@ -1340,14 +1368,14 @@ SQL は、1 つの問い合わせのノードではコンパイル済み SQL、�
 * `cs` — 渡された契約の全体
 * `n` — 変換したノード
 * `raw` — 成果物から読み取った、同じ名前のノード
-* `sql` — そのコンパイル済み SQL
+* `sql` — 解析した SQL。成果物にあるコンパイル済み SQL。プログラムが作るテーブルでは、契約と依存先から書いた問い合わせ（`queryOf_sql`、`queryOf_contract`）
 * `tables` — 解析のときに宣言した表
 * `moved` — 更新した後の内容を読むノード
 * `snap` — ノードが、読んだ時点の結果を写し取ったテーブルとしてモデルに載る論理ビューかどうか -/
 theorem step_origin : ∃ rep ds cs, i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
-      ∃ snap, (snap = true → n.name = d.target ∧ raw.kind = .view ∧ viewReadingPremise ∈ d.readingPremises) ∧ n.view = (!snap && raw.kind == .view) ∧ ∃ sql tables moved, raw.compiledSql = some sql ∧ (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧
+      ∃ snap, (snap = true → n.name = d.target ∧ raw.kind = .view ∧ viewReadingPremise ∈ d.readingPremises) ∧ n.view = (!snap && raw.kind == .view) ∧ ∃ sql tables moved, queryOf cs raw = .ok sql ∧ (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧
         Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) tables moved raw sql n.source := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩

@@ -181,6 +181,7 @@ import Flowtract.Translate.StepSound
 import Flowtract.Translate.Contracts
 import Flowtract.Translate.Declare
 import Flowtract.Translate.Phases
+import Flowtract.Translate.StandIn
 import Flowtract.Translate.Document
 import Flowtract.Translate.Step
 import Flowtract.Translate.Render

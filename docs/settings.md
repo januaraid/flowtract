@@ -41,7 +41,7 @@
 | `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。ただし、更新の文は `EXECUTE IMMEDIATE` で実行され、スクリプトの変数が見えないので、更新先を絞る条件が変数を読むものは断る。列に違いがあれば失敗するか、テーブルの列を変える | 作成のクエリと増分クエリの列の名前（大文字と小文字を区別する）を比べ、違えば断る。代わりの書き方: 両方のクエリに同じ列を書くか、`IGNORE` にする。`FAIL`、`EXTEND`、`SYNCHRONIZE` のほかの値は、意味が分からないので断る。前提: 既存のテーブルの列が、クエリの列と同じである（以前の版のコードが作ったテーブルでは、違うことがある。成果物からは分からない） |
 | `disabled` | 4 | 実行されないので、テーブルはこのクエリから作られない | 有効にするか、このテーブルを読まない対象を選ぶ。前からあるテーブルを読むのなら、`declarations` に宣言し、そのアクションをプロジェクトから除く |
 | `materialized` | 4 | 更新するのは BigQuery で、内容の新しさが成果物から決まらない | |
-| 実行時のコンパイル（`jitCode`、`compilationMode`） | 4 | コンパイル結果に SQL が無い | |
+| 実行時のコンパイル（`jitCode`、`compilationMode`） | 通常のテーブルは外部契約が要る。ほかは 4 | コンパイル結果に SQL が無い | |
 
 ### `bigquery`
 
@@ -112,7 +112,7 @@
 | `column_types` | 1 | 種（seed）だけが使う | |
 | `event_time`、`batch_size`、`lookback`、`begin`、`concurrent_batches` | 1 | マイクロバッチと、断るコンパイルの指定 `--sample` だけが使う | |
 | `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う | |
-| `packages`、`submission_method`、`enable_list_inference`、`intermediate_format`、`notebook_template_id` | 1 | Python のモデルだけが使う | |
+| `packages`、`submission_method`、`enable_list_inference`、`intermediate_format`、`notebook_template_id`、`timeout`、`batch_id`、`dataproc_cluster_name`、`jar_file_uri` | 1 | Python のモデルだけが使う | Python のモデルでは、設定の全体をプログラムの一部として識別し、値の違いは定義の違いになる。最後の 4 つを SQL のモデルに書けば、規則の知らないキーである |
 | `copy_materialization` | 1 | 複製（copy）だけが使う | |
 
 ### 分割と更新
@@ -140,7 +140,8 @@
 | ソースの `external` | 3 | 前提: 外部のテーブルの行が、実行の間変わらない |
 | 一時的（ephemeral）なモデル | – | SQL は使う側に展開済み（`extra_ctes_injected` が偽なら断る）。依存は、その先のテーブルに置き換える |
 | プロジェクトの関数を使うモデル（`functions`） | 4 | 関数の定義を読まない |
-| Python のモデル、マテリアライズドビュー、複製、独自のマテリアライゼーション、種、スナップショット | 4 | 種別として断る |
+| Python のモデル（`materialized` が `table`）、独自のマテリアライゼーションの SQL のモデル | 外部契約が要る | テーブルの行を、成果物の問い合わせが決めない。フック、`sql_header`、強制される契約、プロジェクトが作った設定があれば 4 |
+| ほかの Python のモデル、マテリアライズドビュー、複製、種、スナップショット | 4 | 種別として断る |
 | テスト、分析、公開先、実行全体のフック | – | 閉包に無ければ、検証を妨げない |
 
 ## 期限

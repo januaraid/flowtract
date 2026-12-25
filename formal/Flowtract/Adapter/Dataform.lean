@@ -34,11 +34,13 @@ document has no format version; the only identification of its form is
   a table that is not incremental is an unknown key there.
 * **Compilation at run time (JiT).** A table whose SQL is produced only when it runs
   (`jitCode`, or `actionDescriptor.compilationMode` = `ACTION_COMPILATION_MODE_JIT`) has
-  no `query` in the compile result: there is no SQL to verify. It is carried as a node of
-  kind `other` with the name `jitKind` ("compiled at run time") — outside the supported
-  range for a target whose closure contains it, listed otherwise; the rest of the document
-  is read (`kindOf`, `jit_unsupported`). Its SQL is never guessed from `jitCode`. A
-  non-empty `jitData` of the document makes the artifact unsupported as before.
+  no `query` in the compile result: there is no SQL to verify, and none is guessed from `jitCode`.
+  A plain table with `jitCode`, the mode and no `query` (`isJitTable`) is a table made by a program
+  (`RawNode.external`: the code, `jitData` and `projectConfig`, `jitText`): what its rows are is for an external contract
+  to say (`Flowtract.Translate.queryOf`), and without one the conversion refuses it. Every key is classified (`jitFields`); a key
+  next to `jitCode` that the compiler does not permit there (`query`, `preOps`, `postOps`, `where`) is an unknown key. Every other
+  table compiled at run time (a view, an incremental table, a mode without code) is carried as a node of
+  kind `other` with the name `jitKind` — outside the supported range (`kindOf`, `jit_unsupported`).
 * **Versions.** No version is refused for its number alone. The document has no format
   version, so what guards the reading is the classification of every key: a document of
   another core version is read when every key is known and well-formed, with the warning
@@ -351,6 +353,14 @@ def plainFields : List Field :=
   commonFields ++
   [ { key := "where", cls := .noEffect, why := "not used: the table is not incremental" } ]
 
+/-- Keys of a table whose query is made by a program when it runs. The compiler permits neither SQL around the query nor a query
+beside `jitCode`; such a key is unknown here.
+
+意味: 実行時にコンパイルされるテーブルのキーの表。共通のキーから、コンパイル済みの SQL を持つものを除き、`jitCode` を加えたもの。 -/
+def jitFields : List Field :=
+  (commonFields.filter fun f => !["query", "preOps", "postOps"].contains f.key) ++
+  [ { key := "jitCode", cls := .read, shape := isStr, required := true, record := true } ]
+
 /-- Keys of an operation.
 
 意味: 操作（`operations` の要素）のキーの表。 -/
@@ -386,7 +396,7 @@ def topFields : List Field :=
     { key := "dataformCoreVersion", cls := .read, shape := isStr, required := true, record := true },
     -- The list of the targets of the actions above; the actions themselves are read.
     { key := "targets", cls := .noEffect, record := true },
-    -- Only handed to the compilation at run time; every action compiled so is refused itself.
+    -- Only handed to the programs that run later; it is part of the text of such a table (`jitText`), and the others are refused.
     { key := "jitData", cls := .noEffect, record := true } ]
 
 /-- Keys of `projectConfig`.
@@ -430,7 +440,7 @@ def declarationFields : List Field :=
 /-- 意味: Dataform の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
   [targetFields, columnFields, descriptorFields, optionFields, bigqueryFields true, bigqueryFields false,
-    plainFields, incrementalFields, operationFields, topFields, projectFields, declarationFields]
+    plainFields, incrementalFields, jitFields, operationFields, topFields, projectFields, declarationFields]
 
 /-- 題名: Dataform のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
 
@@ -463,6 +473,16 @@ def isJit (t : Json) : Bool :=
   (t.get? "jitCode").isSome ||
     ((t.get? "actionDescriptor").bind (·.getStr? "compilationMode")) ==
       some "ACTION_COMPILATION_MODE_JIT"
+
+/-- A plain table whose query a program makes when it runs, in the one form the compiler writes: `type` and `enumType` say table,
+`jitCode` is there, the mode says so, and there is no `query`. Every other form is left to `isJit`.
+
+意味: 実行時にプログラムがクエリを作る、通常のテーブルであること。`jitCode` があり、`compilationMode` がそう述べ、`query` が無い。
+ビュー、増分テーブル、この形から外れたものは含まない。 -/
+def isJitTable (t : Json) : Bool :=
+  isJit t && ((t.getStr? "jitCode").any (!blankText ·) &&
+    ((((t.get? "actionDescriptor").bind (·.getStr? "compilationMode")) == some "ACTION_COMPILATION_MODE_JIT") &&
+      ((t.getStr? "type" == some "table") && ((t.getStr? "enumType" == some "TABLE") && (t.get? "query").isNone))))
 
 /-- 意味: マテリアライズドビューの種別の名前。利用者に見せる拒否の理由に、そのまま出る。 -/
 def materializedViewKind : String := "materialized view"
@@ -913,6 +933,110 @@ def operationsByVersion (j t : Json) : List (String × String) :=
   else [("incrementalPreOps, incrementalPostOps: for a document of core version 1.4.8 or older the tool runs preOps and postOps around an update instead",
     ((t.get? "incrementalPreOps").getD .null).render ++ " " ++ ((t.get? "incrementalPostOps").getD .null).render)]
 
+/-! ## Tables made by a program -/
+
+/-- 意味: 要素の種別に応じたキーの表。 -/
+def fieldsOf (t : Json) : List Field := if isJitTable t then jitFields else fieldsFor (kindOf t)
+
+/-- What the compile result says about the program: the code, the data handed to every such program, and the configuration of the
+project, which the program can read as well.
+
+意味: 実行時にテーブルのクエリを作るプログラムの、成果物から分かる全体。コード、渡されるデータ（`jitData`）、プロジェクトの設定。 -/
+def jitText (j t : Json) : String :=
+  (Json.obj [("language", .str "javascript"), ("jitCode", (t.get? "jitCode").getD .null), ("jitData", (j.get? "jitData").getD .null),
+    ("projectConfig", (j.get? "projectConfig").getD .null)]).render
+
+/-- 意味: プログラムがクエリを作るテーブルの、対応範囲の外にある理由。キー、中のオブジェクトのキー、値、値の型を、ほかのテーブルと同じ
+規則で確かめる。`compilationMode` が JIT であることは、理由にしない。 -/
+def jitReasons (t : Json) : List (String × String) :=
+  classify jitFields "" t ++ ((nestedUnsupported t).filter fun x => x.1 != "actionDescriptor.compilationMode") ++
+  (namePartProblems t ++ valueProblems t) ++
+  (shapeProblems jitFields "table" t ++ shapeProblems (bigqueryFields (partitioned t)) "bigquery" (bigqueryOf t)).map
+    ("a key of a table compiled at run time is missing or has an unexpected form", ·)
+
+/-- The node of a table made by a program: a table without SQL, with the program in its place. Another node is left as it is.
+
+意味: 実行時にプログラムがクエリを作るテーブルなら、ノードの種別をテーブルにし、プログラムを持たせ、対応範囲の外にある理由を加えたもの。
+ほかのテーブルでは、何も変えない。 -/
+def atRun (j t : Json) (n : RawNode) : RawNode :=
+  { n with
+    kind := if isJitTable t then .table else n.kind
+    external := if isJitTable t then some (jitText j t) else n.external
+    runs := if isJitTable t then Runs.always [[.main]] else n.runs
+    declaredUnsupported := if isJitTable t then jitReasons t ++ n.declaredUnsupported else n.declaredUnsupported }
+
+/-- 意味: テーブルを読み取ったノードの種別。プログラムがクエリを作るテーブルはテーブル、ほかは宣言された種別（`kindOf`）。 -/
+def tableKind (t : Json) : NodeKind := if isJitTable t then .table else kindOf t
+
+theorem jitTable_kind (t : Json) (h : isJitTable t = true) : kindOf t = .other jitKind := by
+  simp only [isJitTable, Bool.and_eq_true] at h
+  simp [kindOf, h.1]
+
+theorem jitTable_no_sql (t : Json) (h : isJitTable t = true) : t.getStr? "query" = none := by
+  simp only [isJitTable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  simp [Json.getStr?, h.2.2.2.2.2]
+
+theorem tableKind_incremental (t : Json) : tableKind t = .incremental ↔ kindOf t = .incremental := by
+  unfold tableKind
+  by_cases hj : isJitTable t = true
+  · rw [ite_eq_left hj, jitTable_kind t hj]
+    constructor <;> nofun
+  · rw [ite_eq_right hj]
+
+/-- 題名: プログラムがクエリを作る通常のテーブルでなければ、宣言から読み取ったノードは変わらない
+
+変数:
+* `j` — コンパイル結果の文書
+* `t` — `tables` の要素。例: 実行時にコンパイルされるビュー
+* `n` — 宣言から読み取ったノード -/
+theorem atRun_other (j t : Json) (n : RawNode) (h : isJitTable t = false) : atRun j t n = n := by
+  unfold atRun
+  simp only [h, Bool.false_eq_true, ite_false]
+
+/-- 題名: 実行時にコンパイルされる Dataform のテーブルのノードには、規則に合わないキーと値が、すべて対応範囲外の理由として付く
+
+変数:
+* `j` — コンパイル結果の文書
+* `t` — `tables` の要素。例: `jitCode` を持つテーブル
+* `n` — 宣言から読み取ったノード
+* `x` — 理由の一つ。例: （`unknown key: preOps`、その値） -/
+theorem atRun_reasons (j t : Json) (n : RawNode) (h : isJitTable t = true) :
+    ∀ x ∈ jitReasons t, x ∈ (atRun j t n).unsupported := fun x hx => by
+  have hd : (atRun j t n).declaredUnsupported = jitReasons t ++ n.declaredUnsupported := ite_eq_left h
+  unfold RawNode.unsupported
+  rw [hd]
+  exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ hx))
+
+/-- 題名: 規則の知らないキーか、使われている機能のキーを持つ、実行時にコンパイルされる Dataform のテーブルは、対応範囲外の理由を持つ
+
+変数:
+* `j` — コンパイル結果の文書
+* `t` — `tables` の要素。例: `jitCode` と `preOps` を持つテーブル
+* `n` — 宣言から読み取ったノード
+* `k` — そのキー。例: `preOps`
+* `v` — その値
+* `f` — キーの表にある、そのキーの定義（あれば）
+* `defaults` — 機能が使われていないことを表す値の一覧。例: `false` -/
+theorem jit_key_unsupported (j t : Json) (n : RawNode) (h : isJitTable t = true) (k : String) (v : Json) (hkv : (k, v) ∈ t.fields)
+    (hu : findField jitFields k = none ∨
+      ∃ f defaults, findField jitFields k = some f ∧ f.cls = .feature defaults ∧ defaults.any v.same = false) :
+    (atRun j t n).unsupported ≠ [] := by
+  intro hnil
+  have hc : classify jitFields "" t = [] := List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+    have hm : x ∈ jitReasons t := by
+      simp only [jitReasons, List.mem_append, hx, true_or]
+    have hr := atRun_reasons j t n h x hm
+    rw [hnil] at hr
+    cases hr
+  obtain ⟨f, hf, hdef⟩ := classify_nil _ _ _ hc k v hkv
+  rcases hu with hnone | ⟨f', defaults, hf', hcls, hany⟩
+  · rw [hnone] at hf
+    cases hf
+  · rw [hf'] at hf
+    cases hf
+    rw [hdef defaults hcls] at hany
+    cases hany
+
 /-- 意味: 文書から読み取ったノードの一覧。テーブル、操作、アサーション、そのほかの節の順。テーブルと操作は、
 アサーションと単体テストを読む依存から除き、失敗すると止まるアサーションを順序だけの依存として持つ。依存する宣言の欠陥と、
 版によって前後に送る SQL が違うことを、理由に加える。何も送らない無効な操作（`isStep`）はノードにせず、どのアクションも、その
@@ -921,8 +1045,8 @@ def nodes (j : Json) : List RawNode :=
   let ss := steps j
   (entries j "tables").map (fun t =>
       let ds := passOn ss ss.length (depsOf t)
-      (((tableNode t).dependingOn ds).orderedBy (orderingNames j) (stoppingNames j)).withReasons
-        (sourceProblems j ds ++ operationsByVersion j t)) ++
+      atRun j t ((((tableNode t).dependingOn ds).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+        (sourceProblems j ds ++ operationsByVersion j t))) ++
     ((entries j "operations").filter fun a => !isStep j a).map (fun a =>
       let ds := passOn ss ss.length (depsOf a)
       (((operationNode a).dependingOn ds).orderedBy (orderingNames j) (stoppingNames j)).withReasons (sourceProblems j ds)) ++
@@ -942,7 +1066,8 @@ def actionSettings (fields : List Field) (t : Json) : List DeclaredSetting :=
 /-- 意味: 名前 `name` のテーブルか操作に宣言された設定の一覧。ほかの種類のアクションでは空。 -/
 def settingsOf (j : Json) (name : String) : List DeclaredSetting :=
   match (entries j "tables").find? (nameOf · == name) with
-  | some t => actionSettings (fieldsFor (kindOf t)) t
+  -- The mode of a table made by a program is no refused setting: it says what `jitCode` says.
+  | some t => (actionSettings (fieldsOf t) t).filter fun s => !(isJitTable t && s.key == "actionDescriptor.compilationMode")
   | none => (((entries j "operations").find? (nameOf · == name)).map (actionSettings operationFields)).getD []
 
 /-- 意味: アクション一つの設定が伴う、外で確認する事実の一覧。`fields` は、アクションの種類に応じたキーの表。 -/
@@ -954,7 +1079,7 @@ def actionPremises (fields : List Field) (t : Json) : List (String × String) :=
     (premisesIn columnFields "actionDescriptor.columns.")
 
 /-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
-def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsFor (kindOf t)) t
+def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t
 
 /-- 意味: 操作一つの設定が伴う、外で確認する事実の一覧。 -/
 def operationPremises (a : Json) : List (String × String) := actionPremises operationFields a
@@ -1082,7 +1207,7 @@ def notes (j : Json) : List String :=
     "A table declared `protected` is taken as never rebuilt (a run with --full-refresh still runs its incremental statement); a run with --override-protected rebuilds it and is outside the model.",
     "A full refresh is modelled as running the creation query (`query`). The compile result does not depend on the run flag --full-refresh.",
     "Dependencies are those of each action's own definition. Statements of other actions (operations, pre/post operations of other tables) that write a table are not analysed here and are not part of that table's closure, unless the table depends on the action; an operation of the closure is analysed when the SQL is translated. That nothing outside the closure of a verified table (such an action, another project, a manual change) writes the tables of the closure is an outside premise, not checked.",
-    "A table compiled at run time (JiT: jitCode, compilationMode JIT) has no SQL in the compile result; it is carried as an unsupported node and its SQL is never derived from jitCode." ] ++
+    "A table compiled at run time (JiT: jitCode, compilationMode JIT) has no SQL in the compile result, and none is derived from jitCode. A plain table is carried with its code; the conversion needs an external contract that says what its rows are. A view or an incremental table compiled at run time is an unsupported node." ] ++
   (match (entries j "operations").filter (isStep j) with
     | [] => []
     | as =>
@@ -1124,6 +1249,25 @@ def read (j : Json) : Reading :=
 
 /-! ## What the rule guarantees -/
 
+/-- 題名: 実行時にコンパイルされる Dataform の通常のテーブルは、SQL を持たず、プログラムを持つテーブルとして読み取られ、規則に合わない宣言はすべて理由になる
+
+**A plain table compiled at run time is read as a table without SQL that has its program.** No query is made from the program, and every
+declaration the rules do not accept is a reason for refusal.
+
+変数:
+* `j` — コンパイル結果の文書
+* `t` — その `tables` の要素。例: `jitCode` を持つテーブル
+* `n` — 対応する、読み取ったノード
+* `x` — 対応範囲の外にある理由の一つ -/
+theorem jit_table_read (j t : Json) (ht : t ∈ entries j "tables") (h : isJitTable t = true) :
+    ∃ n ∈ (read j).extraction.content.nodes, n.name = nameOf t ∧ n.kind = .table ∧ n.compiledSql = none ∧
+      n.external = some (jitText j t) ∧ ∀ x ∈ jitReasons t, x ∈ n.unsupported := by
+  refine ⟨atRun j t ((((tableNode t).dependingOn (readDeps j t)).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+      (sourceProblems j (readDeps j t) ++ operationsByVersion j t)),
+    ?_, rfl, ite_eq_left h, jitTable_no_sql t h, ite_eq_left h, atRun_reasons j t _ h⟩
+  show _ ∈ nodes j
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
+
 /-- 題名: Dataform の文書のどのテーブルも、作成のクエリ・依存先・増分クエリ・更新の宣言を書かれたとおりに持つノードとして読み取られる
 
 **Every table of the document is read, and what is read is what is written.** For each
@@ -1140,7 +1284,8 @@ key, and the creation query is never used as the incremental one.
 いないアサーションは、順序だけの依存として別に持つ。何も送らない無効な操作は、その依存先に置き換える: `steps_handed_over`）。** 増分テーブルなら、
 増分クエリは `incrementalQuery` そのもの、更新は、書かれた `incrementalStrategy` と `uniqueKey` に
 対応づけの規則を当て、更新の文のほかの宣言を反映したもの、全件更新を許すかどうかは `protected` から決めたものである。全件更新の
-クエリは別に持たない（Dataform の全件更新は、作成のクエリを使う）。ほかの
+クエリは別に持たない（Dataform の全件更新は、作成のクエリを使う）。種別は、実行時にコンパイルされる通常のテーブルでは
+テーブル、ほかでは宣言から決まるもの（`kindOf`）である（`tableKind`）。ほかの
 キーからクエリを取ることも、作成のクエリを増分クエリとして使うこともない。
 
 変数:
@@ -1150,7 +1295,7 @@ key, and the creation query is never used as the incremental one.
 * `inc` — そのノードの増分更新の宣言。例: キー `order_id` の宣言 -/
 theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
     ∃ n ∈ (read j).extraction.content.nodes,
-      n.name = nameOf t ∧ n.kind = kindOf t ∧ n.compiledSql = t.getStr? "query" ∧
+      n.name = nameOf t ∧ n.kind = tableKind t ∧ n.compiledSql = t.getStr? "query" ∧
       n.declaredDeps = (readDeps j t).filter (¬ (orderingNames j).contains ·) ∧
       n.ordering = (readDeps j t).filter (stoppingNames j).contains ∧
       (n.kind ≠ .incremental → n.incremental = none) ∧
@@ -1162,15 +1307,17 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
         inc.statement = statementOf t ∧
         inc.fullRefresh = dataformFullRefresh ((t.get? "protected").bind Json.bool?) ∧
         inc.refresh = none) := by
-  refine ⟨(((tableNode t).dependingOn (readDeps j t)).orderedBy (orderingNames j) (stoppingNames j)).withReasons
-      (sourceProblems j (readDeps j t) ++ operationsByVersion j t),
+  refine ⟨atRun j t ((((tableNode t).dependingOn (readDeps j t)).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+      (sourceProblems j (readDeps j t) ++ operationsByVersion j t)),
     ?_, rfl, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
   · show _ ∈ nodes j
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
-  · have hk' : kindOf t ≠ .incremental := hk
-    simp [RawNode.withReasons, RawNode.orderedBy, RawNode.dependingOn, tableNode, hk']
-  · have hk' : kindOf t = .incremental := hk
-    exact ⟨incrementalOf t, by simp [RawNode.withReasons, RawNode.orderedBy, RawNode.dependingOn, tableNode, hk'], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · have hk' : kindOf t ≠ .incremental := fun h => hk ((tableKind_incremental t).2 h)
+    show (tableNode t).incremental = none
+    simp [tableNode, hk']
+  · have hk' : kindOf t = .incremental := (tableKind_incremental t).1 hk
+    have hi : (tableNode t).incremental = some (incrementalOf t) := by simp [tableNode, hk']
+    exact ⟨incrementalOf t, hi, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 題名: Dataform のノードに、規則に無いキーか、既定値以外の値を持つ意味の無い機能のキーがあれば、そのノードは対応範囲外の理由を持つ
 
@@ -1571,11 +1718,11 @@ theorem unconfirmed_version_warned (j : Json) (h : confirmedVersions.contains (v
 
 /-- 題名: Dataform の実行時にコンパイルされるテーブルは、更新の宣言を持たない対応範囲外のノードとして読み取られ、SQL を jitCode から作らない
 
-**A table compiled at run time is never read as supported, and no SQL is read for it
-from `jitCode`.**
+**What the declaration of a table compiled at run time gives is never a supported node, and no SQL is read for it
+from `jitCode`.** The one form that becomes a table afterwards, with its program and without SQL, is `isJitTable` (`jit_table_read`).
 
-**実行時にコンパイルされるテーブル（`isJit`）は、対応しているノードとして読み取られることはない。**
-種別は「その他」（実行時にコンパイルされる、という名前）で、対応範囲の外にある理由が必ず付き、
+**実行時にコンパイルされるテーブル（`isJit`）の宣言だけからは、対応しているノードは作られない。** 通常のテーブルだけは、この後で、
+プログラムを持つテーブルに直される（`atRun`、`jit_table_read`）。宣言から読み取った時点の種別は「その他」（実行時にコンパイルされる、という名前）で、対応範囲の外にある理由が必ず付き、
 更新の宣言を持たず、作成のクエリは `query` に書かれたもの（無ければ「なし」）のままである:
 `jitCode` から SQL を作ることはしない。
 
@@ -1734,7 +1881,10 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
     have hst : steps (withVersion j v) = steps j := by
       unfold steps
       rw [hi, e2]
-    simp only [nodes, hst, hi, sources, orderingNames, stoppingNames, sourceProblems, e0, otherSections, List.flatMap_cons, List.flatMap_nil,
+    have e10 : ∀ t n, atRun (withVersion j v) t n = atRun j t n := fun t n => by
+      have hx : jitText (withVersion j v) t = jitText j t := by simp [jitText, withVersion_get]
+      simp only [atRun, hx]
+    simp only [nodes, hst, hi, sources, orderingNames, stoppingNames, sourceProblems, e0, e10, otherSections, List.flatMap_cons, List.flatMap_nil,
       e1, e2, e3, e4, e5, e6, e7, e8]
 
 end Flowtract.Adapter.Dataform

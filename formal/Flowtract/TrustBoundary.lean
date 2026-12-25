@@ -193,8 +193,10 @@ External obligations (not established by Lean):
   unsupported (`classify_unknown`, `classify_feature`, `classifyAt_unknown`,
   `unsupported_node_rejected`), that a missing incremental query is never filled in
   (`incomplete_incremental_rejected`, `Dbt.incremental_without_result_missing`), that
-  a table compiled at run time is carried as an unsupported node and a model whose
-  full-refresh query was not given is not read as an incremental node, both without
+  a plain table compiled at run time and a dbt table in Python are carried without SQL, with their program, and with every declaration
+  the rules do not accept (`Dataform.jit_table_read`, `Dbt.program_table_read`), that every other table compiled at run time stays an
+  unsupported node and a model whose
+  full-refresh query was not given is not read as an incremental node, all without
   invented SQL (`Dataform.jit_unsupported`, `Dbt.incremental_without_refresh_missing`),
   that a target whose closure contains a node lacking a required compile result ends with
   exit code 3 (`missing_result_unusable`), that

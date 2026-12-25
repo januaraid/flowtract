@@ -487,12 +487,6 @@ def checkKinds (nodes : List RawNode) : M Unit :=
       "the artifact declares an update, or a column that is NOT NULL, for a logical view, which holds no rows of its own; this is not supported"
   | none => .ok ()
 
-/-- The nodes with the compiled SQL the artifact has for them. -/
-def nodeSqls (nodes : List RawNode) : M (List (RawNode × String)) :=
-  nodes.mapM fun n =>
-    match n.compiledSql with
-    | some sql => .ok (n, sql)
-    | none => stopFailed ("node " ++ n.name ++ " has no compiled SQL")
 
 /-! ## Step 6: the tables the SQL mentions -/
 

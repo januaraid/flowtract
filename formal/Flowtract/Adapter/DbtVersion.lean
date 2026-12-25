@@ -339,6 +339,15 @@ private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e :
   unfold modelNode sourceProblems
   rw [hd, hk, hi, hf, hr, other_eq, other_eq]
 
+private theorem python_eq (ctx : Context) (inc fr : Option Json) (v : String) (e : Json) (n : RawNode) :
+    programAt ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e n = programAt ctx inc fr e n := by
+  unfold programAt programReasons
+  rw [other_eq, other_eq]
+
+/-- For a model in Python a key the rules do not know is refused for every version. -/
+private theorem python_custom (ctx : Context) (b : Bool) (inc fr : Option Json) (e : Json) (n : RawNode) :
+    programAt { ctx with custom := b } inc fr e n = programAt ctx inc fr e n := rfl
+
 /-- 意味: モデルの設定と列の記述に、規則の知らないキーが無いこと。
 
 例: 設定 `my_key` を持つモデルでは成り立たない。 -/
@@ -614,8 +623,7 @@ theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : Strin
       dsimp only
       congr 1
       · refine List.map_congr_left fun kv hkv => ?_
-        rw [node_eq]
-        exact custom_eq (contextOf m) _ _ _ kv.2 (hk kv hkv)
+        rw [node_eq, python_eq, python_custom (contextOf m), custom_eq (contextOf m) _ _ _ kv.2 (hk kv hkv)]
       · exact flatMap_congr fun sec hs => by rw [ha sec hs]; rfl
     rw [hn]
     simp only [sources, names_eq, withVersion_entries m v "sources" (by decide)]

@@ -281,7 +281,7 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
   Translate.checkWildcards sources tr.closure
   let nodes ← closureNodes s.nodes tr.closure
   Translate.checkKinds nodes
-  let sqls ← Translate.nodeSqls nodes
+  let sqls ← Translate.nodeSqls cs nodes
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
 /-- 意味: 依存グラフのノードを名前で引く。SQL が挙げるテーブルは、表 `listed` から。定義の識別値は検査に要らないので、空にする。 -/

@@ -485,6 +485,8 @@ theorem refuses_answerOf (ds : Descriptors) (rs : List Response) (n : String) (r
 
 theorem refuses_ask {α : Type} (n : String) (l : List AskRefusal) : Refuses k (stopAsk n l : M α) := by unfold stopAsk; dsimp only; refuses
 
+theorem refuses_queryOf (cs : List ContractDecl) (n : Adapter.RawNode) : Refuses k (queryOf cs n) := by unfold queryOf; refuses
+
 theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (fixed sha i) := by
   unfold fixed
   refine refuses_bind ?_ fun inv => refuses_bind ?_ fun _ => refuses_bind ?_ fun x =>
@@ -503,7 +505,13 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (
   · unfold checkWildcards; refuses
   · exact refuses_mapM (fun _ => by refuses) _
   · unfold checkKinds; refuses
-  · exact refuses_mapM (fun _ => by refuses) _
+  · refine refuses_mapM (fun n => ?_) _
+    split
+    · exact refuses_ok _
+    · rename_i he
+      intro e' h
+      cases h
+      exact refuses_queryOf _ n _ he
 
 theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : List Response)
     (f : Fixed) : Refuses rs.length (prepared sha ds rs f) := by

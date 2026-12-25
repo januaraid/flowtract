@@ -210,6 +210,7 @@ def nodeJ (info : List NodeInfo) (n : RawNode) : Lean.Json :=
       ("supported", .bool n.unsupported.isEmpty),
       ("aliases", strs n.aliases), ("declaredDeps", strs n.declaredDeps),
       ("createSql", optS n.compiledSql), ("createSqlSha256", optS (n.compiledSql.map sha)),
+      ("externalSha256", optS (n.external.map sha)),
       ("incremental", match n.incremental with
         | some inc => incrementalJ inc
         | none => .null),

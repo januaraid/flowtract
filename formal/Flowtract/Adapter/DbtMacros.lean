@@ -246,6 +246,11 @@ theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
   unfold modelNode sourceProblems
   rw [hd, hk, hi, hf, hr, addMacro_otherEntry, addMacro_otherEntry]
 
+theorem addMacro_programAt (kv : String × Json) (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) :
+    programAt ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e n = programAt ctx inc fr e n := by
+  unfold programAt programReasons
+  rw [addMacro_otherEntry, addMacro_otherEntry]
+
 theorem addMacro_customAllowed (kv : String × Json) (m : Json) :
     customAllowed (addMacro kv m) = customAllowed m := by
   unfold customAllowed version
@@ -267,7 +272,7 @@ theorem addMacro_nodes (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) 
     (inc fr : Option Json) :
     nodes (addMacro kv m) (inc.map (addMacro kv)) (fr.map (addMacro kv)) = nodes m inc fr := by
   unfold nodes
-  simp only [addMacro_contextOf kv hkv m hm, addMacro_modelNode, addMacro_entries kv m "nodes" (by decide)]
+  simp only [addMacro_contextOf kv hkv m hm, addMacro_modelNode, addMacro_programAt, addMacro_entries kv m "nodes" (by decide)]
   rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m) sec kv.2]
 
 theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))

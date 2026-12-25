@@ -124,6 +124,25 @@ def score : Contract :=
 def contracts : List Contract := [churn, score]
 ```
 
+**SQL の無いテーブル。** dbt の Python のモデル（`materialized` が `table`）、プロジェクトのマクロが定めた `materialized` を持つ dbt のモデル、
+Dataform の実行時にコンパイルされる通常のテーブルの行は、成果物の SQL からは決まらない。相手を `node:<テーブル>` とする、形 `table` の契約を書く。入力は、宣言された依存先のすべての行を 1 つに合わせた表である。
+
+- 最初の列は `source`（STRING）。その行がどのテーブルのものかを、完全な名前で示す。
+- ほかの列は `<テーブル>__<列>`。同じ名前のテーブルが 2 つあるなら `<データセット>__<テーブル>__<列>`。ほかの依存先の行では NULL になる。
+- 出力の列は、プログラムが作るテーブルの列と、名前も順も型も同じにする。
+
+```lean
+def pyOrderCounts : Contract :=
+  { callee := ⟨"node:my-project.mart.py_order_counts", none⟩
+    form := .table [.string, .int64] [("customer_id", .int64), ("order_count", .int64)]
+    inputs := ["source", "stg_orders__customer_id"] }
+```
+
+契約が無ければ 4、列や形が合わなければ 3。プログラムは読まないので、契約に書いたことがすべてである。`allows` を書かなければ、型の合うどの行も
+ありうるとして扱う。`fails` を書かなければ、失敗しうるとして扱うので、正常実行は証明できない。契約に挙げない列や、宣言されていないものを読むプログラムでは、
+`same` を書かない。フック、`sql_header`、強制される契約、プロジェクトが作った設定を持つ、そのようなモデルは断る（4）。Python の増分更新のモデル、
+JiT のビューと増分テーブル、ノートブック、出力を宣言しない操作も断る（4）。
+
 ```toml
 [catalog]
 schemas = "Shop.inputs"

@@ -1,4 +1,4 @@
-import Flowtract.Translate.Phases
+import Flowtract.Translate.StandIn
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.GoogleSql.Tree.PipelineSim
@@ -39,6 +39,8 @@ checks it.
    A wildcard table that a table of the closure belongs to is 4 (`checkWildcards`).
 5. **The kinds of the nodes** (`checkKinds`): a logical view with an update or a column that is NOT NULL is 4. Other SQL beside the
    query of a view is judged in step 7 (`viewStep`): it is 4 unless it changes neither rows nor columns.
+   A table that a program makes, without SQL, needs an external contract (`queryOf`): without one it is 4, and one that does not fit is 3.
+   With one, a query written from the contract and the declared dependencies takes the place of the missing SQL (`standIn`).
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
    must agree (`Dependency.checkClosure`), otherwise 3. A dependency on a Dataform assertion orders the runs only
    and takes no part. A name of one part in the query of a node of several statements is a temporary table that an earlier
@@ -123,8 +125,6 @@ def contractsOf (sha : ByteArray → String) (i : StepInput) : M (List ContractD
       if sha ((contractsJson cs).render ++ "\n").toUTF8 ≠ digest then stopFailed "the contracts handed over do not have the digest stated for them"
       else .ok cs
 
-/-- 意味: 名前が、契約の相手の関数かモデルであること。 -/
-def isExternal (cs : List ContractDecl) (n : String) : Bool := cs.any fun c => c.callee.fn = n || c.callee.model = some n
 
 /-- 意味: 解析器の答えを見る前に決まること。`external` は、契約が名前を挙げる、表でない依存先（モデルとルーチン）。 -/
 structure Fixed where
@@ -149,7 +149,7 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   checkWildcards sources tr.closure
   let nodes ← closureNodes content tr.closure
   checkKinds nodes
-  let sqls ← nodeSqls nodes
+  let sqls ← nodeSqls cs nodes
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
 /-- Step 6: round A, and the declared dependencies against the tables the SQL mentions. -/
@@ -311,7 +311,8 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
       | .ok (s, cols, q) =>
         if !q.tables.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
+        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups,
+            GoogleSql.Tree.environmentNotes x.sql m ++ externalNotes x.node⟩ cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
 /-! ## A node of several statements -/

@@ -57,6 +57,7 @@ reading_phrase rawName (n : Adapter.RawNode) : "{n}の成果物上の名前" := 
 reading_phrase rawKind (n : Adapter.RawNode) : "{n}の読み取った種別" := n.kind
 reading_phrase rawDeclaredDeps (n : Adapter.RawNode) : "{n}の成果物上の依存先の一覧" := n.declaredDeps
 reading_phrase rawCompiledSql (n : Adapter.RawNode) : "{n}の作成のクエリのコンパイル済みSQL" := n.compiledSql
+reading_phrase rawExternal (n : Adapter.RawNode) : "{n}のテーブルを作るプログラム（SQL から作るなら値なし）" := n.external
 reading_phrase rawIncremental (n : Adapter.RawNode) : "{n}の読み取った増分更新の宣言" := n.incremental
 reading_phrase rawDeclaredUnsupported (n : Adapter.RawNode) : "{n}の意味未定義の宣言済み機能の一覧" := n.declaredUnsupported
 reading_phrase rawUnsupported (n : Adapter.RawNode) : "{n}が、読み取りの時点で対応範囲の外にある理由の一覧"

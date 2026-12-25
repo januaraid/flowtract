@@ -185,6 +185,8 @@ structure Definition where
   runs : Runs
   /-- 意味: テーブルを作る文に列の一覧が書かれるとき、その列（名前、型、NULL を許さないか）。書かれなければ空。 -/
   contract : List ContractColumn
+  /-- 意味: テーブルを作るのが SQL でなくプログラムであるとき、そのプログラムを表す文字列。無ければ「なし」。 -/
+  external : Option String := none
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -242,6 +244,13 @@ structure RawNode where
   /-- 意味: このノードのテーブルを作る文に書かれる列の一覧（強制される dbt の契約）。書かれなければ空。NULL を許さない
   列に NULL を書き込む実行は失敗する。例: `order_id int64 not null`。 -/
   contract : List ContractColumn := []
+  /-- The program that makes the table, where the artifact has a program and no SQL. Flowtract gives the program no meaning:
+  the text only identifies it, and the rows of the table are those an external contract permits.
+
+  意味: テーブルを作るのが SQL でなくプログラム（dbt の Python のモデル、独自の方法で実体化するモデル、Dataform の実行時にコンパイルされるテーブル）で
+  あるとき、そのコードと、成果物にある入力の設定を書いた文字列。Flowtract は、その中身に意味を与えない。識別にだけ使う。
+  SQL から作るノードでは「なし」。例: Python のコード `def model(dbt, session): …`。 -/
+  external : Option String := none
   /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列の名前。Dataform のテーブルだけが持つ。クエリがその列を出力しなければ、作成は
   毎回失敗する。例: `created_at`。 -/
   layout : List String := []
@@ -261,7 +270,18 @@ def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawN
 
 /-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
 def RawNode.definition (n : RawNode) : Definition :=
-  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract⟩
+  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract, n.external⟩
+
+/-- A table made by a program has no SQL, and that is no defect. For a view or an incremental node the program is no substitute.
+
+意味: 要るはずのコンパイル済み SQL が無いこと。プログラムが作るテーブルには、SQL が無くてよい。 -/
+def RawNode.sqlMissing (n : RawNode) : Bool :=
+  n.compiledSql.isNone && !(decide (n.kind = .table) && n.external.isSome)
+
+theorem RawNode.sqlMissing_iff (n : RawNode) :
+    n.sqlMissing = false ↔ n.compiledSql.isSome = true ∨ (n.kind = .table ∧ n.external.isSome = true) := by
+  unfold RawNode.sqlMissing
+  cases n.compiledSql <;> simp
 
 /-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、増分更新、操作）かどうか。これらの種別の
 ノードは、コンパイル済みの SQL を必ず持つ。操作の SQL は、テーブルを作る 1 つのクエリではなく、文の並びである。文が対応範囲に
@@ -492,6 +512,15 @@ theorem dependencyOrder_sound (e : Content) (S : List String) (h : dependencyOrd
 def stuckNodes (e : Content) : List String :=
   e.names.filter fun n => !(orderCandidate e).contains n
 
+/-- 題名: ノードの定義が同じなら、テーブルを作るプログラムも同じである
+
+The program is part of what is identified: a changed program changes the definition and, through its rendering, the digest.
+
+変数:
+* `a`、`b` — 2 つのノード。例: コードを直す前と後の `py_order_counts` -/
+theorem definition_external (a b : RawNode) (h : a.definition = b.definition) : a.external = b.external :=
+  congrArg Definition.external h
+
 /-- The defects of an extraction, in a fixed order.
 
 意味: 読み取った内容の欠陥の一覧（決まった順）。コンパイル済み SQL の無い、対応している種別の
@@ -499,7 +528,7 @@ def stuckNodes (e : Content) : List String :=
 増分クエリの欠落・増分更新でないノードの宣言、依存の循環。空なら、内容は整合している
 （`problems_eq_nil_iff`）。 -/
 def problems (e : Content) : List AdapterError :=
-  (e.nodes.filter fun n => supportedNodeKind n.kind && n.compiledSql.isNone).map
+  (e.nodes.filter fun n => supportedNodeKind n.kind && n.sqlMissing).map
       (fun n => .missingCompiledSql n.name) ++
   (e.names.filter fun n => decide (1 < e.names.count n)).map .duplicateNode ++
   (e.nodes.flatMap fun n =>
@@ -512,7 +541,7 @@ def problems (e : Content) : List AdapterError :=
 /-- A consistent extraction.
 
 意味: 読み取った内容が整合していること。テーブル・ビュー・増分更新のどのノードにもコンパイル済み
-SQL があり、ノード名に重複がなく、宣言された依存先がすべてノードかソースであり、ノードでも
+SQL があり（テーブルでは、それを作るプログラムでもよい）、ノード名に重複がなく、宣言された依存先がすべてノードかソースであり、ノードでも
 ソースでもある名前がなく、増分更新の宣言に欠落が無く（増分更新のノードには、増分クエリを含む
 宣言があり、ほかのノードには宣言が無い）、宣言された依存を依存先が先に来る順に並べられること
 （循環が無い）。
@@ -520,8 +549,9 @@ SQL があり、ノード名に重複がなく、宣言された依存先がす�
 例: ノード `mart.sales`（依存先 `stg.orders`）、`stg.orders`（依存先 `raw.orders`）とソース
 `raw.orders` からなり、両方のノードに SQL がある内容。 -/
 structure Consistent (e : Content) : Prop where
-  /-- Every table, view and incremental node has its compiled SQL. -/
-  compiled : ∀ n ∈ e.nodes, supportedNodeKind n.kind = true → n.compiledSql.isSome = true
+  /-- Every table, view and incremental node has its compiled SQL; a table may have the program that makes it instead. -/
+  compiled : ∀ n ∈ e.nodes, supportedNodeKind n.kind = true →
+    n.compiledSql.isSome = true ∨ (n.kind = .table ∧ n.external.isSome = true)
   /-- No node name twice. -/
   unique : e.names.Nodup
   /-- Every declared dependency is a node or a declared source. -/
@@ -544,14 +574,11 @@ theorem problems_eq_nil_iff (e : Content) : problems e = [] ↔ Consistent e := 
   simp only [problems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff,
     List.flatMap_eq_nil_iff, decide_eq_true_eq, Nat.not_lt, Bool.not_eq_true',
     Bool.not_eq_false, Bool.or_eq_true, List.contains_iff_mem,
-    List.filterMap_eq_nil_iff, Bool.and_eq_true, not_and, Option.isNone_iff_eq_none]
+    List.filterMap_eq_nil_iff, Bool.and_eq_true, not_and]
   constructor
   · rintro ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
     refine ⟨fun n hn hk => ?_, ?_, h3, fun s hs hm => ?_, h5, ?_⟩
-    · have := h1 n hn hk
-      cases hs : n.compiledSql with
-      | none => exact absurd hs this
-      | some _ => rfl
+    · exact n.sqlMissing_iff.1 (Bool.eq_false_iff.2 (h1 n hn hk))
     · rw [List.nodup_iff_count]
       intro a
       by_cases ha : a ∈ e.names
@@ -566,8 +593,8 @@ theorem problems_eq_nil_iff (e : Content) : problems e = [] ↔ Consistent e := 
   · intro hc
     refine ⟨⟨⟨⟨⟨fun n hn hk hs => ?_, fun a _ => ?_⟩, hc.resolved⟩, fun s hs => ?_⟩,
       hc.incremental⟩, by simp [hc.ordered]⟩
-    · have := hc.compiled n hn hk
-      simp [hs] at this
+    · rw [n.sqlMissing_iff.2 (hc.compiled n hn hk)] at hs
+      cases hs
     · exact List.nodup_iff_count.1 hc.unique a
     · simpa using hc.disjoint s hs
 
@@ -645,22 +672,24 @@ theorem normalize_ok_iff (refs : String → List String) (h : Definition → Dig
     rw [(problems_eq_nil_iff _).2 hc] at hp
     cases hp
 
-/-- 題名: コンパイル済み SQL の無いテーブル・ビュー・増分更新・操作のノードを含む読み取り結果は、受け付けられない
+/-- 題名: コンパイル済み SQL の無いテーブル・ビュー・増分更新・操作のノードを含む読み取り結果は、プログラムが作るテーブルを除いて、受け付けられない
 
-A table, view, incremental or operation node without compiled SQL is rejected.
+A table, view, incremental or operation node without compiled SQL is rejected. The one exception is a table for which the artifact has the program
+that makes it (`RawNode.external`); a view or an incremental node with a program and no SQL is rejected as well.
 
 変数:
 * `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
 * `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 公式のコンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったノード 2 個とソース 1 個
-* `n` — 読み取ったノードのうち、種別がテーブル・ビュー・増分更新・操作で、コンパイル済み SQL のないもの。例: SQL が書かれていないノード `stg.orders`
+* `n` — 読み取ったノードのうち、種別がテーブル・ビュー・増分更新・操作で、コンパイル済み SQL のないもの。テーブルなら、それを作るプログラムも無い。例: SQL が書かれていないノード `stg.orders`
 * `g` — 任意の依存グラフ（読み取ったものがこれとして受け付けられることはない）。例: ノード `mart.sales`、`stg.orders` のグラフ -/
 theorem missing_sql_rejected (refs : String → List String) (h : Definition → Digest)
     (e : Extraction) (n : RawNode) (hn : n ∈ e.content.nodes)
-    (hk : supportedNodeKind n.kind = true) (hs : n.compiledSql = none) (g : Graph) :
+    (hk : supportedNodeKind n.kind = true) (hs : n.compiledSql = none) (hp : n.kind = .table → n.external = none) (g : Graph) :
     normalize refs h e ≠ .ok g := fun hg => by
-  have := ((normalize_ok_iff refs h e g).1 hg).1.compiled n hn hk
-  simp [hs] at this
+  rcases ((normalize_ok_iff refs h e g).1 hg).1.compiled n hn hk with h1 | ⟨h1, h2⟩
+  · simp [hs] at h1
+  · simp [hp h1] at h2
 
 /-- 題名: ノードでもソースでもない依存先を宣言したノードを含む読み取り結果は、受け付けられない
 
@@ -744,7 +773,7 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
       (nd.kind = .incremental →
         ∃ sql inc q, n.compiledSql = some sql ∧ n.incremental = some inc ∧
           inc.query = some q ∧
-          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract⟩ ∧
+          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract, n.external⟩ ∧
           nd.incrementalRefs = some (refs q)) ∧
       (nd.kind ≠ .incremental → n.incremental = none) := by
   obtain ⟨hc, rfl⟩ := (normalize_ok_iff refs h e g).1 hg
@@ -753,7 +782,11 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
   refine ⟨n, hn, rfl, fun hk => ?_, fun hk => ?_⟩
   · have hk' : n.kind = .incremental := hk
     have hsome := hinc.1.1 hk'
-    have hsql := hc.compiled n hn (by simp [supportedNodeKind, hk'])
+    have hsql : n.compiledSql.isSome = true :=
+      (hc.compiled n hn (by simp [supportedNodeKind, hk'])).resolve_right fun hx => by
+        have hx := hx.1
+        rw [hk'] at hx
+        cases hx
     cases hi : n.incremental with
     | none => simp [hi] at hsome
     | some inc =>

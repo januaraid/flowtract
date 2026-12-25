@@ -197,7 +197,7 @@ def name : Matter → String
   | .unknownType => "column type unknown to the analyzer"
   | .conversion => "refused by the conversion as a whole"
   | .unusableInput => "input found unusable by the conversion"
-  | .missingContract => "model without an external contract"
+  | .missingContract => "model or program without an external contract"
   | .contractMismatch => "call that differs from its external contract"
   | .declaration => "declaration the analyzer cannot be given"
   | .externalTableColumns => "columns of a table given to an external table function"
@@ -226,7 +226,7 @@ def settingNames : List String :=
   (featureKeys "" Adapter.Dataform.topFields ++
     featureKeys "projectConfig." Adapter.Dataform.projectFields ++
     featureKeys "" (Adapter.Dataform.fieldsFor .incremental) ++
-    featureKeys "" (Adapter.Dataform.fieldsFor .table) ++
+    featureKeys "" (Adapter.Dataform.fieldsFor .table) ++ featureKeys "" Adapter.Dataform.jitFields ++
     featureKeys "" Adapter.Dbt.topFields ++ featureKeys "metadata." Adapter.Dbt.metadataFields ++
     featureKeys "" Adapter.Dbt.nodeFields ++
     featureKeys "config." (Adapter.Dbt.configFields .incremental) ++
