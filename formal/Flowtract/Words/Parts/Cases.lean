@@ -112,15 +112,15 @@ reading_phrase pcCopiedLimit (ts : List Schema.Table) (s : Tree.Scope) :
 reading_phrase pcCheckScopes (n : Adapter.RawNode) (ts : List Schema.Table) (own : Option Tree.ScopeTable) (ss : List Tree.Scope) :
     "{n}のスクリプトの後に見えるもの{ss}で、写しの元のテーブルに制限が無く、既定の値が作成の後と同じであることの確認（依存先のテーブル：{ts}、作成の後のテーブル：{own}、違えば止まる理由）"
   := Translate.checkScopes n ts own ss
-reading_phrase pcScriptStep (sha : ByteArray → String) (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (names : List String)
+reading_phrase pcScriptStep (sha : ByteArray → String) (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (a : Translate.Around)
     (D : Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) :
-    "複数の文を送るか、テーブルを更新するノード{x}を見た結果か、止まる理由（識別値の計算：{sha}、メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、プロジェクトのテーブルの名前：{names}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、依存先のテーブル：{ts}）"
-  := Translate.scriptStep sha ds rs cs names D moved ts x
+    "複数の文を送るか、テーブルを更新するノード{x}を見た結果か、止まる理由（識別値の計算：{sha}、メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、ノードのまわりのもの：{a}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、依存先のテーブル：{ts}）"
+  := Translate.scriptStep sha ds rs cs a D moved ts x
 
 /-! ## What a node reads (`Flowtract.Verification`) -/
 
 reading_phrase pcDependencyName (g : Dependency.Graph) (d : String) : "{g}にある依存先{d}を、形式モデルの問い合わせが読むときの名前"
-  note "増分更新のノードなら、実行の後のテーブルの名前。ほかの依存先なら、もとの名前のまま。" := dependencyName g d
+  note "増分更新のノードと、操作が自分の名前のほかに書くテーブルなら、実行の後のテーブルの名前。ほかの依存先なら、もとの名前のまま。" := dependencyName g d
 reading_phrase pcReadsDeclared (g : Dependency.Graph) (r : Digest → Option Core.Stage) (n : String) :
     "ノード{n}の読むテーブルと、実行の前の状態の扱いが、{g}の記録に合うかの判定値（識別値からノードの処理を引く対応：{r}）"
   note "読むのは宣言された依存先だけで、増分更新の依存先については実行の後の内容を読む。自分のテーブルの、実行の前の内容を読んでよいのは、依存グラフがその参照を記録している更新の処理だけ。実行の前の状態に応じて処理が変わるのは、記録の種別が増分更新のノードだけであることも確かめる。記録に無いノードは偽、記録にあって処理が見つからないノードは真になる。" := readsDeclared g r n

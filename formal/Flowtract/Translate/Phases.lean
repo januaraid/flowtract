@@ -517,6 +517,10 @@ def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit :
     stopFailed ("an answer to the request " ++ r.id ++ ", which was not asked")
   if !(responses.map (·.id)).Nodup then stopFailed "two answers to one request"
 
+/-- 意味: 第 A 段で、読むテーブルの名前を尋ねる SQL。操作は、文の並びを送り、1 つの問い合わせではないので、何も読まない問い合わせにする。操作が
+宣言せずに読むテーブルは、文を 1 つずつ解析するときに、解析器の知らないテーブルとして断られる（`scriptStep`）。 -/
+def namesText (x : RawNode × String) : String := if x.1.kind == .operation then "SELECT 1" else x.2
+
 /-- **The requests of round A**: for every node of the closure, the request for the table
 names its SQL mentions. A function of the descriptor set and of the nodes with their SQL;
 no answer takes part.
@@ -526,7 +530,7 @@ no answer takes part.
 def namesRequests (ds : Descriptors) (sqls : List (RawNode × String)) : M (List Request) :=
   sqls.mapM fun x =>
     encodeRequest ds (namesId x.1.name) .extractTableNames
-      (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings x.2)
+      (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings (namesText x))
 
 /-- Round A: the answers to the requests for table names; the requests still unanswered
 are asked for. -/

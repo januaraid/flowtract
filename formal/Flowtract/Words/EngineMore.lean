@@ -43,7 +43,7 @@ reading_phrase nodeAllRefs (nd : Dependency.Node) : "{nd}の SQL の中の参照
 reading_phrase nodeDeclaredUnsupported (nd : Dependency.Node) : "{nd}の未定義の宣言機能の一覧" := nd.declaredUnsupported
 reading_phrase nodeAliases (nd : Dependency.Node) : "{nd}のノードの別名の一覧" := nd.aliases
 reading_noun nodeKindWord : "ノードの種別" := Dependency.NodeKind
-reading_phrase graphMk (ns : List Dependency.Node) (ss : List String) : "ノード：{ns}とソース名：{ss}からなる依存グラフ" := Dependency.Graph.mk ns ss
+reading_phrase graphMk (ns : List Dependency.Node) (ss ws : List String) : "ノード：{ns}、ソース名：{ss}、操作が自分の名前のほかに書くテーブル：{ws}からなる依存グラフ" := Dependency.Graph.mk ns ss ws
 reading_phrase depNodeMk (name : String) (k : Dependency.NodeKind) (al deps refs : List String) (dg : String) (inc : Option (List String)) (du : List (String × String)) :
     "名前：{name}、種別：{k}、別名：{al}、宣言された依存先：{deps}、作成のクエリ（と、別に持つ全件更新のクエリ）の参照：{refs}、実装の識別値：{dg}、増分クエリの参照：{inc}、未定義の宣言機能：{du}の依存グラフのノード" :=
   Dependency.Node.mk name k al deps refs dg inc du
@@ -98,7 +98,7 @@ reading_phrase dataformByKeyOf (k : Adapter.DeclaredKey) : "Dataform でキー�
 reading_phrase dbtByKeyOf (k : Adapter.DeclaredKey) : "dbt で方式が merge のとき、キーの宣言{k}が表す更新" := Adapter.dbtByKey k
 reading_phrase dataformFullRefreshOf (b : Option Bool) : "Dataform の protected の宣言{b}から決まる全件更新の宣言" := Adapter.dataformFullRefresh b
 reading_phrase dbtFullRefreshOf (b : Option Bool) : "dbt の full_refresh の設定{b}から決まる全件更新の宣言" := Adapter.dbtFullRefresh b
-reading_phrase supportedNodeKindOf (k : Dependency.NodeKind) : "{k}が対応している種別（テーブル、ビュー、増分更新）かどうか" := Adapter.supportedNodeKind k
+reading_phrase supportedNodeKindOf (k : Dependency.NodeKind) : "{k}が対応している種別（テーブル、ビュー、増分更新、操作）かどうか" := Adapter.supportedNodeKind k
 reading_phrase toGraphOf (refs : String → List String) (h : Adapter.Definition → Digest) (e : Adapter.Content) :
     "{e}を写した共通の依存グラフ（SQL の参照は{refs}、定義の識別値は{h}で求める）" := Adapter.toGraph refs h e
 reading_phrase adapterConsistent (e : Adapter.Content) : "{e}は、読み取った内容として整合している"

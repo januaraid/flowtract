@@ -118,6 +118,9 @@ structure Graph where
   /-- 意味: 宣言されたソース（パイプラインの外から与えられる入力テーブル）の名前の一覧。
   例: `raw.orders`。 -/
   sources : List String
+  /-- 意味: ソースとして宣言された名前や、どこにも宣言の無い名前のうち、グラフのノード（操作）が自分の名前のほかに書くテーブル。
+  例: 操作が作る `mart.audit`。 -/
+  written : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: グラフの中から、その名前を持つノードを探す。なければ「なし」。

@@ -324,11 +324,25 @@ def Partial.next (p : Partial ds cs) : Seen ds cs → Partial ds cs
   | .wait rs => { p with needed := p.needed ++ rs }
   | .done y cols ex =>
     { visible := (Translate.seen (declared cs p.visible fun _ => true) y.done cols).tables
-      tables := p.tables ++ [Translate.outputTable y.done.raw.name cols]
-      moved := if y.done.source.isUpdate then p.moved ++ [y.done.raw.name] else p.moved
+      tables := Translate.tablesAfter p.tables y.done cols
+      moved := Translate.movedAfter p.moved y.done
       done := p.done ++ [y]
       needed := p.needed
       exchanges := p.exchanges ++ ex }
+
+theorem wrote_declared (s : GoogleSql.Tree.Stage) : ∀ (l : List (String × String)) (v : String → Option Layout),
+    ∃ w, l.foldl (Translate.wrote s) (declared cs v fun _ => true) = declared cs w fun _ => true
+  | [], v => ⟨v, rfl⟩
+  | o :: l, v => by
+    obtain ⟨w, hw⟩ := wrote_declared s l (Translate.wrote s (declared cs v fun _ => true) o).tables
+    have e : Translate.wrote s (declared cs v fun _ => true) o = declared cs (Translate.wrote s (declared cs v fun _ => true) o).tables fun _ => true := rfl
+    exact ⟨w, (congrArg (fun D => l.foldl (Translate.wrote s) D) e).trans hw⟩
+
+theorem seen_declared (v : String → Option Layout) (d : Translate.Done) (cols : List (String × SqlType)) :
+    (declared cs (Translate.seen (declared cs v fun _ => true) d cols).tables fun _ => true) = Translate.seen (declared cs v fun _ => true) d cols := by
+  obtain ⟨w, hw⟩ := wrote_declared (cs := cs) d.source (d.source.others d.raw.name) v
+  simp only [Translate.seen, hw]
+  split <;> rfl
 
 theorem next_plain (p : Partial ds cs) (l : Seen ds cs) : (p.next l).plain = p.plain.next l.plain := by
   cases l with
@@ -336,8 +350,7 @@ theorem next_plain (p : Partial ds cs) (l : Seen ds cs) : (p.next l).plain = p.p
   | done y cols ex =>
     simp only [Partial.next, Partial.plain, Seen.plain, Translate.Progress.next, List.map_append, List.map_cons, List.map_nil,
       Translate.Progress.mk.injEq, and_true]
-    unfold Translate.seen
-    split <;> rfl
+    exact seen_declared _ _ _
 
 /-- 意味: 使った変換が、名前を替えていない木のものなら、それを残す。 -/
 def Answered.kept (a : Answered ds cs) (moved : List String) : Option (Once ds cs) := if a.plan.tables.any moved.contains then none else a.once
@@ -402,11 +415,11 @@ def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)
     (responses : List Response) (f : Fixed) (resolve : String → Option String) (p : Partial ds cs) (x : Mentioned) : M (Partial ds cs) :=
   let declaredDeps := x.node.declaredDeps.filter (¬ f.external.contains ·)
   let deps := if Translate.queryOnly x.node then declaredDeps.filter (x.names.filterMap resolve).contains else declaredDeps
-  if !deps.all fun d => p.tables.any (·.table = d) then .ok p
+  if !declaredDeps.all fun d => p.tables.any (·.table = d) then .ok p
   else
-    let tables := deps.filterMap fun d => p.tables.find? (·.table = d)
+    let tables := deps.filterMap (Translate.foundTable p.tables)
     if Translate.queryOnly x.node then (queryStep once keep look responses p tables x).map p.next
-    else (Translate.scriptStep sha ds responses f.contracts f.tableNames (declared cs p.visible fun _ => true) p.moved tables x).map fun l => p.next (.of l)
+    else (Translate.scriptStep sha ds responses f.contracts f.around (declared cs p.visible fun _ => true) p.moved tables x).map fun l => p.next (.of l)
 
 theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) {look : String → Option Response}
     {responses : List Response} (hl : ∀ id, look id = responses.find? (·.id == id)) (f : Fixed) (hf : f.contracts = cs)
@@ -429,7 +442,7 @@ theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once
     | false =>
       simp only [Bool.false_eq_true, ite_false]
       rw [show p.plain.moved = p.moved from rfl, show p.plain.decls = declared cs p.visible fun _ => true from rfl]
-      cases Translate.scriptStep sha ds responses f.contracts f.tableNames (declared cs p.visible fun _ => true) p.moved _ x with
+      cases Translate.scriptStep sha ds responses f.contracts f.around (declared cs p.visible fun _ => true) p.moved _ x with
       | error e => rfl
       | ok l => refine congrArg Except.ok ((next_plain p _).trans ?_); cases l <;> rfl
 

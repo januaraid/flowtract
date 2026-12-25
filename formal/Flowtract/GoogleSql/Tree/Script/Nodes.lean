@@ -7,8 +7,9 @@ import Flowtract.GoogleSql.Tree.Convert
 
 `Script.nodes` turns the statements of a script into queries that are run one after the other. Every version of a table is a node
 of its own: after the third statement has written `t`, later statements read `t@2` (the position of the statement, from 0). The
-last version of the table the pipeline is about gets the name the caller asks for; the other tables, the variables and the helpers
-have this name as a prefix, so that two scripts of a pipeline share none. A name of a table of BigQuery has no `@` and no `#`. That the nodes have the outcomes of the script is
+last version of the table the pipeline is about gets the name the caller asks for, and so does the last version of every other table the
+caller wants to keep (`Script.tables`); the other versions, the variables and the helpers
+have the name of the first one as a prefix, so that two scripts of a pipeline share none. A name of a table of BigQuery has no `@` and no `#`. That the nodes have the outcomes of the script is
 proved in `Script.Equiv`.
 
 What is refused here, with a reason:
@@ -191,12 +192,13 @@ def Command.step (may : List String) (s : Names) (version : String → String) (
 
 /-- 意味: 文の並びの翻訳。`i` は最初の文の位置、`target` は対象の名前、`final` は、その最後の版の名前。文ごとの、式を計算する
 ノードの名前も返す。 -/
-def Script.steps (may : List String) (target final : String) : Nat → Names → List Command → V (List Node × List String × Names)
+def Script.steps (may : List String) (others : List (String × String)) (target final : String) : Nat → Names → List Command → V (List Node × List String × Names)
   | _, s, [] => .ok ([], [], s)
   | i, s, c :: cs => do
-    let last := !cs.any fun d => d.writes.contains target
-    let (ns, m, s) ← c.step may s (fun n => if n = target then (if last then final else s!"{n}@{i}") else s!"{final}@{i}/{n}") s!"{final}@{i}"
-    let (ns', ms, s) ← Script.steps may target final (i + 1) s cs
+    let last (n : String) := !cs.any fun d => d.writes.contains n
+    let (ns, m, s) ← c.step may s (fun n => if n = target then (if last n then final else s!"{n}@{i}") else
+      ((if last n then others.lookup n else none).getD s!"{final}@{i}/{n}")) s!"{final}@{i}"
+    let (ns', ms, s) ← Script.steps may others target final (i + 1) s cs
     .ok (ns ++ ns', m :: ms, s)
 
 /-- **A script, as nodes.**
@@ -212,9 +214,49 @@ def Script.steps (may : List String) (target final : String) : Nat → Names →
 def Script.nodes (helpers : List String) (start : Names) (target final : String) (cs : List Command) : V (List Node × List String) := do
   if !(decide (start.cur.map (·.2)).Nodup && (start.cur.all fun c => start.used.contains c.2 && c.2 != final) &&
       start.types.all fun c => (start.cur.lookup c.1).isSome) then noScript "name" "a table twice" "one name for every table"
-  let (ns, ms, s) ← Script.steps (target :: helpers) target final 0 start cs
+  let (ns, ms, s) ← Script.steps (target :: helpers) [] target final 0 start cs
   if s.cur.lookup target ≠ some final then noScript "script" ("does not write " ++ target) "a statement that writes it"
   if s.has.lookup target = some false then noScript "script" ("drops " ++ target) "a statement that writes it"
   .ok (ns, ms)
+
+/-! ## A script that writes several tables -/
+
+/-- 意味: スクリプトが、テンポラリでないテーブルとして作るか、変えるか、消すテーブルの名前。`temps` は、それまでに作ったテンポラリテーブルの
+名前。
+
+例: `CREATE TEMP TABLE w …`、`CREATE OR REPLACE TABLE p.d.a …`、`DROP TABLE IF EXISTS p.d.b` のスクリプトでは、`p.d.a` と `p.d.b`。 -/
+def Script.outside : (temps : List String) → List Command → List String
+  | _, [] => []
+  | temps, c :: cs =>
+    let one := match c with
+      | .dml t _ => if temps.contains t.name then [] else [t.name]
+      | .create n _ p _ | .empty n _ p _ => if p then [] else [n]
+      | .drop n _ => if temps.contains n then [] else [n]
+      | _ => []
+    let more := match c with
+      | .create n _ true _ | .empty n _ true _ => [n]
+      | _ => []
+    (one ++ Script.outside (more ++ temps) cs).eraseDups
+
+/-- 意味: スクリプトの後に、`outs` のうちで、スクリプトが書いた最後の版が残っているもの。`outs` は、テーブルと、その最後の版の名前の組。
+消したテーブルと、書いていないテーブルは入らない。 -/
+def Names.kept (s : Names) (outs : List (String × String)) : List (String × String) :=
+  outs.filter fun o => s.cur.lookup o.1 == some o.2 && s.has.lookup o.1 != some false
+
+/-- **A script that writes several tables, as nodes.**
+
+意味: いくつものテーブルを書くスクリプトを、パイプラインのノードにしたもの。どのテーブルも、スクリプトの前の内容を読めない。
+
+* `others` — `target` のほかに書いてよいテーブルと、その最後の版の名前
+* `start` — スクリプトの前に分かっていること
+* `target` — 途中の版の名前の頭に付ける名前。この名前のテーブルを書いてもよく、書かなくてもよい
+* `cs` — スクリプトの文
+
+ノード、文ごとの、式を計算するノードの名前、スクリプトの後に分かっていることを返す。後に残るテーブルは `Names.kept` で分かる。 -/
+def Script.tables (others : List (String × String)) (start : Names) (target : String) (cs : List Command) : V (List Node × List String × Names) := do
+  if !(decide (start.cur.map (·.2)).Nodup && (start.cur.all fun c => start.used.contains c.2) &&
+      (start.types.all fun c => (start.cur.lookup c.1).isSome) &&
+      ((target, target) :: others).all fun o => (start.cur.lookup o.1).isNone) then noScript "name" "a table twice" "one name for every table"
+  Script.steps (target :: others.map (·.1)) others target target 0 start cs
 
 end Flowtract.GoogleSql.Tree

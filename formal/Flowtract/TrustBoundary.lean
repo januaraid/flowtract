@@ -30,7 +30,7 @@ The statements a framework sends for a node are written from the artifact as the
 the table, and the one that updates it. They are analysed and converted like the query. What each statement does to
 the tables has a meaning of its own (`GoogleSql.Tree.Script.Ev`, `GoogleSql.Tree.Command.Ev`). A script is rewritten into nodes
 of resolved queries that permit exactly the same rows of the table of the node and can fail exactly when the script can
-(`GoogleSql.Tree.script_nodes`; it does not state which error occurs or what a stopped script leaves, and it assumes the meaning of the functions
+(`GoogleSql.Tree.script_nodes`, and `script_tables` for the tables of a Dataform operation; it does not state which error occurs or what a stopped script leaves, and it assumes the meaning of the functions
 the rewriting adds and that the rows before the script are stored values of the column types), and the conversion of these into the formal
 model keeps what is established (`Translate.step_preserved`); the model may permit more. The SQL a framework
 actually sent is used only during the development of Flowtract, for comparison; obtaining or submitting it is never a
@@ -240,15 +240,19 @@ External obligations (not established by Lean):
     differs from a default is reported as a feature that is used (the rejecting side);
   - **what else writes a table** (owner decision 2026-12-13, seventh directive). The
     closure of a target follows the declared dependencies of the tables' own definitions.
-    Statements of actions that are not dependencies of a table — a Dataform operation, a
+    An operation of Dataform that belongs to the closure is part of the model: its statements are translated, every table
+    it creates is looked at (`Translate.operationStep`, `Translate.step_operations`), and a target is refused when one of the
+    statements cannot be read or the order of its readers is not declared. What is not checked of it is a stated
+    premise (`Translate.operationPremise`).
+    Statements of actions that are not dependencies of a table — another Dataform operation, a
     dbt hook or operation, statements another node runs before or after its query —
     another project, or a manual change can write that table. **That nothing outside the
     closure interferes with the tables of the closure is a stated outside premise**
     (`Adapter.outsidePremises`, `OutsidePremise.noInterference` in the verification
     report); a target is never refused for the mere presence of such actions. What can be
     detected stays listed as information: for a named target every node outside the
-    closure that is not a supported node, and the SQL the supported ones run beside their
-    query (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
+    closure that is not a supported node, the SQL the supported ones run beside their
+    query, and the SQL of the operations (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
     analysed, not what writes, and it is not complete as a list of writers: statements
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
     run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The SQL that is
@@ -752,7 +756,7 @@ formal model. What it rests on and does not establish:
   as `NULLABLE` (`Translate.modeOf`). That a table BigQuery creates from the query has these columns (names as
   written, in this order, nullable) is assumed and was not measured.
 * **What is translated.** Of a node that sends only its query, the SELECT statement; that the framework makes the table or the view from it is
-  the premise of the standard update statements. Of a node that sends other statements beside it or updates its table, the statements of
+  the premise of the standard update statements. Of a node that sends other statements beside it or updates its table, and of an operation, the statements of
   its jobs for every case (`Adapter.RawNode.jobs`); that the framework sends these texts is the same premise.
 * **The whole closure.** Proved: every tree of a delivered translation is the reading of the decoded answer the call was
   handed for the node (`Translate.step_origin`); what holds of every run of the delivered model, in every world that conforms to

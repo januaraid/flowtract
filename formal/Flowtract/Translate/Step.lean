@@ -210,7 +210,9 @@ run is a premise (`viewReadingPremise`). A view over views stays a view.
 def settled (target : String) (ds : List Done) : List Done :=
   if ds.any (!·.source.isView) then ds.map fun d => if d.raw.name = target then d.atReading else d else ds
 
-/-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。`moved` は、実行の前の状態を持つノードの名前。後のノードは、
+/-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。`tables` は、宣言されたソースと、読み終えたノードが残すテーブル。
+操作が書いたテーブルは、同じ名前のソースの宣言より前にある。テーブルを残さない操作は、列の無いテーブルとして載り、終わったことだけを示す。
+`moved` は、実行の前の状態を持つノードの名前と、操作が自分の名前のほかに書いたテーブルの名前。後のノードは、
 その後の内容（`after`）を読む。 -/
 structure Progress where
   decls : GoogleSql.Tree.Decls
@@ -254,10 +256,31 @@ inductive Looked where
   | wait (requests : List Request)
   | done (d : Done) (cols : List (String × SqlType)) (exchanges : List Exchange)
 
-/-- 意味: 読み終えたノードの後の文から見える宣言。更新するノードには、その後の内容の名前も加わる。 -/
+/-- 意味: 操作が書いたテーブル `o` を加えた宣言。`o` は、テーブルと、その最後の版の名前の組で、どちらの名前も加わる。 -/
+def wrote (s : GoogleSql.Tree.Stage) (D : GoogleSql.Tree.Decls) (o : String × String) : GoogleSql.Tree.Decls :=
+  let cols := s.columnsOf o.2
+  (D.add o.1 (cols.map (·.1)) (cols.map (·.2))).add o.2 (cols.map (·.1)) (cols.map (·.2))
+
+/-- 意味: 読み終えたノードの後の文から見える宣言。更新するノードには、その後の内容の名前も加わる。操作が書いたほかのテーブルも加わる。 -/
 def seen (D : GoogleSql.Tree.Decls) (d : Done) (cols : List (String × SqlType)) : GoogleSql.Tree.Decls :=
+  let D := (d.source.others d.raw.name).foldl (wrote d.source) D
   let D := D.add d.raw.name (cols.map (·.1)) (cols.map (·.2))
   if d.source.isUpdate then D.add (GoogleSql.Core.after d.raw.name) (cols.map (·.1)) (cols.map (·.2)) else D
+
+/-- 意味: 読み終えたノードの後の、後のノードの文を解析するときに宣言するテーブル。操作が書いたほかのテーブルは、同じ名前のソースの宣言の代わりに
+なるように、前に置く。 -/
+def tablesAfter (ts : List Schema.Table) (d : Done) (cols : List (String × SqlType)) : List Schema.Table :=
+  ((d.source.others d.raw.name).map fun o => outputTable o.1 (d.source.columnsOf o.2)) ++ ts ++ [outputTable d.raw.name cols]
+
+/-- 意味: 読み終えたノードの後の、`Progress.moved`。 -/
+def movedAfter (moved : List String) (d : Done) : List String :=
+  if d.source.isUpdate then moved ++ [d.raw.name] else moved ++ (d.source.others d.raw.name).map (·.1)
+
+/-- 意味: 名前 `d` のテーブルの宣言。無いときと、列が無いとき（テーブルを残さない操作）は「なし」。 -/
+def foundTable (ts : List Schema.Table) (d : String) : Option Schema.Table :=
+  match ts.find? (·.table = d) with
+  | some t => if t.columns.isEmpty then none else some t
+  | none => none
 
 /-- 意味: 1 つのノードを見た後の状態。 -/
 def Progress.next (p : Progress) : Looked → Progress
@@ -265,8 +288,8 @@ def Progress.next (p : Progress) : Looked → Progress
   | .done d cols ex =>
     { p with
       decls := seen p.decls d cols
-      tables := p.tables ++ [outputTable d.raw.name cols]
-      moved := if d.source.isUpdate then p.moved ++ [d.raw.name] else p.moved
+      tables := tablesAfter p.tables d cols
+      moved := movedAfter p.moved d
       done := p.done ++ [d]
       exchanges := p.exchanges ++ ex }
 
@@ -521,8 +544,136 @@ theorem namesFree_ok {names : List String} {n : RawNode} (h : namesFree names n 
       simp only [List.any_eq_true, Bool.or_eq_true, beq_iff_eq, not_exists, not_and, not_or, Bool.not_eq_true] at this
       exact this s hs
 
+/-- 意味: スクリプトが書くテーブルを確かめるときに見る、ノードのまわりのもの。
+
+* `nodes` — プロジェクトのノードの名前
+* `helpers` — ツールが使う、途中のテーブルの名前
+* `sources` — 宣言されたソースの名前
+* `closure` — 依存閉包のノードの名前と、宣言された依存先。依存の順
+* `operations` — 依存閉包のノードのうち、操作の名前
+* `target` — 検証の対象の名前 -/
+structure Around where
+  nodes : List String
+  helpers : List String
+  sources : List String
+  closure : List (String × List String) := []
+  operations : List String := []
+  target : Option String := none
+
 /-- 意味: プロジェクトのテーブルの名前。 -/
-def Fixed.tableNames (f : Fixed) : List String := f.static.content.nodes.map (·.name) ++ f.static.content.sources
+def Around.names (a : Around) : List String := a.nodes ++ a.sources
+
+/-- 意味: 検証の対象 1 つを変換するときの、ノードのまわりのもの。 -/
+def Fixed.around (f : Fixed) : Around where
+  nodes := f.static.content.nodes.map (·.name)
+  helpers := f.static.content.nodes.flatMap (·.helpers)
+  sources := f.static.content.sources
+  closure := f.static.sqls.map fun x => (x.1.name, x.1.declaredDeps)
+  operations := (f.static.sqls.filter fun x => x.1.kind == .operation).map (·.1.name)
+  target := some f.static.tr.name
+
+/-! ## An operation -/
+
+/-- 意味: 操作が作ると宣言しているテーブルの名前。宣言（`hasOutput`）が無ければ「なし」。 -/
+def ownName? (n : RawNode) : Option String := if n.relation = "" then none else some n.name
+
+/-- 意味: 操作の後に残りうるテーブルと、その最後の版の名前。`ws` は、自分の名前のほかに書くテーブル。その最後の版には、更新するテーブルの更新後と
+同じ形の名前（`after`）を付ける。もとの名前は、宣言されたソースの内容を指す名前でありうるからである。 -/
+def operationOuts (n : RawNode) (ws : List String) : List (String × String) :=
+  ((ownName? n).toList.map fun o => (o, o)) ++ ws.map fun w => (w, GoogleSql.Core.after w)
+
+/-- 意味: 操作 `n` が、自分の名前のほかにテーブル `w` を書くことを断る理由。`ws` は、書くテーブルのすべて、`moved` は、それまでのノードが
+書いたテーブルを含む名前の一覧。テーブルの名前の大文字と小文字は、データセットの設定によって区別されないことがあるので、それだけが違う名前は同じものかも
+しれないとする。 -/
+def writeFault? (a : Around) (moved : List String) (n : RawNode) (ws : List String) (w : String) : Option String :=
+  let like (x : String) : Bool := fold x == fold w
+  if w = n.name then
+    some ("it writes the table " ++ w ++ " of its own name and does not declare it; set hasOutput: true, so that the nodes that depend on it can read this table")
+  else if (w.splitOn ".").length ≠ 3 then
+    some ("it writes " ++ w ++ ", which is not written as project.dataset.table; which table this is depends on settings the artifact does not have")
+  else if (a.nodes ++ a.helpers).any like || like n.name then
+    some ("it writes " ++ w ++ ", the table of another node of the project, or one whose name differs in letter case only; the model has one writer for every table")
+  else if ws.any fun x => x != w && like x then
+    some ("it writes " ++ w ++ " and another table whose name differs in letter case only")
+  else if a.sources.any fun x => x != w && like x then
+    some ("it writes " ++ w ++ ", and a declaration has a name that differs in letter case only")
+  else if moved.any like then
+    some ("it writes " ++ w ++ ", which another operation of the closure writes too; the model has one writer for every table")
+  else match a.closure.find? fun x => x.2.any fun d => d != w && Schema.Table.covers ⟨d, []⟩ w with
+    | some x => some ("it writes " ++ w ++ ", whose name matches a wildcard table that " ++ x.1 ++ " depends on")
+    | none =>
+      match a.closure.find? fun x => x.2.contains w && !(waiters n.name a.closure).contains x.1 with
+      | some x => some ("it writes " ++ w ++ ", which " ++ x.1 ++ " depends on without waiting for the operation; declare the operation as a dependency of " ++ x.1)
+      | none => none
+
+/-- 意味: 操作の後に残るテーブル `outs` が、宣言と合わないことの理由。`ws` は、自分の名前のほかに書くテーブル。
+
+文の終わりに残らないテーブル（作業用に作って消すもの、消すだけのもの）は、`outs` にも、後のノードが見る一覧（`Progress.moved`）にも入らない。どちらが先に
+終わるか決まっていない別の操作が同じ名前を使うと、片方がもう片方の行を読みうるが、モデルにその実行は無い。ここでは、別の操作が何を書くかはまだ
+分からないので、そのような操作が閉包にあれば、名前によらず断る。 -/
+def leftFault? (a : Around) (n : RawNode) (ws : List String) (outs : List (String × String)) : Option String :=
+  if outs.lookup n.name ≠ ownName? n then
+    some ("it declares its output " ++ n.name ++ " (hasOutput: true), and its statements do not leave this table; write CREATE OR REPLACE TABLE of this name, or remove hasOutput")
+  else match a.closure.find? fun x => x.2.any fun d => ws.contains d && !outs.any (·.1 == d) with
+    | some x => some ("after its statements a table that " ++ x.1 ++ " depends on is not there, or it is not known what it holds")
+    | none =>
+      match ws.find? fun w => !outs.any (·.1 == w) with
+      | none => none
+      | some w =>
+        match a.operations.find? fun m => m != n.name && !(waiters n.name a.closure).contains m && !(waiters m a.closure).contains n.name with
+        | some m => some ("the table " ++ w ++ ", which it creates or drops, is not there after its statements, and the operation " ++ m ++
+            " may run at the same time: whether both use this table is not known here; create it with CREATE TEMP TABLE, or declare one of the two operations as a dependency of the other")
+        | none => none
+
+theorem leftFault_none {a : Around} {n : RawNode} {ws : List String} {outs : List (String × String)} (h : leftFault? a n ws outs = none) :
+    outs.lookup n.name = ownName? n := by
+  unfold leftFault? at h
+  split at h
+  · cases h
+  · rename_i h1
+    exact Classical.not_not.1 h1
+
+/-- 意味: 読み終えた操作。`ns` は、文の並びを直したもの、`outs` は、後に残るテーブルと、その最後の版の名前。読む依存先のうちに、
+操作が書くテーブルがあれば断る。その行は、操作の前の内容で、モデルが知らないからである。 -/
+def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
+    (ns : List GoogleSql.Tree.Node) (outs : List (String × String)) (notes : List String) (ex : List Exchange) : M Looked := do
+  let conv ← convertedAll x.node.name D ns
+  let read := conv.flatMap (·.2.tables)
+  let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d)
+  match outs.findSome? fun o => (columnFault? ((GoogleSql.Tree.Stage.script ns outs).columnsOf o.2)).map (o.1 ++ ": " ++ ·) with
+  | some t => stopUnsupported x.node.name "SQL" t
+  | none =>
+    match deps.find? fun d => outs.any (·.1 == d) with
+    | some d =>
+      stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
+    | none =>
+      .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, (operationPremise :: notes).eraseDups⟩
+        ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
+
+/-- **An operation**: SQL the author wrote, sent as one job. Every table it creates that is no temporary one is looked at, whether it is declared
+or not (`GoogleSql.Tree.Script.outside`): a table of another node, a table that a node of the closure reads without waiting, and a name that cannot be told are
+refused. Later nodes read its own table under its name and the other ones under the names that a declaration of the project has for them. -/
+def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around)
+    (tables : List Schema.Table) (x : Mentioned) (start : GoogleSql.Tree.Names) (texts : List String) : M Looked :=
+  let n := x.node
+  if a.target = some n.name ∧ ownName? n = none then
+    stopUnsupported n.name "operation" "it declares no output (hasOutput), so that there is no table to verify"
+  else do
+  match ← (desk "create").jobs 0 (.start n.name none) texts with
+  | .wait rs => .ok (.wait rs)
+  | .read cs s ex =>
+    let ws := (GoogleSql.Tree.Script.outside [] cs).filter fun w => some w != ownName? n
+    match ws.findSome? (writeFault? a moved n ws) with
+    | some t => stopUnsupported n.name "operation" t
+    | none =>
+      match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start n.name cs with
+      | .error r => stopReasons n.name r
+      | .ok (ns, _, t) =>
+        match leftFault? a n ws (t.kept (operationOuts n ws)) with
+        | some t => stopUnsupported n.name "operation" t
+        | none => do
+          checkScopes n tables none [s]
+          operated sha D moved tables x ns (t.kept (operationOuts n ws)) s.notes (ex.map fun x => exchange sha x.1 x.2)
 
 /-- **A logical view with other SQL beside its query.** Its jobs are read as those of a table, that is, as if the query were stored under the
 name of the view. They are accepted if nothing but the query is left of them: a statement that writes a table, queries, sets a variable or checks something
@@ -545,17 +696,18 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
         "what a view shows is computed when it is read, and the SQL sent before and after its query is run when it is created; beside the query of a view only statements that change neither rows nor columns are supported (GRANT, REVOKE, ALTER … SET OPTIONS of descriptions and labels)"
 
 /-- A node that sends more than one query, or that updates its table. The analyzer is given all its declared dependencies. -/
-def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
+def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
   let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path⟩
-  namesFree names n
+  namesFree a.names n
   let start := startNames moved (tables.map (·.table))
   let creation ← jobsOf n [] .create
   match n.incremental with
   | some inc => updateStep sha desk D moved x start creation inc
   | none =>
-    if n.kind == .view then viewStep sha desk D moved tables x start
+    if n.kind == .operation then operationStep sha desk D moved a tables x start creation
+    else if n.kind == .view then viewStep sha desk D moved tables x start
     else
       match ← (tableScript n start creation).read desk sha with
       | .inl rs => .ok (.wait rs)
@@ -563,16 +715,17 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
         checkScopes n tables none [s]
         scripted sha moved tables x (.script ns [(n.name, n.name)]) [(D, ns)] s.notes ex
 
-/-- Steps 7 and 8 for one node: skipped while a node it reads is not done; asked for when an answer is missing; otherwise read. -/
+/-- Steps 7 and 8 for one node: skipped while a node it depends on is not done, whether the SQL mentions it or not, because an operation may write what the
+node reads under another name; asked for when an answer is missing; otherwise read. -/
 def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : M Progress :=
   let declared := x.node.declaredDeps.filter (¬ f.external.contains ·)
   let deps := if queryOnly x.node then declared.filter (x.names.filterMap g.resolve).contains else declared
-  if !deps.all fun d => p.tables.any (·.table = d) then .ok p
+  if !declared.all fun d => p.tables.any (·.table = d) then .ok p
   else
-    let tables := deps.filterMap fun d => p.tables.find? (·.table = d)
+    let tables := deps.filterMap (foundTable p.tables)
     (if queryOnly x.node then queryStep sha ds responses f p.decls p.moved tables x
-      else scriptStep sha ds responses f.contracts f.tableNames p.decls p.moved tables x).map p.next
+      else scriptStep sha ds responses f.contracts f.around p.decls p.moved tables x).map p.next
 
 /-! ## The result -/
 

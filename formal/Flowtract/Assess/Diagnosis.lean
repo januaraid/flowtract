@@ -336,9 +336,9 @@ def Project.externalsOf (p : Project) (n : RawNode) : List String :=
 
 /-- 意味: ノードのクエリ（どのクエリかと SQL）。テストのクエリは、テーブルを作らないので含めない。
 Python のモデルのコードは、SQL ではないので含めない。全件
-更新のクエリは、作成のクエリと同じなら含めない。 -/
+更新のクエリは、作成のクエリと同じなら含めない。操作には、クエリと呼べる部分が無い。その SQL は、文として調べる（`diagnoseStatements`）。 -/
 def partsOf (n : RawNode) : List (Part × String) :=
-  if NodeSort.of n.kind = .test || NodeSort.of n.kind = .pythonModel then [] else
+  if NodeSort.of n.kind = .test || NodeSort.of n.kind = .pythonModel || n.kind == .operation then [] else
     (n.compiledSql.map (Part.create, ·)).toList ++
       ((n.incremental.bind (·.query)).map (Part.incremental, ·)).toList ++
       (((n.incremental.bind (·.refresh)).filter fun s => n.compiledSql ≠ some s).map (Part.fullRefresh, ·)).toList
@@ -801,15 +801,17 @@ def unreadStatements (n : RawNode) : List PartReport :=
 /-- 意味: 前後に文を実行するノードと更新するノードの、文についての妨げ。文の読み取りは `translate` のもの（`Translate.scriptStep`）そのもので
 ある。文の並びを読めれば、クエリはその中で変換できたことになり、クエリだけを切り出して解析したときの妨げ（前の文が宣言した変数を知らない、など）は
 挙げない。文が使うもの、読むテーブル、呼ぶ契約は、クエリとは別の項目（`Part.statements`）にする。クエリだけでは解析できなかったとき、クエリの
-使うものとして、文の全体が使うもの（クエリのものを含む）を示す。読めなければ、文の理由と、クエリを解析して見つけた理由を挙げる。依存先の列が分からないあいだは、文を調べず、調べていないことを妨げとして
+使うものとして、文の全体が使うもの（クエリのものを含む）を示す。操作では、文の全体の項目が、作るテーブルの列も持つ。ほかのノードの文と時点が合わないことは、対象を
+決めた変換で見つける（`Translate.writeFault?`）。読めなければ、文の理由と、クエリを解析して見つけた理由を挙げる。依存先の列が分からないあいだは、文を調べず、調べていないことを妨げとして
 挙げる。 -/
 def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) (parts : List PartReport) : Progress (List PartReport × List Obstacle) :=
   let skipped := (⟨.matter .notExamined, some .statements, .artifact,
     "the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known"⟩ : Obstacle)
   if Translate.queryOnly n then .done (parts, [])
-  else if parts.isEmpty then .done (parts, [skipped])
+  else if parts.isEmpty && n.kind != .operation then .done (parts, [skipped])
   else
-    let deps := n.declaredDeps.filter fun d => !(p.externalsOf n).contains d
+    let bare (d : String) : Bool := (p.look d).any fun m => m.kind == .operation && m.relation == ""
+    let deps := n.declaredDeps.filter fun d => !(p.externalsOf n).contains d && !bare d
     let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some t | .missing _ => none
     if tables.length ≠ deps.length then .done (parts ++ unreadStatements n, [skipped])
     else
@@ -817,9 +819,9 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
       let D := tables.foldl (init := Translate.treeDecls tables p.contracts) fun D t =>
         if moved.contains t.table then { D with tables := fun x => if x = GoogleSql.Core.after t.table then D.tables t.table else D.tables x } else D
       let responses := scriptAnswers pool n.name
-      let names := p.content.nodes.map (·.name) ++ p.content.sources
+      let around : Translate.Around := { nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources }
       let x : Translate.Mentioned := ⟨n, "", ⟨"", .analyze, ByteArray.empty⟩, [], ByteArray.empty⟩
-      match Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts names D moved tables x with
+      match Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts around D moved tables x with
       | .ok (.wait rs) => .need rs
       | .ok (.done d cols _) =>
         let stated := ((statementTrees p.descriptors pool n.name).flatMap (Walk.features D)).eraseDups
@@ -829,7 +831,8 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           used := if q.basis == .analysis then q.used else stated
           underContract := if q.basis == .analysis then q.underContract else called }) ++
           [{ part := .statements, used := stated, basis := .analysis, reads := d.reads, obstacles := [], converted := true
-             columns := none, underContract := called : PartReport }], [])
+             columns := if n.kind == .operation && n.relation != "" then some (Translate.outputTable n.name cols) else none
+             underContract := called : PartReport }], [])
       | .error stop =>
         let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path⟩
         let sent := if n.kind == .view then { n with contract := [] } else n
@@ -880,7 +883,7 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements : List Obstacle) : NodeReport :=
   let sort := NodeSort.of n.kind
   let found := artifactObstacles n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
-  let derived := (parts.find? (·.part == .create)).bind (·.columns)
+  let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))
   { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, parts
     own := found
     table := match derived.filter fun t => Schema.wellFormed [t] with

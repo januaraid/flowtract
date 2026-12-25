@@ -18,8 +18,9 @@ document has no format version; the only identification of its form is
 * **Kinds.** `type` and `enumType` must agree. `table`, `view` and `incremental` are the
   supported kinds; a table of another type is carried as kind `other` with the type as
   written. Operations are carried as kind `operation`, assertions as `other "assertion"`,
-  with their names and dependencies, so that nothing a table depends on is dropped; they
-  are never supported. The one exception is a disabled operation that declares no output: a run sends
+  with their names and dependencies, so that nothing a table depends on is dropped. An
+  operation is a supported kind: its statements are read by the conversion, which refuses what it cannot
+  read; an assertion never is. The one exception is a disabled operation that declares no output: a run sends
   nothing for it, so it is no node, and what depends on it takes over its dependencies
   (`isStep`, `readDeps`). Declarations are the declared sources.
 * **Keys.** Every key of a table of a supported kind is classified by `commonFields` /
@@ -696,13 +697,13 @@ def tableNode (t : Json) : RawNode :=
       else [] }
 
 /-- 意味: 操作（`operations` の要素）から読み取ったノード。種別は「操作」で、SQL は一つのジョブとして
-送る順に持つ。`hasOutput` が真なら、対象のテーブルを作ると宣言されているので、その名前を持つ。本当に
-作るかどうかは、SQL を解析するまで分からない。 -/
+送る順に持つ。コンパイル済みの SQL は、その文字列を `;` と改行でつないだもので、1 つのクエリではない。`hasOutput` が真なら、対象のテーブルを作ると
+宣言されているので、その名前を持つ。本当に作るかどうかは、SQL を解析するまで分からない（`Flowtract.Translate.operationStep`）。 -/
 def operationNode (a : Json) : RawNode :=
   let texts := (sent (textsOf a "queries")).map (Piece.sql .operation)
   let runs := Runs.always (if texts.isEmpty then [] else [texts])
   { name := nameOf a, kind := .operation, aliases := [], declaredDeps := depsOf a
-    compiledSql := none
+    compiledSql := some (";\n".intercalate (sent (textsOf a "queries")))
     relation := if (a.get? "hasOutput").bind Json.bool? = some true then backquoted (nameOf a) else ""
     runs := runs
     declaredUnsupported :=
@@ -1080,7 +1081,7 @@ def notes (j : Json) : List String :=
     "Columns are not part of the compile result: not delivered.",
     "A table declared `protected` is taken as never rebuilt (a run with --full-refresh still runs its incremental statement); a run with --override-protected rebuilds it and is outside the model.",
     "A full refresh is modelled as running the creation query (`query`). The compile result does not depend on the run flag --full-refresh.",
-    "Dependencies are those of each action's own definition. Statements of other actions (operations, pre/post operations of other tables) that write a table are not analysed here and are not part of that table's closure. That nothing outside the closure of a verified table (such an action, another project, a manual change) writes the tables of the closure is an outside premise, not checked.",
+    "Dependencies are those of each action's own definition. Statements of other actions (operations, pre/post operations of other tables) that write a table are not analysed here and are not part of that table's closure, unless the table depends on the action; an operation of the closure is analysed when the SQL is translated. That nothing outside the closure of a verified table (such an action, another project, a manual change) writes the tables of the closure is an outside premise, not checked.",
     "A table compiled at run time (JiT: jitCode, compilationMode JIT) has no SQL in the compile result; it is carried as an unsupported node and its SQL is never derived from jitCode." ] ++
   (match (entries j "operations").filter (isStep j) with
     | [] => []
@@ -1354,7 +1355,7 @@ theorem table_nested_key_unsupported (t : Json) (table : List Field) (v : Json)
   · exact at_ _ _ _ _ h6 hw h
   · exact at_ _ _ _ _ h7 hw h
 
-/-- 題名: Dataform の文書の操作・アサーション・そのほかの節の要素は対応範囲外のノードとして、宣言はソースとして、どれも読み取られる
+/-- 題名: Dataform の文書の操作・アサーション・そのほかの節の要素はノードとして、宣言はソースとして、どれも読み取られる
 
 **Every operation, assertion, notebook, data preparation, property graph and declaration of the
 document is read.** Together with `table_read`: no entry of a section of actions a run executes is
@@ -1363,8 +1364,8 @@ nothing (`isStep`, `step_disabled`).
 
 **文書の `operations`・`assertions`・`notebooks`・`dataPreparations`・`propertyGraphs` のどの要素に
 ついても、読み取り結果に、その名前のノードがあり、`declarations` のどの要素の名前も、宣言された
-ソースにある。** 例外は、何も送らない無効な操作で、ノードにならず、その依存先を、それに依存するアクションが引き継ぐ。操作の依存先からは、アサーションと単体テストを除き、無効にされていないアサーションを、順序だけの依存として別に持つ。どのノードの種別も、
-対応している種別ではない。単体テスト（`tests`）は、ふつうの実行では実行されないので、ノードにならない。
+ソースにある。** 例外は、何も送らない無効な操作で、ノードにならず、その依存先を、それに依存するアクションが引き継ぐ。操作の依存先からは、アサーションと単体テストを除き、無効にされていないアサーションを、順序だけの依存として別に持つ。操作のほかの
+ノードの種別は、対応している種別ではない。単体テスト（`tests`）は、ふつうの実行では実行されないので、ノードにならない。
 
 変数:
 * `j` — コンパイル結果の文書。例: `dataform compile --json` の出力

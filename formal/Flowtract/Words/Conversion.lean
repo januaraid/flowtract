@@ -179,7 +179,7 @@ reading_phrase deliveredDecls (d : Translate.Delivered) (all : List Core.Contrac
 reading_phrase deliveredPremises (d : Translate.Delivered) : "{d}について Flowtract が加える、実行環境の容量の前提の一覧"
   note "容量の種類と、そのもとになったノードの名前の組。" := d.premises
 reading_phrase deliveredChecked (d : Translate.Delivered) : "{d}は、変換が自分の結果について行う検査に通る"
-  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なる。" := d.Checked
+  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なり、操作が残すテーブルを、それを依存先に宣言するノードが操作の後に読む。" := d.Checked
 reading_phrase deliveredContractsOk (d : Translate.Delivered) (all : List Core.Contract) :
     "{d}で使う契約のデータは、プロジェクトの契約の定数{all}にあるものと同じである" := d.ContractsOk all
 reading_phrase deliveredTreeDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) :
@@ -202,6 +202,24 @@ reading_phrase nodePlainView (n : Adapter.RawNode) : "{n}に、更新の宣言�
 reading_phrase nodeOnlyQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) :
     "{n}を作るときに送る文の全体を、{desk}で読み（宣言したテーブル：{tables}、更新された依存先：{moved}）、直した並びに残るのが、{s}だけである"
   := Translate.OnlyQuery desk tables moved n s
+
+/-! ## Operations -/
+
+reading_phrase coreNodeSource (n : Translate.CoreNode) : "{n}のもとになった、解析木の処理" := n.source
+reading_phrase treeStageOwn (s : Tree.Stage) (n : String) : "処理{s}が、ノードの名前{n}のテーブルかビューとして残す最後の内容の名前（残さなければ値なし）" := s.own? n
+reading_phrase treeStageOthers (s : Tree.Stage) (n : String) :
+    "処理{s}が、ノードの名前{n}のほかに後のノードへ残すテーブルと、その最後の内容の名前の組の一覧" := s.others n
+reading_phrase nodeWaits (l : List (String × List String)) (n m : String) :
+    "名前と依存先の組の一覧{l}で依存をたどると、ノード{m}は、ノード{n}が終わるのを待つ" := Translate.Waits l n m
+reading_phrase operationsOrdered (d : Translate.Delivered) :
+    "{d}で、操作が自分の名前のほかに残すどのテーブルも、閉包のノードのものではなく、それを依存先に宣言するノードは操作の後に読み、残す操作は 1 つだけで、読むワイルドカードテーブルの名前に合わない" := d.Ordered
+reading_phrase tableCoversName (t : Schema.Table) (n : String) : "{t}がワイルドカードテーブルで、その名前に{n}が合うかどうか" := t.covers n
+reading_phrase scriptTables (os : List (String × String)) (s : Tree.Names) (t : String) (cs : List Tree.Command) :
+    "文の並び{cs}を、{s}から始めて、{t}と{os}のテーブルを書いてよいスクリプトとして、ノードの並びに直した結果（直せなければ理由）" := Tree.Script.tables os s t cs
+reading_phrase namesKept (s : Tree.Names) (os : List (String × String)) :
+    "{os}のうち、{s}のとき、書いた最後の内容が残っているテーブルの一覧" := s.kept os
+reading_phrase sameRows (os : List (String × String)) (st : Tree.State) (its : List (String × Tree.Item)) :
+    "{os}のどのテーブルについても、スクリプトの後の状態{st}と、直したノードの内容{its}が、同じ行を持つ" := Tree.SameRows os st its
 
 /-! ## Names of columns, and the points of the judgement -/
 
@@ -235,6 +253,9 @@ reading_names Flowtract.Translate.step_contracts : "sha" => "SHA-256の計算", 
 reading_names Flowtract.Translate.step_checked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_closure : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
 reading_names Flowtract.Translate.step_converts : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧"
+reading_names Flowtract.Translate.step_operations : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "w" => "操作の残すテーブル", "t" => "入力テーブル"
+reading_names Flowtract.Translate.step_target_own : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.GoogleSql.Tree.script_tables : "M" => "式の意味", "T" => "入力テーブルの内容", "others" => "書いてよいテーブル", "start" => "始まりの状況", "target" => "途中の版の名前", "cs" => "文の並び", "ns" => "直したノード", "ms" => "計算用ノード", "s'" => "終わりの状況", "its" => "前の内容"
 reading_names Flowtract.Translate.step_names : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_layout : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
 reading_names Flowtract.Translate.step_reads_declared : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "cs" => "契約の一覧", "raw" => "成果物のノード"

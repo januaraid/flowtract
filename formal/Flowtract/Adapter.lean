@@ -33,13 +33,13 @@ This module is what is common to the frameworks:
   incremental one), a declaration of an update on a node that is not incremental, and
   declared dependencies that cannot be ordered — a dependency cycle (`normalize_ok_iff`,
   `incomplete_incremental_rejected`, `dependencyOrder_sound`, `normalize_acyclic`). A node
-  of another kind (an operation, a seed, a test, …) needs no SQL: it is carried so that
-  nothing a table depends on is dropped, and is never supported.
+  of another kind (a seed, a test, …) needs no SQL: it is carried so that
+  nothing a table depends on is dropped, and is never supported. The SQL of an operation is a list of statements and no query.
 * The digest of a node covers its whole definition: its kind, the creation query, the
   declaration of the update with both the declaration as written and the mapped update,
   and the declared features without formal meaning (`Definition`, `normalize_nodes`).
-* A declared feature without formal meaning, a node kind that is not table, view or
-  incremental, and an update that the mapping rule gives no formal meaning make the node
+* A declared feature without formal meaning, a node kind that is not table, view,
+  incremental or operation, and an update that the mapping rule gives no formal meaning make the node
   unsupported in the graph: the verification is never established
   (`unsupported_node_rejected`, `declared_unsupported_rejected`, `mapped_other_rejected`)
   and the report names the node and the feature (`Flowtract.declared_unsupported_located`).
@@ -263,11 +263,12 @@ def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawN
 def RawNode.definition (n : RawNode) : Definition :=
   ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract⟩
 
-/-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、増分更新）かどうか。これらの種別の
-ノードは、テーブルを作るクエリを必ず持つ。
+/-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、増分更新、操作）かどうか。これらの種別の
+ノードは、コンパイル済みの SQL を必ず持つ。操作の SQL は、テーブルを作る 1 つのクエリではなく、文の並びである。文が対応範囲に
+あるか、操作がどのテーブルを書くかは、ここでは分からない。変換が、文を 1 つずつ読んで決める。
 
-例: 操作（operation）と「その他」は偽。 -/
-def supportedNodeKind (k : NodeKind) : Bool := k == .table || k == .view || k == .incremental
+例: 操作（operation）は真。「その他」は偽。 -/
+def supportedNodeKind (k : NodeKind) : Bool := k == .table || k == .view || k == .incremental || k == .operation
 
 /-- 意味: ノードの種別を、報告のために文字にしたもの。「その他」は成果物に書かれた種別の名前。 -/
 def kindName : NodeKind → String
@@ -291,7 +292,7 @@ meaning.
 読み取りの時点では対応範囲の外にある理由が見つかっていない（SQL が対応範囲にあるかどうかは、
 ここでは分からない）。
 
-例: Dataform の操作のノードでは（`node kind`、`operation`）。 -/
+例: dbt の seed のノードでは（`node kind`、`seed`）。 -/
 def RawNode.unsupported (n : RawNode) : List (String × String) :=
   (if supportedNodeKind n.kind then [] else [("node kind", kindName n.kind)]) ++
     n.declaredUnsupported ++ n.updateUnsupported
@@ -644,15 +645,15 @@ theorem normalize_ok_iff (refs : String → List String) (h : Definition → Dig
     rw [(problems_eq_nil_iff _).2 hc] at hp
     cases hp
 
-/-- 題名: コンパイル済み SQL の無いテーブル・ビュー・増分更新のノードを含む読み取り結果は、受け付けられない
+/-- 題名: コンパイル済み SQL の無いテーブル・ビュー・増分更新・操作のノードを含む読み取り結果は、受け付けられない
 
-A table, view or incremental node without compiled SQL is rejected.
+A table, view, incremental or operation node without compiled SQL is rejected.
 
 変数:
 * `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
 * `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 公式のコンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったノード 2 個とソース 1 個
-* `n` — 読み取ったノードのうち、種別がテーブル・ビュー・増分更新で、コンパイル済み SQL のないもの。例: SQL が書かれていないノード `stg.orders`
+* `n` — 読み取ったノードのうち、種別がテーブル・ビュー・増分更新・操作で、コンパイル済み SQL のないもの。例: SQL が書かれていないノード `stg.orders`
 * `g` — 任意の依存グラフ（読み取ったものがこれとして受け付けられることはない）。例: ノード `mart.sales`、`stg.orders` のグラフ -/
 theorem missing_sql_rejected (refs : String → List String) (h : Definition → Digest)
     (e : Extraction) (n : RawNode) (hn : n ∈ e.content.nodes)
@@ -1053,49 +1054,49 @@ def closureUnsupported (e : Content) (C : List String) : List (String × String 
 /-- What a node outside a closure may do besides writing its own table from its query.
 
 意味: 閉包の外のノードについて、読み取りが中身を確かめていないもの（理由の名前、内容）。対応範囲の外にある
-理由と、クエリの前後に実行する SQL。操作の本体の SQL は、種別が理由になるので、別には挙げない。
+理由と、クエリの前後に実行する SQL、操作の SQL。
 
 例: `pre_hook` を持つ dbt のモデルでは、（`SQL run beside the query (before)`、その SQL）。 -/
 def RawNode.unanalysed (n : RawNode) : List (String × String) :=
-  n.unsupported ++ ((n.runs.sqls.filter (·.1 != .operation)).map fun p =>
-    ("SQL run beside the query (" ++ p.1.name ++ ")", p.2)).eraseDups
+  n.unsupported ++ (n.runs.sqls.map fun p =>
+    (if p.1 = .operation then "SQL of an operation" else "SQL run beside the query (" ++ p.1.name ++ ")", p.2)).eraseDups
 
 /-- The nodes of the extraction outside a closure that may do more than write their own table, each with
-the reasons: its kind (an operation, a hook, a test, …), a declared feature without
-formal meaning, or SQL run before or after its query. That SQL is not analysed by
+the reasons: its kind (a hook, a test, …), a declared feature without
+formal meaning, SQL run before or after its query, or the SQL of an operation. That SQL is not analysed by
 the reading, so whether one of them writes a table of the closure is **not known**.
 
 意味: 依存閉包 `C` の外にあるノードのうち、対応しているノードでないもの（種別が対応していない、
-または意味を定めていない機能を宣言している）と、クエリの前後に SQL を実行するものの一覧（ノードの名前、理由の名前、内容）。こうした
+または意味を定めていない機能を宣言している）と、クエリの前後に SQL を実行するもの、操作の一覧（ノードの名前、理由の名前、内容）。こうした
 ノード（操作、フック、テスト、前後に文を実行するテーブルなど）の SQL は、読み取りでは解析しない
 ので、閉包の中のテーブルに書き込むかどうかは分からない。「書き込まない」とは言えないものの一覧で
 あり、「書き込む」ものの一覧ではない。
 
 例: 対象 `staging.order_events_log` の閉包の外にある操作 `op_purge_old_events` は、
-（その名前、`node kind`、`operation`）。 -/
+（その名前、`SQL of an operation`、その `DELETE` 文）。 -/
 def outsideUnanalysed (e : Content) (C : List String) : List (String × String × String) :=
   (e.nodes.filter fun n => !C.contains n.name).flatMap fun n =>
     n.unanalysed.map fun f => (n.name, f.1, f.2)
 
-/-- 題名: 依存閉包の外にあるノードの、対応範囲外の理由と、クエリの前後に実行する SQL は、どれも、解析していないものの一覧に挙がる
+/-- 題名: 依存閉包の外にあるノードの、対応範囲外の理由と、クエリのほかに実行する SQL（操作の SQL を含む）は、どれも、解析していないものの一覧に挙がる
 
-**閉包の外にあって対応しているノードでないものと、クエリの前後に SQL を実行するものは、理由とともに、すべて
+**閉包の外にあって対応しているノードでないもの、クエリの前後に SQL を実行するもの、操作は、理由とともに、すべて
 一覧に挙がる。**
 
 変数:
 * `e` — 読み取った内容。例: テーブル `staging.order_events_log` と操作 `op_purge_old_events`
 * `C` — 対象の依存閉包。例: `staging.order_events_log`
 * `n` — 閉包の外にあるノード。例: 操作 `op_purge_old_events`
-* `f` — そのノードが対応範囲の外にある理由の一つ。例: （`node kind`、`operation`）
-* `p` — そのノードがクエリの前後に実行する SQL の、役割と文字列。例: `pre_hook` の `delete` 文 -/
+* `f` — そのノードが対応範囲の外にある理由の一つ。例: （`node kind`、`seed`）
+* `p` — そのノードがクエリのほかに実行する SQL の、役割と文字列。例: 操作の `DELETE` 文、`pre_hook` の `delete` 文 -/
 theorem outsideUnanalysed_complete (e : Content) (C : List String) (n : RawNode)
     (hn : n ∈ e.nodes) (hC : n.name ∉ C) :
     (∀ f ∈ n.unsupported, (n.name, f.1, f.2) ∈ outsideUnanalysed e C) ∧
-    ∀ p ∈ n.runs.sqls, p.1 ≠ .operation → ∃ why, (n.name, why, p.2) ∈ outsideUnanalysed e C := by
+    ∀ p ∈ n.runs.sqls, ∃ why, (n.name, why, p.2) ∈ outsideUnanalysed e C := by
   have hin : ∀ f ∈ n.unanalysed, (n.name, f.1, f.2) ∈ outsideUnanalysed e C := fun f hf =>
     List.mem_flatMap.2 ⟨n, List.mem_filter.2 ⟨hn, by simpa using hC⟩, List.mem_map.2 ⟨f, hf, rfl⟩⟩
-  refine ⟨fun f hf => hin f (List.mem_append_left _ hf), fun p hp hr => ⟨_, hin (_, p.2) (List.mem_append_right _
-    (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, by simpa using hr⟩, rfl⟩)))⟩⟩
+  exact ⟨fun f hf => hin f (List.mem_append_left _ hf), fun p hp => ⟨_, hin (_, p.2) (List.mem_append_right _
+    (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, hp, rfl⟩)))⟩⟩
 
 /-! ## The verifications see the common graph only -/
 
@@ -1261,13 +1262,13 @@ theorem supportedKind_iff_unsupported_nil (refs : String → List String) (h : D
 /-- 題名: コンパイル成果物で、依存閉包のノードに対応範囲外の理由が 1 つでもあれば、検証は成立しない
 
 **A node that the reading finds outside the supported range never passes**: if the
-artifact the request names has, in the closure, a node of a kind that is not table, view
-or incremental, a node with a declared feature without formal meaning, or an incremental
+artifact the request names has, in the closure, a node of a kind that is not table, view,
+incremental or operation, a node with a declared feature without formal meaning, or an incremental
 node whose declared update has no formal meaning, the verification is not established —
 whatever the specification states and whatever evidence is presented.
 
 **読み取りが対応範囲の外にあると見つけたノードが依存閉包にあれば、検証は成立しない。** 種別が
-テーブル・ビュー・増分更新でないノード、意味を定めていない機能を宣言したノード、宣言された更新が
+テーブル・ビュー・増分更新・操作でないノード、意味を定めていない機能を宣言したノード、宣言された更新が
 意味を定めていないものに対応づけられた増分更新のノードのどれについても、仕様と証拠が何で
 あっても成立しない。
 

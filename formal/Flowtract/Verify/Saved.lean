@@ -1553,7 +1553,7 @@ def leftOutJson (content : Json) : Json :=
 
 /-! The English texts below stand in two places, where they are printed and in `ReportJa`. If one of them is changed without its
 Japanese, the build stops here. -/
-#guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.viewReadingPremise]).all fun s => (ReportJa.ja s).isSome
+#guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.viewReadingPremise, Translate.operationPremise]).all fun s => (ReportJa.ja s).isSome
 #guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1
 #guard ["changes who may use it", "changes what is written about it"].all fun s =>
   match GoogleSql.Tree.Scope.passOver { target := "" } "GRANT" "p.d.t" s false true with

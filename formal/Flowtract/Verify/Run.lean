@@ -496,12 +496,13 @@ def request (i : Input) : Request :=
 
 /-! ## The checkers of a run -/
 
-/-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental` 以外は
+/-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental`、`operation` 以外は
 「その他」（対応する種類として扱われない）。 -/
 def kindOf (kind : String) : Dependency.NodeKind :=
-  if kind = "table" then .table else if kind = "view" then .view else if kind = "incremental" then .incremental else .other kind
+  if kind = "table" then .table else if kind = "view" then .view else if kind = "incremental" then .incremental else
+    if kind = "operation" then .operation else .other kind
 
-/-- 題名: 対応している種別（テーブル、ビュー、増分更新）は、報告に書く名前を経ても、同じ種別に戻る
+/-- 題名: 対応している種別（テーブル、ビュー、増分更新、操作）は、報告に書く名前を経ても、同じ種別に戻る
 
 変数:
 * `k` — ノードの種別。例: 増分更新 -/
@@ -510,7 +511,7 @@ theorem kindOf_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNodeKind
   | table => simp [kindOf, Adapter.kindName]
   | view => simp [kindOf, Adapter.kindName]
   | incremental => simp [kindOf, Adapter.kindName]
-  | operation => simp [Adapter.supportedNodeKind] at h
+  | operation => simp [kindOf, Adapter.kindName]
   | other n => simp [Adapter.supportedNodeKind] at h
 
 /-- The dependency graph of the closure, from the translation: every node with the declared dependencies that are
@@ -521,7 +522,7 @@ it, the node itself, which is its state before the run. `sqlRefs` never has the 
 
 意味: 変換の結果から作る、依存閉包の依存グラフ。各ノードは、成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
 あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。種別が増分更新のノードは、更新の処理の参照も持ち、更新の処理が自分のテーブルの
-実行の前の内容を読むときだけ、その中に自分自身を含む。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
+実行の前の内容を読むときだけ、その中に自分自身を含む。操作が自分の名前のほかに書くテーブルは、別に挙げる（`Graph.written`）。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
 変換が済ませている。） -/
 def graphOf (t : Delivered) : Dependency.Graph :=
   { nodes := t.nodes.map fun n =>
@@ -530,7 +531,8 @@ def graphOf (t : Delivered) : Dependency.Graph :=
         sqlRefs := n.reads, sqlDigest := n.definitionDigest
         incrementalRefs := if kindOf n.kind = .incremental then
           some (n.reads ++ (GoogleSql.Core.Stages.readsOnUpdate n.stage).filter (· = n.name)) else none }
-    sources := t.inputs.map (·.table) }
+    sources := t.inputs.map (·.table)
+    written := t.nodes.flatMap fun n => (n.source.others n.name).map (·.1) }
 
 /-- The output columns of a translated node, as the translation derived them from its resolved
 statement.

@@ -437,12 +437,12 @@ theorem evidenceMatchedOk_iff (r : Request) : evidenceMatchedOk r = true ↔ Evi
 
 /-! ### A version is checked and its execution configuration supported -/
 
-/-- 意味: 依存グラフ g のノード n が、対応している種類（table、view、incremental）であり、かつ、成果物がそのノードについて、形式的な意味を定めていない機能を一つも宣言していないかを計算する。グラフに無いノードは false。incremental のノードの更新方式に意味が定められているかどうかは、ここではなく `closureStatus` が見る。
+/-- 意味: 依存グラフ g のノード n が、対応している種類（table、view、incremental、operation）であり、かつ、成果物がそのノードについて、形式的な意味を定めていない機能を一つも宣言していないかを計算する。グラフに無いノードは false。incremental のノードの更新方式に意味が定められているかどうかは、ここではなく `closureStatus` が見る。
 
-例: operation のノードは false。コンパイル結果に `snapshot` と書かれた「その他」の種別のノードも false。種別が table でも、前処理（`pre_operations`）が宣言されていれば false。 -/
+例: コンパイル結果に `snapshot` と書かれた「その他」の種別のノードは false。操作（operation）のノードは、種別だけを見れば true で、その文を読めるかどうかは変換が決める。種別が table でも、前処理（`pre_operations`）が宣言されていれば false。 -/
 def supportedKind (g : Dependency.Graph) (n : String) : Bool :=
   match g.find? n with
-  | some nd => (nd.kind == .table || nd.kind == .view || nd.kind == .incremental) &&
+  | some nd => (nd.kind == .table || nd.kind == .view || nd.kind == .incremental || nd.kind == .operation) &&
       nd.declaredUnsupported.isEmpty
   | none => false
 
@@ -469,33 +469,33 @@ theorem declared_unsupported_kind (g : Dependency.Graph) (n : String) (nd : Depe
     | cons a l => rfl
   simp [supportedKind, hf, this]
 
-/-- 題名: 依存グラフに table・view・incremental のノードとして無い名前は、対応している種類ではない
+/-- 題名: 依存グラフに table・view・incremental・operation のノードとして無い名前は、対応している種類ではない
 
-A name that the dependency graph has no table, view or incremental node for is never of a
-supported kind: an operation, a kind the adapter does not know, a name not in the graph.
+A name that the dependency graph has no table, view, incremental or operation node for is never of a
+supported kind: a kind the adapter does not know, a name not in the graph.
 
-**依存グラフで、その名前のノードが table・view・incremental のどれでもなければ、対応している種類では
-ない。** 操作、アダプタが知らない種別、グラフに無い名前の、どれも当たる。
+**依存グラフで、その名前のノードが table・view・incremental・operation のどれでもなければ、対応している種類では
+ない。** アダプタが知らない種別、グラフに無い名前の、どちらも当たる。
 
 変数:
 * `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg_orders、int_sales、sales_daily とその依存関係
 * `n` — グラフのノードの名前。例: int_sales
-* `nd` — グラフの中でその名前を持つノード（無ければ、前提は自明に成り立つ）。例: 種別が「操作」のノード int_sales -/
+* `nd` — グラフの中でその名前を持つノード（無ければ、前提は自明に成り立つ）。例: 種別が「その他（snapshot）」のノード int_sales -/
 theorem other_kind_unsupported (g : Dependency.Graph) (n : String)
     (h : ∀ nd, g.find? n = some nd →
-      nd.kind ≠ .table ∧ nd.kind ≠ .view ∧ nd.kind ≠ .incremental) :
+      nd.kind ≠ .table ∧ nd.kind ≠ .view ∧ nd.kind ≠ .incremental ∧ nd.kind ≠ .operation) :
     supportedKind g n = false := by
   unfold supportedKind
   split
   · rename_i nd hn
-    obtain ⟨a, b, c⟩ := h nd hn
-    simp [a, b, c]
+    obtain ⟨a, b, c, e⟩ := h nd hn
+    simp [a, b, c, e]
   · rfl
 
-/-- 意味: 依存先 `d` を、形式モデルの問い合わせが読むときの名前。増分更新のノードなら、その実行の後のテーブルの名前。ソースと、ほかの種別の
-ノードなら、そのままの名前。 -/
+/-- 意味: 依存先 `d` を、形式モデルの問い合わせが読むときの名前。増分更新のノードと、操作が自分の名前のほかに書くテーブルなら、その実行の後のテーブルの名前。
+ほかのソースと、ほかの種別のノードなら、そのままの名前。 -/
 def dependencyName (g : Dependency.Graph) (d : String) : String :=
-  if (g.find? d).any (·.kind == .incremental) then after d else d
+  if (g.find? d).any (·.kind == .incremental) || g.written.contains d then after d else d
 
 /-- The resolved definition of a node agrees with the dependency graph. The semantics of a node is given by its resolved definition
 alone (`versionSem`), the dependency closure by the graph alone; this check ties the two together. What a node reads are its
@@ -520,7 +520,7 @@ def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option Stage) (n 
 
 /-- 意味: 実装の版 v が検査済みで、その実行設定が対応範囲内かを計算する。依存グラフと実行設定が読めること、order が target の依存閉包の正しい並びであること、その閉包の識別子が v の記録と一致すること、v の意味論のダイジェストが実行中のツールのもの（`c.semantics`）と同じであること、書込みが不可分であること、SQL の方言と実行エンジンが対応済みのものであること、全ノードが対応する種類であること、各ノードの解決済みの定義が依存グラフと合っていること（`readsDeclared`）、のすべてが必要。
 
-例: 閉包の中に operation のノードが 1 つでもあれば false。方言が "googlesql" でなければ false。 -/
+例: 閉包の中に、種別が「その他」のノードが 1 つでもあれば false。方言が "googlesql" でなければ false。 -/
 def versionOk (c : Checkers) (target : String) (v : VersionIdentity) (order : List String) :
     Bool :=
   match c.graph v.compiledArtifact, c.config v.configuration with
@@ -584,9 +584,9 @@ def identityOk (c : Checkers) (target : String) (v : VersionIdentity) (order : L
 意味: 実装の版 `v` の実行環境が対応範囲内かを計算する。意味論のダイジェストが実行中のツールのもの
 （`c.semantics`）と同じであること（別の意味論のもとでの検証は、このツールにはできない）、
 書込みが不可分であること、SQL の方言と実行エンジンが対応済みのものであること、全ノードが対応
-する種類（table、view、incremental）であること。依存グラフか実行設定が読めなければ false。
+する種類（table、view、incremental、operation）であること。依存グラフか実行設定が読めなければ false。
 
-例: 閉包の中に operation のノードが一つでもあれば false。 -/
+例: 閉包の中に、種別が「その他」のノードが一つでもあれば false。 -/
 def environmentOk (c : Checkers) (v : VersionIdentity) (order : List String) : Bool :=
   match c.graph v.compiledArtifact, c.config v.configuration with
   | some g, some cfg =>
@@ -2643,7 +2643,7 @@ theorem empty_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c
 
 /-- 題名: （検証の判定が健全なら）依存閉包に、対応していない種類のノードがあれば、検証は成立しない
 
-An unsupported node kind (operation, or a kind the adapter does not know) is
+An unsupported node kind (a kind the adapter does not know) is
 rejected.
 
 変数:
@@ -2651,7 +2651,7 @@ rejected.
 * `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `gr` — 現在の版のコンパイル済み成果物から読んだ依存グラフ。例: stg_orders、int_sales、sales_daily とその依存関係
-* `n` — 依頼の閉包の並びに含まれるノード。例: operation として定義された int_sales -/
+* `n` — 依頼の閉包の並びに含まれるノード。例: snapshot として定義された int_sales -/
 theorem unsupported_kind_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (gr : Dependency.Graph) (hgr : c.graph r.impl.compiledArtifact = some gr)
     (n : String) (hn : n ∈ r.closureOrder) (hk : supportedKind gr n = false) : g r ≠ true := by

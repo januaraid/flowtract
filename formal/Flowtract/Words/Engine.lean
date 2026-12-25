@@ -94,6 +94,7 @@ reading_phrase graphFind (g : Dependency.Graph) (n : String) : "{g}の中の、�
 reading_phrase graphResolve (g : Dependency.Graph) (ref : String) : "{g}で参照{ref}が指す名前（ちょうど 1 つに決まらなければ値なし）" := g.resolve ref
 reading_phrase graphNodes (g : Dependency.Graph) : "{g}のノードの一覧" := g.nodes
 reading_phrase graphSources (g : Dependency.Graph) : "{g}のソース名の一覧" := g.sources
+reading_phrase graphWritten (g : Dependency.Graph) : "{g}のノード（操作）が自分の名前のほかに書くテーブルの一覧" := g.written
 reading_phrase closureChecked (g : Dependency.Graph) (root : String) (S : List String) :
     "{S}は、{g}の中の{root}の依存閉包として検査に通る"
   note "名前に重複が無く、起点を含み、どのノードの SQL の参照も宣言された依存と過不足なく対応し、依存先がソースか並びの前にあり、起点が依存しないノードを含まないこと。" := Dependency.checkClosure g root S = true
