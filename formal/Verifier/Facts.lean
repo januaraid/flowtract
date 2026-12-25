@@ -76,6 +76,7 @@ structure Read where
   extraction : Catalog.Extraction
   /-- The tables of `extraction`, for the identities computed later in the run. -/
   tables : Digest.Tables
+  same : tables = Digest.Tables.of extraction
 
 /-- Reads the declarations the run identifies and computes the identities. `before`: what was already read from the same loaded
 project for the identification of the specification. -/
@@ -93,7 +94,7 @@ def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List 
   let specDigest := tables.digest (SemanticsDigest.specRoots systemsConst (present s.statements) (present s.assumptions))
   return { consts, specDigest
            projectSemantics := tables.digest SemanticsDigest.rootNames
-           extraction := x, tables }
+           extraction := x, tables, same := rfl }
 
 /-- **The identification of what is read as the specification**, computed from the
 declarations this process has loaded: `value` is the digest of the closure

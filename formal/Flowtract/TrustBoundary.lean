@@ -124,7 +124,8 @@ External obligations (not established by Lean):
   tool is computed when the verifier is compiled, the value of the project at every run,
   and `verify` compares the two. Trusted and not proved: that code, the hash function,
   and that the value built into the tool is the digest of the definitions compiled into
-  it. The examples of this specification use an obviously fictional value.
+  it. While the verifier is compiled, SHA-256 runs as a native library made from the same source,
+  trusted like the code of the executables. The examples of this specification use an obviously fictional value.
 * Reading the Lean specification faithfully: `Checkers.spec` reads, from the
   specification text given as input and identified by its digest, what that text states
   for the target: the propositions to verify, the stated assumptions, the conditions
