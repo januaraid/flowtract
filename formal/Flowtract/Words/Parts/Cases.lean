@@ -190,6 +190,7 @@ reading_phrase pcAmongAt (P : Verify.Program) (p : Verify.Case) : "{P}の、複�
 reading_phrase pcInCase (P : Verify.Program) (p : Verify.Case) (db : Database) : "{db}は、{P}の場合{p}のものである"
   note "実行の前の状態を持つテーブルの有無が、その場合のとおりで、複数の文が読む入力の、テーブル名だけの名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。" := P.InCase p db
 reading_phrase pcClosureReads (t : String) (vs : Core.Views) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビュー{vs}と対象{t}を通して）" := Core.Closure.reads t vs c
+reading_phrase pcClosureSources (t : String) (ms : Core.ViewBases) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビューのもとのテーブル{ms}と対象{t}を通して見る）" := Core.Closure.sources t ms c
 reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、複数の文が読む入力（{m}）のテーブル名だけの名前は、読み取りのどれか 1 つの内容を指す" := Verify.NamedBy m db
 reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、複数の文が読む入力も、その読み取りも、宣言された入力であるかどうか" := m.amongDeclared
 reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、複数の文が読む入力と、その読み取りの名前の一覧" := m.among
