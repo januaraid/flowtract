@@ -130,29 +130,31 @@ reading_phrase psKeptText (a : Bool) (k : Tree.Kept) : "式{k}を書いたもの
 reading_phrase psIsNull (k : Tree.Kept) : "式{k}が NULL の定数であるかどうか" := k.isNull
 reading_noun psClearEffect : "分割の期限を NULL にする文が変えるもの" := Tree.clearEffect
 reading_phrase psAbsentNote (w n : String) : "対象{n}が無く、IF EXISTS と書かれているので何もしない文{w}について、外部で確認する文" := Tree.absentNote w n
-reading_phrase psIdleNote (s : Tree.Scope) (p n : String) (as : List Tree.RawAction) : "{s}のもとで、文を何も残さない ALTER TABLE（場所：{p}、対象：{n}、操作：{as}）について、外部で確認する文" := s.idleNote p n as
+reading_phrase psIdleNote (s : Tree.Scope) (p : Option String) (n : String) (as : List Tree.RawAction) : "{s}のもとで、文を何も残さない ALTER TABLE（場所：{p}、対象：{n}、操作：{as}）について、外部で確認する文" := s.idleNote p n as
 reading_phrase psClipped (a : Bool) (n : Nat) (s : String) : "{s}を、長ければ始めの{n}文字に縮めたもの（縮めないか：{a}）" := Tree.clipped a n s
 reading_phrase psBriefly (a : Bool) (xs : List String) : "{xs}を並べて書いたもの（全部を書くか：{a}、そうでなく 6 つより多ければ、残りの数を添える）" := Tree.briefly a xs
 reading_phrase psUnsaid (a : Bool) : "書かないものがあることの印（付けるか：{a}）" := Tree.unsaid a
-reading_phrase psShortly (p : String) (f : Bool → String) : "{f}が書く、文が言うことを短く書いたもの（省いたときに添える、文の場所：{p}）" := Tree.shortly p f
+reading_phrase psShortly (p : Option String) (f : Bool → String) : "{f}が書く、文が言うことを短く書いたもの（省いたときに添える、文の場所：{p}）" := Tree.shortly p f
 reading_phrase psItemPlace (i : Tree.Script.Item) : "文{i}の場所を書いたもの" note "成果物が与える文字列のどれかの中の、行と、行の中の文字の位置。" := i.place
 reading_phrase psOptionText (a : Bool) (o : Tree.RawOption) : "{o}を、名前と値で書いたもの（全部を書くか：{a}）" := Tree.optionText a o
 reading_phrase psOptionsText (a : Bool) (os : List Tree.RawOption) : "設定{os}を、OPTIONS として書いたもの（全部を書くか：{a}）" := Tree.optionsText a os
 reading_phrase psColumnText (b : Bool) (a : Tree.RawAction) : "列を変える操作{a}を、列の名前とともに書いたもの（全部を書くか：{b}、設定だけの操作では値なし）" := a.columnText b
 reading_phrase psPlaceOf (w : Tree.JobTexts) (s : String) (p : Nat) : "文字列{s}のバイト{p}の場所を、もとの文字列{w}の 1 つの中の行と文字の位置で書いたもの" := Tree.linePlace w s p
 reading_phrase psActionOptionText (b : Bool) (k : Tree.RawOption → Bool) (a : Tree.RawAction) : "操作{a}が付ける設定のうち、{k}のものを書いたもの（全部を書くか：{b}、無ければ値なし）" := a.optionText b k
-reading_phrase psAlterText (p : String) (as : List Tree.RawAction) : "場所{p}の、操作{as}を持つ ALTER TABLE が言うこと" := Tree.alterText p as
+reading_phrase psAlterText (p : Option String) (as : List Tree.RawAction) : "場所{p}の、操作{as}を持つ ALTER TABLE が言うこと" := Tree.alterText p as
 reading_phrase psLimitsNote (p n : String) (as : List Tree.RawAction) : "列の名前も型も値も変えない ALTER TABLE（場所：{p}、対象：{n}、操作：{as}）について、外部で確認する文" := Tree.limitsNote p n as
-reading_phrase psOptionNotes (p k n : String) (as : List Tree.RawAction) : "{k}（場所：{p}、対象：{n}、操作：{as}）が付ける設定について、外部で確認する文の一覧" := Tree.optionNotes p k n as
+reading_phrase psOptionNotes (g : Bool) (p : Option String) (k n : String) (as : List Tree.RawAction) : "{k}（場所：{p}、対象：{n}、操作：{as}、IF EXISTS と書かれ、対象を在るものとして扱わないこと：{g}）が付ける設定について、外部で確認する文の一覧" := Tree.optionNotes g p k n as
+reading_phrase psShortenedAt (p : Option String) : "何かを省いたことと、文の場所{p}（分かっているとき）を書いた文" := Tree.shortenedAt p
+reading_phrase psLacks (s : Tree.Scope) (n : String) : "{s}のもとで、{n}が、消してあるか、前の実行のものかもしれない対象で、在るとは扱わないこと" := s.lacks n
 reading_phrase psGrantObject (g : Tree.RawGrant) : "{g}の対象の種類と名前" := Tree.grantObject g
-reading_phrase psGrantText (p : String) (g : Tree.RawGrant) : "場所{p}の{g}が言うこと（役割と、与える相手）" := Tree.grantText p g
-reading_phrase psPassedNotes (p : String) (s : Tree.RawStmt) : "場所{p}の{s}か、その一部を読み飛ばすことについて、外部で確認する文の一覧" := s.passedNotes p
-reading_phrase psSilentNotes (z : Tree.Scope) (p : String) (s : Tree.RawStmt) : "{z}のもとで、場所{p}の{s}が実行する文を何も残さないときに、それについて外部で確認する文の一覧" := s.silentNotes z p
+reading_phrase psGrantText (p : Option String) (g : Tree.RawGrant) : "場所{p}の{g}が言うこと（役割と、与える相手）" := Tree.grantText p g
+reading_phrase psPassedNotes (z : Tree.Scope) (p : Option String) (s : Tree.RawStmt) : "{z}のもとで、場所{p}の{s}か、その一部を読み飛ばすことについて、外部で確認する文の一覧" := s.passedNotes z p
+reading_phrase psSilentNotes (z : Tree.Scope) (p : Option String) (s : Tree.RawStmt) : "{z}のもとで、場所{p}の{s}が実行する文を何も残さないときに、それについて外部で確認する文の一覧" := s.silentNotes z p
 reading_phrase psToConfirm (t : String) : "記録{t}が、文ごとの前提として挙げるものかどうか" := Tree.toConfirm t
 reading_names Flowtract.GoogleSql.Tree.shortly_whole : "place" => "文の場所", "text" => "書き方"
 reading_names Flowtract.GoogleSql.Tree.commands_passed : "place" => "文の場所", "s" => "文の前の範囲", "s'" => "文の後の範囲", "joined" => "変数の表", "st" => "読んだ文", "cs" => "モデルの文", "t" => "前提の文"
 reading_noun psAlterEffect : "列の名前も型も値も変えないALTERが変えるもの" := Tree.alterEffect
-reading_phrase psDescribedNotes (p : String) (c : Tree.RawTable) : "場所{p}の文が作る新しいテーブル{c}に付けた説明と札について、外部で確認する前提の文の一覧（無ければ空）" := Tree.describedNotes p c
+reading_phrase psDescribedNotes (p : Option String) (c : Tree.RawTable) : "場所{p}の文が作る新しいテーブル{c}に付けた説明と札について、外部で確認する前提の文の一覧（無ければ空）" := Tree.describedNotes p c
 reading_names Flowtract.GoogleSql.Tree.item_passed : "env" => "読み取りの環境", "s" => "文の前の範囲", "s'" => "直した後の範囲", "it" => "文", "ddl" => "DDLか", "m" => "解析器の答え",
   "r" => "読んだ結果", "st" => "読んだ文", "joined" => "変数の表", "cs" => "直した並び", "t" => "前提の文"
 reading_phrase psSent (d : String → Translate.Desk) (n : Adapter.RawNode) (p : String) (s : Tree.Scope) (ts : List String) :

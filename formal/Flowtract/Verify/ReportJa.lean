@@ -376,6 +376,8 @@ def askTexts : List (String × String) := knownAsks.map fun as => (Ask.full as, 
 structure Template where
   en : List String
   ja : List String
+  /-- 意味: 最後に入るものが、文の場所であること。日本語には、その日本語を入れる（`placeJa`）。 -/
+  placed : Bool := false
 
 /-- 意味: 区切った文の部分の間に、値を順に入れた文。 -/
 def fill : List String → List String → String
@@ -489,7 +491,12 @@ def passedOverTemplate (en ja : String) : Template where
 /-- 意味: 対象が無く、何もしない文についての前提（`GoogleSql.Tree.absentNote`）。入るのは、対象と、文が言うこと。 -/
 def absentTemplate : Template where
   en := ["On ", ": ", GoogleSql.Tree.absentEnding]
-  ja := ["", " への文 ", " は、何もしない。IF EXISTS と書かれていて、スクリプトのその所には、表が無いからである。この文が成功すること（そのための権限があること）を、外部で確認する。"]
+  ja := ["", " への文 ", " は、この実行が残すものを変えない。IF EXISTS と書かれていて、スクリプトのその所には、表が無いか、前の実行の表があり、それを作り直すより前に、スクリプトの後の文がそれを読むことは無いからである。この文が成功すること（そのための権限があり、前の実行の表があれば、それが文を受け付けること）を、外部で確認する。"]
+
+/-- 意味: パイプラインの外のテーブルを LIKE、COPY、CLONE の元にすることについての前提（`Translate.takenNote`）。入るのは、元のテーブル。 -/
+def takenTemplate : Template where
+  en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEnding]
+  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無いこと、その表に既定の丸め方と期限が無く、パーティションの条件を求める設定も無いことを、外部で確認する。"]
 
 /-- 意味: 分割の期限を設定する文についての前提（`GoogleSql.Tree.fadeNote`）。入るのは、対象と、文が言うこと。 -/
 def fadeTemplate : Template where
@@ -511,29 +518,40 @@ def alterTemplate (cast : Bool) : Template where
 def Template.shortened (t : Template) : Template where
   en := t.en.take 2 ++ [" (shortened; the statement is at ", ")" ++ ((t.en.drop 2).head?.getD "")]
   ja := t.ja.take 2 ++ ["（一部を省いた。文の場所は ", "）" ++ ((t.ja.drop 2).head?.getD "")]
+  placed := true
+
+/-- 意味: `Template.shortened` の、文の場所が分からないときのもの。 -/
+def Template.shortenedOnly (t : Template) : Template where
+  en := t.en.take 2 ++ [GoogleSql.Tree.shortenedAt none ++ ((t.en.drop 2).head?.getD "")]
+  ja := t.ja.take 2 ++ ["（一部を省いた）" ++ ((t.ja.drop 2).head?.getD "")]
 
 /-- 意味: 読み飛ばす文についての前提の形のすべて。何かを省いたものを、先に置く。 -/
 def passedTemplates : List Template :=
   let ts := [passedOverTemplate GoogleSql.Tree.grantEffect "使える人", passedOverTemplate GoogleSql.Tree.optionEffect "付けた説明と、別に残す記録",
     passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
     passedOverTemplate GoogleSql.Tree.clearEffect "分割の期限（無くす）", absentTemplate, fadeTemplate, alterTemplate true, alterTemplate false]
-  ts.map (·.shortened) ++ ts
+  ts.map (·.shortened) ++ ts.map (·.shortenedOnly) ++ ts
 
 /-- 意味: 文の場所（`GoogleSql.Tree.linePlace` と `Adapter.placeName`）の形のすべて。入るのは、行、文字の位置、同じ役割の文字列の中の番号。 -/
 def placeTemplates : List Template :=
   let roles : List (Option Adapter.Role × String × String) :=
     [(some .before, "成果物がクエリの前に実行する ", " 番目の SQL"), (some .after, "成果物がクエリの後に実行する ", " 番目の SQL"),
       (some .header, "成果物がクエリの始めに置く ", " 番目の SQL"), (some .declaration, "ツールが加える ", " 番目の宣言"),
-      (some .operation, "成果物の、操作の ", " 番目の SQL"), (some .library, "成果物の、呼び出す関数を作る操作の ", " 番目の SQL"),
-      (none, "クエリのために Flowtract が書く文の、", " 番目のジョブ")]
+      (some .operation, "成果物の、操作の ", " 番目の SQL"), (some .library, "成果物の、呼び出す関数を作る操作の ", " 番目の SQL")]
   let runs : List (Adapter.RunPath × String) := [(.create, ""), (.refresh, "（全件更新）"), (.incremental, "（増分更新）")]
+  (runs.map fun x => { en := [(Adapter.placeWords none).1, (Adapter.placeWords none).2 ++ Adapter.runWords x.1]
+                       ja := ["Flowtract がクエリのために書く文（`sql_header` があれば、それを含む）の、", " 番目のジョブ" ++ x.2] }) ++
   roles.flatMap fun r => runs.map fun x =>
     { en := ["line ", ", column ", " of " ++ (Adapter.placeWords r.1).1, (Adapter.placeWords r.1).2 ++ Adapter.runWords x.1]
       ja := ["行 ", "、文字 ", "、" ++ r.2.1, r.2.2 ++ x.2] }
 
 /-- 意味: 文の場所なら、その日本語。ほかの文字列は、そのまま。 -/
 def placeJa (s : String) : String :=
-  if s.startsWith "line " then ((placeTemplates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja (holes t.en s)).getD s else s
+  ((placeTemplates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja (holes t.en s)).getD s
+
+/-- 意味: 日本語の文に入れる値。`t` の最後に入るのが文の場所なら、それだけを、その日本語にする。 -/
+def Template.values (t : Template) (vs : List String) : List String :=
+  if t.placed then vs.dropLast ++ (vs.getLast?.map placeJa).toList else vs
 
 /-- 意味: 組織かプロジェクトが定義した役割を与えることについての前提（`GoogleSql.Tree.rolesNotes`）。入るのは、役割の一覧。 -/
 def rolesTemplate : Template where
@@ -560,7 +578,7 @@ statement that is passed over, and that of a table that demands a partition filt
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
   schemaTemplates ++
-  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
+  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate, takenTemplate,
     historyTemplate, filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate, unreadTemplate ] ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
@@ -571,7 +589,7 @@ def templates : List Template :=
 def ja (s : String) : Option String :=
   match (fixed ++ askTexts ++ readingTexts).find? (·.1 == s) with
   | some p => some p.2
-  | none => (templates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja ((holes t.en s).map placeJa)
+  | none => (templates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja (t.values (holes t.en s))
 
 mutual
 /-- 意味: JSON の値に含まれる文字列すべて（深さ優先、現れる順）。 -/
@@ -619,7 +637,7 @@ theorem pairs_ja (c : Json) (e j : String) (h : (e, j) ∈ pairs c) : ja e = som
 /-- 題名: 訳のある英語の文は、定型文のどれかと完全に等しいか、名前の入る定型文のどれかに値を入れたものと完全に等しく、訳には同じ値が、文の場所はその日本語で入る
 
 **A text has a Japanese only when it is exactly a fixed text, or exactly a template with values in its
-places**; the Japanese then has the same values, the place of a statement in Japanese (`placeJa`).
+places**; the Japanese then has the same values, only the place of a statement in Japanese (`Template.values`).
 
 変数:
 * `s` — 英語の文
@@ -627,7 +645,7 @@ places**; the Japanese then has the same values, the place of a statement in Jap
 * `t` — 名前の入る定型文。例: 入力テーブルのスキーマの前提
 * `vs` — 入る値の並び。例: `raw.orders` -/
 theorem ja_exact (s j : String) (h : ja s = some j) :
-    (s, j) ∈ fixed ++ askTexts ++ readingTexts ∨ ∃ t ∈ templates, ∃ vs, fill t.en vs = s ∧ j = fill t.ja (vs.map placeJa) := by
+    (s, j) ∈ fixed ++ askTexts ++ readingTexts ∨ ∃ t ∈ templates, ∃ vs, fill t.en vs = s ∧ j = fill t.ja (t.values vs) := by
   unfold ja at h
   split at h
   · rename_i p hp
