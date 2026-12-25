@@ -306,7 +306,8 @@ theorem overview_unformalized (c : Ctx) (h : unformalized c.P ≠ []) :
   unfold Ctx.projectPage; dsimp only
   have e : (!(unformalized c.P).isEmpty) = true := by simp [h]
   simp only [when, e, ite_true]
-  refine ⟨has_el (List.mem_append_right _ (.tail _ (.head _))) ?_, has_el (List.mem_append_right _ (.head _)) (has_el (.head _) (has_text _))⟩
+  refine ⟨has_el (List.mem_append_right _ (List.mem_append_left _ (.tail _ (.head _)))) ?_,
+    has_el (List.mem_append_right _ (List.mem_append_left _ (.head _))) (has_el (.head _) (has_text _))⟩
   unfold Ctx.unformalizedView; dsimp only; split
   · exact block_seen
   · exact has_self

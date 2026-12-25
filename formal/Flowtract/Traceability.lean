@@ -60,6 +60,7 @@ import Flowtract.Assess.Render
 import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations
+import Flowtract.Viewer.Ways
 import Flowtract.Viewer.EncodeSound
 
 /-!
@@ -4381,9 +4382,9 @@ def requirements : List Entry := [
     shape := .several,
     purpose := "変更のレビューで人が読むのは、変わった所である。差分が Lean の原文でしか示されないと、Lean を読まない人は、何が変わったかを確かめられない。読み下しの違いだけを示すと、読み下しに現れない変更を見落とす。",
     description := {
-      summary := "カタログの差分での読み下しの比較と、画面を絞って読むための操作。どれも、これから作る。"
+      summary := "カタログの差分での読み下しの比較と、画面を絞って読むための操作。まだ作っていないものは、条件ごとに書いてある。"
       scope := [.list [
-        "オーナーが、作ることと、要件として登録することを決めたもの（2026-12-24）。いまの画面には無い。",
+        "オーナーが、作ることと、要件として登録することを決めたもの（2026-12-24）。",
         "横の一覧の折り畳み、ページの中の目次、差分だけの絞り込み、Lean の版の表示は、画面を書き直す前にあった機能を戻すものである。"]]
       outOfScope := [.list [
         "変更の判定そのもの（REQ-43）と、読み下しの作り方（REQ-49）。"]] },
@@ -4433,31 +4434,33 @@ def requirements : List Entry := [
             wants := "文書や Lean の定義にあるものと同じ識別子で、同じものを指す" }
           confirm := [
             { what := "目標と手段の行に、定義にある識別子がそのまま出ること。並び順を変えても識別子が変わらないこと"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "カタログをブラウザーで開いて読む（有限回の確認である）。" }]
+          limits := "目的の行には出さない。目標と手段の行は、上の行を開くと見える。題名より控えめであることは、見た目の指定によるもので、命題に無く、画面で確かめる。" },
+        statements := [``Flowtract.Viewer.goal_identifier, ``Flowtract.Viewer.tree_children] },
       { title := "広い画面で、横の一覧を畳み、また開ける",
         description := {
+          summary := "畳んだことは、別の画面へ移っても、開き直しても保たれる。"
           scene := some {
             who := "条件の多い要件を読み込むレビュー担当者"
             situation := "一覧は要らず、本文と構造の表を広く見たい"
             wants := "本文を広げ、要るときに一覧へ戻る" }
           confirm := [
             { what := "一覧を畳むと本文が広がり、キーボードでも開き直せ、読んでいる位置が変わらないこと"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "カタログをブラウザーで開いて、ポインターとキーボードで畳んで開く（有限回の確認である）。" }]
+          limits := "畳んでいる間、一覧と、幅を変える境目が見えず、本文が広がるのは、配置の指定によるもので、命題に無い。読んでいた所を測って動かすのは、ブラウザーの短いプログラムで、命題が述べるのは、測ることを頼むことと、ずれの分だけ動かすことである。文の折り返しが変わるので、保たれるのは、本文の見えている部分の先頭にある要素の位置である。狭い画面の一覧は、いつもどおりボタンで呼び出す。" },
+        statements := [``Flowtract.Viewer.fold_there, ``Flowtract.Viewer.fold_turns, ``Flowtract.Viewer.fold_stays, ``Flowtract.Viewer.fold_position] },
       { title := "長いページには、そのページの中の目次があり、項目の場所へ直接移れる",
         description := {
+          summary := "目次は、閉じた 1 行で本文の上端にあり、開くと、見えている節の見出しが並ぶ。"
           scene := some {
             who := "条件が 10 件を超える要件を読むレビュー担当者"
             situation := "後ろのほうの条件を読み直したい"
             wants := "画面を何度も送らずに、その条件へ移る" }
           confirm := [
             { what := "目次の項目がページの見出しと一致し、選ぶとその場所へ移ること。狭い画面でも使えること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "カタログをブラウザーで開いて、広い窓と狭い窓で目次から移る（有限回の確認である）。" }]
+          limits := "目次が付くのは、見えている節の見出しが 4 つ以上あるページである。載るのは節の見出しだけで、節の中の小見出しと、閉じた塊の中の見出しは載らない。目次がページを送っても窓の上端に残ることと、見出しが上端に来ることは、配置の指定とブラウザーによるもので、画面で確かめる。" },
+        statements := [``Flowtract.Viewer.toc_there, ``Flowtract.Viewer.toc_entries, ``Flowtract.Viewer.headings_whole, ``Flowtract.Viewer.toc_leads] },
       { title := "比較する相手があるときは、変わった要件だけに絞って見られ、絞っていることが分かる",
         description := {
           scene := some {
@@ -4477,9 +4480,9 @@ def requirements : List Entry := [
             wants := "カタログを作ったときの版を知る" }
           confirm := [
             { what := "概要の詳細を開くと、Lean の版が出ること。最初の表示には出ないこと"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] }],
+              how := "カタログをブラウザーで開いて読む（有限回の確認である）。" }]
+          limits := "版は、カタログを作ったプログラムが記録した文字である。その版で証明が通ることは述べない。" },
+        statements := [``Flowtract.Viewer.made_with] }],
     theorems := [] },
   { id := "REQ-52",
     title := "要件も証明も書く前に、コンパイル済みのプロジェクトのどこまでが対応範囲にあり、何が妨げになっているかを、変換の実際の結果に基づいて、妨げを隠さずに診断できる",

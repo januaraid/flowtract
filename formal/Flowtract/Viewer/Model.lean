@@ -242,6 +242,8 @@ structure Ui where
   /-- The reader is moving the edge: where it was taken, the width then, and whether it moved. -/
   drag : Option (Int × Nat × Bool) := none
   drawer : Bool := false
+  /-- The navigation is folded away on a wide screen. -/
+  folded : Bool := false
   /-- The blocks the reader turned from their first display on this page. -/
   opens : List (String × Bool) := []
   /-- The blocks of the overview, by project; they last while the tab is open. -/

@@ -87,7 +87,7 @@ def Ctx.goalRow (c : Ctx) : Nat → Json → Node
     let word := goalWord (J.s g "kind")
     let left := (P.goalStatus[id]?.map fun s => J.n s "notCounted").getD 0
     row (goalKey id) (c.kept (goalKey id) (J.s g "parent" == "")) (goalLevel g)
-      (when (word != "") [el .span [word] "gk"] ++ [el .span (tx (J.s g "title")) "gtt" [.title id]] ++ counts (goalCounts P id) ("g|" ++ id)
+      (when (word != "") [el .span [word] "gk"] ++ [el .span (tx (J.s g "title")) "gtt" [.title id]] ++ when (goalDepth g != 0) [el .span [.text id] "gid"] ++ counts (goalCounts P id) ("g|" ++ id)
         ++ when (left != 0) [el .span [tn s!"（数に入れていない要件 {left}）"] "meta"]
         ++ when (kids.isEmpty && rs.isEmpty) [el .span ["要件が挙がっていない"] "warn-i"])
       fun _ =>
@@ -255,7 +255,8 @@ def Ctx.projectPage (c : Ctx) : Node :=
         ++ when (J.has status "goalsUnread") [warn [J.s (J.get status "goalsUnread") "textJa"]]
         ++ (J.l status "targets").flatMap (fun t => when (isPresent (some t) && J.s t "normalExecution" != "proved") (normalNote P (J.s t "target")))
         ++ c.treeView)
-    ++ when (!un.isEmpty) [el .h2 [tn s!"形式化していない条件（{un.length} 件）"] "" [.id "unf"], c.unformalizedView un]) "over"
+    ++ (when (!un.isEmpty) [el .h2 [tn s!"形式化していない条件（{un.length} 件）"] "" [.id "unf"], c.unformalizedView un]
+    ++ [c.kfold "made" ["カタログを作った環境"] fun _ => [dl [kv "Lean の版" (textOr (J.s pj "lean") "記録されていない")]]])) "over"
 
 /-! ## The list of requirements -/
 

@@ -73,6 +73,8 @@ inductive Msg where
   | address (hash : String) (state : Json) (y : Nat)
   /-- Where the element held was and is, its height, and where the sheet of the panel begins if it lies over the page. -/
   | held (before top bottom : Int) (sheet : Option Int)
+  /-- Where the text being read was and is, after the navigation was folded or opened. -/
+  | moved (before top : Int)
 
 structure App where
   ui : Ui := {}
@@ -111,6 +113,8 @@ structure Answer where
   hold : Option Path := none
   /-- The shell measures the element held, before and after the change. -/
   measure : Bool := false
+  /-- The text around the reading position in this element is measured before and after the change. -/
+  reading : Option Path := none
 
 /-! ## Finding an element -/
 
@@ -310,6 +314,8 @@ def panelTitle : Path := [1, 3, 0, 1]
 def panelText : Path := [1, 3, 1]
 def mainPath : Path := [1, 2]
 def menuPath : Path := [0, 0]
+/-- The page of the address, beside its table of contents. -/
+def contentPath : Path := [1, 2, 1]
 
 def panelTold (n : Node) : Bool := match (n.at' panelText).map (·.kids) with
   | some (Node.wait _ :: _) => false
@@ -363,6 +369,9 @@ def nextChange (count : Nat) (now : Option Nat) (forward : Bool) : Nat :=
   | none => if forward then 0 else count - 1
   | some i => if forward then (i + 1) % count else (i + count - 1) % count
 
+/-- The headings of the page of the address: the entries of its table of contents. -/
+def App.headings (a : App) : List Heading := ((a.base.at' contentPath).map Viewer.headings).getD []
+
 def App.act (a : App) (f : From) : Act → App × List Cmd
   | .put keys o => ({ a with ui.opens := turn a.ui.opens (keys.map (·, o)) }, [])
   | .keep key o => let a := a.keep a.projectId [(key, o)]; (a, [a.keepCmd a.projectId])
@@ -383,6 +392,10 @@ def App.act (a : App) (f : From) : Act → App × List Cmd
     ({ a with ui.sticks := if (a.ui.sticks.lookup g).any (·.1 == p) then rest else (g, p, al) :: rest }, [])
   | .drawer => ({ a with ui.drawer := !a.ui.drawer }, [])
   | .shut => ({ a with ui.drawer := false }, [])
+  | .fold => ({ a with ui.folded := !a.ui.folded }, [.store false "flowtract.side.folded" (if a.ui.folded then "0" else "1")])
+  | .heading n => (a, match a.headings[n]? with
+      | some h => [.into (contentPath ++ h.1) false, .focus (contentPath ++ h.1)]
+      | none => [])
   | .sides s => ({ a with ui.split := s }, [])
   | .change k count fwd =>
     let i := nextChange count (a.ui.changes.lookup k) fwd
@@ -461,8 +474,9 @@ def App.choose (a : App) (p : Path) (prevent : Bool := false) : App × Answer :=
   let turned := c.acts.any fun | .put .. | .jump .. => true | _ => false
   let opening := !f.inPanel && c.acts.any fun | .term _ => true | _ => false
   let (a, cmds) := a.acts f c.acts
-  a.answer .page (keep ++ cmds ++ if turned then [.later] else []) (prevent || c.prevent)
+  let r := a.answer .page (keep ++ cmds ++ if turned then [.later] else []) (prevent || c.prevent)
     (if opening then some f.path else none)
+  (r.1, { r.2 with reading := if c.acts.contains .fold then some contentPath else none })
 
 /-- What the pointer or the keyboard is on. -/
 def lookAt (hs : List Hit) : Option Look :=
@@ -544,7 +558,7 @@ def App.go (a : App) (hash : String) (state : Json) : App :=
   let ui := a.ui
   { a with
     hash
-    ui := { route, window := ui.window, side := ui.side, drawer := ui.drawer, keeps := ui.keeps, split := ui.split, opens := (back.map (·.2)).getD [] }
+    ui := { route, window := ui.window, side := ui.side, drawer := ui.drawer, folded := ui.folded, keeps := ui.keeps, split := ui.split, opens := (back.map (·.2)).getD [] }
     store := if id = "" then a.store else a.store.leave id
     aim := some (match back with | some (y, _) => .y y | none => aimOf route a.ys)
     reveal := match route with | .project _ (.overview (.goal g)) => some g | _ => none
@@ -566,7 +580,7 @@ def update (a : App) : Msg → App × Answer
   | .start parts hash state window kept =>
     let trees := keptTrees kept
     let a : App := { shown := a.shown, store.has := parts.foldl (fun m p => m.insert p ()) ∅, ys := trees.map fun t => (t.1, t.2.2)
-                     ui := { window, side := keptWidth ((kept.lookup "flowtract.side.width").getD ""), keeps := trees.map fun t => (t.1, t.2.1) } }
+                     ui := { window, side := keptWidth ((kept.lookup "flowtract.side.width").getD ""), folded := kept.lookup "flowtract.side.folded" == some "1", keeps := trees.map fun t => (t.1, t.2.1) } }
     (a.go hash state).answer .page
   | .part path bytes =>
     let s := a.store
@@ -614,12 +628,13 @@ def update (a : App) : Msg → App × Answer
     -- the column at the side narrows the text, the sheet at the bottom covers it
     | none => a.answer .nothing (if dy.natAbs > 1 then [.shift dy] else [])
     | some s => a.answer .nothing (if bottom > s - 12 || top < 56 then [.shift (top - max 64 ((s - (bottom - top)) / 3))] else [])
+  | .moved before top => a.answer .nothing (if top = before then [] else [.shift (top - before)])
 
 /-! ## What the browser shows beside the page -/
 
 /-- The classes of the body, the width of the navigation and the title of the window. -/
 def App.frame (a : App) : String × Nat × String :=
-  (" ".intercalate ((if a.ui.drawer then ["drawer"] else []) ++ if a.ui.panel.isEmpty then [] else ["with-panel"]), a.ui.side,
+  (" ".intercalate ((if a.ui.drawer then ["drawer"] else []) ++ (if a.ui.folded then ["noside"] else []) ++ if a.ui.panel.isEmpty then [] else ["with-panel"]), a.ui.side,
     match a.store.projects[a.projectId]? with
     | some P => projectName P ++ " — Flowtract"
     | none => "Flowtract")
