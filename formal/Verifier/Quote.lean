@@ -49,7 +49,11 @@ deriving instance ToExpr for Datum
 deriving instance ToExpr for DatePart
 deriving instance ToExpr for NormalForm
 deriving instance ToExpr for TextFn
+deriving instance ToExpr for Weekday
+deriving instance ToExpr for TimePart
 deriving instance ToExpr for TimeFn
+deriving instance ToExpr for IntervalFn
+deriving instance ToExpr for RangeFn
 deriving instance ToExpr for NumberFn
 deriving instance ToExpr for ArrFn
 deriving instance ToExpr for CastFn
@@ -60,6 +64,7 @@ deriving instance ToExpr for NumberFact
 deriving instance ToExpr for ArrFact
 deriving instance ToExpr for CastFact
 deriving instance ToExpr for JsonFact
+deriving instance ToExpr for TimeFact
 deriving instance ToExpr for OtherFact
 deriving instance ToExpr for BuiltinFn
 deriving instance ToExpr for Fn

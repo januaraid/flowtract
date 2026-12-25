@@ -1,5 +1,7 @@
 import Flowtract.GoogleSql.Core.Lib.Text
 import Flowtract.GoogleSql.Core.Lib.Time
+import Flowtract.GoogleSql.Core.Lib.Time.Interval
+import Flowtract.GoogleSql.Core.Lib.Time.Range
 import Flowtract.GoogleSql.Core.Lib.Number
 import Flowtract.GoogleSql.Core.Lib.Arr
 import Flowtract.GoogleSql.Core.Lib.Cast
@@ -19,6 +21,8 @@ inductive LibFn where
   | arr (f : ArrFn)
   | cast (f : CastFn)
   | other (f : OtherFn)
+  | interval (f : IntervalFn)
+  | range (f : RangeFn)
   deriving DecidableEq, Repr
 
 instance : Family LibFn where
@@ -29,6 +33,8 @@ instance : Family LibFn where
     | .arr f => Family.sig f
     | .cast f => Family.sig f
     | .other f => Family.sig f
+    | .interval f => Family.sig f
+    | .range f => Family.sig f
   forms
     | .text f => Family.forms f
     | .time f => Family.forms f
@@ -36,6 +42,8 @@ instance : Family LibFn where
     | .arr f => Family.forms f
     | .cast f => Family.forms f
     | .other f => Family.forms f
+    | .interval f => Family.forms f
+    | .range f => Family.forms f
   app
     | .text f => Family.app f
     | .time f => Family.app f
@@ -43,6 +51,8 @@ instance : Family LibFn where
     | .arr f => Family.app f
     | .cast f => Family.app f
     | .other f => Family.app f
+    | .interval f => Family.app f
+    | .range f => Family.app f
   total
     | .text f => Family.total f
     | .time f => Family.total f
@@ -50,6 +60,8 @@ instance : Family LibFn where
     | .arr f => Family.total f
     | .cast f => Family.total f
     | .other f => Family.total f
+    | .interval f => Family.total f
+    | .range f => Family.total f
   measures
     | .text f => Family.measures f
     | .time f => Family.measures f
@@ -57,6 +69,8 @@ instance : Family LibFn where
     | .arr f => Family.measures f
     | .cast f => Family.measures f
     | .other f => Family.measures f
+    | .interval f => Family.measures f
+    | .range f => Family.measures f
   static
     | .text f => Family.static f
     | .time f => Family.static f
@@ -64,6 +78,8 @@ instance : Family LibFn where
     | .arr f => Family.static f
     | .cast f => Family.static f
     | .other f => Family.static f
+    | .interval f => Family.static f
+    | .range f => Family.static f
   text
     | .text f => Family.text f
     | .time f => Family.text f
@@ -71,6 +87,8 @@ instance : Family LibFn where
     | .arr f => Family.text f
     | .cast f => Family.text f
     | .other f => Family.text f
+    | .interval f => Family.text f
+    | .range f => Family.text f
   code
     | .text f => 0 :: Family.code f
     | .time f => 1 :: Family.code f
@@ -78,6 +96,8 @@ instance : Family LibFn where
     | .arr f => 3 :: Family.code f
     | .cast f => 4 :: Family.code f
     | .other f => 5 :: Family.code f
+    | .interval f => 6 :: Family.code f
+    | .range f => 7 :: Family.code f
   ctor
     | .text f => .mk "text" [Family.ctor f]
     | .time f => .mk "time" [Family.ctor f]
@@ -85,6 +105,8 @@ instance : Family LibFn where
     | .arr f => .mk "arr" [Family.ctor f]
     | .cast f => .mk "cast" [Family.ctor f]
     | .other f => .mk "other" [Family.ctor f]
+    | .interval f => .mk "interval" [Family.ctor f]
+    | .range f => .mk "range" [Family.ctor f]
   forms_all {f _ _ hn} := by cases f <;> exact Family.forms_all (_few := hn)
   code_inj {f g} h := by
     cases f <;> cases g <;> simp only [List.cons.injEq, true_and, reduceCtorEq, false_and, Nat.reduceEqDiff] at h

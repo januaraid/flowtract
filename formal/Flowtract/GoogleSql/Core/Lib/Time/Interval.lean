@@ -1,0 +1,295 @@
+import Flowtract.GoogleSql.Core.Lib.Time
+
+/-!
+# Flowtract.GoogleSql.Core.Lib.Time.Interval — INTERVAL: how it is made, its arithmetic, and buckets of time
+
+Sources: the pages "Interval functions", "Operators" (datetime subtraction, interval arithmetic) and "Time series functions"
+(`DATE_BUCKET` and the two beside it) of the documentation; `interval_value.cc` and `date_time_util.cc` of GoogleSQL for the order in which the
+parts are added, for the division, and for the last day of a month in a bucket of months. An INTERVAL has three parts that are never mixed: months, days, microseconds.
+-/
+
+namespace Flowtract.GoogleSql.Core
+
+/-- 意味: INTERVAL の関数と演算。`plus`、`minus`、`times`、`over`、`negate` は `+`、`-`、`*`、`/`、符号の `-` のうち、日付、時刻、INTERVAL についてのもの。
+`ofPart p` は `INTERVAL n p`、`make` は MAKE_INTERVAL、`justify…` は JUSTIFY_…、`bucket` は DATE_BUCKET、DATETIME_BUCKET、TIMESTAMP_BUCKET。 -/
+inductive IntervalFn where
+  | ofPart (p : TimePart) | make
+  | plus | minus | times | over | negate
+  | justifyHours | justifyDays | justify
+  | bucket
+  deriving DecidableEq, Repr
+
+/-- 意味: INTERVAL を作れる単位。 -/
+def TimePart.makesInterval : TimePart → Bool
+  | .year | .quarter | .month | .week .sunday | .day => true
+  | p => p.isTime
+
+/-- The parts of a day and more that two numbers of different signs share: the first gives one to the second.
+
+意味: 大きい単位の数 `a` と小さい単位の数 `b` の符号をそろえる。`k` は、大きい単位 1 つに当たる小さい単位の数。 -/
+def sameSign (k a b : Int) (after : Int := 0) : Int × Int :=
+  if 0 < a ∧ (b < 0 ∨ b = 0 ∧ after < 0) then (a - 1, b + k)
+  else if a < 0 ∧ (0 < b ∨ b = 0 ∧ 0 < after) then (a + 1, b - k)
+  else (a, b)
+
+/-- Months first, then days, then microseconds; each step has to stay in the range.
+
+意味: 日付と時刻 `t` に INTERVAL（`m` か月、`d` 日、`u` マイクロ秒）を足した値。 -/
+def addInterval (t m d u : Int) : Except Fault Int :=
+  let t1 := shiftMicros .month t m
+  let t2 := t1 + d * dayMicros
+  if t1 < timestampMin ∨ timestampMax < t1 ∨ t2 < timestampMin ∨ timestampMax < t2 then .error .range else .ok (t2 + u)
+
+/-- 意味: TIMESTAMP に INTERVAL を足した値。1 日は 24 時間。月のある INTERVAL は足せない。 -/
+def addDuration (t m d u : Int) : Except Fault Int :=
+  if m ≠ 0 then .error .argument else addInterval t 0 d u
+
+/-- The start of the bucket of the width `w` in which `x` lies; the buckets are counted from `o`. -/
+def bucketStart (x o w : Int) : Int := x - (x - o) % w
+
+/-- 意味: 月の最後の日であること。 -/
+def isLastDay (d : Int) : Bool := d + 1 == monthStart (monthNo d + 1)
+
+/-- The same for a width of `w` months. The day of the origin is kept, or the last day of a shorter month; the last day of a month
+counts as the day of the origin where this is a last day too. -/
+def monthBucket (x o w : Int) : Int :=
+  let dx := x / dayMicros
+  let d := o / dayMicros
+  let day := (civil d).2.2
+  let rem := (monthNo dx - monthNo d).tmod w
+  let within := (if isLastDay d && isLastDay dx then day else (civil dx).2.2) * dayMicros + x % dayMicros
+  let n := monthNo dx - rem - (if rem < 0 ∨ rem = 0 ∧ within < day * dayMicros + o % dayMicros then w else 0)
+  min (monthStart n + day - 1) (monthStart (n + 1) - 1) * dayMicros + o % dayMicros
+
+/-- 意味: DATETIME の値 `x` を含む区間の始まり。区間は、`o` から両側に、幅（`m` か月、`d` 日、`u` マイクロ秒のどれか 1 つ）ごとに続く。 -/
+def civilBucket (x o m d u : Int) : Except Fault Int :=
+  if m < 0 ∨ d < 0 ∨ u < 0 then .error .argument
+  else if 0 < m ∧ d = 0 ∧ u = 0 then .ok (monthBucket x o m)
+  else if m = 0 ∧ 0 < d ∧ u = 0 then .ok (bucketStart x o (d * dayMicros))
+  else if m = 0 ∧ d = 0 ∧ 0 < u then .ok (bucketStart x o u)
+  else .error .argument
+
+/-- 1950-01-01, the origin of the buckets where none is named. -/
+def bucketOrigin : Int := -7305
+
+namespace IntervalFn
+
+def pairs (ts : List SqlType) (u : SqlType → SqlType) : List (List SqlType × SqlType) := ts.map fun t => ([t, t], u t)
+
+/-- 意味: 関数が取る引数の型と、結果の型のすべて。 -/
+def table : IntervalFn → List (List SqlType × SqlType)
+  | .ofPart p => if p.makesInterval then [([.int64], .interval)] else []
+  | .make => [([.int64, .int64, .int64, .int64, .int64, .int64], .interval)]
+  | .plus => [([.date, .int64], .date), ([.int64, .date], .date), ([.date, .interval], .datetime), ([.interval, .date], .datetime),
+      ([.datetime, .interval], .datetime), ([.interval, .datetime], .datetime), ([.timestamp, .interval], .timestamp),
+      ([.interval, .timestamp], .timestamp), ([.interval, .interval], .interval)]
+  | .minus => [([.date, .int64], .date), ([.date, .interval], .datetime), ([.datetime, .interval], .datetime),
+      ([.timestamp, .interval], .timestamp)] ++ pairs [.date, .datetime, .timestamp, .time, .interval] fun _ => .interval
+  | .times => [([.interval, .int64], .interval), ([.int64, .interval], .interval)]
+  | .over => [([.interval, .int64], .interval)]
+  | .negate | .justifyHours | .justifyDays | .justify => [([.interval], .interval)]
+  | .bucket => [([.date, .interval], .date), ([.date, .interval, .date], .date), ([.datetime, .interval], .datetime),
+      ([.datetime, .interval, .datetime], .datetime), ([.timestamp, .interval], .timestamp), ([.timestamp, .interval, .timestamp], .timestamp)]
+
+/-- 意味: 関数の計算。結果が型の範囲に収まるかどうかは、ここでは見ない。 -/
+def raw : IntervalFn → List Datum → Except Fault Datum
+  | .ofPart p, [.int n] => .ok (match p with
+    | .year => .interval (12 * n) 0 0
+    | .quarter => .interval (3 * n) 0 0
+    | .month => .interval n 0 0
+    | .week _ => .interval 0 (7 * n) 0
+    | .day => .interval 0 n 0
+    | p => .interval 0 0 (n * p.micros))
+  | .make, [.int y, .int m, .int d, .int h, .int mi, .int s] =>
+    if InInt64 (12 * y) then .ok (.interval (12 * y + m) d (clockMicros h mi s)) else .error .range
+  | .plus, [.date d, .int n] | .plus, [.int n, .date d] => .ok (.date (d + n))
+  | .plus, [.date t, .interval m d u] | .plus, [.interval m d u, .date t] => (addInterval (t * dayMicros) m d u).map .datetime
+  | .plus, [.datetime t, .interval m d u] | .plus, [.interval m d u, .datetime t] => (addInterval t m d u).map .datetime
+  | .plus, [.timestamp t, .interval m d u] | .plus, [.interval m d u, .timestamp t] => (addDuration t m d u).map .timestamp
+  | .plus, [.interval m d u, .interval m' d' u'] => .ok (.interval (m + m') (d + d') (u + u'))
+  | .minus, [.date d, .int n] => .ok (.date (d - n))
+  | .minus, [.date t, .interval m d u] => (addInterval (t * dayMicros) (-m) (-d) (-u)).map .datetime
+  | .minus, [.datetime t, .interval m d u] => (addInterval t (-m) (-d) (-u)).map .datetime
+  | .minus, [.timestamp t, .interval m d u] => (addDuration t (-m) (-d) (-u)).map .timestamp
+  | .minus, [.date a, .date b] => .ok (.interval 0 (a - b) 0)
+  | .minus, [.datetime a, .datetime b] => .ok (.interval 0 ((a - b).tdiv dayMicros) ((a - b).tmod dayMicros))
+  | .minus, [.timestamp a, .timestamp b] | .minus, [.time a, .time b] => .ok (.interval 0 0 (a - b))
+  | .minus, [.interval m d u, .interval m' d' u'] => .ok (.interval (m - m') (d - d') (u - u'))
+  | .times, [.interval m d u, .int n] | .times, [.int n, .interval m d u] => .ok (.interval (m * n) (d * n) (u * n))
+  | .over, [.interval m d u, .int n] =>
+    if n = 0 then .error .zero else
+      let days := d + 30 * m.tmod n
+      .ok (.interval (m.tdiv n) (days.tdiv n) ((u + days.tmod n * dayMicros).tdiv n))
+  | .negate, [.interval m d u] => .ok (.interval (-m) (-d) (-u))
+  | .justifyHours, [.interval m d u] =>
+    let r := sameSign dayMicros (d + u.tdiv dayMicros) (u.tmod dayMicros)
+    .ok (.interval m r.1 r.2)
+  | .justifyDays, [.interval m d u] =>
+    let r := sameSign 30 (m + d.tdiv 30) (d.tmod 30)
+    .ok (.interval r.1 r.2 u)
+  | .justify, [.interval m d u] =>
+    let d1 := d + u.tdiv dayMicros
+    let r := sameSign 30 (m + d1.tdiv 30) (d1.tmod 30) (u.tmod dayMicros)
+    let s := sameSign dayMicros r.2 (u.tmod dayMicros)
+    .ok (.interval r.1 s.1 s.2)
+  | .bucket, [.date x, .interval m d u] => dateBucket x bucketOrigin m d u
+  | .bucket, [.date x, .interval m d u, .date o] => dateBucket x o m d u
+  | .bucket, [.datetime x, .interval m d u] => (civilBucket x (bucketOrigin * dayMicros) m d u).map .datetime
+  | .bucket, [.datetime x, .interval m d u, .datetime o] => (civilBucket x o m d u).map .datetime
+  | .bucket, [.timestamp x, .interval m d u] => timestampBucket x (bucketOrigin * dayMicros) m d u
+  | .bucket, [.timestamp x, .interval m d u, .timestamp o] => timestampBucket x o m d u
+  | _, _ => .error .shape
+where
+  /-- A width in hours is none for a DATE. -/
+  dateBucket (x o m d u : Int) : Except Fault Datum :=
+    if u ≠ 0 then .error .argument else (civilBucket (x * dayMicros) (o * dayMicros) m d 0).map fun t => .date (t / dayMicros)
+  /-- A width in months is none for a TIMESTAMP. -/
+  timestampBucket (x o m d u : Int) : Except Fault Datum :=
+    if m ≠ 0 then .error .argument else (civilBucket x o 0 d u).map .timestamp
+
+/-- 意味: 引数の型が合えば失敗しない関数。 -/
+def total : IntervalFn → Bool
+  | .negate => true
+  | _ => false
+
+def name : IntervalFn → String
+  | .ofPart p => "INTERVAL " ++ p.text | .make => "MAKE_INTERVAL"
+  | .plus => "+" | .minus | .negate => "-" | .times => "*" | .over => "/"
+  | .justifyHours => "JUSTIFY_HOURS" | .justifyDays => "JUSTIFY_DAYS" | .justify => "JUSTIFY_INTERVAL" | .bucket => "DATE_BUCKET"
+
+def part? : IntervalFn → Option TimePart
+  | .ofPart p => some p
+  | _ => none
+
+def ctor (f : IntervalFn) : Ctor :=
+  .mk (match f with
+    | .ofPart _ => "ofPart" | .make => "make" | .plus => "plus" | .minus => "minus" | .times => "times" | .over => "over"
+    | .negate => "negate" | .justifyHours => "justifyHours" | .justifyDays => "justifyDays" | .justify => "justify" | .bucket => "bucket")
+    (f.part?.toList.map TimeFn.partCtor)
+
+def code (f : IntervalFn) : List Nat := f.ctorIdx :: f.part?.toList.map TimePart.num
+
+theorem code_inj {f g : IntervalFn} (h : code f = code g) : f = g := by
+  simp only [code, List.cons.injEq] at h
+  obtain ⟨h1, h2⟩ := h
+  cases f <;> cases g <;> first
+    | rfl
+    | (cases h1; done)
+    | (simp only [part?, Option.toList, List.map_cons, List.map_nil, List.cons.injEq, and_true] at h2; rw [TimePart.num_inj h2])
+
+theorem table_seen (f : IntervalFn) : (f.table.all fun x => x.1.all SqlType.seen) = true := by
+  cases f <;> first
+    | rfl
+    | (rename_i p; cases p <;> first | rfl | (rename_i w; cases w <;> rfl))
+
+/-- A calculation of a function that may fail has only to avoid the error of a wrong shape. -/
+theorem may_fail {u : SqlType} {r : Except Fault Datum} (h : r ≠ .error .shape) : Calculated false u r := by
+  cases r with
+  | ok d => exact nofun
+  | error e => exact ⟨rfl, fun h1 => h (h1 ▸ rfl)⟩
+
+theorem map_shape {r : Except Fault Int} {g : Int → Datum} (h : r ≠ .error .shape) : r.map g ≠ .error .shape := by
+  cases r with
+  | ok d => exact nofun
+  | error e => intro h1; exact h (by cases h1; rfl)
+
+theorem addInterval_shape {t m d u : Int} : addInterval t m d u ≠ .error .shape := by
+  unfold addInterval; dsimp only; split <;> exact nofun
+
+theorem addDuration_shape {t m d u : Int} : addDuration t m d u ≠ .error .shape := by
+  unfold addDuration; split
+  · exact nofun
+  · exact addInterval_shape
+
+theorem civilBucket_shape {x o m d u : Int} : civilBucket x o m d u ≠ .error .shape := by
+  unfold civilBucket; (repeat' split) <;> exact nofun
+
+theorem good {f : IntervalFn} {ts : List SqlType} {u : SqlType} {ds : List Datum} (hm : (ts, u) ∈ f.table)
+    (ht : Row.Typed (ds.map some) ts) : Calculated f.total u (f.raw ds) := by
+  cases f
+  case make =>
+    simp only [table, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm
+    obtain ⟨rfl, rfl⟩ := hm
+    obtain ⟨y, _, rfl, -, ht⟩ := TimeFn.int_head ht
+    obtain ⟨m, _, rfl, -, ht⟩ := TimeFn.int_head ht
+    obtain ⟨d, _, rfl, -, ht⟩ := TimeFn.int_head ht
+    obtain ⟨h, _, rfl, -, ht⟩ := TimeFn.int_head ht
+    obtain ⟨mi, _, rfl, -, ht⟩ := TimeFn.int_head ht
+    obtain ⟨s, l, rfl, -, ht⟩ := TimeFn.int_head ht
+    cases l with
+    | cons _ _ => exact ht.elim
+    | nil => refine may_fail ?_; simp only [raw]; split <;> exact nofun
+  all_goals
+    simp only [table, pairs, List.map_cons, List.map_nil] at hm
+    (repeat' split at hm)
+    all_goals
+      simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false, Prod.mk.injEq] at hm
+      try (exfalso; exact hm)
+      repeat' (refine Or.elim hm ?_ ?_ <;> clear hm <;> intro hm)
+    all_goals obtain ⟨rfl, rfl⟩ := hm
+  all_goals first
+    | (obtain ⟨x, rfl, hx⟩ := typed_some_one ht; cases x <;> simp only [Datum.HasType] at hx)
+    | (obtain ⟨x, y, rfl, hx, hy⟩ := typed_some_two ht
+       cases x <;> simp only [Datum.HasType] at hx <;> cases y <;> simp only [Datum.HasType] at hy)
+    | (obtain ⟨x, y, z, rfl, hx, hy, hz⟩ := typed_some_three ht
+       cases x <;> simp only [Datum.HasType] at hx <;> cases y <;> simp only [Datum.HasType] at hy <;> cases z <;>
+         simp only [Datum.HasType] at hz)
+  all_goals first
+    | (intro _; simp only [Datum.HasType] at *; omega)
+    | (refine may_fail ?_; simp only [raw, raw.dateBucket, raw.timestampBucket]; first
+        | exact map_shape addInterval_shape | exact map_shape addDuration_shape | exact map_shape civilBucket_shape
+        | (split <;> first | exact map_shape civilBucket_shape | (intro h; cases h; done))
+        | (intro h; cases h; done))
+
+end IntervalFn
+
+instance : Checked IntervalFn where
+  table := IntervalFn.table
+  raw := IntervalFn.raw
+  total := IntervalFn.total
+  text := IntervalFn.name
+  code := IntervalFn.code
+  ctor := IntervalFn.ctor
+  code_inj := IntervalFn.code_inj
+  seen h t ht := by
+    have := List.all_eq_true.1 (List.all_eq_true.1 (IntervalFn.table_seen _) _ h) t ht
+    exact this
+  good := IntervalFn.good
+
+instance : Family IntervalFn := Checked.family
+
+namespace IntervalFn
+
+def of (f : IntervalFn) (ds : List Datum) : Except Err Value := Family.app f (ds.map some)
+
+/-! ### Values of the documentation -/
+
+example : of .make [.int 1, .int 6, .int 15, .int 0, .int 0, .int 0] = .ok (some (.interval 18 15 0)) := rfl
+example : of (.ofPart .year) [.int 10000] = .ok (some (.interval 120000 0 0)) := rfl
+example : of (.ofPart .year) [.int 10001] = .error .overflow := rfl
+-- JUSTIFY_DAYS: 31 days, -65 days
+example : of .justifyDays [.interval 0 31 0] = .ok (some (.interval 1 1 0)) := rfl
+example : of .justifyDays [.interval 0 (-65) 0] = .ok (some (.interval (-2) (-5) 0)) := rfl
+-- JUSTIFY_HOURS: -12345 minutes are -8 days and -13:45
+example : of .justifyHours [.interval 0 0 (-740700000000)] = .ok (some (.interval 0 (-8) (-49500000000))) := rfl
+-- JUSTIFY_INTERVAL: 29 days and 49 hours are 1 month, 1 day and 1 hour
+example : of .justify [.interval 0 29 176400000000] = .ok (some (.interval 1 1 3600000000)) := rfl
+-- one month after 2021-01-31 is 2021-02-28
+example : of .plus [.date 18658, .interval 1 0 0] = .ok (some (.datetime (18686 * dayMicros))) := rfl
+example : of .plus [.timestamp 0, .interval 1 0 0] = .error .argument := rfl
+example : of .minus [.date 18765, .date 17991] = .ok (some (.interval 0 774 0)) := rfl
+example : of .over [.interval 0 1 0, .int 0] = .error .divByZero := rfl
+-- one month and 3 days, divided by 2
+example : of .over [.interval 1 3 0, .int 2] = .ok (some (.interval 0 16 43200000000)) := rfl
+-- DATE_BUCKET: 1949-12-29 and 1949-12-30 in buckets of 2 days, 12 hours for DATETIME, 7 days with an origin of its own
+example : of .bucket [.date (-7308), .interval 0 2 0] = .ok (some (.date (-7309))) := rfl
+example : of .bucket [.date (-7307), .interval 0 2 0] = .ok (some (.date (-7307))) := rfl
+example : of .bucket [.datetime (-7307 * dayMicros + 46800000000), .interval 0 0 43200000000] =
+    .ok (some (.datetime (-7307 * dayMicros + 43200000000))) := rfl
+example : of .bucket [.date 11314, .interval 0 7 0, .date 11315] = .ok (some (.date 11308)) := rfl
+-- months: 2024-02-29 lies in the bucket that begins there where the origin is 2024-01-31
+example : of .bucket [.date 19782, .interval 1 0 0, .date 19753] = .ok (some (.date 19782)) := rfl
+example : of .bucket [.date 0, .interval 1 1 0] = .error .argument := rfl
+
+end IntervalFn
+end Flowtract.GoogleSql.Core

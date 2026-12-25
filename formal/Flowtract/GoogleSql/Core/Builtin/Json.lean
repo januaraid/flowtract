@@ -374,7 +374,7 @@ def entry : JsonFact → Entry
   | .toInt => .sure (.table "INT64" [[.json]] .int64 .int64)
       fun | [some (.json s)] => strictly "number" some s | _ => none
   | .toFloat => .sure (.table "FLOAT64" [[.json], [.json, .string]] .float64 .float64) knownFloat
-  | .toText => .sure (.table "STRING" [[.json], [.date], [.datetime], [.timestamp], [.timestamp, .string]] .string .string) knownText
+  | .toText => .sure (.table "STRING" [[.json], [.date], [.datetime], [.timestamp]] .string .string) knownText
   | .laxBool => .sure { Entry.table "LAX_BOOL" [[.json]] .bool .bool with nonNull := false, total := true } (loosely fun
       | .bool b => give (some (.bool b))
       | .int i => give (some (.bool (decide (i ≠ 0))))

@@ -8,18 +8,18 @@ namespace Flowtract.GoogleSql.Tree
 def roundHalfAway : Int := 1
 def roundHalfEven : Int := 2
 
-/-- `CEILING` and `POWER` arrive as `ceil` and `pow`. `RAND` is not here: it gives another value at every call, and no function
+/-- The arithmetic operators also work on dates, times and INTERVAL (`timeOr`). `CEILING` and `POWER` arrive as `ceil` and `pow`. `RAND` is not here: it gives another value at every call, and no function
 of its arguments has this meaning.
 
 意味: 数の関数の表。解析器での関数名と、引数のうち日付や時刻の部分か丸め方の番号の組から、関数を決める。 -/
 def numberOps : List ((String × List Int) × Op) :=
-  [(("GoogleSQL:$add", []), .fn (.lib (.number .add))),
-   (("GoogleSQL:$subtract", []), .fn (.lib (.number .sub))),
-   (("GoogleSQL:$multiply", []), .fn (.lib (.number .mul))),
-   (("GoogleSQL:$divide", []), .fn (.lib (.number .divide))),
+  [(("GoogleSQL:$add", []), timeOr 2 .plus .add),
+   (("GoogleSQL:$subtract", []), timeOr 2 .minus .sub),
+   (("GoogleSQL:$multiply", []), timeOr 2 .times .mul),
+   (("GoogleSQL:$divide", []), timeOr 2 .over .divide),
    (("GoogleSQL:div", []), .fn (.lib (.number .div))),
    (("GoogleSQL:mod", []), .fn (.lib (.number .mod))),
-   (("GoogleSQL:$unary_minus", []), .fn (.lib (.number .neg))),
+   (("GoogleSQL:$unary_minus", []), timeOr 1 .negate .neg),
    (("GoogleSQL:abs", []), .fn (.lib (.number .abs))),
    (("GoogleSQL:safe_add", []), .safe (.lib (.number .add))),
    (("GoogleSQL:safe_subtract", []), .safe (.lib (.number .sub))),

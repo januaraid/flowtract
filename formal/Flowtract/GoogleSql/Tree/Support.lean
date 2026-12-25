@@ -25,7 +25,7 @@ def namedFn (name : String) (safe : Bool := false) : Fn := ⟨name, ⟨[], ⟨""
 意味が定まっていない呼び方では「なし」。 -/
 def callExpr (name : String) (parts : List Int) (safe : Bool) (t : SqlType) (es : List Core.Expr) : Option Core.Expr :=
   if name ∈ lazyNames then if safe ∨ parts ≠ [] then none else lazyExpr name es
-  else do (← (← opOf name parts).withSafe safe).expr t es
+  else (calledOp name parts safe (some t) es.length).bind (·.expr t es)
 
 /-- 意味: 窓関数の範囲の書き方のうち、変換が受け付けるもの。範囲を取らないもの、区画の全体、先頭の行から現在の行まで（ROWS）。 -/
 inductive Frame where
@@ -162,11 +162,17 @@ theorem lazyExpr_type (name : String) {es es' : List Core.Expr} (h : Proto.Align
                 simp only [SameType, Core.Expr.type?, Core.Expr.types?] at h1 he ⊢; rw [h1, he]) (.cons h2 (.cons h3 h4))
             · exact .none
 
+theorem aligned_length : ∀ {es es' : List Core.Expr}, Proto.Aligned (SameType os us os' us') es es' → es.length = es'.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ h => congrArg (· + 1) (aligned_length h)
+
 theorem opExpr_type (t : SqlType) (o : Op) {es es' : List Core.Expr} (h : Proto.Aligned (SameType os us os' us') es es') :
     SameForm os us os' us' (o.expr t es) (o.expr t es') := by
   cases o with
   | fn f => exact .some (by simp only [SameType, Core.Expr.type?, sameTypes h])
   | safe f => exact .some (by simp only [SameType, Core.Expr.type?, sameTypes h])
+  | byForm => exact .none
+  | atNow b f => cases b <;> exact .some (by simp only [SameType, Core.Expr.type?, Core.Expr.types?, sameTypes h])
   | inList =>
     rcases h with _ | @⟨x, x', _, _, h1, _ | ⟨h2, h3⟩⟩
     any_goals exact .none
@@ -206,11 +212,10 @@ theorem callExpr_type (name : String) (parts : List Int) (safe : Bool) (t : SqlT
   · split
     · exact .none
     · exact lazyExpr_type name h
-  · cases opOf name parts with
+  · rw [aligned_length h]
+    cases calledOp name parts safe (some t) es'.length with
     | none => exact .none
-    | some o => cases ho : o.withSafe safe with
-      | none => simp only [ho, bind, Option.bind]; exact .none
-      | some o' => simp only [ho, bind, Option.bind]; exact opExpr_type t o' h
+    | some o => exact opExpr_type t o h
 
 end
 
@@ -259,7 +264,7 @@ theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f 
         simp only [hb, hb', ↓reduceIte]
         cases lazyExpr f.name es <;> simp [orRefuse, refuse, eq_comm]
     · simp only [hl, ↓reduceIte, hD.resolve_left hl]
-      cases (opOf f.name (as.filterMap partOf)).bind fun x => (x.withSafe f.safe).bind fun y => y.expr s es <;>
+      cases (calledOp f.name (as.filterMap partOf) f.safe (some s) es.length).bind (·.expr s es) <;>
         simp [orRefuse, refuse, eq_comm]
   have same := (callExpr_type f.name (as.filterMap partOf) f.safe s (forall_sameType hes (firstCols_types ts))).type_eq
   simp only [Signature.Converted, typing, Option.bind_map, Function.comp_def]
@@ -420,7 +425,7 @@ def usesOf (name : String) : List Use :=
 
 /-- 意味: このシグネチャの呼び出しを、GoogleSQL の文に書けること。変換は、解析器が決して答えない呼び出し（項の無い `AND`、引数が 3 つの
 `IFNULL` など）にも意味を与えるので、それを表から除く。除くのは、数の合わない `AND`・`OR`・`IFNULL`・`CASE`、BOOL でない値の
-`LOGICAL_AND`・`LOGICAL_OR`、STRING でも BYTES でもない引数 1 つの `CONCAT`、引数が 2 つでない `||`、`SAFE.` を付けた演算子である。この条件は表の行を減らすだけで、増やすことは無い。
+`LOGICAL_AND`・`LOGICAL_OR`、STRING でも BYTES でもない引数 1 つの `CONCAT`、引数が 2 つでない `||`、単位と間隔の一方だけを書いた `GENERATE_DATE_ARRAY`、`SAFE.` を付けた演算子である。この条件は表の行を減らすだけで、増やすことは無い。
 解析器の動きとの一致は、有限個の文で確かめたもので、証明ではない。
 
 例: `IFNULL` を引数 2 つで使うシグネチャは書けるが、3 つでは書けない。 -/
@@ -430,16 +435,72 @@ def Signature.inSql (s : Signature) : Bool :=
    else if s.name = "GoogleSQL:logical_and" ∨ s.name = "GoogleSQL:logical_or" then s.args.all (· == .bool)
    else if s.name = "GoogleSQL:concat" then s.args.length ≠ 1 ∨ s.args = [.string] ∨ s.args = [.bytes]
    else if s.name = "GoogleSQL:$concat_op" then s.args.length = 2
+   -- the interval is written with its unit
+   else if s.name = "GoogleSQL:generate_date_array" then s.args.length = if s.use = .row [] false ∨ s.use = .row [] true then 2 else 3
    else true) &&
   match s.use with
   | .row _ true => !"GoogleSQL:$".toList.isPrefixOf s.name.toList
   | _ => true
 
 /-- 意味: 関数の仲間のファイルが挙げる、引数の型の並び。それの無い関数では「なし」。 -/
-def Op.forms? : Op → Option (List (List SqlType))
-  | .fn (.lib f) | .safe (.lib f) => some (Core.Family.forms f)
-  | .fn (.builtin f) | .safe (.builtin f) => some f.entry.forms
+def fnForms? : Core.Fn → Option (List (List SqlType))
+  | .lib f => some (Core.Family.forms f)
+  | .builtin f => some f.entry.forms
+  | .currentDate => some [[]]
   | _ => none
+
+/-- 意味: 名前の表す関数の 1 つに書く、引数の型の並び。今の時刻を受け取る関数では、それを除いた並び。 -/
+def CallForm.forms? (x : CallForm) : Option (List (List SqlType)) :=
+  if x.now then if x.count ≤ 3 then (fnForms? x.fn).map fun l => l.filterMap fun
+      | .timestamp :: ts => some ts
+      | _ => none
+    else none
+  else fnForms? x.fn
+
+/-- 意味: 関数の意味から見た、引数の型の並び。`byForm` では、どれかの形のもののすべて。挙げていなければ「なし」。 -/
+def Op.forms? : Op → Option (List (List SqlType))
+  | .fn f | .safe f => fnForms? f
+  | .byForm _ l => (l.mapM CallForm.forms?).map fun ls => ls.flatten.eraseDups
+  | _ => none
+
+theorem fnForms_all {f : Core.Fn} {l : List (List SqlType)} {ts : List SqlType} {u : SqlType} (hl : fnForms? f = some l) (hn : ts.length ≤ 4)
+    (hs : f.sig ts = some u) (ht : ∀ t ∈ ts, t ∈ Core.listedTypes) : ts ∈ l := by
+  unfold fnForms? at hl
+  split at hl <;> cases hl
+  · exact Core.Family.forms_all (_few := hn) hs ht
+  · exact (Core.BuiltinFn.ok _).forms (_few := hn) hs ht
+  all_goals
+    unfold Core.Fn.sig at hs
+    split at hs <;> first | contradiction | (cases hs; done) | simp
+
+theorem mapM_mem {α β : Type} {f : α → Option β} : ∀ {l : List α} {m : List β}, l.mapM f = some m → ∀ {x : α}, x ∈ l → ∃ y, f x = some y ∧ y ∈ m
+  | a :: l, m, h, x, hx => by
+    simp only [List.mapM_cons, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨y, h1, ys, h2, rfl⟩ := h
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨y, h1, .head _⟩
+    · obtain ⟨z, h3, h4⟩ := mapM_mem h2 hx
+      exact ⟨z, h3, .tail _ h4⟩
+
+theorem formForms_all {x : CallForm} {l : List (List SqlType)} {b : Bool} {ts : List SqlType} {u r : SqlType} (hl : x.forms? = some l) (hn : ts.length ≤ 4) (hx : x.count = ts.length)
+    (hs : ((x.op b).expr r (firstCols ts.length)).bind (·.type? [] ts) = some u) (ht : ∀ t ∈ ts, t ∈ Core.listedTypes) : ts ∈ l := by
+  have hT := firstCols_types ts
+  unfold CallForm.forms? at hl
+  unfold CallForm.op at hs
+  split at hl
+  · rename_i h
+    simp only [h, ↓reduceIte] at hs
+    split at hl
+    case isFalse => cases hl
+    rename_i h3
+    obtain ⟨l', h1, rfl⟩ := Option.map_eq_some_iff.1 hl
+    refine List.mem_filterMap.2 ⟨.timestamp :: ts, fnForms_all h1 (by simp only [List.length_cons]; omega) (u := u) ?_ ?_, rfl⟩
+    · cases b <;> simpa only [Op.expr, Option.bind_some, Core.Expr.type?, Core.Expr.types?, hT, Core.Fn.sig] using hs
+    · exact fun t h => (List.mem_cons.1 h).elim (fun e => e ▸ by decide) (ht t)
+  · rename_i h
+    simp only [h] at hs
+    refine fnForms_all hl hn (u := u) ?_ ht
+    cases b <;> simpa only [Bool.false_eq_true, ↓reduceIte, Op.expr, Option.bind_some, Core.Expr.type?, hT] using hs
 
 /-- 意味: この使い方の関数について、仲間のファイルが挙げる引数の型の並び。それの無い関数では「なし」。 -/
 def formsOf (name : String) : Use → Option (List (List SqlType))
@@ -484,16 +545,26 @@ theorem mem_candidates {s : Signature} (hc : s.Converted) (hn : s.args.length �
       · cases hl
       · rename_i hz
         obtain ⟨op, hop, hf⟩ := Option.bind_eq_some_iff.1 hl
-        obtain ⟨op0, ho, hw⟩ := Option.bind_eq_some_iff.1 hop
-        simp only [Signature.Converted, typing, callExpr, hz, ↓reduceIte, ho, hw, bind, Option.bind_some] at hc
+        simp only [Signature.Converted, typing, callExpr, hz, ↓reduceIte, calledOp, hop, Option.bind_some, firstCols, List.length_map,
+          List.length_range, Option.bind_map, Function.comp_def] at hc
         have hT := firstCols_types args
+        unfold firstCols at hT
         unfold Op.forms? at hf
-        split at hf <;> cases hf <;>
-          simp only [Op.expr, Option.map_some, Option.bind_some, Core.Expr.type?, hT, Core.Fn.sig] at hc
-        · exact Core.Family.forms_all (_few := hn) hc ht
-        · exact Core.Family.forms_all (_few := hn) hc ht
-        · exact (Core.BuiltinFn.ok _).forms (_few := hn) hc ht
-        · exact (Core.BuiltinFn.ok _).forms (_few := hn) hc ht
+        split at hf
+        · refine fnForms_all hf hn (u := res) ?_ ht
+          simpa only [Op.at, Op.expr, Option.bind_some, Core.Expr.type?, hT] using hc
+        · refine fnForms_all hf hn (u := res) ?_ ht
+          simpa only [Op.at, Op.expr, Option.bind_some, Core.Expr.type?, hT] using hc
+        · rename_i b fs
+          obtain ⟨ls, h1, rfl⟩ := Option.map_eq_some_iff.1 hf
+          simp only [Op.at] at hc
+          cases hx : fs.find? fun x => (x.type.isNone || x.type == some res) && x.count == args.length with
+          | none => rw [hx] at hc; cases hc
+          | some x =>
+            rw [hx] at hc
+            obtain ⟨m, h2, h3⟩ := mapM_mem h1 (List.mem_of_find?_eq_some hx)
+            exact List.mem_eraseDups.2 <| List.mem_flatten.2 ⟨m, h3, formForms_all h2 hn (eq_of_beq (Bool.and_eq_true _ _ ▸ List.find?_some hx).2) hc ht⟩
+        · cases hf
     | _ => cases hl
 
 /-- 意味: 1 つの関数について、変換が受け付けるシグネチャのうち、引数が 4 つまでで、引数の型が `rangeOf` の
@@ -524,8 +595,8 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
         simp only [not_or, Bool.not_eq_true, ne_eq, Decidable.not_not] at hp
         simp [hl, hp]
     · rename_i hl
-      simp only [bind, Option.bind_eq_some_iff] at h
-      obtain ⟨op, hop, -⟩ := h
+      simp only [calledOp, Option.bind_eq_some_iff] at h
+      obtain ⟨_, ⟨_, ⟨op, hop, -⟩, -⟩, -⟩ := h
       simp only [hl, ↓reduceIte, List.mem_flatMap]
       exact ⟨parts, mem_partsOf.2 (by rw [hop]; rfl), by cases safe <;> simp⟩
   | aggregate d =>
@@ -603,11 +674,13 @@ def formWord (name : String) : String :=
 def supportTable (_ : Unit) : List SupportedFunction :=
   (lazyNames ++ tableNames).map fun n => ⟨n, formWord n, signaturesOf n⟩
 
-/-- 意味: 名前 `name` の関数の、番号で書かれた部分の、SQL での書き方。NORMALIZE では正規化の形、ROUND では丸め方、ほかでは日付の部分。 -/
+/-- 意味: 名前 `name` の関数の、番号で書かれた部分の、SQL での書き方。NORMALIZE では正規化の形、ROUND では丸め方、ほかでは日付や時刻の部分。 -/
 def partWord (name : String) (p : Int) : String :=
   if name = "GoogleSQL:normalize" ∨ name = "GoogleSQL:normalize_and_casefold" then ([(0, "NFC"), (1, "NFKC"), (2, "NFD"), (3, "NFKD")].lookup p).getD (toString p)
   else if name = "GoogleSQL:round" then (if p = roundHalfEven then "ROUND_HALF_EVEN" else if p = roundHalfAway then "ROUND_HALF_AWAY_FROM_ZERO" else toString p)
-  else if p = dayPart then "DAY" else if p = monthPart then "MONTH" else if p = yearPart then "YEAR" else toString p
+  else match Core.TimePart.all.find? fun q => (q.num : Int) == p with
+    | some q => q.text
+    | none => toString p
 
 /-- The signature as people read it: `(INT64, INT64) -> INT64`, `SAFE. (INT64) -> INT64`, `DISTINCT (STRING) -> INT64`. -/
 def Signature.text (s : Signature) : String :=
@@ -622,17 +695,19 @@ def Signature.text (s : Signature) : String :=
 
 /-- The bounds of the table, said with it. -/
 def supportTableText : String :=
-  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ " and arrays of these; of the operators and functions that take many combinations (comparisons, IN, CONCAT, the conditional expressions and the older ones of the table) the calls with three or four arguments are listed only for " ++ ", ".intercalate (basicTypes.map SqlType.text) ++ "; AND, OR, COALESCE, CASE, IN, CONCAT, LIKE ANY, LIKE ALL and FORMAT take more in the same pattern. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. For such a call flowtract translate decides."
+  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ " and arrays of these; of the operators and functions that take many combinations (comparisons, IN, CONCAT, the conditional expressions and the older ones of the table) the calls with three or four arguments are listed only for " ++ ", ".intercalate (basicTypes.map SqlType.text) ++ "; AND, OR, COALESCE, CASE, IN, CONCAT, LIKE ANY, LIKE ALL and FORMAT take more in the same pattern, and MAKE_INTERVAL and DATETIME take six INT64. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. For such a call flowtract translate decides."
 
 /-- The same, for people (the reference of the catalog). -/
 def supportTableTextJa : String :=
-  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " か、その配列の呼び出しである。ただし、比較、IN、CONCAT、条件式など、組み合わせの多いものについては、引数が 3 つか 4 つの呼び出しを、型が " ++ "、".intercalate (basicTypes.map SqlType.text) ++ " の場合だけ載せる。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT、LIKE ANY、LIKE ALL、FORMAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
+  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " か、その配列の呼び出しである。ただし、比較、IN、CONCAT、条件式など、組み合わせの多いものについては、引数が 3 つか 4 つの呼び出しを、型が " ++ "、".intercalate (basicTypes.map SqlType.text) ++ " の場合だけ載せる。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT、LIKE ANY、LIKE ALL、FORMAT、INT64 を 6 つ取る MAKE_INTERVAL と DATETIME は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
 
 -- What the two texts say of calls beyond the table.
 #guard ([⟨"GoogleSQL:$is_null", .row [] false, [.struct [("a", .int64)]], .bool⟩,
     ⟨"GoogleSQL:count", .aggregate false, [.struct [("a", .int64)]], .int64⟩,
     ⟨"GoogleSQL:if", .row [] false, [.bool, .struct [("a", .int64)], .struct [("a", .int64)]], .struct [("a", .int64)]⟩,
-    ⟨"GoogleSQL:if", .row [] false, [.bool, .array .int64, .array .int64], .array .int64⟩] : List Signature).all
+    ⟨"GoogleSQL:if", .row [] false, [.bool, .array .int64, .array .int64], .array .int64⟩,
+    ⟨"GoogleSQL:make_interval", .row [] false, List.replicate 6 .int64, .interval⟩,
+    ⟨"GoogleSQL:datetime", .row [] false, List.replicate 6 .int64, .datetime⟩] : List Signature).all
   fun s => decide s.Converted && !((supportTable ()).any (·.signatures.contains s))
 
 /-- 意味: 関数の使い方を、人が読む言葉で書いたもの。ふつうの行ごとの呼び出しは空。 -/
