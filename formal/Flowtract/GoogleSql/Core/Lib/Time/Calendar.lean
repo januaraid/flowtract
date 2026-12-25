@@ -245,7 +245,7 @@ theorem civil_spec (d : Int) : ∃ era yoe mp : Int, (0 ≤ yoe ∧ yoe ≤ 399)
   refine ⟨?_, trivial, by omega⟩
   split <;> split <;> omega
 
-/-- 題名: 日を年、月、日に分けて戻すと、元の日になる -/
+/-- 題名: 日付を年、月、日に分けて組み立て直すと、元の日付になる -/
 theorem daysFromCivil_civil (d : Int) : daysFromCivil (civil d).1 (civil d).2.1 (civil d).2.2 = d := by
   obtain ⟨era, yoe, mp, h1, h2, hy, hm, hd⟩ := civil_spec d
   rw [hy, hm]
