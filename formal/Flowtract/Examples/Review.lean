@@ -14,9 +14,8 @@ full, so that the content of the viewer can be read here.
   conclusion with a conjunction and an equality; the complete form; the documentation comment
   as written, and none where none is written.
 * `references_shown` — the names the statement refers to, each with the declaration it leads to.
-* `dependencies_shown`, `dependencies_unavailable` — what the statement depends on, followed to
-  the end; when a definition below it was not extracted, the dependencies are undetermined, not
-  none, and the missing name is reported.
+* `dependencies_unavailable` — when a definition below the statement was not extracted, its dependencies are
+  undetermined, not none, and the missing name is reported.
 * `removed_shown` — compared with an earlier set that had one requirement more: the one that
   is gone is listed as removed, and the one whose condition was added as changed.
 
@@ -114,15 +113,15 @@ theorem page_shown :
 /-! ## The statement -/
 
 /-- What is shown of the statement and of the definition it uses. -/
-def stmtView : DeclView := declView now.find [] now (own stmtEntry)
-def firstColView : DeclView := declView now.find [] now (own firstColEntry)
+def stmtView : DeclView := declView now.find (some []) [] [] (own stmtEntry)
+def firstColView : DeclView := declView now.find (some []) [] [] (own firstColEntry)
 
 /-- 題名: 例: 文の論理構造として、全称の変数、前提、存在、連言、等式が読み取られ、他の定義の適用は適用のまま残る
 
 The structure of the statement: quantifiers, the premise, existence, conjunction and
 equality are recognized; applications of other definitions stay applications. -/
 theorem structure_shown :
-    stmtView.body = some
+    stmtEntry.value.map ofTm = some
       (.all "db" .default false (.ref "Database" []) (.all "t" .default false (.ref "Table" [])
         (.imp "h" .default (.app (.ref "Admissible" []) (.var 1 "db"))
           (.ex [] "rows" .default (.ref "Rows" [])
@@ -158,26 +157,6 @@ theorem references_shown :
   decide
 
 /-! ## Dependencies -/
-
-/-- 題名: 例: 文の依存先は最後までたどって示される
-
-What the statement depends on, followed to the end. -/
-theorem dependencies_shown :
-    ((display 100 now none).catalog.general.flatMap (·.statements)).map (fun s =>
-        (s.available, s.closure.map fun r => r.map (·.1))) =
-      [(true, some ("ordersPreserved" :: (outsideNames ++ ["firstCol"])))] := by
-  rw [display_pages]
-  have h : statementView 100 (projectOf now) = fun d =>
-      ⟨d, ((now.byDigest d).map (·.entry)).isSome,
-        Reach.reach (fun d => (now.byDigest d).bind (depsOf now.find)) 100 [d] []⟩ := by
-    funext d
-    have hd : (projectOf now).deps = fun d => (now.byDigest d).bind (depsOf now.find) :=
-      funext (projectOf_deps now)
-    unfold statementView
-    rw [hd]
-    simp [projectOf, tableOf_get, Extraction.byDigest]
-  simp only [h]
-  decide
 
 /-- The set without the definition the statement uses. -/
 def incomplete : Extraction := { now with decls := now.decls.filter (·.entry.name != "firstCol") }

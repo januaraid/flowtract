@@ -312,18 +312,21 @@ def requirements : List Entry := [
           summary := "要件が漏れれば、人は、その要件が書かれていないと思ってしまう。一覧に無い要件は、プロジェクトの要件の索引にも無い。"
           scene := some { who := "要件の責任者", situation := "求めている業務条件が、要件に書かれているかを調べている", wants := "一覧に無ければ書かれていないと判断して、要件の追加を頼む" }
         }, statements := [``Flowtract.Catalog.display_pages] },
-      { title := "文が参照する名前はすべて挙げられ、その行き先は、その名前の宣言である。依存先は、どの深さのものも挙げられる",
+      { title := "文が参照する名前はすべて挙げられ、その行き先は、その名前の宣言である。依存先は、どの深さのものも、順にたどって読める",
         description := {
-          summary := "文の中で使われている名前は、行き先が分かってもいなくても、すべて載る。行き先が無いと示すのは、その名前の宣言が抽出されていないときだけである。要件の文には、直接または間接の依存先がすべて添えられ、たどり切れなければ、一覧の代わりに、取得できないと示す。"
+          summary := "文の中で使われている名前は、行き先が分かってもいなくても、すべて載る。行き先が無いと示すのは、その名前の宣言が抽出されていないときだけである。要件の文から直接または間接に参照される宣言は、Lean が作ったものも含めて、すべて、内容まで示されるか、内容まで示された定義から読み取れるものとしてその定義とともに示され、1 段ずつ開いて読める。名前だけを示す宣言の先で参照されているものは、参照元の宣言にも挙げる。参照先を読み取れなかった宣言には、そのことを示す。"
+          limits := "参照をたどるのは、プロジェクトの宣言と、そこから直接参照されるパッケージの宣言までである。パッケージの宣言がさらに参照しているもの（Flowtract が加える正常実行の命題の中で使われている定義など）は、カタログに無いことがあり、無いものは、参照の一覧でそのことを示す。"
           scene := some { who := "要件のレビュー担当者", situation := "命題の中に、意味の分からない定義の名前がある", wants := "その名前の定義を開き、さらにその中の定義も順にたどって確かめる" }
-          technical := "行き先がただ 1 つに決まることは、抽出した宣言の名前が重ならないことを仮定する（Lean の 1 つの環境の中では、宣言の名前は重ならない）。" }, statements := [``Flowtract.Catalog.view_references, ``Flowtract.Catalog.statementView_closure, ``Flowtract.Catalog.display_complete] },
-      { title := "抽出した宣言は、すべて表示される",
+          technical := "行き先がただ 1 つに決まることは、抽出した宣言の名前が重ならないことを仮定する（Lean の 1 つの環境の中では、宣言の名前は重ならない）。" }, statements := [``Flowtract.Catalog.view_references, ``Flowtract.Catalog.view_through, ``Flowtract.Catalog.display_reached, ``Flowtract.Catalog.display_complete] },
+      { title := "抽出した宣言は、どれも、内容か、名前と場所が示され、黙って省かれない",
         description := {
-          summary := "どの宣言も、属するモジュールの中か、どのモジュールにも属さないものの中に表示される。"
+          summary := "何を示すかは、要件と、保証する内容を理解するのに必要かどうかで決める。要件の命題と前提、そこから直接または間接に参照される宣言は、だれが作ったかによらず、内容まで示す。例外は、内容まで示した別の定義を読めば分かることだけを述べる宣言（構造体のフィールドの取り出しなど）で、名前と、何を述べるものかと、読むべき定義を示す。どの要件からも参照されない宣言は、名前と場所を示し、人が書いたものなら説明と原文も示す。Lean が作った宣言の場所は、元の宣言の場所である。"
           scene := some {
             who := "形式仕様の専門家"
             situation := "要件の説明には出てこない補助の定義を、カタログの中で探している"
-            wants := "見つからないときに、表示から漏れただけではないかと疑わずに済ませる" } }, statements := [``Flowtract.Catalog.display_complete] },
+            wants := "見つからないときに、表示から漏れただけではないかと疑わずに済ませる" }
+          trust := "宣言が、別の定義を読めば分かることだけを述べるものかどうかは、抽出器が見分ける。構成子、場合分けの規則、フィールドの取り出し、等式は、宣言の種類と作りから、そのほかは、Lean がその種類の宣言に付ける名前から見分ける。自分の場所か説明を持つ宣言は、この例外にならない。"
+          limits := "要件から参照されるかどうかは、コンパイルされた形で決める。Lean が検査しない本体（partial で書いた関数など）の中でだけ使われている宣言は、参照されていないものとして扱う。" }, statements := [``Flowtract.Catalog.display_complete, ``Flowtract.Catalog.display_reached] },
       { title := "要件に挙げた命題は、条件を直接述べる命題か、補助定理かの、どちらか一方に表示される",
         description := {
           summary := "どの命題もどちらかに表示され、補助定理として表示されるものは、条件を直接述べる命題ではない。"
@@ -518,7 +521,7 @@ def requirements : List Entry := [
       scope := [.list [
         "カタログの表示モデル（何を、どの項目に載せるか）に限る。モデルから HTML への描画は、形式命題の対象でない。",
         "要件の索引、抽出した宣言、比較対象、保存された検証結果は、与えられたものとして扱う。",
-        "Lean の文が書かれたとおりに表示され、表示する構造が宣言の型と本体をちょうど表すことは、REQ-45 の条件 2 が述べる（C3-5 で、この要件の同じ意味の条件をそこに統合した）。"]]
+        "Lean の文が書かれたとおりに表示され、表示する構造と完全形が宣言の型と本体をちょうど表すことは、REQ-45 の条件 2 が述べる（C3-5 で、この要件の同じ意味の条件をそこに統合した）。"]]
       outOfScope := [.list [
         "表示される要件が、業務上妥当であること、足りていること。",
         "作者が書いた題名・目的・条件の文・ドキュメントコメントが、Lean の命題と同じ意味であること。",
@@ -530,7 +533,7 @@ def requirements : List Entry := [
         "コンパイルされた Lean コードの実行、表示モデルの直列化、HTML への描画。",
         "識別子（ダイジェスト）が内容を一意に表すこと。",
         "検証の結果についての条件では、カーネルの答えと、それを運ぶ処理。"]] },
-    theorems := [``Flowtract.Catalog.Extraction.find_spec, ``Flowtract.Examples.ReviewExample.page_shown, ``Flowtract.Examples.ReviewExample.references_shown, ``Flowtract.Catalog.declChangeKinds_nil, ``Flowtract.Catalog.conclusionChange_nil, ``Flowtract.Catalog.conclusionUnconfirmed_only_shifted, ``Flowtract.Table.agrees_iff, ``Flowtract.Table.applies_values, ``Flowtract.Table.agrees_self, ``Flowtract.Catalog.isChain_cons, ``Flowtract.Catalog.toTm_ofTm, ``Flowtract.Catalog.ofTm_injective, ``Flowtract.Catalog.close_telescope, ``Flowtract.Reach.reach_covers, ``Flowtract.Catalog.Tm.tokens_injective, ``Flowtract.Catalog.Tm.tokens_prefix, ``Flowtract.Catalog.toTm_mkApp, ``Flowtract.Catalog.declView_references, ``Flowtract.Catalog.projectOf_library, ``Flowtract.Catalog.projectOf_deps, ``Flowtract.Catalog.projectOf_general, ``Flowtract.Catalog.nameTable_get, ``Flowtract.Catalog.tableOf_get, ``Flowtract.Catalog.mem_users, ``Flowtract.Reach.reach_eq_impl, ``Flowtract.Examples.ReviewExample.structure_shown, ``Flowtract.Examples.ReviewExample.complete_shown, ``Flowtract.Examples.ReviewExample.doc_shown, ``Flowtract.Examples.ReviewExample.dependencies_shown, ``Flowtract.Examples.ReviewExample.dependencies_unavailable, ``Flowtract.verify_sound] },
+    theorems := [``Flowtract.Catalog.Extraction.find_spec, ``Flowtract.Examples.ReviewExample.page_shown, ``Flowtract.Examples.ReviewExample.references_shown, ``Flowtract.Catalog.declChangeKinds_nil, ``Flowtract.Catalog.conclusionChange_nil, ``Flowtract.Catalog.conclusionUnconfirmed_only_shifted, ``Flowtract.Table.agrees_iff, ``Flowtract.Table.applies_values, ``Flowtract.Table.agrees_self, ``Flowtract.Catalog.isChain_cons, ``Flowtract.Catalog.toTm_ofTm, ``Flowtract.Catalog.ofTm_injective, ``Flowtract.Catalog.close_telescope, ``Flowtract.Reach.reach_covers, ``Flowtract.Catalog.Tm.tokens_injective, ``Flowtract.Catalog.Tm.tokens_prefix, ``Flowtract.Catalog.toTm_mkApp, ``Flowtract.Catalog.declView_references, ``Flowtract.Catalog.projectOf_library, ``Flowtract.Catalog.projectOf_deps, ``Flowtract.Catalog.projectOf_general, ``Flowtract.Catalog.nameTable_get, ``Flowtract.Catalog.tableOf_get, ``Flowtract.Catalog.mem_users, ``Flowtract.Reach.reach_eq_impl, ``Flowtract.Examples.ReviewExample.structure_shown, ``Flowtract.Examples.ReviewExample.complete_shown, ``Flowtract.Examples.ReviewExample.doc_shown, ``Flowtract.Examples.ReviewExample.dependencies_unavailable, ``Flowtract.verify_sound] },
   { id := "REQ-04",
     title := "何を検証するか（仕様・実装・証明目標）を識別し、別の仕様や別の実装について作られた証拠を、検査せずに受け付けない",
     category := "証跡と来歴",
@@ -4066,19 +4069,21 @@ def requirements : List Entry := [
                                                             situation := "前提がいくつも重なり、「かつ」と「または」が入り組んでいる"
                                                             wants := "分けて示された形に、落とされた部分や、別の命題と見分けの付かない所が無いと信頼する" } },
         statements := [``Flowtract.Catalog.toTm_ofTm, ``Flowtract.Catalog.ofTm_injective] },
-      { title := "Lean の文は書かれたとおりに表示され、表示する構造は、宣言の型と本体をちょうど表す",
+      { title := "Lean の文は書かれたとおりに表示され、表示する構造と完全形は、宣言の型と本体をちょうど表す",
         description := {
-                                                               summary := "Lean に書かれた文は、手を加えずにそのまま示される。読みやすく分けて示す構造も、元の文の内容を欠かさず持っている。参照している定義をその場で開いたときに示す内容も、この表示である。"
+                                                               summary := "Lean に書かれた文は、手を加えずにそのまま示される。読みやすく分けて示す構造は型の内容を、完全形は型と本体の内容を、欠かさず持っている。参照している定義をその場で開いたときに示す内容も、この表示である。"
                                                                scene := some {
                                                                  who := "知らない言葉の定義を開いたレビュー担当者"
                                                                  situation := "「有効な注文」が、どの条件で決まっているのかを確かめたい"
                                                                  wants := "要約ではなく、その定義に書かれた内容のすべてを見て判断する" } },
         statements := [``Flowtract.Catalog.declView_faithful] },
-      { title := "読みやすい表示のほかに、省略の無い完全形があり、完全形は項を決める", description := { summary := "同じ完全形で表示される 2 つの宣言は、同じ型と同じ本体を持つ。"
-                                                                       scene := some {
-                                                                         who := "命題を細部まで確かめる形式仕様の専門家"
-                                                                         situation := "読みやすい表示では、型などの一部が省かれている"
-                                                                         wants := "同じに見える 2 つの定義が、省かれた部分で違っていないかを調べる" } },
+      { title := "内容まで示す宣言には、読みやすい表示のほかに、省略の無い完全形があり、完全形は項を決める",
+        description := {
+          summary := "同じ完全形で表示される 2 つの宣言は、同じ型と同じ本体を持つ。"
+          scene := some {
+            who := "命題を細部まで確かめる形式仕様の専門家"
+            situation := "読みやすい表示では、型などの一部が省かれている"
+            wants := "同じに見える 2 つの定義が、省かれた部分で違っていないかを調べる" } },
         statements := [``Flowtract.Catalog.declView_complete] },
       { title := "索引に挙げた要件は、どれもページを持ち、抽出できた文のそれぞれに表示がある", description := { summary := "抽出できなかった文は、欠けているものとして一覧に挙がる（REQ-03）。"
                                                                            scene := some {
@@ -4473,7 +4478,7 @@ def requirements : List Entry := [
             who := "形式仕様を書いた外部の AI"
             situation := "Lean は通ったが、人が読める状態になっているかが分からない"
             wants := "足りない題名と言葉を、場所つきの一覧で受け取って補う" }
-          scope := "検査が見つけるのは、要件と条件に挙がった宣言（Flowtract 自身では定理、利用者のプロジェクトでは命題の定義）の、題名・言葉・読み下しの不備である。プロジェクトが要求するパッケージで宣言された命題は、題名の有無だけを調べ、読み下しは無いものとして挙げる。Flowtract が加える正常実行の要件は、作者が直せないので対象にしない。挙げられた名前の宣言が見つからないときは、そのことを挙げる。"
+          scope := "検査が見つけるのは、要件と条件に挙がった宣言（Flowtract 自身では定理、利用者のプロジェクトでは命題の定義）の、題名・言葉・読み下しの不備である。プロジェクトが要求するパッケージで宣言された命題は、題名の有無だけを調べ、読み下しは無いものとして挙げる。Flowtract が加える正常実行の要件は、作者が直せないので対象にしない。挙げられた名前の宣言が見つからないときは、そのことを挙げる。要件、前提、宣言した契約とスキーマのどれからも届かない定理と定義には、読み下しを作らないので、言葉の過不足も調べない。その数は、検査の結果に示す。"
           outOfScope := "題名や言葉が正しいこと、人が読んで理解できること。何も挙がらないことは、それらを意味しない。"
           implementation := "結果は、人が読む一覧（quality.txt）と、機械が読むデータ（quality.json）の両方で出す。" },
         statements := [``Flowtract.Reading.Quality.issue_listed, ``Flowtract.Reading.Quality.noTitle_listed, ``Flowtract.Reading.Quality.notFound_listed, ``Flowtract.Reading.Quality.bareName_listed, ``Flowtract.Reading.Quality.fallback_listed] },
