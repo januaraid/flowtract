@@ -716,6 +716,86 @@ theorem Delivered.Separate.plain_any {d : Delivered} {cs : List ContractDecl} (h
     · exact absurd e (off x (List.mem_filter.1 hx).1)
   · rw [other _ e]; exact hF x hx
 
+/-- Every input with several readings, and the readings, are inputs of the goals. -/
+theorem Delivered.Separate.among_added {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) :
+    ∀ x ∈ d.among, x.1 ∈ d.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, (x.1, r) ∈ d.readers.added := by
+  intro x hx
+  rw [hs.among] at hx
+  obtain ⟨t, ht, hx⟩ := List.mem_filterMap.1 hx
+  dsimp only at hx
+  split at hx
+  · cases hx
+  · rename_i hn
+    cases hx
+    refine ⟨List.mem_map_of_mem ht, fun e => hn (List.isEmpty_iff.2 e), fun r hr => ?_⟩
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hr)
+    obtain ⟨ha, e⟩ := List.mem_filter.1 ha
+    rwa [← beq_iff_eq.1 e]
+
+theorem Delivered.Separate.among_goal {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) :
+    ∀ x ∈ d.among, x.1 ∈ d.goal.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ d.goal.inputs.map (·.table) := by
+  intro x hx
+  obtain ⟨h1, h2, h3⟩ := hs.among_added x hx
+  obtain ⟨r, hr⟩ := List.exists_mem_of_ne_nil _ h2
+  rcases hs.goal with ⟨h, -⟩ | ⟨-, -, hi, -⟩
+  · have := h3 r hr; rw [h] at this; cases this
+  · obtain ⟨t, ht, e⟩ := List.mem_map.1 h1
+    rw [hi]
+    refine ⟨List.mem_map.2 ⟨t, List.mem_flatMap.2 ⟨t, ht, .head _⟩, e⟩, h2, fun r hr => List.mem_map.2 ⟨{ t with table := r }, List.mem_flatMap.2 ⟨t, ht, .tail _ ?_⟩, rfl⟩⟩
+    exact List.mem_map.2 ⟨r, List.mem_eraseDups.2 (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨h3 r hr, by simp [e]⟩, rfl⟩), rfl⟩
+
+/-- 題名: 複数の文が読むどの入力についても、テーブル名だけの名前が指す読み取りを、入力ごとに自由に選べる
+
+**What the goals say of the plain names is no premise about the real tables**: for every choice of one reading per input there is a database of the goals for the
+same history, in which each plain name has the content of the chosen reading, and nothing else is changed. So a requirement that writes a plain name is
+proved exactly if it holds whichever reading is meant.
+
+変数:
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `p` — 場合
+* `H` — 文ごとに、その見つける内容
+* `F` — 証明目標の語るデータベース
+* `chosen` — 入力ごとに選んだ読み取り。例: `raw.orders` に `raw.orders@mart.sales`
+* `F'` — テーブル名だけの名前が、選んだ読み取りの内容を持つデータベース
+* `U` — 値の意味を持たない列の値 -/
+theorem Delivered.Separate.named_any {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hn : ((d.inputs ++ d.states).map (·.table)).Nodup)
+    {p : String → GoogleSql.Core.Branch} {U : Type} {H : String → FullTables U} {F : FullTables U} (hH : d.Holds p H F) (hF : F.Fits (d.goal.inputs ++ d.goal.present p))
+    (ha : ∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) (chosen : String → String) (hc : ∀ x ∈ d.among, chosen x.1 ∈ x.2) :
+    ∃ F' : FullTables U, d.Holds p H F' ∧ F'.Fits (d.goal.inputs ++ d.goal.present p) ∧ (∀ t ∈ d.goal.states, (p t.table).present = (F' t.table).isSome) ∧
+      (∀ x ∈ d.among, F' x.1 = F (chosen x.1)) ∧ ∀ n, n ∉ d.among.map (·.1) → F' n = F n := by
+  have fresh : ∀ x ∈ d.among, ∀ r ∈ x.2, r ∉ d.inputs.map (·.table) := by
+    intro x hx r hr h
+    have h3 := (hs.among_added x hx).2.2 r hr
+    rcases hs.goal with ⟨e, -⟩ | ⟨-, -, -, -, -, -, e⟩
+    · rw [e] at h3; cases h3
+    · exact (e _ h3).1 (List.map_append ▸ List.mem_append_left _ h)
+  suffices ∀ l : List (String × List String), (∀ x ∈ l, x ∈ d.among) → ∃ F' : FullTables U, d.Holds p H F' ∧ F'.Fits (d.goal.inputs ++ d.goal.present p) ∧
+      (∀ t ∈ d.goal.states, (p t.table).present = (F' t.table).isSome) ∧ (∀ x ∈ l, F' x.1 = F (chosen x.1)) ∧ ∀ n, n ∉ l.map (·.1) → F' n = F n from
+    this d.among fun _ h => h
+  intro l
+  induction l with
+  | nil => exact fun _ => ⟨F, hH, hF, ha, nofun, fun _ _ => rfl⟩
+  | cons x l ih =>
+    intro hl
+    obtain ⟨G, h1, h2, h3, h4, h5⟩ := ih fun y hy => hl y (List.mem_cons_of_mem _ hy)
+    have hx := hl x (.head _)
+    obtain ⟨k1, -, k3⟩ := hs.among_added x hx
+    obtain ⟨g1, g2, g3⟩ := hs.plain_any hn h1 h2 h3 k1 (k3 _ (hc x hx))
+    have key : G (chosen x.1) = F (chosen x.1) := h5 _ fun h => by
+      obtain ⟨y, hy, e⟩ := List.mem_map.1 h
+      exact fresh x hx _ (hc x hx) (e ▸ (hs.among_added y (hl y (List.mem_cons_of_mem _ hy))).1)
+    refine ⟨_, g1, g2, g3, fun y hy => ?_, fun n h => ?_⟩
+    · by_cases e : y.1 = x.1
+      · simp only [e, ↓reduceIte, key]
+      · refine (ite_eq_right e).trans ?_
+        rcases List.mem_cons.1 hy with rfl | hy
+        · exact absurd rfl e
+        · exact h4 y hy
+    · simp only [List.map_cons, List.mem_cons, not_or] at h
+      simp only [h.1, ↓reduceIte]
+      exact h5 n h.2
+
 /-- 題名: 証明目標の語るどのデータベースも、入力のある変わり方である
 
 だから、確認された反例の入力は、文ごとに内容の変わりうる入力の、起こりうる 1 つの変わり方を表す。

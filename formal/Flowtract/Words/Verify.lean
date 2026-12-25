@@ -175,7 +175,8 @@ reading_phrase vvProjectLib (L : Verify.Project) : "{L}から作る、要件の�
 
 /-! ## The runs of the SQL (`Flowtract.Verify.EndToEnd`) -/
 
-reading_phrase vvModelOf (t : Translate.Delivered) : "変換の結果{t}から作った形式モデル" := Verify.modelOf t
+reading_phrase vvModelOf (t : Translate.Delivered) (ts : List Schema.Table) : "変換の結果{t}から作った形式モデル（要件の文だけが引くテーブル{ts}も入力とする）" := Verify.modelOf t ts
+reading_phrase vvReadModel (t : Translate.Delivered) : "変換の結果{t}から作った、SQL の読む入力だけの形式モデル" := Verify.readModel t
 
 /-! ## The elaboration of a run (`Flowtract.Verify.Bridge`) -/
 

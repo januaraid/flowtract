@@ -1744,13 +1744,13 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_separate, ``Flowtract.Translate.Delivered.Separate.ev, ``Flowtract.Translate.Delivered.Separate.covers, ``Flowtract.Translate.Delivered.Separate.history] },
       { title := "複数の文が読む入力をテーブル名だけで書いた要件は、どの読み取りの内容と解しても成り立つときに限って証明でき、後からノードを加えても、既に書いた名前が別の読み取りを指すようにはならない",
         description := {
-          summary := "読み取りの区別が要るかどうかは、要件ごとに違う。「注文番号は NULL でない」には要らず、「売上は注文の合計に等しい」には要る。区別が要る要件は、読み取りの名前（`raw.orders@mart.sales`）を書く。"
+          summary := "読み取りの区別が要るかどうかは、要件ごとに違う。「注文番号は NULL でない」には要らず、「売上は注文の合計に等しい」には要る。テーブル名だけの名前は、読み取りのどれか 1 つの内容を指し、どれであるかは決まっていない。区別が要る要件は、読み取りの名前（`raw.orders@mart.sales`）を書く。"
           scene := some {
             who := "売上の要件を書いた担当者"
             situation := "後から、同じ注文のテーブルを読む集計がパイプラインに加わった"
             wants := "売上の要件の指す注文が、黙って別の時点のものに変わらないことを当てにする" }
           limits := "1 つのノードの、同じ入力を読み同じテーブルを書く 2 つの文は、順番で名前を分ける。順番を入れ替えると、名前の指す文も入れ替わる。報告は、名前ごとに、それが指す文を書く。証明が述べるのは、入力を読むノードの一覧に 1 つ加えたときの名前についてで、SQL にノードを加えると一覧に 1 つ加わることは、定義を読んで確かめる。" },
-        statements := [``Flowtract.Translate.Delivered.Separate.plain_any, ``Flowtract.Translate.namesOf_plain, ``Flowtract.Translate.plain_no_reading, ``Flowtract.Translate.later_reader] },
+        statements := [``Flowtract.Translate.Delivered.Separate.named_any, ``Flowtract.Translate.Delivered.Separate.plain_any, ``Flowtract.Translate.namesOf_plain, ``Flowtract.Translate.plain_no_reading, ``Flowtract.Translate.later_reader] },
       { title := "前提が、複数の文が読む入力を、どの読み取りかを言わずに挙げているか、無い読み取りの名前を挙げていれば、検証は判定に進まない",
         description := {
           summary := "入力が使えない（終了コード 3）として終わり、どの前提のどの名前が誤りで、どの名前があるかを述べる。"
@@ -1759,7 +1759,7 @@ def requirements : List Entry := [
             situation := "注文のテーブルを読む文が 2 つに増えたことに気付いていない"
             wants := "前提がどちらの読み取りについてのものかを、決めてから検証する" } },
         statements := [``Flowtract.Verify.fault_none_names, ``Flowtract.Verify.declaredFault_none] },
-      { title := "要件の文が、入力でも実行の前の状態でもない名前のテーブルについて述べていれば、検証は判定に進まず、そのテーブルが無いことを理由に要件が証明されることも無い",
+      { title := "要件の文が、入力でも、宣言されたテーブルでも、実行の前の状態でもない名前のテーブルについて述べていれば、検証は判定に進まず、そのテーブルが無いことを理由に要件が証明されることも無い",
         description := {
           summary := "入力が使えない（終了コード 3）として終わり、文の名前と、使える名前を述べる。書き誤った名前も、パイプラインが途中で作るテーブルの名前も、これに当たる。"
           scene := some {
@@ -1768,6 +1768,15 @@ def requirements : List Entry := [
             wants := "何も述べていない要件が、証明済みと報告されないことを当てにする" }
           limits := "名前は、定義をたどって文字列として読む。計算で作る名前は読めないことがあり、そのときは報告がそう述べる。" },
         statements := [``Flowtract.Verify.fault_none_looked, ``Flowtract.Verify.lookedFault_none, ``Flowtract.Verify.Program.unheld_free, ``Flowtract.Verify.Program.unheld_not_vacuous] },
+      { title := "要件の文が引く、宣言されたテーブルは、SQL のどの文も読まなくても、証明目標の入力になる",
+        description := {
+          summary := "結合を書き忘れた SQL への要件も、判定される。報告は、どの文も読まないテーブルであることを、要件の横に書く。反例は、そのテーブルの行も挙げる。Flowtract は、そのテーブルのスキーマについても、読まれる入力と同じ前提を置き、外部で確認する前提として挙げる。"
+          scene := some {
+            who := "「返金済みの注文は出力に無い」という要件を書いたデータ開発者"
+            situation := "SQL は、返金のテーブルとの結合を忘れている"
+            wants := "返金の行があるのに注文が出力に残る例を、反例として受け取る" }
+          limits := "作成者の前提は、どの文も読まないテーブルについて述べられない（終了コード 3）。定義から読めない名前のテーブルは、入力に加わらない。" },
+        statements := [``Flowtract.Verify.declared_held, ``Flowtract.Verify.confirmed_counterexample_realizable] },
       { title := "外部の入力テーブルで REQUIRED と宣言した列が NULL でないことは、どの証明目標でも前提になり、Flowtract が加える",
         description := {
           summary := "要件を書く人が、同じことを前提として書く必要は無い。事後条件、成功の保証、正常実行、前提の充足可能性のどの目標も、同じ前提を使う。配列の列が NULL にならず、配列の中に NULL の要素が無いことと、FLOAT64 の値が -0.0 でないこと（表には 0.0 が保存される）も、同じ前提に入る。BigQuery は、NULL の配列を空の配列として保存し、NULL の要素を持つ配列を保存しないからである。"
@@ -1866,7 +1875,7 @@ def requirements : List Entry := [
             "テーブルがまだ無いことを、前提として述べる書き方は無い。増分更新のテーブルを初めて作る実行は、どの証明目標にも含まれる（条件 5）。",
             "宣言したテーブルのどれについても一致する 2 つの入力データベースでは、前提の成否は同じであり、明示された前提の一覧についても同じである。"]
           outOfScope := "前提の Lean の定義が、書いた人の意図したテーブルを宣言していること。人が確かめる。" }, statements := [``Flowtract.Premise.holds_congr, ``Flowtract.asDenote_congr] },
-      { title := "検証が成立したなら、明示された前提はどれも定義されていて、検証対象の正当な入力だけを宣言している",
+      { title := "検証が成立したなら、作成者の前提はどれも定義されていて、検証対象の正当な入力だけを宣言している",
         description := {
           summary := "前提が宣言してよいテーブルは、検証対象の正当な入力に限られる。閉包のノードが毎回作り直すテーブル（全件置換のノードの結果）や、閉包が読まないテーブルは、正当な入力ではない。"
           scene := some {
@@ -1876,7 +1885,7 @@ def requirements : List Entry := [
           technical := [
             "正当な入力とは、(1) 宣言されたソースで、依存閉包のノードが依存先として宣言し、その SQL が参照し、対象テーブルから到達できるもの、(2) 依存閉包の増分更新のノードのテーブル（その更新前の状態）のどちらかである。",
             "複数の文が読む入力では、前提は読み取りの名前（`raw.orders@mart.sales`）を宣言し、その入力テーブルが正当な入力であることを求める。テーブル名だけを挙げてよいのは、読み取りのすべてを挙げる前提に限る。",
-            "そのとき、命題に明示された前提の成否は、正当な入力とその読み取りのすべてで一致する 2 つの入力データベースで同じである。",
+            "Flowtract 自身が置くスキーマの前提は、要件の文だけが引く、SQL の読まない宣言されたテーブルについても置く（この要件の別の条件）。前提の成否は、正当な入力とその読み取り、およびそのようなテーブルのすべてで一致する 2 つの入力データベースで同じである。",
             "前提と実装の意味論には、同じ入力データベースが与えられる（証明目標の雛形 Goal.denote の定義の形による）。"]
           trust := "前提の成否についての結論は、検査器が健全であるという仮定のうち、要件ライブラリの一致を使う。" }, statements := [``Flowtract.verify_assumptions_scoped, ``Flowtract.verify_assumptions_inputs_only] },
       { title := "正当な入力でないテーブルを宣言した前提を持つ仕様の検証は成立せず、ほかに先に終わる事情が無ければ、入力が使えない（終了コード 3）として終わる",

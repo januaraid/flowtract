@@ -48,8 +48,14 @@ reading_phrase rdNameFaults (i : Verify.Input) : "{i}の要件体系の前提の
 reading_phrase rdLookedFaults (i : Verify.Input) : "{i}の要件体系の文のうち、内容を引くテーブルの名前に誤りのあるものと、その誤りの一覧" := Verify.lookedFaults i
 reading_phrase rdHeldNames (i : Verify.Input) : "{i}の証明目標のデータベースが内容を定める名前（入力とその読み取り、実行の前の状態）の一覧" := Verify.heldNames i
 reading_phrase rdConstTables (c : Spec.ConstInfo) : "{c}の条件が内容を引く名前のうち、定義から読めたものの一覧" := c.tables
-reading_phrase rdLookedFault (xs : List Translate.InputNames) (hs ms : List String) (n : String) :
-    "要件の文が名前{n}の内容を引くことの誤り（内容の定まる名前は{hs}、作られるテーブルは{ms}、読み取りの名前は{xs}、誤りが無ければ値なし）" := Verify.lookedFault? xs hs ms n
+reading_phrase rdLookedFault (xs : List Translate.InputNames) (hs ms : List String) (o n : String) :
+    "要件の文が名前{n}の内容を引くことの誤り（内容の定まる名前は{hs}、作られるテーブルは{ms}、対象は{o}、読み取りの名前は{xs}、誤りが無ければ値なし）" := Verify.lookedFault? xs hs ms o n
+reading_phrase rdLookedNames (s : Spec.System) (cs : List Spec.ConstInfo) : "{s}の文が内容を引くテーブルの名前のうち、{cs}の定義から読めたもの" := Verify.lookedNames s cs
+reading_phrase rdMadeNames (t : Translate.Delivered) : "{t}の閉包が作るテーブルの名前" := Verify.madeNames t
+reading_phrase rdUnreadOf (t : Translate.Delivered) (ds : List Schema.Table) (ns : List String) : "宣言{ds}のうち、名前{ns}にあって、{t}のどの文も読まず、作りもしないもの" := Verify.unreadOf t ds ns
+reading_phrase rdUnread (i : Verify.Input) : "{i}の、要件の文だけが引く、SQL の読まない宣言されたテーブル" := i.unread
+reading_phrase rdUnreadNames (c : Checkers) : "{c}で、要件の文だけが引く、SQL の読まないテーブルの名前" := c.unread
+reading_names Flowtract.Verify.declared_held : "d" => "テーブルの宣言"
 reading_phrase rdHolding (db : Database) (x : String) (c : Option Table) : "{db}の、名前{x}の内容だけを{c}に替えたもの" := Verify.holding db x c
 reading_phrase rdRepeated (d : Translate.Delivered) : "{d}の 1 つの文が 2 度以上参照する入力の一覧" := d.repeated
 

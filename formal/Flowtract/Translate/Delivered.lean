@@ -645,8 +645,9 @@ structure Delivered where
   notAnalysed : List (String × String × String)
   /-- The names of the readings of every input. -/
   readings : List InputNames := []
-  /-- Where a reading has a name of its own: the nodes and the inputs of the goals. `nodes` and `inputs` are those of the project. -/
-  apart : Option (List CoreNode × List Schema.Table) := none
+  /-- Where a reading has a name of its own: the nodes and the inputs of the goals, and the names of the readings of each input that has several. `nodes` and
+  `inputs` are those of the project. -/
+  apart : Option (List CoreNode × List Schema.Table × List (String × List String)) := none
   /-- The tables to which the statements of an operation of the closure give an expiration of partitions: any of their rows may be gone. -/
   fading : List String := []
 
@@ -676,7 +677,10 @@ namespace Delivered
 意味: 証明目標に置く変換。読み取りの名前を分けていなければ、渡された変換そのもの。 -/
 def goal (d : Delivered) : Delivered := match d.apart with
   | none => d
-  | some (ns, is) => { d with nodes := ns, inputs := is, apart := none }
+  | some (ns, is, _) => { d with nodes := ns, inputs := is, apart := none }
+
+/-- 意味: 証明目標での、複数の文が読む入力と、その読み取りの名前の一覧。テーブル名だけの名前は、このどれかを指す。 -/
+def among (d : Delivered) : List (String × List String) := (d.apart.map (·.2.2)).getD []
 
 theorem goal_same (d : Delivered) : d.goal.target = d.target ∧ d.goal.contracts = d.contracts ∧ d.goal.constants = d.constants ∧ d.goal.bundle = d.bundle ∧
     d.goal.artifacts = d.artifacts ∧ d.goal.framework = d.framework := by
