@@ -573,7 +573,7 @@ theorem runNodes_sized : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) 
   | [], _, _, _ => .nil
   | (_, .view ..) :: rest, _, _, _ => runNodes_sized rest _ _ _
   | (n, .result q cols) :: rest, vs, st, db => by
-    have h1 := (Rel.answer_sized (cols := cols) (((vs.plan q).push []).size_errs (E.at n) db (st 0).choice ⟨n, []⟩ [])).mono fun k hk =>
+    have h1 := (Rel.answer_sized (cols := cols) (((vs.plan q).push []).size_errs (E.at n) db (st 0).choice (.top n) [])).mono fun k hk =>
       List.mem_append_left (sizes.go vs rest) hk
     unfold runNodes sizes.go
     simp only

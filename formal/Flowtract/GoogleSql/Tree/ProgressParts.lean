@@ -372,9 +372,9 @@ theorem meaning_agg {f : Fn} {t : Ty} {b : Bool} {m : Option Core.AggMods} {es :
     ∃ res, (meaning D w node).agg f t rows res := by
   simp only [meaning]
   rcases aggCall_ok h with ⟨c, hc, _⟩ | ⟨hc, a, ha, _⟩
-  · obtain ⟨res, h1⟩ := out_run (agg_good w ⟨node, []⟩ noShuffle.still rows (.ext c.callee []))
+  · obtain ⟨res, h1⟩ := out_run (agg_good w (.top node) noShuffle.still rows (.ext c.callee []))
     exact ⟨res, _, _, rfl, by rw [hc]; exact h1⟩
-  · obtain ⟨res, h1⟩ := out_run (agg_good w ⟨node, []⟩ noShuffle.still rows a)
+  · obtain ⟨res, h1⟩ := out_run (agg_good w (.top node) noShuffle.still rows a)
     exact ⟨res, _, _, rfl, by rw [hc]; exact ⟨a, ha, h1⟩⟩
 
 theorem agg_run {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr}
@@ -385,9 +385,9 @@ theorem agg_run {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {hv :
   cases res with
   | error e => exact ⟨_, .err h1⟩
   | ok vs =>
-    obtain ⟨m0, _, _, _, h3⟩ := readRows_iff hm
+    obtain ⟨m0, _, _, _, h3, _⟩ := readRows_iff hm
     obtain ⟨res, h4⟩ := meaning_agg (w := w) (node := node) hc (m0.apply vs)
-    exact ⟨res, .mk h1 ((h3 (h2 vs rfl).2).2 ⟨vs, .inl (.refl _), rfl⟩) h4⟩
+    exact ⟨res, .mk h1 (.inl ⟨_, (h3 (h2 vs rfl).2).2 ⟨vs, .inl (.refl _), rfl⟩, h4⟩)⟩
 
 theorem aggs_run {M : Meaning} : ∀ {as : List (Col × Agg)} {rows : List Asn}, (∀ a ∈ as, ∃ res, Agg.Ev M x o a.2 rows res) →
     ∃ res, Aggs.Ev M x o as rows res ∧ ∀ vs, res = .ok vs → vs.length = as.length
@@ -425,8 +425,8 @@ theorem groups_run {M : Meaning} {cs : List ColId} {as : List (Col × Agg)} {key
 
 /-! ## Window functions -/
 
-theorem outcome_run (w : World) (node : String) (fn : Core.WinFn) (rows : List Row) : ∃ res, Outcome w ⟨node, []⟩ noShuffle fn rows res := by
-  by_cases he : ∃ i < rows.length, ∃ e, e ∈ (fn.run w ⟨node, []⟩ noShuffle rows i).errs
+theorem outcome_run (w : World) (node : String) (fn : Core.WinFn) (rows : List Row) : ∃ res, Outcome w (.top node) noShuffle fn rows res := by
+  by_cases he : ∃ i < rows.length, ∃ e, e ∈ (fn.run w (.top node) noShuffle rows i).errs
   · obtain ⟨i, hi, e, he⟩ := he; exact ⟨_, .inl ⟨i, hi, e, he, rfl⟩⟩
   · exact ⟨_, .inr ⟨fun i hi => win_good _ _ _ _ _ _ (List.eq_nil_iff_forall_not_mem.2 fun e h => he ⟨i, hi, e, h⟩), rfl⟩⟩
 

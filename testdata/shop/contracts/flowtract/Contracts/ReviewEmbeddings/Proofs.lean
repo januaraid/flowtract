@@ -64,7 +64,7 @@ theorem both : Closure.Goal (Contracts.ReviewEmbeddings.Goals.model.decls contra
   obtain ⟨he', -, -⟩ := Rel.rowwise_rows (o := []) he
   obtain ⟨-, h2⟩ := Rel.project_rows (o := []) he'
   have scan := Rel.scan_rows (w := E.at "flowtract-fixture.mart.review_embeddings") (ch := (((ch.kid 0).kid 0).kid 0).kid 0)
-    (s := (((Site.at ⟨"flowtract-fixture.mart.review_embeddings", []⟩ 0).at 0).at 0).at 0) (out := Row.full []) hc
+    (s := (((Site.at (.top "flowtract-fixture.mart.review_embeddings") 0).at 0).at 0).at 0) (out := Row.full []) hc
   -- every review once, with an embedding that has no NULL element
   obtain ⟨added, hadd, h3⟩ := Rel.rowwise_once (o := []) (hE "flowtract-fixture.mart.review_embeddings")
     (show (Contracts.ReviewEmbeddings.Goals.model.decls contracts).contract?
@@ -77,7 +77,7 @@ theorem both : Closure.Goal (Contracts.ReviewEmbeddings.Goals.model.decls contra
       rw [h]; exact ht) he
   have row : ∀ x ∈ ((Rel.project [.col 0, .ifNull (.col 1) (.lit .string (Value.str ""))] (.scan "flowtract-fixture.raw.reviews")).den
       (E.at "flowtract-fixture.mart.review_embeddings") db (((ch.kid 0).kid 0).kid 0)
-      (((Site.at ⟨"flowtract-fixture.mart.review_embeddings", []⟩ 0).at 0).at 0) (Row.full [])).rows.zipIdx,
+      (((Site.at (.top "flowtract-fixture.mart.review_embeddings") 0).at 0).at 0) (Row.full [])).rows.zipIdx,
       ∃ r, (rowOf (exprsOf (E.at "flowtract-fixture.mart.review_embeddings").env (Row.full []) [.col 2, .col 0])
         (rowOf (exprsOf (E.at "flowtract-fixture.mart.review_embeddings").env (Row.full []) [.col 2, .col 3, .col 0, .col 1]) (x.1 ++ added x))).write
         [.int64, .array .float64] = some r ∧ r[0]? = x.1[0]? := fun x hx => by
@@ -98,7 +98,7 @@ theorem both : Closure.Goal (Contracts.ReviewEmbeddings.Goals.model.decls contra
   rw [h1, h1', h3]
   generalize ((Rel.project [.col 0, .ifNull (.col 1) (.lit .string (Value.str ""))] (.scan "flowtract-fixture.raw.reviews")).den
       (E.at "flowtract-fixture.mart.review_embeddings") db (((ch.kid 0).kid 0).kid 0)
-      (((Site.at ⟨"flowtract-fixture.mart.review_embeddings", []⟩ 0).at 0).at 0) (Row.full [])).rows = rows at row h2
+      (((Site.at (.top "flowtract-fixture.mart.review_embeddings") 0).at 0).at 0) (Row.full [])).rows = rows at row h2
   rw [List.map_map, List.map_map]
   refine ⟨fun r hr e => ?_, fun t ht => ⟨t, by simp [Database.set, Contracts.ReviewEmbeddings.Goals.model], given, hc, ?_⟩⟩
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr

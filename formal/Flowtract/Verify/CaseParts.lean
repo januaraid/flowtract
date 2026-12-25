@@ -260,7 +260,7 @@ theorem scan_answer {t : Table} (h : db "t" = some t) (n : String) (ch : Choice)
     (Views.plan [] (.scan "t")).answer ⟨[.int64], false⟩ (E.at n) db ch n = ⟨(ch.here.order 0).run t, true, []⟩ := by
   rw [Rel.answer_asIs (cols := ⟨[.int64], false⟩) (by decide)]
   have : (Views.plan [] (.scan "t")).run (E.at n) db ch n = ⟨(ch.here.order 0).run t, true, [], [], []⟩ := by
-    change (Rel.scan "t").den (E.at n) db ch ⟨n, []⟩ [] = _
+    change (Rel.scan "t").den (E.at n) db ch (.top n) [] = _
     unfold Rel.den
     rw [h]
   rw [this]

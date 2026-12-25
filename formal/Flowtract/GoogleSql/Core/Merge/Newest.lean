@@ -66,10 +66,10 @@ theorem Rel.newest_val {w : World} {db : Database} {ch : Choice} {s : Site} {o :
 theorem Rel.newer_rows {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row} {T : String} {old : Table} {q : Rel} {n c k : Nat}
     (hT : db T = some old)
     (h : ((Rel.filter (.conn false [.call .lt [.col n, .col c]]) (.apply .scalar n (.agg [] [⟨.max, [.col k]⟩] (.scan T)) q)).den w db ch s o.full).errs = [])
-    (wid : ∀ r ∈ (q.den w db ((ch.kid 0).kid 0) (s.at 0) o.full).rows, r.length = n ∧ ∀ v, r[c]? = some v → v.isSome = true → v.ordered = true)
+    (wid : ∀ r ∈ (q.den w db ((ch.kid 0).kid 0) ((s.under (Expr.conn false [.call .lt [.col n, .col c]]).drops).at 0) o.full).rows, r.length = n ∧ ∀ v, r[c]? = some v → v.isSome = true → v.ordered = true)
     (hc : c < n) : ∀ r ∈ ((Rel.filter (.conn false [.call .lt [.col n, .col c]])
         (.apply .scalar n (.agg [] [⟨.max, [.col k]⟩] (.scan T)) q)).den w db ch s o.full).rows,
-      ∃ r' ∈ (q.den w db ((ch.kid 0).kid 0) (s.at 0) o.full).rows, (∃ m, r = r' ++ [m]) ∧ r'[c]? ≠ some none ∧ ∀ a ∈ old, a[k]? ≠ r'[c]? := by
+      ∃ r' ∈ (q.den w db ((ch.kid 0).kid 0) ((s.under (Expr.conn false [.call .lt [.col n, .col c]]).drops).at 0) o.full).rows, (∃ m, r = r' ++ [m]) ∧ r'[c]? ≠ some none ∧ ∀ a ∈ old, a[k]? ≠ r'[c]? := by
   intro r hr
   obtain ⟨h1, r1⟩ := Rel.filter_rows h
   obtain ⟨-, h2, r2⟩ := Rel.apply_rows h1

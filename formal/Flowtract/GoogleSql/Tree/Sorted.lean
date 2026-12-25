@@ -256,10 +256,10 @@ theorem esim_array_by {to : Asn} {t : Ty} {kind : String} (hk : kind = "ARRAY") 
     rw [Head.ids, hcols, List.map_singleton, column_vals (w := w) (ρo := ρ1) hj h10] at h6
     obtain rfl := ones_inj (Option.some.inj h6)
     obtain ⟨-, h12, -⟩ := h3 _ h9
-    have h12 := Core.AggFn.run_good w ⟨node, []⟩ default _ _ (h12 _ (.head _) ⟨node, []⟩ default rfl)
+    have h12 := Core.AggFn.run_good w (.top node) default _ _ (h12 _ (.head _) (.top node) default rfl)
     have h13 := arrayBy_val h12
     have h15 := over_doc (e := .ifNull (.col 0) (.lit ty (some (.arr [])))) h9 (aggs := [⟨.arrayAggBy none (P.order.map (·.2)), .col j :: P.order.map (·.1)⟩])
-      (vs := [_]) ⟨⟨⟨node, []⟩, default, rfl, rfl⟩, trivial⟩
+      (vs := [_]) ⟨⟨(.top node), default, rfl, rfl⟩, trivial⟩
     rw [arrPick.2, h13, show ∀ l : List Row, (default : Shuffle Row).run l = l from fun _ => rfl, ordered_self h11] at h15
     have h16 : (arrayBy ty P j).Doc w db node ρ1 [[some (.arr (t'.map fun ρ => valOf w.env ρ1 ρ (.col j)))]] := by
       cases t' <;> exact h15
@@ -268,7 +268,7 @@ theorem esim_array_by {to : Asn} {t : Ty} {kind : String} (hk : kind = "ARRAY") 
     obtain ⟨l', t', e1, h9, h10, -⟩ := h.2 _ _ _ (hands.sees hp) h2 h5
     cases e1
     obtain ⟨-, h11, -⟩ := h3 _ h9
-    have h12 := Core.AggFn.run_good w ⟨node, []⟩ default _ _ (h11 _ (.head _) ⟨node, []⟩ default rfl)
+    have h12 := Core.AggFn.run_good w (.top node) default _ _ (h11 _ (.head _) (.top node) default rfl)
     have h13 : ¬ Core.InInt64 (Core.orderedCol (P.order.map (·.2)) none (argRows w ρ1 ⟨.arrayAggBy none (P.order.map (·.2)), .col j :: P.order.map (·.1)⟩ t')).length := by
       rw [ordered_length]; simpa [argRows, ← Each.length h10] using h6
     simp only [Core.AggFn.run, show ∀ l : List Row, (default : Shuffle Row).run l = l from fun _ => rfl, h13, ↓reduceIte] at h12

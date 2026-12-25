@@ -71,81 +71,85 @@ def Database.Alike {ι : Type} (A A' : ι → Database) : Prop :=
 
 /-- `Rel.den_bag` for a family of tables, with one and the same choice of the engine for all of them. A recursion needs it: which rows an
 iteration finds in the working table is not known before. -/
-theorem Rel.den_family (w : World) : ∀ (q : Rel) {ι : Type} {A A' : ι → Database}, Database.Alike A A' → ∀ ch : Choice,
-    ∃ ch', ∀ (x : ι) (s : Site) (out : Cells), q.den w (A' x) ch' s out = q.den w (A x) ch s out := by
+private theorem Rel.den_family_hollow (w : World) : ∀ (q : Rel) {ι : Type} {A A' : ι → Database}, Database.Alike A A' → ∀ ch : Choice,
+    ∃ ch', (∀ (x : ι) (s : Site) (out : Cells), q.den w (A' x) ch' s out = q.den w (A x) ch s out) ∧
+      ∀ (s : Site) (out : Cells), q.hollow w ch' s out = q.hollow w ch s out := by
   classical
   -- one input
   have one : ∀ {q : Rel} {ι : Type} {A A' : ι → Database} {ch : Choice},
-      (∃ c, ∀ x s out, q.den w (A' x) c s out = q.den w (A x) (ch.kid 0) s out) →
-      ∃ ch' : Choice, ch'.here = ch.here ∧ ∀ x s out, q.den w (A' x) (ch'.kid 0) s out = q.den w (A x) (ch.kid 0) s out :=
-    fun {_ _ _ _ ch} ⟨c, hc⟩ => ⟨.node ch.here fun _ => c, rfl, hc⟩
+      (∃ c, (∀ x s out, q.den w (A' x) c s out = q.den w (A x) (ch.kid 0) s out) ∧ ∀ s out, q.hollow w c s out = q.hollow w (ch.kid 0) s out) →
+      ∃ ch' : Choice, ch'.here = ch.here ∧ (∀ x s out, q.den w (A' x) (ch'.kid 0) s out = q.den w (A x) (ch.kid 0) s out) ∧
+        ∀ s out, q.hollow w (ch'.kid 0) s out = q.hollow w (ch.kid 0) s out :=
+    fun {_ _ _ _ ch} ⟨c, hc, hv⟩ => ⟨.node ch.here fun _ => c, rfl, hc, hv⟩
   intro q
   induction q with
   | scan n =>
     intro ι A A' h ch
     rcases h n with he | ⟨t, t', hp, he⟩
-    · exact ⟨ch, fun x s out => by unfold Rel.den; rw [he x]⟩
+    · exact ⟨ch, fun x s out => by unfold Rel.den; rw [he x], fun _ _ => rfl⟩
     · obtain ⟨sh, hs, -⟩ := (ch.here.order 0).exists_like hp
-      refine ⟨.node { ch.here with order := fun _ => sh } ch.kid, fun x s out => ?_⟩
+      refine ⟨.node { ch.here with order := fun _ => sh } ch.kid, fun x s out => ?_, fun _ _ => by simp only [Rel.hollow]⟩
       unfold Rel.den; rw [(he x).1, (he x).2]
       simp only [Choice.here] at hs ⊢; rw [hs]
-  | values ts rows => exact fun _ ch => ⟨ch, fun _ _ _ => rfl⟩
+  | values ts rows => exact fun _ ch => ⟨ch, fun _ _ _ => rfl, fun _ _ => rfl⟩
   | filter p q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc], fun s out => by simp only [Rel.hollow, hv]⟩
   | project es q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc], fun s out => by simp only [Rel.hollow, hv]⟩
   | agg keys aggs q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    exact ⟨c, fun x s out => by simp only [Rel.den, aggSpec, hh, hc]⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, aggSpec, hh, hc], fun s out => by
+      cases keys <;> simp only [Rel.hollow, aggSpec, hh, hv]⟩
   | window part order f args q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    refine ⟨c, fun x s out => ?_⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    refine ⟨c, fun x s out => ?_, fun _ _ => by simp only [Rel.hollow]⟩
     have : winRun w f c s = winRun w f ch s := by unfold winRun; rw [hh]
     simp only [Rel.den, this, hh, hc]
   | unnest e o q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc], fun s out => by simp only [Rel.hollow]⟩
   | distinct q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc], fun s out => by simp only [Rel.hollow, hv]⟩
   | limit order n q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc], fun s out => by simp only [Rel.hollow, hv]⟩
   | call f consts args q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc], fun s out => by simp only [Rel.hollow]⟩
   | rowwise f consts is n q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc], fun s out => by simp only [Rel.hollow]⟩
   | table f consts q ih =>
-    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
-    refine ⟨c, fun x s out => ?_⟩
+    intro ι A A' h ch; obtain ⟨c, hh, hc, hv⟩ := one (ih h (ch.kid 0))
+    refine ⟨c, fun x s out => ?_, fun _ _ => by simp only [Rel.hollow]⟩
     have : tableRun w f consts c s = tableRun w f consts ch s := by unfold tableRun; rw [hh]
     simp only [Rel.den, this, hh, hc]
   | join k wl wr on l r ihl ihr =>
     intro ι A A' h ch
-    obtain ⟨c, hc⟩ := ihl h (ch.kid 0)
-    obtain ⟨c', hc'⟩ := ihr h (ch.kid 1)
+    obtain ⟨c, hc, -⟩ := ihl h (ch.kid 0)
+    obtain ⟨c', hc', -⟩ := ihr h (ch.kid 1)
     exact ⟨.node ch.here fun i => if i = 0 then c else c', fun x s out => by
-      simp only [Rel.den, Choice.here, Choice.kid, ↓reduceIte, Nat.one_ne_zero, hc, hc']⟩
+      simp only [Rel.den, Choice.here, Choice.kid, ↓reduceIte, Nat.one_ne_zero, hc, hc'], fun s out => by simp only [Rel.hollow]⟩
   | union l r ihl ihr =>
     intro ι A A' h ch
-    obtain ⟨c, hc⟩ := ihl h (ch.kid 0)
-    obtain ⟨c', hc'⟩ := ihr h (ch.kid 1)
+    obtain ⟨c, hc, hv⟩ := ihl h (ch.kid 0)
+    obtain ⟨c', hc', hv'⟩ := ihr h (ch.kid 1)
     exact ⟨.node ch.here fun i => if i = 0 then c else c', fun x s out => by
-      simp only [Rel.den, Choice.kid, ↓reduceIte, Nat.one_ne_zero, hc, hc']⟩
+      simp only [Rel.den, Choice.kid, ↓reduceIte, Nat.one_ne_zero, hc, hc'], fun s out => by simp only [Rel.hollow, Choice.kid, ↓reduceIte, Nat.one_ne_zero, hv, hv']⟩
   | apply k n sub q ihs ih =>
     intro ι A A' h ch
-    obtain ⟨c, hc⟩ := ih h (ch.kid 0)
-    obtain ⟨f, hf⟩ : ∃ f : Nat → Choice, ∀ i x s out, sub.den w (A' x) (f i) s out = sub.den w (A x) (ch.kid i) s out :=
+    obtain ⟨c, hc, -⟩ := ih h (ch.kid 0)
+    obtain ⟨f, hf⟩ : ∃ f : Nat → Choice, ∀ i, (∀ x s out, sub.den w (A' x) (f i) s out = sub.den w (A x) (ch.kid i) s out) ∧
+        ∀ s out, sub.hollow w (f i) s out = sub.hollow w (ch.kid i) s out :=
       ⟨fun i => (ihs h (ch.kid i)).choose, fun i => (ihs h (ch.kid i)).choose_spec⟩
-    refine ⟨.node ch.here fun i => if i = 0 then c else f i, fun x s out => ?_⟩
-    simp only [Rel.den, Choice.here, Choice.kid, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ↓reduceIte, hc, hf]
+    refine ⟨.node ch.here fun i => if i = 0 then c else f i, fun x s out => ?_, fun _ _ => by simp only [Rel.hollow]⟩
+    simp only [Rel.den, subGone, Choice.here, Choice.kid, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ↓reduceIte, hc, (hf _).1, (hf _).2]
   | recur d b st ihb ihs =>
     intro ι A A' h ch
-    obtain ⟨c, hc⟩ := ihb h (ch.kid 0)
+    obtain ⟨c, hc, -⟩ := ihb h (ch.kid 0)
     -- the same choices serve an iteration for every content of the working table
     have hw : Database.Alike (fun x : ι × List Row => (A x.1).set workName x.2) (fun x => (A' x.1).set workName x.2) := by
       intro n
@@ -156,10 +160,14 @@ theorem Rel.den_family (w : World) : ∀ (q : Rel) {ι : Type} {A A' : ι → Da
         · exact .inr ⟨t, t', hp, fun x => by simpa only [Database.set, e, ↓reduceIte] using he x.1⟩
     obtain ⟨f, hf⟩ : ∃ f : Nat → Choice, ∀ i (x : ι × List Row) s out, st.den w ((A' x.1).set workName x.2) (f i) s out =
         st.den w ((A x.1).set workName x.2) (ch.kid (i + 1)) s out :=
-      ⟨fun i => (ihs hw (ch.kid (i + 1))).choose, fun i => (ihs hw (ch.kid (i + 1))).choose_spec⟩
-    refine ⟨.node ch.here fun i => match i with | 0 => c | i + 1 => f i, fun x s out => ?_⟩
+      ⟨fun i => (ihs hw (ch.kid (i + 1))).choose, fun i => (ihs hw (ch.kid (i + 1))).choose_spec.1⟩
+    refine ⟨.node ch.here fun i => match i with | 0 => c | i + 1 => f i, fun x s out => ?_, fun _ _ => by simp only [Rel.hollow]⟩
     simp only [Rel.den, Choice.kid, hc]
     exact congrArg _ (funext fun i => funext fun t => hf i (x, t) _ _)
+
+theorem Rel.den_family (w : World) (q : Rel) {ι : Type} {A A' : ι → Database} (h : Database.Alike A A') (ch : Choice) :
+    ∃ ch', ∀ (x : ι) (s : Site) (out : Cells), q.den w (A' x) ch' s out = q.den w (A x) ch s out :=
+  let ⟨c, hc, _⟩ := q.den_family_hollow w h ch; ⟨c, hc⟩
 
 /-- **The order in which the tables are listed does not matter**: whatever a query computes for
 one listing, it computes exactly for the other, for other choices of the engine.

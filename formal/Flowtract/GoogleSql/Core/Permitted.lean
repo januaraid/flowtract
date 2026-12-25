@@ -49,6 +49,26 @@ theorem Site.apart_under {s t : Site} {i j : Nat} (h : i ≠ j) (hi : (s.at i).U
   rw [e] at e'
   exact h (List.cons.inj (List.append_inj_right' e' rfl)).1
 
+/-- What a query gives over no row depends on the calls at its places only. -/
+theorem Rel.hollow_local {w w' : World} (he : w'.env = w.env) : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
+    (∀ t, s.Under t → w'.ext t = w.ext t) → q.hollow w' ch s out = q.hollow w ch s out
+  | .filter p q, ch, s, out, h => by simp only [Rel.hollow, he, q.hollow_local he _ (s.under p.drops) _ h]
+  | .project es q, ch, s, out, h => by simp only [Rel.hollow, he, q.hollow_local he _ (s.at 0) _ fun t ht => h t ht.at]
+  | .distinct q, ch, s, out, h | .limit _ _ q, ch, s, out, h => by simp only [Rel.hollow, q.hollow_local he _ (s.at 0) _ fun t ht => h t ht.at]
+  | .union l r, ch, s, out, h => by
+    simp only [Rel.hollow, l.hollow_local he _ (s.at 0) _ fun t ht => h t ht.at, r.hollow_local he _ (s.at 1) _ fun t ht => h t ht.at]
+  | .agg [] aggs q, ch, s, out, h => by
+    have ha : aggSpec w' aggs ch s out = aggSpec w aggs ch s out := by
+      unfold aggSpec
+      refine List.map_congr_left fun a _ => ?_
+      rw [he]
+      refine congrArg _ (funext fun i => funext fun rows => ?_)
+      exact AggFn.run_same (h _ (s.under_at _ _))
+    simp only [Rel.hollow, ha, q.hollow_local he _ (s.at 0) _ fun t ht => h t ht.at]
+  | .agg (_ :: _) _ _, _, _, _, _ | .scan _, _, _, _, _ | .values _ _, _, _, _, _ | .join _ _ _ _ _ _, _, _, _, _ | .window _ _ _ _ _, _, _, _, _
+  | .unnest _ _ _, _, _, _, _ | .apply _ _ _ _, _, _, _, _ | .call _ _ _ _, _, _, _, _ | .rowwise _ _ _ _ _, _, _, _, _
+  | .table _ _ _, _, _, _, _ | .recur _ _ _, _, _, _, _ => by simp only [Rel.hollow]
+
 /-- **An operator calls at places of its own only**: two worlds that agree there give it the
 same meaning. -/
 theorem Rel.den_local {w w' : World} (he : w'.env = w.env) (db : Database) : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
@@ -57,14 +77,14 @@ theorem Rel.den_local {w w' : World} (he : w'.env = w.env) (db : Database) : ∀
   induction q generalizing db with
   | scan n => exact fun _ _ _ _ => rfl
   | values ts rows => exact fun _ _ _ _ => rfl
-  | filter p q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ _ _ h]
+  | filter p q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ (s.under p.drops) _ h]
   | project es q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
-  | unnest e o q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
+  | unnest e o q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ ((s.at 0).under (!o)) _ fun t ht => h t (show (s.at 0).Under t from ht).at]
   | distinct q ih => exact fun ch s out h => by simp only [Rel.den, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
   | limit order n q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
   | join k wl wr on l r ihl ihr =>
     intro ch s out h
-    simp only [Rel.den, he, ihl _ _ (s.at 0) _ fun t ht => h t ht.at, ihr _ _ (s.at 1) _ fun t ht => h t ht.at]
+    simp only [Rel.den, he, ihl _ _ (s.left k) _ fun t ht => h t (Site.Under.at (i := 0) ht), ihr _ _ (s.right k) _ fun t ht => h t (Site.Under.at (i := 1) ht)]
   | union l r ihl ihr =>
     intro ch s out h
     simp only [Rel.den, ihl _ _ (s.at 0) _ fun t ht => h t ht.at, ihr _ _ (s.at 1) _ fun t ht => h t ht.at]
@@ -91,7 +111,9 @@ theorem Rel.den_local {w w' : World} (he : w'.env = w.env) (db : Database) : ∀
     have : (fun i c => sub.den w' db (ch.kid (i + 1)) ((s.at 1).at i) c) =
         fun i c => sub.den w db (ch.kid (i + 1)) ((s.at 1).at i) c :=
       funext fun i => funext fun c => ihs _ _ _ _ fun t ht => h t ht.at.at
-    simp only [Rel.den, this, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
+    have gone : (fun i c => subGone w' k sub (ch.kid (i + 1)) ((s.at 1).at i) c) = fun i c => subGone w k sub (ch.kid (i + 1)) ((s.at 1).at i) c :=
+      funext fun i => funext fun c => by unfold subGone; rw [sub.hollow_local he _ _ _ fun t ht => h t ht.at.at]
+    simp only [Rel.den, this, gone, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
   | call f consts args q ih =>
     intro ch s out h
     have : extRun w' f consts s = extRun w f consts s := funext fun i => by unfold extRun; rw [h _ (s.under_at _ _)]
@@ -340,7 +362,7 @@ theorem Rel.Calls.under {w : World} {db : Database} {q : Rel} {ch : Choice} {s t
 theorem Choice.early_kid0 {ch c : Choice} {part : Nat → Part} {place : Nat → Nat} {sh : Nat → Shuffle Cells} :
     (ch.early part place sh (ch.setKid 0 c)).kid 0 = c := Choice.setKid_self ch c 0
 theorem Choice.early_here {ch : Choice} {part : Nat → Part} {place : Nat → Nat} {sh : Nat → Shuffle Cells} {k : Nat → Choice} :
-    (ch.early part place sh k).here = ⟨ch.here.order, sh, part, place⟩ := rfl
+    (ch.early part place sh k).here = ⟨ch.here.order, sh, part, place, false⟩ := rfl
 
 /-- An early partition whose window function fails. -/
 theorem windowEarly_errs {w w' : World} {db : Database} {part args : List Expr} {order : List (Expr × Dir)} {f : WinFn} {q : Rel}
@@ -530,7 +552,7 @@ in all conforming worlds, whatever the requirement says.
 
 **契約が失敗を許す呼び出しを結果が必要とするなら、契約に従うすべての世界での正常な実行は成り立たない。** -/
 theorem permitted_failure {w : World} {cs : List Contract} (hw : w.Conforms cs) {db : Database} {q : Rel} {post : Table → Prop}
-    {node : String} {ch : Choice} {t : Site} {f : Callee} {a : Args} (hn : (q.push []).Needs w db ch ⟨node, []⟩ [] t f a)
+    {node : String} {ch : Choice} {t : Site} {f : Callee} {a : Args} (hn : (q.push []).Needs w db ch (.top node) [] t f a)
     (hf : ∀ c ∈ cs, c.callee = f → c.TypedArgs a → c.fails a) :
     ¬ ∀ w' : World, w'.env = w.env → w'.Conforms cs → Holds w' q db post node := fun h =>
   (h (w.answer t f a (.error .external)) rfl (hw.fail t hf)).noFailure ⟨ch, hn.fails⟩
@@ -543,7 +565,7 @@ theorem permitted_failure {w : World} {cs : List Contract} (hw : w.Conforms cs) 
 世界での正常な実行は成り立たない。** 失敗を避けるには、その引数での失敗を契約が除くか、引数を条件式で安全な値にする。 -/
 theorem permitted_failure_early {w : World} {cs : List Contract} (hw : w.Conforms cs) {db : Database} {q : Rel}
     {post : Table → Prop} {node : String} {ch : Choice} {t : Site} {f : Callee} {a : Args}
-    (hn : (q.push []).Calls w db ch ⟨node, []⟩ [] t f a) (hf : ∀ c ∈ cs, c.callee = f → c.TypedArgs a → c.fails a) :
+    (hn : (q.push []).Calls w db ch (.top node) [] t f a) (hf : ∀ c ∈ cs, c.callee = f → c.TypedArgs a → c.fails a) :
     ¬ ∀ w' : World, w'.env = w.env → w'.Conforms cs → Holds w' q db post node := fun h =>
   let ⟨ch', _, he⟩ := hn.fails
   (h (w.answer t f a (.error .external)) rfl (hw.fail t hf)).noFailure ⟨ch', he⟩
