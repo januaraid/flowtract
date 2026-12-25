@@ -232,8 +232,13 @@ reading_phrase srdAssumed (s : Tree.Scope) : "{s}のうち、引き継ぐもの�
 reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) (os : List Tree.RawOption) :
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（文に書かれた設定：{os}、受け付けなければ断る理由）"
   note "元のテーブルがスクリプトの外にあるときは、NOT NULL、長さ、既定の値を無いものとして読み、元の名前を残す。無いことは、パイプラインの全体を読んだ後に確かめる。" := s.inherited w n o cs os
+reading_phrase srdIsJavaScript (l : String) : "関数の言語の名前{l}が JavaScript を指すかどうか" := Tree.isJavaScript l
+reading_phrase srdParameterTypes (m : Proto.Msg) : "シグネチャ{m}の引数の型の並び（型の無い引数があれば値なし）" := Tree.parameterTypes? m
+reading_phrase srdCoded (e : Tree.Env) (n : String) (r : Tree.RawStmt) : "ノード{n}の文の写し{r}で、JavaScript の一時的な関数の本体を、{e}にある契約の相手の呼び出しに置き換えたもの"
+  note "契約の無い関数を作る文と、ほかの文は、そのまま残る。" := r.coded e n
+reading_phrase srdRefused (r : Tree.V (List Tree.Command × Tree.Scope)) : "{r}が、受け付けられないこと" := Tree.Refused r
 reading_phrase srdFunctionOf (s : Tree.Scope) (f : Tree.RawFunction) : "{s}のもとで、{f}が作るスクリプトの関数を加えた、次の文から見える範囲（受け付けなければ断る理由）"
-  note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数と、名前が project.dataset.name で OR REPLACE の付いた、ジョブの後にも残る関数だけ。残る関数の本体が読めなければ、外部の処理として契約を求める。" := s.functionOf f
+  note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ（JavaScript のものは、契約による読み替えの後の形で）、本体に問い合わせの無い一時関数と、名前が project.dataset.name で OR REPLACE の付いた、ジョブの後にも残る関数だけ。残る関数の本体が読めなければ、外部の処理として契約を求める。" := s.functionOf f
 reading_phrase srdDescribingOptions : "ALTER で変えても、行にも列にも後の結果にも関わらない設定の名前の一覧" := Tree.describingOptions
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
 reading_phrase srdColumnOptions : "行にも列の値にも関わらない設定のうち、列に付けられるものの名前の一覧" := Tree.columnOptions

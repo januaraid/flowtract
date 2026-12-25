@@ -1050,6 +1050,32 @@ theorem hasMeaning_own {n : String} (h : hasMeaning n = true) : ∃ q ∈ ["Goog
 
 /-! ## What the reader accepts -/
 
+/-- 意味: ノード `node` のスクリプトが作る、本体が `code` の JavaScript の一時的な関数 `name` の、契約の相手としての名前。本体は、目印（`variant`）にそのまま書く。本体が変われば、
+別の相手になる。例: `temp:shop.mart.orders:clean`。 -/
+def tempCallee (node name code : String) : Callee := { fn := "temp:" ++ node ++ ":" ++ name, variant := code }
+
+/-- **A temporary function in JavaScript stands for a call of what its contract is about.** The contract names the node, the function and the code.
+
+意味: ノード `node` の、本体が `code` で、引数が型 `ps`、結果が型 `r` の、JavaScript の一時的な関数 `name` についての契約の、解析器の答えの中での関数の名前と番号。名前、本体、型の
+どれかが違えば「なし」。 -/
+def Decls.codeCall (D : Decls) (node name code : String) (ps : List Ty) (r : Ty) : Option (String × Int) :=
+  (D.externs.find? fun e => decide (e.contract.callee = tempCallee node name code) &&
+    match e.contract.form with
+    | .scalar is o => decide (ps.map Ty.sql? = is.map some ∧ r.sql? = some o)
+    | _ => false).bind fun e => e.context.map (e.name, ·)
+
+theorem codeCall_some {D : Decls} {node name code : String} {ps : List Ty} {r : Ty} {x : String × Int} (h : D.codeCall node name code ps r = some x) :
+    ∃ e ∈ D.externs, e.name = x.1 ∧ e.context = some x.2 ∧ e.contract.callee = tempCallee node name code ∧
+      ∃ is o, e.contract.form = .scalar is o ∧ ps.map Ty.sql? = is.map some ∧ r.sql? = some o := by
+  obtain ⟨e, h1, h2⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨c, h3, rfl⟩ := Option.map_eq_some_iff.1 h2
+  have h4 := List.find?_some h1
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
+  refine ⟨e, List.mem_of_find?_eq_some h1, rfl, h3, h4.1, ?_⟩
+  cases hf : e.contract.form with
+  | scalar is o => have h5 := h4.2; rw [hf] at h5; exact ⟨is, o, rfl, of_decide_eq_true h5⟩
+  | _ => have h5 := h4.2; rw [hf] at h5; cases h5
+
 /-- 意味: 読み取りの段階で分かる、関数を断る理由。変換と同じ表を使う。日付の部分の組み合わせなど、引数を見ないと
 分からないものは、変換が断る。 -/
 def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
@@ -1100,6 +1126,7 @@ def Decls.env (D : Decls) : Env where
     | _ => false
   spelling := D.spellings
   claims := unnamedNotes D.externs D.spellings
+  codes := D.codeCall
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
 def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

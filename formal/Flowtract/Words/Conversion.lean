@@ -99,6 +99,11 @@ reading_noun treeEnvWord : "解析木の読み取りの設定"
   note "受け付ける関数とシグネチャ、受け付ける型、契約の相手の名前の書き方。" := Tree.Env
 reading_phrase treeEnvSpelling (e : Tree.Env) : "{e}にある、契約の相手の名前の書き方" := e.spelling
 reading_phrase treeEnvClaims (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}の中の呼び出しについて、契約に無い列のために外部で確認する前提の文" := e.claims m
+reading_phrase treeEnvCodes (e : Tree.Env) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
+    "{e}のもとで、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := e.codes n f c ps r
+reading_phrase treeCodeCall (d : Tree.Decls) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
+    "{d}のうち、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := d.codeCall n f c ps r
+reading_phrase treeTempCallee (n f c : String) : "ノード{n}が作る、本体が{c}の JavaScript の一時的な関数{f}の、契約の相手" := Tree.tempCallee n f c
 reading_phrase treeRead (e : Tree.Env) (sql : String) (m : Proto.Msg) :
     "{e}のもとで、SQL：{sql}についての解析器の答え{m}を読んだ結果（解析木か、断る理由）" := Tree.read e sql m
 reading_phrase treeEraseMsg (m : Proto.Msg) : "{m}から、既定値と同じ値の項目を除いたもの" := Tree.eraseMsg m

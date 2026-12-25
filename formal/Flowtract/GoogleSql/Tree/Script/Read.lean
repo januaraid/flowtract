@@ -1462,6 +1462,40 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL, a length or a precision") "another table"
       else .ok (before ++ [.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, (out.zip limits).map fun (o, l) => l.rounded o.2.type (.col o.2 false))])], after)
 
+/-- 意味: CREATE FUNCTION に書かれた言語が JavaScript であること。 -/
+def isJavaScript (language : String) : Bool := language.toLower == "js"
+
+/-- 意味: シグネチャの、引数の型。型の無い引数があれば「なし」。 -/
+def parameterTypes? (signature : Msg) : Option (List Ty) :=
+  ((signature.get? "argument").getD []).mapM fun
+    | .msg a => match a.get? "kind", oneMsg a "type" with
+      | some [.enum "ARG_KIND_EXPR_FIXED"], some t => (ty.parse t).toOption
+      | _, _ => none
+    | _ => none
+
+/-- 意味: 関数の引数 `name` を読む式。 -/
+def argumentRead (name : String) (type : Msg) : Msg :=
+  exprMsg "resolved_argument_ref_node" (.mk "googlesql.ResolvedArgumentRefProto" [("parent", [.msg (typedMsg type)]), ("name", [.str name])])
+
+/-- 意味: 名前 `call.1` と番号 `call.2` の関数を、引数 `names` のすべてを順に渡して呼び出す式。 -/
+def codeBody (call : String × Int) (names : List String) (types : List Ty) (r : Ty) : Msg :=
+  let ts := types.map ty.write
+  callMsg call.1 ts ((names.zip ts).map fun p => argumentRead p.1 p.2) (ty.write r) false call.2
+
+/-- **A temporary function in JavaScript with a contract is read as a function whose body calls what the contract is about.** So everything that holds for the body of a function in SQL
+(how often an argument is computed, which columns it reads) holds here, too, and the contract says what the call returns and when it fails.
+
+意味: スクリプトの文。JavaScript の一時的な関数を作る文で、その名前と本体と型についての契約があれば、本体を、契約の相手をすべての引数で呼び出す式に置き換える。ほかの文は、そのまま返す。 -/
+def RawStmt.coded (env : Env) (node : String) : RawStmt → RawStmt
+  | .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest) =>
+    match (if isJavaScript language && scope == "CREATE_TEMP" then code else none), parameterTypes? signature.msg with
+    | some c, some ts =>
+      match env.codes node (pathName path) c ts type with
+      | some call => .function ((u, path, scope, mode), explicit, type, names, signature, v, "SQL", code, some ⟨codeBody call names ts type⟩, rest)
+      | none => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
+    | _, _ => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
+  | st => st
+
 /-- 意味: 関数を定義する文が、本体を読めない理由。無ければ「なし」。 -/
 def opaqueFunction? (language : String) (signature : Msg) (body : Option Kept) : Option (String × String) :=
   if language ≠ "SQL" then some ("the language " ++ language, "SQL")
@@ -1476,7 +1510,8 @@ def opaqueFunction? (language : String) (signature : Msg) (body : Option Kept) :
 
 /-- **CREATE FUNCTION.** A temporary function lives as long as the job. A function that stays (`CREATE OR REPLACE FUNCTION p.d.f`) is seen by the later jobs too, and by other
 nodes, before whose statements this one is put (`Adapter.linkFunctions`). If the body of such a function cannot be read, the statement is passed over, because it changes no
-row: a call then needs an external contract. A temporary function has none, so its statement is refused.
+row: a call then needs an external contract. A temporary function in JavaScript with a contract for its code arrives here with a call
+of the contract's function as its body (`RawStmt.coded`); without one its statement is refused.
 
 `CREATE FUNCTION` without `OR REPLACE` fails when the function is there, so at every run but the first; with `IF NOT EXISTS` the function may be an older one.
 
@@ -1507,8 +1542,9 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   if let (true, some why) := (lasting, opaqueFunction? language signature.msg body) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
                          notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
+  if isJavaScript language then refuse (.external "temporary JavaScript function" (tempCallee s.target name "").fn)
   if language ≠ "SQL" then
-    notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL; what other code does can be declared for a function project.dataset.name only"
+    notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL, or JavaScript with an external contract; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun
     | .msg a => match a.get? "kind", oneMsg a "type" with
       | some [.enum "ARG_KIND_EXPR_FIXED"], some t => ty.parse t
@@ -1881,6 +1917,72 @@ def RawStmt.silentNotes (s : Scope) (place : Option String) (st : RawStmt) : Lis
   (match st with
     | .alter _ (path, actions, _) => if actions.all (·.only?.isSome) then [] else [s.idleNote place (pathName path) actions]
     | _ => []) ++ st.passedNotes s place
+
+/-- 題名: 契約による関数の読み替えは、文についての前提を変えない -/
+theorem coded_notes (env : Env) (node : String) (st : RawStmt) (s : Scope) (place : Option String) :
+    (st.coded env node).passedNotes s place = st.passedNotes s place ∧ (st.coded env node).silentNotes s place = st.silentNotes s place := by
+  unfold RawStmt.coded
+  split
+  · split
+    · split <;> exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+
+theorem coded_function {env : Env} {node : String} {st : RawStmt} (h : ∃ f, st.coded env node = .function f) : ∃ f, st = .function f := by
+  cases st with
+  | function f => exact ⟨f, rfl⟩
+  | _ => obtain ⟨f, h⟩ := h; cases h
+
+/-- 意味: 読み取りの結果が、受け付けられないこと。 -/
+def Refused (m : V (List Command × Scope)) : Prop := ∀ y, m ≠ .ok y
+
+/-- 題名: JavaScript の一時的な関数を作る文が受け付けられるのは、その名前と本体と型についての契約があるときだけである
+
+**Without a contract the statement is refused**, so no call of such a function gets a meaning that nobody stated.
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `node` — ノードの名前
+* `f` — CREATE FUNCTION の写し
+* `x` — 実行する文と、次の文の前に見えるもの -/
+theorem coded_accepted {env : Env} {s : Scope} {node : String} {f g : RawFunction} {x : List Command × Scope} (hg : (RawStmt.function f).coded env node = .function g)
+    (hj : isJavaScript f.2.2.2.2.2.2.1 = true) (ht : f.1.2.2.1 = "CREATE_TEMP") (h : s.functionOf g = .ok x) :
+    ∃ c ts call, f.2.2.2.2.2.2.2.1 = some c ∧ parameterTypes? f.2.2.2.2.1.msg = some ts ∧ env.codes node (pathName f.1.2.1) c ts f.2.2.1 = some call := by
+  obtain ⟨⟨u, path, scope, mode⟩, explicit, type, names, signature, v, language, code, body, rest⟩ := f
+  dsimp only at hj ht ⊢
+  subst ht
+  have hr : ∀ {α : Type} {r : ReadRefusal} {k : α → V (List Command × Scope)}, Refused ((refuse r : V α) >>= k) := fun _ h => by cases h
+  have hb : ∀ {α : Type} {m : V α} {k : α → V (List Command × Scope)}, (∀ a, Refused (k a)) → Refused (m >>= k) := fun hk y hy => by
+    obtain ⟨a, -, h2⟩ := bind_ok.1 hy
+    exact hk a y h2
+  have hi : ∀ {c : Prop} [Decidable c] {a b : V (List Command × Scope)}, (c → Refused a) → (¬c → Refused b) → Refused (if c then a else b) :=
+    fun ha hb => by split <;> first | exact ha ‹_› | exact hb ‹_›
+  have refused : Refused (s.functionOf ((u, path, "CREATE_TEMP", mode), explicit, type, names, signature, v, language, code, body, rest)) := by
+    unfold Scope.functionOf notCovered
+    dsimp only
+    repeat' first
+      | exact fun _ _ => absurd hj ‹_›
+      | with_reducible refine hi (fun _ => ?_) fun _ => ?_
+      | with_reducible exact hr
+      | with_reducible refine hb fun _ => ?_
+      | split
+    all_goals
+      intro y hy
+      first
+        | cases hy; done
+        | simp_all
+  unfold RawStmt.coded at hg
+  dsimp only at hg
+  split at hg
+  · rename_i c ts hc hs
+    split at hg
+    · rename_i call hcall
+      split at hc
+      · exact ⟨c, ts, call, hc, hs, hcall⟩
+      · cases hc
+    · cases hg; exact (refused _ h).elim
+  · cases hg; exact (refused _ h).elim
 
 /-- 意味: 走査の行に、式を 1 つずつ加える走査。1 つの射影にサブクエリを 2 つ並べない。 -/
 def Scan.withEach (i : Scan) (cs : List (Col × Expr)) : Scan := cs.foldl (fun s c => s.plus [c]) i
@@ -2257,7 +2359,7 @@ def Script.Item.exposed (it : Script.Item) (m : Msg) : Bool := it.guarded && it.
 
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。 -/
-def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V (RawStmt × List (Col × String))) : V (List Original × Scope) :=
+def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V (RawStmt × List (Col × String))) : V (List Original × Scope) :=
   match it.kind with
   | .declare names false =>
     match outputColumns? m with
@@ -2272,7 +2374,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
   | .zone none => do s.holdZone (← (← read m).1.asQuery)
   | .statement _ => do
     let (r, joined) ← read m
-    let x ← r.commands s it.place joined
+    let x ← (r.coded env s.target).commands s it.place joined
     match it.gate with
     | some n => .ok ((← s.branch n x.1).map .other, x.2)
     | none => .ok (x.1.map .other, x.2)
@@ -2288,7 +2390,7 @@ def withoutBeside (os : List Original) : List Original :=
 
 意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。 -/
 def Script.Item.original (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
-  let x ← it.steps s m fun m => ((rawRule env.withVariables).parse (s.withCalls env (unplaced (s.placed it.sql m))).1).map (·, [])
+  let x ← it.steps env s m fun m => ((rawRule env.withVariables).parse (s.withCalls env (unplaced (s.placed it.sql m))).1).map (·, [])
   let ds ← mapV (·.definition env) (s.withCalls env (unplaced (s.placed it.sql m))).2
   .ok (withoutBeside x.1, ds)
 
@@ -2306,7 +2408,7 @@ def Scope.rewritten (s s' : Scope) (ds : List (String × FunDef)) (os bs : List 
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
-  let x ← it.steps s m (it.raw env s)
+  let x ← it.steps env s m (it.raw env s)
   let os ← it.original env s m
   if s.rewritten x.2 os.2 os.1 x.1 = false then
     notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly" "values computed into variables of their own before the statement"

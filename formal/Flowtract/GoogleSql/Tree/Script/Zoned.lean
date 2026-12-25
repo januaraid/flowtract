@@ -47,13 +47,15 @@ def textMsg (s : String) : Msg :=
 def argumentMsg (t : Msg) : Val :=
   .msg (.mk "googlesql.FunctionArgumentTypeProto" [("kind", [.enum "ARG_KIND_EXPR_FIXED"]), ("type", [.msg t]), ("num_occurrences", [.int 1])])
 
-/-- 意味: 関数 `name` の、型 `ts` の引数 `as` での呼び出し。結果の型は `t`。`safe` なら `SAFE.` が付く。 -/
-def callMsg (name : String) (ts as : List Msg) (t : Msg) (safe : Bool) : Msg :=
+/-- 意味: 関数 `name` の、型 `ts` の引数 `as` での呼び出し。結果の型は `t`。`safe` なら `SAFE.` が付く。`context` は、シグネチャの番号。 -/
+def callMsg (name : String) (ts as : List Msg) (t : Msg) (safe : Bool) (context : Int := 0) : Msg :=
   exprMsg "resolved_function_call_base_node" (.mk "googlesql.AnyResolvedFunctionCallBaseProto" [("resolved_function_call_node",
     [.msg (.mk "googlesql.ResolvedFunctionCallProto" [("parent", [.msg (.mk "googlesql.ResolvedFunctionCallBaseProto"
-      [("parent", [.msg (typedMsg t)]), ("function", [.msg (.mk "googlesql.FunctionRefProto" [("name", [.str name])])]),
-       ("signature", [.msg (.mk "googlesql.FunctionSignatureProto" [("argument", ts.map argumentMsg), ("return_type", [argumentMsg t]), ("context_id", [.int 0])])]),
-       ("argument_list", as.map .msg), ("error_mode", [.enum (if safe then "SAFE_ERROR_MODE" else "DEFAULT_ERROR_MODE")])])])])])])
+      ([("parent", [.msg (typedMsg t)]), ("function", [.msg (.mk "googlesql.FunctionRefProto" [("name", [.str name])])]),
+       ("signature", [.msg (.mk "googlesql.FunctionSignatureProto" ((if ts.isEmpty then [] else [("argument", ts.map argumentMsg)]) ++
+        [("return_type", [argumentMsg t]), ("context_id", [.int context])]))])] ++
+       (if as.isEmpty then [] else [("argument_list", as.map .msg)]) ++
+       [("error_mode", [.enum (if safe then "SAFE_ERROR_MODE" else "DEFAULT_ERROR_MODE")])]))])])])])
 
 mutual
 /-- 意味: メッセージの中のメッセージを、中のものから順に `f` で置き換えたもの。`skip` に当てはまるものは、中も含めてそのまま残す。 -/

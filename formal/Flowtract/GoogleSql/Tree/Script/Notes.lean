@@ -368,7 +368,7 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     try dsimp only
     acts
 
-theorem steps_noted {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Retains s.notes (it.steps s m read) := by
+theorem steps_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Retains s.notes (it.steps env s m read) := by
   unfold Script.Item.steps
   dsimp only
   split
@@ -395,7 +395,7 @@ theorem steps_noted {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (
 
 意味: 読めた文 `it` の後に見えるものには、文がすることを読んだとき（`Script.Item.steps`）の記録がすべて残り、その記録には、文の前の記録がすべて残っている。 -/
 theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
-    ∃ x, it.steps s m (it.raw env s) = .ok x ∧ s.notes ⊆ x.2.notes ∧ x.2.notes ⊆ r.2.notes := by
+    ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ s.notes ⊆ x.2.notes ∧ x.2.notes ⊆ r.2.notes := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -455,7 +455,7 @@ theorem item_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
 * `s'` — 直した後に見えるもの -/
 theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     {cs : List Command} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined))
-    (hc : st.commands s it.place joined = .ok (cs, s')) : ∀ t ∈ s'.notes, t ∈ r.2.notes := by
+    (hc : (st.coded env s.target).commands s it.place joined = .ok (cs, s')) : ∀ t ∈ s'.notes, t ∈ r.2.notes := by
   obtain ⟨x, h1, -, h2⟩ := item_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -470,7 +470,7 @@ theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {
   exact fun t ht => h2 (e ▸ ht)
 
 theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (h0 : r.1 = []) :
-    ∃ x, it.steps s m (it.raw env s) = .ok ([], x) := by
+    ∃ x, it.steps env s m (it.raw env s) = .ok ([], x) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -515,7 +515,7 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   simp only [hk] at h1
   obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
-  refine ⟨st, joined, e1, fun t ht => item_passed h hk e1 e2 t (commands_passed e2 t ht), fun h0 => ?_⟩
+  refine ⟨st, joined, e1, fun t ht => item_passed h hk e1 e2 t (commands_passed e2 t ((coded_notes env s.target st s it.place).1 ▸ ht)), fun h0 => ?_⟩
   clear h1
   obtain ⟨x, h1⟩ := item_steps_silent h h0
   unfold Script.Item.steps at h1
@@ -538,7 +538,9 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
       · cases hb
     · exact List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
   subst e
-  exact (commands_silent e2).imp id fun ⟨h1, h2⟩ => ⟨h1, fun t ht => item_passed h hk e1 e2 t (h2 t ht)⟩
+  have hs := commands_silent e2
+  rw [(coded_notes env s.target st s it.place).2] at hs
+  exact (hs.imp_left coded_function).imp id fun ⟨h1, h2⟩ => ⟨h1, fun t ht => item_passed h hk e1 e2 t (h2 t ht)⟩
 
 /-- A part that is not read is said to be there. -/
 theorem item_unread {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hk : it.kind = .passed true) :

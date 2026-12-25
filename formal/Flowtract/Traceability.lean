@@ -1288,6 +1288,19 @@ def requirements : List Entry := [
           limits := "名前の書き方についての定理（read_names、order_ok）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文にも同じ検査を行うが、それを述べた定理は無い。"
           trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。" },
         statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names] },
+      { title := "スクリプトが作る JavaScript の一時的な関数は、そのノード、名前、本体、型についての契約が宣言されているときだけ受け付けられ、その契約の相手の呼び出しとして扱われる",
+        description := {
+          summary := "Flowtract は JavaScript のコードを読まない。関数について頼ることは、外部契約に書く。契約は、関数の本体の文面そのものに結び付くので、本体を 1 文字でも変えれば、前の契約は使われず、文は断られる。",
+          scene := some {
+            who := "JavaScript の関数で文字列を整える SQL を保守するデータ開発者"
+            situation := "関数の本体を書き換えたが、契約は直していない"
+            wants := "前の本体について書いた約束で、新しい本体を使う処理の検証が成り立たないことを確かめる" }
+          technical := [.list [
+            "関数を作る文が受け付けられたなら、読み取りの設定に、そのノード、名前、本体、型についての契約がある（coded_accepted）。",
+            "変換が渡す設定の契約は、プロジェクトが宣言したもので、相手の名前がノードと関数の名前から決まり、目印（variant）が本体の文面で、引数と結果の型が関数のものと同じである（code_declared）。"]]
+          limits := "関数の定義に、決定性の指定、OPTIONS、型の無い引数があれば断る。ほかの言語の一時的な関数も断る。関数の呼び出しを契約の相手の呼び出しに置き換えることの正しさは、SQL の関数の本体に置き換えるときと同じ照合による。"
+          trust := "BigQuery が実行するコードが、解析器の答えにある本体の文面であること。その処理が契約を満たすこと。" },
+        statements := [``Flowtract.GoogleSql.Tree.coded_accepted, ``Flowtract.Translate.code_declared] },
       { title := "Flowtract が加える前提は、証明の対象に入るものと過不足なく同じで、どれも、もとになったノードとともに示される",
         description := {
           summary := "行数や、文字列と配列の長さが INT64 に収まるという前提は、それを測る処理を使うときだけ加わる。加えた前提を隠すことも、使わない前提を挙げることも無い。増分更新のテーブルがあるときは、どれかの場合に測るものをすべて挙げる。"

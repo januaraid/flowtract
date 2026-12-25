@@ -357,6 +357,19 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 
 呼び出しは本体を書き写したものになる（残る関数でも同じ）。関数が下の関数を 2 度呼ぶ形を重ねると、変換の結果は段ごとに 2 倍になる。関数の本体の中の呼び出しが正しく置き換えられたことは、証明も照合もしておらず、信頼している（呼び出す文の側は、文ごとに照合する）。
 
+**JavaScript の一時的な関数。** `CREATE TEMP FUNCTION … LANGUAGE js` のコードは読まない。関数について頼ることを、外部契約（2 章）に書けば、呼び出しを扱う。契約が無ければ断り（4）、書くべき相手の名前を示す。`assess` は「追加の定義が要る」に区分する。
+
+```lean
+def clean : GoogleSql.Core.Contract where
+  callee := { fn := "temp:my-project.mart.orders:clean", variant := " return x ? x.trim() : null; " }
+  form := .scalar [.string] .string
+```
+
+- `fn` は、`temp:`、関数を作るノードの名前、`:`、関数の名前である。`variant` には、`AS` の後の文字列の値であるコードを、空白と改行も含めてそのまま書く（`r` の付かない文字列では、`\\n` などを読み替えた後の値）。コードが変わると、契約は使われなくなり、書き直すまで断る。契約の識別値も変わる。
+- `form` の型は、関数が宣言する引数と結果の型にそろえる。
+- 同じ引数に同じ結果を返すこと、NULL にならないこと、失敗しないことは、書かなければ使えない。
+- `DETERMINISTIC`・`NOT DETERMINISTIC`、`OPTIONS (library = …)` を書いた関数と、JavaScript のほかの言語の一時的な関数は断る。
+
 **残る関数の呼び出し。** プロジェクトの中で定義する関数の呼び出しも、同じように本体で置き換える。条件は次のとおり。
 
 - 定義が、Dataform の操作（`type: "operations"`）か、dbt の `functions` にある、SQL で書いた、行ごとの値を返す関数である。
