@@ -926,7 +926,7 @@ def sourceFields : List Field :=
     { key := "unrendered_database", cls := .noEffect, record := true }, { key := "unrendered_schema", cls := .noEffect, record := true },
     { key := "doc_blocks", cls := .noEffect, record := true },
     { key := "external", cls := .premise [.null]
-        "The source is an external table: its rows are read from files or another system at the moment of the query and stay the same during the run."
+        "The source is an external table: its rows are read from files or another system at the moment of the query and stay the same while one statement runs."
       why := "the contents are kept outside BigQuery" } ]
 
 /-- Keys of `depends_on` of a model of a supported kind.
@@ -2503,7 +2503,7 @@ def seedTables (m : Json) : List FileTable :=
 
 /-- What has to be confirmed about the rows and the columns of a seed. It is listed for every seed.
 
-意味: シードを入力テーブルとして扱うときに、外で確認する事実の文。行がファイルのものであること、読み込みと実行の前後、dbt が推測した型を挙げる。
+意味: シードを入力テーブルとして扱うときに、外で確認する事実の文。行がファイルのものであること、読み込みが読む文より前に終わったこと、dbt が推測した型を挙げる。
 ファイルの内容について要件が頼ることは、これとは別に、要件の前提として書く。 -/
 def seedPremise (e : Json) : String :=
   let t := seedTable e
@@ -2511,7 +2511,7 @@ def seedPremise (e : Json) : String :=
   (match t.checksum with
     | some c => "; the text of that file has the checksum " ++ c ++ " (SHA-256 of the text as dbt normalises it, not the output of sha256sum)"
     | none => "; dbt recorded no checksum of the file because of its size, so the artifacts do not show whether the file was changed") ++
-  ". The load ended before the first statement of the run that reads the table, or that reads a wildcard table its name matches, and nothing changes the table before the run has ended. Flowtract does not read the file, and the processing that makes these rows - the file and its loading - is no part of what is verified: what a requirement needs of the rows is stated as an assumption. " ++
+  ". The load ended before the first statement of the run that reads the table, or that reads a wildcard table its name matches. Its rows may change between two statements of a run; what is assumed of them has to hold whenever a statement reads them. Flowtract does not read the file, and the processing that makes these rows - the file and its loading - is no part of what is verified: what a requirement needs of the rows is stated as an assumption. " ++
   (if t.types.isEmpty then "The artifact states the type of no column; dbt inferred all of them from the values in the file."
    else "The artifact states the types of these columns: " ++ ", ".intercalate (t.types.map (·.1)) ++
     ". dbt inferred the types of the others from the values in the file, and it ignores a stated name that is not, letter case included, a column of the file.")

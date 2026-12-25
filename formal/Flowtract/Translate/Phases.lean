@@ -746,8 +746,8 @@ def readsOnce (n : RawNode) : Bool :=
 def oneReading (target : String) (nodes : List RawNode) (t : Schema.Table) : Bool :=
   decide ((readersOf target [t.table] nodes).length ≤ 1) && (readersOf target [t.table] nodes).all readsOnce
 
-/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、2 つ以上の文が読むなら断る。その行は、パイプラインの実行によって変わる。モデルは、
-入力の内容を実行につき 1 つしか持たないので、2 つの文が同じ行を見ると言ってしまうからである。 -/
+/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、2 つ以上の文が読むなら断る。その行は、パイプラインの実行によって変わる。
+2 つ以上の文が読む場合は、まだ扱っていない。 -/
 def checkMetadata (target : String) (sources : List Schema.Table) (nodes : List RawNode) : M Unit :=
   match sources.find? fun t => Schema.metadataName t.table && !oneReading target nodes t with
   | some t =>

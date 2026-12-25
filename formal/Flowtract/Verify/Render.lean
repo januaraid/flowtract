@@ -1208,7 +1208,7 @@ def premiseJson : OutsidePremise → Json
 def runErrorsStatement : String :=
   "That the compiled SQL is valid in BigQuery does not include that it runs without an error that depends on the input data (an overflow, a failing function call): that is not a premise but the proposition of normal execution, which is proved or reported as not proved in this report, under the stated assumptions and within the formal SQL semantics. Not covered by that proposition and not confirmed by Flowtract: failures the formal semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job)."
 
-/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、入力テーブルの行が実行の間に変わらないこと、SQL が BigQuery で有効で
+/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、1 つの文が何度も参照する入力テーブルの行がその文の間は変わらないこと、SQL が BigQuery で有効で
 あること、その有効性に含まれないこと、閉包が呼ぶ外部の処理の契約、Flowtract が生成した実行環境の容量と実行の時点の前提とそのもとになったノード、
 読み取りの前提の文。 -/
 inductive PrintedPremise where
