@@ -1,0 +1,187 @@
+import Flowtract.Translate.Stops
+import Flowtract.Translate.Declare
+import Flowtract.Adapter.Sent
+import Flowtract.GoogleSql.Tree.Stages
+import Flowtract.GoogleSql.Tree.Script
+
+/-!
+# Flowtract.Translate.Scripts — the jobs of a node, read statement by statement
+
+A node that sends more than one query — statements before or after it, or an update of the table that exists — is a sequence of
+jobs, each a script (`Adapter.RawNode.jobs`). This module asks the analyzer for the statements of these scripts, one round after
+the other, and reads the answers. What a statement can see depends on the statements before it, so the request for a statement
+is made of the commands read so far.
+
+* **The syntax of a script** is asked for first (`parseId`). `Tree.Script.items` cuts the text into statements.
+* **Every statement** is analyzed with the tables of the dependencies and with what the script has made so far
+  (`Tree.Scope`). Statements that do not change the scope are asked for in the same round.
+
+A statement that writes a table other than its own, or reads one that is not declared, is refused: the first by
+`Tree.Script.nodes`, the second by the analyzer, which knows no other table.
+
+`Jobs` says where the commands come from: each is what `Tree.Item.read` made of the answer to the request for its statement.
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.Adapter (RawNode RunPath Destination)
+open Flowtract.Proto (Descriptors Msg)
+open Flowtract.GoogleSql.Tree (Command Scope Refusals)
+
+/-! ## Requests -/
+
+def pathName : RunPath → String
+  | .create => "create"
+  | .refresh => "refresh"
+  | .incremental => "incremental"
+
+/-- 意味: 実行の種類 `path` の、`j` 番目のジョブの構文木を求める要求の名前。 -/
+def parseId (node path : String) (j : Nat) : String := "parse:" ++ node ++ ":" ++ path ++ ":" ++ toString j
+
+/-- 意味: `j` 番目のジョブの、`k` 番目の文の解析を求める要求の名前。 -/
+def statementId (node path : String) (j k : Nat) : String := "statement:" ++ node ++ ":" ++ path ++ ":" ++ toString j ++ ":" ++ toString k
+
+/-- What the replay of a script is given: the descriptors, the answers so far, the tables of the dependencies, the contracts and
+what the reading of a tree asks for outside of it.
+
+意味: スクリプトの読み取りに渡すもの。`tables` は、宣言された依存先のテーブル。 -/
+structure Desk where
+  ds : Descriptors
+  responses : List Response
+  tables : List Schema.Table
+  contracts : List ContractDecl
+  env : GoogleSql.Tree.Env
+  node : String
+  path : String
+
+def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
+  encodeRequest t.ds (parseId t.node t.path j) .parseScript (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings text)
+
+def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Script.Item) : M Request :=
+  match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) t.tables t.contracts it.sql with
+  | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze (s.extend m)
+  | .error l => stopAsk t.node l
+
+/-! ## The replay -/
+
+/-- 意味: スクリプトの読み取りの結果。`wait` は、まだ要る要求。`read` は、読んだ文と、最後の文の後に見えるもの。 -/
+inductive Replay where
+  | wait (requests : List Request)
+  | read (commands : List Command) (scope : Scope) (exchanges : List (Request × ByteArray))
+
+/-- 意味: ジョブの文を、順に読む。答えの無い文があれば、要求を集める。その文が、後の文に見えるものを変えるなら、そこで止まる。 -/
+def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Request → M Replay
+  | _, s, [], needed => .ok (if needed.isEmpty then .read [] s [] else .wait needed)
+  | k, s, it :: its, needed => do
+    let r ← t.statement j k s it
+    match ← answerOf t.ds t.responses t.node r with
+    | none => if it.changesScope then .ok (.wait (needed ++ [r])) else t.items j (k + 1) s its (needed ++ [r])
+    | some (m, payload) =>
+      match it.read t.env s m with
+      | .error e => stopReasons t.node e
+      | .ok (cs, s') =>
+        match ← t.items j (k + 1) s' its needed with
+        | .wait rs => .ok (.wait rs)
+        | .read cs' s'' ex => .ok (.read (cs ++ cs') s'' ((r, payload) :: ex))
+
+/-- 意味: ジョブを、順に読む。 -/
+def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
+  | _, s, [] => .ok (.read [] s [])
+  | j, s, text :: texts => do
+    let r ← t.parse j text
+    match ← answerOf t.ds t.responses t.node r with
+    | none => .ok (.wait [r])
+    | some (m, payload) =>
+      match GoogleSql.Tree.Script.items text m with
+      | .error e => stopReasons t.node e
+      | .ok its =>
+        match ← t.items j 0 s its [] with
+        | .wait rs => .ok (.wait rs)
+        | .read cs s' ex =>
+          match ← t.jobs (j + 1) s'.nextJob texts with
+          | .wait rs => .ok (.wait rs)
+          | .read cs' s'' ex' => .ok (.read (cs ++ cs') s'' ((r, payload) :: ex ++ ex'))
+
+/-! ## Where the commands come from -/
+
+/-- 意味: 要求 `r` に、内容 `m` の答えが渡されていること。 -/
+def Answered (ds : Descriptors) (rs : List Response) (r : Request) (m : Msg) : Prop :=
+  ∃ resp payload, rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧ Proto.decode ds r.entry.responseType payload = .ok m
+
+/-- 意味: `cs` が、ジョブの文 `its` を順に、それぞれの要求への答えから読んだものであること。 -/
+inductive Items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Command → Scope → Prop
+  | nil {k s} : Items t j k s [] [] s
+  | cons {k s it its r m cs s' cs' s''} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok (cs, s') →
+      Items t j (k + 1) s' its cs' s'' → Items t j k s (it :: its) (cs ++ cs') s''
+
+/-- **The commands come from the texts.**
+
+意味: `cs` が、ジョブの文字列 `texts` を順に、文に切り、それぞれの文の答えから読んだものであること。 -/
+inductive Jobs (t : Desk) : Nat → Scope → List String → List Command → Scope → Prop
+  | nil {j s} : Jobs t j s [] [] s
+  | cons {j s text texts r m its cs s' cs' s''} : t.parse j text = .ok r → Answered t.ds t.responses r m →
+      GoogleSql.Tree.Script.items text m = .ok its → Items t j 0 s its cs s' → Jobs t (j + 1) s'.nextJob texts cs' s'' →
+      Jobs t j s (text :: texts) (cs ++ cs') s''
+
+theorem answered_of {ds : Descriptors} {rs : List Response} {n : String} {r : Request} {m : Msg} {payload : ByteArray}
+    (h : answerOf ds rs n r = .ok (some (m, payload))) : Answered ds rs r m :=
+  let ⟨resp, h1, h2, h3⟩ := answerOf_some h
+  ⟨resp, payload, h1, h2, h3⟩
+
+theorem Desk.items_ok {t : Desk} {j : Nat} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {needed : List Request} {cs s' ex},
+    t.items j k s its needed = .ok (.read cs s' ex) → needed = [] ∧ Items t j k s its cs s'
+  | [], k, s, needed, cs, s', ex, h => by
+    simp only [Desk.items] at h
+    split at h
+    · rename_i h1; cases h; exact ⟨List.isEmpty_iff.1 h1, .nil⟩
+    · cases h
+  | it :: its, k, s, needed, cs, s', ex, h => by
+    simp only [Desk.items] at h
+    obtain ⟨r, h1, h⟩ := bind_ok h
+    obtain ⟨a, h2, h⟩ := bind_ok h
+    split at h
+    · split at h
+      · cases h
+      · have := (Desk.items_ok h).1; simp at this
+    · split at h
+      · exact absurd h stopReasons_ne
+      · rename_i h3
+        obtain ⟨b, h4, h⟩ := bind_ok h
+        split at h
+        · cases h
+        · cases h
+          obtain ⟨h5, h6⟩ := Desk.items_ok h4
+          exact ⟨h5, .cons h1 (answered_of h2) h3 h6⟩
+
+/-- 題名: 読み終えたスクリプトの文は、どれも、ジョブの文字列から切り出した文についての、解析器への要求の答えを読んだものである
+
+変数:
+* `t` — スクリプトの読み取りに渡すもの
+* `texts` — ジョブの文字列
+* `j` — 最初のジョブの番号
+* `s` — 最初の文の前に見えるもの
+* `cs` — 読んだ文
+* `s'` — 最後の文の後に見えるもの
+* `ex` — やり取りの記録 -/
+theorem Desk.jobs_ok {t : Desk} : ∀ {texts : List String} {j : Nat} {s : Scope} {cs s' ex},
+    t.jobs j s texts = .ok (.read cs s' ex) → Jobs t j s texts cs s'
+  | [], j, s, cs, s', ex, h => by cases h; exact .nil
+  | text :: texts, j, s, cs, s', ex, h => by
+    simp only [Desk.jobs] at h
+    obtain ⟨r, h1, h⟩ := bind_ok h
+    obtain ⟨a, h2, h⟩ := bind_ok h
+    split at h
+    · cases h
+    · split at h
+      · exact absurd h stopReasons_ne
+      · rename_i h3
+        obtain ⟨b, h4, h⟩ := bind_ok h
+        split at h
+        · cases h
+        · obtain ⟨c, h5, h⟩ := bind_ok h
+          split at h
+          · cases h
+          · cases h
+            exact .cons h1 (answered_of h2) h3 (Desk.items_ok h4).2 (Desk.jobs_ok h5)
+
+end Flowtract.Translate
