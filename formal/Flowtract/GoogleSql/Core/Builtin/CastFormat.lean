@@ -120,12 +120,12 @@ def dated : List Value → Bool
   | _ => false
 
 /-- 意味: 型 `t` への、書式を指定した変換の結果が、引数のほかに依るもの。文字列から DATE、DATETIME、TIMESTAMP への変換では、足りない年や月を、実行した時点から、
-既定のタイムゾーンで補うことがある。TIMESTAMP の読み書きは、タイムゾーンの引数があればその規則に、無ければ既定のタイムゾーンに依る。FLOAT64 を書いた文字列は、
-BigQuery の版に依る。 -/
+既定のタイムゾーンで補うことがある。TIMESTAMP の読み書きは、タイムゾーンの引数があればその規則に、無ければ既定のタイムゾーンに依る。FLOAT64 を書いた文字列と、
+文字列から読んだ FLOAT64 は、BigQuery の版に依る。 -/
 def rests (t : SqlType) : RestsOn :=
   (if t = .date ∨ t = .datetime ∨ t = .timestamp then RestsOn.when (fun vs => !dated vs) [.moment, .defaultZone] else []) ++
   (if t = .timestamp then RestsOn.always [.defaultZone] else RestsOn.when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]) ++
-  RestsOn.when (Datum.anyHolds (·.isFloat)) [.engine] ++ RestsOn.when (fun vs => decide (2 < vs.length)) [.zoneRules]
+  (if t = .float64 then RestsOn.always [.engine] else RestsOn.when (Datum.anyHolds (·.isFloat)) [.engine]) ++ RestsOn.when (fun vs => decide (2 < vs.length)) [.zoneRules]
 
 /-! ## Values -/
 

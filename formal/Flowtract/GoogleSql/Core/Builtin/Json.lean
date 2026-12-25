@@ -501,7 +501,7 @@ def knownScalar (k : String) : List Value → Option (Except Err Value)
 /-- 意味: 関数ごとの、分かっていること。 -/
 def entry : JsonFact → Entry
   | .toJson => .sure { Entry.table "TO_JSON" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .json .json with
-      nonNull := true, strict := false, fails := fun vs => wideFails (vs.any risky) vs || valueDeep vs, 
+      nonNull := true, strict := false, fails := fun vs => wideFails (vs.any risky) vs || valueDeep vs,
       fact := shallow knownToJson firstNesting } knownToJson
   | .toJsonString => .sure { Entry.table "TO_JSON_STRING" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .string .string with
       nonNull := true, strict := false, total := true } knownToJsonString
