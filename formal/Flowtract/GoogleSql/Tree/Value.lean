@@ -134,6 +134,77 @@ theorem fine_concat : ∀ (as : List Core.Expr) {a : Core.Expr}, Fine env o r (a
       simp only [Op.value, List.map_cons, List.foldlM_cons, e2] at e ⊢
       exact e
 
+theorem bothTrue_error {x y : Except Err Value} (hx : ∀ e, x = .error e → e = .typeMismatch) (hy : ∀ e, y = .error e → e = .typeMismatch) {e : Err}
+    (h : Core.bothTrue x y = .error e) : e = .typeMismatch := by
+  unfold Core.bothTrue at h
+  split at h <;> cases h <;> first | rfl | exact hx _ rfl | exact hy _ rfl
+
+theorem eqD_error {l : List Value} {e : Err} (h : Core.cmp Core.eqD l = .error e) : e = .typeMismatch := by
+  unfold Core.cmp Core.strict2 at h
+  split at h
+  · dsimp only at h
+    split at h <;> cases h
+    rfl
+  · cases h
+  · cases h; rfl
+
+mutual
+theorem eqFields_error : ∀ (xs ys : List Value) (e : Err), Core.eqFields xs ys = .error e → e = .typeMismatch
+  | [], [], _, h => by simp [Core.eqFields] at h
+  | x :: xs, y :: ys, _, h => by
+    rw [Core.eqFields] at h
+    exact bothTrue_error (eqCell_error x y) (eqFields_error xs ys) h
+  | [], _ :: _, _, h => by simp [Core.eqFields] at h; exact h.symm
+  | _ :: _, [], _, h => by simp [Core.eqFields] at h; exact h.symm
+theorem eqCell_error : ∀ (a b : Option Datum) (e : Err), Core.eqCell a b = .error e → e = .typeMismatch
+  | some a, some b, _, h => by rw [Core.eqCell] at h; exact eqDatum_error a b _ h
+  | none, _, _, h => by simp [Core.eqCell] at h
+  | some _, none, _, h => by simp [Core.eqCell] at h
+theorem eqDatum_error : ∀ (a b : Datum) (e : Err), Core.eqDatum a b = .error e → e = .typeMismatch
+  | a, b, e, h => by
+    unfold Core.eqDatum at h
+    split at h
+    · exact eqFields_error _ _ _ h
+    · exact eqD_error h
+end
+
+/-- `NULLIF` and `CONCAT` fail only on values of the wrong types, which the analyzer lets through nowhere: `SAFE.` has nothing to hide. -/
+theorem plain_error {op : Op} (h : op = .nullIf ∨ op = .concat) {vs : List Value} {e : Err} (he : op.value env vs = .error e) : e = .typeMismatch := by
+  have eq : ∀ {a b : Value} {e : Err}, eqValue a b = .error e → e = .typeMismatch := by
+    intro a b e h
+    unfold eqValue Core.equal at h
+    split at h
+    · exact eqFields_error _ _ _ h
+    · exact eqD_error h
+  have two : ∀ {a b : Value} {e : Err}, Core.Fn.app env .concat [a, b] = .error e → e = .typeMismatch := by
+    intro a b e h
+    rcases a with _ | a <;> rcases b with _ | b <;> try cases h
+    cases a <;> cases b <;> cases h <;> rfl
+  have all : ∀ {vs : List Value} {v : Value} {e : Err}, vs.foldlM (fun a b => Core.Fn.app env .concat [a, b]) v = .error e → e = .typeMismatch := by
+    intro vs
+    induction vs with
+    | nil => intro v e h; cases h
+    | cons b vs ih =>
+      intro v e h
+      rw [List.foldlM_cons] at h
+      cases h1 : Core.Fn.app env .concat [v, b] with
+      | error x => rw [h1] at h; cases h; exact two h1
+      | ok x => rw [h1] at h; exact ih h
+  rcases h with rfl | rfl
+  · match vs with
+    | [a, b] =>
+      simp only [Op.value] at he
+      cases h1 : eqValue a b with
+      | error x => rw [h1] at he; cases he; exact eq h1
+      | ok x =>
+        rw [h1] at he
+        change (if x = some (.bool true) then Except.ok none else Except.ok a) = _ at he
+        split at he <;> cases he
+    | [] | [_] | _ :: _ :: _ :: _ => cases he; rfl
+  · cases vs with
+    | nil => cases he; rfl
+    | cons v vs => exact all he
+
 theorem allOk_map {α : Type} {f : α → Except Err Value} {g : α → Value} : ∀ {l : List α}, (∀ x ∈ l, f x = .ok (g x)) →
     allOk (l.map f) = .ok (l.map g)
   | [], _ => rfl

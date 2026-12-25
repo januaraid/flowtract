@@ -158,7 +158,7 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     · simp only [refuse_else, bind_ok, orRefuse_ok] at h
       obtain ⟨h3, e, h4, h⟩ := h
       cases h
-      have hp := lazy_parts fun e => h3 (.inr e)
+      have hp := lazy_parts h3
       rw [hp] at L Q
       have S := esim_lazy (t := t) (by assumption) h4 L hp Q
       refine ⟨S, fun ρ hc r hr p e ha => ?_⟩

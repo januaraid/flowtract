@@ -24,7 +24,7 @@ def namedFn (name : String) (safe : Bool := false) : Fn := ⟨name, ⟨[], ⟨""
 /-- 意味: 契約を使わない行ごとの関数の呼び出しを、中核の式で書く。`parts` は日付の部分の番号、`t` は結果の型、`es` は引数の式。
 意味が定まっていない呼び方では「なし」。 -/
 def callExpr (name : String) (parts : List Int) (safe : Bool) (t : SqlType) (es : List Core.Expr) : Option Core.Expr :=
-  if name ∈ lazyNames then if safe ∨ parts ≠ [] then none else lazyExpr name es
+  if name ∈ lazyNames then if parts ≠ [] then none else lazyExpr name es
   else (calledOp name parts safe (some t) es.length).bind (·.expr t es)
 
 mutual
@@ -278,7 +278,7 @@ theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f 
     simp only [Expr.conv, hargs, ht, callExpr, bind, Except.bind]
     by_cases hl : f.name ∈ lazyNames
     · simp only [hl, ↓reduceIte]
-      by_cases hb : f.safe = true ∨ (as.any fun a => (partOf a).isSome) = true
+      by_cases hb : (as.any fun a => (partOf a).isSome) = true
       · have hb' := hb; rw [hp] at hb'
         rw [ite_eq_left hb, ite_eq_left hb']
         simp [refuse]
@@ -294,9 +294,9 @@ theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f 
   simp only [hconv, Option.bind_eq_some_iff]
   exact ⟨fun ⟨e, _, ⟨h, _⟩, h'⟩ => ⟨e, h, h'⟩, fun ⟨e, h, h'⟩ => ⟨e, hs, ⟨h, rfl⟩, h'⟩⟩
 
-/-- 題名: 呼び出すたびに新しい値を返す関数の呼び出しを変換が受け付けるのは、引数が無く、`SAFE.` が付かず、そのシグネチャを変換が受け付けるとき、かつそのときに限る
+/-- 題名: 呼び出すたびに新しい値を返す関数の呼び出しを変換が受け付けるのは、そのシグネチャを変換が受け付けるとき、かつそのときに限る
 
-**A call of a function with a new value at every call is converted exactly if its signature is, and it is written without `SAFE.`**
+**A call of a function with a new value at every call is converted exactly if its signature is.** These functions do not fail, so `SAFE.` changes nothing.
 
 変数:
 * `D`、`W`、`o`、`cur` — 宣言、WITH の問い合わせ、外側から見える列、読んでいる行の列
@@ -308,9 +308,9 @@ theorem fresh_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f
     {es : List Core.Expr} {hs : List Hoist} {s : SqlType} {ts : List SqlType} {g : Core.FreshFn}
     (hargs : Exprs.conv D W o cur as = .ok (es, hs)) (ht : sqlType t = .ok s) (hl : f.name ∉ lazyNames)
     (hD : scalarCallee D f = none) (hg : freshOf f.name = some g) (hts : ts.length = as.length) :
-    (∃ e hs', Expr.conv D W o cur (.call f t as) = .ok (e, hs')) ↔ f.safe = false ∧ (Signature.mk f.name .fresh ts s).Converted := by
+    (∃ e hs', Expr.conv D W o cur (.call f t as) = .ok (e, hs')) ↔ (Signature.mk f.name .fresh ts s).Converted := by
   simp only [Expr.conv, hargs, ht, bind, Except.bind, hl, ↓reduceIte, hD, hg, Signature.Converted, typing, hts]
-  by_cases h1 : as.length = 0 <;> by_cases h2 : g.type = s <;> cases h3 : f.safe <;> simp [h1, h2, refuse]
+  by_cases h1 : as.length = 0 <;> by_cases h2 : g.type = s <;> simp [h1, h2, refuse]
 
 /-! ### Aggregate and window functions -/
 
@@ -553,7 +553,7 @@ theorem mem_typeLists {types : List SqlType} : ∀ {n : Nat} {ts : List SqlType}
 
 /-- The ways a function of this name can be used at all. -/
 def usesOf (name : String) : List Use :=
-  (if name ∈ lazyNames then [.row [] false]
+  (if name ∈ lazyNames then [.row [] false, .row [] true]
    else (partsOf name).flatMap fun p => [.row p false, .row p true]) ++
   (if isAgg name then [.aggregate false, .aggregate true, .window true false, .window true true] else []) ++
   (if isPos name then [.window false false, .window true false] else []) ++
@@ -923,8 +923,8 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
       split at h
       · cases h
       · rename_i hp
-        simp only [not_or, Bool.not_eq_true, ne_eq, Decidable.not_not] at hp
-        simp [hl, hp]
+        simp only [ne_eq, Decidable.not_not] at hp
+        cases safe <;> simp [hl, hp]
     · rename_i hl
       simp only [calledOp, Option.bind_eq_some_iff] at h
       obtain ⟨_, ⟨_, ⟨op, hop, -⟩, -⟩, -⟩ := h
@@ -1021,6 +1021,9 @@ def partWord (name : String) (p : Int) : String :=
     | some q => q.text
     | none => toString p
 
+/-- 意味: SQL に書く引数の型。評価のたびに違う値になりうる関数（`drawnNames`）では、読み取りが付け加える最後の引数を除く。 -/
+def Signature.written (s : Signature) : List SqlType := if s.name ∈ drawnNames then s.args.dropLast else s.args
+
 /-- The signature as people read it: `(INT64, INT64) -> INT64`, `SAFE. (INT64) -> INT64`, `DISTINCT (STRING) -> INT64`. -/
 def Signature.text (s : Signature) : String :=
   let form := match s.use with
@@ -1028,7 +1031,7 @@ def Signature.text (s : Signature) : String :=
     | .aggregate d => if d then "DISTINCT " else ""
     | .window w d => (if d then "DISTINCT " else "") ++ if w then "OVER a frame " else "OVER "
     | .fresh => ""
-  form ++ "(" ++ ", ".intercalate (s.args.map SqlType.text) ++ ") -> " ++ s.result.text
+  form ++ "(" ++ ", ".intercalate (s.written.map SqlType.text) ++ ") -> " ++ s.result.text
 
 /-- The bounds of the table, said with it. -/
 def supportTableText : String :=

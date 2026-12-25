@@ -457,7 +457,7 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     split at h
     · simp only [refuse_else, bind_ok, orRefuse_ok] at h
       obtain ⟨h3, e, h4, h⟩ := h
-      rw [lazy_parts fun e => h3 (.inr e)] at L hl
+      rw [lazy_parts h3] at L hl
       exact lazy_run (by assumption) h4 hl fun a ha => L a ha r hr
     · rename_i hn
       obtain ⟨res, h5, h6⟩ := exprs_run fun a ha => L a ha r hr

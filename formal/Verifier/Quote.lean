@@ -61,6 +61,7 @@ deriving instance ToExpr for OtherFn
 deriving instance ToExpr for Conv
 deriving instance ToExpr for TypeLimit
 deriving instance ToExpr for NestedFn
+deriving instance ToExpr for HashFn
 deriving instance ToExpr for LibFn
 deriving instance ToExpr for TextFact
 deriving instance ToExpr for NumberFact
@@ -69,6 +70,9 @@ deriving instance ToExpr for CastFact
 deriving instance ToExpr for JsonFact
 deriving instance ToExpr for TimeFact
 deriving instance ToExpr for OtherFact
+deriving instance ToExpr for GeoFact
+deriving instance ToExpr for CryptFact
+deriving instance ToExpr for SketchFact
 deriving instance ToExpr for TypedKind
 deriving instance ToExpr for TypedFact
 deriving instance ToExpr for BuiltinFn

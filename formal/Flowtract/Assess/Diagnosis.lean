@@ -85,9 +85,11 @@ end Class
 /-- The class of an obstacle, from what it is about. It is never `inRange`.
 
 意味: 妨げが、どの区分に当たるか。情報の不足、入力の食い違い、解析できないこと、道具の失敗は「判定
-できない」。利用者や第三者が定義した関数、Flowtract が意味を与えておらず、契約を書ける関数（`contractible`。契約の宣言が
-使うのと同じ一覧から決まる）、契約の無いモデル、契約と違う呼び出しは、その意味を外部契約で与えれば使える
-ので「追加の定義が要る」。それ以外は「対応していない機能」。 -/
+できない」。利用者や第三者が定義した関数、Flowtract が意味を与えておらず、契約を宣言できる名前の関数（`contractible`。`ML.PREDICT` など）、
+契約の無いモデル、契約と違う呼び出しは、その意味を外部契約で与えられるので「追加の定義が要る」。それ以外は「対応していない機能」。解析器も公開の
+一覧も知らない 1 語の名前も、ここに入る。
+
+どの名前の契約を宣言できるかは、契約の宣言を受け付ける規則（`Translate.names`、`Translate.notCalls`、`Translate.ownNames`）で決める。診断は自分の一覧を持たない。 -/
 def Feature.cls : Feature → Class
   | .matter m =>
     match m with
@@ -360,10 +362,10 @@ structure PartReport where
   columns : Option Schema.Table
   /-- What the query calls and an external contract gives the meaning of. -/
   underContract : List Feature := []
-  /-- The calls of functions the analyzer does not know, as far as a provisional analysis shows them. -/
-  calls : List Provisional.Call := []
   /-- What is known of the calls an external contract could give the meaning of. -/
   wanted : List Wanted := []
+  /-- The calls of functions the analyzer does not know, as far as a provisional analysis shows them. -/
+  calls : List Provisional.Call := []
 
 /-- 意味: ノード 1 つの診断。 -/
 structure NodeReport where

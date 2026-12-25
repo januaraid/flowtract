@@ -597,7 +597,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
     let (es, hs) ← Exprs.conv D W o cur as
     let s ← sqlType t
     if f.name ∈ lazyNames then
-      if f.safe ∨ as.any (fun a => (partOf a).isSome) then refuse (bareFn f)
+      if as.any (fun a => (partOf a).isSome) then refuse (bareFn f)
       let e ← orRefuse (bareFn f) (lazyExpr f.name es)
       .ok (e, hs)
     else match scalarCallee D f with
@@ -606,7 +606,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
         .ok (.col (cur.length + hs.length), hs ++ [.call c es])
       | none => match freshOf f.name with
       | some g =>
-        if as.length ≠ 0 ∨ f.safe ∨ g.type ≠ s then refuse (bareFn f)
+        if as.length ≠ 0 ∨ g.type ≠ s then refuse (bareFn f)
         .ok (.col (cur.length + hs.length), hs ++ [.fresh g])
       | none =>
         let e ← orRefuse (bareFn f) ((calledFor f (as.filterMap partOf) (some s) es.length).bind (·.expr s es))
@@ -905,8 +905,8 @@ end
 def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
   if D.externs.any fun e => decide (e.name = name) && e.answers sig then [] else
   let known := match kind with
-    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name) || (freshOf name).isSome || name == "GoogleSQL:typeof"
-    | .aggregate => isAgg name
+    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name) || (freshOf name).isSome || typedNames.contains name
+    | .aggregate => isAgg name || (byKind name).isSome
     | .window => isPos name || isAgg name
     | .table => false
   if known then []

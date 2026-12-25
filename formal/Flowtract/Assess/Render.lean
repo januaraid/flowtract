@@ -108,18 +108,6 @@ def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
   if b.sound then [] else [Label.text .defectsText]
 
-/-- 意味: 契約を書けば使える呼び出しのすべてと、それぞれが現れるノード。 -/
-def wantedOf (r : Result) : List (Wanted × List String) :=
-  ((r.nodes.flatMap fun n => n.parts.flatMap (·.wanted)).eraseDups).map fun w =>
-    (w, (r.nodes.filter fun n => n.parts.any (·.wanted.contains w)).map (·.name))
-
-def wantedJson (x : Wanted × List String) : Json :=
-  .obj [("function", .str x.1.function), ("form", .str x.1.form),
-    ("arguments", .arr (x.1.params.map fun p => .obj [("name", if p.name = "" then .null else .str p.name),
-      ("type", match p.type with | some t => .str t | none => .null)])),
-    ("result", match x.1.result with | some t => .str t | none => .null), ("columnsRead", strs x.1.columns),
-    ("nodes", strs x.2), ("notKnown", strs x.1.unknown)]
-
 /-- The document `flowtract-assess-output/1`. -/
 def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
   let x := b.reading
@@ -142,7 +130,6 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
       ("refused", .arr (b.schemaUse.refused.map fun p => .obj [("table", .str p.1), ("reason", .str p.2)]))]),
     ("tables", .arr (r.targets.map targetJson)),
     ("nodes", .arr (r.nodes.map nodeJson)),
-    ("contractsNeeded", .arr ((wantedOf r).map wantedJson)),
     ("warnings", .arr (x.warnings.map fun w =>
       .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
     ("outsidePremises", strs (Adapter.outsidePremises x)),
@@ -220,12 +207,11 @@ def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Node
       (if n.unread.isEmpty then "" else " (declared and not read by the SQL: " ++ oneLine (", ".intercalate n.unread) ++ ")")]) ++
   n.counted.map fun o => "      " ++ line o
 
-/-- 意味: 契約を書けば使える呼び出し 1 つについて書く行。 -/
-def wantedLine (x : Wanted × List String) : String :=
-  "  " ++ oneLine (x.1.function ++ "(" ++ ", ".intercalate (x.1.params.map fun p =>
+/-- 意味: 呼び出しの形 1 つについて書く行。 -/
+def formLine (w : Wanted) : String :=
+  "      " ++ oneLine (w.function ++ "(" ++ ", ".intercalate (w.params.map fun p =>
       (if p.name = "" then "" else p.name ++ " => ") ++ p.type.getD "?") ++ ")" ++
-    (match x.1.result with | some t => " → " ++ t | none => "") ++ " — " ++ x.1.form ++ " — in " ++
-    ", ".intercalate (x.2.take 5)) ++ (if 5 < x.2.length then ", …" else "")
+    (match w.result with | some t => " → " ++ t | none => "") ++ " — " ++ w.form)
 
 /-- 意味: 件数の行。最終テーブルと、すべてのテーブルとビューについて。0 件の位置づけは書かない。 -/
 def overviewLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
@@ -272,12 +258,12 @@ def headLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List St
 def needLines (x : ContractNeed) : List String :=
   ("  " ++ oneLine x.node ++ ": " ++ oneLine x.obstacle.detail ++
     (if x.others then " [this node has other obstacles, which a contract does not remove]" else "")) ::
-  x.calls.map fun c =>
+  (x.forms.map formLine ++ x.calls.map fun c =>
     "      " ++ oneLine (c.written.getD c.name) ++ " — types of the arguments: " ++
       (if c.arguments.isEmpty then "none" else ", ".intercalate c.arguments) ++
       (if c.settled then "" else " (they can rest on the assumed result of another call)") ++
       "; type of the result: not known (analysed as if it were " ++ c.assumed ++ ")" ++
-      (if declarableName c then "" else "; a contract needs the full name project.dataset.function")
+      (if declarableName c then "" else "; a contract needs the full name project.dataset.function"))
 
 def contractLines (r : Result) : List String :=
   if (contractsNeeded r).isEmpty then [] else
@@ -308,9 +294,6 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
         ["  " ++ featureText c.feature ++ " — " ++ c.feature.cls.name ++ " — " ++ toString c.blocked ++ ", " ++ toString c.finals] ++
           (if ns.isEmpty then [] else
             ["      in " ++ oneLine (", ".intercalate (ns.take 5)) ++ (if 5 < ns.length then ", …" else "")])) ++
-  (match wantedOf r with
-    | [] => []
-    | ws => ["", "Possible if an external contract is given (the call as far as it is known; --format json says what is not known):"] ++ ws.map wantedLine) ++
   ["", "Used by the SQL (feature — nodes):"] ++
   used.map (fun c => "  " ++ featureText c.feature ++ " — " ++ toString c.using_ ++
     (if c.syntaxOnly = 0 then "" else " (" ++ toString c.syntaxOnly ++ " from the words of the SQL only)") ++
