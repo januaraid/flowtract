@@ -159,6 +159,45 @@ def cmp (f : Datum → Datum → Option Bool) : List Value → Except Err Value 
     | some b => .ok (some (.bool b))
     | none => .error .typeMismatch
 
+/-- AND of two results, the errors included. -/
+def bothTrue : Except Err Value → Except Err Value → Except Err Value
+  | .ok (some (.bool a)), .ok (some (.bool b)) => .ok (some (.bool (a && b)))
+  | .ok (some (.bool false)), .ok none | .ok none, .ok (some (.bool false)) => .ok (some (.bool false))
+  | .ok none, .ok (some (.bool true)) | .ok (some (.bool true)), .ok none | .ok none, .ok none => .ok none
+  | .error e, _ => .error e
+  | _, .error e => .error e
+  | _, _ => .error .typeMismatch
+
+mutual
+/-- 意味: 2 つの STRUCT の欄を、並びの順に比べた結果。NULL でない値の組に等しくないものがあれば FALSE、無くて NULL の組があれば NULL、
+どれも等しければ TRUE。欄の名前は見ない。 -/
+def eqFields : List Value → List Value → Except Err Value
+  | [], [] => .ok (some (.bool true))
+  | x :: xs, y :: ys => bothTrue (eqCell x y) (eqFields xs ys)
+  | _, _ => .error .typeMismatch
+def eqCell : Option Datum → Option Datum → Except Err Value
+  | some a, some b => eqDatum a b
+  | _, _ => .ok none
+def eqDatum : Datum → Datum → Except Err Value
+  | .struct xs, .struct ys => eqFields xs ys
+  | a, b => cmp eqD [some a, some b]
+end
+
+/-- 意味: `a = b` の値。どちらかが NULL なら NULL。STRUCT は、欄ごとに比べる（`eqFields`）。比べる型でない組はエラー。 -/
+def equal : List Value → Except Err Value
+  | [some (.struct xs), some (.struct ys)] => eqFields xs ys
+  | vs => cmp eqD vs
+
+/-- The answer of `a = b`, if it is TRUE or FALSE. -/
+def equal? (a b : Value) : Option Bool := match equal [a, b] with
+  | .ok (some (.bool b)) => some b
+  | _ => none
+
+/-- The example of the documentation: STRUCT(1, NULL) against STRUCT(1, NULL), STRUCT(2, NULL), and STRUCT(1, 2). -/
+example : equal [some (.struct [some (.int 1), none]), some (.struct [some (.int 1), none])] = .ok none ∧
+    equal? (some (.struct [some (.int 1), none])) (some (.struct [some (.int 2), none])) = some false ∧
+    equal [some (.struct [some (.int 1), some (.int 2)]), some (.struct [some (.int 1), none])] = .ok none := ⟨rfl, rfl, rfl⟩
+
 def intOp (f : Int → Int → Int) : List Value → Except Err Value :=
   strict2 fun
     | .int a, .int b => if b = 0 then .error .divByZero else int64? (f a b)
@@ -171,6 +210,18 @@ def SqlType.comparable : SqlType → Bool
   | .bool | .int64 | .float64 | .string | .date | .timestamp | .numeric | .bignumeric | .bytes | .time | .datetime | .interval
   | .range _ => true
   | _ => false
+
+mutual
+/-- Types whose values `=` compares: the types above, and a STRUCT of them. -/
+def SqlType.equatable : SqlType → Bool
+  | .struct fs => SqlType.equatableAll fs
+  | t => t.comparable
+def SqlType.equatableField : String × SqlType → Bool
+  | (_, t) => t.equatable
+def SqlType.equatableAll : List (String × SqlType) → Bool
+  | [] => true
+  | f :: fs => SqlType.equatableField f && SqlType.equatableAll fs
+end
 
 theorem allHaveType_get : ∀ {xs : List Value} {t : SqlType} {i : Nat} {v : Value},
     Datum.AllHaveType xs t → xs[i]? = some v → v.HasType t
@@ -255,6 +306,138 @@ theorem cmp_total {f : Datum → Datum → Option Bool} {a b : Value} {t : SqlTy
   · exact ⟨_, rfl⟩
   · obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 (hf x y hx hy)
     exact ⟨some (.bool c), by simp [cmp, strict2, hc]⟩
+
+theorem bothTrue_ok {a b : Except Err Value} {v : Value} (h : bothTrue a b = .ok v) : v = none ∨ ∃ c, v = some (.bool c) := by
+  unfold bothTrue at h
+  split at h <;> cases h
+  · exact .inr ⟨_, rfl⟩
+  · exact .inr ⟨_, rfl⟩
+  · exact .inr ⟨_, rfl⟩
+  all_goals exact .inl rfl
+
+theorem equal_bool {a b v : Value} (h : equal [a, b] = .ok v) : v = none ∨ ∃ c, v = some (.bool c) := by
+  unfold equal at h
+  split at h
+  · rename_i xs ys _
+    cases xs <;> cases ys <;> simp only [eqFields] at h
+    · cases h; exact .inr ⟨_, rfl⟩
+    · cases h
+    · cases h
+    · exact bothTrue_ok h
+  · unfold cmp strict2 at h
+    split at h
+    · dsimp only at h; split at h <;> cases h; exact .inr ⟨_, rfl⟩
+    · cases h; exact .inl rfl
+    · cases h
+
+theorem bothTrue_size {a b : Except Err Value} (ha : ∀ k, a ≠ .error (.size k)) (hb : ∀ k, b ≠ .error (.size k)) (k : SizeKind) :
+    bothTrue a b ≠ .error (.size k) := by
+  intro h
+  unfold bothTrue at h
+  split at h <;> cases h
+  · exact ha k rfl
+  · exact hb k rfl
+
+theorem cmp_size {f : Datum → Datum → Option Bool} {vs : List Value} (k : SizeKind) : cmp f vs ≠ .error (.size k) := by
+  intro h
+  unfold cmp strict2 at h
+  split at h
+  · dsimp only at h; split at h <;> cases h
+  · cases h
+  · cases h
+
+mutual
+theorem eqFields_size : ∀ (xs ys : List Value) (k : SizeKind), eqFields xs ys ≠ .error (.size k)
+  | [], [], _ => nofun
+  | [], _ :: _, _ | _ :: _, [], _ => by unfold eqFields; nofun
+  | x :: xs, y :: ys, k => by unfold eqFields; exact bothTrue_size (eqCell_size x y) (eqFields_size xs ys) k
+theorem eqCell_size : ∀ (x y : Option Datum) (k : SizeKind), eqCell x y ≠ .error (.size k)
+  | some a, some b, k => eqDatum_size a b k
+  | none, none, _ | none, some _, _ | some _, none, _ => nofun
+theorem eqDatum_size : ∀ (x y : Datum) (k : SizeKind), eqDatum x y ≠ .error (.size k)
+  | .struct xs, y, k => by
+    cases y <;> first | exact eqFields_size xs _ k | exact cmp_size k
+  | .bool _, _, k | .int _, _, k | .float _, _, k | .str _, _, k | .date _, _, k | .timestamp _, _, k | .json _, _, k | .numeric _, _, k
+  | .bignumeric _, _, k | .bytes _, _, k | .time _, _, k | .datetime _, _, k | .interval .., _, k | .geography _, _, k | .range .., _, k
+  | .arr _, _, k => cmp_size k
+end
+
+theorem equal_typed {a b v : Value} (h : equal [a, b] = .ok v) : v.HasType .bool := by
+  rcases equal_bool h with rfl | ⟨c, rfl⟩
+  · exact Value.null_hasType _
+  · exact hasType_some.2 trivial
+
+theorem bothTrue_total {a b : Except Err Value} (ha : ∃ v, a = .ok v ∧ v.HasType .bool) (hb : ∃ v, b = .ok v ∧ v.HasType .bool) :
+    ∃ v, bothTrue a b = .ok v ∧ v.HasType .bool := by
+  have key : ∃ v, bothTrue a b = .ok v := by
+    obtain ⟨v, rfl, hv⟩ := ha
+    obtain ⟨u, rfl, hu⟩ := hb
+    rcases hv.cases with rfl | ⟨x, rfl, hx⟩ <;> rcases hu.cases with rfl | ⟨y, rfl, hy⟩
+    · exact ⟨_, rfl⟩
+    · cases y <;> simp only [Datum.HasType] at hy; rename_i c; cases c <;> exact ⟨_, rfl⟩
+    · cases x <;> simp only [Datum.HasType] at hx; rename_i c; cases c <;> exact ⟨_, rfl⟩
+    · cases x <;> simp only [Datum.HasType] at hx; cases y <;> simp only [Datum.HasType] at hy; exact ⟨_, rfl⟩
+  obtain ⟨v, h⟩ := key
+  refine ⟨v, h, ?_⟩
+  rcases bothTrue_ok h with rfl | ⟨c, rfl⟩
+  · exact Value.null_hasType _
+  · exact hasType_some.2 trivial
+
+theorem eqD_total {t : SqlType} (hc : t.comparable = true) {x y : Datum} (hx : x.HasType t) (hy : y.HasType t) : (eqD x y).isSome = true := by
+  cases t <;> simp only [SqlType.comparable, Bool.false_eq_true] at hc <;> cases x <;>
+    simp only [Datum.HasType] at hx <;> cases y <;> simp only [Datum.HasType] at hy <;> rfl
+
+theorem eqDatum_plain {t : SqlType} (hc : t.comparable = true) {x y : Datum} (hx : x.HasType t) (hy : y.HasType t) :
+    ∃ v, eqDatum x y = .ok v ∧ v.HasType .bool := by
+  have h : eqDatum x y = cmp eqD [some x, some y] := by
+    cases x <;> cases y <;> first | rfl | skip
+    cases t <;> simp only [SqlType.comparable, Bool.false_eq_true] at hc <;> simp only [Datum.HasType] at hx
+  obtain ⟨v, hv⟩ := cmp_total (hasType_some.2 hx) (hasType_some.2 hy) fun x y hx hy => eqD_total hc hx hy
+  exact ⟨v, h.trans hv, cmp_typed hv⟩
+
+mutual
+theorem eqDatum_total : ∀ {t : SqlType} {x y : Datum}, t.equatable = true → x.HasType t → y.HasType t → ∃ v, eqDatum x y = .ok v ∧ v.HasType .bool
+  | .struct fs, .struct xs, .struct ys, hc, hx, hy => by
+    unfold eqDatum
+    exact eqFields_total (by unfold SqlType.equatable at hc; exact hc) (by unfold Datum.HasType at hx; exact hx) (by unfold Datum.HasType at hy; exact hy)
+  | .struct _, .bool _, _, _, hx, _ | .struct _, .int _, _, _, hx, _ | .struct _, .float _, _, _, hx, _ | .struct _, .str _, _, _, hx, _
+  | .struct _, .date _, _, _, hx, _ | .struct _, .timestamp _, _, _, hx, _ | .struct _, .json _, _, _, hx, _ | .struct _, .numeric _, _, _, hx, _
+  | .struct _, .bignumeric _, _, _, hx, _ | .struct _, .bytes _, _, _, hx, _ | .struct _, .time _, _, _, hx, _ | .struct _, .datetime _, _, _, hx, _
+  | .struct _, .interval .., _, _, hx, _ | .struct _, .geography _, _, _, hx, _ | .struct _, .range .., _, _, hx, _ | .struct _, .arr _, _, _, hx, _ => by
+    simp only [Datum.HasType] at hx
+  | .struct _, .struct _, .bool _, _, _, hy | .struct _, .struct _, .int _, _, _, hy | .struct _, .struct _, .float _, _, _, hy
+  | .struct _, .struct _, .str _, _, _, hy | .struct _, .struct _, .date _, _, _, hy | .struct _, .struct _, .timestamp _, _, _, hy
+  | .struct _, .struct _, .json _, _, _, hy | .struct _, .struct _, .numeric _, _, _, hy | .struct _, .struct _, .bignumeric _, _, _, hy
+  | .struct _, .struct _, .bytes _, _, _, hy | .struct _, .struct _, .time _, _, _, hy | .struct _, .struct _, .datetime _, _, _, hy
+  | .struct _, .struct _, .interval .., _, _, hy | .struct _, .struct _, .geography _, _, _, hy | .struct _, .struct _, .range .., _, _, hy
+  | .struct _, .struct _, .arr _, _, _, hy => by simp only [Datum.HasType] at hy
+  | .bool, _, _, hc, hx, hy | .int64, _, _, hc, hx, hy | .float64, _, _, hc, hx, hy | .string, _, _, hc, hx, hy | .date, _, _, hc, hx, hy
+  | .timestamp, _, _, hc, hx, hy | .json, _, _, hc, hx, hy | .numeric, _, _, hc, hx, hy | .bignumeric, _, _, hc, hx, hy | .bytes, _, _, hc, hx, hy
+  | .time, _, _, hc, hx, hy | .datetime, _, _, hc, hx, hy | .interval, _, _, hc, hx, hy | .geography, _, _, hc, hx, hy | .range _, _, _, hc, hx, hy
+  | .array _, _, _, hc, hx, hy => eqDatum_plain (by unfold SqlType.equatable at hc; exact hc) hx hy
+theorem eqFields_total : ∀ {fs : List (String × SqlType)} {xs ys : List Value}, SqlType.equatableAll fs = true → Datum.FieldsHaveType xs (fs.map (·.2)) →
+    Datum.FieldsHaveType ys (fs.map (·.2)) → ∃ v, eqFields xs ys = .ok v ∧ v.HasType .bool
+  | [], [], [], _, _, _ => ⟨_, rfl, hasType_some.2 trivial⟩
+  | [], _ :: _, _, _, h, _ => h.elim
+  | [], [], _ :: _, _, _, h => h.elim
+  | _ :: _, [], _, _, h, _ => h.elim
+  | _ :: _, _ :: _, [], _, _, h => h.elim
+  | (_, t) :: fs, x :: xs, y :: ys, hc, hx, hy => by
+    simp only [SqlType.equatableAll, SqlType.equatableField, Bool.and_eq_true] at hc
+    unfold eqFields
+    refine bothTrue_total ?_ (eqFields_total hc.2 hx.2 hy.2)
+    match x, y, hx.1, hy.1 with
+    | none, none, _, _ | none, some _, _, _ | some _, none, _, _ => exact ⟨_, rfl, Value.null_hasType _⟩
+    | some a, some b, h1, h2 => exact eqDatum_total hc.1 h1 h2
+end
+
+theorem equal_total {a b : Value} {t : SqlType} (hc : t.equatable = true) (ha : a.HasType t) (hb : b.HasType t) : ∃ v, equal [a, b] = .ok v := by
+  rcases ha.cases with rfl | ⟨x, rfl, hx⟩ <;> rcases hb.cases with rfl | ⟨y, rfl, hy⟩
+  · exact ⟨_, rfl⟩
+  · exact ⟨_, rfl⟩
+  · exact ⟨_, by cases x <;> rfl⟩
+  · obtain ⟨v, h, _⟩ := eqDatum_total hc hx hy
+    exact ⟨v, by rw [← h]; cases x <;> first | rfl | (cases y <;> rfl)⟩
 
 theorem int64?_err {x : Int} {e : Err} (h : int64? x = .error e) : e.ofPlan = false := by
   unfold int64? at h; split at h <;> cases h; rfl

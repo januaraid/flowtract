@@ -333,6 +333,8 @@ structure Delivered where
   exchanges : List Exchange
   warnings : List Adapter.Warning
   readingPremises : List String
+  /-- The statements that were passed over, as they change neither rows nor columns: the node, and what to confirm. -/
+  statementPremises : List (String × String)
   notAnalysed : List (String × String × String)
 
 namespace Delivered

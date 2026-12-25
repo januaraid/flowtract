@@ -47,8 +47,8 @@ def spanIn : (fuel : Nat) → Msg → V (Nat × Nat)
   | 0, m => refuse (.inconsistent m.type "no node")
   | n + 1, .mk t fs =>
     match fs with
-    | [(f, [.msg x])] => if f = "parent" then spanOf 8 (.mk t fs) else spanIn n x
-    | _ => spanOf 8 (.mk t fs)
+    | [(f, [.msg x])] => if f = "parent" then spanOf 16 (.mk t fs) else spanIn n x
+    | _ => spanOf 16 (.mk t fs)
 
 /-- 意味: 文の種類。`declare` の `type` は書かれた型の場所、`value` は DEFAULT の式の場所。`fields` は `SET (a, b) = e`。 -/
 inductive Shape where
@@ -65,7 +65,7 @@ structure Part where
 /-- The kinds of statements that are given to the analyzer. -/
 def plainStatements : List String :=
   ["ast_query_statement_node", "ast_ddl_statement_node", "ast_assert_statement_node", "ast_delete_statement_node", "ast_insert_statement_node",
-    "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node"]
+    "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node", "ast_grant_statement_node", "ast_revoke_statement_node"]
 
 def identifier (m : Msg) : V String :=
   match m.get? "id_string" with
@@ -96,17 +96,17 @@ def blockParts : (fuel : Nat) → Msg → V (List Part)
           | none => refuse (.inconsistent y.type "no statements")
       else if b = "ast_variable_declaration_node" then do
         let names ← identifiers (oneMsg y "variable_list")
-        .ok [⟨.declare names (← spanIf (oneMsg y "type")) (← spanIf (oneMsg y "default_value")), ← spanOf 8 y⟩]
+        .ok [⟨.declare names (← spanIf (oneMsg y "type")) (← spanIf (oneMsg y "default_value")), ← spanOf 16 y⟩]
       else if b = "ast_single_assignment_node" then
         match oneMsg y "variable", oneMsg y "expression" with
-        | some v, some e => do .ok [⟨.set (← identifier v) (← spanIn 8 e), ← spanOf 8 y⟩]
+        | some v, some e => do .ok [⟨.set (← identifier v) (← spanIn 8 e), ← spanOf 16 y⟩]
         | _, _ => refuse (.inconsistent y.type "no variable or no expression")
       else if b = "ast_assignment_from_struct_node" then
         match oneMsg y "struct_expression" with
-        | some e => do .ok [⟨.fields (← identifiers (oneMsg y "variables")) (← spanIn 8 e), ← spanOf 8 y⟩]
+        | some e => do .ok [⟨.fields (← identifiers (oneMsg y "variables")) (← spanIn 8 e), ← spanOf 16 y⟩]
         | none => refuse (.inconsistent y.type "no expression")
       else refuse (.node "AnyASTScriptStatementProto" b)
-    else if plainStatements.contains a then do .ok [⟨.statement (a == "ast_ddl_statement_node"), ← spanOf 8 x⟩]
+    else if plainStatements.contains a then do .ok [⟨.statement (a == "ast_ddl_statement_node"), ← spanIn 8 x⟩]
     else refuse (.node "AnyASTStatementProto" a)
 
 /-- 意味: スクリプトの構文木（`ft_parse_script` の答え）の、文の並び。 -/

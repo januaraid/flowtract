@@ -153,7 +153,7 @@ SQL_CASES = [
     ("array-subquery.json", {"valid_orders": f"SELECT order_id, ARRAY(SELECT customer_id FROM {ORDERS}) AS ids FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs `ARRAY(SELECT ...)` over a query without an order.", DELIVERED),
     ("array-subquery-ordered.json", {"valid_orders": f"SELECT order_id, ARRAY(SELECT customer_id FROM {ORDERS} ORDER BY customer_id) AS ids FROM {ORDERS}"},
-     VALID_ORDERS, "The same with ORDER BY inside the ARRAY.", UNSUPPORTED),
+     VALID_ORDERS, "The same with ORDER BY inside the ARRAY.", DELIVERED),
     # Pipe syntax (`|>`): the analyzer resolves it to the same kinds of nodes as the standard notation, and the
     # same rules judge the resolved tree. `pipe-where-select.json` is the SQL of the fixture in pipe notation.
     ("pipe-where-select.json", {"valid_orders": f"FROM {ORDERS} |> WHERE NOT is_cancelled AND 0 < amount_cents |> SELECT order_id, customer_id, amount_cents"},

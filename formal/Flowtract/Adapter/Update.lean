@@ -238,9 +238,8 @@ def dbtUpdate (strategy : Option String) (key : DeclaredKey) : DeclaredUpdate :=
     else if s = "insert_overwrite" then .byStatement else .other s
 
 /-- 意味: dbt の `full_refresh` の設定から、全件更新を許すかどうかを決める。`false` のときだけ
-「作り直さない」。設定が無い（`null`）なら「許される」。`true`（常に作り直す）は、増分クエリが
-実行されないことを意味し、形式モデルに無いので、読み取りが「意味を定めていない機能」として
-別に挙げる（ここでは「許される」のままにする）。 -/
+「作り直さない」。設定が無い（`null`）なら「許される」。`true`（常に作り直す）のモデルは、テーブルとして
+読む（`Dbt.kindOf`）ので、ここには来ない。 -/
 def dbtFullRefresh (fullRefresh : Option Bool) : FullRefresh :=
   if fullRefresh = some false then .never else .allowed
 

@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.RealWin
 import Flowtract.GoogleSql.Tree.Progress
 import Flowtract.GoogleSql.Tree.RealOver
+import Flowtract.GoogleSql.Tree.RealSorted
 import Flowtract.GoogleSql.Tree.Preserve
 
 /-!
@@ -101,22 +102,28 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     · split at h
       · cases h; exact rsim_cast (by assumption) (by assumption) ih
       · simp at h
-  | .makeStruct .., _, _, h => by simp [Expr.conv] at h
+  | .makeStruct t as, _, _, h => by
+    simp only [Expr.conv, bind_ok, bad_else] at h
+    obtain ⟨⟨es, hs⟩, h1, h2, names, _, h3, h⟩ := h
+    obtain ⟨L, hl⟩ := Exprs.real hk hG hx hO as h1
+    rw [valueArgs_all (by simpa [hl] using h2)] at L
+    cases h
+    exact rsim_struct (by simpa using h3) L
   | .getField t a i, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     cases h; exact rsim_field (Expr.real hk hG hx hO a h1)
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
+    obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
     cases h
-    obtain rfl : hs = [] := by simpa using h3
     obtain rfl : kind = "IN" := by simpa using h1
-    exact rsim_in (Expr.real hk hG hx hO a h2) (by simpa using h6) (conv_cols h5) (handed_ok h4) (Scan.real hk hG hx s h5)
+    exact rsim_in (Expr.real hk hG hx hO a h2) (by simpa using h6) (conv_cols h5) (handed_ok h4 hO) (Scan.real hk hG hx s h5)
   | .subquery t kind ps none s, _, _, h => by
-    rcases subquery_ok h with ⟨rfl, ho, cols, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk', cols, h1, types, P, h2, h3, rfl, rfl⟩
-    · exact rsim_array ho h3 (conv_cols h2) (handed_ok h1) (Scan.real hk hG hx s h2)
-    · refine rsim_subquery ?_ (conv_cols h2) (handed_ok h1) (Scan.real hk hG hx s h2)
+    rcases subquery_ok h with ⟨rfl, ho, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨rfl, ⟨cols, outs⟩, h1, types, ty, P, c, j, h2, h3, h4, rfl, rfl⟩ | ⟨k, hk', ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
+    · exact rsim_array ho h3 (conv_cols h2) (handed_ok h1 hO) (Scan.real hk hG hx s h2)
+    · exact rsim_array_by h3 h4 (handed_ok h1 hO) (Scan.sorted_real hk hG hx s h2)
+    · refine rsim_subquery ?_ (conv_cols h2) (handed_ok h1 hO) (Scan.real hk hG hx s h2)
       rcases hk' with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · exact .inl ⟨rfl, rfl, by simpa using h3⟩
       · exact .inr ⟨rfl, rfl⟩
@@ -407,6 +414,20 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact limit_real (Scan.real hk hG hx _ h4) h3 (by simpa using h0) h5 h
+
+theorem Scan.sorted_real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
+    ∀ (s : Scan) {P : OrderedPlan}, s.sorted D W O = .ok P → SortedReal (meaning D w node) x w G node O s P
+  | .orderBy hd i is, _, h => by
+    obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
+    exact sorted_order_real (Scan.real hk hG hx i h1) h2 hh
+  | .limit hd i c off, _, h => by
+    obtain ⟨hh, rfl, c, n, r, rfl, h1, h2, rfl⟩ := sorted_limit_ok h
+    exact sorted_limit_real (Scan.sorted_real hk hG hx i h2) h1 hh
+  | .project hd cs i, _, h => by
+    obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h
+    exact sorted_project_real (Scan.sorted_real hk hG hx i h1) (fun hO => (Computed.real hk hG hx hO cs h2).1) (fun hO => (Computed.real hk hG hx hO cs h2).2) h3 h4 hh
+  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .analytic .., _, h | .setOp .., _, h
+  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end
 

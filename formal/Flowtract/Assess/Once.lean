@@ -157,7 +157,7 @@ variable {ds : Proto.Descriptors} {cs : List ContractDecl}
 structure Ready (ds : Proto.Descriptors) (cs : List ContractDecl) where
   done : Done
   once : Option (Once ds cs)
-  same : ∀ o ∈ once, done.source = .single (done.raw.kind == .view) o.stmt
+  same : ∀ o ∈ once, done.source = .single done.source.isView o.stmt
 
 /-- `Translate.Progress` with what was converted once. -/
 structure Partial (ds : Proto.Descriptors) (cs : List ContractDecl) where
@@ -170,6 +170,35 @@ structure Partial (ds : Proto.Descriptors) (cs : List ContractDecl) where
 
 def Partial.plain (p : Partial ds cs) : Translate.Progress :=
   ⟨declared cs p.visible fun _ => true, p.tables, p.moved, p.done.map (·.done), p.needed, p.exchanges⟩
+
+/-- `Translate.Done.atReading`; what was converted once is kept. -/
+def Ready.atReading (y : Ready ds cs) : Ready ds cs :=
+  ⟨y.done.atReading, y.once, fun o ho => by
+    have := y.same o ho
+    unfold Translate.Done.atReading
+    generalize hs : y.done.source = s at this ⊢
+    cases s with
+    | single v s =>
+      cases this
+      cases v with
+      | true => rfl
+      | false => dsimp only; rw [hs]; rfl
+    | script | update => cases this⟩
+
+/-- `Translate.Progress.settled`. -/
+def Partial.settled (p : Partial ds cs) (target : String) : Partial ds cs :=
+  { p with done := if p.done.any (!·.done.source.isView) then p.done.map fun y => if y.done.raw.name = target then y.atReading else y else p.done }
+
+theorem Partial.settled_plain (p : Partial ds cs) (target : String) : (p.settled target).plain = p.plain.settled target := by
+  unfold Partial.settled Translate.Progress.settled Translate.settled Partial.plain
+  simp only [List.any_map, Function.comp_def]
+  congr 1
+  split
+  · simp only [List.map_map]
+    refine List.map_congr_left fun y _ => ?_
+    simp only [Function.comp_apply]
+    split <;> rfl
+  · rfl
 
 /-- 意味: 1 つの文についての答えと変換の結果。答えのバイト列、木、列、計画と、使った 1 回だけの変換。 -/
 structure Answered (ds : Proto.Descriptors) (cs : List ContractDecl) where
@@ -324,7 +353,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
         if !a.plan.tables.all ((tables.map (·.table)).contains ·) then
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done
-            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, a.plan.tables.eraseDups⟩,
+            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, a.plan.tables.eraseDups, []⟩,
               a.kept p.moved, a.kept_same p.moved _⟩ a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload⟩, 
               ⟨r.id, r.entry.name, digest sha (k.map (·.requestDigest)) r.payload, digest sha (k.map (·.replyDigest)) a.payload⟩])
@@ -432,7 +461,7 @@ def readyConv (uses : Callee → Bool) (visible : String → Option Layout) (C :
   match y.once with
   | some o =>
     if o.fits visible uses then
-      singleConv C vs (visible y.done.raw.name).isSome y.done.raw.name (y.done.raw.kind == .view) (o.stmt.output.map (·.1)) o.columns o.plan
+      singleConv C vs (visible y.done.raw.name).isSome y.done.raw.name y.done.source.isView (o.stmt.output.map (·.1)) o.columns o.plan
     else stageConv (declared cs visible uses) C vs (y.done.raw.name, y.done.source)
   | none => stageConv (declared cs visible uses) C vs (y.done.raw.name, y.done.source)
 
@@ -470,7 +499,8 @@ theorem readyConv_eq (uses : Callee → Bool) (visible : String → Option Layou
   · rename_i o ho
     split
     · rename_i h
-      rw [y.same o ho, stageConv_single (Once.conv_eq h)]; rfl
+      conv => rhs; rw [y.same o ho]
+      rw [stageConv_single (Once.conv_eq h)]; rfl
     · rfl
   · rfl
 

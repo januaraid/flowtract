@@ -101,6 +101,7 @@ reading_phrase fnConcat : "文字列かバイト列の連結（CONCAT）" := Cor
 reading_phrase fnArrayLength : "配列の長さ（ARRAY_LENGTH）" := Core.Fn.arrayLength
 reading_phrase fnOffset : "配列の要素（OFFSET）" := Core.Fn.offset
 reading_phrase fnField (i : Nat) : "STRUCT の位置{i}の項目" := Core.Fn.field i
+reading_phrase fnStruct (names : List String) : "欄{names}の値を並べた STRUCT" := Core.Fn.struct names
 reading_phrase fnCurrentDate : "実行日（CURRENT_DATE）" := Core.Fn.currentDate
 reading_phrase fnNow : "実行が始まる時刻（CURRENT_TIMESTAMP）" := Core.Fn.now
 reading_phrase fnLib (f : LibFn) : "関数：{f}" := Core.Fn.lib f

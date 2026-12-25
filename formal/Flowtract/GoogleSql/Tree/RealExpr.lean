@@ -150,7 +150,7 @@ theorem conn_tells {abs : Bool} {as : List Core.Expr} {rs : List Res} (h : Each 
   · exact .inl ⟨_, .inl ⟨rfl, rfl⟩, .inr (.inl ⟨(hm _).2 h1, rfl⟩)⟩
 
 /-- A comparison, whatever became of the operands. -/
-theorem cmp_tells {g : Core.Fn} {f : Core.Datum → Core.Datum → Option Bool} (hg : ∀ env, g.app env = Core.cmp f) {a b : Core.Expr} {x y : Res}
+theorem cmp_tells {g : Core.Fn} {f : List Value → Except Err Value} (hg : ∀ env, g.app env = f) {a b : Core.Expr} {x y : Res}
     (ha : Tells (evalAt env o r a) x) (hb : Tells (evalAt env o r b) y) : ∃ c, Tells (evalAt env o r (.call g [a, b])) c ∧ Compared f x y c := by
   rcases ha with ⟨h1, rfl⟩ | ⟨h1, e, rfl⟩
   · rcases hb with ⟨h2, rfl⟩ | ⟨h2, e, rfl⟩
@@ -166,11 +166,14 @@ theorem cmp_boolish {f : Core.Datum → Core.Datum → Option Bool} {v u z : Val
   · subst h; rfl
   · split at h <;> cases h; rfl
 
-theorem compared_boolish {f : Core.Datum → Core.Datum → Option Bool} {x y : Res} {z : Value} (h : Compared f x y (.ok z)) : z.isBoolish = true := by
+theorem compared_boolish {f : List Value → Except Err Value} (hb : ∀ v u z, f [v, u] = .ok z → z.isBoolish = true) {x y : Res} {z : Value} (h : Compared f x y (.ok z)) : z.isBoolish = true := by
   rcases h with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, _, _, h⟩
   · cases h
   · cases h
-  · exact cmp_boolish h.symm
+  · exact hb _ _ _ h.symm
+
+theorem equal_boolish {v u z : Value} (h : Core.equal [v, u] = .ok z) : z.isBoolish = true := by
+  rcases Core.equal_bool h with rfl | ⟨c, rfl⟩ <;> rfl
 
 theorem conn_compared {abs : Bool} {as : List Core.Expr} {rs : List Res} (h : Each (fun a r' => Tells (evalAt env o r a) r') as rs)
     (hb : ∀ v : Value, (.ok v : Res) ∈ rs → v.isBoolish = true) : ∃ res, Tells (evalAt env o r (.conn abs as)) res ∧ Core.OutN abs rs res :=
@@ -252,7 +255,7 @@ theorem Strict.permits {op : Op} {es : List Core.Expr} {e : Core.Expr} (h : Stri
 theorem notEqual_tells {a b : Core.Expr} {rs : List Res} (hr : Each (fun a r' => Tells (evalAt env o r a) r') [a, b] rs) : ∃ res, Tells (evalAt env o r (.call .not [.call .eq [a, b]])) res ∧ Op.Permits env .notEqual rs res := by
   refine Strict.permits (op := .notEqual) (es := [a, b]) ⟨fun h => call_not ⟨_, .head _, call_not h⟩, fun h => ?_⟩ hr
   have h1 := call_all (f := .eq) h
-  have h2 : eqValue (valOf env o r a) (valOf env o r b) = Core.Fn.eq.app env ([a, b].map (valOf env o r)) := rfl
+  have h2 : eqValue (valOf env o r a) (valOf env o r b) = Core.Fn.eq.app env ([a, b].map (valOf env o r)) := by rw [Core.Fn.eq_app]; rfl
   simp only [Op.value, List.map_cons, List.map_nil] at h2 ⊢
   rw [h2]
   cases e : Core.Fn.eq.app env [valOf env o r a, valOf env o r b] with
@@ -268,13 +271,13 @@ theorem notEqual_tells {a b : Core.Expr} {rs : List Res} (hr : Each (fun a r' =>
 theorem nullIf_tells {t : Core.SqlType} {a b : Core.Expr} {rs : List Res} (hr : Each (fun a r' => Tells (evalAt env o r a) r') [a, b] rs) : ∃ res, Tells (evalAt env o r (.ite (.call .eq [a, b]) (.lit t none) a)) res ∧ Op.Permits env .nullIf rs res := by
   refine Strict.permits (op := .nullIf) (es := [a, b]) ⟨fun h => ite_not (.inl (call_not h)), fun h => ?_⟩ hr
   have h1 := call_all (f := .eq) h
-  have h2 : eqValue (valOf env o r a) (valOf env o r b) = Core.Fn.eq.app env ([a, b].map (valOf env o r)) := rfl
+  have h2 : eqValue (valOf env o r a) (valOf env o r b) = Core.Fn.eq.app env ([a, b].map (valOf env o r)) := by rw [Core.Fn.eq_app]; rfl
   simp only [Op.value, List.map_cons, List.map_nil] at h2 ⊢
   rw [h2]
   cases e : Core.Fn.eq.app env [valOf env o r a, valOf env o r b] with
   | ok v =>
     simp only [List.map_cons, List.map_nil, e] at h1
-    refine ite_tells h1 (cmp_boolish e) ?_
+    refine ite_tells h1 (equal_boolish (Core.Fn.eq_app env ▸ e)) ?_
     show Tells _ (if v = some (.bool true) then .ok none else .ok (valOf env o r a))
     by_cases ht : v = some (.bool true)
     · rw [ite_eq_left ht, ite_eq_left (Value.isTrue_iff.2 ht)]; exact .inl ⟨rfl, rfl⟩
@@ -291,14 +294,14 @@ theorem between_tells {x a b : Core.Expr} {rs : List Res} (hr : Each (fun a r' =
   obtain ⟨ra, _, rfl, ha, hr⟩ := each_cons hr
   obtain ⟨rb, m, rfl, hb, hr⟩ := each_cons hr
   obtain rfl : m = [] := by cases m with | nil => rfl | cons => exact hr.elim
-  obtain ⟨c, h1, h2⟩ := cmp_tells (g := .le) (f := Core.leD) (fun _ => rfl) ha hx
-  obtain ⟨d, h3, h4⟩ := cmp_tells (g := .le) (f := Core.leD) (fun _ => rfl) hx hb
+  obtain ⟨c, h1, h2⟩ := cmp_tells (g := .le) (f := Core.cmp Core.leD) (fun _ => rfl) ha hx
+  obtain ⟨d, h3, h4⟩ := cmp_tells (g := .le) (f := Core.cmp Core.leD) (fun _ => rfl) hx hb
   obtain ⟨res, h5, h6⟩ := conn_compared (abs := false) (as := [.call .le [a, x], .call .le [x, b]]) (rs := [c, d]) ⟨h1, h3, trivial⟩
     (fun v hv => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
       rcases hv with rfl | rfl
-      · exact compared_boolish h2
-      · exact compared_boolish h4)
+      · exact compared_boolish (fun _ _ _ => cmp_boolish) h2
+      · exact compared_boolish (fun _ _ _ => cmp_boolish) h4)
   exact ⟨res, h5, .inr (.inr ⟨c, d, h2, h4, h6⟩)⟩
 
 theorem dateSub_tells {d n : Core.Expr} {rs : List Res} (hr : Each (fun a r' => Tells (evalAt env o r a) r') [d, n] rs) : ∃ res, Tells (evalAt env o r (.call .dateAdd [d, .call .neg [n]])) res ∧ Op.Permits env .dateSub rs res := by
@@ -339,7 +342,7 @@ theorem inList_tells {x a : Core.Expr} {as : List Core.Expr} {rs : List Res} (hr
   match rs, hr with
   | rx :: rs, hr =>
   have : ∀ {bs : List Core.Expr} {rs : List Res}, Each (fun a r' => Tells (evalAt env o r a) r') bs rs →
-      ∃ cs, Each (fun b c => Tells (evalAt env o r (.call .eq [x, b])) c) bs cs ∧ Each (fun r' c => Compared Core.eqD rx r' c) rs cs := by
+      ∃ cs, Each (fun b c => Tells (evalAt env o r (.call .eq [x, b])) c) bs cs ∧ Each (fun r' c => Compared Core.equal rx r' c) rs cs := by
     intro bs
     induction bs with
     | nil => intro rs h; cases rs with | nil => exact ⟨[], trivial, trivial⟩ | cons => exact h.elim
@@ -348,11 +351,11 @@ theorem inList_tells {x a : Core.Expr} {as : List Core.Expr} {rs : List Res} (hr
       match rs, h with
       | r1 :: rs, h =>
         obtain ⟨cs, h1, h2⟩ := ih h.2
-        obtain ⟨c, h3, h4⟩ := cmp_tells (g := .eq) (f := Core.eqD) (fun _ => rfl) hr.1 h.1
+        obtain ⟨c, h3, h4⟩ := cmp_tells (g := .eq) (f := Core.equal) Core.Fn.eq_app hr.1 h.1
         exact ⟨c :: cs, ⟨h3, h1⟩, h4, h2⟩
   obtain ⟨cs, h1, h2⟩ := this hr.2
   obtain ⟨res, h5, h6⟩ := conn_compared (abs := true) (Each.map_left.1 h1) (fun v hv => by
-    obtain ⟨_, _, h⟩ := Each.of_mem h2 _ hv; exact compared_boolish h)
+    obtain ⟨_, _, h⟩ := Each.of_mem h2 _ hv; exact compared_boolish (fun _ _ _ => equal_boolish) h)
   exact ⟨res, h5, .inr (.inr ⟨cs, h2, h6⟩)⟩
 
 /-- The moment the statement begins is a value without an error. -/
@@ -673,7 +676,7 @@ theorem first_real : ∀ {as : List Expr} {rs : List Res} {es : List Core.Expr} 
 /-- 意味: WHEN の条件の式 `test e` が、比べる値 `v` と `e` の値との比較を計算すること。 -/
 def TestsR (w : World) (ρo ρ : Row) (v : Value) (test : Core.Expr → Core.Expr) : Prop :=
   ∀ e, ((evalAt w.env ρo ρ e).ok = false → (evalAt w.env ρo ρ (test e)).ok = false) ∧ ((evalAt w.env ρo ρ e).ok = true →
-    (∃ x, Core.cmp Core.eqD [v, valOf w.env ρo ρ e] = .error x ∧
+    (∃ x, Core.equal [v, valOf w.env ρo ρ e] = .error x ∧
       ((evalAt w.env ρo ρ (test e)).ok = false ∨ (evalAt w.env ρo ρ (test e)).val.isBoolish = false)) ∨
     ∃ z, Tells (evalAt w.env ρo ρ (test e)) (.ok z) ∧ z.isBoolish = true ∧ z.isTrue = sameValue v (valOf w.env ρo ρ e))
 
@@ -723,27 +726,16 @@ theorem testsR_id : TestsR w ρo ρ (some (.bool true)) id := by
     refine .inr ⟨_, .inl ⟨hk, rfl⟩, hb, ?_⟩
     rcases Core.boolish_cases hb true with h | h | h <;> simp only [evalAt] at h ⊢ <;> simp only [h] <;> rfl
 
-theorem cmp_same {v u z : Value} (h : Core.cmp Core.eqD [v, u] = .ok z) : z.isTrue = sameValue v u := by
-  unfold Core.cmp at h
-  unfold sameValue
-  cases v <;> cases u <;> simp only [Core.strict2, Except.ok.injEq] at h
-  · subst h; rfl
-  · subst h; rfl
-  · subst h; rfl
-  · simp only [Option.bind_eq_bind, Option.bind_some]
-    split at h
-    · rename_i c hc; cases h; rw [hc]; cases c <;> rfl
-    · cases h
 
 theorem testsR_eq {e : Core.Expr} (hk : (evalAt w.env ρo ρ e).ok = true) : TestsR w ρo ρ (valOf w.env ρo ρ e) fun a => .call .eq [e, a] := by
   intro a
   refine ⟨fun h => call_not ⟨a, by simp, h⟩, fun h => ?_⟩
   have h1 := call_all (env := w.env) (o := ρo) (r := ρ) (f := .eq) (as := [e, a]) (by simp [hk, h])
-  have h2 : Core.Fn.eq.app w.env ([e, a].map (valOf w.env ρo ρ)) = Core.cmp Core.eqD [valOf w.env ρo ρ e, valOf w.env ρo ρ a] := rfl
+  have h2 : Core.Fn.eq.app w.env ([e, a].map (valOf w.env ρo ρ)) = Core.equal [valOf w.env ρo ρ e, valOf w.env ρo ρ a] := by rw [Core.Fn.eq_app]; rfl
   rw [h2] at h1
-  cases hc : Core.cmp Core.eqD [valOf w.env ρo ρ e, valOf w.env ρo ρ a] with
+  cases hc : Core.equal [valOf w.env ρo ρ e, valOf w.env ρo ρ a] with
   | error x => rw [hc] at h1; exact .inl ⟨x, rfl, .inl h1.error⟩
-  | ok z => rw [hc] at h1; exact .inr ⟨z, h1, cmp_boolish hc, cmp_same hc⟩
+  | ok z => rw [hc] at h1; exact .inr ⟨z, h1, equal_boolish hc, equal_same hc⟩
 
 theorem operands_length {r : Asn} : ∀ {as : List Expr} {rs : List Res}, Operands.Ev M x o r as rs → rs.length = as.length
   | _, _, .nil => rfl
@@ -876,29 +868,44 @@ theorem rsim_field {t : Ty} {a : Expr} {i : Nat} {e : Core.Expr} {hs : List Hois
           | none => rfl
           | some y => exact absurd ⟨xs, y, e, hy⟩ hx
 
+theorem rsim_struct {t : Ty} {as : List Expr} {names : List String} {es : List Core.Expr} {hs : List Hoist} (hl : names.length = es.length)
+    (L : RLSim M x o w G node ρo cur as es hs) : RSim M x o w G node ρo cur (.makeStruct t as) (.call (.struct names) es) hs := by
+  intro ρ ρ' r hh hr tail
+  obtain ⟨rs, h1, h2⟩ := L ρ ρ' r hh hr tail
+  rcases tells_all (Each.map_left.1 h1) with ⟨h3, rfl⟩ | ⟨⟨d, hd, h3⟩, e, he⟩
+  · have h4 := call_all (env := w.env) (o := ρo) (r := ρ' ++ tail) (f := .struct names) (as := es) (by simpa using h3)
+    simp only [Core.Fn.app, List.length_map, hl, ↓reduceIte] at h4
+    refine ⟨_, h4, .makeStruct (operands_vals ?_)⟩
+    rw [List.map_map] at h2 ⊢; exact h2
+  · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd
+    exact ⟨.error e, tells_error (call_not ⟨a, ha, h3⟩), .makeErr (operands_error h2 he)⟩
+
 /-! ## Subqueries -/
 
-theorem params_exist {ps : List (Col × Bool)} {cols : List (Col × Nat)} {r : Asn} {ρ : Row} (hr : Reads cur r ρ)
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols) : ∃ p, Params o r ps p := by
-  have : ∃ vs, Each (fun (c : Col × Bool) v => (if c.2 then o c.1.id else r c.1.id) = some v) ps vs := by
-    refine Each.exists fun p hp => ?_
-    obtain ⟨q, _, h1, _, h3⟩ := Each.of_mem (Each.flip hc) p hp
-    obtain ⟨v, h4, _⟩ := hr.place h3
-    exact ⟨v, by simpa [h1] using h4⟩
-  obtain ⟨vs, h⟩ := this
-  exact ⟨_, vs, mapM_some.2 h, rfl⟩
+theorem const_runs : ∀ {outs : List Hoist} {vs : List Value} {ρ ρ' : Row}, Each (Const ρo) outs vs → HRuns w G node ρo outs ρ ρ' → ρ' = ρ ++ vs
+  | [], [], _, _, _, h => by rw [List.append_nil]; exact h
+  | _ :: _, _ :: _, _, _, ⟨⟨j, rfl, hj⟩, hc⟩, ⟨v, ⟨_, h1⟩, h⟩ => by
+    obtain rfl : v = _ := h1
+    rw [const_runs hc h, valOf, outer_pure hj, List.append_assoc]; rfl
+
+theorem Handing.real {n : Nat} {ps : List (Col × Bool)} {cols : List (Col × Nat)} {outs : List Hoist} (h : Handing o ρo cur n ps cols outs)
+    {r : Asn} {ρ ext ρ' : Row} (hr : Reads cur r ρ) (hn : (ρ ++ ext).length = n) (hh : HRuns w G node ρo outs (ρ ++ ext) ρ') : Hands o r ρ' ps cols := by
+  obtain ⟨vs, h1, h2⟩ := h
+  rw [const_runs h1 hh]; exact h2 r ρ ext hr hn
 
 theorem rsim_subquery {t : Ty} {k : Core.SubKind} {kind : String} {ps : List (Col × Bool)} {s : Scan} {cols : List (Col × Nat)}
     {types : List Core.SqlType} {P : Plan} (hk : (kind = "SCALAR" ∧ k = .scalar ∧ P.cols.length = 1) ∨ (kind = "EXISTS" ∧ k = .exists))
     (hcols : P.cols = s.head.cols)
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols)
+    {outs : List Hoist} (hc : Handing o ρo cur cur.length ps cols outs)
     (h : RSSim M x w G node ⟨cols, types⟩ s P) :
-    RSim M x o w G node ρo cur (.subquery t kind ps none s) (.col cur.length) [.sub k P.rel] := by
-  rintro ρ _ r ⟨v, ⟨t1, h1, h2, h3⟩, rfl⟩ hr tail
-  obtain ⟨p, hp⟩ := params_exist (o := o) hr hc
-  obtain ⟨l, t', h4, h5, h6, -⟩ := h p ρ t1 (params_sees hr hc hp) h1
+    RSim M x o w G node ρo cur (.subquery t kind ps none s) (.col (cur.length + outs.length)) (outs ++ [.sub k P.rel]) := by
+  intro ρ _ r hh hr tail
+  obtain ⟨ρ1, h0, v, ⟨t1, h1, h2, h3⟩, rfl⟩ := hh.split
+  have hands := hc.real (ext := []) hr (by simpa using hr.1) (by simpa using h0)
+  obtain ⟨p, hp⟩ := hands.exists
+  obtain ⟨l, t', h4, h5, h6, -⟩ := h p ρ1 t1 (hands.sees hp) h1
   replace h4 : t'.Perm t1 := by split at h4 <;> first | exact h4 | exact h4 ▸ .refl _
-  refine ⟨.ok v, by simpa using tells_last (hs := []) (G := G) (node := node) hr.1 rfl v tail, ?_⟩
+  refine ⟨.ok v, tells_last hr.1 h0 v tail, ?_⟩
   rcases hk with ⟨rfl, rfl, hl⟩ | ⟨rfl, rfl⟩
   · match l, t', t1, h6, h4.length_eq with
     | [], [], [], _, _ => subst h3; exact .scalarNone hp h5

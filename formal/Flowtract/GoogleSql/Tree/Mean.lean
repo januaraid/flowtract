@@ -20,8 +20,8 @@ def oneRes : Except Err Core.Table → Res
   | .error _ => .error .external
 
 /-- 意味: 2 つの引数の結果を比べた結果。どちらかがエラーなら、そのエラー。 -/
-def Compared (f : Core.Datum → Core.Datum → Option Bool) (r s c : Res) : Prop :=
-  (∃ e, r = .error e ∧ c = .error e) ∨ (∃ e, s = .error e ∧ c = .error e) ∨ ∃ v u, r = .ok v ∧ s = .ok u ∧ c = Core.cmp f [v, u]
+def Compared (f : List Value → Except Err Value) (r s c : Res) : Prop :=
+  (∃ e, r = .error e ∧ c = .error e) ∨ (∃ e, s = .error e ∧ c = .error e) ∨ ∃ v u, r = .ok v ∧ s = .ok u ∧ c = f [v, u]
 
 /-- **What a function defined by others permits**, beside its value on the values of all arguments.
 
@@ -34,8 +34,8 @@ def Compared (f : Core.Datum → Core.Datum → Option Bool) (r s c : Res) : Pro
 
 例: `10 BETWEEN 1 / 0 AND 5` に許される結果は、エラーと FALSE。 -/
 def Op.Early (env : Core.Env) : Op → List Res → Res → Prop
-  | .between, [x, a, b], res => ∃ c d, Compared Core.leD a x c ∧ Compared Core.leD x b d ∧ Core.OutN false [c, d] res
-  | .inList, x :: rs, res => ∃ cs, Core.Each (fun r c => Compared Core.eqD x r c) rs cs ∧ Core.OutN true cs res
+  | .between, [x, a, b], res => ∃ c d, Compared (Core.cmp Core.leD) a x c ∧ Compared (Core.cmp Core.leD) x b d ∧ Core.OutN false [c, d] res
+  | .inList, x :: rs, res => ∃ cs, Core.Each (fun r c => Compared Core.equal x r c) rs cs ∧ Core.OutN true cs res
   | .dateSub, [_, .ok n], res => ∃ e, Core.Fn.neg.app env [n] = .error e ∧ res = .error e
   | _, _, _ => False
 

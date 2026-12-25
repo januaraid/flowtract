@@ -441,22 +441,13 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
 SQL も、NULL を許さない列の宣言も無い。そうでないノードは、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
 def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.all (!·.notNull)
 
-/-- Step 5: a logical view with other SQL beside its query, and a target that is a view over a table, are outside the supported
-range. -/
-def checkKinds (target : String) (nodes : List RawNode) : M Unit :=
+/-- Step 5: a logical view with other SQL beside its query is outside the supported range. -/
+def checkKinds (nodes : List RawNode) : M Unit :=
   match nodes.find? fun n => n.kind == .view && !queryOnly n with
   | some n =>
     stopUnsupported n.name "statements around a view"
       "what a view shows is computed when it is read, and the SQL sent before and after it is run when it is created; this is not supported"
-  | none =>
-    if (nodes.find? (·.name == target)).any (·.kind == .view) then
-      match nodes.find? (·.kind != .view) with
-      | some n =>
-        stopUnsupported target "view over a table"
-          ("the target is a logical view and its closure contains the table " ++ n.name ++
-            ": what such a view shows depends on the inputs at the time the table was last run and on the inputs at the time the view is read; this meaning over two input states is not supported")
-      | none => .ok ()
-    else .ok ()
+  | none => .ok ()
 
 /-- The nodes with the compiled SQL the artifact has for them. -/
 def nodeSqls (nodes : List RawNode) : M (List (RawNode × String)) :=
@@ -608,8 +599,8 @@ theorem targetReading_ok {i : StepInput} {rep : ReadReport} {tr : TargetReport}
 * `target` — 対象
 * `nodes` — 依存閉包のノード
 * `n` — そのうちの 1 つ -/
-theorem checkKinds_ok {target : String} {nodes : List RawNode}
-    (h : checkKinds target nodes = .ok ()) : ∀ n ∈ nodes, n.kind = .view → queryOnly n = true := by
+theorem checkKinds_ok {nodes : List RawNode}
+    (h : checkKinds nodes = .ok ()) : ∀ n ∈ nodes, n.kind = .view → queryOnly n = true := by
   unfold checkKinds at h
   split at h
   · cases h

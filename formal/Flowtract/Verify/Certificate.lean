@@ -281,6 +281,7 @@ def fnTree : Fn → Tree
   | .arrayLength => .node [.nat 23] | .offset => .node [.nat 24] | .now => .node [.nat 25]
   | .lib f => .node [.nat 26, Tree.ofList Tree.nat (Family.code f)]
   | .builtin f => .node [.nat 27, Tree.ofList Tree.nat f.code]
+  | .struct names => .node [.nat 28, Tree.ofList Tree.str names]
 
 /-- 意味: 関数の番号だけを取り出したもの。 -/
 theorem fnTree_inj (a b : Fn) : fnTree a = fnTree b ↔ a = b := by
@@ -288,6 +289,8 @@ theorem fnTree_inj (a b : Fn) : fnTree a = fnTree b ↔ a = b := by
   · intro h
     cases a <;> cases b <;> first | rfl | (simp [fnTree, Tree.ofBool_inj] at h; done) | skip
     all_goals first
+      | (simp only [fnTree, Tree.node.injEq, List.cons.injEq, Tree.ofList_inj (f := Tree.str) (fun _ _ => Tree.str_inj), true_and, and_true] at h
+         exact congrArg Fn.struct h)
       | (simp only [fnTree, Tree.node.injEq, List.cons.injEq, Tree.ofList_inj (f := Tree.nat) (by simp), true_and, and_true] at h
          first | rw [Family.code_inj h] | rw [BuiltinFn.code_inj h])
       | (rename_i x y; cases x <;> cases y <;> first | rfl | (simp [fnTree, Tree.ofBool] at h; done))

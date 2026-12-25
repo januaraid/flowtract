@@ -20,7 +20,7 @@ open Core (SqlType Rel Views Closure Branch Segment Update after)
 
 /-- 意味: パイプラインのノード 1 つの処理。
 * `single` — 1 つの問い合わせで作り直すテーブルか、論理ビュー。
-* `script` — 複数の文で作り直すテーブル。最後の文が、ノードの名前のテーブルを作る。
+* `script` — 複数の文で作り直すテーブル。文の 1 つが、ノードの名前のテーブルを作る。
 * `update` — 実行の前の状態に応じて変わる処理。順に、テーブルが無いとき、あるとき、全件更新のとき（許されていなければ「なし」）。最後の文が、
   名前 `after n` のテーブルを作る。 -/
 inductive Stage where
@@ -75,17 +75,16 @@ def Converted.hasState (x : Converted) : Bool := x.stage.state?.isSome
 /-- The statements of a closure without views. -/
 def segmentOf (cl : Closure) : Segment := cl.map fun x => (x.1, match x.2 with | .table q _ | .view q _ => q, x.2.cols)
 
-/-- 意味: 順に実行する文の並びの変換。どれもテーブルを作る文で、最後の文がテーブル `out` を作る。結果は、文の並びと、最後の文の列。 -/
+/-- 意味: 順に実行する文の並びの変換。どれもテーブルを作る文で、そのうちの 1 つがテーブル `out` を作る。その後に、確かめるだけの文があってもよい。結果は、文の並びと、`out` の列。 -/
 def segmentConv (D : Decls) (C : Core.Decls) (vs : Views) (out : String) (ns : List Node) : V (Segment × List (String × SqlType)) := do
   let cl ← nodesConv D C vs ns
   if ns.any (·.isView) then bad "script" s!"a statement for {out} defines a view"
-  match ns.getLast?, cl.getLast? with
-  | some x, some y =>
-    if x.name ≠ out then bad "script" s!"the last statement makes {x.name}, not {out}"
+  match (ns.zip cl).find? (·.1.name == out) with
+  | some (x, y) =>
     let names := x.stmt.output.map (·.1)
     if names.length ≠ y.2.cols.length then bad "script" s!"the columns of {out}"
     .ok (segmentOf cl, names.zip y.2.cols)
-  | _, _ => bad "script" s!"no statement makes {out}"
+  | none => bad "script" s!"no statement makes {out}"
 
 /-- 意味: 変換したノードを、後のノードが読む表として加える。 -/
 def Decls.addCols (D : Decls) (n : String) (cols : List (String × SqlType)) : Decls := D.add n (cols.map (·.1)) (cols.map (·.2))
@@ -213,12 +212,12 @@ structure Follows (D : Decls) (C : Core.Decls) (made : List String) (D' : Decls)
 theorem nodesConv_append : ∀ (a : List Node) {D D' : Decls} {C C' : Core.Decls} {vs : Views} {cl : Closure}, nodesConv D C vs a = .ok cl →
     (∀ x ∈ a, x.isView = false) → D.Within D' → C.Within C' → (∀ x ∈ a, D'.tables x.name = none) →
     ∃ D'' C'', Follows D' C' (a.map (·.name)) D'' C'' ∧
-      (∀ x y, a.getLast? = some x → cl.getLast? = some y →
+      (∀ (k : Nat) x y, a[k]? = some x → cl[k]? = some y →
         D''.tables x.name = some ⟨x.stmt.output.map (·.1), y.2.cols, (List.range y.2.cols.length).map some⟩ ∧ C''.tables x.name = some y.2.cols) ∧
       ∀ rest k, nodesConv D'' C'' vs rest = .ok k → nodesConv D' C' vs (a ++ rest) = .ok (cl ++ k)
   | [], D, D', C, C', vs, cl, h, _, _, _, _ => by
     cases h
-    exact ⟨D', C', ⟨fun _ _ => ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl, rfl⟩, nofun, fun _ _ hk => hk⟩
+    exact ⟨D', C', ⟨fun _ _ => ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl, rfl⟩, fun k _ _ h => by simp at h, fun _ _ hk => hk⟩
   | x :: a, D, D', C, C', vs, cl, h, hv, hD, hC, hf => by
     obtain ⟨-, cols, r, cl', h1, h2, h3, h4⟩ := nodesConv_cons h
     rcases h4 with ⟨e, -⟩ | ⟨e, h4, rfl⟩
@@ -231,20 +230,16 @@ theorem nodesConv_append : ∀ (a : List Node) {D D' : Decls} {C C' : Core.Decls
     obtain ⟨D'', C'', f, hl, hr⟩ := nodesConv_append a h4 (fun y hy => hv y (List.mem_cons_of_mem _ hy))
       (hD.add x.name _ _) (addTable_within hC x.name _) (fun y hy => by simp [Decls.add, hne y hy, hf y (List.mem_cons_of_mem _ hy)])
     have hx : x.name ∉ a.map (·.name) := fun hm => by obtain ⟨y, hy, e⟩ := List.mem_map.1 hm; exact hne y hy e
-    refine ⟨D'', C'', ⟨fun m hm => ?_, ⟨f.contracts.1, f.contracts.2⟩, f.externs, f.models⟩, fun y z hy hz => ?_, fun rest k hk => ?_⟩
+    refine ⟨D'', C'', ⟨fun m hm => ?_, ⟨f.contracts.1, f.contracts.2⟩, f.externs, f.models⟩, fun k y z hy hz => ?_, fun rest k hk => ?_⟩
     · simp only [List.map_cons, List.mem_cons, not_or] at hm
       simpa [Decls.add, addTable, hm.1] using f.other m hm.2
-    · cases a with
-      | nil =>
-        cases h4
-        simp only [List.getLast?_singleton, Option.some.injEq] at hy hz
+    · cases k with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hy hz
         subst hy hz
         obtain ⟨g1, g2⟩ := f.other x.name hx
         simp [g1, g2, Decls.add, addTable, Core.Node.cols, (Stmt.conv_columns h1).1]
-      | cons b a =>
-        have hc : cl' ≠ [] := by rintro rfl; have := congrArg List.length (nodesConv_names _ h4).1; simp at this
-        obtain ⟨c, cl'', rfl⟩ := List.exists_cons_of_ne_nil hc
-        exact hl y z (by simpa using hy) (by simpa using hz)
+      | succ k => exact hl k y z (by simpa using hy) (by simpa using hz)
     · exact nodesConv_next (hv x List.mem_cons_self) (hf x List.mem_cons_self) (Stmt.conv_within hD _ _ h1)
         (Core.Rel.type_within hC h2) (fun m hm => by
           obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.1 (h3 m hm); rw [hC.tables m ts ht]; rfl) (hr rest k hk)
@@ -277,7 +272,7 @@ theorem addCols_other (D : Decls) {n m : String} (cols : List (String × SqlType
 
 theorem segmentConv_ok {D : Decls} {C : Core.Decls} {vs : Views} {out : String} {ns : List Node} {seg cols}
     (h : segmentConv D C vs out ns = .ok (seg, cols)) :
-    nodesConv D C vs ns = .ok seg.closure ∧ (∀ x ∈ ns, x.isView = false) ∧ ∃ x y, ns.getLast? = some x ∧ seg.closure.getLast? = some y ∧
+    nodesConv D C vs ns = .ok seg.closure ∧ (∀ x ∈ ns, x.isView = false) ∧ ∃ (k : Nat) (x : Node) (y : String × Core.Node), ns[k]? = some x ∧ seg.closure[k]? = some y ∧
       x.name = out ∧ x.stmt.output.map (·.1) = cols.map (·.1) ∧ y.2.cols = cols.map (·.2) := by
   simp only [segmentConv, bind_ok, bad_else] at h
   obtain ⟨cl, h1, h2, h3⟩ := h
@@ -288,10 +283,13 @@ theorem segmentConv_ok {D : Decls} {C : Core.Decls} {vs : Views} {out : String} 
     obtain ⟨z, hz, e⟩ := List.mem_map.1 this
     rw [← (Prod.mk.inj e).2]; exact h2 z hz
   split at h3
-  · rename_i x y hx hy
+  · rename_i x y hf
+    obtain ⟨k, hk⟩ := List.getElem?_of_mem (List.mem_of_find?_eq_some hf)
+    obtain ⟨hx, hy⟩ := List.getElem?_zip_eq_some.1 hk
+    have e1 : x.name = out := by simpa using List.find?_some hf
     simp only [bad_else, Except.ok.injEq, Prod.mk.injEq, Decidable.not_not] at h3
-    obtain ⟨e1, e2, rfl, rfl⟩ := h3
-    refine ⟨by rw [segmentOf_closure hc]; exact h1, h2, x, y, hx, by rw [segmentOf_closure hc]; exact hy, e1, ?_, ?_⟩
+    obtain ⟨e2, rfl, rfl⟩ := h3
+    refine ⟨by rw [segmentOf_closure hc]; exact h1, h2, k, x, y, hx, by rw [segmentOf_closure hc]; exact hy, e1, ?_, ?_⟩
     · rw [List.map_fst_zip (by omega)]
     · rw [List.map_snd_zip (by omega)]
   · simp at h3
@@ -302,9 +300,9 @@ theorem segment_case {D D₀ D' : Decls} {C C₀ C' : Core.Decls} {vs : Views} {
     (hf : ∀ m ∈ ns.map (·.name), D'.tables m = none) (hc : ∀ m ∈ ns.map (·.name), C.tables m = none) :
     ∃ D'' C'', Follows D' C' (ns.map (·.name)) D'' C'' ∧ (D.addCols out cols).Within D'' ∧ (addTable C out (cols.map (·.2))).Within C'' ∧
       ∀ rest k, nodesConv D'' C'' vs rest = .ok k → nodesConv D' C' vs (ns ++ rest) = .ok (seg.closure ++ k) := by
-  obtain ⟨h1, h2, x, y, hx, hy, rfl, e1, e2⟩ := segmentConv_ok h
+  obtain ⟨h1, h2, k, x, y, hx, hy, rfl, e1, e2⟩ := segmentConv_ok h
   obtain ⟨D'', C'', f, hl, hr⟩ := nodesConv_append ns h1 h2 h0 c0 fun x hx => hf _ (List.mem_map_of_mem hx)
-  obtain ⟨l1, l2⟩ := hl x y hx hy
+  obtain ⟨l1, l2⟩ := hl k x y hx hy
   refine ⟨D'', C'', f, ⟨fun m l hm => ?_, fun g c hg => ?_, by rw [f.externs]; exact hD.externs, by rw [f.models]; exact hD.models⟩, ⟨fun m ts hm => ?_, fun g c hg => ?_⟩, hr⟩
   · by_cases e : m = x.name
     · rw [e, addCols_self] at hm; cases hm; rw [e, l1, e1, e2]; rfl
@@ -594,18 +592,16 @@ theorem nodesConv_columns : ∀ {nodes : List Node} {D : Decls} {C : Core.Decls}
     | succ k =>
       rcases h with ⟨-, h2, rfl⟩ | ⟨-, h2, rfl⟩ <;> exact nodesConv_columns h2 k y z hk hz
 
-/-- The last statement of a row of statements has the columns of its result. -/
+/-- The statement that makes the table has the columns of the result. -/
 theorem segmentConv_output {D : Decls} {C : Core.Decls} {vs : Views} {out : String} {ns : List Node} {sc : Segment × List (String × SqlType)}
     (h : segmentConv D C vs out ns = .ok sc) : ∃ y ∈ ns, y.isView = false ∧ y.name = out ∧ y.stmt.output.map (·.1) = sc.2.map (·.1) ∧
       y.stmt.output.mapM (fun c => sqlType c.2.type) = .ok (sc.2.map (·.2)) := by
-  obtain ⟨g0, g1, y, z, g2, g3, g4, g5, g6⟩ := segmentConv_ok h
-  refine ⟨y, List.mem_of_getLast? g2, g1 y (List.mem_of_getLast? g2), g4, g5, ?_⟩
-  have hl : sc.1.closure.length = ns.length := by simpa using congrArg List.length (nodesConv_names _ g0).1
-  rw [List.getLast?_eq_getElem?] at g2 g3
+  obtain ⟨g0, g1, k, y, z, g2, g3, g4, g5, g6⟩ := segmentConv_ok h
+  refine ⟨y, List.mem_of_getElem? g2, g1 y (List.mem_of_getElem? g2), g4, g5, ?_⟩
   rw [← g6]
-  exact nodesConv_columns g0 _ _ _ g2 (hl ▸ g3)
+  exact nodesConv_columns g0 k _ _ g2 g3
 
-/-- **The columns of a node are those of the output of its last statement, in every case.** -/
+/-- **The columns of a node are those of the output of the statement that makes its table, in every case.** -/
 theorem stagesConv_output (p : String → Branch) : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs : List Converted},
     stagesConv D C vs es = .ok cs → ∀ (k : Nat) (x : String × Stage) (c : Converted), es[k]? = some x → cs[k]? = some c →
     ∃ y ∈ x.2.nodes x.1 (p x.1), y.name = (if x.2.isUpdate then after x.1 else x.1) ∧ y.stmt.output.map (·.1) = c.cols.map (·.1) ∧
@@ -710,8 +706,8 @@ theorem stagesConv_last (p : String → Branch) : ∀ {es : Stages} {D : Decls} 
     simp only [stagesConv, bind_ok, Except.ok.injEq] at h
     obtain ⟨⟨seg, cols⟩, h1, cs', h', rfl⟩ := h
     rcases List.mem_cons.1 hx with rfl | hx
-    · obtain ⟨-, g1, y, -, g2, -, g3, -⟩ := segmentConv_ok h1
-      exact ⟨y, List.mem_of_getLast? g2, g1 y (List.mem_of_getLast? g2), g3⟩
+    · obtain ⟨-, g1, _, y, -, g2, -, g3, -⟩ := segmentConv_ok h1
+      exact ⟨y, List.mem_of_getElem? g2, g1 y (List.mem_of_getElem? g2), g3⟩
     · exact stagesConv_last p h' x hx hv
   | (n, .update c u r) :: rest, D, C, vs, cs, h, x, hx, hv => by
     simp only [stagesConv, bind_ok, refuse_else, Except.ok.injEq] at h
@@ -719,8 +715,8 @@ theorem stagesConv_last (p : String → Branch) : ∀ {es : Stages} {D : Decls} 
     rcases List.mem_cons.1 hx with rfl | hx
     · have last : ∀ {D C out ns} {sc : Segment × List (String × SqlType)}, segmentConv D C vs out ns = .ok sc → ∃ y ∈ ns, y.isView = false ∧ y.name = out := by
         intro D C out ns sc h
-        obtain ⟨-, g1, y, -, g2, -, g3, -⟩ := segmentConv_ok h
-        exact ⟨y, List.mem_of_getLast? g2, g1 y (List.mem_of_getLast? g2), g3⟩
+        obtain ⟨-, g1, _, y, -, g2, -, g3, -⟩ := segmentConv_ok h
+        exact ⟨y, List.mem_of_getElem? g2, g1 y (List.mem_of_getElem? g2), g3⟩
       have usual : ∃ y ∈ (if (p n).present then u else c), y.isView = false ∧ y.name = after n := by
         split
         · exact last h2

@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.FailWin
 import Flowtract.GoogleSql.Tree.FailJoin
+import Flowtract.GoogleSql.Tree.FailSorted
 
 /-!
 # Flowtract.GoogleSql.Tree.FailTree — where the plan stops, the tree permits an error
@@ -22,24 +23,31 @@ theorem RLFail.call {f : Fn} {t : Ty} {as : List Expr} {hs : List Hoist} (L : RL
 theorem RFail.cast {t : Ty} {a : Expr} {s : Bool} {hs : List Hoist} (h : RFail M x o w G F node ρo cur a hs) : RFail M x o w G F node ρo cur (.cast t a s) hs :=
   fun ρ r hh hr => by obtain ⟨p, e, h1, h2⟩ := h ρ r hh hr; exact ⟨p, e, .cast h1, h2⟩
 
+theorem RLFail.makeStruct {t : Ty} {as : List Expr} {hs : List Hoist} (L : RLFail M x o w G F node ρo cur as hs) :
+    RFail M x o w G F node ρo cur (.makeStruct t as) hs := fun ρ r hh hr => by
+  obtain ⟨a, ha, H⟩ := L ρ hh
+  obtain ⟨p, e, h1, h2⟩ := H r hr
+  exact ⟨p, e, .makeStruct ha h1, h2⟩
+
 theorem RFail.getField {t : Ty} {a : Expr} {i : Nat} {hs : List Hoist} (h : RFail M x o w G F node ρo cur a hs) : RFail M x o w G F node ρo cur (.getField t a i) hs :=
   fun ρ r hh hr => by obtain ⟨p, e, h1, h2⟩ := h ρ r hh hr; exact ⟨p, e, .getField h1, h2⟩
 
 theorem rfail_array {t : Ty} {ty : Core.SqlType} {ps : List (Col × Bool)} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols)
+    {outs : List Hoist} (hc : Handing o ρo cur cur.length ps cols outs)
     (h : RSSim M x w G node ⟨cols, types⟩ s P) (h' : RSFail M x w G F node ⟨cols, types⟩ s P) :
-    RFail M x o w G F node ρo cur (.subquery t "ARRAY" ps none s) [.sub .scalar (arraySub ty P.rel)] := by
-  rintro ρ r ((hh | ⟨t1, h1, h2⟩) | ⟨_, _, hh⟩) hr
-  · obtain ⟨p, hp⟩ := params_exist (o := o) hr hc
+    RFail M x o w G F node ρo cur (.subquery t "ARRAY" ps none s) (outs ++ [.sub .scalar (arraySub ty P.rel)]) := by
+  intro ρ r hh hr
+  obtain ⟨ρ1, hands, (hh | ⟨t1, h1, h2⟩) | ⟨_, _, hh⟩⟩ := hc.fails (ext := []) hr (by simpa using hr.1) (by simpa using hh)
+  · obtain ⟨p, hp⟩ := hands.exists
     rcases over_breaks ⟨rfl, rfl⟩ (by simp; exact ⟨rfl, rfl⟩) hh with hh | ⟨u, h1, a, ha, s', sh, _, h2⟩
-    · obtain ⟨e, he⟩ := h' p ρ (params_sees hr hc hp) hh
+    · obtain ⟨e, he⟩ := h' p ρ1 (hands.sees hp) hh
       exact ⟨_, e, .sub, .subErr hp he⟩
     · obtain rfl : a = ⟨.arrayAgg, [.col 0]⟩ := by simpa using ha
-      obtain ⟨l, t', h4, h5, h6, -⟩ := h p ρ u (params_sees hr hc hp) h1
+      obtain ⟨l, t', h4, h5, h6, -⟩ := h p ρ1 u (hands.sees hp) h1
       have h7 : l.length = u.length := (Each.length h6).trans (perm_of_order h4).length_eq
       refine ⟨_, _, .sub, Expr.Ev.arrayMany hp h5 fun hi => ?_⟩
       rw [h7] at hi
-      have e : (Core.firstCol (sh.run (argRows w ρ ⟨.arrayAgg, [.col 0]⟩ u))).length = u.length := by simp [Core.firstCol, (sh.perm _).length_eq, argRows]
+      have e : (Core.firstCol (sh.run (argRows w ρ1 ⟨.arrayAgg, [.col 0]⟩ u))).length = u.length := by simp [Core.firstCol, (sh.perm _).length_eq, argRows]
       rw [← e] at hi
       simp only [AggFn.run, hi, ↓reduceIte] at h2
       split at h2 <;> cases h2
@@ -104,22 +112,28 @@ theorem Expr.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     · split at h
       · cases h; exact ih.cast
       · simp at h
-  | .makeStruct .., _, _, h => by simp [Expr.conv] at h
+  | .makeStruct t as, _, _, h => by
+    simp only [Expr.conv, bind_ok, bad_else] at h
+    obtain ⟨⟨es, hs⟩, h1, h2, names, _, _, h⟩ := h
+    have L := Exprs.fails hk hw hG hx hr hf hO as h1
+    rw [valueArgs_all (by simpa [(Exprs.real hk hG hx hO as h1).2] using h2)] at L
+    cases h
+    exact L.makeStruct
   | .getField t a i, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     cases h; exact (Expr.fails hk hw hG hx hr hf hO a h1).getField
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
+    obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
     cases h
-    obtain rfl : hs = [] := by simpa using h3
     obtain rfl : kind = "IN" := by simpa using h1
-    exact rfail_in (Expr.real hk hG hx hO a h2) (handed_ok h4) (Scan.fails hk hw hG hx hr hf s h5)
+    exact rfail_in (Expr.real hk hG hx hO a h2) (Expr.fails hk hw hG hx hr hf hO a h2) (handed_ok h4 hO) (Scan.fails hk hw hG hx hr hf s h5)
   | .subquery t kind ps none s, _, _, h => by
-    rcases subquery_ok h with ⟨rfl, ho, cols, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk', cols, h1, types, P, h2, h3, rfl, rfl⟩
-    · exact rfail_array (handed_ok h1) (Scan.real hk hG hx s h2) (Scan.fails hk hw hG hx hr hf s h2)
-    · exact rfail_subquery hk' (handed_ok h1) (Scan.real hk hG hx s h2) (Scan.fails hk hw hG hx hr hf s h2)
+    rcases subquery_ok h with ⟨rfl, ho, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨rfl, ⟨cols, outs⟩, h1, types, ty, P, c, j, h2, h3, h4, rfl, rfl⟩ | ⟨k, hk', ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
+    · exact rfail_array (handed_ok h1 hO) (Scan.real hk hG hx s h2) (Scan.fails hk hw hG hx hr hf s h2)
+    · exact rfail_array_by (handed_ok h1 hO) (Scan.sorted_real hk hG hx s h2) (Scan.sorted_fails hk hw hG hx hr hf s h2)
+    · exact rfail_subquery hk' (handed_ok h1 hO) (Scan.real hk hG hx s h2) (Scan.fails hk hw hG hx hr hf s h2)
 
 theorem Exprs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
@@ -358,6 +372,21 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact limit_fail (Scan.fails hk hw hG hx hr hf _ h4) h5 h
+
+theorem Scan.sorted_fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+    (hf : CtxFail D w G F node W x) {O : Outer} : ∀ (s : Scan) {P : OrderedPlan}, s.sorted D W O = .ok P → SortedFail (meaning D w node) x w G F node O s P
+  | .orderBy hd i is, _, h => by
+    obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
+    exact sorted_order_fail (Scan.fails hk hw hG hx hr hf i h1)
+  | .limit hd i c off, _, h => by
+    obtain ⟨hh, rfl, c, n, r, rfl, h1, h2, rfl⟩ := sorted_limit_ok h
+    exact sorted_limit_fail (Scan.sorted_real hk hG hx i h2).1 (Scan.sorted_fails hk hw hG hx hr hf i h2)
+  | .project hd cs i, _, h => by
+    obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h
+    exact sorted_project_fail (Scan.sorted_real hk hG hx i h1) (Scan.sorted_fails hk hw hG hx hr hf i h1) (fun hO => (Computed.real hk hG hx hO cs h2).1)
+      (fun hO => Computed.fails hk hw hG hx hr hf hO cs h2)
+  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .analytic .., _, h | .setOp .., _, h
+  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end
 
