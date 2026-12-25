@@ -386,6 +386,20 @@ theorem run_ran {f : PosFn} {v : Value} {s : Spot} (h : (f.run v s).ok = false) 
     · cases h
   · simp_all
 
+/-- What tells a function from the others: numbers and types. -/
+def code : PosFn → List Nat × List SqlType
+  | .rowNumber => ([0], []) | .rank => ([1], []) | .denseRank => ([2], []) | .percentRank => ([3], []) | .cumeDist => ([4], []) | .ntile => ([5], [])
+  | .shift b => ([6, b.toNat], []) | .first b => ([7, b.toNat], []) | .last b => ([8, b.toNat], []) | .nth b => ([9, b.toNat], [])
+  | .percentileCont t b => ([10, b.toNat], [t]) | .percentileDisc b => ([11, b.toNat], [])
+
+theorem code_inj {f g : PosFn} (h : f.code = g.code) : f = g := by
+  have bool : ∀ a b : Bool, a.toNat = b.toNat → a = b := by decide
+  cases f <;> cases g <;> simp [code] at h
+  all_goals first
+    | rfl
+    | (rw [bool _ _ h])
+    | (rw [bool _ _ h.1, h.2])
+
 end PosFn
 
 /-! ## Examples of the reference -/

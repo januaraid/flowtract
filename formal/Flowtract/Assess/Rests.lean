@@ -138,7 +138,7 @@ def Computed.unprotected (D : Decls) : List (Col × Expr) → Bool
   | (_, a) :: as => a.unprotected D || Computed.unprotected D as
 def Aggs.unprotected (D : Decls) : List (Col × Agg) → Bool
   | [] => false
-  | (_, .mk _ _ as _ _ _ _) :: rest => Exprs.unprotected D as || Aggs.unprotected D rest
+  | (_, .mk _ _ as _ _ _ _ _) :: rest => Exprs.unprotected D as || Aggs.unprotected D rest
 def Wins.unprotected (D : Decls) : List (Col × Win) → Bool
   | [] => false
   | (_, .mk _ _ as _ _ _) :: rest => Exprs.unprotected D as || Wins.unprotected D rest

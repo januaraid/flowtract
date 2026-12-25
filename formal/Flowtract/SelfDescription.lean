@@ -135,7 +135,7 @@ def supportedFunctions : List String :=
 （日付の部分ごと）、集約関数の表、窓関数の表のどれかで引けること。 -/
 def HasMeaning (name : String) : Prop :=
   name ∈ GoogleSql.Tree.lazyNames ∨ (∃ parts, (GoogleSql.Tree.opOf name parts).isSome) ∨
-    (GoogleSql.Tree.aggOf name).isSome ∨ (GoogleSql.Tree.winOf name).isSome
+    GoogleSql.Tree.isAgg name = true ∨ GoogleSql.Tree.isPos name = true
 
 /-- 題名: 対応している関数の一覧のもとになる名前は、変換が意味を引ける名前と、過不足なく同じである
 
@@ -150,7 +150,7 @@ theorem meantName_iff (name : String) :
     exact ⟨fun ⟨_, x, hx, e⟩ => ⟨x, hx, by rw [e]⟩, fun ⟨x, hx, e⟩ => ⟨x.1.2, x, hx, by rw [← e]⟩⟩
   unfold HasMeaning GoogleSql.Tree.tableNames
   rw [hop, List.mem_append, List.mem_eraseDups, List.mem_append, List.mem_append,
-    GoogleSql.Tree.aggOf, GoogleSql.Tree.winOf, GoogleSql.Tree.lookup_mem, GoogleSql.Tree.lookup_mem, or_assoc]
+    GoogleSql.Tree.isAgg, GoogleSql.Tree.isPos, GoogleSql.Tree.lookup_mem, GoogleSql.Tree.lookup_mem, or_assoc]
 
 /-- 意味: 変換が読む種類のノードの名前。解析器の答えを読む規則の表（式と走査）そのものから取り出す。 -/
 def readNodes : List String :=

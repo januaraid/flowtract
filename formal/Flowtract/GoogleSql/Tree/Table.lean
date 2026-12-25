@@ -210,6 +210,59 @@ def posOf (name : String) (t : SqlType) (nulls : String) : Option PosFn := (posN
 /-- 意味: 意味を定めた、番号付けや前後の行の窓関数の名前であること。 -/
 def isPos (name : String) : Bool := (posNames.lookup name).isSome
 
+theorem aggNames_known : ∀ e ∈ aggNames, ∀ (t : Core.SqlType) (a : AggFn), e.2 t = some a → a.external = false := by
+  simp only [aggNames, List.forall_mem_cons]
+  refine_lift ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, nofun⟩
+  all_goals
+    intro t a h
+    try dsimp only [sumOf, avgOf, extremeOf, textJoinOf] at h
+    (repeat' split at h) <;> cases h <;> rfl
+
+/-- 意味: 表にある集約関数の形。外部の関数、指定の付いた関数、キーや上限を持つ古い形ではない。 -/
+def plainAgg : AggFn → Bool
+  | .ext .. | .of .. | .arrayAggBy .. | .stringAgg .. => false
+  | _ => true
+
+theorem aggNames_plain : ∀ e ∈ aggNames, ∀ (t : Core.SqlType) (a : AggFn), e.2 t = some a → plainAgg a = true := by
+  simp only [aggNames, List.forall_mem_cons]
+  refine_lift ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, nofun⟩
+  all_goals
+    intro t a h
+    try dsimp only [sumOf, avgOf, extremeOf, textJoinOf] at h
+    (repeat' split at h) <;> cases h <;> rfl
+
+theorem lookup_pair {α β : Type} [BEq α] [LawfulBEq α] {a : α} {b : β} : ∀ {l : List (α × β)}, l.lookup a = some b → (a, b) ∈ l
+  | [], h => nomatch h
+  | x :: l, h => by
+    rw [List.lookup_cons] at h
+    split at h
+    · rename_i e; cases h; rw [eq_of_beq e]; exact .head _
+    · exact .tail _ (lookup_pair h)
+
+theorem aggOf_known {name : String} {t : Option Core.SqlType} {a : AggFn} (h : t.bind (aggOf name) = some a) : a.external = false := by
+  cases t with
+  | none => cases h
+  | some t =>
+    simp only [Option.bind_some, aggOf, Option.bind_eq_some_iff] at h
+    obtain ⟨f, h1, h2⟩ := h
+    exact aggNames_known _ (lookup_pair h1) t a h2
+
+theorem aggOf_plain {name : String} {t : Core.SqlType} {a : AggFn} (h : aggOf name t = some a) : plainAgg a = true := by
+  simp only [aggOf, Option.bind_eq_some_iff] at h
+  obtain ⟨f, h1, h2⟩ := h
+  exact aggNames_plain _ (lookup_pair h1) t a h2
+
+theorem posNames_agg : ∀ e ∈ posNames, aggNames.lookup e.1 = none := by decide
+
+/-- No name is a numbering or navigation function and an aggregate function. -/
+theorem posOf_agg {name : String} {t : Option Core.SqlType} {n : String} {p : PosFn} (h : t.bind (posOf name · n) = some p) : t.bind (aggOf name) = none := by
+  cases t with
+  | none => rfl
+  | some t =>
+    simp only [Option.bind_some, posOf, Option.bind_eq_some_iff] at h
+    obtain ⟨f, h1, _⟩ := h
+    simp only [Option.bind_some, aggOf, posNames_agg _ (lookup_pair h1), Option.bind_none]
+
 /-- 意味: 意味を持つ関数の、解析器での名前のすべて。行ごと（日付の部分を取るものを含む）、集約、窓の順。引数をすべては評価しない
 関数（`lazyNames`）は含まない。 -/
 def tableNames : List String :=

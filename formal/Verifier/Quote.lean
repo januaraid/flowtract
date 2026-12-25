@@ -68,7 +68,16 @@ deriving instance ToExpr for JoinKind
 deriving instance ToExpr for SubKind
 deriving instance ToExpr for Callee
 deriving instance ToExpr for GoogleSql.Core.Expr
+deriving instance ToExpr for BitOp
+deriving instance ToExpr for Stat
+deriving instance ToExpr for PairStat
+deriving instance ToExpr for Sketch
+deriving instance ToExpr for AggLib
+deriving instance ToExpr for AggMods
 deriving instance ToExpr for AggFn
+deriving instance ToExpr for Bnd
+deriving instance ToExpr for Frame
+deriving instance ToExpr for PosFn
 deriving instance ToExpr for WinFn
 deriving instance ToExpr for AggCall
 deriving instance ToExpr for Rel

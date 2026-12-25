@@ -261,17 +261,6 @@ end
 
 /-! ## A converted function -/
 
-theorem posNames_agg : ∀ e ∈ posNames, aggNames.lookup e.1 = none := by decide
-
-/-- No name is a numbering or navigation function and an aggregate function. -/
-theorem posOf_agg {name : String} {t : Option Core.SqlType} {n : String} {p : PosFn} (h : t.bind (posOf name · n) = some p) : t.bind (aggOf name) = none := by
-  cases t with
-  | none => rfl
-  | some t =>
-    simp only [Option.bind_some, posOf, Option.bind_eq_some_iff] at h
-    obtain ⟨f, h1, _⟩ := h
-    simp only [Option.bind_some, aggOf, posNames_agg _ (lookup_pair h1), Option.bind_none]
-
 theorem aggCall_known {f : Fn} {t : Ty} {d : Bool} {m : Option AggMods} {es : List Core.Expr} {c : AggCall} (h : aggCall D f t d m es = .ok c)
     (hk : D.extern? f.name f.sig.context = none) : c.fn.external = false := by
   rcases aggCall_ok h with ⟨k, h1, _⟩ | ⟨_, a, ha, ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, a, rfl, rfl⟩ | ⟨_, _, _, a, rfl, rfl⟩⟩

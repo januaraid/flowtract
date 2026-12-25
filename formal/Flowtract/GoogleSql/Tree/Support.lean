@@ -13,7 +13,7 @@ entry to the conversion of a call of the analyzer's tree in both directions.
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (plainTypes plainTypes_complete SqlType)
+open Core (plainTypes plainTypes_complete SqlType AggFn)
 
 /-- 意味: 契約の宣言を 1 つも持たない環境。 -/
 def noDecls : Decls := ⟨fun _ => none, [], [], []⟩
@@ -27,21 +27,41 @@ def callExpr (name : String) (parts : List Int) (safe : Bool) (t : SqlType) (es 
   if name ∈ lazyNames then if safe ∨ parts ≠ [] then none else lazyExpr name es
   else do (← (← opOf name parts).withSafe safe).expr t es
 
-/-- 意味: 窓関数の範囲の書き方のうち、変換が受け付けるもの。範囲を取らないもの、区画の全体、先頭の行から現在の行まで（ROWS）。 -/
-inductive Frame where
-  | without | whole | running
-  deriving DecidableEq, Repr
+mutual
+/-- The type of the analyzer's tree for a type of the model of values. -/
+def plainTy : SqlType → Ty
+  | .bool => .simple "BOOL" | .int64 => .simple "INT64" | .float64 => .simple "DOUBLE" | .string => .simple "STRING"
+  | .date => .simple "DATE" | .timestamp => .simple "TIMESTAMP" | .json => .simple "JSON" | .numeric => .simple "NUMERIC"
+  | .bignumeric => .simple "BIGNUMERIC" | .bytes => .simple "BYTES" | .time => .simple "TIME" | .datetime => .simple "DATETIME"
+  | .interval => .simple "INTERVAL" | .geography => .simple "GEOGRAPHY"
+  | .range .date => .range (.simple "DATE") | .range .datetime => .range (.simple "DATETIME") | .range .timestamp => .range (.simple "TIMESTAMP")
+  | .array t => .array (plainTy t)
+  | .struct fs => .struct (plainTys fs)
+def plainTys : List (String × SqlType) → List (String × Ty)
+  | [] => []
+  | (n, t) :: rest => (n, plainTy t) :: plainTys rest
+end
 
-def Frame.bounds : Frame → Option (String × Bound × Bound)
-  | .without => none
-  | .whole => some ("ROWS", .mk "UNBOUNDED_PRECEDING" none, .mk "UNBOUNDED_FOLLOWING" none)
-  | .running => some ("ROWS", .mk "UNBOUNDED_PRECEDING" none, .mk "CURRENT_ROW" none)
+mutual
+theorem plainTy_sql : ∀ t : SqlType, (plainTy t).sql? = some t
+  | .bool | .int64 | .float64 | .string | .date | .timestamp | .json | .numeric | .bignumeric | .bytes | .time | .datetime | .interval | .geography
+  | .range .date | .range .datetime | .range .timestamp => rfl
+  | .array t => by simp only [plainTy, Ty.sql?, plainTy_sql t, Option.map_some]
+  | .struct fs => by simp only [plainTy, Ty.sql?, plainTys_sql fs, Option.map_some]
+theorem plainTys_sql : ∀ fs : List (String × SqlType), Ty.sql?.fields (plainTys fs) = some fs
+  | [] => rfl
+  | (n, t) :: rest => by simp only [plainTys, Ty.sql?.fields, plainTy_sql t, plainTys_sql rest, bind, Option.bind_some]
+end
 
-/-- 意味: 関数の使い方。行ごと（日付の部分と、`SAFE.` の有無）、集約（DISTINCT の有無）、窓（範囲と、DISTINCT の有無）。 -/
+/-- 意味: 区画の全体を、窓の範囲として書いたもの。 -/
+def wholeBounds : String × Bound × Bound := ("ROWS", .mk "UNBOUNDED_PRECEDING" none, .mk "UNBOUNDED_FOLLOWING" none)
+
+/-- 意味: 関数の使い方。行ごと（日付の部分と、`SAFE.` の有無）、集約（DISTINCT の有無）、窓（範囲を取るかどうかと、DISTINCT の有無）。どの範囲を
+書けるかは、関数によらない。 -/
 inductive Use where
   | row (parts : List Int) (safe : Bool)
   | aggregate (distinct : Bool)
-  | window (frame : Frame) (distinct : Bool)
+  | window (framed : Bool) (distinct : Bool)
   deriving DecidableEq, Repr
 
 /-- 意味: 関数の使い方 1 つと、引数の型の並び、結果の型。
@@ -61,10 +81,10 @@ def firstCols (n : Nat) : List Core.Expr := (List.range n).map .col
 def typing (name : String) (use : Use) (n : Nat) (result : SqlType) : Option (List SqlType → Option SqlType) :=
   match use with
   | .row parts safe => (callExpr name parts safe result (firstCols n)).map fun e ts => e.type? [] ts
-  | .aggregate d => match aggCall noDecls (namedFn name) d (firstCols n) with
+  | .aggregate d => match aggCall noDecls (namedFn name) (plainTy result) d none (firstCols n) with
     | .ok c => some fun ts => (Core.Expr.types? [] ts c.args).bind (c.fn.type? noDecls.core)
     | .error _ => none
-  | .window fr d => match winCall noDecls (namedFn name) d fr.bounds (firstCols n) with
+  | .window fr d => match winCall noDecls (namedFn name) (plainTy result) d "" [] (if fr then some wholeBounds else none) (firstCols n) [] with
     | .ok c => some fun ts => (Core.Expr.types? [] ts c.2).bind (c.1.type? noDecls.core)
     | .error _ => none
 
@@ -267,127 +287,223 @@ theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f 
   simp only [hconv, Option.bind_eq_some_iff]
   exact ⟨fun ⟨e, _, ⟨h, _⟩, h'⟩ => ⟨e, h, h'⟩, fun ⟨e, h, h'⟩ => ⟨e, hs, ⟨h, rfl⟩, h'⟩⟩
 
-/-- A call of an aggregate without a contract is written alike for arguments of the same types. -/
-theorem aggCall_type {D : Decls} {f : Fn} {d : Bool} {es es' : List Core.Expr} {s : SqlType} (whole : Bool)
-    {os us os' us' ts : List SqlType} (hD : D.extern? f.name f.sig.context = none) (hs : f.safe = false)
-    (hal : Proto.Aligned (SameType os us os' us') es es') (hes : Core.Expr.types? os us es = some ts) :
-    (∃ c, aggCall D f d es = .ok c ∧ (whole = true → c.fn.fixedValue = true) ∧
-        (Core.Expr.types? os us c.args).bind (c.fn.type? D.core) = some s) ↔
-      ∃ c, aggCall noDecls (namedFn f.name) d es' = .ok c ∧ (whole = true → c.fn.fixedValue = true) ∧
-        (Core.Expr.types? os' us' c.args).bind (c.fn.type? noDecls.core) = some s := by
-  have h0 : noDecls.extern? f.name 0 = none := rfl
-  have hes' := (sameTypes hal).symm.trans hes
-  simp only [aggCall, hs, hD, namedFn, h0, Bool.false_eq_true, ↓reduceIte]
-  rcases hal with _ | ⟨h1, _ | ⟨h2, h3⟩⟩
-  · cases aggOf f.name with
-    | none => cases d <;> simp [refuse]
-    | some op => cases op <;> cases d <;> simp [refuse, hes, hes', Core.AggFn.type?]
-  · cases aggOf f.name with
-    | none => cases d <;> simp [refuse]
-    | some op =>
-      cases op
-      case countIf =>
-        cases d <;> simp only [refuse, reduceCtorEq, false_and, exists_false, Except.ok.injEq, exists_eq_left']
-        simp only [SameType] at h1
-        simp only [Core.Expr.types?, Core.Expr.type?, h1, Core.AggFn.type?]
-      all_goals cases d <;> simp [refuse, hes, hes', Core.AggFn.type?]
-  · cases aggOf f.name with
-    | none => cases d <;> simp [refuse]
-    | some op => cases op <;> cases d <;> simp [refuse]
+/-! ### Aggregate and window functions -/
+
+theorem type_known {D D' : Core.Decls} {ts : List SqlType} : ∀ {a : AggFn}, a.external = false → a.type? D ts = a.type? D' ts
+  | .ext .., h => nomatch h
+  | .of m a, h => by simp only [Core.AggFn.type?, type_known (D := D) (D' := D') (a := a) h]
+  | .countStar, _ | .count, _ | .countDistinct, _ | .sum, _ | .min, _ | .max, _ | .anyValue, _ | .arrayAgg, _ | .arrayAggBy .., _
+  | .stringAgg .., _ | .lib _, _ => rfl
+
+theorem types_length {os us : List SqlType} : ∀ {es : List Core.Expr} {ts : List SqlType}, Core.Expr.types? os us es = some ts → es.length = ts.length
+  | [], _, h => by cases h; rfl
+  | e :: es, _, h => by
+    simp only [Core.Expr.types?] at h
+    split at h <;> cases h
+    simp [types_length ‹_›]
+
+/-- The result type of a function of the table for arguments of these types. -/
+def aggType (a : AggFn) (d : Bool) (ts : List SqlType) : Option SqlType :=
+  (if d then AggFn.of { args := ts.length, distinct := true } a else a).type? noDecls.core ts
+
+theorem count_distinct_type {D : Core.Decls} (t : SqlType) : AggFn.countDistinct.type? D [t] = aggType .count true [t] := by
+  cases h : t.groupable <;> simp [aggType, Core.AggFn.type?, Core.AggMods.Accepts, Core.AggMods.keysAt, Core.AggFn.external, h]
+
+/-- A call of an aggregate function of the table, without modifiers other than DISTINCT: what is written, and its type. -/
+theorem aggCall_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {es : List Core.Expr} {os us ts : List SqlType} {a : AggFn}
+    (hD : D.extern? f.name f.sig.context = none) (hs : f.safe = false) (ha : t.sql?.bind (aggOf f.name) = some a) (hes : Core.Expr.types? os us es = some ts) :
+    ∃ c, aggCall D f t d none es = .ok c ∧ c.fn.external = false ∧ (c.fn = .sum → d = false ∧ a = .sum ∧ c.args = es) ∧
+      ((∃ us', Core.Expr.types? os us c.args = some us' ∧ c.fn.type? D.core us' = aggType a d ts) ∨ (Core.Expr.types? os us c.args = none ∧ aggType a d ts = none)) := by
+  have hx := aggOf_known ha
+  have hl := types_length hes
+  have wide : ∀ m, a.external = false → (AggFn.of m a).external = false := fun _ h => h
+  simp only [aggCall, hs, hD, ha, Bool.false_eq_true, ↓reduceIte]
+  cases d with
+  | true =>
+    simp only
+    split
+    · rename_i e
+      obtain ⟨t', rfl⟩ : ∃ t', ts = [t'] := by
+        match ts, hl with
+        | [t'], _ => exact ⟨t', rfl⟩
+      exact ⟨_, rfl, rfl, nofun, .inl ⟨_, hes, count_distinct_type t'⟩⟩
+    · exact ⟨_, rfl, hx, nofun, .inl ⟨ts, hes, by rw [aggType, ite_eq_left rfl, hl]; exact type_known (a := .of _ a) hx⟩⟩
+  | false =>
+    simp only
+    split
+    · rename_i e
+      refine ⟨_, rfl, rfl, nofun, ?_⟩
+      obtain ⟨t', rfl⟩ : ∃ t', ts = [t'] := by
+        match ts, hl with
+        | [t'], _ => exact ⟨t', rfl⟩
+      have he : e.type? os us = some t' := by
+        simp only [Core.Expr.types?] at hes
+        split at hes <;> cases hes
+        assumption
+      by_cases hb : t' = .bool
+      · subst hb
+        exact .inl ⟨[.int64], by simp only [Core.Expr.types?, Core.Expr.type?, he]; rfl, rfl⟩
+      · refine .inr ⟨?_, ?_⟩
+        · simp only [Core.Expr.types?, Core.Expr.type?, he]
+          cases t' <;> first | exact (hb rfl).elim | rfl
+        · simp [aggType, Core.AggFn.type?, Core.AggLib.entry, Core.countIfEntry, hb]
+    · exact ⟨_, rfl, hx, fun h => ⟨trivial, h, rfl⟩, .inl ⟨ts, hes, type_known hx⟩⟩
+
+theorem aggregate_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {es : List Core.Expr} {s : SqlType} {os us ts : List SqlType}
+    (hD : D.extern? f.name f.sig.context = none) (ht : t.sql? = some s) (hes : Core.Expr.types? os us es = some ts) :
+    (∃ c, aggCall D f t d none es = .ok c ∧ (Core.Expr.types? os us c.args).bind (c.fn.type? D.core) = some s) ↔
+      f.safe = false ∧ (aggOf f.name s).bind (aggType · d ts) = some s := by
+  rcases hs : f.safe with _ | _
+  case true => simp [aggCall, hs, refuse]
+  cases ha : aggOf f.name s with
+  | none => simp [aggCall, hs, hD, ht, ha, refuse]
+  | some a =>
+    obtain ⟨c, h1, _, _, h2⟩ := aggCall_type (t := t) (d := d) hD hs (by rw [ht]; exact ha) hes
+    simp only [h1, Except.ok.injEq, exists_eq_left', true_and, Option.bind_some]
+    rcases h2 with ⟨_, h2, h3⟩ | ⟨h2, h3⟩ <;> simp [h2, h3]
 
 /-- 題名: 契約の無い集約関数の呼び出しを変換が受け付け、その型が決まるのは、そのシグネチャを変換が受け付けるとき、かつそのときに限る
 
-**The same for an aggregate function.**
+**The same for an aggregate function**, without modifiers other than DISTINCT.
 
 変数:
-* `D`、`f`、`d`、`es` — 宣言、集約関数、DISTINCT の有無、変換した引数。例: `SUM`、無し、列 `amount`
-* `s` — 結果の型。`os`、`us`、`ts` — 外側の列、行の列、引数の型 -/
-theorem aggregate_converted_iff {D : Decls} {f : Fn} {d : Bool} {es : List Core.Expr} {s : SqlType} {os us ts : List SqlType}
-    (hD : D.extern? f.name f.sig.context = none) (hes : Core.Expr.types? os us es = some ts) :
-    (∃ c, aggCall D f d es = .ok c ∧ (Core.Expr.types? os us c.args).bind (c.fn.type? D.core) = some s) ↔
+* `D`、`f`、`t`、`d`、`es` — 宣言、集約関数、解析器の答えた型、DISTINCT の有無、変換した引数。例: `SUM`、INT64、無し、列 `amount`
+* `s` — `t` に当たる値のモデルの型。`os`、`us`、`ts` — 外側の列、行の列、引数の型 -/
+theorem aggregate_converted_iff {D : Decls} {f : Fn} {t : Ty} {d : Bool} {es : List Core.Expr} {s : SqlType} {os us ts : List SqlType}
+    (hD : D.extern? f.name f.sig.context = none) (ht : t.sql? = some s) (hes : Core.Expr.types? os us es = some ts) :
+    (∃ c, aggCall D f t d none es = .ok c ∧ (Core.Expr.types? os us c.args).bind (c.fn.type? D.core) = some s) ↔
       f.safe = false ∧ (Signature.mk f.name (.aggregate d) ts s).Converted := by
+  rw [aggregate_type hD ht hes]
+  have key := aggregate_type (D := noDecls) (f := namedFn f.name) (d := d) (s := s) rfl (plainTy_sql s) (firstCols_types ts)
+  rw [show (Signature.mk f.name (.aggregate d) ts s).Converted ↔ (aggOf f.name s).bind (aggType · d ts) = some s from ?_]
+  refine Iff.trans ?_ (key.trans (by simp [namedFn]))
+  simp only [Signature.Converted, typing]
+  cases aggCall noDecls (namedFn f.name) (plainTy s) d none (firstCols ts.length) <;> simp
+
+/-- The type of a window function of the table for arguments of these types. -/
+def winType (name : String) (s : SqlType) (framed d : Bool) (ts : List SqlType) : Option SqlType :=
+  match posOf name s "" with
+  | some p => if d = false ∧ framed = p.framed then p.type? ts else none
+  | none => if framed then (aggOf name s).bind (aggType · d ts) else none
+
+theorem posOf_default {name n : String} {s : SqlType} (hn : defaultNulls n = true) : posOf name s n = posOf name s "" := by
+  have h0 : defaultNulls "" = true := rfl
+  unfold posOf
+  cases h : posNames.lookup name with
+  | none => rfl
+  | some f =>
+    simp only [Option.bind_some]
+    have := lookup_pair h
+    simp only [posNames, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at this
+    rcases this with h | h | h | h | h | h | h | h | h | h | h | h | h <;> obtain ⟨_, rfl⟩ := h <;>
+      simp only [posNames.plain, posNames.ignores, hn, h0, ↓reduceIte]
+
+theorem ignoreOf_default {f : Fn} {n : String} (hn : defaultNulls n = true) {k : Nat} {d : Bool} : aggMods f k d n none [] none = .ok none := by
+  have : ignoreOf f n = .ok false := by unfold ignoreOf; rw [ite_eq_left (.inl hn)]
+  simp [aggMods, this, havingOf, limitOf, bind, Except.bind, pure, Except.pure]
+
+theorem window_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {n : String} {is : List OrderItem} {fr : Option (String × Bound × Bound)} {g : Option Core.Frame}
+    {es : List Core.Expr} {order : List (Core.Expr × Core.Dir)} {s : SqlType} {os us ts ks : List SqlType}
+    (hD : D.extern? f.name f.sig.context = none) (ht : t.sql? = some s) (hn : defaultNulls n = true) (hg : frameConv is fr = .ok g)
+    (hf : g.all (·.fits ks) = true) (hes : Core.Expr.types? os us es = some ts) (hks : Core.Expr.types? os us (order.map (·.1)) = some ks) :
+    (∃ c, winCall D f t d n is fr es order = .ok c ∧ (Core.Expr.types? os us c.2).bind (c.1.type? D.core) = some s) ↔
+      f.safe = false ∧ winType f.name s fr.isSome d ts = some s := by
   rcases hs : f.safe with _ | _
-  case true => simp [aggCall, hs, refuse]
-  have key := aggCall_type (d := d) (s := s) false hD hs (forall_sameType hes (firstCols_types ts)) hes
-  simp only [Bool.false_eq_true, false_implies, true_and] at key
-  rw [key]
-  simp only [Signature.Converted, typing, true_and]
-  cases aggCall noDecls (namedFn f.name) d (firstCols ts.length) <;> simp
+  case true => simp [winCall, hs, refuse]
+  have hl := types_length hes
+  have hk : (order.map (·.2)).length = ks.length := by rw [← types_length hks]; simp
+  have hall := Core.Expr.types?_append hes hks
+  have hgs : g.isSome = fr.isSome := by
+    cases fr with
+    | none => cases hg; rfl
+    | some fr => simp only [frameConv] at hg; split at hg <;> simp [refuse] at hg; rw [← hg]; rfl
+  simp only [winCall, hs, hD, ht, Bool.false_eq_true, ↓reduceIte, Option.bind_some, posOf_default hn, winType, true_and]
+  cases hp : posOf f.name s "" with
+  | some p =>
+    simp only [hg, bind, Except.bind, hgs]
+    by_cases hc : d = false ∧ fr.isSome = p.framed
+    · simp only [hc, and_self, ↓reduceIte, Except.ok.injEq, exists_eq_left']
+      have general : (Core.WinFn.pos p es.length g (order.map (·.2))).type? D.core (ts ++ ks) = p.type? ts := by
+        simp only [Core.WinFn.type?, List.length_append, hk, hl, List.drop_left, hf, hgs, hc.2, and_self, ↓reduceIte, List.take_left]
+      unfold posCall
+      split
+      · cases hes; simp [Core.Expr.types?, Core.WinFn.type?, Core.PosFn.type?]
+      · obtain ⟨t', rfl⟩ : ∃ t', ts = [t'] := by
+          match ts, hl with
+          | [t'], _ => exact ⟨t', rfl⟩
+        simp [hes, Core.WinFn.type?, Core.PosFn.type?]
+      · obtain ⟨t', rfl⟩ : ∃ t', ts = [t'] := by
+          match ts, hl with
+          | [t'], _ => exact ⟨t', rfl⟩
+        simp [hes, Core.WinFn.type?, Core.PosFn.type?]
+      · simp only [hall, Option.bind_some, general]
+    · simp [hc, refuse]
+  | none =>
+    cases fr with
+    | none => simp [refuse]
+    | some fr =>
+      obtain ⟨g, rfl⟩ : ∃ g', g = some g' := Option.isSome_iff_exists.1 (by rw [hgs]; rfl)
+      simp only [hg, bind, Except.bind, ignoreOf_default hn, Option.isSome_some, ↓reduceIte]
+      cases ha : aggOf f.name s with
+      | none => simp [aggCall, hs, hD, ht, ha, refuse]
+      | some a =>
+        obtain ⟨c, h1, h2, h3, h4⟩ := aggCall_type (t := t) (d := d) hD hs (by rw [ht]; exact ha) hes
+        simp only [h1, Except.ok.injEq, exists_eq_left', Option.bind_some]
+        suffices (Core.Expr.types? os us (frameCall c order g).2).bind ((frameCall c order g).1.type? D.core) = (Core.Expr.types? os us c.args).bind (c.fn.type? D.core) by
+          rw [this]; rcases h4 with ⟨_, h4, h5⟩ | ⟨h4, h5⟩ <;> simp [h4, h5]
+        unfold frameCall
+        split
+        · rfl
+        · split
+          · rename_i h; obtain ⟨_, _, h⟩ := h3 h.1
+            rw [‹c.fn = .sum ∧ _›.1]; rfl
+          · rcases h4 with ⟨us', h4, _⟩ | ⟨h4, _⟩
+            · rw [Core.Expr.types?_append h4 hks, h4]
+              simp only [Option.bind_some, Core.WinFn.type?, List.length_append, hk, types_length h4, List.drop_left, List.take_left,
+                show g.fits ks = true from hf, h2, and_self, ↓reduceIte]
+            · have : ∀ {a b : List Core.Expr}, Core.Expr.types? os us a = none → Core.Expr.types? os us (a ++ b) = none := by
+                intro a b
+                induction a with
+                | nil => exact nofun
+                | cons e a ih =>
+                  intro h
+                  simp only [Core.Expr.types?, List.cons_append] at h ⊢
+                  split at h
+                  · cases h
+                  · rename_i h'
+                    split
+                    · rename_i u vs h1 h2
+                      cases h3 : Core.Expr.types? os us a with
+                      | none => rw [ih h3] at h2; cases h2
+                      | some x => exact (h' u x h1 h3).elim
+                    · rfl
+              rw [h4, this h4]; rfl
 
-/-- 意味: 範囲の書き方が、変換が受け付けるもののどれか。無ければ「なし」。 -/
-def Frame.of? : Option (String × Bound × Bound) → Option Frame
-  | none => some .without
-  | some (u, .mk s none, .mk e none) =>
-    if s = "UNBOUNDED_PRECEDING" ∧ e = "UNBOUNDED_FOLLOWING" then some .whole
-    else if u = "ROWS" ∧ s = "UNBOUNDED_PRECEDING" ∧ e = "CURRENT_ROW" then some .running
-    else none
-  | some _ => none
+/-- 題名: 契約の無い窓関数の呼び出しを変換が受け付け、その型が決まるのは、そのシグネチャを変換が受け付けるとき、かつそのときに限る
 
-/-- 題名: 契約の無い窓関数の呼び出しを変換が受け付け、その型が決まるのは、範囲の書き方が対応する 3 つのどれかで、そのシグネチャを変換が受け付けるとき、かつそのときに限る
-
-**The same for a window function**, whose frame has to be one of the three.
+**The same for a window function**, whatever the frame: `frameConv` says which frames can be written, and a frame counted from the
+key of the order needs one key of a type that is counted.
 
 変数:
-* `D`、`f`、`d`、`fr`、`es` — 宣言、窓関数、DISTINCT の有無、範囲、変換した引数。例: `ROW_NUMBER`、無し、範囲なし、引数なし
-* `s` — 結果の型。`os`、`us`、`ts` — 外側の列、行の列、引数の型 -/
-theorem window_converted_iff {D : Decls} {f : Fn} {d : Bool} {fr : Option (String × Bound × Bound)} {es : List Core.Expr}
-    {s : SqlType} {os us ts : List SqlType}
-    (hD : D.extern? f.name f.sig.context = none) (hes : Core.Expr.types? os us es = some ts) :
-    (∃ c, winCall D f d fr es = .ok c ∧ (Core.Expr.types? os us c.2).bind (c.1.type? D.core) = some s) ↔
-      f.safe = false ∧ ∃ w, Frame.of? fr = some w ∧ (Signature.mk f.name (.window w d) ts s).Converted := by
-  have hal := forall_sameType hes (firstCols_types ts)
-  have h0 : noDecls.extern? f.name 0 = none := rfl
-  rcases hs : f.safe with _ | _
-  case true =>
-    simp only [Bool.true_eq_false, false_and, iff_false]
-    rintro ⟨c, h, -⟩
-    unfold winCall at h
-    split at h
-    · simp [hs, refuse] at h
-    · simp only [aggCall, hs, refuse] at h
-      split at h <;> simp_all [bind, Except.bind]
-    · cases h
-  simp only [Signature.Converted, typing, true_and]
-  generalize firstCols ts.length = es' at hal
-  have hes' := (sameTypes hal).symm.trans hes
-  rcases fr with _ | ⟨u, ⟨a, _ | a'⟩, ⟨b, _ | b'⟩⟩
-  · simp only [Frame.of?, Option.some.injEq, exists_eq_left', Frame.bounds, winCall, hs, namedFn, hD, h0]
-    cases d
-    case true => simp [refuse]
-    rcases hal with _ | ⟨h1, _ | ⟨h2, h3⟩⟩ <;> cases winOf f.name with
-    | none => simp [refuse]
-    | some op => cases op <;> simp_all [refuse, Core.WinFn.type?, Core.Expr.types?]
-  · by_cases h1 : a = "UNBOUNDED_PRECEDING" ∧ b = "UNBOUNDED_FOLLOWING"
-    · obtain ⟨rfl, rfl⟩ := h1
-      have key := aggCall_type (d := d) (s := s) true hD hs hal hes
-      simp only [Frame.of?, and_self, ↓reduceIte, Option.some.injEq, exists_eq_left', Frame.bounds, winCall]
-      have lift : ∀ (D : Decls) (f : Fn) (es : List Core.Expr) (os us : List SqlType),
-          (∃ c, (do let a ← aggCall D f d es
-                    if a.fn.fixedValue then .ok (Core.WinFn.whole a.fn, a.args)
-                    else refuse (.value "ResolvedAnalyticFunctionCall" "function" f.name "COUNT, COUNTIF, SUM, MIN, MAX, LOGICAL_AND and LOGICAL_OR over a whole partition")) = .ok c ∧
-              (Core.Expr.types? os us c.2).bind (c.1.type? D.core) = some s) ↔
-            ∃ c, aggCall D f d es = .ok c ∧ (true = true → c.fn.fixedValue = true) ∧
-              (Core.Expr.types? os us c.args).bind (c.fn.type? D.core) = some s := by
-        intro D f es os us
-        cases aggCall D f d es with
-        | error e => simp [bind, Except.bind]
-        | ok a => cases hf : a.fn.fixedValue <;> simp [bind, Except.bind, hf, refuse, Core.WinFn.type?]
-      refine (lift D f es os us).trans (key.trans ((lift noDecls (namedFn f.name) es' [] ts).symm.trans ?_))
-      generalize (do let a ← aggCall noDecls (namedFn f.name) d es'
-                     if a.fn.fixedValue then Except.ok (Core.WinFn.whole a.fn, a.args) else _ : V _) = x
-      cases x <;> simp
-    · by_cases h2 : u = "ROWS" ∧ a = "UNBOUNDED_PRECEDING" ∧ b = "CURRENT_ROW"
-      · obtain ⟨rfl, rfl, rfl⟩ := h2
-        by_cases h3 : aggOf f.name = some .sum ∧ d = false
-        · obtain ⟨h3, rfl⟩ := h3
-          simp [Frame.of?, Frame.bounds, winCall, hs, namedFn, hD, h0, h3, Core.WinFn.type?, hes, hes']
-        · have h3' : ¬ (aggOf f.name = some .sum ∧ (!d) = true) := by simpa using h3
-          have h3'' : ¬ (aggOf f.name = some .sum ∧ d = false) := h3
-          simp [Frame.of?, Frame.bounds, winCall, hs, namedFn, h0, hD, refuse, h3]
-      · have h2' : ∀ x, ¬ (u = "ROWS" ∧ a = "UNBOUNDED_PRECEDING" ∧ b = "CURRENT_ROW" ∧ x) := fun x h => h2 ⟨h.1, h.2.1, h.2.2.1⟩
-        simp only [Frame.of?, winCall, h1, h2, h2', ↓reduceIte, refuse]
-        simp
-  all_goals simp [Frame.of?, winCall, refuse]
+* `D`、`f`、`t`、`d`、`n` — 宣言、窓関数、解析器の答えた型、DISTINCT の有無、NULL の扱いの指定（既定のもの）
+* `is`、`order`、`ks` — 窓の `ORDER BY`、それを変換したもの、キーの型。`fr`、`g` — 範囲と、それを変換したもの。例: `ROWS 2 PRECEDING`
+* `es` — 変換した引数。`s` — `t` に当たる値のモデルの型。`os`、`us`、`ts` — 外側の列、行の列、引数の型 -/
+theorem window_converted_iff {D : Decls} {f : Fn} {t : Ty} {d : Bool} {n : String} {is : List OrderItem} {fr : Option (String × Bound × Bound)} {g : Option Core.Frame}
+    {es : List Core.Expr} {order : List (Core.Expr × Core.Dir)} {s : SqlType} {os us ts ks : List SqlType}
+    (hD : D.extern? f.name f.sig.context = none) (ht : t.sql? = some s) (hn : defaultNulls n = true) (hg : frameConv is fr = .ok g)
+    (hf : g.all (·.fits ks) = true) (hes : Core.Expr.types? os us es = some ts) (hks : Core.Expr.types? os us (order.map (·.1)) = some ks) :
+    (∃ c, winCall D f t d n is fr es order = .ok c ∧ (Core.Expr.types? os us c.2).bind (c.1.type? D.core) = some s) ↔
+      f.safe = false ∧ (Signature.mk f.name (.window fr.isSome d) ts s).Converted := by
+  rw [window_type hD ht hn hg hf hes hks]
+  have key : ∀ b : Bool, (∃ c, winCall noDecls (namedFn f.name) (plainTy s) d "" [] (if b then some wholeBounds else none) (firstCols ts.length) [] = .ok c ∧
+      (Core.Expr.types? [] ts c.2).bind (c.1.type? noDecls.core) = some s) ↔ winType f.name s b d ts = some s := fun b => by
+    cases b
+    · exact (window_type (D := noDecls) (f := namedFn f.name) (fr := none) (g := none) (ks := []) rfl (plainTy_sql s) rfl rfl rfl (firstCols_types ts) rfl).trans (by simp [namedFn])
+    · exact (window_type (D := noDecls) (f := namedFn f.name) (fr := some wholeBounds) (g := some ⟨false, .free, .free⟩) (ks := []) rfl (plainTy_sql s) rfl rfl rfl
+        (firstCols_types ts) rfl).trans (by simp [namedFn])
+  rw [← key]
+  simp only [Signature.Converted, typing]
+  cases winCall noDecls (namedFn f.name) (plainTy s) d "" [] (if fr.isSome then some wholeBounds else none) (firstCols ts.length) [] <;> simp
 
 /-! ## The table -/
 
@@ -414,13 +530,18 @@ theorem mem_typeLists {types : List SqlType} : ∀ {n : Nat} {ts : List SqlType}
 def usesOf (name : String) : List Use :=
   (if name ∈ lazyNames then [.row [] false]
    else (partsOf name).flatMap fun p => [.row p false, .row p true]) ++
-  (if (aggOf name).isSome then
-    [.aggregate false, .aggregate true, .window .whole false, .window .whole true, .window .running false, .window .running true] else []) ++
-  (if (winOf name).isSome then [.window .without false] else [])
+  (if isAgg name then [.aggregate false, .aggregate true, .window true false, .window true true] else []) ++
+  (if isPos name then [.window false false, .window true false] else [])
+
+/-- 意味: 文書で `DISTINCT` も `OVER` も取らない集約関数の名前であること。 -/
+def groupOnly (name : String) : Bool :=
+  ["GoogleSQL:approx_count_distinct", "GoogleSQL:approx_top_", "GoogleSQL:hll_count.", "GoogleSQL:kll_quantiles.", "GoogleSQL:array_concat_agg"].any
+    (·.toList.isPrefixOf name.toList)
 
 /-- 意味: このシグネチャの呼び出しを、GoogleSQL の文に書けること。変換は、解析器が決して答えない呼び出し（項の無い `AND`、引数が 3 つの
 `IFNULL` など）にも意味を与えるので、それを表から除く。除くのは、数の合わない `AND`・`OR`・`IFNULL`・`CASE`、BOOL でない値の
-`LOGICAL_AND`・`LOGICAL_OR`、STRING でも BYTES でもない引数 1 つの `CONCAT`、引数が 2 つでない `||`、`SAFE.` を付けた演算子である。この条件は表の行を減らすだけで、増やすことは無い。
+`LOGICAL_AND`・`LOGICAL_OR`、STRING でも BYTES でもない引数 1 つの `CONCAT`、引数が 2 つでない `||`、`SAFE.` を付けた演算子、`DISTINCT` を取らない
+集約関数の `DISTINCT`、`OVER` を取らない集約関数の窓、配列の `APPROX_COUNT_DISTINCT` である。この条件は表の行を減らすだけで、増やすことは無い。
 解析器の動きとの一致は、有限個の文で確かめたもので、証明ではない。
 
 例: `IFNULL` を引数 2 つで使うシグネチャは書けるが、3 つでは書けない。 -/
@@ -430,9 +551,12 @@ def Signature.inSql (s : Signature) : Bool :=
    else if s.name = "GoogleSQL:logical_and" ∨ s.name = "GoogleSQL:logical_or" then s.args.all (· == .bool)
    else if s.name = "GoogleSQL:concat" then s.args.length ≠ 1 ∨ s.args = [.string] ∨ s.args = [.bytes]
    else if s.name = "GoogleSQL:$concat_op" then s.args.length = 2
+   else if s.name = "GoogleSQL:approx_count_distinct" then s.args.all fun t => !t.isArray && t != .interval
    else true) &&
   match s.use with
   | .row _ true => !"GoogleSQL:$".toList.isPrefixOf s.name.toList
+  | .aggregate true => !groupOnly s.name && s.name != "GoogleSQL:$count_star" && !["GoogleSQL:corr", "GoogleSQL:covar_pop", "GoogleSQL:covar_samp"].contains s.name
+  | .window _ d => !groupOnly s.name && s.name != "GoogleSQL:approx_quantiles" && !(d && ["GoogleSQL:$count_star", "GoogleSQL:corr", "GoogleSQL:covar_pop", "GoogleSQL:covar_samp"].contains s.name)
   | _ => true
 
 /-- 意味: 関数の仲間のファイルが挙げる、引数の型の並び。それの無い関数では「なし」。 -/
@@ -441,10 +565,139 @@ def Op.forms? : Op → Option (List (List SqlType))
   | .fn (.builtin f) | .safe (.builtin f) => some f.entry.forms
   | _ => none
 
-/-- 意味: この使い方の関数について、仲間のファイルが挙げる引数の型の並び。それの無い関数では「なし」。 -/
+/-- 意味: 1 つ目のほかの引数に使う数の型。 -/
+def numberTypes : List SqlType := [.int64, .numeric, .bignumeric, .float64]
+
+/-- 意味: 集約関数と窓関数の、引数の型の並びとして調べるもの。引数の無いもの、引数 1 つ、値と数、文字列と区切り、値と数と個数、値と行数と既定の値。 -/
+def callForms : List (List SqlType) :=
+  [] :: Core.listedTypes.map ([·]) ++ Core.listedTypes.flatMap (fun t => numberTypes.map fun w => [t, w]) ++ [[.string, .string], [.bytes, .bytes]] ++
+    Core.listedTypes.flatMap (fun t => numberTypes.map fun w => [t, w, .int64]) ++ (Core.listedTypes.filter (· ≠ .int64)).map fun t => [t, .int64, t]
+
+section
+variable {ts : List SqlType} {t : SqlType} (hm : ∀ t ∈ ts, t ∈ Core.listedTypes)
+include hm
+
+omit hm in
+theorem forms_none (h : ts = []) : ts ∈ callForms := h ▸ .head _
+theorem forms_one (h : ts = [t]) : ts ∈ callForms := by
+  subst h; simp only [callForms, List.mem_append, List.mem_cons, List.mem_map]
+  exact .inl (.inl (.inl (.inl (.inr ⟨t, hm t (.head _), rfl⟩))))
+theorem forms_two {w : SqlType} (h : ts = [t, w]) (hw : w ∈ numberTypes) : ts ∈ callForms := by
+  subst h; simp only [callForms, List.mem_append, List.mem_flatMap, List.mem_map]
+  exact .inl (.inl (.inl (.inr ⟨t, hm t (.head _), w, hw, rfl⟩)))
+theorem forms_three {w : SqlType} (h : ts = [t, w, .int64]) (hw : w ∈ numberTypes) : ts ∈ callForms := by
+  subst h; simp only [callForms, List.mem_append, List.mem_flatMap, List.mem_map]
+  exact .inl (.inr ⟨t, hm t (.head _), w, hw, rfl⟩)
+theorem forms_shift (h : ts = [t, .int64, t]) : ts ∈ callForms := by
+  by_cases e : t = .int64
+  · exact forms_three hm (t := t) (w := .int64) (by rw [h, e]) (by decide)
+  · subst h; simp only [callForms, List.mem_append, List.mem_map]
+    exact .inr ⟨t, List.mem_filter.2 ⟨hm t (.head _), by simpa using e⟩, rfl⟩
+
+theorem agg_forms {D : Core.Decls} {a : AggFn} (ha : plainAgg a = true) {r : SqlType} (h : a.type? D ts = some r) : ts ∈ callForms := by
+  cases a with
+  | ext | of | arrayAggBy | stringAgg => cases ha
+  | countStar => simp only [Core.AggFn.type?] at h; split at h <;> cases h; exact forms_none ‹_›
+  | sum => simp only [Core.AggFn.type?] at h; split at h <;> cases h; exact forms_one hm ‹_›
+  | count | countDistinct | min | max | anyValue | arrayAgg =>
+    simp only [Core.AggFn.type?] at h
+    split at h
+    · exact forms_one hm rfl
+    · cases h
+  | lib f =>
+    simp only [Core.AggFn.type?] at h
+    cases f with
+    | countIf | exactSum | exactAvg | bits | extreme | openSum | openAvgInterval =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.countIfEntry, Core.sumEntry, Core.avgEntry, Core.bitEntry, Core.extremeEntry, Core.sumFloat,
+        Core.avgInterval] at h
+      split at h
+      · rename_i q; first | exact forms_one hm q | exact forms_one hm q.1
+      · cases h
+    | openAvg =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.avgFloat] at h
+      split at h
+      · rename_i q; rcases q with q | q <;> exact forms_one hm q
+      · cases h
+    | stat =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.statAgg] at h
+      split at h
+      · rename_i q; rcases q with q | q | q | q <;> exact forms_one hm q
+      · cases h
+    | approxCount | concat =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.approxCount, Core.concatEntry] at h
+      split at h
+      · exact forms_one hm rfl
+      · cases h
+    | join b =>
+      have q : ts = [if b then .bytes else .string] ∨ ts = [if b then .bytes else .string, if b then .bytes else .string] := by
+        by_cases q : ts = [if b then .bytes else .string] ∨ ts = [if b then .bytes else .string, if b then .bytes else .string]
+        · exact q
+        · simp only [Core.AggLib.entry, Core.joinEntry, ite_eq_right q, reduceCtorEq] at h
+      rcases q with q | q
+      · exact forms_one hm q
+      · rw [q]; cases b <;> decide
+    | pairStat =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.pairAgg] at h
+      split at h
+      · split at h
+        · rename_i q; obtain ⟨rfl, q⟩ := q
+          exact forms_two hm rfl (by rcases q with rfl | rfl | rfl | rfl <;> decide)
+        · cases h
+      · cases h
+    | approxQuantiles | approxTopCount =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.approxQuantiles, Core.approxTopCount] at h
+      split at h
+      · rename_i q; exact forms_two hm q.1 (by decide)
+      · cases h
+    | approxTopSum =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.approxTopSum] at h
+      split at h
+      · rename_i q; exact forms_three hm q.1 (by rcases q.2.2 with rfl | rfl | rfl | rfl <;> decide)
+      · cases h
+    | sketch s =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.Sketch.agg] at h
+      split at h
+      · rename_i q
+        cases s <;> simp only [Core.Sketch.takes, decide_eq_true_eq] at q <;> (repeat' rcases q with q | q) <;>
+          first | exact forms_one hm rfl | exact forms_two hm rfl (by decide) | exact forms_three hm rfl (by decide)
+      · cases h
+
+theorem pos_forms {p : Core.PosFn} {r : SqlType} (h : p.type? ts = some r) : ts ∈ callForms := by
+  cases p with
+  | rowNumber | rank | denseRank | percentRank | cumeDist => simp only [Core.PosFn.type?] at h; split at h <;> cases h; exact forms_none ‹_›
+  | ntile => simp only [Core.PosFn.type?] at h; split at h <;> cases h; exact forms_one hm ‹_›
+  | percentileCont t =>
+    simp only [Core.PosFn.type?] at h; split at h <;> cases h
+    rename_i h; exact forms_two hm h.1 (by rcases h.2 with rfl | rfl | rfl <;> decide)
+  | shift =>
+    simp only [Core.PosFn.type?] at h; split at h
+    · split at h <;> cases h
+      rename_i h; rcases h with rfl | rfl | rfl
+      · exact forms_one hm rfl
+      · exact forms_two hm rfl (by decide)
+      · exact forms_shift hm rfl
+    · cases h
+  | first | last =>
+    simp only [Core.PosFn.type?] at h; split at h
+    · split at h <;> cases h
+      rename_i h; subst h; exact forms_one hm rfl
+    · cases h
+  | nth =>
+    simp only [Core.PosFn.type?] at h; split at h
+    · split at h <;> cases h
+      rename_i h; subst h; exact forms_two hm rfl (by decide)
+    · cases h
+  | percentileDisc =>
+    simp only [Core.PosFn.type?] at h; split at h
+    · split at h <;> cases h
+      rename_i h; rcases h.1 with rfl | rfl | rfl <;> exact forms_two hm rfl (by decide)
+    · cases h
+end
+
+/-- 意味: この使い方の関数について、仲間のファイルが挙げる引数の型の並び。集約と窓では `callForms`。それの無い関数では「なし」。 -/
 def formsOf (name : String) : Use → Option (List (List SqlType))
   | .row parts safe => if name ∈ lazyNames then none else ((opOf name parts).bind (·.withSafe safe)).bind Op.forms?
-  | _ => none
+  | _ => some callForms
 
 /-- 意味: 表が、この使い方の、引数が `n` 個の呼び出しについて調べる引数の型。仲間のファイルが並びを挙げていれば、部分を持たないすべての型とその
 配列。そうでなければ `shownTypes`。 -/
@@ -464,6 +717,24 @@ theorem mem_candidates_range {name : String} {use : Use} {n : Nat} {ts : List Sq
   cases hf : formsOf name use with
   | some l => rw [hf] at h; simpa using (List.mem_filter.1 h).2
   | none => rw [hf] at h; simpa using mem_typeLists.1 h
+
+theorem aggType_forms {a : AggFn} {d : Bool} {ts : List SqlType} {r : SqlType} (hm : ∀ t ∈ ts, t ∈ Core.listedTypes) (ha : plainAgg a = true)
+    (h : aggType a d ts = some r) : ts ∈ callForms := by
+  cases d with
+  | false => exact agg_forms hm ha h
+  | true =>
+    simp only [aggType, ↓reduceIte, Core.AggFn.type?, List.take_length] at h
+    split at h
+    · exact agg_forms hm ha h
+    · cases h
+
+theorem winType_of {name : String} {b d : Bool} {ts : List SqlType} {s : SqlType} (h : (Signature.mk name (.window b d) ts s).Converted) :
+    winType name s b d ts = some s := by
+  cases b
+  · exact ((window_type (D := noDecls) (f := namedFn name) (fr := none) (is := []) (order := []) (n := "") rfl (plainTy_sql s) rfl rfl (ks := []) rfl (firstCols_types ts) rfl).1
+      ((window_converted_iff rfl (plainTy_sql s) rfl rfl (ks := []) rfl (firstCols_types ts) rfl).2 ⟨rfl, h⟩)).2
+  · exact ((window_type (D := noDecls) (f := namedFn name) (fr := some wholeBounds) (g := some ⟨false, .free, .free⟩) (is := []) (order := []) (n := "") rfl (plainTy_sql s) rfl rfl (ks := []) rfl (firstCols_types ts) rfl).1
+      ((window_converted_iff rfl (plainTy_sql s) rfl rfl (ks := []) rfl (firstCols_types ts) rfl).2 ⟨rfl, h⟩)).2
 
 /-- **Nothing the conversion accepts is missed** by going through the lists of the families. -/
 theorem mem_candidates {s : Signature} (hc : s.Converted) (hn : s.args.length ≤ 4) (ht : ∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) :
@@ -494,20 +765,45 @@ theorem mem_candidates {s : Signature} (hc : s.Converted) (hn : s.args.length �
         · exact Core.Family.forms_all (_few := hn) hc ht
         · exact (Core.BuiltinFn.ok _).forms (_few := hn) hc ht
         · exact (Core.BuiltinFn.ok _).forms (_few := hn) hc ht
-    | _ => cases hl
+    | aggregate d =>
+      cases hl
+      have h := ((aggregate_converted_iff (D := noDecls) (f := namedFn name) (d := d) rfl (plainTy_sql res) (firstCols_types args)).2 ⟨rfl, hc⟩)
+      rw [aggregate_type rfl (plainTy_sql res) (firstCols_types args)] at h
+      obtain ⟨a, h1, h2⟩ := Option.bind_eq_some_iff.1 h.2
+      exact aggType_forms ht (aggOf_plain h1) h2
+    | window b d =>
+      cases hl
+      have h := winType_of hc
+      unfold winType at h
+      split at h
+      · split at h
+        · exact pos_forms ht h
+        · cases h
+      · split at h
+        · obtain ⟨a, h1, h2⟩ := Option.bind_eq_some_iff.1 h
+          exact aggType_forms ht (aggOf_plain h1) h2
+        · cases h
+
+/-- 意味: 結果の型として調べるもの。値と個数、値と重みの合計を並べて返す 2 つの関数では、その STRUCT の配列を加える。 -/
+def resultsOf (name : String) : List SqlType :=
+  shownTypes 0 ++
+    if name = "GoogleSQL:approx_top_count" then plainTypes.map fun t => .array (.struct [("value", t), ("count", .int64)])
+    else if name = "GoogleSQL:approx_top_sum" then plainTypes.flatMap fun t => numberTypes.map fun w => .array (.struct [("value", t), ("sum", w)])
+    else []
 
 /-- 意味: 1 つの関数について、変換が受け付けるシグネチャのうち、引数が 4 つまでで、引数の型が `rangeOf` の
 ものであるもの。型の並びのそれぞれについて、変換を実行して決める。 -/
 def convertedOf (name : String) : List Signature :=
-  (usesOf name).flatMap fun use => (List.range 5).flatMap fun n => (shownTypes 0).flatMap fun r =>
-    match typing name use n r with
-    | none => []
-    | some rule => ((candidates name use n).filter fun ts => rule ts = some r).map fun ts => ⟨name, use, ts, r⟩
+  (usesOf name).flatMap fun use => (List.range 5).flatMap fun n =>
+    let forms := candidates name use n
+    (resultsOf name).flatMap fun r => match typing name use n r with
+      | none => []
+      | some rule => (forms.filter fun ts => rule ts = some r).map fun ts => ⟨name, use, ts, r⟩
 
 theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := by
   obtain ⟨name, use, args, res⟩ := s
   simp only [Signature.Converted, Option.bind_eq_some_iff] at h
-  obtain ⟨rule, h, -⟩ := h
+  obtain ⟨rule, h, h'⟩ := h
   have h0 : noDecls.extern? name 0 = none := rfl
   cases use with
   | row parts safe =>
@@ -529,34 +825,36 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
       simp only [hl, ↓reduceIte, List.mem_flatMap]
       exact ⟨parts, mem_partsOf.2 (by rw [hop]; rfl), by cases safe <;> simp⟩
   | aggregate d =>
-    have : (aggOf name).isSome := by
-      cases ha : aggOf name with
-      | none => cases d <;> simp [typing, aggCall, namedFn, h0, ha, refuse] at h
-      | some _ => rfl
+    have : isAgg name = true := by
+      cases ha : aggNames.lookup name with
+      | none => simp [typing, aggCall, namedFn, h0, plainTy_sql, aggOf, ha, refuse] at h
+      | some _ => simp [isAgg, ha]
     cases d <;> simp [usesOf, this]
-  | window w d =>
-    cases w with
-    | without =>
-      have : (winOf name).isSome ∧ d = false := by
-        cases ha : winOf name <;> cases d <;> simp [typing, winCall, Frame.bounds, namedFn, h0, ha, refuse] at h ⊢
-      simp [usesOf, this]
-    | whole =>
-      have : (aggOf name).isSome := by
-        cases ha : aggOf name with
-        | none => cases d <;> simp [typing, winCall, aggCall, Frame.bounds, namedFn, h0, ha, refuse, bind, Except.bind] at h
-        | some _ => rfl
-      cases d <;> simp [usesOf, this]
-    | running =>
-      have : (aggOf name).isSome := by
-        cases ha : aggOf name with
-        | none => simp [typing, winCall, Frame.bounds, namedFn, ha, refuse] at h
-        | some _ => rfl
-      cases d <;> simp [usesOf, this]
+  | window b d =>
+    have h := winType_of (ts := args) (s := res) (d := d) (b := b) (name := name) (show _ = _ by simp only [h, Option.bind_some]; exact h')
+    unfold winType at h
+    split at h
+    · rename_i p hp
+      have : isPos name = true := by
+        cases ha : posNames.lookup name with
+        | none => simp [posOf, ha] at hp
+        | some _ => simp [isPos, ha]
+      split at h
+      · rename_i hd; cases b <;> simp [usesOf, this, hd.1]
+      · cases h
+    · split at h
+      · rename_i hb
+        have : isAgg name = true := by
+          cases ha : aggNames.lookup name with
+          | none => simp [aggOf, ha] at h
+          | some _ => simp [isAgg, ha]
+        cases d <;> simp [usesOf, this, hb]
+      · cases h
 
 /-- **All signatures of a function that are converted**, within the arguments the table goes through. -/
 theorem mem_convertedOf (s : Signature) (name : String) :
     s ∈ convertedOf name ↔ s.name = name ∧ s.Converted ∧
-      s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) ∧ s.result ∈ shownTypes 0 := by
+      s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) ∧ s.result ∈ resultsOf s.name := by
   constructor
   · intro h
     simp only [convertedOf, List.mem_flatMap, List.mem_range] at h
@@ -614,19 +912,16 @@ def Signature.text (s : Signature) : String :=
   let form := match s.use with
     | .row ps safe => (if safe then "SAFE. " else "") ++ String.join (ps.map fun p => partWord s.name p ++ " ")
     | .aggregate d => if d then "DISTINCT " else ""
-    | .window w d => (if d then "DISTINCT " else "") ++ match w with
-      | .without => "OVER "
-      | .whole => "OVER the whole partition "
-      | .running => "OVER the rows from the first to the current one "
+    | .window w d => (if d then "DISTINCT " else "") ++ if w then "OVER a frame " else "OVER "
   form ++ "(" ++ ", ".intercalate (s.args.map SqlType.text) ++ ") -> " ++ s.result.text
 
 /-- The bounds of the table, said with it. -/
 def supportTableText : String :=
-  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ " and arrays of these; of the operators and functions that take many combinations (comparisons, IN, CONCAT, the conditional expressions and the older ones of the table) the calls with three or four arguments are listed only for " ++ ", ".intercalate (basicTypes.map SqlType.text) ++ "; AND, OR, COALESCE, CASE, IN, CONCAT, LIKE ANY, LIKE ALL and FORMAT take more in the same pattern. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. For such a call flowtract translate decides."
+  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ " and arrays of these; of the operators and functions that take many combinations (comparisons, IN, CONCAT, the conditional expressions and the older ones of the table) the calls with three or four arguments are listed only for " ++ ", ".intercalate (basicTypes.map SqlType.text) ++ "; AND, OR, COALESCE, CASE, IN, CONCAT, LIKE ANY, LIKE ALL and FORMAT take more in the same pattern. An aggregate function also takes the modifiers HAVING MAX, HAVING MIN, IGNORE NULLS, ORDER BY and LIMIT where GoogleSQL allows them, and where a window function stands with a frame, every ROWS and RANGE frame can be written; they do not change the types and are not listed. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. For such a call flowtract translate decides."
 
 /-- The same, for people (the reference of the catalog). -/
 def supportTableTextJa : String :=
-  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " か、その配列の呼び出しである。ただし、比較、IN、CONCAT、条件式など、組み合わせの多いものについては、引数が 3 つか 4 つの呼び出しを、型が " ++ "、".intercalate (basicTypes.map SqlType.text) ++ " の場合だけ載せる。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT、LIKE ANY、LIKE ALL、FORMAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
+  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " か、その配列の呼び出しである。ただし、比較、IN、CONCAT、条件式など、組み合わせの多いものについては、引数が 3 つか 4 つの呼び出しを、型が " ++ "、".intercalate (basicTypes.map SqlType.text) ++ " の場合だけ載せる。集約関数には、GoogleSQL で書ける所で、HAVING MAX、HAVING MIN、IGNORE NULLS、ORDER BY、LIMIT も付けられ、「範囲の指定あり」のウィンドウ関数には、ROWS と RANGE のどの範囲も書ける。これらは型を変えないので、一覧には載せない。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT、LIKE ANY、LIKE ALL、FORMAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
 
 -- What the two texts say of calls beyond the table.
 #guard ([⟨"GoogleSQL:$is_null", .row [] false, [.struct [("a", .int64)]], .bool⟩,
@@ -639,19 +934,13 @@ def supportTableTextJa : String :=
 def Use.words (name : String) : Use → String
   | .row ps safe => "、".intercalate (ps.map (fun p => partWord name p ++ if "GoogleSQL:normalize".toList.isPrefixOf name.toList then " の形" else " の単位") ++ if safe then ["SAFE. を付けた呼び出し"] else [])
   | .aggregate d => if d then "DISTINCT を付けた集計" else "集計"
-  | .window w d => "ウィンドウ関数（" ++ (if d then "DISTINCT、" else "") ++ (match w with
-      | .without => "範囲の指定なし"
-      | .whole => "区画の全体"
-      | .running => "区画の先頭から現在の行まで") ++ "）"
+  | .window w d => "ウィンドウ関数（" ++ (if d then "DISTINCT、" else "") ++ (if w then "範囲の指定あり" else "範囲の指定なし") ++ "）"
 
 /-- The same in the words of `Signature.text`; empty for a plain call. -/
 def Use.text (name : String) : Use → String
   | .row ps safe => " ".intercalate ((if safe then ["SAFE."] else []) ++ ps.map (partWord name))
   | .aggregate d => if d then "aggregate, DISTINCT" else "aggregate"
-  | .window w d => (if d then "DISTINCT " else "") ++ match w with
-      | .without => "OVER"
-      | .whole => "OVER the whole partition"
-      | .running => "OVER the rows from the first to the current one"
+  | .window w d => (if d then "DISTINCT " else "") ++ if w then "OVER a frame" else "OVER"
 
 /-- A use of a function belongs to a name of the tables. -/
 theorem usesOf_name {name : String} {u : Use} (h : u ∈ usesOf name) : name ∈ lazyNames ++ tableNames := by
@@ -681,7 +970,7 @@ theorem usesOf_name {name : String} {u : Use} (h : u ∈ usesOf name) : name ∈
 theorem supportTable_iff (s : Signature) :
     (∃ f ∈ supportTable (), s ∈ f.signatures) ↔
       s.Converted ∧ s.inSql = true ∧ s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) ∧
-        s.result ∈ shownTypes 0 := by
+        s.result ∈ resultsOf s.name := by
   simp only [supportTable, List.mem_map]
   constructor
   · rintro ⟨_, ⟨n, -, rfl⟩, h⟩

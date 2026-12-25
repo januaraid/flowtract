@@ -179,13 +179,16 @@ theorem SameData.cases (f : Callee) : (D.contract? f = none ∧ D'.contract? f =
   cases h1 : D.contract? f <;> cases h2 : D'.contract? f <;> simp_all
 
 theorem SameData.agg (a : Core.AggFn) (ts : List SqlType) : a.type? D ts = a.type? D' ts := by
-  cases a <;> try rfl
-  case ext f consts =>
+  induction a generalizing ts with
+  | of m a ih => simp only [Core.AggFn.type?, ih]
+  | ext f consts =>
     rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;> simp [Core.AggFn.type?, *]
+  | _ => rfl
 
 theorem SameData.win (f : Core.WinFn) (ts : List SqlType) : f.type? D ts = f.type? D' ts := by
   cases f <;> try rfl
   case whole a => exact h.agg a ts
+  case frame a n fr ds => simp only [Core.WinFn.type?, h.agg]
   case ext f consts =>
     rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;> simp [Core.WinFn.type?, *]
 

@@ -364,6 +364,20 @@ theorem limitTree_inj (a b : Option Nat) : limitTree a = limitTree b ↔ a = b :
 
 theorem dirsTree_inj (a b : List Dir) : Tree.ofList dirTree a = Tree.ofList dirTree b ↔ a = b := Tree.ofList_inj dirTree_inj
 
+/-- 意味: 集計の呼び出しに付く指定の木。 -/
+def modsTree (m : AggMods) : Tree :=
+  .node [.nat m.args, Tree.ofBool m.distinct, Tree.ofBool m.ignoreNulls, Tree.ofOption Tree.ofBool m.having, Tree.ofList dirTree m.order, limitTree m.limit]
+
+theorem modsTree_inj (a b : AggMods) : modsTree a = modsTree b ↔ a = b := by
+  cases a; cases b
+  simp [modsTree, Tree.ofBool_inj, Tree.ofOption_inj (f := Tree.ofBool) (fun _ _ => Tree.ofBool_inj), dirsTree_inj, limitTree_inj]
+
+/-- 意味: 一覧の関数を他と区別する、番号と型の並びの木。 -/
+def codeTree (c : List Nat × List SqlType) : Tree := .node [Tree.ofList Tree.nat c.1, Tree.ofList sqlTypeTree c.2]
+
+theorem codeTree_inj (a b : List Nat × List SqlType) : codeTree a = codeTree b ↔ a = b := by
+  cases a; cases b; simp [codeTree, Tree.ofList_inj (f := Tree.nat) (by simp), Tree.ofList_inj sqlTypeTree_inj]
+
 /-- 意味: 集計関数の木。 -/
 def aggFnTree : AggFn → Tree
   | .countStar => .node [.nat 0]
@@ -377,9 +391,29 @@ def aggFnTree : AggFn → Tree
   | .arrayAggBy l ds => .node [.nat 8, limitTree l, Tree.ofList dirTree ds]
   | .stringAgg s l ds => .node [.nat 9, .str s, limitTree l, Tree.ofList dirTree ds]
   | .ext f consts => .node [.nat 10, calleeTree f, rowTree consts]
+  | .of m a => .node [.nat 11, modsTree m, aggFnTree a]
+  | .lib f => .node [.nat 12, codeTree f.code]
 
-theorem aggFnTree_inj (a b : AggFn) : aggFnTree a = aggFnTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [aggFnTree, limitTree_inj, dirsTree_inj, calleeTree_inj, rowTree_inj]
+theorem aggFnTree_inj (a : AggFn) : ∀ b : AggFn, aggFnTree a = aggFnTree b ↔ a = b := by
+  induction a with
+  | of m a ih => intro b; cases b <;> simp [aggFnTree, modsTree_inj, ih]
+  | lib f => intro b; cases b <;> simp [aggFnTree, codeTree_inj]; exact ⟨AggLib.code_inj, congrArg _⟩
+  | _ => intro b; cases b <;> simp [aggFnTree, limitTree_inj, dirsTree_inj, calleeTree_inj, rowTree_inj]
+
+/-- 意味: 窓の範囲の端の木。 -/
+def bndTree : Bnd → Tree
+  | .free => .node [.nat 0]
+  | .back k => .node [.nat 1, .nat k]
+  | .cur => .node [.nat 2]
+  | .ahead k => .node [.nat 3, .nat k]
+
+theorem bndTree_inj (a b : Bnd) : bndTree a = bndTree b ↔ a = b := by cases a <;> cases b <;> simp [bndTree]
+
+/-- 意味: 窓の範囲の木。 -/
+def frameTree (f : Frame) : Tree := .node [Tree.ofBool f.range, bndTree f.lo, bndTree f.hi]
+
+theorem frameTree_inj (a b : Frame) : frameTree a = frameTree b ↔ a = b := by
+  cases a; cases b; simp [frameTree, Tree.ofBool_inj, bndTree_inj]
 
 /-- 意味: ウィンドウ関数の木。 -/
 def winFnTree : WinFn → Tree
@@ -389,9 +423,13 @@ def winFnTree : WinFn → Tree
   | .sumRows => .node [.nat 3]
   | .whole a => .node [.nat 4, aggFnTree a]
   | .ext f consts => .node [.nat 5, calleeTree f, rowTree consts]
+  | .frame a n fr ds => .node [.nat 6, aggFnTree a, .nat n, frameTree fr, Tree.ofList dirTree ds]
+  | .pos f n fr ds => .node [.nat 7, codeTree f.code, .nat n, Tree.ofOption frameTree fr, Tree.ofList dirTree ds]
 
 theorem winFnTree_inj (a b : WinFn) : winFnTree a = winFnTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [winFnTree, aggFnTree_inj, calleeTree_inj, rowTree_inj]
+  cases a <;> cases b <;>
+    simp [winFnTree, aggFnTree_inj, calleeTree_inj, rowTree_inj, frameTree_inj, dirsTree_inj, codeTree_inj, Tree.ofOption_inj frameTree_inj]
+  exact fun _ _ _ => ⟨PosFn.code_inj, congrArg _⟩
 
 /-- 意味: 集計の呼び出しの木。関数と、引数の式の並び。 -/
 def aggCallTree (a : AggCall) : Tree := .node [aggFnTree a.fn, .node (exprsTree a.args)]

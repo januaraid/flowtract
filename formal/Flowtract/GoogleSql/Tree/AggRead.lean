@@ -14,32 +14,6 @@ open Core (World Site Row Value AggFn AggCall AggMods EDen Each Shuffle Res)
 
 variable {D : Decls} {w : World} {node : String} {ρo : Row}
 
-/-! ## The functions of the table -/
-
-theorem aggNames_known : ∀ e ∈ aggNames, ∀ (t : Core.SqlType) (a : AggFn), e.2 t = some a → a.external = false := by
-  simp only [aggNames, List.forall_mem_cons]
-  refine_lift ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, nofun⟩
-  all_goals
-    intro t a h
-    try dsimp only [sumOf, avgOf, extremeOf, textJoinOf] at h
-    (repeat' split at h) <;> cases h <;> rfl
-
-theorem lookup_pair {α β : Type} [BEq α] [LawfulBEq α] {a : α} {b : β} : ∀ {l : List (α × β)}, l.lookup a = some b → (a, b) ∈ l
-  | [], h => nomatch h
-  | x :: l, h => by
-    rw [List.lookup_cons] at h
-    split at h
-    · rename_i e; cases h; rw [eq_of_beq e]; exact .head _
-    · exact .tail _ (lookup_pair h)
-
-theorem aggOf_known {name : String} {t : Option Core.SqlType} {a : AggFn} (h : t.bind (aggOf name) = some a) : a.external = false := by
-  cases t with
-  | none => cases h
-  | some t =>
-    simp only [Option.bind_some, aggOf, Option.bind_eq_some_iff] at h
-    obtain ⟨f, h1, h2⟩ := h
-    exact aggNames_known _ (lookup_pair h1) t a h2
-
 /-! ## Rows a function reads -/
 
 /-- Key lists of one length. -/
