@@ -214,7 +214,7 @@ theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t'
     split
     · exact ⟨h.target, h.nodes, h.inputs, h.contracts⟩
     · exact ⟨h.target, rfl, rfl, h.contracts⟩
-  simp only [modelOf, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, h.target, e.1, e.2.1, e.2.2.1, e.2.2.2]
+  simp only [modelOf, Delivered.among, h.apart, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, h.target, e.1, e.2.1, e.2.2.1, e.2.2.2]
 
 private theorem SameContent.graph {t t' : Delivered} (h : SameContent t t') : t'.graph = t.graph := by
   have hm : t'.maker = t.maker := by funext n; simp only [Delivered.maker, h.nodes]

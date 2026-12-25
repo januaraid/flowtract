@@ -46,7 +46,7 @@ theorem delivered_typed {T : Delivered} (h : step sha si = .done format toFile T
     (hc : T.goal.ContractsOk all) (p : Case) : Closure.WellTyped (T.goal.declsAt all p) (T.goal.stages.closure p) := by
   obtain ⟨_, hcs, -⟩ := step_contracts h
   have hf := (step_separate h hcs).fit (step_checked h)
-  exact Program.WellTyped.at (P := modelOf T) ⟨hf.wellTyped hc, hf.states⟩ p
+  exact Program.WellTyped.at (P := modelOf T) ⟨hf.wellTyped hc, hf.states, (step_separate h hcs).among_goal⟩ p
 
 /-- What the conversion theorems need of the translation the goals are about. -/
 theorem goal_sound {T : Delivered} (h : step sha si = .done format toFile T) {cs : List ContractDecl} (hcs : contractsOf sha si = .ok cs) : T.goal.Sound cs :=
@@ -142,7 +142,8 @@ def SqlRun (sha : ByteArray → String) (si : StepInput) (T : Delivered) (p : Ca
 * `rows`、`input` — 入力テーブルと、在る状態のテーブルの行は、宣言されたすべての列を持ち、宣言に合う（`InputRow`）。
 * `world` — 外部の処理は、宣言された契約に従う。
 * `sizes` — 測られる大きさは、どの実行でも INT64 に収まる。`E'` は、同じ呼び出しに、`E` と同じノードのどこかでの答えを返す世界。
-* `clock` — 現在の日付や時刻を使う文を始める時点は、2000 年から 2099 年まで（UTC）にある。 -/
+* `clock` — 現在の日付や時刻を使う文を始める時点は、2000 年から 2099 年まで（UTC）にある。
+* `named` — 複数の文が読む入力の、テーブル名だけの名前は、読み取りのどれか 1 つの内容を指す。どれを指すようにも選べる（`Delivered.Separate.named_any`）。 -/
 structure Setting (T : Delivered) (all : List GoogleSql.Core.Contract) (p : Case) (E : RunWorld) (F : FullTables U) : Prop where
   matching : (modelOf T).Matches p F.kept
   rows : F.Fits (T.goal.inputs ++ T.goal.present p)
@@ -150,6 +151,7 @@ structure Setting (T : Delivered) (all : List GoogleSql.Core.Contract) (p : Case
   world : E.Conforms (((modelOf T).at p).contractsOf all)
   sizes : ∀ E', E.Varies E' → ∀ st, ((modelOf T).at p).Fits E' F.kept st
   clock : ((modelOf T).at p).ClockFits E
+  named : NamedBy T.among F.kept
 
 /-- A table the case says is not there is not in the input. -/
 theorem Setting.absent {T : Delivered} {all : List GoogleSql.Core.Contract} {p : Case} {E : RunWorld} {F : FullTables U} (hs : Setting T all p E F) :
@@ -203,7 +205,7 @@ theorem postGoal_run {T : Delivered} (h : step sha si = .done format toFile T) {
   have hm : (modelOf T).moment E' = (modelOf T).moment E := moment_varies hE'
   rw [← hm] at ha ⊢
   refine hp p E' _ st ?_ (Closure.run_good st (he E' hE' st))
-  exact ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, ha⟩, hs.absent, hs.sizes E' hE' st, hs.clock.same fun n => congrArg Env.toClock (congrFun hE'.1 n)⟩
+  exact ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, ha⟩, hs.absent, hs.sizes E' hE' st, hs.clock.same fun n => congrArg Env.toClock (congrFun hE'.1 n), hs.named⟩
 
 /-- 題名: 正常実行が証明されていれば、その前提を満たす入力では、形式モデルでエラーが起こりえない
 
@@ -211,7 +213,7 @@ theorem postGoal_run {T : Delivered} (h : step sha si = .done format toFile T) {
 theorem runGoal_errorFree {T : Delivered} {all : List GoogleSql.Core.Contract} {bs : List AssumptionDef}
     (hr : (modelOf T).runGoal all bs) {p : Case} {E : RunWorld} {F : FullTables U} (hs : Setting T all p E F) (hb : ∀ b ∈ bs, @b.holds ((modelOf T).moment E) F.kept) :
     ErrorFree ((modelOf T).at p) E F.kept := fun E' hE' st =>
-  hr p E' _ st ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, by rw [show ((modelOf T).at p).moment E' = (modelOf T).moment E from moment_varies hE']; exact hb⟩, hs.absent, hs.sizes E' hE' st, hs.clock.same fun n => congrArg Env.toClock (congrFun hE'.1 n)⟩
+  hr p E' _ st ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, by rw [show ((modelOf T).at p).moment E' = (modelOf T).moment E from moment_varies hE']; exact hb⟩, hs.absent, hs.sizes E' hE' st, hs.clock.same fun n => congrArg Env.toClock (congrFun hE'.1 n), hs.named⟩
 
 /-- 題名: 正常実行と事後条件が証明されていれば、この実行の SQL のどの実行も成功し、対象は要件の文の条件を満たす
 
@@ -862,7 +864,7 @@ theorem verified_run (i : Input) (L : Project)
     exact ha a h1 b h2
   have hc : i.translation.goal.ContractsOk L.contracts := (hf.model h').describes
   have hR : ∀ st, Runs (i.model.at c) L.contracts bs E F.kept st := fun st =>
-    ⟨hs.world, ⟨hs.input, hb⟩, hs.absent, hs.sizes E (GoogleSql.Tree.varies_refl E) st, hs.clock⟩
+    ⟨hs.world, ⟨hs.input, hb⟩, hs.absent, hs.sizes E (GoogleSql.Tree.varies_refl E) st, hs.clock, hs.named⟩
   refine ⟨fun st => ⟨Verify.runGoal.ok (hr c) (hR st), hr c E _ st (hR st)⟩, fun res hv => ?_, fun p hp hk => ?_⟩
   · obtain ⟨t, ht, -⟩ := goals_run (rd := ⟨"", [], fun _ _ => True⟩) hstep hc hr (fun _ _ _ _ _ _ => trivial) hs hH hb hb hv
     exact ⟨t, ht⟩

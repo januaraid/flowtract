@@ -732,10 +732,10 @@ field of everything a program contains is in the tree.
 閉包が呼ぶ契約のデータ、依存閉包のノード（どの場合の、どの問い合わせも含む）を、数・文字列・並びだけで書いたもの。どの項目も、木に入る。
 
 例: 対象 `mart.valid_orders`、入力 `raw.orders`、ノード 1 つのパイプラインなら、
-`node [str "mart.valid_orders", node [‹raw.orders の木›], node [], node [], node [‹ノードの木›]]`。 -/
+`node [str "mart.valid_orders", node [‹raw.orders の木›], node [], node [], node [‹ノードの木›], node []]`。 -/
 def Program.toTree (P : Program) : Tree :=
   .node [.str P.target, Tree.ofList tableTree P.inputs, Tree.ofList tableTree P.states, Tree.ofList contractTree P.contracts,
-    Tree.ofList namedStageTree P.nodes]
+    Tree.ofList namedStageTree P.nodes, Tree.ofList (pairTree Tree.str (Tree.ofList Tree.str)) P.among]
 
 /-- 題名: 検査で使う木が同じ 2 つの形式モデルは、同じモデルである
 
@@ -748,7 +748,8 @@ def Program.toTree (P : Program) : Tree :=
 * `Q` — 木が同じ、もう 1 つの形式モデル。例: 検査のプログラムが項として組み立てたモデル -/
 theorem Program.toTree_injective {P Q : Program} (h : P.toTree = Q.toTree) : P = Q := by
   cases P; cases Q
-  simpa [Program.toTree, Tree.ofList_inj tableTree_inj, Tree.ofList_inj contractTree_inj, Tree.ofList_inj namedStageTree_inj, and_assoc] using h
+  simpa [Program.toTree, Tree.ofList_inj tableTree_inj, Tree.ofList_inj contractTree_inj, Tree.ofList_inj namedStageTree_inj,
+    Tree.ofList_inj (pairTree_inj (f := Tree.str) (g := Tree.ofList Tree.str) (by simp) (fun a b => Tree.ofList_inj (by simp))), and_assoc] using h
 
 /-! ## The certified goals
 
@@ -937,12 +938,13 @@ theorem plainNodes_spec : ∀ {es : Stages} {ns : Closure}, plainNodes es = some
 
 /-- 意味: パイプラインが、1 つの問い合わせで作り直すテーブルと論理ビューだけからなるときの、その形式モデル。ほかのノードがあれば「なし」。 -/
 def Program.plain? (P : Program) : Option Model :=
-  if P.states = [] then (plainNodes P.nodes).map fun ns => { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns, clocks := P.clocks, order := P.order }
+  if P.states = [] then (plainNodes P.nodes).map fun ns =>
+    { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns, clocks := P.clocks, order := P.order, among := P.among }
   else none
 
 /-- 題名: 1 つの問い合わせのノードだけからなるパイプラインの形式モデルは、もとのパイプラインと同じものを表す -/
 theorem Program.plain_program {P : Program} {m : Model} (h : P.plain? = some m) : m.program = P ∧ m.Alone := by
-  obtain ⟨target, inputs, states, contracts, nodes⟩ := P
+  obtain ⟨target, inputs, states, contracts, nodes, among⟩ := P
   simp only [Program.plain?, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
   obtain ⟨rfl, ns, hn, rfl⟩ := h
   exact ⟨by simp only [Model.program, plainNodes_spec hn], rfl, by simp only [Model.program, plainNodes_spec hn], by simp only [Model.program, plainNodes_spec hn]⟩

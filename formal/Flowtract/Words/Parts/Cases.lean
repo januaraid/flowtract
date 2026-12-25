@@ -181,7 +181,15 @@ reading_phrase pcStateSatisfies (n : String) (inv : Table → Prop) : "テーブ
 
 /-! ## The premises a run states itself (`Flowtract.Verify.Bridge`) -/
 
-reading_phrase pcSchemaPremise (t : Schema.Table) : "外部の入力テーブルがあり、どの行も宣言{t}に合うという前提" := Verify.schemaPremise t
+reading_phrase pcSchemaPremise (m : List (String × List String)) (t : Schema.Table) :
+    "外部の入力テーブルがあり、どの行も宣言{t}に合うという前提（文ごとの読み取りの名前は{m}）"
+  note "複数の文が読む入力の、テーブル名だけの名前は、読み取りのどれか 1 つの内容を指す。" := Verify.schemaPremise m t
+reading_phrase pcReadingsOf (m : List (String × List String)) (t : String) : "入力{t}の、読み取りの名前の一覧（{m}から引く、複数の文が読む入力でなければ空）" := Verify.readingsOf m t
+reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、複数の文が読む入力（{m}）のテーブル名だけの名前は、読み取りのどれか 1 つの内容を指す" := Verify.NamedBy m db
+reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、複数の文が読む入力も、その読み取りも、宣言された入力であるかどうか" := m.amongDeclared
+reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、複数の文が読む入力と、その読み取りの名前の一覧" := m.among
+reading_phrase pcProgramAmong (P : Verify.Program) : "{P}の、複数の文が読む入力と、その読み取りの名前の一覧" := P.among
+reading_phrase pcDeliveredAmong (d : Translate.Delivered) : "{d}の、複数の文が読む入力と、その読み取りの名前の一覧" := d.among
 reading_phrase pcStatePremise (t : Schema.Table) : "実行の前にテーブルがあれば、どの行も期待するスキーマ{t}に合うという前提"
   note "行の形だけを述べる。どの行があるか、重複があるか、値がどの範囲にあるかは述べない。" := Verify.statePremise t
 reading_phrase pcContractPremise (all : List Core.Contract) (c : Translate.ContractDecl) : "外部の処理が、契約の定数{all}の中の{c}に従うという前提" := Verify.contractPremise all c

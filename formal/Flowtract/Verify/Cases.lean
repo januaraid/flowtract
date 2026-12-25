@@ -37,6 +37,7 @@ structure Program where
   states : List Schema.Table := []
   contracts : List ContractDecl := []
   nodes : Stages
+  among : List (String × List String) := []
 
 /-- 意味: 時点が問題になる文の、モデルの中での名前。現在の日付か時刻を求める文と、対象を作る文。どの場合の文も含む。求める文が 1 つも
 無ければ、一覧は空で、実行の時点については何も前提にしない。 -/
@@ -67,6 +68,7 @@ def Program.at (P : Program) (p : Case) : Model where
   nodes := P.nodes.closure p
   clocks := P.clocks
   order := P.order
+  among := P.among
 
 /-- 意味: 要件の文と前提が名指しする時点。どの場合にも、対象を作る文を始める時点である。 -/
 @[reducible] def Program.moment (P : Program) (E : RunWorld) : RunMoment := ⟨E.day (P.nodes.final P.target)⟩
@@ -121,13 +123,14 @@ def Program.decls (P : Program) (all : List GoogleSql.Core.Contract) : Decls :=
   Model.decls { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := [] } all
 
 /-- 意味: パイプラインの形が整っていること。どの場合の問い合わせにも型が付き、期待するスキーマの一覧は、実行の前の状態を持つノードと
-その列に、過不足なく対応する。 -/
+その列に、過不足なく対応する。複数の文が読む入力も、その読み取りも、宣言された入力で、読み取りは 1 つ以上ある。 -/
 structure Program.WellTyped (P : Program) (all : List GoogleSql.Core.Contract) : Prop where
   nodes : Stages.WellTyped (P.decls all) P.nodes
   states : P.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = P.nodes.states.map fun x => (x.1, x.2.cols)
+  among : ∀ x ∈ P.among, x.1 ∈ P.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ P.inputs.map (·.table)
 
 instance : Decidable (P.WellTyped all) :=
-  decidable_of_iff (_ ∧ _) ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
+  decidable_of_iff (_ ∧ _ ∧ _) ⟨fun h => ⟨h.1, h.2.1, h.2.2⟩, fun h => ⟨h.1, h.2, h.3⟩⟩
 
 private theorem lookup_states {ss : List Schema.Table} {us : List (String × Update)}
     (h : ss.map (fun t => (t.table, (modelColumns t).map (·.2))) = us.map fun x => (x.1, x.2.cols)) (p : Case) (n : String) :
@@ -215,7 +218,7 @@ def stageOf : Node → Stage
   | .view q cols => .view q cols
 
 /-- 意味: 1 つの処理だけを持つ形式モデルを、パイプラインとして見たもの。 -/
-def Model.program (m : Model) : Program := ⟨m.target, m.inputs, [], m.contracts, m.nodes.map fun x => (x.1, stageOf x.2)⟩
+def Model.program (m : Model) : Program := ⟨m.target, m.inputs, [], m.contracts, m.nodes.map fun x => (x.1, stageOf x.2), m.among⟩
 
 /-- 意味: 形式モデルが、場合の無いパイプラインの全体を表すこと。実行の前に無いテーブルは無く、時点の一覧は、文から計算したものである。 -/
 structure Model.Alone (m : Model) : Prop where
@@ -304,7 +307,7 @@ theorem Program.after_every_run {n : String} {inv start : Table → Prop} (hs : 
   have step : ∀ {db t}, (∀ s, db n = some s → inv s) → P.Leaves all as db t → inv t := by
     rintro db _ hn ⟨p, E, st, -, hr, hok, rfl⟩
     letI : RunMoment := P.moment E
-    refine hi db _ (hg p E db st ⟨hr.world, ⟨hr.input.1, fun a ha => ?_⟩, hr.absent, hr.sizes, hr.clock⟩ hok)
+    refine hi db _ (hg p E db st ⟨hr.world, ⟨hr.input.1, fun a ha => ?_⟩, hr.absent, hr.sizes, hr.clock, hr.named⟩ hok)
     rcases List.mem_cons.1 ha with rfl | ha
     · exact stateSatisfies_holds.2 hn
     · exact hr.input.2 a ha

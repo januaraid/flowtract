@@ -1091,6 +1091,7 @@ structure Delivered.Separate (d : Delivered) (cs : List ContractDecl) : Prop whe
         ∀ a ∈ d.readers.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
           (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies (d.inputs.map (·.table)) a.1 = true))
   named : d.named = true
+  among : d.among = d.goalAmong d.readers
 
 theorem goalNodes_trees (d : Delivered) (rs : GoogleSql.Tree.Readers) : (d.nodes.flatMap fun n => (n.source.splitFor rs (d.trees.readerNames rs d.target) d.target n.name).map fun e => (n, e)).map (·.2) = d.trees.splitFor rs d.target := by
   unfold GoogleSql.Tree.Stages.splitFor
@@ -1100,6 +1101,9 @@ theorem goalNodes_trees (d : Delivered) (rs : GoogleSql.Tree.Readers) : (d.nodes
   induction ns with
   | nil => rfl
   | cons n ns ih => simp only [List.flatMap_cons, List.map_append, List.map_map, Function.comp_def, List.map_id', List.map_cons, ih]
+
+theorem goalAmong_nil (d : Delivered) {rs : GoogleSql.Tree.Readers} (h : rs.added = []) : d.goalAmong rs = [] := by
+  simp [Delivered.goalAmong, h]
 
 /-- What `separated` adds to a checked translation. -/
 theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separated cs d = .ok d') :
@@ -1118,17 +1122,18 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
       case isFalse => cases h
       rename_i hm
       cases h
-      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, by unfold Delivered.goal; rw [show ({ d with readings := _ } : Delivered).apart = none from hn]⟩, hm⟩⟩ <;> rw [hd]
+      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, by unfold Delivered.goal; rw [show ({ d with readings := _ } : Delivered).apart = none from hn]⟩, hm, ?_⟩⟩ <;> rw [hd]
       · exact hg
       · exact hs
       · exact List.isEmpty_iff.1 ha
+      · rw [goalAmong_nil _ (List.isEmpty_iff.1 ha), Delivered.among, show ({ d with readings := _ } : Delivered).apart = none from hn]; rfl
     · split at h
       · exact absurd h stopReasons_ne
       · rename_i L hL
         split at h
         · rename_i hf
           cases h
-          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_, hf.1⟩⟩
+          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_, hf.1, by rw [hd]; rfl⟩⟩
           rw [hd]
           obtain ⟨-, -, -, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hL
           have hshape := GoogleSql.Tree.stagesConv_shape hsc

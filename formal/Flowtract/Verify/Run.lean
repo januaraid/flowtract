@@ -317,7 +317,8 @@ def modelOf (t : Delivered) : Program :=
     inputs := t.goal.inputs
     states := t.goal.states
     contracts := t.goal.goalContracts
-    nodes := t.goal.stages }
+    nodes := t.goal.stages
+    among := t.among }
 
 /-- The reference of the schema premise of a declared input table: the name `schema:`
 followed by the table name, and the SHA-256 of the declared schemas of this run.

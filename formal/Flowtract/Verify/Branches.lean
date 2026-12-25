@@ -139,7 +139,8 @@ theorem restrictTo_eq {db : Database} {ns : List String} {n : String} {t : Table
 theorem satShown_empty {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef}
     (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true)
-    (ha : ∀ a ∈ as, ∀ db : Database, (∀ n t, db n = some t → t = []) → @a.pred ⟨.sample⟩ db) (hn : m.absent = [] := by rfl) : satShown m all as .empty := by
+    (ha : ∀ a ∈ as, ∀ db : Database, (∀ n t, db n = some t → t = []) → @a.pred ⟨.sample⟩ db) (hn : m.absent = [] := by rfl)
+    (hm : m.amongDeclared = true := by rfl) : satShown m all as .empty := by
   obtain ⟨E, hv, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.sample, .plain⟩ hd hc h
   have he : NoRows m (Closure.emptyInputs (m.decls all)) := by
     intro t ht
@@ -151,6 +152,6 @@ theorem satShown_empty {m : Model} {all : List GoogleSql.Core.Contract} {as : Li
     · split at ht <;> cases ht
       rfl
     · cases ht
-  exact ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, by rw [Model.moment, show E.day m.target = .sample from congrArg GoogleSql.Core.Env.toClock (hv _)]; exact hp⟩, by simp [hn], hs _, sample_env hv⟩, he⟩
+  exact ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, by rw [Model.moment, show E.day m.target = .sample from congrArg GoogleSql.Core.Env.toClock (hv _)]; exact hp⟩, by simp [hn], hs _, sample_env hv, named_empty hm he⟩, he⟩
 
 end Flowtract.Verify

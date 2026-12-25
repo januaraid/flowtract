@@ -2243,6 +2243,10 @@ def contractLean (c : ContractDecl) : String :=
       | some e => ",\n      effect := some ⟨" ++ leanStr e.statement ++ ", " ++ (match e.reads with | [] => "[]" | ts => "[" ++ ", ".intercalate (ts.map leanStr) ++ "]") ++ ", " ++
           (match e.gives with | .table t => ".table " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ "⟩") ++ " }"
 
+/-- 意味: 複数の文が読む入力の名前と、その読み取りの名前の一覧を、Lean のソースにしたもの。無ければ空文字列。 -/
+def amongLean (ms : List (String × List String)) : String :=
+  if ms.isEmpty then "" else "\n    among := [" ++ ", ".intercalate (ms.map fun x => "(" ++ leanStr x.1 ++ ", [" ++ ", ".intercalate (x.2.map leanStr) ++ "])") ++ "]"
+
 /-- The model of a run as Lean source.
 
 意味: 実行のモデルを Lean のソースにしたもの。ノードは、テーブルかビューかと、実行計画と、出力の列の型で書く。 -/
@@ -2258,7 +2262,7 @@ def Model.lean (m : Model) : String :=
     "  (" ++ leanStr n.1 ++ ", " ++ kind ++ "\n      " ++ (relSyn q).lean "      " ++ "\n      [" ++
       ", ".intercalate (cols.map fun t => (typeSyn t).lean "") ++ "])") ++
   (if m.clocks.isEmpty then "" else "\n    clocks := [" ++ ", ".intercalate (m.clocks.map leanStr) ++ "]") ++
-  (if m.order.isEmpty then "" else "\n    order := [" ++ ", ".intercalate (m.order.map fun x => "(" ++ leanStr x.1 ++ ", " ++ leanStr x.2 ++ ")") ++ "]") ++ " }"
+  (if m.order.isEmpty then "" else "\n    order := [" ++ ", ".intercalate (m.order.map fun x => "(" ++ leanStr x.1 ++ ", " ++ leanStr x.2 ++ ")") ++ "]") ++ amongLean m.among ++ " }"
 
 /-- A text inside a Lean comment, as written wherever that is safe: only the two pairs of
 characters that open or close a comment (a slash next to a hyphen, in either order) are
@@ -2293,7 +2297,7 @@ def programLean (P : Program) : String :=
   "{ target := " ++ leanStr P.target ++ "\n    inputs := " ++ block (P.inputs.map Schema.Table.lean) ++
   "\n    states := " ++ block (P.states.map Schema.Table.lean) ++
   (if P.contracts.isEmpty then "" else "\n    contracts := " ++ block (P.contracts.map contractLean)) ++
-  "\n    nodes := " ++ block (P.nodes.map fun n => "  (" ++ leanStr n.1 ++ ", " ++ (stageSyn n.2).lean "      " ++ ")") ++ " }"
+  "\n    nodes := " ++ block (P.nodes.map fun n => "  (" ++ leanStr n.1 ++ ", " ++ (stageSyn n.2).lean "      " ++ ")") ++ amongLean P.among ++ " }"
 
 /-- **The generated Lean module**: the model of the run and, for every proposition of the
 requirement system, the goal under the assumptions stated for it and the goal of their
