@@ -125,6 +125,11 @@ def plainSample (E : List Extern) (h : Head) (i : Scan) (m : String) (z : Expr) 
     .filter h i (.call (builtin "$less") boolTy [.call (builtin "rand") (.simple "DOUBLE") [], .lit (.simple "DOUBLE") (.double 0x3FE0000000000000) false 0])
   else .sample h i m z u
 
+/-- 意味: `UNNEST` を結合する条件。定数の TRUE（`LEFT JOIN UNNEST(a) ON TRUE`）は、条件が無いのと同じ。 -/
+def plainOn : Option Expr → Option Expr
+  | some (.lit _ (.bool true) _ _) => none
+  | on => on
+
 /-! ## The whole tree -/
 
 mutual
@@ -184,7 +189,7 @@ def Scan.plain (E : List Extern) : Scan → Scan
   | .grouping h i ks as gs cs b => .grouping h i ks as gs cs (b.plain E)
   | .analytic h i gs => .analytic h (i.plain E) (Groups.plain E gs)
   | .setOp h k is => plainSet E h k (Inputs.plain E is)
-  | .array h i as es off on out => .array h (Scan.plain? E i) (Exprs.plain E as) es off (Expr.plain? E on) out
+  | .array h i as es off on out => .array h (Scan.plain? E i) (Exprs.plain E as) es off (plainOn (Expr.plain? E on)) out
   | .withs h es q => .withs h (Entries.plain E es) (q.plain E)
   | .withRef h n => .withRef h n
   | .tvf h n a rs out as is sig => .tvf h n a rs out (TvfArgs.plain E as) is sig
