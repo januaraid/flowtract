@@ -252,7 +252,7 @@ instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : 
 macro "names_happen" : tactic => `(tactic| first
   | exact Or.inl rfl
   | decide +kernel
-  | fail "the plain name stands for a reading that does not happen in this run; name the reading (or give the plain name the rows of a reading whose statement this run carries out)")
+  | fail "the plain name of an input stands for a reading that does not happen in this run, or the data do not say enough to compute which readings happen. In the first case name the reading, or give the plain name the rows of a reading whose statement this run carries out; in the second write the data out as literals")
 
 /-- **What is confirmed about every counterexample candidate.**
 

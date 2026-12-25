@@ -137,9 +137,9 @@ end
 
 /-! The assumptions can be satisfied by data in which the input really changes, and they differ. -/
 
-example : ∃ db : Database, (@AssumptionDef.holds ⟨.sample⟩ (rowsOnlyAdded ["a@x", "a@y"]) db) ∧
-    ¬ @AssumptionDef.holds ⟨.sample⟩ (unchanged "a" ["a@x", "a@y"]) db := by
-  letI : RunMoment := ⟨.sample⟩
+example : ∃ db : Database, (@AssumptionDef.holds (.all .sample) (rowsOnlyAdded ["a@x", "a@y"]) db) ∧
+    ¬ @AssumptionDef.holds (.all .sample) (unchanged "a" ["a@x", "a@y"]) db := by
+  letI : RunMoment := .all .sample
   have there : ∀ r ∈ ["a", "a@x", "a@y"], ((fun n => if n = "a@y" then some [[none]] else some [] : Database) r).isSome := by decide
   refine ⟨_, (rowsOnlyAdded_holds fun r hr => there r (List.mem_cons_of_mem _ hr)).2 ?_, fun h => ?_⟩
   · refine .cons (fun s hs => ?_) (List.pairwise_singleton _ _)

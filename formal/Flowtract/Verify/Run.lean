@@ -722,13 +722,22 @@ def nameFaults (i : Input) : List (Lean.Name × NameFault) :=
     | .assumption ts => (declaredFault? i.translation.readings ts).or (unreadFault? (givenNames i) ts)
     | _ => none).map (n, ·)
 
+/-- **A moment nothing speaks about.** Of a statement that does not use the current time a goal knows no moment, so a condition on it would say nothing about the pipeline.
+
+意味: 要件体系の文と前提のうち、時点が問題にならない文の時点を名指しするものと、その名前。定義から読めた名前について調べる。
+
+例: スナップショットの名前だけを書き、差分を求める文の名前を書かなかった前提。 -/
+def momentFaults (i : Input) : List (Lean.Name × NameFault) :=
+  (i.system.statements ++ i.system.assumptions).flatMap fun n => (((Spec.lookup i.consts n).elim [] (·.moments)).filter fun m => !i.model.clocks.contains m).map
+    fun m => (n, .untimed m i.model.clocks)
+
 /-- 意味: 報告を作る前に実行を終わらせる事情。検査そのものが失敗した（処理の失敗、終了コード 5）、
 実行のデータの項（モデル、読み取った要件体系・証拠・契約・入力テーブルの宣言）をカーネルが確かめなかった（処理の失敗、
 終了コード 5）、入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の
 成功した値を渡す限り起こらない）、作成者の要件か命題が正常実行のための識別子を使っている（入力が
 使えない、終了コード 3）、要件の文を読み取れないか、仕様の述べる出力の列に問題がある（入力が使えない、終了コード 3。列が無い、名前が空、
 名前の重複、文どうしの違い）、前提が、どの読み取りかの決まらない名前か、読み取りでない名前か、パイプラインに与えられないテーブルを宣言している（入力が使えない、終了コード 3）、要件の文が、入力でも
-実行の前の状態でもない名前の内容を引いている（入力が使えない、終了コード 3）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
+実行の前の状態でもない名前の内容を引いている（入力が使えない、終了コード 3）、文か前提が、時点の問題にならない文の時点を名指ししている（入力が使えない、終了コード 3）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
 無ければ「なし」。 -/
 def fault (i : Input) : Option Cli.Outcome :=
   match checkFailure i with
@@ -745,8 +754,8 @@ def fault (i : Input) : Option Cli.Outcome :=
         some (.input (.artifact (Spec.Problem.describe .reservedRequirement)))
       else if (i.system.statementFaults i.consts).isEmpty = false then
         some (.input (.artifact ("; ".intercalate ((i.system.statementFaults i.consts).map Spec.Problem.describe))))
-      else if (nameFaults i ++ lookedFaults i).isEmpty = false then
-        some (.input (.artifact ("; ".intercalate ((nameFaults i ++ lookedFaults i).map fun x => x.1.toString ++ ": " ++ x.2.text))))
+      else if (nameFaults i ++ lookedFaults i ++ momentFaults i).isEmpty = false then
+        some (.input (.artifact ("; ".intercalate ((nameFaults i ++ lookedFaults i ++ momentFaults i).map fun x => x.1.toString ++ ": " ++ x.2.text))))
       else if premisesOk i then none
       else some (.input (.artifact
         "the declared input tables, the contracts, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
@@ -833,9 +842,11 @@ theorem outcome_display_irrelevant (i : Input) :
     have hst : i.system.withoutDisplay.statements = i.system.statements := by simp only [Spec.System.statements, hp]
     have hl : lookedFaults { i with system := i.system.withoutDisplay } = lookedFaults i := by
       simp only [lookedFaults, hst]; rfl
+    have hm : momentFaults { i with system := i.system.withoutDisplay } = momentFaults i := by
+      simp only [momentFaults, hst, ha]; rfl
     have hd : deliverable { i with system := i.system.withoutDisplay } = deliverable i := by
       simp only [deliverable, lookedNames, hst]; rfl
-    simp only [fault, hl, hd, nameFaults, premisesOk, hp, ha, hr, hcp]
+    simp only [fault, hl, hm, hd, nameFaults, premisesOk, hp, ha, hr, hcp]
     rfl
   simp only [outcome, outcomeWith, hreq, hchk, hfault]
 
@@ -897,9 +908,11 @@ theorem outcome_formalized (i : Input) :
     have hst : i.system.formalized.statements = i.system.statements := by simp only [Spec.System.statements, hp]
     have hl : lookedFaults { i with system := i.system.formalized } = lookedFaults i := by
       simp only [lookedFaults, hst]; rfl
+    have hm : momentFaults { i with system := i.system.formalized } = momentFaults i := by
+      simp only [momentFaults, hst, ha]; rfl
     have hd : deliverable { i with system := i.system.formalized } = deliverable i := by
       simp only [deliverable, lookedNames, hst]; rfl
-    simp only [fault, hl, hd, nameFaults, premisesOk, hp, ha, i.system.formalized_reserved, hcp]
+    simp only [fault, hl, hm, hd, nameFaults, premisesOk, hp, ha, i.system.formalized_reserved, hcp]
     rfl
   have hno : ∀ o, fault i = some o → withoutUnformalized o = o := by
     intro o h
@@ -1049,12 +1062,12 @@ theorem fault_none (i : Input) (h : fault i = none) :
 
 変数:
 * `i` — 検証の入力。例: 2 つの文が読む `raw.orders` を、テーブル名だけで宣言した前提を持つもの -/
-theorem fault_none_names (i : Input) (h : fault i = none) : nameFaults i = [] ∧ lookedFaults i = [] := by
+theorem fault_none_names (i : Input) (h : fault i = none) : nameFaults i = [] ∧ lookedFaults i = [] ∧ momentFaults i = [] := by
   unfold fault at h
   repeat' split at h
   all_goals try cases h
   rename_i hp _
-  simpa using hp
+  simpa [and_assoc] using hp
 
 /-- 題名: 検証、証明目標の作成、証拠の検査のどれも、作成者の前提がパイプラインに与えられないテーブルについてのものなら、判定にも成果物にも進まない
 
@@ -1083,9 +1096,24 @@ theorem fault_none_given (i : Input) (h : fault i = none) {n : Lean.Name} (hn : 
 * `t` — 文が内容を引く名前。例: `raw.orders@mart.sales` -/
 theorem fault_none_looked (i : Input) (h : fault i = none) {n : Lean.Name} (hn : n ∈ i.system.statements) {c : Spec.ConstInfo}
     (hc : Spec.lookup i.consts n = some c) {t : String} (ht : t ∈ c.tables) : t ∈ heldNames i := by
-  have h1 := List.flatMap_eq_nil_iff.1 (fault_none_names i h).2 n hn
+  have h1 := List.flatMap_eq_nil_iff.1 (fault_none_names i h).2.1 n hn
   rw [hc] at h1
   exact lookedFault_none.1 (Option.map_eq_none_iff.1 (List.filterMap_eq_nil_iff.1 h1 t ht))
+
+/-- 題名: 検証が判定に進むなら、要件の文と前提が時点を名指しする文は、どれも、現在の日付か時刻を求める文か、対象を作る文である
+
+**Every moment that is named is one the premise on the moments of the run speaks about.** What is read is program code (`Render.namesMoment`).
+
+変数:
+* `i` — 検証の入力
+* `n` — 要件の文か前提。例: `Shop.historyBeforeRun`
+* `c` — それについて読み取った項目
+* `m` — 時点を名指しする文の名前 -/
+theorem fault_none_timed (i : Input) (h : fault i = none) {n : Lean.Name} (hn : n ∈ i.system.statements ++ i.system.assumptions) {c : Spec.ConstInfo}
+    (hc : Spec.lookup i.consts n = some c) {m : String} (hm : m ∈ c.moments) : m ∈ i.model.clocks := by
+  have h1 := List.flatMap_eq_nil_iff.1 (fault_none_names i h).2.2 n hn
+  rw [hc, List.map_eq_nil_iff] at h1
+  simpa using List.filter_eq_nil_iff.1 h1 m hm
 
 /-- 題名: 要件の文が名前を挙げる、宣言されたテーブルは、SQL のどの文も読まなくても、証明目標の入力である
 

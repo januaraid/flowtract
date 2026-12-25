@@ -72,7 +72,9 @@ nothing and prints no steps; the ones here hold all the same.
   the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
   type of its place and is a run-time error, so a proof has to show that it is not reached.
-- **The moment of the run in requirements and assumptions:** `RunMoment.now` and `RunMoment.today`.
+- **The moment of the run in requirements and assumptions:** `RunMoment.now` and `RunMoment.today` (the statement that makes the
+  final table), `RunMoment.nowOf "<statement>"` and `RunMoment.todayOf "<statement>"` (another statement of the run, by its name in `clocks` of the generated model;
+  an unknown name ends the verification with 3). The report lists the statements that are named (`momentsOfStatements`).
 - **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
   of a run (`docs/translate-guide.md` chapter 3).
 - **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or

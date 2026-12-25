@@ -78,7 +78,7 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 def goalRoots : List Name :=
   [``postGoal, ``successGoal, ``runGoal, ``satGoal, ``satShown, ``postRefutes, ``runRefutes,
     ``Program.postGoal, ``Program.successGoal, ``Program.runGoal, ``Program.satGoal, ``Program.satShown, ``Program.postRefutes, ``Program.runRefutes,
-    ``stateSatisfies, ``everyRead, ``fixedRows, ``rowsOnlyAdded, ``unchanged]
+    ``stateSatisfies, ``everyRead, ``fixedRows, ``rowsOnlyAdded, ``unchanged, ``recordsBefore]
 
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/
@@ -92,7 +92,7 @@ def goalLemmas : List Name :=
     -- a pipeline with cases
     ``Program.postGoal_parts, ``Program.runGoal_parts, ``stateSatisfies_holds, ``Program.after_every_run, ``Program.after_every_run_parts,
     -- an input that several statements read
-    ``everyRead_holds, ``fixedRows_holds, ``rowsOnlyAdded_holds, ``unchanged_holds, ``unchanged_same, ``unchanged_added, ``unchanged_fixed,
+    ``everyRead_holds, ``fixedRows_holds, ``rowsOnlyAdded_holds, ``unchanged_holds, ``unchanged_same, ``unchanged_added, ``unchanged_fixed, ``recordsBefore_holds, ``recordsBefore_apart,
     -- the premises can hold together
     ``satShown_of_input, ``satShown_empty, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- the parts of a query that `Lemmas` does not have
@@ -126,13 +126,13 @@ def stateLemmas : List Name :=
     -- the variables and the loops of a script
     ``Rel.checked_risks, ``Rel.next_risks, ``Rel.next_rows, ``Rel.beside_variable, ``Rel.variable_alone_reach, ``Rel.variable_one,
     -- a dbt snapshot
-    ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.noEnd_eval,
+    ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.noEnd_eval, ``Snapshot.idOf_eval, ``Snapshot.recordId_inj, ``Snapshot.new_apart,
     ``Merge.part_sublist, ``eq_alike]
 
 open Flowtract.GoogleSql.Core in
 /-- The lemmas about the current date and time, shown where a statement uses them. -/
 def clockLemmas : List Name :=
-  [``Clock.InService.today, ``Clock.InService.near, ``Clock.InService.sub, ``Clock.InService.add, ``Clock.InService.subDays, ``Clock.InService.addDays, ``Clock.InService.dateAt]
+  [``Clock.InService.today, ``Clock.InService.near, ``Clock.InService.sub, ``Clock.InService.add, ``Clock.InService.subDays, ``Clock.InService.addDays, ``Clock.InService.dateAt, ``MomentsFit.before]
 
 /-- Said of statements that use the current date or time only. -/
 def Item.isClock (x : Item) : Bool := clockLemmas.any (·.toString == x.name)
@@ -174,7 +174,7 @@ requirement system, the statement of a requirement and of an assumption, the col
 final table, the declared schema of an input table, the evidence, and a contract with the usual clauses. -/
 def authorRoots : List Name :=
   [``Spec.System, ``ReqDef, ``AssumptionDef, ``Verify.stateSatisfies, ``Verify.everyRead, ``Verify.fixedRows,
-    ``Verify.rowsOnlyAdded, ``Verify.unchanged, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
+    ``Verify.rowsOnlyAdded, ``Verify.unchanged, ``Verify.recordsBefore, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
     ``GoogleSql.Core.Clause.eachRow, ``GoogleSql.Core.Clause.notNull, ``GoogleSql.Core.Clause.floatBetween,
     ``GoogleSql.Core.Clause.intBetween, ``GoogleSql.Core.Clause.never, ``GoogleSql.Core.Clause.anyNull,
     ``GoogleSql.Core.Clause.noNullElement]

@@ -321,13 +321,13 @@ def stateBeforeRunText : String :=
 
 意味: 実行の時点を名指しする前提に、必ず添える文。前提は入力と時点の両方についてのもので、時点の範囲を狭めることがある。 -/
 def momentAssumptionText : String :=
-  "This assumption names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). It has to hold of the input data together with that moment, in every run the result is used for. It may restrict the moment itself: a proof that uses it says nothing about a run that begins at a moment for which it does not hold. This report sees that the definition mentions the moment, not in which way it depends on it."
+  "This assumption names the moment of the run: that at which the statement that makes the final table begins (of a view: the statement that reads it), or that of another statement of the run, which is then listed. It has to hold of the input data together with that moment, in every run the result is used for. It may restrict the moment itself: a proof that uses it says nothing about a run that begins at a moment for which it does not hold. This report sees that the definition mentions the moment, not in which way it depends on it."
 
 /-- What a statement that names the moment of the run is about.
 
 意味: 実行の時点を名指しする要件の文に添える文。文が、どの時点を基準にするかを述べる。 -/
 def momentStatementText : String :=
-  "This statement names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). What it says is relative to that moment of each run; as time passes afterwards, nothing is said."
+  "This statement names the moment of the run: that at which the statement that makes the final table begins (of a view: the statement that reads it), or that of another statement of the run, which is then listed. What it says is relative to that moment of each run; as time passes afterwards, nothing is said."
 
 /-- How the summary of the runs a proof covers is to be read.
 
