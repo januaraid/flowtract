@@ -426,11 +426,11 @@ theorem run_unique_same {p : Fn → Bool} {E' : RunWorld} {db' : Database} {st' 
     (H : ∀ (n : String) (f : Fn), p f = false → f.app (E.env n) = f.app (E'.env n)) (hg : runGoal m all as)
     (hr : Runs m all as E db st) (hr' : Runs m all as E' db' st') (hd : db.BagEq db') :
     (m.run E db st).rows.Perm (m.run E' db' st').rows := by
-  have e : m.run E db st = m.run ⟨E'.day, E'.fns, E.ext⟩ db st :=
-    Closure.run_uses (E' := ⟨E'.day, E'.fns, E.ext⟩) hu H rfl st db
+  have e : m.run E db st = m.run { E' with ext := E.ext } db st :=
+    Closure.run_uses (E' := { E' with ext := E.ext }) hu H rfl st db
   have h1 := hg _ _ _ hr
   rw [e] at h1 ⊢
-  exact Closure.fixed_run (E := ⟨E'.day, E'.fns, E.ext⟩) (E' := E') h rfl hd h1 (hg _ _ _ hr')
+  exact Closure.fixed_run (E := { E' with ext := E.ext }) (E' := E') h rfl hd h1 (hg _ _ _ hr')
 
 /-- 題名: 結果がエンジンの選択によらない形で、時刻の関数も、値を定めきっていない組み込み関数も使わないパイプラインでは、正常実行が証明されていれば、いつ実行しても、行の順序を除いて同じ入力テーブルに対する結果は、行の順序を除いて同じである
 

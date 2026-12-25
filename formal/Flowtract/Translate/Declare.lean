@@ -20,7 +20,7 @@ one by hand, and nothing of it is taken from elsewhere.
   table function. The analyzer repeats the number in its answer; name and number together say which contract is meant.
 * `externs` — the same list as the conversion uses it.
 
-No contract is taken for a function of GoogleSQL that has a meaning in Flowtract (`externs_not_builtin`), a number
+No contract is taken for a function of GoogleSQL that has a meaning in Flowtract (`meant_no_contract`), a number
 stands for one registration (`context_unique`), and a contract that is found for a call is one of
 the function whose registration the answer names (`extern_registered`).
 
@@ -98,7 +98,7 @@ def aliases : List (String × String) :=
 def ownAnswered (fn : String) : String := "GoogleSQL:" ++ (aliases.lookup fn).getD (fold fn)
 
 /-- 意味: 解析器が既に持っていて、Flowtract が意味を与えていない関数。宣言は要らない。 -/
-def isOwn (fn : String) : Bool := decide (fn ∈ ownNames ∧ Tree.usesOf (ownAnswered fn) = [])
+def isOwn (fn : String) : Bool := decide (fn ∈ ownNames ∧ Tree.hasMeaning (ownAnswered fn) = false)
 
 /-- 意味: 呼び出しではなく構文である名前と、結果の値のほかに文の意味を変える関数の名前。契約の相手にならない。 -/
 def notCalls : List String :=
@@ -240,8 +240,8 @@ def wellNamed (l : List String) : Bool :=
 /-- 意味: 契約 1 つを断る理由。 -/
 def refusal (c : ContractDecl) : List DeclareRefusal :=
   let f := c.callee.fn
-  (if f ∈ notCalls then [.syntax f] else if (names f).isNone then [.name f]
-    else if f ∈ ownNames ∧ Tree.usesOf (ownAnswered f) ≠ [] then [.builtin f] else []) ++
+  (if f ∈ notCalls then [.syntax f] else if Tree.hasMeaning (ownAnswered f) = true then [.builtin f]
+    else if (names f).isNone then [.name f] else []) ++
   (if (c.form.input ++ c.form.output ++ c.consts).all declarable then [] else [.type f]) ++
   (if c.placement.isSome ∧ kindOf c.form ≠ .rowwise then [.placementOfOther f] else []) ++
   if (kindOf c.form).isTable then
@@ -404,7 +404,7 @@ The parts the reader adds (`Tree.addedFn`) have the number 0 and the name of a f
 * `tables` — 宣言された表
 * `cs` — 契約の並び
 * `n` — 関数の名前 -/
-theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (n : String) (hn : Tree.usesOf n ≠ []) :
+theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (n : String) (hn : Tree.hasMeaning n = true) :
     (treeDecls tables cs).extern? n (Tree.addedFn n).sig = none := by
   unfold Tree.Decls.extern?
   refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he h => ?_)
@@ -419,7 +419,9 @@ theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (
     omega
   · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 he
     obtain ⟨-, h4⟩ := List.mem_filter.1 hd
-    exact hn (h1 ▸ (of_decide_eq_true h4).2)
+    have h5 := (of_decide_eq_true h4).2
+    rw [show ownAnswered d.callee.fn = n from h1, hn] at h5
+    cases h5
 
 theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' ∉ p.name.toList := by
   have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList := fun h => by
@@ -453,13 +455,14 @@ theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' 
     · exact hr h
   · exact hr h
 
-theorem group_not_builtin (p : Place) (s t : String) : groupOf p ++ ":" ++ s ≠ "GoogleSQL:" ++ t := by
+theorem group_not_builtin (p : Place) (s : String) {q : String} (hq : q ∈ ["GoogleSQL:", "Flowtract:"]) (t : String) : groupOf p ++ ":" ++ s ≠ q ++ t := by
   intro h
-  have h : (groupOf p ++ ":" ++ s).toList = ("GoogleSQL:" ++ t).toList := congrArg _ h
+  have h : (groupOf p ++ ":" ++ s).toList = (q ++ t).toList := congrArg _ h
   simp only [String.toList_append] at h
-  have key : ∀ g ∈ "routine" :: "BigQuery" :: namespaces, g.toList ++ ":".toList ++ s.toList ≠ "GoogleSQL:".toList ++ t.toList := by
+  have key : ∀ g ∈ "routine" :: "BigQuery" :: namespaces, g.toList ++ ":".toList ++ s.toList ≠ q.toList ++ t.toList := by
     intro g hg e
-    simp only [namespaces, List.mem_cons, List.not_mem_nil, or_false] at hg
+    simp only [namespaces, List.mem_cons, List.not_mem_nil, or_false] at hg hq
+    rcases hq with rfl | rfl <;>
     rcases hg with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp at e
   refine key (groupOf p) ?_ h
   unfold groupOf
@@ -486,31 +489,63 @@ theorem registered {cs : List ContractDecl} {r : Registration} (h : r ∈ regist
     · obtain ⟨x, h6, rfl⟩ := List.mem_map.1 h5; rw [List.mem_singleton.1 hc]; exact h6
   simpa using List.mem_filter.1 this
 
-/-- **No contract is taken for a function that has a meaning in Flowtract**: the names of the functions of GoogleSQL start
-with `GoogleSQL:` in every answer; no declaration has such a name, and a contract about a function the analyzer has itself
-is one about a function the conversion knows no use of.
+/-- The name of a registration has no part in common with those of the functions the conversion knows. -/
+theorem answered_not_builtin {cs : List ContractDecl} {r : Registration} (hr : r ∈ registrations cs) {q : String} (hq : q ∈ ["GoogleSQL:", "Flowtract:"]) (s : String) :
+    r.answered ≠ q ++ s := by
+  intro hs
+  unfold Registration.answered at hs
+  split at hs
+  · refine absurd ?_ (place_of (registered hr).1)
+    rw [hs, String.toList_append]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl | rfl <;> simp
+  · exact absurd hs (group_not_builtin _ _ hq _)
 
-題名: 契約が結び付くのは、宣言した外部の関数か、Flowtract が意味を与えていない GoogleSQL の関数だけである
+/-- **A contract with the name of a function of GoogleSQL is about one whose name counts nowhere as one with a meaning**: the names of the functions
+of GoogleSQL start with `GoogleSQL:` in every answer, and no declaration has such a name. That `hasMeaning` leaves out no way to a meaning is
+`Tree.Fn.Meant.known`; the two together are `meant_no_contract`.
+
+題名: 契約が結び付くのは、宣言した外部の関数か、意味を与えている名前に数えられない GoogleSQL の関数だけである
 
 変数:
 * `cs` — 契約の並び
 * `e` — 解析器の答えの中の関数と契約の対応の 1 つ
 * `s` — GoogleSQL の関数の名前 -/
 theorem externs_not_builtin (cs : List ContractDecl) :
-    ∀ e ∈ externs cs, ∀ s, e.name = "GoogleSQL:" ++ s → e.context = none ∧ Tree.usesOf e.name = [] := by
+    ∀ e ∈ externs cs, ∀ s, e.name = "GoogleSQL:" ++ s → e.context = none ∧ Tree.hasMeaning e.name = false := by
   intro e he s hs
   rcases List.mem_append.1 he with he | he
   · obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
     obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
-    have hs : r.answered = "GoogleSQL:" ++ s := hs
-    unfold Registration.answered at hs
-    split at hs
-    · exact absurd (by rw [hs, String.toList_append]; simp) (place_of (registered hr).1)
-    · exact absurd hs (group_not_builtin _ _ _)
+    exact absurd hs (answered_not_builtin hr (.head _) s)
   · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
     have := (List.mem_filter.1 hc).2
     simp only [isOwn, decide_eq_true_eq] at this
     exact ⟨rfl, this.2⟩
+
+/-- 題名: 変換が契約なしで意味を与える呼び出しに、契約が結び付くことは無い
+
+**No contract takes the place of a meaning Flowtract has**: if the conversion gives a call a meaning when no contract answers it (as an expression, an aggregate
+or a window function, or read as another call), no contract of a project answers this call.
+
+変数:
+* `tables` — 宣言された表
+* `cs` — 契約の並び
+* `f` — 解析器の答えの中の、呼び出された関数。例: `GoogleSQL:typeof` -/
+theorem meant_no_contract (tables : List Schema.Table) (cs : List ContractDecl) {f : Tree.Fn} (h : f.Meant) :
+    (treeDecls tables cs).extern? f.name f.sig = none := by
+  unfold Tree.Decls.extern?
+  refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he h' => ?_)
+  have h1 : e.name = f.name := (of_decide_eq_true (Bool.and_eq_true_iff.1 h').1).1
+  have hk := h1 ▸ h.known
+  rcases List.mem_append.1 he with he | he
+  · obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
+    obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
+    obtain ⟨q, hq, s, hs⟩ := Tree.hasMeaning_own hk
+    exact answered_not_builtin hr hq s hs
+  · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
+    have := (of_decide_eq_true (List.mem_filter.1 hc).2).2
+    exact absurd (hk.symm.trans this) nofun
 
 /-- Every contract of the list the conversion uses is a declared one. -/
 theorem externs_declared {cs : List ContractDecl} {e : Tree.Extern} (h : e ∈ externs cs) : ∃ d ∈ cs, e.contract = d.contract := by
@@ -525,7 +560,7 @@ theorem externs_declared {cs : List ContractDecl} {e : Tree.Extern} (h : e ∈ e
 登録の番号である。解析器が初めから持つ関数では、名前がその関数の名前で、引数と結果の型が契約のとおりであり、Flowtract はその関数に意味を与えていない。 -/
 def IsCallOf (cs : List ContractDecl) (n : String) (g : Tree.Sig) (d : ContractDecl) : Prop :=
   (∃ r ∈ registrations cs, (r.context : Int) = g.context ∧ r.answered = n ∧ d ∈ r.decls ∧ d.callee.fn = r.fn) ∨
-    (n = ownAnswered d.callee.fn ∧ Tree.usesOf n = [] ∧ Tree.Extern.answers.expandedTypes g = d.form.input.map some ∧
+    (n = ownAnswered d.callee.fn ∧ Tree.hasMeaning n = false ∧ Tree.Extern.answers.expandedTypes g = d.form.input.map some ∧
       g.ret.type.bind Tree.Ty.sql? = d.form.output.head?)
 
 theorem answers_call {cs : List ContractDecl} {e : Tree.Extern} (h : e ∈ externs cs) {g : Tree.Sig} (ha : e.answers g = true) :

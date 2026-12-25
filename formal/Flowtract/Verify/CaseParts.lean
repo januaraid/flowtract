@@ -226,7 +226,7 @@ def Ones (t : Table) : Prop := ∀ r ∈ t, r = [Value.int 1]
 def ones : ReqDef := ⟨"t", [⟨"x", .int64⟩], fun _ t => Ones t⟩
 
 /-- 意味: 外部の処理の無い、例の世界。 -/
-def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
+def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
 
 section
 variable {c u : Rel} {p : Case} {E : RunWorld} {db : Database} {st : Nat → Step}

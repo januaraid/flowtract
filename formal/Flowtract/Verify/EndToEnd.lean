@@ -645,7 +645,7 @@ theorem toPremise_inj {a b : AssumptionDef} (h : a.toPremise = b.toPremise) : a 
   cases a; cases b
   simp only [AssumptionDef.toPremise, Premise.mk.injEq, true_and] at h
   obtain ⟨rfl, h⟩ := h
-  cases congrFun h ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
+  cases congrFun h ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
   rfl
 
 /-- The definitions of assumptions among the stated ones are among the definitions of all. -/

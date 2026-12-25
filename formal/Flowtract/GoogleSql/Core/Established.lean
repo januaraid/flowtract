@@ -45,10 +45,10 @@ structure Decls.Sound (D : Decls) : Prop where
 the moments of the nodes and the functions left open are.
 
 **契約の宣言が使えるなら、すべてのノードで、すべての契約に従う世界がある。** -/
-theorem Decls.Sound.exists_world {D : Decls} (h : D.Sound) (day : String → Clock) (fns : Fns) :
-    ∃ E : RunWorld, E.day = day ∧ E.fns = fns ∧ E.Conforms D.contracts := by
+theorem Decls.Sound.exists_world {D : Decls} (h : D.Sound) (day : String → Clock) (fns : Fns) (own : String → Fns := fun _ => fns) :
+    ∃ E : RunWorld, E.day = day ∧ (E.fns = fns ∧ E.own = own) ∧ E.Conforms D.contracts := by
   obtain ⟨w, -, hw⟩ := World.exists_conforming ⟨.ofDay 0 (by decide), fns⟩ h.distinct h.realizable
-  exact ⟨⟨day, fns, w.ext⟩, rfl, rfl, fun n c hc => ⟨(hw c hc).permits, (hw c hc).same⟩⟩
+  exact ⟨⟨day, fns, w.ext, own⟩, rfl, ⟨rfl, rfl⟩, fun n c hc => ⟨(hw c hc).permits, (hw c hc).same⟩⟩
 
 section
 variable {D : Decls} {q : Rel} {cols : List SqlType} {db : Database} {w : World} {ch : Choice} {node : String}

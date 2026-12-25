@@ -324,7 +324,7 @@ theorem step_run (h : step sha i = .done format toFile d) {cs : List ContractDec
       ∃ res, d.Ev cs p E' F res := by
   have hch : d.Checked := step_checked h
   have hn := hch.contracts_distinct ha
-  let E' : RunWorld := ⟨E.day, E.fns, (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext⟩
+  let E' : RunWorld := { E with ext := (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext }
   have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.declsAt all p).contracts := fun _ => rfl
   refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht, ?_⟩
   refine GoogleSql.Tree.Pipeline.run (step_converts h hc p) (fun n => ⟨step_known h hc p, ?_⟩) (FullTables.run hF cs)
@@ -401,7 +401,7 @@ theorem step_failed (h : step sha i = .done format toFile d) {cs : List Contract
       ∃ e, d.Ev cs p E' F (.error e) := by
   have hch : d.Checked := step_checked h
   have hn := hch.contracts_distinct ha
-  let E' : RunWorld := ⟨E.day, E.fns, (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext⟩
+  let E' : RunWorld := { E with ext := (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext }
   have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.declsAt all p).contracts := fun _ => rfl
   have typed : ∀ c ∈ (d.declsAt all p).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a :=
     fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht

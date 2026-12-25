@@ -1153,12 +1153,13 @@ def requirements : List Entry := [
             wants := "片方のモデルについての約束が、もう片方の予測の前提に使われないことを確かめる" }
           technical := [.list [
             "解析器の答えの呼び出しに対して見つかる契約は、答えが述べた関数の契約である（extern_registered、表関数は tvf_registered）。登録の番号は、すべて異なる（context_unique）。",
-            "契約が結び付くのは、宣言した外部の関数か、意味を与えていない GoogleSQL の関数だけである（externs_not_builtin）。",
+            "変換が、契約の結び付かない呼び出しとして意味を与えるもの（行ごとの式、集約関数、窓関数、別の書き方への読み替えのどれでも）には、どの契約も結び付かない（meant_no_contract）。",
+            "契約が結び付くのは、宣言した外部の関数か、意味を与えている名前に数えられない GoogleSQL の関数だけである（externs_not_builtin）。",
             "SQL の中の呼び出しは、宣言したとおりの名前で書かれたものに限る（read_names）。",
             "列の順序を述べていない契約の呼び出しの結果は、列の名前だけで読まれ、1 行の全体が値になることも無い（order_ok）。"]]
           limits := "名前の書き方についての定理（read_names、order_ok）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文にも同じ検査を行うが、それを述べた定理は無い。"
           trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。" },
-        statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names] },
+        statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names] },
       { title := "Flowtract が加える前提は、証明の対象に入るものと過不足なく同じで、どれも、もとになったノードとともに示される",
         description := {
           summary := "行数や、文字列と配列の長さが INT64 に収まるという前提は、それを測る処理を使うときだけ加わる。加えた前提を隠すことも、使わない前提を挙げることも無い。増分更新のテーブルがあるときは、どれかの場合に測るものをすべて挙げる。"
@@ -3429,7 +3430,18 @@ def requirements : List Entry := [
           technical := "意味の型（Semantics）が関係であることによる。"
           trust := "許される結果の範囲が、BigQuery で起こりうる結果をすべて含むこと。"
           notFormal := "定義の形で成り立つことであり、別に証明する命題が無い。どの処理にどの結果を許したかは、処理ごとの条件と、意味論の定義のレビューで確かめる。" },
-        statements := [] }],
+        statements := [] },
+      { title := "誰がいつ実行するかで変わりうる関数の値は、ノードごとに違ってよいものとして扱い、同じだとみなした証明は受け付けない",
+        description := {
+          summary := "結果が引数だけで決まる関数は、どのノードでも同じ引数に同じ値を返す。SESSION_USER、NET.PUBLIC_SUFFIX、名前で指定したタイムゾーンを使う変換、Cloud KMS の鍵を使う暗号のように、実行する人や時期にも依る関数の値は、1 つのノードの中でだけ同じである。"
+          scene := some {
+            who := "閲覧者ごとに行を絞るビューを公開するデータ開発者"
+            situation := "テーブルに、作成した人のアカウントを SESSION_USER で記録し、ビューは、読む人のアカウントと同じ行だけを見せる"
+            wants := "作成した人が読んだときにだけ成り立つ要件が、だれが読んでも成り立つものとして証明済みになるのを防ぐ" }
+          technical := "契約に従うどの世界についても、1 つのノードでだけ、これらの関数の値を、分かっていることに合う別の値に替えた世界があり、その世界も契約に従う（own_free）。証明目標は、そのすべてにわたる。結果が引数だけで決まる関数については、どの 2 つのノードでも値が同じである（shared）。"
+          limits := "外部の関数の契約が、1 回の実行の全体で同じ引数に同じ結果を返すと約束しているときは、テーブルを読むビューを後で読むことにも、この約束が及ぶとみなす。報告は、そのことを外部で確認する前提の中で述べる。"
+          trust := "どの関数の結果が引数だけで決まるか（BuiltinFn.lasting）は、公式の文書から取ったものである。" },
+        statements := [``Flowtract.GoogleSql.Core.RunWorld.own_free, ``Flowtract.GoogleSql.Core.RunWorld.shared] }],
     theorems := [``Flowtract.Adapter.dataformByKey_merge, ``Flowtract.Adapter.dbtByKey_merge, ``Flowtract.Examples.Interface.update_mapping, ``Flowtract.Examples.Interface.unknown_key_reported, ``Flowtract.verify_sound] },
   { id := "REQ-33",
     title := "対応している関数を、変換が実際に使う表から示し、根拠の無い「対応済み」を表示しない",

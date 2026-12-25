@@ -475,6 +475,57 @@ def winCall (D : Decls) (f : Fn) (t : Ty) (distinct : Bool) (nulls : String) (is
       | some g => .ok (frameCall a order g)
       | none => refuse (badCall f distinct)
 
+/-! ## The names with a meaning -/
+
+/-- 意味: 名前 `name`（解析器の答えでの名前）の関数の、少なくともどれかの呼び出しに、Flowtract が契約なしで意味を与えていること。意味を引く表のどれか、
+または `MAX_BY` と `MIN_BY` の読み替えに、名前がある。この関数の契約は断られる。 -/
+def hasMeaning (name : String) : Bool :=
+  lazyNames.contains name || ops.any (·.1.1 == name) || typedAll.contains name || (freshOf name).isSome || isAgg name || isPos name || (byKind name).isSome
+
+theorem hasMeaning_called {f : Fn} {ps : List Int} {t : Option SqlType} {n : Nat} {o : Op} (h : calledFor f ps t n = some o) : hasMeaning f.name = true := by
+  unfold calledFor at h
+  split at h
+  · rename_i g hg
+    simp [hasMeaning, typedOf_name hg]
+  · simp only [calledOp, Option.bind_eq_some_iff] at h
+    obtain ⟨op, h, -⟩ := h
+    have h := lookup_mem.1 (show (ops.lookup (f.name, ps)).isSome = true by
+      obtain ⟨a, h, -⟩ := h; rw [show ops.lookup (f.name, ps) = some a from h]; rfl)
+    obtain ⟨x, hx, e⟩ := List.mem_map.1 h
+    have : ops.any (·.1.1 == f.name) = true := List.any_eq_true.2 ⟨x, hx, by simp [e]⟩
+    simp [hasMeaning, this]
+
+theorem hasMeaning_agg {D : Decls} {f : Fn} {t : Ty} {d : Bool} {m : Option Core.AggMods} {as : List Core.Expr} {a : Core.AggCall}
+    (hD : D.extern? f.name f.sig = none) (h : aggCall D f t d m as = .ok a) : hasMeaning f.name = true := by
+  unfold aggCall at h
+  split at h
+  · cases h
+  · simp only [hD] at h
+    split at h
+    · cases h
+    · rename_i a' ha
+      obtain ⟨s, -, ha⟩ := Option.bind_eq_some_iff.1 ha
+      obtain ⟨g, hg, -⟩ := Option.bind_eq_some_iff.1 ha
+      simp [hasMeaning, isAgg, hg]
+
+theorem hasMeaning_win {D : Decls} {f : Fn} {t : Ty} {d : Bool} {n : String} {is : List OrderItem} {fr : Option (String × Bound × Bound)}
+    {as : List Core.Expr} {order : List (Core.Expr × Core.Dir)} {c : Core.WinFn × List Core.Expr}
+    (hD : D.extern? f.name f.sig = none) (h : winCall D f t d n is fr as order = .ok c) : hasMeaning f.name = true := by
+  unfold winCall at h
+  split at h
+  · cases h
+  · simp only [hD] at h
+    split at h
+    · rename_i p _ hp
+      obtain ⟨s, -, hp⟩ := Option.bind_eq_some_iff.1 hp
+      obtain ⟨g, hg, -⟩ := Option.bind_eq_some_iff.1 hp
+      simp [hasMeaning, isPos, hg]
+    · cases h
+    · obtain ⟨_, _, h⟩ := bind_ok.1 h
+      obtain ⟨_, _, h⟩ := bind_ok.1 h
+      obtain ⟨a, ha, _⟩ := bind_ok.1 h
+      exact hasMeaning_agg hD ha
+
 /-! ## The conversion -/
 
 /-- The plans of the queries named by WITH. -/
@@ -900,6 +951,71 @@ def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row ×
     let (vs, m, q) ← TvfArgs.conv D W o as
     .ok (vs, m, (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel, ps.length) :: q)
 end
+
+/-! ## A meaning without a contract -/
+
+/-- 意味: 関数の呼び出し `f` に、変換が契約なしで意味を与えること。契約の結び付かない呼び出しとして、行ごとの式、集約関数、窓関数のどれかに変換できるか、
+`MAX_BY`・`MIN_BY` のように、意味のある別の書き方に読み替えられる。 -/
+def Fn.Meant (f : Fn) : Prop :=
+  (∃ (D : Decls) (W : Withs) (o : Outer) (cur : Slots) (t : Ty) (as : List Expr) (r : Core.Expr × List Hoist),
+    D.extern? f.name f.sig = none ∧ (Expr.call f t as).conv D W o cur = .ok r) ∨
+  (∃ (D : Decls) (t : Ty) (d : Bool) (m : Option Core.AggMods) (as : List Core.Expr) (a : Core.AggCall), D.extern? f.name f.sig = none ∧ aggCall D f t d m as = .ok a) ∨
+  (∃ (D : Decls) (t : Ty) (d : Bool) (n : String) (is : List OrderItem) (fr : Option (String × Bound × Bound)) (as : List Core.Expr) (order : List (Core.Expr × Core.Dir))
+    (c : Core.WinFn × List Core.Expr), D.extern? f.name f.sig = none ∧ winCall D f t d n is fr as order = .ok c) ∨
+  (byKind f.name).isSome = true
+
+/-- 題名: 変換が契約なしで意味を与える呼び出しの関数の名前は、どれも、意味を与えている名前に数えられる
+
+**No way to a meaning is left out of `hasMeaning`**: whatever call the conversion accepts without a contract, its name counts.
+
+変数:
+* `f` — 解析器の答えの中の、呼び出された関数。例: `GoogleSQL:typeof` -/
+theorem Fn.Meant.known {f : Fn} (h : f.Meant) : hasMeaning f.name = true := by
+  rcases h with ⟨D, W, o, cur, t, as, r, hD, h⟩ | ⟨D, t, d, m, as, a, hD, h⟩ | ⟨D, t, d, n, is, fr, as, order, c, hD, h⟩ | h
+  · simp only [Expr.conv] at h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    split at h
+    · rename_i hl; simp [hasMeaning, hl]
+    · rw [show scalarCallee D f = none by simp [scalarCallee, hD]] at h
+      dsimp only at h
+      split at h
+      · rename_i hg; simp [hasMeaning, hg]
+      · obtain ⟨e, he, -⟩ := bind_ok.1 h
+        unfold orRefuse at he
+        split at he
+        · rename_i hb
+          obtain ⟨op, hop, -⟩ := Option.bind_eq_some_iff.1 hb
+          exact hasMeaning_called hop
+        · cases he
+  · exact hasMeaning_agg hD h
+  · exact hasMeaning_win hD h
+  · simp [hasMeaning, h]
+
+/-- The names with a meaning are names of GoogleSQL, or the one the reader writes around a key (`groupKeyName`). -/
+theorem hasMeaning_own {n : String} (h : hasMeaning n = true) : ∃ q ∈ ["GoogleSQL:", "Flowtract:"], ∃ s, n = q ++ s := by
+  have key : ∀ n ∈ lazyNames ++ ops.map (·.1.1) ++ typedAll ++ freshNames.map (·.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ [maxByName, minByName],
+      ∃ q ∈ ["GoogleSQL:", "Flowtract:"], q.toList.isPrefixOf n.toList = true := by decide +kernel
+  have hn : n ∈ lazyNames ++ ops.map (·.1.1) ++ typedAll ++ freshNames.map (·.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ [maxByName, minByName] := by
+    simp only [hasMeaning, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true, beq_iff_eq] at h
+    simp only [List.mem_append]
+    rcases h with (((((h | ⟨x, hx, h⟩) | h) | h) | h) | h) | h
+    · simp [h]
+    · exact .inl (.inl (.inl (.inl (.inl (.inr (List.mem_map.2 ⟨x, hx, h⟩))))))
+    · simp [h]
+    · exact .inl (.inl (.inl (.inr (lookup_mem.1 h))))
+    · exact .inl (.inl (.inr (lookup_mem.1 h)))
+    · exact .inl (.inr (lookup_mem.1 h))
+    · refine .inr ?_
+      unfold byKind at h
+      split at h
+      · simp [*]
+      · split at h
+        · simp [*]
+        · cases h
+  obtain ⟨q, hq, h⟩ := key n hn
+  obtain ⟨s, hs⟩ := List.isPrefixOf_iff_prefix.1 h
+  exact ⟨q, hq, String.ofList s, String.toList_injective (by rw [String.toList_append, String.toList_ofList, hs])⟩
 
 /-! ## What the reader accepts -/
 

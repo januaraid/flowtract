@@ -44,22 +44,61 @@ abbrev Closure := List (String × Node)
 
 /-- **What a run of a pipeline does not determine by itself**: the moment at which each node is
 run — nodes may be run before and after midnight —, the values of the functions of which only some facts are known, and the
-outcome of every external call.
+outcome of every external call. A target that is a view over tables is a node too, evaluated when somebody reads it: its moment, its user and
+all else that does not follow from the arguments of a function are its own.
 
 意味: パイプラインの実行の環境と、すべての外部呼び出しの結果。時刻はノードごとに異なりうる。作成者の前提はデータベースについてだけ述べるので、
-2 つのノードが同じ日に実行されることは、前提にできない。値を定めきっていない組み込み関数（`fns`）は、どのノードでも同じ関数である。 -/
+2 つのノードが同じ日に実行されることは、前提にできない。値を定めきっていない組み込み関数の値は、結果が引数だけで決まるなら（`BuiltinFn.lasting`）、
+どのノードでも同じ `fns` の値、そうでなければ、ノードごとの `own` の値である。例: SESSION_USER の値は、テーブルを作った利用者と、
+ビューを読む利用者とで、違いうる。 -/
 structure RunWorld where
   day : String → Clock
   fns : Fns
   ext : Site → Callee → Args → Except Err Table
+  own : String → Fns
 
 /-- 意味: ノードの実行の環境。 -/
-def RunWorld.env (E : RunWorld) (node : String) : Env := ⟨E.day node, E.fns⟩
+def RunWorld.env (E : RunWorld) (node : String) : Env := ⟨E.day node, E.fns.mix (E.own node)⟩
 
 def RunWorld.at (E : RunWorld) (node : String) : World := ⟨E.env node, E.ext⟩
 
 /-- 意味: すべてのノードで、外部呼び出しが、宣言された契約に従うこと。 -/
 def RunWorld.Conforms (E : RunWorld) (cs : List Contract) : Prop := ∀ n, (E.at n).Conforms cs
+
+/-- 題名: 結果が引数だけで決まる関数は、どのノードでも同じ引数に同じ値を返す
+
+**What two nodes share**: the value of a function whose result rests on its arguments alone.
+
+変数:
+* `E` — 実行の世界
+* `n`、`m` — 2 つのノードの名前
+* `f`、`vs` — 値を定めきっていない関数と、その引数 -/
+theorem RunWorld.shared (E : RunWorld) (n m : String) {f : BuiltinFn} {vs : List Value} (h : f.lasting vs = true) :
+    (E.env n).fns.value f vs = (E.env m).fns.value f vs := by
+  simp only [RunWorld.env, Fns.mix_value, h, ↓reduceIte]
+
+/-- The world `E` with the functions `F` for the node `n`, where the result does not rest on the arguments alone. -/
+def RunWorld.withOwn (E : RunWorld) (n : String) (F : Fns) : RunWorld := { E with own := fun m => if m = n then F else E.own m }
+
+/-- 題名: 誰がいつ実行するかで変わりうる関数の値は、1 つのノードだけで別のものであってよく、契約には影響しない
+
+**What two nodes do not share.** For every world and every node there is a world that differs in that node only, in which each function whose
+result does not rest on its arguments alone has there any value its facts permit. A goal is about all these worlds, so no proof can use that
+such a value is the same in two nodes: not `SESSION_USER` of the one who built a table and of the one who reads a view over it.
+
+述べていないこと: 実際の BigQuery で、これらの値がノードの間で違うこと。
+
+変数:
+* `E` — 実行の世界
+* `cs` — 宣言された契約
+* `n` — 値を替えるノード。例: テーブルの後に読む、対象のビュー
+* `F` — そのノードでの、関数の値。例: SESSION_USER が別の利用者を返すもの -/
+theorem RunWorld.own_free {E : RunWorld} {cs : List Contract} (h : E.Conforms cs) (n : String) (F : Fns) :
+    ∃ E' : RunWorld, E'.Conforms cs ∧ E'.day = E.day ∧ E'.ext = E.ext ∧ (∀ m, m ≠ n → E'.env m = E.env m) ∧
+      ∀ f vs, f.lasting vs = false → (E'.env n).fns.value f vs = F.value f vs :=
+  ⟨E.withOwn n F, fun m c hc => ⟨(h m c hc).permits, (h m c hc).same⟩, rfl, rfl,
+    fun m hm => by simp only [RunWorld.env, RunWorld.withOwn, hm, ↓reduceIte],
+    fun f vs hf => by simp only [RunWorld.env, RunWorld.withOwn, Fns.mix_value, hf, ↓reduceIte, Bool.false_eq_true]⟩
 
 /-- The query with the queries `v` in the place of the views it reads. -/
 def Rel.inline (v : String → Option Rel) : Rel → Rel

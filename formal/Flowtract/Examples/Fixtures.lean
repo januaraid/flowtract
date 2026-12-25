@@ -37,7 +37,7 @@ def P₀ : Program where
   nodes := [("stg.orders", qStg₀), ("mart.sales", qMart₀)]
 
 /-- A run world in which no external call answers. -/
-def world₀ : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
+def world₀ : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
 
 def lib₀ : ReqLib where
   req st :=

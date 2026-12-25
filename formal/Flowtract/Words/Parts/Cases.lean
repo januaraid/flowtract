@@ -228,7 +228,7 @@ reading_phrase pcProgramPostRefutes (P : Verify.Program) (all : List Core.Contra
 reading_phrase pcProgramRunRefutes (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) (cx : Verify.Counterexample) :
     "{cx}は、契約{all}と前提{as}のもとで、自分が示す場合の{P}の実行でエラーが起こりうることを示す"
   note "全件更新を求めるノードがどれも、全件更新を許されていることも含む。" := P.runRefutes all as cx
-reading_phrase pcBuiltinTree (x : BuiltinValue) : "{x}の木" note "関数、引数の値、結果の値かエラーを順に並べたもの。" := Verify.builtinTree x
+reading_phrase pcBuiltinTree (x : BuiltinValue) : "{x}の木" note "関数、引数の値、結果の値かエラー、ノードを順に並べたもの。" := Verify.builtinTree x
 
 /-! ## The trees the kernel compares (`Flowtract.Verify.Certificate`) -/
 
