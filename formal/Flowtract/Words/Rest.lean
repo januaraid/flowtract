@@ -87,7 +87,7 @@ reading_phrase contractDeclMk (i : Nat) (g : Callee) (f : Form) (ns : List Strin
     "位置：{i}、相手：{g}、形：{f}、入力の列名：{ns}、新しい列の置き場所：{p}、定数の引数の型：{ks}、その名前：{os}、行数：{r}、同じ引数についての約束：{s}、識別値：{d}、スクリプトの文についての効果：{e}からなる契約の宣言" := Translate.ContractDecl.mk i g f ns p ks os r s d e
 reading_phrase contractDeclToJson (c : Translate.ContractDecl) : "契約{c}を書いた JSON" := c.toJson
 reading_phrase contractDeclOfJson (i : Nat) (j : Adapter.Json) : "{j}を{i}番目の契約として読んだ結果" := Translate.ContractDecl.ofJson i j
-reading_phrase contractStatementWords (h : String) (c : Translate.ContractDecl) : "{c}について外部で確認する前提の文（{h}）" := Translate.contractStatement h c
+reading_phrase contractStatementWords (h : String) (r : Option String) (c : Translate.ContractDecl) : "{c}について外部で確認する前提の文（一覧の定数は{h}、実行の後に読むビューは{r}）" := Translate.contractStatement h r c
 reading_phrase contractsFormatWords : "契約の受け渡しの形式の名前" := Translate.contractsFormat
 reading_phrase contractsJsonWords (cs : List Translate.ContractDecl) : "契約{cs}を書いた受け渡しの文書" := Translate.contractsJson cs
 reading_phrase contractsOfJsonWords (j : Adapter.Json) : "受け渡しの文書{j}から契約の並びを読んだ結果" := Translate.contractsOfJson j
@@ -134,7 +134,7 @@ reading_phrase shownOf (r : Core.Run) (s : Verify.Shown) : "{r}は、{s}のと�
 reading_phrase inputRowWords (t : Schema.Table) (r : Row) : "{r}は、{t}の宣言どおりのテーブルが持ちうる行である" note "値の意味を扱う列について、値は型に合い、REQUIRED の列は NULL でない。" := Verify.InputRow t r
 reading_noun printedPremise : "報告の外部前提" := Verify.PrintedPremise
 reading_phrase printedToJson (p : Verify.PrintedPremise) : "前提{p}を書いた JSON" := p.toJson
-reading_phrase printedContract (s : String) (c : Translate.ContractDecl) : "{c}についての前提（文は{s}）" := Verify.PrintedPremise.contract s c
+reading_phrase printedContract (s : String) (r : Option String) (c : Translate.ContractDecl) : "{c}についての前提（一覧の定数は{s}、実行の後に読むビューは{r}）" := Verify.PrintedPremise.contract s r c
 reading_phrase printedEnvironment (k : SizeKind) (ns : List String) : "ノード{ns}での{k}についての前提" := Verify.PrintedPremise.environment k ns
 reading_phrase printedPremiseWords (p : OutsidePremise) : "検証の報告の前提{p}" := Verify.PrintedPremise.premise p
 reading_phrase printedInputs (ts : List String) : "入力テーブル{ts}の行が 1 回の実行の間に変わらないという前提" := Verify.PrintedPremise.inputsUnchanged ts

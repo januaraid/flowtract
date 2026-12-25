@@ -1177,7 +1177,7 @@ inductive PrintedPremise where
   | premise (p : OutsidePremise)
   | sqlValidity
   | sqlValidityScope
-  | contract (constant : String) (c : ContractDecl)
+  | contract (constant : String) (reader : Option String) (c : ContractDecl)
   | environment (k : SizeKind) (nodes : List String)
   | clock (nodes : List String)
   | reading (text : String)
@@ -1203,7 +1203,7 @@ processing the closure calls, the premises on the execution environment, and the
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
   (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ inputsUnchangedOf i ++
-    [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm) ++
+    [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
     generatedPremises i.translation ++ i.translation.readingPremises.map PrintedPremise.reading ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
@@ -1211,9 +1211,9 @@ def PrintedPremise.toJson : PrintedPremise → Json
   | .premise p => premiseJson p
   | .sqlValidity => .obj [("kind", .str "sqlValidity"), ("text", .str Translate.sqlValidityStatement)]
   | .sqlValidityScope => .obj [("kind", .str "sqlValidityScope"), ("text", .str runErrorsStatement)]
-  | .contract constant c => .obj [("kind", .str "contract"), ("origin", .str (originName .contract)), ("name", .str (contractRef c).1),
+  | .contract constant reader c => .obj [("kind", .str "contract"), ("origin", .str (originName .contract)), ("name", .str (contractRef c).1),
       ("callee", (calleeSyn c.callee).json), ("constant", .str constant), ("position", nat c.index), ("digest", .str c.digest),
-      ("text", .str (contractStatement constant c))]
+      ("text", .str (contractStatement constant reader c))]
   | .environment k nodes => .obj [("kind", .str "executionEnvironment"), ("origin", .str (originName .environment)), ("size", .str (Translate.sizeName k)),
       ("nodes", strs nodes), ("text", .str (sizeStatement k))]
   | .clock nodes => .obj [("kind", .str "currentTime"), ("origin", .str (originName .clock)), ("nodes", strs nodes), ("text", .str Translate.clockStatement)]
@@ -1989,7 +1989,7 @@ def PrintedPremise.text : PrintedPremise → String
   | .premise p => premiseText p
   | .sqlValidity => Translate.sqlValidityStatement
   | .sqlValidityScope => runErrorsStatement
-  | .contract constant c => contractStatement constant c ++ " Digest of the contract: " ++ c.digest ++ "."
+  | .contract constant reader c => contractStatement constant reader c ++ " Digest of the contract: " ++ c.digest ++ "."
   | .environment k nodes => sizeStatement k ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
   | .clock nodes => Translate.clockStatement ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
   | .reading p => inWords p
@@ -2473,7 +2473,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
       ("inputs", .arr (i.model.inputs.map Translate.sourceJson)),
       ("tablesThatKeepTheirContent", .arr (i.model.states.map Translate.sourceJson)),
       ("nodes", .arr (i.translation.nodes.map Translate.nodeJson)),
-      ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm))),
+      ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm i.translation.reader))),
       ("generatedPremises", .arr ((generatedPremises i.translation).map PrintedPremise.toJson))]),
     ("propositions", .arr ((propositionTexts i.system).map fun t =>
       let stated := i.system.commonAssumptions ++ t.proposition.assumptions

@@ -45,11 +45,11 @@ theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.tra
 * `i` — 検証の実行への入力。例: `ML.PREDICT` を呼ぶパイプラインの検証
 * `r` — 検証の報告の内容。例: その検証の報告 -/
 theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outsidePremises = .arr l ∧
-    (∀ c ∈ i.translation.contracts, (PrintedPremise.contract i.contractsTerm c).toJson ∈ l) ∧
+    (∀ c ∈ i.translation.contracts, (PrintedPremise.contract i.contractsTerm i.translation.reader c).toJson ∈ l) ∧
     (∀ p ∈ i.translation.premises, (PrintedPremise.environment p.1 p.2).toJson ∈ l) ∧
     (i.translation.clockNodes ≠ [] → (PrintedPremise.clock i.translation.clockNodes).toJson ∈ l) ∧
     ∀ p ∈ i.translation.statementPremises, (PrintedPremise.statementSuccess p.1 p.2).toJson ∈ l := by
-  refine ⟨_, rfl, fun c hc => List.mem_map.2 ⟨.premise (.contract i.contractsTerm c), ?_, rfl⟩,
+  refine ⟨_, rfl, fun c hc => List.mem_map.2 ⟨.premise (.contract i.contractsTerm i.translation.reader c), ?_, rfl⟩,
     fun p hp => List.mem_map.2 ⟨.premise (.environment p.1 p.2), ?_, rfl⟩,
     fun hc => List.mem_map.2 ⟨.premise (.clock i.translation.clockNodes), ?_, rfl⟩,
     fun p hp => List.mem_map.2 ⟨.premise (.statementSuccess p.1 p.2), ?_, rfl⟩⟩

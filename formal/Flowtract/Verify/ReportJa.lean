@@ -124,7 +124,7 @@ def fixed : List (String × String) :=
     (Translate.settledViewScope,
      "対象は、パイプラインの表を読む論理ビューである。検証するのは、ビュー自身のクエリである。依存閉包の 1 回の実行がこれらの表を作った後に 1 度だけ評価したときに得られる行を、前提を満たすどの入力についても述べる。ビューがそのように読まれ、ビュー自身が読む外部の入力テーブルがその実行から変わっていないことは、外部の前提として挙げる。読む利用者と時刻は、実行のものと違ってよい。ビューの中の SESSION_USER などの値は、読む側のものである。依存閉包の外の、ビューを読むクエリは、モデルに含まれない。そのような読み手が何を返すかについては、何も述べない。成功の種類の命題は、実行とビュー自身のクエリが失敗しえないことを述べるのであり、ビューの読み手が失敗しえないことは述べない（BigQuery は、ビューの条件が落とす行の上でも、読み手の式を評価することがある）。"),
     (Translate.viewReadingPremise,
-     "対象は論理ビューであり、依存する表が作られた後に読まれる。読まれるとき、それらの表は依存閉包の 1 回の実行が残した内容を持ち、ビュー自身が読む外部の入力テーブルは、その実行の間に持っていた行を持つ。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。契約が、1 回の実行の全体で同じ引数に同じ結果を返すと約束していても、その約束は、実行の中と、読むときの中とで別々に成り立ち、両者の間には及ばない。表を作り直している間や、そうした入力が変わってから次の実行までの間に、ビューが何を示すかは、モデルに含まれない。"),
+     "対象は論理ビューであり、依存する表が作られた後に読まれる。読まれるとき、それらの表は依存閉包の 1 回の実行が残した内容を持ち、ビュー自身が読む外部の入力テーブルは、その実行の間に持っていた行を持つ。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。表を作り直している間や、そうした入力が変わってから次の実行までの間に、ビューが何を示すかは、モデルに含まれない。"),
     -- the inputs during a run, the rows before a run
     (Translate.inputsUnchangedText,
      "ここに挙げた外部の入力テーブルは、どれも、1 回の実行の中で最初にそれを読む文から最後に読む文まで、同じ行を持つ。モデルは、どの入力にも、実行の全体で 1 つの内容だけを持つ。フレームワークは文を順に送る。途中で入力が変わると、パイプラインの 2 つの表が違う行から作られることがある。モデルにそのような実行は無く、この報告のどの結果も、そのような実行については述べない。"),
@@ -307,9 +307,6 @@ def fixed : List (String × String) :=
     -- assumedValuesText
     ("Assumed, not observed: values of built-in functions of which Flowtract knows only some facts. Confirmed is only that they fit these facts and that the result does not depend on any such value that is not listed. The real function need not give them. What the counterexample shows is that the proposition does not follow from the known facts.",
      "仮定したものであり、観測したものではない：Flowtract が事実の一部だけを知っている組み込み関数の値。確認したのは、これらの値がその事実に合うことと、挙げていない値には結果が依らないことだけである。実際の関数がこの値を返すとは限らない。この反例が示すのは、命題が、分かっている事実からは従わないことである。"),
-    -- Translate.viewReadingPremise
-    ("The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run, and so may the result of an external function, also where its contract promises equal results for equal arguments in the whole run: that promise holds within the run and within the reading, not between them. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model.",
-     "対象は論理ビューであり、それが依存する表が作られた後に読まれる。読まれるとき、これらの表は、依存閉包の 1 回の実行が残した内容を持ち、ビューが直接読む外部の入力の表は、その実行の間に持っていた行を持つ。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。契約が、1 回の実行の全体で同じ引数に同じ結果を返すと約束していても、その約束は、実行の中と、読むときの中とで別々に成り立ち、両者の間には及ばない。表を作り直している間や、入力の表が変わってから次の実行までの間にビューが示す内容は、モデルに含まれない。"),
     -- op.statement
     ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.",
      "ツールのバージョンは、調べたものではない。成果物の形式と、実行される文が、調べたバージョンと合うことは、仮定であり、確認していない。"),
@@ -530,6 +527,16 @@ def contractTemplate (en ja : String) : Template where
   en := ["The external processing ", " behaves as its contract says (entry ", " of ", ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed." ++ en]
   ja := ["外部の処理 ", " は、その契約（0 から数えて ", " 番目の項目。一覧の定数は ", "）のとおりに振る舞う。実行の中のどの呼び出しでも、結果は宣言された型と行数を持ち、契約の条項を満たし、失敗するのは契約が許す場合だけである。契約はプロジェクトの宣言である。実際の処理については何も調べておらず、契約が述べていないことは何も仮定していない。" ++ ja]
 
+/-- 意味: 外部の処理の契約についての前提の文のすべて。行ごとに呼ぶ表関数かどうかと、対象が、実行の後に読むビューかどうかの、組合せごとに 1 つ。 -/
+def contractTemplates : List Template :=
+  [("", ""), (Translate.rowwiseStatement (some .before), rowwiseJa "新しい列は、表の列の前に来る。"),
+    (Translate.rowwiseStatement (some .after), rowwiseJa "新しい列は、表の列の後に来る。"),
+    (Translate.rowwiseStatement none, rowwiseJa "新しい列と表の列の順序は、契約が述べていない。SQL は列を名前で読むので、結果は順序に依らない。")].flatMap fun f =>
+  let later := "対象は、実行の後に読むビューであり、それを読むときの呼び出しも、同じように振る舞う。"
+  [("", ""), (Translate.readingStatement (some "") none, later),
+    (Translate.readingStatement (some "") (some ⟨.run, none⟩), later ++ "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。")].map fun r =>
+  contractTemplate (f.1 ++ r.1) (f.2 ++ r.2)
+
 /-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入る名前は、文の種類と、
 対象。`en`、`ja` は、その文が変えるもの。 -/
 def passedOverTemplate (en ja : String) : Template where
@@ -551,12 +558,8 @@ def templates : List Template :=
   schemaTemplates "" "" ++ schemaTemplates pseudoEn pseudoJa ++ schemaTemplates wildcardEn wildcardJa ++
     schemaTemplates (pseudoEn ++ wildcardEn) (pseudoJa ++ wildcardJa) ++
   [ existingSchemaTemplate, expiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
-    contractTemplate "" "",
-    contractTemplate (Translate.rowwiseStatement (some .before)) (rowwiseJa "新しい列は、表の列の前に来る。"),
-    contractTemplate (Translate.rowwiseStatement (some .after)) (rowwiseJa "新しい列は、表の列の後に来る。"),
-    contractTemplate (Translate.rowwiseStatement none) (rowwiseJa "新しい列と表の列の順序は、契約が述べていない。SQL は列を名前で読むので、結果は順序に依らない。"),
-    passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
-    filterTemplate, textTemplate, procedureTemplate, effectTemplate ]
+        passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
+    filterTemplate, textTemplate, procedureTemplate, effectTemplate ] ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, or
 exactly one of `templates` with something in its places.

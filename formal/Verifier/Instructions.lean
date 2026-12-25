@@ -391,10 +391,10 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     (if i.model.contracts.isEmpty then ["The SQL calls no external function or model."] else
       ["The SQL calls processing whose inside Flowtract does not know. What a proof may use of it is its contract, which the project declares in `" ++ all ++ "`, and nothing else: not that the same input gives the same result, not that a value is not NULL, not the number of rows, not that it succeeds, unless the contract says so. The goals are about every answer the contract permits. A failure the contract permits makes normal execution unprovable unless the SQL cannot run into it.",
        ""] ++
-      i.translation.contracts.map (fun c => "* " ++ contractStatement all c) ++
+      i.translation.contracts.map (fun c => "* " ++ contractStatement all i.translation.reader c) ++
       ["",
        "In a proof `hE : E.Conforms …` gives it: `hE <node> <contract> <it is in the list>` is `Contract.Holds`, whose `permits` speaks about one call. That a contract can be met at all (`Contract.Realizable`) is part of the satisfiability theorem." ++
-         (if i.translation.reader.isSome then " The target is a view that is read after the run: in the goals each contract stands as `Contract.apart` has it, and a promise of equal results in a whole run does not hold between the run and that reading." else ""),
+         (if i.translation.reader.isSome then " In the goals each contract stands as `Contract.apart` has it, because the target is a view that is read after the run." else ""),
        "For a processing that gives exactly one row per input row (`rowwise` with `card` one), `Rel.rowwise_once` and `Rel.rowwise_once_map` turn this into: every input row once, with values the contract permits added.",
        "**Do not change a contract in order to make a proof pass**: the rule `contractSaysWhatIsKnown` below."])
   let rules := section_ "Rules"
@@ -483,7 +483,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "    " ++ refutesPost ++ all ++ " " ++ firstStatement ++ " " ++ asNames firstStated ++ " myCounterexample :=\n" ++
         "  " ++ (if i.plain then "" else "⟨by decide, ") ++ "postRefutes_of plainWorld (fun _ => {}) rfl (by decide)\n" ++
         (if i.model.contracts.isEmpty then "    (conforms_nil rfl)   -- nothing external is called\n"
-          else "    (by sorry)           -- the answers are permitted: `Counterexample.world_conforms`\n") ++
+          else "    (by sorry)           -- the answers are permitted: `Counterexample.world_conforms`; for a contract with `same`, `Counterexample.world_conforms_of_base`\n") ++
         (if firstStated.isEmpty then "    nofun                -- no assumption is stated\n"
           else "    (by sorry)           -- every stated assumption holds on the input\n") ++
         "    (by same_run)        -- the run shows what the data say\n" ++
