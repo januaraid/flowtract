@@ -209,7 +209,7 @@ theorem step_unnoted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
     (hn : GoogleSql.Tree.zonePremise ∉ d.readingPremises) :
     EveryNode sha i d (OfQuery i fun _ sql m => (∀ c ∈ GoogleSql.Tree.callsOf m, GoogleSql.Tree.callDepends c = false) ∧
       (∀ c ∈ GoogleSql.Tree.castsOf m, GoogleSql.Tree.castDepends c = false) ∧ GoogleSql.Tree.readsZone m = false ∧
-      ∀ l ∈ GoogleSql.Tree.literals m, GoogleSql.Tree.literalDepends sql l = false) :=
+      (∀ l ∈ GoogleSql.Tree.literals m, GoogleSql.Tree.literalDepends sql l = false) ∧ GoogleSql.Tree.structDepends sql m = false) :=
   step_every_query (fun _ _ _ h1 => GoogleSql.Tree.unnoted fun hz => hn (h1 _ hz zone_environment)) h
 
 /-- 題名: 渡された変換に、既定のタイムゾーンが UTC であるという前提が無ければ、どのスクリプトの、`SET @@time_zone` より前の文でも、関数を作る文を除いて、関数の呼び出し、型の変換、定数のどれも、既定のタイムゾーンによりうるものに当たらず、`@@time_zone` も読まない
@@ -223,7 +223,8 @@ theorem step_unnoted_scripts {format : Cli.Format} {toFile : Bool} {d : Delivere
     (hn : GoogleSql.Tree.zonePremise ∉ d.readingPremises) :
     EveryNode sha i d (OfScripts i d (OfStatements fun _ z => z.before.zone = none → GoogleSql.Tree.makesFunction (z.before.placed z.item.sql z.answer) = false →
       GoogleSql.Tree.readsZone z.answer = false ∧ GoogleSql.Tree.codeDepends (z.before.zoned (GoogleSql.Tree.unplaced (z.before.placed z.item.sql z.answer))) = false ∧
-        ∀ l ∈ GoogleSql.Tree.literals (z.before.placed z.item.sql z.answer), GoogleSql.Tree.literalDepends z.item.sql l = false)) :=
+        (∀ l ∈ GoogleSql.Tree.literals (z.before.placed z.item.sql z.answer), GoogleSql.Tree.literalDepends z.item.sql l = false) ∧
+        GoogleSql.Tree.structDepends z.item.sql (z.before.placed z.item.sql z.answer) = false)) :=
   step_every_statement (fun _ _ hr h1 hz hf => GoogleSql.Tree.read_unnoted hr hz hf fun hx => hn (h1 _ hx zone_environment)) h
 
 /-- 題名: 渡された変換のどのスクリプトでも、`SET @@time_zone` の後の文には、関数を作る文を除いて、そのタイムゾーンを書き入れた後に、既定のタイムゾーンによりうる定数も、組み込みの関数の呼び出しも、型の変換も残っていない
@@ -243,7 +244,7 @@ theorem step_settled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
           GoogleSql.Tree.isBuiltIn c = true → GoogleSql.Tree.callDepends c = false) ∧
         (∀ c ∈ GoogleSql.Tree.castsOf (GoogleSql.Tree.nowOnly (z.before.zoned (GoogleSql.Tree.unplaced (z.before.placed z.item.sql z.answer)))),
           GoogleSql.Tree.castStamped c = true → (GoogleSql.Tree.oneMsg c "time_zone").isSome = true) ∧
-        z.before.environment z.item.sql z.answer = GoogleSql.Tree.datetimeNotes z.item.sql z.answer)) :=
+        GoogleSql.Tree.structDepends z.item.sql z.answer = false ∧ z.before.environment z.item.sql z.answer = GoogleSql.Tree.datetimeNotes z.item.sql z.answer)) :=
   step_every_statement (fun _ _ hr _ hz hf => let ⟨_, hz⟩ := Option.isSome_iff_exists.1 hz; GoogleSql.Tree.read_settled hr hz hf) h
 
 /-! ## Tables a program makes, and copies -/
@@ -293,8 +294,32 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
         ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (e.raw.name, takenNote x.1 x.2) ∈ d.statementPremises) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx => ?_⟩
-  have hc := hd.fits
+  obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
+  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
+
+/-- 題名: 渡された変換では、読み飛ばした GRANT と ALTER の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
+
+述べていないこと: ノードの種類が、BigQuery にあるもののとおりであること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — その 1 つ
+* `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW`
+* `k` — プロジェクトから分かる種類 -/
+theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ x ∈ e.kinds, ∀ k, kindOf? f.static.content.nodes done x.1 = some k → x.2 = k := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx k hk => ?_⟩
+  obtain ⟨_, hc⟩ := hd.fits
+  unfold crossFault? at hc
+  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hx hk
 
 end Flowtract.Translate

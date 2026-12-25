@@ -473,11 +473,11 @@ theorem nodeStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {g : 
     | true =>
       rw [hq] at hl
       have e := (queryStep_done hq hl).1
-      exact ⟨d, hd, e, e, fun _ => queryStep_noted hl, fun hq' => by rw [hq] at hq'; cases hq'⟩
+      exact ⟨d, hd, e, e, ⟨fun _ => queryStep_noted hl, fun hq' => by rw [hq] at hq'; cases hq'⟩⟩
     | false =>
       rw [hq] at hl
       have e := (scriptStep_done hq hl).1
-      exact ⟨d, hd, e, e, fun hq' => by rw [hq] at hq'; cases hq', fun _ => ⟨_, scriptStep_noted hl⟩⟩
+      exact ⟨d, hd, e, e, ⟨fun hq' => (nomatch hq.symm.trans hq'), fun _ => ⟨_, scriptStep_noted hl⟩⟩⟩
 
 theorem atReading_same (d : Done) : d.atReading.raw = d.raw ∧ d.atReading.notes = d.notes ∧ d.atReading.assumed = d.assumed ∧ d.atReading.leaves = d.leaves := by
   unfold Done.atReading; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
@@ -503,12 +503,12 @@ theorem ReadAs.same {ds : Descriptors} {rs : List Response} {cs : List ContractD
 
 /-- 意味: `done` が、変換 `d` を渡した実行の、読み終えたノードの並びであること。閉包のノードのどれもが、成果物のノードの SQL を読んだもので、その記録は渡された前提に載っている。
 
-* `fits` — ノードどうしを比べる検査を通っている
+* `fits` — ノードどうしを比べる検査を、変換した処理の並び `cs` とともに通っている
 * `taken` — LIKE、COPY、CLONE の、パイプラインの外の元についての前提が、渡された前提に載っている
 * `named` — 渡されたどのノードも、`done` のどれかと同じ名前である
 * `read` — `done` のそれぞれは、成果物のノードを読んだもので、文ごとの前提と、実行環境の全体についての前提が、渡された前提に載っている -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : crossFault? f.static.content.nodes done = none
+  fits : ∃ cs, crossFault? f.static.content.nodes done cs = none
   taken : takenPremises done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
   read : ∀ e ∈ done, ∃ sql, (e.raw, sql) ∈ f.static.sqls ∧ ReadAs ds rs f.contracts (d.treeDecls f.contracts).env e.raw sql e ∧
@@ -557,7 +557,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         obtain ⟨added, hd, -, hN⟩ := rounds_of (P := fun env x d => Carried ds i.responses f.contracts env x d) (I := fun _ => True)
                           (fun _ _ => trivial) (fun _ h => nodeStep_noted h) _ _ _ trivial hfold
                         have hd : p0.done = added := by simpa using hd
-                        refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, (Option.or_eq_none_iff.1 hcross).2, List.subset_append_right _ _, fun n hn => ?_, fun e he => ?_⟩
+                        refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2⟩, List.subset_append_right _ _, fun n hn => ?_, fun e he => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
                           simp only [List.length_zipWith] at hk

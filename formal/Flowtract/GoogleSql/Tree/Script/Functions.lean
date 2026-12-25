@@ -16,7 +16,11 @@ def Draws {α : Type} (l : List ScopeFun) (x : V (α × Scope)) : Prop := ∀ r,
 
 variable {α β : Type} {l : List ScopeFun}
 
+theorem functions_of {a b : List ScopeFun} (h : a = b) : a ⊆ b := h ▸ fun _ h => h
+
 theorem draws_ok {a : α} {s : Scope} (h : s.funs ⊆ l) : Draws l (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
+
+theorem Draws.mono {l' : List ScopeFun} {x : V (α × Scope)} (h : l' ⊆ l) (hx : Draws l' x) : Draws l x := fun r e _ hg => h (hx r e hg)
 
 theorem draws_refuse {r : ReadRefusal} : Draws l (refuse r : V (α × Scope)) := nofun
 
@@ -69,7 +73,7 @@ theorem inherited_functions {s : Scope} {what name source : String} {cols : List
   unfold Scope.inherited
   dsimp only
   draws
-  all_goals exact List.Subset.of_eq (relies_functions s _ _)
+  all_goals exact functions_of (relies_functions s _ _)
 
 theorem setOptions_functions {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
     Draws s.funs (s.setOptions place view name actions quiet) := by
@@ -117,10 +121,10 @@ theorem createOf_functions {s : Scope} {c : RawTable} : Draws s.funs (s.createOf
     | with_reducible exact draws_refuse
     | with_reducible exact draws_uncovered
     | with_reducible exact draws_refused
-    | with_reducible exact begun_functions s _ _ ▸ inherited_functions
+    | with_reducible exact Draws.mono (functions_of (begun_functions s _ _)) inherited_functions
     | with_reducible refine draws_ok ?_
     | assumption
-    | exact List.Subset.of_eq (begun_functions s _ _)
+    | exact functions_of (begun_functions s _ _)
     | with_reducible refine draws_ite ?_ ?_
     | with_reducible refine draws_next ?_ fun _ _ => ?_
     | with_reducible refine draws_bind fun _ _ => ?_
@@ -140,6 +144,9 @@ theorem gains_bind {x : V β} {P : ScopeFun → Prop} {f : β → V (α × Scope
   let ⟨b, h1, h2⟩ := bind_ok.1 e
   h b h1 r h2
 
+theorem gains_ite {P : ScopeFun → Prop} {c : Prop} [Decidable c] {x y : V (α × Scope)} (hx : Gains l P x) (hy : Gains l P y) : Gains l P (if c then x else y) := by
+  split <;> assumption
+
 theorem functionOf_functions {s : Scope} {f : RawFunction} : Gains s.funs (Defines f) (s.functionOf f) := by
   have kept : ∀ {n : String} {g : ScopeFun}, g ∈ s.funs.filter (fun g => !sameName g.name n) → g ∈ s.funs := fun h => (List.mem_filter.1 h).1
   unfold Scope.functionOf
@@ -149,16 +156,17 @@ theorem functionOf_functions {s : Scope} {f : RawFunction} : Gains s.funs (Defin
     | with_reducible exact Draws.gains draws_refuse
     | with_reducible exact Draws.gains draws_uncovered
     | with_reducible exact Draws.gains draws_refused
+    | with_reducible refine gains_ite ?_ ?_
     | with_reducible refine gains_bind fun _ _ => ?_
     | split
   all_goals
     intro r e g hg
     cases e
-  · exact .inl (kept hg)
-  all_goals
-    rcases List.mem_cons.1 hg with rfl | hg
-    · exact .inr ⟨rfl, rfl, ⟨_, rfl⟩, _, by assumption, rfl⟩
-    · exact .inl (kept hg)
+    first
+    | exact .inl (kept hg)
+    | rcases List.mem_cons.1 hg with rfl | hg
+      · exact .inr ⟨rfl, rfl, ⟨_, rfl⟩, _, by assumption, rfl⟩
+      · exact .inl (kept hg)
 
 theorem commands_functions {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} :
     Gains s.funs (fun g => ∃ f, r = .function f ∧ Defines f g) (r.commands s place joined) := by
@@ -186,7 +194,9 @@ theorem commands_functions {s : Scope} {place : Option String} {joined : List (C
     case h_14 => exact setOptions_functions
     all_goals
       draws
-      all_goals exact List.Subset.of_eq (relies_functions s _ _)
+      all_goals first
+        | exact functions_of (relies_functions s _ _)
+        | (dsimp only; split <;> exact draws_ok (functions_of (relies_functions s _ _)))
   cases r with
   | function f => exact fun r h g hg => (functionOf_functions r h g hg).imp id fun h => ⟨f, rfl, h⟩
   | _ => exact Draws.gains (rest nofun)
