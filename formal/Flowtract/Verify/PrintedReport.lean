@@ -764,4 +764,32 @@ theorem interrupted_names_limit (k k' : Cli.LimitKind)
     (h : reasonJson (.interrupted k) = reasonJson (.interrupted k')) : k = k' := by
   cases k <;> cases k' <;> first | rfl | (simp [reasonJson] at h)
 
+/-- 題名: 文の報告は、信頼していることを、JSON の報告の全文と同じ数だけ、同じ順に、題名で挙げる
+
+題名が全文を言い尽くすことは、証明していない。全文は JSON の報告にある。
+
+変数:
+* `i` — 検証の入力
+* `g` — 要件体系と証拠の出どころ
+* `r` — 報告
+* `o` — 検証の結果
+* `n` — 番号（先頭が 0）
+* `t` — 題名と全文の組
+* `before` — 文の報告の、それより前の行 -/
+theorem trust_titles_printed (i : Input) (g : Origin) (r : Report) (o : Cli.Outcome) :
+    (reportJson i g (.verified r)).get? "trustBoundary" = some (.arr ((Translate.trustStatements ++ trustStatements).map Json.str)) ∧
+    (∃ before, reportLines i g o = before ++ (trustHead :: trustLines).map oneLine) ∧
+    trustLines.length = (Translate.trustStatements ++ trustStatements).length ∧
+    ∀ (n : Nat) (t : String × String), (Translate.trustTitled ++ trustTitled)[n]? = some t →
+      trustLines[n]? = some ("  " ++ toString (n + 1) ++ ". " ++ t.1) ∧ (Translate.trustStatements ++ trustStatements)[n]? = some t.2 := by
+  refine ⟨?_, ?_, ?_, fun n t h => ⟨?_, ?_⟩⟩
+  · unfold reportJson; by_cases hv : viewTarget i.translation <;> simp [hv, basisMembers] <;> rfl
+  · unfold reportLines
+    dsimp only
+    rw [List.map_append]
+    exact ⟨_, rfl⟩
+  · simp [trustLines, Translate.trustStatements, trustStatements]
+  · simp [trustLines, h]
+  · rw [Translate.trustStatements, trustStatements, ← List.map_append, List.getElem?_map, h]; rfl
+
 end Flowtract.Verify

@@ -28,6 +28,11 @@ reading_phrase pvPremiseGroups (ps : List Verify.PrintedPremise) : "前提の一
 reading_phrase pvGroupLines (g : Verify.ModelConditions.Topic × List Verify.PrintedPremise) : "事実と前提の組{g}の、文の報告での行" := Verify.groupLines g
 reading_phrase pvPremiseLines (ps : List Verify.PrintedPremise) : "前提の一覧{ps}の、文の報告での行" := Verify.premiseLines ps
 reading_noun pvPremiseHeads : "文の報告で外部の前提を分ける見出し" := Verify.premiseHeads
+reading_noun pvTrustTitled : "検証が信頼していることの、題名と全文の組の一覧" := Verify.trustTitled
+reading_noun pvTranslateTrustTitled : "変換が信頼していることの、題名と全文の組の一覧" := Translate.trustTitled
+reading_noun pvTrustHead : "信頼していることの題名の前に書く行" := Verify.trustHead
+reading_noun pvTrustLines : "信頼していることの、文の報告での行" := Verify.trustLines
+reading_names Flowtract.Verify.trust_titles_printed : g => "出どころの記録", o => "検証の結果", n => "番号", t => "題名つき全文", before => "前の行"
 reading_names Flowtract.Verify.reports_same_premises : g => "出どころの記録", p => "報告の前提", x => "文の報告の項目", t => "テーブル", l => "行", before => "前の行", after => "後の行"
 reading_names Flowtract.Verify.reading_listed : t => "前提の文", ns => "当たるノード", x => "報告の前提"
 reading_names Flowtract.Verify.ModelConditions.closure_known : r => "読み取りの結果", nodes => "閉包のノード", declared => "期限の宣言の有無", p => "前提の文"
