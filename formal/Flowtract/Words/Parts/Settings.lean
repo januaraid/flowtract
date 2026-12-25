@@ -305,6 +305,19 @@ reading_phrase dataformSettingsOf (j : Adapter.Json) (name : String) : "Dataform
 
 reading_phrase dbtContextNames (c : Adapter.Dbt.Context) : "{c}での、識別名から名前への対応表" := c.names
 reading_phrase dbtContextEphemeral (c : Adapter.Dbt.Context) : "{c}での、一時的なモデルの識別名とその依存先の一覧" := c.ephemeral
+reading_phrase dbtHeaderWrites (words : List String) : "語の並び{words}に、テーブルを変えうる文の語があるかどうか" := Adapter.Dbt.headerWrites words
+reading_phrase dbtStatementWords (sql : String) : "{sql}の、注釈と文字列の外にある語の一覧" := Adapter.Dbt.statementWords sql
+reading_phrase dbtTrailTrimmed (s : String) : "{s}から、末尾の空白と ASCII の外の文字を除いたもの" := Adapter.Dbt.trailTrimmed s
+reading_phrase dbtLeafOk (s : String) : "{s}が、どの引用符の間にもそのまま書ける名前の部分であるかどうか" := Adapter.Dbt.leafOk s
+reading_phrase dbtPointerLeaf (e : Adapter.Json) : "dbt のモデル{e}の最新の版のために書かれるビューの、テーブル名の部分" := Adapter.Dbt.pointerLeaf e
+reading_phrase dbtPointerTextProblems (e : Adapter.Json) : "dbt のモデル{e}の最新の版のために書かれるビューの名前についての、対応範囲外の理由の一覧" := Adapter.Dbt.pointerTextProblems e
+reading_phrase dbtSeedTypeProblems (e : Adapter.Json) : "dbt のシード{e}の設定 column_types のうち、型一つと読めないものの一覧" := Adapter.Dbt.seedTypeProblems e
+reading_phrase settingsQuotedBody (s : String) : "三重の引用符の間に dbt が書く形にした本体{s}が、1 つの文字列になるかどうか" := Adapter.quotedBody s
+reading_phrase settingsArgumentType (s : String) : "{s}が、関数の引数の型として読めるかどうか" := Adapter.argumentType s
+reading_phrase dbtFunctionArguments (e : Adapter.Json) : "dbt の関数の要素{e}の引数の一覧" := Adapter.Dbt.functionArguments e
+reading_phrase dbtWrittenValue (v : Adapter.Json) : "設定の値{v}を、文に書く形にした文字列" := Adapter.Dbt.writtenValue v
+reading_phrase dbtFunctionBodyProblems (e : Adapter.Json) : "dbt の関数の要素{e}の、本体と設定のうち、書き入れる場所を終わらせうるものの一覧" := Adapter.Dbt.functionBodyProblems e
+reading_phrase dbtFunctionTextProblems (e : Adapter.Json) : "dbt の関数の要素{e}の文字列のうち、書き入れる場所を終わらせうるものの一覧" := Adapter.Dbt.functionTextProblems e
 reading_phrase dbtFunctionProblems (e : Adapter.Json) : "dbt の関数の要素{e}を、関数を定義するだけのものとは扱えない理由の一覧（フックと、標準でない作り方）" := Adapter.Dbt.functionProblems e
 reading_phrase dbtBehindEphemeral (l : List (String × List String)) (id x : String) : "一時的なモデルの一覧{l}で、識別名{id}から一時的なモデルだけを通って、一時的なモデルでない{x}にたどり着く" := Adapter.Dbt.BehindEphemeral l id x
 reading_phrase dbtDependsOn (e : Adapter.Json) : "dbt の要素{e}の depends_on に書かれたノードの識別名の一覧" := Adapter.Dbt.dependsOn e

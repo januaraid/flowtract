@@ -1561,7 +1561,8 @@ Japanese, the build stops here. -/
     [GoogleSql.Tree.fadeNote "ALTER TABLE SET OPTIONS (partition_expiration_days = 3)" "p.d.t", GoogleSql.Tree.historyNote "p.d.t",
       GoogleSql.Tree.passedNote "ALTER TABLE SET OPTIONS (partition_expiration_days = NULL)" "p.d.t" GoogleSql.Tree.clearEffect,
       GoogleSql.Tree.absentNote "ALTER TABLE DROP COLUMN x" "p.d.t",
-      GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" true, GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" false]).all fun n =>
+      GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" true true, GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" true false,
+      GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" false true, GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" false false]).all fun n =>
   (ReportJa.ja n).isSome
 #guard (ReportJa.ja (GoogleSql.Tree.fadeNote (GoogleSql.Tree.shortly (some "line 3, column 1 of SQL text 2 the artifact gives to run before the query, incremental run")
     fun all => "ALTER TABLE x " ++ GoogleSql.Tree.unsaid all) "p.d.t")).any fun s => (s.splitOn "（一部を省いた。文の場所は 行 3、文字 1、成果物がクエリの前に実行する 2 番目の SQL（増分更新））").length == 2

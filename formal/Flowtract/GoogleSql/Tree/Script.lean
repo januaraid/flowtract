@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Tree.Script.Read
 import Flowtract.GoogleSql.Tree.Script.Notes
 import Flowtract.GoogleSql.Tree.Script.Alter
 import Flowtract.GoogleSql.Tree.Script.Rounding
+import Flowtract.GoogleSql.Tree.Script.Replace
 import Flowtract.GoogleSql.Tree.Script.Fit
 import Flowtract.GoogleSql.Tree.Script.Updates
 import Flowtract.GoogleSql.Tree.Script.Keyed
