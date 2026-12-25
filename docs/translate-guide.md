@@ -339,6 +339,20 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 したがって「必ず成功する」ことを証明するには、条件が落とす行の上でも式が失敗しないことが要る。`IF` や `SAFE_DIVIDE` のように、式そのものを安全に書けばよい。
 ただし `IF`・`CASE`・`COALESCE`・`AND`・`OR` は、その中の副問い合わせと外部の関数の呼び出しを守らない（`IN (SELECT …)` の左の式も守らない）。条件は、`IF(x = 0, NULL, DIV(10, x)) IN (SELECT …)` のように左の式の中か、副問い合わせの中に書く。
 
+**深い JSON と長いパターンについて。** BigQuery には、データの深さや長さによって失敗する処理がある。モデルは、次の失敗を許される結果に含める。
+
+- `JSON_VALUE`・`JSON_QUERY` など、STRING に書いた JSON を読む関数。配列とオブジェクトの入れ子が 1,000 段を超える文字列では失敗しうる。
+- `TO_JSON`・`JSON_ARRAY`・`JSON_OBJECT`・`JSON_SET`・`JSON_ARRAY_APPEND`・`JSON_ARRAY_INSERT`。結果の入れ子が 500 段を超えると失敗する。JSON を含まない型の値や、短い定数の場所と浅い値だけなら、起こらない。
+- `LIKE` と `LIKE ANY`・`LIKE ALL`。1,000 文字を超えるパターンでは失敗しうるものとして扱う。短い定数のパターンでは起こらない。
+
+例えば、STRING の列 `payload` を読む `JSON_VALUE(payload, '$.status')` が必ず成功することを証明するには、列についての前提を要件に書く。前提は、「`payload` の始まりのかっこ（`[` と `{`）は、どの行でも 1,000 個以下」や「`payload` は 1,000 文字以下」でよく、
+補題 `deepText_brackets`・`deepText_short` が、そこから失敗しないことを導く。前提は、外部で確かめるものとして報告される。JSON 型の列を読むときは、何も要らない。
+前提を置けなければ、SQL を `JSON_VALUE(SAFE.PARSE_JSON(payload), '$.status')` に変える。深すぎる文字列や正しくない JSON では NULL になる（`SAFE.JSON_VALUE` は、解析器は受け付けるが、BigQuery が受け付けないことを観測した）。
+当たる呼び出しのあるノードは、`assess` の印 `fails for some data: …` と、作業パッケージの `normalExecution.failsForSomeData` が挙げる。
+
+**失敗しないとみなす根拠について。** モデルが挙げた場合のほかに関数が失敗しないことは、証明ではなく、公式文書のページ、公開されている GoogleSQL のソース、BigQuery での観測を根拠に信頼している。根拠は、関数ごとに形式仕様（`Flowtract.GoogleSql.Core.Fn.grounds` など）に書いてあり、カタログで読める。
+ページがすべての失敗を挙げているとは限らず、BigQuery が公開されているソースと一致するとも限らない。根拠の無い関数は、どの引数でも失敗しうるものとして扱う。
+
 **今の日付と時刻について。** `CURRENT_DATE`・`CURRENT_TIMESTAMP` などを使う文があると、Flowtract は、その文と対象を作る文が、2000-01-01 以後、2100-01-01 より前（UTC）に、実行の順に始まること（読むノードの文や、同じノードの前の文より前には始まらないこと）を前提に加え、目標と報告に示す。
 製品で共通の、実行環境についての前提であり、外部で確認するものとして挙げる。使う文が無ければ加えない。
 この前提のもとで、`DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)` や `CURRENT_DATE('Asia/Tokyo')` は失敗しない。
