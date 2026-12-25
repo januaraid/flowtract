@@ -430,9 +430,11 @@ def noOrderAfterTheRun : AssumptionDef :=
 def recordsAreOlder : AssumptionDef := recordsBefore "my-project.mart.plans" (time := 3)
 ```
 
-`time` は、記録の時刻の列（`dbt_updated_at`）の番号で、先頭が 0 である。1 行目の設定では、この前提は要らず、時点の問題になる文が無ければ書いても終了コード 3 になる。
+`time` は、記録の時刻の列（`dbt_updated_at`）の番号で、先頭が 0 である。1 行目の設定では、この前提は要らず、時点の問題になる文が無ければ書いても終了コード 3 になる。`unique_key` が一覧で書かれているか、`dbt_valid_to_current` がある snapshot では、差分を求める文の名前の `@after@0` が `@after@1` になることがある（Flowtract が、NULL の鍵の扱いを表す変数の文を前に加えるため）。そのときは `(staging := "…")` を加える。名前は、終了コード 3 の診断に並ぶ。
 
-識別子が違うことは `recordsBefore_apart`（`updated_at` があるときは `Snapshot.recordId_inj`）から、dbt の式が `Snapshot.recordId` を求めることは `Snapshot.idOf_eval` から出る。どれも `Flowtract.Verify.Toolbox` から使える。
+識別子が違うことは `recordsBefore_apart`（`updated_at` があるときは `Snapshot.recordId_inj`）から、dbt の式が `Snapshot.recordId` を求めることは `Snapshot.idOf_eval` から出る。`strategy='timestamp'` では、終わっていない記録の `dbt_valid_from` が `dbt_updated_at` と同じであることも、前提に述べる。
+
+「1 つの鍵の有効な記録は多くても 1 つ」は、どちらの方法でも `Snapshot.one_open` から出る。証明の順は、差分を求める文の行について、識別子と、新しく入れる行の鍵がそれぞれ重複しないことを示し、`Merge.by_key` で MERGE が失敗しないことを、`Snapshot.one_open` でその後の表を示す、である。snapshot を読むテーブルが対象のときは、そのまま次の文へ進む。どれも `Flowtract.Verify.Toolbox` から使える。
 
 ### 3.4 行が期限で消えるテーブル
 

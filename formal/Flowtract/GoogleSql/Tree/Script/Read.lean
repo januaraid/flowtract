@@ -11,6 +11,8 @@ import Flowtract.GoogleSql.Core.Operands
 import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.GoogleSql.Tree.Script.VariablesCommand
 import Flowtract.GoogleSql.Tree.Script.Undone
+import Flowtract.GoogleSql.Tree.Script.AimShape
+import Flowtract.GoogleSql.Tree.Script.Inner
 import Flowtract.GoogleSql.Tree.Script.Branches
 
 /-!
@@ -2090,6 +2092,28 @@ def Scope.fieldsQuery (s : Scope) (q : Stmt) : V Stmt :=
       | _, _, _ => notCovered "SET" "several variables from a STRUCT that can be NULL" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
   | _, _ => notCovered "SET" "several variables from an expression of this form" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
 
+/-- 意味: `SELECT (問い合わせ)` だけの問い合わせの、かっこの中の走査。ほかの形では「なし」。 -/
+def Stmt.inside? (q : Stmt) : Option Scan :=
+  match q.output, q.scan with
+  | [(_, c)], .project h [(c', .subquery _ "SCALAR" [] none s)] (.singleRow _) => if c = c' ∧ h.ids = [c.id] then some s else none
+  | _, _ => none
+
+/-- No name of a column is trusted for this: only the place in the table counts.
+
+意味: 走査 `s` が、`p` のテーブルを読み、その場所の列だけを渡すこと。 -/
+def Scan.isHeld (s : Scan) (p : Held) : Bool :=
+  let shows (h g : Head) (n : String) (is : List Nat) : Bool :=
+    n == p.table && (g.at is).all (· < p.width) && (match h.ids with
+      | [i] => (g.ids.zip (g.at is)).lookup i == some p.k
+      | _ => false)
+  match s with
+  | .project h [] (.table g n _ is) => shows h g n is
+  | .table g n _ is => shows g g n is
+  | _ => false
+
+/-- 意味: 問い合わせが、かっこの中の問い合わせのただ 1 つの行の値を返すだけのものであること。`p` があれば、かっこの中は、その場所を読むだけのものであること。 -/
+def Stmt.picks (q : Stmt) (p : Option Held) : Bool := q.inside?.any fun s => p.all s.isHeld
+
 /-- 意味: `SET` で、型 `a` の値を型 `t` の変数に入れるときに、暗黙に行われる変換があること。公式の変換の表の「Coerce to」の欄による。 -/
 def coerces (a t : Ty) : Bool := match a.sql?, t.sql? with
   | some .int64, some .numeric | some .int64, some .bignumeric | some .int64, some .float64 | some .numeric, some .bignumeric
@@ -2330,6 +2354,10 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
   | .declare names true => do s.setOf true names (← (← read m).1.asQuery)
   | .set name => do s.setOf false [name] (← (← read m).1.asQuery)
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← read m).1.asQuery))
+  | .into name place => do
+    let q ← (← read m).1.asQuery
+    if q.picks place then s.setOf false [name] q else
+      notCovered "EXECUTE IMMEDIATE" "INTO with a value of a type without values in the formal model, or a query that was read in another form than the one that was written" "a query whose columns have other types"
 
 /-- 意味: 文の並びから、行を変える文の前に置いた、落とす行の上の計算（`Target.beside`）を除いたもの。 -/
 def withoutBeside (os : List Original) : List Original :=
@@ -2376,6 +2404,16 @@ def Scope.rewritten (s s' : Scope) (hides : List String) (ds : List (String × F
   ((typesOf s.types) Core.workName).isNone && ((s.hiding hides).types.all fun v => decide ((typesOf s.types) v.1 = some v.2)) &&
     Originals.readsB (typesOf (s.hiding hides).types ds) checkDepth os bs && Originals.keeps s.types s'.types os
 
+/-- 意味: 文 `it` が、Flowtract が条件のために書いたものなら、変数を残したまま読んだ文の並び `os` が、その役目のとおりの形の 1 文であること。 -/
+def Script.Item.aimed (s : Scope) (it : Script.Item) (os : List Original) : Bool :=
+  it.aim.all fun a => (a.named fun n => (s.var? n).map (·.table)).any fun a => match os with
+    | [o] => a.fits (typesOf s.types) o
+    | _ => false
+
+/-- 意味: 文の答え `m` が作った関数が、どれも、書かれた本体の中の呼び出しを、呼ばれる関数の本体に置き換えただけのものであることの検査。`s` は文の前に、`s'` は後に見えるもの。 -/
+def Scope.innerB (env : Env) (s s' : Scope) (m : Msg) : Bool :=
+  s'.funs.all fun f => decide (f ∈ s.funs) || (functionBody? (s.withCalls env m).1).any fun b => f.innerB env env.withVariables checkDepth b (s.withCalls env m).2
+
 /-- 意味: 一部の道でだけ実行する文 `it` が、実行しない道でも失敗しうること。`os` は、変数と関数の呼び出しを残したままの文、`ds` は、呼ぶ関数の定義。文ごと行わないことにする文
 （`Script.Item.gate`）は、実行しない道では何も計算しないので、当たらない。 -/
 def Script.Item.exposed (env : Env) (it : Script.Item) (os : List Original) (ds : List (String × FunDef)) : Bool :=
@@ -2394,6 +2432,9 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   let cs := x.1.map Original.command
   -- no part of this statement is taken for a part of the next one
   if Script.closed cs = false then refuse (.inconsistent "script" "a query that stands beside no statement")
+  if it.aimed s os.1 = false then refuse (.inconsistent "script" "a statement written for a condition")
+  if s.innerB env x.2 (unplaced (s.placed it.sql m)) = false then
+    notCovered "CREATE FUNCTION" "a body in which Flowtract cannot confirm that it replaced the calls of other functions correctly" "a body without these calls, or with every argument that can fail used once"
   .ok (cs, x.2)
 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
@@ -2475,7 +2516,107 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
         simp only [Bool.true_eq_false, ↓reduceIte] at h6
         split at h6
         · cases h6
+        split at h6
+        · cases h6
+        split at h6
+        · cases h6
         cases h6; exact ⟨os.1, os.2, z.1, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
+
+/-- 題名: 読めた文が作った関数の本体は、書かれた本体の中の呼び出しだけを置き換えたものだと確かめてある。書かれたとおりの本体に許される結果は、どれも、置き換えた本体に許される
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの
+* `f` — 関数
+* `kept` — 書かれた本体。中の呼び出しは、呼び出しのまま残る -/
+theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {f : ScopeFun} (h : it.read env s m = .ok x) (hf : f ∈ x.2.funs) (hn : f ∉ s.funs) :
+    ∃ kept, functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept ∧
+      f.Follows env env.withVariables kept (s.withCalls env (unplaced (s.placed it.sql m))).2 := by
+  have h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+  obtain ⟨z, -, h4⟩ := bind_ok.1 h1
+  obtain ⟨os, -, h6⟩ := bind_ok.1 h4
+  dsimp only at h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  rename_i h7
+  have h7 : s.innerB env z.2 (unplaced (s.placed it.sql m)) = true := by simpa using h7
+  cases h6
+  split at h2
+  · cases h2
+  have e : x.2.funs = z.2.funs := by cases h2; simp only [Scope.unzoned]; split <;> rfl
+  have h8 := List.all_eq_true.1 h7 f (e ▸ hf)
+  simp only [Bool.or_eq_true, decide_eq_true_eq] at h8
+  cases h9 : functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 with
+  | none =>
+    rw [h9] at h8
+    rcases h8 with h8 | h8
+    · exact (hn h8).elim
+    · cases h8
+  | some b =>
+    rw [h9] at h8
+    exact ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
+
+/-- 題名: 条件か RAISE のために Flowtract が書いた文と、条件の下で変数に値を入れる文は、読めたなら、その役目のとおりの形の 1 つの文だと確かめてある
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの
+* `a` — 文の役目 -/
+theorem item_aimed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {a : Aim} (h : it.read env s m = .ok x) (ha : it.aim = some a) :
+    ∃ o ds b, it.original env s m = .ok ([o], ds) ∧ a.named (fun n => (s.var? n).map (·.table)) = some b ∧ b.fits (typesOf s.types) o = true := by
+  have h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, -⟩ := bind_ok.1 h
+  obtain ⟨z, -, h4⟩ := bind_ok.1 h1
+  obtain ⟨⟨os, ds⟩, h5, h6⟩ := bind_ok.1 h4
+  dsimp only at h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  rename_i h7
+  have h7 : it.aimed s os = true := by simpa using h7
+  split at h6
+  · cases h6
+  simp only [Script.Item.aimed, ha, Option.all_some] at h7
+  cases h8 : a.named (fun n => (s.var? n).map (·.table)) with
+  | none => rw [h8] at h7; cases h7
+  | some b =>
+    rw [h8] at h7
+    simp only [Option.any_some] at h7
+    split at h7
+    · exact ⟨_, ds, b, h5, rfl, h7⟩
+    · cases h7
 
 /-- 題名: スクリプトの読めた文 1 つから来る並びは、次の文の一部である計算では終わらない
 
@@ -2510,6 +2651,10 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
     split at h6
     · cases h6
     · rename_i h7
+      split at h6
+      · cases h6
+      split at h6
+      · cases h6
       cases h6
       simpa using h7
 

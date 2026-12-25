@@ -125,7 +125,7 @@ theorem sales_goal {as : List AssumptionDef} (d : ReqDef)
   refine Closure.Steps.table customers fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun _ _ _ => ?_⟩
   refine Closure.Steps.table sales fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun he t ht => ⟨t, rfl, ?_⟩⟩
   obtain ⟨kept, h1, h2, h3⟩ := sales_shape ((ite_eq_right (by decide)).trans ho) hr he
-  have m : Goals.model.moment E = ⟨E.day d.target⟩ := by rw [same]
+  have m : Goals.model.moment E = ⟨E.day d.target, E.day⟩ := by rw [same]
   exact h db orders t kept (m ▸ ha.1) ha.2.1.2 ho hr h1 h2 (h3 ▸ ht)
 
 end ProofAux

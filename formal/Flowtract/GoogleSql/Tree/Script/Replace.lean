@@ -238,4 +238,79 @@ theorem altered_split {s : Scope} {place : Option String} {name : String} {quiet
   · cases hu
   · exact List.findSome?_eq_none_iff.1 ‹_› a ha
 
+/-! ## The statement as it was read -/
+
+theorem Scope.unzoned_table (s : Scope) (n : String) {t : ScopeTable} (h : s.table? n = some t) : ∃ t', s.unzoned.table? n = some t' ∧ t'.split = t.split := by
+  unfold Scope.unzoned
+  split
+  · exact ⟨t, h, rfl⟩
+  · refine ⟨{ t with defaults := t.defaults.map Default.unzoned }, ?_, rfl⟩
+    unfold Scope.table? at h ⊢
+    dsimp only
+    rw [List.find?_map, show ((fun x : ScopeTable => x.name == n) ∘ fun t : ScopeTable => { t with defaults := t.defaults.map Default.unzoned }) = (·.name == n) from rfl, h]
+    rfl
+
+/-- What a statement does is what its reading makes of it (`RawStmt.commands`), and the tables that are seen after it are the ones this leaves. -/
+theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
+    (hk : it.kind = .statement ddl) {st : RawStmt} {joined : List (Col × String)} (hr : it.raw env s m = .ok (st, joined)) :
+    ∃ x, st.commands s it.place joined = .ok x ∧ ∀ n t, x.2.table? n = some t → ∃ t', r.2.table? n = some t' ∧ t'.split = t.split := by
+  obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ ∀ n, r.2.table? n = x.2.unzoned.table? n := by
+    unfold Script.Item.read at h
+    replace h := (withReasons_ok.1 h).2
+    split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+    split at h2
+    · cases h2
+    cases h2
+    obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
+    obtain ⟨os, -, h6⟩ := bind_ok.1 h4
+    dsimp only at h6
+    refine ⟨z, h3, fun n => ?_⟩
+    repeat (split at h6; · cases h6)
+    cases h6; rfl
+  unfold Script.Item.steps at h1
+  simp only [hk, hr] at h1
+  obtain ⟨⟨st', joined'⟩, e1, h1⟩ := bind_ok.1 h1
+  cases e1
+  obtain ⟨y, e2, h1⟩ := bind_ok.1 h1
+  refine ⟨y, e2, fun n t ht => ?_⟩
+  have e : x.2 = y.2 := by
+    split at h1
+    · obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
+    · cases h1; rfl
+  rw [he n, e]
+  exact y.2.unzoned_table n ht
+
+/-- 意味: 読んだ文が、分割とクラスタ化を変えないこと。`s` は文の前に、`s'` は文の後に見えるもの、`st` は書かれたとおりに読んだ文。
+
+* 在るテーブルを置き換える CREATE OR REPLACE TABLE なら、前のテーブルの分割とクラスタ化が分かっていて、後のテーブルのものと同じで、文に書かれたものとも同じである
+* 列を変える ALTER TABLE なら、どの操作も、前のテーブルの分割かクラスタ化に使われていると分かる列に触れていない -/
+def KeepsSplit (s s' : Scope) (st : RawStmt) : Prop :=
+  (∀ c, st = .create c → c.mode = "CREATE_OR_REPLACE" → ∀ t, s.table? c.name = some t → ∃ t' new, s'.table? c.name = some t' ∧ t.split = some new ∧ t'.split = some new ∧
+      (c.copies = false → new = splitOf c) ∧ ((splitOf c).1 ≠ [] → new.1 = (splitOf c).1) ∧ ((splitOf c).2 ≠ [] → new.2 = (splitOf c).2)) ∧
+    ∀ path actions quiet, st = .alter false (path, actions, quiet) → ∀ t, s.table? (pathName path) = some t → ∀ a ∈ actions, t.holds a = none
+
+theorem item_split {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
+    (hk : it.kind = .statement ddl) {st : RawStmt} {joined : List (Col × String)} (hr : it.raw env s m = .ok (st, joined)) : KeepsSplit s r.2 st := by
+  obtain ⟨x, hx, ht⟩ := item_commands h hk hr
+  refine ⟨fun c e hm t h1 => ?_, fun path actions quiet e t h1 a ha => ?_⟩
+  · subst e
+    obtain ⟨y, hy, rfl⟩ := map_ok.1 hx
+    obtain ⟨t', new, a1, a2, a3, a4⟩ := replaced_split hy hm h1
+    obtain ⟨u, b1, b2⟩ := ht _ t' a1
+    exact ⟨u, new, b1, a2, b2.trans a3, a4⟩
+  · subst e
+    simp only [RawStmt.commands, Bool.false_eq_true, ↓reduceIte] at hx
+    split at hx
+    · rename_i ho
+      have := List.all_eq_true.1 ho a ha
+      cases a <;> first | rfl | (cases this)
+    · obtain ⟨y, hy, -⟩ := map_ok.1 hx
+      exact altered_split hy h1 ha
+
 end Flowtract.GoogleSql.Tree
