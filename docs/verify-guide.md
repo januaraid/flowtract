@@ -553,7 +553,8 @@ BigQuery で試した少数の文では、0 による除算は、QUALIFY が除�
 
 1. データに書いていない部分の世界（`plainWorld`）と、エンジンの選択（`fun _ => {}`: 既定のまま）
 2. `rfl`、`by decide`（データの形: 宣言された入力テーブルをちょうど挙げ、どの行も宣言の型の値か `none` を持つ、など）
-3. 外部の処理の答えが契約に合うこと（呼ばなければ `conforms_nil rfl`。呼ぶなら `Counterexample.world_conforms`）
+3. 外部の処理の答えが契約に合うこと（呼ばなければ `conforms_nil rfl`。呼ぶなら `Counterexample.world_conforms`。同じ引数に同じ結果を約束する契約（`same`）では、
+   並べた答えそのものを返す、契約に従う世界を `plainWorld` の代わりに選び、`Counterexample.world_conforms_of_base` を使う）
 4. 明示された前提が入力で成り立つこと（無ければ `nofun`）
 5. `by same_run`（実行が、データの述べるとおりの結果を示すこと）
 6. `postRefutes_of` だけ: 結果のテーブルが文を満たさないこと
