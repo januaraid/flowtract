@@ -49,11 +49,6 @@ reading_noun fnSafeConvertBytesToString : "バイト列の文字列への変換�
 reading_noun fnFromBase64 : "Base64からの変換（FROM_BASE64）" := TextFact.fromBase64
 reading_noun fnFromBase32 : "Base32からの変換（FROM_BASE32）" := TextFact.fromBase32
 reading_noun fnFormat : "書式による文字列（FORMAT）" := TextFact.format
-reading_noun fnMd5 : "ハッシュ値（MD5）" := TextFact.md5
-reading_noun fnSha1 : "ハッシュ値（SHA1）" := TextFact.sha1
-reading_noun fnSha256 : "ハッシュ値（SHA256）" := TextFact.sha256
-reading_noun fnSha512 : "ハッシュ値（SHA512）" := TextFact.sha512
-reading_noun fnFarmFingerprint : "整数のハッシュ値（FARM_FINGERPRINT）" := TextFact.farmFingerprint
 reading_noun fnLikeAnyArray : "配列のどれかのパターンとの一致（LIKE ANY UNNEST）" := TextFact.likeAnyArray
 reading_noun fnLikeAllArray : "配列のすべてのパターンとの一致（LIKE ALL UNNEST）" := TextFact.likeAllArray
 reading_noun fnNotLikeAnyArray : "配列のどれかのパターンとの不一致（NOT LIKE ANY UNNEST）" := TextFact.notLikeAnyArray

@@ -2,7 +2,7 @@ import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
 import Flowtract.GoogleSql.Core.Paths
-import Flowtract.GoogleSql.Tree.Stages
+import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Translate.Document
 
@@ -259,6 +259,7 @@ def droppedReason (c : Schema.Column) : String :=
 * `index` — プロジェクトが名前を挙げた定数（`List Core.Contract`）の中での位置（先頭が 0）。
 * `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
 * `placement` — 行ごとの表関数の新しい列が、入力の列の前に来るか後に来るか。契約に書かれていなければ「なし」。
+* `options` — 表関数の定数の引数の名前。`consts` と同じ順。
 * `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。 -/
 structure ContractDecl where
   index : Nat
@@ -267,6 +268,7 @@ structure ContractDecl where
   inputs : List String := []
   placement : Option Core.Placement := none
   consts : List SqlType
+  options : List String := []
   rows : RowCount
   same : Option Same
   digest : String
@@ -274,13 +276,13 @@ structure ContractDecl where
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.rows = d.rows ∧ c.same = d.same
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, rows := d.rows, same := d.same }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same }
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -556,7 +558,8 @@ instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_insta
 
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
-操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。 -/
+操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まない。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
   target : d.target ∈ d.nodes.map (·.name)
@@ -564,11 +567,12 @@ structure Checked (d : Delivered) : Prop where
   distinct : (d.contracts.map (·.callee)).Nodup
   states : d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = d.stages.states.map fun x => (x.1, x.2.cols)
   ordered : d.Ordered
+  apart : d.trees.apart = true
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 

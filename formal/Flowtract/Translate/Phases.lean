@@ -51,7 +51,7 @@ structure StepInput where
   responses : List Response
   /-- 意味: スキーマの宣言を持つ定数の名前。 -/
   schemasConstant : String := ""
-  /-- 意味: 契約を持つ定数の名前、その文書（`flowtract-contracts/1`）、文書の SHA-256。契約の無いプロジェクトでは「なし」。 -/
+  /-- 意味: 契約を持つ定数の名前、その文書（`flowtract-contracts/2`）、文書の SHA-256。契約の無いプロジェクトでは「なし」。 -/
   contracts : Option (String × Json × String) := none
 
 /-- What the shell prints at the end of a run.

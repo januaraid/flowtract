@@ -688,14 +688,16 @@ theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs :
       · exact refuses_ok _
       · split
         · exact refuses_failed _
-        · refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind ?_ fun _ => refuses_bind (refuses_mapM (fun _ => refuses_read _ _ _) _) fun _ =>
-            refuses_bind (refuses_checkScopes _ _ _ _) fun _ => ?_
-          · unfold refreshScripts
-            split
-            · exact refuses_map (refuses_jobsOf _ _ _)
-            · exact refuses_ok _
-          · repeat first
-              | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ _ | split
+        · split
+          · exact fun e h => refuses_failed (α := Looked) _ e h
+          · refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind ?_ fun _ => refuses_bind (refuses_mapM (fun _ => refuses_read _ _ _) _) fun _ =>
+              refuses_bind (refuses_checkScopes _ _ _ _) fun _ => ?_
+            · unfold refreshScripts
+              split
+              · exact refuses_map (refuses_jobsOf _ _ _)
+              · exact refuses_ok _
+            · repeat first
+                | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ _ | split
     · split
       · exact refuses_operationStep _ _ _ _ _ _ _ _ _
       · split

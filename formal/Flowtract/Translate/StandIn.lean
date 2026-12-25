@@ -43,7 +43,7 @@ open Flowtract.GoogleSql.Core (SqlType Form Callee)
 def isExternal (cs : List ContractDecl) (n : String) : Bool := cs.any fun c => c.callee.fn = n || c.callee.model = some n
 
 /-- 意味: テーブル `n` を作るプログラムの、契約の相手としての名前。例: `node:shop.mart.py_order_counts`。 -/
-def nodeCallee (n : String) : Callee := ⟨"node:" ++ n, none⟩
+def nodeCallee (n : String) : Callee := { fn := "node:" ++ n }
 
 /-! ## The columns of the input -/
 

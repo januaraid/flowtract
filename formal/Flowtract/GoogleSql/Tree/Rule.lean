@@ -43,6 +43,8 @@ inductive ReadRefusal where
   | constant (text : String)
   /-- A call whose name, or whose model, is not written as declared (`Tree.Named`). -/
   | spelled (name : String) (models : List String)
+  /-- A statement whose result can depend on the order of the output columns of a call, which its contract leaves open (`Tree.ByName`). -/
+  | ordered (name : String)
   /-- A call of a function that has a meaning, in a form that has none. -/
   | call (name form : String)
   /-- An operation on types for which no meaning is defined. -/
@@ -86,6 +88,9 @@ def ReadRefusal.describe : ReadRefusal → String
       " a plain constant to BOOL, INT64, FLOAT64, STRING or DATE; an array of these; or STRUCT(…) of these"
   | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
       " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted)"
+  | .ordered n => "the contract of " ++ n ++ " does not say where the new columns stand among those of its input (placement), and the result of the statement can depend on it:" ++
+      " name the columns that are read from the result of the call (no SELECT *, no x.*, no query without SELECT, no pipe operator there, and no use of a whole row as one value)," ++
+      " or state the place in the contract, if it was confirmed"
   | .call n form => "the function " ++ functionWord n ++ " (" ++ n ++ ") " ++ form
   | .types op => "no meaning is defined for " ++ op
   | .arguments n d => "the call of " ++ n ++ " differs from its contract: " ++ d

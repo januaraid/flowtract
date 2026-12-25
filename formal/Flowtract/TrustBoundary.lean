@@ -30,8 +30,8 @@ The statements a framework sends for a node are written from the artifact as the
 the table, and the one that updates it. They are analysed and converted like the query. What each statement does to
 the tables has a meaning of its own (`GoogleSql.Tree.Script.Ev`, `GoogleSql.Tree.Command.Ev`). A script is rewritten into nodes
 of resolved queries that permit exactly the same rows of the table of the node and can fail exactly when the script can
-(`GoogleSql.Tree.script_nodes`, and `script_tables` for the tables of a Dataform operation; it does not state which error occurs or what a stopped script leaves, and it assumes the meaning of the functions
-the rewriting adds and that the rows before the script are stored values of the column types), and the conversion of these into the formal
+(`GoogleSql.Tree.script_nodes`, and `script_tables` for the tables of a Dataform operation; for all nodes of a delivered translation together
+`Translate.step_statements`; none states which error occurs or what a stopped script leaves), and the conversion of these into the formal
 model keeps what is established (`Translate.step_preserved`); the model may permit more. The SQL a framework
 actually sent is used only during the development of Flowtract, for comparison; obtaining or submitting it is never a
 condition of using the product, and there is no verification mode that takes it as an input. **None of this shows that
@@ -577,6 +577,8 @@ formal model. What it rests on and does not establish:
   signatures, the folding of literals — is assumed; a finite number of comparisons was
   made, which is not a proof. The module is identified by the SHA-256 of its bytes
   (`GoogleSql.Analyzer.pinned`); a different module ends every run with a failure (5).
+  Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
+  types of their pages (`Translate.ownFunctions`).
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
   applied, `Translate.step` compares the report). That the runtime executes the module
@@ -667,6 +669,10 @@ formal model. What it rests on and does not establish:
   statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant or
   a call is its place in the text; and that a function name and signature the analyzer states denote the function of the
   core the table of the conversion gives them.
+* **The order of the output columns of a call.** A contract may leave it open. The analyzer is then told one order, and a statement
+  is accepted only if it reads the result of the call by the names of its columns (`GoogleSql.Tree.order_ok`). **Trusted**: that a
+  statement which passes this check (`GoogleSql.Tree.byName` on its words, `GoogleSql.Tree.wholeRow` on the answer) has the same result
+  for every order of the columns of that result.
 * **The meaning of the resolved statement.** `GoogleSql.Tree.Pipeline.preserved` relates the meaning of the trees
   (`GoogleSql.Tree.Pipeline.Ev`) with the delivered model. That this meaning is the one GoogleSQL and BigQuery give to a
   resolved tree is the judgement of the people who write and review the specification, aided by finite comparisons with the

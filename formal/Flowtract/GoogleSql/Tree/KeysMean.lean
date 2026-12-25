@@ -25,14 +25,14 @@ variable {D : Decls} {w : World} {node : String}
 * `b` — 2 つ目の値
 * `r` — 1 つ目の値に対して許される結果
 * `s` — 2 つ目の値に対して許される結果 -/
-theorem key_same_group (h : D.extern? groupKeyName 0 = none) {a b : Value} {r s : Res}
+theorem key_same_group (h : D.extern? groupKeyName (addedFn groupKeyName).sig = none) {a b : Value} {r s : Res}
     (hr : (meaning D w node).scalar (addedFn groupKeyName) [] (.simple "STRING") [a] r)
     (hs : (meaning D w node).scalar (addedFn groupKeyName) [] (.simple "STRING") [b] s) :
     r = s ↔ Datum.sameGroupOpt a b = true := by
   have key : ∀ {v : Value} {r : Res}, (meaning D w node).scalar (addedFn groupKeyName) [] (.simple "STRING") [v] r → r = .ok v.groupText := by
     intro v r h1
     have hc : scalarCallee D (addedFn groupKeyName) = none := by
-      unfold scalarCallee; rw [show D.extern? (addedFn groupKeyName).name (addedFn groupKeyName).sig.context = none from h]; rfl
+      unfold scalarCallee; rw [show D.extern? (addedFn groupKeyName).name (addedFn groupKeyName).sig = none from h]; rfl
     have hf : freshOf groupKeyName = none := by decide +kernel
     have ho : calledOp groupKeyName [] false (Ty.simple "STRING").sql? 1 = some (.fn (.lib (.other .groupKey))) := by decide +kernel
     simp only [meaning, hc, show freshOf (addedFn groupKeyName).name = none from hf] at h1
@@ -54,7 +54,7 @@ theorem sameGroup_none {a b : Value} (h : Datum.sameGroupOpt a b = true) : a.isS
 * `t` — 列の型
 * `us` — 組の行の、キーの値の並び
 * `r` — 結果 -/
-theorem shown_of_group (h : D.extern? "GoogleSQL:any_value" 0 = none) {t : Ty} (ht : t.sql?.isSome = true) {us : List Value} (hn : us ≠ [])
+theorem shown_of_group (h : D.extern? "GoogleSQL:any_value" (addedFn "GoogleSQL:any_value").sig = none) {t : Ty} (ht : t.sql?.isSome = true) {us : List Value} (hn : us ≠ [])
     (hs : ∀ a ∈ us, ∀ b ∈ us, Datum.sameGroupOpt a b = true) (r : Res) :
     (∃ used, ReadRows (addedFn "GoogleSQL:any_value") 1 false "" none [] none (us.map fun v => [v]) used ∧
       (meaning D w node).agg (addedFn "GoogleSQL:any_value") t used r) ↔ ∃ v ∈ us, r = .ok v := by
@@ -62,7 +62,7 @@ theorem shown_of_group (h : D.extern? "GoogleSQL:any_value" 0 = none) {t : Ty} (
   have ha : ∀ used : List (List Value), (meaning D w node).agg (addedFn "GoogleSQL:any_value") t used r ↔
       r = .ok ((Core.nonNull (Core.firstCol used)).headD none) := fun used => by
     have e : aggOf "GoogleSQL:any_value" ty = some .anyValue := rfl
-    simp only [meaning, show D.extern? "GoogleSQL:any_value" (addedFn "GoogleSQL:any_value").sig.context = none from h, ht,
+    simp only [meaning, show D.extern? "GoogleSQL:any_value" (addedFn "GoogleSQL:any_value").sig = none from h, ht,
       Option.bind_some, show (addedFn "GoogleSQL:any_value").name = "GoogleSQL:any_value" from rfl, e, Option.some.injEq, exists_eq_left',
       Core.AggFn.run, Core.Shuffle.still_run, Core.EDen.Out, Core.EDen.pure, List.not_mem_nil, false_and, exists_false, false_or, true_and]
     exact ⟨fun ⟨_, _, _, h⟩ => h, fun h => ⟨⟨node, []⟩, default, rfl, h⟩⟩

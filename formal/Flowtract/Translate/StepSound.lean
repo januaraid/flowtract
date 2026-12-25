@@ -198,7 +198,7 @@ inductive Origin (snap : Bool) (desk : String → Desk) (tables : List Schema.Ta
   | script {texts ns} : queryOnly n = false → n.kind ≠ .view → n.incremental = none → jobsOf n [] .create = .ok texts →
       (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk ns → Origin snap desk tables moved n sql (.script ns [(n.name, n.name)])
   | update {inc creation c s own columns texts u refresh} : n.incremental = some inc → jobsOf n [] .create = .ok creation →
-      (createScript n (startNames moved (tables.map (·.table))) creation).Ends desk c s → s.table? n.name = some own → jobsOf n columns .incremental = .ok texts →
+      (createScript n (startNames moved (tables.map (·.table))) creation).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true → jobsOf n columns .incremental = .ok texts →
       (updateScript n (startNames moved (tables.map (·.table))) own texts).Gives desk u → columns = own.cols.map (·.1) →
       (∀ r, refresh = some r → inc.fullRefresh = .allowed ∧ ∃ ts, jobsOf n columns .refresh = .ok ts ∧
         (refreshScript n (startNames moved (tables.map (·.table))) own creation ts).Gives desk r) →
@@ -410,6 +410,11 @@ theorem updateStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mov
     split at h
     · cases h
     · rename_i own ho
+      split at h
+      · obtain ⟨_, h, -⟩ := bind_ok h
+        cases h
+      rename_i hm
+      replace hm : madeAs x.node.name own c = true := by simpa using hm
       obtain ⟨texts, h2, h⟩ := bind_ok h
       obtain ⟨refresh, h3, h⟩ := bind_ok h
       obtain ⟨read, h4, h⟩ := bind_ok h
@@ -433,7 +438,7 @@ theorem updateStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mov
             simp only [List.mapM_cons, List.mapM_nil, bind_ok_iff] at h4
             obtain ⟨_, h5, _, h6, h7⟩ := h4
             cases h6; cases h7
-            exact ⟨e1, e2, e3, .update hi hc (Script.read_ends h1) ho h2 (Script.read_gives h5) rfl nofun (fun h => absurd h ha), e5⟩
+            exact ⟨e1, e2, e3, .update hi hc (Script.read_ends h1) ho hm h2 (Script.read_gives h5) rfl nofun (fun h => absurd h ha), e5⟩
         · rename_i u _ ex1 r _ ex2 _
           obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
           rw [e4]
@@ -445,7 +450,7 @@ theorem updateStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mov
             simp only [List.mapM_cons, List.mapM_nil, bind_ok_iff] at h4
             obtain ⟨_, h5, _, ⟨_, h9, _, h10, h6⟩, h7⟩ := h4
             cases h10; cases h6; cases h7
-            refine ⟨e1, e2, e3, .update hi hc (Script.read_ends h1) ho h2 (Script.read_gives h5) rfl ?_ (fun _ => rfl), e5⟩
+            refine ⟨e1, e2, e3, .update hi hc (Script.read_ends h1) ho hm h2 (Script.read_gives h5) rfl ?_ (fun _ => rfl), e5⟩
             rintro _ ⟨⟩
             exact ⟨ha, ts, h8, Script.read_gives h9⟩
           · cases h3
@@ -1177,19 +1182,9 @@ theorem step_operations : ∀ n ∈ d.nodes, ∀ w ∈ (n.source.others n.name).
   let ⟨h1, h2, h3, h4⟩ := (step_checked h).ordered n hn w hw
   ⟨h1, fun m hm hd => waiters_waits _ (h2 m hm hd), h3, h4⟩
 
-/-- 題名: 渡された変換のどのノードの列も、どの場合でも、そのノードのテーブルを作る文の解析木の、名前・型・順序のとおりの出力の列である
-
-1 つの問い合わせのノードでは、その文は、その問い合わせである。自分の名前のテーブルを残さないノード（出力を宣言していない操作）については述べない。
-検証の対象は、そのようなノードではない（`step_target_own`）。
-
-変数:
-* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
-* `i` — シェルが渡したもの全体
-* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
-* `d` — 渡された変換
-* `n` — 変換したノード
-* `p` — 場合。例: テーブルはまだ無い -/
-theorem step_outputs : ∀ n ∈ d.nodes, n.source.own? n.name ≠ none → ∀ p, ∃ y ∈ d.trees.nodes p, y.name = d.trees.final n.name ∧ y.stmt.output.map (·.1) = n.columns.map (·.1) ∧
+/-- Among the statements of a node that leaves a table of its own name there is the one that makes it, with the columns of the node. -/
+theorem step_made : ∀ n ∈ d.nodes, n.source.own? n.name ≠ none → ∀ p : String → GoogleSql.Core.Branch, ∃ y ∈ n.source.nodes n.name (p n.name), y.name = d.trees.final n.name ∧
+    d.trees.final n.name = (if n.source.isUpdate then GoogleSql.Core.after n.name else n.name) ∧ y.stmt.output.map (·.1) = n.columns.map (·.1) ∧
     y.stmt.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (n.columns.map (·.2)) := by
   obtain ⟨f, ds, me, -, -, -, -, -, -, -, -, ⟨L, hconv, hL⟩, hns⟩ := run_facts (step_done h)
   intro n hn hne p
@@ -1213,7 +1208,25 @@ theorem step_outputs : ∀ n ∈ d.nodes, n.source.own? n.name ≠ none → ∀ 
     obtain ⟨y, hy, h1, h2, h3⟩ := GoogleSql.Tree.stagesConv_output p hsc k _ c hx hc _ ho
     have hm := List.mem_of_getElem? hx
     have hf := GoogleSql.Tree.final_of_mem hnd hsc hm ho fun hu => by have hu : n.source.isUpdate = false := hu; simp [hu]
-    exact ⟨y, List.mem_flatMap.2 ⟨_, hm, hy⟩, h1.trans hf.symm, by rw [h2, this.2.1], by rw [h3, this.2.1]; rfl⟩
+    exact ⟨y, hy, h1.trans hf.symm, hf, by rw [h2, this.2.1], by rw [h3, this.2.1]; rfl⟩
+
+/-- 題名: 渡された変換のどのノードの列も、どの場合でも、そのノードのテーブルを作る文の解析木の、名前・型・順序のとおりの出力の列である
+
+1 つの問い合わせのノードでは、その文は、その問い合わせである。自分の名前のテーブルを残さないノード（出力を宣言していない操作）については述べない。
+検証の対象は、そのようなノードではない（`step_target_own`）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `n` — 変換したノード
+* `p` — 場合。例: テーブルはまだ無い -/
+theorem step_outputs : ∀ n ∈ d.nodes, n.source.own? n.name ≠ none → ∀ p, ∃ y ∈ d.trees.nodes p, y.name = d.trees.final n.name ∧ y.stmt.output.map (·.1) = n.columns.map (·.1) ∧
+    y.stmt.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (n.columns.map (·.2)) := by
+  intro n hn hne p
+  obtain ⟨y, hy, h1, -, h2⟩ := step_made h n hn hne p
+  exact ⟨y, List.mem_flatMap.2 ⟨(n.name, n.source), List.mem_map_of_mem hn, hy⟩, h1, h2⟩
 
 /-- 題名: 1 つの問い合わせのノードの列は、名前・型・順序のとおり、その問い合わせの解析木の出力の列である
 
@@ -1474,7 +1487,7 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
   refine ⟨raw, a1, a2, fun c u refresh hs => ?_⟩
   rw [hs] at a5
   cases a5 with
-  | update _ hj hc ho ht hu hcols hr _ =>
+  | update _ hj hc ho _ ht hu hcols hr _ =>
     subst hcols
     obtain ⟨s2, hu⟩ := hu
     have hl := hu.limits rfl

@@ -39,6 +39,8 @@ reading_noun fnTypedDate : "文字列や日付から作る日付（DATE）" := T
 reading_noun fnTypedJsonSet : "場所の値を置き換えた JSON（JSON_SET）" := TypedKind.jsonSet
 reading_noun fnTypedJsonArrayAppend : "配列の終わりに値を足した JSON（JSON_ARRAY_APPEND）" := TypedKind.jsonArrayAppend
 reading_noun fnTypedJsonArrayInsert : "配列の途中に値を入れた JSON（JSON_ARRAY_INSERT）" := TypedKind.jsonArrayInsert
+reading_noun fnTypedContains : "値の中に文字列が現れるかどうか（CONTAINS_SUBSTR）" := TypedKind.contains
+reading_phrase fnTypedGroups (t : SqlType) : "正規表現の括弧ごとの一致を並べた{t}（REGEXP_EXTRACT_GROUPS）" := TypedKind.groups t
 reading_phrase fnTypedCastNested (t : SqlType) : "一部の値だけを定めた変換を欄に含む{t}への変換" := TypedKind.castNested t
 
 end Flowtract.Words
