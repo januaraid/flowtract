@@ -691,13 +691,16 @@ def filterProblems (t : Json) : List (String × String) :=
 /-- 意味: 一つのジョブに付けられる名札の数の上限（BigQuery）。 -/
 def jobLabelLimit : Nat := 64
 
-/-- 意味: アクションのジョブに付く名札が上限を超えること。ツールは、`jobLabels` が空なら `bigqueryLabels` を付け、上限を超えるアクションが
-あれば実行を始めない。 -/
+/-- 意味: アクションのジョブに付く名札が上限を超えることと、`bigqueryLabels` のうち、キーか値が BigQuery の許さないもの（`labelText`）。ツールは、`jobLabels` が
+空なら `bigqueryLabels` をどのジョブにも付け、テーブルには API でいつも付ける。どちらかが失敗すれば、アクションは失敗になる。上限を超えるアクションが
+あれば実行を始めない。`jobLabels` の文字は、ツールがコンパイルのときに調べる。 -/
 def labelProblems (a : Json) : List (String × String) :=
   let labels (key : String) := (((a.get? "actionDescriptor").bind (·.get? key)).getD (.obj [])).fields
   let sent := if (labels "jobLabels").isEmpty then labels "bigqueryLabels" else labels "jobLabels"
-  if sent.length ≤ jobLabelLimit then []
-  else [("more labels on a job than the 64 BigQuery allows (actionDescriptor)", toString sent.length)]
+  (if sent.length ≤ jobLabelLimit then []
+  else [("more labels on a job than the 64 BigQuery allows (actionDescriptor)", toString sent.length)]) ++
+  ((labels "bigqueryLabels").filter fun kv => !(labelText true kv.1 && kv.2.str?.any (labelText false))).map fun kv =>
+    ("a label (bigquery.labels) that BigQuery does not allow, so that the action fails: " ++ labelRule ++ ": " ++ kv.1, kv.2.render)
 
 /-- 意味: 意味の分かっている `onSchemaChange` の値。 -/
 def schemaPolicies : List String := ["IGNORE", "FAIL", "EXTEND", "SYNCHRONIZE"]
