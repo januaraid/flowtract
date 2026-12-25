@@ -515,13 +515,14 @@ def outputTree (o : GoogleSql.Core.Output) : Tree := .node [.str o.table, .str o
 theorem outputTree_inj (a b : GoogleSql.Core.Output) : outputTree a = outputTree b ↔ a = b := by
   cases a; cases b; simp [outputTree, Tree.ofList_inj sqlTypeTree_inj]
 
-/-- 意味: パイプラインのノードの木。1 つの問い合わせのテーブルは 0、論理ビューは 1、複数の文は 2、実行の前の状態に応じて処理が変わるノードは 3 に、
-問い合わせと列の型を続ける。複数の文には、文の並びと、後に読めるテーブルを続ける。 -/
+/-- 意味: パイプラインのノードの木。1 つの問い合わせのテーブルは 0、論理ビューは 1、複数の文は 2、実行の前の状態に応じて処理が変わるノードは 3、
+マテリアライズドビューは 4 に、問い合わせと列の型を続ける。複数の文には、文の並びと、後に読めるテーブルを続ける。 -/
 def stageTree : Stage → Tree
   | .table q cols => .node [.nat 0, relTree q, Tree.ofList sqlTypeTree cols]
   | .view q cols => .node [.nat 1, relTree q, Tree.ofList sqlTypeTree cols]
   | .script s outs => .node [.nat 2, segmentTree s, Tree.ofList outputTree outs]
   | .update u => .node [.nat 3, Tree.ofList sqlTypeTree u.cols, segmentTree u.create, segmentTree u.update, Tree.ofOption segmentTree u.refresh]
+  | .cached q cols => .node [.nat 4, relTree q, Tree.ofList sqlTypeTree cols]
 
 theorem stageTree_inj (a b : Stage) : stageTree a = stageTree b ↔ a = b := by
   cases a <;> cases b <;>

@@ -481,8 +481,8 @@ theorem rewrites_step {target : String} {c : Command} (hc : c.rewrites target) {
     · rintro ⟨rows, h, rfl⟩
       exact .run (rs := [rows]) (.inl rfl) h
 
-theorem steps_names {may : List String} {target final : String} : ∀ {cs : List Command} {i : Nat} {s s' : Names} {ns : List Node} {ms : List String},
-    Script.steps may target final i s cs = .ok (ns, ms, s') → ms.length = cs.length
+theorem steps_names {may : List String} {others : List (String × String)} {target final : String} : ∀ {cs : List Command} {i : Nat} {s s' : Names} {ns : List Node} {ms : List String},
+    Script.steps may others target final i s cs = .ok (ns, ms, s') → ms.length = cs.length
   | [], _, _, _, _, _, h => by cases h; rfl
   | c :: cs, i, s, s', ns, ms, h => by
     simp only [Script.steps, bind, Except.bind] at h

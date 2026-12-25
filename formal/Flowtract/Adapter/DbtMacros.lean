@@ -243,8 +243,16 @@ theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
   have hd : modelDeps ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = modelDeps ctx inc fr e := by
     unfold modelDeps namedSources
     rw [addMacro_incrementalCode, addMacro_incrementalCode]
+  have hp : keptProblems ctx (inc.map (addMacro kv)) e = keptProblems ctx inc e := by
+    unfold keptProblems replacedAlways
+    simp only [addMacro_otherEntry]
   unfold modelNode sourceProblems
-  rw [hd, hk, hi, hf, hr, addMacro_otherEntry, addMacro_otherEntry]
+  rw [hp, hd, hk, hi, hf, hr, addMacro_otherEntry, addMacro_otherEntry]
+
+theorem addMacro_programAt (kv : String × Json) (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) :
+    programAt ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e n = programAt ctx inc fr e n := by
+  unfold programAt programReasons
+  rw [addMacro_otherEntry, addMacro_otherEntry]
 
 theorem addMacro_snapshotNode (kv : String × Json) (ctx : Context) (inc fr : Option Json) (e : Json) :
     snapshotNode ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = snapshotNode ctx inc fr e := by
@@ -281,7 +289,7 @@ theorem addMacro_nodes (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) 
     (inc fr : Option Json) :
     nodes (addMacro kv m) (inc.map (addMacro kv)) (fr.map (addMacro kv)) = nodes m inc fr := by
   unfold nodes
-  simp only [addMacro_contextOf kv hkv m hm, addMacro_entryNode, addMacro_entries kv m "nodes" (by decide)]
+  simp only [addMacro_contextOf kv hkv m hm, addMacro_entryNode, addMacro_programAt, addMacro_entries kv m "nodes" (by decide)]
   rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m) sec kv.2]
 
 theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))
@@ -447,7 +455,10 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
   have hmc : (c.addMacro kv).manifest = some (addMacro kv m) := by simp [Compiled.addMacro, hm]
   have hsrc : sources (addMacro kv m) = sources m := by
     unfold sources
-    rw [addMacro_nodeNames, hs]
+    rw [addMacro_nodeNames, hs, hn]
+  have hseeds : seedTables (addMacro kv m) = seedTables m := by
+    unfold seedTables
+    rw [hn]
   have hver : version (addMacro kv m) = version m := by
     unfold version
     rw [addMacro_metadata]
@@ -472,7 +483,7 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
   have addMacro_nodes := addMacro_nodes kv hkv m (hc m hm)
   rw [hmal, hbind, hbind, hmc, hm]
   simp only [Option.getD_some]
-  rw [addMacro_nodes, hsrc, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
+  rw [addMacro_nodes, hsrc, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
     addMacro_aux kv m fun _ es => es.map fun kv => ({ name := idOf kv.2, id := kv.1, columns := none } : NodeInfo)]
 
 /-- 題名: 組み込み以外のパッケージのマクロを足しても、成果物の読み取りの判定は、どの呼び出しでも変わらない

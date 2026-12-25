@@ -167,7 +167,7 @@ theorem fate_idle {a : Row} (h : ∀ x ∈ M.acts src a, x.1 = 0) (hw : M.writes
 
 /-- The rows of a table with updates: what is not matched stays, what is matched becomes the source row. -/
 private theorem updates_perm
-    (hb : ∀ a ∈ old, ∀ b ∈ src, M.both a b = (1, sel b)) (ht : ∀ a ∈ old, (M.target a).1 = 0)
+    (hb : ∀ a ∈ old, ∀ b ∈ src, M.on a b = true → M.both a b = (1, sel b)) (ht : ∀ a ∈ old, (M.target a).1 = 0)
     (w0 : M.writes 0 = false) (w1 : M.writes 1 = true)
     (one : ∀ a ∈ old, (src.filter (M.on a)).length ≤ 1)
     (once : old.Pairwise fun a a' => ∀ b ∈ src, ¬ (M.on a b = true ∧ M.on a' b = true)) :
@@ -186,7 +186,7 @@ private theorem updates_perm
       have hm : b ∈ src.filter (M.on a) := by rw [e]; exact List.mem_singleton.2 rfl
       obtain ⟨h1, h2⟩ := List.mem_filter.1 hm
       have : src.any (M.on a) = true := List.any_eq_true.2 ⟨b, h1, h2⟩
-      rw [fate_one e (by rw [hb a ha b h1]; exact Int.one_ne_zero) (by rw [hb a ha b h1]; exact w1), hb a ha b h1, this]; rfl
+      rw [fate_one e (by rw [hb a ha b h1 h2]; exact Int.one_ne_zero) (by rw [hb a ha b h1 h2]; exact w1), hb a ha b h1 h2, this]; rfl
     | _ :: _ :: _, h => exact absurd h (by simp)
   have e : old.flatMap (M.fate src) =
       old.flatMap fun a => (if !src.any (M.on a) then [a] else []) ++ (src.filter (M.on a)).map sel := by
@@ -200,7 +200,7 @@ private theorem updates_perm
 
 /-- 題名: 更新と追加の MERGE の後のテーブルは、対応の無い行と、ソースのすべての行からなる -/
 theorem upsert_rows
-    (hb : ∀ a ∈ old, ∀ b ∈ src, M.both a b = (1, sel b)) (ht : ∀ a ∈ old, (M.target a).1 = 0)
+    (hb : ∀ a ∈ old, ∀ b ∈ src, M.on a b = true → M.both a b = (1, sel b)) (ht : ∀ a ∈ old, (M.target a).1 = 0)
     (hs : ∀ b ∈ src, M.source b = (2, sel b)) (w0 : M.writes 0 = false) (w1 : M.writes 1 = true) (w2 : M.writes 2 = true)
     (one : ∀ a ∈ old, (src.filter (M.on a)).length ≤ 1)
     (once : old.Pairwise fun a a' => ∀ b ∈ src, ¬ (M.on a b = true ∧ M.on a' b = true)) :
@@ -230,7 +230,7 @@ theorem insertOnly_rows
 
 /-- 題名: 更新だけの MERGE は、対応のある行だけを書き直し、対応の無いソースの行を使わない -/
 theorem updateOnly_rows
-    (hb : ∀ a ∈ old, ∀ b ∈ src, M.both a b = (1, sel b)) (ht : ∀ a ∈ old, (M.target a).1 = 0)
+    (hb : ∀ a ∈ old, ∀ b ∈ src, M.on a b = true → M.both a b = (1, sel b)) (ht : ∀ a ∈ old, (M.target a).1 = 0)
     (hs : ∀ b ∈ src, (M.source b).1 = 0) (w0 : M.writes 0 = false) (w1 : M.writes 1 = true)
     (one : ∀ a ∈ old, (src.filter (M.on a)).length ≤ 1)
     (once : old.Pairwise fun a a' => ∀ b ∈ src, ¬ (M.on a b = true ∧ M.on a' b = true)) :

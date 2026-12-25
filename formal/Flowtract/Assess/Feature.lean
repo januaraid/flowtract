@@ -46,14 +46,14 @@ inductive NodeSort where
   | materializedView
   /-- A Dataform table compiled at run time. -/
   | compiledAtRunTime
-  | snapshot | seed | ephemeral | pythonModel | operation | test | otherSort
+  | snapshot | ephemeral | pythonModel | operation | test | otherSort
   deriving DecidableEq, Repr
 
 namespace NodeSort
 
 def all : List NodeSort :=
   [.table, .view, .incremental, .incrementalIncomplete, .materializedView, .compiledAtRunTime,
-    .snapshot, .seed, .ephemeral, .pythonModel, .operation, .test, .otherSort]
+    .snapshot, .ephemeral, .pythonModel, .operation, .test, .otherSort]
 
 def name : NodeSort → String
   | .table => "table"
@@ -63,7 +63,6 @@ def name : NodeSort → String
   | .materializedView => "materialized view"
   | .compiledAtRunTime => "table compiled at run time"
   | .snapshot => "snapshot"
-  | .seed => "seed"
   | .ephemeral => "ephemeral model"
   | .pythonModel => "python model"
   | .operation => "operation"
@@ -76,13 +75,12 @@ def of (k : Dependency.NodeKind) : NodeSort :=
   | .table => .table
   | .view => .view
   | .incremental => .incremental
+  | .materializedView => .materializedView
   | .operation => .operation
   | .other s =>
     if Adapter.missingResultKind (.other s) then .incrementalIncomplete
-    else if s = Adapter.Dbt.materializedViewKind then .materializedView
     else if s = Adapter.Dataform.jitKind then .compiledAtRunTime
     else if s = "snapshot" then .snapshot
-    else if s = "seed" then .seed
     else if s = "model/ephemeral/sql" then .ephemeral
     else if s.startsWith "model/" && s.endsWith "/python" then .pythonModel
     else if s = "assertion" ∨ s = "test" ∨ s = "unit_tests" then .test
@@ -199,7 +197,7 @@ def name : Matter → String
   | .unknownType => "column type unknown to the analyzer"
   | .conversion => "refused by the conversion as a whole"
   | .unusableInput => "input found unusable by the conversion"
-  | .missingContract => "model without an external contract"
+  | .missingContract => "model or program without an external contract"
   | .contractMismatch => "call that differs from its external contract"
   | .declaration => "declaration the analyzer cannot be given"
   | .externalTableColumns => "columns of a table given to an external table function"
@@ -229,11 +227,13 @@ def settingNames : List String :=
   (featureKeys "" Adapter.Dataform.topFields ++
     featureKeys "projectConfig." Adapter.Dataform.projectFields ++
     featureKeys "" (Adapter.Dataform.fieldsFor .incremental) ++
-    featureKeys "" (Adapter.Dataform.fieldsFor .table) ++
+    featureKeys "" (Adapter.Dataform.fieldsFor .table) ++ featureKeys "" Adapter.Dataform.jitFields ++
+    featureKeys "" (Adapter.Dataform.fieldsFor .materializedView) ++
     featureKeys "" Adapter.Dbt.topFields ++ featureKeys "metadata." Adapter.Dbt.metadataFields ++
     featureKeys "" Adapter.Dbt.nodeFields ++
     featureKeys "config." (Adapter.Dbt.configFields .incremental) ++
-    featureKeys "config." (Adapter.Dbt.configFields .table)).eraseDups
+    featureKeys "config." (Adapter.Dbt.configFields .table) ++
+    featureKeys "config." (Adapter.Dbt.configFields .materializedView)).eraseDups
 
 /-- 意味: 数える構文の名前の全体。 -/
 def allConstructNames : List String := constructNames ++ extraConstructNames
