@@ -1215,17 +1215,17 @@ age, itself or through a table it reads, stays a script.
 例: クエリの後に `GRANT` だけを送るテーブルは `single`。クエリの後に `INSERT` を送るテーブルは `script`。 -/
 def tableStage (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) : GoogleSql.Tree.Stage :=
   match ns with
-  | [c] => if c.name = n.name ∧ c.isView = false ∧ c.stmt.asRead = false ∧ loses n tables = false then .single false c.stmt else .script [c] [(n.name, n.name)]
+  | [c] => if c.name = n.name ∧ c.isView = false ∧ c.stmt.asRead = false ∧ c.gate = none ∧ loses n tables = false then .single false c.stmt else .script [c] [(n.name, n.name)]
   | _ => .script ns [(n.name, n.name)]
 
 theorem tableStage_cases (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) :
-    tableStage n tables ns = .script ns [(n.name, n.name)] ∨ ∃ s, ns = [⟨n.name, false, s⟩] ∧ tableStage n tables ns = .single false s := by
+    tableStage n tables ns = .script ns [(n.name, n.name)] ∨ ∃ s, ns = [⟨n.name, false, s, none⟩] ∧ tableStage n tables ns = .single false s := by
   unfold tableStage
   split
   · split
     · rename_i c h
-      obtain ⟨name, isView, s⟩ := c
-      obtain ⟨rfl, rfl, -⟩ := h
+      obtain ⟨name, isView, s, g⟩ := c
+      obtain ⟨rfl, rfl, -, rfl, -⟩ := h
       exact .inr ⟨s, rfl, rfl⟩
     · exact .inl rfl
   · exact .inl rfl

@@ -345,7 +345,7 @@ inductive Origin (snap : Bool) (desk : String → Desk) (ages tables : List Sche
   | script {texts ns} : queryOnly n = false → n.kind.computed = false → n.incremental = none → jobsOf n [] .create = .ok texts →
       (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk ns → Origin snap desk ages tables moved n sql (.script ns [(n.name, n.name)])
   | only {texts stmt} : queryOnly n = false → n.kind.computed = false → n.incremental = none → jobsOf n [] .create = .ok texts →
-      (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk [⟨n.name, false, stmt⟩] → Origin snap desk ages tables moved n sql (.single false stmt)
+      (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk [⟨n.name, false, stmt, none⟩] → Origin snap desk ages tables moved n sql (.single false stmt)
   | update {inc creation c s own columns texts u refresh} : n.incremental = some inc → jobsOf n [] .create = .ok creation →
       (createScript n (startNames moved (tables.map (·.table))) creation).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true → jobsOf n columns .incremental = .ok texts →
       (updateScript n (startNames moved (tables.map (·.table))) own texts).Gives desk u → columns = own.cols.map (·.1) →

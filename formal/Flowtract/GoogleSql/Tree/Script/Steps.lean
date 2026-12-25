@@ -867,7 +867,7 @@ theorem mapM_back {α β : Type} {f : β → Option α} {g : α → β} : ∀ {l
     rw [List.map_cons, List.mapM_cons, h a List.mem_cons_self, mapM_back fun b hb => h b (List.mem_cons_of_mem _ hb)]; rfl
 
 /-- 意味: 列が `cs` のテーブル `n` のすべての行を、そのまま渡す文。 -/
-abbrev whole (cs : List Col) (n : String) : Stmt := stmtOf cs (.table ⟨cs, false, []⟩ n "" (List.range cs.length))
+abbrev whole_scan (cs : List Col) (n : String) : Stmt := stmtOf cs (.table ⟨cs, false, []⟩ n "" (List.range cs.length))
 
 /-- **Every row, as it is.** Nothing but the number of the columns matters.
 
@@ -877,7 +877,7 @@ abbrev whole (cs : List Col) (n : String) : Stmt := stmtOf cs (.table ⟨cs, fal
 * `cs` — 列
 * `n` — テーブルの名前
 * `rows` — 結果の行 -/
-theorem whole_ok {m : Meaning} {T : Tables} {cs : List Col} {n : String} {rows} (hk : AllKept cs) (hn : (cs.map (·.id)).Nodup) : Stmt.Ev m T (whole cs n) (.ok rows) ↔
+theorem whole_ok {m : Meaning} {T : Tables} {cs : List Col} {n : String} {rows} (hk : AllKept cs) (hn : (cs.map (·.id)).Nodup) : Stmt.Ev m T (whole_scan cs n) (.ok rows) ↔
     ∃ t vs, T n (.ok t) ∧ t.mapM (fun r => (List.range cs.length).mapM r) = some vs ∧ rows.Perm vs := by
   have hids : Head.ids ⟨cs, false, []⟩ = cs.map (·.id) := hk.ids
   have back : ∀ {t : List Stored} {vs : List (List Value)}, t.mapM (fun r => (List.range cs.length).mapM r) = some vs →
@@ -897,7 +897,7 @@ theorem whole_ok {m : Meaning} {T : Tables} {cs : List Col} {n : String} {rows} 
   · rintro ⟨t, vs, h1, h2, h3⟩
     exact ⟨vs, ⟨_, .table h1 (by rw [table_at hk]; exact h2) (by rw [hids]), back h2⟩, h3⟩
 
-theorem whole_err {m : Meaning} {T : Tables} {cs : List Col} {n : String} {e} : Stmt.Ev m T (whole cs n) (.error e) ↔ T n (.error e) := by
+theorem whole_err {m : Meaning} {T : Tables} {cs : List Col} {n : String} {e} : Stmt.Ev m T (whole_scan cs n) (.error e) ↔ T n (.error e) := by
   rw [stmt_err]
   constructor
   · intro h
@@ -908,7 +908,7 @@ theorem whole_err {m : Meaning} {T : Tables} {cs : List Col} {n : String} {e} : 
 
 /-- Two statements that read all of a table under other names of columns have the same results. -/
 theorem whole_same {m m' : Meaning} {T T' : Tables} {cs cs' : List Col} {n : String} (hk : AllKept cs) (hn : (cs.map (·.id)).Nodup) (hk' : AllKept cs')
-    (hn' : (cs'.map (·.id)).Nodup) (hl : cs'.length = cs.length) (hT : ∀ r, T n r ↔ T' n r) {res} : Stmt.Ev m T (whole cs n) res ↔ Stmt.Ev m' T' (whole cs' n) res := by
+    (hn' : (cs'.map (·.id)).Nodup) (hl : cs'.length = cs.length) (hT : ∀ r, T n r ↔ T' n r) {res} : Stmt.Ev m T (whole_scan cs n) res ↔ Stmt.Ev m' T' (whole_scan cs' n) res := by
   cases res with
   | error e => rw [whole_err, whole_err, hT]
   | ok rows => rw [whole_ok hk hn, whole_ok hk' hn', hl]; simp only [hT]
@@ -919,7 +919,7 @@ def Stmt.Over (s : Stmt) (t : Target) : Prop := s.asRead = false ∧ s.output.ma
 theorem Stmt.Over.keeps {s : Stmt} {t : Target} (h : s.Over t) (ht : t.Sound) {m m' : Meaning} {T T' : Tables} (hT : ∀ r, T t.name r ↔ T' t.name r) {res} :
     Put (s.keeps t.name).types (Stmt.Ev m T (s.keeps t.name)) res ↔ Put t.types (Stmt.Ev m' T' t.all) res := by
   let cs : List Col := s.output.zipIdx.map fun (c, k) => ⟨k, "$before", c.1, c.2.type⟩
-  have hs : s.keeps t.name = whole cs t.name := by unfold Stmt.keeps; rw [h.1]; rfl
+  have hs : s.keeps t.name = whole_scan cs t.name := by unfold Stmt.keeps; rw [h.1]; rfl
   have hty : cs.map (·.type) = t.cols.map (·.type) := by
     rw [← h.2]
     show (s.output.zipIdx.map _).map _ = _
@@ -933,7 +933,7 @@ theorem Stmt.Over.keeps {s : Stmt} {t : Target} (h : s.Over t) (ht : t.Sound) {m
     have : c.type ∈ t.cols.map (·.type) := hty ▸ List.mem_map_of_mem hc
     obtain ⟨d, h1, h2⟩ := List.mem_map.1 this
     rw [← h2]; exact ht.types d h1
-  have h1 : (whole cs t.name).types = t.types := by
+  have h1 : (whole_scan cs t.name).types = t.types := by
     rw [stmtOf_types]
     exact (List.filterMap_map ..).symm.trans ((congrArg (List.filterMap Ty.sql?) hty).trans (List.filterMap_map ..))
   rw [hs, h1]

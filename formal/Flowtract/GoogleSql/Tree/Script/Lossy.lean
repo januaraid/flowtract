@@ -90,6 +90,7 @@ def Command.lossy : Command → Command
   | .query q => .query (q.lossy es)
   | .empty n m p cs => .empty n m p cs
   | .drop n q => .drop n q
+  | .gated f c => .gated f c.lossy
 end
 
 /-- 意味: 走査の結果から、消えうる行が欠けていてもよいもの。`cols` は、テーブルの列を順に持つ、結果の列。 -/
@@ -118,6 +119,7 @@ def Command.leaves (n : String) (before : Option Target) : Command → Option Ta
   | .empty m mode _ cs => if m = n then (if mode = .keep && before.isSome then before else some ⟨n, fresh 1 cs, []⟩) else before
   | .drop m _ => if m = n then none else before
   | .set .. | .assert _ | .query _ => before
+  | .gated _ c => c.leaves n before
 
 /-- 意味: テーブル `now` が在り、期限 `e` で行が消えうるなら、消えうる行のどれを消してもよい DELETE の文。 -/
 def lossNow (e : Schema.Expiry) (now : Option Target) : List Command := (now.bind fun t => (t.fading e).map t.loseRows).toList
@@ -136,7 +138,10 @@ def withLoss (es : List Fading) (e : Schema.Expiry) (n : String) (now : Option T
 * `s` — 問い合わせ文 -/
 theorem Stmt.lossy_nil (s : Stmt) : s.lossy [] = s := rfl
 
-theorem Command.lossy_nil (c : Command) : c.lossy [] = c := by cases c <;> rfl
+theorem Command.lossy_nil (c : Command) : c.lossy [] = c := by
+  induction c with
+  | gated f c ih => exact congrArg (Command.gated f) ih
+  | _ => rfl
 
 theorem lossNow_never (now : Option Target) : lossNow .never now = [] := by cases now <;> rfl
 

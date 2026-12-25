@@ -50,6 +50,9 @@ def Command.leaks (source own : String) : Command → Bool
   | .gated _ c => c.leaks source own
   | _ => false
 
+/-- 意味: ノードが、`p` を満たす名前のテーブルだけを読むこと。条件のテーブルと、文を行わないときに残す直前の版も、読むものに数える。 -/
+def Node.only (p : String → Bool) (y : Node) : Bool := y.stmt.scan.only p && y.gate.all fun g => p g.flag && g.before.all p
+
 /-! ## The queries of one statement -/
 
 /-- 意味: いつも 1 行を渡す走査。 -/
