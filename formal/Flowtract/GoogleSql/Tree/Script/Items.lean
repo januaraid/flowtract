@@ -822,7 +822,7 @@ def zoneItem (gate : Option Nat) (e : String) : ItemKind × String :=
   | none, some z => (.zone (some z), "SELECT " ++ e)
   | _, _ => (.zone none, "SELECT IFNULL(" ++ whenOpen gate ("(" ++ e ++ ")") "@@time_zone" ++ ", ERROR('@@time_zone is set to NULL'))")
 
-/-- 意味: 文の文字列が `SET @@time_zone = 式` なら、その式の文字列。 -/
+/-- 意味: 文の文字列が `SET @@time_zone = 式` なら、その式の文字列。後ろの注釈は除く。式の後に括弧を続けて書くからである。 -/
 def zoneText? (q : String) : Option String :=
   let next (ps : List Lex.Piece) := ps.dropWhile (·.isGap)
   let after (f : Lex.Piece → Bool) (ps : List Lex.Piece) : Option (List Lex.Piece) :=
@@ -830,7 +830,7 @@ def zoneText? (q : String) : Option String :=
     | p :: ps => if f p then some ps else none
     | [] => none
   (((((after (·.upper == "SET") (Lex.lex q.toList)).bind (after (·.is '@'))).bind (after (·.is '@'))).bind (after (·.upper == "TIME_ZONE"))).bind
-    (after (·.is '='))).map fun ps => String.ofList (ps.flatMap (·.chars))
+    (after (·.is '='))).map fun ps => String.ofList ((ps.reverse.dropWhile (·.isGap)).reverse.flatMap (·.chars))
 
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。`gate` は、文を実行するかどうかを決めるフラグ。フラグがあるときに書けない種類の文は、
 `Cut.allowed` が先に断る。 -/

@@ -988,12 +988,13 @@ def requirements : List Entry := [
             wants := "書いた処理が、書いた順のまま、どの実行で送られるものとして読み取られたかを確かめる" }
           technical := [
             .heading "Dataform",
-            "一つのノードの SQL は、すべて一つのジョブで送る。作成と全件更新では preOps と postOps、増分更新では incrementalPreOps と incrementalPostOps を、空白だけの文字列を除いて、書かれた順に置く。版が 1.4.8 以前の文書では、ツールが増分更新でも preOps と postOps を送るので、2 組の一覧が違う増分テーブルは断る。テーブルを作る文に書き込まれる partitionBy と clusterBy は、決まった形で読めなければ断る（clause_text_unsupported）。そこに書かれた列が、テーブルを作る文のどれかの結果に無ければ、変換（translate）が断る（step_layout）。操作のノードは queries を書かれた順に並べたものである。",
+            "一つのノードの SQL は、すべて一つのジョブで送る。作成と全件更新では preOps と postOps、増分更新では incrementalPreOps と incrementalPostOps を、空白だけの文字列を除いて、書かれた順に置く。版が 1.4.8 以前の文書では、ツールが増分更新でも preOps と postOps を送るので、2 組の一覧が違う増分テーブルは断る。テーブルを作る文に書き込まれる partitionBy と clusterBy は、決まった形で読めなければ断る（clause_text_unsupported）。そこに書かれた列が、テーブルを作る文のどれかの結果に無ければ、変換（translate）が断る（step_layout）。増分更新の文に書き込まれる uniqueKey、where などは、そこで文を終わらせうる文字列なら断る（written_text_unsupported）。`OPTIONS` に書き込まれる値は、1 つの値として読めなければ断る。操作のノードは queries を書かれた順に並べたものである。",
             .heading "dbt",
-            "フックは一つずつ別のジョブで、pre-hook、本体、post-hook の順に送る。`sql_header` は本体と同じジョブの先頭に置く。フックの中の `{{ this }}` とその部分（`this.schema` など）、`{{ ref(…) }}`、`{{ source(…) }}` は、テーブルの名前に置き換わる。`ref` と `source` が指せるのは、そのモデルが依存すると書かれたものだけである。ほかの Jinja を含むフック、同じ名前のマクロがあるプロジェクトでこれらの語を使うフック、文として終わっていない `sql_header` などは、対応範囲外の理由になる。`transaction: false` のフックは、dbt が表・ビュー・増分更新のモデルでは実行しないので、送るものに入れず、警告で知らせる。"]
+            "フックは一つずつ別のジョブで、pre-hook、本体、post-hook の順に送る。`sql_header` は本体と同じジョブの先頭に置く。フックの中の `{{ this }}` とその部分（`this.schema` など）、`{{ ref(…) }}`、`{{ source(…) }}` は、テーブルの名前に置き換わる。`ref` と `source` が指せるのは、そのモデルが依存すると書かれたものだけである。ほかの Jinja を含むフック、同じ名前のマクロがあるプロジェクトでこれらの語を使うフック、文として終わっていない `sql_header`、書き込まれた場所を終わらせうる設定（述語、キー、`OPTIONS` の値、制約、権限を与える相手など）は、対応範囲外の理由になる。`transaction: false` のフックは、dbt が表・ビュー・増分更新のモデルでは実行しないので、送るものに入れず、警告で知らせる。"]
           scope := "読み取りは、SQL の中身を解析しない。テーブルと増分更新のノードがクエリのほかに送る SQL は、変換（translate）が、文ごとに解析して変換する。意味を定めていない文があれば断る。操作の文も、同じように読む。操作だけについての決まりは、別の条件が述べる。前後に SQL を送る論理ビューは、行も列も変えない文だけを送るもののほかは断る。"
           trust := "フレームワークが、成果物に書かれたものをこの順で送ること。" },
-        statements := [``Flowtract.Adapter.Dataform.sends_written, ``Flowtract.Adapter.Dataform.clause_text_unsupported, ``Flowtract.Translate.step_layout, ``Flowtract.Adapter.Dbt.sends_written, ``Flowtract.Adapter.hookText_verbatim, ``Flowtract.Adapter.hookText_rendered, ``Flowtract.Adapter.Dbt.hook_names_dependency, ``Flowtract.Adapter.Dbt.unwritable_setting_unsupported] },
+        statements := [``Flowtract.Adapter.Dataform.sends_written, ``Flowtract.GoogleSql.Lex.stands_alone, ``Flowtract.Adapter.Dataform.written_text_unsupported, ``Flowtract.Adapter.Dbt.written_text_unsupported,
+          ``Flowtract.Adapter.Dataform.clause_text_unsupported, ``Flowtract.Translate.step_layout, ``Flowtract.Adapter.Dbt.sends_written, ``Flowtract.Adapter.hookText_verbatim, ``Flowtract.Adapter.hookText_rendered, ``Flowtract.Adapter.Dbt.hook_names_dependency, ``Flowtract.Adapter.Dbt.unwritable_setting_unsupported] },
       { title := "結果は変えないが、成果物の外の事実に依る設定があれば、そのノードの名前と確認する事実を、警告として挙げる",
         description := {
           summary := "分割、列の違いの扱い、ポリシータグなど、実行の成否や読める範囲が実際のテーブルや環境に依る設定は、それだけを理由に断らず、何を確かめればよいかを知らせる。"

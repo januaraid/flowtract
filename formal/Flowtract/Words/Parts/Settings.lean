@@ -263,9 +263,26 @@ reading_phrase dataformOptionFields (k : Bool) : "additionalOptions に書ける
 reading_phrase dataformBigqueryFields (partitioned : Bool) : "Dataform の bigquery のキーの表（パーティションの式があるか：{partitioned}）"
   note "パーティションの有効期限と絞り込みの必須化は、式があるときだけ送られるので、扱いが変わる。" := Adapter.Dataform.bigqueryFields partitioned
 reading_phrase dataformPartitioned (a : Adapter.Json) : "Dataform のアクション{a}にパーティションの式が書かれているかどうか" := Adapter.Dataform.partitioned a
-reading_phrase dataformEnclosed (q : Option Char) (depth : Nat) (cs : List Char) :
-    "文字の並び{cs}が、オプションの値の場所から出ないかどうか（いまいる引用符は{q}、開いている括弧の数は{depth}）"
-  note "引用符と括弧が値の中で閉じ、引用符の外は英数字、空白と、値を書くための記号だけで、注釈を含まないこと。値はそのまま SQL に書き込まれるので調べる。" := Adapter.Dataform.enclosed q depth cs
+reading_phrase settingsStandsAlone (s : String) : "文字列{s}が、文の途中にそのまま書かれても、その場所を終わらせないかどうか"
+  note "引用符、注釈、括弧が中で閉じ、; が無いこと。" := GoogleSql.Lex.standsAlone s
+reading_phrase settingsSealed (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}が、後に続く文字を引用符や注釈の中に入れないかどうか" := GoogleSql.Lex.isSealed ps
+reading_phrase settingsDepth (n : Nat) (ps : List GoogleSql.Lex.Piece) : "{n}個の括弧が開いているところに部分の並び{ps}を続けた後で、開いている括弧の数"
+  note "開いていない括弧を閉じるか、; があれば「なし」。" := GoogleSql.Lex.depth n ps
+reading_phrase settingsEndsBefore (p : GoogleSql.Lex.Piece) (d : Char) : "部分{p}が、直後に文字{d}が続いてもそこで終わるかどうか" := GoogleSql.Lex.Piece.endsBefore p d
+reading_phrase settingsPlaced (texts : List (String × String)) : "{texts}のうち、書き入れる場所を終わらせうるものの一覧" := Adapter.placedProblems texts
+reading_phrase settingsOptionValue (s : String) : "文字列{s}が、OPTIONS の中で 1 つの値として読めるかどうか"
+  note "書き入れる場所を終わらせず、語、文字列、空白と、値を書くための記号だけからなること。" := Adapter.optionValue s
+reading_phrase settingsQuotedOnce (q : Char) (s : String) : "引用符{q}の間にそのまま書いた{s}が、1 つの文字列になるかどうか" := Adapter.quotedOnce q s
+reading_phrase settingsNamePieces (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}が、点かハイフンでつないだ名前だけかどうか" := Adapter.namePieces ps
+reading_phrase settingsNameText (s : String) : "文字列{s}が、列かテーブルの名前だけかどうか" := Adapter.nameText s
+reading_phrase settingsReferenceText (s : String) : "文字列{s}が、テーブルの名前と、括弧の中の列の名前の並びかどうか" := Adapter.referenceText s
+reading_phrase dataformWrittenTexts (t : Adapter.Json) : "Dataform の増分テーブル{t}の宣言のうち、更新の文にそのまま書き入れる文字列の一覧" := Adapter.Dataform.writtenTexts t
+reading_phrase dataformPlainProblems (t : Adapter.Json) : "Dataform のテーブル{t}の、パーティションの期限と絞り込みの必須化のうち、数や真偽値でないものの一覧" := Adapter.Dataform.plainProblems t
+reading_phrase dbtIsNumber (v : Adapter.Json) : "値{v}が、数か、数字だけの文字列かどうか" := Adapter.Dbt.isNumber v
+reading_phrase dbtIsTruth (v : Adapter.Json) : "値{v}が、真偽値か、それだけを書いた文字列かどうか" := Adapter.Dbt.isTruth v
+reading_noun dbtOptionShapes : "dbt が OPTIONS の中にそのまま書く設定と、その形の表" := Adapter.Dbt.optionShapes
+reading_phrase dbtOptionProblems (e : Adapter.Json) : "dbt の要素{e}の、OPTIONS の中にそのまま書かれる設定のうち、決まった形でないものの一覧" := Adapter.Dbt.optionProblems e
+reading_phrase dbtWrittenTexts (e : Adapter.Json) : "dbt のモデル{e}の宣言のうち、文にそのまま書き入れる文字列の一覧" := Adapter.Dbt.writtenTexts e
 reading_phrase dataformOptionProblems (options : Adapter.Json) : "additionalOptions の内容{options}のうち、1 つの値として読めないものの一覧" := Adapter.Dataform.optionProblems options
 reading_noun dataformPlainFields : "Dataform の増分更新をしないテーブルとビューのキーの表" := Adapter.Dataform.plainFields
 reading_noun dataformOperationFields : "Dataform の操作のキーの表" := Adapter.Dataform.operationFields

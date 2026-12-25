@@ -441,10 +441,10 @@ def firstLine (s : String) : String :=
   String.ofList (s.toList.takeWhile fun c => c != '\n' && c != '\r')
 
 /-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）として、そのまま `.` でつないで
-よい文字列であること。空でなく、`.` も逆引用符も含まない。そうでない名前は、つないだときに別の
+よい文字列であること。空でなく、`.`、逆引用符、`\`、改行を含まない。そうでない名前は、つないだときに別の
 名前と区別できなくなるので、受け付けない。 -/
 def partOk (s : String) : Bool :=
-  s != "" && s.toList.all fun c => c != '.' && c != '`'
+  s != "" && s.toList.all fun c => c != '.' && c != '`' && c != '\\' && !GoogleSql.Lex.isBreak c
 
 /-- 意味: データベース・スキーマ・テーブルの名前から作る、ノードやソースの名前。3 つを `.` で
 つないだもの。例: `flowtract-fixture.mart.valid_orders`。 -/
@@ -519,6 +519,51 @@ def clusterProblems (loc : String) (texts : List String) : List (String × Strin
   (texts.filter fun s => (clauseColumns s).isNone).map ((loc ++ " is not a list of column names", Json.quote ·)) ++
   (if (texts.flatMap fun s => (clauseColumns s).getD []).length ≤ 4 then [] else
     [(loc ++ " names more than the 4 columns BigQuery allows", ", ".intercalate texts)])
+
+/-! ## Texts that the tool writes into its statements as they are
+
+Two questions, asked apart. Can the text end the place it stands in? `Lex.standsAlone` decides that for every place alike (`Lex.stands_alone`). Is it what belongs there: a
+name, a value? That is asked where the model does not have the text, because the place is left out of its statements (options, constraints). -/
+
+/-- 意味: ツールが文にそのまま書き入れる文字列の一覧 `texts`（書かれた設定の名前と、文字列）のうち、書き入れる場所を終わらせうるもの（`Lex.standsAlone` でないもの）。 -/
+def placedProblems (texts : List (String × String)) : List (String × String) :=
+  (texts.filter (!GoogleSql.Lex.standsAlone ·.2)).map fun x =>
+    ("a text that can end the place in the statement it is written into (it is empty, holds a semicolon, a bracket without its partner, an open quotation, or a comment without the line break that ends it): " ++ x.1,
+      Json.quote x.2)
+
+/-- 意味: `OPTIONS` の `名前=` の後に書ける、一つの値として読めること。書き入れる場所を終わらせず、語、文字列、空白と、値を書くための記号だけからなる。 -/
+def optionValue (s : String) : Bool :=
+  GoogleSql.Lex.standsAlone s && (GoogleSql.Lex.lex s.toList).all fun p => match p.kind with
+    | .blank | .word | .text => true
+    | .sign => p.chars.all "_.,+-:()[]".toList.contains
+    | _ => false
+
+/-- 意味: 引用符 `q` の間にそのまま書かれたとき、一つの文字列になること。 -/
+def quotedOnce (q : Char) (s : String) : Bool :=
+  match GoogleSql.Lex.lex (q :: s.toList ++ [q]) with
+  | [p] => p.kind == .text
+  | _ => false
+
+/-- 意味: 部分の並びが、`.` か `-` でつないだ名前だけであること。 -/
+def namePieces (ps : List GoogleSql.Lex.Piece) : Bool :=
+  !ps.isEmpty && ps.all fun p => p.kind == .word || p.kind == .name || p.is '.' || p.is '-'
+
+/-- 意味: 列かテーブルの名前だけの文字列であること。 -/
+def nameText (s : String) : Bool := namePieces (GoogleSql.Lex.lex s.toList)
+
+/-- 意味: `REFERENCES` の後に書ける、テーブルの名前と、括弧の中の列の名前の並びであること。例: `` `p.d.t` (id) ``。 -/
+def referenceText (s : String) : Bool :=
+  let ps := GoogleSql.Lex.lex s.toList
+  let table := ((ps.takeWhile (!·.is '(')).reverse.dropWhile (·.kind == .blank)).reverse
+  match ((ps.dropWhile (!·.is '(')).filter (·.kind != .blank)).reverse with
+  | last :: columns => namePieces table && last.is ')' && 1 < columns.length &&
+      columns.dropLast.all fun p => p.kind == .word || p.kind == .name || p.is ','
+  | [] => false
+
+#guard optionValue "\"a) -- b\"" && optionValue "[('k', '''v''')]" && optionValue "INTERVAL '0-0 0 4:0:0' YEAR TO SECOND"
+#guard !["", "1, x = 2", "1)", "1 -- a\n", "\"\"\"a\"b\"\"\") as select 2 as id union all --\""].any optionValue
+#guard quotedOnce '\'' "projects/p/keys/k" && !["a'b", "a\\", "x\ny", "', b='"].any (quotedOnce '\'')
+#guard referenceText "`p.d.t` (id, `k`)" && nameText "my-p.d.t" && !["t(id) not null", "t", "t()", "t(id", "a b(id)", "t(id) -- x"].any referenceText
 
 /-! ## What a reader delivers -/
 

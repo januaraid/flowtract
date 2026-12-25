@@ -1459,11 +1459,21 @@ def contractOf (e : Json) : List ContractColumn :=
         notNull := hasConstraint "not_null" kv.2 }
   else []
 
-/-- 意味: 制約一つが、契約の意味を変えない形で書かれていること。 -/
+/-- dbt writes `not_null`, `primary_key` and `foreign_key` into the statement, `unique` and `check` not at all for BigQuery. The keys are left out of the statement of the model
+(`contractColumns`), so that nothing but names may stand in them.
+
+意味: 制約一つが、契約の意味を変えない形で書かれていること。文に書かれる主キーと外部キーでは、名前、列、参照先のどれも、名前だけからなる。 -/
 def constraintOk (x : Json) : Bool :=
+  let text (k : String) := (x.getStr? k).getD ""
+  let names (k : String) := ((x.get? k).bind Json.strs?).getD []
+  let plain := (text "name" == "" || nameText (text "name")) && (names "columns").all nameText
   match x.getStr? "type" with
-  | some "not_null" => ((x.getStr? "expression").getD "").isEmpty
-  | some t => ["primary_key", "foreign_key", "unique", "check"].contains t
+  | some "not_null" => (text "expression").isEmpty
+  | some "primary_key" => plain && (text "expression").isEmpty
+  | some "foreign_key" => plain &&
+      if text "to" != "" && !(names "to_columns").isEmpty then nameText (text "to") && (names "to_columns").all nameText
+      else (text "expression").isEmpty || referenceText (text "expression")
+  | some t => ["unique", "check"].contains t
   | none => false
 
 /-- 意味: 強制される契約のうち、送られる文を決められないもの。ビューでは、dbt は契約をクエリの列と比べるだけで、送る文には書かないので、
@@ -1601,6 +1611,48 @@ def clauseProblems (e : Json) : List (String × String) :=
     (if p.dataType == "int64" || ["hour", "day", "month", "year"].contains p.granularity then [] else
       [("config.partition_by.granularity is none of hour, day, month and year", Json.quote p.granularity)])
 
+/-- 意味: 数か、数字と `.` だけの文字列であること。 -/
+def isNumber : Json → Bool
+  | .num _ => true
+  | .str s => s ≠ "" && s.toList.all (fun c => c.isDigit || c == '.')
+  | _ => false
+
+/-- 意味: 真偽値か、それだけを書いた文字列であること。 -/
+def isTruth : Json → Bool
+  | .bool _ => true
+  | .str s => ["true", "false"].contains s.toLower
+  | _ => false
+
+/-- dbt writes these values between `OPTIONS(` and `)` as they are, `kms_key_name` between single quotation marks. Labels, tags and descriptions are left out here: dbt writes
+them as texts with escapes of its own.
+
+意味: dbt が `OPTIONS` の中にそのまま書く設定の表。設定の名前、値がその形であるか、形の説明。 -/
+def optionShapes : List (String × (Json → Bool) × String) :=
+  [ ("hours_to_expiration", isNumber, "a number"),
+    ("refresh_interval_minutes", isNumber, "a number"),
+    ("require_partition_filter", isTruth, "true or false"),
+    ("enable_change_history", isTruth, "true or false"),
+    ("enable_refresh", isTruth, "true or false"),
+    ("kms_key_name", fun v => (v.str?).any (quotedOnce '\''), "one text without quotation marks and backslashes"),
+    ("max_staleness", fun v => (v.str?).any optionValue, "one plain value") ]
+
+/-- 意味: dbt が `OPTIONS` の中にそのまま書く設定のうち、決まった形でないもの。 -/
+def optionProblems (e : Json) : List (String × String) :=
+  optionShapes.filterMap fun x =>
+    match (configOf e).get? x.1 with
+    | none | some .null => none
+    | some v => if x.2.1 v then none else some ("config." ++ x.1 ++ " is not " ++ x.2.2, v.render)
+
+/-- 意味: モデルの宣言のうち、dbt が文にそのまま書き入れる文字列。書かれた設定の名前と組にして並べる。 -/
+def writtenTexts (e : Json) : List (String × String) :=
+  (if kindOf e != .incremental then [] else
+    (match DeclaredKey.ofJson ((configOf e).get? "unique_key") with
+      | .text s => if s.isEmpty then [] else [("config.unique_key", s)]
+      | .columns names => names.map ("config.unique_key", ·)
+      | _ => []) ++
+    ["predicates", "incremental_predicates", "partitions", "merge_update_columns"].flatMap fun k => (listOf k e).map ("config." ++ k, ·)) ++
+  if kindOf e == .view then [] else (contractOf e).flatMap fun c => [("the name of a column of the contract", c.name), ("columns." ++ c.name ++ ".data_type", c.dataType)]
+
 /-- 意味: `partition_expiration_days` の値のうち、数でも、数だけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
 書き足す文字列でありうる。ビューでは送られない。 -/
 def expiryProblems (e : Json) : List (String × String) :=
@@ -1640,14 +1692,17 @@ def outsideHookProblems (e : Json) : List (String × String) :=
 (`GoogleSql.Tree.grantReason`). It also sends REVOKE for the rights on the table that `grants` does not name, which are not in the artifact:
 that is said in the premise about the setting.
 
-意味: 設定 `grants` のうち、断るもの。役割と、与える相手の一覧の組として読めないものと、見える行と値を変えないと分かっていない役割。 -/
+意味: 設定 `grants` のうち、断るもの。役割と、与える相手の一覧の組として読めないものと、見える行と値を変えないと分かっていない役割と、
+引用符の間に書かれる相手の名前のうち、そこで終わらないもの。 -/
 def grantProblems (e : Json) : List (String × String) :=
   match (configOf e).get? "grants" with
   | none | some .null => []
   | some v =>
     if !v.isObj then [("config.grants is not a list of roles", v.render)] else
-    (v.fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null)).filterMap fun kv =>
-      (GoogleSql.Tree.grantReason [kv.1]).map (("config.grants", ·))
+    ((v.fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null)).filterMap fun kv =>
+      (GoogleSql.Tree.grantReason [kv.1]).map (("config.grants", ·))) ++
+    (v.fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null || ((kv.2.strs?).orElse fun _ => (kv.2.str?).map ([·])).any (·.all (quotedOnce '"')))).map fun kv =>
+      ("config.grants names someone in a form that is not one text without quotation marks and backslashes", kv.2.render)
 
 /-- 意味: 設定 `grants` が与える、組織かプロジェクトが定義した役割について、外で確認する事実（`GoogleSql.Tree.rolesNotes`）。 -/
 def grantPremises (e : Json) : List (String × String) :=
@@ -1656,7 +1711,8 @@ def grantPremises (e : Json) : List (String × String) :=
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ grantProblems e
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++
+    (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e))
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
 def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
@@ -2430,15 +2486,15 @@ theorem snapshot_no_program {e : Json} (h : isSnapshot e = true) : isProgramTabl
 /-- An expression of the author that dbt writes into its statements as it is. A comment or a semicolon in it would change the
 text around it.
 
-意味: `snapshot` の設定に書かれた式。`null` と空の文字列は「なし」。文字列でないもの、空白だけのもの、閉じない引用符、注釈の印か `;` を
+意味: `snapshot` の設定に書かれた式。`null` と空の文字列は「なし」。文字列でないもの、空白だけのもの、書き入れる場所を終わらせうるもの、注釈を
 含むものは、読めない。 -/
 def snapshotText (place : String) (v : Json) : Except (String × String) (Option String) :=
   match v with
   | .null => .ok none
   | .str s =>
     if s.isEmpty then .ok none
-    else if blankText s || !wholeText s || ["--", "/*", "#", ";"].any (fun t => decide (1 < (s.splitOn t).length)) then
-      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation, a comment or a semicolon)", Json.quote s)
+    else if !GoogleSql.Lex.standsAlone s || (GoogleSql.Lex.lex s.toList).any (·.kind == .comment) then
+      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation or bracket, a comment or a semicolon)", Json.quote s)
     else .ok (some s)
   | v => .error (place ++ " is not a text", v.render)
 
@@ -2715,7 +2771,7 @@ def problemsOfSource (names : List String) (e : Json) : List (String × String) 
 /-- 意味: シード一つについての、対応範囲の外にある理由。設定の表に無いキー、対応していない設定（読み込みの前後の SQL など）、
 関係の書き方の違いを挙げる。シードを読むモデルの理由になる。 -/
 def problemsOfSeed (e : Json) : List (String × String) :=
-  (classify seedFields "" e ++ classifyAt seedConfigFields "" e "config" ++ grantProblems e ++
+  (classify seedFields "" e ++ classifyAt seedConfigFields "" e "config" ++ grantProblems e ++ optionProblems e ++ expiryProblems e ++
     (if relationOk "alias" e then [] else
       [("relation_name is not `database`.`schema`.`alias`", ((e.get? "relation_name").getD .null).render)])).map
     fun f => ("seed " ++ nameOf "alias" e ++ ": " ++ f.1, f.2)
@@ -4316,6 +4372,23 @@ theorem unwritable_setting_unsupported (ctx : Context) (inc fr : Option Json) (e
   rcases h with h | h
   · exact h hdecl.1.1.1.2.1.1
   · exact h hdecl.2.1
+
+/-- 題名: 文に書き入れる場所を終わらせうる文字列を持つ dbt のモデルは、対応範囲外の理由を持つ
+
+変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
+* `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
+* `e` — `nodes` の要素。例: 増分更新のモデル
+* `x` — 書かれた設定の名前と文字列。例: `config.incremental_predicates` と `true) or (true` -/
+theorem written_text_unsupported (ctx : Context) (inc fr : Option Json) (e : Json) (x : String × String) (h : x ∈ writtenTexts e)
+    (hx : GoogleSql.Lex.standsAlone x.2 = false) : (modelNode ctx inc fr e).unsupported ≠ [] := by
+  refine unwritable_setting_unsupported ctx inc fr e (.inl fun hnil => ?_)
+  unfold settingProblems at hnil
+  have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 hnil).2).2
+  unfold placedProblems at h1
+  have h2 := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h1) x h
+  simp [hx] at h2
 
 private theorem lookup_of_mem {β : Type} {a : String} :
     ∀ (l : List (String × β)) (b : β), (a, b) ∈ l → ∃ c, l.lookup a = some c ∧ (a, c) ∈ l
