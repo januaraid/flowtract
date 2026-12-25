@@ -224,9 +224,12 @@ theorem tables_ok {sql : String} {m : Msg} (h : tableReasons sql m = []) : ∀ c
 
 /-! ## Cases -/
 
+/-- 意味: 名前を `.` で区切った部分。 -/
+def nameParts (s : String) : List String := (s.toList.splitOn '.').map String.ofList
+
 /-- 意味: 2 つの名前の、`.` で区切った部分のうち、初めて違うものが、大文字と小文字だけの違いなら、その 2 つの部分。 -/
 def onlyCase? (a b : String) : Option (String × String) :=
-  match ((a.splitOn ".").zip (b.splitOn ".")).find? fun x => x.1 ≠ x.2 with
+  match ((nameParts a).zip (nameParts b)).find? fun x => x.1 ≠ x.2 with
   | some (x, y) => if x.toLower = y.toLower then some (x, y) else none
   | none => none
 
@@ -234,6 +237,111 @@ def onlyCase? (a b : String) : Option (String × String) :=
 def firstOnlyCase? : List String → Option (String × String)
   | [] => none
   | a :: l => (l.findSome? (onlyCase? a)).or (firstOnlyCase? l)
+
+private theorem toLower_dot (c : Char) : (c.toLower == '.') = (c == '.') := by
+  unfold Char.toLower
+  split
+  · rename_i h
+    have h1 : (c == '.') = false := by
+      rw [beq_eq_false_iff_ne]; rintro rfl; revert h; decide
+    rw [h1, beq_eq_false_iff_ne]
+    intro e
+    have e : c.val + 32 = 46 := congrArg Char.val e
+    have h3 : 65 ≤ c.val := h.1
+    have h4 : c.val ≤ 90 := h.2
+    have e := congrArg UInt32.toNat e
+    have h3 := UInt32.le_iff_toNat_le.1 h3
+    have h4 := UInt32.le_iff_toNat_le.1 h4
+    rw [UInt32.toNat_add] at e
+    simp at e h3 h4
+    omega
+  · rfl
+
+private theorem splitOn_lower : ∀ l : List Char, (l.map Char.toLower).splitOn '.' = (l.splitOn '.').map (·.map Char.toLower)
+  | [] => rfl
+  | c :: l => by
+    rw [List.map_cons, List.splitOn_cons_eq_ite_modifyHead, List.splitOn_cons_eq_ite_modifyHead, toLower_dot, splitOn_lower l]
+    split
+    · rfl
+    · cases l.splitOn '.' <;> rfl
+
+private theorem nameParts_inj {a b : String} (h : nameParts a = nameParts b) : a = b := by
+  have h := congrArg (List.map String.toList) h
+  simp only [nameParts, List.map_map, Function.comp_def, String.toList_ofList, List.map_id'] at h
+  have h := congrArg (List.intercalate ['.']) h
+  rw [List.intercalate_splitOn, List.intercalate_splitOn] at h
+  exact String.toList_inj.1 h
+
+/-- 題名: `onlyCase?` に当てはまらない 2 つの名前は、大文字と小文字だけが違うことは無い
+
+変数:
+* `a`、`b` — 2 つの名前 -/
+theorem onlyCase?_none {a b : String} (h : onlyCase? a b = none) (hl : a.toLower = b.toLower) : a = b := by
+  have hp : (nameParts a).map String.toLower = (nameParts b).map String.toLower := by
+    have h1 : a.toList.map Char.toLower = b.toList.map Char.toLower := by
+      simpa [String.toLower, String.toList_map] using congrArg String.toList hl
+    have h2 : ∀ s : String, (nameParts s).map String.toLower = ((s.toList.map Char.toLower).splitOn '.').map String.ofList := by
+      intro s
+      rw [splitOn_lower, nameParts, List.map_map, List.map_map]
+      refine List.map_congr_left fun x _ => String.toList_inj.1 ?_
+      simp [String.toLower, String.toList_map]
+    rw [h2, h2, h1]
+  refine nameParts_inj ?_
+  unfold onlyCase? at h
+  generalize nameParts a = x at h hp
+  generalize nameParts b = y at h hp
+  have hk : ∀ (x y : List String), x.map String.toLower = y.map String.toLower → ((x.zip y).find? fun p => decide (p.1 ≠ p.2)) = none ∨
+      ∃ u v, ((x.zip y).find? fun p => decide (p.1 ≠ p.2)) = some (u, v) ∧ u.toLower = v.toLower := by
+    intro x y e
+    cases hf : (x.zip y).find? fun p => decide (p.1 ≠ p.2) with
+    | none => exact .inl rfl
+    | some p =>
+      refine .inr ⟨p.1, p.2, rfl, ?_⟩
+      have hm := List.mem_of_find?_eq_some hf
+      clear hf h
+      induction x generalizing y with
+      | nil => cases hm
+      | cons u x ih => cases y with
+        | nil => cases hm
+        | cons v y =>
+          simp only [List.map_cons, List.cons.injEq] at e
+          rcases List.mem_cons.1 hm with rfl | hm
+          · exact e.1
+          · exact ih y e.2 hm
+  rcases hk x y hp with hn | ⟨u, v, hs, hu⟩
+  · clear h hk
+    induction x generalizing y with
+    | nil => cases y with
+      | nil => rfl
+      | cons => cases hp
+    | cons u x ih => cases y with
+      | nil => cases hp
+      | cons v y =>
+        simp only [List.map_cons, List.cons.injEq] at hp
+        rw [List.zip_cons_cons, List.find?_cons] at hn
+        split at hn
+        · cases hn
+        · rename_i hd
+          have hd : u = v := by simpa using hd
+          rw [hd, ih y hp.2 hn]
+  · rw [hs] at h
+    simp [hu] at h
+
+/-- 題名: `firstOnlyCase?` に当てはまらない名前の並びには、大文字と小文字だけが違う 2 つの名前は無い
+
+変数:
+* `l` — 名前の並び
+* `a`、`b` — そのうちの 2 つ -/
+theorem firstOnlyCase?_none : ∀ {l : List String}, firstOnlyCase? l = none → ∀ a ∈ l, ∀ b ∈ l, a.toLower = b.toLower → a = b
+  | [], _, _, ha, _, _, _ => nomatch ha
+  | c :: l, h, a, ha, b, hb, e => by
+    obtain ⟨h1, h2⟩ := Option.or_eq_none_iff.1 h
+    have h1 : ∀ x ∈ l, onlyCase? c x = none := List.findSome?_eq_none_iff.1 h1
+    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
+    · exact ha.trans hb.symm
+    · rw [ha] at e ⊢; exact onlyCase?_none (h1 b hb) e
+    · rw [hb] at e ⊢; exact (onlyCase?_none (h1 a ha) e.symm).symm
+    · exact firstOnlyCase?_none h2 a ha b hb e
 
 example : likeSource " LIKE `p.d.t`;" = some "p.d.t" ∧ likeSource "\nlike p.`d`.t OPTIONS (x = 1)" = some "p.d.t" ∧ likeSource " AS SELECT 1" = none := by
   decide +kernel

@@ -1038,6 +1038,12 @@ theorem namesFree_ok {names columns : List String} {n : RawNode} (h : namesFree 
           exact this s hs
         · exact List.find?_eq_none.1 hv c hc (List.any_eq_true.2 ⟨_, hm, beq_self_eq_true _⟩)
 
+theorem namesFree_taken {names columns : List String} {n : RawNode} (h : namesFree names columns n = .ok ()) : n.taken? = none := by
+  unfold namesFree at h
+  split at h
+  · cases h
+  · assumption
+
 /-- 意味: スクリプトが書くテーブルを確かめるときに見る、ノードのまわりのもの。
 
 * `nodes` — プロジェクトのノードの名前

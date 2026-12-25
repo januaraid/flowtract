@@ -7,6 +7,7 @@ import Flowtract.Reading.Quality
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Translate.Connected
 import Flowtract.Translate.Moments
+import Flowtract.Translate.Names
 import Flowtract.Translate.BatchWindow
 import Flowtract.Rejections
 import Flowtract.Catalog
@@ -1314,7 +1315,7 @@ def requirements : List Entry := [
             "契約が結び付くのは、宣言した外部の関数か、意味を与えている名前に数えられない GoogleSQL の関数だけである（externs_not_builtin）。",
             "SQL の中の呼び出しは、宣言したとおりの名前で書かれたものに限る（read_names）。",
             "列の順序を述べていない契約の呼び出しの結果は、列の名前だけで読まれ、1 行の全体が値になることも無い（order_ok）。"]]
-          limits := "名前の書き方についての定理（read_names、order_ok）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文にも同じ検査を行うが、それを述べた定理は無い。"
+          limits := "名前の書き方についての定理（read_names、order_ok）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文については、step_names_clear が述べる。"
           trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。" },
         statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names] },
       { title := "Flowtract が加える前提は、証明の対象に入るものと過不足なく同じで、どれも、もとになったノードとともに示される",
@@ -1636,6 +1637,29 @@ def requirements : List Entry := [
             situation := "関数を作る操作と、その関数を呼ぶテーブルが、同じプロジェクトにある"
             wants := "関数の契約を書かずに、関数の中の計算まで含めてテーブルを検証する" } },
         statements := [``Flowtract.Translate.step_functions, ``Flowtract.Translate.checkScopes_functions, ``Flowtract.Translate.step_called, ``Flowtract.GoogleSql.Tree.raw_written] },
+      { title := "スクリプトのどの文でも、テーブルと、スクリプトの関数と、契約のある関数の名前は、大文字と小文字まで名前のとおりに書かれていて、大文字と小文字だけが違う別のものと取り違えられない",
+        description := {
+          summary := "BigQuery は、テーブルと、利用者の作った関数の名前の大文字と小文字を区別するが、解析器は区別しない。片方のつもりで書いた文が、もう片方を読むものとして検証されないように、取り違えうる文は断る。"
+          technical := [.list [
+            "渡された変換のどのスクリプトのどの文でも、見えるテーブルどうし、呼べる関数どうしに、大文字と小文字だけが違う 2 つの名前は無い。本体を読んだ関数に、同じ名前の契約は無い。文が挙げるテーブルと呼ぶ関数は、名前のとおりに書かれている（step_names_clear）。文字列として実行する文と、手続きの本体の文も含む。",
+            "2 つの名前を比べる検査が何も見つけなければ、大文字と小文字だけが違う 2 つの名前は無い（firstOnlyCase?_none）。"]]
+          limits := "列の名前については述べない。BigQuery は、列の名前の大文字と小文字を区別しない。ASCII の外の文字の、大文字と小文字だけの違いは、ここでは数えない。"
+          trust := "解析器が、答えの中で、テーブルと関数の名前の書かれた場所を正しく述べること。"
+          scene := some {
+            who := "似た名前の 2 つの関数を使うデータ開発者"
+            situation := "一時的な関数 net と、契約を宣言した関数 Net があり、文の中で大文字を書き間違えた"
+            wants := "もう片方の関数の計算で検証が成立することは無く、書き間違いに気づく" } },
+        statements := [``Flowtract.Translate.step_names_clear, ``Flowtract.GoogleSql.Tree.firstOnlyCase?_none] },
+      { title := "ツールの途中のテーブルと Flowtract が加える変数の名前は、プロジェクトのテーブルや、読むテーブルの列の名前と重ならない",
+        description := {
+          summary := "dbt は、更新の途中の行を、対象の名前に __dbt_tmp を付けたテーブルに書く。Flowtract は、バッチの期間のように値の分からないものを、変数として文に加える。プロジェクトに同じ名前のものがあれば、文がどちらを読むかを取り違えるので、断る。"
+          technical := "渡された変換のうち、スクリプトを送るどのノードでも、途中のテーブルの名前は、プロジェクトのノードとソースのどの名前とも違い、ワイルドカードテーブルにも合わない。解析のときに宣言した表の列に、加える変数の名前は無い。書き加える名前は、ノードの SQL の文字列にも現れない（step_helpers_apart）。"
+          limits := "列の値が STRUCT のとき、その中の項目の名前については述べない。閉包の外の処理が同じ名前のテーブルを使わないことは、外部で確認する。"
+          scene := some {
+            who := "dbt の増分モデルを検証するデータ開発者"
+            situation := "プロジェクトの別のモデルに、mart.sales__dbt_tmp という名前を付けていた"
+            wants := "更新の途中の行と、そのモデルの行とを取り違えた検証が成立せず、名前が重なっていると分かる" } },
+        statements := [``Flowtract.Translate.step_helpers_apart] },
       { title := "依存閉包の中のマテリアライズドビューは、作成と更新の計算と、読む文に見える問い合わせの結果との両方として変換され、作成と更新の失敗が無いことも正常実行に含まれる。対象のマテリアライズドビューは、読む時点についての前提とともに変換される",
         description := {
           summary := "マテリアライズドビューは、BigQuery が問い合わせの結果を持ち、もとのテーブルが変わると更新するビューである。読む文には、もとのテーブルのいまの内容での結果が見える。誰も読まなくても、作成と更新が失敗すれば実行は失敗するので、その計算もモデルに入る。"
