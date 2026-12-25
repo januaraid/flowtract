@@ -284,37 +284,69 @@ def sizeName : SizeKind → String
   | .rowNumber => "rowNumber"
   | .length => "length"
 
-def sizeStatement : SizeKind → String
-  | .count => "Every number of rows that a COUNT gives in this run is within INT64."
-  | .rowNumber => "Every number that ROW_NUMBER, RANK, DENSE_RANK or NTILE gives in this run is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE."
-  | .length => "Every length of a string or an array that this run measures or builds is within INT64."
+/-- 意味: 実行環境の容量についての前提が、確認するよう求めること。 -/
+def sizeAsk : SizeKind → Ask
+  | .count => { en := "Every number of rows that a COUNT gives in this run is within INT64."
+                ja := "この実行で COUNT が返すどの行数も、INT64 に収まる。" }
+  | .rowNumber => { en := "Every number that ROW_NUMBER, RANK, DENSE_RANK or NTILE gives in this run is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE."
+                    ja := "この実行で ROW_NUMBER、RANK、DENSE_RANK、NTILE が返すどの番号も、INT64 に収まる。MERGE のような文の前後で行を対応させるために、形式モデルが表の行に付ける番号も同じである。" }
+  | .length => { en := "Every length of a string or an array that this run measures or builds is within INT64."
+                 ja := "この実行で測る、または作る文字列や配列のどの長さも、INT64 に収まる。" }
+
+/-- 意味: 実行環境の容量についての前提の文。 -/
+def sizeStatement (k : SizeKind) : String := Ask.full [sizeAsk k]
+
+/-- 意味: `clockStatement` が、外部で確認するよう求めること。 -/
+def clockAsks : List Ask :=
+  [
+    { en := "Every statement of this run that uses the current date or time, and the statement that makes the target, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC)."
+      ja := "この実行で現在の日付や時刻を使うどの文も、対象を作る文も、2000-01-01 00:00:00 以後、2100-01-01 00:00:00 より前（UTC）に始まる。" },
+    { en := "These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others."
+      ja := "これらの文は、実行の順に始まる。どの文も、同じノードの前の文や、そのノードが直接または間接に読むノードの文より前には始まらない。" } ]
 
 /-- 意味: Flowtract が生成する、実行の時点についての前提の文。 -/
-def clockStatement : String :=
-  "Every statement of this run that uses the current date or time, and the statement that makes the target, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC). These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others."
+def clockStatement : String := Ask.full clockAsks
 
-/-- 意味: 行ごとの表関数の契約について、外部で確認することを述べる文。結果の列の順序、入力の列の写し、1 行あたりの行数。 -/
-def rowwiseStatement (p : Option GoogleSql.Core.Placement) : String :=
-  " It is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns of the contract, " ++
-    (match p with
-      | some .before => "which come before the columns of the table. "
-      | some .after => "which come after the columns of the table. "
-      | none => "in an order the contract leaves open; the SQL reads them by their names, so that no result depends on it. ") ++
-    "It gives as many rows for one row of the table as the contract states. Confirm this too: the documentation of BigQuery states no order of the columns, and one result row per input row for ML.PREDICT only. The clauses of the contract speak only about the columns it names."
+/-- 意味: 契約 1 つについて確認すること。`callee` は外部の処理の名前、`index` と `constant` は、契約の一覧の中の位置とその定数。 -/
+def contractAsk (callee index constant : String) : Ask :=
+  { en := "The external processing " ++ callee ++ " behaves as its contract says (entry " ++ index ++ " of " ++ constant ++ ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may."
+    ja := "外部の処理 " ++ callee ++ " は、その契約（0 から数えて " ++ index ++ " 番目の項目。一覧の定数は " ++ constant ++ "）のとおりに振る舞う。実行の中のどの呼び出しでも、結果は宣言された型と行数を持ち、契約の条項を満たし、失敗するのは契約が許す場合だけである。"
+    more := "The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed."
+    moreJa := "契約はプロジェクトの宣言である。実際の処理については何も調べておらず、契約が述べていないことは何も仮定していない。" }
 
-/-- 意味: 対象が、実行の後に読むビュー `reader` であるときに、契約について加えて述べる文。 -/
-def readingStatement (reader : Option String) (s : Option GoogleSql.Core.Same) : String :=
-  if reader.isNone then "" else
-    " The target is a view that is read after the run, and the calls of that reading behave so, too." ++
-      if s.any (·.scope == .run) then
-        " The contract promises equal results for equal arguments in a whole run. The goals use this promise within the run and within that reading, not between them: the view may show another result than the one a table of the run holds."
-      else ""
+/-- 意味: 行ごとの表関数の契約について、加えて確認すること。結果の列の順序、入力の列の写し、1 行あたりの行数。 -/
+def rowwiseAsk (p : Option GoogleSql.Core.Placement) : Ask :=
+  { en := "This processing is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns of the contract, " ++
+      (match p with
+        | some .before => "which come before the columns of the table"
+        | some .after => "which come after the columns of the table"
+        | none => "in an order the contract leaves open (the SQL reads them by their names, so that no result depends on it)") ++
+      ". It gives as many rows for one row of the table as the contract states."
+    ja := "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなる。" ++
+      (match p with
+        | some .before => "新しい列は、表の列の前に来る。"
+        | some .after => "新しい列は、表の列の後に来る。"
+        | none => "新しい列と表の列の順序は、契約が述べていない。SQL は列を名前で読むので、結果は順序に依らない。") ++
+      "表の 1 行に返る行の数は、契約が述べるとおりである。"
+    more := "The documentation of BigQuery states no order of the columns, and one result row per input row for ML.PREDICT only. The clauses of the contract speak only about the columns it names."
+    moreJa := "BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。契約の条項は、契約が名指した列についてだけ述べる。" }
 
-/-- 意味: 契約 1 つについての、外部で確認する前提の文。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
-def contractStatement (constant : String) (reader : Option String) (c : ContractDecl) : String :=
-  "The external processing " ++ c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
-    (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")") ++ " behaves as its contract says (entry " ++ toString c.index ++ " of " ++ constant ++ ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed." ++
-    (match c.form, c.placement with | .rowwise .., p => rowwiseStatement p | _, _ => "") ++ readingStatement reader c.same
+/-- 意味: 対象が、実行の後に読むビューであるときに、契約について加えて確認すること。`run` は、契約が、1 回の実行の全体で、同じ引数に同じ結果を約束しているか。 -/
+def readingAsk (run : Bool) : Ask :=
+  { en := "The target is a view that is read after the run, and the calls of that reading behave so, too."
+    ja := "対象は、実行の後に読むビューであり、それを読むときの呼び出しも、同じように振る舞う。"
+    more := if run then "The contract promises equal results for equal arguments in a whole run. The goals use this promise within the run and within that reading, not between them: the view may show another result than the one a table of the run holds." else ""
+    moreJa := if run then "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。" else "" }
+
+/-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
+def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=
+  contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
+      (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant ::
+    ((match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
+      if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
+
+/-- 意味: 契約 1 つについての、外部で確認する前提の文。 -/
+def contractStatement (constant : String) (reader : Option String) (c : ContractDecl) : String := Ask.full (contractAsks constant reader c)
 
 /-! ## The processing of a node -/
 
@@ -409,7 +441,7 @@ def Delivered.toJson (d : Delivered) : Json :=
          .obj [("id", .str x.id), ("entry", .str x.entry), ("requestSha256", .str x.requestSha256),
            ("responseSha256", .str x.responseSha256)]))]),
     ("outsidePremises", .arr
-      (d.readingPremises.map (fun p => .obj [("kind", .str "statement"), ("text", .str p)]) ++
+      (d.readingPremises.map (fun p => .obj ([("kind", .str "statement"), ("text", .str p)] ++ nodesMember (d.concerning p))) ++
         d.statementPremises.map (fun p => .obj [("kind", .str "statementSuccess"), ("table", .str p.1), ("text", .str p.2)]) ++
         [.obj [("kind", .str "sqlValidity"), ("text", .str sqlValidityStatement)]] ++
         d.inputs.map (fun s =>
@@ -439,7 +471,7 @@ def leanLines (xs : List String) : String := "[" ++ (if xs.isEmpty then "" else 
 /-- 意味: 変換した SQL と成果物が、外で確認するよう求めることの一覧。成果物の読み取りの前提、文が成功するという前提、SQL の有効性、読み取りの警告。
 JSON の答えでは `outsidePremises` と `warnings` にある。スキーマと契約についての文は、別に書く。 -/
 def Delivered.toConfirm (d : Delivered) : List String :=
-  d.readingPremises ++ d.statementPremises.map (fun p => p.1 ++ ": " ++ p.2) ++ [sqlValidityStatement] ++
+  d.readingPremises.map (fun p => (if (d.concerning p).isEmpty then "" else ", ".intercalate (d.concerning p) ++ ": ") ++ p) ++ d.statementPremises.map (fun p => p.1 ++ ": " ++ p.2) ++ [sqlValidityStatement] ++
     d.warnings.map fun w => w.about ++ ": " ++ w.confirm
 
 /-- 意味: 成功した変換の結果を、形式パッケージを読み込む Lean のモジュールのソースとして書いたもの。対象の名前、外部入力テーブルの宣言、依存の順に

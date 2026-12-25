@@ -16,9 +16,12 @@ as the engine receives it, up to what `Adapter.Script` lists as left out.
 
 namespace Flowtract.Adapter
 
+/-- 意味: スクリプトの中での、文字列 `s`。`;` で終わらなければ、後に `;` を置く。 -/
+def sentText (s : String) : String := s ++ if endsStatement s then "\n" else "\n;\n"
+
 /-- 意味: 文の並びを、1 つのスクリプトの文字列につないだもの。空白だけの文字列は除く。`;` で終わらない文字列の後に `;` を置く。 -/
 def scriptText (texts : List String) : String :=
-  String.join ((texts.filter (!blankText ·)).map fun s => s ++ if endsStatement s then "\n" else "\n;\n")
+  String.join ((texts.filter (!blankText ·)).map sentText)
 
 /-- 意味: クエリ `query` の結果で、テーブル `relation` を作り直す文。`columns` は、文に書かれる列の一覧。
 

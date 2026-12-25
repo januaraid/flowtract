@@ -28,10 +28,10 @@ reading_phrase scClosed (b : Bool) (bs : List Bool) :
     "始まりを真、終わりを偽とした並び{bs}は、交互で、終わりで閉じている（並びの前に始まっているか：{b}）" := Tree.Closed b bs
 reading_phrase scBegins : "文からトランザクションの始まりか終わりかを取り出す関数（どちらでもなければ値なし）" := Tree.Cut.begins?
 reading_phrase scHiding (s : Tree.Scope) (ns : List String) : "{s}から変数{ns}を除いたもの" := s.hiding ns
-reading_phrase scFill (ps : List (Option String × String)) (a : Tree.Dynamic.At) (n : Nat) (ts : List Tree.Dynamic.Token) :
+reading_phrase scFill (ps : List (Option String × String)) (a : Tree.Dynamic.At) (n : Nat) (ts : List Lex.Piece) :
     "部分の並び{ts}のパラメーターを、値{ps}の変数で置き換えた文字の並び（{a}から、{n}番目の ? から数え、置き換えられなければ値なし）" := Tree.Dynamic.fill ps a n ts
 reading_phrase scPlain : "パラメーターの印の後ではない所" := Tree.Dynamic.At.plain
-reading_phrase scLex (cs : List Char) : "部分に切った{cs}" := Tree.Dynamic.lex cs
+reading_phrase scLex (cs : List Char) : "部分に切った{cs}" := Lex.lex cs
 
 reading_names Flowtract.GoogleSql.Tree.undeclared_refused : "served" => "宣言一覧", "st" => "途中の状態", "what" => "文の種類", "statement" => "処理名",
   "args" => "引数の式", "v" => "結果用の変数", "all" => "全部の変数", "start" => "文の始まり"
@@ -82,8 +82,10 @@ reading_phrase nmDeskAsWritten (t : Translate.Desk) (ts : List String) :
   note "EXECUTE IMMEDIATE の文字列、手続きの本体、繰り返しの中の文も含む。" := t.AsWritten ts
 reading_phrase nmAnswered (ds : Proto.Descriptors) (rs : List Translate.Response) (r : Translate.Request) (m : Proto.Msg) :
     "答え{rs}の中に、要求{r}への答えがあり、{ds}で復号した内容は{m}である" := Translate.Answered ds rs r m
-reading_phrase nmItems (d : List Tree.Served) (t : String) (m : Proto.Msg) : "ジョブの文字列{t}を、構文木の答え{m}と契約の効果{d}によって文に切ったもの（切れなければ断る理由）"
-  := Tree.Script.items d t m
+reading_phrase nmItems (d : List Tree.Served) (w : Tree.JobTexts) (t : String) (m : Proto.Msg) : "ジョブの文字列{t}（もとの文字列：{w}）を、構文木の答え{m}と契約の効果{d}によって文に切ったもの（切れなければ断る理由）"
+  := Tree.Script.items d w t m
+reading_noun nmJobTexts : "ジョブのもとの文字列" note "ジョブの始めから並ぶものと、終わりまで並ぶものの、バイト数と呼び名、その間にあるものの呼び名。文の場所を書くためだけに使う。" := Tree.JobTexts
+reading_phrase nmDeskJoined (t : Translate.Desk) (j : Nat) : "{t}の、{j}番目のジョブのもとの文字列" := t.joined j
 reading_phrase nmHas (n : Adapter.RawNode) (p : Adapter.RunPath) : "{n}に、{p}の実行がある"
   note "作成は、どのノードにもある。増分更新は、更新の宣言があるとき、全件更新は、その宣言が許すときである。" := Translate.Has n p
 
@@ -124,24 +126,33 @@ reading_noun psFadeEnding : "分割の期限を設定する文についての前
 reading_phrase psFadeNote (w n : String) : "文{w}（対象：{n}）が分割の期限を設定することについて、外部で確認する文" := Tree.fadeNote w n
 reading_phrase psHistoryNote (n : String) : "変更の履歴を残すテーブル{n}について、外部で確認する文" := Tree.historyNote n
 reading_phrase psHistoryNotes (n : String) (os : List Tree.RawOption) : "テーブル{n}の設定{os}が変更の履歴を残すときに、外部で確認する文の一覧（残さなければ空）" := Tree.historyNotes n os
-reading_phrase psConstantsOf (m : Proto.Msg) : "答えの一部{m}に書かれた定数の一覧" := Tree.constantsOf m
-reading_phrase psClipped (n : Nat) (s : String) : "{s}を、長ければ始めの{n}文字に縮めたもの" := Tree.clipped n s
-reading_phrase psBriefly (xs : List String) : "{xs}を並べて書いたもの（6 つより多ければ、残りの数を添える）" := Tree.briefly xs
-reading_phrase psOptionText (o : Tree.RawOption) : "{o}を、名前と値で書いたもの" := Tree.optionText o
-reading_phrase psOptionsText (os : List Tree.RawOption) : "設定{os}を、OPTIONS として書いたもの" := Tree.optionsText os
-reading_phrase psColumnText (a : Tree.RawAction) : "列を変える操作{a}を、列の名前とともに書いたもの（設定だけの操作では値なし）" := a.columnText
-reading_phrase psActionOptionText (k : Tree.RawOption → Bool) (a : Tree.RawAction) : "操作{a}が付ける設定のうち、{k}のものを書いたもの（無ければ値なし）" := a.optionText k
-reading_phrase psAlterText (as : List Tree.RawAction) : "操作{as}を持つ ALTER TABLE が言うこと" := Tree.alterText as
-reading_phrase psLimitsNote (n : String) (as : List Tree.RawAction) : "列の名前も型も値も変えない ALTER TABLE（対象：{n}、操作：{as}）について、外部で確認する文" := Tree.limitsNote n as
-reading_phrase psOptionNotes (k n : String) (as : List Tree.RawAction) : "{k}（対象：{n}、操作：{as}）が付ける設定について、外部で確認する文の一覧" := Tree.optionNotes k n as
+reading_phrase psKeptText (a : Bool) (k : Tree.Kept) : "式{k}を書いたもの（全部を書くか：{a}、知っている種類の定数でなければ、書かないことの印）" := Tree.keptText a k
+reading_phrase psIsNull (k : Tree.Kept) : "式{k}が NULL の定数であるかどうか" := k.isNull
+reading_noun psClearEffect : "分割の期限を NULL にする文が変えるもの" := Tree.clearEffect
+reading_phrase psAbsentNote (w n : String) : "対象{n}が無く、IF EXISTS と書かれているので何もしない文{w}について、外部で確認する文" := Tree.absentNote w n
+reading_phrase psIdleNote (s : Tree.Scope) (p n : String) (as : List Tree.RawAction) : "{s}のもとで、文を何も残さない ALTER TABLE（場所：{p}、対象：{n}、操作：{as}）について、外部で確認する文" := s.idleNote p n as
+reading_phrase psClipped (a : Bool) (n : Nat) (s : String) : "{s}を、長ければ始めの{n}文字に縮めたもの（縮めないか：{a}）" := Tree.clipped a n s
+reading_phrase psBriefly (a : Bool) (xs : List String) : "{xs}を並べて書いたもの（全部を書くか：{a}、そうでなく 6 つより多ければ、残りの数を添える）" := Tree.briefly a xs
+reading_phrase psUnsaid (a : Bool) : "書かないものがあることの印（付けるか：{a}）" := Tree.unsaid a
+reading_phrase psShortly (p : String) (f : Bool → String) : "{f}が書く、文が言うことを短く書いたもの（省いたときに添える、文の場所：{p}）" := Tree.shortly p f
+reading_phrase psItemPlace (i : Tree.Script.Item) : "文{i}の場所を書いたもの" note "成果物が与える文字列のどれかの中の、行と、行の中の文字の位置。" := i.place
+reading_phrase psOptionText (a : Bool) (o : Tree.RawOption) : "{o}を、名前と値で書いたもの（全部を書くか：{a}）" := Tree.optionText a o
+reading_phrase psOptionsText (a : Bool) (os : List Tree.RawOption) : "設定{os}を、OPTIONS として書いたもの（全部を書くか：{a}）" := Tree.optionsText a os
+reading_phrase psColumnText (b : Bool) (a : Tree.RawAction) : "列を変える操作{a}を、列の名前とともに書いたもの（全部を書くか：{b}、設定だけの操作では値なし）" := a.columnText b
+reading_phrase psPlaceOf (w : Tree.JobTexts) (s : String) (p : Nat) : "文字列{s}のバイト{p}の場所を、もとの文字列{w}の 1 つの中の行と文字の位置で書いたもの" := Tree.linePlace w s p
+reading_phrase psActionOptionText (b : Bool) (k : Tree.RawOption → Bool) (a : Tree.RawAction) : "操作{a}が付ける設定のうち、{k}のものを書いたもの（全部を書くか：{b}、無ければ値なし）" := a.optionText b k
+reading_phrase psAlterText (p : String) (as : List Tree.RawAction) : "場所{p}の、操作{as}を持つ ALTER TABLE が言うこと" := Tree.alterText p as
+reading_phrase psLimitsNote (p n : String) (as : List Tree.RawAction) : "列の名前も型も値も変えない ALTER TABLE（場所：{p}、対象：{n}、操作：{as}）について、外部で確認する文" := Tree.limitsNote p n as
+reading_phrase psOptionNotes (p k n : String) (as : List Tree.RawAction) : "{k}（場所：{p}、対象：{n}、操作：{as}）が付ける設定について、外部で確認する文の一覧" := Tree.optionNotes p k n as
 reading_phrase psGrantObject (g : Tree.RawGrant) : "{g}の対象の種類と名前" := Tree.grantObject g
-reading_phrase psGrantText (g : Tree.RawGrant) : "{g}が言うこと（役割と、与える相手）" := Tree.grantText g
-reading_phrase psPassedNotes (s : Tree.RawStmt) : "{s}か、その一部を読み飛ばすことについて、外部で確認する文の一覧" := s.passedNotes
-reading_phrase psSilentNotes (s : Tree.RawStmt) : "{s}が実行する文を何も残さないときに、それについて外部で確認する文の一覧" := s.silentNotes
+reading_phrase psGrantText (p : String) (g : Tree.RawGrant) : "場所{p}の{g}が言うこと（役割と、与える相手）" := Tree.grantText p g
+reading_phrase psPassedNotes (p : String) (s : Tree.RawStmt) : "場所{p}の{s}か、その一部を読み飛ばすことについて、外部で確認する文の一覧" := s.passedNotes p
+reading_phrase psSilentNotes (z : Tree.Scope) (p : String) (s : Tree.RawStmt) : "{z}のもとで、場所{p}の{s}が実行する文を何も残さないときに、それについて外部で確認する文の一覧" := s.silentNotes z p
 reading_phrase psToConfirm (t : String) : "記録{t}が、文ごとの前提として挙げるものかどうか" := Tree.toConfirm t
-reading_names Flowtract.GoogleSql.Tree.commands_passed : "s" => "文の前の範囲", "s'" => "文の後の範囲", "joined" => "変数の表", "st" => "読んだ文", "cs" => "モデルの文", "t" => "前提の文"
+reading_names Flowtract.GoogleSql.Tree.shortly_whole : "place" => "文の場所", "text" => "書き方"
+reading_names Flowtract.GoogleSql.Tree.commands_passed : "place" => "文の場所", "s" => "文の前の範囲", "s'" => "文の後の範囲", "joined" => "変数の表", "st" => "読んだ文", "cs" => "モデルの文", "t" => "前提の文"
 reading_noun psAlterEffect : "列の名前も型も値も変えないALTERが変えるもの" := Tree.alterEffect
-reading_phrase psDescribedNotes (c : Tree.RawTable) : "新しいテーブル{c}に付けた説明と札について、外部で確認する前提の文の一覧（無ければ空）" := Tree.describedNotes c
+reading_phrase psDescribedNotes (p : String) (c : Tree.RawTable) : "場所{p}の文が作る新しいテーブル{c}に付けた説明と札について、外部で確認する前提の文の一覧（無ければ空）" := Tree.describedNotes p c
 reading_names Flowtract.GoogleSql.Tree.item_passed : "env" => "読み取りの環境", "s" => "文の前の範囲", "s'" => "直した後の範囲", "it" => "文", "ddl" => "DDLか", "m" => "解析器の答え",
   "r" => "読んだ結果", "st" => "読んだ文", "joined" => "変数の表", "cs" => "直した並び", "t" => "前提の文"
 reading_phrase psSent (d : String → Translate.Desk) (n : Adapter.RawNode) (p : String) (s : Tree.Scope) (ts : List String) :

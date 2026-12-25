@@ -124,7 +124,6 @@ reading_phrase inputContractsTerm (i : Verify.Input) : "{i}の、契約を指す
 reading_phrase inputElab (i : Verify.Input) (L : Verify.Project) : "{i}の識別値を、モデルと{L}の定義で読む解釈" := i.elab L
 reading_phrase contractRefWords (c : Translate.ContractDecl) : "{c}の前提を指す参照" := Verify.contractRef c
 reading_phrase originNameWords (o : PremiseOrigin) : "{o}の機械可読の名前" := Verify.originName o
-reading_phrase runErrorsWords : "SQL の有効性の前提に含まれないことを述べる文" := Verify.runErrorsStatement
 reading_phrase checksWords (m : Verify.Model) (c : Verify.Counterexample) (b : RunWorld) (st : Nat → Step) : "{b}と選択{st}のもとで、{c}について計算で確かめることが{m}で成り立つ" := c.Checks m b st
 reading_phrase counterexampleWellFormed (m : Verify.Model) (c : Verify.Counterexample) : "{c}のデータの形は、{m}に合い整っている" note "同じテーブル、同じノードの実行日、同じ呼び出しを 2 回書いていない。示すエラーは、実行計画の不備を表す種類ではない。" := c.WellFormed m
 reading_phrase showsBWords (m : Verify.Model) (c : Verify.Counterexample) (st : Nat → Step) (w : RunWorld) : "{w}と選択{st}での{m}の実行が{c}のとおりかどうか" := c.showsB m st w
@@ -143,10 +142,9 @@ reading_phrase printedPremiseWords (p : OutsidePremise) : "検証の報告の前
 reading_phrase printedInputs (ts : List String) : "1 つの文が何度も参照する入力{ts}の行が、その文の中で変わらないという前提" := Verify.PrintedPremise.inputsUnchanged ts
 reading_phrase printedVisible (ts : List String) : "テーブル{ts}の行と値が、実行するアカウントから隠されていないという前提" := Verify.PrintedPremise.rowsVisible ts
 reading_phrase buildsTablesOf (d : Translate.Delivered) : "{d}の閉包が、テーブルを作るか" := Verify.buildsTables d
-reading_phrase printedReading (s : String) : "成果物の読み取りについての前提{s}" := Verify.PrintedPremise.reading s
+reading_phrase printedReading (s : String) (ns : List String) : "成果物の読み取りについての前提{s}（当たるノード：{ns}）" := Verify.PrintedPremise.reading s ns
 reading_phrase printedStatement (n s : String) : "ノード{n}が送る文についての前提{s}" := Verify.PrintedPremise.statementSuccess n s
 reading_phrase printedValidity : "SQL が BigQuery で有効であるという前提" := Verify.PrintedPremise.sqlValidity
-reading_phrase printedValidityScope : "SQL の有効性の前提に含まれないことの断り" := Verify.PrintedPremise.sqlValidityScope
 reading_phrase savedKindContracts : "契約の全体という比較の項目" := Verify.Saved.Kind.contracts
 
 /-! ## The examples of a verification -/

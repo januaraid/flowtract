@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Lex
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Core.Builtin.Time.Format
 
@@ -50,52 +51,50 @@ inductive Token where
   | sign (c : Char)
   deriving DecidableEq, Repr
 
-/-- What stands before the closing quotes `close`, and what follows them. A backslash takes the next character with it,
-also in a raw string. -/
-def upTo (close : List Char) (lines : Bool) : List Char → Option (List Char × List Char)
-  | [] => none
-  | c :: s =>
-    if close.isPrefixOf (c :: s) then some ([], (c :: s).drop close.length)
-    else if c = '\\' then match s with
-      | [] => none
-      | d :: s => (upTo close lines s).map fun x => (c :: d :: x.1, x.2)
-    else if c = '\n' && !lines then none
-    else (upTo close lines s).map fun x => (c :: x.1, x.2)
+/-- 意味: 部分（`Lex.lex`）1 つを、定数の字句として見たもの。空白、注釈、閉じていない部分では「なし」。 -/
+def token? (p : Lex.Piece) : Option Token :=
+  match p.kind with
+  | .text => some (.quoted p.body)
+  | .name => some (.word (String.ofList (p.body.map Char.toUpper)))
+  | .word => some (.word (String.ofList (p.chars.map Char.toUpper)))
+  | .sign => p.chars.head?.map .sign
+  | .blank | .comment | .broken => none
 
-/-- A string from its first quote on. -/
-def stringAt (s : List Char) : Option (List Char × List Char) := match s with
-  | q :: r =>
-    if q = '\'' || q = '"' then
-      if [q, q].isPrefixOf r then upTo [q, q, q] true (r.drop 2) else upTo [q] false r
-    else none
-  | [] => none
+/-- 意味: 文字列にある字句の並び。閉じていない引用符か注釈から後ろは、入らない。 -/
+def tokensSeen (s : List Char) : List Token := (Lex.lex s).filterMap token?
 
-def isIdChar (c : Char) : Bool := c.isAlphanum || c = '_'
+/-- 意味: 文字列を区切ったもの。引用符か注釈が閉じていないか、逆引用符の中に `\` があれば「なし」。 -/
+def tokens (s : List Char) : Option (List Token) :=
+  let ps := Lex.lex s
+  if ps.any fun p => p.kind == .broken || p.kind == .name && p.chars.contains '\\' then none else some (ps.filterMap token?)
 
-/-- 意味: 文字列を区切る。引用符が閉じていない、逆引用符の中に `\` がある、などで区切れなければ「なし」。`fuel` は残りの歩数。 -/
-def tokens : (fuel : Nat) → List Char → Option (List Token)
-  | _, [] => some []
-  | 0, _ => none
-  | fuel + 1, c :: s =>
-    if c.isWhitespace then tokens fuel s
-    else if c = '#' || ['-', '-'].isPrefixOf (c :: s) then tokens fuel (s.dropWhile (· ≠ '\n'))
-    else if ['/', '*'].isPrefixOf (c :: s) then do
-      let x ← upTo ['*', '/'] true (s.drop 1)
-      tokens fuel x.2
-    else if c = '`' then do
-      let x ← upTo ['`'] false s
-      if '\\' ∈ x.1 then none else (tokens fuel x.2).map (.word (String.ofList (x.1.map Char.toUpper)) :: ·)
-    else if c = '\'' || c = '"' then do
-      let x ← stringAt (c :: s)
-      (tokens fuel x.2).map (.quoted x.1 :: ·)
-    else if isIdChar c then
-      let w := String.ofList (((c :: s).takeWhile isIdChar).map Char.toUpper)
-      let r := (c :: s).dropWhile isIdChar
-      if w ∈ ["R", "B", "RB", "BR"] && (r.head? = some '\'' || r.head? = some '"') then do
-        let x ← stringAt r
-        (tokens fuel x.2).map (.quoted x.1 :: ·)
-      else (tokens fuel r).map (.word w :: ·)
-    else (tokens fuel s).map (.sign c :: ·)
+/-- 題名: 空白と注釈のほかには、区切った文字列のどの部分も、検査から漏れない
+
+変数:
+* `s` — 文字列
+* `ts` — 検査が見る字句の並び
+* `p` — 文字列の部分 -/
+theorem tokens_all {s : List Char} {ts : List Token} (h : tokens s = some ts) :
+    ∀ p ∈ Lex.lex s, p.isGap = true ∨ ∃ t ∈ ts, token? p = some t := by
+  intro p hp
+  unfold tokens at h
+  dsimp only at h
+  split at h
+  · cases h
+  · rename_i hn
+    cases h
+    have hb : p.kind ≠ .broken := fun e => hn (List.any_eq_true.2 ⟨p, hp, by simp [e]⟩)
+    have hs : p.kind = .sign → ∃ c, p.chars = [c] := fun e => by
+      have := (Lex.lex_cut s).reads p hp
+      rw [e] at this
+      obtain ⟨_, c, hc, _⟩ := this
+      exact ⟨c, hc⟩
+    cases ht : token? p with
+    | some t => exact .inr ⟨t, List.mem_filterMap.2 ⟨p, hp, ht⟩, rfl⟩
+    | none =>
+      left
+      unfold token? at ht
+      split at ht <;> simp_all [Lex.Piece.isGap]
 
 /-- 意味: 続けて書かれた引用符の中身を、つないで 1 つにする。GoogleSQL では、続けて書いた文字列は 1 つの文字列である。
 
@@ -107,7 +106,7 @@ def joinedQuotes : List Token → List Token
     | t, rest => t :: rest
 
 /-- 意味: 文字列を区切ったもの。続けて書いた引用符は、つないで 1 つとみる。 -/
-def textTokens (s : List Char) : Option (List Token) := (tokens s.length s).map joinedQuotes
+def textTokens (s : List Char) : Option (List Token) := (tokens s).map joinedQuotes
 
 /-! ## What is accepted -/
 

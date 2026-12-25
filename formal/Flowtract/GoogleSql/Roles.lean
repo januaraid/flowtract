@@ -6,9 +6,12 @@ One list for the statement GRANT of a script (`Tree.Scope`) and for the setting 
 
 namespace Flowtract.GoogleSql.Tree
 
-/-- 意味: 見える行と値を変える権限。行のアクセス制御で絞られた行、行のアクセス制御のあるテーブルの過去の内容、列の保護を通した値、列の保護を通さない値を見せる。 -/
+/-- 意味: 見える行と値を変える権限。行のアクセス制御で絞られた行、行のアクセス制御のあるテーブルの過去の内容、列の保護を通した値、列の保護を通さない値を見せる。最後のものは、ポリシータグの付いた列を、隠さずに見せる。
+
+This list is the one source: the refusal and the premise about an own role print it. -/
 def sightPermissions : List String :=
-  ["rowAccessPolicies.getFilteredData", "rowAccessPolicies.overrideTimeTravelRestrictions", "dataPolicies.maskedGet", "dataPolicies.getRawData"].map ("bigquery." ++ ·)
+  ["bigquery.rowAccessPolicies.getFilteredData", "bigquery.rowAccessPolicies.overrideTimeTravelRestrictions", "bigquery.dataPolicies.maskedGet",
+    "bigquery.dataPolicies.getRawData", "datacatalog.categories.fineGrainedGet"]
 
 /-- **The roles that may be given**: predefined roles of BigQuery that hold none of `sightPermissions`, by the table of permissions in the documentation.
 A predefined role that is not listed is refused, also one that is new.

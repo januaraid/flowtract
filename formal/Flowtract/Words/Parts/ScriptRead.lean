@@ -203,9 +203,9 @@ reading_phrase srdOptionReasons (os : List Tree.RawOption) : "新しいテーブ
   note "いまから 1 時間か 1 日以上後の有効期限も受け付ける。" := Tree.optionReasons os
 reading_phrase srdExpiresPartitions (o : Tree.RawOption) : "{o}が、分割の期限の設定かどうか" := Tree.expiresPartitions o
 reading_phrase srdFades (s : Tree.Scope) (n : String) (os : List Tree.RawOption) : "文が、テーブル{n}に{os}を設定した後の、{s}（分割の期限があれば、それを書き加える）" := s.fades n os
-reading_phrase srdSetOptions (s : Tree.Scope) (w : Bool) (n : String) (os : List Tree.RawAction) (q : Bool) :
-    "{s}のもとで、設定だけを変える操作{os}を持つ、テーブルかビュー{n}の ALTER を読んだ、モデルの文の並びと、次の文から見える範囲（ビューかどうか：{w}、IF EXISTS の有無：{q}、受け付けなければ断る理由）"
-  note "分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。" := s.setOptions w n os q
+reading_phrase srdSetOptions (s : Tree.Scope) (p : String) (w : Bool) (n : String) (os : List Tree.RawAction) (q : Bool) :
+    "{s}のもとで、設定だけを変える操作{os}を持つ、テーブルかビュー{n}の ALTER を読んだ、モデルの文の並びと、次の文から見える範囲（場所：{p}、ビューかどうか：{w}、IF EXISTS の有無：{q}、受け付けなければ断る理由）"
+  note "分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。" := s.setOptions p w n os q
 reading_phrase srdColumnLimit (e : Option Bool) (c : Tree.RawColumn) : "{c}の NOT NULL と長さと桁数と丸め方の指定から決まる、列に書ける値の制限（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.columnLimit e c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
   note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c
@@ -248,15 +248,15 @@ reading_phrase srdAlterNote (w n : String) (b : Bool) : "テーブル{n}の、�
 reading_phrase srdHasColumnOf (t : Tree.ScopeTable) (a : Tree.RawAction) : "操作{a}が設定を付ける列が、{t}に在ることの検査" := t.hasColumnOf a
 reading_phrase srdIsRename (a : Tree.RawAction) : "{a}が、列の名前を変える操作かどうか" := a.isRename
 reading_phrase srdOnlyOptions (a : Tree.RawAction) : "{a}が設定だけを変えるときの、その設定（ほかの操作なら値なし）" := a.only?
-reading_phrase srdAlterOf (s : Tree.Scope) (n : String) (q : Bool) (as : List Tree.RawAction) :
-    "{s}のもとで、テーブル{n}に列の操作{as}を順に行う ALTER TABLE から作るモデルの文の並びと、次の文から見える範囲（IF EXISTS：{q}、受け付けなければ断る理由）"
-  note "列か値が変わるなら、テーブルを、いまの内容から作った内容で置き換える文 1 つになる。変わらなければ、文は無い。" := s.alterOf n q as
+reading_phrase srdAlterOf (s : Tree.Scope) (p n : String) (q : Bool) (as : List Tree.RawAction) :
+    "{s}のもとで、テーブル{n}に列の操作{as}を順に行う ALTER TABLE から作るモデルの文の並びと、次の文から見える範囲（場所：{p}、IF EXISTS：{q}、受け付けなければ断る理由）"
+  note "列か値が変わるなら、テーブルを、いまの内容から作った内容で置き換える文 1 つになる。変わらなければ、文は無い。" := s.alterOf p n q as
 reading_phrase srdPassOver (s : Tree.Scope) (w n : String) (f : List String) (t q : Bool) :
     "{s}のもとで、{n}についての行も列も変えない文{w}を読み飛ばした結果（その文についての前提：{f}、テーブルかビューか：{t}、IF EXISTS か：{q}、受け付けなければ断る理由）"
   note "文の並びは空になり、その文が成功することを、外部で確認する事項に加える。無いと分かっているテーブルについての文は、IF EXISTS が無ければ断る。" := s.passOver w n f t q
-reading_phrase srdCommands (s : Tree.Scope) (vs : List (Tree.Col × String)) (r : Tree.RawStmt) :
-    "{s}のもとで、{r}から作るモデルの文の並びと、次の文から見える範囲（ソースに結合する変数のテーブル：{vs}、受け付けなければ断る理由）"
-  note "FROM のある UPDATE と、変数のテーブルを結合する UPDATE と DELETE は、同じ行を変える MERGE になる。" := Tree.RawStmt.commands s vs r
+reading_phrase srdCommands (s : Tree.Scope) (p : String) (vs : List (Tree.Col × String)) (r : Tree.RawStmt) :
+    "{s}のもとで、場所{p}の{r}から作るモデルの文の並びと、次の文から見える範囲（ソースに結合する変数のテーブル：{vs}、受け付けなければ断る理由）"
+  note "FROM のある UPDATE と、変数のテーブルを結合する UPDATE と DELETE は、同じ行を変える MERGE になる。" := Tree.RawStmt.commands s p vs r
 
 /-! ### DECLARE and SET -/
 

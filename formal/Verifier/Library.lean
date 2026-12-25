@@ -121,7 +121,7 @@ def stateLemmas : List Name :=
     -- a dbt microbatch, and partitions that are replaced
     ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.inWindow_some, ``Partitions.declared_step,
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
-    ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
+    ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
     -- the variables and the loops of a script
     ``Rel.checked_risks, ``Rel.next_risks, ``Rel.next_rows, ``Rel.beside_variable, ``Rel.variable_reach, ``Rel.variable_one,
     -- a dbt snapshot

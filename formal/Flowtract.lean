@@ -108,6 +108,7 @@ import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.Partitions
+import Flowtract.GoogleSql.Tree.Script.Replaced
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.SeveralTables
@@ -201,6 +202,7 @@ import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.WithQuery
 import Flowtract.GoogleSql.Tree.Read
+import Flowtract.GoogleSql.Lex
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Syntax
@@ -253,6 +255,9 @@ import Flowtract.Verify.Accepted
 import Flowtract.Verify.Origin
 import Flowtract.Verify.Shown
 import Flowtract.Verify.CauseFacts
+import Flowtract.Ask
+import Flowtract.Verify.Asks
+import Flowtract.Verify.Topics
 import Flowtract.Verify.Render
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.ReadingJa

@@ -348,7 +348,7 @@ theorem create_carries {name : String} {md : CreateMode} {p : Bool} (hk : q.kept
   · cases h1 with | create h1 => exact ⟨_, h1, fun _ => rfl⟩
   · exact exists_congr fun e => ⟨.createErr, fun h1 => by cases h1; assumption⟩
 
-theorem query_carries (hk : q.kept = true) : Carries T M its [⟨n, false, q⟩] [] (Command.Ev (M n) (seen T (M n) its) (.query q)) := by
+theorem query_carries {b : Bool} (hk : q.kept = true) : Carries T M its [⟨n, false, q⟩] [] (Command.Ev (M n) (seen T (M n) its) (.query b q)) := by
   refine carries_one (Stmt.kept_stored hk) (.inr rfl) (fun _ => []) (fun rows h1 => ⟨.query h1, fun h => by cases h⟩) (fun rs h1 => ?_) ?_
   · cases h1 with | query h1 => exact ⟨_, h1, fun h => by cases h⟩
   · exact exists_congr fun e => ⟨.queryErr, fun h1 => by cases h1; assumption⟩
@@ -730,7 +730,7 @@ theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List S
   | create _ _ _ q => obtain ⟨v, rfl⟩ := one rfl; exact create_carries hc
   | empty _ _ _ cs => obtain ⟨v, rfl⟩ := one rfl; exact empty_carries
   | drop n q => exact absurd rfl (hd n q)
-  | query q => cases List.length_eq_zero_iff.1 hv; exact query_carries hc
+  | query _ q => cases List.length_eq_zero_iff.1 hv; exact query_carries hc
   | assert q =>
     cases List.length_eq_zero_iff.1 hv
     simp only [Command.sound, Bool.and_eq_true, beq_iff_eq] at hc
