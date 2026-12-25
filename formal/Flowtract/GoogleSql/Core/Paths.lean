@@ -38,7 +38,7 @@ structure Branch where
 structure Made where
   rel : Rel
   cols : List SqlType
-  gate : Option Gate := none
+  gate : Option Gate
 
 /-- 意味: 文 1 つの結果の行を、どう渡すか。保存する。 -/
 def Made.delivery (m : Made) : Delivery := ⟨m.cols, false, m.gate⟩

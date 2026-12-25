@@ -19,7 +19,7 @@ namespace Flowtract.Words
 /-! ## Where the statements of a node come from (`Translate.Step`, `Translate.StepSound`) -/
 
 reading_phrase pcNameFault (ns : List String) : "出力の列の名前{ns}を断る理由（断らなければ値なし）"
-  note "断るのは、名前の無い列、解析器が付けた名前（$ で始まる）、英字か _ で始まり英数字と _ が続く形でない名前、BigQuery が予約している語で始まる名前、重複（大文字と小文字は区別しない）。" := Translate.nameFault? ns
+  note "断るのは、名前の無い列、解析器が付けた名前（$ で始まる）、BigQuery が列の名前に使わせない文字を含むか 300 文字を超える名前、BigQuery が予約している語で始まる名前、重複（大文字と小文字は区別しない。É と é のような、ASCII の外の文字も含む）。" := Translate.nameFault? ns
 reading_phrase pcColumnFault (cs : List (String × SqlType)) : "名前と型の並び{cs}を、出力の列として断る理由（断らなければ値なし）"
   note "名前の決まりに反する列と、BigQuery のテーブルに保存できない型の列を断る。" := Translate.columnFault? cs
 reading_noun pcScript : "変換するスクリプト"
@@ -181,7 +181,20 @@ reading_phrase pcStateSatisfies (n : String) (inv : Table → Prop) : "テーブ
 
 /-! ## The premises a run states itself (`Flowtract.Verify.Bridge`) -/
 
-reading_phrase pcSchemaPremise (t : Schema.Table) : "外部の入力テーブルがあり、どの行も宣言{t}に合うという前提" := Verify.schemaPremise t
+reading_phrase pcSchemaPremise (P : Verify.Program) (t : Schema.Table) :
+    "{P}の外部の入力テーブルがあり、どの行も宣言{t}に合うという前提"
+  note "複数の文が読む入力の、テーブル名だけの名前は、どれかの場合に起こる読み取りの内容を指す。" := Verify.schemaPremise P t
+reading_phrase pcSeverally (P : Verify.Program) (t : String) : "{t}が、{P}の複数の文が読む入力かどうか" := P.severally t
+reading_phrase pcReadingsIn (reads rs : List String) : "読み取りの名前{rs}のうち{reads}にあるもの（1 つも無ければ全部）" := Verify.readingsIn reads rs
+reading_phrase pcAmongAt (P : Verify.Program) (p : Verify.Case) : "{P}の、複数の文が読む入力と、場合{p}に起こる読み取りの名前の一覧" := P.amongAt p
+reading_phrase pcInCase (P : Verify.Program) (p : Verify.Case) (db : Database) : "{db}は、{P}の場合{p}のものである"
+  note "実行の前の状態を持つテーブルの有無が、その場合のとおりで、複数の文が読む入力の、テーブル名だけの名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。" := P.InCase p db
+reading_phrase pcClosureReads (t : String) (vs : Core.Views) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビュー{vs}と対象{t}を通して）" := Core.Closure.reads t vs c
+reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、複数の文が読む入力（{m}）のテーブル名だけの名前は、読み取りのどれか 1 つの内容を指す" := Verify.NamedBy m db
+reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、複数の文が読む入力も、その読み取りも、宣言された入力であるかどうか" := m.amongDeclared
+reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、複数の文が読む入力と、その読み取りの名前の一覧" := m.among
+reading_phrase pcProgramAmong (P : Verify.Program) : "{P}の、複数の文が読む入力と、その読み取りの名前の一覧" := P.among
+reading_phrase pcDeliveredAmong (d : Translate.Delivered) : "{d}の、複数の文が読む入力と、その読み取りの名前の一覧" := d.among
 reading_phrase pcStatePremise (t : Schema.Table) : "実行の前にテーブルがあれば、どの行も期待するスキーマ{t}に合うという前提"
   note "行の形だけを述べる。どの行があるか、重複があるか、値がどの範囲にあるかは述べない。" := Verify.statePremise t
 reading_phrase pcContractPremise (all : List Core.Contract) (c : Translate.ContractDecl) : "外部の処理が、契約の定数{all}の中の{c}に従うという前提" := Verify.contractPremise all c
@@ -201,8 +214,8 @@ reading_phrase pcAllRefs (P : Verify.Program) (ref : Schema.Table → String × 
     "{P}について Flowtract が置く前提を指す参照に、作成者の前提の参照{u}を続けた一覧（スキーマの参照は{ref}で求める）" := P.allRefs ref u
 reading_phrase pcOutcomes (P : Verify.Program) (E : RunWorld) : "{E}での、{P}の実行の意味"
   note "入力ごとに、テーブルの有無がそのとおりであるどの実行の結果も許す。成功しうるなら結果の行、起こりうるエラーがあるなら失敗。測る大きさが INT64 に収まる実行だけを数える。" := P.outcomes E
-reading_phrase pcProgramElab (P : Verify.Program) (c : List (String × Digest)) (ref : Schema.Table → String × Digest) (L : Verify.Project) :
-    "{P}の 1 回の検証で、識別値が何を指すかの対応（依存閉包の識別：{c}、スキーマの参照は{ref}で求め、プロジェクトの定義は{L}）" := P.elab c ref L
+reading_phrase pcProgramElab (P : Verify.Program) (c : Digest → Option Core.Stage) (ref : Schema.Table → String × Digest) (L : Verify.Project) :
+    "{P}の 1 回の検証で、識別値が何を指すかの対応（ノードの識別値は{c}で引き、スキーマの参照は{ref}で求め、プロジェクトの定義は{L}）" := P.elab c ref L
 reading_phrase pcProgramMoment (P : Verify.Program) (E : RunWorld) : "世界{E}で{P}の対象を作る文を始める時点" note "ビューなら、それを読む文を始める時点。" := P.moment E
 reading_phrase pcProgramAdmissible (m : RunMoment) (P : Verify.Program) (as : List AssumptionDef) (db : Database) :
     "{db}は、{P}の入力テーブルの宣言と、実行の前にあるテーブルの期待するスキーマに合い、{m}を実行の時点として、前提{as}をすべて満たす" := @Verify.Program.Admissible m P as db
@@ -211,12 +224,12 @@ reading_phrase pcCaseOf (db : Database) : "テーブルの有無を{db}のとお
 /-! ## The SQL of a run (`Flowtract.Verify.EndToEnd`) -/
 
 reading_phrase pcSqlRun {U : Type} (sha : ByteArray → String) (si : Translate.StepInput) (T : Translate.Delivered) (p : Verify.Case) (E : RunWorld)
-    (F : Translate.FullTables U) (r : Except Core.Err Table) :
-    "場合{p}と{E}のもとで、{F}に対して{T}の SQL を実行した後の対象について、{r}が許される（契約は{si}から{sha}を使って読む）"
+    (F : String → Translate.FullTables U) (r : Except Core.Err Table) :
+    "場合{p}と{E}のもとで、どの文も{F}の定める内容のテーブルを見つけるとき、{T}の SQL を実行した後の対象について、{r}が許される（契約は{si}から{sha}を使って読む）"
   note "各ノードの SQL の解析木の意味だけで述べ、形式モデルを使わない。結果は、対象の行かエラー。" := Verify.SqlRun sha si T p E F r
-reading_phrase pcSetting {U : Type} (T : Translate.Delivered) (all : List Core.Contract) (p : Verify.Case) (E : RunWorld) (F : Translate.FullTables U) :
-    "場合{p}、{E}、{F}による{T}の実行は、契約{all}のもとで、Flowtract が置く前提をすべて満たす"
-  note "テーブルの有無が場合のとおりで、行が宣言に合い、外部の処理が契約に従い、件数などがどの実行でも INT64 に収まること。作成者の前提は含まない。" := Verify.Setting T all p E F
+reading_phrase pcSetting {U : Type} (T : Translate.Delivered) (ts : List Schema.Table) (all : List Core.Contract) (p : Verify.Case) (E : RunWorld) (F : Translate.FullTables U) :
+    "場合{p}、{E}、{F}による{T}の実行（要件の文だけが引くテーブルは{ts}）は、契約{all}のもとで、Flowtract が置く前提をすべて満たす"
+  note "テーブルの有無が場合のとおりで、行が宣言に合い、外部の処理が契約に従い、件数などがどの実行でも INT64 に収まること。作成者の前提は含まない。" := Verify.Setting T ts all p E F
 reading_phrase pcSqlColumns (T : Translate.Delivered) (n : String) (cs : List OutputColumn) :
     "{T}の SQL のうち、ノード{n}のテーブルを作る文の出力の列は、どの場合でも、名前、型、順序とも{cs}のとおりである" := Verify.SqlColumns T n cs
 

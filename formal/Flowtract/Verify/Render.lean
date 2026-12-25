@@ -126,7 +126,7 @@ def conditionText : VerifyCondition → String
   | .implementation => "the dependency closure does not check against the compiled artifacts"
   | .environment => "the execution environment is outside the supported range (the semantics digest of the project is not the one of this tool, or the dialect, the engine or a node kind is not supported). When the two semantics digests of the identification differ, the Flowtract Lean package the project is built against is not the one of this tool: make the revision the project requires (the entry flowtract-formal of its lakefile.toml) the release this tool comes from, which `flowtract --version` names. " ++ renewPackages
   | .support => "the dependency closure is outside the supported range"
-  | .types => "a statement does not fit the target and its columns, an assumption is not defined, or an assumption is about a table that is not a legitimate input"
+  | .types => "a statement does not fit the target and its columns, an assumption is not defined, or an assumption is about a table that is not a legitimate input. Is it a declared table that no statement of the SQL reads? Then a join may be missing in the SQL"
   | .outputColumns => "the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)"
   | .nonempty => "the requirement system has no proposition: there is nothing to verify"
   | .obligations => "a proposition is not proved"
@@ -605,14 +605,14 @@ def keptTypes (t : Schema.Table) : List String := (modelColumns t).map (·.2.tex
 
 /-- 意味: ノードの出力の列の名前（変換が導出したもの）。ノードが無ければ空。 -/
 def nodeColumns (i : Input) (node : String) : List String :=
-  match i.translation.nodes.find? (·.name == node) with
+  match i.translation.goal.nodes.find? (·.name == node) with
   | some n => n.columns.map (·.1)
   | none => []
 
 /-- 意味: 場合 `p` に実行する文のうち、`node` という名前のテーブルを作る文の、出力の列の名前と型の名前。いくつもの文からなるノードの、途中の
 テーブルにも使える。無ければ空。 -/
 def statementColumns (i : Input) (p : Case) (node : String) : List String × List String :=
-  match (i.translation.trees.nodes p).find? (·.name == node) with
+  match (i.translation.goal.trees.nodes p).find? (·.name == node) with
   | some y => (y.stmt.output.map (·.1), y.stmt.output.map fun c =>
       match GoogleSql.Tree.sqlType c.2.type with | .ok t => t.text | .error _ => "")
   | none => ([], [])
@@ -951,6 +951,35 @@ def expectedPost : String := "the table of every successful run on an admissible
 def reasonRun : String := "on the input below the formal model permits a run that can meet a run-time error"
 def reasonPost : String := "on the input below the formal model permits a successful run whose table does not satisfy the statement"
 
+/-- 意味: 名前 `n` の要件の文が内容を引くテーブルの名前のうちに、定義から読めなかったものがあるか。 -/
+def openNames (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.tablesOpen
+
+/-- 意味: 内容を引くテーブルの名前を、すべては読めなかった要件の文に添える文。 -/
+def openNamesText : String :=
+  "The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write one lookup per table, with the name as a text or texts joined with ++ (not a name taken from a list, a field or an interpolated text)."
+
+/-- 意味: 名前 `n` の要件の文が内容を引くのに、SQL のどの文も読まない、宣言されたテーブル。 -/
+def unreadNames (i : Input) (n : String) : List String :=
+  (i.unread.map (·.table)).filter fun t => i.consts.any fun c => c.name.toString == n && c.tables.contains t
+
+/-- 意味: 読まれないテーブルを引く要件の文に添える文。 -/
+def unreadNamesText (ts : List String) : String :=
+  ", ".intercalate ts ++ ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows."
+
+/-- 意味: 文 `n` に添える、`unreadNamesText` の文。無ければ値なし。 -/
+def unreadNote (i : Input) (n : Option String) : Option String :=
+  let ts := n.elim [] (unreadNames i)
+  if ts.isEmpty then none else some (unreadNamesText ts)
+
+/-- 意味: 要件の文が、SQL の読まないテーブルを引く命題ごとの、`unreadNamesText` の文。`check` が添える。 -/
+def unreadNotes (i : Input) : List String :=
+  i.system.propositions.filterMap fun p => (unreadNote i (some p.statement.toString)).map ("table not read, " ++ p.id ++ ": " ++ ·)
+
+/-- 意味: 名前 `n` で書いた入力の内容が、どの文が読んだものか。文ごとに読み取りの名前を分けた入力についてだけ、値がある。`among` は、その場合に起こる読み取り。 -/
+def readBy (i : Input) (among : List (String × List String)) (n : String) : Option String :=
+  (i.translation.readings.filter (·.apart)).findSome? fun x =>
+    if x.table = n && x.several then some ("the plain name; its rows are those of one of the readings of this case: " ++ ", ".intercalate ((among.lookup n).getD x.names)) else x.standsFor.lookup n
+
 /-- **A confirmed counterexample in the report**: what is violated (requirement, condition,
 formal proposition), the final table and the tables upstream, the concrete input, the
 premises that hold on it, the expected property, the actual result in the formal model,
@@ -970,6 +999,9 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
     ("conditionLabel", if run then .str runConditionLabel else optStr (t.map (·.label))),
     ("condition", if run then .str runScope else optStr (t.map (·.condition))),
     ("statement", if run then .null else optStr (t.map (·.proposition.statement.toString))),
+    ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
+    ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
+    ("inputsReadBy", .arr (i.model.inputs.filterMap fun x => (readBy i (((en.fact.bind (·.counterexample)).map fun cx => i.model.amongAt cx.case).getD i.model.among) x.table).map fun y => .obj [("name", .str x.table), ("statement", .str y)])),
     ("refutedGoal", optStr (en.expected.map fun x => match x.proof with
       | .postRefutes s as _ => i.goalLean (.post s as)
       | .runRefutes as _ => i.goalLean (.run as)
@@ -1100,6 +1132,8 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
     ("statement", optStr (t.map (·.proposition.statement.toString))),
     ("statementDigest", .str row.statement),
     ("momentOfRun", if (t.map (·.proposition.statement.toString)).any (namesMoment i) then .str Translate.momentStatementText else .null),
+    ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
+    ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
     ("coverage", coverageJson row.coverage),
     ("statedAssumptions", .arr (row.assumptions.map refJson)),
     ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
@@ -1254,7 +1288,7 @@ def premiseJson : OutsidePremise → Json
 def runErrorsStatement : String :=
   "That the compiled SQL is valid in BigQuery does not include that it runs without an error that depends on the input data (an overflow, a failing function call): that is not a premise but the proposition of normal execution, which is proved or reported as not proved in this report, under the stated assumptions and within the formal SQL semantics. Not covered by that proposition and not confirmed by Flowtract: failures the formal semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job)."
 
-/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、入力テーブルの行が実行の間に変わらないこと、SQL が BigQuery で有効で
+/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、1 つの文が何度も参照する入力テーブルの行がその文の間は変わらないこと、SQL が BigQuery で有効で
 あること、その有効性に含まれないこと、閉包が呼ぶ外部の処理の契約、Flowtract が生成した実行環境の容量と実行の時点の前提とそのもとになったノード、
 読み取りの前提の文。 -/
 inductive PrintedPremise where
@@ -1273,13 +1307,11 @@ inductive PrintedPremise where
 def generatedPremises (T : Translate.Delivered) : List PrintedPremise :=
   T.premises.map (fun p => .environment p.1 p.2) ++ if T.clockNodes.isEmpty then [] else [.clock T.clockNodes]
 
-/-- That the external inputs keep their rows during a run: a premise where a run sends more than one statement over them, that is, where
-it builds a table. A closure of views is evaluated by one statement.
+/-- That an input keeps its rows during a statement: a premise only of the inputs that one statement refers to more than once.
 
-意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという前提。閉包がテーブルを作り、外部の入力テーブルを持つときだけある。
-閉包の操作が残すテーブルは、入力ではないので、挙げない。 -/
+意味: 1 つの文が 2 度以上参照する入力の行が、その文の中で同じであるという前提。そのような入力が無ければ、無い。文と文の間に入力が変わることは、モデルに含まれる。 -/
 def inputsUnchangedOf (i : Input) : List PrintedPremise :=
-  if buildsTables i.translation && !i.translation.inputs.isEmpty then [.inputsUnchanged (i.translation.inputs.map (·.table))] else []
+  if i.translation.repeated.isEmpty then [] else [.inputsUnchanged i.translation.repeated]
 
 /-- 意味: 行を次の実行に持ち越すテーブルの行と値が、実行するアカウントから隠されていないという前提。そのようなテーブルが閉包にあるときだけある。 -/
 def rowsVisibleOf (d : Translate.Delivered) : List PrintedPremise :=
@@ -1293,13 +1325,13 @@ def saidByKind (r : Report) : List String :=
     | _ => none
 
 /-- The outside premises of a run: those of the report, the concrete schema of every
-declared input table (which column of which table is expected to be what), that these tables hold still during the run, the contracts of the external
+declared input table (which column of which table is expected to be what), that an input referred to twice by one statement holds still during it, the contracts of the external
 processing the closure calls, the premises on the execution environment, and the premises of the reading. The text report and the JSON report print this list.
 
 意味: 実行の外部の前提の一覧。報告の前提、宣言された外部入力テーブルごとの具体的なスキーマ（どのテーブルの
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
-  (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
+  (r.outsidePremises ++ (i.translation.inputs ++ i.unread).map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
     [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
     generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map PrintedPremise.reading ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
@@ -1429,6 +1461,7 @@ inductive ItemKind where
   | unusedContracts
   | ordering
   | unreadDependencies
+  | readings
   deriving DecidableEq, Repr
 
 /-- 意味: 報告に並ぶ項目 1 件。 -/
@@ -1444,6 +1477,7 @@ inductive ReportItem where
   | unusedContract (c : ContractDecl)
   | ordering (o : OrderingDependency)
   | unread (node dependency : String)
+  | reading (x : Translate.InputNames)
 
 /-- **The items of a report**, per kind and in order. The text report and the JSON report
 print these and nothing else of their kinds (`reports_same_items`).
@@ -1463,6 +1497,7 @@ def reportItems (i : Input) (r : Report) : ItemKind → List ReportItem
   | .unusedContracts => i.translation.unusedContracts.map .unusedContract
   | .ordering => i.translation.ordering.map .ordering
   | .unreadDependencies => i.translation.unread.map fun x => .unread x.1 x.2
+  | .readings => (i.translation.readings.filter (·.apart)).map .reading
 
 /-- 題名: 宣言されていて、ノードの問い合わせが読みも呼びもしない依存先は、どれも報告の項目になる
 
@@ -1495,10 +1530,11 @@ def itemJson (i : Input) : ReportItem → Json
   | .unmatched u => .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
       ("reason", .str "the requirement system has no such proposition")]
   | .premise p => p.toJson
-  | .warning w => .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)]
+  | .warning w => Translate.warningJson w
   | .unusedContract c => .obj [("name", .str (contractRef c).1), ("position", nat c.index), ("digest", .str c.digest)]
   | .ordering o => .obj [("node", .str o.node), ("assertion", .str o.assertion)]
   | .unread n d => .obj [("node", .str n), ("dependency", .str d)]
+  | .reading x => Translate.readingJson x
 
 def itemsJson (i : Input) (r : Report) (k : ItemKind) : Json :=
   .arr ((reportItems i r k).map (itemJson i))
@@ -1577,6 +1613,7 @@ def resultMembers (i : Input) (r : Report) : List (String × Json) :=
        ("runsCovered", runsCoveredJson i r)]),
    ("closure", .obj [("status", .str (closureName r.closure)), ("nodes", itemsJson i r .nodes)]),
    ("unmatchedEvidence", itemsJson i r .unmatchedEvidence),
+   ("readings", itemsJson i r .readings),
    ("outsidePremises", itemsJson i r .outsidePremises),
    ("contracts", .obj [("used", strs (contractNames r)), ("text", if (contractNames r).isEmpty then .null else .str contractsText),
       ("notCalled", itemsJson i r .unusedContracts)]),
@@ -1879,6 +1916,7 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
       (if (cx.case t.table).refresh then ", full refresh" else ""))]) ++
   cx.inputs.flatMap (fun x =>
     ["        " ++ (if i.model.states.any (·.table == x.1) then "table before the run " else "input table ") ++ x.1 ++ " (the columns of the value model, in declared order):"] ++
+      ((readBy i (i.model.amongAt cx.case) x.1).map ("          read by: " ++ ·)).toList ++
       tableLines "          " (((i.before x.1).map keptNames).getD []) x.2) ++
   cx.days.map (fun d => "        day of the run of " ++ d.1 ++ ": " ++ dateText d.2) ++
   cx.times.map (fun d => "        beginning of the run of " ++ d.1 ++ ": " ++ timestampText d.2) ++
@@ -1946,6 +1984,8 @@ def candidateLines (i : Input) (en : Entry) : List String :=
           | some (.postRefutes _ as _) | some (.runRefutes as _) =>
             if as.isEmpty then "(none stated)" else ", ".intercalate (as.map (·.toString))
           | _ => "")] ++
+    (if (t.map (·.proposition.statement.toString)).any (openNames i) then ["        names of tables: " ++ openNamesText] else []) ++
+    ((unreadNote i (t.map (·.proposition.statement.toString))).map ("        table not read: " ++ ·)).toList ++
     (match en.fact.bind (·.counterexample) with
       | some cx =>
         dataLines i true cx
@@ -2029,6 +2069,8 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
    "      stated assumptions: common: " ++ namesText i.system.commonAssumptions ++ "; individual: " ++
       namesText ((t.map (·.proposition.assumptions)).getD [])] ++
   (if (t.map (·.proposition.statement.toString)).any (namesMoment i) then ["      moment of the run: " ++ Translate.momentStatementText] else []) ++
+  (if (t.map (·.proposition.statement.toString)).any (openNames i) then ["      names of tables: " ++ openNamesText] else []) ++
+  ((unreadNote i (t.map (·.proposition.statement.toString))).map ("      table not read: " ++ ·)).toList ++
   (match row.result, row.key.2 with
     | .proved, .post => ["      scope: " ++ postScope]
     | _, _ => []) ++
@@ -2115,10 +2157,11 @@ def itemLines (i : Input) : ReportItem → List String
   | .unmatched u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++
       "]: the requirement system has no such proposition")]
   | .premise p => ["  - " ++ p.text]
-  | .warning w => ["  - " ++ w.subject ++ ": " ++ inWords w.confirm]
+  | .warning w => ["  - " ++ w.about ++ ": " ++ inWords w.confirm]
   | .unusedContract c => ["  - " ++ (contractRef c).1]
   | .ordering o => ["  - " ++ o.node ++ " after " ++ o.assertion]
   | .unread n d => ["  - " ++ n ++ " after " ++ d]
+  | .reading x => ("  - " ++ x.sentence) :: x.lines.map ("      " ++ ·)
 
 /-- One section of the text report: its heading, the kinds of items printed under it, other
 lines, and what stands there when there is nothing. -/
@@ -2182,6 +2225,7 @@ def textSections (i : Input) (r : Report) : List TextSection :=
    { head := ["Evidence that matches no proposition of the requirement system:"], kinds := [.unmatchedEvidence] },
    { head := ["Outside premises (not confirmed by Flowtract; no real environment was read):"]
      kinds := [.outsidePremises] },
+   { head := ["Input tables with several readings:"], kinds := [.readings] },
    { head := ["To be confirmed outside Flowtract as well, because of what the compiled artifacts contain (settings, macros, hooks, seeds, snapshots, batches, versions):"]
      kinds := [.readingWarnings] },
    { head := ["Contracts of external processing the results rest on: " ++ (if (contractNames r).isEmpty then "(none)" else
@@ -2276,6 +2320,10 @@ def contractLean (c : ContractDecl) : String :=
       | some e => ",\n      effect := some ⟨" ++ leanStr e.statement ++ ", " ++ (match e.reads with | [] => "[]" | ts => "[" ++ ", ".intercalate (ts.map leanStr) ++ "]") ++ ", " ++
           (match e.gives with | .table t => ".table " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ "⟩") ++ " }"
 
+/-- 意味: 複数の文が読む入力の名前と、その読み取りの名前の一覧を、Lean のソースにしたもの。無ければ空文字列。 -/
+def amongLean (ms : List (String × List String)) : String :=
+  if ms.isEmpty then "" else "\n    among := [" ++ ", ".intercalate (ms.map fun x => "(" ++ leanStr x.1 ++ ", [" ++ ", ".intercalate (x.2.map leanStr) ++ "])") ++ "]"
+
 /-- The model of a run as Lean source.
 
 意味: 実行のモデルを Lean のソースにしたもの。ノードは、テーブルかビューかと、実行計画と、出力の列の型で書く。 -/
@@ -2292,7 +2340,7 @@ def Model.lean (m : Model) : String :=
       | .result q d => (".result", q, "⟨" ++ types d.types ++ ", " ++ toString d.asRead ++ ", " ++ (Translate.gateSyn d.gate).lean "" ++ "⟩")
     "  (" ++ leanStr n.1 ++ ", " ++ kind ++ "\n      " ++ (relSyn q).lean "      " ++ "\n      " ++ rows ++ ")") ++
   (if m.clocks.isEmpty then "" else "\n    clocks := [" ++ ", ".intercalate (m.clocks.map leanStr) ++ "]") ++
-  (if m.order.isEmpty then "" else "\n    order := [" ++ ", ".intercalate (m.order.map fun x => "(" ++ leanStr x.1 ++ ", " ++ leanStr x.2 ++ ")") ++ "]") ++ " }"
+  (if m.order.isEmpty then "" else "\n    order := [" ++ ", ".intercalate (m.order.map fun x => "(" ++ leanStr x.1 ++ ", " ++ leanStr x.2 ++ ")") ++ "]") ++ amongLean m.among ++ " }"
 
 /-- A text inside a Lean comment, as written wherever that is safe: only the two pairs of
 characters that open or close a comment (a slash next to a hyphen, in either order) are
@@ -2327,7 +2375,7 @@ def programLean (P : Program) : String :=
   "{ target := " ++ leanStr P.target ++ "\n    inputs := " ++ block (P.inputs.map Schema.Table.lean) ++
   "\n    states := " ++ block (P.states.map Schema.Table.lean) ++
   (if P.contracts.isEmpty then "" else "\n    contracts := " ++ block (P.contracts.map contractLean)) ++
-  "\n    nodes := " ++ block (P.nodes.map fun n => "  (" ++ leanStr n.1 ++ ", " ++ (stageSyn n.2).lean "      " ++ ")") ++ " }"
+  "\n    nodes := " ++ block (P.nodes.map fun n => "  (" ++ leanStr n.1 ++ ", " ++ (stageSyn n.2).lean "      " ++ ")") ++ amongLean P.among ++ " }"
 
 /-- **The generated Lean module**: the model of the run and, for every proposition of the
 requirement system, the goal under the assumptions stated for it and the goal of their
@@ -2437,7 +2485,7 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     text := fun d => (text d).or (ownPremiseText i d)
     deps := fun d => if (ownPremiseText i d).isSome then some ((deps d).getD []) else deps d
     limit := limit
-    lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
+    lowered := fun d => (i.translation.goal.nodes.find? (·.definitionDigest == d)).map fun n =>
       match n.stage with
         | .result q ⟨_, _, none⟩ | .view q _ => (relSyn q).lean ""
         | x => String.join ((Translate.conditionLines (n.name, x)).map fun l => "-- " ++ inComment l ++ "\n") ++ (stageSyn x).lean ""
@@ -2582,8 +2630,9 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("model", .obj [("target", .str i.model.target),
       ("inputs", .arr (i.model.inputs.map Translate.sourceJson)),
       ("tablesThatKeepTheirContent", .arr (i.model.states.map Translate.sourceJson)),
-      ("nodes", .arr (i.translation.nodes.map Translate.nodeJson)),
+      ("nodes", .arr (i.translation.goal.nodes.map Translate.nodeJson)),
       ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm i.translation.reader))),
+      ("readings", .arr ((i.translation.readings.filter (·.apart)).map Translate.readingJson)),
       ("generatedPremises", .arr ((generatedPremises i.translation).map PrintedPremise.toJson))]),
     ("warnings", .arr (i.translation.warnings.map fun w => itemJson i (.warning w))),
     ("propositions", .arr ((propositionTexts i.system).map fun t =>
@@ -2592,6 +2641,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
         ("requirement", .str t.requirement), ("title", .str t.title),
         ("conditionLabel", .str t.label), ("condition", .str t.condition),
         ("statement", .str t.proposition.statement.toString),
+        ("unreadTables", optStr (unreadNote i (some t.proposition.statement.toString))),
         ("statedAssumptions", strs (stated.map (·.toString))),
         ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
         ("individualAssumptions", strs (t.proposition.assumptions.map (·.toString))),

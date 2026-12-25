@@ -4,8 +4,9 @@ import Flowtract.GoogleSql.Core.Rel
 # Flowtract.GoogleSql.Core.Grounds — why a function is taken not to fail
 
 For most functions the model says for which arguments a call can fail; for the others it does not. **That it does not fail there is
-trusted, not proved.** This file records for every function on which grounds. There are four kinds, and none is complete by itself:
+trusted, not proved.** This file records for every function on which grounds. There are five kinds, and none is complete by itself:
 
+* the page of the documentation says itself what the specification states;
 * the page of the documentation says that the function never fails;
 * the page, or the page on its operators, names cases of failure: others are then left out by it. A page need not be exhaustive;
 * the published implementation (GoogleSQL, at the commit the analyzer is built from) has no other failing path. BigQuery need not agree with it;
@@ -508,7 +509,7 @@ def PosFn.grounds : PosFn → List Ground
   | .ntile => [.named "numbering_functions", engine]
   | .shift _ | .percentileCont _ _ | .percentileDisc _ => [.named "navigation_functions", engine]
   | .rowNumber | .rank | .denseRank | .percentRank | .cumeDist | .first _ | .last _ | .nth _ => [engine]
-  | .fresh .rand => [engine]
+  | .fresh .rand | .fresh .writtenTimestamp | .fresh .writtenDate | .fresh .writtenDatetime | .fresh .writtenTime => [engine]
   | .fresh .uuid => [.source "public/functions/uuid.cc"]
 
 /-- 題名: 契約のある外部の関数のほかの集約関数には、失敗しないとみなす根拠が 1 つは書いてある -/

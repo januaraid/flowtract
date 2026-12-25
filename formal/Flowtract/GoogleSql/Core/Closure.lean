@@ -197,10 +197,13 @@ def Delivery.pick (d : Delivery) (db : Database) (q : Rel) : Rel := match d.gate
   | none => q
   | some g => if g.open db then q else g.idle d.types
 
-/-- 意味: 条件のために、ノードが読むテーブル。条件のテーブルと、文の直前の版。条件が成り立つかどうかによらない。 -/
+/-- 意味: 条件が読むテーブル。条件の値と、文の直前の版。条件が成り立つかどうかによらない。 -/
+@[simp] def Gate.reads (g : Gate) : List String := g.flag :: g.before.toList
+
+/-- 意味: 条件のために、ノードが読むテーブル。条件が無ければ、何も無い。 -/
 def Delivery.reads (d : Delivery) : List String := match d.gate with
   | none => []
-  | some g => g.flag :: g.before.toList
+  | some g => g.reads
 
 @[simp] theorem Delivery.pick_none {ts : List SqlType} {b : Bool} {db : Database} {q : Rel} : Delivery.pick ⟨ts, b, none⟩ db q = q := rfl
 

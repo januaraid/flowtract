@@ -26,7 +26,7 @@ structure Node where
   name : String
   isView : Bool
   stmt : Stmt
-  gate : Option Core.Gate := none
+  gate : Option Core.Gate
 
 /-- A stored row, read by position. -/
 def store (r : List Value) : Stored := (r[·]?)

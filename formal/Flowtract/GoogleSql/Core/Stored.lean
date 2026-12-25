@@ -327,7 +327,7 @@ theorem Row.write_typed {r r' : Row} {ts : List SqlType} (ht : r.Typed ts) (h : 
 例: `IF n > 0 THEN INSERT …` の INSERT では、`flag` は `n > 0` の値を持つテーブル、`before` は INSERT の前の対象のテーブル。 -/
 structure Gate where
   flag : String
-  before : Option String := none
+  before : Option String
   deriving DecidableEq
 
 /-- 意味: 文の結果の行を、どう渡すか。`types` は、列の型。`asRead` が偽なら、テーブルに書き込む（`Row.write`）。真なら、論理ビューを読む別の問い合わせに
@@ -336,10 +336,10 @@ structure Gate where
 structure Delivery where
   types : List SqlType
   asRead : Bool := false
-  gate : Option Gate := none
+  gate : Option Gate
   deriving DecidableEq
 
-instance : Coe (List SqlType) Delivery := ⟨fun ts => { types := ts }⟩
+instance : Coe (List SqlType) Delivery := ⟨fun ts => ⟨ts, false, none⟩⟩
 
 /-- 意味: 行を渡した結果。NULL の要素を持つ配列があれば、書き込むときも、読まれるだけのときも、渡せない（`none`）。 -/
 def Row.give (r : Row) : Delivery → Option Row

@@ -37,7 +37,7 @@ def conditions(text):
             t = "\n".join(body)
             listed = t[t.rfind("statements :="):] if "statements :=" in t else ""
             out.append((requirement, number, re.search("title := " + STRING, t).group(1), t,
-                        re.findall(r"``([\w.'«»]+)", listed)))
+                        re.findall(r"``([\w.'«»?!]+)", listed)))
 
     for line in text.replace("\r\n", "\n").split("\n"):
         new = re.match(r'  \{ id := "(REQ-\d+)"', line)

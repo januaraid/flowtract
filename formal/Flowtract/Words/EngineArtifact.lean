@@ -91,6 +91,9 @@ reading_noun roleBefore : "クエリの前の SQL" := Adapter.Role.before
 reading_noun roleAfter : "クエリの後の SQL" := Adapter.Role.after
 reading_noun roleHeader : "sql_header" := Adapter.Role.header
 reading_noun roleOperation : "操作の本体" := Adapter.Role.operation
+reading_noun roleLibrary : "ノードが呼ぶ関数を定義する、別の操作の SQL" := Adapter.Role.library
+reading_phrase nodeDefines (n : Adapter.RawNode) : "{n}が自分で定義する、ジョブの後にも残る関数の名前の一覧" := n.defines
+reading_phrase definedFunctionsOf (s : String) : "SQL の文字列{s}が CREATE FUNCTION で定義する、ジョブの後にも残る関数の名前の一覧" := Adapter.definedFunctions s
 reading_phrase dbtRunsOf (c : Adapter.Dbt.Context) (fr : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}の、実行の種類ごとに送るジョブ（文脈は{c}、全件更新のマニフェストは{fr}）" := Adapter.Dbt.runsOf c fr e
 reading_phrase dbtHookSql (c : Adapter.Dbt.Context) (key : String) (e : Adapter.Json) : "dbt のモデル{e}の、名前{key}のフックのうち実行されるものの SQL の一覧（書かれた順、文脈は{c}）" := Adapter.Dbt.hookSql c key e
 reading_phrase dbtHooksOf (key : String) (e : Adapter.Json) : "dbt のモデル{e}に書かれた、名前{key}のフックの一覧" := Adapter.Dbt.hooksOf key e
@@ -123,6 +126,7 @@ reading_phrase hexNumber (cs : List Char) : "文字の並び{cs}が 16 進法で
 reading_phrase dbtShadowedBy (e : Adapter.Json) : "マクロ{e}が、フックと本文の中で取って代わる語（this、ref、source、config のうち）の一覧" := Adapter.Dbt.shadowedBy e
 reading_phrase dbtRelationOf (e : Adapter.Json) : "dbt のモデル{e}のテーブルの名前（SQL に書く形）" := Adapter.Dbt.relationOf e
 reading_phrase dbtSettingProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものの一覧（文脈は{c}）" := Adapter.Dbt.settingProblems c e
+reading_phrase dbtContextBehind (c : Adapter.Dbt.Context) : "{c}での、一時的なモデルと、それをたどった先の依存先の一覧" := c.behind
 reading_phrase dbtContextSourceTexts (c : Adapter.Dbt.Context) : "{c}での、ソースの書き方と名前の一覧" := c.sourceTexts
 reading_phrase dbtBasesOf (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}が直接にかビューを通して読む、プロジェクトのテーブルの識別名と要素の一覧（文脈は{c}）" := Adapter.Dbt.basesOf c e
 reading_phrase dbtReplacedAlways (c : Adapter.Dbt.Context) (inc : Option Adapter.Json) (id : String) (b : Adapter.Json) : "識別名{id}の要素{b}のテーブルを、全件更新の指定が無い実行でも作り直すかどうか（文脈は{c}、増分の結果は{inc}）" := Adapter.Dbt.replacedAlways c inc id b
