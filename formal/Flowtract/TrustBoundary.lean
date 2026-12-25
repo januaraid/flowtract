@@ -168,6 +168,12 @@ External obligations (not established by Lean):
   actual schema and never says it did. A table changed outside the model (a column added
   by hand, by `on_schema_change`, by another tool) is not the state the proofs speak
   about. The premise is about shape only (`Verify.statePremise_shape_only`): it says nothing about which rows are there.
+  NOT NULL, lengths and default values are read from the statements that create the table; that the real table has these, and no others, is
+  confirmed outside, and is reported where a limit is written or a default value is used (`GoogleSql.Tree.Scope.notes`).
+* ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
+  documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
+  the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths and default values. That a statement succeeds, and that a source
+  outside the script has no such limits or default values, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
   table. The names are not part of that theorem. If the closure is not well typed the expected tables are "not available", never a partial
@@ -663,8 +669,11 @@ formal model. What it rests on and does not establish:
   in the model only.
 * **Scripts.** Where a node sends more than one statement, the analyzer parses the text (`GoogleSql.Analyzer.scriptRequest`) and
   `GoogleSql.Tree.Script.items` cuts it at the places the analyzer states. Proved: the statements stand in the text in their order, and nothing but
-  white space, comments, `;`, BEGIN and END stands around them (`GoogleSql.Tree.items_cover`). Trusted: that these places are the ends of
-  the statements, that the kind of a node of the syntax tree is right, and that BigQuery divides the text in the same way.
+  white space, comments, `;` and the words of IF, CASE and blocks stands around them and the conditions (`GoogleSql.Tree.items_cover`); a script with IF, CASE, RAISE or
+  a handler that ends with RAISE and the list of statements written for it succeed in the same states and fail in the same cases
+  (`GoogleSql.Tree.Control.flat_ok`, for any statements and conditions). Trusted: that these places are the ends of
+  the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
+  that the queries written for a condition, for RAISE, and for a DECLARE, SET or DELETE under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable, and a call of a temporary function of the script is replaced by
   its body: that this means the same is trusted. A script in which only CAST would convert

@@ -196,7 +196,7 @@ end
 /-- 意味: ノードの、どれかの場合の、どれかの文についての同じ判定。 -/
 def Stage.unprotected (D : Decls) : Stage → Bool
   | .single _ s => of s
-  | .script s => s.any (of ·.stmt)
+  | .script s _ => s.any (of ·.stmt)
   | .update c u r => (c ++ u ++ r.getD []).any (of ·.stmt)
 where
   /-- As the conversion reads it: with the clauses that `Tree.Plain` writes anew. -/

@@ -456,16 +456,13 @@ def singleConv (C : GoogleSql.Core.Decls) (vs : Views) (taken : Bool) (n : Strin
   if !plan.tables.all fun n => (C.tables n).isSome then GoogleSql.Tree.bad "pipeline" s!"{n} reads a table that is not there"
   let cols := names.zip ts
   if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ names then GoogleSql.Tree.bad "pipeline" s!"the columns of {n}"
-  .ok ⟨n, cols, if v then .view r ts else .table r ts⟩
+  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .table r ts⟩
 
 /-- 意味: 1 つのノードの変換。 -/
 def stageConv (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (vs : Views) (x : String × GoogleSql.Tree.Stage) : GoogleSql.Tree.V GoogleSql.Tree.Converted :=
   (GoogleSql.Tree.stagesConv D C vs [x]) >>= fun
     | [c] => .ok c
     | _ => GoogleSql.Tree.bad "pipeline" x.1
-
-/-- 意味: 1 つのノードの後の、見えるテーブルの名前と、その列。 -/
-def nameAfter (c : GoogleSql.Tree.Converted) : String := if c.hasState then GoogleSql.Core.after c.name else c.name
 
 /-- 意味: ノードの変換。1 回だけ行った変換が合えば、その結果を使う。 -/
 def readyConv (uses : Callee → Bool) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views) (y : Ready ds cs) :
@@ -483,10 +480,10 @@ def stagesConv (uses : Callee → Bool) (visible : String → Option Layout) (C 
   | [] => .ok []
   | y :: rest => do
     let c ← readyConv uses visible C vs y
-    let visible' := ((declared cs visible uses).addCols (nameAfter c) c.cols).tables
+    let visible' := ((declared cs visible uses).grow c.outs).tables
     match c.stage with
     | .view r _ => .ok (c :: (← stagesConv uses visible' C ((c.name, vs.plan r) :: vs) rest))
-    | _ => .ok (c :: (← stagesConv uses visible' (GoogleSql.Tree.addTable C (nameAfter c) (c.cols.map (·.2))) vs rest))
+    | _ => .ok (c :: (← stagesConv uses visible' (GoogleSql.Tree.growTables C c.outs) vs rest))
 
 theorem stageConv_single {D : GoogleSql.Tree.Decls} {C : GoogleSql.Core.Decls} {vs : Views} {n : String} {v : Bool} {s : Stmt} {found r}
     (h : s.conv D = .ok (found, r)) : stageConv D C vs (n, .single v s) = singleConv C vs (D.tables n).isSome n v (s.output.map (·.1)) found r := by
@@ -520,8 +517,8 @@ theorem readyConv_eq (uses : Callee → Bool) (visible : String → Option Layou
 theorem stagesConv_cons (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (vs : Views) (x : String × GoogleSql.Tree.Stage) (rest : GoogleSql.Tree.Stages) :
     GoogleSql.Tree.stagesConv D C vs (x :: rest) = stageConv D C vs x >>= fun c =>
       match c.stage with
-      | .view r _ => GoogleSql.Tree.stagesConv (D.addCols (nameAfter c) c.cols) C ((c.name, vs.plan r) :: vs) rest >>= fun l => .ok (c :: l)
-      | _ => GoogleSql.Tree.stagesConv (D.addCols (nameAfter c) c.cols) (GoogleSql.Tree.addTable C (nameAfter c) (c.cols.map (·.2))) vs rest >>= fun l => .ok (c :: l) := by
+      | .view r _ => GoogleSql.Tree.stagesConv (D.grow c.outs) C ((c.name, vs.plan r) :: vs) rest >>= fun l => .ok (c :: l)
+      | _ => GoogleSql.Tree.stagesConv (D.grow c.outs) (GoogleSql.Tree.growTables C c.outs) vs rest >>= fun l => .ok (c :: l) := by
   obtain ⟨n, x⟩ := x
   unfold stageConv
   cases x with
@@ -537,14 +534,14 @@ theorem stagesConv_cons (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (v
         · rfl
         · rename_i h
           have h := Decidable.not_not.1 (not_or.1 h).1
-          dsimp only
+          simp only [GoogleSql.Tree.growTables, List.foldl_cons, List.foldl_nil]
           rw [h]; rfl
       · rfl
-  | script s =>
+  | script s outs =>
     simp only [GoogleSql.Tree.stagesConv]
-    cases GoogleSql.Tree.segmentConv D C vs n s with
+    cases GoogleSql.Tree.scriptConv D C vs n s outs with
     | error e => rfl
-    | ok cl => rfl
+    | ok r => obtain ⟨seg, made⟩ := r; rfl
   | update c u r =>
     simp only [GoogleSql.Tree.stagesConv]
     cases GoogleSql.Tree.segmentConv D C vs (GoogleSql.Core.after n) c with
@@ -558,6 +555,12 @@ theorem stagesConv_cons (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (v
         · rfl
         · split <;> rfl
 
+/-- What later nodes read is declared in the tables alone. -/
+theorem declared_grow (uses : Callee → Bool) : ∀ (outs : List (String × List (String × SqlType))) (visible : String → Option Layout),
+    declared cs ((declared cs visible uses).grow outs).tables uses = (declared cs visible uses).grow outs
+  | [], _ => rfl
+  | o :: outs, visible => declared_grow uses outs ((declared cs visible uses).addCols o.1 o.2).tables
+
 theorem stagesConv_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views),
     stagesConv uses visible C vs ys = GoogleSql.Tree.stagesConv (declared cs visible uses) C vs (ys.map fun y => (y.done.raw.name, y.done.source))
   | [], _, _, _ => rfl
@@ -565,7 +568,7 @@ theorem stagesConv_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (
     rw [List.map_cons, stagesConv_cons, stagesConv, readyConv_eq]
     congr 1; funext c
     dsimp only
-    split <;> · rw [stagesConv_eq uses ys]; rfl
+    split <;> · rw [stagesConv_eq uses ys, declared_grow] <;> rfl
 
 /-- `Translate.finished`, with the statements that were converted once. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Partial ds cs) : M Translate.Delivered :=

@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Equiv
 import Flowtract.GoogleSql.Tree.Script.Read
+import Flowtract.GoogleSql.Tree.Script.Alter
 import Flowtract.GoogleSql.Tree.Script.Fit
 import Flowtract.GoogleSql.Tree.Script.Updates
 import Flowtract.GoogleSql.Tree.Script.Keyed
@@ -10,9 +11,11 @@ import Flowtract.GoogleSql.Tree.Script.Keyed
 * `Script.Syntax`, `Script.Sem` — the commands of a script and their meaning, statement by statement
 * `Script.Nodes`, `Script.Translate` — the nodes of the pipeline model that a script becomes (`Script.nodes`)
 * `Script.Equiv` — the script and its nodes have the same outcomes (`script_nodes`)
+* `Script.Control` — a script with IF and handlers as a list of statements with the same outcomes (`Control.flat_ok`)
 * `Script.Items` — the statements of a script text, one by one (`Script.items`)
 * `Script.Inline` — a call of a temporary function is replaced by the function's body
 * `Script.Read` — what the analyzer's answer for one of them says (`Script.Item.read`)
+* `Script.Alter` — default values that a row gets, and what ALTER TABLE does to rows and columns
 * `Script.Fit` — when a script may start as the pipeline starts it
 * `Script.Updates` — what INSERT, MERGE and CREATE OR REPLACE do to a table, and that their nodes do the same (`one_statement`)
 * `Script.Keyed` — a MERGE by key keeps the key unique (`merge_keeps_key`), and a MERGE that only inserts appends (`merge_appends`)

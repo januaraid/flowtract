@@ -811,7 +811,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           | .ok (.read _ s _) =>
             (s.table? n.name).bind fun own =>
               let cols := own.cols.map (·.1)
-              (unreadJob (desk "incremental") 0 (.start n.name (some (own.cols, own.limits))) (texts cols .incremental)).or
+              (unreadJob (desk "incremental") 0 (.start n.name (some own)) (texts cols .incremental)).or
                 (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
         let reasons := refusedStatement D stop found

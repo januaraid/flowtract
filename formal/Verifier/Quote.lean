@@ -100,6 +100,8 @@ deriving instance ToExpr for Same
 deriving instance ToExpr for RowCount
 deriving instance ToExpr for Placement
 deriving instance ToExpr for ContractDecl
+deriving instance ToExpr for GoogleSql.Core.Made
+deriving instance ToExpr for GoogleSql.Core.Output
 deriving instance ToExpr for GoogleSql.Core.Update
 deriving instance ToExpr for Stage
 deriving instance ToExpr for Verify.Program

@@ -336,14 +336,19 @@ theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed h _ rest]
   | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed (h.set n cols) vs rest]
 
-theorem SameData.segment {D D' : Core.Decls} (h : SameData D D') (vs : Views) (out : String) (cols : List SqlType) (s : Segment) :
-    s.ok D vs out cols = s.ok D' vs out cols := by simp only [Segment.ok, SameData.typed h]
+theorem SameData.segment {D D' : Core.Decls} (h : SameData D D') (vs : Views) (outs : List (String × List SqlType)) (s : Segment) :
+    s.ok D vs outs = s.ok D' vs outs := by simp only [Segment.ok, SameData.typed h]
+
+theorem SameData.sets : ∀ (outs : List (String × List SqlType)) {D D' : Core.Decls}, SameData D D' → SameData (D.sets outs) (D'.sets outs)
+  | [], _, _, h => h
+  | o :: outs, _, _, h => SameData.sets outs (h.set o.1 o.2)
 
 theorem SameData.stages : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (es : Stages), Stages.typed D vs es = Stages.typed D' vs es
   | _, _, _, _, [] => rfl
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
   | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages (h.set n cols) vs rest]
-  | _, _, h, vs, (n, .script s cols) :: rest => by simp only [Stages.typed, h.segment, SameData.stages (h.set n cols) vs rest]
+  | _, _, h, vs, (n, .script s outs) :: rest => by
+    simp only [Stages.typed, h.segment, SameData.stages (SameData.sets (outs.map Core.Output.told) h) vs rest]
   | _, _, h, vs, (n, .update u) :: rest => by
     simp only [Stages.typed, h.segment, (h.set n u.cols).segment, SameData.stages (h.set (Core.after n) u.cols) vs rest]
 

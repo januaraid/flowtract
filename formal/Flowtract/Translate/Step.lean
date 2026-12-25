@@ -402,7 +402,7 @@ def createScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List Stri
 
 /-- 意味: 更新するノードの、テーブルが在るときのスクリプト。`own` は、作成の後のテーブル。 -/
 def updateScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
-  let before : GoogleSql.Tree.Scope := .start n.name (some (own.cols, own.limits))
+  let before : GoogleSql.Tree.Scope := .start n.name (some own)
   let names := before.names n.name
   ⟨"incremental", texts, before, ⟨names.cur ++ start.cur, names.has ++ start.has, start.temps, names.types ++ start.types, names.used ++ start.used⟩,
     n.helpers, GoogleSql.Core.after n.name, n.dynamicSource, some own, n.staging?⟩
@@ -439,6 +439,38 @@ def refreshScripts (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql
     M (List Script) :=
   if inc.fullRefresh = .allowed then (jobsOf n columns .refresh).map fun ts => [refreshScript n start own creation ts] else .ok []
 
+mutual
+/-- 意味: 型の中の STRUCT に、NOT NULL の項目があること。 -/
+def requiredInside : Schema.ColType → Bool
+  | .struct fs => requiredField fs
+  | _ => false
+/-- 意味: 項目の並びに、NOT NULL の項目があること。項目の型の中も見る。 -/
+def requiredField : List Schema.Field → Bool
+  | [] => false
+  | .mk _ t m :: fs => decide (m = .required) || requiredInside t || requiredField fs
+end
+
+/-- 意味: スクリプトの外のテーブルを LIKE、COPY、CLONE の元にしたもののうち、宣言されたスキーマに NOT NULL の列か項目、または、長さや桁の指定のある列を持つ最初の
+もの。新しいテーブルはこれらを引き継ぐが、読み取りは、無いものとしている（`GoogleSql.Tree.Scope.inherited`）。 -/
+def copiedLimit (tables : List Schema.Table) (s : GoogleSql.Tree.Scope) : Option String :=
+  s.copied.findSome? fun name => (tables.find? (·.table == name)).bind fun t =>
+    (t.columns.find? fun c => decide (c.mode = .required) || requiredInside c.type || !c.params.isEmpty).map fun c => name ++ ", whose column " ++ c.name
+
+/-- **What a script leaves is what the next one was told.** `own` is the table after its creation: an update reads it as the table that is there
+before the run, so that no run may leave another default value.
+
+意味: スクリプトの後に見えるもの `scopes` の確認。LIKE、COPY、CLONE の元の宣言に、引き継がれる制限が無いこと。`own`（作成の後のテーブル）で分かっている
+既定の値が、どのスクリプトの後でも同じであること。 -/
+def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (scopes : List GoogleSql.Tree.Scope) : M Unit :=
+  match scopes.findSome? (copiedLimit tables) with
+  | some x => stopUnsupported n.name "CREATE TABLE LIKE, COPY or CLONE" ("of " ++ x ++
+      " is declared NOT NULL, or with a NOT NULL field, a length or a precision: the new table takes this over. Write the columns of the new table instead")
+  | none =>
+    match own.bind fun own => scopes.findSome? fun s => (s.table? n.name).bind own.difference with
+    | some c => stopUnsupported n.name "update" ("a run leaves another default value of the column " ++ c ++
+        " than the creation of the table, so that the next run would not find what was read. Write the same default value in the statements that create the table")
+    | none => .ok ()
+
 /-- **The update of a table that exists**: the update and the full refresh are read when the creation is, because the statements
 that the tools write name its columns. -/
 def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (x : Mentioned)
@@ -455,6 +487,9 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
       let update := updateScript n start own (← jobsOf n columns .incremental)
       let refresh ← refreshScripts n start own creation columns inc
       let read ← (update :: refresh).mapM (·.read desk sha)
+      checkScopes n tables (some own) (s :: read.filterMap fun
+        | .inr (_, s, _) => some s
+        | .inl _ => none)
       if !(waiting read).isEmpty then .ok (.wait (waiting read))
       else
         let seen := D.add n.name columns (own.cols.filterMap (·.2.sql?))
@@ -524,7 +559,9 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
     else
       match ← (tableScript n start creation).read desk sha with
       | .inl rs => .ok (.wait rs)
-      | .inr (ns, s, ex) => scripted sha moved tables x (.script ns) [(D, ns)] s.notes ex
+      | .inr (ns, s, ex) =>
+        checkScopes n tables none [s]
+        scripted sha moved tables x (.script ns [(n.name, n.name)]) [(D, ns)] s.notes ex
 
 /-- Steps 7 and 8 for one node: skipped while a node it reads is not done; asked for when an answer is missing; otherwise read. -/
 def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (g : Dependency.Graph)

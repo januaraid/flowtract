@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Inline
+import Flowtract.GoogleSql.Tree.Script.Items
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Script.Nodes
 
@@ -36,6 +37,19 @@ What is read and not used, with the reason:
   `Scope.notes`. Another option of an ALTER is refused: the expiry of a table or of its partitions takes rows away, a demanded filter
   makes later queries fail, a rounding mode changes the values that are written, a policy changes what a reader gets.
 
+**Default values.** The analyzer never says what the default of a column is, neither at a DEFAULT nor at a column an INSERT leaves out.
+`Default` keeps what the statement creating or altering the table wrote; it is evaluated where a row is written, as BigQuery does. A default
+Flowtract has no meaning for does not refuse the statement that defines it, only one that uses it. For a table that is there before the
+run the defaults are those of its creation: a **premise** outside the model, written to `Scope.notes` where it is used.
+
+**ALTER TABLE on columns** (`Scope.alterOf`). The actions are applied in their order to what is known of the table. If they change the
+columns, the table is replaced, in one command, by a query on its present content (`ScopeTable.remake`); if only NOT NULL or a default
+changes, there is no command. That BigQuery allows the change is a **premise** outside the model.
+
+**CREATE TABLE LIKE, COPY and CLONE** take over the columns of a table; COPY and CLONE its rows as well. They also take over NOT NULL,
+lengths and defaults. These are known for a table of the script; for another table that there are none is a **premise** outside the model,
+which `Translate.checkScopes` compares with the declared schemas.
+
 **Values on rows a condition drops.** The meaning of UPDATE and MERGE (`Dml.Ev`) evaluates a new value where it is needed. An engine may
 evaluate it on a row that the condition, or a clause, drops, as in a query. So the statement gets a query beside it that computes the
 values and the conditions of the clauses above a condition that is never TRUE (`Target.beside`): the meaning of queries permits exactly
@@ -44,9 +58,9 @@ those errors (`Core.Rel.Early`), and nobody reads its rows.
 A temporary function is replaced by its body before the rules read an answer (`Script.Inline`). CREATE TEMP FUNCTION gives no command.
 
 Refused: a function that stays after the script, one in another language than SQL, one whose body has a query or whose parameters have
-no type; DEFAULT as a value, an INSERT that leaves out columns of a table the script did not make (the default value of a column
-is not known), the UPDATE of a field of a STRUCT, nested changes of arrays, THEN RETURN, ON CONFLICT, ASSERT_ROWS_MODIFIED,
-generated columns, constraints, LIKE, CLONE, COPY, a length or precision on a type other than STRING and BYTES or below the top
+no type; the use of a default value that is not known, the UPDATE of a field of a STRUCT, nested changes of arrays, THEN RETURN, ON CONFLICT, ASSERT_ROWS_MODIFIED,
+generated columns, constraints, a new column with NOT NULL or a default in ALTER TABLE, the conversions of a column that are not in `widening`,
+a length or precision on a type other than STRING and BYTES or below the top
 level, and `SET (a, b) = e` where `e` can be a NULL STRUCT: the documents do not say what then happens.
 -/
 
@@ -56,12 +70,43 @@ open Proto (Msg Val)
 
 /-! ## What is visible -/
 
-/-- 意味: 文が書いてよいテーブルの、列と制限。`made` は、スクリプトの中で作られたこと。 -/
+/-- **What is known of the value a column gets when a statement gives it none.**
+
+意味: 文が値を与えない列に入る値について、分かっていること。
+
+* `none` — 既定の値が無い。NULL が入る（配列の列では、書き込むと空の配列になる）
+* `expr` — 既定の値の式。`written` は書かれた式の写しで、2 つの既定の値を比べるのに使う。`value` は、読み取った式
+* `unknown` — 分からないか、書かれているが Flowtract が扱えない。`why` は、その理由 -/
+inductive Default where
+  | none
+  | expr (written : Kept) (value : Expr)
+  | unknown (why : String)
+
+/-- 意味: `a` の既定の値について分かっていることが、`b` でも同じであること。`a` で分からないものは、使う文を断ってあるので、何でもよい。 -/
+def Default.keptBy : (a b : Default) → Bool
+  | .unknown _, _ => true
+  | .none, .none => true
+  | .expr a _, .expr b _ => decide (a = b)
+  | _, _ => false
+
+/-- 意味: 文が書いてよいテーブルの、列と制限と既定の値。`made` は、スクリプトの中で作られたこと。`defaults` に無い列の既定の値は、
+分からない。 -/
 structure ScopeTable where
   name : String
   cols : List (String × Ty)
   limits : List Limit := []
   made : Bool := false
+  defaults : List Default := []
+
+/-- 意味: `i` 番目の列の既定の値。 -/
+def ScopeTable.initial (t : ScopeTable) (i : Nat) : Default := (t.defaults[i]?).getD (.unknown "it is not known")
+
+/-- 意味: 2 つのテーブルが同じ列を持つのに、`own` で分かっている既定の値が `after` で違うとき、その最初の列の名前。列が違うときは、
+ここでは比べない（`stagesConv` が断る）。 -/
+def ScopeTable.difference (own after : ScopeTable) : Option String :=
+  if own.cols ≠ after.cols then none
+  else (List.range own.cols.length).findSome? fun i =>
+    if (own.initial i).keptBy (after.initial i) then none else some (((own.cols[i]?).map (·.1)).getD "")
 
 /-- 意味: 変数。`name` は書かれた名前、`table` は、値を持つ 1 行 1 列のテーブルの名前。 -/
 structure ScopeVar where
@@ -81,7 +126,8 @@ structure ScopeVar where
 * `funs` — いまのジョブの、スクリプトが作った関数
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
-* `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など -/
+* `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
+* `copied` — LIKE、COPY、CLONE の元のテーブルのうち、スクリプトの外のもの。NOT NULL、長さ、既定の値が無いことを前提にしている -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -92,10 +138,11 @@ structure Scope where
   job : Nat := 0
   notes : List String := []
   ended : List String := []
+  copied : List String := []
 
-/-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、宣言の順の列と、列ごとの制限。 -/
-def Scope.start (target : String) (existing : Option (List (String × Ty) × List Limit)) : Scope :=
-  { target, tables := (existing.map fun x => ⟨target, x.1, x.2, false⟩).toList }
+/-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
+def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
+  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList }
 
 /-- 意味: 次のジョブの前に見えるもの。変数と関数と一時テーブルはジョブとともに終わり、ほかのテーブルは残る。一時テーブルは、名前の部分が
 1 つだけのテーブルである（`Scope.createOf`）。 -/
@@ -425,18 +472,53 @@ def keepAll : Rule Msg Kept where
 /-- The parts of a target: its scan and what the statement does with its columns. -/
 abbrev RawTarget := Head × String × List Nat × String × Unit × Unit
 
+/-- The value for a column: `DEFAULT`, with the type of the column, or an expression. -/
+abbrev RawValue := Ty ⊕ Expr
+
+/-- 意味: 列に書く値の型。 -/
+def valueType : RawValue → Ty
+  | .inl t => t
+  | .inr e => e.type
+
+/-- The word DEFAULT. -/
+def defaultWord : Rule Msg Ty :=
+  oneArm "AnyResolvedExprProto" "resolved_dmldefault_node"
+    (message "ResolvedDMLDefaultProto" (fMsg _ "parent" exprBase))
+
+/-- DEFAULT, or an expression. -/
+def wordOr (e : Rule Msg Expr) : Rule Msg RawValue where
+  parse m := match oneMsg m "resolved_dmldefault_node" with
+    | some _ => (defaultWord.parse m).map Sum.inl
+    | none => (e.parse m).map Sum.inr
+  write
+    | .inl t => defaultWord.write t
+    | .inr x => e.write x
+  sound := by
+    intro m v h
+    split at h
+    · obtain ⟨t, h1, rfl⟩ := map_ok.1 h
+      have hs := defaultWord.sound m t h1
+      rw [Plain.eq t] at hs
+      rw [Plain.eq (Sum.inl t : RawValue)]
+      exact hs
+    · obtain ⟨x, h1, rfl⟩ := map_ok.1 h
+      have hs := e.sound m x h1
+      rw [Plain.eq x] at hs
+      rw [Plain.eq (Sum.inr x : RawValue)]
+      exact hs
+
 /-- The value for a column. -/
-def dmlValue (e : Rule Msg Expr) : Rule Msg Expr := message "ResolvedDMLValueProto" (fMsg _ "value" e)
+def dmlValue (e : Rule Msg Expr) : Rule Msg RawValue := message "ResolvedDMLValueProto" (fMsg _ "value" (wordOr e))
 
 /-- The values of a new row. -/
-def rowRule (e : Rule Msg Expr) : Rule Msg (List Expr) := message "ResolvedInsertRowProto" (fMsgs _ "value_list" (dmlValue e))
+def rowRule (e : Rule Msg Expr) : Rule Msg (List RawValue) := message "ResolvedInsertRowProto" (fMsgs _ "value_list" (dmlValue e))
 
 /-- A column that is given a value, as an expression, and the value. -/
-def updateItem (e : Rule Msg Expr) : Rule Msg (Expr × Expr) :=
+def updateItem (e : Rule Msg Expr) : Rule Msg (Expr × RawValue) :=
   message "ResolvedUpdateItemProto" (fMsg _ "target" e ** fMsg _ "set_value" (dmlValue e))
 
 /-- One clause of a MERGE. -/
-abbrev RawClause := String × Option Expr × String × List Col × Option (List Expr) × List (Expr × Expr)
+abbrev RawClause := String × Option Expr × String × List Col × Option (List RawValue) × List (Expr × RawValue)
 
 def clauseRule (e : Rule Msg Expr) : Rule Msg RawClause :=
   message "ResolvedMergeWhenProto"
@@ -450,28 +532,7 @@ def optionRule : Rule Msg RawOption :=
   message "ResolvedOptionProto"
     (fIdle _ "qualifier" (.str "") ** fStr _ "name" ** fMsg _ "value" keepAll ** fIdle _ "assignment_op" (.enum "DEFAULT_ASSIGN"))
 
-/-- What an ALTER does: it sets options, of the object or of one column. -/
-abbrev RawAction := Option (Option Bool × String) × List RawOption
 
-def actionRule : Rule Msg RawAction :=
-  choice "AnyResolvedAlterActionProto"
-    [arm "resolved_set_options_action_node" (message "ResolvedSetOptionsActionProto" (fMsgs _ "option_list" optionRule))
-      (fun os => (none, os)) (fun | (none, os) => some os | _ => none) (fun _ => rfl),
-     arm "resolved_alter_column_action_node"
-      (oneArm "AnyResolvedAlterColumnActionProto" "resolved_alter_column_options_action_node"
-        (message "ResolvedAlterColumnOptionsActionProto"
-          (fMsg _ "parent" (message "ResolvedAlterColumnActionProto"
-            ((fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterColumnActionProto" "is_if_exists")) ** fStr _ "column")) **
-            fMsgs _ "option_list" optionRule)))
-      (fun (c, os) => (some c, os)) (fun | (some c, os) => some (c, os) | _ => none) (fun _ => rfl)]
-    (fun a => if a.1.isSome then "resolved_alter_column_action_node" else "resolved_set_options_action_node") (fun _ => [])
-
-/-- The parts of an ALTER: the name, the actions, IF EXISTS. -/
-abbrev RawAlter := List String × List RawAction × Option Bool
-
-def alterRule : Rule Msg RawAlter :=
-  message "ResolvedAlterObjectStmtProto" (fTexts _ "name_path" ** fMsgs _ "alter_action_list" actionRule **
-    (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterObjectStmtProto" "is_if_exists")))
 
 /-- The parts of a GRANT or REVOKE: the roles, the kind of the object, its name, whom it is about. -/
 abbrev RawGrant := List String × List String × List String × List Kept
@@ -488,34 +549,155 @@ def parametersRule : Rule Msg RawParameters :=
   message "TypeParametersProto"
     (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")))
 
-/-- A column of a new table: name, type, limits, and the column itself. -/
-abbrev RawColumn := String × Ty × Option (Option Bool × List RawOption × Option RawParameters) × Option Unit × Col
+/-- A default value as it is written, and what it means. -/
+abbrev RawDefault := Kept × Default
 
-def columnRule : Rule Msg RawColumn :=
+/-- 意味: 既定の値の式を、テーブルを定義する文で読む。読めない式、問い合わせや変数や列を読む式は「分からない」とし、理由を残す。ここでは
+何も断らない。 -/
+def readDefault (e : Rule Msg Expr) (m : Msg) : Default :=
+  match oneMsg m "expression" with
+  | none => .unknown "the answer does not say its expression"
+  | some x =>
+    if !queryFree x || tally (fun _ => false) (fun y => ["googlesql.ResolvedColumnRefProto", "googlesql.ResolvedWithExprProto"].contains y.type) x != 0 then
+      .unknown "it reads a query, a variable or a column"
+    else match e.parse x with
+      | .ok v => .expr ⟨eraseMsg x⟩ v
+      | .error r => .unknown ("it is outside the supported range: " ++ r.first.describe)
+
+/-- 意味: 既定の値の規則。書かれたものを写しに残し、その意味を添える。 -/
+def defaultRule (e : Rule Msg Expr) : Rule Msg RawDefault where
+  parse m := .ok (⟨eraseMsg m⟩, readDefault e m)
+  write d := d.1.msg
+  sound m d h := by cases h; rfl
+
+/-- A column of a new table: name, type, limits, the column itself, and its default value. -/
+abbrev RawColumn := String × Ty × Option (Option Bool × List RawOption × Option RawParameters) × Option Unit × Col × Option RawDefault
+
+def columnRule (e : Rule Msg Expr) : Rule Msg RawColumn :=
   message "ResolvedColumnDefinitionProto"
     (fStr _ "name" ** fMsg _ "type" ty **
       fMsg? _ "annotations" (message "ResolvedColumnAnnotationsProto"
         ((fOpt _ "not_null").andThen (Rule.opt (vBool "ResolvedColumnAnnotationsProto" "not_null")) **
           fMsgs _ "option_list" optionRule ** fMsg? _ "type_parameters" parametersRule)) **
-      fIdle _ "is_hidden" (.bool false) ** fMsg _ "column" colRule)
+      fIdle _ "is_hidden" (.bool false) ** fMsg _ "column" colRule ** fMsg? _ "default_value" (defaultRule e))
+
+/-- What an ALTER does. `quiet` is the IF EXISTS or IF NOT EXISTS of the action.
+
+意味: ALTER の操作 1 つを、解析器の答えのまま写したもの。
+
+* `options`、`columnOptions` — テーブル、または列の設定
+* `add`、`drop`、`rename` — 列を加える、消す、名前を変える
+* `retype` — 列の型を変える。`notes` は、型とともに書かれた、NOT NULL の印と長さの写し
+* `dropRequired`、`setDefault`、`dropDefault` — NOT NULL を外す、既定の値を決める、既定の値を消す -/
+inductive RawAction where
+  | options (os : List RawOption)
+  | columnOptions (quiet : Option Bool) (column : String) (os : List RawOption)
+  | add (quiet : Option Bool) (column : RawColumn)
+  | drop (quiet : Option Bool) (column : String)
+  | rename (quiet : Option Bool) (column new : String)
+  | retype (quiet : Option Bool) (column : String) (type : Ty) (parameters : Option RawParameters) (notes : Option (Option Bool × Option RawParameters))
+  | dropRequired (quiet : Option Bool) (column : String)
+  | setDefault (quiet : Option Bool) (column : String) (value : RawDefault)
+  | dropDefault (quiet : Option Bool) (column : String)
+
+/-- The column an ALTER COLUMN is about, with IF EXISTS. -/
+def columnParent : Rule Msg (Option Bool × String) :=
+  message "ResolvedAlterColumnActionProto"
+    ((fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterColumnActionProto" "is_if_exists")) ** fStr _ "column")
+
+def columnActionTag : RawAction → String
+  | .columnOptions .. => "resolved_alter_column_options_action_node"
+  | .dropRequired .. => "resolved_alter_column_drop_not_null_action_node"
+  | .retype .. => "resolved_alter_column_set_data_type_action_node"
+  | .setDefault .. => "resolved_alter_column_set_default_action_node"
+  | .dropDefault .. => "resolved_alter_column_drop_default_action_node"
+  | _ => ""
+
+def actionTag : RawAction → String
+  | .options _ => "resolved_set_options_action_node"
+  | .add .. => "resolved_add_column_action_node"
+  | .drop .. => "resolved_drop_column_action_node"
+  | .rename .. => "resolved_rename_column_action_node"
+  | _ => "resolved_alter_column_action_node"
+
+/-- The actions of ALTER COLUMN. -/
+def columnActionRule (e : Rule Msg Expr) : Rule Msg RawAction :=
+  choice "AnyResolvedAlterColumnActionProto"
+    [arm "resolved_alter_column_options_action_node"
+      (message "ResolvedAlterColumnOptionsActionProto" (fMsg _ "parent" columnParent ** fMsgs _ "option_list" optionRule))
+      (fun ((q, c), os) => .columnOptions q c os) (fun | .columnOptions q c os => some ((q, c), os) | _ => none) (fun _ => rfl),
+     arm "resolved_alter_column_drop_not_null_action_node"
+      (message "ResolvedAlterColumnDropNotNullActionProto" (fMsg _ "parent" columnParent))
+      (fun (q, c) => .dropRequired q c) (fun | .dropRequired q c => some (q, c) | _ => none) (fun _ => rfl),
+     arm "resolved_alter_column_set_data_type_action_node"
+      (message "ResolvedAlterColumnSetDataTypeActionProto"
+        (fMsg _ "parent" columnParent ** fMsg _ "updated_type" ty ** fMsg? _ "updated_type_parameters" parametersRule **
+          fMsg? _ "updated_annotations" (message "ResolvedColumnAnnotationsProto"
+            ((fOpt _ "not_null").andThen (Rule.opt (vBool "ResolvedColumnAnnotationsProto" "not_null")) **
+              fMsg? _ "type_parameters" parametersRule))))
+      (fun ((q, c), t, p, n) => .retype q c t p n) (fun | .retype q c t p n => some ((q, c), t, p, n) | _ => none) (fun _ => rfl),
+     arm "resolved_alter_column_set_default_action_node"
+      (message "ResolvedAlterColumnSetDefaultActionProto" (fMsg _ "parent" columnParent ** fMsg _ "default_value" (defaultRule e)))
+      (fun ((q, c), d) => .setDefault q c d) (fun | .setDefault q c d => some ((q, c), d) | _ => none) (fun _ => rfl),
+     arm "resolved_alter_column_drop_default_action_node"
+      (message "ResolvedAlterColumnDropDefaultActionProto" (fMsg _ "parent" columnParent))
+      (fun (q, c) => .dropDefault q c) (fun | .dropDefault q c => some (q, c) | _ => none) (fun _ => rfl)]
+    columnActionTag (fun _ => [])
+
+def actionRule (e : Rule Msg Expr) : Rule Msg RawAction :=
+  choice "AnyResolvedAlterActionProto"
+    [arm "resolved_set_options_action_node" (message "ResolvedSetOptionsActionProto" (fMsgs _ "option_list" optionRule))
+      (fun os => .options os) (fun | .options os => some os | _ => none) (fun _ => rfl),
+     arm "resolved_add_column_action_node"
+      (message "ResolvedAddColumnActionProto"
+        ((fOpt _ "is_if_not_exists").andThen (Rule.opt (vBool "ResolvedAddColumnActionProto" "is_if_not_exists")) **
+          fMsg _ "column_definition" (columnRule e)))
+      (fun (q, c) => .add q c) (fun | .add q c => some (q, c) | _ => none) (fun _ => rfl),
+     arm "resolved_drop_column_action_node"
+      (message "ResolvedDropColumnActionProto"
+        ((fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedDropColumnActionProto" "is_if_exists")) ** fStr _ "name"))
+      (fun (q, c) => .drop q c) (fun | .drop q c => some (q, c) | _ => none) (fun _ => rfl),
+     arm "resolved_rename_column_action_node"
+      (message "ResolvedRenameColumnActionProto"
+        ((fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedRenameColumnActionProto" "is_if_exists")) ** fStr _ "name" ** fStr _ "new_name"))
+      (fun (q, c, n) => .rename q c n) (fun | .rename q c n => some (q, c, n) | _ => none) (fun _ => rfl),
+     ⟨"resolved_alter_column_action_node", columnActionRule e⟩]
+    actionTag (fun _ => [])
+
+/-- The parts of an ALTER: the name, the actions, IF EXISTS. -/
+abbrev RawAlter := List String × List RawAction × Option Bool
+
+def alterRule (e : Rule Msg Expr) : Rule Msg RawAlter :=
+  message "ResolvedAlterObjectStmtProto" (fTexts _ "name_path" ** fMsgs _ "alter_action_list" (actionRule e) **
+    (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterObjectStmtProto" "is_if_exists")))
+
+/-- The table of LIKE: its name, its number in the catalog, its full name. Without LIKE the answer has an empty message. -/
+abbrev RawLike := Option String × Int × Option String
+
+def likeRule : Rule Msg RawLike :=
+  message "TableRefProto"
+    ((fOpt _ "name").andThen (Rule.opt (vStr "TableRefProto" "name")) ** fNum _ "serialization_id" **
+      (fOpt _ "full_name").andThen (Rule.opt (vStr "TableRefProto" "full_name")))
 
 /-- What CREATE TABLE says beside the query. -/
-abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option Unit × Option Unit × Option Unit
+abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit
 
-def createRule : Rule Msg RawCreate :=
+def createRule (e : Rule Msg Expr) : Rule Msg RawCreate :=
   message "ResolvedCreateTableStmtBaseProto"
     (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")) **
-      fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" columnRule ** fIdle _ "is_value_table" (.bool false) **
-      fIdle _ "like_table" (emptyMsg "TableRefProto") ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto"))
+      fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fIdle _ "is_value_table" (.bool false) **
+      fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto"))
 
-/-- The answer for a CREATE TABLE: with a query, or without. -/
-abbrev RawTable := RawCreate × List Kept × List Kept × Option (List (String × Col) × Option Unit × Scan)
+/-- The answer for a CREATE TABLE: the declaration, the sources of CLONE and COPY, partitions, clusters, and the query of AS. -/
+abbrev RawTable := RawCreate × (Option Scan × Option Scan) × List Kept × List Kept × Option (List (String × Col) × Option Unit × Scan)
 
 /-- The parts of a CREATE TABLE without a query. -/
-def createEmpty : Rule Msg RawTable :=
+def createEmpty (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
   (message "ResolvedCreateTableStmtProto"
-    (fMsg _ "parent" createRule ** fMsgs _ "partition_by_list" keepAll ** fMsgs _ "cluster_by_list" keepAll)).comp
-    (Rule.build (fun (c, p, k) => .ok (c, p, k, none)) (fun (c, p, k, _) => (c, p, k)) (by intro ⟨c, p, k⟩ b h; cases h; rfl))
+    (fMsg _ "parent" (createRule e) ** fMsg? _ "clone_from" s ** fMsg? _ "copy_from" s ** fMsgs _ "partition_by_list" keepAll **
+      fMsgs _ "cluster_by_list" keepAll)).comp
+    (Rule.build (fun (c, l, o, p, k) => .ok (c, (l, o), p, k, none)) (fun (c, (l, o), p, k, _) => (c, l, o, p, k))
+      (by intro ⟨c, l, o, p, k⟩ b h; cases h; rfl))
 
 /-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. -/
 abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Unit × String × Option String ×
@@ -534,8 +716,8 @@ def functionRule : Rule Msg RawFunction :=
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
   | query (s : Stmt)
-  | insert (t : RawTarget) (mode : String) (cols : List Col) (query : Option Scan) (out : List Col) (rows : List (List Expr)) (access : List String)
-  | update (t : RawTarget) (access : List String) (cond : Expr) (items : List (Expr × Expr)) (source : Option Scan)
+  | insert (t : RawTarget) (mode : String) (cols : List Col) (query : Option Scan) (out : List Col) (rows : List (List RawValue)) (access : List String)
+  | update (t : RawTarget) (access : List String) (cond : Expr) (items : List (Expr × RawValue)) (source : Option Scan)
   | delete (t : RawTarget) (access : List String) (cond : Expr)
   | merge (t : RawTarget) (access : List String) (source : Scan) (on : Expr) (clauses : List RawClause)
   | truncate (t : RawTarget)
@@ -569,34 +751,34 @@ def accessRule : Rule Msg (Bool × RawGrant) :=
     (fun v => if v.1 then "resolved_revoke_stmt_node" else "resolved_grant_stmt_node") (fun _ => [])
 
 /-- An ALTER of a table, or of a view (`true`). -/
-def alterObject : Rule Msg (Bool × RawAlter) :=
+def alterObject (e : Rule Msg Expr) : Rule Msg (Bool × RawAlter) :=
   choice "AnyResolvedAlterObjectStmtProto"
-    [arm "resolved_alter_table_stmt_node" (message "ResolvedAlterTableStmtProto" (fMsg _ "parent" alterRule)) (fun v => (false, v)) (fun | (false, v) => some v | _ => none) (fun _ => rfl),
-     arm "resolved_alter_view_stmt_node" (message "ResolvedAlterViewStmtProto" (fMsg _ "parent" alterRule)) (fun v => (true, v)) (fun | (true, v) => some v | _ => none) (fun _ => rfl)]
+    [arm "resolved_alter_table_stmt_node" (message "ResolvedAlterTableStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => (false, v)) (fun | (false, v) => some v | _ => none) (fun _ => rfl),
+     arm "resolved_alter_view_stmt_node" (message "ResolvedAlterViewStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => (true, v)) (fun | (true, v) => some v | _ => none) (fun _ => rfl)]
     (fun v => if v.1 then "resolved_alter_view_stmt_node" else "resolved_alter_table_stmt_node") (fun _ => [])
 
-def createStatement (s : Rule Msg Scan) : Rule Msg (RawTable ⊕ RawFunction) :=
+def createStatement (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg (RawTable ⊕ RawFunction) :=
   choice "AnyResolvedCreateStatementProto"
-    [arm "resolved_create_table_stmt_base_node" (createTable s) .inl (fun | .inl c => some c | _ => none) (fun _ => rfl),
+    [arm "resolved_create_table_stmt_base_node" (createTable e s) .inl (fun | .inl c => some c | _ => none) (fun _ => rfl),
      arm "resolved_create_function_stmt_node" functionRule .inr (fun | .inr f => some f | _ => none) (fun _ => rfl)]
     (fun | .inl _ => "resolved_create_table_stmt_base_node" | .inr _ => "resolved_create_function_stmt_node") (fun _ => [])
 where
-  createTable (s : Rule Msg Scan) : Rule Msg RawTable :=
+  createTable (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
     choice "AnyResolvedCreateTableStmtBaseProto"
-      [⟨"resolved_create_table_stmt_node", createEmpty⟩,
+      [⟨"resolved_create_table_stmt_node", createEmpty e s⟩,
        ⟨"resolved_create_table_as_select_stmt_base_node",
         oneArm "AnyResolvedCreateTableAsSelectStmtBaseProto" "resolved_create_table_as_select_stmt_node"
-          (createAs s)⟩]
-      (fun c => if c.2.2.2.isSome then "resolved_create_table_as_select_stmt_base_node" else "resolved_create_table_stmt_node")
+          (createAs e s)⟩]
+      (fun c => if c.2.2.2.2.isSome then "resolved_create_table_as_select_stmt_base_node" else "resolved_create_table_stmt_node")
       (fun _ => [])
-  createAs (s : Rule Msg Scan) : Rule Msg RawTable :=
-    message "ResolvedCreateTableAsSelectStmtProto" (fMsg _ "parent" (asBase s))
-  asBase (s : Rule Msg Scan) : Rule Msg RawTable :=
+  createAs (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
+    message "ResolvedCreateTableAsSelectStmtProto" (fMsg _ "parent" (asBase e s))
+  asBase (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
     (message "ResolvedCreateTableAsSelectStmtBaseProto"
-      (fMsg _ "parent" createRule ** fMsgs _ "partition_by_list" keepAll ** fMsgs _ "cluster_by_list" keepAll **
+      (fMsg _ "parent" (createRule e) ** fMsgs _ "partition_by_list" keepAll ** fMsgs _ "cluster_by_list" keepAll **
         fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) **
         fIdle _ "is_value_table" (.bool false) ** fMsg _ "query" s)).comp
-      (Rule.build (fun (c, p, k, q) => .ok (c, p, k, some q)) (fun (c, p, k, q) => (c, p, k, q.getD ([], none, default)))
+      (Rule.build (fun (c, p, k, q) => .ok (c, (none, none), p, k, some q)) (fun (c, _, p, k, q) => (c, p, k, q.getD ([], none, default)))
         (by intro ⟨c, p, k, q⟩ b h; cases h; rfl))
 
 /-- 意味: スクリプトの文の答え（`AnalyzeResponse`）の規則。 -/
@@ -631,7 +813,7 @@ where
       arm "resolved_truncate_stmt_node"
         (message "ResolvedTruncateStmtProto" (fMsg _ "table_scan" tableRule))
         (fun t => .truncate t) (fun | .truncate t => some t | _ => none) (fun _ => rfl),
-      arm "resolved_create_statement_node" (createStatement s)
+      arm "resolved_create_statement_node" (createStatement e s)
         (fun | .inl c => .create c | .inr f => .function f) (fun | .create c => some (.inl c) | .function f => some (.inr f) | _ => none)
         (fun c => by cases c <;> rfl),
       arm "resolved_drop_stmt_node"
@@ -647,7 +829,7 @@ where
         accessRule
         (fun (r, g) => .access r g) (fun | .access r g => some (r, g) | _ => none) (fun _ => rfl),
       arm "resolved_alter_object_stmt_node"
-        alterObject
+        (alterObject e)
         (fun (v, a) => .alter v a) (fun | .alter v a => some (v, a) | _ => none) (fun _ => rfl),
       arm "resolved_alter_table_set_options_stmt_node"
         (message "ResolvedAlterTableSetOptionsStmtProto" (fTexts _ "name_path" ** fMsgs _ "option_list" optionRule **
@@ -664,11 +846,11 @@ def notCovered {α : Type} (what found expected : String) : V α := refuse (.val
 def pathName (ps : List String) : String := ".".intercalate ps
 
 /-- 意味: 書かれたテーブルを、見えるテーブルと照らし合わせる。木の中の列が、テーブルのすべての列で、宣言の順に並んでいることを確かめる。 -/
-def Scope.targetOf (s : Scope) (t : RawTarget) : V (Target × Bool) :=
+def Scope.targetOf (s : Scope) (t : RawTarget) : V (Target × ScopeTable) :=
   match s.table? t.2.1 with
   | none => notCovered "statement" ("changes the table " ++ t.2.1) "the table of the pipeline, when it exists, or a table made before in the script"
   | some x =>
-    if t.1.all.map (fun c => (c.name, c.type)) = x.cols ∧ t.2.2.1 = List.range x.cols.length then .ok (⟨x.name, t.1.all, x.limits⟩, x.made)
+    if t.1.all.map (fun c => (c.name, c.type)) = x.cols ∧ t.2.2.1 = List.range x.cols.length then .ok (⟨x.name, t.1.all, x.limits⟩, x)
     else refuse (.inconsistent "ResolvedTableScanProto" ("the columns of " ++ x.name ++ " are not those that were declared"))
 
 /-- 意味: 列に書く NULL。 -/
@@ -680,20 +862,54 @@ def trueExpr : Expr := .lit (.simple "BOOL") (.bool true) false 0
 def newRow (t : Target) (values : List (Col × Expr)) (other : Col → Expr) : List Expr :=
   t.cols.map fun c => ((values.find? (·.1 == c)).map (·.2)).getD (other c)
 
-/-- 意味: 新しい行に値を与える列の並びを確かめる。同じ列が 2 度なく、どれもテーブルの列で、式の型が列の型と同じで、書かれていない列には、
-既定の値が無いと分かっていること。 -/
-def Scope.rowOf (t : Target) (made : Bool) (cols : List Col) (values : List Expr) : V (List Expr) :=
-  if cols.length ≠ values.length ∨ ¬ cols.Nodup ∨ !cols.all t.cols.contains ∨ !(cols.zip values).all (fun x => x.1.type == x.2.type) then
+/-- 意味: 列 `c` の既定の値について分かっていること。`ds` は、テーブルの列の順の、既定の値。 -/
+def defaultAt (t : Target) (ds : List Default) (c : Col) : Default := ((t.cols.zip ds).lookup c).getD (.unknown "it is not known")
+
+/-- 意味: 値を与えられない列に書く式。既定の値が無ければ NULL、分からなければ断る。 -/
+def defaultValue (t : Target) (ds : List Default) (c : Col) : V Expr :=
+  match defaultAt t ds c with
+  | .none => .ok (nullOf c.type)
+  | .expr _ v =>
+    if v.type == c.type then .ok v
+    else notCovered "the default value" ("of " ++ c.name ++ " of " ++ t.name ++ ": it has another type than the column") "a default value of the type of the column"
+  | .unknown why =>
+    notCovered "the default value" ("of " ++ c.name ++ " of " ++ t.name ++ ": " ++ why) "a value for this column in the statement, or a default value written as a supported expression"
+
+/-- 意味: 列 `c` に書く値の式。DEFAULT なら、既定の値。 -/
+def givenValue (t : Target) (ds : List Default) (c : Col) : RawValue → V Expr
+  | .inl _ => defaultValue t ds c
+  | .inr e => .ok e
+
+/-- 意味: INSERT が既定の値を使う列の名前。書かれていない列と、DEFAULT と書かれた列。 -/
+def leftToDefault (t : Target) (cols : List Col) (rows : List (List RawValue)) : List String :=
+  (((t.cols.filter fun c => !cols.contains c) ++ ((rows.flatMap fun r => cols.zip r).filter fun x => x.2.isLeft).map (·.1)).map (·.name)).eraseDups
+
+/-- 意味: UPDATE の項目のうち、DEFAULT と書かれた列の名前。 -/
+def assignedDefault (items : List (Expr × RawValue)) : List String := items.filterMap fun
+  | (.col c _, .inl _) => some c.name
+  | _ => none
+
+/-- 意味: 前からあるテーブルの列 `cols` の既定の値を使ったとき、それが作成の文の書いたものであることを、外で確かめることに加える。スクリプトの
+中で作られたテーブルでは、何も加えない。 -/
+def Scope.relies (s : Scope) (x : ScopeTable) (cols : List String) : Scope :=
+  if x.made || cols.isEmpty then s
+  else { s with notes := s.notes ++ ["If the table " ++ x.name ++ " is there before the run, the default values of its columns " ++ ", ".intercalate cols ++
+    " are those that the statements creating it write, and there is none where they write none."] }
+
+/-- 意味: 新しい行に値を与える列の並びを確かめる。同じ列が 2 度なく、どれもテーブルの列で、値の型が列の型と同じであること。書かれていない列と、
+DEFAULT と書かれた列には、既定の値を置く。それが分からなければ断る。 -/
+def Scope.rowOf (t : Target) (ds : List Default) (cols : List Col) (values : List RawValue) : V (List Expr) :=
+  if cols.length ≠ values.length ∨ ¬ cols.Nodup ∨ !cols.all t.cols.contains ∨ !(cols.zip values).all (fun x => x.1.type == valueType x.2) then
     refuse (.inconsistent "ResolvedInsertStmtProto" "the values do not fit the columns")
-  else if !made && !t.cols.all cols.contains then
-    notCovered "INSERT" ("leaves out " ++ ", ".intercalate ((t.cols.filter fun c => !cols.contains c).map (·.name)) ++ " of " ++ t.name)
-      "every column of a table that the script did not make: the default value of a column is not known"
-  else .ok (newRow t (cols.zip values) fun c => nullOf c.type)
+  else do
+    let given ← mapV (fun x => (givenValue t ds x.1 x.2).map fun v => (x.1, v)) (cols.zip values)
+    let rest ← mapV (fun c => (defaultValue t ds c).map fun v => (c, v)) (t.cols.filter fun c => !cols.contains c)
+    .ok (newRow t (given ++ rest) fun c => nullOf c.type)
 
 /-- 意味: UPDATE の項目を、列とその新しい値の組にする。 -/
-def setsOf (t : Target) (items : List (Expr × Expr)) : V (List (Col × Expr)) := do
+def setsOf (t : Target) (ds : List Default) (items : List (Expr × RawValue)) : V (List (Col × Expr)) := do
   let sets ← mapV (fun x => match x.1 with
-    | .col c false => if t.cols.contains c && c.type == x.2.type then .ok (c, x.2) else refuse (.inconsistent "ResolvedUpdateItemProto" "not a column of the table, or a value of another type")
+    | .col c false => if t.cols.contains c && c.type == valueType x.2 then (givenValue t ds c x.2).map fun v => (c, v) else refuse (.inconsistent "ResolvedUpdateItemProto" "not a column of the table, or a value of another type")
     | _ => notCovered "UPDATE" "sets a field of a STRUCT" "whole columns") items
   if (sets.map (·.1)).Nodup then .ok sets else refuse (.inconsistent "ResolvedUpdateItemProto" "a column is set twice")
 
@@ -704,7 +920,7 @@ def joinVariables (source : Scan) : List (Col × String) → Scan
     joinVariables (.join ⟨source.head.all ++ [c], false, []⟩ "INNER" source (.table ⟨[c], false, []⟩ n "" [0]) none false) rest
 
 /-- 意味: MERGE の句を、規則の結果から作る。 -/
-def Scope.clauseOf (t : Target) (made : Bool) (c : RawClause) : V Clause := do
+def Scope.clauseOf (t : Target) (ds : List Default) (c : RawClause) : V Clause := do
   let (side, cond, action, cols, row, items) := c
   let side ← match side with
     | "MATCHED" => .ok Side.both
@@ -715,9 +931,9 @@ def Scope.clauseOf (t : Target) (made : Bool) (c : RawClause) : V Clause := do
   match action, cols, row, items, side with
   | "DELETE", [], none, [], .both | "DELETE", [], none, [], .target => .ok ⟨side, cond, none⟩
   | "UPDATE", [], none, items, .both | "UPDATE", [], none, items, .target => do
-    let sets ← setsOf t items
+    let sets ← setsOf t ds items
     .ok ⟨side, cond, some (newRow t sets fun c => .col c false)⟩
-  | "INSERT", cols, some row, [], .source => do .ok ⟨side, cond, some (← Scope.rowOf t made cols row)⟩
+  | "INSERT", cols, some row, [], .source => do .ok ⟨side, cond, some (← Scope.rowOf t ds cols row)⟩
   | a, _, _, _, _ => refuse (.inconsistent "ResolvedMergeWhenProto" ("the action " ++ a ++ " does not fit the clause"))
 
 /-- 意味: テーブルの行と列に関わらないので、書かれていても使わないテーブルの設定。 -/
@@ -783,10 +999,40 @@ def alterReasons (os : List RawOption) : List ReadRefusal :=
     else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
     else none
 
+/-- 意味: BigQuery が疑似列のために予約している名前。普通の列は、この名前を持てない。 -/
+def isPseudoName (n : String) : Bool :=
+  ["_partition", "_table_", "_file_", "_row_timestamp", "__root__", "_colidentifier"].any ((n.map Char.toLower).startsWith ·)
+
+/-- 意味: LIKE の元のテーブルの名前。LIKE が無ければ「なし」。 -/
+def likeName : Option RawLike → V (Option String)
+  | none => .ok none
+  | some (none, _, none) => .ok none
+  | some (some a, i, some b) => if a = b ∧ i = 0 then .ok (some a) else refuse (.inconsistent "TableRefProto" "two names, or a number of its own")
+  | some _ => refuse (.inconsistent "TableRefProto" "a table without a name")
+
+/-- 意味: LIKE、COPY、CLONE で作るテーブル `name` について分かっていること。`cols` は、答えにある元の列。元のテーブルがスクリプトから見えるなら、
+その制限と既定の値を引き継ぐ。見えないなら、どれも無いことを、外で確かめることに加える。 -/
+def Scope.inherited (s : Scope) (what name source : String) (cols : List (String × Ty)) : V (ScopeTable × Scope) :=
+  if source == name then notCovered what ("the table " ++ name ++ " itself") "another table"
+  else match s.table? source with
+    | some t =>
+      if t.cols = cols then .ok ({ t with name := name, made := true }, s.relies t (t.cols.map (·.1)))
+      else refuse (.inconsistent "ResolvedCreateTableStmtProto" ("the columns of " ++ source ++ " are not those that were declared"))
+    | none =>
+      if source == s.target || (s.dropped ++ s.ended).contains source then notCovered what ("the table " ++ source ++ ", which does not exist here") "a table that exists"
+      else if source.toList.contains '*' then notCovered what ("the wildcard table " ++ source) "one table"
+      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none⟩, { s with
+        copied := s.copied ++ [source]
+        notes := s.notes ++ [what ++ " " ++ source ++ " makes the table " ++ name ++ ", which takes over the settings of " ++ source ++ ". Confirm outside that " ++ source ++
+          " is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has no expiration and demands no partition filter."] })
+
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/
 def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), options, defs, _) := c.1
+  let ((_, path, scope, mode), options, written, _, like, _) := c.1
+  let source? ← likeName like
+  -- the definitions of LIKE have the pseudo columns of the source as well
+  let defs := if source?.isSome then written.filter fun d => !isPseudoName d.1 else written
   let name := pathName path
   let temp ← match scope with
     | "CREATE_TEMP" => .ok true
@@ -807,19 +1053,41 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   -- a table of this name that ended with an earlier job is not there any more
   let before : List Command := if s.ended.contains name then [.drop name true] else []
   let s := { s with ended := s.ended.filter (· != name) }
-  let limits ← mapV columnLimit defs
-  let limited := limits.any (· ≠ {})
-  let cols := defs.map fun d => d.2.2.2.2
-  if defs.map (fun d => (d.1, d.2.1)) ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
-  let after := if mode = .keep && (s.table? name).isSome then s else s.withTable ⟨name, defs.map fun d => (d.1, d.2.1), limits, true⟩
-  match c.2.2.2 with
-  | none => .ok (before ++ [.empty name mode temp cols], after)
-  | some (out, _, scan) =>
-    if out.map (·.2.type) ≠ cols.map (·.type) then refuse (.inconsistent "ResolvedCreateTableAsSelectStmtProto" "the query does not give the columns of the table")
-    else if !limited then .ok (before ++ [.create name mode temp ⟨(cols.map (·.name)).zip (out.map (·.2)), scan⟩], after)
-    else if mode = .keep then notCovered "CREATE TABLE IF NOT EXISTS" "a column with NOT NULL or a length" "no such column together with a query"
-    else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL or a length") "another table"
-    else .ok (before ++ [.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, out.map fun o => .col o.2 false)])], after)
+  let written ← mapV columnLimit defs
+  let cols := defs.map fun d => d.2.2.2.2.1
+  let shape := defs.map fun d => (d.1, d.2.1)
+  if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
+  let made (s : Scope) (t : ScopeTable) : Scope := if mode = .keep && (s.table? name).isSome then s else s.withTable t
+  match c.2.1.1.or c.2.1.2 with
+  | some source =>
+    let what := if c.2.1.1.isSome then "CREATE TABLE CLONE" else "CREATE TABLE COPY"
+    if temp then notCovered what "a temporary table" "a table that stays"
+    else if !defs.isEmpty || source?.isSome || c.2.2.2.2.isSome then refuse (.inconsistent "ResolvedCreateTableStmtProto" "a copy with columns or a query of its own")
+    else match source with
+      | .table h n _ is =>
+        if is ≠ List.range h.all.length then refuse (.inconsistent "ResolvedTableScanProto" ("not every column of " ++ n))
+        else do
+          let copied := h.all.filter fun c => !isPseudoName c.name
+          let (t, s) ← s.inherited what name n (copied.map fun c => (c.name, c.type))
+          .ok (before ++ [.create name mode temp ⟨copied.map fun c => (c.name, c), source⟩], made s t)
+      | _ => notCovered what "a source that is no table" "a table, without FOR SYSTEM_TIME"
+  | none => do
+    let (t, s) ← (match source? with
+      | some source =>
+        if written.any (· ≠ {}) || defs.any fun d => d.2.2.2.2.2.isSome then refuse (.inconsistent "ResolvedCreateTableStmtBaseProto" "LIKE with limits of its own")
+        else s.inherited "CREATE TABLE LIKE" name source shape
+      | none => .ok (⟨name, shape, written, true, defs.map fun d => (d.2.2.2.2.2.map (·.2)).getD .none⟩, s) : V (ScopeTable × Scope))
+    let limits := t.limits
+    let limited := limits.any (· ≠ {})
+    let after := made s t
+    match c.2.2.2.2 with
+    | none => .ok (before ++ [.empty name mode temp cols], after)
+    | some (out, _, scan) =>
+      if out.map (·.2.type) ≠ cols.map (·.type) then refuse (.inconsistent "ResolvedCreateTableAsSelectStmtProto" "the query does not give the columns of the table")
+      else if !limited then .ok (before ++ [.create name mode temp ⟨(cols.map (·.name)).zip (out.map (·.2)), scan⟩], after)
+      else if mode = .keep then notCovered "CREATE TABLE IF NOT EXISTS" "a column with NOT NULL or a length" "no such column together with a query"
+      else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL or a length") "another table"
+      else .ok (before ++ [.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, out.map fun o => .col o.2 false)])], after)
 
 /-- 意味: CREATE TEMP FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
@@ -855,6 +1123,162 @@ def Scope.passOver (s : Scope) (what name effect : String) (table quiet : Bool) 
     notCovered what ("the table " ++ name ++ ", which does not exist here") "an object that exists"
   else .ok ([], { s with notes := s.notes ++ [what ++ " on " ++ name ++ " " ++ effect ++
     ", not rows or columns. Confirm outside that the statement succeeds: the object exists and the permission is given."] })
+
+/-! ## ALTER TABLE on columns -/
+
+/-- 意味: ALTER の後の列の値が、前の行のどこから来るか。`kept` は前の `i` 番目の列、`cast` はその列を新しい型に変えたもの、`fresh` は
+新しい列で、NULL（配列の列では、書き込むと空の配列）。 -/
+inductive ValueSource where
+  | kept (i : Nat)
+  | cast (i : Nat)
+  | fresh
+  deriving DecidableEq
+
+/-- 意味: ALTER の途中か後の、列 1 つ。`initial` は既定の値。 -/
+structure AlteredColumn where
+  name : String
+  type : Ty
+  limit : Limit
+  initial : Default
+  source : ValueSource
+
+/-- 意味: ALTER の前の列。 -/
+def ScopeTable.altered (t : ScopeTable) : List AlteredColumn :=
+  t.cols.zipIdx.map fun (c, i) => ⟨c.1, c.2, (t.limits[i]?).getD {}, t.initial i, .kept i⟩
+
+/-- 意味: 名前が `n` の列だけを `f` で変える。名前は、大文字と小文字を区別しない。無ければ、`quiet`（IF EXISTS）なら何もせず、そうでなければ
+断る。 -/
+def onColumn (quiet : Option Bool) (n : String) (cs : List AlteredColumn) (f : AlteredColumn → V AlteredColumn) : V (List AlteredColumn) :=
+  if cs.any fun c => sameName c.name n then mapV (fun c => if sameName c.name n then f c else .ok c) cs
+  else if quiet.getD false then .ok cs
+  else notCovered "ALTER TABLE" ("the column " ++ n ++ ", which the table does not have") "a column of the table"
+
+/-- 意味: 公式文書が `ALTER COLUMN SET DATA TYPE` に認める、別の型への変更。 -/
+def widening : List (Core.SqlType × Core.SqlType) :=
+  [(.int64, .numeric), (.int64, .bignumeric), (.int64, .float64), (.numeric, .bignumeric), (.numeric, .float64)]
+
+/-- 意味: 列の型を変える。同じ型なら、長さを長くするか、外すことだけ。違う型なら、`widening` にあるものだけ。既定の値がどうなるかを公式文書は
+述べないので、あれば「分からない」にする。 -/
+def AlteredColumn.retyped (c : AlteredColumn) (t : Ty) (length : Option Nat) : V AlteredColumn :=
+  let initial : Default := match c.initial with
+    | .none => .none
+    | _ => .unknown "the type of the column was changed"
+  let longer : Bool := match c.limit.length, length with
+    | _, none => true
+    | some a, some b => decide (a ≤ b)
+    | none, some _ => false
+  if c.type == t then
+    if longer then .ok { c with limit := { c.limit with length := length }, initial := initial }
+    else notCovered "ALTER COLUMN SET DATA TYPE" ("a shorter length of " ++ c.name) "a longer one, or none"
+  else match c.type.sql?, t.sql?, c.source with
+    | some a, some b, .kept i =>
+      if widening.contains (a, b) then .ok { c with type := t, initial := initial, source := .cast i }
+      else notCovered "ALTER COLUMN SET DATA TYPE" (c.type.show ++ " to " ++ t.show) "INT64 to NUMERIC, BIGNUMERIC or FLOAT64, and NUMERIC to BIGNUMERIC or FLOAT64"
+    | _, _, _ => notCovered "ALTER COLUMN SET DATA TYPE" ("a second change of " ++ c.name ++ ", or a type without a meaning") "one change of the type in a statement"
+
+/-- **One action of an ALTER TABLE**, on the columns and on the names that the statement has dropped. An action BigQuery certainly
+refuses is refused.
+
+意味: ALTER TABLE の操作 1 つ。左は列、右は、同じ文がここまでに消した列の名前。 -/
+def alterStep (x : List AlteredColumn × List String) : RawAction → V (List AlteredColumn × List String)
+  | .options os => withReasons (alterReasons os) (.ok x)
+  | .columnOptions q n os => withReasons (alterReasons os) ((onColumn q n x.1 .ok).map fun cs => (cs, x.2))
+  | .add q (name, type, said, hidden, col, initial) =>
+    if x.1.any fun c => sameName c.name name then
+      if q.getD false then .ok x else notCovered "ADD COLUMN" ("the column " ++ name ++ ", which the table has") "a new name, or IF NOT EXISTS"
+    else if x.2.any (sameName name) then notCovered "ADD COLUMN" ("the name " ++ name ++ " that the same statement dropped") "another name, or a statement of its own"
+    else if initial.isSome then notCovered "ADD COLUMN" ("a default value of " ++ name) "ADD COLUMN without one, and then ALTER COLUMN SET DEFAULT"
+    else if said.any fun a => a.1.getD false then notCovered "ADD COLUMN" ("NOT NULL for " ++ name) "a column that accepts NULL"
+    else if (col.name, col.type) ≠ (name, type) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
+    else withReasons (alterReasons ((said.map (·.2.1)).getD []))
+      ((columnLimit (name, type, said, hidden, col, initial)).map fun l => (x.1 ++ [⟨name, type, l, .none, .fresh⟩], x.2))
+  | .drop q n =>
+    (onColumn q n x.1 .ok).map fun cs => (cs.filter fun c => !sameName c.name n, if cs.any fun c => sameName c.name n then n :: x.2 else x.2)
+  | .rename q n m =>
+    if sameName n m then notCovered "RENAME COLUMN" (n ++ " to " ++ m) "a name that differs in more than letter case"
+    else if (x.1.any fun c => sameName c.name n) && x.1.any fun c => sameName c.name m then
+      notCovered "RENAME COLUMN" (n ++ " to " ++ m ++ ", which the table has") "a name that is free"
+    else (onColumn q n x.1 fun c => .ok { c with name := m }).map fun cs => (cs, x.2)
+  | .retype q n t p said =>
+    if said.any fun a => a.1.getD false then notCovered "ALTER COLUMN SET DATA TYPE" "NOT NULL" "a type"
+    else if said.any fun a => a.2.isSome && a.2.join != p.join then refuse (.inconsistent "ResolvedAlterColumnSetDataTypeActionProto" "two different lengths")
+    else do
+      let l ← columnLimit (n, t, some (none, [], p), none, ⟨0, "", n, t⟩, none)
+      let cs ← onColumn q n x.1 fun c => c.retyped t l.length
+      .ok (cs, x.2)
+  | .dropRequired q n =>
+    (onColumn q n x.1 fun c =>
+      if c.limit.required then .ok { c with limit := { c.limit with required := false } }
+      else notCovered "ALTER COLUMN DROP NOT NULL" ("the column " ++ n ++ ", which accepts NULL already") "a column with NOT NULL").map fun cs => (cs, x.2)
+  | .setDefault q n d => (onColumn q n x.1 fun c => .ok { c with initial := d.2 }).map fun cs => (cs, x.2)
+  | .dropDefault q n =>
+    (onColumn q n x.1 fun c => match c.initial with
+      | .none => notCovered "ALTER COLUMN DROP DEFAULT" ("the column " ++ n ++ ", which has no default value") "a column with one"
+      | _ => .ok { c with initial := .none }).map fun cs => (cs, x.2)
+
+/-- 意味: `i` 番目の列を、テーブルを読む走査の列としたもの。 -/
+def ScopeTable.col (t : ScopeTable) (i : Nat) : Col :=
+  ⟨i + 1, t.name, ((t.cols[i]?).map (·.1)).getD "", ((t.cols[i]?).map (·.2)).getD (.simple "INT64")⟩
+
+/-- 意味: テーブルのすべての列を読む走査。 -/
+def ScopeTable.scan (t : ScopeTable) : Scan :=
+  .table ⟨(List.range t.cols.length).map t.col, false, []⟩ t.name "" (List.range t.cols.length)
+
+/-- 意味: ALTER の後の列の値の式。前の行の上で計算する。 -/
+def AlteredColumn.value (t : ScopeTable) (c : AlteredColumn) : Expr := match c.source with
+  | .kept i => .col (t.col i) false
+  | .cast i => .cast c.type (.col (t.col i) false) false
+  | .fresh => nullOf c.type
+
+/-- 意味: ALTER の後の列と、その値の式。 -/
+def ScopeTable.parts (t : ScopeTable) (cs : List AlteredColumn) : List (Col × Expr) :=
+  cs.zipIdx.map fun (c, k) => (⟨t.cols.length + 1 + k, t.name, c.name, c.type⟩, c.value t)
+
+/-- **The new content of a table as a query on the present one.**
+
+意味: ALTER の後のテーブルの内容を、前の内容から作る問い合わせ。前の行ごとに、ちょうど 1 行。 -/
+def ScopeTable.remake (t : ScopeTable) (cs : List AlteredColumn) : Stmt :=
+  ⟨(t.parts cs).map fun x => (x.1.name, x.1), .project (Build.hd ((t.parts cs).map (·.1))) (t.parts cs) t.scan⟩
+
+/-- 意味: ALTER が成功することについて、外で確かめることの文。`cast` は、列の型を変えること。 -/
+def alterNote (name : String) (cast : Bool) : String :=
+  "ALTER TABLE on " ++ name ++ ": confirm outside that the statement succeeds. The permission is given, and no column that it drops, renames or converts is a partitioning, clustering or key column or is protected by a policy." ++
+    (if cast then " A converted column has the values that CAST gives." else "")
+
+/-- 意味: 操作が、列の名前を変えるものであること。 -/
+def RawAction.isRename : RawAction → Bool
+  | .rename .. => true
+  | _ => false
+
+/-- **ALTER TABLE on the columns of a known table.** The documents allow RENAME COLUMN beside no other action.
+IF EXISTS on a table that is not known to exist gives no command: a later statement cannot read or change that table before it is made
+again, because it is not in `tables`.
+
+意味: 列を変える ALTER TABLE。操作を書かれた順に、分かっている列に当てはめる。列か値が変わるなら、テーブルを、いまの内容から作った内容で
+置き換える文 1 つにする。NOT NULL や既定の値だけが変わるなら、文は無い。無いテーブルについての IF EXISTS は、何もしない。 -/
+def Scope.alterOf (s : Scope) (name : String) (quiet : Bool) (actions : List RawAction) : V (List Command × Scope) :=
+  match s.table? name with
+  | none =>
+    if quiet && (name == s.target || (s.dropped ++ s.ended).contains name) then .ok ([], { s with notes := s.notes ++ [alterNote name false] })
+    else notCovered "ALTER TABLE" ("changes the columns of " ++ name) "the table of the pipeline, when it exists, or a table made before in the script"
+  | some t => do
+    let renames := (actions.filter (·.isRename)).length
+    if renames ≠ 0 ∧ renames ≠ actions.length then notCovered "ALTER TABLE" "RENAME COLUMN beside another action" "RENAME COLUMN in a statement of its own"
+    let (cs, _) ← actions.foldlM alterStep (t.altered, [])
+    if cs.isEmpty then notCovered "ALTER TABLE" ("every column of " ++ name ++ " is dropped") "a table with a column"
+    let after : ScopeTable := { t with cols := cs.map fun c => (c.name, c.type), limits := cs.map (·.limit), defaults := cs.map (·.initial) }
+    let same : Bool := decide (after.cols = t.cols) && decide (cs.map (·.source) = (List.range t.cols.length).map ValueSource.kept)
+    let cast := cs.any fun c => match c.source with
+      | .cast _ => true
+      | _ => false
+    let temp := name != s.target && (Analyzer.nameParts? name).isNone
+    .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with notes := s.notes ++ [alterNote name cast] })
+
+/-- 意味: 設定だけを変える操作なら、その設定。 -/
+def RawAction.only? : RawAction → Option (List RawOption)
+  | .options os => some os
+  | .columnOptions _ _ os => some os
+  | _ => none
 
 /-- 意味: 走査の行に、式を 1 つずつ加える走査。1 つの射影にサブクエリを 2 つ並べない。 -/
 def Scan.withEach (i : Scan) (cs : List (Col × Expr)) : Scan := cs.foldl (fun s c => s.plus [c]) i
@@ -893,19 +1317,20 @@ def Target.changed (t : Target) (d : Dml) : List Command := t.beside d ++ [.dml 
 def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V (List Command × Scope)
   | .query q => .ok ([.query q], s)
   | .insert t mode cols src out rows _ => do
-    let (t, made) ← s.targetOf t
+    let (t, x) ← s.targetOf t
     if mode ≠ "OR_ERROR" then refuse (.value "ResolvedInsertStmtProto" "insert_mode" mode "OR_ERROR")
     match src, rows with
     | some q, [] => do
-      let row ← Scope.rowOf t made cols (out.map fun c => .col c false)
-      .ok ([.dml t (.insert [(q, row)])], s)
+      let row ← Scope.rowOf t x.defaults cols (out.map fun c => (.inr (.col c false) : RawValue))
+      .ok ([.dml t (.insert [(q, row)])], s.relies x (leftToDefault t cols []))
     | none, _ :: _ => do
-      let rows ← mapV (Scope.rowOf t made cols) rows
-      .ok ([.dml t (.insert (rows.map fun r => (joinVariables (.singleRow ⟨[], false, []⟩) joined, r)))], s)
+      let new ← mapV (Scope.rowOf t x.defaults cols) rows
+      .ok ([.dml t (.insert (new.map fun r => (joinVariables (.singleRow ⟨[], false, []⟩) joined, r)))], s.relies x (leftToDefault t cols rows))
     | _, _ => refuse (.inconsistent "ResolvedInsertStmtProto" "neither rows nor a query, or both")
   | .update t _ cond items source => do
-    let (t, _) ← s.targetOf t
-    let sets ← setsOf t items
+    let (t, x) ← s.targetOf t
+    let sets ← setsOf t x.defaults items
+    let s := s.relies x (assignedDefault items)
     let single : Option Scan := if joined.isEmpty then none else some (.singleRow ⟨[], false, []⟩)
     match source.or single with
     | none => .ok (t.changed (.update cond (t.cols.map fun c => (sets.find? (·.1 == c)).map (·.2))), s)
@@ -915,9 +1340,10 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     if joined.isEmpty then .ok ([.dml t (.delete cond)], s)
     else .ok ([.dml t (.merge (joinVariables (.singleRow ⟨[], false, []⟩) joined) cond [⟨.both, trueExpr, none⟩])], s)
   | .merge t _ source on clauses => do
-    let (t, made) ← s.targetOf t
-    let cs ← mapV (Scope.clauseOf t made) clauses
-    .ok (t.changed (.merge (joinVariables source joined) on cs), s)
+    let (t, x) ← s.targetOf t
+    let cs ← mapV (Scope.clauseOf t x.defaults) clauses
+    let used := clauses.flatMap fun (_, _, action, cols, row, items) => if action = "INSERT" then leftToDefault t cols row.toList else assignedDefault items
+    .ok (t.changed (.merge (joinVariables source joined) on cs), s.relies x used.eraseDups)
   | .truncate t => do
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
@@ -940,8 +1366,13 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
     else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
   | .alter view (path, actions, quiet) =>
-    withReasons (alterReasons (actions.flatMap (·.2)))
-      (s.passOver (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) "changes what is written about it" true (quiet.getD false))
+    match actions.mapM RawAction.only? with
+    | some os =>
+      withReasons (alterReasons os.flatten)
+        (s.passOver (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) "changes what is written about it" true (quiet.getD false))
+    | none =>
+      if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
+      else s.alterOf (pathName path) (quiet.getD false) actions
   | .options path os quiet =>
     withReasons (alterReasons os) (s.passOver "ALTER TABLE" (pathName path) "changes what is written about it" true (quiet.getD false))
 
@@ -1053,6 +1484,26 @@ def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (Ra
   withReasons (constantReasons it.sql m ++ nameReasons env.spelling it.sql m)
     (((rawRule env).parse (s.readable (unplaced m)).1).map (·, (s.readable (unplaced m)).2))
 
+/-- 意味: メッセージが、問い合わせを含む式か、GoogleSQL の組み込みでない関数の呼び出しであること。 -/
+def isApart (m : Msg) : Bool :=
+  m.type == "googlesql.ResolvedSubqueryExprProto" ||
+    (m.type == "googlesql.ResolvedFunctionCallBaseProto" && match (oneMsg m "function").bind (·.get? "name") with
+      | some [.str n] => !"GoogleSQL:".toList.isPrefixOf n.toList
+      | _ => true)
+
+/-- An IF inside an expression does not protect such a part: it may fail although its value is not needed (`Expr.Ev.early`).
+
+意味: 答えの中に、IF の選ばれない側にあっても失敗しうる式があること。 -/
+def unprotected (m : Msg) : Bool := tally (fun _ => false) isApart m != 0
+
+/-- A name in SQL is a column before it is a variable, so such a column would be read in place of the variable of a condition.
+
+意味: 答えの中に、条件が成り立ったかどうかを持つ変数（`openName`）と紛れる名前の列があること。 -/
+def hidesFlag (m : Msg) : Bool :=
+  tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedColumnProto" && match x.get? "name" with
+    | some [.str n] => "flowtract_if_".toList.isPrefixOf (variableKey n).toList
+    | _ => false) m != 0
+
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   match it.kind with
@@ -1062,6 +1513,7 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
       let cols := cols.zipIdx.map fun (c, k) => (⟨k + 1, "$query", c.1, c.2⟩ : Col)
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩)⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
+  | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
   | .statement _ => do let (r, joined) ← it.raw env s m; r.commands s joined
   | .declare names true => do s.setOf true names (← (← it.raw env s m).1.asQuery)
   | .set name => do s.setOf false [name] (← (← it.raw env s m).1.asQuery)
@@ -1070,9 +1522,15 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
-見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。 -/
+見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。式の一部を変数の値によって計算したり
+しなかったりする文は、`unprotected` か `hidesFlag` なら断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
-  (it.effect env s m).map fun x => (x.1, { x.2 with notes := x.2.notes ++ environmentNotes it.sql m })
+  if it.guarded && unprotected (inlined s.funs (unplaced m)) then
+    refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
+      "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
+  else if it.guarded && hidesFlag m then
+    refuse (.value "script" "IF or CASE" "a column whose name begins with flowtract_if_" "another name; Flowtract uses these names for conditions")
+  else (it.effect env s m).map fun x => (x.1, { x.2 with notes := x.2.notes ++ environmentNotes it.sql m })
 
 /-! ## Nothing is lost -/
 

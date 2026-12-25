@@ -168,10 +168,10 @@ theorem Segment.Refines.refl {vs : Views} {out : String} (s : Segment) : s.Refin
 theorem Segment.Refines.of_answer {vs : Views} {out : String} {q q' : Rel} {cols : List SqlType}
     (h : ∀ (w : World) (db : Database) (ch : Choice) (node : String), ∃ ch',
       (vs.plan q).answer cols w db ch node = (vs.plan q').answer cols w db ch' node) :
-    Segment.Refines vs out [(out, q, cols)] [(out, q', cols)] := fun E db st => by
+    Segment.Refines vs out [(out, ⟨q, cols⟩)] [(out, ⟨q', cols⟩)] := fun E db st => by
   obtain ⟨ch', e⟩ := h (E.at out) db (st 0).choice out
   refine ⟨fun _ => ⟨ch', (st 0).stored⟩, ?_⟩
-  simp only [Segment.closure, List.map_cons, List.map_nil, Closure.runNodes, e]
+  simp only [Segment.closure, Made.node, List.map_cons, List.map_nil, Closure.runNodes, e]
   exact .refl _ _
 
 theorem Segment.closure_views : ∀ (s : Segment) (vs : Views), Closure.views vs s.closure = vs
@@ -187,7 +187,7 @@ theorem Segment.hasTable_iff {s : Segment} {t : String} : Closure.hasTable s.clo
     exact List.mem_map.2 ⟨y, hy, he.1⟩
   · intro h
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
-    exact List.any_eq_true.2 ⟨_, List.mem_map.2 ⟨y, hy, rfl⟩, by simp [Node.isView]⟩
+    exact List.any_eq_true.2 ⟨_, List.mem_map.2 ⟨y, hy, rfl⟩, by simp [Made.node, Node.isView]⟩
 
 /-- **The statements `s` exchanged for `s'`** between the nodes `A` and `B`. The nodes behind may read `out` and what neither writes. -/
 theorem Closure.runNodes_exchange {E : RunWorld} {A B : Closure} {s s' : Segment} {out : String} {S : String → Prop}
@@ -279,7 +279,7 @@ theorem run_refresh {D : Decls} {es pre post : Stages} {n : String} {u : Update}
     exact List.mem_map.2 ⟨x, hx, congrArg Prod.fst hx'⟩
   have view : ∀ g : Segment, after n ∈ g.map (·.1) → (closure pre p ++ (g.closure ++ closure post p)).all (·.2.isView) = false := fun g hg => by
     obtain ⟨x, hx, -⟩ := List.mem_map.1 hg
-    exact List.all_eq_false.2 ⟨(x.1, .table x.2.1 x.2.2), List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨x, hx, rfl⟩)),
+    exact List.all_eq_false.2 ⟨(x.1, x.2.node), List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨x, hx, rfl⟩)),
       Bool.false_ne_true⟩
   have same : Closure.hasTable (closure pre p ++ (s.closure ++ closure post p)) target =
       Closure.hasTable (closure pre p ++ (u.create.closure ++ closure post p)) target := by
