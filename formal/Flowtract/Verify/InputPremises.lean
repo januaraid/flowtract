@@ -63,4 +63,15 @@ theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outside
   · simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
     exact ⟨_, .inr ⟨p, hp, rfl⟩, rfl⟩
 
+/-- 題名: 検証の報告は、正常実行の結果のところに、読み飛ばした文を、ノードとともにすべて挙げる
+
+**The result of normal execution names every statement whose success it does not cover.**
+
+変数:
+* `i` — 検証の実行への入力。例: テーブルの作成の後に `GRANT` を送るパイプラインの検証
+* `row` — 正常実行の結果 -/
+theorem passed_beside_run (i : Input) (row : ObligationRow) : ∃ l, (normalExecutionJson i row).get? "passedOver" = some (.arr l) ∧
+    ∀ p ∈ i.translation.statementPremises, GoogleSql.Tree.isPassed p.2 = true → passedJson p ∈ l :=
+  ⟨(passedStatements i).map passedJson, rfl, fun _ hp h => List.mem_map_of_mem (List.mem_filter.2 ⟨hp, h⟩)⟩
+
 end Flowtract.Verify

@@ -68,7 +68,8 @@ def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
 /-- 意味: 文 1 つの解析の要求。スクリプトがそれまでに作ったテーブルは、同じ名前の依存先のテーブルに代わる。見えるテーブルどうしか、スクリプトが
 作った関数どうしに、大文字と小文字だけが違う名前があれば、解析器が区別できないので断る。 -/
 def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Script.Item) : M Request :=
-  match (GoogleSql.Tree.firstOnlyCase? (s.tables.map (·.name) ++ t.tables.map (·.table))).or (GoogleSql.Tree.firstOnlyCase? (s.funs.map (·.name))) with
+  match (GoogleSql.Tree.firstOnlyCase? (s.tables.map (·.name) ++ t.tables.map (·.table) ++
+      (contractEntries t.contracts it.sql).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? (s.funs.map (·.name))) with
   | some (a, b) => stopAsk t.node [.confused a b]
   | none => match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) (t.tables.filter fun x => (s.table? x.table).isNone) t.contracts it.sql with
   | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze ((s.hiding it.hides).extend m)
