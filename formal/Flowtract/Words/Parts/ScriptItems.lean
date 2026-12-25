@@ -95,8 +95,8 @@ reading_phrase sxScriptFlow (m : Proto.Msg) : "スクリプトの構文木{m}の
 reading_phrase sxCutsOf (o : Tree.Control.Op Tree.Part) : "並びの文{o}のために切り出すものの並び（作れなければ断る理由）" := Tree.cutsOf o
 reading_noun sxCut : "切り出すもの" note "スクリプトの文字列から切り出す場所、そこから作る文の種類、その文を実行するかどうかを決めるフラグ。" := Tree.Cut
 reading_phrase sxCutAllowed (c : Tree.Cut) : "{c}が、その場所で扱える文かどうかを確かめた結果（扱えなければ断る理由）" := c.allowed
-reading_phrase sxCutItem (sql whole : String) (known : Tree.Declared) (span : Nat × Nat) (c : Tree.Cut) :
-    "スクリプト{sql}の{c}から作る文の種類、解析器に渡す文字列、文の後に宣言されている変数の組（書かれた文：{whole}、場所：{span}、文の前に宣言されている変数：{known}、扱わない文なら断る理由）" := c.item sql whole known span
+reading_phrase sxCutItem (sql whole : String) (known : Tree.Declared) (c : Tree.Cut) :
+    "スクリプト{sql}の{c}から作る文の種類、解析器に渡す文字列、文の後に宣言されている変数の組（書かれた文：{whole}、文の前に宣言されている変数：{known}、扱わない文なら断る理由）" := c.item sql whole known
 reading_phrase sxStructureWords : "スクリプトの構造を書く語のうち、どの文にも条件にも含まれないものの一覧" note "BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR。" := Tree.structureWords
 reading_phrase sxSilent (cs : List Char) : "文字の並び{cs}が、空白、注釈、セミコロン、構造を書く語だけから成るかどうか" := Tree.silent cs
 reading_phrase sxWhenOpen (g : Option Nat) (x y : String) : "フラグ{g}が立っているときだけ{x}を計算し、立っていなければ{y}になる SQL の式（フラグが値なしなら、元の式のまま）" := Tree.whenOpen g x y
