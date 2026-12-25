@@ -37,7 +37,7 @@ What is read and not used, with the reason:
 * the options of a column of a new table in `describingOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
 * `description` of an ASSERT — the text of the error.
-* GRANT of a predefined role, and an ALTER that only sets options in `describingOptions`: they give someone more rights, or change what
+* GRANT of a role in `plainRoles`, and an ALTER that only sets options in `describingOptions`: they give someone more rights, or change what
   is written about an object, never its rows or columns, and no later statement depends on them. They give no command. That they
   succeed is a **premise** outside the model, written to `Scope.notes`. REVOKE and every other option are refused: what each does to
   later statements is in `Script/Passed.lean`.
@@ -60,6 +60,11 @@ which `Translate.checkScopes` compares with the declared schemas.
 evaluate it on a row that the condition, or a clause, drops, as in a query. So the statement gets a query beside it that computes the
 values and the conditions of the clauses above a condition that is never TRUE (`Target.beside`): the meaning of queries permits exactly
 those errors (`Core.Rel.Early`), and nobody reads its rows.
+
+**Source rows a statement does not use.** `UPDATE … FROM` and a MERGE that does nothing with some rows of its source drop these rows, as the join and
+the WHERE of a query do. An engine may apply that inside the source first, and an outer join there is then met without a partner it has
+(`Rel.restricts`). The meaning of the statement reads the source whole, so the source is put beside the statement under a condition as well
+(`Clause.spares`), also where every new value is a column. A MERGE that inserts or changes with every source row drops none.
 
 A temporary function is replaced by its body before the rules read an answer (`Script.Inline`). CREATE TEMP FUNCTION gives no command.
 
@@ -1076,16 +1081,17 @@ def Limit.initial (l : Limit) (d : Default) : Default :=
   | some _, .none => .none
   | some _, _ => .unknown "the column has a precision"
 
-/-- 意味: ALTER の設定と、新しいテーブルの列の設定を断る理由。 -/
-def alterReasons (os : List RawOption) : List ReadRefusal :=
+/-- 意味: ALTER の設定と、新しいテーブルの列の設定を断る理由。`table` は、設定がテーブルに付くこと。ビューか列に付くなら「いいえ」。 -/
+def alterReasons (table : Bool) (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
     if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (acceptedInstead describingOptions n))
+    else if !table && ofTablesOnly n then some (.value "ResolvedOptionProto" "name" (n ++ ", which is an option of tables only") (", ".intercalate (describingOptions.filter (!ofTablesOnly ·))))
     else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
     else none
 
 /-- 意味: 新しい列の設定を断る理由。丸め方は、NUMERIC と BIGNUMERIC の列にだけ書ける。 -/
 def columnReasons (d : RawColumn) : List ReadRefusal :=
-  alterReasons (((d.2.2.1.map (·.2.1)).getD []).filter fun (_, n, v, _) =>
+  alterReasons false (((d.2.2.1.map (·.2.1)).getD []).filter fun (_, n, v, _) =>
     !(n == "rounding_mode" && (roundingWritten v.msg).isSome && [Ty.simple "NUMERIC", .simple "BIGNUMERIC"].contains d.2.1))
 
 /-- 意味: LIKE の元のテーブルの名前。LIKE が無ければ「なし」。 -/
@@ -1252,11 +1258,12 @@ theorem passOver_noted {s s' : Scope} {what name effect : String} {table quiet :
 
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
 
-意味: テーブル `name` の設定 `os` だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。 -/
-def Scope.setOptions (s : Scope) (what name : String) (os : List RawOption) (quiet : Bool) : V (List Command × Scope) :=
+意味: テーブル `name`（`view` ならビュー）の設定 `os` だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。 -/
+def Scope.setOptions (s : Scope) (view : Bool) (name : String) (os : List RawOption) (quiet : Bool) : V (List Command × Scope) :=
+  let what := if view then "ALTER VIEW" else "ALTER TABLE"
   if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
     notCovered what ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
-  else withReasons (alterReasons (os.filter fun o => !(expiresPartitions o && o.2.2.1.isConstant))) ((s.fades name os).passOver what name "changes what is written about it" true quiet)
+  else withReasons (alterReasons (!view) (os.filter fun o => !(expiresPartitions o && o.2.2.1.isConstant))) ((s.fades name os).passOver what name "changes what is written about it" true quiet)
 
 /-! ## ALTER TABLE on columns -/
 
@@ -1316,8 +1323,8 @@ refuses is refused.
 意味: ALTER TABLE の操作 1 つ。左は列、右は、同じ文がここまでに消した列の名前。`even` は、テーブルに書かれた
 既定の丸め方。 -/
 def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : RawAction → V (List AlteredColumn × List String)
-  | .options os => withReasons (alterReasons os) (.ok x)
-  | .columnOptions q n os => withReasons (alterReasons os) ((onColumn q n x.1 .ok).map fun cs => (cs, x.2))
+  | .options os => withReasons (alterReasons true os) (.ok x)
+  | .columnOptions q n os => withReasons (alterReasons false os) ((onColumn q n x.1 .ok).map fun cs => (cs, x.2))
   | .add q (name, type, said, hidden, col, initial) =>
     if x.1.any fun c => sameName c.name name then
       if q.getD false then .ok x else notCovered "ADD COLUMN" ("the column " ++ name ++ ", which the table has") "a new name, or IF NOT EXISTS"
@@ -1433,16 +1440,43 @@ def onDropped (b : ColId) (i : Scan) (es : List Expr) : List Command :=
   if cs.isEmpty then [] else
     [.query ⟨cs.map fun c => (c.1.name, c.1), Scan.withEach (.filter (Build.hd i.head.all) i Build.no) cs, false⟩]
 
+/-- 意味: どの式も計算しない走査であること。テーブルか 1 行か、それらを条件なしで並べたもの。早く計算されて困るものが、中に無い。 -/
+def Scan.bare : Scan → Bool
+  | .singleRow _ | .table .. => true
+  | .join _ "INNER" l r none _ => l.bare && r.bare
+  | _ => false
+
+/-- 意味: 種類 `side` のどの行にも、条件なしで当てはまる句があること。 -/
+def Clause.always (cs : List Clause) (side : Side) : Bool := cs.any fun c => c.side = side && match c.cond with
+  | .lit _ (.bool true) .. => true
+  | _ => false
+
+/-- **The statement may do nothing with a row of its source.** A row without a partner in the table is used by a clause WHEN NOT MATCHED [BY TARGET]
+without a condition, one with a partner by a clause WHEN MATCHED without a condition; where ON is FALSE no row has a partner.
+
+意味: ソースの行の中に、どの句にも使われないものがありうること。そのような行は、問い合わせの WHERE や結合が落とす行と同じである。 -/
+def Clause.spares (on : Expr) (cs : List Clause) : Bool :=
+  !Clause.always cs .source || !(Clause.always cs .both || match on with
+    | .lit _ (.bool false) .. => true
+    | _ => false)
+
 /-- 意味: UPDATE と MERGE の新しい値と、句の条件を、それを使わない行の上でも計算することがある、という問い合わせ。句の値は、句の種類に応じて、
-対応する組、テーブルの行、ソースの行の上で計算する。 -/
+対応する組、テーブルの行、ソースの行の上で計算する。文が使わないソースの行がありうるなら、そのような計算が無くても、ソースを、行をすべて落とす条件の
+もとで読む問い合わせを置く。 -/
 def Target.beside (t : Target) (d : Dml) : List Command :=
   let b := above (d.ids t)
   match d with
   | .update _ sets => onDropped b t.scan (sets.filterMap id)
   | .merge s on cs =>
     let of (side : Side) : List Expr := (cs.filter (·.side = side)).flatMap fun c => c.cond :: c.values
-    onDropped b (.join (Build.hd (t.scan.head.all ++ s.head.all)) "INNER" t.scan s (some on) false) (of .both) ++
-      onDropped b t.scan (of .target) ++ onDropped b s (of .source)
+    let pairs := onDropped b (.join (Build.hd (t.scan.head.all ++ s.head.all)) "INNER" t.scan s (some on) false) (of .both)
+    let sources := onDropped b s (of .source)
+    -- either of them reads the source below a join or a condition already
+    let alone := if pairs.isEmpty && sources.isEmpty && !s.bare && Clause.spares on cs then
+        let c : Col := ⟨b, "$query", "value0", trueExpr.type⟩
+        [.query ⟨[(c.name, c)], .project ⟨s.head.all ++ [c], false, []⟩ [(c, trueExpr)] (.filter (Build.hd s.head.all) s Build.no), false⟩]
+      else []
+    pairs ++ onDropped b t.scan (of .target) ++ sources ++ alone
   | _ => []
 
 /-- 意味: 行を変える文と、その前に置く、落とす行の上の計算。 -/
@@ -1502,16 +1536,16 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     let what := "GRANT"
     let kind := (" ".intercalate object).map Char.toUpper
     if !["TABLE", "VIEW", "EXTERNAL TABLE", "SCHEMA", "PROJECT"].contains kind then notCovered what kind "TABLE, VIEW, EXTERNAL TABLE, SCHEMA and PROJECT"
-    else if let some r := grantReason roles then notCovered what r "predefined roles that leave open which rows and values a reader gets"
+    else if let some r := grantReason roles then notCovered what r (", ".intercalate plainRoles)
     else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
     else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
   | .alter view (path, actions, quiet) =>
     match actions.mapM RawAction.only? with
-    | some os => s.setOptions (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) os.flatten (quiet.getD false)
+    | some os => s.setOptions view (pathName path) os.flatten (quiet.getD false)
     | none =>
       if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
       else s.alterOf (pathName path) (quiet.getD false) actions
-  | .options path os quiet => s.setOptions "ALTER TABLE" (pathName path) os (quiet.getD false)
+  | .options path os quiet => s.setOptions false (pathName path) os (quiet.getD false)
 
 /-! ## Variables -/
 

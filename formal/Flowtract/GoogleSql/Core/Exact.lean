@@ -197,6 +197,37 @@ theorem exprsOf_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env') (o
     change (fun c => e.eval env o c) :: exprsOf env o es = (fun c => e.eval env' o c) :: exprsOf env' o es
     rw [h1, exprsOf_uses H o es h.2]
 
+theorem aggSpec_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env') (x : Site → Callee → Args → Except Err Table) {aggs : List AggCall}
+    (h : ∀ a ∈ aggs, Expr.usesAny p a.args = false) (ch : Choice) (s : Site) (o : Cells) :
+    aggSpec ⟨env, x⟩ aggs ch s o = aggSpec ⟨env', x⟩ aggs ch s o := by
+  unfold aggSpec
+  refine List.map_congr_left fun a ha => ?_
+  refine Prod.ext (exprsOf_uses H o _ (h _ (List.fst_mem_of_mem_zipIdx ha))) ?_
+  exact funext fun i => funext fun rows => AggFn.run_same (w := ⟨env', x⟩) (w' := ⟨env, x⟩) rfl
+
+theorem Rel.hollow_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env') (x : Site → Callee → Args → Except Err Table) :
+    ∀ q : Rel, q.uses p = false → ∀ (ch : Choice) (s : Site) (o : Cells), q.hollow ⟨env, x⟩ ch s o = q.hollow ⟨env', x⟩ ch s o
+  | .filter e q, h, ch, s, o => by
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.hollow, q.hollow_uses H x h.2]
+    exact List.filter_congr fun c _ => by rw [Expr.eval_uses H o c e h.1]
+  | .project es q, h, ch, s, o => by
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.hollow, q.hollow_uses H x h.2, exprsOf_uses H o es h.1]
+  | .distinct q, h, ch, s, o => by simp only [Rel.hollow, q.hollow_uses H x h]
+  | .limit _ _ q, h, ch, s, o => by
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.hollow, q.hollow_uses H x h.2]
+  | .union l r, h, ch, s, o => by
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.hollow, l.hollow_uses H x h.1, r.hollow_uses H x h.2]
+  | .agg [] aggs q, h, ch, s, o => by
+    simp only [Rel.uses, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h
+    simp only [Rel.hollow, q.hollow_uses H x h.2.2, aggSpec_uses H x h.2.1]
+  | .agg (_ :: _) _ _, _, _, _, _ | .scan _, _, _, _, _ | .values _ _, _, _, _, _ | .join _ _ _ _ _ _, _, _, _, _
+  | .window _ _ _ _ _, _, _, _, _ | .unnest _ _ _, _, _, _, _ | .apply _ _ _ _, _, _, _, _ | .call _ _ _ _, _, _, _, _
+  | .rowwise _ _ _ _ _, _, _, _, _ | .table _ _ _, _, _, _, _ | .recur _ _ _, _, _, _, _ => by simp only [Rel.hollow]
+
 /-- **A plan depends on the environment through the functions it calls only.** -/
 theorem Rel.den_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env')
     (x : Site → Callee → Args → Except Err Table) (db : Database) (q : Rel) : q.uses p = false →
@@ -225,12 +256,7 @@ theorem Rel.den_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env')
   | agg keys aggs q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h
-    have ha : aggSpec ⟨env, x⟩ aggs ch s o = aggSpec ⟨env', x⟩ aggs ch s o := by
-      unfold aggSpec
-      refine List.map_congr_left fun a ha => ?_
-      refine Prod.ext (exprsOf_uses H o _ (h.2.1 _ (List.fst_mem_of_mem_zipIdx ha))) ?_
-      exact funext fun i => funext fun rows => AggFn.run_same (w := ⟨env', x⟩) (w' := ⟨env, x⟩) rfl
-    simp only [Rel.den, exprsOf_uses H o keys h.1, ha, ih _ h.2.2]
+    simp only [Rel.den, exprsOf_uses H o keys h.1, aggSpec_uses H x h.2.1, ih _ h.2.2]
   | window part order f args q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
@@ -254,7 +280,7 @@ theorem Rel.den_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env')
   | apply k n sub q ihs ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
-    simp only [Rel.den, ihs _ h.1, ih _ h.2]
+    simp only [Rel.den, subGone, Rel.hollow_uses H x sub h.1, ihs _ h.1, ih _ h.2]
   | call f consts args q ih =>
     intro h ch s o
     simp only [Rel.uses, Bool.or_eq_false_iff] at h
@@ -272,7 +298,7 @@ theorem Rel.answer_uses {E E' : RunWorld} (H : ∀ (n : String) (f : Fn), p f = 
     (hx : E.ext = E'.ext) {q : Rel} (h : (q.push []).uses p = false) (cols : Delivery) (n : String) (db : Database) (ch : Choice) (node : String) :
     q.answer cols (E.at n) db ch node = q.answer cols (E'.at n) db ch node := by
   have : q.run (E.at n) db ch node = q.run (E'.at n) db ch node := by
-    change (q.push []).den ⟨E.env n, E.ext⟩ db ch ⟨node, []⟩ [] = (q.push []).den ⟨E'.env n, E'.ext⟩ db ch ⟨node, []⟩ []
+    change (q.push []).den ⟨E.env n, E.ext⟩ db ch (.top node) [] = (q.push []).den ⟨E'.env n, E'.ext⟩ db ch (.top node) []
     rw [hx]
     exact Rel.den_uses (H n) _ db _ h _ _ _
   unfold Rel.answer

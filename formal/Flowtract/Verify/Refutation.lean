@@ -144,7 +144,7 @@ def Counterexample.db (cx : Counterexample) : Database :=
   fun n => (cx.inputs.find? (·.1 == n)).map (·.2)
 
 /-- 意味: 1 つの呼び出しを、反例が答えを仮定した呼び出しと見分けるもの。 -/
-def ExternalAnswer.key (x : ExternalAnswer) : Site × Callee × Args := (⟨x.node, x.place⟩, x.callee, ⟨x.consts, x.rows⟩)
+def ExternalAnswer.key (x : ExternalAnswer) : (String × List Nat) × Callee × Args := ((x.node, x.place), x.callee, ⟨x.consts, x.rows⟩)
 
 /-- 意味: 仮定した答えを、外部の処理の結果として書いたもの。 -/
 def ExternalAnswer.result (x : ExternalAnswer) : Except Err Table :=
@@ -167,7 +167,7 @@ def Counterexample.world (cx : Counterexample) (base : RunWorld) : RunWorld wher
   day n := (cx.clock n).getD (base.day n)
   fns := base.fns.with cx.builtins
   own n := (base.own n).with (cx.builtins.filter (·.node == some n))
-  ext s g a := match cx.answers.find? fun x => decide (x.key = (s, g, a)) with
+  ext s g a := match cx.answers.find? fun x => decide (x.key = ((s.node, s.place), g, a)) with
     | some x => x.result
     | none => base.ext s g a
 
@@ -184,7 +184,9 @@ def Counterexample.WellFormed (m : Model) (cx : Counterexample) : Prop :=
     (cx.builtins.map fun x => (x.fn, x.args, x.node)).Nodup ∧
     ∀ x ∈ cx.builtins, x.fn.entry.known x.args = none ∧ x.fn.entry.Allows x.args x.result ∧ x.node.isNone = x.fn.lasting x.args
 
-instance {m : Model} {cx : Counterexample} : Decidable (cx.WellFormed m) := inferInstanceAs (Decidable (_ ∧ _))
+instance {m : Model} {cx : Counterexample} : Decidable (cx.WellFormed m) :=
+  have : Decidable (cx.answers.map (·.key)).Nodup := inferInstance
+  inferInstanceAs (Decidable (_ ∧ _))
 
 /-- 意味: 実行 `r` が、データの示すとおりであること。成功なら、対象の内容が（行の並びも）同じ。失敗なら、そのエラーが
 起こりうる。 -/
@@ -520,9 +522,9 @@ conforms to the contracts, and what the run shows depends on no answer and no da
 theorem Counterexample.Presents.answers {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef}
     {cx : Counterexample} {base : RunWorld} {st : Nat → Step} (h : cx.Presents m all as base st) :
     (∃ E : RunWorld, E.Conforms (m.contractsOf all) ∧
-      ∀ x ∈ cx.answers, E.ext ⟨x.node, x.place⟩ x.callee ⟨x.consts, x.rows⟩ = x.result) ∧
+      ∀ x ∈ cx.answers, ∀ b, E.ext ⟨x.node, x.place, b⟩ x.callee ⟨x.consts, x.rows⟩ = x.result) ∧
     ∀ other, cx.shown.Of (m.run (cx.world other) cx.db st) := by
-  refine ⟨⟨cx.world base, h.runs.world, fun x hx => ?_⟩, fun o => (h.shows o).1⟩
+  refine ⟨⟨cx.world base, h.runs.world, fun x hx b => ?_⟩, fun o => (h.shows o).1⟩
   have key : ∀ {l : List ExternalAnswer}, (l.map (·.key)).Nodup → x ∈ l →
       l.find? (fun y => decide (y.key = x.key)) = some x := by
     intro l
@@ -540,7 +542,7 @@ theorem Counterexample.Presents.answers {m : Model} {all : List GoogleSql.Core.C
         · simpa [List.find?_cons, hy] using ih hn.2 hm
   show (match cx.answers.find? (fun y => decide (y.key = x.key)) with
     | some y => y.result
-    | none => base.ext ⟨x.node, x.place⟩ x.callee ⟨x.consts, x.rows⟩) = x.result
+    | none => base.ext ⟨x.node, x.place, b⟩ x.callee ⟨x.consts, x.rows⟩) = x.result
   rw [key h.wellFormed.2.2.2.2.1 hx]
 
 /-! ## What an author uses -/
@@ -610,11 +612,11 @@ theorem Counterexample.world_conforms {cs : List GoogleSql.Core.Contract} {base 
     (h : ∀ x ∈ cx.answers, ∀ c ∈ cs, c.callee = x.callee → c.same = none ∧
       (c.TypedArgs ⟨x.consts, x.rows⟩ → c.Permits ⟨x.consts, x.rows⟩ x.result)) : (cx.world base).Conforms cs := by
   intro n c hc
-  have look : ∀ s a, (∃ x ∈ cx.answers, x.key = (s, c.callee, a) ∧ (cx.world base).ext s c.callee a = x.result) ∨
+  have look : ∀ s a, (∃ x ∈ cx.answers, x.key = ((s.node, s.place), c.callee, a) ∧ (cx.world base).ext s c.callee a = x.result) ∨
       (cx.world base).ext s c.callee a = base.ext s c.callee a := by
     intro s a
     simp only [Counterexample.world]
-    cases hf : cx.answers.find? fun x => decide (x.key = (s, c.callee, a)) with
+    cases hf : cx.answers.find? fun x => decide (x.key = ((s.node, s.place), c.callee, a)) with
     | none => exact .inr rfl
     | some x => exact .inl ⟨x, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, rfl⟩
   constructor
@@ -646,17 +648,19 @@ target is a view that is read after the run, that world may answer one thing in 
 * `base` — 契約に従う世界。例: 実行の中では 1、対象のビューを読むときは 2 を返すもの
 * `h` — 並べた答えが、どれも `base` の答えであること。具体的なデータでは計算で確かめられる -/
 theorem Counterexample.world_conforms_of_base {cs : List GoogleSql.Core.Contract} {base : RunWorld} (hb : base.Conforms cs)
-    (h : ∀ x ∈ cx.answers, base.ext ⟨x.node, x.place⟩ x.callee ⟨x.consts, x.rows⟩ = x.result) : (cx.world base).Conforms cs := by
+    (h : ∀ x ∈ cx.answers, ∀ b, base.ext ⟨x.node, x.place, b⟩ x.callee ⟨x.consts, x.rows⟩ = x.result) : (cx.world base).Conforms cs := by
   have e : (cx.world base).ext = base.ext := by
     funext s g a
     simp only [Counterexample.world]
-    cases hf : cx.answers.find? fun x => decide (x.key = (s, g, a)) with
+    cases hf : cx.answers.find? fun x => decide (x.key = ((s.node, s.place), g, a)) with
     | none => rfl
     | some x =>
       have hk := List.find?_some hf
       simp only [ExternalAnswer.key, decide_eq_true_eq, Prod.mk.injEq] at hk
-      obtain ⟨rfl, rfl, rfl⟩ := hk
-      exact (h x (List.mem_of_find?_eq_some hf)).symm
+      obtain ⟨⟨hn, hp⟩, rfl, rfl⟩ := hk
+      have := h x (List.mem_of_find?_eq_some hf) s.above
+      rw [hn, hp] at this
+      exact this.symm
   intro n c hc
   have := hb n c hc
   constructor

@@ -540,6 +540,7 @@ def ofUnknown (part : Part) (path : List String) : Obstacle :=
 def ofAnswerStop (part : Part) : Stop → List Obstacle
   | .stopped (.unsupported (.artifact l)) m =>
     if l.any fun x => x.2.1 == Translate.nestingFeature then [⟨.matter .nesting, some part, .analysis, m⟩]
+    else if l.any fun x => x.2.1 == Translate.unprintableFeature then [⟨.matter .typeOperation, some part, .analysis, m⟩]
     else if l.any fun x => Translate.refusedColumns x.2.2 then [⟨.matter .externalTableColumns, some part, .analysis, m⟩]
     else ⟨.matter .rejected, some part, .analysis, m⟩ ::
       ((match notFound? m with
@@ -838,7 +839,7 @@ def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (P
     match stop with
     | .stopped (.unsupported (.artifact l)) _ =>
       if l.any fun x => (Feature.after? "a function or a model" x.2.1).isSome || (Feature.after? "a table given to" x.2.1).isSome ||
-          (Feature.after? "statement rejected" x.2.1).isSome || x.2.1 == Translate.nestingFeature
+          (Feature.after? "statement rejected" x.2.1).isSome || x.2.1 == Translate.nestingFeature || x.2.1 == Translate.unprintableFeature
       then ofAnswerStop .statements stop
       else l.map fun x => ⟨.matter .surroundingSql, some .statements, .conversion, x.2.2⟩
     | _ => [ofStop (some .statements) stop]
@@ -882,7 +883,9 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
       let D := tables.foldl (init := Translate.treeDecls (p.visible tables) p.contracts) fun D t =>
         if moved.contains t.table then { D with tables := fun x => if x = GoogleSql.Core.after t.table then D.tables t.table else D.tables x } else D
       let responses := scriptAnswers pool n.name
-      let around : Translate.Around := { nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources }
+      let around : Translate.Around := {
+        nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources
+        ages := if n.kind == .operation then Translate.agesOf p.schemas.values else [] }
       let x : Translate.Mentioned := ⟨n, "", ⟨"", .analyze, ByteArray.empty⟩, [], ByteArray.empty⟩
       match Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts around D moved tables x with
       | .ok (.wait rs) => .need rs

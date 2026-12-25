@@ -83,7 +83,8 @@ theorem arrayAgg_every {w : World} {s : Site} {ord : Shuffle Row} {rows : List R
     ⟨fun hd => (m _).1 (everyOne_from (fun r hr => let ⟨v, e, _⟩ := hp r ((m r).1 hr); ⟨v, e⟩) hd),
       fun hd => everyOne_mem (fun r hr => hp r ((m r).1 hr)) ((m _).2 hd)⟩
   have h1 := everyOne_some (rows := ord.run rows)
-  have e : (AggFn.of everyOne .arrayAgg).run w s ord rows = AggFn.arrayAgg.run w s ord.still (everyOne.apply (ord.run rows)) := rfl
+  have e : (AggFn.of everyOne .arrayAgg).run w s ord rows = AggFn.arrayAgg.run w s ord.still (everyOne.apply (ord.run rows)) :=
+    AggFn.run_free rfl rfl
   rw [e] at h ⊢
   generalize everyOne.apply (ord.run rows) = ys at *
   simp only [AggFn.run, Shuffle.still_run] at h ⊢
@@ -131,7 +132,7 @@ theorem parts_step {D : Decls} {t : SqlType} {e : Expr} {T : String} {new : Tabl
   refine ⟨⟨Rel.alone_risks (sub := sub) fun ch s => ⟨⟨⟨trivial, exprsSafe_static (by simp [hs]), fun a ha => ?_⟩, exprsSafe_static rfl⟩,
     fun _ => sub.single_rows rfl⟩, exprsSafe_static rfl⟩, fun h => ?_⟩
   · obtain rfl := List.mem_singleton.1 ha
-    exact ⟨fun _ _ _ _ _ => trivial, fun _ _ _ _ _ _ => trivial⟩
+    exact ⟨fun _ _ _ => AggFn.safe_free rfl fun _ _ => trivial, fun _ _ _ _ => AggFn.safe_free rfl fun _ _ => trivial⟩
   · obtain ⟨h1, h2⟩ := Rel.project_rows h
     obtain ⟨ch', s', h3, -, h4⟩ := Rel.alone_rows (o := []) h1
     obtain ⟨h5, h6⟩ := Rel.project_rows (o := []) h3

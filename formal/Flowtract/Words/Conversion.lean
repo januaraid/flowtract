@@ -29,7 +29,7 @@ reading_noun coreEnvWord : "関数の値を決める実行の環境"
 reading_noun choiceWord : "実行の選択"
   note "SQL が決めていないこと（同じ順位の行の並びや、不要になった計算をするかどうか）を、計画の場所ごとに 1 つに決めたもの。" := Choice
 reading_noun siteWord : "計画の中の場所"
-  note "ノードの名前と、計画の木の根からの道。" := Site
+  note "ノードの名前、計画の木の根からの道、そこより上に行を落としうる条件や結合があるかどうか。" := Site
 reading_noun cellsWord : "評価済みの列の並び"
   note "行の各列の、評価した結果。値のこともエラーのこともある。" := Cells
 reading_noun errWord : "実行時エラーの種類"

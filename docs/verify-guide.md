@@ -416,9 +416,11 @@ def noOrderAfterTheRun : AssumptionDef :=
 途中のテーブルや入力テーブルの古い分割の行が期限で消えるとき（docs/settings.md の「期限」）、「入力の注文がすべて出力に在る」は成り立たない。「直近の日の注文は、どれも出力に在る」は証明できる。日ごとの分割で期限が 30 日なら、要件は次のように書ける。
 
 ```lean
-/-- 意味: 日付 `d` が、実行の日の 29 日前以降で、日ごとの分割を持つ最後の日（2159-12-31）までにあること。 -/
-def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 29 ≤ d ∧ d ≤ 69395
+/-- 意味: 日付 `d` が、実行の日の 28 日前以降で、日ごとの分割を持つ最後の日（2159-12-31）までにあること。 -/
+def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 69395
 ```
+
+反例の報告は、実行時の文脈（`executionContext`）に、期限のある表の名前を挙げる。その行は、表を読む場所ごとに別々に消えていてよい。どの場所でどの行が消えているかは証明の中にあり、報告には印刷しない。BigQuery の 1 つの問い合わせが、その中でこのような違いを見せうるかは、確認していない。
 
 証明では、`Flowtract.GoogleSql.Tree.Kept` の次の定義と定理を使う（名前の前に `Flowtract.GoogleSql.Tree.Aging.` が付く）。
 
@@ -428,7 +430,7 @@ def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 29 ≤ d ∧ d ≤ 
 | `survivors_mem` | 期限に達していない分割の行は、必ず読まれる |
 | `survivors_from` | 読まれる行は、どれもテーブルの行である |
 | `survivors_risks` | この部分は、エラーになりうる計算を加えない |
-| `stays_day` | 日ごとの分割で期限が n 日なら、文を始めた日の n - 1 日前からの日の行は、期限に達していない |
+| `stays_day` | 日ごとの分割で期限が n 日なら、文を始めた日の n - 2 日前からの日の行は、期限に達していない（期限は、分割の日の始まりから数える。docs/settings.md の「期限」） |
 | `stays_before` | 後の文の時点で期限に達していない行は、前の文の時点でも達していない |
 
 `RunMoment` は最終テーブルを作る文の時点なので、途中のテーブルの行については `stays_before` で移す。文の順は、目標の前提の `ordered` にある。
