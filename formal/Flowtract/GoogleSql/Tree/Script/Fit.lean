@@ -37,8 +37,8 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
   have scalar : ∀ {m} {op : Op}, m ∈ helperNames → freshOf m = none → (∀ t k, calledOp m [] false t k = some op) → ∀ t vs res,
       (meaning D w n).scalar (fn m) [] t vs res ↔ res = op.value w.env vs := fun {m op} hm hf ho t vs res => by
     simp only [meaning, callee hm]
-    rw [show (fn m).name = m from rfl, show (fn m).safe = false from rfl, hf]
-    simp only [ho, Option.some.injEq, exists_eq_left']
+    rw [show (fn m).name = m from rfl, hf]
+    simp only [show ∀ t k, calledFor (fn m) [] t k = some op from fun t k => (show _ = calledOp m [] false t k from rfl).trans (ho t k), Option.some.injEq, exists_eq_left']
   refine ⟨fun s res hs => ?_, ?_, fun t v res => ?_, fun t a b res => ?_, fun t b res => ?_, fun t v res => ?_, ?_, ?_⟩
   · have h0 : ∀ v, (Core.PosFn.rowNumber.run v s).Out res ↔
         if Core.InInt64 (s.row + 1 : Nat) then res = .ok (some (.int (s.row + 1 : Nat))) else res = .error (.size .rowNumber) := fun v => by
@@ -59,7 +59,7 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
   · exact (scalar (m := "GoogleSQL:$greater") (op := .greater true) (by decide) rfl (fun _ _ => rfl) t _ res).trans Iff.rfl
   · exact (scalar (m := "GoogleSQL:$greater") (op := .greater true) (by decide) rfl (fun _ _ => rfl) t _ res).trans Iff.rfl
   · exact (scalar (m := "GoogleSQL:length") (op := .fn .length) (by decide) rfl (fun _ _ => rfl) t _ res).trans (by rw [show (Op.fn .length).value w.env [v] = lengthOf v by cases v with | none => rfl | some d => cases d <;> rfl])
-  · rintro m ps rs res hm ⟨-, -, op, ho, he⟩
+  · rintro m ps rs res hm ⟨-, -, -, op, ho, he⟩
     obtain ⟨o, h1, h2⟩ := Option.bind_eq_some_iff.1 ho
     cases h2
     have hp : ps ∈ partsOf m := mem_partsOf.2 (by rw [show opOf m ps = some op from h1]; rfl)

@@ -35,6 +35,9 @@ reading_phrase treeOpAt (t : Option SqlType) (n : Nat) (o : Tree.Op) : "{o}の�
 reading_phrase treeCallFormOp (s : Bool) (x : Tree.CallForm) : "{x}を行ごとの関数の意味にしたもの（SAFE. が付いているか：{s}）" := Tree.CallForm.op s x
 reading_phrase treeCalledOp (n : String) (ps : List Int) (s : Bool) (t : Option SqlType) (k : Nat) :
     "解析器での名前が{n}、日付の部分の番号が{ps}、結果の型が{t}、引数が{k}個の呼び出しの、関数の意味（SAFE. が付いているか：{s}、定めていなければ値なし）" := Tree.calledOp n ps s t k
+reading_phrase treeTypedOf (f : Tree.Fn) : "{f}の、引数の型で決まる意味（型で決まる関数でなければ値なし）" := Tree.typedOf f
+reading_phrase treeCalledFor (f : Tree.Fn) (ps : List Int) (t : Option SqlType) (k : Nat) :
+    "{f}を、日付の部分の番号{ps}、結果の型{t}、引数{k}個で呼び出すときの意味（定めていなければ値なし）" := Tree.calledFor f ps t k
 reading_phrase treeAggMk (f : Tree.Fn) (t : Tree.Ty) (as : List Tree.Expr) (d : Bool) (n : String) (h : Option String) (os : List Tree.OrderItem) (l : Option Tree.Expr) :
     "関数：{f}、型：{t}、引数：{as}、DISTINCT：{d}、NULL の扱い：{n}、HAVING：{h}、順序：{os}、上限：{l}からなる集計" := Tree.Agg.mk f t as d n h os l
 reading_phrase treeExprCol (c : Tree.Col) (b : Bool) : "{c}を読む式（外側の問い合わせの列か：{b}）" := Tree.Expr.col c b
