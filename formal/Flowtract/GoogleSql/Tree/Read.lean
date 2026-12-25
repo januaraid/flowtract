@@ -341,29 +341,6 @@ def sigRule : Rule Msg Sig :=
     (Rule.iso (fun (a, r, c, o) => (⟨a, r, c, o⟩ : Sig))
       (fun s => (s.args, s.ret, s.context, s.options)) fun _ => rfl)
 
-/-- The types of `n` rounds of the arguments that are repeated together. -/
-def rounds (n : Nat) (group : List (Option Ty)) : List (Option Ty) :=
-  (List.replicate n group).flatten
-
-/-- True if the options of the argument say that it can occur any number of times. -/
-def SigArg.repeated (a : SigArg) : Bool :=
-  match a.options with
-  | some o => o.msg.fields.lookup "cardinality" == some [.enum "REPEATED"]
-  | none => false
-
-/-- 意味: シグネチャが述べる、実際の引数の型の並び。続けて並ぶ繰り返しの引数は、組にして繰り返す
-（`CASE WHEN a THEN x WHEN b THEN y` の引数は、条件、値、条件、値の順）。`group` は、組にしている
-途中の引数。 -/
-def expand : List SigArg → (group : List SigArg) → List (Option Ty)
-  | [], g => flush g
-  | a :: as, g =>
-    if a.repeated then expand as (g ++ [a])
-    else flush g ++ rounds a.count.toNat [a.type] ++ expand as []
-where
-  flush : List SigArg → List (Option Ty)
-    | [] => []
-    | g@(a :: _) => rounds a.count.toNat (g.map (·.type))
-
 /-- The parts of a call. -/
 abbrev CallData := Ty × (String × Sig) × List Expr × String
 
@@ -652,11 +629,12 @@ def writtenCall (name : String) (t : Ty) (args : List Expr) (safe : Bool) : Expr
 abbrev TypeNumbers := Option Int × Option (Int × Option Int)
 
 def modifiersRule : Rule Msg (Option TypeNumbers) :=
-  message "TypeModifiersProto"
+  (message "TypeModifiersProto"
     (fMsg? _ "type_parameters" (message "TypeParametersProto"
       (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")) **
         fMsg? _ "numeric_type_parameters" (message "NumericTypeParametersProto"
-          (fInt _ "precision" ** (fOpt "NumericTypeParametersProto" "scale").andThen (Rule.opt (vInt "NumericTypeParametersProto" "scale")))))))
+          (fInt _ "precision" ** (fOpt "NumericTypeParametersProto" "scale").andThen (Rule.opt (vInt "NumericTypeParametersProto" "scale")))))) **
+      fOnly _ "collation" (emptyMsg "CollationProto"))).comp (Rule.iso (·.1) (·, ()) fun _ => rfl)
 
 /-- The parts of a cast. -/
 abbrev CastData := Ty × Expr × Bool × Option Expr × Option Expr × Option TypeNumbers

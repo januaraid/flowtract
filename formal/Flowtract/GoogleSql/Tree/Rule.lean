@@ -198,6 +198,7 @@ def defaults : List (String × String × Val) :=
    ("ResolvedNonScalarFunctionCallBaseProto", "distinct", .bool false),
    ("ResolvedCastProto", "return_null_on_error", .bool false),
    ("ResolvedCastProto", "type_modifiers", emptyMsg "TypeModifiersProto"),
+   ("TypeModifiersProto", "collation", emptyMsg "CollationProto"),
    ("ResolvedGetStructFieldProto", "field_expr_is_positional", .bool false),
    ("ResolvedOrderByItemProto", "is_descending", .bool false),
    ("ResolvedOrderByItemProto", "collation", emptyMsg "ResolvedCollationProto"),

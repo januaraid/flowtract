@@ -7,6 +7,7 @@ import Flowtract.GoogleSql.Core.Lib.Number
 * The functions on IP addresses that need no text (Net functions).
 * `raised`: the analyzer types a call of `ERROR` as INT64 and casts it to the type of its place, also to a type no INT64 can
   be cast to. Such a cast never has a value to work on.
+* `PI` and `ARRAY_IS_DISTINCT` are in the documentation of GoogleSQL (Mathematical functions, Array functions), not in that of BigQuery.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -21,6 +22,10 @@ inductive OtherFn where
   | ipv4ToInt
   /-- The cast of a call of ERROR to the type at a position of `listedTypes`. -/
   | raised (type : Nat)
+  /-- `PI()`: the FLOAT64 nearest to the number π. -/
+  | pi
+  /-- `ARRAY_IS_DISTINCT`: no two elements are the same for `SELECT DISTINCT`. -/
+  | allDistinct
   deriving DecidableEq, Repr
 
 /-- 意味: 2 つの値が、`GROUP BY` で同じ組に入ること。`=` と違い、NULL と NULL、NaN と NaN も同じとみなす。 -/
@@ -29,6 +34,11 @@ def alike : Value → Value → Option Bool
   | some (.float a), some (.float b) => some ((a.isNaN && b.isNaN) || a.beq b)
   | some a, some b => eqD a b
   | _, _ => some false
+
+/-- 意味: 並びのどの 2 つの値も、`GROUP BY` で同じ組に入らないこと。 -/
+def noneAlike : List Value → Bool
+  | [] => true
+  | v :: vs => !(vs.any fun w => alike v w == some true) && noneAlike vs
 
 /-- The first `bits` bits of a byte are kept, the others are 0. -/
 def maskByte (bits : Nat) (b : UInt8) : UInt8 := UInt8.ofNat (b.toNat / 2 ^ (8 - bits) * 2 ^ (8 - bits))
@@ -56,6 +66,8 @@ def sig : OtherFn → List SqlType → Option SqlType
   | .ipv4FromInt, [.int64] => some .bytes
   | .ipv4ToInt, [.bytes] => some .int64
   | .raised i, [.int64] => some (raisedType i)
+  | .pi, [] => some .float64
+  | .allDistinct, [.array t] => if t.comparable = true then some .bool else none
   | _, _ => none
 
 /-- 意味: 関数の値。住所の長さが 4 バイトでも 16 バイトでもないとき、残すビットの数が 0 から全体の長さまでに無いときは、エラー。 -/
@@ -79,6 +91,10 @@ def app : OtherFn → List Value → Except Err Value
     | .bytes _ => .error .argument
     | _ => .error .typeMismatch) vs
   | .raised _, vs => strict1 (fun _ => .error .argument) vs
+  | .pi, _ => .ok (some (.float (.ofBits 0x400921FB54442D18)))
+  | .allDistinct, vs => strict1 (fun
+    | .arr xs => .ok (some (.bool (noneAlike xs)))
+    | _ => .error .typeMismatch) vs
   | .distinct _, _ => .error .typeMismatch
 
 def text : OtherFn → String
@@ -88,9 +104,11 @@ def text : OtherFn → String
   | .ipv4FromInt => "NET.IPV4_FROM_INT64"
   | .ipv4ToInt => "NET.IPV4_TO_INT64"
   | .raised i => "a cast of ERROR to " ++ (raisedType i).text
+  | .pi => "PI"
+  | .allDistinct => "ARRAY_IS_DISTINCT"
 
 def total : OtherFn → Bool
-  | .distinct _ => true
+  | .distinct _ | .pi | .allDistinct => true
   | _ => false
 
 def forms : OtherFn → List (List SqlType)
@@ -99,6 +117,8 @@ def forms : OtherFn → List (List SqlType)
   | .ipTrunc => [[.bytes, .int64]]
   | .ipv4FromInt | .raised _ => [[.int64]]
   | .ipv4ToInt => [[.bytes]]
+  | .pi => [[]]
+  | .allDistinct => (listedTypes.filter fun | .array t => t.comparable | _ => false).map ([·])
 
 theorem alike_some {t : SqlType} {a b : Value} (ht : t.comparable = true) (ha : a.HasType t) (hb : b.HasType t) : ∃ r, alike a b = some r := by
   rcases ha.cases with rfl | ⟨x, rfl, hx⟩ <;> rcases hb.cases with rfl | ⟨y, rfl, hy⟩
@@ -161,6 +181,15 @@ theorem judged {f : OtherFn} {ts : List SqlType} {u : SqlType} {vs : List Value}
     · exact Value.null_hasType _
     · rfl
   · cases hs
+    exact hasType_some.2 trivial
+  · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hs
+    obtain ⟨-, rfl⟩ := hs
+    obtain ⟨a, rfl, ha⟩ := typed_one ht
+    rcases ha.cases with rfl | ⟨x, rfl, hx⟩
+    · exact Value.null_hasType _
+    cases x <;> simp only [Datum.HasType] at hx
+    exact hasType_some.2 trivial
+  · cases hs
 
 theorem size {f : OtherFn} {vs : List Value} {k : SizeKind} : f.app vs ≠ .error (.size k) := by
   intro h
@@ -178,6 +207,15 @@ theorem sig_distinct {same : Bool} {ts : List SqlType} {u : SqlType} (h : sig (.
 theorem value {f : OtherFn} {ts : List SqlType} {u : SqlType} {vs : List Value} (hs : f.sig ts = some u) (ht : Row.Typed vs ts)
     (hf : f.total = true) : ∃ v, f.app vs = .ok v := by
   cases f <;> cases hf
+  rotate_left
+  · exact ⟨_, rfl⟩
+  · match ts, hs with
+    | [.array t], _ =>
+      obtain ⟨a, rfl, ha⟩ := typed_one ht
+      rcases ha.cases with rfl | ⟨x, rfl, hx⟩
+      · exact ⟨_, rfl⟩
+      · cases x <;> simp only [Datum.HasType] at hx
+        exact ⟨_, rfl⟩
   obtain ⟨t, rfl, hc, rfl⟩ := sig_distinct hs
   obtain ⟨a, b, rfl, ha, hb⟩ := typed_two ht
   obtain ⟨r, h⟩ := alike_some hc ha hb
@@ -190,6 +228,8 @@ def code : OtherFn → List Nat
   | .ipv4FromInt => [3]
   | .ipv4ToInt => [4]
   | .raised i => [5, i]
+  | .pi => [6]
+  | .allDistinct => [7]
 
 end OtherFn
 
@@ -207,13 +247,18 @@ instance : Family OtherFn where
     | .ipv4FromInt => .mk "ipv4FromInt" []
     | .ipv4ToInt => .mk "ipv4ToInt" []
     | .raised i => .mk "raised" [.nat i]
+    | .pi => .mk "pi" []
+    | .allDistinct => .mk "allDistinct" []
   forms_all hs h := by
     unfold OtherFn.sig at hs
     split at hs <;> try cases hs
     · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hs
       obtain ⟨⟨rfl, hc⟩, _⟩ := hs
       exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨h _ (.head _), hc⟩, rfl⟩
-    all_goals simp [OtherFn.forms]
+    all_goals first
+      | (simp [OtherFn.forms]; done)
+      | (simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hs
+         exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨h _ (.head _), hs.1⟩, rfl⟩)
   code_inj {f g} h := by
     cases f <;> cases g <;> first
       | rfl
@@ -246,6 +291,10 @@ open OtherFn
 example : isT (app (.distinct false) [some (.int 1), some (.int 2)]) ∧ isT (app (.distinct false) [some (.int 1), none]) ∧
     isT (app (.distinct true) [none, none]) ∧ isT (app (.distinct true) [some (.float .nan), some (.float .nan)]) ∧
     !isT (app (.distinct true) [some (.int 1), none]) := by decide +kernel
+example : isT (app .allDistinct [some (.arr [some (.int 1), some (.int 2), some (.int 3)])]) ∧
+    !isT (app .allDistinct [some (.arr [some (.int 1), some (.int 1), some (.int 1)])]) ∧
+    isT (app .allDistinct [some (.arr [some (.int 1), some (.int 2), none])]) ∧
+    !isT (app .allDistinct [some (.arr [some (.int 1), none, none])]) ∧ isT (app .allDistinct [some (.arr [])]) := by decide +kernel
 example : isB (app ipNetMask [some (.int 4), some (.int 20)]) [255, 255, 240, 0] ∧ isB (app ipNetMask [some (.int 4), some (.int 0)]) [0, 0, 0, 0] ∧
     isB (app ipTrunc [some (.bytes [0xAA, 0xBB, 0xCC, 0xDD]), some (.int 11)]) [0xAA, 0xA0, 0, 0] ∧
     isB (app ipv4FromInt [some (.int (-1))]) [255, 255, 255, 255] ∧ isB (app ipv4FromInt [some (.int 0xFFFFF)]) [0, 0x0F, 0xFF, 0xFF] := by

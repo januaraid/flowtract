@@ -86,6 +86,7 @@ inductive TypedKind where
   | format
   | typeName
   | castTo (target : SqlType)
+  | date
   deriving DecidableEq, Repr
 
 /-- 意味: 関数の種類と、引数の型の並び。 -/
@@ -161,11 +162,17 @@ def knownCast : List Value → Option (Except Err Value)
   | none :: _ | some _ :: none :: _ => give none
   | _ => none
 
+/-- The date of a DATE, or of a text that is a date and nothing else. The value of any other text is open. -/
+def knownDate : List Value → Option (Except Err Value)
+  | [some (.date d)] => give (some (.date d))
+  | [some (.str s)] => (dateOf? s.toList).bind fun d => give (some (.date d))
+  | _ => none
+
 /-- 意味: 関数の種類ごとに、引数の型の並びの形が正しいこと。名前と値を並べる関数では、1 つおきに STRING。ほかの正しさは、解析器が確かめている。 -/
 def wellFormed : TypedKind → List SqlType → Bool
   | .toJson, [_] | .toJson, [_, .bool] | .toJsonString, [_] | .toJsonString, [_, .bool] | .typeName, [_] => true
   | .castTo _, [_, .string] | .castTo _, [_, .string, .string] => true
-  | .jsonArray, _ => true
+  | .jsonArray, _ | .date, [.string] | .date, [.date] => true
   | .format, .string :: _ => true
   | .jsonObject, [.array .string, .array _] => true
   | .jsonObject, ts => pairsOf ts
@@ -180,6 +187,7 @@ def result : TypedKind → SqlType
   | .toJson | .jsonArray | .jsonObject => .json
   | .toJsonString | .format | .typeName => .string
   | .castTo t => t
+  | .date => .date
 
 /-- 意味: 関数ごとの、分かっていること。 -/
 def entry (f : TypedFact) : Entry :=
@@ -195,6 +203,7 @@ def entry (f : TypedFact) : Entry :=
       | [t] => if t.hasStruct then none else give (some (.str t.text))
       | _ => none
   | .castTo t => .sure { base ("CAST(… AS " ++ t.text ++ " FORMAT …)") with strict := false } knownCast
+  | .date => .sure { base "DATE" with fails := fun _ => f.types != [.date] } knownDate
 
 theorem entry_ok (f : TypedFact) : f.entry.Ok := by
   obtain ⟨k, ts⟩ := f
@@ -208,6 +217,7 @@ def kindCode : TypedKind → List Nat
   | .format => [4]
   | .typeName => [5]
   | .castTo t => 6 :: t.code
+  | .date => [7]
 
 theorem code_inj {f g : TypedFact} (h : kindCode f.kind ++ typesCode f.types = kindCode g.kind ++ typesCode g.types) : f = g := by
   obtain ⟨a, ts⟩ := f
@@ -227,6 +237,7 @@ def kindCtor : TypedKind → Ctor
   | .format => .mk "format" []
   | .typeName => .mk "typeName" []
   | .castTo t => .mk "castTo" [.type t]
+  | .date => .mk "date" []
 
 end TypedFact
 

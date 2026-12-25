@@ -91,7 +91,7 @@ def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlTyp
 ほかの表（`ops`）で意味が決まる呼び出しでは「なし」。 -/
 def typedOf (f : Fn) : Option Core.Fn := do
   let t ← f.sig.ret.type.bind (·.sql?)
-  let ts ← f.sig.args.mapM fun a => a.type.bind (·.sql?)
+  let ts ← (expand f.sig.args []).mapM (·.bind (·.sql?))
   let typed (k : Core.TypedKind) : Option Core.Fn := if Core.TypedFact.wellFormed k ts then some (.builtin (.typed ⟨k, ts⟩)) else none
   let beyond (g : Core.BuiltinFn) (k : Core.TypedKind) : Option Core.Fn := if (g.sig ts).isSome then none else typed k
   match f.name with
@@ -106,6 +106,7 @@ def typedOf (f : Fn) : Option Core.Fn := do
     | _ => none
   | "GoogleSQL:$json_field" => some (.builtin (.json .subscript))
   | "GoogleSQL:typeof" => typed .typeName
+  | "GoogleSQL:date" => typed .date
   | "GoogleSQL:to_json" => beyond (.json .toJson) .toJson
   | "GoogleSQL:to_json_string" => beyond (.json .toJsonString) .toJsonString
   | "GoogleSQL:json_array" => beyond (.json .array) .jsonArray

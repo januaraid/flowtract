@@ -10,6 +10,8 @@ reading_noun fnIpNetMask : "ネットワークの部分を示すバイト列（N
 reading_noun fnIpTrunc : "住所の、ネットワークの部分だけを残したバイト列（NET.IP_TRUNC）" := OtherFn.ipTrunc
 reading_noun fnIpv4FromInt : "整数から IPv4 の住所への変換（NET.IPV4_FROM_INT64）" := OtherFn.ipv4FromInt
 reading_noun fnIpv4ToInt : "IPv4 の住所から整数への変換（NET.IPV4_TO_INT64）" := OtherFn.ipv4ToInt
+reading_noun fnPi : "円周率に最も近い FLOAT64 の値（PI）" := OtherFn.pi
+reading_noun fnAllDistinct : "配列に同じ要素が 2 つ以上無いこと（ARRAY_IS_DISTINCT）" := OtherFn.allDistinct
 reading_phrase fnRaised (i : Nat) : "必ずエラーになる呼び出し（ERROR）を、番号 {i} の型の場所に置くための変換" := OtherFn.raised i
 reading_noun fnRaise : "必ずエラーになる関数（ERROR）" := OtherFact.raise
 reading_noun fnSessionUser : "実行した利用者（SESSION_USER）" := OtherFact.sessionUser

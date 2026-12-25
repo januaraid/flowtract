@@ -319,4 +319,27 @@ where
     | [] => []
     | (n, t) :: rest => (if n = "" then t.show else n ++ " " ++ t.show) :: showFields rest
 
+/-- The types of `n` rounds of the arguments that are repeated together. -/
+def rounds (n : Nat) (group : List (Option Ty)) : List (Option Ty) :=
+  (List.replicate n group).flatten
+
+/-- True if the options of the argument say that it can occur any number of times. -/
+def SigArg.repeated (a : SigArg) : Bool :=
+  match a.options with
+  | some o => o.msg.fields.lookup "cardinality" == some [.enum "REPEATED"]
+  | none => false
+
+/-- 意味: シグネチャが述べる、実際の引数の型の並び。続けて並ぶ繰り返しの引数は、組にして繰り返す
+（`CASE WHEN a THEN x WHEN b THEN y` の引数は、条件、値、条件、値の順）。`group` は、組にしている
+途中の引数。 -/
+def expand : List SigArg → (group : List SigArg) → List (Option Ty)
+  | [], g => flush g
+  | a :: as, g =>
+    if a.repeated then expand as (g ++ [a])
+    else flush g ++ rounds a.count.toNat [a.type] ++ expand as []
+where
+  flush : List SigArg → List (Option Ty)
+    | [] => []
+    | g@(a :: _) => rounds a.count.toNat (g.map (·.type))
+
 end Flowtract.GoogleSql.Tree

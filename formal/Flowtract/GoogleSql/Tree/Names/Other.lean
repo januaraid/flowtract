@@ -13,6 +13,7 @@ def otherOps : List ((String × List Int) × Op) :=
   ([("$is_distinct_from", .lib (.other (.distinct false))), ("$is_not_distinct_from", .lib (.other (.distinct true))),
     ("net.ip_net_mask", .lib (.other .ipNetMask)), ("net.ip_trunc", .lib (.other .ipTrunc)),
     ("net.ipv4_from_int64", .lib (.other .ipv4FromInt)), ("net.ipv4_to_int64", .lib (.other .ipv4ToInt)),
+    ("pi", .lib (.other .pi)), ("array_is_distinct", .lib (.other .allDistinct)),
     ("error", .builtin (.other .raise)), ("session_user", .builtin (.other .sessionUser)),
     ("net.host", .builtin (.other .host)), ("net.public_suffix", .builtin (.other .publicSuffix)),
     ("net.reg_domain", .builtin (.other .regDomain)), ("net.ip_from_string", .builtin (.other .ipFromString)),

@@ -35,5 +35,6 @@ reading_noun fnTypedJsonObject : "名前と値から作る JSON のオブジェ�
 reading_noun fnTypedFormat : "書式による文字列（FORMAT）" := TypedKind.format
 reading_noun fnTypedTypeName : "型の名前（TYPEOF）" := TypedKind.typeName
 reading_phrase fnTypedCastTo (t : SqlType) : "書式を指定した{t}への変換" := TypedKind.castTo t
+reading_noun fnTypedDate : "文字列または日付から作る日付（DATE）" := TypedKind.date
 
 end Flowtract.Words
