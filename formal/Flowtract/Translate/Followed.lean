@@ -114,10 +114,11 @@ theorem step_transactions {format : Cli.Format} {toFile : Bool} {d : Delivered} 
 
 /-- 題名: 渡された変換のどのスクリプトでも、スクリプトの作らない手続きの呼び出しは、契約が宣言した効果を書いた文に置き換えてあり、EXECUTE IMMEDIATE は、実行する文字列が計算した文字列と同じことを確かめる ASSERT と、その文字列から書いた文に置き換えてあるか、書かれた文についての契約の効果に置き換えてある
 
-効果に置き換えたときは、宣言されたテーブルと変数のどれにも、契約の関数の結果を入れる文がある。それらをちょうど挙げて、それが処理のする事の全部であることを確かめる前提（`effectNote`）も、
+効果に置き換えたときは、書かれた引数の値を変数に入れ、宣言されたテーブルと、結果の場所に書かれた変数のどれにも、その引数で契約の関数を呼んだ結果を入れる文がある。テーブルも結果も挙げない契約の関数は、
+ASSERT で呼ぶ。置き換えた文を並べる順は、書き直す規則（`Tree.effectPieces`）のとおりである。宣言されたテーブルと変数をちょうど挙げて、それが処理のする事の全部であることを確かめる前提（`effectNote`）も、
 同じ所に入る。それが、外部で確認する前提として渡されることは `step_silent` が述べる。
 
-述べていないこと: 宣言された効果が、その処理のする事の全部であること。計算した文字列から書いた文（`Tree.textPieces`）が、EXECUTE IMMEDIATE と同じ働きをすること。
+述べていないこと: 宣言された効果が、その処理のする事の全部であること。置き換えた文のある所が、並びの中で、呼び出しの書かれた順になっていること。引数の値を入れる変数の名前が、ほかの名前と重ならないこと。計算した文字列から書いた文（`Tree.textPieces`）が、EXECUTE IMMEDIATE と同じ働きをすること。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -150,9 +151,10 @@ def pathNamed : Adapter.RunPath → String
   | .incremental => "incremental"
 
 /-- 意味: ジョブの文字列 `texts` が、ノード `n` の、実行の種類 `path` のジョブから作ったものであること。ジョブは順に並び、テーブルに書く文 `main` が本体の場所に入り、書かれた SQL は、書かれたとおりに
-その前か後か、別のジョブにある（`Piece.Placed`）。空白だけのものは除いてある。 -/
+その前か後か、別のジョブにある（`Piece.Placed`）。`main` は、ノードの宣言から書いた文（`mainJobs`）である。ただし、中身を計算して読む種類のノードでは、契約の列を書かないものでもよい。空白だけのものは除いてある。 -/
 def SentAs (n : RawNode) (path : Adapter.RunPath) (texts : List String) : Prop :=
-  ∃ main, texts = (((n.runs.on path).flatMap (Adapter.Piece.fill main)).map Adapter.scriptText).filter (!Adapter.blankText ·) ∧
+  ∃ sent columns main, (sent = n ∨ n.kind.computed = true ∧ sent = { n with contract := [] }) ∧ sent.mainJobs (sent.destination columns) path = some main ∧
+    texts = (((n.runs.on path).flatMap (Adapter.Piece.fill main)).map Adapter.scriptText).filter (!Adapter.blankText ·) ∧
     ∀ job ∈ n.runs.on path, Adapter.Piece.Placed main job (Adapter.Piece.fill main job)
 
 theorem jobsOf_sent {n : RawNode} {columns : List String} {path : Adapter.RunPath} {texts : List String} (h : jobsOf n columns path = .ok texts) :
@@ -163,14 +165,16 @@ theorem jobsOf_sent {n : RawNode} {columns : List String} {path : Adapter.RunPat
   · split at h
     · rename_i hj
       cases h
-      obtain ⟨main, -, h1, h2⟩ := Adapter.jobs_texts hj
-      exact ⟨main, h1, h2⟩
+      obtain ⟨main, h0, h1, h2⟩ := Adapter.jobs_texts hj
+      exact ⟨n, columns, main, .inl rfl, h0, h1, h2⟩
     · exact absurd h (by unfold stopUnsupported; exact nofun)
 
 theorem creationOf_sent {n : RawNode} {texts : List String} (h : creationOf n = .ok texts) : SentAs n .create texts := by
   unfold creationOf at h
   split at h
-  · exact jobsOf_sent (n := { n with contract := [] }) h
+  · rename_i hk
+    obtain ⟨sent, columns, main, hs, h0, h1, h2⟩ := jobsOf_sent h
+    exact ⟨{ n with contract := [] }, columns, main, .inr ⟨(Bool.and_eq_true_iff.1 hk).2, rfl⟩, by rcases hs with rfl | ⟨-, rfl⟩ <;> exact h0, h1, h2⟩
   · exact jobsOf_sent h
 
 /-- 意味: 名前が `path` の実行で送る文字列 `texts` が、ノード `n` に書かれた SQL を、書かれた所に置いたものであること（`SentAs`）。増分更新のノードの更新では、増分更新のジョブによる。増分更新のノードでなければ、
@@ -190,7 +194,7 @@ theorem Sent.around {desk : String → Desk} {n : RawNode} {path : String} {befo
     · rename_i e; exact .inl ⟨.create, rfl, e ▸ creationOf_sent h1⟩
     · exact .inl ⟨.refresh, rfl, jobsOf_sent h6⟩
 
-/-- 題名: 渡された変換が読んだどのスクリプトも、成果物のノードのジョブを順に並べ、本体の文の無いジョブは書かれた SQL だけのジョブとして、本体のあるジョブは、書かれた前の SQL、テーブルに書く文、書かれた後の SQL をこの順に置いて作ったものである
+/-- 題名: 渡された変換が読んだどのスクリプトも、成果物のノードのジョブを順に並べ、本体の文の無いジョブは書かれた SQL だけのジョブとして、本体のあるジョブは、書かれた前の SQL、ノードの宣言から書いた、テーブルに書く文、書かれた後の SQL をこの順に置いて作ったものである
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -290,7 +294,7 @@ theorem step_split {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 /-- **What is proved of a statement that was read holds in every delivered translation.** A theorem whose hypothesis is `it.read env s m = .ok x`
 is joined to `step` by this one.
 
-題名: 渡された変換のどのスクリプトの、どの文も、読み取りの規則が、その文の答えから読んだものである
+題名: 渡された変換のどのスクリプトも、すべてのジョブの文を順に最後まで読んであり、どの文も、読み取りの規則が、その文の答えから読んだものである
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -298,8 +302,9 @@ is joined to `step` by this one.
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_reads {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d (OfScripts i d (OfStatements fun t z => z.item.read t.env z.before z.answer = .ok z.does)) :=
-  step_every_statement (fun _ _ hr _ => hr) h
+    EveryNode sha i d (OfScripts i d fun t before texts => (∃ commands s, Jobs t 0 before texts commands s) ∧
+      ∀ z, JobIn t 0 before texts z → z.item.read t.env z.before z.answer = .ok z.does) :=
+  step_every_script (fun _ _ _ commands s hj _ => ⟨⟨commands, s, hj⟩, fun _ hz => hz.does⟩) h
 
 /-- 意味: 関数を作る文の答え `m` が、一時的な関数を作るものであること。 -/
 def forThisJob (m : Msg) : Bool :=
@@ -563,7 +568,7 @@ theorem step_rounds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 ノードの名前、種別、SQL、宣言された更新と、送るジョブは、その要素から作ったものである。送るジョブの前には、呼ぶ関数を定義するほかのノードの SQL だけを加える（`Adapter.EntrySettled`）。
 そこで、読み取りの規則が「当てはまればノードを対応範囲外にする」と述べる命題のどれからも、渡された変換のノードの要素にはそれが当てはまらないことが従う。
 
-述べていないこと: 名前が同じ要素が、成果物に 1 つしか無いこと。プログラムが作るテーブルと実行時に SQL を作るテーブルでは、要素から作ったノードと、送るジョブが同じこと。
+述べていないこと: 名前が同じ要素が、成果物に 1 つしか無いこと。プログラムが作るテーブル、実行時に SQL を作るテーブル、dbt の関数では、要素から作ったノードと、送るジョブが同じこと（これらについては、断る理由が無いことだけを述べる）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
