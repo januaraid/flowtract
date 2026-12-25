@@ -82,6 +82,7 @@ deriving instance ToExpr for AggMods
 deriving instance ToExpr for AggFn
 deriving instance ToExpr for Bnd
 deriving instance ToExpr for Frame
+deriving instance ToExpr for FreshFn
 deriving instance ToExpr for PosFn
 deriving instance ToExpr for WinFn
 deriving instance ToExpr for AggCall

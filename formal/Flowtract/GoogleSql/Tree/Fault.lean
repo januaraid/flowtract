@@ -36,6 +36,7 @@ def posText : Core.PosFn → String
   | .rowNumber => "ROW_NUMBER" | .rank => "RANK" | .denseRank => "DENSE_RANK" | .percentRank => "PERCENT_RANK" | .cumeDist => "CUME_DIST" | .ntile => "NTILE"
   | .shift true => "LAG" | .shift false => "LEAD" | .first _ => "FIRST_VALUE" | .last _ => "LAST_VALUE" | .nth _ => "NTH_VALUE"
   | .percentileCont _ _ => "PERCENTILE_CONT" | .percentileDisc _ => "PERCENTILE_DISC"
+  | .fresh .rand => "RAND" | .fresh .uuid => "GENERATE_UUID"
 
 def winText : Core.WinFn → String
   | .rowNumber => "ROW_NUMBER" | .lag => "LAG" | .lead => "LEAD" | .sumRows => "SUM over ROWS" | .whole a => aggText a ++ " over a partition"

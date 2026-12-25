@@ -212,6 +212,12 @@ def posOf (name : String) (t : SqlType) (nulls : String) : Option PosFn := (posN
 /-- 意味: 意味を定めた、番号付けや前後の行の窓関数の名前であること。 -/
 def isPos (name : String) : Bool := (posNames.lookup name).isSome
 
+/-- 意味: 呼び出すたびに新しい値を返す関数の、解析器での名前。 -/
+def freshNames : List (String × Core.FreshFn) := [("GoogleSQL:rand", .rand), ("GoogleSQL:generate_uuid", .uuid)]
+
+/-- 意味: 名前 `name` の、呼び出すたびに新しい値を返す関数。 -/
+def freshOf (name : String) : Option Core.FreshFn := freshNames.lookup name
+
 theorem aggNames_known : ∀ e ∈ aggNames, ∀ (t : Core.SqlType) (a : AggFn), e.2 t = some a → a.external = false := by
   simp only [aggNames, List.forall_mem_cons]
   refine_lift ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, nofun⟩
@@ -265,9 +271,9 @@ theorem posOf_agg {name : String} {t : Option Core.SqlType} {n : String} {p : Po
     obtain ⟨f, h1, _⟩ := h
     simp only [Option.bind_some, aggOf, posNames_agg _ (lookup_pair h1), Option.bind_none]
 
-/-- 意味: 意味を持つ関数の、解析器での名前のすべて。行ごと（日付の部分を取るものを含む）、集約、窓の順。引数をすべては評価しない
+/-- 意味: 意味を持つ関数の、解析器での名前のすべて。行ごと（日付の部分を取るものを含む）、集約、窓、呼び出すたびに新しい値を返すものの順。引数をすべては評価しない
 関数（`lazyNames`）は含まない。 -/
 def tableNames : List String :=
-  (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1)).eraseDups
+  (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ freshNames.map (·.1)).eraseDups
 
 end Flowtract.GoogleSql.Tree

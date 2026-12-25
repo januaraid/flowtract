@@ -42,6 +42,7 @@ reading_phrase treeAggNames : "意味を定めた集約関数の一覧" := Tree.
 reading_phrase treeAggOf (n : String) (t : SqlType) : "解析器での名前が{n}、結果の型が{t}である集約関数の意味（定めていなければ値なし）" := Tree.aggOf n t
 reading_phrase treeIsAgg (n : String) : "解析器での名前が{n}の集約関数に意味を定めてあるかどうか" := Tree.isAgg n
 reading_phrase treePosNames : "意味を定めた、位置で決まる窓関数の一覧" := Tree.posNames
+reading_phrase treeFreshOf (n : String) : "解析器での名前が{n}である、呼び出すたびに新しい値を返す関数（定めていなければ値なし）" := Tree.freshOf n
 reading_phrase treePosOf (n : String) (t : SqlType) (u : String) : "解析器での名前が{n}、結果の型が{t}、NULL の扱いが{u}である、位置で決まる窓関数の意味（定めていなければ値なし）" := Tree.posOf n t u
 reading_phrase treeIsPos (n : String) : "解析器での名前が{n}の、位置で決まる窓関数に意味を定めてあるかどうか" := Tree.isPos n
 reading_phrase treeDefaultNulls (s : String) : "NULL の扱いの指定{s}が、既定のものかどうか" := Tree.defaultNulls s
@@ -139,6 +140,7 @@ reading_phrase signatureConverted (s : Tree.Signature) : "{s}を、変換が受�
 reading_phrase signatureInSql (s : Tree.Signature) : "{s}での呼び出しを、GoogleSQL の文に書けるかどうか"
   note "項の無い AND、引数が 3 つの IFNULL のように、変換は意味を与えるが、解析器が答えない呼び方では偽。" := s.inSql
 reading_phrase useRow (ps : List Int) (b : Bool) : "行ごと（日付の部分の番号：{ps}、SAFE の指定：{b}）" := Tree.Use.row ps b
+reading_noun useFresh : "行ごとに新しい値を返す呼び出し" := Tree.Use.fresh
 reading_phrase useAggregate (d : Bool) : "集約（DISTINCT の指定：{d}）" := Tree.Use.aggregate d
 reading_phrase useWindow (f d : Bool) : "窓（範囲を取るか：{f}、DISTINCT の指定：{d}）" := Tree.Use.window f d
 reading_phrase treeFrameConv (is : List Tree.OrderItem) (b : Option (String × Tree.Bound × Tree.Bound)) : "順序{is}のもとで、解析器の範囲の書き方{b}を窓の範囲に変換した結果" := Tree.frameConv is b

@@ -2,7 +2,7 @@ import Flowtract.GoogleSql.Tree.Names.Op
 
 /-! # Flowtract.GoogleSql.Tree.Names.Other — names of the functions that belong to no other family
 
-Not here, because their value is another one at every call: `GENERATE_UUID` and `RAND`. Not here either: `TYPEOF`, whose value
+Not here, because their value is another one at every call: `GENERATE_UUID` and `RAND` (`Tree.freshNames`). Not here either: `TYPEOF`, whose value
 depends on the type of the argument alone, which a value of the model does not carry.
 -/
 

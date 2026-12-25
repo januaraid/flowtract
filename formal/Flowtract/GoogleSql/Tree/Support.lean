@@ -57,11 +57,12 @@ end
 def wholeBounds : String × Bound × Bound := ("ROWS", .mk "UNBOUNDED_PRECEDING" none, .mk "UNBOUNDED_FOLLOWING" none)
 
 /-- 意味: 関数の使い方。行ごと（日付の部分と、`SAFE.` の有無）、集約（DISTINCT の有無）、窓（範囲を取るかどうかと、DISTINCT の有無）。どの範囲を
-書けるかは、関数によらない。 -/
+書けるかは、関数によらない。`fresh` は、呼び出すたびに新しい値を返す関数の、行ごとの呼び出し。 -/
 inductive Use where
   | row (parts : List Int) (safe : Bool)
   | aggregate (distinct : Bool)
   | window (framed : Bool) (distinct : Bool)
+  | fresh
   deriving DecidableEq, Repr
 
 /-- 意味: 関数の使い方 1 つと、引数の型の並び、結果の型。
@@ -87,6 +88,7 @@ def typing (name : String) (use : Use) (n : Nat) (result : SqlType) : Option (Li
   | .window fr d => match winCall noDecls (namedFn name) (plainTy result) d "" [] (if fr then some wholeBounds else none) (firstCols n) [] with
     | .ok c => some fun ts => (Core.Expr.types? [] ts c.2).bind (c.1.type? noDecls.core)
     | .error _ => none
+  | .fresh => if n = 0 ∧ name ∉ lazyNames then (freshOf name).map fun g _ => some g.type else none
 
 /-- 意味: このシグネチャの呼び出しを、変換が中核の式に書き、その型が結果の型になること。 -/
 def Signature.Converted (s : Signature) : Prop :=
@@ -265,7 +267,7 @@ theorem firstCols_types (ts : List SqlType) : Core.Expr.types? [] ts (firstCols 
 theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f : Fn} {t : Ty} {as : List Expr}
     {es : List Core.Expr} {hs : List Hoist} {s : SqlType} {os us ts : List SqlType}
     (hargs : Exprs.conv D W o cur as = .ok (es, hs)) (ht : sqlType t = .ok s)
-    (hD : f.name ∈ lazyNames ∨ scalarCallee D f = none) (hes : Core.Expr.types? os us es = some ts) :
+    (hD : f.name ∈ lazyNames ∨ scalarCallee D f = none ∧ freshOf f.name = none) (hes : Core.Expr.types? os us es = some ts) :
     (∃ e hs', Expr.conv D W o cur (.call f t as) = .ok (e, hs') ∧ e.type? os us = some s) ↔
       (Signature.mk f.name (.row (as.filterMap partOf) f.safe) ts s).Converted := by
   have hp : (as.any fun a => (partOf a).isSome) = true ↔ as.filterMap partOf ≠ [] := by
@@ -283,7 +285,7 @@ theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f 
       · have hb' := hb; rw [hp] at hb'
         simp only [hb, hb', ↓reduceIte]
         cases lazyExpr f.name es <;> simp [orRefuse, refuse, eq_comm]
-    · simp only [hl, ↓reduceIte, hD.resolve_left hl]
+    · simp only [hl, ↓reduceIte, (hD.resolve_left hl).1, (hD.resolve_left hl).2]
       cases (calledOp f.name (as.filterMap partOf) f.safe (some s) es.length).bind (·.expr s es) <;>
         simp [orRefuse, refuse, eq_comm]
   have same := (callExpr_type f.name (as.filterMap partOf) f.safe s (forall_sameType hes (firstCols_types ts))).type_eq
@@ -291,6 +293,24 @@ theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f 
   rw [← same]
   simp only [hconv, Option.bind_eq_some_iff]
   exact ⟨fun ⟨e, _, ⟨h, _⟩, h'⟩ => ⟨e, h, h'⟩, fun ⟨e, h, h'⟩ => ⟨e, hs, ⟨h, rfl⟩, h'⟩⟩
+
+/-- 題名: 呼び出すたびに新しい値を返す関数の呼び出しを変換が受け付けるのは、引数が無く、`SAFE.` が付かず、そのシグネチャを変換が受け付けるとき、かつそのときに限る
+
+**A call of a function with a new value at every call is converted exactly if its signature is, and it is written without `SAFE.`**
+
+変数:
+* `D`、`W`、`o`、`cur` — 宣言、WITH の問い合わせ、外側から見える列、読んでいる行の列
+* `f`、`t`、`as` — 呼び出しの関数、解析器の答えた型、引数。例: `RAND`、FLOAT64、引数なし
+* `es`、`hs` — 変換した引数と、前に出した演算
+* `g`、`s` — 関数と、`t` に当たる値のモデルの型
+* `ts` — 引数の型 -/
+theorem fresh_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f : Fn} {t : Ty} {as : List Expr}
+    {es : List Core.Expr} {hs : List Hoist} {s : SqlType} {ts : List SqlType} {g : Core.FreshFn}
+    (hargs : Exprs.conv D W o cur as = .ok (es, hs)) (ht : sqlType t = .ok s) (hl : f.name ∉ lazyNames)
+    (hD : scalarCallee D f = none) (hg : freshOf f.name = some g) (hts : ts.length = as.length) :
+    (∃ e hs', Expr.conv D W o cur (.call f t as) = .ok (e, hs')) ↔ f.safe = false ∧ (Signature.mk f.name .fresh ts s).Converted := by
+  simp only [Expr.conv, hargs, ht, bind, Except.bind, hl, ↓reduceIte, hD, hg, Signature.Converted, typing, hts]
+  by_cases h1 : as.length = 0 <;> by_cases h2 : g.type = s <;> cases h3 : f.safe <;> simp [h1, h2, refuse]
 
 /-! ### Aggregate and window functions -/
 
@@ -536,7 +556,8 @@ def usesOf (name : String) : List Use :=
   (if name ∈ lazyNames then [.row [] false]
    else (partsOf name).flatMap fun p => [.row p false, .row p true]) ++
   (if isAgg name then [.aggregate false, .aggregate true, .window true false, .window true true] else []) ++
-  (if isPos name then [.window false false, .window true false] else [])
+  (if isPos name then [.window false false, .window true false] else []) ++
+  (if (freshOf name).isSome then [.fresh] else [])
 
 /-- 意味: 文書で `DISTINCT` も `OVER` も取らない集約関数の名前であること。 -/
 def groupOnly (name : String) : Bool :=
@@ -695,6 +716,7 @@ theorem pos_forms {p : Core.PosFn} {r : SqlType} (h : p.type? ts = some r) : ts 
     · split at h <;> cases h
       rename_i h; subst h; exact forms_two hm rfl (by decide)
     · cases h
+  | fresh => simp only [Core.PosFn.type?] at h; split at h <;> cases h; exact forms_none ‹_›
   | percentileDisc =>
     simp only [Core.PosFn.type?] at h; split at h
     · split at h <;> cases h
@@ -854,6 +876,12 @@ theorem mem_candidates {s : Signature} (hc : s.Converted) (hn : s.args.length �
         · obtain ⟨a, h1, h2⟩ := Option.bind_eq_some_iff.1 h
           exact aggType_forms ht (aggOf_plain h1) h2
         · cases h
+    | fresh =>
+      cases hl
+      simp only [Signature.Converted, typing] at hc
+      split at hc
+      · rename_i h; exact forms_none (List.length_eq_zero_iff.1 h.1)
+      · cases hc
 
 /-- 意味: 結果の型として調べるもの。値と個数、値と重みの合計を並べて返す 2 つの関数では、その STRUCT の配列を加える。 -/
 def resultsOf (name : String) : List SqlType :=
@@ -881,7 +909,7 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
     simp only [typing, Option.map_eq_some_iff] at h
     obtain ⟨e, h, -⟩ := h
     simp only [usesOf, List.mem_append]
-    refine .inl (.inl ?_)
+    refine .inl (.inl (.inl ?_))
     unfold callExpr at h
     split at h
     · rename_i hl
@@ -921,6 +949,12 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
           | some _ => simp [isAgg, ha]
         cases d <;> simp [usesOf, this, hb]
       · cases h
+  | fresh =>
+    have : (freshOf name).isSome = true := by
+      simp only [typing] at h; split at h
+      · obtain ⟨_, h, _⟩ := Option.map_eq_some_iff.1 h; simp [h]
+      · cases h
+    simp [usesOf, this]
 
 /-- **All signatures of a function that are converted**, within the arguments the table goes through. -/
 theorem mem_convertedOf (s : Signature) (name : String) :
@@ -986,6 +1020,7 @@ def Signature.text (s : Signature) : String :=
     | .row ps safe => (if safe then "SAFE. " else "") ++ String.join (ps.map fun p => partWord s.name p ++ " ")
     | .aggregate d => if d then "DISTINCT " else ""
     | .window w d => (if d then "DISTINCT " else "") ++ if w then "OVER a frame " else "OVER "
+    | .fresh => ""
   form ++ "(" ++ ", ".intercalate (s.args.map SqlType.text) ++ ") -> " ++ s.result.text
 
 /-- The bounds of the table, said with it. -/
@@ -1010,25 +1045,30 @@ def Use.words (name : String) : Use → String
   | .row ps safe => "、".intercalate (ps.map (fun p => partWord name p ++ if "GoogleSQL:normalize".toList.isPrefixOf name.toList then " の形" else " の単位") ++ if safe then ["SAFE. を付けた呼び出し"] else [])
   | .aggregate d => if d then "DISTINCT を付けた集計" else "集計"
   | .window w d => "ウィンドウ関数（" ++ (if d then "DISTINCT、" else "") ++ (if w then "範囲の指定あり" else "範囲の指定なし") ++ "）"
+  | .fresh => "行ごとに新しい値"
 
 /-- The same in the words of `Signature.text`; empty for a plain call. -/
 def Use.text (name : String) : Use → String
   | .row ps safe => " ".intercalate ((if safe then ["SAFE."] else []) ++ ps.map (partWord name))
   | .aggregate d => if d then "aggregate, DISTINCT" else "aggregate"
   | .window w d => (if d then "DISTINCT " else "") ++ if w then "OVER a frame" else "OVER"
+  | .fresh => "a new value on every row"
 
 /-- A use of a function belongs to a name of the tables. -/
 theorem usesOf_name {name : String} {u : Use} (h : u ∈ usesOf name) : name ∈ lazyNames ++ tableNames := by
   simp only [tableNames, List.mem_append, List.mem_eraseDups]
   simp only [usesOf, List.mem_append] at h
-  rcases h with (h | h) | h
+  rcases h with ((h | h) | h) | h
   · split at h
     · exact .inl ‹_›
     · simp only [List.mem_flatMap] at h
       obtain ⟨p, hp, -⟩ := h
       rw [mem_partsOf, opOf, lookup_mem] at hp
       obtain ⟨x, hx, e⟩ := List.mem_map.1 hp
-      exact .inr (.inl (.inl (List.mem_map.2 ⟨x, hx, by rw [e]⟩)))
+      exact .inr (.inl (.inl (.inl (List.mem_map.2 ⟨x, hx, by rw [e]⟩))))
+  · split at h
+    · exact .inr (.inl (.inl (.inr (lookup_mem.1 ‹_›))))
+    · cases h
   · split at h
     · exact .inr (.inl (.inr (lookup_mem.1 ‹_›)))
     · cases h

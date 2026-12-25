@@ -26,6 +26,17 @@ variable {D : Decls} {w : World} {db : Source} {node : String} {ρo : Row} {M : 
   · rename_i h; exact ⟨fun h' => by rw [bind_ok] at h'; obtain ⟨_, h', _⟩ := h'; simp at h', fun h' => absurd h h'.1⟩
   · rename_i h; exact ⟨fun h' => ⟨h, h'⟩, fun h' => h'.2⟩
 
+/-- The call of a function that gives a new value at every call has no arguments. -/
+theorem fresh_ok {D : Decls} {W : Withs} {O : Outer} {cur : Slots} {f : Fn} {as : List Expr} {es : List Core.Expr} {hs hs' : List Hoist} {g : Core.FreshFn}
+    {s : Core.SqlType} {e : Core.Expr} (h1 : Exprs.conv D W O cur as = .ok (es, hs))
+    (h : (do if as.length ≠ 0 ∨ f.safe ∨ g.type ≠ s then refuse (bareFn f)
+             .ok (.col (cur.length + hs.length), hs ++ [.fresh g]) : V (Core.Expr × List Hoist)) = .ok (e, hs')) :
+    as = [] ∧ e = .col cur.length ∧ hs' = [.fresh g] := by
+  simp only [refuse_else] at h
+  obtain ⟨h2, h⟩ := h
+  obtain rfl : as = [] := List.length_eq_zero_iff.1 (Decidable.not_not.1 fun e => h2 (.inl e))
+  cases h1; cases h; exact ⟨rfl, rfl, rfl⟩
+
 /-! ## One function on one partition -/
 
 /-- The outcome of a window function in the tree is the column of the converted one. -/

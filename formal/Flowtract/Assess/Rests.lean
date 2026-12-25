@@ -16,8 +16,13 @@ namespace Flowtract.GoogleSql.Tree
 `IF`, `CASE`, `COALESCE`, `IFNULL`, `AND` and `OR` do not protect a subquery or an external call inside: the
 conversion computes it below, before the expression (`Hoist`). -/
 
+/-- 意味: 式の前に計算しておくものが、失敗しうるか。行ごとに新しい値を返す関数（RAND、GENERATE_UUID）は失敗しない。 -/
+def Hoist.canFail : Hoist → Bool
+  | .fresh _ => false
+  | _ => true
+
 mutual
-/-- 意味: 式の変換が、式の前に計算しておくもの（副問い合わせと、契約のある関数の呼び出し）を持つか。 -/
+/-- 意味: 式の変換が、式の前に計算しておくもののうち、失敗しうるもの（副問い合わせと、契約のある関数の呼び出し）を持つか。 -/
 def Expr.hoists (D : Decls) : Expr → Bool
   | .lit .. | .col .. | .makeStruct .. => false
   | .call f _ as => Exprs.hoists D as || f.name ∉ lazyNames && (scalarCallee D f).isSome
@@ -29,7 +34,7 @@ def Exprs.hoists (D : Decls) : List Expr → Bool
 end
 
 mutual
-/-- 題名: 式の前に計算しておくものがあるかどうかは、変換の結果と一致する
+/-- 題名: 式の前に計算しておく、失敗しうるものがあるかどうかは、変換の結果と一致する
 
 **`Expr.hoists` is what the conversion does.**
 
@@ -38,7 +43,7 @@ mutual
 * `a` — 式
 * `x` — 変換の結果。式と、その前に計算しておくもの -/
 theorem Expr.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀ (a : Expr) {x : Core.Expr × List Hoist},
-    a.conv D W o cur = .ok x → a.hoists D = !x.2.isEmpty
+    a.conv D W o cur = .ok x → a.hoists D = x.2.any (·.canFail)
   | .lit .., _, h => by
     simp only [Expr.conv, bind, Except.bind] at h
     repeat' split at h
@@ -87,12 +92,12 @@ theorem Expr.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀
           split at h
           · rename_i c hc
             repeat' split at h
-            all_goals first | (cases h; done) | (cases h; simp [Expr.hoists, hl, hc])
+            all_goals first | (cases h; done) | (cases h; simp [Expr.hoists, hl, hc, Hoist.canFail])
           · rename_i hc
             repeat' split at h
-            all_goals first | (cases h; done) | (cases h; simp [Expr.hoists, hl, hc, this])
+            all_goals first | (cases h; done) | (cases h; simp [Expr.hoists, hl, hc, this, Hoist.canFail])
 theorem Exprs.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀ (as : List Expr) {x : List Core.Expr × List Hoist},
-    Exprs.conv D W o cur as = .ok x → Exprs.hoists D as = !x.2.isEmpty
+    Exprs.conv D W o cur as = .ok x → Exprs.hoists D as = x.2.any (·.canFail)
   | [], _, h => by cases h; rfl
   | a :: as, _, h => by
     unfold Exprs.conv at h
@@ -113,8 +118,7 @@ theorem Exprs.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : �
           cases h
           have hp : (partOf a).isNone = true := by simpa using hp
           simp only [Exprs.hoists, hp, h1, h2, Bool.true_and]
-          generalize Prod.snd _ = l
-          cases l <;> rfl
+          exact List.any_append.symm
 end
 
 mutual

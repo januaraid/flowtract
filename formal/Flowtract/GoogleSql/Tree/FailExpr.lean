@@ -38,6 +38,7 @@ def Hoist.Fails (h : Hoist) (ρ : Row) : Prop :=
   | .call f as => (∃ e ∈ as, (evalAt w.env ρo ρ e).ok = false) ∨ Core.OkOn w ρo as [ρ] ∧
       ∃ a, w.Answers node f [] [Core.rowOf (Core.exprsOf w.env ρo.full as) ρ] a ∧ (Core.oneValue a).ok = false
   | .value e => (evalAt w.env ρo ρ e).ok = false
+  | .fresh _ => False
 
 /-- 意味: 演算の並びのどれかが、それより前の演算が値を足した行の上で止まること。 -/
 def HFails : List Hoist → Row → Prop
@@ -60,7 +61,9 @@ theorem HFails.split : ∀ {hs hs' : List Hoist} {ρ : Row}, HFails w G F node �
 theorem over_fails {h : Hoist} {n : Nat} {q : Rel} (hf : (h.over n q).Fails w G F node ρo) :
     q.Fails w G F node ρo ∨ ∃ u, q.Runs w G node ρo u ∧ ∃ ρ ∈ u, h.Fails w G F node ρo ρ := by
   match h, hf with
-  | .sub k s, .inl h | .call f as, .inl h | .value e, .inl h => exact .inl h
+  | .sub k s, .inl h | .call f as, .inl h | .value e, .inl h | .fresh _, .inl h => exact .inl h
+  | .fresh f, .inr ⟨u, _, .inl ⟨_, _, _, _, he, _⟩⟩ => cases he
+  | .fresh f, .inr ⟨u, _, .inr ⟨_, _, _, _, _, _, s, sh, _, i, _, h⟩⟩ => rw [fresh_run] at h; cases h
   | .sub k s, .inr ⟨u, h1, r, hr, h2⟩ => exact .inr ⟨u, h1, r, hr, h2⟩
   | .call f as, .inr ⟨u, h1, .inl ⟨_, r, hr, h2⟩⟩ => exact .inr ⟨u, h1, r, hr, .inl h2⟩
   | .call f as, .inr ⟨u, h1, .inr ⟨r, hr, h2⟩⟩ => exact .inr ⟨u, h1, r, hr, .inr h2⟩
@@ -161,6 +164,10 @@ theorem rfail_extern {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {h
         simp only [meaning, hc]
         exact ⟨s, hs', by rw [← h5]; simp only [Core.rowOf, Core.exprsOf, List.map_map]; rfl⟩
     · exact hh.elim
+
+/-- A new value never fails. -/
+theorem rfail_fresh {a : Expr} {g : Core.FreshFn} : RFail M x o w G F node ρo cur a [.fresh g] := fun _ _ h => by
+  rcases h with h | ⟨_, _, h⟩ <;> exact h.elim
 
 /-! ## Subqueries -/
 

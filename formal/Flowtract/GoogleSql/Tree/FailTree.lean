@@ -89,7 +89,10 @@ theorem Expr.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       · simp only [refuse_else] at h
         obtain ⟨_, h⟩ := h
         cases h; exact rfail_extern (by assumption) (by assumption) (Exprs.real hk hG hx hO as h1).1 L'
-      · simp only [bind_ok, orRefuse_ok] at h
+      · split at h
+        · obtain ⟨rfl, rfl, rfl⟩ := fresh_ok h1 h
+          exact rfail_fresh
+        simp only [bind_ok, orRefuse_ok] at h
         obtain ⟨e, _, h⟩ := h
         cases h; exact L'.call
   | .cast t a s, _, _, h => by

@@ -132,17 +132,19 @@ abbrev Slots := List (Option Col)
 /-- What an operator below the expression has to compute first. It appends one column.
 
 意味: 式の中のサブクエリか外部呼び出し。下に置く演算になり、その値の列を 1 つ足す。`value` は、サブクエリの中から見える列にするために、
-先に計算しておく式。 -/
+先に計算しておく式。`fresh` は、行ごとに新しい値を返す関数の呼び出し。 -/
 inductive Hoist where
   | sub (k : Core.SubKind) (q : Rel)
   | call (f : Callee) (args : List Core.Expr)
   | value (e : Core.Expr)
+  | fresh (f : Core.FreshFn)
 
 def Hoist.over (h : Hoist) (n : Nat) (q : Rel) : Rel :=
   match h with
   | .sub k s => .apply k n s q
   | .call f as => .call f [] as q
   | .value e => .project ((List.range n).map .col ++ [e]) q
+  | .fresh f => .window [] [] (.pos (.fresh f) 0 none []) [] q
 
 /-- The hoisted operators over `q`, which has `n` columns. -/
 def hoist : List Hoist → Nat → Rel → Rel
@@ -502,6 +504,10 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
       | some c =>
         if as.any fun a => (partOf a).isSome then refuse (.external "function" f.name)
         .ok (.col (cur.length + hs.length), hs ++ [.call c es])
+      | none => match freshOf f.name with
+      | some g =>
+        if as.length ≠ 0 ∨ f.safe ∨ g.type ≠ s then refuse (bareFn f)
+        .ok (.col (cur.length + hs.length), hs ++ [.fresh g])
       | none =>
         let e ← orRefuse (bareFn f) ((calledOp f.name (as.filterMap partOf) f.safe (some s) es.length).bind (·.expr s es))
         .ok (e, hs)
@@ -757,7 +763,7 @@ end
 def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
   if D.externs.any fun e => decide (e.name = name ∧ e.context = sig.context) then [] else
   let known := match kind with
-    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name)
+    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name) || (freshOf name).isSome
     | .aggregate => isAgg name
     | .window => isPos name || isAgg name
     | .table => false

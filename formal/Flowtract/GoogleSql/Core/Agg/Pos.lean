@@ -127,16 +127,85 @@ def unitFraction : Value → Option (Nat × Nat)
 /-- 意味: 並べた `n` 個の値のうち、累積分布が割合 `p` 以上になる最初のものの番号（0 から）。`k` 番目（1 から）の累積分布は `k / n`。 -/
 def percentileIndex (p : Nat × Nat) (n : Nat) : Nat := (p.1 * n + p.2 - 1) / p.2 - 1
 
+/-! ## Functions with a new value at every call -/
+
+/-- 意味: 呼び出すたびに、行ごとに新しい値を返す関数。`rand` は RAND、`uuid` は GENERATE_UUID。 -/
+inductive FreshFn where
+  | rand | uuid
+  deriving DecidableEq
+
+/-- A lower-case hexadecimal digit. -/
+def isHexLower (c : Char) : Bool := ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f')
+
+/-- 意味: 小文字で書いた、乱数による UUID の形。16 進の数字 32 個を、8、4、4、4、12 個に区切ってハイフンでつなぐ。3 つめの組は 4 で、4 つめの組は 8、9、a、b の
+どれかで始まる（RFC 4122 の 4.4 節が決める 6 ビット）。
+
+例: `"4192bff0-e1e0-43ce-a4db-912808c32493"`。 -/
+def isUuid (s : String) : Bool :=
+  s.toList.length == 36 && s.toList.zipIdx.all fun (c, i) =>
+    if i == 8 || i == 13 || i == 18 || i == 23 then c == '-'
+    else if i == 14 then c == '4'
+    else if i == 19 then c == '8' || c == '9' || c == 'a' || c == 'b'
+    else isHexLower c
+
+namespace FreshFn
+
+def type : FreshFn → SqlType
+  | .rand => .float64
+  | .uuid => .string
+
+/-- 意味: 関数の返しうる値。RAND は 0 以上 1 未満の FLOAT64（`mathematical_functions.md`）。GENERATE_UUID は、小文字で書いた UUID の文字列
+（`utility-functions.md`、RFC 4122 の 4.4 節に従う）。どちらも NULL ではない。ほかの呼び出しの値と違うことは、分からない。 -/
+def Allows : FreshFn → Value → Bool
+  | .rand, some (.float x) => (Float.Model.ofInt 0).le x && x.lt (.ofInt 1)
+  | .uuid, some (.str s) => isUuid s
+  | _, _ => false
+
+/-- A value the function may return. -/
+def sample : FreshFn → Value
+  | .rand => some (.float (.ofInt 0))
+  | .uuid => some (.str "00000000-0000-4000-8000-000000000000")
+
+/-- 意味: エンジンの選んだ値 `v` が、関数の返しうる値ならそれを、そうでなければ決まった 1 つの値を返す。 -/
+def value (f : FreshFn) (v : Value) : Value := if f.Allows v then v else f.sample
+
+theorem value_allowed : ∀ (f : FreshFn) (v : Value), f.Allows (f.value v) = true := by
+  have h : ∀ f : FreshFn, f.Allows f.sample = true := by intro f; cases f <;> decide
+  intro f v; unfold value; split
+  · assumption
+  · exact h f
+
+theorem value_self {f : FreshFn} {v : Value} (h : f.Allows v = true) : f.value v = v := by simp [value, h]
+
+theorem allowed_typed : ∀ {f : FreshFn} {v : Value}, f.Allows v = true → v.HasType f.type
+  | .rand, some (.float _), _ => hasType_some.2 trivial
+  | .uuid, some (.str _), _ => hasType_some.2 trivial
+  | .rand, none, h | .uuid, none, h => nomatch h
+
+/-- 題名: RAND の値は、NULL ではない、0 以上 1 未満の数である -/
+theorem rand_range {v : Value} (h : FreshFn.rand.Allows v = true) :
+    ∃ x : Float.Model, v = some (.float x) ∧ (Float.Model.ofInt 0).le x = true ∧ x.lt (.ofInt 1) = true := by
+  unfold Allows at h; split at h
+  · rw [Bool.and_eq_true] at h; exact ⟨_, rfl, h⟩
+  · rename_i e; cases e
+  · cases h
+
+example : isUuid "4192bff0-e1e0-43ce-a4db-912808c32493" = true := by decide
+example : isUuid "4192BFF0-e1e0-43ce-a4db-912808c32493" = false ∧ isUuid "4192bff0e1e043cea4db912808c32493" = false := by decide
+
+end FreshFn
+
 /-! ## The functions -/
 
 /-- 意味: 区画の中の位置で決まる窓関数。`shift` は LAG（`back` が真）と LEAD、`first`、`last`、`nth` は、範囲の行の最初、最後、`n` 番目の値（`ignore` が真なら
-NULL を飛ばす）。`respect` が真なら、NULL も数える。 -/
+NULL を飛ばす）。`respect` が真なら、NULL も数える。`fresh` は、位置にも引数にもよらず、行ごとに新しい値を返す。 -/
 inductive PosFn where
   | rowNumber | rank | denseRank | percentRank | cumeDist | ntile
   | shift (back : Bool)
   | first (ignore : Bool) | last (ignore : Bool) | nth (ignore : Bool)
   | percentileCont (t : SqlType) (respect : Bool)
   | percentileDisc (respect : Bool)
+  | fresh (f : FreshFn)
   deriving DecidableEq
 
 namespace PosFn
@@ -163,6 +232,7 @@ def type? : PosFn → List SqlType → Option SqlType
   | .percentileDisc _, ts => match ts with
     | t :: us => if (us = [.float64] ∨ us = [.numeric] ∨ us = [.bignumeric]) ∧ t.comparable = true then some t else none
     | _ => none
+  | .fresh f, ts => if ts = [] then some f.type else none
 
 /-- 意味: 現在の行の引数が、関数の受け付ける値であること。NTILE の数と NTH_VALUE の番号は 1 以上、LAG と LEAD の行数は 0 以上、割合は 0 から 1 まで。
 どれも NULL ではない。受け付けない値ではエラーになる。 -/
@@ -220,6 +290,7 @@ def value (v : Value) (s : Spot) : PosFn → Value
   | .nth i => ((inFrame i s)[(intOf (s.cell s.row 1)).toNat - 1]?).getD none
   | .percentileCont t r => interpolated t r v (column r s)
   | .percentileDisc r => discrete v ((unitFraction (s.cell s.row 1)).getD (0, 1)) (column r s)
+  | .fresh f => f.value v
   | _ => none
 
 /-- The numbers a function counts, as INT64. -/
@@ -372,6 +443,7 @@ theorem value_typed {f : PosFn} {ts : List SqlType} {t : SqlType} (hf : f.type? 
     split
     · rename_i hv; exact this _ hv.1
     · exact getD_typed (fun v hv => this v ((sortBy_perm _ _).mem_iff.1 hv)) _
+  case fresh f => split at hf <;> cases hf; exact FreshFn.allowed_typed (f.value_allowed v)
 
 theorem number_int {f : PosFn} {ts : List SqlType} {t : SqlType} (hf : f.type? ts = some t) {s : Spot} {n : Nat} (hn : f.number s = some n) : t = .int64 := by
   cases f <;> simp only [number, reduceCtorEq] at hn <;> simp only [type?] at hf <;> split at hf <;> cases hf <;> rfl
@@ -391,10 +463,12 @@ def code : PosFn → List Nat × List SqlType
   | .rowNumber => ([0], []) | .rank => ([1], []) | .denseRank => ([2], []) | .percentRank => ([3], []) | .cumeDist => ([4], []) | .ntile => ([5], [])
   | .shift b => ([6, b.toNat], []) | .first b => ([7, b.toNat], []) | .last b => ([8, b.toNat], []) | .nth b => ([9, b.toNat], [])
   | .percentileCont t b => ([10, b.toNat], [t]) | .percentileDisc b => ([11, b.toNat], [])
+  | .fresh .rand => ([12], []) | .fresh .uuid => ([13], [])
 
 theorem code_inj {f g : PosFn} (h : f.code = g.code) : f = g := by
   have bool : ∀ a b : Bool, a.toNat = b.toNat → a = b := by decide
-  cases f <;> cases g <;> simp [code] at h
+  rcases f with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;> rcases g with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;>
+    simp [code] at h
   all_goals first
     | rfl
     | (rw [bool _ _ h])

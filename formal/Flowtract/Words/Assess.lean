@@ -46,7 +46,8 @@ reading_phrase asSameProject (i j : Translate.StepInput) : "{i}と{j}は、対�
 reading_noun asProject : "プロジェクトの内容" := Project
 reading_phrase asProjectContent (p : Project) : "{p}の、成果物から読み取った内容" := p.content
 reading_phrase asProjectContracts (p : Project) : "{p}の、宣言された契約の一覧" := p.contracts
-reading_phrase asExprHoists (D : GoogleSql.Tree.Decls) (e : GoogleSql.Tree.Expr) : "式{e}の変換が、式の前に別に計算する部分を作るかどうか（宣言は{D}）" := e.hoists D
+reading_phrase asHoistCanFail (h : GoogleSql.Tree.Hoist) : "先に行う計算{h}が失敗しうるかどうか" := h.canFail
+reading_phrase asExprHoists (D : GoogleSql.Tree.Decls) (e : GoogleSql.Tree.Expr) : "式{e}の変換が、式の前に別に計算する、失敗しうる部分を作るかどうか（宣言は{D}）" := e.hoists D
 reading_phrase asClosure (nodes : Nodes) (order : Option (List String)) (t : String) :
   "{t}の依存閉包（ノードを引く表は{nodes}、依存の順は{order}）" := targetClosure nodes order t
 reading_phrase asBaseReading {sha : ByteArray → String} (b : Base sha) : "{b}の、読み取った成果物" := b.reading

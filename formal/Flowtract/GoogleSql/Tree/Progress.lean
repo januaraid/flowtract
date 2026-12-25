@@ -395,9 +395,13 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         · rename_i c hc
           exact ⟨_, .call hn h5 (by simp only [meaning, hc]; exact ⟨⟨node, []⟩, rfl, rfl⟩)⟩
         · rename_i hc
+          split at h
+          · rename_i g hg
+            exact ⟨_, .call hn h5 (by simp only [meaning, hc, hg]; exact ⟨_, g.value_allowed none, rfl⟩)⟩
+          rename_i hg
           simp only [bind_ok, orRefuse_ok, Option.bind_eq_some_iff] at h
           obtain ⟨e, ⟨op, h3, _⟩, _⟩ := h
-          exact ⟨_, .call hn h5 (by simp only [meaning, hc]; exact ⟨op, by rw [h6 vs rfl, ← hl, sqlType_ok h2]; exact h3, rfl⟩)⟩
+          exact ⟨_, .call hn h5 (by simp only [meaning, hc, hg]; exact ⟨op, by rw [h6 vs rfl, ← hl, sqlType_ok h2]; exact h3, rfl⟩)⟩
   | .cast t a s, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
