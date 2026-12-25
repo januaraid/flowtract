@@ -60,12 +60,13 @@ reading_phrase pcVersionsOf (ts : List Schema.Table) (ss cl : List String) :
     "宣言{ts}のうち、外部入力テーブル{ss}と閉包のテーブル{cl}の、過去の版の宣言" := Translate.versionsOf ts ss cl
 reading_phrase pcRunsOf (x : Core.Stage) : "{x}の 1 回の実行で送りうる、問い合わせの並びの一覧" := Translate.runsOf x
 reading_phrase pcPastReads (x : Core.Stage) : "{x}の問い合わせに書かれた、過去の版の名前の一覧" := Translate.pastReads x
+reading_phrase pcNamedRuns (x : Core.Stage) : "{x}の 1 回の実行で送りうる、問い合わせとノードの名前の組の並びの一覧" := Translate.namedRuns x
 reading_phrase pcReaders (r : Core.Rel → List String) (n : String) (x : Core.Stage) :
-    "{x}の 1 回の実行で{n}を読む問い合わせの数の最大（問い合わせが読むテーブル：{r}）" := Translate.readers r n x
-reading_phrase pcWrittenIn (n : String) (es : Core.Stages) : "{es}のうち、{n}が書かれている問い合わせの数" := Translate.writtenIn n es
+    "{x}の 1 回の実行で{n}を読む文の数の最大（問い合わせが読むテーブル：{r}）" := Translate.readers r n x
+reading_phrase pcWrittenIn (n : String) (es : Core.Stages) : "{es}のうち、{n}が書かれている文の数" := Translate.writtenIn n es
 reading_phrase pcReadIn (n : String) (vs : Core.Views) (es : Core.Stages) : "{es}の 1 回の実行で{n}を読む文の数（それまでのビュー：{vs}）" := Translate.readIn n vs es
 reading_phrase pcOneMoment (es : Core.Stages) (n : String) : "過去の版の名前{n}が、{es}の 1 回の実行の中で、ただ 1 つの時点を指すかどうか"
-  note "時点が名前に入っているか、書かれている問い合わせも、それを読む文も、1 つだけのとき。" := Translate.oneMoment es n
+  note "時点が名前に入っているか、書かれている文も、それを読む文も、1 つだけのとき。" := Translate.oneMoment es n
 reading_phrase pcVersionColumns (ts : List Schema.Table) (n : String) :
     "宣言{ts}で、過去の版{n}の列の名前、型、順序が、もとのテーブルと同じかどうか" := Translate.versionColumns ts n
 reading_phrase pcVersionOfView (es : Core.Stages) (n : String) : "過去の版{n}が、{es}の中の論理ビューかマテリアライズドビューの版かどうか" := Translate.versionOfView es n

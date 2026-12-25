@@ -91,7 +91,7 @@ inductive CreateMode where
 * `set` — 変数に値を入れる。DECLARE も同じ。`query` は、変数の数だけの列を持つ 1 行を返す問い合わせ。変数は、1 行 1 列の
   テーブルとして持ち、変数を読む式は、そのテーブルを読むサブクエリである。
 * `assert` — `query` は、条件の値だけの 1 行を返す問い合わせ。TRUE でなければエラー。
-* `query` — 結果を誰も読まない問い合わせ。エラーにはなりうる。 -/
+* `query` — 結果を誰も読まない問い合わせ。エラーにはなりうる。`beside` なら、書かれた文ではなく、次の文の一部である計算（`Target.beside`）。次の文と同じ時点の内容を読む。 -/
 inductive Command where
   | dml (target : Target) (change : Dml)
   | create (name : String) (mode : CreateMode) (temp : Bool) (query : Stmt)
@@ -99,14 +99,19 @@ inductive Command where
   | drop (name : String) (quiet : Bool)
   | set (names : List String) (query : Stmt)
   | assert (query : Stmt)
-  | query (query : Stmt)
+  | query (beside : Bool) (query : Stmt)
 
 /-- 意味: 文が内容を書くテーブルと変数の名前。 -/
 def Command.writes : Command → List String
   | .dml t _ => [t.name]
   | .create n .. | .empty n .. => [n]
   | .set ns _ => ns
-  | .drop .. | .assert _ | .query _ => []
+  | .drop .. | .assert _ | .query .. => []
+
+/-- 意味: 書かれた文ではなく、次の文の一部であること。 -/
+def Command.isBeside : Command → Bool
+  | .query b _ => b
+  | .dml .. | .create .. | .empty .. | .drop .. | .set .. | .assert _ => false
 
 /-- 意味: 文が消すテーブルの名前。DROP のほかの文では、空。 -/
 def Command.dropped : Command → List String

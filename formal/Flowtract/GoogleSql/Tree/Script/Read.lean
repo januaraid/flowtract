@@ -1785,7 +1785,7 @@ def onDropped (b : ColId) (i : Scan) (es : List Expr) : List Command :=
     | _ => true
   let cs := es.zipIdx.map fun (e, k) => ((⟨b + k, "$query", "value" ++ toString k, e.type⟩ : Col), e)
   if cs.isEmpty then [] else
-    [.query ⟨cs.map fun c => (c.1.name, c.1), Scan.withEach (.filter (Build.hd i.head.all) i Build.no) cs, false⟩]
+    [.query true ⟨cs.map fun c => (c.1.name, c.1), Scan.withEach (.filter (Build.hd i.head.all) i Build.no) cs, false⟩]
 
 /-- 意味: どの式も計算しない走査であること。テーブルか 1 行か、それらを条件なしで並べたもの。早く計算されて困るものが、中に無い。 -/
 def Scan.bare : Scan → Bool
@@ -1821,7 +1821,7 @@ def Target.beside (t : Target) (d : Dml) : List Command :=
     -- either of them reads the source below a join or a condition already
     let alone := if pairs.isEmpty && sources.isEmpty && !s.bare && Clause.spares on cs then
         let c : Col := ⟨b, "$query", "value0", trueExpr.type⟩
-        [.query ⟨[(c.name, c)], .project ⟨s.head.all ++ [c], false, []⟩ [(c, trueExpr)] (.filter (Build.hd s.head.all) s Build.no), false⟩]
+        [.query true ⟨[(c.name, c)], .project ⟨s.head.all ++ [c], false, []⟩ [(c, trueExpr)] (.filter (Build.hd s.head.all) s Build.no), false⟩]
       else []
     pairs ++ onDropped b t.scan (of .target) ++ sources ++ alone
   | _ => []
@@ -1834,7 +1834,7 @@ def Target.changed (t : Target) (d : Dml) : List Command := t.beside d ++ [.dml 
 意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースに結合する変数のテーブル。`place` は、文の場所。ソースの無い UPDATE と DELETE では、変数の行だけをソースに
 持つ MERGE にする。ソースはちょうど 1 行なので、条件を満たす行だけが、1 回ずつ変わる。 -/
 def RawStmt.commands (s : Scope) (place : String) (joined : List (Col × String)) : RawStmt → V (List Command × Scope)
-  | .query q => .ok ([.query q], s)
+  | .query q => .ok ([.query false q], s)
   | .insert t mode cols src out rows _ => do
     let (t, x) ← s.targetOf t
     if mode ≠ "OR_ERROR" then refuse (.value "ResolvedInsertStmtProto" "insert_mode" mode "OR_ERROR")
@@ -2182,7 +2182,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
 
 /-- 意味: 文の並びから、行を変える文の前に置いた、落とす行の上の計算（`Target.beside`）を除いたもの。 -/
 def withoutBeside (os : List Original) : List Original :=
-  if os.any (fun | .other (.dml ..) => true | _ => false) then os.filter (fun | .other (.query _) => false | _ => true) else os
+  if os.any (fun | .other (.dml ..) => true | _ => false) then os.filter (fun | .other (.query ..) => false | _ => true) else os
 
 /-- **The statement as it is written, with its variables.**
 
@@ -2211,7 +2211,10 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   let bs := (← x.1.mapM Original.gated).flatten
   if s.rewritten x.2 os.2 os.1 bs = false then
     notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly" "values computed into variables of their own before the statement"
-  .ok (bs.map Original.command, x.2)
+  let cs := bs.map Original.command
+  -- no part of this statement is taken for a part of the next one
+  if Script.closed cs = false then refuse (.inconsistent "script" "a query that stands beside no statement")
+  .ok (cs, x.2)
 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
 def Scope.momentsAfter (s : Scope) (m : Msg) : Option (List NowKind) := s.within.map fun l => (l ++ nowKinds (inlined s.funs m)).eraseDups
@@ -2290,7 +2293,49 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
       dsimp only at h6
       cases h7 : s.rewritten z.2 os.2 os.1 bs.flatten with
       | false => rw [h7] at h6; cases h6
-      | true => rw [h7] at h6; cases h6; exact ⟨os.1, os.2, bs.flatten, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
+      | true =>
+        rw [h7] at h6
+        simp only [Bool.true_eq_false, ↓reduceIte] at h6
+        split at h6
+        · cases h6
+        cases h6; exact ⟨os.1, os.2, bs.flatten, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
+
+/-- 題名: スクリプトの読めた文 1 つから来る並びは、次の文の一部である計算では終わらない
+
+だから、書かれた文の番号（`Script.numbers`）は、違う文から来るものを 1 つにしない（`Script.numbers_apart`）。
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) : Script.closed x.1 = true := by
+  have h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+  split at h2
+  · cases h2
+  · cases h2
+    obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
+    obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
+    obtain ⟨bs, _, h6⟩ := bind_ok.1 h6
+    dsimp only at h6
+    split at h6
+    · cases h6
+    simp only [bind, Except.bind, refuse] at h6
+    split at h6
+    · cases h6
+    · rename_i h7
+      cases h6
+      simpa using h7
 
 /-- 題名: スクリプトの読めた文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
 
