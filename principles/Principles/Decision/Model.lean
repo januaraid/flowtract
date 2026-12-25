@@ -42,8 +42,7 @@ inductive Question where
   | needsPermission | graveDanger | excluded | changesPublished
   | dropsCheck | roleCovered | keepsTest | trustsOwnLogic | repeatsCostProof
   | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed
-  | changesPart | partNeeded
-  | repeatsWithInput | searches | holdsMuch | sharedByMany | wasSlow | costStated
+  | changesPart | partNeeded | costMatters | costStated
   | stopsOnDoubt | downgrades
   | covered | determined | methodOnly | differs | userRisk | costly
   deriving DecidableEq, Repr
@@ -58,7 +57,7 @@ def all : List Question :=
    userFlow, breaksCompat, versionRenewed, newPolicy, conflict, newPrinciple, approves,
    needsPermission, graveDanger, excluded, changesPublished, dropsCheck, roleCovered, keepsTest, trustsOwnLogic,
    repeatsCostProof, addsMechanism, needNamed, addsLimit, limitGrounded, limitForSpeed, changesPart, partNeeded,
-   repeatsWithInput, searches, holdsMuch, sharedByMany, wasSlow, costStated, stopsOnDoubt, downgrades, covered,
+   costMatters, costStated, stopsOnDoubt, downgrades, covered,
    determined, methodOnly, differs, userRisk, costly]
 
 theorem mem_all (q : Question) : q ∈ all := by cases q <;> decide
@@ -75,7 +74,7 @@ def area : Question → Area
   | needsPermission | graveDanger | excluded | changesPublished => .operation
   | dropsCheck | roleCovered | keepsTest | trustsOwnLogic | repeatsCostProof => .checks
   | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed | changesPart | partNeeded
-  | repeatsWithInput | searches | holdsMuch | sharedByMany | wasSlow | costStated => .mechanism
+  | costMatters | costStated => .mechanism
   | stopsOnDoubt | downgrades => .progress
   -- asked of every matter: a decision or a claim can be about any area
   | overclaims | againstDecision | covered | determined | methodOnly | differs | userRisk | costly => .choice
@@ -130,14 +129,10 @@ def text : Question → String
   | addsLimit => "使い方・大きさ・時間などの制限を設ける（合格の条件として置く、実行時間やメモリ使用量の上限を含む）"
   | limitGrounded => "その制限の目的と根拠を書いた"
   | limitForSpeed => "測っていない性能の心配だけを理由に、使える範囲を狭める"
-  | changesPart => "作るものの機能・処理・状態・依存関係のどれかを、足すか、その作りを変える"
-  | partNeeded => "足すか変えるものごとに、それを必要とする要求か保証を示した"
-  | repeatsWithInput => "その処理は、入力の大きさに応じて繰り返される主要な処理である"
-  | searches => "その処理は、複雑な探索か再帰を含む"
-  | holdsMuch => "その処理は、大量のデータを生成するか、同時に保持する"
-  | sharedByMany => "その処理は、複数の機能が共通して使う"
-  | wasSlow => "その処理では、過去に重大な性能の問題が起きた"
-  | costStated => "その処理の計算量の保証があり、この変更の後も成り立つ。まだ無いなら、置かない理由と、置くかどうかを決める工程を書いた"
+  | changesPart => "製品に機能・処理・状態・依存関係を足すか、計算のしかたかデータの持ち方を変える（名前の変更、置き場所や書き方の整理、開発の道具・検査・文書だけの変更は、含まない）"
+  | partNeeded => "足すか変える部分について、その部分を必要とする要求か保証と、作る情報があれば、それを読む人か使う処理を示した（変更の理由ではなく、その部分が要るかを答える。読みやすさのための作り直しでも、部分が要るなら「はい」）"
+  | costMatters => "その処理は、製品全体の性能か拡張性に影響し、しかも F-3 の条件 1 の種類のどれかに当たる。(1) 仕事の中心にあり、入力とともに繰り返しが増える (2) 込み入った探索か、込み入った再帰を行う (3) 大きなデータを作るか持ち続ける（共有している部分の展開を含む） (4) 多くの機能が頼る (5) 以前に重大な性能の問題になった（「はい」なら、理由に種類を書く）"
+  | costStated => "次のどれかである。(1) 計算量の保証があり、この変更の後も成り立つ (2) 入力が限られているか小さく、その根拠を書いた (3) 保証をまだ置かない理由と、置くかどうかを決める工程を書いた"
   | stopsOnDoubt => "具体的な危険を示さず、確かでないことだけを理由に、作業を止める"
   | downgrades => "必要と決まった作業を、決まっていない候補に戻す"
   | covered => "この選択そのものを名指しして決めた、オーナーの決定の記録がある（種類全体の委任は含まない）"
@@ -175,15 +170,6 @@ def externalFacts : List Question := [.madeOutside, .contractsStated, .contracts
 /-- 意味: 外部のものを、契約を明示して扱ってよい条件。3 つの事実がすべて「はい」のとき。 -/
 def Cond.externalByContract : Cond :=
   .both (.is .madeOutside) (.both (.is .contractsStated) (.is .contractsReported))
-
-/-- The kinds of processes whose cost is to be stated: one yes selects the process. -/
-def costKinds : List Question :=
-  [.repeatsWithInput, .searches, .holdsMuch, .sharedByMany, .wasSlow]
-
-/-- 意味: 計算量を保証する対象に選ばれる条件。5 つの種類のどれかが「はい」のとき。 -/
-def Cond.costSelected : Cond :=
-  .not (.both (.no .repeatsWithInput) (.both (.no .searches) (.both (.no .holdsMuch)
-    (.both (.no .sharedByMany) (.no .wasSlow)))))
 
 /-- 意味: 規則が当てはまったときに起きること。 -/
 inductive Effect where

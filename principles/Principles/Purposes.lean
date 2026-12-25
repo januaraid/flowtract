@@ -52,7 +52,7 @@ def purposes : List Purpose := [
   { id := "F", kind := "goal", parent := "P", title := "使える範囲を保ったまま、十分に速く動く" },
   { id := "F-m1", kind := "means", parent := "F", title := "測ってから直し、制限には理由を付ける",
     requirements := [{ id := "F-1" }] },
-  { id := "F-m2", kind := "means", parent := "F", title := "要らない処理をなくし、入力の増加に見合う作りを選ぶ",
+  { id := "F-m2", kind := "means", parent := "F", title := "要らない処理をなくし、使う資源の増え方が仕事に見合う作りを選ぶ",
     requirements := [{ id := "F-2" }] },
   { id := "F-m3", kind := "means", parent := "F", title := "全体の性能を左右する処理に絞って、計算量を保証する",
     requirements := [{ id := "F-3" }] },

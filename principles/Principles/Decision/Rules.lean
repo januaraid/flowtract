@@ -75,7 +75,7 @@ def rows : List Row := [
     rules := [
       { key := "part-need", effect := .investigate
         applies := .both (.is .changesPart) (.no .partNeeded)
-        why := "足すか変えるものを必要とする要求か保証が示されていない。" }] },
+        why := "足すか変える部分を必要とする要求か保証、または作る情報を使う人か処理が、示されていない。" }] },
   { principle := "A-6", number := 2, start := "同じ要求と保証を満たせる案が複数", use := .judged
     why := "どの案が単純かと、案が同じ要求と保証を満たすかは、案の中身を読み比べて分かる。" },
   { principle := "B-1", number := 1, start := "利用者の要求と新しい製品仕様", use := .judged
@@ -249,25 +249,23 @@ def rows : List Row := [
     why := "結果の使い道は、使う人と処理をたどって分かる。必要とする要求か保証の有無は、A-6 の条件 1 の規則が問う。" },
   { principle := "F-2", number := 2, start := "同じ結果と保証を得るのに要らない", use := .judged
     why := "要らない計算や保持かどうかは、処理の中身を読んで分かる。" },
-  { principle := "F-2", number := 3, start := "入力が大きくなったときの計算量と", use := .judged
+  { principle := "F-2", number := 3, start := "入力が大きくなったときの、計算量", use := .judged
     why := "増え方が仕事に見合うかは、処理の目的の理解による。計算量の保証の有無は、F-3 の条件 1 の規則が問う。" },
   { principle := "F-2", number := 4, start := "性能を良くするために、今ある保証", use := .judged
     why := "読みやすさと効果の釣り合いは、程度の判断である。保証が弱くなることは、G-1 の条件 5 の規則が問う。" },
   { principle := "F-3", number := 1, start := "計算量を保証する対象は、製品全体", use := .byFacts,
     rules := [
       { key := "cost-statement", effect := .investigate
-        applies := .both (.is .changesPart) (.both .costSelected (.no .costStated))
-        why := "計算量を保証する対象の種類に当たる処理に、保証も、まだ置かない理由と決める工程も無い。" }] },
-  { principle := "F-3", number := 2, start := "計算量の保証では、数学的に最速", use := .judged
-    why := "最適であることを求めているかは、完了の条件の文を読んで分かる。" },
-  { principle := "F-3", number := 3, start := "形式証明で保証した計算量を、恒久", use := .byFacts,
+        applies := .both (.is .changesPart) (.both (.is .costMatters) (.no .costStated))
+        why := "計算量を保証する対象に当たる処理に、保証も、入力が限られている根拠も、まだ置かない理由と決める工程も無い。" }] },
+  { principle := "F-3", number := 2, start := "形式証明で保証した計算量を、恒久", use := .byFacts,
     rules := [
       { key := "cost-test", effect := .forbid
         applies := .both (.is .keepsTest) (.is .repeatsCostProof)
         why := "証明した計算量を、恒久的な性能テストで重ねて確かめない。" }] },
-  { principle := "F-3", number := 4, start := "性能の実測は、時間やメモリを使っ", use := .judged
+  { principle := "F-3", number := 3, start := "性能の実測は、時間やメモリを使っ", use := .judged
     why := "測った目的は、報告の文を読んで分かる。" },
-  { principle := "F-3", number := 5, start := "計算量を保証する仕組みも、必要最", use := .judged
+  { principle := "F-3", number := 4, start := "計算量を保証する仕組みも、必要最", use := .judged
     why := "仕組みの負担が保証の価値に見合うかは、程度の判断である。仕組みを増やすことは、A-2 の条件 1 の規則が問う。" },
   { principle := "G-1", number := 1, start := "今ある判断原則から 1 通り", use := .byFacts,
     rules := [

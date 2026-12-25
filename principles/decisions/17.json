@@ -1972,6 +1972,18 @@
     "trustsOwnLogic": {
      "is": false,
      "why": "自前の判断を信頼境界へ移してはいない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "製品に入る解析器に処理を足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "引数で出力の列が変わる表関数を宣言できるようにする。作った宣言は、解析器が SQL の解析に使う"
+    },
+    "costMatters": {
+     "is": false,
+     "why": "宣言された表関数 1 つにつき、関数を 1 つ作って登録するだけである"
     }
    },
    "untouched": [
@@ -2098,6 +2110,22 @@
     "trustsOwnLogic": {
      "is": false,
      "why": "自前の判断を信頼境界へ移してはいない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "画面の計算を JavaScript から Lean へ移した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "画面の要件。作った内容は、カタログを読む人が見る"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "仕事の中心にあり、入力とともに繰り返しが増える。操作のたびにページを計算する"
+    },
+    "costStated": {
+     "is": true,
+     "why": "保証はまだ無い。置くかどうかは、計算量の形式検証の実証の結果を見て、オーナーが決める（2026-12-26 の追加の指示。全体への適用の判断の工程）"
     }
    },
    "untouched": [
@@ -2449,6 +2477,22 @@
     "trustsOwnLogic": {
      "is": false,
      "why": "自前の判断を信頼境界へ移してはいない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "コマンドを足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "REQ-52。結果は、導入の前に範囲を知りたい人が読む"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "仕事の中心にあり、入力とともに繰り返しが増える。プロジェクトのすべての対象を診断する"
+    },
+    "costStated": {
+     "is": true,
+     "why": "保証はまだ無い。置くかどうかは、計算量の形式検証の実証の結果を見て、オーナーが決める（2026-12-26 の追加の指示。全体への適用の判断の工程）"
     }
    },
    "untouched": [
@@ -2640,6 +2684,10 @@
     "changesRequirement": {
      "is": false,
      "why": "終了コードの分類の当てはめ"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "終わり方の区分だけが変わる"
     }
    },
    "untouched": [
@@ -3156,6 +3204,10 @@
     "trustsOwnLogic": {
      "is": false,
      "why": "自前の判断を信頼境界へ移してはいない"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の検査だけの変更"
     }
    },
    "untouched": [
@@ -3494,6 +3546,10 @@
     "roleCovered": {
      "is": true,
      "why": "外した期待値は、無くなった補助の評価器の出力だけを見ていた。18 回目の作業で検査のすべての節を調べ、残す役割を契約の表（principles/Principles/Checks）に書き直した"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の検査だけの変更"
     }
    },
    "untouched": [
@@ -3604,6 +3660,10 @@
     "trustsOwnLogic": {
      "is": false,
      "why": "自前の判断を信頼境界へ移してはいない"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の検査だけの変更"
     }
    },
    "untouched": [
@@ -3710,6 +3770,10 @@
     "trustsOwnLogic": {
      "is": false,
      "why": "自前の判断を信頼境界へ移してはいない"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の検査の設定だけの変更"
     }
    },
    "untouched": [
@@ -3803,6 +3867,10 @@
     "changesRequirement": {
      "is": false,
      "why": "要件ではない"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "今の大きさを受け入れる選択で、作りは変えない"
     }
    },
    "untouched": [
