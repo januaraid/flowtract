@@ -183,6 +183,10 @@ def strs (xs : List String) : Json := .arr (xs.map Json.str)
 
 def nat (n : Nat) : Json := .num (toString n)
 
+/-- 意味: 読み取りの警告を JSON の値にしたもの。`inClosure` は、対象の依存閉包にあるかどうかが分かっている警告にだけある。 -/
+def warningJson (w : Adapter.Warning) : Json :=
+  .obj ([("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)] ++ (w.inClosure.map fun c => ("inClosure", Json.bool c)).toList)
+
 /-- The table of the supported functions with their signatures, as a document member. -/
 def functionsJson (fs : List GoogleSql.Tree.SupportedFunction) : Json :=
   .obj [("note", .str GoogleSql.Tree.supportTableText),

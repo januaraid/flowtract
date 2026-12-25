@@ -112,6 +112,12 @@ def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
   if b.sound then [] else [Label.text .defectsText]
 
+/-- 意味: 診断した表のどれかに当たる、外部で確認する前提の一覧。`translate` と同じ規則で、診断した表の依存閉包の何にも当たらない全件更新の指定についての文は
+挙げない。期限についての文は、いつも、宣言した期限に頼る事項を含めて挙げる。操作の文が設定する期限を、診断の結果は持たないので、期限の宣言が無いとは言えない。 -/
+def premisesOf {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let closures : Std.HashSet String := r.targets.foldl (fun s t => s.insertMany t.closure) ∅
+  Adapter.closurePremises b.reading (b.content.nodes.filter fun n => closures.contains n.name) true
+
 /-- The document `flowtract-assess-output/1`. -/
 def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
   let x := b.reading
@@ -136,9 +142,8 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
       ("refused", .arr (b.schemaUse.refused.map fun p => .obj [("table", .str p.1), ("reason", .str p.2)]))]),
     ("tables", .arr (r.targets.map targetJson)),
     ("nodes", .arr (r.nodes.map nodeJson)),
-    ("warnings", .arr (x.warnings.map fun w =>
-      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
-    ("outsidePremises", strs (Adapter.outsidePremises x)),
+    ("warnings", .arr (x.warnings.map Translate.warningJson)),
+    ("outsidePremises", strs (premisesOf b r)),
     ("notes", strs (defectsNote b ++ notes))]
 
 /-! ## The text for people -/
@@ -318,21 +323,21 @@ def firstSentence (s : String) : String :=
   | _ => s
 
 /-- 意味: 成果物の読み取りについて、外で確認する前提の行。どの前提も 1 行ずつ、最初の文だけを書く。全文は JSON の `outsidePremises` にある。 -/
-def premiseLines (r : Adapter.Reading) : List String :=
-  ["", "To be confirmed outside Flowtract for every table (in short; in full in outsidePremises of --format json):"] ++
-    (Adapter.outsidePremises r).map fun p => "  " ++ oneLine (firstSentence p)
+def premiseLines (premises : List String) : List String :=
+  ["", "To be confirmed outside Flowtract, for all these tables together (translate and verify name those of one table; in short; in full in outsidePremises of --format json):"] ++
+    premises.map fun p => "  " ++ oneLine (firstSentence p)
 
-def tailLines {sha : ByteArray → String} (b : Base sha) : List String :=
+def tailLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   (if b.reading.warnings.isEmpty then [] else
     ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
       b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++
-  premiseLines b.reading ++
+  premiseLines (premisesOf b r) ++
   ["", "How to read this:"] ++ notes.map ("  * " ++ ·) ++
   ["  * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence."]
 
 /-- 意味: 文字の出力の行の全体。 -/
 def textLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b
+  headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b r
 
 def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
   String.join ((textLines b r).map (· ++ "\n"))
@@ -375,7 +380,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
         · rename_i hb
           exact List.mem_filter.2 ⟨ht, by simpa [hb] using hs⟩
       refine ⟨finalLines t, .inl rfl, (infix_flatMap finalLines hin).trans ?_, l, List.mem_cons_of_mem _ hl, hmore⟩
-      exact ⟨headLines b r, middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b, by
+      exact ⟨headLines b r, middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b r, by
         simp only [textLines, List.append_assoc]⟩
     · have hnone : b.target = none := by
         cases hb : b.target with
@@ -383,7 +388,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
         | some _ => simp [hb] at hs
       obtain ⟨n, hn, he⟩ := List.mem_map.1 (targets_reported b x h r hr hnone t ht)
       refine ⟨nodeLines b r n, .inr ⟨n, hn, he, rfl⟩, (infix_flatMap (nodeLines b r) hn).trans ?_, l, ?_, hmore⟩
-      · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b, rfl⟩
+      · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b r, rfl⟩
       · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨t, ?_, List.mem_append_left _ hl⟩)))
         exact List.mem_filter.2 ⟨List.mem_filter.2 ⟨ht, by simp [he]⟩, by simpa using hs⟩
 
