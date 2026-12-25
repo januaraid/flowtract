@@ -885,7 +885,7 @@ theorem assembled_reader {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Co
     refine List.any_eq_true.2 ⟨e, he, ?_⟩
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem, List.any_eq_true]
     exact ⟨⟨hn, hk⟩, hz⟩
-  refine List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ ?_)))
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ ?_))))
   rw [h]
   exact List.mem_singleton.2 rfl
 
