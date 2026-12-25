@@ -47,7 +47,7 @@ reading_phrase vvModelWritten (m : Verify.Model) (E : RunWorld) (db : Database) 
 reading_phrase vvCxWorld (cx : Verify.Counterexample) (base : RunWorld) : "{cx}が挙げる実行日や時刻、関数の値、答えはそのとおりで、挙げていないことは{base}に従う世界" := cx.world base
 reading_phrase vvCxPresents (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (cx : Verify.Counterexample) (base : RunWorld) (st : Nat → Step) :
     "{cx}は、{base}と選択{st}による{m}の実行として、契約{all}と前提{as}のもとで反例の候補が満たすべき条件をすべて満たす"
-  note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答え、日や時刻、関数の値をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立つ。" := cx.Presents m all as base st
+  note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答え、日や時刻、関数の値をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立つ。(6) 失敗を示し、スクリプトの分岐の文があるなら、通らない分岐の文のソースを計算しなくても、同じ失敗が起こりうる。" := cx.Presents m all as base st
 reading_phrase vvCxWrittenShows (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :
     "世界{E}と選択{st}で条件を書かれた位置のまま評価した{m}の実行も、{cx}の示すことを示す"
   note "成功を示すデータでは、結果の行も同じであること。失敗を示すデータでは、書かれた位置のままの評価が結果を持たず、示したエラーと、述べた原因が、どちらもその理由の 1 つであること。それに加えて、式の中の副問い合わせや行ごとの外部の処理（IN の左の式も）が、どれも失敗しないこと。それらは、囲む IF などが必要としない行でも計算するためである。" := cx.WrittenShows m E st

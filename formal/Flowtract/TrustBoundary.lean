@@ -744,7 +744,7 @@ formal model. What it rests on and does not establish:
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable, and a call of a temporary function of the script is replaced by
   its body: that this means the same is trusted. A variable is read from a table of one row. Proved: what a script permits whose variables are values
-  (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its two exceptions); every statement is
+  (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its exceptions); a statement of a branch gets the condition that the flag is TRUE (`GoogleSql.Tree.Dml.gated`), which these theorems contain; every statement is
   checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back the rows of the tables written since `BEGIN` and does nothing else
@@ -1010,7 +1010,8 @@ formal model. What it rests on and does not establish:
   subquery or an external call inside them, nor the operand of `IN (SELECT …)`: the model computes these beside the row and permits
   their failure. The documentation does not exclude it; on BigQuery, IN, EXISTS and ARRAY subqueries failed so in a finite number of
   trials, while others (scalar subqueries) did not, which narrows nothing. A run in which such a subquery, call or operand fails
-  is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). The report says so in place
+  is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). A failure that only a statement of a branch of a script raises which that run does not
+  take is no counterexample at all (`Verify.runRefutes_taken`): BigQuery does not run it. The report says so in place
   (`Verify.droppedRowLimit`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and
