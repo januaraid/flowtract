@@ -211,6 +211,9 @@ def SketchFact.grounds : SketchFact → List Ground
   | .hllExtract => [.named "hll_functions"]
   | .kllExtractInt | .kllExtractFloat | .kllExtractPointInt | .kllExtractPointFloat => []
 
+/-- 意味: 文書だけでは結果が決まらない引数がある関数を、失敗しうるとした引数のほかでは失敗しないとみなす根拠。もとの関数のもの。 -/
+def TwofoldFact.grounds (f : TwofoldFact) : List Ground := f.fn.grounds
+
 /-- 意味: 値を定めきっていない関数を、失敗しうるとした引数のほかでは失敗しないとみなす根拠。空なら、根拠が無い。 -/
 def BuiltinFn.grounds : BuiltinFn → List Ground
   | .text f => f.grounds
@@ -224,6 +227,7 @@ def BuiltinFn.grounds : BuiltinFn → List Ground
   | .geo f => f.grounds
   | .crypt f => f.grounds
   | .sketch f => f.grounds
+  | .twofold f => f.grounds
 
 /-- 意味: 行ごとの関数を、モデルが失敗しうるとした引数のほかでは失敗しないとみなす根拠。空なら、根拠が無い。 -/
 def Fn.grounds : Fn → List Ground
@@ -250,6 +254,7 @@ theorem BuiltinFn.grounded (f : BuiltinFn) (h : f.grounds = []) : f.entry.total 
   | crypt f => cases f <;> exact ⟨rfl, fun _ => rfl⟩
   | sketch f => cases f <;> first | exact ⟨rfl, fun _ => rfl⟩ | cases h
   | typed f => obtain ⟨k, ts⟩ := f; cases k <;> cases h
+  | twofold f => exact absurd h f.fn.grounds_ne
   | text f | number f | arr f | time f | cast f | json f | other f => cases f <;> cases h
 
 /-- 題名: 行ごとの関数には、失敗しないとみなす根拠が書かれているか、どの引数でも失敗しうるとしている -/
