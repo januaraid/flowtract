@@ -584,7 +584,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
     match conv with
     | .error r => Translate.stopReasons f.static.tr.name r
     | .ok cl =>
-      match cl.findSome? fun x => (Translate.columnFault? x.cols).map (x.name, ·) with
+      match cl.findSome? fun x => (Translate.outputFault? f x).map (x.name, ·) with
       | some (n, t) => Translate.stopUnsupported n "SQL" t
       | none =>
         let d := Translate.assembled sha i f p.plain cl

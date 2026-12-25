@@ -621,6 +621,12 @@ def clauseProblems (t : Json) : List (String × String) :=
     (("bigquery.partitionBy is none of the partition expressions of BigQuery for a table made from a query", Json.quote ·)) ++
   clusterProblems "bigquery.clusterBy" (textsOf (bigqueryOf t) "clusterBy")
 
+/-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列の名前。ビューには書かれない。 -/
+def layoutOf (t : Json) : List String :=
+  if kindOf t = .view then []
+  else (((bigqueryOf t).getStr? "partitionBy").bind partitionColumn).toList ++
+    (textsOf (bigqueryOf t) "clusterBy").flatMap fun s => (clauseColumns s).getD []
+
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=
   (premisesIn (bigqueryFields (partitioned t)) "" (bigqueryOf t)).any (·.1 == "requirePartitionFilter") ||
@@ -653,8 +659,15 @@ def labelProblems (a : Json) : List (String × String) :=
   if sent.length ≤ jobLabelLimit then []
   else [("more labels on a job than the 64 BigQuery allows (actionDescriptor)", toString sent.length)]
 
-/-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるもの。 -/
-def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t
+/-- 意味: 意味の分かっている `onSchemaChange` の値。 -/
+def schemaPolicies : List String := ["IGNORE", "FAIL", "EXTEND", "SYNCHRONIZE"]
+
+/-- 意味: 知らない `onSchemaChange` の値についての報告。 -/
+def policyProblems (t : Json) : List (String × String) :=
+  ((t.getStr? "onSchemaChange").toList.filter fun s => !schemaPolicies.contains s).map (("unknown value of onSchemaChange", Json.quote ·))
+
+/-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
+def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t ++ policyProblems t
 
 /-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。 -/
 def namePartProblems (a : Json) : List (String × String) :=
@@ -676,6 +689,7 @@ def tableNode (t : Json) : RawNode :=
     incremental := if kind = .incremental then some (incrementalOf t) else none
     relation := backquoted (nameOf t)
     runs := if supportedNodeKind kind then runsOf t else {}
+    layout := layoutOf t
     declaredUnsupported :=
       if supportedNodeKind kind then
         classify (fieldsFor kind) "" t ++ nestedUnsupported t ++ openTexts (runsOf t) ++ (namePartProblems t ++ valueProblems t)
@@ -1254,10 +1268,24 @@ theorem clause_text_unsupported (t : Json) (s : String)
     (tableNode t).unsupported ≠ [] := by
   refine table_value_unsupported t fun hnil => ?_
   simp only [valueProblems, clauseProblems, clusterProblems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at hnil
-  obtain ⟨⟨⟨hp, hc, -⟩, -⟩, -⟩ := hnil
+  obtain ⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩ := hnil
   rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2⟩
   · exact hp s (by simp [h1]) (by simp [h2, h3])
   · exact hc s h1 (by simp [h2])
+
+/-- 題名: 知らない値の `onSchemaChange` を持つ Dataform のテーブルは、対応範囲外の理由を持つ
+
+変数:
+* `t` — `tables` の要素。例: 増分テーブル
+* `s` — 書かれた値。例: `RECREATE` -/
+theorem schema_policy_unsupported (t : Json) (s : String) (h : t.getStr? "onSchemaChange" = some s) (hs : s ∉ schemaPolicies) :
+    (tableNode t).unsupported ≠ [] := by
+  refine table_value_unsupported t fun hnil => hs ?_
+  unfold valueProblems at hnil
+  have h1 := (List.append_eq_nil_iff.1 hnil).2
+  unfold policyProblems at h1
+  have h2 := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h1) s (by simp [h])
+  simpa using h2
 
 /-- 意味: テーブルの中の、規則がキーを調べるオブジェクトの一覧（キーの表と値の組）。`target`、
 `canonicalTarget`、`dependencyTargets` の要素、`actionDescriptor`、その `columns` の要素。

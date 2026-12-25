@@ -22,25 +22,48 @@ inductive Standing where
   | within
   | outside
   | defective
+  | missingInformation
   | undetermined
   | needsDefinition
   deriving DecidableEq, Repr
 
-def Standing.all : List Standing := [.within, .needsDefinition, .outside, .undetermined, .defective]
+def Standing.all : List Standing := [.within, .needsDefinition, .missingInformation, .undetermined, .outside, .defective]
 
 /-- 題名: 位置づけの一覧には、どの位置づけも載っている -/
 theorem Standing.mem_all (s : Standing) : s ∈ Standing.all := by cases s <;> decide
 
 /-- 意味: 区分から位置づけを決める。対応していない機能が 1 つでも見つかっていれば、ほかに分からないことがあっても
-「範囲外」。欠陥と情報の不足は、「追加の定義が必要」より先に見る。それらが残るうちは、定義だけで範囲に入るとは言えないからである。 -/
-def standing (cs : List Class) : Standing :=
+「範囲外」。欠陥と情報の不足は、「追加の定義が必要」より先に見る。それらが残るうちは、定義だけで範囲に入るとは言えないからである。
+「判定できない」もののうち、渡せば済む情報が足りないもの（`lacks`）は、解析できなかっただけのものと分ける。契約が無いことの結果に
+すぎない「判定できない」は、「追加の定義が必要」を隠さない。`undecided` は、それ以外の「判定できない」妨げがあるか。 -/
+def standing (cs : List Class) (lacks undecided : Bool) : Standing :=
   if cs.contains .inRange then .within
   else if cs.contains .unsupported then .outside
   else if cs.contains .defectiveInput then .defective
-  else if cs.contains .undetermined then .undetermined
-  else .needsDefinition
+  else if lacks then .missingInformation
+  else if cs.contains .additionalDefinition && !undecided then .needsDefinition
+  else .undetermined
+
+/-- 意味: 対象に、渡せば済む情報の不足（スキーマ、宣言、コンパイル結果）による妨げがあるか。 -/
+def TargetReport.lacks (t : TargetReport) : Bool := t.obstacles.any (·.feature.lacks)
+
+/-- 意味: 「判定できない」に区分される妨げが、別に挙がっている妨げの結果にすぎないか。解析器が、知らない関数かモデルの名前を挙げて文を断った
+ことは、その関数かモデルの契約が無いことの結果である（関数かモデルは、別の妨げとして挙がる）。上流のノードの列が分からないことは、
+そのノードを解析できなかったことの結果である（そのノードは同じ依存閉包にあり、理由はそこに挙がる）。 -/
+def Obstacle.follows (o : Obstacle) : Bool :=
+  match o.feature with
+  | .matter .rejected => (notFound? o.detail).isSome || (o.detail.splitOn "Model not found: ").length > 1
+  | .matter .upstreamColumns => true
+  | _ => false
+
+/-- 意味: 対象に、ほかの妨げの結果ではない「判定できない」妨げがあるか。 -/
+def TargetReport.undecided (t : TargetReport) : Bool := t.obstacles.any fun o => o.cls == .undetermined && !o.follows
+
+/-- 意味: 診断の対象の位置づけ。 -/
+def TargetReport.standing (t : TargetReport) : Standing := Assess.standing t.classes t.lacks t.undecided
 
 def Standing.word : Standing → String
+  | .missingInformation => "missingInformation"
   | .within => "within"
   | .outside => "outside"
   | .defective => "defectiveInput"
@@ -49,14 +72,15 @@ def Standing.word : Standing → String
 
 def Standing.text : Standing → String
   | .within => "within the range: the SQL can be converted (nothing is proved by this)"
-  | .needsDefinition => "within the range only after an external contract is declared for a function or a model"
+  | .needsDefinition => "within the range only after an external contract is declared for a function or a model; no other obstacle was found, as far as the SQL could be examined without it"
   | .outside => "outside the range: a feature this version does not support was found (information can be missing besides)"
-  | .undetermined => "cannot be determined yet: information is missing, or the SQL could not be analysed; no unsupported feature was found so far"
+  | .missingInformation => "cannot be determined yet, because information is missing: the columns of an input table, the declaration of a table the SQL reads, or a compile result of dbt; no unsupported feature was found so far"
+  | .undetermined => "cannot be determined: the SQL could not be analysed or not be examined as a whole, and no missing information was found; no unsupported feature was found so far"
   | .defective => "not judged: the compiled project has a defect there"
 
 /-- 意味: 位置づけが `s` である対象の数。 -/
 def standingCount (ts : List TargetReport) (s : Standing) : Nat :=
-  (ts.filter fun t => standing t.classes == s).length
+  (ts.filter fun t => t.standing == s).length
 
 /-- 題名: 位置づけごとの件数を足すと、対象の数にちょうど等しい。二重に数えられる対象も、抜ける対象も無い
 
@@ -71,14 +95,14 @@ theorem standingCount_total (ts : List TargetReport) :
   | cons t ts ih =>
     simp only [Standing.all, standingCount, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
       List.filter_cons, List.length_cons] at ih ⊢
-    cases standing t.classes <;> simp <;> omega
+    cases t.standing <;> simp <;> omega
 
 /-- 題名: 冒頭で「範囲内」に数えられるのは、区分が「範囲内」の対象だけである
 
 変数:
 * `t` — 診断の対象 -/
-theorem standing_within (t : TargetReport) : standing t.classes = .within ↔ .inRange ∈ t.classes := by
-  unfold standing
+theorem standing_within (t : TargetReport) : t.standing = .within ↔ .inRange ∈ t.classes := by
+  unfold TargetReport.standing standing
   constructor
   · intro h
     split at h
@@ -88,9 +112,102 @@ theorem standing_within (t : TargetReport) : standing t.classes = .within ↔ .i
       · cases h
       · split at h
         · cases h
-        · split at h <;> cases h
+        · split at h
+          · cases h
+          · split at h <;> cases h
   · intro h
     simp [h]
+
+/-- 題名: 渡せば済む情報が足りない対象は、範囲外か成果物の欠陥に数えられるのでなければ、「情報が足りない」に数えられる
+
+**A missing schema, declaration or compile result is never counted as something that merely could not be analysed**, and never
+as within the range or as waiting for a contract.
+
+変数:
+* `t` — 診断の対象
+* `o` — その対象か、依存閉包のノードの妨げ。例: 外部の入力テーブルのスキーマが分からない -/
+theorem missing_information_counted (t : TargetReport) (o : Obstacle) (ho : o ∈ t.obstacles) (hl : o.feature.lacks = true) :
+    t.standing = .missingInformation ∨ t.standing = .outside ∨ t.standing = .defective := by
+  have h1 : t.classes.contains .inRange = false := by
+    cases hc : t.classes.contains Class.inRange with
+    | false => rfl
+    | true =>
+      have hn := ((inRange_iff _ _).1 (List.contains_iff_mem.1 hc)).2
+      rw [hn] at ho
+      cases ho
+  have h2 : t.lacks = true := List.any_eq_true.2 ⟨o, ho, hl⟩
+  unfold TargetReport.standing standing
+  rw [h1, h2]
+  cases t.classes.contains Class.unsupported <;> cases t.classes.contains Class.defectiveInput <;> simp
+
+/-- The class "additional definition needed" is there only because of an obstacle of that class. -/
+private theorem listed_obstacle (converted : Bool) (os : List Obstacle) (h : .additionalDefinition ∈ classesOf converted os) :
+    ∃ o ∈ os, o.cls = .additionalDefinition := by
+  unfold classesOf at h
+  cases os with
+  | nil => cases converted <;> simp at h
+  | cons a rest =>
+    obtain ⟨o, ho, he⟩ := List.any_eq_true.1 (List.mem_filter.1 h).2
+    exact ⟨o, ho, by simpa using he⟩
+
+/-- 題名: 「契約があれば範囲内」に数えられる対象には、契約で除ける妨げが必ずあり、残りの妨げは、契約が無いことか上流のノードの妨げの結果だけである
+
+**A table is counted as waiting for a contract only if nothing else was found in its closure**: no unsupported feature, no
+defect, no missing information, and nothing else that is not known. Another obstacle can appear after the contract is declared.
+
+変数:
+* `t` — 診断の対象
+* `h` — その対象が「契約があれば範囲内」に数えられること -/
+theorem needs_definition (t : TargetReport) (h : t.standing = .needsDefinition) :
+    (∃ o ∈ t.obstacles, o.cls = .additionalDefinition) ∧
+      ∀ o ∈ t.obstacles, o.cls = .additionalDefinition ∨ (o.cls = .undetermined ∧ o.follows = true) := by
+  unfold TargetReport.standing standing at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · rename_i _ hUnsupported hDefective _ hNeeds
+    rw [Bool.and_eq_true, Bool.not_eq_true'] at hNeeds
+    obtain ⟨hc, hu⟩ := hNeeds
+    refine ⟨?_, fun o ho => ?_⟩
+    · exact listed_obstacle t.converted t.obstacles (List.contains_iff_mem.1 hc)
+    · have hl : o.cls ∈ t.classes := obstacle_class_listed t.converted t.obstacles o ho
+      cases hk : o.cls with
+      | inRange => exact absurd hk (Feature.cls_ne_inRange o.feature)
+      | additionalDefinition => exact .inl rfl
+      | unsupported => rw [hk] at hl; exact absurd (List.contains_iff_mem.2 hl) hUnsupported
+      | defectiveInput => rw [hk] at hl; exact absurd (List.contains_iff_mem.2 hl) hDefective
+      | undetermined =>
+        refine .inr ⟨rfl, ?_⟩
+        cases hf : o.follows with
+        | true => rfl
+        | false =>
+          have : t.undecided = true := List.any_eq_true.2 ⟨o, ho, by simp [hk, hf]⟩
+          rw [hu] at this
+          cases this
+  · cases h
+
+/-- 意味: 範囲内の対象のうち、外部契約に頼るもの。 -/
+def withinUnderContract (ts : List TargetReport) : List TargetReport :=
+  ts.filter fun t => t.standing == .within && t.marks.contains .contract
+
+/-- 題名: 冒頭で「外部契約に頼る」に数えられるのは、「範囲内」で、外部契約に頼る印の付いた対象のすべてであり、それだけである
+
+**No table that needs a contract hides among those within the range.** That the mark stands wherever a contract is
+called is `contract_marked`.
+
+変数:
+* `ts` — 数える対象
+* `t` — その 1 つ -/
+theorem mem_withinUnderContract (ts : List TargetReport) (t : TargetReport) :
+    t ∈ withinUnderContract ts ↔ t ∈ ts ∧ .inRange ∈ t.classes ∧ .contract ∈ t.marks := by
+  unfold withinUnderContract
+  rw [List.mem_filter, Bool.and_eq_true, beq_iff_eq, standing_within, List.contains_iff_mem]
 
 /-! ## What to do next -/
 
@@ -152,7 +269,7 @@ def NextStep.text : NextStep → String
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
   | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported."
   | .declareSource _ => "The SQL of these nodes reads a table that is neither built nor declared by the project. The details of the node name it; ask the user whether the declaration is missing."
-  | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown)."
+  | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is never known from it."
   | .unsupported _ => "These nodes use a feature this version does not support; the details of each node say which. Report it. Do not rewrite the SQL only to get past it."
   | .formalize _ => "For these final tables requirements can be written now: flowtract init, then flowtract instruct --task formalize. Whether a requirement can be proved is not known yet."
 
@@ -191,10 +308,58 @@ theorem missing_schema_asked {sha : ByteArray → String} (b : Base sha) (r : Re
     simp only [List.mem_cons, reduceCtorEq, NextStep.metadata.injEq, false_or, List.not_mem_nil, or_false] at this
     exact this ▸ hs
 
+/-! ## Contracts that could be declared -/
+
+/-- 意味: 外部契約を宣言すれば除けるはずの妨げ 1 つと、契約の案を作るために分かっていること。ノード、妨げ、呼び出し、ノードにほかの妨げもあるか。 -/
+structure ContractNeed where
+  node : String
+  obstacle : Obstacle
+  calls : List Provisional.Call
+  others : Bool
+
+/-- 意味: 妨げ `o` がいう関数の、ノードの中の呼び出し。 -/
+def callsFor (n : NodeReport) (o : Obstacle) : List Provisional.Call :=
+  n.parts.flatMap fun p => p.calls.filter fun c => o.part == some p.part && (ofUnknown p.part c.path).detail == o.detail
+
+/-- 意味: 「追加の定義が必要」に区分された、ノードの妨げのすべて。 -/
+def contractsNeeded (r : Result) : List ContractNeed :=
+  r.nodes.flatMap fun n => (n.counted.filter (·.cls == .additionalDefinition)).map fun o =>
+    ⟨n.name, o, callsFor n o, n.counted.any (·.cls != .additionalDefinition)⟩
+
+/-- 題名: 外部契約が要るという妨げは、どのノードのものも、契約の候補の一覧に必ず載る
+
+**No obstacle that a contract could remove is missing from the list.**
+
+変数:
+* `r` — 渡された結果
+* `n` — ノードの診断
+* `o` — その妨げ。例: 契約の無い関数の呼び出し -/
+theorem contract_need_listed (r : Result) (n : NodeReport) (hn : n ∈ r.nodes) (o : Obstacle) (ho : o ∈ n.counted)
+    (hc : o.cls = .additionalDefinition) : ∃ x ∈ contractsNeeded r, x.node = n.name ∧ x.obstacle = o := by
+  refine ⟨⟨n.name, o, callsFor n o, n.counted.any (·.cls != .additionalDefinition)⟩, ?_, rfl, rfl⟩
+  exact List.mem_flatMap.2 ⟨n, hn, List.mem_map.2 ⟨o, List.mem_filter.2 ⟨ho, by simp [hc]⟩, rfl⟩⟩
+
+/-- 意味: 関数の名前が、契約を宣言できる形か（`Translate.names`）。 -/
+def declarableName (c : Provisional.Call) : Bool :=
+  (Translate.names c.name).isSome && !Translate.taken.contains c.name
+
+def callJson (c : Provisional.Call) : Json :=
+  .obj [("function", .str c.name), ("nameCanBeDeclared", .bool (declarableName c)),
+    ("written", match c.written with | some s => .str s | none => .null),
+    ("argumentTypes", Translate.strs c.arguments), ("argumentTypesRestOnAssumption", .bool (!c.settled)),
+    ("resultType", .null), ("analysedAsIfResultWere", .str c.assumed)]
+
+def needJson (x : ContractNeed) : Json :=
+  .obj ([("node", .str x.node), ("feature", .str x.obstacle.feature.name)] ++
+    (match x.obstacle.part with | some p => [("query", .str p.word)] | none => []) ++
+    [("basis", .str x.obstacle.basis.word), ("detail", .str x.obstacle.detail), ("nodeHasOtherObstacles", .bool x.others),
+      ("calls", .arr (x.calls.map callJson))])
+
 /-! ## As a document and as text -/
 
 def overviewJson (total : List TargetReport) : Json :=
   .obj (("total", Translate.nat total.length) ::
+    ("withinRestingOnContract", Translate.nat (withinUnderContract total).length) ::
     Standing.all.map fun s => (s.word, Translate.nat (standingCount total s)))
 
 def nextJson (x : NextStep) : Json :=

@@ -1,0 +1,275 @@
+import Flowtract.Words.Conversion
+import Flowtract.Translate.StepSound
+import Flowtract.Verify.EndToEnd
+import Flowtract.Verify.Refutation
+import Flowtract.Verify.Render
+
+/-!
+# Words for pipelines whose tables keep their content between the runs, and for what is checked about them
+
+What `Flowtract.Words.Goals`, `Flowtract.Words.Verify` and `Flowtract.Words.Conversion` leave without words: the cases of a
+run, the goals over all cases, the premises a run states itself, where the statements of a script come from, the trees the kernel
+compares, and the texts of a report. Each entry was written after reading its definition.
+-/
+
+open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
+namespace Flowtract.Words
+
+
+/-! ## Where the statements of a node come from (`Translate.Step`, `Translate.StepSound`) -/
+
+reading_phrase pcNameFault (ns : List String) : "出力の列の名前{ns}を断る理由（断らなければ値なし）"
+  note "断るのは、名前の無い列、解析器が付けた名前（$ で始まる）、英字か _ で始まり英数字と _ が続く形でない名前、BigQuery が予約している語で始まる名前、重複（大文字と小文字は区別しない）。" := Translate.nameFault? ns
+reading_phrase pcColumnFault (cs : List (String × SqlType)) : "名前と型の並び{cs}を、出力の列として断る理由（断らなければ値なし）"
+  note "名前の決まりに反する列と、BigQuery のテーブルに保存できない型の列を断る。" := Translate.columnFault? cs
+reading_noun pcScript : "変換するスクリプト"
+  note "1 つのノードが 1 回の実行で送るジョブの文字列と、それを読むのに要るもの。実行の種類、最初の文から見える範囲、前もって分かっていること、書いてよいほかのテーブル、対象の最後の内容の名前。" := Translate.Script
+reading_phrase pcScriptPath (w : Translate.Script) : "{w}の実行の種類" := w.path
+reading_phrase pcScriptTexts (w : Translate.Script) : "{w}のジョブの文字列" := w.texts
+reading_phrase pcScriptBefore (w : Translate.Script) : "{w}の最初の文から見える範囲" := w.before
+reading_phrase pcScriptStart (w : Translate.Script) : "{w}の前もって分かっていること" := w.start
+reading_phrase pcScriptHelpers (w : Translate.Script) : "{w}の書いてよいほかのテーブル" note "ツールが途中で使う作業用のテーブル。" := w.helpers
+reading_phrase pcScriptFinal (w : Translate.Script) : "{w}の対象の最後の内容の名前" := w.final
+reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が EXECUTE IMMEDIATE で実行されるときに読む、途中のテーブル（そうでなければ値なし）" := w.dynamic
+reading_phrase pcScriptOwn (w : Translate.Script) : "{w}の、作成の後のテーブル（作成そのもののスクリプトなら値なし）" := w.own
+reading_phrase pcScriptStaged (w : Translate.Script) : "{w}で、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べなければ値なし）" := w.staged
+reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : Tree.Names) (hs : List String) (f : String) (d : Option String)
+    (own : Option Tree.ScopeTable) (st : Option (String × Bool)) :
+    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f d own st
+reading_phrase pcScriptLeaks (w : Translate.Script) (c : Tree.Command) : "{w}の文{c}が、EXECUTE IMMEDIATE の中から見えない変数を読むかどうか" := w.leaks c
+reading_phrase pcScriptKeepsColumns (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}が作る途中のテーブルの列が、作成の後のテーブルの列と同じかどうか"
+  note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことを確かめる。" := w.keepsColumns cs
+reading_phrase pcScriptKeepsLimits (w : Translate.Script) (s : Tree.Scope) : "{w}の最後の文の後に見える範囲{s}で、対象の列の制限が、作成の後と同じかどうか"
+  note "NOT NULL と長さ。作成の後のテーブルを渡されていなければ、真。対象が無ければ、偽。" := w.keepsLimits s
+reading_phrase pcScriptEnds (w : Translate.Script) (desk : String → Translate.Desk) (ns : List Tree.Node) (s : Tree.Scope) :
+    "文の並び{ns}は、{w}を文に切り、文ごとの解析の答えを読んで直したもので、最後の文の後に見える範囲は{s}である（実行の種類ごとの読み取りの材料：{desk}）"
+  note "EXECUTE IMMEDIATE の文が見えない変数を読まないことと、作成の後と比べて列の制限が、ツールが列を比べるなら列も、変わらないことを含む。" := w.Ends desk ns s
+reading_phrase pcScriptGives (w : Translate.Script) (desk : String → Translate.Desk) (ns : List Tree.Node) :
+    "文の並び{ns}は、{w}を文に切り、文ごとの解析の答えを読んで直したものである（実行の種類ごとの読み取りの材料：{desk}）"
+  note "EXECUTE IMMEDIATE の文が見えない変数を読まないことと、作成の後と比べて列の制限が、ツールが列を比べるなら列も、変わらないことを含む。" := w.Gives desk ns
+reading_phrase pcJobsOf (n : Adapter.RawNode) (cs : List String) (p : Adapter.RunPath) :
+    "実行の種類が{p}のときに{n}が送る、ジョブの文字列の一覧（既存のテーブルの列：{cs}、書けなければ止まる理由）" := Translate.jobsOf n cs p
+reading_phrase pcTableScript (n : Adapter.RawNode) (s : Tree.Names) (ts : List String) :
+    "{n}のテーブルを、実行の前の状態によらずに作り直すスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.tableScript n s ts
+reading_phrase pcCreateScript (n : Adapter.RawNode) (s : Tree.Names) (ts : List String) :
+    "増分更新のノード{n}のテーブルがまだ無いときに、それを作るスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.createScript n s ts
+reading_phrase pcUpdateScript (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (ts : List String) :
+    "増分更新のノード{n}のテーブルが既にあるときに、それを更新するスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、ジョブの文字列：{ts}）" := Translate.updateScript n s own ts
+reading_phrase pcRefreshScript (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (created ts : List String) :
+    "増分更新のノード{n}の、全件更新のスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、全件更新のジョブの文字列：{ts}）"
+  note "テーブルが実行の前にあるかどうかは、分かっていないものとして扱う。2 つの文字列が同じなら、作成のときの解析の答えをそのまま使う。" := Translate.refreshScript n s own created ts
+reading_phrase pcStartNames (moved deps : List String) :
+    "依存先{deps}について、スクリプトの前に分かっている名前（増分更新で内容の変わったノード：{moved}）"
+  note "増分更新で内容の変わった依存先は、その実行の後の内容を読む。" := Translate.startNames moved deps
+reading_phrase pcReading (moved : List String) (q : Rel) (s : Tree.Stmt) :
+    "解析木{s}の中で、増分更新で内容の変わったノード{moved}を読む名前を、実行の後の内容の名前に替えたもの（その実行計画：{q}）"
+  note "実行計画がそのどのノードも読まなければ、もとの解析木のまま。" := Translate.reading moved q s
+reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : String) :
+    "実行の種類ごとの、ノード{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
+  := Translate.deskOf ds rs cs e ts n
+reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
+    "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、論理ビューを読んだ時点のテーブルとして扱うか：{snap}）"
+  note "1 つの問い合わせのノードでは、コンパイル済み SQL への答え。ほかのノードでは、実行の種類ごとに送るジョブの、文ごとの答え。全件更新の処理は、宣言が許すときに限りある。" := Translate.Origin snap desk ts moved n sql s
+reading_phrase pcCaseDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) (p : String → Core.Branch) :
+    "ノードごとの場合が{p}のときに、{d}の SQL の文から見える、解析木の宣言（プロジェクトの契約：{cs}）"
+  note "外部の入力テーブルと、実行の前からあるノードのテーブルを読める。契約は、閉包が使うものだけ。" := d.caseDecls cs p
+
+/-! ## One node of a step (`Translate.Step`) -/
+
+reading_phrase pcDoneAtReading (d : Translate.Done) : "{d}の処理が論理ビューなら、それを、読んだ時点の結果を写し取るテーブルに替えたもの（論理ビューでなければ、そのまま）" := d.atReading
+reading_noun pcLooked : "ノードを 1 つ見た結果"
+  note "まだ要る解析器への要求か、読み終えたノードとその出力の列とやり取りの記録。" := Translate.Looked
+reading_phrase pcLookedWait (rs : List Translate.Request) : "ノードを読み終えるには、要求{rs}への答えがまだ要るという、ノードを見た結果" := Translate.Looked.wait rs
+reading_phrase pcLookedDone (d : Translate.Done) (cols : List (String × SqlType)) (ex : List Translate.Exchange) :
+    "ノードを読み終えて{d}を得たという、ノードを見た結果（出力の列：{cols}、解析器とのやり取りの記録：{ex}）" := Translate.Looked.done d cols ex
+reading_phrase pcExchange (sha : ByteArray → String) (r : Translate.Request) (b : ByteArray) :
+    "{r}と、その答え{b}の、解析器とのやり取りの記録（内容の識別値は{sha}で計算する）" := Translate.exchange sha r b
+reading_phrase pcQueryStep (sha : ByteArray → String) (ds : Proto.Descriptors) (rs : List Translate.Response) (f : Translate.Fixed) (D : Tree.Decls) (moved : List String)
+    (ts : List Schema.Table) (x : Translate.Mentioned) :
+    "1 つの問い合わせだけのノード{x}を見た結果か、止まる理由（識別値の計算：{sha}、メッセージの型の表：{ds}、解析器の答え：{rs}、解析の前に決まること：{f}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、依存先のテーブル：{ts}）"
+  := Translate.queryStep sha ds rs f D moved ts x
+reading_phrase pcConvertedAll (n : String) (D : Tree.Decls) (ns : List Tree.Node) :
+    "ノード{n}の文の並び{ns}を、宣言{D}のもとで順に変換した、文ごとの出力の列と実行計画の一覧（断る文があれば止まる理由）"
+  note "後の文からは、前の文が作ったテーブルも見える。" := Translate.convertedAll n D ns
+reading_phrase pcScripted (sha : ByteArray → String) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) (s : Tree.Stage)
+    (parts : List (Tree.Decls × List Tree.Node)) (notes : List String) (ex : List Translate.Exchange) :
+    "スクリプトを読み終えたノード{x}の文を変換して得る、ノードを見た結果か、止まる理由（処理：{s}、実行の種類ごとの宣言と文の並び：{parts}、外部で確認すること：{notes}、やり取りの記録：{ex}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、識別値の計算：{sha}）"
+  note "出力の列は、作成の文のうち、ノードのテーブルを作るもので決まる。" := Translate.scripted sha moved ts x s parts notes ex
+reading_phrase pcWaiting {α : Type} (l : List (List Translate.Request ⊕ α)) : "スクリプトの読み取りの結果{l}のうち、まだ要る要求をすべて並べたもの" := Translate.waiting l
+reading_phrase pcRefreshScripts (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (created cs : List String) (inc : Adapter.RawIncremental) :
+    "{n}の増分更新の宣言{inc}が全件更新を許すときの、全件更新のスクリプト（許さなければ空の一覧、ジョブを書けなければ止まる理由、前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、テーブルの列：{cs}）"
+  := Translate.refreshScripts n s own created cs inc
+reading_phrase pcUpdateStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (x : Translate.Mentioned) (s : Tree.Names)
+    (created : List String) (inc : Adapter.RawIncremental) :
+    "増分更新のノード{x}を見た結果か、止まる理由（増分更新の宣言：{inc}、作成のときのジョブの文字列：{created}、前もって分かっていること：{s}、読み取りの材料：{desk}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、識別値の計算：{sha}）"
+  note "作成のスクリプトを先に読み、できたテーブルの列を使って、更新と、許されていれば全件更新のスクリプトを読む。" := Translate.updateStep sha desk D moved x s created inc
+reading_phrase pcNamesFree (names : List String) (n : Adapter.RawNode) :
+    "ツールの途中のテーブルに Flowtract が付けた名前を、{n}の SQL も、プロジェクトのテーブル{names}も使っていないことの確認（使っていれば止まる理由）" := Translate.namesFree names n
+reading_phrase pcRequiredInside (t : Schema.ColType) : "型{t}の中の STRUCT に、NOT NULL の項目があるかどうか" := Translate.requiredInside t
+reading_phrase pcRequiredField (fs : List Schema.Field) : "項目{fs}かその型の中に、NOT NULL の項目があるかどうか" := Translate.requiredField fs
+reading_phrase pcCopiedLimit (ts : List Schema.Table) (s : Tree.Scope) :
+    "{s}の、LIKE、COPY、CLONE の元になった外のテーブルのうち、宣言{ts}に NOT NULL の列か項目か、長さや桁の指定のある列を持つ最初のものと、その列（無ければ値なし）" := Translate.copiedLimit ts s
+reading_phrase pcCheckScopes (n : Adapter.RawNode) (ts : List Schema.Table) (own : Option Tree.ScopeTable) (ss : List Tree.Scope) :
+    "{n}のスクリプトの後に見えるもの{ss}で、写しの元のテーブルに制限が無く、既定の値が作成の後と同じであることの確認（依存先のテーブル：{ts}、作成の後のテーブル：{own}、違えば止まる理由）"
+  := Translate.checkScopes n ts own ss
+reading_phrase pcScriptStep (sha : ByteArray → String) (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (names : List String)
+    (D : Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) :
+    "複数の文を送るか、テーブルを更新するノード{x}を見た結果か、止まる理由（識別値の計算：{sha}、メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、プロジェクトのテーブルの名前：{names}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、依存先のテーブル：{ts}）"
+  := Translate.scriptStep sha ds rs cs names D moved ts x
+
+/-! ## What a node reads (`Flowtract.Verification`) -/
+
+reading_phrase pcDependencyName (g : Dependency.Graph) (d : String) : "{g}にある依存先{d}を、形式モデルの問い合わせが読むときの名前"
+  note "増分更新のノードなら、実行の後のテーブルの名前。ほかの依存先なら、もとの名前のまま。" := dependencyName g d
+reading_phrase pcReadsDeclared (g : Dependency.Graph) (r : Digest → Option Core.Stage) (n : String) :
+    "ノード{n}の読むテーブルと、実行の前の状態の扱いが、{g}の記録に合うかの判定値（識別値からノードの処理を引く対応：{r}）"
+  note "読むのは宣言された依存先だけで、増分更新の依存先については実行の後の内容を読む。自分のテーブルの、実行の前の内容を読んでよいのは、依存グラフがその参照を記録している更新の処理だけ。実行の前の状態に応じて処理が変わるのは、記録の種別が増分更新のノードだけであることも確かめる。記録に無いノードは偽、記録にあって処理が見つからないノードは真になる。" := readsDeclared g r n
+
+/-! ## Declared rows (`Flowtract.Verify`) -/
+
+reading_phrase pcSchemaHolds (t : Schema.Table) (db : Database) : "{db}には宣言{t}のテーブルがあり、そのどの行も、宣言どおりのテーブルが持ちうる行である"
+  note "値は列の型に合い、REQUIRED の列は NULL でない。実際の環境のテーブルがそうであることは、外部で確認する。" := Verify.schemaHolds t db
+reading_phrase pcModelAbsent (m : Verify.Model) : "{m}で、実行の前にはまだ無いテーブルの名前の一覧" note "増分更新のテーブルを初めて作る場合に現れる。" := m.absent
+
+/-! ## Pipelines and their cases (`Flowtract.Verify.Cases`) -/
+
+reading_noun pcCase : "場合の割り当て"
+  note "ノードの名前ごとに、実行の前にそのテーブルがあるかどうかと、全件更新が求められているかどうかを定めたもの。" := Verify.Case
+reading_noun pcProgram : "パイプラインの形式モデル"
+  note "対象、外部の入力テーブルの宣言、実行の前の状態を持つテーブルの期待するスキーマ、契約、依存の順に並べたノード。増分更新のノードは、テーブルがまだ無いとき、あるとき、全件更新のときの処理をすべて持つ。" := Verify.Program
+reading_phrase pcProgramTarget (P : Verify.Program) : "{P}の対象のノードの名前" := P.target
+reading_phrase pcProgramInputs (P : Verify.Program) : "{P}の外部入力テーブルの宣言の一覧" := P.inputs
+reading_phrase pcProgramStates (P : Verify.Program) : "{P}の、実行の前の状態を持つテーブルに期待するスキーマの一覧"
+  note "列は、そのノードの出力から決まる。実際のテーブルがこのとおりであることは、外部で確認する。" := P.states
+reading_phrase pcProgramContracts (P : Verify.Program) : "{P}が呼ぶ相手の契約の一覧" := P.contracts
+reading_phrase pcProgramNodes (P : Verify.Program) : "{P}のノードの処理の一覧" note "依存の順に並べた、ノードの名前と処理の組。" := P.nodes
+reading_phrase pcProgramMk (t : String) (i s : List Schema.Table) (c : List Translate.ContractDecl) (n : Core.Stages) :
+    "対象：{t}、外部入力テーブルの宣言：{i}、実行の前の状態に期待するスキーマ：{s}、契約：{c}、ノード：{n}からなるパイプラインの形式モデル" := Verify.Program.mk t i s c n
+reading_phrase pcProgramAt (P : Verify.Program) (p : Verify.Case) : "{P}の、場合{p}だけについての形式モデル"
+  note "実行の前にあるテーブルは入力テーブルに加わり、まだ無いテーブルは「無い」と記録される。" := P.at p
+reading_phrase pcMatches (P : Verify.Program) (p : Verify.Case) (db : Database) :
+    "{P}の、実行の前の状態を持つどのテーブルも、{db}にあるかどうかが、場合{p}のとおりである" := P.Matches p db
+reading_phrase pcFull (P : Verify.Program) (p : Verify.Case) : "{P}の、実行の前の状態を持つテーブルは、場合{p}ではどれも実行の前にある" := P.Full p
+reading_phrase pcProgramPostGoal (P : Verify.Program) (all : List Core.Contract) (rd : ReqDef) (as : List AssumptionDef) :
+    "契約{all}と前提{as}のもとで、どの場合の、証明の対象になるどの実行でも、{P}の実行が成功したときの出力は、{rd}の条件を満たす"
+  note "場合とは、増分更新のテーブルが実行の前にあるかどうかと、全件更新かどうかの組み合わせ。初回の作成、更新、全件更新のすべてを含む。" := P.postGoal all rd as
+reading_phrase pcProgramSuccessGoal (P : Verify.Program) (all : List Core.Contract) (rd : ReqDef) (as : List AssumptionDef) :
+    "契約{all}と前提{as}のもとで、どの場合の、証明の対象になるどの実行でも、{P}の実行にはエラーが起こりえない（{rd}の条件は問わない）" := P.successGoal all rd as
+reading_phrase pcProgramRunGoal (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) :
+    "契約{all}と前提{as}のもとで、どの場合の、証明の対象になるどの実行でも、{P}の実行にはエラーが起こりえない"
+  note "場合とは、増分更新のテーブルが実行の前にあるかどうかと、全件更新かどうかの組み合わせ。初回の作成、更新、全件更新のすべてを含む。" := P.runGoal all as
+reading_phrase pcProgramSatGoal (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) :
+    "実行の前の状態を持つテーブルがどれも実行の前にある場合に、契約{all}と前提{as}をすべて満たす{P}の実行が、少なくとも 1 つある" := P.satGoal all as
+reading_phrase pcProgramSatShown (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) (k : Verify.WitnessRows) :
+    "実行の前の状態を持つテーブルがどれも実行の前にある場合に、契約{all}と前提{as}は{P}で同時に満たせて、入力テーブルの行については{k}"
+  note "実行の前からあるテーブルも、入力テーブルとして数える。すべての入力テーブルが空のときにしか両立しない、と述べる場合だけは、行が無いことを、どの場合のどの実行についても述べる。" := P.satShown all as k
+reading_phrase pcProgramDecls (P : Verify.Program) (all : List Core.Contract) : "{P}の外部の入力テーブルの列の型と、{all}のうち使う契約とからなる宣言（実行の前の状態は含まない）" := P.decls all
+reading_phrase pcProgramWellTyped (P : Verify.Program) (all : List Core.Contract) :
+    "契約{all}のもとで、{P}のどの場合の問い合わせにも型が付き、期待するスキーマの一覧は、実行の前の状態を持つノードとその列に過不足なく対応する" := P.WellTyped all
+reading_phrase pcStageOf (x : Core.Node) : "閉包のノード{x}を、場合によって変わらないノードの処理として見たもの" := Verify.stageOf x
+reading_phrase pcModelProgram (m : Verify.Model) : "{m}を、場合によって変わらないパイプラインとして見たもの" note "実行の前の状態を持つテーブルは無い。" := m.program
+reading_phrase pcLeaves (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) (db : Database) (t : Table) :
+    "契約{all}と前提{as}を満たす、{db}に対する{P}の成功した 1 回の実行が、対象に行{t}を残しうる" := P.Leaves all as db t
+reading_phrase pcReached (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) (n : String) (start : Table → Prop) (t : Table) :
+    "契約{all}と前提{as}を満たす{P}の成功した実行を 0 回以上繰り返した後に、テーブル{n}の内容は{t}でありうる（最初の実行の前の内容についての条件：{start}）"
+  note "最初の実行の前には、テーブルがまだ無いか、条件を満たす内容がある。ほかの入力は、実行のたびに変わってよく、どの実行が全件更新でもよい。" := P.Reached all as n start t
+reading_phrase pcStateSatisfies (n : String) (inv : Table → Prop) : "テーブル{n}が実行の前にあれば、その内容は条件{inv}を満たすという前提"
+  note "テーブルがまだ無ければ、何も求めない。" := Verify.stateSatisfies n inv
+
+/-! ## The premises a run states itself (`Flowtract.Verify.Bridge`) -/
+
+reading_phrase pcSchemaPremise (t : Schema.Table) : "外部の入力テーブルがあり、どの行も宣言{t}に合うという前提" := Verify.schemaPremise t
+reading_phrase pcStatePremise (t : Schema.Table) : "実行の前にテーブルがあれば、どの行も期待するスキーマ{t}に合うという前提"
+  note "行の形だけを述べる。どの行があるか、重複があるか、値がどの範囲にあるかは述べない。" := Verify.statePremise t
+reading_phrase pcContractPremise (all : List Core.Contract) (c : Translate.ContractDecl) : "外部の処理が、契約の定数{all}の中の{c}に従うという前提" := Verify.contractPremise all c
+reading_phrase pcEnvironmentPremise (P : Verify.Program) : "{P}が測る件数や長さなどがどれも INT64 に収まる実行があるという前提"
+  note "証明の対象になるのは、そのような実行だけ。外部で確認するのは、どの実行でも収まること。桁あふれや 0 除算が起こらないことは、ここに含まれない。" := P.environmentPremise
+reading_phrase pcStateRef (ref : Schema.Table → String × Digest) (t : Schema.Table) :
+    "実行の前の状態がスキーマ{t}に合うという前提を指す参照（スキーマの参照は{ref}で求める）" note "名前は、スキーマの参照の名前の前に state: を付けたもの。" := Verify.stateRef ref t
+reading_phrase pcSizes (P : Verify.Program) : "{P}が、どれかの場合に測りうる大きさの種類の一覧" note "件数、行番号、長さのうちのどれか。" := P.sizes
+reading_phrase pcEnvironmentRef (P : Verify.Program) : "{P}についての、実行環境の容量の前提を指す参照" := P.environmentRef
+reading_phrase pcPremiseRefs (P : Verify.Program) (ref : Schema.Table → String × Digest) :
+    "{P}について Flowtract が置く前提を指す参照の一覧（スキーマの参照は{ref}で求める）"
+  note "入力テーブルのスキーマ、実行の前の状態のスキーマ、契約、実行環境の容量の順。容量の前提は、大きさを測る処理があるときだけ入る。作成者の前提は含まない。" := P.premiseRefs ref
+reading_phrase pcPremises (P : Verify.Program) (ref : Schema.Table → String × Digest) (all : List Core.Contract) :
+    "{P}について Flowtract が置く前提と、それを指す参照の組の一覧（スキーマの参照は{ref}で求め、契約の定数は{all}）"
+  note "容量の前提は、大きさを測る処理があるときだけ入る。作成者の前提は含まない。" := P.premises ref all
+reading_phrase pcAllRefs (P : Verify.Program) (ref : Schema.Table → String × Digest) (u : AssumptionSet) :
+    "{P}について Flowtract が置く前提を指す参照に、作成者の前提の参照{u}を続けた一覧（スキーマの参照は{ref}で求める）" := P.allRefs ref u
+reading_phrase pcOutcomes (P : Verify.Program) (E : RunWorld) : "{E}での、{P}の実行の意味"
+  note "入力ごとに、テーブルの有無がそのとおりであるどの実行の結果も許す。成功しうるなら結果の行、起こりうるエラーがあるなら失敗。測る大きさが INT64 に収まる実行だけを数える。" := P.outcomes E
+reading_phrase pcProgramElab (P : Verify.Program) (c : List (String × Digest)) (ref : Schema.Table → String × Digest) (L : Verify.Project) :
+    "{P}の 1 回の検証で、識別値が何を指すかの対応（依存閉包の識別：{c}、スキーマの参照は{ref}で求め、プロジェクトの定義は{L}）" := P.elab c ref L
+reading_phrase pcProgramAdmissible (P : Verify.Program) (as : List AssumptionDef) (db : Database) :
+    "{db}は、{P}の入力テーブルの宣言と、実行の前にあるテーブルの期待するスキーマに合い、前提{as}をすべて満たす" := P.Admissible as db
+reading_phrase pcCaseOf (db : Database) : "テーブルの有無を{db}のとおりとし、どのノードにも全件更新を求めない場合" := Verify.caseOf db
+
+/-! ## The SQL of a run (`Flowtract.Verify.EndToEnd`) -/
+
+reading_phrase pcSqlRun {U : Type} (sha : ByteArray → String) (si : Translate.StepInput) (T : Translate.Delivered) (p : Verify.Case) (E : RunWorld)
+    (F : Translate.FullTables U) (r : Except Core.Err Table) :
+    "場合{p}と{E}のもとで、{F}に対して{T}の SQL を実行した後の対象について、{r}が許される（契約は{si}から{sha}を使って読む）"
+  note "各ノードの SQL の解析木の意味だけで述べ、形式モデルを使わない。結果は、対象の行かエラー。" := Verify.SqlRun sha si T p E F r
+reading_phrase pcSetting {U : Type} (T : Translate.Delivered) (all : List Core.Contract) (p : Verify.Case) (E : RunWorld) (F : Translate.FullTables U) :
+    "場合{p}、{E}、{F}による{T}の実行は、契約{all}のもとで、Flowtract が置く前提をすべて満たす"
+  note "テーブルの有無が場合のとおりで、行が宣言に合い、外部の処理が契約に従い、件数などがどの実行でも INT64 に収まること。作成者の前提は含まない。" := Verify.Setting T all p E F
+reading_phrase pcSqlColumns (T : Translate.Delivered) (n : String) (cs : List OutputColumn) :
+    "{T}の SQL のうち、ノード{n}のテーブルを作る文の出力の列は、どの場合でも、名前、型、順序とも{cs}のとおりである" := Verify.SqlColumns T n cs
+
+/-! ## Counterexamples to a pipeline (`Flowtract.Verify.Refutation`) -/
+
+reading_phrase pcCxCase (cx : Verify.Counterexample) : "{cx}の実行が当たる場合"
+  note "データに行の一覧があるテーブルは実行の前にあり（0 行のテーブルを含む）、挙げたノードは全件更新する。" := cx.case
+reading_phrase pcCxRefreshOk (P : Verify.Program) (cx : Verify.Counterexample) : "{cx}が全件更新を求めるノードは、{P}ではどれも全件更新が許されている" := cx.RefreshOk P
+reading_phrase pcCxModel (P : Verify.Program) (cx : Verify.Counterexample) : "{P}の、{cx}が示す場合だけについての形式モデル" := cx.model P
+reading_phrase pcProgramPostRefutes (P : Verify.Program) (all : List Core.Contract) (rd : ReqDef) (as : List AssumptionDef) (cx : Verify.Counterexample) :
+    "{cx}は、契約{all}と前提{as}のもとで、自分が示す場合の{P}の実行に、成功したのに出力が{rd}の条件を満たさないものがあることを示す"
+  note "全件更新を求めるノードがどれも、全件更新を許されていることも含む。" := P.postRefutes all rd as cx
+reading_phrase pcProgramRunRefutes (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) (cx : Verify.Counterexample) :
+    "{cx}は、契約{all}と前提{as}のもとで、自分が示す場合の{P}の実行でエラーが起こりうることを示す"
+  note "全件更新を求めるノードがどれも、全件更新を許されていることも含む。" := P.runRefutes all as cx
+reading_phrase pcBuiltinTree (x : BuiltinValue) : "{x}の木" note "関数、引数の値、結果の値かエラーを順に並べたもの。" := Verify.builtinTree x
+
+/-! ## The trees the kernel compares (`Flowtract.Verify.Certificate`) -/
+
+reading_phrase pcProgramTree (P : Verify.Program) : "{P}のすべての項目を書いた木"
+  note "対象、宣言、契約、ノードを、数・文字列・並びだけで書いたもの。木が同じ 2 つのモデルは同じモデルである。" := P.toTree
+reading_phrase pcModsTree (m : AggMods) : "集計の指定{m}を書いた木" := Verify.modsTree m
+reading_phrase pcCodeTree (c : List Nat × List SqlType) : "関数を区別する番号と型の組{c}を書いた木" := Verify.codeTree c
+reading_phrase pcBndTree (b : Bnd) : "窓の範囲の端{b}を書いた木" := Verify.bndTree b
+reading_phrase pcFrameTree (f : Core.Frame) : "窓の範囲{f}を書いた木" := Verify.frameTree f
+reading_phrase pcSegmentTree (s : Core.Segment) : "1 つのノードの文の並び{s}を書いた木" note "文ごとに、名前、問い合わせ、列の型を並べる。" := Verify.segmentTree s
+reading_phrase pcMadeTree (m : Core.Made) : "スクリプトの文が作るテーブル{m}を書いた木" := Verify.madeTree m
+reading_phrase pcOutputTree (o : Core.Output) : "スクリプトの後に読めるテーブル{o}を書いた木" := Verify.outputTree o
+reading_phrase pcStageTree (x : Core.Stage) : "ノードの処理{x}を書いた木" := Verify.stageTree x
+reading_phrase pcNamedStageTree (x : String × Core.Stage) : "ノードの名前と処理の組{x}を書いた木" := Verify.namedStageTree x
+reading_phrase pcStagePlain (x : Core.Stage) : "ノードの処理{x}を、閉包のノードとして書いたもの（1 つの問い合わせだけの処理でなければ値なし）" := x.plain?
+reading_phrase pcPlainNodes (es : Core.Stages) : "{es}を、場合の区別の要らない 1 つの閉包として書いたもの（1 つの問い合わせだけでないノードがあれば値なし）" := Verify.plainNodes es
+reading_phrase pcProgramPlain (P : Verify.Program) : "{P}を、場合の区別の要らない 1 つの形式モデルとして書いたもの（書けなければ値なし）"
+  note "書けるのは、1 つの問い合わせで作り直すテーブルと論理ビューだけからなるとき。" := P.plain?
+
+/-! ## Values as a report writes them (`Flowtract.Verify.DataText`) -/
+
+reading_phrase pcTimeText (u : Int) : "0 時から{u}マイクロ秒の時刻を、報告に時:分:秒（小数 6 桁）で書いた文字列" := Verify.timeText u
+reading_phrase pcDatetimeText (u : Int) : "1970-01-01 の 0 時から{u}マイクロ秒の日時を、報告に年月日と時分秒で書いた文字列" note "タイムゾーンは書かない。" := Verify.datetimeText u
+reading_phrase pcFixedText (k : Nat) (n : Int) : "10 の{k}乗倍した整数{n}で表した数を、報告に 10 進の小数で書いた文字列" note "小数部の終わりの 0 は書かない。" := Verify.fixedText k n
+reading_phrase pcBytesText (bs : List UInt8) : "バイトの並び{bs}を、報告に 16 進の数字で書いた文字列" := Verify.bytesText bs
+reading_phrase pcIntervalText (m d u : Int) : "{m}か月、{d}日、{u}マイクロ秒の INTERVAL を、報告に単位を付けて書いた文字列" := Verify.intervalText m d u
+reading_phrase pcRangeText (a b : Option Int) : "始まりが{a}、終わりが{b}の RANGE を、報告に書いた文字列"
+  note "端は、日数かマイクロ秒の数のまま書く。端が無ければ UNBOUNDED と書く。終わりは範囲に含まれないので、[始まり, 終わり) の形で書く。" := Verify.rangeText a b
+
+/-! ## Parts of the report and of the generated module (`Flowtract.Verify.Render`) -/
+
+reading_phrase pcAssumedValuesText : "反例が仮定した関数の値について、確認したことと確認していないことを述べる文"
+  note "確認したのは、分かっている事実に合うことと、挙げていない値に結果が左右されないことだけ。実際の関数がその値を返すとは限らない。" := Verify.assumedValuesText
+reading_phrase pcStatementColumns (i : Verify.Input) (p : Verify.Case) (n : String) :
+    "{i}で、場合{p}に実行する文のうちテーブル{n}を作るものの、出力の列の名前の一覧と型の名前の一覧（その文が無ければ、どちらも空）" := Verify.statementColumns i p n
+reading_phrase pcBuiltinValueLine (x : BuiltinValue) : "{x}を、関数、引数、結果の順に 1 行で書いた文字列" := Verify.builtinValueLine x
+reading_phrase pcBuiltinValueJson (x : BuiltinValue) : "{x}を書いた JSON" := Verify.builtinValueJson x
+reading_phrase pcCaseScope : "反例の実行がどの場合のものかの読み方を述べる文"
+  note "行の一覧があるテーブルは実行の前にあり、挙げた行は実行の前の内容であること、全件更新はプロジェクトが許すときに限ること。" := Verify.caseScope
+reading_phrase pcExistingSchemaText (e : Pipeline.ExpectedTable) : "実行の前にテーブルがあれば、{e}のとおりの列だけをその順に持つ、と報告に書く文"
+  note "SQL から導いた期待であり、実際のテーブルは見ていない。" := Verify.existingSchemaText e
+reading_phrase pcProgramLean (P : Verify.Program) : "{P}を書いた Lean のソース" := Verify.programLean P
+
+end Flowtract.Words

@@ -1,0 +1,265 @@
+import Flowtract.Words.Trees
+import Flowtract.Words.Conversion
+import Flowtract.GoogleSql.Tree.Script.Read
+
+/-!
+# Words for reading the statements of a script
+
+What a statement of a script sees, the analyzer's answer for one statement as it was read, and the way from there to the
+statements of the model (`GoogleSql.Tree.Script.Read`). Each entry was written after reading its definition. The rules of the
+single messages and of their fields, and the functions that build one message, have no words: no proposition of a requirement
+leads a reader to them.
+-/
+
+open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
+namespace Flowtract.Words
+
+
+/-! ## Flowtract/GoogleSql/Tree/Script/Read.lean -/
+
+/-! ### What is visible -/
+
+reading_noun srdScopeTable : "書き込み可能なテーブルの記録" note "スクリプトの文が書いてよいテーブルの、名前、列、列ごとの制限と既定の値、スクリプトの中で作られたかどうか。" := Tree.ScopeTable
+reading_phrase srdScopeTableName (t : Tree.ScopeTable) : "{t}にあるテーブルの名前" := t.name
+reading_phrase srdScopeTableCols (t : Tree.ScopeTable) : "{t}の列名と型の並び" := t.cols
+reading_phrase srdScopeTableLimits (t : Tree.ScopeTable) : "{t}の列ごとの制限" note "NULL を受け付けるか、文字列やバイト列の長さの上限。" := t.limits
+reading_phrase srdScopeTableMade (t : Tree.ScopeTable) : "{t}のテーブルがスクリプトの中で作られたかどうか" := t.made
+reading_phrase srdScopeTableDefaults (t : Tree.ScopeTable) : "{t}の列ごとの既定の値" note "並びに無い列の既定の値は、分からない。" := t.defaults
+reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) :
+    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds
+reading_noun srdDefault : "列の既定の値" note "文が値を与えない列に入る値について、分かっていること。" := Tree.Default
+reading_phrase srdDefaultNone : "既定の値が無いこと" note "NULL が入る。" := Tree.Default.none
+reading_phrase srdDefaultExpr (k : Tree.Kept) (e : Tree.Expr) : "既定の値の式{e}（書かれた式の写し：{k}）" := Tree.Default.expr k e
+reading_phrase srdDefaultUnknown (w : String) : "分からない既定の値（理由：{w}）" := Tree.Default.unknown w
+reading_phrase srdDefaultKeptBy (a b : Tree.Default) : "{a}について分かっていることが、{b}でも同じかどうか" note "前のものが分からないなら、いつも真。式は、書かれたとおりに比べる。" := a.keptBy b
+reading_phrase srdInitial (t : Tree.ScopeTable) (i : Nat) : "{t}の、位置 {i}（先頭が位置 0）の列の既定の値" := t.initial i
+reading_phrase srdDifference (a b : Tree.ScopeTable) : "{a}で分かっている既定の値が{b}で違う、最初の列の名前（無ければ値なし）" note "2 つのテーブルの列が違うときは、比べずに値なし。" := a.difference b
+reading_phrase srdScopeTableLimited (t : Tree.ScopeTable) : "{t}の、制限のある列の名前とその制限の並び" note "制限の無い列は含まない。" := t.limited
+reading_phrase srdLimitTexts (t : Tree.ScopeTable) : "{t}の、制限のある列を、制限とともに書いた文字列の一覧" := t.limitTexts
+reading_phrase srdMakes (c : Tree.Command) : "文{c}が作るテーブルの名前と、列名と型の並びの組（テーブルを作らない文なら値なし）" := c.makes?
+reading_phrase srdColumnsWithin (types : Bool) (a b : List (String × Tree.Ty)) : "{a}のどの列も、同じ名前の列として{b}に在るかどうか（型も比べるか：{types}）"
+  note "名前は、大文字と小文字を区別する。" := Tree.columnsWithin types a b
+reading_phrase srdSameColumns (types : Bool) (a b : List (String × Tree.Ty)) : "{a}と{b}の列が、互いに過不足なく同じかどうか（型も比べるか：{types}）"
+  note "名前は、大文字と小文字を区別する。順序は比べない。" := Tree.sameColumns types a b
+reading_noun srdScopeVar : "スクリプトの変数" note "DECLARE で宣言した変数。値は、1 行 1 列のテーブルとして持つ。" := Tree.ScopeVar
+reading_phrase srdScopeVarName (v : Tree.ScopeVar) : "{v}の書かれた名前" := v.name
+reading_phrase srdScopeVarType (v : Tree.ScopeVar) : "{v}の、宣言か最初の値から決まった型" := v.type
+reading_phrase srdScopeVarTable (v : Tree.ScopeVar) : "{v}の値を持つテーブルの名前" := v.table
+reading_phrase srdScopeVarMk (n : String) (t : Tree.Ty) (s : String) : "名前：{n}、型：{t}、値を持つテーブル：{s}からなるスクリプトの変数" := Tree.ScopeVar.mk n t s
+reading_noun srdScope : "文から見える範囲" note "スクリプトのある文の前に、書いてよいテーブル、消したテーブル、変数、関数、ジョブの番号と、モデルの外で確認すること。" := Tree.Scope
+reading_phrase srdScopeTarget (s : Tree.Scope) : "{s}の対象テーブルの名前" := s.target
+reading_phrase srdScopeTables (s : Tree.Scope) : "{s}の書き込み可能なテーブルの一覧" note "いまあるものだけ。最初は、対象が既にあるときの対象だけ。" := s.tables
+reading_phrase srdScopeDropped (s : Tree.Scope) : "{s}にある、スクリプトが消したテーブルの名前の一覧" := s.dropped
+reading_phrase srdScopeVars (s : Tree.Scope) : "{s}の変数の一覧" := s.vars
+reading_phrase srdScopeFuns (s : Tree.Scope) : "{s}のスクリプトの関数の一覧" := s.funs
+reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.job
+reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
+reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
+reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) :
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}からなる、文から見える範囲"
+  := Tree.Scope.mk t ts ds vs fs gs j ns es cs
+reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
+    "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
+reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、スクリプトの関数、一時テーブルは無くなり、ほかのテーブルは残る。" := s.nextJob
+reading_phrase srdTableOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の書き込み可能なテーブル（無ければ値なし）" := s.table? n
+reading_phrase srdVarOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の変数（無ければ値なし）" note "大文字と小文字は区別しない。" := s.var? n
+reading_phrase srdVarTable (s : Tree.Scope) (n : String) : "{s}のジョブで、変数{n}の値を持たせるテーブルの名前" note "@ で始まり、ジョブの番号を含む。実際のテーブルの名前とは重ならない。" := s.varTable n
+reading_phrase srdWithTable (s : Tree.Scope) (t : Tree.ScopeTable) : "{s}に、作られた{t}を加えたもの" note "同じ名前の古い記録は置き換え、消したテーブルの一覧からもその名前を除く。" := s.withTable t
+reading_phrase srdWithout (s : Tree.Scope) (n : String) : "{s}から、消されたテーブル{n}を除いたもの" note "消したテーブルの一覧に、その名前を加える。" := s.without n
+reading_phrase srdScopeNames (s : Tree.Scope) (b : String) : "{s}の対象について、スクリプトの前に分かっていること（対象の前の内容を持つテーブル：{b}）" := s.names b
+
+/-! ### The request for a statement -/
+
+reading_phrase srdKinds : "スクリプトの解析で許す文の種類の一覧" := Tree.scriptKinds
+reading_phrase srdSettings (c : Analyzer.Settings) : "{c}の、許す文の種類だけをスクリプト用に替えた解析の設定" := Tree.scriptSettings c
+reading_phrase srdAddField (f : String) (vs : List Proto.Val) (fs : List (String × List Proto.Val)) : "メッセージの項目の並び{fs}の、項目{f}の値の後ろに{vs}を加えたもの"
+  note "その項目が無ければ、最後に作る。加える値も無ければ、元のまま。" := Tree.addField f vs fs
+reading_phrase srdCatalogWith (t : Proto.Msg) (p : List String) (c : Proto.Msg) : "カタログ{c}の中の、場所{p}にテーブル{t}を加えたもの" note "その場所のカタログが無ければ作る。" := Tree.catalogWith t p c
+reading_phrase srdCatalog (s : Tree.Scope) (c : Proto.Msg) : "カタログ{c}に、{s}のテーブルと変数とスクリプトの関数を加えたもの" := s.catalog c
+reading_phrase srdExtend (s : Tree.Scope) (m : Proto.Msg) : "解析の要求{m}のカタログに、{s}のテーブルと変数とスクリプトの関数を加えた要求" := s.extend m
+
+/-! ### Variables are tables -/
+
+reading_phrase srdConstantOf (s : Tree.Scope) (m : Proto.Msg) : "解析器の答えの式{m}が読む、{s}の変数（変数を読む式でなければ値なし）" := s.constant? m
+reading_phrase srdVarCol (v : Tree.ScopeVar) (i : Nat) : "{v}の値を持つテーブルの、番号{i}を付けた列" := v.col i
+reading_phrase srdVarSubquery (v : Tree.ScopeVar) (i : Nat) : "{v}の値を、その値を持つテーブルから番号{i}の列として読む副問い合わせ" := v.subquery i
+reading_phrase srdReadsOf (s : Tree.Scope) (vs : List Proto.Val) : "{s}の変数のうち、{vs}が副問い合わせの外で読むもの" := s.readsOf vs
+reading_phrase srdLoad (s : Tree.Scope) (vs : List Proto.Val) : "{vs}の中の、{s}の変数を読む所と副問い合わせの数" note "走査の中にあるものは数えない。同じ変数でも、読む所ごとに数える。" := s.load vs
+reading_phrase srdColumnsOf (n : Nat) (m : Proto.Msg) : "解析器の答えの走査{m}が渡す列を、答えに書かれたまま並べたもの（中をたどる深さの上限：{n}）" note "上限までに列の一覧に着かなければ空。" := Tree.columnsOf n m
+reading_phrase srdWithVariables (m : Proto.Msg) (vs : List (Tree.ScopeVar × Nat)) : "解析器の答えの走査{m}に、変数{vs}の値を持つテーブルを順に結合したもの"
+  note "変数のテーブルはちょうど 1 行なので、走査の行は変わらず、列だけが増える。" := Tree.withVariables m vs
+reading_phrase srdRowFields (t : String) : "解析器での種類が{t}の走査の、行ごとに計算する式の項目の名前と、変数のテーブルを結合する入力の項目の名前（定めていなければ値なし）"
+  note "定めてあるのは、絞り込み、射影、集計、結合。結合では、左の入力に結合する。" := Tree.rowFields t
+reading_phrase srdRefsIn (s : Tree.Scope) (f : String × List Proto.Val → Bool) (n : Nat) (fs : List (String × List Proto.Val)) :
+    "項目{fs}のうち{f}が真を返すものの中の、{s}の変数を読む式を、変数のテーブルの列を読む式に置き換えたものと、読む変数とその列の番号（最初に使う番号：{n}）"
+  note "走査の中にある式は置き換えない。" := s.refsIn f n fs
+reading_phrase srdJoinReads (s : Tree.Scope) (n : Nat) (m : Proto.Msg) :
+    "走査{m}の式が{s}の変数を並べて読むとき、変数のテーブルを走査の入力に結合したものと、次に使う列の番号（最初に使う番号：{n}）"
+  note "結合の条件では変数を 1 か所でも読むとき、ほかの式では変数を 2 か所以上で読むか副問い合わせと並べて読むときに結合する。同じ変数を 2 か所で読むときも含む。それ以外は元のまま。" := s.joinReads n m
+reading_phrase srdOwnRow (s : Tree.Scope) (n : Nat) (m : Proto.Msg) :
+    "式{m}が{s}の変数を 2 か所以上で読むか、副問い合わせと並べて読むとき、その式を 1 行の副問い合わせに包んだもの（出力の列の番号：{n}、そうでなければ値なし）" note "式の値は変わらない。式の型が答えから分からないときも、値なし。" := s.ownRow n m
+reading_phrase srdOwnRows (s : Tree.Scope) (n : Nat) (m : Proto.Msg) :
+    "FROM の無い SELECT か ASSERT の文{m}で、{s}の変数を並べて読む式を 1 行の副問い合わせに包んだものと、次に使う列の番号（最初に使う番号：{n}）" note "包むのは、変数を 2 か所以上で読むか、副問い合わせと並べて読む式。ほかの文は元のまま。" := s.ownRows n m
+reading_phrase srdStmtFields (m : Proto.Msg) : "文{m}の項目が、テーブルの行ごとに計算する式の項目かどうかを答える関数"
+  note "MERGE では、テーブルとソースの行の組ごとの条件と句。INSERT では、VALUES の行。そのほかの種類の文には、当たる項目が無い。" := Tree.stmtFields m
+reading_phrase srdStmtFieldsAt (m : Proto.Msg) (x : String × List Proto.Val) : "文{m}の項目{x}が、テーブルの行ごとに計算する式の項目かどうか" := Tree.stmtFields m x
+reading_phrase srdNoSource (m : Proto.Msg) : "解析器の答えの{m}が、走査か、ソースの行を持たない MERGE の句（NOT MATCHED BY SOURCE）かどうか" := Tree.noSource m
+reading_phrase srdWithoutConstants (s : Tree.Scope) (m : Proto.Msg) :
+    "文{m}の、{s}の変数を読む式を、変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前" note "どの変数のテーブルもちょうど 1 行なので、式の値は変わらない。" := s.withoutConstants m
+reading_phrase srdReadable (s : Tree.Scope) (m : Proto.Msg) :
+    "解析器の答え{m}の、{s}のスクリプトの関数の呼び出しを関数の本体に、変数を読む式を変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前" := s.readable m
+
+/-! ### An answer as it was read -/
+
+reading_noun srdRawTarget : "書き込み先の写し" note "解析器の答えのまま写したもの。走査が渡す列、テーブル名、列の位置、別名。" := Tree.RawTarget
+reading_noun srdRawClause : "MERGE の句の写し" note "解析器の答えのまま写したもの。行の対応の区分、条件、操作、INSERT の列と新しい行の値、UPDATE の列と値。" := Tree.RawClause
+reading_noun srdRawValue : "列に書く値の写し" note "DEFAULT（列の型を伴う）か、式。" := Tree.RawValue
+reading_phrase srdValueType (v : Tree.RawValue) : "列に書く値{v}の型" := Tree.valueType v
+reading_noun srdRawDefault : "既定の値の写し" note "書かれたものの写しと、読み取った既定の値。" := Tree.RawDefault
+reading_noun srdRawLike : "LIKE の元のテーブルの写し" note "名前、カタログでの番号、完全な名前。LIKE が無ければ、どれも書かれていない。" := Tree.RawLike
+reading_phrase srdLikeName (l : Option Tree.RawLike) : "{l}が表す LIKE の元のテーブルの名前（LIKE が無ければ値なし、答えが整合しなければ断る理由）" := Tree.likeName l
+reading_noun srdRawOption : "OPTIONS の設定の写し" note "解析器の答えのまま写したもの。設定の名前と、書かれた値の式。" := Tree.RawOption
+reading_noun srdRawAction : "ALTER の操作の写し" note "設定、または、列を加える、消す、名前や型や既定の値を変える、NOT NULL を外す操作。" := Tree.RawAction
+reading_phrase srdActOptions (os : List Tree.RawOption) : "設定{os}を付ける操作" := Tree.RawAction.options os
+reading_phrase srdActColumnOptions (q : Option Bool) (c : String) (os : List Tree.RawOption) : "列{c}に設定{os}を付ける操作（IF EXISTS：{q}）" := Tree.RawAction.columnOptions q c os
+reading_phrase srdActAdd (q : Option Bool) (c : Tree.RawColumn) : "列{c}を加える操作（IF NOT EXISTS：{q}）" := Tree.RawAction.add q c
+reading_phrase srdActDrop (q : Option Bool) (c : String) : "列{c}を消す操作（IF EXISTS：{q}）" := Tree.RawAction.drop q c
+reading_phrase srdActRename (q : Option Bool) (c n : String) : "列{c}の名前を{n}に変える操作（IF EXISTS：{q}）" := Tree.RawAction.rename q c n
+reading_phrase srdActRetype (q : Option Bool) (c : String) (t : Tree.Ty) (p : Option Tree.RawParameters) (n : Option (Option Bool × Option Tree.RawParameters)) :
+    "列{c}の型を{t}に変える操作（長さ：{p}、型とともに書かれた指定：{n}、IF EXISTS：{q}）" := Tree.RawAction.retype q c t p n
+reading_phrase srdActDropRequired (q : Option Bool) (c : String) : "列{c}の NOT NULL を外す操作（IF EXISTS：{q}）" := Tree.RawAction.dropRequired q c
+reading_phrase srdActSetDefault (q : Option Bool) (c : String) (d : Tree.RawDefault) : "列{c}の既定の値を{d}にする操作（IF EXISTS：{q}）" := Tree.RawAction.setDefault q c d
+reading_phrase srdActDropDefault (q : Option Bool) (c : String) : "列{c}の既定の値を消す操作（IF EXISTS：{q}）" := Tree.RawAction.dropDefault q c
+reading_noun srdRawAlter : "ALTER の内容の写し" note "対象の名前、操作の一覧、IF EXISTS の指定。" := Tree.RawAlter
+reading_noun srdRawGrant : "GRANT か REVOKE の内容の写し" note "権限の一覧、対象の種類、対象の名前、相手の一覧。" := Tree.RawGrant
+reading_noun srdRawParameters : "列の長さの指定の写し" note "STRING(L) と BYTES(L) の L。書かれていなければ値なし。" := Tree.RawParameters
+reading_noun srdRawColumn : "新しいテーブルの列の写し" note "列名、型、NOT NULL と長さの指定、列の番号、既定の値。" := Tree.RawColumn
+reading_noun srdRawCreate : "CREATE TABLE の問い合わせ以外の写し" note "テーブルの名前、一時テーブルかどうか、同じ名前のテーブルがあるときの働き、OPTIONS、列、LIKE の元のテーブル。" := Tree.RawCreate
+reading_noun srdRawTable : "CREATE TABLE の写し" note "テーブルの宣言、CLONE と COPY の元、分割と並び替えの指定、AS の後の問い合わせ（書かれていなければ値なし）。" := Tree.RawTable
+reading_noun srdRawFunction : "CREATE FUNCTION の写し" note "名前、一時関数かどうか、戻り値の型、引数の名前、シグネチャ、言語、本体など。" := Tree.RawFunction
+reading_noun srdRawStmt : "スクリプトの文の写し" note "解析器の答えを読んで、そのまま写した文。文の意味に使わない項目も残す。" := Tree.RawStmt
+reading_phrase srdRawQuery (q : Tree.Stmt) : "問い合わせの文{q}の写し" := Tree.RawStmt.query q
+reading_phrase srdRawInsert (t : Tree.RawTarget) (m : String) (cs : List Tree.Col) (q : Option Tree.Scan) (os : List Tree.Col) (rs : List (List Tree.RawValue)) (as : List String) :
+    "{t}への INSERT の写し（重複の扱い：{m}、列：{cs}、問い合わせ：{q}、問い合わせの出力の列：{os}、VALUES の行：{rs}、列の読み書きの記録：{as}）" := Tree.RawStmt.insert t m cs q os rs as
+reading_phrase srdRawUpdate (t : Tree.RawTarget) (as : List String) (c : Tree.Expr) (us : List (Tree.Expr × Tree.RawValue)) (q : Option Tree.Scan) :
+    "{t}の UPDATE の写し（列の読み書きの記録：{as}、WHERE の条件：{c}、列と新しい値：{us}、FROM：{q}）" := Tree.RawStmt.update t as c us q
+reading_phrase srdRawDelete (t : Tree.RawTarget) (as : List String) (c : Tree.Expr) : "{t}からの DELETE の写し（列の読み書きの記録：{as}、WHERE の条件：{c}）" := Tree.RawStmt.delete t as c
+reading_phrase srdRawMerge (t : Tree.RawTarget) (as : List String) (q : Tree.Scan) (c : Tree.Expr) (ws : List Tree.RawClause) :
+    "{t}への MERGE の写し（列の読み書きの記録：{as}、ソース：{q}、ON の条件：{c}、句：{ws}）" := Tree.RawStmt.merge t as q c ws
+reading_phrase srdRawTruncate (t : Tree.RawTarget) : "{t}の TRUNCATE の写し" := Tree.RawStmt.truncate t
+reading_phrase srdRawStmtCreate (c : Tree.RawTable) : "テーブルを作る文の写し（{c}）" := Tree.RawStmt.create c
+reading_phrase srdRawStmtFunction (f : Tree.RawFunction) : "関数を作る文の写し（{f}）" := Tree.RawStmt.function f
+reading_phrase srdRawDrop (o : String) (b : Option Bool) (p : List String) (m : Option Unit) : "種類{o}の対象{p}を消す DROP の写し（IF EXISTS：{b}、消し方の指定：{m}）" := Tree.RawStmt.drop o b p m
+reading_phrase srdRawAssert (e : Tree.Expr) (d : Option String) : "条件{e}の ASSERT の写し（説明：{d}）" := Tree.RawStmt.assert e d
+reading_phrase srdRawAccess (b : Bool) (g : Tree.RawGrant) : "権限の文の写し（REVOKE か：{b}、内容：{g}）" note "REVOKE でなければ GRANT。" := Tree.RawStmt.access b g
+reading_phrase srdRawStmtAlter (b : Bool) (a : Tree.RawAlter) : "ALTER の文の写し（ビューか：{b}、内容：{a}）" note "ビューでなければテーブル。" := Tree.RawStmt.alter b a
+reading_phrase srdRawOptions (p : List String) (os : List Tree.RawOption) (b : Option Bool) :
+    "テーブル{p}に設定{os}を付ける ALTER TABLE SET OPTIONS の写し（IF EXISTS：{b}）" := Tree.RawStmt.options p os b
+reading_phrase srdRawRule (e : Tree.Env) : "{e}のもとで、スクリプトの文についての解析器の答えを、読み、書き戻す規則" := Tree.rawRule e
+reading_phrase srdRawRuleParse (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}をスクリプトの文として写した結果（文の写しか、断る理由）" := (Tree.rawRule e).parse m
+reading_phrase srdRawRuleWrite (e : Tree.Env) (r : Tree.RawStmt) : "{e}のもとで、スクリプトの文の写し{r}を、解析器の答えの形に書き戻したもの" := (Tree.rawRule e).write r
+reading_phrase srdRawTag (r : Tree.RawStmt) : "{r}の種類を表す、解析器の答えの項目の名前" := Tree.rawTag r
+reading_phrase srdItemRaw (e : Tree.Env) (s : Tree.Scope) (i : Tree.Script.Item) (m : Proto.Msg) :
+    "{e}と{s}のもとで、文{i}についての解析器の答え{m}を写した結果（文の写しと、ソースに結合する変数のテーブルか、断る理由）" := Tree.Script.Item.raw e s i m
+
+/-! ### From the answer to the statements of the model -/
+
+reading_phrase srdNotCovered {α : Type} (w f e : String) : "{w}の{f}が対応範囲の外だという断り（受け付けるもの：{e}）" := (Tree.notCovered w f e : Tree.V α)
+reading_phrase srdPathName (ps : List String) : "名前の部分{ps}を、点でつないだ 1 つの名前" := Tree.pathName ps
+reading_phrase srdTargetOf (s : Tree.Scope) (t : Tree.RawTarget) : "{t}を{s}のテーブルと照合した結果（文が変えるテーブルと、それについて分かっていることか、断る理由）"
+  note "文の中の列が、テーブルのすべての列で、宣言の順に並んでいることを確かめる。" := s.targetOf t
+reading_phrase srdNullOf (t : Tree.Ty) : "型{t}の列に書く NULL の定数" := Tree.nullOf t
+reading_phrase srdTrueExpr : "常に TRUE の条件" := Tree.trueExpr
+reading_phrase srdNewRow (t : Tree.Target) (vs : List (Tree.Col × Tree.Expr)) (f : Tree.Col → Tree.Expr) :
+    "{t}の列の順に、組{vs}に値のある列にはその式を、ほかの列には{f}が与える式を置いた、新しい行" := Tree.newRow t vs f
+reading_phrase srdDefaultAt (t : Tree.Target) (ds : List Tree.Default) (c : Tree.Col) : "{t}の列{c}の既定の値（列の順の既定の値：{ds}）" := Tree.defaultAt t ds c
+reading_phrase srdDefaultValue (t : Tree.Target) (ds : List Tree.Default) (c : Tree.Col) :
+    "値を与えられない{t}の列{c}に書く式（列の順の既定の値：{ds}、分からなければ断る理由）" note "既定の値が無ければ NULL。" := Tree.defaultValue t ds c
+reading_phrase srdGivenValue (t : Tree.Target) (ds : List Tree.Default) (c : Tree.Col) (v : Tree.RawValue) :
+    "{t}の列{c}に{v}を書くときの式（列の順の既定の値：{ds}、受け付けなければ断る理由）" := Tree.givenValue t ds c v
+reading_phrase srdLeftToDefault (t : Tree.Target) (cs : List Tree.Col) (rs : List (List Tree.RawValue)) :
+    "{t}の列{cs}に行{rs}を入れる INSERT が、既定の値を使う列の名前の一覧" := Tree.leftToDefault t cs rs
+reading_phrase srdAssignedDefault (us : List (Tree.Expr × Tree.RawValue)) : "UPDATE の項目{us}のうち、DEFAULT と書かれた列の名前の一覧" := Tree.assignedDefault us
+reading_phrase srdRelies (s : Tree.Scope) (t : Tree.ScopeTable) (cs : List String) : "{s}に、{t}の列{cs}の既定の値が作成の文のとおりであることを、外部で確認する事項として加えたもの"
+  note "スクリプトの中で作られたテーブルか、列が無いときは、何も加えない。" := s.relies t cs
+reading_phrase srdRowOf (t : Tree.Target) (ds : List Tree.Default) (cs : List Tree.Col) (vs : List Tree.RawValue) :
+    "{t}の列{cs}に値{vs}を入れる INSERT の、すべての列の式（列の順の既定の値：{ds}、受け付けなければ断る理由）"
+  note "書かれていない列と DEFAULT と書かれた列には、既定の値を置く。それが分からなければ断る。" := Tree.Scope.rowOf t ds cs vs
+reading_phrase srdSetsOf (t : Tree.Target) (ds : List Tree.Default) (us : List (Tree.Expr × Tree.RawValue)) :
+    "UPDATE の項目{us}を、{t}の列と新しい値の組にした結果（列の順の既定の値：{ds}、受け付けなければ断る理由）"
+  note "STRUCT のフィールドだけの更新、同じ列の 2 度の更新、型の合わない値は断る。" := Tree.setsOf t ds us
+reading_phrase srdJoinVariables (q : Tree.Scan) (vs : List (Tree.Col × String)) : "{q}に、変数のテーブル{vs}を順に結合したもの"
+  note "変数のテーブルはちょうど 1 行なので、元の行は変わらない。" := Tree.joinVariables q vs
+reading_phrase srdClauseOf (t : Tree.Target) (ds : List Tree.Default) (c : Tree.RawClause) :
+    "{t}への{c}を、モデルの MERGE の句にした結果（列の順の既定の値：{ds}、受け付けなければ断る理由）" := Tree.Scope.clauseOf t ds c
+reading_phrase srdHarmlessOptions : "新しいテーブルに書かれていても、行と列に関わらない設定の名前の一覧" := Tree.harmlessOptions
+reading_phrase srdHoursFromNow (m : Proto.Msg) : "式{m}が、現在の時刻に定数の 1 時間以上を足す TIMESTAMP_ADD かどうか" := Tree.hoursFromNow m
+reading_phrase srdOptionReasons (b : Bool) (os : List Tree.RawOption) : "新しいテーブルの設定{os}を断る理由の一覧（対象のテーブルか：{b}）"
+  note "対象でないテーブルでは、いまから 1 時間以上後の有効期限も受け付ける。" := Tree.optionReasons b os
+reading_phrase srdColumnLimit (c : Tree.RawColumn) : "{c}の NOT NULL と長さの指定から決まる、列に書ける値の制限（受け付けなければ断る理由）" := Tree.columnLimit c
+reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
+  note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c
+reading_phrase srdPseudoName (n : String) : "{n}が、BigQuery が疑似列のために予約している名前かどうか" := Tree.isPseudoName n
+reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) :
+    "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（受け付けなければ断る理由）"
+  note "元のテーブルがスクリプトの外にあるときは、NOT NULL、長さ、既定の値が無いことを、外部で確認する事項に加える。" := s.inherited w n o cs
+reading_phrase srdFunctionOf (s : Tree.Scope) (f : Tree.RawFunction) : "{s}のもとで、{f}が作るスクリプトの関数を加えた、次の文から見える範囲（受け付けなければ断る理由）"
+  note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数だけ。" := s.functionOf f
+reading_phrase srdDescribingOptions : "ALTER で変えても、行にも列にも後の結果にも関わらない設定の名前の一覧" := Tree.describingOptions
+reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
+reading_phrase srdAlterReasons (os : List Tree.RawOption) : "ALTER の設定{os}を断る理由の一覧" := Tree.alterReasons os
+reading_noun srdValueSource : "ALTER の後の列の値の由来" := Tree.ValueSource
+reading_phrase srdSourceKept (i : Nat) : "前の行の、位置 {i}（先頭が位置 0）の列の値" := Tree.ValueSource.kept i
+reading_phrase srdSourceCast (i : Nat) : "前の行の、位置 {i}（先頭が位置 0）の列の値を、新しい型に変えたもの" := Tree.ValueSource.cast i
+reading_phrase srdSourceFresh : "新しい列の NULL" := Tree.ValueSource.fresh
+reading_noun srdAltered : "ALTER の途中か後の列" note "名前、型、制限、既定の値と、値の由来。" := Tree.AlteredColumn
+reading_phrase srdAlteredName (c : Tree.AlteredColumn) : "{c}の名前" := c.name
+reading_phrase srdAlteredType (c : Tree.AlteredColumn) : "{c}の型" := c.type
+reading_phrase srdAlteredLimit (c : Tree.AlteredColumn) : "{c}の制限" := c.limit
+reading_phrase srdAlteredInitial (c : Tree.AlteredColumn) : "{c}の既定の値" := c.initial
+reading_phrase srdAlteredSource (c : Tree.AlteredColumn) : "{c}の値の由来" := c.source
+reading_phrase srdAlteredMk (n : String) (t : Tree.Ty) (l : Tree.Limit) (d : Tree.Default) (o : Tree.ValueSource) :
+    "名前：{n}、型：{t}、制限：{l}、既定の値：{d}、値の由来：{o}からなる、ALTER の途中か後の列" := Tree.AlteredColumn.mk n t l d o
+reading_phrase srdTableAltered (t : Tree.ScopeTable) : "{t}の、ALTER の前の列の一覧" := t.altered
+reading_phrase srdOnColumn (q : Option Bool) (n : String) (cs : List Tree.AlteredColumn) (f : Tree.AlteredColumn → Tree.V Tree.AlteredColumn) :
+    "列{cs}のうち名前が{n}の列だけを{f}で変えた結果（IF EXISTS：{q}、受け付けなければ断る理由）" note "名前は、大文字と小文字を区別しない。" := Tree.onColumn q n cs f
+reading_phrase srdWidening : "SET DATA TYPE で変えられる、別の型の組の一覧" := Tree.widening
+reading_phrase srdRetyped (c : Tree.AlteredColumn) (t : Tree.Ty) (n : Option Nat) : "{c}の型を{t}、長さの上限を{n}に変えた列（受け付けなければ断る理由）" := c.retyped t n
+reading_phrase srdAlterStep (x : List Tree.AlteredColumn × List String) (a : Tree.RawAction) :
+    "列と、文がここまでに消した列の名前の組{x}に、{a}を当てはめた結果（受け付けなければ断る理由）" := Tree.alterStep x a
+reading_phrase srdTableCol (t : Tree.ScopeTable) (i : Nat) : "{t}を読む走査の、位置 {i}（先頭が位置 0）の列" := t.col i
+reading_phrase srdTableScan (t : Tree.ScopeTable) : "{t}のすべての列を読む走査" := t.scan
+reading_phrase srdAlteredValue (t : Tree.ScopeTable) (c : Tree.AlteredColumn) : "{t}の前の行から{c}の値を計算する式" := c.value t
+reading_phrase srdParts (t : Tree.ScopeTable) (cs : List Tree.AlteredColumn) : "{t}を列{cs}に変えるときの、新しい列とその値の式の並び" := t.parts cs
+reading_phrase srdRemake (t : Tree.ScopeTable) (cs : List Tree.AlteredColumn) : "{t}の前の内容から、列{cs}に変えた後の内容を作る問い合わせ" note "前の行ごとに、ちょうど 1 行を渡す。" := t.remake cs
+reading_phrase srdAlterNote (n : String) (b : Bool) : "テーブル{n}の ALTER が成功することを、外部で確認する文章（列の型を変えるか：{b}）" := Tree.alterNote n b
+reading_phrase srdIsRename (a : Tree.RawAction) : "{a}が、列の名前を変える操作かどうか" := a.isRename
+reading_phrase srdOnlyOptions (a : Tree.RawAction) : "{a}が設定だけを変えるときの、その設定（ほかの操作なら値なし）" := a.only?
+reading_phrase srdAlterOf (s : Tree.Scope) (n : String) (q : Bool) (as : List Tree.RawAction) :
+    "{s}のもとで、テーブル{n}に列の操作{as}を順に行う ALTER TABLE から作るモデルの文の並びと、次の文から見える範囲（IF EXISTS：{q}、受け付けなければ断る理由）"
+  note "列か値が変わるなら、テーブルを、いまの内容から作った内容で置き換える文 1 つになる。変わらなければ、文は無い。" := s.alterOf n q as
+reading_phrase srdPassOver (s : Tree.Scope) (w n f : String) (t q : Bool) :
+    "{s}のもとで、{n}についての行も列も変えない文{w}を読み飛ばした結果（文が変えるものの説明：{f}、テーブルかビューか：{t}、IF EXISTS か：{q}、受け付けなければ断る理由）"
+  note "文の並びは空になり、その文が成功することを、外部で確認する事項に加える。無いと分かっているテーブルについての文は、IF EXISTS が無ければ断る。" := s.passOver w n f t q
+reading_phrase srdCommands (s : Tree.Scope) (vs : List (Tree.Col × String)) (r : Tree.RawStmt) :
+    "{s}のもとで、{r}から作るモデルの文の並びと、次の文から見える範囲（ソースに結合する変数のテーブル：{vs}、受け付けなければ断る理由）"
+  note "FROM のある UPDATE と、変数のテーブルを結合する UPDATE と DELETE は、同じ行を変える MERGE になる。" := Tree.RawStmt.commands s vs r
+
+/-! ### DECLARE and SET -/
+
+reading_phrase srdOneRow (s : Tree.Scope) (q : Tree.Scan) : "{q}がいつもちょうど 1 行を渡すと、{s}の変数と走査の形から分かるかどうか"
+  note "FROM の無いもの、GROUP BY の無い集計と、それらに変数のテーブルを結合したものや、それらから式を計算したもの。" := s.oneRow q
+reading_phrase srdLayered (q : Tree.Scan) (cs : List (Tree.Col × Tree.Expr)) : "{q}の行ごとに、式{cs}を 1 つずつ別の段で計算する走査" note "渡す列は、計算した列だけ。元の走査の列は渡さない。式が無ければ、元の走査のまま。" := Tree.layered q cs
+reading_phrase srdStructFields (s : Tree.Scope) (e : Tree.Expr) : "{s}のもとで、形から NULL にならないと分かる STRUCT の式{e}の、フィールドごとの式（そう分からなければ値なし）" := s.structFields e
+reading_phrase srdFieldsQuery (s : Tree.Scope) (q : Tree.Stmt) : "{s}のもとで、STRUCT を 1 つ返す{q}を、そのフィールドを 1 列ずつ返す問い合わせに直した結果（受け付けなければ断る理由）"
+  note "SET (a, b) = 式 のためのもの。式が NULL の STRUCT になりうるときは断る。" := s.fieldsQuery q
+reading_phrase srdNamedQuery (ns : List String) (ts : List Tree.Ty) (q : Tree.Stmt) : "{q}の出力の列に、順に変数の名前{ns}と、変数のテーブルでの型を付けた問い合わせ（変数の型：{ts}）"
+  note "配列の変数の値は、テーブルでは、欄が 1 つの STRUCT に入れて持つ。" := Tree.namedQuery ns ts q
+reading_phrase srdSetOf (s : Tree.Scope) (b : Bool) (ns : List String) (q : Tree.Stmt) :
+    "{s}のもとで、変数{ns}に{q}の値を入れるモデルの文と、次の文から見える範囲（宣言か：{b}、受け付けなければ断る理由）"
+  note "変数と値の数が同じであることを確かめる。宣言なら変数を加える。宣言でなければ、値を変数の型に変える。暗黙の変換の無い型は断る。" := s.setOf b ns q
+reading_phrase srdAsQuery (r : Tree.RawStmt) : "{r}が問い合わせなら、その解析木（ほかの文なら断る理由）" := r.asQuery
+reading_phrase srdItemRead (e : Tree.Env) (s : Tree.Scope) (i : Tree.Script.Item) (m : Proto.Msg) :
+    "{e}と{s}のもとで、文{i}を解析器の答え{m}から読んだ結果（モデルの文の並びと、次の文から見える範囲か、断る理由）" := Tree.Script.Item.read e s i m
+
+end Flowtract.Words

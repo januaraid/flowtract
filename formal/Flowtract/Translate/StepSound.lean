@@ -706,12 +706,15 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         rw [this, ho.isView (by rw [hN.raw]; exact hxv)]
                       rw [List.getElem_zipWith]
                       refine ⟨rfl, hv, rfl, rfl, rfl, rfl, rfl, ?_⟩
-                      simpa [coreNode] using List.findSome?_eq_none_iff.1 hfault cs[k] (List.getElem_mem _)
+                      have hout : outputFault? f cs[k] = none := by
+                        simpa using List.findSome?_eq_none_iff.1 hfault cs[k] (List.getElem_mem _)
+                      simpa [coreNode] using outputFault_none hout
                   · cases hfin
 
 /-- What a run delivers is put together from its phases. -/
 theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
-    ∃ f p cs, fixed sha i = .ok f ∧ d = assembled sha i f p cs ∧ cs.length = p.done.length := by
+    ∃ f p cs, fixed sha i = .ok f ∧ d = assembled sha i f p cs ∧ cs.length = p.done.length ∧
+      cs.map (·.name) = p.done.map (·.raw.name) ∧ ∀ x ∈ cs, outputFault? f x = none := by
   unfold run at h
   split at h
   · cases h
@@ -737,9 +740,13 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
                 · rename_i cs hconv
                   split at hfin
                   · cases hfin
+                  rename_i hfault
                   dsimp only at hfin
                   split at hfin <;> cases hfin
-                  exact ⟨f, p.settled f.static.tr.name, cs, hf, rfl, by simpa using congrArg List.length (GoogleSql.Tree.stagesConv_shape (GoogleSql.Tree.Stages.conv_ok hconv).2.2.2)⟩
+                  have hshape := GoogleSql.Tree.stagesConv_shape (GoogleSql.Tree.Stages.conv_ok hconv).2.2.2
+                  exact ⟨f, p.settled f.static.tr.name, cs, hf, rfl, by simpa using congrArg List.length hshape,
+                    by simpa [Function.comp_def] using congrArg (List.map (·.1)) hshape,
+                    fun x hx => by simpa using List.findSome?_eq_none_iff.1 hfault x hx⟩
 
 theorem run_premises {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ r, ∀ p ∈ Adapter.outsidePremises r, p ∈ d.readingPremises := by
@@ -749,7 +756,7 @@ theorem run_premises {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 theorem run_contracts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ cs, contractsOf sha i = .ok cs ∧ (∀ c, c ∈ cs ↔ c ∈ d.contracts ∨ c ∈ d.unusedContracts) ∧
       (∀ c ∈ d.contracts, ∃ n ∈ d.nodes, c.callee ∈ n.calls) ∧ ∀ c ∈ d.unusedContracts, ∀ n ∈ d.nodes, c.callee ∉ n.calls := by
-  obtain ⟨f, p, cl, hf, rfl, hlen⟩ := run_assembled h
+  obtain ⟨f, p, cl, hf, rfl, hlen, -⟩ := run_assembled h
   refine ⟨_, (fixed_facts hf).contracts, fun c => ?_, fun c hc => ?_, fun c hc n hn hx => ?_⟩
   · simp only [assembled, usedContracts, List.mem_filter]
     cases p.done.any (·.calls.contains c.callee) <;> simp
@@ -1103,6 +1110,41 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isI
     · assumption
   obtain ⟨h1, h2⟩ := nameFault_none hf
   exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2⟩
+
+/-- 題名: 渡された変換のどのノードの列にも、テーブルを作る文の分割とクラスタ化の句が挙げる列が、どれも在る
+
+無い列を挙げる文は、BigQuery が断るので、作成は毎回失敗する。名前は、大文字と小文字を区別せずに比べる。
+
+述べていないこと: dbt のモデルの句（`RawNode.layout` は、Dataform のテーブルだけが持つ）。その列の型で、分割やクラスタリングができること。既にあるテーブルの
+分割とクラスタリングが、宣言と同じこと。テーブルを作った後の文が、同じ名前のテーブルを作り直すときの、途中のテーブルの列。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `c` — 句が挙げる列の名前。例: `created_at`
+* `x` — ノードの出力の列の、名前と型 -/
+theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∀ raw ∈ rep.reading.extraction.content.nodes,
+    raw.name = n.name → ∀ c ∈ raw.layout, ∃ x ∈ n.columns, fold x.1 = fold c := by
+  obtain ⟨f, p, cl, hok, rfl, -, hnames, hfault⟩ := run_assembled (step_done h)
+  have hf := fixed_facts hok
+  obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
+  refine ⟨_, hf.report, fun n hn raw hr hname c hc => ?_⟩
+  have hfind := Adapter.find_by_name _ hcons.unique raw hr
+  simp only [assembled] at hn
+  obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
+  simp only [List.length_zipWith] at hk
+  have hp : k < p.done.length := by omega
+  have hl : k < cl.length := by omega
+  rw [List.getElem_zipWith] at hname ⊢
+  have h1 := congrArg (·[k]?) hnames
+  simp only [List.getElem?_map, List.getElem?_eq_getElem hp, List.getElem?_eq_getElem hl, Option.map_some, Option.some.injEq] at h1
+  have hcn : cl[k].name = raw.name := h1.trans hname.symm
+  exact outputFault_layout (hfault cl[k] (List.getElem_mem hl)) (by rw [hcn]; exact hfind) c hc
 
 /-- An external input, or a node before the node `n`. -/
 private def isPlaced (d : Delivered) (n t : String) : Prop :=

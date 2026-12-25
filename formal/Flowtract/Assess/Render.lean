@@ -120,6 +120,7 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("overview", .obj [("finalTables", overviewJson (summarised b r)), ("allTables", overviewJson r.targets)]),
     ("nextSteps", .arr ((nextSteps b r).map nextJson)),
     ("missingSchemas", strs (withoutSchema b r)),
+    ("contractsNeeded", .arr ((contractsNeeded r).map needJson)),
     ("metadataQuery", match metadataQuery (withoutSchema b r) with | [] => .null | q => .str ("\n".intercalate q)),
     ("externalInputs", .arr ((externalInputs b).map fun s =>
       .obj [("table", .str s), ("schemaFrom", .str (schemaState b contracted s)), ("read", .bool (read.contains s))])),
@@ -212,7 +213,10 @@ def overviewLines {sha : ByteArray → String} (b : Base sha) (r : Result) : Lis
     (if b.target.isSome then "The target:" else "Final tables: " ++ toString finals.length ++ " (tables and views no other table or view reads)")] ++
   (Standing.all.filterMap fun s => match standingCount finals s with
     | 0 => none
-    | n => some ("  " ++ toString n ++ "  " ++ s.text)) ++
+    | n => some ("  " ++ toString n ++ "  " ++ s.text ++
+        (if s == .within && !(withinUnderContract finals).isEmpty then
+          "; " ++ toString (withinUnderContract finals).length ++ " of them only as far as the external processing keeps to the declared contracts"
+        else ""))) ++
   (if b.target.isSome then [] else
     ["All tables and views: " ++ toString (standingCount r.targets .within) ++ " of " ++ toString r.targets.length ++ " within the range"])
 
@@ -243,6 +247,22 @@ def headLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List St
   ["", "DETAILS",
     (if b.target.isSome then "The target:" else "Final tables (" ++ toString (summarised b r).length ++ " of " ++ toString r.targets.length ++ " tables and views):")]
 
+/-- 意味: 契約の候補 1 つについて書く行。ノードと妨げの説明、続いて呼び出しごとの行。 -/
+def needLines (x : ContractNeed) : List String :=
+  ("  " ++ oneLine x.node ++ ": " ++ oneLine x.obstacle.detail ++
+    (if x.others then " [this node has other obstacles, which a contract does not remove]" else "")) ::
+  x.calls.map fun c =>
+    "      " ++ oneLine (c.written.getD c.name) ++ " — types of the arguments: " ++
+      (if c.arguments.isEmpty then "none" else ", ".intercalate c.arguments) ++
+      (if c.settled then "" else " (they can rest on the assumed result of another call)") ++
+      "; type of the result: not known (analysed as if it were " ++ c.assumed ++ ")" ++
+      (if declarableName c then "" else "; a contract needs the full name project.dataset.function")
+
+def contractLines (r : Result) : List String :=
+  if (contractsNeeded r).isEmpty then [] else
+    ["", "Contracts that could be declared (for a table function or a model, the columns that are handed over stand in the compiled SQL):"] ++
+      (contractsNeeded r).flatMap needLines
+
 def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let s := summarise b r
   let finals := summarised b r
@@ -259,6 +279,7 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
     | [] => []
     | ts => ["", "The metadata do not say the collation of every STRING in these tables: the member collation_name is missing, or the STRING stands inside a STRUCT, of which that member says nothing (bq show does). They were taken as having none; translate and verify refuse to read a table with a collated column:"] ++
       ts.map fun x => "  " ++ oneLine x) ++
+  contractLines r ++
   (if blocking.isEmpty then [] else
     ["", "What stands in the way (feature — class — nodes, final tables):"] ++
       blocking.flatMap fun c =>
@@ -374,6 +395,30 @@ theorem missing_schema_shown {sha : ByteArray → String} (b : Base sha) (r : Re
       exact List.mem_append_left _ (List.mem_append_right _ hl)
     simp only [textLines, List.mem_append]
     exact .inl (.inl (.inl (.inl hh)))
+  · exact ⟨_, rfl, by simp⟩
+
+/-- 題名: 契約の候補は、文字の出力でも JSON の出力でも、1 つ残らず示される
+
+**No output form leaves out a contract that could be declared.** With `contract_need_listed`: no obstacle of the class
+"additional definition needed" either.
+
+変数:
+* `x` — 契約の候補。例: `mart.scores` が呼ぶ `my-project.fn.score` -/
+theorem contract_need_shown {sha : ByteArray → String} (b : Base sha) (r : Result) (x : ContractNeed)
+    (h : x ∈ contractsNeeded r) :
+    (∀ l ∈ needLines x, l ∈ textLines b r) ∧
+      ∃ fields, json b r = .obj fields ∧ ("contractsNeeded", .arr ((contractsNeeded r).map needJson)) ∈ fields := by
+  constructor
+  · intro l hl
+    have h1 : l ∈ contractLines r := by
+      have he : (contractsNeeded r).isEmpty = false := List.isEmpty_eq_false_iff_exists_mem.2 ⟨x, h⟩
+      unfold contractLines
+      simp only [he, Bool.false_eq_true, ↓reduceIte]
+      exact List.mem_append_right _ (List.mem_flatMap.2 ⟨x, h, hl⟩)
+    have h2 : l ∈ middleLines b r := by
+      unfold middleLines
+      simp only [List.mem_append, h1, true_or, or_true]
+    simp only [textLines, List.mem_append, h2, true_or, or_true]
   · exact ⟨_, rfl, by simp⟩
 
 /-! ## The end of a run -/
