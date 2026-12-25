@@ -1516,6 +1516,38 @@ Every external input table is declared once. -/
 theorem step_inputs : (d.inputs.map (·.table)).Nodup :=
   (List.nodup_append.1 (List.map_append ▸ step_tables h)).1
 
+omit h in
+theorem filter_once {α β : Type} [DecidableEq β] {f : α → β} : ∀ {l : List α} {a : α}, (l.map f).Nodup → a ∈ l → l.filter (fun x => f x = f a) = [a]
+  | b :: l, a, hn, ha => by
+    obtain ⟨h1, h2⟩ := List.nodup_cons.1 hn
+    rcases List.mem_cons.1 ha with rfl | ha
+    · rw [List.filter_cons, ite_eq_left (by simp), List.filter_eq_nil_iff.2 fun x hx => ?_]
+      simpa using fun e : f x = f a => h1 (e ▸ List.mem_map_of_mem hx)
+    · rw [List.filter_cons, ite_eq_right (by simpa using fun e : f b = f a => h1 (e ▸ List.mem_map_of_mem ha)), filter_once h2 ha]
+
+/-- 題名: 渡された変換の外部の入力テーブルは、どれも、プロジェクトのただ 1 つの宣言に、ほかの宣言が同じ行について述べる期限を加えたものである
+
+**The inputs of a delivered translation are the declarations of the project**, each with the expiration that the other declarations state for the same rows
+(`aged`).
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `declared` — プロジェクトが宣言したテーブル
+* `t` — 入力テーブル。例: `p.raw.log_1` が期限つきで宣言されているときの `p.raw.log_*` -/
+theorem step_inputs_declared : ∃ declared, Schema.ofJson i.schemas = .ok declared ∧
+    ∀ t ∈ d.inputs, (declared.filter (·.table = t.table)).map (aged (agesOf declared)) = [t] := by
+  obtain ⟨f, p, cs, hok, rfl, -⟩ := run_assembled (step_done h)
+  obtain ⟨declared, digest, h1, -, h2⟩ := (fixed_facts hok).declared
+  obtain ⟨h3, h4⟩ := declaredSchemas_once h1
+  refine ⟨declared, h3, fun t ht => ?_⟩
+  obtain ⟨b, hb, e⟩ := h2 t (List.mem_filter.1 ht).1
+  have hs : b.table = t.table := by simpa using List.find?_some hb
+  have ha : i.ages = agesOf declared := by simp only [StepInput.ages, h3]
+  rw [← hs, filter_once h4 (List.mem_of_find?_eq_some hb), List.map_singleton, ← ha, ← e]
+
 /-- 題名: 渡された変換の対象は、自分の名前のテーブルかビューを必ず残す
 
 テーブルを残さないことがあるのは、出力を宣言していない操作だけである。そのような操作は、後のノードを待たせることはできるが、検証の対象にはならない。
