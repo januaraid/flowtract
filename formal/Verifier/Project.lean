@@ -375,7 +375,8 @@ def untypedFns : List GoogleSql.Core.BuiltinFn :=
 
 /-- A kind of function that exists once per list of types of arguments. -/
 def typedKind (what : String) (e : Expr) : Except String GoogleSql.Core.TypedKind :=
-  let kinds : List GoogleSql.Core.TypedKind := [.toJson, .toJsonString, .jsonArray, .jsonObject, .format, .typeName, .date, .contains]
+  let kinds : List GoogleSql.Core.TypedKind := [.toJson, .toJsonString, .jsonArray, .jsonObject, .format, .typeName, .date, .contains,
+    .jsonSet, .jsonArrayAppend, .jsonArrayInsert]
   let bad := notLiteral (what ++ ": a function whose values are left open") e
   match ctorApp e with
   | some (``GoogleSql.Core.TypedKind.castTo, #[t]) => (valueType what t).map .castTo
