@@ -247,7 +247,7 @@ section
 variable {k : MergeCols} {cs : List Clause} {r r' : Asn} {n : Nat}
 
 /-- 意味: 書く句の番号で選ぶ CASE に許される結果。 -/
-theorem pick_iff {ty : Ty} {g : List Expr → Expr} {d : Expr} (ha : r k.act.id = some (some (.int n))) (hd : Quiet M d) {res} :
+theorem pick_iff {ty : Ty} {g : List Expr → Expr} {d : Expr} (ha : r k.act.id = some (some (.int n))) (hd : Calm M d) {res} :
     Expr.Ev M x o r (caseE ty (at_ k.act) ((writers cs).map fun w => (num w.1, g w.2)) d) res ↔
       Expr.Ev M x o r (match written cs n with | some es => g es | none => d) res ∨ EarlyErr M x o r ((writers cs).map fun w => g w.2) res := by
   have h := case_iff (M := M) (x := x) (o := o) (t := ty) (d := d) (is_at ha) (.inr ⟨_, rfl⟩) quiet_col hd
@@ -271,7 +271,7 @@ theorem writes_is (ha : r k.act.id = some (some (.int n))) : Is M x o r (writesE
   · exact is_no res
   · exact is_yes res
 
-theorem writes_quiet (hP : Helpers M) : Quiet M (writesExpr k cs) := by
+theorem writes_quiet (hP : Helpers M) : Calm M (writesExpr k cs) := by
   unfold writesExpr caseE
   split
   · exact quiet_lit

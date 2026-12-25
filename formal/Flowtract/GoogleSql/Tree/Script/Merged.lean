@@ -407,18 +407,18 @@ theorem put_err : (∃ e, Put ts E (.error e)) ↔ (∃ e, E (.error e)) ∨ ∃
       show _ = stored ts res
       unfold stored; rw [h1]
 
-theorem Agree.put {E F : Except Err (List (List Value)) → Prop} (h : Agree E F) : Agree (Put ts E) (Put ts F) :=
+theorem Alike.put {E F : Except Err (List (List Value)) → Prop} (h : Alike E F) : Alike (Put ts E) (Put ts F) :=
   ⟨fun a => by simp only [put_ok, h.1], by simp only [put_err, h.1, h.2]⟩
 
 theorem stmtOf_types {cs : List Col} {s : Scan} : (stmtOf cs s).types = cs.filterMap (·.type.sql?) := by
   simp only [Stmt.types, stmtOf, List.filterMap_map]; rfl
 
-theorem types_length : ∀ {cs : List Col}, AllKept cs → (cs.filterMap (·.type.sql?)).length = cs.length
+theorem allKept_types : ∀ {cs : List Col}, AllKept cs → (cs.filterMap (·.type.sql?)).length = cs.length
   | [], _ => rfl
   | c :: cs, h => by
     obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 (h c List.mem_cons_self)
     rw [List.filterMap_cons, hu]
-    simpa using types_length fun c hc => h c (List.mem_cons_of_mem _ hc)
+    simpa using allKept_types fun c hc => h c (List.mem_cons_of_mem _ hc)
 
 theorem fresh_types {b : ColId} {cs : List Col} : (fresh b cs).filterMap (·.type.sql?) = cs.filterMap (·.type.sql?) := by
   unfold fresh

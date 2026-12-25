@@ -170,7 +170,7 @@ theorem write_prefix {r vs : Row} {ts : List SqlType} (h : Row.write r ts = some
   obtain ⟨b, _, h6⟩ := Option.map_eq_some_iff.1 h5
   rw [h4]
   rw [h2] at h6
-  exact congrArg some (List.append_inj_left h6 (write_length h4))
+  exact congrArg some (List.append_inj_left h6 (written_len h4))
 
 /-- **What is known after a statement that wrote.** -/
 theorem Keeps.write (h : Keeps T its0 start s st its) {c : Command} {version : String → String} {new : List String} {rs : List (List (List Value))}

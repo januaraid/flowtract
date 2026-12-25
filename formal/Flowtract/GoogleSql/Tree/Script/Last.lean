@@ -24,12 +24,12 @@ theorem pick_values {l : List δ} {P : δ → Value → Prop} (h : ∀ a ∈ l, 
 /-! ## Scans that cannot fail -/
 
 /-- 意味: 走査 `s` が、エラーにならず、`ps` のそれぞれから作った行 `f p` を、どれかの順に渡すこと。 -/
-def Rows (M : Meaning) (x : Ctx) (o : Asn) (s : Scan) (ps : List δ) (f : δ → Asn) : Prop :=
+def RowsRun (M : Meaning) (x : Ctx) (o : Asn) (s : Scan) (ps : List δ) (f : δ → Asn) : Prop :=
   ∀ res, Scan.Ev M x o s res ↔ ∃ qs : List δ, qs.Perm ps ∧ res = .ok (qs.map f)
 
 theorem rows_table {h : Head} {n a : String} {is : List Nat} {R : List (List Value)} (hT : ∀ r, x.tables n r ↔ r = .ok (R.map store))
     {ps : List δ} {row g : δ → List Value} (hR : R.Perm (ps.map row)) (hg : ∀ p ∈ ps, (h.at is).mapM (store (row p)) = some (g p)) :
-    Rows M x o (.table h n a is) ps fun p => .of h.ids (g p) := by
+    RowsRun M x o (.table h n a is) ps fun p => .of h.ids (g p) := by
   intro res
   cases res with
   | error e => exact ⟨fun h => absurd h (stored_err hT), fun ⟨_, _, h⟩ => by cases h⟩
@@ -45,14 +45,14 @@ theorem rows_table {h : Head} {n a : String} {is : List Nat} {R : List (List Val
       simp only [Function.comp, hg p hp, Option.getD_some]
     constructor
     · intro h3
-      obtain ⟨qs, h4, rfl⟩ := perm_map (h3.trans h2)
+      obtain ⟨qs, h4, rfl⟩ := shuffle_map (h3.trans h2)
       exact ⟨qs, h4, rfl⟩
     · rintro ⟨qs, h3, h4⟩
       cases h4
       exact (h3.map _).trans h2.symm
 
-theorem rows_plus {s : Scan} {ps : List δ} {f : δ → Asn} (hs : Rows M x o s ps f) {c : Col} {e : Expr} {v : δ → Value} (he : ∀ p ∈ ps, Is M x o (f p) e (v p)) :
-    Rows M x o (s.plus [(c, e)]) ps fun p => ((f p).with (.of [c.id] [v p])).only (hd (s.head.all ++ [c])).ids := by
+theorem rows_plus {s : Scan} {ps : List δ} {f : δ → Asn} (hs : RowsRun M x o s ps f) {c : Col} {e : Expr} {v : δ → Value} (he : ∀ p ∈ ps, Is M x o (f p) e (v p)) :
+    RowsRun M x o (s.plus [(c, e)]) ps fun p => ((f p).with (.of [c.id] [v p])).only (hd (s.head.all ++ [c])).ids := by
   intro res
   have h0 : ∀ l, Scan.Ev M x o s (.ok l) ↔ _ := fun l => hs (.ok l)
   cases res with
@@ -80,8 +80,8 @@ theorem rows_plus {s : Scan} {ps : List δ} {f : δ → Asn} (hs : Rows M x o s 
       cases h2
       exact ⟨_, (h0 _).2 ⟨qs, h1, rfl⟩, each_maps fun p hp => ⟨_, (he p (h1.mem_iff.1 hp) _).2 rfl, rfl⟩⟩
 
-theorem rows_filter {s : Scan} {ps : List δ} {f : δ → Asn} (hs : Rows M x o s ps f) {cs : List Col} {e : Expr} {k : δ → Bool}
-    (he : ∀ p ∈ ps, Is M x o (f p) e (some (.bool (k p)))) : Rows M x o (.filter (hd cs) s e) (ps.filter k) fun p => (f p).only (hd cs).ids := by
+theorem rows_filter {s : Scan} {ps : List δ} {f : δ → Asn} (hs : RowsRun M x o s ps f) {cs : List Col} {e : Expr} {k : δ → Bool}
+    (he : ∀ p ∈ ps, Is M x o (f p) e (some (.bool (k p)))) : RowsRun M x o (.filter (hd cs) s e) (ps.filter k) fun p => (f p).only (hd cs).ids := by
   intro res
   have h0 : ∀ l, Scan.Ev M x o s (.ok l) ↔ _ := fun l => hs (.ok l)
   have h1 : ∀ qs : List δ, held (qs.map f) (qs.map fun p => some (.bool (k p))) = (qs.filter k).map f := fun qs => by
@@ -116,7 +116,7 @@ theorem rows_filter {s : Scan} {ps : List δ} {f : δ → Asn} (hs : Rows M x o 
       refine ⟨_, _, (h0 _).2 ⟨_, h4, rfl⟩, (each_fun (g := fun p => some (.bool (k p))) fun p hp v => (he p (h4.mem_iff.1 hp) (.ok v)).trans (by simp)).2 rfl, ?_⟩
       rw [h1, h5, List.map_map]; rfl
 
-theorem rows_gives {s : Scan} {ps : List δ} {f : δ → Asn} (hs : Rows M x o s ps f) {cs : List Col} {g : δ → List Value}
+theorem rows_gives {s : Scan} {ps : List δ} {f : δ → Asn} (hs : RowsRun M x o s ps f) {cs : List Col} {g : δ → List Value}
     (hg : ∀ p ∈ ps, (f p).vals ((kept cs).map (·.id)) = some (g p)) {vs : List (List Value)} : Gives M x o s cs vs ↔ vs.Perm (ps.map g) := by
   constructor
   · rintro ⟨l, h1, h2⟩
@@ -125,13 +125,13 @@ theorem rows_gives {s : Scan} {ps : List δ} {f : δ → Asn} (hs : Rows M x o s
     rw [mapM_fun fun p hp => hg p (h3.mem_iff.1 hp)] at h2
     exact h2 ▸ h3.map _
   · intro h
-    obtain ⟨qs, h3, rfl⟩ := perm_map h
+    obtain ⟨qs, h3, rfl⟩ := shuffle_map h
     exact ⟨_, (hs _).2 ⟨qs, h3, rfl⟩, (mapM_fun fun p hp => hg p (h3.mem_iff.1 hp)).2 rfl⟩
 
 /-! ## Subqueries over such scans -/
 
 theorem exists_is {r p : Asn} {ty : Ty} {ps : List (Col × Bool)} {s : Scan} (hp : ∀ q, Params o r ps q ↔ q = p) {ds : List δ} {f : δ → Asn}
-    (hs : Rows M x p s ds f) : Is M x o r (.subquery ty "EXISTS" ps none s) (some (.bool !ds.isEmpty)) := by
+    (hs : RowsRun M x p s ds f) : Is M x o r (.subquery ty "EXISTS" ps none s) (some (.bool !ds.isEmpty)) := by
   have he : ∀ {qs : List δ}, qs.Perm ds → (qs.map f).isEmpty = ds.isEmpty := fun h => by
     have := h.length_eq
     rw [Bool.eq_iff_iff]; simp only [List.isEmpty_iff, ← List.length_eq_zero_iff, List.length_map, this]
@@ -155,7 +155,7 @@ theorem exists_is {r p : Asn} {ty : Ty} {ps : List (Col × Bool)} {s : Scan} (hp
 
 /-- 意味: 1 行以下ならいつも決まった値、2 行以上ならいつもエラー。 -/
 theorem scalar_res {r p : Asn} {ty : Ty} {ps : List (Col × Bool)} {s : Scan} (hp : ∀ q, Params o r ps q ↔ q = p) {ds : List δ} {f : δ → Asn}
-    (hs : Rows M x p s ds f) (hv : ∀ d ∈ ds, ∃ v, (f d).vals s.head.ids = some [v]) :
+    (hs : RowsRun M x p s ds f) (hv : ∀ d ∈ ds, ∃ v, (f d).vals s.head.ids = some [v]) :
     if 2 ≤ ds.length then ∀ res, Expr.Ev M x o r (.subquery ty "SCALAR" ps none s) res ↔ res = .error .manyRows
     else ∃ v, Is M x o r (.subquery ty "SCALAR" ps none s) v := by
   have hinv : ∀ res, Expr.Ev M x o r (.subquery ty "SCALAR" ps none s) res → ∃ qs : List δ, qs.Perm ds ∧ match qs with
@@ -237,8 +237,8 @@ theorem whole_label {l : Option Nat} : Whole (l.map fun (i : Nat) => .int (i + 1
   · exact .inl rfl
   · exact .inr ⟨_, rfl⟩
 
-theorem quiet_case (hP : Helpers M) {ty : Ty} {a d : Expr} {ws : List (Expr × Expr)} (ha : Quiet M a) (hd : Quiet M d) (hw : ∀ w ∈ ws, Quiet M w.1 ∧ Quiet M w.2) :
-    Quiet M (caseE ty a ws d) := by
+theorem quiet_case (hP : Helpers M) {ty : Ty} {a d : Expr} {ws : List (Expr × Expr)} (ha : Calm M a) (hd : Calm M d) (hw : ∀ w ∈ ws, Calm M w.1 ∧ Calm M w.2) :
+    Calm M (caseE ty a ws d) := by
   unfold caseE
   split
   · exact hd
@@ -251,8 +251,8 @@ theorem quiet_case (hP : Helpers M) {ty : Ty} {a d : Expr} {ws : List (Expr × E
     · exact hd
 
 /-- 意味: 比べる値が 1 つの CASE。 -/
-theorem is_case1 {ty : Ty} {a w e d : Expr} {v u y : Value} {r : Asn} (hx : Is M x o r a v) (hv : Whole v) (ha : Quiet M a) (hd : Quiet M d) (hw : Is M x o r w u)
-    (hu : Whole u) (hq : Quiet M w) (he : Quiet M e) (h : Is M x o r (if sameValue v u then e else d) y) : Is M x o r (caseE ty a [(w, e)] d) y :=
+theorem is_case1 {ty : Ty} {a w e d : Expr} {v u y : Value} {r : Asn} (hx : Is M x o r a v) (hv : Whole v) (ha : Calm M a) (hd : Calm M d) (hw : Is M x o r w u)
+    (hu : Whole u) (hq : Calm M w) (he : Calm M e) (h : Is M x o r (if sameValue v u then e else d) y) : Is M x o r (caseE ty a [(w, e)] d) y :=
   is_case (ws := [(w, u, e)]) hx hv ha hd (by simpa using ⟨hw, hu, hq⟩) (by simpa using he) (by simpa [branch] using h)
 
 section
@@ -270,7 +270,7 @@ theorem kept_flag (hP : Helpers M) (hA : A.Perm (ls.map Line.vals)) (hT : ∀ r,
     have hr' : r k.row.id = some (some (.int (i + 1))) := hr
     simp only [Params, List.mapM_cons, List.mapM_nil, hr']
     simp; rfl
-  have h1 : Rows M x (.of [b] [some (.int (i + 1))]) (.table ⟨[k.other, k.otherAct], false, false⟩ acts "" [0, 1]) ls
+  have h1 : RowsRun M x (.of [b] [some (.int (i + 1))]) (.table ⟨[k.other, k.otherAct], false, false⟩ acts "" [0, 1]) ls
       fun a => .of [b + 4, b + 5] [a.1.map fun (i : Nat) => .int (i + 1), some (.int a.2.1)] :=
     rows_table hT hA fun a _ => rfl
   have h2 := rows_filter (cs := [k.other]) (e := caseE boolT (at_ k.other) [(out k.row, caseE boolT (at_ k.otherAct) [(num 0, no)] yes)] no)
@@ -281,7 +281,7 @@ theorem kept_flag (hP : Helpers M) (hA : A.Perm (ls.map Line.vals)) (hT : ∀ r,
         show Asn.of _ _ (b + 5) = _
         have : b + 5 ≠ b + 4 := fun h => absurd (Nat.add_left_cancel h) (by decide)
         simp [Asn.of]
-      have hq : Quiet M (caseE boolT (at_ k.otherAct) [(num 0, no)] yes) := quiet_case hP quiet_col quiet_lit (by simpa using ⟨quiet_lit, quiet_lit⟩)
+      have hq : Calm M (caseE boolT (at_ k.otherAct) [(num 0, no)] yes) := quiet_case hP quiet_col quiet_lit (by simpa using ⟨quiet_lit, quiet_lit⟩)
       refine is_case1 (is_at ho) whole_label quiet_col quiet_lit (is_out (c := k.row) (v := some (.int (i + 1))) (by show Asn.of [b] _ b = _; simp [Asn.of]))
         (.inr ⟨_, rfl⟩) quiet_col hq ?_
       rw [same_label]
@@ -316,7 +316,7 @@ theorem guard_res (hP : Helpers M) (hA : A.Perm (ls.map Line.vals)) (hT : ∀ r,
     have h2 : r k.act.id = _ := hr'
     simp only [Params, List.mapM_cons, List.mapM_nil, h1, h2]
     simp; rfl
-  have h1 : Rows M x p (.table ⟨[k.other], false, false⟩ acts "" [0]) ls fun a => .of [b + 4] [a.1.map fun (i : Nat) => .int (i + 1)] :=
+  have h1 : RowsRun M x p (.table ⟨[k.other], false, false⟩ acts "" [0]) ls fun a => .of [b + 4] [a.1.map fun (i : Nat) => .int (i + 1)] :=
     rows_table hT hA fun a _ => rfl
   have h2 := rows_filter (cs := [k.other]) (e := caseE boolT (out k.act) [(num 0, no)] (caseE boolT (at_ k.other) [(out k.row, yes)] no))
     (k := fun a' : Line => decide (a.2.1 ≠ 0) && decide (a'.1 = a.1 ∧ a.1.isSome = true)) h1 (fun a' _ => by
@@ -324,7 +324,7 @@ theorem guard_res (hP : Helpers M) (hA : A.Perm (ls.map Line.vals)) (hT : ∀ r,
         show Asn.of _ _ (b + 4) = _; simp [Asn.of]
       have hp1 : p k.row.id = some (a.1.map fun (i : Nat) => .int (i + 1)) := by show Asn.of _ _ b = _; simp [Asn.of]
       have hp2 : p k.act.id = some (some (.int a.2.1)) := by show Asn.of _ _ (b + 3) = _; simp [Asn.of]
-      have hq : Quiet M (caseE boolT (at_ k.other) [(out k.row, yes)] no) := quiet_case hP quiet_col quiet_lit (by simpa using ⟨quiet_col, quiet_lit⟩)
+      have hq : Calm M (caseE boolT (at_ k.other) [(out k.row, yes)] no) := quiet_case hP quiet_col quiet_lit (by simpa using ⟨quiet_col, quiet_lit⟩)
       refine is_case1 (is_out hp2) (.inr ⟨_, rfl⟩) quiet_col hq (is_num 0) (.inr ⟨_, rfl⟩) quiet_lit quiet_lit ?_
       rw [same_int]
       by_cases h0 : a.2.1 = 0

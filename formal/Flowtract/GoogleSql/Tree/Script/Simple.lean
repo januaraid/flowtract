@@ -17,7 +17,7 @@ open Build
 /-- **The same outcomes.** Which error it is, is left open: the translation has its own ways to fail.
 
 意味: 2 つの処理に、同じ結果が許され、エラーになりうるかどうかも同じであること。エラーの種類は問わない。 -/
-def Agree {α : Type} (R S : Except Err α → Prop) : Prop := (∀ a, R (.ok a) ↔ S (.ok a)) ∧ ((∃ e, R (.error e)) ↔ ∃ e, S (.error e))
+def Alike {α : Type} (R S : Except Err α → Prop) : Prop := (∀ a, R (.ok a) ↔ S (.ok a)) ∧ ((∃ e, R (.error e)) ↔ ∃ e, S (.error e))
 
 variable {M : Meaning} {T : Tables}
 
@@ -118,7 +118,7 @@ theorem flip_ok {r : Asn} {c : Col} {v w : Value} (h : r c.id = some v) :
   · simp only [ne_eq, hv, not_false_eq_true, decide_true]
     exact ⟨fun h => by rcases h with ⟨h, _⟩ | ⟨_, _, _, h⟩; exact absurd h.symm hv; exact h, fun h => .inr ⟨v, rfl, hv, h⟩⟩
 
-theorem quiet_bools {c : Col} : ∀ a ∈ [at_ c, no, yes], Quiet M a := by
+theorem quiet_bools {c : Col} : ∀ a ∈ [at_ c, no, yes], Calm M a := by
   simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
   exact ⟨quiet_col, quiet_lit, quiet_lit⟩
 
@@ -154,7 +154,7 @@ theorem zip_pairs {α β : Type} (qs : List (α × β)) : (qs.map (·.1)).zip (q
   | cons q qs ih => simp [ih]
 
 theorem delete_agree (ht : t.Sound) {b : ColId} (hb : ∀ i ∈ t.ids, i < b) {c : Expr} :
-    Agree (Stmt.Ev M T (stmtOf t.cols (deleteScan b t c))) (Dml.Ev M (.mk T []) t (.delete c)) := by
+    Alike (Stmt.Ev M T (stmtOf t.cols (deleteScan b t c))) (Dml.Ev M (.mk T []) t (.delete c)) := by
   let v := new b "holds" boolT
   have hne : ∀ i ∈ (hd t.cols).ids, i ≠ v.id := fun i hi => by rw [ht.types.ids] at hi; exact Nat.ne_of_lt (hb i hi)
   have tag : ∀ q, tagged t.cols v q v.id = some q.2 := fun q => tagged_tag rfl
@@ -224,7 +224,7 @@ theorem delete_agree (ht : t.Sound) {b : ColId} (hb : ∀ i ∈ t.ids, i < b) {c
         exact ⟨e, .inr ⟨_, plus_ok.2 ⟨_, h1, qs, rfl, h6, rfl⟩, _, List.mem_map_of_mem hq, he⟩⟩
       | scanErr _ h => exact ⟨e, .inl (.inl h)⟩
 
-theorem truncate_agree : Agree (Stmt.Ev M T (stmtOf t.cols (noRows t.cols))) (Dml.Ev M (.mk T []) t .truncate) := by
+theorem truncate_agree : Alike (Stmt.Ev M T (stmtOf t.cols (noRows t.cols))) (Dml.Ev M (.mk T []) t .truncate) := by
   have hn : ∀ r, Each (Is M (.mk T []) .empty r) (t.cols.map nullOf) (t.cols.map fun _ => none) := fun r => .of_map _ _ fun c _ => is_null c
   have he : (t.cols.map fun c => (c, nullOf c)).map (·.2) = t.cols.map nullOf := by simp [Function.comp_def]
   constructor
@@ -328,7 +328,7 @@ theorem union_vals {cs : List Col} (hk : AllKept cs) (hn : (cs.map (·.id)).Nodu
   constructor
   · rintro ⟨l, ⟨vss, h1, h2⟩, h3⟩
     refine ⟨vss, h1, ?_⟩
-    obtain ⟨qs, h4, rfl⟩ := perm_map h2
+    obtain ⟨qs, h4, rfl⟩ := shuffle_map h2
     rw [mapM_fun (k := id) fun p hp => hw h1 p (h4.mem_iff.1 hp), List.map_id] at h3
     rw [h3]; exact h4
   · rintro ⟨vss, h1, h2⟩
@@ -374,11 +374,11 @@ theorem added_ok : ∀ {src : List (Scan × List Expr)} {new : List (List Value)
       | nil => exact h1.elim
       | cons v vss => obtain ⟨⟨l, h2, h3⟩, h4⟩ := h1; exact .cons h2 h3 (added_ok.2 ⟨vss, h4, rfl⟩)
 
-/-- 意味: 列の値が決まっている行では、`Fine` は、書くなら制限に合うこと。 -/
+/-- 意味: 列の値が決まっている行では、`Fitting` は、書くなら制限に合うこと。 -/
 theorem fine_iff {when_ : Expr} {vs : List Col} {ls : List Limit} {r : Asn} {v : Value} {us : List Value} (h1 : Is M x o r when_ v)
-    (h2 : r.vals (vs.map (·.id)) = some us) : Fine M x o when_ vs ls r ↔ (v = some (.bool true) → fitsAll ls us = true) := by
+    (h2 : r.vals (vs.map (·.id)) = some us) : Fitting M x o when_ vs ls r ↔ (v = some (.bool true) → fitsAll ls us = true) := by
   have h1 : ∀ res, Expr.Ev M x o r when_ res ↔ res = .ok v := h1
-  simp only [Fine, h1, h2, Option.some.injEq, forall_eq', Except.ok.injEq, eq_comm]
+  simp only [Fitting, h1, h2, Option.some.injEq, forall_eq', Except.ok.injEq, eq_comm]
 
 theorem mapM_all {l : List Asn} {is : List ColId} {us : List (List Value)} (h : l.mapM (Asn.vals · is) = some us) (P : List Value → Prop) :
     (∀ r ∈ l, ∀ u, r.vals is = some u → P u) ↔ ∀ u ∈ us, P u := by
@@ -391,13 +391,13 @@ theorem mapM_all {l : List Asn} {is : List ColId} {us : List (List Value)} (h : 
     cases h
     simp only [List.mem_cons, forall_eq_or_imp, ih h2, h1, Option.some.injEq, forall_eq']
 
-theorem vals_some {l : List Asn} {is : List ColId} {us : List (List Value)} (h : l.mapM (Asn.vals · is) = some us) : ∀ r ∈ l, ∃ u, r.vals is = some u := by
+theorem vals_there {l : List Asn} {is : List ColId} {us : List (List Value)} (h : l.mapM (Asn.vals · is) = some us) : ∀ r ∈ l, ∃ u, r.vals is = some u := by
   intro r hr
   obtain ⟨b, _, _, h1⟩ := each_mem (each_mapM.1 h) r hr
   exact ⟨b, h1⟩
 
 theorem insert_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} {src : List (Scan × List Expr)} (hs : ∀ s ∈ src, s.2.length = t.cols.length) :
-    Agree (Stmt.Ev M T (stmtOf t.cols (insertScan b t src))) (Dml.Ev M (.mk T []) t (.insert src)) := by
+    Alike (Stmt.Ev M T (stmtOf t.cols (insertScan b t src))) (Dml.Ev M (.mk T []) t (.insert src)) := by
   let x : Ctx := .mk T []
   let vs := fresh b t.cols
   let u := unionOf vs (src.map fun s => (Scan.project (hd vs) (vs.zip s.2) s.1, vs))
@@ -417,7 +417,7 @@ theorem insert_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} {src : List (Sc
       exact ⟨vss, each_imp (fun s h _ _ => (source_vals hk hn ((hs s h).trans hvl.symm)).2) h1, h2⟩
   have hvals : ∀ l, Scan.Ev M x .empty u (.ok l) → ∃ us, l.mapM (Asn.vals · (vs.map (·.id))) = some us := fun l hl => by
     obtain ⟨vss, h1, h2⟩ := union_ok.1 hl
-    obtain ⟨qs, h4, rfl⟩ := perm_map h2
+    obtain ⟨qs, h4, rfl⟩ := shuffle_map h2
     have hi : Head.ids ⟨vs, false, false⟩ = vs.map (·.id) := hk.ids
     refine ⟨qs, (mapM_fun (k := id) fun p hp => ?_).2 (List.map_id _).symm⟩
     rw [hi]
@@ -436,12 +436,12 @@ theorem insert_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} {src : List (Sc
     rw [Exprs.ev_length h11, List.length_map, hs _ (List.getElem_mem _), hvl]
   have hlim := limited_ev (M := M) (x := x) (o := .empty) hP (s := u) (b := b + vs.length) (when_ := yes) (vs := vs) (ls := t.limits)
     (fun c hc => by rw [hvl]; exact (mem_fresh hc).1.2) (fun c hc => by rw [huh]; exact List.mem_map_of_mem hc) quiet_lit ht.limits
-    (fun l hl r hr => ⟨⟨_, is_yes⟩, by obtain ⟨us, h⟩ := hvals l hl; exact vals_some h r hr⟩)
-  have hfine : ∀ {l : List Asn} {us : List (List Value)}, l.mapM (Asn.vals · (vs.map (·.id))) = some us → ((∀ r ∈ l, Fine M x .empty yes vs t.limits r) ↔ ∀ u ∈ us, fitsAll t.limits u = true) := fun {l us} h => by
+    (fun l hl r hr => ⟨⟨_, is_yes⟩, by obtain ⟨us, h⟩ := hvals l hl; exact vals_there h r hr⟩)
+  have hfine : ∀ {l : List Asn} {us : List (List Value)}, l.mapM (Asn.vals · (vs.map (·.id))) = some us → ((∀ r ∈ l, Fitting M x .empty yes vs t.limits r) ↔ ∀ u ∈ us, fitsAll t.limits u = true) := fun {l us} h => by
     rw [← mapM_all h]
     refine forall_congr' fun r => forall_congr' fun _ => ?_
     have : ∀ res, Expr.Ev M x .empty r yes res ↔ res = .ok (some (.bool true)) := is_yes
-    simp only [Fine, this, forall_const]
+    simp only [Fitting, this, forall_const]
   have hnodd : ∀ r, ¬ Odd M x .empty yes r := fun r ⟨v, h1, h2⟩ => by cases (is_yes _).1 h1; cases h2
   -- the two parts
   have hparts : ∀ us, (∃ l, Scan.Ev M x .empty (insertScan b t src) (.ok l) ∧ l.mapM (Asn.vals · (t.cols.map (·.id))) = some us) ↔
@@ -513,7 +513,7 @@ theorem insert_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} {src : List (Sc
       | insertUnfit h1 h2 h3 =>
         obtain ⟨l, h4, h5⟩ := (hu _).2 ⟨_, h1, .refl _⟩
         obtain ⟨e, h⟩ := hlim.2.2 (.inr ⟨l, h4, by
-          have h6 : ¬ ∀ r ∈ l, Fine M x .empty yes vs t.limits r := fun h => by have := (hfine h5).1 h _ h2; rw [h3] at this; cases this
+          have h6 : ¬ ∀ r ∈ l, Fitting M x .empty yes vs t.limits r := fun h => by have := (hfine h5).1 h _ h2; rw [h3] at this; cases this
           simp only [Classical.not_forall] at h6
           obtain ⟨r, h7, h8⟩ := h6
           exact ⟨r, h7, h8⟩⟩)
@@ -585,7 +585,7 @@ theorem stmtAt_ok {out : List (String × Col)} {s : Scan} {rows : List (List Val
 theorem update_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} (hb : ∀ i ∈ t.ids, i < b) {c : Expr} {sets : List (Option Expr)}
     (hl : sets.length = t.cols.length) (hany : ∃ e, some e ∈ sets) (hr : ∀ e, some e ∈ sets → ∀ i ∈ e.reads, i ∈ t.ids) {names : List String}
     (hnm : names.length = t.cols.length) :
-    Agree (Stmt.Ev M T ⟨names.zip (fresh (b + 1) t.cols), updateScan b t c sets⟩) (Dml.Ev M (.mk T []) t (.update c sets)) := by
+    Alike (Stmt.Ev M T ⟨names.zip (fresh (b + 1) t.cols), updateScan b t c sets⟩) (Dml.Ev M (.mk T []) t (.update c sets)) := by
   let x : Ctx := .mk T []
   let v := new b "holds" boolT
   let vs := fresh (b + 1) t.cols
@@ -661,7 +661,7 @@ theorem update_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} (hb : ∀ i ∈
       obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hr'
       exact ⟨⟨_, is_at (tag' q)⟩, _, val' q (hlen (h3 q hq).2)⟩)
   have hfine : ∀ q : (Asn × Value) × List Value, Each (NewValue M x q.1.1 q.1.2) (t.cols.zip sets) q.2 →
-      (Fine M x .empty (at_ v) vs t.limits (row' q) ↔ (q.1.2 = some (.bool true) → fitsAll t.limits q.2 = true)) := fun q hq =>
+      (Fitting M x .empty (at_ v) vs t.limits (row' q) ↔ (q.1.2 = some (.bool true) → fitsAll t.limits q.2 = true)) := fun q hq =>
     fine_iff (is_at (tag' q)) (val' q (hlen hq))
   have hout : (names.zip vs).map (·.2.id) = vs.map (·.id) := by
     rw [show (fun p : String × Col => p.2.id) = (·.id) ∘ (·.2) from rfl, ← List.map_map, zip_snd (hnm.trans hvl.symm)]

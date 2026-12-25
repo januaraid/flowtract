@@ -84,7 +84,7 @@ theorem onEach_iff {on : Expr} {a a' : Asn} {f : Asn → Asn} : ∀ {ss : List A
 
 /-! ## The columns -/
 
-theorem of_only {is : List ColId} {vs : List Value} {i : ColId} (h : i ∉ is) : Asn.of is vs i = none := of_none h
+theorem of_only {is : List ColId} {vs : List Value} {i : ColId} (h : i ∉ is) : Asn.of is vs i = none := of_absent h
 
 theorem nullRow_mem {h : Head} {i : ColId} (hi : i ∈ h.ids) : nullRow h i = some none := by
   unfold nullRow
@@ -97,7 +97,7 @@ theorem nullRow_mem {h : Head} {i : ColId} (hi : i ∈ h.ids) : nullRow h i = so
     · rfl
     · rename_i hij; exact ih ((List.mem_cons.1 hi).resolve_left hij)
 
-theorem nullRow_not {h : Head} {i : ColId} (hi : i ∉ h.ids) : nullRow h i = none := of_none hi
+theorem nullRow_not {h : Head} {i : ColId} (hi : i ∉ h.ids) : nullRow h i = none := of_absent hi
 
 /-- What is known of the columns the translation of a MERGE adds.
 
@@ -202,7 +202,7 @@ theorem join_same {a : Asn × Nat} (ha : t.Has a.1) {r : Asn} (hr : ∀ i ∉ s.
     have h2 : i ≠ b + 2 := fun e => absurd (hd3.table i h) (by rw [e]; exact Nat.not_lt.2 (Nat.le_add_right _ _))
     simp [h, h1, h2, hr i h1]
   · have h1 := hd3.apart i h
-    have h3 : a.1 i = none := by rw [ha.val]; exact of_none h1
+    have h3 : a.1 i = none := by rw [ha.val]; exact of_absent h1
     obtain ⟨c, h5, h6⟩ := head_mem h
     have h7 := hd3.source c h5
     rw [h6] at h7
@@ -316,7 +316,7 @@ theorem left_ok (ht : t.Sound) {old : String} {ts : List (Asn × Nat)} (hts : �
       exact store_range, hids]
     constructor
     · intro h
-      obtain ⟨qs, h1, h2⟩ := perm_map (ps := ts) (f := fun q => .of (t.ids ++ [k.row.id]) (id (t.row q))) (h.trans ((hR.map _).trans (by rw [List.map_map]; exact .refl _)))
+      obtain ⟨qs, h1, h2⟩ := shuffle_map (ps := ts) (f := fun q => .of (t.ids ++ [k.row.id]) (id (t.row q))) (h.trans ((hR.map _).trans (by rw [List.map_map]; exact .refl _)))
       exact ⟨qs, h1, h2⟩
     · rintro ⟨qs, h1, rfl⟩
       refine List.Perm.trans ?_ (hR.map _).symm
