@@ -194,7 +194,8 @@ def nowKinds (m : Msg) : List NowKind :=
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
 * `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
-* `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からない -/
+* `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からない
+* `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前 -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -214,6 +215,10 @@ structure Scope where
   assumed : List (String × Bool) := []
   kinds : List (String × String) := []
   replaced : List (String × Option (List Kept × List Kept)) := []
+  procedures : List String := []
+
+/-- 意味: スクリプトが作った、ジョブの後にも残る関数と手続きのうち、Flowtract が本体を読むものの名前。本体を読めない関数は入らない。 -/
+def Scope.routines (s : Scope) : List String := (s.funs.map (·.name)).filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
@@ -2320,7 +2325,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩), false⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
-  | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
+  | .noted note made => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made })
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with
       | _, none, none => .ok []

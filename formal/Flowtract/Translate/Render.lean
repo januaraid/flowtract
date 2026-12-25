@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.Script.Flag
 import Flowtract.Schema.Import
 import Flowtract.Translate.Contracts
+import Flowtract.Translate.Declare
 
 /-!
 # Flowtract.Translate.Render — how a translation is written
@@ -341,11 +342,20 @@ def readingAsk (run : Bool) : Ask :=
     more := if run then "The contract promises equal results for equal arguments in a whole run. The goals use this promise within the run and within that reading, not between them: the view may show another result than the one a table of the run holds." else ""
     moreJa := if run then "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。" else "" }
 
+/-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
+def projectAsk : Ask :=
+  { en := "The contract writes a name without a project. It is about the function, model or procedure of that name in the project that runs the statements, which no artifact states. Confirm which one that is, or write the name with its project in the contract and in the SQL."
+    ja := "契約は、プロジェクトの無い名前を書いている。契約が述べるのは、文を実行するプロジェクトにある、その名前の関数、モデル、手続きである。どのプロジェクトで実行するかは、成果物からは分からない。それがどれであるかを確認するか、契約と SQL の両方に、プロジェクトを含む名前を書く。" }
+
+/-- 意味: 契約の書く名前に、データセットから始まり、プロジェクトの無いものがあること。 -/
+def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
+  (c.callee.fn :: (c.callee.model.toList ++ c.procedure?.toList)).any fun n => (routine? n).any (·.1.length == 1)
+
 /-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
 def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=
   contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
       (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant ::
-    ((match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
+    ((match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++ (if c.shortNamed then [projectAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
 /-- 意味: 契約 1 つについての、外部で確認する前提の文。 -/

@@ -296,7 +296,7 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx => ?_⟩
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
+  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
 
 /-- 題名: 渡された変換では、どのノードのスクリプトも、始まるときに在るテーブルに文が求める分割とクラスタ化のとおりに、同じ名前のテーブルを残す
 
@@ -324,7 +324,7 @@ theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he r hr t ht hn => ?_⟩
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hr ht hn
+  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he hr ht hn
 
 /-- 題名: 渡された変換では、読み飛ばした GRANT と ALTER の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
 
@@ -348,6 +348,6 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx k hk => ?_⟩
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hx hk
+  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx hk
 
 end Flowtract.Translate

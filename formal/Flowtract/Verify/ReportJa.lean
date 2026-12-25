@@ -485,6 +485,7 @@ def unnamedTemplate : Template where
 def contractTemplates : List Template :=
   (choices [[[Translate.contractAsk hole hole hole]],
     [] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p]),
+    [[], [Translate.projectAsk]],
     [[], [Translate.readingAsk false], [Translate.readingAsk true]]]).map (ofAsks "" "")
 
 /-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入るのは、対象と、

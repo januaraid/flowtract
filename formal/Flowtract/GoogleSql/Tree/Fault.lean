@@ -72,6 +72,16 @@ def keyFault (what : String) (ok : SqlType → Bool) : Option (List SqlType) →
   | some ts => (ts.find? (!ok ·)).map fun t => what ++ " a value of type " ++ t.text
   | none => none
 
+def _root_.Flowtract.GoogleSql.Core.AggFn.callee? : Core.AggFn → Option Core.Callee
+  | .ext f _ => some f | _ => none
+
+def _root_.Flowtract.GoogleSql.Core.WinFn.callee? : Core.WinFn → Option Core.Callee
+  | .ext f _ | .whole (.ext f _) | .frame (.ext f _) _ _ _ => some f | _ => none
+
+/-- 意味: 使う契約の中に、呼び出し先 `f` の契約が無いことを述べる言葉。使う契約は、結果に届く呼び出しのものなので、届かない所の呼び出しで起きる。 -/
+def uncalled (f : Core.Callee) : String :=
+  "the call of the external function " ++ f.fn ++ " in a part of the SQL that does not reach the result, such as a WITH query that nothing refers to: only the contracts of calls that reach the result are used; remove that part"
+
 /-- 意味: 型の付かない実行計画の、いちばん内側の、意味の定まっていない演算。型の並びと合わせて述べる。 -/
 def relFault (D : Core.Decls) (os : List SqlType) : Rel → Option String
   | .scan _ | .values _ _ => none
@@ -83,12 +93,12 @@ def relFault (D : Core.Decls) (os : List SqlType) : Rel → Option String
   | .agg keys aggs q => (relFault D os q).or <| (q.type? D os).bind fun ts => (exprsFault os ts keys).or <|
     (keyFault "GROUP BY" SqlType.keyed (Core.Expr.types? os ts keys)).or <| aggs.findSome? fun a => (exprsFault os ts a.args).or <|
       match Core.Expr.types? os ts a.args with
-      | some us => if (a.fn.type? D us).isNone then some (aggText a.fn ++ " on " ++ typeList us) else none
+      | some us => if (a.fn.type? D us).isNone then some ((extFault a.fn.callee?).getD (aggText a.fn ++ " on " ++ typeList us)) else none
       | none => none
   | .window part order f args q => (relFault D os q).or <| (q.type? D os).bind fun ts =>
     (exprsFault os ts (part ++ order.map (·.1) ++ args)).or <| (keyFault "PARTITION BY" SqlType.groupable (Core.Expr.types? os ts part)).or <|
       (keyFault "ORDER BY" SqlType.comparable (Core.Expr.types? os ts (order.map (·.1)))).or <| match Core.Expr.types? os ts args with
-      | some us => if (f.type? D us).isNone then some (winText f ++ " on " ++ typeList us) else none
+      | some us => if (f.type? D us).isNone then some ((extFault f.callee?).getD (winText f ++ " on " ++ typeList us)) else none
       | none => none
   | .unnest e _ q => (relFault D os q).or <| (q.type? D os).bind fun ts => exprFault os ts e
   | .union l r => (relFault D os l).or <| (relFault D os r).or <| match l.type? D os, r.type? D os with
@@ -98,7 +108,7 @@ def relFault (D : Core.Decls) (os : List SqlType) : Rel → Option String
   | .limit order _ q => (relFault D os q).or <| (q.type? D os).bind fun ts => (exprsFault os ts (order.map (·.1))).or
     (keyFault "ORDER BY" SqlType.comparable (Core.Expr.types? os ts (order.map (·.1))))
   | .apply _ _ s q => (relFault D os q).or <| (q.type? D os).bind fun ts => relFault D ts s
-  | .call _ _ as q => (relFault D os q).or <| (q.type? D os).bind fun ts => exprsFault os ts as
+  | .call f _ as q => (relFault D os q).or <| (q.type? D os).bind fun ts => (exprsFault os ts as).or <| (Core.Expr.types? os ts as).bind (callFault f)
   | .rowwise f _ is _ q => (relFault D os q).or <| (q.type? D os).bind fun ts => callFault f (is.filterMap (ts[·]?))
   | .table f _ q => (relFault D os q).or <| (q.type? D os).bind (callFault f)
   | .recur d b s => (relFault D os b).or <| (b.type? D os).bind fun ts => (relFault (D.set Core.workName ts) os s).or <|
@@ -110,6 +120,8 @@ where
   callFault (f : Core.Callee) (ts : List SqlType) : Option String := match D.contract? f with
     | some c => if ts = c.form.input then none
       else some ("the call of " ++ f.fn ++ " with input columns of the types " ++ typeList ts ++ "; its contract states " ++ typeList c.form.input)
-    | none => none
+    | none => some (uncalled f)
+  /-- An external function without a contract in `D`, called for groups or for windows. -/
+  extFault (f : Option Core.Callee) : Option String := (f.filter fun f => (D.contract? f).isNone).map uncalled
 
 end Flowtract.GoogleSql.Tree
