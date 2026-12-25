@@ -225,7 +225,7 @@ def diffCls : String → String
   | "added" => "ad" | "removed" => "rm" | "changed" => "ch" | _ => "af"
 /-- The compact signs of the navigation. -/
 def diffGlyph : String → Option String
-  | "added" => some "＋" | "removed" => some "－" | "changed" => some "△" | "affected" => some "◇" | "unconfirmed" => some "？"
+  | "added" => some "＋" | "removed" => some "－" | "changed" => some "◆" | "affected" => some "◇" | "unconfirmed" => some "？"
   | _ => none
 def markSpan (m : String) : Node := el .span [diffWord m] ("kind " ++ diffCls m)
 

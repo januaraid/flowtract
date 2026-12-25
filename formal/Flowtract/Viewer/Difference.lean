@@ -259,13 +259,14 @@ where
     else when (new.isNone && !so.isNull) [el .pre [J.text so] "lean src"]
 
 /-- The difference of one declaration, from what the catalog has of it: first what its readings tell, then its source. The source
-stands behind one step where the readings show the difference, and in the open where they do not. -/
-def declDiffOf (k name : String) (outside : Bool) (new : Option Json) (note : H) (r : Option Reading) : H :=
+stands behind one step where the readings show the difference, and in the open where they do not. `under`: the difference stands
+under the heading of the changed propositions of a requirement; whether the warning of changed premises stands on that page already. -/
+def declDiffOf (k name : String) (outside : Bool) (new : Option Json) (note : H) (r : Option Reading) (under : Option Bool := none) : H :=
   let old := D.oldDecl.getD name .null
   let kinds := D.declKinds[name]?.map J.strs
   let has (x : String) := (kinds.getD []).contains x
   let tc := D.textChange.getD name .null
-  let scope : H := if D.declMark.contains name then [meta' ["形式仕様（証明の対象）の変更"]]
+  let scope : H := if D.declMark.contains name then when under.isNone [meta' ["形式仕様（証明の対象）の変更"]]
     else if J.some? tc then [meta' [tn ("表示だけの変更（内容は同じ。" ++ textParts tc ++ (if J.has tc "spaceOnly" then "、空白のみ" else "") ++ "）")]] else []
   let changed := D.declMark[name]? == some "changed"
   let what := told ((D.oldReading[name]?).map Reading.of) r
@@ -275,7 +276,7 @@ def declDiffOf (k name : String) (outside : Bool) (new : Option Json) (note : H)
       else match kinds with
         | some ks => [el .p [tn ("構造の違い: " ++ if ks.isEmpty then "挙げられる違いは無い（内容の識別子は異なる）" else "、".intercalate (ks.map (said DECLKIND)))]]
         | none => [])
-    ++ when (has "premises" || (J.strs (J.get D.df "premiseDeclarations")).contains name) [premiseWarning []]
+    ++ when (has "premises" || (J.strs (J.get D.df "premiseDeclarations")).contains name) (when (under != some true) [premiseWarning []])
     ++ when (J.has tc "title" || has "title") (twoside ["題名（著者）"] (titleOf old) ((new.map titleOf).getD ""))
     ++ toldView changed what
     ++ (if what.shown && changed then [c.fold (k ++ "/source") [.text SOURCEDIFF] (fun _ => source) "sm"] else source)
@@ -287,12 +288,11 @@ def declDiffOf (k name : String) (outside : Bool) (new : Option Json) (note : H)
       | none => [])
 
 /-- The difference of one declaration, when its data are there. -/
-def declDiff (k name : String) : H := wait do
-  return declDiffOf c D k name ((← c.origin name) == some 2) (← c.decl name) (← c.sourceNote name) (← c.reading name)
+def declDiff (k name : String) (under : Option Bool := none) : H := wait do
+  return declDiffOf c D k name ((← c.origin name) == some 2) (← c.decl name) (← c.sourceNote name) (← c.reading name) under
 
 /-! ## The difference of one requirement -/
 
-def MAYBEUNSEEN : String := "読み下しに現れない違いが、ほかにもあり得ます。確かめるには、Lean の原文の違いも見てください。"
 def WORDSTOO : String := "読み下しの言葉も変わっているため、読み下しの違いには、言い回しだけの違いが混じることがあります。"
 
 /-- Whether the words of the readings differ too. -/
@@ -349,13 +349,24 @@ def textChanges (ch : Json) : H :=
     ++ pair "description" "要件の説明" "descriptionText" ++ when (has "notes") (twoside ["適用範囲・制約など"] (notes o) (notes n))
     ++ (textConds ch).flatMap fun x => twoside ["条件「", .text (J.s (J.get x "new") "title"), "」の説明"] (J.s (J.get x "old") "about") (J.s (J.get x "new") "about")
 
+/-- The propositions of a requirement whose content changed. -/
+def changedOf (r : Req) : List Json := (r.statements.filter (J.has · "name")).filter fun s => D.declMark[J.s s "name"]? == some "changed"
+
+/-- How many changed propositions are all open at first. -/
+def FEW : Nat := 3
+def fewChanged (r : Req) : Bool := (changedOf D r).length ≤ FEW
+
+/-- The block of the difference of one proposition. -/
+def statementBlock (name : String) (first : Bool) (warned : Bool) : Node :=
+  c.fold ("decl/" ++ name) [c.titleEl name] (fun _ => declDiff c D ("dd/" ++ name) name (some warned)) "sm" first
+
 /-- The difference of one requirement: first what matters for the guarantee, then what differs below it, last, in one fold,
 what is written for people. -/
 def reqDiff (r : Req) : H :=
   let it := r.item
   let k := keyOf it
   let target := J.s it "target"
-  let start := when (target != "") [diffLimit] ++ when (premiseOf D k) [premiseWarning []]
+  let start := when (target != "") [diffLimit] ++ when (premiseOf D k) [premiseWarning []] ++ D.unmadeWarn
   if (J.l D.df "added").any fun x => keyOf (J.get x "item") == k then start ++ [el .p [markSpan "added", " この要件は比較対象には無い。"]] else
   let ch := D.change.getD k .null
   let own := if J.some? ch then ownSubstance D ch else []
@@ -367,10 +378,8 @@ def reqDiff (r : Req) : H :=
   let supR := (J.strs (J.get ch "statementsRemoved")).filter fun x => !told.contains x
   let supA := (J.strs (J.get ch "statementsAdded")).filter fun x => !told.contains x
   let named := r.statements.filter (J.has · "name")
-  let declFold (s : Json) (first : Bool) : Node :=
-    let n := J.s s "name"
-    c.fold ("decl/" ++ n) [c.titleEl n] (fun _ => declDiff c D ("dd/" ++ n) n) "sm" first
-  let changed := named.filter fun s => D.declMark[J.s s "name"]? == some "changed"
+  let block (first : Bool) (s : Json) : Node := statementBlock c D (J.s s "name") first (premiseOf D k)
+  let changed := changedOf D r
   let titles := named.filter fun s => D.declMark[J.s s "name"]? != some "changed" && (D.textChange.contains (J.s s "name") || D.oldReading.contains (J.s s "name"))
   let af := D.impact.getD k .null
   let causes := J.l af "causes"
@@ -393,14 +402,14 @@ def reqDiff (r : Req) : H :=
         ++ propositionChanges c ch
         ++ when (!(supR ++ supA).isEmpty) [c.fold "sup" [tn s!"補助的な定理の違い（{(supR ++ supA).eraseDups.length} 件）"] (fun _ => [stmtMarks c D supR supA]) "sm"]
       else when ((D.review[k]?).any (J.s · "group" == "text")) [el .p [if target != "" then "条件、形式命題、明示された前提、出力の列、以前から宣言されている入力テーブル、外部の処理の契約は、比較対象と同じです。" else "条件、形式命題、前提は、比較対象と同じです。"]])
-    ++ when (!changed.isEmpty) ([sect ["形式命題そのものの違い"], meta' ((.text MAYBEUNSEEN : Node) :: when D.vocabulary [.text WORDSTOO])] ++ changed.map (declFold · (changed.length == 1)))
+    ++ when (!changed.isEmpty) (sect ["形式命題そのものの違い"] :: when D.vocabulary [meta' [.text WORDSTOO]] ++ changed.map (block (fewChanged D r)))
     ++ when (!causes.isEmpty) [sect [tn s!"参照している宣言の違い（{causes.length} 件）"],
         meta' ["この要件の命題と前提がたどって参照する宣言のうち、違いのあるもの。この要件の意味が変わったことを示すものではない。"],
         if causes.length > LONG then c.fold "causes" ["一覧を開く"] (fun _ => [causeList]) "sm" else causeList]
     ++ when (J.s af "impact" == "unconfirmed") [warn [tn (unconfirmedWhy af ++ " 変わっていないとは言えません。")]]
     ++ when (!texts.isEmpty) [c.fold "texts" [tn ("表示の文の変更: " ++ "、".intercalate texts)] fun _ =>
         (if J.some? ch then textChanges c ch else [])
-          ++ when (!titles.isEmpty) (el .h4 [.text ("、".intercalate (wordsOnly D (titles.map (J.s · "name"))))] :: titles.map (declFold · false))]
+          ++ when (!titles.isEmpty) (el .h4 [.text ("、".intercalate (wordsOnly D (titles.map (J.s · "name"))))] :: titles.map (block false))]
 
 /-! ## The page of the whole difference -/
 
@@ -537,13 +546,12 @@ def declChanges : H := wait do
   let gtext := (J.l (J.get D.df "goals") "changed").filter (J.has · "text")
   let dv ← display.filterM (written c D)
   let only := (J.l D.raw "textChanges").filter fun t => !D.declMark.contains (J.s t "name")
-  let onlyNames := only.map (J.s · "name") ++ (D.oldReading.toList.map (·.1)).filter D.reworded
   let wordsOf (it : Json) : List String := match c.P.byKey[keyOf it]?.bind fun n => c.P.reqs[n]? with
     | some r => ["、".intercalate (wordsOnly D (r.statements.map (J.s · "name")))]
     | none => []
   let tr := (groupOf c D "text").map (fun x => ({ item := x.1, below := metaLine (match D.change[x.2.1]? with
       | some ch => ["、".intercalate (textKinds D ch)] | none => wordsOf x.1) } : Listed))
-    ++ (c.P.reqs.toList.filter fun r => !D.mark.contains (keyOf r.item) && r.statements.any fun s => J.has s "name" && onlyNames.contains (J.s s "name")).map
+    ++ (c.P.quiet D).map
       fun r => { item := r.item, below := metaLine (wordsOf r.item) }
   let say (n : Nat) (w : String) : String := if n == 0 then "" else s!"{w} {n} 件"
   let parts := nonEmpty [say tr.length "要件", say gtext.length "目的・目標・手段", say only.length "宣言", say dv.length "読み下しの言葉"]
@@ -597,7 +605,7 @@ def diffPage : Node :=
   let ids (j : Json) : String := match J.strs j with | [] => "なし" | xs => "、".intercalate xs
   el .article ([crumb P [" › 差分"], el .h1 ["比較対象との差分"],
       meta' ["比較対象: ", revision "baselineRevision" "版の指定なし", "　現在: ", revision "revision" "指定なし"]]
-    ++ when (P.reqs.any fun r => J.has r.item "target") [diffLimit]
+    ++ when (P.reqs.any fun r => J.has r.item "target") [diffLimit] ++ D.unmadeWarn
     ++ when (!pd.isEmpty || byPremise != 0 || schWarn || conWarn) [premiseWarning (pd.map fun n => premiseLine c D n (D.declMark.getD n "changed"))
         (when schWarn [el .p [if pd.isEmpty then "変わったのは、宣言した入力テーブルのスキーマです（下に示します）。" else "宣言した入力テーブルのスキーマも変わっています（下に示します）。"]]
           ++ when conWarn [el .p [if pd.isEmpty && !schWarn then "変わったのは、宣言した外部の処理の契約です（下に示します）。" else "宣言した外部の処理の契約も変わっています（下に示します）。"]]

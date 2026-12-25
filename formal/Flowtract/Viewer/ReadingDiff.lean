@@ -76,18 +76,28 @@ def split {α : Type} [DecidableEq α] (as bs : List α) : (List α × List α) 
   let y := common x.2.1.reverse x.2.2.reverse
   ((x.1, y.1), (y.2.1.reverse, y.2.2.reverse))
 
-/-- The largest number of pairs for which the best way is looked for: the time grows with it, and the page stands still meanwhile. -/
-def PAIRS : Nat := 1000000
+/-- The largest amount of work for which the best way is looked for: the page stands still meanwhile. -/
+def PAIRS : Nat := 250000
 
-/-- Whether the middle of two lists is too large for that. -/
-def large {α : Type} [DecidableEq α] (as bs : List α) : Bool := (split as bs).2.1.length * (split as bs).2.2.length > PAIRS
-
-/-- Two lists beside each other: what they begin and end with alike, and between them the best way, or, where the middle is too
-large, all of the old and all of the new. -/
-def together {α : Type} [DecidableEq α] (fit : α → α → Nat) (as bs : List α) : List (Step α) :=
+/-- Two lists beside each other: what they begin and end with alike, and between them the best way, or, where that is not to be
+looked for, all of the old and all of the new. -/
+def together {α : Type} [DecidableEq α] (fit : α → α → Nat) (best : Bool) (as bs : List α) : List (Step α) :=
   let x := split as bs
   x.1.1.map (fun a => .both a a)
-    ++ ((if large as bs then x.2.1.map .old ++ x.2.2.map .new else (beside fit x.2.1 x.2.2).2) ++ x.1.2.reverse.map fun a => .both a a)
+    ++ ((if best then (beside fit x.2.1 x.2.2).2 else x.2.1.map .old ++ x.2.2.map .new) ++ x.1.2.reverse.map fun a => .both a a)
+
+/-- Two lists beside each other in their order, whatever stands in them. -/
+def inOrder {α : Type} : List α → List α → List (Step α)
+  | a :: as, b :: bs => .both a b :: inOrder as bs
+  | as, bs => as.map .old ++ bs.map .new
+
+/-- Between the elements that stand beside each other already, what is left of both lists is laid beside each other by `lay`.
+`o` and `n`: what was met of each since the last such element, the last first. -/
+def between {α : Type} (lay : List α → List α → List (Step α)) : List (Step α) → List α → List α → List (Step α)
+  | [], o, n => lay o.reverse n.reverse
+  | .both a b :: ss, o, n => lay o.reverse n.reverse ++ .both a b :: between lay ss [] []
+  | .old a :: ss, o, n => between lay ss (a :: o) n
+  | .new b :: ss, o, n => between lay ss o (b :: n)
 
 /-! ## The lines of a reading -/
 
@@ -104,22 +114,37 @@ def Reading.text (R : Reading) : List Line := R.lines.toList.map fun l => { head
 /-- Two parts fit if they are the same. -/
 def fitPart (a b : String) : Nat := if a = b then 1 else 0
 
-/-- Two lines fit as far as they have the same parts; a line with less than half in common is no changed line but another one.
-Of two lines too long to be compared part by part nothing is known but this, so they may stand beside each other, and the page says it. -/
+/-- Two lines fit as far as they have the same parts; a line with less than half in common is no changed line but another one. -/
 def fitLine (a b : Line) : Nat :=
   if a.text = b.text then 2 * max a.parts.length b.parts.length + 1 else
-  let n := gain fitPart (together fitPart a.parts b.parts)
-  if 2 * n < max a.parts.length b.parts.length then (if large a.parts b.parts then 1 else 0) else n
+  let n := gain fitPart (together fitPart true a.parts b.parts)
+  if 2 * n < max a.parts.length b.parts.length then 0 else n
 
-/-- The rows of the comparison: the same line, a line with what became of it, a line only one side has. -/
-def rowsOf (old new : List Line) : List (Step Line) := together fitLine old new
+/-- The lines both readings have, beside each other, and the others on their sides. -/
+def sameLines (old new : List Line) : List (Step Line) :=
+  let x := split old new
+  together (fun a b => if a = b then 1 else 0) (x.2.1.length * x.2.2.length ≤ PAIRS) old new
+
+/-- Whether the lines that differ are few and short enough to compare each old one with each new one, part by part: one measure for
+the lines and for the parts in them, since the parts of all the old ones meet those of all the new ones. -/
+def fine (old new : List Line) : Bool :=
+  let size (ls : List Line) : Nat := (ls.map (·.parts.length + 1)).sum
+  let gone := (sameLines old new).filterMap fun | .old a => some a | _ => none
+  let come := (sameLines old new).filterMap fun | .new b => some b | _ => none
+  size gone * size come ≤ PAIRS
+
+/-- The rows of the comparison: the same line, a line with what became of it, a line only one side has. Which line became which is
+looked for only between the lines that differ, and not where they are too many; there they stand in their order. -/
+def rowsOf (old new : List Line) : List (Step Line) :=
+  between (if fine old new then fun o n => (beside fitLine o n).2 else inOrder) (sameLines old new) [] []
 
 /-! ## What is marked in a line -/
 
-/-- The parts of one side of two lines, each with whether the other side does not have it. -/
-def oldParts (a b : Line) : List (Bool × String) := (together fitPart a.parts b.parts).filterMap fun
+/-- The parts of one side of two lines, each with whether the other side does not have it. `best`: with the fewest marks; else the
+whole stretch between what the lines begin and end with alike is marked. -/
+def oldParts (best : Bool) (a b : Line) : List (Bool × String) := (together fitPart best a.parts b.parts).filterMap fun
   | .both x _ => some (false, x) | .old x => some (true, x) | .new _ => none
-def newParts (a b : Line) : List (Bool × String) := (together fitPart a.parts b.parts).filterMap fun
+def newParts (best : Bool) (a b : Line) : List (Bool × String) := (together fitPart best a.parts b.parts).filterMap fun
   | .both _ y => some (false, y) | .old _ => none | .new y => some (true, y)
 
 /-- Parts that follow each other and are marked alike, as one. -/
@@ -142,33 +167,32 @@ def NEWSIGN : String := "＋"
 /-- A line only one side has is marked as a whole. -/
 def loneLine (t : Tag) (sign : String) (l : Line) : Node := sideLine t sign true l [(true, String.join l.parts)]
 
-/-- One row: a line that reads the same on both sides, once; or the old side and the new one. -/
-def rowEl : Step Line → Node
+def LEVEL : String := "文は同じで、段だけが違う"
+
+/-- One row: a line that reads the same on both sides, once; or the old side and the new one. Where the sentence is the same, that is
+said below it, so that nobody looks for a difference in it. -/
+def rowEl (best : Bool) : Step Line → Node
   | .both a b => if a.text = b.text then el .div [headEl a.head, el .span [.text (String.join a.parts)] "rb"] "rl rsame" else
-      el .div [el .div [sideLine .del OLDSIGN (a.head != b.head) a (oldParts a b)] "o",
-        el .div [sideLine .ins NEWSIGN (a.head != b.head) b (newParts a b)] "nw"] "rpair"
+      let sides : H := [el .div [sideLine .del OLDSIGN (a.head != b.head) a (oldParts best a b)] "o",
+        el .div [sideLine .ins NEWSIGN (a.head != b.head) b (newParts best a b)] "nw"]
+      if a.parts = b.parts then el .div (sides ++ [el .p [.text LEVEL] "meta"]) "rpair level" else el .div sides "rpair"
   | .old a => el .div [el .div [loneLine .del OLDSIGN a] "o", el .div [] "non"] "rpair"
   | .new b => el .div [el .div [] "non", el .div [loneLine .ins NEWSIGN b] "nw"] "rpair"
 
-def COARSE : String := "長い行では、違いのある範囲をまとめて示しています。その範囲には、変わっていない所も含まれます。"
-
-/-- Whether the places of a changed line are shown as one stretch. -/
-def coarse : Step Line → Bool
-  | .both a b => a.text != b.text && large a.parts b.parts
-  | _ => false
+def COARSE : String := "違いが多いため、変わった行は順に並べ、違いのある範囲をまとめて示しています。変わっていない所が範囲に含まれることや、対応しない行が並ぶことがあります。"
 
 /-- The two readings as one text: what both have once, what differs side by side. -/
 def readingDiff (old new : List Line) : Node :=
-  let rows := rowsOf old new
-  el .div (el .div ["− 比較対象（旧）　＋ 現在（新）"] "fh" :: (when (rows.any coarse) [el .p [.text COARSE] "fh"] ++ rows.map rowEl)) "rdiff"
+  let best := fine old new
+  el .div (el .div ["− 比較対象（旧）　＋ 現在（新）"] "fh" :: (when (!best) [el .p [.text COARSE] "fh"] ++ (rowsOf old new).map (rowEl best))) "rdiff"
 
 /-! ## What the comparison can tell -/
 
-/-- What two readings tell of a difference: they differ, they are the same text, or one of them is not there. -/
+/-- What two readings tell of a difference: they differ, they are the same text, or they were not compared, and which is missing. -/
 inductive Told where
   | differ (old new : List Line)
   | same
-  | unread
+  | uncompared (old new : Bool)
   deriving DecidableEq
 
 /-- Whether the readings show a difference. -/
@@ -177,18 +201,23 @@ def Told.shown : Told → Bool | .differ .. => true | _ => false
 def told (old new : Option Reading) : Told :=
   match old.filter (·.read), new.filter (·.read) with
   | some o, some n => if o.text.map Line.text = n.text.map Line.text then .same else .differ o.text n.text
-  | _, _ => .unread
+  | o, n => .uncompared o.isNone n.isNone
 
 def UNSEEN : String := "この変更は、読み下しには現れません。"
 def UNSEENSAME : String := "読み下しの文は比較対象と同じです。Lean の原文で確かめてください。"
-def UNSEENNONE : String := "比較対象か現在の読み下しが無く、比べられません。Lean の原文で確かめてください。"
+def UNCOMPARED : String := "読み下しでは比べていません。この変更が読み下しに現れるかどうかは、分かりません。Lean の原文で確かめてください。"
+def MAYBEUNSEEN : String := "読み下しに現れない違いが、ほかにもあり得ます。確かめるには、Lean の原文の違いも見てください。"
 def WORDING : String := "Lean の文は同じで、読み下しの言い回しだけが違います。"
 
-/-- What the readings of a declaration tell. `changed`: its content differs, not only its words. A change the readings do not
-show is said, with the way to see it. -/
+/-- Why two readings were not compared. -/
+def missingWhy (old new : Bool) : String :=
+  if old && new then "理由: 比較対象の読み下しも、現在の読み下しもありません。" else if old then "理由: 比較対象の読み下しがありません。" else "理由: 現在の読み下しがありません。"
+
+/-- What the readings of a declaration tell. `changed`: its content differs, not only its words. That a change does not show in the
+readings is said only where they were compared; that there may be more than they show, wherever they show something. -/
 def toldView (changed : Bool) : Told → H
-  | .differ o n => when (!changed) [el .p [markSpan "wording", " ", .text WORDING]] ++ [readingDiff o n]
+  | .differ o n => when (!changed) [el .p [markSpan "wording", " ", .text WORDING]] ++ [readingDiff o n] ++ when changed [meta' [.text MAYBEUNSEEN]]
   | .same => when changed [warn [.text UNSEEN, .text UNSEENSAME]]
-  | .unread => when changed [warn [.text UNSEEN, .text UNSEENNONE]]
+  | .uncompared o n => when changed [warn [.text UNCOMPARED, .text (missingWhy o n)]]
 
 end Flowtract.Viewer

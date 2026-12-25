@@ -467,6 +467,8 @@ structure Compared where
   /-- The readings of the old set, as the lines of `readingJ`: of the declarations whose content changed, and of the
   propositions of requirements that are the same and read differently. -/
   readings : List (String × String) := []
+  /-- The sides whose readings could not be made, in words: the page then says that none was compared. -/
+  unmade : List String := []
 
 /-- The constant at the head of a type, if it has one. -/
 def tmHead : Tm → Option String
@@ -646,7 +648,8 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
           ("written", bool (written c)),
           ("pp", cmp.printed[c.entry.name]?.getD "null")])
       else none)),
-    ("oldReadings", obj (cmp.readings.map fun (n, ls) => (n, obj [("lines", ls)])))]
+    ("oldReadings", obj (cmp.readings.map fun (n, ls) => (n, obj [("lines", ls)]))),
+    ("readingsUnmade", strs cmp.unmade)]
 
 /-- The constants that write the requirements themselves: those the catalog was asked to read and
 the parts of requirement systems they name. What differs in them is told with the requirements, so
@@ -1071,7 +1074,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let systems := (x.index.filter (·.attributes.contains addedByFlowtract)).filterMap fun i =>
     (i.premises.mapM (names[·]?)).map (i.target, ·)
   let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown systems
-    catch e => pure { counts := s!"none: {e}" }
+    catch e => pure { counts := s!"none: {e}", made := false }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
   let titles ← (x.index.flatMap fun i => i.parts.flatMap (·.statements) ++ i.statements).eraseDups.filterMapM fun n => do
     if (env.find? n.toName).isNone then return none
@@ -1094,11 +1097,12 @@ unsafe def run (argv : List String) : IO UInt32 := do
       let changed : Std.HashSet String := Std.HashSet.ofList dc.changed
       let chosen (n : String) : Bool := changed.contains n || listed.contains n && !dc.added.contains n
       let old ← try Readings.all (← Readings.basics) (Readings.prepare core benv) (written bx bnames fun _ => true) shown (chosen := chosen)
-        catch e => IO.eprintln s!"baseline readings: {e}"; pure {}
+        catch e => IO.eprintln s!"baseline readings: {e}"; pure { made := false }
       let readings := old.readings.toList.filterMap fun (n, j) => do
         let (ls, text) ← linesOf j
         if changed.contains n || ((readingOf[n]?).bind linesOf).any (·.2 != text) then some (n, ls) else none
-      pure (some ({ old := bx, printed := p, readings := readings.mergeSort (·.1 ≤ ·.1), shown := (shown ++ schemas).map toString, tables := ← assumptionTables env x } : Compared))
+      let unmade := (if old.made then [] else ["比較対象"]) ++ (if rd.made then [] else ["現在"])
+      pure (some ({ old := bx, printed := p, readings := readings.mergeSort (·.1 ≤ ·.1), shown := (shown ++ schemas).map toString, unmade, tables := ← assumptionTables env x } : Compared))
     | none => pure none
   let t4 ← IO.monoMsNow
   try

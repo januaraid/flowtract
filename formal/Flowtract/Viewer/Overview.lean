@@ -269,13 +269,14 @@ def reqsPage (P : Project) (only : Bool := false) : Node :=
     let here : Route := .project P.id (.req r.n none)
     let target := J.s it "target"
     let gs := goalsOf P r
-    when (before != some target && target != "") [el .tr [el .td ([tn "検証対象 ", code target, " "] ++ staleMark P it) "" [.colspan 5]] "catrow"]
+    when (before != some target && (target != "" || before.isSome))
+        [el .tr [el .td (if target = "" then ["対象を持たない要件"] else [tn "検証対象 ", code target, " "] ++ staleMark P it) "" [.colspan 5]] "catrow"]
     ++ [el .tr ([el .td [if isCommon it then "共通" else link here [J.s it "id"]] "rid",
         el .td (link here (if J.has it "title" then tx (J.s it "title") else ["（題名なし）"]) :: commonMark it)]
       ++ when goals [el .td (if gs.isEmpty then ["—"] else gs.map fun g => el .div [el .span [goalWord (J.s g "kind")] "gk", " ",
             link (.project P.id (.overview (.goal (J.s g "id")))) [if J.has g "title" then J.s g "title" else J.s g "id"]] "" [.title (J.s g "id")]) "meta glist"]
       ++ [el .td (orNone (counts (reqCounts P r) s!"q|{r.n}") "なし")]
-      ++ when P.delta.isSome [el .td (match P.mark? it with | some m => [markSpan m] | none => [])])]
+      ++ when P.delta.isSome [el .td (match P.mark? it with | some m => [markSpan m] | none => []) "mk"])]
   el .article (crumb P [" › 要件一覧"] :: el .h1 ["要件一覧"] :: legend (P.reqs.toList.map (reqCounts P))
     ++ (P.results.map (J.s · "target")).flatMap (contractNote P)
     ++ onlyBar P only

@@ -121,6 +121,8 @@ structure Delta where
   text : Table
   /-- The readings of the baseline: of what changed, and of propositions whose words alone read differently. -/
   oldReading : Table
+  /-- The sides whose readings could not be made at all, so that no reading was compared. -/
+  unmade : List String
 
 def groupMark : String → String
   | "guarantee" => "changed" | "target" => "changed" | "unconfirmed" => "unconfirmed" | "affected" => "affected"
@@ -142,10 +144,15 @@ def Delta.of (d : Json) : Delta :=
     textChange := table (J.l d "textChanges") (J.s · "name") id
     sameSource := (J.strs (J.get df "sameSource")).foldl (fun m n => m.insert n ()) ∅
     text := (J.get d "text").fields.foldl (fun m x => m.insert x.1 x.2) ∅
-    oldReading := (J.get df "oldReadings").fields.foldl (fun m x => m.insert x.1 x.2) ∅ }
+    oldReading := (J.get df "oldReadings").fields.foldl (fun m x => m.insert x.1 x.2) ∅
+    unmade := J.strs (J.get df "readingsUnmade") }
 
 /-- Whether a proposition is the same and only its reading has other words. -/
 def Delta.reworded (D : Delta) (name : String) : Bool := D.declMark[name]? != some "changed" && D.oldReading.contains name
+
+/-- Whether a declaration is the same and only what is written of it for people differs: its title or description, or the words of
+its reading. -/
+def Delta.texts (D : Delta) (name : String) : Bool := D.textChange.contains name && !D.declMark.contains name || D.reworded name
 
 /-- The vocabulary of the readings of a project. -/
 structure Vocabulary where

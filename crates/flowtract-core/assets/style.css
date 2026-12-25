@@ -6,7 +6,7 @@
   --add: #1a7f37; --add-bg: #e9f6ec; --add-hi: #b4e6c0; --del: #b42318; --del-bg: #fdeeec; --del-hi: #f5bdb6;
   --sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", system-ui, sans-serif;
   --mono: "SFMono-Regular", "Cascadia Mono", Consolas, "BIZ UDGothic", "Noto Sans Mono CJK JP", monospace;
-  --top: 48px; --side: 280px; --panel: 420px;
+  --top: 48px; --side: 280px; --panel: 420px; --text: 56rem;
   /* the width the reader chose for the navigation (--side), as far as the window leaves room for the document */
   --sidew: min(var(--side), 40vw);
 }
@@ -69,10 +69,15 @@ ul.subst ul { margin: 0; padding-left: 1.4rem; }
 .oneside { border: 1px solid var(--rule); padding: .4rem .7rem; white-space: pre-line; margin: .3rem 0 .8rem; }
 .oneside b { display: block; font-size: .76rem; color: var(--soft); font-weight: 400; }
 .rid { font-family: var(--mono); font-size: .82em; color: var(--soft); }
+table.st td.rid, table.st td.mk { white-space: nowrap; overflow-wrap: normal; width: 1%; }
+table.reqs th { white-space: nowrap; }
 main, #side, #panel { overflow-wrap: anywhere; }
 main { min-width: 0; padding: 1.6rem 2.4rem 6rem; outline: none; }
-main > * { max-width: 56rem; }
-main > .over, main > article.wide { max-width: 72rem; }
+/* running text keeps a width that can be read (--text); tables and both kinds of old-and-new comparison use the room there is */
+main > * { max-width: var(--text); }
+main > .over { max-width: 72rem; }
+main > article:not(.over) { max-width: 120rem; }
+main > article:not(.over) :is(h1, h2, h3, h4, h5, p, ul, ol, dl, summary, .rd, .rsame .rb, .crumb) { max-width: var(--text); }
 
 /* type */
 .crumb { margin: 0 0 .4rem; font-size: .84rem; color: var(--soft); }
@@ -92,7 +97,7 @@ h3 { font-size: .98rem; margin: 1.4rem 0 .4rem; }
 .kind { display: inline-block; font-weight: 600; font-size: .82rem; }
 .kind.ch { color: var(--brand); } .kind.af { color: var(--soft); } .kind.ad { color: var(--add); } .kind.rm { color: var(--del); }
 .kind::before { content: "◆ "; font-size: .7em; }
-.kind.ad::before { content: "＋ "; } .kind.rm::before { content: "− "; }
+.kind.af::before { content: "◇ "; } .kind.ad::before { content: "＋ "; } .kind.rm::before { content: "− "; }
 
 .msg { font-family: var(--mono); font-size: .84rem; color: var(--soft); }
 tr.cdiff td { background: var(--faint); font-weight: 600; }
@@ -334,6 +339,8 @@ table.d del { background: var(--del-hi); }
 .rpair .o { background: var(--del-bg); }
 .rpair .nw { background: var(--add-bg); }
 .rpair .non { background: var(--faint); }
+.rpair.level > div { background: none; }
+.rpair.level > .meta { grid-column: 1 / -1; margin: 0 .8rem .3rem 2.2rem; }
 .rsg { flex: none; width: 1.4rem; margin-right: .8rem; text-align: center; color: var(--soft); user-select: none; }
 .rdiff del { background: var(--del-hi); }
 .rdiff ins { background: var(--add-hi); text-decoration: underline; font-weight: 600; }
@@ -390,7 +397,7 @@ ul.projects li > a { font-size: 1.1rem; font-weight: 700; }
   .gt details.tn { padding-left: .7rem; }
 }
 main:focus-visible, .cond:focus-visible, #panel h2:focus-visible { outline: none; }
-@media (min-width: 1600px) { main > * { max-width: 68rem; } :root { --panel: 480px; } }
+@media (min-width: 1600px) { :root { --text: 68rem; --panel: 480px; } }
 /* proved with conditions not formalized: not the look of proved */
 .stv.pu { color: var(--add); border-style: dashed; background: repeating-linear-gradient(135deg, transparent 0 4px, var(--faint) 4px 8px); }
 .gl { font-size: .78rem; font-weight: 700; min-width: 1.4em; text-align: center; border: 1px solid currentColor; border-radius: 2px; line-height: 1.3; }

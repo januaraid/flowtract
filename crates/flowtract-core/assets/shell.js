@@ -1,7 +1,8 @@
 /* The shell of the catalog page. It starts the WebAssembly module made from the Lean definitions (formal/Flowtract/Viewer),
  * sends it every event with the way to its element, puts its answer into the page and carries out its commands. What is
- * shown, what can be chosen and what a choice does is decided there; nothing is decided here. Text of the data enters the
- * page as text nodes and attribute values only. */
+ * shown, what can be chosen and what a choice does is decided there. One thing is decided here, because only the browser knows
+ * the places of the elements: which one counts as the place being read when the page is laid out anew (line). Text of the data
+ * enters the page as text nodes and attribute values only. */
 (function () {
   'use strict';
   var MATH = 'http://www.w3.org/1998/Math/MathML', enc = new TextEncoder(), dec = new TextDecoder();
@@ -118,7 +119,7 @@
       var b = held.getBoundingClientRect(), s = document.getElementById('panel');
       turn({ e: 'held', before: Math.round(y), top: Math.round(b.top), bottom: Math.round(b.bottom), sheet: getComputedStyle(s).position === 'fixed' ? Math.round(s.getBoundingClientRect().top) : null });
     }
-    if (l) turn({ e: 'moved', before: Math.round(ly), top: Math.round(top(l)) });
+    if (l && l.isConnected) turn({ e: 'moved', before: Math.round(ly), top: Math.round(top(l)) });
     q.c.forEach(function (c) { DO[c[0]].apply(null, c.slice(1)); });
   }
   /* An event during a turn (the browser reports the loss of the keyboard while an element is removed) waits for its end; the way

@@ -20,6 +20,18 @@ def Project.marked (P : Project) : List Req := P.reqs.toList.filter fun r => (P.
 /-- The requirements the list shows. -/
 def Project.listed (P : Project) (only : Bool) : List Req := if only && P.delta.isSome then P.marked else P.reqs.toList
 
+/-- The requirements without a mark that have a proposition of which only what is written for people differs. -/
+def Project.quiet (P : Project) (D : Delta) : List Req :=
+  P.reqs.toList.filter fun r => (P.mark? r.item).isNone && r.statements.any fun s => J.has s "name" && D.texts (J.s s "name")
+
+def unmadeText (D : Delta) : String := "・".intercalate D.unmade ++ "の読み下しを作れなかったため、読み下しは、どの命題でも比べていません。読み下しの言い回しだけが変わった命題があっても、ここには示せません。"
+
+/-- That no reading was compared, where the readings of a side could not be made: what then is missing on the page. -/
+def Delta.unmadeWarn (D : Delta) : H := when (!D.unmade.isEmpty) [warn [.text (unmadeText D)]]
+
+def quietText (n : Nat) : String := s!"印の無い要件のうち {n} 件には、命題は同じで、題名・説明文や読み下しの言い回しだけが違うものがあります。"
+def goneText (n : Nat) : String := s!"削除された要件 {n} 件は、この一覧にはありません。"
+
 /-- Above the list: the way to the requirements that differ, or the way back and how many are not shown. The button stands first in
 both, so that it stays the same element of the page and keeps the keyboard. -/
 def onlyBar (P : Project) (only : Bool) : H :=
@@ -27,9 +39,11 @@ def onlyBar (P : Project) (only : Bool) : H :=
   | none => []
   | some D =>
     let gone := (J.l D.df "removed").length
-    if !only then [el .div [button [.keep ONLY true] [.text s!"差分の印がある要件だけを表示（{P.marked.length} 件）"]] "dbar"] else
-    [el .div [button [.keep ONLY false] ["すべての要件を表示"],
-        el .span [.text s!"差分の印がある要件だけを表示しています。印の無い要件 {P.reqs.size - P.marked.length} 件を隠しています。"]] "dbar"]
-      ++ when (gone != 0) [meta' [.text s!"削除された要件 {gone} 件は、この一覧にはありません。", link (.project P.id .diff) ["差分を見る"]]]
+    let quiet := (P.quiet D).length
+    let see : Node := link (.project P.id .diff) ["差分を見る"]
+    (if !only then [el .div [button [.keep ONLY true] [.text s!"差分の印がある要件だけを表示（{P.marked.length} 件）"]] "dbar"] else
+     [el .div [button [.keep ONLY false] ["すべての要件を表示"],
+        el .span [.text s!"差分の印がある要件だけを表示しています。印の無い要件 {P.reqs.size - P.marked.length} 件を隠しています。"]] "dbar"])
+      ++ when (gone != 0) [meta' [.text (goneText gone), see]] ++ when (quiet != 0) [meta' [.text (quietText quiet), see]] ++ D.unmadeWarn
 
 end Flowtract.Viewer

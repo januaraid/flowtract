@@ -160,32 +160,57 @@ theorem all_old (as : List α) : olds (as.map Step.old) = as ∧ news (as.map St
 omit [DecidableEq α] in
 theorem all_new (as : List α) : olds (as.map Step.new) = [] ∧ news (as.map Step.new) = as := by induction as <;> simp_all [Step.old?, Step.new?]
 
-theorem together_sides (as bs : List α) : olds (together fit as bs) = as ∧ news (together fit as bs) = bs := by
+theorem together_sides (best : Bool) (as bs : List α) : olds (together fit best as bs) = as ∧ news (together fit best as bs) = bs := by
   have h := split_spec as bs
   have g := beside_good fit (split as bs).2.1 (split as bs).2.2
   unfold together; dsimp only
-  cases large as bs
-  · simp only [Bool.false_eq_true, ite_false, olds_append, news_append, olds_same, news_same, g.olds, g.news]; exact h
-  · simp only [ite_true, olds_append, news_append, olds_same, news_same, (all_old _).1, (all_old _).2, (all_new _).1, (all_new _).2,
+  cases best
+  rotate_left
+  · simp only [ite_true, olds_append, news_append, olds_same, news_same, g.olds, g.news]; exact h
+  · simp only [Bool.false_eq_true, ite_false, olds_append, news_append, olds_same, news_same, (all_old _).1, (all_old _).2, (all_new _).1, (all_new _).2,
       List.append_nil, List.nil_append]; exact h
 
 /-- What stands beside each other is alike or fits. -/
-theorem together_fits (as bs : List α) (x y : α) (h : .both x y ∈ together fit as bs) : x = y ∨ 0 < fit x y := by
+theorem together_fits (best : Bool) (as bs : List α) (x y : α) (h : .both x y ∈ together fit best as bs) : x = y ∨ 0 < fit x y := by
   have g := beside_good fit (split as bs).2.1 (split as bs).2.2
   unfold together at h; dsimp only at h
   rcases List.mem_append.mp h with h | h
   · obtain ⟨_, _, h⟩ := List.mem_map.mp h; cases h; exact .inl rfl
   · rcases List.mem_append.mp h with h | h
     · revert h
-      cases large as bs
+      cases best
+      rotate_left
       · intro h; exact .inr (g.fits x y h)
       · intro h
         rcases List.mem_append.mp h with h | h <;> (obtain ⟨_, _, h⟩ := List.mem_map.mp h; cases h)
     · obtain ⟨_, _, h⟩ := List.mem_map.mp h; cases h; exact .inl rfl
 
 /-- A list beside itself: every element beside itself. -/
-theorem together_self (as : List α) : together fit as as = as.map fun a => .both a a := by
-  simp [together, large, split, common_self, beside, ways, bare]
+theorem together_self (best : Bool) (as : List α) : together fit best as as = as.map fun a => .both a a := by
+  cases best <;> simp [together, split, common_self, beside, ways, bare]
+
+omit [DecidableEq α] in
+theorem order_sides : ∀ as bs : List α, olds (inOrder as bs) = as ∧ news (inOrder as bs) = bs
+  | [], bs => by simp [inOrder, all_new]
+  | a :: as, [] => by simp only [inOrder, (all_old (a :: as)).1, (all_old (a :: as)).2, List.map_nil, List.append_nil, and_self]
+  | a :: as, b :: bs => by simp [inOrder, Step.old?, Step.new?, order_sides as bs]
+
+omit [DecidableEq α] in
+/-- What is laid between the elements that stand beside each other already leaves both lists whole. -/
+theorem between_sides (lay : List α → List α → List (Step α)) (hl : ∀ as bs, olds (lay as bs) = as ∧ news (lay as bs) = bs) :
+    ∀ (ss : List (Step α)) (o n : List α), olds (between lay ss o n) = o.reverse ++ olds ss ∧ news (between lay ss o n) = n.reverse ++ news ss
+  | [], o, n => by simp [between, hl]
+  | .both a b :: ss, o, n => by
+    obtain ⟨h1, h2⟩ := between_sides lay hl ss [] []
+    simp [between, olds_append, news_append, hl, h1, h2, Step.old?, Step.new?]
+  | .old a :: ss, o, n => by simp [between, between_sides lay hl ss, Step.old?, Step.new?]
+  | .new b :: ss, o, n => by simp [between, between_sides lay hl ss, Step.old?, Step.new?]
+
+omit [DecidableEq α] in
+theorem between_same (lay : List α → List α → List (Step α)) (h : lay [] [] = []) :
+    ∀ as : List α, between lay (as.map fun a => .both a a) [] [] = as.map fun a => .both a a
+  | [] => by simp [between, h]
+  | a :: as => by simp [between, h, between_same lay h as]
 
 /-- Elements both lists have in the same order give a way that gains at least as many pairs. -/
 theorem sublists_way {l as : List α} (h : l.Sublist as) : ∀ bs : List α, l.Sublist bs →
@@ -230,17 +255,17 @@ theorem gain_same (as : List α) : gain (fun a b => if a = b then 1 else 0) (as.
   | nil => rfl
   | cons a as ih => simp only [List.map_cons, gain, ite_true, ih, List.length_cons]; omega
 
-/-- Where the middle is not too large, nothing both lists have in the same order is longer than what stands beside each other. -/
-theorem together_most {as bs l : List α} (h : large as bs = false) (h1 : l.Sublist as) (h2 : l.Sublist bs) :
-    l.length ≤ gain (fun a b => if a = b then 1 else 0) (together (fun a b => if a = b then 1 else 0) as bs) := by
+/-- Nothing both lists have in the same order is longer than what stands beside each other. -/
+theorem together_most {as bs l : List α} (h1 : l.Sublist as) (h2 : l.Sublist bs) :
+    l.length ≤ gain (fun a b => if a = b then 1 else 0) (together (fun a b => if a = b then 1 else 0) true as bs) := by
   obtain ⟨m, h3, h4, h5⟩ := common_most as bs l h1 h2
   obtain ⟨n, h6, h7, h8⟩ := common_most _ _ m.reverse h3.reverse h4.reverse
   obtain ⟨ss, ho, hn, hg⟩ := sublists_way h6.reverse _ h7.reverse
   have g := beside_good (fun a b : α => if a = b then 1 else 0) (split as bs).2.1 (split as bs).2.2
   have hb := g.best ss ho hn
   unfold together; dsimp only
-  rw [h, gain_append, gain_append, gain_same, gain_same]
-  simp only [Bool.false_eq_true, ite_false, ← g.gain, List.length_reverse] at h8 hg ⊢
+  rw [gain_append, gain_append, gain_same, gain_same]
+  simp only [ite_true, ← g.gain, List.length_reverse] at h8 hg ⊢
   have e1 : (split as bs).1.1 = (common as bs).1 := rfl
   have e2 : (split as bs).1.2 = (common (common as bs).2.1.reverse (common as bs).2.2.reverse).1 := rfl
   rw [e1, e2]; omega
@@ -268,11 +293,12 @@ theorem parts_of (ss : List (Step String)) (h : ∀ x y, .both x y ∈ ss → x 
     | old x => exact ⟨congrArg (x :: ·) h1, h2, h3, h4⟩
     | new y => exact ⟨h1, congrArg (y :: ·) h2, h3, h4⟩
 
-theorem side_parts (a b : Line) : (oldParts a b).map (·.2) = a.parts ∧ (newParts a b).map (·.2) = b.parts ∧
-    unmarked (oldParts a b) = unmarked (newParts a b) ∧ (unmarked (oldParts a b)).length = gain fitPart (together fitPart a.parts b.parts) := by
-  have g := together_sides fitPart a.parts b.parts
-  have := parts_of (together fitPart a.parts b.parts) fun x y hm => by
-    rcases together_fits fitPart _ _ x y hm with h | h
+theorem side_parts (best : Bool) (a b : Line) : (oldParts best a b).map (·.2) = a.parts ∧ (newParts best a b).map (·.2) = b.parts ∧
+    unmarked (oldParts best a b) = unmarked (newParts best a b) ∧
+    (unmarked (oldParts best a b)).length = gain fitPart (together fitPart best a.parts b.parts) := by
+  have g := together_sides fitPart best a.parts b.parts
+  have := parts_of (together fitPart best a.parts b.parts) fun x y hm => by
+    rcases together_fits fitPart best _ _ x y hm with h | h
     · exact h
     · unfold fitPart at h; split at h
       · assumption
@@ -359,17 +385,23 @@ theorem side_clear (t : Tag) (ht : t = .del ∨ t = .ins) (sign : String) (head 
   rcases ht with rfl | rfl <;> cases head <;>
     simp [el, Node.clear, Node.clears, marked_clear, (runs_text xs).2, headEl_clear, String.append_assoc]
 
-theorem row_same {a b : Line} (h : a.text = b.text) :
-    rowEl (.both a b) = el .div [headEl a.head, el .span [.text (String.join a.parts)] "rb"] "rl rsame" := by simp only [rowEl, h, ite_true]
+theorem row_same {best : Bool} {a b : Line} (h : a.text = b.text) :
+    rowEl best (.both a b) = el .div [headEl a.head, el .span [.text (String.join a.parts)] "rb"] "rl rsame" := by simp only [rowEl, h, ite_true]
 
-theorem row_differs {a b : Line} (h : a.text ≠ b.text) :
-    rowEl (.both a b) = el .div [el .div [sideLine .del OLDSIGN (a.head != b.head) a (oldParts a b)] "o",
-      el .div [sideLine .ins NEWSIGN (a.head != b.head) b (newParts a b)] "nw"] "rpair" := by simp only [rowEl, h, ite_false]
+theorem row_differs {best : Bool} {a b : Line} (h : a.text ≠ b.text) :
+    Has (rowEl best (.both a b)) (sideLine .del OLDSIGN (a.head != b.head) a (oldParts best a b)) ∧
+    Has (rowEl best (.both a b)) (sideLine .ins NEWSIGN (a.head != b.head) b (newParts best a b)) := by
+  simp only [rowEl, h, ite_false]
+  split
+  · exact ⟨has_el (.head _) (has_el (.head _) has_self), has_el (.tail _ (.head _)) (has_el (.head _) has_self)⟩
+  · exact ⟨has_el (.head _) (has_el (.head _) has_self), has_el (.tail _ (.head _)) (has_el (.head _) has_self)⟩
 
-theorem row_seen (s : Step Line) : Has (rowEl s) (rowEl s) := by
+theorem row_seen (best : Bool) (s : Step Line) : Has (rowEl best s) (rowEl best s) := by
   refine .here _ ?_
   unfold rowEl; split
-  · split <;> rfl
+  · split
+    · rfl
+    · dsimp only; split <;> rfl
   · rfl
   · rfl
 
@@ -383,35 +415,40 @@ theorem row_seen (s : Step Line) : Has (rowEl s) (rowEl s) := by
 * `old` — 比較対象の読み下しの行
 * `new` — 現在の読み下しの行 -/
 theorem readings_beside (old new : List Line) :
-    olds (rowsOf old new) = old ∧ news (rowsOf old new) = new ∧ ∀ s ∈ rowsOf old new, Has (readingDiff old new) (rowEl s) :=
-  ⟨(together_sides _ _ _).1, (together_sides _ _ _).2, fun s hs =>
-    has_el (.tail _ (List.mem_append_right _ (List.mem_map_of_mem hs))) (row_seen s)⟩
+    olds (rowsOf old new) = old ∧ news (rowsOf old new) = new ∧ ∀ s ∈ rowsOf old new, Has (readingDiff old new) (rowEl (fine old new) s) := by
+  have hl : ∀ as bs, olds ((if fine old new then fun o n => (beside fitLine o n).2 else inOrder) as bs) = as ∧
+      news ((if fine old new then fun o n => (beside fitLine o n).2 else inOrder) as bs) = bs := fun as bs => by
+    split
+    · exact ⟨(beside_good fitLine as bs).olds, (beside_good fitLine as bs).news⟩
+    · exact order_sides as bs
+  have h := between_sides _ hl (sameLines old new) [] []
+  have g : olds (sameLines old new) = old ∧ news (sameLines old new) = new := together_sides _ _ _ _
+  exact ⟨h.1.trans g.1, h.2.trans g.2, fun s hs => has_el (.tail _ (List.mem_append_right _ (List.mem_map_of_mem hs))) (row_seen _ s)⟩
 
 /-- 題名: 比較の行では、前後で文字の同じ行は印なしで 1 度だけ、違う行は、前は「−」、後は「＋」の付いた側に、文のとおりに示す
 
 変数:
+* `best` — 違いを細かく探したか
 * `s` — 比較の行
 * `l` — その行の、前か後の読み下しの行 -/
-theorem row_whole (s : Step Line) (l : Line) :
-    (s.old? = some l → ∃ e, Has (rowEl s) e ∧ if s.new?.map Line.text = some l.text then e.chars = l.text else e.chars = OLDSIGN ++ l.text) ∧
-    (s.new? = some l → ∃ e, Has (rowEl s) e ∧ if s.old?.map Line.text = some l.text then e.chars = l.text else e.chars = NEWSIGN ++ l.text) := by
-  have same : ∀ a b : Line, a.text = b.text → (rowEl (.both a b)).chars = a.text := fun a b h => by
+theorem row_whole (best : Bool) (s : Step Line) (l : Line) :
+    (s.old? = some l → ∃ e, Has (rowEl best s) e ∧ if s.new?.map Line.text = some l.text then e.chars = l.text else e.chars = OLDSIGN ++ l.text) ∧
+    (s.new? = some l → ∃ e, Has (rowEl best s) e ∧ if s.old?.map Line.text = some l.text then e.chars = l.text else e.chars = NEWSIGN ++ l.text) := by
+  have same : ∀ a b : Line, a.text = b.text → (rowEl best (.both a b)).chars = a.text := fun a b h => by
     rw [row_same h]
     simp [el, Node.chars, Node.charss, headEl_chars, Line.text]
   cases s with
   | both a b =>
     by_cases h : a.text = b.text
-    · refine ⟨fun hl => ⟨_, row_seen _, ?_⟩, fun hl => ⟨_, row_seen _, ?_⟩⟩ <;>
+    · refine ⟨fun hl => ⟨_, row_seen _ _, ?_⟩, fun hl => ⟨_, row_seen _ _, ?_⟩⟩ <;>
         simp only [Step.old?, Step.new?, Option.some.injEq, Option.map_some] at hl ⊢ <;> subst hl
       · rw [ite_eq_left h.symm]; exact same _ _ h
       · rw [ite_eq_left h]; exact (same _ _ h).trans h
-    · obtain ⟨h1, h2, _, _⟩ := side_parts a b
+    · obtain ⟨h1, h2, _, _⟩ := side_parts best a b
       refine ⟨fun hl => ?_, fun hl => ?_⟩ <;> simp only [Step.old?, Step.new?, Option.some.injEq, Option.map_some] at hl ⊢ <;> subst hl
-      · refine ⟨sideLine .del OLDSIGN (a.head != b.head) a (oldParts a b), ?_, ?_⟩
-        · rw [row_differs h]; exact has_el (.head _) (has_el (.head _) has_self)
+      · refine ⟨sideLine .del OLDSIGN (a.head != b.head) a (oldParts best a b), (row_differs h).1, ?_⟩
         · rw [ite_eq_right (Ne.symm h), side_chars, h1]; simp [Line.text, String.append_assoc]
-      · refine ⟨sideLine .ins NEWSIGN (a.head != b.head) b (newParts a b), ?_, ?_⟩
-        · rw [row_differs h]; exact has_el (.tail _ (.head _)) (has_el (.head _) has_self)
+      · refine ⟨sideLine .ins NEWSIGN (a.head != b.head) b (newParts best a b), (row_differs h).2, ?_⟩
         · rw [ite_eq_right h, side_chars, h2]; simp [Line.text, String.append_assoc]
   | old a =>
     refine ⟨fun hl => ?_, fun hl => by simp [Step.new?] at hl⟩
@@ -429,72 +466,65 @@ theorem row_whole (s : Step Line) (l : Line) :
 意味: 前と後で違う所には、どれも、消えた所か加わった所の印がある。
 
 変数:
+* `best` — 違いを細かく探したか
 * `a` — 比較対象の行
 * `b` — 並べて示した、現在の行 -/
-theorem differences_marked (a b : Line) (h : a.text ≠ b.text) :
-    ∃ o n t, Has (rowEl (.both a b)) o ∧ Has (rowEl (.both a b)) n ∧ o.chars = OLDSIGN ++ a.text ∧ n.chars = NEWSIGN ++ b.text ∧
+theorem differences_marked (best : Bool) (a b : Line) (h : a.text ≠ b.text) :
+    ∃ o n t, Has (rowEl best (.both a b)) o ∧ Has (rowEl best (.both a b)) n ∧ o.chars = OLDSIGN ++ a.text ∧ n.chars = NEWSIGN ++ b.text ∧
       o.clear = OLDSIGN ++ t ∧ n.clear = NEWSIGN ++ t := by
-  obtain ⟨h1, h2, h3, _⟩ := side_parts a b
-  refine ⟨sideLine .del OLDSIGN (a.head != b.head) a (oldParts a b), sideLine .ins NEWSIGN (a.head != b.head) b (newParts a b),
-    (if a.head != b.head then "" else a.head) ++ String.join (unmarked (oldParts a b)), ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [row_differs h]; exact has_el (.head _) (has_el (.head _) has_self)
-  · rw [row_differs h]; exact has_el (.tail _ (.head _)) (has_el (.head _) has_self)
+  obtain ⟨h1, h2, h3, _⟩ := side_parts best a b
+  refine ⟨sideLine .del OLDSIGN (a.head != b.head) a (oldParts best a b), sideLine .ins NEWSIGN (a.head != b.head) b (newParts best a b),
+    (if a.head != b.head then "" else a.head) ++ String.join (unmarked (oldParts best a b)), (row_differs h).1, (row_differs h).2, ?_, ?_, ?_, ?_⟩
   · refine (side_chars ..).trans ?_; rw [h1]; simp [Line.text, String.append_assoc]
   · refine (side_chars ..).trans ?_; rw [h2]; simp [Line.text, String.append_assoc]
   · refine (side_clear _ (.inl rfl) ..).trans ?_; simp [String.append_assoc]
   · refine (side_clear _ (.inr rfl) ..).trans ?_; rw [← h3]
     by_cases he : a.head = b.head <;> simp [he, String.append_assoc]
 
-/-- 題名: 変わった行の中で、印の無い部分は、両方に同じ順で現れる部分を取れるだけ取ったものである
+/-- 題名: 違いを細かく探した比較では、変わった行の中で印の無い部分は、両方に同じ順で現れる部分を取れるだけ取ったものである
 
-意味: 前と後に同じ順で現れるどの部分の並びも、印の無い部分より多くはない。変わっていない所に、要らない印は付かない。違いのある範囲が大きすぎる行は除く。その行では、範囲をまとめて示し、そう書く。
+意味: 前と後に同じ順で現れるどの部分の並びも、印の無い部分より多くはない。変わっていない所に、要らない印は付かない。違いが多すぎて細かく探さない比較では、範囲をまとめて示し、そう書く。
 
 変数:
 * `a` — 比較対象の行
 * `b` — 並べて示した、現在の行
 * `l` — 両方の行に、この順で現れる部分の並び -/
-theorem marks_least (a b : Line) (l : List String) (hs : large a.parts b.parts = false) (h1 : l.Sublist a.parts) (h2 : l.Sublist b.parts) :
-    l.length ≤ (unmarked (oldParts a b)).length ∧ unmarked (oldParts a b) = unmarked (newParts a b) := by
-  obtain ⟨_, _, h3, h4⟩ := side_parts a b
-  exact ⟨h4 ▸ together_most hs h1 h2, h3⟩
+theorem marks_least (a b : Line) (l : List String) (h1 : l.Sublist a.parts) (h2 : l.Sublist b.parts) :
+    l.length ≤ (unmarked (oldParts true a b)).length ∧ unmarked (oldParts true a b) = unmarked (newParts true a b) := by
+  obtain ⟨_, _, h3, h4⟩ := side_parts true a b
+  exact ⟨h4 ▸ together_most h1 h2, h3⟩
 
-/-- 題名: 違いのある範囲が大きすぎる 2 つの行も、変わった行として並べられる
+/-- 題名: 文が同じで、行の段だけが違うときは、その行に、そう書いてある
 
-意味: 長すぎて細かく比べられないことを理由に、別の行と扱われることは無い。並べた行には、範囲をまとめて示していることが書かれる。
+意味: 段とは、行の頭の字下げと点である。
 
 変数:
+* `best` — 違いを細かく探したか
 * `a` — 比較対象の行
-* `b` — 現在の行 -/
-theorem long_fit (a b : Line) (h : large a.parts b.parts = true) (ht : a.text ≠ b.text) : 0 < fitLine a b := by
-  have hm : 0 < max a.parts.length b.parts.length := by
-    rcases Nat.eq_zero_or_pos (max a.parts.length b.parts.length) with h0 | h0
-    · have ha : a.parts = [] := List.eq_nil_of_length_eq_zero (by omega)
-      have hb : b.parts = [] := List.eq_nil_of_length_eq_zero (by omega)
-      rw [ha, hb] at h; exact absurd h (by decide)
-    · exact h0
-  simp only [fitLine, ite_eq_right ht, h, ite_true]
-  split <;> omega
+* `b` — 並べて示した、現在の行 -/
+theorem level_said (best : Bool) (a b : Line) (h : a.parts = b.parts) (hh : a.head ≠ b.head) : Says (rowEl best (.both a b)) LEVEL := by
+  have ht : a.text ≠ b.text := fun e => hh (by simpa only [Line.text, h, String.append_left_inj] using e)
+  simp only [rowEl, ite_eq_right ht, ite_eq_left h]
+  exact has_el (List.mem_append_right _ (.head _)) (has_el (.head _) (has_text _))
 
-/-- 題名: 違いのある範囲をまとめて示した行があれば、読み下しの比較にそう書く
+/-- 題名: 違いが多すぎて細かく探さなかったときは、読み下しの比較にそう書く
+
+意味: 細かく探さない比較では、変わった行を順に並べ、違いのある範囲をまとめて示す。
 
 変数:
 * `old` — 比較対象の読み下しの行
-* `new` — 現在の読み下しの行
-* `a` — 比較対象の行
-* `b` — 並べて示した、現在の行 -/
-theorem coarse_said (old new : List Line) (a b : Line) (h : .both a b ∈ rowsOf old new) (ht : a.text ≠ b.text)
-    (hl : large a.parts b.parts = true) : Says (readingDiff old new) COARSE := by
-  have : (rowsOf old new).any coarse = true := List.any_eq_true.mpr ⟨_, h, by simp [coarse, ht, hl]⟩
-  have hk : el .p [.text COARSE] "fh" ∈ when ((rowsOf old new).any coarse) [el .p [.text COARSE] "fh"] := by
-    rw [this]; exact List.mem_cons_self
-  have ht : Has (el .p [.text COARSE] "fh") (.text COARSE) := has_el (.head _) (has_text _)
-  have hd : Has (readingDiff old new) (.text COARSE) := has_el (.tail _ (List.mem_append_left _ hk)) ht
-  exact hd
+* `new` — 現在の読み下しの行 -/
+theorem coarse_said (old new : List Line) (h : fine old new = false) : Says (readingDiff old new) COARSE := by
+  have hk : el .p [.text COARSE] "fh" ∈ when (!fine old new) [el .p [.text COARSE] "fh"] := by rw [h]; exact .head _
+  exact has_el (.tail _ (List.mem_append_left _ hk)) (has_el (.head _) (has_text _))
 
 /-- 題名: 同じ読み下しどうしを比べると、どの行にも印は付かない
 
 変数:
 * `xs` — 読み下しの行 -/
-theorem same_unmarked (xs : List Line) : rowsOf xs xs = xs.map fun l => .both l l := together_self fitLine xs
+theorem same_unmarked (xs : List Line) : rowsOf xs xs = xs.map fun l => .both l l := by
+  unfold rowsOf sameLines; dsimp only
+  rw [together_self]
+  exact between_same _ (by split <;> rfl) xs
 
 end Flowtract.Viewer

@@ -457,6 +457,8 @@ partial def phrasesIn : A → Std.HashSet Name → Std.HashSet Name
 data of the vocabulary, the counts as a line, and what the quality check needs
 (`Flowtract.Reading.Quality`). -/
 structure All where
+  /-- Whether they were made at all; the rest is empty where they were not. -/
+  made : Bool := true
   readings : Std.HashMap String String := {}
   vocabulary : String := "null"
   counts : String := ""
