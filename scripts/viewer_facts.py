@@ -15,10 +15,11 @@ difference: these are read from the data. How the page sorts and shortens is not
 """
 import json
 
-ORIGIN = {"author": "要件の作成者", "inputSchema": "入力テーブルのスキーマの宣言", "existingSchema": "SQL から決まる、既にあるテーブルの列", "externalContract": "外部の処理の契約", "executionEnvironment": "実行環境の容量"}
+ORIGIN = {"author": "要件の作成者", "inputSchema": "入力テーブルのスキーマの宣言", "existingSchema": "SQL から決まる、既にあるテーブルの列", "externalContract": "外部の処理の契約", "executionEnvironment": "実行環境の容量",
+          "currentTime": "実行の時点"}
 SIZE = {"count": "行数", "rowNumber": "行の番号", "length": "文字列や配列の長さ"}
 CONTRACTS = "「証明済み」は、外部の処理の契約のもとでの保証です。"
-PLACED = ("外部の処理の契約", "実行環境の容量")
+READING = "成果物の読み取り"
 WORDS = {"proved": "証明済み", "notProved": "未証明", "counterexample": "反例あり", "unformalized": "未形式化",
          "provedWithUnformalized": "証明済み・未形式化あり", "provedUnderContracts": "証明済み（外部契約が前提）",
          "provedWithUnformalizedUnderContracts": "証明済み（外部契約が前提）・未形式化あり"}
@@ -211,18 +212,30 @@ class Facts:
             confirm.append(([q["table"], "テーブル全体", "宣言したスキーマと一致する", ORIGIN["inputSchema"]], [whose(f) for f in more] or [whose(fact(["外部で確認する前提"], []))]))
         for kind, rows in (("needingOutsideConfirmation", confirm), ("undetermined", confirm), ("unusedInThisRun", unused)):
             for q in asm.get(kind) or []:
-                if q.get("origin") not in (None, "author"):
+                if q.get("origin") not in (None, "author") and any((p.get("origin") or p["kind"]) == q["origin"] for p in res.get("outsidePremises") or []):
                     continue
                 places = self.premise(q)
-                places[0] = places[0] + [self.title(q["name"])] + ([USE["undetermined"]] if kind == "undetermined" else []) + [ORIGIN.get(q.get("origin"), "記録なし")]
+                places[0] = places[0] + [self.title(q["name"])] + ([USE["undetermined"]] if kind == "undetermined" else []) + [ja.get(x, x) for x in ((q.get("stateBeforeRun") or {}).get("text"), q.get("momentOfRun")) if x] + [ORIGIN.get(q.get("origin"), "記録なし")]
                 rows += [(x, [whose(fact([], []))]) for x in places]
+        for q in outside("existingSchema"):
+            confirm.append(([q["table"], "テーブル全体", "実行の前からあるなら、期待するカラムを、その順序と型で持つ", ORIGIN["existingSchema"]],
+                            [whose(fact(["外部で確認する前提", "@tr|" + str(len(confirm) + 1), f"期待するカラム（{len(q['columns'])}）"], [["順", "カラム", "型"]] + [[str(i + 1), c["name"], c["type"]] for i, c in enumerate(q["columns"])], "tr", count=True))]))
+        for q in outside("currentTime"):
+            for i, n in enumerate(q["nodes"]):
+                confirm.append(([n] + ([ja.get(q["text"], q["text"]), ORIGIN["currentTime"]] if i == 0 else []), [whose(fact([], []))]))
         for q in outside("executionEnvironment"):
             for i, n in enumerate(q["nodes"]):
                 confirm.append(([n, SIZE.get(q["size"], q["size"])] + ([ja.get(q["text"], q["text"]), ORIGIN["executionEnvironment"]] if i == 0 else []), [whose(fact([], []))]))
+        said = {}
+        for w in res.get("warnings") or []:
+            said.setdefault(w["confirm"], []).append(w["subject"])
+        for text, about in said.items():
+            for i, n in enumerate(about):
+                confirm.append(([n or "特定できない"] + ([ja.get(text, text), READING] if i == 0 else []), [whose(fact([], []))]))
         for q in (res.get("contracts") or {}).get("notCalled") or []:
             unused.append(([q["name"], "この検証対象の SQL は呼び出さない", "宣言した契約", ORIGIN["externalContract"]], [whose(fact([], []))]))
         # a premise is a row per table it is about, and is counted once
-        mine = sum(len(outside(k)) for k in ("contract", "inputSchema", "executionEnvironment")) + sum(
+        mine = sum(len(outside(k)) for k in ("contract", "inputSchema", "existingSchema", "currentTime", "executionEnvironment")) + len(said) + sum(
             1 for k in ("needingOutsideConfirmation", "undetermined") for q in asm.get(k) or [] if q.get("origin") in (None, "author"))
         open_ = {}
         for q in (res.get("propositions") or []) + ([res["normalExecution"]] if res.get("normalExecution") else []):
@@ -230,7 +243,7 @@ class Facts:
                 w = e.get("witnessRows")
                 if w and w["code"] != "nonEmptyTables" and q["id"] not in open_.setdefault(w["text"], []):
                     open_[w["text"]].append(q["id"])
-        ms = [m for m in t["modelConditions"] if m["name"] not in PLACED]
+        ms = t["modelConditions"]
         out.append(fact(at + ["別途確認すること"], ([[f"外部で確認する前提 {mine} 件"]] if mine else []) + [[ja.get(x, x)] + ids for x, ids in open_.items()] + ([[f"（{len(ms)} 件）", "、".join(m["name"] for m in ms)]] if ms else []), "li", count=True))
         if ms:
             model = at + [f"実行環境について確認すること（{len(ms)} 件）", "@.mc|0"]

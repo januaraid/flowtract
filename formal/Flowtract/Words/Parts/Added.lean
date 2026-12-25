@@ -352,7 +352,6 @@ reading_noun nwHalvesState : "例：更新前の状態を持つテーブル t �
 reading_noun nwHalvesOnes : "例：結果のどの行の値も 1 であるという要件の文" := Verify.Halves.ones
 reading_noun nwHalvesWorld : "例：外部の処理の無い実行環境" := Verify.Halves.world
 reading_noun nwTopicTimeZone : "既定のタイムゾーンについての確認事項" := Verify.ModelConditions.Topic.timeZone
-reading_noun nwTopicExistingSchema : "実行の前からあるテーブルの列についての確認事項" := Verify.ModelConditions.Topic.existingSchema
 reading_noun nwTopicInputs : "実行中の入力テーブルについての確認事項" := Verify.ModelConditions.Topic.inputs
 reading_noun nwTopicViewReading : "ビューを読む時点についての確認事項" := Verify.ModelConditions.Topic.viewReading
 reading_phrase nwViewScopeOf (d : Translate.Delivered) : "対象がビューである変換{d}の報告に添える、いつの行について述べるかの文" := Verify.viewScopeOf d

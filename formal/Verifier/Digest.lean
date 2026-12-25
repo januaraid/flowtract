@@ -27,7 +27,8 @@ is compiled in (`tool_semantics%`, elaborated when this file is compiled) and is
 of the executable. It is not typed by hand, and it changes with every change of a
 declaration the roots reach, because this file is compiled again when the formal package
 changes. What remains trusted: that the executable was built from that environment by the
-unmodified build.
+unmodified build. While this file is compiled, SHA-256 runs as native code (the library `Sha256` of
+`lakefile.toml`: the same source, compiled as for the executable); everything else is interpreted.
 -/
 
 open Lean Meta
