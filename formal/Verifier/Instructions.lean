@@ -100,7 +100,7 @@ def modelRowLine (t : Schema.Table) : String :=
     (if dropped.isEmpty then "" else "; not in the model (no value semantics): " ++ ", ".intercalate dropped)
 
 /-- A value of a type as Lean source, for an example of a row. -/
-def sampleValue : GoogleSql.Core.SqlType → String
+partial def sampleValue : GoogleSql.Core.SqlType → String
   | .bool => "Value.bool false"
   | .int64 => "Value.int 0"
   | .string => "Value.str \"\""
@@ -117,7 +117,7 @@ def sampleValue : GoogleSql.Core.SqlType → String
   | .geography => "some (.geography \"POINT(0 0)\")"
   | .range _ => "some (.range none none)"
   | .array _ => "some (.arr [])"
-  | .struct fs => "some (.struct [" ++ ", ".intercalate (fs.map fun _ => "…") ++ "])"
+  | .struct fs => "some (.struct [" ++ ", ".intercalate (fs.map (sampleValue ·.2)) ++ "])"
 
 def sampleRow (t : Schema.Table) : String := "[" ++ ", ".intercalate ((modelColumns t).map (sampleValue ·.2)) ++ "]"
 
