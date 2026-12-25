@@ -4,7 +4,8 @@ import Flowtract.Verify
 # Contracts.Examples — one contract for each form of a call
 
 Examples to copy from. No SQL of this project calls these functions, so they do not stand in the list `Contracts.contracts`;
-a project adds the ones its SQL calls. Each says only what the documentation of the function gives a ground for.
+a project adds the ones its SQL calls. Everything but the two clauses is written out: the names of other constants, `++` and `map`
+are not followed there. Each says only what the documentation of the function gives a ground for.
 Functions of the user, tables and models are fictional.
 -/
 
@@ -42,12 +43,12 @@ def normalizeEmail : Contract where
 
 /-! ## An aggregate -/
 
-/-- 題名: HyperLogLog++ のスケッチについては、型のほかに何も約束されない
+/-- 題名: 地点の集まりの重心については、型のほかに何も約束されない
 
-意味: `HLL_COUNT.INIT(STRING)` の契約。 -/
-def sketch : Contract where
-  callee := { fn := "HLL_COUNT.INIT" }
-  form := .aggregate [.string] .bytes
+意味: `ST_CENTROID_AGG(GEOGRAPHY)` の契約。 -/
+def centroid : Contract where
+  callee := { fn := "ST_CENTROID_AGG" }
+  form := .aggregate [.geography] .geography
 
 /-! ## Table functions -/
 
@@ -59,20 +60,16 @@ def forecast : Contract where
   form := .tables [] [("forecast_timestamp", .timestamp), ("forecast_value", .float64)]
   consts := [.struct [("horizon", .int64)]]
 
-/-- 意味: ベクトル検索の、探される表の列。 -/
-def base : List (String × SqlType) := [("product_id", .int64), ("embedding", .array .float64)]
-
-/-- 意味: ベクトル検索の、検索の表の列。 -/
-def queries : List (String × SqlType) := [("review_id", .int64), ("embedding", .array .float64)]
-
 /-- 題名: ベクトル検索の結果の行は、検索の表の行と探される表の行の組で、検索の行 1 つにつき多くても 5 行である
 
 意味: `VECTOR_SEARCH(…, 'embedding', …, top_k => 5)` の契約。最も近い行が返ること、ちょうど 5 行が返ること、失敗しないことは、約束しない。
 索引を使う検索は近似である。 -/
 def nearest : Contract where
   callee := { fn := "VECTOR_SEARCH" }
-  form := .tables [base.map (·.2), queries.map (·.2)] [("query", .struct queries), ("base", .struct base), ("distance", .float64)]
-  inputs := base.map (·.1) ++ queries.map (·.1)
+  form := .tables [[.int64, .array .float64], [.int64, .array .float64]]
+    [("query", .struct [("review_id", .int64), ("embedding", .array .float64)]),
+     ("base", .struct [("product_id", .int64), ("embedding", .array .float64)]), ("distance", .float64)]
+  inputs := ["product_id", "embedding", "review_id", "embedding"]   -- the columns of the base table, then those of the query table
   consts := [.string, .int64]
   options := ["column_to_search", "top_k"]
   allows := Clause.both (Clause.rowsPaired [2, 2] 1 0) (Clause.atMostPerRow [2, 2] 1 5)
@@ -82,6 +79,6 @@ theorem nearest_realizable : nearest.Realizable :=
   nearest.realizable_of_fails fun _ _ => trivial
 
 /-- 意味: ここに挙げた契約の一覧。 -/
-def all : List Contract := [containsSubstr, answer, normalizeEmail, sketch, forecast, nearest]
+def all : List Contract := [containsSubstr, answer, normalizeEmail, centroid, forecast, nearest]
 
 end Contracts.Examples

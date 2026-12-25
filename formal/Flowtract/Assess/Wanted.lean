@@ -62,7 +62,7 @@ def paramOf : List Token → Param
   | ts => ⟨"", sort ts⟩
 where
   sort : List Token → Option String
-    | .word "MODEL" :: _ => some "MODEL"
+    | .word "MODEL" :: ts => some ("MODEL " ++ String.join (ts.map fun | .word w => w | .sign c => c.toString | .quoted _ => ""))
     | .word "TABLE" :: _ | .sign '(' :: .word "SELECT" :: _ | .sign '(' :: .word "WITH" :: _ | .sign '(' :: .word "FROM" :: _ => some "a table"
     | [.quoted _] => some "STRING"
     | _ => none
@@ -105,8 +105,11 @@ def ofWords (declared : List String) (sql : String) : List Wanted :=
   (fns.flatMap fun up => (callsNamed up [] ts).map fun ps =>
     let fn := writtenIn sql.toList up
     let tables := (ps.filter (·.type == some "a table")).length
-    let isTable := 0 < tables || ps.any (·.type == some "MODEL")
-    { function := fn, params := ps, result := none, columns := []
+    let isTable := 0 < tables || ps.any fun p => (p.type.bind (Feature.after? "MODEL ")).isSome
+    { function := fn, result := none, columns := []
+      params := ps.map fun p => match p.type.bind (Feature.after? "MODEL ") with
+        | some m => { p with type := some ("MODEL " ++ writtenIn sql.toList m) }
+        | none => p
       form := if !isTable then "a function in an expression (scalar, aggregate or window), or a table function without a table (tables [])"
         else if tables = 1 then "a table function with one table: rowwise if the documentation says that it works row by row and hands the columns of the table on, table otherwise"
         else "a table function with " ++ toString tables ++ " tables (tables)"

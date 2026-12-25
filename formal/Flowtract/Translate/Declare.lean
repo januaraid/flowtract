@@ -89,8 +89,13 @@ def names (fn : String) : Option (List Place) :=
   | [ns, f] => if ns ∈ namespaces ∧ isCapital f then some [⟨[ns], f⟩] else routinePlaces fn
   | _ => routinePlaces fn
 
+/-- 意味: 1 つの関数の別の名前。解析器の答えには、いつも後ろの名前で現れる。 -/
+def aliases : List (String × String) :=
+  [("CEILING", "ceil"), ("POWER", "pow"), ("SUBSTRING", "substr"), ("CHARACTER_LENGTH", "char_length"), ("OCTET_LENGTH", "byte_length"),
+   ("STDDEV", "stddev_samp"), ("VARIANCE", "var_samp"), ("REGEXP_SUBSTR", "regexp_extract")]
+
 /-- The name of a function the analyzer has itself, in its answers. -/
-def ownAnswered (fn : String) : String := "GoogleSQL:" ++ fold fn
+def ownAnswered (fn : String) : String := "GoogleSQL:" ++ (aliases.lookup fn).getD (fold fn)
 
 /-- 意味: 解析器が既に持っていて、Flowtract が意味を与えていない関数。宣言は要らない。 -/
 def isOwn (fn : String) : Bool := decide (fn ∈ ownNames ∧ Tree.usesOf (ownAnswered fn) = [])

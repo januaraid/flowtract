@@ -409,7 +409,7 @@ def withoutRule (f : Feature) : Bool :=
         unruled ((e.parse (m "googlesql.AnyResolvedExprProto")).map fun _ => ()) arm
     w.text == "pseudo_column" || w.text != "cast" && constructNames.contains w.text &&
       ["_node", "_base_node"].all fun x => refused ("resolved_" ++ w.text ++ x)
-  | .function w => !names.any fun n => Feature.ofAnalyzerFunction n == f || n == "GoogleSQL:$" ++ w.text.toLower
+  | .function w => !names.any fun n => Feature.ofAnalyzerFunction n == f || n == "GoogleSQL:$" ++ w.text.toLower || n == Translate.ownAnswered w.text
   | .operator _ | .otherFunction | .unknownFunction => !names.any fun n => Feature.ofAnalyzerFunction n == f
   | _ => false
 
@@ -448,6 +448,13 @@ def notFound? (message : String) : Option String :=
       | none => go cs
   (go message.toList).map String.ofList
 
+/-- 意味: 契約から宣言した関数に、この引数の呼び出しに合うものが無い、という解析器のメッセージか。宣言した関数は、`組:名前` の形で名指しされる
+（GoogleSQL の関数には組の名前が付かない）。 -/
+def unmatched (message : String) : Bool :=
+  match message.splitOn "No matching signature for " with
+  | _ :: rest :: _ => ((rest.splitOn "\n").headD "").toList.contains ':'
+  | _ => false
+
 /-- 意味: 解析器が知らない関数による妨げ。`path` は名前の部分の並び。 -/
 def ofUnknown (part : Part) (path : List String) : Obstacle :=
   let name := ".".intercalate path
@@ -471,7 +478,10 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
       if l.any fun x => (Feature.after? "Model not found: " x.2.2).isSome then
         [⟨.matter .missingContract, some part, .analysis,
           "the model is not known: a call that uses a model needs an external contract of the function with this model"⟩]
-      else [])
+      else []) ++
+      if unmatched m then [⟨.matter .contractMismatch, some part, .analysis,
+          "the function has an external contract, but none for a call with these arguments: a contract of its own is needed for each set of arguments"⟩]
+      else []
   | s => [ofStop (some part) s]
 
 /-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` のすべてで、ここで加える
