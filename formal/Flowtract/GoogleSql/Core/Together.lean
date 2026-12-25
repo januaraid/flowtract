@@ -14,7 +14,8 @@ size exceeds INT64. If these could not hold together, the goal would be true for
 
 `calm` fails for a plan that measures the size of something that is there without any input: of
 rows written in the query, of the rows of an external table function, of a text in a row of an
-aggregation without keys. There the statement would be false in general (64 joined tables of two
+aggregation without keys. A COUNT over no row is 0 whatever is computed beside it (`Rel.still`), so a filter
+by a variable of a script or by a subquery below a COUNT passes. Elsewhere the statement would be false in general (64 joined tables of two
 written rows have 2 ^ 64 rows), and one run has to be computed (`Closure.SizeFits` is decidable).
 
 The premises **the author** states are not covered: that they can hold together is shown by the
@@ -39,6 +40,22 @@ def Rel.dry (E : String → Bool) : Rel → Bool
   | .recur _ b _ => b.dry E
   | .table .. => false
 
+/-- **No row comes out, and none is met early**: `dry` for the rows alone. An expression may still be evaluated on a row that is never
+counted, because a subquery in it reads something: the value of a variable, a table a script has written.
+
+意味: 入力のテーブルのうち `E` のものが空なら、行が無く、早く評価される行も無いこと。副問い合わせは、空でないものを読んでもよい。
+
+例: `WHERE x = 変数` で絞った空のテーブル。 -/
+def Rel.still (E : String → Bool) : Rel → Bool
+  | .scan n => E n
+  | .values _ rows => rows.isEmpty
+  | .filter _ q | .project _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .call _ _ _ q
+  | .rowwise _ _ _ _ q | .apply _ _ _ q => q.still E
+  | .join _ _ _ _ l r => l.dry E && r.dry E
+  | .union l r => l.still E && r.still E
+  | .agg keys _ q => !keys.isEmpty && q.still E
+  | .recur .. | .table .. => false
+
 /-- **No size is measured where there may be something**: every operator that measures a size
 stands on an input that is empty.
 
@@ -49,8 +66,10 @@ def Rel.calm (E : String → Bool) : Rel → Bool
   | .filter p q => q.calm E && (q.dry E || p.sizes.isEmpty)
   | .project es q => q.calm E && (q.dry E || (Expr.sizesAll es).isEmpty)
   | .join _ _ _ on l r => l.calm E && r.calm E && (l.dry E && r.dry E || on.sizes.isEmpty)
-  | .agg keys aggs q => q.calm E && (q.dry E || (Rel.agg keys aggs q).ownSizes.isEmpty)
-  | .window part order f args q => q.calm E && (q.dry E || (Rel.window part order f args q).ownSizes.isEmpty)
+  | .agg keys aggs q => q.calm E && (q.dry E || (Rel.agg keys aggs q).ownSizes.isEmpty ||
+      q.still E && (Expr.sizesAll (keys ++ aggs.flatMap (·.args))).isEmpty)
+  | .window part order f args q => q.calm E && (q.dry E || (Rel.window part order f args q).ownSizes.isEmpty ||
+      q.still E && (Expr.sizesAll (part ++ order.map (·.1) ++ args)).isEmpty)
   | .unnest e _ q => q.calm E && (q.dry E || e.sizes.isEmpty)
   | .union l r => l.calm E && r.calm E
   | .distinct q => q.calm E
@@ -154,6 +173,9 @@ theorem Rel.den_dry (hdb : db.EmptyAt E) : ∀ (q : Rel), q.dry E = true → ∀
 theorem Den.settle_nil {d : Den} (h : d.rows = []) (b : Bool) (p : Part) : (d.settle b p).rows = [] := by
   unfold Den.settle; split <;> first | exact h | rfl
 
+theorem Den.settle_none {d : Den} (h : d.rows = [] ∧ d.late = []) (b : Bool) (p : Part) : (d.settle b p).rows = [] ∧ (d.settle b p).late = [] := by
+  unfold Den.settle; split <;> simp [h]
+
 /-- **On empty tables such a query has no row**, whatever is evaluated on the way.
 
 意味: `E` のテーブルが空なら、`bare` の成り立つ問い合わせの結果に行は無い。途中の評価が失敗しても成り立つ。 -/
@@ -194,6 +216,50 @@ theorem Rel.den_bare (hdb : db.EmptyAt E) : ∀ (q : Rel), q.bare E = true → �
     split <;> rfl
   | .table .., h, _, _, _ => nomatch h
 
+/-- **On empty tables such a query has no row, and meets none early.** -/
+theorem Rel.den_still (hdb : db.EmptyAt E) : ∀ (q : Rel), q.still E = true → ∀ (ch : Choice) (s : Site) (out : Cells),
+    (q.den w db ch s out).rows = [] ∧ (q.den w db ch s out).late = []
+  | .scan n, h, ch, s, out => by unfold Rel.den; rw [hdb n h]; simp
+  | .values _ rows, h, ch, s, out => by simpa [Rel.still, Rel.den] using h
+  | .filter p q, h, ch, s, out => by
+    have i := Den.settle_none (q.den_still hdb h (ch.kid 0) (s.under p.drops) out)
+    simp [Rel.den, Den.filter, i]
+  | .project es q, h, ch, s, out => by
+    have i := Den.settle_none (q.den_still hdb h (ch.kid 0) (s.at 0) out)
+    simp [Rel.den, Den.project, i]
+  | .window part order f args q, h, ch, s, out => by
+    have i := Den.settle_none (q.den_still hdb h (ch.kid 0) (s.at 0) out)
+    simp [Rel.den, Den.window, Den.windowOf, Den.groups, Den.keysOf, i]
+  | .unnest e o q, h, ch, s, out => by
+    have i := Den.settle_none (q.den_still hdb h (ch.kid 0) ((s.at 0).under (!o)) out)
+    simp [Rel.den, Den.unnest, i]
+  | .distinct q, h, ch, s, out => by
+    have i := q.den_still hdb h (ch.kid 0) (s.at 0) out
+    simp [Rel.den, Den.distinct, i]
+  | .limit order m q, h, ch, s, out => by
+    have i := Den.settle_none (q.den_still hdb h (ch.kid 0) (s.at 0) out)
+    simp [Rel.den, Den.limit, Den.sorted, sortBy, i]
+  | .call f consts args q, h, ch, s, out => by
+    have i := Den.settle_none (q.den_still hdb h (ch.kid 0) (s.at 0) out)
+    simp [Rel.den, Den.call, Den.append, i]
+  | .rowwise f consts is m q, h, ch, s, out => by
+    have i := q.den_still hdb h (ch.kid 0) (s.at 0) out
+    simp [Rel.den, Den.rowwise, i]
+  | .apply k m sub q, h, ch, s, out => by
+    have i := Den.settle_none (q.den_still hdb h (ch.kid 0) (s.at 0) out)
+    simp [Rel.den, Den.apply, Den.append, i]
+  | .union l r, h, ch, s, out => by
+    simp only [Rel.still, Bool.and_eq_true] at h
+    simp [Rel.den, Den.union, l.den_still hdb h.1, r.den_still hdb h.2]
+  | .join k wl wr on l r, h, ch, s, out => by
+    rw [Rel.den_dry hdb (.join k wl wr on l r) h]; exact ⟨rfl, rfl⟩
+  | .agg keys aggs q, h, ch, s, out => by
+    simp only [Rel.still, Bool.and_eq_true, Bool.not_eq_true'] at h
+    have hk : (exprsOf w.env out keys).isEmpty = false := by simpa [exprsOf] using h.1
+    have i := Den.settle_none (q.den_still hdb h.2 (ch.kid 0) (s.at 0) out)
+    simp [Rel.den, Den.agg, Den.keptGroups, hk, Den.groups, Den.keysOf, i]
+  | .recur .., h, _, _, _ | .table .., h, _, _, _ => nomatch h
+
 theorem AggFn.size_none (w : World) (s : Site) (ord : Shuffle Row) (a : AggFn) : Sized [] (a.run w s ord []).errs := by
   induction a generalizing ord <;> simp only [AggFn.run, Shuffle.run_nil, AggFn.given_nil, AggMods.apply_nil, AggMods.tried_nil, List.flatMap_nil, List.append_nil]
   case of m a ih =>
@@ -223,7 +289,7 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
   induction q with
   | scan n => intro _ ch s out; exact Rel.size_step _ nofun nofun nofun
   | values => intro _ ch s out; exact .nil
-  | filter p q ih | project es q ih | window part order f args q ih | unnest e o q ih | limit order m q ih
+  | filter p q ih | project es q ih | unnest e o q ih | limit order m q ih
   | call f consts args q ih =>
     intro h ch s out
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
@@ -266,15 +332,25 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
       · cases List.mem_singleton.1 hx; exact hb hc _ _ _
       · cases e
         exact (Rel.size_errs _ _ _ _ _ _).mono fun k hk => by rw [List.isEmpty_iff.1 hS] at hk; exact hk
+  | window part order f args q ih =>
+    intro h ch s out
+    simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
+    rcases h.2 with (hd | hS) | ⟨hd, hS⟩
+    · refine void (Rel.den_dry hdb _ ?_ _ _ _); exact hd
+    · refine one _ (fun s => ⟨_, rfl⟩) (fun _ _ e => by cases e) (ih h.1) ?_ ch s out; exact hS
+    · have i := Den.settle_none (q.den_still (w := w) hdb hd (ch.kid 0) (s.at 0) out)
+      simp only [Rel.den, Den.window, Den.windowOf, Den.groups, Den.keysOf, Den.settle_errs, i, List.map_nil, List.eraseDups_nil, List.zipIdx_nil,
+        List.flatMap_nil, List.append_nil, exprsOf, ← List.map_append]
+      exact (ih h.1 _ _ _).append (errsOn_sized.mono fun k hk => by rw [List.isEmpty_iff.1 hS] at hk; exact hk)
   | agg keys aggs q ih =>
     intro h ch s out
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
-    rcases h.2 with hd | hS
+    have hr : ∀ a ∈ aggSpec w aggs ch s out, ∀ i, Sized [] (a.2 i []).errs := by
+      intro a ha i
+      obtain ⟨x, -, rfl⟩ := List.mem_map.1 ha
+      exact AggFn.size_none _ _ _ _
+    rcases h.2 with (hd | hS) | ⟨hd, hS⟩
     · -- without keys there is one group, without rows
-      have hr : ∀ a ∈ aggSpec w aggs ch s out, ∀ i, Sized [] (a.2 i []).errs := by
-        intro a ha i
-        obtain ⟨x, -, rfl⟩ := List.mem_map.1 ha
-        exact AggFn.size_none _ _ _ _
       simp only [Rel.den, q.den_dry hdb hd]
       cases hk : (exprsOf w.env out keys).isEmpty
       · simp [Den.agg, Den.keptGroups, hk, Den.groups, Den.keysOf, Den.void, Den.settle, Den.ready, Den.reach, errsOn, Sized]
@@ -284,6 +360,30 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
         exact .flatMap fun d hd => by
           obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd; exact hr a ha _
     · exact one _ (fun s => ⟨_, rfl⟩) (fun _ _ e => by cases e) (ih h.1) hS ch s out
+    · -- nothing to aggregate; the keys and the arguments may be evaluated, and measure no size
+      have i := Den.settle_none (q.den_still (w := w) hdb hd (ch.kid 0) (s.at 0) out)
+      have ha : exprsOf w.env out keys ++ (aggSpec w aggs ch s out).args = exprsOf w.env out (keys ++ aggs.flatMap (·.args)) := by
+        simp only [exprsOf, List.map_append, List.map_flatMap, Den.AggSpec.args, aggSpec, List.flatMap_map]
+        congr 1
+        rw [← List.zipIdx_map_fst 0 aggs, List.flatMap_map]
+        simp
+      have hq := (ih h.1 (ch.kid 0) (s.at 0) out).append
+        (errsOn_sized (w := w) (out := out) (es := keys ++ aggs.flatMap (·.args)) (cs := (q.den w db (ch.kid 0) (s.at 0) out).reach)
+          |>.mono fun k hk => by rw [List.isEmpty_iff.1 hS] at hk; exact hk)
+      simp only [Rel.den, Den.agg, Den.settle_errs, ha, i, Den.groups, Den.keysOf, List.map_nil, List.eraseDups_nil, List.zipIdx_nil,
+        List.flatMap_nil, List.append_nil]
+      refine hq.append (.flatMap fun x hx => .flatMap fun d hd => ?_)
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd
+      have : y.1.2 = [] := by
+        have hy := List.fst_mem_of_mem_zipIdx hy
+        split at hy
+        · unfold Den.keptGroups at hy
+          split at hy
+          · rw [List.mem_singleton.1 hy]
+          · simp [Den.groups, Den.keysOf] at hy
+        · cases hy
+      rw [this]; exact hr a ha _
 
 end
 

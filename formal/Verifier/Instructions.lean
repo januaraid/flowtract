@@ -267,8 +267,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     (printed.filter (·.group == group)).flatMap fun it =>
       ["### `" ++ it.name ++ "` (" ++ it.kind ++ ")", ""] ++ fenced "lean" it.text ++ [""]
   let library := section_ "Definitions of the formal package"
-    (["The generated module imports `Flowtract.Verify`. The lemmas for pipelines are in `Flowtract.GoogleSql.Core.Several`, those for counterexamples in `Flowtract.Verify.Counterexample`: import these two as well." ++
-        (if i.plain then "" else " The goals of a pipeline with cases are in `Flowtract.Verify.Cases`, the lemmas about them in `Flowtract.Verify.CaseParts` and `Flowtract.Verify.Branches`, those about MERGE and appended rows in `Flowtract.GoogleSql.Core.Merge.Newest` and `Flowtract.GoogleSql.Core.Merge.Variable` (the list of partitions of `insert_overwrite`), an ASSERT NOT EXISTS in `Flowtract.GoogleSql.Core.Merge.Asserts`: import these, too."),
+    (["The generated module imports `Flowtract.Verify`. **Import `Flowtract.Verify.Toolbox` in the module of your proofs**: it has every definition and lemma printed here, those for pipelines, scripts, MERGE and counterexamples included.",
       "",
       "Printed here: every declaration of the formal package that the goal definitions `Flowtract.Verify.postGoal`, `successGoal`, `runGoal`, `satGoal` and `satShown`, those of the same names in `Flowtract.Verify.Program`, or the statement of a lemma of \"Lemmas that usually help\", use — directly or through the type or the body of another printed definition — in the order of the source (" ++
         toString (printed.filter (·.group == "definition")).length ++ " declarations) — except the meaning of the single SQL functions and of the rarer aggregates (" ++
@@ -304,7 +303,18 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     | some t => t.proposition.statement.toString
     | none => "<statement>"
   let tables := i.model.inputs.zipIdx.map fun (t, k) => (t, toString (k + 1))
+  -- a model that measures a size (COUNT, MERGE) is outside `satShown_of_input`; `satShown_empty` covers it, and then no row is shown
+  let measures := !(GoogleSql.Core.Closure.sizes shape.nodes shape.target).isEmpty
   let satText (name : String) (as : List Lean.Name) : String :=
+    if measures then
+    "-- The premises can hold together. The SQL counts rows, so `satShown_of_input` does not apply; `satShown_empty` shows it for input tables without rows.\n" ++
+    "theorem " ++ name ++ " : satShown " ++ ns ++ ".model " ++ all ++ " " ++ asNames as ++ " .empty := by\n" ++
+    "  refine satShown_empty (by decide) " ++ (if i.model.contracts.isEmpty then "nofun" else "?_") ++ " (by decide) " ++ (if as.isEmpty then "nofun" else "fun a ha db empty => ?_") ++ "\n" ++
+    (if i.model.contracts.isEmpty then "" else
+      "  · -- every contract can be met: Contract.realizable_of_fails, Contract.realizable_of_row or Contract.realizable_of_output\n    sorry\n") ++
+    (if as.isEmpty then "\n" else
+      "  · -- every stated assumption holds of tables without rows: `empty _ rows h : rows = []` for `h : db \"<table>\" = some rows`\n    sorry\n\n")
+    else
     "-- The premises can hold together, for input tables with rows.\n" ++
     "theorem " ++ name ++ " : satShown " ++ ns ++ ".model " ++ all ++ " " ++ asNames as ++ " .filled := by\n" ++
     "  refine satShown_of_input (by decide) " ++ (if i.model.contracts.isEmpty then "nofun" else "?_") ++ " (by decide) (fun n =>" ++
@@ -332,7 +342,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "The frame of the theorems, for the first proposition:",
       ""] ++
      fenced "lean"
-       ("import " ++ ns ++ "\nimport Flowtract.GoogleSql.Core.Several\nimport Flowtract.Verify.CaseParts\nimport Flowtract.Verify.Counterexample   -- to write a counterexample\n\n" ++
+       ("import " ++ ns ++ "\nimport Flowtract.Verify.Toolbox\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
         "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
         "theorem myRun : " ++ goalOf "runGoal" ++ " " ++ asNames firstStated ++ " := by\n" ++
@@ -373,7 +383,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
          else ": define it as `def evidence` inside `namespace " ++ evidenceNs.toString ++ "`, or as `def " ++ info.evidenceConst ++ "` outside every `namespace` — not inside the namespace of your theorems, where its name would become `" ++ proofsNs ++ "." ++ info.evidenceConst ++ "`."),
       ""] ++
      fenced "lean"
-       ("import " ++ ns ++ "\nimport Flowtract.GoogleSql.Core.Several\nimport Flowtract.Verify.Counterexample   -- to write a counterexample\n\n" ++
+       ("import " ++ ns ++ "\nimport Flowtract.Verify.Toolbox\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
         "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
         String.join (views.map fun n => "/-- " ++ inComment n.1 ++ " (a view) -/\nabbrev " ++ n.2.1 ++ " : Rel :=\n  " ++ planText views n.2.2 ++ "\n\n") ++
