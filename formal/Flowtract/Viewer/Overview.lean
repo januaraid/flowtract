@@ -172,8 +172,9 @@ def Ctx.targetBlock (c : Ctx) (name title : String) (confirm : List PremiseRow) 
           ++ open'.map (fun (t, ids) => el .li [jaInline sr t, el .div (commas (ids.map fun i => [code i])) "meta"] "" [.mark .role "rows"])
           ++ when (!ms.isEmpty) [el .li [c.kfold ("model|" ++ name) [tn (s!"実行環境について確認すること（{ms.length} 件）: " ++ "、".intercalate (ms.map (J.s · "name")))]
               (fun _ => c.modelView ("model|" ++ name) ts sr) [.id s!"mc{nth}"]]]) "plain"]]) "kv sum"]
-      ++ when (J.has x "trustBoundary") [c.kfold ("trust|" ++ name) ["検証が信頼しているもの（一般）"] fun _ =>
-          c.headList ("trust|" ++ name) sr ((J.l x "trustBoundary").map textOf)])
+      ++ (when (J.has x "targetScope") [c.kfold ("scope|" ++ name) ["ビューについて、検証していることと、していないこと"] fun _ => [el .p [jaInline sr (J.s x "targetScope")]]]
+        ++ when (J.has x "trustBoundary") [c.kfold ("trust|" ++ name) ["検証が信頼しているもの（一般）"] fun _ =>
+          c.headList ("trust|" ++ name) sr ((J.l x "trustBoundary").map textOf)]))
     ++ [record]) "otr" [.mark .target name]
 
 /-! ## Conditions without a proposition, and premises -/

@@ -1208,21 +1208,12 @@ def premiseJson : OutsidePremise → Json
       ("columns", .arr (t.columns.map Schema.Column.toJson)),
       ("text", .str (Translate.inputSchemaStatement t))]
 
-/-- What the premise about the validity of the SQL does not contain; written after it.
-
-意味: SQL の有効性の前提に含まれないこと。その前提の直後に書く文。入力データに依存する実行時エラーが
-起こらないことは、外部の前提ではなく、正常実行の命題として証明する対象である。形式意味論が持たない
-失敗は、その証明の範囲外である。 -/
-def runErrorsStatement : String :=
-  "That the compiled SQL is valid in BigQuery does not include that it runs without an error that depends on the input data (an overflow, a failing function call): that is not a premise but the proposition of normal execution, which is proved or reported as not proved in this report, under the stated assumptions and within the formal SQL semantics. Not covered by that proposition and not confirmed by Flowtract: failures the formal semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job)."
-
 /-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、1 つの文が何度も参照する入力テーブルの行がその文の間は変わらないこと、SQL が BigQuery で有効で
-あること、その有効性に含まれないこと、閉包が呼ぶ外部の処理の契約、Flowtract が生成した実行環境の容量と実行の時点の前提とそのもとになったノード、
+あること、閉包が呼ぶ外部の処理の契約、Flowtract が生成した実行環境の容量と実行の時点の前提とそのもとになったノード、
 読み取りの前提の文。 -/
 inductive PrintedPremise where
   | premise (p : OutsidePremise)
   | sqlValidity
-  | sqlValidityScope
   | contract (constant : String) (reader : Option String) (c : ContractDecl)
   | environment (k : SizeKind) (nodes : List String)
   | clock (nodes : List String)
@@ -1260,14 +1251,13 @@ processing the closure calls, the premises on the execution environment, and the
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
   (r.outsidePremises ++ i.translation.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
-    [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
+    [.sqlValidity] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
     generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map PrintedPremise.reading ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
 def PrintedPremise.toJson : PrintedPremise → Json
   | .premise p => premiseJson p
   | .sqlValidity => .obj [("kind", .str "sqlValidity"), ("text", .str Translate.sqlValidityStatement)]
-  | .sqlValidityScope => .obj [("kind", .str "sqlValidityScope"), ("text", .str runErrorsStatement)]
   | .contract constant reader c => .obj [("kind", .str "contract"), ("origin", .str (originName .contract)), ("name", .str (contractRef c).1),
       ("callee", (calleeSyn c.callee).json), ("constant", .str constant), ("position", nat c.index), ("digest", .str c.digest),
       ("text", .str (contractStatement constant reader c))]
@@ -2051,7 +2041,6 @@ def premiseText : OutsidePremise → String
 def PrintedPremise.text : PrintedPremise → String
   | .premise p => premiseText p
   | .sqlValidity => Translate.sqlValidityStatement
-  | .sqlValidityScope => runErrorsStatement
   | .contract constant reader c => contractStatement constant reader c ++ " Digest of the contract: " ++ c.digest ++ "."
   | .environment k nodes => sizeStatement k ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
   | .clock nodes => Translate.clockStatement ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
