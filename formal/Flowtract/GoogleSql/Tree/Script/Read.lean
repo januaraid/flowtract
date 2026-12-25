@@ -225,7 +225,7 @@ def tableRule : Rule Msg (Head × String × List Nat × String × Unit × Unit) 
       fNats _ "column_index_list" ** fText _ "alias" ** fOnly _ "read_as_row_type" (.bool false) ** fOnly _ "name_string" (.str ""))
 
 /-- The column of a variable's table. -/
-def ScopeVar.col (v : ScopeVar) (id : Nat) : Col := ⟨id, v.table, "value", v.type⟩
+def ScopeVar.col (v : ScopeVar) (id : Nat) : Col := ⟨id, v.table, variableKey v.name, v.type⟩
 
 /-- 意味: 変数の値を読む式。変数のテーブルの、スカラーのサブクエリ。 -/
 def ScopeVar.subquery (v : ScopeVar) (id : Nat) : Msg :=
@@ -518,13 +518,13 @@ def Scope.clauseOf (t : Target) (made : Bool) (c : RawClause) : V Clause := do
 /-- 意味: テーブルの行と列に関わらないので、書かれていても使わないテーブルの設定。 -/
 def harmlessOptions : List String := ["description", "friendly_name", "labels", "require_partition_filter", "tags"]
 
-/-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)` を解析した式で、`n` が 1 以上であること。 -/
+/-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)` を解析した式で、`n` が 1 以上であること。HOUR は、日付の部分の 7 番。 -/
 def hoursFromNow (e : Msg) : Bool :=
   match call? e with
   | some ("GoogleSQL:timestamp_add", [now, n, part]) =>
     (match call? now with | some ("GoogleSQL:current_timestamp", []) => true | _ => false) &&
     (match literal? n >>= (·.get? "int64_value") with | some [.int i] => decide (1 ≤ i) | _ => false) &&
-    (match literal? part >>= (·.get? "enum_value") with | some [.int 4] => true | _ => false)
+    (match literal? part >>= (·.get? "enum_value") with | some [.int 7] => true | _ => false)
   | _ => false
 where
   call? (m : Msg) : Option (String × List Msg) := do
@@ -631,45 +631,47 @@ def Scan.oneRow : Scan → Bool
   | .project _ _ i => i.oneRow
   | _ => false
 
-/-- 意味: いつも 1 行を渡し、その行の STRUCT が NULL でない走査。`c` は STRUCT の列。 -/
-def Scan.givesStruct (c : Col) : Scan → Bool
-  | .project _ cs i => (match cs.find? (·.1.id == c.id) with | some (_, .makeStruct ..) => true | _ => false) && i.oneRow
-  | _ => false
+/-- **The fields of a STRUCT that is not NULL by its form.**
 
-/-- 意味: 値が NULL でないと形から分かる STRUCT の式。 -/
-def Expr.isStruct : Expr → Bool
-  | .makeStruct .. => true
-  | .lit _ l _ _ => match l.value? with
-    | some (some (.struct _)) => true
-    | _ => false
-  | .subquery _ "SCALAR" _ none scan => match scan.head.all with
-    | [c] => scan.givesStruct c
-    | _ => false
-  | _ => false
+意味: 値が NULL でないと形から分かる STRUCT の、フィールドごとの式。いつも 1 行を渡すサブクエリの STRUCT では、フィールドごとに 1 つの
+サブクエリになる。サブクエリの値が 1 つに決まらないとき、フィールドごとに別に決まる結果も許すので、許される結果は減らない。 -/
+def structFields : Expr → Option (List Expr)
+  | .makeStruct _ as => some as
+  | .lit (.struct fs) (.struct ls) _ _ => if fs.length = ls.length then some (List.zipWith (fun f l => .lit f.2 l false 0) fs ls) else none
+  | .subquery _ "SCALAR" [] none (.project h [(c, .makeStruct _ as)] i) =>
+    if h.all = [c] ∧ i.oneRow then some (as.map fun a =>
+      let d : Col := ⟨c.id, "$query", "field", a.type⟩
+      .subquery a.type "SCALAR" [] none (.project ⟨[d], false, false⟩ [(d, a)] i))
+    else none
+  | _ => none
 
 /-- 意味: `SELECT (e)` を、STRUCT の `e` のフィールドを 1 列ずつ出力する問い合わせに直す。 -/
 def fieldsQuery (q : Stmt) : V Stmt :=
   match q.output, q.scan with
-  | [(_, c)], .project h [(c', e)] i =>
-    match c.type with
-    | .struct fs =>
-      if c ≠ c' then refuse (.inconsistent "ResolvedProjectScanProto" "the output is not the computed column")
-      else if !e.isStruct then notCovered "SET" "several variables from a STRUCT that can be NULL" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
-      else
-        let cols := fs.zipIdx.map fun (f, k) => (⟨c.id + 1 + k, "$query", f.1, f.2⟩ : Col)
-        .ok ⟨cols.map fun x => (x.name, x),
-          .project ⟨cols, false, false⟩ (cols.zipIdx.map fun (x, k) => (x, .getField x.type (.col c false) k)) (.project h [(c', e)] i)⟩
-    | t => refuse (.value "script" "SET" ("several variables from a value of type " ++ t.show) "a STRUCT")
+  | [(_, c)], .project _ [(c', e)] i =>
+    if c ≠ c' then refuse (.inconsistent "ResolvedProjectScanProto" "the output is not the computed column")
+    else match structFields e with
+      | some as =>
+        let cols := as.zipIdx.map fun (a, k) => (⟨c.id + 1 + k, "$query", "field", a.type⟩ : Col)
+        .ok ⟨cols.map fun x => (x.name, x), .project ⟨cols, false, false⟩ (cols.zip as) i⟩
+      | none => notCovered "SET" "several variables from a STRUCT that can be NULL" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
   | _, _ => notCovered "SET" "several variables from an expression of this form" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
+
+/-- 意味: 問い合わせの出力の列に、変数の名前を付ける。変数を読む式は、この名前の列を読む。 -/
+def namedQuery (names : List String) (q : Stmt) : Stmt :=
+  let next := ((q.scan.head.all ++ q.output.map (·.2)).map (·.id)).foldl max 0 + 1
+  let cols := (names.zip q.output).zipIdx.map fun ((n, o), k) => (⟨next + k, "$query", variableKey n, o.2.type⟩ : Col)
+  ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, false⟩ (cols.zip (q.output.map fun o => .col o.2 false)) q.scan⟩
 
 /-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型が変数の型と同じであることを確かめる。 -/
 def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) : V (List Command × Scope) := do
   if q.output.length ≠ names.length then notCovered "SET" (toString names.length ++ " variables from " ++ toString q.output.length ++ " values") "one value for each"
   let vars := (names.zip q.output).map fun (n, o) => (⟨n, o.2.type, s.varTable n⟩ : ScopeVar)
-  if declared then .ok ([.set (vars.map (·.table)) q], { s with vars := vars ++ s.vars })
+  let set := Command.set (vars.map (·.table)) (namedQuery names q)
+  if declared then .ok ([set], { s with vars := vars ++ s.vars })
   else match vars.find? fun v => (s.var? v.name).map (·.type) != some v.type with
     | some v => notCovered "SET" ("the variable " ++ v.name ++ " to a value of type " ++ v.type.show) "a value of the type of the variable"
-    | none => .ok ([.set (vars.map (·.table)) q], s)
+    | none => .ok ([set], s)
 
 /-- 意味: 問い合わせの答えだけを受け入れる。 -/
 def RawStmt.asQuery : RawStmt → V Stmt
