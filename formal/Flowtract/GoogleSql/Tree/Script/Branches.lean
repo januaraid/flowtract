@@ -85,12 +85,14 @@ theorem Expr.whole_calm (hM : ∀ f, M.apart f → out f.name f.sig = true) {a p
   | sub => simp [Expr.whole]
   | operand => simp [Expr.whole]
   | extern hf => simp [Expr.whole, hM _ hf]
-  | call hm _ ih => exact Bool.eq_false_iff.2 fun h => by
-      simp only [Expr.whole, Bool.and_eq_true] at h
-      rw [Exprs.whole_mem h.2 _ (List.mem_filter.1 hm).1] at ih; cases ih
-  | makeStruct hm _ ih => exact Bool.eq_false_iff.2 fun h => by
-      simp only [Expr.whole] at h
-      rw [Exprs.whole_mem h _ hm] at ih; cases ih
+  | call hm _ ih =>
+    refine Bool.eq_false_iff.2 fun h => ?_
+    simp only [Expr.whole, Bool.and_eq_true] at h
+    rw [Exprs.whole_mem h.2 _ (List.mem_filter.1 hm).1] at ih; cases ih
+  | makeStruct hm _ ih =>
+    refine Bool.eq_false_iff.2 fun h => ?_
+    simp only [Expr.whole] at h
+    rw [Exprs.whole_mem h _ hm] at ih; cases ih
   | cast _ ih | getField _ ih | withExpr _ ih => simpa only [Expr.whole] using ih
 
 /-- 意味: 変数を読む式の結果は、その変数の値だけである。 -/
@@ -104,7 +106,7 @@ theorem variable_settled {x : Ctx} {o r : Asn} {g : Fn} {n : String} {u : Ty} {v
   · rintro rfl
     refine .call (Fn.variable_plain hg).1 .nil ?_
     simp only [Meaning.reading, hg]
-    exact ⟨rfl, v, hv, rfl⟩
+    exact ⟨trivial, v, hv, rfl⟩
 
 theorem Expr.whole_chosen (hM : ∀ f, M.apart f → out f.name f.sig = true) {e : Expr} (h : e.whole out = true) : e.Chosen M V := by
   intro f g t u a b n v hw hf hg hv hb x o r res
