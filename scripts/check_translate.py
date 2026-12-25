@@ -613,6 +613,10 @@ def main():
         if not p.is_file():
             print(f"not found: {p}")
             return 2
+    for project in (shop / fw / "flowtract" for fw in ("dataform", "dbt")) if not only or "valid-orders" in only else ():
+        if not (project / ".lake" / "build" / "lib").is_dir():  # its compiled declarations are what the answer is compared with
+            print(f"the test project is not built: run `lake build` in {project}")
+            return 2
     env = lean_environment(formal)
     r = Runner(args[0], args[1], args[2], args[3], shop, env)
     r.seen = {}  # the outcome of every listed case

@@ -806,6 +806,7 @@ def tableNode (t : Json) : RawNode :=
     expires := if kind = .view then .never else expiryOf t
     layout := layoutOf t
     filterOn := if requiresFilter t then ((bigqueryOf t).getStr? "partitionBy").bind partitionColumn else none
+    rounds := (((bigqueryOf t).get? "additionalOptions").bind (·.get? "default_rounding_mode")).isSome
     serves := servesOf t
     declaredUnsupported :=
       if supportedNodeKind kind then

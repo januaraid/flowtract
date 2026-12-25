@@ -157,12 +157,12 @@ def strayFunctions (nodes : List RawNode) (n : RawNode) : List (String × RawNod
 /-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。 -/
 def strayReasons (nodes : List RawNode) (n : RawNode) : List (String × String) :=
   ((strayFunctions nodes n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
-    ("the SQL calls the function " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
+    ("the SQL calls or defines the function " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
 
 /-- 意味: 待つと宣言されていないノードが、呼ばれる関数を定義していることについて、外で確認する事実。 -/
 def strayPremise : String :=
-  "The SQL of this node calls the function, and the named node of the project makes a function of this name, but the calling node does not wait for it. To be confirmed outside Flowtract: whenever the calling node runs, the function is the one that was verified (the definition in the dependency closure, or what the external contract states), and the named node does not replace it by another one during the run."
+  "The SQL of this node calls or defines the function, and the named node of the project makes a function of this name (compared without regard to letter case), but the calling node does not wait for it. To be confirmed outside Flowtract: whenever the calling node runs, the function is the one that was verified (the definition in the dependency closure, or what the external contract states), and the named node does not replace it by another one during the run."
 
 /-- 意味: ノードごとの、`strayFunctions` についての警告。 -/
 def strayWarnings (nodes : List RawNode) : List Warning :=

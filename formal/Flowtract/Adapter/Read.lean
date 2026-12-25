@@ -288,7 +288,11 @@ def standardStatementsAsks : List Ask :=
     { en := "The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: the same texts, order and division into jobs, including the statements before and after the query of a node."
       ja := "フレームワークは、宣言された設定について Flowtract が書く文で、ちょうどそのとおりに表を作成・更新する。文の内容、順序、ジョブへの分け方が同じで、ノードの問合せの前後の文も含む。"
       more := "The compiled artifacts hold the queries and the declared settings, not these statements. Flowtract verifies what the statements do; that the framework sends them was compared with a finite number of runs of the examined versions, and is not proved."
-      moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" } ]
+      moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" },
+    { en := "Dataform: a table of the closure that is there before the run has the partitioning and the clustering that the settings of its node declare, none where they declare none, unless the run only adds to it or changes its rows."
+      ja := "Dataform：依存閉包のテーブルが実行の前からあれば、その分割とクラスタ化は、ノードの設定が宣言するものと同じである（宣言が無ければ、どちらも無い）。実行が行を加えるか変えるだけのテーブルは除く。"
+      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. dbt compares them itself and drops such a table before."
+      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt は、自分で比べて、違うテーブルを先に消す。" } ]
 
 /-- 意味: `ownMacrosPremise` が、外部で確認するよう求めること。 -/
 def ownMacrosAsks : List Ask :=
