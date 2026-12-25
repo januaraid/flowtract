@@ -1,11 +1,14 @@
 import Flowtract.GoogleSql.Tree.Mean
-import Flowtract.GoogleSql.Tree.Script.Limits
+import Flowtract.GoogleSql.Tree.Script.Equiv
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Fit — the real functions fit the translation of scripts
 
 `Helpers` says what the translation needs of the functions it writes into its queries. Here it is shown for `meaning`, the
 functions with which the queries of a pipeline are read.
+
+`Names.Right` says when the table that a script changes has contents that the translation may take as they are. The theorems at the
+end give it for a script that knows nothing of its table, and for an update of a stored table, whatever other names have moved.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -68,5 +71,78 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
   · rintro m hm ⟨-, h⟩
     rw [callee (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hm; simp only [helperNames, List.mem_cons]; rcases hm with h | h | h | h | h <;> simp [h])] at h
     cases h
+
+/-! ## The start of a script -/
+
+/-- 題名: 保存されたテーブルの行は、書き込んだままの値を持つなら、もう一度書き込んでも変わらない
+
+変数:
+* `ts` — 列の型
+* `rows` — 保存されている行 -/
+theorem fits_stored {ts : List Core.SqlType} {rows : List Core.Row} (h : ∀ r ∈ rows, r.length = ts.length ∧ Core.Row.write r ts = some r) :
+    Fits ts (· = .ok (rows.map store)) := by
+  rintro l hl r hr vs hlen hv
+  cases hl
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hr
+  obtain ⟨hul, hw⟩ := h u hu
+  have : u = vs := List.ext_getElem? fun i => by
+    by_cases hi : i < ts.length
+    · exact hv i hi
+    · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
+  exact this ▸ hw
+
+/-- 題名: 配列を含まない型の列だけのテーブルの行は、もう一度書き込んでも変わらない
+
+変数: `ts` 列の型 -/
+theorem fits_plain {ts : List Core.SqlType} (h : ts.all Core.SqlType.storedAsIs = true) (C : Except Core.Err (List Stored) → Prop) : Fits ts C :=
+  fun _ _ _ _ vs _ _ => Core.Row.write_asIs h vs
+
+/-- 題名: 列の型を前提にしないスクリプトは、どの内容の上でも始められる
+
+作成と、前の内容を読まない全件更新が、これに当たる。依存先の名前が、実行の後の名前に変わっていてもよい。
+
+変数:
+* `T` — 外部の入力テーブル
+* `its` — スクリプトより前のノードの内容
+* `start` — スクリプトの前に分かっていること -/
+theorem right_untyped {T : Tables} {its : List (String × Item)} {start : Names} (h : start.types = []) : start.Right T its := by
+  intro n ts hn
+  rw [h] at hn; cases hn
+
+/-- 題名: 保存されたテーブルの更新は、その行が書き込んだままの値を持つなら始められる
+
+依存先 `d` の名前が、実行の後の名前に変わっていてもよい。`own` は、対象の前の内容の名前で、スクリプトより前のノードは作らない。
+
+変数:
+* `T` — 外部の入力テーブル
+* `its` — スクリプトより前のノードの内容
+* `start` — スクリプトの前に分かっていること
+* `n` — 対象のテーブル
+* `own` — 対象の前の内容の名前
+* `ts` — 対象の列の型 -/
+theorem right_stored {T : Tables} {its : List (String × Item)} {start : Names} {n own : String} {ts : List Core.SqlType}
+    (ht : start.types = [(n, ts)]) (hc : start.cur.lookup n = some own) (hi : its.lookup own = none) (hf : Fits ts (T own)) : start.Right T its := by
+  intro m us hm
+  rw [ht, List.lookup_cons] at hm
+  split at hm
+  · rename_i he
+    obtain rfl : m = n := of_decide_eq_true he
+    cases hm
+    rw [Names.now_cur hc]
+    refine ⟨fun q => (by rw [hi]; exact nofun), fun M l hl => hf l ?_⟩
+    have : ∀ {its : List (String × Item)}, its.lookup own = none → ∀ {r}, seen T M its own r → T own r := by
+      intro its
+      induction its with
+      | nil => exact fun _ _ h => h
+      | cons x its ih =>
+        intro h1 r h2
+        rw [List.lookup_cons] at h1
+        split at h1
+        · cases h1
+        · rename_i he
+          rw [show seen T M (x :: its) own r = seen T M its own r from ite_eq_right (fun e : own = x.1 => by simp [e] at he)] at h2
+          exact ih h1 h2
+    exact this hi hl
+  · cases hm
 
 end Flowtract.GoogleSql.Tree

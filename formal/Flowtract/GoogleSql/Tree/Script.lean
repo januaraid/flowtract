@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Equiv
 import Flowtract.GoogleSql.Tree.Script.Read
+import Flowtract.GoogleSql.Tree.Script.Fit
 
 /-!
 # Flowtract.GoogleSql.Tree.Script — statements that change tables, and scripts
