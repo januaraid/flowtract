@@ -103,7 +103,7 @@ abbrev Both (s : ReqDef) : Prop :=
 
 /-- **Normal execution and any statement that every permutation of the expected rows satisfies.** -/
 theorem table_goal (s : ReqDef)
-    (h : ∀ db orders t, db ordersTable = some orders → (expectedRows orders).Perm t → s.post db t) : Both s := by
+    (h : ∀ {_ : RunMoment} db orders t, db ordersTable = some orders → (expectedRows orders).Perm t → s.post db t) : Both s := by
   refine Closure.Goal.tables fun E db _ _ _ ha => ?_
   obtain ⟨orders, ho, hrows⟩ := inputsConform_iff.1 ha.1.1 _ (List.mem_singleton.2 rfl)
   replace ho : db "flowtract-fixture.raw.orders" = some orders := ho

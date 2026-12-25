@@ -15,8 +15,7 @@ verification, reports, catalog, readings, reading of compiled artifacts, the tra
 Checked here, on the compiled environment (the imports Lean actually recorded):
 
 * every module of the area imports — directly or
-  transitively — only modules of the area, `Flowtract.Core.Outcome` (outcomes of a run),
-  `Flowtract.Proto.*` (the protobuf wire format), `Flowtract.Schema*` (the declared shapes of
+  transitively — only modules of the area, `Flowtract.Proto.*` (the protobuf wire format), `Flowtract.Schema*` (the declared shapes of
   BigQuery tables; see the document for why it is not in the area) and
   `Flowtract.Adapter.Json` (the JSON value the schema declarations are read from), and
   modules of Lean itself. There is no exception.
@@ -35,7 +34,7 @@ open Lean Elab Command
   let leanItself (m : Name) : Bool :=
     (`Init).isPrefixOf m || (`Std).isPrefixOf m || (`Lean).isPrefixOf m || (`Lake).isPrefixOf m
   let base (m : Name) : Bool :=
-    area.isPrefixOf m || m == `Flowtract.Core.Outcome || (`Flowtract.Proto).isPrefixOf m ||
+    area.isPrefixOf m || (`Flowtract.Proto).isPrefixOf m ||
       m == `Flowtract.Schema || (`Flowtract.Schema).isPrefixOf m || m == `Flowtract.Adapter.Json ||
       leanItself m
   let importsOf (m : Name) : Array Name :=
