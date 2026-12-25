@@ -76,6 +76,7 @@ def Rel.bare (E : String → Bool) : Rel → Bool
   | .join .left _ _ _ l _ => l.bare E
   | .join _ _ _ _ l r | .union l r => l.bare E && r.bare E
   | .agg keys _ q => !keys.isEmpty && q.bare E
+  | .recur _ b _ => b.bare E
   | .table .. => false
 
 /-- What nothing goes into keeps no row. -/
@@ -95,6 +96,7 @@ theorem Rel.bare_of_dry {E : String → Bool} : ∀ {q : Rel}, q.dry E = true �
   | .agg _ _ q, h => by
     simp only [Rel.dry, Bool.and_eq_true] at h
     simpa [Rel.bare, Rel.bare_of_dry h.2] using h.1
+  | .recur _ b _, h => Rel.bare_of_dry (q := b) h
   | .table .., h => nomatch h
 
 /-- The tables named by `E` are there and empty. -/
@@ -187,6 +189,9 @@ theorem Rel.den_bare (hdb : db.EmptyAt E) : ∀ (q : Rel), q.bare E = true → �
     simp only [Rel.bare, Bool.and_eq_true, Bool.not_eq_true'] at h
     have hk : (exprsOf w.env out keys).isEmpty = false := by simpa [exprsOf] using h.1
     simp [Rel.den, Den.agg, Den.keptGroups, hk, Den.groups, Den.keysOf, Den.settle_nil (q.den_bare hdb h.2 _ _ _)]
+  | .recur d b st, h, ch, s, out => by
+    simp [Rel.den, b.den_bare hdb h, Den.recur, Den.turn, Den.after, Den.fresh_nil, Den.rounds_empty]
+    split <;> rfl
   | .table .., h, _, _, _ => nomatch h
 
 theorem AggFn.size_none (w : World) (s : Site) (ord : Shuffle Row) (a : AggFn) : Sized [] (a.run w s ord []).errs := by
