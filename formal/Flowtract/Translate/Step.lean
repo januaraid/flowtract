@@ -2,6 +2,7 @@ import Flowtract.Translate.Phases
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.GoogleSql.Tree.PipelineSim
+import Flowtract.GoogleSql.Tree.Mentions
 
 /-!
 # Flowtract.Translate.Step — the operation `translate`, one step at a time
@@ -98,6 +99,7 @@ def Rel.callees : Rel → List Callee
   | .window _ _ f _ q => f.callees ++ q.callees
   | .apply _ _ s q => s.callees ++ q.callees
   | .call f _ _ q | .rowwise f _ _ _ q | .table f _ q => f :: q.callees
+  | .recur _ b st => b.callees ++ st.callees
 
 end Flowtract.GoogleSql.Core
 
@@ -184,7 +186,7 @@ def columnFault? (cols : List (String × SqlType)) : Option String :=
 
 /-! ## One node -/
 
-/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。`source` は、ノードの処理の木。`notes` は、モデルの外で確かめることの文で、
+/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。`reads` は、そのうち、文が名前で挙げるもの。参照されない WITH の中の表も含む。`source` は、ノードの処理の木。`notes` は、モデルの外で確かめることの文で、
 実行環境の全体についてのもの（`Tree.environmentPremises`）も含む。 -/
 structure Done where
   raw : RawNode
@@ -286,9 +288,10 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
       match understood D x.node.name x.sql m with
       | .error e => .error e
       | .ok (s, cols, q) =>
-        if !q.tables.all ((tables.map (·.table)).contains ·) then
+        let reads := (q.tables ++ s.scan.mentions).eraseDups
+        if !reads.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
+        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, reads, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
 /-! ## A node of several statements -/
@@ -388,9 +391,29 @@ def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree
 
 /-- The jobs of a node, or the reason why they cannot be written. -/
 def jobsOf (n : RawNode) (columns : List String) (path : Adapter.RunPath) : M (List String) :=
-  match n.jobs (n.destination columns) path with
-  | some js => .ok js
-  | none => stopUnsupported n.name "update" "the statements the tool sends cannot be written from what the artifact declares"
+  match n.snapshotFault? columns path with
+  | some why => stopUnsupported n.name "update" why
+  | none =>
+    match n.jobs (n.destination columns) path with
+    | some js => .ok js
+    | none => stopUnsupported n.name "update" "the statements the tool sends cannot be written from what the artifact declares"
+
+/-- 題名: 更新の文を正確に書けない列を持つ snapshot は、文を作らずに断る
+
+変数:
+* `n` — ノード。例: 列 `dbt_valid_to` を出力する `snapshot`
+* `columns` — 作られるテーブルの列
+* `path` — 実行の種類。例: 増分更新
+* `why` — その理由
+* `js` — ジョブの文字列の並び -/
+theorem snapshot_fault_refused {n : RawNode} {columns : List String} {path : Adapter.RunPath} {why : String}
+    (h : n.snapshotFault? columns path = some why) (js : List String) : jobsOf n columns path ≠ .ok js := by
+  have h2 : jobsOf n columns path = stopUnsupported n.name "update" why := by
+    simp only [jobsOf, h]
+  rw [h2]
+  unfold stopUnsupported
+  intro hj
+  cases hj
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
@@ -427,7 +450,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
   | none => stopFailed ("node " ++ x.node.name ++ ": a script without a statement that makes the table")
   | some (_, cols, _) =>
     let plans := conv.flatten.map (·.2)
-    let read := plans.flatMap (·.tables)
+    let read := plans.flatMap (·.tables) ++ (parts.flatMap (·.2)).flatMap (·.stmt.scan.mentions)
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d)
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, notes.eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
@@ -471,6 +494,11 @@ def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleS
         " than the creation of the table, so that the next run would not find what was read. Write the same default value in the statements that create the table")
     | none => .ok ()
 
+/-- 意味: 作成の文の並び `c` のうち、テーブルを作るものの列の型が、作成の後に見えるもの `own` の列の型と同じであること。更新の文は、`own` の列の
+テーブルを読む。 -/
+def madeAs (n : String) (own : GoogleSql.Tree.ScopeTable) (c : List GoogleSql.Tree.Node) : Bool :=
+  c.all fun y => y.name != GoogleSql.Core.after n || y.stmt.types == own.cols.filterMap (·.2.sql?)
+
 /-- **The update of a table that exists**: the update and the full refresh are read when the creation is, because the statements
 that the tools write name its columns. -/
 def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (x : Mentioned)
@@ -483,6 +511,7 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
     match s.table? n.name with
     | none => stopFailed ("node " ++ n.name ++ ": its creation leaves no table")
     | some own =>
+      if !madeAs n.name own c then stopFailed ("node " ++ n.name ++ ": its creation does not make the columns that are known of it")
       let columns := own.cols.map (·.1)
       let update := updateScript n start own (← jobsOf n columns .incremental)
       let refresh ← refreshScripts n start own creation columns inc
@@ -499,27 +528,37 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
           scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
         | _ => stopFailed ("node " ++ n.name ++ ": a script was not read")
 
-/-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていず、プロジェクトのワイルドカードテーブルにも合わないことの確認。 -/
-def namesFree (names : List String) (n : RawNode) : M Unit :=
+/-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていず、プロジェクトのワイルドカードテーブルにも合わないことと、
+読むテーブルの列 `columns` に、Flowtract が加える変数と同じ名前（大文字と小文字は区別しない）が無いことの確認。同じ名前なら、変数の位置で列が読まれる。 -/
+def namesFree (names columns : List String) (n : RawNode) : M Unit :=
   match n.taken? with
   | some t => stopUnsupported n.name "SQL" ("the text contains " ++ t ++ ", a name that the statements of the tool use")
   | none =>
     match n.helpers.find? fun x => names.any fun s => s == x || Schema.Table.covers ⟨s, []⟩ x with
     | some h => stopUnsupported n.name "update" ("the project has a table " ++ h ++ ", or a wildcard table whose name matches it, and this is the intermediate table of the tool")
-    | none => .ok ()
+    | none =>
+      match columns.find? fun c => Adapter.addedVariables.any fun v => v == c.toLower with
+      | some c => stopUnsupported n.name "SQL" ("a table the node reads has a column " ++ c ++ ", a name that Flowtract uses for a variable")
+      | none => .ok ()
 
-theorem namesFree_ok {names : List String} {n : RawNode} (h : namesFree names n = .ok ()) :
-    ∀ x ∈ n.helpers, ∀ s ∈ names, s ≠ x ∧ Schema.Table.covers ⟨s, []⟩ x = false := by
-  intro x hx s hs
+/-- 題名: 途中のテーブルの名前とプロジェクトのテーブルの名前は重ならず、読むテーブルの列は Flowtract が加える変数の名前を持たない -/
+theorem namesFree_ok {names columns : List String} {n : RawNode} (h : namesFree names columns n = .ok ()) :
+    (∀ x ∈ n.helpers, ∀ s ∈ names, s ≠ x ∧ Schema.Table.covers ⟨s, []⟩ x = false) ∧
+      ∀ c ∈ columns, c.toLower ∉ Adapter.addedVariables := by
   unfold namesFree at h
   split at h
   · cases h
   · split at h
     · cases h
     · rename_i hf
-      have := List.find?_eq_none.1 hf x hx
-      simp only [List.any_eq_true, Bool.or_eq_true, beq_iff_eq, not_exists, not_and, not_or, Bool.not_eq_true] at this
-      exact this s hs
+      split at h
+      · cases h
+      · rename_i hv
+        refine ⟨fun x hx s hs => ?_, fun c hc hm => ?_⟩
+        · have := List.find?_eq_none.1 hf x hx
+          simp only [List.any_eq_true, Bool.or_eq_true, beq_iff_eq, not_exists, not_and, not_or, Bool.not_eq_true] at this
+          exact this s hs
+        · exact List.find?_eq_none.1 hv c hc (List.any_eq_true.2 ⟨_, hm, beq_self_eq_true _⟩)
 
 /-- 意味: プロジェクトのテーブルの名前。 -/
 def Fixed.tableNames (f : Fixed) : List String := f.static.content.nodes.map (·.name) ++ f.static.content.sources
@@ -549,7 +588,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
   let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path⟩
-  namesFree names n
+  namesFree names (tables.flatMap fun t => t.columns.map (·.name)) n
   let start := startNames moved (tables.map (·.table))
   let creation ← jobsOf n [] .create
   match n.incremental with
@@ -579,9 +618,15 @@ def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List R
 /-- 意味: 閉包が呼ぶ契約。 -/
 def usedContracts (cs : List ContractDecl) (done : List Done) : List ContractDecl := cs.filter fun c => done.any (·.calls.contains c.callee)
 
-/-- 意味: 閉包の全体の変換が使う宣言。契約は、閉包が呼ぶものだけ。 -/
+/-- **The external input tables a premise is stated about.** A dependency may be declared only to order the execution; the pipeline then says
+nothing about its table, and a premise about it would be one about a table no SQL reads.
+
+意味: 閉包の文が名前で挙げる、外部の入力テーブル。実行の順序のためだけに宣言されたものは入らない。 -/
+def usedInputs (f : Fixed) (done : List Done) : List Schema.Table := f.static.sources.filter fun t => done.any (·.reads.contains t.table)
+
+/-- 意味: 閉包の全体の変換が使う宣言。入力テーブルは、文が名前で挙げるものだけ、契約は、閉包が呼ぶものだけ。 -/
 def finalDecls (f : Fixed) (done : List Done) : GoogleSql.Tree.Decls :=
-  { treeDecls f.static.sources f.contracts with contracts := (usedContracts f.contracts done).map (·.contract) }
+  { treeDecls (usedInputs f done) f.contracts with contracts := (usedContracts f.contracts done).map (·.contract) }
 
 /-- One converted node with what is known of it. -/
 def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Converted) : CoreNode :=
@@ -595,24 +640,27 @@ def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Convert
     calls := d.calls
     source := d.source }
 
+/-- 意味: 読んだ成果物のファイル。渡したオプション、名前、内容の SHA-256。 -/
+def artifactsOf (r : Adapter.ReadInput) : List (String × String × String) :=
+  r.artifacts.flatMap fun a => a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
+
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
   { framework := i.framework
     target := f.static.tr.name
     nodes := List.zipWith (coreNode sha) p.done cs
-    inputs := f.static.sources
+    inputs := usedInputs f p.done
     contracts := usedContracts f.contracts p.done
     unusedContracts := f.contracts.filter fun c => !p.done.any (·.calls.contains c.callee)
     constants := ⟨i.schemasConstant, f.static.schemasDigest, i.contracts.map (·.1), i.contracts.map (·.2.2)⟩
     ordering := p.done.flatMap fun d => d.raw.ordering.map (⟨d.raw.name, ·⟩)
     bundle := i.bundle
     settings := GoogleSql.Analyzer.settings
-    artifacts := i.read.artifacts.flatMap fun a =>
-      a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
+    artifacts := artifactsOf i.read
     exchanges := p.exchanges
     warnings := (f.static.report.reading.warnings.filter fun w =>
         w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node) ++
-      (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && f.static.sources.any (·.covers n.name)).map fun n =>
+      (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)

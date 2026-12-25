@@ -9,7 +9,7 @@ import Flowtract.Translate.Contracts
 The contracts of a project are one constant of type `List Flowtract.GoogleSql.Core.Contract`: a list of
 **names of constants**, each a contract of its own, so that every contract has a name a person can look
 up and an identification of its own. Of each, the part that is data is read as it is written — callee,
-form, types and names of the constant arguments, names of the input columns, place of the new columns, number of rows, clause `same` —, by
+form, types and names of the constant arguments, names of the input columns, place of the new columns, number of rows, clause `same`, the effect on a script —, by
 the rules of `Generator.Schemas`: constructors and literals, no evaluation, and the shape of the types is
 compared with what this program was compiled with before anything is read. The two propositions of a
 contract (`allows`, `fails`) are not looked at here. They are part of its identification: the digest of
@@ -24,12 +24,12 @@ open Lean
 
 namespace Generator.Contracts
 
-open Flowtract.GoogleSql.Core (Placement Callee SqlType Form Scope Same RowCount Contract)
+open Flowtract.GoogleSql.Core (Placement Callee SqlType Form Scope Same RowCount Gives OutsideEffect Contract)
 open Generator.Schemas
 open Generator.Types (type named)
 
 /-- The types whose shape the reading relies on. -/
-def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Placement, ``Contract]
+def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Placement, ``Gives, ``OutsideEffect, ``Contract]
 
 open Lean Elab Term in
 /-- The shape of the types in the environment this program is compiled in, as a literal. -/
@@ -87,6 +87,17 @@ def same (what : String) (e : Expr) : Except String Same :=
     return ⟨scope, ← option (what ++ ": columns") (fun l => do (← list what l).mapM (number what)) c⟩
   | _ => notLiteral (what ++ ": a clause") e
 
+def effect (what : String) (e : Expr) : Except String OutsideEffect :=
+  match ctorApp e with
+  | some (``OutsideEffect.mk, #[s, r, g]) => do
+    let gives ← match ctorApp g with
+      | some (``Gives.table, #[t]) => Gives.table <$> text what t
+      | some (``Gives.result, #[i]) => Gives.result <$> number what i
+      | some (``Gives.nothing, #[]) => pure .nothing
+      | _ => notLiteral (what ++ ": the place of the result") g
+    return ⟨← text what s, ← (← list what r).mapM (text what), gives⟩
+  | _ => notLiteral (what ++ ": an effect") e
+
 /-- The data of the contract the constant `name` states. -/
 def contract (env : Environment) (constant : String) (index : Nat) (e : Expr) (digest : Name → Except String String) :
     Except String Flowtract.Translate.ContractDecl := do
@@ -97,13 +108,14 @@ def contract (env : Environment) (constant : String) (index : Nat) (e : Expr) (d
   let some value := ci.value? | throw s!"{name}: the constant has no value"
   let what := name.toString
   match ctorApp value with
-  | some (``Contract.mk, #[c, f, cs, os, is, p, r, s, _, _]) =>
+  | some (``Contract.mk, #[c, f, cs, os, is, p, r, s, _, _, x]) =>
     return { index, callee := ← callee (what ++ ".callee") c, form := ← form (what ++ ".form") f
              consts := ← types (what ++ ".consts") cs, options := ← (← list (what ++ ".options") os).mapM (text (what ++ ".options"))
              inputs := ← (← list (what ++ ".inputs") is).mapM (text (what ++ ".inputs"))
              placement := ← option (what ++ ".placement") (placement (what ++ ".placement")) p
              rows := ← rowCount (what ++ ".rows") r, same := ← option (what ++ ".same") (same (what ++ ".same")) s
-             digest := ← digest name }
+             digest := ← digest name
+             effect := ← option (what ++ ".effect") (effect (what ++ ".effect")) x }
   | _ => notLiteral (what ++ ": a contract") value
 
 /-- The contracts the constant lists, in its order. The type of the constant must be

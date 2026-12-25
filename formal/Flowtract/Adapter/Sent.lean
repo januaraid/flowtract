@@ -88,7 +88,7 @@ def dataformDeclared : List String :=
 データセットの中に作る場合の、完全な名前。Dataform では、ジョブの中だけの一時テーブルなので「なし」。 -/
 def RawNode.intermediate (n : RawNode) : String × Option String :=
   match (n.incremental.map (·.statement) : Option UpdateStatement) with
-  | some (.dbt _) => (suffixed n.relation "__dbt_tmp", some (n.name ++ "__dbt_tmp"))
+  | some (.dbt _) | some (.snapshot _) => (suffixed n.relation "__dbt_tmp", some (n.name ++ "__dbt_tmp"))
   | _ => (backquoted dataformStaging, none)
 
 /-- 意味: 更新の文を書くのに要る名前。`columns` は、既存のテーブルの列。 -/
@@ -117,11 +117,19 @@ def RawNode.staging? (n : RawNode) : Option (String × Bool) :=
   | some (.dbt d) => if d.compared then some (n.name ++ "__dbt_tmp", true) else none
   | _ => none
 
-/-- 意味: Dataform の更新の文に書き込まれる、作者の書いた条件。 -/
+/-- 意味: 更新の文に書き込まれる、作者の書いた条件や式。Dataform の条件と、dbt の `snapshot` のキー、更新の時刻、開いている記録の終わりの式。 -/
 def RawNode.conditions (n : RawNode) : List String :=
   match (n.incremental.map (·.statement) : Option UpdateStatement) with
   | some (.dataform d) => d.partitionFilter.toList ++ d.predicates
+  | some (.snapshot u) => u.strategy.updated :: (u.key.expressions ++ u.validToCurrent.toList)
   | _ => []
+
+/-- 意味: dbt の `snapshot` の更新の文を、作られるテーブルの列が `columns` であるときに、正確に書けない理由。ほかのノードと、
+更新でない実行では「なし」。 -/
+def RawNode.snapshotFault? (n : RawNode) (columns : List String) (path : RunPath) : Option String :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement), path with
+  | some (.snapshot u), .incremental => u.fault? columns
+  | _, _ => none
 
 /-- 意味: 作者の書いた SQL の中にある、ツールか Flowtract が文に書き加える名前。あれば、取り違えるので断る。大文字と小文字は区別しない。 -/
 def RawNode.taken? (n : RawNode) : Option String :=

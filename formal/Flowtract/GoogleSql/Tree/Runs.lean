@@ -23,6 +23,11 @@ def Decls.width (D : Decls) (f : Callee) : Nat := ((D.contract? f).map (·.form.
 /-- The stored tables. -/
 def Decls.reading (D : Decls) (db : Database) : Reading := ⟨fun n _ t => db n = some t, D.width⟩
 
+/-- 意味: 再帰の 1 回の繰り返しが読む表。作業テーブルの名前は、直前の回の新しい行 `x` を、任意の順で返す。ほかは `G` のまま。 -/
+def Reading.bind (G : Reading) (x : Table) : Reading where
+  gives n o t := if n = workName then x.Perm t else G.gives n o t
+  width := G.width
+
 variable (w : World) (G : Reading) (node : String)
 
 /-- 意味: 式 `es` が、テーブル `u` のどの行でも、エラーでない値を持つこと。 -/
@@ -41,39 +46,41 @@ def WinFn.Runs (rows : List Row) (vs : List Value) (f : WinFn) : Prop :=
 
 意味: 書かれたとおりの実行計画が、成功したときに返しうるテーブル。計算するどの行でも式が値を持ち、どの呼び出しも答えること
 を含む。 -/
-def Rel.Runs : Rel → Row → Table → Prop
+def Rel.Runs (w : World) (G : Reading) (node : String) : Rel → Row → Table → Prop
   | .scan n, o, t => ∃ u, G.gives n o u ∧ u.Perm t
   | .values _ rows, _, t => rows.Perm t
-  | .filter p q, o, t => ∃ u, q.Runs o u ∧ OkOn w o [p] u ∧ (u.filter fun r => (p.eval w.env o.full r.full).val.isTrue).Perm t
-  | .project es q, o, t => ∃ u, q.Runs o u ∧ OkOn w o es u ∧ (u.map (rowOf (exprsOf w.env o.full es))).Perm t
-  | .join k wl wr on l r, o, t => ∃ a b, l.Runs o a ∧ r.Runs o b ∧
+  | .filter p q, o, t => ∃ u, q.Runs w G node o u ∧ OkOn w o [p] u ∧ (u.filter fun r => (p.eval w.env o.full r.full).val.isTrue).Perm t
+  | .project es q, o, t => ∃ u, q.Runs w G node o u ∧ OkOn w o es u ∧ (u.map (rowOf (exprsOf w.env o.full es))).Perm t
+  | .join k wl wr on l r, o, t => ∃ a b, l.Runs w G node o a ∧ r.Runs w G node o b ∧
       (∀ x ∈ a, ∀ y ∈ b, (on.eval w.env o.full (Row.full (x ++ y))).ok = true) ∧
       (joinRows k wl wr (on.eval w.env o.full) a b).Perm t
-  | .agg keys aggs q, o, t => ∃ u, q.Runs o u ∧ OkOn w o (keys ++ aggs.flatMap (·.args)) u ∧ ∃ out : List Row,
+  | .agg keys aggs q, o, t => ∃ u, q.Runs w G node o u ∧ OkOn w o (keys ++ aggs.flatMap (·.args)) u ∧ ∃ out : List Row,
       Each (fun (g : Row × List Row) (r : Row) => ∃ vs, r = g.1 ++ vs ∧
         Each (fun (a : AggCall) v => a.fn.Runs w node (g.2.map (rowOf (exprsOf w.env o.full a.args))) v) aggs vs)
         (Den.keptGroups (exprsOf w.env o.full keys) u) out ∧ out.Perm t
-  | .window part order f args q, o, t => ∃ u, q.Runs o u ∧ OkOn w o (part ++ order.map (·.1) ++ args) u ∧ ∃ out : List (List Row),
+  | .window part order f args q, o, t => ∃ u, q.Runs w G node o u ∧ OkOn w o (part ++ order.map (·.1) ++ args) u ∧ ∃ out : List (List Row),
       Each (fun (g : Row × List Row) (rs : List Row) => ∃ (p : List Row) (vs : List Value), p.Perm g.2 ∧
         p.Pairwise (fun a b => keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) a)
           (rowOf (exprsOf w.env o.full (order.map (·.1))) b) = true) ∧
         f.Runs w node (p.map (rowOf (exprsOf w.env o.full args))) vs ∧ rs = List.zipWith (fun r v => r ++ [v]) p vs)
         (Den.groups (rowOf (exprsOf w.env o.full part)) u) out ∧ out.flatten.Perm t
-  | .unnest e outer q, o, t => ∃ u, q.Runs o u ∧ OkOn w o [e] u ∧ (u.flatMap (Den.unnestRow (e.eval w.env o.full) outer)).Perm t
-  | .union l r, o, t => ∃ a b, l.Runs o a ∧ r.Runs o b ∧ (a ++ b).Perm t
-  | .distinct q, o, t => ∃ u, q.Runs o u ∧ u.eraseDups.Perm t
-  | .limit order n q, o, t => ∃ u, q.Runs o u ∧ OkOn w o (order.map (·.1)) u ∧ ∃ p : Table, p.Perm u ∧
+  | .unnest e outer q, o, t => ∃ u, q.Runs w G node o u ∧ OkOn w o [e] u ∧ (u.flatMap (Den.unnestRow (e.eval w.env o.full) outer)).Perm t
+  | .union l r, o, t => ∃ a b, l.Runs w G node o a ∧ r.Runs w G node o b ∧ (a ++ b).Perm t
+  | .distinct q, o, t => ∃ u, q.Runs w G node o u ∧ u.eraseDups.Perm t
+  | .limit order n q, o, t => ∃ u, q.Runs w G node o u ∧ OkOn w o (order.map (·.1)) u ∧ ∃ p : Table, p.Perm u ∧
       p.Pairwise (fun a b => keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) a)
         (rowOf (exprsOf w.env o.full (order.map (·.1))) b) = true) ∧ (n.cut p).Perm t
-  | .apply k _ sub q, o, t => ∃ u, q.Runs o u ∧ ∃ out : List Row,
-      Each (fun r r' => ∃ s, sub.Runs r s ∧ (Den.subVal k ⟨s, true, [], [], []⟩).ok = true ∧
+  | .apply k _ sub q, o, t => ∃ u, q.Runs w G node o u ∧ ∃ out : List Row,
+      Each (fun r r' => ∃ s, sub.Runs w G node r s ∧ (Den.subVal k ⟨s, true, [], [], []⟩).ok = true ∧
         r' = r ++ [(Den.subVal k ⟨s, true, [], [], []⟩).val]) u out ∧ out.Perm t
-  | .call f consts args q, o, t => ∃ u, q.Runs o u ∧ OkOn w o args u ∧ ∃ out : List Row,
+  | .call f consts args q, o, t => ∃ u, q.Runs w G node o u ∧ OkOn w o args u ∧ ∃ out : List Row,
       Each (fun r r' => ∃ v, w.Answers node f consts [rowOf (exprsOf w.env o.full args) r] (.ok [[v]]) ∧
         r' = r ++ [v]) u out ∧ out.Perm t
-  | .rowwise f consts is _ q, o, t => ∃ u, q.Runs o u ∧ ∃ out : List (List Row),
+  | .rowwise f consts is _ q, o, t => ∃ u, q.Runs w G node o u ∧ ∃ out : List (List Row),
       Each (fun r rs => ∃ a, w.Answers node f consts [Den.argRow is r] (.ok a) ∧ (∀ v ∈ a, v.length = G.width f) ∧ rs = a.map (r ++ ·)) u out ∧ out.flatten.Perm t
-  | .table f consts q, o, t => ∃ u, q.Runs o u ∧ ∃ a, w.Answers node f consts u (.ok a) ∧ (∀ v ∈ a, v.length = G.width f) ∧ a.Perm t
+  | .table f consts q, o, t => ∃ u, q.Runs w G node o u ∧ ∃ a, w.Answers node f consts u (.ok a) ∧ (∀ v ∈ a, v.length = G.width f) ∧ a.Perm t
+  | .recur d b st, o, t => ∃ u, b.Runs w G node o u ∧ ∃ v, Den.Loop d (fun x y => st.Runs w (G.bind x) node o y) iterationLimit
+      (Den.fresh d [] u) (Den.fresh d [] u) v ∧ v.Perm t
 
 /-- The order of the rows says nothing. -/
 theorem Rel.Runs.perm {q : Rel} {o : Row} {t t' : Table} (h : q.Runs w G node o t) (hp : t.Perm t') : q.Runs w G node o t' := by
@@ -83,7 +90,7 @@ theorem Rel.Runs.perm {q : Rel} {o : Row} {t t' : Table} (h : q.Runs w G node o 
   case filter | project | unnest => obtain ⟨u, h1, h2, h3⟩ := h; exact ⟨u, h1, h2, h3.trans hp⟩
   case join => obtain ⟨a, b, h1, h2, h3, h4⟩ := h; exact ⟨a, b, h1, h2, h3, h4.trans hp⟩
   case union => obtain ⟨a, b, h1, h2, h3⟩ := h; exact ⟨a, b, h1, h2, h3.trans hp⟩
-  case apply | rowwise => obtain ⟨u, h1, x, h2, h3⟩ := h; exact ⟨u, h1, x, h2, h3.trans hp⟩
+  case apply | rowwise | recur => obtain ⟨u, h1, x, h2, h3⟩ := h; exact ⟨u, h1, x, h2, h3.trans hp⟩
   case table => obtain ⟨u, h1, x, h2, h3, h4⟩ := h; exact ⟨u, h1, x, h2, h3, h4.trans hp⟩
   case agg | window | call => obtain ⟨u, h1, h0, x, h2, h3⟩ := h; exact ⟨u, h1, h0, x, h2, h3.trans hp⟩
   case limit => obtain ⟨u, h1, h0, p, h2, h3, h4⟩ := h; exact ⟨u, h1, h0, p, h2, h3, h4.trans hp⟩
@@ -98,30 +105,92 @@ variable {w node}
 @[simp] theorem Decls.reading_width {D : Decls} {db : Database} : (D.reading db).width = D.width := rfl
 @[simp] theorem Decls.runsOver_width {D : Decls} {vs : Views} {db : Database} : (D.runsOver w node vs db).width = D.width := rfl
 
-/-- Reading a view is evaluating its query in its place. -/
-theorem Rel.runs_inline {D : Decls} {vs : Views} {db : Database} (q : Rel) : ∀ o t,
-    (vs.plan q).Runs w (D.reading db) node o t ↔ q.Runs w (D.runsOver w node vs db) node o t := by
-  unfold Views.plan
-  induction q with
-  | scan n => exact fun o t => ⟨fun h => ⟨t, h, .refl _⟩, fun ⟨_, h, hp⟩ => h.perm _ _ _ hp⟩
-  | values ts rows => exact fun _ _ => .rfl
-  | join k wl wr on l r ihl ihr | union l r ihl ihr => exact fun o t => by simp only [Rel.inline, Rel.Runs, ihl, ihr]
-  | apply k n sub q ihs ih => exact fun o t => by simp only [Rel.inline, Rel.Runs, ihs, ih]
-  | rowwise | table => rename_i ih; exact fun o t => by simp only [Rel.inline, Rel.Runs, ih, Decls.reading_width, Decls.runsOver_width]
-  | _ => rename_i ih; exact fun o t => by simp only [Rel.inline, Rel.Runs, ih]
+@[simp] theorem Reading.bind_width {G : Reading} {x : Table} : (G.bind x).width = G.width := rfl
 
-/-- What a plan gives depends on what the names it reads give. -/
-theorem Rel.runs_same {G G' : Reading} (hw : G.width = G'.width) (q : Rel) : (∀ n ∈ q.tables, ∀ o t, G.gives n o t ↔ G'.gives n o t) →
+/-- 意味: 名前 `n` が、行の順序を除いて、同じ表を返すこと。 -/
+def Reading.GivesAt (G G' : Reading) (n : String) : Prop := ∀ o t, (∃ u, G.gives n o u ∧ u.Perm t) ↔ ∃ u, G'.gives n o u ∧ u.Perm t
+
+theorem Reading.GivesAt.bind {G G' : Reading} {n : String} (x : Table) (h : n ≠ workName → G.GivesAt G' n) : (G.bind x).GivesAt (G'.bind x) n := by
+  by_cases e : n = workName
+  · intro o t; simp only [Reading.bind, ite_eq_left e]
+  · intro o t; simpa only [Reading.bind, ite_eq_right e] using h e o t
+
+/-- What a plan gives depends on what the names it reads give, and not on the order of their rows. -/
+theorem Rel.runs_alike (q : Rel) : ∀ {G G' : Reading}, G.width = G'.width → (∀ n ∈ q.tables, G.GivesAt G' n) →
     ∀ o t, q.Runs w G node o t ↔ q.Runs w G' node o t := by
   induction q with
-  | scan n => exact fun h o t => by simp only [Rel.Runs, h n (List.mem_singleton.2 rfl)]
-  | values ts rows => exact fun _ _ _ => .rfl
+  | scan n => exact fun _ h o t => h n (List.mem_singleton.2 rfl) o t
+  | values ts rows => exact fun _ _ _ _ => .rfl
   | join k wl wr on l r ihl ihr | union l r ihl ihr =>
-    exact fun h o t => by simp only [Rel.Runs, ihl fun n hn => h n (List.mem_append_left _ hn), ihr fun n hn => h n (List.mem_append_right _ hn)]
+    intro G G' hw h o t
+    simp only [Rel.Runs, ihl hw fun n hn => h n (List.mem_append_left _ hn), ihr hw fun n hn => h n (List.mem_append_right _ hn)]
   | apply k n sub q ihs ih =>
-    exact fun h o t => by simp only [Rel.Runs, ihs fun n hn => h n (List.mem_append_left _ hn), ih fun n hn => h n (List.mem_append_right _ hn)]
-  | rowwise | table => rename_i ih; exact fun h o t => by simp only [Rel.Runs, ih h, hw]
-  | _ => rename_i ih; exact fun h o t => by simp only [Rel.Runs, ih h]
+    intro G G' hw h o t
+    simp only [Rel.Runs, ihs hw fun n hn => h n (List.mem_append_left _ hn), ih hw fun n hn => h n (List.mem_append_right _ hn)]
+  | rowwise | table => rename_i ih; intro G G' hw h o t; simp only [Rel.Runs, ih hw h, hw]
+  | recur d b st ihb ihs =>
+    intro G G' hw h o t
+    have hs : ∀ x o t, st.Runs w (G.bind x) node o t ↔ st.Runs w (G'.bind x) node o t := fun x => ihs hw fun n hn =>
+      .bind x fun e => h n (List.mem_append_right _ (List.mem_filter.2 ⟨hn, by simpa using e⟩))
+    have hl : ∀ f seen new t, Den.Loop d (fun x y => st.Runs w (G.bind x) node o y) f seen new t ↔
+        Den.Loop d (fun x y => st.Runs w (G'.bind x) node o y) f seen new t := fun _ _ _ _ => Den.Loop.congr fun x y => hs x o y
+    simp only [Rel.Runs, ihb hw fun n hn => h n (List.mem_append_left _ hn), hl]
+  | _ => rename_i ih; intro G G' hw h o t; simp only [Rel.Runs, ih hw h]
+
+theorem Rel.runs_same {G G' : Reading} (hw : G.width = G'.width) (q : Rel) (h : ∀ n ∈ q.tables, ∀ o t, G.gives n o t ↔ G'.gives n o t) :
+    ∀ o t, q.Runs w G node o t ↔ q.Runs w G' node o t :=
+  q.runs_alike hw fun n hn o t => by simp only [h n hn]
+
+/-- The working table of a run, and the same rows read without choices. -/
+theorem Decls.reading_set {D : Decls} {db : Database} {ts : List SqlType} {x : Table} (n : String) :
+    ((D.set workName ts).reading (db.set workName x)).GivesAt ((D.reading db).bind x) n := by
+  intro o t
+  by_cases e : n = workName
+  · simp only [Decls.reading, Database.set, Reading.bind, ite_eq_left e, Option.some.injEq]
+    exact ⟨fun ⟨u, hu, hp⟩ => ⟨x, .refl _, hu ▸ hp⟩, fun ⟨u, hu, hp⟩ => ⟨x, rfl, hu.trans hp⟩⟩
+  · simp only [Decls.reading, Database.set, Reading.bind, ite_eq_right e]
+
+theorem Reading.bind_gives {G : Reading} {x : Table} {n : String} (h : n ≠ workName) : G.GivesAt (G.bind x) n :=
+  fun o t => by simp only [Reading.bind, ite_eq_right h]
+
+/-- 意味: `S` が、`v` が問い合わせを決めている名前を、その問い合わせの成功した結果として、ほかの名前を `G` のとおりに読むこと。 -/
+def Reading.Puts (w : World) (node : String) (v : String → Option Rel) (S G : Reading) : Prop :=
+  ∀ n o t, (∃ u, S.gives n o u ∧ u.Perm t) ↔ ((v n).getD (.scan n)).Runs w G node o t
+
+theorem Reading.Puts.bind {v : String → Option Rel} {S G : Reading} (hv : ∀ n p, v n = some p → workName ∉ p.tables) (h : S.Puts w node v G) (x : Table) :
+    (S.bind x).Puts w node (fun n => if n = workName then none else v n) (G.bind x) := by
+  intro n o t
+  by_cases e : n = workName
+  · subst e; simp only [↓reduceIte, Option.getD_none, Rel.Runs, Reading.bind]
+  · simp only [ite_eq_right e]
+    exact Iff.trans (by simp only [Reading.bind, ite_eq_right e]) ((h n o t).trans
+      (Rel.runs_alike _ (G := G) (G' := G.bind x) rfl (fun m hm => Reading.bind_gives fun he => Rel.unread hv e (he ▸ hm)) o t))
+
+/-- Reading a name is evaluating in its place what stands for it. -/
+theorem Rel.runs_put (q : Rel) : ∀ {v : String → Option Rel} {S G : Reading}, S.width = G.width → (∀ n p, v n = some p → workName ∉ p.tables) →
+    S.Puts w node v G → ∀ o t, (q.inline v).Runs w G node o t ↔ q.Runs w S node o t := by
+  induction q with
+  | scan n => exact fun _ _ h o t => (h n o t).symm
+  | values ts rows => exact fun _ _ _ _ _ => .rfl
+  | join k wl wr on l r ihl ihr | union l r ihl ihr =>
+    intro v S G hw hv h o t; simp only [Rel.inline, Rel.Runs, ihl hw hv h, ihr hw hv h]
+  | apply k n sub q ihs ih => intro v S G hw hv h o t; simp only [Rel.inline, Rel.Runs, ihs hw hv h, ih hw hv h]
+  | rowwise | table => rename_i ih; intro v S G hw hv h o t; simp only [Rel.inline, Rel.Runs, ih hw hv h, hw]
+  | recur d b st ihb ihs =>
+    intro v S G hw hv h o t
+    have hl : ∀ f seen new t, Den.Loop d (fun x y => (st.inline fun n => if n = workName then none else v n).Runs w (G.bind x) node o y) f seen new t ↔
+        Den.Loop d (fun x y => st.Runs w (S.bind x) node o y) f seen new t :=
+      fun _ _ _ _ => Den.Loop.congr fun x y => ihs (S := S.bind x) (G := G.bind x) hw (Rel.unread_step hv) (h.bind hv x) o y
+    simp only [Rel.inline, Rel.Runs, ihb hw hv h, hl]
+  | _ => rename_i ih; intro v S G hw hv h o t; simp only [Rel.inline, Rel.Runs, ih hw hv h]
+
+theorem Decls.runsOver_puts {D : Decls} {vs : Views} {db : Database} : (D.runsOver w node vs db).Puts w node (fun n => vs.lookup n) (D.reading db) :=
+  fun _ _ t => ⟨fun ⟨_, h, hp⟩ => h.perm _ _ _ hp, fun h => ⟨t, h, .refl _⟩⟩
+
+/-- Reading a view is evaluating its query in its place, where no view reads the working table of a recursion. -/
+theorem Rel.runs_inline {D : Decls} {vs : Views} {db : Database} (hv : ∀ n p, vs.lookup n = some p → workName ∉ p.tables) (q : Rel) : ∀ o t,
+    (vs.plan q).Runs w (D.reading db) node o t ↔ q.Runs w (D.runsOver w node vs db) node o t :=
+  q.runs_put (v := fun n => vs.lookup n) rfl hv Decls.runsOver_puts
 
 /-! ## A successful run -/
 

@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.FailWin
 import Flowtract.GoogleSql.Tree.FailJoin
 import Flowtract.GoogleSql.Tree.FailSorted
+import Flowtract.GoogleSql.Tree.FailRec
 
 /-!
 # Flowtract.GoogleSql.Tree.FailTree — where the plan stops, the tree permits an error
@@ -66,7 +67,7 @@ theorem On.bad {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width
 
 mutual
 
-theorem Expr.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Expr.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (a : Expr) {e : Core.Expr} {hs : List Hoist}, a.conv D W O cur = .ok (e, hs) → RFail (meaning D w node) x o w G F node ρo cur a hs
   | .lit t l _ _, _, _, h => by
@@ -134,7 +135,7 @@ theorem Expr.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     · exact rfail_array_by (handed_ok h1 hO) (Scan.sorted_real hk hG hx s h2) (Scan.sorted_fails hk hw hG hx hr hf s h2)
     · exact rfail_subquery hk' (handed_ok h1 hO) (Scan.real hk hG hx s h2) (Scan.fails hk hw hG hx hr hf s h2)
 
-theorem Exprs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Exprs.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List Expr) {es : List Core.Expr} {hs : List Hoist}, Exprs.conv D W O cur as = .ok (es, hs) →
       RLFail (meaning D w node) x o w G F node ρo cur (valueArgs as) hs
@@ -150,7 +151,7 @@ theorem Exprs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG 
       cases h
       exact RLFail.cons (Expr.fails hk hw hG hx hr hf hO a h1) (Exprs.fails hk hw hG hx hr hf hO as h2)
 
-theorem Computed.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Computed.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (cs : List (Col × Expr)) {es : List Core.Expr} {hs : List Hoist}, Computed.conv D W O cur cs = .ok (es, hs) →
       RLFail (meaning D w node) x o w G F node ρo cur (cs.map (·.2)) hs
@@ -161,7 +162,7 @@ theorem Computed.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (
     cases h
     exact RLFail.cons (Expr.fails hk hw hG hx hr hf hO a h1) (Computed.fails hk hw hG hx hr hf hO as h2)
 
-theorem Aggs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Aggs.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
       RLFail (meaning D w node) x o w G F node ρo cur (as.flatMap aggArgs) hs
@@ -175,7 +176,7 @@ theorem Aggs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     rw [valueArgs_all (by simpa [hl] using h5)] at L
     exact L.append (Aggs.fails hk hw hG hx hr hf hO rest h7)
 
-theorem Wins.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Wins.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (fs : List (Col × Win)) {ess : List (List Core.Expr)} {hs : List Hoist}, Wins.conv D W O cur fs = .ok (ess, hs) →
       RLFail (meaning D w node) x o w G F node ρo cur (fs.flatMap fun f => f.2.args) hs
@@ -189,7 +190,7 @@ theorem Wins.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     rw [valueArgs_all (by simpa [hl] using h5)] at L
     exact L.append (Wins.fails hk hw hG hx hr hf hO rest h7)
 
-theorem Groups.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Groups.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (gs : List WinGroup) {ess : List (List Core.Expr)} {hs : List Hoist}, Groups.conv D W O cur gs = .ok (ess, hs) →
       RLFail (meaning D w node) x o w G F node ρo cur ((gs.flatMap WinGroup.flat).flatMap WinSpec.args) hs
@@ -201,13 +202,13 @@ theorem Groups.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG
     rw [List.flatMap_cons, List.flatMap_append, winGroups_args]
     exact (Wins.fails hk hw hG hx hr hf hO fs h1).append (Groups.fails hk hw hG hx hr hf hO rest h2)
 
-theorem Input.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Input.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} :
     ∀ (i : Option Scan) {q : Plan}, Input.conv D W O i = .ok q → InputFail (meaning D w node) x w G F node O i q
   | none, _, h => by cases h; rfl
   | some i, _, h => Scan.fails hk hw hG hx hr hf i h
 
-theorem Entries.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Entries.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) (o : Asn) :
     ∀ (es : List (String × Scan)) {W' : Withs}, Entries.conv D W es = .ok W' → CtxFail D w G F node W' (x.addAll o es) ∧ CtxRun D w node W' (x.addAll o es)
   | [], _, h => by cases h; exact ⟨hf, hr⟩
@@ -218,7 +219,7 @@ theorem Entries.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (h
       ⟨⟨rfl, conv_cols h1, Scan.real hk hG hx s h1⟩, hx.2⟩⟩ (Entries.run hw hr o [(n, s)] (by simp only [Entries.conv, h1]; rfl))
       (hf.add (Scan.fails hk hw hG hx hr hf s h1)) o es h
 
-theorem Inputs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Inputs.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} :
     ∀ (is : List (Scan × List Col)) {qs : List Rel}, Inputs.conv D W O is = .ok qs → IFail (meaning D w node) x w G F node O is qs
   | [], _, h => by cases h; exact ifail_nil
@@ -228,7 +229,7 @@ theorem Inputs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG
     cases h; cases h3
     exact ifail_cons (Scan.fails hk hw hG hx hr hf s h1) (Inputs.fails hk hw hG hx hr hf is h4)
 
-theorem TvfArgs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem TvfArgs.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} :
     ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : List (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TFail (meaning D w node) x w G F node O as q
   | [], _, _, _, h => by cases h; exact tfail_none
@@ -251,7 +252,7 @@ theorem TvfArgs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (h
 
 意味: 変換が受け付けた走査の計画が、ある入力の上で、テーブルを返さずに止まるとき、解析木の意味でも、同じ入力の上で、何かのエラーが許される。
 だから、形式モデルでの失敗は、問い合わせに書かれていない失敗を作り出さない。どのエラーかと、どこで起きるかは、ここでは述べない。 -/
-theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Scan.fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} :
     ∀ (s : Scan) {P : Plan}, s.conv D W O = .ok P → RSFail (meaning D w node) x w G F node O s P
   | .singleRow hd, _, h => by
@@ -370,6 +371,15 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
     obtain ⟨p, h1, h2, h3, h⟩ := h
     exact with_fail hf h1 h
+  | .recursive hd b st, _, h => by
+    obtain ⟨_, h1, h2, h3, ts, ps, p, qs, q, h4, h5, h6, h7, h8, h9⟩ := recursive_ok h
+    exact recursive_fail (ts := ts) (Inputs.real hk hG hx b h5) (Inputs.fails hk hw hG hx hr hf b h5)
+      (fun rows rows' hp hl => by rw [← meaning_bind (ts := ts)]; exact Inputs.real (D := D.bind ts) (G := G.bind rows) hk hG (hx.bind h1 hp hl) st h7)
+      (fun rows rows' hp hl => by
+        rw [← meaning_bind (ts := ts)]; exact Inputs.fails (D := D.bind ts) (G := G.bind rows) hk (hw.bind ts) hG (hx.bind h1 hp hl) (hr.bind hl) (hf.bind h1) st h7) h6 h8 h3 h4 h9
+  | .recursiveRef hd, _, h => by
+    obtain ⟨_, _, h1, _, _, _, _, h5⟩ := recursiveRef_ok h
+    exact ref_fail hf.1 h1 h5
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
@@ -386,7 +396,7 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       obtain ⟨n, h3, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
       exact top_fail (Scan.fails hk hw hG hx hr hf i h4) h5 h7 h8 h
     | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
-    | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
+    | .array .., h | .withs .., h | .withRef .., h | .recursive .., h | .recursiveRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok] at h
       obtain ⟨n, h3, h⟩ := h
@@ -398,7 +408,7 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       obtain ⟨q, h4, P0, h5, h⟩ := h
       exact limit_fail (Scan.fails hk hw hG hx hr hf _ h4) h5 h
 
-theorem Scan.sorted_fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+theorem Scan.sorted_fails {D : Decls} {G : Core.Reading} {F : String → Row → Prop} {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} : ∀ (s : Scan) {P : OrderedPlan}, s.sorted D W O = .ok P → SortedFail (meaning D w node) x w G F node O s P
   | .orderBy hd i is, _, h => by
     obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
@@ -411,7 +421,7 @@ theorem Scan.sorted_fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w
     exact sorted_project_fail (Scan.sorted_real hk hG hx i h1) (Scan.sorted_fails hk hw hG hx hr hf i h1) (fun hO => (Computed.real hk hG hx hO cs h2).1)
       (fun hO => Computed.fails hk hw hG hx hr hf hO cs h2)
   | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .keyed .., _, h | .analytic .., _, h | .setOp .., _, h
-  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
+  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .recursive .., _, h | .recursiveRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end
 

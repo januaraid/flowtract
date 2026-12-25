@@ -553,7 +553,7 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
     · exact refuses_ok _
     · split
       · exact pass (refuses_understood _ _ _ _) ‹_›
-      · refuses
+      · dsimp only; refuses
 
 theorem refuses_items (t : Desk) (j : Nat) : ∀ (its : List GoogleSql.Tree.Script.Item) (n : Nat) (s : GoogleSql.Tree.Scope) (needed : List Request),
     Refuses k (t.items j n s its needed)
@@ -652,14 +652,16 @@ theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs :
       · exact refuses_ok _
       · split
         · exact refuses_failed _
-        · refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind ?_ fun _ => refuses_bind (refuses_mapM (fun _ => refuses_read _ _ _) _) fun _ =>
-            refuses_bind (refuses_checkScopes _ _ _ _) fun _ => ?_
-          · unfold refreshScripts
-            split
-            · exact refuses_map (refuses_jobsOf _ _ _)
-            · exact refuses_ok _
-          · repeat first
-              | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ _ | split
+        · split
+          · exact fun e h => refuses_failed (α := Looked) _ e h
+          · refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind ?_ fun _ => refuses_bind (refuses_mapM (fun _ => refuses_read _ _ _) _) fun _ =>
+              refuses_bind (refuses_checkScopes _ _ _ _) fun _ => ?_
+            · unfold refreshScripts
+              split
+              · exact refuses_map (refuses_jobsOf _ _ _)
+              · exact refuses_ok _
+            · repeat first
+                | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ _ | split
     · split
       · exact refuses_viewStep _ _ _ _ _ _ _
       · refine refuses_bind (refuses_read _ _ _) fun _ => ?_

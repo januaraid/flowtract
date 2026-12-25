@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.NameEq
 import Flowtract.GoogleSql.Tree.Plain
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Core.Tables
@@ -89,10 +90,10 @@ def Decls.add (D : Decls) (n : String) (ns : List String) (ts : List SqlType) : 
 
 /-- The same for the tables the core reads. -/
 def addTable (C : Core.Decls) (n : String) (ts : List SqlType) : Core.Decls :=
-  { C with tables := fun m => if m = n then some ts else C.tables m }
+  { C with tables := fun m => @ite _ (m = n) (Core.nameEq m n) (some ts) (C.tables m) }
 
 /-- 意味: ノードを順に変換する。`D` は文から見える名前、`C` は保存された表、`vs` はそれまでのビュー。同じ名前の 2 つのノード、
-宣言された入力テーブルと同じ名前のノードを断る。 -/
+宣言された入力テーブルと同じ名前のノードを断る。再帰の作業テーブルの名前 `Core.workName` は、再帰の外では読めない。 -/
 def nodesConv (D : Decls) (C : Core.Decls) (vs : Views) : List Node → V Closure
   | [] => .ok []
   | x :: rest => do
@@ -101,7 +102,7 @@ def nodesConv (D : Decls) (C : Core.Decls) (vs : Views) : List Node → V Closur
     let ts := cols.map (·.2)
     let plan := vs.plan r
     if plan.type? C [] ≠ some ts then bad "pipeline" s!"the types of {x.name} differ with the views in place"
-    if !plan.tables.all fun n => (C.tables n).isSome then bad "pipeline" s!"{x.name} reads a table that is not there"
+    if !plan.tables.all fun n => decide (n ≠ Core.workName) && (C.tables n).isSome then bad "pipeline" s!"{x.name} reads a table that is not there"
     if x.isView then do
       .ok ((x.name, .view r ts) :: (← nodesConv (D.add x.name (cols.map (·.1)) ts) C ((x.name, plan) :: vs) rest))
     else do

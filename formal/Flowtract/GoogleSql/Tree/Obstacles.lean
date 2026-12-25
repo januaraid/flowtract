@@ -120,7 +120,7 @@ def Scan.sortedObstacles (D : Decls) : Scan → List ReadRefusal
   | _ => []
 /-- 意味: 走査の中の、変換が断る部分のすべて。 -/
 def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
-  | .singleRow _ | .withRef _ _ => []
+  | .singleRow _ | .withRef _ _ | .recursiveRef _ => []
   | .table h n a is => scanReasons D [] (.table h n a is)
   | .filter h i p => scanReasons D [i] (.filter h i.stub p.stub) ++ i.obstacles D ++ p.obstacles D
   | .project h cs i => scanReasons D [i] (.project h (cs.map fun c => (c.1, c.2.stub)) i.stub) ++ i.obstacles D ++ Computed.obstacles D cs
@@ -136,6 +136,9 @@ def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
   | .unpivot h i vs c ls as ps n => scanReasons D [] (.unpivot h i vs c ls as ps n) ++ i.obstacles D
   | .sample h i m z u => scanReasons D [] (.sample h i m z u) ++ i.obstacles D
   | .setOp h k is => is.flatMap (fun i => scanReasons D [i.1] (.setOp h k [(i.1.stub, i.2)])) ++ Inputs.obstacles D is
+  | .recursive h b st =>
+    let D' := D.bind ((h.cols.mapM fun c => sqlType c.type).toOption.getD [])
+    (b ++ st).flatMap (fun i => scanReasons D [i.1] (.recursive h [(i.1.stub, i.2)] [(i.1.stub, i.2)])) ++ Inputs.obstacles D b ++ Inputs.obstacles D' st
   | .array h i as cs off on outer =>
     (match i with
       | none => scanReasons D [] (.array h none (as.map (·.stub)) cs off (on.map (·.stub)) outer)
@@ -149,9 +152,9 @@ def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
   | .limit h i c off => scanReasons D [i] (.limit h i.stub c off) ++ i.obstacles D
 end
 
-/-- 意味: 文の変換が断った理由に、残りの部分だけを見て断る理由を加えたもの。同じ理由は 1 回だけ挙げる。 -/
+/-- 意味: 文の変換が断った理由に、残りの部分だけを見て断る理由を加えたもの。同じ理由は 1 回だけ挙げる。大きすぎて断った文には、理由を加えない。 -/
 def Stmt.reasons (D : Decls) (s : Stmt) (r : Refusals) : Refusals :=
-  ⟨r.first, ((r.more ++ (s.plain D.externs).scan.obstacles D).filter (· ≠ r.first)).eraseDups⟩
+  if spanLimit < s.span then r else ⟨r.first, ((r.more ++ (s.plain D.externs).scan.obstacles D).filter (· ≠ r.first)).eraseDups⟩
 
 /-- The function a reason is about. -/
 def ReadRefusal.about? : ReadRefusal → Option String

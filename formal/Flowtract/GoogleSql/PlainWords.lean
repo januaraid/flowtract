@@ -25,6 +25,7 @@ def plainWords : List (String × String) :=
     ("resolved_with_scan_node", "WITH (a common table expression)"),
     ("resolved_with_ref_scan_node", "a reference to a WITH table"),
     ("resolved_recursive_scan_node", "WITH RECURSIVE"),
+    ("resolved_recursive_ref_scan_node", "a reference of a recursive query to itself"),
     ("resolved_array_scan_node", "UNNEST"),
     ("resolved_single_row_scan_node", "SELECT without FROM"),
     ("resolved_sample_scan_node", "TABLESAMPLE"),

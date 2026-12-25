@@ -70,10 +70,11 @@ each has to contain the property.
 theorem Program.after_every_run_parts {rd₁ rd₂ : ReqDef} {n : String} {inv start : Table → Prop} (hs : ∀ t, start t → inv t)
     (h₁ : ∀ p : Case, (p n).present = false → Verify.postGoal (P.at p) all rd₁ as)
     (h₂ : ∀ p : Case, (p n).present = true → Verify.postGoal (P.at p) all rd₂ (stateSatisfies n inv :: as))
-    (i₁ : ∀ db t, rd₁.post db t → inv t) (i₂ : ∀ db t, rd₂.post db t → inv t) :
+    (i₁ : ∀ [RunMoment] db t, rd₁.post db t → inv t) (i₂ : ∀ [RunMoment] db t, rd₂.post db t → inv t) :
     ∀ {t}, P.Reached all as n start t → inv t :=
   Program.after_every_run (rd := { rd₁ with post := fun _ t => inv t }) hs
     (fun p E db st hr ok => by
+      letI : RunMoment := P.moment E
       cases a : (p n).present with
       | false => exact i₁ db _ (h₁ p a E db st (hr.mono fun _ hx => List.mem_cons_of_mem _ hx) ok)
       | true => exact i₂ db _ (h₂ p a E db st hr ok))
@@ -93,7 +94,7 @@ theorem runs_creation (hw : P.WellTyped all) {n : String} {u : Update} (hm : (n,
     (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m) {E : RunWorld} {db : Database} {st st' : Nat → Step}
     (hr : Runs (P.at p) all as E db st) (hs : NoSize (Closure.run E (P.at q).nodes (P.at q).target st' (without n db)).errs) :
     Runs (P.at q) all as E (without n db) st' := by
-  refine ⟨hr.world, ⟨fun t ht => ?_, fun a ha => ?_⟩, fun m hx => ?_, Closure.sizes_enough.2 hs⟩
+  refine ⟨hr.world, ⟨fun t ht => ?_, fun a ha => ?_⟩, fun m hx => ?_, Closure.sizes_enough.2 hs, hr.clock⟩
   · have key : t.table ≠ n ∧ t ∈ (P.at p).inputs := by
       rcases List.mem_append.1 ht with ht | ht
       · refine ⟨fun e => ?_, List.mem_append_left _ ht⟩
@@ -149,7 +150,7 @@ theorem Program.refresh_covered (hw : P.WellTyped all) {pre post : Stages} {n : 
     (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m)
     (hs' : s.Refines (Closure.views [] (Stages.closure pre p)) (after n) u.create)
     (ht : P.nodes.final P.target = after n ∨ P.nodes.final P.target ∉ Stage.names n (.update u)) :
-    ((∀ db t, rd.post (without n db) t → rd.post db t) → Verify.postGoal (P.at q) all rd as → Verify.postGoal (P.at p) all rd as) ∧
+    ((∀ [RunMoment] db t, rd.post (without n db) t → rd.post db t) → Verify.postGoal (P.at q) all rd as → Verify.postGoal (P.at p) all rd as) ∧
     (Verify.runGoal (P.at q) all as → Verify.runGoal (P.at p) all as) := by
   have hm : (n, Stage.update u) ∈ P.nodes := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
   have key : ∀ {E db st}, Runs (P.at p) all as E db st → ∃ st', Runs (P.at q) all as E (without n db) st' ∧
@@ -163,6 +164,7 @@ theorem Program.refresh_covered (hw : P.WellTyped all) {pre post : Stages} {n : 
   refine ⟨fun hi hg E db st hr ok => ?_, fun hg E db st hr => ?_⟩
   · obtain ⟨st', h, h1, -, h3⟩ := key hr
     rw [h3 ok]
+    letI : RunMoment := P.moment E
     exact hi db _ (hg E _ st' h (h1.symm.trans ok))
   · obtain ⟨st', h, -, h2, -⟩ := key hr
     exact List.eq_nil_iff_forall_not_mem.2 fun e hx => List.ne_nil_of_mem ((h2 e).1 hx) (hg E _ st' h)
@@ -184,11 +186,11 @@ theorem Program.goals_without_refresh (hw : P.WellTyped all) {pre post : Stages}
     (he : P.nodes = pre ++ (n, .update u) :: post) (hs : u.refresh = some s)
     (hs' : ∀ p, s.Refines (Closure.views [] (Stages.closure pre p)) (after n) u.create)
     (ht : P.nodes.final P.target = after n ∨ P.nodes.final P.target ∉ Stage.names n (.update u)) :
-    ((∀ db t, rd.post (without n db) t → rd.post db t) →
+    ((∀ [RunMoment] db t, rd.post (without n db) t → rd.post db t) →
       (∀ p : Case, (p n).refresh = false → Verify.postGoal (P.at p) all rd as) → P.postGoal all rd as) ∧
     ((∀ p : Case, (p n).refresh = false → Verify.runGoal (P.at p) all as) → P.runGoal all as) := by
   have other : ∀ p : Case, (p n).refresh = true → ∃ q : Case, (q n).refresh = false ∧
-      ((∀ db t, rd.post (without n db) t → rd.post db t) → Verify.postGoal (P.at q) all rd as → Verify.postGoal (P.at p) all rd as) ∧
+      ((∀ [RunMoment] db t, rd.post (without n db) t → rd.post db t) → Verify.postGoal (P.at q) all rd as → Verify.postGoal (P.at p) all rd as) ∧
       (Verify.runGoal (P.at q) all as → Verify.runGoal (P.at p) all as) := fun p hp => by
     have hq : (fun m => if m = n then (⟨false, false⟩ : Branch) else p m) n = ⟨false, false⟩ := by simp only [↓reduceIte]
     refine ⟨fun m => if m = n then ⟨false, false⟩ else p m, congrArg Branch.refresh hq, ?_⟩
@@ -226,7 +228,7 @@ def Ones (t : Table) : Prop := ∀ r ∈ t, r = [Value.int 1]
 def ones : ReqDef := ⟨"t", [⟨"x", .int64⟩], fun _ t => Ones t⟩
 
 /-- 意味: 外部の処理の無い、例の世界。 -/
-def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
+def world : RunWorld := ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
 
 section
 variable {c u : Rel} {p : Case} {E : RunWorld} {db : Database} {st : Nat → Step}
@@ -272,7 +274,7 @@ theorem leaves {i : Int} (b : Bool) (hdb : db "t" = if b then some [[Value.int 1
     change Closure.run world [(after "t", .table (if b then u else c) [.int64])] (after "t") (fun _ => {}) db = _
     rw [hq]
   obtain ⟨h1, h2⟩ := run_answer (E := world) (db := db) (st := fun _ => {}) (n := after "t") (row_answer i (after "t") _)
-  refine ⟨fun _ => ⟨b, false⟩, world, fun _ => {}, ?_, ⟨fun _ _ h => ?_, ⟨?_, nofun⟩, ?_, Closure.sizes_enough.2 ?_⟩, ?_, ?_⟩
+  refine ⟨fun _ => ⟨b, false⟩, world, fun _ => {}, ?_, ⟨fun _ _ h => ?_, ⟨?_, nofun⟩, ?_, Closure.sizes_enough.2 ?_, sample_day rfl⟩, ?_, ?_⟩
   · intro t ht
     obtain rfl := List.mem_singleton.1 ht
     change b = (db "t").isSome
@@ -311,7 +313,7 @@ end
 **The creation alone is not enough.** The table is created with the value 1; the update replaces it by -1. The goal of the creation holds, and after two
 runs the property does not. -/
 theorem creation_alone_insufficient : ∃ (P : Program) (n : String) (inv : Table → Prop) (rd : ReqDef), P.WellTyped [] ∧
-    (∀ db t, rd.post db t → inv t) ∧ (∀ p : Case, (p n).present = false → Verify.postGoal (P.at p) [] rd []) ∧
+    (∀ [RunMoment] db t, rd.post db t → inv t) ∧ (∀ p : Case, (p n).present = false → Verify.postGoal (P.at p) [] rd []) ∧
     ∃ t, P.Reached [] [] n (fun _ => False) t ∧ ¬ inv t := by
   refine ⟨program (row 1) (row (-1)), "t", Ones, ones, by decide, fun _ _ h => h, fun p hp E db st _ _ => ?_, _,
     .updated (s := [[Value.int 1]]) (db := fun _ => some [[Value.int 1]])
@@ -325,7 +327,7 @@ theorem creation_alone_insufficient : ∃ (P : Program) (n : String) (inv : Tabl
 
 **Preservation alone is not enough.** The update copies the table, so it keeps every property; but the creation writes -1. -/
 theorem preservation_alone_insufficient : ∃ (P : Program) (n : String) (inv : Table → Prop) (rd : ReqDef), P.WellTyped [] ∧
-    (∀ db t, rd.post db t → inv t) ∧
+    (∀ [RunMoment] db t, rd.post db t → inv t) ∧
     (∀ p : Case, (p n).present = true → Verify.postGoal (P.at p) [] rd [stateSatisfies n inv]) ∧
     ∃ t, P.Reached [] [] n (fun _ => False) t ∧ ¬ inv t := by
   refine ⟨program (row (-1)) (.scan "t"), "t", Ones, ones, by decide, fun _ _ h => h, fun p hp E db st hr _ => ?_, _,
@@ -333,6 +335,7 @@ theorem preservation_alone_insufficient : ∃ (P : Program) (n : String) (inv : 
   have hin : state ∈ ((program (row (-1)) (.scan "t")).at p).inputs :=
     List.mem_append_right _ (List.mem_filter.2 ⟨List.mem_singleton.2 rfl, hp⟩)
   obtain ⟨t, ht, -⟩ := hr.input.1 _ hin
+  letI : RunMoment := (program (row (-1)) (.scan "t")).moment E
   have keep : Ones t := stateSatisfies_holds.1 (hr.input.2 _ List.mem_cons_self) t ht
   change Ones (((program (row (-1)) (.scan "t")).at p).run E db st).rows
   rw [run_at, hp]

@@ -140,16 +140,27 @@ end Form
 /-- Where equal arguments give equal results.
 
 意味: 引数が同じなら結果も同じだと言える範囲。1 つの文（ノード）の中か、1 回の実行の全体か。別の実行との間は、
-どちらでも言わない。対象が、テーブルを読むビューであるとき、実行の後にそのビューを読むことも、`run` の範囲に含む。モデルの更新などで、読むときに
-結果が変わりうる関数では、`run` と書かない。 -/
+どちらでも言わない。対象が、テーブルを読むビューであるとき、実行の後にそのビューを読むことは、実行に含まれない。
+
+* `apart` — `run` の約束から、実行の後の読み取りを除いたもの。ノード `reader` がその読み取りであり、約束は、ほかのノードの全体の中と、読み取りの中とで、
+  別々に成り立つ。契約を書く人は使わない。対象がそのようなビューのとき、変換が、契約の `run` の代わりに証明目標に置く（`Same.apart`）。 -/
 inductive Scope where
   | statement
   | run
+  | apart (reader : String)
   deriving DecidableEq, Repr
 
 def Scope.Covers : Scope → Site → Site → Prop
   | .statement, a, b => a.node = b.node
   | .run, _, _ => True
+  | .apart n, a, b => a.node = n ↔ b.node = n
+
+/-- The clause speaks of the nodes of two calls, not of their places in the plan. -/
+theorem Scope.Covers.of_node {k : Scope} {s s' t t' : Site} (h : k.Covers s s') (e : t.node = s.node) (e' : t'.node = s'.node) : k.Covers t t' := by
+  cases k with
+  | statement => exact e.trans (Eq.trans h e'.symm)
+  | run => trivial
+  | apart n => show t.node = n ↔ t'.node = n; rw [e, e']; exact h
 
 /-- The clause "same result for equal arguments". `columns`: the positions of the argument
 columns that decide it (none: all of them). -/
@@ -157,6 +168,15 @@ structure Same where
   scope : Scope
   columns : Option (List Nat) := none
   deriving DecidableEq, Repr
+
+/-- **The clause where the node `n` is a reading after the run**: a promise about the run says nothing about that reading and the run together.
+
+意味: ノード `n` が、実行の後の読み取りであるときの約束。1 つの文の中の約束は、そのままである。 -/
+def Same.apart (n : String) (s : Same) : Same :=
+  { s with scope := match s.scope with | .statement => .statement | .run | .apart _ => .apart n }
+
+/-- The clause as the author wrote it. -/
+def Same.declared (s : Same) : Same := { s with scope := match s.scope with | .apart _ => .run | k => k }
 
 /-- 意味: 結果の行数の範囲。`max` が無ければ上限は無い。 -/
 structure RowCount where
@@ -172,6 +192,32 @@ def RowCount.has (n : RowCount) (k : Nat) : Prop := n.min ≤ k ∧ ∀ m, n.max
 inductive Placement where
   | before
   | after
+  deriving DecidableEq, Repr
+
+/-- 意味: スクリプトが呼び出す処理の結果の行き先。`table` は、処理の後のテーブル `name` の全体。`result` は、`CALL` では引数、`EXECUTE IMMEDIATE … INTO`
+では変数で、`place` は、その順番（先頭が 0）。`nothing` は、どのテーブルも変数も変えないこと。失敗しうることは、ほかと同じく契約の条項が述べる。 -/
+inductive Gives where
+  | table (name : String)
+  | result (place : Nat)
+  | nothing
+  deriving DecidableEq, Repr
+
+/-- **One effect of processing that a script calls and whose text is not known** — a procedure made elsewhere, or a text of `EXECUTE IMMEDIATE` that cannot be
+computed. The content is the result of the function of the contract, which is a name of the author's own. All contracts with the same `statement` together are the
+declaration of **everything** the processing does; that nothing is missing is confirmed outside.
+
+意味: 契約が述べる効果 1 つ。
+
+* `statement` — 処理。手続きの名前か、書かれたままの `EXECUTE IMMEDIATE` の文
+* `reads` — 契約の関数の入力になるテーブル。引数だけから決まるなら、書かない
+* `gives` — 結果の行き先
+
+契約の関数の入力は、`reads` のテーブルを順に、最後に、処理に渡した引数を列とする 1 行のテーブル（引数が無ければ、そのテーブルも無い）。形は `Form.tables`。読むテーブルが 1 つ以下なら
+`Form.table` でもよく、そのときは 1 つのテーブルの中で、読むテーブルの列の後に引数を並べる。どちらでも `Contract.inputs` は、列と引数の名前を、同じ順に並べたもの。 -/
+structure OutsideEffect where
+  statement : String
+  reads : List String := []
+  gives : Gives
   deriving DecidableEq, Repr
 
 /-- **A contract**: what a project declares about an external call. Only the types are
@@ -193,7 +239,8 @@ required. Every other clause has a default that says nothing.
 * `rows` — 表関数の、1 回の呼び出しが返す行数の範囲。
 * `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
 * `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
-* `fails` — 失敗しうる引数。書かなければ、どの引数でも失敗しうる。 -/
+* `fails` — 失敗しうる引数。書かなければ、どの引数でも失敗しうる。
+* `effect` — 契約が、スクリプトが呼び出す処理（手続き、分からない文字列）の効果を述べるなら、それがどの文の、どんな効果か。関数の契約では書かない。 -/
 structure Contract where
   callee : Callee
   form : Form
@@ -205,6 +252,7 @@ structure Contract where
   same : Option Same := none
   allows : Args → Table → Prop := fun _ _ => True
   fails : Args → Prop := fun _ => True
+  effect : Option OutsideEffect := none
 
 namespace Contract
 
@@ -293,6 +341,9 @@ structure Weaker (c' c : Contract) : Prop where
   same : ∀ k, c'.same = some k → c.same = some k ∧ c'.form = c.form
 
 end Contract
+
+/-- 意味: 契約 `c` のうち、1 回の実行の全体についての約束から、実行の後の読み取りであるノード `n` を除いたもの。ほかの条項は、そのままである。 -/
+def Contract.apart (n : String) (c : Contract) : Contract := { c with same := c.same.map (·.apart n) }
 
 /-- 意味: 世界が、宣言されたすべての契約に従うこと。 -/
 def World.Conforms (w : World) (cs : List Contract) : Prop := ∀ c ∈ cs, c.Holds w

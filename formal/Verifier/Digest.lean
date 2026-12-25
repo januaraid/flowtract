@@ -50,6 +50,8 @@ elab "tool_semantics%" : term => do
   | some d => return toExpr d
   | none => throwError "the semantics digest of the tool cannot be computed: a root is missing or a reachable declaration could not be read"
 
+-- every declaration the roots reach is read here, in one elaboration
+set_option maxHeartbeats 2000000 in
 /-- **The semantics digest of the tool**: `Flowtract.SemanticsDigest.digest` of the formal
 specification this program was compiled with. -/
 def toolSemantics : Digest := tool_semantics%

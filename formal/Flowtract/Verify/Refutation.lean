@@ -171,8 +171,8 @@ def Counterexample.world (cx : Counterexample) (base : RunWorld) : RunWorld wher
     | some x => x.result
     | none => base.ext s g a
 
-/-- A world for counterexamples without external calls: every node on 1970-01-01, every call fails. -/
-def plainWorld : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
+/-- A world for counterexamples without external calls: every node on 2000-01-01, every call fails. -/
+def plainWorld : RunWorld := ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
 
 /-- 意味: データの形が整っていること。同じテーブル、同じノードの日や時刻、同じ関数の同じ引数での（同じノードの）値、同じ呼び出しを 2 回書いていない。テーブルは宣言された
 入力テーブルのどれか、日は DATE の範囲、時刻は TIMESTAMP の範囲にある。関数の値は、分かっていることに合い、Flowtract が値を定めている引数には書いていない。示すエラーは、SQL の処理が起こす種類のもので、実行計画の不備を表す種類ではない。 -/
@@ -254,12 +254,12 @@ structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contrac
 /-- **A counterexample to a postcondition proposition.**
 
 意味: 事後条件の命題への反例。候補について確かめること（`Presents`）がすべて成り立つ実行があり、その実行は成功して、できあがった
-テーブルが要件の文の条件を満たさないこと。
+テーブルが要件の文の条件を満たさないこと。文が実行の時点を名指しするなら、その時点は、データに書く。書いていない時点が何であっても、満たさない。
 
 例: 「金額はすべて正」に対して、金額が `0` の行を含む出力を返す、許された実行。 -/
 def postRefutes (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef)
     (cx : Counterexample) : Prop :=
-  (∃ base st, cx.Presents m all as base st) ∧ ∃ t, cx.shown = .success t ∧ ¬ rd.post cx.db t
+  (∃ base st, cx.Presents m all as base st) ∧ ∃ t, cx.shown = .success t ∧ ∀ other, ¬ @rd.post (m.moment (cx.world other)) cx.db t
 
 /-- **A counterexample to normal execution** (and to a success proposition).
 
@@ -310,7 +310,7 @@ counterexamples speak about the same contents of the input tables.
 * `inputs` — 反例のデータに書く、テーブルごとの内容。例: `raw.orders` とその 3 行
 * `cx` — その内容を持つ、どの反例のデータでもよい（結果や覚え書きは問わない）
 * `t` — 宣言された入力テーブル。例: `raw.orders` の宣言 -/
-theorem admissible_data {m : Model} {as : List AssumptionDef} {db : Database}
+theorem admissible_data [RunMoment] {m : Model} {as : List AssumptionDef} {db : Database}
     (hadm : Admissible m as db)
     (habs : ∀ n ∈ m.absent, db n = none)
     (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ m.inputs.map (·.table) ∨ n ∈ m.absent) :
@@ -376,7 +376,7 @@ theorem postRefutes_not_goal (h : postRefutes m all rd as cx) : ¬ postGoal m al
   intro hg
   obtain ⟨hok, he⟩ : (m.run (cx.world base) cx.db st).ok = true ∧ (m.run (cx.world base) cx.db st).rows = t := by
     simpa [ht, Shown.Of] using (hp.shows base).1
-  exact hv (he ▸ hg _ _ st hp.runs hok)
+  exact hv base (he ▸ hg _ _ st hp.runs hok)
 
 /-- 題名: 正常実行への反例があれば、正常実行の証明目標は成り立たない
 
@@ -417,12 +417,12 @@ theorem Counterexample.Presents.mono (hsub : ∀ a ∈ as, a ∈ bs) {base : Run
 * `cx` — 反例のデータ。例: 金額 0 の注文 1 件 -/
 theorem postRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as : List AssumptionDef}
     {cx : Counterexample} (h : postRefutes m all rd as cx) (hr : cx.reference = .written) :
-    ∃ E st, E.Conforms (m.contractsOf all) ∧ (m.written E cx.db st).ok = true ∧ ¬ rd.post cx.db (m.written E cx.db st).rows := by
+    ∃ E st, E.Conforms (m.contractsOf all) ∧ (m.written E cx.db st).ok = true ∧ ¬ @rd.post (m.moment E) cx.db (m.written E cx.db st).rows := by
   obtain ⟨⟨base, st, hp⟩, t, ht, hv⟩ := h
   obtain ⟨st', hw⟩ := hp.written hr
   have := hw base
   simp only [Counterexample.WrittenShows, ht] at this
-  exact ⟨cx.world base, st', hp.runs.world, this.1, by rw [this.2]; exact hv⟩
+  exact ⟨cx.world base, st', hp.runs.world, this.1, by rw [this.2]; exact hv base⟩
 
 /-- 題名: 「書かれたとおりの評価で起こる」と述べた正常実行の反例では、契約に従う世界に、書かれたとおりの評価が結果を持たない実行があり、反例が示すエラーと、述べた場所は、どちらもその失敗の原因の 1 つであって、式の中の副問い合わせや外部の処理の失敗ではない
 
@@ -548,12 +548,14 @@ theorem Counterexample.Presents.answers {m : Model} {all : List GoogleSql.Core.C
 /-- 意味: 反例の候補について、計算で確かめられること。契約と作成者の前提は含まない。 -/
 def Counterexample.Checks (m : Model) (cx : Counterexample) (base : RunWorld) (st : Nat → Step) : Prop :=
   cx.WellFormed m ∧ (∀ t ∈ m.inputs, ∃ rows, cx.db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) ∧ (∀ n ∈ m.absent, cx.db n = none) ∧
-    ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits (cx.world base) m.nodes m.target cx.db st k
+    (∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits (cx.world base) m.nodes m.target cx.db st k) ∧ m.ClockFits (cx.world base)
 
 instance {db : Database} {t : Schema.Table} : Decidable (∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) :=
   match h : db t.table with
   | none => .isFalse fun ⟨_, h', _⟩ => by cases h'
   | some rows => decidable_of_iff (∀ r ∈ rows, InputRow t r) ⟨fun hx => ⟨rows, rfl, hx⟩, fun ⟨_, h', hx⟩ => by cases h'; exact hx⟩
+
+instance {E : RunWorld} : Decidable (m.ClockFits E) := inferInstanceAs (Decidable (MomentsFit ..))
 
 instance {base : RunWorld} {st : Nat → Step} : Decidable (cx.Checks m base st) := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -566,25 +568,27 @@ def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) 
 
 /-- 題名: 計算で確かめた内容が、どの選択でも同じ実行を示すなら、反例のデータは実行を正しく示している -/
 theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx.Checks m base st)
-    (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, a.holds cx.db)
+    (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, @a.holds (m.moment (cx.world base)) cx.db)
     (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
-  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2⟩,
+  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩,
     fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
     fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2⟩⟩
 
 /-- 題名: 計算で確かめた成功の結果が要件の文の条件を破るなら、事後条件への反例が成り立つ
 
 **A refutation of a postcondition from a computation.** `h` is proved by `by decide`, `hc` by
-`by same_run`, `hw` by `conforms_nil rfl` where the closure calls nothing external. -/
+`by same_run`, `hw` by `conforms_nil rfl` where the closure calls nothing external. `hm` is found by itself: where the statement
+names the moment of the run, the data have to give the moment of the target (`times` or `days`). -/
 theorem postRefutes_of (base : RunWorld) (st : Nat → Step) {t : Table} (ht : cx.shown = .success t) (h : cx.Checks m base st)
-    (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, a.holds cx.db)
-    (hc : ∀ other, cx.showsB m st other = true) (hv : ¬ rd.post cx.db t) :
+    (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, @a.holds (m.moment (cx.world base)) cx.db)
+    (hc : ∀ other, cx.showsB m st other = true) (hv : ¬ @rd.post (m.moment (cx.world base)) cx.db t)
+    (hm : ∀ other, @rd.post (m.moment (cx.world other)) cx.db t → @rd.post (m.moment (cx.world base)) cx.db t := by exact fun _ h => h) :
     postRefutes m all rd as cx :=
-  ⟨⟨base, st, cx.presents_of h hw ha hc⟩, t, ht, hv⟩
+  ⟨⟨base, st, cx.presents_of h hw ha hc⟩, t, ht, fun other h => hv (hm other h)⟩
 
 /-- 題名: 計算で確かめた失敗が契約と前提のもとで起こるなら、正常実行への反例が成り立つ -/
 theorem runRefutes_of (base : RunWorld) (st : Nat → Step) {e : Err} (he : cx.shown = .failure e) (h : cx.Checks m base st)
-    (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, a.holds cx.db)
+    (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, @a.holds (m.moment (cx.world base)) cx.db)
     (hc : ∀ other, cx.showsB m st other = true) : runRefutes m all as cx :=
   ⟨⟨base, st, cx.presents_of h hw ha hc⟩, e, he⟩
 
@@ -657,12 +661,13 @@ def errTree : Err → Tree
   | .unknownTable => .node [.nat 8]
   | .typeMismatch => .node [.nat 9]
   | .argument => .node [.nat 10]
+  | .iterations => .node [.nat 11]
 
 theorem errTree_inj (a b : Err) : errTree a = errTree b ↔ a = b := by
   constructor
   · intro h
-    rcases a with _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;>
-      rcases b with _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;> first | rfl | (simp [errTree] at h)
+    rcases a with _ | _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;>
+      rcases b with _ | _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;> first | rfl | (simp [errTree] at h)
   · rintro rfl; rfl
 
 /-- 意味: 実行が示すものの木。 -/
@@ -863,7 +868,7 @@ content after is what the run leaves, and that content violates the statement.
 * `t` — 実行の後の内容 -/
 theorem Program.postRefutes_change {c : RowChange} (h : P.postRefutes all rd as cx) (hc : cx.change P = some c) :
     ∃ before t E st, cx.db P.target = some before ∧ Runs (cx.model P) all as E cx.db st ∧
-      ((cx.model P).run E cx.db st).ok = true ∧ ((cx.model P).run E cx.db st).rows = t ∧ ¬ rd.post cx.db t ∧
+      ((cx.model P).run E cx.db st).ok = true ∧ ((cx.model P).run E cx.db st).rows = t ∧ ¬ @rd.post (P.moment E) cx.db t ∧
       List.Perm before (c.kept ++ c.removed) ∧ List.Perm t (c.kept ++ c.added) ∧ ∀ r ∈ c.removed, r ∉ c.added := by
   obtain ⟨-, ⟨base, st, hp⟩, t, ht, hv⟩ := h
   obtain ⟨hok, he⟩ : ((cx.model P).run (cx.world base) cx.db st).ok = true ∧ ((cx.model P).run (cx.world base) cx.db st).rows = t := by
@@ -875,7 +880,7 @@ theorem Program.postRefutes_change {c : RowChange} (h : P.postRefutes all rd as 
     | none => rw [hb] at hc; exact absurd hc (by simp)
     | some before => rw [hb] at hc; exact ⟨before, rfl, Option.some.inj hc⟩
   obtain ⟨h1, h2, h3⟩ := rowChange_split before t
-  exact ⟨before, t, cx.world base, st, hb, hp.runs, hok, he, hv, h1, h2, h3⟩
+  exact ⟨before, t, cx.world base, st, hb, hp.runs, hok, he, hv base, h1, h2, h3⟩
 
 /-- 題名: パイプラインの正常実行への反例があれば、正常実行の証明目標は成り立たない -/
 theorem Program.runRefutes_not_goal (h : P.runRefutes all as cx) : ¬ P.runGoal all as :=
@@ -902,7 +907,7 @@ theorem Program.runRefutes_mono (hsub : ∀ a ∈ as, a ∈ bs) (h : P.runRefute
 * `db` — 証明目標が対象にする入力。例: `raw.orders` に 3 行あるデータベース
 * `inputs` — 反例のデータに書く、テーブルごとの内容
 * `cx` — その内容を持つ、どの反例のデータでもよい -/
-theorem Program.admissible_data {p : Case} {db : Database} (hadm : Admissible (P.at p) as db) (habs : ∀ n ∈ (P.at p).absent, db n = none)
+theorem Program.admissible_data [RunMoment] {p : Case} {db : Database} (hadm : Admissible (P.at p) as db) (habs : ∀ n ∈ (P.at p).absent, db n = none)
     (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
     ∃ inputs : List (String × Table), ∀ cx : Counterexample, cx.inputs = inputs →
       Admissible (P.at p) as cx.db ∧ (∀ n ∈ (P.at p).absent, cx.db n = none) ∧ (∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table) ∧
@@ -940,7 +945,7 @@ is not written, because the run is then the ordinary one.
 * `inputs` — 反例のデータに書く、テーブルごとの内容
 * `refresh` — 反例のデータに書く、全件更新を求めるノード
 * `cx` — その内容を持つ、どの反例のデータでもよい -/
-theorem Program.case_data {p : Case} {db : Database} (ht : P.WellTyped all) (hadm : Admissible (P.at p) as db)
+theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyped all) (hadm : Admissible (P.at p) as db)
     (habs : ∀ n ∈ (P.at p).absent, db n = none) (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
     ∃ (inputs : List (String × Table)) (refresh : List String), ∀ cx : Counterexample, cx.inputs = inputs → cx.refresh = refresh →
       cx.RefreshOk P ∧ cx.model P = P.at p ∧ Admissible (cx.model P) as cx.db ∧ (∀ n ∈ (cx.model P).absent, cx.db n = none) ∧
@@ -1002,11 +1007,11 @@ theorem Program.case_data {p : Case} {db : Database} (ht : P.WellTyped all) (had
     exact hy.2
   exact ⟨hk, he, by rw [he]; exact ha, by rw [he]; exact hb, hc⟩
 
-theorem Model.program_postRefutes (h : m.absent = []) (hr : cx.refresh = []) (hp : Verify.postRefutes m all rd as cx) :
+theorem Model.program_postRefutes (h : m.Alone) (hr : cx.refresh = []) (hp : Verify.postRefutes m all rd as cx) :
     m.program.postRefutes all rd as cx :=
   ⟨by simp [Counterexample.RefreshOk, hr], by rw [Counterexample.model, Model.program_at h]; exact hp⟩
 
-theorem Model.program_runRefutes (h : m.absent = []) (hr : cx.refresh = []) (hp : Verify.runRefutes m all as cx) :
+theorem Model.program_runRefutes (h : m.Alone) (hr : cx.refresh = []) (hp : Verify.runRefutes m all as cx) :
     m.program.runRefutes all as cx :=
   ⟨by simp [Counterexample.RefreshOk, hr], by rw [Counterexample.model, Model.program_at h]; exact hp⟩
 

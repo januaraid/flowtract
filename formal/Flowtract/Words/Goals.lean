@@ -40,6 +40,17 @@ reading_phrase contractOptions (c : Core.Contract) : "{c}の定数の引数の�
 reading_phrase contractInputs (c : Core.Contract) : "{c}の入力の列名" := c.inputs
 reading_phrase contractPlacement (c : Core.Contract) : "{c}の新しい列の置き場所（書かれていなければ値なし）" := c.placement
 reading_noun placementWord : "新しい列の置き場所" note "行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。" := Placement
+reading_phrase contractEffect (c : Core.Contract) : "{c}がスクリプトの文について述べる効果（述べていなければ値なし）" := c.effect
+reading_noun outsideEffectWord : "外部の処理の効果"
+  note "スクリプトが呼び出す、中身の分からない処理がすること 1 つ。処理の名前か文、読むテーブル、結果の行き先からなる。" := Core.OutsideEffect
+reading_noun givesWord : "結果の行き先" note "処理の後の内容が決まるテーブルか、値を受け取る変数の順番。" := Gives
+reading_phrase effectStatementWords (e : Core.OutsideEffect) : "{e}の処理の名前か文" := e.statement
+reading_phrase effectReadsWords (e : Core.OutsideEffect) : "{e}の読むテーブル" := e.reads
+reading_phrase effectGivesWords (e : Core.OutsideEffect) : "{e}の結果の行き先" := e.gives
+reading_phrase effectMkWords (s : String) (r : List String) (g : Gives) : "処理：{s}、読むテーブル：{r}、結果の行き先：{g}からなる効果" := Core.OutsideEffect.mk s r g
+reading_phrase givesTableWords (t : String) : "テーブル{t}" := Gives.table t
+reading_phrase givesNothingWords : "テーブルも変数も変えないこと" := Gives.nothing
+reading_phrase givesResultWords (i : Nat) : "{i}番目（先頭が 0 番目）の変数" := Gives.result i
 reading_phrase contractRows (c : Core.Contract) : "{c}の結果の行数の範囲" := c.rows
 reading_phrase contractSame (c : Core.Contract) : "{c}の同じ引数の約束" := c.same
 reading_phrase contractAllows (c : Core.Contract) (a : Core.Args) (t : Table) : "{c}の約束では、引数{a}に結果{t}を返しうる" := c.allows a t
@@ -55,6 +66,7 @@ reading_phrase sameMk (s : Scope) (c : Option (List Nat)) : "範囲：{s}、引�
 reading_phrase sameKey (k : Core.Same) (r : Row) : "{k}で比べる、{r}の列の値" := k.key r
 reading_phrase scopeStatement : "1 つの文の中" := Scope.statement
 reading_phrase scopeRun : "1 回の実行の全体" := Scope.run
+reading_phrase scopeApart (n : String) : "実行の後に読むノード{n}の中と、それを除いた 1 回の実行の全体の、それぞれ" := Scope.apart n
 reading_phrase rowCountMin (n : RowCount) : "{n}の最小の行数" := n.min
 reading_phrase rowCountMax (n : RowCount) : "{n}の最大の行数（値なしなら上限は無い）" := n.max
 reading_phrase rowCountHas (n : RowCount) (k : Nat) : "{k}行は、範囲{n}に入る" := n.has k
@@ -113,13 +125,15 @@ reading_phrase vvModelRun (m : Verify.Model) (E : RunWorld) (db : Database) (st 
   note "できあがった対象の行、成功したかどうか、起こりうるエラーの 3 つ。選択は、行の並び方、同順位の扱い、早く計算する箇所など、エンジンに任されていることを決める。" := m.run E db st
 reading_phrase vvRuns (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (E : RunWorld) (db : Database) (st : Nat → Step) :
     "世界{E}、入力{db}、選択{st}による{m}の実行は、契約{all}と前提{as}のもとで証明の対象になる"
-  note "外部の処理が契約に従い、入力が宣言に合って前提をすべて満たし、数えた行数などが INT64 に収まる実行。" := Verify.Runs m all as E db st
-reading_phrase vvAdmissible (m : Verify.Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}の入力テーブルの宣言に合い、前提{as}をすべて満たす" := Verify.Admissible m as db
+  note "外部の処理が契約に従い、入力が宣言に合って前提をすべて満たし、数えた行数などが INT64 に収まり、現在の日付や時刻を使う文が 2000 年から 2099 年まで（UTC）に始まる実行。" := Verify.Runs m all as E db st
+reading_phrase vvAdmissible (c : RunMoment) (m : Verify.Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}の入力テーブルの宣言に合い、{c}を実行の時点として、前提{as}をすべて満たす" := @Verify.Admissible c m as db
 reading_phrase vvInputsConform (m : Verify.Model) (db : Database) : "{db}は、{m}のどの入力テーブルの宣言にも合う" := Verify.inputsConform m db
 reading_phrase vvSatShown (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (k : Verify.WitnessRows) :
     "契約{all}と前提{as}は{m}で同時に満たせて、入力テーブルの行については{k}" := Verify.satShown m all as k
-reading_phrase vvAssumeOf (m : Verify.Model) (as : List AssumptionDef) : "入力が{m}の宣言に合い、前提{as}をすべて満たすという条件" := Verify.assumeOf m as
-reading_phrase vvPostOf (rd : ReqDef) : "対象が{rd}の条件を満たすという条件" := Verify.postOf rd
+reading_phrase vvAssumeOf (m : Verify.Model) (as : List AssumptionDef) : "入力が{m}の宣言に合い、前提{as}をすべて満たすという条件"
+  note "現在の日付や時刻を使う文があれば、それが 2000 年から 2099 年まで（UTC）に始まることも含む。" := Verify.assumeOf m as
+reading_phrase vvPostOf (rd : ReqDef) (n : String) : "ノード{n}の文を始める時点を実行の時点として、対象が{rd}の条件を満たすという条件" := Verify.postOf rd n
+reading_phrase vvMoment (m : Verify.Model) (E : RunWorld) : "世界{E}で{m}の対象を作る文を始める時点" note "ビューなら、それを読む文を始める時点。" := m.moment E
 reading_noun vvWitnessRows : "両立の証明が、入力テーブルの行について述べていること" := Verify.WitnessRows
 
 end Flowtract.Words

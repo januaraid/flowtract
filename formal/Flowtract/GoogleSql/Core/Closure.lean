@@ -100,6 +100,45 @@ theorem RunWorld.own_free {E : RunWorld} {cs : List Contract} (h : E.Conforms cs
     fun m hm => by simp only [RunWorld.env, RunWorld.withOwn, hm, ↓reduceIte],
     fun f vs hf => by simp only [RunWorld.env, RunWorld.withOwn, Fns.mix_value, hf, ↓reduceIte, Bool.false_eq_true]⟩
 
+/-- 題名: 実行の後の読み取りでは、契約に従うかぎり、外部の処理が、実行のときと違う結果を返してよい
+
+**A promise about a whole run does not reach a reading after it.** Take the answers of one conforming world outside the node `n` and those of another
+one in it: the world made so conforms too, whatever the two answer to equal arguments. A goal about a view over tables has the contracts in this
+form, so no proof can use that a call in the reading gives what a call of the run gave.
+
+述べていないこと: 実際の外部の処理が、読むときに違う結果を返すこと。
+
+変数:
+* `E` — 実行の世界
+* `R` — 読むときの答えを取る、別の世界。例: 実行の後にモデルが更新された世界
+* `cs` — 契約の一覧
+* `n` — 実行の後の読み取りであるノード。例: テーブルの後に読む、対象のビュー -/
+theorem RunWorld.reading_free {E R : RunWorld} {cs : List Contract} {n : String} (hE : E.Conforms (cs.map (·.apart n))) (hR : R.Conforms (cs.map (·.apart n))) :
+    ∃ E' : RunWorld, E'.Conforms (cs.map (·.apart n)) ∧ E'.day = E.day ∧ E'.fns = E.fns ∧ E'.own = E.own ∧
+      (∀ s, s.node ≠ n → E'.ext s = E.ext s) ∧ ∀ s, s.node = n → E'.ext s = R.ext s := by
+  refine ⟨{ E with ext := fun s => if s.node = n then R.ext s else E.ext s }, fun m c hc => ?_, rfl, rfl, rfl, fun s hs => ite_eq_right hs, fun s hs => ite_eq_left hs⟩
+  have h1 := hE m c hc
+  have h2 := hR m c hc
+  refine ⟨fun s a ha => ?_, fun k hk s s' a b t u hs ha hb hab ht hu => ?_⟩
+  · by_cases e : s.node = n
+    · simpa only [RunWorld.at, e, ↓reduceIte] using h2.permits s a ha
+    · simpa only [RunWorld.at, e, ↓reduceIte] using h1.permits s a ha
+  · have same : s.node = n ↔ s'.node = n := by
+      obtain ⟨x, -, rfl⟩ := List.mem_map.1 hc
+      obtain ⟨j, -, rfl⟩ := Option.map_eq_some_iff.1 hk
+      obtain ⟨sc, cols⟩ := j
+      cases sc with
+      | statement => rw [show s.node = s'.node from hs]
+      | run => exact hs
+      | apart _ => exact hs
+    by_cases e : s.node = n
+    · have e' := same.1 e
+      simp only [RunWorld.at, e, e', ↓reduceIte] at ht hu
+      exact h2.same k hk s s' a b t u hs ha hb hab ht hu
+    · have e' : ¬ s'.node = n := fun h => e (same.2 h)
+      simp only [RunWorld.at, e, e', ↓reduceIte] at ht hu
+      exact h1.same k hk s s' a b t u hs ha hb hab ht hu
+
 /-- The query with the queries `v` in the place of the views it reads. -/
 def Rel.inline (v : String → Option Rel) : Rel → Rel
   | .scan n => (v n).getD (.scan n)
@@ -117,6 +156,7 @@ def Rel.inline (v : String → Option Rel) : Rel → Rel
   | .call f consts args q => .call f consts args (q.inline v)
   | .rowwise f consts is n q => .rowwise f consts is n (q.inline v)
   | .table f consts q => .table f consts (q.inline v)
+  | .recur d b st => .recur d (b.inline v) (st.inline fun n => if n = workName then none else v n)
 
 /-- The views defined so far, the latest first; each with the views it reads in place. -/
 abbrev Views := List (String × Rel)
@@ -487,9 +527,9 @@ theorem holds_single : Holds E [(n, .table q cols)] n db post ↔ ∀ ch, ((View
 def sizes (nodes : Closure) (target : String) : List SizeKind :=
   if nodes.all (·.2.isView) then
     match (views [] nodes).lookup target with
-    | some q => (q.push []).sizes.eraseDups
+    | some q => SizeKind.among (q.push []).sizes
     | none => []
-  else (go [] nodes).eraseDups
+  else SizeKind.among (go [] nodes)
 where go : Views → Closure → List SizeKind
   | _, [] => []
   | vs, (n, .view q _) :: rest => go ((n, vs.plan q) :: vs) rest

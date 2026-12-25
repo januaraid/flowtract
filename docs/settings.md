@@ -110,7 +110,8 @@
 | `enabled: false` | 4 | 実行されない | |
 | `catalog`、`catalog_name`、`table_format`、`file_format`、`storage_uri`、`base_location_root`、`base_location_subpath` | 4 | Iceberg・BigLake のテーブル。成果物に無いカタログに依る | |
 | `column_types` | 1 | 種（seed）だけが使う | |
-| `event_time`、`batch_size`、`lookback`、`begin`、`concurrent_batches` | 1 | マイクロバッチと、断るコンパイルの指定 `--sample` だけが使う | |
+| `event_time`、`lookback`、`begin` | 1 | そのテーブルの行は変わらない。`event_time` は、それを読む `microbatch` のモデルの条件になる。`lookback` と `begin` は、実行するバッチを選ぶだけで、検証はどのバッチについても行う | |
+| `batch_size`、`concurrent_batches` | 2（増分更新でなければ 1） | `microbatch` のバッチの長さと、同時に動かすか | 下の `microbatch` |
 | `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う | |
 | `packages`、`submission_method`、`enable_list_inference`、`intermediate_format`、`notebook_template_id` | 1 | Python のモデルだけが使う | |
 | `copy_materialization` | 1 | 複製（copy）だけが使う | |
@@ -125,7 +126,8 @@
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
 | `partition_expiration_days` | 4（ビューでは 1） | 下の「期限」 | |
 | `enable_change_history` | 1（ビューでは 4） | 履歴を別に残す。ビューでは文が失敗する | |
-| `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。`microbatch` と知らない方式は断る |
+| `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る |
+| `incremental_strategy: microbatch` | 2 | dbt は、期間ごとのバッチに分け、`event_time` の宣言されたテーブルを `ref` か `source` で読む位置に、期間の条件を加える。条件も、実行するバッチも、成果物に無い | 本文（`raw_code`）から条件を付けたクエリを組み立て、どの期間のバッチについても検証する。条件を除いたものが `compiled_code` と同じでなければ断る。ほかに断るもの: Jinja の文、`config`・`this`・`ref`・`source` のほかの呼び出し、列の名前でないか、引用符で囲むと宣言された（`quote`、`quoting.column`）`event_time`、フック、`sql_header`、`granularity` と違う `batch_size`（`granularity` を書かないものも）、自分のテーブルを読みうるのに `concurrent_batches: false` でないモデル。前提: 警告 `setting_premise` が挙げる 4 つの事実（すべてのバッチの成功など） |
 | 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ（`nullsMatchChoices`） |
 | `on_schema_change`（`ignore` 以外） | 3 | Dataform の `onSchemaChange` と同じ。dbt は列の型も比べる | 同じ。型の違いも断る（`append_new_columns` で型だけが違うときは、dbt は何も変えないが、これも断る） |
 | `full_refresh: false` | 3 | 全件更新で作り直さない | `fullRefresh: never`。`settings` の一覧には現れない |
@@ -140,7 +142,7 @@
 | ソースの `external` | 3 | 前提: 外部のテーブルの行が、実行の間変わらない |
 | 一時的（ephemeral）なモデル | – | SQL は使う側に展開済み（`extra_ctes_injected` が偽なら断る）。依存は、その先のテーブルに置き換える |
 | プロジェクトの関数を使うモデル（`functions`） | 4 | 関数の定義を読まない |
-| Python のモデル、マテリアライズドビュー、複製、独自のマテリアライゼーション、種、スナップショット | 4 | 種別として断る |
+| Python のモデル、マテリアライズドビュー、複製、独自のマテリアライゼーション、種 | 4 | 種別として断る |
 | テスト、分析、公開先、実行全体のフック | – | 閉包に無ければ、検証を妨げない |
 
 ## 期限
@@ -148,6 +150,28 @@
 分割の期限と `expiration_timestamp` は、前提を付けて受け入れることをしない。期限より古い分割の行は、その実行が書いたものでも消えるので、テーブルの内容がクエリの結果と同じであると言えなくなる。「古い行が無い」という前提は、入力と実行の時刻の両方についてのもので、設定から正確な文にできない。
 
 データセットの既定の期限は、成果物に書かれていない。閉包のテーブルの行や分割が期限で消えないことは、どの読み取りでも外部の前提として挙げる。
+
+## `snapshot` の設定
+
+`snapshot` は、作り直されることの無い増分更新のノードとして読み取る。下に無い設定は、テーブルのモデルと同じ扱いである。ただし、表に無いキーは、どの版の dbt でも受け入れない。
+
+| 設定 | 扱い |
+| --- | --- |
+| `strategy` | `timestamp` と `check` を読む。ほかの方法は断る |
+| `unique_key` | 文字列か、文字列の一覧。無ければ断る |
+| `updated_at` | 式として読む。`timestamp` では必須。`check` で書かれていなければ、実行の時刻 |
+| `check_cols` | `all` か、列の一覧。一覧の名前は、クエリの列と大文字・小文字まで同じでなければ断る。引用符の要る名前（予約語を含む）と、重複のある一覧も断る |
+| `hard_deletes`、`invalidate_hard_deletes` | `ignore`、`invalidate`、`new_record` と、古い書き方。両方を書けば断る（dbt も誤りとする） |
+| `dbt_valid_to_current`、`snapshot_meta_column_names` | 読み取って、文に反映する |
+| `sql_header` | 断る。dbt は、テーブルを書く前に、同じクエリを `sql_header` なしでもう一度実行するので、`sql_header` の要るクエリは必ず失敗する |
+| `partition_by`、`cluster_by` | 列と型を確認する事実として挙げる。中間テーブルにも付く |
+| `require_partition_filter`、`snapshot_table_column_names`、強制される `contract` | 断る |
+| `transaction: false` のフック | SQL が書かれていれば断る。モデルと違って、dbt が実行する |
+| `target_schema`、`target_database`、`full_refresh` | 影響しない |
+
+クエリが、dbt の加える列と同じ名前の列や、`dbt_change_type`、`dbt_unique_key` で始まる名前の列を出力すれば、断る。
+
+`dbt_scd_id` は、公開されている定義どおりの MD5 の値として扱う。違う文字列が同じ値になることはありうるので、`MERGE` が 1 つの行に 2 つの行を当てて失敗する場合が、形式モデルにはある。行が変わりうる `snapshot` の更新が正常に終わることを証明するには、作者が、テーブルに在る値の中では衝突しないことを、前提として書く（`Hash.NoCollision`。`docs/verify-guide.md`）。
 
 ## 分かっている限界
 

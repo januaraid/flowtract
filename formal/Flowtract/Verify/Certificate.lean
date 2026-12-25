@@ -487,6 +487,7 @@ def relTree : Rel → Tree
   | .call f consts args q => .node [.nat 12, calleeTree f, rowTree consts, .node (exprsTree args), relTree q]
   | .rowwise f consts is n q => .node [.nat 13, calleeTree f, rowTree consts, Tree.ofList Tree.nat is, .nat n, relTree q]
   | .table f consts q => .node [.nat 14, calleeTree f, rowTree consts, relTree q]
+  | .recur d b st => .node [.nat 15, Tree.ofBool d, relTree b, relTree st]
 
 theorem relTree_inj (a : Rel) : ∀ b : Rel, relTree a = relTree b ↔ a = b := by
   induction a <;> intro b <;> cases b <;>
@@ -556,7 +557,7 @@ theorem formTree_inj (a b : Form) : formTree a = formTree b ↔ a = b := by
 
 /-- 意味: 「同じ引数なら同じ結果」の条項の木。範囲と、見る列（あれば）。 -/
 def sameTree (s : Same) : Tree :=
-  .node [match s.scope with | .statement => .nat 0 | .run => .nat 1, Tree.ofOption (Tree.ofList Tree.nat) s.columns]
+  .node [match s.scope with | .statement => .nat 0 | .run => .nat 1 | .apart n => .node [.str n], Tree.ofOption (Tree.ofList Tree.nat) s.columns]
 
 theorem sameTree_inj (a b : Same) : sameTree a = sameTree b ↔ a = b := by
   obtain ⟨x, _⟩ := a; obtain ⟨y, _⟩ := b
@@ -570,15 +571,26 @@ def placementTree : Placement → Tree
 theorem placementTree_inj (a b : Placement) : placementTree a = placementTree b ↔ a = b := by
   cases a <;> cases b <;> simp [placementTree]
 
+/-- 意味: 契約の述べる効果の木。 -/
+def effectTree (e : OutsideEffect) : Tree :=
+  .node [.str e.statement, Tree.ofList Tree.str e.reads, match e.gives with
+    | .table t => .node [.nat 0, .str t]
+    | .result i => .node [.nat 1, .nat i]
+    | .nothing => .node [.nat 2]]
+
+theorem effectTree_inj (a b : OutsideEffect) : effectTree a = effectTree b ↔ a = b := by
+  obtain ⟨_, _, x⟩ := a; obtain ⟨_, _, y⟩ := b
+  cases x <;> cases y <;> simp [effectTree, Tree.ofList_inj (f := Tree.str) (by simp)]
+
 /-- 意味: 契約のうち値として読み取れる部分の木。契約の全体の識別値も入る。 -/
 def contractTree (c : ContractDecl) : Tree :=
   .node [.nat c.index, calleeTree c.callee, formTree c.form, Tree.ofList Tree.str c.inputs, Tree.ofOption placementTree c.placement,
     Tree.ofList sqlTypeTree c.consts, Tree.ofList Tree.str c.options,
-    .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest]
+    .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest, Tree.ofOption effectTree c.effect]
 
 theorem contractTree_inj (a b : ContractDecl) : contractTree a = contractTree b ↔ a = b := by
-  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := b
-  simp [contractTree, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _⟩ := b
+  simp [contractTree, Tree.ofOption_inj effectTree_inj, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
     limitTree_inj, Tree.ofOption_inj sameTree_inj, Tree.ofOption_inj placementTree_inj, and_assoc]
 
 /-! ## The declared schemas -/
@@ -872,18 +884,18 @@ verifier turns a theorem about it into one about `Model.program` before it asks 
 section
 variable {m : Model} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as : List AssumptionDef}
 
-theorem Model.program_post (h : m.absent = []) (hp : Verify.postGoal m all rd as) : m.program.postGoal all rd as := (Model.program_goals h).1.2 hp
+theorem Model.program_post (h : m.Alone) (hp : Verify.postGoal m all rd as) : m.program.postGoal all rd as := (Model.program_goals h).1.2 hp
 
-theorem Model.program_success (h : m.absent = []) (hp : Verify.successGoal m all rd as) : m.program.successGoal all rd as :=
+theorem Model.program_success (h : m.Alone) (hp : Verify.successGoal m all rd as) : m.program.successGoal all rd as :=
   (Model.program_goals h).2.1.2 hp
 
-theorem Model.program_run (h : m.absent = []) (hp : Verify.runGoal m all as) : m.program.runGoal all as :=
+theorem Model.program_run (h : m.Alone) (hp : Verify.runGoal m all as) : m.program.runGoal all as :=
   (Model.program_goals (rd := ⟨"", [], fun _ _ => True⟩) h).2.2.1.2 hp
 
-theorem Model.program_sat (h : m.absent = []) (hp : Verify.satGoal m all as) : m.program.satGoal all as :=
+theorem Model.program_sat (h : m.Alone) (hp : Verify.satGoal m all as) : m.program.satGoal all as :=
   (Model.program_goals (rd := ⟨"", [], fun _ _ => True⟩) h).2.2.2.1.2 hp
 
-theorem Model.program_shown (h : m.absent = []) (k : WitnessRows) (hp : Verify.satShown m all as k) : m.program.satShown all as k :=
+theorem Model.program_shown (h : m.Alone) (k : WitnessRows) (hp : Verify.satShown m all as k) : m.program.satShown all as k :=
   ((Model.program_goals (rd := ⟨"", [], fun _ _ => True⟩) h).2.2.2.2 k).2 hp
 
 /-- 意味: 1 つの問い合わせで作り直すテーブルか論理ビューなら、その閉包のノード。 -/
@@ -907,15 +919,15 @@ theorem plainNodes_spec : ∀ {es : Stages} {ns : Closure}, plainNodes es = some
 
 /-- 意味: パイプラインが、1 つの問い合わせで作り直すテーブルと論理ビューだけからなるときの、その形式モデル。ほかのノードがあれば「なし」。 -/
 def Program.plain? (P : Program) : Option Model :=
-  if P.states = [] then (plainNodes P.nodes).map fun ns => { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns }
+  if P.states = [] then (plainNodes P.nodes).map fun ns => { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns, clocks := P.clocks, order := P.order }
   else none
 
 /-- 題名: 1 つの問い合わせのノードだけからなるパイプラインの形式モデルは、もとのパイプラインと同じものを表す -/
-theorem Program.plain_program {P : Program} {m : Model} (h : P.plain? = some m) : m.program = P ∧ m.absent = [] := by
+theorem Program.plain_program {P : Program} {m : Model} (h : P.plain? = some m) : m.program = P ∧ m.Alone := by
   obtain ⟨target, inputs, states, contracts, nodes⟩ := P
   simp only [Program.plain?, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
   obtain ⟨rfl, ns, hn, rfl⟩ := h
-  exact ⟨by simp only [Model.program, plainNodes_spec hn], rfl⟩
+  exact ⟨by simp only [Model.program, plainNodes_spec hn], rfl, by simp only [Model.program, plainNodes_spec hn], by simp only [Model.program, plainNodes_spec hn]⟩
 
 end
 
@@ -1059,16 +1071,16 @@ theorem systemsTree_injective {a b : List System} (h : systemsTree a = systemsTr
   (ofList_inj_up_to systemTree System.withoutDisplay systemTree_eq_iff).1 h
 
 /-- 意味: 証拠 1 件の木。命題の識別子、種類、証明の定理の名前、使う前提の名前の並び、充足可能性の
-定理の名前、使う前提の充足可能性の定理の名前（あれば）、反例のデータの定数の名前（あれば）。 -/
+定理の名前、使う前提の充足可能性の定理の名前（あれば）、反例のデータの定数の名前（あれば）、対象の名前（あれば）。 -/
 def evidenceItemTree (e : Evidence) : Tree :=
   .node [.str e.proposition, kindTree e.kind, nameTree e.proof, Tree.ofList nameTree e.used,
     nameTree e.witness, Tree.ofOption nameTree e.usedWitness,
-    Tree.ofOption nameTree e.counterexample]
+    Tree.ofOption nameTree e.counterexample, Tree.ofOption .str e.target]
 
 theorem evidenceItemTree_inj (a b : Evidence) : evidenceItemTree a = evidenceItemTree b ↔ a = b := by
   cases a; cases b
   simp [evidenceItemTree, kindTree_inj, nameTree_inj, Tree.ofList_inj nameTree_inj,
-    Tree.ofOption_inj nameTree_inj]
+    Tree.ofOption_inj nameTree_inj, Tree.ofOption_inj (f := Tree.str) (fun a b => by simp)]
 
 /-- **The tree of a list of evidence items.**
 

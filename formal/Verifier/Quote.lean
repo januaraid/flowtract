@@ -103,6 +103,8 @@ deriving instance ToExpr for Scope
 deriving instance ToExpr for Same
 deriving instance ToExpr for RowCount
 deriving instance ToExpr for Placement
+deriving instance ToExpr for GoogleSql.Core.Gives
+deriving instance ToExpr for GoogleSql.Core.OutsideEffect
 deriving instance ToExpr for ContractDecl
 deriving instance ToExpr for GoogleSql.Core.Made
 deriving instance ToExpr for GoogleSql.Core.Output

@@ -207,10 +207,10 @@ structure SameContent (t t' : Delivered) : Prop where
 
 /-- 題名: 内容が同じ変換の結果からは、同じ形式モデルができる -/
 theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t' = modelOf t := by
-  simp only [modelOf, Delivered.stages, Delivered.states, h.target, h.nodes, h.inputs, h.contracts]
+  simp only [modelOf, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, h.target, h.nodes, h.inputs, h.contracts]
 
 private theorem SameContent.checked {t t' : Delivered} (h : SameContent t t') : t'.Checked ↔ t.Checked := by
-  simp only [Delivered.checked_iff, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.stages, Delivered.states, h.target, h.nodes, h.inputs, h.contracts]
+  simp only [Delivered.checked_iff, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, Delivered.trees, h.target, h.nodes, h.inputs, h.contracts]
 
 /-- The input of the same verification with another translation, of sources with another
 revision identifier.

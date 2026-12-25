@@ -1,0 +1,14 @@
+name = "shop-history"
+version = "0.1.0"
+defaultTargets = ["ShopHistory"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# The requirement systems of a dbt microbatch model and of a dbt snapshot, their goals and proofs.
+[[lean_lib]]
+name = "ShopHistory"
+
+# The formal package. In this repository it is the sibling directory; a real project names the
+# released package instead.
+[[require]]
+name = "flowtract-formal"
+path = "../../../../formal"

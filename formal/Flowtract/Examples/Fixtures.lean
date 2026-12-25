@@ -52,6 +52,7 @@ def E₀ : Elab where
   sem w _ _ := some (P₀.outcomes w)
   resolve := res₀
   lib := lib₀
+  moment w := ⟨w.day "mart.sales"⟩
   full _ := True
 
 open Dependency in
@@ -92,7 +93,7 @@ def c₀ : Checkers where
     else none
   spec d t := if d == "r3" && t == "mart.sales" then some spec₀ else none
 
-theorem lib₀_assume_db₀ (a : String × Digest) (d : Premise) (h : lib₀.assume a = some d) :
+theorem lib₀_assume_db₀ [RunMoment] (a : String × Digest) (d : Premise) (h : lib₀.assume a = some d) :
     d.holds world₀ db₀ := by
   simp only [lib₀] at h
   split at h
@@ -121,7 +122,7 @@ theorem c₀_sound : CheckersSound E₀ c₀ where
     simp only [c₀, Bool.and_eq_true, List.all_eq_true, Option.isSome_iff_exists] at h
     refine ⟨world₀, db₀, trivial, fun a ha => ?_⟩
     obtain ⟨d', hd'⟩ := h.2 a ha
-    exact ⟨d', hd', lib₀_assume_db₀ a d' hd'⟩
+    exact ⟨d', hd', @lib₀_assume_db₀ (E₀.moment world₀) a d' hd'⟩
   satRefutation := by intro _ _ h; simp [c₀] at h
   resolve := rfl
   lib := rfl

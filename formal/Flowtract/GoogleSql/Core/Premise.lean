@@ -18,6 +18,18 @@ state that is of no use. So Flowtract itself states it, as a premise that is sho
 
 namespace Flowtract.GoogleSql.Core
 
+/-- The kinds that occur in a list, each once, in the order of `SizeKind`.
+
+意味: 並び `l` に現れる種類。どれも 1 回だけ、COUNT、ROW_NUMBER、長さの順に並べる。 -/
+def SizeKind.among (l : List SizeKind) : List SizeKind := [.count, .rowNumber, .length].filter (l.contains ·)
+
+@[simp] theorem SizeKind.mem_among {l : List SizeKind} {k : SizeKind} : k ∈ SizeKind.among l ↔ k ∈ l := by
+  unfold SizeKind.among; cases k <;> simp
+
+theorem SizeKind.among_congr {l m : List SizeKind} (h : ∀ k, k ∈ l ↔ k ∈ m) : SizeKind.among l = SizeKind.among m := by
+  unfold SizeKind.among
+  exact List.filter_congr fun k _ => by rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]; exact h k
+
 mutual
 /-- 意味: 式の中で大きさを測る関数の種類の並び。 -/
 def Expr.sizes : Expr → List SizeKind
@@ -66,6 +78,7 @@ def Rel.sizes : Rel → List SizeKind
   | .apply _ _ sub q => q.sizes ++ sub.sizes
   | .call _ _ args q => q.sizes ++ Expr.sizesAll args
   | .rowwise _ _ _ _ q | .table _ _ q => q.sizes
+  | .recur _ b st => b.sizes ++ st.sizes
 
 /-- Every error of a size among `errs` is of a kind in `S`. -/
 def Sized (S : List SizeKind) (errs : List Err) : Prop := ∀ k, Err.size k ∈ errs → k ∈ S
@@ -276,10 +289,19 @@ theorem Expr.sizesAll_append (es fs : List Expr) : Expr.sizesAll (es ++ fs) = Ex
   | nil => rfl
   | cons e es ih => simp only [List.cons_append, Expr.sizesAll, ih, List.append_assoc]
 
+/-- **What an operator evaluates again and again**, and on which tables: the subquery of `apply`, and the step of a recursion with new
+rows in its working table.
+
+意味: `sub` は、演算 `q` が何度も評価する問い合わせであり、`db'` はそのときのテーブルの内容であること。副問い合わせでは元のまま、
+再帰の繰り返しでは、作業テーブルにその回の行が入ったもの。 -/
+inductive Rel.Inner (db : Database) : Rel → Rel → Database → Prop
+  | apply {k m sub q} : Inner db (.apply k m sub q) sub db
+  | recur {d b st} {t : Table} : Inner db (.recur d b st) st (db.set workName t)
+
 /-- **One operator**: it adds errors of the sizes it measures itself, and no others. -/
 theorem Rel.size_step {w : World} {db : Database} {S : List SizeKind} : ∀ (q : Rel) {ch : Choice} {s : Site} {out : Cells},
     (∀ x ∈ q.inputs s, Sized S (x.1.den w db (ch.kid x.2.1) x.2.2 out).errs) →
-    (∀ k m sub q', q = .apply k m sub q' → ∀ ch s out, Sized S (sub.den w db ch s out).errs) →
+    (∀ sub db', Rel.Inner db q sub db' → ∀ ch s out, Sized S (sub.den w db' ch s out).errs) →
     (∀ k ∈ q.ownSizes, k ∈ S) → Sized S (q.den w db ch s out).errs
   | .scan n, _, _, _, _, _, _ => by unfold Rel.den; split <;> first | exact .nil | exact .single nofun
   | .values _ _, _, _, _, _, _, _ => .nil
@@ -345,7 +367,7 @@ theorem Rel.size_step {w : World} {db : Database} {S : List SizeKind} : ∀ (q :
     exact (hi _ List.mem_cons_self).append (errsOn_sized.mono ho)
   | .apply k n sub q, ch, s, out, hi, hs, _ => by
     simp only [Rel.den, Den.apply]
-    exact (append_sized (hi _ List.mem_cons_self) fun i c => subVal_sized (hs _ _ _ _ rfl _ _ _)).append (subVal_sized (hs _ _ _ _ rfl _ _ _))
+    exact (append_sized (hi _ List.mem_cons_self) fun i c => subVal_sized (hs _ _ .apply _ _ _)).append (subVal_sized (hs _ _ .apply _ _ _))
   | .call f consts args q, ch, s, out, hi, _, ho => by
     simp only [Rel.den, Den.call]
     refine (append_sized (hi _ List.mem_cons_self) fun i c => ?_).append (errsOn_sized.mono ho)
@@ -361,6 +383,13 @@ theorem Rel.size_step {w : World} {db : Database} {S : List SizeKind} : ∀ (q :
   | .table f consts q, ch, s, out, hi, _, _ => by
     simp only [Rel.den, Den.table]
     exact ((hi _ List.mem_cons_self).append (extErrs_sized _)).append (extErrs_sized _)
+  | .recur d b st, ch, s, out, hi, hs, _ => by
+    simp only [Rel.den]
+    intro k hk
+    rcases Den.recur_errs hk with h | ⟨j, s', t, -, -, ⟨-, h⟩ | ⟨h, -⟩⟩
+    · exact hi _ List.mem_cons_self k h
+    · exact hs _ _ .recur _ _ _ k h
+    · cases h
 
 theorem Rel.ownSizes_sub (q : Rel) : ∀ k ∈ q.ownSizes, k ∈ q.sizes := by
   intro k hk
@@ -382,24 +411,29 @@ kind `k`, no run has an error of the kind `k`. No condition on the tables or on 
 theorem Rel.size_errs (w : World) (db : Database) : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
     Sized q.sizes (q.den w db ch s out).errs := by
   intro q
-  induction q with
+  induction q generalizing db with
   | scan | values => intro ch s out; exact Rel.size_step _ nofun nofun (Rel.ownSizes_sub _)
   | join k wl wr on l r hl hr | union l r hl hr =>
     intro ch s out
     refine Rel.size_step _ (fun x hx => ?_) nofun (Rel.ownSizes_sub _)
     simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl
-    · exact (hl _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
-    · exact (hr _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+    · exact (hl _ _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+    · exact (hr _ _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
   | apply k n sub q hs hq =>
     intro ch s out
-    refine Rel.size_step _ (fun x hx => ?_) (fun _ _ _ _ e _ _ _ => ?_) (Rel.ownSizes_sub _)
-    · cases List.mem_singleton.1 hx; exact (hq _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
-    · cases e; exact (hs _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+    refine Rel.size_step _ (fun x hx => ?_) (fun _ _ e _ _ _ => ?_) (Rel.ownSizes_sub _)
+    · cases List.mem_singleton.1 hx; exact (hq _ _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+    · cases e; exact (hs _ _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+  | recur d b st hb hs =>
+    intro ch s out
+    refine Rel.size_step _ (fun x hx => ?_) (fun _ _ e _ _ _ => ?_) (Rel.ownSizes_sub _)
+    · cases List.mem_singleton.1 hx; exact (hb _ _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+    · cases e; exact (hs _ _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
   | _ =>
     rename_i hq
     intro ch s out
     refine Rel.size_step _ (fun x hx => ?_) nofun (Rel.ownSizes_sub _)
-    cases List.mem_singleton.1 hx; exact (hq _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+    cases List.mem_singleton.1 hx; exact (hq _ _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
 
 end Flowtract.GoogleSql.Core

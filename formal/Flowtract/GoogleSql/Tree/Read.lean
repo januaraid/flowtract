@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Tree.Grouping
 import Flowtract.GoogleSql.Tree.WithExpr
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
+import Flowtract.GoogleSql.Core.Rel
 
 /-!
 # Flowtract.GoogleSql.Tree.Read — from the analyzer's answer to the tree
@@ -741,6 +742,10 @@ def matched : Head × String × List (Scan × List Col) × String × String → 
     if h.notes ≠ [] then refuse (.value "ResolvedSetOperationScanProto" "parent" "a node_source" "none")
     else .ok (readSetOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
 
+/-- 意味: 再帰する問い合わせの走査。基底と再帰のそれぞれの部分を `UNION ALL` でつなぐもの。文書が認めるつなぎ方はこれだけである。 -/
+def recursiveOf : Head × String × (Scan × List Col) × (Scan × List Col) → V Scan
+  | (h, k, b, st) => if k = "UNION_ALL" then .ok (.recursive h [b] [st]) else refuse (.value "ResolvedRecursiveScanProto" "op_type" k "UNION_ALL")
+
 /-- 意味: 種類が 1 つの構成子に当たるノードの規則を、`choice` の 1 つにする。`un` は構成子の中身を
 取り出す。 -/
 def arm {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (name : String) (r : Rule Msg γ)
@@ -940,6 +945,8 @@ def scanTag : Scan → String
   | .array .. => "resolved_array_scan_node"
   | .withs .. => "resolved_with_scan_node"
   | .withRef .. => "resolved_with_ref_scan_node"
+  | .recursive .. => "resolved_recursive_scan_node"
+  | .recursiveRef .. => "resolved_recursive_ref_scan_node"
   | .tvf .. => "resolved_tvfscan_node"
   | .pivot .. => "resolved_pivot_scan_node"
   | .unpivot .. => "resolved_unpivot_scan_node"
@@ -1040,11 +1047,13 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
       (message "ResolvedTableScanProto"
         (fMsg _ "parent" headRule **
           fMsg _ "table" ((refRule "TableRefProto" (id := fNum _ "serialization_id")).comp
-            (Rule.build (fun (n, i) => if i = 0 then .ok n else
-                refuse (.value "TableRefProto" "serialization_id" (toString i) "0"))
+            (Rule.build (fun (n, i) => if n = Core.workName then refuse (.value "TableRefProto" "name" n "the name of a table") else
+                if i = 0 then .ok n else refuse (.value "TableRefProto" "serialization_id" (toString i) "0"))
               (fun n => (n, 0)) (by
                 intro ⟨n, i⟩ b h
                 dsimp only at h
+                split at h
+                · cases h
                 split at h
                 · rename_i hc; cases h; rw [hc]
                 · cases h))) **
@@ -1145,6 +1154,24 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
       (message "ResolvedWithRefScanProto" (fMsg _ "parent" headRule ** fStr _ "with_query_name"))
       (fun (h, n) => .withRef h n)
       (fun | .withRef h n => some (h, n) | _ => none) (fun _ => rfl),
+    armIf "resolved_recursive_scan_node"
+      (message "ResolvedRecursiveScanProto"
+        (fMsg _ "parent" headRule ** fEnum _ "op_type" **
+          fMsg _ "non_recursive_term" (message "ResolvedSetOperationItemProto"
+            (fMsg _ "scan" s ** fMsgs _ "output_column_list" colRule)) **
+          fMsg _ "recursive_term" (message "ResolvedSetOperationItemProto"
+            (fMsg _ "scan" s ** fMsgs _ "output_column_list" colRule))))
+      recursiveOf
+      (fun | .recursive h [b] [st] => some (h, "UNION_ALL", b, st) | _ => none)
+      (by
+        rintro ⟨h, k, b, st⟩ t ht
+        simp only [recursiveOf] at ht
+        split at ht
+        · rename_i e; cases ht; rw [e]
+        · cases ht),
+    arm "resolved_recursive_ref_scan_node"
+      (message "ResolvedRecursiveRefScanProto" (fMsg _ "parent" headRule))
+      (fun h => .recursiveRef h) (fun | .recursiveRef h => some h | _ => none) (fun _ => rfl),
     arm "resolved_tvfscan_node"
       (message "ResolvedTVFScanProto"
         (fMsg _ "parent" headRule **
