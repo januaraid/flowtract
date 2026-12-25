@@ -240,7 +240,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       ["### `" ++ it.name ++ "` (" ++ it.kind ++ ")", ""] ++ fenced "lean" it.text ++ [""]
   let library := section_ "Definitions of the formal package"
     (["The generated module imports `Flowtract.Verify`. The lemmas for pipelines are in `Flowtract.GoogleSql.Core.Several`, those for counterexamples in `Flowtract.Verify.Counterexample`: import these two as well." ++
-        (if i.plain then "" else " The goals of a pipeline with cases are in `Flowtract.Verify.Cases`, the lemmas about them in `Flowtract.Verify.CaseParts` and `Flowtract.Verify.Branches`, those about MERGE and appended rows in `Flowtract.GoogleSql.Core.Merge.Newest`: import these, too."),
+        (if i.plain then "" else " The goals of a pipeline with cases are in `Flowtract.Verify.Cases`, the lemmas about them in `Flowtract.Verify.CaseParts` and `Flowtract.Verify.Branches`, those about MERGE and appended rows in `Flowtract.GoogleSql.Core.Merge.Newest` and `Flowtract.GoogleSql.Core.Merge.Variable` (the list of partitions of `insert_overwrite`): import these, too."),
       "",
       "Printed here: every declaration of the formal package that the goal definitions `Flowtract.Verify.postGoal`, `successGoal`, `runGoal`, `satGoal` and `satShown`, those of the same names in `Flowtract.Verify.Program`, or the statement of a lemma of \"Lemmas that usually help\", use — directly or through the type or the body of another printed definition — in the order of the source (" ++
         toString (printed.filter (·.group == "definition")).length ++ " declarations) — except the meaning of the single SQL functions and of the rarer aggregates (" ++

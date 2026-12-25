@@ -42,7 +42,7 @@ theorem keyed_of {t : Table} (h : (t.all fun r => match r[0]? with | some (some 
   · cases this
 
 /-- Both assumptions, for data whose two tables have unique order numbers. -/
-theorem assumed {cx : Counterexample} {o c : Table} (ho : cx.db "flowtract-fixture.raw.orders" = some o)
+theorem assumed {_ : RunMoment} {cx : Counterexample} {o c : Table} (ho : cx.db "flowtract-fixture.raw.orders" = some o)
     (hc : cx.db "flowtract-fixture.mart.orders_current" = some c) (ko : Keyed o) (kc : Keyed c) :
     ∀ a ∈ [ordersKeyed, currentKeyed], a.holds cx.db := by
   intro a ha
