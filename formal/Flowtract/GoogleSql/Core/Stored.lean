@@ -11,7 +11,7 @@ is written to a table or returned, and there three rules of BigQuery apply, at e
 * a FLOAT64 -0.0 becomes **0.0** (`plusZero`).
 
 Ground of the third: the page "Data types" says that -0.0 cannot be stored in a table, not what happens instead. BigQuery was seen to store 0.0, also
-inside an array and a STRUCT, and not to fail (CREATE TABLE AS SELECT, INSERT; UPDATE and MERGE were not observed). Within a statement a zero keeps its sign, and
+inside an array and a STRUCT, and not to fail (CREATE TABLE AS SELECT, INSERT, UPDATE, MERGE; a finite number of observations). Within a statement a zero keeps its sign, and
 no value that depends on the sign of a zero argument by more than the sign of a zero is settled: `NumberFact.ieeeAt`, `NumberFact.atan2At`, `writeFloat`,
 `scalarJsonString`, FORMAT. **Rule for a new function**: its known values and its facts must hold for a zero of either sign. The rule is also applied to a target that is a
 view, where nothing is stored and a reader may see -0.0: that is in the trust statements (`Translate.trustStatements`).
