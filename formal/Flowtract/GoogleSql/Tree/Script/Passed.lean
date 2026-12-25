@@ -75,6 +75,9 @@ def passedEnding : String :=
 /-- 意味: 読み飛ばした文 `what`（対象は `name`）についての前提の文。`effect` は、その文が変えるもの。 -/
 def passedNote (what name effect : String) : String := what ++ " on " ++ name ++ " " ++ effect ++ passedEnding
 
+/-- 意味: 列の名前も型も値も変えない ALTER が変えるもの。 -/
+def alterEffect : String := "changes no more than which values its columns accept and get by default"
+
 /-- Said once for every node with a part of a script that is not read. -/
 def skippedNote : String :=
   "A part of a script that runs only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) was not read: it changes nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."

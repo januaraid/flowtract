@@ -1327,9 +1327,6 @@ def alterNote (name : String) (cast : Bool) : String :=
   "ALTER TABLE on " ++ name ++ ": confirm outside that the statement succeeds. The permission is given, and no column that it drops, renames or converts is a partitioning, clustering or key column or is protected by a policy." ++
     (if cast then " A converted column has the values that CAST gives." else "")
 
-/-- 意味: 列の名前も型も値も変えない ALTER が変えるもの。 -/
-def alterEffect : String := "changes no more than which values its columns accept and get by default"
-
 /-- 意味: 操作が、列の名前を変えるものであること。 -/
 def RawAction.isRename : RawAction → Bool
   | .rename .. => true

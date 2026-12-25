@@ -2,6 +2,7 @@ import Flowtract.Adapter.Json
 import Flowtract.Translate.Render
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Items
+import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.Verify.ReadingJa
 
 /-!
