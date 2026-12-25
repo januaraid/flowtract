@@ -6,6 +6,68 @@ output formats and the way specifications are written without keeping the earlie
 to do about it is then stated here. That something is listed here says nothing about its
 correctness or about an approval.
 
+## v0.1.0-dev.6
+
+Not published yet. Compared with `v0.1.0-dev.5`. Flowtract now verifies incremental tables and the scripts
+around a query, knows every type of BigQuery and most of its functions, and takes a contract for the rest. **Goals and
+proofs have to be made again; most statements stay as they are.**
+
+To move a project from `v0.1.0-dev.5`, in this order:
+
+1. Install this version and run `flowtract setup`. The Lean toolchain is the same.
+2. `flowtract upgrade --project <dir> --apply yes`, then `lake update flowtract-formal` in the project.
+3. Change what you wrote:
+   - **Contracts:** `callee := ⟨"ML.PREDICT", some "p.d.m"⟩` no longer compiles. Write
+     `callee := { fn := "ML.PREDICT", model := some "p.d.m" }`; the same in the `answers` of a counterexample. A contract
+     without `placement` can be used now, as long as the SQL reads the new columns by name.
+   - **Assumptions:** the field `absent` of `AssumptionDef` is gone. Delete it: an assumption about a table says nothing
+     in a run in which the table is not there, and every such run is a case of the goals.
+   - **Declared columns** whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) are refused (3) unless they are
+     marked `pseudo := true` (`docs/translate-guide.md` chapter 3).
+   - **Lemmas of your own about any requirement:** `post` and `pred` can read the moment of the run. Where a lemma has
+     `s.post db t` as a hypothesis for a requirement `s` it does not name, write `∀ [RunMoment] db t, …`.
+4. `flowtract instruct --task prove` for every target, with the same options as before.
+5. Correct the proofs. In a proof that only uses the premise about the input tables, `inputsConform_iff.1 ha.1` becomes
+   `inputsConform_iff.1 ha.1.1`. A target with a FLOAT64 or ARRAY column needs `Closure.Goal.storedTables` where it was
+   `Closure.Goal.tables`, because such a value can change or fail when it is stored. A proof that builds a run (`RunWorld`) is
+   written anew from the instruction text. Then `lake build`.
+6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the semantics digest changed, so the
+   earlier ones ask for a new verification.
+
+### Added
+
+- **Incremental tables**, as the target and upstream: append, MERGE by key and replaced partitions in Dataform; `merge`,
+  `insert_overwrite`, `microbatch` and snapshots in dbt, which needs up to three compile results
+  (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first
+  creation, an update and, where it is allowed, a full refresh. The report says per requirement which of them are proved.
+- **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF`, loops whose rounds can
+  be counted, temporary functions, `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself,
+  transactions, `ALTER TABLE` on columns.
+- **All value types of BigQuery**, constants of them, and most functions. What is listed by `flowtract describe`
+  is computed from the conversion.
+- **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
+  `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
+- **A view that reads tables of the project** can be the target.
+- **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
+  functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
+  contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
+- **The moment of the run in requirements and assumptions:** `RunMoment.now` and `RunMoment.today`.
+- **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
+- **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
+  When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else.
+- `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
+
+### Changed
+
+- **The current date and time:** a goal now has the premise that the statements of a run that use them begin from 2000 to
+  2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
+  a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose
+  value the documentation leaves open (`builtins`).
+- **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`
+  query has been put in each place that reads it; the limit is 5,000,000.
+- **Format:** `flowtract read` writes `flowtract-read-output/3`. The names of the other formats are unchanged; the answers have
+  members they did not have before.
+
 ## v0.1.0-dev.5
 
 Compared with `v0.1.0-dev.4`. Installation needs two commands and nothing prepared beforehand, and
