@@ -1367,7 +1367,9 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     notCovered "CREATE TEMP TABLE" name "a name of one part, without _SESSION and without a dataset, under which the later statements read the table"
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
-  withReasons (optionReasons options ++ defs.flatMap columnReasons) (.ok ())
+  -- BigQuery refuses it: "OPTIONS on temporary tables are not supported" (observed 2026-12-26)
+  withReasons (optionReasons options ++ (if temp && !options.isEmpty then [.value "script" "CREATE TEMP TABLE" "OPTIONS" "a temporary table without OPTIONS, which BigQuery refuses there"] else []) ++
+    defs.flatMap columnReasons) (.ok ())
   let s := s.fades name options
   let s := if demandsFilter options then { s with notes := s.notes ++ [filterNote name] } else s
   -- a table of this name that ended with an earlier job is not there any more

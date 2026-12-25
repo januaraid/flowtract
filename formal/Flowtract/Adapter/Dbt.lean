@@ -789,9 +789,9 @@ def configFields (k : NodeKind) : List Field :=
     { key := "freshness", cls := .noEffect
       why := "not used when the model is run; that the model is run is an outside premise" },
     { key := "labels", cls := .noEffect
-      why := "labels attached to the table and the job" },
+      why := "labels attached to the table and the job; a value that is no text is refused (`labelProblems`)" },
     { key := "labels_from_meta", cls := .noEffect
-      why := "labels attached to the table" },
+      why := "labels attached to the table; a value that is no text is refused (`labelProblems`)" },
     { key := "resource_tags", cls := .premise [.null, .obj []]
         "Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables."
       why := "tags attached to the table" },
@@ -1191,8 +1191,8 @@ def seedConfigFields : List Field :=
     { key := "access", cls := .noEffect, why := "checked while parsing only" },
     { key := "static_analysis", cls := .noEffect, why := "not used when the seed is loaded" },
     { key := "persist_docs", cls := .noEffect, why := "writes descriptions to the table after the load, and policy tags where columns are described, which is a fact to confirm; the rows are unchanged" },
-    { key := "labels", cls := .noEffect, why := "labels attached to the table" },
-    { key := "labels_from_meta", cls := .noEffect, why := "labels attached to the table" },
+    { key := "labels", cls := .noEffect, why := "labels attached to the table; a value that is no text is refused (`labelProblems`)" },
+    { key := "labels_from_meta", cls := .noEffect, why := "labels attached to the table; a value that is no text is refused (`labelProblems`)" },
     { key := "resource_tags", cls := .premise [.null, .obj []]
         "Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables."
       why := "tags attached to the table" },
@@ -1746,10 +1746,17 @@ def clauseProblems (e : Json) : List (String × String) :=
     (if p.dataType == "int64" || ["hour", "day", "month", "year"].contains p.granularity then [] else
       [("config.partition_by.granularity is none of hour, day, month and year", Json.quote p.granularity)])
 
-/-- 意味: 数か、数字と `.` だけの文字列であること。 -/
+/-- 意味: 数か、数字と 1 つまでの `.` だけの文字列であること。例: `1.5`。`1.2.3` は違う。 -/
 def isNumber : Json → Bool
   | .num _ => true
-  | .str s => s ≠ "" && s.toList.all (fun c => c.isDigit || c == '.')
+  | .str s => s.toList.any (·.isDigit) && s.toList.all (fun c => c.isDigit || c == '.') && (s.toList.filter (· == '.')).length ≤ 1
+  | _ => false
+
+/-- `INTERVAL x HOUR` in `TIMESTAMP_ADD` takes a whole number.
+
+意味: 0 以上の整数か、それだけを書いた文字列であること。例: `24`。`1.5` は違う。 -/
+def isWhole : Json → Bool
+  | .num s | .str s => s ≠ "" && s.toList.all (·.isDigit)
   | _ => false
 
 /-- 意味: 真偽値か、それだけを書いた文字列であること。 -/
@@ -1763,7 +1770,7 @@ them as texts with escapes of its own.
 
 意味: dbt が `OPTIONS` の中にそのまま書く設定の表。設定の名前、値がその形であるか、形の説明。 -/
 def optionShapes : List (String × (Json → Bool) × String) :=
-  [ ("hours_to_expiration", isNumber, "a number"),
+  [ ("hours_to_expiration", isWhole, "a whole number of hours, written with digits only"),
     ("refresh_interval_minutes", isNumber, "a number"),
     ("require_partition_filter", isTruth, "true or false"),
     ("enable_change_history", isTruth, "true or false"),
@@ -1797,14 +1804,23 @@ def docProblems (e : Json) : List (String × String) :=
     (((e.getStr? "description").toList ++ ((configOf e).getStr? "description").toList).filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
       ("the description has a character above U+FFFF (an emoji, a rare character) and persist_docs.relation is on: dbt writes it as an escape that BigQuery refuses, and the statement that creates the table fails; leave the character out, or switch persist_docs.relation off", Json.quote s)
 
-/-- `OPTIONS(labels = [('key', 'value')])` takes pairs of texts. dbt writes another value as Python prints it: a number, `True`, `None`, a list.
+/-- `OPTIONS(labels = [('key', 'value')])` takes pairs of texts, and so does `tags`. dbt writes another value as Python prints it: a number, `True`,
+`None`, a list. BigQuery refuses such a list. A text is written as Python prints it as well, in the quotation marks that need the fewest escapes; the escapes
+it uses (`\\`, `\'`, `\n`, `\r`, `\t`, `\x`, `\u`, `\U`) mean the same characters in GoogleSQL, so every text arrives as it is. What BigQuery asks of the content of a label
+(length, characters, number) is not looked at: a statement it refuses is a run that does not succeed, which is an outside premise. The `meta` of a
+materialized view is not written.
 
-意味: テーブルのラベル（`labels`。`labels_from_meta` があれば `meta` も）のうち、値が文字列でないもの。dbt はそのまま `OPTIONS` に書くので、テーブルを作る文が失敗する。 -/
+意味: テーブルのラベル（`labels`。`labels_from_meta` があれば `meta` も）とタグ（`resource_tags`）のうち、値が文字列でないもの。dbt はそのまま `OPTIONS` に書くので、
+テーブルを作る文が失敗する。
+
+例: `labels: {priority: 1}` では、`labels.priority`。`labels: {priority: '1'}` なら、空。 -/
 def labelProblems (e : Json) : List (String × String) :=
-  let given := (((configOf e).get? "labels").getD .null).fields
-  let meta_ := if switchedOn "labels_from_meta" (configOf e) then (((configOf e).get? "meta").getD .null).fields.filter fun kv => !given.any (·.1 == kv.1) else []
-  ((given ++ meta_).filter fun kv => (kv.2.str?).isNone).map fun kv =>
-    ("a label of the table whose value is no text (config.labels, or config.meta with labels_from_meta): the statement that creates the table fails; write the value in quotation marks: " ++ kv.1, kv.2.render)
+  let of (key : String) := (((configOf e).get? key).getD .null).fields
+  let added := if switchedOn "labels_from_meta" (configOf e) && kindOf e != .materializedView then (of "meta").filter fun kv => !(of "labels").any (·.1 == kv.1) else []
+  (((of "labels").map (("labels", ·))) ++ added.map (("meta", ·)) ++ (of "resource_tags").map (("resource_tags", ·))).filterMap fun x =>
+    if (x.2.2.str?).isSome then none else
+      some ("a label or tag of the table whose value is no text: dbt writes it into OPTIONS as it is, and BigQuery refuses the statement; write the value in quotation marks" ++
+        (if x.1 == "meta" then ", or switch labels_from_meta off" else "") ++ ": config." ++ x.1 ++ "." ++ x.2.1, x.2.2.render)
 
 /-- 意味: 末尾の空白、改行、ASCII の外の文字を除いたもの。dbt は、文字列一つの `unique_key` を、末尾の空白を除いてから書くので、注釈を終わらせる改行も消える。
 dbt が空白とみなす文字は ASCII の外にもあるので、ASCII の外の文字は、どれも除いて調べる。 -/
@@ -4749,7 +4765,7 @@ theorem custom_key_unsupported (ctx : Context) (hc : ctx.custom = false) (inc fr
 
 /-- 題名: 送られる SQL を成果物から正確に決められない設定か、規則に合わないソースへの依存があれば、dbt のモデルは対応範囲外の理由を持つ
 
-実行時に展開される Jinja を含むフック、マテリアライズドビューの `transaction: false` のフック、文として終わっていない `sql_header`、読めない契約や分割の宣言が
+実行時に展開される Jinja を含むフック、マテリアライズドビューの `transaction: false` のフック、文として終わっていない `sql_header`、読めない契約や分割の宣言、文字列でないラベルの値、dbt が正しく書けない説明が
 当たる。
 
 変数:
