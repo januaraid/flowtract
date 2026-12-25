@@ -325,6 +325,9 @@ abbrev H := List Node
 def el (t : Tag) (kids : H) (cls : String := "") (as : List Attr := []) (on : On := {}) : Node :=
   .el t (if cls = "" then as else .cls cls false false :: as) on kids
 
+/-- The heading of a section. It can take the keyboard when the table of contents leads to it, and is no stop of the tabulator key. -/
+abbrev sect (kids : H) (cls : String := "") (as : List Attr := []) : Node := el .h2 kids cls (.tab false :: as)
+
 /-- A text, where the kind of the list around it does not say that it is one. -/
 def tn (s : String) : Node := .text s
 

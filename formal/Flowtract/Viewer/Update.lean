@@ -372,6 +372,10 @@ def nextChange (count : Nat) (now : Option Nat) (forward : Bool) : Nat :=
 /-- The headings of the page of the address: the entries of its table of contents. -/
 def App.headings (a : App) : List Heading := ((a.base.at' contentPath).map Viewer.headings).getD []
 
+/-- What takes the keyboard for a heading: the heading, or the line that opens its block where it is the heading of one. -/
+def App.holder (a : App) (p : Path) : Path :=
+  match a.base.at' p.dropLast with | some (.el .summary ..) => p.dropLast | _ => p
+
 def App.act (a : App) (f : From) : Act → App × List Cmd
   | .put keys o => ({ a with ui.opens := turn a.ui.opens (keys.map (·, o)) }, [])
   | .keep key o => let a := a.keep a.projectId [(key, o)]; (a, [a.keepCmd a.projectId])
@@ -394,7 +398,7 @@ def App.act (a : App) (f : From) : Act → App × List Cmd
   | .shut => ({ a with ui.drawer := false }, [])
   | .fold => ({ a with ui.folded := !a.ui.folded }, [.store false "flowtract.side.folded" (if a.ui.folded then "0" else "1")])
   | .heading n => (a, match a.headings[n]? with
-      | some h => [.into (contentPath ++ h.1) false, .focus (contentPath ++ h.1)]
+      | some h => [.into (contentPath ++ h.1) false, .focus (a.holder (contentPath ++ h.1))]
       | none => [])
   | .sides s => ({ a with ui.split := s }, [])
   | .change k count fwd =>
