@@ -58,16 +58,12 @@ theorem goals : program.runGoal [] ProofAux.assumptions ∧ program.postGoal [] 
 theorem log_post : Goals.«M-01.log».post := goals.2
 theorem runs : Goals.normalExecution := goals.1
 
-/-- `satShown_empty` does not apply yet: see the handover, "the witness". With `Rel.bare` in the library the proof is the one in the comment. -/
 theorem premises_sat : program.satShown [] ProofAux.assumptions .empty := by
-  sorry
-/-
   refine ⟨fun _ => ⟨true, false⟩, fun _ _ => rfl, satShown_empty (by decide) nofun (by decide) fun a ha db empty => ?_⟩
   rcases List.mem_cons.1 ha with rfl | ha
   · intro t h; rw [empty _ t h]; exact .nil
   · obtain rfl := List.mem_singleton.1 ha
     intro _ t _ h; rw [empty _ t h]; exact ⟨nofun, .nil⟩
--/
 
 def evidence : List Flowtract.Spec.Evidence :=
   [ { proposition := "M-01.log", proof := ``Shop.Micro.log_post, used := [``eventsKeyed, ``logKept],
