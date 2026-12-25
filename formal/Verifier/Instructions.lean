@@ -318,6 +318,15 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
   let evidenceName := info.evidenceConst.toName
   let evidenceNs := evidenceName.getPrefix
   let proofsNs := firstProofModule
+  -- a large model: the options of the generated goals module, in the module of the proofs as well. A model of many small nodes
+  -- needs them in the proofs only: `by decide` about the whole model goes through every node.
+  let large := Verify.largeModel i
+  let many := large || i.model.nodes.length > 15
+  let largeLines := if many then Schema.limitLines else ""
+  let largeNote := if !many then [] else
+    ["**This model is large.** The skeleton begins with `set_option maxRecDepth 1000000` and `set_option maxHeartbeats 0`, because the default limits of Lean are too small for proofs about it. Keep the two lines in the module of your proofs" ++
+      (if large then "; those at the top of `" ++ ns ++ "` do not reach a module that imports it" else "") ++ ". They change nothing about what is proved.",
+     ""]
   let casesHint := section_ "One way to start (not a rule)" <|
     ["The goals of this run are statements about `" ++ ns ++ ".program`, a pipeline with **cases**: a table that keeps its content between runs is there or not before the run, and the run is a full refresh of it or not. `Program.postGoal`, `Program.runGoal` and `Program.successGoal` are the goals of a model for every case `p`, about the model `" ++ ns ++ ".program.at p`; `Program.satGoal` asks for one run in the case in which every such table is there.",
       "",
@@ -331,10 +340,11 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "",
       "The frame of the theorems, for the first proposition:",
       ""] ++
+     largeNote ++
      fenced "lean"
        ("import " ++ ns ++ "\nimport Flowtract.GoogleSql.Core.Several\nimport Flowtract.Verify.CaseParts\nimport Flowtract.Verify.Counterexample   -- to write a counterexample\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
-        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
+        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++ largeLines ++
         "theorem myRun : " ++ goalOf "runGoal" ++ " " ++ asNames firstStated ++ " := by\n" ++
         "  intro p E db st hr\n" ++
         "  -- `hr.input` has the rows of the input tables and the assumptions; `hr.absent`: a table the case says is not there is not in `db`\n  sorry\n\n" ++
@@ -363,6 +373,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "2. **The rows**: `he` says that no error is possible, and then the rows of an operator are the documented ones: `Rel.project_rows he`, `Rel.filter_rows`, `Rel.scan_rows`, `Rel.join_rows`, `Rel.agg_rows`, `Rel.first_rows` (the first row per key by ROW_NUMBER), `Rel.call_rows`, `Rel.rowwise_rows`. For a recursive query (`Rel.recur`; `import Flowtract.GoogleSql.Core.Recur`) use induction, never the iterations themselves: `Rel.recur_all` (a property of the base rows that one iteration keeps holds for every row), `Rel.recur_mem`, `Rel.recur_base`, `Rel.recur_step`, and `Rel.recur_risks` for its risks (a level that stays below the iteration limit), `Rel.recur_ends` for the absence of errors. The working table is the table `workName`. State what you need of the rows of a table before you go on to the next one.",
       "",
       "The plan of a table is written out below as `Closure.Steps.table` needs it: the query with its views in place and its conditions as lists. A view is written once, as `view1`, `view2` and so on, and named where it is read. A view that only filters, joins (inner) or passes rows on has no name: its plan stands where it is read, because the conditions of the reader go into it. Lean compares it with the model (`rfl`), so nothing has to be trusted about the copy.",
+      (if views.isEmpty then "" else "\nProve what you need of a view once, as a theorem about its name, and use that theorem where the view is read: `theorem risks1 {D : Decls} {w : World} {db : Database} (ch : Choice) (s : Site) (out : Cells) : view1.Risks D w db ch s out`, and in the theorem of a view that reads `view1`, `risks1 _ _ _`. Views that read other views twice double the work per level if they are opened at every use."),
       "",
       "**A worked example** (two tables, an assumption, a sum, all theorems) is in the formal package your project has fetched: `.lake/packages/flowtract-formal/Flowtract/Examples/TwoTables.lean`. Read it before you start. Aggregates, joins, windows and external functions: `Flowtract/GoogleSql/Core/Cases/` (`SalesByRegion.lean`, `Dedup.lean`, `ChurnScore.lean`).",
       ""] ++
@@ -372,10 +383,11 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         (if evidenceNs.isAnonymous then ": define it outside every `namespace`."
          else ": define it as `def evidence` inside `namespace " ++ evidenceNs.toString ++ "`, or as `def " ++ info.evidenceConst ++ "` outside every `namespace` — not inside the namespace of your theorems, where its name would become `" ++ proofsNs ++ "." ++ info.evidenceConst ++ "`."),
       ""] ++
+     largeNote ++
      fenced "lean"
        ("import " ++ ns ++ "\nimport Flowtract.GoogleSql.Core.Several\nimport Flowtract.Verify.Counterexample   -- to write a counterexample\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
-        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
+        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++ largeLines ++
         String.join (views.map fun n => "/-- " ++ inComment n.1 ++ " (a view) -/\nabbrev " ++ n.2.1 ++ " : Rel :=\n  " ++ planText views n.2.2 ++ "\n\n") ++
         String.join (plans.zipIdx.map fun (n, k) =>
           "/-- " ++ inComment n.1 ++ " -/\nabbrev plan" ++ toString (k + 1) ++ " : Rel :=\n  " ++ planText views n.2 ++ "\n\n") ++
@@ -501,7 +513,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      fenced "lean"
        ("import " ++ ns ++ "\nimport Flowtract.Verify.Counterexample\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
-        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
+        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++ largeLines ++
         "/-- The input rows and the run that violates the statement. -/\n" ++
         "def myCounterexample : Counterexample where\n" ++
         "  inputs := [" ++ ",\n             ".intercalate (i.model.inputs.map fun t => "(\"" ++ t.table ++ "\", [" ++ sampleRow t ++ "])") ++ "]\n" ++
