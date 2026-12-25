@@ -30,8 +30,8 @@ The statements a framework sends for a node are written from the artifact as the
 the table, and the one that updates it. They are analysed and converted like the query. What each statement does to
 the tables has a meaning of its own (`GoogleSql.Tree.Script.Ev`, `GoogleSql.Tree.Command.Ev`). A script is rewritten into nodes
 of resolved queries that permit exactly the same rows of the table of the node and can fail exactly when the script can
-(`GoogleSql.Tree.script_nodes`; it does not state which error occurs or what a stopped script leaves, and it assumes the meaning of the functions
-the rewriting adds and that the rows before the script are stored values of the column types), and the conversion of these into the formal
+(`GoogleSql.Tree.script_nodes`; for all nodes of a delivered translation together
+`Translate.step_statements`; neither states which error occurs or what a stopped script leaves), and the conversion of these into the formal
 model keeps what is established (`Translate.step_preserved`); the model may permit more. The SQL a framework
 actually sent is used only during the development of Flowtract, for comparison; obtaining or submitting it is never a
 condition of using the product, and there is no verification mode that takes it as an input. **None of this shows that
