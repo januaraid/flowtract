@@ -24,7 +24,7 @@ theorem Stmt.sim {D : Decls} {w : World} {db : Source} {node : String} {T : Tabl
     (h : s.conv D = .ok (cols, r)) (hT : TablesOk D T db) {ρo : Row} (hc : r.DocClean w db node ρo) {res}
     (hv : Stmt.Ev (meaning D w node) T s res) :
     ∃ t, res = .ok t ∧ r.Doc w db node ρo t ∧ ∀ ρ ∈ t, ρ.length = (cols.map (·.2)).length := by
-  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := Stmt.conv_ok h
   rw [Stmt.plain_ev] at hv
   generalize s.plain D.externs = s at h hv
   simp only [Stmt.convPlain, bind_ok] at h
@@ -333,7 +333,7 @@ theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List S
 theorem Stmt.conv_types {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r)) :
     s.types = cols.map (·.2) := by
   change (s.plain D.externs).types = _
-  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := Stmt.conv_ok h
   generalize s.plain D.externs = s at h
   simp only [Stmt.convPlain, bind_ok] at h
   obtain ⟨q, -, ts, h1, ps, -, h⟩ := h

@@ -194,9 +194,7 @@ the constants `names` reach and that are not in it yet, and then the declaration
 def extend (l : Kernel.Loaded) (names : List Name) (extra : List ConstantInfo) :
     StateT Checked IO Verify.Check := do
   let cur := (← get).env
-  let wanted := Kernel.closure l names {}
-  let todo := wanted.fold (init := ({} : Std.HashMap Name ConstantInfo)) fun acc n c =>
-    if cur.contains n then acc else acc.insert n c
+  let todo := Kernel.closure l cur.contains names {}
   let todo := extra.foldl (fun acc c => acc.insert c.name c) todo
   match ← Kernel.replay cur todo with
   | .ok env =>
@@ -270,11 +268,9 @@ def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) 
   let data := data.getD t.tree
   let goal := Kernel.certGoalExpr t g data
   let bridge := Kernel.bridgeExpr t Kernel.certificateName name g data rows
-  let wanted := Kernel.closure l (name ::
+  let todo := Kernel.closure l cur.contains (name ::
     ((goal.getUsedConstantsAsSet.toList ++ bridge.getUsedConstantsAsSet.toList).filter
       (· != Kernel.certificateName))) {}
-  let todo := wanted.fold (init := ({} : Std.HashMap Name ConstantInfo)) fun acc n c =>
-    if cur.contains n then acc else acc.insert n c
   let digest := Digest.closureDigest x [name]
   match ← Kernel.replay cur todo with
   | .ok env =>
@@ -312,14 +308,13 @@ def witnessFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) 
   | _, _, _ => return (fact, .unstated)
 
 /-- **The certificates and the table of facts**: the certificates of the run (`certify`),
-then one entry per item of evidence, in the same order; `none` where the evidence names no
+then one entry per item of `es`, the evidence about this target (`Verify.evidenceFor`), in the same order; `none` where the evidence names no
 proposition of the system (`Verify.expected`). When the model term, the contracts or the schemas are not certified no
 theorem is asked about: every entry is `none`, and the run ends as a failure of the tool. -/
 def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (t : Kernel.Terms)
     (schemas : Name × List Schema.Table) (systemsConst : Name) (systems : List Spec.System) (s : Spec.System)
-    (evidence : Option (Name × List Spec.Evidence)) :
+    (evidence : Option (Name × List Spec.Evidence)) (es : List Spec.Evidence) :
     IO (Verify.Certificates × List (Option Verify.EvidenceFact)) := do
-  let es := (evidence.map (·.2)).getD []
   let act : StateT Checked IO (Verify.Certificates × List (Option Verify.EvidenceFact)) := do
     let certificates ← certify l t schemas systemsConst systems evidence
     if certificates.model != .yes || certificates.declared != .yes || certificates.schemas != .yes then return (certificates, es.map fun _ => none)

@@ -57,6 +57,7 @@ import Flowtract.GoogleSql.Core.Several
 import Flowtract.Verify.Counterexample
 import Flowtract.Describe.Check
 import Flowtract.Assess.Render
+import Flowtract.Assess.Collect
 import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations
@@ -1382,7 +1383,7 @@ def requirements : List Entry := [
           limits := "解析木の意味で許されるエラーが、形式モデルで示されたものと同じ種類で、同じ場所にあるとは述べない。条件を早く評価する実行だけで起こる失敗についても述べない。"
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であることは、信頼境界である。" },
         statements := [``Flowtract.Translate.step_failed] }],
-    theorems := [``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
+    theorems := [``Flowtract.Assess.collected_step, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",
     category := "証明と判定",
@@ -2734,9 +2735,10 @@ def requirements : List Entry := [
             who := "大きなプロジェクトで処理を速くしたい保守担当者"
             situation := "依存をたどる定義を、速く計算できる形に書き換えた"
             wants := "速くしたことで、たどれる依存が変わっていないことを確かめる" }
-          technical := "そうした実装は 3 つある。依存の探索（Reach.reach）、JSON の文字への書き出し（renderJson）、保存した結果を読むときの改行の変換（feeds）である。Lean は、等しいことの証明がある実装だけを、定義の代わりにコンパイルする（@[csimp]）。"
+          technical := "そうした実装は 5 つある。依存の探索（Reach.reach）、JSON の文字への書き出し（renderJson）、保存した結果を読むときの改行の変換（feeds）、ビューの列の型を 1 回だけ求める変換（Stages.conv_eq_by）、どのビューも 1 回だけ調べて求める前提の一覧（premises_eq_by）である。Lean は、等しいことの証明がある実装だけを、定義の代わりにコンパイルする（@[csimp]）。"
           limits := "カタログを作るプログラム（formal/Generator）は、形式仕様の定義の外にある。そこでは、2 つの値がメモリの上で同じものかを調べる関数（sameObject）が、証明の無い実装に置き換えられている。使うのは、計算を省くための控えの鍵としてだけである。" },
-        statements := [``Flowtract.Reach.reach_eq_impl, ``Flowtract.Translate.renderJson_eq_fast, ``Flowtract.Verify.Saved.feeds_eq_fast] },
+        statements := [``Flowtract.Reach.reach_eq_impl, ``Flowtract.Translate.renderJson_eq_fast, ``Flowtract.Verify.Saved.feeds_eq_fast,
+          ``Flowtract.GoogleSql.Tree.Stages.conv_eq_by, ``Flowtract.Translate.Delivered.premises_eq_by] },
       { title := "参照定義と一致する実装は、参照定義について証明した性質を受け継ぐ",
         description := {
           summary := "製品の実装が参照定義と一致すれば、参照定義について証明した性質がそのまま当てはまる。"
@@ -3748,8 +3750,9 @@ def requirements : List Entry := [
             who := "最終テーブルの要件を変更する人"
             situation := "変更の案件のために、別の要件体系をもう 1 つ作ろうとしている"
             wants := "同じテーブルの要件が 2 か所に分かれたまま、片方だけで検証が成立することは無いと知る" }
-          technical := "対象の要件体系が選ばれるのは、ちょうど 1 つあるときだけである（systemFor_unique）。成立した検証では、その要件体系のどの命題にも、証明済みと判定された証拠がある（established_every_proposition）。対象を指定しない下書きの検査も、同じ対象の要件体系が 2 つあれば問題として報告する（draftSetProblems_nil_iff）。仕様の命題の文が、別のテーブルについて定義されていれば、検証は成立しない（type_mismatch_rejected）。いくつも書けることは、データの形（一覧）による。" },
-        statements := [``Flowtract.verify_covers_read_spec, ``Flowtract.omitted_proposition_rejected, ``Flowtract.type_mismatch_rejected, ``Flowtract.Verify.systemFor_unique, ``Flowtract.Verify.draftSetProblems_nil_iff, ``Flowtract.Verify.established_every_proposition] },
+          technical := "対象の要件体系が選ばれるのは、ちょうど 1 つあるときだけである（systemFor_unique）。成立した検証では、その要件体系のどの命題にも、証明済みと判定された証拠がある（established_every_proposition）。対象を指定しない下書きの検査も、同じ対象の要件体系が 2 つあれば問題として報告する（draftSetProblems_nil_iff）。仕様の命題の文が、別のテーブルについて定義されていれば、検証は成立しない（type_mismatch_rejected）。いくつも書けることは、データの形（一覧）による。証拠の一覧に、ほかの対象の要件体系についての証拠があれば、この検証では使わず、件数だけを述べる（evidenceFor_left_out、evidenceFor_kept）。" },
+        statements := [``Flowtract.verify_covers_read_spec, ``Flowtract.omitted_proposition_rejected, ``Flowtract.type_mismatch_rejected, ``Flowtract.Verify.systemFor_unique, ``Flowtract.Verify.draftSetProblems_nil_iff, ``Flowtract.Verify.established_every_proposition,
+          ``Flowtract.Verify.evidenceFor_left_out, ``Flowtract.Verify.evidenceFor_kept] },
       { title := "検証は、現在入力された仕様だけを使い、変更の案件ごとの要件体系も、以前の版の要件も求めない",
         description := {
           summary := "変更は、既存の要件体系の更新として行う。要件検証の依頼は、仕様を 1 つと実装の版を 1 つだけ持ち、以前の版の要件も、要件の版の登録も入力に持たない。"
@@ -4489,6 +4492,8 @@ def requirements : List Entry := [
     description := {
       summary := "コマンド assess が渡す診断。1 つの対象とその依存閉包、またはプロジェクトの全体について、ノード、依存、使っている機能、妨げ、足りない情報を挙げ、対象ごとに区分を示す。"
       scope := [.list [
+        "詳しい診断（--format json）には、読んだ成果物のファイルの SHA-256 を載せる。2 つの診断が同じ成果物についてのものかを比べられる。集計には載せない。",
+        "集計では、妨げが対象のノード自身にあるか、上流のノードにあるか、両方にあるかを分けて、対象の件数を示す。",
         "Dataform と dbt のコンパイル成果物だけから始める。要件、証明、BigQuery への接続は要らない。外部入力テーブルのスキーマは、Lean の宣言か、テーブルのメタデータのファイルがあれば使う。外部の処理の契約は、Lean の宣言があれば使う。",
         "区分は 5 つで、「範囲内」（変換が渡される）、「追加の定義が必要」（意味を外部契約で与える必要がある関数とモデル、契約と合わない呼び出し）、「未対応の機能」、「成果物の欠陥」（SQL の無いテーブル、宣言に無い依存先、名前の重複、依存の循環など）、「判定できない」（情報が足りないか、解析できない）である。「範囲内」のほかは、同時にいくつも当てはまりうる。"]]
       outOfScope := [.list [

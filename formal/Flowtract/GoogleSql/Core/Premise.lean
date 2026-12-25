@@ -18,6 +18,18 @@ state that is of no use. So Flowtract itself states it, as a premise that is sho
 
 namespace Flowtract.GoogleSql.Core
 
+/-- The kinds that occur in a list, each once, in the order of `SizeKind`.
+
+意味: 並び `l` に現れる種類。どれも 1 回だけ、COUNT、ROW_NUMBER、長さの順に並べる。 -/
+def SizeKind.among (l : List SizeKind) : List SizeKind := [.count, .rowNumber, .length].filter (l.contains ·)
+
+@[simp] theorem SizeKind.mem_among {l : List SizeKind} {k : SizeKind} : k ∈ SizeKind.among l ↔ k ∈ l := by
+  unfold SizeKind.among; cases k <;> simp
+
+theorem SizeKind.among_congr {l m : List SizeKind} (h : ∀ k, k ∈ l ↔ k ∈ m) : SizeKind.among l = SizeKind.among m := by
+  unfold SizeKind.among
+  exact List.filter_congr fun k _ => by rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]; exact h k
+
 mutual
 /-- 意味: 式の中で大きさを測る関数の種類の並び。 -/
 def Expr.sizes : Expr → List SizeKind

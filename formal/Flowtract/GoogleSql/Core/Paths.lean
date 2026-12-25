@@ -599,7 +599,7 @@ def segmentSizes (vs : Views) (s : Segment) : List SizeKind := s.flatMap fun x =
 
 /-- 意味: どれかの場合に測りうる、大きさの種類。実行の前の状態を持つノードが無ければ、ただ 1 つの場合について `Closure.sizes` が挙げるもの。 -/
 def sizes (es : Stages) (target : String) : List SizeKind :=
-  if es.states = [] then Closure.sizes (es.closure fun _ => ⟨true, false⟩) target else (go [] es).eraseDups
+  if es.states = [] then Closure.sizes (es.closure fun _ => ⟨true, false⟩) target else SizeKind.among (go [] es)
 where go : Views → Stages → List SizeKind
   | _, [] => []
   | vs, (n, .view q _) :: rest => go ((n, vs.plan q) :: vs) rest
@@ -618,7 +618,7 @@ theorem closure_const : ∀ {es : Stages}, es.states = [] → ∀ p q : String �
     | update u => exact absurd (mem_states.2 (List.mem_cons_self (a := (n, Stage.update u)) (l := rest))) (by simp [h])
     | _ => rfl
 
-private theorem segment_go (vs : Views) (rest : Closure) : ∀ s : Segment,
+theorem segment_go (vs : Views) (rest : Closure) : ∀ s : Segment,
     Closure.sizes.go vs (s.closure ++ rest) = segmentSizes vs s ++ Closure.sizes.go vs rest
   | [] => rfl
   | x :: s => by
@@ -685,8 +685,8 @@ theorem sizes_all {D : Decls} {es : Stages} (h : WellTyped D es) (t t' : String)
         · rw [hs, ← e, hn] at h3; simp [Segment.ok] at h3
       obtain ⟨y, hy⟩ := List.exists_mem_of_ne_nil _ this
       refine List.all_eq_false.2 ⟨(y.1, y.2.node), List.mem_flatMap.2 ⟨_, hm, List.mem_map.2 ⟨y, hy, rfl⟩⟩, by simp [Made.node, Node.isView]⟩
-    simp only [Closure.sizes, hv, Bool.false_eq_true, ↓reduceIte, List.mem_eraseDups] at hk
-    exact List.mem_eraseDups.2 (sizes_closure es [] k hk)
+    simp only [Closure.sizes, hv, Bool.false_eq_true, ↓reduceIte, SizeKind.mem_among] at hk
+    exact SizeKind.mem_among.2 (sizes_closure es [] k hk)
 
 /-! ## Which node has no type -/
 

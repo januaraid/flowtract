@@ -123,6 +123,9 @@ structure System where
 または `Flowtract.Verify.runRefutes` を述べる定理）の名前を書く。このとき `used`・`witness`・`usedWitness`
 は読まれない（反例は、その命題に明示された前提のすべてを満たす入力でなければならない）。
 
+`target` は、証拠がどの対象の要件体系についてのものか（任意）。1 つの一覧に、対象の違う証拠を並べるときに書く。正常実行の命題はどの
+要件体系にもあるので、その証拠では、書かなければ区別できない（`Flowtract.Verify.evidenceFor`）。
+
 例: 命題 `R-01.positive`、証明 `Shop.Proofs.amountsPositive`、使う前提なし、
 充足可能性の定理 `Shop.Proofs.sat`。 -/
 structure Evidence where
@@ -133,6 +136,7 @@ structure Evidence where
   witness : Lean.Name := .anonymous
   usedWitness : Option Lean.Name := none
   counterexample : Option Lean.Name := none
+  target : Option String := none
   deriving DecidableEq, Repr
 
 /-! ## What the system contains -/

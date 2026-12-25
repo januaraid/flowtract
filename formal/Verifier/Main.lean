@@ -1103,11 +1103,14 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
     let s ← match Verify.systemFor target systems cfg.systems with
       | .ok s => pure s
       | .error e => return unusable p.shape e
-    let evidence ← if p.proofs then
+    let stated ← if p.proofs then
         match Project.readEvidence l.env cfg.evidence.toName with
         | .ok es => pure es
         | .error e => return unusable p.shape e
       else pure []
+    let evidence ← match Verify.evidenceFor s systems stated with
+      | .ok es => pure es
+      | .error e => return unusable p.shape e
     if p.proofs && !ownConstant cfg.evidence.toName then
       return unusable p.shape (notOfThisRun ("the constant " ++ cfg.evidence ++ " of the evidence")) "constantNotOfThisRun"
     if let some c := (Facts.namedConstants s evidence).find? fun c => !ownConstant c then
@@ -1164,7 +1167,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
     -- the certificates of the model term and of the reading, then the facts about the theorems
     let checked ← try
         pure (Except.ok (← Facts.facts l base r.extraction terms (schemasConst, declared) systemsConst systems s
-          (if p.proofs then some (cfg.evidence.toName, evidence) else none)))
+          (if p.proofs then some (cfg.evidence.toName, stated) else none) evidence))
       catch e => pure (Except.error (toString e))
     let (certificates, facts) ← match checked with
       | .ok c => pure c
@@ -1184,7 +1187,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         projectSemantics := r.projectSemantics.getD "unavailable"
         toolSemantics := Digest.toolSemantics
         toolVersions }
-    let i := { i with aids := { goals := ← goalsOnDisk cfg i, states := if p.proofs then Facts.states l evidence else [] } }
+    let i := { i with aids := { goals := ← goalsOnDisk cfg i, states := if p.proofs then Facts.states l evidence else [], elsewhere := stated.length - evidence.length } }
     match mode with
     | .verify =>
       let o := Verify.outcome i

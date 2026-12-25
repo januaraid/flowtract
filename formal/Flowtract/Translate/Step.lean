@@ -595,6 +595,10 @@ def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Convert
     calls := d.calls
     source := d.source }
 
+/-- 意味: 読んだ成果物のファイル。渡したオプション、名前、内容の SHA-256。 -/
+def artifactsOf (r : Adapter.ReadInput) : List (String × String × String) :=
+  r.artifacts.flatMap fun a => a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
+
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
   { framework := i.framework
@@ -607,8 +611,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     ordering := p.done.flatMap fun d => d.raw.ordering.map (⟨d.raw.name, ·⟩)
     bundle := i.bundle
     settings := GoogleSql.Analyzer.settings
-    artifacts := i.read.artifacts.flatMap fun a =>
-      a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
+    artifacts := artifactsOf i.read
     exchanges := p.exchanges
     warnings := (f.static.report.reading.warnings.filter fun w =>
         w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node) ++

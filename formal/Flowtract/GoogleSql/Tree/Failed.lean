@@ -23,7 +23,7 @@ variable {D D0 : Decls} {w : World} {node : String} {T : Tables} {x' : Site → 
 theorem Stmt.fails {G : Core.Reading} {F : String → Row → Prop} (hw : Regular D w) (hG : G.width = D.core.width) (hT : TablesReal D T G) (hR : TablesRun D T)
     (hF : TablesFail D T F) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r)) {ρo : Row} (hr : r.Fails w G F node ρo) :
     ∃ e, Stmt.Ev (meaning D w node) T s (.error e) := by
-  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := Stmt.conv_ok h
   simp only [fun res => Stmt.plain_ev (D := D) (w := w) (node := node) (tables := T) (s := s) (res := res)]
   generalize s.plain D.externs = s at h ⊢
   simp only [Stmt.convPlain, bind_ok] at h

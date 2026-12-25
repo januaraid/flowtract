@@ -687,6 +687,82 @@ theorem stagesConv_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (
     dsimp only
     split <;> · rw [stagesConv_eq uses ys, declared_grow] <;> rfl
 
+/-! #### With the types of the views found once -/
+
+/-- `singleConv`, with the columns `ks` of the views. -/
+def singleBy (C : GoogleSql.Core.Decls) (ks : GoogleSql.Core.ViewCols) (taken : Bool) (n : String) (v : Bool) (names : List String)
+    (found : List (String × SqlType)) (r : Rel) : GoogleSql.Tree.V GoogleSql.Tree.Converted := do
+  if taken then GoogleSql.Tree.bad "pipeline" s!"two tables have the name {n}"
+  let ts := found.map (·.2)
+  if r.type? (C.over ks) [] ≠ some ts then GoogleSql.Tree.bad "pipeline" s!"the types of {n} differ with the views in place"
+  let cols := names.zip ts
+  if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ names then GoogleSql.Tree.bad "pipeline" s!"the columns of {n}"
+  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .table r ts⟩
+
+theorem singleBy_eq {C : GoogleSql.Core.Decls} {vs : Views} {ks : GoogleSql.Core.ViewCols} (h : vs.Typed C ks) (taken : Bool) (n : String) (v : Bool)
+    (names : List String) (found : List (String × SqlType)) (r : Rel) : singleBy C ks taken n v names found r = singleConv C vs taken n v names found r := by
+  unfold singleBy singleConv
+  cases taken with
+  | true => rfl
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
+    rw [← Rel.type_plan h r []]
+    by_cases ht : (vs.plan r).type? C [] = some (found.map (·.2))
+    · rw [ite_eq_right (Decidable.not_not.2 ht), ite_eq_right (Decidable.not_not.2 ht), GoogleSql.Tree.reads_declared ht]; rfl
+    · rw [ite_eq_left ht, ite_eq_left ht]; rfl
+
+/-- `stageConv`, with the columns `ks` of the views. -/
+def stageBy (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCols) (x : String × GoogleSql.Tree.Stage) :
+    GoogleSql.Tree.V GoogleSql.Tree.Converted :=
+  (GoogleSql.Tree.stagesBy D C vs ks [x]) >>= fun
+    | [c] => .ok c
+    | _ => GoogleSql.Tree.bad "pipeline" x.1
+
+/-- `readyConv`, with the columns `ks` of the views. -/
+def readyBy (uses : Callee → Bool) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCols) (y : Ready ds cs) :
+    GoogleSql.Tree.V GoogleSql.Tree.Converted :=
+  match y.once with
+  | some o =>
+    if o.fits visible uses then
+      singleBy C ks (visible y.done.raw.name).isSome y.done.raw.name y.done.source.isView (o.stmt.output.map (·.1)) o.columns o.plan
+    else stageBy (declared cs visible uses) C vs ks (y.done.raw.name, y.done.source)
+  | none => stageBy (declared cs visible uses) C vs ks (y.done.raw.name, y.done.source)
+
+theorem readyBy_eq (uses : Callee → Bool) (visible : String → Option Layout) {C : GoogleSql.Core.Decls} {vs : Views} {ks : GoogleSql.Core.ViewCols}
+    (h : vs.Typed C ks) (y : Ready ds cs) : readyBy uses visible C vs ks y = readyConv uses visible C vs y := by
+  unfold readyBy readyConv stageBy stageConv
+  simp only [singleBy_eq h, GoogleSql.Tree.stagesBy_eq _ h]
+
+/-- 意味: `stagesConv` と同じ変換。`ks` は、ビュー `vs` の列の型。後で作るテーブルが前のものと同じ名前を持つところからは、`stagesConv` で続ける。 -/
+def stagesOnce (uses : Callee → Bool) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCols) :
+    List (Ready ds cs) → GoogleSql.Tree.V (List GoogleSql.Tree.Converted)
+  | [] => .ok []
+  | y :: rest => do
+    let c ← readyBy uses visible C vs ks y
+    let visible' := ((declared cs visible uses).grow c.outs).tables
+    match c.stage with
+    | .view r ts =>
+      if r.type? (C.over ks) [] = some ts then .ok (c :: (← stagesOnce uses visible' C ((c.name, vs.plan r) :: vs) ((c.name, ts) :: ks) rest))
+      else .ok (c :: (← stagesConv uses visible' C ((c.name, vs.plan r) :: vs) rest))
+    | _ =>
+      if GoogleSql.Tree.newTables C c.outs then .ok (c :: (← stagesOnce uses visible' (GoogleSql.Tree.growTables C c.outs) vs ks rest))
+      else .ok (c :: (← stagesConv uses visible' (GoogleSql.Tree.growTables C c.outs) vs rest))
+
+theorem stagesOnce_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (visible : String → Option Layout) {C : GoogleSql.Core.Decls} {vs : Views}
+    {ks : GoogleSql.Core.ViewCols}, vs.Typed C ks → stagesOnce uses visible C vs ks ys = stagesConv uses visible C vs ys
+  | [], _, _, _, _, _ => rfl
+  | y :: ys, visible, C, vs, ks, h => by
+    rw [stagesOnce, stagesConv, readyBy_eq uses visible h]
+    congr 1; funext c
+    dsimp only
+    split
+    · split
+      · rename_i ht; rw [stagesOnce_eq uses ys _ (h.cons ((Rel.type_plan h _ _).trans ht))]
+      · rfl
+    · split
+      · rename_i hn; rw [stagesOnce_eq uses ys _ (h.within (GoogleSql.Tree.newTables_within hn))]
+      · rfl
+
 /-- `Translate.finished`, with the statements that were converted once. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Partial ds cs) : M Translate.Delivered :=
   if !p.needed.isEmpty then Translate.stopNeed i.responses p.needed
@@ -697,7 +773,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
     let es : GoogleSql.Tree.Stages := p.done.map fun y => (y.done.raw.name, y.done.source)
     let conv : GoogleSql.Tree.V (List GoogleSql.Tree.Converted) := do
       GoogleSql.Tree.Stages.fits (declared cs visible uses) es f.static.tr.name
-      stagesConv uses visible (declared cs visible uses).core [] p.done
+      stagesOnce uses visible (declared cs visible uses).core [] [] p.done
     match conv with
     | .error r => Translate.stopReasons f.static.tr.name r
     | .ok cl =>
@@ -720,7 +796,7 @@ theorem finished_eq (sha : ByteArray → String) (i : StepInput) (f : Fixed) (hf
   have hl : p.plain.done.length = p.done.length := by simp [Partial.plain]
   rw [hd, hn, hl]
   dsimp only
-  simp only [stagesConv_eq]
+  simp only [stagesOnce_eq _ _ _ .nil, stagesConv_eq]
   rfl
 
 theorem declared_all (tables : List Schema.Table) (cs : List ContractDecl) :
