@@ -22,16 +22,6 @@ open Core (Value Err Each)
 section Lists
 variable {α β γ : Type}
 
-theorem mapV_to {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ a ∈ l, ∃ b ∈ m, f a = .ok b
-  | [], _, _, _, ha => by cases ha
-  | x :: xs, m, h, a, ha => by
-    obtain ⟨p, h1, rfl⟩ := map_ok.1 h
-    obtain ⟨h2, h3⟩ := both_ok.1 h1
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact ⟨p.1, by simp, h2⟩
-    · obtain ⟨b, hb, h4⟩ := mapV_to h3 a ha
-      exact ⟨b, by simp [hb], h4⟩
-
 theorem mapV_back {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ b ∈ m, ∃ a ∈ l, f a = .ok b
   | [], m, h, b, hb => by cases h; cases hb
   | x :: xs, m, h, b, hb => by
@@ -41,14 +31,6 @@ theorem mapV_back {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l 
     · exact ⟨x, by simp, h2⟩
     · obtain ⟨a, ha, h4⟩ := mapV_back h3 b hb
       exact ⟨a, by simp [ha], h4⟩
-
-theorem mapV_same {f : α → V β} {g : β → γ} {k : α → γ} (hf : ∀ a b, f a = .ok b → g b = k a) :
-    ∀ {l : List α} {m : List β}, mapV f l = .ok m → m.map g = l.map k
-  | [], _, h => by cases h; rfl
-  | x :: xs, _, h => by
-    obtain ⟨p, h1, rfl⟩ := map_ok.1 h
-    obtain ⟨h2, h3⟩ := both_ok.1 h1
-    simp only [List.map_cons, hf _ _ h2, mapV_same hf h3]
 
 theorem mem_zip_map (f : α → β) : ∀ {l : List α} {a : α}, a ∈ l → (a, f a) ∈ l.zip (l.map f)
   | x :: xs, a, h => by
