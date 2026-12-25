@@ -112,7 +112,7 @@ theorem got_all {ρ : Row} {r : Asn} : ∀ {es : List Core.Expr} {rs : List Res}
 /-- Where the expression meets no error, what the function permits beside its value is this value. -/
 theorem Op.early_fine {t : Core.SqlType} {ρ : Row} {op : Op} {es : List Core.Expr} {e : Core.Expr} {res : Res} (he : op.expr t es = some e)
     (hf : Fine w.env ρo ρ e) (h : op.Early w.env (es.map fun e => .ok (valOf w.env ρo ρ e)) res) : res = .ok (valOf w.env ρo ρ e) := by
-  have two : ∀ {g : Core.Fn} {f a b c}, g.app w.env = Core.cmp f → Fine w.env ρo ρ (.call g [a, b]) →
+  have two : ∀ {g : Core.Fn} {f a b c}, g.app w.env = f → Fine w.env ρo ρ (.call g [a, b]) →
       Compared f (.ok (valOf w.env ρo ρ a)) (.ok (valOf w.env ρo ρ b)) c → c = .ok (valOf w.env ρo ρ (.call g [a, b])) := by
     rintro g f a b c hg hf (⟨_, h, _⟩ | ⟨_, h, _⟩ | ⟨_, _, h1, h2, rfl⟩)
     · cases h
@@ -302,7 +302,7 @@ theorem fine_boolish {ρ : Row} {c a b : Core.Expr} (h : Fine w.env ρo ρ (.ite
 /-- The condition of a WHEN: true where the tree sees a match. -/
 def Tests (w : World) (ρo ρ : Row) (v : Value) (test : Core.Expr → Core.Expr) : Prop :=
   ∀ e, Fine w.env ρo ρ (test e) → (valOf w.env ρo ρ (test e)).isBoolish = true → Fine w.env ρo ρ e ∧ (valOf w.env ρo ρ (test e)).isTrue = sameValue v (valOf w.env ρo ρ e) ∧
-    ∃ z, Core.cmp Core.eqD [v, valOf w.env ρo ρ e] = .ok z
+    ∃ z, Core.equal [v, valOf w.env ρo ρ e] = .ok z
 
 theorem case_sim {r : Asn} {v : Value} : ∀ {as : List Expr} {res : Res}, Case.Ev M x o r v as res → ∀ ρ, Reads cur r ρ →
     ∃ ps, Each (Picked M x o cur ρ) as ps ∧ ∀ {w : World} {ρo ρ' : Row} {test : Core.Expr → Core.Expr} {es e}, Tests w ρo ρ' v test →
@@ -355,24 +355,16 @@ theorem case_sim {r : Asn} {v : Value} : ∀ {as : List Expr} {res : Res}, Case.
         obtain ⟨h1, -, z, h2⟩ := ht e1 (fine_ite hf).1 (fine_boolish hf)
         rw [← Except.ok.inj (hg.1 _ _ rfl h1), hb] at h2; cases h2⟩
 
+theorem equal_same {v u z : Value} (h : Core.equal [v, u] = .ok z) : z.isTrue = sameValue v u := by
+  unfold sameValue Core.equal?
+  rcases Core.equal_bool h with rfl | ⟨c, rfl⟩ <;> rw [h] <;> first | rfl | (cases c <;> rfl)
+
 theorem tests_eq {ρ : Row} {e : Core.Expr} : Tests w ρo ρ (valOf w.env ρo ρ e) fun a => .call .eq [e, a] := by
   intro a hf _
   obtain ⟨h1, h2⟩ := fine_call hf
   refine ⟨h1 a (by simp), ?_, _, h2⟩
-  simp only [List.map_cons, List.map_nil, Core.Fn.app, Core.cmp] at h2
-  unfold sameValue
-  generalize valOf w.env ρo ρ e = v at *
-  generalize valOf w.env ρo ρ a = u at *
-  generalize valOf w.env ρo ρ _ = z at *
-  cases v <;> cases u <;> simp only [Core.strict2, Except.ok.injEq] at h2
-  · subst h2; rfl
-  · subst h2; rfl
-  · subst h2; rfl
-  · rename_i a b
-    simp only [Option.bind_eq_bind, Option.bind_some]
-    split at h2
-    · rename_i c hc; cases h2; rw [hc]; cases c <;> rfl
-    · cases h2
+  rw [Core.Fn.eq_app] at h2
+  exact equal_same h2
 
 theorem lazy_parts {as : List Expr} (h : ¬ as.any (fun a => (partOf a).isSome) = true) : valueArgs as = as := by
   unfold valueArgs

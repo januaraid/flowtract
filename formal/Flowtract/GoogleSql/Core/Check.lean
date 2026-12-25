@@ -447,7 +447,7 @@ def Rel.type? (D : Decls) (os : List SqlType) : Rel → Option (List SqlType)
     | _, _ => none
   | .agg keys aggs q => match q.type? D os with
     | some ts => match Expr.types? os ts keys, aggTypes? D os ts aggs with
-      | some ks, some us => if ks.all SqlType.groupable then some (ks ++ us) else none
+      | some ks, some us => if ks.all SqlType.keyed then some (ks ++ us) else none
       | _, _ => none
     | none => none
   | .window part order f args q => match q.type? D os with
@@ -465,7 +465,7 @@ def Rel.type? (D : Decls) (os : List SqlType) : Rel → Option (List SqlType)
     | some ts, some us => if ts = us then some ts else none
     | _, _ => none
   | .distinct q => match q.type? D os with
-    | some ts => if ts.all SqlType.groupable then some ts else none
+    | some ts => if ts.all SqlType.keyed then some ts else none
     | none => none
   | .limit order _ q => match q.type? D os with
     | some ts => match Expr.types? os ts (order.map (·.1)) with

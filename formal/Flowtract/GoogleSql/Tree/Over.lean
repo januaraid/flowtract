@@ -60,23 +60,22 @@ theorem max_bools {vs : List Value} (h : ∀ v ∈ vs, v.isBoolish = true) :
 /-! ## `x IN (SELECT …)` -/
 
 /-- The value of a comparison that meets no error. -/
-def eqV (v u : Value) : Value := (do Core.eqD (← v) (← u) : Option Bool).map .bool
+def eqV (v u : Value) : Value := (Core.equal? v u).map .bool
 
 theorem eqV_boolish (v u : Value) : (eqV v u).isBoolish = true := by
-  unfold eqV; cases (do Core.eqD (← v) (← u) : Option Bool) <;> rfl
+  unfold eqV; cases (Core.equal? v u) <;> rfl
 
 theorem inEq_val {n : Nat} {v x : Value} (hn : o[n]? = some v) (h : ((inEq n).eval w.env o.full (Row.full [x])).ok = true) :
     valOf w.env o [x] (inEq n) = eqV v x := by
-  have h1 : (inEq n).eval w.env o.full (Row.full [x]) = Core.EDen.call (Core.cmp Core.eqD) [.pure v, .pure x] := by
+  have h1 : (inEq n).eval w.env o.full (Row.full [x]) = Core.EDen.call Core.equal [.pure v, .pure x] := by
     have h1 : Core.cellAt (Core.Row.full [x]) 0 = .pure x := Core.cellAt_full rfl
-    simp only [inEq, Core.Expr.eval, Core.Expr.evalList, Core.cellAt_full hn, h1]; rfl
+    simp only [inEq, Core.Expr.eval, Core.Expr.evalList, Core.cellAt_full hn, h1, Core.Fn.eq_app]
   unfold valOf
   rw [h1] at h ⊢
-  match v, x with
-  | none, none | none, some _ | some _, none => rfl
-  | some a, some b =>
-    simp only [eqV, Option.bind_eq_bind, Option.bind_some]
-    cases e : Core.eqD a b <;> simp [Core.EDen.call, Core.EDen.ofRes, Core.EDen.pure, Core.cmp, Core.strict2, e] at h ⊢
+  simp only [eqV, Core.equal?]
+  cases e : Core.equal [v, x] with
+  | error e' => simp [Core.EDen.call, Core.EDen.ofRes, Core.EDen.pure, e] at h
+  | ok z => rcases Core.equal_bool e with rfl | ⟨c, rfl⟩ <;> simp [Core.EDen.call, Core.EDen.ofRes, Core.EDen.pure, e]
 
 theorem isNull_val {env : Core.Env} {d : Core.EDen} (h : d.ok = true) :
     (Core.EDen.call (Core.Fn.isNull.app env) [d]).val = some (.bool d.val.isNone) := by
@@ -118,12 +117,12 @@ theorem inSub_val {n : Nat} {v m1 m2 : Value} {us : List Value} (hn : o[n]? = so
     have h4 := inEq_val hn h3
     unfold valOf at h4 ⊢
     rw [Core.Expr.eval, Core.Expr.evalList_eq, ← h4]; exact isNull_val h3) (fun _ => rfl) h2
-  have hv : ∀ x, (eqV v x = some (.bool true) ↔ (do Core.eqD (← v) (← x) : Option Bool) = some true) ∧
-      ((eqV v x).isNone = true ↔ (do Core.eqD (← v) (← x) : Option Bool) = none) := fun x => by
-    unfold eqV; cases (do Core.eqD (← v) (← x) : Option Bool) <;> simp
-  have h5 : m1.isTrue = us.any fun x => (do Core.eqD (← v) (← x) : Option Bool) == some true := by
+  have hv : ∀ x, (eqV v x = some (.bool true) ↔ (Core.equal? v x) = some true) ∧
+      ((eqV v x).isNone = true ↔ (Core.equal? v x) = none) := fun x => by
+    unfold eqV; cases (Core.equal? v x) <;> simp
+  have h5 : m1.isTrue = us.any fun x => (Core.equal? v x) == some true := by
     rw [Bool.eq_iff_iff, a2, List.any_eq_true]; simp only [(hv _).1, beq_iff_eq]
-  have h6 : m2.isTrue = us.any fun x => (do Core.eqD (← v) (← x) : Option Bool) == none := by
+  have h6 : m2.isTrue = us.any fun x => (Core.equal? v x) == none := by
     rw [Bool.eq_iff_iff, b2, List.any_eq_true]; simp only [Option.some.injEq, Core.Datum.bool.injEq, (hv _).2, beq_iff_eq]
   obtain ⟨c1, c2⟩ := inPick_val (w := w) (o := o) a1 b1
   refine ⟨c1, c2.trans ?_⟩

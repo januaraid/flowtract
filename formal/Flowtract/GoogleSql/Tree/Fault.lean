@@ -79,7 +79,7 @@ def relFault (D : Core.Decls) (os : List SqlType) : Rel → Option String
     | some ts, some us => exprFault os (ts ++ us) on
     | _, _ => none
   | .agg keys aggs q => (relFault D os q).or <| (q.type? D os).bind fun ts => (exprsFault os ts keys).or <|
-    (keyFault "GROUP BY" SqlType.groupable (Core.Expr.types? os ts keys)).or <| aggs.findSome? fun a => (exprsFault os ts a.args).or <|
+    (keyFault "GROUP BY" SqlType.keyed (Core.Expr.types? os ts keys)).or <| aggs.findSome? fun a => (exprsFault os ts a.args).or <|
       match Core.Expr.types? os ts a.args with
       | some us => if (a.fn.type? D us).isNone then some (aggText a.fn ++ " on " ++ typeList us) else none
       | none => none
@@ -92,7 +92,7 @@ def relFault (D : Core.Decls) (os : List SqlType) : Rel → Option String
   | .union l r => (relFault D os l).or <| (relFault D os r).or <| match l.type? D os, r.type? D os with
     | some ts, some us => if ts = us then none else some ("a union of the columns " ++ typeList ts ++ " and " ++ typeList us)
     | _, _ => none
-  | .distinct q => (relFault D os q).or (keyFault "DISTINCT over" SqlType.groupable (q.type? D os))
+  | .distinct q => (relFault D os q).or (keyFault "DISTINCT over" SqlType.keyed (q.type? D os))
   | .limit order _ q => (relFault D os q).or <| (q.type? D os).bind fun ts => (exprsFault os ts (order.map (·.1))).or
     (keyFault "ORDER BY" SqlType.comparable (Core.Expr.types? os ts (order.map (·.1))))
   | .apply _ _ s q => (relFault D os q).or <| (q.type? D os).bind fun ts => relFault D ts s

@@ -99,7 +99,9 @@ def Fn.app (env : Env) : Fn → List Value → Except Err Value
     | .int a => int64? a.natAbs
     | .float a => .ok (some (.float a.abs))
     | _ => .error .typeMismatch
-  | .eq => cmp eqD
+  | .eq => fun
+    | [some (.struct xs), some (.struct ys)] => eqFields xs ys
+    | vs => cmp eqD vs
   | .lt => cmp ltD
   | .le => cmp leD
   | .not => strict1 fun
@@ -160,6 +162,11 @@ def Fn.app (env : Env) : Fn → List Value → Except Err Value
       else .error .outOfRange
     | _, _ => .error .typeMismatch
 
+theorem Fn.eq_app (env : Env) : Fn.eq.app env = equal := by
+  funext vs
+  unfold Fn.app equal
+  rfl
+
 /-! ## Types -/
 
 /-- 意味: 引数の型の並びに対する、関数の結果の型。定めていない組には無い。 -/
@@ -170,7 +177,8 @@ def Fn.sig : Fn → List SqlType → Option SqlType
   | .fdiv, [.float64, .float64] => some .float64
   | .neg, [.int64] | .abs, [.int64] => some .int64
   | .neg, [.float64] | .abs, [.float64] => some .float64
-  | .eq, [a, b] | .lt, [a, b] | .le, [a, b] => if a = b ∧ a.comparable = true then some .bool else none
+  | .eq, [a, b] => if a = b ∧ a.equatable = true then some .bool else none
+  | .lt, [a, b] | .le, [a, b] => if a = b ∧ a.comparable = true then some .bool else none
   | .not, [.bool] => some .bool
   | .isNull, [_] => some .bool
   | .is _, [.bool] => some .bool
@@ -218,7 +226,11 @@ theorem Fn.app_typed (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
   unfold Fn.sig at hs
   split at hs
   -- comparisons
-  case h_14 | h_15 | h_16 =>
+  case h_14 =>
+    split at hs <;> cases hs
+    obtain ⟨a, b, rfl, -, -⟩ := typed_two ht
+    exact equal_typed (Fn.eq_app env ▸ h)
+  case h_15 | h_16 =>
     split at hs <;> cases hs
     obtain ⟨a, b, rfl, -, -⟩ := typed_two ht
     exact cmp_typed h
@@ -278,7 +290,14 @@ theorem Fn.app_total (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
     (hs : f.sig ts = some u) (ht : Row.Typed vs ts) (hf : f.total = true) : ∃ v, f.app env vs = .ok v := by
   unfold Fn.sig at hs
   split at hs
-  case h_14 | h_15 | h_16 =>
+  case h_14 =>
+    split at hs <;> cases hs
+    rename_i hc
+    obtain ⟨rfl, hc⟩ := hc
+    obtain ⟨a, b, rfl, ha, hb⟩ := typed_two ht
+    rw [Fn.eq_app]
+    exact equal_total hc ha hb
+  case h_15 | h_16 =>
     split at hs <;> cases hs
     rename_i hc
     obtain ⟨rfl, hc⟩ := hc
@@ -349,6 +368,11 @@ theorem Fn.app_size {env : Env} {f : Fn} {vs : List Value} {k : SizeKind} (h : f
   cases f with
   | lib f => exact Family.size h
   | builtin f => cases env.fns.value_error h
+  | eq =>
+    simp only [Fn.app] at h
+    split at h
+    · exact absurd h (eqFields_size _ _ _)
+    · exact absurd h (cmp_size _)
   | _ =>
     simp only [Fn.app, arith, cmp, intOp, strict1, strict2, int64?, date?, float?, size?] at h
     (repeat' split at h) <;> simp_all [Fn.measures]
