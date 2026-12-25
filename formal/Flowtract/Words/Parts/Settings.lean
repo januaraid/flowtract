@@ -32,7 +32,7 @@ reading_noun fieldClassWord : "キーの扱い方"
   note "読み取る、影響しない、外で確認する事実を伴う、意味を定めていない機能を宣言する、の 4 つ。" := Adapter.FieldClass
 reading_phrase fieldPremise (defaults : List Adapter.Json) (confirm : String) :
     "外で確認する事実を伴うキー（何も宣言しない値は{defaults}、確認する事実は{confirm}）"
-  note "成功した実行の結果は変えないが、実行の成否などが成果物の外の事実に依る。" := Adapter.FieldClass.premise defaults confirm
+  note "成功した実行の結果は変えないか、変えることを形式モデルが許している。そのほかに、成果物の外の事実に依ることがある。" := Adapter.FieldClass.premise defaults confirm
 reading_phrase fieldRead : "読み取るキー" := Adapter.FieldClass.read
 reading_phrase fieldNoEffect : "計算の内容にも更新のしかたにも影響しないキー" := Adapter.FieldClass.noEffect
 reading_phrase fieldShapeOf (f : Adapter.Field) : "{f}の値の型の検査" := f.shape
@@ -341,6 +341,6 @@ reading_phrase asProgressNeed {α : Type} (requests : List Translate.Request) : 
 reading_phrase asProgressDone {α : Type} (a : α) : "要求が残らず、{a}を得たこと" := Assess.Progress.done a
 reading_phrase asDiagnoseStatements (p : Assess.Project) (pool : Assess.Pool) (done : Std.HashMap String Assess.NodeReport) (n : Adapter.RawNode) (parts : List Assess.PartReport) :
     "{n}が送る文の全体を調べた、クエリの診断と妨げ（プロジェクトは{p}、解析器の答えは{pool}、済んだ診断は{done}、クエリだけを調べた診断は{parts}）"
-  note "文の並びを読めれば、クエリだけを切り出したときの妨げは挙げない。依存先の列が分からないあいだは調べず、調べていないことを妨げとして挙げる。" := Assess.diagnoseStatements p pool done n parts
+  note "文の並びを読めれば、クエリだけを切り出したときの妨げは挙げない。依存先の列が分からないか、クエリの SQL が分からなければ調べず、調べていないことを、その理由とともに妨げとして挙げる。" := Assess.diagnoseStatements p pool done n parts
 
 end Flowtract.Words

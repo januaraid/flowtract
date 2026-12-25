@@ -40,7 +40,8 @@ def timeOps : List ((String × List Int) × Op) :=
   perPart ["time_diff"] (·.isTime) (fun p => lib (.timeDiff p)) ++
   perPart ["time_trunc"] (·.isTime) (fun p => lib (.timeTrunc p)) ++
   perPart ["$interval"] (·.makesInterval) (fun p => ofInterval (.ofPart p)) ++
-  perPart ["generate_date_array"] (fun p => p = .day || p = .week .sunday || p.months?.isSome) (fun p => lib (.dates p)) ++
+  perPart ["generate_date_array"] (fun p => p = .day || p = .week .sunday) (fun p => lib (.dates p)) ++
+  perPart ["generate_date_array"] (·.months?.isSome) (fun p => .fn (.builtin (.twofold (.dates p)))) ++
   perPart ["generate_timestamp_array"] (fun p => p.isTime || p = .day) (fun p => lib (.timestamps p)) ++
   plain [
     ("current_timestamp", .fn .now),
@@ -52,9 +53,9 @@ def timeOps : List ((String × List Int) × Op) :=
     ("timestamp_seconds", lib .ofSeconds), ("date_from_unix_date", lib .ofDays), ("last_day", lib (.lastDay .month)),
     ("$extract_date", .byForm false (orAt .dateOf .dateAt)), ("$extract_time", .byForm false (orAt .timeOf .timeAt)),
     ("$extract_datetime", .byForm false (orAt .datetimeOf .datetimeAt)),
-    ("date", .byForm false (orAt .dateOf .dateAt ++ [⟨none, 3, false, .lib (.time .dateOfParts)⟩])),
-    ("datetime", .byForm false (orAt .datetimeOf .datetimeAt ++ [⟨none, 6, false, .lib (.time .datetimeOfParts)⟩])),
-    ("time", .byForm false (orAt .timeOf .timeAt ++ [⟨none, 3, false, .lib (.time .timeOfParts)⟩])),
+    ("date", .byForm false (orAt .dateOf .dateAt ++ [⟨none, 3, false, .builtin (.twofold .dateOfParts)⟩])),
+    ("datetime", .byForm false (orAt .datetimeOf .datetimeAt ++ [⟨none, 6, false, .builtin (.twofold .datetimeOfParts)⟩])),
+    ("time", .byForm false (orAt .timeOf .timeAt ++ [⟨none, 3, false, .builtin (.twofold .timeOfParts)⟩])),
     ("timestamp", .byForm false [⟨none, 1, false, .builtin (.time .toTimestamp)⟩, ⟨none, 2, false, .builtin (.time .timestampAt)⟩]),
     ("$timestamp_in", fact .timestampIn), ("$zone_name", fact .zoneName),
     ("string", .byForm false [⟨none, 1, false, .builtin (.json .toText)⟩, ⟨none, 2, false, .builtin (.time .textAt)⟩]),

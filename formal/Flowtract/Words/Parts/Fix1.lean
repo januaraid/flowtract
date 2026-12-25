@@ -11,6 +11,11 @@ reading_phrase fxOwnAt (w : RunWorld) (n : String) : "{w}での、値を定め�
 reading_phrase fxOwn (w : RunWorld) : "{w}での、値を定めきっていない組み込み関数のうち、結果が引数だけで決まらないものの、ノードごとの値" := w.own
 reading_phrase fxLasting (f : BuiltinFn) (vs : List Value) : "引数{vs}に対する{f}の結果は、引数だけで決まる"
   note "同じ引数なら、誰がいつ実行しても同じ結果になること。SESSION_USER や、名前で指定したタイムゾーンを使う変換では、そうではない。" := f.lasting vs
+reading_noun fxRest : "関数の結果が、引数のほかに依るもの"
+  note "実行の時点、既定のタイムゾーン、名前で指定したタイムゾーンの規則、実行する人、Cloud KMS の鍵、BigQuery の版、文書が定めていないこと、のどれか。" := Rest
+reading_phrase fxRestZone : "既定のタイムゾーン" := Rest.defaultZone
+reading_phrase fxRests (f : BuiltinFn) (vs : List Value) : "引数{vs}に対する{f}の結果が、引数のほかに依るものの一覧" := f.rests vs
+reading_phrase fxVaries (f : BuiltinFn) : "{f}の結果が引数のほかに依りうるもののうち、ノードごとに違いうるものの一覧" := f.varies
 reading_phrase fxFnsValue (g : Fns) (f : BuiltinFn) (vs : List Value) : "{g}での、引数{vs}に対する{f}の結果" := g.value f vs
 reading_phrase fxMix (a b : Fns) : "結果が引数だけで決まる関数では{a}、そうでない関数では{b}に従う、組み込み関数の値" := a.mix b
 reading_phrase fxWithOwn (w : RunWorld) (n : String) (g : Fns) : "ノード{n}で、結果が引数だけで決まらない関数の値を{g}に替えた{w}" := w.withOwn n g
@@ -30,7 +35,9 @@ reading_noun fxTypedAll : "引数の型から意味を定める関数の名前�
 reading_names Flowtract.GoogleSql.Core.RunWorld.own_free : "cs" => "契約の一覧", "n" => "対象ノード", "F" => "置換後の関数の値", "m" => "ほかのノード", "f" => "関数", "vs" => "引数"
 reading_names Flowtract.GoogleSql.Core.RunWorld.reading_free : "R" => "読む時点の世界", "cs" => "契約の一覧", "n" => "実行後のノード", "s" => "呼び出しの場所"
 reading_names Flowtract.Translate.Delivered.reader_contracts : "all" => "契約の定数", "n" => "対象のビュー", "c" => "証明目標の契約", "x" => "プロジェクトの契約"
+reading_names Flowtract.Verify.Counterexample.world_conforms_of_base : "cs" => "契約の一覧", "x" => "仮定した答え"
 reading_names Flowtract.GoogleSql.Core.RunWorld.shared : "n" => "一つ目のノード", "m" => "二つ目のノード", "f" => "関数", "vs" => "引数"
+reading_names Flowtract.GoogleSql.Core.BuiltinFn.lasting_iff : "f" => "関数", "vs" => "引数", "r" => "依るもの"
 reading_names Flowtract.Translate.meant_no_contract : "tables" => "宣言されたテーブル", "cs" => "契約の一覧", "f" => "呼び出された関数"
 reading_names Flowtract.GoogleSql.Tree.Fn.Meant.known : "f" => "呼び出された関数"
 

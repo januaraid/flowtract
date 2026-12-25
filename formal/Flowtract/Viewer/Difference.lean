@@ -399,11 +399,12 @@ def schemaDiff : H :=
         let cs := J.l t "columns"
         el .li ([markSpan (J.s t "change"), " ", code (J.s t "table")]
           ++ when (!ps.isEmpty) [el .div (tn "このテーブルについての前提: " :: commas (ps.map (premiseOr c))) "meta"]
+          ++ when (J.s t "expires" != "") [el .span [tn ("　" ++ J.s t "expires")] "meta"]
           ++ if !cs.isEmpty then [el .ul (cs.map fun x =>
               let a := "、".intercalate ((J.l x "old").map col)
               let b := "、".intercalate ((J.l x "new").map col)
               el .li [markSpan (J.s x "change"), " 列 ", code (J.s x "name"), "　", if a != "" && b != "" then a ++ " → " ++ b else a ++ b]) "plain"]
-            else when (J.s t "change" == "changed") [el .span ["　列の並び順が違う"] "meta"])) "plain"]
+            else when (J.s t "change" == "changed" && J.s t "expires" == "") [el .span ["　列の並び順が違う"] "meta"])) "plain"]
     ++ when (!(J.l s "undetermined").isEmpty) [meta' ["対象のテーブルを読み取れなかった前提: ", code ("、".intercalate (J.strs (J.get s "undetermined")))]]
 
 /-- One declared contract that differs: the processing, the constant that states it, and the way to its difference. -/

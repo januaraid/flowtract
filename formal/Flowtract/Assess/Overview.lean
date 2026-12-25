@@ -216,8 +216,10 @@ theorem mem_withinUnderContract (ts : List TargetReport) (t : TargetReport) :
 def plainName (s : String) : Bool :=
   !s.isEmpty && s.toList.all fun c => c.isAlphanum || c == '_' || c == '-'
 
-/-- 意味: テーブルの完全な名前を、データセットとテーブルの名前に分ける。使ってよい文字だけの 3 つの部分でなければ「なし」。 -/
+/-- 意味: テーブルの完全な名前を、データセットとテーブルの名前に分ける。使ってよい文字だけの 3 つの部分でなければ「なし」。
+`INFORMATION_SCHEMA.COLUMNS` は、BigQuery の情報のビュー自身の列を答えないので、その名前（`Schema.metadataName`）も「なし」。 -/
 def datasetOf (table : String) : Option (String × String) :=
+  if Schema.metadataName table then none else
   match table.splitOn "." with
   | [p, d, t] => if plainName p && plainName d && plainName t then some (p ++ "." ++ d, t) else none
   | _ => none
@@ -281,6 +283,14 @@ def NextStep.text : NextStep → String
 def nodesWhere (r : Result) (p : Obstacle → Bool) : List String :=
   ((r.nodes.filter fun n => n.counted.any p).map (·.name) ++ (r.targets.filter fun t => t.own.any p).map (·.name)).eraseDups
 
+/-- 意味: 妨げが、ノードを止めてある設定（Dataform の `disabled`、dbt の `enabled`）についてのものか。利用者が選んだことであり、足りない機能ではない。 -/
+def Feature.switchedOff : Feature → Bool
+  | .setting w => w.text == "disabled" || w.text == "enabled"
+  | _ => false
+
+/-- 意味: 未対応の機能として報告するとよい妨げか。止めてあることは、区分は「対応していない機能」のままだが、報告するものには数えない。 -/
+def Obstacle.reportable (o : Obstacle) : Bool := o.cls == .unsupported && !o.feature.switchedOff
+
 /-- 意味: 次にできることの一覧。当てはまるものだけを挙げる。未対応の機能も使うノードには、契約を求めない。契約だけでは範囲に入らないからである。 -/
 def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List NextStep :=
   let matter (ms : List Matter) (o : Obstacle) : Bool := ms.any fun m => o.feature == .matter m
@@ -290,7 +300,7 @@ def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List Ne
     .metadata (withoutSchema b r),
     .declareSource (nodesWhere r (matter [.unknownTable])),
     .contract ((nodesWhere r (·.cls == .additionalDefinition)).filter fun n => !unsupported.contains n),
-    .unsupported unsupported,
+    .unsupported (nodesWhere r (·.reportable)),
     .formalize (((summarised b r).filter (·.classes.contains .inRange)).map (·.name))].filter (!·.names.isEmpty)
 
 /-- 題名: クエリが読むか依存先に宣言されているのに、スキーマの分からない外部の入力テーブルがあれば、そのすべての名前を挙げて、メタデータを求める手順が示される
@@ -311,6 +321,23 @@ theorem missing_schema_asked {sha : ByteArray → String} (b : Base sha) (r : Re
     have := (List.mem_filter.1 hx).1
     simp only [List.mem_cons, reduceCtorEq, NextStep.metadata.injEq, false_or, List.not_mem_nil, or_false] at this
     exact this ▸ hs
+
+/-- 題名: 止めてあること以外に未対応の機能が 1 つでもあるノードは、報告できるノードとして挙がる
+
+**Only a node that is merely switched off is left out** of the nodes whose feature is worth reporting.
+
+変数:
+* `n` — ノードの診断
+* `o` — その妨げ。例: 種別が materialized view であること -/
+theorem unsupported_reported {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) (hn : n ∈ r.nodes)
+    (o : Obstacle) (ho : o ∈ n.counted) (hc : o.cls = .unsupported) (hs : o.feature.switchedOff = false) :
+    ∃ x ∈ nextSteps b r, ∃ ns, x = .unsupported ns ∧ n.name ∈ ns := by
+  have h : n.name ∈ nodesWhere r (·.reportable) := by
+    refine List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hn, ?_⟩)))
+    exact List.any_eq_true.2 ⟨o, ho, by simp [Obstacle.reportable, hc, hs]⟩
+  refine ⟨.unsupported (nodesWhere r (·.reportable)), List.mem_filter.2 ⟨by simp, ?_⟩, _, rfl, h⟩
+  have : nodesWhere r (·.reportable) ≠ [] := List.ne_nil_of_mem h
+  simpa [NextStep.names] using this
 
 /-! ## Contracts that could be declared -/
 

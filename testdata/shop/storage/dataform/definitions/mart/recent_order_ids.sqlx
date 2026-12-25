@@ -1,0 +1,4 @@
+config { type: "table", schema: "mart", description: "The numbers of the orders that are still kept." }
+
+SELECT order_id
+FROM ${ref("mart", "orders_30d")}

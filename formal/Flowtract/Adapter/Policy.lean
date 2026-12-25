@@ -32,7 +32,9 @@ The classes:
 * **premise** — the key does not change the result of a run that succeeds, but whether it
   succeeds, or what holds of the table, rests on a fact outside the artifact (the existing table
   has the declared partitioning, the readers may see the column); the node is read, and the fact
-  is reported as a warning of that node (`settingWarnings`);
+  is reported as a warning of that node (`settingWarnings`). A partition expiration is in this class too: it does change
+  the table, the node carries it (`RawNode.expires`) and the model allows the loss of the rows it can concern, and what is left to
+  confirm is that BigQuery accepts the value;
 * **feature** — the key declares something that has no formal meaning, or whose effect cannot be
   determined from the artifacts. With one of the
   listed default values (the values the tool writes when the feature is not used) nothing
@@ -65,7 +67,7 @@ namespace Flowtract.Adapter
 /-- 意味: 成果物のオブジェクトのキーの扱い。読み取る、効果が無い、意味を定めていない機能
 （既定値の一覧つき）、外で確認する事実を伴うもの、のいずれか。 -/
 inductive FieldClass where
-  /-- 意味: 成功した実行の結果は変えないが、実行の成否などが成果物の外の事実に依るキー。値が `defaults` の
+  /-- 意味: 成功した実行の結果は変えないか、変えることを形式モデルが許していて、そのほかに、成果物の外の事実に依ることがあるキー。値が `defaults` の
   どれかなら何も宣言されていない。それ以外の値なら受け入れて、確認すべき事実 `confirm` を挙げる。 -/
   | premise (defaults : List Json) (confirm : String)
   /-- 意味: 読み取って、読み取り結果に入れるキー。 -/
@@ -75,6 +77,14 @@ inductive FieldClass where
   /-- 意味: 形式的な意味を定めていない機能を宣言するキー。値が `defaults` のどれかなら、その機能は
   使われていない。それ以外の値なら、対応範囲の外。 -/
   | feature (defaults : List Json)
+
+/-- 意味: テーブルの期限が伴う、外で確認する事実。 -/
+def tableExpiryPremise : String :=
+  "Every query of the pipeline and every reader of the results reads the table or view before its expiration; at that time BigQuery deletes it as a whole. The time therefore lies after the end of the run that writes the table. An incremental run does not extend it."
+
+/-- 意味: 分割（パーティション）の期限が伴う、外で確認する事実と、形式モデルがその期限をどう扱うか。 -/
+def partitionExpiryPremise : String :=
+  "BigQuery accepts the partition expiration written here for this table; otherwise every creation of the table fails. The loss of rows itself is part of the formal model: rows can be gone after any statement, for each reader different ones. If the partitioning by a date or time column and the number of days are understood, these are the rows whose partition can have reached that age, the rows without a value in that column, and those outside the years 1960 to 2159; otherwise any rows."
 
 /-- The classes of a setting.
 

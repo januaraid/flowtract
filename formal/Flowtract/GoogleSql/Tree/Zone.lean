@@ -154,27 +154,11 @@ def literalDepends (sql : String) (l : Msg) : Bool :=
   | some t => textDepends stamped t
   | none => stamped
 
-/-- A constant format with four digits for the year and with a month leaves nothing to the current date.
+/-- `CAST(text AS DATE FORMAT 'DD')` takes the year and the month from the moment of the query. No zone is counted for it: the model gives such a
+cast any value its facts permit, in every statement anew (`Core.CastFormat.rests`), so nothing that is proved uses the default.
 
-意味: 書式が、年を 4 桁で書き、月も書く定数であること。 -/
-def datedFormat (f : Msg) : Bool :=
-  match f with
-  | .mk _ [("resolved_literal_node", [.msg l])] =>
-    match ((oneMsg l "value").bind (oneMsg · "value")).bind (·.get? "string_value") with
-    | some [.str t] =>
-      let t := String.ofList (t.toList.map Char.toUpper)
-      (t.splitOn "YYYY").length > 1 && ((t.splitOn "MM").length > 1 || (t.splitOn "MON").length > 1)
-    | _ => false
-  | _ => false
-
-/-- `CAST(text AS DATE FORMAT 'DD')` takes the year and the month from the current date (documentation: "Format elements").
-
-意味: 型の変換の結果が、既定のタイムゾーンによりうること。TIMESTAMP があって `AT TIME ZONE` が無いか、書式のある変換で、書かれていない年や月を今の日付から取りうるもの。 -/
-def castDepends (c : Msg) : Bool :=
-  (oneMsg c "time_zone").isNone && (castStamped c ||
-    match oneMsg c "format", ((oneMsg c "parent").bind (oneMsg · "type")).map enumsIn with
-    | some f, some [t] => ["TYPE_DATE", "TYPE_DATETIME"].contains t && !datedFormat f
-    | _, _ => false)
+意味: 型の変換の結果が、既定のタイムゾーンによりうること。TIMESTAMP があって、`AT TIME ZONE` が無いこと。 -/
+def castDepends (c : Msg) : Bool := (oneMsg c "time_zone").isNone && castStamped c
 
 mutual
 /-- 意味: 答えのどこかで、`@@time_zone` を読むこと。 -/
@@ -192,11 +176,38 @@ end
 /-- 意味: 文の答えの、定数のほかのところが、既定のタイムゾーンによりうること。 -/
 def codeDepends (m : Msg) : Bool := (callsOf m).any callDepends || (castsOf m).any castDepends || readsZone m
 
+/-! ## Keys of Cloud KMS under `SAFE.`
+
+`SAFE.` gives NULL for the errors that come from the value of the arguments; internal and system errors may still occur (documentation:
+"Function calls", "SAFE. prefix"). A missing permission for a key of Cloud KMS, or a key that is disabled or destroyed, is no value of an
+argument, and the page does not say which of the two it counts as. Without `SAFE.` the model permits these failures anyway. -/
+
+/-- 意味: `SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのために、外部で確認する前提の文。 -/
+def keyPremise : String :=
+  "The SQL calls an encryption function with a key of Cloud KMS under the prefix SAFE., which turns only errors of the argument values into NULL. While the statements run, each such key is there and enabled, Cloud KMS answers, and whoever runs the statements may use the key; otherwise the statement can fail, which the formal model does not show."
+
+/-- 意味: いつも Cloud KMS の鍵を使う関数。 -/
+def keyFunctions : List String :=
+  ["keys.new_wrapped_keyset", "keys.rewrap_keyset", "keys.rotate_wrapped_keyset", "keys.keyset_chain"].map ("GoogleSQL:" ++ ·)
+
+/-- 意味: 鍵の束の代わりに、`KEYS.KEYSET_CHAIN` の STRUCT も受け取る関数。 -/
+def keysetFunctions : List String :=
+  ["aead.encrypt", "aead.decrypt_string", "aead.decrypt_bytes", "deterministic_encrypt", "deterministic_decrypt_string",
+    "deterministic_decrypt_bytes", "fpe_encrypt", "fpe_decrypt"].map ("GoogleSQL:" ++ ·)
+
+/-- 意味: 呼び出しが、`SAFE.` を付けて Cloud KMS の鍵を使うこと。 -/
+def usesKeySafely (c : Msg) : Bool :=
+  c.get? "error_mode" == some [.enum "SAFE_ERROR_MODE"] && (calledName c).any fun (n, _) =>
+    keyFunctions.contains n || (keysetFunctions.contains n && (argumentTypes c).head?.any fun t => (enumsIn t).contains "TYPE_STRUCT")
+
+/-- 意味: 文 1 つのために、Cloud KMS の鍵について確認する前提の文。 -/
+def keyNotes (m : Msg) : List String := if (callsOf m).any usesKeySafely then [keyPremise] else []
+
 /-- **What has to be confirmed of the environment for one statement.** `m` is the analyzer's answer for `sql`, with the places.
 
 意味: 文 1 つのために、実行環境について確認する前提の文。 -/
 def environmentNotes (sql : String) (m : Msg) : List String :=
-  if codeDepends m || (literals m).any (literalDepends sql) then [zonePremise] else []
+  (if codeDepends m || (literals m).any (literalDepends sql) then [zonePremise] else []) ++ keyNotes m
 
 /-- 題名: 既定のタイムゾーンの前提が挙がらない文では、どの関数の呼び出しも、型の変換も、定数も、既定のタイムゾーンによりうるものに当たらない
 
@@ -209,7 +220,7 @@ theorem unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes s
   have h : (codeDepends m || (literals m).any (literalDepends sql)) = false := by
     cases hc : codeDepends m || (literals m).any (literalDepends sql) with
     | false => rfl
-    | true => unfold environmentNotes at h; rw [hc] at h; exact absurd (List.mem_singleton.2 rfl) h
+    | true => unfold environmentNotes at h; rw [hc] at h; exact absurd (List.mem_append_left _ (List.mem_singleton.2 rfl)) h
   unfold codeDepends at h
   simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩

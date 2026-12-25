@@ -12,8 +12,8 @@ Left open on purpose, so nothing can be proved about it:
 * the last digits of a logarithm, a power, a sine, …, and of `ROUND(x, n)` and `TRUNC(x, n)` of a FLOAT64;
 * where the documentation and the source differ (`LN(-inf)`), where two rows of a table contradict each other
   (`LOG(+inf, +inf)`), and the sign of a zero the table does not settle (`CSCH(-inf)`);
-* a result that differs, by more than the sign of a zero, for the arguments 0.0 and -0.0: `IEEE_DIVIDE` by a zero, `ATAN2` of two zeros. A
-  table never holds -0.0, and the rows of a table in the model can (`Core.Stored`), so a zero of the model may have the other sign in BigQuery.
+* a result that differs, by more than the sign of a zero, for the arguments 0.0 and -0.0: `IEEE_DIVIDE` by a zero, `ATAN2` of two zeros. The
+  documentation does not fix the sign of every computed zero, so a zero of the model may have the other sign in BigQuery.
 
 An error is always `.argument`, also where the documentation speaks of an overflow.
 -/
@@ -548,7 +548,11 @@ end NumberFact
 
 instance : Partly NumberFact where
   entry f := f.spec.entry
-  lasting _ _ := true
+  -- "Floating point values are approximations" (page "Data types"); for CBRT(27) it shows 3.0000000000000004 where BigQuery was seen to give 3.0
+  rests
+    | .greatest | .least | .ieeeDivide => []
+    | .round | .roundMode _ | .trunc => .when (Datum.anyHolds (·.isFloat)) [.engine]
+    | _ => .always [.engine]
   code
     | .roundMode e => [3, e.toNat]
     | f => [f.ctorIdx]

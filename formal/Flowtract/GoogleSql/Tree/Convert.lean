@@ -671,7 +671,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
   | .cast t a safe => do
     let (e, hs) ← a.conv D W o cur
     if a.type = t then .ok (e, hs)
-    else match castOf a.type t with
+    else match castOf a.type t safe with
       | some f => .ok (if safe then .safe f [e] else .call f [e], hs)
       | none => refuse (.value "ResolvedCast" "type" (a.type.show ++ " to " ++ t.show ++ if safe then " (SAFE_CAST)" else "") castsText)
   | .makeStruct t as => do
@@ -764,12 +764,12 @@ def Groups.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List WinGrou
 def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
   | .singleRow h => if h.cols = [] then .ok ⟨.values [] [[]], []⟩ else bad "ResolvedSingleRowScan" "a column"
   | .table h n _ is => do
-    let l ← orRefuse (.inconsistent "ResolvedTableScan" s!"table {n} is not declared") (D.tables n)
+    let l ← orRefuse (undeclared n) (D.tables n)
     if h.all.length ≠ is.length then bad "ResolvedTableScan" "column lists of different lengths"
     if h.cols.length ≠ (h.at is).length then bad "ResolvedTableScan" "column lists of different lengths"
     if !distinctIds h.cols then bad "ResolvedTableScan" "an id occurs twice"
     if !(h.cols.zip (h.at is)).all fun x => l.names[x.2]? == some x.1.name then
-      bad "ResolvedTableScan" s!"a column of {n} has another name than the declared column at its position"
+      refuse (misnamed n)
     let ps ← (h.cols.zip (h.at is)).mapM fun x => match l.pos[x.2]? with
       | some (some p) => .ok p
       | some none => refuse (.noValueRead n x.1.name x.1.type.show)
@@ -1064,7 +1064,7 @@ def Decls.env (D : Decls) : Env where
   type t := t.sql?.isSome || match t with
     | .enum _ _ => true  -- a part of a date; it is no value, and the conversion accepts it only as such
     | _ => false
-  spelling := ⟨fun n k => (D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling), D.model?⟩
+  spelling := ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?⟩
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
 def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

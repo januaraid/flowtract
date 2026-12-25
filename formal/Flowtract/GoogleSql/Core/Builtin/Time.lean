@@ -183,12 +183,15 @@ def known (f : TimeFact) (vs : List Value) : Option (Except Err Value) :=
 /-- The rules of a named time zone are data that are changed from time to time, for the past too. A text read as a TIMESTAMP may name a zone;
 with PARSE_TIMESTAMP only where the format has the element `%Z` or `%+`.
 
-意味: 結果が引数だけで決まり、誰がいつ実行しても同じであること。タイムゾーンの規則は変わりうるので、名前のあるタイムゾーンを使いうる呼び出しは、そうでない。
+意味: 結果が、引数のほかに依るもの。名前のあるタイムゾーンを使いうる呼び出しは、その規則と、名前が無いときの既定のタイムゾーンに依る。
 値を定めているタイムゾーン（`zoneOf`）と年の結果は、これによらず 1 つに決まっている。 -/
-def lasting : TimeFact → List Value → Bool
-  | .formatDate, [_, _] | .formatDatetime, [_, _] | .formatTime, _ | .parseDate, _ | .parseDatetime, _ | .parseTime, _ => true
-  | .parseTimestamp, [some (.str f), _] => !(f.toList.contains 'Z' || f.toList.contains '+')
-  | _, _ => false
+def rests : TimeFact → RestsOn
+  | .formatTime | .parseDate | .parseDatetime | .parseTime => []
+  | .formatDate | .formatDatetime => .when (fun vs => decide (vs.length ≠ 2)) [.zoneRules] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
+  | .parseTimestamp => .always [.defaultZone] ++ .when (fun
+      | [some (.str f), _] => f.toList.contains 'Z' || f.toList.contains '+'
+      | _ => true) [.zoneRules]
+  | _ => .always [.zoneRules, .defaultZone]
 
 def name : TimeFact → String
   | .dateAt => "DATE AT TIME ZONE" | .datetimeAt => "DATETIME AT TIME ZONE" | .timeAt => "TIME AT TIME ZONE"
@@ -204,7 +207,9 @@ def entry (f : TimeFact) : Entry where
   forms := f.forms
   ret _ := f.result
   known := f.known
-  fails := f.fails
+  strict := true
+  nonNull := true
+  fails vs := f.fails vs && Entry.outside f.known vs
   fact := f.fact
   sample := f.sample
 
@@ -225,13 +230,14 @@ theorem mapM_some : ∀ {vs : List Value} {ds : List Datum}, vs.mapM id = some d
     simpa using mapM_some h
 
 theorem known_ok {f : TimeFact} {vs : List Value} {r : Except Err Value} (h : f.known vs = some r) : f.entry.Allows vs r := by
+  have hk := h
   unfold known at h
   split at h
   · cases h; exact .inr (mapM_none ‹_›)
   · rename_i hm
     have hn := mapM_some hm
     (repeat' split at h) <;> cases h
-    · exact ⟨fun _ => hn, rfl, ‹_›, rfl⟩
+    · exact ⟨fun _ => hn, rfl, by simpa [entry, Entry.outside, Entry.gives, hk] using ‹f.fails vs = true›, rfl⟩
     · rename_i h; exact ⟨fun _ => hn, h.1, h.2⟩
 
 theorem near_self (a : Int) : near a a = true := decide_eq_true (by simp only [dayMicros]; omega)
@@ -278,7 +284,8 @@ theorem entry_ok (f : TimeFact) : f.entry.Ok where
   ret h _ _ := by simp only [entry, Option.ite_none_right_eq_some] at h; exact Option.some.inj h.2
   known _ _ h := known_ok h
   knownError h := (known_ok h).error
-  sample h ht hn := by simp only [entry, Option.ite_none_right_eq_some] at h; exact sample_ok h.1 ht hn
+  settled h h' := by have := h'.2.2.1; simp [entry, Entry.outside, Entry.gives, show f.known _ = _ from h] at this
+  sample h ht hn _ := by simp only [entry, Option.ite_none_right_eq_some] at h; exact sample_ok h.1 ht hn
 
 def part? : TimeFact → Option TimePart
   | .extractAt p | .truncAt p => some p
@@ -306,7 +313,7 @@ end TimeFact
 
 instance : Partly TimeFact where
   entry := TimeFact.entry
-  lasting := TimeFact.lasting
+  rests := TimeFact.rests
   code := TimeFact.code
   ctor := TimeFact.ctor
   all := [.dateAt, .datetimeAt, .timeAt, .textAt, .timestampAt, .toTimestamp, .timestampIn, .zoneName, .formatDate, .formatDatetime, .formatTime, .parseDate,

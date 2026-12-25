@@ -15,11 +15,11 @@ open Flowtract.GoogleSql.Core
 
 /-! ## Functions in an expression -/
 
-/-- 題名: 部分文字列の検索は、同じ引数に同じ結果を返す
+/-- 題名: 語の検索は、同じ引数に同じ結果を返す
 
-意味: `CONTAINS_SUBSTR(expression, 'text')` の契約。結果は引数だけで決まる。結果の値と、失敗しないことは、約束しない。 -/
-def containsSubstr : Contract where
-  callee := { fn := "CONTAINS_SUBSTR" }
+意味: `SEARCH(列, '語')` の契約。文書では、結果は、探す値と語と、文字列を語に分ける規則とで決まる。結果の値と、失敗しないことは、約束しない。 -/
+def search : Contract where
+  callee := { fn := "SEARCH" }
   form := .scalar [.string, .string] .bool
   same := some ⟨.run, none⟩
 
@@ -79,6 +79,6 @@ theorem nearest_realizable : nearest.Realizable :=
   nearest.realizable_of_fails fun _ _ => trivial
 
 /-- 意味: ここに挙げた契約の一覧。 -/
-def all : List Contract := [containsSubstr, answer, normalizeEmail, centroid, forecast, nearest]
+def all : List Contract := [search, answer, normalizeEmail, centroid, forecast, nearest]
 
 end Contracts.Examples

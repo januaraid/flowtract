@@ -74,6 +74,9 @@ structure Read where
   specDigest : Option Digest
   projectSemantics : Option Digest
   extraction : Catalog.Extraction
+  /-- The tables of `extraction`, for the identities computed later in the run. -/
+  tables : Digest.Tables
+  same : tables = Digest.Tables.of extraction
 
 /-- Reads the declarations the run identifies and computes the identities. `before`: what was already read from the same loaded
 project for the identification of the specification. -/
@@ -82,16 +85,16 @@ def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List 
   let named := (namedConstants s es).filter l.env.contains
   let theorems := (theoremNames es).filter l.env.contains
   let x := (← Digest.extended l.env l.own {} before (SemanticsDigest.roots ++ systemsConst :: named ++ theorems)).extraction
+  let tables := Digest.Tables.of x
   let consts := named.filterMap fun n => do
-    let digest ← Digest.closureDigest x [n]
+    let digest ← tables.digest [n.toString]
     let shape ← Project.shapeOfConst l.env n
     pure { name := n, digest, shape, moment := Project.namesMoment l.env n }
   let present (ns : List Name) := ns.filter l.env.contains
-  let specDigest := SemanticsDigest.closureDigest Digest.hash Digest.limit x
-    (SemanticsDigest.specRoots systemsConst (present s.statements) (present s.assumptions))
+  let specDigest := tables.digest (SemanticsDigest.specRoots systemsConst (present s.statements) (present s.assumptions))
   return { consts, specDigest
-           projectSemantics := SemanticsDigest.digest Digest.hash Digest.limit x
-           extraction := x }
+           projectSemantics := tables.digest SemanticsDigest.rootNames
+           extraction := x, tables, same := rfl }
 
 /-- **The identification of what is read as the specification**, computed from the
 declarations this process has loaded: `value` is the digest of the closure
@@ -190,6 +193,8 @@ def statedRows (l : Kernel.Loaded) (n : Name) : Option Verify.WitnessRows := do
 /-- The state of the re-check: the environment re-checked so far. -/
 structure Checked where
   env : Environment
+  /-- What the walks for axioms already know of `env`. -/
+  refs : Kernel.Refs := {}
 
 /-- Adds to the re-checked environment the declarations outside the Lean distribution that
 the constants `names` reach and that are not in it yet, and then the declarations `extra`.
@@ -201,7 +206,7 @@ def extend (l : Kernel.Loaded) (names : List Name) (extra : List ConstantInfo) :
   let todo := extra.foldl (fun acc c => acc.insert c.name c) todo
   match ← Kernel.replay cur todo with
   | .ok env =>
-    set ({ env } : Checked)
+    modify fun c => { c with env }
     return .yes
   | .error message =>
     if ← Kernel.noAnswer message then
@@ -261,7 +266,7 @@ def certify (l : Kernel.Loaded) (t : Kernel.Terms) (schemas : Name × List Schem
   return { model, systems, evidence, declared, schemas }
 
 /-- The fact of one theorem for one goal (see the head of this file). -/
-def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) (name : Name)
+def theoremFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name : Name)
     (g : Verify.GoalTerm) (data : Option Expr := none)
     (rows : Option Verify.WitnessRows := none) : StateT Checked IO Verify.TheoremFact := do
   let absent : Verify.TheoremFact :=
@@ -274,17 +279,19 @@ def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) 
   let todo := Kernel.closure l cur.contains (name ::
     ((goal.getUsedConstantsAsSet.toList ++ bridge.getUsedConstantsAsSet.toList).filter
       (· != Kernel.certificateName))) {}
-  let digest := Digest.closureDigest x [name]
+  let digest := x.digest [name.toString]
   match ← Kernel.replay cur todo with
   | .ok env =>
-    set ({ env } : Checked)
+    let refs ← modifyGet fun c => (c.refs, { c with refs := {} })
+    let (axioms, refs) := Kernel.axiomsOf env name refs
+    set ({ env, refs } : Checked)
     return { name, present := true, digest := digest.getD "", goal := g
              typeMatches := if env.contains name then Kernel.proves env bridge goal else .no
              replayed := if !env.contains name then .no
                else if digest.isNone then
                  .failed ("the content identity of the theorem " ++ name.toString ++ " could not be computed")
                else .yes
-             axioms := Kernel.axiomsOf env name }
+             axioms }
   | .error message =>
     let unanswered ← Kernel.noAnswer message
     return { name, present := true, digest := digest.getD "", goal := g
@@ -293,11 +300,11 @@ def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) 
                  .failed ("the kernel gave no answer for " ++ name.toString ++ ": " ++
                    (message.splitOn "\n").getLast!)
                else .no
-             axioms := Kernel.axiomsOf l.env name }
+             axioms := (Kernel.axiomsOf l.env name).1 }
 
 /-- The fact of a satisfiability theorem, and what it shows about the rows of the input tables as far as
 the kernel accepts it (`Verify.certShown`). -/
-def witnessFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) (name : Name)
+def witnessFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name : Name)
     (g : Verify.GoalTerm) : StateT Checked IO (Verify.TheoremFact × Verify.WitnessRows) := do
   let rows := statedRows l name
   let fact ← theoremFact l x t name g none rows
@@ -314,7 +321,7 @@ def witnessFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) 
 then one entry per item of `es`, the evidence about this target (`Verify.evidenceFor`), in the same order; `none` where the evidence names no
 proposition of the system (`Verify.expected`). When the model term, the contracts or the schemas are not certified no
 theorem is asked about: every entry is `none`, and the run ends as a failure of the tool. -/
-def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (t : Kernel.Terms)
+def facts (l : Kernel.Loaded) (base : Environment) (x : Digest.Tables) (t : Kernel.Terms)
     (schemas : Name × List Schema.Table) (systemsConst : Name) (systems : List Spec.System) (s : Spec.System)
     (evidence : Option (Name × List Spec.Evidence)) (es : List Spec.Evidence) :
     IO (Verify.Certificates × List (Option Verify.EvidenceFact)) := do

@@ -1,5 +1,8 @@
 import Flowtract.Verify.DataText
+import Flowtract.GoogleSql.Tree.Limits
+import Flowtract.Translate.Declare
 import Flowtract.Effects
+import Flowtract.GoogleSql.Tree.Script.Passed
 
 /-!
 # Flowtract.Verify.Render — what `verify` and `instruct` print and write
@@ -293,7 +296,7 @@ def counterexampleHeadline (s : Summary) : String :=
 
 意味: 正常実行の保証が何であるかを 1 文で述べたもの。その結果を報告するところに必ず添える。 -/
 def runScope : String :=
-  "Normal execution is a requirement Flowtract adds to every requirement system (the author neither writes it nor can remove it): on every input that satisfies the declared schemas (every row has exactly the columns of the value model, in each a value of the declared type or NULL, no NULL where the declaration says REQUIRED, no NULL array and no array with a NULL element; that the real tables have the declared schema is an outside premise) and all the assumptions the requirement system states (where a table of the pipeline keeps its content between runs: whether it is absent before the run or holds any rows of the columns the SQL gives it, as long as they satisfy these assumptions), and for every answer of external processing that the contracts permit, no run of the formal model of the pipeline can meet a run-time error, and so every run succeeds. A failure that a contract permits counts as an error. Where the SQL counts rows or measures lengths, that these numbers fit INT64 is a premise that Flowtract states (see the outside premises). A verification is established only with its proof. It is a statement about the formal model: quotas, other resource limits, permissions and failures of the framework or of the job are outside it, and so is a stop because an assertion of the pipeline failed."
+  "Normal execution is a requirement Flowtract adds to every requirement system (the author neither writes it nor can remove it): on every input that satisfies the declared schemas (every row has exactly the columns of the value model, in each a value of the declared type or NULL, no NULL where the declaration says REQUIRED, no NULL array and no array with a NULL element; that the real tables have the declared schema is an outside premise) and all the assumptions the requirement system states (where a table of the pipeline keeps its content between runs: whether it is absent before the run or holds any rows of the columns the SQL gives it, as long as they satisfy these assumptions), and for every answer of external processing that the contracts permit, no run of the formal model of the pipeline can meet a run-time error, and so every run succeeds. A failure that a contract permits counts as an error. Where the SQL counts rows or measures lengths, that these numbers fit INT64 is a premise that Flowtract states (see the outside premises). A verification is established only with its proof. It is a statement about the formal model: quotas, other resource limits, permissions and failures of the framework or of the job are outside it, and so is a stop because an assertion of the pipeline failed. So is the success of the statements that Flowtract passes over, because they change neither rows nor columns and no later statement depends on them (GRANT and the setting of descriptions, for example): they are listed with this result, and if one fails, the statements after it do not run."
 
 /-- What stays to be done when normal execution is not proved. -/
 def runUnprovedText : String :=
@@ -432,7 +435,7 @@ def trustStatements : List String :=
     "What the satisfiability theorem shows about the rows of the input tables is reported per proposition as far as the theorem states it (Flowtract.Verify.satShown). It decides nothing: assumptions that only empty tables satisfy are accepted, and a proof under them says nothing about tables with rows.",
     "A proposition is reported as counterexample only when the Lean kernel accepted a theorem of the project as a proof that the data of a constant of the project are a counterexample for the model of this run (Flowtract.Verify.postRefutes, runRefutes): the data name declared input tables, and tables of the closure that keep their content between runs, only; the input, with the rows before the run, is one that these tables can hold (Flowtract.Verify.InputRow, the same schema premises as those of the proof goals) and satisfies the stated assumptions the goal of the proposition is stated under (the common assumptions and the individual assumptions of the proposition; for normal execution all stated assumptions); the contracts permit the answers of external processing that the data assume; the formal model permits a run on them that shows what the data say, whatever the answers and days are that the data do not list; and that run violates the statement or can meet the stated error; allowed axioms only. The question is put over the tree of the model of this run and over the tree of the data the verifier read from the constant, which the kernel must find equal to the tree of the constant itself (Flowtract.Verify.certPostRefutes and certRunRefutes, equivalent to the refutation by certPostRefutes_iff and certRunRefutes_iff), so the data printed in a report are the data the theorem is about. A candidate for which any of this is not confirmed is reported as not confirmed and is not a counterexample. A counterexample is one in the formal model: nothing was run on BigQuery, the model permits every behaviour the documented semantics and the contracts do not exclude, and a run it permits need not occur on a real system; the choices of the engine in the presented run (the order in which rows are seen, the rows computed early) are part of the proof and are not reported. Where the data of a failing run state a cause (the node, the place in its query, the row, the kind of the error), that cause is part of the proposition the kernel confirmed (Flowtract.Verify.Counterexample.CauseHolds) and is reported as confirmed: it is one cause that exists in the formal model, never shown to be the only one. Where the data state no cause, the kind of the error is confirmed and no place is. That complete input tables of the formal model exist for the input of a confirmed counterexample — every declared table with every declared column — is a theorem of the specification (Flowtract.Verify.confirmed_counterexample_realizable). What is known of the resolved statements depends on the run. A result, conditions evaluated where the query has them: " ++ inSqlSuccess ++ " A run-time error, conditions evaluated where the query has them: " ++ inSqlFailure ++ " Any other run: " ++ inSqlEarly ++ " The theorem says nothing about a real environment, and the contents of the columns outside the value model are abstract in the model. Proofs and counterexamples speak about the same contents of the declared input tables (Flowtract.Verify.admissible_data). In machine-readable documents every INT64 value is a text of decimal digits with its type beside it, never a JSON number. " ++ droppedRowLimit ++ " Trusted as for a proof: the kernel, the loading of the compiled modules, and the code of the verifier that reads the data, writes their tree as a literal, puts the question and records the answer.",
     "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
-    "The stated assumptions, the declared schemas of the external input tables, and the columns the SQL gives a table that keeps its content between runs are premises of the proofs. Of such a table the premise is only that its rows, if it is there before the run, have these columns with these types, and that an array in them is not NULL and has no NULL element; no NOT NULL and no length is assumed of them. Of a declared schema the premises are: the columns of the value model with their types; that a column with the mode REQUIRED holds no NULL, and neither does a REQUIRED field of a STRUCT that is there; and that there is no NULL array and no array with a NULL element. The last one rests on what BigQuery documents about stored tables: writing a NULL array stores an empty one, and writing an array with a NULL element fails. It is a premise about the external input tables and about the rows that a table which keeps its content has before the run, and about nothing else. The results of upstream nodes, logical views and intermediate values get no such premise. If an external input is in fact a view, its arrays may be NULL or have NULL elements, and that they are not has to be confirmed. Flowtract generates them from the declaration, and the author states nothing twice. For a REQUIRED column outside the value model (a type without value semantics, a collation) no such premise is stated, and none is needed, because no converted statement reads it. A constraint that BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY) is never a premise unless it is stated as an assumption. The columns of intermediate tables and of the target are never taken as REQUIRED. That they hold in a real environment is confirmed outside Flowtract (they are listed in the report as outside premises and as assumptions needing outside confirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
+    "The stated assumptions, the declared schemas of the external input tables, and the columns the SQL gives a table that keeps its content between runs are premises of the proofs. Of such a table the premise is only that its rows, if it is there before the run, have these columns with these types, that an array in them is not NULL and has no NULL element, and that they hold no FLOAT64 -0.0; no NOT NULL and no length is assumed of them. Of a declared schema the premises are: the columns of the value model with their types; that a column with the mode REQUIRED holds no NULL, and neither does a REQUIRED field of a STRUCT that is there; and that there is no NULL array, no array with a NULL element and no FLOAT64 -0.0. The last three rest on what BigQuery documents about stored tables: writing a NULL array stores an empty one, writing an array with a NULL element fails, and -0.0 cannot be stored. They are premises about the external input tables and about the rows that a table which keeps its content has before the run, and about nothing else. The results of upstream nodes, logical views and intermediate values get no such premise. If an external input is in fact a view, its arrays may be NULL or have NULL elements and its FLOAT64 values may be -0.0, and that this is not so has to be confirmed. Flowtract generates them from the declaration, and the author states nothing twice. For a REQUIRED column outside the value model (a type without value semantics, a collation) no such premise is stated, and none is needed, because no converted statement reads it. A constraint that BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY) is never a premise unless it is stated as an assumption. The columns of intermediate tables and of the target are never taken as REQUIRED. That they hold in a real environment is confirmed outside Flowtract (they are listed in the report as outside premises and as assumptions needing outside confirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
     "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, that nothing outside the dependency closure writes the tables, that the external input tables keep their rows during a run, and that the framework sends exactly the statements Flowtract writes is not established.",
     "The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, the reading of the Lean environment it is computed from, and the hash function, are trusted.",
     "The identification of the specification, of statements, assumptions and proofs is computed from the compiled project by the verifier; it identifies what was checked and manages no versions. The report is computed from the target, the columns and the declared tables of the named statements and assumptions; their propositional content is read by the Lean kernel only.",
@@ -1047,6 +1050,14 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
 def runAssumptionsText : String :=
   "Normal execution is stated under ALL the assumptions the requirement system states: the common assumptions and the individual assumptions of every proposition, together. An assumption that only normal execution needs (a bound that excludes an overflow, for example) is written as a common assumption. The satisfiability witness of normal execution is for this whole set: assumptions that cannot hold together establish nothing."
 
+/-- **The statements that are passed over**, each with its node: their success is no part of normal execution.
+
+意味: 読み飛ばした文の一覧。ノードと、文の種類と対象を述べる文との組。正常実行の結果は、これらの文の成功を含まない。 -/
+def passedStatements (i : Input) : List (String × String) := i.translation.statementPremises.filter fun p => GoogleSql.Tree.isPassed p.2
+
+/-- 意味: 読み飛ばした文 1 つの JSON。 -/
+def passedJson (p : String × String) : Json := .obj [("table", .str p.1), ("text", .str p.2)]
+
 /-- **The result of normal execution in the report**, apart from the propositions of the
 author: what it is, its goal, the assumptions it is stated under (all the assumptions the
 requirement system states), the result with its reasons, the assumptions the accepted
@@ -1063,6 +1074,7 @@ def normalExecutionJson (i : Input) (row : ObligationRow) : Json :=
     ("requirementTitle", .str runTitle),
     ("conditionLabel", .str runConditionLabel),
     ("text", .str runScope),
+    ("passedOver", .arr ((passedStatements i).map passedJson)),
     ("goal", .str (i.goalLean (.run (runStated i.system)))),
     ("statedAssumptions", .arr (row.assumptions.map refJson)),
     ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
@@ -1177,7 +1189,7 @@ inductive PrintedPremise where
   | premise (p : OutsidePremise)
   | sqlValidity
   | sqlValidityScope
-  | contract (constant : String) (c : ContractDecl)
+  | contract (constant : String) (reader : Option String) (c : ContractDecl)
   | environment (k : SizeKind) (nodes : List String)
   | clock (nodes : List String)
   | reading (text : String)
@@ -1204,7 +1216,7 @@ processing the closure calls, the premises on the execution environment, and the
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
   (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ inputsUnchangedOf i ++
-    [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm) ++
+    [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
     generatedPremises i.translation ++ i.translation.readingPremises.map PrintedPremise.reading ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
@@ -1212,9 +1224,9 @@ def PrintedPremise.toJson : PrintedPremise → Json
   | .premise p => premiseJson p
   | .sqlValidity => .obj [("kind", .str "sqlValidity"), ("text", .str Translate.sqlValidityStatement)]
   | .sqlValidityScope => .obj [("kind", .str "sqlValidityScope"), ("text", .str runErrorsStatement)]
-  | .contract constant c => .obj [("kind", .str "contract"), ("origin", .str (originName .contract)), ("name", .str (contractRef c).1),
+  | .contract constant reader c => .obj [("kind", .str "contract"), ("origin", .str (originName .contract)), ("name", .str (contractRef c).1),
       ("callee", (calleeSyn c.callee).json), ("constant", .str constant), ("position", nat c.index), ("digest", .str c.digest),
-      ("text", .str (contractStatement constant c))]
+      ("text", .str (contractStatement constant reader c))]
   | .environment k nodes => .obj [("kind", .str "executionEnvironment"), ("origin", .str (originName .environment)), ("size", .str (Translate.sizeName k)),
       ("nodes", strs nodes), ("text", .str (sizeStatement k))]
   | .clock nodes => .obj [("kind", .str "currentTime"), ("origin", .str (originName .clock)), ("nodes", strs nodes), ("text", .str Translate.clockStatement)]
@@ -1954,6 +1966,7 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
    "      stated assumptions (all): common: " ++ namesText i.system.commonAssumptions ++
       "; individual (of every proposition): " ++ namesText i.system.runAssumptions,
    "      " ++ runAssumptionsText] ++
+  (passedStatements i).map (fun p => "      not covered: " ++ p.1 ++ ": " ++ p.2) ++
   coverageLines row.coverage ++
   (match row.result with
     | .proved => []
@@ -1972,11 +1985,8 @@ to members of those documents put in words (the text report has no such members)
 意味: `read` と `translate` の文書と共有している文を、文の報告用に、文書の項目名への参照を言葉に
 置き換えたもの（文の報告には、その項目名が無い）。文の内容は変えない。 -/
 def inWords (s : String) : String :=
-  ((((s.replace " (identity.analyzer)" " (identified under \"Analyzer module\" above)").replace
-    " (outsidePremises)" " (listed under the outside premises)").replace
-    "(target.notAnalysed)" "(listed under \"Nodes outside the dependency closure\")").replace
-    "in target.notAnalysed" "under \"Nodes outside the dependency closure\"").replace
-    "target.notAnalysed" "the list \"Nodes outside the dependency closure\""
+  (s.replace " (identity.analyzer)" " (identified under \"Analyzer module\" above)").replace
+    " (outsidePremises)" " (listed under the outside premises)"
 
 def premiseText : OutsidePremise → String
   | .noInterference _ =>
@@ -1990,7 +2000,7 @@ def PrintedPremise.text : PrintedPremise → String
   | .premise p => premiseText p
   | .sqlValidity => Translate.sqlValidityStatement
   | .sqlValidityScope => runErrorsStatement
-  | .contract constant c => contractStatement constant c ++ " Digest of the contract: " ++ c.digest ++ "."
+  | .contract constant reader c => contractStatement constant reader c ++ " Digest of the contract: " ++ c.digest ++ "."
   | .environment k nodes => sizeStatement k ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
   | .clock nodes => Translate.clockStatement ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
   | .reading p => inWords p
@@ -2477,7 +2487,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
       ("inputs", .arr (i.model.inputs.map Translate.sourceJson)),
       ("tablesThatKeepTheirContent", .arr (i.model.states.map Translate.sourceJson)),
       ("nodes", .arr (i.translation.nodes.map Translate.nodeJson)),
-      ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm))),
+      ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm i.translation.reader))),
       ("generatedPremises", .arr ((generatedPremises i.translation).map PrintedPremise.toJson))]),
     ("propositions", .arr ((propositionTexts i.system).map fun t =>
       let stated := i.system.commonAssumptions ++ t.proposition.assumptions
@@ -2507,6 +2517,8 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
           ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
           ("individualAssumptions", strs (i.system.runAssumptions.map (·.toString))),
           ("assumptionsText", .str runAssumptionsText),
+          ("failsForSomeData", .arr ((GoogleSql.Tree.DataLimit.nodes (Translate.treeDecls [] i.translation.contracts) i.translation.trees).map fun p =>
+            .obj [("nodes", strs p.2), ("text", .str p.1.text)])),
           ("goal", .str (namespaceName.toString ++ "." ++ runGoalName)),
           ("goalLean", .str (i.goalLean (.run (runStated i.system)))),
           ("satisfiabilityGoal", .str (namespaceName.toString ++ "." ++ runGoalName ++ ".sat")),

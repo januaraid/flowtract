@@ -824,12 +824,13 @@ def ownFunctions : List Entry :=
    ownFunction "contains_substr" "SCALAR" [argMsg "ARG_KIND_EXPR_ARBITRARY" "REQUIRED" none [], argMsg "ARG_KIND_EXPR_FIXED" "REQUIRED" (some .string) []]
      (result "ARG_KIND_EXPR_FIXED" [("type", [.msg (typeMsg .bool)])])]
 
-/-- The tables, each in its two places. -/
+/-- The tables, each under its whole name at the root and in its places below it (`Analyzer.placesOf?`). -/
 def tableEntries (tables : List Schema.Table) : Except Analyzer.RequestRefusal (List Entry) := do
-  let ls ← tables.mapM fun t => match Analyzer.nameParts? t.table with
+  let ls ← tables.mapM fun t => match Analyzer.placesOf? t.table with
     | none => .error (.tableName t.table)
-    | some (p, d, n) => do
-      .ok [⟨[], "table", t.table, ← Analyzer.tableProto t t.table⟩, ⟨[p, d], "table", n, ← Analyzer.tableProto t n⟩]
+    | some ps => do
+      let below ← ps.mapM fun p => do .ok (⟨p.1, "table", p.2, ← Analyzer.tableProto t p.2⟩ : Entry)
+      .ok (⟨[], "table", t.table, ← Analyzer.tableProto t t.table⟩ :: below)
   .ok ls.flatten
 
 /-! ## The catalog -/
@@ -888,7 +889,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad
   let lang := Analyzer.languageOptions s
-  let cat := catalogMsg 2 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
+  let cat := catalogMsg 3 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     ([("language_options", [.msg lang])] ++
       (match (functions cs).flatMap excluded with | [] => [] | l => [("exclude_function_ids", l.map .enum)])))])] es
   .ok (.mk "googlesql.local_service.AnalyzeRequest"

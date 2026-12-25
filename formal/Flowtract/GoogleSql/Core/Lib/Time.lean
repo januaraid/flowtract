@@ -79,7 +79,7 @@ def isDay (y m d : Int) : Prop := (1 ≤ y ∧ y ≤ 9999) ∧ (1 ≤ m ∧ m �
 instance (y m d : Int) : Decidable (isDay y m d) := by unfold isDay; infer_instance
 
 /-- What `DATE`, `TIME` and `DATETIME` read from a number: GoogleSQL hands their INT64 arguments to parameters of 32 bits without a check.
-BigQuery was seen to do so for the year and the hour.
+BigQuery was seen to do so for the year, the month and the hour. The conversion permits an error as well (`TwofoldFact.dateOfParts`).
 
 意味: 数 `n` の下位 32 ビットを、符号付きの数とみたもの。−2,147,483,648 から 2,147,483,647 までの数は変わらない。
 

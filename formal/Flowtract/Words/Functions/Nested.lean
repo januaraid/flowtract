@@ -42,5 +42,6 @@ reading_noun fnTypedJsonArrayInsert : "配列の途中に値を入れた JSON（
 reading_noun fnTypedContains : "値の中に文字列が現れるかどうか（CONTAINS_SUBSTR）" := TypedKind.contains
 reading_phrase fnTypedGroups (t : SqlType) : "正規表現の括弧ごとの一致を並べた{t}（REGEXP_EXTRACT_GROUPS）" := TypedKind.groups t
 reading_phrase fnTypedCastNested (t : SqlType) : "一部の値だけを定めた変換を欄に含む{t}への変換" := TypedKind.castNested t
+reading_phrase fnTypedCastInner (t : SqlType) : "失敗を NULL にする、{t}への変換（SAFE_CAST）" := TypedKind.castInner t
 
 end Flowtract.Words

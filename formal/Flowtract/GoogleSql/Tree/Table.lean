@@ -67,8 +67,8 @@ theorem mem_partsOf {name : String} {parts : List Int} : parts ∈ partsOf name 
   rw [opOf, lookup_mem]
   simp [partsOf]
 
-/-- 意味: 解析器での型 `a` から `t` への変換を計算する関数。定めていないものは「なし」。 -/
-def castOf (a t : Ty) : Option Core.Fn := do castFn (← a.sql?) (← t.sql?)
+/-- 意味: 解析器での型 `a` から `t` への変換を計算する関数。`safe` は `SAFE_CAST` であること。定めていないものは「なし」。 -/
+def castOf (a t : Ty) (safe : Bool) : Option Core.Fn := do castFn (← a.sql?) (← t.sql?) safe
 
 /-- 意味: 関数 `f` で行う変換。`SAFE_CAST`（`safe`）では、変換のエラーが NULL になる。 -/
 def castOp (safe : Bool) (f : Core.Fn) : Op := if safe then .safe f else .fn f
@@ -89,7 +89,7 @@ def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlTyp
   ((opOf name parts).bind (·.withSafe safe)).bind (·.at t n)
 
 /-- 意味: 意味が、引数の型によって変わる関数。`FORMAT`（NULL の引数で失敗するかどうかが型による）、STRUCT を含む値（欄の名前が要る）や RANGE を渡した
-JSON の関数、種類の違う値を並べた `JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`、`CONTAINS_SUBSTR`、`REGEXP_EXTRACT_GROUPS`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
+JSON の関数、種類の違う値を並べた `JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`、`CONTAINS_SUBSTR`、`REGEXP_EXTRACT_GROUPS`、一部の引数での結果が文書だけでは決まらない `ARRAY_SLICE` と `RANGE_BUCKET`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
 * `$cast_format` — 書式を指定した `CAST`。引数は、値、書式、あればタイムゾーン。
 * `$type_length`、`$type_digits` — `STRING(L)`、`NUMERIC(P, S)` などの引数付きの型への `CAST` の、制限の部分。引数は、変換した値と、その数。
 * `$json_field` — JSON の欄の参照 `j.name`。引数は、JSON と、欄の名前。
@@ -99,6 +99,7 @@ def typedOf (f : Fn) : Option Core.Fn := do
   let ts ← (expand f.sig.args []).mapM (·.bind (·.sql?))
   let typed (k : Core.TypedKind) : Option Core.Fn := if Core.TypedFact.wellFormed k ts then some (.builtin (.typed ⟨k, ts⟩)) else none
   let beyond (g : Core.BuiltinFn) (k : Core.TypedKind) : Option Core.Fn := if (g.sig ts).isSome then none else typed k
+  let open2 (g : Core.TwofoldFact) : Option Core.Fn := if (g.entry.sig ts).isSome then some (.builtin (.twofold g)) else none
   match f.name with
   | "GoogleSQL:$cast_format" => typed (.castTo t)
   | "GoogleSQL:$type_length" => match t with
@@ -122,6 +123,12 @@ def typedOf (f : Fn) : Option Core.Fn := do
   | "GoogleSQL:format" => typed .format
   | "GoogleSQL:contains_substr" => typed .contains
   | "GoogleSQL:regexp_extract_groups" => typed (.groups t)
+  | "GoogleSQL:array_slice" => match ts with
+    | .array u :: _ => open2 (.slice u)
+    | _ => none
+  | "GoogleSQL:range_bucket" => match ts with
+    | u :: _ => open2 (.rangeBucket u)
+    | _ => none
   | _ => none
 
 /-- 意味: `ops` に無く、`typedOf` だけで意味が決まる関数の、解析器での名前。 -/
@@ -130,12 +137,13 @@ def typedNames : List String := ["GoogleSQL:typeof", "GoogleSQL:contains_substr"
 /-- 意味: `typedOf` が意味を定める呼び出しの、解析器での名前のすべて。 -/
 def typedAll : List String :=
   typedNames ++ [castFormatName, typeLengthName, typeDigitsName, jsonFieldName, "GoogleSQL:date", "GoogleSQL:to_json", "GoogleSQL:to_json_string", "GoogleSQL:json_array",
-    "GoogleSQL:json_object", "GoogleSQL:json_set", "GoogleSQL:json_array_append", "GoogleSQL:json_array_insert", "GoogleSQL:format"]
+    "GoogleSQL:json_object", "GoogleSQL:json_set", "GoogleSQL:json_array_append", "GoogleSQL:json_array_insert", "GoogleSQL:format",
+    "GoogleSQL:array_slice", "GoogleSQL:range_bucket"]
 
 theorem typedOf_name {f : Fn} {g : Core.Fn} (h : typedOf f = some g) : f.name ∈ typedAll := by
   simp only [typedOf, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨_, _, _, _, h⟩ := h
-  split at h <;> first | (rename_i e; rw [e]; decide) | cases h
+  split at h <;> first | (rename_i e; rw [e]; decide) | (split at h <;> first | (rename_i e _ _ _; rw [e]; decide) | cases h) | cases h
 
 /-- 意味: 関数 `f` の、日付や時刻の部分の番号 `parts`、結果の型 `t`、引数の数 `n` での意味。引数の型によって意味の変わる関数では、その関数。 -/
 def calledFor (f : Fn) (parts : List Int) (t : Option SqlType) (n : Nat) : Option Op :=
@@ -278,8 +286,7 @@ def freshNames : List (String × Core.FreshFn) := [("GoogleSQL:rand", .rand), ("
 /-- 意味: 名前 `name` の、呼び出すたびに新しい値を返す関数。 -/
 def freshOf (name : String) : Option Core.FreshFn := freshNames.lookup name
 
-/-- 意味: 解析器での `ANY_VALUE`、`MAX_BY`、`MIN_BY` の名前。 -/
-def anyValueName : String := "GoogleSQL:any_value"
+/-- 意味: 解析器での `MAX_BY` と `MIN_BY` の名前。 -/
 def maxByName : String := "GoogleSQL:max_by"
 def minByName : String := "GoogleSQL:min_by"
 

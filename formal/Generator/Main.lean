@@ -506,6 +506,11 @@ def schemasJ (tablesOf : List (String × Option (List String))) (s : Flowtract.S
     obj [("compared", bool true), warn,
       ("undetermined", strs (if s.premiseChanged then (tablesOf.filter (·.2.isNone)).map (·.1) else [])), ("tables", arr (ts.map fun t =>
       obj [("table", q t.table), ("change", side (!t.old.isEmpty) (!t.new.isEmpty)), ("positionsMoved", bool t.positionsMoved),
+        ("expires", q (let was := t.old.map (·.expires); let is := t.new.map (·.expires)
+          if t.old.isEmpty || t.new.isEmpty || was == is then ""
+          else if !was.any (·.loses) then "古い分割の行が期限で消えるという宣言が加わった"
+          else if !is.any (·.loses) then "古い分割の行が期限で消えるという宣言が無くなった"
+          else "期限で消えうる行の宣言（分割の列、単位、期限）が変わった")),
         ("premises", strs ((tablesOf.filter fun a => (a.2.getD []).contains t.table).map (·.1))),
         ("columns", arr (if t.old.isEmpty || t.new.isEmpty then [] else t.columns.map fun (n, o, w) =>
           obj [("name", q n), ("change", side (!o.isEmpty) (!w.isEmpty)),

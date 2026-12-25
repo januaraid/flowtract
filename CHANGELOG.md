@@ -26,6 +26,10 @@ To move a project from `v0.1.0-dev.5`, in this order:
      in a run in which the table is not there, and every such run is a case of the goals.
    - **Declared columns** whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) are refused (3) unless they are
      marked `pseudo := true` (`docs/translate-guide.md` chapter 3).
+   - **Declared tables in the short form** `⟨"p.raw.orders", […]⟩` no longer compile: `Flowtract.Schema.Table` has a third field, `expires`. Write
+     `{ table := "p.raw.orders", columns := […] }`; a declaration with field names, and everything `import-bq-schema` wrote, stays as it is.
+     If an input table has a partition expiration, add it: `expires := .partitions "day" .day 2592000000` (the partitioning column, its unit, the
+     expiration in milliseconds), or `expires := .anyRow` if you do not know them. `import-bq-schema` now writes this from the metadata.
    - **Targets that were refused before** and read a dbt seed, a disabled Dataform table, a materialized view or a table that an operation
      makes: declare the columns of a seed or a disabled table like those of a source. A table that an operation of the pipeline makes is
      no input, so an assumption about it is refused: its rows follow from the statements of the operation.
@@ -49,14 +53,16 @@ To move a project from `v0.1.0-dev.5`, in this order:
      may differ from node to node: `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`.
    - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
      under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
-6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the semantics digest changed, so the
-   earlier ones ask for a new verification.
+6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the format is
+   `flowtract-saved-result/6` now. A result saved by `v0.1.0-dev.5` (`/5`) is not read: the catalog lists the file as unusable,
+   with the reason, and shows the others.
 
 ### Added
 
 - **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
   (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
-  an outside premise only where neither the SQL nor the script says a time zone (`docs/translate-guide.md`, 「時間帯について」).
+  an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
+  the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **Incremental tables**, as the target and upstream: append, MERGE by key and replaced partitions in Dataform; `merge`,
   `insert_overwrite`, `microbatch` and snapshots in dbt, which needs up to three compile results
   (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first
@@ -69,6 +75,15 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
 - **A view that reads tables of the project** can be the target.
+- **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
+  of a run (`docs/translate-guide.md` chapter 3).
+- **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
+  `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. A constant without a time zone is a time of
+  America/Los_Angeles there, or of the zone the script set. All that a proof knows of its rows is what you state.
+- **Partitions that expire** (`partitionExpirationDays`, `partition_expiration_days`, `expires` of a declared table): the rows that can be old enough
+  may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
+  not old enough is there. Where the statements of an operation set the expiration, any row of the table may be missing. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
+- Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
 - **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
 - **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.

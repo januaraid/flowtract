@@ -8,7 +8,8 @@ variables"). The analyzer knows nothing of it: it is always asked with UTC, and 
 rewritten before the rules read it:
 
 * `stated` takes back what the analyzer computed where that is not certain to be right: a TIMESTAMP constant written as one text becomes a call with this text.
-  It is used for a text that names a zone without known rules at that time, and, where the zone is not UTC or not known yet, for a text that names none;
+  It is used for a text that names a zone without known rules at that time, and, where the zone is not UTC or not known yet, for a text that names none. The time of
+  `FOR SYSTEM_TIME AS OF` is always written so, because this clause has a default of its own (`pastZone`);
 * `inZone z` writes the zone `z` into every call and every cast that names none and depends on it, and in the place of `@@time_zone`.
 
 What still depends on the default after this (`leftOpen`) is refused: a TIMESTAMP inside FORMAT, a cast of a STRUCT with a TIMESTAMP, an array of constants.
@@ -108,9 +109,6 @@ def statedExpr (sql : String) (free : Bool) (m : Msg) : Msg :=
   | .mk "googlesql.AnyResolvedExprProto" [("resolved_system_variable_node", _)] => if free then m else textMsg "UTC"
   | _ => m
 
-/-- 意味: 文 `sql` の答え `m` の、確かでない定数を、書かれた文字列の呼び出しにしたもの（`statedExpr`）。 -/
-def stated (sql : String) (free : Bool) (m : Msg) : Msg := mapUnless (fun _ => false) (statedExpr sql free) m
-
 /-! ## Calls and casts -/
 
 /-- 意味: 名前のある型 1 つだけの型の、名前。 -/
@@ -176,6 +174,52 @@ def notNow (m : Msg) : Bool := ["googlesql.ResolvedColumnDefaultValueProto", "go
 
 意味: 文の答え `m` を、既定のタイムゾーンが `z` のときのものにする。 -/
 def inZone (z : Msg) (m : Msg) : Msg := mapUnless notNow (exprIn z) m
+
+/-! ## The time of an earlier version -/
+
+/-- `OPTIONS` and `FOR SYSTEM_TIME AS OF` have a default of their own, "for backward compatibility"; `SET @@time_zone` changes it like the other (documentation:
+"System variables"). No time of a day in `OPTIONS` is read, so only the clause needs it.
+
+意味: `SET @@time_zone` が無いときに、`FOR SYSTEM_TIME AS OF` の時刻が従うタイムゾーン。 -/
+def pastZone : String := "America/Los_Angeles"
+
+/-- 意味: `FOR SYSTEM_TIME AS OF` の時点の式 `e` を、書かれたとおりのものにする。文字列か TIMESTAMP の定数なら、書かれた文字列の呼び出しにする。スクリプトが既定のタイムゾーンを決めていなければ
+（`free` でない）、`pastZone` を書き入れる。決めていれば、`inZone` が後で書き入れる。 -/
+def pastExpr (sql : String) (free : Bool) (e : Msg) : Msg :=
+  let e := match e with
+    | .mk "googlesql.AnyResolvedExprProto" [("resolved_literal_node", [.msg l])] =>
+      match stampText sql l with
+      | some (b, safe) => callMsg "GoogleSQL:timestamp" [simpleMsg "STRING"] [textMsg (String.ofList b)] (simpleMsg "TIMESTAMP") safe
+      | none => e
+    | _ => e
+  if free then e else inZone (textMsg pastZone) (mapUnless (fun _ => false) (statedExpr sql true) e)
+
+/-- 意味: メッセージ 1 つを、書かれたとおりのものにする。テーブルの走査なら時点の式を（`pastExpr`）、式なら定数を（`statedExpr`）。 -/
+def statedMsg (sql : String) (free : Bool) (m : Msg) : Msg :=
+  match m with
+  | .mk "googlesql.ResolvedTableScanProto" fs => .mk "googlesql.ResolvedTableScanProto" (fs.map fun f =>
+      if f.1 = "for_system_time_expr" then (f.1, f.2.map fun | .msg e => .msg (pastExpr sql free e) | v => v) else f)
+  | m => statedExpr sql free m
+
+/-- 意味: 文 `sql` の答え `m` の、確かでない定数と、過去の時点を、書かれた文字列の呼び出しにしたもの（`statedMsg`）。テーブルの名前が書かれたとおりでない答えは、
+変えない。読み取りが、その名前のために断る（`tableReasons`）。 -/
+def stated (sql : String) (free : Bool) (m : Msg) : Msg :=
+  if tableReasons sql m = [] then mapUnless (fun _ => false) (statedMsg sql free) m else m
+
+/-- 題名: 定数と時点を書き直した答えに、テーブルの名前のために断る理由が無ければ、解析器の答えそのものにも無い
+
+変数:
+* `sql` — 解析した文
+* `free` — 既定のタイムゾーンが UTC と限らないか
+* `m` — 解析器の答え -/
+theorem stated_tables {sql : String} {free : Bool} {m : Msg} (h : ∀ c ∈ tablesOf (stated sql free m), TableNamed sql c) :
+    ∀ c ∈ tablesOf m, TableNamed sql c := by
+  unfold stated at h
+  split at h
+  · exact tables_ok ‹_›
+  · exact h
+
+/-! ## What does not change -/
 
 /-- 意味: `codeDepends` の、項目の並びについてのもの。 -/
 def codeDependsF (fs : List (String × List Val)) : Bool := (callsOfF fs).any callDepends || (castsOfF fs).any castDepends || readsZoneF fs
@@ -328,13 +372,5 @@ def ZoneSet.msg : ZoneSet → Msg
 
 /-- 意味: 文が、関数を作る文（CREATE FUNCTION）であること。本体は、呼び出しのときのタイムゾーンで計算される。 -/
 def makesFunction (m : Msg) : Bool := tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedCreateFunctionStmtProto") m != 0
-
-/-- `OPTIONS` and `FOR SYSTEM_TIME AS OF` have a default of their own, "for backward compatibility"; `SET @@time_zone` changes it like the other (documentation:
-"System variables").
-
-意味: OPTIONS の値と `FOR SYSTEM_TIME AS OF` の時刻を計算するときの、既定のタイムゾーン。 -/
-def ZoneSet.ofOptions : Option ZoneSet → Msg
-  | none => textMsg "America/Los_Angeles"
-  | some z => z.msg
 
 end Flowtract.GoogleSql.Tree

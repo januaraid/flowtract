@@ -495,10 +495,31 @@ def oneValue : Except Err Table → EDen
   | .ok _ => ⟨none, false, [.typeMismatch]⟩
   | .error _ => ⟨none, false, [.external]⟩
 
+/-- MAX_BY(x, y), MIN_BY(x, y) and ANY_VALUE(x HAVING MAX y) where x is NULL in every row with the greatest y. The modifier alone gives NULL, and so did
+BigQuery. The page of ANY_VALUE says that rows for which the expression is NULL "aren't considered", by which these rows are left out first and the greatest y of
+the others counts. Both are permitted; the engine chooses by `v`.
+
+意味: 指定 `m` の付いた集計関数が、指定を適用する前の行。`HAVING` の付いた `ANY_VALUE`（`MAX_BY` と `MIN_BY` を含む）では、`v` が NULL でなければ、値が NULL の行を先に除く。
+ほかの関数では、すべての行。 -/
+def AggFn.given (m : AggMods) (v : Value) (rows : List Row) : AggFn → List Row
+  | .anyValue => if m.having.isSome && v.isSome then m.present rows else rows
+  | _ => rows
+
+theorem AggFn.given_mem {m : AggMods} {v : Value} {rows : List Row} {a : AggFn} {r : Row} (h : r ∈ a.given m v rows) : r ∈ rows := by
+  unfold given at h
+  split at h
+  · split at h
+    · exact (List.mem_filter.1 h).1
+    · exact h
+  · exact h
+
+@[simp] theorem AggFn.given_nil {m : AggMods} {v : Value} {a : AggFn} : a.given m v [] = [] :=
+  List.eq_nil_iff_forall_not_mem.2 fun _ h => nomatch given_mem h
+
 /-- 意味: 集計関数の値。引数の行の集まりに対して 1 つの値を返す。行の順序で値が変わりうる関数は、エンジンの選ぶ
 順序 `ord` で行を見る。 -/
 def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : AggFn → EDen
-  | .of m a => if a.external then ⟨none, false, [.typeMismatch]⟩ else a.run w s ord.still (m.apply (ord.run rows))
+  | .of m a => if a.external then ⟨none, false, [.typeMismatch]⟩ else a.run w s ord.still (m.apply (a.given m (ord.free []) (ord.run rows)))
   | .lib f => f.entry.run (ord.free (ord.run rows)) (ord.run rows)
   | .countStar => sizeDen .count rows.length
   | .count => sizeDen .count (nonNull (firstCol rows)).length

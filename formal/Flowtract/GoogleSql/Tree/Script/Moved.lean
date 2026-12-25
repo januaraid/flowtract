@@ -17,7 +17,7 @@ variable {M : Meaning} {p q : String → Bool} {σ τ : String → String}
 /-! ## Queries -/
 
 /-- 意味: 問い合わせ文が読むテーブルの名前を、`σ` で置き換えたもの。 -/
-def Stmt.rename (σ : String → String) (s : Stmt) : Stmt := ⟨s.output, s.scan.rename σ⟩
+def Stmt.rename (σ : Swap) (s : Stmt) : Stmt := ⟨s.output, s.scan.rename σ⟩
 
 /-- 意味: 名前 `n`（`p` を満たすもの）の、`T` での内容と、名前 `σ n` の、`T'` での内容が、同じであること。再帰の作業テーブルの名前は、
 変わらない。 -/
@@ -26,10 +26,25 @@ structure SameTables (p : String → Bool) (σ : String → String) (T T' : Tabl
   work : p Core.workName = true
   stays : σ Core.workName = Core.workName
 
-theorem SameTables.forth {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) : Ctx.Renamed p σ (.mk T []) (.mk T' []) :=
-  .mk (fun _ => .mk T' []) ⟨h.work, h.stays, fun n hn e =>
-      (hb n hn).symm.trans ((congrArg τ (e.trans h.stays.symm)).trans (hb _ h.work))⟩ (fun n r hp hr => (h.tables n hp r).1 hr)
+theorem SameTables.forth {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) : Ctx.Renamed M p σ (.mk T []) (.mk T' []) := by
+  have hw : ∀ n, p n = true → σ n = Core.workName → n = Core.workName := fun n hn e =>
+    (hb n hn).symm.trans ((congrArg τ (e.trans h.stays.symm)).trans (hb _ h.work))
+  have ht : ∀ b n r, p n = true → T.working b n r → T'.working b (σ n) r := by
+    intro b n r hp hr
+    cases b with
+    | none => exact (h.tables n hp r).1 hr
+    | some rows =>
+      by_cases hn : n = Core.workName
+      · subst hn; simpa only [Tables.working, h.stays, ite_true] using hr
+      · simp only [Tables.working, ite_eq_right hn] at hr
+        simp only [Tables.working, ite_eq_right fun e => hn (hw n hp e)]
+        exact (h.tables n hp r).1 hr
+  refine .mk (fun _ => .mk T' []) (fun r hr => h.stays ▸ (h.tables _ h.work r).1 hr) (fun b _ n _ _ hp _ _ _ _ hr => ?_)
     (fun _ _ _ _ h => by simp at h) (fun _ _ _ _ h => by simp at h)
+  cases hr with
+  | table h1 h2 h3 => exact .table (ht b n _ hp h1) h2 h3
+  | tableErr h1 => exact .tableErr (ht b n _ hp h1)
+  | input hm _ => cases hm
 
 /-- The names a renamed query reads. -/
 def image (p : String → Bool) (σ τ : String → String) (m : String) : Bool := p (τ m) && decide (σ (τ m) = m)
@@ -37,7 +52,7 @@ def image (p : String → Bool) (σ τ : String → String) (m : String) : Bool 
 theorem image_of (hb : ∀ n, p n = true → τ (σ n) = n) (n : String) (h : p n = true) : image p σ τ (σ n) = true := by simp [image, hb n h, h]
 
 theorem SameTables.back {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) :
-    Ctx.Renamed (image p σ τ) τ (.mk T' []) (.mk T []) := by
+    Ctx.Renamed M (image p σ τ) τ (.mk T' []) (.mk T []) := by
   have hm : ∀ {m}, image p σ τ m = true → p (τ m) = true ∧ σ (τ m) = m := fun hm => by simpa [image] using hm
   refine SameTables.forth (τ := σ) ⟨fun m h1 r => ?_, h.stays ▸ image_of hb _ h.work, ?_⟩ fun m h1 => (hm h1).2
   · rw [h.tables _ (hm h1).1 r, (hm h1).2]
@@ -98,13 +113,13 @@ end
 /-! ## Statements that change rows -/
 
 /-- 意味: 句の式が読むテーブルの名前を、`σ` で置き換えたもの。 -/
-def Clause.rename (σ : String → String) (c : Clause) : Clause := ⟨c.side, c.cond.rename σ, c.act.map (Expr.renames σ)⟩
+def Clause.rename (σ : Swap) (c : Clause) : Clause := ⟨c.side, c.cond.rename σ, c.act.map (Expr.renames σ)⟩
 
 /-- 意味: テーブルの名前を、`σ` で置き換えたもの。 -/
 def Target.rename (σ : String → String) (t : Target) : Target := { t with name := σ t.name }
 
 /-- 意味: 文の式と走査が読むテーブルの名前を、`σ` で置き換えたもの。 -/
-def Dml.rename (σ : String → String) : Dml → Dml
+def Dml.rename (σ : Swap) : Dml → Dml
   | .insert src => .insert (src.map fun s => (s.1.rename σ, Expr.renames σ s.2))
   | .update c sets => .update (c.rename σ) (sets.map (·.map (Expr.rename σ)))
   | .delete c => .delete (c.rename σ)
@@ -119,13 +134,13 @@ def Dml.only (p : String → Bool) : Dml → Bool
   | .truncate => true
   | .merge s on cs => s.only p && on.only p && cs.all fun c => c.cond.only p && Expr.onlys p c.values
 
-theorem Clause.values_rename (c : Clause) : (c.rename σ).values = c.values.map (Expr.rename σ) := by
+theorem Clause.values_rename {σ : Swap} (c : Clause) : (c.rename σ).values = c.values.map (Expr.rename σ) := by
   cases h : c.act <;> simp [Clause.values, Clause.rename, h, Expr.renames_eq]
 
-theorem numbered_rename (cs : List Clause) : numbered (cs.map (·.rename σ)) = (numbered cs).map fun c => (c.1, c.2.rename σ) := by
+theorem numbered_rename {σ : Swap} (cs : List Clause) : numbered (cs.map (·.rename σ)) = (numbered cs).map fun c => (c.1, c.2.rename σ) := by
   simp [numbered, List.zipIdx_map, Function.comp_def]
 
-theorem clausesFor_rename (side : Side) (cs : List Clause) :
+theorem clausesFor_rename {σ : Swap} (side : Side) (cs : List Clause) :
     clausesFor side (cs.map (·.rename σ)) = (clausesFor side cs).map fun c => (c.1, c.2.rename σ) := by
   simp only [clausesFor, numbered_rename, List.filter_map]; rfl
 
@@ -137,7 +152,7 @@ theorem lookup_map {α β : Type} {f : α → β} {n : Nat} : ∀ {l : List (Nat
     · exact lookup_map
     · rfl
 
-theorem written_rename (cs : List Clause) (n : Nat) : written (cs.map (·.rename σ)) n = (written cs n).map (Expr.renames σ) := by
+theorem written_rename {σ : Swap} (cs : List Clause) (n : Nat) : written (cs.map (·.rename σ)) n = (written cs n).map (Expr.renames σ) := by
   simp only [written, numbered_rename, lookup_map (f := Clause.rename σ)]
   cases (numbered cs).lookup n <;> rfl
 
@@ -151,7 +166,7 @@ theorem written_mem {cs : List Clause} {n : Nat} {es : List Expr} (h : written c
   exact ⟨c, mem_numbered (c := (n, c)) (h3 ▸ by simp), by simp [Clause.values, h2]⟩
 
 section
-variable {x y : Ctx} (hc : Ctx.Renamed p σ x y)
+variable {σ : Swap} {x y : Ctx} (hc : Ctx.Renamed M p σ x y)
 include hc
 
 theorem Source.rename {s : Scan} {ss} (h : Source M x s ss) (hn : s.only p = true) : Source M y (s.rename σ) ss := by
@@ -200,9 +215,10 @@ theorem Wrote.rename {cs : List Clause} (hn : ∀ c ∈ cs, Expr.onlys p c.value
     obtain ⟨vs, h2, h3⟩ := h
     exact ⟨vs, h2, h3.rename hc (hn c h1)⟩
 
-theorem Dml.Ev.rename {t : Target} {d : Dml} {res} (h : Dml.Ev M x t d res) (ht : p t.name = true) (hn : d.only p = true) :
-    Dml.Ev M y (t.rename σ) (d.rename σ) res := by
-  have hs : ∀ {res}, Scan.Ev M x .empty t.scan res → Scan.Ev M y .empty (t.rename σ).scan res := fun h => h.rename hc (by simpa only [Target.scan, Scan.only] using ht)
+/-- 意味: 文の式と走査を置き換えても、元の結果がそれぞれに許され、対象の行も、名前 `m` で同じように読めるなら、文に許される結果は、そのまま許される。 -/
+theorem Dml.Ev.swap {t : Target} {d : Dml} {res} (h : Dml.Ev M x t d res) {m : String}
+    (hs : ∀ {res}, Scan.Ev M x .empty t.scan res → Scan.Ev M y .empty ({ t with name := m } : Target).scan res) (hn : d.only p = true) :
+    Dml.Ev M y { t with name := m } (d.rename σ) res := by
   have hsets : ∀ {sets : List (Option Expr)}, (t.cols.zip (sets.map (·.map (Expr.rename σ)))) = (t.cols.zip sets).map fun c => (c.1, c.2.map (Expr.rename σ)) := by
     intro sets; rw [List.zip_map_right]; rfl
   have hsub : ∀ {sets : List (Option Expr)} {a : Expr}, some a ∈ (t.cols.zip sets).map (·.2) →
@@ -300,6 +316,10 @@ theorem Dml.Ev.rename {t : Target} {d : Dml} {res} (h : Dml.Ev M x t d res) (ht 
 
 end
 
+theorem Dml.Ev.rename {x y : Ctx} (hc : Ctx.Renamed M p σ x y) {t : Target} {d : Dml} {res} (h : Dml.Ev M x t d res) (ht : p t.name = true)
+    (hn : d.only p = true) : Dml.Ev M y (t.rename σ) (d.rename σ) res :=
+  h.swap hc (fun h => h.rename hc (by simpa only [Target.scan, Scan.only] using ht)) hn
+
 theorem Dml.rename_back (hb : ∀ n, p n = true → τ (σ n) = n) {d : Dml} (hn : d.only p = true) : (d.rename σ).rename τ = d := by
   have hl : ∀ {es : List Expr}, Expr.onlys p es = true → Expr.renames τ (Expr.renames σ es) = es := fun h => Expr.renames_back hb _ h
   cases d with
@@ -370,9 +390,9 @@ theorem Dml.ev_rename {T T' : Tables} (hT : SameTables p σ T T') (hb : ∀ n, p
 theorem Dml.ev_same {T T' : Tables} (hT : SameTables p id T T') {t : Target} {d : Dml} (ht : p t.name = true)
     (hn : d.only p = true) {res} : Dml.Ev M (.mk T []) t d res ↔ Dml.Ev M (.mk T' []) t d res := by
   have h := Dml.ev_rename (M := M) (τ := id) hT (fun _ _ => rfl) ht hn (res := res)
-  have h1 : d.rename id = d := by
-    have hc : ∀ c : Clause, c.rename id = c := fun c => by cases c with | mk a b d => cases d <;> simp [Clause.rename, Expr.rename_id, Expr.renames_id]
-    have he : ∀ e : Option Expr, e.map (Expr.rename id) = e := fun e => by cases e <;> simp [Expr.rename_id]
+  have h1 : d.rename (id : String → String) = d := by
+    have hc : ∀ c : Clause, c.rename (id : String → String) = c := fun c => by cases c with | mk a b d => cases d <;> simp [Clause.rename, Expr.rename_id, Expr.renames_id]
+    have he : ∀ e : Option Expr, e.map (Expr.rename (id : String → String)) = e := fun e => by cases e <;> simp [Expr.rename_id]
     cases d <;> simp [Dml.rename, Scan.rename_id, Expr.rename_id, Expr.renames_id, hc, he]
   rwa [h1] at h
 
