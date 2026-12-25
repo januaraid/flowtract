@@ -12,7 +12,8 @@ jobs, each a script (`Adapter.RawNode.jobs`). This module asks the analyzer for 
 the other, and reads the answers. What a statement can see depends on the statements before it, so the request for a statement
 is made of the commands read so far.
 
-* **The syntax of a script** is asked for first (`parseId`). `Tree.Script.items` cuts the text into statements.
+* **The syntax of a script** is asked for first (`parseId`). `Tree.Script.items` cuts the text into statements. It is given what the contracts declare of processing
+  outside the script (`Desk.served`).
 * **Every statement** is analyzed with the tables of the dependencies and with what the script has made so far
   (`Tree.Scope`). Statements that do not change the scope are asked for in the same round.
 
@@ -54,12 +55,19 @@ structure Desk where
   node : String
   path : String
 
+/-- 意味: 契約が宣言した、スクリプトの外の処理の効果。 -/
+def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
+  t.contracts.filterMap fun c => c.effect.map fun e =>
+    { effect := e, fn := c.callee.fn, inputs := c.inputs,
+      widths := if c.callee.model.isSome || !c.consts.isEmpty then none
+        else match c.form with | .table is _ => some [is.length] | .tables is _ => some (is.map List.length) | _ => none }
+
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
   encodeRequest t.ds (parseId t.node t.path j) .parseScript (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings text)
 
 def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Script.Item) : M Request :=
   match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) t.tables t.contracts it.sql with
-  | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze (s.extend m)
+  | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze ((s.hiding it.hides).extend m)
   | .error l => stopAsk t.node l
 
 /-! ## The replay -/
@@ -92,7 +100,7 @@ def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
     match ← answerOf t.ds t.responses t.node r with
     | none => .ok (.wait [r])
     | some (m, payload) =>
-      match GoogleSql.Tree.Script.items text m with
+      match GoogleSql.Tree.Script.items t.served text m with
       | .error e => stopReasons t.node e
       | .ok its =>
         match ← t.items j 0 s its [] with
@@ -120,7 +128,7 @@ inductive Items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scr
 inductive Jobs (t : Desk) : Nat → Scope → List String → List Command → Scope → Prop
   | nil {j s} : Jobs t j s [] [] s
   | cons {j s text texts r m its cs s' cs' s''} : t.parse j text = .ok r → Answered t.ds t.responses r m →
-      GoogleSql.Tree.Script.items text m = .ok its → Items t j 0 s its cs s' → Jobs t (j + 1) s'.nextJob texts cs' s'' →
+      GoogleSql.Tree.Script.items t.served text m = .ok its → Items t j 0 s its cs s' → Jobs t (j + 1) s'.nextJob texts cs' s'' →
       Jobs t j s (text :: texts) (cs ++ cs') s''
 
 theorem answered_of {ds : Descriptors} {rs : List Response} {n : String} {r : Request} {m : Msg} {payload : ByteArray}

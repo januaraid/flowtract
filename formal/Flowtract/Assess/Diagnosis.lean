@@ -262,7 +262,7 @@ private def kindWord (k : String) : String := String.ofList (k.toList.takeWhile 
 /-- 意味: 読み取りか変換が断った理由が、何についてのものか。 -/
 def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .field m f => ofField m f
-  | .value m f _ _ => ofField m f
+  | .value m f _ _ => if f = "effects of outside processing" then .matter .missingContract else ofField m f
   | .node _ arm =>
     match Feature.ofArm arm with
     | .otherConstruct => Feature.ofMessage arm
@@ -773,7 +773,7 @@ def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List Strin
   | j, s, text :: texts =>
     match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node) with
     | .ok (some (m, _)) =>
-      match GoogleSql.Tree.Script.items text m with
+      match GoogleSql.Tree.Script.items t.served text m with
       | .error e => some (m, e)
       | .ok its =>
         match unreadItem t j 0 s its with

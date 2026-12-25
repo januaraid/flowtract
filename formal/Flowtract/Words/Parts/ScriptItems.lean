@@ -89,8 +89,8 @@ reading_phrase sxInlined (fs : List Tree.ScopeFun) (m : Proto.Msg) : "解析器�
 
 reading_phrase sxPlainStatements : "書かれたまま解析器に渡す文の、構文木での種類の一覧" := Tree.plainStatements
 reading_noun sxPart : "スクリプトの部分" note "文、条件、または文の並びの、種類と、文字列の中での場所。" := Tree.Part
-reading_phrase sxStatementFlow (n : Nat) (last : Bool) (m : Proto.Msg) :
-    "構文木の文{m}を、分岐とハンドラーのあるスクリプトとして読んだ結果（開く深さの上限：{n}、後に何も実行されないか：{last}、扱わない文があれば断る理由）" := Tree.statementFlow n last m
+reading_phrase sxStatementFlow (n : Nat) (w : Tree.Around) (last : Bool) (m : Proto.Msg) :
+    "構文木の文{m}を、分岐とハンドラーのあるスクリプトとして読んだ結果（開く深さの上限：{n}、後に何も実行されないか：{last}、周り：{w}、扱わない文があれば断る理由）" := Tree.statementFlow n w last m
 reading_phrase sxScriptFlow (m : Proto.Msg) : "スクリプトの構文木{m}の表す、分岐とハンドラーのあるスクリプト（扱わない文があれば断る理由）" := Tree.scriptFlow m
 reading_phrase sxCutsOf (o : Tree.Control.Op Tree.Part) : "並びの文{o}のために切り出すものの並び（作れなければ断る理由）" := Tree.cutsOf o
 reading_noun sxCut : "切り出すもの" note "スクリプトの文字列から切り出す場所、そこから作る文の種類、その文を実行するかどうかを決めるフラグ。" := Tree.Cut
@@ -146,9 +146,9 @@ reading_phrase sxVariableKeyFn : "変数の名前を小文字にそろえる関�
 reading_phrase sxValueText (t : Option String) (e : String) : "変数に入れる値を計算する、式{e}を型{t}に CAST する SQL の文字列（型が値なしなら、式を括弧で囲むだけ）" := Tree.valueText t e
 reading_phrase sxItemOf (sql whole : String) (known : Tree.Declared) (g : Option Nat) (span : Nat × Nat) (s : Tree.Shape) :
     "スクリプト{sql}の文{whole}（構文木での種類：{s}、場所：{span}）の、種類、解析器に渡す文字列、文の後に宣言されている変数の組（文の前に宣言されている変数：{known}、文を実行するかどうかを決めるフラグ：{g}、扱わない文なら断る理由）" := Tree.itemOf sql whole known g span s
-reading_phrase sxCutItems (sql : String) (known : Tree.Declared) (pos : Nat) (cs : List Char) (ps : List Tree.Cut) :
-    "スクリプト{sql}の先頭{pos}バイトより後ろの部分{cs}から、並び{ps}のとおりに切り出した文と条件の並び（宣言されている変数：{known}、切り出せなければ断る理由）"
-  note "その前後と間に、空白、注釈、セミコロン、構造を書く語（BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR）のほかの文字があれば、断る。" := Tree.cutItems sql known pos cs ps
+reading_phrase sxCutItems (d : List Tree.Served) (sql : String) (st : Tree.Cutting) (pos : Nat) (cs : List Char) (ps : List Tree.Cut) :
+    "スクリプト{sql}の先頭{pos}バイトより後ろの部分{cs}から、並び{ps}のとおりに切り出した文と条件の並び（途中の状態：{st}、契約が宣言した効果：{d}、切り出せなければ断る理由）"
+  note "その前後と間に、空白、注釈、セミコロン、構造を書く語（BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR）のほかの文字があれば、断る。" := Tree.cutItems d sql st pos cs ps
 
 /-! ## Script.Limits — the functions the translation of a script adds -/
 

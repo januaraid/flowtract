@@ -2148,7 +2148,11 @@ def contractLean (c : ContractDecl) : String :=
           (match x.columns with
             | some l => "some " ++ list (l.map toString)
             | none => "none") ++ "⟩") ++
-    ",\n      digest := " ++ leanStr c.digest ++ " }"
+    ",\n      digest := " ++ leanStr c.digest ++
+    (match c.effect with
+      | none => ""
+      | some e => ",\n      effect := some ⟨" ++ leanStr e.statement ++ ", " ++ (match e.reads with | [] => "[]" | ts => "[" ++ ", ".intercalate (ts.map leanStr) ++ "]") ++ ", " ++
+          (match e.gives with | .table t => ".table " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ "⟩") ++ " }"
 
 /-- The model of a run as Lean source.
 

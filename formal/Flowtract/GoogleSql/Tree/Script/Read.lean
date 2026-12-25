@@ -260,6 +260,21 @@ def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
   match cat with
   | .mk t fs => .mk t (addField "custom_function" (s.funs.map fun f => .msg f.msg) (addField "constant" (s.vars.map fun v => .msg v.msg) fs))
 
+/-- 意味: 変数 `names`（小文字の名前）が見えないときに見えるもの。文の答えは、元の `Scope` で読む。 -/
+def Scope.hiding (s : Scope) (names : List String) : Scope := { s with vars := s.vars.filter fun v => !names.contains (variableKey v.name) }
+
+/-- 題名: 見えなくした変数は、解析の要求に渡す変数の中に無い
+
+変数:
+* `s` — 文の前に見えるもの
+* `names` — 見えなくした変数の名前
+* `n` — そのうちの 1 つ -/
+theorem hidden_unseen {s : Scope} {names : List String} {n : String} (h : variableKey n ∈ names) : (s.hiding names).var? n = none := by
+  simp only [Scope.var?, Scope.hiding, List.find?_eq_none, List.mem_filter]
+  rintro v ⟨_, hv⟩ hc
+  rw [beq_iff_eq.1 hc] at hv
+  simp [h] at hv
+
 /-- **The request for a statement of a script.** `request` is the request for its text, made with `scriptSettings`, whose
 catalog has the tables the statement reads and which are not in `s.tables` (the inputs and the other nodes).
 
@@ -1496,12 +1511,12 @@ def isApart (m : Msg) : Bool :=
 意味: 答えの中に、IF の選ばれない側にあっても失敗しうる式があること。 -/
 def unprotected (m : Msg) : Bool := tally (fun _ => false) isApart m != 0
 
-/-- A name in SQL is a column before it is a variable, so such a column would be read in place of the variable of a condition.
+/-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made.
 
-意味: 答えの中に、条件が成り立ったかどうかを持つ変数（`openName`）と紛れる名前の列があること。 -/
+意味: 答えの中に、Flowtract が作った変数（`openName` など、`Dynamic.isOwn` の名前）と紛れる名前の列があること。 -/
 def hidesFlag (m : Msg) : Bool :=
   tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedColumnProto" && match x.get? "name" with
-    | some [.str n] => "flowtract_if_".toList.isPrefixOf (variableKey n).toList
+    | some [.str n] => Dynamic.isOwn (variableKey n)
     | _ => false) m != 0
 
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。実行環境について確認することは、まだ加えていない。 -/
@@ -1514,6 +1529,7 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩)⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
+  | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
   | .statement _ => do let (r, joined) ← it.raw env s m; r.commands s joined
   | .declare names true => do s.setOf true names (← (← it.raw env s m).1.asQuery)
   | .set name => do s.setOf false [name] (← (← it.raw env s m).1.asQuery)
@@ -1523,13 +1539,14 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。式の一部を変数の値によって計算したり
-しなかったりする文は、`unprotected` か `hidesFlag` なら断る。 -/
+しなかったりする文は、`unprotected` なら断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   if it.guarded && unprotected (inlined s.funs (unplaced m)) then
     refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
       "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
-  else if it.guarded && hidesFlag m then
-    refuse (.value "script" "IF or CASE" "a column whose name begins with flowtract_if_" "another name; Flowtract uses these names for conditions")
+  else if hidesFlag m then
+    refuse (.value "script" "a name" "a column whose name begins with flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_"
+      "another name; Flowtract uses these names for conditions and for values it hands on")
   else (it.effect env s m).map fun x => (x.1, { x.2 with notes := x.2.notes ++ environmentNotes it.sql m })
 
 /-! ## Nothing is lost -/
