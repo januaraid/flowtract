@@ -28,6 +28,12 @@ def Fn.variable? (f : Fn) : Option String :=
 /-- 意味: 文が始まるときに変数が持つ、型と値。変数でない名前では「なし」。 -/
 abbrev Values := String → Option (Ty × Value)
 
+/-- 意味: テーブルの名前が変数のものなら、その変数の型。 -/
+abbrev VarTypes := String → Option Ty
+
+/-- 意味: 変数の値が、どれも変数の型の値として与えられていること。 -/
+def Typed (τ : VarTypes) (V : Values) : Prop := ∀ n, τ n = (V n).map (·.1)
+
 /-- **The meaning of the functions where variables have the values `V`.** A read has exactly one outcome, the value.
 
 意味: 変数の値が `V` であるときの、関数の意味。変数を読むことの結果は、その変数の値だけで、失敗しない。ほかの関数の意味は `M` のまま。 -/

@@ -12,12 +12,6 @@ namespace Flowtract.GoogleSql.Tree
 
 open Core (Value Err)
 
-/-- 意味: テーブルの名前が変数のものなら、その変数の型。 -/
-abbrev VarTypes := String → Option Ty
-
-/-- 意味: 変数の値が、どれも変数の型の値として与えられていること。 -/
-def Typed (τ : VarTypes) (V : Values) : Prop := ∀ n, τ n = (V n).map (·.1)
-
 variable {τ : VarTypes} {V : Values}
 
 theorem Typed.some (h : Typed τ V) {n t} (ht : τ n = .some t) : ∃ v, V n = .some (t, v) := by
