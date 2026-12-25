@@ -1,6 +1,7 @@
 import Flowtract.Translate.Step
 import Flowtract.Translate.StepSound
 import Flowtract.Translate.Faithful
+import Flowtract.Translate.Sends
 import Flowtract.Translate.Refusal
 
 /-!

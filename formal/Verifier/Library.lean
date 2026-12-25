@@ -3,7 +3,8 @@ import Flowtract.Verify
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.Verify.Counterexample
-import Flowtract.Verify.CaseParts
+import Flowtract.Verify.Branches
+import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.Spec
 import Verifier.Digest
 
@@ -29,10 +30,13 @@ with, and are part of the executable:
   declarations by line. A theorem is never followed into its proof.
 * **Lemmas** (`group = "lemma"`): every theorem and definition of the module
   `Flowtract.GoogleSql.Core.Lemmas` (supporting lemmas about the evaluation of SQL, written for
-  authors of proofs), then the fixed list `goalLemmas`. A theorem is shown by its
+  authors of proofs), then the fixed lists `goalLemmas` and `stateLemmas`, the latter for tables that keep their content. A theorem is shown by its
   documentation comment and its statement as Lean prints it from the checked type (with
   the namespaces `Flowtract`, `Flowtract.Verify` and `Flowtract.GoogleSql.Core` open) — not as
   written, and never with a part of its proof.
+
+The instruction text prints less than these lists where a reader does not need it (`Item.isFunction`, `Item.isState`); the
+machine-readable work package has all of them.
 
 The selection is for the reader; it is not a definition of what a proof may use (a proof
 may use every declaration of the formal package and of Lean). What is not covered: a
@@ -57,6 +61,8 @@ structure Item where
   group : String
   /-- The content identity of the declaration (`Flowtract.Catalog.Decl.digest`). -/
   digest : String
+  /-- The module that declares it. -/
+  modul : String
   /-- The Lean text: a definition as written; a theorem as its documentation comment and
   its statement as Lean prints it. -/
   text : String
@@ -64,8 +70,13 @@ structure Item where
 
 instance : ToExpr Item where
   toTypeExpr := .const ``Item []
-  toExpr x := mkApp5 (.const ``Item.mk []) (toExpr x.name) (toExpr x.kind) (toExpr x.group)
-    (toExpr x.digest) (toExpr x.text)
+  toExpr x := mkApp6 (.const ``Item.mk []) (toExpr x.name) (toExpr x.kind) (toExpr x.group)
+    (toExpr x.digest) (toExpr x.modul) (toExpr x.text)
+
+/-- The meaning of a single SQL function or of one of the rarer aggregates: a reader looks up the few the SQL calls. -/
+def Item.isFunction (x : Item) : Bool :=
+  x.kind == "definition" && x.modul != "Flowtract.GoogleSql.Core.Agg.Basic" &&
+    ["Builtin.", "Lib.", "Agg."].any fun p => x.modul.startsWith ("Flowtract.GoogleSql.Core." ++ p)
 
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The roots of the definitions: the goals. -/
@@ -90,9 +101,24 @@ def goalLemmas : List Name :=
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
     ``Rel.rowwise_once, ``Rel.rowwise_once_map,
+    -- no failure, and what a query keeps of the rows it reads
+    ``Rel.quiet_risks, ``Den.Keeps.scan, ``Den.Keeps.filter, ``Den.Keeps.project, ``Den.Keeps.apply, ``Den.Keeps.window, ``Den.Keeps.join,
+    ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key,
     -- counterexamples
     ``postRefutes_of, ``runRefutes_of, ``conforms_nil, ``Counterexample.world_conforms, ``plainWorld, ``askWorld,
     ``runRefutes_cause, ``postRefutes_not_goal, ``runRefutes_not_goal ]
+
+open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
+/-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
+def stateLemmas : List Name :=
+  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
+    ``Merge.Rules.upsert_rows,
+    ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
+    ``keyed_append, ``Merge.each, ``Rel.newer_rows]
+
+/-- Said of tables that keep their content only. -/
+def Item.isState (x : Item) : Bool :=
+  x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." || x.modul == "Flowtract.Verify.Branches" || stateLemmas.any (·.toString == x.name)
 
 /-- The module of the supporting lemmas. -/
 def lemmasModule : Name := `Flowtract.GoogleSql.Core.Lemmas
@@ -157,8 +183,8 @@ def collect (roots : List Name) (withLemmas : Bool) : TermElabM (List Item) := d
   let mut lemmas : Array (Name × Nat) := #[]
   for n in env.header.moduleData[lemmasIdx]!.constNames do
     if let some (_, a, _) ← written n then lemmas := lemmas.push (n, a)
-  let lemmaNames := if withLemmas then (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas else []
-  for n in goalLemmas do
+  let lemmaNames := if withLemmas then (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas ++ stateLemmas else []
+  for n in goalLemmas ++ stateLemmas do
     unless env.contains n do throwError "library: no declaration {n}"
   for n in roots do
     unless env.contains n do throwError "library: no declaration {n}"
@@ -213,18 +239,28 @@ def collect (roots : List Name) (withLemmas : Bool) : TermElabM (List Item) := d
         if a = 0 || b < a || b > lines.size then throwError "library: position of {n} is outside its file"
         pure ("\n".intercalate (lines.extract (a - 1) b).toList)
     items := items.push
-      { name := n.toString, kind := if isThm then "theorem" else "definition", group, digest := d.digest
+      { name := n.toString, kind := if isThm then "theorem" else "definition", group, digest := d.digest, modul := m.toString
         text }
   return items.toList
 
+/-- 64 items at a time. The compiler of Lean goes through a definition as deep as it is long, and has a limit on that; so each part is a
+definition of its own. -/
+partial def parts (l : List Item) : List (List Item) := if l.isEmpty then [] else l.take 64 :: parts (l.drop 64)
+
 open Lean Elab Term Meta in
-elab "library_items%" : term => do return toExpr (← collect goalRoots true)
+elab "library_items%" : term => do
+  let type := toTypeExpr (List Item)
+  let names ← (parts (← collect goalRoots true)).mapM fun part => do
+    let name ← mkAuxDeclName `part
+    addAndCompile (.defnDecl { name, levelParams := [], type, value := toExpr part, hints := .abbrev, safety := .safe })
+    return Lean.mkConst name
+  mkListLit type names
 
 open Lean Elab Term Meta in
 elab "author_items%" : term => do return toExpr (← collect authorRoots false)
 
 /-- **The declarations of the formal package a work package shows.** -/
-def items : List Item := library_items%
+def items : List Item := library_items%.flatten
 
 /-- **The declarations of the formal package the work package of a requirement shows**
 (`instruct --task formalize` and `amend`): what the roots of an author reach (`authorRoots`),
