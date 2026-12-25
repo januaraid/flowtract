@@ -21,9 +21,10 @@ do has to stay possible, whether the body needs them or not. So:
 A call stays as it is, and is then refused as an unknown function, if it is written with SAFE or with a hint. The body may contain no query: its
 scans carry lists of column numbers of their own.
 
-The documents do not say in which order arguments and body are evaluated, or how often an argument is; the form above permits
-an error of an argument that the body does not need. That an argument has one value in the whole body, also where it is `RAND()`, is trusted and
-stated in the trust statements (`Translate.trustStatements`).
+What a call means is defined beside it (`FunDef.Ev`, `Script.Called`): every argument has one value in the whole body, also where it is `RAND()`.
+That nothing such a call may give is lost by the form above is proved for the calls `Script.Kept` accepts; the others are refused. The documents do not say
+in which order arguments and body are evaluated, or how often an argument is; that BigQuery means this by a call is trusted and stated in
+the trust statements (`Translate.trustStatements`).
 
 This file also has the functions that replace parts of an answer; `Script.Read` uses them for variables.
 -/
