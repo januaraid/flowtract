@@ -281,7 +281,7 @@ def stateSatisfies (n : String) (inv : Table → Prop) : AssumptionDef where
   tables := [n]
   pred db := ∀ t, db n = some t → inv t
 
-theorem stateSatisfies_holds [RunMoment] {n : String} {inv : Table → Prop} {db : Database} :
+theorem stateSatisfies_holds {_ : RunMoment} {n : String} {inv : Table → Prop} {db : Database} :
     (stateSatisfies n inv).holds db ↔ ∀ t, db n = some t → inv t := by
   simp only [stateSatisfies, AssumptionDef.holds, List.mem_singleton,
     forall_eq, restrictTo, ↓reduceIte]

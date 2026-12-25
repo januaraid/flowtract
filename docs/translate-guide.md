@@ -105,7 +105,7 @@ end Shop
 schemas = "Shop.inputs"
 ```
 
-**外部の関数とモデルの契約。** `ML.PREDICT`、リモート関数、ユーザー定義関数など、Flowtract が厳密な意味論を持たない処理を SQL が呼ぶときは、
+**外部の関数とモデルの契約。** `ML.PREDICT`、`SEARCH`、リモート関数、ユーザー定義関数など、Flowtract が厳密な意味論を持たない処理を SQL が呼ぶときは、
 その処理について分かっていることを `Contract` として宣言し、`List Flowtract.GoogleSql.Core.Contract` 型の定数にまとめて、`[catalog]` に `contracts` として書く。
 呼ばないプロジェクトには要らない。契約に書ける条項と、書かないときの意味は `docs/external-contracts.md` 2 章にある。
 
@@ -114,14 +114,14 @@ import Flowtract.GoogleSql.Core.Contract
 open Flowtract.GoogleSql.Core
 
 def churn : Contract :=
-  { callee := ⟨"ML.PREDICT", some "my-project.ml.churn"⟩
+  { callee := { fn := "ML.PREDICT", model := some "my-project.ml.churn" }
     form := .rowwise [.int64, .int64] [("predicted_churn", .float64)]
     inputs := ["customer_id", "amount_cents"]
     placement := some .before
     rows := { min := 1, max := some 1 } }
 
 def score : Contract :=
-  { callee := ⟨"my-project.fn.score", none⟩, form := .scalar [.int64] .int64 }
+  { callee := { fn := "my-project.fn.score" }, form := .scalar [.int64] .int64 }
 
 def contracts : List Contract := [churn, score]
 ```
@@ -133,14 +133,15 @@ contracts = "Shop.contracts"
 ```
 
 - 契約は 1 つずつ、名前の付いた定数にする。名前、型、行数などの、解析に使う部分は**リテラル**で書く。`allows` と `fails` は Lean の命題で、自由に書ける。
-- 相手は、関数の完全な名前（`ML.` と `AI.` の関数はその名前）と、モデルを取る関数ではモデルの完全な名前で決まる。SQL の書き方と文字まで同じでなければ、
-  契約があるとはみなさない。`AI.IF` は宣言できない。
-- 引数の型と、入力の列の名前（`inputs`）は、呼び出しと一致しなければならない。定数の引数を宣言した契約は、それを省いた呼び出しには使えない。
-- 行ごとの関数（`.rowwise`）の `inputs` に無い列も渡してよく、値を変えずに出力される。新しい列が入力の列の前に来るか後に来るかを、`placement`（`.before` か `.after`）で書く。
-  既定は無く、書いていない契約を使う呼び出しは断る（4）。行ごとの表関数でない契約に `placement` を書くと、使えない宣言として断る（3）。1 つの関数の契約どうしで置き場所が違えば、それも断る。列の順序、入力の列がそのまま写ること、
-  入力の 1 行に対する結果の行数は、外部で確認する前提になる。順序によらない SQL にするには、`SELECT *` でなく列の名前を書く。
+- 相手は、関数の名前（`SEARCH`、`ML.PREDICT`、`dataset.f`、`project.dataset.f`）と、モデルを取る関数ではモデルの名前で決まる。SQL の書き方と文字まで同じでなければ、
+  契約があるとはみなさない。Flowtract が意味を与えている関数（`flowtract describe` の `functions`）の契約は、断る。
+- 引数の型と名前は、呼び出しと一致しなければならない。名前は、表関数に渡す表の列と、式の中の関数の名前付きの引数なら `inputs` に、表関数の定数の引数なら `options` に書く。
+  書いた引数を省いた呼び出しや、書いていない引数を渡す呼び出しには使えない。呼び方ごとに契約を書き、`callee` の `variant` に別々の短い語を付けて見分ける。
+- 行ごとの関数（`.rowwise`）の `inputs` に無い列も渡してよく、値を変えずに出力される。新しい列が入力の列の前に来るか後に来るかを、`placement`（`.before` か `.after`）で書ける。
+  書かなければ、結果の列を名前で読む文だけを変換し、`SELECT *` や集合演算のように順序に左右されうる文は断る（4）。順序は参照文書に無いので、書かずに、列を名前で読むのがよい。行ごとの表関数でない契約に `placement` を書くと、使えない宣言として断る（3）。1 つの関数の契約どうしで置き場所が違えば、それも断る。書いた順序、入力の列がそのまま写ること、
+  入力の 1 行に対する結果の行数は、外部で確認する前提になる。
 - 1 つのモデルに、出力の違う契約を関数ごとに宣言してよい。1 つの文がその両方を呼ぶと断る（4）。
-- 契約の無い外部の呼び出しは、名前を挙げて断る（4）。使えない宣言（型が合わない、相手が重なる、組み込み関数と同じ名前など）は 3 で断る。
+- 契約の無い外部の呼び出しは、名前を挙げて断る（4）。使えない宣言（名前と型の数が合わない、相手が重なるなど）は 3 で断る。
 - **契約が実際の処理に当てはまることは、Flowtract は確かめない。** 外部で確認する前提として、答えに挙がる。
 
 プロジェクトは、Flowtract の形式仕様の Lean パッケージに依存する必要がある（`import Flowtract.Schema` のため）。試験用のプロジェクトは、このリポジトリの
@@ -253,8 +254,8 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   dbt の `snapshot` も、更新の文（中間テーブルの作成と `MERGE`）から変換する。証明できることの限界は `docs/settings.md` にある。
   dbt の `microbatch` は、バッチ一つの実行を、どの期間についても変換する（期間の条件は成果物に無いので、本文から組み立てる。できなければ断る）。
   `copy_partitions`、知らない方式は断る。設定ごとの扱いは `docs/settings.md` にある。
-- テーブル、増分更新のテーブル、論理ビューからなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルか、依存閉包がビューだけのビューである。
-- 値の型: BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP（列の値として。リテラルと、TIMESTAMP の関数は対象外）、JSON（列の値として）、これらの ARRAY と STRUCT。
+- テーブル、増分更新のテーブル、論理ビューからなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルかビューである（テーブルを上流に持つビューについては、下の「ビューについて」）。
+- 値の型: BOOL、INT64、NUMERIC、BIGNUMERIC、FLOAT64、STRING、BYTES、DATE、TIME、DATETIME、TIMESTAMP、INTERVAL、JSON、GEOGRAPHY、RANGE（DATE、DATETIME、TIMESTAMP のもの）と、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、
   `DISTINCT`、`UNION ALL`・`UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT`（`BY NAME`・`CORRESPONDING` も）、`WITH`、`WITH RECURSIVE`（`UNION ALL` のもの。500 回で終わらない再帰は、実行時のエラーになりうるものとして扱う。終わることは証明の対象になる）、`PIVOT`・`UNPIVOT`、`TABLESAMPLE`、`UNNEST`（`WITH OFFSET`、`LEFT JOIN UNNEST(…) ON 条件` も。条件にはサブクエリも書ける）、`ORDER BY`（`NULLS FIRST`・`NULLS LAST` も）、`LIMIT`・`OFFSET`（定数）、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`= ANY (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む）、内部結合の `ON` の中のサブクエリ、式の `WITH(a AS …, 式)`、パイプ記法で同じ木になるもの。
 - `GROUP BY`・`SELECT DISTINCT`・`UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT` のキーと、`PIVOT` が使わずに残す列: JSON と GEOGRAPHY（それらを含む配列と STRUCT も）のほかの、値を扱えるすべての型。NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは同じ組で、
@@ -283,7 +284,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 依存閉包に操作（operations）がある対象。マテリアライズドビュー。
 - 対応していない更新の方式の増分更新。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: `= ALL (SELECT …)`、テーブルどうしの外部結合の `ON` の中のサブクエリ（変数や引数を、2 度以上、または `IF`・`CASE`・`AND` などの中だけで読む、式の `WITH` と、計算した引数を渡す一時的な関数の呼び出しも、サブクエリとして扱うので同じ）、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、`WITH RECURSIVE` の `UNION DISTINCT`（BigQuery も受け付けない）と `WITH DEPTH`、再帰の中の再帰、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、地理の集約（`ST_UNION_AGG` など）、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
+- 上に無い演算、関数、構文。例: `= ALL (SELECT …)`、テーブルどうしの外部結合の `ON` の中のサブクエリ（変数や引数を、2 度以上、または `IF`・`CASE`・`AND` などの中だけで読む、式の `WITH` と、計算した引数を渡す一時的な関数の呼び出しも、サブクエリとして扱うので同じ）、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、`WITH RECURSIVE` の `UNION DISTINCT`（BigQuery も受け付けない）と `WITH DEPTH`、再帰の中の再帰、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、契約の無い地理の集約（`ST_UNION_AGG` など）、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
 - 解析器は受け付けるが、BigQuery が受け付けない書き方。例: `LIMIT 1 + 1`（BigQuery で書けるのは、整数のリテラルとパラメータだけ）、複数の配列の `UNNEST`、`LIKE ANY (SELECT …)`。
 - ほかの時間帯の名前や `AT TIME ZONE` を書いた、日付や時刻の定数。例: `TIMESTAMP '2024-01-01 00:00:00 America/New_York'`。解析器の時間帯のデータが、一部の名前と年で BigQuery と違うからである。
 - 上の時間帯の名前は、定数の文面で見分ける。そのため、`STRUCT(DATE '2024-01-31' AS a, '2024-01 report' AS b)` のように、日付と、日付のように始まって（4 桁か 5 桁の数字と `-`）ほかの語を含む文字列を 1 つの定数に並べたもの、逆引用符の名前の中に `\` を書いたものも断る。
@@ -354,7 +355,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 | 0 | 変換の結果を出した。**検証の結果ではない** | |
 | 2 | 使い方の誤り | 必須のオプションが無い。Dataform に `--compiled-full-refresh` |
 | 3 | 入力が使えない | `read` が 3 とするもの。外部入力テーブルの宣言が無い・形が悪い。`flowtract.toml` に `schemas` が無い。契約の宣言が使えない。ノードの問い合わせが読むテーブルが、宣言された依存に無い（大文字・小文字の違いを含む）。dbt の増分更新のモデルに要るコンパイル結果を渡していない。書けない場所への `--out`。1,024 MB より小さい `--memory-limit`。**形式パッケージの名前で要求されたパッケージのモジュールが、このツールがビルドされたときのものでない（`formalPackageNotOfThisTool`。`verify` と同じ規則）。プロジェクトに `lakefile.toml` か `lake-manifest.json` が無い、宣言のモジュールがビルドできない、ビルド領域（`.flowtract`）がプロジェクト自身のものでない、ソースを写せない、ソースや成果物が、実行の初めに読んでいる間に変わり続けた**（`verify` と同じ区分。`docs/verify-guide.md` 7 章） |
-| 4 | 対応範囲外 | `read` が 4 とするもの（対応していない更新の方式を含む）。テーブルを上流に持つビューの対象。契約の無い外部の関数・モデル。5 章の断られるもの（深すぎる文、大きすぎる文を含む）。**プロジェクトの構成が `lakefile.lean` で書かれている。** **解析器が文を拒否した場合**（不正な SQL と、この解析器のビルドや宣言されたスキーマが受け付けない SQL を、見分けられないため、3 ではなく 4。メッセージに解析器の文が出る。現時点では 4 とすることは、オーナーの決定である。9 回目の指示） |
+| 4 | 対応範囲外 | `read` が 4 とするもの（対応していない更新の方式を含む）。契約の無い外部の関数・モデル。5 章の断られるもの（深すぎる文、大きすぎる文を含む）。**プロジェクトの構成が `lakefile.lean` で書かれている。** **解析器が文を拒否した場合**（不正な SQL と、この解析器のビルドや宣言されたスキーマが受け付けない SQL を、見分けられないため、3 ではなく 4。メッセージに解析器の文が出る。現時点では 4 とすることは、オーナーの決定である。9 回目の指示） |
 | 5 | ツールの失敗 | このビルドに解析器が入っていない。解析器のモジュールが固定したものでない。解析器の答えを読めない。上限（時間、メモリ、解析器の固定の上限）で止まった。`flowtract-model` の隣に、コンパイル済みの形式パッケージが無い（インストールの問題で、プロジェクトの問題ではない。E3.5 より前は 3 だった）。`lake` を起動できない（ツールチェーンが無い）。ビルド領域を作れない、ロックできない。Flowtract の Lean のプログラムが使うツールチェーンが見つからない（メッセージが取得のコマンドを示す）。起動した Lean の実行ファイルが異常に終わった。**SQL についての判定ではない** |
 
 どの場合をどの区分にするかは、`read` から引き継ぐものと、解析器が拒否した文を 4 とすることを除き、実装者の判断で、オーナーの決定ではない。0 以外で終わった実行は、変換を出力せず、ファイルも書かない。

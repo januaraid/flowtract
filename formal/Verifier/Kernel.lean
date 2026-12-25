@@ -377,18 +377,23 @@ def liftExpr (t : Terms) (g : Verify.GoalTerm) (thm : Expr) (rows : Option Verif
   | some m =>
     let strings := .app (.const ``List [.zero]) (.const ``String [])
     let nil := mkApp2 (.const ``Eq.refl [.succ .zero]) strings (.app (.const ``List.nil [.zero]) (.const ``String []))
+    -- the model stands for the whole pipeline (`Model.Alone`): no table is absent, and its moments and their order are the computed ones
+    let names := mkApp2 (.const ``Prod [.zero, .zero]) (.const ``String []) (.const ``String [])
+    let same (ty e : Expr) : Expr := mkApp2 (.const ``Eq.refl [.succ .zero]) ty e
+    let alone := mkApp4 (.const ``Verify.Model.Alone.mk []) m nil (same strings (.app (.const ``Verify.Model.clocks []) m))
+      (same (.app (.const ``List [.zero]) names) (.app (.const ``Verify.Model.order []) m))
     let all := t.contracts
     match g with
-    | .post s as => mkAppN (.const ``Verify.Model.program_post []) #[m, all, .const s [], assumptionsExpr as, nil, thm]
-    | .success s as => mkAppN (.const ``Verify.Model.program_success []) #[m, all, .const s [], assumptionsExpr as, nil, thm]
-    | .run as => mkAppN (.const ``Verify.Model.program_run []) #[m, all, assumptionsExpr as, nil, thm]
+    | .post s as => mkAppN (.const ``Verify.Model.program_post []) #[m, all, .const s [], assumptionsExpr as, alone, thm]
+    | .success s as => mkAppN (.const ``Verify.Model.program_success []) #[m, all, .const s [], assumptionsExpr as, alone, thm]
+    | .run as => mkAppN (.const ``Verify.Model.program_run []) #[m, all, assumptionsExpr as, alone, thm]
     | .sat as => match rows with
-      | none => mkAppN (.const ``Verify.Model.program_sat []) #[m, all, assumptionsExpr as, nil, thm]
-      | some k => mkAppN (.const ``Verify.Model.program_shown []) #[m, all, assumptionsExpr as, nil, toExpr k, thm]
+      | none => mkAppN (.const ``Verify.Model.program_sat []) #[m, all, assumptionsExpr as, alone, thm]
+      | some k => mkAppN (.const ``Verify.Model.program_shown []) #[m, all, assumptionsExpr as, alone, toExpr k, thm]
     | .postRefutes s as c =>
-      mkAppN (.const ``Verify.Model.program_postRefutes []) #[all, .const s [], assumptionsExpr as, .const c [], m, nil, nil, thm]
+      mkAppN (.const ``Verify.Model.program_postRefutes []) #[all, .const s [], assumptionsExpr as, .const c [], m, alone, nil, thm]
     | .runRefutes as c =>
-      mkAppN (.const ``Verify.Model.program_runRefutes []) #[all, assumptionsExpr as, .const c [], m, nil, nil, thm]
+      mkAppN (.const ``Verify.Model.program_runRefutes []) #[all, assumptionsExpr as, .const c [], m, alone, nil, thm]
 
 /-- **The bridging term** for the theorem `thm`: `certPost_intro all model tree s [a₁, …] cert thm`
 (and its siblings), where `cert` is the theorem `Program.toTree model = tree` the kernel

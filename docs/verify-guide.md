@@ -217,7 +217,6 @@ def churnPrediction : Flowtract.GoogleSql.Core.Contract where
   callee := { fn := "ML.PREDICT", model := some "my-project.ml.churn" }
   form := .rowwise [.int64] [("score", .float64)]   -- 1 行ごとに呼ぶ。入力の列の型と、足される列
   inputs := ["customer_id"]                         -- 契約が述べる列だけ。渡す表がほかの列を持っていてもよい
-  placement := some .before                         -- 新しい列は、入力の表の列の前（.after なら後）
   rows := { min := 1, max := some 1 }               -- 入力の 1 行に、ちょうど 1 行を返す
   allows := Clause.eachRow (Clause.floatBetween 0 0 1)
   fails := Clause.never                             -- 書かなければ、いつでも失敗しうる
@@ -227,14 +226,17 @@ def contracts : List Flowtract.GoogleSql.Core.Contract := [churnPrediction]
 
 - **書かなければ、使えないもの**: 同じ入力に同じ結果を返すこと（`same`）、値が NULL でないこと、行の数、失敗しないこと（`fails`）。
 - 失敗しうる呼び出しがあると、正常実行は証明できない。SQL が失敗の条件（たとえば NULL の入力）を避けているなら、`fails` にその条件だけを書けばよい。避けるとは、渡す値がその条件に当たらないことである。呼び出しを `IF` や `CASE` で囲んでも、避けたことにはならない。
-- `placement` は、行ごとに呼ぶ表関数（`rowwise`）では省略できない。参照文書が列の順序を定めていないからで、書かなければ、その呼び出しは対応範囲外になる。
-  結果の列は名前で読み、`SELECT *` は避ける。順序の誤りが、結果に影響しなくなる。
-- 列の順序のほかに、入力の列が変わらずに写ることと、入力の 1 行に返る行の数も、外部で確かめる。参照文書が 1 行と述べているのは `ML.PREDICT` だけである。
+- **形**（`form`）は 6 つある。式の中の関数は `.scalar`、集約は `.aggregate`、ウィンドウ関数は `.window`、行ごとに呼ぶ表関数は `.rowwise`、1 つの表を受け取る表関数は `.table`、2 つ以上の表を受け取るか、表を受け取らない表関数は `.tables`。
+- **名前のある引数**は、`AI.GENERATE` のような式の中の関数では `inputs` に、表関数の定数の引数では `options` に、名前を並べる（型は `consts`）。契約は、ちょうどその引数を渡す呼び出しだけに使える。呼び方が 2 通りあれば契約を 2 つ書き、`callee` の `variant` に別々の語を付ける。
+- 行ごとに呼ぶ表関数（`rowwise`）の結果の列は、名前で読む。`SELECT *` のように列の順序に左右されうる文は、対応範囲外になる。参照文書が、新しい列の置き場所を定めていないからである。
+  持ち主が順序を確かめたときだけ、`placement := some .before`（入力の表の列の前。`.after` なら後）と書けば、そのような文も扱う。書いた順序は、外部で確かめる前提になる。
+- スクリプトが呼び出す手続きと、計算できない `EXECUTE IMMEDIATE` は、`effect` を書いた契約で宣言する（`docs/external-contracts.md` 2.1 節）。
+- 入力の列が変わらずに写ることと、入力の 1 行に返る行の数も、外部で確かめる。参照文書が 1 行と述べているのは、`ML.PREDICT`・`ML.GENERATE_TEXT`・`ML.GENERATE_EMBEDDING` の中では `ML.PREDICT` だけである。
 - **契約は、できるだけ弱く書く。** その処理の文書が約束していることを書き、証明に要るからという理由では足さない。最終テーブルの要件を契約に書いてはならない。
   外部の AI への規則は `contractSaysWhatIsKnown`（`flowtract describe` が表示する）。
 - 矛盾した契約（どんな結果も許さない契約）からは、何も成立しない。充足可能性の定理が、宣言した契約をすべて守れることも求めるからである。
 - 実際の処理が契約を守ることは、外部で確かめる前提として、報告に並ぶ。契約の内容は識別に入り、変えると、保存した結果は再検証が必要になる。
-- 厳密な意味論のある関数の代わりに契約を置くことはできない。`flowtract translate` は、契約の要る呼び出しと、契約が無いことを示す。
+- Flowtract が意味を与えている関数（`flowtract describe` の `functions`）の代わりに、契約を置くことはできない。`flowtract translate` は、契約の要る呼び出しと、契約が無いことを示す。
 
 ### 3.2 増分更新のテーブルの要件
 
