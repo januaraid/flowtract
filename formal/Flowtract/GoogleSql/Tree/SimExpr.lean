@@ -504,7 +504,7 @@ theorem esim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
 /-! ## One operand -/
 
 theorem esim_cast {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {f : Core.Fn} {hs : List Hoist}
-    (h1 : ¬ a.type = t) (hc : castOf a.type t = some f)
+    (h1 : ¬ a.type = t) (hc : castOf a.type t s = some f)
     (h : ESim (meaning D w node) x o w db node ρo cur a e hs) :
     ESim (meaning D w node) x o w db node ρo cur (.cast t a s) (if s then .safe f [e] else .call f [e]) hs := by
   intro ρ hcl r res hr hv

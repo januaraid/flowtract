@@ -671,7 +671,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
   | .cast t a safe => do
     let (e, hs) ← a.conv D W o cur
     if a.type = t then .ok (e, hs)
-    else match castOf a.type t with
+    else match castOf a.type t safe with
       | some f => .ok (if safe then .safe f [e] else .call f [e], hs)
       | none => refuse (.value "ResolvedCast" "type" (a.type.show ++ " to " ++ t.show ++ if safe then " (SAFE_CAST)" else "") castsText)
   | .makeStruct t as => do

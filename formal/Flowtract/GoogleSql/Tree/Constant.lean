@@ -29,7 +29,9 @@ statement names a STRUCT type, the whole statement is looked at for the constant
 Trusted: that the place the analyzer states is the place of the constant, and that its text shows every conversion but those of a STRUCT around it; that
 a conversion of a constant that is not to be seen in its type nor in its text names a STRUCT type in the statement; that a constant without a place and with an explicit type comes from a
 text of the statement; that a string that does not begin with a digit, a sign, a bracket or a blank is no date and no time in any cast; that a string that
-begins with digits is a time with a zone only if they are four or five and a hyphen follows; that the analyzer computes no cast with FORMAT.
+begins with digits is a time with a zone only if they are four or five and a hyphen follows; that the place of a constant computed from a cast covers the cast. A cast with
+FORMAT may fill in the year and the month of the moment at which the analyzer runs. The analyzer does not compute one (`function_resolver.cc`: a cast is computed only without a
+format), and a constant whose text has the word FORMAT is refused all the same.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -152,21 +154,21 @@ def timeWords : List String := ["DATE", "TIME", "DATETIME", "TIMESTAMP", "RANGE"
 
 /-- **How a constant that is accepted is written.** `dated`: a date or a time occurs in its type.
 
-意味: 受け入れる定数の書き方。続けて書いた文字列は、つないだもので調べる。日付も時刻も出てこないなら、どの書き方でもよい。日付か時刻が、定数の型（`dated`）か、書かれた型の名前に
+意味: 受け入れる定数の書き方。`FORMAT` の語は無い（書式を指定した CAST は、足りない年と月を、解析した時点から補うことがあるため）。続けて書いた文字列は、つないだもので調べる。日付も時刻も出てこないなら、どの書き方でもよい。日付か時刻が、定数の型（`dated`）か、書かれた型の名前に
 出てくるなら、引用符の中身はどれも、UTC と 1952 年以後の `Asia/Tokyo` のほかの時間帯を名指ししえないもの（`harmless`）で、`AT TIME ZONE` は無い。構文として正しいことは、
 解析器が確かめている。 -/
 def ConstantText (dated : Bool) (s : List Char) : Prop :=
-  ∃ ts, textTokens s = some ts ∧ ((dated = true ∨ ∃ w ∈ timeWords, .word w ∈ ts) →
+  ∃ ts, textTokens s = some ts ∧ .word "FORMAT" ∉ ts ∧ ((dated = true ∨ ∃ w ∈ timeWords, .word w ∈ ts) →
     .word "ZONE" ∉ ts ∧ ∀ b, .quoted b ∈ ts → harmless b = true)
 
 /-- 意味: 文字列の全体が、受け入れる書き方か。 -/
 def isWritten (dated : Bool) (t : String) : Bool := match textTokens t.toList with
   | none => false
-  | some ts => !(dated || ts.any fun | .word w => w ∈ timeWords | _ => false) ||
+  | some ts => (!(dated || ts.any fun | .word w => w ∈ timeWords | _ => false) ||
       ts.all fun
         | .word w => w ≠ "ZONE"
         | .quoted b => harmless b
-        | .sign _ => true
+        | .sign _ => true) && !ts.contains (.word "FORMAT")
 
 /-- 題名: 定数の書き方の検査に通った文字列は、受け入れる書き方の定数である -/
 theorem isWritten_sound {dated : Bool} {t : String} (h : isWritten dated t = true) : ConstantText dated t.toList := by
@@ -174,7 +176,8 @@ theorem isWritten_sound {dated : Bool} {t : String} (h : isWritten dated t = tru
   split at h
   · cases h
   · rename_i ts ht
-    refine ⟨ts, ht, fun hd => ?_⟩
+    obtain ⟨h, hf⟩ := Bool.and_eq_true_iff.1 h
+    refine ⟨ts, ht, by simpa using hf, fun hd => ?_⟩
     · have hd : (dated || ts.any fun | .word w => decide (w ∈ timeWords) | _ => false) = true := by
         rcases hd with hd | ⟨w, hw, hm⟩
         · simp [hd]
