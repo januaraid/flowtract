@@ -390,9 +390,10 @@ External obligations (not established by Lean):
     range with another strategy — the implementer's judgement, not approved. For Dataform the compile result does not
     depend on the run flag, and a full refresh runs the creation query;
   - what the tools send: that they send the texts of `RawNode.runs` and
-    `UpdateStatement.jobs`, in this order and in these jobs, and that their own checks of the
-    columns (a schema change policy, a contract) send nothing that changes a table when the
-    columns agree. That the query of the creation and the query of an update have the same columns,
+    `UpdateStatement.jobs`, in this order and in these jobs, and that the statements by which they compare the
+    columns (a schema change policy, a contract) contain nothing of the author but the query and the `sql_header`. A header that
+    dbt sends once more, with these statements or with the view for the latest version of a model, and a query that cannot be sent
+    without its script are refused where they could change a table or fail (`Dbt.repeatProblems`). That the query of the creation and the query of an update have the same columns,
     as the tool compares them, is checked (`Translate.Script.keepsColumns`); that the table that is really
     there has them is confirmed outside. With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
     sees no variable of the script but the one it is given; an update that reads another one is refused
