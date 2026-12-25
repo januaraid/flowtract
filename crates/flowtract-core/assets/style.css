@@ -321,6 +321,8 @@ table.d del { background: var(--del-hi); }
 .rsg { flex: none; width: 1.4rem; margin-right: .8rem; text-align: center; color: var(--soft); user-select: none; }
 .rdiff del { background: var(--del-hi); }
 .rdiff ins { background: var(--add-hi); text-decoration: underline; font-weight: 600; }
+.rdiff del:has(> .rh), .rdiff ins:has(> .rh) { text-decoration: none; }
+details.fold[open] > .rdiff { border: 1px solid var(--rule); padding-left: 0; }
 .cd { border-top: 1px solid var(--rule); padding: .4rem 0; }
 .cd .say { color: var(--soft); margin: .2rem 0; }
 

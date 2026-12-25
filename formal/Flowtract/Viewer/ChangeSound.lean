@@ -293,8 +293,8 @@ theorem only_marked (P : Project) (D : Delta) (h : P.delta = some D) :
   unfold onlyBar at hb; rw [h] at hb
   simp only [Bool.not_true, Bool.false_eq_true, ite_false] at hb
   refine ⟨fun r hr => by rw [hl]; simp only [Project.marked, List.mem_filter, hr, true_and], fun r hr => list_shown P true r hr, ?_, ?_⟩
-  · rw [hcount]; exact hb _ (List.mem_append_left _ (.head _)) _ (has_el (.head _) (has_el (.head _) (has_text _)))
-  · exact ⟨_, hb _ (List.mem_append_left _ (.head _)) _ (has_el (.tail _ (.head _)) has_self), by simp [el, Node.on]⟩
+  · rw [hcount]; exact hb _ (List.mem_append_left _ (.head _)) _ (has_el (.tail _ (.head _)) (has_el (.head _) (has_text _)))
+  · exact ⟨_, hb _ (List.mem_append_left _ (.head _)) _ (has_el (.head _) has_self), by simp [el, Node.on]⟩
 
 /-- 題名: 比較対象があれば、要件一覧に、差分の印のある要件だけに絞るボタンがあり、絞るボタンと、すべてを表示するボタンは、そのとおりに一覧を切り替える
 
