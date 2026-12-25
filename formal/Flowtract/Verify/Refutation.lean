@@ -982,7 +982,7 @@ theorem Program.case_data {p : Case} {db : Database} (ht : P.WellTyped all) (had
       rintro ⟨n, x⟩ hx
       cases x with
       | update u => exact congrArg Segment.closure (hr n u hx)
-      | table | view | script => rfl
+      | table | view | script | cached => rfl
     show P.at cx.case = P.at p
     unfold Program.at
     rw [h5, h6, h7]

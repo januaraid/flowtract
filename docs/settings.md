@@ -41,7 +41,7 @@
 | `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。ただし、更新の文は `EXECUTE IMMEDIATE` で実行され、スクリプトの変数が見えないので、更新先を絞る条件が変数を読むものは断る。列に違いがあれば失敗するか、テーブルの列を変える | 作成のクエリと増分クエリの列の名前（大文字と小文字を区別する）を比べ、違えば断る。代わりの書き方: 両方のクエリに同じ列を書くか、`IGNORE` にする。`FAIL`、`EXTEND`、`SYNCHRONIZE` のほかの値は、意味が分からないので断る。前提: 既存のテーブルの列が、クエリの列と同じである（以前の版のコードが作ったテーブルでは、違うことがある。成果物からは分からない） |
 | `disabled`（テーブルと増分テーブル） | 3 | 実行されないので、テーブルはこのクエリから作られない。スキーマを宣言する入力テーブルとして読む | 前提: 行が実行の前からあるもので、実行の間に書き込まれず、ビューでない（警告 `disabled_table_is_input`。必ず挙げる）。成果物のクエリは使わない。ほかに断る設定（パーティションの期限など）があれば 4 |
 | `disabled`（ビューと、出力を持つ操作） | 4 | 前からあるものがビューなら、その行は、実行で変わるテーブルから計算されうる | 有効にするか、それを読まない対象を選ぶ。ビューが、実行で変わるテーブルを読まないなら、`declarations` に宣言し、そのアクションをプロジェクトから除く |
-| `materialized` | 4 | 更新するのは BigQuery で、内容の新しさが成果物から決まらない | |
+| `materialized` | 2 | ビューを、マテリアライズドビューとして読む。ビュー以外に書けば断る | 前提: その名前に別の種類のものが無い。`max_staleness` か `allow_non_incremental_definition` があれば、返る行の時点 |
 | 実行時のコンパイル（`jitCode`、`compilationMode`） | 4 | コンパイル結果に SQL が無い | |
 
 ### `bigquery`
@@ -99,7 +99,7 @@
 | `labels`、`labels_from_meta`、`resource_tags`、`persist_docs` | 1 | テーブルに付く名札と説明 | |
 | `reservation` | 1 | ジョブが使う処理能力 | |
 | `pre-hook`、`post-hook` | 2 | テーブルを書く文の前後に、フックごとに別のジョブで送る | `runs`。`{{ this }}`、`{{ this.schema }}` など（`database`、`schema`、`identifier`、`table`、`name`）、`{{ ref('モデル') }}`、`{{ ref('パッケージ', 'モデル') }}`、`{{ source('ソース', 'テーブル') }}` を名前に置き換え、注釈 `{# … #}` を除く。ほかの Jinja を含めば断る（送る文が実行のときに決まる）。プロジェクトに `this`、`ref`、`source` という名前のマクロかパッケージがあれば、その語を使うフックも断る。マクロは、モデルのファイルの `config()` の中で呼べば、展開した文が成果物に書かれる |
-| `transaction: false` のフック | – | 表・ビュー・増分更新のモデルでは、dbt が実行しない | `runs` に入れず、警告 `hook_not_run` |
+| `transaction: false` のフック | – | 表・ビュー・増分更新のモデルでは、dbt が実行しない。マテリアライズドビューでは実行する | `runs` に入れず、警告 `hook_not_run`。マテリアライズドビューでは断る |
 | `sql_header` | 2 | テーブルを書く文と同じジョブの先頭に送る | `runs`。`;` で終わっていなければ断る |
 | `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | 契約のあるテーブルは、クエリだけでなく、dbt が送る `CREATE TABLE` の文として読む。列の順序、契約の型への変換、`not_null`、`STRING(L)` と `BYTES(L)` の長さは、その文の意味になり、制限に合わない値があれば実行は失敗する。`NUMERIC(P, S)` などの桁数の指定は断る。代わりの書き方: 契約の型を `NUMERIC` にし、丸めはクエリに `ROUND` で書く。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
 | `grants`、`grant_access_to` | 3 | 読める人が変わる。行は変わらない | 前提: 実行するアカウントが権限を変えられる |
@@ -112,7 +112,7 @@
 | `catalog`、`catalog_name`、`table_format`、`file_format`、`storage_uri`、`base_location_root`、`base_location_subpath` | 4 | Iceberg・BigLake のテーブル。成果物に無いカタログに依る | |
 | `column_types` | 1 | 種（seed）だけが使う | |
 | `event_time`、`batch_size`、`lookback`、`begin`、`concurrent_batches` | 1 | マイクロバッチと、断るコンパイルの指定 `--sample` だけが使う | |
-| `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う | |
+| `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う。そこでは、`max_staleness` は返る行の時点を決め、`on_configuration_change` は `apply` 以外なら前提になる | 前提: 既にあるビューが、いまの SQL と設定から作られている（`full_refresh: true` なら不要） |
 | `packages`、`submission_method`、`enable_list_inference`、`intermediate_format`、`notebook_template_id` | 1 | Python のモデルだけが使う | |
 | `copy_materialization` | 1 | 複製（copy）だけが使う | |
 
@@ -141,7 +141,7 @@
 | ソースの `external` | 3 | 前提: 外部のテーブルの行が、実行の間変わらない |
 | 一時的（ephemeral）なモデル | – | SQL は使う側に展開済み（`extra_ctes_injected` が偽なら断る）。依存は、その先のテーブルに置き換える |
 | プロジェクトの関数を使うモデル（`functions`） | 4 | 関数の定義を読まない |
-| Python のモデル、マテリアライズドビュー、複製、独自のマテリアライゼーション、スナップショット | 4 | 種別として断る |
+| Python のモデル、複製、独自のマテリアライゼーション、スナップショット | 4 | 種別として断る |
 | シード（seed） | 3 | スキーマを宣言する入力テーブルとして読む。前提: 行がファイルから読み込まれたものである（警告 `seed_load`。必ず挙げる）。`column_types` の型が宣言と違えば、入力が使えない（3） |
 | シードの `seed` でない `materialized`、`pre-hook`、`post-hook`、`partition_expiration_days`、カタログの設定、知らないキー | 4 | そのシードを読むモデルを断る。プロジェクトが決めたキーは、確かめた版の dbt でも断るので、`meta` の下に書く |
 | テスト、分析、公開先、実行全体のフック | – | 閉包に無ければ、検証を妨げない |

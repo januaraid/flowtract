@@ -79,11 +79,13 @@ reading_phrase jsonBool (b : Bool) : "JSON の真偽値{b}" := Adapter.Json.bool
 
 reading_phrase kindTable : "テーブルの種別" := Dependency.NodeKind.table
 reading_phrase kindView : "ビューの種別" := Dependency.NodeKind.view
+reading_phrase kindMaterializedView : "マテリアライズドビューの種別" := Dependency.NodeKind.materializedView
+reading_phrase kindComputed (k : Dependency.NodeKind) : "{k}が、論理ビューかマテリアライズドビューの種別かどうか" := k.computed
 reading_phrase kindIncremental : "増分更新の種別"
   note "テーブルが既にあるとき、作り直さずに、増分クエリの結果を既にある内容に適用して更新するテーブル。" := Dependency.NodeKind.incremental
 reading_phrase kindOperation : "操作の種別" := Dependency.NodeKind.operation
 reading_phrase kindOther (name : String) : "成果物での名前が{name}の、その他の種別"
-  note "テーブル、ビュー、増分更新、操作のどれでもない種別。対応する種類として扱われることはない。" := Dependency.NodeKind.other name
+  note "テーブル、ビュー、マテリアライズドビュー、増分更新、操作のどれでもない種別。対応する種類として扱われることはない。" := Dependency.NodeKind.other name
 reading_noun graphNode : "依存グラフのノード" := Dependency.Node
 reading_phrase nodeName (n : Dependency.Node) : "{n}のノード名" := n.name
 reading_phrase nodeKind (n : Dependency.Node) : "{n}の種別" := n.kind

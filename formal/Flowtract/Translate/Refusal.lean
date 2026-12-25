@@ -235,7 +235,7 @@ theorem step_schema_missing_refused (sha : ByteArray → String) (i : StepInput)
       rw [he, error_bind]
     exact ⟨_, _, run_static_error (key _ hm'), rfl⟩
 
-/-- 題名: 必要なスキーマの宣言がそろい、依存閉包に、更新か NULL を許さない列を宣言した論理ビューがあるとき、終了コード 4 で断る
+/-- 題名: 必要なスキーマの宣言がそろい、依存閉包に、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビューがあるとき、終了コード 4 で断る
 
 変数:
 * `sha` — SHA-256 の計算
@@ -244,7 +244,7 @@ theorem step_schema_missing_refused (sha : ByteArray → String) (i : StepInput)
 * `tr` — 対象の報告
 * `declared` — プロジェクトが宣言したテーブル
 * `cs` — プロジェクトの契約
-* `n` — 依存閉包の、更新か NULL を許さない列を宣言した論理ビュー
+* `n` — 依存閉包の、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビュー
 * `s` — 依存閉包が読む外部テーブルの名前
 * `t` — 宣言されたテーブル
 * `m` — 依存閉包のノード名
@@ -256,7 +256,7 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
       rep.reading.extraction.content.nodes.find? (·.name == m) = some raw)
     (n : RawNode) (hn : n.name ∈ tr.closure)
     (hf : rep.reading.extraction.content.nodes.find? (·.name == n.name) = some n)
-    (hv : n.kind = .view) (hi : plainView n = false) : (step sha i).EndsWith 4 := by
+    (hv : n.kind.computed = true) (hi : plainView n = false) : (step sha i).EndsWith 4 := by
   obtain ⟨hr, hb, ⟨dg, hd⟩, hcs⟩ := hr
   have ht := targetReading_of hr
   obtain ⟨⟨inv, h1, h2⟩, -⟩ := hr
@@ -277,7 +277,7 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
     cases he; exact hy
   have hk : ∃ m t, checkKinds nodes = stopUnsupported m "declaration on a view" t := by
     unfold checkKinds
-    cases hx : nodes.find? fun n => n.kind == .view && !plainView n with
+    cases hx : nodes.find? fun n => n.kind.computed && !plainView n with
     | some m => exact ⟨m.name, _, rfl⟩
     | none => exact absurd (by simp [hv, hi]) (List.find?_eq_none.1 hx n hmem)
   obtain ⟨m, t, hk⟩ := hk

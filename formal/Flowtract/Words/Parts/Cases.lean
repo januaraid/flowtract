@@ -68,7 +68,7 @@ reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) 
     "実行の種類ごとの、ノード{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
   := Translate.deskOf ds rs cs e ts n
 reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
-    "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、論理ビューを読んだ時点のテーブルとして扱うか：{snap}）"
+    "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、論理ビューかマテリアライズドビューを読んだ時点のテーブルとして扱うか：{snap}）"
   note "1 つの問い合わせのノードでは、コンパイル済み SQL への答え。ほかのノードでは、実行の種類ごとに送るジョブの、文ごとの答え。全件更新の処理は、宣言が許すときに限りある。" := Translate.Origin snap desk ts moved n sql s
 reading_phrase pcCaseDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) (p : String → Core.Branch) :
     "ノードごとの場合が{p}のときに、{d}の SQL の文から見える、解析木の宣言（プロジェクトの契約：{cs}）"
@@ -76,7 +76,7 @@ reading_phrase pcCaseDecls (d : Translate.Delivered) (cs : List Translate.Contra
 
 /-! ## One node of a step (`Translate.Step`) -/
 
-reading_phrase pcDoneAtReading (d : Translate.Done) : "{d}の処理が論理ビューなら、それを、読んだ時点の結果を写し取るテーブルに替えたもの（論理ビューでなければ、そのまま）" := d.atReading
+reading_phrase pcDoneAtReading (d : Translate.Done) : "{d}の処理が論理ビューかマテリアライズドビューなら、それを、読んだ時点の結果を写し取るテーブルに替えたもの（どちらでもなければ、そのまま）" := d.atReading
 reading_noun pcLooked : "ノードを 1 つ見た結果"
   note "まだ要る解析器への要求か、読み終えたノードとその出力の列とやり取りの記録。" := Translate.Looked
 reading_phrase pcLookedWait (rs : List Translate.Request) : "ノードを読み終えるには、要求{rs}への答えがまだ要るという、ノードを見た結果" := Translate.Looked.wait rs

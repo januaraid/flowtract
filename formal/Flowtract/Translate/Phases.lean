@@ -476,16 +476,16 @@ theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract =
   simp only [queryOnly, Bool.and_eq_true, List.isEmpty_iff] at h
   exact h.2
 
-/-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューは行を持たないので、どちらの宣言も扱わない。 -/
+/-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューとマテリアライズドビューには行を書き込まないので、どちらの宣言も扱わない。 -/
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
 
-/-- Step 5: a logical view that is declared like a table that holds rows is outside the supported range. Whether the SQL sent before and
+/-- Step 5: a logical or materialized view that is declared like a table that is written is outside the supported range. Whether the SQL sent before and
 after its query can be passed over is judged when the statements are read (`viewStep`). -/
 def checkKinds (nodes : List RawNode) : M Unit :=
-  match nodes.find? fun n => n.kind == .view && !plainView n with
+  match nodes.find? fun n => n.kind.computed && !plainView n with
   | some n =>
     stopUnsupported n.name "declaration on a view"
-      "the artifact declares an update, or a column that is NOT NULL, for a logical view, which holds no rows of its own; this is not supported"
+      "the artifact declares an update, or a column that is NOT NULL, for a view or a materialized view, into which no rows are written; this is not supported"
   | none => .ok ()
 
 /-- `Schema.typeOfName`, with the other names GoogleSQL has for INT64, NUMERIC and BIGNUMERIC, which people write in a dbt project.
@@ -699,14 +699,14 @@ theorem targetReading_ok {i : StepInput} {rep : ReadReport} {tr : TargetReport}
     · cases h
   · cases h
 
-/-- 題名: 変換が扱う論理ビューには、どれも、更新の宣言も、NULL を許さない列の宣言も無い
+/-- 題名: 変換が扱う論理ビューとマテリアライズドビューには、どれも、更新の宣言も、NULL を許さない列の宣言も無い
 
 変数:
 * `target` — 対象
 * `nodes` — 依存閉包のノード
 * `n` — そのうちの 1 つ -/
 theorem checkKinds_ok {nodes : List RawNode}
-    (h : checkKinds nodes = .ok ()) : ∀ n ∈ nodes, n.kind = .view → plainView n = true := by
+    (h : checkKinds nodes = .ok ()) : ∀ n ∈ nodes, n.kind.computed = true → plainView n = true := by
   unfold checkKinds at h
   split at h
   · cases h

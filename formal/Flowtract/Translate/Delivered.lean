@@ -220,15 +220,30 @@ def stateBeforeRunText : String :=
 def runsCoveredText : String :=
   "For every statement about a target that keeps its content: the propositions proved for the runs that find no table (tableAbsent) and for the runs that find it (tablePresent), each with what its accepted proofs cover and the assumptions they use about rows before the run, of the target or of a table upstream that keeps its content. Entries on both sides do not say that the statement holds after repeated runs: for that, the rows one run leaves must satisfy what the next one assumes (Flowtract.Verify.Program.after_every_run)."
 
-/-- What a verification says of a target that is a logical view over tables of the pipeline.
+/-- What a verification says of a target that is a logical view over tables of the pipeline, or a materialized view.
 
-意味: 対象が、パイプラインのテーブルを読む論理ビューであるとき、検証が何を述べ、何を述べないか。 -/
+意味: 対象が、パイプラインのテーブルを読む論理ビューか、マテリアライズドビューであるとき、検証が何を述べ、何を述べないか。 -/
 def settledViewScope : String :=
-  "The target is a logical view over tables of the pipeline. What is verified is the view's own query, evaluated once after one run of the dependency closure built these tables: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+  "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise; for a materialized view that may answer with the rows of an earlier refresh, the premise is that the contents this refresh used fit together so. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
 
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
 def viewReadingPremise : String :=
   "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
+
+/-- 意味: 対象が、いつも最新の行を返すマテリアライズドビューであるとき、外部で確認する前提の文。 -/
+def materializedReadingPremise : String :=
+  "The target is a materialized view. What is verified are the rows of its query when it is read after a run: the tables of the pipeline it depends on then hold what one run of the dependency closure left, and the external input tables it reads itself hold the rows they held during that run. What it shows while tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
+
+/-- 意味: 対象が、最後の更新の時点の行を返してよいマテリアライズドビューであるとき、外部で確認する前提の文。 -/
+def staleReadingPremise : String :=
+  "The materialized view may answer with the rows of its last refresh. What is verified are the rows of its query on the contents of the base tables that this refresh used. These may be older than the present contents and, for several base tables or partitions, of different moments. To be confirmed: the contents that one answer rests on fit together as after one complete run - the tables of the pipeline hold what one and the same run left, and the external input tables what they held during that run - and these inputs satisfy the stated premises. A refresh in the middle of a run, or between runs after one base table changed, breaks this."
+
+/-- 意味: 依存閉包の中に、最後の更新の時点の行を返してよく、実行のたびに作り直されるマテリアライズドビューがあるとき、外部で確認する前提の文。 -/
+def recreatedPremise : String :=
+  "Every run creates the materialized view again after the tables it reads; the rows a node of the same run reads from it are not older than that creation."
+
+/-- 意味: 対象のビューを読む時点についての前提の文のすべて。`targetPremise` は、このどれかを答える。 -/
+def readingTexts : List String := [viewReadingPremise, materializedReadingPremise, staleReadingPremise]
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
@@ -347,6 +362,7 @@ theorem SameData.stages : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : View
   | _, _, _, _, [] => rfl
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
   | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages (h.set n cols) vs rest]
+  | _, _, h, vs, (n, .cached q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
   | _, _, h, vs, (n, .script s outs) :: rest => by
     simp only [Stages.typed, h.segment, SameData.stages (SameData.sets (outs.map Core.Output.told) h) vs rest]
   | _, _, h, vs, (n, .update u) :: rest => by
@@ -543,6 +559,7 @@ def measured : Views → Stages → List (String × List SizeKind)
   | _, [] => []
   | vs, (n, .view q _) :: rest => measured ((n, vs.plan q) :: vs) rest
   | vs, (n, .table q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured vs rest
+  | vs, (n, .cached q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured ((n, vs.plan q) :: vs) rest
   | vs, (n, .script s _) :: rest => (n, Stages.segmentSizes vs s) :: measured vs rest
   | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs (u.create ++ u.update ++ u.refresh.getD [])) :: measured vs rest
 
@@ -555,6 +572,7 @@ def onlyViews (d : Delivered) : Bool := d.stages.states.isEmpty && (d.stages.clo
 theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMap (·.2) = Stages.sizes.go vs es
   | [], _ => rfl
   | (_, .view ..) :: rest, _ => measured_sizes rest _
+  | (n, .cached q _) :: rest, vs => by simp [measured, Stages.sizes.go, measured_sizes rest]
   | (_, .table ..) :: rest, vs | (_, .script ..) :: rest, vs | (_, .update ..) :: rest, vs => by
     simp [measured, Stages.sizes.go, measured_sizes rest vs]
 

@@ -46,6 +46,11 @@ inductive NodeKind where
 
   例: 毎日、前日分だけを追記していく `mart.sales`。 -/
   | incremental
+  /-- 意味: ノードの種別の一つ「マテリアライズドビュー」。問い合わせの結果を BigQuery が持ち、もとのテーブルが変わると更新するビュー。
+  Dataform の `materialized: true` を書いたビューと、dbt の `materialized_view`。
+
+  例: 売上の日ごとの合計を持つ `mart.daily_revenue_mv`。 -/
+  | materializedView
   | operation
   /-- A kind that is none of the above, with the name the compiled artifact gives it. An
   adapter never maps such a node to one of the other kinds.
@@ -56,6 +61,11 @@ inductive NodeKind where
   例: dbt の `snapshot`、Dataform の `assertion`。 -/
   | other (name : String)
   deriving DecidableEq, Repr
+
+/-- 意味: 自分の行を書き込まれることが無く、読む文に、定義の問い合わせの結果として見える種別（論理ビューとマテリアライズドビュー）かどうか。 -/
+def NodeKind.computed : NodeKind → Bool
+  | .view | .materializedView => true
+  | _ => false
 
 /-- 意味: パイプラインのノード一つ（テーブル、ビュー、増分更新テーブル、操作）。名前、種別、
 別名、宣言された依存先、コンパイル済み SQL の中の参照、コンパイル済みの定義の識別値、増分

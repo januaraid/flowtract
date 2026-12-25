@@ -164,6 +164,16 @@ structure RawIncremental where
   statement : UpdateStatement := .unknown "not declared"
   deriving DecidableEq, Repr
 
+/-- Which rows a materialized view may show, by its declaration.
+
+意味: マテリアライズドビューが、どの時点の行を返してよいと宣言されているか。
+* `current` — 読んだ時点の行だけ（古さの許容が無い）。
+* `stale` — 最後の更新の時点の行を返してよい。ただし、実行のたびに作り直される。
+* `lagging` — 最後の更新の時点の行を返してよく、実行をまたいで同じビューが残る（dbt）。 -/
+inductive Freshness where
+  | current | stale | lagging
+  deriving DecidableEq, Repr
+
 /-- The compiled definition of a node: what its digest covers.
 
 意味: ノードのコンパイル済みの定義。識別値（ダイジェスト）を計算する対象で、ノードの種別、作成の
@@ -185,6 +195,8 @@ structure Definition where
   runs : Runs
   /-- 意味: テーブルを作る文に列の一覧が書かれるとき、その列（名前、型、NULL を許さないか）。書かれなければ空。 -/
   contract : List ContractColumn
+  /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。 -/
+  serves : Freshness
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -245,6 +257,8 @@ structure RawNode where
   /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列の名前。Dataform のテーブルだけが持つ。クエリがその列を出力しなければ、作成は
   毎回失敗する。例: `created_at`。 -/
   layout : List String := []
+  /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。ほかの種別では、いつも `current`。 -/
+  serves : Freshness := .current
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に
@@ -261,19 +275,20 @@ def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawN
 
 /-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
 def RawNode.definition (n : RawNode) : Definition :=
-  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract⟩
+  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract, n.serves⟩
 
-/-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、増分更新）かどうか。これらの種別の
+/-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、マテリアライズドビュー、増分更新）かどうか。これらの種別の
 ノードは、テーブルを作るクエリを必ず持つ。
 
 例: 操作（operation）と「その他」は偽。 -/
-def supportedNodeKind (k : NodeKind) : Bool := k == .table || k == .view || k == .incremental
+def supportedNodeKind (k : NodeKind) : Bool := k == .table || k == .view || k == .materializedView || k == .incremental
 
 /-- 意味: ノードの種別を、報告のために文字にしたもの。「その他」は成果物に書かれた種別の名前。 -/
 def kindName : NodeKind → String
   | .table => "table"
   | .view => "view"
   | .incremental => "incremental"
+  | .materializedView => "materialized view"
   | .operation => "operation"
   | .other name => name
 
@@ -743,7 +758,7 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
       (nd.kind = .incremental →
         ∃ sql inc q, n.compiledSql = some sql ∧ n.incremental = some inc ∧
           inc.query = some q ∧
-          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract⟩ ∧
+          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract, n.serves⟩ ∧
           nd.incrementalRefs = some (refs q)) ∧
       (nd.kind ≠ .incremental → n.incremental = none) := by
   obtain ⟨hc, rfl⟩ := (normalize_ok_iff refs h e g).1 hg

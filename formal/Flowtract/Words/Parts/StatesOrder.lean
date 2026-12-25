@@ -125,7 +125,7 @@ reading_phrase stUpdateUpdate (u : Core.Update) : "{u}の、テーブルがあ�
 reading_phrase stUpdateRefresh (u : Core.Update) : "{u}の、全件更新のときに実行する文の並び（全件更新が許されていなければ値なし）" := u.refresh
 reading_phrase stUpdateMk (ts : List SqlType) (c u : Core.Segment) (r : Option Core.Segment) :
     "列の型：{ts}、作成の文：{c}、更新の文：{u}、全件更新の文：{r}からなる、状態で処理の変わるノードの定義" := Core.Update.mk ts c u r
-reading_noun stStage : "パイプラインのノードの処理" note "作り直すテーブル、論理ビュー、複数の文を順に実行する処理、実行の前の状態で処理が変わるテーブルのどれか。" := Core.Stage
+reading_noun stStage : "パイプラインのノードの処理" note "作り直すテーブル、論理ビュー、マテリアライズドビュー、複数の文を順に実行する処理、実行の前の状態で処理が変わるテーブルのどれか。" := Core.Stage
 reading_phrase stStageTable (q : Rel) (ts : List SqlType) : "{q}の結果（列の型は{ts}）で毎回作り直すテーブル" := Core.Stage.table q ts
 reading_phrase stStageView (q : Rel) (ts : List SqlType) : "{q}を定義とする、パイプラインの論理ビュー（列の型は{ts}）" := Core.Stage.view q ts
 reading_phrase stStageScript (s : Core.Segment) (outs : List Core.Output) : "文の並び{s}を順に実行する処理（後のノードが読めるテーブル：{outs}）"

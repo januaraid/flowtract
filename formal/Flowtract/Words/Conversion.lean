@@ -230,7 +230,11 @@ reading_names Flowtract.Translate.externs_not_builtin : "cs" => "契約の一覧
 reading_names Flowtract.Translate.context_unique : "cs" => "契約の一覧"
 reading_names Flowtract.Translate.extern_registered : "cs" => "契約の一覧", "n" => "答えの中の名前", "k" => "文脈番号", "m" => "モデルの名前", "d" => "由来の契約"
 reading_names Flowtract.Translate.step_origin : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "ノードのSQL", "tables" => "解析用のテーブル宣言", "t" => "宣言されたテーブル"
-reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "moved" => "更新された依存先", "v" => "ビューのまま載るか", "stmt" => "残った問い合わせ"
+reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "moved" => "更新された依存先", "v" => "論理ビューのまま載るか", "stmt" => "残った問い合わせ"
+reading_names Flowtract.Translate.step_materialized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード", "s" => "ノードの問い合わせ"
+reading_names Flowtract.Translate.step_cached : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "q" => "問い合わせの計画", "cols" => "列の型"
+reading_names Flowtract.Translate.cachedFault?_sound : "inputs" => "外部の入力テーブルの名前", "done" => "読み終えたノード", "cs" => "変換の結果", "k" => "並びの中の位置", "d" => "その位置のノード", "x" => "その変換", "q" => "問い合わせの計画", "cols" => "列の型"
+reading_names Flowtract.GoogleSql.Core.Stages.kept_never_fails : "E" => "実行の環境", "vs" => "前のビューの一覧", "n" => "マテリアライズドビュー", "q" => "その問い合わせ", "cols" => "列の型", "rest" => "後のノード", "db" => "入力", "inv" => "実行後の性質", "ch" => "選択"
 reading_names Flowtract.Translate.step_update_shape : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "c" => "作成の文の並び", "u" => "更新の文の並び", "refresh" => "全件更新の文の並び", "tables" => "解析用のテーブル宣言", "start" => "前もって分かっている名前", "own" => "作成の後のテーブル", "creation" => "作成のジョブ", "texts" => "更新のジョブ", "again" => "全件更新のジョブ", "s1" => "作成後の見える範囲", "s2" => "更新後の見える範囲", "s3" => "全件更新後の見える範囲", "after" => "更新の後のテーブル", "rebuilt" => "全件更新の後のテーブル", "r" => "全件更新の並び", "t" => "途中のテーブルの名前", "types" => "型も比べるか", "commands" => "更新時の送信文", "x" => "送る文", "cols" => "途中のテーブルの列", "m" => "作られるテーブル"
 reading_names Flowtract.Translate.fixed_responses : "sha" => "SHA-256の計算", "rs" => "差し替えた答えの一覧"
 reading_names Flowtract.Translate.refused_reading_never_translated : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
@@ -271,5 +275,21 @@ reading_phrase treeIsKeyEq (k : Tree.ColId × Tree.ColId) (e : Tree.Expr) : "式
 reading_phrase treeIsKeyOn (ks : List (Tree.ColId × Tree.ColId)) (e : Tree.Expr) :
     "条件{e}が、キーの列の組{ks}を = で比べて AND でつないだだけのものである" := Tree.IsKeyOn ks e
 reading_phrase treeEqualMeant (M : Tree.Meaning) : "{M}での = が、GoogleSQL の = である" := Tree.EqualMeant M
+
+/-! ## Materialized views -/
+
+reading_phrase stStageCached (q : Rel) (ts : List SqlType) : "{q}を定義とする、パイプラインのマテリアライズドビュー（列の型は{ts}）"
+  note "作成と更新の計算を行う、誰も読まないテーブルと、読む文に見えるビューとの 2 つになる。" := Core.Stage.cached q ts
+reading_phrase stKept (n : String) : "マテリアライズドビュー{n}の、作成と更新の計算の結果の名前" note "誰も読まない。失敗だけが実行に関わる。" := Core.refreshOf n
+reading_phrase tgStageCached (s : Tree.Stmt) : "1 つの問い合わせ{s}を定義とするマテリアライズドビューの処理" := Tree.Stage.cached s
+reading_phrase tgStageIsCached (x : Tree.Stage) : "{x}がマテリアライズドビューのものかどうか" := x.isCached
+reading_phrase tgStageIsRead (x : Tree.Stage) : "{x}が、読む文に問い合わせの結果そのものとして見えるもの（論理ビューかマテリアライズドビュー）かどうか" := x.isRead
+reading_phrase pcQueryStage (k : Dependency.NodeKind) (s : Tree.Stmt) : "種別が{k}のノードの、1 つの問い合わせ{s}からなる処理" := Translate.queryStage k s
+reading_phrase pcStageShape (snap : Bool) (k : Dependency.NodeKind) (s : Tree.Stmt) :
+    "種別が{k}のノードの、1 つの問い合わせ{s}からなる処理がモデルに載る形（読んだ時点のテーブルとして扱うか：{snap}）" := Translate.stageOf snap k s
+reading_phrase pcTargetPremise (n : Adapter.RawNode) : "対象{n}を読む時点についての、外部で確認する前提の文" := Translate.targetPremise n
+reading_phrase pcShown (vs : Core.Views) (x : Tree.Converted) : "後のノードが定義に置き換えて読むビューの並び{vs}に、変換したノード{x}がビューならそれを加えたもの" := Translate.shown vs x
+reading_phrase pcCachedFault (inputs : List String) (done : List Translate.Done) (cs : List Tree.Converted) :
+    "ノード{done}（変換の結果は{cs}、外部の入力テーブルは{inputs}）のうち、マテリアライズドビューがあるために変換を断る理由（断らなければ値なし）" := Translate.cachedFault? inputs done cs
 
 end Flowtract.Words

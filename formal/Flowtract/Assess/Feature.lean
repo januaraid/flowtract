@@ -75,10 +75,10 @@ def of (k : Dependency.NodeKind) : NodeSort :=
   | .table => .table
   | .view => .view
   | .incremental => .incremental
+  | .materializedView => .materializedView
   | .operation => .operation
   | .other s =>
     if Adapter.missingResultKind (.other s) then .incrementalIncomplete
-    else if s = Adapter.Dbt.materializedViewKind then .materializedView
     else if s = Adapter.Dataform.jitKind then .compiledAtRunTime
     else if s = "snapshot" then .snapshot
     else if s = "model/ephemeral/sql" then .ephemeral
@@ -225,10 +225,12 @@ def settingNames : List String :=
     featureKeys "projectConfig." Adapter.Dataform.projectFields ++
     featureKeys "" (Adapter.Dataform.fieldsFor .incremental) ++
     featureKeys "" (Adapter.Dataform.fieldsFor .table) ++
+    featureKeys "" (Adapter.Dataform.fieldsFor .materializedView) ++
     featureKeys "" Adapter.Dbt.topFields ++ featureKeys "metadata." Adapter.Dbt.metadataFields ++
     featureKeys "" Adapter.Dbt.nodeFields ++
     featureKeys "config." (Adapter.Dbt.configFields .incremental) ++
-    featureKeys "config." (Adapter.Dbt.configFields .table)).eraseDups
+    featureKeys "config." (Adapter.Dbt.configFields .table) ++
+    featureKeys "config." (Adapter.Dbt.configFields .materializedView)).eraseDups
 
 /-- 意味: 数える構文の名前の全体。 -/
 def allConstructNames : List String := constructNames ++ extraConstructNames

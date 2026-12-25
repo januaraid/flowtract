@@ -206,6 +206,31 @@ def optionFields : List Field :=
     { key := "max_staleness", cls := .feature []
       why := "a reader can see rows older than the last change" } ]
 
+/-- Options of `bigquery.additionalOptions` of a materialized view, which has a list of its own in BigQuery
+("materialized_view_option_list"). An option of a table that is none of a view makes the creating statement fail.
+
+意味: マテリアライズドビューの `bigquery.additionalOptions` に書ける、オプションの表。 -/
+def materializedOptionFields : List Field :=
+  [ { key := "description", cls := .noEffect, why := "a text attached to the view" },
+    { key := "friendly_name", cls := .noEffect, why := "a text attached to the view" },
+    { key := "labels", cls := .noEffect, why := "labels attached to the view" },
+    { key := "kms_key_name", cls := .premise []
+        "The account that runs the pipeline may use the encryption key."
+      why := "the rows are unchanged; without access to the key the job fails" },
+    { key := "enable_refresh", cls := .noEffect
+      why := "decides whether BigQuery refreshes by itself; a read without max_staleness shows the present rows either way" },
+    { key := "refresh_interval_minutes", cls := .noEffect
+      why := "decides how often BigQuery refreshes; a read without max_staleness shows the present rows either way" },
+    { key := "max_staleness", cls := .read
+      why := "a reader may see the rows of the last refresh" },
+    { key := "allow_non_incremental_definition", cls := .read
+      why := "BigQuery accepts more queries, and a reader may see the rows of the last refresh" },
+    { key := "expiration_timestamp", cls := .feature [], why := "the view disappears at that time" },
+    { key := "require_partition_filter", cls := .feature [], why := "no option of a materialized view: the statement fails" },
+    { key := "partition_expiration_days", cls := .feature [], why := "no option of a materialized view: the statement fails" },
+    { key := "default_rounding_mode", cls := .feature [], why := "no option of a materialized view: the statement fails" },
+    { key := "enable_change_history", cls := .feature [], why := "no option of a materialized view: the statement fails" } ]
+
 /-- Keys of `bigquery`, for a table with (`partitioned`) or without `partitionBy`.
 
 意味: `bigquery` のキーの表。`partitioned` は `partitionBy` があるかどうかで、パーティションの有効期限と
@@ -276,6 +301,17 @@ def optionProblems (options : Json) : List (String × String) :=
         else some ("not a plain value: bigquery.additionalOptions." ++ kv.1, kv.2.render)
     | none => some ("not a text: bigquery.additionalOptions." ++ kv.1, kv.2.render)
 
+/-- Whether a table is declared as a materialized view (`materialized: true`).
+
+意味: テーブルが、マテリアライズドビューとして宣言されていること（`materialized` が true）。 -/
+def isMaterializedView (t : Json) : Bool :=
+  match t.get? "materialized" with
+  | some (.bool true) => true
+  | _ => false
+
+/-- 意味: アクションの `bigquery.additionalOptions` に使うオプションの表。マテリアライズドビューでは、テーブルとは別の表。 -/
+def optionsOf (a : Json) : List Field := if isMaterializedView a then materializedOptionFields else optionFields
+
 /-- What the objects inside an action declare that is refused: unknown keys and refused settings of
 `target`, `canonicalTarget`, the entries of `dependencyTargets`, `actionDescriptor`, the entries
 of its `columns`, `bigquery` and its `additionalOptions`.
@@ -292,7 +328,7 @@ def nestedUnsupported (a : Json) : List (String × String) :=
   classifyItems columnFields "actionDescriptor." ((a.get? "actionDescriptor").getD (.obj []))
     "columns" ++
   classifyAt (bigqueryFields (partitioned a)) "" a "bigquery" ++
-  classifyAt optionFields "bigquery." (bigqueryOf a) "additionalOptions" ++
+  classifyAt (optionsOf a) "bigquery." (bigqueryOf a) "additionalOptions" ++
   optionProblems (((bigqueryOf a).get? "additionalOptions").getD (.obj []))
 
 /-- Keys of every table of a supported kind.
@@ -317,7 +353,7 @@ def commonFields : List Field :=
     { key := "postOps", cls := .read, shape := isStrs
       why := "SQL sent after the statement that writes the table, in the same script" },
     { key := "materialized", cls := .feature [.bool false]
-      why := "a materialized view is refreshed by the engine; how fresh it is cannot be determined" },
+      why := "only an action of the type view can be a materialized view" },
     { key := "hermeticity", cls := .noEffect, why := "not used when the action is run" },
     { key := "fileName", cls := .noEffect, record := true },
     { key := "tags", cls := .noEffect, why := "only selects which actions a run includes" },
@@ -351,6 +387,13 @@ that the compiler can write there although nothing reads them.
 def plainFields : List Field :=
   commonFields ++
   [ { key := "where", cls := .noEffect, why := "not used: the table is not incremental" } ]
+
+/-- 意味: マテリアライズドビューのキーの表。`materialized` は、断る設定ではなく、種別を決める宣言として読む。 -/
+def materializedFields : List Field :=
+  plainFields.map fun f =>
+    if f.key == "materialized" then
+      { f with cls := .read, why := "the view is a materialized view: BigQuery keeps the rows of its query and refreshes them" }
+    else f
 
 /-- Keys of an operation.
 
@@ -430,8 +473,8 @@ def declarationFields : List Field :=
 
 /-- 意味: Dataform の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
-  [targetFields, columnFields, descriptorFields, optionFields, bigqueryFields true, bigqueryFields false,
-    plainFields, incrementalFields, operationFields, topFields, projectFields, declarationFields]
+  [targetFields, columnFields, descriptorFields, optionFields, materializedOptionFields, bigqueryFields true, bigqueryFields false,
+    plainFields, materializedFields, incrementalFields, operationFields, topFields, projectFields, declarationFields]
 
 /-- 題名: Dataform のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
 
@@ -465,43 +508,21 @@ def isJit (t : Json) : Bool :=
     ((t.get? "actionDescriptor").bind (·.getStr? "compilationMode")) ==
       some "ACTION_COMPILATION_MODE_JIT"
 
-/-- 意味: マテリアライズドビューの種別の名前。利用者に見せる拒否の理由に、そのまま出る。 -/
-def materializedViewKind : String := "materialized view"
-
-/-- Whether a table is declared as a materialized view (`materialized: true`).
-
-意味: テーブルが、マテリアライズドビューとして宣言されていること（`materialized` が true）。 -/
-def isMaterializedView (t : Json) : Bool :=
-  match t.get? "materialized" with
-  | some (.bool true) => true
-  | _ => false
-
-/-- The kind of a table: a supported kind only if `type` and `enumType` both name it, the
-table is not compiled at run time and it is not a materialized view; any other type is
-carried as written.
-
-A **materialized view** is carried as the kind `materialized view` and is therefore
-outside the supported range, with that name as the reason a user sees. It is neither a
-table nor a logical view: it is a third way of execution (its content is refreshed and
-recomputed by the engine, and how fresh it is affects what a requirement can say). Its
-support is planned after phase E7 (owner decision of the ninth directive); until then it
-is refused and never read as a view.
+/-- The kind of a table: a supported kind only if `type` and `enumType` both name it and the
+table is not compiled at run time; any other type is carried as written. A view with `materialized: true` is a
+**materialized view**. On another type `materialized: true` is a refused setting (`commonFields`).
 
 意味: テーブルの種別。実行時にコンパイルされるテーブル（`isJit`）は、`type` が何であっても
-「その他」（名前は `jitKind`）。マテリアライズドビュー（`materialized` が true）は「その他」（名前は
-`materialized view`）で、対応範囲の外であり、利用者にはその名前が理由として示される。通常の
-テーブルとも論理ビューとも違う実行方式（内容の更新・再計算とデータの鮮度が要件の成立に関わる）で
-あり、対応は E7 より後に計画している（所有者の決定）。それまでは理由つきで断り、ビューとして読む
-ことはしない。それ以外は、`type` と `enumType` の両方が同じ対応している種別を指すときだけ、その種別。
+「その他」（名前は `jitKind`）。それ以外は、`type` と `enumType` の両方が同じ対応している種別を指すときだけ、その種別。
+ビューのうち、`materialized` が true のものは「マテリアライズドビュー」（ビュー以外に書かれた `materialized` は、断る設定）。
 それ以外は、当てはめずに「その他」（`type` に書かれた名前。無ければ `enumType`、どちらも無ければ
 `unknown`）。 -/
 def kindOf (t : Json) : NodeKind :=
   if isJit t then .other jitKind else
-  if isMaterializedView t then .other materializedViewKind else
   match t.getStr? "type", t.getStr? "enumType" with
   | some ty, some en =>
     match typePairs.find? (fun p => p.1 == ty && p.2.1 == en) with
-    | some p => p.2.2
+    | some p => if p.2.2 = .view ∧ isMaterializedView t then .materializedView else p.2.2
     | none => .other ty
   | some ty, none => .other ty
   | none, some en => .other en
@@ -517,7 +538,7 @@ def typeConflict (t : Json) : Bool :=
 
 /-- 意味: テーブルの種別に応じたキーの表。 -/
 def fieldsFor (k : NodeKind) : List Field :=
-  if k = .incremental then incrementalFields else plainFields
+  if k = .incremental then incrementalFields else if k = .materializedView then materializedFields else plainFields
 
 /-- 意味: アクションの、名前 `k` の文字列の一覧（無ければ空）。 -/
 def textsOf (t : Json) (k : String) : List String := ((t.get? k).bind Json.strs?).getD []
@@ -668,8 +689,21 @@ def schemaPolicies : List String := ["IGNORE", "FAIL", "EXTEND", "SYNCHRONIZE"]
 def policyProblems (t : Json) : List (String × String) :=
   ((t.getStr? "onSchemaChange").toList.filter fun s => !schemaPolicies.contains s).map (("unknown value of onSchemaChange", Json.quote ·))
 
+/-- 意味: マテリアライズドビューに書かれた設定のうち、マテリアライズドビューには無いオプションとして送られ、文を失敗させるもの。 -/
+def materializedProblems (t : Json) : List (String × String) :=
+  if kindOf t = .materializedView ∧ partitioned t ∧ ((bigqueryOf t).get? "requirePartitionFilter").bind Json.bool? = some true then
+    [("bigquery.requirePartitionFilter is no option of a materialized view: the statement fails", "true")]
+  else []
+
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
-def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t ++ policyProblems t
+def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++ materializedProblems t
+
+/-- Both options permit rows of the last refresh. Every run makes the view anew, so no older rows than those of that creation.
+
+意味: マテリアライズドビューが、最後の更新の時点の行を返してよいと宣言されているか。 -/
+def servesOf (t : Json) : Freshness :=
+  let on (key : String) := (((bigqueryOf t).get? "additionalOptions").bind (·.getStr? key)).any (·.toLower != "false")
+  if kindOf t = .materializedView ∧ (on "max_staleness" ∨ on "allow_non_incremental_definition") then .stale else .current
 
 /-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。 -/
 def namePartProblems (a : Json) : List (String × String) :=
@@ -692,6 +726,7 @@ def tableNode (t : Json) : RawNode :=
     relation := backquoted (nameOf t)
     runs := if supportedNodeKind kind then runsOf t else {}
     layout := layoutOf t
+    serves := servesOf t
     declaredUnsupported :=
       if supportedNodeKind kind then
         classify (fieldsFor kind) "" t ++ nestedUnsupported t ++ openTexts (runsOf t) ++ (namePartProblems t ++ valueProblems t)
@@ -961,7 +996,7 @@ def nodes (j : Json) : List RawNode :=
 def actionSettings (fields : List Field) (t : Json) : List DeclaredSetting :=
   settingsIn fields "" t ++
   settingsIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ++
-  settingsIn optionFields "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
+  settingsIn (optionsOf t) "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
   settingsIn descriptorFields "actionDescriptor." ((t.get? "actionDescriptor").getD (.obj [])) ++
   ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).flatMap
     (settingsIn columnFields "actionDescriptor.columns.")
@@ -976,12 +1011,22 @@ def settingsOf (j : Json) (name : String) : List DeclaredSetting :=
 def actionPremises (fields : List Field) (t : Json) : List (String × String) :=
   premisesIn fields "" t ++
   premisesIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ++
-  premisesIn optionFields "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
+  premisesIn (optionsOf t) "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
   ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).flatMap
     (premisesIn columnFields "actionDescriptor.columns.")
 
+/-- What was not confirmed about the statement that creates a materialized view.
+
+意味: マテリアライズドビューを作る文について、外で確認する事実。 -/
+def materializedPremises (t : Json) : List (String × String) :=
+  if kindOf t = .materializedView then
+    [("materialized", "No object of another kind (a logical view, a table) exists under this name when the pipeline runs; whether BigQuery replaces it by a materialized view was not confirmed. BigQuery accepts the query for a materialized view.")] ++
+    if ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).isEmpty then [] else
+      [("actionDescriptor.columns", "The descriptions of the columns are sent after the creation; that BigQuery accepts this for a materialized view was not confirmed.")]
+  else []
+
 /-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
-def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsFor (kindOf t)) t
+def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsFor (kindOf t)) t ++ materializedPremises t
 
 /-- 意味: 操作一つの設定が伴う、外で確認する事実の一覧。 -/
 def operationPremises (a : Json) : List (String × String) := actionPremises operationFields a
@@ -1371,7 +1416,7 @@ theorem clause_text_unsupported (t : Json) (s : String)
     (tableNode t).unsupported ≠ [] := by
   refine table_value_unsupported t fun hnil => ?_
   simp only [valueProblems, clauseProblems, clusterProblems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at hnil
-  obtain ⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩ := hnil
+  obtain ⟨⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩, -⟩ := hnil
   rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2⟩
   · exact hp s (by simp [h1]) (by simp [h2, h3])
   · exact hc s h1 (by simp [h2])
@@ -1385,7 +1430,7 @@ theorem schema_policy_unsupported (t : Json) (s : String) (h : t.getStr? "onSche
     (tableNode t).unsupported ≠ [] := by
   refine table_value_unsupported t fun hnil => hs ?_
   unfold valueProblems at hnil
-  have h1 := (List.append_eq_nil_iff.1 hnil).2
+  have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 hnil).1).2
   unfold policyProblems at h1
   have h2 := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h1) s (by simp [h])
   simpa using h2
@@ -1401,7 +1446,7 @@ def nestedObjects (t : Json) : List (List Field × Json) :=
   ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).map
     (columnFields, ·) ++
   (t.get? "bigquery").toList.map (bigqueryFields (partitioned t), ·) ++
-  ((bigqueryOf t).get? "additionalOptions").toList.map (optionFields, ·)
+  ((bigqueryOf t).get? "additionalOptions").toList.map (optionsOf t, ·)
 
 /-- 題名: Dataform のテーブルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
 

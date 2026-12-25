@@ -173,7 +173,7 @@ def nodeForms : List (String × String × List RawNode) :=
    ("a logical view over input tables and other logical views as the target", "v", [n "w" .view, n "v" .view]),
    ("a logical view as the target with a table of the project upstream", "v", [n "t" .table, n "v" .view]),
    ("an incremental table, as the target or upstream", "t", [n "t" .incremental (some step)]),
-   ("a materialized view", "m", [n "m" (.other Dataform.materializedViewKind)]),
+   ("a materialized view", "m", [n "m" .materializedView]),
    ("an operation (SQL of its own that writes a table)", "o", [n "o" .operation])]
 
 /-- 意味: パイプラインの形のうち、ノードの種類を調べる 2 つの判定（`supportedNodeKind` と `checkKinds`）が通すもの（`yes` が真）、または断るもの。 -/

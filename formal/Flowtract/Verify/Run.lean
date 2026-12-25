@@ -496,12 +496,13 @@ def request (i : Input) : Request :=
 
 /-! ## The checkers of a run -/
 
-/-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental` 以外は
-「その他」（対応する種類として扱われない）。 -/
+/-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental`、
+`materialized view` 以外は「その他」（対応する種類として扱われない）。 -/
 def kindOf (kind : String) : Dependency.NodeKind :=
-  if kind = "table" then .table else if kind = "view" then .view else if kind = "incremental" then .incremental else .other kind
+  if kind = "table" then .table else if kind = "view" then .view else if kind = "incremental" then .incremental
+  else if kind = "materialized view" then .materializedView else .other kind
 
-/-- 題名: 対応している種別（テーブル、ビュー、増分更新）は、報告に書く名前を経ても、同じ種別に戻る
+/-- 題名: 対応している種別（テーブル、ビュー、増分更新、マテリアライズドビュー）は、報告に書く名前を経ても、同じ種別に戻る
 
 変数:
 * `k` — ノードの種別。例: 増分更新 -/
@@ -510,6 +511,7 @@ theorem kindOf_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNodeKind
   | table => simp [kindOf, Adapter.kindName]
   | view => simp [kindOf, Adapter.kindName]
   | incremental => simp [kindOf, Adapter.kindName]
+  | materializedView => simp [kindOf, Adapter.kindName]
   | operation => simp [Adapter.supportedNodeKind] at h
   | other n => simp [Adapter.supportedNodeKind] at h
 

@@ -437,12 +437,12 @@ theorem evidenceMatchedOk_iff (r : Request) : evidenceMatchedOk r = true ↔ Evi
 
 /-! ### A version is checked and its execution configuration supported -/
 
-/-- 意味: 依存グラフ g のノード n が、対応している種類（table、view、incremental）であり、かつ、成果物がそのノードについて、形式的な意味を定めていない機能を一つも宣言していないかを計算する。グラフに無いノードは false。incremental のノードの更新方式に意味が定められているかどうかは、ここではなく `closureStatus` が見る。
+/-- 意味: 依存グラフ g のノード n が、対応している種類（table、view、materialized view、incremental）であり、かつ、成果物がそのノードについて、形式的な意味を定めていない機能を一つも宣言していないかを計算する。グラフに無いノードは false。incremental のノードの更新方式に意味が定められているかどうかは、ここではなく `closureStatus` が見る。
 
 例: operation のノードは false。コンパイル結果に `snapshot` と書かれた「その他」の種別のノードも false。種別が table でも、前処理（`pre_operations`）が宣言されていれば false。 -/
 def supportedKind (g : Dependency.Graph) (n : String) : Bool :=
   match g.find? n with
-  | some nd => (nd.kind == .table || nd.kind == .view || nd.kind == .incremental) &&
+  | some nd => (nd.kind == .table || nd.kind == .view || nd.kind == .materializedView || nd.kind == .incremental) &&
       nd.declaredUnsupported.isEmpty
   | none => false
 
@@ -469,12 +469,12 @@ theorem declared_unsupported_kind (g : Dependency.Graph) (n : String) (nd : Depe
     | cons a l => rfl
   simp [supportedKind, hf, this]
 
-/-- 題名: 依存グラフに table・view・incremental のノードとして無い名前は、対応している種類ではない
+/-- 題名: 依存グラフに table・view・materialized view・incremental のノードとして無い名前は、対応している種類ではない
 
-A name that the dependency graph has no table, view or incremental node for is never of a
+A name that the dependency graph has no table, view, materialized view or incremental node for is never of a
 supported kind: an operation, a kind the adapter does not know, a name not in the graph.
 
-**依存グラフで、その名前のノードが table・view・incremental のどれでもなければ、対応している種類では
+**依存グラフで、その名前のノードが table・view・materialized view・incremental のどれでもなければ、対応している種類では
 ない。** 操作、アダプタが知らない種別、グラフに無い名前の、どれも当たる。
 
 変数:
@@ -483,13 +483,13 @@ supported kind: an operation, a kind the adapter does not know, a name not in th
 * `nd` — グラフの中でその名前を持つノード（無ければ、前提は自明に成り立つ）。例: 種別が「操作」のノード int_sales -/
 theorem other_kind_unsupported (g : Dependency.Graph) (n : String)
     (h : ∀ nd, g.find? n = some nd →
-      nd.kind ≠ .table ∧ nd.kind ≠ .view ∧ nd.kind ≠ .incremental) :
+      nd.kind ≠ .table ∧ nd.kind ≠ .view ∧ nd.kind ≠ .materializedView ∧ nd.kind ≠ .incremental) :
     supportedKind g n = false := by
   unfold supportedKind
   split
   · rename_i nd hn
-    obtain ⟨a, b, c⟩ := h nd hn
-    simp [a, b, c]
+    obtain ⟨a, b, m, c⟩ := h nd hn
+    simp [a, b, m, c]
   · rfl
 
 /-- 意味: 依存先 `d` を、形式モデルの問い合わせが読むときの名前。増分更新のノードなら、その実行の後のテーブルの名前。ソースと、ほかの種別の

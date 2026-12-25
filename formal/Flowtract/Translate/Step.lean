@@ -2,6 +2,7 @@ import Flowtract.Translate.Phases
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.GoogleSql.Tree.PipelineSim
+import Flowtract.GoogleSql.Core.Exact
 
 /-!
 # Flowtract.Translate.Step — the operation `translate`, one step at a time
@@ -38,7 +39,7 @@ checks it.
    every external input needs one and no node of the project may have one (3).
    A wildcard table that a table of the closure belongs to is 4 (`checkWildcards`).
    A dbt seed is an external input; a declaration that contradicts the artifact is 3 (`checkSeeds`).
-5. **The kinds of the nodes** (`checkKinds`): a logical view with an update or a column that is NOT NULL is 4. Other SQL beside the
+5. **The kinds of the nodes** (`checkKinds`): a logical or materialized view with an update or a column that is NOT NULL is 4. Other SQL beside the
    query of a view is judged in step 7 (`viewStep`): it is 4 unless it changes neither rows nor columns.
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
    must agree (`Dependency.checkClosure`), otherwise 3. A dependency on a Dataform assertion orders the runs only
@@ -52,7 +53,8 @@ checks it.
    (`Tree.Stmt.conv`), so that a node that cannot be handled ends the run at once, with every reason found in it
    (`Tree.Stmt.reasons`); the message says that there can be more.
 8. **The whole pipeline** is converted once more, as one value, by `Tree.Pipeline.conv` (`finished`). The result
-   of the run is the result of this one function, which the theorems are about.
+   of the run is the result of this one function, which the theorems are about. A materialized view whose stored rows could differ
+   from its query is 4 (`cachedFault?`).
 
 ## A dependency that is no table
 
@@ -201,16 +203,36 @@ structure Done where
 def Done.atReading (d : Done) : Done :=
   match d.source with
   | .single true s => { d with source := .single false s }
+  | .cached s => { d with source := .single false s }
   | _ => d
 
 /-- **A target that is a logical view over tables of the pipeline** is read after the tables were built. The model has it as a
 last table: the rows of the query of the view, evaluated once, at a time of its own, on the tables the run left. How a row is
 returned and how it is stored is the same (`Rel.answer`). That the external inputs the view reads itself are still those of the
-run is a premise (`viewReadingPremise`). A view over views stays a view.
+run is a premise (`viewReadingPremise`). A view over views stays a view. A target that is a materialized view is always read so.
 
-意味: 対象が、テーブルの上の論理ビューであるとき、その対象を、読んだ時点の結果を写し取ったテーブルとしたノードの並び。 -/
+意味: 対象が、テーブルの上の論理ビューか、マテリアライズドビューであるとき、その対象を、読んだ時点の結果を写し取ったテーブルとしたノードの並び。 -/
 def settled (target : String) (ds : List Done) : List Done :=
   if ds.any (!·.source.isView) then ds.map fun d => if d.raw.name = target then d.atReading else d else ds
+
+/-- 意味: 読んだ時点の結果としてモデルに載せる対象のノード `n` について、外部で確認する前提の文。 -/
+def targetPremise (n : RawNode) : String :=
+  match n.kind with
+  | .materializedView => if n.serves = .current then materializedReadingPremise else staleReadingPremise
+  | _ => viewReadingPremise
+
+theorem targetPremise_mem (n : RawNode) : targetPremise n ∈ readingTexts := by
+  unfold targetPremise readingTexts
+  split
+  · split <;> simp
+  · simp
+
+/-- 意味: 種別 `k` のノードの、1 つの問い合わせ `s` からなる処理。テーブル、論理ビュー、マテリアライズドビューのどれか。 -/
+def queryStage (k : Dependency.NodeKind) (s : GoogleSql.Tree.Stmt) : GoogleSql.Tree.Stage :=
+  match k with
+  | .view => .single true s
+  | .materializedView => .cached s
+  | _ => .single false s
 
 /-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。`moved` は、実行の前の状態を持つノードの名前。後のノードは、
 その後の内容（`after`）を読む。 -/
@@ -290,7 +312,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
       | .ok (s, cols, q) =>
         if !q.tables.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
+        else .ok (.done ⟨x.node, x.sql, tables, queryStage x.node.kind (reading moved q s), q.callees.eraseDups, q.tables.eraseDups, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
 /-! ## A node of several statements -/
@@ -526,7 +548,7 @@ theorem namesFree_ok {names : List String} {n : RawNode} (h : namesFree names n 
 /-- 意味: プロジェクトのテーブルの名前。 -/
 def Fixed.tableNames (f : Fixed) : List String := f.static.content.nodes.map (·.name) ++ f.static.content.sources
 
-/-- **A logical view with other SQL beside its query.** Its jobs are read as those of a table, that is, as if the query were stored under the
+/-- **A logical or materialized view with other SQL beside its query.** Its jobs are read as those of a table, that is, as if the query were stored under the
 name of the view. They are accepted if nothing but the query is left of them: a statement that writes a table, queries, sets a variable or checks something
 gives a node of its own (`GoogleSql.Tree.Command.nodes`); GRANT, REVOKE and an ALTER of descriptions (`Scope.passOver`) and DROP … IF EXISTS of the view before it is
 made give none. CREATE TEMP FUNCTION gives none either and is refused here, because BigQuery lets no view use a temporary function. The query is then the
@@ -541,7 +563,7 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
       stopUnsupported x.node.name "statements around a view"
         ("the statements of the view create the temporary function " ++ ", ".intercalate s.functions ++ "; BigQuery does not let a view use a temporary function")
     else match ns with
-    | [c] => scripted sha moved tables x (.single true c.stmt) [(D, [c])] s.notes ex
+    | [c] => scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] s.notes ex
     | _ =>
       stopUnsupported x.node.name "statements around a view"
         "what a view shows is computed when it is read, and the SQL sent before and after its query is run when it is created; beside the query of a view only statements that change neither rows nor columns are supported (GRANT, REVOKE, ALTER … SET OPTIONS of descriptions and labels)"
@@ -557,7 +579,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
   match n.incremental with
   | some inc => updateStep sha desk D moved x start creation inc
   | none =>
-    if n.kind == .view then viewStep sha desk D moved tables x start
+    if n.kind.computed then viewStep sha desk D moved tables x start
     else
       match ← (tableScript n start creation).read desk sha with
       | .inl rs => .ok (.wait rs)
@@ -624,7 +646,8 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
     readingPremises := (Adapter.outsidePremises f.static.report.reading ++
         GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
-      if p.done.any (fun d => d.raw.kind == .view && !d.source.isView) then [viewReadingPremise] else []
+      (((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
+        if p.done.any (fun d => d.source.isCached && d.raw.serves != .current) then [recreatedPremise] else [])
     notAnalysed := f.static.tr.outside }
 
 /-- 意味: 変換したノードの、出力の列を断る理由。列そのもの（`columnFault?`）のほか、分割かクラスタ化の句が挙げる列が、作成の後の
@@ -658,6 +681,107 @@ theorem outputFault_layout {f : Fixed} {x : GoogleSql.Tree.Converted} (h : outpu
       exact ⟨d, hd, by simpa using he⟩
     | false => exact (h1 (by simp only [hq, Bool.not_false])).elim
 
+/-! ### Materialized views inside the closure
+
+A reader may get rows that BigQuery stored, rows it computes again, or both. The model has the computed ones. The two are the same only where
+storing changes nothing and computing twice gives the same. -/
+
+/-- 意味: 依存閉包の中のマテリアライズドビューを断る理由。`q` は、論理ビューを開いた後の問い合わせの計画、`cols` は、その列の型。 -/
+def cachedReason? (d : Done) (q : Rel) (cols : List SqlType) : Option (String × String) :=
+  if !cols.all (·.storedAsIs) then
+    some ("materialized view", "a materialized view with a column that holds an array or a FLOAT64 value: a stored NULL array is read as an empty one and a stored -0.0 as 0.0, computed ones are not. Make the node a logical view or a table, leave the column out, or convert a FLOAT64 value, for example to NUMERIC")
+  else if !q.callees.isEmpty then
+    some ("materialized view", "a materialized view that calls an external function: whether a reader gets the stored answer or a new one is not known. Make the node a table")
+  else if q.uses fun f => f.readsClock || f.isOpen then
+    some ("materialized view", "a materialized view that uses the current time, or a function of which only facts are known: stored and computed rows can differ. Make the node a logical view or a table, or compute the value in the node that reads it")
+  else if d.raw.serves == Adapter.Freshness.lagging then
+    some ("materialized view", "a materialized view with max_staleness inside the closure: a run of dbt does not refresh it, and a reader can see older rows. Drop max_staleness, set full_refresh: true, or make the node a table or an incremental model")
+  else none
+
+/-- 意味: 後のノードが問い合わせの代わりに読む計画の並び `vs` に、変換したノード `x` を加えたもの。テーブルなら、変わらない。 -/
+def shown (vs : GoogleSql.Core.Views) (x : GoogleSql.Tree.Converted) : GoogleSql.Core.Views :=
+  match x.stage with
+  | .view q _ | .cached q _ => (x.name, vs.plan q) :: vs
+  | _ => vs
+
+/-- 意味: ノードを順にたどり、最初に断られるマテリアライズドビューの、名前と理由。 -/
+def cachedFaults : GoogleSql.Core.Views → List Done → List GoogleSql.Tree.Converted → Option (String × String × String)
+  | vs, d :: ds, x :: xs =>
+    match (match x.stage with | .cached q cols => cachedReason? d (vs.plan q) cols | _ => none) with
+    | some t => some (x.name, t)
+    | none => cachedFaults (shown vs x) ds xs
+  | _, _, _ => none
+
+/-- dbt replaces a materialized view through relations named `<view>__dbt_tmp` and `<view>__dbt_backup`, and drops what it finds there.
+
+意味: マテリアライズドビューがあるために変換を断る理由。ノードの名前、特徴、文。`inputs` は、外部の入力テーブルの名前。 -/
+def cachedFault? (inputs : List String) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  let names := inputs ++ done.map (·.raw.name)
+  match done.findSome? fun d =>
+      if d.raw.kind == .materializedView then
+        (names.find? fun m => m = d.raw.name ++ "__dbt_tmp" || m = d.raw.name ++ "__dbt_backup").map (d.raw.name, ·)
+      else none with
+  | some (n, m) => some (n, "materialized view", "the pipeline has a table " ++ m ++ ", a name that dbt uses and drops when it replaces this materialized view. Rename that table")
+  | none => cachedFaults [] done cs
+
+theorem cachedReason?_none {d : Done} {q : Rel} {cols : List SqlType} (h : cachedReason? d q cols = none) :
+    cols.all (·.storedAsIs) = true ∧ q.callees = [] ∧ (q.uses fun f => f.readsClock || f.isOpen) = false ∧ d.raw.serves ≠ .lagging := by
+  unfold cachedReason? at h
+  split at h
+  · cases h
+  rename_i h1
+  split at h
+  · cases h
+  rename_i h2
+  split at h
+  · cases h
+  rename_i h3
+  split at h
+  · cases h
+  rename_i h4
+  exact ⟨by simpa using h1, by simpa using h2, by simpa using h3, by simpa using h4⟩
+
+theorem cachedFaults_none : ∀ {ds : List Done} {xs : List GoogleSql.Tree.Converted} {k : Nat} {vs : GoogleSql.Core.Views} {d : Done} {x : GoogleSql.Tree.Converted}
+    {q : Rel} {cols : List SqlType}, cachedFaults vs ds xs = none → ds[k]? = some d → xs[k]? = some x → x.stage = .cached q cols →
+    cachedReason? d (((xs.take k).foldl shown vs).plan q) cols = none
+  | [], _, _, _, _, _, _, _, _, hd, _, _ => by simp at hd
+  | _ :: _, [], _, _, _, _, _, _, _, _, hx, _ => by simp at hx
+  | d' :: ds, x' :: xs, 0, vs, d, x, q, cols, h, hd, hx, hs => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hd hx
+    subst hd; subst hx
+    simp only [cachedFaults, hs] at h
+    split at h
+    · cases h
+    · rename_i h1; exact h1
+  | d' :: ds, x' :: xs, k + 1, vs, d, x, q, cols, h, hd, hx, hs => by
+    simp only [cachedFaults] at h
+    split at h
+    · cases h
+    · simp only [List.take_succ_cons, List.foldl_cons]
+      exact cachedFaults_none h (by simpa using hd) (by simpa using hx) hs
+
+/-- 題名: 変換が断られなかった依存閉包の中のマテリアライズドビューは、配列か FLOAT64 の値を含む列を持たず、外部の処理も、時刻も、事実だけが分かっている関数も使わず、前の実行の行を返しえない
+
+述べていないこと: そのようなマテリアライズドビューについて、BigQuery が保存した行と計算した行が同じであること。
+
+変数:
+* `inputs` — 外部の入力テーブルの名前
+* `done` — 読み終えたノードの並び
+* `cs` — その変換の並び
+* `k` — 並びの中の位置
+* `d`、`x` — その位置のノードと、その変換
+* `q`、`cols` — マテリアライズドビューの問い合わせの計画と、列の型 -/
+theorem cachedFault?_sound {inputs : List String} {done : List Done} {cs : List GoogleSql.Tree.Converted} (h : cachedFault? inputs done cs = none)
+    {k : Nat} {d : Done} {x : GoogleSql.Tree.Converted} {q : Rel} {cols : List SqlType} (hd : done[k]? = some d) (hx : cs[k]? = some x)
+    (hs : x.stage = .cached q cols) :
+    cols.all (·.storedAsIs) = true ∧ (((cs.take k).foldl shown []).plan q).callees = [] ∧
+      ((((cs.take k).foldl shown []).plan q).uses fun f => f.readsClock || f.isOpen) = false ∧ d.raw.serves ≠ .lagging := by
+  unfold cachedFault? at h
+  dsimp only at h
+  split at h
+  · cases h
+  · exact cachedReason?_none (cachedFaults_none h hd hx hs)
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
@@ -668,8 +792,11 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
       match cs.findSome? fun x => (outputFault? f x).map (x.name, ·) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        let d := assembled sha i f p cs
-        if d.Checked then .ok d else stopFailed "the converted pipeline does not pass its own checks"
+        match cachedFault? (f.static.sources.map (·.table)) p.done cs with
+        | some (n, c, t) => stopUnsupported n c t
+        | none =>
+          let d := assembled sha i f p cs
+          if d.Checked then .ok d else stopFailed "the converted pipeline does not pass its own checks"
 
 /-- 意味: 1 段の判定。成功した変換か、それ以外の終わり。 -/
 def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × Delivered) :=

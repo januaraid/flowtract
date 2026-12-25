@@ -777,8 +777,16 @@ formal model. What it rests on and does not establish:
   BigQuery evaluates a reader so is assumed; a finite number of cases was observed. A view target over
   tables of the closure is evaluated once, after the run built them (`Translate.settled`); that it is read so, with the external
   inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
-  else writes a table between the nodes. **Materialized views** are a third way of execution and are refused by the reading
-  (kind `materialized view`).
+  else writes a table between the nodes.
+* **Materialized views.** One inside the closure stands in it twice (`GoogleSql.Core.Stage.cached`): as a table nobody reads, whose errors are
+  those of creating and refreshing it, and as a view, which gives a reader the rows of the query on the present tables. Proved: nothing is lost of the
+  first (`GoogleSql.Core.Stages.kept_never_fails`), and no materialized view is taken for a table or a logical view (`Translate.step_materialized`). Assumed,
+  not proved: that BigQuery answers a query on a materialized view with the rows of its query on the present base tables, wherever they come from (stored,
+  computed again, or merged), and that it rewrites a query over the base tables to use the view only where this changes nothing. Refused
+  inside a closure, because stored and computed rows differ in the model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are
+  known, an external call (`Translate.cachedFault?`). A target is read once after the run; what that takes for granted is an outside premise
+  (`Translate.targetPremise`), and where its declaration permits older rows the premise says so. That dbt's existing object was created from the
+  SQL of this artifact is an outside premise too (`Adapter.Dbt.keptPremise`): dbt does not notice an edited text.
 * **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
   function gives only answers its contract permits, including where the contract says that equal arguments give equal results;
   that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.

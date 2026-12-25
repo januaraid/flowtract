@@ -2903,7 +2903,7 @@ theorem closureExpectedTables_complete (c : Checkers) (v : VersionIdentity) :
 declared features without formal meaning. Information only.
 
 意味: 依存グラフのノードのうち、依存閉包の外にあって、対応しているノードでないもの（種別が
-テーブル・ビュー・増分更新でない、または意味を定めていない機能を宣言している）の名前と、宣言された
+テーブル・ビュー・マテリアライズドビュー・増分更新でない、または意味を定めていない機能を宣言している）の名前と、宣言された
 機能の一覧。閉包のテーブルに書き込みうる候補として、情報として挙げるだけで、対象を拒否する理由には
 しない。依存グラフを読めなければ空（その場合、検証は別の条件で成立しない）。 -/
 def outsideWriters (c : Checkers) (v : VersionIdentity) : List (String × List (String × String)) :=
@@ -2911,7 +2911,7 @@ def outsideWriters (c : Checkers) (v : VersionIdentity) : List (String × List (
   | some g =>
     (g.nodes.filter fun n =>
       !(v.closure.map (·.1)).contains n.name &&
-        (!(n.kind == .table || n.kind == .view || n.kind == .incremental) ||
+        (!(n.kind == .table || n.kind == .view || n.kind == .materializedView || n.kind == .incremental) ||
           !n.declaredUnsupported.isEmpty)).map fun n => (n.name, n.declaredUnsupported)
   | none => []
 

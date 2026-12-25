@@ -41,6 +41,8 @@ inductive Topic where
   | existingSchema
   | inputs
   | viewReading
+  | refreshedRows
+  | recreated
   | other (text : String)
   deriving DecidableEq, Repr
 
@@ -62,6 +64,8 @@ def Topic.nameJa : Topic → String
   | .existingSchema => "実行の前からあるテーブルの列"
   | .inputs => "実行中の入力テーブル"
   | .viewReading => "ビューを読む時点"
+  | .refreshedRows => "ビューが返す行の時点"
+  | .recreated => "マテリアライズドビューの作り直し"
   | .other _ => "その他"
 
 /-- 意味: 確認する内容を述べる文（日本語）。知らない文は、書かれていたまま。 -/
@@ -82,6 +86,8 @@ def Topic.textJa : Topic → String
   | .existingSchema => "実行の前からあるテーブルが、もとの文が挙げる列を、その順序と型で持つこと。前からある行に NULL が無いことや文字列の長さは、作成者が前提として述べない限り、保証の中で使っていない。"
   | .inputs => "外部の入力テーブルの行が、1 回の実行の間に変わらないこと。変わると、パイプラインのテーブルが、違う時点の行から作られる。"
   | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままで、ビューが直接読む外部の入力テーブルも、その実行のときと同じ行を持つこと。"
+  | .refreshedRows => "マテリアライズドビューが、最後の更新の時点の行を返すとき、その更新が使ったもとのテーブルの内容が、1 回の完全な実行の後の内容として揃っていて、明示した前提を満たすこと。実行の途中や、もとのテーブルの一部だけが変わった後に更新されると、揃わない。"
+  | .recreated => "どの実行も、マテリアライズドビューを、それが読むテーブルの後に作り直し、同じ実行のほかのノードが読む行が、その作成より古くないこと。"
   | .other t => t
 
 /-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
@@ -115,7 +121,9 @@ def topicOf (e : Entry) : Topic :=
   else if e.kind = "statementSuccess" then .statements
   else if e.kind = "existingSchema" then .existingSchema
   else if e.kind = "inputsUnchanged" then .inputs
-  else if e.text = Translate.viewReadingPremise then .viewReading
+  else if e.text = Translate.viewReadingPremise ∨ e.text = Translate.materializedReadingPremise then .viewReading
+  else if e.text = Translate.staleReadingPremise then .refreshedRows
+  else if e.text = Translate.recreatedPremise then .recreated
   else match readingTopics.find? (·.1 == e.text) with
     | some x => x.2
     | none => .other e.text

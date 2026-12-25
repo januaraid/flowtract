@@ -87,6 +87,12 @@ reading_phrase definitionCreateSql (d : Adapter.Definition) : "{d}の作成のSQ
 reading_phrase definitionKind (d : Adapter.Definition) : "{d}の種別" := d.kind
 reading_phrase definitionIncremental (d : Adapter.Definition) : "{d}の増分更新の宣言" := d.incremental
 reading_phrase definitionUnsupported (d : Adapter.Definition) : "{d}の意味未定義の機能の一覧" := d.declaredUnsupported
+reading_phrase definitionServes (d : Adapter.Definition) : "{d}のマテリアライズドビューが返してよい行の新しさ" := d.serves
+reading_phrase rawServes (n : Adapter.RawNode) : "{n}のマテリアライズドビューが返してよい行の新しさ" := n.serves
+reading_noun freshnessWord : "マテリアライズドビューが返してよい行の新しさ" := Adapter.Freshness
+reading_noun freshnessCurrent : "読んだ時点の行だけ" := Adapter.Freshness.current
+reading_noun freshnessStale : "実行のたびに作り直され、最後の更新の時点の行でもよい" := Adapter.Freshness.stale
+reading_noun freshnessLagging : "実行をまたいで残り、最後の更新の時点の行でもよい" := Adapter.Freshness.lagging
 reading_phrase definitionMk (k : Dependency.NodeKind) (sql : Option String) (inc : Option Adapter.RawIncremental) (du : List (String × String)) :
     "種別：{k}、作成のSQL：{sql}、増分更新の宣言：{inc}、意味未定義の機能：{du}からなるコンパイル済みの定義" := Adapter.Definition.mk k sql inc du
 reading_phrase keyAbsent : "一意キーの宣言なし" := Adapter.DeclaredKey.absent
@@ -98,7 +104,7 @@ reading_phrase dataformByKeyOf (k : Adapter.DeclaredKey) : "Dataform でキー�
 reading_phrase dbtByKeyOf (k : Adapter.DeclaredKey) : "dbt で方式が merge のとき、キーの宣言{k}が表す更新" := Adapter.dbtByKey k
 reading_phrase dataformFullRefreshOf (b : Option Bool) : "Dataform の protected の宣言{b}から決まる全件更新の宣言" := Adapter.dataformFullRefresh b
 reading_phrase dbtFullRefreshOf (b : Option Bool) : "dbt の full_refresh の設定{b}から決まる全件更新の宣言" := Adapter.dbtFullRefresh b
-reading_phrase supportedNodeKindOf (k : Dependency.NodeKind) : "{k}が対応している種別（テーブル、ビュー、増分更新）かどうか" := Adapter.supportedNodeKind k
+reading_phrase supportedNodeKindOf (k : Dependency.NodeKind) : "{k}が対応している種別（テーブル、ビュー、マテリアライズドビュー、増分更新）かどうか" := Adapter.supportedNodeKind k
 reading_phrase toGraphOf (refs : String → List String) (h : Adapter.Definition → Digest) (e : Adapter.Content) :
     "{e}を写した共通の依存グラフ（SQL の参照は{refs}、定義の識別値は{h}で求める）" := Adapter.toGraph refs h e
 reading_phrase adapterConsistent (e : Adapter.Content) : "{e}は、読み取った内容として整合している"
@@ -350,5 +356,15 @@ reading_noun exTreeTables : "例のテーブルの内容" note "テーブル a �
 reading_noun exTreeA : "例のテーブル a の走査" := GoogleSql.Tree.Examples.a
 reading_noun exTreeB : "例のテーブル b の走査" := GoogleSql.Tree.Examples.b
 reading_noun exTreeE : "例の空のテーブル e の走査" := GoogleSql.Tree.Examples.e
+
+/-! ## The settings of materialized views -/
+
+reading_noun dataformMaterializedOptionFields : "additionalOptions に書けるマテリアライズドビューのオプションの表" := Adapter.Dataform.materializedOptionFields
+reading_phrase dataformOptionsOf (a : Adapter.Json) : "Dataform のアクション{a}の additionalOptions に使うオプションの表" := Adapter.Dataform.optionsOf a
+reading_phrase dataformMaterializedProblems (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}の設定のうち、文を失敗させるものの一覧" := Adapter.Dataform.materializedProblems t
+reading_phrase dataformMaterializedPremises (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}について、外で確認する事実の一覧" := Adapter.Dataform.materializedPremises t
+reading_phrase dbtMaterializedPremises (e : Adapter.Json) : "dbt のマテリアライズドビュー{e}について、外で確認する事実の一覧" := Adapter.Dbt.materializedPremises e
+reading_phrase dbtOutsideHookProblems (e : Adapter.Json) : "dbt のマテリアライズドビュー{e}の、transaction が false なので扱えないフックの一覧" := Adapter.Dbt.outsideHookProblems e
+reading_phrase dbtSentHeader (e : Adapter.Json) : "dbt のモデル{e}のテーブルを作る文と同じジョブで送る sql_header（無ければ値なし）" := Adapter.Dbt.sentHeader e
 
 end Flowtract.Words

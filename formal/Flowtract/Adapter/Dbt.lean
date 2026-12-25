@@ -107,7 +107,7 @@ is rendered or run (`run_query`, `{% call statement %}`), and `dbt run-operation
   exactly that relation written with backticks; otherwise the node is unsupported. A node
   without a relation (a test, an ephemeral model, an entry of `exposures`, `unit_tests`, …)
   is named by its `unique_id`. A node has no aliases.
-* **Kinds.** A model written in SQL and materialized as `table`, `view` or `incremental`
+* **Kinds.** A model written in SQL and materialized as `table`, `view`, `materialized_view` or `incremental`
   has that kind. Everything else is carried as kind `other` with its resource type (and
   for a model its materialization and language) as written, with its name and
   dependencies, so that nothing a table depends on is dropped; it is never supported.
@@ -283,8 +283,6 @@ def nameOf (leaf : String) (e : Json) : String :=
 /-- 意味: 要素の設定（`config`）。無ければ空のオブジェクト。 -/
 def configOf (e : Json) : Json := (e.get? "config").getD (.obj [])
 
-/-- 意味: マテリアライズドビューの種別の名前。利用者に見せる拒否の理由に、そのまま出る。 -/
-def materializedViewKind : String := "materialized view"
 
 /-- An incremental model that dbt replaces at every run from one query. `full_refresh: true` alone does
 not say so: the strategy `microbatch` runs one job per time span whatever this setting says, and for a strategy
@@ -302,17 +300,8 @@ def alwaysRebuilt (e : Json) : Bool :=
 
 /-- The kind of an entry of `nodes`.
 
-A model materialized as `materialized_view` is carried as the kind `materialized view`
-and is therefore outside the supported range, with that name as the reason a user sees.
-It is neither a table nor a logical view but a third way of execution (refresh,
-recomputation and freshness affect what a requirement can say); its support is planned
-after phase E7 (owner decision of the ninth directive), and until then it is refused.
-
 意味: `nodes` の要素の種別。SQL で書かれたモデルで、`materialized` が `table`・`view`・
-`incremental` のものだけが、その種別になる。`materialized` が `materialized_view` の SQL のモデルは
-「その他」（名前は `materialized view`）で、対応範囲の外であり、利用者にはその名前が理由として
-示される（通常のテーブルとも論理ビューとも違う実行方式で、対応は E7 より後に計画している。それまでは
-理由つきで断る）。それ以外は「その他」とし、書かれたままのリソースの種類（モデルでは
+`materialized_view`・`incremental` のものだけが、その種別になる。それ以外は「その他」とし、書かれたままのリソースの種類（モデルでは
 `model/materialized/言語`）を名前にする。 
 
 `full_refresh: true` を宣言した増分更新のモデルは、方式が書かれていないか `merge` か `insert_overwrite` なら、どの実行でも、作成のクエリの
@@ -328,7 +317,7 @@ def kindOf (e : Json) : NodeKind :=
       else if mat = "view" then .view
       else if mat = "incremental" then
         if alwaysRebuilt e then .table else .incremental
-      else if mat = "materialized_view" then .other materializedViewKind
+      else if mat = "materialized_view" then .materializedView
       else .other ("model/" ++ mat ++ "/" ++ lang)
     else .other ("model/" ++ mat ++ "/" ++ lang)
   else .other rt
@@ -544,8 +533,12 @@ def configFields (k : NodeKind) : List Field :=
       why := "used only by the microbatch strategy, which is not supported" },
     { key := "concurrent_batches", cls := .noEffect
       why := "used only by the microbatch strategy, which is not supported" },
-    { key := "on_configuration_change", cls := .noEffect, initial := [.str "apply"]
-      why := "used only by materialized views, which are not supported" },
+    { key := "on_configuration_change", initial := [.str "apply"]
+      cls := if k = .materializedView then .premise [.str "apply"]
+          "The options, the partitioning and the clustering of the existing materialized view are those declared here; otherwise dbt leaves it as it is (continue) or fails (fail). With max_staleness or hours_to_expiration dbt finds a difference in every run after the creation, so that fail then always fails."
+        else .noEffect
+      why := if k = .materializedView then "what dbt does when the existing view has other options than declared"
+        else "used only by materialized views" },
     { key := "freshness", cls := .noEffect
       why := "not used when the model is run; that the model is run is an outside premise" },
     { key := "labels", cls := .noEffect
@@ -556,12 +549,14 @@ def configFields (k : NodeKind) : List Field :=
       why := "tags attached to the table" },
     { key := "reservation", cls := .noEffect
       why := "the slots the job uses; that the job can start is an outside premise of every run" },
-    { key := "enable_refresh", cls := .noEffect
-      why := "used only by materialized views, which are not supported" },
+    { key := "enable_refresh", cls := if k = .materializedView then .read else .noEffect
+      why := if k = .materializedView then
+          "decides whether BigQuery refreshes by itself; with false dbt does not send max_staleness, and a read shows the present rows"
+        else "used only by materialized views" },
     { key := "refresh_interval_minutes", cls := .noEffect
-      why := "used only by materialized views, which are not supported" },
-    { key := "max_staleness", cls := .noEffect
-      why := "used only by materialized views, which are not supported" },
+      why := "used only by materialized views: how often BigQuery refreshes; a read without max_staleness shows the present rows either way" },
+    { key := "max_staleness", cls := if k = .materializedView then .read else .noEffect
+      why := if k = .materializedView then "a reader may see the rows of the last refresh" else "used only by materialized views" },
     { key := "copy_materialization", cls := .noEffect
       why := "used only by the copy materialization, which is not supported" },
     { key := "submission_method", cls := .noEffect
@@ -576,13 +571,15 @@ def configFields (k : NodeKind) : List Field :=
       why := "SQL sent before the statement that writes the table, one job per hook" },
     { key := "post-hook", cls := .read, shape := isArr
       why := "SQL sent after the statement that writes the table, one job per hook" },
-    { key := "sql_header", cls := .read
-      why := "SQL sent in the same job, before the statement that writes the table" },
+    { key := "sql_header", cls := if k = .materializedView then .noEffect else .read
+      why := if k = .materializedView then "not sent: the model is a materialized view"
+        else "SQL sent in the same job, before the statement that writes the table" },
     { key := "contract", shape := Json.isObj
-      cls := .premise [.obj [("alias_types", .bool true), ("enforced", .bool false)],
+      cls := if k = .materializedView then .noEffect else .premise [.obj [("alias_types", .bool true), ("enforced", .bool false)],
           .obj [("alias_types", .bool false), ("enforced", .bool false)]]
         "The columns of the query have the names and the types of the contract; otherwise dbt stops before the table is written."
-      why := "the table gets the columns in the order of the contract, and a NULL in a column declared not_null makes the run fail" },
+      why := if k = .materializedView then "not used: the model is a materialized view"
+        else "the table gets the columns in the order of the contract, and a NULL in a column declared not_null makes the run fail" },
     { key := "grants", cls := .premise [.obj []]
         "The account that runs the pipeline may change the rights on the table. A failure happens after the table is written, and the models that read it are then skipped."
       why := "changes who may read the table; the rows are unchanged" },
@@ -631,6 +628,19 @@ def configFields (k : NodeKind) : List Field :=
         why := "not sent: the model is a view" },
       { key := "enable_change_history", cls := .feature [.null, .bool false]
         why := "BigQuery has no such option for a view: the statement fails" } ]
+  else if k = .materializedView then
+    [ { key := "partition_by", cls := .premise [.null]
+          "The partitioning column named here is an output column of the query with the declared type, and BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile."
+        why := "how the kept rows are laid out; what a reader sees is unchanged" },
+      { key := "cluster_by", cls := .premise [.null]
+          "The clustering columns named here are output columns of the query, and BigQuery accepts the clustering. When the existing view has another clustering, dbt creates it anew, and no reader uses it meanwhile."
+        why := "how the kept rows are laid out; what a reader sees is unchanged" },
+      { key := "require_partition_filter", cls := .noEffect
+        why := "not sent: the model is a materialized view" },
+      { key := "partition_expiration_days", cls := .noEffect
+        why := "not sent: the model is a materialized view" },
+      { key := "enable_change_history", cls := .feature [.null, .bool false]
+        why := "BigQuery has no such option for a materialized view: the statement fails" } ]
   else
     [ { key := "partition_by", cls := .premise [.null]
           "The query outputs the column named in field with exactly the declared data_type (date when none is written); otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
@@ -680,8 +690,9 @@ def configFields (k : NodeKind) : List Field :=
         why := "not used: the model is not incremental" },
       { key := "on_schema_change", cls := .noEffect, initial := [.str "ignore"]
         why := "not used: the model is not incremental" },
-      { key := "full_refresh", cls := .noEffect
-        why := "a table or view is replaced at every run" } ])
+      { key := "full_refresh", cls := if k = .materializedView then .read else .noEffect
+        why := if k = .materializedView then "with true every run creates the view anew; otherwise dbt keeps the existing one"
+          else "a table or view is replaced at every run" } ])
 
 /-- Keys of `config.contract`.
 
@@ -916,7 +927,7 @@ def seedConfigFields : List Field :=
 
 /-- 意味: dbt の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
-  [nodeFields, configFields .table, configFields .view, configFields .incremental, contractFields,
+  [nodeFields, configFields .table, configFields .view, configFields .materializedView, configFields .incremental, contractFields,
     hookFields, partitionFields, topFields, metadataFields, sourceFields, dependsOnFields, columnFields,
     seedFields, seedConfigFields]
 
@@ -1007,7 +1018,7 @@ def configTable (custom : Bool) (e : Json) : List Field :=
 def hooksOf (key : String) (e : Json) : List Json := (((configOf e).get? key).bind Json.items?).getD []
 
 /-- 意味: フックが実行されるか。`transaction: false` のフックは、BigQuery のテーブル・ビュー・増分更新の
-モデルでは実行されない。 -/
+モデルでは実行されない。マテリアライズドビューでは実行されるので、そこに書いてあれば断る（`outsideHookProblems`）。 -/
 def hookRuns (h : Json) : Bool := (h.get? "transaction").bind Json.bool? != some false
 
 /-- 意味: モデルのテーブルの名前（SQL に書く形）。 -/
@@ -1202,10 +1213,21 @@ def clauseProblems (e : Json) : List (String × String) :=
     (if p.dataType == "int64" || ["hour", "day", "month", "year"].contains p.granularity then [] else
       [("config.partition_by.granularity is none of hour, day, month and year", Json.quote p.granularity)])
 
+/-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and
+`materialized_view_teardown` of dbt-adapters), before and after the others, and sends a statement `commit;` before each group. The jobs of
+a node (`runsOf`) have no place for them.
+
+意味: マテリアライズドビューの、`transaction: false` のフック。表・ビュー・増分更新と違って dbt が実行するので、断る理由になる。 -/
+def outsideHookProblems (e : Json) : List (String × String) :=
+  if kindOf e = .materializedView then
+    (["pre-hook", "post-hook"].flatMap fun key => ((hooksOf key e).filter (!hookRuns ·)).map fun h =>
+      ("hook with transaction: false, which dbt runs around a materialized view, after a statement `commit;`: config." ++ key, h.render))
+  else []
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないもの。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ outsideHookProblems e
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
 def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
@@ -1393,6 +1415,24 @@ def creationJob (e : Json) (header code : Option String) : List Piece :=
     (maxPartition (partitionOf e) (relationOf e) (code.getD "")).toList.map fun s => .sql .declaration (s ++ ";")
   else []) ++ header.toList.map (.sql .header) ++ [.main]
 
+/-- 意味: テーブルを作る文と同じジョブで送る `sql_header`。マテリアライズドビューでは、dbt は送らない。 -/
+def sentHeader (e : Json) : Option String := if kindOf e = .materializedView then none else headerOf e
+
+/-- Whether a run of dbt keeps an existing materialized view: `full_refresh` is not `true`.
+
+意味: dbt の実行が、既にあるマテリアライズドビューを残すこと（設定 `full_refresh` が `true` でない）。 -/
+def viewKept (e : Json) : Bool := ((configOf e).get? "full_refresh").bind Json.bool? != some true
+
+/-- `max_staleness` is sent only while `enable_refresh` is not `false`.
+
+意味: マテリアライズドビューが、どの時点の行を返してよいと宣言されているか。古さの許容があれば、dbt が実行のたびに作り直すもの
+（`full_refresh: true`）は `stale`、残すものは `lagging`。 -/
+def servesOf (e : Json) : Freshness :=
+  if kindOf e = .materializedView ∧ !unset (((configOf e).get? "max_staleness").getD .null) ∧
+      ((configOf e).get? "enable_refresh").bind Json.bool? ≠ some false then
+    if viewKept e then .lagging else .stale
+  else .current
+
 /-- What dbt sends for a model, per run.
 
 意味: モデルの実行の種類ごとに送るもの。`pre-hook` を一つずつ別のジョブで、次にテーブルを書く文のジョブ、
@@ -1401,7 +1441,7 @@ def creationJob (e : Json) (header code : Option String) : List Piece :=
 def runsOf (ctx : Context) (fr : Option Json) (e : Json) : Runs :=
   let around (main : List Piece) : List (List Piece) :=
     (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++ [main] ++ (hookSql ctx "post-hook" e).map ([.sql .after ·])
-  let creation := around (creationJob e (headerOf e) (e.getStr? "compiled_code"))
+  let creation := around (creationJob e (sentHeader e) (e.getStr? "compiled_code"))
   if kindOf e == .incremental then
     { create := creation
       refresh := around (creationJob e ((otherEntry fr (idOf e)).bind headerOf) (incrementalCode fr (idOf e)))
@@ -1591,6 +1631,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    serves := servesOf e
     declaredUnsupported :=
       if supportedNodeKind kind then
         classify nodeFields "" e ++ classify (configTable ctx.custom e) "config." (configOf e) ++
@@ -2121,8 +2162,8 @@ def sameRefresh (m : Json) (fr : Option Json) : List String :=
       kv.2.getStr? "compiled_code" == incrementalCode fr kv.1).map fun kv =>
     nameOf "alias" kv.2
 
-/-- 意味: 要素が、テーブルまたはビューのモデルであること。 -/
-def isTableOrView (e : Json) : Bool := kindOf e == .table || kindOf e == .view
+/-- 意味: 要素が、テーブル、ビュー、マテリアライズドビューのどれかのモデルであること。 -/
+def isTableOrView (e : Json) : Bool := kindOf e == .table || kindOf e == .view || kindOf e == .materializedView
 
 /-- The warnings about SQL that may depend on the full-refresh request of a run.
 
@@ -2172,10 +2213,33 @@ def pointerWarnings (m : Json) (rr : Option Json) : List Warning :=
       settingWarnings (nameOf "alias" kv.2) [("args.latest_version_pointer_enabled_by_default", pointerPremise)]
   else []
 
-/-- 意味: モデル一つについての警告。設定が伴う確認する事実と、実行されないフック。 -/
+/-- 意味: dbt が残すマテリアライズドビューが、いまの SQL から作られたものであることの前提。 -/
+def keptPremise : String :=
+  "dbt does not notice that the SQL of a materialized view was edited, nor that `max_staleness` was removed or switched off by `enable_refresh: false`: the existing object keeps both until a full refresh. To be confirmed outside Flowtract: the object was created from this SQL and with these options (run the model once with `--full-refresh` after such a change - where `full_refresh: false` is set, dbt ignores that flag and the object has to be dropped first -, or compare the definition of the object in the warehouse)."
+
+/-- 意味: 残るマテリアライズドビューの、もとのテーブルが作り直されることについての前提。 -/
+def replacedBasePremise : String :=
+  "BigQuery requires a materialized view to be created again after a base table was deleted and created again; its documentation does not say whether replacing counts. To be confirmed outside Flowtract: the refresh and the readers succeed in a run that replaces the base table."
+
+/-- 意味: マテリアライズドビューのモデルについて、外で確認する事実。問い合わせと列の説明を BigQuery が受け付けることと、dbt が既にあるビューを残すときの 2 つの前提。 -/
+def materializedPremises (e : Json) : List (String × String) :=
+  if kindOf e = .materializedView then
+    [("config.materialized", "BigQuery accepts the query for a materialized view.")] ++
+    (if (((configOf e).get? "persist_docs").bind (·.get? "columns")).bind Json.bool? = some true ∧ !(columnEntries e).isEmpty then
+      [("config.persist_docs", "The descriptions of the columns are written after the creation; that BigQuery accepts this for a materialized view was not confirmed.")]
+      else []) ++
+    (if viewKept e then
+      [("config.full_refresh", keptPremise)] ++
+      (if ((((e.get? "depends_on").bind (·.get? "nodes")).bind Json.strs?).getD []).any (·.startsWith "model.") then
+        [("depends_on", replacedBasePremise)] else [])
+      else [])
+  else []
+
+/-- 意味: モデル一つについての警告。設定が伴う確認する事実、実行されないフック、マテリアライズドビューについて確認する事実。 -/
 def modelWarnings (custom : Bool) (e : Json) : List Warning :=
   settingWarnings (nameOf "alias" e) (modelPremises custom e) ++
-  (["pre-hook", "post-hook"].flatMap fun key => ((hooksOf key e).filter (!hookRuns ·)).map fun h =>
+  (settingWarnings (nameOf "alias" e) (materializedPremises e) ++
+  (if kindOf e = .materializedView then [] else ["pre-hook", "post-hook"]).flatMap fun key => ((hooksOf key e).filter (!hookRuns ·)).map fun h =>
     { code := "hook_not_run", subject := nameOf "alias" e ++ ": config." ++ key ++ " " ++ ((h.get? "sql").getD .null).render
       confirm := "dbt does not run a hook with transaction: false for a table, a view or an incremental model on BigQuery. To be confirmed outside Flowtract: nothing depends on this SQL having been run."
       node := nameOf "alias" e })
@@ -2979,7 +3043,7 @@ theorem custom_key_unsupported (ctx : Context) (hc : ctx.custom = false) (inc fr
 
 /-- 題名: 送られる SQL を成果物から正確に決められない設定か、規則に合わないソースへの依存があれば、dbt のモデルは対応範囲外の理由を持つ
 
-実行時に展開される Jinja を含むフック、文として終わっていない `sql_header`、読めない契約や分割の宣言が
+実行時に展開される Jinja を含むフック、マテリアライズドビューの `transaction: false` のフック、文として終わっていない `sql_header`、読めない契約や分割の宣言が
 当たる。
 
 変数:
@@ -3114,7 +3178,7 @@ theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
       · exact ⟨_, by simp [creationJob], rfl⟩
       · exact ⟨_, by simp [creationJob], rfl⟩
       · exact ⟨[.main], rfl, rfl⟩
-    · refine ⟨creationJob e (headerOf e) (e.getStr? "compiled_code"), by simp [creationJob], ?_⟩
+    · refine ⟨creationJob e (sentHeader e) (e.getStr? "compiled_code"), by simp [creationJob], ?_⟩
       cases path <;> rfl
   · obtain ⟨hs, -⟩ := List.mem_filter.1 hs
     obtain ⟨h, hh, hb⟩ := List.mem_filterMap.1 hs

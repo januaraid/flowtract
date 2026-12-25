@@ -626,7 +626,12 @@ A table keeps the result of its query from the moment its node ran; a view keeps
 the query, which is evaluated when something reads the view, so a failure of the view's
 query is a failure of its reader. A target is a table or a view. A view over tables of
 the project is taken as read after one run built them; that is a premise to confirm
-outside, stated in the answer. Materialized views are refused. An expression may fail on a row a filter drops: the
+outside, stated in the answer. A materialized view shows the rows of its query on the present
+tables, as a view does, and creating and refreshing it is part of the run, so a failure of its query is a failure even if
+nothing reads it. As the target it is read after one run. If its declaration permits older rows (`max_staleness`,
+`allow_non_incremental_definition`), the answer states what has to be confirmed about them. Between other nodes a materialized view
+is refused when it has a column with an array or a FLOAT64 value, uses the current time, a function of which only facts are known or an external function,
+or when dbt keeps it with `max_staleness`. An expression may fail on a row a filter drops: the
 engine may evaluate the expressions of a statement in another order, and the model
 permits that failure.
 

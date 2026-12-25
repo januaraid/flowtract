@@ -223,7 +223,7 @@ theorem closure_congr {p q : String → Branch} : ∀ {es : Stages}, (∀ m v, (
     rw [closure_cons, closure_cons, closure_congr (p := p) (q := q) (es := rest) fun k v hk => h k v (List.mem_cons_of_mem _ hk)]
     cases x with
     | update v => simp only [h m v List.mem_cons_self]
-    | table | view | script => rfl
+    | table | view | script | cached => rfl
 
 /-- 題名: 全件更新の文が、作成の文と同じ結果を与えるなら、全件更新のどの実行にも、テーブルの無い状態からの作成の、結果の同じ実行がある
 
