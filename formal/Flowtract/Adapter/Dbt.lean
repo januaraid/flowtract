@@ -1650,8 +1650,14 @@ def writtenTexts (e : Json) : List (String × String) :=
       | .text s => if s.isEmpty then [] else [("config.unique_key", s)]
       | .columns names => names.map ("config.unique_key", ·)
       | _ => []) ++
-    ["predicates", "incremental_predicates", "partitions", "merge_update_columns"].flatMap fun k => (listOf k e).map ("config." ++ k, ·)) ++
-  if kindOf e == .view then [] else (contractOf e).flatMap fun c => [("the name of a column of the contract", c.name), ("columns." ++ c.name ++ ".data_type", c.dataType)]
+    ["predicates", "incremental_predicates", "partitions", "merge_update_columns"].flatMap fun k => (listOf k e).map ("config." ++ k, ·))
+
+/-- For every kind of model dbt first sends a query of its own, `select cast(null as <data_type>) as <name>, …`, to compare the columns; for a table it writes both into the creating statement too.
+
+意味: 強制される契約の列のうち、名前が名前だけでないものと、型が 1 つの型として読めないもの。dbt は、ビューでも、名前と型を確認の問い合わせにそのまま書く。 -/
+def contractTextProblems (e : Json) : List (String × String) :=
+  ((contractOf e).filter (!nameText ·.name)).map (fun c => ("the name of a column of an enforced contract is not a name", Json.quote c.name)) ++
+  ((contractOf e).filter (!typeText ·.dataType)).map fun c => ("the data_type of a column of an enforced contract is not one type: columns." ++ c.name, Json.quote c.dataType)
 
 /-- 意味: `partition_expiration_days` の値のうち、数でも、数だけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
 書き足す文字列でありうる。ビューでは送られない。 -/
@@ -1712,7 +1718,7 @@ def grantPremises (e : Json) : List (String × String) :=
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++
-    (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e))
+    (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
 def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
@@ -4385,10 +4391,31 @@ theorem written_text_unsupported (ctx : Context) (inc fr : Option Json) (e : Jso
     (hx : GoogleSql.Lex.standsAlone x.2 = false) : (modelNode ctx inc fr e).unsupported ≠ [] := by
   refine unwritable_setting_unsupported ctx inc fr e (.inl fun hnil => ?_)
   unfold settingProblems at hnil
-  have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 hnil).2).2
+  have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 hnil).2).1).2
   unfold placedProblems at h1
   have h2 := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h1) x h
   simp [hx] at h2
+
+/-- 題名: 強制される契約に、名前でない列の名前か、1 つの型として読めない型を持つ dbt のモデルは、対応範囲外の理由を持つ
+
+変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
+* `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
+* `e` — `nodes` の要素。例: 契約を強制するビュー
+* `c` — 契約の列。例: 型が `int64) as x) ; select 1 --` のもの -/
+theorem contract_text_unsupported (ctx : Context) (inc fr : Option Json) (e : Json) (c : ContractColumn) (h : c ∈ contractOf e)
+    (hc : nameText c.name = false ∨ typeText c.dataType = false) : (modelNode ctx inc fr e).unsupported ≠ [] := by
+  refine unwritable_setting_unsupported ctx inc fr e (.inl fun hnil => ?_)
+  unfold settingProblems at hnil
+  have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 hnil).2).2
+  unfold contractTextProblems at h1
+  obtain ⟨h2, h3⟩ := List.append_eq_nil_iff.1 h1
+  have h2 := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h2) c h
+  have h3 := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h3) c h
+  rcases hc with hc | hc
+  · simp [hc] at h2
+  · simp [hc] at h3
 
 private theorem lookup_of_mem {β : Type} {a : String} :
     ∀ (l : List (String × β)) (b : β), (a, b) ∈ l → ∃ c, l.lookup a = some c ∧ (a, c) ∈ l

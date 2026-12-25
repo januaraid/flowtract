@@ -46,6 +46,15 @@ reading_phrase knUnfiltered (d : Translate.Done) (ds : List Translate.Done) : "�
 reading_phrase knAddUnfiltered (d : Translate.Done) (out : List String) (x : Translate.Done) : "{d}のテーブルが要求する絞り込みをしていないノードの一覧{out}に、ノード{x}を調べて加えた結果" := Translate.addUnfiltered d out x
 reading_phrase knFilterSettled (ds : List Translate.Done) (w : Adapter.Warning) : "読み取りの警告{w}を、変換したノード{ds}の文から分かることに合わせたもの" := Translate.filterSettled ds w
 
+reading_phrase knAssumed (d : Translate.Done) : "{d}のスクリプトが、引き継ぐものが無いとして読んだ、LIKE、COPY、CLONE の元のテーブルの名前の一覧" := d.assumed
+reading_phrase knLeaves (d : Translate.Done) : "{d}のスクリプトの後に見えるテーブルと、その制限と既定の値の一覧" := d.leaves
+reading_phrase knMakes (d : Translate.Done) (s : String) : "{d}が、テーブル{s}を作るかどうか" := d.makes s
+reading_phrase knHandsOn (d : Translate.Done) (s : String) : "{d}の作るテーブル{s}から、LIKE、COPY、CLONE で作るテーブルが引き継ぐもの" note "無いか、そのノードが作らないテーブルなら、値なし。" := d.handsOn s
+reading_phrase knTakenFault (ds : List Translate.Done) : "ノード{ds}のどれかが、引き継ぐもののある、パイプラインのテーブルを、LIKE、COPY、CLONE の元にしているときの、断る理由" note "無ければ値なし。" := Translate.takenFault? ds
+reading_phrase knTakenNote (s : String) : "LIKE、COPY、CLONE の元{s}に、引き継ぐものが無いという前提の文" := Translate.takenNote s
+reading_phrase knTakenPremises (ds : List Translate.Done) : "ノード{ds}の LIKE、COPY、CLONE の元のうち、どのノードも作らないものについての、ノードの名前と前提の文の一覧" := Translate.takenPremises ds
+reading_names Flowtract.Translate.taken_sound : done => "変換したノード", d => "ノード", s => "元のテーブルの名前", e => "作るノード", "e'" => "ノード"
+
 reading_noun knExpirationText : "閉包のテーブルが古さによって消えないという前提の文（宣言した期限に頼る事項を含む）" := Adapter.expirationPremise
 reading_noun knUndeclaredText : "閉包のテーブルが古さによって消えないという前提の文（期限の宣言が無いときのもの）" := Adapter.undeclaredExpirationPremise
 reading_phrase knWarningAbout (w : Adapter.Warning) : "{w}の対象の名前（依存閉包の中か外かが分かれば、それを添えたもの）" := w.about

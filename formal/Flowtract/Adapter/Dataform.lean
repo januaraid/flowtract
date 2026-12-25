@@ -712,15 +712,16 @@ def materializedProblems (t : Json) : List (String × String) :=
     [Never.materializedFilter.on "true"]
   else []
 
-/-- 意味: 増分テーブルの宣言のうち、ツールが更新の文にそのまま書き入れる文字列。書かれた設定の名前と組にして並べる。 -/
+/-- 意味: 増分テーブルの宣言のうち、ツールが更新の文にそのまま書き入れる文字列。書かれた設定の名前と組にして並べる。
+`where` と `updatePartitionFilter` には、ツールが直後に書く改行を付ける。 -/
 def writtenTexts (t : Json) : List (String × String) :=
   if kindOf t = .incremental then
     (match DeclaredKey.ofJson (t.get? "uniqueKey") with
       | .text s => [("uniqueKey", s)]
       | .columns names => names.map ("uniqueKey", ·)
       | _ => []) ++
-    (nonempty t "where").toList.map ("where", ·) ++
-    (nonempty (bigqueryOf t) "updatePartitionFilter").toList.map ("bigquery.updatePartitionFilter", ·) ++
+    (nonempty t "where").toList.map (fun s => ("where", s ++ "\n")) ++
+    (nonempty (bigqueryOf t) "updatePartitionFilter").toList.map (fun s => ("bigquery.updatePartitionFilter", s ++ "\n")) ++
     ((textsOf (bigqueryOf t) "incrementalPredicates").filter (!blankText ·)).map ("bigquery.incrementalPredicates", ·)
   else []
 

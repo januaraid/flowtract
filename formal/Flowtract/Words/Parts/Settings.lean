@@ -280,6 +280,9 @@ reading_phrase dataformWrittenTexts (t : Adapter.Json) : "Dataform の増分テ�
 reading_phrase dataformPlainProblems (t : Adapter.Json) : "Dataform のテーブル{t}の、パーティションの期限と絞り込みの必須化のうち、数や真偽値でないものの一覧" := Adapter.Dataform.plainProblems t
 reading_phrase dbtIsNumber (v : Adapter.Json) : "値{v}が、数か、数字だけの文字列かどうか" := Adapter.Dbt.isNumber v
 reading_phrase dbtIsTruth (v : Adapter.Json) : "値{v}が、真偽値か、それだけを書いた文字列かどうか" := Adapter.Dbt.isTruth v
+reading_phrase settingsTypeRest (n : Nat) (ps : List GoogleSql.Lex.Piece) : "開いている{n}個の括弧の後に、部分の並び{ps}が型の残りとして続くかどうか" := Adapter.typeRest n ps
+reading_phrase settingsTypeText (s : String) : "文字列{s}が、1 つの型として読めるかどうか" := Adapter.typeText s
+reading_phrase dbtContractTextProblems (e : Adapter.Json) : "dbt のモデル{e}の、強制される契約の列のうち、名前か型が決まった形でないものの一覧" := Adapter.Dbt.contractTextProblems e
 reading_noun dbtOptionShapes : "dbt が OPTIONS の中にそのまま書く設定と、その形の表" := Adapter.Dbt.optionShapes
 reading_phrase dbtOptionProblems (e : Adapter.Json) : "dbt の要素{e}の、OPTIONS の中にそのまま書かれる設定のうち、決まった形でないものの一覧" := Adapter.Dbt.optionProblems e
 reading_phrase dbtWrittenTexts (e : Adapter.Json) : "dbt のモデル{e}の宣言のうち、文にそのまま書き入れる文字列の一覧" := Adapter.Dbt.writtenTexts e

@@ -441,10 +441,10 @@ def firstLine (s : String) : String :=
   String.ofList (s.toList.takeWhile fun c => c != '\n' && c != '\r')
 
 /-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）として、そのまま `.` でつないで
-よい文字列であること。空でなく、`.`、逆引用符、`\`、改行を含まない。そうでない名前は、つないだときに別の
+よい文字列であること。空でなく、`.` も逆引用符も含まない。そうでない名前は、つないだときに別の
 名前と区別できなくなるので、受け付けない。 -/
 def partOk (s : String) : Bool :=
-  s != "" && s.toList.all fun c => c != '.' && c != '`' && c != '\\' && !GoogleSql.Lex.isBreak c
+  s != "" && s.toList.all fun c => c != '.' && c != '`'
 
 /-- 意味: データベース・スキーマ・テーブルの名前から作る、ノードやソースの名前。3 つを `.` で
 つないだもの。例: `flowtract-fixture.mart.valid_orders`。 -/
@@ -560,6 +560,22 @@ def referenceText (s : String) : Bool :=
       columns.dropLast.all fun p => p.kind == .word || p.kind == .name || p.is ','
   | [] => false
 
+/-- 意味: 開いている括弧が `n` 個のところから、型の名前の後に書ける部分だけが続き、括弧がすべて閉じること。括弧の外には、名前も `,` も書けない。 -/
+def typeRest : Nat → List GoogleSql.Lex.Piece → Bool
+  | n, [] => n == 0
+  | n, p :: ps =>
+    if p.is '<' || p.is '(' then typeRest (n + 1) ps
+    else if p.is '>' || p.is ')' then n != 0 && typeRest (n - 1) ps
+    else n != 0 && (p.kind == .word || p.kind == .name || p.is ',') && typeRest n ps
+
+/-- 意味: 型一つとして読める文字列であること。書き入れる場所を終わらせず、型の名前と、括弧に入れた長さか要素の型からなる。例: `numeric(10, 2)`。 -/
+def typeText (s : String) : Bool :=
+  GoogleSql.Lex.standsAlone s && match (GoogleSql.Lex.lex s.toList).filter (·.kind != .blank) with
+  | p :: ps => p.kind == .word && typeRest 0 ps
+  | [] => false
+
+#guard ["int64", " STRING (10) ", "numeric(10, 2)", "array<struct<a int64, `b` string>>"].all typeText &&
+  !["", "int64)", "int64 as x", "int64, b int64", "int64) as a) ; delete from t where true; select * from (select cast(null as int64", "int64 -- x\n", "array<int64", "a.b"].any typeText
 #guard optionValue "\"a) -- b\"" && optionValue "[('k', '''v''')]" && optionValue "INTERVAL '0-0 0 4:0:0' YEAR TO SECOND"
 #guard !["", "1, x = 2", "1)", "1 -- a\n", "\"\"\"a\"b\"\"\") as select 2 as id union all --\""].any optionValue
 #guard quotedOnce '\'' "projects/p/keys/k" && !["a'b", "a\\", "x\ny", "', b='"].any (quotedOnce '\'')

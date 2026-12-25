@@ -59,8 +59,8 @@ def placedJobs (mains : Nat) (run ofMain : String) : List Adapter.Role → List 
     let x := placedPieces run seen job
     let before := (x.1.takeWhile (·.isSome)).filterMap id
     let after := (x.1.dropWhile (·.isSome)).filterMap id
-    (if x.1.all (·.isSome) then if before.all (·.1 == 0) then [] else [⟨before, Adapter.placeName none 1 ofMain, []⟩]
-      else (List.range mains).map fun k => ⟨if k = 0 then before else [], Adapter.placeName none (k + 1) ofMain, if k + 1 = mains then after else []⟩) ++
+    (if x.1.all (·.isSome) then if before.all (·.1 == 0) then [] else [⟨before, some (Adapter.placeName none 1 ofMain), []⟩]
+      else (List.range mains).map fun k => ⟨if k = 0 then before else [], some (Adapter.placeName none (k + 1) ofMain), if k + 1 = mains then after else []⟩) ++
       placedJobs mains run ofMain x.2 jobs
 
 /-- The places are for a reader only; nothing is decided from them. How many jobs the statements of a run are does not depend on the columns of the table.
