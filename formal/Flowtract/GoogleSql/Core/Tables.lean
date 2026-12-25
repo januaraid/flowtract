@@ -18,6 +18,7 @@ def Rel.tables : Rel → List String
   | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => q.tables
   | .join _ _ _ _ l r | .union l r => l.tables ++ r.tables
   | .apply _ _ sub q => sub.tables ++ q.tables
+  | .recur _ b st => b.tables ++ st.tables.filter fun n => decide (n ≠ workName)
 
 theorem Rel.where_tables (cs : List Expr) (q : Rel) : (Rel.where cs q).tables = q.tables := by cases cs <;> rfl
 
@@ -31,7 +32,7 @@ theorem Rel.push_tables (q : Rel) : ∀ cs, (q.push cs).tables = q.tables := by
 /-- **A query depends on the tables it reads only.** -/
 theorem Rel.den_tables (w : World) {db db' : Database} (q : Rel) : ∀ (ch : Choice) (s : Site) (out : Cells),
     (∀ n ∈ q.tables, db n = db' n) → q.den w db ch s out = q.den w db' ch s out := by
-  induction q with
+  induction q generalizing db db' with
   | scan n => exact fun ch s out h => by simp only [Rel.den, h n (List.mem_singleton.2 rfl)]
   | values ts rows => exact fun _ _ _ _ => rfl
   | join k wl wr on l r ihl ihr | union l r ihl ihr =>
@@ -40,6 +41,13 @@ theorem Rel.den_tables (w : World) {db db' : Database} (q : Rel) : ∀ (ch : Cho
   | apply k n sub q ihs ih =>
     intro ch s out h
     simp only [Rel.den, ihs _ _ _ fun n hn => h n (List.mem_append_left _ hn), ih _ _ _ fun n hn => h n (List.mem_append_right _ hn)]
+  | recur d b st ihb ihs =>
+    intro ch s out h
+    simp only [Rel.den, ihb _ _ _ fun n hn => h n (List.mem_append_left _ hn)]
+    refine congrArg _ (funext fun i => funext fun t => ihs _ _ _ fun n hn => ?_)
+    by_cases he : n = workName
+    · simp only [Database.set, he, ↓reduceIte]
+    · simpa only [Database.set, he, ↓reduceIte] using h n (List.mem_append_right _ (List.mem_filter.2 ⟨hn, by simpa using he⟩))
   | _ => rename_i ih; exact fun ch s out h => by simp only [Rel.den, ih _ _ _ h]
 
 theorem Rel.run_tables (w : World) {db db' : Database} (q : Rel) (h : ∀ n ∈ q.tables, db n = db' n) (ch : Choice) (node : String) :

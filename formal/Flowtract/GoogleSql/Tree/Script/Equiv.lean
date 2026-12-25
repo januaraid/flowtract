@@ -302,7 +302,7 @@ theorem write_spec {may : List String} {version : String → String} {h : String
     let vers := c.writes.map version
     let c' := c.rename s.now
     let new := (c'.nodes vers h).1.map (·.name)
-    ns = (c'.nodes vers h).1 ∧ m = (c'.nodes vers h).2 ∧ s' = s.after c vers new ∧ c.fits s = true ∧ c'.sound = true ∧ c.only (s.reads new) = true ∧
+    ns = (c'.nodes vers h).1 ∧ m = (c'.nodes vers h).2 ∧ s' = s.after c vers new ∧ c.fits s = true ∧ c'.sound = true ∧ (c.only (s.reads new) = true ∧ s.reads new Core.workName = true ∧ s.now Core.workName = Core.workName) ∧
       new.Nodup ∧ vers.Nodup ∧ (∀ n ∈ new, n ∉ s.used) ∧ ∀ v ∈ vers, v ∈ new := by
   intro vers c' new
   unfold Command.write at hw
@@ -311,8 +311,8 @@ theorem write_spec {may : List String} {version : String → String} {h : String
   all_goals first | (cases hw; done) | skip
   rename_i w1 w2 w3 w4
   cases hw
-  simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem, decide_eq_false_iff_not] at w1 w2 w3 w4
-  exact ⟨rfl, rfl, rfl, w1, w2, w3, w4.1.1.1.1, w4.1.1.1.2, w4.1.2, w4.2⟩
+  simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem, decide_eq_false_iff_not, beq_iff_eq] at w1 w2 w3 w4
+  exact ⟨rfl, rfl, rfl, w1, w2, ⟨w3.1.1, w3.1.2, w3.2⟩, w4.1.1.1.1, w4.1.1.1.2, w4.1.2, w4.2⟩
 
 theorem runs_iff {c : Command} {E : String → Option Bool} (hd : ∀ n q, c ≠ .drop n q) :
     c.runs E st ↔ ∀ n m p, c.creates = some (n, m, p) → m = .replace ∨ st.has E n p ≠ some true := by
@@ -324,7 +324,7 @@ theorem runs_iff {c : Command} {E : String → Option Bool} (hd : ∀ n q, c ≠
 theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : String → String} {h : String} {c : Command} {ns : List Node} {m : String}
     (hw : c.write may s version h = .ok (ns, m, s')) (hk : Keeps T its0 start s st its) (hd : ∀ n q, c ≠ .drop n q)
     (hc : ∀ n md p, c.creates = some (n, md, p) → md = .replace ∨ s.there n p = some false) : StepOk T M its0 start s' st its c ns m := by
-  obtain ⟨rfl, rfl, rfl, w1, w2, w3, w4, w5, w6, w7⟩ := write_spec hw
+  obtain ⟨rfl, rfl, rfl, w1, w2, ⟨w3, wr, wn⟩, w4, w5, w6, w7⟩ := write_spec hw
   let vers := c.writes.map version
   let c' := c.rename s.now
   let new := (c'.nodes vers h).1.map (·.name)
@@ -337,7 +337,7 @@ theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : St
     simp only [Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
     exact fun h3 => h2 (List.mem_append_right _ h3)
   have hev : ∀ {res}, Command.Ev (M m) (st.tables (before T its0 start (M m))) c res ↔ Command.Ev (M m) (seen T (M m) its) c' res :=
-    Command.ev_rename (p := s.reads new) (τ := s.back) (fun n hn r => hk.same n (hr hn).2 (M m) r) (fun n hn => hk.back hn) w3
+    Command.ev_rename (p := s.reads new) (τ := s.back) ⟨fun n hn r => hk.same n (hr hn).2 (M m) r, wr, wn⟩ (fun n hn => hk.back hn) w3
   have hdml : ∀ t d, c' = .dml t d → (∀ q, its.lookup t.name ≠ some (.view q)) ∧ t.Settled (M m) (.mk (seen T (M m) its) []) := by
     intro t d he
     change c.rename s.now = _ at he
@@ -353,7 +353,7 @@ theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : St
       change c.rename s.now = _ at he
       cases c <;> first | exact hd _ _ rfl | cases he)
     (by rw [Command.rename_writes]; exact List.length_map ..) w4
-    (Command.rename_only (p := s.reads new) (fun n hn => by have := (hr hn).1; simpa [new, c', vers] using this) w3) hdml
+    (Command.rename_only (p := s.reads new) (fun n hn => by have := (hr hn).1; simpa [new, c', vers] using this) w3) (by have := (hr wr).1; rwa [wn] at this) hdml
   have hrun : c.runs (start.has.lookup ·) st := (runs_iff hd).2 fun n md p h1 => (hc n md p h1).imp id fun h2 h3 => (by rw [hk.there, h2] at h3; cases h3)
   have keep : ∀ {rs extra}, Command.Ev (M m) (seen T (M m) its) c' (.ok rs) → Extra new vers rs extra →
       Keeps T its0 start (s.after c vers new) (c.writes.zip (rs.map some) ++ st) (extra ++ its) := by

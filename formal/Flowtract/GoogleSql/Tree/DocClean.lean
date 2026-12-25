@@ -12,39 +12,84 @@ namespace Flowtract.GoogleSql.Core
 variable (w : World) (db : Source) (node : String)
 
 /-- 意味: 外側の行 `o` の下で、書かれたとおりのどの評価も、エラーに出会わないこと。 -/
-def Rel.DocClean : Rel → Row → Prop
+def Rel.DocClean (w : World) (db : Source) (node : String) : Rel → Row → Prop
   | .scan n, o => db.clean n o
   | .values _ _, _ => True
-  | .filter p q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u, (p.eval w.env o.full r.full).errs = []
-  | .project es q, o => q.DocClean o ∧
+  | .filter p q, o => q.DocClean w db node o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u, (p.eval w.env o.full r.full).errs = []
+  | .project es q, o => q.DocClean w db node o ∧
       ∀ u, q.Doc w db node o u → ∀ r ∈ u, ∀ e ∈ es, (e.eval w.env o.full r.full).errs = []
-  | .join _ _ _ on l r, o => l.DocClean o ∧ r.DocClean o ∧
+  | .join _ _ _ on l r, o => l.DocClean w db node o ∧ r.DocClean w db node o ∧
       ∀ a b, l.Doc w db node o a → r.Doc w db node o b → ∀ x ∈ a, ∀ y ∈ b, (on.eval w.env o.full (Row.full (x ++ y))).errs = []
-  | .agg keys aggs q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u →
+  | .agg keys aggs q, o => q.DocClean w db node o ∧ ∀ u, q.Doc w db node o u →
       (∀ r ∈ u, ∀ e ∈ keys ++ aggs.flatMap (·.args), (e.eval w.env o.full r.full).errs = []) ∧
       ∀ g ∈ Den.keptGroups (exprsOf w.env o.full keys) u, ∀ a ∈ aggs, ∀ (s : Site) (sh : Shuffle Row), s.node = node →
         (a.fn.run w s sh (g.2.map (rowOf (exprsOf w.env o.full a.args)))).errs = []
-  | .window part order f args q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u →
+  | .window part order f args q, o => q.DocClean w db node o ∧ ∀ u, q.Doc w db node o u →
       (∀ r ∈ u, ∀ e ∈ part ++ order.map (·.1) ++ args, (e.eval w.env o.full r.full).errs = []) ∧
       ∀ g ∈ Den.groups (rowOf (exprsOf w.env o.full part)) u, ∀ p : List Row, p.Perm g.2 →
         p.Pairwise (fun a b => keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) a)
           (rowOf (exprsOf w.env o.full (order.map (·.1))) b) = true) →
         ∀ (s : Site) (sh : Shuffle Row), s.node = node → ∀ i < p.length,
           (f.run w s sh (p.map (rowOf (exprsOf w.env o.full args))) i).errs = []
-  | .unnest e _ q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u, (e.eval w.env o.full r.full).errs = []
-  | .union l r, o => l.DocClean o ∧ r.DocClean o
-  | .distinct q, o => q.DocClean o
-  | .limit order _ q, o => q.DocClean o ∧
+  | .unnest e _ q, o => q.DocClean w db node o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u, (e.eval w.env o.full r.full).errs = []
+  | .union l r, o => l.DocClean w db node o ∧ r.DocClean w db node o
+  | .distinct q, o => q.DocClean w db node o
+  | .limit order _ q, o => q.DocClean w db node o ∧
       ∀ u, q.Doc w db node o u → ∀ r ∈ u, ∀ e ∈ order.map (·.1), (e.eval w.env o.full r.full).errs = []
-  | .apply k _ sub q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u, sub.DocClean r ∧
+  | .apply k _ sub q, o => q.DocClean w db node o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u, sub.DocClean w db node r ∧
       ∀ t, sub.Doc w db node r t → (Den.subVal k ⟨t, true, [], [], []⟩).errs = []
-  | .call f consts args q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
+  | .call f consts args q, o => q.DocClean w db node o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
       (∀ e ∈ args, (e.eval w.env o.full r.full).errs = []) ∧ ∀ s : Site, s.node = node →
         (oneValue (w.ext s f ⟨consts, [rowOf (exprsOf w.env o.full args) r]⟩)).errs = []
-  | .rowwise f consts is _ q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
+  | .rowwise f consts is _ q, o => q.DocClean w db node o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
       ∀ s : Site, s.node = node → ∃ t, w.ext s f ⟨consts, [Den.argRow is r]⟩ = .ok t
-  | .table f consts q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u →
+  | .table f consts q, o => q.DocClean w db node o ∧ ∀ u, q.Doc w db node o u →
       ∀ s : Site, s.node = node → ∃ t, w.ext s f ⟨consts, u⟩ = .ok t
+  | .recur d b st, o => b.DocClean w db node o ∧ ∀ u, b.Doc w db node o u → ∀ i seen new,
+      Den.LoopAt d (fun x y => st.Doc w (db.bind x) node o y) i seen new 0 (Den.fresh d [] u) (Den.fresh d [] u) → new ≠ [] →
+        i + 2 < iterationLimit ∧ st.DocClean w (db.bind new) node o
+
+/-- 意味: 名前 `n` を読むことについて、行の順序を除いて同じことを言う 2 つの内容。 -/
+def Source.AlikeAt (db db' : Source) (n : String) : Prop := db.GivesAt db' n ∧ ∀ o, db.clean n o ↔ db'.clean n o
+
+theorem Source.AlikeAt.bind {db db' : Source} {n : String} (x : Table) (h : n ≠ workName → db.AlikeAt db' n) : (db.bind x).AlikeAt (db'.bind x) n :=
+  ⟨.bind x fun e => (h e).1, fun o => by
+    by_cases e : n = workName
+    · simp only [Source.bind, ite_eq_left e]
+    · simpa only [Source.bind, ite_eq_right e] using (h e).2 o⟩
+
+/-- Whether a plan meets an error depends on the tables that are read only. -/
+theorem Rel.docClean_alike {w : World} {node : String} (q : Rel) : ∀ {db db' : Source}, (∀ n ∈ q.tables, db.AlikeAt db' n) →
+    ∀ o, q.DocClean w db node o ↔ q.DocClean w db' node o := by
+  have hd := fun (q : Rel) {db db' : Source} (h : ∀ n ∈ q.tables, db.AlikeAt db' n) => Rel.doc_alike (w := w) (node := node) q fun n hn => (h n hn).1
+  induction q with
+  | scan n => exact fun h o => (h n (List.mem_singleton.2 rfl)).2 o
+  | values ts rows => exact fun _ _ => .rfl
+  | join k wl wr on l r ihl ihr | union l r ihl ihr =>
+    intro db db' h o
+    have h1 := fun n hn => h n (List.mem_append_left _ hn)
+    have h2 := fun n hn => h n (List.mem_append_right _ hn)
+    simp only [Rel.DocClean, ihl h1, ihr h2, hd _ h1, hd _ h2]
+  | apply k n sub q ihs ih =>
+    intro db db' h o
+    have h1 := fun n hn => h n (List.mem_append_left _ hn)
+    have h2 := fun n hn => h n (List.mem_append_right _ hn)
+    simp only [Rel.DocClean, ihs h1, ih h2, hd _ h1, hd _ h2]
+  | recur d b st ihb ihs =>
+    intro db db' h o
+    have h1 := fun n hn => h n (List.mem_append_left _ hn)
+    have h2 : ∀ x, ∀ n ∈ st.tables, (db.bind x).AlikeAt (db'.bind x) n := fun x n hn =>
+      .bind x fun hw => h n (List.mem_append_right _ (List.mem_filter.2 ⟨hn, by simpa using hw⟩))
+    have hl : ∀ j s t i seen new, Den.LoopAt d (fun x y => st.Doc w (db.bind x) node o y) j s t i seen new ↔
+        Den.LoopAt d (fun x y => st.Doc w (db'.bind x) node o y) j s t i seen new := fun _ _ _ _ _ _ => Den.LoopAt.congr fun x y => hd st (h2 x) o y
+    simp only [Rel.DocClean, ihb h1, hd _ h1, hl, ihs (h2 _)]
+  | _ => rename_i q ih; intro db db' h o; simp only [Rel.DocClean, ih h, hd q h]
+
+theorem Source.set_alike {db : Database} {x y : Table} (h : y.Perm x) (n : String) :
+    Source.AlikeAt (db.set workName y : Database) ((db : Source).bind x) n := ⟨Source.set_gives h n, fun o => by
+  by_cases e : n = workName
+  · simp only [Database.set, Source.bind, ite_eq_left e, iff_true]; exact ⟨y, rfl⟩
+  · simp only [Database.set, Source.bind, ite_eq_right e]⟩
 
 end Flowtract.GoogleSql.Core
 
@@ -109,7 +154,7 @@ theorem subVal_errs_bag {k : SubKind} {d d' : Den} (hk : d.ok = true) (hk' : d'.
     | _ :: _ :: _, _ :: _ :: _, _ => rw [e] at he; simp at he
 
 /-- 意味: どの選択でも、どの世界でもエラーに出会わない問い合わせは、書かれたとおりのどの評価でもエラーに出会わない。 -/
-theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node → Always w db q s o → q.DocClean w db node o
+theorem docClean_of_always {db : Database} : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node → Always w db q s o → q.DocClean w db node o
   | .scan n, _, _, _, H => H w (.refl w) .plain
   | .values _ _, _, _, _, _ => trivial
   | .filter p q, s, o, hs, H => by
@@ -255,6 +300,17 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
     have := h.2
     unfold tableRun extRun at this
     rwa [hx 0 0, ho, fixed_run hp] at this
+  | .recur d b st, s, o, hs, H => by
+    have Hb : Always w db b (s.at 0) o := always_kid H fun _ _ h => h.1
+    refine ⟨docClean_of_always b (s := s.at 0) hs Hb, fun u hu i seen new hl hn => ?_⟩
+    obtain ⟨w1, c0, hv1, h1⟩ := doc_run b (s := s.at 0) hs Hb hu
+    have HR := reached_of_always (c0 := c0) H hv1
+    obtain ⟨g, c, x, y, hg, hx, hy, hT⟩ := loopAt_run HR
+      (fun i new u hA hd => doc_run (db := db.set workName new) st (s := (s.at 1).at i) hs hA hd) hl (g := fun _ => w) (c := fun _ => .plain)
+      (fun _ => .refl w) (Den.fresh_perm (.refl []) h1) (Den.fresh_perm (.refl []) h1) ⟨b.clean_ok (Hb w1 hv1 c0), .here⟩
+    have hn' : y ≠ [] := fun e => hn (by subst e; exact hy.symm.eq_nil)
+    exact ⟨(HR g c i x y hg hT hn').1, (Rel.docClean_alike st (fun n _ => Source.set_alike hy n) o).1
+      (docClean_of_always (db := db.set workName y) st (s := (s.at 1).at i) hs (always_step HR hg hT hn'))⟩
 
 /-! ## There is a documented table -/
 
@@ -327,5 +383,27 @@ theorem doc_exists {db : Source} : ∀ (q : Rel) {o : Row}, q.DocClean w db node
   | .table f consts q, _, h =>
     let ⟨u, hu⟩ := doc_exists q h.1; let ⟨a, ha⟩ := h.2 u hu ⟨node, []⟩ rfl
     ⟨a, u, hu, a, ⟨_, rfl, ha⟩, .refl _⟩
+  | .recur d b st, o, h => by
+    obtain ⟨u, hu⟩ := doc_exists b h.1
+    -- an iteration below the limit gives a table; at the limit there is no new row
+    have key : ∀ f i seen new, i + f = iterationLimit →
+        Core.Den.LoopAt d (fun x y => st.Doc w (db.bind x) node o y) i seen new 0 (Core.Den.fresh d [] u) (Core.Den.fresh d [] u) →
+        ∃ v, Core.Den.Loop d (fun x y => st.Doc w (db.bind x) node o y) f seen new v := by
+      intro f
+      induction f with
+      | zero =>
+        intro i seen new hf hl
+        by_cases hn : new = []
+        · subst hn; exact ⟨seen, .done⟩
+        · have := (h.2 u hu i seen new hl hn).1; omega
+      | succ f ih =>
+        intro i seen new hf hl
+        by_cases hn : new = []
+        · subst hn; exact ⟨seen, .done⟩
+        · obtain ⟨y, hy⟩ := doc_exists (db := db.bind new) st (h.2 u hu i seen new hl hn).2
+          obtain ⟨v, hv⟩ := ih (i + 1) _ _ (by omega) (hl.snoc hn hy)
+          exact ⟨v, .next hn hy hv⟩
+    obtain ⟨v, hv⟩ := key iterationLimit 0 _ _ (Nat.zero_add _) .here
+    exact ⟨v, u, hu, v, hv, .refl _⟩
 
 end Flowtract.GoogleSql.Tree
