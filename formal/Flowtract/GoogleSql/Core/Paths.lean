@@ -647,6 +647,24 @@ theorem kept_never_fails {E : RunWorld} {vs : Views} {n : String} {q : Rel} {col
     ∀ ch, ((vs.plan q).answer cols (E.at (refreshOf n)) db ch (refreshOf n)).errs = [] :=
   fun ch => (Closure.good_table.1 h ch).1
 
+/-- 題名: 実行のどの時点でも、実行の前の状態の名前の表は、入力のデータベースのものである
+
+**The state before the run that a requirement speaks about is the one the node receives.** After any part `a` of the nodes of any case, the table with the name
+of a node that keeps its content is the one of the input. What the node makes has another name (`after`), so a requirement can speak about both.
+
+変数:
+* `es` — パイプラインのノードの並び
+* `p` — 場合。例: どのテーブルも既に在り、全件更新は求められていない
+* `a`、`b` — その場合に実行するノードの、ある時点までのものと、残り
+* `x` — 実行の前の状態を持つノード。例: 注文の履歴のテーブル
+* `E` — 日付と、外部の処理の答え
+* `vs` — 前に定義されたビュー
+* `st` — エンジンが選ぶこと
+* `db` — 入力のデータベース -/
+theorem state_kept {es : Stages} (h : es.names.Nodup) (p : String → Branch) {a b : Closure} (hab : es.closure p = a ++ b) :
+    ∀ x ∈ es.states, ∀ (E : RunWorld) (vs : Views) (st : Nat → Step) (db : Database), (Closure.runNodes E vs a st db).db x.1 = db x.1 :=
+  fun x hx _ vs st db => Closure.runNodes_other a vs st db fun hm => state_not_written h p x hx (by rw [hab, List.map_append]; exact List.mem_append_left _ hm)
+
 /-! ## The sizes that may be measured -/
 
 /-- 意味: 文の並びが測りうる大きさの種類。 -/

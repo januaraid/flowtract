@@ -637,6 +637,34 @@ theorem Counterexample.world_conforms {cs : List GoogleSql.Core.Contract} {base 
       · rw [he] at ht; rw [he'] at hu
         exact (hb n c hc).same k hk s s' a b t u hs h1 h2 hab ht hu
 
+/-- 題名: 並べた答えが、契約に従う世界の答えそのものなら、反例の世界も契約に従う
+
+**For contracts that promise equal results for equal arguments**: choose a conforming world that gives the listed answers itself. Where the
+target is a view that is read after the run, that world may answer one thing in the run and another in the reading.
+
+変数:
+* `base` — 契約に従う世界。例: 実行の中では 1、対象のビューを読むときは 2 を返すもの
+* `h` — 並べた答えが、どれも `base` の答えであること。具体的なデータでは計算で確かめられる -/
+theorem Counterexample.world_conforms_of_base {cs : List GoogleSql.Core.Contract} {base : RunWorld} (hb : base.Conforms cs)
+    (h : ∀ x ∈ cx.answers, base.ext ⟨x.node, x.place⟩ x.callee ⟨x.consts, x.rows⟩ = x.result) : (cx.world base).Conforms cs := by
+  have e : (cx.world base).ext = base.ext := by
+    funext s g a
+    simp only [Counterexample.world]
+    cases hf : cx.answers.find? fun x => decide (x.key = (s, g, a)) with
+    | none => rfl
+    | some x =>
+      have hk := List.find?_some hf
+      simp only [ExternalAnswer.key, decide_eq_true_eq, Prod.mk.injEq] at hk
+      obtain ⟨rfl, rfl, rfl⟩ := hk
+      exact (h x (List.mem_of_find?_eq_some hf)).symm
+  intro n c hc
+  have := hb n c hc
+  constructor
+  · show ∀ s a, _ → c.Permits a ((cx.world base).ext s c.callee a)
+    rw [e]; exact this.permits
+  · show ∀ k, _ → ∀ s s' a b t u, _ → _ → _ → _ → (cx.world base).ext s c.callee a = _ → (cx.world base).ext s' c.callee b = _ → _
+    rw [e]; exact this.same
+
 end
 
 /-! ## The tree of the data -/

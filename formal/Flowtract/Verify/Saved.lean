@@ -9,7 +9,7 @@ import Flowtract.Verify.SavedIdentity
 
 A user who wants to keep a result of `verify` beside the specification, the implementation
 and the proofs names a directory (`--save-result`); without it nothing is saved. What is
-written is one document, `flowtract-saved-result/5`, meant to be kept in a version control
+written is one document, `flowtract-saved-result/6`, meant to be kept in a version control
 system and to be read in a review. This module defines
 
 * the document (`document`, `fileText`): the results of the report with the same members
@@ -101,7 +101,7 @@ open Flowtract.Adapter (Json)
 open Flowtract.Translate (renderJson quote strs nat)
 
 /-- 意味: 保存する検証結果の文書の形式の名前と版。読めなくなる変更をするときは、版を上げる。 -/
-def format : String := "flowtract-saved-result/5"
+def format : String := "flowtract-saved-result/6"
 
 /-! ## The identifications that are compared -/
 

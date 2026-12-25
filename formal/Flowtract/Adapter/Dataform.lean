@@ -1432,7 +1432,7 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") (hr : i
       (sourceProblems j (readDeps j t) ++ operationsByVersion j t)),
     ?_, rfl, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
   · show _ ∈ nodes j
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ 
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simp [hr]⟩, rfl⟩)))
   · have hk' : kindOf t ≠ .incremental := fun h => hk ((tableKind_incremental t).2 h)
     show (tableNode t).incremental = none

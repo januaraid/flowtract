@@ -341,6 +341,6 @@ reading_phrase asProgressNeed {α : Type} (requests : List Translate.Request) : 
 reading_phrase asProgressDone {α : Type} (a : α) : "要求が残らず、{a}を得たこと" := Assess.Progress.done a
 reading_phrase asDiagnoseStatements (p : Assess.Project) (pool : Assess.Pool) (done : Std.HashMap String Assess.NodeReport) (n : Adapter.RawNode) (parts : List Assess.PartReport) :
     "{n}が送る文の全体を調べた、クエリの診断と妨げ（プロジェクトは{p}、解析器の答えは{pool}、済んだ診断は{done}、クエリだけを調べた診断は{parts}）"
-  note "文の並びを読めれば、クエリだけを切り出したときの妨げは挙げない。依存先の列が分からないあいだは調べず、調べていないことを妨げとして挙げる。" := Assess.diagnoseStatements p pool done n parts
+  note "文の並びを読めれば、クエリだけを切り出したときの妨げは挙げない。依存先の列が分からないか、クエリの SQL が分からなければ調べず、調べていないことを、その理由とともに妨げとして挙げる。" := Assess.diagnoseStatements p pool done n parts
 
 end Flowtract.Words

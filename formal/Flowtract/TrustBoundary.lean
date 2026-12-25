@@ -704,10 +704,11 @@ formal model. What it rests on and does not establish:
   that hold their default, places in the text and the two marks of `GoogleSql.Tree.notationFields`: two answers read as the same tree
   differ in these only); `GoogleSql.Tree.read_constants` (every constant with a place is written there in one of the accepted forms; one
   without a place has a type without dates and times, and either no mark of a written type or a statement whose whole text has an accepted form); `GoogleSql.Tree.read_names` (a call of a declared function
-  names exactly the declared one). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
+  names exactly the declared one); `GoogleSql.Tree.read_tables` and `GoogleSql.Tree.item_tables` (a table is written with the name the answer gives it,
+  letter case included: the catalog of the analyzer ignores the case, BigQuery does not). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
   descriptor set describes the messages the module writes and declares every field that can change the meaning of a
-  statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant or
-  a call is its place in the text; and that a function name and signature the analyzer states denote the function of the
+  statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant,
+  a call or a table is its place in the text; and that a function name and signature the analyzer states denote the function of the
   core the table of the conversion gives them.
 * **The order of the output columns of a call.** A contract may leave it open. The analyzer is then told one order, and a statement
   is accepted only if it reads the result of the call by the names of its columns (`GoogleSql.Tree.order_ok`). **Trusted**: that a
@@ -747,7 +748,8 @@ formal model. What it rests on and does not establish:
   result (`fact`). Of a function that is no aggregate also: the same argument values give the same value within one node, and in every node of a run and
   at the later reading of a view target if the result rests on the arguments alone. Which functions do is written down per function (`GoogleSql.Core.BuiltinFn.lasting`)
   and trusted; it includes that the version of Unicode and of the libraries behind a function does not change between the nodes. It is not taken of `SESSION_USER`,
-  `NET.PUBLIC_SUFFIX`, `NET.REG_DOMAIN`, `ZSTD_COMPRESS`, of functions with a named time zone and of encryption with a key in Cloud KMS: these may differ from node to node (`GoogleSql.Core.RunWorld.own`). An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
+  `NET.PUBLIC_SUFFIX`, `NET.REG_DOMAIN`, `ZSTD_COMPRESS`, of functions with a named time zone, of encryption with a key in Cloud KMS, and of `CAST(text AS DATE, DATETIME or TIMESTAMP FORMAT …)` unless it certainly takes
+  no year or month from the current time (`GoogleSql.Core.CastFormat.lasting`): these may differ from node to node (`GoogleSql.Core.RunWorld.own`). An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
   official documentation. A proof can rest on any of them, also the proof of normal execution (`total`, `fails`). Every translation and every report says so
