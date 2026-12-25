@@ -1418,7 +1418,8 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
       if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []
 
-    notAnalysed := f.static.tr.outside }
+    notAnalysed := f.static.tr.outside
+    fading := p.done.flatMap (·.fading) }
 
 /-- 意味: 変換したノードの、出力の列を断る理由。列そのもの（`columnFault?`）のほか、分割かクラスタ化の句が挙げる列が、句の受け付ける型では、
 作成の後のテーブルに無いこと。 -/
