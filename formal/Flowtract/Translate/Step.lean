@@ -1242,7 +1242,7 @@ def lastingPlan (sha : ByteArray → String) (desk : String → Desk) (D : Googl
 /-- **A logical or materialized view with other SQL beside its query.** Its jobs are read as those of a table, that is, as if the query were stored under the
 name of the view. They are accepted if nothing but the query is left of them: a statement that writes a table, queries, sets a variable or checks something
 gives a node of its own (`GoogleSql.Tree.Command.nodes`); GRANT and an ALTER of descriptions (`Scope.passOver`) and DROP … IF EXISTS of the view before it is
-made give none, and neither does CREATE OR REPLACE FUNCTION of a function that stays. CREATE TEMP FUNCTION gives none either and is refused here, because BigQuery lets no view use a temporary function. The query is then the
+made give none, and neither does CREATE OR REPLACE FUNCTION of a function that stays. CREATE TEMP FUNCTION gives none either and is refused here, because BigQuery creates no view in a job that has one, used or not (observed 2026-12-26). The query is then the
 definition of the view, which is computed when the view is read. The columns of a contract are written for a table only. -/
 def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
     (start : GoogleSql.Tree.Names) : M Looked := do
@@ -1253,7 +1253,7 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
     if let some f := unlisted? x.node s then stopUnsupported x.node.name "CREATE FUNCTION" (unlistedText f)
     else if (s.functions.any fun f => (GoogleSql.Tree.lastingParts? f).isNone) then
       stopUnsupported x.node.name "statements around a view"
-        ("the statements of the view create the temporary function " ++ ", ".intercalate (s.functions.filter fun f => (GoogleSql.Tree.lastingParts? f).isNone) ++ "; BigQuery does not let a view use a temporary function")
+        ("the statements of the view create the temporary function " ++ ", ".intercalate (s.functions.filter fun f => (GoogleSql.Tree.lastingParts? f).isNone) ++ "; BigQuery creates no view in a job that has a temporary function, also where the view does not use it")
     else match ns with
     | [c] => do
       checkScopes x.node tables none [s]
