@@ -36,7 +36,9 @@
     `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。データセットが複数あるときは、`UNION ALL` でまとめる。
   - テーブル 1 つの `bq show --format=json my-project:raw.orders` の出力、またはその配列。
   - 使わないテーブルが入っていても構わない（使わなかった数が示される）。読めない項目や、列の番号（`ordinal_position`）が重なっているテーブルは、そのテーブルだけを使わず、理由を示して続ける。番号が抜けているのは正常である（列を消しても、BigQuery は残りの番号を詰めない）。番号は、列の順序としてだけ使う。
-  - 取り込み時刻で分割したテーブルの一覧には、番号の無い隠れた列 `_PARTITIONTIME` が出る。`SELECT *` に現れない疑似列なので、テーブルの列には加えない（`flowtract-translate --import-bq-schema` も同じく加えない）。その列を名指しで読む SQL は、いまは変換できない。診断は `pseudo_column` として示す。PowerShell が書いた UTF-16 のファイルも読む。
+  - 取り込み時刻で分割したテーブルの一覧には、番号の無い隠れた列 `_PARTITIONTIME` が出る。`SELECT *` に現れない疑似列として、テーブルの宣言に加える（`_PARTITIONDATE` も同じ。`flowtract import-bq-schema` も加える）。ほかの隠れた列は加えない。
+  - ワイルドカードテーブル（`events_*`）は、テーブルの名前を `events_*` に書き換えた行か資源を渡すと、読める（`docs/translate-guide.md` 3 章）。
+  - PowerShell が書いた UTF-16 のファイルも読む。
 - `--project <ディレクトリ>`: スキーマを宣言した Lean のプロジェクト（`docs/translate-guide.md` 2 章）。外部の処理（`ML.PREDICT`、利用者の関数など）の契約を宣言していれば（`flowtract.toml` の `[catalog]` の `contracts`。`docs/external-contracts.md`）、診断はそれも使う。契約はメタデータのファイルでは渡せない。契約の無い外部の処理は、「追加の定義が必要」として挙がる。
 
 メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（`flowtract import-bq-schema` で作れる）。

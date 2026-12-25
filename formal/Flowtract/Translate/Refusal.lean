@@ -281,8 +281,19 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
     | some m => exact ⟨m.name, _, rfl⟩
     | none => exact absurd (by simp [hv, hi]) (List.find?_eq_none.1 hx n hmem)
   obtain ⟨m, t, hk⟩ := hk
+  cases hw : checkWildcards sources tr.closure with
+  | error e =>
+    obtain ⟨m, a, b, he⟩ : ∃ m a b, checkWildcards sources tr.closure = stopUnsupported m a b := by
+      unfold checkWildcards at hw ⊢
+      split at hw
+      · exact ⟨_, _, _, rfl⟩
+      · cases hw
+    have hst : fixed sha i = stopUnsupported m a b := by
+      simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, he, ok_bind, stopUnsupported, error_bind]
+    exact ⟨_, _, run_static_error hst, rfl⟩
+  | ok =>
   have hst : fixed sha i = stopUnsupported m "statements around a view" t := by
-    simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, hno, hk, ok_bind, stopUnsupported, error_bind]
+    simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, hw, hno, hk, ok_bind, stopUnsupported, error_bind]
   exact ⟨_, _, run_static_error hst, rfl⟩
 where
   mapM_ok_reach {α β ε : Type} (f : α → Except ε β) : ∀ (l : List α) (r : List β),
@@ -478,7 +489,7 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (
   unfold fixed
   refine refuses_bind ?_ fun inv => refuses_bind ?_ fun _ => refuses_bind ?_ fun x =>
     refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ =>
-    refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_ok _
+    refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_ok _
   · unfold invocation
     split
     · intro _ h; cases h; show 2 ≤ 2; decide
@@ -489,6 +500,7 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (
   · unfold declaredSchemas; dsimp only; refuses
   · unfold contractsOf; refuses
   · exact refuses_mapM (fun _ => by refuses) _
+  · unfold checkWildcards; refuses
   · exact refuses_mapM (fun _ => by refuses) _
   · unfold checkKinds; refuses
   · exact refuses_mapM (fun _ => by refuses) _

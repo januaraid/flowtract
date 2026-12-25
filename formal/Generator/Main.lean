@@ -498,7 +498,7 @@ def schemasJ (tablesOf : List (String × Option (List String))) (s : Flowtract.S
     let side (old new : Bool) : String := if !old then q "added" else if !new then q "removed" else q "changed"
     let column (c : Flowtract.Schema.Column) : String := obj [
       ("type", q (typeText c.type ++ (if c.params.isEmpty then "" else "(" ++ ", ".intercalate (c.params.map toString) ++ ")") ++
-        (c.collation.elim "" (" COLLATE " ++ ·)))), ("mode", q c.mode.name)]
+        (c.collation.elim "" (" COLLATE " ++ ·)) ++ (if c.pseudo then " (pseudo column)" else ""))), ("mode", q c.mode.name)]
     obj [("compared", bool true), warn,
       ("undetermined", strs (if s.premiseChanged then (tablesOf.filter (·.2.isNone)).map (·.1) else [])), ("tables", arr (ts.map fun t =>
       obj [("table", q t.table), ("change", side (!t.old.isEmpty) (!t.new.isEmpty)), ("positionsMoved", bool t.positionsMoved),

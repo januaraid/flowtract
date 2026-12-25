@@ -1869,8 +1869,8 @@ report.
 def inputSchemaText (t : Schema.Table) : String :=
   "The table " ++ t.table ++
     " of the environment in which the pipeline runs has exactly these columns, in this order: " ++
-    ", ".intercalate (t.columns.map fun c => c.name ++ " " ++ c.type.name ++ " " ++ c.mode.name) ++
-    "." ++ Translate.requiredStatement t ++
+    ", ".intercalate (t.columns.map fun c => c.name ++ " " ++ c.type.name ++ " " ++ c.mode.name ++ (if c.pseudo then " (pseudo column)" else "")) ++
+    "." ++ Translate.requiredStatement t ++ Translate.pseudoStatement t ++
     " Flowtract read no real table: the schema is the one declared in Lean."
 
 /-- A statement shared with the documents of `read` and `translate`, with the references

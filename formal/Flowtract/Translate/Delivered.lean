@@ -114,12 +114,19 @@ def requiredStatement (t : Schema.Table) : String :=
       (if names.length == 1 then " holds" else " hold") ++
       " no NULL is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
 
+/-- 意味: 疑似列とワイルドカードテーブルについて、宣言が述べていることの文。どちらも無ければ空。 -/
+def pseudoStatement (t : Schema.Table) : String :=
+  (if t.columns.any (·.pseudo) then
+    " The columns marked as pseudo columns are those BigQuery itself gives the table: SELECT * leaves them out, and nothing is assumed of their values beyond the type and the mode." else "") ++
+  (if t.wildcard then
+    " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that a column of the mode REQUIRED is in all of them." else "")
+
 /-- The premise stated for one external input table.
 
 意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。 -/
 def inputSchemaStatement (t : Schema.Table) : String :=
   "The table " ++ t.table ++
-    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes. A column listed without a collation has none, also not through a default collation of its table or dataset." ++ requiredStatement t ++
+    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes. A column listed without a collation has none, also not through a default collation of its table or dataset." ++ requiredStatement t ++ pseudoStatement t ++
     " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model." ++
     " Flowtract read no real table: the schema is the one declared in Lean."
 

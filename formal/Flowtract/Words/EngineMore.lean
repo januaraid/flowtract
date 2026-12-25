@@ -248,8 +248,10 @@ reading_phrase columnType (c : Schema.Column) : "{c}の宣言された型" := c.
 reading_phrase columnMode (c : Schema.Column) : "{c}のモード" := c.mode
 reading_phrase columnParams (c : Schema.Column) : "{c}の型の引数" := c.params
 reading_phrase columnCollation (c : Schema.Column) : "{c}の照合順序（宣言が無ければ値なし）" := c.collation
-reading_phrase columnMk (n : String) (t : Schema.ColType) (m : Schema.Mode) (ps : List Nat) (co : Option String) :
-    "名前：{n}、型：{t}、モード：{m}、型の引数：{ps}、照合順序：{co}の宣言された列" := Schema.Column.mk n t m ps co
+reading_phrase columnMk (n : String) (t : Schema.ColType) (m : Schema.Mode) (ps : List Nat) (co : Option String) (p : Bool) :
+    "名前：{n}、型：{t}、モード：{m}、型の引数：{ps}、照合順序：{co}、疑似列であるか：{p}の宣言された列" := Schema.Column.mk n t m ps co p
+reading_phrase columnPseudo (c : Schema.Column) : "{c}が疑似列であるか" := c.pseudo
+reading_phrase tableWildcard (t : Schema.Table) : "{t}がワイルドカードテーブルの宣言であるか" := t.wildcard
 reading_phrase tableMk (n : String) (cs : List Schema.Column) : "名前：{n}、列：{cs}の入力テーブル宣言" := Schema.Table.mk n cs
 reading_noun valueShapeWord : "値の形" note "NULL、値、STRUCT、配列のどれか。" := Schema.Shape
 reading_phrase shapeNull : "NULL の形" := Schema.Shape.null

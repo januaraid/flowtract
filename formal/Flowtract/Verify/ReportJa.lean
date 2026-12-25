@@ -385,6 +385,28 @@ def schemaTemplate (en ja : List String) : Template where
   ja := insertParts ["パイプラインが実行される環境の表 "] " は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" ja
     "実際の表が BigQuery の強制しない制約（PRIMARY KEY、FOREIGN KEY）を宣言している場合、そのデータはそれらに違反しない。BigQuery の文書によれば、それらに違反するデータに対する問合せは誤った結果を返し得るが、それは形式モデルの外である。Flowtract は実際の表を読んでいない。スキーマは Lean で宣言されたものである。"
 
+/-- 意味: 疑似列についての文。 -/
+def pseudoEn : String :=
+  " The columns marked as pseudo columns are those BigQuery itself gives the table: SELECT * leaves them out, and nothing is assumed of their values beyond the type and the mode."
+
+/-- 意味: `pseudoEn` の日本語。 -/
+def pseudoJa : String :=
+  "疑似列と書いた列は、BigQuery 自身が表に与える列である。SELECT * には現れない。その値については、型とモードのほかに何も仮定していない。"
+
+/-- 意味: ワイルドカードテーブルについての文。 -/
+def wildcardEn : String :=
+  " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that a column of the mode REQUIRED is in all of them."
+
+/-- 意味: `wildcardEn` の日本語。 -/
+def wildcardJa : String :=
+  "名前が * で終わるので、この表は、問い合わせが読む時点で、* の前の部分で名前が始まるすべての表を表す。行はそのすべての表の行であり、ある表に無い列は、その表の行では NULL である。_TABLE_SUFFIX は、行のある表の名前の残りの部分である。BigQuery は、列をそのうち最も新しい表から取る。ここに挙げた列をその表で確認し、モードが REQUIRED の列がすべての表に有ることも確認する。"
+
+/-- 意味: 入力テーブルのスキーマについての前提の文。REQUIRED の列が無い、1 つ、2 つ以上のもの。`en`、`ja` は、後に続く文とその日本語。 -/
+def schemaTemplates (en ja : String) : List Template :=
+  [ schemaTemplate [en] [ja],
+    schemaTemplate [" That ", " holds no NULL" ++ requiredEn ++ en] ["", "に NULL が無いことは、" ++ requiredJa ++ ja],
+    schemaTemplate [" That ", " hold no NULL" ++ requiredEn ++ en] ["", "に NULL が無いことは、" ++ requiredJa ++ ja] ]
+
 /-- 意味: 行ごとに呼ぶ表関数の契約について、外部で確認する 3 つのことの日本語。`side` は、新しい列の置き場所（前か後）。 -/
 def rowwiseJa (side : String) : String :=
   "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなり、新しい列は、表の列の" ++ side ++
@@ -400,10 +422,9 @@ def contractTemplate (en ja : String) : Template where
 意味: 名前の入る定型の文。入力テーブルのスキーマについての外部の前提（テーブルの名前）と、外部の処理の契約についての外部の前提
 （処理の名前、契約の一覧の中の位置、一覧の定数の名前）。 -/
 def templates : List Template :=
-  [ schemaTemplate [""] [""],
-    schemaTemplate [" That ", " holds no NULL" ++ requiredEn] ["", "に NULL が無いことは、" ++ requiredJa],
-    schemaTemplate [" That ", " hold no NULL" ++ requiredEn] ["", "に NULL が無いことは、" ++ requiredJa],
-    contractTemplate "" "",
+  schemaTemplates "" "" ++ schemaTemplates pseudoEn pseudoJa ++ schemaTemplates wildcardEn wildcardJa ++
+    schemaTemplates (pseudoEn ++ wildcardEn) (pseudoJa ++ wildcardJa) ++
+  [ contractTemplate "" "",
     contractTemplate (Translate.rowwiseStatement .before) (rowwiseJa "前"),
     contractTemplate (Translate.rowwiseStatement .after) (rowwiseJa "後") ]
 
