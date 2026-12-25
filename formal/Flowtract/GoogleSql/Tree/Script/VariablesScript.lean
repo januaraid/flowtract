@@ -346,14 +346,23 @@ def Original.Leaves (τ : VarTypes) (w : Original) (τ' : VarTypes) : Prop := �
   | .other c => n ∉ c.writes ∧ n ∉ c.dropped ∧ τ n = some t
 
 /-- **A script, and the same over the tables of the variables.** `beside`: a query that the translation puts before a statement, for
-errors that the statement may meet on rows it drops; it has an outcome.
+errors that the statement may meet on rows it drops.
 
 意味: 元のスクリプトと、変数をテーブルに置き換えたスクリプト。置き換えた方には、落とす行の上のエラーのための問い合わせが加わることがある。 -/
-inductive Script.Reads (S : Meaning → Tables) : List (Meaning × VarTypes × Original) → List (Meaning × Command) → Prop
-  | nil : Script.Reads S [] []
+inductive Script.Reads : List (Meaning × VarTypes × Original) → List (Meaning × Command) → Prop
+  | nil : Script.Reads [] []
   | cons {M τ w c ws cs} : Helpers M → τ Core.workName = none → Original.Reads τ w c →
-      (∀ M' τ' w', ws.head? = some (M', τ', w') → w.Leaves τ τ') → Script.Reads S ws cs → Script.Reads S ((M, τ, w) :: ws) ((M, c) :: cs)
-  | beside {M q ws cs} : (∀ st : State, ∃ res, Stmt.Ev M (st.tables (S M)) q res) → Script.Reads S ws cs → Script.Reads S ws ((M, .query q) :: cs)
+      (∀ M' τ' w', ws.head? = some (M', τ', w') → w.Leaves τ τ') → Script.Reads ws cs → Script.Reads ((M, τ, w) :: ws) ((M, c) :: cs)
+  | beside {M q ws cs} : Script.Reads ws cs → Script.Reads ws ((M, .query q) :: cs)
+
+/-- 意味: スクリプトが、結果を誰も読まない問い合わせ `q` に着いて、その問い合わせに、許される結果が 1 つも無いこと。変換が受け入れた問い合わせでは起きない
+（`Tree.Progress`）が、ここでは、それを使わない。 -/
+def Script.Stuck (E : String → Option Bool) (S : Meaning → Tables) (st : State) (cs : List (Meaning × Command)) : Prop :=
+  ∃ before after M q st', cs = before ++ (M, .query q) :: after ∧ Script.Ev E S st before (st', none) ∧ ∀ res, ¬ Stmt.Ev M (st'.tables (S M)) q res
+
+theorem Script.Stuck.next {E S st st' M c cs} (h1 : Step.Ev M E (S M) st c (.ok st')) (h : Script.Stuck E S st' cs) : Script.Stuck E S st ((M, c) :: cs) := by
+  obtain ⟨b, a, M', q, st'', rfl, h2, h3⟩ := h
+  exact ⟨(M, c) :: b, a, M', q, st'', rfl, .next h1 h2, h3⟩
 
 theorem stmt_reads {st : State} (h : st.Held τ) (hw : τ Core.workName = none) {T : Tables} {out : List (String × Col)} {s s' : Scan} {res}
     (hr : ∀ V, Typed τ V → Scan.Reads V s s') (he : Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s⟩ res) :
@@ -534,7 +543,7 @@ theorem Original.Step.held {st st' : State} {E T w c} (h : st.Held τ) (hr : Ori
 
 /-- **The script over the tables of the variables permits what the script with variables permits**, or it permits an error.
 
-題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。元のスクリプトのエラーのうち、値を使わない行の上の計算のものは除く
+題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。元のスクリプトのエラーのうち、値を使わない行の上の計算のものと、書き直しが加えた問い合わせに許される結果が無いときは除く
 
 変数:
 * `E` — スクリプトの前にテーブルがあるか
@@ -550,37 +559,41 @@ theorem Original.Step.held {st st' : State} {E T w c} (h : st.Held τ) (hr : Ori
 * `st'` — エラーで終わったときの状態
 * `e` — エラー -/
 theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)}
-    {st : State} {res : State × Option Err}, Script.Reads S ws cs → (∀ M τ w, ws.head? = some (M, τ, w) → st.Held τ) → Original.Ev E S st ws res →
-    Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨
+    {st : State} {res : State × Option Err}, Script.Reads ws cs → (∀ M τ w, ws.head? = some (M, τ, w) → st.Held τ) → Original.Ev E S st ws res →
+    Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨ Script.Stuck E S st cs ∨
       ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e
   | _, _, st, res, .nil, _, he => by cases he; exact .inl .done
-  | _, _, st, res, .beside (M := M) (q := q) (cs := cs) hq hr, hh, he => by
-    obtain ⟨r, h1⟩ := hq st
+  | _, _, st, res, .beside (M := M) (q := q) (cs := cs) hr, hh, he => by
+    by_cases hq : ∃ r, Stmt.Ev M (st.tables (S M)) q r
+    case neg => exact .inr (.inr (.inl ⟨[], cs, M, q, st, rfl, .done, fun r h => hq ⟨r, h⟩⟩))
+    obtain ⟨r, h1⟩ := hq
     have hp : Put q.types (Stmt.Ev M (st.tables (S M)) q) (r >>= stored q.types) := ⟨r, h1, rfl⟩
     cases h2 : r >>= stored q.types with
     | error e => rw [h2] at hp; exact .inr (.inl ⟨_, _, .stop (.fail trivial (.queryErr hp))⟩)
     | ok rows =>
       rw [h2] at hp
       have h3 : Step.Ev M E (S M) st (.query q) (.ok st) := by simpa [Command.writes] using Step.Ev.run (E := E) (T := S M) (st := st) (c := .query q) trivial (.query hp)
-      rcases Original.Ev.reads hr hh he with h4 | ⟨st', e, h4⟩ | h4
+      rcases Original.Ev.reads hr hh he with h4 | ⟨st', e, h4⟩ | h4 | h4
       · exact .inl (.next h3 h4)
       · exact .inr (.inl ⟨_, _, .next h3 h4⟩)
-      · exact .inr (.inr h4)
+      · exact .inr (.inr (.inl (h4.next h3)))
+      · exact .inr (.inr (.inr h4))
   | _, _, st, res, .cons hP hw h1 hk hr, hh, he => by
     have h0 := hh _ _ _ rfl
     cases he with
     | next h2 h3 =>
       rcases h2.reads hP h0 hw h1 with h4 | ⟨e, h4⟩ | ⟨e, h4, _⟩
-      · rcases Original.Ev.reads hr (fun M τ w h => h2.held h0 h1 (hk M τ w h)) h3 with h5 | ⟨st', e, h5⟩ | ⟨M, τ, w, st', e, h5, h6⟩
+      · rcases Original.Ev.reads hr (fun M τ w h => h2.held h0 h1 (hk M τ w h)) h3 with h5 | ⟨st', e, h5⟩ | h5 | ⟨M, τ, w, st', e, h5, h6⟩
         · exact .inl (.next h4 h5)
         · exact .inr (.inl ⟨_, _, .next h4 h5⟩)
-        · exact .inr (.inr ⟨M, τ, w, st', e, List.mem_cons_of_mem _ h5, h6⟩)
+        · exact .inr (.inr (.inl (h5.next h4)))
+        · exact .inr (.inr (.inr ⟨M, τ, w, st', e, List.mem_cons_of_mem _ h5, h6⟩))
       · exact .inr (.inl ⟨_, _, .stop h4⟩)
       · cases h4
     | stop h2 =>
       rcases h2.reads hP h0 hw h1 with h4 | ⟨e, h4⟩ | ⟨e, h4, h5⟩
       · exact .inl (.stop h4)
       · exact .inr (.inl ⟨_, _, .stop h4⟩)
-      · cases h4; exact .inr (.inr ⟨_, _, _, _, _, List.mem_cons_self, rfl, h5⟩)
+      · cases h4; exact .inr (.inr (.inr ⟨_, _, _, _, _, List.mem_cons_self, rfl, h5⟩))
 
 end Flowtract.GoogleSql.Tree
