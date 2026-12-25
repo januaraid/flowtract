@@ -140,8 +140,8 @@ theorem Scan.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : 
     simp only [Scan.conv]; exact .bind (Input.conv_within h _ _ _) fun _ => .refl _
   | .withs .. => by simp only [Scan.conv]; steps
   | .grouping .. => by simp only [Scan.conv]; steps
-  | .pivot .. | .unpivot .. | .sample .. => by simp only [Scan.conv]; exact .refl _
   | .keyed .. => by simp only [Scan.conv]; steps
+  | .pivot .. | .unpivot .. | .sample .. => by simp only [Scan.conv]; exact .refl _
   | .withRef .. => by simp only [Scan.conv]; steps
   | .tvf .. => by
     simp only [Scan.conv, show Decls.callFits D₂ = Decls.callFits D₁ from rfl, show Decls.difference D₂ = Decls.difference D₁ from rfl]

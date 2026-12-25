@@ -608,6 +608,13 @@ def armIf {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (name : Str
         obtain ⟨c, hc, hb⟩ := bind_ok.mp hp
         rw [r.sound m c hc, Plain.eq b, h c b hb, Plain.eq c] }
 
+/-- A set operation is read as itself, or with the body that groups its rows by a text (`Tree.Keys`). -/
+theorem readSetOp_eq (h : Head) (k : String) (is : List (Scan × List Col)) :
+    readSetOp h k is = .setOp h k is ∨ ∃ b, readSetOp h k is = .keyed h (.setOp h k is) b := by
+  unfold readSetOp; split
+  · exact .inr ⟨_, rfl⟩
+  · exact .inl rfl
+
 /-- 意味: 集合演算の走査と、列の対応の付け方の注記。注記は、位置による対応のときは無い。 -/
 def matched : Head × String × List (Scan × List Col) × String × String → V Scan
   | (h, k, is, m, p) =>
@@ -956,9 +963,9 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
           obtain rfl : n = [] := by simpa using hn
           by_cases e : (m, p) = ("BY_POSITION", "STRICT")
           · cases e; cases hb
-            by_cases hk : k = "UNION_DISTINCT" ∧ c.any Col.inexact = true <;> simp only [readSetOp, hk, and_self, ↓reduceIte]
+            rcases readSetOp_eq ⟨c, o, []⟩ k is with e | ⟨b, e⟩ <;> simp only [↓reduceIte, e]
           · rw [ite_eq_right e] at hb; cases hb
-            by_cases hk : k = "UNION_DISTINCT" ∧ c.any Col.inexact = true <;> simp only [readSetOp, hk, and_self, ↓reduceIte]),
+            rcases readSetOp_eq ⟨c, o, [m, p]⟩ k is with e | ⟨b, e⟩ <;> simp only [e]),
     arm "resolved_array_scan_node"
       (message "ResolvedArrayScanProto"
         (fMsg _ "parent" headRule ** fMsg? _ "input_scan" s ** fMsgs _ "array_expr_list" e **
