@@ -112,14 +112,14 @@ import Flowtract.GoogleSql.Core.Contract
 open Flowtract.GoogleSql.Core
 
 def churn : Contract :=
-  { callee := ⟨"ML.PREDICT", some "my-project.ml.churn"⟩
+  { callee := { fn := "ML.PREDICT", model := some "my-project.ml.churn" }
     form := .rowwise [.int64, .int64] [("predicted_churn", .float64)]
     inputs := ["customer_id", "amount_cents"]
     placement := some .before
     rows := { min := 1, max := some 1 } }
 
 def score : Contract :=
-  { callee := ⟨"my-project.fn.score", none⟩, form := .scalar [.int64] .int64 }
+  { callee := { fn := "my-project.fn.score" }, form := .scalar [.int64] .int64 }
 
 def contracts : List Contract := [churn, score]
 ```
@@ -133,7 +133,7 @@ Dataform の実行時にコンパイルされる通常のテーブルの行は�
 
 ```lean
 def pyOrderCounts : Contract :=
-  { callee := ⟨"node:my-project.mart.py_order_counts", none⟩
+  { callee := { fn := "node:my-project.mart.py_order_counts" }
     form := .table [.string, .int64] [("customer_id", .int64), ("order_count", .int64)]
     inputs := ["source", "stg_orders__customer_id"] }
 ```
