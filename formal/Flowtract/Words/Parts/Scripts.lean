@@ -102,7 +102,11 @@ reading_names Flowtract.GoogleSql.Core.Stages.state_kept : "es" => "ノードの
 reading_noun psSightPermissions : "表の読み手に見える行と値を変える権限の一覧" := Tree.sightPermissions
 reading_noun psPlainRoles : "GRANT で与えてよい、BigQuery が定めた役割の一覧" := Tree.plainRoles
 reading_phrase psIsOwnRole (r : String) : "役割の名前{r}が、組織かプロジェクトが定義した役割のものかどうか" := Tree.isOwnRole r
-reading_phrase psGrantReason (rs : List String) : "役割{rs}を与える GRANT を断る理由（断らなければ値なし）" := Tree.grantReason rs
+reading_noun psGrantKinds : "GRANT の文書が挙げる、対象の種類の一覧" := Tree.grantKinds
+reading_noun psRoleTable : "GRANT で与えてよい、BigQuery が定めた役割と、それを与えられる対象の種類の一覧" := Tree.roleTable
+reading_phrase psGrantRefusal (k : String) (rs : List String) : "種類{k}の対象に役割{rs}を与えることを断る理由と、代わりに受け付けるもの（断らなければ値なし）" := Tree.grantRefusal k rs
+reading_phrase psShownString (a : Bool) (s : String) : "文字列{s}を引用符で囲んだもの（縮めずに書くか：{a}）" := Tree.shownString a s
+reading_phrase psGrantNotes (p : String) (rs : List String) (w : Bool → List String) (o : String) : "場所{p}で、対象{o}について、役割{rs}を{w}が書く相手に与えることについて、外部で確認する文の一覧" := Tree.grantNotes p rs w o
 reading_phrase psRolesNotes (rs : List String) : "{rs}のうち、組織かプロジェクトが定義した役割について、外部で確認する文の一覧" := Tree.rolesNotes rs
 reading_phrase psIsPassed (t : String) : "文についての前提の文{t}が、読み飛ばした文か、読まなかった部分についてのものかどうか" := Tree.isPassed t
 reading_phrase psPassing (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Option (Tree.Meaning × Tree.Command))) (r : Tree.State × Option Err) :
@@ -145,7 +149,6 @@ reading_phrase psAlterText (p : String) (as : List Tree.RawAction) : "場所{p}�
 reading_phrase psLimitsNote (p n : String) (as : List Tree.RawAction) : "列の名前も型も値も変えない ALTER TABLE（場所：{p}、対象：{n}、操作：{as}）について、外部で確認する文" := Tree.limitsNote p n as
 reading_phrase psOptionNotes (p k n : String) (as : List Tree.RawAction) : "{k}（場所：{p}、対象：{n}、操作：{as}）が付ける設定について、外部で確認する文の一覧" := Tree.optionNotes p k n as
 reading_phrase psGrantObject (g : Tree.RawGrant) : "{g}の対象の種類と名前" := Tree.grantObject g
-reading_phrase psGrantText (p : String) (g : Tree.RawGrant) : "場所{p}の{g}が言うこと（役割と、与える相手）" := Tree.grantText p g
 reading_phrase psPassedNotes (p : String) (s : Tree.RawStmt) : "場所{p}の{s}か、その一部を読み飛ばすことについて、外部で確認する文の一覧" := s.passedNotes p
 reading_phrase psSilentNotes (z : Tree.Scope) (p : String) (s : Tree.RawStmt) : "{z}のもとで、場所{p}の{s}が実行する文を何も残さないときに、それについて外部で確認する文の一覧" := s.silentNotes z p
 reading_phrase psToConfirm (t : String) : "記録{t}が、文ごとの前提として挙げるものかどうか" := Tree.toConfirm t

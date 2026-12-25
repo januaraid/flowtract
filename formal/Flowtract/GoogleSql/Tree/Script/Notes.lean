@@ -173,10 +173,7 @@ theorem commands_noted {s : Scope} {place : String} {joined : List (Col × Strin
   case h_12 =>
     dsimp only
     retains
-    all_goals
-      intro r h
-      obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-      exact fun t ht => List.mem_append_left _ (passOver_retains b h1 ht)
+    all_goals exact passOver_retains
   case h_13 =>
     split
     · exact setOptions_noted
@@ -289,11 +286,7 @@ theorem commands_passed {s s' : Scope} {place : String} {joined : List (Col × S
     · cases h
     · split at h
       · cases h
-      · split at h
-        · cases h
-        · obtain ⟨b, h1, h2⟩ := map_ok.1 h
-          cases h2
-          exact List.mem_append_left _ ((passOver_noted (s' := b.2) (cs := b.1) h1).2 ▸ List.mem_append_right _ ht)
+      · exact (passOver_noted h).2 ▸ List.mem_append_right _ ht
   case h_13 view path actions quiet =>
     split at h
     · rename_i ha
@@ -627,7 +620,16 @@ theorem silentNotes_toConfirm {s : Scope} {place : String} {st : RawStmt} : ∀ 
     · cases ht
   · unfold RawStmt.passedNotes at ht
     split at ht
-    · cases List.mem_singleton.1 ht; exact passed ..
+    · rcases List.mem_cons.1 ht with rfl | ht
+      · exact passed ..
+      · unfold rolesNotes at ht
+        split at ht
+        · cases ht
+        · cases List.mem_singleton.1 ht
+          simp only [String.append_assoc]
+          rw [show "On the roles [" = "On " ++ "the roles [" from rfl]
+          simp only [String.append_assoc]
+          exact on_toConfirm _
     · split at ht
       · exact optionNotes_toConfirm t ht
       · cases ht

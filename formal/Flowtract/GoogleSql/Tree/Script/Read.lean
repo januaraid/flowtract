@@ -1139,16 +1139,6 @@ def expiryNotes (c : RawTable) : List String :=
 A premise about a statement names it by what it says, so that a reader finds it in the SQL. Every part is written, or it is counted as left out (`unsaid`): a long one,
 an expression, a value of a kind that `shownValue` does not know. `shortly` then names the place of the statement. -/
 
-/-- 意味: 1 行に書いた `s`。`n` 文字より長ければ、始めの `n` 文字と、全体の長さ。改行などの制御文字は、空白にする。`all` なら、`s` のまま。 -/
-def clipped (all : Bool) (n : Nat) (s : String) : String :=
-  if all then s else
-  let cs := s.toList.map fun c => if c.toNat < 32 then ' ' else c
-  if cs.length ≤ n then String.ofList cs else String.ofList (cs.take n) ++ "… (" ++ toString cs.length ++ " characters)"
-
-/-- 意味: `xs` を並べて書いたもの。6 つより多ければ、始めの 6 つと、残りの数。`all` なら、全部。 -/
-def briefly (all : Bool) (xs : List String) : String :=
-  if all || decide (xs.length ≤ 6) then ", ".intercalate xs else ", ".intercalate (xs.take 6) ++ " and " ++ toString (xs.length - 6) ++ " more"
-
 /-- 意味: 文が言うことのうち、式や型のように、書かないもの。書かないことが `shortly` に見えるように、`all` なら印を付ける。 -/
 def unsaid (all : Bool) : String := if all then "… (left out)" else "…"
 
@@ -1169,7 +1159,7 @@ mutual
 def shownValue (all : Bool) : Msg → Option String
   | .mk _ [] => some "NULL"
   | .mk _ [(n, [v])] => match v with
-    | .str s => if n == "string_value" then some ("\"" ++ clipped all 40 s ++ "\"") else none
+    | .str s => if n == "string_value" then some (shownString all s) else none
     | .int i => if n == "int64_value" then some (toString i) else none
     | .bool b => if n == "bool_value" then some (toString b) else none
     | .double b => if n == "double_value" then decimalText b else none
@@ -1194,12 +1184,6 @@ def keptText (all : Bool) (k : Kept) : String := ((hoursFromNow.literal? k.msg).
 def Kept.isNull (k : Kept) : Bool := match hoursFromNow.literal? k.msg with
   | some (.mk _ []) => true
   | _ => false
-
-/-- **Two statements never give one text because a part of them is left out.** `text true` is what the statement says and `text false` the short form of it.
-
-意味: 文が言うことの、短く書いたもの。何かを縮めたか省いたなら、そのことと、スクリプトの中の文の場所 `place` を添える。 -/
-def shortly (place : String) (text : Bool → String) : String :=
-  if text true = text false then text false else text false ++ " (shortened; the statement is at " ++ place ++ ")"
 
 /-- 題名: 文が言うことを書いた文は、何も省いていないか、文の場所を挙げている
 
@@ -1751,15 +1735,11 @@ def Scope.setOptions (s : Scope) (place : String) (view : Bool) (name : String) 
 /-- 意味: 文の対象の種類（大文字）と名前。 -/
 def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUpper ++ " " ++ pathName g.2.2.1
 
-/-- 意味: GRANT が言うこと。与える役割と、与える相手。 -/
-def grantText (place : String) (g : RawGrant) : String := shortly place fun all =>
-  "GRANT " ++ briefly all (g.1.map (clipped all 120)) ++ " TO " ++ briefly all (g.2.2.2.map (keptText all))
-
 /-- **What a statement asks to confirm because it, or a part of it, is passed over.**
 
 意味: 文か、その一部を読み飛ばすことについての前提の文。文が言うこと（役割と相手、設定、列）と対象を挙げる。`place` は、文の場所で、言うことの何かを縮めたか省いたときだけ書く（`shortly`）。読み飛ばすものが無い文では、空。 -/
 def RawStmt.passedNotes (place : String) : RawStmt → List String
-  | .access false g => [passedNote (grantText place g) (grantObject g) grantEffect]
+  | .access false g => grantNotes place g.1 (fun all => g.2.2.2.map (keptText all)) (grantObject g)
   | .alter view (path, actions, _) =>
     if actions.all (·.only?.isSome) || actions.any (·.only?.isSome) then optionNotes place (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) actions else []
   | .options path os _ => optionNotes place "ALTER TABLE" (pathName path) [.options os]
@@ -1882,11 +1862,9 @@ def RawStmt.commands (s : Scope) (place : String) (joined : List (Col × String)
   | .access false (roles, object, path, who) =>
     let what := "GRANT"
     let kind := (" ".intercalate object).map Char.toUpper
-    if !["TABLE", "VIEW", "EXTERNAL TABLE", "SCHEMA", "PROJECT"].contains kind then notCovered what kind "TABLE, VIEW, EXTERNAL TABLE, SCHEMA and PROJECT"
-    else if let some r := grantReason roles then notCovered what r (", ".intercalate plainRoles ++ ", and roles that the organisation or the project defines")
+    if let some r := grantRefusal kind roles then notCovered what r.1 r.2
     else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
-    else (s.passOver what (pathName path) ((RawStmt.access false (roles, object, path, who)).passedNotes place) (["TABLE", "VIEW"].contains kind) false).map fun r =>
-      (r.1, { r.2 with notes := r.2.notes ++ rolesNotes roles })
+    else s.passOver what (pathName path) ((RawStmt.access false (roles, object, path, who)).passedNotes place) (["TABLE", "VIEW"].contains kind) false
   | .alter view (path, actions, quiet) =>
     if actions.all (·.only?.isSome) then s.setOptions place view (pathName path) actions (quiet.getD false)
     else if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"

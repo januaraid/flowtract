@@ -17,8 +17,10 @@ open Flowtract.Adapter
 
 /-- 意味: 設定のキーが伴う、確認する事実の文とその訳。 -/
 def settingTexts : List (String × String) :=
-  [ (Dbt.functionGrantPremise,
-     "この実行をするアカウントが、関数の権限を変えてよく、そのために dbt が送る文を BigQuery が受け付けること。"),
+  [ (Dbt.revokePremise,
+     "パイプラインを実行するアカウントが、表かビューの権限を変えられること。dbt は、設定に無い権限を、フックが与えたものも含めて、取り消すことがある。その後のフック、後のモデル、読む人は、それを必要としないこと。失敗が起こるのは表に書き込んだ後で、dbt がその後に送るもの（フックなど）と、その表を読むモデルは、実行されなくなる。"),
+    (Dbt.columnDocsPremise,
+     "dbt は、表かビューに書き込んだ後で、記述された列の説明と、列のポリシータグを書き込む。policy_tags に書かれたタグを付け、書かれていない列のタグは無くす。保存された行は変わらないが、読む人に見える値は変わりうる。BigQuery がこれを受け付けることと、後のモデルを含む読む人が、列の値を、隠されずに読めることを、外部で確認する。"),
     (Dbt.functionDocsPremise,
      "関数を作った後に、dbt がその説明を書き込めること。BigQuery が関数についてこれを受け付けることは、確認していない。"),
     ("Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables.",
@@ -41,8 +43,6 @@ def settingTexts : List (String × String) :=
      "SQL は、プロジェクトが定義する関数を呼び出す。モデルを実行する前に、それらの関数が、プロジェクトのこの状態から作られていること（`dbt build` は作り、`dbt run` は作らない）。関数に契約が宣言されているなら、その関数が契約のとおりであること。"),
     ("The columns of the query have the names and the types of the contract; otherwise dbt stops before the table is written.",
      "クエリの列の名前と型が、dbt の契約（contract）と同じであること。違うと、dbt は表に書き込む前に止まる。"),
-    ("The account that runs the pipeline may change the rights on the table. dbt can also take away every right on it that the setting does not name: no later model and no reader needs one of these. A failure happens after the table is written, and the models that read it are then skipped.",
-     "パイプラインを実行するアカウントが、表の権限を変えられること。dbt は、設定に無い権限をこの表から取り消すこともあり、後のモデルと表を読む人は、それを必要としないこと。失敗が起こるのは表に書き込んだ後で、その表を読むモデルは実行されなくなる。"),
     ("The account that runs the pipeline may change the access list of the other dataset.",
      "パイプラインを実行するアカウントが、もう一方のデータセットのアクセスの一覧を変えられること。"),
     ("The jobs of the model end within the configured time.",
@@ -77,8 +77,6 @@ def settingTexts : List (String × String) :=
      "このオプションが在っても、シードが失敗せずに読み込まれること。シードは、パーティションの無い表に読み込まれる。"),
     ("The seed was loaded successfully before the models that read it; with on_error a model can be run although one it depends on failed, and then reads an old table.",
      "シードが、それを読むモデルより前に、失敗せずに読み込まれていること。on_error が在ると、依存先が失敗してもモデルが実行されることがあり、そのときは古い表を読む。"),
-    ("The account that runs the pipeline may change the rights on the table. dbt can also take away every right on it that the setting does not name: no later model and no reader needs one of these.",
-     "パイプラインを実行するアカウントが、この表の権限を変えられること。dbt は、設定に無い権限をこの表から取り消すこともあり、後のモデルと表を読む人は、それを必要としないこと。"),
     ("BigQuery accepts the partition expiration written here for this table; otherwise every creation of the table fails. The loss of rows itself is part of the formal model: rows can be gone after any statement, for each reader different ones. If the partitioning by a date or time column and the number of days are understood, these are the rows whose partition can have reached that age, the rows without a value in that column, and those outside the years 1960 to 2159; otherwise any rows.",
      "ここに書かれたパーティションの有効期限を、BigQuery がこの表について受け付けること。そうでないと、表の作成は毎回失敗する。行が消えることは、形式モデルに含まれている。どの文の後でも行が消えていることがあり、消えている行は読むものごとに違う。日付か時刻の列による分け方と日数が分かるときに消えうるのは、パーティションがその日数に達しうる行、その列に値の無い行、1960 年から 2159 年までの外の行である。分からないときは、どの行も消えうる。"),
     ("Every query of the pipeline and every reader of the results reads the table or view before its expiration; at that time BigQuery deletes it as a whole. The time therefore lies after the end of the run that writes the table. An incremental run does not extend it.",
@@ -138,7 +136,7 @@ def readingTexts : List (String × String) := settingTexts ++ warningTexts
 
 #guard
   let known := (Dataform.allFields ++ Dbt.allFields).flatMap fun fs => fs.filterMap fun f => match f.cls with | .premise _ t => some t | _ => none
-  settingTexts.all (fun x => (known ++ [filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise]).contains x.1) &&
+  settingTexts.all (fun x => (known ++ [filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise, Dbt.columnDocsPremise]).contains x.1) &&
     known.all fun t => settingTexts.any (·.1 == t)
 #guard Dbt.snapshotFacts.all fun t => warningTexts.any (·.1 == t)
 
