@@ -117,6 +117,7 @@ import Flowtract.GoogleSql.Tree.Realize
 import Flowtract.GoogleSql.Tree.DocClean
 import Flowtract.GoogleSql.Tree.Value
 import Flowtract.GoogleSql.Tree.Mean
+import Flowtract.GoogleSql.Tree.KeysMean
 import Flowtract.GoogleSql.Tree.Sim
 import Flowtract.GoogleSql.Tree.SimExpr
 import Flowtract.GoogleSql.Tree.SimRows

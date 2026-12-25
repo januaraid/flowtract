@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Core.Fn
+import Flowtract.GoogleSql.Core.Scalar
 
 /-!
 # Flowtract.GoogleSql.Core.Equal — `=` of SQL is symmetric and transitive
@@ -9,7 +9,7 @@ and `-0` are equal for SQL, a NaN is equal to nothing. Symmetry and transitivity
 
 namespace Flowtract.GoogleSql.Core
 
-private theorem unpacked_beq (a b : Float.Model.UnpackedFloat) :
+theorem unpacked_beq (a b : Float.Model.UnpackedFloat) :
     a.beq b = true ↔ (a = b ∧ a ≠ .notANumber) ∨ ∃ s t, a = .zero s ∧ b = .zero t := by
   unfold Float.Model.UnpackedFloat.beq
   rw [beq_iff_eq]
@@ -29,12 +29,12 @@ private theorem unpacked_beq (a b : Float.Model.UnpackedFloat) :
     | infinity t => cases s <;> cases t <;> simp [Float.Model.UnpackedFloat.compare]
     | _ => cases s <;> simp [Float.Model.UnpackedFloat.compare]
 
-private theorem float_symm {a b : Float.Model} (h : a.beq b = true) : b.beq a = true := by
+theorem float_symm {a b : Float.Model} (h : a.beq b = true) : b.beq a = true := by
   rcases (unpacked_beq _ _).1 h with ⟨h1, h2⟩ | ⟨s, t, h1, h2⟩
   · exact (unpacked_beq _ _).2 (.inl ⟨h1.symm, h1 ▸ h2⟩)
   · exact (unpacked_beq _ _).2 (.inr ⟨t, s, h2, h1⟩)
 
-private theorem float_trans {a b c : Float.Model} (h : a.beq b = true) (h' : b.beq c = true) : a.beq c = true := by
+theorem float_trans {a b c : Float.Model} (h : a.beq b = true) (h' : b.beq c = true) : a.beq c = true := by
   rcases (unpacked_beq _ _).1 h with ⟨h1, h2⟩ | ⟨s, t, h1, h2⟩ <;>
     rcases (unpacked_beq _ _).1 h' with ⟨h3, h4⟩ | ⟨s', t', h3, h4⟩
   · exact (unpacked_beq _ _).2 (.inl ⟨h1.trans h3, h2⟩)

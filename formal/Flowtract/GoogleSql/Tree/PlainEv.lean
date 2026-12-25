@@ -81,6 +81,7 @@ theorem Scan.plain_same : ∀ (s : Scan) {x x' : Ctx}, Ctx.Same (meaning D w nod
   | .join hd k l r on u, _, _, h => joined_same hd k u (Scan.plain_same l h) (Scan.plain_same r h) (Expr.plain?_same on h)
   | .aggregate hd i ks as, _, _, h => aggregate_same hd (Scan.plain_same i h) (Computed.plain_same ks h) (Aggs.plain_same as h)
   | .grouping hd i ks as gs cs b, _, _, h => grouping_same hd i ks as gs cs (Scan.plain_same b h)
+  | .keyed hd s b, _, _, h => keyed_same hd s (Scan.plain_same b h)
   | .analytic hd i gs, _, _, h => analytic_same hd (Scan.plain_same i h) (Groups.plain_same gs h)
   | .setOp hd k is, _, _, h =>
     have h1 := setOp_same hd k (Inputs.plain_same is h)

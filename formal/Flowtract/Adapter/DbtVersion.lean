@@ -336,8 +336,11 @@ private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e :
     unfold flagDependence; rw [h2, incremental_eq, incremental_eq, other_eq, other_eq]
   have hr : runsOf (fr.map (withVersion · v)) e = runsOf fr e := by
     unfold runsOf; rw [incremental_eq, other_eq]
-  unfold modelNode
-  rw [hk, hi, hf, hr, other_eq, other_eq]
+  have hd : modelDeps ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e = modelDeps ctx inc fr e := by
+    unfold modelDeps namedSources
+    rw [incremental_eq, incremental_eq]
+  unfold modelNode sourceProblems
+  rw [hd, hk, hi, hf, hr, other_eq, other_eq]
 
 /-- 意味: モデルの設定と列の記述に、規則の知らないキーが無いこと。
 

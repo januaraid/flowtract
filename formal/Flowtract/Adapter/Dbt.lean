@@ -64,9 +64,9 @@ code of the third compile result, as written, also when it equals the creation c
   `flag_dependence_not_checked` (`flagWarnings`, `flag_dependence_warned`); a third
   result is not required for a target whose closure has only tables and views
   (implementer's judgement, not approved).
-* `full_refresh: true` (rebuilt at every run, the incremental query never runs) stays
-  outside the supported range (`Flowtract.Adapter.Update`): the model has no method that
-  says "the incremental query is never used". Implementer's judgement, not approved.
+* `full_refresh: true` (rebuilt at every run, the incremental query never runs) is read as
+  a table (`kindOf`). Its code in the incremental state must be the one of the creation
+  state (`flagDependence`). Implementer's judgement, not approved.
 
 Not checked, because no artifact records it: the state of the warehouse of each compile;
 a full-refresh request that a project reads through a macro of its own,
@@ -108,8 +108,9 @@ is rendered or run (`run_query`, `{% call statement %}`), and `dbt run-operation
 * **Dependencies** are `depends_on.nodes`, mapped from `unique_id` to the names above. dbt
   computes this list once, with the creation branch: it is complete for `ref()`, can miss
   a `source()` used only in the incremental branch, and never contains the model's own
-  table. This is not repaired here and is said in the report; the references of the SQL
-  are checked against the declared dependencies when the SQL is analysed.
+  table. The sources that the code of an incremental model names are therefore added
+  (`namedSources`). The references of the SQL are checked against the dependencies when the
+  SQL is analysed.
 * **Keys.** Every key of a model of a supported kind, of its `config`, of its `depends_on`
   and of the entries of its `columns` is classified (`nodeFields`, `configFields`,
   `dependsOnFields`, `columnFields`), and so are the keys of the manifest, of its
@@ -285,7 +286,10 @@ after phase E7 (owner decision of the ninth directive), and until then it is ref
 「その他」（名前は `materialized view`）で、対応範囲の外であり、利用者にはその名前が理由として
 示される（通常のテーブルとも論理ビューとも違う実行方式で、対応は E7 より後に計画している。それまでは
 理由つきで断る）。それ以外は「その他」とし、書かれたままのリソースの種類（モデルでは
-`model/materialized/言語`）を名前にする。 -/
+`model/materialized/言語`）を名前にする。 
+
+`full_refresh: true` を宣言した増分更新のモデルは、どの実行でも、作成のクエリの結果で作り直される（dbt の `should_full_refresh` は常に真で、
+`is_incremental()` は常に偽）。だから、テーブルである。 -/
 def kindOf (e : Json) : NodeKind :=
   let rt := (e.getStr? "resource_type").getD "unknown"
   if rt = "model" then
@@ -294,7 +298,8 @@ def kindOf (e : Json) : NodeKind :=
     if lang = "sql" then
       if mat = "table" then .table
       else if mat = "view" then .view
-      else if mat = "incremental" then .incremental
+      else if mat = "incremental" then
+        if ((configOf e).get? "full_refresh").bind Json.bool? == some true then .table else .incremental
       else if mat = "materialized_view" then .other materializedViewKind
       else .other ("model/" ++ mat ++ "/" ++ lang)
     else .other ("model/" ++ mat ++ "/" ++ lang)
@@ -331,6 +336,8 @@ structure Context where
   /-- 意味: 規則が知らない設定を、コンパイル済みの SQL のほかには影響しないものとして受け入れてよいか
   （`customAllowed`）。 -/
   custom : Bool
+  /-- 意味: ソースの、SQL の中での書き方（`relation_name`）と名前。 -/
+  sourceTexts : List (String × String)
 
 /-- The dependencies of an entry behind its ephemeral models.
 
@@ -574,8 +581,8 @@ def configFields (k : NodeKind) : List Field :=
       { key := "on_schema_change", cls := .premise [.str "ignore"]
           "The columns of the existing table are those of the query. Otherwise dbt fails (fail) or changes the columns of the table (append_new_columns, sync_all_columns), and the state after the run is another one."
         why := "without a difference of the columns the update is the same as with ignore" },
-      -- `false`: the table is never rebuilt (read). `true`: it is always rebuilt and the
-      -- incremental query never runs, which the model does not have.
+      -- `false`: the table is never rebuilt (read). A model with `true` is read as a table
+      -- (`kindOf`) and is not looked up in this table.
       { key := "full_refresh", cls := .feature [.null, .bool false], shape := isBoolOrNull
         why := "with true the table is rebuilt at every run and the incremental query never runs" } ]
   else
@@ -1158,6 +1165,11 @@ def nodeKind (inc fr : Option Json) (e : Json) : NodeKind :=
   else if kindOf e == .incremental && fr.isNone && !neverRebuilt e then .other noFullRefreshResult
   else kindOf e
 
+/-- 意味: ノードが増分更新のモデルであること（言語を問わない）。 -/
+def isIncrementalModel (e : Json) : Bool :=
+  e.getStr? "resource_type" == some "model" &&
+    (configOf e).getStr? "materialized" == some "incremental"
+
 /-- What the compile result of the explicit full refresh shows that the model cannot
 express: SQL that depends on the full-refresh flag of a run where the model has no
 full-refresh run.
@@ -1167,7 +1179,8 @@ full-refresh run.
 しか無い）。(2) 作り直さないと宣言された（`full_refresh: false`）増分更新のモデルのコンパイル済み
 コードが、全件更新の指定のもとで、作成のクエリとも増分クエリとも違う（dbt は、この宣言があっても、
 指定が付いた実行では本文を指定つきで展開する。そのクエリは、指定なしのどのコンパイル結果にも
-無い）。どちらも、そのノードを対応範囲の外にする。全件更新のコンパイル結果が与えられていなければ、
+無い）。(3) 常に作り直すと宣言された（`full_refresh: true`）増分更新のモデルは、テーブルとして読むので、コンパイル済み
+コードか `sql_header` が、増分の状態のコンパイル結果で作成の状態と違えば、表せない。どれも、そのノードを対応範囲の外にする。全件更新のコンパイル結果が与えられていなければ、
 何も挙げない（見分けられない。そのときは、テーブル・ビュー・作り直さないと宣言された増分更新の
 モデルのすべてに、警告 `flag_dependence_not_checked` を出す。`flagWarnings`）。全件更新が許されている
 増分更新のモデルでは挙げない（そのコードは、全件更新のクエリとして読む）。
@@ -1179,7 +1192,12 @@ full-refresh run.
 一方の状態での指定つきの展開がモデルのクエリと同じであることは分からない。そのため、そうしたモデル
 には、全件更新のコンパイル結果が与えられていても、警告 `flag_dependence_one_rendering` を出す。 -/
 def flagDependence (inc fr : Option Json) (e : Json) : List (String × String) :=
-  if fr.isNone then []
+  if isIncrementalModel e && kindOf e == .table &&
+      ((incrementalCode inc (idOf e)).any (some · != e.getStr? "compiled_code") ||
+        (otherEntry inc (idOf e)).any (headerOf · != headerOf e)) then
+    [("compiled code in the incremental state",
+      "differs from the one of the creation state although full_refresh is true: the SQL depends on the state of the warehouse")]
+  else if fr.isNone then []
   else if kindOf e == .incremental then
     if neverRebuilt e &&
         !(incrementalCode fr (idOf e) == e.getStr? "compiled_code" ||
@@ -1199,9 +1217,23 @@ def flagDependence (inc fr : Option Json) (e : Json) : List (String × String) :
     [("compiled code under the full-refresh flag",
       "differs from the compiled code without the flag: the SQL of a table or view depends on the flag of a run")]
 
+/-- **The declared sources that a rendering of an incremental model names.** dbt computes `depends_on` once, with the creation
+branch, so that a source used only in the incremental branch is not in it. A source is an external input and has nothing
+upstream; what is named without being read is only a dependency too many.
+
+意味: 増分更新のモデルの、どれかのコンパイル結果のコードに書かれているソースの名前の一覧。ほかのモデルでは、無い。 -/
+def namedSources (ctx : Context) (inc fr : Option Json) (e : Json) : List String :=
+  if kindOf e == .incremental then
+    let codes := (e.getStr? "compiled_code").toList ++ (incrementalCode inc (idOf e)).toList ++ (incrementalCode fr (idOf e)).toList
+    (ctx.sourceTexts.filter fun t => codes.any fun c => decide (1 < (c.splitOn t.1).length)).map (·.2)
+  else []
+
+/-- 意味: モデルの依存先。書かれたもの（`depsOf`）と、コードに書かれているソース（`namedSources`）。 -/
+def modelDeps (ctx : Context) (inc fr : Option Json) (e : Json) : List String := (depsOf ctx e ++ namedSources ctx inc fr e).eraseDups
+
 /-- 意味: モデルが依存するソースのうち、規則に合わないものの理由。 -/
-def sourceProblems (ctx : Context) (e : Json) : List (String × String) :=
-  (depsOf ctx e).flatMap fun name => (ctx.badSources.lookup name).getD []
+def sourceProblems (ctx : Context) (inc fr : Option Json) (e : Json) : List (String × String) :=
+  (modelDeps ctx inc fr e).flatMap fun name => (ctx.badSources.lookup name).getD []
 
 /-- 意味: テーブルを作る文が使うクエリ。契約を強制するテーブルと増分更新のモデルでは、コンパイル済みコードを、
 契約の列を選ぶ形に包む（`contractQuery`）。ほかはコンパイル済みコードのまま。 -/
@@ -1222,7 +1254,7 @@ def sentQuery (kind : NodeKind) (e : Json) (code : String) : String :=
 （`settingProblems`）、依存するソースも確かめて、対応範囲の外にある理由を挙げる。 -/
 def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
   let kind := nodeKind inc fr e
-  { name := nameOf "alias" e, kind := kind, aliases := [], declaredDeps := depsOf ctx e
+  { name := nameOf "alias" e, kind := kind, aliases := [], declaredDeps := modelDeps ctx inc fr e
     compiledSql := (e.getStr? "compiled_code").map (sentQuery kind e)
     incremental := if kind = .incremental then some (incrementalOf inc fr e) else none
     relation := relationOf e
@@ -1238,7 +1270,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         settingProblems e ++
         ((otherEntry inc (idOf e)).toList.flatMap (headerProblems " (incremental compile result)")) ++
         ((otherEntry fr (idOf e)).toList.flatMap (headerProblems " (full-refresh compile result)")) ++
-        sourceProblems ctx e
+        sourceProblems ctx inc fr e
       else [] }
 
 /-- 意味: 補助の節（`exposures`、`unit_tests` など）の要素から読み取ったノード。名前（識別名）と
@@ -1275,7 +1307,8 @@ def contextOf (m : Json) : Context :=
         fun kv => (idOf kv.2, dependsOn kv.2)
     badSources := ((entries m "sources").filter fun kv => !(problemsOfSource kv.2).isEmpty).map
       fun kv => (nameOf "identifier" kv.2, problemsOfSource kv.2)
-    custom := customAllowed m }
+    custom := customAllowed m
+    sourceTexts := (entries m "sources").filterMap fun kv => (kv.2.getStr? "relation_name").map (·, nameOf "identifier" kv.2) }
 
 /-- 意味: マニフェストから読み取ったノードの一覧。`nodes` の要素、補助の節の要素の順。 -/
 def nodes (m : Json) (inc fr : Option Json) : List RawNode :=
@@ -1465,11 +1498,6 @@ def textProblems (label : String) (m : Json) (texts : List (String × Option Str
           if dropCr text == dropCr code then []
           else [label ++ ": the compiled file of node " ++ kv.1 ++
             " differs from compiled_code in the manifest"]
-
-/-- 意味: ノードが増分更新のモデルであること（言語を問わない）。 -/
-def isIncrementalModel (e : Json) : Bool :=
-  e.getStr? "resource_type" == some "model" &&
-    (configOf e).getStr? "materialized" == some "incremental"
 
 /-- 意味: ノードの値から、コンパイルのたびに展開の結果として決まる部分を取り除いたもの:
 `compiled_code` と、`depends_on` の `macros` と、設定の `sql_header`（コンパイル結果ごとに別に読む）。`depends_on.macros` は、そのコンパイルで本文を展開
@@ -1724,11 +1752,11 @@ def warnings (m : Json) (fr : Option Json) : List Warning :=
 def notes (m : Json) (inc fr : Option Json) : List String :=
   [ "Which compile result is of which state is the caller's statement (--compiled: creation state, without the full-refresh flag; --compiled-incremental: the tables exist, without the flag; --compiled-full-refresh: with the flag). The artifacts record the flag (run_results.json, args.full_refresh), which is checked; they do not record the state of the warehouse, which is not checked.",
     "Three compile results cover three renderings of each model: first creation, incremental run, explicit full refresh. They do not cover every branch a project can write in Jinja (a branch on a variable, on the target, on the time, on the result of a query against the warehouse, ...): only the SQL that was compiled is read.",
-    "Declared dependencies are `depends_on.nodes` as written. dbt computes them with the creation branch: they can miss a source used only in the incremental branch and never contain the model's own table. That every table the SQL reads is among them is checked when the SQL is analysed, not here.",
+    "Declared dependencies are `depends_on.nodes` as written. dbt computes them with the creation branch: a source used only in the incremental branch is not among them, so the declared sources that the compiled code of an incremental model names are added; the model's own table is never among them. That every table the SQL reads is among them is checked when the SQL is analysed, not here.",
     "Columns are the ones the project describes; that the SQL produces them is not checked.",
     "Not visible in the artifacts and not checked: environment variables, the profile and target unless given on the command line (then args.target / args.profile are compared between the compile results), results of macros that query the warehouse during compilation, the version of dbt-bigquery and its behaviour flags, a dispatch configuration of the project. Of the arguments of the invocation only which, empty, full_refresh, defer, favor_state, introspect, sample, select, exclude, selector, vars, target and profile are examined.",
     "Macros: a macro of a package other than dbt / dbt_bigquery whose name, without a leading default__ / bigquery__, is the name (without such a prefix) of a built-in macro, or whose name starts with materialization_, is reported as a warning (except generate_schema_name, generate_alias_name, generate_database_name). Macro bodies are not read. That the statements which create and update the tables are the standard ones of dbt-bigquery is an outside premise of every later verification result, with or without such a warning; the built-in macros themselves are not compared with the released packages.",
-    "Full refresh: for an incremental model whose full refresh is allowed, the query of an explicit full refresh is the compiled code of the compile result made with --full-refresh. A model declared never to be rebuilt (full_refresh: false) needs none; dbt still renders its body with the flag set when a run is given the flag; with --compiled-full-refresh one such rendering is compared (the state of the warehouse of that compile is not recorded), without it nothing is compared, and in both cases a warning names the model. Without --compiled-full-refresh the same holds for every table and view (flags.FULL_REFRESH reaches the body of every model): each gets the warning flag_dependence_not_checked. A model with full_refresh: true is outside the supported range. A full-refresh request read through a project macro, invocation_args_dict or a setting of dbt_project.yml was not examined.",
+    "Full refresh: for an incremental model whose full refresh is allowed, the query of an explicit full refresh is the compiled code of the compile result made with --full-refresh. A model declared never to be rebuilt (full_refresh: false) needs none; dbt still renders its body with the flag set when a run is given the flag; with --compiled-full-refresh one such rendering is compared (the state of the warehouse of that compile is not recorded), without it nothing is compared, and in both cases a warning names the model. Without --compiled-full-refresh the same holds for every table and view (flags.FULL_REFRESH reaches the body of every model): each gets the warning flag_dependence_not_checked. A model with full_refresh: true is rebuilt at every run and is read as a table. A full-refresh request read through a project macro, invocation_args_dict or a setting of dbt_project.yml was not examined.",
     "Hooks and operations (on-run-start, on-run-end, pre-hook and post-hook of other models) appear as nodes that are not supported nodes; their SQL is not analysed here (pre-hook and post-hook of a model are delivered with it). They are not part of a table's closure unless declared as its dependency. That nothing outside the closure of a verified table (such a hook, another project, a manual change) writes the tables of the closure is an outside premise, not checked. Statements a macro executes while a model is rendered or run (run_query, statement) and dbt run-operation are in no list of nodes." ] ++
   (if inc.isNone then
     [ "NO INCREMENTAL COMPILE RESULT: --compiled-incremental was not given. " ++
@@ -1881,7 +1909,7 @@ theorem flag_dependent_unsupported (ctx : Context) (inc fr : Option Json)
 contract: inside the selection of the columns of the contract, as dbt sends it, `sentQuery`). For each
 entry of `nodes` of the creation compile result the reading has a node whose creation
 query is the entry's `compiled_code`, whose declared dependencies are its
-`depends_on.nodes`, and — if it is carried as an incremental node — whose incremental
+`depends_on.nodes` and the sources its code names (`modelDeps`), and — if it is carried as an incremental node — whose incremental
 query is the `compiled_code` of the same node in the compile result of the incremental
 state, whose full-refresh query is the `compiled_code` of the same node in the compile
 result of the explicit full refresh unless the model is declared never to be rebuilt (the
@@ -1890,7 +1918,7 @@ rule gives for `incremental_strategy` and `unique_key`.
 
 **作成の状態のマニフェストの `nodes` のどの要素についても、読み取り結果にノードがあり、その作成の
 クエリは要素の `compiled_code` そのもの（契約を強制するときは、それを契約の列を選ぶ形に包んだもの）、宣言された依存先は `depends_on.nodes` を名前に直した
-ものである。** 種別は、要素が増分更新のモデルでなければ、要素が宣言する種別そのものである。増分
+ものと、増分更新のモデルのコードに書かれているソース（`modelDeps`）である。** 種別は、要素が増分更新のモデルでなければ、要素が宣言する種別そのものである。増分
 更新のノードとして読み取られたなら、増分クエリは、増分の状態のコンパイル結果の同じノードの
 `compiled_code` そのもの、全件更新のクエリは、作り直さないと宣言されたモデルでは「なし」、それ
 以外では全件更新のコンパイル結果の同じノードの `compiled_code` そのもの（どちらも、作成のクエリで
@@ -1912,7 +1940,7 @@ theorem node_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.mani
       n.name = nameOf "alias" e ∧
       n.kind = nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e ∧
       (kindOf e ≠ .incremental → n.kind = kindOf e) ∧
-      n.compiledSql = (e.getStr? "compiled_code").map (sentQuery n.kind e) ∧ n.declaredDeps = depsOf (contextOf m) e ∧
+      n.compiledSql = (e.getStr? "compiled_code").map (sentQuery n.kind e) ∧ n.declaredDeps = modelDeps (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e ∧
       (n.kind ≠ .incremental → n.incremental = none) ∧
       (n.kind = .incremental → ∃ inc, n.incremental = some inc ∧
         inc.query = incrementalCode (i.bind (·.manifest)) (idOf e) ∧
@@ -2411,7 +2439,7 @@ theorem custom_key_unsupported (ctx : Context) (hc : ctx.custom = false) (inc fr
 * `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
 * `e` — `nodes` の要素。例: `pre-hook` に `{{ my_macro() }}` を書いたモデル -/
 theorem unwritable_setting_unsupported (ctx : Context) (inc fr : Option Json) (e : Json)
-    (h : settingProblems e ≠ [] ∨ sourceProblems ctx e ≠ []) : (modelNode ctx inc fr e).unsupported ≠ [] := by
+    (h : settingProblems e ≠ [] ∨ sourceProblems ctx inc fr e ≠ []) : (modelNode ctx inc fr e).unsupported ≠ [] := by
   intro hnil
   simp only [RawNode.unsupported, List.append_eq_nil_iff] at hnil
   obtain ⟨⟨hkind, hdecl⟩, -⟩ := hnil

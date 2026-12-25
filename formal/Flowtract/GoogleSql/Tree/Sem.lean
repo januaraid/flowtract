@@ -857,6 +857,9 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | grouping {x o h i ks as gs cs b l l'} : Scan.Ev x o b (.ok l) → (if h.ordered then l' = l else l'.Perm l) →
       Scan.Ev x o (.grouping h i ks as gs cs b) (.ok l')
   | groupingErr {x o h i ks as gs cs b e} : Scan.Ev x o b (.error e) → Scan.Ev x o (.grouping h i ks as gs cs b) (.error e)
+  /-- The body the reader wrote (`Tree.Keys`). -/
+  | keyed {x o h s b l l'} : Scan.Ev x o b (.ok l) → (if h.ordered then l' = l else l'.Perm l) → Scan.Ev x o (.keyed h s b) (.ok l')
+  | keyedErr {x o h s b e} : Scan.Ev x o b (.error e) → Scan.Ev x o (.keyed h s b) (.error e)
   | withsErr {x o h es q e} : Scan.Ev (x.addAll o es) o q (.error e) → Scan.Ev x o (.withs h es q) (.error e)
   | withRef {x o h n s o' x' l vs l'} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some vs → l'.Perm (vs.map (Asn.of h.ids)) →

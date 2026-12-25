@@ -139,6 +139,9 @@ structure Fn where
   safe : Bool
   deriving DecidableEq
 
+/-- The name of the function the reader writes around a key (`Tree.Keys`). No name of the analyzer begins so. -/
+def groupKeyName : String := "Flowtract:$group_key"
+
 /-- 意味: 型に対応する、値の意味を定めた型。無ければ「なし」。 -/
 def Ty.sql? : Ty → Option SqlType
   | .simple "BOOL" => some .bool
@@ -261,6 +264,10 @@ inductive Scan where
   given a meaning and converted. -/
   | grouping (head : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg))
       (sets : List GroupingSet) (calls : List (Col × Col)) (body : Scan)
+  /-- An aggregate, UNION DISTINCT or analytic scan that groups by a column of which equal values may be different ones (FLOAT64, INTERVAL,
+  ARRAY, STRUCT). `written`: the scan as the analyzer writes it. `body`: the same table with a key that equal values share (`Tree.Keys`); the
+  reader writes it, and it is what is given a meaning and converted. -/
+  | keyed (head : Head) (written : Scan) (body : Scan)
   | analytic (head : Head) (input : Scan) (groups : List WinGroup)
   /-- `kind`: UNION_ALL, UNION_DISTINCT, …; every input with its columns, in the order of `head`. -/
   | setOp (head : Head) (kind : String) (inputs : List (Scan × List Col))
@@ -306,7 +313,7 @@ def Expr.type : Expr → Ty
 
 /-- 意味: 走査が上に渡す列。 -/
 def Scan.head : Scan → Head
-  | .singleRow h | .table h .. | .filter h .. | .project h .. | .join h .. | .aggregate h .. | .grouping h ..
+  | .singleRow h | .table h .. | .filter h .. | .project h .. | .join h .. | .aggregate h .. | .grouping h .. | .keyed h ..
   | .analytic h .. | .setOp h .. | .array h .. | .withs h .. | .withRef h _ | .tvf h ..
   | .pivot h .. | .unpivot h .. | .sample h .. | .orderBy h .. | .limit h .. => h
 

@@ -612,7 +612,7 @@ def armIf {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (name : Str
 def matched : Head × String × List (Scan × List Col) × String × String → V Scan
   | (h, k, is, m, p) =>
     if h.notes ≠ [] then refuse (.value "ResolvedSetOperationScanProto" "parent" "a node_source" "none")
-    else .ok (.setOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
+    else .ok (readSetOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
 
 /-- 意味: 種類が 1 つの構成子に当たるノードの規則を、`choice` の 1 つにする。`un` は構成子の中身を
 取り出す。 -/
@@ -723,6 +723,7 @@ def scanTag : Scan → String
   | .project .. => "resolved_project_scan_node"
   | .join .. => "resolved_join_scan_node"
   | .aggregate .. | .grouping .. => "resolved_aggregate_scan_base_node"
+  | .keyed _ s _ => scanTag s
   | .analytic .. => "resolved_analytic_scan_node"
   | .setOp .. => "resolved_set_operation_scan_node"
   | .array .. => "resolved_array_scan_node"
@@ -915,20 +916,25 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
               fMsgs _ "grouping_call_list" (message "ResolvedGroupingCallProto"
                 (fMsg _ "group_by_column" keyRef ** fMsg _ "output_column" colRule)))).comp
             (Rule.check fun (_, _, k, _, g, c) => groupingReasons k g c)))))
-      (fun (h, i, k, a, g, c) => if g.isEmpty && c.isEmpty then .aggregate h i k a else .grouping h i k a g c (groupingBody h i k a g c))
-      (fun | .aggregate h i k a => some (h, i, k, a, [], []) | .grouping h i k a g c _ => some (h, i, k, a, g, c) | _ => none)
+      (fun (h, i, k, a, g, c) => if g.isEmpty && c.isEmpty then readAggregate h i k a else .grouping h i k a g c (groupingBody h i k a g c))
+      (fun
+        | .aggregate h i k a | .keyed _ (.aggregate h i k a) _ => some (h, i, k, a, [], [])
+        | .grouping h i k a g c _ => some (h, i, k, a, g, c)
+        | _ => none)
       (by
         intro ⟨h, i, k, a, g, c⟩
         by_cases he : (g.isEmpty && c.isEmpty) = true
-        · simp only [he, ↓reduceIte]
+        · simp only [he, ↓reduceIte, readAggregate]
           simp only [Bool.and_eq_true, List.isEmpty_iff] at he; rw [he.1, he.2]
+          cases k.any (·.1.inexact) <;> rfl
         · simp only [he, Bool.false_eq_true, ↓reduceIte]),
     arm "resolved_analytic_scan_node"
       (message "ResolvedAnalyticScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **
           fMsgs _ "function_group_list" (groupRule env e)))
-      (fun (h, i, g) => .analytic h i g)
-      (fun | .analytic h i g => some (h, i, g) | _ => none) (fun _ => rfl),
+      (fun (h, i, g) => readAnalytic h i g)
+      (fun | .analytic h i g | .keyed _ (.analytic h i g) _ => some (h, i, g) | _ => none)
+      (fun (h, i, g) => by dsimp only [readAnalytic]; cases g.any (!·.inexact.isEmpty) <;> rfl),
     -- `output_column_list` gives the columns by position in every mode; the analyzer has reordered them and filled in NULL already
     armIf "resolved_set_operation_scan_node"
       (message "ResolvedSetOperationScanProto"
@@ -938,8 +944,8 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
           fEnum _ "column_match_mode" ** fEnum _ "column_propagation_mode"))
       matched
       (fun
-        | .setOp ⟨c, o, []⟩ k is => some (⟨c, o, []⟩, k, is, "BY_POSITION", "STRICT")
-        | .setOp ⟨c, o, [m, p]⟩ k is => some (⟨c, o, []⟩, k, is, m, p)
+        | .setOp ⟨c, o, []⟩ k is | .keyed _ (.setOp ⟨c, o, []⟩ k is) _ => some (⟨c, o, []⟩, k, is, "BY_POSITION", "STRICT")
+        | .setOp ⟨c, o, [m, p]⟩ k is | .keyed _ (.setOp ⟨c, o, [m, p]⟩ k is) _ => some (⟨c, o, []⟩, k, is, m, p)
         | _ => none)
       (by
         rintro ⟨⟨c, o, n⟩, k, is, m, p⟩ b hb
@@ -949,8 +955,10 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
         · rename_i hn
           obtain rfl : n = [] := by simpa using hn
           by_cases e : (m, p) = ("BY_POSITION", "STRICT")
-          · cases e; cases hb; rfl
-          · rw [ite_eq_right e] at hb; cases hb; rfl),
+          · cases e; cases hb
+            by_cases hk : k = "UNION_DISTINCT" ∧ c.any Col.inexact = true <;> simp only [readSetOp, hk, and_self, ↓reduceIte]
+          · rw [ite_eq_right e] at hb; cases hb
+            by_cases hk : k = "UNION_DISTINCT" ∧ c.any Col.inexact = true <;> simp only [readSetOp, hk, and_self, ↓reduceIte]),
     arm "resolved_array_scan_node"
       (message "ResolvedArrayScanProto"
         (fMsg _ "parent" headRule ** fMsg? _ "input_scan" s ** fMsgs _ "array_expr_list" e **

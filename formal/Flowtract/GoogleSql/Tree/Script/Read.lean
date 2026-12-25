@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Tree.Read
-import Flowtract.GoogleSql.Tree.Script.Items
+import Flowtract.GoogleSql.Tree.Script.Inline
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Script.Nodes
 
@@ -30,7 +30,10 @@ What is read and not used, with the reason:
   `Scope.notes`. Another option of an ALTER is refused: the expiry of a table or of its partitions takes rows away, a demanded filter
   makes later queries fail, a rounding mode changes the values that are written, a policy changes what a reader gets.
 
-Refused: DEFAULT as a value, an INSERT that leaves out columns of a table the script did not make (the default value of a column
+A temporary function is replaced by its body before the rules read an answer (`Script.Inline`). CREATE TEMP FUNCTION gives no command.
+
+Refused: a function that stays after the script, one in another language than SQL, one whose body has a query or whose parameters have
+no type; DEFAULT as a value, an INSERT that leaves out columns of a table the script did not make (the default value of a column
 is not known), the UPDATE of a field of a STRUCT, nested changes of arrays, THEN RETURN, ON CONFLICT, ASSERT_ROWS_MODIFIED,
 generated columns, constraints, LIKE, CLONE, COPY, a length or precision on a type other than STRING and BYTES or below the top
 level, and `SET (a, b) = e` where `e` can be a NULL STRUCT: the documents do not say what then happens.
@@ -63,6 +66,7 @@ structure ScopeVar where
 * `tables` — いま有る、文が書いてよいテーブル。最初は、対象が既にあるときの対象だけ
 * `dropped` — スクリプトが消したテーブル
 * `vars` — いまのジョブの変数
+* `funs` — いまのジョブの、スクリプトが作った関数
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など -/
 structure Scope where
@@ -70,6 +74,7 @@ structure Scope where
   tables : List ScopeTable := []
   dropped : List String := []
   vars : List ScopeVar := []
+  funs : List ScopeFun := []
   job : Nat := 0
   notes : List String := []
 
@@ -77,8 +82,8 @@ structure Scope where
 def Scope.start (target : String) (existing : Option (List (String × Ty) × List Limit)) : Scope :=
   { target, tables := (existing.map fun x => ⟨target, x.1, x.2, false⟩).toList }
 
-/-- 意味: 次のジョブの前に見えるもの。変数はジョブとともに終わり、テーブルは残る。 -/
-def Scope.nextJob (s : Scope) : Scope := { s with vars := [], job := s.job + 1 }
+/-- 意味: 次のジョブの前に見えるもの。変数と関数はジョブとともに終わり、テーブルは残る。 -/
+def Scope.nextJob (s : Scope) : Scope := { s with vars := [], funs := [], job := s.job + 1 }
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
 
@@ -108,7 +113,8 @@ def Scope.names (s : Scope) (base : String) : Names :=
 def scriptKinds : List String :=
   ["RESOLVED_QUERY_STMT", "RESOLVED_INSERT_STMT", "RESOLVED_UPDATE_STMT", "RESOLVED_DELETE_STMT", "RESOLVED_MERGE_STMT", "RESOLVED_TRUNCATE_STMT",
     "RESOLVED_CREATE_TABLE_STMT", "RESOLVED_CREATE_TABLE_AS_SELECT_STMT", "RESOLVED_DROP_STMT", "RESOLVED_ASSERT_STMT",
-    "RESOLVED_GRANT_STMT", "RESOLVED_REVOKE_STMT", "RESOLVED_ALTER_TABLE_SET_OPTIONS_STMT", "RESOLVED_ALTER_TABLE_STMT", "RESOLVED_ALTER_VIEW_STMT"]
+    "RESOLVED_GRANT_STMT", "RESOLVED_REVOKE_STMT", "RESOLVED_ALTER_TABLE_SET_OPTIONS_STMT", "RESOLVED_ALTER_TABLE_STMT", "RESOLVED_ALTER_VIEW_STMT",
+    "RESOLVED_CREATE_FUNCTION_STMT"]
 
 /-- 意味: スクリプトの文を解析するときの設定。許す文の種類だけが違う。 -/
 def scriptSettings (s : Analyzer.Settings) : Analyzer.Settings := { s with statementKinds := scriptKinds }
@@ -144,7 +150,7 @@ def ScopeTable.msg (t : ScopeTable) (inCatalog : String) : Msg :=
 def ScopeVar.msg (v : ScopeVar) : Msg :=
   .mk "googlesql.SimpleConstantProto" [("name_path", [.str v.name]), ("type", [.msg (ty.write v.type)])]
 
-/-- 意味: カタログに、見えるテーブルと変数を加える。名前が 3 つの部分から成るテーブルは、`Analyzer.catalog` と同じ 2 つの書き方で引ける。 -/
+/-- 意味: カタログに、見えるテーブルと変数と関数を加える。名前が 3 つの部分から成るテーブルは、`Analyzer.catalog` と同じ 2 つの書き方で引ける。 -/
 def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
   let cat := s.tables.foldl (fun c t =>
     let c := catalogWith (t.msg t.name) [] c
@@ -152,12 +158,12 @@ def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
     | some (p, d, n) => catalogWith (t.msg n) [p, d] c
     | none => c) cat
   match cat with
-  | .mk t fs => .mk t (addField "constant" (s.vars.map fun v => .msg v.msg) fs)
+  | .mk t fs => .mk t (addField "custom_function" (s.funs.map fun f => .msg f.msg) (addField "constant" (s.vars.map fun v => .msg v.msg) fs))
 
 /-- **The request for a statement of a script.** `request` is the request for its text, made with `scriptSettings`, whose
 catalog has the tables the statement reads and which are not in `s.tables` (the inputs and the other nodes).
 
-意味: 1 つの文の解析の要求 `request` に、見えるテーブルと変数を加えたもの。 -/
+意味: 1 つの文の解析の要求 `request` に、見えるテーブルと変数と関数を加えたもの。 -/
 def Scope.extend (s : Scope) (request : Msg) : Msg :=
   match request with
   | .mk t fs => .mk t (fs.map fun (f, vs) => if f = "simple_catalog" then (f, vs.map fun
@@ -165,47 +171,6 @@ def Scope.extend (s : Scope) (request : Msg) : Msg :=
       | v => v) else (f, vs))
 
 /-! ## Variables are tables -/
-
-mutual
-/-- 意味: メッセージの中の、`f` が答えるメッセージを、その答えに置き換える。`stop` のメッセージの中には入らない。数は、これから使う
-列の番号で、置き換えるたびに 1 つ使う。 -/
-def swap (stop : Msg → Bool) (f : Nat → Msg → Option Msg) : Msg → Nat → Msg × Nat
-  | .mk t fs, n =>
-    match f n (.mk t fs) with
-    | some m => (m, n + 1)
-    | none => if stop (.mk t fs) then (.mk t fs, n) else
-      let x := swapF stop f fs n
-      (.mk t x.1, x.2)
-def swapF (stop : Msg → Bool) (f : Nat → Msg → Option Msg) : List (String × List Val) → Nat → List (String × List Val) × Nat
-  | [], n => ([], n)
-  | (g, vs) :: rest, n =>
-    let x := swapV stop f vs n
-    let y := swapF stop f rest x.2
-    ((g, x.1) :: y.1, y.2)
-def swapV (stop : Msg → Bool) (f : Nat → Msg → Option Msg) : List Val → Nat → List Val × Nat
-  | [], n => ([], n)
-  | .msg m :: vs, n =>
-    let x := swap stop f m n
-    let y := swapV stop f vs x.2
-    (.msg x.1 :: y.1, y.2)
-  | v :: vs, n =>
-    let y := swapV stop f vs n
-    (v :: y.1, y.2)
-end
-
-mutual
-/-- 意味: メッセージの中の列の番号の、最大のもの。 -/
-def lastColumn : Msg → Nat
-  | .mk _ fs => lastColumnF fs
-def lastColumnF : List (String × List Val) → Nat
-  | [] => 0
-  | (f, vs) :: rest => max (lastColumnV (f == "column_id") vs) (lastColumnF rest)
-def lastColumnV (id : Bool) : List Val → Nat
-  | [] => 0
-  | .msg m :: vs => max (lastColumn m) (lastColumnV id vs)
-  | .int i :: vs => max (if id then i.toNat else 0) (lastColumnV id vs)
-  | _ :: vs => lastColumnV id vs
-end
 
 /-- 意味: 式が、変数を読む `ResolvedConstant` なら、その変数。 -/
 def Scope.constant? (s : Scope) (m : Msg) : Option ScopeVar :=
@@ -248,45 +213,6 @@ def ScopeVar.subquery (v : ScopeVar) (id : Nat) : Msg :=
 /-- A reference to the column of a variable that was joined. -/
 def ScopeVar.ref (v : ScopeVar) (id : Nat) : Msg :=
   .mk "googlesql.AnyResolvedExprProto" [("resolved_column_ref_node", [.msg (columnRef.write (v.col id, false))])]
-
-mutual
-/-- 意味: `f` に当てはまるメッセージの数。`stop` のメッセージの中は数えない。 -/
-def tally (stop f : Msg → Bool) : Msg → Nat
-  | .mk t fs => if f (.mk t fs) then 1 + (if stop (.mk t fs) then 0 else tallyF stop f fs) else if stop (.mk t fs) then 0 else tallyF stop f fs
-def tallyF (stop f : Msg → Bool) : List (String × List Val) → Nat
-  | [] => 0
-  | (_, vs) :: rest => tallyV stop f vs + tallyF stop f rest
-def tallyV (stop f : Msg → Bool) : List Val → Nat
-  | [] => 0
-  | .msg m :: vs => tally stop f m + tallyV stop f vs
-  | _ :: vs => tallyV stop f vs
-end
-
-mutual
-/-- 意味: メッセージを、中のものから順に `f` で置き換える。数は、これから使う列の番号。 -/
-def rebuild (f : Nat → Msg → Msg × Nat) : Msg → Nat → Msg × Nat
-  | .mk t fs, n =>
-    let x := rebuildF f fs n
-    f x.2 (.mk t x.1)
-def rebuildF (f : Nat → Msg → Msg × Nat) : List (String × List Val) → Nat → List (String × List Val) × Nat
-  | [], n => ([], n)
-  | (g, vs) :: rest, n =>
-    let x := rebuildV f vs n
-    let y := rebuildF f rest x.2
-    ((g, x.1) :: y.1, y.2)
-def rebuildV (f : Nat → Msg → Msg × Nat) : List Val → Nat → List Val × Nat
-  | [], n => ([], n)
-  | .msg m :: vs, n =>
-    let x := rebuild f m n
-    let y := rebuildV f vs x.2
-    (.msg x.1 :: y.1, y.2)
-  | v :: vs, n =>
-    let y := rebuildV f vs n
-    (v :: y.1, y.2)
-end
-
-/-- A scan inside an expression: the rows of a subquery, which has its own reads of variables. -/
-def isScan (m : Msg) : Bool := m.type == "googlesql.AnyResolvedScanProto"
 
 /-- The variables that the values read, without those that a subquery in them reads. -/
 def Scope.readsOf (s : Scope) (vs : List Val) : List ScopeVar :=
@@ -342,29 +268,12 @@ def Scope.joinReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
     | _, _ => (m, n)
   | _, none => (m, n)
 
-/-- The type of an expression, as the answer writes it. -/
-def typeOf : Nat → Msg → Option Msg
-  | 0, _ => none
-  | fuel + 1, m =>
-    if m.type = "googlesql.ResolvedExprProto" then oneMsg m "type"
-    else match oneMsg m "parent", m with
-      | some p, _ => typeOf fuel p
-      | none, .mk _ [(_, [.msg x])] => typeOf fuel x
-      | none, _ => none
-
 /-- 意味: 変数を 2 つ以上読むか、変数とサブクエリを並べて使う式を、`(SELECT 式)` にする。式の値は変わらない。中の走査には、`Scope.joinReads` で
 変数のテーブルを結合できる。 -/
 def Scope.ownRow (s : Scope) (n : Nat) (e : Msg) : Option Msg := do
   if e.type ≠ "googlesql.AnyResolvedExprProto" || (s.readsOf [.msg e]).isEmpty || s.load [.msg e] < 2 then none
   let type ← typeOf 8 e
-  let col : Msg := .mk "googlesql.ResolvedColumnProto" [("column_id", [.int n]), ("table_name", [.str "$query"]), ("name", [.str "value"]), ("type", [.msg type])]
-  let scan (arm t : String) (cols : List Val) (fs : List (String × List Val)) : Msg :=
-    .mk "googlesql.AnyResolvedScanProto" [(arm, [.msg (.mk t (("parent", [.msg (.mk "googlesql.ResolvedScanProto" (if cols.isEmpty then [] else [("column_list", cols)]))]) :: fs))])]
-  some (.mk "googlesql.AnyResolvedExprProto" [("resolved_subquery_expr_node", [.msg (.mk "googlesql.ResolvedSubqueryExprProto"
-    [("parent", [.msg (.mk "googlesql.ResolvedExprProto" [("type", [.msg type])])]), ("subquery_type", [.enum "SCALAR"]),
-     ("subquery", [.msg (scan "resolved_project_scan_node" "googlesql.ResolvedProjectScanProto" [.msg col]
-       [("expr_list", [.msg (.mk "googlesql.ResolvedComputedColumnProto" [("column", [.msg col]), ("expr", [.msg e])])]),
-        ("input_scan", [.msg (scan "resolved_single_row_scan_node" "googlesql.ResolvedSingleRowScanProto" [] [])])])])])])])
+  some (valueOf n type e [] singleRowMsg)
 
 /-- 意味: `SELECT 式, …` と ASSERT の、式ごとの `Scope.ownRow`。変数に入れる値は、入力が 1 行の問い合わせでなければならないので、結合でなく、式の中の
 サブクエリにする。 -/
@@ -538,6 +447,20 @@ def createEmpty : Rule Msg RawTable :=
     (fMsg _ "parent" createRule ** fMsgs _ "partition_by_list" keepAll ** fMsgs _ "cluster_by_list" keepAll)).comp
     (Rule.build (fun (c, p, k) => .ok (c, p, k, none)) (fun (c, p, k, _) => (c, p, k)) (by intro ⟨c, p, k⟩ b h; cases h; rfl))
 
+/-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. -/
+abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Unit × String × Option String ×
+  Option Kept × Option Unit × Option Unit × Option Unit
+
+def functionRule : Rule Msg RawFunction :=
+  message "ResolvedCreateFunctionStmtProto"
+    (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" **
+        fEnum _ "create_scope" ** fEnum _ "create_mode")) **
+      (fOpt _ "has_explicit_return_type").andThen (Rule.opt (vBool "ResolvedCreateFunctionStmtProto" "has_explicit_return_type")) **
+      fMsg _ "return_type" ty ** fTexts _ "argument_name_list" ** fMsg _ "signature" keepAll ** fIdle _ "is_aggregate" (.bool false) **
+      fStr _ "language" ** (fOpt _ "code").andThen (Rule.opt (vStr "ResolvedCreateFunctionStmtProto" "code")) **
+      fMsg? _ "function_expression" keepAll ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
+      fIdle _ "determinism_level" (.enum "DETERMINISM_UNSPECIFIED") ** fIdle _ "is_remote" (.bool false))
+
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
   | query (s : Stmt)
@@ -547,6 +470,7 @@ inductive RawStmt where
   | merge (t : RawTarget) (access : List String) (source : Scan) (on : Expr) (clauses : List RawClause)
   | truncate (t : RawTarget)
   | create (c : RawTable)
+  | function (f : RawFunction)
   | drop (object : String) (quiet : Option Bool) (path : List String) (mode : Option Unit)
   | assert (e : Expr) (description : Option String)
   | access (revoke : Bool) (g : RawGrant)
@@ -560,7 +484,7 @@ def rawTag : RawStmt → String
   | .delete .. => "resolved_delete_stmt_node"
   | .merge .. => "resolved_merge_stmt_node"
   | .truncate _ => "resolved_truncate_stmt_node"
-  | .create _ => "resolved_create_statement_node"
+  | .create _ | .function _ => "resolved_create_statement_node"
   | .drop .. => "resolved_drop_stmt_node"
   | .assert .. => "resolved_assert_stmt_node"
   | .access .. => "resolved_grant_or_revoke_stmt_node"
@@ -581,16 +505,20 @@ def alterObject : Rule Msg (Bool × RawAlter) :=
      arm "resolved_alter_view_stmt_node" (message "ResolvedAlterViewStmtProto" (fMsg _ "parent" alterRule)) (fun v => (true, v)) (fun | (true, v) => some v | _ => none) (fun _ => rfl)]
     (fun v => if v.1 then "resolved_alter_view_stmt_node" else "resolved_alter_table_stmt_node") (fun _ => [])
 
-def createStatement (s : Rule Msg Scan) : Rule Msg RawTable :=
-  oneArm "AnyResolvedCreateStatementProto" "resolved_create_table_stmt_base_node"
-    (choice "AnyResolvedCreateTableStmtBaseProto"
+def createStatement (s : Rule Msg Scan) : Rule Msg (RawTable ⊕ RawFunction) :=
+  choice "AnyResolvedCreateStatementProto"
+    [arm "resolved_create_table_stmt_base_node" (createTable s) .inl (fun | .inl c => some c | _ => none) (fun _ => rfl),
+     arm "resolved_create_function_stmt_node" functionRule .inr (fun | .inr f => some f | _ => none) (fun _ => rfl)]
+    (fun | .inl _ => "resolved_create_table_stmt_base_node" | .inr _ => "resolved_create_function_stmt_node") (fun _ => [])
+where
+  createTable (s : Rule Msg Scan) : Rule Msg RawTable :=
+    choice "AnyResolvedCreateTableStmtBaseProto"
       [⟨"resolved_create_table_stmt_node", createEmpty⟩,
        ⟨"resolved_create_table_as_select_stmt_base_node",
         oneArm "AnyResolvedCreateTableAsSelectStmtBaseProto" "resolved_create_table_as_select_stmt_node"
           (createAs s)⟩]
       (fun c => if c.2.2.2.isSome then "resolved_create_table_as_select_stmt_base_node" else "resolved_create_table_stmt_node")
-      (fun _ => []))
-where
+      (fun _ => [])
   createAs (s : Rule Msg Scan) : Rule Msg RawTable :=
     message "ResolvedCreateTableAsSelectStmtProto" (fMsg _ "parent" (asBase s))
   asBase (s : Rule Msg Scan) : Rule Msg RawTable :=
@@ -634,7 +562,8 @@ where
         (message "ResolvedTruncateStmtProto" (fMsg _ "table_scan" tableRule))
         (fun t => .truncate t) (fun | .truncate t => some t | _ => none) (fun _ => rfl),
       arm "resolved_create_statement_node" (createStatement s)
-        (fun c => .create c) (fun | .create c => some c | _ => none) (fun _ => rfl),
+        (fun | .inl c => .create c | .inr f => .function f) (fun | .create c => some (.inl c) | .function f => some (.inr f) | _ => none)
+        (fun c => by cases c <;> rfl),
       arm "resolved_drop_stmt_node"
         (message "ResolvedDropStmtProto"
           (fStr _ "object_type" ** (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedDropStmtProto" "is_if_exists")) **
@@ -788,6 +717,27 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL or a length") "another table"
     else .ok ([.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, out.map fun o => .col o.2 false)])], after)
 
+/-- 意味: CREATE TEMP FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
+def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
+  let ((_, path, scope, mode), _, type, names, signature, _, language, _, body, _) := f
+  let name := pathName path
+  if scope ≠ "CREATE_TEMP" then notCovered "CREATE FUNCTION" "a function that stays after the script" "CREATE TEMP FUNCTION"
+  if mode = "CREATE_IF_NOT_EXISTS" then notCovered "CREATE FUNCTION" "IF NOT EXISTS" "CREATE TEMP FUNCTION and CREATE OR REPLACE TEMP FUNCTION"
+  if mode ≠ "CREATE_OR_REPLACE" && s.funs.any (fun g => sameName g.name name) then notCovered "CREATE FUNCTION" ("a second function " ++ name) "one function of a name"
+  if language ≠ "SQL" then
+    notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL; what other code does can be declared for a function project.dataset.name only"
+  let types ← mapV (fun
+    | .msg a => match a.get? "kind", oneMsg a "type" with
+      | some [.enum "ARG_KIND_EXPR_FIXED"], some t => ty.parse t
+      | _, _ => notCovered "CREATE FUNCTION" ("a parameter of " ++ name ++ " without a type") "parameters with a type"
+    | _ => refuse (.inconsistent "FunctionSignatureProto" "an argument that is no message")) ((signature.msg.get? "argument").getD [])
+  if types.length ≠ names.length then refuse (.inconsistent "ResolvedCreateFunctionStmtProto" "not one type for every parameter")
+  match body with
+  | none => notCovered "CREATE FUNCTION" ("no resolved body of " ++ name) "a body whose type is known"
+  | some e =>
+    if !queryFree e.msg then notCovered "CREATE FUNCTION" ("a query or a variable in the body of " ++ name) "an expression of the parameters"
+    else .ok ([], { s with funs := ⟨name, names.zip types, type, e.msg⟩ :: s.funs.filter fun g => !sameName g.name name })
+
 /-- 意味: ALTER で設定しても、テーブルの行と列にも、後の文の結果にも関わらない設定。説明の文字列と、管理のための札だけ。 -/
 def describingOptions : List String := ["description", "friendly_name", "labels", "tags"]
 
@@ -847,6 +797,7 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
   | .create c => s.createOf c
+  | .function f => s.functionOf f
   | .drop object quiet path _ =>
     if object ≠ "TABLE" then notCovered "DROP" object "TABLE"
     else .ok ([.drop (pathName path) (quiet.getD false)], s.without (pathName path))
@@ -929,8 +880,9 @@ def RawStmt.asQuery : RawStmt → V Stmt
   | .query q => .ok q
   | _ => refuse (.inconsistent "local_service.AnalyzeResponse" "not a query")
 
-/-- The answer with the variables replaced by reads of their tables. -/
-def Scope.readable (s : Scope) : Msg → Msg × List (Col × String)
+/-- 意味: 答えの、関数の呼び出しを本体に、変数を読む式をテーブルを読む式に、置き換えたもの。 -/
+def Scope.readable (s : Scope) (m : Msg) : Msg × List (Col × String) :=
+  match inlined s.funs m with
   | .mk t [("resolved_statement", [.msg (.mk u [(arm, [.msg stmt])])])] =>
     let x := s.withoutConstants stmt
     (.mk t [("resolved_statement", [.msg (.mk u [(arm, [.msg x.1])])])], x.2)
@@ -960,7 +912,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
 
 /-! ## Nothing is lost -/
 
-/-- 題名: 読めた文の答えは、場所と既定値の項目を除き、変数を読む式をテーブルを読む式に置き換えれば、読んだものから書き戻したものと一致する
+/-- 題名: 読めた文の答えは、場所と既定値の項目を除き、関数の呼び出しを本体に、変数を読む式をテーブルを読む式に置き換えれば、読んだものから書き戻したものと一致する
 
 変数:
 * `env` — 読み取りが木の外に尋ねること

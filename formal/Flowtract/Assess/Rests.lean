@@ -181,7 +181,7 @@ def Scan.unprotected (D : Decls) : Scan → Bool
   | .analytic _ i gs => i.unprotected D || Groups.unprotected D gs
   | .setOp _ _ is => Inputs.unprotected D is
   | .array _ i as _ _ on _ => Scan.unprotected? D i || Exprs.unprotected D as || Expr.unprotected? D on
-  | .grouping _ _ _ _ _ _ b => b.unprotected D
+  | .grouping _ _ _ _ _ _ b | .keyed _ _ b => b.unprotected D
   | .pivot _ i .. | .unpivot _ i .. | .sample _ i .. => i.unprotected D
   | .withs _ es q => Entries.unprotected D es || q.unprotected D
   | .tvf _ _ _ _ _ as _ _ => Args.unprotected D as

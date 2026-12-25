@@ -187,6 +187,7 @@ def Scan.plain (E : List Extern) : Scan → Scan
   | .join h k l r on u => .join h k (l.plain E) (r.plain E) (Expr.plain? E on) u
   | .aggregate h i ks as => .aggregate h (i.plain E) (Computed.plain E ks) (Aggs.plain E as)
   | .grouping h i ks as gs cs b => .grouping h i ks as gs cs (b.plain E)
+  | .keyed h s b => .keyed h s (b.plain E)
   | .analytic h i gs => .analytic h (i.plain E) (Groups.plain E gs)
   | .setOp h k is => plainSet E h k (Inputs.plain E is)
   | .array h i as es off on out => .array h (Scan.plain? E i) (Exprs.plain E as) es off (plainOn (Expr.plain? E on)) out
