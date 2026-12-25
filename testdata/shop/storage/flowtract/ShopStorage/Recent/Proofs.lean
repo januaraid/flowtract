@@ -33,7 +33,7 @@ theorem both : Closure.Goal (ShopStorage.Recent.Goals.model.decls []) ShopStorag
   have late : ∀ d, @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids"⟩ d → month.stays (E.day "flowtract-fixture.mart.recent_order_ids").now (some (.date d)) = true :=
     fun d h => Aging.stays_day (n := 30) rfl rfl (by decide) hl (by have := h.1; simp only [RunMoment.today] at this; omega) h.2
   have early : ∀ d, @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids"⟩ d → month.stays (E.day "flowtract-fixture.mart.orders_30d").now (some (.date d)) = true :=
-    fun d h => Aging.stays_before rfl he (by decide) hle (late d h)
+    fun d h => Aging.stays_before he (by decide) hle (late d h)
   have day : ∀ d, @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids"⟩ d → Aging.Timed (some (.date d)) := fun d h =>
     .inl (hasType_some.2 (by
       have := h.1

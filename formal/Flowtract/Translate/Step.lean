@@ -139,6 +139,8 @@ structure Fixed where
   static : Static
   contracts : List ContractDecl
   external : List String
+  /-- The declared tables that lose rows by age, whether the closure reads them or not (`StepInput.ages`). -/
+  ages : List Schema.Table
 
 /-- Without the dependencies that are no tables. -/
 def tablesOnly (external : List String) (n : RawNode) : RawNode := { n with declaredDeps := n.declaredDeps.filter (¬ external.contains ·) }
@@ -159,9 +161,9 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   checkKinds nodes
   checkMetadata tr.name sources nodes
   let sqls ← nodeSqls cs nodes
-  let sources := sources ++ versionsOf declared tr.sources tr.closure
+  let sources := (sources ++ versionsOf declared tr.sources tr.closure).map (aged (agesOf declared))
   checkSeeds report.reading.fileTables sources
-  pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
+  pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external, agesOf declared⟩
 
 /-- Step 6: round A, and the declared dependencies against the tables the SQL mentions. -/
 def prepared (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) : M (List Mentioned × Dependency.Graph) := do
@@ -215,6 +217,52 @@ def readIn (n : String) : GoogleSql.Core.Views → GoogleSql.Core.Stages → Nat
 def oneMoment (es : GoogleSql.Core.Stages) (n : String) : Bool :=
   n != GoogleSql.Tree.current n ++ String.ofList GoogleSql.Tree.pastMark || (writtenIn n es ≤ 1 && readIn n [] es ≤ 1)
 
+/-- 意味: 内容の名前 `n` の、もとのテーブル。過去の版と、パイプラインの処理の後の内容から、印を除く。 -/
+def heldBy (moved : List String) (n : String) : String := (moved.find? fun m => GoogleSql.Core.after m == n).getD (GoogleSql.Tree.current n)
+
+/-- 意味: 問い合わせ `q` が、書かれた名前だけなら 1 つの時点で読むのに、ビュー `vs` を開くと 2 つ以上の時点で読むテーブル。無ければ「なし」。 -/
+def momentsOf (moved : List String) (vs : GoogleSql.Core.Views) (q : Rel) : Option String :=
+  let names := (vs.plan q).tables.eraseDups
+  (names.find? fun n => GoogleSql.Tree.current n != n &&
+    names.any fun m => m != n && heldBy moved m == GoogleSql.Tree.current n && !(q.tables.contains m && q.tables.contains n)).map GoogleSql.Tree.current
+
+/-- **One statement that reaches a table at more than one point in time, through a view.** Written in one statement, this is not possible: "a single query
+statement cannot refer to a single table at more than one point in time, including the current time" (the section FOR SYSTEM_TIME AS OF of the query syntax).
+What BigQuery does where one of the reads stands in a view is not stated there, so such a statement is refused.
+
+意味: ビューを開くと、同じテーブルを 2 つ以上の時点で読む文のあるノードと、そのテーブル。無ければ「なし」。 -/
+def momentsIn (moved : List String) : GoogleSql.Core.Views → GoogleSql.Core.Stages → Option (String × String)
+  | _, [] => none
+  | vs, (n, x) :: es => ((runsOf x).flatten.findSome? (momentsOf moved vs)).map (n, ·) |>.or <| match x with
+    | .view q _ | .cached q _ => momentsIn moved ((n, vs.plan q) :: vs) es
+    | _ => momentsIn moved vs es
+
+/-- 意味: ノードの並びの後で開けるビュー。`vs` は、その前に開けるもの。 -/
+def viewsAfter : GoogleSql.Core.Views → GoogleSql.Core.Stages → GoogleSql.Core.Views
+  | vs, [] => vs
+  | vs, (n, .view q _) :: es | vs, (n, .cached q _) :: es => viewsAfter ((n, vs.plan q) :: vs) es
+  | vs, _ :: es => viewsAfter vs es
+
+theorem momentsIn_none {moved : List String} {n : String} {x : GoogleSql.Core.Stage} {post : GoogleSql.Core.Stages} :
+    ∀ {pre : GoogleSql.Core.Stages} {vs : GoogleSql.Core.Views}, momentsIn moved vs (pre ++ (n, x) :: post) = none →
+      ∀ q ∈ (runsOf x).flatten, momentsOf moved (viewsAfter vs pre) q = none
+  | [], vs, h => by
+    simp only [List.nil_append, momentsIn, Option.or_eq_none_iff, Option.map_eq_none_iff, List.findSome?_eq_none_iff] at h
+    exact h.1
+  | (m, y) :: pre, vs, h => by
+    simp only [List.cons_append, momentsIn, Option.or_eq_none_iff] at h
+    have h := h.2
+    cases y <;> exact momentsIn_none (pre := pre) h
+
+theorem momentsOf_none {moved : List String} {vs : GoogleSql.Core.Views} {q : Rel} (h : momentsOf moved vs q = none) {a b : String}
+    (ha : a ∈ (vs.plan q).tables) (hb : b ∈ (vs.plan q).tables) (hv : GoogleSql.Tree.current a ≠ a) (he : heldBy moved b = GoogleSql.Tree.current a) :
+    b = a ∨ b ∈ q.tables ∧ a ∈ q.tables := by
+  have h1 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) a (List.mem_eraseDups.2 ha)
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, hv, not_false_eq_true, true_and, List.any_eq_true, not_exists, not_and] at h1
+  by_cases hn : b = a
+  · exact .inl hn
+  · simpa [he, hn, hb] using h1 b (List.mem_eraseDups.2 hb)
+
 /-- 意味: 過去の版 `n` の宣言が、もとのテーブルと同じ列を、同じ型と順序で持つこと。`SELECT *` は、いまの列の名前で展開されるので、これが要る。 -/
 def versionColumns (tables : List Schema.Table) (n : String) : Bool :=
   match tables.find? (·.table = n), tables.find? (·.table = GoogleSql.Tree.current n) with
@@ -228,11 +276,14 @@ def versionOfView (es : GoogleSql.Core.Stages) (n : String) : Bool :=
     | .view .. | .cached .. => true
     | _ => false
 
-/-- 意味: 変換したパイプラインの、過去の版の読み方を断る理由と、そのノード。論理ビューの版であるか、列が違うか、1 つの名前が 2 つ以上の時点を指しうるとき。
+/-- 意味: 変換したパイプラインの、過去の版の読み方を断る理由と、そのノード。論理ビューの版であるか、列が違うか、1 つの名前が 2 つ以上の時点を指しうるか、
+1 つの文が、ビューを通して、同じテーブルを 2 つ以上の時点で読むとき。
 
 `inputs` は入力テーブルと、操作が自分の名前のほかに残すテーブル、`nodes` はノードの名前と列と処理。 -/
 def pastFault? (inputs : List Schema.Table) (nodes : List (String × List (String × SqlType) × GoogleSql.Core.Stage)) : Option (String × String) :=
-  nodes.findSome? fun x => (pastReads x.2.2).findSome? fun n =>
+  ((momentsIn (inputs.map (·.table) ++ nodes.map (·.1)) [] (nodes.map fun y => (y.1, y.2.2))).map fun x =>
+    (x.1, "a statement reads " ++ x.2 ++ " at more than one point in time (FOR SYSTEM_TIME AS OF, or the current rows), one of them through a view; BigQuery " ++
+      "documents no meaning for this; store the rows of one point in time in a table and read this table instead")).or <| nodes.findSome? fun x => (pastReads x.2.2).findSome? fun n =>
     if versionOfView (nodes.map fun y => (y.1, y.2.2)) n then
       some (x.1, GoogleSql.Tree.current n ++ " is a view of the pipeline; reading a view at an earlier point in time (FOR SYSTEM_TIME AS OF) runs its query on earlier rows, " ++
         "which is not modelled; read the tables of the view at that time, or store its rows in a table")
@@ -245,11 +296,12 @@ def pastFault? (inputs : List Schema.Table) (nodes : List (String × List (Strin
     else none
 
 theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × List (String × SqlType) × GoogleSql.Core.Stage)}
-    (h : pastFault? inputs nodes = none) : ∀ x ∈ nodes, ∀ n ∈ pastReads x.2.2,
+    (h : pastFault? inputs nodes = none) : momentsIn (inputs.map (·.table) ++ nodes.map (·.1)) [] (nodes.map fun y => (y.1, y.2.2)) = none ∧ ∀ x ∈ nodes, ∀ n ∈ pastReads x.2.2,
       versionColumns (inputs ++ nodes.map fun y => outputTable y.1 y.2.1) n = true ∧ oneMoment (nodes.map fun y => (y.1, y.2.2)) n = true ∧
         versionOfView (nodes.map fun y => (y.1, y.2.2)) n = false := by
-  intro x hx n hn
-  simp only [pastFault?, List.findSome?_eq_none_iff] at h
+  simp only [pastFault?, Option.or_eq_none_iff, Option.map_eq_none_iff, List.findSome?_eq_none_iff] at h
+  refine ⟨h.1, fun x hx n hn => ?_⟩
+  replace h := h.2
   have h := h x hx n hn
   split at h
   · cases h
@@ -419,10 +471,46 @@ def seen (D : GoogleSql.Tree.Decls) (d : Done) (cols : List (String × SqlType))
 /-- 意味: ノード `n` の処理が、自分の名前のほかに残すテーブル。列は、最後の版の列。 -/
 def leftTables (n : String) (s : GoogleSql.Tree.Stage) : List Schema.Table := (s.others n).map fun o => outputTable o.1 (s.columnsOf o.2)
 
-/-- 意味: 読み終えたノードの後の、後のノードの文を解析するときに宣言するテーブル。行が期限で消えるテーブルは、その期限も持つ。操作が書いたほかのテーブルは、同じ名前のソースの宣言の代わりに
-なるように、前に置く。 -/
+/-- 意味: 作り直したテーブル `t` に、宣言の並び `ts` にある同じ名前のテーブルの期限を持たせたもの。無ければ `t` のまま。 -/
+def inherited (ts : List Schema.Table) (t : Schema.Table) : Schema.Table := { t with expires := ((ts.find? (·.table = t.table)).map (·.expires)).getD t.expires }
+
+/-- The declaration of a source that an operation makes says how long its rows stay, and the statements do not say otherwise: whether a table that is
+made anew takes the default expiration of its dataset is not stated in the documentation. So the declared expiration holds for the table that is left.
+
+意味: 読み終えたノードの後の、後のノードの文を解析するときに宣言するテーブル。行が期限で消えるテーブルは、その期限も持つ。操作が書いたほかのテーブルは、同じ名前のソースの宣言の代わりに
+なるように、前に置く。その宣言に期限があれば、書いたテーブルも、その期限を持つ。 -/
 def tablesAfter (ts : List Schema.Table) (d : Done) (cols : List (String × SqlType)) : List Schema.Table :=
-  (leftTables d.raw.name d.source).map (faded d.fading) ++ ts ++ [faded d.fading (nodeTable d.raw cols)]
+  (leftTables d.raw.name d.source).map (faded d.fading ∘ inherited ts) ++ ts ++ [faded d.fading (nodeTable d.raw cols)]
+
+/-- 意味: 宣言の並び `ts` に、入力テーブル `t` の名前のテーブルがあり、`t` の期限か、どの行も消えうるという期限を持つこと。 -/
+def Keeping (ts : List Schema.Table) (t : Schema.Table) : Prop :=
+  ∃ u, ts.find? (·.table = t.table) = some u ∧ (u.expires = t.expires ∨ u.expires = .anyRow)
+
+/-- 題名: 宣言された期限は、どのノードの後でも失われない
+
+操作が、期限つきで宣言されたテーブルを作っても、後のノードに見えるテーブルは、その期限か、どの行も消えうるという期限を持つ。
+
+変数:
+* `ts` — ノードの前に見えるテーブル
+* `t` — 入力テーブルの宣言。例: 期限つきの `p.raw.orders`
+* `d` — 読み終えたノード。例: `p.raw.orders` を作り直す操作
+* `cols` — その出力の列 -/
+theorem tablesAfter_keeps {ts : List Schema.Table} {t : Schema.Table} (h : Keeping ts t) (d : Done) (cols : List (String × SqlType)) :
+    Keeping (tablesAfter ts d cols) t := by
+  obtain ⟨u, hu, he⟩ := h
+  unfold Keeping tablesAfter
+  rw [List.find?_append, List.find?_append]
+  cases hl : ((leftTables d.raw.name d.source).map (faded d.fading ∘ inherited ts)).find? (·.table = t.table) with
+  | none => exact ⟨u, by simp [hu], he⟩
+  | some v =>
+    refine ⟨v, rfl, ?_⟩
+    obtain ⟨w, -, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hl)
+    have hn : w.table = t.table := by simpa [faded, inherited] using List.find?_some hl
+    have hu' : ts.find? (·.table = w.table) = some u := by rw [hn]; exact hu
+    simp only [Function.comp_apply, faded, inherited, hu', Option.map_some, Option.getD_some, fadingExpiry]
+    split
+    · exact .inr rfl
+    · exact he
 
 /-- 意味: 読み終えたノードの後の、`Progress.moved`。 -/
 def movedAfter (moved : List String) (d : Done) : List String :=
@@ -582,23 +670,27 @@ theorem Script.commands_same {w : Script} {t : Desk} (h1 : w.expires = .never) (
   rw [Script.commands, h1, h2, GoogleSql.Tree.lossNow_never, List.nil_append, GoogleSql.Tree.withLoss_same]
 
 /-- **The statements of an operation, with the rows that an expiration can take away.** `fading` are the tables to which the statements give an
-expiration of partitions (`GoogleSql.Tree.Scope.fading`). The partitioning is not read there, so every row of such a table can go: for each scan by
+expiration of partitions (`GoogleSql.Tree.Scope.fading`), and `ages` the tables that the project declares with one. The partitioning is not read there, so every row of such a table can go: for each scan by
 itself, and from the table after every statement while the script has it. That the table had no expiration before the statement that sets it is not used.
 
 意味: 操作の文の並び `cs` に、期限で行が消えることを書き加えたもの。`tables` のうち期限のあるテーブルを読む走査は、消えうる行が欠けていてもよいものにする。文が分割の期限を
-設定したテーブル `fading` では、読む走査でも、文のそれぞれの後でも、どの行が消えてもよいとする。どちらも無ければ、`cs` のまま（`operationCommands_same`）。 -/
-def operationCommands (n : RawNode) (tables : List Schema.Table) (fading : List String) (cs : List GoogleSql.Tree.Command) : List GoogleSql.Tree.Command :=
-  fading.eraseDups.foldl (fun cs t => GoogleSql.Tree.withLoss [] .anyRow t none cs) (GoogleSql.Tree.withLoss (expiring tables) n.expires n.name none cs)
+設定したテーブル `fading` では、読む走査でも、文のそれぞれの後でも、どの行が消えてもよいとする。`ages` に期限のあるテーブルを文が作れば（`declaredExpiry`）、作った後の走査でも、
+文のそれぞれの後でも、その期限で消えうる行が消えてもよいとする。どれも無ければ、`cs` のまま（`operationCommands_same`）。 -/
+def operationCommands (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) (cs : List GoogleSql.Tree.Command) :
+    List GoogleSql.Tree.Command :=
+  ((GoogleSql.Tree.Script.outside [] cs).filter fun t => !fading.contains t && (declaredExpiry ages t).loses).foldl
+    (fun cs t => GoogleSql.Tree.withLoss [] (declaredExpiry ages t) t none cs)
+    (fading.eraseDups.foldl (fun cs t => GoogleSql.Tree.withLoss [] .anyRow t none cs) (GoogleSql.Tree.withLoss (expiring tables) n.expires n.name none cs))
 
 /-- 題名: 期限で行が消えるテーブルを、操作が作りも読みもしなければ、文の並びは、読んだもののままである
 
 変数:
-* `n` — 操作
+* `n` — 操作。期限で行が消えるテーブルの宣言は、プロジェクトに 1 つも無い
 * `tables` — 依存先のテーブル
 * `cs` — 読んだ文の並び -/
 theorem operationCommands_same {n : RawNode} {tables : List Schema.Table} (h1 : n.expires = .never) (h2 : expiring tables = [])
-    (cs : List GoogleSql.Tree.Command) : operationCommands n tables [] cs = cs := by
-  rw [operationCommands, h1, h2, GoogleSql.Tree.withLoss_same]; rfl
+    (cs : List GoogleSql.Tree.Command) : operationCommands [] n tables [] cs = cs := by
+  rw [operationCommands, h1, h2, GoogleSql.Tree.withLoss_same, List.filter_eq_nil_iff.2 fun _ _ => by simp [declaredExpiry, Schema.Expiry.loses]]; rfl
 
 /-- 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
 def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → String) :
@@ -729,6 +821,11 @@ def copiedLimit (n : RawNode) (tables : List Schema.Table) (s : GoogleSql.Tree.S
       else (t.columns.find? fun c => decide (c.mode = .required) || requiredInside c.type || !c.params.isEmpty).map fun c =>
         name ++ ", whose column " ++ c.name ++ " is declared NOT NULL, or with a NOT NULL field, a length or a precision"
 
+/-- 意味: LIKE、COPY、CLONE の元になったテーブルのうち、期限つきの宣言 `ages` が当たるもの。操作が自分で作ったテーブルも含む。新しいテーブルが期限を引き継ぎうるので、
+`copiedLimit` が断る。 -/
+def copiedAges (ages : List Schema.Table) (s : GoogleSql.Tree.Scope) : List Schema.Table :=
+  (s.copied.filter fun t => (declaredExpiry ages t).loses).map fun t => { table := t, columns := [], expires := declaredExpiry ages t }
+
 /-- **What a script leaves is what the next one was told.** `own` is the table after its creation: an update reads it as the table that is there
 before the run, so that no run may leave another default value.
 
@@ -820,7 +917,8 @@ theorem namesFree_ok {names columns : List String} {n : RawNode} (h : namesFree 
 * `sources` — 宣言されたソースの名前
 * `closure` — 依存閉包のノードの名前と、宣言された依存先。依存の順
 * `operations` — 依存閉包のノードのうち、操作の名前
-* `target` — 検証の対象の名前 -/
+* `target` — 検証の対象の名前
+* `ages` — 行が期限で消えると宣言されたテーブル（`StepInput.ages`） -/
 structure Around where
   nodes : List String
   helpers : List String
@@ -828,6 +926,7 @@ structure Around where
   closure : List (String × List String) := []
   operations : List String := []
   target : Option String := none
+  ages : List Schema.Table := []
 
 /-- 意味: プロジェクトのテーブルの名前。 -/
 def Around.names (a : Around) : List String := a.nodes ++ a.sources
@@ -840,6 +939,7 @@ def Fixed.around (f : Fixed) : Around where
   closure := f.static.sqls.map fun x => (x.1.name, x.1.declaredDeps)
   operations := (f.static.sqls.filter fun x => x.1.kind == .operation).map (·.1.name)
   target := some f.static.tr.name
+  ages := f.ages
 
 /-! ## An operation -/
 
@@ -986,13 +1086,13 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
           else keptStep sha desk D moved tables x start texts s.fading
         | w :: _ => stopUnsupported n.name "operation" ("it keeps the content of its table " ++ n.name ++ " between the runs (CREATE TABLE IF NOT EXISTS) and writes " ++ w ++
             " too; write this table in an operation of its own, or create it with CREATE TEMP TABLE")
-      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start n.name (operationCommands n tables s.fading cs) with
+      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start n.name (operationCommands a.ages n tables s.fading cs) with
       | .error r => stopReasons n.name r
       | .ok (ns, _, t) =>
         match leftFault? a n ws (t.kept (operationOuts n ws)) with
         | some t => stopUnsupported n.name "operation" t
         | none => do
-          checkScopes n tables none [s]
+          checkScopes n (tables ++ copiedAges a.ages s) none [s]
           operated sha D moved tables x ns (t.kept (operationOuts n ws)) s.notes (ex.map fun x => exchange sha x.1 x.2) s.fading
 
 /-- 意味: ほかの SQL も送るビューの、期限で行が消えることを書き加える前の、問い合わせの計画（`Done.plain`）。同じ文を、どのテーブルにも期限が無いものとして
@@ -1275,14 +1375,14 @@ theorem storesText_nodes {n : String} {b : GoogleSql.Core.Branch} {s : GoogleSql
       | none => exact usual hx
       | some r => exact .inr hx
     · exact usual hx
-/-- 意味: 読み終えたノードのうち、値が既定のタイムゾーンによりうる論理ビュー。そのようなビューを読むビューも含む。 -/
-def zonedViews (done : List Done) : List String := done.foldl (fun vs d =>
-  if d.raw.kind == .view && (d.notes.contains GoogleSql.Tree.zonePremise || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs) []
+/-- 意味: 読み終えたノードのうち、文が前提 `ps` のどれかに頼る論理ビュー。そのようなビューを読むビューも含む。 -/
+def viewsNoting (ps : List String) (done : List Done) : List String := done.foldl (fun vs d =>
+  if d.raw.kind == .view && (ps.any d.notes.contains || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs) []
 
-/-- 意味: 名前で指定した対象が、論理ビューかマテリアライズドビューで、値が既定のタイムゾーンによりうるか。値が既定のタイムゾーンによりうるビューを読むときも、そうである。 -/
+/-- 意味: 名前で指定した対象が、論理ビューかマテリアライズドビューで、値が既定のタイムゾーンの設定によりうるか。そのようなビューを読むときも、そうである。 -/
 def readInZone (target : String) (done : List Done) : Bool :=
   done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
-    (d.notes.contains GoogleSql.Tree.zonePremise || d.reads.any (zonedViews done).contains)
+    (GoogleSql.Tree.environmentPremises.any d.notes.contains || d.reads.any (viewsNoting GoogleSql.Tree.environmentPremises done).contains)
 
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
@@ -1310,7 +1410,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
-    statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
+    statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t && !GoogleSql.Tree.isUnderZone t).map (d.raw.name, ·)
     readingPremises := (Adapter.outsidePremises f.static.report.reading ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
@@ -1587,12 +1687,13 @@ theorem cachedFault?_stale {inputs : List String} {done : List Done} {cs : List 
 /-- **A view that depends on the default time zone is read behind no `SET @@time_zone`.** The query of a view runs as a part of the statement that reads it. The documents
 do not say whether it then uses the zone that the script set.
 
-意味: 値が既定のタイムゾーンによりうる論理ビューを読むノードのうち、SQL に `@@` と `time_zone` が書かれているものを断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+意味: 値が既定のタイムゾーンによりうる論理ビューを、`SET @@time_zone` の後の文で読むノードを断る理由（ノード、見出し、文）。無ければ「なし」。文の文字列ではなく、文の前に
+見えるもの（`Scope.zone`）から決まる。`EXECUTE IMMEDIATE` が計算した文字列の `SET` も数える。 -/
 def zoneFault? (done : List Done) : Option (String × String × String) :=
-  let vs := zonedViews done
-  if vs.isEmpty then none else (done.find? fun d => d.reads.any vs.contains &&
-      (let t := fold d.raw.identityText; (t.splitOn "@@").length > 1 && (t.splitOn "time_zone").length > 1)).map fun d =>
-    (d.raw.name, "SQL", "the script names @@time_zone and reads the view " ++ ((d.reads.find? vs.contains).getD "") ++
+  let vs := viewsNoting [GoogleSql.Tree.zonePremise] done
+  let read (d : Done) : Option String := d.reads.find? fun v => vs.contains v && d.notes.contains (GoogleSql.Tree.underZone v)
+  (done.find? fun d => (read d).isSome).map fun d =>
+    (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
       ", whose query depends on the default time zone. The documents do not say whether a view uses the time zone that the script sets; write the time zone in the query of the view")
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/

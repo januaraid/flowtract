@@ -317,6 +317,30 @@ theorem premise_listed (table : List Field) (pre : String) (obj : Json) (k : Str
   refine List.mem_filterMap.2 ⟨(k, v), hkv, ?_⟩
   simp [hf, hc, hv]
 
+/-- 補助定理: 挙がった前提は、オブジェクトに書かれたキーから来ていて、そのキーは、表で、その前提を伴う設定であり、値は既定値でない。 -/
+theorem premise_from {table : List Field} {pre : String} {obj : Json} {k c : String} (h : (pre ++ k, c) ∈ premisesIn table pre obj) :
+    ∃ kv ∈ obj.fields, kv.1 = k ∧ ∃ g ds, findField table k = some g ∧ g.cls = .premise ds c ∧ ds.any kv.2.same = false := by
+  obtain ⟨kv, h1, h2⟩ := List.mem_filterMap.1 h
+  split at h2
+  · rename_i g hg
+    split at h2
+    · rename_i ds c' hc
+      split at h2
+      · cases h2
+      · rename_i hd
+        cases h2' : kv
+        simp only [Option.some.injEq, Prod.mk.injEq] at h2
+        have hk : kv.1 = k := by
+          have := congrArg String.toList h2.1
+          simpa [String.toList_append, String.toList_inj] using this
+        exact ⟨kv, h1, hk, g, ds, hk ▸ hg, h2.2 ▸ hc, by simpa using hd⟩
+    · cases h2
+  · cases h2
+
+/-- 補助定理: 日数が書かれた期限では、行が消えうる。 -/
+theorem ofDays_loses (p : Option (String × Schema.PartitionUnit)) (d : Option String) : (Schema.Expiry.ofDays p d).loses = true := by
+  unfold Schema.Expiry.ofDays; split <;> rfl
+
 /-- 意味: 入れ子の値 `v`（場所の名前 `loc`）を、オブジェクトとしてキーの表に照らす。オブジェクトで
 なければ、そのこと自体を、対応範囲の外にある理由として挙げる（読み飛ばさない）。 -/
 def classifyObject (table : List Field) (loc : String) (v : Json) : List (String × String) :=
