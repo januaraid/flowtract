@@ -76,7 +76,7 @@ def revokeReason : String := "rights that are taken away: a later statement, or 
 
 /-- 意味: 読み飛ばした文についての前提の文の終わり。 -/
 def passedEnding : String :=
-  ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."
+  ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object is of the kind that the statement names and exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."
 
 /-- 意味: 何かを省いたことと、文の場所 `place`。場所が分からなければ、省いたことだけ。 -/
 def shortenedAt : Option String → String

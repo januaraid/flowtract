@@ -485,8 +485,8 @@ def contractTemplates : List Template :=
 /-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入るのは、対象と、
 文が言うこと。`en`、`ja` は、その文が変えるもの。 -/
 def passedOverTemplate (en ja : String) : Template where
-  en := ["On ", ": ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."]
-  ja := ["", " への文 ", " が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、IF EXISTS と書いていなければ対象が在り、ラベルや利用者の名前などの値を BigQuery が受け付けること）を、外部で確認する。"]
+  en := ["On ", ": ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object is of the kind that the statement names and exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."]
+  ja := ["", " への文 ", " が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、対象が、文に書かれた種類のもので、IF EXISTS と書いていなければ在り、ラベルや利用者の名前などの値を BigQuery が受け付けること）を、外部で確認する。"]
 
 /-- 意味: 対象が無く、何もしない文についての前提（`GoogleSql.Tree.absentNote`）。入るのは、対象と、文が言うこと。 -/
 def absentTemplate : Template where
@@ -497,6 +497,11 @@ def absentTemplate : Template where
 def takenTemplate : Template where
   en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEnding]
   ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無いこと、その表に既定の丸め方と期限が無く、パーティションの条件を求める設定も無いことを、外部で確認する。"]
+
+/-- 意味: `takenTemplate` の、新しい表を作る文が既定の丸め方を自分で書くときのもの。 -/
+def takenOwnTemplate : Template where
+  en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEndingOwn]
+  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無いこと、その表に期限が無く、パーティションの条件を求める設定も無いことを、外部で確認する。"]
 
 /-- 意味: 分割の期限を設定する文についての前提（`GoogleSql.Tree.fadeNote`）。入るのは、対象と、文が言うこと。 -/
 def fadeTemplate : Template where
@@ -578,7 +583,7 @@ statement that is passed over, and that of a table that demands a partition filt
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
   schemaTemplates ++
-  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate, takenTemplate,
+  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate, takenTemplate, takenOwnTemplate,
     historyTemplate, filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate, unreadTemplate ] ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of

@@ -68,24 +68,28 @@ theorem fades_noted (s : Scope) (n : String) (os : List RawOption) : (s.fades n 
 
 theorem unzoned_noted (s : Scope) : s.unzoned.notes = s.notes := by unfold Scope.unzoned; split <;> rfl
 
-theorem inherited_noted {s : Scope} {what name source : String} {cols : List (String × Ty)} : Retains s.notes (s.inherited what name source cols) := by
+theorem inherited_noted {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} :
+    Retains s.notes (s.inherited what name source cols os) := by
   unfold Scope.inherited
+  dsimp only
   split
   · exact retains_notCovered
   · split
     · split
-      · refine retains_ok fun t h => ?_
-        simp only [List.mem_append]
-        exact .inl (.inl (.inl (relies_noted s _ _ h)))
-      · exact retains_refuse
+      · exact retains_notCovered
+      · split
+        · refine retains_ok fun t h => ?_
+          simp only [List.mem_append]
+          exact .inl (.inl (.inl (relies_noted s _ _ h)))
+        · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
         · exact retains_notCovered
         · exact retains_ok (List.Subset.refl _)
 
-theorem passOver_retains {s : Scope} {what name : String} {notes : List String} {table quiet : Bool} :
-    Retains s.notes (s.passOver what name notes table quiet) := fun r h => by
+theorem passOver_retains {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} :
+    Retains s.notes (s.passOver what name notes kind quiet) := fun r h => by
   rw [(passOver_noted (s' := r.2) (cs := r.1) h).2]
   exact List.subset_append_left _ _
 

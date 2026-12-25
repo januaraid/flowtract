@@ -115,7 +115,7 @@ reading_phrase psPassedJson (p : String × String) : "読み飛ばした文{p}�
 reading_phrase psRunJson (i : Verify.Input) (r : ObligationRow) : "{i}の報告にある、正常実行の結果{r}のJSON" := Verify.normalExecutionJson i r
 
 reading_names Flowtract.GoogleSql.Tree.passOver_noted : "s" => "文の前の範囲", "s'" => "文の後の範囲", "what" => "文の種類", "name" => "対象", "notes" => "文の前提",
-  "table" => "表かビューか", "quiet" => "欠けてよいか", "cs" => "残る文"
+  "kind" => "対象の種類", "quiet" => "欠けてよいか", "cs" => "残る文"
 reading_names Flowtract.GoogleSql.Tree.Script.Passing.done_exact : "E" => "前の有無", "S" => "前の内容", "st" => "始めの状態", "st'" => "終わりの状態", "cs" => "文の並び"
 reading_names Flowtract.GoogleSql.Tree.Script.Passing.failed_prefix : "E" => "前の有無", "S" => "前の内容", "st" => "始めの状態", "st'" => "失敗の状態",
   "cs" => "文の並び", "e" => "エラー", "before" => "先の文", "failed" => "失敗した文", "after" => "残りの文", "M" => "関数の意味", "c" => "文"
