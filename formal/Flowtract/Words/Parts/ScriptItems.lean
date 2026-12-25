@@ -28,8 +28,8 @@ reading_phrase sxTallyF (stop f : Proto.Msg → Bool) (fs : List (String × List
     "フィールドの並び{fs}の中にある、条件{f}に合うメッセージの数（中を数えないメッセージの条件：{stop}）" := Tree.tallyF stop f fs
 reading_phrase sxTallyV (stop f : Proto.Msg → Bool) (vs : List Proto.Val) :
     "値の並び{vs}の中にある、条件{f}に合うメッセージの数（中を数えないメッセージの条件：{stop}）" := Tree.tallyV stop f vs
-reading_phrase sxRebuild (f : Nat → Proto.Msg → Proto.Msg × Nat) (m : Proto.Msg) (n : Nat) :
-    "{m}の中のメッセージを、内側から順に{f}で書き換えたものと、次に使う列番号（最初の列番号：{n}）" := Tree.rebuild f m n
+reading_phrase sxRebuild (σ : Type) (f : σ → Proto.Msg → Proto.Msg × σ) (m : Proto.Msg) (n : σ) :
+    "{m}の中のメッセージを、内側から順に{f}で書き換えたものと、その関数が最後に渡したもの（最初に渡すもの：{n}、その型：{σ}）" := Tree.rebuild f m n
 reading_phrase sxIsScan (m : Proto.Msg) : "{m}が、解析器の答えの中の走査かどうか" := Tree.isScan m
 reading_phrase sxIsScanFn : "解析器の答えの中の走査かどうかを判定する関数" := Tree.isScan
 reading_phrase sxTypeOf (n : Nat) (m : Proto.Msg) : "解析器の答えに書かれた、式{m}の型（たどる深さの上限：{n}、見つからなければ値なし）" := Tree.typeOf n m

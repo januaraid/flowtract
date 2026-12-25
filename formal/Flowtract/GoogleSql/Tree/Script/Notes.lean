@@ -122,7 +122,7 @@ theorem functionOf_noted {s : Scope} {f : RawFunction} : Retains s.notes (s.func
   unfold Scope.functionOf
   dsimp only
   retains
-  exact retains_ok (List.subset_append_left _ _)
+  all_goals exact retains_ok (List.subset_append_left _ _)
 
 theorem holdZone_noted {s : Scope} {q : Stmt} : Retains s.notes (s.holdZone q) := by
   unfold Scope.holdZone
@@ -410,7 +410,7 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
           obtain ⟨bs, -, h6⟩ := bind_ok.1 h6
           dsimp only at h6
           have e : y.2 = z.2 := by
-            cases h7 : s.rewritten z.2 os bs.flatten with
+            cases h7 : s.rewritten z.2 os.2 os.1 bs.flatten with
             | false => rw [h7] at h6; cases h6
             | true => rw [h7] at h6; cases h6; rfl
           refine ⟨z, h3, steps_noted z h3, fun t ht => ?_⟩
