@@ -269,7 +269,7 @@ reading_phrase vwAssumedFailure (x : Adapter.Json) : "原因{x}が、仮定し�
 reading_phrase vwAssumesRun (x : Adapter.Json) : "反例の内容{x}が、外部の処理の答え、実行日、時刻、関数の値のどれかを仮定していることの印" := assumesRun x
 reading_phrase vwCaseTables (x : Adapter.Json) : "反例の内容{x}の、実行をまたいで内容を保つテーブルの記録の並び" := caseTables x
 reading_phrase vwIsBefore (x t : Adapter.Json) : "反例の内容{x}で、テーブル{t}の行が実行の前の内容であることの印" := isBefore x t
-reading_phrase vwCaseWord (s : Adapter.Json) : "場合の記録{s}について、作成、更新、全件更新のどれかを述べる文" := caseWord s
+reading_phrase vwCaseWord (s : Adapter.Json) : "場合の記録{s}について、作成、更新、全件更新のどれかと、実行の前のテーブルの有無を述べる文" := caseWord s
 reading_phrase vwCaseView (x : Adapter.Json) : "反例の内容{x}の、実行の種類と、仮定した時刻と関数の値の部分" := caseView x
 reading_phrase vwChangeView (r x : Adapter.Json) : "検証結果{r}の反例の出力{x}の、この実行で変わった行の部分" := changeView r x
 reading_names Flowtract.Viewer.case_said : v => "条件の文", sr => "検証結果", x => "反例のデータ", s => "場合の記録", k => "塊の名前"
@@ -294,7 +294,6 @@ reading_noun vwPremiseRowT : "前提の表の行" := PremiseRow
 reading_phrase vwPremisePlaces (r : PremiseRow) : "{r}の、テーブルとカラム" := r.places
 reading_phrase vwPremiseWhat (r : PremiseRow) : "{r}の、確認すること" := r.what
 reading_phrase vwOriginWord (n : String) : "名前{n}の出どころを示す言葉" := originWord n
-reading_phrase vwAuthored (x : Adapter.Json) : "前提{x}が、作成者の書いたものか、出どころの記録が無いものかの印" := authored x
 reading_phrase vwContractRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}の契約{x}の行" := c.contractRow r x
 reading_phrase vwSchemaRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}のスキーマの宣言{x}の行" := c.schemaRow r x
 reading_phrase vwCapacityRow (r x : Adapter.Json) : "検証結果{r}の、実行環境の容量についての前提{x}の行" := capacityRow r x

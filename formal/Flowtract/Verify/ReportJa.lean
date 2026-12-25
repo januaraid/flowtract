@@ -2,6 +2,7 @@ import Flowtract.Adapter.Json
 import Flowtract.Translate.Render
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Items
+import Flowtract.Verify.ReadingJa
 
 /-!
 # Flowtract.Verify.ReportJa — Japanese for the fixed English texts of a saved report
@@ -558,13 +559,13 @@ def templates : List Template :=
     passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
     filterTemplate, textTemplate, procedureTemplate, effectTemplate ]
 
-/-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, or
-exactly one of `templates` with something in its places.
+/-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed` or of
+`readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.
 
-意味: 定型の英語の文の日本語。`fixed` のどれかと完全に等しい文、または `templates` のどれかに値を入れた文と完全に等しい文だけに
+意味: 定型の英語の文の日本語。`fixed` か `readingTexts` のどれかと完全に等しい文、または `templates` のどれかに値を入れた文と完全に等しい文だけに
 訳がある。 -/
 def ja (s : String) : Option String :=
-  match fixed.find? (·.1 == s) with
+  match (fixed ++ readingTexts).find? (·.1 == s) with
   | some p => some p.2
   | none => (templates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja (holes t.en s)
 
@@ -622,7 +623,7 @@ places**; the Japanese then has the same values.
 * `t` — 名前の入る定型文。例: 入力テーブルのスキーマの前提
 * `vs` — 入る値の並び。例: `raw.orders` -/
 theorem ja_exact (s j : String) (h : ja s = some j) :
-    (s, j) ∈ fixed ∨ ∃ t ∈ templates, ∃ vs, fill t.en vs = s ∧ j = fill t.ja vs := by
+    (s, j) ∈ fixed ++ readingTexts ∨ ∃ t ∈ templates, ∃ vs, fill t.en vs = s ∧ j = fill t.ja vs := by
   unfold ja at h
   split at h
   · rename_i p hp
