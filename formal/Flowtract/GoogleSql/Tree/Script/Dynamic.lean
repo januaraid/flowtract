@@ -216,6 +216,9 @@ theorem fill_nil {s : String} {r : List Char} (h : fill [] .plain 0 (lex s.toLis
 def isOwn (n : String) : Bool :=
   ["flowtract_if_", "flowtract_case_", "flowtract_using_", "flowtract_arg_", "flowtract_into_", "flowtract_saved_"].any fun p => (n.splitOn p).length != 1
 
+/-- 意味: 書かれた部分が、Flowtract が作る名前（`isOwn`）でありうること。逆引用符の名前にエスケープがあれば、何という名前かをここでは決めないので、ありうるとする。 -/
+def maybeOwn (t : Piece) : Bool := (t.kind == .name && t.chars.contains '\\') || (variable? t).any isOwn
+
 /-- 意味: 括弧がすべて閉じていて、閉じ括弧が先に来ないこと。`n` は、開いている括弧の数。 -/
 def balanced : Nat → List Piece → Bool
   | n, [] => n == 0
@@ -263,13 +266,17 @@ def pathAt : List Piece → Option String
     | _ => none
   | [] => none
 
-/-- 意味: 行を変える文が書くテーブルの名前。ほかの文では空。名前を読めなければ「なし」。`ts` は、`solid` を通した部分の並び。 -/
+/-- What is neither known to change rows nor known to change none is not guessed at: a statement can begin with a hint, and a pipe query can end with `|> INSERT INTO`.
+
+意味: 行を変える文が書くテーブルの名前。行を変えないと分かる文（`SELECT`、`WITH`、括弧、`ASSERT` で始まるものと、`INSERT` の語の無い `FROM` で始まるもの）では空。名前を読めないか、
+どちらとも分からなければ「なし」。`ts` は、`solid` を通した部分の並び。 -/
 def writes (ts : List Piece) : Option (List String) :=
   match (ts.take 2).map (·.upper) with
   | ["INSERT", "INTO"] | ["DELETE", "FROM"] | ["MERGE", "INTO"] | ["TRUNCATE", "TABLE"] => (pathAt (ts.drop 2)).map ([·])
   | "INSERT" :: _ | "UPDATE" :: _ | "DELETE" :: _ | "MERGE" :: _ => (pathAt (ts.drop 1)).map ([·])
-  | "TRUNCATE" :: _ => none
-  | _ => some []
+  | "SELECT" :: _ | "WITH" :: _ | "ASSERT" :: _ => some []
+  | "FROM" :: _ => if ts.any (·.upper == "INSERT") then none else some []
+  | _ => if ts.head?.any (·.is '(') then some [] else none
 
 /-- 意味: `SELECT AS STRUCT` か `SELECT AS VALUE` があること。行が、列の並びでなく 1 つの値になる。 -/
 def givesValue : List Piece → Bool
@@ -283,7 +290,7 @@ def problem? (ts : List Piece) : Option String :=
   let ss := solid ts
   if ss.isEmpty then some "an empty text"
   else if Lex.isOpen ts then some "a text with a quotation mark or a comment that is not closed"
-  else if ss.any fun t => (variable? t).any isOwn then some "a name that Flowtract uses itself (flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_, flowtract_saved_)"
+  else if ss.any maybeOwn then some "a name in backquotes with an escape, or a name that Flowtract uses itself (flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_, flowtract_saved_)"
   else if makesRoutine ss then some "a statement that makes a function or a procedure"
   else none
 
@@ -292,6 +299,8 @@ def problem? (ts : List Piece) : Option String :=
 example : writes (solid (lex "MERGE `p.d.t` AS a USING s ON a.k = s.k WHEN MATCHED THEN DELETE".toList)) = some ["p.d.t"] ∧
     writes (solid (lex "delete p.d.`t` WHERE x".toList)) = some ["p.d.t"] ∧ writes (solid (lex "SELECT 1".toList)) = some [] ∧
     writes (solid (lex "INSERT a-b.d.t VALUES (1)".toList)) = none := by decide +kernel
+example : writes (solid (lex "@{h=1} UPDATE t SET a = 1 WHERE TRUE".toList)) = none ∧ writes (solid (lex "FROM t |> INSERT INTO u".toList)) = none ∧
+    writes (solid (lex "FROM t |> WHERE a = 1".toList)) = some [] ∧ writes (solid (lex "/* x */ (SELECT 1)".toList)) = some [] := by decide +kernel
 
 example : guessText [("t", "p.d.orders")] "'SELECT * FROM `' || t || \"` WHERE a = 'x'\"" = some "SELECT * FROM `p.d.orders` WHERE a = 'x'" := by decide +kernel
 example : guessText [("t", "orders")] "FORMAT('DELETE FROM %s WHERE n %% 2 = ?', CONCAT('p.', T))" = some "DELETE FROM p.orders WHERE n % 2 = ?" := by decide +kernel
@@ -303,5 +312,6 @@ example : dropsTemporary (solid (lex "DROP TABLE IF EXISTS tmp".toList)) = true 
 example : (fill [(none, "v1"), (none, "v2")] .plain 0 (lex "SELECT '?', ? -- ?\n, @@x, ?".toList)).map String.ofList =
     some "SELECT '?',  `v1`  -- ?\n, @@x,  `v2` " := by decide +kernel
 example : fill [(none, "v1")] .plain 0 (lex "SELECT 1".toList) = none := by decide +kernel
+#guard (lex "SELECT `flowtract_i\\x66_1`".toList).any maybeOwn && !(lex "SELECT `a b`, '\\n', x".toList).any maybeOwn
 
 end Flowtract.GoogleSql.Tree.Dynamic

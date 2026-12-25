@@ -101,6 +101,8 @@ reading_phrase nwCallDepends (c : Proto.Msg) : "呼び出し{c}の結果が、�
 reading_phrase nwEndsInZone (cs : List Char) : "日付で始まる文字の並び{cs}が、日付の後ろで UTC との差か、タイムゾーンの名前を書いているかどうか" := Tree.endsInZone cs
 reading_phrase nwTextDepends (b : Bool) (t : String) : "{t}と書かれた定数の値が、既定のタイムゾーンによりうるかどうか（TIMESTAMP の定数か：{b}）" := Tree.textDepends b t
 reading_phrase nwLiteralDepends (sql : String) (l : Proto.Msg) : "SQL：{sql}についての解析器の答えの中の定数{l}の値が、既定のタイムゾーンによりうるかどうか" := Tree.literalDepends sql l
+reading_phrase nwStructDepends (sql : String) (m : Proto.Msg) : "SQL：{sql}についての解析器の答え{m}に、STRUCT(…) の中の、既定のタイムゾーンによりうる定数があるかどうか"
+  note "型の書かれた定数が STRUCT(…) の中にあって、SQL に STRUCT の型と TIMESTAMP の語が書かれていれば、よりうるものとする。" := Tree.structDepends sql m
 reading_noun nwZoneNames : "UTC との差の規則は述べないが、タイムゾーンの名前であることは確かなものの一覧" := Core.zoneNames
 reading_phrase nwJoinedQuotes (ts : List Tree.Token) : "字句の並び{ts}の、続けて書かれた文字列を 1 つにつないだもの" := Tree.joinedQuotes ts
 reading_phrase nwTextTokens (s : List Char) : "文字の並び{s}を、続けて書かれた文字列を 1 つとみて、字句に区切ったもの（区切れなければ値なし）" := Tree.textTokens s

@@ -1315,8 +1315,9 @@ def Cut.outsideOnly? (sql : String) (c : Cut) : Option String :=
   | .plain (.statement ddl) =>
     let ts := ((c.span.bind (textAt sql)).map fun t => Lex.solid (Lex.lex t.toList)).getD []
     if ddl then (if Dynamic.makesTemporary ts || Dynamic.dropsTemporary ts then none else some "CREATE, DROP or ALTER of a table that stays")
-    else if ["GRANT", "REVOKE"].contains ((ts.head?.map (·.upper)).getD "") then some "GRANT or REVOKE"
-    else none
+    else match ts.head? with
+      | none => some "a statement whose text cannot be read"
+      | some t => if ["GRANT", "REVOKE"].contains t.upper then some "GRANT or REVOKE" else none
   | .plain (.execute _) => some "EXECUTE IMMEDIATE"
   | .plain (.outside ..) => some "CALL of a procedure that the script does not make"
   | .plain (.defined _) => some "CREATE PROCEDURE"
@@ -1337,11 +1338,11 @@ def transactions (sql : String) : (inside : Bool) → List Cut → V Unit
         refuse (.value "script" "BEGIN TRANSACTION" ((c.outsideOnly? sql).getD "" ++ " between it and COMMIT") "queries, statements that change rows, variables, and CREATE and DROP of temporary tables")
       else transactions sql inside cs
 
-/-- 意味: スクリプトのどこにも、Flowtract が作る名前（`Dynamic.isOwn`）が書かれていないことを確かめる。テーブルの名前では、その名前の一時テーブルと取り違えないためのもの。 -/
+/-- 意味: スクリプトのどこにも、Flowtract が作る名前（`Dynamic.maybeOwn`）が書かれていないことを確かめる。テーブルの名前では、その名前の一時テーブルと取り違えないためのもの。 -/
 def ownNames (sql : String) : V Unit :=
-  if (Lex.lex sql.toList).any fun t => (Dynamic.variable? t).any Dynamic.isOwn then
-    refuse (.value "script" "a name" "a name that contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_ or flowtract_saved_"
-      "another name; Flowtract uses these names for conditions and for values it hands on")
+  if (Lex.lex sql.toList).any Dynamic.maybeOwn then
+    refuse (.value "script" "a name" "a name in backquotes with an escape, or a name that contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_ or flowtract_saved_"
+      "a name without an escape, and another name; Flowtract uses these names for conditions and for values it hands on")
   else .ok ()
 
 /-! ## How many rounds a loop takes
