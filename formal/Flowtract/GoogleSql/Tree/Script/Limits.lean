@@ -257,7 +257,7 @@ def LongIs (M : Meaning) (x : Ctx) (o r : Asn) (e : Expr) (fits : Bool) : Prop :
   (fits = false ∧ (Is M x o r e (some (.bool true)) ∨ ∃ err, ∀ res, Expr.Ev M x o r e res ↔ res = .error err))
 
 theorem long_iff {r : Asn} {c : Col} {v : Value} {n : Nat} (h : r c.id = some v) (hn : (n : Int) ≤ Core.int64Max) :
-    LongIs M x o r (.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n]) ((Limit.mk false (some n)).fits v) := by
+    LongIs M x o r (.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n]) ((Limit.mk false (some n) none).fits v) := by
   generalize he : Expr.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n] = e
   have hl : ∀ res, Expr.Ev M x o r (.call (fn "GoogleSQL:length") intT [at_ c]) res ↔ res = lengthOf v := fun res => by
     rw [call_is (vs := [v]) (by decide) (fun _ _ _ => hP.form _ _ _ _ (by simp)) (by simp [partOf_at]) (each_one (is_at h)), hP.length]
@@ -278,7 +278,7 @@ theorem long_iff {r : Asn} {c : Col} {v : Value} {n : Nat} (h : r c.id = some v)
         · exact absurd ((is_num n _).1 h4) (by simp)
     · rintro rfl
       exact .inr ⟨_, exprs_err.2 ⟨.call (fn "GoogleSQL:length") intT [at_ c], by simp, (hl _).2 hu.symm⟩, rfl⟩
-  have size : ∀ k : Nat, lengthOf v = Core.size? .length k → (Limit.mk false (some n)).fits v = decide (k ≤ n) → LongIs M x o r e ((Limit.mk false (some n)).fits v) := fun k h1 h2 => by
+  have size : ∀ k : Nat, lengthOf v = Core.size? .length k → (Limit.mk false (some n) none).fits v = decide (k ≤ n) → LongIs M x o r e ((Limit.mk false (some n) none).fits v) := fun k h1 h2 => by
     by_cases hk : Core.InInt64 (k : Int)
     · have h3 : lengthOf v = .ok (some (.int k)) := by rw [h1]; simp [Core.size?, hk]
       have h4 : Is M x o r e (some (.bool (decide ((n : Int) < k)))) := fun res => by rw [ok _ h3, hP.greater]
@@ -305,7 +305,7 @@ theorem misfit_tells {r : Asn} : ∀ {vs : List Col} {ls : List Limit} {us : Lis
     cases h
     have ih := misfit_tells (vs := vs) (ls := ls) (us := us') h2 fun l h => hl l (List.mem_cons_of_mem _ h)
     have q := misfit_quiet hP (vs.zip ls)
-    have rest : Told M x o r (tooLong c (misfit (vs.zip ls)) l.length) ((Limit.mk false l.length).fits u && fitsAll ls us') := by
+    have rest : Told M x o r (tooLong c (misfit (vs.zip ls)) l.length) ((Limit.mk false l.length none).fits u && fitsAll ls us') := by
       cases hn : l.length with
       | none => simpa [Limit.fits, tooLong] using ih
       | some n =>
@@ -327,7 +327,7 @@ theorem misfit_tells {r : Asn} : ∀ {vs : List Col} {ls : List Limit} {us : Lis
           · exact .inr ⟨e, h7⟩
           · exact absurd ((h6 _).1 h7) (by simp)
           · exact absurd h7 (quiet_early hql)
-    have hf : fitsAll (l :: ls) (u :: us') = (!(l.required && u.isNone) && ((Limit.mk false l.length).fits u && fitsAll ls us')) := by
+    have hf : fitsAll (l :: ls) (u :: us') = (!(l.required && u.isNone) && ((Limit.mk false l.length none).fits u && fitsAll ls us')) := by
       simp [fitsAll, Limit.fits, Bool.and_assoc]
     simp only [List.zip_cons_cons, misfit]
     rw [hf]

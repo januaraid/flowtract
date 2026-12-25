@@ -371,8 +371,8 @@ def orderExprs (o : Outer) (cur : Slots) (is : List OrderItem) : V (List (Core.E
 
 /-- A constant argument: of LIMIT, or an option of a table function. -/
 def countOf : Expr → V Nat
-  | .lit _ (.int k) _ _ => if 0 ≤ k then .ok k.toNat else refuse (.value "ResolvedLimitOffsetScan" "limit" "a negative number" "a constant")
-  | _ => refuse (.value "ResolvedLimitOffsetScan" "limit" "an expression" "a constant")
+  | .lit _ (.int k) _ _ => if 0 ≤ k then .ok k.toNat else refuse (.value "ResolvedLimitOffsetScan" "limit" "a negative number" "an integer literal; BigQuery itself accepts no other expression than a parameter there")
+  | _ => refuse (.value "ResolvedLimitOffsetScan" "limit" "an expression" "an integer literal; BigQuery itself accepts no other expression than a parameter there")
 
 /-- The rows LIMIT and OFFSET take.
 
@@ -771,7 +771,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
       let cur := (slots q.cols ++ hs.map fun _ => none) ++ [some c, off]
       let p ← Cond.conv D W o cur outer on
       checked D o (← pick cur h.cols (arrayRel e outer (hoist hs q.cols.length q.rel) p))
-    | _, _ => refuse (.value "ResolvedArrayScan" "array_expr_list" "several arrays" "one array")
+    | _, _ => refuse (.value "ResolvedArrayScan" "array_expr_list" "several arrays" "one array; BigQuery itself does not accept several")
   -- written with other scans, where that is possible (`Tree.Plain`)
   | .pivot .. => refuse (.value "ResolvedPivotScan" "pivot_expr_list" "a call or a column of this form" "calls without HAVING, over columns with value semantics")
   | .unpivot .. => refuse (.value "ResolvedUnpivotScan" "unpivot_arg_list" "columns of this form" "columns with value semantics")
@@ -817,7 +817,10 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
       let p ← pick (slots q.cols) h'.cols (.limit os n q.rel)
       checked D o (← pick (slots p.cols) h.cols p.rel)
     | i => do
-      if i.head.ordered then refuse (.value "ResolvedLimitOffsetScan" "input_scan" "an ordered scan" "ORDER BY directly below LIMIT")
+      if i.head.ordered then do
+        let r ← i.sorted D W o
+        checked D o (← pick r.cur h.cols (.limit r.order n r.rel))
+      else
       let q ← i.conv D W o
       checked D o (← pick (slots q.cols) h.cols (.limit [] n q.rel))
 

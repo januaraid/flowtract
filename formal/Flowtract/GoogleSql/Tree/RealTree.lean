@@ -434,8 +434,15 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
-      simp only [bind_ok, refuse_else] at h
-      obtain ⟨n, h3, h0, q, h4, P0, h5, h⟩ := h
+      simp only [bind_ok] at h
+      obtain ⟨n, h3, h⟩ := h
+      split at h
+      · simp only [bind_ok] at h
+        obtain ⟨r, h4, P0, h5, h⟩ := h
+        exact ordered_limit_real (Scan.sorted_real hk hG hx _ h4) h3 h5 h
+      rename_i h0
+      simp only [bind_ok] at h
+      obtain ⟨q, h4, P0, h5, h⟩ := h
       exact limit_real (Scan.real hk hG hx _ h4) h3 (by simpa using h0) h5 h
 
 theorem Scan.sorted_real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :

@@ -146,8 +146,8 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
     split at h
     · simp only [bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
-    · simp only [bind_ok, refuse_else] at h
-      obtain ⟨_, _, _, _, _, h⟩ := h; exact checked_type' h
+    · split at h <;> simp only [bind_ok] at h
+      all_goals obtain ⟨_, _, _, _, h⟩ := h; exact checked_type' h
 
 theorem types_length {os ts : List Core.SqlType} : ∀ {es : List Core.Expr} {us : List Core.SqlType}, Core.Expr.types? os ts es = some us → us.length = es.length
   | [], _, h => by cases h; rfl
@@ -1093,8 +1093,19 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
-      simp only [bind_ok, refuse_else] at h
-      obtain ⟨n, h3, _, q, h4, P0, h5, h⟩ := h
+      simp only [bind_ok] at h
+      obtain ⟨n, h3, h⟩ := h
+      split at h
+      · simp only [bind_ok] at h
+        obtain ⟨r, h4, P0, h5, h⟩ := h
+        obtain ⟨h6, m, h7, -⟩ := limitSpan_run h3
+        obtain ⟨res, h8, h9⟩ := Scan.sorted_run hw hx hO _ h4
+        cases res with
+        | error e => exact .err (.input (.head _) h8)
+        | ok l =>
+          exact .of (fun l' => .limit h8 h6 h7) fun r hr => pick_filled h5 (h9 l rfl r (List.mem_of_mem_drop (List.mem_of_mem_take hr)))
+      simp only [bind_ok] at h
+      obtain ⟨q, h4, P0, h5, h⟩ := h
       rw [conv_cols h4] at h5
       exact rest (Scan.run hw hx hO _ h4) h3 h5
 

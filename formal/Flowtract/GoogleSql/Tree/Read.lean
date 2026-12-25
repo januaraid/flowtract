@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.ArrayOn
 import Flowtract.GoogleSql.Tree.Grouping
 import Flowtract.GoogleSql.Tree.WithExpr
 import Flowtract.GoogleSql.Tree.Constant
@@ -811,12 +812,15 @@ def writtenCall (name : String) (t : Ty) (args : List Expr) (safe : Bool) : Expr
 /-- The numbers written with a type: the length of STRING and BYTES, or the precision and the scale of NUMERIC and BIGNUMERIC. -/
 abbrev TypeNumbers := Option Int × Option (Int × Option Int)
 
+def typeNumbersRule : Rule Msg TypeNumbers :=
+  message "TypeParametersProto"
+    (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")) **
+      fMsg? _ "numeric_type_parameters" (message "NumericTypeParametersProto"
+        (fInt _ "precision" ** (fOpt "NumericTypeParametersProto" "scale").andThen (Rule.opt (vInt "NumericTypeParametersProto" "scale")))))
+
 def modifiersRule : Rule Msg (Option TypeNumbers) :=
   (message "TypeModifiersProto"
-    (fMsg? _ "type_parameters" (message "TypeParametersProto"
-      (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")) **
-        fMsg? _ "numeric_type_parameters" (message "NumericTypeParametersProto"
-          (fInt _ "precision" ** (fOpt "NumericTypeParametersProto" "scale").andThen (Rule.opt (vInt "NumericTypeParametersProto" "scale")))))) **
+    (fMsg? _ "type_parameters" typeNumbersRule **
       fOnly _ "collation" (emptyMsg "CollationProto"))).comp (Rule.iso (·.1) (·, ()) fun _ => rfl)
 
 /-- The parts of a cast. -/
@@ -1127,8 +1131,9 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
           fMsg? _ "array_offset_column"
             (message "ResolvedColumnHolderProto" (fMsg _ "column" colRule)) **
           fMsg? _ "join_expr" e ** fBool _ "is_outer"))
-      (fun (h, i, as, es, o, j, b) => .array h i as es o j b)
-      (fun | .array h i as es o j b => some (h, i, as, es, o, j, b) | _ => none) (fun _ => rfl),
+      (fun (h, i, as, es, o, j, b) => readArray h i as es o j b)
+      (fun | .array h i as es o j b | .keyed _ (.array h i as es o j b) _ => some (h, i, as, es, o, j, b) | _ => none)
+      (fun (h, i, as, es, o, j, b) => by rcases readArray_eq h i as es o j b with e | ⟨_, e⟩ <;> simp only [e]),
     armIf "resolved_with_scan_node"
       (message "ResolvedWithScanProto"
         (fMsg _ "parent" headRule **
