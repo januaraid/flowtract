@@ -897,7 +897,7 @@ def stages (d : Delivered) : Stages := d.nodes.map fun n => (n.name, n.stage)
 def plansOf : Stage → List Rel
   | .result q _ | .view q _ | .cached q _ => [q]
   | .script s _ => s.map (·.2.rel)
-  | .update u => (u.create ++ u.update ++ u.refresh.getD []).map (·.2.rel)
+  | .update u => u.every.map (·.2.rel)
 
 /-- 意味: 計画が参照するテーブルの名前。参照するたびに並ぶ。ビュー `vs` は、それが参照するものに開く。 -/
 def refers (vs : List (String × List String)) (q : Rel) : List String := q.tables.flatMap fun n => (vs.lookup n).getD [n]
@@ -1134,7 +1134,7 @@ def measured : Views → Stages → List (String × List SizeKind)
   | vs, (n, .result q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured vs rest
   | vs, (n, .cached q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured ((n, vs.plan q) :: vs) rest
   | vs, (n, .script s _) :: rest => (n, Stages.segmentSizes vs s) :: measured vs rest
-  | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs (u.create ++ u.update ++ u.refresh.getD [])) :: measured vs rest
+  | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs u.every) :: measured vs rest
 
 /-- 意味: 生成する前提の、大きさの種類。 -/
 def sizes (d : Delivered) : List SizeKind := d.stages.sizes d.target

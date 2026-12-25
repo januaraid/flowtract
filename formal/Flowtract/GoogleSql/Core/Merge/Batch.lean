@@ -134,8 +134,8 @@ theorem Rel.assigned_risks {D : Decls} {sub : Rel} (h : ∀ ch s, sub.Risks D w 
 
 /-- 題名: 副問い合わせの値を変数に入れる文は、1 行を返し、その値は副問い合わせの値である -/
 theorem Rel.assigned_rows {sub : Rel} {o : Row} (h : ((Rel.assigned sub).den w db ch s o.full).errs = []) :
-    ∃ ch' s', (sub.den w db ch' s' []).errs = [] ∧ (sub.den w db ch' s' []).rows.length ≤ 1 ∧
-      ((Rel.assigned sub).den w db ch s o.full).rows = [[((sub.den w db ch' s' []).rows.headD []).headD none]] := by
+    ∃ ch' s', (sub.den w db ch' s' (Row.full [])).errs = [] ∧ (sub.den w db ch' s' (Row.full [])).rows.length ≤ 1 ∧
+      ((Rel.assigned sub).den w db ch s o.full).rows = [[((sub.den w db ch' s' (Row.full [])).rows.headD []).headD none]] := by
   obtain ⟨h1, h2⟩ := Rel.project_rows h
   obtain ⟨ch', s', h3, h4, h5⟩ := Rel.alone_rows h1
   exact ⟨ch', s', h3, h4, by rw [show Rel.assigned sub = .project [.col 0] _ from rfl, h2, h5]; rfl⟩
@@ -330,7 +330,7 @@ theorem start_step {D : Decls} {p : TimePart} (hp : p.truncTotal = true) {H : St
   · obtain ⟨ch', s', h1, -, h2⟩ := Rel.assigned_rows (o := []) h
     obtain ⟨t, ht, e⟩ := rows ch' s' [] h1
     refine ⟨t, ht, ?_⟩
-    rw [show startPlan p H = Rel.assigned _ from rfl, h2, show ([] : Cells) = Row.full [] from rfl, e]; rfl
+    rw [show startPlan p H = Rel.assigned _ from rfl, h2, e]; rfl
 
 /-- 意味: 問い合わせの行に、乱数の列を足した問い合わせ。 -/
 def draw : Rel → Rel := .window [] [] (.pos (.fresh .rand) 0 none []) []
@@ -527,7 +527,7 @@ theorem end_step {D : Decls} {p : TimePart} (hp : p ∈ sizes) {B : String} {t :
   · obtain ⟨ch', s', h1, -, h2⟩ := Rel.assigned_rows (o := []) h
     obtain ⟨e, he, e'⟩ := rows ch' s' h1
     refine ⟨e, he, ?_⟩
-    rw [show endPlan p B = Rel.assigned _ from rfl, h2, show ([] : Cells) = Row.full [] from rfl, e']; rfl
+    rw [show endPlan p B = Rel.assigned _ from rfl, h2, e']; rfl
 
 /-! ## The rows of the batch -/
 

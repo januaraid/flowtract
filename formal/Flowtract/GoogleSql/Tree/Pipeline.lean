@@ -28,6 +28,9 @@ structure Node where
   stmt : Stmt
   gate : Option Core.Gate
 
+/-- 意味: 文の読む名前（`f` による）と、条件のために読むもの。条件が成り立つかどうかによらない。文の読むものの一覧は、どれもここから作る。 -/
+abbrev Node.readsBy (f : Stmt → List String) (x : Node) : List String := f x.stmt ++ x.gate.elim [] (·.reads)
+
 /-- A stored row, read by position. -/
 def store (r : List Value) : Stored := (r[·]?)
 

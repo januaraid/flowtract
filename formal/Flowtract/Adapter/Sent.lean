@@ -134,9 +134,13 @@ def RawNode.snapshotFault? (n : RawNode) (columns : List String) (path : RunPath
   | some (.snapshot u), .incremental => u.fault? columns
   | _, _ => none
 
+/-- 意味: 作者の書いた、ノードの問い合わせと、更新の文に書き込まれる条件や式。前後の処理の SQL は含まない。 -/
+def RawNode.written (n : RawNode) : List String :=
+  n.compiledSql.toList ++ (n.incremental.toList.flatMap fun i => i.query.toList ++ i.refresh.toList) ++ n.conditions
+
 /-- 意味: 作者の書いた SQL の中にある、ツールか Flowtract が文に書き加える名前。あれば、取り違えるので断る。大文字と小文字は区別しない。 -/
 def RawNode.taken? (n : RawNode) : Option String :=
-  let texts := n.compiledSql.toList ++ (n.incremental.map fun i => i.query.toList ++ i.refresh.toList).getD [] ++ n.runs.sqls.map (·.2) ++ n.conditions
+  let texts := n.written ++ n.runs.sqls.map (·.2)
   (["__dbt_tmp", dataformStaging, nullsFlag] ++ dataformDeclared).find? fun t => texts.any fun s => (s.toLower.splitOn t.toLower).length > 1
 
 /-! ## What the texts keep -/

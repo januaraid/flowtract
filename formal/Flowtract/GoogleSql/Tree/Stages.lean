@@ -38,6 +38,9 @@ def Stage.asRead : Stage → Bool
   | .single _ s => s.asRead
   | _ => false
 
+/-- 意味: 作成、更新、全件更新の、どの場合の文も並べたもの。場合によらず文のすべてを数えるものは、どれもここから作る。 -/
+abbrev everyCase (create update : List Node) (refresh : Option (List Node)) : List Node := create ++ update ++ refresh.getD []
+
 /-- 意味: その場合に実行する文の並び。選び方は `Core.Update.segment` と同じ。 -/
 def Stage.nodes (n : String) (b : Branch) : Stage → List Node
   | .single v s => [⟨n, v, s, none⟩]
@@ -55,7 +58,7 @@ def Stage.made (n : String) : Stage → List String
   | .single .. => [n]
   | .cached _ => [refreshOf n, n]
   | .script s _ => (s.map (·.name)).eraseDups
-  | .update c u r => ((c ++ u ++ r.getD []).map (·.name)).eraseDups
+  | .update c u r => ((everyCase c u r).map (·.name)).eraseDups
 
 /-- 意味: ノードが使う名前のすべて。実行の前の状態の名前も含む。 -/
 def Stage.names (n : String) : Stage → List String
