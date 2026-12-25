@@ -8,6 +8,7 @@ import Flowtract.GoogleSql.Tree.Script.Lossy
 import Flowtract.GoogleSql.Tree.Script.Fading
 import Flowtract.GoogleSql.Tree.Script.Runs
 import Flowtract.GoogleSql.Tree.Script.Apart
+import Flowtract.GoogleSql.Tree.Script.GateOpen
 
 /-!
 # Flowtract.GoogleSql.Tree.Script — statements that change tables, and scripts
@@ -22,6 +23,8 @@ import Flowtract.GoogleSql.Tree.Script.Apart
 * `Script.Items` — the statements of a script text, one by one (`Script.items`); CALL, EXECUTE IMMEDIATE and transactions
 * `Script.Inline` — a call of a temporary function is replaced by the function's body
 * `Script.Read` — what the analyzer's answer for one of them says (`Script.Item.read`)
+* `Script.Gate` — the condition of a statement that is run on some paths only (`Dml.under`); where it is not TRUE, the table keeps its rows
+  (`Script.GateRun`, `Dml.under_closed`), and where it is TRUE, what the statement permits stays permitted (`Script.GateOpen`, `Dml.under_open`)
 * `Script.Alter` — default values that a row gets, and what ALTER TABLE does to rows and columns
 * `Script.Fit` — when a script may start as the pipeline starts it
 * `Script.Runs` — a whole pipeline of queries and scripts, and its nodes (`works_nodes`)

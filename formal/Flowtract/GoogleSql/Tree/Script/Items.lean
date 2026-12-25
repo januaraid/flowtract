@@ -25,7 +25,8 @@ written that computes the value.
   (`Control.flat_ok`). A condition is written as `ASSERT (c) IS NOT TRUE` before a branch that ends with RAISE, and otherwise as two variables,
   `flowtract_if_<n>` for THEN and `flowtract_if_<n+1>` for ELSE. Under such a variable g, `SET x = e` becomes `SELECT IF(g, CAST(e AS T), x)`, the
   value of a DECLARE and the `x` of `CASE x` become NULL where g is FALSE (nothing that is run there reads them), and
-  `DELETE … WHERE p` gets `WHERE IF(g, (p), FALSE)`; every other statement is refused there, because errors of a query do not stay away behind an IF inside the SQL. A
+  `DELETE … WHERE p` gets `WHERE IF(g, (p), FALSE)`. INSERT, UPDATE, MERGE and TRUNCATE keep their text; the condition is put into what was read (`Script.Item.gate`,
+  `Dml.under`). Every other statement is refused there, because errors of a query do not stay away behind an IF inside the SQL. A
   column named like such a variable would hide it in a DELETE; `Script.Item.read` refuses that (`hidesFlag`). The message of RAISE is not computed: the script
   fails with it or without it.
 * `CASE x WHEN v THEN …` computes `x` once, into the variable `flowtract_case_<n>`, and then `v`, in the order of the clauses, as long as none was equal.
@@ -129,6 +130,7 @@ structure ProcCall where
 /-- 意味: 文の種類。`declare` の `type` は書かれた型の場所、`value` は DEFAULT の式の場所。`fields` は `SET (a, b) = e`。
 
 * `remove` — WHERE のある DELETE。`condition` は、条件の式の場所
+* `change` — INSERT、UPDATE、MERGE、TRUNCATE
 * `other` — 読まない種類の文。`arm` は、構文木での種類
 * `leave` — 後ろに何も無い RETURN。何もしない
 * `subject` — `CASE x` の `x`。`value` は、式の場所
@@ -145,6 +147,7 @@ structure ProcCall where
 inductive Shape where
   | statement (ddl : Bool)
   | remove (condition : Nat × Nat)
+  | change
   | declare (names : List String) (type value : Option (Nat × Nat))
   | set (name : String) (value : Nat × Nat)
   | fields (names : List String) (value : Nat × Nat)
@@ -191,6 +194,10 @@ def blockEnd (p : Control.Prog Part) : Control.Prog Part := p.append (onePart (.
 def plainStatements : List String :=
   ["ast_query_statement_node", "ast_ddl_statement_node", "ast_assert_statement_node", "ast_delete_statement_node", "ast_insert_statement_node",
     "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node", "ast_grant_statement_node", "ast_revoke_statement_node"]
+
+/-- 意味: `plainStatements` のうち、行だけを変え、条件を後から付けられる文（`Dml.under`）。 -/
+def changingStatements : List String :=
+  ["ast_insert_statement_node", "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node"]
 
 def identifier (m : Msg) : V String :=
   match m.get? "id_string" with
@@ -614,7 +621,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         | none => refuse (.value "script" "CREATE PROCEDURE" "inside a block, a branch or another procedure" "CREATE OR REPLACE PROCEDURE as a statement of the script itself")
       else match a, oneMsg x "where" with
       | "ast_delete_statement_node", some e => .ok (onePart (.remove (← spanIn 8 e)) p w.away)
-      | _, _ => .ok (onePart (if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away)
+      | _, _ => .ok (onePart (if changingStatements.contains a then .change else if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away)
 
 /-- 意味: スクリプトの構文木（`ft_parse_script` の答え）の表すスクリプト。 -/
 def scriptFlow (m : Msg) : V (Control.Prog Part) :=
@@ -670,7 +677,7 @@ def cutsOf : Control.Op Part → V (List Cut)
 /-- 意味: 扱わない種類の文と、条件によって実行されたりされなかったりする所では扱えない文を断る。 -/
 def Cut.allowed (c : Cut) : V Unit :=
   let needsChoice (what : String) : V Unit :=
-    refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") "DECLARE, SET of one variable, DELETE with WHERE, RAISE, IF and CASE; or a branch that ends with RAISE")
+    refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") "DECLARE, SET of one variable, INSERT, UPDATE, MERGE, TRUNCATE, DELETE with WHERE, RAISE, IF and CASE; or a branch that ends with RAISE")
   match c.duty, c.gate with
   | .plain (.other arm), _ => refuse (.node "AnyASTStatementProto" arm)
   | .plain (.statement true), some _ => needsChoice "CREATE, DROP or ALTER"
@@ -738,13 +745,15 @@ inductive ItemKind where
 
 意味: スクリプトの文か条件 1 つ。`whole` は、書かれたままの文。`sql` は、解析器に渡す文字列。DECLARE と SET では、値を計算する SELECT。条件では、
 変数に値を入れる SELECT か、ASSERT。`guarded` は、`sql` の式の一部を、変数の値によって計算したりしなかったりすること。`hides` は、`sql` から見えない変数の名前（小文字）。文字列として
-実行する文からは、スクリプトの変数が見えず、手続きの本体からは、呼び出し側の変数が見えない。 -/
+実行する文からは、スクリプトの変数が見えず、手続きの本体からは、呼び出し側の変数が見えない。`gate` は、`sql` に条件が書かれていない文を実行するかどうかを決める
+変数の名前。 -/
 structure Script.Item where
   kind : ItemKind
   whole : String
   sql : String
   guarded : Bool
   hides : List String
+  gate : Option String := none
   deriving DecidableEq, Repr
 
 /-- 意味: 文の後に、見えるテーブルか変数が変わりうること。変わらない文が続く間は、同じ `Scope` で、まとめて解析を求めてよい。 -/
@@ -802,6 +811,7 @@ def Declared.withOwn (known : Declared) (name : String) (type : Option String) :
 `Cut.allowed` が先に断る。 -/
 def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) (span : Nat × Nat) : Shape → V (ItemKind × String × Declared)
   | .statement ddl => .ok (.statement ddl, whole, known)
+  | .change => .ok (.statement false, whole, known)
   | .remove p =>
     match gate with
     | none => .ok (.statement false, whole, known)
@@ -1246,9 +1256,15 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (span 
       let y ← c.item sql whole st.known span
       .ok (⟨y.1, y.2.1, st.hides⟩, [], { st with known := y.2.2 })
 
+/-- 意味: 書かれたままの文を実行するかどうかを決める変数の名前。文字列に条件を書き入れた文と、いつも実行する文では「なし」。 -/
+def Cut.flag? (c : Cut) : Option String :=
+  match c.duty with
+  | .plain .change => c.gate.map openName
+  | _ => none
+
 /-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。 -/
 def Cut.items (c : Cut) (whole : String) (p : Piece) (ps : List Piece) : List Script.Item :=
-  ⟨p.kind, whole, p.sql, c.gate.isSome, p.hides⟩ :: ps.map fun q => ⟨q.kind, "", q.sql, c.gate.isSome, q.hides⟩
+  ⟨p.kind, whole, p.sql, c.gate.isSome, p.hides, c.flag?⟩ :: ps.map fun q => ⟨q.kind, "", q.sql, c.gate.isSome, q.hides, none⟩
 
 /-- 意味: トランザクションの始まり（真）か終わり（偽）なら、そのどちらか。 -/
 def Cut.begins? (c : Cut) : Option Bool :=
@@ -1453,7 +1469,7 @@ def Cut.written (sql : String) (c : Cut) : V (List String) :=
     | none => refuse (.value "script" "ROLLBACK" "a statement before it whose table cannot be read from the text" "statements that name their table by a path")
   match c.duty with
   | .plain (.statement true) => refuse (.value "script" "ROLLBACK" "a transaction in which a table is made, changed or dropped" "statements that change rows, and queries")
-  | .plain (.statement false) | .plain (.remove _) => named
+  | .plain (.statement false) | .plain (.remove _) | .plain .change => named
   | .plain (.set ..) | .plain (.fields ..) | .plain (.back _) =>
     refuse (.value "script" "ROLLBACK" "a transaction in which a variable gets a value" "a transaction that changes rows only; the documents do not say which value the variable has behind ROLLBACK")
   | _ => .ok []
@@ -1544,7 +1560,7 @@ theorem covers_blank {cs : List Char} {its : List Script.Item} : ∀ {bs : List 
     have := Covers.cons (gap := []) (it := b) (by decide +kernel) (covers_blank (fun x hx => hb x (List.mem_cons_of_mem _ hx)) h)
     simpa only [e, List.nil_append, List.cons_append] using this
 
-theorem blank_items (g : Bool) (ps : List Piece) : ∀ b ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides⟩ : Script.Item)), b.whole = "" := by
+theorem blank_items (g : Bool) (ps : List Piece) : ∀ b ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides, none⟩ : Script.Item)), b.whole = "" := by
   intro b hb
   obtain ⟨q, _, rfl⟩ := List.mem_map.1 hb
   rfl
@@ -1590,7 +1606,7 @@ theorem cutItems_cover {served : List Served} {sql : String} {loops : Bool} : �
                   rw [e1, e2, String.toList_ofList, List.append_assoc, List.append_assoc, closing_append]
                 rw [e]
                 have h4 := covers_blank (blank_items c.gate.isSome y.2.1) (cutItems_cover h3)
-                have h5 := Covers.cons (it := ⟨y.1.kind, String.ofList (whole ++ (closing c.duty cs2).1), y.1.sql, c.gate.isSome, y.1.hides⟩) (gap := gap)
+                have h5 := Covers.cons (it := ⟨y.1.kind, String.ofList (whole ++ (closing c.duty cs2).1), y.1.sql, c.gate.isSome, y.1.hides, c.flag?⟩) (gap := gap)
                   (by simpa using hg) h4
                 exact h5
 

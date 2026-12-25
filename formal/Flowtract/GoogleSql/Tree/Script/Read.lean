@@ -5,6 +5,7 @@ import Flowtract.GoogleSql.Tree.Script.Items
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Script.Nodes
 import Flowtract.GoogleSql.Tree.Script.Passed
+import Flowtract.GoogleSql.Tree.Script.Gate
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -1601,6 +1602,19 @@ def hidesFlag (m : Msg) : Bool :=
     | some [.str n] => Dynamic.isOwn (variableKey n)
     | _ => false) m != 0
 
+/-- **The condition of a statement whose text has none** (`Script.Item.gate`): the statement that changes rows, the last command, gets it by
+`Dml.under`, and what is computed on dropped rows is written anew for the statement with the condition.
+
+意味: 行を変える文 `cs` を、変数 `n` が TRUE のときだけ実行するようにしたもの。 -/
+def Scope.gated (s : Scope) (n : String) (cs : List Command) : V (List Command) :=
+  match s.var? n, cs.getLast? with
+  | some v, some (.dml t d) =>
+    if v.type = Build.boolT then .ok (t.changed (d.under t ⟨v.table, v.col 0⟩)) else refuse (.inconsistent "script" "a condition that is no BOOL")
+  | _, _ => refuse (.inconsistent "script" "a condition of a statement that changes no rows")
+
+/-- 意味: 走査の外に、`isApart` の式があること。走査の中のエラーは、文を実行しない分岐でも、文のエラーとして許される（`Dml.Spared`）。 -/
+def unprotectedOutside (m : Msg) : Bool := tally isScan isApart m != 0
+
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   match it.kind with
@@ -1612,7 +1626,12 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
   | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
-  | .statement _ => do let (r, joined) ← it.raw env s m; r.commands s joined
+  | .statement _ => do
+    let (r, joined) ← it.raw env s m
+    let x ← r.commands s joined
+    match it.gate with
+    | some n => .ok (← s.gated n x.1, x.2)
+    | none => .ok x
   | .declare names true => do s.setOf true names (← (← it.raw env s m).1.asQuery)
   | .set name => do s.setOf false [name] (← (← it.raw env s m).1.asQuery)
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← it.raw env s m).1.asQuery))
@@ -1621,10 +1640,10 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。式の一部を変数の値によって計算したり
-しなかったりする文は、`unprotected` なら断る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
+しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文では、走査の外だけを見る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
 作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
-  withReasons (tableReasons it.sql m) <| if it.guarded && unprotected (inlined s.funs (unplaced m)) then
+  withReasons (tableReasons it.sql m) <| if it.guarded && (if it.gate.isSome then unprotectedOutside else unprotected) (inlined s.funs (unplaced m)) then
     refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
       "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
   else if hidesFlag m then

@@ -1,0 +1,72 @@
+import Flowtract.GoogleSql.Tree.Script.Translate
+
+/-!
+# Flowtract.GoogleSql.Tree.Script.Gate — a statement that is run on some paths only
+
+A script with IF is written as a list of statements, and a statement of a branch is run where a variable, the flag, is TRUE
+(`Control.flat_ok`). `Dml.under` gives a statement that changes rows this condition. The statement itself is given to the analyzer as it is
+written; the condition is put into what was read.
+
+* The source of an INSERT and of a MERGE delivers its rows only where the flag is TRUE. So nothing is added, no row matches, and the values
+  and conditions that are computed on rows of the source are computed on none.
+* A clause `WHEN NOT MATCHED BY SOURCE` and a DELETE get the flag as a condition.
+* An UPDATE becomes a MERGE whose source is one row, or none where the flag is not TRUE. A TRUNCATE becomes a DELETE.
+* The expressions are written behind an IF as well: an engine may compute them on rows that a filter drops.
+
+Where the flag is not TRUE, the table keeps its rows (`Dml.under_closed`, in `Script.GateRun`). **What can still fail there** is what the
+statement reads: its source, a subquery and an external call. The script itself does not run them, so such a failure is one more permitted
+outcome, which a proof of normal execution has to exclude.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Build
+
+/-- 意味: 文を実行するかどうかを決める変数。`table` は、変数のテーブルの名前。`col` は、その列で、識別番号は使わない。 -/
+structure Flag where
+  table : String
+  col : Col
+
+/-- 意味: 変数の列に、識別番号 `b` を付けたもの。 -/
+def Flag.at (f : Flag) (b : ColId) : Col := { f.col with id := b }
+
+/-- 意味: 変数の値を読む式。変数のテーブルの、スカラーのサブクエリ。 -/
+def Flag.read (f : Flag) (b : ColId) : Expr := .subquery boolT "SCALAR" [] none (.table ⟨[f.at b], false, []⟩ f.table "" [0])
+
+/-- 意味: 変数が TRUE のときだけ、走査 `s` の行を渡す走査。行には、変数の値の列 `b` が付く。 -/
+def Scan.under (s : Scan) (b : ColId) (f : Flag) : Scan :=
+  .filter (hd (s.head.all ++ [f.at b])) (s.plus [(f.at b, f.read (b + 1))]) (at_ (f.at b))
+
+/-- 意味: `g` が TRUE のときだけ計算する式。そのほかでは NULL。列と定数は、エラーにならないので、そのまま。 -/
+def Expr.under (g : Expr) (e : Expr) : Expr := match e with
+  | .col .. | .lit .. => e
+  | _ => ifE e.type g e (.lit e.type .null false 0)
+
+/-- 意味: 変数が TRUE のときだけ当てはまる句。`g` は、ソースの行にある変数の列。ソースの行を持たない `NOT MATCHED BY SOURCE` の句では、変数を読む式 `r` を使う。 -/
+def Clause.under (g r : Expr) (c : Clause) : Clause := match c.side with
+  | .target => ⟨.target, ifE boolT r c.cond no, c.act.map (·.map (Expr.under r))⟩
+  | s => ⟨s, Expr.under g c.cond, c.act.map (·.map (Expr.under g))⟩
+
+/-- 意味: 変数 `f` が TRUE のときだけ、テーブルの行を変える MERGE。 -/
+def mergeUnder (t : Target) (f : Flag) (s : Scan) (on : Expr) (cs : List Clause) : Dml :=
+  let b := above ((Dml.merge s on cs).ids t)
+  .merge (s.under b f) (Expr.under (at_ (f.at b)) on) (cs.map (Clause.under (at_ (f.at b)) (f.read (b + 1))))
+
+/-- 意味: 1 行だけのソースとの MERGE として書いた UPDATE の句。 -/
+def updateClause (t : Target) (sets : List (Option Expr)) : Clause := ⟨.both, yes, some ((t.cols.zip sets).map fun p => p.2.getD (at_ p.1))⟩
+
+/-- **A statement that is run only where the flag is TRUE.**
+
+意味: 変数 `f` が TRUE のときだけ、テーブルの行を変える文。
+
+例: `IF 条件 THEN MERGE …; ELSE INSERT …; END IF` の MERGE では、条件の値を持つ変数。 -/
+def Dml.under (t : Target) (f : Flag) (d : Dml) : Dml :=
+  let b := above (d.ids t)
+  match d with
+  | .insert src => .insert (src.map fun s => (s.1.under b f, s.2.map (Expr.under (at_ (f.at b)))))
+  | .update c sets => mergeUnder t f (.singleRow (hd [])) c [updateClause t sets]
+  | .delete c => .delete (ifE boolT (f.read b) c no)
+  | .truncate => .delete (f.read b)
+  | .merge s on cs => mergeUnder t f s on cs
+
+end Flowtract.GoogleSql.Tree
