@@ -222,6 +222,7 @@ import Flowtract.Spec
 import Flowtract.Verify
 import Flowtract.Verify.CaseParts
 import Flowtract.Verify.Branches
+import Flowtract.Verify.Reads
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
