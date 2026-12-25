@@ -198,6 +198,7 @@ import Flowtract.Translate.BatchWindow
 import Flowtract.Translate.Contracts
 import Flowtract.Translate.Declare
 import Flowtract.Translate.Phases
+import Flowtract.Translate.StandIn
 import Flowtract.Translate.Document
 import Flowtract.Translate.Step
 import Flowtract.Translate.Render
@@ -225,6 +226,7 @@ import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Run
+import Flowtract.Verify.Accepted
 import Flowtract.Verify.Origin
 import Flowtract.Verify.Shown
 import Flowtract.Verify.CauseFacts

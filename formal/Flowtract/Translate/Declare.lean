@@ -10,9 +10,10 @@ The analyzer resolves a call of an external function only if the catalog of the 
 it. Every declaration is built here from the data of the contracts (`ContractDecl`); nobody writes
 one by hand, and nothing of it is taken from elsewhere.
 
-* `names` — a contract is about a function of BigQuery that Flowtract gives no meaning to (`SEARCH`, `ML.F`, `AI.F`), or a
-  routine `project.dataset.f` or `dataset.f`. Every one of the ways to write such a call is one **registration**
-  (`Place`): a routine is found as one quoted name and as a path.
+* `names` — a contract is about a function of BigQuery that Flowtract gives no meaning to (`SEARCH`, `ML.F`, `AI.F`), a
+  routine `project.dataset.f` or `dataset.f`, or the program that makes a table of the project (`node:project.dataset.table`,
+  `Flowtract.Translate.StandIn`). Every one of the ways to write such a call is one **registration**
+  (`Place`): a routine is found as one quoted name and as a path, a program as one quoted name only.
 * `isOwn` — a function the analyzer has itself needs no declaration. Its contract is found by the name and the types.
 * `refusals` — what cannot be declared, or not without confusing it with something else. A function that has a meaning
   in Flowtract gets no contract.
@@ -79,15 +80,36 @@ def routine? (s : String) : Option (List String × String) :=
 /-- The two places of a routine, a model: as one quoted name, and as a path. -/
 def routinePlaces (s : String) : Option (List Place) := (routine? s).map fun (path, f) => [⟨[], s⟩, ⟨path, f⟩]
 
+/-- 意味: `project.dataset.table` の形で、どの部分も、引用符の中にそのまま書ける文字だけからなること。 -/
+def properTable (s : String) : Bool := match Analyzer.nameParts? s with
+  | some (p, d, t) => isProject p && isIdent d && isIdent t
+  | none => false
+
+/-- No routine has this form: the name of a project has no colon.
+
+意味: `node:` の後の部分。`node:` で始まらなければ「なし」。例: `node:shop.mart.py_counts` では `shop.mart.py_counts`。 -/
+def nodeTable? (fn : String) : Option String := match fn.toList with
+  | 'n' :: 'o' :: 'd' :: 'e' :: ':' :: s => some (String.ofList s)
+  | _ => none
+
+theorem nodeTable_head {fn s : String} (h : nodeTable? fn = some s) : fn.toList.head? = some 'n' := by
+  unfold nodeTable? at h
+  split at h
+  · rename_i e
+    exact (congrArg List.head? e).trans rfl
+  · cases h
+
 /-- A name of BigQuery, without letter case: written in capital letters. -/
 def isCapital (f : String) : Bool := isIdent f && f.toUpper = f && ':' ∉ f.toList && '.' ∉ f.toList
 
-/-- 意味: 関数の登録の場所。`SEARCH` はカタログの一番上の 1 つ、`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`p.d.f` と `d.f` は 2 つ。どの形でもなければ「なし」。 -/
+/-- 意味: 関数の登録の場所。`SEARCH` はカタログの一番上の 1 つ、`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`p.d.f` と `d.f` は 2 つ、テーブルを作るプログラム `node:p.d.t` は 1 つ。どの形でもなければ「なし」。 -/
 def names (fn : String) : Option (List Place) :=
   match fn.splitOn "." with
   | [f] => if isCapital f then some [⟨[], f⟩] else none
   | [ns, f] => if ns ∈ namespaces ∧ isCapital f then some [⟨[ns], f⟩] else routinePlaces fn
-  | _ => routinePlaces fn
+  | _ => match nodeTable? fn with
+    | some s => if properTable s = true then some [⟨[], fn⟩] else none
+    | none => routinePlaces fn
 
 /-- 意味: 1 つの関数の別の名前。解析器の答えには、いつも後ろの名前で現れる。 -/
 def aliases : List (String × String) :=
@@ -164,7 +186,7 @@ def DeclareRefusal.beyond : DeclareRefusal → Bool
   | _ => false
 
 def DeclareRefusal.describe : DeclareRefusal → String
-  | .name f => "the contract of " ++ f ++ ": the name is neither that of a function of BigQuery in capital letters (SEARCH, ML.NAME, AI.NAME) nor project.dataset.name nor dataset.name"
+  | .name f => "the contract of " ++ f ++ ": the name is neither that of a function of BigQuery in capital letters (SEARCH, ML.NAME, AI.NAME) nor project.dataset.name nor dataset.name, nor node:project.dataset.table for the program that makes a table"
   | .builtin f => "the contract of " ++ f ++ ": Flowtract gives this function of GoogleSQL a meaning itself, and a contract cannot replace it; a call the conversion refuses uses it with arguments or options outside the supported range"
   | .syntax f => "the contract of " ++ f ++ ": this is a part of the syntax of GoogleSQL, or it changes more than the value of its result, so that a contract cannot describe it"
   | .model f m => "the contract of " ++ f ++ ": the name of the model, " ++ m ++ ", is not of the form project.dataset.name or dataset.name"
@@ -423,8 +445,8 @@ theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (
     rw [show ownAnswered d.callee.fn = n from h1, hn] at h5
     cases h5
 
-theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' ∉ p.name.toList := by
-  have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList := fun h => by
+theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' := by
+  have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' := fun h => .inl <| by
     unfold routinePlaces routine? at h
     split at h
     · cases h
@@ -448,12 +470,17 @@ theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' 
   unfold names at h
   split at h
   · split at h
-    · rename_i h1; obtain rfl := List.mem_singleton.1 h; exact hc h1
+    · rename_i h1; obtain rfl := List.mem_singleton.1 h; exact .inl (hc h1)
     · cases h
   · split at h
-    · rename_i h1; obtain rfl := List.mem_singleton.1 h; exact hc h1.2
+    · rename_i h1; obtain rfl := List.mem_singleton.1 h; exact .inl (hc h1.2)
     · exact hr h
-  · exact hr h
+  · split at h
+    · rename_i s hs
+      split at h
+      · obtain rfl := List.mem_singleton.1 h; exact .inr (nodeTable_head hs)
+      · cases h
+    · exact hr h
 
 theorem group_not_builtin (p : Place) (s : String) {q : String} (hq : q ∈ ["GoogleSQL:", "Flowtract:"]) (t : String) : groupOf p ++ ":" ++ s ≠ q ++ t := by
   intro h
@@ -495,10 +522,10 @@ theorem answered_not_builtin {cs : List ContractDecl} {r : Registration} (hr : r
   intro hs
   unfold Registration.answered at hs
   split at hs
-  · refine absurd ?_ (place_of (registered hr).1)
-    rw [hs, String.toList_append]
+  · have h1 := place_of (registered hr).1
+    rw [hs, String.toList_append] at h1
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
-    rcases hq with rfl | rfl <;> simp
+    rcases hq with rfl | rfl <;> simp at h1
   · exact absurd hs (group_not_builtin _ _ hq _)
 
 /-- **A contract with the name of a function of GoogleSQL is about one whose name counts nowhere as one with a meaning**: the names of the functions

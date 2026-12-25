@@ -16,24 +16,27 @@ every case.
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (SqlType Rel Views Closure Branch Segment Update after)
+open Core (SqlType Rel Views Closure Branch Segment Update after refreshOf)
 
 /-- 意味: パイプラインのノード 1 つの処理。
 * `single` — 1 つの問い合わせで作り直すテーブルか、論理ビュー。
 * `script` — 複数の文。`outs` は、文が作るテーブルのうち、後のノードが読めるもので、プロジェクトの中での名前と、最後の内容の文の並びの中での
   名前の組。1 つのテーブルを作り直すノードでは、ノードの名前のテーブルだけ。空なら、文が成功することだけに意味がある。
 * `update` — 実行の前の状態に応じて変わる処理。順に、テーブルが無いとき、あるとき、全件更新のとき（許されていなければ「なし」）。最後の文が、
-  名前 `after n` のテーブルを作る。 -/
+  名前 `after n` のテーブルを作る。
+* `cached` — マテリアライズドビュー。同じ問い合わせを 2 度置く。名前 `refreshOf n` のテーブル（作成と更新の計算。誰も読まない）と、読む文から見える論理ビュー `n`。 -/
 inductive Stage where
   | single (isView : Bool) (s : Stmt)
   | script (s : List Node) (outs : List (String × String))
   | update (create update : List Node) (refresh : Option (List Node))
+  | cached (s : Stmt)
 
 abbrev Stages := List (String × Stage)
 
 /-- 意味: その場合に実行する文の並び。選び方は `Core.Update.segment` と同じ。 -/
 def Stage.nodes (n : String) (b : Branch) : Stage → List Node
   | .single v s => [⟨n, v, s⟩]
+  | .cached s => [⟨refreshOf n, false, s⟩, ⟨n, true, s⟩]
   | .script s _ => s
   | .update c u r =>
     let usual := if b.present then u else c
@@ -45,6 +48,7 @@ def Stages.nodes (es : Stages) (p : String → Branch) : List Node := es.flatMap
 /-- 意味: ノードの処理が作る名前のすべて。 -/
 def Stage.made (n : String) : Stage → List String
   | .single .. => [n]
+  | .cached _ => [refreshOf n, n]
   | .script s _ => (s.map (·.name)).eraseDups
   | .update c u r => ((c ++ u ++ r.getD []).map (·.name)).eraseDups
 
@@ -56,6 +60,7 @@ def Stage.names (n : String) : Stage → List String
 /-- 意味: ノードの名前のテーブルかビューが、文の並びの中で持つ名前。スクリプトが自分の名前のテーブルを作らなければ「なし」。 -/
 def Stage.own? (n : String) : Stage → Option String
   | .single .. => some n
+  | .cached _ => some n
   | .script _ outs => outs.lookup n
   | .update .. => some (after n)
 
@@ -66,6 +71,17 @@ def Stages.names (es : Stages) : List String := es.flatMap fun x => x.2.names x.
 /-- 意味: 論理ビューのノードか。 -/
 def Stage.isView : Stage → Bool
   | .single v _ => v
+  | _ => false
+
+/-- 意味: マテリアライズドビューのノードか。 -/
+def Stage.isCached : Stage → Bool
+  | .cached _ => true
+  | _ => false
+
+/-- 意味: 読む文に、問い合わせの結果そのものとして見えるノードか。論理ビューとマテリアライズドビュー。 -/
+def Stage.isRead : Stage → Bool
+  | .single v _ => v
+  | .cached _ => true
   | _ => false
 
 /-- 意味: 実行の前の状態に応じて処理が変わるノードか。 -/
@@ -159,6 +175,14 @@ def stagesConv (D : Decls) (C : Core.Decls) (vs : Views) : Stages → V (List Co
       if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ s.output.map (·.1) then bad "pipeline" s!"the columns of {n}"
       .ok (⟨n, cols, [(n, cols)], .table r ts⟩ :: (← stagesConv (D.addCols n cols) (addTable C n ts) vs rest))
     | _ => bad "pipeline" n
+  | (n, .cached s) :: rest => do
+    let cl ← nodesConv D C vs [⟨n, true, s⟩]
+    match cl with
+    | [(_, .view r ts)] =>
+      let cols := (s.output.map (·.1)).zip ts
+      if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ s.output.map (·.1) then bad "pipeline" s!"the columns of {n}"
+      .ok (⟨n, cols, [(n, cols)], .cached r ts⟩ :: (← stagesConv (D.addCols n cols) C ((n, vs.plan r) :: vs) rest))
+    | _ => bad "pipeline" n
   | (n, .script s outs) :: rest => do
     let (seg, made) ← scriptConv D C vs n s outs
     .ok (⟨n, (made.lookup n).elim [] (·.2), made.map (·.2), .script seg (made.map fun o => ⟨o.1, o.2.1, o.2.2.map (·.2)⟩)⟩ ::
@@ -171,8 +195,10 @@ def stagesConv (D : Decls) (C : Core.Decls) (vs : Views) : Stages → V (List Co
     let refresh ← refreshConv D C vs n cols r
     .ok (⟨n, cols, [(after n, cols)], .update ⟨ts, create, update, refresh⟩⟩ :: (← stagesConv (D.addCols (after n) cols) (addTable C (after n) ts) vs rest))
 
-/-- 意味: パイプラインの形についての確認。対象は、自分の名前のテーブルかビューを作るノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。名前は
-互いに異なり、入力テーブルの名前とも異なること。 -/
+/-- A target that is a materialized view is read once and is a table here (`Translate.settled`); another one is a mistake of the caller.
+
+意味: パイプラインの形についての確認。対象は、自分の名前のテーブルかビューを作るノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。
+マテリアライズドビューは、読んだ時点のテーブルに直してから対象にする。名前は互いに異なり、入力テーブルの名前とも異なること。 -/
 def Stages.fits (D : Decls) (es : Stages) (target : String) : V Unit := do
   if !decide es.names.Nodup then bad "pipeline" "two tables have the same name"
   if es.names.any fun n => (D.tables n).isSome then bad "pipeline" "a node has the name of an input table"
@@ -180,6 +206,7 @@ def Stages.fits (D : Decls) (es : Stages) (target : String) : V Unit := do
   | none => bad "pipeline" s!"no node is {target}"
   | some x => do
     if x.2.own? target ≠ some (if x.2.isUpdate then after target else target) then bad "pipeline" s!"no statement makes {target}"
+    if x.2.isCached then bad "pipeline" s!"the target {target} is a materialized view that was not read"
     if x.2.isView ∧ es.any (!·.2.isView) then refuse (.value "view" target "over a table" "over views")
 
 /-- 意味: パイプラインの変換。形を確かめて（`Stages.fits`）、ノードを順に変換する。 -/
@@ -255,6 +282,24 @@ theorem Decls.Within.add {D D' : Decls} (h : D.Within D') (n : String) (ns : Lis
 
 theorem addTable_within {C C' : Core.Decls} (h : C.Within C') (n : String) (ts : List SqlType) : (addTable C n ts).Within (addTable C' n ts) :=
   h.set n ts
+
+/-- One more table changes nothing for what was declared without it. -/
+theorem Decls.Within.added {D D' : Decls} (h : D.Within D') {n : String} (hf : D'.tables n = none) (ns : List String) (ts : List SqlType) :
+    D.Within (D'.add n ns ts) where
+  tables m l hm := by
+    have hm := h.tables m l hm
+    have e : m ≠ n := fun e => by rw [e, hf] at hm; cases hm
+    simp only [Decls.add, e, ↓reduceIte]; exact hm
+  contracts := h.contracts
+  externs := h.externs
+  models := h.models
+  inner := h.inner
+
+theorem addTable_added {C C' : Core.Decls} (h : C.Within C') {n : String} (hf : C.tables n = none) (ts : List SqlType) :
+    C.Within (addTable C' n ts) :=
+  ⟨fun m l hm => by
+    have e : m ≠ n := fun e => by rw [e, hf] at hm; cases hm
+    simp only [addTable, e, ↓reduceIte]; exact h.tables m l hm, h.contracts⟩
 
 /-- What is declared after some statements: other names mean what they meant. -/
 structure Follows (D : Decls) (C : Core.Decls) (made : List String) (D' : Decls) (C' : Core.Decls) : Prop where
@@ -479,6 +524,7 @@ theorem Stages.made_names (es : Stages) : ∀ m ∈ es.made, m ∈ es.names := b
 theorem Stage.nodes_made (n : String) (b : Branch) (x : Stage) : ∀ m ∈ (x.nodes n b).map (·.name), m ∈ x.made n := by
   cases x with
   | single v s => simp [Stage.nodes, Stage.made]
+  | cached s => simp [Stage.nodes, Stage.made]
   | script s outs => exact fun m hm => List.mem_eraseDups.2 hm
   | update c u r =>
     intro m hm
@@ -521,6 +567,17 @@ theorem stagesConv_state : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : 
          · cases hs
          · exact List.mem_append_right _ (stagesConv_state h' x hx hs))
       | (simp at h)
+  | (n, .cached s) :: rest, D, C, vs, cs, h => by
+    simp only [stagesConv, bind_ok] at h
+    obtain ⟨cl, -, h⟩ := h
+    split at h
+    · simp only [bad_else, bind_ok, Except.ok.injEq] at h
+      obtain ⟨-, cs', h', rfl⟩ := h
+      intro x hx hs
+      rcases List.mem_cons.1 hx with rfl | hx
+      · cases hs
+      · exact List.mem_append_right _ (stagesConv_state h' x hx hs)
+    · simp at h
   | (n, .script s outs) :: rest, D, C, vs, cs, h => by
     simp only [stagesConv, bind_ok, Except.ok.injEq] at h
     obtain ⟨⟨seg, made⟩, -, cs', h', rfl⟩ := h
@@ -576,6 +633,41 @@ theorem stagesConv_case (p : String → Branch) : ∀ (es : Stages) {D D' : Decl
       refine stagesConv_case p rest h' (hD.add n _ _) (addTable_within hC n _) (addTable_core hDC n cols) (List.nodup_append.1 hn).2.1 ?_
       exact hr.next hn (stagesConv_state h') (ms := [n]) (by simp [Stage.made])
         ⟨fun m hm => by simp only [List.mem_singleton] at hm; simp [Decls.add, addTable, hm], ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+  | (n, .cached s) :: rest, D, D', C, C', vs, cs, h, hD, hC, hDC, hn, hr => by
+    simp only [stagesConv, bind_ok] at h
+    obtain ⟨cl, h1, h⟩ := h
+    obtain ⟨-, cols, r, cl', g1, g2, g3, g4⟩ := nodesConv_cons h1
+    have hk : D'.tables (refreshOf n) = none := hr.free (refreshOf n) (by simp [Stages.made, Stage.made])
+    have hfree : D'.tables n = none := hr.free n (by simp [Stages.made, Stage.made])
+    have hkn : n ≠ refreshOf n := fun e => by
+      have h1 : [refreshOf n, n].Nodup := (List.nodup_append.1 (show ([refreshOf n, n] ++ Stages.names rest).Nodup from hn)).1
+      exact (List.nodup_cons.1 h1).1 (List.mem_singleton.2 e.symm)
+    have hz : (s.output.map (·.1)).zip (cols.map (·.2)) = cols := by
+      rw [← (Stmt.conv_columns g1).1]; exact (List.zip_of_prod rfl rfl).symm
+    rcases g4 with ⟨-, g4, rfl⟩ | ⟨e, -⟩
+    · cases g4
+      dsimp only at h
+      simp only [hz, bad_else, bind_ok, Except.ok.injEq] at h
+      obtain ⟨-, cs', h', rfl⟩ := h
+      have hDk : D.tables (refreshOf n) = none := by
+        cases e : D.tables (refreshOf n) with
+        | none => rfl
+        | some l => have := hD.tables _ l e; rw [hk] at this; cases this
+      have wD : D.Within (D'.add (refreshOf n) (cols.map (·.1)) (cols.map (·.2))) := hD.added hk _ _
+      have wC : C.Within (addTable C' (refreshOf n) (cols.map (·.2))) := addTable_added hC (hDC _ hDk) _
+      have g3' : ∀ m ∈ (vs.plan r).tables, m ≠ Core.workName ∧ (C'.tables m).isSome := fun m hm => by
+        refine ⟨(g3 m hm).1, ?_⟩
+        obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.1 (g3 m hm).2; rw [hC.tables m ts ht]; rfl
+      have g3'' : ∀ m ∈ (vs.plan r).tables, m ≠ Core.workName ∧ ((addTable C' (refreshOf n) (cols.map (·.2))).tables m).isSome := fun m hm => by
+        refine ⟨(g3 m hm).1, ?_⟩
+        obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.1 (g3 m hm).2; rw [wC.tables m ts ht]; rfl
+      refine nodesConv_next (x := ⟨refreshOf n, false, s⟩) rfl hk (Stmt.conv_within hD _ _ g1) (Core.Rel.type_within hC g2) g3' ?_
+      refine nodesConv_next_view (x := ⟨n, true, s⟩) rfl (by simp [Decls.add, hkn, hfree]) (Stmt.conv_within wD _ _ g1) (Core.Rel.type_within wC g2) g3'' ?_
+      refine stagesConv_case p rest h' (wD.add n _ _) wC (fun m hm => hDC m (add_none hm).2) (List.nodup_append.1 hn).2.1 ?_
+      exact hr.next hn (stagesConv_state h') (ms := [refreshOf n, n]) (by simp [Stage.made])
+        ⟨fun m hm => by simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hm; simp [Decls.add, addTable, hm.1, hm.2],
+          ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+    · cases e
   | (n, .script s outs) :: rest, D, D', C, C', vs, cs, h, hD, hC, hDC, hn, hr => by
     simp only [stagesConv, bind_ok, Except.ok.injEq] at h
     obtain ⟨⟨seg, made⟩, h1, cs', h', rfl⟩ := h
@@ -651,6 +743,14 @@ theorem stagesConv_shape : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : 
          simp only [List.map_cons, List.map_nil, Core.Node.isView, List.cons.injEq, Prod.mk.injEq, and_true] at hv
          rw [List.map_cons, List.map_cons, stagesConv_shape h', ← hv.2]; rfl)
       | (simp at h)
+  | (n, .cached s) :: rest, D, C, vs, cs, h => by
+    simp only [stagesConv, bind_ok] at h
+    obtain ⟨cl, -, h⟩ := h
+    split at h
+    · simp only [bad_else, bind_ok, Except.ok.injEq] at h
+      obtain ⟨-, cs', h', rfl⟩ := h
+      rw [List.map_cons, List.map_cons, stagesConv_shape h']; rfl
+    · simp at h
   | (n, .script s outs) :: rest, D, C, vs, cs, h => by
     simp only [stagesConv, bind_ok, Except.ok.injEq] at h
     obtain ⟨⟨seg, made⟩, -, cs', h', rfl⟩ := h
@@ -670,7 +770,7 @@ theorem Stages.stateNames_sublist : ∀ es : Stages, es.stateNames.Sublist es.na
   | (n, x) :: rest => by
     have ih := Stages.stateNames_sublist rest
     cases x with
-    | single v s | script s => exact ih.trans (List.sublist_append_right ..)
+    | single v s | script s | cached s => exact ih.trans (List.sublist_append_right ..)
     | update c u r => exact (ih.trans (List.sublist_append_right ..)).cons_cons n
 
 /-- What the pipeline makes has another name than the states. -/
@@ -682,11 +782,11 @@ theorem Stages.made_state : ∀ {es : Stages}, es.names.Nodup → ∀ m ∈ es.m
       cases x <;> simpa [Stages.stateNames, Stage.isUpdate] using hs
     rcases List.mem_append.1 (show m ∈ x.made n ++ Stages.made rest from hm) with hm' | hm' <;> rcases hs with ⟨hu, rfl⟩ | hs
     · cases x with
-      | single | script => cases hu
+      | single | script | cached => cases hu
       | update c u r => exact (List.nodup_cons.1 h1).1 hm'
     · exact h3 m (Stage.made_names _ _ m hm') m ((Stages.stateNames_sublist rest).subset hs) rfl
     · cases x with
-      | single | script => cases hu
+      | single | script | cached => cases hu
       | update c u r => exact h3 m List.mem_cons_self m (Stages.made_names _ m hm') rfl
     · exact Stages.made_state h2 m hm' hs
 
@@ -713,6 +813,16 @@ theorem stagesConv_single : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs :
            rw [Converted.types, hc.1, c2]
            rcases h3 with ⟨-, h3, e⟩ | ⟨-, h3, e⟩ <;> cases h3 <;> cases e <;> rfl)
       | (simp at h)
+  | (n, .cached s) :: rest, D, C, vs, cs, h, k, m, v', s', hk => by
+    simp only [stagesConv, bind_ok] at h
+    obtain ⟨cl, -, h⟩ := h
+    split at h
+    · simp only [bad_else, bind_ok, Except.ok.injEq] at h
+      obtain ⟨-, cs', h', rfl⟩ := h
+      cases k with
+      | zero => cases hk
+      | succ k => exact stagesConv_single h' k m v' s' hk
+    · simp at h
   | (n, .script s outs) :: rest, D, C, vs, cs, h, k, m, v', s', hk => by
     simp only [stagesConv, bind_ok, Except.ok.injEq] at h
     obtain ⟨⟨seg, made⟩, -, cs', h', rfl⟩ := h
@@ -771,6 +881,23 @@ theorem stagesConv_output (p : String → Branch) : ∀ {es : Stages} {D : Decls
            obtain ⟨-, cs', h', rfl⟩ := h
            exact stagesConv_output p h' k x c hk hc w hw)
         | (simp at h)
+  | (n, .cached s) :: rest, D, C, vs, cs, h, k, x, c, hk, hc, w, hw => by
+    simp only [stagesConv, bind_ok] at h
+    obtain ⟨cl, h1, h⟩ := h
+    obtain ⟨-, cols, r, cl', h2, -, -, h3⟩ := nodesConv_cons h1
+    obtain ⟨c1, c2⟩ := Stmt.conv_columns h2
+    split at h
+    · simp only [bad_else, bind_ok, Except.ok.injEq] at h
+      obtain ⟨ho, cs', h', rfl⟩ := h
+      cases k with
+      | succ k => exact stagesConv_output p h' k x c hk hc w hw
+      | zero =>
+        cases hk; cases hc
+        simp only [not_or, Decidable.not_not] at ho
+        refine ⟨⟨n, true, s⟩, List.mem_cons_of_mem _ (List.mem_singleton_self _), Option.some.inj hw, ho.2.symm, ?_⟩
+        rw [Converted.types, ho.1, c2]
+        rcases h3 with ⟨-, h3, e⟩ | ⟨-, h3, e⟩ <;> cases h3 <;> cases e <;> rfl
+    · simp at h
   | (n, .script s outs) :: rest, D, C, vs, cs, h, k, x, c, hk, hc, w, hw => by
     simp only [stagesConv, bind_ok, Except.ok.injEq] at h
     obtain ⟨⟨seg, made⟩, h1, cs', h', rfl⟩ := h
@@ -828,6 +955,16 @@ theorem stagesConv_types : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : 
          · cases hu
          · exact stagesConv_types h' x hx u hu)
       | (simp at h)
+  | (n, .cached s) :: rest, D, C, vs, cs, h, x, hx, u, hu => by
+    simp only [stagesConv, bind_ok] at h
+    obtain ⟨cl, -, h⟩ := h
+    split at h
+    · simp only [bad_else, bind_ok, Except.ok.injEq] at h
+      obtain ⟨-, cs', h', rfl⟩ := h
+      rcases List.mem_cons.1 hx with rfl | hx
+      · cases hu
+      · exact stagesConv_types h' x hx u hu
+    · simp at h
   | (n, .script s outs) :: rest, D, C, vs, cs, h, x, hx, u, hu => by
     simp only [stagesConv, bind_ok, Except.ok.injEq] at h
     obtain ⟨⟨seg, made⟩, -, cs', h', rfl⟩ := h
@@ -841,11 +978,22 @@ theorem stagesConv_types : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : 
     · cases hu; rfl
     · exact stagesConv_types h' x hx u' hu
 
-/-- Every node that is no view makes its table, under the name `v`, in every case. -/
+/-- Every node that is no view, logical or materialized, makes its table, under the name `v`, in every case. -/
 theorem stagesConv_last (p : String → Branch) : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs : List Converted}, stagesConv D C vs es = .ok cs →
-    ∀ x ∈ es, x.2.isView = false → ∀ v, x.2.own? x.1 = some v → ∃ y ∈ x.2.nodes x.1 (p x.1), y.isView = false ∧ y.name = v
-  | [], _, _, _, _, _, _, hx, _, _, _ => nomatch hx
-  | (n, .single v s) :: rest, D, C, vs, cs, h, x, hx, hv, w, hw => by
+    ∀ x ∈ es, x.2.isView = false → x.2.isCached = false →
+      ∀ v, x.2.own? x.1 = some v → ∃ y ∈ x.2.nodes x.1 (p x.1), y.isView = false ∧ y.name = v
+  | [], _, _, _, _, _, _, hx, _, _, _, _ => nomatch hx
+  | (n, .cached s) :: rest, D, C, vs, cs, h, x, hx, hv, hc, w, hw => by
+    simp only [stagesConv, bind_ok] at h
+    obtain ⟨cl, -, h⟩ := h
+    rcases List.mem_cons.1 hx with rfl | hx
+    · cases hc
+    split at h
+    · simp only [bad_else, bind_ok, Except.ok.injEq] at h
+      obtain ⟨-, cs', h', rfl⟩ := h
+      exact stagesConv_last p h' x hx hv hc w hw
+    · simp at h
+  | (n, .single v s) :: rest, D, C, vs, cs, h, x, hx, hv, hc, w, hw => by
     simp only [stagesConv, bind_ok] at h
     obtain ⟨cl, h1, h⟩ := h
     rcases List.mem_cons.1 hx with rfl | hx
@@ -854,9 +1002,9 @@ theorem stagesConv_last (p : String → Branch) : ∀ {es : Stages} {D : Decls} 
     all_goals first
       | (simp only [bad_else, bind_ok, Except.ok.injEq] at h
          obtain ⟨-, cs', h', rfl⟩ := h
-         exact stagesConv_last p h' x hx hv w hw)
+         exact stagesConv_last p h' x hx hv hc w hw)
       | (simp at h)
-  | (n, .script s outs) :: rest, D, C, vs, cs, h, x, hx, hv, w, hw => by
+  | (n, .script s outs) :: rest, D, C, vs, cs, h, x, hx, hv, hc, w, hw => by
     simp only [stagesConv, bind_ok, Except.ok.injEq] at h
     obtain ⟨⟨seg, made⟩, h1, cs', h', rfl⟩ := h
     rcases List.mem_cons.1 hx with rfl | hx
@@ -865,8 +1013,8 @@ theorem stagesConv_last (p : String → Branch) : ∀ {es : Stages} {D : Decls} 
       obtain ⟨cols, hm, -⟩ := lookup_made hw
       obtain ⟨_, y, -, e1, -, e2, -⟩ := g3 _ hm
       exact ⟨y, List.mem_of_getElem? e1, g1 y (List.mem_of_getElem? e1), e2⟩
-    · exact stagesConv_last p h' x hx hv w hw
-  | (n, .update c u r) :: rest, D, C, vs, cs, h, x, hx, hv, w, hw => by
+    · exact stagesConv_last p h' x hx hv hc w hw
+  | (n, .update c u r) :: rest, D, C, vs, cs, h, x, hx, hv, hc, w, hw => by
     simp only [stagesConv, bind_ok, refuse_else, Except.ok.injEq] at h
     obtain ⟨⟨seg, cols⟩, h1, ⟨seg', cols'⟩, h2, -, rf, h3, cs', h', rfl⟩ := h
     rcases List.mem_cons.1 hx with rfl | hx
@@ -889,7 +1037,7 @@ theorem stagesConv_last (p : String → Branch) : ∀ {es : Stages} {D : Decls} 
           simp only [refreshConv, bind_ok] at h3
           obtain ⟨sc, h3, -⟩ := h3
           exact last h3
-    · exact stagesConv_last p h' x hx hv w hw
+    · exact stagesConv_last p h' x hx hv hc w hw
 
 /-- The name of the result of a node that makes the table `v` of its own name. A node without a state gives it no other name. -/
 theorem final_of_mem {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs : List Converted} (hn : es.names.Nodup) (h : stagesConv D C vs es = .ok cs)
@@ -910,7 +1058,7 @@ theorem final_of_mem {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs
 theorem Stages.conv_ok {D : Decls} {es : Stages} {target : String} {cs : List Converted} (h : es.conv D target = .ok cs) :
     es.names.Nodup ∧ (∀ n ∈ es.names, D.tables n = none) ∧
       (∃ x ∈ es, x.1 = target ∧ x.2.own? target = some (if x.2.isUpdate then after target else target) ∧
-        (x.2.isView = true → ∀ y ∈ es, y.2.isView = true)) ∧ stagesConv D D.core [] es = .ok cs := by
+        x.2.isCached = false ∧ (x.2.isView = true → ∀ y ∈ es, y.2.isView = true)) ∧ stagesConv D D.core [] es = .ok cs := by
   simp only [Stages.conv, bind_ok] at h
   obtain ⟨_, h, h3⟩ := h
   simp only [Stages.fits, bad_else] at h
@@ -920,8 +1068,8 @@ theorem Stages.conv_ok {D : Decls} {es : Stages} {target : String} {cs : List Co
   · simp at h
   · rename_i x hx
     simp only [bad_else] at h
-    obtain ⟨ho, h⟩ := h
-    refine ⟨x, List.mem_of_find?_eq_some hx, by simpa using List.find?_some hx, Decidable.not_not.1 ho, fun hv y hy => ?_⟩
+    obtain ⟨ho, hnc, h⟩ := h
+    refine ⟨x, List.mem_of_find?_eq_some hx, by simpa using List.find?_some hx, Decidable.not_not.1 ho, by simpa using hnc, fun hv y hy => ?_⟩
     by_cases hc : x.2.isView = true ∧ es.any (!·.2.isView) = true
     · rw [ite_eq_left hc] at h; cases h
     · cases hy' : y.2.isView with
@@ -941,7 +1089,7 @@ of `Pipeline.conv` holds of every case.
 * `p` — ノードごとの場合。例: どのテーブルも既にあり、全件更新は求められていない -/
 theorem Stages.conv_case {D : Decls} {es : Stages} {target : String} {cs : List Converted} (h : es.conv D target = .ok cs) (p : String → Branch) :
     Pipeline.conv (caseDecls D cs p) (es.nodes p) (es.final target) = .ok ((stagesOf cs).closure p) := by
-  obtain ⟨h1, h2, ⟨x, hx, rfl, ho, hv⟩, h3⟩ := Stages.conv_ok h
+  obtain ⟨h1, h2, ⟨x, hx, rfl, ho, hnc, hv⟩, h3⟩ := Stages.conv_ok h
   have hst := stagesConv_states h3
   have hnd : ((cs.filter (·.hasState)).map (·.name)).Nodup := hst ▸ (Stages.stateNames_sublist es).nodup h1
   -- a name that is no state means what it meant
@@ -980,12 +1128,13 @@ theorem Stages.conv_case {D : Decls} {es : Stages} {target : String} {cs : List 
       obtain ⟨n, w⟩ := w
       cases w with
       | single v s => cases List.mem_singleton.1 hz; exact this
-      | script | update => cases this
+      | script | update | cached => cases this
     by_cases hs : x.1 ∈ es.stateNames
     · obtain ⟨w, hw, e⟩ := List.mem_map.1 hs
       obtain ⟨hw, hu⟩ := List.mem_filter.1 hw
       have hwv : w.2.isView = false := by obtain ⟨n, w⟩ := w; cases w <;> first | rfl | cases hu
-      obtain ⟨y, hy, y1, y2⟩ := stagesConv_last p h3 w hw hwv _ (Stage.own_update hu)
+      have hwc : w.2.isCached = false := by obtain ⟨n, w⟩ := w; cases w <;> first | rfl | cases hu
+      obtain ⟨y, hy, y1, y2⟩ := stagesConv_last p h3 w hw hwv hwc _ (Stage.own_update hu)
       exact ⟨y, List.mem_flatMap.2 ⟨w, hw, hy⟩, by rw [y2, e, Stages.final, ite_eq_left hs], fun e => by rw [y1] at e; cases e⟩
     · have hu : x.2.isUpdate = false := by
         cases hu : x.2.isUpdate with
@@ -993,14 +1142,14 @@ theorem Stages.conv_case {D : Decls} {es : Stages} {target : String} {cs : List 
         | true => exact absurd (List.mem_map_of_mem (List.mem_filter.2 ⟨hx, hu⟩)) hs
       cases hxv : x.2.isView with
       | false =>
-        obtain ⟨y, hy, y1, y2⟩ := stagesConv_last p h3 x hx hxv _ ho
+        obtain ⟨y, hy, y1, y2⟩ := stagesConv_last p h3 x hx hxv hnc _ ho
         exact ⟨y, List.mem_flatMap.2 ⟨x, hx, hy⟩, by rw [y2, Stages.final, ite_eq_right hs]; simp [hu], fun e => by rw [y1] at e; cases e⟩
       | true =>
         obtain ⟨n, w⟩ := x
         cases w with
         | single v s =>
           exact ⟨⟨n, v, s⟩, List.mem_flatMap.2 ⟨_, hx, List.mem_singleton_self _⟩, by rw [Stages.final, ite_eq_right hs], fun _ => views hxv⟩
-        | script | update => cases hxv
+        | script | update | cached => cases hxv
   obtain ⟨y, hy, hyn, hyv⟩ := found
   have hfind : (es.nodes p).find? (·.name = es.final x.1) = some y := by
     cases hf : (es.nodes p).find? (·.name = es.final x.1) with

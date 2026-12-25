@@ -21,7 +21,7 @@ reading_phrase fxMeant (f : Tree.Fn) : "変換は、契約の結び付かない{
 reading_phrase fxApart (c : Core.Contract) (n : String) : "{c}から、1 回の実行の全体についての約束のうち、実行の後に読むノード{n}に及ぶ部分を除いたもの" := c.apart n
 reading_phrase fxSameApart (k : Core.Same) (n : String) : "{k}から、実行の後に読むノード{n}に及ぶ部分を除いたもの" := k.apart n
 reading_phrase fxSameDeclared (k : Core.Same) : "{k}を、プロジェクトが宣言したとおりに戻したもの" := k.declared
-reading_phrase fxReader (d : Translate.Delivered) : "{d}の対象が、パイプラインのテーブルを読む論理ビューなら、その名前（そうでなければ値なし）" := d.reader
+reading_phrase fxReader (d : Translate.Delivered) : "{d}の対象が、パイプラインのテーブルを読む論理ビューかマテリアライズドビューなら、その名前（そうでなければ値なし）" := d.reader
 reading_phrase fxGoalContracts (d : Translate.Delivered) : "{d}の閉包が呼ぶ相手の契約のデータを、証明目標に置く形にしたもの" := d.goalContracts
 reading_phrase fxDeclApart (r : Option String) (c : Translate.ContractDecl) : "契約のデータ{c}を、実行の後に読むノードが{r}である証明目標に置く形にしたもの" := c.apart r
 reading_phrase fxSeen (d : Translate.ContractDecl) (x : Core.Contract) : "契約{x}を、データ{d}のとおりに、証明目標に置く形にしたもの" := d.seen x

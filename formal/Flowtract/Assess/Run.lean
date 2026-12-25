@@ -304,7 +304,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                             (fun h => order_covers ho _ (fun hS => List.mem_filter.2 ⟨hS, hin⟩) h)
                             fun h => named contracts nodeMetadata (let ⟨d, hd, he⟩ := List.mem_map.1 h
                               List.mem_map.2 ⟨d, List.mem_filter.2 ⟨hd, by rw [he]; exact hin⟩, he⟩)
-                    else Translate.stopInput ("target " ++ x ++ " is a declared source, not a node of the pipeline")
+                    else Translate.stopInput ("target " ++ x ++ " is an external input (a declared source; a dbt seed, whose rows are loaded from a file; or a disabled Dataform table, which no run writes), not a node of the pipeline: there is no SQL to verify. Name a table that reads it, and state what is needed of its rows as an assumption")
                   | cs => Translate.stopInput ("target " ++ t ++ " is ambiguous: " ++ ", ".intercalate cs)
               | none, _ => Translate.stopFailed "the nodes could not be ordered by their dependencies"
               | _, .error e => Translate.stopFailed ("the descriptor set cannot be read: " ++ e)
@@ -570,12 +570,12 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
   rw [(hname _).1, (hname _).2]
   exact ⟨f, tf, T, hT, hs, hr, he⟩
 
-/-- 題名: 「範囲内」の対象の依存閉包のどこかで、契約のある外部の処理が呼ばれるか、条件に守られない式があるか、対象がテーブルを読む論理ビューであるか、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめることに頼るなら、その対象には必ずその印が付く
+/-- 題名: 「範囲内」の対象の依存閉包のどこかで、契約のある外部の処理が呼ばれるか、条件に守られない式があるか、対象がテーブルを読む論理ビューかマテリアライズドビューであるか、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめることに頼るなら、その対象には必ずその印が付く
 
 **A target that rests on an external contract is never shown without the mark**, also when only a table upstream makes the
 call. The same holds for every kind of premise Flowtract generates for the target, and for every statement of the closure with a subquery or an
 external call that a condition does not protect (`Scan.unprotected`), and for a view that is read after its tables were built
-(`Translate.viewReadingPremise`). It holds also for a table whose content is there before the run (`Translate.Delivered.states`), for the
+(each text of `Translate.readingTexts`). It holds also for a table whose content is there before the run (`Translate.Delivered.states`), for the
 default time zone (`GoogleSql.Tree.zonePremise`), and for what the conversion states about single statements. The marks are what the JSON form, the text form
 and the summary show.
 
@@ -593,19 +593,19 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ p ∈ T.premises, .size p.1 ∈ t.marks) ∧
       (T.clockNodes ≠ [] → .clock ∈ t.marks) ∧
       (∀ n ∈ T.nodes, n.source.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks) ∧
-      (Translate.viewReadingPremise ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
+      (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
       (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
       (∀ q ∈ T.statementPremises, .statements ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
-  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun n hn hu => ?_, fun hv => ?_,
+  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun n hn hu => ?_, fun p hp hv => ?_,
     fun u hu => ?_, fun hz => ?_, fun q hq => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
   · rw [TargetReport.marks, hr]; exact Rests.clock_marked hc
   · rw [TargetReport.marks, hr]; exact Rests.unprotected_marked hn hu
-  · rw [TargetReport.marks, hr]; exact Rests.laterRead_marked hv
+  · rw [TargetReport.marks, hr]; exact Rests.laterRead_marked hp hv
   · rw [TargetReport.marks, hr]; exact Rests.state_marked hu
   · rw [TargetReport.marks, hr]; exact Rests.zone_marked hz
   · rw [TargetReport.marks, hr]; exact Rests.statements_marked hq

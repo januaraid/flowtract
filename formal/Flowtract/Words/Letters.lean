@@ -21,7 +21,7 @@ reading_names Flowtract.Adapter.closureUnsupported_complete : "C" => "依存閉�
 reading_names Flowtract.Adapter.closureUnsupported_congr : "e" => "読み取った内容", "e'" => "別の内容", "C" => "依存閉包", "n" => "ノードの名前"
 reading_names Flowtract.Adapter.dependencyOrder_sound : "S" => "依存の順", "d" => "依存先の名前"
 reading_names Flowtract.Adapter.judge_delivered : "t" => "対象の指定", "x" => "ノードの名前", "C" => "依存閉包"
-reading_names Flowtract.Adapter.outsideUnanalysed_complete : "C" => "依存閉包", "f" => "対応範囲外の理由"
+reading_names Flowtract.Adapter.outsideUnanalysed_complete : "C" => "依存閉包", "f" => "対応範囲外の理由", "p" => "実行するSQL"
 reading_names Flowtract.Assist.requirement_dependencies : "x" => "文の識別値", "r" => "依存の全体", "e" => "依存の項目", "y" => "依存先の識別値"
 reading_names Flowtract.Catalog.conditionDelta_covers : "o" => "古い方の要件", "n" => "新しい方の要件"
 reading_names Flowtract.Catalog.conditionDelta_paired : "o" => "古い方の要件", "n" => "新しい方の要件", "q" => "古い方の条件", "p" => "新しい方の条件"

@@ -140,7 +140,7 @@ theorem Goal.storedTables {D : Decls} {required : String → List Nat} {nodes : 
     {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
     (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db →
       StoredSteps E (fun db' => ∃ t, db' target = some t ∧ post E db t) D [] nodes db)
-    (hw : typed D [] nodes = true := by decide)
+    (hw : typed D [] nodes = true := by decide +kernel)
     (ht : hasTable nodes target = true := by decide) : Goal D required nodes target assume post := by
   intro E db hE hf hr ha st hs
   have hsize := sizes_enough.1 hs
@@ -172,7 +172,7 @@ theorem Goal.tables {D : Decls} {required : String → List Nat} {nodes : Closur
     {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
     (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db →
       Steps E (fun db' => ∃ t, db' target = some t ∧ post E db t) D [] nodes db)
-    (hw : typed D [] nodes = true := by decide)
+    (hw : typed D [] nodes = true := by decide +kernel)
     (hc : (nodes.all fun x => x.2.cols.all SqlType.storedAsIs) = true := by decide)
     (ht : hasTable nodes target = true := by decide) : Goal D required nodes target assume post :=
   Goal.storedTables (fun E db hE hf hr ha => (h E db hE hf hr ha).stored hc) hw ht

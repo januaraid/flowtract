@@ -148,6 +148,16 @@ def stagesBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) : Stages 
         .ok (⟨n, cols, [(n, cols)], .table r ts⟩ :: (← stagesBy (D.addCols n cols) (addTable C n ts) vs cs rest))
       else .ok (⟨n, cols, [(n, cols)], .table r ts⟩ :: (← stagesConv (D.addCols n cols) (addTable C n ts) vs rest))
     | _ => bad "pipeline" n
+  | (n, .cached s) :: rest => do
+    let cl ← nodesBy D C vs cs [⟨n, true, s⟩]
+    match cl with
+    | [(_, .view r ts)] =>
+      let cols := (s.output.map (·.1)).zip ts
+      if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ s.output.map (·.1) then bad "pipeline" s!"the columns of {n}"
+      if r.type? (C.over cs) [] = some ts ∧ r.readsWork = false then
+        .ok (⟨n, cols, [(n, cols)], .cached r ts⟩ :: (← stagesBy (D.addCols n cols) C ((n, vs.plan r) :: vs) ((n, ts) :: cs) rest))
+      else .ok (⟨n, cols, [(n, cols)], .cached r ts⟩ :: (← stagesConv (D.addCols n cols) C ((n, vs.plan r) :: vs) rest))
+    | _ => bad "pipeline" n
   | (n, .script s outs) :: rest => do
     let (seg, made) ← scriptBy D C vs cs n s outs
     let l ← if newTables C (made.map (·.2)) then stagesBy (D.grow (made.map (·.2))) (growTables C (made.map (·.2))) vs cs rest
@@ -189,6 +199,22 @@ theorem stagesBy_eq : ∀ (es : Stages) {D : Decls} {C : Core.Decls} {vs : Views
           · rfl
       · rename_i h1 h2
         split <;> first | rfl | exact absurd rfl (h1 _ _ _) | exact absurd rfl (h2 _ _ _)
+  | (n, .cached s) :: rest, D, C, vs, cs, h => by
+    rw [stagesBy, stagesConv]
+    rw [nodesBy_eq _ h]
+    cases nodesConv D C vs [⟨n, true, s⟩] with
+    | error e => rfl
+    | ok cl =>
+      simp only [bind, Except.bind]
+      split
+      · dsimp only
+        split
+        · rfl
+        · split
+          · rename_i ht; rw [stagesBy_eq rest (h.cons ht.2 ((Rel.type_plan h _ _).trans ht.1))]
+          · rfl
+      · rename_i h1
+        split <;> first | rfl | exact absurd rfl (h1 _ _ _)
   | (n, .script s outs) :: rest, D, C, vs, cs, h => by
     rw [stagesBy, stagesConv]
     rw [scriptBy_eq h]

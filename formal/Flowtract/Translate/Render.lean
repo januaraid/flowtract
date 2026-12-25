@@ -322,13 +322,15 @@ def updateSyn (u : GoogleSql.Core.Update) : Syn :=
 def stageSyn : Stage → Syn
   | .table q cols => .node "table" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .view q cols => .node "view" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
+  | .cached q cols => .node "cached" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .script s outs => .node "script" [("statements", segmentSyn s), ("outputs", .line (.list (outs.map outputSyn)))]
   | .update u => .node "update" [("cases", .line (updateSyn u))]
 
-/-- 意味: 答えの中での、ノードの処理の項目。1 つの問い合わせは `query`、文の並びは `statements`、実行の前の状態に応じた処理は `cases` に書く。 -/
+/-- 意味: 答えの中での、ノードの処理の項目。1 つの問い合わせは `query`、文の並びは `statements`、その後に残るテーブルと最後の版は `outputs`、
+実行の前の状態に応じた処理は `cases` に書く。 -/
 def stageFields : Stage → List (String × Json)
-  | .table q _ | .view q _ => [("query", (relSyn q).json)]
-  | .script s _ => [("statements", (segmentSyn s).json)]
+  | .table q _ | .view q _ | .cached q _ => [("query", (relSyn q).json)]
+  | .script s outs => [("statements", (segmentSyn s).json), ("outputs", .arr (outs.map fun o => (outputSyn o).json))]
   | .update u => [("cases", (updateSyn u).json)]
 
 /-! ## JSON -/
@@ -399,9 +401,6 @@ def Delivered.toJson (d : Delivered) : Json :=
           .obj [("kind", .str "stateSchema"), ("table", .str s.table),
             ("columns", .arr (s.columns.map Schema.Column.toJson)),
             ("text", .str (stateSchemaStatement s))]) ++
-        (if d.nodes.any (!·.view) && !d.inputs.isEmpty then
-          [Json.obj [("kind", .str "inputsUnchanged"), ("tables", strs (d.inputs.map (·.table))), ("text", .str inputsUnchangedText)]]
-        else ([] : List Json)) ++
         d.contracts.map fun c =>
           .obj [("kind", .str "contract"), ("callee", (calleeSyn c.callee).json), ("text", .str (contractStatement d.contractsConstant c))])),
     ("trustBoundary", strs trustStatements),
@@ -427,7 +426,7 @@ def Delivered.render (d : Delivered) : String :=
   "/-!\nWritten by `flowtract translate`. NO VERIFICATION WAS PERFORMED OR ESTABLISHED.\n\n" ++
   "The formal model of the compiled SQL of the target below and of its dependency closure:\n" ++
   "the processing of every node in dependency order (`Flowtract.GoogleSql.Core.Stage`): one plan\n" ++
-  "(`Flowtract.GoogleSql.Core.Rel`) for a table or a logical view, the statements of a script, or what a\n" ++
+  "(`Flowtract.GoogleSql.Core.Rel`) for a table, a logical or a materialized view, the statements of a script, or what a\n" ++
   "run does with a table that keeps its content, depending on the state before the run; and the declared schemas\n" ++
   "of the external input tables. A column of a plan is a position; in an input table only the columns\n" ++
   "whose type has a value semantics are counted, in the declared order. This file states no\n" ++
