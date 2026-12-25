@@ -16,10 +16,10 @@ reading_phrase rdRowsOnlyAdded (rs : List String) : "入力の読み取り{rs}�
 reading_phrase rdUnchanged (t : String) (rs : List String) : "入力の読み取り{rs}は、どれも同じ行の集まりで、名前{t}はその内容を指すという前提" := Verify.unchanged t rs
 reading_phrase rdMeaning (t r : String) (db : Database) : "{db}の、名前{t}の内容だけを、名前{r}の内容に替えたもの" := Verify.meaning t r db
 
-reading_names Flowtract.Verify.plain_any : "t" => "テーブル名", "Given" => "前提が述べること", "Q" => "示した文", "r" => "読み取り"
+reading_names Flowtract.Verify.plain_any : "t" => "テーブル名", "Given" => "前提の内容", "Q" => "示した文", "r" => "読み取り"
 reading_names Flowtract.Verify.unchanged_realized : "t" => "テーブル名", "rs" => "読み取りの一覧", "r" => "選んだ読み取り", "s" => "読み取り"
 reading_names Flowtract.Verify.unchanged_same : "t" => "テーブル名", "rs" => "読み取りの一覧"
 reading_names Flowtract.Verify.unchanged_added : "t" => "テーブル名", "rs" => "読み取りの一覧"
-reading_names Flowtract.Verify.unchanged_fixed : "t" => "テーブル名", "rs" => "読み取りの一覧", "f" => "変わらない行の条件"
+reading_names Flowtract.Verify.unchanged_fixed : "t" => "テーブル名", "rs" => "読み取りの一覧", "f" => "固定された行の条件"
 
 end Flowtract.Words
