@@ -104,4 +104,9 @@ def Command.writes : Command → List String
   | .set ns _ => ns
   | .drop .. | .assert _ | .query _ => []
 
+/-- 意味: 文が消すテーブルの名前。DROP のほかの文では、空。 -/
+def Command.dropped : Command → List String
+  | .drop n .. => [n]
+  | _ => []
+
 end Flowtract.GoogleSql.Tree

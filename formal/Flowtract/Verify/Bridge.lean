@@ -28,7 +28,7 @@ open Flowtract.Translate (ContractDecl)
 /-- 意味: 外部入力テーブルのスキーマの前提。テーブルが在り、どの行も、宣言された列の型と REQUIRED に合う。 -/
 def schemaPremise (t : Schema.Table) : Premise := ⟨.inputSchema, [t.table], .there, fun _ => schemaHolds t⟩
 
-/-- 意味: 実行の前の状態についての、スキーマの前提。テーブルが在るなら、どの行も、期待する列の型に合う。どの行があるか、重複が無いか、
+/-- 意味: 実行の前の状態（増分更新のテーブルと、前の内容を持ち越す操作のテーブル）についての、スキーマの前提。テーブルが在るなら、どの行も、期待する列の型に合う。どの行があるか、重複が無いか、
 値がどの範囲にあるかは、何も述べない。 -/
 def statePremise (t : Schema.Table) : Premise := ⟨.stateSchema, [t.table], .ifThere, fun _ => schemaHolds t⟩
 

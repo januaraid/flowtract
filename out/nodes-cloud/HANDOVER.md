@@ -1,6 +1,6 @@
 # Hand-over of the part "nodes" (operations, tables made by programs): what is open
 
-Point 1 is solved and committed on `d19-nodes` (6120fbb7, then 979b3bb2); point 2 is solved (out/nodes-cloud/CHANGES.md); point 3 is open. Work on a branch made from `d19-nodes`. That state contains `d19-incr` at 575281fe and with it `d19` at b069d2b0. All paths below are
+Point 1 is solved and committed on `d19-nodes` (6120fbb7, then 979b3bb2); point 2 is solved (out/nodes-cloud/CHANGES.md); point 3 is solved (the same file). Work on a branch made from `d19-nodes`. That state contains `d19-incr` at 575281fe and with it `d19` at b069d2b0. All paths below are
 relative to the root of the repository. The analyzer module is not needed for any point here: everything is Lean. What only a machine
 with the module can do is named at the end.
 
@@ -50,7 +50,7 @@ Plan:
 * New condition or a sentence in the existing one on operations in formal/Flowtract/Traceability.lean, with the theorem
   "no input of a delivered translation is left by an operation of the closure".
 
-## 3. Operations that keep their own table (`CREATE TABLE IF NOT EXISTS`, then DML): open, judged feasible, nothing written
+## 3. Operations that keep their own table (`CREATE TABLE IF NOT EXISTS`, then DML): SOLVED (what follows is the plan as it was; result: CHANGES.md)
 
 `Core.Stage.update` can carry them; no new kind of node is needed.
 * Which: `kind = operation`, own output declared, the first statement about the own table is a `CREATE` with `CreateMode.keep`, and

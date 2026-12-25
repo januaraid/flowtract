@@ -660,6 +660,21 @@ theorem refuses_operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls)
     · exact refuses_unsupported _ _ _
     · exact refuses_ok _
 
+theorem refuses_keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table)
+    (x : Mentioned) (start : GoogleSql.Tree.Names) (texts : List String) : Refuses k (keptStep sha desk D moved ts x start texts) := by
+  unfold keptStep; dsimp only
+  refine refuses_bind (refuses_read _ _ _) fun _ => ?_
+  split
+  · exact refuses_ok _
+  · split
+    · exact refuses_failed _
+    · split
+      · refine refuses_bind (refuses_read _ _ _) fun _ => ?_
+        split
+        · exact refuses_ok _
+        · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_scripted _ _ _ _ _ _ _ _
+      · exact refuses_failed _
+
 theorem refuses_operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around) (ts : List Schema.Table)
     (x : Mentioned) (start : GoogleSql.Tree.Names) (texts : List String) : Refuses k (operationStep sha desk D moved a ts x start texts) := by
   unfold operationStep; dsimp only
@@ -671,10 +686,16 @@ theorem refuses_operationStep (sha : ByteArray → String) (desk : String → De
     · split
       · exact refuses_unsupported _ _ _
       · split
-        · exact refuses_reasons _ _ _
         · split
+          · split
+            · exact refuses_unsupported _ _ _
+            · exact refuses_keptStep _ _ _ _ _ _ _ _
           · exact refuses_unsupported _ _ _
-          · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_operated _ _ _ _ _ _ _ _ _
+        · split
+          · exact refuses_reasons _ _ _
+          · split
+            · exact refuses_unsupported _ _ _
+            · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_operated _ _ _ _ _ _ _ _ _
 
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs a D moved ts x) := by

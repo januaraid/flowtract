@@ -52,9 +52,9 @@ reading_phrase pcJobsOf (n : Adapter.RawNode) (cs : List String) (p : Adapter.Ru
 reading_phrase pcTableScript (n : Adapter.RawNode) (s : Tree.Names) (ts : List String) :
     "{n}のテーブルを、実行の前の状態によらずに作り直すスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.tableScript n s ts
 reading_phrase pcCreateScript (n : Adapter.RawNode) (s : Tree.Names) (ts : List String) :
-    "増分更新のノード{n}のテーブルがまだ無いときに、それを作るスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.createScript n s ts
+    "前の内容を持ち越すノード{n}のテーブルがまだ無いときに、それを作るスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.createScript n s ts
 reading_phrase pcUpdateScript (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (ts : List String) :
-    "増分更新のノード{n}のテーブルが既にあるときに、それを更新するスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、ジョブの文字列：{ts}）" := Translate.updateScript n s own ts
+    "前の内容を持ち越すノード{n}のテーブルが既にあるときに、それを更新するスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、ジョブの文字列：{ts}）" := Translate.updateScript n s own ts
 reading_phrase pcRefreshScript (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (created ts : List String) :
     "増分更新のノード{n}の、全件更新のスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、全件更新のジョブの文字列：{ts}）"
   note "テーブルが実行の前にあるかどうかは、分かっていないものとして扱う。2 つの文字列が同じなら、作成のときの解析の答えをそのまま使う。" := Translate.refreshScript n s own created ts
@@ -69,7 +69,7 @@ reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) 
   := Translate.deskOf ds rs cs e ts n
 reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
     "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、論理ビューを読んだ時点のテーブルとして扱うか：{snap}）"
-  note "1 つの問い合わせのノードでは、コンパイル済み SQL への答え。ほかのノードでは、実行の種類ごとに送るジョブの、文ごとの答え。全件更新の処理は、宣言が許すときに限りある。" := Translate.Origin snap desk ts moved n sql s
+  note "1 つの問い合わせのノードでは、コンパイル済み SQL への答え。ほかのノードでは、実行の種類ごとに送るジョブの、文ごとの答え。全件更新の処理は、宣言が許すときに限りある。自分のテーブルの前の内容を持ち越す操作では、テーブルが無いときも在るときも、同じ文。" := Translate.Origin snap desk ts moved n sql s
 reading_phrase pcCaseDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) (p : String → Core.Branch) :
     "ノードごとの場合が{p}のときに、{d}の SQL の文から見える、解析木の宣言（プロジェクトの契約：{cs}）"
   note "外部の入力テーブルと、実行の前からあるノードのテーブルを読める。契約は、閉包が使うものだけ。" := d.caseDecls cs p

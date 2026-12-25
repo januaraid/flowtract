@@ -16,7 +16,7 @@ Details: docs/completion-plan.md §3.26 to §3.29.
 
 Changed by the widening of the supported range (nineteenth directive; implementer's work, not approved). The sections below were brought to that state where they describe the product; counts, times and comparisons keep the state they name.
 
-- A node may send several statements and may keep its table between runs: incremental tables, `pre_operations` and `post_operations`, hooks and scripts are converted ("DML statements", "Conversion of compiled SQL").
+- A node may send several statements and may keep its table between runs: incremental tables, operations that make their own table with `CREATE TABLE IF NOT EXISTS` and write it afterwards (`Translate.keptStep`), `pre_operations` and `post_operations`, hooks and scripts are converted ("DML statements", "Conversion of compiled SQL").
 - What is verified is a `Verify.Program`: the pipeline in every case, a case being which tables with a state are there before the run and which nodes are asked for a full refresh.
 - A target that is a logical view over tables is supported, as read after the run ("Tables and logical views").
 - NUMERIC, BIGNUMERIC, BYTES, GEOGRAPHY, dates, times, timestamps, intervals and ranges have values, and many functions on them have a semantics ("Time zones" says for which zones).
@@ -109,7 +109,7 @@ Proved, about the definitions that run:
 * `Tree.script_nodes` — the queries made of a script leave exactly the contents of the target the script permits, and permit an error exactly where the script does ("DML statements").
 * `Translate.step_origin` — every tree of the delivered translation was read from the answers to the requests made from the SQL the artifact has for that node: its query, or the texts of its jobs.
 * `Translate.step_outputs` (for a node that is one query, `step_columns`) — in every case the columns of a node are, in name, type and order, those of the statement that makes its table. `Translate.step_names` — the output columns have proper names, distinct also without letter case.
-* `Translate.step_reads_declared` — a node reads only tables the artifact declares as its dependencies, and every declared dependency is an input, an earlier node or external processing with a contract.
+* `Translate.step_reads_declared` — a node reads only tables the artifact declares as its dependencies, and every declared dependency is an input, an earlier node, a table an operation of the closure leaves, or external processing with a contract. `Translate.step_made_declared` — a declared table that an operation leaves has the columns the operation makes; it is no input, and nothing is assumed of what it holds before the run.
 * `Proto.decode_faithful` — two byte strings decoded to the same message are equivalent on the wire.
 
 Not proved: that the descriptor set belongs to the module, and that the defaults the reader assumes are those of the descriptors; that replacing variables and calls of temporary functions keeps the meaning of a statement; that the Lean rendering of an answer elaborates to the model (the verifier does not use it).

@@ -286,7 +286,7 @@ def text : Mark → String
   | .laterRead =>
     "The table is a logical view over tables of the project. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. What it shows at other times is not part of the model."
   | .state =>
-    "A table of the closure keeps its content between the runs (an incremental table). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
+    "A table of the closure keeps its content between the runs (an incremental table, or an operation that makes its table with CREATE TABLE IF NOT EXISTS and writes it). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
   | .zone =>
     "A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone is confirmed outside Flowtract."
   | .statements =>

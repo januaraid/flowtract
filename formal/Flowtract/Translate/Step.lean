@@ -657,9 +657,39 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, (operationPremise :: notes).eraseDups⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
+/-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
+最初の文が、`CREATE TABLE IF NOT EXISTS` であることによる。 -/
+def keepsOwn (n : RawNode) (cs : List GoogleSql.Tree.Command) : Bool :=
+  (ownName? n).isSome && ((cs.find? fun c => (GoogleSql.Tree.Script.outside [] [c]).contains n.name).bind (·.creates)).any (·.2.1 == .keep)
+
+/-- **An operation that keeps the content of its own table**: `CREATE TABLE IF NOT EXISTS`, then statements that change the table. A run that finds no
+table makes it, a later run finds what the last one left. So the node is one that updates its table: the same statements are read once as if the table were
+not there, and once with the table there that this creation leaves. There is no full refresh: the framework sends an operation the same SQL in every run.
+
+意味: 自分のテーブルの前の内容を持ち越す操作を、読み終えるか、要求を出す。同じ文の並び `texts` を、テーブルが無いときと、作成が残すテーブルが在るときの
+それぞれについて読む。 -/
+def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
+    (start : GoogleSql.Tree.Names) (texts : List String) : M Looked := do
+  let n := x.node
+  match ← (createScript n start texts).read desk sha with
+  | .inl rs => .ok (.wait rs)
+  | .inr (c, s, ex) =>
+    match s.table? n.name with
+    | none => stopFailed ("node " ++ n.name ++ ": its creation leaves no table")
+    | some own =>
+      if madeAs n.name own c then
+        match ← (updateScript n start own texts).read desk sha with
+        | .inl rs => .ok (.wait rs)
+        | .inr (u, s1, ex1) =>
+          checkScopes n tables (some own) [s, s1]
+          scripted sha moved tables x (.update c u none) [(D, c), (D.add n.name (own.cols.map (·.1)) (own.cols.filterMap (·.2.sql?)), u)]
+            (operationPremise :: own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1)
+      else stopFailed ("node " ++ n.name ++ ": its creation does not make the columns that are known of it")
+
 /-- **An operation**: SQL the author wrote, sent as one job. Every table it creates that is no temporary one is looked at, whether it is declared
 or not (`GoogleSql.Tree.Script.outside`): a table of another node, a table that a node of the closure reads without waiting, and a name that cannot be told are
-refused. Later nodes read its own table under its name and the other ones under the names that a declaration of the project has for them. -/
+refused. Later nodes read its own table under its name and the other ones under the names that a declaration of the project has for them. An operation that keeps
+the content of its own table is read by `keptStep`; it may write no other table. -/
 def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around)
     (tables : List Schema.Table) (x : Mentioned) (start : GoogleSql.Tree.Names) (texts : List String) : M Looked :=
   let n := x.node
@@ -673,7 +703,16 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
     match ws.findSome? (writeFault? a moved n ws) with
     | some t => stopUnsupported n.name "operation" t
     | none =>
-      match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start n.name cs with
+      if keepsOwn n cs then
+        match ws with
+        | [] =>
+          if cs.all fun c => (!c.writes.contains n.name || c.creates.any (·.2.1 == .keep)) && !c.dropped.contains n.name then
+            stopUnsupported n.name "operation" ("it creates its table " ++ n.name ++ " with CREATE TABLE IF NOT EXISTS and has no statement that writes it afterwards, so that a run that finds the table " ++
+              "leaves it as it is, whatever is in it; add the statements that write its rows, or write CREATE OR REPLACE TABLE")
+          else keptStep sha desk D moved tables x start texts
+        | w :: _ => stopUnsupported n.name "operation" ("it keeps the content of its table " ++ n.name ++ " between the runs (CREATE TABLE IF NOT EXISTS) and writes " ++ w ++
+            " too; write this table in an operation of its own, or create it with CREATE TEMP TABLE")
+      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start n.name cs with
       | .error r => stopReasons n.name r
       | .ok (ns, _, t) =>
         match leftFault? a n ws (t.kept (operationOuts n ws)) with
