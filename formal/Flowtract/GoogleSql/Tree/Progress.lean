@@ -343,15 +343,14 @@ theorem tvf_run {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept
   · cases hr
 
 /-- The columns handed to a subquery exist. -/
-theorem handed_run {cur : Slots} {ps : List (Col × Bool)} {cols : List (Col × Nat)} {types : List Core.SqlType} {r o : Asn} (hr : Filled cur r)
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols) :
-    ∃ p, Params o r ps p ∧ FilledOuter ⟨cols, types⟩ p := by
+theorem handed_run {O : Outer} {cur : Slots} {k : Nat} {ps : List (Col × Bool)} {y : List (Col × Nat) × List Hoist} {types : List Core.SqlType} {r o : Asn}
+    (hr : Filled cur r) (hO : FilledOuter O o) (h : handed O cur (cur.length + k) ps = .ok y) : ∃ p, Params o r ps p ∧ FilledOuter ⟨y.1, types⟩ p := by
   obtain ⟨ρ, hρ⟩ := hr.reads
-  obtain ⟨vs, h6, _⟩ := mapM_total (f := fun c : Col × Bool => if c.2 then o c.1.id else r c.1.id) (l := ps) fun p hp => by
-    obtain ⟨j, hj⟩ := List.getElem?_of_mem hp
-    obtain ⟨q, _, h6, _, h7⟩ := Each.get hc hj
-    simp only [h6]; exact hr.place h7
-  exact ⟨_, ⟨vs, h6, rfl⟩, ρ, params_sees hρ hc ⟨vs, h6, rfl⟩⟩
+  obtain ⟨ρo, hO⟩ := hO
+  obtain ⟨vs, _, h1⟩ := handed_ok h hO
+  have h2 := h1 r ρ (List.replicate k none) hρ (by simp [hρ.1])
+  obtain ⟨p, hp⟩ := h2.exists
+  exact ⟨p, hp, _, h2.sees hp⟩
 
 theorem ones_run {cs : List Col} (hl : cs.length = 1) : ∀ {l : List Asn}, (∀ r ∈ l, Filled (slots cs) r) →
     ∃ vs : List Value, l.mapM (Asn.vals · (cs.map (·.id))) = some (vs.map fun v => [v])
@@ -446,9 +445,9 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         exact ⟨_, .getField h2 h3⟩
   | .subquery t kind ps (some a) s, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
+    obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
     obtain rfl : kind = "IN" := by simpa using h1
-    obtain ⟨p, hp, ho⟩ := handed_run (o := o) (types := types ++ [ty]) (hr.nones (hs := [()])) (handed_ok h4)
+    obtain ⟨p, hp, ho⟩ := handed_run (k := hs.length + 1) (types := types ++ ty :: more) hr hO h4
     obtain ⟨res, h7, h8⟩ := Scan.run hw hx ho s h5
     match res, h7, h8, Expr.run hw hx hO a h2 r hr with
     | .error e, h7, _, _ => exact ⟨_, .subErr hp h7⟩
@@ -457,15 +456,15 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       obtain ⟨vs, h10⟩ := ones_run (by rw [← conv_cols h5]; simpa using h6) (h8 _ rfl)
       exact ⟨_, .in h9 hp h7 h10⟩
   | .subquery t kind ps none s, _, _, h => fun r hr => by
-    rcases subquery_ok h with ⟨rfl, -, cols, h1, types, ty, P, h4, h5, -⟩ | ⟨k, hk, cols, h1, types, P, h4, h5, -⟩
-    · obtain ⟨p, hp, ho⟩ := handed_run (o := o) (types := types) hr (handed_ok h1)
+    rcases subquery_ok h with ⟨rfl, -, ⟨cols, outs⟩, h1, types, ty, P, h4, h5, -⟩ | ⟨k, hk, ⟨cols, outs⟩, h1, types, P, h4, h5, -⟩
+    · obtain ⟨p, hp, ho⟩ := handed_run (k := 0) (types := types) hr hO h1
       obtain ⟨res, h6, h7⟩ := Scan.run hw hx ho s h4
       cases res with
       | error e => exact ⟨_, .subErr hp h6⟩
       | ok l =>
         obtain ⟨vs, h10⟩ := ones_run (by rw [← conv_cols h4]; exact h5) (h7 _ rfl)
         exact ⟨_, .array hp h6 h10⟩
-    · obtain ⟨p, hp, ho⟩ := handed_run (o := o) (types := types) hr (handed_ok h1)
+    · obtain ⟨p, hp, ho⟩ := handed_run (k := 0) (types := types) hr hO h1
       obtain ⟨res, h6, h7⟩ := Scan.run hw hx ho s h4
       cases res with
       | error e => exact ⟨_, .subErr hp h6⟩

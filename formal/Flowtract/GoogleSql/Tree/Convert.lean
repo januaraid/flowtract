@@ -467,11 +467,25 @@ def subKind (kind : String) : V Core.SubKind :=
   if kind = "SCALAR" then .ok .scalar else if kind = "EXISTS" then .ok .exists
   else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
 
-/-- The columns handed to a subquery, with their positions in the row around it. -/
-def handed (cur : Slots) (ps : List (Col × Bool)) : V (List (Col × Nat)) :=
-  ps.mapM fun p => do
-    if p.2 then refuse (.value "ResolvedSubqueryExpr" "parameter_list" "a column of a query two levels out" "columns of the query around it")
-    .ok (p.1, ← place cur p.1)
+/-- The columns handed to a subquery, with their positions in the row in which it is evaluated. A column of a query two levels out is not
+in that row; it is computed as one more column first, the next of which has the position `n`. -/
+def handedFrom (o : Outer) (cur : Slots) : Nat → List (Col × Bool) → V (List (Col × Nat) × List Hoist)
+  | _, [] => .ok ([], [])
+  | n, (c, false) :: ps => do
+    let i ← place cur c
+    let r ← handedFrom o cur n ps
+    .ok ((c, i) :: r.1, r.2)
+  | n, (c, true) :: ps => do
+    let e ← colExpr o cur c true
+    let r ← handedFrom o cur (n + 1) ps
+    .ok ((c, n) :: r.1, .value e :: r.2)
+
+def handed (o : Outer) (cur : Slots) (n : Nat) (ps : List (Col × Bool)) : V (List (Col × Nat) × List Hoist) := do
+  if !distinctIds (ps.map (·.1)) then bad "ResolvedSubqueryExpr" "a column is handed over twice"
+  handedFrom o cur n ps
+
+/-- The columns of a query two levels out that a subquery sees. -/
+def outerSlots (ps : List (Col × Bool)) : Slots := (ps.filter (·.2)).map fun p => some p.1
 
 /-- The names of the fields of a STRUCT type. -/
 def structNames (t : Ty) : V (List String) := do
@@ -479,11 +493,12 @@ def structNames (t : Ty) : V (List String) := do
   | .struct fs => .ok (fs.map (·.1))
   | _ => bad "ResolvedMakeStruct" "a type that is no STRUCT"
 
-/-- The types of a row in which a subquery is evaluated. -/
+/-- The types of a row in which a subquery is evaluated. A column without an id holds another subquery or call of the same expression; the
+subquery cannot read it, so its type does not matter here. The plan of the whole scan is checked again with the types it really has. -/
 def rowTypes (cur : Slots) : V (List SqlType) :=
   cur.mapM fun c => match c with
     | some c => sqlType c.type
-    | none => refuse (.value "ResolvedSubqueryExpr" "subquery" "beside another subquery or call" "one at a time")
+    | none => .ok .bool
 
 mutual
 
@@ -535,28 +550,28 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
   | .subquery _ kind ps (some a) s => do
     if kind ≠ "IN" then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
     let (e, hs) ← a.conv D W o cur
-    if !hs.isEmpty then refuse (.value "ResolvedSubqueryExpr" "in_expr" "a subquery or an external call" "an expression without one")
-    let cols ← handed (cur ++ [none]) ps
-    let types ← rowTypes cur
+    let r ← handed o cur (cur.length + hs.length + 1) ps
+    let types ← rowTypes (cur ++ hs.map fun _ => none)
     let t ← sqlType a.type
-    let q ← s.conv D W ⟨cols, types ++ [t]⟩
+    let more ← rowTypes (outerSlots ps)
+    let q ← s.conv D W ⟨r.1, types ++ t :: more⟩
     if q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a subquery of IN with several columns"
-    .ok (.col (cur.length + 1), [.value e, .sub .scalar (inSub cur.length q.rel)])
+    .ok (.col (cur.length + (hs ++ .value e :: r.2).length), hs ++ .value e :: r.2 ++ [.sub .scalar (inSub (cur.length + hs.length) q.rel)])
   | .subquery t "ARRAY" ps none s => do
     if s.head.ordered then refuse (.value "ResolvedSubqueryExpr" "subquery_type" "ARRAY over an ordered query" "ARRAY over a query without ORDER BY")
-    let cols ← handed cur ps
-    let types ← rowTypes cur
+    let r ← handed o cur cur.length ps
+    let types ← rowTypes (cur ++ outerSlots ps)
     let t ← sqlType t
-    let q ← s.conv D W ⟨cols, types⟩
+    let q ← s.conv D W ⟨r.1, types⟩
     if q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a subquery of ARRAY with several columns"
-    .ok (.col cur.length, [.sub .scalar (arraySub t q.rel)])
+    .ok (.col (cur.length + r.2.length), r.2 ++ [.sub .scalar (arraySub t q.rel)])
   | .subquery _ kind ps none s => do
     let k ← subKind kind
-    let cols ← handed cur ps
-    let types ← rowTypes cur
-    let q ← s.conv D W ⟨cols, types⟩
+    let r ← handed o cur cur.length ps
+    let types ← rowTypes (cur ++ outerSlots ps)
+    let q ← s.conv D W ⟨r.1, types⟩
     if k = .scalar ∧ q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a scalar subquery with several columns"
-    .ok (.col cur.length, [.sub k q.rel])
+    .ok (.col (cur.length + r.2.length), r.2 ++ [.sub k q.rel])
 
 /-- 意味: 式の並びの変換。前の式のために足した列は、後の式からも数える。日付の部分などの定数は飛ばす。 -/
 def Exprs.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List Expr → V (List Core.Expr × List Hoist)

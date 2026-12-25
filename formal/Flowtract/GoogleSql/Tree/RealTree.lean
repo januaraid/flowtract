@@ -113,15 +113,14 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     cases h; exact rsim_field (Expr.real hk hG hx hO a h1)
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
+    obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
     cases h
-    obtain rfl : hs = [] := by simpa using h3
     obtain rfl : kind = "IN" := by simpa using h1
-    exact rsim_in (Expr.real hk hG hx hO a h2) (by simpa using h6) (conv_cols h5) (handed_ok h4) (Scan.real hk hG hx s h5)
+    exact rsim_in (Expr.real hk hG hx hO a h2) (by simpa using h6) (conv_cols h5) (handed_ok h4 hO) (Scan.real hk hG hx s h5)
   | .subquery t kind ps none s, _, _, h => by
-    rcases subquery_ok h with ⟨rfl, ho, cols, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk', cols, h1, types, P, h2, h3, rfl, rfl⟩
-    · exact rsim_array ho h3 (conv_cols h2) (handed_ok h1) (Scan.real hk hG hx s h2)
-    · refine rsim_subquery ?_ (conv_cols h2) (handed_ok h1) (Scan.real hk hG hx s h2)
+    rcases subquery_ok h with ⟨rfl, ho, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk', ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
+    · exact rsim_array ho h3 (conv_cols h2) (handed_ok h1 hO) (Scan.real hk hG hx s h2)
+    · refine rsim_subquery ?_ (conv_cols h2) (handed_ok h1 hO) (Scan.real hk hG hx s h2)
       rcases hk' with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · exact .inl ⟨rfl, rfl, by simpa using h3⟩
       · exact .inr ⟨rfl, rfl⟩

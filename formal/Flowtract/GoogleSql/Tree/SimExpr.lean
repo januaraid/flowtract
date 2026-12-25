@@ -604,67 +604,136 @@ theorem of_lookup {r : Asn} : ∀ {ids : List ColId} {vs : List Value} {c : ColI
     · subst e; rw [ite_eq_left rfl]; exact h.1.symm
     · rw [ite_eq_right e]; exact of_lookup h.2 ((List.mem_cons.1 hc).resolve_left e)
 
-theorem params_sees {ps : List (Col × Bool)} {cols : List (Col × Nat)} {types : List Core.SqlType} {r p : Asn} {ρ : Row} (hr : Reads cur r ρ)
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols)
+/-- 意味: サブクエリに渡る列 `ps` が、木の行（外側の `o`、いまの `r`）と、計画の行 `ρ` の位置 `cols` とで、同じ値を持つこと。 -/
+def Hands (o r : Asn) (ρ : Row) (ps : List (Col × Bool)) (cols : List (Col × Nat)) : Prop :=
+  (ps.map (·.1.id)).Nodup ∧
+    Each (fun (p : Col × Bool) (q : Col × Nat) => q.1 = p.1 ∧ ∃ v, (if p.2 then o p.1.id else r p.1.id) = some v ∧ ρ[q.2]? = some v) ps cols
+
+theorem Hands.exists {r : Asn} {ρ : Row} {ps : List (Col × Bool)} {cols : List (Col × Nat)} (h : Hands o r ρ ps cols) : ∃ p, Params o r ps p := by
+  have : ∃ vs, Each (fun (c : Col × Bool) v => (if c.2 then o c.1.id else r c.1.id) = some v) ps vs := by
+    refine Each.exists fun p hp => ?_
+    obtain ⟨q, _, _, v, h4, _⟩ := Each.of_mem (Each.flip h.2) p hp
+    exact ⟨v, h4⟩
+  obtain ⟨vs, h⟩ := this
+  exact ⟨_, vs, mapM_some.2 h, rfl⟩
+
+theorem Hands.sees {r p : Asn} {ρ : Row} {ps : List (Col × Bool)} {cols : List (Col × Nat)} {types : List Core.SqlType} (h : Hands o r ρ ps cols)
     (hp : Params o r ps p) : Sees ⟨cols, types⟩ p ρ := by
   intro c i hm
-  obtain ⟨⟨c', k⟩, hm', h1, h2, h3⟩ := Each.of_mem hc _ hm
-  simp only at h1 h2 h3; subst h2
-  obtain ⟨v, h4, h5⟩ := hr.place h3
   obtain ⟨vs, h6, rfl⟩ := hp
-  refine ⟨v, ?_, h5⟩
-  have hf : ∀ q ∈ ps, q.2 = false := by
-    clear h6 hm hm'
-    induction ps generalizing cols with
-    | nil => simp
-    | cons a ps ih =>
-      match cols, hc with
-      | b :: cols, hc =>
-        intro q hq
-        rcases List.mem_cons.1 hq with rfl | hq
-        · exact hc.1.1
-        · exact ih hc.2 q hq
-  have h7 : Each (fun i v => r i = some v) (ps.map (·.1.id)) vs := by
-    have := mapM_some.1 h6
-    clear h6 hc hm hm'
-    induction ps generalizing vs with
-    | nil => cases vs with | nil => trivial | cons => exact this.elim
-    | cons a ps ih =>
-      match vs, this with
-      | v :: vs, h =>
-        refine ⟨by have := h.1; simpa [hf a (.head _)] using this, ih _ (fun q hq => hf q (.tail _ hq)) h.2⟩
-  rw [of_lookup h7 (List.mem_map.2 ⟨_, hm', rfl⟩)]; exact h4
+  obtain ⟨hn, hc⟩ := h
+  replace h6 := mapM_some.1 h6
+  simp only at hm
+  induction ps generalizing cols vs with
+  | nil => match cols, hc with | [], _ => cases hm
+  | cons a ps ih =>
+    match cols, vs, hc, h6 with
+    | b :: cols, v :: vs, hc, h6 =>
+      rw [List.map_cons, List.nodup_cons] at hn
+      rcases List.mem_cons.1 hm with e | hm
+      · subst e
+        obtain ⟨⟨h1, v', h2, h3⟩, -⟩ := hc
+        simp only at h1; subst h1
+        have h4 : (if a.2 then o a.1.id else r a.1.id) = some v := h6.1
+        rw [h2] at h4; cases h4
+        exact ⟨v, by rw [List.map_cons]; unfold Asn.of; rw [ite_eq_left rfl], h3⟩
+      · obtain ⟨v', h1, h2⟩ := ih hm vs hn.2 hc.2 h6.2
+        refine ⟨v', ?_, h2⟩
+        obtain ⟨x, hx, h3, _⟩ := Each.of_mem hc.2 _ hm
+        simp only at h3; subst h3
+        have : x.1.id ≠ a.1.id := fun e => hn.1 (e ▸ List.mem_map.2 ⟨x, hx, rfl⟩)
+        rw [List.map_cons]; unfold Asn.of; rw [ite_eq_right this]; exact h1
+
+/-- A column of the row outside, computed as a column of its own. -/
+def Const (ρo : Row) (h : Hoist) (v : Value) : Prop := ∃ j, h = .value (.outer j) ∧ ρo[j]? = some v
+
+theorem outer_pure {ρ : Row} {j : Nat} {v : Value} (h : ρo[j]? = some v) : (Core.Expr.outer j).eval w.env ρo.full ρ.full = .pure v := by
+  simp only [Core.Expr.eval, Core.cellAt_full h]
+
+theorem const_hoists : ∀ {outs : List Hoist} {vs : List Value} {ρ ρ' : Row}, Each (Const ρo) outs vs → Hoists w db node ρo outs ρ ρ' → ρ' = ρ ++ vs
+  | [], [], _, _, _, h => by rw [List.append_nil]; exact h
+  | _ :: _, _ :: _, _, _, ⟨⟨j, rfl, hj⟩, hc⟩, ⟨v, h1, h⟩ => by
+    obtain rfl : v = _ := h1
+    rw [const_hoists hc h, valOf, outer_pure hj, List.append_assoc]; rfl
+
+/-- 意味: 行 `cur` のサブクエリに渡る列が、位置 `cols` にあること。`outs` は、2 つ外側の列を、位置 `n` から順に足す演算。 -/
+def Handing (o : Asn) (ρo : Row) (cur : Slots) (n : Nat) (ps : List (Col × Bool)) (cols : List (Col × Nat)) (outs : List Hoist) : Prop :=
+  ∃ vs, Each (Const ρo) outs vs ∧ ∀ (r : Asn) (ρ ext : Row), Reads cur r ρ → (ρ ++ ext).length = n → Hands o r (ρ ++ ext ++ vs) ps cols
+
+theorem Handing.sim {n : Nat} {ps : List (Col × Bool)} {cols : List (Col × Nat)} {outs : List Hoist} (h : Handing o ρo cur n ps cols outs)
+    {r : Asn} {ρ ext ρ' : Row} (hr : Reads cur r ρ) (hn : (ρ ++ ext).length = n) (hh : Hoists w db node ρo outs (ρ ++ ext) ρ') : Hands o r ρ' ps cols := by
+  obtain ⟨vs, h1, h2⟩ := h
+  rw [const_hoists h1 hh]; exact h2 r ρ ext hr hn
+
+theorem handedFrom_ok {O : Outer} (hO : Sees O o ρo) : ∀ {ps : List (Col × Bool)} {n : Nat} {x : List (Col × Nat) × List Hoist}, handedFrom O cur n ps = .ok x →
+    ∃ vs, Each (Const ρo) x.2 vs ∧ ∀ (r : Asn) (ρ ext : Row), Reads cur r ρ → (ρ ++ ext).length = n →
+      Each (fun (p : Col × Bool) (q : Col × Nat) => q.1 = p.1 ∧ ∃ v, (if p.2 then o p.1.id else r p.1.id) = some v ∧ (ρ ++ ext ++ vs)[q.2]? = some v) ps x.1
+  | [], _, _, h => by cases h; exact ⟨[], trivial, fun _ _ _ _ _ => trivial⟩
+  | (c, false) :: ps, n, _, h => by
+    simp only [handedFrom, bind_ok] at h
+    obtain ⟨i, h1, x, h2, h⟩ := h
+    cases h
+    obtain ⟨vs, h3, h4⟩ := handedFrom_ok hO h2
+    refine ⟨vs, h3, fun r ρ ext hr hn => ⟨⟨rfl, ?_⟩, h4 r ρ ext hr hn⟩⟩
+    obtain ⟨v, h5, h6⟩ := hr.place h1
+    refine ⟨v, h5, ?_⟩
+    have := (List.getElem?_eq_some_iff.1 h6).1
+    rw [List.append_assoc, List.getElem?_append_left this]; exact h6
+  | (c, true) :: ps, n, _, h => by
+    simp only [handedFrom, bind_ok] at h
+    obtain ⟨e, h1, x, h2, h⟩ := h
+    cases h
+    obtain ⟨vs, h3, h4⟩ := handedFrom_ok hO h2
+    have : ∃ j v, e = .outer j ∧ o c.id = some v ∧ ρo[j]? = some v := by
+      unfold colExpr at h1
+      simp only [↓reduceIte] at h1
+      split at h1
+      · rename_i c' i hf
+        split at h1
+        · rename_i e'; cases h1; subst e'
+          obtain ⟨v, h5, h6⟩ := hO _ _ (List.mem_of_find?_eq_some hf)
+          exact ⟨i, v, rfl, h5, h6⟩
+        · simp at h1
+      · simp at h1
+    obtain ⟨j, v, rfl, h5, h6⟩ := this
+    refine ⟨v :: vs, ⟨⟨j, rfl, h6⟩, h3⟩, fun r ρ ext hr hn => ?_⟩
+    have h7 := h4 r ρ (ext ++ [v]) hr (by rw [← List.append_assoc, List.length_append, hn]; rfl)
+    have e : ρ ++ (ext ++ [v]) ++ vs = ρ ++ ext ++ v :: vs := by simp
+    rw [e] at h7
+    exact ⟨⟨rfl, v, h5, by rw [List.getElem?_append_right (by rw [hn]; exact Nat.le_refl _), hn, Nat.sub_self]; rfl⟩, h7⟩
 
 theorem esim_subquery {t : Ty} {k : Core.SubKind} {kind : String} {ps : List (Col × Bool)} {s : Scan} {cols : List (Col × Nat)}
     {types : List Core.SqlType} {P : Plan} (hk : (kind = "SCALAR" ∧ k = .scalar ∧ P.cols.length = 1) ∨ (kind = "EXISTS" ∧ k = .exists))
     (hcols : P.cols = s.head.cols)
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols)
+    {outs : List Hoist} (hc : Handing o ρo cur cur.length ps cols outs)
     (h : SSim M x w db node ⟨cols, types⟩ s P) :
-    ESim M x o w db node ρo cur (.subquery t kind ps none s) (.col cur.length) [.sub k P.rel] := by
+    ESim M x o w db node ρo cur (.subquery t kind ps none s) (.col (cur.length + outs.length)) (outs ++ [.sub k P.rel]) := by
   intro ρ hcl r res hr hv
-  have key : ∀ {t' : Table} {v : Value}, P.rel.Doc w db node ρ t' → v = (Core.Den.subVal k ⟨t', true, [], [], []⟩).val → res = .ok v →
-      ∃ ρ', Hoists w db node ρo [.sub k P.rel] ρ ρ' ∧ ∀ tail, Has w ρo (ρ' ++ tail) (.col cur.length) res := by
+  obtain ⟨ρ1, h0⟩ := HClean.exists hcl.left
+  obtain ⟨⟨hd, one⟩, -⟩ := hcl.right h0
+  have hands := hc.sim (ext := []) hr (by simpa using hr.1) (by simpa using h0)
+  have key : ∀ {t' : Table} {v : Value}, P.rel.Doc w db node ρ1 t' → v = (Core.Den.subVal k ⟨t', true, [], [], []⟩).val → res = .ok v →
+      ∃ ρ', Hoists w db node ρo (outs ++ [.sub k P.rel]) ρ ρ' ∧ ∀ tail, Has w ρo (ρ' ++ tail) (.col (cur.length + outs.length)) res := by
     intro t' v h1 h2 h3
-    refine ⟨ρ ++ [v], ⟨v, ⟨t', h1, h2⟩, rfl⟩, fun tail => ?_⟩
-    rw [h3]; exact has_val fun _ => by simpa using val_last (hs := []) hr.1 (ρo := ρo) (w := w) (db := db) (node := node) rfl v tail
-  have one : ∀ {t' : Table}, P.rel.Doc w db node ρ t' → (Core.Den.subVal k ⟨t', true, [], [], []⟩).errs = [] := fun h => hcl.1.2 _ h
+    refine ⟨ρ1 ++ [v], h0.append ⟨v, ⟨t', h1, h2⟩, rfl⟩, fun tail => ?_⟩
+    rw [h3]; exact has_val fun _ => val_last hr.1 h0 v tail
   cases hv with
   | «exists» hp hs =>
     obtain rfl : k = .exists := by simpa using hk
-    obtain ⟨l, t', h1, h2, h3, -⟩ := h _ ρ _ (params_sees hr hc hp) hcl.1.1 hs
+    obtain ⟨l, t', h1, h2, h3, -⟩ := h _ ρ1 _ (hands.sees hp) hd hs
     have e := Except.ok.inj h1
     refine key h2 ?_ rfl
     rw [e]
     cases l <;> cases t' <;> first | exact h3.elim | rfl
   | scalarNone hp hs =>
     obtain ⟨rfl, -⟩ : k = .scalar ∧ P.cols.length = 1 := by simpa using hk
-    obtain ⟨l, t', h1, h2, h3, -⟩ := h _ ρ _ (params_sees hr hc hp) hcl.1.1 hs
+    obtain ⟨l, t', h1, h2, h3, -⟩ := h _ ρ1 _ (hands.sees hp) hd hs
     cases h1
     refine key h2 ?_ rfl
     cases t' <;> first | exact h3.elim | rfl
   | scalarOne hp hs ha =>
     obtain ⟨rfl, hl⟩ : k = .scalar ∧ P.cols.length = 1 := by simpa using hk
-    obtain ⟨l, t', h1, h2, h3, -⟩ := h _ ρ _ (params_sees hr hc hp) hcl.1.1 hs
+    obtain ⟨l, t', h1, h2, h3, -⟩ := h _ ρ1 _ (hands.sees hp) hd hs
     cases h1
     refine key h2 ?_ rfl
     match t', h3 with
@@ -680,14 +749,14 @@ theorem esim_subquery {t : Ty} {k : Core.SubKind} {kind : String} {ps : List (Co
       | [v'], _, h5 => cases h5; rfl
   | scalarMany hp hs =>
     obtain ⟨rfl, -⟩ : k = .scalar ∧ P.cols.length = 1 := by simpa using hk
-    obtain ⟨l, t', h1, h2, h3, -⟩ := h _ ρ _ (params_sees hr hc hp) hcl.1.1 hs
+    obtain ⟨l, t', h1, h2, h3, -⟩ := h _ ρ1 _ (hands.sees hp) hd hs
     cases h1
-    have := one h2
+    have := one _ h2
     match t', h3 with
     | _ :: _ :: _, _ => simp [Core.Den.subVal] at this
   | array | arrayMany => simp at hk
   | subErr hp hs =>
-    obtain ⟨l, t', h1, _⟩ := h _ ρ _ (params_sees hr hc hp) hcl.1.1 hs
+    obtain ⟨l, t', h1, _⟩ := h _ ρ1 _ (hands.sees hp) hd hs
     cases h1
 
 end Flowtract.GoogleSql.Tree

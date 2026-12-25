@@ -190,56 +190,68 @@ theorem one_column {P : Plan} {l : List Asn} {t : Core.Table} {s : Scan} {vs : L
       | [v'], _, h3 => cases h3; rfl
 
 theorem esim_in {t : Ty} {kind : String} (hk : kind = "IN") {ps : List (Col × Bool)} {a : Expr} {e : Core.Expr} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
-    (ha : ESim M x to w db node ρo cur a e []) (hl : P.cols.length = 1) (hcols : P.cols = s.head.cols)
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place (cur ++ [none]) p.1 = .ok q.2) ps cols)
+    {hs outs : List Hoist} (ha : ESim M x to w db node ρo cur a e hs) (hl : P.cols.length = 1) (hcols : P.cols = s.head.cols)
+    (hc : Handing to ρo cur (cur.length + hs.length + 1) ps cols outs)
     (h : SSim M x w db node ⟨cols, types⟩ s P) :
-    ESim M x to w db node ρo cur (.subquery t kind ps (some a) s) (.col (cur.length + 1)) [.value e, .sub .scalar (inSub cur.length P.rel)] := by
+    ESim M x to w db node ρo cur (.subquery t kind ps (some a) s) (.col (cur.length + (hs ++ .value e :: outs).length))
+      (hs ++ .value e :: outs ++ [.sub .scalar (inSub (cur.length + hs.length) P.rel)]) := by
   intro ρ hcl r res hr hv
-  have hf : Fine w.env ρo ρ e := hcl.1
-  obtain ⟨⟨h1, -⟩, -⟩ := hcl.2 _ rfl
-  obtain ⟨h2, h3⟩ := over_clean h1
-  have hr' : Reads (cur ++ [none]) r (ρ ++ [valOf w.env ρo ρ e]) := hr.nones (hs := [Hoist.value e]) rfl
+  -- the rows below, after what the operand needs has given `ρ1`
+  have rest : ∀ ρ1, Hoists w db node ρo hs ρ ρ1 → ∃ ρ2, Hoists w db node ρo (hs ++ .value e :: outs) ρ ρ2 ∧ Fine w.env ρo ρ1 e ∧
+      ρ2[cur.length + hs.length]? = some (valOf w.env ρo ρ1 e) ∧ Hands to r ρ2 ps cols ∧ (inSub (cur.length + hs.length) P.rel).DocClean w db node ρ2 := fun ρ1 h1 => by
+    obtain ⟨hf, h2⟩ := hcl.left.right h1
+    obtain ⟨ρ2, h3⟩ := HClean.exists (h2 _ rfl)
+    have h4 : Hoists w db node ρo (hs ++ .value e :: outs) ρ ρ2 := h1.append ⟨_, rfl, h3⟩
+    obtain ⟨⟨h5, -⟩, -⟩ := hcl.right h4
+    obtain ⟨ext, rfl, hx⟩ := h1.ext
+    obtain ⟨more, e2, -⟩ := h3.ext
+    refine ⟨ρ2, h4, hf, ?_, hc.sim (ext := ext ++ [valOf w.env ρo (ρ ++ ext) e]) hr (by simp [hr.1, hx]; omega) (by rw [← List.append_assoc]; exact h3), h5⟩
+    rw [e2, List.append_assoc, List.getElem?_append_right (by simp [hr.1, hx]), List.length_append, hr.1, hx, Nat.sub_self]; rfl
   cases hv with
   | «in» h4 hp h5 h6 =>
     rename_i p l v vs
-    obtain ⟨ρ1, e0, h7⟩ := ha ρ trivial r _ hr h4
-    rw [show ρ1 = ρ from e0] at h7
+    obtain ⟨ρ1, e0, h7⟩ := ha ρ hcl.left.left r _ hr h4
+    obtain ⟨ρ2, hh, hf, hn, hands, h1⟩ := rest ρ1 e0
+    obtain ⟨h2, h3⟩ := over_clean h1
     have h8 := h7 [] (by simpa using hf)
     rw [List.append_nil] at h8
     cases h8
-    obtain ⟨l', t', e1, h9, h10, -⟩ := h _ _ _ (params_sees hr' hc hp) h2 h5
+    obtain ⟨l', t', e1, h9, h10, -⟩ := h _ _ _ (hands.sees hp) h2 h5
     cases e1
     obtain rfl := one_column hl hcols h10 h6
     obtain ⟨h11, -, -⟩ := h3 _ h9
-    have hg : ∀ a : AggCall, ∃ v, a.fn.Gives w node (argRows w (ρ ++ [valOf w.env ρo ρ e]) a (vs.map fun v => [v])) v := fun a => ⟨_, ⟨node, []⟩, default, rfl, rfl⟩
-    obtain ⟨m1, h12⟩ := hg ⟨.max, [inEq cur.length]⟩
-    obtain ⟨m2, h13⟩ := hg ⟨.max, [.call .isNull [inEq cur.length]]⟩
-    have hn : (ρ ++ [valOf w.env ρo ρ e])[cur.length]? = some (valOf w.env ρo ρ e) := by
-      rw [List.getElem?_append_right (by rw [hr.1]; exact Nat.le_refl _), hr.1, Nat.sub_self]; rfl
+    have hg : ∀ a : AggCall, ∃ v, a.fn.Gives w node (argRows w ρ2 a (vs.map fun v => [v])) v := fun a => ⟨_, ⟨node, []⟩, default, rfl, rfl⟩
+    obtain ⟨m1, h12⟩ := hg ⟨.max, [inEq (cur.length + hs.length)]⟩
+    obtain ⟨m2, h13⟩ := hg ⟨.max, [.call .isNull [inEq (cur.length + hs.length)]]⟩
     have h14 := (inSub_val hn (fun x hx => Core.Expr.eval_good _ _ _ _ (h11 _ (.head _) [x] (List.mem_map.2 ⟨x, hx, rfl⟩) _ (.head _))) h12 h13).2
-    have h15 := over_doc (e := inPick) h9 (aggs := [⟨.max, [inEq cur.length]⟩, ⟨.max, [.call .isNull [inEq cur.length]]⟩]) (vs := [m1, m2]) ⟨h12, h13, trivial⟩
+    have h15 := over_doc (e := inPick) h9 (aggs := [⟨.max, [inEq (cur.length + hs.length)]⟩, ⟨.max, [.call .isNull [inEq (cur.length + hs.length)]]⟩]) (vs := [m1, m2]) ⟨h12, h13, trivial⟩
     rw [h14] at h15
-    have hh : Hoists w db node ρo [.value e] ρ (ρ ++ [valOf w.env ρo ρ e]) := ⟨_, rfl, rfl⟩
-    exact ⟨_, ⟨_, rfl, _, ⟨_, h15, rfl⟩, rfl⟩, fun tail => has_val fun _ => val_last (hs := [Hoist.value e]) hr.1 hh _ tail⟩
+    exact ⟨_, hh.append ⟨_, ⟨_, h15, rfl⟩, rfl⟩, fun tail => has_val fun _ => val_last hr.1 hh _ tail⟩
   | inErr h4 | inNone h4 =>
-    obtain ⟨_, rfl, h7⟩ := ha ρ trivial r _ hr h4
+    obtain ⟨ρ1, e0, h7⟩ := ha ρ hcl.left.left r _ hr h4
+    obtain ⟨_, _, hf, _⟩ := rest ρ1 e0
     cases h7 [] (by simpa using hf)
   | subErr hp h5 =>
-    obtain ⟨l, t', h6, _⟩ := h _ _ _ (params_sees hr' hc hp) h2 h5
+    obtain ⟨ρ1, e0⟩ := HClean.exists hcl.left.left
+    obtain ⟨ρ2, _, _, _, hands, h1⟩ := rest ρ1 e0
+    obtain ⟨h2, -⟩ := over_clean h1
+    obtain ⟨l, t', h6, _⟩ := h _ _ _ (hands.sees hp) h2 h5
     cases h6
 
 theorem esim_array {t : Ty} {kind : String} (hk : kind = "ARRAY") {ty : Core.SqlType} {ps : List (Col × Bool)} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
     (hl : P.cols.length = 1) (hcols : P.cols = s.head.cols)
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols)
+    {outs : List Hoist} (hc : Handing to ρo cur cur.length ps cols outs)
     (h : SSim M x w db node ⟨cols, types⟩ s P) :
-    ESim M x to w db node ρo cur (.subquery t kind ps none s) (.col cur.length) [.sub .scalar (arraySub ty P.rel)] := by
+    ESim M x to w db node ρo cur (.subquery t kind ps none s) (.col (cur.length + outs.length)) (outs ++ [.sub .scalar (arraySub ty P.rel)]) := by
   intro ρ hcl r res hr hv
-  obtain ⟨⟨h1, -⟩, -⟩ := hcl
+  obtain ⟨ρ1, h0⟩ := HClean.exists hcl.left
+  obtain ⟨⟨h1, -⟩, -⟩ := hcl.right h0
+  have hands := hc.sim (ext := []) hr (by simpa using hr.1) (by simpa using h0)
   obtain ⟨h2, h3⟩ := over_clean h1
   cases hv with
   | array hp h5 h6 =>
     rename_i p l vs
-    obtain ⟨l', t', e1, h9, h10, -⟩ := h _ _ _ (params_sees hr hc hp) h2 h5
+    obtain ⟨l', t', e1, h9, h10, -⟩ := h _ _ _ (hands.sees hp) h2 h5
     cases e1
     obtain rfl := one_column hl hcols h10 h6
     obtain ⟨-, h11, -⟩ := h3 _ h9
@@ -247,16 +259,15 @@ theorem esim_array {t : Ty} {kind : String} (hk : kind = "ARRAY") {ty : Core.Sql
     have h13 := arrayAgg_val h12
     have h15 := over_doc (e := .ifNull (.col 0) (.lit ty (some (.arr [])))) h9 (aggs := [⟨.arrayAgg, [.col 0]⟩]) (vs := [_]) ⟨⟨⟨node, []⟩, default, rfl, rfl⟩, trivial⟩
     rw [arrPick.2, h13, arrArgs, show ∀ l : List Row, (default : Shuffle Row).run l = l from fun _ => rfl, firstCol_ones] at h15
-    have h16 : (arraySub ty P.rel).Doc w db node ρ [[some (.arr vs)]] := by
+    have h16 : (arraySub ty P.rel).Doc w db node ρ1 [[some (.arr vs)]] := by
       cases vs <;> exact h15
-    exact ⟨_, ⟨_, ⟨_, h16, rfl⟩, rfl⟩, fun tail => has_val fun _ =>
-      val_last (hs := []) (cur := cur) (db := db) (node := node) hr.1 rfl (some (.arr vs)) tail⟩
+    exact ⟨_, h0.append ⟨_, ⟨_, h16, rfl⟩, rfl⟩, fun tail => has_val fun _ => val_last hr.1 h0 (some (.arr vs)) tail⟩
   | arrayMany hp h5 h6 =>
-    obtain ⟨l', t', e1, h9, h10, -⟩ := h _ _ _ (params_sees hr hc hp) h2 h5
+    obtain ⟨l', t', e1, h9, h10, -⟩ := h _ _ _ (hands.sees hp) h2 h5
     cases e1
     obtain ⟨-, h11, -⟩ := h3 _ h9
     have h12 := Core.AggFn.run_good w ⟨node, []⟩ default _ _ (h11 _ (.head _) ⟨node, []⟩ default rfl)
-    have h13 : ¬ Core.InInt64 (Core.firstCol (argRows w ρ ⟨.arrayAgg, [.col 0]⟩ t')).length := by
+    have h13 : ¬ Core.InInt64 (Core.firstCol (argRows w ρ1 ⟨.arrayAgg, [.col 0]⟩ t')).length := by
       simpa [Core.firstCol, argRows, ← Each.length h10] using h6
     simp only [Core.AggFn.run, show ∀ l : List Row, (default : Shuffle Row).run l = l from fun _ => rfl, h13, ↓reduceIte] at h12
     split at h12
@@ -264,7 +275,7 @@ theorem esim_array {t : Ty} {kind : String} (hk : kind = "ARRAY") {ty : Core.Sql
       exact absurd (by rw [List.isEmpty_iff.1 h14]; decide) h13
     · cases h12
   | subErr hp h5 =>
-    obtain ⟨l, t', h6, _⟩ := h _ _ _ (params_sees hr hc hp) h2 h5
+    obtain ⟨l, t', h6, _⟩ := h _ _ _ (hands.sees hp) h2 h5
     cases h6
   | _ => simp at hk
 end

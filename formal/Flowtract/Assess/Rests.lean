@@ -82,7 +82,7 @@ theorem Expr.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀
     unfold Expr.conv at h
     simp only [bind, Except.bind] at h
     repeat' split at h
-    all_goals first | (cases h; done) | contradiction | (cases h; rfl)
+    all_goals first | (cases h; done) | contradiction | (cases h; simp [Hoist.canFail])
   | .call f t as, _, h => by
     simp only [Expr.conv, bind, Except.bind] at h
     split at h

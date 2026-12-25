@@ -890,27 +890,30 @@ theorem rsim_struct {t : Ty} {as : List Expr} {names : List String} {es : List C
 
 /-! ## Subqueries -/
 
-theorem params_exist {ps : List (Col × Bool)} {cols : List (Col × Nat)} {r : Asn} {ρ : Row} (hr : Reads cur r ρ)
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols) : ∃ p, Params o r ps p := by
-  have : ∃ vs, Each (fun (c : Col × Bool) v => (if c.2 then o c.1.id else r c.1.id) = some v) ps vs := by
-    refine Each.exists fun p hp => ?_
-    obtain ⟨q, _, h1, _, h3⟩ := Each.of_mem (Each.flip hc) p hp
-    obtain ⟨v, h4, _⟩ := hr.place h3
-    exact ⟨v, by simpa [h1] using h4⟩
-  obtain ⟨vs, h⟩ := this
-  exact ⟨_, vs, mapM_some.2 h, rfl⟩
+theorem const_runs : ∀ {outs : List Hoist} {vs : List Value} {ρ ρ' : Row}, Each (Const ρo) outs vs → HRuns w G node ρo outs ρ ρ' → ρ' = ρ ++ vs
+  | [], [], _, _, _, h => by rw [List.append_nil]; exact h
+  | _ :: _, _ :: _, _, _, ⟨⟨j, rfl, hj⟩, hc⟩, ⟨v, ⟨_, h1⟩, h⟩ => by
+    obtain rfl : v = _ := h1
+    rw [const_runs hc h, valOf, outer_pure hj, List.append_assoc]; rfl
+
+theorem Handing.real {n : Nat} {ps : List (Col × Bool)} {cols : List (Col × Nat)} {outs : List Hoist} (h : Handing o ρo cur n ps cols outs)
+    {r : Asn} {ρ ext ρ' : Row} (hr : Reads cur r ρ) (hn : (ρ ++ ext).length = n) (hh : HRuns w G node ρo outs (ρ ++ ext) ρ') : Hands o r ρ' ps cols := by
+  obtain ⟨vs, h1, h2⟩ := h
+  rw [const_runs h1 hh]; exact h2 r ρ ext hr hn
 
 theorem rsim_subquery {t : Ty} {k : Core.SubKind} {kind : String} {ps : List (Col × Bool)} {s : Scan} {cols : List (Col × Nat)}
     {types : List Core.SqlType} {P : Plan} (hk : (kind = "SCALAR" ∧ k = .scalar ∧ P.cols.length = 1) ∨ (kind = "EXISTS" ∧ k = .exists))
     (hcols : P.cols = s.head.cols)
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols)
+    {outs : List Hoist} (hc : Handing o ρo cur cur.length ps cols outs)
     (h : RSSim M x w G node ⟨cols, types⟩ s P) :
-    RSim M x o w G node ρo cur (.subquery t kind ps none s) (.col cur.length) [.sub k P.rel] := by
-  rintro ρ _ r ⟨v, ⟨t1, h1, h2, h3⟩, rfl⟩ hr tail
-  obtain ⟨p, hp⟩ := params_exist (o := o) hr hc
-  obtain ⟨l, t', h4, h5, h6, -⟩ := h p ρ t1 (params_sees hr hc hp) h1
+    RSim M x o w G node ρo cur (.subquery t kind ps none s) (.col (cur.length + outs.length)) (outs ++ [.sub k P.rel]) := by
+  intro ρ _ r hh hr tail
+  obtain ⟨ρ1, h0, v, ⟨t1, h1, h2, h3⟩, rfl⟩ := hh.split
+  have hands := hc.real (ext := []) hr (by simpa using hr.1) (by simpa using h0)
+  obtain ⟨p, hp⟩ := hands.exists
+  obtain ⟨l, t', h4, h5, h6, -⟩ := h p ρ1 t1 (hands.sees hp) h1
   replace h4 : t'.Perm t1 := by split at h4 <;> first | exact h4 | exact h4 ▸ .refl _
-  refine ⟨.ok v, by simpa using tells_last (hs := []) (G := G) (node := node) hr.1 rfl v tail, ?_⟩
+  refine ⟨.ok v, tells_last hr.1 h0 v tail, ?_⟩
   rcases hk with ⟨rfl, rfl, hl⟩ | ⟨rfl, rfl⟩
   · match l, t', t1, h6, h4.length_eq with
     | [], [], [], _, _ => subst h3; exact .scalarNone hp h5

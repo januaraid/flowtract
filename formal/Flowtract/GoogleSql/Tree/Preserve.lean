@@ -119,20 +119,21 @@ theorem subKind_ok {kind : String} {k : Core.SubKind} (h : subKind kind = .ok k)
     · cases h; exact .inr ⟨by assumption, rfl⟩
     · simp at h
 
-theorem handed_ok {cur : Slots} {ps : List (Col × Bool)} {cols : List (Col × Nat)} (h : handed cur ps = .ok cols) :
-    Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols :=
-  Each.mono (fun p q h => by
-    simp only [bind_ok, refuse_else] at h
-    obtain ⟨h6, i, h7, h⟩ := h
-    cases h; exact ⟨by simpa using h6, rfl, h7⟩) (mapM_ok h)
+theorem handed_ok {o : Asn} {ρo : Row} {O : Outer} {cur : Slots} {n : Nat} {ps : List (Col × Bool)} {x : List (Col × Nat) × List Hoist} (h : handed O cur n ps = .ok x) (hO : Sees O o ρo) :
+    Handing o ρo cur n ps x.1 x.2 := by
+  simp only [handed, bad_else] at h
+  obtain ⟨h1, h⟩ := h
+  obtain ⟨vs, h2, h3⟩ := handedFrom_ok hO h
+  have hn : (ps.map (·.1.id)).Nodup := by simpa [distinctIds, Function.comp_def] using h1
+  exact ⟨vs, h2, fun r ρ ext hr hl => ⟨hn, h3 r ρ ext hr hl⟩⟩
 
 /-- What the conversion of a subquery without an operand is. -/
 theorem subquery_ok {W : Withs} {O : Outer} {cur : Slots} {t : Ty} {kind : String} {ps : List (Col × Bool)} {s : Scan} {e : Core.Expr} {hs : List Hoist}
     (h : (Expr.subquery t kind ps none s).conv D W O cur = .ok (e, hs)) :
-    (kind = "ARRAY" ∧ s.head.ordered = false ∧ ∃ cols, handed cur ps = .ok cols ∧ ∃ types ty P, s.conv D W ⟨cols, types⟩ = .ok P ∧ P.cols.length = 1 ∧
-      e = .col cur.length ∧ hs = [.sub .scalar (arraySub ty P.rel)]) ∨
-    ∃ k, ((kind = "SCALAR" ∧ k = .scalar) ∨ (kind = "EXISTS" ∧ k = .exists)) ∧ ∃ cols, handed cur ps = .ok cols ∧ ∃ types P, s.conv D W ⟨cols, types⟩ = .ok P ∧
-      ¬(k = .scalar ∧ P.cols.length ≠ 1) ∧ e = .col cur.length ∧ hs = [.sub k P.rel] := by
+    (kind = "ARRAY" ∧ s.head.ordered = false ∧ ∃ r, handed O cur cur.length ps = .ok r ∧ ∃ types ty P, s.conv D W ⟨r.1, types⟩ = .ok P ∧ P.cols.length = 1 ∧
+      e = .col (cur.length + r.2.length) ∧ hs = r.2 ++ [.sub .scalar (arraySub ty P.rel)]) ∨
+    ∃ k, ((kind = "SCALAR" ∧ k = .scalar) ∨ (kind = "EXISTS" ∧ k = .exists)) ∧ ∃ r, handed O cur cur.length ps = .ok r ∧ ∃ types P, s.conv D W ⟨r.1, types⟩ = .ok P ∧
+      ¬(k = .scalar ∧ P.cols.length ≠ 1) ∧ e = .col (cur.length + r.2.length) ∧ hs = r.2 ++ [.sub k P.rel] := by
   by_cases hk : kind = "ARRAY"
   · subst hk
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
@@ -259,20 +260,19 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     cases h; exact ⟨esim_field ih, fun ρ hc r hr p e hp => by cases hp with | getField hp => exact Q ρ hc r hr p e hp⟩
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
+    obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
     cases h
-    obtain rfl : hs = [] := by simpa using h3
     obtain ⟨ih, Q⟩ := Expr.sim hx hO a h2
-    have S := esim_in (t := t) (by simpa using h1) ih (by simpa using h6) (conv_cols h5) (handed_ok h4) (Scan.sim hx s h5)
+    have S := esim_in (t := t) (by simpa using h1) ih (by simpa using h6) (conv_cols h5) (handed_ok h4 hO) (Scan.sim hx s h5)
     refine ⟨S, fun ρ hc r hr p e hp => ?_⟩
     cases hp with
     | sub => exact S.column (by simp) hc hr
-    | operand _ hp => exact Q ρ trivial r hr p e hp
+    | operand _ hp => exact Q ρ hc.left.left r hr p e hp
   | .subquery t kind ps none s, _, _, h => by
-    rcases subquery_ok h with ⟨rfl, _, cols, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk, cols, h1, types, P, h2, h3, rfl, rfl⟩
-    · have S : ESim (meaning D w node) x o w db node ρo cur (.subquery t "ARRAY" ps none s) (.col cur.length) [.sub .scalar (arraySub ty P.rel)] := esim_array rfl h3 (conv_cols h2) (handed_ok h1) (Scan.sim hx s h2)
+    rcases subquery_ok h with ⟨rfl, _, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk, ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
+    · have S : ESim (meaning D w node) x o w db node ρo cur (.subquery t "ARRAY" ps none s) (.col (cur.length + outs.length)) (outs ++ [.sub .scalar (arraySub ty P.rel)]) := esim_array rfl h3 (conv_cols h2) (handed_ok h1 hO) (Scan.sim hx s h2)
       exact ⟨S, fun ρ hc r hr p e hp => by cases hp; exact S.column (by simp) hc hr⟩
-    · refine (fun S => ⟨S, fun ρ hc r hr p e hp => by cases hp; exact S.column (by simp) hc hr⟩) (esim_subquery ?_ (conv_cols h2) (handed_ok h1) (Scan.sim hx s h2))
+    · refine (fun S => ⟨S, fun ρ hc r hr p e hp => by cases hp; exact S.column (by simp) hc hr⟩) (esim_subquery ?_ (conv_cols h2) (handed_ok h1 hO) (Scan.sim hx s h2))
       rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · exact .inl ⟨rfl, rfl, by simpa using h3⟩
       · exact .inr ⟨rfl, rfl⟩
