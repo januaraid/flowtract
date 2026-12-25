@@ -76,9 +76,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
   `insert_overwrite`, `microbatch` and snapshots in dbt, which needs up to three compile results
   (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first
   creation, an update and, where it is allowed, a full refresh. The report says per requirement which of them are proved.
-- **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF`, loops whose rounds can
-  be counted, temporary functions, `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself,
-  transactions, `ALTER TABLE` on columns.
+- **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF` (with INSERT,
+  UPDATE, MERGE, TRUNCATE and DELETE in its branches), loops whose rounds can be counted, temporary functions,
+  `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns.
 - **All value types of BigQuery**, constants of them, and most functions. What is listed by `flowtract describe`
   is computed from the conversion.
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
