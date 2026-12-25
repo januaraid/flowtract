@@ -7,9 +7,27 @@ import Flowtract.GoogleSql.Tree.Limits
 "Within the range" says that a table converts. What can then be proved for it can still rest on
 something outside: on external contracts, on the premises Flowtract generates about the capacity of the
 execution environment, on failures that the model permits although the SQL seems to avoid them, on the columns of a table that is
-there before the run, on the default time zone, and on facts about single statements. All of these are taken
+there before the run, on the default time zone, on a table at an earlier point in time, and on facts about single statements. All of these are taken
 from the conversion of this very target (`Translate.Delivered`), so that they are what `translate` and `verify` state.
 -/
+
+namespace Flowtract.GoogleSql.Core
+
+/-- 意味: 関数の結果が、引数のほかに `r` に依りうること（`BuiltinFn.varies`）。 -/
+def Fn.variesBy (r : Rest) : Fn → Bool
+  | .builtin f => f.varies.contains r
+  | _ => false
+
+/-- 意味: ノードの、どの場合の文も含めた、問い合わせの一覧。 -/
+def Stage.queries : Stage → List Rel
+  | .table q _ | .view q _ | .cached q _ => [q]
+  | .script s _ => s.map (·.2.rel)
+  | .update u => (u.create ++ u.update ++ u.refresh.getD []).map (·.2.rel)
+
+/-- 意味: 結果が `r` に依りうる関数を呼ぶノード。 -/
+def Stages.varying (es : Stages) (r : Rest) : List String := (es.filter fun x => x.2.queries.any (·.uses (Fn.variesBy r))).map (·.1)
+
+end Flowtract.GoogleSql.Core
 
 namespace Flowtract.Assess
 
@@ -22,34 +40,42 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `contracts` — 閉包のどこかのノードが呼ぶ、契約のある相手。上流だけが呼ぶものも入る。
 * `premises` — Flowtract が生成する、実行環境の容量についての前提の種類と、もとになったノード。
 * `clock` — 現在の日付や時刻を使うノード。1 つでもあれば、実行の時点についての前提を Flowtract が生成する。
+* `moment`、`session` — 値を定めきっていない関数の結果が、実行の時点（書式を指定した CAST が補う年と月）、実行する人（SESSION_USER）に依りうるノード。
 * `unprotected` — `IF` などの条件が、副問い合わせか外部の呼び出しを守らない式を持つノード。モデルは、その失敗を許す。
 * `limits` — データによっては BigQuery の上限を超えて失敗する呼び出しの種類と、それを持つノード。
 * `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューかマテリアライズドビューで、テーブルができた後に読むことを前提とするか（`Translate.readingTexts`）。
 * `states` — 実行の前の内容を持ち越すテーブル。在るなら期待する列を持つことが、目標の前提になる（`Translate.Delivered.states`）。
 * `statements` — 文について外で確かめることのあるノード（`Translate.Delivered.statementPremises`）。
-* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。 -/
+* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。
+* `earlier` — 閉包のどこかで、テーブルを過去の時点の内容で読むか（`Translate.versionPremise`）。 -/
 structure Rests where
   contracts : List Callee
   premises : List (SizeKind × List String)
   clock : List String
+  moment : List String
+  session : List String
   unprotected : List String
   limits : List (DataLimit × List String)
   laterRead : Bool
   states : List String
   statements : List String
   zone : Bool
+  earlier : Bool
 
 /-- 意味: 変換の結果から取り出す。`cs` はプロジェクトの契約。 -/
 def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rests :=
   { contracts := (T.nodes.flatMap (·.calls)).eraseDups
     premises := T.premises
     clock := T.clockNodes
+    moment := T.stages.varying .moment
+    session := T.stages.varying .session
     unprotected := (T.nodes.filter fun n => n.source.unprotected (Translate.treeDecls [] cs)).map (·.name)
     limits := DataLimit.nodes (Translate.treeDecls [] cs) T.trees
     laterRead := Translate.readingTexts.any T.readingPremises.contains
     states := T.states.map (·.table)
     statements := (T.statementPremises.map (·.1)).eraseDups
-    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise }
+    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
+    earlier := T.readingPremises.contains Translate.versionPremise }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
     f ∈ (Rests.of cs T).contracts ↔ ∃ n ∈ T.nodes, f ∈ n.calls := by
@@ -58,22 +84,25 @@ theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.De
 /-- One thing the result about a target rests on. Closed: no constructor carries a text.
 
 意味: 「範囲内」の対象に付ける印。外部契約に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること、データによる上限のある呼び出し、テーブルを読む論理ビューか
-マテリアライズドビューであること、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめること。 -/
+マテリアライズドビューであること、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめること、テーブルを過去の時点の内容で読むこと。 -/
 inductive Mark where
   | contract
   | size (k : SizeKind)
   | clock
+  | moment
+  | session
   | unprotected
   | limit (k : DataLimit)
   | laterRead
   | state
   | zone
   | statements
+  | earlier
   deriving DecidableEq
 
 namespace Mark
 
-def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .statements]
+def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .moment, .session, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .statements, .earlier]
 
 theorem mem_all (m : Mark) : m ∈ all := by
   cases m with
@@ -88,11 +117,14 @@ def name : Mark → String
   | .size .rowNumber => "premise added by Flowtract: ROW_NUMBER within INT64"
   | .size .length => "premise added by Flowtract: length of a string or an array within INT64"
   | .clock => "premise added by Flowtract: the current time is from 2000-01-01 on and before 2100-01-01 (UTC)"
+  | .moment => "a cast with FORMAT may take the year or the month from the moment of the run"
+  | .session => "a result depends on who runs the statement (SESSION_USER)"
   | .unprotected => "a condition that does not protect a subquery or an external call"
   | .limit .jsonText => "fails for some data: a JSON in a STRING nested more than 1,000 deep"
   | .limit .jsonValue => "fails for some data: a JSON value nested more than 500 deep"
   | .limit .pattern => "fails for some data: a very long LIKE pattern"
   | .laterRead => "a logical or materialized view that is read after its tables were built"
+  | .earlier => "a table read at an earlier point in time"
   | .state => "a table that is there before the run has the columns its SQL makes"
   | .zone => "the default time zone is UTC"
   | .statements => "something to confirm outside about single statements"
@@ -103,8 +135,14 @@ def text : Mark → String
     "What is proved for the table holds only as far as the external processing it calls, itself or in a table upstream, behaves as the contract in the Lean project says. That it does is confirmed outside Flowtract."
   | .size k => Translate.sizeStatement k ++ " Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report."
   | .clock => Translate.clockStatement ++ " Flowtract adds this premise about the moment of the run by itself, and shows it in the goals and the report. It says nothing about dates and times in the input data."
+  | .moment =>
+    "A cast of a text with FORMAT fills in the year, its upper digits or the month from the moment of the run where the text lacks them (CAST('03' AS DATE FORMAT 'DD')). The model permits a different value in every node and at a later reading, so nothing that needs the same value there can be proved. A format with a year of four digits and a month, for a text that begins with four digits, does not depend on the moment."
+  | .session =>
+    "SESSION_USER is the one who runs the statement. The model permits a different user in every node and at a later reading of a view, so nothing that needs the same user there can be proved."
   | .unprotected =>
     "A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it."
+  | .earlier =>
+    "The SQL of the table, or of a table upstream, reads a table at an earlier point in time (FOR SYSTEM_TIME AS OF). In the model that version is an input table of its own. That the point in time lies inside the time travel window and that the table had the declared columns then is confirmed outside Flowtract."
   | .limit k => k.text
   | .laterRead =>
     "The table is a logical view over tables of the project, or a materialized view. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. Who reads it, when, and what an external function then answers may differ from the run. What it shows at other times is not part of the model. Of a materialized view that may answer with older rows it holds of the contents one answer rests on, which can be of different moments; that the rows are the latest is not verified."
@@ -123,9 +161,12 @@ def Rests.marks (r : Rests) : List Mark :=
     | .contract => !r.contracts.isEmpty
     | .size k => r.premises.any (·.1 == k)
     | .clock => !r.clock.isEmpty
+    | .moment => !r.moment.isEmpty
+    | .session => !r.session.isEmpty
     | .unprotected => !r.unprotected.isEmpty
     | .limit k => r.limits.any (·.1 == k)
     | .laterRead => r.laterRead
+    | .earlier => r.earlier
     | .state => !r.states.isEmpty
     | .zone => r.zone
     | .statements => !r.statements.isEmpty
@@ -141,6 +182,22 @@ theorem Rests.size_marked {r : Rests} {p : SizeKind × List String} (h : p ∈ r
 theorem Rests.clock_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} (h : T.clockNodes ≠ []) :
     .clock ∈ (Rests.of cs T).marks :=
   List.mem_filter.2 ⟨Mark.mem_all _, by simpa [Rests.of] using h⟩
+
+/-- 題名: 実行の時点か実行する人に結果が依りうる関数を呼ぶノードがあれば、診断はその印を付ける
+
+変数:
+* `cs`、`T` — プロジェクトの契約と、変換の結果
+* `x`、`q` — ノードと、その問い合わせの 1 つ -/
+theorem Rests.varying_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {x : String × GoogleSql.Core.Stage} {q : GoogleSql.Core.Rel}
+    (hx : x ∈ T.stages) (hq : q ∈ x.2.queries) :
+    (q.uses (GoogleSql.Core.Fn.variesBy .moment) = true → .moment ∈ (Rests.of cs T).marks) ∧
+      (q.uses (GoogleSql.Core.Fn.variesBy .session) = true → .session ∈ (Rests.of cs T).marks) := by
+  have key : ∀ r, q.uses (GoogleSql.Core.Fn.variesBy r) = true → (!(T.stages.varying r).isEmpty) = true := fun r h => by
+    have hm : x.1 ∈ T.stages.varying r := List.mem_map_of_mem (List.mem_filter.2 ⟨hx, List.any_eq_true.2 ⟨q, hq, h⟩⟩)
+    cases hc : T.stages.varying r with
+    | nil => rw [hc] at hm; cases hm
+    | cons => rfl
+  exact ⟨fun h => List.mem_filter.2 ⟨Mark.mem_all _, key _ h⟩, fun h => List.mem_filter.2 ⟨Mark.mem_all _, key _ h⟩⟩
 
 theorem Rests.unprotected_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {n} (hn : n ∈ T.nodes)
     (h : n.source.unprotected (Translate.treeDecls [] cs) = true) : .unprotected ∈ (Rests.of cs T).marks := by
@@ -163,6 +220,12 @@ theorem Rests.laterRead_marked {cs : List Translate.ContractDecl} {T : Translate
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
   show Translate.readingTexts.any T.readingPremises.contains = true
   exact List.any_eq_true.2 ⟨p, hp, List.contains_iff_mem.2 h⟩
+
+theorem Rests.earlier_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
+    (h : Translate.versionPremise ∈ T.readingPremises) : .earlier ∈ (Rests.of cs T).marks := by
+  refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
+  show T.readingPremises.contains Translate.versionPremise = true
+  exact List.contains_iff_mem.2 h
 
 theorem Rests.zone_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
     (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by

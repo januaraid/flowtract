@@ -26,6 +26,10 @@ To move a project from `v0.1.0-dev.5`, in this order:
      in a run in which the table is not there, and every such run is a case of the goals.
    - **Declared columns** whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) are refused (3) unless they are
      marked `pseudo := true` (`docs/translate-guide.md` chapter 3).
+   - **Declared tables in the short form** `⟨"p.raw.orders", […]⟩` no longer compile: `Flowtract.Schema.Table` has a third field, `expires`. Write
+     `{ table := "p.raw.orders", columns := […] }`; a declaration with field names, and everything `import-bq-schema` wrote, stays as it is.
+     If an input table has a partition expiration, add it: `expires := .partitions "day" .day 2592000000` (the partitioning column, its unit, the
+     expiration in milliseconds), or `expires := .anyRow` if you do not know them. `import-bq-schema` now writes this from the metadata.
    - **Targets that were refused before** and read a dbt seed, a disabled Dataform table, a materialized view or a table that an operation
      makes: declare the columns of a seed or a disabled table like those of a source. A table that an operation of the pipeline makes is
      no input, so an assumption about it is refused: its rows follow from the statements of the operation.
@@ -68,6 +72,14 @@ To move a project from `v0.1.0-dev.5`, in this order:
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
 - **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
   from it: a NULL array is NULL there, not `[]`.
+- **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
+  of a run (`docs/translate-guide.md` chapter 3).
+- **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
+  `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. All that a proof knows of its rows is what you state.
+- **Partitions that expire** (`partitionExpirationDays`, `partition_expiration_days`, `expires` of a declared table): the rows that can be old enough
+  may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
+  not old enough is there. Where the statements of an operation set the expiration, any row of the table may be missing. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
+- Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
 - **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
   So is one with an ARRAY or a FLOAT64 column.
@@ -89,6 +101,12 @@ To move a project from `v0.1.0-dev.5`, in this order:
   2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
   a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose
   value the documentation leaves open (`builtins`).
+- **Rounding, partitioning, clustering:** a rounding mode written for a column or its table is followed, and you are asked about the
+  dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
+  do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no
+  default collation.
+- **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
+  have to confirm.
 - **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`
   query has been put in each place that reads it; the limit is 5,000,000.
 - **Format:** `flowtract read` writes `flowtract-read-output/3`. The names of the other formats are unchanged; the answers have

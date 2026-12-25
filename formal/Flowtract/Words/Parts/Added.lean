@@ -141,8 +141,9 @@ reading_phrase nwCfWrites (t : SqlType) (f : String) : "型{t}の日付や時刻
 reading_phrase nwCfUpper (f : String) : "CAST の書式{f}の英小文字を大文字に変えたもの" := CastFormat.upper f
 reading_phrase nwCfSteady (a t : SqlType) (f : String) : "型{a}から型{t}への、書式{f}での変換が、どの値でも失敗しないと分かっているかどうか" := CastFormat.steady a t f
 reading_phrase nwCfFails (a t : SqlType) (vs : List Value) : "型{a}から型{t}への、書式つきの変換が、引数{vs}で失敗しうるかどうか" note "引数は、値、書式、あればタイムゾーン。真でも、失敗するとは限らない。" := CastFormat.fails a t vs
-reading_phrase nwCfLasting (t : SqlType) (vs : List Value) : "型{t}への、書式つきの変換の、引数{vs}での結果が、いつ実行しても同じかどうか"
-  note "引数は、値、書式、あればタイムゾーン。文字列に無い年や月を実行の時点から補いうるなら、偽。" := CastFormat.lasting t vs
+reading_phrase nwCfDated (vs : List Value) : "書式つきの変換の引数{vs}から、足りない年や月を補わないと分かるかどうか"
+  note "引数は、値、書式、あればタイムゾーン。" := CastFormat.dated vs
+reading_phrase nwCfRests (t : SqlType) : "型{t}への、書式つきの変換の結果が、引数のほかに依りうるものと、そうなる引数の一覧" := CastFormat.rests t
 reading_noun nwCfDayDigits : "CAST の書式の日付を数字で書く要素と、同じものを書く FORMAT_DATE の要素の対応" := CastFormat.dayDigits
 reading_noun nwCfDayNames : "CAST の書式の月と曜日の名前を書く要素と、同じものを書く FORMAT_DATE の要素の対応" := CastFormat.dayNames
 reading_noun nwCfTimeDigits : "CAST の書式の時刻を数字で書く要素と、同じものを書く FORMAT_TIME の要素の対応" := CastFormat.timeDigits
@@ -226,7 +227,7 @@ reading_phrase nwItemEffect (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.
 
 reading_phrase nwDependingOn (ds : List String) (n : Adapter.RawNode) : "{n}の、宣言された依存先を{ds}にしたもの" := n.dependingOn ds
 reading_phrase nwNoProject (t : Adapter.Json) : "Dataform の対象{t}がプロジェクトだけを欠くときの、残りの名前（ほかは値なし）" := Adapter.Dataform.nameWithoutProject t
-reading_noun nwFilterPremise : "パーティションの列での絞り込みを必須にする設定が伴う、外部で確認する事実" := Adapter.Dataform.filterPremise
+reading_noun nwFilterPremise : "パーティションの列での絞り込みを必須にする設定が伴う、外部で確認する事実" := Adapter.filterPremise
 reading_phrase nwSignedWords (ws : List String) : "語の並び{ws}の、負の数の符号を後の数につないだもの" := Adapter.Dataform.signedWords ws
 reading_phrase nwIsInteger (w : String) : "語{w}が整数かどうか" := Adapter.Dataform.isInteger w
 reading_phrase nwIsRange (ws : List String) : "GENERATE_ARRAY の開き括弧の後の語{ws}が、2 つか 3 つの整数と閉じ括弧だけかどうか" := Adapter.Dataform.isRange ws

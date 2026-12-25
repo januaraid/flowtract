@@ -62,8 +62,8 @@ outcome of every external call. A target that is a view over tables is a node to
 all else that does not follow from the arguments of a function are its own.
 
 意味: パイプラインの実行の環境と、すべての外部呼び出しの結果。時刻はノードごとに異なりうる。作成者の前提はデータベースについてだけ述べるので、
-2 つのノードが同じ日に実行されることは、前提にできない。値を定めきっていない組み込み関数の値は、結果が引数だけで決まるなら（`BuiltinFn.lasting`）、
-どのノードでも同じ `fns` の値、そうでなければ、ノードごとの `own` の値である。例: SESSION_USER の値は、テーブルを作った利用者と、
+2 つのノードが同じ日に実行されることは、前提にできない。値を定めきっていない組み込み関数の値は、引数のほかに依るもの（`BuiltinFn.rests`）が、前提で固定した既定のタイムゾーンだけなら
+（`BuiltinFn.lasting`）、どのノードでも同じ `fns` の値、そうでなければ、ノードごとの `own` の値である。例: SESSION_USER の値は、テーブルを作った利用者と、
 ビューを読む利用者とで、違いうる。 -/
 structure RunWorld where
   day : String → Clock
@@ -79,9 +79,10 @@ def RunWorld.at (E : RunWorld) (node : String) : World := ⟨E.env node, E.ext�
 /-- 意味: すべてのノードで、外部呼び出しが、宣言された契約に従うこと。 -/
 def RunWorld.Conforms (E : RunWorld) (cs : List Contract) : Prop := ∀ n, (E.at n).Conforms cs
 
-/-- 題名: 結果が引数だけで決まる関数は、どのノードでも同じ引数に同じ値を返す
+/-- 題名: 結果が引数と既定のタイムゾーンだけで決まる関数は、どのノードでも同じ引数に同じ値を返す
 
-**What two nodes share**: the value of a function whose result rests on its arguments alone.
+**What two nodes share**: the value of a function whose result rests on its arguments and, at most, on the default time zone, which an outside
+premise fixes (`BuiltinFn.lasting_iff`).
 
 変数:
 * `E` — 実行の世界
@@ -91,13 +92,13 @@ theorem RunWorld.shared (E : RunWorld) (n m : String) {f : BuiltinFn} {vs : List
     (E.env n).fns.value f vs = (E.env m).fns.value f vs := by
   simp only [RunWorld.env, Fns.mix_value, h, ↓reduceIte]
 
-/-- The world `E` with the functions `F` for the node `n`, where the result does not rest on the arguments alone. -/
+/-- The world `E` with the functions `F` for the node `n`, where the result rests on more than the arguments and the default time zone. -/
 def RunWorld.withOwn (E : RunWorld) (n : String) (F : Fns) : RunWorld := { E with own := fun m => if m = n then F else E.own m }
 
-/-- 題名: 誰がいつ実行するかで変わりうる関数の値は、1 つのノードだけで別のものであってよく、契約には影響しない
+/-- 題名: 引数と既定のタイムゾーンのほかにも依る関数の値は、1 つのノードだけで別のものであってよく、契約には影響しない
 
 **What two nodes do not share.** For every world and every node there is a world that differs in that node only, in which each function whose
-result does not rest on its arguments alone has there any value its facts permit. A goal is about all these worlds, so no proof can use that
+result rests on more than its arguments and the default time zone has there any value its facts permit. A goal is about all these worlds, so no proof can use that
 such a value is the same in two nodes: not `SESSION_USER` of the one who built a table and of the one who reads a view over it.
 
 述べていないこと: 実際の BigQuery で、これらの値がノードの間で違うこと。

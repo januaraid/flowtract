@@ -212,7 +212,7 @@ end
 namespace Halves
 
 /-- 意味: 例の、更新前の状態を持つテーブル `t` のスキーマ。INT64 の列を 1 つ持つ。 -/
-def state : Schema.Table := ⟨"t", [{ name := "x", type := .int64 }]⟩
+def state : Schema.Table := { table := "t", columns := [{ name := "x", type := .int64 }] }
 
 /-- 意味: 1 つのテーブル `t` からなる例のパイプライン。`create` で作成し、`update` で書き直す。 -/
 def program (create update : Rel) : Program :=

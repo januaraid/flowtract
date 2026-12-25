@@ -162,7 +162,7 @@ theorem onColumn_same {γ : Type} {q : Option Bool} {n : String} {cs ds : List A
 * `x`、`y` — 操作の前と後の、列と、文がここまでに消した列の名前
 * `q` — IF EXISTS
 * `n`、`m` — 前の名前と、新しい名前 -/
-theorem rename_only {x y : List AlteredColumn × List String} {q : Option Bool} {n m : String} (h : alterStep x (.rename q n m) = .ok y) :
+theorem rename_only {x y : List AlteredColumn × List String} {q : Option Bool} {n m : String} {even : Option Bool} (h : alterStep even x (.rename q n m) = .ok y) :
     y.1.map (fun c => (c.type, c.limit, c.initial, c.source)) = x.1.map fun c => (c.type, c.limit, c.initial, c.source) := by
   simp only [alterStep] at h
   split at h

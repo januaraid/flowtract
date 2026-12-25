@@ -343,7 +343,7 @@ theorem Clock.InService.dateAt (h : c.InService) {env : Env} {z : String} (hz : 
   have hi : inner c.now = true := decide_eq_true (by
     simp only [Clock.InService, serviceStart, serviceEnd, timestampMin, timestampMax, dateMin, dateMax, dayMicros] at *; omega)
   have hf : (BuiltinFn.time .dateAt).entry.fails [some (.timestamp c.now), some (.str z)] = false := by
-    show (!(isZone z && inner c.now)) = false
+    show (!(isZone z && inner c.now) && _) = false
     rw [hz, hi]; rfl
   obtain ⟨v, hv⟩ := ha.succeeds hf
   refine (show Fn.app env (.builtin (.time .dateAt)) _ = _ from hv) ▸ ?_

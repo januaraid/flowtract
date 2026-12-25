@@ -47,6 +47,50 @@ def block (h : Array UInt32) (data : ByteArray) (off : Nat) : Array UInt32 := Id
     hh := g; g := f; f := e; e := d + t1; d := c; c := b; b := a; a := t1 + t2
   return #[h[0]! + a, h[1]! + b, h[2]! + c, h[3]! + d, h[4]! + e, h[5]! + f, h[6]! + g, h[7]! + hh]
 
+/-- The 64 rounds and the final addition of `block`, on words that are not boxed: `n` rounds are left, `i` is the next. -/
+def rounds (h w : Array UInt32) : Nat → Nat → (a b c d e f g hh : UInt32) → Array UInt32
+  | 0, _, a, b, c, d, e, f, g, hh =>
+    #[h[0]! + a, h[1]! + b, h[2]! + c, h[3]! + d, h[4]! + e, h[5]! + f, h[6]! + g, h[7]! + hh]
+  | n + 1, i, a, b, c, d, e, f, g, hh =>
+    let t1 := hh + (rotr e 6 ^^^ rotr e 11 ^^^ rotr e 25) + ((e &&& f) ^^^ ((~~~ e) &&& g)) + k[i]! + w[i]!
+    let t2 := (rotr a 2 ^^^ rotr a 13 ^^^ rotr a 22) + ((a &&& b) ^^^ (a &&& c) ^^^ (b &&& c))
+    rounds h w n (i + 1) (t1 + t2) a b c (d + t1) e f g
+
+theorem rounds_eq (h w : Array UInt32) : ∀ (n i : Nat) (s : UInt32 × UInt32 × UInt32 × UInt32 × UInt32 × UInt32 × UInt32 × UInt32),
+    (let r := (List.range' i n).foldl (fun s i =>
+        let (a, b, c, d, e, f, g, hh) := s
+        let t1 := hh + (rotr e 6 ^^^ rotr e 11 ^^^ rotr e 25) + ((e &&& f) ^^^ ((~~~ e) &&& g)) + k[i]! + w[i]!
+        let t2 := (rotr a 2 ^^^ rotr a 13 ^^^ rotr a 22) + ((a &&& b) ^^^ (a &&& c) ^^^ (b &&& c))
+        (t1 + t2, a, b, c, d + t1, e, f, g)) s
+     #[h[0]! + r.1, h[1]! + r.2.1, h[2]! + r.2.2.1, h[3]! + r.2.2.2.1, h[4]! + r.2.2.2.2.1, h[5]! + r.2.2.2.2.2.1,
+       h[6]! + r.2.2.2.2.2.2.1, h[7]! + r.2.2.2.2.2.2.2]) =
+    rounds h w n i s.1 s.2.1 s.2.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.2.2.2.1 s.2.2.2.2.2.2.1 s.2.2.2.2.2.2.2
+  | 0, _, _ => rfl
+  | n + 1, i, _ => rounds_eq h w n (i + 1) (_, _, _, _, _, _, _, _)
+
+/-- `block` as it is run. -/
+def blockRun (h : Array UInt32) (data : ByteArray) (off : Nat) : Array UInt32 := Id.run do
+  let mut w : Array UInt32 := Array.mkEmpty 64
+  for i in [0:16] do
+    let b (j : Nat) : UInt32 := (data.get! (off + 4 * i + j)).toUInt32
+    w := w.push ((b 0 <<< 24) ||| (b 1 <<< 16) ||| (b 2 <<< 8) ||| b 3)
+  for i in [16:64] do
+    let x := w[i - 15]!
+    let y := w[i - 2]!
+    let s0 := rotr x 7 ^^^ rotr x 18 ^^^ (x >>> 3)
+    let s1 := rotr y 17 ^^^ rotr y 19 ^^^ (y >>> 10)
+    w := w.push (w[i - 16]! + s0 + w[i - 7]! + s1)
+  return rounds h w 64 0 h[0]! h[1]! h[2]! h[3]! h[4]! h[5]! h[6]! h[7]!
+
+@[csimp] theorem block_eq : @block = @blockRun := by
+  funext h data off
+  unfold block blockRun
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size, List.forIn_pure_yield_eq_foldl, pure_bind,
+    Id.run_pure]
+  rw [show (64 - 0 + 1 - 1) / 1 = 64 from rfl]
+  generalize 64 = n
+  exact rounds_eq h _ n 0 (_, _, _, _, _, _, _, _)
+
 def hexDigit (n : UInt32) : Char :=
   if n < 10 then Char.ofNat (48 + n.toNat) else Char.ofNat (87 + n.toNat)
 

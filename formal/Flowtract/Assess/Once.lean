@@ -445,20 +445,26 @@ theorem next_plain (p : Partial ds cs) (l : Seen ds cs) : (p.next l).plain = p.p
       Translate.Progress.mk.injEq, and_true]
     exact seen_declared _ _ _
 
-/-- 意味: 使った変換が、名前を替えていない木のものなら、それを残す。 -/
-def Answered.kept (a : Answered ds cs) (moved : List String) : Option (Once ds cs) := if a.plan.tables.any moved.contains then none else a.once
+/-- 意味: 使った変換が、名前を替えず、期限で行が消えることも書き加えていない木のものなら、それを残す。 -/
+def Answered.kept (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) : Option (Once ds cs) :=
+  if a.plan.tables.any moved.contains then none else if Translate.loses n tables then none else a.once
 
-theorem Answered.kept_same (a : Answered ds cs) (moved : List String) (k : Dependency.NodeKind) :
-    ∀ o ∈ a.kept moved, (∃ v r, Translate.queryStage k (Translate.reading moved a.plan a.stmt) = .single v { o.stmt with asRead := r }) ∨
-      Translate.queryStage k (Translate.reading moved a.plan a.stmt) = .cached o.stmt := by
+theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) (k : Dependency.NodeKind) :
+    ∀ o ∈ a.kept n tables moved, (∃ v r, Translate.queryStage k (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) =
+        .single v { o.stmt with asRead := r }) ∨
+      Translate.queryStage k (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) = .cached o.stmt := by
   intro o ho
   unfold Answered.kept at ho
   split at ho
   · cases ho
   · rename_i h
-    have e : Translate.reading moved a.plan a.stmt = o.stmt := by rw [a.same o ho]; unfold Translate.reading; rw [ite_eq_right h]
-    rw [e]
-    cases k <;> first | exact .inl ⟨_, o.stmt.asRead, rfl⟩ | exact .inr rfl
+    split at ho
+    · cases ho
+    · rename_i hl
+      have e : Translate.reading moved a.plan (Translate.losing n tables a.stmt) = o.stmt := by
+        rw [a.same o ho, Translate.losing_same (Bool.eq_false_iff.2 hl)]; unfold Translate.reading; rw [ite_eq_right h]
+      rw [e]
+      cases k <;> first | exact .inl ⟨_, o.stmt.asRead, rfl⟩ | exact .inr rfl
 
 /-- `Translate.queryStep`, with the statements that were converted once. -/
 def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
@@ -471,12 +477,16 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
     | .error e => .error e
     | .ok none => .ok (.wait [r])
     | .ok (some a) =>
-        let reads := (a.plan.tables ++ a.stmt.scan.mentions).eraseDups
+        let named := a.plan.tables ++ a.stmt.scan.mentions
+        let reads := (named.map GoogleSql.Tree.current).eraseDups
         if !reads.all ((tables.map (·.table)).contains ·) then
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done
-            ⟨⟨x.node, x.sql, tables, Translate.queryStage x.node.kind (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, reads, a.notes ++ Translate.externalNotes x.node⟩,
-              a.kept p.moved, a.kept_same p.moved _⟩ a.columns
+            { done := { raw := x.node, sql := x.sql, tables
+                        source := Translate.queryStage x.node.kind (Translate.reading p.moved a.plan (Translate.losing x.node tables a.stmt))
+                        calls := a.plan.callees.eraseDups, reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node
+                        plain := if Translate.loses x.node tables then some a.plan else none }
+              once := a.kept x.node tables p.moved, same := a.kept_same x.node tables p.moved _ } a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload⟩, 
               ⟨r.id, r.entry.name, digest sha (k.map (·.requestDigest)) r.payload, digest sha (k.map (·.replyDigest)) a.payload⟩])
 
@@ -824,7 +834,8 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
     match conv with
     | .error r => Translate.stopReasons f.static.tr.name r
     | .ok cl =>
-      match cl.findSome? fun x => (Translate.outputFault? f x).map (x.name, ·) with
+      match (cl.findSome? fun x => (Translate.outputFault? f x).map (x.name, ·)).or
+          (Translate.pastFault? (Translate.usedInputs f p.plain.done ++ p.plain.done.flatMap fun d => Translate.leftTables d.raw.name d.source) (cl.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => Translate.stopUnsupported n "SQL" t
       | none =>
         match Translate.cachedFault? (f.static.sources.map (·.table)) p.plain.done cl with
@@ -882,7 +893,7 @@ def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : Li
           let kept := match keep sql payload with
             | some k => acc.kept.insert n.name k
             | none => acc.kept
-          (layouts.insert n.name (layout o.columns), tables.insert n.name (Translate.outputTable n.name o.columns),
+          (layouts.insert n.name (layout o.columns), tables.insert n.name (Translate.nodeTable n o.columns),
             { acc with once := acc.once.insert n.name o, kept })
         | none => (layouts, tables, acc)
       | _, _ => (layouts, tables, acc)
@@ -899,10 +910,10 @@ def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : Li
           -- the other tables of an operation, as in `Translate.seen` and `Translate.tablesAfter`
           let others := (o.done.source.others n.name).map fun x => (x, o.done.source.columnsOf x.2)
           let layouts := others.foldl (fun l x => (l.insert x.1.1 (layout x.2)).insert x.1.2 (layout x.2)) layouts
-          let tables := others.foldl (fun l x => l.insert x.1.1 (Translate.outputTable x.1.1 x.2)) tables
+          let tables := others.foldl (fun l x => l.insert x.1.1 (Translate.faded o.done.fading (Translate.outputTable x.1.1 x.2))) tables
           let visible := layouts.insert n.name (layout o.columns)
           (if o.done.source.isUpdate then visible.insert (GoogleSql.Core.after n.name) (layout o.columns) else visible,
-            tables.insert n.name (Translate.outputTable n.name o.columns),
+            tables.insert n.name (Translate.faded o.done.fading (Translate.nodeTable n o.columns)),
             { acc with kept := acc.kept.insert n.name k, steps := acc.steps.insert n.name o }))
     (tables.map fun _ => Translate.layout, tables, ({} : Stock sha ds cs))).2.2
 

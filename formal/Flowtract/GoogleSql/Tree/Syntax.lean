@@ -270,7 +270,8 @@ inductive Scan where
   /-- An aggregate, a set operation with DISTINCT, a PIVOT or an analytic scan that groups by a column of which equal values may be different ones (FLOAT64, INTERVAL,
   ARRAY, STRUCT), or an UNNEST joined under a condition. `written`: the scan as the analyzer writes it. `body`: the same table with a key that equal values
   share (`Tree.Keys`), or with the array of the elements that satisfy the condition (`Tree.ArrayOn`); the
-  reader writes it, and it is what is given a meaning and converted. -/
+  reader writes it, and it is what is given a meaning and converted. Also a table with FOR SYSTEM_TIME AS OF: its `body` reads the version under a name
+  of its own (`Tree.Past`). -/
   | keyed (head : Head) (written : Scan) (body : Scan)
   | analytic (head : Head) (input : Scan) (groups : List WinGroup)
   /-- `kind`: UNION_ALL, UNION_DISTINCT, …; every input with its columns, in the order of `head`. -/

@@ -112,15 +112,20 @@ def sample : CastFact → Datum
   | .floatToString => .str "0"
   | f => f.target.someValue
 
-/-- 意味: 結果が、変換する値だけで決まり、いつ実行しても同じであること。TIMESTAMP として読む文字列は、規則の変わりうるタイムゾーンの名前を含みうるので、そうでない。 -/
-def lasting : CastFact → Bool
-  | .stringToTimestamp | .stringToTimestampRange => false
-  | .stringToInt | .stringToNumeric | .stringToBignumeric | .stringToFloat | .stringToTime | .stringToDatetime | .stringToInterval
-  | .stringToDateRange | .stringToDatetimeRange | .floatToString | .parseNumeric | .parseBignumeric => true
+/-- The page calls the text of a FLOAT64 approximate, and does not say how a text is rounded to a FLOAT64.
+
+意味: 結果が、変換する値のほかに依るもの。TIMESTAMP として読む文字列は、規則の変わりうるタイムゾーンの名前を含みうる。含まなければ、既定のタイムゾーンで読む。
+FLOAT64 を書いた文字列と、文字列から読む FLOAT64 は、BigQuery の版に依る。 -/
+def rests : CastFact → RestsOn
+  | .stringToTimestamp | .stringToTimestampRange => .always [.zoneRules, .defaultZone]
+  | .floatToString | .stringToFloat => .always [.engine]
+  | .stringToInt | .stringToNumeric | .stringToBignumeric | .stringToTime | .stringToDatetime | .stringToInterval
+  | .stringToDateRange | .stringToDatetimeRange | .parseNumeric | .parseBignumeric => []
 
 def entry (f : CastFact) : Entry :=
   { Entry.of f.text [[f.source]] f.target with
-    known := f.known, total := decide (f = .floatToString), fact := f.fact, sample := fun _ => f.sample }
+    strict := true, nonNull := true
+    known := f.known, total := decide (f = .floatToString), fails := Entry.outside f.known, fact := f.fact, sample := fun _ => f.sample }
 
 theorem fact_known {f : CastFact} {vs : List Value} {r : Except Err Value} (h : f.known vs = some r) (d : Datum) : f.fact vs d = true := by
   unfold fact
@@ -151,13 +156,13 @@ theorem known_error {f : CastFact} {vs : List Value} {x : Err} (h : f.known vs =
 theorem entry_ok (f : CastFact) : f.entry.Ok := by
   refine Entry.ok_of (takes := (decide <| · ∈ [[f.source]])) (u := f.target) rfl rfl
     (fun h _ => by simpa [entry, Entry.of, Entry.giving] using h) (fun {ts vs r} _ _ h => ?_) (fun h => (known_error h).2)
-    f.sample_ok
+    (fun h h' => by have := h'.2.2.1; simp [entry, Entry.outside, Entry.gives, show f.known _ = _ from h] at this) f.sample_ok
   change f.known vs = some r at h
   refine ⟨?_, fun x hx => (known_error (hx ▸ h)).2⟩
   match r, h with
   | .error x, h =>
     obtain ⟨hf, rfl⟩ := known_error h
-    refine ⟨fun _ hn => ?_, by simp [entry, hf], rfl, rfl⟩
+    refine ⟨fun _ hn => ?_, by simp [entry, hf], by simp [entry, Entry.outside, Entry.gives, h], rfl⟩
     unfold known at h
     split at h <;> simp at h hn
   | .ok none, h =>
@@ -205,7 +210,7 @@ end CastFact
 
 instance : Partly CastFact where
   entry := CastFact.entry
-  lasting f _ := f.lasting
+  rests := CastFact.rests
   code f := [f.ctorIdx]
   ctor f := .mk f.name []
   all := CastFact.all
