@@ -755,7 +755,7 @@ formal model. What it rests on and does not establish:
 * **Where the documentation is silent and the model is not open.** AVG of NUMERIC and BIGNUMERIC rounds half away from zero (`GoogleSql.Core.avgValue`; source and
   observation); a range variable of the optional side of an outer join is a STRUCT of NULLs in a row without a partner (`GoogleSql.Tree.Expr.Ev.makeStruct`; one
   observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a temporary SQL function computes an argument once for
-  a call (`GoogleSql.Tree.inlined`; neither source nor observation). Every translation and every report says so.
+  a call (`GoogleSql.Tree.inlined`; one observation). Every translation and every report says so.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
@@ -783,9 +783,9 @@ formal model. What it rests on and does not establish:
   in a declaration and are premises only as stated assumptions. That a stored array is not NULL and has no NULL element is
   a premise too (`GoogleSql.Core.Row.Stored`): by the documentation of BigQuery a NULL array is stored as an
   empty one and an array with a NULL element is not stored. A table never holds a FLOAT64 -0.0 (documentation; that
-  0.0 is stored and the statement succeeds was observed for CREATE TABLE AS SELECT and INSERT, not for UPDATE and MERGE). The model does the same
+  0.0 is stored and the statement succeeds was observed for CREATE TABLE AS SELECT, INSERT, UPDATE and MERGE). The model does the same
   with the rows of a table node (`GoogleSql.Core.Row.write`), and takes no row of an external input or of an existing table to hold -0.0
-  (`GoogleSql.Core.Row.Stored`). Trusted, therefore: that UPDATE and MERGE store 0.0 as well; that a reader of a target view does not tell the zeros
+  (`GoogleSql.Core.Row.Stored`). Trusted, therefore: that a reader of a target view does not tell the zeros
   apart (the model gives 0.0 there too, though nothing is stored); that an external input that is a view holds no -0.0; and that no requirement,
   assumption or contract tells 0.0 and -0.0 apart. A computed zero keeps its sign within a statement, and no value that depends on it is settled (`Core/Stored.lean`). The premise on arrays is one about the external input tables and about the
   rows that a table which keeps its content has before the run (`Verify.statePremise`), never
