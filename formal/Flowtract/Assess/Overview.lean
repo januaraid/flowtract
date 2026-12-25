@@ -269,7 +269,7 @@ def NextStep.text : NextStep → String
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
   | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported."
   | .declareSource _ => "The SQL of these nodes reads a table that is neither built nor declared by the project. The details of the node name it; ask the user whether the declaration is missing."
-  | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is never known from it."
+  | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. What is known of each call is listed under contractsNeeded of the JSON form. Find out with the user, and from the documentation, what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown)."
   | .unsupported _ => "These nodes use a feature this version does not support; the details of each node say which. Report it. Do not rewrite the SQL only to get past it."
   | .formalize _ => "For these final tables requirements can be written now: flowtract init, then flowtract instruct --task formalize. Whether a requirement can be proved is not known yet."
 
@@ -339,9 +339,9 @@ theorem contract_need_listed (r : Result) (n : NodeReport) (hn : n ∈ r.nodes) 
   refine ⟨⟨n.name, o, callsFor n o, n.counted.any (·.cls != .additionalDefinition)⟩, ?_, rfl, rfl⟩
   exact List.mem_flatMap.2 ⟨n, hn, List.mem_map.2 ⟨o, List.mem_filter.2 ⟨ho, by simp [hc]⟩, rfl⟩⟩
 
-/-- 意味: 関数の名前が、契約を宣言できる形か（`Translate.names`）。 -/
+/-- 意味: 関数の名前が、契約を宣言できる形か（`contractible`）。 -/
 def declarableName (c : Provisional.Call) : Bool :=
-  (Translate.names c.name).isSome && !Translate.taken.contains c.name
+  contractible c.name
 
 def callJson (c : Provisional.Call) : Json :=
   .obj [("function", .str c.name), ("nameCanBeDeclared", .bool (declarableName c)),
