@@ -648,12 +648,12 @@ theorem stageConv_single {D : GoogleSql.Tree.Decls} {C : GoogleSql.Core.Decls} {
   by_cases h3 : (vs.plan r).type? C [] = some (found.map (·.2))
   · generalize (vs.plan r).tables.all (fun n => decide (n ≠ GoogleSql.Core.workName) && (C.tables n).isSome) = there
     cases there
-    · cases v <;> simp [h3] <;> rfl
+    · cases v <;> simp [h3, GoogleSql.Tree.Node.gated] <;> rfl
     · by_cases h5 : List.map (·.2) ((s.output.map (·.1)).zip (found.map (·.2))) ≠ found.map (·.2) ∨
         List.map (·.1) ((s.output.map (·.1)).zip (found.map (·.2))) ≠ s.output.map (·.1)
-      · cases v <;> simp [h3, h5] <;> rfl
-      · cases v <;> simp [h3, h5] <;> rfl
-  · cases v <;> simp [h3] <;> rfl
+      · cases v <;> simp [h3, h5, GoogleSql.Tree.Node.gated] <;> rfl
+      · cases v <;> simp [h3, h5, GoogleSql.Tree.Node.gated] <;> rfl
+  · cases v <;> simp [h3, GoogleSql.Tree.Node.gated] <;> rfl
 
 theorem readyConv_eq (uses : Callee → Bool) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views) (y : Ready ds cs) :
     readyConv uses visible C vs y = stageConv (declared cs visible uses) C vs (y.done.raw.name, y.done.source) := by
@@ -689,7 +689,7 @@ theorem stagesConv_cons (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (v
       · split <;> rfl
       · split
         · rfl
-        · rename_i r ts k h
+        · rename_i r ts k g h
           have h := Decidable.not_not.1 (not_or.1 h).1
           cases k with
           | true => rfl
@@ -699,7 +699,7 @@ theorem stagesConv_cons (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (v
       · rfl
   | cached s =>
     simp only [GoogleSql.Tree.stagesConv]
-    cases GoogleSql.Tree.nodesConv D C vs [⟨n, true, s⟩] with
+    cases GoogleSql.Tree.nodesConv D C vs [⟨n, true, s, none⟩] with
     | error e => rfl
     | ok cl =>
       simp only [bind, Except.bind]

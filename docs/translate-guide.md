@@ -366,6 +366,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 **スクリプトの `IF` と `CASE`。** 条件しだいで実行されたりされなかったりする分岐には、`DECLARE`、変数 1 つの `SET`、`INSERT`、`UPDATE`、`MERGE`、`DELETE`、`TRUNCATE`、`RAISE`、入れ子の `IF` と `CASE` を書ける。
 分岐を通らなければ、行を変える文はどの部分も計算されず、テーブルの行は変わらない。条件が NULL のときも、`ELSE` の側だけを通る。条件の計算が失敗すれば、実行が失敗する。
 だから、`IF n > 0 THEN INSERT … SELECT DIV(k, n) …; END IF` のように、`IF` でエラーを防ぐ書き方のままで、正常実行を証明できる。
+答えでは、分岐の中の文に `condition` が付く（`runsOnlyIfTrue`: 条件の値を持つテーブル、`otherwiseKeeps`: 実行しないときに残る、文の直前の内容）。どの条件のことかは、ノードの `conditions` が、スクリプトの中の番号で述べる。
 `CREATE`、`DROP`、`EXECUTE IMMEDIATE`、契約で扱う `CALL` などは断る（4）。
 
 **一方の分岐が必ず `RAISE` に行き着く** `IF` では、この制限が無い。正常に終わる実行では、もう一方の分岐だけが実行されるので、そちらには、`IF` の外と同じ文を書ける。条件がその分岐を選ぶことは、正常実行の証明の対象になる。

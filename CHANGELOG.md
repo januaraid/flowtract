@@ -79,6 +79,8 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF` (with INSERT,
   UPDATE, MERGE, TRUNCATE and DELETE in its branches), loops whose rounds can be counted, temporary functions,
   `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns.
+  A statement in a branch that is not taken is not run: nothing of it is computed, and it cannot fail. The report of a counterexample says which
+  branches its run took, by the number of the condition in the script.
 - **All value types of BigQuery**, constants of them, and most functions. What is listed by `flowtract describe`
   is computed from the conversion.
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,

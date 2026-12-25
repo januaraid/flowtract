@@ -2284,12 +2284,13 @@ def Model.lean (m : Model) : String :=
   "{ target := " ++ leanStr m.target ++ "\n    inputs := " ++ block (m.inputs.map Schema.Table.lean) ++
   (if m.contracts.isEmpty then "" else "\n    contracts := " ++ block (m.contracts.map contractLean)) ++
   "\n    nodes := " ++ block (m.nodes.map fun n =>
-    let (kind, q, cols) := match n.2 with
-      | .view q cols => (".view", q, cols)
-      | .table q cols => (".table", q, cols)
-      | .reading q cols => (".reading", q, cols)
-    "  (" ++ leanStr n.1 ++ ", " ++ kind ++ "\n      " ++ (relSyn q).lean "      " ++ "\n      [" ++
-      ", ".intercalate (cols.map fun t => (typeSyn t).lean "") ++ "])") ++
+    let types (cols : List GoogleSql.Core.SqlType) := "[" ++ ", ".intercalate (cols.map fun t => (typeSyn t).lean "") ++ "]"
+    let (kind, q, rows) := match n.2 with
+      | .view q cols => (".view", q, types cols)
+      | .table q cols => (".table", q, types cols)
+      | .reading q cols => (".reading", q, types cols)
+      | .result q d => (".result", q, "⟨" ++ types d.types ++ ", " ++ toString d.asRead ++ ", " ++ (Translate.gateSyn d.gate).lean "" ++ "⟩")
+    "  (" ++ leanStr n.1 ++ ", " ++ kind ++ "\n      " ++ (relSyn q).lean "      " ++ "\n      " ++ rows ++ ")") ++
   (if m.clocks.isEmpty then "" else "\n    clocks := [" ++ ", ".intercalate (m.clocks.map leanStr) ++ "]") ++
   (if m.order.isEmpty then "" else "\n    order := [" ++ ", ".intercalate (m.order.map fun x => "(" ++ leanStr x.1 ++ ", " ++ leanStr x.2 ++ ")") ++ "]") ++ " }"
 
