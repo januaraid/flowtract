@@ -1,0 +1,390 @@
+import Flowtract.GoogleSql.Core.Paths
+import Flowtract.GoogleSql.Core.Several
+import Flowtract.GoogleSql.Core.Keeps
+
+/-!
+# Flowtract.GoogleSql.Core.Nodes — a pipeline with many tables that keep their content, node by node
+
+With `k` tables that keep their content a run has `4 ^ k` cases, and the statements of a case are one list. Here the list is cut at the
+nodes: what is shown of one node is shown for the four branches of that node only, over any content of the earlier tables that has the properties shown
+of them. `StoredSteps.keep` and `StoredSteps.append` are the cut; `Stages.steps` puts the nodes together for every case.
+`Verify.Program.goals_by_node` is the form for the goals.
+-/
+
+namespace Flowtract.GoogleSql.Core
+
+/-! ## What can be stored and what cannot fail, from the form alone -/
+
+/-- 意味: どの値も書き込める型の列であること。書き込みに失敗しうるのは、NULL の要素を持つ配列だけである。 -/
+def SqlType.alwaysStored (t : SqlType) : Bool := t.storedAsIs || match t with | .float64 => true | _ => false
+
+theorem Row.write_always : ∀ {ts : List SqlType}, ts.all SqlType.alwaysStored = true → ∀ r : Row, r.write ts ≠ none
+  | _, _, [] => by unfold Row.write Datum.writeFields; exact nofun
+  | [], _, _ :: _ => by unfold Row.write Datum.writeFields; exact nofun
+  | t :: ts, h, v :: r => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    obtain ⟨r', hr⟩ := Option.ne_none_iff_exists'.1 (Row.write_always h.2 r)
+    have h1 := h.1
+    unfold SqlType.alwaysStored at h1
+    rcases Bool.or_eq_true_iff.1 h1 with h1 | h1
+    · rw [Row.write_cons_asIs h1 hr]; exact nofun
+    · split at h1
+      · obtain ⟨v', e⟩ := Row.write_cons_float (v := v) hr
+        rw [e]; exact nofun
+      · cases h1
+
+/-- 意味: 文が、どのデータでも失敗しないことが、式の形だけから分かること。ビューは、読むテーブルの文の中で調べる。 -/
+def Node.quiet (vs : Views) : Node → Bool
+  | .view .. => true
+  | .table q cols => ((vs.plan q).push []).quiet && cols.all SqlType.alwaysStored
+
+/-! ## Cutting a list of statements -/
+
+namespace Closure
+
+/-- 意味: 文の並びの後で読める表。 -/
+def after (D : Decls) : Closure → Decls
+  | [] => D
+  | (_, .view ..) :: rest => after D rest
+  | (n, .table _ cols) :: rest => after (D.set n cols) rest
+
+theorem after_contracts : ∀ (ns : Closure) {D : Decls}, (after D ns).contracts = D.contracts
+  | [], _ => rfl
+  | (_, .view ..) :: rest, _ => after_contracts rest
+  | (_, .table _ _) :: rest, _ => (after_contracts rest).trans rfl
+
+theorem after_other : ∀ (ns : Closure) {D : Decls} {m : String}, m ∉ ns.map (·.1) → (after D ns).tables m = D.tables m
+  | [], _, _, _ => rfl
+  | (_, .view ..) :: rest, _, _, h => after_other rest (List.not_mem_of_not_mem_cons h)
+  | (n, .table _ cols) :: rest, D, m, h => by
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    exact (after_other rest (D := D.set n cols) h.2).trans (by simp [Decls.set, h.1])
+
+theorem after_made : ∀ {ns : Closure} {D : Decls} {m : String} {q : Rel} {cols : List SqlType}, (ns.map (·.1)).Nodup →
+    (m, .table q cols) ∈ ns → (after D ns).tables m = some cols
+  | [], _, _, _, _, _, h => nomatch h
+  | x :: rest, D, m, q, cols, hn, h => by
+    obtain ⟨h1, h2⟩ := List.nodup_cons.1 hn
+    rcases List.mem_cons.1 h with rfl | hr
+    · exact (after_other rest (D := D.set m cols) h1).trans (by simp [Decls.set])
+    · obtain ⟨n, _ | _⟩ := x <;> exact after_made (ns := rest) h2 hr
+
+theorem typed_append : ∀ (ns : Closure) {D : Decls} {vs : Views} {rest : Closure},
+    typed D vs (ns ++ rest) = (typed D vs ns && typed (after D ns) (views vs ns) rest)
+  | [], _, _, _ => rfl
+  | (n, .view q cols) :: ns, D, vs, rest => by simp only [List.cons_append, typed, typed_append ns, after, views, Bool.and_assoc]
+  | (n, .table q cols) :: ns, D, vs, rest => by simp only [List.cons_append, typed, typed_append ns, after, views, Bool.and_assoc]
+
+section
+variable {E : RunWorld} {inv inv' : Database → Prop}
+
+/-- What is shown of the last state may be weakened. -/
+theorem StoredSteps.mono : ∀ {ns : Closure} {D : Decls} {vs : Views} {db : Database},
+    StoredSteps E inv D vs ns db → (∀ db', inv db' → inv' db') → StoredSteps E inv' D vs ns db
+  | [], _, _, _, h, hi => hi _ h
+  | (_, .view ..) :: ns, _, _, _, h, hi => by unfold StoredSteps at h ⊢; exact StoredSteps.mono h hi
+  | (_, .table ..) :: ns, _, _, _, h, hi => fun ch =>
+    ⟨(h ch).1, fun he => ⟨((h ch).2 he).1, fun t hp => StoredSteps.mono (((h ch).2 he).2 t hp) hi⟩⟩
+
+/-- **Statements change only the tables they make, and each has rows of its columns.** -/
+theorem StoredSteps.keep : ∀ {ns : Closure} {D : Decls} {vs : Views} {db : Database}, E.Conforms D.contracts → D.Fits db →
+    typed D vs ns = true → StoredSteps E inv D vs ns db →
+    StoredSteps E (fun db' => inv db' ∧ (after D ns).Fits db' ∧ ∀ m ∉ ns.map (·.1), db' m = db m) D vs ns db
+  | [], _, _, _, _, hf, _, h => ⟨h, hf, fun _ _ => rfl⟩
+  | (n, .view q cols) :: ns, D, vs, db, hE, hf, ht, h => by
+    simp only [typed, Bool.and_eq_true] at ht
+    unfold StoredSteps at h ⊢
+    exact (StoredSteps.keep hE hf ht.2 h).mono fun db' ⟨h1, h2, h3⟩ => ⟨h1, h2, fun m hm => h3 m (List.not_mem_of_not_mem_cons hm)⟩
+  | (n, .table q cols) :: ns, D, vs, db, hE, hf, ht, h => fun ch => by
+    simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
+    refine ⟨(h ch).1, fun he => ⟨((h ch).2 he).1, fun t hp => ?_⟩⟩
+    have hs : ∀ r ∈ t, r.Stored cols := fun r hr =>
+      have hr := hp.mem_iff.2 hr
+      ⟨Rel.answer_typed (hE n) hf ht.1 r hr, Rel.answer_stored r hr⟩
+    refine (StoredSteps.keep (D := D.set n cols) hE (hf.set hs) ht.2 (((h ch).2 he).2 t hp)).mono fun db' ⟨h1, h2, h3⟩ => ⟨h1, h2, fun m hm => ?_⟩
+    simp only [List.map_cons, List.mem_cons, not_or] at hm
+    exact (h3 m hm.2).trans (by simp [Database.set, hm.1])
+
+/-- **The statements after a cut are shown from what holds at the cut.** -/
+theorem StoredSteps.append : ∀ {ns rest : Closure} {D : Decls} {vs : Views} {db : Database}, StoredSteps E inv' D vs ns db →
+    (∀ db', inv' db' → StoredSteps E inv (after D ns) (views vs ns) rest db') → StoredSteps E inv D vs (ns ++ rest) db
+  | [], _, _, _, _, h, hr => hr _ h
+  | (_, .view ..) :: ns, _, _, _, _, h, hr => by unfold StoredSteps at h; exact StoredSteps.append (ns := ns) h hr
+  | (_, .table ..) :: ns, _, _, _, _, h, hr => fun ch =>
+    ⟨(h ch).1, fun he => ⟨((h ch).2 he).1, fun t hp => StoredSteps.append (((h ch).2 he).2 t hp) hr⟩⟩
+
+/-- 意味: 文の並びのどの文も、どのデータでも失敗しないことが、形だけから分かること。 -/
+def quiet : Views → Closure → Bool
+  | _, [] => true
+  | vs, (n, .view q _) :: rest => quiet ((n, vs.plan q) :: vs) rest
+  | vs, (_, .table q cols) :: rest => Node.quiet vs (.table q cols) && quiet vs rest
+
+theorem StoredSteps.quiet : ∀ {ns : Closure} {D : Decls} {vs : Views} {db : Database}, Closure.quiet vs ns = true →
+    StoredSteps E (fun _ => True) D vs ns db
+  | [], _, _, _, _ => trivial
+  | (_, .view ..) :: _, _, _, _, h => by unfold StoredSteps; exact StoredSteps.quiet h
+  | (_, .table ..) :: _, _, _, _, h => fun ch => by
+    simp only [Closure.quiet, Node.quiet, Bool.and_eq_true] at h
+    exact ⟨Rel.quiet_risks _ h.1.1 _ _ _, fun _ => ⟨fun r _ => Row.write_always h.1.2 r, fun t _ => StoredSteps.quiet h.2⟩⟩
+
+end
+end Closure
+
+/-! ## The nodes of a pipeline -/
+
+/-- 意味: ノードが作り、後のノードが読めるテーブルの、モデルの中での名前と列の型。実行の前の内容を持つノードでは、`after n` の名前の、
+実行の後のテーブルである。ビューには無い。 -/
+def Stage.made (n : String) : Stage → List (String × List SqlType)
+  | .table _ cols => [(n, cols)]
+  | .view .. => []
+  | .script _ outs => outs.map Output.told
+  | .update u => [(after n, u.cols)]
+
+/-- 意味: ノードの後で参照できるビュー。どの場合にも同じである。 -/
+def Stage.views (n : String) (vs : Views) : Stage → Views
+  | .view q _ => (n, vs.plan q) :: vs
+  | _ => vs
+
+/-- 意味: ノードのどの場合のどの文も、どのデータでも失敗しないことが、形だけから分かること。 -/
+def Stage.quiet (n : String) (vs : Views) (x : Stage) : Bool :=
+  [true, false].all fun a => [true, false].all fun b => (x.closure n ⟨a, b⟩).quiet vs
+
+theorem Stage.quiet_closure {n : String} {vs : Views} {x : Stage} (h : x.quiet n vs = true) (b : Branch) : (x.closure n b).quiet vs = true := by
+  simp only [Stage.quiet, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at h
+  rcases b with ⟨_ | _, _ | _⟩
+  · exact h.2.2
+  · exact h.2.1
+  · exact h.1.2
+  · exact h.1.1
+
+theorem Stage.closure_views (n : String) (vs : Views) (x : Stage) (b : Branch) : Closure.views vs (x.closure n b) = x.views n vs := by
+  have seg : ∀ (s : Segment) (vs : Views), Closure.views vs s.closure = vs := by
+    intro s
+    induction s with
+    | nil => exact fun _ => rfl
+    | cons y s ih => exact fun vs => ih vs
+  cases x with
+  | script s _ => exact seg s vs
+  | update u => exact seg _ vs
+  | _ => rfl
+
+namespace Stages
+
+/-- 意味: ノードの並びの後で参照できるビュー。 -/
+def views (es : Stages) : Views := es.foldl (fun vs x => x.2.views x.1 vs) []
+
+/-- 意味: `hand` に挙げたノードのほかは、どの場合のどの文も、どのデータでも失敗しないことが、形だけから分かること。ノードの名前は互いに異なる。 -/
+def quietBut (hand : List String) (es : Stages) : Bool :=
+  decide (es.map (·.1)).Nodup && go [] es
+where go : Views → Stages → Bool
+  | _, [] => true
+  | vs, x :: rest => (hand.contains x.1 || x.2.quiet x.1 vs) && go (x.2.views x.1 vs) rest
+
+/-- 意味: 並びの中のノード `n` が作る、モデルの中での名前が `m` のテーブルの、列の型。 -/
+def madeBy (es : Stages) (n m : String) : Option (List SqlType) := (es.lookup n).bind fun x => (x.made n).lookup m
+
+/-- 意味: ノードの並び `pre` を実行したところのデータベース `db` について、分かっていること。`db₀` は、実行の前のデータベース。
+* `inputs` — 入力のテーブルは、実行の前のままであること。
+* `made` — 前のノードが作ったテーブルがあり、どの行もその列のもので、`hand` に挙げたノードのテーブルでは、示した性質 `Good` も成り立つこと。 -/
+structure Before (D : Decls) (hand : List String) (Good : String → Table → Prop) (pre : Stages) (db₀ db : Database) : Prop where
+  inputs : ∀ m cols, D.tables m = some cols → db m = db₀ m
+  made : ∀ n m cols, pre.madeBy n m = some cols → ∃ t, db m = some t ∧ (∀ r ∈ t, r.Stored cols) ∧ (n ∈ hand → Good m t)
+
+/-- 意味: 1 つのノードについて示すこと。ノード `n` は、並び `pre` の次にある `x` である。その 4 つの場合 `b` のどれでも、ノードの文が失敗せず、
+作るテーブルに性質 `Good` が成り立つ。
+* `db` — 前のノードを実行したところのデータベース。`Before` のことだけが分かっている。
+* 実行の前の内容を持つノードでは、名前 `n` のテーブルは、実行の前のままである。
+* 契約のほかに、宣言 `D₁` について分かることは無い。 -/
+def NodeSteps (E : RunWorld) (D : Decls) (hand : List String) (Good : String → Table → Prop) (pre : Stages) (n : String) (x : Stage)
+    (b : Branch) (db₀ : Database) : Prop :=
+  ∀ (D₁ : Decls) (db : Database), D₁.contracts = D.contracts → Before D hand Good pre db₀ db → (x.state?.isSome = true → db n = db₀ n) →
+    Closure.StoredSteps E (fun db' => ∀ o ∈ x.made n, ∃ t, db' o.1 = some t ∧ Good o.1 t) D₁ pre.views (x.closure n b) db
+
+variable {p : String → Branch}
+
+theorem closure_append (es fs : Stages) : closure (es ++ fs) p = closure es p ++ closure fs p := by simp [closure]
+
+/-- Every table a node makes for the later ones is made by a statement, in every case. -/
+theorem made_mem : ∀ {es : Stages} {D : Decls} {vs : Views}, typed D vs es = true → ∀ x ∈ es, ∀ b, ∀ o ∈ x.2.made x.1,
+    ∃ q, (o.1, Node.table q o.2) ∈ x.2.closure x.1 b
+  | [], _, _, _, _, hx, _, _, _ => nomatch hx
+  | (n, x) :: rest, D, vs, h, y, hy, b, o, ho => by
+    have seg : ∀ {s : Segment} {D₁ : Decls} {outs : List (String × List SqlType)}, s.ok D₁ vs outs = true → ∀ o ∈ outs,
+        ∃ q, (o.1, Node.table q o.2) ∈ s.closure := fun hs o ho => by
+      obtain ⟨z, hz, e⟩ := List.mem_map.1 ((Segment.ok_iff.1 hs).2 o ho)
+      cases e
+      exact ⟨z.2.rel, List.mem_map.2 ⟨z, hz, rfl⟩⟩
+    rcases List.mem_cons.1 hy with rfl | hr
+    · cases x with
+      | view => cases ho
+      | table q cols => obtain rfl := List.mem_singleton.1 ho; exact ⟨q, List.mem_singleton.2 rfl⟩
+      | script s outs => simp only [typed, Bool.and_eq_true] at h; exact seg h.1 o ho
+      | update u =>
+        simp only [typed, Bool.and_eq_true] at h
+        rcases u.segment_cases b with e | ⟨-, e⟩ | ⟨s, hs, e⟩ <;> simp only [Stage.closure, e]
+        · exact seg h.1.1.1 o ho
+        · exact seg h.1.1.2 o ho
+        · rw [hs] at h; exact seg h.1.2 o ho
+    · cases x <;> simp only [typed, Bool.and_eq_true] at h <;> exact made_mem h.2 y hr b o ho
+
+theorem views_closure (es : Stages) : Closure.views [] (es.closure p) = es.views := by
+  have app : ∀ (a b : Closure) (vs : Views), Closure.views vs (a ++ b) = Closure.views (Closure.views vs a) b := by
+    intro a
+    induction a with
+    | nil => exact fun _ _ => rfl
+    | cons y a ih => obtain ⟨m, _ | _⟩ := y <;> exact fun b vs => ih b _
+  suffices ∀ (es : Stages) vs, Closure.views vs (es.closure p) = es.foldl (fun vs x => x.2.views x.1 vs) vs from this es []
+  intro es
+  induction es with
+  | nil => exact fun _ => rfl
+  | cons x es ih => intro vs; rw [closure_cons, app, x.2.closure_views, ih]; rfl
+
+private theorem views_snoc (es : Stages) (x : String × Stage) : views (es ++ [x]) = x.2.views x.1 es.views := by simp [views]
+
+private theorem go_append {hand : List String} : ∀ {pre post : Stages} {vs : Views}, quietBut.go hand vs (pre ++ post) = true →
+    quietBut.go hand (pre.foldl (fun vs x => x.2.views x.1 vs) vs) post = true
+  | [], _, _, h => h
+  | x :: pre, post, vs, h => by
+    simp only [List.cons_append, quietBut.go, Bool.and_eq_true] at h
+    exact go_append (pre := pre) h.2
+
+private theorem made_names {x : String × Stage} {b : Branch} {o : String × List SqlType}
+    (h : ∃ q, (o.1, Node.table q o.2) ∈ x.2.closure x.1 b) : o.1 ∈ x.2.names x.1 :=
+  let ⟨_, h⟩ := h
+  (Stage.closure_names x.1 b x.2 _ (List.mem_map.2 ⟨_, h, rfl⟩)).1
+
+private theorem mem_of_lookup {β : Type} : ∀ {l : List (String × β)} {n : String} {v : β}, l.lookup n = some v → (n, v) ∈ l
+  | (m, w) :: l, n, v, h => by
+    rw [List.lookup_cons] at h
+    split at h
+    · rename_i e; cases h; rw [beq_iff_eq.1 e]; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_of_lookup h)
+
+/-- 題名: パイプラインのどの場合も、ノードごとに、そのノードの 4 つの場合だけを示せばよい
+
+**The nodes put together, for one case `p` that is any case.** `hand` are the nodes for which something is shown (`hs`); the others cannot fail by their
+form (`hq`), and nothing is said of their rows.
+
+変数:
+* `Good` — テーブルごとに示す性質。名前は、モデルの中での名前
+* `inv` — 最後のデータベースについて示すこと -/
+theorem steps {E : RunWorld} {D : Decls} {hand : List String} {Good : String → Table → Prop} {es : Stages} {db₀ : Database}
+    {inv : Database → Prop} (hw : WellTyped D es) (hE : E.Conforms D.contracts) (hf : (es.stateDecls p D).Fits db₀)
+    (hq : es.quietBut hand = true)
+    (hs : ∀ pre n x post, es = pre ++ (n, x) :: post → n ∈ hand → NodeSteps E D hand Good pre n x (p n) db₀)
+    (hi : ∀ db, Before D hand Good es db₀ db → inv db) :
+    Closure.StoredSteps E inv (es.stateDecls p D) [] (es.closure p) db₀ := by
+  have hc := hw.closure p
+  have hnames := hw.names
+  simp only [quietBut, Bool.and_eq_true, decide_eq_true_eq] at hq
+  -- what holds after the nodes `pre`
+  let At (pre : Stages) (db : Database) : Prop :=
+    (Closure.after (es.stateDecls p D) (pre.closure p)).Fits db ∧ (∀ m ∉ (pre.closure p).map (·.1), db m = db₀ m) ∧
+      ∀ x ∈ pre, x.1 ∈ hand → ∀ o ∈ x.2.made x.1, ∃ t, db o.1 = some t ∧ Good o.1 t
+  have before : ∀ pre post db, es = pre ++ post → At pre db → Before D hand Good pre db₀ db := by
+    rintro pre post db rfl ⟨h1, h2, h3⟩
+    have hsub : ∀ m ∈ (closure pre p).map (·.1), m ∈ (closure (pre ++ post) p).map (·.1) := fun m hm => by
+      rw [closure_append, List.map_append]; exact List.mem_append_left _ hm
+    refine ⟨fun m cols hm => h2 m fun hn => ?_, fun n m cols hm => ?_⟩
+    · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (hsub m hn)
+      obtain ⟨z, hz, hy⟩ := List.mem_flatMap.1 hy
+      rw [hw.inputs _ (List.mem_flatMap.2 ⟨z, hz, (Stage.closure_names z.1 (p z.1) z.2 _ (List.mem_map_of_mem hy)).1⟩)] at hm
+      cases hm
+    · obtain ⟨x, hx, ho⟩ := Option.bind_eq_some_iff.1 hm
+      have hx := mem_of_lookup hx
+      have ho := mem_of_lookup ho
+      obtain ⟨q, hq'⟩ := made_mem hw.types (n, x) (List.mem_append_left _ hx) (p n) (m, cols) ho
+      have hmem : (m, Node.table q cols) ∈ closure pre p := List.mem_flatMap.2 ⟨(n, x), hx, hq'⟩
+      have hn : ((closure pre p).map (·.1)).Nodup := by
+        have := hc.names
+        rw [closure_append, List.map_append] at this
+        exact (List.nodup_append.1 this).1
+      obtain ⟨t, ht, hr⟩ := h1 m cols (Closure.after_made hn hmem)
+      refine ⟨t, ht, hr, fun hh => ?_⟩
+      obtain ⟨t', ht', hg⟩ := h3 (n, x) hx hh (m, cols) ho
+      cases ht.symm.trans ht'
+      exact hg
+  have main : ∀ post pre db, es = pre ++ post → At pre db →
+      Closure.StoredSteps E inv (Closure.after (es.stateDecls p D) (pre.closure p)) pre.views (closure post p) db := by
+    intro post
+    induction post with
+    | nil =>
+      intro pre db he h
+      exact hi db (by have := before pre [] db he h; rwa [show pre = es by simpa using he.symm] at this)
+    | cons x post ih =>
+      intro pre db he h
+      have he' : es = (pre ++ [x]) ++ post := by simpa using he
+      have hcon : (Closure.after (es.stateDecls p D) (pre.closure p)).contracts = D.contracts := Closure.after_contracts _
+      have ht : Closure.typed (Closure.after (es.stateDecls p D) (pre.closure p)) pre.views (x.2.closure x.1 (p x.1)) = true := by
+        have := hc.types
+        rw [he, closure_append, closure_cons, Closure.typed_append, Closure.typed_append, views_closure, ← he] at this
+        simp only [Bool.and_eq_true] at this
+        exact this.2.1
+      have hn := hnames
+      rw [he, names_append, names_cons] at hn
+      obtain ⟨-, hn2, hn3⟩ := List.nodup_append.1 hn
+      have own : x.2.state?.isSome = true → db x.1 = db₀ x.1 := fun hu => h.2.1 _ fun hm => by
+        obtain ⟨y, hy, e⟩ := List.mem_map.1 hm
+        obtain ⟨z, hz, hy⟩ := List.mem_flatMap.1 hy
+        have h1 := (Stage.closure_names z.1 (p z.1) z.2 _ (List.mem_map_of_mem hy)).1
+        rw [e] at h1
+        refine hn3 _ (List.mem_flatMap.2 ⟨z, hz, h1⟩) _ (List.mem_append_left _ ?_) rfl
+        obtain ⟨n, x⟩ := x
+        cases x <;> first | exact List.mem_cons_self | cases hu
+      have step : Closure.StoredSteps E (fun db' => x.1 ∈ hand → ∀ o ∈ x.2.made x.1, ∃ t, db' o.1 = some t ∧ Good o.1 t)
+          (Closure.after (es.stateDecls p D) (pre.closure p)) pre.views (x.2.closure x.1 (p x.1)) db := by
+        by_cases hh : x.1 ∈ hand
+        · exact (hs pre x.1 x.2 post he hh _ db hcon (before pre (x :: post) db he h) own).mono fun _ h _ => h
+        · have := go_append (hand := hand) (pre := pre) (post := x :: post) (vs := []) (by rw [← he]; exact hq.2)
+          simp only [quietBut.go, Bool.and_eq_true, Bool.or_eq_true, List.contains_iff_mem, hh, false_or] at this
+          exact (Closure.StoredSteps.quiet (Stage.quiet_closure this.1 (p x.1))).mono fun _ _ h => absurd h hh
+      rw [closure_cons]
+      refine (step.keep (hcon ▸ hE) h.1 ht).append fun db' ⟨h1, h2, h3⟩ => ?_
+      have e1 : closure (pre ++ [x]) p = closure pre p ++ x.2.closure x.1 (p x.1) := by simp [closure]
+      have := ih (pre ++ [x]) db' he' ⟨?_, ?_, ?_⟩
+      · rwa [e1, after_append, views_snoc, ← x.2.closure_views x.1 pre.views (p x.1)] at this
+      · rwa [e1, after_append]
+      · intro m hm
+        rw [e1, List.map_append, List.mem_append, not_or] at hm
+        exact (h3 m hm.2).trans (h.2.1 m hm.1)
+      · intro y hy hh o ho
+        rcases List.mem_append.1 hy with hy | hy
+        · obtain ⟨t, ht, hg⟩ := h.2.2 y hy hh o ho
+          refine ⟨t, (h3 o.1 fun hm => ?_).trans ht, hg⟩
+          have m1 := made_names (made_mem hw.types y (he ▸ List.mem_append_left _ hy) (p y.1) o ho)
+          have m2 := (Stage.closure_names x.1 (p x.1) x.2 _ hm).1
+          exact hn3 _ (List.mem_flatMap.2 ⟨y, hy, m1⟩) _ (List.mem_append_left _ m2) rfl
+        · obtain rfl := List.mem_singleton.1 hy
+          exact h1 hh o ho
+  exact main es [] db₀ rfl ⟨hf, fun _ _ => rfl, nofun⟩
+where
+  after_append : ∀ {a b : Closure} {D : Decls}, Closure.after D (a ++ b) = Closure.after (Closure.after D a) b
+    | [], _, _ => rfl
+    | (_, .view ..) :: a, _, _ => after_append (a := a)
+    | (_, .table ..) :: a, _, _ => after_append (a := a)
+
+/-- A node with a name of its own stands at one place. -/
+theorem split_unique {n : String} : ∀ {es pre pre' post post' : Stages} {x x' : Stage}, (es.map (·.1)).Nodup →
+    es = pre ++ (n, x) :: post → es = pre' ++ (n, x') :: post' → pre = pre' ∧ x = x'
+  | _, [], [], _, _, _, _, _, h, h' => by cases h.symm.trans h'; exact ⟨rfl, rfl⟩
+  | _, [], y :: pre', _, _, _, _, hn, h, h' => by
+    cases h.symm.trans h'; subst h
+    exact absurd (List.mem_map.2 ⟨_, List.mem_append_right pre' List.mem_cons_self, rfl⟩) (List.nodup_cons.1 hn).1
+  | _, y :: pre, [], _, _, _, _, hn, h, h' => by
+    cases h'.symm.trans h; subst h'
+    exact absurd (List.mem_map.2 ⟨_, List.mem_append_right pre List.mem_cons_self, rfl⟩) (List.nodup_cons.1 hn).1
+  | _, y :: pre, y' :: pre', post, post', _, _, hn, h, h' => by
+    obtain ⟨rfl, e⟩ := List.cons.inj (h.symm.trans h')
+    subst h
+    obtain ⟨rfl, rfl⟩ := split_unique (List.nodup_cons.1 hn).2 rfl e
+    exact ⟨rfl, rfl⟩
+
+theorem hasTable_of_made {es : Stages} {D : Decls} (h : typed D [] es = true) {n m : String} {cols : List SqlType}
+    (hm : es.madeBy n m = some cols) : Closure.hasTable (es.closure p) m = true := by
+  obtain ⟨x, hx, ho⟩ := Option.bind_eq_some_iff.1 hm
+  obtain ⟨q, hq⟩ := made_mem h (n, x) (mem_of_lookup hx) (p n) (m, cols) (mem_of_lookup ho)
+  exact List.any_eq_true.2 ⟨_, List.mem_flatMap.2 ⟨(n, x), mem_of_lookup hx, hq⟩, by simp [Node.isView]⟩
+
+end Stages
+
+end Flowtract.GoogleSql.Core

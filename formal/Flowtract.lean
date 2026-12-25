@@ -91,6 +91,7 @@ import Flowtract.GoogleSql.Core.Rounds
 import Flowtract.GoogleSql.Core.Recur
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
+import Flowtract.GoogleSql.Core.Nodes
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Partitions
