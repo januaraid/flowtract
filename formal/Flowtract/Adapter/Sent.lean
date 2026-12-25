@@ -68,6 +68,26 @@ def RawNode.jobs (n : RawNode) (t : Destination) (path : RunPath) : Option (List
   let jobs := (n.runs.on path).flatMap (Piece.fill (← n.mainJobs t path))
   some ((jobs.map scriptText).filter (!blankText ·))
 
+/-! ## The intermediate table -/
+
+/-- 意味: 更新の途中で使うテーブルの名前。実際の名前は実行ごとに決まるので、Flowtract が決める。1 つ目は、SQL に書く形。2 つ目は、dbt のように
+データセットの中に作る場合の、完全な名前。Dataform では、ジョブの中だけの一時テーブルなので「なし」。 -/
+def RawNode.intermediate (n : RawNode) : String × Option String :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.dbt _) => (suffixed n.relation "__dbt_tmp", some (n.name ++ "__dbt_tmp"))
+  | _ => (backquoted "flowtract_staging", none)
+
+/-- 意味: 更新の文を書くのに要る名前。`columns` は、既存のテーブルの列。 -/
+def RawNode.destination (n : RawNode) (columns : List String) : Destination := ⟨n.relation, n.intermediate.1, columns, none⟩
+
+/-- 意味: 対象のほかに、ノードのスクリプトが書いてよいテーブル。 -/
+def RawNode.helpers (n : RawNode) : List String := n.intermediate.2.toList
+
+/-- 意味: 作者の書いた SQL の中にある、Flowtract が文に書き加える名前。あれば、取り違えるので断る。 -/
+def RawNode.taken? (n : RawNode) : Option String :=
+  let texts := n.compiledSql.toList ++ (n.incremental.map fun i => i.query.toList ++ i.refresh.toList).getD [] ++ n.runs.sqls.map (·.2)
+  ["__dbt_tmp", "flowtract_staging", nullsFlag].find? fun t => texts.any fun s => (s.splitOn t).length > 1
+
 /-! ## What the texts keep -/
 
 theorem attach_flatten (before after : List String) : ∀ {jobs : List (List String)}, jobs ≠ [] →

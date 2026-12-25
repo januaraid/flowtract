@@ -235,7 +235,7 @@ def posFnSyn : PosFn → Syn
   | .nth b => .node "nth" [("ignoreNulls", .bool b)]
   | .percentileCont t b => .node "percentileCont" [("type", typeSyn t), ("respectNulls", .bool b)]
   | .percentileDisc b => .node "percentileDisc" [("respectNulls", .bool b)]
-  | .fresh .rand => .node "rand" [] | .fresh .uuid => .node "generateUuid" []
+  | .fresh f => .node "fresh" [("function", .node (match f with | .rand => "rand" | .uuid => "uuid") [])]
 
 def winFnSyn : WinFn → Syn
   | .frame a n fr ds => .node "frame" [("aggregate", aggFnSyn a), ("arguments", .nat n), ("frame", frameSyn fr), ("order", .list (ds.map dirSyn))]

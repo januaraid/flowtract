@@ -463,16 +463,16 @@ theorem understood_listed {D : Decls} {node sql : String} {m : Msg} {l : List (S
         cases h
         intro x hx
         cases List.mem_singleton.1 hx
-        refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ ?_))))
-        exact nameFault_listed hf
-      · split at h
-        · rename_i c hf
-          cases h
-          intro x hx
-          cases List.mem_singleton.1 hx
-          refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ ?_))))
-          exact List.mem_map.2 ⟨c, List.mem_filter.2 ⟨List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩, rfl⟩
-        · cases h
+        refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_right _ ?_)))
+        unfold Translate.columnFault? at hf
+        split at hf
+        · rename_i f' hn
+          cases hf
+          exact List.mem_append_left _ (nameFault_listed hn)
+        · obtain ⟨c, hq, rfl⟩ := Option.map_eq_some_iff.1 hf
+          exact List.mem_append_right _
+            (List.mem_map.2 ⟨c, List.mem_filter.2 ⟨List.mem_of_find?_eq_some hq, by simpa using List.find?_some hq⟩, rfl⟩)
+      · cases h
 
 end Walk
 

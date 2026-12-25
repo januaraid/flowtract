@@ -25,9 +25,24 @@ open Flowtract.Translate (M Stop StepInput Reply Response ContractDecl)
 /-- 意味: 解析器の答え。要求の識別名で引く。 -/
 abbrev Pool := Std.HashMap String Reply
 
+/-- 意味: 番号 `k` から順に、名前 `id k` の答えが続く限り集めたもの。 -/
+def answersFrom (pool : Pool) (id : Nat → String) : (fuel k : Nat) → List Response
+  | 0, _ => []
+  | fuel + 1, k =>
+    match pool[id k]? with
+    | some reply => ⟨id k, reply⟩ :: answersFrom pool id fuel (k + 1)
+    | none => []
+
+/-- 意味: ノード `n` が送るジョブの、構文木と文についての答え。 -/
+def scriptAnswers (pool : Pool) (n : String) : List Response :=
+  ["create", "incremental", "refresh"].flatMap fun path =>
+    let jobs := answersFrom pool (Translate.parseId n path) pool.size 0
+    jobs ++ (List.range jobs.length).flatMap fun j => answersFrom pool (Translate.statementId n path j) pool.size 0
+
 /-- 意味: 閉包 `C` のノードについての要求への答えを、`pool` から集めたもの。 -/
 def answersFor (pool : Pool) (C : List String) : List Response :=
-  C.flatMap fun n => [Translate.namesId n, Translate.analyzeId n].filterMap fun id => (pool[id]?).map fun reply => ⟨id, reply⟩
+  C.flatMap fun n =>
+    ([Translate.namesId n, Translate.analyzeId n].filterMap fun id => (pool[id]?).map fun reply => ⟨id, reply⟩) ++ scriptAnswers pool n
 
 /-! ## Classes -/
 
@@ -130,17 +145,19 @@ def Basis.text : Basis → String
     "from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded"
   | .conversion => "from the conversion into the formal model"
 
-/-- 意味: ノードのどのクエリか。作成のクエリ、増分クエリ、全件更新のクエリ。 -/
+/-- 意味: ノードのどのクエリか。作成のクエリ、増分クエリ、全件更新のクエリ。`statements` は、更新の文と、クエリの前後に実行する文。 -/
 inductive Part where
   | create
   | incremental
   | fullRefresh
+  | statements
   deriving DecidableEq, Repr
 
 def Part.word : Part → String
   | .create => "create"
   | .incremental => "incremental"
   | .fullRefresh => "fullRefresh"
+  | .statements => "statements"
 
 /-- One reason why something is not in range, or why this is not known.
 
@@ -678,17 +695,93 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
 /-! ## One node -/
 
 /-- 意味: 成果物の記載だけから分かる、ノードの妨げ。読み取りが「対応範囲の外」とする理由
-（`RawNode.unsupported`）のすべて、足りないコンパイル結果、変換に製品の経路が無い増分更新、SQL の
-無いこと、クエリの前後に送る SQL。 -/
+（`RawNode.unsupported`）のすべて、足りないコンパイル結果、論理ビューの前後に送る SQL、SQL の
+無いこと。 -/
 def artifactObstacles (n : RawNode) : List Obstacle :=
   (if Adapter.missingResultKind n.kind then
     [⟨.matter .missingCompileResult, none, .artifact, Adapter.kindName n.kind⟩]
    else n.unsupported.map fun f => ⟨Feature.ofSetting f.1, none, .artifact, f.1 ++ ": " ++ f.2⟩) ++
   (match Translate.checkKinds "" [n] with
    | .ok _ => []
-   | .error s => [{ ofStop none s with feature := .matter (if n.incremental.isSome then .incrementalUpdate else .surroundingSql), basis := .artifact }]) ++
+   | .error s => [{ ofStop none s with feature := .matter .surroundingSql, basis := .artifact }]) ++
   (if n.compiledSql.isNone && Adapter.supportedNodeKind n.kind then
     [⟨.matter .missingSql, none, .artifact, "the artifact has no compiled SQL for this node"⟩] else [])
+
+/-! ### The statements a node sends -/
+
+/-- 意味: 読めなかった文の答えと、断った理由。`Translate.Desk.items` と同じ順にたどり、最初に断られた文で止まる。 -/
+def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope → List GoogleSql.Tree.Script.Item →
+    Option (Proto.Msg × GoogleSql.Tree.Refusals) ⊕ GoogleSql.Tree.Scope
+  | _, s, [] => .inr s
+  | k, s, it :: its =>
+    match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node) with
+    | .ok (some (m, _)) =>
+      match it.read t.env s m with
+      | .error e => .inl (some (m, e))
+      | .ok (_, s') => unreadItem t j (k + 1) s' its
+    | _ => .inl none
+
+/-- 意味: スクリプトのジョブのうち、最初に断られた文の答えと、断った理由。 -/
+def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List String → Option (Proto.Msg × GoogleSql.Tree.Refusals)
+  | _, _, [] => none
+  | j, s, text :: texts =>
+    match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node) with
+    | .ok (some (m, _)) =>
+      match GoogleSql.Tree.Script.items text m with
+      | .error e => some (m, e)
+      | .ok its =>
+        match unreadItem t j 0 s its with
+        | .inl r => r
+        | .inr s' => unreadJob t (j + 1) s'.nextJob texts
+    | _ => none
+
+/-- 意味: ノードの文が断られた理由による妨げ。断られた文が分かれば、その文の理由のすべてを挙げる。 -/
+def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals)) : List Obstacle :=
+  match found with
+  | some (m, e) => (e.all.flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some .statements, .analysis, e.describe⟩ : Obstacle)).eraseDups
+  | none =>
+    match stop with
+    | .stopped (.unsupported (.artifact l)) _ =>
+      if l.any fun x => (Feature.after? "a function or a model" x.2.1).isSome || (Feature.after? "a table given to" x.2.1).isSome ||
+          (Feature.after? "statement rejected" x.2.1).isSome || x.2.1 == Translate.nestingFeature
+      then ofAnswerStop .statements stop
+      else l.map fun x => ⟨.matter .surroundingSql, some .statements, .conversion, x.2.2⟩
+    | _ => [ofStop (some .statements) stop]
+
+/-- 意味: 前後に文を実行するノードと更新するノードの、文についての妨げ。文の読み取りは `translate` のもの（`Translate.scriptStep`）そのもので
+ある。クエリに妨げがあるあいだは、文を調べず、調べていないことを妨げとして挙げる。 -/
+def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) (parts : List PartReport) : Progress (List Obstacle) :=
+  let skipped := (⟨.matter .notExamined, some .statements, .artifact,
+    "the statements this node sends beside its query were not examined, because of the other obstacles of this node or of a table it depends on; obstacles in them are not known"⟩ : Obstacle)
+  if Translate.queryOnly n then .done []
+  else if parts.isEmpty || !parts.all (·.converted) then .done [skipped]
+  else
+    let deps := n.declaredDeps.filter fun d => !(p.externalsOf n).contains d
+    let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some t | .missing _ => none
+    if tables.length ≠ deps.length then .done [skipped]
+    else
+      let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome
+      let D := tables.foldl (init := Translate.treeDecls tables p.contracts) fun D t =>
+        if moved.contains t.table then { D with tables := fun x => if x = GoogleSql.Core.after t.table then D.tables t.table else D.tables x } else D
+      let responses := scriptAnswers pool n.name
+      let names := p.content.nodes.map (·.name) ++ p.content.sources
+      let x : Translate.Mentioned := ⟨n, "", ⟨"", .analyze, ByteArray.empty⟩, [], ByteArray.empty⟩
+      match Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts names D moved tables x with
+      | .ok (.wait rs) => .need rs
+      | .ok (.done ..) => .done []
+      | .error stop =>
+        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path⟩
+        let texts (cols : List String) (path : Adapter.RunPath) : List String := (n.jobs (n.destination cols) path).getD []
+        let start := GoogleSql.Tree.Scope.start n.name none
+        let creation := texts [] .create
+        let found := match (desk "create").jobs 0 start creation with
+          | .ok (.read _ s _) =>
+            (s.table? n.name).bind fun own =>
+              let cols := own.cols.map (·.1)
+              (unreadJob (desk "incremental") 0 (.start n.name (some (own.cols, own.limits))) (texts cols .incremental)).or
+                (unreadJob (desk "refresh") 0 start (texts cols .refresh))
+          | _ => unreadJob (desk "create") 0 start creation
+        .done (refusedStatement D stop found)
 
 /-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
 読むテーブルが分からないときは空。 -/
@@ -716,9 +809,9 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
     else bare ++ [⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
 
 /-- 意味: 診断したクエリから、ノードの診断を組み立てる。 -/
-def assemble (p : Project) (n : RawNode) (parts : List PartReport) : NodeReport :=
+def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements : List Obstacle) : NodeReport :=
   let sort := NodeSort.of n.kind
-  let found := artifactObstacles n ++ dependencyObstacles p n parts
+  let found := artifactObstacles n ++ dependencyObstacles p n parts ++ statements
   let derived := (parts.find? (·.part == .create)).bind (·.columns)
   { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, parts
     own := found
@@ -739,7 +832,11 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       | .need rs => (acc.1 ++ rs, acc.2)
       | .done r => (acc.1, acc.2 ++ [r])
   let (requests, parts) := (partsOf n).foldl step ([], [])
-  if requests.isEmpty then .done (assemble p n parts) else .need requests
+  if !requests.isEmpty then .need requests
+  else
+    match diagnoseStatements p pool done n parts with
+    | .need rs => .need rs
+    | .done found => .done (assemble p n parts found)
 
 /-! ## The rounds -/
 
@@ -806,8 +903,10 @@ theorem advance_keeps (p : Project) (pool : Pool) (blocked : Std.HashSet String)
       unfold diagnoseNode at hr
       simp only at hr
       split at hr
-      · cases hr; rfl
       · cases hr
+      · split at hr
+        · cases hr
+        · cases hr; rfl
     unfold advance
     split
     · apply ih

@@ -1038,9 +1038,9 @@ formal model. What it rests on and does not establish:
   the limit is done by the shell and is not proved. The memory of the analyzer module is
   the fixed limit of the pinned runtime, not the requested one; the memory of the shell
   itself is not bounded by the option.
-* **Rounds of the translation.** Every `need` of `Translate.step` states an upper bound
-  of the further rounds (`roundsLeft`); that the bound falls from one `need` to the next
-  is described, not proved, and the shell treats a violation as a failure of the tool.
+* **Rounds of the translation.** Every `need` of `Translate.step` states an upper bound of the further rounds, which falls
+  with every answer (`Translate.rounds_fall`). Trusted: that the shell hands every answer to the next step; it treats a bound
+  that did not fall as a failure of the tool.
 * **The diagnosis (`flowtract assess`).** What it says of a target rests on the boundaries of
   the conversion above: "within the range" is the conversion itself (`Assess.attempt_eq`).
   Trusted besides: that the shell carries the requests, the answers and the output of
