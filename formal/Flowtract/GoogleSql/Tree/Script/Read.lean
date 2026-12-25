@@ -345,11 +345,11 @@ def columnRule : Rule Msg RawColumn :=
       fIdle _ "is_hidden" (.bool false) ** fMsg _ "column" colRule)
 
 /-- What CREATE TABLE says beside the query. -/
-abbrev RawCreate := (List String × String × String) × List RawOption × List RawColumn × Option Unit × Option Unit × Option Unit
+abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option Unit × Option Unit × Option Unit
 
 def createRule : Rule Msg RawCreate :=
   message "ResolvedCreateTableStmtBaseProto"
-    (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")) **
+    (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")) **
       fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" columnRule ** fIdle _ "is_value_table" (.bool false) **
       fIdle _ "like_table" (emptyMsg "TableRefProto") ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto"))
 
@@ -554,7 +554,7 @@ def columnLimit (c : RawColumn) : V Limit :=
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/
 def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
-  let ((path, scope, mode), options, defs, _) := c.1
+  let ((_, path, scope, mode), options, defs, _) := c.1
   let name := pathName path
   let temp ← match scope with
     | "CREATE_TEMP" => .ok true
@@ -639,6 +639,9 @@ def Scan.givesStruct (c : Col) : Scan → Bool
 /-- 意味: 値が NULL でないと形から分かる STRUCT の式。 -/
 def Expr.isStruct : Expr → Bool
   | .makeStruct .. => true
+  | .lit _ l _ _ => match l.value? with
+    | some (some (.struct _)) => true
+    | _ => false
   | .subquery _ "SCALAR" _ none scan => match scan.head.all with
     | [c] => scan.givesStruct c
     | _ => false
