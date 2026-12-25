@@ -12,6 +12,7 @@ import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.GoogleSql.Tree.Script.VariablesCommand
 import Flowtract.GoogleSql.Tree.Script.Undone
 import Flowtract.GoogleSql.Tree.Script.AimShape
+import Flowtract.GoogleSql.Tree.Script.Inner
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -2283,6 +2284,10 @@ def Script.Item.aimed (s : Scope) (it : Script.Item) (os : List Original) : Bool
     | [o] => a.fits (typesOf s.types) o
     | _ => false
 
+/-- 意味: 文の答え `m` が作った関数が、どれも、書かれた本体の中の呼び出しを、呼ばれる関数の本体に置き換えただけのものであることの検査。`s` は文の前に、`s'` は後に見えるもの。 -/
+def Scope.innerB (env : Env) (s s' : Scope) (m : Msg) : Bool :=
+  s'.funs.all fun f => decide (f ∈ s.funs) || (functionBody? (s.withCalls env m).1).any fun b => f.innerB env env.withVariables checkDepth b (s.withCalls env m).2
+
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
@@ -2294,6 +2299,8 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   -- no part of this statement is taken for a part of the next one
   if Script.closed cs = false then refuse (.inconsistent "script" "a query that stands beside no statement")
   if it.aimed s os.1 = false then refuse (.inconsistent "script" "a statement written for a condition")
+  if s.innerB env x.2 (unplaced (s.placed it.sql m)) = false then
+    notCovered "CREATE FUNCTION" "a body in which Flowtract cannot confirm that it replaced the calls of other functions correctly" "a body without these calls, or with every argument that can fail used once"
   .ok (cs, x.2)
 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
@@ -2380,7 +2387,57 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
         · cases h6
         split at h6
         · cases h6
+        split at h6
+        · cases h6
         cases h6; exact ⟨os.1, os.2, z.1, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
+
+/-- 題名: 読めた文が作った関数の本体は、書かれた本体の中の呼び出しだけを置き換えたものだと確かめてある。書かれたとおりの本体に許される結果は、どれも、置き換えた本体に許される
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの
+* `f` — 関数
+* `kept` — 書かれた本体。中の呼び出しは、呼び出しのまま残る -/
+theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {f : ScopeFun} (h : it.read env s m = .ok x) (hf : f ∈ x.2.funs) (hn : f ∉ s.funs) :
+    ∃ kept, functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept ∧
+      f.Follows env env.withVariables kept (s.withCalls env (unplaced (s.placed it.sql m))).2 := by
+  have h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+  obtain ⟨z, -, h4⟩ := bind_ok.1 h1
+  obtain ⟨os, -, h6⟩ := bind_ok.1 h4
+  dsimp only at h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  rename_i h7
+  have h7 : s.innerB env z.2 (unplaced (s.placed it.sql m)) = true := by simpa using h7
+  cases h6
+  split at h2
+  · cases h2
+  have e : x.2.funs = z.2.funs := by cases h2; simp only [Scope.unzoned]; split <;> rfl
+  have h8 := List.all_eq_true.1 h7 f (e ▸ hf)
+  simp only [Bool.or_eq_true, decide_eq_true_eq] at h8
+  cases h9 : functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 with
+  | none => rw [h9] at h8; rcases h8 with h8 | h8 <;> [exact (hn h8).elim; cases h8]
+  | some b =>
+    rw [h9] at h8
+    exact ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
 
 /-- 題名: 条件か RAISE のために Flowtract が書いた文と、条件の下で変数に値を入れる文は、読めたなら、その役目のとおりの形の 1 つの文だと確かめてある
 
@@ -2414,6 +2471,8 @@ theorem item_aimed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
   · cases h6
   rename_i h7
   have h7 : it.aimed s os = true := by simpa using h7
+  split at h6
+  · cases h6
   simp only [Script.Item.aimed, ha, Option.all_some] at h7
   cases h8 : a.named (fun n => (s.var? n).map (·.table)) with
   | none => rw [h8] at h7; cases h7
@@ -2457,6 +2516,8 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
     split at h6
     · cases h6
     · rename_i h7
+      split at h6
+      · cases h6
       split at h6
       · cases h6
       cases h6

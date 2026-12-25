@@ -421,6 +421,8 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
               · cases h6
               split at h6
               · cases h6
+              split at h6
+              · cases h6
               · cases h6; rfl
           refine ⟨z, h3, steps_noted z h3, fun t ht => ?_⟩
           simp only [List.mem_append]
@@ -488,6 +490,8 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
           obtain ⟨⟨os, x⟩, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨_, -, h6⟩ := bind_ok.1 h4
           dsimp only at h6
+          split at h6
+          · cases h6
           split at h6
           · cases h6
           split at h6

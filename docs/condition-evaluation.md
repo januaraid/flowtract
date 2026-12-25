@@ -115,7 +115,7 @@
 
 | 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
 |---|---|---|---|---|---|---|---|
-| REQ-07 の 1 | 渡された形式モデルについて証明したことは、この実行の SQL の解析木が表すパイプラインの、許されるどの実行でも成り立つ | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | エラーの無い実行があることは、この条件は述べない。 | ＋`Translate.step_preserved`、＋`Translate.step_statements`、＋`Translate.step_run`、＋`Translate.step_converts`、＋`GoogleSql.Tree.script_nodes`、＋`Translate.Jobs.reads`、＋`Translate.Jobs.nodes` |
+| REQ-07 の 1 | 渡された形式モデルについて証明したことは、この実行の SQL の解析木が表すパイプラインの、許されるどの実行でも成り立つ | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | エラーの無い実行があることは、この条件は述べない。 | ＋`Translate.step_preserved`、＋`Translate.step_statements`、＋`Translate.step_run`、＋`Translate.step_converts`、＋`GoogleSql.Tree.script_nodes`、＋`Translate.Jobs.reads`、＋`Translate.Jobs.nodes`、＋`GoogleSql.Tree.item_inner` |
 | REQ-07 の 2 | 形式モデルを書かれたとおりに実行して得られる結果は、SQL の解析木の意味でも許される結果である | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 条件を早く評価する実行の結果については述べない。 | ＋`Translate.step_realized` |
 | REQ-07 の 3 | SQL の途中の計算が失敗しうるとき、形式モデルも失敗を許す | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`GoogleSql.Core.Rel.fault_permitted`、＋`GoogleSql.Core.Rel.combine_errs` |
 | REQ-07 の 4 | 意味も契約も無い関数の呼び出しは、変換されない | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_checked`、＋`Translate.step_contracts` |
