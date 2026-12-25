@@ -201,6 +201,175 @@ theorem kids_depth (G : Grammar) : ∀ (ks : Kids) (hs : List (Cat × Txt)) (sco
     exact kids_depth G ks hs _ e h.2
 end
 
+/-! ## `／` stands between branches only -/
+
+theorem walk_append : ∀ (a b : Txt) (s : Nat × Place), walk s (a ++ b) = (walk s a).bind (walk · b)
+  | [], _, _ => rfl
+  | c :: a, b, s => by
+    simp only [List.cons_append, walk]
+    cases step s c with
+    | none => rfl
+    | some s' => exact walk_append a b s'
+
+theorem step_shift {d e : Nat} {p q : Place} {c : Char} (h : step (d, p) c = some (e, q)) :
+    step (d + 1, p) c = some (e + 1, q) := by
+  cases p <;> simp only [step] at h ⊢
+  case out =>
+    repeat' split at h
+    all_goals simp_all
+  all_goals (repeat' split at h) <;> simp_all
+
+theorem walk_shift : ∀ (a : Txt) {d e : Nat} {p q : Place}, walk (d, p) a = some (e, q) →
+    walk (d + 1, p) a = some (e + 1, q)
+  | [], _, _, _, _, h => by simp only [walk, Option.some.injEq, Prod.mk.injEq] at h ⊢; exact ⟨by omega, h.2⟩
+  | c :: a, d, e, p, q, h => by
+    simp only [walk, Option.bind_eq_some_iff] at h ⊢
+    obtain ⟨⟨d', p'⟩, h1, h2⟩ := h
+    exact ⟨_, step_shift h1, walk_shift a h2⟩
+
+theorem walkHoles_shift : ∀ (hs : List (Cat × Txt)) {d e : Nat} {p q : Place}, walkHoles (d, p) hs = some (e, q) →
+    walkHoles (d + 1, p) hs = some (e + 1, q)
+  | [], _, _, _, _, h => by simp only [walkHoles, Option.some.injEq, Prod.mk.injEq] at h ⊢; exact ⟨by omega, h.2⟩
+  | (c, a) :: hs, d, e, p, q, h => by
+    simp only [walkHoles] at h ⊢
+    split at h
+    next hc =>
+      rw [ite_eq_left ⟨hc.1, fun _ => Nat.succ_pos _⟩]
+      simp only [Option.bind_eq_some_iff] at h ⊢
+      obtain ⟨⟨d', p'⟩, h1, h2⟩ := h
+      exact ⟨_, walk_shift a h1, walkHoles_shift hs h2⟩
+    next => cases h
+
+theorem rule_walk {r : Rule} (h : r.apart = true) (d : Nat) (hd : r.cat = .branches → 0 < d) :
+    (walk (d, .out) r.head).bind (walkHoles · r.holes) = some (d, .out) := by
+  have up : ∀ e, (walk (e, .out) r.head).bind (walkHoles · r.holes) = some (e, .out) →
+      (walk (e + 1, .out) r.head).bind (walkHoles · r.holes) = some (e + 1, .out) := by
+    intro e he
+    simp only [Option.bind_eq_some_iff] at he ⊢
+    obtain ⟨⟨d', p'⟩, h1, h2⟩ := he
+    exact ⟨_, walk_shift _ h1, walkHoles_shift _ h2⟩
+  simp only [Rule.apart, beq_iff_eq] at h
+  split at h
+  next hc =>
+    obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_lt (hd hc)
+    rw [Nat.zero_add]
+    induction k with
+    | zero => exact h
+    | succ k ih => exact up _ (ih (fun _ => Nat.succ_pos _))
+  next =>
+    clear hd
+    induction d with
+    | zero => exact h
+    | succ k ih => exact up _ ih
+
+theorem name_walk (d : Nat) : ∀ {cs : Txt}, cs.all nameChar = true → walk (d, .out) cs = some (d, .out)
+  | [], _ => rfl
+  | c :: cs, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    have no : ∀ x, nameChar x = false → c ≠ x := fun x hx e => by rw [← e, h.1] at hx; cases hx
+    have ho : opensPair c = false := by
+      simp only [opensPair, List.contains_cons, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+      exact ⟨no _ (by decide), no _ (by decide), no _ (by decide), no _ (by decide), no _ (by decide), no _ (by decide), rfl⟩
+    have hc : closesPair c = false := by
+      simp only [closesPair, List.contains_cons, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+      exact ⟨no _ (by decide), no _ (by decide), no _ (by decide), no _ (by decide), no _ (by decide), no _ (by decide), rfl⟩
+    have hs : step (d, .out) c = some (d, .out) := by
+      simp [step, no '"' (by decide), no '‹' (by decide), no '／' (by decide), ho, hc]
+    simp only [walk, hs, Option.bind_some]
+    exact name_walk d h.2
+
+theorem str_walk (d : Nat) : ∀ {cs : Txt}, strRest cs = true → walk (d, .str) cs = some (d, .out) := by
+  intro cs
+  fun_induction strRest cs with
+  | case1 => intro h; cases h
+  | case2 => intro _; simp [walk, step]
+  | case3 c cs ih =>
+    intro h
+    simp only [Bool.and_eq_true] at h
+    simp [walk, step, ih h.2]
+  | case4 c cs h1 h2 ih =>
+    intro h
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+    have hb : c ≠ '\\' := by
+      rintro rfl
+      cases cs with
+      | nil => simp [strRest] at h
+      | cons x xs => exact h2 x xs rfl rfl
+    simp [walk, step, h.1.1, hb, ih h.2]
+
+theorem lean_walk (d : Nat) : ∀ {cs : Txt}, leanRest cs = true → walk (d, .lean) cs = some (d, .out) := by
+  intro cs
+  fun_induction leanRest cs with
+  | case1 => intro h; cases h
+  | case2 => intro _; simp [walk, step]
+  | case3 c cs h1 ih =>
+    intro h
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+    simp [walk, step, h.1.1.1, ih h.2]
+
+theorem tok_walk (G : Grammar) {scope : List Txt} {k : Tok} {cs : Txt} (h : G.tokOk scope k cs = true) (d : Nat) :
+    walk (d, .out) cs = some (d, .out) := by
+  simp only [Grammar.tokOk, Bool.and_eq_true] at h
+  replace h := h.2
+  have name {cs : Txt} (h : nameOk cs = true) : walk (d, .out) cs = some (d, .out) := by
+    simp only [nameOk, Bool.and_eq_true] at h
+    exact name_walk d h.1.1.2
+  cases k with
+  | var => simp only [Grammar.tokOk.kindOk, Bool.and_eq_true] at h; exact name h.2
+  | const => simp only [Grammar.tokOk.kindOk, Bool.and_eq_true] at h; exact name h.1.2
+  | field => simp only [Grammar.tokOk.kindOk, Bool.and_eq_true] at h; exact name h.2
+  | name => exact name h
+  | num =>
+    simp only [Grammar.tokOk.kindOk, numOk, Bool.and_eq_true, List.all_eq_true] at h
+    refine name_walk d (List.all_eq_true.2 fun c hc => ?_)
+    simp [nameChar, Char.isAlphanum, h.1.2 c hc]
+  | str =>
+    simp only [Grammar.tokOk.kindOk] at h
+    unfold strOk at h
+    split at h
+    · simp only [walk, step, ite_true, Option.bind_some]; exact str_walk d h
+    · cases h
+  | lean =>
+    simp only [Grammar.tokOk.kindOk] at h
+    unfold leanOk at h
+    split at h
+    · have : step (d, .out) '‹' = some (d, .lean) := by simp [step]
+      simp only [walk, this, Option.bind_some]; exact lean_walk d h
+    · cases h
+
+mutual
+/-- **Only a list of branches has a `／` outside of brackets, quotation marks and Lean's notation**, if
+the words of the rules keep to that. -/
+theorem tree_walk (G : Grammar) (hG : G.apart.1 = true) : ∀ (t : Tree) (scope : List Txt) (c : Cat), t.Ok G scope c →
+    ∀ d, (c = .branches → 0 < d) → walk (d, .out) t.text = some (d, .out)
+  | .tok k cs, scope, c, h, d, _ => tok_walk G h.2 d
+  | .node r ks, scope, c, h, d, hd => by
+    have hr := rule_walk (List.all_eq_true.1 (G.apart.2 hG) r h.1.1) d (fun e => hd (h.2.1 ▸ e))
+    simp only [Option.bind_eq_some_iff] at hr
+    obtain ⟨s, h1, h2⟩ := hr
+    simp only [Tree.text]
+    rw [walk_append, h1, Option.bind_some]
+    exact kids_walk G hG ks r.holes scope s _ h.2.2 h2
+theorem kids_walk (G : Grammar) (hG : G.apart.1 = true) : ∀ (ks : Kids) (hs : List (Cat × Txt)) (scope : List Txt)
+    (s s' : Nat × Place), ks.Ok G scope hs → walkHoles s hs = some s' → walk s (ks.fill hs) = some s'
+  | .nil, hs, scope, s, s', h, hw => by
+    have h : hs = [] := h
+    subst h; exact hw
+  | .cons t ks, [], scope, s, s', h, _ => absurd h (by simp [Kids.Ok])
+  | .cons t ks, (c, b) :: hs, scope, (d, p), s', h, hw => by
+    simp only [walkHoles] at hw
+    split at hw
+    next hc =>
+      obtain ⟨hp, hd⟩ := hc
+      subst hp
+      simp only [Option.bind_eq_some_iff] at hw
+      obtain ⟨u, h1, h2⟩ := hw
+      simp only [Kids.fill]
+      rw [walk_append, tree_walk G hG t scope c h.1 d hd, Option.bind_some, walk_append, h1, Option.bind_some]
+      exact kids_walk G hG ks hs _ u s' h.2 h2
+    next => cases hw
+end
+
 /-! ## Whether the fixed words of a rule stand in a text
 
 Most rules are ruled out by their words alone. `fits` looks for them once, in their order, without
@@ -357,11 +526,11 @@ theorem at_iff {G : Grammar} {scope : List Txt} {c : Cat} {after : Txt} {hs : Li
 
 variable {G : Grammar}
 
-/-- The first tree takes exactly the first `i` characters. `pr`: whether their brackets are in
-pairs, known to the caller (`splits`), which counts them once for all `i`. -/
+/-- The first tree takes exactly the first `i` characters. `pr`: whether they can be the words of a tree of
+this kind at all, as far as the caller (`splits`) sees it, which looks at each character once for all `i`. -/
 def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (after : Txt)
     (scope : List Txt) (cs : Txt) (i : Nat) (hi : i ≤ cs.length) (rest : Txt) (hrest : rest = cs.drop i)
-    (pr : Bool) (hpr : paired (cs.take i) = pr) (tab : Tab G) :
+    (pr : Bool) (hpr : ∀ t, Cand G scope c (cs.take i) t → pr = true) (tab : Tab G) :
     { r : Res Kids // r.Says (At G scope c after hs cs i) } × Tab G :=
   if hp : pr = true ∧ after <+: rest ∧ (hs = [] → after.length = rest.length) then
     match rec scope c (cs.take i) tab with
@@ -400,7 +569,7 @@ def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) 
       subst hrest
       obtain ⟨t, r, rfl, _⟩ := hk.2
       have hk := (at_iff hi t r).1 hk
-      refine hp ⟨hpr.symm.trans (hk.1.2 ▸ tree_paired G t _ _ hk.1.1), hk.2.1, fun he => ?_⟩
+      refine hp ⟨hpr t hk.1, hk.2.1, fun he => ?_⟩
       subst he
       obtain ⟨ho, hf⟩ : CandK G _ [] _ r := hk.2.2
       cases r with
@@ -411,27 +580,93 @@ def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) 
         simp [Kids.fill] at hf
         simp [← hf]⟩, tab)
 
-/-- How many brackets are open after one more character. -/
-theorem depth_take_succ {cs rest : Txt} {x : Char} {i d : Nat} (hr : x :: rest = cs.drop i)
-    (hd : depth 0 (cs.take i) = some d) : depth 0 (cs.take (i + 1)) = depth d [x] := by
-  have ht : cs.take (i + 1) = cs.take i ++ [x] := by
-    rw [List.take_add, ← hr]; rfl
-  rw [ht, depth_append, hd]; rfl
+/-- Whether the words of a tree of the kind `c` have no `／` outside (`tree_walk`). -/
+def plainKind (G : Grammar) (c : Cat) : Bool := G.apart.1 && c != .branches
 
-/-- Once a bracket is closed that was not opened, no longer beginning has its brackets in pairs. -/
-theorem depth_none_take {cs : Txt} {i j : Nat} (h : depth 0 (cs.take i) = none) (hij : i ≤ j) :
-    depth 0 (cs.take j) = none := by
-  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le hij
-  rw [List.take_add, depth_append, h]; rfl
+/-- What is known after the first characters `a` of a text: `d` brackets are open, and `s` where they end,
+if the kind has no `／` outside (`look`). -/
+def Seen (look : Bool) (a : Txt) (d : Nat) (s : Nat × Place) : Prop :=
+  depth 0 a = some d ∧ (look = true → walk (0, .out) a = some s)
 
-/-- The first tree takes `i` or more characters; `rest` is what follows the first `i`, `d` the
-number of brackets open after them. The search ends where a bracket is closed that was not
-opened: no tree has such a beginning (`tree_paired`). -/
+/-- One more character. Nothing: no tree of the kind has such a beginning (`next_none`). -/
+def next (look : Bool) (d : Nat) (s : Nat × Place) (x : Char) : Option (Nat × (Nat × Place)) :=
+  match depth d [x] with
+  | none => none
+  | some d => if look then (step s x).map (d, ·) else some (d, s)
+
+theorem next_seen {look : Bool} {a : Txt} {d d' : Nat} {s s' : Nat × Place} {x : Char} (h : Seen look a d s)
+    (hn : next look d s x = some (d', s')) : Seen look (a ++ [x]) d' s' := by
+  simp only [next] at hn
+  split at hn
+  next => cases hn
+  next e he =>
+    split at hn
+    next hl =>
+      simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hn
+      obtain ⟨u, hu, rfl, rfl⟩ := hn
+      refine ⟨by rw [depth_append, h.1]; exact he, fun _ => ?_⟩
+      rw [walk_append, h.2 hl]; simp [walk, hu]
+    next hl =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at hn
+      obtain ⟨rfl, rfl⟩ := hn
+      exact ⟨by rw [depth_append, h.1]; exact he, fun h => absurd h hl⟩
+
+/-- The words of a tree do not begin with `a` and the character after which nothing is possible. -/
+theorem next_none {scope : List Txt} {c : Cat} {a b : Txt} {d : Nat} {s : Nat × Place} {x : Char} {t : Tree}
+    (h : Seen (plainKind G c) a d s) (hn : next (plainKind G c) d s x = none) (ht : t.Ok G scope c)
+    (he : t.text = a ++ [x] ++ b) : False := by
+  simp only [next] at hn
+  split at hn
+  next hd =>
+    have := tree_paired G t _ _ ht
+    rw [he, List.append_assoc, paired, depth_append, h.1, Option.bind_some, depth_append, hd] at this
+    simp at this
+  next =>
+    split at hn
+    next hl =>
+      have h2 := h.2 hl
+      simp only [plainKind, Bool.and_eq_true, bne_iff_ne, ne_eq] at hl
+      have := tree_walk G hl.1 t _ _ ht 0 (fun e => absurd e hl.2)
+      simp only [Option.map_eq_none_iff] at hn
+      rw [he, List.append_assoc, walk_append, h2, Option.bind_some, walk_append] at this
+      simp [walk, hn] at this
+    next => cases hn
+
+/-- Whether the characters seen can be the words of a tree. -/
+def closed (look : Bool) (d : Nat) (s : Nat × Place) : Bool := d == 0 && (!look || s == (0, .out))
+
+theorem closed_of {scope : List Txt} {c : Cat} {a : Txt} {d : Nat} {s : Nat × Place} (h : Seen (plainKind G c) a d s)
+    (t : Tree) (ht : Cand G scope c a t) : closed (plainKind G c) d s = true := by
+  obtain ⟨ho, rfl⟩ := ht
+  have hp := tree_paired G t _ _ ho
+  rw [paired, h.1] at hp
+  simp only [closed, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true']
+  refine ⟨by simpa using hp, ?_⟩
+  cases hl : plainKind G c with
+  | false => exact .inl rfl
+  | true =>
+    have h2 := h.2 hl
+    simp only [plainKind, Bool.and_eq_true, bne_iff_ne, ne_eq] at hl
+    rw [tree_walk G hl.1 t _ _ ho 0 (fun e => absurd e hl.2)] at h2
+    exact .inr (by simpa using (Option.some.inj h2).symm)
+
+theorem take_succ_of {cs rest : Txt} {x : Char} {i : Nat} (hr : x :: rest = cs.drop i) :
+    cs.take (i + 1) = cs.take i ++ [x] := by
+  rw [List.take_add, ← hr]; rfl
+
+/-- The first tree takes `i` or more characters; `rest` is what follows the first `i`, `d` and `s` say
+what was seen in them (`Seen`). The search ends where no tree of the kind can go on: a bracket is closed
+that was not opened (`tree_paired`), or, for all kinds but the list of branches, a `／` stands outside
+(`tree_walk`). Without the second, a list of `n` branches was looked at as one branch from every branch to
+every later one. -/
 def splits (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (after : Txt)
-    (scope : List Txt) (cs : Txt) : (rest : Txt) → (i : Nat) → i ≤ cs.length → rest = cs.drop i →
-    (d : Nat) → depth 0 (cs.take i) = some d → Tab G → { r : Res Kids // r.Says (From G scope c after hs cs i) } × Tab G
-  | [], i, hi, hr, d, hd, tab =>
-    let (a, tab) := atSplit rec recK c after scope cs i hi [] hr (d == 0) (by simp [paired, hd]) tab
+    (scope : List Txt) (cs : Txt) (look : Bool) (hlook : look = plainKind G c) :
+    (rest : Txt) → (i : Nat) → i ≤ cs.length → rest = cs.drop i →
+    (d : Nat) → (s : Nat × Place) → Seen look (cs.take i) d s → Tab G →
+    { r : Res Kids // r.Says (From G scope c after hs cs i) } × Tab G
+  | [], i, hi, hr, d, s, hd, tab =>
+    let (a, tab) := atSplit rec recK c after scope cs i hi [] hr (closed look d s)
+      (by subst hlook; exact closed_of hd) tab
     (⟨a.1, by
       have hlen : cs.length ≤ i := by simpa using hr.symm
       have hno : (Res.none : Res Kids).Says (From G scope c after hs cs (i + 1)) := by
@@ -440,25 +675,25 @@ def splits (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (
         simp [Kids.fill] at this; omega
       have := Res.or_says a.2 hno (fun ks => from_iff ks)
       revert this; cases a.1 <;> exact id⟩, tab)
-  | x :: rest, i, hi, hr, d, hd, tab =>
-    let (a, tab) := atSplit rec recK c after scope cs i hi (x :: rest) hr (d == 0) (by simp [paired, hd]) tab
+  | x :: rest, i, hi, hr, d, s, hd, tab =>
+    let (a, tab) := atSplit rec recK c after scope cs i hi (x :: rest) hr (closed look d s)
+      (by subst hlook; exact closed_of hd) tab
     have hlt : i + 1 ≤ cs.length := by
       have := congrArg List.length hr; simp at this; omega
-    match hx : depth d [x] with
-    | some d' =>
-      let (b, tab) := splits rec recK c after scope cs rest (i + 1) hlt
-        (by rw [← List.drop_drop, ← hr]; rfl) d' ((depth_take_succ hr hd).trans hx) tab
+    match hx : next look d s x with
+    | some (d', s') =>
+      let (b, tab) := splits rec recK c after scope cs look hlook rest (i + 1) hlt
+        (by rw [← List.drop_drop, ← hr]; rfl) d' s' (by rw [take_succ_of hr]; exact next_seen hd hx) tab
       (⟨a.1.or b.1, Res.or_says a.2 b.2 (fun ks => from_iff ks)⟩, tab)
     | none =>
       (⟨a.1, by
         have hno : (Res.none : Res Kids).Says (From G scope c after hs cs (i + 1)) := by
           rintro ks ⟨⟨ho, ht⟩, t, r, rfl, hl⟩
-          have hp := tree_paired G t _ _ ho.1
-          have hcut : cs.take t.text.length = t.text := by
-            rw [← ht]; simp [Kids.fill]
-          have := depth_none_take ((depth_take_succ hr hd).trans hx) hl
-          rw [hcut] at this
-          simp [paired, this] at hp
+          subst hlook
+          have hcut : t.text.take (i + 1) = cs.take (i + 1) := by
+            rw [← ht]; simp only [Kids.fill]; rw [List.take_append_of_le_length hl]
+          refine next_none (b := t.text.drop (i + 1)) hd hx ho.1 ?_
+          rw [← take_succ_of hr, ← hcut, List.take_append_drop]
         have := Res.or_says a.2 hno (fun ks => from_iff ks)
         revert this; cases a.1 <;> exact id⟩, tab)
 
@@ -474,7 +709,7 @@ def places (rec : Rec G) : (hs : List (Cat × Txt)) → RecK G hs
         | nil => exact h hk.2.symm
         | cons _ _ => exact absurd hk.1 (by simp [Kids.Ok])⟩, tab)
   | (c, after) :: hs, scope, cs, tab =>
-    let (a, tab) := splits rec (places rec hs) c after scope cs cs 0 (Nat.zero_le _) rfl 0 rfl tab
+    let (a, tab) := splits rec (places rec hs) c after scope cs _ rfl cs 0 (Nat.zero_le _) rfl 0 (0, .out) ⟨rfl, fun _ => rfl⟩ tab
     (⟨a.1, by
       refine a.2.congr fun ks => ⟨fun h => h.1, fun h => ⟨h, ?_⟩⟩
       cases ks with
