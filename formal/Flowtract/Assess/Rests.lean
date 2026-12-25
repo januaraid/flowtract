@@ -175,6 +175,12 @@ def Scan.unprotected (D : Decls) : Scan → Bool
   | .limit _ i c off => i.unprotected D || Expr.unprotected? D c || Expr.unprotected? D off
 end
 
+/-- 意味: ノードの、どれかの場合の、どれかの文についての同じ判定。 -/
+def Stage.unprotected (D : Decls) : Stage → Bool
+  | .single _ s => s.scan.unprotected D
+  | .script s => s.any (·.stmt.scan.unprotected D)
+  | .update c u r => (c ++ u ++ r.getD []).any (·.stmt.scan.unprotected D)
+
 end Flowtract.GoogleSql.Tree
 
 namespace Flowtract.Assess
@@ -196,7 +202,7 @@ structure Rests where
 def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rests :=
   { contracts := (T.nodes.flatMap (·.calls)).eraseDups
     premises := T.premises
-    unprotected := (T.nodes.filter fun n => n.stmt.scan.unprotected (Translate.treeDecls [] cs)).map (·.name) }
+    unprotected := (T.nodes.filter fun n => n.source.unprotected (Translate.treeDecls [] cs)).map (·.name) }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
     f ∈ (Rests.of cs T).contracts ↔ ∃ n ∈ T.nodes, f ∈ n.calls := by
@@ -254,7 +260,7 @@ theorem Rests.size_marked {r : Rests} {p : SizeKind × List String} (h : p ∈ r
   List.mem_filter.2 ⟨Mark.mem_all _, List.any_eq_true.2 ⟨p, h, by simp⟩⟩
 
 theorem Rests.unprotected_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {n} (hn : n ∈ T.nodes)
-    (h : n.stmt.scan.unprotected (Translate.treeDecls [] cs) = true) : .unprotected ∈ (Rests.of cs T).marks := by
+    (h : n.source.unprotected (Translate.treeDecls [] cs) = true) : .unprotected ∈ (Rests.of cs T).marks := by
   have hm : n.name ∈ (Rests.of cs T).unprotected := List.mem_map_of_mem (List.mem_filter.2 ⟨hn, h⟩)
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
   cases hc : (Rests.of cs T).unprotected with

@@ -335,6 +335,9 @@ namespace Delivered
 /-- 意味: 宣言されていて、SQL が読みも呼びもしない依存先。ノードの名前と依存先の名前の組。閉包のノードの順。 -/
 def unread (d : Delivered) : List (String × String) := d.nodes.flatMap fun n => n.unread.map (n.name, ·)
 
+/-- 意味: 渡された変換の、解析木のパイプライン。 -/
+def trees (d : Delivered) : GoogleSql.Tree.Stages := d.nodes.map fun n => (n.name, n.source)
+
 /-- 意味: 証明の対象になるパイプライン。 -/
 def stages (d : Delivered) : Stages := d.nodes.map fun n => (n.name, n.stage)
 

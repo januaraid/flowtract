@@ -124,15 +124,19 @@ def stagesConv (D : Decls) (C : Core.Decls) (vs : Views) : Stages → V (List Co
     let refresh ← refreshConv D C vs n cols r
     .ok (⟨n, cols, .update ⟨ts, create, update, refresh⟩⟩ :: (← stagesConv (D.addCols (after n) cols) (addTable C (after n) ts) vs rest))
 
-/-- 意味: パイプラインの変換。対象は、ノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。名前は互いに異なり、入力テーブル
-の名前とも異なること。 -/
-def Stages.conv (D : Decls) (es : Stages) (target : String) : V (List Converted) := do
+/-- 意味: パイプラインの形についての確認。対象は、ノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。名前は
+互いに異なり、入力テーブルの名前とも異なること。 -/
+def Stages.fits (D : Decls) (es : Stages) (target : String) : V Unit := do
   if !decide es.names.Nodup then bad "pipeline" "two tables have the same name"
   if es.names.any fun n => (D.tables n).isSome then bad "pipeline" "a node has the name of an input table"
   match es.find? (·.1 = target) with
   | none => bad "pipeline" s!"no node is {target}"
   | some x =>
     if x.2.isView ∧ es.any (!·.2.isView) then refuse (.value "view" target "over a table" "over views")
+
+/-- 意味: パイプラインの変換。形を確かめて（`Stages.fits`）、ノードを順に変換する。 -/
+def Stages.conv (D : Decls) (es : Stages) (target : String) : V (List Converted) := do
+  es.fits D target
   stagesConv D D.core [] es
 
 def stagesOf (cs : List Converted) : Core.Stages := cs.map fun x => (x.name, x.stage)
@@ -750,14 +754,20 @@ theorem final_of_mem {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs
 theorem Stages.conv_ok {D : Decls} {es : Stages} {target : String} {cs : List Converted} (h : es.conv D target = .ok cs) :
     es.names.Nodup ∧ (∀ n ∈ es.names, D.tables n = none) ∧
       (∃ x ∈ es, x.1 = target ∧ (x.2.isView = true → ∀ y ∈ es, y.2.isView = true)) ∧ stagesConv D D.core [] es = .ok cs := by
-  simp only [Stages.conv, bad_else] at h
+  simp only [Stages.conv, bind_ok] at h
+  obtain ⟨_, h, h3⟩ := h
+  simp only [Stages.fits, bad_else] at h
   obtain ⟨h1, h2, h⟩ := h
-  refine ⟨by simpa using h1, by simpa using h2, ?_⟩
+  refine ⟨by simpa using h1, by simpa using h2, ?_, h3⟩
   split at h
-  · rw [bind_ok] at h; obtain ⟨_, h, -⟩ := h; simp at h
+  · simp at h
   · rename_i x hx
-    simp only [refuse_else] at h
-    exact ⟨⟨x, List.mem_of_find?_eq_some hx, by simpa using List.find?_some hx, by simpa using h.1⟩, h.2⟩
+    refine ⟨x, List.mem_of_find?_eq_some hx, by simpa using List.find?_some hx, fun hv y hy => ?_⟩
+    by_cases hc : x.2.isView = true ∧ es.any (!·.2.isView) = true
+    · rw [ite_eq_left hc] at h; cases h
+    · cases hy' : y.2.isView with
+      | true => rfl
+      | false => exact absurd ⟨hv, List.any_eq_true.2 ⟨y, hy, by simp [hy']⟩⟩ hc
 
 /-- 題名: 実行の前の状態に応じて処理が変わるパイプラインの変換は、どの場合でも、その場合に実行する文を順に並べたパイプラインの変換である
 

@@ -354,29 +354,48 @@ theorem convOf_eq (x : Ready ds cs) (visible : String → Option Layout) (uses :
     · rfl
   · rfl
 
-/-- `Tree.nodesConv`, with the statements that were converted once. -/
-def nodesConv (uses : Callee → Bool) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views) : List (Ready ds cs) → GoogleSql.Tree.V Closure
+/-- `Tree.stagesConv`, with the statements that were converted once. -/
+def stagesConv (uses : Callee → Bool) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views) :
+    List (Ready ds cs) → GoogleSql.Tree.V (List GoogleSql.Tree.Converted)
   | [] => .ok []
   | y :: rest => do
-    let x := y.done.node
-    if (visible x.name).isSome then GoogleSql.Tree.bad "pipeline" s!"two tables have the name {x.name}"
-    let (cols, r) ← convOf y visible uses
-    let ts := cols.map (·.2)
+    let n := y.done.raw.name
+    if (visible n).isSome then GoogleSql.Tree.bad "pipeline" s!"two tables have the name {n}"
+    let (found, r) ← convOf y visible uses
+    let ts := found.map (·.2)
     let plan := vs.plan r
-    if plan.type? C [] ≠ some ts then GoogleSql.Tree.bad "pipeline" s!"the types of {x.name} differ with the views in place"
-    if !plan.tables.all fun n => (C.tables n).isSome then GoogleSql.Tree.bad "pipeline" s!"{x.name} reads a table that is not there"
-    let visible' := ((declared cs visible uses).add x.name (cols.map (·.1)) ts).tables
-    if x.isView then do
-      .ok ((x.name, .view r ts) :: (← nodesConv uses visible' C ((x.name, plan) :: vs) rest))
-    else do
-      .ok ((x.name, .table r ts) :: (← nodesConv uses visible' (GoogleSql.Tree.addTable C x.name ts) vs rest))
+    if plan.type? C [] ≠ some ts then GoogleSql.Tree.bad "pipeline" s!"the types of {n} differ with the views in place"
+    if !plan.tables.all fun n => (C.tables n).isSome then GoogleSql.Tree.bad "pipeline" s!"{n} reads a table that is not there"
+    let names := y.done.stmt.output.map (·.1)
+    let cols := names.zip ts
+    if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ names then GoogleSql.Tree.bad "pipeline" s!"the columns of {n}"
+    let visible' := ((declared cs visible uses).addCols n cols).tables
+    if y.done.raw.kind == .view then
+      .ok (⟨n, cols, .view r ts⟩ :: (← stagesConv uses visible' C ((n, plan) :: vs) rest))
+    else
+      .ok (⟨n, cols, .table r ts⟩ :: (← stagesConv uses visible' (GoogleSql.Tree.addTable C n ts) vs rest))
 
-theorem nodesConv_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views),
-    nodesConv uses visible C vs ys = GoogleSql.Tree.nodesConv (declared cs visible uses) C vs (ys.map (·.done.node))
+theorem stagesConv_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views),
+    stagesConv uses visible C vs ys = GoogleSql.Tree.stagesConv (declared cs visible uses) C vs (ys.map fun y => (y.done.raw.name, y.done.source))
   | [], _, _, _ => rfl
   | y :: ys, visible, C, vs => by
-    simp only [nodesConv, List.map_cons, GoogleSql.Tree.nodesConv, convOf_eq, fun v C vs => nodesConv_eq uses ys v C vs]
-    rfl
+    simp only [stagesConv, List.map_cons, Translate.Done.source, GoogleSql.Tree.stagesConv, GoogleSql.Tree.nodesConv, convOf_eq,
+      fun v C vs => stagesConv_eq uses ys v C vs]
+    by_cases h1 : ((declared cs visible uses).tables y.done.raw.name).isSome = true
+    · have h1' : (visible y.done.raw.name).isSome = true := h1
+      simp only [h1, h1', ↓reduceIte]; rfl
+    have h1' : ¬ (visible y.done.raw.name).isSome = true := h1
+    simp only [h1, h1']
+    cases h2 : y.done.stmt.conv (declared cs visible uses) with
+    | error e => rfl
+    | ok x =>
+      obtain ⟨found, r⟩ := x
+      simp only [bind, Except.bind]
+      by_cases h3 : (vs.plan r).type? C [] = some (found.map (·.2))
+      · by_cases h4 : (vs.plan r).tables.all (fun n => (C.tables n).isSome) = true
+        · cases hk : (y.done.raw.kind == .view) <;> simp [h3, h4] <;> rfl
+        · cases hk : (y.done.raw.kind == .view) <;> simp [h3, h4] <;> rfl
+      · cases hk : (y.done.raw.kind == .view) <;> simp [h3] <;> rfl
 
 /-- `Translate.finished`, with the statements that were converted once. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Partial ds cs) : M Translate.Delivered :=
@@ -385,12 +404,10 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
   else
     let visible := (Translate.treeDecls f.static.sources cs).tables
     let uses := fun c => p.done.any (·.done.calls.contains c)
-    let conv : GoogleSql.Tree.V Closure := do
-      match (p.done.map (·.done.node)).find? (·.name = f.static.tr.name) with
-      | none => GoogleSql.Tree.bad "pipeline" s!"no node is {f.static.tr.name}"
-      | some x =>
-        if x.isView ∧ (p.done.map (·.done.node)).any (!·.isView) then GoogleSql.Tree.refuse (.value "view" f.static.tr.name "over a table" "over views")
-      nodesConv uses visible (declared cs visible uses).core [] p.done
+    let es : GoogleSql.Tree.Stages := p.done.map fun y => (y.done.raw.name, y.done.source)
+    let conv : GoogleSql.Tree.V (List GoogleSql.Tree.Converted) := do
+      GoogleSql.Tree.Stages.fits (declared cs visible uses) es f.static.tr.name
+      stagesConv uses visible (declared cs visible uses).core [] p.done
     match conv with
     | .error r => Translate.stopReasons f.static.tr.name r
     | .ok cl =>
@@ -406,11 +423,11 @@ theorem finished_eq (sha : ByteArray → String) (i : StepInput) (f : Fixed) (hf
     unfold Translate.finalDecls declared Translate.usedContracts Partial.plain
     simp only [List.any_map]
     rfl
-  have hn : p.plain.done.map (·.node) = p.done.map (·.done.node) := by simp [Partial.plain]
+  have hn : (p.plain.done.map fun d => (d.raw.name, d.source)) = p.done.map fun y => (y.done.raw.name, y.done.source) := by simp [Partial.plain]
   have hl : p.plain.done.length = p.done.length := by simp [Partial.plain]
   rw [hd, hn, hl]
   dsimp only
-  simp only [nodesConv_eq]
+  simp only [stagesConv_eq]
   rfl
 
 theorem declared_all (tables : List Schema.Table) (cs : List ContractDecl) :

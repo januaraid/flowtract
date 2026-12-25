@@ -262,9 +262,6 @@ theorem find_mentioned {me : List Mentioned} {x : Mentioned} (h : (me.map (·.no
 
 /-! ## The result -/
 
-/-- 意味: 渡された変換の、解析木のパイプライン。 -/
-def Delivered.trees (d : Delivered) : GoogleSql.Tree.Stages := d.nodes.map fun n => (n.name, n.source)
-
 /-- 意味: 渡された変換の、変換に使った宣言。`cs` はプロジェクトの契約の全体。 -/
 def Delivered.treeDecls (d : Delivered) (cs : List ContractDecl) : GoogleSql.Tree.Decls :=
   { Translate.treeDecls d.inputs cs with contracts := d.contracts.map (·.contract) }
