@@ -515,10 +515,16 @@ def outputTree (o : GoogleSql.Core.Output) : Tree := .node [.str o.table, .str o
 theorem outputTree_inj (a b : GoogleSql.Core.Output) : outputTree a = outputTree b ↔ a = b := by
   cases a; cases b; simp [outputTree, Tree.ofList_inj sqlTypeTree_inj]
 
+/-- 意味: 結果の行の渡し方の木。列の型と、値を変えずに渡すか。 -/
+def deliveryTree (d : GoogleSql.Core.Delivery) : Tree := .node [Tree.ofList sqlTypeTree d.types, .nat (if d.asRead then 1 else 0)]
+
+theorem deliveryTree_inj (a b : GoogleSql.Core.Delivery) : deliveryTree a = deliveryTree b ↔ a = b := by
+  obtain ⟨ts, _ | _⟩ := a <;> obtain ⟨us, _ | _⟩ := b <;> simp [deliveryTree, Tree.ofList_inj sqlTypeTree_inj]
+
 /-- 意味: パイプラインのノードの木。1 つの問い合わせのテーブルは 0、論理ビューは 1、複数の文は 2、実行の前の状態に応じて処理が変わるノードは 3、
 マテリアライズドビューは 4 に、問い合わせと列の型を続ける。複数の文には、文の並びと、後に読めるテーブルを続ける。 -/
 def stageTree : Stage → Tree
-  | .table q cols => .node [.nat 0, relTree q, Tree.ofList sqlTypeTree cols]
+  | .result q d => .node [.nat 0, relTree q, deliveryTree d]
   | .view q cols => .node [.nat 1, relTree q, Tree.ofList sqlTypeTree cols]
   | .script s outs => .node [.nat 2, segmentTree s, Tree.ofList outputTree outs]
   | .update u => .node [.nat 3, Tree.ofList sqlTypeTree u.cols, segmentTree u.create, segmentTree u.update, Tree.ofOption segmentTree u.refresh]
@@ -526,7 +532,7 @@ def stageTree : Stage → Tree
 
 theorem stageTree_inj (a b : Stage) : stageTree a = stageTree b ↔ a = b := by
   cases a <;> cases b <;>
-    simp [stageTree, relTree_inj, segmentTree_inj, Tree.ofList_inj sqlTypeTree_inj, Tree.ofList_inj outputTree_inj, Tree.ofOption_inj segmentTree_inj]
+    simp [stageTree, relTree_inj, deliveryTree_inj, segmentTree_inj, Tree.ofList_inj sqlTypeTree_inj, Tree.ofList_inj outputTree_inj, Tree.ofOption_inj segmentTree_inj]
   rename_i u v; cases u; cases v
   simp
 
@@ -681,13 +687,24 @@ theorem columnTree_inj (a b : Schema.Column) : columnTree a = columnTree b ↔ a
   simp [columnTree, colTypeTree_inj, modeTree_inj, Tree.ofList_inj (f := Tree.nat) (by simp),
     Tree.ofOption_inj (f := Tree.str) (by simp), hb]
 
-/-- 意味: 宣言されたテーブルの木。名前と、列の並び。 -/
+/-- 意味: 期限で消えうる行の木。 -/
+def expiryTree : Schema.Expiry → Tree
+  | .never => .nat 0
+  | .anyRow => .nat 1
+  | .partitions c u ms => .node [.str c, .nat (match u with | .hour => 0 | .day => 1 | .month => 2 | .year => 3), .nat ms]
+
+theorem expiryTree_inj (a b : Schema.Expiry) : expiryTree a = expiryTree b ↔ a = b := by
+  have hu : ∀ p q : Schema.PartitionUnit, ((match p with | .hour => 0 | .day => 1 | .month => 2 | .year => 3 : Nat) =
+      match q with | .hour => 0 | .day => 1 | .month => 2 | .year => 3) ↔ p = q := by intro p q; cases p <;> cases q <;> decide
+  cases a <;> cases b <;> simp [expiryTree, hu]
+
+/-- 意味: 宣言されたテーブルの木。名前と、列の並びと、期限で消えうる行。 -/
 def tableTree (t : Schema.Table) : Tree :=
-  .node [.str t.table, Tree.ofList columnTree t.columns]
+  .node [.str t.table, Tree.ofList columnTree t.columns, expiryTree t.expires]
 
 theorem tableTree_inj (a b : Schema.Table) : tableTree a = tableTree b ↔ a = b := by
   cases a; cases b
-  simp [tableTree, Tree.ofList_inj columnTree_inj]
+  simp [tableTree, Tree.ofList_inj columnTree_inj, expiryTree_inj]
 
 /-- 意味: 宣言された外部入力テーブルの一覧の木。検査のプログラムは、プロジェクトの定数の木が、そこから読み取った一覧の木のリテラルと
 等しいことを、カーネルに確かめさせる。
@@ -901,7 +918,7 @@ theorem Model.program_shown (h : m.Alone) (k : WitnessRows) (hp : Verify.satShow
 
 /-- 意味: 1 つの問い合わせで作り直すテーブルか論理ビューなら、その閉包のノード。 -/
 def _root_.Flowtract.GoogleSql.Core.Stage.plain? : Stage → Option Node
-  | .table q cols => some (.table q cols)
+  | .result q d => some (.result q d)
   | .view q cols => some (.view q cols)
   | _ => none
 

@@ -467,10 +467,10 @@ def check_case(r, made, case, target, expected, unused_case, unused):
     if expected == 5:
         check(code != 0, f"{label}: a failure of the tool is never delivered")
     if case == unused_case and code == 0:
-        # the hand-over of the columns that are left out of the model: the ones the case declares unused
+        # the hand-over of the columns that are left out of the model and of those that are in it
         doc = answer(out) or {}
-        dropped = [[c.get("name") for c in s_.get("dropped", [])] for s_ in doc.get("sources", [])]
-        check(dropped == [unused], f"{label}: the answer lists the unused columns of the source as left out of the model ({dropped})")
+        found = [tuple([c.get("name") for c in s_.get(part, [])] for part in ("dropped", "model")) for s_ in doc.get("sources", [])]
+        check(found == [unused], f"{label}: the answer lists the columns of the source left out of the model, and those in it ({found})")
     if case == "dataform/pipe-where-select.json" and code == 0:
         # the SQL of the fixture in pipe syntax: the same formal model as the standard notation gives
         standard = answer(r.target("dataform", target, project=r.own_project("dataform"))[1]) or {}

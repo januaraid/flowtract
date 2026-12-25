@@ -1,9 +1,12 @@
 import Flowtract.GoogleSql.Tree.Script.Equiv
 import Flowtract.GoogleSql.Tree.Script.Read
 import Flowtract.GoogleSql.Tree.Script.Alter
+import Flowtract.GoogleSql.Tree.Script.Rounding
 import Flowtract.GoogleSql.Tree.Script.Fit
 import Flowtract.GoogleSql.Tree.Script.Updates
 import Flowtract.GoogleSql.Tree.Script.Keyed
+import Flowtract.GoogleSql.Tree.Script.Lossy
+import Flowtract.GoogleSql.Tree.Script.Fading
 import Flowtract.GoogleSql.Tree.Script.Runs
 import Flowtract.GoogleSql.Tree.Script.Apart
 
@@ -14,6 +17,7 @@ import Flowtract.GoogleSql.Tree.Script.Apart
 * `Script.Nodes`, `Script.Translate` — the nodes of the pipeline model that a script becomes (`Script.nodes`)
 * `Script.Equiv` — the script and its nodes have the same outcomes (`script_nodes`)
 * `Script.Control` — a script with IF and handlers as a list of statements with the same outcomes (`Control.flat_ok`)
+* `Script.Lossy` — what a query and a script allow when a table loses rows by age (`Stmt.lossy`, `withLoss`)
 * `Script.Loops` — loops whose rounds are counted before the script runs, written out round by round (`Control.loops_ok`)
 * `Script.Dynamic` — the pieces of a text of SQL, for EXECUTE IMMEDIATE
 * `Script.Items` — the statements of a script text, one by one (`Script.items`); CALL, EXECUTE IMMEDIATE and transactions
@@ -21,6 +25,7 @@ import Flowtract.GoogleSql.Tree.Script.Apart
 * `Script.Variables`, `Script.VariablesDml`, `Script.VariablesScript` — a script whose variables are values, and the same over the tables of
   the variables: the second permits what the first permits (`Original.Ev.reads`)
 * `Script.VariablesCheck`, `Script.VariablesCommand` — the check that a statement was rewritten in this way (`Originals.readsB_sound`)
+* `Script.Zoned` — the time zone that `SET @@time_zone` chose is written into the statements after it
 * `Script.Read` — what the analyzer's answer for one of them says (`Script.Item.read`)
 * `Script.Alter` — default values that a row gets, and what ALTER TABLE does to rows and columns
 * `Script.Fit` — when a script may start as the pipeline starts it

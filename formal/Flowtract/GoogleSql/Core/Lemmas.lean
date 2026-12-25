@@ -787,11 +787,11 @@ theorem Rel.inline_none : ∀ q : Rel, q.inline (fun _ => none) = q
   | .recur _ b st => by simp only [Rel.inline, ite_self, Rel.inline_none b, Rel.inline_none st]
 
 /-- A run of a pipeline of one table. -/
-theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {cols : List SqlType} {db : Database} (st : Nat → Step) :
-    ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs ⊆ (Closure.run E [(n, .table q cols)] n st db).errs ∧
+theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {cols : Delivery} {db : Database} (st : Nat → Step) :
+    ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs ⊆ (Closure.run E [(n, .result q cols)] n st db).errs ∧
     (((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs = [] →
-      (Closure.run E [(n, .table q cols)] n st db).errs = [] ∧
-      ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).rows.Perm (Closure.run E [(n, .table q cols)] n st db).rows) := by
+      (Closure.run E [(n, .result q cols)] n st db).errs = [] ∧
+      ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).rows.Perm (Closure.run E [(n, .result q cols)] n st db).rows) := by
   have hg : ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs = [] →
       ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).ok = true := Rel.answer_good
   simp only [Closure.run, List.all_cons, Node.isView, List.all_nil, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
@@ -816,7 +816,7 @@ theorem Closure.Goal.single_write {D : Decls} {required : String → List Nat} {
       ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
         (∀ r ∈ (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows, r.write ts ≠ none) ∧
         ∀ t, ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.filterMap (·.write ts)).Perm t → post E db t)) :
-    Closure.Goal D required [(n, .table q ts)] n assume post := by
+    Closure.Goal D required [(n, .result q ts)] n assume post := by
   intro E db hE hf hr ha st hs
   have hi : Views.plan [] q = q := by unfold Views.plan; simpa using q.inline_none
   have hsize := Closure.sizes_enough.1 hs
@@ -845,7 +845,7 @@ theorem Closure.Goal.single {D : Decls} {required : String → List Nat} {n : St
       ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
         ∀ t, (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.Perm t → post E db t))
     (hc : ts.all SqlType.storedAsIs = true := by decide) :
-    Closure.Goal D required [(n, .table q ts)] n assume post := by
+    Closure.Goal D required [(n, .result q ts)] n assume post := by
   refine Closure.Goal.single_write hq hp fun E db h1 h2 h3 h4 ch => ?_
   obtain ⟨h5, h6⟩ := h E db h1 h2 h3 h4 ch
   refine ⟨h5, fun he => ⟨fun r _ => by simp [Row.write_asIs hc], fun t ht => h6 he t ?_⟩⟩

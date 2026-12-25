@@ -197,12 +197,12 @@ def Original.readsB (τ : VarTypes) (n : Nat) : Original → Original → Bool
   | .set a, .set b => decide (b.tables = a.tables) && decide (b.cols = a.cols) && b.fineB && decide (b.tables.length = b.cols.length) &&
       Scan.readsB τ n a.query.scan b.query.scan
   | .other (.dml t d), .other (.dml t' d') => decide (t.name = t'.name) && decide (t.cols = t'.cols) && decide (t.limits = t'.limits) && (τ t.name).isNone && Dml.readsB τ n t d d'
-  | .other (.create m p q ⟨o, s⟩), .other (.create m' p' q' ⟨o', s'⟩) =>
+  | .other (.create m p q ⟨o, s, false⟩), .other (.create m' p' q' ⟨o', s', false⟩) =>
     decide (m = m') && decide (p = p') && decide (q = q') && decide (o = o') && Scan.readsB τ n s s'
   | .other (.empty m p q cs), .other (.empty m' p' q' cs') => decide (m = m') && decide (p = p') && decide (q = q') && decide (cs = cs')
   | .other (.drop m q), .other (.drop m' q') => decide (m = m') && decide (q = q')
-  | .other (.assert ⟨o, s⟩), .other (.assert ⟨o', s'⟩) => decide (o = o') && Scan.readsB τ n s s'
-  | .other (.query ⟨o, s⟩), .other (.query ⟨o', s'⟩) => decide (o = o') && Scan.readsB τ n s s'
+  | .other (.assert ⟨o, s, false⟩), .other (.assert ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
+  | .other (.query ⟨o, s, false⟩), .other (.query ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
   | _, _ => false
 
 theorem Original.readsB_sound {n : Nat} {a b : Original} (h : Original.readsB τ n a b = true) : Original.Reads τ a b.command := by

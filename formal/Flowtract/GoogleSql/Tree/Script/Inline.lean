@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Read
+import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Items
 
 /-!
@@ -112,16 +113,6 @@ end
 
 /-- A scan inside an expression: the rows of a subquery, which has its own reads of variables. -/
 def isScan (m : Msg) : Bool := m.type == "googlesql.AnyResolvedScanProto"
-
-/-- The type of an expression, as the answer writes it. -/
-def typeOf : Nat → Msg → Option Msg
-  | 0, _ => none
-  | fuel + 1, m =>
-    if m.type = "googlesql.ResolvedExprProto" then oneMsg m "type"
-    else match oneMsg m "parent", m with
-      | some p, _ => typeOf fuel p
-      | none, .mk _ [(_, [.msg x])] => typeOf fuel x
-      | none, _ => none
 
 /-- 意味: 走査を、答えと同じ形で書いたもの。 -/
 def scanMsg (arm type : String) (cols : List Val) (fs : List (String × List Val)) : Msg :=

@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Builtin.Time.Format
+import Flowtract.GoogleSql.Core.Builtin
 
 /-!
 # Flowtract.GoogleSql.Core.Builtin.CastFormat — `CAST(… AS … FORMAT …)`: which formats cannot fail, and what they write
@@ -105,20 +106,26 @@ year of `YYY`, `YY`, `Y` and `RR` is completed from it (page "Format elements", 
 year 18. So the year counts as given only where the format begins with it and the text with four digits. All else a format leaves out has a fixed
 value: the first day, midnight. A TIME takes nothing from the clock.
 
-意味: `CAST(値 AS t FORMAT 書式)` の結果が、いつ実行しても同じであること。文字列から DATE、DATETIME、TIMESTAMP への変換では、書式が 4 桁の年で始まって月も
-含み、文字列が 4 つ以上の数字で始まるときだけ、そうである。ほかの書式では、足りない年や月を、実行した時点から補うことがある。
+意味: `CAST(値 AS t FORMAT 書式)` の引数から、足りない年や月を補わないと分かること。書式が 4 桁の年で始まって月も含み、文字列が 4 つ以上の数字で始まるとき
+だけ、そうである。
 
 例: `CAST('2024-02-03' AS DATE FORMAT 'YYYY-MM-DD')` はそうである。`CAST('03' AS DATE FORMAT 'DD')` は、実行した月の 3 日になるので、そうでない。 -/
-def lasting (t : SqlType) (vs : List Value) : Bool :=
-  if t = .date ∨ t = .datetime ∨ t = .timestamp then match vs with
-    | [some (.str s), some (.str f)] => match split f with
-      | some (.part y _ :: ps) => ["YYYY", "RRRR"].contains y && decide (4 ≤ (s.toList.takeWhile fun c => '0' ≤ c && c ≤ '9').length) &&
-          ps.any fun
-            | .part m _ => ["MM", "MON", "MONTH"].contains m
-            | .text _ => false
-      | _ => false
+def dated : List Value → Bool
+  | some (.str s) :: some (.str f) :: _ => match split f with
+    | some (.part y _ :: ps) => ["YYYY", "RRRR"].contains y && decide (4 ≤ (s.toList.takeWhile fun c => '0' ≤ c && c ≤ '9').length) &&
+        ps.any fun
+          | .part m _ => ["MM", "MON", "MONTH"].contains m
+          | .text _ => false
     | _ => false
-  else decide (vs.length ≤ 2)
+  | _ => false
+
+/-- 意味: 型 `t` への、書式を指定した変換の結果が、引数のほかに依るもの。文字列から DATE、DATETIME、TIMESTAMP への変換では、足りない年や月を、実行した時点から、
+既定のタイムゾーンで補うことがある。TIMESTAMP の読み書きは、タイムゾーンの引数があればその規則に、無ければ既定のタイムゾーンに依る。FLOAT64 を書いた文字列と、
+文字列から読んだ FLOAT64 は、BigQuery の版に依る。 -/
+def rests (t : SqlType) : RestsOn :=
+  (if t = .date ∨ t = .datetime ∨ t = .timestamp then RestsOn.when (fun vs => !dated vs) [.moment, .defaultZone] else []) ++
+  (if t = .timestamp then RestsOn.always [.defaultZone] else RestsOn.when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]) ++
+  (if t = .float64 then RestsOn.always [.engine] else RestsOn.when (Datum.anyHolds (·.isFloat)) [.engine]) ++ RestsOn.when (fun vs => decide (2 < vs.length)) [.zoneRules]
 
 /-! ## Values -/
 

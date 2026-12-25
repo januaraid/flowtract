@@ -304,7 +304,10 @@ def Ctx.propResult (c : Ctx) (k : String) (condition : Node) (sr : Json) (id : S
   let qs := (J.l x "propositions" ++ if J.some? ne then [ne] else []).filter fun q => J.s q "id" == id
   el .div (qs.flatMap fun q =>
     let rs := J.l q "reasons"
+    let ps := J.l q "passedOver"
     when (J.has q "momentOfRun") [el .p [jaInline sr (J.s q "momentOfRun")] "meta"]
+      ++ when (!ps.isEmpty) [c.fold (k ++ "/passed") [.text s!"この結果が成功を保証しない文（{ps.length} 件）"] (fun _ =>
+        [el .ul (ps.map fun p => el .li [code (J.s p "table"), ": ", jaInline sr (J.s p "text")])]) "sm"]
       ++ when (!rs.isEmpty) [el .div ["証明されていない理由", el .ul (rs.map fun t => el .li [jaInline sr (textOf t)])]]
       ++ (counterexamples sr fun y => J.s y "proposition" == id).map fun (y, i) => c.cxView s!"{k}/cx{i}" condition y sr i) "pres"
 

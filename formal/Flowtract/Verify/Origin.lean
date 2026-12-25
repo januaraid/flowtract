@@ -211,7 +211,7 @@ theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t'
 
 private theorem SameContent.graph {t t' : Delivered} (h : SameContent t t') : t'.graph = t.graph := by
   have hm : t'.maker = t.maker := by funext n; simp only [Delivered.maker, h.nodes]
-  have hn : t'.graphNode = t.graphNode := by funext n; simp only [Delivered.graphNode, hm, h.nodes, h.inputs]
+  have hn : t'.graphNode = t.graphNode := by funext n; simp only [Delivered.graphNode, Delivered.versionsOf, hm, h.nodes, h.inputs]
   simp only [Delivered.graph, hn, h.nodes, h.inputs]
 
 private theorem SameContent.checked {t t' : Delivered} (h : SameContent t t') : t'.Checked ↔ t.Checked := by

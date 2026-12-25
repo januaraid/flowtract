@@ -99,7 +99,7 @@ def Scan.limited (s : Scan) (b : ColId) (when_ : Expr) (vs : List Col) (ls : Lis
 def fresh (b : ColId) (cs : List Col) : List Col := cs.zipIdx.map fun c => new (b + c.2) c.1.name c.1.type
 
 /-- 意味: 列を、その名前で出力する問い合わせ文。 -/
-def stmtOf (cs : List Col) (s : Scan) : Stmt := ⟨cs.map fun c => (c.name, c), s⟩
+def stmtOf (cs : List Col) (s : Scan) : Stmt := { output := cs.map fun c => (c.name, c), scan := s }
 
 /-! ## The statements -/
 
@@ -262,7 +262,7 @@ def Dml.nodes (next : String) (t : Target) (d : Dml) : List Node :=
   let b := above (d.ids t)
   match d with
   | .insert src => [⟨next, false, stmtOf t.cols (insertScan b t src)⟩]
-  | .update c sets => [⟨next, false, ⟨(t.cols.zip (fresh (b + 1) t.cols)).map fun c => (c.1.name, c.2), updateScan b t c sets⟩⟩]
+  | .update c sets => [⟨next, false, ⟨(t.cols.zip (fresh (b + 1) t.cols)).map fun c => (c.1.name, c.2), updateScan b t c sets, false⟩⟩]
   | .delete c => [⟨next, false, stmtOf t.cols (deleteScan b t c)⟩]
   | .truncate => [⟨next, false, stmtOf t.cols (noRows t.cols)⟩]
   | .merge s on cs =>

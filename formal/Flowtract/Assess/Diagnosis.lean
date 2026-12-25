@@ -329,6 +329,8 @@ structure Project where
   order : List String
   descriptors : Proto.Descriptors
   schemas : Std.HashMap String Schema.Table
+  /-- The declared tables at an earlier point in time (`GoogleSql.Tree.Past`). -/
+  versions : List Schema.Table
   contracts : List ContractDecl
   nodeMetadata : Std.HashMap String Schema.Table
   graph : Dependency.Graph
@@ -337,6 +339,10 @@ structure Project where
 同じ決め方）。 -/
 def Project.externalsOf (p : Project) (n : RawNode) : List String :=
   n.declaredDeps.eraseDups.filter fun d => Translate.isExternal p.contracts d && (p.look d).isNone && (p.schemas[d]?).isNone
+
+/-- 意味: クエリの変換に見せるテーブル。クエリが読むテーブルと、その過去の版の宣言。解析器には、版を渡さない。 -/
+def Project.visible (p : Project) (tables : List Schema.Table) : List Schema.Table :=
+  tables ++ p.versions.filter fun v => tables.any (·.table = GoogleSql.Tree.current v.table)
 
 /-- 意味: ノードのクエリ（どのクエリかと SQL）。テストのクエリは、テーブルを作らないので含めない。
 Python のモデルのコードは、SQL ではないので含めない。全件
@@ -551,6 +557,7 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
 /-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` のすべてで、ここで加える
 判断は無い。文の全体を調べられなかったときは、それも妨げとする。 -/
 def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (m : Proto.Msg) : List Obstacle :=
+  let m := GoogleSql.Tree.stated sql false m
   (Walk.reasons D sql m).flatMap (fun e => (featuresOfReason D m e).map fun f => ⟨f, some part, basis, e.describe⟩) ++
     (Walk.outputFaults D sql m).map (fun t => ⟨.matter .outputColumn, some part, basis, t⟩) ++
     if Walk.unexamined D sql m then [⟨.matter .notExamined, some part, basis,
@@ -564,7 +571,7 @@ def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads
   match Translate.understood D node sql m with
   | .ok (_, cols, q) =>
     { part, used, basis := .analysis, reads, converted := true
-      obstacles := if q.tables.all reads.contains then [] else [⟨.matter .toolFailure, some part, .conversion,
+      obstacles := if q.tables.all fun n => reads.contains (GoogleSql.Tree.current n) then [] else [⟨.matter .toolFailure, some part, .conversion,
           "the converted query reads a table the analyzer did not list for the statement"⟩]
       columns := some (Translate.outputTable node cols)
       underContract := Walk.underContract D m, wanted := Wanted.ofAnswer D sql m }
@@ -572,7 +579,7 @@ def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads
     let found := refused D part .analysis sql m
     { part, used, basis := .analysis, reads, converted := false
       obstacles := if found.isEmpty then [ofStop (some part) stop] else found
-      columns := (Walk.outputColumns? m).map (Schema.Table.mk node)
+      columns := (Walk.outputColumns? m).map fun cs => { table := node, columns := cs }
       underContract := Walk.underContract D m, wanted := Wanted.ofAnswer D sql m }
 
 /-- 題名: 変換が文を断る理由は、どれも、診断の妨げの説明として現れる
@@ -594,7 +601,7 @@ theorem analysed_reasons {D : GoogleSql.Tree.Decls} {part : Part} {node sql : St
   have hr : ∃ o ∈ refused D part .analysis sql m, o.detail = x.2.2 := by
     rcases List.mem_append.1 (Walk.understood_listed h x hx) with h1 | h1
     · obtain ⟨e, he, hd⟩ := List.mem_map.1 h1
-      obtain ⟨f, hf⟩ := List.exists_mem_of_ne_nil _ (featuresOfReason_ne_nil D m e)
+      obtain ⟨f, hf⟩ := List.exists_mem_of_ne_nil _ (featuresOfReason_ne_nil D (GoogleSql.Tree.stated sql false m) e)
       exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, List.mem_map_of_mem hf⟩)), hd⟩
     · exact ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem h1)), rfl⟩
   obtain ⟨o, ho, hd⟩ := hr
@@ -618,10 +625,11 @@ A statement that was not examined as a whole is never silent: the class "cannot 
 * `stop` — 変換が渡されない理由 -/
 theorem unexamined_undetermined (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads : List String)
     (m : Proto.Msg) (stop : Stop)
-    (h : Translate.understood D node sql m = .error stop) (hu : Walk.unexamined D sql m = true) :
+    (h : Translate.understood D node sql m = .error stop) (hu : Walk.unexamined D sql (GoogleSql.Tree.stated sql false m) = true) :
     .undetermined ∈ classesOf false (analysed D part node sql reads m).obstacles := by
   have hm : ∃ o ∈ refused D part .analysis sql m, o.cls = .undetermined := by
     unfold refused
+    dsimp only
     rw [hu]
     exact ⟨_, List.mem_append_right _ (List.mem_singleton.2 rfl), rfl⟩
   obtain ⟨o, ho, hc⟩ := hm
@@ -699,7 +707,7 @@ def lookBehind (p : Project) (pool : Pool) (node : String) (tables : List Schema
     let giveUp := unanalysed p.contracts part sql reads
       (why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail))
     match answer p pool node id' .analyze with
-    | .ok (some (m, _)) => .done (lookedBehind (Translate.treeDecls tables p.contracts) part sql reads why ds m)
+    | .ok (some (m, _)) => .done (lookedBehind (Translate.treeDecls (p.visible tables) p.contracts) part sql reads why ds m)
     | .error s => lookBehind p pool node tables part sql reads id why fuel ds (Provisional.next ds (unknownScalar? s))
     | .ok none =>
       match Provisional.request tables p.contracts sql ds with
@@ -760,7 +768,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
           | none => .done (unanalysed p.contracts part sql reads why)
           | some path => lookBehind p pool n.name tables part sql reads id why Provisional.attempts []
               (Provisional.next [] (some path))
-        | .ok (some (m, _)) => .done (analysed (Translate.treeDecls tables p.contracts) part n.name sql reads m)
+        | .ok (some (m, _)) => .done (analysed (Translate.treeDecls (p.visible tables) p.contracts) part n.name sql reads m)
         | .ok none =>
           match Translate.ask GoogleSql.Analyzer.settings tables p.contracts sql with
           | .error l => .done (unanalysed p.contracts part sql reads (l.map (ofAskRefusal part)))
@@ -866,12 +874,12 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
   else
     let bare (d : String) : Bool := (p.look d).any fun m => m.kind == .operation && m.relation == ""
     let deps := n.declaredDeps.filter fun d => !(p.externalsOf n).contains d && !bare d
-    let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some t | .missing _ => none
+    let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some { t with expires := (((p.look d).map (·.expires)).filter (·.loses)).getD t.expires } | .missing _ => none
     let unknown := deps.filter fun d => match known p done .statements d with | .table _ => false | .missing _ => true
     if !unknown.isEmpty then .done (parts ++ unreadStatements n, [skipped ("the columns of " ++ ", ".intercalate unknown ++ ", which it depends on, are not known")])
     else
       let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome || done[d]?.any fun r => r.parts.any (·.keeps)
-      let D := tables.foldl (init := Translate.treeDecls tables p.contracts) fun D t =>
+      let D := tables.foldl (init := Translate.treeDecls (p.visible tables) p.contracts) fun D t =>
         if moved.contains t.table then { D with tables := fun x => if x = GoogleSql.Core.after t.table then D.tables t.table else D.tables x } else D
       let responses := scriptAnswers pool n.name
       let around : Translate.Around := { nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources }

@@ -24,7 +24,7 @@ reading_phrase svStuck (E : String → Option Bool) (S : Tree.Meaning → Tree.T
     "文の並び{cs}を状態{st}から順に実行すると、結果を捨てる問い合わせで、許される結果が 1 つも無いものに着きうる（スクリプトの前の内容：{S}、前からあるかの情報：{E}）"
   := Tree.Script.Stuck E S st cs
 reading_phrase svIdle (M : Tree.Meaning) (τ : Tree.VarTypes) (T : Tree.Tables) (st : Tree.State) (w : Tree.Original) (e : Err) :
-    "{M}と見える変数{τ}のもとで、状態{st}で行を変える文{w}が、値を使わない行の上の計算のエラー{e}で終わりうる（スクリプトの前の内容：{T}）"
+    "{M}と見える変数{τ}のもとで、状態{st}で行を変える文{w}が、その中のサブクエリか外部の呼び出しが何かの行の上で起こしうるエラー{e}で終わりうる（スクリプトの前の内容：{T}）"
   := Tree.Original.Idle M τ T st w e
 reading_phrase svWrittenItems (t : Translate.Desk) (j k : Nat) (s : Tree.Scope) (its : List Tree.Script.Item) (ws : List (Tree.VarTypes × Tree.Original)) :
     "{ws}は、ジョブ{j}の{k}番目からの文{its}を、変数を残したまま順に読んだものである（最初の文の前に見えるもの：{s}、読み取りに渡すもの：{t}）"

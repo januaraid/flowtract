@@ -407,10 +407,10 @@ def headline (target : String) (o : Cli.Outcome) : String :=
 (`Counterexample.inSqlText`) and in the trust boundary. -/
 
 /-- A result of the evaluation as written (`counterexample_run`). -/
-def inSqlSuccess : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them."
+def inSqlSuccess : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved."
 
 /-- A run-time error of the evaluation as written (`counterexample_run_failed`). -/
-def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: there the evaluation in the order of the analyzed query has no result, and the error shown is a reason of it. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query."
+def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: there the evaluation in the order of the analyzed query has no result, and the error shown is a reason of it. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved."
 
 /-- A run that may rest on an earlier evaluation. -/
 def inSqlEarly : String := "The run is one of the formal model. That the resolved statements of the SQL permit it is proved only for a run in the written order, not for one that may rest on an earlier evaluation: the formal model drops no run that they permit, and may permit more."
@@ -459,7 +459,7 @@ report whose target is a view and whose closure has only views (`viewScopeOf`).
 モデルが述べるのは、参照の時点でのビュー自身のクエリの結果であり、依存閉包の外でそのビューを読む
 クエリ（利用者のクエリ、他のプロジェクト）は、モデルに含まれない。 -/
 def viewScope : String :=
-  "The target is a logical view. What is verified is the view's own query: the rows it yields at a moment of reference, for every input database that satisfies the premises at that moment. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+  "The target is a logical view. What is verified is the view's own query: the rows it yields at a moment of reference, for every input database that satisfies the premises at that moment. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)." ++ Translate.viewRowsText
 
 /-- Whether the target is a logical or a materialized view, also where the model has the rows it shows as a last table (`Translate.settled`).
 
@@ -2203,6 +2203,7 @@ def Model.lean (m : Model) : String :=
     let (kind, q, cols) := match n.2 with
       | .view q cols => (".view", q, cols)
       | .table q cols => (".table", q, cols)
+      | .reading q cols => (".reading", q, cols)
     "  (" ++ leanStr n.1 ++ ", " ++ kind ++ "\n      " ++ (relSyn q).lean "      " ++ "\n      [" ++
       ", ".intercalate (cols.map fun t => (typeSyn t).lean "") ++ "])") ++
   (if m.clocks.isEmpty then "" else "\n    clocks := [" ++ ", ".intercalate (m.clocks.map leanStr) ++ "]") ++
@@ -2350,7 +2351,7 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     limit := limit
     lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
       match n.stage with
-        | .table q _ | .view q _ => (relSyn q).lean ""
+        | .result q _ | .view q _ => (relSyn q).lean ""
         | x => (stageSyn x).lean ""
     goalText := fun g => (i.spec.propositions.zip i.system.allPropositions).findSome? fun (ps, p) =>
       if genGoal i.spec i.impl.version ps (i.spec.statedFor ps) = g then

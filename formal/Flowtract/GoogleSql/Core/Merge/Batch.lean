@@ -141,6 +141,7 @@ theorem known_trunc_utc {p : TimePart} {t : Int} (hp : p.truncTotal = true) (h :
   have a : TimeFact.answer (.truncAt p) [.timestamp t, .str "UTC"] = some (some (.timestamp (truncMicros p t))) := by
     simp only [TimeFn.InMicros] at h
     simp [TimeFact.answer, TimeFact.answer.local?, zone_utc, Zone.toLocal, Zone.minutes, Zone.toUtc, h]
+    exact fun _ => by omega
   have k : (BuiltinFn.time (.truncAt p)).entry.known [some (.timestamp t), some (.str "UTC")] = some (.ok (some (.timestamp (truncMicros p t)))) := by
     have : (BuiltinFn.time (.truncAt p)).entry.known = TimeFact.known (.truncAt p) := rfl
     rw [this]

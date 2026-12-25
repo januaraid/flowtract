@@ -210,7 +210,7 @@ theorem runNodes_bag : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) {d
   | (n, .view q _) :: rest, vs, st, db, db', h => by
     obtain ⟨st', h1⟩ := runNodes_bag rest ((n, vs.plan q) :: vs) (fun i => st (i + 1)) h
     exact ⟨fun i => st' (i - 1), h1⟩
-  | (n, .table q cols) :: rest, vs, st, db, db', h => by
+  | (n, .result q cols) :: rest, vs, st, db, db', h => by
     obtain ⟨ch, hc⟩ := Rel.den_bag (w := E.at n) h ((vs.plan q).push []) (st 0).choice
     have hr : (vs.plan q).answer cols (E.at n) db' ch n = (vs.plan q).answer cols (E.at n) db (st 0).choice n :=
       Rel.answer_congr (hc _ _)
@@ -241,8 +241,8 @@ theorem holds_bag {nodes : Closure} {target : String} {db db' : Database} {post 
       · rename_i q _
         obtain ⟨ch, hc⟩ := Rel.den_bag (w := E.at target) h (q.push []) (st 0).choice
         refine ⟨fun _ => ⟨ch, (st 0).stored⟩, ?_⟩
-        have hr : q.answer (nodes.colsOf target) (E.at target) db' ch target =
-            q.answer (nodes.colsOf target) (E.at target) db (st 0).choice target := Rel.answer_congr (hc _ _)
+        have hr : q.answer (nodes.deliveryOf target) (E.at target) db' ch target =
+            q.answer (nodes.deliveryOf target) (E.at target) db (st 0).choice target := Rel.answer_congr (hc _ _)
         simp only [hr]; exact ⟨trivial, .refl _⟩
       · exact ⟨st, rfl, .refl _⟩
     · split

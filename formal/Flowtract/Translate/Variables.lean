@@ -87,7 +87,7 @@ theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs
 
 /-- **The commands of the jobs permit what the statements permit as they are written.**
 
-題名: 読めたスクリプトから作った文の並びは、変数を変数として扱う元の文に許される結果をどれも許すか、エラーで終わる実行を許す。元の文のエラーのうち、値を使わない行の上の計算のものと、書き直しが加えた問い合わせに許される結果が無いときは除く
+題名: 読めたスクリプトから作った文の並びは、変数を変数として扱う元の文に許される結果をどれも許すか、エラーで終わる実行を許す。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせに許される結果が無いときは除く
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの
@@ -99,7 +99,7 @@ theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs
 * `E` — スクリプトの前にテーブルがあるか
 * `S` — スクリプトの前のテーブルの内容
 * `st` — 始まりの状態
-* `ws` — 変数を残したままの文と、文ごとの関数の意味と、見える変数の型
+* `ws` — 変数を残したままの文と、文ごとの関数の意味と、見える変数の型。どの文がどの意味を持つかは、この定理は述べない
 * `res` — 終わりの状態と、エラーで終わったときはそのエラー
 * `st'` — エラーで終わったときの状態
 * `e` — エラー
@@ -120,7 +120,7 @@ theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
 
 /-- **The nodes made of a script permit what the script permits as it is written.**
 
-題名: スクリプトから作ったノードがエラーを許さなければ、変数を変数として扱う元のスクリプトが正常に終わったときの対象のテーブルの行は、どれもノードに許される。書き直しが加えた問い合わせに許される結果が無いときは除く
+題名: スクリプトから作ったノードがエラーを許さなければ、変数を変数として扱う元のスクリプトが正常に終わったときの対象のテーブルの行は、どれもノードに許され、元のスクリプトのエラーは、行を変える文の中のサブクエリか外部の呼び出しが何かの行の上で起こしうるものだけである。書き直しが加えた問い合わせに許される結果が無いときは除く
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの
@@ -135,9 +135,12 @@ theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
 * `ns` — 直したノード
 * `names` — 文ごとの、式を計算するノードの名前
 * `its` — スクリプトより前のノードの内容
-* `ws` — 変数を残したままの文と、文ごとの関数の意味と、見える変数の型
+* `ws` — 変数を残したままの文と、文ごとの関数の意味と、見える変数の型。どの文がどの意味を持つかは、この定理は述べない
 * `st` — 終わりの状態
-* `rows` — 対象のテーブルの行 -/
+* `rows` — 対象のテーブルの行
+* `e` — 元のスクリプトのエラー
+* `τ` — 変数の型
+* `w` — 文 -/
 theorem Jobs.nodes {t : Desk} {s : Scope} {texts : List String} {cs : List Command} {s' : Scope} (h : Jobs t 0 s texts cs s') (hs : s.vars = [])
     {M : String → Meaning} (hP : ∀ n, Helpers (M n)) {T : Tables} {its : List (String × GoogleSql.Tree.Item)} {helpers : List String}
     {start : GoogleSql.Tree.Names} {target final : String} {ns : List GoogleSql.Tree.Node} {names : List String}
@@ -145,17 +148,24 @@ theorem Jobs.nodes {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
     (safe : ∀ e, ¬ GoogleSql.Tree.Nodes.Ev T M its ns (.error e))
     (free : ¬ GoogleSql.Tree.Script.Stuck (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (GoogleSql.Tree.withMeaning M names cs)) :
     ∃ ws : List (Meaning × VarTypes × Original), Written t 0 s texts (ws.map (·.2)) ∧ (∀ x ∈ ws, ∃ n ∈ names, x.1 = M n) ∧
-      ∀ st rows, Original.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ws (st, none) → st.lookup target = some (some rows) →
-        ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ its'.lookup final = some (.table rows) := by
+      (∀ st rows, Original.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ws (st, none) → st.lookup target = some (some rows) →
+        ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ its'.lookup final = some (.table rows)) ∧
+      ∀ st e, Original.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ws (st, some e) →
+        ∃ M τ w, (M, τ, w) ∈ ws ∧ Original.Idle M τ (GoogleSql.Tree.before T its start M) st w e := by
   have hN := GoogleSql.Tree.script_nodes hP hn hr
   obtain ⟨ws, h1, h2, h3⟩ := h.reads hs (ms := names.map M) (by simpa using scriptNodes_length hn) (by simpa using fun n _ => hP n) (E := (start.has.lookup ·))
     (S := GoogleSql.Tree.before T its start) (st := [])
-  refine ⟨ws, h1, fun x hx => ?_, fun st rows hw ht => ?_⟩
+  refine ⟨ws, h1, fun x hx => ?_, fun st rows hw ht => ?_, fun st e hw => ?_⟩
   · obtain ⟨n, h4, h5⟩ := List.mem_map.1 (h2 x hx); exact ⟨n, h4, h5.symm⟩
   · rcases h3 _ hw with h4 | ⟨st', e, h4⟩ | h4 | ⟨_, _, _, _, _, _, h4, _⟩
     · exact (hN.1 rows).2 ⟨st, h4, ht⟩
     · obtain ⟨e', h5⟩ := hN.2.2.2 ⟨st', e, h4⟩; exact absurd h5 (safe e')
     · exact absurd h4 free
     · cases h4
+  · rcases h3 _ hw with h4 | ⟨st', e', h4⟩ | h4 | ⟨M', τ, w, _, _, h4, h5, h6⟩
+    · obtain ⟨e', h5⟩ := hN.2.2.2 ⟨st, e, h4⟩; exact absurd h5 (safe e')
+    · obtain ⟨e'', h5⟩ := hN.2.2.2 ⟨st', e', h4⟩; exact absurd h5 (safe e'')
+    · exact absurd h4 free
+    · cases h5; exact ⟨M', τ, w, h4, h6⟩
 
 end Flowtract.Translate

@@ -11,7 +11,7 @@ error, and that the facts can be met.
 
 namespace Flowtract.GoogleSql.Core
 
-/-- 意味: NULL の引数には NULL を返す関数について、分かっていること。引数は、どれも NULL でない値。
+/-- 意味: NULL の引数には NULL を返し、NULL でない引数には NULL を返さない関数について、分かっていること。引数は、どれも NULL でない値。
 * `val` — 分かっている結果。値、またはエラー（「なし」）。分かっていなければ、全体が「なし」。
 * `total` — 失敗しない。`fails` — 結果が分かっていない引数のうち、失敗しうるもの。
 * `holds` — 結果が分かっていない引数で、値について言えること。`sample` — それに合う値の 1 つ。 -/
@@ -34,8 +34,13 @@ def Spec.entry (s : Spec) : Entry where
   known vs := if none ∈ vs then some (.ok none) else (s.val (vs.filterMap id)).map fun
     | some d => .ok (some d)
     | none => .error .argument
+  strict := true
+  nonNull := true
   total := s.total
-  fails vs := s.val (vs.filterMap id) == some none || s.fails (vs.filterMap id)
+  fails vs := match s.val (vs.filterMap id) with
+    | some none => true
+    | some (some _) => false
+    | none => s.fails (vs.filterMap id)
   fact vs d := s.val (vs.filterMap id) == some (some d) || s.holds (vs.filterMap id) d
   sample vs := s.sample (vs.filterMap id)
 
@@ -88,7 +93,18 @@ theorem Spec.Ok.entry {s : Spec} (ok : s.Ok) : s.entry.Ok where
     · cases hv : s.val (vs.filterMap id) with
       | none => rw [hv] at h; cases h
       | some o => rw [hv] at h; cases o <;> cases h; rfl
-  sample {ts u vs} hs ht hn := by
+  settled {vs v} h := by
+    simp only [Spec.entry] at h
+    split at h
+    · rename_i hn; exact fun h' => h'.1 rfl hn
+    · cases hv : s.val (vs.filterMap id) with
+      | none => rw [hv] at h; cases h
+      | some o =>
+        rw [hv] at h
+        cases o with
+        | none => cases h
+        | some d => exact fun h' => by have := h'.2.2.1; simp [Spec.entry, hv] at this
+  sample {ts u vs} hs ht hn _ := by
     have ht' := data_of_not_null hn ▸ ht
     have h := ok.sample hs ht'
     simp only [Spec.entry]

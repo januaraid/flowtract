@@ -50,20 +50,47 @@ def entry : BuiltinFn → Entry
   | .sketch f => Partly.entry f
   | .twofold f => Partly.entry f
 
-/-- 意味: その引数での結果が、文書によれば引数だけで決まり、誰がいつ実行しても同じであること（`Partly.lasting`）。 -/
-def lasting : BuiltinFn → List Value → Bool
-  | .text f => Partly.lasting f
-  | .number f => Partly.lasting f
-  | .arr f => Partly.lasting f
-  | .time f => Partly.lasting f
-  | .cast f => Partly.lasting f
-  | .json f => Partly.lasting f
-  | .other f => Partly.lasting f
-  | .typed f => Partly.lasting f
-  | .geo f => Partly.lasting f
-  | .crypt f => Partly.lasting f
-  | .sketch f => Partly.lasting f
-  | .twofold f => Partly.lasting f
+/-- 意味: 結果が引数のほかに依りうるものと、そうなる引数（`Partly.rests`）。 -/
+def restsOn : BuiltinFn → RestsOn
+  | .text f => Partly.rests f
+  | .number f => Partly.rests f
+  | .arr f => Partly.rests f
+  | .time f => Partly.rests f
+  | .cast f => Partly.rests f
+  | .json f => Partly.rests f
+  | .other f => Partly.rests f
+  | .typed f => Partly.rests f
+  | .geo f => Partly.rests f
+  | .crypt f => Partly.rests f
+  | .sketch f => Partly.rests f
+  | .twofold f => Partly.rests f
+
+/-- 意味: その引数での結果が、引数のほかに依るもの。 -/
+def rests (f : BuiltinFn) (vs : List Value) : List Rest := (f.restsOn.filter (·.2 vs)).map (·.1)
+
+/-- 意味: どれかの引数で、引数のほかに依りうるもののうち、どのノードでも同じだとは言えないもの。 -/
+def varies (f : BuiltinFn) : List Rest := (f.restsOn.map (·.1)).filter (!·.settled)
+
+/-- 意味: その引数での結果が、誰がいつ実行しても同じであること。引数のほかに依るものが無いか、どのノードでも同じだと言えるもの（既定のタイムゾーン）だけであるとき。 -/
+def lasting (f : BuiltinFn) (vs : List Value) : Bool := (f.rests vs).all Rest.settled
+
+/-- 題名: 2 つのノードで同じだと言えるのは、依るものが、既定のタイムゾーンのほかに無い結果だけである
+
+変数:
+* `f`、`vs` — 値を定めきっていない関数と、その引数 -/
+theorem lasting_iff {f : BuiltinFn} {vs : List Value} : f.lasting vs = true ↔ ∀ r ∈ f.rests vs, r = .defaultZone := by
+  simp [lasting, List.all_eq_true, Rest.settled]
+
+/-- 題名: ノードごとに違いうる結果の、依るものは、引数を見ずに作る一覧に、必ずある
+
+変数:
+* `f`、`vs` — 値を定めきっていない関数と、その引数 -/
+theorem varies_of_not_lasting {f : BuiltinFn} {vs : List Value} (h : f.lasting vs = false) : ∃ r ∈ f.rests vs, r ∈ f.varies := by
+  simp only [lasting, List.all_eq_false, Bool.not_eq_true] at h
+  obtain ⟨r, hr, hs⟩ := h
+  refine ⟨r, hr, List.mem_filter.2 ⟨?_, by rw [hs]; rfl⟩⟩
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
+  exact List.mem_map.2 ⟨x, (List.mem_filter.1 hx).1, rfl⟩
 
 def code : BuiltinFn → List Nat
   | .text f => 0 :: Partly.code f

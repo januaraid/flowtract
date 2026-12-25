@@ -1,0 +1,16 @@
+# Nothing here is a verification result. One file per final table: `flowtract.toml` is the one the tools
+# read; the others are copied over it (README.md of ../).
+[catalog]
+title = "Shop: メタデータ、過去の時点、期限で消える行（検証用の見本）"
+about = "架空のオンラインショップ。BigQuery がテーブルについて持つものを使う、Dataform の要件体系。"
+roots = ["ShopStorage"]
+lib = ".lake/build/lib/lean"
+src = "."
+schemas = "ShopStorage.inputs"
+
+[verify]
+systems = "ShopStorage.Tables.systems"
+evidence = "ShopStorage.Tables.evidence"
+specification = ["ShopStorage.Tables.Requirements"]
+proofs = ["ShopStorage.Tables.Proofs"]
+goals = "ShopStorage.Tables.Goals"

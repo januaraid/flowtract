@@ -270,7 +270,8 @@ inductive Scan where
   /-- An aggregate, a set operation with DISTINCT, a PIVOT or an analytic scan that groups by a column of which equal values may be different ones (FLOAT64, INTERVAL,
   ARRAY, STRUCT), or an UNNEST joined under a condition. `written`: the scan as the analyzer writes it. `body`: the same table with a key that equal values
   share (`Tree.Keys`), or with the array of the elements that satisfy the condition (`Tree.ArrayOn`); the
-  reader writes it, and it is what is given a meaning and converted. -/
+  reader writes it, and it is what is given a meaning and converted. Also a table with FOR SYSTEM_TIME AS OF: its `body` reads the version under a name
+  of its own (`Tree.Past`). -/
   | keyed (head : Head) (written : Scan) (body : Scan)
   | analytic (head : Head) (input : Scan) (groups : List WinGroup)
   /-- `kind`: UNION_ALL, UNION_DISTINCT, …; every input with its columns, in the order of `head`. -/
@@ -305,10 +306,12 @@ end
 instance : Inhabited Expr := ⟨.lit default .null false 0⟩
 instance : Inhabited Scan := ⟨.singleRow ⟨[], false, []⟩⟩
 
-/-- 意味: 解析を終えた問い合わせ文 1 つ。出力する列（名前と、走査の列）と走査の木。 -/
+/-- 意味: 解析を終えた問い合わせ文 1 つ。出力する列（名前と、走査の列）と走査の木。`asRead` は、結果を保存も返しもせず、別の問い合わせがビューとして読むこと。
+解析器の答えには無く、対象が論理ビューのときに `Translate.settled` が付ける。 -/
 structure Stmt where
   output : List (String × Col)
   scan : Scan
+  asRead : Bool := false
 
 /-- 意味: 解析器では関数の呼び出しでない式を、この木で呼び出しとして書くときの名前。書式を指定した `CAST`（`$cast_format`）、`STRING(L)` と `BYTES(L)`
 への `CAST` の長さの制限（`$type_length`）、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` への `CAST` の桁数の制限（`$type_digits`）、JSON の欄の参照（`$json_field`）。 -/

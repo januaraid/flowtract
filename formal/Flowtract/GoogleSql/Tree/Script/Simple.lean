@@ -573,7 +573,7 @@ theorem setExpr_err {r r' : Asn} {v : Col} {u : Value} {c : Col × Option Expr} 
       · exact ⟨_, .inr (.inl ⟨u, rfl, h3, rfl⟩)⟩
       · exact ⟨err, .inr (.inr ⟨e, by simp, p, err, h4, (hap p h4 _).2 h5, rfl⟩)⟩
 
-theorem stmtAt_ok {out : List (String × Col)} {s : Scan} {rows : List (List Value)} : Stmt.Ev M T ⟨out, s⟩ (.ok rows) ↔
+theorem stmtAt_ok {out : List (String × Col)} {s : Scan} {rows : List (List Value)} : Stmt.Ev M T ⟨out, s, false⟩ (.ok rows) ↔
     ∃ us, (∃ l, Scan.Ev M (.mk T []) .empty s (.ok l) ∧ l.mapM (Asn.vals · (out.map (·.2.id))) = some us) ∧ rows.Perm us := by
   constructor
   · intro h
@@ -585,7 +585,7 @@ theorem stmtAt_ok {out : List (String × Col)} {s : Scan} {rows : List (List Val
 theorem update_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} (hb : ∀ i ∈ t.ids, i < b) {c : Expr} {sets : List (Option Expr)}
     (hl : sets.length = t.cols.length) (hany : ∃ e, some e ∈ sets) (hr : ∀ e, some e ∈ sets → ∀ i ∈ e.reads, i ∈ t.ids) {names : List String}
     (hnm : names.length = t.cols.length) :
-    Alike (Stmt.Ev M T ⟨names.zip (fresh (b + 1) t.cols), updateScan b t c sets⟩) (Dml.Ev M (.mk T []) t (.update c sets)) := by
+    Alike (Stmt.Ev M T ⟨names.zip (fresh (b + 1) t.cols), updateScan b t c sets, false⟩) (Dml.Ev M (.mk T []) t (.update c sets)) := by
   let x : Ctx := .mk T []
   let v := new b "holds" boolT
   let vs := fresh (b + 1) t.cols

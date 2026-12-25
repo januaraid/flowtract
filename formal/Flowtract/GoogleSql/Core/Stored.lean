@@ -13,12 +13,15 @@ is written to a table or returned, and there three rules of BigQuery apply, at e
 Ground of the third: the page "Data types" says that -0.0 cannot be stored in a table, not what happens instead. BigQuery was seen to store 0.0, also
 inside an array and a STRUCT, and not to fail (CREATE TABLE AS SELECT, INSERT, UPDATE, MERGE; a finite number of observations). Within a statement a zero keeps its sign, and
 no value that depends on the sign of a zero argument by more than the sign of a zero is settled: `NumberFact.ieeeAt`, `NumberFact.atan2At`, `writeFloat`,
-`scalarJsonString`, FORMAT. **Rule for a new function**: its known values and its facts must hold for a zero of either sign. The rule is also applied to a target that is a
-view, where nothing is stored and a reader may see -0.0: that is in the trust statements (`Translate.trustStatements`).
+`scalarJsonString`, FORMAT. **Rule for a new function**: its known values and its facts must hold for a zero of either sign.
 
 `Row.write` is this one rule: the row that arrives, or `none` for the error. It needs the types,
-because a NULL does not say that it is an array. `Core.Closure` applies it to the result of
-every table node and of a target that is a view, and to nothing else.
+because a NULL does not say that it is an array.
+
+**A logical view stores nothing.** Another query that reads it gets the values as they are: a NULL array stays NULL, a zero keeps its sign.
+Only a query whose result leaves the statement — a table is written, a client gets the rows — meets the rules above. So the rows of a target that
+is a view are those of its query, unchanged (`Row.give` with `Delivery.asRead`). An array with a NULL element is an error there too: a direct
+`SELECT * FROM view` fails with it, although a query that uses the array inside does not. This is the careful side.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -315,6 +318,49 @@ end
 theorem Row.write_typed {r r' : Row} {ts : List SqlType} (ht : r.Typed ts) (h : r.write ts = some r') : r'.Typed ts :=
   Datum.writeFields_typed r r' ts ht h
 
+/-- 意味: 文の結果の行を、どう渡すか。`types` は、列の型。`asRead` が偽なら、テーブルに書き込む（`Row.write`）。真なら、論理ビューを読む別の問い合わせに
+見えるとおりに、値を変えずに渡す。列の型の並びだけを書けば、書き込むことを表す。 -/
+structure Delivery where
+  types : List SqlType
+  asRead : Bool := false
+  deriving DecidableEq
+
+instance : Coe (List SqlType) Delivery := ⟨fun ts => ⟨ts, false⟩⟩
+
+/-- 意味: 行を渡した結果。NULL の要素を持つ配列があれば、書き込むときも、読まれるだけのときも、渡せない（`none`）。 -/
+def Row.give (r : Row) : Delivery → Option Row
+  | ⟨ts, false⟩ => r.write ts
+  | ⟨ts, true⟩ => (r.write ts).map fun _ => r
+
+@[simp] theorem Row.give_stored (r : Row) (ts : List SqlType) : r.give ⟨ts, false⟩ = r.write ts := rfl
+
+/-- 題名: 論理ビューの行は、読む問い合わせに、値を変えずに渡る
+
+**What a view gives is what its query gave.** No NULL array becomes an empty one, and no zero loses its sign.
+
+変数:
+* `r` — ビューの問い合わせの結果の行。例: 注文 ID と、NULL の配列
+* `r'` — 渡された行
+* `ts` — 列の型 -/
+theorem Row.give_asRead {r r' : Row} {ts : List SqlType} (h : r.give ⟨ts, true⟩ = some r') : r' = r := by
+  obtain ⟨_, -, h⟩ := Option.map_eq_some_iff.1 h; exact h.symm
+
+theorem Row.give_none {r : Row} {d : Delivery} : r.give d = none ↔ r.write d.types = none := by
+  obtain ⟨ts, _ | _⟩ := d <;> simp [Row.give]
+
+theorem Row.give_asIs {d : Delivery} (h : d.types.all SqlType.storedAsIs = true) (r : Row) : r.give d = some r := by
+  obtain ⟨ts, _ | _⟩ := d <;> simp [Row.give, Row.write_asIs h]
+
+theorem Row.give_again {r r' : Row} {d : Delivery} (h : r.give d = some r') : r'.give d = some r' := by
+  obtain ⟨ts, _ | _⟩ := d
+  · exact Row.write_again h
+  · cases Row.give_asRead h; exact h
+
+theorem Row.give_typed {r r' : Row} {d : Delivery} (ht : r.Typed d.types) (h : r.give d = some r') : r'.Typed d.types := by
+  obtain ⟨ts, _ | _⟩ := d
+  · exact Row.write_typed ht h
+  · cases Row.give_asRead h; exact ht
+
 /-- **A row a table can hold.** BigQuery stores no NULL array, no array with a NULL element and no FLOAT64 -0.0,
 at any depth: such a row is one that writing (`Row.write`) leaves as it is.
 
@@ -334,6 +380,28 @@ theorem Row.stored_asIs {ts : List SqlType} (h : ts.all SqlType.storedAsIs = tru
 /-- 題名: テーブルに書き込まれた行は、テーブルに入っていることのできる行である -/
 theorem Row.Stored.of_write {r r' : Row} {ts : List SqlType} (ht : r.Typed ts) (h : r.write ts = some r') : r'.Stored ts :=
   ⟨r.write_typed ht h, r.write_again h⟩
+
+/-- 意味: `d` のとおりに渡された行。書き込んだ行なら、テーブルが持てる行（`Row.Stored`）。読まれるだけの行なら、列の型を持ち、NULL の要素を持つ配列が無い行。
+NULL の配列はありうる。 -/
+def Row.Delivered (r : Row) : Delivery → Prop
+  | ⟨ts, false⟩ => r.Stored ts
+  | ⟨ts, true⟩ => r.Typed ts ∧ r.write ts ≠ none
+
+theorem Row.Delivered.of_give {r r' : Row} {d : Delivery} (ht : r.Typed d.types) (h : r.give d = some r') : r'.Delivered d := by
+  obtain ⟨ts, _ | _⟩ := d
+  · exact Row.Stored.of_write ht h
+  · cases Row.give_asRead h
+    exact ⟨ht, fun e => by rw [Row.give_none.2 e] at h; cases h⟩
+
+theorem Row.Delivered.typed {r : Row} {d : Delivery} (h : r.Delivered d) : r.Typed d.types := by
+  obtain ⟨ts, _ | _⟩ := d
+  · exact Row.Stored.typed h
+  · exact h.1
+
+theorem Row.Delivered.stored {r : Row} {d : Delivery} (h : r.Delivered d) (hd : d.asRead = false) : r.Stored d.types := by
+  obtain ⟨ts, _ | _⟩ := d
+  · exact h
+  · cases hd
 
 theorem Datum.writeElems_some : ∀ {xs ys : List (Option Datum)} {t : SqlType}, Datum.writeElems xs t = some ys → none ∉ xs
   | [], _, _, _ => nofun

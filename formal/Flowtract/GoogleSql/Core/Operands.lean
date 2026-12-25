@@ -373,7 +373,7 @@ where
   go : Views → Closure → Option Rel
     | _, [] => none
     | vs, (n, .view q _) :: rest => if n = node then some (vs.plan q) else go ((n, vs.plan q) :: vs) rest
-    | vs, (n, .table q _) :: rest => if n = node then some (vs.plan q) else go vs rest
+    | vs, (n, .result q _) :: rest => if n = node then some (vs.plan q) else go vs rest
 
 /-- **The plan a node is run with**: the views it reads are part of it, and conditions are moved to where they are
 evaluated. The places of a cause (`Cause.path`) are places of this plan.
@@ -399,7 +399,7 @@ theorem lookup_views_mem {t : String} {p : Rel} : ∀ {nodes : Closure} {vs : Vi
     have := lookup_views_mem (nodes := rest) (fun hm => hn (List.mem_cons_of_mem _ hm)) h
     have hne : t ≠ n := fun e => hn (e ▸ List.mem_cons_self)
     simpa [List.lookup_cons, beq_eq_false_iff_ne.2 hne] using this
-  | (_, .table ..) :: rest, _, hn, h => lookup_views_mem (nodes := rest) (fun hm => hn (List.mem_cons_of_mem _ hm)) h
+  | (_, .result ..) :: rest, _, hn, h => lookup_views_mem (nodes := rest) (fun hm => hn (List.mem_cons_of_mem _ hm)) h
 
 theorem plan_views {t : String} {p : Rel} : ∀ {nodes : Closure} {vs : Views}, (nodes.map (·.1)).Nodup → vs.lookup t = none →
     (views vs nodes).lookup t = some p → writtenPlan.go t vs nodes = some p
@@ -415,7 +415,7 @@ theorem plan_views {t : String} {p : Rel} : ∀ {nodes : Closure} {vs : Views}, 
       cases this; rfl
     · rename_i e
       exact plan_views hd (by simpa [List.lookup_cons, beq_eq_false_iff_ne.2 (Ne.symm e)] using h0) h
-  | (n, .table q cols) :: rest, vs, hd, h0, h => by
+  | (n, .result q cols) :: rest, vs, hd, h0, h => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
     unfold writtenPlan.go
     split
@@ -429,7 +429,7 @@ theorem plan_views {t : String} {p : Rel} : ∀ {nodes : Closure} {vs : Views}, 
 def PlacedAt (E : RunWorld) (db : Database) (p : Rel) (c : NodeCause) : Prop :=
   p.Places (E.at c.node).env db [] [] c.at_
 
-theorem answerCauses_placed {cols : List SqlType} {db : Database} {ch : Choice} {node : String} {q : Rel} :
+theorem answerCauses_placed {cols : Delivery} {db : Database} {ch : Choice} {node : String} {q : Rel} :
     ∀ c ∈ q.answerCauses cols (E.at node) db ch node, c.node = node ∧ PlacedAt E db (q.push []) c := by
   intro c hc
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
@@ -448,7 +448,7 @@ theorem nodeCauses_placed : ∀ (nodes : Closure) (vs : Views) (st : Nat → Ste
     have hne : n ≠ c.node := fun e => hn (e ▸ hm)
     exact ⟨List.mem_cons_of_mem _ hm, p, db', by unfold writtenPlan.go; rw [ite_eq_right hne]; exact h1, h2,
       fun m hm => h3 m fun h => hm (List.mem_cons_of_mem _ h)⟩
-  | (n, .table q cols) :: rest, vs, st, db, hd, c, hc => by
+  | (n, .result q cols) :: rest, vs, st, db, hd, c, hc => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
     unfold nodeCauses at hc
     simp only at hc

@@ -264,7 +264,7 @@ CASES = [
     ("sql-changed", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}"), 1, [], ["json"],
      "The compiled SQL lost its filter; the proof and the generated module of the earlier SQL are left in place."),
     ("sql-unsupported", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"), 4, [], ["human", "json"],
-     "The compiled SQL reads an earlier state of the table (FOR SYSTEM_TIME AS OF), outside the supported range; the proof is left in place."),
+     "The compiled SQL reads an earlier state of the table (FOR SYSTEM_TIME AS OF), which the project does not declare; the proof is left in place."),
     ("no-proposition", no_proposition, 1, [], ["json"], "The requirement system has no formal proposition and there is no evidence: nothing to verify is never established."),
     ("no-proposition-with-evidence", no_proposition_with_evidence, 3, [], ["json"], "The requirement system has no formal proposition, and the evidence names one."),
     ("does-not-build", does_not_build, 3, [], ["human", "json"], "The proof file is not accepted by Lean: the project does not build."),
@@ -343,10 +343,15 @@ class Runner:
         return ["--framework", framework, *AXES, "--project", project, *(compiled or self.artifacts(framework)), "--target", VALID_ORDERS]
 
     def measured(self, operation, args):
+        global LAST
         started = time.perf_counter()
-        p = subprocess.Popen(self.command(operation, args), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.env)
-        peak = peak_memory(p)
-        return time.perf_counter() - started, peak, p.returncode
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            p = subprocess.Popen(self.command(operation, args), stdout=out, stderr=err, env=self.env)
+            peak = peak_memory(p)
+            took = time.perf_counter() - started
+            out.seek(0), err.seek(0)
+            LAST = [[operation, *[str(a) for a in args]], p.returncode, out.read(), err.read(), False]
+        return took, peak, p.returncode
 
 
 def printed(file):

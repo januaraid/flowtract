@@ -48,22 +48,30 @@ theorem Decls.Sound.exists_world {D : Decls} (h : D.Sound) (day : String → Clo
   exact ⟨⟨day, fns, w.ext, own⟩, rfl, ⟨rfl, rfl⟩, fun n c hc => ⟨(hw c hc).permits, (hw c hc).same⟩⟩
 
 section
-variable {D : Decls} {q : Rel} {cols : List SqlType} {db : Database} {w : World} {ch : Choice} {node : String}
+variable {D : Decls} {q : Rel} {cols : Delivery} {db : Database} {w : World} {ch : Choice} {node : String}
 
 /-- 題名: 問い合わせが渡す行は、その問い合わせの列の型を持つ
 
 The delivered rows have the types of the query. -/
-theorem Rel.answer_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) (hq : q.type? D [] = some cols) :
-    ∀ r ∈ (q.answer cols w db ch node).rows, r.Typed cols := by
+theorem Rel.answer_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) (hq : q.type? D [] = some cols.types) :
+    ∀ r ∈ (q.answer cols w db ch node).rows, r.Typed cols.types := by
   intro r hr
   obtain ⟨r', h1, h2⟩ := List.mem_filterMap.1 hr
-  exact Row.write_typed (((q.push []).den_typed hw hdb (q.push_type hq nofun) ch ⟨node, []⟩ (o := [])
+  exact Row.give_typed (((q.push []).den_typed hw hdb (q.push_type hq nofun) ch ⟨node, []⟩ (o := [])
     (show CellsTyped [] [] from trivial)).rows r' h1) h2
 
-theorem Rel.answer_stored : ∀ r ∈ (q.answer cols w db ch node).rows, r.write cols = some r := by
+/-- Each delivered row is as `cols` says: one a table can hold, or, where rows are only read, one of the types with no NULL element. -/
+theorem Rel.answer_delivered (hw : w.Conforms D.contracts) (hdb : D.Fits db) (hq : q.type? D [] = some cols.types) :
+    ∀ r ∈ (q.answer cols w db ch node).rows, r.Delivered cols := by
+  intro r hr
+  obtain ⟨r', h1, h2⟩ := List.mem_filterMap.1 hr
+  exact .of_give (((q.push []).den_typed hw hdb (q.push_type hq nofun) ch ⟨node, []⟩ (o := [])
+    (show CellsTyped [] [] from trivial)).rows r' h1) h2
+
+theorem Rel.answer_stored : ∀ r ∈ (q.answer cols w db ch node).rows, r.give cols = some r := by
   intro r hr
   obtain ⟨r', -, h2⟩ := List.mem_filterMap.1 hr
-  exact Row.write_again h2
+  exact Row.give_again h2
 
 end
 
@@ -75,7 +83,7 @@ namespace Closure
 def typed (D : Decls) : Views → Closure → Bool
   | _, [] => true
   | vs, (n, .view q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed D ((n, vs.plan q) :: vs) rest
-  | vs, (n, .table q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed (D.set n cols) vs rest
+  | vs, (n, .result q cols) :: rest => decide ((vs.plan q).type? D [] = some cols.types) && typed (D.left n cols) vs rest
 
 /-- 意味: 閉包の形が整っていること。
 * `names` — ノードの名前が互いに異なる。
@@ -149,12 +157,12 @@ theorem typed_reads : ∀ (nodes : Closure) {D : Decls} {S : String → Prop} {v
   | (n, .view q cols) :: rest, D, S, vs, hS, h => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at h
     exact ⟨fun m hm => hS m (Rel.type_tables _ h.1 m hm), typed_reads rest hS h.2⟩
-  | (n, .table q cols) :: rest, D, S, vs, hS, h => by
+  | (n, .result q cols) :: rest, D, S, vs, hS, h => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at h
     refine ⟨fun m hm => hS m (Rel.type_tables _ h.1 m hm), typed_reads rest (fun m hm => ?_) h.2⟩
     by_cases he : m = n
     · exact .inr he
-    · exact .inl (hS m (by simpa [Decls.set, he] using hm))
+    · exact .inl (hS m (by simpa [Decls.left_tables, he] using hm))
 
 /-- 題名: 形の整った閉包では、どのノードも、宣言された入力テーブルか、前のノードが作るテーブルだけを読む
 
@@ -194,9 +202,18 @@ theorem Goal.inputs_only {D : Decls} {nodes : Closure} {required : String → Li
   exact ⟨h1, h2⟩
 
 section
-variable {E : RunWorld} {D : Decls} {n target : String} {db : Database} {vs : Views} {q : Rel} {cols : List SqlType}
+variable {E : RunWorld} {D : Decls} {n target : String} {db : Database} {vs : Views} {q : Rel} {cols : Delivery}
 
-theorem fits_set {t : Table} (h : D.Fits db) (ht : ∀ r ∈ t, r.Stored cols) : (D.set n cols).Fits (db.set n t) := by
+theorem fits_left {d : Delivery} {t : Table} (h : D.Fits db) (ht : d.asRead = false → ∀ r ∈ t, r.Stored d.types) : (D.left n d).Fits (db.set n t) := by
+  intro m ts hm
+  rw [Decls.left_tables] at hm
+  by_cases he : m = n
+  · cases hd : d.asRead <;> simp only [he, hd, ↓reduceIte, Option.some.injEq, Bool.false_eq_true, reduceCtorEq] at hm
+    exact ⟨t, by simp [Database.set, he], hm ▸ ht hd⟩
+  · simp only [he, ↓reduceIte] at hm
+    simpa [Database.set, he] using h m ts hm
+
+theorem fits_set {cols : List SqlType} {t : Table} (h : D.Fits db) (ht : ∀ r ∈ t, r.Stored cols) : (D.set n cols).Fits (db.set n t) := by
   intro m ts hm
   by_cases he : m = n
   · simp only [Decls.set, he, ↓reduceIte, Option.some.injEq] at hm
@@ -210,7 +227,7 @@ theorem runNodes_other : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) 
     (runNodes E vs nodes st db).db n = db n
   | [], _, _, _, _ => rfl
   | (_, .view ..) :: rest, _, _, _, h => runNodes_other rest _ _ _ fun hn => h (List.mem_cons_of_mem _ hn)
-  | (m, .table q cols) :: rest, vs, st, db, h => by
+  | (m, .result q cols) :: rest, vs, st, db, h => by
     simp only [List.map_cons, List.mem_cons, not_or] at h
     unfold runNodes
     simp only
@@ -218,22 +235,22 @@ theorem runNodes_other : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) 
     · exact (runNodes_other rest _ _ _ h.2).trans (by simp [Database.set, h.1])
     · rfl
 
-/-- 題名: 保存されるどのテーブルにも、NULL の配列と、NULL の要素を持つ配列は無い
+/-- 題名: 実行が残すどのテーブルの行も、もう一度渡しても、失敗せず、変わらない
 
 **Every table a run stores was written by the rule** (`Row.write`): writing it again changes
-nothing and does not fail.
+nothing and does not fail. Of a node whose rows are only read (`Delivery.asRead`) it says that they can be read again.
 
 仮定は、ノードの名前が互いに異なること（`hn`）と、実行が成功したこと（`ok`）である。 -/
 theorem runNodes_stored : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), (nodes.map (·.1)).Nodup →
-    (runNodes E vs nodes st db).ok = true → ∀ n q cols, (n, Node.table q cols) ∈ nodes →
-    ∃ t, (runNodes E vs nodes st db).db n = some t ∧ ∀ r ∈ t, r.write cols = some r
+    (runNodes E vs nodes st db).ok = true → ∀ n q cols, (n, Node.result q cols) ∈ nodes →
+    ∃ t, (runNodes E vs nodes st db).db n = some t ∧ ∀ r ∈ t, r.give cols = some r
   | [], _, _, _, _, _, _, _, _, h => nomatch h
   | (_, .view ..) :: rest, vs, st, db, hn, ok, n, q, cols, h => by
     refine runNodes_stored rest _ _ _ (List.nodup_cons.1 hn).2 ok n q cols ?_
     rcases List.mem_cons.1 h with h | h
     · cases h
     · exact h
-  | (m, .table p cs) :: rest, vs, st, db, hn, ok, n, q, cols, h => by
+  | (m, .result p cs) :: rest, vs, st, db, hn, ok, n, q, cols, h => by
     obtain ⟨h1, h2⟩ := List.nodup_cons.1 hn
     unfold runNodes at ok ⊢
     simp only at ok ⊢
@@ -256,12 +273,13 @@ theorem lookup_mem {x : Node} : ∀ {nodes : Closure}, (nodes.map (·.1)).Nodup 
     · have : n ≠ m := fun e => h3 (e ▸ List.mem_map_of_mem (f := (·.1)) h)
       simpa [List.lookup_cons, beq_eq_false_iff_ne.2 this] using lookup_mem h4 h
 
-/-- The target is stored or returned, by the same rule.
+/-- The rows of the target meet the rule by which they are delivered. Of a table this says that no array is NULL or has a NULL element, and that no
+zero is negative; of a view only that no array has a NULL element (`Row.give_asRead`).
 
-**対象の結果にも、NULL の配列と、NULL の要素を持つ配列は無い。** -/
+**対象の結果にも、NULL の要素を持つ配列は無い。対象がテーブルなら、NULL の配列も無い。** -/
 theorem run_stored {nodes : Closure} (hn : (nodes.map (·.1)).Nodup) {st : Nat → Step}
     (ok : (run E nodes target st db).ok = true) :
-    ∀ r ∈ (run E nodes target st db).rows, r.write (nodes.colsOf target) = some r := by
+    ∀ r ∈ (run E nodes target st db).rows, r.give (nodes.deliveryOf target) = some r := by
   unfold run at ok ⊢
   split
   · split
@@ -277,8 +295,8 @@ theorem run_stored {nodes : Closure} (hn : (nodes.map (·.1)).Nodup) {st : Nat �
       obtain ⟨rfl, hm⟩ := hm
       cases x with
       | view => cases hm
-      | table q cols =>
-        have hl : nodes.colsOf m = cols := by simp [colsOf, lookup_mem hn hx, Node.cols]
+      | result q cols =>
+        have hl : nodes.deliveryOf m = cols := by simp [deliveryOf, lookup_mem hn hx, Node.delivery]
         split at ok
         · rename_i t ht
           obtain ⟨t', h5, h6⟩ := runNodes_stored nodes [] st db hn ok m q cols hx
@@ -292,7 +310,7 @@ theorem run_stored {nodes : Closure} (hn : (nodes.map (·.1)).Nodup) {st : Nat �
 
 /-- The closure without its column types. -/
 def erase (nodes : Closure) : Closure := nodes.map fun x => (x.1, match x.2 with
-  | .table q _ => .table q []
+  | .result q _ => .table q []
   | .view q _ => .view q [])
 
 /-- 意味: どのノードにも、配列か FLOAT64 を含む列が無いこと。 -/
@@ -304,11 +322,11 @@ theorem runNodes_erase : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) 
   | (n, .view q cols) :: rest, vs, st, db, h => by
     simp only [asIs, List.all_cons, Bool.and_eq_true] at h
     exact runNodes_erase rest _ _ _ h.2
-  | (n, .table q cols) :: rest, vs, st, db, h => by
+  | (n, .result q cols) :: rest, vs, st, db, h => by
     simp only [asIs, List.all_cons, Bool.and_eq_true] at h
     change runNodes E vs ((n, .table q []) :: erase rest) st db = _
     unfold runNodes
-    simp only [Rel.answer_asIs (cols := []) rfl, Rel.answer_asIs (cols := cols) h.1, runNodes_erase rest _ _ _ h.2]
+    simp only [Rel.answer_asIs (cols := ⟨[], false⟩) rfl, Rel.answer_asIs (cols := cols) h.1, runNodes_erase rest _ _ _ h.2]
 
 theorem erase_isView (nodes : Closure) : nodes.erase.all (·.2.isView) = nodes.all (·.2.isView) := by
   simp only [erase, List.all_map]
@@ -321,12 +339,12 @@ theorem erase_hasTable (nodes : Closure) : hasTable nodes.erase target = hasTabl
 theorem erase_views : ∀ (nodes : Closure) (vs : Views), views vs nodes.erase = views vs nodes
   | [], _ => rfl
   | (_, .view ..) :: rest, _ => erase_views rest _
-  | (_, .table ..) :: rest, _ => erase_views rest _
+  | (_, .result ..) :: rest, _ => erase_views rest _
 
 theorem erase_go : ∀ (nodes : Closure) (vs : Views), sizes.go vs nodes.erase = sizes.go vs nodes
   | [], _ => rfl
   | (_, .view ..) :: rest, _ => erase_go rest _
-  | (_, .table q _) :: rest, vs => congrArg (((vs.plan q).push []).sizes ++ ·) (erase_go rest vs)
+  | (_, .result q _) :: rest, vs => congrArg (((vs.plan q).push []).sizes ++ ·) (erase_go rest vs)
 
 theorem colsOf_asIs : ∀ {nodes : Closure}, nodes.asIs = true → (nodes.colsOf target).all SqlType.storedAsIs = true
   | [], _ => rfl
@@ -339,6 +357,9 @@ theorem colsOf_asIs : ∀ {nodes : Closure}, nodes.asIs = true → (nodes.colsOf
     · exact h.1
     · exact ih
 
+theorem deliveryOf_asIs {nodes : Closure} (h : nodes.asIs = true) : (nodes.deliveryOf target).types.all SqlType.storedAsIs = true :=
+  deliveryOf_types ▸ colsOf_asIs h
+
 theorem erase_asIs (nodes : Closure) : nodes.erase.asIs = true := by
   simp only [asIs, erase, List.all_map, List.all_eq_true]
   rintro ⟨n, _ | _⟩ _ <;> rfl
@@ -347,7 +368,7 @@ theorem run_erase {nodes : Closure} (h : nodes.asIs = true) (st : Nat → Step) 
     run E nodes.erase target st db = run E nodes target st db := by
   unfold run
   simp only [erase_isView, erase_hasTable, erase_views, runNodes_erase nodes _ _ _ h,
-    Rel.answer_asIs (colsOf_asIs h), Rel.answer_asIs (colsOf_asIs (erase_asIs nodes))]
+    Rel.answer_asIs (deliveryOf_asIs h), Rel.answer_asIs (deliveryOf_asIs (erase_asIs nodes))]
 
 /-- **Without an array the column types of the nodes do not matter**: the goal is the same.
 
@@ -370,7 +391,7 @@ node, and then, for every table it may store, at the nodes after it.
 def Faultless (E : RunWorld) : Views → Closure → Database → Prop
   | _, [], _ => True
   | vs, (n, .view q _) :: rest, db => Faultless E ((n, vs.plan q) :: vs) rest db
-  | vs, (n, .table q cols) :: rest, db => ∀ ch,
+  | vs, (n, .result q cols) :: rest, db => ∀ ch,
     ¬ ((vs.plan q).push []).Fault (E.at n) db ch ⟨n, []⟩ [] ∧
       ∀ t, ((vs.plan q).answer cols (E.at n) db ch n).rows.Perm t → Faultless E vs rest (db.set n t)
 
@@ -378,7 +399,7 @@ theorem Good.faultless {inv : Database → Prop} : ∀ (nodes : Closure) {vs : V
     Faultless E vs nodes db
   | [], _, _, _ => trivial
   | (_, .view ..) :: rest, _, _, h => Good.faultless rest (good_view.1 h)
-  | (_, .table ..) :: rest, _, _, h => fun ch =>
+  | (_, .result ..) :: rest, _, _, h => fun ch =>
     ⟨fun hf => let ⟨ch', _, he⟩ := Rel.fault_permitted hf
       he (Rel.answer_errs.1 (good_table.1 h ch').1).1,
      fun t ht => Good.faultless rest ((good_table.1 h ch).2 t ht)⟩

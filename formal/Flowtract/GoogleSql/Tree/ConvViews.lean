@@ -29,9 +29,9 @@ def nodesBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) : List Nod
     else if x.isView then do
       .ok ((x.name, .view r ts) :: (← nodesBy (D.add x.name (cols.map (·.1)) ts) C ((x.name, vs.plan r) :: vs) ((x.name, ts) :: cs) rest))
     else if (C.tables x.name).isNone then do
-      .ok ((x.name, .table r ts) :: (← nodesBy (D.add x.name (cols.map (·.1)) ts) (addTable C x.name ts) vs cs rest))
+      .ok ((x.name, .result r ⟨ts, x.stmt.asRead⟩) :: (← nodesBy (D.add x.name (cols.map (·.1)) ts) (leaveTable C x.name ⟨ts, x.stmt.asRead⟩) vs cs rest))
     else do
-      .ok ((x.name, .table r ts) :: (← nodesConv (D.add x.name (cols.map (·.1)) ts) (addTable C x.name ts) vs rest))
+      .ok ((x.name, .result r ⟨ts, x.stmt.asRead⟩) :: (← nodesConv (D.add x.name (cols.map (·.1)) ts) (leaveTable C x.name ⟨ts, x.stmt.asRead⟩) vs rest))
 
 /-- What a plan with a type reads is declared. -/
 theorem reads_declared {C : Core.Decls} {q : Rel} {ts : List SqlType} (h : q.type? C [] = some ts) (hw : Core.workName ∉ q.tables) :
@@ -41,6 +41,10 @@ theorem reads_declared {C : Core.Decls} {q : Rel} {ts : List SqlType} (h : q.typ
 
 theorem within_addTable {C : Core.Decls} {n : String} (ts : List SqlType) (h : (C.tables n).isNone = true) : C.Within (addTable C n ts) :=
   Core.Decls.within_set (Option.isNone_iff_eq_none.1 h)
+
+theorem within_leaveTable {C : Core.Decls} {n : String} (h : (C.tables n).isNone = true) : ∀ d : Core.Delivery, C.Within (leaveTable C n d)
+  | ⟨ts, false⟩ => within_addTable ts h
+  | ⟨_, true⟩ => ⟨fun _ _ h => h, fun _ _ h => h⟩
 
 theorem nodesBy_eq : ∀ (ns : List Node) {D : Decls} {C : Core.Decls} {vs : Views} {cs : ViewCols}, vs.Typed C cs →
     nodesBy D C vs cs ns = nodesConv D C vs ns
@@ -70,16 +74,16 @@ theorem nodesBy_eq : ∀ (ns : List Node) {D : Decls} {C : Core.Decls} {vs : Vie
         · simp only [hv, ↓reduceIte, nodesBy_eq rest (h.cons hw ht)]
         · by_cases hn : (C.tables x.name).isNone = true
           · have hw := nodesBy_eq rest (D := D.add x.name (cols.map (·.1)) (cols.map (·.2)))
-              (h.within (Core.Decls.within_set (cols := cols.map (·.2)) (Option.isNone_iff_eq_none.1 hn)))
+              (h.within (within_leaveTable hn ⟨cols.map (·.2), x.stmt.asRead⟩))
             simp only [hv, hn, Bool.false_eq_true, ↓reduceIte]
-            exact congrArg (fun v : V Closure => v.bind fun l => .ok ((x.name, .table r (cols.map (·.2))) :: l)) hw
+            exact congrArg (fun v : V Closure => v.bind fun l => .ok ((x.name, .result r ⟨cols.map (·.2), x.stmt.asRead⟩) :: l)) hw
           · simp only [hv, hn, Bool.false_eq_true, ↓reduceIte]
       · rw [ite_eq_left ht, ite_eq_left ht]; rfl
 
 /-- `segmentConv` with the columns of the views. -/
 def segmentBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) (out : String) (ns : List Node) : V (Segment × List (String × SqlType)) := do
   let cl ← nodesBy D C vs cs ns
-  if ns.any (·.isView) then bad "script" s!"a statement for {out} defines a view"
+  if ns.any fun x => x.isView || x.stmt.asRead then bad "script" s!"a statement for {out} makes no table"
   let cols ← tableCols ns cl out
   .ok (segmentOf cl, cols)
 
@@ -87,7 +91,7 @@ def segmentBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) (out : S
 def scriptBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) (n : String) (ns : List Node) (outs : List (String × String)) :
     V (Segment × List (String × String × List (String × SqlType))) := do
   let cl ← nodesBy D C vs cs ns
-  if ns.any (·.isView) then bad "script" s!"a statement of {n} defines a view"
+  if ns.any fun x => x.isView || x.stmt.asRead then bad "script" s!"a statement of {n} makes no table"
   let made ← outsConv ns cl outs
   .ok (segmentOf cl, made)
 
@@ -141,12 +145,12 @@ def stagesBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) : Stages 
       if r.type? (C.over cs) [] = some ts ∧ r.readsWork = false then
         .ok (⟨n, cols, [(n, cols)], .view r ts⟩ :: (← stagesBy (D.addCols n cols) C ((n, vs.plan r) :: vs) ((n, ts) :: cs) rest))
       else .ok (⟨n, cols, [(n, cols)], .view r ts⟩ :: (← stagesConv (D.addCols n cols) C ((n, vs.plan r) :: vs) rest))
-    | [(_, .table r ts)] =>
+    | [(_, .result r ⟨ts, k⟩)] =>
       let cols := (s.output.map (·.1)).zip ts
       if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ s.output.map (·.1) then bad "pipeline" s!"the columns of {n}"
       if (C.tables n).isNone then
-        .ok (⟨n, cols, [(n, cols)], .table r ts⟩ :: (← stagesBy (D.addCols n cols) (addTable C n ts) vs cs rest))
-      else .ok (⟨n, cols, [(n, cols)], .table r ts⟩ :: (← stagesConv (D.addCols n cols) (addTable C n ts) vs rest))
+        .ok (⟨n, cols, [(n, cols)], .result r ⟨ts, k⟩⟩ :: (← stagesBy (D.addCols n cols) (leaveTable C n ⟨ts, k⟩) vs cs rest))
+      else .ok (⟨n, cols, [(n, cols)], .result r ⟨ts, k⟩⟩ :: (← stagesConv (D.addCols n cols) (leaveTable C n ⟨ts, k⟩) vs rest))
     | _ => bad "pipeline" n
   | (n, .cached s) :: rest => do
     let cl ← nodesBy D C vs cs [⟨n, true, s⟩]
@@ -195,10 +199,10 @@ theorem stagesBy_eq : ∀ (es : Stages) {D : Decls} {C : Core.Decls} {vs : Views
         split
         · rfl
         · split
-          · rename_i hn; rw [stagesBy_eq rest (h.within (within_addTable _ hn))]
+          · rename_i hn; rw [stagesBy_eq rest (h.within (within_leaveTable hn _))]
           · rfl
       · rename_i h1 h2
-        split <;> first | rfl | exact absurd rfl (h1 _ _ _) | exact absurd rfl (h2 _ _ _)
+        split <;> first | rfl | exact absurd rfl (h1 _ _ _) | exact absurd rfl (h2 _ _ _ _)
   | (n, .cached s) :: rest, D, C, vs, cs, h => by
     rw [stagesBy, stagesConv]
     rw [nodesBy_eq _ h]

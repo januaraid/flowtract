@@ -62,7 +62,7 @@ structure Assign where
   scan : Scan
 
 /-- 意味: 変数の値を 1 行で返す問い合わせ。 -/
-def Assign.query (a : Assign) : Stmt := ⟨a.cols.map fun c => (c.name, c), .project ⟨a.cols, false, []⟩ (a.cols.zip a.values) a.scan⟩
+def Assign.query (a : Assign) : Stmt := ⟨a.cols.map fun c => (c.name, c), .project ⟨a.cols, false, []⟩ (a.cols.zip a.values) a.scan, false⟩
 
 /-- 意味: 列を、変数のテーブルでの型にしたもの。 -/
 def heldCol (c : Col) : Col := { c with type := heldIn c.type }
@@ -70,7 +70,7 @@ def heldCol (c : Col) : Col := { c with type := heldIn c.type }
 /-- 意味: 変数の値を、変数のテーブルでの形で返す問い合わせ。 -/
 def Assign.held (a : Assign) : Stmt :=
   let cs := a.cols.map heldCol
-  ⟨cs.map fun c => (c.name, c), .project ⟨cs, false, []⟩ (cs.zip (List.zipWith (fun c e => heldValue c.type e) a.cols a.values)) a.scan⟩
+  ⟨cs.map fun c => (c.name, c), .project ⟨cs, false, []⟩ (cs.zip (List.zipWith (fun c e => heldValue c.type e) a.cols a.values)) a.scan, false⟩
 
 /-- 意味: 書き方の決まり。列の番号は重ならず、型には値の意味があり、値の式は列の数だけあって、どれも普通の値の式である。 -/
 structure Assign.Fine (a : Assign) : Prop where
@@ -132,7 +132,7 @@ private theorem ids_of_zip {β : Type} : ∀ {l : List Col} {m : List β}, m.len
 /-- The outcomes of the values, computed on the rows of the scan. -/
 theorem Assign.query_iff {T : Tables} {cols : List Col} {es : List Expr} {s : Scan} (hi : (cols.map (·.id)).Nodup) (hl : es.length = cols.length)
     (ht : ∀ c ∈ cols, c.type.sql?.isSome = true) {vs : List Value} :
-    Stmt.Ev M T ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.zip es) s⟩ (.ok [vs]) ↔
+    Stmt.Ev M T ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.zip es) s, false⟩ (.ok [vs]) ↔
       ∃ r, Scan.Ev M (.mk T []) .empty s (.ok [r]) ∧ Exprs.Ev M (.mk T []) .empty r es (.ok vs) := by
   have hids : (⟨cols, false, []⟩ : Head).ids = cols.map (·.id) := by
     unfold Head.ids Head.cols kept; rw [List.filter_eq_self.2 ht]
@@ -334,11 +334,11 @@ inductive Original.Reads (τ : VarTypes) : Original → Command → Prop
   | set {a b : Assign} : b.tables = a.tables → b.cols = a.cols → b.Fine → b.tables.length = b.cols.length →
       (∀ V, Typed τ V → Scan.Reads V a.query.scan b.query.scan) → Original.Reads τ (.set a) (.set b.tables b.held)
   | dml {t d d'} : τ t.name = none → (∀ V, Typed τ V → Dml.Reads V t d d') → Original.Reads τ (.other (.dml t d)) (.dml t d')
-  | create {n m p out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.create n m p ⟨out, s⟩)) (.create n m p ⟨out, s'⟩)
+  | create {n m p out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.create n m p ⟨out, s, false⟩)) (.create n m p ⟨out, s', false⟩)
   | empty {n m p cs} : Original.Reads τ (.other (.empty n m p cs)) (.empty n m p cs)
   | drop {n quiet} : Original.Reads τ (.other (.drop n quiet)) (.drop n quiet)
-  | assert {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.assert ⟨out, s⟩)) (.assert ⟨out, s'⟩)
-  | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query ⟨out, s⟩)) (.query ⟨out, s'⟩)
+  | assert {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.assert ⟨out, s, false⟩)) (.assert ⟨out, s', false⟩)
+  | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query ⟨out, s, false⟩)) (.query ⟨out, s', false⟩)
 
 /-- 意味: 文 `w` の後に変数 `τ'` が見えるとき、どれも、`w` が値を入れたものか、前から見えて、`w` が書きも消しもしないものであること。 -/
 def Original.Leaves (τ : VarTypes) (w : Original) (τ' : VarTypes) : Prop := ∀ n t, τ' n = some t → match w with
@@ -365,8 +365,8 @@ theorem Script.Stuck.next {E S st st' M c cs} (h1 : Step.Ev M E (S M) st c (.ok 
   exact ⟨(M, c) :: b, a, M', q, st'', rfl, .next h1 h2, h3⟩
 
 theorem stmt_reads {st : State} (h : st.Held τ) (hw : τ Core.workName = none) {T : Tables} {out : List (String × Col)} {s s' : Scan} {res}
-    (hr : ∀ V, Typed τ V → Scan.Reads V s s') (he : Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s⟩ res) :
-    Stmt.Ev M (st.tables T) ⟨out, s'⟩ res := by
+    (hr : ∀ V, Typed τ V → Scan.Reads V s s') (he : Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s, false⟩ res) :
+    Stmt.Ev M (st.tables T) ⟨out, s', false⟩ res := by
   cases he with
   | rows h1 h2 h3 => exact .rows (h1.reads (h.keeps hw T) (hr _ h.typed)) h2 h3
   | err h1 => exact .err (h1.reads (h.keeps hw T) (hr _ h.typed))
@@ -379,14 +379,14 @@ def Original.Idle (M : Meaning) (τ : VarTypes) (T : Tables) (st : State) (w : O
 theorem Original.Step.reads {st : State} {E T w c res} (hP : Helpers M) (h : st.Held τ) (hw : τ Core.workName = none) (hr : Original.Reads τ w c)
     (he : Original.Step M τ E T st w res) :
     Step.Ev M E T st c res ∨ (∃ e, Step.Ev M E T st c (.error e)) ∨ ∃ e, res = .error e ∧ Original.Idle M τ T st w e := by
-  have put {out s s' ts res} (hs : ∀ V, Typed τ V → Scan.Reads V s s') (hp : Put ts (Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s⟩) res) :
-      Put ts (Stmt.Ev M (st.tables T) ⟨out, s'⟩) res := by
+  have put {out s s' ts res} (hs : ∀ V, Typed τ V → Scan.Reads V s s') (hp : Put ts (Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s, false⟩) res) :
+      Put ts (Stmt.Ev M (st.tables T) ⟨out, s', false⟩) res := by
     obtain ⟨r, h1, h2⟩ := hp; exact ⟨r, stmt_reads h hw hs h1, h2⟩
   cases hr with
   | @set a b e1 e2 hf hl hs =>
     have hq : ∀ {res}, Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query res → Stmt.Ev M (st.tables T) b.query res := by
       intro res h1
-      have : b.query = ⟨a.query.output, b.query.scan⟩ := by unfold Assign.query; rw [e2]
+      have : b.query = ⟨a.query.output, b.query.scan, false⟩ := by unfold Assign.query; rw [e2]
       rw [this]; exact stmt_reads h hw hs h1
     have ht : a.held.types = b.held.types := by unfold Assign.held Stmt.types; dsimp only; rw [e2]
     cases he with
@@ -543,7 +543,7 @@ theorem Original.Step.held {st st' : State} {E T w c} (h : st.Held τ) (hr : Ori
 
 /-- **The script over the tables of the variables permits what the script with variables permits**, or it permits an error.
 
-題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。元のスクリプトのエラーのうち、値を使わない行の上の計算のものと、書き直しが加えた問い合わせに許される結果が無いときは除く
+題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。元のスクリプトのエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせに許される結果が無いときは除く
 
 変数:
 * `E` — スクリプトの前にテーブルがあるか

@@ -45,7 +45,7 @@ namespace Stages
 def clocked.go : Views → Stages → List (String × String)
   | _, [] => []
   | vs, (n, .view q _) :: rest => go ((n, vs.plan q) :: vs) rest
-  | vs, (n, .table q _) :: rest => own vs n [(n, q)] ++ go vs rest
+  | vs, (n, .result q _) :: rest => own vs n [(n, q)] ++ go vs rest
   | vs, (n, .cached q _) :: rest => own vs n [(refreshOf n, q)] ++ go ((n, vs.plan q) :: vs) rest
   | vs, (n, .script s _) :: rest => own vs n (s.map fun x => (x.1, x.2.rel)) ++ go vs rest
   | vs, (n, .update u) :: rest => own vs n ((u.create ++ u.update ++ u.refresh.getD []).map fun x => (x.1, x.2.rel)) ++ go vs rest
@@ -84,7 +84,7 @@ private theorem clocked_closure {p : String → Branch} : ∀ (es : Stages) (vs 
     rw [closure_cons]
     cases x with
     | view q cols => exact ih _ h
-    | table q cols | cached q cols =>
+    | result q cols | cached q cols =>
       obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h
       simp only [Stage.closure, List.cons_append, List.nil_append, Closure.eachPlan, Bool.and_eq_true, Bool.not_eq_true']
       exact ⟨own_nil h1 q (.head _), ih _ h2⟩
@@ -133,19 +133,19 @@ end Stages
 
 意味: ノードの文の、モデルの中での名前。場合ごとに、実行する順の並び。マテリアライズドビューの更新は、いつ行われるか分からないので、挙げない。 -/
 def Stage.runs (n : String) : Stage → List (List String)
-  | .table .. | .view .. | .cached .. => [[n]]
+  | .result .. | .view .. | .cached .. => [[n]]
   | .script s _ => [s.map (·.1)]
   | .update u => [u.create.map (·.1), u.update.map (·.1), (u.refresh.getD []).map (·.1)]
 
 /-- 意味: 後のノードが、このノードの結果として読める名前。 -/
 def Stage.gives (n : String) : Stage → List String
-  | .table .. | .view .. | .cached .. => [n]
+  | .result .. | .view .. | .cached .. => [n]
   | .script _ outs => outs.map (·.version)
   | .update _ => [after n]
 
 /-- 意味: ノードの、どれかの文が読むテーブルの名前。 -/
 def Stage.reads : Stage → List String
-  | .table q _ | .view q _ | .cached q _ => q.tables
+  | .result q _ | .view q _ | .cached q _ => q.tables
   | .script s _ => s.flatMap (·.2.rel.tables)
   | .update u => (u.create ++ u.update ++ u.refresh.getD []).flatMap (·.2.rel.tables)
 
@@ -343,7 +343,7 @@ theorem Clock.InService.dateAt (h : c.InService) {env : Env} {z : String} (hz : 
   have hi : inner c.now = true := decide_eq_true (by
     simp only [Clock.InService, serviceStart, serviceEnd, timestampMin, timestampMax, dateMin, dateMax, dayMicros] at *; omega)
   have hf : (BuiltinFn.time .dateAt).entry.fails [some (.timestamp c.now), some (.str z)] = false := by
-    show (!(isZone z && inner c.now)) = false
+    show (!(isZone z && inner c.now) && _) = false
     rw [hz, hi]; rfl
   obtain ⟨v, hv⟩ := ha.succeeds hf
   refine (show Fn.app env (.builtin (.time .dateAt)) _ = _ from hv) ▸ ?_

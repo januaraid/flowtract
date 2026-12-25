@@ -27,11 +27,13 @@ structure Setting where
 
 /-- **The options of tables, views and columns**, with what each does to later statements. An option that is not listed is refused as well.
 
-意味: 設定の一覧。読み飛ばすのは `later` の無いものだけである。 -/
+意味: 設定の一覧。読み飛ばすのは `later` の無いものだけである。テーブルの期限と分割の期限には、読み飛ばすのとは別の規則がある
+（`optionReasons`、`Scope.fades`）。 -/
 def settings : List Setting :=
   [ { name := "description" },
     { name := "friendly_name" },
     { name := "labels" },
+    { name := "enable_change_history" },
     { name := "tags", later := some "rights can depend on tags, and a query over a wildcard table fails unless all its tables have the same tags" },
     { name := "expiration_timestamp", later := some "the object is gone from that time on" },
     { name := "partition_expiration_days", later := some "the rows of old partitions disappear" },
