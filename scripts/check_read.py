@@ -245,7 +245,12 @@ def check_dbt(r, real):
                 else:
                     yield sources[d] if d in sources else by_id[d]["name"] if d in by_id else d
         deps = list(dict.fromkeys(names(m["depends_on"].get("nodes", []))))
-        check(sorted(n["declaredDeps"]) == sorted(deps), f"dbt: declared dependencies of {uid}")
+        # depends_on of an incremental model lacks a source that only one rendering of its SQL reads (observed: a source inside
+        # is_incremental()). The reading adds it, so that no branch loses a dependency; it has to stand in one of the compiled codes.
+        codes = [c for x in (mc, mi, mf) if (c := x["nodes"].get(uid, {}).get("compiled_code"))]
+        read_only_there = {sources[k] for k, s in mc["sources"].items() if any(s["relation_name"] in c for c in codes)} if n["incremental"] is not None else set()
+        got = set(n["declaredDeps"])
+        check(len(got) == len(n["declaredDeps"]) and set(deps) <= got <= set(deps) | read_only_there, f"dbt: declared dependencies of {uid}")
         # member order: the declared columns arrive in the order of the file
         check([c["name"] for c in n["columns"]] == list(m.get("columns", {})), f"dbt: declared columns of {uid} in the order of the manifest")
         if n["incremental"] is not None:
