@@ -11,7 +11,8 @@ if grep -rnE '\bsorry\b|\badmit\b|^\s*axiom\b|native_decide|\bunsafe\b|debug\.sk
 fi
 lake env lean scripts/Audit.lean
 "$(command -v python || command -v python3)" scripts/decide_cases.py
-# One process per module, one after another: four at once ran out of a memory limit of 16 GB, and given two modules at once, leanchecker of Lean 4.36.0 crashed (signal 11) on Windows.
-printf 'Principles.%s\n' Statements Structure Decision.Proofs Decision.Table Decision.Report Checks.Proofs Checks.Table Checks.Removed |
-  xargs -I M lake env leanchecker M
+# Every module, one process each, one after another: given two modules in one process (a name that begins the names of
+# others is enough), leanchecker of Lean 4.36.0 crashes (Windows and Linux; whatever the stack and the number of threads); four
+# processes at once ran out of a memory limit of 16 GB. A crash or a missing module ends the script with an error.
+find Principles -name '*.lean' | sed 's/\.lean$//; s#/#.#g' | sort | xargs -I M lake env leanchecker M
 echo "VERIFY principles: PASS"

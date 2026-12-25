@@ -428,8 +428,8 @@ def operationAsks : List Ask :=
       ja := "操作が作るか消す表の名前に、論理ビューや、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないほかのものが無い。" },
     { en := "Where the operation replaces a table with CREATE OR REPLACE TABLE, a table of that name that is there before the run has the partitioning and the clustering that the statement writes."
       ja := "操作が CREATE OR REPLACE TABLE で表を置き換えるところでは、その名前の表が実行の前からあれば、その分割とクラスタ化が、文に書かれたものと同じである。"
-      more := "BigQuery refuses to replace a table with one that is partitioned in another way. Inside the script of the operation Flowtract compares them itself; a table that the script drops before is not concerned."
-      moreJa := "BigQuery は、分割の違うテーブルへの置き換えを拒む。操作のスクリプトの中のことは、Flowtract が自分で比べる。スクリプトがその前に消す表は、当たらない。" },
+      more := "BigQuery refuses to replace a table with one that is partitioned in another way. Inside the script of the operation, and between what the script leaves and what its next run replaces, Flowtract compares them itself; a table that the script drops before is not concerned."
+      moreJa := "BigQuery は、分割の違うテーブルへの置き換えを拒む。操作のスクリプトの中のことと、スクリプトが残す表を次の実行が置き換えられることは、Flowtract が自分で比べる。スクリプトがその前に消す表は、当たらない。" },
     { en := "No view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation."
       ja := "依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せない（操作を待ってから読むものを除く）。"
       more := "Flowtract compares only names and wildcards."
@@ -913,6 +913,74 @@ of an UPDATE or a MERGE holds the source and every condition and value of the st
 def repeated (d : Delivered) : List String :=
   (d.inputs.map (·.table)).filter fun t => !((t.splitOn "@past:").length > 1) &&
     d.nodes.any fun n => (plansOf n.stage).any fun q => 1 < (refers d.viewRefers q).count t
+
+/-- 意味: `l` の名前のうち、どの名前も 2 つまでを残した並び。 -/
+def upToTwice (l : List String) : List String := l.foldr (fun x acc => if acc.count x < 2 then x :: acc else acc) []
+
+/-- 題名: 2 つまで残した並びでも、2 度以上あるかどうかは変わらない -/
+theorem upToTwice_count (t : String) : ∀ l : List String, (upToTwice l).count t = min 2 (l.count t)
+  | [] => rfl
+  | x :: l => by
+    have ih := upToTwice_count t l
+    simp only [upToTwice, List.foldr_cons] at ih ⊢
+    by_cases h : x = t
+    · subst h
+      split
+      · rw [List.count_cons_self, List.count_cons_self, ih]; omega
+      · rw [List.count_cons_self, ih]; omega
+    · split <;> simp only [List.count_cons_of_ne h, ih]
+
+/-- 意味: 2 つの一覧が、どのビューについても、どの名前も 2 度以上挙げるかどうかまで同じであること。 -/
+def SameTwice (ms vs : List (String × List String)) : Prop :=
+  ∀ n t, min 2 (((ms.lookup n).getD [n]).count t) = min 2 (((vs.lookup n).getD [n]).count t)
+
+theorem SameTwice.refers {ms vs : List (String × List String)} (h : SameTwice ms vs) (q : Rel) (t : String) :
+    min 2 ((Delivered.refers ms q).count t) = min 2 ((Delivered.refers vs q).count t) := by
+  unfold Delivered.refers
+  induction q.tables with
+  | nil => rfl
+  | cons n ns ih => simp only [List.flatMap_cons, List.count_append]; have := h n t; omega
+
+/-- 意味: `viewRefers` と同じ一覧で、どの名前も 2 つまでに詰めたもの。 -/
+def viewRefersBy (d : Delivered) : List (String × List String) :=
+  d.nodes.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, upToTwice (refers vs q)) :: vs | _ => vs) []
+
+theorem viewRefersBy_same (d : Delivered) : SameTwice d.viewRefersBy d.viewRefers := by
+  unfold viewRefersBy viewRefers
+  suffices ∀ (ns : List CoreNode) (ms vs : List (String × List String)), SameTwice ms vs → SameTwice
+      (ns.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, upToTwice (refers vs q)) :: vs | _ => vs) ms)
+      (ns.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, refers vs q) :: vs | _ => vs) vs) from
+    this d.nodes [] [] fun _ _ => rfl
+  intro ns
+  induction ns with
+  | nil => exact fun _ _ h => h
+  | cons n ns ih =>
+    intro ms vs h
+    refine ih _ _ ?_
+    have one (q : Rel) : SameTwice ((n.name, upToTwice (refers ms q)) :: ms) ((n.name, refers vs q) :: vs) := by
+      intro m t
+      simp only [List.lookup_cons]
+      split
+      · have := h.refers q t; simp only [Option.getD_some, upToTwice_count]; omega
+      · exact h m t
+    simp only
+    cases n.stage <;> first | exact one _ | exact h
+
+/-- 意味: `repeated` と同じ一覧。ビューの一覧は 1 回だけ作り、どの名前も 2 つまでを覚える。 -/
+def repeatedBy (d : Delivered) : List String :=
+  let vs := d.viewRefersBy
+  (d.inputs.map (·.table)).filter fun t => !((t.splitOn "@past:").length > 1) &&
+    d.nodes.any fun n => (plansOf n.stage).any fun q => 1 < (refers vs q).count t
+
+/-- 題名: 実行するときの、1 つの文が 2 度以上参照する入力の一覧は、名前を 2 つまで覚えて得たものである
+
+**Compiled code remembers at most two references to a name.** Without it, views that read each other twice double the list per level. -/
+@[csimp] theorem repeated_run : @repeated = @repeatedBy := by
+  funext d
+  have h (q : Rel) (t : String) : decide (1 < (refers d.viewRefers q).count t) = decide (1 < (refers d.viewRefersBy q).count t) := by
+    have := (viewRefersBy_same d).refers q t
+    exact decide_eq_decide.2 (by omega)
+  simp only [repeated, repeatedBy, h]
 
 /-- **The schema every table with a state is expected to have before a run**: the columns of its node.
 

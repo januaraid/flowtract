@@ -56,7 +56,10 @@
 //!    specification` as what the model generator loads for the declared schemas, from the build of the copy:
 //!    the declared schemas are read from the compiled specification this run built, not from the build
 //!    directory of the user) — before any module of the proofs is built.
-//!    7b. builds the proofs (the second phase of step 6). **Decided by this code**: one of the recorded
+//!    7b. builds the proofs (the second phase of step 6). Where that build fails, the verifier is asked
+//!    once more, with what the build printed: it says whether the goals module of the project is the one of this
+//!    run, and ends the run with 5 where Lean met a limit in that very module (`Verify.goalsLimit?`); else the
+//!    refusal of the build stands. **Decided by this code**: one of the recorded
 //!    files cannot be read or has other bytes — after the build of the proofs, before the verifier is
 //!    started for the judgement, or after the verifier has given its final answer, before anything is
 //!    printed or written — unusable input (3, cause `specificationChanged`): the build of the proofs (code
@@ -144,7 +147,7 @@ use crate::area::{self, Told};
 use crate::bounded::{self, Bounds, Gate, Stopped, JUDGEMENT_LIMITS};
 use crate::read::{exchange_with, options_of};
 use crate::output::{inside, named_places, permitted, project_places, write_files, Inputs, Judge, Place};
-use crate::translate::{bundle, conversed, failed, located, obj, pipeline_head, protocol_of, values, Answers, Run, Tools};
+use crate::translate::{bundle, conversed, failed, located, obj, pipeline_head, protocol_of, values, Run, Tools};
 use crate::workspace::{self, Refusal, Workspace};
 use crate::{shown, Outcome};
 
@@ -607,19 +610,26 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
             // the refusal stands; what is added is whether the goals module the proofs import is the one of
             // this run, where that can be told
             if let (Refusal::Input("projectDoesNotBuild", told), Some((head, bundle))) = (&mut refusal, &pipeline) {
-                let ask_again = || -> Result<String, Outcome> {
-                    let mut answers = Answers::default();
+                // what the build printed goes to the verifier, which tells whether Lean met a limit in the generated module
+                let printed = Value::s(told.message.split_once(workspace::BUILD_SAID).map_or("", |(_, said)| said)).text();
+                let ask_again = || -> Result<Result<String, Outcome>, Outcome> {
+                    let mut answers = conversed(&tools.pipeline, "--collect", head, bundle, run)?.map(|(_, answers)| answers).unwrap_or_default();
                     loop {
-                        let document = format!("{},\"proofsDoNotBuild\":true,\"translate\":{},\"responses\":[{}]}}}}", prefix, head, answers.responses.join(","));
+                        let document = format!("{},\"proofsDoNotBuild\":true,\"buildSaid\":{},\"translate\":{},\"responses\":[{}]}}}}", prefix, printed, head, answers.responses.join(","));
                         let step = step_of(&ask(tools, &[], environment, document, Some(run))?)?;
                         match text(&step, "kind")? {
                             "need" => answers.answer(VERIFIER, &step, bundle, run)?,
-                            "goals" => return Ok(text(&step, "text")?.to_string()),
-                            _ => return Ok(String::new()),
+                            "goals" => return Ok(Ok(text(&step, "text")?.to_string())),
+                            "goalsTooLarge" => return Ok(Err(ended(end_of(&step)?))),
+                            _ => return Ok(Ok(String::new())),
                         }
                     }
                 };
                 if let Ok(goals) = ask_again() {
+                    let goals = match goals {
+                        Ok(text) => text,
+                        Err(end) => return Err(end),
+                    };
                     if !goals.is_empty() {
                         told.message = told.message.replacen(workspace::BUILD_SAID, &format!(" {}.{}", said(goals).trim_end_matches('.'), workspace::BUILD_SAID), 1);
                     }

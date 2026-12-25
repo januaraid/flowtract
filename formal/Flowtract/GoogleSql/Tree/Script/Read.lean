@@ -193,7 +193,8 @@ def nowKinds (m : Msg) : List NowKind :=
 * `undoing` — `ROLLBACK` で終わるトランザクションの中なら、元に戻すテーブル
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
-* `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など） -/
+* `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
+* `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からない -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -212,6 +213,7 @@ structure Scope where
   folded : List String := []
   assumed : List (String × Bool) := []
   kinds : List (String × String) := []
+  replaced : List (String × Option (List Kept × List Kept)) := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
@@ -1383,10 +1385,12 @@ def RawTable.name (c : RawTable) : String := pathName c.1.1.2.1
 /-- 意味: CREATE TABLE の文の、OR REPLACE と IF NOT EXISTS の有無を表す語。 -/
 def RawTable.mode (c : RawTable) : String := c.1.1.2.2.2
 
-/-- 意味: CREATE TABLE の文に、LIKE、COPY、CLONE の元が書かれていること。 -/
-def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.1.isSome || c.2.1.1.isSome || c.2.1.2.isSome
+/-- Without LIKE the answer has a table reference without a name (`RawLike`).
 
-/-- 意味: CREATE TABLE の文が作るテーブルの、分割とクラスタ化。`t` は、LIKE、COPY、CLONE の元について分かっていること。文に書かれた方を使い、書かれていない方は、元のものを引き継ぐ。
+意味: CREATE TABLE の文に、LIKE、COPY、CLONE の元が書かれていること。 -/
+def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.1.any (·.1.isSome) || c.2.1.1.isSome || c.2.1.2.isSome
+
+/-- 意味: CREATE TABLE の文が作るテーブルの、分割とクラスタ化。`t` は、LIKE、COPY、CLONE の元について分かっていること。文に書かれた方を使い、書かれていない方は、元のものを引き継ぐ。COPY と CLONE では、書いた文を解析器が拒む（BigQuery も拒む）。
 どちらか決まらなければ「なし」。 -/
 def RawTable.splitAfter (c : RawTable) (t : ScopeTable) : Option (List Kept × List Kept) :=
   let w := splitOf c
@@ -1412,11 +1416,24 @@ def createMode : String → V CreateMode
   | "CREATE_IF_NOT_EXISTS" => .ok .keep
   | x => refuse (.value "ResolvedCreateStatementProto" "create_mode" x "CREATE_DEFAULT, CREATE_OR_REPLACE and CREATE_IF_NOT_EXISTS")
 
-/-- 意味: `mode` が CREATE OR REPLACE で、`name` という名前のテーブルがあるなら、`new` がその分割とクラスタ化と同じであることを確かめる。 -/
+/-- The next run finds the table that this one leaves. Where the script replaced a table without knowing its partitioning, a table of that name made anew after
+a DROP cannot be compared with what the statement will ask for then.
+
+意味: `mode` が CREATE OR REPLACE で、`name` という名前のテーブルがあるなら、`new` がその分割とクラスタ化と同じであることを確かめる。テーブルが無いなら、スクリプトの
+前から在るかもしれないときに、分割とクラスタ化の分からないテーブルで置き換えて、消したものでないことを確かめる。 -/
 def Scope.replaces (s : Scope) (mode : CreateMode) (name : String) (new : Option (List Kept × List Kept)) : V Unit :=
   match mode, (s.table? name).bind (splitReason · new) with
   | .replace, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement)"
-  | _, _ => .ok ()
+  | _, _ =>
+    if (s.table? name).isNone && s.replaced.any (fun r => r.1 == name && r.2.isNone) then
+      notCovered "CREATE TABLE" (name ++ ", which the script replaced before with a table whose partitioning is not known, and dropped: the next run replaces the table that this statement leaves")
+        "DROP TABLE IF EXISTS before the first statement that makes the table"
+    else .ok ()
+
+/-- 意味: CREATE TABLE の文の後で、覚えておくものを加えた範囲。文が CREATE OR REPLACE で、テーブル `name` が、一時テーブルでも、スクリプトが作ったか消したものでもなければ、
+スクリプトの前から在るかもしれない。そのとき BigQuery は、その分割とクラスタ化が `new` と同じことを求める。 -/
+def Scope.replacing (s : Scope) (mode : CreateMode) (temp : Bool) (name : String) (new : Option (List Kept × List Kept)) : Scope :=
+  { s with replaced := s.replaced ++ if decide (mode = .replace) && !temp && (s.table? name).isNone && !s.dropped.contains name then [(name, new)] else [] }
 
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/
@@ -1445,11 +1462,11 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
   if let some (a, b) := LetterCase.sameLetters? (shape.map (·.1)) then
     notCovered "CREATE TABLE" ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more; BigQuery refuses a table that has both"
-  -- LIKE, COPY and CLONE take over the partitioning and the clustering of their source, unless the statement states its own
+  -- LIKE, COPY and CLONE take over the partitioning and the clustering of their source; LIKE may state its own
   let split := c.splitAfter
   let agree (t : ScopeTable) : V Unit := s.replaces mode name (split t)
   let made (s : Scope) (t : ScopeTable) : Scope := if mode = .keep && (s.table? name).isSome then s else
-    s.withTable (t.optioned options (split t))
+    (s.replacing mode temp name (split t)).withTable (t.optioned options (split t))
   match c.2.1.1.or c.2.1.2 with
   | some source =>
     let what := if c.2.1.1.isSome then "CREATE TABLE CLONE" else "CREATE TABLE COPY"

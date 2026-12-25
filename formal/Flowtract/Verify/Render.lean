@@ -1856,6 +1856,28 @@ def goalsModuleText (columnsFirst : Bool := false) : Option GoalsOnDisk → Stri
       (if columnsFirst then "First correct the output columns, which differ too (the SQL, or the stated columns if they are wrong). Then run" else "Run") ++
       " `flowtract instruct --task prove` with the pipeline options of this run and `--out <the directory of that module>`, then adapt the proofs whose goals changed"
 
+/-- The limit of Lean the goals module of this run met, read from what the build printed.
+
+意味: ビルドの出力 `said` が、証明目標のモジュール `module` そのものについて、Lean の上限で終わったと述べているとき、その上限の名前。モジュールのファイルの
+エラーの行に、再帰の深さか計算時間の上限の文があるとき、または、できなかったものの一覧にそのモジュールがあり、スタックがあふれたと書かれているとき。
+どちらも無ければ「なし」。証明のモジュールのエラーは、作者が直すものなので、ここには入らない。 -/
+def goalsLimit? (module said : String) : Option String :=
+  let lines := (said.replace "\\" "/").splitOn "\n"
+  let file := module.replace "." "/" ++ ".lean:"
+  let has (l w : String) : Bool := (l.splitOn w).length > 1
+  let onGoals := lines.filter fun l => l.startsWith "error: " && has l file
+  if onGoals.any (has · "maximum recursion depth") then some "the depth of recursion (maxRecDepth)"
+  else if onGoals.any (has · "(deterministic) timeout") then some "the time for one definition (maxHeartbeats)"
+  else if lines.any (·.trimAscii.copy == "- " ++ module) && lines.any (has · "Stack overflow detected") then some "the size of the stack"
+  else none
+
+/-- 意味: 今回の証明目標のモジュールを Lean が読み切れなかったことを、大きさとともに述べる文。上限の名前と、モジュールの文字数、モデルのノードの数を書く。 -/
+def goalsTooLargeText (i : Input) (module source limit : String) : String :=
+  "the goals module `" ++ module ++ "`, which Flowtract generated for this run, is too large for Lean: Lean reached a limit, " ++ limit ++
+  ", while it read the module (" ++ toString source.length ++ " characters; the model has " ++ toString ((i.model.plain?.map (·.nodes.length)).getD i.model.nodes.length) ++
+  " tables and views). Nothing was verified. This says nothing about the SQL, the requirements or the proofs, and no change of the proofs helps. " ++
+  "What can help: a final table with a smaller dependency closure, or statements with fewer columns, branches or constants"
+
 /-- 意味: 比べた結果、プロジェクトの証明目標のモジュールが今回のものと違うか。 -/
 def staleGoals (i : Input) : Bool := (i.aids.goals.bind (·.difference)).isSome
 
@@ -2580,6 +2602,16 @@ def programLean (P : Program) : String :=
   (if P.contracts.isEmpty then "" else "\n    contracts := " ++ block (P.contracts.map contractLean)) ++
   "\n    nodes := " ++ block (P.nodes.map fun n => "  (" ++ leanStr n.1 ++ ", " ++ (stageSyn n.2).lean "      " ++ ")") ++ amongLean P.among ++ " }"
 
+/-- 意味: 証明目標のモジュールの中で、モデルを書いた部分。モデルの大きさが、モジュールの大きさを決める。 -/
+def modelSource (i : Input) : String :=
+  match i.model.plain? with
+  | some m => m.lean
+  | none => programLean i.model
+
+/-- 意味: 今回のモデルが、Lean の既定の上限を超えうる大きさか（`Schema.largeSource`）。このとき、証明目標のモジュールは上限の設定で始まり、作業パッケージは
+証明のモジュールにも同じ設定を勧める。 -/
+def largeModel (i : Input) : Bool := Schema.largeSource (modelSource i)
+
 /-- **The generated Lean module**: the model of the run and, for every proposition of the
 requirement system, the goal under the assumptions stated for it and the goal of their
 satisfiability; then the goal of normal execution under all the stated assumptions and
@@ -2623,7 +2655,7 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
     | [] => ""
     | ls => "Statements that a script runs on a condition. " ++ Translate.conditionsText ++ "\n" ++ String.join (ls.map fun x => "* " ++ inComment x ++ "\n")) ++
   "A verification is established only if the goal of normal execution (`normalExecution`) is\nproved as well.\n-/\n\n" ++
-  "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
+  "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++ Schema.largeOptions (modelSource i) ++
   (match i.model.plain? with
     | some m => "/-- The formal model of this run. -/\ndef model : Flowtract.Verify.Model :=\n  " ++ m.lean
     | none => "/-- The formal model of this run, with every case: which tables that keep their content exist before the run, and which are\nfully refreshed. `program.at p` is the model of the case `p`. -/\n" ++
