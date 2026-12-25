@@ -12,6 +12,8 @@ so it names the reading.
   writes is added, `t@<node>/<table>`, and its place among the statements of the node that read `t` and write this table, `(1/2)`, if there are several.
   The plain name then names no reading.
 
+A target that is a view is evaluated by whoever reads it after the run. This reading is one like any other, and has the name `t@<target>`.
+
 The creation, the update and the full refresh of a node are its cases. One run has one of them, so the statements of different cases may share a name.
 The names are decided from all cases together: a requirement is written once for all of them.
 
@@ -24,7 +26,7 @@ namespace Flowtract.Translate
 
 /-! ## The names -/
 
-/-- 意味: 入力を読む文 1 つ。`table` は書くテーブル、`number` は、行を作る文のうち、ノードの SQL の中で何番目か（1 から）、`line` は文の最初の行（分からなければ空）。 -/
+/-- 意味: 入力を読む文 1 つ。`table` は書くテーブル、`number` は、行を作る文のうち、ノードの SQL の中で何番目か（1 から。対象のビューを実行の後に読む者なら 0）、`line` は文の最初の行（分からなければ空）。 -/
 structure ReadBy where
   table : String
   number : Nat
@@ -112,15 +114,16 @@ theorem plain_no_reading {t : String} {rs : List NodeReads} (h : single rs = fal
   simp only [h, Bool.false_eq_true, ↓reduceIte] at e
   exact at_ne _ _ e
 
-private theorem single_append {rs : List NodeReads} {r : NodeReads} (hr : r.reads = true) (h : single (rs ++ [r]) = true) :
-    rs.filter (·.reads) = [] := by
+private theorem single_append {rs rs' : List NodeReads} {r : NodeReads} (hr : r.reads = true) (h : single (rs ++ r :: rs') = true) :
+    (rs ++ rs').filter (·.reads) = [] := by
   unfold single at h
-  rw [List.filter_append] at h
-  simp only [List.filter_cons, hr, ↓reduceIte, List.filter_nil] at h
-  match e : rs.filter (·.reads) with
-  | [] => exact e
-  | [a] => rw [e] at h; cases h
-  | a :: b :: l => rw [e] at h; cases h
+  simp only [List.filter_append, List.filter_cons, hr, ↓reduceIte] at h
+  rw [List.filter_append]
+  match e : rs.filter (·.reads), e' : rs'.filter (·.reads) with
+  | [], [] => rw [e, e']; rfl
+  | [], b :: l => rw [e, e'] at h; cases h
+  | [a], l => rw [e] at h; cases h
+  | a :: b :: l, _ => rw [e] at h; cases h
 
 private theorem labelled_reads {a : NodeReads} {y : String × ReadPlace} (hy : y ∈ a.labelled) : a.reads = true := by
   obtain ⟨⟨x, c⟩, hw, hi⟩ := List.mem_flatMap.1 hy
@@ -138,24 +141,25 @@ name, the name of none; then the plain name says nothing that does not hold of e
 
 変数:
 * `t` — 入力のテーブルの名前。例: `raw.orders`
-* `rs` — それを読むノード。例: `mart.sales`
+* `rs`、`rs'` — それを読むノード。`r` の前のものと、後のもの。例: `mart.sales`
 * `r` — 後から加えた、それを読むノード。例: `mart.customers`
 * `x` — 加える前の読み取りの、名前と場所 -/
-theorem later_reader {t : String} {rs : List NodeReads} {r : NodeReads} (hr : r.reads = true) {x : String × ReadPlace} (hx : x ∈ namedReadings t rs) :
-    x ∈ namedReadings t (rs ++ [r]) ∨ (x.1 = t ∧ t ∉ readNames t (rs ++ [r])) := by
+theorem later_reader {t : String} {rs rs' : List NodeReads} {r : NodeReads} (hr : r.reads = true) {x : String × ReadPlace} (hx : x ∈ namedReadings t (rs ++ rs')) :
+    x ∈ namedReadings t (rs ++ r :: rs') ∨ (x.1 = t ∧ t ∉ readNames t (rs ++ r :: rs')) := by
   obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
-  have hn : single (rs ++ [r]) = false := by
-    cases hs : single (rs ++ [r]) with
+  have hn : single (rs ++ r :: rs') = false := by
+    cases hs : single (rs ++ r :: rs') with
     | false => rfl
     | true =>
       obtain ⟨a, ha, hy⟩ := List.mem_flatMap.1 hy
-      have : a ∈ rs.filter (·.reads) := List.mem_filter.2 ⟨ha, labelled_reads hy⟩
+      have : a ∈ (rs ++ rs').filter (·.reads) := List.mem_filter.2 ⟨ha, labelled_reads hy⟩
       rw [single_append hr hs] at this; cases this
-  cases h : single rs with
+  cases h : single (rs ++ rs') with
   | true => exact .inr ⟨by simp, plain_no_reading hn⟩
   | false =>
     refine .inl (List.mem_map.2 ⟨y, ?_, by simp [hn]⟩)
-    rw [List.flatMap_append]; exact List.mem_append_left _ hy
+    obtain ⟨a, ha, hy⟩ := List.mem_flatMap.1 hy
+    exact List.mem_flatMap.2 ⟨a, (List.mem_append.1 ha).elim (List.mem_append_left _) fun h => List.mem_append_right _ (.tail _ h), hy⟩
 
 /-! ## What a name stands for -/
 
@@ -171,6 +175,7 @@ def inputNamed (inputs : List InputNames) (n : String) : String := ((inputs.find
 
 /-- The statement a reading stands for: its place and its first line. -/
 def readPlaceText (rs : List NodeReads) (p : ReadPlace) : String :=
+  if p.statement.number = 0 then "whoever reads " ++ p.statement.table ++ " after the run" else
   let r := rs.find? (·.node == p.node)
   let case := if (r.map (·.cases.length)).getD 0 ≤ 1 then "" else ((r.bind (·.cases[p.case]?)).map fun x => " (" ++ x.1 ++ ")").getD ""
   "query " ++ toString p.statement.number ++ " of " ++ p.node ++ case ++ ", which writes " ++ p.statement.table ++

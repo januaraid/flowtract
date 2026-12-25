@@ -1086,14 +1086,16 @@ structure Delivered.Separate (d : Delivered) (cs : List ContractDecl) : Prop whe
   good : d.readers.Good (varies (d.inputs.map (·.table))) (d.trees.withReader d.target)
   settled : d.trees.settled d.readers d.target = true
   goal : (d.readers.added = [] ∧ d.goal = d) ∨
-    ((∃ L, (d.trees.split d.readers).conv (d.goal.treeDecls cs) d.target = .ok L ∧ d.goal.nodes.map (fun n => (n.name, n.columns, n.stage)) = L.map fun x => (x.name, x.cols, x.stage)) ∧
-      d.goal.trees = d.trees.split d.readers ∧ d.goal.inputs = d.goalInputs d.readers ∧ d.goal.Fit ∧ ((d.goal.inputs ++ d.goal.states).map (·.table)).Nodup ∧ d.goal.states = d.states ∧
+    ((∃ L, (d.trees.splitFor d.readers d.target).conv (d.goal.treeDecls cs) d.target = .ok L ∧ d.goal.nodes.map (fun n => (n.name, n.columns, n.stage)) = L.map fun x => (x.name, x.cols, x.stage)) ∧
+      d.goal.trees = d.trees.splitFor d.readers d.target ∧ d.goal.inputs = d.goalInputs d.readers ∧ d.goal.Fit ∧ ((d.goal.inputs ++ d.goal.states).map (·.table)).Nodup ∧ d.goal.states = d.states ∧
         ∀ a ∈ d.readers.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
           (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies (d.inputs.map (·.table)) a.1 = true))
   named : d.named = true
 
-theorem goalNodes_trees (d : Delivered) (rs : GoogleSql.Tree.Readers) : (d.nodes.flatMap fun n => (n.source.split rs n.name).map fun e => (n, e)).map (·.2) = d.trees.split rs := by
-  unfold Delivered.trees GoogleSql.Tree.Stages.split
+theorem goalNodes_trees (d : Delivered) (rs : GoogleSql.Tree.Readers) : (d.nodes.flatMap fun n => (n.source.splitFor rs (d.trees.readerNames rs d.target) d.target n.name).map fun e => (n, e)).map (·.2) = d.trees.splitFor rs d.target := by
+  unfold GoogleSql.Tree.Stages.splitFor
+  generalize d.trees.readerNames rs d.target = σ
+  unfold Delivered.trees
   generalize d.nodes = ns
   induction ns with
   | nil => rfl
@@ -1151,7 +1153,7 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
                 obtain ⟨e1, e2⟩ := ih L (Nat.succ.inj h1) h2.2
                 exact ⟨by simp only [List.zipWith_cons_cons, List.map_cons, e1, h2.1], by simp only [List.zipWith_cons_cons, List.map_cons, e2]⟩
           have ht := goalNodes_trees d rs
-          have hlen2 : L.length = (d.nodes.flatMap fun n => (n.source.split rs n.name).map fun e => (n, e)).length := by
+          have hlen2 : L.length = (d.nodes.flatMap fun n => (n.source.splitFor rs (d.trees.readerNames rs d.target) d.target n.name).map fun e => (n, e)).length := by
             rw [hlen, ← ht, List.length_map]
           obtain ⟨k1, k2⟩ := key _ L hlen2 (by rw [hnm, ← ht, List.map_map]; rfl)
           exact ⟨⟨L, hL, k1⟩, k2.trans ht, rfl, hf.2.1, hf.2.2.1, hf.2.2.2.1, hf.2.2.2.2⟩

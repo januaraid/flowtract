@@ -1854,7 +1854,7 @@ def Delivered.readers (d : Delivered) : GoogleSql.Tree.Readers := (readers? (d.i
 def Delivered.goalNodes (d : Delivered) (rs : GoogleSql.Tree.Readers) (L : List GoogleSql.Tree.Converted) : List CoreNode :=
   List.zipWith (fun (x : CoreNode × String × GoogleSql.Tree.Stage) (c : GoogleSql.Tree.Converted) =>
     { x.1 with name := x.2.1, source := x.2.2, stage := c.stage, columns := c.cols })
-    (d.nodes.flatMap fun n => (n.source.split rs n.name).map fun e => (n, e)) L
+    (d.nodes.flatMap fun n => (n.source.splitFor rs (d.trees.readerNames rs d.target) d.target n.name).map fun e => (n, e)) L
 
 /-- 意味: 証明目標に置く入力テーブル。もとの入力と、名前を分けた読み取り。どれも、もとの入力の宣言を持つ。 -/
 def Delivered.goalInputs (d : Delivered) (rs : GoogleSql.Tree.Readers) : List Schema.Table :=
@@ -1889,7 +1889,7 @@ def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
       let d' := { d with readings := namesOf d.lines names d.trees d.target }
       if d'.named then .ok d' else stopFailed "a name of a reading stands for no input"
     else
-      match (d.trees.split rs).conv (({ d with inputs := d.goalInputs rs } : Delivered).treeDecls cs) d.target with
+      match (d.trees.splitFor rs d.target).conv (({ d with inputs := d.goalInputs rs } : Delivered).treeDecls cs) d.target with
       | .error r => stopReasons d.target r
       | .ok L =>
         let d' := { d with readings := namesOf d.lines names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs) }

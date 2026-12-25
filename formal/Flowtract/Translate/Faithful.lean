@@ -563,8 +563,8 @@ theorem Delivered.Separate.ev {d : Delivered} {cs : List ContractDecl} (hs : d.S
   unfold Delivered.Ev
   rw [e2, d.goal_same.1]
   rcases hs.goal with ⟨h1, h2⟩ | ⟨-, h2, -⟩
-  · rw [h2, GoogleSql.Tree.split_nodes_none h1]
-  · rw [h2, GoogleSql.Tree.Readers.split_final]
+  · rw [h2, GoogleSql.Tree.splitFor_nodes_none h1]
+  · rw [h2, GoogleSql.Tree.splitFor_final]
 
 theorem Delivered.Separate.fit {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hd : d.Checked) : d.goal.Fit := by
   rcases hs.goal with ⟨-, h⟩ | ⟨-, -, -, h, -⟩
@@ -679,11 +679,21 @@ history. So a requirement that writes the plain name is proved only if it holds 
 * `U` — 値の意味を持たない列の値 -/
 theorem Delivered.Separate.plain_any {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hn : ((d.inputs ++ d.states).map (·.table)).Nodup)
     {p : String → GoogleSql.Core.Branch} {U : Type} {H : String → FullTables U} {F : FullTables U} (hH : d.Holds p H F) (hF : F.Fits (d.goal.inputs ++ d.goal.present p))
-    (ha : ∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) {t r : String} (ht : t ∈ d.inputs.map (·.table)) (hr : (t, r) ∈ d.readers.added)
-    (none : ∀ k m, d.Reads p k m → d.read.nameIn d.readers p k m ≠ t) :
+    (ha : ∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) {t r : String} (ht : t ∈ d.inputs.map (·.table)) (hr : (t, r) ∈ d.readers.added) :
     let F' : FullTables U := fun n => if n = t then F r else F n
     d.Holds p H F' ∧ F'.Fits (d.goal.inputs ++ d.goal.present p) ∧ ∀ t ∈ d.goal.states, (p t.table).present = (F' t.table).isSome := by
   intro F'
+  have none : ∀ k m, d.Reads p k m → d.read.nameIn d.readers p k m ≠ t := fun k m hk e => by
+    obtain ⟨q, hq, h1, -⟩ := hs.good.runs p hk.1
+    have hm := (GoogleSql.Tree.Readers.readsIn_of h1).1 hk.2
+    rw [show d.read.nameIn d.readers p k = q.name from GoogleSql.Tree.Readers.nameIn_of h1] at e
+    rcases GoogleSql.Tree.Readers.name_cases q m with ⟨-, a⟩ | a
+    · obtain rfl : m = t := a.symm.trans e
+      exact hs.good.plain q hq _ hr hm e
+    · have ha := GoogleSql.Tree.Readers.added_of hq a
+      rcases hs.goal with ⟨h, -⟩ | ⟨-, -, -, -, -, -, h⟩
+      · rw [h] at ha; cases ha
+      · exact (h _ ha).1 (by rw [List.map_append]; exact List.mem_append_left _ (e ▸ ht))
   have other : ∀ n, n ≠ t → F' n = F n := fun n h => ite_eq_right h
   rcases hs.goal with ⟨h, -⟩ | ⟨-, -, hi, -, hn', hst, -⟩
   · rw [h] at hr; cases hr
