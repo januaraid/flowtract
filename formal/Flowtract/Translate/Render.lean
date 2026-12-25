@@ -329,15 +329,17 @@ def updateSyn (u : GoogleSql.Core.Update) : Syn :=
 /-- 意味: ノードの処理を、形式モデルの式として書いたもの。 -/
 def stageSyn : Stage → Syn
   | .table q cols => .node "table" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
+  | .reading q cols => .node "reading" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .view q cols => .node "view" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .cached q cols => .node "cached" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .script s outs => .node "script" [("statements", segmentSyn s), ("outputs", .line (.list (outs.map outputSyn)))]
   | .update u => .node "update" [("cases", .line (updateSyn u))]
 
-/-- 意味: 答えの中での、ノードの処理の項目。1 つの問い合わせは `query`、文の並びは `statements`、その後に残るテーブルと最後の版は `outputs`、
+/-- 意味: 答えの中での、ノードの処理の項目。1 つの問い合わせは `query`（行を、値を変えずに読む問い合わせへ渡すなら、`rowsAsRead` も）、文の並びは `statements`、その後に残るテーブルと最後の版は `outputs`、
 実行の前の状態に応じた処理は `cases` に書く。 -/
 def stageFields : Stage → List (String × Json)
   | .table q _ | .view q _ | .cached q _ => [("query", (relSyn q).json)]
+  | .reading q _ => [("query", (relSyn q).json), ("rowsAsRead", .bool true)]
   | .script s outs => [("statements", (segmentSyn s).json), ("outputs", .arr (outs.map fun o => (outputSyn o).json))]
   | .update u => [("cases", (updateSyn u).json)]
 

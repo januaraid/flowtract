@@ -227,7 +227,8 @@ inductive Rest where
 
 namespace Rest
 
-/-- An outside premise says that the default time zone is UTC (`Tree.zonePremise`), and the meaning of the functions uses it. Nothing says so of the others.
+/-- An outside premise says that the default time zone is UTC (`Tree.zonePremise`), and the meaning of the functions uses it. Where a script sets another one, the zone
+is written into the calls (`Tree.inZone`, `Tree.read_settled`), so it is an argument there and equal arguments still have equal values. Nothing says so of the others.
 
 意味: どのノードでも、後の読み取りでも、同じだと言えるもの。既定のタイムゾーンだけである。 -/
 def settled (r : Rest) : Bool := r = .defaultZone

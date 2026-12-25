@@ -209,7 +209,7 @@ def existingRowsText : String :=
 
 意味: 前からあるテーブルの列について、名前と型のほかに確かめることを述べる文。 -/
 def existingColumnsText : String :=
-  "This is what the SQL of the node makes; the real table was not looked at. Every column is NULLABLE, and an array is REPEATED; no column has a length, a precision or a scale of its own. Excepted are the limits that the statements creating the table write: where there are any, a further premise of this report lists them. " ++ existingRowsText
+  "This is what the SQL of the node makes; the real table was not looked at. Every column is NULLABLE, and an array is REPEATED; no column has a length, a precision or a scale of its own. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more. Excepted are the limits that the statements creating the table write: where there are any, a further premise of this report lists them. " ++ existingRowsText
 
 /-- The premise that the external inputs stand still during a run. The model has one content of every input for a whole run.
 
@@ -241,15 +241,19 @@ def momentStatementText : String :=
 def runsCoveredText : String :=
   "For every statement about a target that keeps its content: the propositions proved for the runs that find no table (tableAbsent) and for the runs that find it (tablePresent), each with what its accepted proofs cover and the assumptions they use about rows before the run, of the target or of a table upstream that keeps its content. Entries on both sides do not say that the statement holds after repeated runs: for that, the rows one run leaves must satisfy what the next one assumes (Flowtract.Verify.Program.after_every_run)."
 
+/-- 意味: 対象の論理ビューの行の値が、何のことか。 -/
+def viewRowsText : String :=
+  " The rows of a logical view are the values another statement gets when it reads the view: an array that is NULL is NULL there, and not an empty array. A query that returns the rows of the view directly shows the same array as an empty one."
+
 /-- What a verification says of a target that is a logical view over tables of the pipeline, or a materialized view.
 
 意味: 対象が、パイプラインのテーブルを読む論理ビューか、マテリアライズドビューであるとき、検証が何を述べ、何を述べないか。 -/
 def settledViewScope : String :=
-  "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise; for a materialized view that may answer with older rows, the premise is about the contents of the base tables one answer rests on, whatever their moments. Who reads it, and when, may differ from the run: a value such as SESSION_USER in the view is that of the reader. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+  "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise; for a materialized view that may answer with older rows, the premise is about the contents of the base tables one answer rests on, whatever their moments. Who reads it, and when, may differ from the run: a value such as SESSION_USER in the view is that of the reader. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)." ++ viewRowsText
 
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
 def viewReadingPremise : String :=
-  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run; of an INFORMATION_SCHEMA view or __TABLES__, which only the view reads, it is asked only that all reads inside one evaluation of the view find the same rows. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run, and so may the result of an external function. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
+  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run; of an INFORMATION_SCHEMA view or __TABLES__, which only the view reads, it is asked only that all reads inside one evaluation of the view find the same rows. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run - all but the default time zone, which a premise of its own fixes where the view uses it -, and so may the result of an external function. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
 /-- 意味: 対象が、いつも最新の行を返すマテリアライズドビューであるとき、外部で確認する前提の文。 -/
 def materializedReadingPremise : String :=
@@ -260,6 +264,13 @@ def materializedReadingPremise : String :=
 意味: 対象が、もとのテーブルより古い行を返してよいマテリアライズドビューであるとき、外部で確認する前提の文。1 回の答えは、公式文書が許すどの内容にもとづいてもよい。 -/
 def staleReadingPremise : String :=
   "The materialized view may answer with rows older than its base tables. By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are; that they are the latest is not verified. The time of reading, the user who reads and the results of external functions may differ from the run. To be confirmed: these contents have the declared schemas and satisfy the stated assumptions, also where they come from different moments or lack streamed rows; and where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content). A view that was not refreshed for more than three days can make a query on it fail. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again."
+
+/-- The reader of a view runs a statement of their own, possibly in another project and with a session of their own. What default time zone it has cannot be
+known from the artifacts, and the model evaluates the view in UTC.
+
+意味: 対象のビューの値が既定のタイムゾーンによりうるとき、ビューを読む側について、外部で確認する前提の文。 -/
+def zoneReadingPremise : String :=
+  "The target is a view, and its value depends, or may depend, on the default time zone. That default is the one of the statement that reads the view, not of the statement that created it. Every query that reads the view, and every refresh of a materialized view, runs with the default time zone UTC as well: neither the project it runs in nor its organization has the option default_time_zone with another zone, and nobody sets another one for its job, session or script (SET @@time_zone). For a reader with another default nothing is proved. A view whose SQL names the time zone needs no such premise."
 
 /-- 意味: 対象のビューを読む時点についての前提の文のすべて。`targetPremise` は、このどれかを答える。 -/
 def readingTexts : List String := [viewReadingPremise, materializedReadingPremise, staleReadingPremise]
@@ -272,14 +283,36 @@ def operationPremise : String :=
 
 /-- 意味: SQL がテーブルを過去の時点の内容で読むときの、外部で確認する前提の文。 -/
 def versionPremise : String :=
-  "The SQL reads a table as it was at an earlier point in time (FOR SYSTEM_TIME AS OF). In the model such a version is an input table of its own, named after the table with @past, and with the microseconds since 1970-01-01 00:00:00 UTC where the point in time is written as a TIMESTAMP constant with its time zone. The point in time is the one BigQuery computes: in this clause a text without a time zone is a time of America/Los_Angeles, not of UTC. To be confirmed outside: the point in time can be computed, is not NULL, does not lie in the future and lies inside the time travel window of the table; and what is read was a table at that time, not a view, with the columns declared for the version. The model states no relation between the rows of a version and the rows the table holds during the run, and nothing that is assumed of the table is assumed of a version of it. The rows of a version named with @past only are those of the moment at which the one statement of the run that reads it is run."
+  "The SQL reads a table as it was at an earlier point in time (FOR SYSTEM_TIME AS OF). In the model such a version is an input table of its own, named after the table with @past, and with the microseconds since 1970-01-01 00:00:00 UTC where the point in time is written as a constant that the model can compute. The point in time is the one BigQuery computes: in this clause a text without a time zone is a time of America/Los_Angeles, not of UTC, unless SET @@time_zone stands before it in the script. To be confirmed outside: the point in time can be computed, is not NULL, does not lie in the future and lies inside the time travel window of the table; and what is read was a table at that time, not a view, with the columns declared for the version. The model states no relation between the rows of a version and the rows the table holds during the run, and nothing that is assumed of the table is assumed of a version of it. The rows of a version named with @past only are those of the moment at which the one statement of the run that reads it is run."
+
+mutual
+/-- 意味: 型が STRING か、要素か項目に STRING を持つこと。 -/
+def _root_.Flowtract.GoogleSql.Core.SqlType.hasText : GoogleSql.Core.SqlType → Bool
+  | .string => true
+  | .array a => a.hasText
+  | .struct fs => anyText fs
+  | _ => false
+/-- 意味: STRUCT の項目 `fs` のどれかの型が、STRING を持つこと。 -/
+def anyText : List (String × GoogleSql.Core.SqlType) → Bool
+  | [] => false
+  | f :: fs => f.2.hasText || anyText fs
+end
+
+/-- **Only the warehouse knows the default collation of a dataset.** A new table takes it over for each of its STRING columns ("ALTER
+SCHEMA SET DEFAULT COLLATE" in the reference of the definition language), and what reads these columns then compares without letter case.
+Nothing in an artifact says that a dataset has one.
+
+意味: パイプラインが、文字列の列を持つテーブルを作るときに、外部で確認する前提の文。後で消すテーブルについても述べる。テンポラリテーブルが作られるデータセットに
+既定の照合順序がありうるかは、公式文書に書かれていないので、除かない。 -/
+def defaultCollationPremise : String :=
+  "No dataset in which the pipeline creates a table has a default collation. A new table takes it over for every STRING column that is written without one: comparisons, joins, groups and orders of these columns then ignore letter case, which the formal model does not. A clustering column cannot have a collation at all."
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. Beyond these columns, and what is said next of arrays, its content is not assumed to satisfy anything the specification does not state." ++
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more. Beyond these columns, and what is said next of arrays, its content is not assumed to satisfy anything the specification does not state." ++
     " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.
@@ -382,6 +415,10 @@ end
 theorem SameData.set {D D' : Core.Decls} (h : SameData D D') (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
   ⟨congrArg (fun (T : String → Option (List SqlType)) m => @ite _ (m = n) (Core.nameEq m n) (some cols) (T m)) h.tables, h.contracts⟩
 
+theorem SameData.left {D D' : Core.Decls} (h : SameData D D') (n : String) : ∀ d : Core.Delivery, SameData (D.left n d) (D'.left n d)
+  | ⟨ts, false⟩ => h.set n ts
+  | ⟨_, true⟩ => ⟨congrArg (fun (T : String → Option (List SqlType)) m => @ite _ (m = n) (Core.nameEq m n) none (T m)) h.tables, h.contracts⟩
+
 theorem SameData.type {D D' : Core.Decls} (h : SameData D D') : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
   | .scan n, _ => by simp [Rel.type?, h.tables]
   | .values .., _ => rfl
@@ -406,7 +443,7 @@ theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views
     Closure.typed D vs nodes = Closure.typed D' vs nodes
   | _, _, _, _, [] => rfl
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed h _ rest]
-  | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed (h.set n cols) vs rest]
+  | _, _, h, vs, (n, .result q d) :: rest => by simp only [Closure.typed, h.type, SameData.typed (h.left n d) vs rest]
 
 theorem SameData.segment {D D' : Core.Decls} (h : SameData D D') (vs : Views) (outs : List (String × List SqlType)) (s : Segment) :
     s.ok D vs outs = s.ok D' vs outs := by simp only [Segment.ok, SameData.typed h]
@@ -418,7 +455,7 @@ theorem SameData.sets : ∀ (outs : List (String × List SqlType)) {D D' : Core.
 theorem SameData.stages : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (es : Stages), Stages.typed D vs es = Stages.typed D' vs es
   | _, _, _, _, [] => rfl
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
-  | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages (h.set n cols) vs rest]
+  | _, _, h, vs, (n, .result q d) :: rest => by simp only [Stages.typed, h.type, SameData.stages (h.left n d) vs rest]
   | _, _, h, vs, (n, .cached q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
   | _, _, h, vs, (n, .script s outs) :: rest => by
     simp only [Stages.typed, h.segment, SameData.stages (SameData.sets (outs.map Core.Output.told) h) vs rest]
@@ -451,7 +488,7 @@ def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table
 
 /-- 意味: ノードの 1 回の実行で送りうる、問い合わせの並び。マテリアライズドビューは、作成と更新のときと、読まれるときに計算される。状態で処理の変わるノードでは、作成、更新、全件更新のどれか 1 つが実行される。 -/
 def runsOf : GoogleSql.Core.Stage → List (List Rel)
-  | .table q _ | .view q _ => [[q]]
+  | .result q _ | .view q _ => [[q]]
   | .cached q _ => [[q, q]]
   | .script s _ => [s.map (·.2.1)]
   | .update u => [u.create.map (·.2.1), u.update.map (·.2.1), (u.refresh.getD []).map (·.2.1)]
@@ -823,7 +860,7 @@ end
 def measured : Views → Stages → List (String × List SizeKind)
   | _, [] => []
   | vs, (n, .view q _) :: rest => measured ((n, vs.plan q) :: vs) rest
-  | vs, (n, .table q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured vs rest
+  | vs, (n, .result q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured vs rest
   | vs, (n, .cached q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured ((n, vs.plan q) :: vs) rest
   | vs, (n, .script s _) :: rest => (n, Stages.segmentSizes vs s) :: measured vs rest
   | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs (u.create ++ u.update ++ u.refresh.getD [])) :: measured vs rest
@@ -838,7 +875,7 @@ theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMa
   | [], _ => rfl
   | (_, .view ..) :: rest, _ => measured_sizes rest _
   | (n, .cached q _) :: rest, vs => by simp [measured, Stages.sizes.go, measured_sizes rest]
-  | (_, .table ..) :: rest, vs | (_, .script ..) :: rest, vs | (_, .update ..) :: rest, vs => by
+  | (_, .result ..) :: rest, vs | (_, .script ..) :: rest, vs | (_, .update ..) :: rest, vs => by
     simp [measured, Stages.sizes.go, measured_sizes rest vs]
 
 /-- 意味: Flowtract が生成する前提の種類ごとの、そのもとになったノード。 -/
@@ -858,7 +895,7 @@ theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Cor
     ((Stages.nodeKinds ks es).filter (·.2.contains k)).map (·.1) = ((measured vs es).filter (·.2.contains k)).map (·.1)
   | [], _, _, _ => rfl
   | (n, .view q _) :: rest, _, _, h => measured_kinds k rest (h.cons n q)
-  | (n, .table q _) :: rest, vs, ks, h => by
+  | (n, .result q _) :: rest, vs, ks, h => by
     have he : ((q.kinds ks).contains k) = (((vs.plan q).push []).sizes.contains k) := by
       rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]; exact (Core.Rel.placed_kinds h q).symm
     simp only [Stages.nodeKinds, measured, List.filter_cons, he]

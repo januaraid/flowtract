@@ -431,8 +431,9 @@ of every node.
 * `msg` — そのときの文 -/
 theorem understood_listed {D : Decls} {node sql : String} {m : Msg} {l : List (String × String × String)} {msg : String}
     (h : Translate.understood D node sql m = .error (.stopped (.unsupported (.artifact l)) msg)) :
-    ∀ x ∈ l, x.2.2 ∈ (reasons D sql m).map (·.describe) ++ outputFaults D sql m := by
+    ∀ x ∈ l, x.2.2 ∈ (reasons D sql (GoogleSql.Tree.stated sql false m)).map (·.describe) ++ outputFaults D sql (GoogleSql.Tree.stated sql false m) := by
   unfold Translate.understood at h
+  generalize GoogleSql.Tree.stated sql false m = m at h ⊢
   unfold reasons outputFaults
   cases hread : GoogleSql.Tree.read D.env sql m with
   | error r =>

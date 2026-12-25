@@ -19,15 +19,15 @@ resolved trees of the SQL permit is stated with the trees (`Flowtract.GoogleSql.
 namespace Flowtract.GoogleSql.Core
 
 /-- 意味: 問い合わせを評価した結果 `d` を、列の型 `cols` に従って書き込んだ（または返した）もの。 -/
-def Den.deliver (cols : List SqlType) (d : Den) : Run :=
-  let bad := d.ok && d.rows.any fun r => (r.write cols).isNone
-  ⟨d.rows.filterMap (·.write cols), d.ok && !bad, d.errs ++ if bad then [.nullElement] else []⟩
+def Den.deliver (cols : Delivery) (d : Den) : Run :=
+  let bad := d.ok && d.rows.any fun r => (r.give cols).isNone
+  ⟨d.rows.filterMap (·.give cols), d.ok && !bad, d.errs ++ if bad then [.nullElement] else []⟩
 
-theorem Rel.answer_deliver {q : Rel} {cols : List SqlType} {w : World} {db : Database} {ch : Choice} {node : String} :
+theorem Rel.answer_deliver {q : Rel} {cols : Delivery} {w : World} {db : Database} {ch : Choice} {node : String} :
     q.answer cols w db ch node = (q.run w db ch node).deliver cols := rfl
 
 /-- 意味: 書かれたとおりの位置に条件を置いて評価した、文の結果。 -/
-def Rel.writtenAnswer (cols : List SqlType) (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) : Run :=
+def Rel.writtenAnswer (cols : Delivery) (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) : Run :=
   (q.den w db ch ⟨node, []⟩ []).deliver cols
 
 /-- 意味: 問い合わせの式の中に、式とは別に計算される部分（副問い合わせか、行ごとの外部の処理）があること。そのような部分は、それを囲む
@@ -43,7 +43,7 @@ def Rel.apart : Rel → Bool
   | .recur _ b st => b.apart || st.apart
 
 /-- 意味: パイプラインのどれかのノードの問い合わせに、式とは別に計算される部分があること。 -/
-def Closure.apart (nodes : Closure) : Bool := nodes.any fun n => match n.2 with | .table q _ | .view q _ => q.apart
+def Closure.apart (nodes : Closure) : Bool := nodes.any fun n => match n.2 with | .result q _ | .view q _ => q.apart
 
 /-- 意味: 射影の式が、入力の列をすべて順に渡し、その後ろに式を 1 つ足すものであること。 -/
 def passesAll : Nat → List Expr → Bool
@@ -111,7 +111,7 @@ namespace Closure
 def writtenNodes (E : RunWorld) : Views → Closure → (Nat → Step) → Database → State
   | _, [], _, db => ⟨db, true, []⟩
   | vs, (n, .view q _) :: rest, st, db => writtenNodes E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
-  | vs, (n, .table q cols) :: rest, st, db =>
+  | vs, (n, .result q cols) :: rest, st, db =>
     let d := (vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n
     if d.ok then
       let r := writtenNodes E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows))
@@ -127,7 +127,7 @@ def written (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Ste
   if nodes.all (·.2.isView) then
     match (views [] nodes).lookup target with
     | some q =>
-      let d := q.writtenAnswer (nodes.colsOf target) (E.at target) db (st 0).choice target
+      let d := q.writtenAnswer (nodes.deliveryOf target) (E.at target) db (st 0).choice target
       ⟨(st 0).stored.run d.rows, d.ok, d.errs⟩
     | none => noRun
   else if hasTable nodes target then
@@ -142,7 +142,7 @@ def written (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Ste
 def partsDoneNodes (E : RunWorld) : Views → Closure → (Nat → Step) → Database → Bool
   | _, [], _, _ => true
   | vs, (n, .view q _) :: rest, st, db => partsDoneNodes E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
-  | vs, (n, .table q cols) :: rest, st, db =>
+  | vs, (n, .result q cols) :: rest, st, db =>
     (!(vs.plan q).apart || (vs.plan q).partsDone (E.at n) db (st 0).choice ⟨n, []⟩ []) &&
       let d := (vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n
       if d.ok then partsDoneNodes E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows)) else true
@@ -166,7 +166,7 @@ theorem partsDoneNodes_of : ∀ {nodes : Closure} {E : RunWorld} {vs : Views} {s
     simp only [Closure.apart, List.any_cons, Bool.or_eq_false_iff] at h
     unfold partsDoneNodes
     exact partsDoneNodes_of (fun x hx => (List.mem_cons.1 hx).elim (fun e => e ▸ Rel.inline_apart hv h.1) (hv x)) h.2
-  | (n, .table q cols) :: rest, E, vs, st, db, hv, h => by
+  | (n, .result q cols) :: rest, E, vs, st, db, hv, h => by
     simp only [Closure.apart, List.any_cons, Bool.or_eq_false_iff] at h
     unfold partsDoneNodes
     simp only [show (vs.plan q).apart = false from Rel.inline_apart hv h.1, Bool.not_false, Bool.true_or, Bool.true_and]

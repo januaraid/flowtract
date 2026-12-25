@@ -344,6 +344,12 @@ theorem Decls.within_set {n : String} {cols : List SqlType} (h : D.tables n = no
     simpa [Decls.set, this] using hm
   contracts _ _ h := h
 
+theorem Decls.within_left {n : String} {d : Delivery} (h : D.tables n = none) : D.Within (D.left n d) where
+  tables m ts hm := by
+    have : m ≠ n := fun e => by rw [e, h] at hm; cases hm
+    simpa [Decls.left_tables, this] using hm
+  contracts f c hc := by unfold Decls.contract? at hc ⊢; rwa [Decls.left_contracts]
+
 end
 
 end Flowtract.GoogleSql.Core

@@ -50,9 +50,9 @@
 | --- | --- | --- | --- |
 | `labels` | 1 | テーブルに付く名札 | |
 | `preserveGovernanceControls` | 1 | コマンドラインのツールは使わない。マネージドのサービスは、同じクエリで新しいテーブルを作って名前を入れ替える | |
-| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。作成の後のテーブルにその名前の列が無ければ、`translate` が断る。前提: その列の型が、分割できる型である。既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
-| `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。作成の後のテーブルにその名前の列が無ければ、`translate` が断る。前提: その列の型が、クラスタリングできる型である。既存のテーブルのクラスタリングが、宣言と同じである |
-| `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
+| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。テーブルを作る文のどれかの結果に、その名前の、式が受け付ける型の列が無ければ、`translate` が断る。前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
+| `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。テーブルを作る文のどれかの結果に、その名前の、クラスタリングできる型の列が無ければ、`translate` が断る。前提: 既存のテーブルのクラスタリングが、宣言と同じである |
+| `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。変換（`translate`）は、文が分割の列を定数と比べて絞っていると分かれば、そのノードの警告を外し、検証しないクエリについての前提だけを残す。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
 | `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。条件の外の行は、更新先と一致しない | 更新の宣言 |
 | `partitionExpirationDays` | 3（分割が無ければ 1） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける |
 | `connection`、`tableFormat`、`fileFormat`、`storageUri` | 4 | Iceberg のテーブル。コマンドラインのツールとマネージドのサービスで、作られるものが違う | |
@@ -122,7 +122,7 @@
 
 | 設定 | 分類 | 理由 | 扱い |
 | --- | --- | --- | --- |
-| `partition_by`、`cluster_by` | 3（ビューでは 1） | 行の置き方。`insert_overwrite` では、置き換える行も決める | `field` は列の名前一つ、`granularity` は `hour`・`day`・`month`・`year`、`cluster_by` は 1 つから 4 つの列の名前だけを読み、ほかは断る（テーブルを作る文にそのまま入る）。`date` の列の `hour` も断る。前提: クエリが、その列を、宣言した型（`data_type` が無ければ `date`）で出力する。置き換えの間に読む人がいない（既存のテーブルの分割が違えば、dbt は先に消す） |
+| `partition_by`、`cluster_by` | 3（ビューでは 1） | 行の置き方。`insert_overwrite` では、置き換える行も決める | `field` は列の名前一つ、`granularity` は `hour`・`day`・`month`・`year`、`cluster_by` は 1 つから 4 つの列の名前だけを読み、ほかは断る（テーブルを作る文にそのまま入る）。`date` の列の `hour` も断る。クエリが、その列を、宣言した型（`data_type` が無ければ `date`）で出力しなければ、`translate` が断る。前提: 置き換えの間に読む人がいない（既存のテーブルの分割が違えば、dbt は先に消す） |
 | `partition_by` の `time_ingestion_partitioning` | 4 | 列がテーブルから外れ、取り込みの時刻になる | |
 | `partition_by` の `copy_partitions` | 4 | 分割ごとの複製で、一括では置き換わらない | |
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
@@ -209,5 +209,5 @@ SQL に自分で書いた `CREATE TABLE` の `OPTIONS` では、いまから何�
 - 同じプロジェクトのモデルが作るテーブルを `source()` で読むモデルは、断る。dbt が、先に作るとは限らないからである。`ref()` に直す。
 - 契約の検査のために dbt が送る、行を返さない問い合わせと、権限を変える文は、`runs` に載せない。
 - 既定のプロジェクトを設定していない Dataform のコンパイル結果は、名前にプロジェクトが無い（実行のときに、認証情報のプロジェクトが使われる）。どのテーブルかが決まらないので、設定してコンパイルし直すよう述べて、使えない入力（3）とする。
-- `partitionBy` と `clusterBy`（dbt では `partition_by` と `cluster_by`）の列を、分割やクラスタリングのできる型でクエリが出力することは、外で確認する前提である。Dataform では、作成の後のテーブルにその名前の列が無ければ、`translate` が断る（4）。型と、既存のテーブルの分割は、どちらのツールでも確かめない。
+- `partitionBy` と `clusterBy`（dbt では `partition_by` と `cluster_by`）の列が、分割やクラスタリングのできる型でテーブルを作る文のどれかの結果に無ければ、`translate` が断る（4）。dbt の snapshot の列と、既存のテーブルの分割は確かめず、外で確認する前提とする。
 - マクロの本文は読まない。組み込みのマクロを置き換えうる名前のものは、警告 `macro_may_replace_builtin` で知らせる。

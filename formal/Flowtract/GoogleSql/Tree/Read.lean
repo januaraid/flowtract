@@ -1261,7 +1261,7 @@ theorem delayed_eq {α β : Type} [Erase α] [Erase β] (r : Rule α β) : delay
           (fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto"
               (fStr _ "name" ** fMsg _ "column" colRule)) **
             fOnly _ "is_value_table" (.bool false) ** fMsg _ "query" s)).comp
-          (Rule.iso (fun (o, _, q) => (⟨o, q⟩ : Stmt)) (fun t => (t.output, (), t.scan))
+          (Rule.iso (fun (o, _, q) => (⟨o, q, false⟩ : Stmt)) (fun t => (t.output, (), t.scan))
             fun _ => rfl)⟩]
       (fun _ => "resolved_query_stmt_node") (inside (reasonsOf env e s))))
 
@@ -1348,9 +1348,9 @@ theorem read_struct_constants (h : read env sql m = .ok s) : ∀ l ∈ structLit
 theorem read_names (h : read env sql m = .ok s) : ∀ c ∈ callsOf m, Named env.spelling sql c :=
   names_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2).1
 
-/-- 題名: 読めた答えの中の、時点が過去の版の名前に入る定数は、どれも、SQL にタイムゾーンとともに書かれている
+/-- 題名: 読めた答えの中に、過去の版の時点として定数のまま残ったものは、どれも、SQL にタイムゾーンとともに書かれている
 
-したがって、名前の表す時点は、BigQuery が読む時点と同じである。タイムゾーンが無ければ、BigQuery は America/Los_Angeles の時刻として読み、解析器は UTC の時刻として読む。
+したがって、名前の表す時点は、BigQuery が読む時点と同じである。タイムゾーンが無ければ、BigQuery は America/Los_Angeles の時刻として読み、解析器は UTC の時刻として読むので、`Tree.pastExpr` が、先に、文字列とタイムゾーンの呼び出しに直す。
 
 変数:
 * `env` — 読み取りが木の外に尋ねること

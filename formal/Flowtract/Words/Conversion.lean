@@ -59,8 +59,8 @@ reading_phrase relType (d : Core.Decls) (os : List SqlType) (q : Rel) :
 reading_phrase relDen (w : World) (db : Database) (q : Rel) (ch : Choice) (s : Site) (out : Cells) :
     "{w}と{db}のもとで、{ch}に従い、{s}にある{q}を外側の列：{out}について評価した結果" := q.den w db ch s out
 reading_phrase denErrs (d : Den) : "{d}が許すエラーの一覧" := d.errs
-reading_phrase relAnswer (ts : List SqlType) (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) :
-    "{w}と{db}のもとで、{ch}に従い、ノード{node}の{q}を実行して型{ts}の列に書いた結果" := q.answer ts w db ch node
+reading_phrase relAnswer (ts : Core.Delivery) (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) :
+    "{w}と{db}のもとで、{ch}に従い、ノード{node}の{q}を実行して{ts}で渡した結果" := q.answer ts w db ch node
 reading_phrase runRows (r : Core.Run) : "{r}の行の一覧" := r.rows
 reading_phrase choiceSame (a b : Choice) : "{a}と{b}は、行の並べ方が同じである"
   note "違ってよいのは、最後の結果に要らない計算を、するかどうかだけである。" := a.Same b

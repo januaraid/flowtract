@@ -14,8 +14,10 @@ written; the condition is put into what was read.
 * The expressions are written behind an IF as well: an engine may compute them on rows that a filter drops.
 
 Where the flag is not TRUE, the table keeps its rows (`Dml.under_closed`, in `Script.GateRun`). **What can still fail there** is what the
-statement reads: its source, a subquery and an external call. The script itself does not run them, so such a failure is one more permitted
-outcome, which a proof of normal execution has to exclude.
+statement reads: its source, a subquery and an external call. BigQuery does not run them, so such a failure is one more permitted
+outcome, which a proof of normal execution has to exclude: it cannot be excluded where the IF alone guards the source, as in
+`IF n > 0 THEN INSERT … SELECT DIV(k, n) …`. No counterexample is confirmed that rests on such a failure alone (`Core.Closure.taken`,
+`Verify.Counterexample.Presents.taken`). Not to compute the source at all needs an operator of its own in the trees and in the core.
 -/
 
 namespace Flowtract.GoogleSql.Tree

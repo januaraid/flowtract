@@ -479,6 +479,16 @@ def namesInWords : List String → Option (List String)
 例: `id` は `id` だけの一覧。`id OPTIONS(default_rounding_mode='ROUND_HALF_EVEN')` は「なし」。 -/
 def clauseColumns (text : String) : Option (List String) := (clauseWords false [] text.toList).bind namesInWords
 
+/-- The types of a clustering column, from the page "Introduction to clustered tables".
+
+意味: `CLUSTER BY` に書ける列の型。 -/
+def clusterTypes : List String :=
+  ["BIGNUMERIC", "BOOL", "DATE", "DATETIME", "GEOGRAPHY", "INT64", "NUMERIC", "RANGE", "STRING", "TIMESTAMP"]
+
+/-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` が挙げる列。 -/
+def clusterColumns (texts : List String) : List LayoutColumn :=
+  (texts.flatMap fun s => (clauseColumns s).getD []).map (⟨·, clusterTypes⟩)
+
 /-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` についての報告。列の名前の並びとして読めないものと、BigQuery の上限（4 つ）を
 超える列。`loc` は、書かれた設定の名前。 -/
 def clusterProblems (loc : String) (texts : List String) : List (String × String) :=
@@ -524,6 +534,20 @@ structure Warning where
   /-- 意味: 一つのノードだけについての警告なら、そのノードの名前。成果物の全体についての警告では空。 -/
   node : String := ""
   deriving DecidableEq, Repr
+
+/-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
+def filterPremise : String :=
+  "Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
+
+/-- 意味: 絞り込みを要求するテーブルについて、検証するノードがどれも絞っていると分かったときに、残る事実。 -/
+def filterOutside : String :=
+  "The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails. For BigQuery this includes a query on a view or a materialized view that reads this table."
+
+/-- 意味: ノード `a` が、絞り込みを要求するテーブル `d` を読むことについての警告。 -/
+def filterReader (a d : String) : Warning :=
+  { code := "setting_premise", subject := a ++ ": reads " ++ d
+    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
+    node := a }
 
 /-- 意味: ノードの設定が伴う、外で確認する事実を、警告にしたもの。
 

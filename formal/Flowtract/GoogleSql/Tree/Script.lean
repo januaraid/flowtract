@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.Script.Equiv
 import Flowtract.GoogleSql.Tree.Script.Read
 import Flowtract.GoogleSql.Tree.Script.Alter
+import Flowtract.GoogleSql.Tree.Script.Rounding
 import Flowtract.GoogleSql.Tree.Script.Fit
 import Flowtract.GoogleSql.Tree.Script.Updates
 import Flowtract.GoogleSql.Tree.Script.Keyed
@@ -22,6 +23,7 @@ import Flowtract.GoogleSql.Tree.Script.GateOpen
 * `Script.Dynamic` — the pieces of a text of SQL, for EXECUTE IMMEDIATE
 * `Script.Items` — the statements of a script text, one by one (`Script.items`); CALL, EXECUTE IMMEDIATE and transactions
 * `Script.Inline` — a call of a temporary function is replaced by the function's body
+* `Script.Zoned` — the time zone that `SET @@time_zone` chose is written into the statements after it
 * `Script.Read` — what the analyzer's answer for one of them says (`Script.Item.read`)
 * `Script.Gate` — the condition of a statement that is run on some paths only (`Dml.under`); where it is not TRUE, the table keeps its rows
   (`Script.GateRun`, `Dml.under_closed`), and where it is TRUE, what the statement permits stays permitted (`Script.GateOpen`, `Dml.under_open`)

@@ -2,7 +2,7 @@
 
 Everything in this directory is the **unmodified output of the official CLIs**, run on the
 fixture projects `../../dataform` and `../../dbt`, for `contracts/` on
-`../../contracts/dataform` and `../../contracts/dbt`, for `history/` on `../../history/dbt`, and for `storage/` on `../../storage/dataform`. Nothing was edited afterwards. The
+`../../contracts/dataform` and `../../contracts/dbt`, for `history/` on `../../history/dbt`, for `storage/` on `../../storage/dataform`, and for `views/` on `../../views/dataform`. Nothing was edited afterwards. The
 negative cases that were made by rewriting these files are generated into `../altered/`
 (not committed; listed in `../ALTERED-CASES.md`), never here.
 
@@ -178,3 +178,11 @@ an empty gcloud configuration. The project has no `flowtract/` directory of its 
 | Directory | Command | Exit code |
 | --- | --- | --- |
 | `storage/dataform/compile.json` | `dataform compile --json > compile.json` (in the project) | 0 |
+
+## views/
+
+Generated on 2026-12-25 from `../../views/dataform`, with Dataform CLI and Core 3.2.1, in the environment above.
+
+| Directory | Command | Exit code |
+| --- | --- | --- |
+| `views/dataform/compile.json` | `dataform compile --json > compile.json` (in the project) | 0 |

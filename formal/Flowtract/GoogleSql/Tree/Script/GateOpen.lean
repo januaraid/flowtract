@@ -6,6 +6,10 @@ import Flowtract.GoogleSql.Tree.Script.GateRun
 `Dml.under_open`: where the flag is TRUE, the statement with the condition permits everything the statement as written permits. An UPDATE is
 left out: it is written as a MERGE with a source of one row, as an UPDATE that reads a variable is (`RawStmt.commands`), and that this
 permits what the UPDATE permits is trusted here.
+
+Not proved: that the statement with the condition permits nothing more there than the statement as written (a counterexample from a branch that is
+taken rests on it); that the statements the reader delivers satisfy the hypotheses; the step from `Control.flat_ok`, which speaks about a script with branches,
+to these two theorems.
 -/
 
 namespace Flowtract.GoogleSql.Tree

@@ -652,10 +652,10 @@ def configFields (k : NodeKind) : List Field :=
         why := "BigQuery has no such option for a view: the statement fails" } ]
   else if k = .materializedView then
     [ { key := "partition_by", cls := .premise [.null]
-          "The partitioning column named here is an output column of the query with the declared type, and BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile."
+          "BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile."
         why := "how the kept rows are laid out; what a reader sees is unchanged" },
       { key := "cluster_by", cls := .premise [.null]
-          "The clustering columns named here are output columns of the query, and BigQuery accepts the clustering. When the existing view has another clustering, dbt creates it anew, and no reader uses it meanwhile."
+          "When the existing view has another clustering, dbt creates it anew, and no reader uses it meanwhile."
         why := "how the kept rows are laid out; what a reader sees is unchanged" },
       { key := "require_partition_filter", cls := .noEffect
         why := "not sent: the model is a materialized view" },
@@ -665,13 +665,13 @@ def configFields (k : NodeKind) : List Field :=
         why := "BigQuery has no such option for a materialized view: the statement fails" } ]
   else
     [ { key := "partition_by", cls := .premise [.null]
-          "The query outputs the column named in field with exactly the declared data_type (date when none is written); otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
+          "No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
         why := "how the rows are laid out; with insert_overwrite it also decides which rows are replaced (part of the update statement)" },
       { key := "cluster_by", cls := .premise [.null]
-          "The query outputs the columns named here, with types BigQuery can cluster by; otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
+          "No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
         why := "how the rows are laid out; the rows are unchanged" },
       { key := "require_partition_filter", cls := .premise [.null, .bool false]
-          "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
+          filterPremise
         why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
       { key := "partition_expiration_days", cls := .premise [.null] partitionExpiryPremise
         why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
@@ -1248,6 +1248,13 @@ def clusterOf (e : Json) : List String :=
   | some (.str s) => [s]
   | some v => (v.strs?).getD []
   | none => []
+
+/-- dbt writes the column alone for days of a DATE, `date_trunc`, `datetime_trunc` or `timestamp_trunc` after the declared type, and
+`range_bucket` for `int64`; each takes a column of the declared type only.
+
+意味: モデルのテーブルを作る文の、`partition by` と `cluster by` が挙げる列。 -/
+def layoutOf (e : Json) : List LayoutColumn :=
+  ((partitionOf e).map fun p => (⟨p.field, [p.dataType.toUpper]⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
 
 /-- The objects inside a model whose keys are classified, with their tables and places.
 
@@ -1885,6 +1892,8 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
+    filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map (·.field) else none
     expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
     declaredUnsupported :=

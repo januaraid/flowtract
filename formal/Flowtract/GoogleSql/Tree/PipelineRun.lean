@@ -89,6 +89,10 @@ theorem write_length : ∀ {r r' : Row} {ts : List SqlType}, Core.Datum.writeFie
     · cases h; exact congrArg (· + 1) (write_length (by assumption))
     · cases h
 
+theorem give_length {r r' : Row} : ∀ {d : Core.Delivery}, r.give d = some r' → r'.length = r.length
+  | ⟨_, false⟩, h => write_length h
+  | ⟨_, true⟩, h => by rw [Core.Row.give_asRead h]
+
 variable {D D0 : Decls} {node : String} {T : Tables}
 
 /-- **Every converted statement has an outcome**, and its rows have the columns of the conversion. -/
@@ -181,7 +185,7 @@ theorem Nodes.run (hE : ∀ n, Regular D0 (E.at n)) : ∀ (nodes : List Node) {D
           exact ⟨res, by unfold seen; rw [ite_eq_left rfl]; exact ⟨res, h6, rfl⟩, h7⟩))
         (hcold _ fun n => by
           obtain ⟨res, h6, -⟩ := hs n
-          exact ⟨_, by unfold Content; rw [ite_eq_left rfl]; exact ⟨res, h6, rfl⟩⟩)
+          exact ⟨_, by unfold Content; rw [ite_eq_left rfl]; exact ⟨res, Stmt.ev_read.2 h6, rfl⟩⟩)
       exact ⟨res, .view h6, h7⟩
     · obtain ⟨res, h6, h7⟩ := hs name
       cases hw' : res >>= s.written with
@@ -199,7 +203,7 @@ theorem Nodes.run (hE : ∀ n, Regular D0 (E.at n)) : ∀ (nodes : List Node) {D
               intro r hr
               obtain ⟨j, hj⟩ := List.getElem?_of_mem hr
               obtain ⟨r0, h9, h10⟩ := Each.get (Each.flip (mapM_some.1 h8)) hj
-              rw [write_length h10]; exact h7 t rfl r0 (List.mem_of_getElem? h9)
+              rw [give_length h10]; exact h7 t rfl r0 (List.mem_of_getElem? h9)
             · cases hw'
         obtain ⟨res', h8, h9⟩ := Nodes.run hE rest (its := (name, .table rows) :: its) h5 hD
           (fun n => tables_add (hT n) (hold _ _) ⟨.ok rows, by unfold seen; rw [ite_eq_left rfl]; rfl, by rintro _ ⟨⟩; exact hl⟩)

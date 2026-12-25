@@ -17,6 +17,7 @@ offline, without any warehouse (see "Offline artifacts and the later comparison"
     contracts/           three tables that call BigQuery ML, as Dataform and dbt projects, with
                          external contracts  -> contracts/README.md
     history/             a microbatch model and a snapshot of dbt, with proofs  -> history/README.md
+    views/               a logical view as the final table: a NULL array stays NULL, with proofs  -> views/README.md
     storage/             metadata views, a table at an earlier time and partitions that expire, as a
                          Dataform project, with proofs  -> storage/README.md
     artifacts/real/      exact output of the official CLIs  -> PROVENANCE.md
@@ -65,13 +66,11 @@ declarations, and another analyzer bundle. The script writes the list from what 
 translator answers; it is an expectation to compare with, not a definition of the supported
 range. `python scripts/check_translate.py <flowtract-dev executable> <flowtract-translate
 executable> <flowtract-model executable> <analyzer bundle dir> testdata/shop` runs every
-case (the list has 105 cases). Of the real artifacts exactly one target is translated,
-`mart.valid_orders`, from Dataform and from dbt, to the same query; every other target is
-refused with a reason (incremental tables, joins, aggregation, values of types other than
-BOOL and INT64). Six of the cases with replaced SQL write `mart.valid_orders` in pipe
-syntax: `FROM … |> WHERE … |> SELECT …` and `FROM … |> SELECT …` are delivered (the first
-with the query of the standard notation), and the four other shapes (a filter after the
-SELECT, two WHERE operators, AGGREGATE, LIMIT) are refused with 4. They are Dataform
+case. Most tables and views of the real artifacts are translated, incremental tables among them.
+Refused with a reason are, among others, assertions and tests, an operation without an output, tables made by
+a program (no external contract is declared here), models whose SQL depends on the full-refresh flag where
+the model has no place for it, and SQL the analyzer rejects; the list says which. Some of the
+cases with replaced SQL write `mart.valid_orders` in pipe syntax. They are Dataform
 compile results with replaced SQL; pipe syntax was not tried through dbt, in a view or on
 real BigQuery. `tools/make_translate_cases.py` and the check scripts need Python 3.10 or
 later and say so when started with an older one.
@@ -99,7 +98,7 @@ both projects, as far as the frameworks allow.
 | `raw.orders`, `raw.customers`, `raw.order_events` | declared source | external input tables |
 | `staging.stg_orders`, `staging.stg_customers` | view | a view; first stage of a multi-stage dependency |
 | `staging.order_events_log` | incremental, no unique key | incremental append; the incremental filter reads the table's own previous state |
-| `mart.valid_orders` | table (full refresh) | **the one inside Flowtract's current SQL semantics**: one source, `SELECT` of columns, `WHERE NOT is_cancelled AND 0 < amount_cents` (INT64 and BOOL columns; `NOT`, `AND`, `<` only) |
+| `mart.valid_orders` | table (full refresh) | the table of the first end-to-end verification: one source, `SELECT` of columns, `WHERE NOT is_cancelled AND 0 < amount_cents` (INT64 and BOOL columns; `NOT`, `AND`, `<` only) |
 | `mart.daily_revenue` | table | final table over a view (aggregation) |
 | `mart.customer_revenue` | table | final table that reads another final table (`mart.valid_orders`) |
 | `mart.orders_current` | incremental, unique key `order_id` (in dbt written as the list `['order_id']`) | incremental MERGE by key |
@@ -117,15 +116,15 @@ dependencies"). dbt has no such check for `source()`: the manifest of `order_ids
 does not list `raw.order_events` among the dependencies, although the incremental branch
 reads it.
 
-### Unsupported nodes and settings
+### Special nodes and settings (directories `unsupported`)
 
 Kept in separate files: `dataform/definitions/unsupported/`, and in dbt
 `models/unsupported/`, `seeds/`, `snapshots/`, `tests/`.
 
-The directories keep their names although `flowtract read` now accepts many of these nodes
+The directories keep their names although `flowtract` now supports most of these nodes
 (operations before and after the query, hooks, partitioning, predicates, limited update
 columns, INSERT_OVERWRITE, a string key; docs/settings.md); renaming them would change the
-committed compile results. `translate` and `verify` still refuse them.
+committed compile results. Which of them `translate` accepts: `artifacts/TRANSLATE-CASES.md`.
 
 | Dataform (`definitions/unsupported/`) | What |
 | --- | --- |

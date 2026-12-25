@@ -181,10 +181,6 @@ def descriptorFields : List Field :=
     { key := "jobLabels", cls := .noEffect
       why := "labels attached to the job; more than the 64 BigQuery allows are refused" } ]
 
-/-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
-def filterPremise : String :=
-  "Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
-
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
 
@@ -240,11 +236,11 @@ def materializedOptionFields : List Field :=
 絞り込みの必須化は、`partitionBy` があるときだけツールが送る。 -/
 def bigqueryFields (partitioned : Bool) : List Field :=
   [ { key := "partitionBy", cls := .premise [.str ""]
-        "The query outputs the column named here, with a type BigQuery can partition by; otherwise every creation of the table fails. An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails."
+        "An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails."
       shape := isStr
       why := "how the rows are laid out; with INSERT_OVERWRITE it also decides which rows are replaced (part of the update statement)" },
     { key := "clusterBy", cls := .premise [.arr []]
-        "The query outputs the columns named here, with types BigQuery can cluster by; otherwise every creation of the table fails. An existing table of this name has the same clustering as declared here; otherwise replacing it can fail."
+        "An existing table of this name has the same clustering as declared here; otherwise replacing it can fail."
       shape := isStrs
       why := "how the rows are laid out; the rows are unchanged" },
     { key := "updatePartitionFilter", cls := .read, shape := isStr
@@ -660,6 +656,17 @@ def partitionBy? (text : String) : Option (String × Option Schema.PartitionUnit
     if f.toLower == "range_bucket" && g.toLower == "generate_array" && isRange rest then (clauseColumn c).map (·, none) else none
   | _ => none
 
+/-- The types a partition expression takes, from the description of `partition_expression` in the reference of `CREATE TABLE`.
+
+意味: `partitionColumn` が読む分割の式が、列に受け付ける型。 -/
+def partitionTypes (text : String) : List String :=
+  match clauseWords false [] text.toList with
+  | some [_] => ["DATE"]
+  | some (f :: _) =>
+    (([("date", ["DATETIME", "TIMESTAMP"]), ("date_trunc", ["DATE"]), ("datetime_trunc", ["DATETIME"]), ("timestamp_trunc", ["TIMESTAMP"]),
+      ("range_bucket", ["INT64"])] : List (String × List String)).lookup f.toLower).getD []
+  | _ => []
+
 /-- 意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前。そうでなければ「なし」。 -/
 def partitionColumn (text : String) : Option String := (partitionBy? text).map (·.1)
 
@@ -669,11 +676,11 @@ def clauseProblems (t : Json) : List (String × String) :=
     (("bigquery.partitionBy is none of the partition expressions of BigQuery for a table made from a query", Json.quote ·)) ++
   clusterProblems "bigquery.clusterBy" (textsOf (bigqueryOf t) "clusterBy")
 
-/-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列の名前。ビューには書かれない。 -/
-def layoutOf (t : Json) : List String :=
+/-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列。ビューには書かれない。 -/
+def layoutOf (t : Json) : List LayoutColumn :=
   if kindOf t = .view then []
-  else (((bigqueryOf t).getStr? "partitionBy").bind partitionColumn).toList ++
-    (textsOf (bigqueryOf t) "clusterBy").flatMap fun s => (clauseColumns s).getD []
+  else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionColumn s).map (⟨·, partitionTypes s⟩)).toList ++
+    clusterColumns (textsOf (bigqueryOf t) "clusterBy")
 
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=
@@ -771,6 +778,7 @@ def tableNode (t : Json) : RawNode :=
     runs := if supportedNodeKind kind then runsOf t else {}
     expires := if kind = .view then .never else expiryOf t
     layout := layoutOf t
+    filterOn := if requiresFilter t then ((bigqueryOf t).getStr? "partitionBy").bind partitionColumn else none
     serves := servesOf t
     declaredUnsupported :=
       if supportedNodeKind kind then
@@ -1194,10 +1202,7 @@ def filteredTables (j : Json) : List String := ((entries j "tables").filter requ
 def filterWarnings (j : Json) : List Warning :=
   let ss := steps j
   (entries j "tables" ++ entries j "operations").flatMap fun a =>
-    ((passOn ss ss.length (depsOf a)).filter (filteredTables j).contains).map fun d =>
-      { code := "setting_premise", subject := nameOf a ++ ": reads " ++ d
-        confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
-        node := nameOf a }
+    ((passOn ss ss.length (depsOf a)).filter (filteredTables j).contains).map (filterReader (nameOf a))
 
 /-- 意味: アクション一つの、名前と依存先についての形の欠陥。 -/
 def actionProblems (label : String) (a : Json) : List String :=
