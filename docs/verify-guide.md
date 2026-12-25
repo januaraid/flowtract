@@ -639,11 +639,13 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 
 ### 5.3 増分更新のテーブルの要件を証明する
 
-要件の書き方は 3.2 節にある。ここでは、その証明に使える補題を挙げる。証明のそろった例が 2 つある（`testdata/shop/dataform/flowtract/Shop/`）。
+要件の書き方は 3.2 節にある。ここでは、その証明に使える補題を挙げる。証明のそろった例は `testdata/shop/dataform/flowtract/Shop/` に 2 つ、`testdata/shop/history/flowtract/ShopHistory/` に 2 つある。
 
 - `IncrementalTest/`: 注文番号をキーとする MERGE。最終テーブルの注文番号は重複しない。
 - `AppendTest/`: 新しい出来事を足す更新。ログの行は元データの出来事で、同じ出来事は 2 度現れない。Dataform は INSERT を送り、dbt は ON FALSE の MERGE を送るので、dbt の証明は
   `testdata/shop/dbt/flowtract/Shop/AppendTest/` に別にある。
+- `Events/`（dbt の microbatch）: 1 日分ずつ置き換えるログ。ログの行は元データの行で、同じ出来事は 2 度現れない。
+- `Orders/`（dbt の snapshot）: 注文の履歴。1 つの注文の、有効な記録は、多くても 1 つである。
 
 **1. 場合に分ける。** 内容を保つテーブルが 1 つなら、`Program.goals_by_branch "<テーブル>"`（`Flowtract.Verify.Branches`）が、正常実行と要件の 2 つの目標を、まとめて場合ごとの目標に変える。
 作成と全件更新は、ふつうの、作り直すテーブルの証明である。問い合わせが同じなら、1 つの証明で済む。
