@@ -849,7 +849,7 @@ def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List Strin
   | j, s, text :: texts =>
     match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node) with
     | .ok (some (m, _)) =>
-      match GoogleSql.Tree.Script.items t.served text m with
+      match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
       | .error e => some (m, e)
       | .ok its =>
         match unreadItem t j 0 s its with
@@ -969,7 +969,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
              columns := if n.kind == .operation && n.relation != "" then some (Translate.outputTable n.name cols) else none
              underContract := called, keeps := n.kind == .operation && d.source.isUpdate, makes := (d.source.others n.name).map (·.1) : PartReport }], [])
       | .error stop =>
-        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path⟩
+        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
         let start := GoogleSql.Tree.Scope.start n.name none
@@ -1063,7 +1063,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   if Translate.queryOnly n then none else
   let tables := statementTables p done n
   let env := (Translate.treeDecls (p.visible tables) p.contracts).env
-  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path⟩
+  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path⟩
   let responses := scriptAnswers pool n.name
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n

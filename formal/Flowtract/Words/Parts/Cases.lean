@@ -67,8 +67,8 @@ reading_phrase pcStartNames (moved deps : List String) :
 reading_phrase pcReading (moved : List String) (q : Rel) (s : Tree.Stmt) :
     "解析木{s}の中で、増分更新で内容の変わったノード{moved}を読む名前を、実行の後の内容の名前に替えたもの（その実行計画：{q}）"
   note "実行計画がそのどのノードも読まなければ、もとの解析木のまま。" := Translate.reading moved q s
-reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : String) :
-    "実行の種類ごとの、ノード{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
+reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : Adapter.RawNode) :
+    "実行の種類ごとの、{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
   := Translate.deskOf ds rs cs e ts n
 reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ages ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
     "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、期限つきの宣言：{ages}、増分更新で内容の変わったノード：{moved}、論理ビューかマテリアライズドビューを読んだ時点のテーブルとして扱うか：{snap}）"

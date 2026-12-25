@@ -764,7 +764,7 @@ inductive ItemKind where
 意味: スクリプトの文か条件 1 つ。`whole` は、書かれたままの文。`sql` は、解析器に渡す文字列。DECLARE と SET では、値を計算する SELECT。条件では、
 変数に値を入れる SELECT か、ASSERT。`guarded` は、`sql` の式の一部を、変数の値によって計算したりしなかったりすること。`hides` は、`sql` から見えない変数の名前（小文字）。文字列として
 実行する文からは、スクリプトの変数が見えず、手続きの本体からは、呼び出し側の変数が見えない。`gate` は、`sql` に条件が書かれていない文を実行するかどうかを決める
-変数の名前。 -/
+変数の名前。`place` は、ジョブの文字列の中の、文の始まりの場所を書いたもの。 -/
 structure Script.Item where
   kind : ItemKind
   whole : String
@@ -772,6 +772,7 @@ structure Script.Item where
   guarded : Bool
   hides : List String
   gate : Option String := none
+  place : String := ""
   deriving DecidableEq, Repr
 
 /-- 意味: 文の後に、見えるテーブルか変数が変わりうること。変わらない文が続く間は、同じ `Scope` で、まとめて解析を求めてよい。 -/
@@ -1314,9 +1315,32 @@ def Cut.flag? (c : Cut) : Option String :=
   | .plain .change => c.gate.map openName
   | _ => none
 
+/-- The texts one job was joined from. What stands between the texts before and those after is written by Flowtract, and its length is not known here.
+
+意味: 1 つのジョブの文字列をつないだもとの文字列。`before` は、ジョブの始めから順に並ぶもの、`after` は、ジョブの終わりまで順に並ぶもので、どちらも、つないだ後のバイト数と呼び名の組。
+`between` は、その間にあるものの呼び名。 -/
+structure JobTexts where
+  before : List (Nat × String) := []
+  between : String := "the script"
+  after : List (Nat × String) := []
+  deriving DecidableEq, Repr
+
+/-- 意味: バイト `start` から並ぶ文字列 `ts` のうち、バイト `p` を含むものの、始まりと呼び名。 -/
+def joinedAt : List (Nat × String) → Nat → Nat → Option (Nat × String)
+  | [], _, _ => none
+  | t :: ts, start, p => if p < start + t.1 then some (start, t.2) else joinedAt ts (start + t.1) p
+
+/-- 意味: ジョブの文字列 `sql` の、バイト `p` の場所を、それを含むもとの文字列の中の行と、行の中の文字の位置（どちらも 1 から数える）と、もとの文字列の呼び名で書いたもの。 -/
+def linePlace (w : JobTexts) (sql : String) (p : Nat) : String :=
+  let last := sql.utf8ByteSize - (w.after.map (·.1)).sum
+  let t := ((joinedAt w.before 0 p).orElse fun _ => if p < last then none else joinedAt w.after last p).getD ((w.before.map (·.1)).sum, w.between)
+  let cs := ((String.fromUTF8? (sql.toUTF8.extract t.1 p)).getD "").toList
+  "line " ++ toString (cs.countP (· == '\n') + 1) ++ ", column " ++ toString ((cs.reverse.takeWhile (· != '\n')).length + 1) ++ " of " ++ t.2
+
 /-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。 -/
-def Cut.items (c : Cut) (whole : String) (p : Piece) (ps : List Piece) : List Script.Item :=
-  ⟨p.kind, whole, p.sql, c.gate.isSome, p.hides, c.flag?⟩ :: ps.map fun q => ⟨q.kind, "", q.sql, c.gate.isSome, q.hides, none⟩
+def Cut.items (c : Cut) (whole place : String) (p : Piece) (ps : List Piece) : List Script.Item :=
+  ⟨p.kind, whole, p.sql, c.gate.isSome, p.hides, c.flag?, place⟩ ::
+    ps.zipIdx.map fun q => ⟨q.1.kind, "", q.1.sql, c.gate.isSome, q.1.hides, none, place ++ ", part " ++ toString (q.2 + 2)⟩
 
 /-- 意味: トランザクションの始まり（真）か終わり（偽）なら、そのどちらか。 -/
 def Cut.begins? (c : Cut) : Option Bool :=
@@ -1556,17 +1580,17 @@ def undoneTransactions (sql : String) : (open? : Option (List String)) → List 
 /-- 意味: 文字の並び `cs`（`pos` バイト目から後ろ）から、文と条件を順に切り出す。ブロックの終わりでは、何も切り出さず、変数の名前を除く。手続きの本体の文は、
 `cs` から切り出すのでなく、`sql` の中のその場所から読む。`loops` は、スクリプトに繰り返しがあること。そのときに限り、既に切り出した所にある文は、繰り返しの 2 回目からの文として、
 同じように読む。 -/
-def cutItems (served : List Served) (sql : String) (loops : Bool) : Cutting → Nat → List Char → List Cut → V (List Script.Item)
+def cutItems (served : List Served) (w : JobTexts) (sql : String) (loops : Bool) : Cutting → Nat → List Char → List Cut → V (List Script.Item)
   | _, _, cs, [] =>
     if silent cs then .ok [] else refuse (.inconsistent "script" "text behind the last statement")
   | st, pos, cs, c :: rest =>
     match c.closes with
-    | some names => cutItems served sql loops (st.close names) pos cs rest
+    | some names => cutItems served w sql loops (st.close names) pos cs rest
     | none =>
       if c.away || (loops && decide ((c.span.getD (pos, pos)).1 < pos) && decide ((c.span.getD (pos, pos)).2 ≤ pos)) then do
         let y ← (spanText sql (c.span.getD (0, 0)) >>= fun t => c.pieces served sql t (st.again c.duty) (c.span.getD (0, 0)))
-        let its ← cutItems served sql loops y.2.2 pos cs rest
-        .ok (c.items "" y.1 y.2.1 ++ its)
+        let its ← cutItems served w sql loops y.2.2 pos cs rest
+        .ok (c.items "" (linePlace w sql (c.span.getD (0, 0)).1) y.1 y.2.1 ++ its)
       else
       let span := c.span.getD (pos, pos)
       if span.1 < pos then refuse (.inconsistent "script" "statements out of order")
@@ -1579,14 +1603,14 @@ def cutItems (served : List Served) (sql : String) (loops : Bool) : Cutting → 
             | some (whole, cs) => do
               let x := closing c.duty cs
               let y ← c.pieces served sql (String.ofList whole) st span
-              let its ← cutItems served sql loops y.2.2 (span.2 + x.1.length) x.2 rest
-              .ok (c.items (String.ofList (whole ++ x.1)) y.1 y.2.1 ++ its)
+              let its ← cutItems served w sql loops y.2.2 (span.2 + x.1.length) x.2 rest
+              .ok (c.items (String.ofList (whole ++ x.1)) (linePlace w sql span.1) y.1 y.2.1 ++ its)
 
 /-- **The statements of a script.** `m` is the answer to `Analyzer.scriptRequest` for the text `sql`. The refusals of all statements are collected before
 the text is cut.
 
 意味: スクリプトの文字列 `sql` と、その構文木 `m` から作る、文の並び。`served` は、契約が宣言した、スクリプトの外の処理の効果。扱わない文があれば、理由をつけて断る。 -/
-def Script.items (served : List Served) (sql : String) (m : Msg) : V (List Script.Item) := do
+def Script.items (served : List Served) (w : JobTexts) (sql : String) (m : Msg) : V (List Script.Item) := do
   let q ← scriptFlow m
   let p ← withRounds sql q []
   let _ ← roundsFit p
@@ -1596,7 +1620,7 @@ def Script.items (served : List Served) (sql : String) (m : Msg) : V (List Scrip
   let _ ← transactions sql false cs.flatten
   let _ ← ownNames sql
   let undone ← undoneTransactions sql none cs.flatten
-  cutItems served sql p.repeats {} 0 sql.toList undone
+  cutItems served w sql p.repeats {} 0 sql.toList undone
 
 /-! ## No text is skipped -/
 
@@ -1614,13 +1638,14 @@ theorem covers_blank {cs : List Char} {its : List Script.Item} : ∀ {bs : List 
     have := Covers.cons (gap := []) (it := b) (by decide +kernel) (covers_blank (fun x hx => hb x (List.mem_cons_of_mem _ hx)) h)
     simpa only [e, List.nil_append, List.cons_append] using this
 
-theorem blank_items (g : Bool) (ps : List Piece) : ∀ b ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides, none⟩ : Script.Item)), b.whole = "" := by
+theorem blank_items (g : Bool) (place : String) (ps : List Piece) :
+    ∀ b ∈ ps.zipIdx.map (fun q => (⟨q.1.kind, "", q.1.sql, g, q.1.hides, none, place ++ ", part " ++ toString (q.2 + 2)⟩ : Script.Item)), b.whole = "" := by
   intro b hb
   obtain ⟨q, _, rfl⟩ := List.mem_map.1 hb
   rfl
 
-theorem cutItems_cover {served : List Served} {sql : String} {loops : Bool} : ∀ {ps : List Cut} {st : Cutting} {pos : Nat} {cs : List Char} {its : List Script.Item},
-    cutItems served sql loops st pos cs ps = .ok its → Covers cs its
+theorem cutItems_cover {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} : ∀ {ps : List Cut} {st : Cutting} {pos : Nat} {cs : List Char} {its : List Script.Item},
+    cutItems served w sql loops st pos cs ps = .ok its → Covers cs its
   | [], st, pos, cs, its, h => by
     simp only [cutItems] at h
     split at h
@@ -1638,7 +1663,7 @@ theorem cutItems_cover {served : List Served} {sql : String} {loops : Bool} : �
         refine covers_blank (fun b hb => ?_) (cutItems_cover h3)
         rcases List.mem_cons.1 hb with rfl | hb
         · rfl
-        · exact blank_items _ _ b hb
+        · exact blank_items _ _ _ b hb
       · split at h
         · cases h
         · split at h
@@ -1659,8 +1684,8 @@ theorem cutItems_cover {served : List Served} {sql : String} {loops : Bool} : �
                 have e : cs = gap ++ (String.ofList (whole ++ (closing c.duty cs2).1)).toList ++ (closing c.duty cs2).2 := by
                   rw [e1, e2, String.toList_ofList, List.append_assoc, List.append_assoc, closing_append]
                 rw [e]
-                have h4 := covers_blank (blank_items c.gate.isSome y.2.1) (cutItems_cover h3)
-                have h5 := Covers.cons (it := ⟨y.1.kind, String.ofList (whole ++ (closing c.duty cs2).1), y.1.sql, c.gate.isSome, y.1.hides, c.flag?⟩) (gap := gap)
+                have h4 := covers_blank (blank_items c.gate.isSome (linePlace w sql (c.span.getD (pos, pos)).1) y.2.1) (cutItems_cover h3)
+                have h5 := Covers.cons (it := ⟨y.1.kind, String.ofList (whole ++ (closing c.duty cs2).1), y.1.sql, c.gate.isSome, y.1.hides, c.flag?, linePlace w sql (c.span.getD (pos, pos)).1⟩) (gap := gap)
                   (by simpa using hg) h4
                 exact h5
 
@@ -1673,7 +1698,7 @@ theorem cutItems_cover {served : List Served} {sql : String} {loops : Bool} : �
 * `sql` — スクリプトの文字列
 * `m` — その構文木
 * `its` — 取り出した文と条件。1 つの文を、いくつかの文に書き直すときは、書かれたままの文字列は最初のものが持つ -/
-theorem items_cover {served : List Served} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served sql m = .ok its) : Covers sql.toList its := by
+theorem items_cover {served : List Served} {w : JobTexts} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served w sql m = .ok its) : Covers sql.toList its := by
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h

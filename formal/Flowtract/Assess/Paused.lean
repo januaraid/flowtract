@@ -47,7 +47,7 @@ def stopJobs (t : Desk) : Nat → Scope → List String → Option (Place × Lis
     | .ok r =>
       match answerOf t.ds t.responses t.node r with
       | .ok (some (m, _)) =>
-        match GoogleSql.Tree.Script.items t.served text m with
+        match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
         | .error _ => none
         | .ok its =>
           match stopItems t j texts 0 s its with
@@ -186,7 +186,7 @@ theorem stopJobs_resume {t : Desk} {rs' : List Response} (h : More t.responses r
         split at he
         · cases he
         · rename_i its h3
-          have h3' : GoogleSql.Tree.Script.items (Desk.served { t with responses := rs' }) text m = .ok its := h3
+          have h3' : GoogleSql.Tree.Script.items (Desk.served { t with responses := rs' }) (Desk.joined { t with responses := rs' } j) text m = .ok its := h3
           rw [stopJobs]
           simp only [h1', h2', h3']
           split at he
