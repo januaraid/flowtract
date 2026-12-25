@@ -179,8 +179,19 @@ end
 
 /-! ## What the clause writes -/
 
+/-- NULL is the same as no value. -/
+theorem same_none (v : Value) : sameValue none v = false := by
+  rcases v with _ | v
+  · rfl
+  · cases v <;> rfl
+
+theorem none_same (v : Value) : sameValue v none = false := by
+  rcases v with _ | v
+  · rfl
+  · cases v <;> rfl
+
 theorem same_int {a b : Int} : sameValue (some (.int a)) (some (.int b)) = decide (a = b) := by
-  simp [sameValue, Core.eqD]
+  simp [sameValue, Core.equal?, Core.equal, Core.cmp, Core.strict2, Core.eqD]
 
 theorem numbered_nodup {cs : List Clause} : ((numbered cs).map (·.1)).Nodup := by
   have : (numbered cs).map (·.1) = (List.range cs.length).map (· + 1) := by

@@ -374,6 +374,7 @@ def Delivered.toJson (d : Delivered) : Json :=
            ("responseSha256", .str x.responseSha256)]))]),
     ("outsidePremises", .arr
       (d.readingPremises.map (fun p => .obj [("kind", .str "statement"), ("text", .str p)]) ++
+        d.statementPremises.map (fun p => .obj [("kind", .str "statementSuccess"), ("table", .str p.1), ("text", .str p.2)]) ++
         [.obj [("kind", .str "sqlValidity"), ("text", .str sqlValidityStatement)]] ++
         d.inputs.map (fun s =>
           .obj [("kind", .str "inputSchema"), ("table", .str s.table),

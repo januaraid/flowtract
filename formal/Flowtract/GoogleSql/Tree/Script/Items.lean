@@ -65,7 +65,7 @@ structure Part where
 /-- The kinds of statements that are given to the analyzer. -/
 def plainStatements : List String :=
   ["ast_query_statement_node", "ast_ddl_statement_node", "ast_assert_statement_node", "ast_delete_statement_node", "ast_insert_statement_node",
-    "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node"]
+    "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node", "ast_grant_statement_node", "ast_revoke_statement_node"]
 
 def identifier (m : Msg) : V String :=
   match m.get? "id_string" with

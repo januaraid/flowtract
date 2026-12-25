@@ -585,8 +585,8 @@ theorem refuses_read (w : Script) (desk : String → Desk) (sha : ByteArray → 
 theorem refuses_jobsOf (n : RawNode) (cols : List String) (path : Adapter.RunPath) : Refuses k (jobsOf n cols path) := by
   unfold jobsOf; refuses
 
-theorem refuses_scripted (sha : ByteArray → String) (moved : List String) (ts : List Schema.Table) (x : Mentioned) (source parts ex) :
-    Refuses k (scripted sha moved ts x source parts ex) := by
+theorem refuses_scripted (sha : ByteArray → String) (moved : List String) (ts : List Schema.Table) (x : Mentioned) (source parts notes ex) :
+    Refuses k (scripted sha moved ts x source parts notes ex) := by
   have all : ∀ (n : String) (l : List GoogleSql.Tree.Node) (D : GoogleSql.Tree.Decls), Refuses k (convertedAll n D l) := by
     intro n l
     induction l with
@@ -601,7 +601,11 @@ theorem refuses_scripted (sha : ByteArray → String) (moved : List String) (ts 
         · exact refuses_ok _
   unfold scripted
   refine refuses_bind (refuses_mapM (fun _ => all _ _ _) _) fun _ => ?_
-  refuses
+  dsimp only
+  generalize List.find? _ _ = found
+  cases found with
+  | none => exact refuses_failed _
+  | some y => exact refuses_ok _
 
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
     (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs names D moved ts x) := by
@@ -621,11 +625,11 @@ theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs :
             · exact refuses_map (refuses_jobsOf _ _ _)
             · exact refuses_ok _
           · repeat first
-              | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ | split
+              | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ _ | split
     · refine refuses_bind (refuses_read _ _ _) fun _ => ?_
       split
       · exact refuses_ok _
-      · exact refuses_scripted _ _ _ _ _ _ _
+      · exact refuses_scripted _ _ _ _ _ _ _ _
 
 theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : Refuses rs.length (nodeStep sha ds rs f g p x) := by

@@ -188,6 +188,7 @@ structure Done where
   source : GoogleSql.Tree.Stage
   calls : List Callee
   reads : List String
+  notes : List String
 
 /-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。`moved` は、実行の前の状態を持つノードの名前。後のノードは、
 その後の内容（`after`）を読む。 -/
@@ -265,7 +266,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
       | .ok (s, cols, q) =>
         if !q.tables.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups⟩ cols
+        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups, []⟩ cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
 /-! ## A node of several statements -/
@@ -344,17 +345,18 @@ def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
   { cur := changed.map fun d => (d, GoogleSql.Core.after d), used := changed.map GoogleSql.Core.after }
 
 /-- 意味: 読み終えたスクリプトのノード。`parts` は、実行の種類ごとの、文から見える宣言と文の並びで、最初のものが作成。列は、作成の
-最後の文の列である。 -/
+文のうち、ノードのテーブルを作るものの列である。 -/
 def scripted (sha : ByteArray → String) (moved : List String) (tables : List Schema.Table) (x : Mentioned) (source : GoogleSql.Tree.Stage)
-    (parts : List (GoogleSql.Tree.Decls × List GoogleSql.Tree.Node)) (ex : List Exchange) : M Looked := do
+    (parts : List (GoogleSql.Tree.Decls × List GoogleSql.Tree.Node)) (notes : List String) (ex : List Exchange) : M Looked := do
   let conv ← parts.mapM fun part => convertedAll x.node.name part.1 part.2
-  match conv.head?.bind (·.getLast?) with
-  | none => stopFailed ("node " ++ x.node.name ++ ": a script without a statement")
-  | some (cols, _) =>
+  let out := if source.isUpdate then GoogleSql.Core.after x.node.name else x.node.name
+  match ((parts.flatMap (·.2)).zip conv.flatten).find? (·.1.name == out) with
+  | none => stopFailed ("node " ++ x.node.name ++ ": a script without a statement that makes the table")
+  | some (_, cols, _) =>
     let plans := conv.flatten.map (·.2)
     let read := plans.flatMap (·.tables)
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d)
-    .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps⟩ cols (exchange sha x.request x.payload :: ex))
+    .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, notes.eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -383,9 +385,9 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
       else
         let seen := D.add n.name columns (own.cols.filterMap (·.2.sql?))
         match read with
-        | [.inr (u, _, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (ex ++ ex1)
-        | [.inr (u, _, ex1), .inr (r, _, ex2)] =>
-          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
+        | [.inr (u, s1, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (s.notes ++ s1.notes) (ex ++ ex1)
+        | [.inr (u, s1, ex1), .inr (r, s2, ex2)] =>
+          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
         | _ => stopFailed ("node " ++ n.name ++ ": a script was not read")
 
 /-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていないことの確認。 -/
@@ -413,7 +415,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
   | none =>
     match ← (tableScript n start creation).read desk sha with
     | .inl rs => .ok (.wait rs)
-    | .inr (ns, _, ex) => scripted sha moved tables x (.script ns) [(D, ns)] ex
+    | .inr (ns, s, ex) => scripted sha moved tables x (.script ns) [(D, ns)] s.notes ex
 
 /-- Steps 7 and 8 for one node: skipped while a node it reads is not done; asked for when an answer is missing; otherwise read. -/
 def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (g : Dependency.Graph)
@@ -463,6 +465,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
     exchanges := p.exchanges
     warnings := f.static.report.reading.warnings.filter fun w => w.node.isEmpty || f.static.tr.closure.contains w.node
+    statementPremises := p.done.flatMap fun d => d.notes.map (d.raw.name, ·)
     readingPremises := Adapter.outsidePremises f.static.report.reading
     notAnalysed := f.static.tr.outside }
 

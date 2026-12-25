@@ -1102,6 +1102,7 @@ inductive PrintedPremise where
   | contract (constant : String) (c : ContractDecl)
   | environment (k : SizeKind) (nodes : List String)
   | reading (text : String)
+  | statementSuccess (node text : String)
 
 /-- The outside premises of a run: those of the report, the concrete schema of every
 declared input table (which column of which table is expected to be what), the contracts of the external
@@ -1112,7 +1113,8 @@ processing the closure calls, the premises on the execution environment, and the
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
   (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++
     [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm) ++
-    i.translation.premises.map (fun p => .environment p.1 p.2) ++ i.translation.readingPremises.map PrintedPremise.reading
+    i.translation.premises.map (fun p => .environment p.1 p.2) ++ i.translation.readingPremises.map PrintedPremise.reading ++
+    i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
 def PrintedPremise.toJson : PrintedPremise → Json
   | .premise p => premiseJson p
@@ -1124,6 +1126,7 @@ def PrintedPremise.toJson : PrintedPremise → Json
   | .environment k nodes => .obj [("kind", .str "executionEnvironment"), ("origin", .str (originName .environment)), ("size", .str (Translate.sizeName k)),
       ("nodes", strs nodes), ("text", .str (sizeStatement k))]
   | .reading p => .obj [("kind", .str "statement"), ("text", .str p)]
+  | .statementSuccess node p => .obj [("kind", .str "statementSuccess"), ("table", .str node), ("text", .str p)]
 
 def identityJson (i : Input) (g : Origin) : Json :=
   let t := i.translation
@@ -1897,6 +1900,7 @@ def PrintedPremise.text : PrintedPremise → String
   | .contract constant c => contractStatement constant c ++ " Digest of the contract: " ++ c.digest ++ "."
   | .environment k nodes => sizeStatement k ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
   | .reading p => inWords p
+  | .statementSuccess node p => node ++ ": " ++ p
 
 /-- 意味: 報告の項目 1 件を、文の報告の行にしたもの。対応範囲内で、宣言された未対応の機能も無いノードは、
 行を持たない。 -/

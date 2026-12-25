@@ -260,11 +260,13 @@ theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w
     · rename_i h2; cases h
       exact ⟨_, _, _, Desk.jobs_ok h1, h2⟩
 
-theorem scripted_done {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts ex d cols ex'}
-    (h : scripted sha moved tables x source parts ex = .ok (.done d cols ex')) :
+theorem scripted_done {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex d cols ex'}
+    (h : scripted sha moved tables x source parts notes ex = .ok (.done d cols ex')) :
     d.raw = x.node ∧ d.sql = x.sql ∧ d.tables = tables ∧ d.source = source ∧ ∀ t ∈ d.reads, t ∈ tables.map (·.table) := by
   unfold scripted at h
   obtain ⟨a, -, h⟩ := bind_ok h
+  dsimp only at h
+  generalize List.find? _ _ = found at h
   split at h
   · cases h
   · cases h
@@ -866,9 +868,9 @@ Every external input table is declared once. -/
 theorem step_inputs : (d.inputs.map (·.table)).Nodup :=
   (List.nodup_append.1 (List.map_append ▸ step_tables h)).1
 
-/-- 題名: 渡された変換のどのノードの列も、どの場合でも、そのノードのテーブルを作る最後の文の解析木の、名前・型・順序のとおりの出力の列である
+/-- 題名: 渡された変換のどのノードの列も、どの場合でも、そのノードのテーブルを作る文の解析木の、名前・型・順序のとおりの出力の列である
 
-1 つの問い合わせのノードでは、最後の文は、その問い合わせである。
+1 つの問い合わせのノードでは、その文は、その問い合わせである。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
