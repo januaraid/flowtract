@@ -304,6 +304,7 @@ def err (what : String) (e : Expr) : Except String Err :=
   | some (``Err.manyRows, #[]) => .ok .manyRows
   | some (``Err.nullElement, #[]) => .ok .nullElement
   | some (``Err.external, #[]) => .ok .external
+  | some (``Err.iterations, #[]) => .ok .iterations
   | some (``Err.unknownColumn, #[]) => .ok .unknownColumn
   | some (``Err.unknownTable, #[]) => .ok .unknownTable
   | some (``Err.typeMismatch, #[]) => .ok .typeMismatch

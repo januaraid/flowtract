@@ -16,7 +16,7 @@ namespace Flowtract.GoogleSql.Tree
 open Core (plainTypes plainTypes_complete SqlType AggFn)
 
 /-- 意味: 契約の宣言を 1 つも持たない環境。 -/
-def noDecls : Decls := ⟨fun _ => none, [], [], []⟩
+def noDecls : Decls := ⟨fun _ => none, [], [], [], false⟩
 
 /-- The function of a name alone. -/
 def namedFn (name : String) (safe : Bool := false) : Fn := ⟨name, ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, safe⟩

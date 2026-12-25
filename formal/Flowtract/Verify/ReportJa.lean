@@ -238,6 +238,9 @@ def fixed : List (String × String) :=
     ("the failure of an external call",
      "外部の呼び出しの失敗"),
     -- cx.content.outcome.error.text
+    ("a recursive query (WITH RECURSIVE) that has not ended within 500 iterations",
+     "500 回の繰り返しで終わらない再帰（WITH RECURSIVE）"),
+    -- cx.content.outcome.error.text
     ("a row count outside INT64",
      "INT64 に収まらない行数"),
     -- cx.content.outcome.error.text

@@ -768,6 +768,13 @@ formal model. What it rests on and does not establish:
   inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes. **Materialized views** are a third way of execution and are refused by the reading
   (kind `materialized view`).
+* **Recursive queries** (WITH RECURSIVE with UNION ALL; `GoogleSql.Tree.Rounds.Ev`, `GoogleSql.Core.Rel.recur`). UNION DISTINCT, WITH
+  DEPTH and a recursion inside a recursion are refused. The meaning rests on the documentation: an iteration reads the new rows of the one before it
+  only, the recursion ends when an iteration gives no new row, and it fails after reaching 500 iterations. Whether the limit counts
+  the base is not documented exactly; the failure is permitted from the first count that can be meant, and certain at the last.
+  Assumed, because results of recursive queries are documented to be materialized: a row an iteration computes early
+  and drops later is neither read by the next iteration nor seen by the reader of the recursion. A failure on such a row inside the
+  iteration that computes it stays possible.
 * **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
   function gives only answers its contract permits, including where the contract says that equal arguments give equal results;
   that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.

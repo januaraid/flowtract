@@ -98,6 +98,7 @@ def Rel.callees : Rel → List Callee
   | .window _ _ f _ q => f.callees ++ q.callees
   | .apply _ _ s q => s.callees ++ q.callees
   | .call f _ _ q | .rowwise f _ _ _ q | .table f _ q => f :: q.callees
+  | .recur _ b st => b.callees ++ st.callees
 
 end Flowtract.GoogleSql.Core
 

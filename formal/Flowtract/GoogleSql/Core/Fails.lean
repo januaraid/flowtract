@@ -202,12 +202,38 @@ def Rel.inputRows (w : World) (db : Database) (ch : Choice) (s : Site) (out : Ce
   | .union l r => (ofDen (l.den w db (ch.kid 0) (s.at 0) out)).bind fun xs =>
       (ofDen (r.den w db (ch.kid 1) (s.at 1) out)).map (xs ++ ·)
   | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q
-  | .apply _ _ _ q | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => ofDen (q.den w db (ch.kid 0) (s.at 0) out)
+  | .apply _ _ _ q | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q | .recur _ q _ => ofDen (q.den w db (ch.kid 0) (s.at 0) out)
 where
   ofDen (d : Den) : Option (List Row) := if d.ok then some d.rows else none
 
 /-- The errors of the results without a value. -/
 def EDen.lost (ds : List EDen) : List Err := (ds.filter (!·.ok)).flatMap (·.errs)
+
+/-- 意味: 再帰の繰り返しが結果を持たない原因。初めて結果を持たない回のエラーのすべてか、上限の回数で終わらないこと。繰り返しが終わるなら空。
+回の中のどの式の失敗かまでは、分けない。 -/
+def Den.lostRounds (d : Bool) (step : Nat → List Row → Den) : Nat → Nat → List Row → List Row → List Err
+  | 0, _, _, new => if new.isEmpty then [] else [.iterations]
+  | left + 1, i, seen, new => if new.isEmpty then [] else
+      let x := step i new
+      if x.ok then Den.lostRounds d step left (i + 1) (seen ++ Den.fresh d seen x.rows) (Den.fresh d seen x.rows) else x.errs
+
+theorem Den.lostRounds_nil {d : Bool} {step : Nat → List Row → Den} (hs : ∀ i t, (step i t).errs = [] → (step i t).ok = true) :
+    ∀ {f i : Nat} {seen new : List Row}, Den.lostRounds d step f i seen new = [] ↔ (Den.rounds d step f i seen new).ok = true := by
+  intro f
+  induction f with
+  | zero => intro i seen new; cases new <;> simp [Den.lostRounds, Den.rounds]
+  | succ f ih =>
+    intro i seen new
+    by_cases hn : new = []
+    · subst hn; simp [Den.lostRounds, Den.rounds_empty]
+    · have he : new.isEmpty = false := by cases new with | nil => exact absurd rfl hn | cons => rfl
+      rw [Den.rounds_some hn, Den.turn_ok]
+      simp only [Den.lostRounds, he, Bool.false_eq_true, ↓reduceIte]
+      cases ho : (step i new).ok with
+      | true => simp only [↓reduceIte, Bool.true_and]; exact ih
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_and, iff_false]
+        exact fun h => by rw [hs _ _ h] at ho; cases ho
 
 /-- 意味: 演算の式がどれも値を持つときに、演算そのもの（合計、窓関数、外部のテーブル関数など）が結果を持たない原因のエラー。
 `rows` は、演算の入力の行。 -/
@@ -220,6 +246,7 @@ def Rel.ownLost (w : World) (db : Database) (ch : Choice) (s : Site) (out : Cell
       (fun j g i => winRun w f ch s j (g.map (rowOf (exprsOf w.env out args))) i) id rows).map (·.2))
   | .rowwise f consts is _ _ => rows.zipIdx.flatMap fun x => Den.extErrs (extRun w f consts s x.2 [Den.argRow is x.1])
   | .table f consts _ => Den.extErrs (tableRun w f consts ch s 0 rows)
+  | .recur d _ st => Den.lostRounds d (Rel.roundOf w db st ch s out) iterationLimit 0 (Den.fresh d [] rows) (Den.fresh d [] rows)
   | _ => []
 
 /-- 意味: 集計の演算で、ある式が値を持たない行があるときにも言える、集計そのものの失敗の原因のエラー。どの行でもグループの鍵が値を持ち、
@@ -272,6 +299,8 @@ def Rel.failures (w : World) (db : Database) : Rel → Choice → Site → Cells
     q.failures w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ (Rel.rowwise f consts is n q).failsHere w db ch s out rev.reverse
   | .table f consts q, ch, s, out, rev =>
     q.failures w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ (Rel.table f consts q).failsHere w db ch s out rev.reverse
+  | .recur d b st, ch, s, out, rev =>
+    b.failures w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ (Rel.recur d b st).failsHere w db ch s out rev.reverse
   | .distinct q, ch, s, out, rev | .apply _ _ _ q, ch, s, out, rev | .call _ _ _ q, ch, s, out, rev =>
     q.failures w db (ch.kid 0) (s.at 0) out (0 :: rev)
 
@@ -377,6 +406,15 @@ theorem Rel.here_ok {ch : Choice} {s : Site} {o : Row} {rows : List Row} : ∀ {
   | .table f consts q, _, h => by
     obtain ⟨h1, rfl⟩ := inputRows_ofDen h
     simp [Rel.den, Den.table, h1, Rel.exprs, exprsOf, Rel.ownLost, rowOk]
+  | .recur d b st, _, h => by
+    obtain ⟨h1, rfl⟩ := inputRows_ofDen h
+    have hl := Den.lostRounds_nil (d := d) (step := Rel.roundOf w db st ch s o.full) (fun _ _ => st.den_good w _ _ _ o)
+      (f := iterationLimit) (i := 0) (seen := Den.fresh d [] (b.den w db (ch.kid 0) (s.at 0) o.full).rows)
+      (new := Den.fresh d [] (b.den w db (ch.kid 0) (s.at 0) o.full).rows)
+    have ha : (b.den w db (ch.kid 0) (s.at 0) o.full).rows.all (rowOk (exprsOf w.env o.full (Rel.recur d b st).exprs)) = true :=
+      List.all_eq_true.2 fun _ _ => rfl
+    rw [Rel.den, Den.recur, Den.turn_ok, h1, Bool.true_and]
+    exact ⟨fun h => ⟨ha, hl.2 h⟩, fun h => hl.1 h.2⟩
   | .agg keys aggs q, _, h => by
     obtain ⟨h1, rfl⟩ := inputRows_ofDen h
     have he : exprsOf w.env o.full (Rel.agg keys aggs q).exprs =
@@ -487,6 +525,13 @@ theorem Rel.told : ∀ (q : Rel) (ch : Choice) (s : Site) (o : Row) (rev : List 
     simp only [Rel.partsDone, Bool.and_eq_true] at hp
     exact hd.2 ⟨h1.2 (List.append_eq_nil_iff.1 h).1 hp.1, h2.2 (List.append_eq_nil_iff.1 h).2 hp.2⟩
   | .distinct q, ch, s, o, rev => Rel.told q _ _ o _
+  | .recur d b st, ch, s, o, rev => by
+    have ih := told_one (Rel.told b (ch.kid 0) (s.at 0) o (0 :: rev))
+      (fun h => Rel.here_iff (q := .recur d b st) (ch := ch) (path := rev.reverse) rfl (inputRows_ok.trans h))
+      fun h => Den.recur_base_ok (by rw [Rel.den] at h; exact h)
+    refine ⟨ih.1, fun h hp => ih.2 h ?_⟩
+    simp only [Rel.partsDone, Bool.and_eq_true] at hp
+    exact hp.1
   | .apply k n sub q, ch, s, o, rev => by
     have ih := Rel.told q (ch.kid 0) (s.at 0) o (0 :: rev)
     refine ⟨fun h => ih.1 (by rw [Rel.den, Den.apply] at h; dsimp only at h; exact append_ok (d := q.den w db (ch.kid 0) (s.at 0) o.full) h), fun h hp => ?_⟩
@@ -560,6 +605,10 @@ theorem Rel.failures_at (out : Cells) (q : Rel) : ∀ (ch : Choice) (s : Site) (
     · exact (ih2 _ _ _ c hc).kid rfl
   case apply ih => exact (ih _ _ _ c hc).kid rfl
   case distinct ih | call ih => exact (ih _ _ _ c hc).kid rfl
+  case recur ih _ =>
+    rcases List.mem_append.1 hc with hc | hc
+    · exact (ih _ _ _ c hc).kid rfl
+    · exact failsHere_at c hc
   all_goals
     rename_i ih
     rcases List.mem_append.1 hc with hc | hc
@@ -613,6 +662,9 @@ theorem Rel.partsDone_of {w : World} {db : Database} : ∀ {q : Rel} (ch : Choic
   | .join _ _ _ _ l r, _, _, _, h | .union l r, _, _, _, h => by
     simp only [Rel.apart, Bool.or_eq_false_iff] at h
     simp only [Rel.partsDone, Rel.partsDone_of _ _ _ h.1, Rel.partsDone_of _ _ _ h.2, Bool.and_self]
+  | .recur _ b st, _, _, _, h => by
+    simp only [Rel.apart, Bool.or_eq_false_iff] at h
+    simp only [Rel.partsDone, Rel.partsDone_of _ _ _ h.1, h.2, Bool.not_false, Bool.true_or, Bool.and_self]
 
 theorem Rel.answer_told {cols : List SqlType} {w : World} {db : Database} {ch : Choice} {node : String} {q : Rel} :
     ((q.writtenAnswer cols w db ch node).ok = true → q.answerFailures cols w db ch node = []) ∧

@@ -312,10 +312,8 @@ theorem Den.subVal_proper {k : SubKind} {d : Den} (h : Proper d.errs) : Proper (
       · exact h
       · exact h.append (.one rfl)
 
-/-- 題名: 型の付いた問い合わせで起こりうるエラーは、どれも SQL の処理が起こす種類である
-
-**A typed plan meets errors of the SQL only**, for tables of the declared types and answers the contracts permit. -/
-theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q : Rel) {os ts : List SqlType},
+/-- `Rel.den_proper` for tables of which the rows are typed only, such as the working table of a recursion. -/
+theorem Rel.den_proper_given {D : Decls} {w : World} {db : Database} (hw : w.Conforms D.contracts) (hdb : D.Given db) : ∀ (q : Rel) {os ts : List SqlType},
     q.type? D os = some ts → ∀ (ch : Choice) (s : Site) {o : Cells}, CellsTyped o os → Proper (q.den w db ch s o).errs
   | .scan n, os, ts, h, ch, s, o, ho => by
     obtain ⟨t, ht, -⟩ := hdb n ts h
@@ -328,15 +326,15 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
       split at h <;> cases h
       rename_i hp
       simp only [Rel.den, Den.filter, Den.settle_errs]
-      exact (q.den_proper hw hdb hq _ _ ho).append
-        (exprs_proper ho (es := [p]) (us := [.bool]) (by simp [Expr.types?, hp]) (q.den_typed hw hdb hq _ _ ho))
+      exact (q.den_proper_given hw hdb hq _ _ ho).append
+        (exprs_proper ho (es := [p]) (us := [.bool]) (by simp [Expr.types?, hp]) (q.den_given hw hdb hq _ _ ho))
     · cases h
   | .project es q, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
     split at h
     · rename_i hq
       simp only [Rel.den, Den.project, Den.settle_errs]
-      exact (q.den_proper hw hdb hq _ _ ho).append (exprs_proper ho h (q.den_typed hw hdb hq _ _ ho))
+      exact (q.den_proper_given hw hdb hq _ _ ho).append (exprs_proper ho h (q.den_given hw hdb hq _ _ ho))
     · cases h
   | .join k wl wr on l r, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
@@ -346,9 +344,9 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
       rename_i hc
       obtain ⟨rfl, rfl, hon⟩ := hc
       simp only [Rel.den, Den.join]
-      exact ((l.den_proper hw hdb hl _ _ ho).append (r.den_proper hw hdb hr' _ _ ho)).append
+      exact ((l.den_proper_given hw hdb hl _ _ ho).append (r.den_proper_given hw hdb hr' _ _ ho)).append
         (exprs_proper ho (es := [on]) (us := [.bool]) (by simp [Expr.types?, hon])
-          (Den.onCells_typed (l.den_typed hw hdb hl _ _ ho) (r.den_typed hw hdb hr' _ _ ho)))
+          (Den.onCells_typed (l.den_given hw hdb hl _ _ ho) (r.den_given hw hdb hr' _ _ ho)))
     · cases h
   | .agg keys aggs q, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
@@ -357,9 +355,9 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
       split at h
       · rename_i ks as hk ha
         obtain ⟨⟨vs, hv⟩, hall⟩ := aggTypes?_args ha
-        have ht := q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho
+        have ht := q.den_given hw hdb hq (ch.kid 0) (s.at 0) ho
         simp only [Rel.den, Den.agg, Den.settle_errs, aggSpec_args]
-        refine (((q.den_proper hw hdb hq _ _ ho).append ?_).append (.flatMap fun x hx => .flatMap fun d hd => ?_)).append
+        refine (((q.den_proper_given hw hdb hq _ _ ho).append ?_).append (.flatMap fun x hx => .flatMap fun d hd => ?_)).append
           (.flatMap fun x hx => .flatMap fun d hd => ?_)
         · rw [← exprsOf_append]; exact exprs_proper ho (Expr.types?_append hk hv) ht
         · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
@@ -404,9 +402,9 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
       split at h
       · rename_i ks us t hk hu hf
         obtain ⟨as, has, hat⟩ := Option.bind_eq_some_iff.1 hf
-        have ht := q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho
+        have ht := q.den_given hw hdb hq (ch.kid 0) (s.at 0) ho
         simp only [Rel.den, Den.window, Den.settle_errs]
-        refine (((q.den_proper hw hdb hq _ _ ho).append ?_).append (.flatMap fun x hx => ?_)).append (.flatMap fun x hx => ?_)
+        refine (((q.den_proper_given hw hdb hq _ _ ho).append ?_).append (.flatMap fun x hx => ?_)).append (.flatMap fun x hx => ?_)
         · rw [← exprsOf_append, ← exprsOf_append]
           exact exprs_proper ho (Expr.types?_append (Expr.types?_append hk hu) has) ht
         · obtain ⟨j, k, g, i, hg, hi, hv⟩ := Den.mem_windowOf hx
@@ -436,8 +434,8 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
       split at h <;> cases h
       rename_i he
       simp only [Rel.den, Den.unnest, Den.settle_errs]
-      exact (q.den_proper hw hdb hq _ _ ho).append
-        (exprs_proper ho (es := [e]) (us := [_]) (by simp [Expr.types?, he]; rfl) (q.den_typed hw hdb hq _ _ ho))
+      exact (q.den_proper_given hw hdb hq _ _ ho).append
+        (exprs_proper ho (es := [e]) (us := [_]) (by simp [Expr.types?, he]; rfl) (q.den_given hw hdb hq _ _ ho))
     · cases h
   | .union l r, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
@@ -445,12 +443,12 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
     · rename_i hl hr'
       split at h <;> cases h
       rename_i he; subst he
-      exact (l.den_proper hw hdb hl _ _ ho).append (r.den_proper hw hdb hr' _ _ ho)
+      exact (l.den_proper_given hw hdb hl _ _ ho).append (r.den_proper_given hw hdb hr' _ _ ho)
     · cases h
   | .distinct q, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
     split at h
-    · rename_i hq; exact q.den_proper hw hdb hq _ _ ho
+    · rename_i hq; exact q.den_proper_given hw hdb hq _ _ ho
     · cases h
   | .limit order n q, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
@@ -459,7 +457,7 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
       split at h
       · rename_i hu
         simp only [Rel.den, Den.limit, Den.settle_errs]
-        exact (q.den_proper hw hdb hq _ _ ho).append (exprs_proper ho hu (q.den_typed hw hdb hq _ _ ho))
+        exact (q.den_proper_given hw hdb hq _ _ ho).append (exprs_proper ho hu (q.den_given hw hdb hq _ _ ho))
       · cases h
     · cases h
   | .apply k n sub q, os, ts, h, ch, s, o, ho => by
@@ -473,9 +471,9 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
           · exact ⟨_, ‹_›⟩
           · exact ⟨_, ‹_›⟩
           · cases h
-        have ht := q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho
-        exact (Den.append_proper (q.den_proper hw hdb hq _ _ ho) fun i c hc => Den.subVal_proper (sub.den_proper hw hdb hs _ _ (ht c hc))).append
-          (Den.subVal_proper (sub.den_proper hw hdb hs _ _ (cellsTyped_absent us)))
+        have ht := q.den_given hw hdb hq (ch.kid 0) (s.at 0) ho
+        exact (Den.append_proper (q.den_proper_given hw hdb hq _ _ ho) fun i c hc => Den.subVal_proper (sub.den_proper_given hw hdb hs _ _ (ht c hc))).append
+          (Den.subVal_proper (sub.den_proper_given hw hdb hs _ _ (cellsTyped_absent us)))
       · cases h
     · cases h
   | .call f consts args q, os, ts, h, ch, s, o, ho => by
@@ -486,8 +484,8 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
       · split at h
         · split at h <;> cases h
           rename_i hform ha
-          have ht := q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho
-          refine (Den.append_proper (q.den_proper hw hdb hq _ _ ho) fun i c hm => ?_).append (exprs_proper ho ha ht)
+          have ht := q.den_given hw hdb hq (ch.kid 0) (s.at 0) ho
+          refine (Den.append_proper (q.den_proper_given hw hdb hq _ _ ho) fun i c hm => ?_).append (exprs_proper ho ha ht)
           split
           · rename_i r hrow
             have hx : r.Typed _ := fullRow_typed (cellsOf_typed ho (ht c hm) ha) hrow
@@ -507,7 +505,7 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
     split at h
     · rename_i hq hc
       simp only [Rel.den, Den.rowwise]
-      refine ((q.den_proper hw hdb hq _ _ ho).append (.flatMap fun x _ => extErrs_proper _)).append (.flatMap fun x _ => ?_)
+      refine ((q.den_proper_given hw hdb hq _ _ ho).append (.flatMap fun x _ => extErrs_proper _)).append (.flatMap fun x _ => ?_)
       unfold Den.rowwiseErrs
       split
       · exact extErrs_proper _
@@ -518,8 +516,25 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
     split at h
     · rename_i hq hc
       simp only [Rel.den, Den.table]
-      exact ((q.den_proper hw hdb hq _ _ ho).append (extErrs_proper _)).append (extErrs_proper _)
+      exact ((q.den_proper_given hw hdb hq _ _ ho).append (extErrs_proper _)).append (extErrs_proper _)
     · cases h
+  | .recur d b st, os, ts, h, ch, s, o, ho => by
+    obtain ⟨hb, hs, -⟩ := Rel.type?_recur h
+    rw [Rel.den]
+    intro e he
+    rcases Den.recur_errs he with he | ⟨i, seen, new, ht, hne, ⟨-, he⟩ | ⟨rfl, -, -⟩⟩
+    · exact b.den_proper_given hw hdb hb _ _ ho e he
+    · have hnew := (Den.Turns.all (P := fun r => r.Typed ts) ht (b.den_given hw hdb hb (ch.kid 0) (s.at 0) ho).rows fun i t ht _ =>
+        (st.den_given (D := D.set workName ts) hw (hdb.set ht) hs (ch.kid (i + 1)) ((s.at 1).at i) ho).rows).2
+      exact st.den_proper_given (D := D.set workName ts) hw (hdb.set hnew) hs (ch.kid (i + 1)) ((s.at 1).at i) ho e he
+    · rfl
+
+/-- 題名: 型の付いた問い合わせで起こりうるエラーは、どれも SQL の処理が起こす種類である
+
+**A typed plan meets errors of the SQL only**, for tables of the declared types and answers the contracts permit. -/
+theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q : Rel) {os ts : List SqlType},
+    q.type? D os = some ts → ∀ (ch : Choice) (s : Site) {o : Cells}, CellsTyped o os → Proper (q.den w db ch s o).errs := by
+  intro q os ts h ch s o ho; exact q.den_proper_given hw hdb.given h ch s ho
 
 theorem Rel.answer_proper {q : Rel} {cols : List SqlType} {ch : Choice} {node : String} (hw : w.Conforms D.contracts) (hdb : D.Fits db)
     (hq : q.type? D [] = some cols) : Proper (q.answer cols w db ch node).errs := by

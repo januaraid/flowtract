@@ -32,6 +32,7 @@ import Flowtract.Words.Trees
 import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
+import Flowtract.Words.Parts.Recursive
 import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Cases
@@ -81,6 +82,8 @@ import Flowtract.GoogleSql.Core.Permitted
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Core.Stored
 import Flowtract.GoogleSql.Core.Established
+import Flowtract.GoogleSql.Core.Rounds
+import Flowtract.GoogleSql.Core.Recur
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Inputs

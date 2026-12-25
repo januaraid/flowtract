@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.ProgressParts
+import Flowtract.GoogleSql.Tree.SimRec
 
 /-!
 # Flowtract.GoogleSql.Tree.Progress — a converted statement has an outcome
@@ -39,6 +40,46 @@ def CtxRun (D : Decls) (w : World) (node : String) (W : Withs) (x : Ctx) : Prop 
     Each (fun (e : String × Plan) (c : String × Scan × Asn × Ctx) => e.1 = c.1 ∧ e.2.cols = c.2.1.head.cols ∧ SRun (meaning D w node) c.2.2.2 c.2.2.1 c.2.1) W x.withs
 
 variable {D : Decls} {w : World} {node : String}
+
+/-! ## Inside a recursion -/
+
+theorem Regular.bind (h : Regular D w) (ts : List Core.SqlType) : Regular (D.bind ts) w := ⟨h.known, h.width⟩
+
+theorem CtxRun.bind {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {ts : List Core.SqlType} {rows : Table} (hl : ∀ v ∈ rows, v.length = ts.length) :
+    CtxRun (D.bind ts) w node W (x.bind rows) := by
+  refine ⟨fun n l hn => ?_, by rw [meaning_bind]; exact hx.2⟩
+  by_cases e : n = Core.workName
+  · subst e
+    rw [bind_work] at hn; cases hn
+    refine ⟨.ok (rows.map fun v i => v[i]?), by simp only [Ctx.bind, Ctx.tables, ↓reduceIte], ?_⟩
+    rintro _ ⟨⟩ r hr i p hp
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hr
+    exact ⟨_, List.getElem?_eq_getElem (hl v hv ▸ (work_pos hp).2)⟩
+  · rw [bind_tables e] at hn
+    simpa only [Ctx.bind, Ctx.tables, ite_eq_right e] using hx.1 n l hn
+
+/-- The iterations always come to an end: no new row, an error, or the limit. -/
+theorem rounds_run {M : Meaning} {x : Ctx} {o : Asn} {st : List (Scan × List Col)} {n : Nat}
+    (hs : ∀ new : Table, (∀ v ∈ new, v.length = n) → ∃ res, Inputs.Ev M (x.bind new) o st res ∧ ∀ vs, res = .ok vs → ∀ v ∈ vs, v.length = n) :
+    ∀ (f : Nat) {seen new : Table}, (∀ v ∈ seen, v.length = n) → (∀ v ∈ new, v.length = n) →
+      ∃ res, Rounds.Ev M x o st f seen new res ∧ ∀ r, res = .ok r → ∀ v ∈ r, v.length = n := by
+  intro f
+  induction f with
+  | zero =>
+    intro seen new h1 _
+    by_cases hn : new = []
+    · subst hn; exact ⟨_, .done, by rintro _ ⟨⟩; exact h1⟩
+    · exact ⟨_, .limit hn (Nat.zero_le _), nofun⟩
+  | succ f ih =>
+    intro seen new h1 h2
+    by_cases hn : new = []
+    · subst hn; exact ⟨_, .done, by rintro _ ⟨⟩; exact h1⟩
+    · obtain ⟨res, h3, h4⟩ := hs new h2
+      cases res with
+      | error e => exact ⟨_, .err hn h3, nofun⟩
+      | ok vs =>
+        obtain ⟨res, h5, h6⟩ := ih (seen := seen ++ vs) (fun v hv => (List.mem_append.1 hv).elim (h1 v) (h4 vs rfl v)) (h4 vs rfl)
+        exact ⟨res, .next hn h3 h5, h6⟩
 
 /-! ## The columns and types of a converted scan -/
 
@@ -123,6 +164,10 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
   | _, .withRef hd n, _, h => by
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨_, _, _, _, h⟩ := h; exact checked_type' h
+  | _, .recursive hd b st, _, h => by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := recursive_ok h; exact checked_type' h
+  | _, .recursiveRef hd, _, h => by
+    obtain ⟨_, _, _, _, _, _, _, h⟩ := recursiveRef_ok h; exact checked_type' h
   | _, .tvf hd n a rs out args is sig, _, h => by
     simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
@@ -385,9 +430,28 @@ theorem ones_run {cs : List Col} (hl : cs.length = 1) : ∀ {l : List Asn}, (∀
     | [], h3 => simp [hl] at h3
     | _ :: _ :: _, h3 => simp [hl] at h3
 
+/-- A table, or the working table of a recursion. -/
+theorem table_run {x : Ctx} {o : Asn} {hd : Head} {n a : String} {is ps : List Nat} {lay : Layout} {M : Meaning} (hx : TablesRun D x.tables) (h1 : D.tables n = some lay)
+    (hl : hd.cols.length = (hd.at is).length) (hp : Each (fun i p => lay.pos[i]? = some (some p)) (hd.at is) ps) : SRun M x o (.table hd n a is) := by
+  obtain ⟨res, h5, h6⟩ := hx n lay h1
+  cases res with
+  | error e => exact .err (.tableErr h5)
+  | ok t =>
+    obtain ⟨rows, h7, h8⟩ := mapM_total (f := fun r : Stored => (hd.at is).mapM r) (l := t) fun r hr => by
+      obtain ⟨vs, h7, _⟩ := mapM_total (f := r) (l := hd.at is) fun i hi => by
+        obtain ⟨j, hj⟩ := List.getElem?_of_mem hi
+        obtain ⟨p, _, h7⟩ := Each.get hp hj
+        exact h6 t rfl r hr i p h7
+      exact ⟨vs, h7⟩
+    refine ⟨_, .table h5 h7 (.refl _), ?_⟩
+    rintro _ ⟨⟩ r hr
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hr
+    obtain ⟨r', _, e⟩ := h8 v hv
+    exact filled_of (hl.trans (Each.length (mapM_some.1 e)))
+
 mutual
 
-theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
+theorem Expr.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
     ∀ (a : Expr) {e : Core.Expr} {hs : List Hoist}, a.conv D W O cur = .ok (e, hs) → ERun (meaning D w node) x o cur a
   | .lit t l _ _, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok] at h
@@ -515,7 +579,7 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
           | a :: b :: l, h6, _ => exact ⟨_, .scalarMany hp h6⟩
         · exact ⟨_, .exists hp h6⟩
 
-theorem Exprs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
+theorem Exprs.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
     ∀ (as : List Expr) {es : List Core.Expr} {hs : List Hoist}, Exprs.conv D W O cur as = .ok (es, hs) →
       (∀ a ∈ valueArgs as, ERun (meaning D w node) x o cur a) ∧ es.length = (valueArgs as).length
   | [], _, _, h => by cases h; exact ⟨nofun, rfl⟩
@@ -535,7 +599,7 @@ theorem Exprs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node
       · exact E
       · exact (L b hb).nones
 
-theorem Computed.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
+theorem Computed.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
     ∀ (cs : List (Col × Expr)) {es : List Core.Expr} {hs : List Hoist}, Computed.conv D W O cur cs = .ok (es, hs) →
       ∀ a ∈ cs.map (·.2), ERun (meaning D w node) x o cur a
   | [], _, _, _ => nofun
@@ -549,7 +613,7 @@ theorem Computed.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w n
     · exact E
     · exact (L b hb).nones
 
-theorem Aggs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
+theorem Aggs.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
       ∀ a ∈ as, ∀ rows : List Asn, (∀ r ∈ rows, Filled cur r) → ∃ res, Agg.Ev (meaning D w node) x o a.2 rows res
   | [], _, _, _ => nofun
@@ -563,7 +627,7 @@ theorem Aggs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     · exact agg_run h1 h6 fun r hr' b hb => L b hb r (hr r hr')
     · exact Aggs.run hw hx hO rest h7 a ha rows fun r hr' => (hr r hr').nones
 
-theorem Wins.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
+theorem Wins.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
     ∀ (fs : List (Col × Win)) {ess : List (List Core.Expr)} {hs : List Hoist}, Wins.conv D W O cur fs = .ok (ess, hs) →
       ∀ a ∈ fs.flatMap fun f => f.2.args, ERun (meaning D w node) x o cur a
   | [], _, _, _ => nofun
@@ -578,7 +642,7 @@ theorem Wins.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     · exact L a ha
     · exact (Wins.run hw hx hO rest h7 a ha).nones
 
-theorem Groups.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
+theorem Groups.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
     ∀ (gs : List WinGroup) {ess : List (List Core.Expr)} {hs : List Hoist}, Groups.conv D W O cur gs = .ok (ess, hs) →
       ∀ a ∈ (gs.flatMap WinGroup.flat).flatMap WinSpec.args, ERun (meaning D w node) x o cur a
   | [], _, _, _ => nofun
@@ -591,12 +655,12 @@ theorem Groups.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w nod
     · exact Wins.run hw hx hO fs h1 a ha
     · exact (Groups.run hw hx hO rest h2 a ha).nones
 
-theorem On.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
+theorem On.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
     ∀ (on : Option Expr) {e : Core.Expr} {hs : List Hoist}, On.conv D W O cur on = .ok (e, hs) → ∀ p, on = some p → ERun (meaning D w node) x o cur p
   | none, _, _, _ => nofun
   | some p, _, _, h => by rintro _ ⟨⟩; exact Expr.run hw hx hO p h
 
-theorem Cond.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} {outer : Bool} :
+theorem Cond.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} {outer : Bool} :
     ∀ (on : Option Expr) {p : Option Core.Expr}, Cond.conv D W O cur outer on = .ok p → ∀ p, on = some p → ERun (meaning D w node) x o cur p
   | none, _, _ => nofun
   | some p, _, h => by
@@ -604,7 +668,7 @@ theorem Cond.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     obtain ⟨_, ⟨e, hs⟩, h1, _⟩ := h
     rintro _ ⟨⟩; exact Expr.run hw hx hO p h1
 
-theorem Input.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
+theorem Input.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
     ∀ (i : Option Scan) {q : Plan}, Input.conv D W O i = .ok q → (∃ e i', i = some i' ∧ Scan.Ev (meaning D w node) x o i' (.error e)) ∨
       ∃ l, InputOf.Ev (meaning D w node) x o i (.ok l) ∧ ∀ r ∈ l, Filled (slots q.cols) r
   | none, _, h => by cases h; exact .inr ⟨_, .none, fun r _ => by simp [Filled, slots]⟩
@@ -614,7 +678,7 @@ theorem Input.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node
     | error e => exact .inl ⟨e, i, rfl, h6⟩
     | ok l => rw [conv_cols h]; exact .inr ⟨l, .some h6, h7 l rfl⟩
 
-theorem Entries.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) (o : Asn) :
+theorem Entries.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) (o : Asn) :
     ∀ (es : List (String × Scan)) {W' : Withs}, Entries.conv D W es = .ok W' → CtxRun D w node W' (x.addAll o es)
   | [], _, h => by cases h; exact hx
   | (n, s) :: es, _, h => by
@@ -623,7 +687,7 @@ theorem Entries.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w no
     exact Entries.run hw (x := x.add n s o) ⟨hx.1, show Each _ ((n, p) :: _) ((n, s, o, x) :: x.withs) from
       ⟨⟨rfl, conv_cols h1, Scan.run hw hx ⟨[], Sees.empty _ _⟩ s h1⟩, hx.2⟩⟩ o es h
 
-theorem Inputs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
+theorem Inputs.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
     ∀ (is : List (Scan × List Col)) {qs : List Rel}, Inputs.conv D W O is = .ok qs →
       ∃ res, Inputs.Ev (meaning D w node) x o is res ∧ ∀ vs, res = .ok vs → ∀ v ∈ vs, ∃ i ∈ is, v.length = (kept i.2).length
   | [], _, _ => ⟨_, .nil, by rintro _ ⟨⟩ _ ⟨⟩⟩
@@ -647,7 +711,7 @@ theorem Inputs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w nod
         · exact ⟨_, .head _, by simpa using h10 v hv⟩
         · obtain ⟨i, hi, e⟩ := h8 l' rfl v hv; exact ⟨i, .tail _ hi, e⟩
 
-theorem TvfArgs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
+theorem TvfArgs.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
     ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) →
       ∃ res, TvfArgs.Ev (meaning D w node) x o as res ∧ ∀ ags, res = .ok ags → ∃ rows, meaning.Given D ags = some (vs, m, rows) ∧ (q = none → rows = none) ∧
         ∀ q', q = some q' → ∃ rs, rows = some rs ∧ ∀ r ∈ rs, r.length = q'.2
@@ -719,7 +783,7 @@ theorem TvfArgs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w no
 意味: 変換が受け付けたどの走査にも、解析木の意味で許される結果かエラーが少なくとも 1 つあり、結果のどの行にも、走査が渡す列の
 値がすべてある。だから「木の意味で許されるどの結果も、計画の結果である」という定理は、受け付けた問い合わせについて空虚に
 ならない。 -/
-theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
+theorem Scan.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
     ∀ (s : Scan) {P : Plan}, s.conv D W O = .ok P → SRun (meaning D w node) x o s
   | .singleRow hd, _, h => by
     simp only [Scan.conv] at h
@@ -734,21 +798,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     obtain ⟨lay, h1, _, h2, h3, _, ps, h4, h⟩ := h
     have hl : hd.cols.length = (hd.at is).length := by simpa using h2
     have hp := table_places (Nat.le_of_eq hl.symm) (mapM_ok h4)
-    obtain ⟨res, h5, h6⟩ := hx.1 n lay h1
-    cases res with
-    | error e => exact .err (.tableErr h5)
-    | ok t =>
-      obtain ⟨rows, h7, h8⟩ := mapM_total (f := fun r : Stored => (hd.at is).mapM r) (l := t) fun r hr => by
-        obtain ⟨vs, h7, _⟩ := mapM_total (f := r) (l := hd.at is) fun i hi => by
-          obtain ⟨j, hj⟩ := List.getElem?_of_mem hi
-          obtain ⟨p, _, h7⟩ := Each.get hp hj
-          exact h6 t rfl r hr i p h7
-        exact ⟨vs, h7⟩
-      refine ⟨_, .table h5 h7 (.refl _), ?_⟩
-      rintro _ ⟨⟩ r hr
-      obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hr
-      obtain ⟨r', _, e⟩ := h8 v hv
-      exact filled_of (hl.trans (Each.length (mapM_some.1 e)))
+    exact table_run hx.1 h1 hl hp
   | .filter hd i p, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, ⟨e, hs⟩, h2, P0, h3, h⟩ := h
@@ -980,6 +1030,28 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hr
       have h3 : hd.cols.length = p.cols.length := by simpa using h3
       exact filled_of (h3.trans (by rw [h4, h8 v hv]; simp [Head.ids]))
+  | .recursive hd b st, _, h => by
+    obtain ⟨_, _, _, h3, ts, ps, p, qs, q, h4, h5, h6, h7, h8, _⟩ := recursive_ok h
+    obtain ⟨res, h9, h10⟩ := Inputs.run hw hx hO b h5
+    cases res with
+    | error e => exact .err (.recursiveBaseErr h9)
+    | ok vs =>
+      have hv : ∀ v ∈ vs, v.length = ts.length := fun v hv => by
+        obtain ⟨i, hi, e⟩ := h10 vs rfl v hv; rw [e, h3 i (List.mem_append_left _ hi), h4]
+      obtain ⟨res, h11, h12⟩ := rounds_run (x := x) (o := o) (st := st) (M := meaning D w node) (n := ts.length) (fun new hl => by
+        obtain ⟨res, h11, h12⟩ := Inputs.run (D := D.bind ts) (hw.bind ts) (hx.bind hl) hO st h7
+        exact ⟨res, meaning_bind (D := D) (ts := ts) ▸ h11, fun us e v hv => by obtain ⟨i, hi, e⟩ := h12 us e v hv; rw [e, h3 i (List.mem_append_right _ hi), h4]⟩) Core.iterationLimit hv hv
+      cases res with
+      | error e => exact .err (.recursiveErr h9 h11)
+      | ok r =>
+        refine ⟨_, .recursive h9 h11 (.refl _), ?_⟩
+        rintro _ ⟨⟩ r' hr
+        obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hr
+        exact filled_of (h4.symm.trans (h12 r rfl v hv).symm)
+  | .recursiveRef hd, _, h => by
+    obtain ⟨_, _, h1, _, h3, _, h4, _⟩ := recursiveRef_ok h
+    obtain ⟨res, h5, h6⟩ := table_run (a := "") hx.1 h1 h3 h4
+    exact ⟨res, .recursiveRef h5, h6⟩
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
@@ -1049,7 +1121,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       obtain ⟨k, h11⟩ := arranged_run h5 hO h10
       exact .of (fun l' => .orderBy h9 h11) fun r hr => pick_filled h7 (h10 r (h11.1.mem_iff.1 hr))
     | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
-    | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
+    | .array .., h | .withs .., h | .withRef .., h | .recursive .., h | .recursiveRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else] at h
       obtain ⟨n, h3, _, q, h4, P0, h5, h⟩ := h
@@ -1057,7 +1129,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       exact rest (Scan.run hw hx hO _ h4) h3 h5
 
 /-- What a scan with an order needs: an outcome, and in every row the values of the columns of the plan. -/
-theorem Scan.sorted_run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
+theorem Scan.sorted_run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
     ∀ (s : Scan) {P : OrderedPlan}, s.sorted D W O = .ok P →
       ∃ res, Scan.Ev (meaning D w node) x o s res ∧ ∀ l, res = .ok l → ∀ r ∈ l, Filled P.cur r
   | .orderBy hd i is, _, h => by
@@ -1101,7 +1173,7 @@ theorem Scan.sorted_run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D 
         obtain ⟨y, hy⟩ : ∃ y, (c, y) ∈ cs := by simpa [slots] using hc
         exact of_filled (List.mem_map.2 ⟨(c, y), hy, rfl⟩) (by simp [hl])
   | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .keyed .., _, h | .analytic .., _, h | .setOp .., _, h
-  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
+  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .recursive .., _, h | .recursiveRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end
 

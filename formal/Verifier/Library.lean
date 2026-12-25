@@ -2,6 +2,7 @@ import Lean
 import Flowtract.Verify
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.OneRow
+import Flowtract.GoogleSql.Core.Recur
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.CaseParts
 import Flowtract.Spec
@@ -89,7 +90,7 @@ def goalLemmas : List Name :=
     ``satShown_of_input, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
-    ``Rel.rowwise_once, ``Rel.rowwise_once_map,
+    ``Rel.rowwise_once, ``Rel.rowwise_once_map, ``Rel.recur_all, ``Rel.recur_mem, ``Rel.recur_base, ``Rel.recur_step, ``Rel.recur_level, ``Rel.recur_ends, ``Rel.recur_risks,
     -- counterexamples
     ``postRefutes_of, ``runRefutes_of, ``conforms_nil, ``Counterexample.world_conforms, ``plainWorld, ``askWorld,
     ``runRefutes_cause, ``postRefutes_not_goal, ``runRefutes_not_goal ]

@@ -36,7 +36,7 @@ def fn (n : String) : Fn := namedFn ("GoogleSQL:" ++ n)
 def decls : Decls := ⟨fun
   | "t" => some ⟨["x", "y", "xs"], [.int64, .int64, .array .int64], [some 0, some 1, some 2]⟩
   | "u" => some ⟨["u"], [.int64], [some 0]⟩
-  | _ => none, [], [], []⟩
+  | _ => none, [], [], [], false⟩
 
 /-- `SELECT e FROM t` -/
 def select (es : List Expr) : Scan :=

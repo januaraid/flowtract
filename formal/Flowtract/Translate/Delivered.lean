@@ -310,25 +310,30 @@ theorem SameData.aggs (os ts : List SqlType) : ∀ l, Core.aggTypes? D os ts l =
   | [] => rfl
   | a :: l => by simp only [Core.aggTypes?, SameData.aggs os ts l, h.agg]
 
-theorem SameData.type : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
+end
+
+theorem SameData.set {D D' : Core.Decls} (h : SameData D D') (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
+  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
+
+theorem SameData.type {D D' : Core.Decls} (h : SameData D D') : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
   | .scan n, _ => by simp [Rel.type?, h.tables]
   | .values .., _ => rfl
   | .filter p q, os | .project es q, os | .unnest e o q, os | .distinct q, os | .limit o n q, os => by
-    simp only [Rel.type?, SameData.type q os]
-  | .join k a b on l r, os | .union l r, os => by simp only [Rel.type?, SameData.type l os, SameData.type r os]
-  | .agg keys aggs q, os => by simp only [Rel.type?, SameData.type q os, h.aggs]
+    simp only [Rel.type?, SameData.type h q os]
+  | .join k a b on l r, os | .union l r, os => by simp only [Rel.type?, SameData.type h l os, SameData.type h r os]
+  | .agg keys aggs q, os => by simp only [Rel.type?, SameData.type h q os, h.aggs]
   | .window part order f args q, os => by
-    simp only [Rel.type?, SameData.type q os, show f.type? D = f.type? D' from funext (h.win f)]
-  | .apply k n sub q, os => by simp only [Rel.type?, SameData.type q os, SameData.type sub]
+    simp only [Rel.type?, SameData.type h q os, show f.type? D = f.type? D' from funext (h.win f)]
+  | .apply k n sub q, os => by simp only [Rel.type?, SameData.type h q os, SameData.type h sub]
   | .call f consts args q, os | .rowwise f consts is n q, os | .table f consts q, os => by
     rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;>
-      simp only [Rel.type?, SameData.type q os, h1, h2] <;>
+      simp only [Rel.type?, SameData.type h q os, h1, h2] <;>
       cases q.type? D' os <;> simp only [h3, h4]
-
-theorem SameData.set (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
-  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
-
-end
+  | .recur d b st, os => by
+    simp only [Rel.type?, SameData.type h b os]
+    cases b.type? D' os with
+    | none => rfl
+    | some ts => simp only [SameData.type (h.set Core.workName ts) st os]
 
 theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (nodes : Closure),
     Closure.typed D vs nodes = Closure.typed D' vs nodes

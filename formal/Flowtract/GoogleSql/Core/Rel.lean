@@ -28,7 +28,9 @@ result is the one the query means, and a value in it is computed from its docume
 What an engine computes early never mixes with the rows it keeps. An early aggregation below a
 join sees rows of one side, each once: a join never multiplies rows for it. "More than one
 row" of a scalar subquery depends on the rows the subquery keeps; a subquery that does not
-use its outer row is evaluated once also if there is no outer row at all, and fails then too. `Core.Early` states this
+use its outer row is evaluated once also if there is no outer row at all, and fails then too. A recursive
+query is materialized, iteration by iteration: a row computed early inside an iteration may fail there, but is never a row of the
+next iteration, nor of the operators above the recursion (`Den.recur`). `Core.Early` states this
 without `late` and `lone` and proves that `errs` contains every error of it.
 
 **A condition is applied where its columns first exist.** `FROM a, b WHERE c` and
@@ -263,6 +265,16 @@ inductive Rel where
   | call (f : Callee) (consts : Row) (args : List Expr) (q : Rel)
   | rowwise (f : Callee) (consts : Row) (is : List Nat) (n : Nat) (q : Rel)
   | table (f : Callee) (consts : Row) (q : Rel)
+  /-- `WITH RECURSIVE`: the rows of `base`, and those `step` computes, again and again, from the new rows of the iteration before,
+  which it reads under the name `workName`. `distinct`: UNION DISTINCT, otherwise UNION ALL. -/
+  | recur (distinct : Bool) (base step : Rel)
+
+/-- 意味: 再帰する問い合わせの中で、直前の繰り返しの新しい行だけを持つ作業テーブルを読む名前。BigQuery のテーブルの名前には無い字を
+含むので、宣言されたテーブルの名前とは重ならない。 -/
+def workName : String := "$recursive"
+
+/-- 意味: BigQuery の文書が述べる、再帰の繰り返しの上限。500 回。 -/
+def iterationLimit : Nat := 500
 
 /-! ## Conditions -/
 
@@ -347,6 +359,7 @@ def Rel.push : List Expr → Rel → Rel
   | cs, .call f consts args q => .where cs (.call f consts args (q.push []))
   | cs, .rowwise f consts is n q => .where cs (.rowwise f consts is n (q.push []))
   | cs, .table f consts q => .where cs (.table f consts (q.push []))
+  | cs, .recur d b st => .where cs (.recur d (b.push []) (st.push []))
 
 /-- **ON and WHERE mean the same** for an inner join: both spellings are the same plan, so
 their rows and their possible errors are the same.
@@ -742,6 +755,37 @@ def table (ext : Nat → List Row → Except Err Table) (place : Nat → Nat) (d
     late := (outRows early).map Row.full
     lone := (outRows early).map Row.full }
 
+/-! ### Recursion -/
+
+/-- 意味: 1 回の繰り返しが計算した行 `new` のうちの、新しい行。UNION ALL ではそのすべて。UNION DISTINCT では、重複を除き、それまでに
+得た行 `seen` にある行も除いたもの。 -/
+def fresh (distinct : Bool) (seen new : List Row) : List Row :=
+  if distinct then new.eraseDups.filter fun r => decide (r ∉ seen) else new
+
+/-- `R` after something with the possible errors `e`. No row of a recursion is early for the operator above it. -/
+def after (e : List Err) (R : Den) : Den := ⟨R.rows, R.ok, e ++ R.errs, [], []⟩
+
+/-- One iteration `x`, and `k` with its new rows if it succeeds. `e`: what may fail besides. -/
+def turn (distinct : Bool) (seen : List Row) (e : List Err) (x : Den) (k : List Row → Den) : Den :=
+  if x.ok then after (x.errs ++ e) (k (fresh distinct seen x.rows)) else ⟨[], false, x.errs ++ e, [], []⟩
+
+/-- **The limit may already be met.** The documentation says that a query fails "after reaching 500 iterations", and not whether the
+base or the last iteration, which gives no row, is counted. So the error is possible as soon as one of the readings has it. -/
+def limitErrs (left : Nat) : List Err := if left ≤ 1 then [.iterations] else []
+
+/-- **The iterations of a recursion.** The number of iterations that are left, that of this one, the rows found so far, the new rows.
+
+意味: 再帰の繰り返し。新しい行が無ければ、それまでに得た行を返して終わる。あれば、新しい行だけを作業テーブルに置いて `step` を計算し、
+そこで得た新しい行で次の回に進む。残りの回数が無くなれば、結果を返さずに失敗する。 -/
+def rounds (distinct : Bool) (step : Nat → List Row → Den) : Nat → Nat → List Row → List Row → Den
+  | 0, _, seen, new => if new.isEmpty then ⟨seen, true, [], [], []⟩ else ⟨[], false, [.iterations], [], []⟩
+  | left + 1, i, seen, new => if new.isEmpty then ⟨seen, true, [], [], []⟩ else
+      turn distinct seen (limitErrs left) (step i new) fun n => rounds distinct step left (i + 1) (seen ++ n) n
+
+/-- 意味: 再帰する問い合わせ。基底の行から始めて、繰り返す。 -/
+def recur (distinct : Bool) (base : Den) (step : Nat → List Row → Den) : Den :=
+  turn distinct [] [] base fun n => rounds distinct step iterationLimit 0 n n
+
 end Den
 
 /-! ## The meaning of a query -/
@@ -799,6 +843,8 @@ def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → 
     .rowwise is n (fun i r => extRun w f consts s i [r]) ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
   | .table f consts q, ch, s, out =>
     .table (tableRun w f consts ch s) ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
+  | .recur d b st, ch, s, out =>
+    .recur d (b.den w db (ch.kid 0) (s.at 0) out) fun i t => st.den w (db.set workName t) (ch.kid (i + 1)) ((s.at 1).at i) out
 
 /-- **The meaning of a query** at the top of the node `node`: of its plan with every condition
 at its place. -/
