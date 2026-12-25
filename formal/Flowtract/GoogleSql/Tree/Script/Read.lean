@@ -36,10 +36,10 @@ What is read and not used, with the reason:
   `Scope.notes`.
   `expiration_timestamp` is accepted if it is a number of hours after the current time (also for the target): dbt writes
   it for its intermediate tables. That the script ends before that time is a **premise** outside the model, written to `Scope.notes` (`expiryNotes`).
-* the options of a column of a new table in `describingOptions`, with a constant as the value; another one is refused, because a rounding
+* the options of a column of a new table in `columnOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
 * `description` of an ASSERT — the text of the error.
-* GRANT of a role in `plainRoles`, and an ALTER that only sets options in `describingOptions`: they give someone more rights, or change what
+* GRANT of a role in `plainRoles`, and an ALTER that only sets options in `describingOptions` (of a column: in `columnOptions`): they give someone more rights, or change what
   is written about an object, never its rows or columns, and no later statement depends on them. They give no command. That they
   succeed is a **premise** outside the model, written to `Scope.notes`. REVOKE and every other option are refused: what each does to
   later statements is in `Script/Passed.lean`.
@@ -1151,7 +1151,7 @@ def Limit.initial (l : Limit) (d : Default) : Default :=
   | some _, .none => .none
   | some _, _ => .unknown "the column has a precision"
 
-/-- 意味: ALTER の設定と、新しいテーブルの列の設定を断る理由。`table` は、設定がテーブルに付くこと。ビューか列に付くなら「いいえ」。 -/
+/-- 意味: ALTER がテーブルかビューに付ける設定を断る理由。`table` は、設定がテーブルに付くこと。ビューに付くなら「いいえ」。 -/
 def alterReasons (table : Bool) (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
     if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (acceptedInstead describingOptions n))
@@ -1159,9 +1159,17 @@ def alterReasons (table : Bool) (os : List RawOption) : List ReadRefusal :=
     else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
     else none
 
+/-- 意味: 列に付ける設定を断る理由。受け付けるのは、定数で書いた `columnOptions` だけ。 -/
+def columnOptionReasons (os : List RawOption) : List ReadRefusal :=
+  os.filterMap fun (_, n, v, _) =>
+    if !columnOptions.contains n then some (.value "ResolvedOptionProto" "name" (n ++ " of a column")
+      (if describingOptions.contains n then ", ".intercalate columnOptions ++ " (" ++ n ++ " is no option of a column)" else acceptedInstead columnOptions n))
+    else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
+    else none
+
 /-- 意味: 新しい列の設定を断る理由。丸め方は、NUMERIC と BIGNUMERIC の列にだけ書ける。 -/
 def columnReasons (d : RawColumn) : List ReadRefusal :=
-  alterReasons false (((d.2.2.1.map (·.2.1)).getD []).filter fun (_, n, v, _) =>
+  columnOptionReasons (((d.2.2.1.map (·.2.1)).getD []).filter fun (_, n, v, _) =>
     !(n == "rounding_mode" && (roundingWritten v.msg).isSome && [Ty.simple "NUMERIC", .simple "BIGNUMERIC"].contains d.2.1))
 
 /-- 意味: LIKE の元のテーブルの名前。LIKE が無ければ「なし」。 -/
@@ -1394,7 +1402,7 @@ refuses is refused.
 既定の丸め方。 -/
 def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : RawAction → V (List AlteredColumn × List String)
   | .options os => withReasons (alterReasons true os) (.ok x)
-  | .columnOptions q n os => withReasons (alterReasons false os) ((onColumn q n x.1 .ok).map fun cs => (cs, x.2))
+  | .columnOptions q n os => withReasons (columnOptionReasons os) ((onColumn q n x.1 .ok).map fun cs => (cs, x.2))
   | .add q (name, type, said, hidden, col, initial) =>
     if x.1.any fun c => sameName c.name name then
       if q.getD false then .ok x else notCovered "ADD COLUMN" ("the column " ++ name ++ ", which the table has") "a new name, or IF NOT EXISTS"
@@ -1494,6 +1502,11 @@ def RawAction.only? : RawAction → Option (List RawOption)
   | .options os => some os
   | .columnOptions _ _ os => some os
   | _ => none
+
+/-- 意味: 操作が列に付ける設定を断る理由。列の設定を変えない操作には無い。 -/
+def RawAction.columnReasons : RawAction → List ReadRefusal
+  | .columnOptions _ _ os => columnOptionReasons os
+  | _ => []
 
 /-- 意味: 走査の行に、式を 1 つずつ加える走査。1 つの射影にサブクエリを 2 つ並べない。 -/
 def Scan.withEach (i : Scan) (cs : List (Col × Expr)) : Scan := cs.foldl (fun s c => s.plus [c]) i
@@ -1611,7 +1624,7 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
   | .alter view (path, actions, quiet) =>
     match actions.mapM RawAction.only? with
-    | some os => s.setOptions view (pathName path) os.flatten (quiet.getD false)
+    | some os => withReasons (actions.flatMap (·.columnReasons)) (s.setOptions view (pathName path) os.flatten (quiet.getD false))
     | none =>
       if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
       else s.alterOf (pathName path) (quiet.getD false) actions

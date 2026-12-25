@@ -216,6 +216,9 @@ reading_phrase srdFunctionOf (s : Tree.Scope) (f : Tree.RawFunction) : "{s}の�
   note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数だけ。" := s.functionOf f
 reading_phrase srdDescribingOptions : "ALTER で変えても、行にも列にも後の結果にも関わらない設定の名前の一覧" := Tree.describingOptions
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
+reading_phrase srdColumnOptions : "行にも列の値にも関わらない設定のうち、列に付けられるものの名前の一覧" := Tree.columnOptions
+reading_phrase srdColumnOptionReasons (os : List Tree.RawOption) : "列に付ける設定{os}を断る理由の一覧" := Tree.columnOptionReasons os
+reading_phrase srdActionColumnReasons (a : Tree.RawAction) : "操作{a}が列に付ける設定を断る理由の一覧" := a.columnReasons
 reading_phrase srdAlterReasons (t : Bool) (os : List Tree.RawOption) : "ALTER の設定{os}を断る理由の一覧（テーブルに付く設定かどうか：{t}）" := Tree.alterReasons t os
 reading_noun srdValueSource : "ALTER の後の列の値の由来" := Tree.ValueSource
 reading_phrase srdSourceKept (i : Nat) : "前の行の、位置 {i}（先頭が位置 0）の列の値" := Tree.ValueSource.kept i

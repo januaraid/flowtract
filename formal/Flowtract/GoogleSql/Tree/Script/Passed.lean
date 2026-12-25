@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Roles
 import Flowtract.GoogleSql.Tree.Script.Sem
 
 /-!
@@ -20,18 +21,19 @@ open Core (Err)
 /-! ## Which settings are passed over -/
 
 /-- 意味: テーブル、ビュー、列に付ける設定 1 つ。`later` は、その設定が、後の文か、後で読む人に何を及ぼすか。「なし」なら、行にも列にも後の文にも
-関わらないので、読み飛ばせる。`tableOnly` は、テーブルだけに付けられること。 -/
+関わらないので、読み飛ばせる。`tableOnly` は、テーブルだけに付けられること。`ofColumns` は、列にも付けられること。 -/
 structure Setting where
   name : String
   later : Option String := none
   tableOnly : Bool := false
+  ofColumns : Bool := false
 
 /-- **The options of tables, views and columns**, with what each does to later statements. An option that is not listed is refused as well.
 
 意味: 設定の一覧。読み飛ばすのは `later` の無いものだけである。テーブルの期限と分割の期限には、読み飛ばすのとは別の規則がある
 （`optionReasons`、`Scope.fades`）。 -/
 def settings : List Setting :=
-  [ { name := "description" },
+  [ { name := "description", ofColumns := true },
     { name := "friendly_name" },
     { name := "labels" },
     { name := "enable_change_history", tableOnly := true },
@@ -53,25 +55,19 @@ def describingOptions : List String := (settings.filter (·.later.isNone)).map (
 /-- 意味: 設定 `n` が、テーブルだけに付けられること。ビューと列に付ける文は、失敗する。 -/
 def ofTablesOnly (n : String) : Bool := (settings.find? (·.name == n)).any (·.tableOnly)
 
+/-- The documentation lists the options of a column: of those that are passed over only `description` is one.
+
+意味: 読み飛ばす設定のうち、列に付けられるものの名前。ほかの設定を列に付ける文は、いつも失敗する。 -/
+def columnOptions : List String := (settings.filter fun s => s.later.isNone && s.ofColumns).map (·.name)
+
 /-- 意味: 設定 `n` を断るときに、受け付けるものとして挙げる文。`n` が後の文に何を及ぼすかも述べる。 -/
 def acceptedInstead (accepted : List String) (n : String) : String :=
   ", ".intercalate accepted ++ " (" ++ n ++ ": " ++
     ((settings.find? (·.name == n)).bind (·.later)).getD "what it does to later statements is not known here" ++ ")"
 
-/-! ## Rights -/
+/-! ## Rights
 
-/-- **The roles that may be given**: predefined roles of BigQuery that hold none of the permissions `rowAccessPolicies.getFilteredData`,
-`rowAccessPolicies.overrideTimeTravelRestrictions`, `dataPolicies.maskedGet` and `dataPolicies.getRawData`, by the table of permissions in the documentation.
-A role that is not listed is refused, also one that is new.
-
-意味: 与えてよい役割の一覧。どれも、行のアクセス制御で絞られた行、行のアクセス制御のあるテーブルの過去の内容、列の保護を通した値を見せる権限を含まない。 -/
-def plainRoles : List String :=
-  ["dataViewer", "dataEditor", "dataOwner", "metadataViewer", "jobUser", "user", "readSessionUser", "connectionUser", "connectionAdmin",
-    "resourceViewer", "resourceEditor", "resourceAdmin", "studioUser"].map ("roles/bigquery." ++ ·)
-
-/-- 意味: GRANT を断る理由。`plainRoles` の役割だけを受け付ける。ほかの役割は、見える行と値を変えるか、変えないと分かっていないので断る。 -/
-def grantReason (roles : List String) : Option String :=
-  (roles.find? (!plainRoles.contains ·)).map fun r => r ++ ", which can change which rows and values a reader gets, or is not known here"
+Which roles may be given: `Flowtract.GoogleSql.Roles`. -/
 
 /-- 意味: REVOKE を断る理由。 -/
 def revokeReason : String := "rights that are taken away: a later statement, or a reader of a view, can lose the access it needs"
