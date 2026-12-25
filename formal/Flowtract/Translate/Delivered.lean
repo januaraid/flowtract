@@ -1,7 +1,7 @@
 import Flowtract.Adapter
 import Flowtract.Schema
-import Flowtract.GoogleSql.Core.Established
-import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Core.Paths
+import Flowtract.GoogleSql.Tree.Stages
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Translate.Document
 
@@ -9,7 +9,7 @@ import Flowtract.Translate.Document
 # Flowtract.Translate.Delivered — what a translation hands to the verification
 
 One value, `Delivered`, holds everything the verification takes from the conversion of the
-compiled SQL: the closure as a plan of the core with the column types of every node, the declared
+compiled SQL: what every node of the closure runs, in every case, as plans of the core with their column types, the declared
 inputs, the contracts that the closure calls, the sizes that need a premise and where they come
 from, and what was identified on the way.
 
@@ -18,14 +18,13 @@ a value. What it holds is the part that is data (`ContractDecl`) and the positio
 the project names. The goals refer to the constant itself; `Delivered.ContractsOk` is the statement
 that the two agree, and it is to be checked by the kernel with the goals.
 
-`Delivered.Checked` is what the conversion checks of its own result; it is decidable. The rest of
-`Core.Closure.Established` is evidence of the author.
+`Delivered.Checked` is what the conversion checks of its own result; it is decidable. The rest is evidence of the author.
 -/
 
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql
-open Flowtract.GoogleSql.Core (Rel SqlType Closure Callee Form RowCount Same SizeKind Views)
+open Flowtract.GoogleSql.Core (Rel SqlType Closure Callee Form RowCount Same SizeKind Views Stage Stages Segment Branch)
 
 /-! ## Inputs -/
 
@@ -124,6 +123,14 @@ def inputSchemaStatement (t : Schema.Table) : String :=
     " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model." ++
     " Flowtract read no real table: the schema is the one declared in Lean."
 
+/-- The premise stated for the table of a node that keeps its content between the runs.
+
+意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
+def stateSchemaStatement (t : Schema.Table) : String :=
+  "If the table " ++ t.table ++
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns of the result of its own query. Its content is not assumed to satisfy anything the specification does not state." ++
+    " Flowtract read no real table: the schema is derived from the SQL."
+
 /-- Why a declared column is not part of the model table.
 
 意味: 宣言された列が、値のモデルのテーブルに入らない理由。 -/
@@ -219,29 +226,64 @@ theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed h _ rest]
   | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed (h.set n cols) vs rest]
 
+theorem SameData.segment {D D' : Core.Decls} (h : SameData D D') (vs : Views) (out : String) (cols : List SqlType) (s : Segment) :
+    s.ok D vs out cols = s.ok D' vs out cols := by simp only [Segment.ok, SameData.typed h]
+
+theorem SameData.stages : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (es : Stages), Stages.typed D vs es = Stages.typed D' vs es
+  | _, _, _, _, [] => rfl
+  | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
+  | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages (h.set n cols) vs rest]
+  | _, _, h, vs, (n, .script s cols) :: rest => by simp only [Stages.typed, h.segment, SameData.stages (h.set n cols) vs rest]
+  | _, _, h, vs, (n, .update u) :: rest => by
+    simp only [Stages.typed, h.segment, (h.set n u.cols).segment, SameData.stages (h.set (Core.after n) u.cols) vs rest]
+
+/-! ## The output of a node, as a table for the nodes after it -/
+
+mutual
+def colType : SqlType → Schema.ColType
+  | .bool => .bool | .int64 => .int64 | .float64 => .float64 | .string => .string
+  | .date => .date | .timestamp => .timestamp | .json => .json
+  | .numeric => .numeric | .bignumeric => .bignumeric | .bytes => .bytes | .time => .time | .datetime => .datetime | .interval => .interval | .geography => .geography
+  | .range .date => .range .date | .range .datetime => .range .datetime | .range .timestamp => .range .timestamp
+  | .array t => colType t
+  | .struct fs => .struct (colFields fs)
+def colFields : List (String × SqlType) → List Schema.Field
+  | [] => []
+  | (n, t) :: fs => .mk n (colType t) (modeOf t) :: colFields fs
+def modeOf : SqlType → Schema.Mode
+  | .array _ => .repeated
+  | _ => .nullable
+end
+
+/-- 意味: ノードの出力を、それを読む文の解析のために宣言した表。増分更新のテーブルでは、実行の前の状態の、期待するスキーマでもある。 -/
+def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table :=
+  { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2 } }
+
 /-! ## The result -/
 
 /-- 意味: 閉包のノード 1 つ。
-* `query` — 書かれたとおりの問い合わせの実行計画。上流のビューは名前で読む。
+* `stage` — ノードの処理。1 つの問い合わせか、順に実行する文の並びか、実行の前の状態に応じた処理。上流のビューは名前で読む。
 * `columns` — 出力の列の名前と型。書かれた順。
 * `dependencies` — 成果物が宣言した依存先の全部。問い合わせが読まないものも含む（順序だけの依存である `ordering` は含まない）。
-* `reads` — 問い合わせが読む表とビュー。
-* `calls` — 問い合わせが呼ぶ、契約のある相手。
-* `stmt` — 変換のもとになった解析木。答えの文書には書かない。 -/
+* `reads` — 処理が読む、ほかの表とビュー。
+* `calls` — 処理が呼ぶ、契約のある相手。
+* `source` — 変換のもとになった解析木。答えの文書には書かない。 -/
 structure CoreNode where
   name : String
   definitionDigest : String
   kind : String
-  view : Bool
-  query : Rel
+  stage : Stage
   columns : List (String × SqlType)
   dependencies : List String
   reads : List String
   calls : List Callee
-  stmt : GoogleSql.Tree.Stmt
+  source : GoogleSql.Tree.Stage
 
-def CoreNode.node (n : CoreNode) : String × GoogleSql.Core.Node :=
-  (n.name, if n.view then .view n.query (n.columns.map (·.2)) else .table n.query (n.columns.map (·.2)))
+/-- 意味: 論理ビューのノードか。 -/
+def CoreNode.view (n : CoreNode) : Bool := n.stage.isView
+
+/-- 意味: 実行の前の状態に応じて処理が変わるノードか。 -/
+def CoreNode.hasState (n : CoreNode) : Bool := n.stage.state?.isSome
 
 /-- 意味: 宣言された依存先のうち、問い合わせが読みも呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
 外部の入力なら、宣言されたスキーマが前提に入る。 -/
@@ -293,8 +335,16 @@ namespace Delivered
 /-- 意味: 宣言されていて、SQL が読みも呼びもしない依存先。ノードの名前と依存先の名前の組。閉包のノードの順。 -/
 def unread (d : Delivered) : List (String × String) := d.nodes.flatMap fun n => n.unread.map (n.name, ·)
 
-/-- The closure of the goals: the argument of `Core.Closure.Established`. -/
-def closure (d : Delivered) : Closure := d.nodes.map (·.node)
+/-- 意味: 証明の対象になるパイプライン。 -/
+def stages (d : Delivered) : Stages := d.nodes.map fun n => (n.name, n.stage)
+
+/-- **The schema every table with a state is expected to have before a run**: the columns of its node.
+
+意味: 実行の前の状態を持つテーブルの、期待するスキーマ。列は、そのノードの出力の列。実際のテーブルがこのとおりであることは、外部で確認する。 -/
+def states (d : Delivered) : List Schema.Table := (d.nodes.filter (·.hasState)).map fun n => outputTable n.name n.columns
+
+/-- 意味: 場合 `p` に、実行の前に在るテーブル。 -/
+def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.states.filter fun t => (p t.table).present
 
 /-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
 def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.contracts.filterMap (all[·.index]?)
@@ -315,17 +365,19 @@ def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contra
 
 /-- **What the conversion guarantees of its result.** Every part is computed.
 
-意味: 変換が、自分の結果について確かめること。どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
-対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。 -/
+意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
+対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。 -/
 structure Checked (d : Delivered) : Prop where
-  typed : Closure.WellTyped d.data d.closure
+  typed : Stages.WellTyped d.data d.stages
   target : d.target ∈ d.nodes.map (·.name)
   view : ∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true
   distinct : (d.contracts.map (·.callee)).Nodup
+  states : d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = d.stages.states.map fun x => (x.1, x.2.cols)
 
-theorem checked_iff {d : Delivered} : d.Checked ↔ Closure.WellTyped d.data d.closure ∧ d.target ∈ d.nodes.map (·.name) ∧
-    (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩⟩
+theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
+    (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = d.stages.states.map fun x => (x.1, x.2.cols) :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 
@@ -353,8 +405,8 @@ theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨
 **The part `typed` of an established verification**, for the contracts of the project.
 
 **読み取った契約がプロジェクトの定数と一致するなら、変換が確かめた型は、証明の対象でもそのまま成り立つ。** -/
-theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Closure.WellTyped (d.decls all) d.closure :=
-  ⟨h.typed.names, h.typed.inputs, (sameData hc).typed [] _ ▸ h.typed.types, h.typed.columns⟩
+theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Stages.WellTyped (d.decls all) d.stages :=
+  ⟨h.typed.names, h.typed.inputs, (sameData hc).stages [] _ ▸ h.typed.types, h.typed.columns⟩
 
 /-- The part `distinct` of the declarations being sound. -/
 theorem Checked.contracts_distinct (h : d.Checked) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := by
@@ -365,30 +417,39 @@ end
 
 /-! ## The generated premises and where they come from -/
 
-/-- 意味: 大きさを測る処理を持つ、書き込みを行うノードと、その大きさの種類。ビューの中の処理は、それを読むノードのものになる。 -/
-def measured : Views → Closure → List (String × List SizeKind)
+/-- 意味: 大きさを測る処理を持つ、書き込みを行うノードと、その大きさの種類。ビューの中の処理は、それを読むノードのものになる。どの場合の処理も
+数える。 -/
+def measured : Views → Stages → List (String × List SizeKind)
   | _, [] => []
   | vs, (n, .view q _) :: rest => measured ((n, vs.plan q) :: vs) rest
   | vs, (n, .table q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured vs rest
+  | vs, (n, .script s _) :: rest => (n, Stages.segmentSizes vs s) :: measured vs rest
+  | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs (u.create ++ u.update ++ u.refresh.getD [])) :: measured vs rest
+
+/-- 意味: 生成する前提の、大きさの種類。 -/
+def sizes (d : Delivered) : List SizeKind := d.stages.sizes d.target
+
+/-- 意味: 閉包が論理ビューだけからなること。対象のビューの問い合わせが、大きさを測る。 -/
+def onlyViews (d : Delivered) : Bool := d.stages.states.isEmpty && (d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)
+
+theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMap (·.2) = Stages.sizes.go vs es
+  | [], _ => rfl
+  | (_, .view ..) :: rest, _ => measured_sizes rest _
+  | (_, .table ..) :: rest, vs | (_, .script ..) :: rest, vs | (_, .update ..) :: rest, vs => by
+    simp [measured, Stages.sizes.go, measured_sizes rest vs]
 
 /-- 意味: Flowtract が生成する前提の種類ごとの、そのもとになったノード。 -/
 def premises (d : Delivered) : List (SizeKind × List String) :=
-  (Closure.sizes d.closure d.target).map fun k => (k,
-    if d.closure.all (·.2.isView) then [d.target]
-    else ((measured [] d.closure).filter (·.2.contains k)).map (·.1))
+  d.sizes.map fun k => (k,
+    if d.onlyViews then [d.target] else ((measured [] d.stages).filter (·.2.contains k)).map (·.1))
 
 /-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
 
 The premises listed are exactly those of the goal.
 
 **挙げる前提は、証明の対象に入る前提と、過不足なく同じである。** -/
-theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = Closure.sizes d.closure d.target := by
-  simp [premises, Function.comp_def]
-
-theorem measured_sizes : ∀ (nodes : Closure) (vs : Views), (measured vs nodes).flatMap (·.2) = Closure.sizes.go vs nodes
-  | [], _ => rfl
-  | (_, .view ..) :: rest, _ => measured_sizes rest _
-  | (_, .table ..) :: rest, vs => by simp [measured, Closure.sizes.go, measured_sizes rest vs]
+theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = d.stages.sizes d.target := by
+  simp [premises, sizes, Function.comp_def]
 
 /-- 題名: 生成したどの前提にも、もとになったノードがある
 
@@ -402,10 +463,17 @@ theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
   split
   · simp
   · rename_i h
-    unfold Closure.sizes at hk
-    rw [ite_eq_right (by simpa using h), List.mem_eraseDups, ← measured_sizes, List.mem_flatMap] at hk
+    have hk : k ∈ Stages.sizes.go [] d.stages := by
+      unfold sizes Stages.sizes at hk
+      split at hk
+      · rename_i hs
+        have hv : ((d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
+        rw [Closure.sizes, hv] at hk
+        exact Stages.sizes_closure _ _ k (List.mem_eraseDups.1 hk)
+      · exact List.mem_eraseDups.1 hk
+    rw [← measured_sizes, List.mem_flatMap] at hk
     obtain ⟨x, hx, hkx⟩ := hk
-    have : x.1 ∈ ((measured [] d.closure).filter (·.2.contains k)).map (·.1) :=
+    have : x.1 ∈ ((measured [] d.stages).filter (·.2.contains k)).map (·.1) :=
       List.mem_map_of_mem (List.mem_filter.2 ⟨hx, by simpa using hkx⟩)
     exact List.ne_nil_of_mem this
 

@@ -392,7 +392,7 @@ content (`ReqDef.post`, `AssumptionDef.pred`) is not data and is not here.
 INT64）の要件の文。 -/
 inductive ConstShape where
   | statement (target : String) (columns : List OutputColumn)
-  | assumption (tables : List String) (absent : List String)
+  | assumption (tables : List String)
   /-- A constant of another type (a theorem, a definition of another type). -/
   | other
   deriving DecidableEq, Repr
@@ -678,7 +678,7 @@ def assumptionProblem (consts : List ConstInfo) (n : Lean.Name) : Option Problem
   | none => some (.unknownConstant n)
   | some c =>
     match c.shape with
-    | .assumption _ _ => none
+    | .assumption _ => none
     | _ => some (.notAssumption n)
 
 /-- 意味: 要件の文として挙げた名前の定数が述べる、最終テーブルの出力の列（名前と型、順序どおり）。定数が環境に無いか、

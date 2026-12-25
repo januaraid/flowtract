@@ -442,10 +442,10 @@ def shapeOfConst (env : Environment) (n : Name) : Option Spec.ConstShape := do
     match (text "" tg).toOption, outputColumns env cols with
     | some target, some columns => pure (.statement target columns)
     | _, _ => pure .other
-  | some ``AssumptionDef, some (``AssumptionDef.mk, #[ts, ab, _]) =>
-    match texts ts, texts ab with
-    | some tables, some absent => pure (.assumption tables absent)
-    | _, _ => pure .other
+  | some ``AssumptionDef, some (``AssumptionDef.mk, #[ts, _]) =>
+    match texts ts with
+    | some tables => pure (.assumption tables)
+    | none => pure .other
   | _, _ => pure .other
 
 end Verifier.Project

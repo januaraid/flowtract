@@ -541,6 +541,152 @@ theorem Stages.made_state : ∀ {es : Stages}, es.names.Nodup → ∀ m ∈ es.m
       | update c u r => exact h3 m List.mem_cons_self m (Stages.made_names _ m hm') rfl
     · exact Stages.made_state h2 m hm' hs
 
+/-- The columns of a node with one query are those of the output of its tree. -/
+theorem stagesConv_single : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs : List Converted}, stagesConv D C vs es = .ok cs →
+    ∀ (k : Nat) (n : String) (v : Bool) (s : Stmt), es[k]? = some (n, .single v s) → ∃ x, cs[k]? = some x ∧ x.cols.map (·.1) = s.output.map (·.1) ∧
+      s.output.mapM (fun c => sqlType c.2.type) = .ok x.types
+  | [], _, _, _, _, _, k, _, _, _, hk => by simp at hk
+  | (n, .single v s) :: rest, D, C, vs, cs, h, k, m, v', s', hk => by
+    simp only [stagesConv, bind_ok] at h
+    obtain ⟨cl, h1, h⟩ := h
+    obtain ⟨-, cols, r, cl', h2, -, -, h3⟩ := nodesConv_cons h1
+    obtain ⟨c1, c2⟩ := Stmt.conv_columns h2
+    split at h
+    all_goals first
+      | (simp only [bad_else, bind_ok, Except.ok.injEq] at h
+         obtain ⟨hc, cs', h', rfl⟩ := h
+         cases k with
+         | succ k => exact stagesConv_single h' k m v' s' hk
+         | zero =>
+           cases hk
+           simp only [not_or, Decidable.not_not] at hc
+           refine ⟨_, rfl, hc.2, ?_⟩
+           rw [Converted.types, hc.1, c2]
+           rcases h3 with ⟨-, h3, e⟩ | ⟨-, h3, e⟩ <;> cases h3 <;> cases e <;> rfl)
+      | (simp at h)
+  | (n, .script s) :: rest, D, C, vs, cs, h, k, m, v', s', hk => by
+    simp only [stagesConv, bind_ok, Except.ok.injEq] at h
+    obtain ⟨⟨seg, cols⟩, -, cs', h', rfl⟩ := h
+    cases k with
+    | zero => cases hk
+    | succ k => exact stagesConv_single h' k m v' s' hk
+  | (n, .update c u r) :: rest, D, C, vs, cs, h, k, m, v', s', hk => by
+    simp only [stagesConv, bind_ok, refuse_else, Except.ok.injEq] at h
+    obtain ⟨⟨seg, cols⟩, -, ⟨seg', cols'⟩, -, -, rf, -, cs', h', rfl⟩ := h
+    cases k with
+    | zero => cases hk
+    | succ k => exact stagesConv_single h' k m v' s' hk
+
+/-- Every node is converted with the columns of its tree. -/
+theorem nodesConv_columns : ∀ {nodes : List Node} {D : Decls} {C : Core.Decls} {vs : Views} {cl : Closure}, nodesConv D C vs nodes = .ok cl →
+    ∀ (k : Nat) (x : Node) (y : String × Core.Node), nodes[k]? = some x → cl[k]? = some y → x.stmt.output.mapM (fun c => sqlType c.2.type) = .ok y.2.cols
+  | [], _, _, _, _, _, k, x, _, hk, _ => by simp at hk
+  | x :: rest, D, C, vs, cl, h, k, y, z, hk, hz => by
+    obtain ⟨-, cols, r, cl', h1, -, -, h⟩ := nodesConv_cons h
+    cases k with
+    | zero =>
+      cases hk
+      rcases h with ⟨-, -, rfl⟩ | ⟨-, -, rfl⟩ <;> cases hz <;> exact (Stmt.conv_columns h1).2
+    | succ k =>
+      rcases h with ⟨-, h2, rfl⟩ | ⟨-, h2, rfl⟩ <;> exact nodesConv_columns h2 k y z hk hz
+
+/-- The last statement of a row of statements has the columns of its result. -/
+theorem segmentConv_output {D : Decls} {C : Core.Decls} {vs : Views} {out : String} {ns : List Node} {sc : Segment × List (String × SqlType)}
+    (h : segmentConv D C vs out ns = .ok sc) : ∃ y ∈ ns, y.isView = false ∧ y.name = out ∧ y.stmt.output.map (·.1) = sc.2.map (·.1) ∧
+      y.stmt.output.mapM (fun c => sqlType c.2.type) = .ok (sc.2.map (·.2)) := by
+  obtain ⟨g0, g1, y, z, g2, g3, g4, g5, g6⟩ := segmentConv_ok h
+  refine ⟨y, List.mem_of_getLast? g2, g1 y (List.mem_of_getLast? g2), g4, g5, ?_⟩
+  have hl : sc.1.closure.length = ns.length := by simpa using congrArg List.length (nodesConv_names _ g0).1
+  rw [List.getLast?_eq_getElem?] at g2 g3
+  rw [← g6]
+  exact nodesConv_columns g0 _ _ _ g2 (hl ▸ g3)
+
+/-- **The columns of a node are those of the output of its last statement, in every case.** -/
+theorem stagesConv_output (p : String → Branch) : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs : List Converted},
+    stagesConv D C vs es = .ok cs → ∀ (k : Nat) (x : String × Stage) (c : Converted), es[k]? = some x → cs[k]? = some c →
+    ∃ y ∈ x.2.nodes x.1 (p x.1), y.name = (if x.2.isUpdate then after x.1 else x.1) ∧ y.stmt.output.map (·.1) = c.cols.map (·.1) ∧
+      y.stmt.output.mapM (fun c => sqlType c.2.type) = .ok c.types
+  | [], _, _, _, _, _, k, _, _, hk, _ => by simp at hk
+  | (n, .single v s) :: rest, D, C, vs, cs, h, k, x, c, hk, hc => by
+    cases k with
+    | zero =>
+      cases hk
+      obtain ⟨c', h1, h2, h3⟩ := stagesConv_single h 0 n v s rfl
+      cases h1.symm.trans hc
+      exact ⟨_, List.mem_singleton_self _, rfl, h2.symm, h3⟩
+    | succ k =>
+      simp only [stagesConv, bind_ok] at h
+      obtain ⟨cl, -, h⟩ := h
+      split at h
+      all_goals first
+        | (simp only [bad_else, bind_ok, Except.ok.injEq] at h
+           obtain ⟨-, cs', h', rfl⟩ := h
+           exact stagesConv_output p h' k x c hk hc)
+        | (simp at h)
+  | (n, .script s) :: rest, D, C, vs, cs, h, k, x, c, hk, hc => by
+    simp only [stagesConv, bind_ok, Except.ok.injEq] at h
+    obtain ⟨sc, h1, cs', h', rfl⟩ := h
+    cases k with
+    | zero =>
+      cases hk; cases hc
+      obtain ⟨y, hy, -, g1, g2, g3⟩ := segmentConv_output h1
+      exact ⟨y, hy, g1, g2, g3⟩
+    | succ k => exact stagesConv_output p h' k x c hk hc
+  | (n, .update cr u r) :: rest, D, C, vs, cs, h, k, x, c, hk, hc => by
+    simp only [stagesConv, bind_ok, refuse_else, Except.ok.injEq] at h
+    obtain ⟨sc, h1, sc', h2, he, rf, h3, cs', h', rfl⟩ := h
+    simp only [ne_eq, Decidable.not_not] at he
+    cases k with
+    | succ k => exact stagesConv_output p h' k x c hk hc
+    | zero =>
+      cases hk; cases hc
+      have usual : ∃ y ∈ (if (p n).present then u else cr), y.name = after n ∧ y.stmt.output.map (·.1) = sc.2.map (·.1) ∧
+          y.stmt.output.mapM (fun c => sqlType c.2.type) = .ok (sc.2.map (·.2)) := by
+        split
+        · obtain ⟨y, hy, -, g⟩ := segmentConv_output h2
+          exact ⟨y, hy, he ▸ g⟩
+        · obtain ⟨y, hy, -, g⟩ := segmentConv_output h1
+          exact ⟨y, hy, g⟩
+      simp only [Stage.nodes, Stage.isUpdate, ↓reduceIte]
+      cases (p n).refresh with
+      | false => exact usual
+      | true =>
+        cases r with
+        | none => exact usual
+        | some r =>
+          simp only [refreshConv, bind_ok, refuse_else, ne_eq, Decidable.not_not] at h3
+          obtain ⟨sc'', h3, he', -⟩ := h3
+          obtain ⟨y, hy, -, g⟩ := segmentConv_output h3
+          exact ⟨y, hy, he' ▸ g⟩
+
+/-- The columns of a state are those of its node. -/
+theorem stagesConv_types : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs : List Converted}, stagesConv D C vs es = .ok cs →
+    ∀ x ∈ cs, ∀ u, x.stage.state? = some u → u.cols = x.types
+  | [], _, _, _, _, h, x, hx, _, _ => by cases h; cases hx
+  | (n, .single v s) :: rest, D, C, vs, cs, h, x, hx, u, hu => by
+    simp only [stagesConv, bind_ok] at h
+    obtain ⟨cl, -, h⟩ := h
+    split at h
+    all_goals first
+      | (simp only [bad_else, bind_ok, Except.ok.injEq] at h
+         obtain ⟨-, cs', h', rfl⟩ := h
+         rcases List.mem_cons.1 hx with rfl | hx
+         · cases hu
+         · exact stagesConv_types h' x hx u hu)
+      | (simp at h)
+  | (n, .script s) :: rest, D, C, vs, cs, h, x, hx, u, hu => by
+    simp only [stagesConv, bind_ok, Except.ok.injEq] at h
+    obtain ⟨⟨seg, cols⟩, -, cs', h', rfl⟩ := h
+    rcases List.mem_cons.1 hx with rfl | hx
+    · cases hu
+    · exact stagesConv_types h' x hx u hu
+  | (n, .update c u r) :: rest, D, C, vs, cs, h, x, hx, u', hu => by
+    simp only [stagesConv, bind_ok, refuse_else, Except.ok.injEq] at h
+    obtain ⟨⟨seg, cols⟩, -, ⟨seg', cols'⟩, -, -, rf, -, cs', h', rfl⟩ := h
+    rcases List.mem_cons.1 hx with rfl | hx
+    · cases hu; rfl
+    · exact stagesConv_types h' x hx u' hu
+
 /-- Every node that is no view makes its table in every case. -/
 theorem stagesConv_last (p : String → Branch) : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs : List Converted}, stagesConv D C vs es = .ok cs →
     ∀ x ∈ es, x.2.isView = false → ∃ y ∈ x.2.nodes x.1 (p x.1), y.isView = false ∧ y.name = if x.2.isUpdate then after x.1 else x.1
@@ -586,6 +732,20 @@ theorem stagesConv_last (p : String → Branch) : ∀ {es : Stages} {D : Decls} 
           obtain ⟨sc, h3, -⟩ := h3
           exact last h3
     · exact stagesConv_last p h' x hx hv
+
+/-- The name of the result of a node. -/
+theorem final_of_mem {es : Stages} {D : Decls} {C : Core.Decls} {vs : Views} {cs : List Converted} (hn : es.names.Nodup) (h : stagesConv D C vs es = .ok cs)
+    {x : String × Stage} (hx : x ∈ es) : es.final x.1 = if x.2.isUpdate then after x.1 else x.1 := by
+  cases hu : x.2.isUpdate with
+  | true => exact ite_eq_left (List.mem_map_of_mem (List.mem_filter.2 ⟨hx, hu⟩))
+  | false =>
+    refine ite_eq_right (Stages.made_state hn _ (List.mem_flatMap.2 ⟨x, hx, ?_⟩))
+    obtain ⟨k, hk⟩ := List.getElem?_of_mem hx
+    have hl : cs.length = es.length := by simpa using congrArg List.length (stagesConv_shape h)
+    have hc : cs[k]? = some (cs[k]'(by have := (List.getElem?_eq_some_iff.1 hk).1; omega)) := List.getElem?_eq_getElem _
+    obtain ⟨y, hy, hyn, -⟩ := stagesConv_output (fun _ => ⟨true, false⟩) h k x _ hk hc
+    have hyn : y.name = x.1 := by simpa [hu] using hyn
+    exact Stage.nodes_made _ _ _ _ (List.mem_map.2 ⟨y, hy, hyn⟩)
 
 theorem Stages.conv_ok {D : Decls} {es : Stages} {target : String} {cs : List Converted} (h : es.conv D target = .ok cs) :
     es.names.Nodup ∧ (∀ n ∈ es.names, D.tables n = none) ∧
