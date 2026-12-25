@@ -32,6 +32,7 @@ import Flowtract.GoogleSql.Tree.Script.GateTaken
 * `Script.Gate` — the condition of a statement that is run on some paths only (`Dml.gated`); where it is not TRUE, the table keeps its rows
   (`Script.GateRun`, `Dml.under_closed`), and that outcome is always permitted (`Script.GateShut`, `Dml.gated_closed`); where it is TRUE, what
   the statement permits stays permitted (`Script.GateOpen`, `Dml.gated_open`)
+* `Script.GateEmpty` — the aggregates that have a value for no rows, found by computing it (`startsAgg_value`)
 * `Script.GateTaken` — the converted query shows where such a condition stands (`Flag.only_known`, `Scan.under_known`)
 * `Script.Alter` — default values that a row gets, and what ALTER TABLE does to rows and columns
 * `Script.Fit` — when a script may start as the pipeline starts it

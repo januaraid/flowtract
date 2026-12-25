@@ -55,6 +55,9 @@ reading_phrase gdDmlNothing : "行を 1 つも変えない文" := Tree.Dml.nothi
 reading_phrase gdDmlFits (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}が UPDATE でなく、その式が、文の列だけを読むかどうか" := Tree.Dml.fits t d
 reading_phrase gdDmlOpens (t : Tree.Target) (f : Tree.Flag) (d : Tree.Dml) :
     "{t}の行を変える{d}に{f}の条件を付けても、付ける前に許される結果がすべて許されると、文の形から分かるかどうか" := Tree.Dml.opens t f d
+reading_phrase gdStartsAgg (f : Tree.Fn) (t : Tree.Ty) : "結果の型が{t}の{f}が、意味を定めた集約関数で、行の無いときにエラーでない値を持つと、計算で確かめられるかどうか" := Tree.startsAgg f t
+reading_phrase gdAggFnStarts (a : Core.AggFn) : "{a}が、外部の処理でなく、行の無いときにエラーでない値を持つと、計算で確かめられるかどうか" := Core.AggFn.starts a
+reading_phrase gdNoWorld : "外部の処理の答えを持たない世界" := Tree.noWorld
 reading_phrase gdMade (c : Tree.Command) : "{c}は、書き直しが加えた問い合わせか、分岐の条件を付けた文である" := Tree.Command.Made c
 reading_phrase gdDeclared (D : Tree.Decls) (f : Tree.Flag) : "{f}は分岐の変数で、そのテーブルは、{D}で、BOOL の列 1 つのテーブルである" := Tree.Flag.Declared D f
 reading_phrase gdKnown (n : String) (r : Core.Rel) : "{r}は、変数のテーブル{n}の値が TRUE のときだけ行を通す所だと分かる" := Tree.Known n r

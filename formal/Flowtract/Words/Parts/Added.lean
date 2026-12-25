@@ -382,7 +382,7 @@ reading_noun nwJaExpiry : "期限の付いたテーブルについての、日�
 reading_noun nwJaExpiredRows : "期限で消える行がある実行の文脈についての、日英の定型文" := Verify.ReportJa.expiredRowsTemplate
 reading_noun nwJaExecutionContext : "反例の実行時の文脈の文の日本語" := Verify.ReportJa.executionContextJa
 reading_noun nwExpiredRowsText : "期限で消える行について、反例の実行時の文脈に加える文" := Verify.expiredRowsText
-reading_phrase nwExpiringTables (i : Verify.Input) : "{i}の閉包が読むか作るテーブルのうち、行が期限で消えると宣言されているものの名前" := Verify.expiringTables i
+reading_phrase nwExpiringTables (i : Verify.Input) : "{i}の閉包が読むか作るテーブルのうち、行が期限で消えうるものの名前" := Verify.expiringTables i
 reading_phrase nwContextText (i : Verify.Input) : "{i}の反例に付ける、実行時の文脈の文" := Verify.Input.contextText i
 reading_noun nwJaLimit : "前からあるテーブルの列の制限についての、日英の定型文" := Verify.ReportJa.limitTemplate
 reading_noun nwJaPartitionFilter : "パーティションの条件を求めるテーブルについての、日英の定型文" := Verify.ReportJa.partitionFilterTemplate

@@ -11,7 +11,7 @@ statements permit, for a script that was read: `Tree.Script.Item.read` has check
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql.Tree (Command Scope Meaning Tables State Original VarTypes Helpers typesOf)
+open Flowtract.GoogleSql.Tree (startsAgg Command Scope Meaning Tables State Original VarTypes Helpers typesOf)
 
 /-- 意味: `ws` が、ジョブの文 `its` を順に、変数を残したまま読んだものであること。文ごとに、見える変数の型を持つ。 -/
 inductive WrittenItems (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List (VarTypes × Original) → Prop
@@ -84,6 +84,19 @@ theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs
         conv => lhs; rw [← List.take_append_drop cs.length ms]
         exact List.zip_append hl1
       rw [this]; exact b3
+
+/-- 題名: 分岐の中の文のソースとして変換が受け付ける集約関数には、宣言した契約が何であっても、行の無いとき、エラーでない値が許される
+
+変数:
+* `tables` — 宣言された表
+* `cs` — 契約の並び
+* `w` — 世界
+* `node` — ノードの名前
+* `f` — 関数
+* `t` — 結果の型 -/
+theorem agg_starts (tables : List Schema.Table) (cs : List ContractDecl) {w : GoogleSql.Tree.World} {node : String} {f : GoogleSql.Tree.Fn} {t : GoogleSql.Tree.Ty} (h : startsAgg f t = true) :
+    ∃ v, (GoogleSql.Tree.meaning (treeDecls tables cs) w node).agg f t [] (.ok v) :=
+  GoogleSql.Tree.startsAgg_value (known_no_contract tables cs (GoogleSql.Tree.startsAgg_known h)) h
 
 /-- **The commands of the jobs permit what the statements permit as they are written.**
 
