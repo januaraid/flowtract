@@ -68,6 +68,7 @@ theorem jobs_more {t : Desk} {rs' : List Response} (h : More t.responses rs') :
       · exact absurd he stopReasons_ne
       · rename_i h3
         obtain ⟨b, h4, he⟩ := bind_ok he
+        have h3 : GoogleSql.Tree.Script.items (Desk.served { t with responses := rs' }) text _ = _ := h3
         simp only [h3]
         split at he
         · cases he
