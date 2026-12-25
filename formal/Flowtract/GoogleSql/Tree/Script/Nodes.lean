@@ -31,13 +31,13 @@ def Command.rename (σ : String → String) : Command → Command
   | .create n m p q => .create n m p (q.rename σ)
   | .set ns q => .set ns (q.rename σ)
   | .assert q => .assert (q.rename σ)
-  | .query q => .query (q.rename σ)
+  | .query b q => .query b (q.rename σ)
   | c => c
 
 /-- 意味: 文が、`p` を満たす名前のテーブルだけを読むこと。 -/
 def Command.only (p : String → Bool) : Command → Bool
   | .dml t d => p t.name && d.only p
-  | .create _ _ _ q | .set _ q | .assert q | .query q => q.scan.only p
+  | .create _ _ _ q | .set _ q | .assert q | .query _ q => q.scan.only p
   | .empty .. | .drop .. => true
 
 /-- 意味: テーブル `source` を読む DML の文が、`own` のほかの変数を読むこと。変数のテーブルの名前は `@` で始まる。
@@ -61,7 +61,7 @@ def Stmt.kept (q : Stmt) : Bool := !q.asRead && q.output.all fun c => c.2.type.s
 /-- 意味: 文が翻訳できる形であること。 -/
 def Command.sound : Command → Bool
   | .dml t d => t.sound && d.sound t
-  | .create _ _ _ q | .query q => q.kept
+  | .create _ _ _ q | .query _ q => q.kept
   | .empty _ _ _ cs => cs.all fun c => c.type.sql?.isSome
   | .drop .. => true
   | .set ns q => q.kept && q.scan.single && q.output.length == ns.length
@@ -73,7 +73,7 @@ def Command.types : Command → List (List Core.SqlType)
   | .create _ _ _ q => [q.types]
   | .empty _ _ _ cs => [cs.filterMap (·.type.sql?)]
   | .set _ q => q.types.map ([·])
-  | .drop .. | .assert _ | .query _ => []
+  | .drop .. | .assert _ | .query .. => []
 
 /-- 意味: 条件が TRUE でなければ、エラーになる問い合わせ。 -/
 def assertStmt (q : Stmt) : Stmt :=
@@ -103,7 +103,7 @@ def Command.nodes (vers : List String) (h : String) : Command → List Node × S
   | .set [_] q => ([⟨vers.headD h, false, q⟩], vers.headD h)
   | .set _ q => (⟨h, false, q⟩ :: (vers.zip q.output).zipIdx.map (nth h), h)
   | .assert q => ([⟨h, false, assertStmt q⟩], h)
-  | .query q => ([⟨h, false, q⟩], h)
+  | .query _ q => ([⟨h, false, q⟩], h)
 
 /-! ## The names a script has given -/
 
@@ -193,14 +193,84 @@ def Command.step (may : List String) (s : Names) (version : String → String) (
 /-- 意味: テーブルか変数 `n` の、ノード `node` の版の名前。 -/
 abbrev below (node n : String) : String := node ++ "/" ++ n
 
+/-! ## Which queries are one statement
+
+BigQuery runs a statement on one state of the tables. A statement that changes rows can become several commands (`Target.beside`), and a command several
+nodes. All of them have the name of the table version the statement writes, up to `#`, so that the names of the nodes say which queries read one state.
+That they do is checked (`Script.together`). -/
+
+/-- 意味: ノードの名前のうち、1 つの SQL の文に共通の部分。`#` の前。名前を付けるのは `Script.steps` で、違う文には違うものが付くことを確かめる（`Script.together`）。 -/
+def statementOf (k : String) : String := String.ofList (k.toList.takeWhile (· != '#'))
+
+/-- 意味: `i` 番目の文が書く、テーブルか変数 `n` の、新しい版の名前。`cs` は、後の文。 -/
+def Script.version (others : List (String × String)) (target final : String) (i : Nat) (cs : List Command) (n : String) : String :=
+  let last := !cs.any fun d => d.writes.contains n
+  if n = target then (if last then final else s!"{n}@{i}") else ((if last then others.lookup n else none).getD (below s!"{final}@{i}" n))
+
+/-- 意味: 書かれた文のうち、次のものが書くテーブルの、新しい版の名前。`i` は、並びの最初の位置。 -/
+def Script.nextWritten (others : List (String × String)) (target final : String) : Nat → List Command → Option String
+  | _, [] => none
+  | i, c :: cs => if c.isBeside then Script.nextWritten others target final (i + 1) cs else c.writes.head?.map (Script.version others target final i cs)
+
+/-- 意味: `i` 番目の文 `c` の、補助のノードの名前。次の文の一部である計算では、次の文の書くテーブルの名前に、`#` と番号を付ける。 -/
+def Script.helper (others : List (String × String)) (target final : String) (i : Nat) (c : Command) (cs : List Command) : String :=
+  match if c.isBeside then Script.nextWritten others target final (i + 1) cs else none with
+  | some n => s!"{n}#{i}"
+  | none => s!"{final}@{i}"
+
+/-- 意味: 文の並びの、書かれた文の番号。次の文の一部である計算には、次の文と同じ番号が付く。 -/
+def Script.numbers : Nat → List Command → List Nat
+  | _, [] => []
+  | i, c :: cs => i :: Script.numbers (if c.isBeside then i else i + 1) cs
+
+/-- 意味: 並びの最後が、次の文の一部である計算でないこと。書かれた文 1 つの `Command` の並びは、そうである。 -/
+def Script.closed (cs : List Command) : Bool := cs.getLast?.all (!·.isBeside)
+
+/-- 意味: 文の式を計算するノードの名前 `ms` のうち、`statementOf` が同じものは、書かれた同じ文のものであること。 -/
+def Script.together (cs : List Command) (ms : List String) : Bool :=
+  let l := (ms.map statementOf).zip (Script.numbers 0 cs)
+  l.all fun a => l.all fun b => a.1 != b.1 || a.2 == b.2
+
+/-- 題名: 書かれた文の番号は、並びの途中で文が終わるなら、その前と後で違う
+
+変数:
+* `as` — 書かれた文がそこで終わる並び。例: 1 つの `MERGE` の、落とす行の上の計算と、行を変える文
+* `bs` — 後の文 -/
+theorem Script.numbers_apart {as bs : List Command} (h : Script.closed as = true) : ∀ i, ∃ k, Script.numbers i (as ++ bs) = Script.numbers i as ++ Script.numbers k bs ∧
+    (∀ a ∈ Script.numbers i as, a < k ∨ as = []) ∧ (∀ b ∈ Script.numbers k bs, k ≤ b) ∧ i ≤ k := by
+  have low : ∀ (cs : List Command) k, ∀ b ∈ Script.numbers k cs, k ≤ b := by
+    intro cs
+    induction cs with
+    | nil => intro k b h; cases h
+    | cons c cs ih =>
+      intro k b h
+      rcases List.mem_cons.1 h with rfl | h
+      · exact Nat.le_refl _
+      · have := ih _ b h; split at this <;> omega
+  induction as with
+  | nil => exact fun i => ⟨i, rfl, nofun, low bs i, Nat.le_refl _⟩
+  | cons a as ih =>
+    intro i
+    cases as with
+    | nil =>
+      have ha : a.isBeside = false := by simpa [Script.closed] using h
+      exact ⟨i + 1, by simp [Script.numbers, ha], fun x hx => .inl (by simp [Script.numbers] at hx; omega), low bs _, by omega⟩
+    | cons b as =>
+      obtain ⟨k, h1, h2, h3, h4⟩ := ih (by simpa [Script.closed] using h) (if a.isBeside then i else i + 1)
+      have hk : i < k := by
+        have := (h2 _ (.head _)).resolve_right nofun
+        split at this <;> omega
+      refine ⟨k, by rw [List.cons_append, Script.numbers, h1]; rfl, fun x hx => .inl ?_, h3, by omega⟩
+      rcases List.mem_cons.1 hx with rfl | hx
+      · exact hk
+      · exact (h2 x hx).resolve_right nofun
+
 /-- 意味: 文の並びの翻訳。`i` は最初の文の位置、`target` は対象の名前、`final` は、その最後の版の名前。文ごとの、式を計算する
 ノードの名前も返す。 -/
 def Script.steps (may : List String) (others : List (String × String)) (target final : String) : Nat → Names → List Command → V (List Node × List String × Names)
   | _, s, [] => .ok ([], [], s)
   | i, s, c :: cs => do
-    let last (n : String) := !cs.any fun d => d.writes.contains n
-    let (ns, m, s) ← c.step may s (fun n => if n = target then (if last n then final else s!"{n}@{i}") else
-      ((if last n then others.lookup n else none).getD (below s!"{final}@{i}" n))) s!"{final}@{i}"
+    let (ns, m, s) ← c.step may s (Script.version others target final i cs) (Script.helper others target final i c cs)
     let (ns', ms, s) ← Script.steps may others target final (i + 1) s cs
     .ok (ns ++ ns', m :: ms, s)
 
@@ -220,6 +290,7 @@ def Script.nodes (helpers : List String) (start : Names) (target final : String)
   let (ns, ms, s) ← Script.steps (target :: helpers) [] target final 0 start cs
   if s.cur.lookup target ≠ some final then noScript "script" ("does not write " ++ target) "a statement that writes it"
   if s.has.lookup target = some false then noScript "script" ("drops " ++ target) "a statement that writes it"
+  if Script.together cs ms = false then noScript "name" "# in the name of a table" "a name without it"
   .ok (ns, ms)
 
 /-! ## A script that writes several tables -/
@@ -260,6 +331,8 @@ def Script.tables (others : List (String × String)) (start : Names) (target : S
   if !(decide (start.cur.map (·.2)).Nodup && (start.cur.all fun c => start.used.contains c.2) &&
       (start.types.all fun c => (start.cur.lookup c.1).isSome) &&
       ((target, target) :: others).all fun o => (start.cur.lookup o.1).isNone) then noScript "name" "a table twice" "one name for every table"
-  Script.steps (target :: others.map (·.1)) others target target 0 start cs
+  let x ← Script.steps (target :: others.map (·.1)) others target target 0 start cs
+  if Script.together cs x.2.1 = false then noScript "name" "# in the name of a table" "a name without it"
+  .ok x
 
 end Flowtract.GoogleSql.Tree

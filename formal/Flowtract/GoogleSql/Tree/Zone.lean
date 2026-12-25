@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Named
+import Flowtract.Ask
 import Flowtract.GoogleSql.Tree.Table
 
 /-!
@@ -28,13 +29,29 @@ namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg Val)
 
+/-- 意味: `zonePremise` が、外部で確認するよう求めること。 -/
+def zoneAsks : List Ask :=
+  [
+    { en := "Neither the project the statements run in nor its organization has the option default_time_zone with another zone than UTC."
+      ja := "文を実行するプロジェクトにも、その組織にも、オプション default_time_zone で UTC のほかのタイムゾーンが設定されていない。" },
+    { en := "The tool that sends the statements sets no other default time zone for the job or the session."
+      ja := "文を送るツールは、ジョブやセッションに、別の既定のタイムゾーンを設定していない。"
+      more := "The SQL uses a TIMESTAMP or the current date or time without naming a time zone, and no SET @@time_zone stands before it in the same script; BigQuery then uses the default, which is UTC unless it is set outside the SQL."
+      moreJa := "SQL には、タイムゾーンを書かずに TIMESTAMP か今の日付や時刻を使うところがあり、同じスクリプトのその前に SET @@time_zone は無い。BigQuery はそこで既定を使い、SQL の外で設定しなければ、既定は UTC である。形式モデルも、解析のときに計算された定数も、UTC を使っている。" } ]
+
 /-- 意味: 既定のタイムゾーンについて、外部で確認する前提の文。 -/
-def zonePremise : String :=
-  "Nothing outside the SQL sets another default time zone than UTC: neither the project nor the organization has the option default_time_zone with another zone, and the tool that sends the statements sets none for the job or the session. The SQL uses a TIMESTAMP or the current date or time without naming a time zone, and no SET @@time_zone stands before it in the same script; BigQuery then uses the default, which is UTC unless it is set there."
+def zonePremise : String := Ask.full zoneAsks
+
+/-- 意味: `datetimePremise` が、外部で確認するよう求めること。 -/
+def datetimeAsks : List Ask :=
+  [
+    { en := "Neither the project the statements run in nor its organization has the option default_time_zone with another zone than UTC."
+      ja := "文を実行するプロジェクトにも、その組織にも、オプション default_time_zone で UTC のほかのタイムゾーンが設定されていない。"
+      more := "The SQL writes a DATETIME as text (a DATETIME literal, a text converted to a DATETIME, or PARSE_DATETIME), and the formal model reads it as it is written. The documentation of BigQuery on the default configuration names such queries as affected by this option, without saying how."
+      moreJa := "SQL は、DATETIME を文字列で書いている（DATETIME の定数、文字列から DATETIME への変換、PARSE_DATETIME のどれか）。形式モデルは、書かれたとおりに読む。既定の構成についての BigQuery の文書は、こうした問い合わせがこのオプションの影響を受けると述べるが、どう変わるかは述べていない。" } ]
 
 /-- 意味: 文字列で書いた DATETIME について、外部で確認する前提の文。 -/
-def datetimePremise : String :=
-  "The SQL writes a DATETIME as text (a DATETIME literal, a text converted to a DATETIME, or PARSE_DATETIME), and the formal model reads it as it is written. The documentation of BigQuery on the default configuration names such queries as affected by the option default_time_zone of a project or an organization, without saying how. To be confirmed outside: neither the project the statements run in nor its organization has this option with another zone than UTC."
+def datetimePremise : String := Ask.full datetimeAsks
 
 /-- The premises that concern the whole environment. They are shown once and not per node.
 
@@ -239,9 +256,16 @@ def datetimeNotes (sql : String) (m : Msg) : List String := if writesDatetime sq
 "Function calls", "SAFE. prefix"). A missing permission for a key of Cloud KMS, or a key that is disabled or destroyed, is no value of an
 argument, and the page does not say which of the two it counts as. Without `SAFE.` the model permits these failures anyway. -/
 
+/-- 意味: `keyPremise` が、外部で確認するよう求めること。 -/
+def keyAsks : List Ask :=
+  [
+    { en := "While the statements run, each key of Cloud KMS that the SQL uses under the prefix SAFE. is there and enabled, Cloud KMS answers, and whoever runs the statements may use the key."
+      ja := "文の実行中、SQL が `SAFE.` を付けて使う Cloud KMS の鍵が、どれも存在して有効であり、Cloud KMS が応答し、文を実行する利用者がその鍵を使える。"
+      more := "The prefix turns only errors of the argument values into NULL; otherwise the statement can fail, which the formal model does not show."
+      moreJa := "`SAFE.` が NULL に変えるのは、引数の値によるエラーだけである。そうでなければ文は失敗することがあり、形式モデルはそれを表していない。" } ]
+
 /-- 意味: `SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのために、外部で確認する前提の文。 -/
-def keyPremise : String :=
-  "The SQL calls an encryption function with a key of Cloud KMS under the prefix SAFE., which turns only errors of the argument values into NULL. While the statements run, each such key is there and enabled, Cloud KMS answers, and whoever runs the statements may use the key; otherwise the statement can fail, which the formal model does not show."
+def keyPremise : String := Ask.full keyAsks
 
 /-- 意味: 解析器での名前 `n` の関数の結果が、引数の値 `vs` では、Cloud KMS の鍵にもよること。モデルの関数が述べる（`BuiltinFn.restsOn`）。 -/
 def restsOnKeys (n : String) (vs : List Core.Value) : Bool :=

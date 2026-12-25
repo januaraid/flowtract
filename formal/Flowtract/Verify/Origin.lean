@@ -487,7 +487,9 @@ private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     unfold premisesOk; rw [hpr, hst, hcl]; rfl
   have hn : nameFaults (i.from t rv) = nameFaults i := by
     have hr : t.readings = i.translation.readings := h.readings
-    simp only [nameFaults, Input.from, hr]
+    have hg : givenNames (i.from t rv) = givenNames i := by simp only [givenNames, heldNames, hmo]; rfl
+    simp only [nameFaults, hg]
+    simp only [Input.from, hr]
   have hl : lookedFaults (i.from t rv) = lookedFaults i := by
     have hr : t.readings = i.translation.readings := h.readings
     simp only [lookedFaults, heldNames, hmo]
