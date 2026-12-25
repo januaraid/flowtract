@@ -165,7 +165,10 @@ theorem commands_noted {s : Scope} {joined : List (Col × String)} {r : RawStmt}
   case h_12 =>
     dsimp only
     retains
-    all_goals exact passOver_retains
+    all_goals
+      intro r h
+      obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+      exact fun t ht => List.mem_append_left _ (passOver_retains b h1 ht)
   case h_13 =>
     split
     · exact retains_withReasons setOptions_noted
@@ -291,7 +294,11 @@ theorem commands_silent {s s' : Scope} {joined : List (Col × String)} {st : Raw
       · cases h
       · split at h
         · cases h
-        · exact .inr ⟨_, rfl, passOver_named h⟩
+        · obtain ⟨b, h1, h2⟩ := map_ok.1 h
+          obtain ⟨b1, b2⟩ := b
+          cases h2
+          obtain ⟨what, effect, rest, e⟩ := passOver_named h1
+          exact .inr ⟨_, rfl, what, effect, rest ++ _, by dsimp only; rw [e, List.append_assoc, List.cons_append]⟩
   case h_13 =>
     split at h
     · exact .inr ⟨_, rfl, setOptions_named (withReasons_ok.1 h).2⟩

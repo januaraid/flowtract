@@ -39,7 +39,7 @@ What is read and not used, with the reason:
 * the options of a column of a new table in `columnOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
 * `description` of an ASSERT — the text of the error.
-* GRANT of a role in `plainRoles`, and an ALTER that only sets options in `describingOptions` (of a column: in `columnOptions`): they give someone more rights, or change what
+* GRANT of a role in `plainRoles` or of one the organisation defines (`rolesNotes`), and an ALTER that only sets options in `describingOptions` (of a column: in `columnOptions`): they give someone more rights, or change what
   is written about an object, never its rows or columns, and no later statement depends on them. They give no command. That they
   succeed is a **premise** outside the model, written to `Scope.notes`. REVOKE and every other option are refused: what each does to
   later statements is in `Script/Passed.lean`.
@@ -1619,9 +1619,10 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     let what := "GRANT"
     let kind := (" ".intercalate object).map Char.toUpper
     if !["TABLE", "VIEW", "EXTERNAL TABLE", "SCHEMA", "PROJECT"].contains kind then notCovered what kind "TABLE, VIEW, EXTERNAL TABLE, SCHEMA and PROJECT"
-    else if let some r := grantReason roles then notCovered what r (", ".intercalate plainRoles)
+    else if let some r := grantReason roles then notCovered what r (", ".intercalate plainRoles ++ ", and roles that the organisation or the project defines")
     else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
-    else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
+    else (s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false).map fun r =>
+      (r.1, { r.2 with notes := r.2.notes ++ rolesNotes roles })
   | .alter view (path, actions, quiet) =>
     match actions.mapM RawAction.only? with
     | some os => withReasons (actions.flatMap (·.columnReasons)) (s.setOptions view (pathName path) os.flatten (quiet.getD false))

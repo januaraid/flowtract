@@ -97,6 +97,11 @@ reading_names Flowtract.GoogleSql.Core.Stages.state_kept : "es" => "ノードの
 
 /-! ## Statements that are passed over (`GoogleSql.Tree.Script.Passed`) -/
 
+reading_noun psSightPermissions : "表の読み手に見える行と値を変える権限の一覧" := Tree.sightPermissions
+reading_noun psPlainRoles : "GRANT で与えてよい、BigQuery が定めた役割の一覧" := Tree.plainRoles
+reading_phrase psIsOwnRole (r : String) : "役割の名前{r}が、組織かプロジェクトが定義した役割のものかどうか" := Tree.isOwnRole r
+reading_phrase psGrantReason (rs : List String) : "役割{rs}を与える GRANT を断る理由（断らなければ値なし）" := Tree.grantReason rs
+reading_phrase psRolesNotes (rs : List String) : "{rs}のうち、組織かプロジェクトが定義した役割について、外部で確認する文の一覧" := Tree.rolesNotes rs
 reading_phrase psIsPassed (t : String) : "文についての前提の文{t}が、読み飛ばした文か、読まなかった部分についてのものかどうか" := Tree.isPassed t
 reading_phrase psPassing (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Option (Tree.Meaning × Tree.Command))) (r : Tree.State × Option Err) :
     "状態{st}から、読み飛ばした文も含む文の並び{cs}を順に実行した結果として、{r}が許される（前に在るテーブル：{E}、その内容：{S}）"

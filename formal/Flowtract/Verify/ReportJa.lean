@@ -629,6 +629,13 @@ def passedOverTemplate (en ja : String) : Template where
   en := ["", " on ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."]
   ja := ["", " の文（対象は ", "）が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、IF EXISTS と書いていなければ対象が在り、ラベルや利用者の名前などの値を BigQuery が受け付けること）を、外部で確認する。"]
 
+/-- 意味: 組織かプロジェクトが定義した役割を与えることについての前提（`GoogleSql.Tree.rolesNotes`）。入るのは、役割の一覧。 -/
+def rolesTemplate : Template where
+  en := ["The organisation or the project defines the roles [", "] itself. Confirm outside that none of them holds one of the permissions " ++
+    ", ".intercalate GoogleSql.Tree.sightPermissions ++ ": with one of them a reader can get other rows or values."]
+  ja := ["役割 [", "] は、組織かプロジェクトが自分で定義したものである。どの役割も、権限 " ++ "、".intercalate GoogleSql.Tree.sightPermissions ++
+    " のどれも持たないことを、外部で確認する。どれかを持つと、表を読む人に見える行や値が変わりうる。"]
+
 /-- 意味: スクリプトが作るテーブルが、パーティションの絞り込みを要求するときの前提の文。入る名前は、テーブル。 -/
 def filterTemplate : Template where
   en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
@@ -650,7 +657,7 @@ def templates : List Template :=
   [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
         passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
         passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
-    filterTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate ] ++ contractTemplates
+    filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate ] ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.
