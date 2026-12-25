@@ -580,6 +580,8 @@ inductive Failure where
   | downloadWrong
   /-- 意味: 書庫の展開か、置き場所への書き込みに失敗した。 -/
   | writeFailed
+  /-- 意味: 置き場所が決まらない（環境変数 `FLOWTRACT_HOME` が絶対パスでない、またはホームディレクトリが無い）。 -/
+  | noPlace
   /-- 意味: 別の setup が動いている。 -/
   | busy
   /-- 意味: 時間の上限で止まった。 -/
@@ -594,7 +596,7 @@ inductive Failure where
 
 def Failure.all : List Failure :=
   [.unsupported, .noDownloader, .archiveUnreadable, .archiveWrong, .elanFailed, .downloadFailed,
-   .downloadWrong, .writeFailed, .busy, .stopped, .stillMissing,
+   .downloadWrong, .writeFailed, .noPlace, .busy, .stopped, .stillMissing,
    .foreign, .broken]
 
 /-- The name of a failure in the table and in the JSON answer. -/
@@ -607,6 +609,7 @@ def Failure.name : Failure → String
   | .downloadFailed => "downloadFailed"
   | .downloadWrong => "downloadWrong"
   | .writeFailed => "writeFailed"
+  | .noPlace => "noPlace"
   | .busy => "busy"
   | .stopped => "stopped"
   | .stillMissing => "stillMissing"
@@ -632,6 +635,7 @@ def Failure.cause : Failure → String
   | .downloadFailed => "the archive could not be fetched ({detail})"
   | .downloadWrong => "what was fetched is not the archive this release names: its SHA-256 is {detail}, and {sha256} is expected for {file}; it was not unpacked"
   | .writeFailed => "the toolchain could not be put in place ({detail})"
+  | .noPlace => "there is no directory to put the toolchain in: {detail}; nothing was fetched and nothing was written"
   | .busy => "another flowtract setup is running for the same directory"
   | .stopped => "the time limit was reached; the working directory is left and the next flowtract setup clears it"
   | .stillMissing => "every step was carried out, and the toolchain is still not found ({detail})"
@@ -648,6 +652,7 @@ def Failure.remedy : Failure → String
   | .downloadFailed => "Check the connection (curl uses the proxy that HTTPS_PROXY names) and run flowtract setup again; or fetch {url} in another way and run flowtract setup --archive <that file>."
   | .downloadWrong => "Run flowtract setup again. If it happens again, something between this computer and the publisher changes the file (a proxy, for example): do not use the file, and fetch it over another connection."
   | .writeFailed => "Check that {home} can be written to and that about 3.5 GB are free there, or name another directory in the environment variable FLOWTRACT_HOME (for flowtract setup and for every later use), and run flowtract setup again."
+  | .noPlace => "Give the environment variable FLOWTRACT_HOME an absolute path (the same for flowtract setup and for every later use), or remove it: then .local/share/flowtract in the home directory is used. Then run flowtract setup again."
   | .busy => "Wait until it has ended."
   | .stopped => "Run flowtract setup again with a larger --time-limit (seconds), or fetch {url} in another way and run flowtract setup --archive <that file>."
   | .stillMissing => "Run flowtract setup again; if it stays so, report it (https://github.com/januaraid/flowtract/issues) with this message."

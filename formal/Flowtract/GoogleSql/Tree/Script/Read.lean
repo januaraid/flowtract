@@ -24,8 +24,9 @@ What is read and not used, with the reason:
 
 * `column_access_list`, the alias of the target — how the statement came to its columns; the expressions say it again.
 * `partition_by_list`, `cluster_by_list` — how the rows are stored, not which rows there are.
-* the options of a new table in `harmlessOptions`; another option is refused, in particular the expiry of partitions, which only the
-  configuration of the node can set (`RawNode.expires`). A demanded
+* the options of a new table in `harmlessOptions`; another option is refused. An expiry of partitions, here or in an ALTER of a table
+  the script made, is written to `Scope.fading`: from such a table rows can go at any time, and the caller has to say so in the
+  statements (`Translate.operationCommands`) or refuse them (`Translate.checkScopes`). A demanded
   partition filter makes a later query without one fail; that every query has it is a **premise** outside the model, written to
   `Scope.notes`.
   `expiration_timestamp` is accepted if it is a number of hours after the current time (also for the target): dbt writes
@@ -35,7 +36,7 @@ What is read and not used, with the reason:
 * `description` of an ASSERT — the text of the error.
 * GRANT and REVOKE, and an ALTER that only sets options in `describingOptions`: they change who may use an object, or what is written
   about it, never its rows or columns. They give no command. That they succeed is a **premise** outside the model, written to
-  `Scope.notes`. Another option of an ALTER is refused: the expiry of a table or of its partitions takes rows away, a demanded filter
+  `Scope.notes`. Another option of an ALTER is refused: the expiry of a table takes its rows away, a demanded filter
   makes later queries fail, a rounding mode changes the values that are written, a policy changes what a reader gets.
 
 **Default values.** The analyzer never says what the default of a column is, neither at a DEFAULT nor at a column an INSERT leaves out.
@@ -128,7 +129,9 @@ structure ScopeVar where
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
 * `copied` — LIKE、COPY、CLONE の元のテーブル。スクリプトの外のものについては、NOT NULL、長さ、既定の値が無いことを前提にしている。元のテーブルが
-  分割の期限を持つなら、新しいテーブルも持つので、変換が断る（`Translate.checkScopes`） -/
+  分割の期限を持つなら、新しいテーブルも持つので、変換が断る（`Translate.checkScopes`）
+* `fading` — 文が分割の期限を設定したテーブルと、そこから LIKE、COPY、CLONE で作ったテーブル。どの行も、いつ消えてもよいものとして扱う。消して作り直しても、
+  ここからは除かない -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -140,6 +143,7 @@ structure Scope where
   notes : List String := []
   ended : List String := []
   copied : List String := []
+  fading : List String := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
@@ -983,12 +987,21 @@ where
 def demandsFilter (os : List RawOption) : Bool :=
   os.any fun (_, n, v, _) => n == "require_partition_filter" && (hoursFromNow.literal? v.msg >>= (·.get? "bool_value")) != some [.bool false]
 
+/-- Which rows go is not read from the value: the model lets every row go.
+
+意味: 分割の期限の設定であること。 -/
+def expiresPartitions (o : RawOption) : Bool := o.2.1 == "partition_expiration_days"
+
 /-- 意味: 新しいテーブルの設定を断る理由。 -/
 def optionReasons (os : List RawOption) : List ReadRefusal :=
-  os.filterMap fun (_, n, v, _) =>
-    if harmlessOptions.contains n || (n == "expiration_timestamp" && hoursFromNow v.msg) then none
+  os.filterMap fun (q, n, v, x) =>
+    if harmlessOptions.contains n || expiresPartitions (q, n, v, x) || (n == "expiration_timestamp" && hoursFromNow v.msg) then none
     else some (.value "ResolvedOptionProto" "name" n (", ".intercalate harmlessOptions ++
-      ", and expiration_timestamp as a number of hours from now; a partition expiration is set in the configuration of the node"))
+      ", partition_expiration_days, and expiration_timestamp as a number of hours from now"))
+
+/-- 意味: 文が、テーブル `name` に分割の期限を設定した後に見えるもの。 -/
+def Scope.fades (s : Scope) (name : String) (os : List RawOption) : Scope :=
+  if os.any expiresPartitions then { s with fading := s.fading ++ [name] } else s
 
 /-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの）。 -/
 def expiryNotes (c : RawTable) : List String :=
@@ -1052,7 +1065,7 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
     | some t =>
       if t.cols = cols then
         let s := s.relies t (t.cols.map (·.1))
-        .ok ({ t with name := name, made := true }, { s with copied := s.copied ++ [source] })
+        .ok ({ t with name := name, made := true }, { s with copied := s.copied ++ [source], fading := s.fading ++ if s.fading.contains source then [name] else [] })
       else refuse (.inconsistent "ResolvedCreateTableStmtProto" ("the columns of " ++ source ++ " are not those that were declared"))
     | none =>
       if source == s.target || (s.dropped ++ s.ended).contains source then notCovered what ("the table " ++ source ++ ", which does not exist here") "a table that exists"
@@ -1084,6 +1097,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
   withReasons (optionReasons options ++ defs.flatMap fun d => alterReasons ((d.2.2.1.map (·.2.1)).getD [])) (.ok ())
+  let s := s.fades name options
   let s := if demandsFilter options then { s with notes := s.notes ++ ["CREATE TABLE " ++ name ++
     " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."] } else s
   -- a table of this name that ended with an earlier job is not there any more
@@ -1160,6 +1174,14 @@ def Scope.passOver (s : Scope) (what name effect : String) (table quiet : Bool) 
     notCovered what ("the table " ++ name ++ ", which does not exist here") "an object that exists"
   else .ok ([], { s with notes := s.notes ++ [what ++ " on " ++ name ++ " " ++ effect ++
     ", not rows or columns. Confirm outside that the statement succeeds: the object exists and the permission is given."] })
+
+/-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
+
+意味: テーブル `name` の設定 `os` だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。 -/
+def Scope.setOptions (s : Scope) (what name : String) (os : List RawOption) (quiet : Bool) : V (List Command × Scope) :=
+  if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
+    notCovered what ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
+  else withReasons (alterReasons (os.filter (!expiresPartitions ·))) ((s.fades name os).passOver what name "changes what is written about it" true quiet)
 
 /-! ## ALTER TABLE on columns -/
 
@@ -1406,14 +1428,11 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
   | .alter view (path, actions, quiet) =>
     match actions.mapM RawAction.only? with
-    | some os =>
-      withReasons (alterReasons os.flatten)
-        (s.passOver (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) "changes what is written about it" true (quiet.getD false))
+    | some os => s.setOptions (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) os.flatten (quiet.getD false)
     | none =>
       if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
       else s.alterOf (pathName path) (quiet.getD false) actions
-  | .options path os quiet =>
-    withReasons (alterReasons os) (s.passOver "ALTER TABLE" (pathName path) "changes what is written about it" true (quiet.getD false))
+  | .options path os quiet => s.setOptions "ALTER TABLE" (pathName path) os (quiet.getD false)
 
 /-! ## Variables -/
 

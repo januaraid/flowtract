@@ -548,6 +548,7 @@ end JsonFact
 
 instance : Partly JsonFact where
   entry := JsonFact.entry
+  lasting _ _ := true
   code := JsonFact.code
   ctor := JsonFact.ctor
   all := JsonFact.all

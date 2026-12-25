@@ -39,8 +39,8 @@ theorem order_sat (as : List AssumptionDef) (has : ∀ a ∈ as, a = ordersPrese
   · obtain rfl := List.mem_singleton.1 ht
     exact ⟨_, rfl, by decide⟩
   · rcases has a ha with rfl | rfl
-    · exact ⟨by simp [ordersPresent], _, rfl⟩
-    · exact ⟨by simp [noZeroAmountOrders], _, rfl, by decide⟩
+    · exact fun _ => ⟨_, rfl⟩
+    · exact fun _ => ⟨_, rfl, by decide⟩
 
 theorem common_sat : satShown Shop.CommonReview.Goals.model [] [ordersPresent] .filled :=
   order_sat _ (by simp)

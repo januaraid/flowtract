@@ -458,11 +458,11 @@ report whose target is a view and whose closure has only views (`viewScopeOf`).
 def viewScope : String :=
   "The target is a logical view. What is verified is the view's own query: the rows it yields at a moment of reference, for every input database that satisfies the premises at that moment. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
 
-/-- Whether the target is a logical view, also where the model has the rows it shows as a last table (`Translate.settled`).
+/-- Whether the target is a logical or a materialized view, also where the model has the rows it shows as a last table (`Translate.settled`).
 
-意味: 最終成果物が論理ビューであるか。 -/
+意味: 最終成果物が論理ビューかマテリアライズドビューであるか。 -/
 def viewTarget (d : Translate.Delivered) : Bool :=
-  d.nodes.any fun n => n.name == d.target && n.kind == Adapter.kindName .view
+  d.nodes.any fun n => n.name == d.target && (n.kind == Adapter.kindName .view || n.kind == Adapter.kindName .materializedView)
 
 /-- Whether a run of the closure builds a table; a view target over tables counts, for the model has its rows as a last table.
 
@@ -718,13 +718,15 @@ def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSq
       else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact.")), ("namesText", .str namesScope)])
 
 def builtinValueLine (x : GoogleSql.Core.BuiltinValue) : String :=
-  x.fn.entry.text ++ "(" ++ ", ".intercalate (x.args.map valueText) ++ ") = " ++
+  (match x.node with
+    | some n => "in node " ++ n ++ ": "
+    | none => "") ++ x.fn.entry.text ++ "(" ++ ", ".intercalate (x.args.map valueText) ++ ") = " ++
     match x.result with
     | .ok v => valueText v
     | .error e => "failure: " ++ errorText e
 
 def builtinValueJson (x : GoogleSql.Core.BuiltinValue) : Json :=
-  .obj [("function", .str x.fn.entry.text), ("arguments", .arr (x.args.map valueJson)), ("text", .str (builtinValueLine x))]
+  .obj [("function", .str x.fn.entry.text), ("arguments", .arr (x.args.map valueJson)), ("node", optStr x.node), ("text", .str (builtinValueLine x))]
 
 /-- 意味: 反例が仮定した、外部の処理の答え 1 つの文書。答えが失敗なら `failure`。 -/
 def answerJson (x : ExternalAnswer) : Json :=
@@ -1150,7 +1152,7 @@ def premiseJson : OutsidePremise → Json
       ("text", .str "Nothing outside the dependency closure (other actions, hooks, other projects, manual changes) writes these tables between the statements of the run.")]
   | .standardUpdate =>
     .obj [("kind", .str "standardUpdate"),
-      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, a table that keeps its content is updated by the statements shown for its case, and a logical view is created with the query of its node.")]
+      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, a table that keeps its content is updated by the statements shown for its case, and a logical or materialized view is created with the query of its node.")]
   | .existingSchema e =>
     .obj [("kind", .str "existingSchema"), ("table", .str e.table),
       ("columns", .arr (e.columns.map fun c => .obj [("name", optStr c.name), ("type", .str c.type.text)])),
@@ -1189,9 +1191,10 @@ def generatedPremises (T : Translate.Delivered) : List PrintedPremise :=
 /-- That the external inputs keep their rows during a run: a premise where a run sends more than one statement over them, that is, where
 it builds a table. A closure of views is evaluated by one statement.
 
-意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという前提。閉包がテーブルを作り、外部の入力テーブルを持つときだけある。 -/
+意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという前提。閉包がテーブルを作り、外部の入力テーブルを持つときだけある。
+閉包の操作が残すテーブルは、入力ではないので、挙げない。 -/
 def inputsUnchangedOf (i : Input) : List PrintedPremise :=
-  if buildsTables i.translation && !i.model.inputs.isEmpty then [.inputsUnchanged (i.model.inputs.map (·.table))] else []
+  if buildsTables i.translation && !i.translation.inputs.isEmpty then [.inputsUnchanged (i.translation.inputs.map (·.table))] else []
 
 /-- The outside premises of a run: those of the report, the concrete schema of every
 declared input table (which column of which table is expected to be what), that these tables hold still during the run, the contracts of the external
@@ -1979,7 +1982,7 @@ def premiseText : OutsidePremise → String
   | .noInterference _ =>
     "Nothing outside the dependency closure writes the tables of the closure during the run."
   | .standardUpdate =>
-    "The framework replaces the table of each node as a whole by the result of its query, updates a table that keeps its content by the statements shown for its case, and creates a logical view with the query of its node."
+    "The framework replaces the table of each node as a whole by the result of its query, updates a table that keeps its content by the statements shown for its case, and creates a logical or materialized view with the query of its node."
   | .existingSchema e => existingSchemaText e
   | .inputSchema t => Translate.inputSchemaText t
 
@@ -2162,7 +2165,7 @@ def contractLean (c : ContractDecl) : String :=
     ", rows := ⟨" ++ toString c.rows.min ++ ", " ++ optNat c.rows.max ++ "⟩, same := " ++
     (match c.same with
       | none => "none"
-      | some x => "some ⟨" ++ (match x.scope with | .statement => ".statement" | .run => ".run") ++ ", " ++
+      | some x => "some ⟨" ++ (match x.scope with | .statement => ".statement" | .run => ".run" | .apart n => "(.apart " ++ leanStr n ++ ")") ++ ", " ++
           (match x.columns with
             | some l => "some " ++ list (l.map toString)
             | none => "none") ++ "⟩") ++
@@ -2245,6 +2248,7 @@ theorem with it, so a module left over from another run makes the proof not acce
 例: `def «R-01.positive».post : Prop := Flowtract.Verify.postGoal model Shop.amountsPositive []`。 -/
 def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Name) : String :=
   let stated := fun (p : Spec.Proposition) => i.system.commonAssumptions ++ p.assumptions
+  let made := ((i.translation.warnings.filter fun w => ["seed_load", "disabled_table_is_input"].contains w.code).map (·.subject)).eraseDups
   -- the goals of a pipeline with cases are defined in a module of their own
   "import Flowtract.Verify\n" ++ (if i.model.plain?.isSome then "" else "import Flowtract.Verify.Cases\n") ++
   String.join (imports.map fun m => "import " ++ m.toString ++ "\n") ++
@@ -2258,6 +2262,8 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   (if i.model.contracts.isEmpty then "" else ", that external processing satisfies its contracts") ++
   (if i.translation.premises.isEmpty then "" else ", that the sizes the SQL measures fit INT64") ++
   (if i.model.clocks.isEmpty then "" else ", that the statements that\nuse the current time, and the one that makes the target, begin from 2000-01-01 on and before 2100-01-01 (UTC), in the order of the run") ++ ".\n" ++
+  (if made.isEmpty then "" else "NOT VERIFIED is the processing that makes the rows of these input tables (a dbt seed, or a Dataform table\ndeclared disabled): " ++
+    ", ".intercalate (made.map inComment) ++ ".\nWhat a proof needs of their rows has to be a stated assumption.\n") ++
   "A verification is established only if the goal of normal execution (`normalExecution`) is\nproved as well.\n-/\n\n" ++
   "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
   (match i.model.plain? with

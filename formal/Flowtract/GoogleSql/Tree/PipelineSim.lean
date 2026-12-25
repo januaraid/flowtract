@@ -82,14 +82,14 @@ def _root_.Flowtract.GoogleSql.Core.RunWorld.Varies (E E' : RunWorld) : Prop :=
 
 theorem varies_at (h : E.Varies E') (n : String) : (E.at n).Varies (E'.at n) := ⟨congrFun h.1 n, h.2⟩
 
-theorem varies_of {n : String} (h : (E.at n).Varies w) : E.Varies ⟨E.day, E.fns, w.ext⟩ ∧ (⟨E.day, E.fns, w.ext⟩ : RunWorld).at n = w :=
+theorem varies_of {n : String} (h : (E.at n).Varies w) : E.Varies { E with ext := w.ext } ∧ ({ E with ext := w.ext } : RunWorld).at n = w :=
   ⟨⟨rfl, h.ext⟩, by obtain ⟨e, x⟩ := w; have := h.env; simp only [RunWorld.at] at this ⊢; rw [this]; rfl⟩
 
 theorem varies_conforms (h : E.Varies E') {cs : List Core.Contract} (hE : E.Conforms cs) : E'.Conforms cs :=
   fun n => (varies_at h n).conforms (hE n)
 
 /-- The world `E'`, but `w` in the node `n`. -/
-def patch (E' : RunWorld) (n : String) (w : World) : RunWorld := ⟨E'.day, E'.fns, fun s => if s.node = n then w.ext s else E'.ext s⟩
+def patch (E' : RunWorld) (n : String) (w : World) : RunWorld := { E' with ext := fun s => if s.node = n then w.ext s else E'.ext s }
 
 theorem patch_varies {n : String} (h : E.Varies E') (hw : (E.at n).Varies w) : E.Varies (patch E' n w) :=
   ⟨h.1, fun s f a => by
@@ -420,7 +420,7 @@ theorem varies_refl (E : RunWorld) : E.Varies E := ⟨rfl, fun s _ _ => ⟨s, rf
 
 theorem patch_run {n : String} (q : Rel) (ch : Choice) :
     q.run ((patch E' n w).at n) db ch n = q.run (⟨E'.env n, w.ext⟩ : World) db ch n :=
-  run_local (E := patch E' n w) (E' := ⟨E'.day, E'.fns, w.ext⟩) rfl (fun s hs => by funext f a; simp [patch, hs]) q ch
+  run_local (E := patch E' n w) (E' := { E' with ext := w.ext }) rfl (fun s hs => by funext f a; simp [patch, hs]) q ch
 
 /-- **A run of the nodes, as their trees say it, does not fail, and the core knows its result.** -/
 theorem Nodes.sim (hT : TablesOk D0 T db0) (hE : E.Conforms D0.core.contracts) {inv : Database → Prop} :

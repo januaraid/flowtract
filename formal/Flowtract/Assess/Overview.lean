@@ -71,11 +71,11 @@ def Standing.word : Standing → String
   | .needsDefinition => "needsDefinition"
 
 def Standing.text : Standing → String
-  | .within => "within the range: the SQL can be converted (nothing is proved by this)"
-  | .needsDefinition => "within the range only after an external contract is declared for a function or a model; no other obstacle was found, as far as the SQL could be examined without it"
+  | .within => Class.inRange.name ++ ": the SQL can be converted (nothing is proved by this)"
+  | .needsDefinition => Class.inRange.name ++ " only after an external contract is declared for a function or a model; no other obstacle was found, as far as the SQL could be examined without it"
   | .outside => "outside the range: a feature this version does not support was found (information can be missing besides)"
-  | .missingInformation => "cannot be determined yet, because information is missing: the columns of an input table, the declaration of a table the SQL reads, or a compile result of dbt; no unsupported feature was found so far"
-  | .undetermined => "cannot be determined: the SQL could not be analysed or not be examined as a whole, and no missing information was found; no unsupported feature was found so far"
+  | .missingInformation => Class.undetermined.name ++ " yet, because information is missing: the columns of an input table, the declaration of a table the SQL reads, or a compile result of dbt; no unsupported feature was found so far"
+  | .undetermined => Class.undetermined.name ++ ": the SQL could not be analysed or not be examined as a whole, and no missing information was found; no unsupported feature was found so far"
   | .defective => "not judged: the compiled project has a defect there"
 
 /-- 意味: 位置づけが `s` である対象の数。 -/
@@ -266,13 +266,17 @@ def NextStep.word : NextStep → String
 def NextStep.names : NextStep → List String
   | .repair ns | .compileResults ns | .metadata ns | .declareSource ns | .contract ns | .unsupported ns | .formalize ns => ns
 
+/-- 意味: 未対応の機能を報告する先と、そこに書いてはならないこと。送るのは利用者であり、許しなく送らないことは `Applicability.Permission.sendOut` が述べる。 -/
+def reportPlace : String :=
+  "https://github.com/januaraid/flowtract/issues/new?template=feature_request.yml (public: nothing confidential belongs there, so no SQL, no name of a table or a project and no part of this diagnosis; name the feature and make up an example; https://github.com/januaraid/flowtract/blob/main/docs/feedback-guide.md says how)."
+
 def NextStep.text : NextStep → String
   | .repair _ => "The compiled project has nodes with a defect. Show them to the user; after the repair, compile again. Until then translate and verify refuse the whole project."
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
   | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported."
   | .declareSource _ => "The SQL of these nodes reads a table that is neither built nor declared by the project. The details of the node name it; ask the user whether the declaration is missing."
   | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is known from it only for a built-in function the analyzer knows."
-  | .unsupported _ => "These nodes use a feature this version does not support; the details of each node say which. Report it. Do not rewrite the SQL only to get past it."
+  | .unsupported _ => "These nodes use a feature this version does not support; the details of each node say which. The user can report it: " ++ reportPlace ++ " Do not rewrite the SQL only to get past it."
   | .formalize _ => "For these final tables requirements can be written now: flowtract init, then flowtract instruct --task formalize. Whether a requirement can be proved is not known yet."
 
 /-- 意味: ノード自身の妨げか、対象の閉包の全体についての妨げに、`p` に当てはまるものがあるノードの名前。 -/

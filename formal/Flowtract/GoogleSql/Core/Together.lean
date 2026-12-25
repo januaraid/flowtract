@@ -375,8 +375,10 @@ theorem premises_together {D : Decls} {nodes : Closure} {target : String} (env :
       (∀ required, Required required (emptyInputs D)) ∧
       ∀ st, ∀ k ∈ sizes nodes target, SizeFits E nodes target (emptyInputs D) st k := by
   obtain ⟨w, he, hw⟩ := World.exists_conforming env hn hr
-  refine ⟨⟨fun _ => env.toClock, env.fns, w.ext⟩, fun _ => rfl, fun n => ?_, emptyInputs_fits D, emptyInputs_required D, fun st => ?_⟩
-  · subst he; exact hw
+  refine ⟨⟨fun _ => env.toClock, env.fns, w.ext, fun _ => env.fns⟩, fun _ => by simp only [RunWorld.env, Fns.mix_self], fun n => ?_, emptyInputs_fits D, emptyInputs_required D, fun st => ?_⟩
+  · subst he
+    rw [show RunWorld.at ⟨fun _ => w.env.toClock, w.env.fns, w.ext, fun _ => w.env.fns⟩ n = w by simp only [RunWorld.at, RunWorld.env, Fns.mix_self]]
+    exact hw
   · exact sizes_enough.2 (run_calm (fun n h => by simp [emptyInputs, h]) hc st)
 
 /-- 題名: 証明された要求は、少なくとも空の入力に対して、実際の実行について述べている

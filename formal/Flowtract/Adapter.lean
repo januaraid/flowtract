@@ -34,13 +34,13 @@ This module is what is common to the frameworks:
   incremental one), a declaration of an update on a node that is not incremental, and
   declared dependencies that cannot be ordered — a dependency cycle (`normalize_ok_iff`,
   `incomplete_incremental_rejected`, `dependencyOrder_sound`, `normalize_acyclic`). A node
-  of another kind (an operation, a seed, a test, …) needs no SQL: it is carried so that
-  nothing a table depends on is dropped, and is never supported.
+  of another kind (a snapshot, a test, …) needs no SQL: it is carried so that
+  nothing a table depends on is dropped, and is never supported. The SQL of an operation is a list of statements and no query.
 * The digest of a node covers its whole definition: its kind, the creation query, the
   declaration of the update with both the declaration as written and the mapped update,
   and the declared features without formal meaning (`Definition`, `normalize_nodes`).
-* A declared feature without formal meaning, a node kind that is not table, view or
-  incremental, and an update that the mapping rule gives no formal meaning make the node
+* A declared feature without formal meaning, a node kind that is not table, view,
+  incremental or operation, and an update that the mapping rule gives no formal meaning make the node
   unsupported in the graph: the verification is never established
   (`unsupported_node_rejected`, `declared_unsupported_rejected`, `mapped_other_rejected`)
   and the report names the node and the feature (`Flowtract.declared_unsupported_located`).
@@ -165,6 +165,16 @@ structure RawIncremental where
   statement : UpdateStatement := .unknown "not declared"
   deriving DecidableEq, Repr
 
+/-- Which rows a materialized view may show, by its declaration.
+
+意味: マテリアライズドビューが、どの時点の行を返してよいと宣言されているか。
+* `current` — 読んだ時点の行だけ（古さの許容が無い）。
+* `older` — もとのテーブルの、いまより前の内容からの行を返してよい（`max_staleness` など）。もとのテーブルごとに、時点が違ってもよい。
+* `olderByPartition` — そのうえ、ビューが分割されていて、パーティションごとに、時点が違ってもよい。 -/
+inductive Freshness where
+  | current | older | olderByPartition
+  deriving DecidableEq, Repr
+
 /-- The compiled definition of a node: what its digest covers.
 
 意味: ノードのコンパイル済みの定義。識別値（ダイジェスト）を計算する対象で、ノードの種別、作成の
@@ -188,6 +198,10 @@ structure Definition where
   contract : List ContractColumn
   /-- 意味: このノードのテーブルに設定する期限で、どの行が消えうるか。 -/
   expires : Schema.Expiry
+  /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。 -/
+  serves : Freshness
+  /-- 意味: テーブルを作るのが SQL でなくプログラムであるとき、そのプログラムを表す文字列。無ければ「なし」。 -/
+  external : Option String := none
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -250,9 +264,18 @@ structure RawNode where
   意味: このノードのテーブルに設定する期限（パーティションの有効期限）で、どの行が消えうるか。消えうる行は、いつ消えてもよいものとして
   扱う（`Translate.losing`、`Translate.Script.commands`）。分割か日数が分からなければ、どの行も消えうる。 -/
   expires : Schema.Expiry := .never
+  /-- The program that makes the table, where the artifact has a program and no SQL. Flowtract gives the program no meaning:
+  the text only identifies it, and the rows of the table are those an external contract permits.
+
+  意味: テーブルを作るのが SQL でなくプログラム（dbt の Python のモデル、独自の方法で実体化するモデル、Dataform の実行時にコンパイルされるテーブル）で
+  あるとき、そのコードと、成果物にある入力の設定を書いた文字列。Flowtract は、その中身に意味を与えない。識別にだけ使う。
+  SQL から作るノードでは「なし」。例: Python のコード `def model(dbt, session): …`。 -/
+  external : Option String := none
   /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列の名前。Dataform のテーブルだけが持つ。クエリがその列を出力しなければ、作成は
   毎回失敗する。例: `created_at`。 -/
   layout : List String := []
+  /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。ほかの種別では、いつも `current`。 -/
+  serves : Freshness := .current
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に
@@ -269,19 +292,32 @@ def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawN
 
 /-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
 def RawNode.definition (n : RawNode) : Definition :=
-  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract, n.expires⟩
+  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract, n.expires, n.serves, n.external⟩
 
-/-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、増分更新）かどうか。これらの種別の
-ノードは、テーブルを作るクエリを必ず持つ。
+/-- A table made by a program has no SQL, and that is no defect. For a view or an incremental node the program is no substitute.
 
-例: 操作（operation）と「その他」は偽。 -/
-def supportedNodeKind (k : NodeKind) : Bool := k == .table || k == .view || k == .incremental
+意味: 要るはずのコンパイル済み SQL が無いこと。プログラムが作るテーブルには、SQL が無くてよい。 -/
+def RawNode.sqlMissing (n : RawNode) : Bool :=
+  n.compiledSql.isNone && !(decide (n.kind = .table) && n.external.isSome)
+
+theorem RawNode.sqlMissing_iff (n : RawNode) :
+    n.sqlMissing = false ↔ n.compiledSql.isSome = true ∨ (n.kind = .table ∧ n.external.isSome = true) := by
+  unfold RawNode.sqlMissing
+  cases n.compiledSql <;> simp
+
+/-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、マテリアライズドビュー、増分更新、操作）かどうか。これらの種別の
+ノードは、コンパイル済みの SQL を必ず持つ。操作の SQL は、テーブルを作る 1 つのクエリではなく、文の並びである。文が対応範囲に
+あるか、操作がどのテーブルを書くかは、ここでは分からない。変換が、文を 1 つずつ読んで決める。
+
+例: 操作（operation）は真。「その他」は偽。 -/
+def supportedNodeKind (k : NodeKind) : Bool := k == .table || k == .view || k == .materializedView || k == .incremental || k == .operation
 
 /-- 意味: ノードの種別を、報告のために文字にしたもの。「その他」は成果物に書かれた種別の名前。 -/
 def kindName : NodeKind → String
   | .table => "table"
   | .view => "view"
   | .incremental => "incremental"
+  | .materializedView => "materialized view"
   | .operation => "operation"
   | .other name => name
 
@@ -299,7 +335,7 @@ meaning.
 読み取りの時点では対応範囲の外にある理由が見つかっていない（SQL が対応範囲にあるかどうかは、
 ここでは分からない）。
 
-例: Dataform の操作のノードでは（`node kind`、`operation`）。 -/
+例: dbt の seed のノードでは（`node kind`、`seed`）。 -/
 def RawNode.unsupported (n : RawNode) : List (String × String) :=
   (if supportedNodeKind n.kind then [] else [("node kind", kindName n.kind)]) ++
     n.declaredUnsupported ++ n.updateUnsupported
@@ -499,6 +535,15 @@ theorem dependencyOrder_sound (e : Content) (S : List String) (h : dependencyOrd
 def stuckNodes (e : Content) : List String :=
   e.names.filter fun n => !(orderCandidate e).contains n
 
+/-- 題名: ノードの定義が同じなら、テーブルを作るプログラムも同じである
+
+The program is part of what is identified: a changed program changes the definition and, through its rendering, the digest.
+
+変数:
+* `a`、`b` — 2 つのノード。例: コードを直す前と後の `py_order_counts` -/
+theorem definition_external (a b : RawNode) (h : a.definition = b.definition) : a.external = b.external :=
+  congrArg Definition.external h
+
 /-- The defects of an extraction, in a fixed order.
 
 意味: 読み取った内容の欠陥の一覧（決まった順）。コンパイル済み SQL の無い、対応している種別の
@@ -506,7 +551,7 @@ def stuckNodes (e : Content) : List String :=
 増分クエリの欠落・増分更新でないノードの宣言、依存の循環。空なら、内容は整合している
 （`problems_eq_nil_iff`）。 -/
 def problems (e : Content) : List AdapterError :=
-  (e.nodes.filter fun n => supportedNodeKind n.kind && n.compiledSql.isNone).map
+  (e.nodes.filter fun n => supportedNodeKind n.kind && n.sqlMissing).map
       (fun n => .missingCompiledSql n.name) ++
   (e.names.filter fun n => decide (1 < e.names.count n)).map .duplicateNode ++
   (e.nodes.flatMap fun n =>
@@ -519,7 +564,7 @@ def problems (e : Content) : List AdapterError :=
 /-- A consistent extraction.
 
 意味: 読み取った内容が整合していること。テーブル・ビュー・増分更新のどのノードにもコンパイル済み
-SQL があり、ノード名に重複がなく、宣言された依存先がすべてノードかソースであり、ノードでも
+SQL があり（テーブルでは、それを作るプログラムでもよい）、ノード名に重複がなく、宣言された依存先がすべてノードかソースであり、ノードでも
 ソースでもある名前がなく、増分更新の宣言に欠落が無く（増分更新のノードには、増分クエリを含む
 宣言があり、ほかのノードには宣言が無い）、宣言された依存を依存先が先に来る順に並べられること
 （循環が無い）。
@@ -527,8 +572,9 @@ SQL があり、ノード名に重複がなく、宣言された依存先がす�
 例: ノード `mart.sales`（依存先 `stg.orders`）、`stg.orders`（依存先 `raw.orders`）とソース
 `raw.orders` からなり、両方のノードに SQL がある内容。 -/
 structure Consistent (e : Content) : Prop where
-  /-- Every table, view and incremental node has its compiled SQL. -/
-  compiled : ∀ n ∈ e.nodes, supportedNodeKind n.kind = true → n.compiledSql.isSome = true
+  /-- Every table, view and incremental node has its compiled SQL; a table may have the program that makes it instead. -/
+  compiled : ∀ n ∈ e.nodes, supportedNodeKind n.kind = true →
+    n.compiledSql.isSome = true ∨ (n.kind = .table ∧ n.external.isSome = true)
   /-- No node name twice. -/
   unique : e.names.Nodup
   /-- Every declared dependency is a node or a declared source. -/
@@ -551,14 +597,11 @@ theorem problems_eq_nil_iff (e : Content) : problems e = [] ↔ Consistent e := 
   simp only [problems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff,
     List.flatMap_eq_nil_iff, decide_eq_true_eq, Nat.not_lt, Bool.not_eq_true',
     Bool.not_eq_false, Bool.or_eq_true, List.contains_iff_mem,
-    List.filterMap_eq_nil_iff, Bool.and_eq_true, not_and, Option.isNone_iff_eq_none]
+    List.filterMap_eq_nil_iff, Bool.and_eq_true, not_and]
   constructor
   · rintro ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
     refine ⟨fun n hn hk => ?_, ?_, h3, fun s hs hm => ?_, h5, ?_⟩
-    · have := h1 n hn hk
-      cases hs : n.compiledSql with
-      | none => exact absurd hs this
-      | some _ => rfl
+    · exact n.sqlMissing_iff.1 (Bool.eq_false_iff.2 (h1 n hn hk))
     · rw [List.nodup_iff_count]
       intro a
       by_cases ha : a ∈ e.names
@@ -573,8 +616,8 @@ theorem problems_eq_nil_iff (e : Content) : problems e = [] ↔ Consistent e := 
   · intro hc
     refine ⟨⟨⟨⟨⟨fun n hn hk hs => ?_, fun a _ => ?_⟩, hc.resolved⟩, fun s hs => ?_⟩,
       hc.incremental⟩, by simp [hc.ordered]⟩
-    · have := hc.compiled n hn hk
-      simp [hs] at this
+    · rw [n.sqlMissing_iff.2 (hc.compiled n hn hk)] at hs
+      cases hs
     · exact List.nodup_iff_count.1 hc.unique a
     · simpa using hc.disjoint s hs
 
@@ -652,22 +695,24 @@ theorem normalize_ok_iff (refs : String → List String) (h : Definition → Dig
     rw [(problems_eq_nil_iff _).2 hc] at hp
     cases hp
 
-/-- 題名: コンパイル済み SQL の無いテーブル・ビュー・増分更新のノードを含む読み取り結果は、受け付けられない
+/-- 題名: コンパイル済み SQL の無いテーブル・ビュー・増分更新・操作のノードを含む読み取り結果は、プログラムが作るテーブルを除いて、受け付けられない
 
-A table, view or incremental node without compiled SQL is rejected.
+A table, view, incremental or operation node without compiled SQL is rejected. The one exception is a table for which the artifact has the program
+that makes it (`RawNode.external`); a view or an incremental node with a program and no SQL is rejected as well.
 
 変数:
 * `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
 * `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 公式のコンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったノード 2 個とソース 1 個
-* `n` — 読み取ったノードのうち、種別がテーブル・ビュー・増分更新で、コンパイル済み SQL のないもの。例: SQL が書かれていないノード `stg.orders`
+* `n` — 読み取ったノードのうち、種別がテーブル・ビュー・増分更新・操作で、コンパイル済み SQL のないもの。テーブルなら、それを作るプログラムも無い。例: SQL が書かれていないノード `stg.orders`
 * `g` — 任意の依存グラフ（読み取ったものがこれとして受け付けられることはない）。例: ノード `mart.sales`、`stg.orders` のグラフ -/
 theorem missing_sql_rejected (refs : String → List String) (h : Definition → Digest)
     (e : Extraction) (n : RawNode) (hn : n ∈ e.content.nodes)
-    (hk : supportedNodeKind n.kind = true) (hs : n.compiledSql = none) (g : Graph) :
+    (hk : supportedNodeKind n.kind = true) (hs : n.compiledSql = none) (hp : n.kind = .table → n.external = none) (g : Graph) :
     normalize refs h e ≠ .ok g := fun hg => by
-  have := ((normalize_ok_iff refs h e g).1 hg).1.compiled n hn hk
-  simp [hs] at this
+  rcases ((normalize_ok_iff refs h e g).1 hg).1.compiled n hn hk with h1 | ⟨h1, h2⟩
+  · simp [hs] at h1
+  · simp [hp h1] at h2
 
 /-- 題名: ノードでもソースでもない依存先を宣言したノードを含む読み取り結果は、受け付けられない
 
@@ -751,7 +796,7 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
       (nd.kind = .incremental →
         ∃ sql inc q, n.compiledSql = some sql ∧ n.incremental = some inc ∧
           inc.query = some q ∧
-          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract, n.expires⟩ ∧
+          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract, n.expires, n.serves, n.external⟩ ∧
           nd.incrementalRefs = some (refs q)) ∧
       (nd.kind ≠ .incremental → n.incremental = none) := by
   obtain ⟨hc, rfl⟩ := (normalize_ok_iff refs h e g).1 hg
@@ -760,7 +805,11 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
   refine ⟨n, hn, rfl, fun hk => ?_, fun hk => ?_⟩
   · have hk' : n.kind = .incremental := hk
     have hsome := hinc.1.1 hk'
-    have hsql := hc.compiled n hn (by simp [supportedNodeKind, hk'])
+    have hsql : n.compiledSql.isSome = true :=
+      (hc.compiled n hn (by simp [supportedNodeKind, hk'])).resolve_right fun hx => by
+        have hx := hx.1
+        rw [hk'] at hx
+        cases hx
     cases hi : n.incremental with
     | none => simp [hi] at hsome
     | some inc =>
@@ -1061,49 +1110,49 @@ def closureUnsupported (e : Content) (C : List String) : List (String × String 
 /-- What a node outside a closure may do besides writing its own table from its query.
 
 意味: 閉包の外のノードについて、読み取りが中身を確かめていないもの（理由の名前、内容）。対応範囲の外にある
-理由と、クエリの前後に実行する SQL。操作の本体の SQL は、種別が理由になるので、別には挙げない。
+理由と、クエリの前後に実行する SQL、操作の SQL。
 
 例: `pre_hook` を持つ dbt のモデルでは、（`SQL run beside the query (before)`、その SQL）。 -/
 def RawNode.unanalysed (n : RawNode) : List (String × String) :=
-  n.unsupported ++ ((n.runs.sqls.filter (·.1 != .operation)).map fun p =>
-    ("SQL run beside the query (" ++ p.1.name ++ ")", p.2)).eraseDups
+  n.unsupported ++ (n.runs.sqls.map fun p =>
+    (if p.1 = .operation then "SQL of an operation" else "SQL run beside the query (" ++ p.1.name ++ ")", p.2)).eraseDups
 
 /-- The nodes of the extraction outside a closure that may do more than write their own table, each with
-the reasons: its kind (an operation, a hook, a test, …), a declared feature without
-formal meaning, or SQL run before or after its query. That SQL is not analysed by
+the reasons: its kind (a hook, a test, …), a declared feature without
+formal meaning, SQL run before or after its query, or the SQL of an operation. That SQL is not analysed by
 the reading, so whether one of them writes a table of the closure is **not known**.
 
 意味: 依存閉包 `C` の外にあるノードのうち、対応しているノードでないもの（種別が対応していない、
-または意味を定めていない機能を宣言している）と、クエリの前後に SQL を実行するものの一覧（ノードの名前、理由の名前、内容）。こうした
+または意味を定めていない機能を宣言している）と、クエリの前後に SQL を実行するもの、操作の一覧（ノードの名前、理由の名前、内容）。こうした
 ノード（操作、フック、テスト、前後に文を実行するテーブルなど）の SQL は、読み取りでは解析しない
 ので、閉包の中のテーブルに書き込むかどうかは分からない。「書き込まない」とは言えないものの一覧で
 あり、「書き込む」ものの一覧ではない。
 
 例: 対象 `staging.order_events_log` の閉包の外にある操作 `op_purge_old_events` は、
-（その名前、`node kind`、`operation`）。 -/
+（その名前、`SQL of an operation`、その `DELETE` 文）。 -/
 def outsideUnanalysed (e : Content) (C : List String) : List (String × String × String) :=
   (e.nodes.filter fun n => !C.contains n.name).flatMap fun n =>
     n.unanalysed.map fun f => (n.name, f.1, f.2)
 
-/-- 題名: 依存閉包の外にあるノードの、対応範囲外の理由と、クエリの前後に実行する SQL は、どれも、解析していないものの一覧に挙がる
+/-- 題名: 依存閉包の外にあるノードの、対応範囲外の理由と、クエリのほかに実行する SQL（操作の SQL を含む）は、どれも、解析していないものの一覧に挙がる
 
-**閉包の外にあって対応しているノードでないものと、クエリの前後に SQL を実行するものは、理由とともに、すべて
+**閉包の外にあって対応しているノードでないもの、クエリの前後に SQL を実行するもの、操作は、理由とともに、すべて
 一覧に挙がる。**
 
 変数:
 * `e` — 読み取った内容。例: テーブル `staging.order_events_log` と操作 `op_purge_old_events`
 * `C` — 対象の依存閉包。例: `staging.order_events_log`
 * `n` — 閉包の外にあるノード。例: 操作 `op_purge_old_events`
-* `f` — そのノードが対応範囲の外にある理由の一つ。例: （`node kind`、`operation`）
-* `p` — そのノードがクエリの前後に実行する SQL の、役割と文字列。例: `pre_hook` の `delete` 文 -/
+* `f` — そのノードが対応範囲の外にある理由の一つ。例: （`node kind`、`seed`）
+* `p` — そのノードがクエリのほかに実行する SQL の、役割と文字列。例: 操作の `DELETE` 文、`pre_hook` の `delete` 文 -/
 theorem outsideUnanalysed_complete (e : Content) (C : List String) (n : RawNode)
     (hn : n ∈ e.nodes) (hC : n.name ∉ C) :
     (∀ f ∈ n.unsupported, (n.name, f.1, f.2) ∈ outsideUnanalysed e C) ∧
-    ∀ p ∈ n.runs.sqls, p.1 ≠ .operation → ∃ why, (n.name, why, p.2) ∈ outsideUnanalysed e C := by
+    ∀ p ∈ n.runs.sqls, ∃ why, (n.name, why, p.2) ∈ outsideUnanalysed e C := by
   have hin : ∀ f ∈ n.unanalysed, (n.name, f.1, f.2) ∈ outsideUnanalysed e C := fun f hf =>
     List.mem_flatMap.2 ⟨n, List.mem_filter.2 ⟨hn, by simpa using hC⟩, List.mem_map.2 ⟨f, hf, rfl⟩⟩
-  refine ⟨fun f hf => hin f (List.mem_append_left _ hf), fun p hp hr => ⟨_, hin (_, p.2) (List.mem_append_right _
-    (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, by simpa using hr⟩, rfl⟩)))⟩⟩
+  exact ⟨fun f hf => hin f (List.mem_append_left _ hf), fun p hp => ⟨_, hin (_, p.2) (List.mem_append_right _
+    (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, hp, rfl⟩)))⟩⟩
 
 /-! ## The verifications see the common graph only -/
 
@@ -1269,13 +1318,13 @@ theorem supportedKind_iff_unsupported_nil (refs : String → List String) (h : D
 /-- 題名: コンパイル成果物で、依存閉包のノードに対応範囲外の理由が 1 つでもあれば、検証は成立しない
 
 **A node that the reading finds outside the supported range never passes**: if the
-artifact the request names has, in the closure, a node of a kind that is not table, view
-or incremental, a node with a declared feature without formal meaning, or an incremental
+artifact the request names has, in the closure, a node of a kind that is not table, view,
+incremental or operation, a node with a declared feature without formal meaning, or an incremental
 node whose declared update has no formal meaning, the verification is not established —
 whatever the specification states and whatever evidence is presented.
 
 **読み取りが対応範囲の外にあると見つけたノードが依存閉包にあれば、検証は成立しない。** 種別が
-テーブル・ビュー・増分更新でないノード、意味を定めていない機能を宣言したノード、宣言された更新が
+テーブル・ビュー・増分更新・操作でないノード、意味を定めていない機能を宣言したノード、宣言された更新が
 意味を定めていないものに対応づけられた増分更新のノードのどれについても、仕様と証拠が何で
 あっても成立しない。
 

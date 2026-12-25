@@ -531,6 +531,22 @@ structure Warning where
 def settingWarnings (node : String) (ps : List (String × String)) : List Warning :=
   ps.map fun p => { code := "setting_premise", subject := node ++ ": " ++ p.1, confirm := p.2, node }
 
+/-- A table of the project whose rows are loaded from a file and not computed by SQL (a dbt seed). It is an
+external input: its columns are declared, and the declaration is compared with what the artifact says.
+
+意味: プロジェクトのテーブルのうち、行が SQL の結果ではなく、ファイルから読み込まれるもの（dbt のシード）。名前、成果物に書かれた列の型
+（列の名前と、書かれたままの型の名前）、ファイルの内容の識別値（成果物に記録されていれば）。
+
+例: `p.raw.country_names`、列 `code` は `string`、ファイルの識別値は SHA-256。 -/
+structure FileTable where
+  /-- 意味: テーブルの完全な名前。 -/
+  name : String
+  /-- 意味: 成果物に書かれた、列の名前と型の名前。書かれていない列は、ここに無い。 -/
+  types : List (String × String)
+  /-- 意味: ツールが記録した、ファイルの内容の識別値。記録されていなければ「なし」。 -/
+  checksum : Option String
+  deriving DecidableEq, Repr
+
 /-- What a reader delivers from the artifacts it is given.
 
 意味: 読み取りの規則が、与えられた成果物から作るもの全体。検証の対象になる読み取り結果、成果物に
@@ -564,7 +580,14 @@ structure Reading where
   /-- 意味: この読み取りの警告の一覧（`Warning`）。外で確認すべきことを、対象ごとに挙げる。終了
   コードを変えない。 -/
   warnings : List Warning := []
+  /-- 意味: 行がファイルから読み込まれるテーブル（dbt のシード）。どれも、名前は宣言されたソースの一覧にもある。 -/
+  fileTables : List FileTable := []
+  /-- 意味: 無効にされていて、どの実行も書き込まないテーブルの名前（Dataform の `disabled`）。どれも、宣言されたソースの一覧にもある。 -/
+  restingTables : List String := []
   deriving Repr
+
+/-- 意味: プロジェクトの要素でありながら、入力テーブルとして読むものの名前。dbt のシードと、Dataform の無効なテーブル。 -/
+def Reading.projectInputs (r : Reading) : List String := r.fileTables.map (·.name) ++ r.restingTables
 
 /-- 意味: 成果物に書かれた実行先から決まる、SQL の方言と実行エンジン。`bigquery` なら方言は
 `googlesql`、エンジンは `bigquery`。それ以外の実行先では、方言は決められないので空とし、

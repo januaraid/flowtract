@@ -91,7 +91,7 @@ reading_noun asMark : "何に頼るかの印"
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
 reading_phrase asMarkUnprotected : "条件に守られない式があることを示す印" := Mark.unprotected
-reading_phrase asMarkLaterRead : "テーブルができた後に読む論理ビューであることを示す印" := Mark.laterRead
+reading_phrase asMarkLaterRead : "テーブルができた後に読む論理ビューかマテリアライズドビューであることを示す印" := Mark.laterRead
 reading_phrase asMarkState : "実行の前からあるテーブルの列に頼ることを示す印" := Mark.state
 reading_phrase asMarkZone : "既定のタイムゾーンが UTC であることに頼ることを示す印" := Mark.zone
 reading_phrase asMarkStatements : "文について外で確かめることがあると示す印" := Mark.statements
@@ -99,6 +99,7 @@ reading_phrase asDeliveredStates (d : Translate.Delivered) : "{d}の、実行の
 reading_phrase asViewReadingPremise : "テーブルを読む論理ビューを、テーブルができた後に読むという前提の文" := Translate.viewReadingPremise
 reading_phrase asMarkEarlier : "テーブルを過去の時点の内容で読むことを示す印" := Mark.earlier
 reading_phrase asVisible (p : Project) (ts : List Schema.Table) : "{p}で、クエリの変換に見せるテーブル（{ts}と、その過去の版の宣言）" := p.visible ts
+reading_noun asReadingTexts : "対象のビューを、テーブルができた後に読むという前提の文の一覧" note "論理ビュー、いつも最新のマテリアライズドビュー、もとのテーブルより古い行を返しうるマテリアライズドビュー、の 3 つの文。" := Translate.readingTexts
 reading_phrase asMarkName (m : Mark) : "{m}を述べる決まった文" := m.name
 reading_phrase asAtomMark (m : Mark) : "{m}の決まった文を表す文字列" := Atom.mark m
 reading_phrase asMarkNameFn : "印ごとの決まった文を引く関数" := Mark.name

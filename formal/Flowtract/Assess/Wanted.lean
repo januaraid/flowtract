@@ -17,8 +17,7 @@ open Flowtract.GoogleSql.Tree (Token Decls)
 
 /-- 意味: 名前が `w` の関数（大文字）に、契約を書けること。関数の呼び出しの形をしていて、Flowtract が意味を与えていない。 -/
 def contractible (w : String) : Bool :=
-  !Translate.notCalls.contains w && (Translate.names w).isSome &&
-    !(Translate.ownNames.contains w && !(GoogleSql.Tree.usesOf (Translate.ownAnswered w)).isEmpty)
+  !Translate.notCalls.contains w && (Translate.names w).isSome && !GoogleSql.Tree.hasMeaning (Translate.ownAnswered w)
 
 /-- 意味: 契約の候補になる引数 1 つ。名前（無ければ空）と、型か種類（分からなければ「なし」）。 -/
 structure Param where

@@ -68,9 +68,28 @@ reading_phrase pcOneMoment (es : Core.Stages) (n : String) : "過去の版の名
   note "時点が名前に入っているか、書かれている問い合わせも、それを読む文も、1 つだけのとき。" := Translate.oneMoment es n
 reading_phrase pcVersionColumns (ts : List Schema.Table) (n : String) :
     "宣言{ts}で、過去の版{n}の列の名前、型、順序が、もとのテーブルと同じかどうか" := Translate.versionColumns ts n
-reading_phrase pcVersionOfView (es : Core.Stages) (n : String) : "過去の版{n}が、{es}の中の論理ビューの版かどうか" := Translate.versionOfView es n
+reading_phrase pcVersionOfView (es : Core.Stages) (n : String) : "過去の版{n}が、{es}の中の論理ビューかマテリアライズドビューの版かどうか" := Translate.versionOfView es n
 reading_phrase pcPastFault (ts : List Schema.Table) (ns : List (String × List (String × SqlType) × Core.Stage)) :
     "入力テーブル{ts}とノード{ns}のパイプラインの、過去の版の読み方を断る理由と、そのノード（断らなければ値なし）" := Translate.pastFault? ts ns
+
+reading_phrase pcUsesTable (rs vs ls : List String) (t : String) : "{rs}を読み、過去の版{vs}を挙げ、{ls}を書くノードの文が、テーブル{t}を名前で挙げるかどうか"
+  note "過去の版は、もとのテーブルを読むか、書くノードの文が挙げるときに数える。" := Translate.usesTable rs vs ls t
+reading_phrase pcNodeUses (n : Translate.CoreNode) (t : String) : "ノード{n}の文が、テーブルか過去の版{t}を名前で挙げるかどうか" := n.uses t
+reading_phrase pcDoneUses (d : Translate.Done) (t : String) : "{d}の文が、テーブルか過去の版{t}を名前で挙げるかどうか" := d.uses t
+reading_phrase pcNodeVersions (d : Translate.Delivered) (n : Translate.CoreNode) : "ノード{n}の文が挙げる過去の版のうち、{d}の入力テーブルであるもの" := d.versionsOf n
+reading_phrase pcLeftTables (n : String) (s : Tree.Stage) : "ノード{n}の処理{s}が、自分の名前のほかに残すテーブル" := Translate.leftTables n s
+
+/-! ## Expirations set by the statements of an operation -/
+
+reading_phrase pcScopeFading (s : Tree.Scope) : "{s}までの文が分割の期限を設定したテーブルと、その写し" note "どの行も、いつ消えてもよいものとして扱う。" := s.fading
+reading_phrase pcFadingExpiry (fs : List String) (t : String) (e : Schema.Expiry) : "テーブル{t}の期限（文が分割の期限を設定した{fs}にあれば、どの行も消えうるもの、ほかは{e}）" := Translate.fadingExpiry fs t e
+reading_phrase pcFadingNode (fs : List String) (n : Adapter.RawNode) : "{n}のテーブルが{fs}にあれば、どの行も消えうる期限を持つとしたもの" := Translate.fadingNode fs n
+reading_phrase pcOperationCommands (n : Adapter.RawNode) (ts : List Schema.Table) (fs : List String) (cs : List Tree.Command) :
+    "操作{n}の文の並び{cs}に、依存先{ts}のうち期限のあるものと、文が分割の期限を設定した{fs}の、消えうる行が欠けていてもよいことを書き加えたもの"
+  note "どちらも無ければ、同じ並び。" := Translate.operationCommands n ts fs cs
+
+reading_phrase pcLastingPlan (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (ts : List Schema.Table) (n : Adapter.RawNode) (s : Tree.Names) (texts : List String) :
+    "ビュー{n}の送るジョブ{texts}を、どのテーブルにも期限が無いものとして読んだ、問い合わせの計画か、まだ要る要求（読めなければ止まる理由、識別値の計算：{sha}、読み取りの材料：{desk}、宣言：{D}、依存先のテーブル：{ts}、前もって分かっている名前：{s}）" := Translate.lastingPlan sha desk D ts n s texts
 
 /-! ## Script.Lossy — tables that lose rows by age -/
 

@@ -1,3 +1,4 @@
+import Flowtract.Translate.Graph
 import Flowtract.Verify.Run
 import Flowtract.Translate.Faithful
 import Flowtract.GoogleSql.Core.Proper
@@ -57,42 +58,25 @@ every goal; a declared table that no statement names is no input, so its declara
 * `T` — 渡された変換
 * `t` — 外部の入力テーブル。例: `raw.orders` -/
 theorem inputs_legitimate {T : Delivered} (h : step sha si = .done format toFile T) :
-    ∀ t ∈ T.inputs, legitimateInput (graphOf T) (T.nodes.map (·.name)) t.table = true := by
+    ∀ t ∈ T.inputs, legitimateInput T.graph (T.nodes.map (·.name)) t.table = true := by
   intro t ht
   obtain ⟨h1, h2⟩ := step_apart h
   obtain ⟨n, hn, h3⟩ := step_inputs_read h t ht
-  have named : ∀ l : List CoreNode, (l.map (·.name)).Nodup → n ∈ l → l.find? (·.name == n.name) = some n := by
-    intro l hl hm
-    induction l with
-    | nil => cases hm
-    | cons y ys ih =>
-      rw [List.map_cons, List.nodup_cons] at hl
-      rcases List.mem_cons.1 hm with rfl | hm
-      · simp
-      · have hne : (y.name == n.name) = false := by simpa using fun e : y.name = n.name => hl.1 (e ▸ List.mem_map_of_mem hm)
-        rw [List.find?_cons, hne]; exact ih hl.2 hm
   have hs : t.table ∈ T.inputs.map (·.table) := List.mem_map_of_mem ht
-  have hres : (graphOf T).resolve t.table = some t.table := by
-    have c1 : ((graphOf T).nodes.filter fun nd => nd.name == t.table || nd.aliases.contains t.table) = [] := by
-      refine List.filter_eq_nil_iff.2 fun nd hnd => ?_
-      obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hnd
-      have : m.name ≠ t.table := fun e => h2 t ht (e ▸ List.mem_map_of_mem hm)
-      simp [this]
-    have c2 : (graphOf T).sources.filter (· == t.table) = [t.table] := by
-      show (T.inputs.map (·.table)).filter (· == t.table) = _
-      rw [List.filter_beq, (step_inputs h).count, ite_eq_left hs]; rfl
-    unfold Dependency.Graph.resolve Dependency.Graph.candidates
-    rw [c1, c2]; rfl
+  have hres := Delivered.graph_resolve (step_names_apart h) (List.mem_append_right _ hs)
+  -- no operation of the closure leaves an input
+  have hmk := Delivered.maker_input (step_checked h).ordered hs
+  have hne : t.table ≠ n.name := fun e => h2 t ht (e ▸ List.mem_map_of_mem hn)
   unfold legitimateInput
   simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
   refine .inl ⟨List.contains_iff_mem.2 hs, n.name, List.mem_map_of_mem hn, ?_⟩
-  rw [show (graphOf T).find? n.name = _ from (List.find?_map ..).trans (congrArg (Option.map _) (named _ h1 hn))]
-  simp only [Option.map_some, Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
-  refine ⟨by
-    simp only [List.contains_iff_mem, List.mem_filter, Bool.or_eq_true, List.mem_append]
-    exact ⟨h3.imp (·.2) (·.1), .inl hs⟩, t.table, ?_, hres⟩
-  refine List.mem_append_left _ (List.mem_append.2 ?_ : t.table ∈ n.reads ++ n.versions.filter (T.inputs.map (·.table)).contains)
-  exact (h3.imp (·.1) fun h => List.mem_filter.2 ⟨h.1, List.contains_iff_mem.2 hs⟩)
+  rw [Delivered.graph_find h1 hn]
+  simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
+  have hv : t.table ∈ n.versions → t.table ∈ T.versionsOf n := fun h => List.mem_filter.2 ⟨h, List.contains_iff_mem.2 hs⟩
+  refine ⟨List.contains_iff_mem.2 (List.mem_append.2 (h3.imp (fun h => List.mem_filter.2 ⟨List.mem_map.2 ⟨t.table, h.2, hmk⟩, ?_⟩) fun h => hv h.1)), t.table,
+    List.mem_append_left _ (List.mem_append.2 (h3.imp (fun h => List.mem_map.2 ⟨t.table, h.1, hmk⟩) fun h => hv h.1)), hres⟩
+  simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, List.contains_iff_mem]
+  exact ⟨hne, .inl hs⟩
 
 /-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
 
@@ -484,10 +468,10 @@ def SqlColumns (T : Delivered) (node : String) (cs : List OutputColumn) : Prop :
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
 * `T` — 渡された変換。例: `mart.valid_orders` の変換
-* `node` — ノードの名前。例: `mart.valid_orders`
+* `node` — ノードの名前。自分の名前のテーブルを残さない操作（出力を宣言していないもの）は除く。例: `mart.valid_orders`
 * `cs` — 読み取った出力の列。例: `order_id`、`customer_id`、`amount_cents`（どれも INT64） -/
 theorem outputColumns_of_run {T : Delivered} (h : step sha si = .done format toFile T)
-    (node : String) (cs : List OutputColumn) (hcs : outputColumnsOf T node = some cs) :
+    (node : String) (cs : List OutputColumn) (hown : ∀ n ∈ T.nodes, n.name = node → n.source.own? n.name ≠ none) (hcs : outputColumnsOf T node = some cs) :
     (∃ n ∈ T.nodes, n.name = node) ∧ SqlColumns T node cs := by
   unfold outputColumnsOf at hcs
   cases hf : T.nodes.find? (·.name == node) with
@@ -498,7 +482,7 @@ theorem outputColumns_of_run {T : Delivered} (h : step sha si = .done format toF
     obtain rfl : n.name = node := by simpa using List.find?_some hf
     subst hcs
     refine ⟨⟨n, hn, rfl⟩, fun p => ?_⟩
-    obtain ⟨y, hy, h1, h2, h3⟩ := step_outputs h n hn p
+    obtain ⟨y, hy, h1, h2, h3⟩ := step_outputs h n hn (hown n hn rfl) p
     exact ⟨y, hy, h1, by simpa [Function.comp_def] using h2, by simpa [Function.comp_def] using h3⟩
 
 /-- 題名: 終了コード 0 のとき、今回の SQL の最終テーブルの出力の列は、名前・型・順序のすべてで、どの命題の文が述べる列とも一致する
@@ -535,7 +519,7 @@ theorem verified_output_columns (i : Input) (L : Project)
     simp only [checkers]
     exact ite_eq_left rfl
   rw [hread] at hc
-  exact ⟨rd, hrd, (outputColumns_of_run hstep _ _ hc).2⟩
+  exact ⟨rd, hrd, (outputColumns_of_run hstep _ _ (step_target_own hstep) hc).2⟩
 
 /-- 題名: 終了コード 0 のとき、同じ最終テーブルについてのどの 2 つの命題の文も、同じ列（名前・型・順序）を述べている
 
@@ -705,7 +689,7 @@ theorem toPremise_inj {a b : AssumptionDef} (h : a.toPremise = b.toPremise) : a 
   obtain ⟨rfl, h⟩ := h
   have e : @p = @q := by
     funext m
-    exact congrFun (congrFun h m) ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external⟩
+    exact congrFun (congrFun h m) ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
   subst e
   rfl
 

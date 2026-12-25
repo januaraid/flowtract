@@ -18,13 +18,13 @@ open Flowtract.GoogleSql.Core (Each)
 * `D` — 解析木の宣言
 * `cs` — プロジェクトの契約の並び -/
 theorem ages_free {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.externs = externs cs) : GoogleSql.Tree.Aging.Free D := by
-  have hu : ∀ n ∈ GoogleSql.Tree.Aging.names, GoogleSql.Tree.usesOf ("GoogleSQL:" ++ n) ≠ [] := by decide +kernel
+  have hu : ∀ n ∈ GoogleSql.Tree.Aging.names, GoogleSql.Tree.hasMeaning (GoogleSql.Tree.builtin n).name = true := by decide +kernel
   intro n hn
   rw [h]
   refine List.all_eq_true.2 fun e he => decide_eq_true fun hs => ?_
   have h1 := (externs_not_builtin cs e he n hs).2
   rw [hs] at h1
-  exact hu n hn h1
+  rw [hu n hn] at h1; cases h1
 
 /-- 題名: 宣言のとおりの行を持つテーブルは、期限の規則が前提とする形をしている
 

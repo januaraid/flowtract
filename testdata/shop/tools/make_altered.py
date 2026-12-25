@@ -101,8 +101,9 @@ REAL_CASES = [
      "`--compiled-full-refresh`, with `dbt/creation/` as `--compiled`", "", INPUT, ""),
     ("dataform/compile.json",
      "The real compile result: `mart.jit_event_summary` is compiled at run time (`jitCode`), the "
-     "artifact has no query for it.",
-     "`--compiled`", "flowtract-fixture.mart.jit_event_summary", UNSUPPORTED, ""),
+     "artifact has no query for it. `read` carries the table with its program; `translate` asks for an "
+     "external contract and refuses the target without one (4; TRANSLATE-CASES.md).",
+     "`--compiled`", "flowtract-fixture.mart.jit_event_summary", DELIVERED, ""),
     ("dataform/compile.json",
      "The real compile result: the SQL of the view `mart.daily_revenue_ambiguous` "
      "(`definitions/invalid/`) is invalid in BigQuery (the column `amount_cents` is ambiguous). "

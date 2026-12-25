@@ -10,7 +10,8 @@ module converts the metadata of a table, as BigQuery writes it (`bq show --forma
 project:dataset.table`, the `Table` resource of the BigQuery API), into a
 `Flowtract.Schema.Table`, and renders declarations as the Lean source text of one
 constant. The conversion is deterministic and takes its input as a value: **nothing here
-connects to anything**; who obtains the metadata, and how, is outside Flowtract.
+connects to anything**; who obtains the metadata, and how, is outside Flowtract. The other form of the metadata, the rows of `INFORMATION_SCHEMA.COLUMNS`, is read by
+`Flowtract.Assess.Metadata`, for the diagnosis and for the declaration alike.
 
 ## What is read from a table resource
 
@@ -258,7 +259,7 @@ theorem Table.forWildcard_required (t : Table) (h : t.wildcard = true) :
 
 /-- What the importer takes, said where something else was given. -/
 def expectedMetadata : String :=
-  "expected is the whole table resource, an object with the members tableReference, schema and type (or an array of such objects): the output of `bq show --format=json <project>:<dataset>.<table>`, without the option --schema"
+  "expected is the whole table resource, an object with the members tableReference, schema and type (or an array of such objects): the output of `bq show --format=json <project>:<dataset>.<table>`, without the option --schema; or the rows of INFORMATION_SCHEMA.COLUMNS as a JSON array, each with table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type and collation_name"
 
 /-- 意味: テーブルの資源でなく、列の一覧だけ（`bq show --schema` の出力）の要素、または `fields` だけの
 スキーマに見えるか。テーブルの名前と種類が書かれていないので、宣言にはできない。

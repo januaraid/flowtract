@@ -345,10 +345,7 @@ theorem World.Conforms.renumber {w : World} {cs : List Contract} (h : w.Conforms
     (hρ : ∀ s, (ρ s).node = s.node) : (w.renumber ρ).Conforms cs := by
   intro c hc
   refine ⟨fun s a ha => (h c hc).permits (ρ s) a ha, fun k hk s s' a b t u hs ha hb hab ht hu => ?_⟩
-  refine (h c hc).same k hk (ρ s) (ρ s') a b t u ?_ ha hb hab ht hu
-  cases hk' : k.scope <;> rw [hk'] at hs
-  · exact (hρ s).trans (Eq.trans hs (hρ s').symm)
-  · trivial
+  exact (h c hc).same k hk (ρ s) (ρ s') a b t u (hs.of_node (hρ s) (hρ s')) ha hb hab ht hu
 
 /-- Another numbering of the calls of one operator. -/
 theorem World.Conforms.extRun {w : World} {cs : List Contract} (h : w.Conforms cs) (s : Site) (ρ : Nat → Nat) :

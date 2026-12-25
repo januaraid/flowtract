@@ -58,7 +58,7 @@
 
 ## 3. 境界の検査
 
-`formal/scripts/DialectBoundary.lean`（`verify.sh commit` の段階 `dialect-boundary`）は、コンパイルされた環境に Lean が記録した読み込みの関係から、領域のモジュールが直接・間接に読み込むのが、領域のモジュール、`Flowtract.Core.Outcome`、`Flowtract.Proto.*`、`Flowtract.Schema*`、`Flowtract.Adapter.Json`（宣言が読まれる JSON の値）、Lean 自身のモジュールだけであることを確かめる。例外は無い（E5-C3 の時点に在った 2 つの例外、`DmlEquiv` と `Resolved.Examples` は、モジュールごと無くなった）。
+`formal/scripts/DialectBoundary.lean`（`verify.sh commit` の段階 `dialect-boundary`）は、コンパイルされた環境に Lean が記録した読み込みの関係から、領域のモジュールが直接・間接に読み込むのが、領域のモジュール、`Flowtract.Proto.*`、`Flowtract.Schema*`、`Flowtract.Adapter.Json`（宣言が読まれる JSON の値）、Lean 自身のモジュールだけであることを確かめる。例外は無い（E5-C3 の時点に在った 2 つの例外、`DmlEquiv` と `Resolved.Examples` は、モジュールごと無くなった）。
 
 検査そのものは形式的に検証されていないので、同じ段階が毎回、許す相手から `Flowtract.Proto` を除いた写しを実行し、それが失敗し、`Flowtract.Proto` の読み込みが違反として報告されることを確かめる（監査の自己検査 audit-selftest と同じ考え方）。これはモジュールの構造の検査であり、定義の意味については何も言わない。モジュールが何を読み込むかは Lean の命題として述べられないので、形式命題は無い。
 

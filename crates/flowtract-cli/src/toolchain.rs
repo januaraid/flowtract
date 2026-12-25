@@ -227,8 +227,10 @@ fn toolchain() -> Result<&'static Path, String> {
         Found::Toolchain(prefix) => Ok(FOUND.get_or_init(|| prefix)),
         Found::WithoutLibrary => Err(format!("the Lean toolchain {}, whose shared libraries the programs of Flowtract use, was found without its shared library: it is not complete. {}", toolchain_name(), again())),
         Found::Nothing => Err(format!(
-            "the Lean toolchain {0}, whose shared libraries the programs of Flowtract use, is not installed (looked for among the toolchains of elan, for a `lean` of this version on PATH, and where `flowtract setup` puts it). Run `flowtract setup` once: it has the toolchain fetched and changes nothing else (`flowtract setup --plan yes` only shows what it would do). By hand, with elan (https://github.com/leanprover/elan): `elan toolchain install {0}`",
-            toolchain_name()
+            "the Lean toolchain {0}, whose shared libraries the programs of Flowtract use, is not installed (looked for among the toolchains of elan, for a `lean` of this version on PATH, and where `flowtract setup` puts it). Run `flowtract setup` once: it has the toolchain fetched and changes nothing else (`flowtract setup --plan yes` only shows what it would do). By hand, with elan (https://github.com/leanprover/elan): `elan toolchain install {0}`{1}",
+            toolchain_name(),
+            // (without this the place of `flowtract setup` would have been left out without a word)
+            flowtract_home().err().map_or(String::new(), |e| format!(". Not looked at was the place where `flowtract setup` puts it, because {}: give FLOWTRACT_HOME an absolute path", e))
         )),
     }
 }

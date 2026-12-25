@@ -127,6 +127,16 @@ def typedOf (f : Fn) : Option Core.Fn := do
 /-- 意味: `ops` に無く、`typedOf` だけで意味が決まる関数の、解析器での名前。 -/
 def typedNames : List String := ["GoogleSQL:typeof", "GoogleSQL:contains_substr", "GoogleSQL:regexp_extract_groups"]
 
+/-- 意味: `typedOf` が意味を定める呼び出しの、解析器での名前のすべて。 -/
+def typedAll : List String :=
+  typedNames ++ [castFormatName, typeLengthName, typeDigitsName, jsonFieldName, "GoogleSQL:date", "GoogleSQL:to_json", "GoogleSQL:to_json_string", "GoogleSQL:json_array",
+    "GoogleSQL:json_object", "GoogleSQL:json_set", "GoogleSQL:json_array_append", "GoogleSQL:json_array_insert", "GoogleSQL:format"]
+
+theorem typedOf_name {f : Fn} {g : Core.Fn} (h : typedOf f = some g) : f.name ∈ typedAll := by
+  simp only [typedOf, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, _, _, _, h⟩ := h
+  split at h <;> first | (rename_i e; rw [e]; decide) | cases h
+
 /-- 意味: 関数 `f` の、日付や時刻の部分の番号 `parts`、結果の型 `t`、引数の数 `n` での意味。引数の型によって意味の変わる関数では、その関数。 -/
 def calledFor (f : Fn) (parts : List Int) (t : Option SqlType) (n : Nat) : Option Op :=
   match typedOf f with

@@ -61,7 +61,7 @@
 
 ## 2. 外部入力テーブルのスキーマを Lean で宣言する
 
-パイプラインが読むが作らないテーブル（Dataform の declaration、dbt の source）のスキーマは、Lean で宣言する。Lean が正本であり、JSON などの別の管理の
+パイプラインが読むが作らないテーブル（Dataform の declaration と、`disabled: true` のテーブル、dbt の source と seed）のスキーマは、Lean で宣言する。Lean が正本であり、JSON などの別の管理の
 仕組みは無い。プロジェクトに、`List Flowtract.Schema.Table` 型の定数を 1 つ書く。`testdata/shop/dataform/flowtract/Shop/Inputs.lean` の例（抜粋）:
 
 ```lean
@@ -96,6 +96,9 @@ end Shop
 - 照合順序（collation）は列にだけ書ける。**STRUCT の中の項目には書く場所が無く、どの項目も照合順序を持たないことが、外部で確かめる前提になる。**
   照合順序つきの項目を持つテーブルは、メタデータからの変換が断る。手で書くときに、照合順序を落として STRING とだけ書いてはならない（検証の結果が、そのテーブルに当てはまらない）。
 - 1 つの宣言を、複数の要件体系から共有できる。
+- **dbt のシード**も、読むなら宣言する。どの列も REQUIRED と書かない（dbt は、どの列も NULL を許すテーブルに読み込む）。`column_types` に書いた型と違う宣言は
+  断られる（3）。シードの行を作る処理（ファイルの内容と読み込み）は、検証の対象に含まれない。Flowtract は CSV のファイルを読まないので、キーの一意性や NULL が無いことなど、行について頼ることは、要件の前提として書く。テーブルの行が
+  ファイルから読み込まれたものであること、dbt が推測した型などは、警告 `seed_load` が確認を求める。名前がワイルドカードテーブルに合うだけのシードは、警告 `wildcard_covers_input` が挙げる。シードそのものを `--target` に指定することはできない（3）。
 
 `flowtract.toml` の `[catalog]` に、定数の名前を書く:
 
@@ -125,6 +128,25 @@ def score : Contract :=
 
 def contracts : List Contract := [churn, score]
 ```
+
+**SQL の無いテーブル。** dbt の Python のモデル（`materialized` が `table`）、プロジェクトのマクロが定めた `materialized` を持つ dbt のモデル、
+Dataform の実行時にコンパイルされる通常のテーブルの行は、成果物の SQL からは決まらない。相手を `node:<テーブル>` とする、形 `table` の契約を書く。入力は、宣言された依存先のすべての行を 1 つに合わせた表である。
+
+- 最初の列は `source`（STRING）。その行がどのテーブルのものかを、完全な名前で示す。
+- ほかの列は `<テーブル>__<列>`。同じ名前のテーブルが 2 つあるなら `<データセット>__<テーブル>__<列>`。ほかの依存先の行では NULL になる。
+- 出力の列は、プログラムが作るテーブルの列と、名前も順も型も同じにする。
+
+```lean
+def pyOrderCounts : Contract :=
+  { callee := { fn := "node:my-project.mart.py_order_counts" }
+    form := .table [.string, .int64] [("customer_id", .int64), ("order_count", .int64)]
+    inputs := ["source", "stg_orders__customer_id"] }
+```
+
+契約が無ければ 4、列や形が合わなければ 3。プログラムは読まないので、契約に書いたことがすべてである。`allows` を書かなければ、型の合うどの行も
+ありうるとして扱う。`fails` を書かなければ、失敗しうるとして扱うので、正常実行は証明できない。契約に挙げない列や、宣言されていないものを読むプログラムでは、
+`same` を書かない。フック、`sql_header`、強制される契約、プロジェクトが作った設定を持つ、そのようなモデルは断る（4）。Python の増分更新のモデル、
+JiT のビューと増分テーブル、ノートブック、出力を宣言しない操作も断る（4）。
 
 ```toml
 [catalog]
@@ -164,11 +186,14 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
 - PowerShell では、`cmd` を通す: `cmd /c "bq show --format=json my-project:raw.orders > orders.json"`、`cmd /c "flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean"`。
   PowerShell には `<` が無く、Windows PowerShell 5.1 の `>` は UTF-16 で書き、パイプは ASCII の外の文字を別の文字に変える（列名が `????` になっても、エラーにならない）。`dataform compile --json` の出力を保存するときも同じである（UTF-16 の成果物は、理由とともに断る〔3〕）。
 - 入力は、1 つのテーブルの JSON（`bq show --format=json` の出力の全体。`tableReference`・`schema`・`type` を持つ）、または、そのようなテーブルの JSON の配列である（複数のテーブルを 1 つの定数にするときは、配列にまとめる）。
+- `INFORMATION_SCHEMA.COLUMNS` の行の JSON の配列も受け付ける。**診断（`flowtract assess --metadata`）のために用意したファイルを、そのまま渡せる**（`docs/assess-guide.md`。読み方は同じ定義である）。2 つの形を 1 つの配列に混ぜてもよいが、同じテーブルを 2 度入れると断る。
+  診断と違い、読めない項目が 1 つでもあれば全体を断る。STRING の照合順序が分からないテーブル（`collation_name` の項目が無いか、STRUCT の中に STRING がある）も、名前を挙げて断る。そのテーブルだけ、`bq show` の形で渡す。
+  行には、テーブルかビューかなどの種別が書かれていない。宣言するのがテーブルであることは、利用者が確かめる。
 - 出力は、`import Flowtract.Schema` で始まり、`def Shop.inputs : List Flowtract.Schema.Table := [...]` を定義するソースである。同じ入力からは、常に同じ文字になる。
   名前空間の中に置くなどの整形は、利用者が行ってよい（値を変えないこと）。
 - 列の一覧だけ（`bq show --schema` の出力）は断る。どのテーブルか、どの種別かが書かれていないためである。列の `description` は宣言に写さない。
 - 定数の名前を `<モジュール>.inputs` にすれば、出力をそのまま、`flowtract init` が書いた `Inputs.lean` と置き換えられる。
-- 受け付けるのは、種別が TABLE のものだけである。ビュー、マテリアライズドビュー、外部テーブル、スナップショット、種別の無いものは断る。
+- `bq show` の形で受け付けるのは、種別が TABLE のものだけである。ビュー、マテリアライズドビュー、外部テーブル、スナップショット、種別の無いものは断る。
 - 取り込み時刻で分割したテーブルには、疑似列 `_PARTITIONTIME`（日ごとの分割なら `_PARTITIONDATE` も）を宣言に加える。疑似列には `pseudo := true` が付き、`SELECT *` には現れない。
   値は NULL もあり得るとする（ストリーミングバッファにある行）。2 つの疑似列の値の関係など、要件の証明に要ることは、前提として書く。
 - 古い分割の行が期限で消えるテーブル（メタデータの `timePartitioning.expirationMs`）は、`columns` の後に、分割の列、単位、期限のミリ秒を持つ宣言になる。30 日なら `expires := .partitions "day" .day 2592000000`。
@@ -180,7 +205,7 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
   実行の途中で行が変わるので断る（4）。
 - **テーブルやジョブについての情報**（`my-project.raw.INFORMATION_SCHEMA.TABLES`、`my-project.raw.__TABLES__` など）は、パイプラインがテーブルを書くと行が変わるので、
   1 回の実行で 1 つの文だけが読むときに使える（全体を置き換えるテーブル 1 つか、対象の論理ビュー）。そのテーブルの前後に送る SQL は、テーブルを読まないものに限る
-  （`GRANT` や説明の `ALTER` はよい。語 `FROM`・`USING`・`CLONE`・`COPY`・`LIKE`・`GRAPH`・`EXECUTE`・`CALL` のどれかがあれば断る。語 `TABLE` は、`ON`・`ALTER`・`CREATE` のすぐ後にだけ書け、そのとき注釈は書けない）。2 つ以上の文が読むときは断る（4）。必要な行を 1 つのテーブルに書いてから、それを読む形にする。
+  （`GRANT` や説明の `ALTER` はよい。語 `FROM`・`USING`・`CLONE`・`COPY`・`LIKE`・`GRAPH`・`EXECUTE`・`CALL` のどれかがあれば断る。語 `TABLE` は、`ON`・`ALTER`・`CREATE` のすぐ後にだけ書け、そのとき注釈は書けない）。2 つ以上の文が読むときと、マテリアライズドビュー、操作、増分更新のテーブル、プログラムが作るテーブルが読むときは断る（4）。必要な行を 1 つのテーブルに書いてから、それを読む形にする。
   中身については何も仮定しない。いま作ったテーブルが一覧にあることなども、仮定しない。
   成果物のソースとしても宣言し（dbt では `schema: raw.INFORMATION_SCHEMA`、`identifier: TABLES`。Dataform の宣言も、名前をつないだ形が同じなら読む）、列は、BigQuery の文書を見て Lean に書く（`import-bq-schema` と、`assess` が示す問い合わせは使えない）。
   プロジェクトを省いた `INFORMATION_SCHEMA.TABLES` は断る。
@@ -189,7 +214,7 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
   - 時点が `TIMESTAMP '2024-01-01 00:00:00+00'` のような定数のとき: `t@past:` の後に、1970-01-01 00:00:00 UTC からのマイクロ秒。例: `"my-project.raw.orders@past:1704067200000000"`。タイムゾーンの無い定数は断る（4）。
     この句では、BigQuery がそれを、UTC ではなく America/Los_Angeles の時刻として読むからである。
 
-  版の行について、`t` の行との関係は何も仮定しない。証明に要ること（キーが重複しないことなど）は、版の名前についての前提として書く。`t` についての前提は、版には及ばない。列は、その時点に確かに NULL が無かったと
+  版の行について、`t` の行との関係は何も仮定しない。ノードや操作が自分で書くテーブルの過去の版を読むときも同じで、書く前や書いた後の行とは関係づけない。証明に要ること（キーが重複しないことなど）は、版の名前についての前提として書く。`t` についての前提は、版には及ばない。列は、その時点に確かに NULL が無かったと
   言えるのでなければ、NULLABLE と宣言する。`t@past` を読む文は、1 回の実行に 1 つだけとする。文ごとに時点が違うからである。2 つ以上の文で要るときは、1 つのテーブルに保存して、それを読む。
   時点の式に、スクリプトの変数は使えない（4）。
 - 規則の無い項目を持つメタデータは断る。知らない型の名前は「知らない型」として宣言に残し、近い型に読み替えない
@@ -247,7 +272,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 | `order` | 対象の依存閉包のノードを、依存の順に |
 | `nodes` | ノードごとに、`read` が決めた種別（`kind`: `table`・`view`・`incremental`。dbt の `full_refresh: true` の増分更新のモデルは `table`）、形式モデルの処理、出力の列（`columns`: 名前と型）、読むテーブル（`reads`）、契約のある外部の呼び出し（`calls`）。処理は、次のどれか 1 つ。`query`: 1 つの問い合わせ。`statements`: 順に実行する文の並び。`cases`: テーブルが無いとき（`create`）、在るとき（`update`）、全件更新のとき（`refresh`。許されていなければ `null`）の、文の並び。問い合わせは実行計画の木で、節の `kind` が種類を表し、列は 0 から数えた位置で指す。INT64 の定数は、桁を失わないように 10 進の数字の文字列で書く |
 | `sources` | 外部入力テーブルごとに、宣言された列（`columns`）、値のモデルに残した列とその位置（`model`）、**値のモデルから落とした列と理由**（`dropped`） |
-| `states` | 増分更新のテーブルごとに、実行の前に在る場合に期待する列。SQL から導いたもので、宣言は要らない |
+| `states` | 増分更新のテーブルと、前の内容を持ち越す操作のテーブルごとに、実行の前に在る場合に期待する列。SQL から導いたもので、宣言は要らない |
 | `contracts`、`unusedContracts` | 呼び出しに使った契約と、使わなかった契約 |
 | `generatedPremises` | Flowtract が加えた、実行環境についての前提。大きさについてのもの（行数、行の番号、文字列や配列の長さが INT64 に収まること）と、現在の日付や時刻を使う文があるときの、実行の時点についてのもの（`kind` は `currentTime`） |
 | `outsidePremises` | 外部で確認する前提。`kind` の値は次のとおり。`statement`: 文（成果物が公式の CLI の出力そのままであること、依存閉包の外からの干渉が無いこと、ほか）。`statementSuccess`: ノードの文について確認すること（読み飛ばした `GRANT` などが成功すること、期限の付いた途中のテーブルを期限の前に使い終えること、前からあるテーブルに作成の文より厳しい制限が無いことなど）。`sqlValidity`: SQL が BigQuery で有効であること。`inputSchema`: **実環境で確認すべき具体的なスキーマ**（どのテーブルのどの列が何であることを期待しているか）。`stateSchema`: 増分更新のテーブルが、実行の前に在るなら持つはずの列。`contract`: 外部の処理が契約のとおりであること |
@@ -272,7 +297,8 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   dbt の `snapshot` も、更新の文（中間テーブルの作成と `MERGE`）から変換する。証明できることの限界は `docs/settings.md` にある。
   dbt の `microbatch` は、バッチ一つの実行を、どの期間についても変換する（期間の条件は成果物に無いので、本文から組み立てる。できなければ断る）。
   `copy_partitions`、知らない方式は断る。設定ごとの扱いは `docs/settings.md` にある。
-- テーブル、増分更新のテーブル、論理ビューからなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルかビューである（テーブルを上流に持つビューについては、下の「ビューについて」）。
+- 自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作り、その後に `INSERT`・`UPDATE`・`DELETE`・`MERGE` などで書く操作（`hasOutput: true`）。前の内容を持ち越すテーブルとして、テーブルが無いときと在るときの両方を変換する（`kind` は `operation`、処理は `cases` で、`refresh` は `null`）。
+- テーブル、増分更新のテーブル、操作、論理ビュー、マテリアライズドビューからなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルかビューである（テーブルを上流に持つビューについては、下の「ビューについて」）。
 - 値の型: BOOL、INT64、NUMERIC、BIGNUMERIC、FLOAT64、STRING、BYTES、DATE、TIME、DATETIME、TIMESTAMP、INTERVAL、JSON、GEOGRAPHY、RANGE（DATE、DATETIME、TIMESTAMP のもの）と、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、
   `DISTINCT`、`UNION ALL`・`UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT`（`BY NAME`・`CORRESPONDING` も）、`WITH`、`WITH RECURSIVE`（`UNION ALL` のもの。500 回で終わらない再帰は、実行時のエラーになりうるものとして扱う。終わることは証明の対象になる）、`PIVOT`・`UNPIVOT`、`TABLESAMPLE`、`UNNEST`（`WITH OFFSET`、`LEFT JOIN UNNEST(…) ON 条件` も。条件にはサブクエリも書ける）、`ORDER BY`（`NULLS FIRST`・`NULLS LAST` も）、`LIMIT`・`OFFSET`（定数）、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`= ANY (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む）、内部結合の `ON` の中のサブクエリ、式の `WITH(a AS …, 式)`、パイプ記法で同じ木になるもの。
@@ -281,7 +307,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   `PARTITION BY` には INTERVAL も使える。FLOAT64、配列、STRUCT は、公式文書が `PARTITION BY` に認めていないので断る。
 - `PIVOT` の `IN` の値は定数に限り、その集約に `HAVING MAX`／`MIN` は書けない。
 - `TABLESAMPLE` は、どの行の集まりも許される結果として扱う。割合に合うことや、どの行も抜けないことは、仮定しない。
-- `FOR SYSTEM_TIME AS OF`（タイムトラベル）。外部の入力テーブルにも、パイプラインのテーブルにも使える。過去の版を宣言してあるとき（3 章）。パイプラインの論理ビューには使えない（4）。
+- `FOR SYSTEM_TIME AS OF`（タイムトラベル）。外部の入力テーブルにも、パイプラインのテーブルにも使える。過去の版を宣言してあるとき（3 章）。パイプラインの論理ビューとマテリアライズドビューには使えない（4）。操作が書くテーブルの過去の版も使える。版の行は、操作の前の内容とも、書いた内容とも関係づけない。
 - 疑似列 `_PARTITIONTIME`・`_PARTITIONDATE`・`_TABLE_SUFFIX` と、名前が `*` で終わるワイルドカードテーブル。宣言に書いてあるとき（3 章）。
 - 演算と関数: 四則、比較、`BETWEEN`、`IN`、`LIKE`、`IS NULL`・`IS TRUE`・`IS FALSE`・`IS DISTINCT FROM`、`AND`・`OR`・`NOT`、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、`SAFE_ADD` などと `SAFE.` の形（`IF`・`COALESCE`・`NULLIF`・`CONCAT` なども）のほか、
   数、文字列、正規表現、日付と時刻、INTERVAL、RANGE、配列、JSON、ハッシュ、地理、暗号、スケッチの関数の多く。`CONTAINS_SUBSTR`（`json_scope` を書かないもの）、`REGEXP_EXTRACT_GROUPS`（欄の型を変えないもの）。関数と引数の型の一覧は、`flowtract describe --format json` の `functions` にある。
@@ -300,7 +326,10 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 
 断られるもの（理由が、メッセージと機械可読な項目に出る。近似はしない。理由が複数あれば、見つかったものを挙げる。すべてとは限らない: 断ったノードより後のノードは調べず、解析器が SQL を拒否したときはその 1 つだけになり、部分を組み合わせて初めて分かる理由と、出力の列の名前の 2 つ目からの問題は、出ないことがある）:
 
-- 依存閉包に操作（operations）がある対象。マテリアライズドビュー。
+- 依存閉包にある操作（operations）のうち、読めない文があるもの、ほかのノードのテーブルやファイルへ書くもの、`CREATE OR REPLACE TABLE` などで自分で作らないテーブルを変えるもの、自分のもの以外の、書くテーブルの前からある内容を読むもの。自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作る操作のうち、その後に書く文が無いもの（在るテーブルの中身が何であっても、そのまま残るので）と、一時テーブルでないほかのテーブルを書くか消すもの。操作が作るテーブルの名前は `project.dataset.table` の形で書く。操作が作るテーブルを読むノードは、そのテーブルと操作の両方を依存先に宣言する。そのテーブルをプロジェクトの Lean に宣言しているときは、宣言した列が、操作の作る列と、名前・型・順序まで同じでなければならない（違えば 3。名前の大文字と小文字は区別せず、REQUIRED と長さは比べない）。このテーブルは外部の入力テーブルとして扱わないので、`inputs` にも外部で確認する前提にも並ばず、要件の前提で語ることもできない。自分の名前のテーブルを作る操作は `hasOutput: true` を宣言する。作業用に作って消すテーブルは `CREATE TEMP TABLE` で作る。一時テーブルでないものを作って消す操作は、どちらが先に終わるか決まっていない別の操作が閉包にあれば、断る。出力を宣言していない操作は、対象にはできない。
+- 依存閉包の中のマテリアライズドビューのうち、配列か FLOAT64 の値を含む列を持つもの、現在の時刻・事実だけが分かっている関数・外部の処理を使うもの、古い行を返してよいと宣言されたもの（`max_staleness`、`allow_non_incremental_definition`）。最後のもののほかは、対象そのものなら妨げにならない。
+- 古い行を返してよいと宣言された、対象のマテリアライズドビューのうち、パイプラインのテーブルを読むもの。答えが、どの 1 回の実行にも無い、時点の違う内容の組み合わせから作られることがあるためである。外部の入力テーブルだけにもとづくものと、分割されておらず、1 回の実行が 1 つの文で書くただ 1 つのテーブルにもとづくものは、受け付ける。ただし、操作が作るテーブルや、契約で扱うプログラムの作るテーブルにもとづくものは、断る。
+- dbt のマテリアライズドビューのうち、実行のたびに作り直されるプロジェクトのテーブル（`table` のモデルなど）を、直接かビューを通して読むもの。もとのテーブルが作り直されると、BigQuery はビューを作り直すまで読ませないが、dbt は既にあるビューを作り直さない。ビューに `full_refresh: true` を設定すれば、実行のたびに作り直されるので、この理由では断られない。増分更新のテーブルの上のビューは、`full_refresh: false` でなければ、この理由では断られない。
 - 対応していない更新の方式の増分更新。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
 - 上に無い演算、関数、構文。例: `= ALL (SELECT …)`、テーブルどうしの外部結合の `ON` の中のサブクエリ（変数や引数を、2 度以上、または `IF`・`CASE`・`AND` などの中だけで読む、式の `WITH` と、計算した引数を渡す一時的な関数の呼び出しも、サブクエリとして扱うので同じ）、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、`WITH RECURSIVE` の `UNION DISTINCT`（BigQuery も受け付けない）と `WITH DEPTH`、再帰の中の再帰、版の宣言の無い `FOR SYSTEM_TIME AS OF`、相関のある結合、`WHERE` を中に書いた集約、契約の無い地理の集約（`ST_UNION_AGG` など）、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
@@ -349,7 +378,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - `NUMERIC(P, S)`・`BIGNUMERIC(P, S)` の列（強制される dbt の契約が書くものを含む）。書く値は小数点以下 S 桁に丸められ、P 桁に収まらなければ文は失敗する。データセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、
   外部で確認する前提になる。桁数のある列の既定の値を使う文と、桁数を変える `ALTER` は断る（4）。
 - `CREATE TABLE … LIKE`、`COPY`、`CLONE`。元のテーブルがスクリプトの外にあるときは、その列（STRUCT の項目を含む）に NOT NULL、長さ、桁数、既定の値が無いことが前提になる。宣言したスキーマにあるときは断る（4）。
-  元のテーブルが分割の期限を持つとき（宣言の `expires`、ノードの設定）も、新しいテーブルがそれを引き継ぐので断る。
+  元のテーブルが分割の期限を持つとき（宣言の `expires`、ノードの設定）も、新しいテーブルがそれを引き継ぐので断る。同じ操作の前の文が期限を設定したテーブルなら、新しいテーブルの行も消えうるものとして扱う。
   その場合は、新しいテーブルの列を書く。
 
 **早い評価と失敗について。** BigQuery は、`WHERE` が落とす行の上で、`SELECT` の式を先に評価することがある。そのとき起こりうる失敗を、形式モデルは許される結果に含めている。ビューを読む問い合わせでも同じである。

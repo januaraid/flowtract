@@ -58,7 +58,7 @@ reading_phrase tgFrameRead (is : List Tree.OrderItem) (b : Option (String × Tre
 /-! ## Pipelines of trees (`GoogleSql.Tree.Stages`) -/
 
 reading_noun tgStageWord : "解析木のノードの処理"
-  note "1 つの問い合わせで作り直すテーブルか論理ビュー、複数の文で作り直すテーブル、実行の前の状態に応じて処理が変わるテーブルのどれか。" := Tree.Stage
+  note "1 つの問い合わせで作り直すテーブルか論理ビュー、マテリアライズドビュー、複数の文で作り直すテーブル、実行の前の状態に応じて処理が変わるテーブルのどれか。" := Tree.Stage
 reading_phrase tgStageSingle (v : Bool) (s : Tree.Stmt) : "1 つの問い合わせ{s}で作り直す処理（論理ビューか：{v}）" := Tree.Stage.single v s
 reading_phrase tgStageScript (s : List Tree.Node) (outs : List (String × String)) :
     "文の並び{s}を順に実行する処理（後のノードが読めるテーブルの名前と、最後の内容の名前：{outs}）"

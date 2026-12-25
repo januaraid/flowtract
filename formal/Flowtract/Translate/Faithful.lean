@@ -169,14 +169,27 @@ theorem _root_.Flowtract.GoogleSql.Tree.TablesOk.view {ts : List Schema.Table} {
 
 /-! ## The contracts of the project promise at least what the tree meaning uses -/
 
-theorem ContractDecl.Describes.weaker {d : ContractDecl} {c : GoogleSql.Core.Contract} (h : d.Describes c) : d.contract.Weaker c := by
-  obtain ⟨h1, h2, h3, -, h4, -, h5, h6, -⟩ := h
-  refine ⟨h1.symm, fun a ha => ?_, fun a o _ ho => ?_, fun k hk => ⟨h6.trans hk, h2.symm⟩⟩
+theorem ContractDecl.Describes.weaker {d : ContractDecl} {x : GoogleSql.Core.Contract} (h : d.Describes x) : d.contract.Weaker (d.seen x) := by
+  obtain ⟨h1, h2, h3, -, h4, -, h5, -⟩ := h
+  obtain ⟨e1, e2, e3, e4, -⟩ := d.seen_data x
+  generalize d.seen x = c at e1 e2 e3 e4 ⊢
+  replace h1 := e1.trans h1; replace h2 := e2.trans h2; replace h4 := e3.trans h4; replace h5 := e4.trans h5
+  refine ⟨h1.symm, fun a ha => ?_, fun a o _ ho => ?_, nofun⟩
   · simpa only [GoogleSql.Core.Contract.TypedArgs, ContractDecl.contract, h2, h4] using ha
   · cases o with
     | ok t => exact ⟨by simpa only [GoogleSql.Core.Contract.Shape, ContractDecl.contract, h2, h5] using ho.1, trivial⟩
     | error e => exact ⟨ho.1, trivial⟩
 
+/-- Every contract of the closure has its place among those of the goals, which promise at least its data. -/
+theorem Delivered.goal_contract {d : Delivered} {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {x : ContractDecl} (hx : x ∈ d.contracts) :
+    ∃ c ∈ d.contractsOf all, x.contract.Weaker c ∧ c.callee = x.callee ∧ c.form = x.form := by
+  have hm : x.apart d.reader ∈ d.goalContracts := List.mem_map_of_mem hx
+  have hd : (x.apart d.reader).contract = x.contract := by unfold ContractDecl.apart; split <;> rfl
+  obtain ⟨c, h1, h2⟩ := ha _ hm
+  have w := h2.weaker
+  have e : ((x.apart d.reader).seen c).form = (x.apart d.reader).contract.form := (ContractDecl.seen_data _ c).2.1.trans h2.2.1
+  rw [hd] at w e
+  exact ⟨_, List.mem_filterMap.2 ⟨_, hm, by rw [h1]; rfl⟩, w, w.callee.symm, e⟩
 
 /-! ## The runs of the SQL, case by case -/
 
@@ -197,8 +210,8 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 theorem treeDecls_conforms {p : String → GoogleSql.Core.Branch} {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.declsAt all p).contracts)
     (cs : List ContractDecl) : E.Conforms (d.caseDecls cs p).core.contracts := fun n => (hE n).weaken fun c' hc' => by
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc'
-  obtain ⟨c, h1, h2⟩ := ha x hx
-  exact ⟨c, List.mem_filterMap.2 ⟨x, hx, h1⟩, h2.weaker⟩
+  obtain ⟨c, h1, h2, -⟩ := d.goal_contract ha hx
+  exact ⟨c, h1, h2⟩
 
 theorem treeDecls_fits {p : String → GoogleSql.Core.Branch} {all : List GoogleSql.Core.Contract} {db : GoogleSql.Core.Database} (hf : (d.declsAt all p).Fits db) (cs : List ContractDecl) :
     (d.caseDecls cs p).core.Fits db := fun n ts hn => hf n ts <| by
@@ -324,15 +337,15 @@ theorem step_run (h : step sha i = .done format toFile d) {cs : List ContractDec
       ∃ res, d.Ev cs p E' F res := by
   have hch : d.Checked := step_checked h
   have hn := hch.contracts_distinct ha
-  let E' : RunWorld := ⟨E.day, E.fns, (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext⟩
+  let E' : RunWorld := { E with ext := (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext }
   have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.declsAt all p).contracts := fun _ => rfl
   refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht, ?_⟩
   refine GoogleSql.Tree.Pipeline.run (step_converts h hc p) (fun n => ⟨step_known h hc p, ?_⟩) (FullTables.run hF cs)
   intro c hk s a t he r hr
   obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
-  obtain ⟨c, h4, h5⟩ := ha y hy
-  have := GoogleSql.Tree.fitted_widths (w := E.at n) c (List.mem_filterMap.2 ⟨y, hy, h4⟩) s a t (by rw [h5.1]; exact he) r hr
-  rw [this, h5.2.1]; rfl
+  obtain ⟨c, h4, -, h5, h6⟩ := d.goal_contract ha hy
+  have := GoogleSql.Tree.fitted_widths (w := E.at n) c h4 s a t (by rw [h5]; exact he) r hr
+  rw [this, h6]; rfl
 
 /-- **What the SQL as written gives in the model, the trees of the SQL permit**: the way back of `step_preserved`.
 
@@ -401,7 +414,7 @@ theorem step_failed (h : step sha i = .done format toFile d) {cs : List Contract
       ∃ e, d.Ev cs p E' F (.error e) := by
   have hch : d.Checked := step_checked h
   have hn := hch.contracts_distinct ha
-  let E' : RunWorld := ⟨E.day, E.fns, (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext⟩
+  let E' : RunWorld := { E with ext := (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext }
   have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.declsAt all p).contracts := fun _ => rfl
   have typed : ∀ c ∈ (d.declsAt all p).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a :=
     fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht
@@ -409,14 +422,13 @@ theorem step_failed (h : step sha i = .done format toFile d) {cs : List Contract
   refine GoogleSql.Tree.Pipeline.fails (E := E) (x' := E'.ext) (step_converts h hc p) (treeDecls_conforms ha hE cs) (fun n c' hc' s a ht => ?_) (fun n => ⟨step_known h hc p, ?_⟩)
     (treeDecls_fits hf cs) ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc'
-    obtain ⟨c, h1, h2⟩ := ha x hx
-    have w := h2.weaker
+    obtain ⟨c, h1, w, -⟩ := d.goal_contract ha hx
     rw [w.callee]
-    exact typed c (List.mem_filterMap.2 ⟨x, hx, h1⟩) s a (w.typed a ht)
+    exact typed c h1 s a (w.typed a ht)
   · intro c hk s a t he r hr
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
-    obtain ⟨c, h4, h5⟩ := ha y hy
-    have := GoogleSql.Tree.fitted_widths (w := E.at n) c (List.mem_filterMap.2 ⟨y, hy, h4⟩) s a t (by rw [h5.1]; exact he) r hr
-    rw [this, h5.2.1]; rfl
+    obtain ⟨c, h4, -, h5, h6⟩ := d.goal_contract ha hy
+    have := GoogleSql.Tree.fitted_widths (w := E.at n) c h4 s a t (by rw [h5]; exact he) r hr
+    rw [this, h6]; rfl
 
 end Flowtract.Translate

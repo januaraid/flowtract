@@ -52,6 +52,7 @@ end SketchFact
 
 instance : Partly SketchFact where
   entry f := f.facts.entry
+  lasting _ _ := true
   code f := [f.ctorIdx]
   ctor f := .mk f.name []
   all := SketchFact.all

@@ -1,6 +1,7 @@
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.Declare
 import Flowtract.Schema.Json
+import Flowtract.Schema.Import
 
 /-!
 # Flowtract.Translate.Phases — the parts of a step before a statement is read
@@ -477,16 +478,16 @@ theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract =
   simp only [queryOnly, Bool.and_eq_true, List.isEmpty_iff] at h
   exact h.2
 
-/-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューは行を持たないので、どちらの宣言も扱わない。 -/
+/-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューとマテリアライズドビューには行を書き込まないので、どちらの宣言も扱わない。 -/
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
 
-/-- Step 5: a logical view that is declared like a table that holds rows is outside the supported range. Whether the SQL sent before and
+/-- Step 5: a logical or materialized view that is declared like a table that is written is outside the supported range. Whether the SQL sent before and
 after its query can be passed over is judged when the statements are read (`viewStep`). -/
 def checkKinds (nodes : List RawNode) : M Unit :=
-  match nodes.find? fun n => n.kind == .view && !plainView n with
+  match nodes.find? fun n => n.kind.computed && !plainView n with
   | some n =>
     stopUnsupported n.name "declaration on a view"
-      "the artifact declares an update, or a column that is NOT NULL, for a logical view, which holds no rows of its own; this is not supported"
+      "the artifact declares an update, or a column that is NOT NULL, for a view or a materialized view, into which no rows are written; this is not supported"
   | none => .ok ()
 
 /-! ### Metadata as an input
@@ -500,12 +501,13 @@ refused. -/
 /-- The nodes whose statements read one of the names `held`, a logical view being read by its readers.
 
 意味: 依存の順に並べたノード `ns` のうち、その文が `held` のどれかを読みうるもの。論理ビューは、読む文の中で評価されるので、それ自身ではなく、ビューを読むノードを
-挙げる。対象の論理ビューは、それ自身を挙げる。読みうるかどうかは、宣言された依存で決める（SQL が挙げるテーブルは、すべてそこにある）。 -/
+挙げる。対象の論理ビューは、それ自身を挙げる。マテリアライズドビューは、作成と更新のときにも計算されるので、それ自身も、それを読むノードも挙げる。読みうるかどうかは、宣言された依存で決める（SQL が挙げるテーブルは、すべてそこにある）。 -/
 def readersOf (target : String) : (held : List String) → (ns : List RawNode) → List RawNode
   | _, [] => []
   | held, n :: ns =>
     if n.declaredDeps.any held.contains then
       if n.kind = .view then (if n.name = target then [n] else []) ++ readersOf target (n.name :: held) ns
+      else if n.kind = .materializedView then n :: readersOf target (n.name :: held) ns
       else n :: readersOf target held ns
     else readersOf target held ns
 
@@ -548,10 +550,10 @@ def readsNoTable (sql : String) : Bool :=
 #guard !readsNoTable "set x = exists (-- based on\n table t)" && !readsNoTable "graph g match (n) return n"
 
 /-- 意味: ノードが、ほかのテーブルを読む文を、1 回の実行で 1 つだけ送ること。論理ビューか、更新でないテーブルであって、次のどちらかであるもの。クエリの結果を書くことの
-ほかに何もしない。または、本体の文が 1 つで、クエリに `;` が無く（あれば、2 つ以上の文に分かれうる）、前後に送る SQL にテーブルを読む文が無い。 -/
+ほかに何もしない（プログラムが作るテーブルは含まない。何度読むかが分からない）。または、本体の文が 1 つで、クエリに `;` が無く（あれば、2 つ以上の文に分かれうる）、前後に送る SQL にテーブルを読む文が無い。 -/
 def readsOnce (n : RawNode) : Bool :=
   decide (n.kind = .view) ||
-    decide (n.kind = .table) && (queryOnly n ||
+    decide (n.kind = .table) && n.external.isNone && (queryOnly n ||
       n.incremental.isNone && n.runs.sqls.all (readsNoTable ·.2) && !(n.compiledSql.getD "").toList.contains ';' &&
         decide ((n.runs.create.flatten.filter (· == .main)).length ≤ 1))
 
@@ -586,7 +588,7 @@ theorem readersOf_mem {target : String} {n : RawNode} (hk : n.kind ≠ .view) : 
   | m :: ns, held, hn, hd => by
     rcases List.mem_cons.1 hn with rfl | hn
     · rw [readersOf, ite_eq_left hd, ite_eq_right hk]
-      exact List.mem_cons_self
+      split <;> exact List.mem_cons_self
     · have grow : n.declaredDeps.any (m.name :: held).contains = true := by
         obtain ⟨d, h1, h2⟩ := List.any_eq_true.1 hd
         refine List.any_eq_true.2 ⟨d, h1, ?_⟩
@@ -595,7 +597,9 @@ theorem readersOf_mem {target : String} {n : RawNode} (hk : n.kind ≠ .view) : 
       split
       · split
         · exact List.mem_append_right _ (readersOf_mem hk hn grow)
-        · exact List.mem_cons_of_mem _ (readersOf_mem hk hn hd)
+        · split
+          · exact List.mem_cons_of_mem _ (readersOf_mem hk hn grow)
+          · exact List.mem_cons_of_mem _ (readersOf_mem hk hn hd)
       · exact readersOf_mem hk hn hd
 
 /-- Of the tables that depend on the input directly there is at most one, and it sends one statement that reads. That a reader through a logical
@@ -618,12 +622,66 @@ theorem oneReading_unique {target : String} {nodes : List RawNode} {t : Schema.T
   | [x], _, h1, h2 => rw [List.mem_singleton.1 h1, List.mem_singleton.1 h2]
   | _ :: _ :: _, hl, _, _ => exact absurd hl (by simp only [List.length_cons]; omega)
 
-/-- The nodes with the compiled SQL the artifact has for them. -/
-def nodeSqls (nodes : List RawNode) : M (List (RawNode × String)) :=
-  nodes.mapM fun n =>
-    match n.compiledSql with
-    | some sql => .ok (n, sql)
-    | none => stopFailed ("node " ++ n.name ++ " has no compiled SQL")
+/-- `Schema.typeOfName`, with the other names GoogleSQL has for INT64, NUMERIC and BIGNUMERIC, which people write in a dbt project.
+
+意味: 大文字で書かれた型の名前から、宣言の型。INT64、NUMERIC、BIGNUMERIC の別名も読む。 -/
+def aliasedType (t : String) : Schema.ColType :=
+  if ["INT", "SMALLINT", "BIGINT", "TINYINT", "BYTEINT"].contains t then .int64
+  else if t = "DECIMAL" then .numeric
+  else if t = "BIGDECIMAL" then .bignumeric
+  else Schema.typeOfName t
+
+/-- 意味: 型の引数から、書かなくても同じである位取り 0 を除く。例: 10、0 は、10 だけにする。 -/
+def withoutZeroScale : List Nat → List Nat
+  | [p, 0] => [p]
+  | ps => ps
+
+/-- The type a seed states for a column, with its parameters. dbt hands the text to BigQuery as it is, which does not
+distinguish letter case.
+
+意味: シードの `column_types` に書かれた型の名前から、宣言の型と、型の引数。知らない名前は `other` になり、どの既知の型とも等しくならない。
+
+例: `string` は STRING、`bigint` は INT64、`numeric(10, 2)` は NUMERIC と引数 10、2。 -/
+def seedType (s : String) : Schema.ColType × List Nat :=
+  match (s.toUpper.replace " " "").splitOn "(" with
+  | [t, ps] => (aliasedType t, withoutZeroScale (((ps.replace ")" "").splitOn ",").filterMap Schema.natOfText?))
+  | _ => (aliasedType (s.toUpper.replace " " ""), [])
+
+/-- Where the declared schema of a table that is loaded from a file contradicts the artifact. dbt loads a seed with every
+column NULLABLE, into a table without partitions, from a CSV file, which holds neither an array nor a STRUCT.
+
+意味: ファイルから読み込むテーブル（dbt のシード）の宣言が、成果物に書かれたことと合わないところ。NULL を許さない列、ファイルが持てない形の列、
+`column_types` に同じ名前で書かれた型と違う型の列を挙げる。無ければ「なし」。ファイルそのものは読まない。
+
+例: `column_types` に `code: string` とあるのに、列 `code` を INT64 と宣言していれば、その旨の文。 -/
+def seedFault? (f : Adapter.FileTable) (t : Schema.Table) : Option String :=
+  t.columns.findSome? fun c =>
+    let at_ := "the declared schema of the dbt seed " ++ f.name ++ " does not fit the artifact: column " ++ c.name
+    if c.mode == .required then
+      some (at_ ++ " is declared REQUIRED, but dbt loads every column of a seed as NULLABLE; declare it NULLABLE and state that it has no NULL as an assumption")
+    else if c.mode == .repeated || c.pseudo || (c.type matches .struct _) then
+      some (at_ ++ " is declared as an array, a STRUCT or a pseudo column, which the table of a seed does not have")
+    else (f.types.lookup c.name).bind fun s =>
+      if seedType s = (c.type, withoutZeroScale c.params) then none
+      else some (at_ ++ " is declared " ++ c.type.name ++
+        (if c.params.isEmpty then "" else "(" ++ ", ".intercalate (c.params.map toString) ++ ")") ++
+        ", and config.column_types of the seed says " ++ s)
+
+/-- 意味: 閉包が読むシードのどれかの宣言が、成果物に書かれたことと合わなければ、「入力が使えない」。 -/
+def checkSeeds (files : List Adapter.FileTable) (sources : List Schema.Table) : M Unit :=
+  match files.findSome? fun f => sources.findSome? fun t => if t.table = f.name then seedFault? f t else none with
+  | some d => stopInput d
+  | none => .ok ()
+
+theorem checkSeeds_ok {files : List Adapter.FileTable} {sources : List Schema.Table} (h : checkSeeds files sources = .ok ()) :
+    ∀ f ∈ files, ∀ t ∈ sources, t.table = f.name → seedFault? f t = none := by
+  intro f hf t ht he
+  unfold checkSeeds at h
+  split at h
+  · cases h
+  · rename_i hx
+    have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 hx f hf) t ht
+    simpa [he] using h1
 
 /-! ## Step 6: the tables the SQL mentions -/
 
@@ -648,6 +706,10 @@ def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit :
     stopFailed ("an answer to the request " ++ r.id ++ ", which was not asked")
   if !(responses.map (·.id)).Nodup then stopFailed "two answers to one request"
 
+/-- 意味: 第 A 段で、読むテーブルの名前を尋ねる SQL。操作は、文の並びを送り、1 つの問い合わせではないので、何も読まない問い合わせにする。操作が
+宣言せずに読むテーブルは、文を 1 つずつ解析するときに、解析器の知らないテーブルとして断られる（`scriptStep`）。 -/
+def namesText (x : RawNode × String) : String := if x.1.kind == .operation then "SELECT 1" else x.2
+
 /-- **The requests of round A**: for every node of the closure, the request for the table
 names its SQL mentions. A function of the descriptor set and of the nodes with their SQL;
 no answer takes part.
@@ -657,7 +719,7 @@ no answer takes part.
 def namesRequests (ds : Descriptors) (sqls : List (RawNode × String)) : M (List Request) :=
   sqls.mapM fun x =>
     encodeRequest ds (namesId x.1.name) .extractTableNames
-      (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings x.2)
+      (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings (namesText x))
 
 /-- Round A: the answers to the requests for table names; the requests still unanswered
 are asked for. -/
@@ -768,14 +830,14 @@ theorem targetReading_ok {i : StepInput} {rep : ReadReport} {tr : TargetReport}
     · cases h
   · cases h
 
-/-- 題名: 変換が扱う論理ビューには、どれも、更新の宣言も、NULL を許さない列の宣言も無い
+/-- 題名: 変換が扱う論理ビューとマテリアライズドビューには、どれも、更新の宣言も、NULL を許さない列の宣言も無い
 
 変数:
 * `target` — 対象
 * `nodes` — 依存閉包のノード
 * `n` — そのうちの 1 つ -/
 theorem checkKinds_ok {nodes : List RawNode}
-    (h : checkKinds nodes = .ok ()) : ∀ n ∈ nodes, n.kind = .view → plainView n = true := by
+    (h : checkKinds nodes = .ok ()) : ∀ n ∈ nodes, n.kind.computed = true → plainView n = true := by
   unfold checkKinds at h
   split at h
   · cases h

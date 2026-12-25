@@ -9,6 +9,7 @@ import Flowtract.Words.Parts.Clauses
 import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Funcs
+import Flowtract.Words.Parts.Fix1
 import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.Forms
 import Flowtract.GoogleSql.Tree.Zone
@@ -310,6 +311,7 @@ reading_phrase nwUnreadStatements (n : Adapter.RawNode) : "{n}のクエリの前
 reading_phrase nwLeavesCollationOpen (j : Adapter.Json) (t : String) : "型{t}の列のメタデータの行{j}が、文字の照合順序を述べていないかどうか" := Assess.Metadata.leavesCollationOpen j t
 reading_phrase nwRowCollation (r : Assess.Metadata.Row) : "{r}から、文字の照合順序が分からないかどうか" := r.collationUnknown
 reading_phrase nwReadCollation (r : Assess.Metadata.Read) : "{r}の、文字の照合順序の分からない列があるテーブルの一覧" := r.collationUnknown
+reading_phrase nwMetadataDeclare (j : Adapter.Json) : "メタデータ{j}から作る、テーブルの宣言の一覧（断るときは、その理由）" := Assess.Metadata.declare j
 reading_phrase nwUseCollation (u : Assess.SchemaUse) : "{u}のうち、文字の照合順序の分からない列があるテーブルの一覧" := u.collationUnknown
 reading_phrase nwOnceNotes {ds : Proto.Descriptors} {cs : List Translate.ContractDecl} (o : Assess.Once ds cs) : "{o}に要る、実行環境について確認する前提の文の並び" := o.notes
 reading_phrase nwAnsweredNotes {ds : Proto.Descriptors} {cs : List Translate.ContractDecl} (a : Assess.Answered ds cs) : "{a}に付く、実行環境について確認する前提の文の一覧" := a.notes

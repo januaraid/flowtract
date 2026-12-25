@@ -36,8 +36,8 @@ for users; it is not what identifies the semantics.
   `Translate.Delivered.render` (the Lean source `translate` hands on). A change of any of these
   changes the digest. **Outside the scope, and a trust boundary:** the analyzer module itself
   (identified by its pinned digest only) and the shell that runs it.
-* **The connection of a translation to the goals** is a definition and theorems: the model of a
-  goal is `Verify.modelOf` of what `Translate.step` delivered in the run. Theorems are not part
+* **The connection of a translation to the goals** is a definition and theorems: the program a
+  goal is about, with all its cases, is `Verify.modelOf` of what `Translate.step` delivered in the run. Theorems are not part
   of the scope (a proof does not change what a goal means); the definitions they are about are.
 * **Computing the value.** This file defines the computation. Running it on the compiled
   environment of a project and on the environment of the tool is the work of the
@@ -46,8 +46,9 @@ for users; it is not what identifies the semantics.
 * **The concrete proof goals** are in the scope: the roots `Verify.Model.run` (the meaning of the
   model of a run, `GoogleSql.Core.Closure.run`, from which all of the core semantics is
   reached), `Verify.Runs` (every premise of a goal: what external calls may answer under the
-  contracts, the schema premise of the input tables, the stated assumptions and the sizes the
-  execution environment can hold), and `Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`,
+  contracts, the schema premise of the input tables and of the tables that are there before the run, which
+  tables are not there, the stated assumptions, the sizes the execution environment can hold and the moments
+  of the run), and `Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`,
   `Verify.satGoal` and `Verify.satShown` (the propositions a proof is checked against). The type
   of every theorem a verification accepts is one of these applied to the model of the run, so a
   change of any of them, or of anything they refer to, changes the digest. The same propositions about
@@ -129,8 +130,8 @@ SQL から形式モデルへの変換は、Lean の定義である範囲で対�
 解析器のモジュールそのもの（固定したダイジェストで識別するだけ）と、それを動かすシェル。定理は対象に入らない
 （証明は目標の意味を変えない）が、定理が述べている定義は入る。
 
-具体的な証明目標も対象に入る: モデルの実行 `Verify.Model.run`、目標の前提の全体 `Verify.Runs`（契約、入力の
-スキーマ、述べた前提、大きさの上限）、証明が検査される命題 `Verify.postGoal`・`Verify.successGoal`・
+具体的な証明目標も対象に入る: モデルの実行 `Verify.Model.run`、目標の前提の全体 `Verify.Runs`（契約、入力と
+実行の前から在るテーブルのスキーマ、まだ無いテーブル、述べた前提、大きさの上限、実行の時点）、証明が検査される命題 `Verify.postGoal`・`Verify.successGoal`・
 `Verify.runGoal`（正常実行）・`Verify.satGoal`・`Verify.satShown`。検証が受理する定理の型は、これらを今回の
 モデルに適用したものである。場合分けのあるパイプラインについての同じ命題 `Verify.Program.postGoal` などと、モデルからそれを作る
 `Verify.Model.program` も入る。カーネルに問うときの形（木で述べた目標、要件体系と証拠の木）と、反例が検査される命題も

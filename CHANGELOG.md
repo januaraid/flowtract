@@ -15,11 +15,13 @@ proofs have to be made again; most statements stay as they are.**
 To move a project from `v0.1.0-dev.5`, in this order:
 
 1. Install this version and run `flowtract setup`. The Lean toolchain is the same.
-2. `flowtract upgrade --project <dir> --apply yes`, then `lake update flowtract-formal` in the project.
-3. Change what you wrote:
-   - **Contracts:** `callee := ⟨"ML.PREDICT", some "p.d.m"⟩` no longer compiles. Write
-     `callee := { fn := "ML.PREDICT", model := some "p.d.m" }`; the same in the `answers` of a counterexample. A contract
-     without `placement` can be used now, as long as the SQL reads the new columns by name.
+2. `flowtract upgrade --project <dir> --apply yes`, then `lake update flowtract-formal` in the project. (Where
+   `lakefile.toml` names the package by a local path, `upgrade` changes nothing and lists no steps; the ones here hold all the same.)
+   Do not build the project yet: the goals module of `v0.1.0-dev.5` may not compile, and step 4 replaces it.
+3. Change your statements, assumptions, contracts and declared tables:
+   - **Contracts:** a callee written `⟨"ML.PREDICT", some "p.d.m"⟩` no longer compiles. Write
+     `{ fn := "ML.PREDICT", model := some "p.d.m" }`. A contract without `placement` can be used now, as long as the SQL
+     reads the new columns by name.
    - **Assumptions:** the field `absent` of `AssumptionDef` is gone. Delete it: an assumption about a table says nothing
      in a run in which the table is not there, and every such run is a case of the goals.
    - **Declared columns** whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) are refused (3) unless they are
@@ -28,13 +30,29 @@ To move a project from `v0.1.0-dev.5`, in this order:
      `{ table := "p.raw.orders", columns := […] }`; a declaration with field names, and everything `import-bq-schema` wrote, stays as it is.
      If an input table has a partition expiration, add it: `expires := .partitions "day" .day 2592000000` (the partitioning column, its unit, the
      expiration in milliseconds), or `expires := .anyRow` if you do not know them. `import-bq-schema` now writes this from the metadata.
-   - **Lemmas of your own about any requirement:** `post` and `pred` can read the moment of the run. Where a lemma has
-     `s.post db t` as a hypothesis for a requirement `s` it does not name, write `∀ [RunMoment] db t, …`.
-4. `flowtract instruct --task prove` for every target, with the same options as before.
-5. Correct the proofs. In a proof that only uses the premise about the input tables, `inputsConform_iff.1 ha.1` becomes
-   `inputsConform_iff.1 ha.1.1`. A target with a FLOAT64 or ARRAY column needs `Closure.Goal.storedTables` where it was
-   `Closure.Goal.tables`, because such a value can change or fail when it is stored. A proof that builds a run (`RunWorld`) is
-   written anew from the instruction text. Then `lake build`.
+   - **Targets that were refused before** and read a dbt seed, a disabled Dataform table, a materialized view or a table that an operation
+     makes: declare the columns of a seed or a disabled table like those of a source. A table that an operation of the pipeline makes is
+     no input, so an assumption about it is refused: its rows follow from the statements of the operation.
+4. `flowtract instruct --task prove` for every target, with the same options and the same `--out` as before.
+5. Correct the proofs; `lake build` shows what is left.
+   - The premise about the input tables: `inputsConform_iff.1 ha.1` becomes `inputsConform_iff.1 ha.1.1`.
+   - A callee, as in step 3, also in the plan of a proof and in the `answers` of a counterexample.
+   - `post` and `pred` can read the moment of the run. A lemma with `s.post db t` or `a.holds db` for a requirement `s` or
+     an assumption `a` it does not name ends with "failed to synthesize RunMoment". Take the moment as an implicit
+     argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of
+     the lemma fails with the same message.
+   - That an assumption holds (`a.holds db`, in a witness or a counterexample, or as a premise) was a pair whose first half was
+     about `absent`. It is a function now, from "the declared tables are there": `⟨by simp [a], proof⟩` becomes `fun _ => proof`,
+     and `h.2` becomes `h there`.
+   - A target with a FLOAT64 or ARRAY column: `Closure.Goal.storedTables` and `Closure.StoredSteps.table` take the place of
+     `Closure.Goal.tables` and `Closure.Steps.table`, because such a value can change or fail when it is stored. The proof also has to
+     show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`), and speaks of the
+     written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`.
+     A finished example is `testdata/shop/contracts/flowtract/Contracts/ChurnScores/Proofs.lean`.
+   - A run written out as `⟨day, answers⟩` (`RunWorld`) has the values of built-in functions between the two, and at the end those that
+     may differ from node to node: `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`.
+   - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
+     under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
 6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the semantics digest changed, so the
    earlier ones ask for a new verification.
 
@@ -58,8 +76,13 @@ To move a project from `v0.1.0-dev.5`, in this order:
   `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. All that a proof knows of its rows is what you state.
 - **Partitions that expire** (`partitionExpirationDays`, `partition_expiration_days`, `expires` of a declared table): the rows that can be old enough
   may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
-  not old enough is there. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
+  not old enough is there. Where the statements of an operation set the expiration, any row of the table may be missing. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
+- **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
+- **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
+- **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.
+- **Tables that a program makes** (a dbt model in Python or with a materialization of the project, a Dataform table compiled at run time) under a contract
+  for the table.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
   contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.

@@ -133,16 +133,16 @@ end Closure
 /-! ## The nodes of a pipeline -/
 
 /-- 意味: ノードが作り、後のノードが読めるテーブルの、モデルの中での名前と列の型。実行の前の内容を持つノードでは、`after n` の名前の、
-実行の後のテーブルである。ビューには無い。 -/
+実行の後のテーブルである。論理ビューとマテリアライズドビューには無い。 -/
 def Stage.made (n : String) : Stage → List (String × List SqlType)
   | .table _ cols => [(n, cols)]
-  | .view .. => []
+  | .view .. | .cached .. => []
   | .script _ outs => outs.map Output.told
   | .update u => [(after n, u.cols)]
 
 /-- 意味: ノードの後で参照できるビュー。どの場合にも同じである。 -/
 def Stage.views (n : String) (vs : Views) : Stage → Views
-  | .view q _ => (n, vs.plan q) :: vs
+  | .view q _ | .cached q _ => (n, vs.plan q) :: vs
   | _ => vs
 
 /-- 意味: ノードのどの場合のどの文も、どのデータでも失敗しないことが、形だけから分かること。 -/
@@ -216,7 +216,7 @@ theorem made_mem : ∀ {es : Stages} {D : Decls} {vs : Views}, typed D vs es = t
       exact ⟨z.2.rel, List.mem_map.2 ⟨z, hz, rfl⟩⟩
     rcases List.mem_cons.1 hy with rfl | hr
     · cases x with
-      | view => cases ho
+      | view | cached => cases ho
       | table q cols => obtain rfl := List.mem_singleton.1 ho; exact ⟨q, List.mem_singleton.2 rfl⟩
       | script s outs => simp only [typed, Bool.and_eq_true] at h; exact seg h.1 o ho
       | update u =>

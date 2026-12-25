@@ -75,7 +75,9 @@ directory, a directory given with `--as-found` (a package used as found), the Le
 distribution or a library directory of this tool (`Generator.Formal.strayModule`);
 otherwise the mode ends with 3 and the word `moduleNotOfThisRun`. Exit codes as below; a constant that is missing or is
 not a literal is 3; a project that imports the formal package when no directory has its
-compiled modules is 5 (a defect of the installation, said so in the message).
+compiled modules is 5 (a defect of the installation, said so in the message); and so is a compiled file that is there and cannot be read
+(`unreadable`): in this mode it was compiled by this very run, in the build area of Flowtract, so its state is not the
+input of the user. `flowtract-verify` ends with 5 for the same event.
 
 Exit codes:
 
@@ -99,6 +101,8 @@ apart, the code is 3; these cases are:
 * Loading the project's modules also loads the modules of the Lean distribution they
   import. A missing or unreadable distribution module at this point is reported like a
   missing project module (3).
+* A compiled file of the project that is there and cannot be read. Without `--schemas` the modules are those the caller
+  hands over, so a damaged one is unusable input (3); with `--schemas` see above (5).
 * An exception during the extraction is reported as 3, also when its cause is a defect of
   the extraction and not the project's files.
 
@@ -928,6 +932,11 @@ def schemaPaths (a : Args) : IO (List System.FilePath) := do
     catch _ => pure []
   return a.paths.map System.FilePath.mk ++ own
 
+/-- Does what Lean said on loading say that a compiled file is there and cannot be read (cut off, empty, no file)?
+A module that is not found, and a file another version of Lean wrote, are matters of the project. -/
+def unreadable (said : String) : Bool :=
+  said.startsWith "failed to read " && !(said.splitOn "incompatible header").length > 1
+
 /-- The mode `--schemas`: the declared schemas of a project, as one JSON document on the
 standard output. -/
 def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
@@ -948,6 +957,9 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
           pure ((app.parent.bind (·.parent)).map fun d => (d / "lib" / "lean").toString)
         catch _ => pure none
       IO.eprintln s!"the compiled formal package of Flowtract (the modules Flowtract.…, which the project imports) was not found: it is looked for in the directories given with --path and in the library directory beside this program ({beside.getD "<directory of flowtract-model>/../lib/lean"}), and none of them has it. This is a problem of the installation of Flowtract, not of the project: put the compiled formal package (the directory lib/lean of its build) beside the directory of the executables. What Lean said: {said}"
+      return 5
+    if unreadable said then
+      IO.eprintln s!"a compiled module that this run made or uses could not be read; the cause was not identified (if the file is there and whole, the system may have had too little free memory, or another program changed the build area): run the command again. What Lean said: {said}"
       return 5
     IO.eprintln said; return 3
   -- a package used as found under the name of the formal package is the one of this tool

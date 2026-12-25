@@ -29,7 +29,7 @@ open Flowtract.Translate (ContractDecl)
 /-- 意味: 外部入力テーブルのスキーマの前提。テーブルが在り、どの行も、宣言された列の型と REQUIRED に合う。 -/
 def schemaPremise (t : Schema.Table) : Premise := ⟨.inputSchema, [t.table], .there, fun _ => schemaHolds t⟩
 
-/-- 意味: 実行の前の状態についての、スキーマの前提。テーブルが在るなら、どの行も、期待する列の型に合う。どの行があるか、重複が無いか、
+/-- 意味: 実行の前の状態（増分更新のテーブルと、前の内容を持ち越す操作のテーブル）についての、スキーマの前提。テーブルが在るなら、どの行も、期待する列の型に合う。どの行があるか、重複が無いか、
 値がどの範囲にあるかは、何も述べない。 -/
 def statePremise (t : Schema.Table) : Premise := ⟨.stateSchema, [t.table], .ifThere, fun _ => schemaHolds t⟩
 
@@ -40,7 +40,7 @@ def contractPremise (all : List GoogleSql.Core.Contract) (c : ContractDecl) : Pr
   origin := .contract
   tables := []
   presence := .either
-  pred E _ := ∀ x, all[c.index]? = some x → E.Conforms [x]
+  pred E _ := ∀ x, all[c.index]? = some x → E.Conforms [c.seen x]
 
 /-- **The premise on the capacity of the execution environment.** The goals speak about the runs in which every
 measured size fits into INT64; as a premise on world and input it says that there is such a run.
@@ -189,10 +189,11 @@ theorem conforms_iff [RunMoment] {cs : List ContractDecl} : E.Conforms (Model.co
   simp only [Premise.holds, contractPremise]
   constructor
   · intro h c hc x hx n
-    exact fun y hy => h n y (List.mem_singleton.1 hy ▸ List.mem_filterMap.2 ⟨c, hc, hx⟩)
+    exact fun y hy => h n y (List.mem_singleton.1 hy ▸ List.mem_filterMap.2 ⟨c, hc, by simp [hx]⟩)
   · intro h n x hx
     obtain ⟨c, hc, hx⟩ := List.mem_filterMap.1 hx
-    exact h c hc x hx n x (List.mem_singleton.2 rfl)
+    obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.1 hx
+    exact h c hc y hy n _ (List.mem_singleton.2 rfl)
 
 /-- 意味: パイプラインの入力が満たす前提。入力テーブルの行、実行の前の状態がある場合のその行、作成者の前提。 -/
 def Program.Admissible [RunMoment] (P : Program) (as : List AssumptionDef) (db : Database) : Prop :=

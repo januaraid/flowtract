@@ -130,7 +130,7 @@ def noScore : Counterexample where
   shown := .success [[Value.int 1, none]]
 
 theorem null_score_refutes : postRefutes scores [weak] everyScore [] noScore := by
-  refine postRefutes_of ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .ok [[none]]⟩ (fun _ => {}) rfl (by decide) ?_ nofun (by same_run)
+  refine postRefutes_of ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .ok [[none]], fun _ => .plain⟩ (fun _ => {}) rfl (by decide) ?_ nofun (by same_run)
     (by intro h; exact h _ (List.mem_singleton.2 rfl) rfl)
   have ok : ∀ a, weak.Permits a (.ok [[none]]) := fun a => by
     refine ⟨⟨?_, by simp [weak, RowCount.has]⟩, trivial⟩

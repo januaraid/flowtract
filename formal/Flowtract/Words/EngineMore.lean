@@ -43,10 +43,10 @@ reading_phrase nodeAllRefs (nd : Dependency.Node) : "{nd}の SQL の中の参照
 reading_phrase nodeDeclaredUnsupported (nd : Dependency.Node) : "{nd}の未定義の宣言機能の一覧" := nd.declaredUnsupported
 reading_phrase nodeAliases (nd : Dependency.Node) : "{nd}のノードの別名の一覧" := nd.aliases
 reading_noun nodeKindWord : "ノードの種別" := Dependency.NodeKind
-reading_phrase graphMk (ns : List Dependency.Node) (ss : List String) : "ノード：{ns}とソース名：{ss}からなる依存グラフ" := Dependency.Graph.mk ns ss
-reading_phrase depNodeMk (name : String) (k : Dependency.NodeKind) (al deps refs : List String) (dg : String) (inc : Option (List String)) (du : List (String × String)) :
-    "名前：{name}、種別：{k}、別名：{al}、宣言された依存先：{deps}、作成のクエリ（と、別に持つ全件更新のクエリ）の参照：{refs}、実装の識別値：{dg}、増分クエリの参照：{inc}、未定義の宣言機能：{du}の依存グラフのノード" :=
-  Dependency.Node.mk name k al deps refs dg inc du
+reading_phrase graphMk (ns : List Dependency.Node) (ss : List String) : "ノード：{ns}、ソース名：{ss}からなる依存グラフ" := Dependency.Graph.mk ns ss
+reading_phrase depNodeMk (name : String) (k : Dependency.NodeKind) (al deps refs : List String) (dg : String) (inc : Option (List String)) (du ld : List (String × String)) (si : List String) :
+    "名前：{name}、種別：{k}、別名：{al}、宣言された依存先：{deps}、作成のクエリ（と、別に持つ全件更新のクエリ）の参照：{refs}、実装の識別値：{dg}、増分クエリの参照：{inc}、未定義の宣言機能：{du}、依存先に挙げる、操作が残すテーブルとその操作の組：{ld}、そのテーブルの代わりに入っているだけの操作：{si}の依存グラフのノード" :=
+  Dependency.Node.mk name k al deps refs dg inc du ld si
 reading_phrase nodeSqlDigest (nd : Dependency.Node) : "{nd}の実装の識別値" := nd.sqlDigest
 reading_phrase graphCandidates (g : Dependency.Graph) (ref : String) : "{g}で参照{ref}が指しうる名前の一覧" := g.candidates ref
 reading_phrase closureIdentityOf (g : Dependency.Graph) (S : List String) :
@@ -87,6 +87,12 @@ reading_phrase definitionCreateSql (d : Adapter.Definition) : "{d}の作成のSQ
 reading_phrase definitionKind (d : Adapter.Definition) : "{d}の種別" := d.kind
 reading_phrase definitionIncremental (d : Adapter.Definition) : "{d}の増分更新の宣言" := d.incremental
 reading_phrase definitionUnsupported (d : Adapter.Definition) : "{d}の意味未定義の機能の一覧" := d.declaredUnsupported
+reading_phrase definitionServes (d : Adapter.Definition) : "{d}のマテリアライズドビューが返してよい行の新しさ" := d.serves
+reading_phrase rawServes (n : Adapter.RawNode) : "{n}のマテリアライズドビューが返してよい行の新しさ" := n.serves
+reading_noun freshnessWord : "マテリアライズドビューが返してよい行の新しさ" := Adapter.Freshness
+reading_noun freshnessCurrent : "読んだ時点の行だけ" := Adapter.Freshness.current
+reading_noun freshnessOlder : "もとのテーブルより古い行でもよい" := Adapter.Freshness.older
+reading_noun freshnessOlderByPartition : "もとのテーブルより古い行でもよく、パーティションごとに時点が違ってもよい" := Adapter.Freshness.olderByPartition
 reading_phrase definitionMk (k : Dependency.NodeKind) (sql : Option String) (inc : Option Adapter.RawIncremental) (du : List (String × String)) :
     "種別：{k}、作成のSQL：{sql}、増分更新の宣言：{inc}、意味未定義の機能：{du}からなるコンパイル済みの定義" := Adapter.Definition.mk k sql inc du
 reading_phrase keyAbsent : "一意キーの宣言なし" := Adapter.DeclaredKey.absent
@@ -98,11 +104,11 @@ reading_phrase dataformByKeyOf (k : Adapter.DeclaredKey) : "Dataform でキー�
 reading_phrase dbtByKeyOf (k : Adapter.DeclaredKey) : "dbt で方式が merge のとき、キーの宣言{k}が表す更新" := Adapter.dbtByKey k
 reading_phrase dataformFullRefreshOf (b : Option Bool) : "Dataform の protected の宣言{b}から決まる全件更新の宣言" := Adapter.dataformFullRefresh b
 reading_phrase dbtFullRefreshOf (b : Option Bool) : "dbt の full_refresh の設定{b}から決まる全件更新の宣言" := Adapter.dbtFullRefresh b
-reading_phrase supportedNodeKindOf (k : Dependency.NodeKind) : "{k}が対応している種別（テーブル、ビュー、増分更新）かどうか" := Adapter.supportedNodeKind k
+reading_phrase supportedNodeKindOf (k : Dependency.NodeKind) : "{k}が対応している種別（テーブル、ビュー、マテリアライズドビュー、増分更新、操作）かどうか" := Adapter.supportedNodeKind k
 reading_phrase toGraphOf (refs : String → List String) (h : Adapter.Definition → Digest) (e : Adapter.Content) :
     "{e}を写した共通の依存グラフ（SQL の参照は{refs}、定義の識別値は{h}で求める）" := Adapter.toGraph refs h e
 reading_phrase adapterConsistent (e : Adapter.Content) : "{e}は、読み取った内容として整合している"
-  note "対応している種別のどのノードにもコンパイル済み SQL があり、ノード名に重複が無く、依存先はノードかソースで、ノードでもソースでもある名前が無く、増分更新の宣言に欠落が無く、依存に循環が無い。" := Adapter.Consistent e
+  note "対応している種別のどのノードにもコンパイル済み SQL があり（テーブルは、それを作るプログラムでもよい）、ノード名に重複が無く、依存先はノードかソースで、ノードでもソースでもある名前が無く、増分更新の宣言に欠落が無く、依存に循環が無い。" := Adapter.Consistent e
 reading_phrase problemsOf (e : Adapter.Content) : "{e}の欠陥の一覧" := Adapter.problems e
 reading_phrase incrementalProblemOf (n : Adapter.RawNode) : "{n}の増分更新の宣言についての欠陥（無ければ値なし）" := Adapter.incrementalProblem n
 reading_phrase errMissingIncQuery (node : String) : "ノード{node}の増分更新の宣言に増分クエリが無いこと" := Adapter.AdapterError.missingIncrementalQuery node
@@ -144,6 +150,11 @@ reading_phrase dataformKindOf (t : Adapter.Json) : "Dataform のテーブル{t}�
 reading_phrase dataformDepsOf (a : Adapter.Json) : "Dataform のアクション{a}の宣言された依存先の一覧" := Adapter.Dataform.depsOf a
 reading_phrase dataformTableNode (t : Adapter.Json) : "Dataform の tables の要素{t}から読み取ったノード" := Adapter.Dataform.tableNode t
 reading_phrase dataformIsJit (t : Adapter.Json) : "Dataform のテーブル{t}が実行時にコンパイルされるもの（JiT）かどうか" := Adapter.Dataform.isJit t
+reading_phrase dataformIsJitTable (t : Adapter.Json) : "Dataform のテーブル{t}が、実行時にプログラムがクエリを作る通常のテーブルかどうか" := Adapter.Dataform.isJitTable t
+reading_phrase dataformJitText (j t : Adapter.Json) : "文書{j}のテーブル{t}のクエリを作るプログラムと、その入力の設定" := Adapter.Dataform.jitText j t
+reading_phrase dataformJitReasons (t : Adapter.Json) : "実行時にコンパイルされるテーブル{t}の、対応範囲の外にある理由の一覧" := Adapter.Dataform.jitReasons t
+reading_phrase dataformAtRun (j t : Adapter.Json) (n : Adapter.RawNode) : "{n}を、文書{j}のテーブル{t}がプログラムの作るものなら、そのプログラムを持つテーブルに直したもの" := Adapter.Dataform.atRun j t n
+reading_phrase dataformTableKind (t : Adapter.Json) : "Dataform のテーブル{t}を読み取り結果に入れるときの種別" := Adapter.Dataform.tableKind t
 reading_phrase dataformJitKind : "実行時にコンパイルされるテーブルの種別の名前" := Adapter.Dataform.jitKind
 reading_phrase dataformConfirmed : "規則を作るときに調べた Dataform Core の版の一覧" := Adapter.Dataform.confirmedVersions
 reading_phrase dataformVersion (j : Adapter.Json) : "{j}に書かれた Dataform Core の版（書かれていないか文字列でなければ空の文字列）" := Adapter.Dataform.version j
@@ -159,6 +170,15 @@ reading_phrase dbtKindOf (e : Adapter.Json) : "dbt の要素{e}が宣言する�
 reading_phrase dbtNodeKind (inc fr : Option Adapter.Json) (e : Adapter.Json) :
     "dbt の要素{e}を読み取り結果に入れるときの種別（増分の状態のマニフェストは{inc}、全件更新のものは{fr}）"
   note "要素が宣言する種別。ただし、増分更新のモデルは、必要なコンパイル結果が与えられていなければ「その他」。" := Adapter.Dbt.nodeKind inc fr e
+reading_phrase dbtIsProgramTable (e : Adapter.Json) : "dbt の要素{e}が、プログラムによってテーブルを作るモデルかどうか" := Adapter.Dbt.isProgramTable e
+reading_phrase dbtProgramText (e : Adapter.Json) : "dbt のモデル{e}のテーブルを作るプログラムと、モデルの設定の全体" := Adapter.Dbt.programText e
+reading_phrase dbtProgramReasons (ctx : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) :
+    "プログラムがテーブルを作るモデル{e}の、対応範囲の外にある理由の一覧（文脈は{ctx}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.programReasons ctx inc fr e
+reading_phrase dbtProgramAt (ctx : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) (n : Adapter.RawNode) :
+    "{n}を、dbt の要素{e}がプログラムによってテーブルを作るモデルなら、そのプログラムを持つテーブルに直したもの（文脈は{ctx}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.programAt ctx inc fr e n
+reading_phrase dbtReadKind (inc fr : Option Adapter.Json) (e : Adapter.Json) :
+    "dbt の要素{e}を読み取ったノードの種別（増分の状態のマニフェストは{inc}、全件更新のものは{fr}）"
+  note "プログラムがテーブルを作るモデルはテーブル。ほかは、読み取り結果に入れるときの種別のまま。" := Adapter.Dbt.kindRead inc fr e
 reading_phrase dbtModelNode (ctx : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) :
     "dbt の nodes の要素{e}から読み取ったノード（文脈は{ctx}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.modelNode ctx inc fr e
 reading_phrase dbtIsSnapshot (e : Adapter.Json) : "dbt の要素{e}が snapshot かどうか" := Adapter.Dbt.isSnapshot e
@@ -179,6 +199,12 @@ reading_phrase dbtAlwaysRebuilt (e : Adapter.Json) : "dbt のモデル{e}が、�
   note "full_refresh が true で、方式が、書かれていないか merge か insert_overwrite のとき。" := Adapter.Dbt.alwaysRebuilt e
 reading_phrase dbtNodeNames (m : Adapter.Json) : "マニフェスト{m}の nodes の要素の名前の一覧" := Adapter.Dbt.nodeNames m
 reading_phrase dbtSourceName (names : List String) (e : Adapter.Json) : "dbt のソース{e}を運ぶ名前（ノードの名前の一覧{names}に同じ名前があれば識別名）" := Adapter.Dbt.sourceName names e
+reading_phrase dbtIsSeed (e : Adapter.Json) : "dbt の要素{e}がシード（CSV のファイルから行を読み込むテーブル）かどうか" := Adapter.Dbt.isSeed e
+reading_phrase dbtProblemsOfSeed (e : Adapter.Json) : "dbt のシード{e}が対応範囲の外にある理由の一覧" := Adapter.Dbt.problemsOfSeed e
+reading_phrase dbtSeedTable (e : Adapter.Json) : "dbt のシード{e}のテーブルについて成果物に書かれていること" := Adapter.Dbt.seedTable e
+reading_phrase dbtSeedPremise (e : Adapter.Json) : "dbt のシード{e}の読み込みについて確認を求める文" := Adapter.Dbt.seedPremise e
+reading_noun fileTableWord : "ファイルから読み込まれるテーブル" := Adapter.FileTable
+reading_phrase fileTableName (t : Adapter.FileTable) : "{t}の名前" := t.name
 reading_phrase dbtOtherEntry (o : Option Adapter.Json) (id : String) : "ほかのコンパイル結果のマニフェスト{o}にある、識別名{id}のノード（無ければ値なし）" := Adapter.Dbt.otherEntry o id
 reading_phrase dbtHeaderOf (e : Adapter.Json) : "dbt のモデル{e}の sql_header（無ければ値なし）" := Adapter.Dbt.headerOf e
 reading_phrase dbtChangedSettings (e o : Adapter.Json) : "dbt の同じモデルの、2 つのコンパイル結果の要素{e}と{o}で値が違う設定のキーの一覧（効果が無いキーと sql_header を除く）" := Adapter.Dbt.changedSettings e o
@@ -210,6 +236,11 @@ reading_noun warningWord : "読み取りの警告" := Adapter.Warning
 reading_phrase warningCode (w : Adapter.Warning) : "{w}の種類の語" := w.code
 reading_phrase warningSubject (w : Adapter.Warning) : "{w}の対象の名前" := w.subject
 reading_phrase readingWarnings (r : Adapter.Reading) : "{r}の警告の一覧" := r.warnings
+reading_phrase readingFileTables (r : Adapter.Reading) : "{r}の、ファイルから読み込まれるテーブルの一覧" := r.fileTables
+reading_phrase readingRestingTables (r : Adapter.Reading) : "{r}の、無効にされていて実行が書き込まないテーブルの名前の一覧" := r.restingTables
+reading_phrase readingProjectInputs (r : Adapter.Reading) : "{r}の、入力として読む dbt のシードと Dataform の無効なテーブルの名前の一覧" := r.projectInputs
+reading_phrase dataformIsResting (j t : Adapter.Json) : "成果物{j}のテーブル{t}を、ノードではなく入力テーブルとして読むかどうか"
+  note "無効にされたテーブルか増分テーブルで、キーと名前についてほかに対応範囲外の理由が無く、名前が文書に一度だけ現れるもの。実行しても何も書き込まれない。" := Adapter.Dataform.isResting j t
 reading_phrase readingUnsupported (r : Adapter.Reading) : "{r}の対応範囲外の理由の一覧" := r.unsupported
 reading_phrase readingSameBranches (r : Adapter.Reading) : "{r}の作成と増分が同じSQLのノードの一覧" := r.sameBranches
 reading_phrase readingVersionConfirmed (r : Adapter.Reading) : "{r}のツールの版の確認済みの別" := r.versionConfirmed
@@ -349,5 +380,15 @@ reading_noun exTreeTables : "例のテーブルの内容" note "テーブル a �
 reading_noun exTreeA : "例のテーブル a の走査" := GoogleSql.Tree.Examples.a
 reading_noun exTreeB : "例のテーブル b の走査" := GoogleSql.Tree.Examples.b
 reading_noun exTreeE : "例の空のテーブル e の走査" := GoogleSql.Tree.Examples.e
+
+/-! ## The settings of materialized views -/
+
+reading_noun dataformMaterializedOptionFields : "additionalOptions に書けるマテリアライズドビューのオプションの表" := Adapter.Dataform.materializedOptionFields
+reading_phrase dataformOptionsOf (a : Adapter.Json) : "Dataform のアクション{a}の additionalOptions に使うオプションの表" := Adapter.Dataform.optionsOf a
+reading_phrase dataformMaterializedProblems (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}の設定のうち、文を失敗させるものの一覧" := Adapter.Dataform.materializedProblems t
+reading_phrase dataformMaterializedPremises (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}について、外で確認する事実の一覧" := Adapter.Dataform.materializedPremises t
+reading_phrase dbtMaterializedPremises (e : Adapter.Json) : "dbt のマテリアライズドビュー{e}について、外で確認する事実の一覧" := Adapter.Dbt.materializedPremises e
+reading_phrase dbtOutsideHookProblems (e : Adapter.Json) : "dbt のマテリアライズドビュー{e}の、transaction が false なので扱えないフックの一覧" := Adapter.Dbt.outsideHookProblems e
+reading_phrase dbtSentHeader (e : Adapter.Json) : "dbt のモデル{e}のテーブルを作る文と同じジョブで送る sql_header（無ければ値なし）" := Adapter.Dbt.sentHeader e
 
 end Flowtract.Words

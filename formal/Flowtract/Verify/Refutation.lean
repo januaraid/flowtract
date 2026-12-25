@@ -111,7 +111,8 @@ inductive Reference where
 * `refresh` — 全件更新を求めるノードの名前。全件更新が許されているノードだけを書ける。
 * `days` — ノードの実行日（1970-01-01 からの日数）。その日の始まり（UTC）に実行したとみなす。日付や時刻を使わないなら書かなくてよい。
 * `times` — ノードの実行が始まる時刻（1970-01-01 00:00:00 UTC からのマイクロ秒）。日の始まりでない時刻が要るときに、`days` の代わりに書く。
-* `builtins` — 値を定めきっていない組み込み関数の値として仮定したもの。分かっていること（`Entry`）に合う値だけを書ける。
+* `builtins` — 値を定めきっていない組み込み関数の値として仮定したもの。分かっていること（`Entry`）に合う値だけを書ける。結果が引数だけで
+  決まらない関数（SESSION_USER など。`BuiltinFn.lasting` が偽）の値は、ノードごとに、`node` を付けて書く。
 * `answers` — 外部の処理の答えとして仮定したもの。実行が使う答えは、すべて書く。
 * `shown` — この実行が示すもの。
 * `note` — 作成者の任意の覚え書き。説明のための文で、Flowtract はその内容を確かめない。
@@ -165,22 +166,23 @@ def Counterexample.clock (cx : Counterexample) (n : String) : Option Clock :=
 def Counterexample.world (cx : Counterexample) (base : RunWorld) : RunWorld where
   day n := (cx.clock n).getD (base.day n)
   fns := base.fns.with cx.builtins
+  own n := (base.own n).with (cx.builtins.filter (·.node == some n))
   ext s g a := match cx.answers.find? fun x => decide (x.key = (s, g, a)) with
     | some x => x.result
     | none => base.ext s g a
 
 /-- A world for counterexamples without external calls: every node on 2000-01-01, every call fails. -/
-def plainWorld : RunWorld := ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external⟩
+def plainWorld : RunWorld := ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
 
-/-- 意味: データの形が整っていること。同じテーブル、同じノードの日や時刻、同じ関数の同じ引数での値、同じ呼び出しを 2 回書いていない。テーブルは宣言された
+/-- 意味: データの形が整っていること。同じテーブル、同じノードの日や時刻、同じ関数の同じ引数での（同じノードの）値、同じ呼び出しを 2 回書いていない。テーブルは宣言された
 入力テーブルのどれか、日は DATE の範囲、時刻は TIMESTAMP の範囲にある。関数の値は、分かっていることに合い、Flowtract が値を定めている引数には書いていない。示すエラーは、SQL の処理が起こす種類のもので、実行計画の不備を表す種類ではない。 -/
 def Counterexample.WellFormed (m : Model) (cx : Counterexample) : Prop :=
   (cx.inputs.map (·.1)).Nodup ∧ (∀ x ∈ cx.inputs, x.1 ∈ m.inputs.map (·.table)) ∧
     (cx.days.map (·.1)).Nodup ∧ (∀ x ∈ cx.days, dateMin ≤ x.2 ∧ x.2 ≤ dateMax) ∧ (cx.answers.map (·.key)).Nodup ∧
     cx.shown.ofSql = true ∧ (cx.times.map (·.1)).Nodup ∧
     (∀ x ∈ cx.times, timestampMin ≤ x.2 ∧ x.2 ≤ timestampMax ∧ x.1 ∉ cx.days.map (·.1)) ∧
-    (cx.builtins.map fun x => (x.fn, x.args)).Nodup ∧
-    ∀ x ∈ cx.builtins, x.fn.entry.known x.args = none ∧ x.fn.entry.Allows x.args x.result
+    (cx.builtins.map fun x => (x.fn, x.args, x.node)).Nodup ∧
+    ∀ x ∈ cx.builtins, x.fn.entry.known x.args = none ∧ x.fn.entry.Allows x.args x.result ∧ x.node.isNone = x.fn.lasting x.args
 
 instance {m : Model} {cx : Counterexample} : Decidable (cx.WellFormed m) := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -593,8 +595,9 @@ theorem runRefutes_of (base : RunWorld) (st : Nat → Step) {e : Err} (he : cx.s
 /-- `plainWorld` that prints every call it is asked, with its place and arguments: what an author has to
 list as `answers`. Use: `#eval (m.run (cx.world askWorld) cx.db st).errs`. -/
 def askWorld : RunWorld :=
-  ⟨plainWorld.day, plainWorld.fns, fun s g a =>
-    dbgTrace s!"node {s.node}, place {s.place}, {repr g}, consts {repr a.consts}, rows {repr a.rows}" fun _ => .error .external⟩
+  { plainWorld with
+    ext := fun s g a =>
+      dbgTrace s!"node {s.node}, place {s.place}, {repr g}, consts {repr a.consts}, rows {repr a.rows}" fun _ => .error .external }
 
 theorem conforms_nil {E : RunWorld} (h : m.contracts = []) : E.Conforms (m.contractsOf all) := by
   intro n c hc; simp [Model.contractsOf, h] at hc
@@ -689,14 +692,15 @@ theorem answerTree_inj (a b : ExternalAnswer) : answerTree a = answerTree b ↔ 
 def builtinTree (x : BuiltinValue) : Tree :=
   .node [Tree.ofList Tree.nat x.fn.code, rowTree x.args, match x.result with
     | .ok v => .node [.nat 0, valueTree v]
-    | .error e => .node [.nat 1, errTree e]]
+    | .error e => .node [.nat 1, errTree e], Tree.ofOption Tree.str x.node]
 
 theorem builtinTree_inj (a b : BuiltinValue) : builtinTree a = builtinTree b ↔ a = b := by
   constructor
   · intro h
-    obtain ⟨f, as, r⟩ := a; obtain ⟨g, bs, s⟩ := b
-    simp only [builtinTree, Tree.node.injEq, List.cons.injEq, Tree.ofList_inj (f := Tree.nat) (by simp), rowTree_inj, and_true] at h
-    obtain ⟨h1, rfl, h3⟩ := h
+    obtain ⟨f, as, r, n⟩ := a; obtain ⟨g, bs, s, m⟩ := b
+    simp only [builtinTree, Tree.node.injEq, List.cons.injEq, Tree.ofList_inj (f := Tree.nat) (by simp), rowTree_inj,
+      Tree.ofOption_inj (f := Tree.str) (by simp), and_true] at h
+    obtain ⟨h1, rfl, h3, rfl⟩ := h
     cases BuiltinFn.code_inj h1
     cases r <;> cases s <;> simp [valueTree_inj, errTree_inj] at h3 <;> rw [h3]
   · rintro rfl; rfl
@@ -987,7 +991,7 @@ theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyp
       rintro ⟨n, x⟩ hx
       cases x with
       | update u => exact congrArg Segment.closure (hr n u hx)
-      | table | view | script => rfl
+      | table | view | script | cached => rfl
     show P.at cx.case = P.at p
     unfold Program.at
     rw [h5, h6, h7]

@@ -565,6 +565,7 @@ end TextFact
 
 instance : Partly TextFact where
   entry := TextFact.entry
+  lasting _ _ := true
   code
     | .normalize f => [100, f.ctorIdx]
     | .normalizeAndCasefold f => [101, f.ctorIdx]

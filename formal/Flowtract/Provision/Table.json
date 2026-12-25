@@ -65,6 +65,11 @@
   {"remedy": "Run flowtract setup again; if it stays so, report it (https://github.com/januaraid/flowtract/issues) with this message.",
    "exit": 5,
    "cause": "every step was carried out, and the toolchain is still not found ({detail})"},
+  "noPlace":
+  {"remedy":
+   "Give the environment variable FLOWTRACT_HOME an absolute path (the same for flowtract setup and for every later use), or remove it: then .local/share/flowtract in the home directory is used. Then run flowtract setup again.",
+   "exit": 5,
+   "cause": "there is no directory to put the toolchain in: {detail}; nothing was fetched and nothing was written"},
   "noDownloader":
   {"remedy": "Install curl with the means of the system, or fetch {url} in another way and run flowtract setup --archive <that file>.",
    "exit": 5,

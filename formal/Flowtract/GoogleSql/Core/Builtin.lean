@@ -11,8 +11,11 @@ such a function is an `Entry`:
 * for some arguments the value (`known`), for example `UPPER` on ASCII;
 * the documented facts: whether NULL gives NULL, whether it can fail, whether the result can be NULL, and more (`fact`).
 
-**It is one function.** A run has one value for the same arguments, wherever the function is called (`Env.fns`): the
-documentation calls these functions immutable or stable. A function that may answer differently each time (`RAND`,
+**It is one function, as far as its result rests on its arguments alone.** Within one node the same arguments give one value
+(`Env.fns`). Between nodes this holds only where the documentation presents the result as one of the arguments
+(`Partly.lasting`). The user who runs a query, a list or a set of rules that is changed from time to time (public suffixes, the rules of
+the time zones), and the permission to use a key can be others when another node runs, or when a view is read later:
+there the nodes have values of their own (`RunWorld.own`). A function that may answer differently each time (`RAND`,
 `GENERATE_UUID`) is not of this kind. The same arguments are the same **values**: two values that `=` calls equal can be
 different (`1 MONTH` and `30 DAY`), and nothing is said about them.
 
@@ -162,9 +165,11 @@ end
 /-- **A family of functions of which only some facts are known.**
 
 意味: 値を定めきっていない関数の仲間。関数ごとに、分かっていること（`entry`）と、それに無理が無いことの証明を持つ。`all` は、その仲間のすべての関数。`code` と
-`ctor` は、関数を見分ける数の並びと、Lean での書き方。 -/
+`ctor` は、関数を見分ける数の並びと、Lean での書き方。`lasting` は、その引数での結果が、文書によれば引数だけで決まり、誰がいつ実行しても
+同じであること。確かでなければ偽とする。値を定めている引数では、使わない。 -/
 class Partly (F : Type) where
   entry : F → Entry
+  lasting : F → List Value → Bool
   code : F → List Nat
   ctor : F → Ctor
   all : List F

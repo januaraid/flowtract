@@ -46,6 +46,11 @@ inductive NodeKind where
 
   例: 毎日、前日分だけを追記していく `mart.sales`。 -/
   | incremental
+  /-- 意味: ノードの種別の一つ「マテリアライズドビュー」。問い合わせの結果を BigQuery が持ち、もとのテーブルが変わると更新するビュー。
+  Dataform の `materialized: true` を書いたビューと、dbt の `materialized_view`。
+
+  例: 売上の日ごとの合計を持つ `mart.daily_revenue_mv`。 -/
+  | materializedView
   | operation
   /-- A kind that is none of the above, with the name the compiled artifact gives it. An
   adapter never maps such a node to one of the other kinds.
@@ -53,9 +58,14 @@ inductive NodeKind where
   意味: ノードの種別の一つ「その他」。テーブル、ビュー、増分更新、操作のどれでもない種別で、
   コンパイル結果に書かれている種別の名前をそのまま持つ。対応する種類として扱われることはない。
 
-  例: dbt の `seed`、宣言を読めない `snapshot`、Dataform の `assertion`。 -/
+  例: dbt の、宣言を読めない `snapshot`、Dataform の `assertion`。 -/
   | other (name : String)
   deriving DecidableEq, Repr
+
+/-- 意味: 自分の行を書き込まれることが無く、読む文に、定義の問い合わせの結果として見える種別（論理ビューとマテリアライズドビュー）かどうか。 -/
+def NodeKind.computed : NodeKind → Bool
+  | .view | .materializedView => true
+  | _ => false
 
 /-- 意味: パイプラインのノード一つ（テーブル、ビュー、増分更新テーブル、操作）。名前、種別、
 別名、宣言された依存先、コンパイル済み SQL の中の参照、コンパイル済みの定義の識別値、増分
@@ -101,6 +111,13 @@ structure Node where
   「対応範囲外」として退けるために持つ。
   例: （`max_staleness`、`INTERVAL 1 HOUR`）、（`disabled`、`true`）。 -/
   declaredUnsupported : List (String × String) := []
+  /-- 意味: 成果物がこのノードの依存先として挙げるもののうち、操作が自分の名前のほかに残すテーブルと、それを残す操作の名前の組。`declaredDeps` には、
+  テーブルの代わりに操作が入る。
+  例: 操作 `ops.audit` が作る `mart.audit` を依存先に挙げるノードなら、（`mart.audit`、`ops.audit`）。 -/
+  leftDeps : List (String × String) := []
+  /-- 意味: `declaredDeps` のうち、成果物がこのノードの依存先として、その名前では挙げていない操作。操作が残す別のテーブルを挙げているために、入っている。
+  例: `mart.audit` だけを依存先に挙げ、それを作る操作 `ops.audit` を挙げないノードなら、`ops.audit`。 -/
+  standIns : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: ノードの SQL の中の参照すべて。作成のクエリの中の参照と、あれば増分クエリの中の参照。

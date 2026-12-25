@@ -209,7 +209,7 @@ impl Setup {
             }
             // the plan has to end as the run would: these steps need the directory
             if let (false, Err(e)) = (steps.is_empty() || steps == ["elanInstall"], &self.home) {
-                return self.failed("writeFailed", e, &[]);
+                return self.failed("noPlace", e, &[]);
             }
             let texts: Vec<String> = steps.iter().map(|s| self.step_text(s)).collect();
             if steps.is_empty() {
@@ -289,7 +289,7 @@ impl Setup {
     }
 
     fn lock(&self) -> Result<File, Failure> {
-        let home = self.home.as_ref().map_err(|e| ("writeFailed", e.clone()))?;
+        let home = self.home.as_ref().map_err(|e| ("noPlace", e.clone()))?;
         fs::create_dir_all(home).map_err(|e| ("writeFailed", format!("{}: {}", shown(home), e)))?;
         let lock = File::options().create(true).truncate(false).write(true).open(home.join(LOCK)).map_err(|e| ("writeFailed", format!("{}: {}", LOCK, e)))?;
         match lock.try_lock() {
@@ -339,7 +339,7 @@ impl Setup {
 
     /// The steps that put the toolchain into Flowtract's own place, under the lock.
     fn own(&self, steps: &[&str], curl: Option<&Path>) -> Result<String, Failure> {
-        let home = self.home.as_ref().map_err(|e| ("writeFailed", e.clone()))?;
+        let home = self.home.as_ref().map_err(|e| ("noPlace", e.clone()))?;
         let (staging, place) = (staging(home), toolchain::own_place(home));
         let entry = self.table.get("platforms").and_then(|p| p.arr().get(platform()));
         let of = |key: &str| entry.and_then(|a| a.get(key)).and_then(Value::str).unwrap_or("").to_string();
