@@ -34,6 +34,7 @@ reading_noun fnTypedJsonArray : "値を並べた JSON の配列（JSON_ARRAY）"
 reading_noun fnTypedJsonObject : "名前と値から作る JSON のオブジェクト（JSON_OBJECT）" := TypedKind.jsonObject
 reading_noun fnTypedFormat : "書式による文字列（FORMAT）" := TypedKind.format
 reading_noun fnTypedTypeName : "型の名前（TYPEOF）" := TypedKind.typeName
+reading_phrase fnTypedRaiseAs (t : SqlType) : "{t}の場所に書かれた、必ずエラーになる関数（ERROR）" := TypedKind.raiseAs t
 reading_phrase fnTypedCastTo (t : SqlType) : "書式を指定した{t}への変換" := TypedKind.castTo t
 reading_noun fnTypedDate : "文字列や日付から作る日付（DATE）" := TypedKind.date
 reading_noun fnTypedJsonSet : "場所の値を置き換えた JSON（JSON_SET）" := TypedKind.jsonSet

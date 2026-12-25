@@ -11,6 +11,7 @@ import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Funcs
 import Flowtract.Words.Parts.Fix1
 import Flowtract.Words.Parts.Grounds
+import Flowtract.Words.Parts.Zone
 import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.Forms
 import Flowtract.GoogleSql.Tree.Zone
@@ -91,7 +92,7 @@ reading_phrase nwIsGiven (a : Proto.Msg) : "シグネチャの引数{a}が、呼
 reading_phrase nwArgumentTypes (c : Proto.Msg) : "呼び出し{c}に実際に書かれた引数の型の並び" := Tree.argumentTypes c
 reading_phrase nwNamesZone (n : String) (ts : List Proto.Msg) : "引数の型が{ts}の、関数{n}の呼び出しが、タイムゾーンを引数に持つかどうか" := Tree.namesZone n ts
 reading_phrase nwCallDepends (c : Proto.Msg) : "呼び出し{c}の結果が、既定のタイムゾーンによりうるかどうか" note "名前の読めない呼び出しは、TIMESTAMP があれば、よりうるものとする。" := Tree.callDepends c
-reading_phrase nwEndsInZone (cs : List Char) : "日付で始まる文字の並び{cs}が、日付の後ろで UTC との差か UTC を名指しているかどうか" := Tree.endsInZone cs
+reading_phrase nwEndsInZone (cs : List Char) : "日付で始まる文字の並び{cs}が、日付の後ろで UTC との差か、タイムゾーンの名前を書いているかどうか" := Tree.endsInZone cs
 reading_phrase nwTextDepends (b : Bool) (t : String) : "{t}と書かれた定数の値が、既定のタイムゾーンによりうるかどうか（TIMESTAMP の定数か：{b}）" := Tree.textDepends b t
 reading_phrase nwLiteralDepends (sql : String) (l : Proto.Msg) : "SQL：{sql}についての解析器の答えの中の定数{l}の値が、既定のタイムゾーンによりうるかどうか" := Tree.literalDepends sql l
 reading_noun nwZoneNames : "UTC との差の規則は述べないが、タイムゾーンの名前であることは確かなものの一覧" := Core.zoneNames
@@ -227,7 +228,7 @@ reading_phrase nwItemEffect (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.
 
 reading_phrase nwDependingOn (ds : List String) (n : Adapter.RawNode) : "{n}の、宣言された依存先を{ds}にしたもの" := n.dependingOn ds
 reading_phrase nwNoProject (t : Adapter.Json) : "Dataform の対象{t}がプロジェクトだけを欠くときの、残りの名前（ほかは値なし）" := Adapter.Dataform.nameWithoutProject t
-reading_noun nwFilterPremise : "パーティションの列での絞り込みを必須にする設定が伴う、外部で確認する事実" := Adapter.Dataform.filterPremise
+reading_noun nwFilterPremise : "パーティションの列での絞り込みを必須にする設定が伴う、外部で確認する事実" := Adapter.filterPremise
 reading_phrase nwSignedWords (ws : List String) : "語の並び{ws}の、負の数の符号を後の数につないだもの" := Adapter.Dataform.signedWords ws
 reading_phrase nwIsInteger (w : String) : "語{w}が整数かどうか" := Adapter.Dataform.isInteger w
 reading_phrase nwIsRange (ws : List String) : "GENERATE_ARRAY の開き括弧の後の語{ws}が、2 つか 3 つの整数と閉じ括弧だけかどうか" := Adapter.Dataform.isRange ws
@@ -371,6 +372,11 @@ reading_noun nwJaStruct : "STRUCT の中の項目についての前提の文の�
 reading_noun nwJaExistingRows : "実行の前からある行についての文の日本語" := Verify.ReportJa.existingRowsJa
 reading_noun nwJaExistingSchema : "前からあるテーブルの期待する列についての、日英の定型文" := Verify.ReportJa.existingSchemaTemplate
 reading_noun nwJaExpiry : "期限の付いたテーブルについての、日英の定型文" := Verify.ReportJa.expiryTemplate
+reading_noun nwJaExpiredRows : "期限で消える行がある実行の文脈についての、日英の定型文" := Verify.ReportJa.expiredRowsTemplate
+reading_noun nwJaExecutionContext : "反例の実行時の文脈の文の日本語" := Verify.ReportJa.executionContextJa
+reading_noun nwExpiredRowsText : "期限で消える行について、反例の実行時の文脈に加える文" := Verify.expiredRowsText
+reading_phrase nwExpiringTables (i : Verify.Input) : "{i}の閉包が読むか作るテーブルのうち、行が期限で消えると宣言されているものの名前" := Verify.expiringTables i
+reading_phrase nwContextText (i : Verify.Input) : "{i}の反例に付ける、実行時の文脈の文" := Verify.Input.contextText i
 reading_noun nwJaLimit : "前からあるテーブルの列の制限についての、日英の定型文" := Verify.ReportJa.limitTemplate
 reading_noun nwJaPartitionFilter : "パーティションの条件を求めるテーブルについての、日英の定型文" := Verify.ReportJa.partitionFilterTemplate
 reading_phrase nwJaPassedOver (en ja : String) : "行も列も変えない文が成功するという前提の、日英の定型文（その文が変えるもの、英語：{en}、日本語：{ja}）" := Verify.ReportJa.passedOverTemplate en ja

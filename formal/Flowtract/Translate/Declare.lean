@@ -896,7 +896,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     [("options", [.msg (.mk "googlesql.AnalyzerOptionsProto"
       [("language_options", [.msg lang]), ("error_message_mode", [.enum s.errorMessageMode]),
        ("default_timezone", [.str s.defaultTimeZone]), ("prune_unused_columns", [.bool s.pruneUnusedColumns]),
-       ("preserve_column_aliases", [.bool s.preserveColumnAliases]),
+       ("preserve_column_aliases", [.bool s.preserveColumnAliases]), Analyzer.systemVariables,
        ("parse_location_record_type", [.enum "PARSE_LOCATION_RECORD_FULL_NODE_SCOPE"])])]),
      ("simple_catalog", [.msg cat]), ("sql_statement", [.str sql])])
 

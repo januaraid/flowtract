@@ -326,6 +326,8 @@ def noOrderAfterTheRun : AssumptionDef :=
 def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 69395
 ```
 
+反例の報告は、実行時の文脈（`executionContext`）に、期限のある表の名前を挙げる。その行は、表を読む場所ごとに別々に消えていてよい。どの場所でどの行が消えているかは証明の中にあり、報告には印刷しない。BigQuery の 1 つの問い合わせが、その中でこのような違いを見せうるかは、確認していない。
+
 証明では、`Flowtract.GoogleSql.Tree.Kept` の次の定義と定理を使う（名前の前に `Flowtract.GoogleSql.Tree.Aging.` が付く）。
 
 | 名前 | 何か |

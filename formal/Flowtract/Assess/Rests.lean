@@ -149,7 +149,7 @@ def text : Mark → String
   | .state =>
     "A table of the closure keeps its content between the runs (an incremental table, or an operation that makes its table with CREATE TABLE IF NOT EXISTS and writes it). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
   | .zone =>
-    "A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone is confirmed outside Flowtract."
+    "A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone, and that the readers of a view that is the table have the same default, is confirmed outside Flowtract."
   | .statements =>
     "The conversion states something about single statements that is confirmed outside Flowtract, for example that a GRANT it passes over succeeds, or that a table that is there before the run has no stricter limits than the statements creating it write. flowtract translate lists the sentences (outsidePremises, kind statementSuccess)."
 

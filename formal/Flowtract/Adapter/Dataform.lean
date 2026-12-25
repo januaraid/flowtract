@@ -181,10 +181,6 @@ def descriptorFields : List Field :=
     { key := "jobLabels", cls := .noEffect
       why := "labels attached to the job; more than the 64 BigQuery allows are refused" } ]
 
-/-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
-def filterPremise : String :=
-  "Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
-
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
 
@@ -240,11 +236,11 @@ def materializedOptionFields : List Field :=
 絞り込みの必須化は、`partitionBy` があるときだけツールが送る。 -/
 def bigqueryFields (partitioned : Bool) : List Field :=
   [ { key := "partitionBy", cls := .premise [.str ""]
-        "The query outputs the column named here, with a type BigQuery can partition by; otherwise every creation of the table fails. An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails."
+        "An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails."
       shape := isStr
       why := "how the rows are laid out; with INSERT_OVERWRITE it also decides which rows are replaced (part of the update statement)" },
     { key := "clusterBy", cls := .premise [.arr []]
-        "The query outputs the columns named here, with types BigQuery can cluster by; otherwise every creation of the table fails. An existing table of this name has the same clustering as declared here; otherwise replacing it can fail."
+        "An existing table of this name has the same clustering as declared here; otherwise replacing it can fail."
       shape := isStrs
       why := "how the rows are laid out; the rows are unchanged" },
     { key := "updatePartitionFilter", cls := .read, shape := isStr
@@ -660,6 +656,17 @@ def partitionBy? (text : String) : Option (String × Option Schema.PartitionUnit
     if f.toLower == "range_bucket" && g.toLower == "generate_array" && isRange rest then (clauseColumn c).map (·, none) else none
   | _ => none
 
+/-- The types a partition expression takes, from the description of `partition_expression` in the reference of `CREATE TABLE`.
+
+意味: `partitionColumn` が読む分割の式が、列に受け付ける型。 -/
+def partitionTypes (text : String) : List String :=
+  match clauseWords false [] text.toList with
+  | some [_] => ["DATE"]
+  | some (f :: _) =>
+    (([("date", ["DATETIME", "TIMESTAMP"]), ("date_trunc", ["DATE"]), ("datetime_trunc", ["DATETIME"]), ("timestamp_trunc", ["TIMESTAMP"]),
+      ("range_bucket", ["INT64"])] : List (String × List String)).lookup f.toLower).getD []
+  | _ => []
+
 /-- 意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前。そうでなければ「なし」。 -/
 def partitionColumn (text : String) : Option String := (partitionBy? text).map (·.1)
 
@@ -669,11 +676,11 @@ def clauseProblems (t : Json) : List (String × String) :=
     (("bigquery.partitionBy is none of the partition expressions of BigQuery for a table made from a query", Json.quote ·)) ++
   clusterProblems "bigquery.clusterBy" (textsOf (bigqueryOf t) "clusterBy")
 
-/-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列の名前。ビューには書かれない。 -/
-def layoutOf (t : Json) : List String :=
+/-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列。ビューには書かれない。 -/
+def layoutOf (t : Json) : List LayoutColumn :=
   if kindOf t = .view then []
-  else (((bigqueryOf t).getStr? "partitionBy").bind partitionColumn).toList ++
-    (textsOf (bigqueryOf t) "clusterBy").flatMap fun s => (clauseColumns s).getD []
+  else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionColumn s).map (⟨·, partitionTypes s⟩)).toList ++
+    clusterColumns (textsOf (bigqueryOf t) "clusterBy")
 
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=
@@ -771,6 +778,7 @@ def tableNode (t : Json) : RawNode :=
     runs := if supportedNodeKind kind then runsOf t else {}
     expires := if kind = .view then .never else expiryOf t
     layout := layoutOf t
+    filterOn := if requiresFilter t then ((bigqueryOf t).getStr? "partitionBy").bind partitionColumn else none
     serves := servesOf t
     declaredUnsupported :=
       if supportedNodeKind kind then
@@ -885,13 +893,13 @@ def readDeps (j a : Json) : List String := passOn (steps j) (steps j).length (de
 /-- A disabled table whose other settings are all known: one that lets rows disappear, or a key no rule knows, keeps the refusal, because
 the table may have been made with it.
 
-意味: `tables` の要素が、無効にされたテーブルか増分テーブルで、キーと名前について、ほかに対応範囲の外にある理由を持たないこと。ビュー、
+意味: `tables` の要素が、無効にされたテーブルか増分テーブルで、キーと名前について、ほかに対応範囲の外にある理由を持たず、分割の期限も書かれていないこと。ビュー、
 マテリアライズドビュー、実行時にコンパイルされるテーブルは含まない。
 
 例: `disabled: true` だけを書いたテーブルは真。同じことを書いたビューは偽。 -/
 def restingTable (t : Json) : Bool :=
   (t.get? "disabled").bind Json.bool? == some true && (kindOf t == .table || kindOf t == .incremental) &&
-    (classify (fieldsFor (kindOf t)) "" t ++ nestedUnsupported t ++ namePartProblems t).all (·.1 == "disabled")
+    (classify (fieldsFor (kindOf t)) "" t ++ nestedUnsupported t ++ namePartProblems t).all (·.1 == "disabled") && (expirationDays t).isEmpty
 
 /-- 意味: テーブル `t` を、ノードではなく、実行の前からある行のまま読まれる入力テーブルとすること。無効なテーブル（`restingTable`）で、その名前が
 文書に一度だけ現れるときに限る。 -/
@@ -1194,10 +1202,7 @@ def filteredTables (j : Json) : List String := ((entries j "tables").filter requ
 def filterWarnings (j : Json) : List Warning :=
   let ss := steps j
   (entries j "tables" ++ entries j "operations").flatMap fun a =>
-    ((passOn ss ss.length (depsOf a)).filter (filteredTables j).contains).map fun d =>
-      { code := "setting_premise", subject := nameOf a ++ ": reads " ++ d
-        confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
-        node := nameOf a }
+    ((passOn ss ss.length (depsOf a)).filter (filteredTables j).contains).map (filterReader (nameOf a))
 
 /-- 意味: アクション一つの、名前と依存先についての形の欠陥。 -/
 def actionProblems (label : String) (a : Json) : List String :=
@@ -1441,6 +1446,62 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") (hr : i
     have hi : (tableNode t).incremental = some (incrementalOf t) := by simp [tableNode, hk']
     exact ⟨incrementalOf t, hi, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+private theorem expiryOf_loses {t : Json} {v : Json} (h : v ∈ expirationDays t) : (expiryOf t).loses = true := by
+  unfold expiryOf
+  split
+  · rename_i h0; rw [h0] at h; cases h
+  · exact ofDays_loses ..
+  · exact ofDays_loses ..
+  · rfl
+
+/-- **No partition expiration is accepted and then forgotten**: the counterpart of `Flowtract.Adapter.Dbt.expiry_carried`. A disabled table with the setting
+is no input table (`restingTable`), since nothing would compare its declared schema with the setting.
+
+題名: 分割の期限の前提が挙がる Dataform のテーブルからは、行が消える期限を持つノードか、行を保存しないビューのノードが読み取られる
+
+前提の文は、行が消えることが形式モデルに入っていると述べる。この定理は、そのためにモデルが要るものを、ノードが持つことを述べる。期限は、`partitionExpirationDays` に書いても、
+`additionalOptions` に書いてもよい。実行時にプログラムがクエリを作るテーブルでも成り立つ。無効にされたテーブルに期限が書かれていれば、入力テーブルとは読まず、理由の付いたノードになる。
+
+述べていないこと: どの行が消えうるか。これは `expiryOf` が決め、分割か日数が読めなければ、どの行も消えうるとする。
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `t` — `tables` の要素。例: `partitionExpirationDays` を 30 としたテーブル
+* `n` — 読み取ったノード -/
+theorem expiry_carried (j t : Json) (ht : t ∈ entries j "tables")
+    (hx : ("bigquery." ++ "partitionExpirationDays", partitionExpiryPremise) ∈ premisesIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ∨
+      ("bigquery.additionalOptions." ++ "partition_expiration_days", partitionExpiryPremise) ∈
+        premisesIn (optionsOf t) "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj []))) :
+    ∃ n ∈ (read j).extraction.content.nodes, n.name = nameOf t ∧ (n.expires.loses = true ∨ n.kind = .view) := by
+  obtain ⟨v, hv⟩ : ∃ v, v ∈ expirationDays t := by
+    rcases hx with hx | hx
+    · obtain ⟨kv, h1, h2, g, ds, h3, h4, -⟩ := premise_from hx
+      have hp : partitioned t = true := by
+        cases hp : partitioned t with
+        | true => rfl
+        | false => rw [hp] at h3; cases h3; cases h4
+      exact ⟨kv.2, List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨h1, by simp [h2, hp]⟩))⟩
+    · obtain ⟨kv, h1, h2, -⟩ := premise_from hx
+      exact ⟨kv.2, List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.2 ⟨h1, by simp [h2]⟩))⟩
+  have hr : isResting j t = false := by
+    have : (expirationDays t).isEmpty = false := by cases h : expirationDays t with
+      | nil => rw [h] at hv; cases hv
+      | cons => rfl
+    simp [isResting, restingTable, this]
+  refine ⟨atRun j t ((((tableNode t).dependingOn (readDeps j t)).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+      (sourceProblems j (readDeps j t) ++ operationsByVersion j t)), ?_, rfl, ?_⟩
+  · show _ ∈ nodes j
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simp [hr]⟩, rfl⟩)))
+  · show (ite (kindOf t = .view) Schema.Expiry.never (expiryOf t)).loses = true ∨ tableKind t = .view
+    by_cases hk : kindOf t = .view
+    · right
+      unfold tableKind
+      cases hjit : isJitTable t with
+      | false => exact hk
+      | true => rw [jitTable_kind t hjit] at hk; cases hk
+    · rw [ite_eq_right hk]; exact .inl (expiryOf_loses hv)
+
 /-- 題名: 無効にされた Dataform のテーブルを入力として読むのは、テーブルか増分テーブルのときに限り、その名前は入力の一覧にあって、行について外で確認する事実が必ず警告に挙がり、そのクエリはどのノードにもならない
 
 **A disabled table is an input, never silently one.** It is no view, its name is among the external inputs, the fact about its rows is
@@ -1459,7 +1520,7 @@ theorem resting_read (j t : Json) (ht : t ∈ entries j "tables") (h : isResting
   have hm : nameOf t ∈ restingNames j := List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, h⟩, rfl⟩
   have h' := h
   simp only [isResting, restingTable, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h'
-  obtain ⟨⟨⟨h1, h2⟩, -⟩, h3⟩ := h'
+  obtain ⟨⟨⟨⟨h1, h2⟩, -⟩, -⟩, h3⟩ := h'
   refine ⟨h1, h2, List.mem_append_right _ hm, hm, ⟨restingWarning (nameOf t), ?_, rfl, rfl⟩, fun n hn e => ?_⟩
   · exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
       (List.mem_append_right _ (List.mem_map.2 ⟨_, hm, rfl⟩)))))

@@ -652,10 +652,10 @@ def configFields (k : NodeKind) : List Field :=
         why := "BigQuery has no such option for a view: the statement fails" } ]
   else if k = .materializedView then
     [ { key := "partition_by", cls := .premise [.null]
-          "The partitioning column named here is an output column of the query with the declared type, and BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile."
+          "BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile."
         why := "how the kept rows are laid out; what a reader sees is unchanged" },
       { key := "cluster_by", cls := .premise [.null]
-          "The clustering columns named here are output columns of the query, and BigQuery accepts the clustering. When the existing view has another clustering, dbt creates it anew, and no reader uses it meanwhile."
+          "When the existing view has another clustering, dbt creates it anew, and no reader uses it meanwhile."
         why := "how the kept rows are laid out; what a reader sees is unchanged" },
       { key := "require_partition_filter", cls := .noEffect
         why := "not sent: the model is a materialized view" },
@@ -665,13 +665,13 @@ def configFields (k : NodeKind) : List Field :=
         why := "BigQuery has no such option for a materialized view: the statement fails" } ]
   else
     [ { key := "partition_by", cls := .premise [.null]
-          "The query outputs the column named in field with exactly the declared data_type (date when none is written); otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
+          "No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
         why := "how the rows are laid out; with insert_overwrite it also decides which rows are replaced (part of the update statement)" },
       { key := "cluster_by", cls := .premise [.null]
-          "The query outputs the columns named here, with types BigQuery can cluster by; otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
+          "No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
         why := "how the rows are laid out; the rows are unchanged" },
       { key := "require_partition_filter", cls := .premise [.null, .bool false]
-          "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
+          filterPremise
         why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
       { key := "partition_expiration_days", cls := .premise [.null] partitionExpiryPremise
         why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
@@ -1251,6 +1251,13 @@ def clusterOf (e : Json) : List String :=
   | some v => (v.strs?).getD []
   | none => []
 
+/-- dbt writes the column alone for days of a DATE, `date_trunc`, `datetime_trunc` or `timestamp_trunc` after the declared type, and
+`range_bucket` for `int64`; each takes a column of the declared type only.
+
+意味: モデルのテーブルを作る文の、`partition by` と `cluster by` が挙げる列。 -/
+def layoutOf (e : Json) : List LayoutColumn :=
+  ((partitionOf e).map fun p => (⟨p.field, [p.dataType.toUpper]⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
+
 /-- The objects inside a model whose keys are classified, with their tables and places.
 
 意味: モデルの中の、規則がキーを調べるオブジェクトの一覧（キーの表、場所の名前、値）。`depends_on`、
@@ -1311,15 +1318,19 @@ def expiryProblems (e : Json) : List (String × String) :=
     if s ≠ "" && s.toList.all (fun c => c.isDigit || c == '.') then [] else [("config.partition_expiration_days is not a number", Json.quote s)]
   | some v => [("config.partition_expiration_days is not a number", v.render)]
 
-/-- 意味: モデルに設定する期限で、どの行が消えうるか。分割は、日付か時刻の列によるもの（`partition_by` の `field` と `granularity`）だけを使う。分割か日数が
+/-- 意味: 設定に書かれた `partition_expiration_days` の値。書かれていないか null なら空。 -/
+def expirationDays (e : Json) : List Json :=
+  ((configOf e).fields.filter fun kv => kv.1 == "partition_expiration_days" && !kv.2.same .null).map (·.2)
+
+/-- 意味: モデルか `snapshot` に設定する期限で、どの行が消えうるか。分割は、日付か時刻の列によるもの（`partition_by` の `field` と `granularity`）だけを使う。分割か日数が
 読めなければ、どの行も消えうる。 -/
 def expiryOf (e : Json) : Schema.Expiry :=
-  match (configOf e).get? "partition_expiration_days" with
-  | none | some .null => .never
-  | some (.num d) | some (.str d) =>
+  match expirationDays e with
+  | [] => .never
+  | [.num d] | [.str d] =>
     .ofDays ((partitionOf e).bind fun p =>
       if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (p.field, ·) else none) (some d)
-  | some _ => .anyRow
+  | _ => .anyRow
 
 /-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and
 `materialized_view_teardown` of dbt-adapters), before and after the others, and sends a statement `commit;` before each group. The jobs of
@@ -1887,6 +1898,8 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
+    filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map (·.field) else none
     expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
     declaredUnsupported :=
@@ -1945,7 +1958,7 @@ def programReasons (ctx : Context) (inc fr : Option Json) (e : Json) : List (Str
 
 /-- The node of a model made by a program: a table without SQL, with the program in its place. Another node is left as it is.
 
-意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、対応範囲の外にある理由を加えたもの。ほかの要素では、
+意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、設定にある分割の期限と、対応範囲の外にある理由を加えたもの。ほかの要素では、
 何も変えない。 -/
 def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : RawNode :=
   { n with
@@ -1953,6 +1966,7 @@ def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : 
     compiledSql := if isProgramTable e then none else n.compiledSql
     external := if isProgramTable e then some (programText e) else n.external
     runs := if isProgramTable e then Runs.always [[.main]] else n.runs
+    expires := if isProgramTable e then expiryOf e else n.expires
     declaredUnsupported := if isProgramTable e then programReasons ctx inc fr e ++ n.declaredUnsupported else n.declaredUnsupported }
 
 /-- 意味: 要素を読み取ったノードの種別。プログラムが作るテーブルのモデルはテーブル、ほかは `nodeKind`。 -/
@@ -2244,7 +2258,7 @@ def snapshotRuns (ctx : Context) (e : Json) : Runs :=
 rebuilds the table.
 
 意味: `snapshot` から読み取ったノード。宣言を読めれば、作り直されることの無い増分更新のノードで、作成のクエリは、書かれたクエリに dbt の列を
-加えたもの、増分クエリは、書かれたクエリそのもの。読めなければ、種別「その他（snapshot）」で、理由を挙げる。 -/
+加えたもの、増分クエリは、書かれたクエリそのもの。分割の期限の設定があれば、モデルと同じく、行が消える期限を持つ。読めなければ、種別「その他（snapshot）」で、理由を挙げる。 -/
 def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
   match e.getStr? "compiled_code", snapshotOf e with
   | some q, some u =>
@@ -2254,7 +2268,7 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         { query := some q, strategy := (configOf e).getStr? "strategy"
           uniqueKey := DeclaredKey.ofJson ((configOf e).get? "unique_key")
           update := .byStatement, fullRefresh := .never, refresh := none, statement := .snapshot u }
-      relation := relationOf e, runs := snapshotRuns ctx e
+      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e
       declaredUnsupported := snapshotUnsupported ctx inc fr e }
   | code, _ =>
     { name := nameOf "alias" e, kind := .other "snapshot", aliases := [], declaredDeps := (depsOf ctx e).eraseDups
@@ -4020,6 +4034,98 @@ theorem premise_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c
   rw [hm]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hs]⟩, ?_⟩))
   exact List.mem_append_left _ (List.mem_map.2 ⟨x, hx, rfl⟩)
+
+private theorem expiryOf_loses {e : Json} {kv : String × Json} (h : kv ∈ (configOf e).fields) (hk : kv.1 = "partition_expiration_days")
+    (hv : kv.2.same .null = false) : (expiryOf e).loses = true := by
+  have hm : kv.2 ∈ expirationDays e :=
+    List.mem_map_of_mem (List.mem_filter.2 ⟨h, by simp [hk, hv]⟩)
+  unfold expiryOf
+  split
+  · rename_i h0; rw [h0] at hm; cases hm
+  · exact ofDays_loses ..
+  · exact ofDays_loses ..
+  · rfl
+
+private theorem kindOf_statement (e : Json) : kindOf e ≠ .operation := by
+  unfold kindOf; dsimp only
+  repeat' split
+  all_goals exact nofun
+
+/-- 意味: 要素 `e` の `config` を照らすキーの表。`snapshot` では `snapshotFields`、ほかではモデルの表（`configTable`）。 -/
+def fieldsRead (custom : Bool) (e : Json) : List Field := if isSnapshot e then snapshotFields else configTable custom e
+
+private theorem fieldsRead_expiry {custom : Bool} {e : Json} {g : Field} {ds : List Json} {c : String}
+    (hg : findField (fieldsRead custom e) "partition_expiration_days" = some g) (hc : g.cls = .premise ds c) :
+    (isSnapshot e = true ∨ kindOf e ≠ .view ∧ kindOf e ≠ .materializedView) ∧ ds = [.null] := by
+  unfold fieldsRead at hg
+  split at hg
+  · rename_i hs
+    have : findField snapshotFields "partition_expiration_days" = findField (configFields .table) "partition_expiration_days" := by rfl
+    rw [this] at hg
+    cases hg; cases hc; exact ⟨.inl hs, rfl⟩
+  · have hw : ∀ {l : List Field} {x : Field}, findField l "partition_expiration_days" = some x →
+        findField (withCustom custom l (configOf e)) "partition_expiration_days" = some x := fun {l x} h => by
+      unfold withCustom findField at *
+      split
+      · rw [List.find?_append, h]; rfl
+      · exact h
+    unfold configTable at hg
+    cases hk : kindOf e <;> rw [hk] at hg <;> (rw [hw (by rfl)] at hg; cases hg; cases hc) <;>
+      exact ⟨.inr ⟨nofun, nofun⟩, rfl⟩
+
+/-- **No partition expiration is accepted and then forgotten.** The premise says that the loss of the rows is part of the formal model; this is the
+theorem that the node carries what the model needs for it. It holds for models, for snapshots and for models whose table a program makes.
+
+題名: 分割の期限の前提が挙がる dbt の要素からは、行が消える期限を持つノードか、対応していないノードが読み取られる
+
+前提の文は、行が消えることが形式モデルに入っていると述べる。この定理は、そのためにモデルが要るものを、ノードが持つことを述べる。モデル、`snapshot`、プログラムがテーブルを作るモデルの
+どれでも成り立つ。対応していないノードになるのは、必要なコンパイル結果が無い増分更新のモデルや、宣言を読めない `snapshot` などで、種別は「その他」である。
+
+述べていないこと: どの行が消えうるか。これは `expiryOf` が決め、分割か日数が読めなければ、どの行も消えうるとする。
+
+変数:
+* `c` — 作成の状態のコンパイル結果。例: `--compiled` で指定したディレクトリの内容
+* `i`、`f` — 増分の状態のもの、全件更新のもの（あれば）。例: 無し
+* `m` — `c` のマニフェスト
+* `kv` — `nodes` の要素（識別名と値）。例: `partition_expiration_days` を 30 とした `snapshot`
+* `n` — 読み取ったノード -/
+theorem expiry_carried (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
+    (kv : String × Json) (hkv : kv ∈ entries m "nodes") (hs : isSeed kv.2 = false)
+    (hx : ("config.partition_expiration_days", partitionExpiryPremise) ∈ premisesIn (fieldsRead (customAllowed m) kv.2) "config." (configOf kv.2)) :
+    ∃ n ∈ (read c i f).extraction.content.nodes, n.name = nameOf "alias" kv.2 ∧ (n.expires.loses = true ∨ ∃ s, n.kind = .other s) := by
+  obtain ⟨p, hp, hk, g, ds, hg, hc, hd⟩ := premise_from (k := "partition_expiration_days") hx
+  obtain ⟨hr, rfl⟩ := fieldsRead_expiry hg hc
+  have hl := expiryOf_loses hp hk (by simpa using hd)
+  refine ⟨programAt (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 (entryNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2), ?_, ?_, ?_⟩
+  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
+    rw [hm]
+    exact List.mem_append_left _ (List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hs]⟩, rfl⟩)
+  · show (entryNode _ _ _ _).name = _
+    unfold entryNode snapshotNode
+    split
+    · split <;> rfl
+    · rfl
+  · unfold programAt
+    dsimp only
+    by_cases hj : isProgramTable kv.2 = true
+    · left; rw [ite_eq_left hj]; exact hl
+    · rw [ite_eq_right hj, ite_eq_right hj]
+      unfold entryNode snapshotNode
+      split
+      · split
+        · exact .inl hl
+        · exact .inr ⟨_, rfl⟩
+      · rename_i hn
+        obtain ⟨h1, h2⟩ := hr.resolve_left hn
+        show (ite (nodeKind _ _ _ = .table ∨ nodeKind _ _ _ = .incremental) (expiryOf kv.2) .never).loses = true ∨ ∃ s, nodeKind _ _ _ = .other s
+        cases hq : nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 with
+        | table => exact .inl hl
+        | incremental => exact .inl hl
+        | other s => exact .inr ⟨s, rfl⟩
+        | _ =>
+          have := nodeKind_supported _ _ kv.2 (by rw [hq]; rfl)
+          rw [hq] at this
+          first | exact absurd this.symm h1 | exact absurd this.symm h2 | exact absurd this.symm (kindOf_statement _)
 
 private theorem custom_premise {custom : Bool} {table : List Field} {pre : String} {obj : Json} {k : String}
     {v : Json} (hc : custom = true) (hkv : (k, v) ∈ obj.fields) (h : findField table k = none) :

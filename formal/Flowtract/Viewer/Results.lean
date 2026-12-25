@@ -341,8 +341,33 @@ theorem moment_said (c : Ctx) (k : String) (condition : Node) (sr q : Json) (hq 
     Has (c.propResult k condition sr (J.s q "id")) (jaInline sr (J.s q "momentOfRun")) := by
   unfold Ctx.propResult; dsimp only
   refine has_el (List.mem_flatMap.mpr ⟨q, List.mem_filter.mpr ⟨List.mem_append_left _ hq, by simp⟩, List.mem_append_left _ (List.mem_append_left _
-    (by simp only [hm, when, ite_true]; exact .head _))⟩) ?_
+    (List.mem_append_left _ (by simp only [hm, when, ite_true]; exact .head _)))⟩) ?_
   exact has_el (.head _) (.here _ (by unfold jaInline; split <;> rfl))
+
+/-- 題名: 正常実行の結果のところの、開いた「この結果が成功を保証しない文」に、読み飛ばしたどの文も、ノードとともにある
+
+意味: 見出しには、閉じているときにも、文の数がある。
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この命題の名前
+* `condition` — 命題の属する条件の文
+* `sr` — 検証結果
+* `p` — 検証結果が挙げる、読み飛ばした文 -/
+theorem passed_said (c : Ctx) (k : String) (condition : Node) (sr p : Json) (hn : J.some? (J.get (resOf sr) "normalExecution") = true)
+    (hp : p ∈ J.l (J.get (resOf sr) "normalExecution") "passedOver") (ho : c.isOpen (k ++ "/passed") = true) :
+    Has (c.propResult k condition sr (J.s (J.get (resOf sr) "normalExecution") "id")) (jaInline sr (J.s p "text")) ∧
+      Says (c.propResult k condition sr (J.s (J.get (resOf sr) "normalExecution") "id")) (J.s p "table") := by
+  have hne : (J.l (J.get (resOf sr) "normalExecution") "passedOver").isEmpty = false := by simp [List.ne_nil_of_mem hp]
+  have hv : ∀ y, Has (el .li [code (J.s p "table"), ": ", jaInline sr (J.s p "text")]) y →
+      Has (c.propResult k condition sr (J.s (J.get (resOf sr) "normalExecution") "id")) y := by
+    intro y hy
+    unfold Ctx.propResult; dsimp only
+    refine has_el (List.mem_flatMap.mpr ⟨J.get (resOf sr) "normalExecution", List.mem_filter.mpr ⟨List.mem_append_right _ (by simp [hn]), by simp⟩,
+      List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (by simp only [hne, when, Bool.not_false, ite_true]; exact .head _)))⟩) ?_
+    unfold Ctx.fold
+    exact block_body ho (.head _) (has_el (List.mem_map_of_mem hp) hy)
+  exact ⟨hv _ (has_el (.tail _ (.tail _ (.head _))) (.here _ (by unfold jaInline; split <;> rfl))), hv _ (has_el (.head _) (has_el (.head _) (has_text _)))⟩
 
 /-- 題名: 反例の表示は、実行をまたいで内容を保つテーブルの行に、実行の前の内容であることを添える
 

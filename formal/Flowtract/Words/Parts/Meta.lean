@@ -36,9 +36,9 @@ reading_phrase tablePlaces (n : String) : "解析器のカタログで、テー�
 reading_phrase pastMarkWords : "過去の版の名前の印 @past" := Tree.pastMark
 reading_phrase pastBeforeMark (cs : List Char) : "文字の並び{cs}の、最初の印 @past より前の部分（印が無ければ全体）" := Tree.beforeMark cs
 reading_phrase pastCurrent (n : String) : "過去の版の名前{n}の、もとのテーブルの名前" note "過去の版の名前でなければ、その名前のまま。" := Tree.current n
-reading_phrase pastMomentOf (e : Tree.Expr) : "{e}が、型を書いた TIMESTAMP の定数のときの、1970-01-01 00:00:00 UTC からのマイクロ秒（そうでなければ値なし）" := Tree.momentOf e
+reading_phrase pastMomentOf (e : Tree.Expr) : "{e}が、値の決まる文字列か TIMESTAMP の定数のときの、1970-01-01 00:00:00 UTC からのマイクロ秒（そうでなければ値なし）" := Tree.momentOf e
 reading_phrase pastVersionName (n : String) (e : Tree.Expr) : "テーブル{n}の、{e}の表す時点の版の名前"
-  note "名前に @past が付く。時点が TIMESTAMP の定数なら、時点も名前に入る。" := Tree.versionName n e
+  note "名前に @past が付く。時点が、値の決まる文字列か TIMESTAMP の定数なら、時点も名前に入る。" := Tree.versionName n e
 reading_phrase pastRowless (e : Tree.Expr) : "{e}が、列も副問い合わせも含まないかどうか" := e.rowless
 reading_phrase pastRowlessAll (es : List Tree.Expr) : "{es}のどれもが、列も副問い合わせも含まないかどうか" := Tree.Expr.rowlessAll es
 reading_phrase pastWritten (h : Tree.Head) (n a : String) (is : List Nat) (e : Tree.Expr) :
@@ -166,6 +166,8 @@ reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の pa
 reading_phrase dataformExpirationDays (t : Adapter.Json) : "Dataform のテーブル{t}を作る文に書かれる、分割の期限の日数の並び" := Adapter.Dataform.expirationDays t
 reading_phrase dataformExpiryOf (t : Adapter.Json) : "Dataform のテーブル{t}を作る文が設定する期限で、どの行が消えうるか" := Adapter.Dataform.expiryOf t
 reading_phrase dataformPartitionBy (s : String) : "分割の式{s}が分割に使う列の名前と、時刻の単位（決まった形で読めなければ値なし）" := Adapter.Dataform.partitionBy? s
+reading_phrase dbtExpirationDays (e : Adapter.Json) : "dbt の要素{e}の設定に書かれた、分割の期限の日数の並び" := Adapter.Dbt.expirationDays e
+reading_phrase dbtFieldsRead (c : Bool) (e : Adapter.Json) : "dbt の要素{e}の設定を照らすキーの表（知らないキーを受け入れるか：{c}）" := Adapter.Dbt.fieldsRead c e
 reading_phrase dbtExpiryOf (e : Adapter.Json) : "dbt のモデル{e}に設定する期限で、どの行が消えうるか" := Adapter.Dbt.expiryOf e
 reading_names Flowtract.GoogleSql.Tree.Scan.loseRows_ok : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "o" => "外側の行", "f" => "消えうる行の規則", "cols" => "テーブルの列", "s" => "元の走査", "rows" => "結果の行の並び", "all" => "元の行の並び", "kept" => "残った行の並び"
 reading_names Flowtract.GoogleSql.Tree.withLoss_same : "n" => "テーブル名", "cs" => "文の並び", "now" => "文の前のテーブル"
@@ -211,6 +213,8 @@ reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List 
 /-! ## Names of variables -/
 
 reading_names Flowtract.Translate.step_metadata_once : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "t" => "情報の入力テーブル", "n" => "一つ目のノード", "m" => "もう一つのノード"
+reading_names Flowtract.Adapter.Dbt.expiry_carried : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "識別名つきの要素", "n" => "読み取ったノード", "s" => "対応外の種別の名前"
+reading_names Flowtract.Adapter.Dataform.expiry_carried : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード"
 reading_names Flowtract.Translate.step_ages : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "メッセージの型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "snap" => "読んだ結果の写し取り", "tables" => "依存先テーブル", "moved" => "更新されたノードの一覧", "t" => "依存先テーブルの一つ"
 reading_names Flowtract.Translate.step_moments : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "pre" => "前の処理の並び", "post" => "後の処理の並び", "x" => "ノードの処理", "q" => "文の問い合わせ", "a" => "過去の版の名前", "b" => "内容の名前"
 reading_names Flowtract.Translate.step_versions : "sha" => "ハッシュ関数", "format" => "出力の形式", "toFile" => "ファイル出力の指定", "v" => "過去の版の名前"

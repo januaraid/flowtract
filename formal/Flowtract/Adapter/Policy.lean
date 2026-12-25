@@ -317,6 +317,30 @@ theorem premise_listed (table : List Field) (pre : String) (obj : Json) (k : Str
   refine List.mem_filterMap.2 ⟨(k, v), hkv, ?_⟩
   simp [hf, hc, hv]
 
+/-- 補助定理: 挙がった前提は、オブジェクトに書かれたキーから来ていて、そのキーは、表で、その前提を伴う設定であり、値は既定値でない。 -/
+theorem premise_from {table : List Field} {pre : String} {obj : Json} {k c : String} (h : (pre ++ k, c) ∈ premisesIn table pre obj) :
+    ∃ kv ∈ obj.fields, kv.1 = k ∧ ∃ g ds, findField table k = some g ∧ g.cls = .premise ds c ∧ ds.any kv.2.same = false := by
+  obtain ⟨kv, h1, h2⟩ := List.mem_filterMap.1 h
+  split at h2
+  · rename_i g hg
+    split at h2
+    · rename_i ds c' hc
+      split at h2
+      · cases h2
+      · rename_i hd
+        cases h2' : kv
+        simp only [Option.some.injEq, Prod.mk.injEq] at h2
+        have hk : kv.1 = k := by
+          have := congrArg String.toList h2.1
+          simpa [String.toList_append, String.toList_inj] using this
+        exact ⟨kv, h1, hk, g, ds, hk ▸ hg, h2.2 ▸ hc, by simpa using hd⟩
+    · cases h2
+  · cases h2
+
+/-- 補助定理: 日数が書かれた期限では、行が消えうる。 -/
+theorem ofDays_loses (p : Option (String × Schema.PartitionUnit)) (d : Option String) : (Schema.Expiry.ofDays p d).loses = true := by
+  unfold Schema.Expiry.ofDays; split <;> rfl
+
 /-- 意味: 入れ子の値 `v`（場所の名前 `loc`）を、オブジェクトとしてキーの表に照らす。オブジェクトで
 なければ、そのこと自体を、対応範囲の外にある理由として挙げる（読み飛ばさない）。 -/
 def classifyObject (table : List Field) (loc : String) (v : Json) : List (String × String) :=
@@ -479,6 +503,16 @@ def namesInWords : List String → Option (List String)
 例: `id` は `id` だけの一覧。`id OPTIONS(default_rounding_mode='ROUND_HALF_EVEN')` は「なし」。 -/
 def clauseColumns (text : String) : Option (List String) := (clauseWords false [] text.toList).bind namesInWords
 
+/-- The types of a clustering column, from the page "Introduction to clustered tables".
+
+意味: `CLUSTER BY` に書ける列の型。 -/
+def clusterTypes : List String :=
+  ["BIGNUMERIC", "BOOL", "DATE", "DATETIME", "GEOGRAPHY", "INT64", "NUMERIC", "RANGE", "STRING", "TIMESTAMP"]
+
+/-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` が挙げる列。 -/
+def clusterColumns (texts : List String) : List LayoutColumn :=
+  (texts.flatMap fun s => (clauseColumns s).getD []).map (⟨·, clusterTypes⟩)
+
 /-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` についての報告。列の名前の並びとして読めないものと、BigQuery の上限（4 つ）を
 超える列。`loc` は、書かれた設定の名前。 -/
 def clusterProblems (loc : String) (texts : List String) : List (String × String) :=
@@ -524,6 +558,20 @@ structure Warning where
   /-- 意味: 一つのノードだけについての警告なら、そのノードの名前。成果物の全体についての警告では空。 -/
   node : String := ""
   deriving DecidableEq, Repr
+
+/-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
+def filterPremise : String :=
+  "Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
+
+/-- 意味: 絞り込みを要求するテーブルについて、検証するノードがどれも絞っていると分かったときに、残る事実。 -/
+def filterOutside : String :=
+  "The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails. For BigQuery this includes a query on a view or a materialized view that reads this table."
+
+/-- 意味: ノード `a` が、絞り込みを要求するテーブル `d` を読むことについての警告。 -/
+def filterReader (a d : String) : Warning :=
+  { code := "setting_premise", subject := a ++ ": reads " ++ d
+    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
+    node := a }
 
 /-- 意味: ノードの設定が伴う、外で確認する事実を、警告にしたもの。
 
