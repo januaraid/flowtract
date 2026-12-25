@@ -196,7 +196,7 @@ theorem sameResponse_eq {a : Option Response} {r : Response} (h : sameResponse a
   · cases h
 
 /-- 意味: まわりに何も無いこと。1 回だけ読むときに使う。 -/
-def alone : Translate.Around := ⟨[], [], [], [], [], none⟩
+def alone : Translate.Around := ⟨[], [], [], [], [], none, []⟩
 
 /-- What the statements of one node became in this run, for a node that sends more than one.
 
@@ -919,7 +919,9 @@ def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : Li
           -- the other tables of an operation, as in `Translate.seen` and `Translate.tablesAfter`
           let others := (o.done.source.others n.name).map fun x => (x, o.done.source.columnsOf x.2)
           let layouts := others.foldl (fun l x => (l.insert x.1.1 (layout x.2)).insert x.1.2 (layout x.2)) layouts
-          let tables := others.foldl (fun l x => l.insert x.1.1 (Translate.faded o.done.fading (Translate.outputTable x.1.1 x.2))) tables
+          let tables := others.foldl (fun l x =>
+            let made := Translate.outputTable x.1.1 x.2
+            l.insert x.1.1 (Translate.faded o.done.fading { made with expires := ((l[x.1.1]?).map (·.expires)).getD made.expires })) tables
           let visible := layouts.insert n.name (layout o.columns)
           (if o.done.source.isUpdate then visible.insert (GoogleSql.Core.after n.name) (layout o.columns) else visible,
             tables.insert n.name (Translate.faded o.done.fading (Translate.nodeTable n o.columns)),

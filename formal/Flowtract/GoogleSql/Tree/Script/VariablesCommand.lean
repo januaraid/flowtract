@@ -185,9 +185,10 @@ theorem Assign.fineB_ok {a : Assign} (h : a.fineB = true) : a.Fine := by
   simp only [Assign.fineB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Option.isNone_iff_eq_none] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
-/-- 意味: 書き直した後の文。変数に値を入れる文は、変数のテーブルでの形にする前の `Assign` で持つ。 -/
+/-- 意味: 書き直した後の文。変数に値を入れる文は、変数のテーブルでの形にする前の `Assign` で、一部の道でだけ行を変える文は、条件を付ける前の文と条件で持つ。 -/
 def Original.command : Original → Command
   | .set a => .set a.tables a.held
+  | .branch f t d => .dml t (d.gated t f)
   | .other c => c
 
 /-- **The check of one statement.** `b` is what the statement became, with an assignment still as an assignment.
@@ -197,6 +198,8 @@ def Original.readsB (τ : VarTypes) (n : Nat) : Original → Original → Bool
   | .set a, .set b => decide (b.tables = a.tables) && decide (b.cols = a.cols) && b.fineB && decide (b.tables.length = b.cols.length) &&
       Scan.readsB τ n a.query.scan b.query.scan
   | .other (.dml t d), .other (.dml t' d') => decide (t.name = t'.name) && decide (t.cols = t'.cols) && decide (t.limits = t'.limits) && (τ t.name).isNone && Dml.readsB τ n t d d'
+  | .branch f t d, .branch f' t' d' => decide (f.table = f'.table) && decide (f.col = f'.col) && decide (t.name = t'.name) && decide (t.cols = t'.cols) &&
+      decide (t.limits = t'.limits) && (τ t.name).isNone && Dml.readsB τ n t d d' && d'.opens t' f'
   | .other (.create m p q ⟨o, s, false⟩), .other (.create m' p' q' ⟨o', s', false⟩) =>
     decide (m = m') && decide (p = p') && decide (q = q') && decide (o = o') && Scan.readsB τ n s s'
   | .other (.empty m p q cs), .other (.empty m' p' q' cs') => decide (m = m') && decide (p = p') && decide (q = q') && decide (cs = cs')
@@ -217,6 +220,13 @@ theorem Original.readsB_sound {n : Nat} {a b : Original} (h : Original.readsB τ
     have e : t = t' := by cases t; cases t'; simp_all
     subst e
     exact .dml h4 fun V hV => Dml.readsB_sound hV h5
+  · rename_i f t d f' t' d'
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
+    have e : t = t' := by cases t; cases t'; simp_all
+    have e' : f = f' := by cases f; cases f'; simp_all
+    subst e e'
+    exact .branch h6 (fun V hV => Dml.readsB_sound hV h7) h8
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, h5⟩ := h
     exact .create fun V hV => Scan.readsB_sound hV _ h5
@@ -249,6 +259,7 @@ def typesOf (vs : List (String × Ty)) : VarTypes := fun n => vs.lookup n
 /-- 意味: 文の後も、変数 `n` が型 `t` の値を持つことの検査。 -/
 def Original.keeps (τ : VarTypes) (w : Original) (n : String) (t : Ty) : Bool := match w with
   | .set a => decide ((a.tables.zip (a.cols.map (·.type))).lookup n = some t) || (!a.tables.contains n && decide (τ n = some t))
+  | .branch _ u _ => decide (n ≠ u.name) && decide (τ n = some t)
   | .other c => !c.writes.contains n && !c.dropped.contains n && decide (τ n = some t)
 
 /-- 意味: 文の並び `ws` の後も、変数 `vs'` がどれも値を持つことの検査。並びの途中では、変数 `vs` が値を持つ。 -/

@@ -1555,14 +1555,15 @@ def leftOutJson (content : Json) : Json :=
 /-! The English texts below stand in two places, where they are printed and in `ReportJa`. If one of them is changed without its
 Japanese, the build stops here. -/
 #guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
-#guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1
+#guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1 && (ReportJa.pairs (premiseJson (.noInterference []))).length == 1
+#guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
 #guard ["changes who may use it", "changes what is written about it", GoogleSql.Tree.alterEffect].all fun s =>
   match GoogleSql.Tree.Scope.passOver { target := "" } "GRANT" "p.d.t" s false true with
   | .ok (_, after) => !after.notes.isEmpty && after.notes.all fun n => (ReportJa.ja n).isSome
   | .error _ => false
 #guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
-  " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails.")).isSome
+  " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails.")).isSome
 
 /-- **A saved result as the catalog carries it**: the state and every comparison beside the
 document, so that no result is given without what it was matched to.

@@ -172,8 +172,8 @@ def Command.write (may : List String) (s : Names) (version : String → String) 
   let new := ns.1.map (·.name)
   if !c.allowed may s then noScript "statement" ("writes " ++ ", ".intercalate c.writes) "the table of the pipeline, or a temporary one"
   if !c.fits s then noScript "statement" ("changes " ++ ", ".intercalate c.writes) "a table whose columns are known, with their types"
-  if !c'.sound then noScript "statement" "a shape that is not known" "one expression for every column, on the columns of the statement"
-  if !(c.only (s.reads new) && s.reads new Core.workName && s.now Core.workName == Core.workName) then noScript "statement" "reads a table that was dropped, or a name used here" "a table"
+  if !c'.sound then noScript "statement" "has a shape that is not known" "one expression for every column, on the columns of the statement"
+  if !(c.only (s.reads new) && s.reads new Core.workName && s.now Core.workName == Core.workName) then noScript "statement" "reads a table that was dropped, or a name used here" "a table that is there"
   if !(decide new.Nodup && decide vers.Nodup && decide c.writes.Nodup && new.all (!s.used.contains ·) && vers.all new.contains) then noScript "name" (", ".intercalate new) "unused names"
   .ok (ns.1, ns.2, s.after c vers new)
 
@@ -190,6 +190,9 @@ def Command.step (may : List String) (s : Names) (version : String → String) (
       else noScript "CREATE TABLE" n "OR REPLACE, or a table that is known not to exist"
     | none => c.write may s version h
 
+/-- 意味: テーブルか変数 `n` の、ノード `node` の版の名前。 -/
+abbrev below (node n : String) : String := node ++ "/" ++ n
+
 /-- 意味: 文の並びの翻訳。`i` は最初の文の位置、`target` は対象の名前、`final` は、その最後の版の名前。文ごとの、式を計算する
 ノードの名前も返す。 -/
 def Script.steps (may : List String) (others : List (String × String)) (target final : String) : Nat → Names → List Command → V (List Node × List String × Names)
@@ -197,7 +200,7 @@ def Script.steps (may : List String) (others : List (String × String)) (target 
   | i, s, c :: cs => do
     let last (n : String) := !cs.any fun d => d.writes.contains n
     let (ns, m, s) ← c.step may s (fun n => if n = target then (if last n then final else s!"{n}@{i}") else
-      ((if last n then others.lookup n else none).getD s!"{final}@{i}/{n}")) s!"{final}@{i}"
+      ((if last n then others.lookup n else none).getD (below s!"{final}@{i}" n))) s!"{final}@{i}"
     let (ns', ms, s) ← Script.steps may others target final (i + 1) s cs
     .ok (ns ++ ns', m :: ms, s)
 

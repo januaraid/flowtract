@@ -168,14 +168,18 @@ def JsonFact.grounds : JsonFact → List Ground
   | .parseJson => [json, .source "public/json_value.cc"]
   | .value _ | .query _ | .valueArray _ | .queryArray _ => [json, jsonSource, .seen "texts nested 1,000 deep"]
   | .toBool | .toInt | .toFloat | .toText | .keys => [json, jsonSource]
-  | .jsonType | .laxBool | .laxInt | .laxFloat | .laxText | .subscript => [jsonSource]
+  -- the page of JSON_TYPE names an error for a value that is of no JSON type. A value of the type JSON is an object, an array, a string,
+  -- a number, a boolean or null, and for each of them the page gives the result, so no argument leads to that error
+  | .jsonType => [json, jsonSource]
+  | .laxBool | .laxInt | .laxFloat | .laxText | .subscript => [jsonSource]
   | .array | .object | .set | .arrayAppend | .arrayInsert | .remove | .stripNulls => [json, jsonSource, .seen "results nested 500 deep"]
   | .flatten => [jsonSource, .seen "a value nested 500 deep"]
 
 /-- 意味: ほかの、値を定めきっていない関数を、失敗しうるとした引数のほかでは失敗しないとみなす根拠。 -/
 def OtherFact.grounds : OtherFact → List Ground
   | .raise => [.named "debugging_functions"]
-  | .sessionUser => [.seen "a call"]
+  -- the page names no failure and does not say that there is none, so it is no ground
+  | .sessionUser => [.seen "one call"]
   | .host | .publicSuffix | .regDomain => [.source "public/functions/net.cc"]
   | .safeIpFromString => [.never "net_functions", .source "public/functions/net.cc"]
   | .ipFromString | .ipToString => [.named "net_functions", .source "public/functions/net.cc"]
@@ -196,7 +200,7 @@ def TypedKind.grounds : TypedKind → List Ground
   | .castNested _ => [casts, .source "public/cast.cc"]
   | .castInner _ => [.never "conversion_functions", .source "public/cast.cc"]
   | .date => [timeSource]
-  | .contains => [.seen "short and long texts, an empty search value and a JSON"]
+  | .contains => [strings, .seen "texts, also long ones, an empty search value, a JSON, a STRUCT with NaN, BYTES that are no text, a DATE, an array and a NULL"]
   | .groups _ => TextFact.regexpExtract.grounds
   | .raiseAs _ => OtherFact.raise.grounds
 
@@ -484,9 +488,10 @@ def Sketch.grounds : Sketch → List Ground
 def AggLib.grounds : AggLib → List Ground
   | .exactSum _ | .exactAvg _ | .openSum | .openAvg | .openAvgInterval => [.named "aggregate_functions", engine]
   | .countIf | .bits _ | .extreme _ _ | .concat | .join _ | .stat _ | .pairStat _ => [engine]
-  | .approxCount => [.seen "INT64 values, NULL and no rows"]
-  | .approxQuantiles _ => [.seen "up to 100,000 quantiles"]
-  | .approxTopCount _ => [.seen "up to 10,000 values"]
+  -- the page names an error of APPROX_TOP_SUM alone, and does not say that the others have none, so for these it is no ground
+  | .approxCount => [.seen "no rows, NULL, INT64, BOOL, BYTES, NaN and -inf, the largest BIGNUMERIC, the first and the last DATE and TIMESTAMP, texts of 1,000,000 characters"]
+  | .approxQuantiles _ => [.seen "up to 100,000 quantiles, BOOL, NaN and -inf, the largest BIGNUMERIC, the first and the last TIMESTAMP"]
+  | .approxTopCount _ => [.seen "up to 10,000 values, BOOL, NaN and -inf, the largest BIGNUMERIC, the first and the last TIMESTAMP"]
   | .approxTopSum _ _ => [.named "approximate_aggregate_functions"]
   | .sketch s => s.grounds
 
@@ -506,7 +511,7 @@ def PosFn.grounds : PosFn → List Ground
   | .fresh .rand | .fresh .writtenTimestamp | .fresh .writtenDate | .fresh .writtenDatetime | .fresh .writtenTime => [engine]
   | .fresh .uuid => [.source "public/functions/uuid.cc"]
 
-/-- 題名: 契約のある外部の関数のほかの集約関数には、失敗しないとみなす根拠が書かれている -/
+/-- 題名: 契約のある外部の関数のほかの集約関数には、失敗しないとみなす根拠が 1 つは書いてある -/
 theorem AggFn.grounded : ∀ a : AggFn, a.external = false → a.grounds ≠ []
   | .ext _ _, h => nomatch h
   | .of _ a, h => a.grounded h
@@ -516,7 +521,7 @@ theorem AggFn.grounded : ∀ a : AggFn, a.external = false → a.grounds ≠ []
   | .sum, _ | .countStar, _ | .count, _ | .countDistinct, _ | .min, _ | .max, _ | .anyValue, _ | .arrayAgg, _ | .arrayAggBy _ _, _
   | .stringAgg _ _ _, _ => List.cons_ne_nil _ _
 
-/-- 題名: 位置で決まる窓関数には、失敗しないとみなす根拠が書かれている -/
+/-- 題名: 位置で決まる窓関数には、失敗しないとみなす根拠が 1 つは書いてある -/
 theorem PosFn.grounded (f : PosFn) : f.grounds ≠ [] := by
   cases f with
   | fresh g => cases g <;> exact List.cons_ne_nil _ _

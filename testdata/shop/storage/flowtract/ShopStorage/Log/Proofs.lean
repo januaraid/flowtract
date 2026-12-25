@@ -117,7 +117,7 @@ theorem upstream {E : RunWorld} {D : Decls} {db : Database} {inv : Database → 
       have := hl.today
       show dateMin ≤ d ∧ d ≤ dateMax
       simp only [dateMin, dateMax]; omega))
-    exact ⟨hs.mem_iff.1 (stored_has hdb h hm day (Aging.stays_before rfl he (by decide) hle late)), day, late⟩
+    exact ⟨hs.mem_iff.1 (stored_has hdb h hm day (Aging.stays_before he (by decide) hle late)), day, late⟩
 
 /-- Both goals, in every case. -/
 theorem goal (b : Branch) : Closure.Goal ((program.at fun _ => b).decls []) (program.at fun _ => b).required (program.at fun _ => b).nodes

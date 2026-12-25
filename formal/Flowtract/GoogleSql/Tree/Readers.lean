@@ -369,7 +369,7 @@ omit hg p in
 theorem rename_agree {q : String → Bool} {σ ρ : String → String} (h : ∀ m, q m = true → σ m = ρ m) {s : Stmt} (hs : s.scan.only q = true) :
     s.rename σ = s.rename ρ := by
   have : (s.scan.rename σ).rename (id : String → String) = s.scan.rename ρ :=
-    Scan.rename_twice (p := q) (fun hd n a is hn => by simp only [Swap.names_scan, Scan.rename, h n hn, id_eq]) s.scan hs
+    Scan.rename_twice (p := q) (τ := .names id) (ρ := .names ρ) (fun hd n a is hn => by simp only [Swap.names_scan, Scan.rename, h n hn, id_eq]) (Swap.names_over σ) (Swap.names_lone σ) rfl rfl s.scan hs
   rw [Scan.rename_id] at this
   simp only [Stmt.rename, this]
 

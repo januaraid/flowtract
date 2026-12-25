@@ -86,7 +86,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
     ("datePartsFromTheMomentOfTheRun", strs r.moment), ("dependsOnWhoRuns", strs r.session),
     ("notProtectedByCondition", strs r.unprotected),
     ("failsForSomeData", .arr (r.limits.map fun p => .obj [("kind", .str (Mark.limit p.1).name), ("nodes", strs p.2)])), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
-    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("statementsToConfirm", strs r.statements),
+    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("writesDatetimeAsText", .bool r.datetime), ("statementsToConfirm", strs r.statements),
     ("readsAnEarlierPointInTime", .bool r.earlier)]
 
 def targetJson (t : TargetReport) : Json :=
@@ -112,6 +112,12 @@ def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
   if b.sound then [] else [Label.text .defectsText]
 
+/-- 意味: 診断した表のどれかに当たる、外部で確認する前提の一覧。`translate` と同じ規則で、診断した表の依存閉包の何にも当たらない全件更新の指定についての文は
+挙げない。期限についての文は、いつも、宣言した期限に頼る事項を含めて挙げる。操作の文が設定する期限を、診断の結果は持たないので、期限の宣言が無いとは言えない。 -/
+def premisesOf {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let closures : Std.HashSet String := r.targets.foldl (fun s t => s.insertMany t.closure) ∅
+  Adapter.closurePremises b.reading (b.content.nodes.filter fun n => closures.contains n.name) true
+
 /-- The document `flowtract-assess-output/1`. -/
 def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
   let x := b.reading
@@ -128,7 +134,7 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("nextSteps", .arr ((nextSteps b r).map nextJson)),
     ("missingSchemas", strs (withoutSchema b r)),
     ("contractsNeeded", .arr ((contractsNeeded r).map needJson)),
-    ("metadataQuery", match metadataQuery (withoutSchema b r) with | [] => .null | q => .str ("\n".intercalate q)),
+    ("metadataQuery", match metadataQuery (toFetch b r) with | [] => .null | q => .str ("\n".intercalate q)),
     ("externalInputs", .arr ((externalInputs b).map fun s =>
       .obj [("table", .str s), ("schemaFrom", .str (schemaState b contracted s)), ("read", .bool (read.contains s))])),
     ("collationUnknown", strs (collationUnknown b)),
@@ -136,9 +142,8 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
       ("refused", .arr (b.schemaUse.refused.map fun p => .obj [("table", .str p.1), ("reason", .str p.2)]))]),
     ("tables", .arr (r.targets.map targetJson)),
     ("nodes", .arr (r.nodes.map nodeJson)),
-    ("warnings", .arr (x.warnings.map fun w =>
-      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
-    ("outsidePremises", strs (Adapter.outsidePremises x)),
+    ("warnings", .arr (x.warnings.map Translate.warningJson)),
+    ("outsidePremises", strs (premisesOf b r)),
     ("notes", strs (defectsNote b ++ notes))]
 
 /-! ## The text for people -/
@@ -163,7 +168,7 @@ def restsText (t : TargetReport) : List String :=
     | some r, .limit k => ": " ++ oneLine (", ".intercalate ((r.limits.filter (·.1 == k)).flatMap (·.2)))
     | some r, .state => ": " ++ oneLine (", ".intercalate r.states)
     | some r, .statements => ": " ++ oneLine (", ".intercalate r.statements)
-    | some _, .laterRead | some _, .zone | some _, .earlier => ""
+    | some _, .laterRead | some _, .zone | some _, .datetime | some _, .earlier => ""
     | none, _ => "")
 
 /-- 意味: 対象の行に書く区分。何かに頼る「範囲内」は、無条件ではないと、同じ行で述べる。`place` は、頼るものを書いた場所。 -/
@@ -249,6 +254,7 @@ def nextLines (x : NextStep) : List String :=
           "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
+    | .declareMade ts => ts.map fun s => "      " ++ oneLine s
     | _ => (x.names.take 10).map (fun s => "      " ++ oneLine s) ++
       (if 10 < x.names.length then ["      … " ++ toString x.names.length ++ " in all; --format json lists them"] else [])
 
@@ -317,21 +323,21 @@ def firstSentence (s : String) : String :=
   | _ => s
 
 /-- 意味: 成果物の読み取りについて、外で確認する前提の行。どの前提も 1 行ずつ、最初の文だけを書く。全文は JSON の `outsidePremises` にある。 -/
-def premiseLines (r : Adapter.Reading) : List String :=
-  ["", "To be confirmed outside Flowtract for every table (in short; in full in outsidePremises of --format json):"] ++
-    (Adapter.outsidePremises r).map fun p => "  " ++ oneLine (firstSentence p)
+def premiseLines (premises : List String) : List String :=
+  ["", "To be confirmed outside Flowtract, for all these tables together (translate and verify name those of one table; in short; in full in outsidePremises of --format json):"] ++
+    premises.map fun p => "  " ++ oneLine (firstSentence p)
 
-def tailLines {sha : ByteArray → String} (b : Base sha) : List String :=
+def tailLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   (if b.reading.warnings.isEmpty then [] else
     ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
       b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++
-  premiseLines b.reading ++
+  premiseLines (premisesOf b r) ++
   ["", "How to read this:"] ++ notes.map ("  * " ++ ·) ++
   ["  * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence."]
 
 /-- 意味: 文字の出力の行の全体。 -/
 def textLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b
+  headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b r
 
 def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
   String.join ((textLines b r).map (· ++ "\n"))
@@ -374,7 +380,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
         · rename_i hb
           exact List.mem_filter.2 ⟨ht, by simpa [hb] using hs⟩
       refine ⟨finalLines t, .inl rfl, (infix_flatMap finalLines hin).trans ?_, l, List.mem_cons_of_mem _ hl, hmore⟩
-      exact ⟨headLines b r, middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b, by
+      exact ⟨headLines b r, middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b r, by
         simp only [textLines, List.append_assoc]⟩
     · have hnone : b.target = none := by
         cases hb : b.target with
@@ -382,7 +388,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
         | some _ => simp [hb] at hs
       obtain ⟨n, hn, he⟩ := List.mem_map.1 (targets_reported b x h r hr hnone t ht)
       refine ⟨nodeLines b r n, .inr ⟨n, hn, he, rfl⟩, (infix_flatMap (nodeLines b r) hn).trans ?_, l, ?_, hmore⟩
-      · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b, rfl⟩
+      · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b r, rfl⟩
       · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨t, ?_, List.mem_append_left _ hl⟩)))
         exact List.mem_filter.2 ⟨List.mem_filter.2 ⟨ht, by simp [he]⟩, by simpa using hs⟩
 
@@ -417,8 +423,11 @@ theorem missing_schema_shown {sha : ByteArray → String} (b : Base sha) (r : Re
       ∃ fields, json b r = .obj fields ∧ ("missingSchemas", strs (withoutSchema b r)) ∈ fields := by
   constructor
   · obtain ⟨x, hx, ts, rfl, hs⟩ := (missing_schema_asked b r s).1 h
-    have hl : ("      " ++ oneLine s) ∈ (nextSteps b r).flatMap nextLines :=
-      List.mem_flatMap.2 ⟨_, hx, List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map.2 ⟨s, hs, rfl⟩))⟩
+    have hl : ("      " ++ oneLine s) ∈ (nextSteps b r).flatMap nextLines := by
+      refine List.mem_flatMap.2 ⟨_, hx, ?_⟩
+      split
+      · exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨s, hs, rfl⟩)
+      · exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map.2 ⟨s, hs, rfl⟩))
     have hh : ("      " ++ oneLine s) ∈ headLines b r := by
       unfold headLines
       exact List.mem_append_left _ (List.mem_append_right _ hl)

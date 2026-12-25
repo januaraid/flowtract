@@ -551,6 +551,22 @@ theorem externs_not_builtin (cs : List ContractDecl) :
     simp only [isOwn, decide_eq_true_eq] at this
     exact ⟨rfl, this.2⟩
 
+/-- No contract answers a function whose name has a meaning. -/
+theorem known_no_contract (tables : List Schema.Table) (cs : List ContractDecl) {f : Tree.Fn} (hk : Tree.hasMeaning f.name = true) :
+    (treeDecls tables cs).extern? f.name f.sig = none := by
+  unfold Tree.Decls.extern?
+  refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he h' => ?_)
+  have h1 : e.name = f.name := (of_decide_eq_true (Bool.and_eq_true_iff.1 h').1).1
+  rw [← h1] at hk
+  rcases List.mem_append.1 he with he | he
+  · obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
+    obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
+    obtain ⟨q, hq, s, hs⟩ := Tree.hasMeaning_own hk
+    exact answered_not_builtin hr hq s hs
+  · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
+    have := (of_decide_eq_true (List.mem_filter.1 hc).2).2
+    exact absurd (hk.symm.trans this) nofun
+
 /-- 題名: 変換が契約なしで意味を与える呼び出しに、契約が結び付くことは無い
 
 **No contract takes the place of a meaning Flowtract has**: if the conversion gives a call a meaning when no contract answers it (as an expression, an aggregate
@@ -561,19 +577,7 @@ or a window function, or read as another call), no contract of a project answers
 * `cs` — 契約の並び
 * `f` — 解析器の答えの中の、呼び出された関数。例: `GoogleSQL:typeof` -/
 theorem meant_no_contract (tables : List Schema.Table) (cs : List ContractDecl) {f : Tree.Fn} (h : f.Meant) :
-    (treeDecls tables cs).extern? f.name f.sig = none := by
-  unfold Tree.Decls.extern?
-  refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he h' => ?_)
-  have h1 : e.name = f.name := (of_decide_eq_true (Bool.and_eq_true_iff.1 h').1).1
-  have hk := h1 ▸ h.known
-  rcases List.mem_append.1 he with he | he
-  · obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
-    obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
-    obtain ⟨q, hq, s, hs⟩ := Tree.hasMeaning_own hk
-    exact answered_not_builtin hr hq s hs
-  · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
-    have := (of_decide_eq_true (List.mem_filter.1 hc).2).2
-    exact absurd (hk.symm.trans this) nofun
+    (treeDecls tables cs).extern? f.name f.sig = none := known_no_contract tables cs h.known
 
 /-- Every contract of the list the conversion uses is a declared one. -/
 theorem externs_declared {cs : List ContractDecl} {e : Tree.Extern} (h : e ∈ externs cs) : ∃ d ∈ cs, e.contract = d.contract := by
@@ -871,6 +875,8 @@ inductive AskRefusal where
   | confused (a b : String)
   /-- Two columns of one table with the same name, letter case ignored. -/
   | columns (table : String)
+  /-- A function the analyzer cannot resolve without its contract is called, and no contract is about it. -/
+  | uncontracted (fn : String)
   deriving DecidableEq, Repr
 
 def AskRefusal.describe : AskRefusal → String
@@ -878,6 +884,19 @@ def AskRefusal.describe : AskRefusal → String
   | .contract r => r.describe
   | .confused a b => "the names " ++ a ++ " and " ++ b ++ " are the same for the analyzer, which ignores letter case"
   | .columns t => "table " ++ t ++ ": two columns have the same name (letter case is ignored)"
+  | .uncontracted fn => "the function " ++ fn ++ " has no external contract in the Lean project, and its meaning can only be given by one"
+
+/-- 意味: 語の並びの中に、名前が `fn`（大文字）の関数の呼び出しがあること。`before` は、読んだ語（後ろから）。 -/
+def callsFn (fn : String) : List Tree.Token → List Tree.Token → Bool
+  | _, [] => false
+  | before, .sign '(' :: ts => Tree.nameBefore before = fn || callsFn fn (.sign '(' :: before) ts
+  | before, t :: ts => callsFn fn (t :: before) ts
+
+/-- 意味: 文が呼ぶのに契約の無い関数のうち、解析器に聞く前に断るもの。解析器は、自分の持つ `VECTOR_SEARCH` を、省いた引数があると解決できず、
+内部の失敗で終わる。Flowtract はこの関数に意味を与えないので、契約が無ければ、どのみち断る。 -/
+def uncontracted (cs : List ContractDecl) (sql : String) : List AskRefusal :=
+  if callsFn vectorSearch [] ((Tree.tokens sql.toList.length sql.toList).getD []) && !cs.any (·.callee.fn = vectorSearch) then
+    [.uncontracted vectorSearch] else []
 
 /-- 意味: 1 つの文を解析する要求。文が参照しうるテーブルと、契約から作った宣言を、カタログに載せる。どの節がどこに書かれて
 いるかも答えさせる（定数の書き方と、呼び出しの名前の書き方を確かめるため）。 -/
@@ -889,6 +908,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     (tables.filter fun t => !distinctNames (t.columns.map (·.name))).map (.columns ·.table) ++
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad
+  if uncontracted cs sql ≠ [] then .error (uncontracted cs sql)
   let lang := Analyzer.languageOptions s
   let cat := catalogMsg 3 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     ([("language_options", [.msg lang])] ++

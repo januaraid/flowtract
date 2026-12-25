@@ -485,6 +485,7 @@ def jsonItems (doc : Json) : ItemKind → Option (List Json)
   | .nodes => (doc.get? "closure").bind fun a => (a.get? "nodes").bind Json.items?
   | .unmatchedEvidence => (doc.get? "unmatchedEvidence").bind Json.items?
   | .outsidePremises => (doc.get? "outsidePremises").bind Json.items?
+  | .readingWarnings => (doc.get? "warnings").bind Json.items?
   | .unusedContracts => (doc.get? "contracts").bind fun a => (a.get? "notCalled").bind Json.items?
   | .ordering => (doc.get? "ordering").bind fun a => (a.get? "dependencies").bind Json.items?
   | .unreadDependencies => (doc.get? "ordering").bind fun a => (a.get? "unread").bind Json.items?
@@ -546,10 +547,57 @@ theorem reports_same_items (i : Input) (g : Origin) (r : Report) (k : ItemKind) 
     case pos.normalExecution | neg.normalExecution =>
       simp only [jsonItems, resultMembers, reportItems]
       cases runRow r <;> rfl
+    case pos.readingWarnings | neg.readingWarnings =>
+      simp only [reportItems, List.map_map]
+      rfl
     all_goals rfl
   · have hm : k ∈ (textSections i r).flatMap (·.kinds) := List.count_pos_iff.1 (by omega)
     obtain ⟨s, hs, hk⟩ := List.mem_flatMap.1 hm
     exact section_lines i g r s hs k hk
+
+/-- 題名: 成果物の読み取りが外で確認するよう求めることは、JSON の報告に載るものがどれも、文の報告にも、対象の名前とともに 1 行ずつ現れる
+
+**No warning of the reading is lost in the text report**, whatever its kind; the JSON report carries the same list.
+
+変数:
+* `i` — 検証の入力
+* `g` — 要件体系と証拠の出どころ
+* `r` — 検証の報告
+* `w` — 読み取りの警告。例: `microbatch` のモデルについて、1 つのバッチだけを検証したこと -/
+theorem warnings_in_text (i : Input) (g : Origin) (r : Report) :
+    jsonItems (reportJson i g (.verified r)) .readingWarnings =
+      some (i.translation.warnings.map Translate.warningJson) ∧
+    ∃ before after, reportLines i g (.verified r) = before ++
+      i.translation.warnings.map (fun w => oneLine ("  - " ++ w.about ++ ": " ++ inWords w.confirm)) ++ after := by
+  obtain ⟨h1, -, a, b, h⟩ := reports_same_items i g r .readingWarnings
+  refine ⟨by rw [h1]; simp only [reportItems, List.map_map]; rfl, a, b, ?_⟩
+  rw [h]
+  congr 2
+  simp only [reportItems]
+  generalize i.translation.warnings = ws
+  induction ws with
+  | nil => rfl
+  | cons w ws ih => simp only [List.map_cons, List.flatMap_cons, List.map_append, ih]; rfl
+
+/-- 題名: `microbatch` のモデルが閉包にあれば、命題の行にも正常実行の行にも、「実行」が 1 つのバッチを指すことが、そのモデルの名前とともに書かれる
+
+変数:
+* `i` — 検証の入力
+* `row` — 報告の、命題の行
+* `w` — 1 つのバッチだけを検証したと述べる警告 -/
+theorem one_batch_said (i : Input) (row : ObligationRow) (w : Adapter.Warning) (h : w ∈ i.translation.warnings) (hw : w.confirm = Adapter.Dbt.batchPremise) :
+    w.node ∈ Adapter.batchNodes i.translation.warnings ∧ batchLines i ≠ [] ∧ batchLines i <:+: obligationLines i row ∧ batchLines i <:+: runLines i row := by
+  have hm : w.node ∈ Adapter.batchNodes i.translation.warnings :=
+    List.mem_eraseDups.2 (List.mem_map_of_mem (List.mem_filter.2 ⟨h, by simp [hw]⟩))
+  have here : ∀ {x t u : List String}, x <:+: t → x <:+: t ++ u := fun h => h.trans (List.prefix_append _ _).isInfix
+  refine ⟨hm, ?_, ?_, ?_⟩
+  · unfold batchLines; split
+    · rename_i hn; rw [hn] at hm; cases hm
+    · simp
+  · unfold obligationLines; dsimp only
+    repeat (first | with_reducible exact List.infix_append _ _ _ | with_reducible exact (List.suffix_append _ _).isInfix | apply here)
+  · unfold runLines; dsimp only
+    repeat (first | with_reducible exact List.infix_append _ _ _ | with_reducible exact (List.suffix_append _ _).isInfix | apply here)
 
 /-- 意味: 文の報告が結果を表す語。 -/
 def resultWord : Result → String

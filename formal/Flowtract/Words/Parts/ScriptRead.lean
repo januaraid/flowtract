@@ -203,8 +203,8 @@ reading_phrase srdOptionReasons (os : List Tree.RawOption) : "新しいテーブ
   note "いまから 1 時間以上後の有効期限も受け付ける。" := Tree.optionReasons os
 reading_phrase srdExpiresPartitions (o : Tree.RawOption) : "{o}が、分割の期限の設定かどうか" := Tree.expiresPartitions o
 reading_phrase srdFades (s : Tree.Scope) (n : String) (os : List Tree.RawOption) : "文が、テーブル{n}に{os}を設定した後の、{s}（分割の期限があれば、それを書き加える）" := s.fades n os
-reading_phrase srdSetOptions (s : Tree.Scope) (w n : String) (os : List Tree.RawOption) (q : Bool) :
-    "{s}のもとで、{w}がテーブル{n}に{os}を設定する文を読んだ、モデルの文の並びと、次の文から見える範囲（IF EXISTS の有無：{q}、受け付けなければ断る理由）"
+reading_phrase srdSetOptions (s : Tree.Scope) (w : Bool) (n : String) (os : List Tree.RawOption) (q : Bool) :
+    "{s}のもとで、ALTER がテーブルかビュー{n}に{os}を設定する文を読んだ、モデルの文の並びと、次の文から見える範囲（ビューかどうか：{w}、IF EXISTS の有無：{q}、受け付けなければ断る理由）"
   note "分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。" := s.setOptions w n os q
 reading_phrase srdColumnLimit (e : Option Bool) (c : Tree.RawColumn) : "{c}の NOT NULL と長さと桁数と丸め方の指定から決まる、列に書ける値の制限（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.columnLimit e c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
@@ -216,7 +216,7 @@ reading_phrase srdFunctionOf (s : Tree.Scope) (f : Tree.RawFunction) : "{s}の�
   note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数だけ。" := s.functionOf f
 reading_phrase srdDescribingOptions : "ALTER で変えても、行にも列にも後の結果にも関わらない設定の名前の一覧" := Tree.describingOptions
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
-reading_phrase srdAlterReasons (os : List Tree.RawOption) : "ALTER の設定{os}を断る理由の一覧" := Tree.alterReasons os
+reading_phrase srdAlterReasons (t : Bool) (os : List Tree.RawOption) : "ALTER の設定{os}を断る理由の一覧（テーブルに付く設定かどうか：{t}）" := Tree.alterReasons t os
 reading_noun srdValueSource : "ALTER の後の列の値の由来" := Tree.ValueSource
 reading_phrase srdSourceKept (i : Nat) : "前の行の、位置 {i}（先頭が位置 0）の列の値" := Tree.ValueSource.kept i
 reading_phrase srdSourceCast (i : Nat) : "前の行の、位置 {i}（先頭が位置 0）の列の値を、新しい型に変えたもの" := Tree.ValueSource.cast i

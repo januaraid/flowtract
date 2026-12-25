@@ -62,57 +62,70 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - A materialized view may have a column that is a FLOAT64 value or an array. Stored rows and rows computed again differ there (a NULL array is
      stored as an empty one, -0.0 as 0.0), so the query of the view has a column `IF(RAND() < 0.5, <stored>, <computed>)` in its place, and a proof
      has to hold for either value. Such values inside a STRUCT or an array stay refused.
+   - Joins: in `Rel.join_adds` the two sides stand at the sites `s.left k` and `s.right k` instead of `s.at 0` and `s.at 1`, and the hypothesis
+     `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side.
+     `Tree.where_errs` and `Rel.push_placed` take a proof that every condition can drop a row
+     (`∀ c ∈ cs, c.drops = true`; `by decide` for conditions written out).
 6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the format is
    `flowtract-saved-result/6` now. A result saved by `v0.1.0-dev.5` (`/5`) is not read: the catalog lists the file as unusable,
    with the reason, and shows the others.
 
 ### Added
 
-- **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
-  type of its place and is a run-time error, so a proof has to show that it is not reached.
-- **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
-  (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
-  an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
-  the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **Incremental tables**, as the target and upstream: append, MERGE by key and replaced partitions in Dataform; `merge`,
   `insert_overwrite`, `microbatch` and snapshots in dbt, which needs up to three compile results
   (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first
   creation, an update and, where it is allowed, a full refresh. The report says per requirement which of them are proved.
-- **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF`, loops whose rounds can
-  be counted, temporary functions, `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself,
-  transactions, `ALTER TABLE` on columns.
+- **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF` (with INSERT,
+  UPDATE, MERGE, TRUNCATE and DELETE in its branches), loops whose rounds can be counted, temporary functions,
+  `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
+  `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
+- «widen: what became possible for `microbatch`, clones and functions that stay after a script»
+- **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
+- **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
+  from it: a NULL array is NULL there, not `[]`.
+- **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
+  So is one with an ARRAY or a FLOAT64 column («time»).
+- **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.
+- **Tables that a program makes** (a dbt model in Python or with a materialization of the project, a Dataform table compiled at run time) under a contract
+  for the table.
 - **All value types of BigQuery**, constants of them, and most functions. What is listed by `flowtract describe`
   is computed from the conversion.
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
-- **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
-  from it: a NULL array is NULL there, not `[]`.
+- **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
+  (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
+  an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
+  the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
+- **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
+  type of its place and is a run-time error, so a proof has to show that it is not reached.
+- **The moment of the run in requirements and assumptions:** `RunMoment.now` and `RunMoment.today`.
 - **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
   of a run (`docs/translate-guide.md` chapter 3).
 - **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
   `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. A constant without a time zone is a time of
   America/Los_Angeles there, or of the zone the script set. All that a proof knows of its rows is what you state.
+  A statement that reaches one table at two points in time through a view is refused (4).
 - **Partitions that expire** (`partitionExpirationDays`, `partition_expiration_days`, `expires` of a declared table): the rows that can be old enough
   may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
-  not old enough is there. Where the statements of an operation set the expiration, any row of the table may be missing. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
+  not old enough is there; the age is counted from the start of the partition in UTC (30 days: the day of the run and the 28 days before it stay). An expiration that you declare for
+  a table stays with it where an operation makes the table anew. Where the statements of an operation set the expiration, any row of the table may be missing. Expirations of dbt snapshots
+  and of tables that a program makes count as well; a disabled Dataform table with an expiration is refused (4). A counterexample names the tables that
+  lose rows. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
-- **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
-- **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
-  So is one with an ARRAY or a FLOAT64 column.
-- **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.
-- **Tables that a program makes** (a dbt model in Python or with a materialization of the project, a Dataform table compiled at run time) under a contract
-  for the table.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
   contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
-- **The moment of the run in requirements and assumptions:** `RunMoment.now` and `RunMoment.today`.
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
-  When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else.
+  When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else. «report»
 - `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
 
 ### Changed
 
+- **Premises to confirm outside** are listed by `translate` and `verify` only where the closure is concerned (the full-refresh request of dbt,
+  declared partition expirations), and the report has each of them once. `read` can list more, and says so. In the JSON of `read`, `translate` and `verify` a warning about
+  the full-refresh request has a new member `inClosure` (`true` or `false`): whether the model lies in the closure of the target.
 - **The current date and time:** a goal now has the premise that the statements of a run that use them begin from 2000 to
   2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
   a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose
@@ -123,10 +136,25 @@ To move a project from `v0.1.0-dev.5`, in this order:
   default collation.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
   have to confirm.
+- **Rows an access policy hides:** of a table that keeps its rows between runs you are asked to confirm that neither a row access policy nor
+  data masking hides rows or values from the account that runs the pipeline.
 - **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`
   query has been put in each place that reads it; the limit is 5,000,000.
-- **Format:** `flowtract read` writes `flowtract-read-output/3`. The names of the other formats are unchanged; the answers have
-  members they did not have before.
+- «time: an input table that several statements of a run read, the names of its readings, and what a statement has to say»
+- «checks: values a counterexample can state»
+- «catalog: which definitions the catalog shows in full»
+- «rounds: `assess` and `translate` on projects with many statements»
+
+### Formats
+
+| Format | `v0.1.0-dev.5` | `v0.1.0-dev.6` |
+|---|---|---|
+| answer of `read` | `flowtract-read-output/2` | `flowtract-read-output/3` |
+| saved result | `flowtract-saved-result/5` | `flowtract-saved-result/6` (`/5` is not read) |
+
+All others keep their version: `flowtract-translate-output/3`, `flowtract-verify-output/5`, `flowtract-check-output/3`, `flowtract-work-package/4`,
+`flowtract-assess-output/1`, `flowtract-assess-summary/1`. Their answers have members they did not have before.
+
 
 ## v0.1.0-dev.5
 

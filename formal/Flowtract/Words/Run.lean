@@ -132,6 +132,15 @@ reading_noun vrKindUnread : "宣言されていて読まれない依存先とい
 reading_phrase vrItemUnread (n d : String) : "ノード{n}が宣言し、読みも呼びもしない依存先{d}という項目" := Verify.ReportItem.unread n d
 reading_names Flowtract.Verify.unread_reported : "n" => "変換済みのノード", "d" => "依存先", "c" => "呼ばれる外部の処理"
 reading_noun vrKindReadings : "入力の読み取りの名前という種別" := Verify.ItemKind.readings
+reading_noun vrKindReadingWarnings : "成果物の読み取りが確認を求めることという種別" := Verify.ItemKind.readingWarnings
+reading_phrase vrItemWarning (w : Adapter.Warning) : "読み取りの警告{w}からなる項目" := Verify.ReportItem.warning w
+reading_phrase vrBatchLines (i : Verify.Input) : "{i}の閉包に microbatch のモデルがあるとき、報告の言う実行が 1 つのバッチを指すことを述べる、報告の行" := Verify.batchLines i
+reading_phrase vrBatchNodes (ws : List Adapter.Warning) : "警告{ws}が、1 つのバッチだけを検証したと述べるノードの一覧" := Adapter.batchNodes ws
+reading_noun vrBatchPremise : "1 つのバッチだけを検証したことと、バッチについて外で確認することを述べる文" := Adapter.Dbt.batchPremise
+reading_phrase vrToConfirm (d : Translate.Delivered) : "変換{d}が、外で確認するよう求めることの一覧" := Translate.Delivered.toConfirm d
+reading_names Flowtract.Verify.warnings_in_text : "g" => "定義の出どころ", "before" => "前の行", "after" => "後の行"
+reading_names Flowtract.Verify.one_batch_said : "row" => "命題の行", "w" => "読み取りの警告"
+reading_names Flowtract.Translate.render_warns : "before" => "前の文字列", "after" => "後の文字列", "w" => "読み取りの警告"
 reading_noun vrKindPremises : "外部で確認する前提という種別" := Verify.ItemKind.outsidePremises
 
 /-! ## Drafts of several requirement systems -/
