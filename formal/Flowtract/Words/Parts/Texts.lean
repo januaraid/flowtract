@@ -199,13 +199,6 @@ reading_phrase tfRegexpReplaceFails (vs : List Value) : "引数{vs}で REGEXP_RE
   note "パターンも置き換えの文字列も読めて、指す括弧がパターンにあれば失敗しない。NULL を渡せば NULL になることは、別に述べる。" := TextFact.regexpReplaceFails vs
 reading_phrase tfRegexpReplaceFailsFn : "REGEXP_REPLACE が失敗しうる引数かどうかを答える関数" := TextFact.regexpReplaceFails
 
-/-! ## Hashes -/
-
-reading_phrase tfHasBytes (n : Nat) (d : Datum) : "結果{d}の長さが、ちょうど{n}バイトかどうか" note "BYTES の値について調べる。ほかの型の値では真。" := TextFact.hasBytes n d
-reading_phrase tfHasBytesFn (n : Nat) : "結果の長さが、ちょうど{n}バイトかどうかを答える関数" := TextFact.hasBytes n
-reading_phrase tfHash (text : String) (n : Nat) : "SQL での名前{text}の、{n}バイトのハッシュ値を返す関数について分かっていること"
-  note "NULL には NULL を返し、失敗しない。ハッシュ値そのものは定めていないので、違う引数で違う値になることも述べない。" := TextFact.hash text n
-
 /-! ## Format strings (`Core.Builtin.Text.Format`) -/
 
 reading_noun tfPiece : "書式の部品" note "そのままの文字か、幅か精度として引数を 1 つ受け取る *、指定子（フラグ、最小の幅、精度、種類）のどれか。* は、それを書いた指定子の前に置く。" := Format.Piece

@@ -5,8 +5,8 @@ import Flowtract.GoogleSql.Core.Builtin.Text.Regexp
 /-!
 # Flowtract.GoogleSql.Core.Builtin.Text — functions on texts whose value is not defined for every argument
 
-They need the tables of Unicode, the library RE2 or a hash, or the documentation says too little for some arguments. The facts are of
-the pages "String functions" and "Hash functions" of the GoogleSQL reference of BigQuery. Where a value comes from the published
+They need the tables of Unicode or the library RE2, or the documentation says too little for some arguments. The facts are of
+the page "String functions" of the GoogleSQL reference of BigQuery. Where a value comes from the published
 source of GoogleSQL only, the function says so.
 -/
 
@@ -36,11 +36,6 @@ inductive TextFact where
   | fromBase64
   | fromBase32
   | format
-  | md5
-  | sha1
-  | sha256
-  | sha512
-  | farmFingerprint
   | likeAnyArray
   | likeAllArray
   | notLikeAnyArray
@@ -414,15 +409,6 @@ def regexpReplaceFails (vs : List Value) : Bool :=
 
 /-! ### The functions -/
 
-/-- 意味: 結果が、ちょうど `n` バイトであること。 -/
-def hasBytes (n : Nat) : Datum → Bool
-  | .bytes s => s.length = n
-  | _ => true
-
-/-- A hash: NULL for NULL, no failure, a fixed number of bytes. -/
-def hash (text : String) (n : Nat) : Entry :=
-  { Entry.ofForms text [[.string], [.bytes]] fun _ => .bytes with total := true, fact := fun _ => hasBytes n, sample := fun _ => .bytes (List.replicate n 0) }
-
 /-- The types a value can have that `FORMAT` is given here. -/
 def formatTypes : List SqlType := [.bool, .int64, .numeric, .float64, .string, .date, .timestamp]
 
@@ -459,11 +445,6 @@ def base : TextFact → Entry
   | .fromBase64 => Entry.ofForms "FROM_BASE64" [[.string]] fun _ => .bytes
   | .fromBase32 => Entry.ofForms "FROM_BASE32" [[.string]] fun _ => .bytes
   | .format => { text := "FORMAT", sig := formatSig, forms := formatForms, ret := fun _ => .string, strict := false, fails := formatFails }
-  | .md5 => hash "MD5" 16
-  | .sha1 => hash "SHA1" 20
-  | .sha256 => hash "SHA256" 32
-  | .sha512 => hash "SHA512" 64
-  | .farmFingerprint => { Entry.ofForms "FARM_FINGERPRINT" [[.string], [.bytes]] fun _ => .int64 with total := true }
   | .likeAnyArray => likeArray "LIKE ANY UNNEST"
   | .likeAllArray => likeArray "LIKE ALL UNNEST"
   | .notLikeAnyArray => likeArray "NOT LIKE ANY UNNEST"
@@ -509,7 +490,6 @@ def value : TextFact → List Value → Option (Except Err Value)
   | .regexpExtractAll => regexpExtractAllValue
   | .regexpInstr => regexpInstrValue
   | .regexpReplace => regexpReplaceValue
-  | .md5 | .sha1 | .sha256 | .sha512 | .farmFingerprint => fun _ => none
 
 def entry (f : TextFact) : Entry := (base f).valued (value f)
 
@@ -558,7 +538,6 @@ theorem entry_ok (f : TextFact) : f.entry.Ok := by
   case regexpExtract => exact Entry.valued_ok same rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType _, isPartOfFirst_empty vs⟩
   case instr | regexpInstr =>
     exact Entry.valued_ok (fun _ => .int64) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .int64, isPosition_zero vs⟩
-  case md5 | sha1 | sha256 | sha512 => exact Entry.valued_ok (fun _ => .bytes) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨trivial, rfl⟩
   case safeConvertBytesToString =>
     refine Entry.valued_ok (fun _ => .string) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨trivial, ?_⟩
     change safeConvertFact vs (.str "\uFFFD") = true
@@ -569,7 +548,7 @@ theorem entry_ok (f : TextFact) : f.entry.Ok := by
   case regexpExtractAll =>
     exact Entry.valued_ok (fun b => .array (same b)) rfl (fun _ => rfl) (.inl rfl) fun vs =>
       ⟨SqlType.someValue_hasType (.array (same (isBytes vs))), rfl⟩
-  case ascii | farmFingerprint =>
+  case ascii =>
     exact Entry.valued_ok (fun _ => .int64) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .int64, rfl⟩
   case fromBase64 | fromBase32 =>
     exact Entry.valued_ok (fun _ => .bytes) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .bytes, rfl⟩
@@ -605,11 +584,6 @@ instance : Partly TextFact where
     | .fromBase64 => .mk "fromBase64" []
     | .fromBase32 => .mk "fromBase32" []
     | .format => .mk "format" []
-    | .md5 => .mk "md5" []
-    | .sha1 => .mk "sha1" []
-    | .sha256 => .mk "sha256" []
-    | .sha512 => .mk "sha512" []
-    | .farmFingerprint => .mk "farmFingerprint" []
     | .likeAnyArray => .mk "likeAnyArray" []
     | .likeAllArray => .mk "likeAllArray" []
     | .notLikeAnyArray => .mk "notLikeAnyArray" []
@@ -620,7 +594,7 @@ instance : Partly TextFact where
     | .regexpInstr => .mk "regexpInstr" []
     | .regexpReplace => .mk "regexpReplace" []
   all := [.upper, .lower, .initcap, .soundex, .ascii, .chr, .codePointsToString, .instr, .safeConvertBytesToString, .fromBase64, .fromBase32,
-    .format, .md5, .sha1, .sha256, .sha512, .farmFingerprint, .likeAnyArray, .likeAllArray, .notLikeAnyArray, .notLikeAllArray, .regexpContains,
+    .format, .likeAnyArray, .likeAllArray, .notLikeAnyArray, .notLikeAllArray, .regexpContains,
     .regexpExtract, .regexpExtractAll, .regexpInstr, .regexpReplace] ++ TextFact.modes.map .normalize ++ TextFact.modes.map .normalizeAndCasefold
   code_inj {f g} h := by
     cases f <;> cases g <;> first
