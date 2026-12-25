@@ -887,7 +887,7 @@ def requirements : List Entry := [
           method := "受け付けの検査が通る条件は incrementalProblem_none_iff が、宣言が欠けた抽出結果が受け付けられないことは incomplete_incremental_rejected が、受け付けたグラフに宣言がそろって運ばれていることは normalize_incremental_delivered が述べる。" }, statements := [``Flowtract.Adapter.incrementalProblem_none_iff, ``Flowtract.Adapter.incomplete_incremental_rejected, ``Flowtract.Adapter.normalize_incremental_delivered] },
       { title := "読み取りの規則は、作成のクエリ、増分クエリ、全件更新のクエリ、更新の宣言、宣言された依存先を、成果物の JSON の値から決まった規則で読み取り、推測で補わない。モデルやアクションの節のどの要素も落とさない",
         description := {
-          summary := "クエリは、成果物に書かれた値をそのまま使う。例外は、列の契約を強制する dbt のテーブルと増分更新のモデルで、作成と全件更新のクエリを、dbt と同じく、宣言された列を選ぶ形に包む。依存先は、成果物に書かれた依存先から決まる。dbt の増分更新のモデルでは、コードに名前が書かれているソースを加える。モデルやアクションの節に並ぶ、名前の決まる要素は、どれも読み取り結果に現れる。ノードにしないのは、ふつうの実行で動かない Dataform の単体テストと、何も送らない無効な操作だけである。無効な操作は、読み取りの注記に名前を挙げ、それに依存するアクションが依存先を引き継ぐ。"
+          summary := "クエリは、成果物に書かれた値をそのまま使う。例外は、列の契約を強制する dbt のテーブルと増分更新のモデルで、作成と全件更新のクエリを、dbt と同じく、宣言された列を選ぶ形に包む。依存先は、成果物に書かれた依存先から決まる。dbt の増分更新のモデルでは、コードに名前が書かれているソースを加える。モデルやアクションの節に並ぶ、名前の決まる要素は、どれも読み取り結果に現れる。ノードにしないのは、ふつうの実行で動かない Dataform の単体テスト、何も送らない無効な操作と、入力テーブルとして読む dbt のシードと Dataform の無効なテーブルだけである。無効な操作は、読み取りの注記に名前を挙げ、それに依存するアクションが依存先を引き継ぐ。"
           scene := some {
             who := "コンパイルされた SQL を自分の目で確かめたデータ開発者"
             situation := "確かめた SQL と、検証が読み取った SQL が同じかどうかが気になる"
@@ -895,7 +895,7 @@ def requirements : List Entry := [
           scope := "命題が扱う節は、Dataform の tables・operations・assertions・notebooks・dataPreparations・propertyGraphs・declarations、dbt の nodes・sources と補助の節である。notebooks・dataPreparations・propertyGraphs については、target から名前が決まる要素に限る。Dataform の tests の要素は、ノードにせず、その名前を、テーブルを作らない依存先を除くために使う。規則が知らない最上位のキーを持つ成果物は、全体が対応範囲外になる（REQ-31）。ここで言う「成果物」は、読み取りの規則に渡された JSON の値である。"
           technical := [
             .heading "Dataform",
-            "文書の tables のどの要素についてもノードがあり、作成のクエリは query、増分クエリは incrementalQuery そのものである。依存先は dependencyTargets からアサーションと単体テストを除いたもので、無効にされていないアサーションは、順序だけの依存として別に持つ（単体テストと無効にされたアサーションは、ふつうの実行で動かず、何も止めない）。何も送らない無効な操作（disabled が真で、hasOutput を宣言していないもの）はノードにせず、それに依存するアクションが、その依存先を引き継ぐ。ほかの operations と assertions のどの要素についても、名前と依存先を持つノードがあり（対応しているノードにはならない。操作の依存先も、順序だけのものを分ける）、notebooks・dataPreparations・propertyGraphs の、target から名前が決まる要素についても同じである。declarations のどの要素も宣言されたソースにある。増分テーブルは、全件更新のクエリを別に持たない（全件更新は作成のクエリを使う）。",
+            "文書の tables の、入力テーブルとして読む無効なもの（この要件の別の条件）でないどの要素についてもノードがあり、作成のクエリは query、増分クエリは incrementalQuery そのものである。依存先は dependencyTargets からアサーションと単体テストを除いたもので、無効にされていないアサーションは、順序だけの依存として別に持つ（単体テストと無効にされたアサーションは、ふつうの実行で動かず、何も止めない）。何も送らない無効な操作（disabled が真で、hasOutput を宣言していないもの）はノードにせず、それに依存するアクションが、その依存先を引き継ぐ。ほかの operations と assertions のどの要素についても、名前と依存先を持つノードがあり（対応しているノードにはならない。操作の依存先も、順序だけのものを分ける）、notebooks・dataPreparations・propertyGraphs の、target から名前が決まる要素についても同じである。declarations のどの要素も宣言されたソースにある。増分テーブルは、全件更新のクエリを別に持たない（全件更新は作成のクエリを使う）。",
             .heading "dbt",
             "作成の状態のマニフェストの nodes の、シードでないどの要素についてもノードがあり（シードは入力テーブルとして読む。この要件の別の条件）、作成のクエリはその compiled_code（テーブルか増分更新のノードで、契約が強制されていれば、dbt と同じく、宣言された列をこの順で選ぶ問い合わせで包んだもの）、依存先は depends_on.nodes を名前に直したもの（一時的なモデルは、その依存先に置き換える）に、増分更新のモデルでは、どれかのコンパイル結果のコードに（注釈と文字列リテラルの外で）名前が書かれている、宣言されたソースを加えたもの、増分更新のノードとして読み取られたなら、増分クエリは増分の状態のマニフェストの同じノードの compiled_code そのものである。全件更新のクエリは、全件更新のコンパイル結果の同じノードの compiled_code を作成のクエリと同じに扱ったもので、作り直さないと宣言されたモデルでは「なし」である（node_read）。補助の節（exposures、unit_tests など）のどの要素についてもノードがあり、sources のどの要素も宣言されたソースにある。同じプロジェクトのノードが作るテーブルを指すソースは、そのノードと取り違えないように識別名（unique_id）で運び、それを読むモデルだけを対応範囲外とする。",
             .heading "共通",
@@ -1073,12 +1073,25 @@ def requirements : List Entry := [
             situation := "売上のテーブルが、その一覧と結合している"
             wants := "シードがあるために検証を諦めることも、ファイルの内容を確かめたと思い違いすることもなく、売上のテーブルを検証する" }
           technical := [.list [
-            "どのシードも、宣言されたソースの一覧に名前があり、読み込みについての警告（種類は seed_load）がある（seed_read）。その警告は、シードを読む対象の変換に必ず載る（step_input_warned）。名前で読まず、ワイルドカードテーブルを通してだけ読むシードは、別の警告（wildcard_covers_seed）に必ず挙がる（step_covered_seed_warned）。",
+            "どのシードも、宣言されたソースの一覧に名前があり、読み込みについての警告（種類は seed_load）がある（seed_read）。その警告は、シードを読む対象の変換に必ず載る（step_input_warned）。名前で読まず、ワイルドカードテーブルを通してだけ読むシードは、別の警告（wildcard_covers_input）に必ず挙がる（step_covered_input_warned）。",
             "変換が渡されたなら、読むシードの宣言に、NULL を許さない列は無く、column_types に同じ名前で書かれた列の型は宣言の型と同じである（step_seed_declared）。",
             "知らない設定や、読み込みの前後の SQL を持つシードに依存するモデルは、対応範囲外とする（seed_problem_unsupported）。"]]
           limits := "ファイルは読まない。ファイルの行、dbt が推測した型、読み込んだ時期は、外で確認する。"
           trust := "調べた版の dbt と dbt-bigquery の、シードの読み込み方と設定の効き方。" },
-        statements := [``Flowtract.Adapter.Dbt.seed_read, ``Flowtract.Translate.step_seed_declared, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_seed_warned, ``Flowtract.Adapter.Dbt.seed_problem_unsupported] }],
+        statements := [``Flowtract.Adapter.Dbt.seed_read, ``Flowtract.Translate.step_seed_declared, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned, ``Flowtract.Adapter.Dbt.seed_problem_unsupported] },
+      { title := "Dataform の無効なテーブルは、スキーマを宣言する入力テーブルとして扱い、行が実行の前からあるものであることを、必ず、外で確認する事実として挙げる。成果物にあるそのクエリは使わない",
+        description := {
+          summary := "無効にされたアクションについて、実行は何も送らない。それを読むテーブルは、前からある行を読む。行について頼ることは、要件の前提として書く。無効なビューと、出力を持つ無効な操作は、断る。実行の前からある行が、実行で変わるテーブルから計算されうるからである。"
+          scene := some {
+            who := "作り直しをやめた為替レートのテーブルを、無効にして残しているデータ開発者"
+            situation := "売上のテーブルが、そのテーブルと結合している"
+            wants := "もう実行されないクエリから行の性質が導かれることなく、売上のテーブルを検証する" }
+          technical := [.list [
+            "入力として読むのは、disabled が真のテーブルか増分テーブルのうち、キーと名前についてほかに断る理由が無いものだけである。その名前は宣言されたソースの一覧にあり、警告（種類は disabled_table_is_input）が必ずあり、その名前のノードは無い（resting_read）。",
+            "その警告は、テーブルを読む対象の変換に必ず載る（step_input_warned）。ワイルドカードテーブルを通してだけ読むものは、別の警告（wildcard_covers_input）に必ず挙がる（step_covered_input_warned）。"]]
+          limits := "テーブルが在ること、ビューでないこと、スキーマ、行、実行の間に書き込まれないことは、外で確認する。"
+          trust := "調べた版の Dataform の、無効なアクションの扱い。" },
+        statements := [``Flowtract.Adapter.Dataform.resting_read, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned] }],
     theorems := [``Flowtract.versionOk_iff, ``Flowtract.Adapter.find_by_name, ``Flowtract.Examples.Interface.incremental_declaration_required, ``Flowtract.Examples.Interface.extraction_accepted, ``Flowtract.Adapter.problems_eq_nil_iff, ``Flowtract.Adapter.toGraph_edge, ``Flowtract.Adapter.candidates_toGraph, ``Flowtract.Adapter.combinationOutcome_kind, ``Flowtract.Adapter.judgeTarget_kind, ``Flowtract.Adapter.judge_kind, ``Flowtract.Adapter.readAnswer_kind, ``Flowtract.Examples.Interface.cycle_rejected, ``Flowtract.Examples.Interface.read_outcomes, ``Flowtract.Adapter.Dbt.nodeKind_supported, ``Flowtract.Adapter.Dbt.runProblems_ne_nil, ``Flowtract.Adapter.Dbt.flag_dependent_unsupported, ``Flowtract.Adapter.Dbt.changed_rendering_unsupported, ``Flowtract.Adapter.Dbt.changed_config_unsupported, ``Flowtract.Adapter.Dbt.source_of_node_unsupported, ``Flowtract.Adapter.Dbt.runProblems_flag, ``Flowtract.Adapter.Dbt.runProblems_noflag, ``Flowtract.Adapter.Dbt.flag_dependence_warned, ``Flowtract.verify_sound] },
   { id := "REQ-07",
     title := "SQL を証明の対象である形式モデルに変換しても、SQL の意味と型が変わらない",

@@ -27,7 +27,7 @@ of the framework (`dataform/flowtract`, `dbt/flowtract`) as `--project`.
 | `real/dataform` | `flowtract-fixture.staging.stg_customers` | delivered (0) |
 | `real/dataform` | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
 | `real/dataform` | `flowtract-fixture.mart.daily_revenue_mv` | unsupported (4) |
-| `real/dataform` | `flowtract-fixture.mart.disabled_table` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.disabled_table` | unusable input (3) |
 | `real/dataform` | `flowtract-fixture.mart.events_incremental_ops` | unsupported (4) |
 | `real/dataform` | `flowtract-fixture.mart.events_insert_overwrite` | unsupported (4) |
 | `real/dataform` | `flowtract-fixture.mart.events_merge_predicates` | unsupported (4) |

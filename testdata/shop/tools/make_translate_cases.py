@@ -52,7 +52,7 @@ dataform flowtract-fixture.staging.order_events_log 4
 dataform flowtract-fixture.staging.stg_customers 0
 dataform flowtract-fixture.staging.stg_orders 4
 dataform flowtract-fixture.mart.daily_revenue_mv 4
-dataform flowtract-fixture.mart.disabled_table 4
+dataform flowtract-fixture.mart.disabled_table 3
 dataform flowtract-fixture.mart.events_incremental_ops 4
 dataform flowtract-fixture.mart.events_insert_overwrite 4
 dataform flowtract-fixture.mart.events_merge_predicates 4

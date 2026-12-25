@@ -572,7 +572,12 @@ structure Reading where
   warnings : List Warning := []
   /-- 意味: 行がファイルから読み込まれるテーブル（dbt のシード）。どれも、名前は宣言されたソースの一覧にもある。 -/
   fileTables : List FileTable := []
+  /-- 意味: 無効にされていて、どの実行も書き込まないテーブルの名前（Dataform の `disabled`）。どれも、宣言されたソースの一覧にもある。 -/
+  restingTables : List String := []
   deriving Repr
+
+/-- 意味: プロジェクトの要素でありながら、入力テーブルとして読むものの名前。dbt のシードと、Dataform の無効なテーブル。 -/
+def Reading.projectInputs (r : Reading) : List String := r.fileTables.map (·.name) ++ r.restingTables
 
 /-- 意味: 成果物に書かれた実行先から決まる、SQL の方言と実行エンジン。`bigquery` なら方言は
 `googlesql`、エンジンは `bigquery`。それ以外の実行先では、方言は決められないので空とし、

@@ -310,7 +310,7 @@ def judgeTarget (e : Content) (same : List String) (t : String) :
   | .ok x =>
     match targetClosure e x with
     | none =>
-      (.input (.artifact ("target " ++ x ++ " is an external input (a declared source, or a dbt seed, whose rows are loaded from a file), not a node of the pipeline: there is no SQL to verify. Name a table that reads it, and state what is needed of its rows as an assumption")),
+      (.input (.artifact ("target " ++ x ++ " is an external input (a declared source; a dbt seed, whose rows are loaded from a file; or a disabled Dataform table, which no run writes), not a node of the pipeline: there is no SQL to verify. Name a table that reads it, and state what is needed of its rows as an assumption")),
         none)
     | some C =>
       match closureMissing e C with

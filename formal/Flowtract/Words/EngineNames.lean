@@ -42,6 +42,7 @@ reading_names Flowtract.Adapter.toGraph_edge : "refs" => "SQL参照の算出関�
 reading_names Flowtract.Adapter.resolveTarget_toGraph : "refs" => "SQL参照の算出関数", "name" => "対象の名前", "h" => "識別値の計算"
 reading_names Flowtract.Adapter.normalize_ok_iff : "refs" => "SQL参照の算出関数", "h" => "識別値の計算"
 reading_names Flowtract.Adapter.normalize_incremental_delivered : "refs" => "SQL参照の算出関数", "sql" => "作成のSQL", "inc" => "増分更新の宣言", "h" => "識別値の計算", "q" => "増分クエリ"
+reading_names Flowtract.Adapter.Dataform.resting_read : "j" => "文書", "t" => "テーブルの要素", "w" => "警告", "n" => "読み取ったノード"
 reading_names Flowtract.Adapter.Dataform.table_read : "inc" => "増分更新の宣言", "j" => "文書", "t" => "テーブルの要素"
 reading_names Flowtract.Adapter.Dbt.entries_read : "sec" => "節の名前", "kv" => "節の要素", "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果"
 reading_names Flowtract.Adapter.Dbt.wrong_role_unusable : "cm" => "作成の状態のマニフェスト", "ic" => "増分の状態のコンパイル結果", "fc" => "全件更新のコンパイル結果", "xm" => "もう一方のマニフェスト", "ym" => "全件更新のマニフェスト", "id" => "実行の識別名", "rr" => "全件更新の実行結果", "rr#2" => "作成の状態の実行結果", "rr#3" => "増分の状態の実行結果", "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果"

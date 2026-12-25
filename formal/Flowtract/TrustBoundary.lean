@@ -391,10 +391,14 @@ External obligations (not established by Lean):
     version number is not checked beyond that. That a Dataform
     document of a core version outside 3.2.x is treated the same way is the implementer's
     judgement, not approved;
+  - a disabled Dataform table (or incremental table) is an external input, not a node: a run sends nothing for it, and its
+    readers read the rows that are there. That the object is a table with the declared schema and that nothing writes it during the
+    run are outside confirmations, listed for each one (`Dataform.resting_read`, `Translate.step_input_warned`); its query is not used. That the tool
+    sends nothing for a disabled action was read in the source of the Dataform command line 3.2.1; the managed service was not examined;
   - a dbt seed is an external input, not a node: dbt loads its rows from a CSV file, and Flowtract reads neither the
     file nor the table. That the table holds the rows of the file, when it was loaded, and the types dbt inferred are
     outside confirmations, listed for every seed (`Dbt.seedPremise`, `Dbt.seed_read`, `Translate.step_input_warned`).
-    A seed that is read only through a wildcard table its name matches is listed as well (`Translate.step_covered_seed_warned`).
+    A seed that is read only through a wildcard table its name matches is listed as well (`Translate.step_covered_input_warned`).
     Checked is only that the declared schema does not contradict the artifact (`Translate.step_seed_declared`). That dbt
     loads every column as NULLABLE (a file without rows is not loaded: the table is created empty) and what each setting of a seed does (`Dbt.seedConfigFields`) were read in the
     source of dbt-core 1.12.8 and dbt-bigquery 1.12.5;

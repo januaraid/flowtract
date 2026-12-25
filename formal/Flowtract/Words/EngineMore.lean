@@ -208,6 +208,10 @@ reading_phrase warningCode (w : Adapter.Warning) : "{w}の種類の語" := w.cod
 reading_phrase warningSubject (w : Adapter.Warning) : "{w}の対象の名前" := w.subject
 reading_phrase readingWarnings (r : Adapter.Reading) : "{r}の警告の一覧" := r.warnings
 reading_phrase readingFileTables (r : Adapter.Reading) : "{r}の、ファイルから読み込まれるテーブルの一覧" := r.fileTables
+reading_phrase readingRestingTables (r : Adapter.Reading) : "{r}の、無効にされていて実行が書き込まないテーブルの名前の一覧" := r.restingTables
+reading_phrase readingProjectInputs (r : Adapter.Reading) : "{r}の、入力として読む dbt のシードと Dataform の無効なテーブルの名前の一覧" := r.projectInputs
+reading_phrase dataformIsResting (j t : Adapter.Json) : "成果物{j}のテーブル{t}を、ノードではなく入力テーブルとして読むかどうか"
+  note "無効にされたテーブルか増分テーブルで、キーと名前についてほかに対応範囲外の理由が無く、名前が文書に一度だけ現れるもの。実行しても何も書き込まれない。" := Adapter.Dataform.isResting j t
 reading_phrase readingUnsupported (r : Adapter.Reading) : "{r}の対応範囲外の理由の一覧" := r.unsupported
 reading_phrase readingSameBranches (r : Adapter.Reading) : "{r}の作成と増分が同じSQLのノードの一覧" := r.sameBranches
 reading_phrase readingVersionConfirmed (r : Adapter.Reading) : "{r}のツールの版の確認済みの別" := r.versionConfirmed

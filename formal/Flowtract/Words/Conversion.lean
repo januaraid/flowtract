@@ -244,7 +244,7 @@ reading_names Flowtract.Translate.step_layout : "sha" => "SHA-256の計算", "fo
 reading_names Flowtract.Translate.step_reads_declared : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "cs" => "契約の一覧", "raw" => "成果物のノード"
 reading_names Flowtract.Translate.step_seed_declared : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "x" => "ファイルから読み込まれるテーブル", "t" => "入力テーブルの宣言"
 reading_names Flowtract.Translate.step_input_warned : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "w" => "読み取りの警告"
-reading_names Flowtract.Translate.step_covered_seed_warned : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "x" => "ファイルから読み込まれるテーブル", "t" => "入力テーブルの宣言", "w" => "変換の警告"
+reading_names Flowtract.Translate.step_covered_input_warned : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "x" => "入力扱いのプロジェクトのテーブル", "t" => "入力テーブルの宣言", "w" => "変換の警告"
 reading_names Flowtract.Translate.step_closure_exact : "refs" => "参照の一覧", "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "dg" => "ノードの識別値の計算"
 reading_names Flowtract.Translate.step_preserved : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "post" => "要件の条件", "E'" => "もう一つの実行の世界", "res" => "実行の結果", "t" => "結果のテーブル"
 reading_names Flowtract.Translate.unread_irrelevant : "d" => "渡された変換", "cs" => "契約の一覧", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "F'" => "もう一つの全列の入力テーブル", "res" => "実行の結果"

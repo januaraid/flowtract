@@ -150,10 +150,15 @@ def check_dataform(r, real):
     nodes = {n["name"]: n for n in report["nodes"]}
     unique = once(report)
     actions = graph.get("tables", []) + graph.get("operations", []) + graph.get("assertions", [])
+    # a disabled table is written by no run: it is an external input, like a declaration
+    resting = [t for t in graph["tables"] if t.get("disabled") and t["type"] in ("table", "incremental")]
+    check(len(resting) >= 1, "dataform: the fixture has a disabled table")
+    actions = [a for a in actions if a not in resting]
     for a in actions:
         check(name(a["target"]) in unique, f"dataform: {name(a['target'])} is in the report exactly once")
     check(len(report["nodes"]) == len(actions), "dataform: the report has no node that the artifact does not have")
-    check(sorted(report["sources"]) == sorted(name(d["target"]) for d in graph.get("declarations", [])), "dataform: sources are the declarations")
+    check(sorted(report["sources"]) == sorted(name(d["target"]) for d in graph.get("declarations", []) + resting),
+          "dataform: sources are the declarations and the disabled tables")
     incremental = 0
     for t in graph["tables"]:
         n = nodes.get(name(t["target"]))
@@ -182,9 +187,6 @@ def check_dataform(r, real):
             check((written == "" and not key) or (written and json.loads(written) == key), f"dataform: unique key of {n['name']} as written")
         else:
             check(n["incremental"] is None, f"dataform: {n['name']} has no incremental part")
-    disabled = nodes.get(P + "mart.disabled_table") or {}
-    check(disabled.get("kindSupported") is True and disabled.get("supported") is False,
-          "dataform: mart.disabled_table has a supported kind and is not a supported node (disabled)")
     files = check_files("dataform", report, {"compiled": path})
     print(f"  {len(actions)} actions, {len(graph['tables'])} tables ({incremental} incremental), {files} artifact file(s) compared")
 
@@ -294,7 +296,7 @@ def check_targets(r, real):
             node = [n for n in (doc or {}).get("report", {}).get("nodes", []) if n["name"] == P + name] if code == 0 else []
             check(len(node) == 1 and node[0]["incremental"] and node[0]["incremental"]["method"]["kind"] == kind,
                   f"{fw}: incremental target {name} is delivered as {kind} (got {code})")
-        code, doc = target(P + {"dataform": "mart.disabled_table", "dbt": "mart.events_microbatch"}[fw])
+        code, doc = target(P + {"dataform": "mart.jit_event_summary", "dbt": "mart.events_microbatch"}[fw])
         check(code == 4 and doc and doc["outcome"] == "unsupported", f"{fw}: a target with a setting outside the supported range is unsupported (got {code})")
         code, doc = target(P + "mart.no_such_table")
         check(code == 3, f"{fw}: an unknown target is unusable input (got {code})")

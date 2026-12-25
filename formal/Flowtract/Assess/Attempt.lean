@@ -92,7 +92,7 @@ def judgeTarget (e : Content) (same : List String) (target : String) : Cli.Outco
   | .ok x =>
     match targetClosure t order x with
     | none =>
-      (.input (.artifact ("target " ++ x ++ " is an external input (a declared source, or a dbt seed, whose rows are loaded from a file), not a node of the pipeline: there is no SQL to verify. Name a table that reads it, and state what is needed of its rows as an assumption")), none)
+      (.input (.artifact ("target " ++ x ++ " is an external input (a declared source; a dbt seed, whose rows are loaded from a file; or a disabled Dataform table, which no run writes), not a node of the pipeline: there is no SQL to verify. Name a table that reads it, and state what is needed of its rows as an assumption")), none)
     | some C =>
       match closureMissing t C with
       | m :: _ => (.input (.artifact (Adapter.missingResultMessage x m)), none)

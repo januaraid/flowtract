@@ -614,10 +614,10 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     exchanges := p.exchanges
     warnings := (f.static.report.reading.warnings.filter fun w =>
         w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node) ++
-      (f.static.report.reading.fileTables.filter fun t =>
-        !f.static.sources.any (·.table == t.name) && f.static.sources.any (·.covers t.name)).map (fun t =>
-        ({ code := "wildcard_covers_seed", subject := t.name, node := t.name
-           confirm := "the name of this dbt seed, which the closure does not read by its name, matches a wildcard table the closure reads: confirm that the seed is not loaded while the closure runs, that no expiration, hook or other setting of the seed changes its rows meanwhile, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)) ++
+      (f.static.report.reading.projectInputs.filter fun t =>
+        !f.static.sources.any (·.table == t) && f.static.sources.any (·.covers t)).map (fun t =>
+        ({ code := "wildcard_covers_input", subject := t, node := t
+           confirm := "the name of this table of the project (a dbt seed, or a disabled Dataform table), which the closure does not read by its name, matches a wildcard table the closure reads: confirm that nothing loads or writes it while the closure runs, that no expiration, hook or other setting of it changes its rows meanwhile, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)) ++
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && f.static.sources.any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)

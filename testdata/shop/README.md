@@ -135,7 +135,7 @@ committed compile results. `translate` and `verify` still refuse them.
 | `events_insert_overwrite` | `incrementalStrategy: "INSERT_OVERWRITE"` |
 | `events_merge_predicates` | `incrementalPredicates` (the predicate names the target by the alias of the generated MERGE, `DATAFORM_DEST`) |
 | `daily_revenue_mv` | a materialized view (its SQL is valid) |
-| `disabled_table` | `disabled: true` |
+| `disabled_table` | `disabled: true` (read as an external input table; it cannot be the target) |
 | `js_defined_table` (`.js`) | an action defined with the JavaScript API |
 | `jit_event_summary` (`.js`) | a table compiled at run time (`jitCode`, just-in-time compilation): the compile result holds no query for it |
 

@@ -199,11 +199,11 @@ open Adapter in
 
 **The operation `read` on a small artifact.** Read as it is, the answer is delivered
 (exit code 0). Named as a dbt artifact it is unusable input (3). When the table that is
-the target is disabled it is unsupported (4). -/
+the target has a key the rules do not know it is unsupported (4). -/
 theorem read_outcomes :
     exitCode (readAnswer (readInput "dataform" [])).outcome = 0 ∧
     exitCode (readAnswer (readInput "dbt" [])).outcome = 3 ∧
-    exitCode (readAnswer (readInput "dataform" [("disabled", .bool true)])).outcome
+    exitCode (readAnswer (readInput "dataform" [("newSetting", .bool true)])).outcome
       = 4 := by
   decide
 

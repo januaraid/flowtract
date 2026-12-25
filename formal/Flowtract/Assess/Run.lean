@@ -304,7 +304,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                             (fun h => order_covers ho _ (fun hS => List.mem_filter.2 ⟨hS, hin⟩) h)
                             fun h => named contracts nodeMetadata (let ⟨d, hd, he⟩ := List.mem_map.1 h
                               List.mem_map.2 ⟨d, List.mem_filter.2 ⟨hd, by rw [he]; exact hin⟩, he⟩)
-                    else Translate.stopInput ("target " ++ x ++ " is an external input (a declared source, or a dbt seed, whose rows are loaded from a file), not a node of the pipeline: there is no SQL to verify. Name a table that reads it, and state what is needed of its rows as an assumption")
+                    else Translate.stopInput ("target " ++ x ++ " is an external input (a declared source; a dbt seed, whose rows are loaded from a file; or a disabled Dataform table, which no run writes), not a node of the pipeline: there is no SQL to verify. Name a table that reads it, and state what is needed of its rows as an assumption")
                   | cs => Translate.stopInput ("target " ++ t ++ " is ambiguous: " ++ ", ".intercalate cs)
               | none, _ => Translate.stopFailed "the nodes could not be ordered by their dependencies"
               | _, .error e => Translate.stopFailed ("the descriptor set cannot be read: " ++ e)

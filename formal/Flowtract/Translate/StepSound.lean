@@ -1414,9 +1414,9 @@ theorem step_input_warned : ∃ rep, i.reading.report = some rep ∧
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_filter.2 ⟨hw, ?_⟩))
   simp [(List.mem_filter.1 hn').1]
 
-/-- 題名: 渡された変換が読むワイルドカードテーブルに名前の合うシードは、名前で読まないものも、すべて警告に挙がる
+/-- 題名: 渡された変換が読むワイルドカードテーブルに名前の合うシードと無効なテーブルは、名前で読まないものも、すべて警告に挙がる
 
-ワイルドカードテーブルの行には、名前の合うシードの行も含まれるので、その読み込みの時期と行を、外で確認する。
+ワイルドカードテーブルの行には、名前の合うテーブルの行も含まれるので、それを書き込む時期と行を、外で確認する。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -1424,24 +1424,24 @@ theorem step_input_warned : ∃ rep, i.reading.report = some rep ∧
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換
 * `rep` — 成果物の読み取りの報告
-* `x` — ファイルから読み込まれるテーブル。例: `raw.events_old`
+* `x` — 入力として読むシードか無効なテーブルの名前。例: `raw.events_old`
 * `t` — 変換が使う、入力テーブルの宣言。例: `raw.events_*`
-* `w` — その警告。例: 種類 `wildcard_covers_seed` の警告 -/
-theorem step_covered_seed_warned : ∃ rep, i.reading.report = some rep ∧
-    ∀ x ∈ rep.reading.fileTables, x.name ∉ d.inputs.map (·.table) → ∀ t ∈ d.inputs, t.covers x.name = true →
-      ∃ w ∈ d.warnings, w.code = "wildcard_covers_seed" ∧ w.node = x.name := by
+* `w` — その警告。例: 種類 `wildcard_covers_input` の警告 -/
+theorem step_covered_input_warned : ∃ rep, i.reading.report = some rep ∧
+    ∀ x ∈ rep.reading.projectInputs, x ∉ d.inputs.map (·.table) → ∀ t ∈ d.inputs, t.covers x = true →
+      ∃ w ∈ d.warnings, w.code = "wildcard_covers_input" ∧ w.node = x := by
   obtain ⟨f, p, cl, hfix, rfl, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hfix
   refine ⟨_, hf.report, fun x hx hn t ht hc => ?_⟩
-  have hn' : x.name ∉ f.static.sources.map (·.table) := hn
+  have hn' : x ∉ f.static.sources.map (·.table) := hn
   have ht' : t ∈ f.static.sources := ht
-  have h1 : f.static.sources.any (fun s => s.table == x.name) = false := by
-    cases hb : f.static.sources.any (fun s => s.table == x.name) with
+  have h1 : f.static.sources.any (fun s => s.table == x) = false := by
+    cases hb : f.static.sources.any (fun s => s.table == x) with
     | false => rfl
     | true =>
       obtain ⟨s, hs, e⟩ := List.any_eq_true.1 hb
       exact absurd (List.mem_map.2 ⟨s, hs, eq_of_beq e⟩) hn'
-  have h2 : f.static.sources.any (fun s => s.covers x.name) = true := List.any_eq_true.2 ⟨t, ht', hc⟩
+  have h2 : f.static.sources.any (fun s => s.covers x) = true := List.any_eq_true.2 ⟨t, ht', hc⟩
   refine ⟨_, List.mem_append_left _ (List.mem_append_right _
     (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, ?_⟩, rfl⟩)), rfl, rfl⟩
   simp [h1, h2]

@@ -21,7 +21,9 @@ document has no format version; the only identification of its form is
   with their names and dependencies, so that nothing a table depends on is dropped; they
   are never supported. The one exception is a disabled operation that declares no output: a run sends
   nothing for it, so it is no node, and what depends on it takes over its dependencies
-  (`isStep`, `readDeps`). Declarations are the declared sources.
+  (`isStep`, `readDeps`). Declarations are the declared sources, and so are disabled tables and disabled
+  incremental tables: no run writes them, and what reads them reads the rows that are there (`isResting`).
+  That is a fact to confirm, always listed. A disabled view stays an unsupported node: its rows are computed when it is read.
 * **Keys.** Every key of a table of a supported kind is classified by `commonFields` /
   `incrementalFields`, every key of the document by `topFields`, of `projectConfig` by
   `projectFields`, of a declaration by `declarationFields`, and the keys of the objects
@@ -756,8 +758,9 @@ def sourceProblems (j : Json) (ds : List String) : List (String × String) :=
 
 The tool sends nothing for a disabled action and counts it as a success. What depends on it still waits
 for what the disabled action depends on. A disabled operation without an output is therefore
-no node; its dependencies are handed to the actions that depend on it. A disabled action that owns
-a table stays a node with its reason: its table exists or not, whatever this project says. -/
+no node; its dependencies are handed to the actions that depend on it. A disabled table is an external input
+(`isResting`). A disabled view or operation with an output stays a node with its reason: the object may be a view, whose
+rows depend on tables the run writes. -/
 
 /-- Its own SQL and job labels are not looked at: neither is sent.
 
@@ -798,6 +801,31 @@ def passOn (ss : List (String × List String)) : Nat → List String → List St
 
 /-- 意味: アクションの依存先の名前の一覧。`dependencyTargets` に書かれた無効な操作は、その依存先に置き換える。 -/
 def readDeps (j a : Json) : List String := passOn (steps j) (steps j).length (depsOf a)
+
+/-- A disabled table whose other settings are all known: one that lets rows disappear, or a key no rule knows, keeps the refusal, because
+the table may have been made with it.
+
+意味: `tables` の要素が、無効にされたテーブルか増分テーブルで、キーと名前について、ほかに対応範囲の外にある理由を持たないこと。ビュー、
+マテリアライズドビュー、実行時にコンパイルされるテーブルは含まない。
+
+例: `disabled: true` だけを書いたテーブルは真。同じことを書いたビューは偽。 -/
+def restingTable (t : Json) : Bool :=
+  (t.get? "disabled").bind Json.bool? == some true && (kindOf t == .table || kindOf t == .incremental) &&
+    (classify (fieldsFor (kindOf t)) "" t ++ nestedUnsupported t ++ namePartProblems t).all (·.1 == "disabled")
+
+/-- 意味: テーブル `t` を、ノードではなく、実行の前からある行のまま読まれる入力テーブルとすること。無効なテーブル（`restingTable`）で、その名前が
+文書に一度だけ現れるときに限る。 -/
+def isResting (j t : Json) : Bool := restingTable t && (allNames j).count (nameOf t) == 1
+
+/-- 意味: 入力テーブルとして読む、無効なテーブルの名前の一覧。 -/
+def restingNames (j : Json) : List String := ((entries j "tables").filter (isResting j)).map nameOf
+
+/-- What has to be confirmed about a disabled table. It is listed for each one.
+
+意味: 無効なテーブルを入力テーブルとして読むときに、外で確認する事実の警告。 -/
+def restingWarning (name : String) : Warning :=
+  { code := "disabled_table_is_input", subject := name, node := name
+    confirm := "This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, it has the declared schema, and nothing writes it during the run, the actions it depends on included. Its query in the compile result is not used and says nothing about its rows." }
 
 /-- What an action waits for once the disabled operations are passed through.
 
@@ -912,13 +940,13 @@ def operationsByVersion (j t : Json) : List (String × String) :=
   else [("incrementalPreOps, incrementalPostOps: for a document of core version 1.4.8 or older the tool runs preOps and postOps around an update instead",
     ((t.get? "incrementalPreOps").getD .null).render ++ " " ++ ((t.get? "incrementalPostOps").getD .null).render)]
 
-/-- 意味: 文書から読み取ったノードの一覧。テーブル、操作、アサーション、そのほかの節の順。テーブルと操作は、
+/-- 意味: 文書から読み取ったノードの一覧。入力テーブルとして読む無効なもの（`isResting`）を除くテーブル、操作、アサーション、そのほかの節の順。テーブルと操作は、
 アサーションと単体テストを読む依存から除き、失敗すると止まるアサーションを順序だけの依存として持つ。依存する宣言の欠陥と、
 版によって前後に送る SQL が違うことを、理由に加える。何も送らない無効な操作（`isStep`）はノードにせず、どのアクションも、その
 依存先を引き継ぐ。 -/
 def nodes (j : Json) : List RawNode :=
   let ss := steps j
-  (entries j "tables").map (fun t =>
+  ((entries j "tables").filter fun t => !isResting j t).map (fun t =>
       let ds := passOn ss ss.length (depsOf t)
       (((tableNode t).dependingOn ds).orderedBy (orderingNames j) (stoppingNames j)).withReasons
         (sourceProblems j ds ++ operationsByVersion j t)) ++
@@ -961,8 +989,8 @@ def operationPremises (a : Json) : List (String × String) := actionPremises ope
 /-- 意味: 宣言（ソース）一つの設定が伴う、外で確認する事実の一覧。 -/
 def declarationPremises (d : Json) : List (String × String) := actionPremises declarationFields d
 
-/-- 意味: 文書から読み取った、宣言されたソースの名前の一覧（`declarations` から）。 -/
-def sources (j : Json) : List String := (entries j "declarations").map nameOf
+/-- 意味: 文書から読み取った入力テーブルの名前の一覧。`declarations` の要素と、無効なテーブル（`restingNames`）。 -/
+def sources (j : Json) : List String := (entries j "declarations").map nameOf ++ restingNames j
 
 /-- 意味: 読むクエリに絞り込みが必須であるテーブルの名前の一覧。 -/
 def filteredTables (j : Json) : List String := ((entries j "tables").filter requiresFilter).map nameOf
@@ -1090,7 +1118,7 @@ def notes (j : Json) : List String :=
   (if confirmedVersions.contains (version j) then [] else
     [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (3.2.1). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
 
-/-- 意味: この読み取りの警告。ツールの版が調べた版でないことと、テーブル・操作・宣言の設定が伴う、外で確認する事実。 -/
+/-- 意味: この読み取りの警告。ツールの版が調べた版でないことと、テーブル・操作・宣言の設定と、入力として読む無効なテーブルが伴う、外で確認する事実。 -/
 def warnings (j : Json) : List Warning :=
   (if confirmedVersions.contains (version j) then [] else
     [ { code := "version_not_confirmed", subject := "dataform " ++ version j
@@ -1098,7 +1126,7 @@ def warnings (j : Json) : List Warning :=
   (((entries j "tables").flatMap fun t => settingWarnings (nameOf t) (tablePremises t)) ++
     (((entries j "operations").flatMap fun a => settingWarnings (nameOf a) (operationPremises a)) ++
       (((entries j "declarations").flatMap fun d => settingWarnings (nameOf d) (declarationPremises d)) ++
-        filterWarnings j)))
+        (filterWarnings j ++ (restingNames j).map restingWarning))))
 
 /-- The reading of a Dataform compile result.
 
@@ -1119,14 +1147,34 @@ def read (j : Json) : Reading :=
         settings := settingsOf j n.name }
     sameBranches := []
     notes := notes j
-    warnings := warnings j }
+    warnings := warnings j
+    restingTables := restingNames j }
 
 /-! ## What the rule guarantees -/
 
-/-- 題名: Dataform の文書のどのテーブルも、作成のクエリ・依存先・増分クエリ・更新の宣言を書かれたとおりに持つノードとして読み取られる
+/-- Two different entries of the same name are counted twice. -/
+theorem two_of_ne {α : Type} (f : α → String) {l : List α} {a b : α} (ha : a ∈ l) (hb : b ∈ l) (h : a ≠ b) (e : f a = f b) :
+    2 ≤ (l.map f).count (f b) := by
+  induction l with
+  | nil => cases ha
+  | cons x l ih =>
+    rw [List.map_cons, List.count_cons]
+    rcases List.mem_cons.1 ha with rfl | ha'
+    · have hb' : b ∈ l := (List.mem_cons.1 hb).resolve_left (Ne.symm h)
+      have : 0 < (l.map f).count (f b) := List.count_pos_iff.2 (List.mem_map.2 ⟨b, hb', rfl⟩)
+      simp only [e, beq_self_eq_true, ↓reduceIte]
+      omega
+    · rcases List.mem_cons.1 hb with rfl | hb''
+      · have : 0 < (l.map f).count (f b) := List.count_pos_iff.2 (List.mem_map.2 ⟨a, ha', e⟩)
+        simp only [beq_self_eq_true, ↓reduceIte]
+        omega
+      · have := ih ha' hb''
+        omega
+
+/-- 題名: Dataform の文書の、入力として読む無効なテーブルを除くどのテーブルも、作成のクエリ・依存先・増分クエリ・更新の宣言を書かれたとおりに持つノードとして読み取られる
 
 **Every table of the document is read, and what is read is what is written.** For each
-entry of `tables` the reading has a node whose creation query is the entry's `query`,
+entry of `tables` that is no disabled table read as an input (`resting_read`) the reading has a node whose creation query is the entry's `query`,
 whose declared dependencies are its `dependencyTargets` without assertions and unit tests (the
 assertions that can stop it are kept apart: they fix the order of the run only), and — if it is incremental —
 whose incremental query is its `incrementalQuery` and whose update is what the mapping
@@ -1134,7 +1182,7 @@ rule gives for its `incrementalStrategy`, `uniqueKey` and the other parts of its
 statement (`statementOf`). No query is taken from another
 key, and the creation query is never used as the incremental one.
 
-**文書の `tables` のどの要素についても、読み取り結果にノードがあり、その作成のクエリは要素の
+**文書の `tables` の、入力テーブルとして読む無効なもの（`isResting`）でないどの要素についても、読み取り結果にノードがあり、その作成のクエリは要素の
 `query` そのもの、宣言された依存先は `dependencyTargets` からアサーションと単体テストを除いたものである（除いたもののうち、無効にされて
 いないアサーションは、順序だけの依存として別に持つ。何も送らない無効な操作は、その依存先に置き換える: `steps_handed_over`）。** 増分テーブルなら、
 増分クエリは `incrementalQuery` そのもの、更新は、書かれた `incrementalStrategy` と `uniqueKey` に
@@ -1147,7 +1195,7 @@ key, and the creation query is never used as the incremental one.
 * `t` — その `tables` の要素。例: テーブル `mart.orders_current`
 * `n` — 対応する、読み取ったノード。例: 読み取った `flowtract-fixture.mart.orders_current`
 * `inc` — そのノードの増分更新の宣言。例: キー `order_id` の宣言 -/
-theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
+theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") (hr : isResting j t = false) :
     ∃ n ∈ (read j).extraction.content.nodes,
       n.name = nameOf t ∧ n.kind = kindOf t ∧ n.compiledSql = t.getStr? "query" ∧
       n.declaredDeps = (readDeps j t).filter (¬ (orderingNames j).contains ·) ∧
@@ -1165,11 +1213,66 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
       (sourceProblems j (readDeps j t) ++ operationsByVersion j t),
     ?_, rfl, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
   · show _ ∈ nodes j
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simp [hr]⟩, rfl⟩)))
   · have hk' : kindOf t ≠ .incremental := hk
     simp [RawNode.withReasons, RawNode.orderedBy, RawNode.dependingOn, tableNode, hk']
   · have hk' : kindOf t = .incremental := hk
     exact ⟨incrementalOf t, by simp [RawNode.withReasons, RawNode.orderedBy, RawNode.dependingOn, tableNode, hk'], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 題名: 無効にされた Dataform のテーブルを入力として読むのは、テーブルか増分テーブルのときに限り、その名前は入力の一覧にあって、行について外で確認する事実が必ず警告に挙がり、そのクエリはどのノードにもならない
+
+**A disabled table is an input, never silently one.** It is no view, its name is among the external inputs, the fact about its rows is
+listed, and no node has its name, so nothing is concluded from its query.
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `t` — `tables` の要素。例: `disabled: true` を書いたテーブル `mart.rates`
+* `w` — その警告。例: 種類 `disabled_table_is_input` の警告
+* `n` — 読み取ったノード。例: `mart.rates` を読むテーブルのノード -/
+theorem resting_read (j t : Json) (ht : t ∈ entries j "tables") (h : isResting j t = true) :
+    (t.get? "disabled").bind Json.bool? = some true ∧ (kindOf t = .table ∨ kindOf t = .incremental) ∧
+      nameOf t ∈ (read j).extraction.content.sources ∧ nameOf t ∈ (read j).restingTables ∧
+      (∃ w ∈ (read j).warnings, w.code = "disabled_table_is_input" ∧ w.node = nameOf t) ∧
+      ∀ n ∈ (read j).extraction.content.nodes, n.name ≠ nameOf t := by
+  have hm : nameOf t ∈ restingNames j := List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, h⟩, rfl⟩
+  have h' := h
+  simp only [isResting, restingTable, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h'
+  obtain ⟨⟨⟨h1, h2⟩, -⟩, h3⟩ := h'
+  refine ⟨h1, h2, List.mem_append_right _ hm, hm, ⟨restingWarning (nameOf t), ?_, rfl, rfl⟩, fun n hn e => ?_⟩
+  · exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
+      (List.mem_append_right _ (List.mem_map.2 ⟨_, hm, rfl⟩)))))
+  · -- The name occurs once, and that is the table itself.
+    have one : ((entries j "tables").map nameOf).count (nameOf t) + ((entries j "operations").map nameOf).count (nameOf t) +
+        ((entries j "assertions").map nameOf).count (nameOf t) + ((entries j "declarations").map nameOf).count (nameOf t) +
+        ((entries j "tests").map nameOf).count (nameOf t) +
+        (otherSections.flatMap fun s => (entries j s.1).flatMap fun a => (otherNodes s.2 a).map (·.name)).count (nameOf t) = 1 := by
+      simpa only [allNames, List.map_append, List.count_append] using h3
+    have ha : 0 < ((entries j "tables").map nameOf).count (nameOf t) := List.count_pos_iff.2 (List.mem_map.2 ⟨t, ht, rfl⟩)
+    have hn' : n ∈ nodes j := hn
+    rcases List.mem_append.1 hn' with hn' | hn'
+    · rcases List.mem_append.1 hn' with hn' | hn'
+      · rcases List.mem_append.1 hn' with hn' | hn'
+        · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hn'
+          obtain ⟨hu, hr⟩ := List.mem_filter.1 hu
+          have e' : nameOf u = nameOf t := e
+          by_cases hut : u = t
+          · rw [hut, h] at hr; cases hr
+          · have := two_of_ne nameOf hu ht hut e'
+            omega
+        · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hn'
+          have : 0 < ((entries j "operations").map nameOf).count (nameOf t) :=
+            List.count_pos_iff.2 (List.mem_map.2 ⟨u, (List.mem_filter.1 hu).1, e⟩)
+          omega
+      · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hn'
+        have : 0 < ((entries j "assertions").map nameOf).count (nameOf t) := List.count_pos_iff.2 (List.mem_map.2 ⟨u, hu, e⟩)
+        omega
+    · obtain ⟨s, hs, hn'⟩ := List.mem_flatMap.1 hn'
+      obtain ⟨u, hu, hn'⟩ := List.mem_flatMap.1 hn'
+      obtain ⟨m, hm', rfl⟩ := List.mem_map.1 hn'
+      have : 0 < (otherSections.flatMap fun s => (entries j s.1).flatMap fun a => (otherNodes s.2 a).map (·.name)).count (nameOf t) :=
+        List.count_pos_iff.2 (List.mem_flatMap.2 ⟨s, hs, List.mem_flatMap.2 ⟨u, hu, List.mem_map.2 ⟨m, hm', e⟩⟩⟩)
+      omega
 
 /-- 題名: Dataform のノードに、規則に無いキーか、既定値以外の値を持つ意味の無い機能のキーがあれば、そのノードは対応範囲外の理由を持つ
 
@@ -1395,7 +1498,7 @@ theorem actions_read (j : Json) :
     refine List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, List.mem_flatMap.2 ⟨a, ha, List.mem_map.2 ⟨_, List.mem_map.2 ⟨name, ?_, rfl⟩, rfl⟩⟩⟩)
     exact List.mem_eraseDups.2 (List.mem_filterMap.2 ⟨x, List.mem_append_left _ hx, hn⟩)
   · show nameOf a ∈ sources j
-    exact List.mem_map.2 ⟨a, ha, rfl⟩
+    exact List.mem_append_left _ (List.mem_map.2 ⟨a, ha, rfl⟩)
 
 /-- 題名: ノードにしない Dataform の操作は、無効にされ、テーブルを作ると宣言されておらず、キーと名前について、ほかに対応範囲外の理由を持たないものに限る
 
@@ -1510,8 +1613,8 @@ theorem filter_reader_warned (j t a : Json) (ht : t ∈ entries j "tables") (hr 
     ∃ w ∈ (read j).warnings, w.node = nameOf a ∧ w.subject = nameOf a ++ ": reads " ++ nameOf t := by
   have hf : (filteredTables j).contains (nameOf t) = true :=
     List.contains_iff_mem.2 (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, hr⟩, rfl⟩)
-  exact ⟨_, List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
-    (List.mem_flatMap.2 ⟨a, List.mem_append.2 ha, List.mem_map.2 ⟨nameOf t, List.mem_filter.2 ⟨hd, hf⟩, rfl⟩⟩)))), rfl, rfl⟩
+  exact ⟨_, List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _
+    (List.mem_flatMap.2 ⟨a, List.mem_append.2 ha, List.mem_map.2 ⟨nameOf t, List.mem_filter.2 ⟨hd, hf⟩, rfl⟩⟩))))), rfl, rfl⟩
 
 /-- 題名: コンパイラが誤りを報告している Dataform の文書は、使えないとされる
 
@@ -1733,7 +1836,10 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
     have hst : steps (withVersion j v) = steps j := by
       unfold steps
       rw [hi, e2]
-    simp only [nodes, hst, hi, sources, orderingNames, stoppingNames, sourceProblems, e0, otherSections, List.flatMap_cons, List.flatMap_nil,
+    have hr : isResting (withVersion j v) = isResting j := by
+      funext a
+      simp only [isResting, hn]
+    simp only [nodes, hst, hi, hr, sources, restingNames, orderingNames, stoppingNames, sourceProblems, e0, otherSections, List.flatMap_cons, List.flatMap_nil,
       e1, e2, e3, e4, e5, e6, e7, e8]
 
 end Flowtract.Adapter.Dataform
