@@ -801,10 +801,14 @@ formal model. What it rests on and does not establish:
   those of creating and refreshing it, and as a view, which gives a reader the rows of the query on the present tables. Proved: nothing is lost of the
   first (`GoogleSql.Core.Stages.kept_never_fails`), and no materialized view is taken for a table or a logical view (`Translate.step_materialized`). Assumed,
   not proved: that BigQuery answers a query on a materialized view with the rows of its query on the present base tables, wherever they come from (stored,
-  computed again, or merged), and that it rewrites a query over the base tables to use the view only where this changes nothing. Refused
-  inside a closure, because stored and computed rows differ in the model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are
+  computed again, or merged), and that it rewrites a query over the base tables to use the view only where this changes nothing, whatever `max_staleness` says: that
+  option concerns only a query that names the view, so a reader that does not name it never gets older rows. This rests on the pages of the BigQuery
+  documentation on materialized views (introduction, create, use, manage; read 2026-12-25). Refused inside a closure is a view that may answer with
+  older rows, and, because stored and computed rows differ in the model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are
   known, an external call (`Translate.cachedFault?`). A target is read once after the run; what that takes for granted is an outside premise
-  (`Translate.targetPremise`), and where its declaration permits older rows the premise says so. That dbt's existing object was created from the
+  (`Translate.targetPremise`), and where its declaration permits older rows the premise covers what the same pages permit: stored rows, or stored rows combined with later
+  changes, from contents that differ in age between base tables and between partitions, possibly without streamed rows. Such a target is accepted only
+  where every such answer is the result on some admissible input (`Translate.cachedFault?_stale`). That dbt's existing object was created from the
   SQL of this artifact is an outside premise too (`Adapter.Dbt.keptPremise`): dbt does not notice an edited text.
 * **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
   function gives only answers its contract permits, including where the contract says that equal arguments give equal results;

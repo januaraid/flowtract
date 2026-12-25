@@ -682,8 +682,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
     readingPremises := (Adapter.outsidePremises f.static.report.reading ++
         GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
-      (((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
-        if p.done.any (fun d => d.source.isCached && d.raw.serves != .current) then [recreatedPremise] else [])
+      ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw)
     notAnalysed := f.static.tr.outside }
 
 /-- 意味: 変換したノードの、出力の列を断る理由。列そのもの（`columnFault?`）のほか、分割かクラスタ化の句が挙げる列が、作成の後の
@@ -730,8 +729,8 @@ def cachedReason? (d : Done) (q : Rel) (cols : List SqlType) : Option (String ×
     some ("materialized view", "a materialized view that calls an external function: whether a reader gets the stored answer or a new one is not known. Make the node a table")
   else if q.uses fun f => f.readsClock || f.isOpen then
     some ("materialized view", "a materialized view that uses the current time, or a function of which only facts are known: stored and computed rows can differ. Make the node a logical view or a table, or compute the value in the node that reads it")
-  else if d.raw.serves == Adapter.Freshness.lagging then
-    some ("materialized view", "a materialized view with max_staleness inside the closure: a run of dbt does not refresh it, and a reader can see older rows. Drop max_staleness, set full_refresh: true, or make the node a table or an incremental model")
+  else if d.raw.serves != Adapter.Freshness.current then
+    some ("materialized view", "a materialized view inside the closure that may answer with older rows (max_staleness, allow_non_incremental_definition): a node that reads it can combine them with present rows, also where every run creates the view again. Drop the option, or make the node a table or a logical view")
   else none
 
 /-- 意味: 後のノードが問い合わせの代わりに読む計画の並び `vs` に、変換したノード `x` を加えたもの。テーブルなら、変わらない。 -/
@@ -748,6 +747,41 @@ def cachedFaults : GoogleSql.Core.Views → List Done → List GoogleSql.Tree.Co
     | none => cachedFaults (shown vs x) ds xs
   | _, _, _ => none
 
+/-! ### A target that may answer with older rows
+
+A goal speaks of one content of every table. An answer that mixes contents of different moments is covered only if some admissible input yields
+it: always, if the view rests on external inputs alone (whatever they contributed is an input), and if it rests on one table of the pipeline whose every
+content was left by a complete run. -/
+
+/-- 意味: 名前 `reads` のうちのビューを、それが読むものに開いた、もとのテーブルの名前。`m` は、前のノードのビューについて求めたもの。 -/
+def opened (m : List (String × List String)) (reads : List String) : List String := (reads.flatMap fun n => (m.lookup n).getD [n]).eraseDups
+
+/-- 意味: ノードの並びのビューごとの、もとのテーブルの名前。 -/
+def viewBases (done : List Done) : List (String × List String) :=
+  done.foldl (fun m d => if d.source.isView || d.source.isCached then (d.raw.name, opened m d.reads) :: m else m) []
+
+/-- Batches of a `microbatch` model are written one after another, and SQL beside the query writes more than once.
+
+意味: ノードのテーブルを、1 回の実行が 1 つの文で書くこと。そのとき、どの時点の内容も、最後まで終わった 1 回の実行が残したものである。 -/
+def writtenOnce (n : RawNode) : Bool :=
+  n.runs.onlyMain && match n.incremental with
+    | none => n.kind == .table
+    | some inc => match inc.statement with
+      | .dbt u => u.declarations.isEmpty
+      | .unknown _ => false
+      | _ => true
+
+/-- 意味: 古い行を返してよいと宣言された対象のマテリアライズドビュー `d` が、もとのテーブルの、どの時点の内容の組み合わせで答えても、前提を満たすある
+入力での結果であると言えるか。もとのテーブルが外部の入力だけか、分割されていないビューの、1 回で書かれるただ 1 つのテーブルであるとき。 -/
+def staleCovered (done : List Done) (d : Done) : Bool :=
+  let bases := opened (viewBases done) d.reads
+  (done.all fun b => !bases.contains b.raw.name) ||
+    (d.raw.serves == .older && done.any fun b => bases == [b.raw.name] && writtenOnce b.raw)
+
+/-- 意味: 古い行を返してよい対象のマテリアライズドビューのうち、断るもの。 -/
+def staleFault? (done : List Done) : Option Done :=
+  done.find? fun d => d.raw.serves != .current && !d.source.isCached && !staleCovered done d
+
 /-- dbt replaces a materialized view through relations named `<view>__dbt_tmp` and `<view>__dbt_backup`, and drops what it finds there.
 
 意味: マテリアライズドビューがあるために変換を断る理由。ノードの名前、特徴、文。`inputs` は、外部の入力テーブルの名前。 -/
@@ -758,10 +792,13 @@ def cachedFault? (inputs : List String) (done : List Done) (cs : List GoogleSql.
         (names.find? fun m => m = d.raw.name ++ "__dbt_tmp" || m = d.raw.name ++ "__dbt_backup").map (d.raw.name, ·)
       else none with
   | some (n, m) => some (n, "materialized view", "the pipeline has a table " ++ m ++ ", a name that dbt uses and drops when it replaces this materialized view. Rename that table")
-  | none => cachedFaults [] done cs
+  | none =>
+    match staleFault? done with
+    | some d => some (d.raw.name, "materialized view", "a materialized view that may answer with older rows (max_staleness, allow_non_incremental_definition) and rests on tables of the pipeline: an answer can combine contents of different moments that no single run leaves, and a requirement of it speaks of one run. Supported are such a view over external inputs only, and an unpartitioned one over a single table that a run writes with one statement. Drop the option, or make the node a table or a logical view")
+    | none => cachedFaults [] done cs
 
 theorem cachedReason?_none {d : Done} {q : Rel} {cols : List SqlType} (h : cachedReason? d q cols = none) :
-    cols.all (·.storedAsIs) = true ∧ q.callees = [] ∧ (q.uses fun f => f.readsClock || f.isOpen) = false ∧ d.raw.serves ≠ .lagging := by
+    cols.all (·.storedAsIs) = true ∧ q.callees = [] ∧ (q.uses fun f => f.readsClock || f.isOpen) = false ∧ d.raw.serves = .current := by
   unfold cachedReason? at h
   split at h
   · cases h
@@ -796,7 +833,7 @@ theorem cachedFaults_none : ∀ {ds : List Done} {xs : List GoogleSql.Tree.Conve
     · simp only [List.take_succ_cons, List.foldl_cons]
       exact cachedFaults_none h (by simpa using hd) (by simpa using hx) hs
 
-/-- 題名: 変換が断られなかった依存閉包の中のマテリアライズドビューは、配列か FLOAT64 の値を含む列を持たず、外部の処理も、時刻も、事実だけが分かっている関数も使わず、前の実行の行を返しえない
+/-- 題名: 変換が断られなかった依存閉包の中のマテリアライズドビューは、配列か FLOAT64 の値を含む列を持たず、外部の処理も、時刻も、事実だけが分かっている関数も使わず、古い行を返してよいという宣言を持たない
 
 述べていないこと: そのようなマテリアライズドビューについて、BigQuery が保存した行と計算した行が同じであること。
 
@@ -811,12 +848,41 @@ theorem cachedFault?_sound {inputs : List String} {done : List Done} {cs : List 
     {k : Nat} {d : Done} {x : GoogleSql.Tree.Converted} {q : Rel} {cols : List SqlType} (hd : done[k]? = some d) (hx : cs[k]? = some x)
     (hs : x.stage = .cached q cols) :
     cols.all (·.storedAsIs) = true ∧ (((cs.take k).foldl shown []).plan q).callees = [] ∧
-      ((((cs.take k).foldl shown []).plan q).uses fun f => f.readsClock || f.isOpen) = false ∧ d.raw.serves ≠ .lagging := by
+      ((((cs.take k).foldl shown []).plan q).uses fun f => f.readsClock || f.isOpen) = false ∧ d.raw.serves = .current := by
   unfold cachedFault? at h
   dsimp only at h
   split at h
   · cases h
-  · exact cachedReason?_none (cachedFaults_none h hd hx hs)
+  · split at h
+    · cases h
+    · exact cachedReason?_none (cachedFaults_none h hd hx hs)
+
+/-- 題名: 変換が断られなかった、古い行を返してよい対象のマテリアライズドビューは、外部の入力テーブルだけにもとづくか、分割されておらず、1 回の実行が 1 つの文で書くただ 1 つのテーブルにもとづく
+
+述べていないこと: BigQuery の答えが、公式文書の述べる範囲に収まること。
+
+変数:
+* `inputs` — 外部の入力テーブルの名前
+* `done` — 読み終えたノードの並び
+* `cs` — その変換の並び
+* `d` — 対象のマテリアライズドビュー
+* `b` — もとのテーブルを作るノード -/
+theorem cachedFault?_stale {inputs : List String} {done : List Done} {cs : List GoogleSql.Tree.Converted} (h : cachedFault? inputs done cs = none)
+    {d : Done} (hd : d ∈ done) (ho : d.raw.serves ≠ .current) (hc : d.source.isCached = false) :
+    (∀ b ∈ done, b.raw.name ∉ opened (viewBases done) d.reads) ∨
+      (d.raw.serves = .older ∧ ∃ b ∈ done, opened (viewBases done) d.reads = [b.raw.name] ∧ writtenOnce b.raw = true) := by
+  unfold cachedFault? at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hf
+      have h1 := List.find?_eq_none.1 hf d hd
+      simp only [hc, Bool.not_false, Bool.and_true, Bool.and_eq_true, bne_iff_ne, ne_eq, ho, not_false_eq_true, true_and, Bool.not_eq_true',
+        Bool.not_eq_false] at h1
+      unfold staleCovered at h1
+      simpa using h1
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=

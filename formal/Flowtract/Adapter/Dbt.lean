@@ -559,7 +559,7 @@ def configFields (k : NodeKind) : List Field :=
     { key := "refresh_interval_minutes", cls := .noEffect
       why := "used only by materialized views: how often BigQuery refreshes; a read without max_staleness shows the present rows either way" },
     { key := "max_staleness", cls := if k = .materializedView then .read else .noEffect
-      why := if k = .materializedView then "a reader may see the rows of the last refresh" else "used only by materialized views" },
+      why := if k = .materializedView then "a reader may see rows older than the base tables" else "used only by materialized views" },
     { key := "copy_materialization", cls := .noEffect
       why := "used only by the copy materialization, which is not supported" },
     { key := "submission_method", cls := .noEffect
@@ -1506,12 +1506,11 @@ def viewKept (e : Json) : Bool := ((configOf e).get? "full_refresh").bind Json.b
 
 /-- `max_staleness` is sent only while `enable_refresh` is not `false`.
 
-意味: マテリアライズドビューが、どの時点の行を返してよいと宣言されているか。古さの許容があれば、dbt が実行のたびに作り直すもの
-（`full_refresh: true`）は `stale`、残すものは `lagging`。 -/
+意味: マテリアライズドビューが、どの時点の行を返してよいと宣言されているか。dbt が実行のたびに作り直すか（`full_refresh: true`）には依らない。 -/
 def servesOf (e : Json) : Freshness :=
   if kindOf e = .materializedView ∧ !unset (((configOf e).get? "max_staleness").getD .null) ∧
       ((configOf e).get? "enable_refresh").bind Json.bool? ≠ some false then
-    if viewKept e then .lagging else .stale
+    if partitionDeclared e then .olderByPartition else .older
   else .current
 
 /-- What dbt sends for a model, per run.
@@ -2117,7 +2116,7 @@ def seedPremise (e : Json) : String :=
   (match t.checksum with
     | some c => "; the text of that file has the checksum " ++ c ++ " (SHA-256 of the text as dbt normalises it, not the output of sha256sum)"
     | none => "; dbt recorded no checksum of the file because of its size, so the artifacts do not show whether the file was changed") ++
-  ". The load ended before the first statement of the run that reads the table, or that reads a wildcard table its name matches, and nothing changes the table before the run has ended. Flowtract does not read the file: what a requirement needs of its rows is stated as an assumption. " ++
+  ". The load ended before the first statement of the run that reads the table, or that reads a wildcard table its name matches, and nothing changes the table before the run has ended. Flowtract does not read the file, and the processing that makes these rows - the file and its loading - is no part of what is verified: what a requirement needs of the rows is stated as an assumption. " ++
   (if t.types.isEmpty then "The artifact states the type of no column; dbt inferred all of them from the values in the file."
    else "The artifact states the types of these columns: " ++ ", ".intercalate (t.types.map (·.1)) ++
     ". dbt inferred the types of the others from the values in the file, and it ignores a stated name that is not, letter case included, a column of the file.")

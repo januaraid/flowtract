@@ -222,9 +222,9 @@ def materializedOptionFields : List Field :=
     { key := "refresh_interval_minutes", cls := .noEffect
       why := "decides how often BigQuery refreshes; a read without max_staleness shows the present rows either way" },
     { key := "max_staleness", cls := .read
-      why := "a reader may see the rows of the last refresh" },
+      why := "a reader may see rows older than the base tables" },
     { key := "allow_non_incremental_definition", cls := .read
-      why := "BigQuery accepts more queries, and a reader may see the rows of the last refresh" },
+      why := "BigQuery accepts more queries, and a reader may see rows older than the base tables" },
     { key := "expiration_timestamp", cls := .feature [], why := "the view disappears at that time" },
     { key := "require_partition_filter", cls := .feature [], why := "no option of a materialized view: the statement fails" },
     { key := "partition_expiration_days", cls := .feature [], why := "no option of a materialized view: the statement fails" },
@@ -698,12 +698,15 @@ def materializedProblems (t : Json) : List (String × String) :=
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
 def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++ materializedProblems t
 
-/-- Both options permit rows of the last refresh. Every run makes the view anew, so no older rows than those of that creation.
+/-- Both options permit rows older than the base tables. That every run makes the view anew bounds nothing: the documentation does not say
+that a reader sees no content from before the creation.
 
-意味: マテリアライズドビューが、最後の更新の時点の行を返してよいと宣言されているか。 -/
+意味: マテリアライズドビューが、どの時点の行を返してよいと宣言されているか。 -/
 def servesOf (t : Json) : Freshness :=
   let on (key : String) := (((bigqueryOf t).get? "additionalOptions").bind (·.getStr? key)).any (·.toLower != "false")
-  if kindOf t = .materializedView ∧ (on "max_staleness" ∨ on "allow_non_incremental_definition") then .stale else .current
+  if kindOf t = .materializedView ∧ (on "max_staleness" ∨ on "allow_non_incremental_definition") then
+    if partitioned t then .olderByPartition else .older
+  else .current
 
 /-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。 -/
 def namePartProblems (a : Json) : List (String × String) :=
@@ -860,7 +863,7 @@ def restingNames (j : Json) : List String := ((entries j "tables").filter (isRes
 意味: 無効なテーブルを入力テーブルとして読むときに、外で確認する事実の警告。 -/
 def restingWarning (name : String) : Warning :=
   { code := "disabled_table_is_input", subject := name, node := name
-    confirm := "This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, it has the declared schema, and nothing writes it during the run, the actions it depends on included. Its query in the compile result is not used and says nothing about its rows." }
+    confirm := "This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, it has the declared schema, and nothing writes it during the run, the actions it depends on included. The processing that makes its rows is no part of what is verified: its query in the compile result is not used and says nothing about them." }
 
 /-- What an action waits for once the disabled operations are passed through.
 

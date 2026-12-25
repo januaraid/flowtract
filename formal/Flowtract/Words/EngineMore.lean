@@ -91,8 +91,8 @@ reading_phrase definitionServes (d : Adapter.Definition) : "{d}のマテリア�
 reading_phrase rawServes (n : Adapter.RawNode) : "{n}のマテリアライズドビューが返してよい行の新しさ" := n.serves
 reading_noun freshnessWord : "マテリアライズドビューが返してよい行の新しさ" := Adapter.Freshness
 reading_noun freshnessCurrent : "読んだ時点の行だけ" := Adapter.Freshness.current
-reading_noun freshnessStale : "実行のたびに作り直され、最後の更新の時点の行でもよい" := Adapter.Freshness.stale
-reading_noun freshnessLagging : "実行をまたいで残り、最後の更新の時点の行でもよい" := Adapter.Freshness.lagging
+reading_noun freshnessOlder : "もとのテーブルより古い行でもよい" := Adapter.Freshness.older
+reading_noun freshnessOlderByPartition : "もとのテーブルより古い行でもよく、パーティションごとに時点が違ってもよい" := Adapter.Freshness.olderByPartition
 reading_phrase definitionMk (k : Dependency.NodeKind) (sql : Option String) (inc : Option Adapter.RawIncremental) (du : List (String × String)) :
     "種別：{k}、作成のSQL：{sql}、増分更新の宣言：{inc}、意味未定義の機能：{du}からなるコンパイル済みの定義" := Adapter.Definition.mk k sql inc du
 reading_phrase keyAbsent : "一意キーの宣言なし" := Adapter.DeclaredKey.absent

@@ -224,7 +224,7 @@ def runsCoveredText : String :=
 
 意味: 対象が、パイプラインのテーブルを読む論理ビューか、マテリアライズドビューであるとき、検証が何を述べ、何を述べないか。 -/
 def settledViewScope : String :=
-  "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise; for a materialized view that may answer with the rows of an earlier refresh, the premise is that the contents this refresh used fit together so. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+  "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise; for a materialized view that may answer with older rows, the premise is about the contents of the base tables one answer rests on, whatever their moments. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
 
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
 def viewReadingPremise : String :=
@@ -234,13 +234,11 @@ def viewReadingPremise : String :=
 def materializedReadingPremise : String :=
   "The target is a materialized view. What is verified are the rows of its query when it is read after a run: the tables of the pipeline it depends on then hold what one run of the dependency closure left, and the external input tables it reads itself hold the rows they held during that run. What it shows while tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
-/-- 意味: 対象が、最後の更新の時点の行を返してよいマテリアライズドビューであるとき、外部で確認する前提の文。 -/
-def staleReadingPremise : String :=
-  "The materialized view may answer with the rows of its last refresh. What is verified are the rows of its query on the contents of the base tables that this refresh used. These may be older than the present contents and, for several base tables or partitions, of different moments. To be confirmed: the contents that one answer rests on fit together as after one complete run - the tables of the pipeline hold what one and the same run left, and the external input tables what they held during that run - and these inputs satisfy the stated premises. A refresh in the middle of a run, or between runs after one base table changed, breaks this."
+/-- What the documentation of BigQuery permits for `max_staleness` is wider than "the result of the last refresh", and the premise covers all of it.
 
-/-- 意味: 依存閉包の中に、最後の更新の時点の行を返してよく、実行のたびに作り直されるマテリアライズドビューがあるとき、外部で確認する前提の文。 -/
-def recreatedPremise : String :=
-  "Every run creates the materialized view again after the tables it reads; the rows a node of the same run reads from it are not older than that creation."
+意味: 対象が、もとのテーブルより古い行を返してよいマテリアライズドビューであるとき、外部で確認する前提の文。1 回の答えは、公式文書が許すどの内容にもとづいてもよい。 -/
+def staleReadingPremise : String :=
+  "The materialized view may answer with rows older than its base tables. By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are; that they are the latest is not verified. To be confirmed: these contents have the declared schemas and satisfy the stated assumptions, also where they come from different moments or lack streamed rows; and where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content). A view that was not refreshed for more than three days can make a query on it fail."
 
 /-- 意味: 対象のビューを読む時点についての前提の文のすべて。`targetPremise` は、このどれかを答える。 -/
 def readingTexts : List String := [viewReadingPremise, materializedReadingPremise, staleReadingPremise]

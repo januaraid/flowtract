@@ -620,8 +620,8 @@ def Definition.canonical (d : Definition) : String :=
       ("runs", d.runs.toJson), ("contract", .arr (d.contract.map (·.toJson))) ] ++
     match d.serves with
     | .current => []
-    | .stale => [("serves", .str "stale")]
-    | .lagging => [("serves", .str "lagging")]).render
+    | .older => [("serves", .str "older")]
+    | .olderByPartition => [("serves", .str "olderByPartition")]).render
 
 /-- What identifies a node of a closure: its name and its definition. The name belongs to it: a script and an update write under the name of
 the node, so two nodes with the same definition have different meanings, and `Verify.resolveOf` finds a node by this digest alone.

@@ -746,8 +746,8 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                             simpa using ho.isRead (by rw [(hN.atReading e2).raw]; exact hxv)
                       refine ⟨x, hx, p.done[k], snap, fun hsn => ?_, hN, ?_⟩
                       · obtain ⟨a1, a2, a3⟩ := hsnap hsn
-                        exact ⟨by rw [List.getElem_zipWith]; exact a1, a2, List.mem_append_right _ (List.mem_append_left _
-                          (List.mem_map_of_mem (List.mem_filter.2 ⟨List.getElem_mem hk, by simp [a2, a3]⟩)))⟩
+                        exact ⟨by rw [List.getElem_zipWith]; exact a1, a2, List.mem_append_right _
+                          (List.mem_map_of_mem (List.mem_filter.2 ⟨List.getElem_mem hk, by simp [a2, a3]⟩))⟩
                       have hv : (cs[k].stage.isView) = (!snap && p.done[k].raw.kind == .view) := by
                         have := congrArg (fun l => (l[k]?).map (·.2.2)) hshape
                         have this : cs[k].stage.isView = p.done[k].source.isView := by simpa [hk, hlen'] using this

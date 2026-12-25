@@ -2221,6 +2221,7 @@ theorem with it, so a module left over from another run makes the proof not acce
 例: `def «R-01.positive».post : Prop := Flowtract.Verify.postGoal model Shop.amountsPositive []`。 -/
 def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Name) : String :=
   let stated := fun (p : Spec.Proposition) => i.system.commonAssumptions ++ p.assumptions
+  let made := ((i.translation.warnings.filter fun w => ["seed_load", "disabled_table_is_input"].contains w.code).map (·.subject)).eraseDups
   -- the goals of a pipeline with cases are defined in a module of their own
   "import Flowtract.Verify\n" ++ (if i.model.plain?.isSome then "" else "import Flowtract.Verify.Cases\n") ++
   String.join (imports.map fun m => "import " ++ m.toString ++ "\n") ++
@@ -2233,6 +2234,8 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   (if i.model.states.isEmpty then "" else ", that a table that keeps its content has, where it exists before the run, the\ncolumns its node makes") ++
   (if i.model.contracts.isEmpty then "" else ", that external processing satisfies its contracts") ++
   (if i.translation.premises.isEmpty then "" else ", that the sizes the SQL measures fit INT64") ++ ".\n" ++
+  (if made.isEmpty then "" else "NOT VERIFIED is the processing that makes the rows of these input tables (a dbt seed, or a Dataform table\ndeclared disabled): " ++
+    ", ".intercalate (made.map inComment) ++ ".\nWhat a proof needs of their rows has to be a stated assumption.\n") ++
   "A verification is established only if the goal of normal execution (`normalExecution`) is\nproved as well.\n-/\n\n" ++
   "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
   (match i.model.plain? with

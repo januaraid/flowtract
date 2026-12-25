@@ -284,7 +284,7 @@ def text : Mark → String
   | .unprotected =>
     "A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it."
   | .laterRead =>
-    "The table is a logical view over tables of the project, or a materialized view. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. What it shows at other times is not part of the model. Of a materialized view that may answer with older rows it holds of the contents its last refresh used, as far as these fit together as after one run."
+    "The table is a logical view over tables of the project, or a materialized view. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. What it shows at other times is not part of the model. Of a materialized view that may answer with older rows it holds of the contents one answer rests on, which can be of different moments; that the rows are the latest is not verified."
   | .state =>
     "A table of the closure keeps its content between the runs (an incremental table). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
   | .zone =>

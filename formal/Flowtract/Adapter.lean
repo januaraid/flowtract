@@ -168,10 +168,10 @@ structure RawIncremental where
 
 意味: マテリアライズドビューが、どの時点の行を返してよいと宣言されているか。
 * `current` — 読んだ時点の行だけ（古さの許容が無い）。
-* `stale` — 最後の更新の時点の行を返してよい。ただし、実行のたびに作り直される。
-* `lagging` — 最後の更新の時点の行を返してよく、実行をまたいで同じビューが残る（dbt）。 -/
+* `older` — もとのテーブルの、いまより前の内容からの行を返してよい（`max_staleness` など）。もとのテーブルごとに、時点が違ってもよい。
+* `olderByPartition` — そのうえ、ビューが分割されていて、パーティションごとに、時点が違ってもよい。 -/
 inductive Freshness where
-  | current | stale | lagging
+  | current | older | olderByPartition
   deriving DecidableEq, Repr
 
 /-- The compiled definition of a node: what its digest covers.
