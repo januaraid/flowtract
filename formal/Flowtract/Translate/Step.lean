@@ -1,8 +1,7 @@
 import Flowtract.Translate.Phases
 import Flowtract.Translate.Render
-import Flowtract.Translate.Declare
+import Flowtract.Translate.Scripts
 import Flowtract.GoogleSql.Tree.PipelineSim
-import Flowtract.GoogleSql.Tree.Obstacles
 
 /-!
 # Flowtract.Translate.Step — the operation `translate`, one step at a time
@@ -19,10 +18,11 @@ the requests it still needs (`need`) or with the end of the run.
 
 ## The number of rounds
 
-Every `need` states `roundsLeft`, an upper bound of the number of further ones: the number of nodes for
-the first (the table names of every node), and `nodes − d − 1` when `d` nodes are done, because the
-answers finish at least one more. A `need` whose `roundsLeft` is not smaller than that of the one before is
-a failure of the tool (5); the shell checks it. That the value falls is described here and not proved.
+Every `need` states `roundsLeft`, an upper bound of the number of further ones: `requestLimit` without the answers given
+so far (`step_need`). A round answers at least one request, so the value falls from one `need` to the next and the rounds
+end (`rounds_fall`). How many rounds a pipeline takes is not known in advance: what a script asks for depends on its
+statements. A `need` whose `roundsLeft` is not smaller than that of the one before is a failure of the tool (5); the shell
+checks it.
 
 ## The order of the judgement
 
@@ -105,29 +105,6 @@ open Flowtract.Proto (Descriptors Msg)
 open Flowtract.GoogleSql.Core (SqlType Rel Callee Closure)
 open Flowtract.GoogleSql.Tree (ReadRefusal Refusals)
 
-/-! ## Refusals -/
-
-/-- What a list of reasons does not say. -/
-def moreText : String :=
-  " There can be more: the first node that cannot be handled ends the run, the nodes after it are not looked at, and what surrounds these places is examined only in part."
-
-/-- 意味: 解析木の読み取りか変換が断った理由のすべてを、実行の終わりにする。対応範囲の外の理由が 1 つでもあれば終了コード 4、
-木の不整合だけなら道具の失敗（終了コード 5）。`more` は、木の外で分かった、対応範囲の外の理由。 -/
-def stopReasons {α : Type} (node : String) (r : Refusals) (more : List String := []) : M α :=
-  let texts := ((r.all.filter (·.kind = .unsupported)).map (·.describe) ++ more).eraseDups
-  match texts with
-  | [] => stopFailed ("node " ++ node ++ ": " ++ "; ".intercalate (r.all.map (·.describe)).eraseDups)
-  | t :: ts =>
-    .error (.stopped (.unsupported (.artifact ((t :: ts).map (node, "SQL", ·))))
-      ("outside the supported range: " ++ node ++ ": SQL: " ++ "; ".intercalate (t :: ts) ++ "." ++ moreText ++ GoogleSql.unsupportedAdvice))
-
-/-- The analyzer cannot be asked. -/
-def stopAsk {α : Type} (node : String) (l : List AskRefusal) : M α :=
-  let text := "; ".intercalate (l.map (·.describe))
-  if l.any fun | .table (.unknownType ..) => true | .contract r => r.beyond | _ => false then
-    stopUnsupported node "a declaration the analyzer does not take" text
-  else stopInput text
-
 /-! ## The contracts of the project -/
 
 /-- 意味: 契約の文書を読み、識別値を計算し直して確かめる。 -/
@@ -195,27 +172,35 @@ def nameFault? : List String → Option String
     else if ns.any (fold · = fold n) then some ("two output columns are named " ++ n ++ " (letter case ignored)")
     else nameFault? ns
 
+/-- 意味: 出力の列を断る理由。名前のほか、テーブルに保存できない型。 -/
+def columnFault? (cols : List (String × SqlType)) : Option String :=
+  match nameFault? (cols.map (·.1)) with
+  | some f => some f
+  | none => (cols.find? (!·.2.exists)).map fun c => "the output column " ++ c.1 ++ " has the type " ++ c.2.text ++ ", which BigQuery cannot store"
+
 /-! ## One node -/
 
-/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。 -/
+/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。`source` は、ノードの処理の木。 -/
 structure Done where
   raw : RawNode
   sql : String
   tables : List Schema.Table
-  stmt : GoogleSql.Tree.Stmt
-  columns : List String
+  source : GoogleSql.Tree.Stage
   calls : List Callee
   reads : List String
 
-def Done.source (d : Done) : GoogleSql.Tree.Stage := .single (d.raw.kind == .view) d.stmt
-
-/-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。 -/
+/-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。`moved` は、実行の前の状態を持つノードの名前。後のノードは、
+その後の内容（`after`）を読む。 -/
 structure Progress where
   decls : GoogleSql.Tree.Decls
   tables : List Schema.Table
+  moved : List String := []
   done : List Done := []
   needed : List Request := []
   exchanges : List Exchange := []
+
+/-- 意味: 後のノードが読む、テーブルの内容の名前。 -/
+def now (moved : List String) (n : String) : String := if moved.contains n then GoogleSql.Core.after n else n
 
 /-- The request for the analysis of one node. -/
 def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractDecl) (node sql : String) : M Request :=
@@ -231,41 +216,215 @@ def understood (D : GoogleSql.Tree.Decls) (node sql : String) (m : Msg) : M (Goo
     match s.conv D with
     | .error r => stopReasons node (s.reasons D r) (nameFault? (s.output.map (·.1))).toList
     | .ok (cols, q) =>
-      match nameFault? (cols.map (·.1)) with
+      match columnFault? cols with
       | some f => stopUnsupported node "SQL" f
-      | none =>
-        match cols.find? (!·.2.exists) with
-        | some c => stopUnsupported node "SQL" ("the output column " ++ c.1 ++ " has the type " ++ c.2.text ++ ", which BigQuery cannot store")
-        | none => .ok (s, cols, q)
+      | none => .ok (s, cols, q)
 
-/-- Steps 7 and 8 for one node: skipped while a node it reads is not done; asked for when its answer is
-missing; otherwise read. The analyzer is given the declared dependencies the SQL mentions; one that is declared and not
-read is no part of the request. -/
+/-- 意味: 文が、実行の前の状態を持つノードを読むなら、その後の内容を読むように名前を替えたもの。 -/
+def reading (moved : List String) (q : Rel) (s : GoogleSql.Tree.Stmt) : GoogleSql.Tree.Stmt :=
+  if q.tables.any moved.contains then s.rename (now moved) else s
+
+/-- What the look at one node gives.
+
+意味: ノード 1 つを見た結果。`wait` は、まだ要る要求。`done` は、読み終えたノードと、その列と、やり取りの記録。 -/
+inductive Looked where
+  | wait (requests : List Request)
+  | done (d : Done) (cols : List (String × SqlType)) (exchanges : List Exchange)
+
+/-- 意味: 読み終えたノードの後の文から見える宣言。更新するノードには、その後の内容の名前も加わる。 -/
+def seen (D : GoogleSql.Tree.Decls) (d : Done) (cols : List (String × SqlType)) : GoogleSql.Tree.Decls :=
+  let D := D.add d.raw.name (cols.map (·.1)) (cols.map (·.2))
+  if d.source.isUpdate then D.add (GoogleSql.Core.after d.raw.name) (cols.map (·.1)) (cols.map (·.2)) else D
+
+/-- 意味: 1 つのノードを見た後の状態。 -/
+def Progress.next (p : Progress) : Looked → Progress
+  | .wait rs => { p with needed := p.needed ++ rs }
+  | .done d cols ex =>
+    { p with
+      decls := seen p.decls d cols
+      tables := p.tables ++ [outputTable d.raw.name cols]
+      moved := if d.source.isUpdate then p.moved ++ [d.raw.name] else p.moved
+      done := p.done ++ [d]
+      exchanges := p.exchanges ++ ex }
+
+def exchange (sha : ByteArray → String) (r : Request) (payload : ByteArray) : Exchange := ⟨r.id, r.entry.name, sha r.payload, sha payload⟩
+
+/-- A node whose run is one query. The analyzer is given the declared dependencies the SQL mentions (`tables`); one that is declared
+and not read is no part of the request. -/
+def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (D : GoogleSql.Tree.Decls)
+    (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked :=
+  match request ds tables f.contracts x.node.name x.sql with
+  | .error e => .error e
+  | .ok r =>
+    match answerOf ds responses x.node.name r with
+    | .error e => .error e
+    | .ok none => .ok (.wait [r])
+    | .ok (some (m, payload)) =>
+      match understood D x.node.name x.sql m with
+      | .error e => .error e
+      | .ok (s, cols, q) =>
+        if !q.tables.all ((tables.map (·.table)).contains ·) then
+          stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
+        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups⟩ cols
+          [exchange sha x.request x.payload, exchange sha r payload])
+
+/-! ## A node of several statements -/
+
+/-- 意味: 文の並びを順に変換した、それぞれの列と実行計画。断られた文があれば、その理由。 -/
+def convertedAll (node : String) : GoogleSql.Tree.Decls → List GoogleSql.Tree.Node → M (List (List (String × SqlType) × Rel))
+  | _, [] => .ok []
+  | D, x :: xs =>
+    match x.stmt.conv D with
+    | .error r => stopReasons node (x.stmt.reasons D r)
+    | .ok (cols, q) =>
+      match convertedAll node (D.add x.name (cols.map (·.1)) (cols.map (·.2))) xs with
+      | .error e => .error e
+      | .ok rest => .ok ((cols, q) :: rest)
+
+/-- What the nodes of a script are made from.
+
+意味: スクリプトを直すのに渡すもの。
+
+* `path` — 実行の種類
+* `texts` — ジョブの文字列
+* `before` — 最初の文の前に見えるもの
+* `start` — スクリプトの前に分かっていること
+* `helpers` — 書いてよい、ほかのテーブル
+* `final` — 対象の最後の版の名前 -/
+structure Script where
+  path : String
+  texts : List String
+  before : GoogleSql.Tree.Scope
+  start : GoogleSql.Tree.Names
+  helpers : List String
+  final : String
+
+/-- 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
+def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → String) :
+    M (List Request ⊕ (List GoogleSql.Tree.Node × GoogleSql.Tree.Scope × List Exchange)) := do
+  match ← (desk w.path).jobs 0 w.before w.texts with
+  | .wait rs => .ok (.inl rs)
+  | .read cs s ex =>
+    match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final cs with
+    | .error r => stopReasons (desk w.path).node r
+    | .ok (ns, _) => .ok (.inr (ns, s, ex.map fun x => exchange sha x.1 x.2))
+
+/-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読んで直したものであること。 -/
+def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) : Prop :=
+  ∃ cs s ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final cs = .ok (ns, ms)
+
+/-- The jobs of a node, or the reason why they cannot be written. -/
+def jobsOf (n : RawNode) (columns : List String) (path : Adapter.RunPath) : M (List String) :=
+  match n.jobs (n.destination columns) path with
+  | some js => .ok js
+  | none => stopUnsupported n.name "update" "the statements the tool sends cannot be written from what the artifact declares"
+
+/-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
+def tableScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
+  ⟨"create", texts, .start n.name none, start, n.helpers, n.name⟩
+
+/-- 意味: 更新するノードの、テーブルが無いときのスクリプト。 -/
+def createScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
+  ⟨"create", texts, .start n.name none, { start with has := (n.name, false) :: start.has }, n.helpers, GoogleSql.Core.after n.name⟩
+
+/-- 意味: 更新するノードの、テーブルが在るときのスクリプト。`own` は、作成の後のテーブル。 -/
+def updateScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
+  let before : GoogleSql.Tree.Scope := .start n.name (some (own.cols, own.limits))
+  let names := before.names n.name
+  ⟨"incremental", texts, before, ⟨names.cur ++ start.cur, names.has ++ start.has, start.temps, names.types ++ start.types, names.used ++ start.used⟩,
+    n.helpers, GoogleSql.Core.after n.name⟩
+
+/-- 意味: 全件更新のスクリプト。テーブルは、在ることも無いこともある。送る文字列が作成のときと同じなら、同じ要求の答えを使う。 -/
+def refreshScript (n : RawNode) (start : GoogleSql.Tree.Names) (created texts : List String) : Script :=
+  ⟨if texts = created then "create" else "refresh", texts, .start n.name none, start, n.helpers, GoogleSql.Core.after n.name⟩
+
+/-- 意味: スクリプトの前に分かっている、依存先の名前。 -/
+def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
+  let changed := deps.filter moved.contains
+  { cur := changed.map fun d => (d, GoogleSql.Core.after d), used := changed.map GoogleSql.Core.after }
+
+/-- 意味: 読み終えたスクリプトのノード。`parts` は、実行の種類ごとの、文から見える宣言と文の並びで、最初のものが作成。列は、作成の
+最後の文の列である。 -/
+def scripted (sha : ByteArray → String) (moved : List String) (tables : List Schema.Table) (x : Mentioned) (source : GoogleSql.Tree.Stage)
+    (parts : List (GoogleSql.Tree.Decls × List GoogleSql.Tree.Node)) (ex : List Exchange) : M Looked := do
+  let conv ← parts.mapM fun part => convertedAll x.node.name part.1 part.2
+  match conv.head?.bind (·.getLast?) with
+  | none => stopFailed ("node " ++ x.node.name ++ ": a script without a statement")
+  | some (cols, _) =>
+    let plans := conv.flatten.map (·.2)
+    let read := plans.flatMap (·.tables)
+    let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d)
+    .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps⟩ cols (exchange sha x.request x.payload :: ex))
+
+/-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
+def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
+
+/-- 意味: 全件更新のスクリプト。宣言が許さなければ、無い。 -/
+def refreshScripts (n : RawNode) (start : GoogleSql.Tree.Names) (creation columns : List String) (inc : Adapter.RawIncremental) : M (List Script) :=
+  if inc.fullRefresh = .allowed then (jobsOf n columns .refresh).map fun ts => [refreshScript n start creation ts] else .ok []
+
+/-- **The update of a table that exists**: the update and the full refresh are read when the creation is, because the statements
+that the tools write name its columns. -/
+def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (x : Mentioned)
+    (start : GoogleSql.Tree.Names) (creation : List String) (inc : Adapter.RawIncremental) : M Looked := do
+  let n := x.node
+  let tables := (desk "").tables
+  match ← (createScript n start creation).read desk sha with
+  | .inl rs => .ok (.wait rs)
+  | .inr (c, s, ex) =>
+    match s.table? n.name with
+    | none => stopFailed ("node " ++ n.name ++ ": its creation leaves no table")
+    | some own =>
+      let columns := own.cols.map (·.1)
+      let update := updateScript n start own (← jobsOf n columns .incremental)
+      let refresh ← refreshScripts n start creation columns inc
+      let read ← (update :: refresh).mapM (·.read desk sha)
+      if !(waiting read).isEmpty then .ok (.wait (waiting read))
+      else
+        let seen := D.add n.name columns (own.cols.filterMap (·.2.sql?))
+        match read with
+        | [.inr (u, _, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (ex ++ ex1)
+        | [.inr (u, _, ex1), .inr (r, _, ex2)] =>
+          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
+        | _ => stopFailed ("node " ++ n.name ++ ": a script was not read")
+
+/-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていないことの確認。 -/
+def namesFree (names : List String) (n : RawNode) : M Unit :=
+  match n.taken? with
+  | some t => stopUnsupported n.name "SQL" ("the text contains " ++ t ++ ", the name of the intermediate table of the tool")
+  | none =>
+    match n.helpers.find? names.contains with
+    | some h => stopUnsupported n.name "update" ("the project has a table " ++ h ++ ", which is the intermediate table of the tool")
+    | none => .ok ()
+
+/-- 意味: プロジェクトのテーブルの名前。 -/
+def Fixed.tableNames (f : Fixed) : List String := f.static.content.nodes.map (·.name) ++ f.static.content.sources
+
+/-- A node that sends more than one query, or that updates its table. The analyzer is given all its declared dependencies. -/
+def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
+    (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
+  let n := x.node
+  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path⟩
+  namesFree names n
+  let start := startNames moved (tables.map (·.table))
+  let creation ← jobsOf n [] .create
+  match n.incremental with
+  | some inc => updateStep sha desk D moved x start creation inc
+  | none =>
+    match ← (tableScript n start creation).read desk sha with
+    | .inl rs => .ok (.wait rs)
+    | .inr (ns, _, ex) => scripted sha moved tables x (.script ns) [(D, ns)] ex
+
+/-- Steps 7 and 8 for one node: skipped while a node it reads is not done; asked for when an answer is missing; otherwise read. -/
 def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : M Progress :=
-  let deps := (x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains
+  let declared := x.node.declaredDeps.filter (¬ f.external.contains ·)
+  let deps := if queryOnly x.node then declared.filter (x.names.filterMap g.resolve).contains else declared
   if !deps.all fun d => p.tables.any (·.table = d) then .ok p
   else
     let tables := deps.filterMap fun d => p.tables.find? (·.table = d)
-    match request ds tables f.contracts x.node.name x.sql with
-    | .error e => .error e
-    | .ok r =>
-      match answerOf ds responses x.node.name r with
-      | .error e => .error e
-      | .ok none => .ok { p with needed := p.needed ++ [r] }
-      | .ok (some (m, payload)) =>
-        match understood p.decls x.node.name x.sql m with
-        | .error e => .error e
-        | .ok (s, cols, q) =>
-          if !q.tables.all ((x.names.filterMap g.resolve).contains ·) then
-            stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-          else .ok
-            { p with
-              decls := p.decls.add x.node.name (cols.map (·.1)) (cols.map (·.2))
-              tables := p.tables ++ [outputTable x.node.name cols]
-              done := p.done ++ [⟨x.node, x.sql, tables, s, cols.map (·.1), q.callees.eraseDups, q.tables.eraseDups⟩]
-              exchanges := p.exchanges ++
-                [⟨x.request.id, x.request.entry.name, sha x.request.payload, sha x.payload⟩, ⟨r.id, r.entry.name, sha r.payload, sha payload⟩] }
+    (if queryOnly x.node then queryStep sha ds responses f p.decls p.moved tables x
+      else scriptStep sha ds responses f.contracts f.tableNames p.decls p.moved tables x).map p.next
 
 /-! ## The result -/
 
@@ -309,13 +468,16 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
-  if !p.needed.isEmpty then .error (.need p.needed (f.static.sqls.length - p.done.length - 1))
+  if !p.needed.isEmpty then stopNeed i.responses p.needed
   else if p.done.length ≠ f.static.sqls.length then stopFailed "a node of the closure could be neither converted nor asked for"
   else match GoogleSql.Tree.Stages.conv (finalDecls f p.done) (p.done.map fun d => (d.raw.name, d.source)) f.static.tr.name with
     | .error r => stopReasons f.static.tr.name r
     | .ok cs =>
-      let d := assembled sha i f p cs
-      if d.Checked then .ok d else stopFailed "the converted pipeline does not pass its own checks"
+      match cs.findSome? fun x => (columnFault? x.cols).map (x.name, ·) with
+      | some (n, t) => stopUnsupported n "SQL" t
+      | none =>
+        let d := assembled sha i f p cs
+        if d.Checked then .ok d else stopFailed "the converted pipeline does not pass its own checks"
 
 /-- 意味: 1 段の判定。成功した変換か、それ以外の終わり。 -/
 def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × Delivered) :=
@@ -328,7 +490,7 @@ def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × 
       match prepared sha ds i.responses f with
       | .error e => .error e
       | .ok mg =>
-        match mg.1.foldlM (nodeStep sha ds i.responses f mg.2) ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], []⟩ with
+        match mg.1.foldlM (nodeStep sha ds i.responses f mg.2) ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ with
         | .error e => .error e
         | .ok p =>
           match finished sha i f p with
