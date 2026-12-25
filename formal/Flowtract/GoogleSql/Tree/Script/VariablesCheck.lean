@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.VariablesDml
 import Flowtract.GoogleSql.Tree.Script.VariablesWith
+import Flowtract.GoogleSql.Tree.Equal
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.VariablesCheck — the check that a statement was rewritten as the theorems say
@@ -16,49 +17,6 @@ open Core (Value Err)
 variable {τ : VarTypes} {V : Values}
 
 /-! ## Constants -/
-
-mutual
-/-- 意味: 2 つの定数が同じ書き方であることの検査。 -/
-def Lit.same : Nat → Lit → Lit → Bool
-  | 0, _, _ => false
-  | _ + 1, .null, .null => true
-  | _ + 1, .bool a, .bool b => a = b
-  | _ + 1, .int a, .int b => a = b
-  | _ + 1, .double a, .double b => a = b
-  | _ + 1, .string a, .string b => a = b
-  | _ + 1, .date a, .date b => a = b
-  | _ + 1, .json a, .json b => a = b
-  | _ + 1, .enum a, .enum b => a = b
-  | _ + 1, .encoded a, .encoded b => a = b
-  | n + 1, .range a b, .range c d => Lit.same n a c && Lit.same n b d
-  | n + 1, .array as, .array bs => Lit.sameAll n as bs
-  | n + 1, .struct as, .struct bs => Lit.sameAll n as bs
-  | _ + 1, _, _ => false
-
-def Lit.sameAll : Nat → List Lit → List Lit → Bool
-  | 0, _, _ => false
-  | _ + 1, [], [] => true
-  | n + 1, a :: as, b :: bs => Lit.same n a b && Lit.sameAll n as bs
-  | _ + 1, _, _ => false
-end
-
-mutual
-theorem Lit.same_eq : ∀ (n : Nat) (a b : Lit), Lit.same n a b = true → a = b
-  | 0, _, _, h => by simp [Lit.same] at h
-  | n + 1, a, b, h => by
-    unfold Lit.same at h
-    split at h <;> try (first | contradiction | rfl | (rw [Lit.sameAll_eq _ _ _ h]) | (rw [decide_eq_true_eq] at h; subst h; rfl))
-    rw [Bool.and_eq_true] at h
-    rw [Lit.same_eq _ _ _ h.1, Lit.same_eq _ _ _ h.2]
-
-theorem Lit.sameAll_eq : ∀ (n : Nat) (a b : List Lit), Lit.sameAll n a b = true → a = b
-  | 0, _, _, h => by simp [Lit.sameAll] at h
-  | n + 1, a, b, h => by
-    unfold Lit.sameAll at h
-    split at h <;> simp only [Bool.and_eq_true, Bool.false_eq_true] at h
-    · rfl
-    · rw [Lit.same_eq _ _ _ h.1, Lit.sameAll_eq _ _ _ h.2]
-end
 
 /-- 意味: 2 つの式が、同じ定数であることの検査。 -/
 def Expr.sameLit (n : Nat) : Expr → Expr → Bool
