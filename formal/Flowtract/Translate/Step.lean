@@ -1578,8 +1578,9 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     settings := GoogleSql.Analyzer.settings
     artifacts := artifactsOf i.read
     exchanges := p.exchanges
+    -- What is said of the full-refresh flag of a model outside the closure bears on nothing here (`step_flag_warned`).
     warnings := (f.static.report.reading.warnings.filter fun w =>
-        (w.node.isEmpty || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
+        (w.node.isEmpty && !(Adapter.flagCodes.contains w.code && !f.static.tr.closure.contains w.subject) || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
           -- A disabled table that an operation of the closure writes is no input: what is said of the rows before the run does not apply.
           !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node)).filterMap (fun w =>
           if (usedInputs f p.done).any (·.table == w.node) then some w else (filterSettled p.done w).map (·.placed f.static.tr.closure)) ++
@@ -1597,6 +1598,10 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
       if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []
+    premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
+      match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
+      | [] => []
+      | ns => [(versionPremise, ns)]
 
     notAnalysed := f.static.tr.outside
     fading := p.done.flatMap (·.fading) }
@@ -1916,7 +1921,7 @@ def zoneFault? (done : List Done) : Option (String × String × String) :=
   let read (d : Done) : Option String := d.reads.find? fun v => vs.contains v && d.notes.contains (GoogleSql.Tree.underZone v)
   (done.find? fun d => (read d).isSome).map fun d =>
     (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
-      ", which depends, itself or through a view that it reads, on the default time zone. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
+      ", whose value depends on the default time zone: in its query, in a function that it calls, or in a view that it reads. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view, or in the body of the function, in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
 
 /-- **A view that uses the current time is read in no transaction.** In a transaction CURRENT_TIMESTAMP gives the time at which the transaction began and CURRENT_DATETIME
 the time at which the statement begins (`GoogleSql.Tree.NowKind`), and what a view uses is not seen where the script is read.

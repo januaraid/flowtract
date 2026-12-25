@@ -179,6 +179,90 @@ theorem holds_tables {nodes : Closure} {S : String → Prop} {db db' : Database}
       | false => exact absurd (holds_iff.1 h fun _ => {}).1 (by simp [run, hv, ht, noRun])
   exact ⟨key hd, key fun n hn => (hd n hn).symm⟩
 
+/-- 意味: 閉包の処理が読むテーブルの名前の並び。ビューは、それを読む処理の中に展開する。どの処理も読まないビューの読むものは、対象がそのビューであるときだけ
+数える。 -/
+def reads (target : String) : Views → Closure → List String
+  | vs, [] => ((vs.lookup target).map Rel.tables).getD []
+  | vs, (n, .view q _) :: rest => reads target ((n, vs.plan q) :: vs) rest
+  | vs, (_, .result q _) :: rest => (vs.plan q).tables ++ reads target vs rest
+
+theorem runNodes_reads : ∀ (nodes : Closure) {vs : Views} {st : Nat → Step} {db db' : Database}, (∀ n ∈ reads target vs nodes, db n = db' n) →
+    (runNodes E vs nodes st db).ok = (runNodes E vs nodes st db').ok ∧ (runNodes E vs nodes st db).errs = (runNodes E vs nodes st db').errs ∧
+    ((runNodes E vs nodes st db).ok = true → ∀ n, db n = db' n ∨ (∃ x ∈ nodes, x.1 = n ∧ x.2.isView = false) →
+      (runNodes E vs nodes st db).db n = (runNodes E vs nodes st db').db n)
+  | [], _, _, _, _, _ => ⟨rfl, rfl, fun _ _ hn => hn.resolve_right fun ⟨_, h, _⟩ => nomatch h⟩
+  | (n, .view q _) :: rest, _, _, _, _, hd => by
+    obtain ⟨h1, h2, h3⟩ := runNodes_reads rest hd
+    refine ⟨h1, h2, fun ok m hm => h3 ok m (hm.imp_right ?_)⟩
+    rintro ⟨x, hx, he, hv⟩
+    rcases List.mem_cons.1 hx with rfl | hx
+    · cases hv
+    · exact ⟨x, hx, he, hv⟩
+  | (n, .result q cols) :: rest, vs, st, db, db', hd => by
+    have he : (vs.plan q).answer cols (E.at n) db (st 0).choice n = (vs.plan q).answer cols (E.at n) db' (st 0).choice n :=
+      Rel.answer_congr (cols := cols) (Rel.run_tables (E.at n) (vs.plan q) (fun m hm => hd m (List.mem_append_left _ hm)) (st 0).choice n)
+    unfold runNodes
+    simp only [he]
+    split
+    · have hs : ∀ (t : Table) m, db m = db' m ∨ m = n → db.set n t m = db'.set n t m := fun t m hm => by
+        by_cases hmn : m = n
+        · simp [Database.set, hmn]
+        · simpa [Database.set, hmn] using hm.resolve_right hmn
+      obtain ⟨h1, h2, h3⟩ := runNodes_reads rest (st := fun i => st (i + 1))
+        (db := db.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db' (st 0).choice n).rows))
+        (db' := db'.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db' (st 0).choice n).rows))
+        fun m hm => hs _ m (.inl (hd m (List.mem_append_right _ hm)))
+      refine ⟨h1, by rw [h2], fun ok m hm => h3 ok m ?_⟩
+      rcases hm with hm | ⟨x, hx, he, hv⟩
+      · exact .inl (hs _ m (.inl hm))
+      · rcases List.mem_cons.1 hx with rfl | hx
+        · exact .inl (hs _ m (.inr he.symm))
+        · exact .inr ⟨x, hx, he, hv⟩
+    · exact ⟨rfl, rfl, nofun⟩
+
+theorem reads_views : ∀ (nodes : Closure) {vs : Views}, nodes.all (·.2.isView) = true →
+    reads target vs nodes = (((views vs nodes).lookup target).map Rel.tables).getD []
+  | [], _, _ => rfl
+  | (_, .result ..) :: _, _, h => by simp [Node.isView] at h
+  | (n, .view q _) :: rest, vs, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    exact reads_views rest h.2
+
+/-- 題名: 閉包の処理が読むテーブルの内容が同じ 2 つの入力では、エラーの無い実行は、同じ選択をすれば同じである
+
+**`reads` leaves out no table that matters**: a reading that it does not list has no influence on the run. By symmetry an error can
+occur on one of the inputs exactly if it can on the other.
+
+変数:
+* `nodes` — 依存の順に並べた閉包
+* `target` — 対象の名前
+* `hd` — 2 つの入力で、閉包の処理が読むテーブルの内容が同じである
+* `he` — 一方の入力での実行に、起こりうるエラーが無い -/
+theorem run_reads {nodes : Closure} {st : Nat → Step} {db db' : Database} (hd : ∀ n ∈ reads target [] nodes, db n = db' n)
+    (he : (run E nodes target st db).errs = []) : run E nodes target st db' = run E nodes target st db := by
+  unfold run at he ⊢
+  split
+  · rename_i hv
+    split
+    · rename_i q hq
+      rw [reads_views nodes hv, hq] at hd
+      rw [Rel.answer_congr (cols := nodes.deliveryOf target) (Rel.run_tables (E.at target) q hd (st 0).choice target)]
+    · rfl
+  · rename_i hv
+    simp only [hv, Bool.false_eq_true, ↓reduceIte] at he
+    split
+    · rename_i ht
+      simp only [ht, ↓reduceIte] at he
+      obtain ⟨h1, h2, h3⟩ := runNodes_reads (E := E) nodes (st := st) hd
+      have hs : (runNodes E [] nodes st db).errs = [] := by
+        split at he
+        · exact he
+        · exact absurd he (noTable_ne _)
+      obtain ⟨x, hx, hn⟩ := List.any_eq_true.1 ht
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hn
+      simp only [← h3 (runNodes_good nodes [] st db hs) target (.inr ⟨x, hx, hn⟩), ← h1, ← h2]
+    · rfl
+
 /-- **The rows of the target, success and errors of a run depend on the tables read only**, where
 the run succeeds; a failure stays a failure with the same errors.
 

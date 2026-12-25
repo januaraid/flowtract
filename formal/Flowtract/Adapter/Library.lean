@@ -31,39 +31,14 @@ inductive Word where
   | other
   deriving DecidableEq, Repr
 
-/-- 意味: 語を作る文字。 -/
-def wordSign (c : Char) : Bool := c.isAlphanum || c == '_'
-
-/-- 意味: それまでに読んだ語 `cur`（逆順の文字）を、語の並び `acc`（逆順）に加えたもの。 -/
-def closeWord (cur : List Char) (acc : List Word) : List Word := if cur.isEmpty then acc else .word (String.ofList cur.reverse) :: acc
-
-/-- 意味: SQL の文字列を、注釈を除いて語に分ける。いる場所の見分け方は `lastCode` と同じ。`cur` は、いまの語か名前の文字（逆順）。 -/
-def splitWords : Lex → List Char → List Word → List Char → List Word
-  | .quote '`' _, cur, acc, [] => (.name (String.ofList cur.reverse) :: acc).reverse
-  | _, cur, acc, [] => (closeWord cur acc).reverse
-  | .line, cur, acc, c :: r => splitWords (if c == '\n' || c == '\r' then .code else .line) cur acc r
-  | .block, cur, acc, '*' :: '/' :: r => splitWords .code cur acc r
-  | .block, cur, acc, _ :: r => splitWords .block cur acc r
-  | .quote q t, cur, acc, '\\' :: c :: r => splitWords (.quote q t) (c :: '\\' :: cur) acc r
-  | .quote q true, cur, acc, a :: b :: c :: r =>
-    if a == q && b == q && c == q then splitWords .code [] (.other :: acc) r else splitWords (.quote q true) cur acc (b :: c :: r)
-  | .quote q true, cur, acc, _ :: r => splitWords (.quote q true) cur acc r
-  | .quote q false, cur, acc, c :: r =>
-    if c == q then splitWords .code [] ((if q == '`' then .name (String.ofList cur.reverse) else .other) :: acc) r
-    else splitWords (.quote q false) (c :: cur) acc r
-  | .code, cur, acc, '-' :: '-' :: r => splitWords .line [] (closeWord cur acc) r
-  | .code, cur, acc, '#' :: r => splitWords .line [] (closeWord cur acc) r
-  | .code, cur, acc, '/' :: '*' :: r => splitWords .block [] (closeWord cur acc) r
-  | .code, cur, acc, '\'' :: '\'' :: '\'' :: r => splitWords (.quote '\'' true) [] (closeWord cur acc) r
-  | .code, cur, acc, '"' :: '"' :: '"' :: r => splitWords (.quote '"' true) [] (closeWord cur acc) r
-  | .code, cur, acc, c :: r =>
-    if c == '\'' || c == '"' || c == '`' then splitWords (.quote c false) [] (closeWord cur acc) r
-    else if wordSign c then splitWords .code (c :: cur) acc r
-    else if c.isWhitespace then splitWords .code [] (closeWord cur acc) r
-    else splitWords .code [] (.sign c :: closeWord cur acc) r
-
-/-- 意味: SQL の文字列の、語の並び。 -/
-def wordsOf (s : String) : List Word := splitWords .code [] [] s.toList
+/-- 意味: SQL の文字列の、語の並び。注釈は除く。 -/
+def wordsOf (s : String) : List Word :=
+  (GoogleSql.Lex.solid (GoogleSql.Lex.lex s.toList)).filterMap fun p =>
+    match p.kind with
+    | .word => some (.word (String.ofList p.chars))
+    | .name => some (.name (String.ofList p.body))
+    | .sign => p.chars.head?.map .sign
+    | _ => some .other
 
 /-- 意味: 語 `w` が、予約語 `k`（小文字）であること。 -/
 def Word.is (k : String) : Word → Bool
@@ -194,6 +169,35 @@ def strayWarnings (nodes : List RawNode) : List Warning :=
   if nodes.all fun n => n.defines.isEmpty then [] else
   (nodes.filter fun n => supportedNodeKind n.kind).flatMap fun n => (strayFunctions nodes n).map fun x =>
     { code := "function_made_elsewhere", subject := n.name ++ ": " ++ x.1 ++ ", made by " ++ x.2.name, confirm := strayPremise, node := n.name }
+
+/-! ## Views written beside a node
+
+dbt can write one more view for the latest version of a model, under a name that belongs to no node (`Reading.pointers`). If a node of the project
+has that name, two processes write one table, and no order between them is declared: such a node is refused. If only an input or a function has it, the
+artifact does not say what the name stands for in the warehouse, and it is a fact to confirm. Whether a view can have the name of
+a function in BigQuery was not examined, so the names of functions count too. Letter case is ignored. -/
+
+/-- 意味: 名前が、大文字と小文字の違いを除いて同じであること。 -/
+def sameName (a b : String) : Bool := a.toLower == b.toLower
+
+/-- 意味: ノードを断る理由のうち、ノードのほかに書かれるビュー `pointers` が、ノードのテーブルか、ノードの読むファイルのテーブル `files` と同じ名前であること。 -/
+def pointerReasons (pointers : List (String × String)) (files : List String) (n : RawNode) : List (String × String) :=
+  (pointers.filter fun p => sameName p.1 n.name || n.declaredDeps.any fun d => files.contains d && sameName p.1 d).map fun p =>
+    ("latest_version_pointer: dbt writes the view " ++ p.1 ++ " for " ++ p.2 ++ ", and the project makes a table of that name too",
+      "which of the two is there when it is read depends on the order of the run; give the view another alias, or switch latest_version_pointer off")
+
+/-- 意味: ノードのほかに書かれるビューが、読むテーブルか、呼ぶ関数の名前であることについて、外で確認する事実。 -/
+def pointerElsewherePremise : String :=
+  "dbt writes, beside the named model, a view under the model's name without the version, and this node reads a table or calls a function of that name. To be confirmed outside Flowtract: what this node reads or calls is what was verified (the declared input, the definition in the dependency closure, or what the external contract states), and the view neither replaces it nor changes during the run."
+
+/-- 意味: ノードごとの、`Reading.pointers` のビューと同じ名前の入力テーブルを読むか、同じ名前の関数を呼ぶことについての警告。断るものは除く。 -/
+def pointerReads (pointers : List (String × String)) (inputs files : List String) (nodes : List RawNode) : List Warning :=
+  if pointers.isEmpty then [] else
+  nodes.flatMap fun n =>
+    let called := ((n.callers.flatMap calledNames).map (·.toLower)).eraseDups
+    (pointers.filter fun p => (n.declaredDeps.any fun d => inputs.contains d && !files.contains d && sameName p.1 d) ||
+      calledIn called p.1 && !n.defines.any (sameName p.1)).map fun p =>
+      { code := "pointer_elsewhere", subject := n.name ++ ": " ++ p.1 ++ ", written for " ++ p.2, confirm := pointerElsewherePremise, node := n.name }
 
 /-- **The definitions of the functions a node calls are put before its statements.** An operation that declares the function as its output
 (`hasOutput: true` with the name of the function) declares no table.

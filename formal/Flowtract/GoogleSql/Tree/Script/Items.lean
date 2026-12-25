@@ -721,28 +721,12 @@ theorem takeBytes_append : ∀ {cs : List Char} {n : Nat} {x : List Char × List
       simp [← takeBytes_append hy]
     · cases h
 
-/-- Where a text between two statements is read. -/
-inductive GapMode where
-  | code | line | block
-
-/-- 意味: 文字の並びから注釈を除いたもの。注釈の場所には空白を置く。 -/
-def withoutComments : GapMode → List Char → List Char
-  | _, [] => []
-  | .line, c :: r => if c == '\n' || c == '\r' then ' ' :: withoutComments .code r else withoutComments .line r
-  | .block, '*' :: '/' :: r => ' ' :: withoutComments .code r
-  | .block, _ :: r => withoutComments .block r
-  | .code, '-' :: '-' :: r => withoutComments .line r
-  | .code, '#' :: r => withoutComments .line r
-  | .code, '/' :: '*' :: r => withoutComments .block r
-  | .code, c :: r => c :: withoutComments .code r
-
 /-- 意味: スクリプトの構造を書く語のうち、どの文にも条件にも含まれないもの。 -/
 def structureWords : List String := ["BEGIN", "END", "IF", "THEN", "ELSE", "CASE", "EXCEPTION", "WHEN", "ERROR", "LOOP", "WHILE", "DO", "REPEAT", "FOR"]
 
 /-- 意味: 文の間に書いてあってよい文字列であること。空白、注釈、`;` と、構造を書く語（`structureWords`）だけから成る。 -/
 def silent (cs : List Char) : Bool :=
-  ((withoutComments .code cs).splitOnP fun c => c.isWhitespace || c == ';').all fun w =>
-    w == [] || structureWords.contains (String.ofList (w.map Char.toUpper))
+  (Lex.lex cs).all fun p => p.isGap || p.is ';' || structureWords.contains p.upper
 
 /-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
@@ -772,7 +756,7 @@ structure Script.Item where
   guarded : Bool
   hides : List String
   gate : Option String := none
-  place : String := ""
+  place : Option String := none
   deriving DecidableEq, Repr
 
 /-- 意味: 文の後に、見えるテーブルか変数が変わりうること。変わらない文が続く間は、同じ `Scope` で、まとめて解析を求めてよい。 -/
@@ -838,14 +822,15 @@ def zoneItem (gate : Option Nat) (e : String) : ItemKind × String :=
   | none, some z => (.zone (some z), "SELECT " ++ e)
   | _, _ => (.zone none, "SELECT IFNULL(" ++ whenOpen gate ("(" ++ e ++ ")") "@@time_zone" ++ ", ERROR('@@time_zone is set to NULL'))")
 
-/-- 意味: 文の文字列が `SET @@time_zone = 式` なら、その式の文字列。コメントを挟んだものは読まない。 -/
+/-- 意味: 文の文字列が `SET @@time_zone = 式` なら、その式の文字列。 -/
 def zoneText? (q : String) : Option String :=
-  let trim (cs : List Char) := cs.dropWhile Char.isWhitespace
-  let cs := trim q.toList
-  let rest := trim (cs.drop 3)
-  match trim (rest.drop 11) with
-  | '=' :: e => if (cs.take 3).map Char.toUpper = "SET".toList && (rest.take 11).map Char.toLower = "@@time_zone".toList then some (String.ofList e) else none
-  | _ => none
+  let next (ps : List Lex.Piece) := ps.dropWhile (·.isGap)
+  let after (f : Lex.Piece → Bool) (ps : List Lex.Piece) : Option (List Lex.Piece) :=
+    match next ps with
+    | p :: ps => if f p then some ps else none
+    | [] => none
+  (((((after (·.upper == "SET") (Lex.lex q.toList)).bind (after (·.is '@'))).bind (after (·.is '@'))).bind (after (·.upper == "TIME_ZONE"))).bind
+    (after (·.is '='))).map fun ps => String.ofList (ps.flatMap (·.chars))
 
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。`gate` は、文を実行するかどうかを決めるフラグ。フラグがあるときに書けない種類の文は、
 `Cut.allowed` が先に断る。 -/
@@ -929,7 +914,7 @@ behind a condition belong to it.
 
 意味: 条件の後ろの、空白と閉じ括弧と、残り。条件でなければ、残りだけ。 -/
 def closing (d : Duty) (cs : List Char) : List Char × List Char :=
-  if d.isCondition then (cs.takeWhile fun c => c.isWhitespace || c == ')', cs.dropWhile fun c => c.isWhitespace || c == ')') else ([], cs)
+  if d.isCondition then (cs.takeWhile fun c => Lex.isBlank c || c == ')', cs.dropWhile fun c => Lex.isBlank c || c == ')') else ([], cs)
 
 theorem closing_append (d : Duty) (cs : List Char) : (closing d cs).1 ++ (closing d cs).2 = cs := by
   unfold closing
@@ -999,7 +984,7 @@ def Cutting.close (st : Cutting) (names : List String) : Cutting :=
 /-- 意味: 書かれた型 `t` の変数で、値の推測を使えること。ほかの型では、変数に入れた値の文字列が、書かれた式の文字列と違いうる（DATE の `'2020-1-1'` は `2020-01-01` になる）。 -/
 def textType : Option String → Bool
   | none => true
-  | some t => match Dynamic.solid (Dynamic.lex t.toList) with
+  | some t => match Lex.solid (Lex.lex t.toList) with
     | k :: rest => k.upper == "STRING" || (rest.isEmpty && ["INT64", "INT", "SMALLINT", "INTEGER", "BIGINT", "TINYINT", "BYTEINT"].contains k.upper)
     | [] => false
 
@@ -1078,7 +1063,7 @@ def intoPieces (st : Cutting) (hides : List String) (start : Nat) (q : String) (
   | [n] => .ok [⟨.set n, "SELECT (\n" ++ q ++ "\n)", hides⟩]
   | _ => do
     let types ← mapV (fun n => match (st.known.lookup (variableKey n)).bind id with
-      | some t => if ((Dynamic.lex t.toList).any (·.upper == "ARRAY")) then refuse (.value "script" "EXECUTE IMMEDIATE" ("INTO with the array " ++ n ++ " and other variables") "INTO this variable alone") else .ok t
+      | some t => if ((Lex.lex t.toList).any (·.upper == "ARRAY")) then refuse (.value "script" "EXECUTE IMMEDIATE" ("INTO with the array " ++ n ++ " and other variables") "INTO this variable alone") else .ok t
       | none => refuse (.value "script" "EXECUTE IMMEDIATE" ("INTO with several variables, one of them " ++ n ++ ", which was declared without a type") "DECLARE with a type")) names
     let table := "`flowtract_into_" ++ toString start ++ "`"
     let columns := types.zipIdx.map fun (t, i) => "c" ++ toString (i + 1) ++ " " ++ t
@@ -1089,7 +1074,7 @@ def intoPieces (st : Cutting) (hides : List String) (start : Nat) (q : String) (
 
 意味: 実行する文字列の推測が `t` であるときの、`EXECUTE IMMEDIATE` の代わりの文。`e` は、文字列の式。 -/
 def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (Piece × List Piece × Cutting) := do
-  let ts := Dynamic.withoutEnd (Dynamic.lex t.toList)
+  let ts := Dynamic.withoutEnd (Lex.lex t.toList)
   match Dynamic.problem? ts with
   | some why => refuse (.value "script" "EXECUTE IMMEDIATE" why "a text with one statement")
   | none => do
@@ -1105,7 +1090,7 @@ def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (P
       let zone := if x.into.isEmpty then zoneText? q else none
       let body ← if let some v := zone then let y := zoneItem none v; .ok [(⟨y.1, y.2, hides⟩ : Piece)]
         else if x.into.isEmpty then .ok [(⟨.statement true, q, hides⟩ : Piece)]
-        else if !Dynamic.balanced 0 ts || Dynamic.givesValue (Dynamic.solid ts) then
+        else if !Dynamic.balanced 0 ts || Dynamic.givesValue (Lex.solid ts) then
           refuse (.value "script" "EXECUTE IMMEDIATE" "INTO with a text that is no query of columns" "a query without AS STRUCT and AS VALUE")
         else intoPieces st hides x.start q x.into
       .ok (⟨.statement false, "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t, st.hides⟩, h.1 ++ body ++ [⟨.noted (textNote t), "SELECT 1", []⟩],
@@ -1117,7 +1102,7 @@ def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (P
 def effectNote (what : String) (tables variables : List String) : String :=
   "The outside processing " ++ what ++ " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it writes the tables [" ++ ", ".intercalate tables ++
     "] and gives the variables [" ++ ", ".intercalate variables ++
-    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls and no other variable of the script, and a table it writes has the declared columns in the declared order afterwards, without NOT NULL, lengths or default values."
+    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls and no other variable of the script, and a table it writes has the declared columns in the declared order afterwards, without NOT NULL, lengths or default values. A table that it reads can change while it runs, and the model gives each such table one content: confirm that what the contracts promise also holds then, for one content the table had during that time."
 
 /-- 意味: 幅の並び `ws` のとおりに、名前の並びをテーブルごとに切ったもの。 -/
 def cutNames : List Nat → List String → List (List String)
@@ -1202,8 +1187,8 @@ def effectPieces (served : List Served) (st : Cutting) (what statement : String)
 
 /-- 意味: 引数の式が、変数の名前だけから成るなら、その名前。 -/
 def variableOf (e : String) : Option String :=
-  match Dynamic.solid (Dynamic.lex e.toList) with
-  | [t] => t.variable?
+  match Lex.solid (Lex.lex e.toList) with
+  | [t] => (Dynamic.variable? t)
   | _ => none
 
 /-- 意味: 手続きの引数を、変数として宣言する文。`known` は、それまでに宣言されている変数。IN と INOUT には引数の値、OUT には NULL を入れる。書かれた型に変換する。 -/
@@ -1265,7 +1250,7 @@ def undoPieces (begins : Bool) (x : String × Nat) : V (List Piece) := do
 
 /-- 意味: 書かれたままの文 `whole` が、関数を作る文であること。 -/
 def Shape.makesFunction : Shape → (whole : String) → Bool
-  | .statement true, t => Dynamic.makesRoutine (Dynamic.solid (Dynamic.lex t.toList))
+  | .statement true, t => Dynamic.makesRoutine (Lex.solid (Lex.lex t.toList))
   | _, _ => false
 
 /-- 意味: 切り出すもの 1 つから作る文。最初の文と、残りの文と、その後に覚えておくこと。`whole` は、書かれたままの文。 -/
@@ -1318,10 +1303,10 @@ def Cut.flag? (c : Cut) : Option String :=
 /-- The texts one job was joined from. What stands between the texts before and those after is written by Flowtract, and its length is not known here.
 
 意味: 1 つのジョブの文字列をつないだもとの文字列。`before` は、ジョブの始めから順に並ぶもの、`after` は、ジョブの終わりまで順に並ぶもので、どちらも、つないだ後のバイト数と呼び名の組。
-`between` は、その間にあるものの呼び名。 -/
+`between` は、その間にあるものの呼び名。その文字列は、成果物に無い。 -/
 structure JobTexts where
   before : List (Nat × String) := []
-  between : String := "the script"
+  between : Option String := none
   after : List (Nat × String) := []
   deriving DecidableEq, Repr
 
@@ -1330,17 +1315,21 @@ def joinedAt : List (Nat × String) → Nat → Nat → Option (Nat × String)
   | [], _, _ => none
   | t :: ts, start, p => if p < start + t.1 then some (start, t.2) else joinedAt ts (start + t.1) p
 
-/-- 意味: ジョブの文字列 `sql` の、バイト `p` の場所を、それを含むもとの文字列の中の行と、行の中の文字の位置（どちらも 1 から数える）と、もとの文字列の呼び名で書いたもの。 -/
-def linePlace (w : JobTexts) (sql : String) (p : Nat) : String :=
-  let last := sql.utf8ByteSize - (w.after.map (·.1)).sum
-  let t := ((joinedAt w.before 0 p).orElse fun _ => if p < last then none else joinedAt w.after last p).getD ((w.before.map (·.1)).sum, w.between)
-  let cs := ((String.fromUTF8? (sql.toUTF8.extract t.1 p)).getD "").toList
-  "line " ++ toString (cs.countP (· == '\n') + 1) ++ ", column " ++ toString ((cs.reverse.takeWhile (· != '\n')).length + 1) ++ " of " ++ t.2
+/-- Between the texts of the artifact there is no line to count: a reader does not see that text.
 
-/-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。 -/
-def Cut.items (c : Cut) (whole place : String) (p : Piece) (ps : List Piece) : List Script.Item :=
+意味: ジョブの文字列 `sql` の、バイト `p` の場所を、それを含むもとの文字列の中の行と、行の中の文字の位置（どちらも 1 から数える）と、もとの文字列の呼び名で書いたもの。
+Flowtract が書いた文の中なら、そのジョブの呼び名だけ。分からなければ「なし」。 -/
+def linePlace (w : JobTexts) (sql : String) (p : Nat) : Option String :=
+  let last := sql.utf8ByteSize - (w.after.map (·.1)).sum
+  match (joinedAt w.before 0 p).orElse fun _ => if p < last then none else joinedAt w.after last p with
+  | none => w.between
+  | some t => (String.fromUTF8? (sql.toUTF8.extract t.1 p)).map fun s =>
+    "line " ++ toString (s.toList.countP (· == '\n') + 1) ++ ", column " ++ toString ((s.toList.reverse.takeWhile (· != '\n')).length + 1) ++ " of " ++ t.2
+
+/-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。どの文の場所も、書かれた文の場所 `place`。 -/
+def Cut.items (c : Cut) (whole : String) (place : Option String) (p : Piece) (ps : List Piece) : List Script.Item :=
   ⟨p.kind, whole, p.sql, c.gate.isSome, p.hides, c.flag?, place⟩ ::
-    ps.zipIdx.map fun q => ⟨q.1.kind, "", q.1.sql, c.gate.isSome, q.1.hides, none, place ++ ", part " ++ toString (q.2 + 2)⟩
+    ps.map fun q => ⟨q.kind, "", q.sql, c.gate.isSome, q.hides, none, place⟩
 
 /-- 意味: トランザクションの始まり（真）か終わり（偽）なら、そのどちらか。 -/
 def Cut.begins? (c : Cut) : Option Bool :=
@@ -1352,7 +1341,7 @@ def Cut.begins? (c : Cut) : Option Bool :=
 def Cut.outsideOnly? (sql : String) (c : Cut) : Option String :=
   match c.duty with
   | .plain (.statement ddl) =>
-    let ts := ((c.span.bind (textAt sql)).map fun t => Dynamic.solid (Dynamic.lex t.toList)).getD []
+    let ts := ((c.span.bind (textAt sql)).map fun t => Lex.solid (Lex.lex t.toList)).getD []
     if ddl then (if Dynamic.makesTemporary ts || Dynamic.dropsTemporary ts then none else some "CREATE, DROP or ALTER of a table that stays")
     else if ["GRANT", "REVOKE"].contains ((ts.head?.map (·.upper)).getD "") then some "GRANT or REVOKE"
     else none
@@ -1378,7 +1367,7 @@ def transactions (sql : String) : (inside : Bool) → List Cut → V Unit
 
 /-- 意味: スクリプトのどこにも、Flowtract が作る名前（`Dynamic.isOwn`）が書かれていないことを確かめる。テーブルの名前では、その名前の一時テーブルと取り違えないためのもの。 -/
 def ownNames (sql : String) : V Unit :=
-  if (Dynamic.lex sql.toList).any fun t => t.variable?.any Dynamic.isOwn then
+  if (Lex.lex sql.toList).any fun t => (Dynamic.variable? t).any Dynamic.isOwn then
     refuse (.value "script" "a name" "a name that contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_ or flowtract_saved_"
       "another name; Flowtract uses these names for conditions and for values it hands on")
   else .ok ()
@@ -1394,12 +1383,8 @@ abbrev Numbers := List (String × Int)
 /-- 意味: 変数 `ns` の値を、分からないものにする。 -/
 def Numbers.forget (e : Numbers) (ns : List String) : Numbers := e.filter fun x => !ns.any fun n => variableKey n == x.1
 
-/-- 意味: 文字の並びを、名前と数はまとめて、記号は 1 文字ずつ、分けたもの。空白は除く。`w` は、読みかけの語（逆順）。 -/
-def wordsIn : (w : List Char) → List Char → List String
-  | w, [] => if w.isEmpty then [] else [String.ofList w.reverse]
-  | w, c :: cs =>
-    if c.isAlphanum || c == '_' then wordsIn (c :: w) cs
-    else (if w.isEmpty then [] else [String.ofList w.reverse]) ++ ((if c.isWhitespace then [] else [c.toString]) ++ wordsIn [] cs)
+/-- 意味: 文字列を、名前と数はまとめて、記号は 1 文字ずつ、分けたもの。空白と注釈は除く。 -/
+def wordsIn (cs : List Char) : List String := (Lex.solid (Lex.lex cs)).map (String.ofList ·.chars)
 
 def Numbers.word (e : Numbers) (w : String) : Option Int :=
   match w.toNat? with
@@ -1429,7 +1414,7 @@ def Numbers.truth (e : Numbers) (ws : List String) : Option Bool :=
   | _ => none
 
 /-- 意味: スクリプト `sql` の場所 `p` にある語の並び。 -/
-def wordsAt (sql : String) (p : Nat × Nat) : List String := ((textAt sql p).map fun t => wordsIn [] t.toList).getD []
+def wordsAt (sql : String) (p : Nat × Nat) : List String := ((textAt sql p).map fun t => wordsIn t.toList).getD []
 
 /-- 意味: 引数に書かれた変数の名前。`args` は、引数の式の場所。 -/
 def argumentVariables (sql : String) (args : List (Nat × Nat)) : List String := args.filterMap fun a => (textAt sql a).bind variableOf
@@ -1539,7 +1524,7 @@ def roundsFit (p : Control.Prog Part) : V Unit :=
 
 /-- 意味: トランザクションの中の文 `c` が書くテーブル。テーブルを作るか消す文と、変数の値を変える文は、`ROLLBACK` の後の状態が分からないので、断る。 -/
 def Cut.written (sql : String) (c : Cut) : V (List String) :=
-  let ts := ((c.span.bind (textAt sql)).map fun t => Dynamic.solid (Dynamic.lex t.toList)).getD []
+  let ts := ((c.span.bind (textAt sql)).map fun t => Lex.solid (Lex.lex t.toList)).getD []
   let named : V (List String) := match Dynamic.writes ts with
     | some ns => .ok ns
     | none => refuse (.value "script" "ROLLBACK" "a statement before it whose table cannot be read from the text" "statements that name their table by a path")
@@ -1590,7 +1575,7 @@ def cutItems (served : List Served) (w : JobTexts) (sql : String) (loops : Bool)
       if c.away || (loops && decide ((c.span.getD (pos, pos)).1 < pos) && decide ((c.span.getD (pos, pos)).2 ≤ pos)) then do
         let y ← (spanText sql (c.span.getD (0, 0)) >>= fun t => c.pieces served sql t (st.again c.duty) (c.span.getD (0, 0)))
         let its ← cutItems served w sql loops y.2.2 pos cs rest
-        .ok (c.items "" (linePlace w sql (c.span.getD (0, 0)).1) y.1 y.2.1 ++ its)
+        .ok (c.items "" (c.span.bind fun s => linePlace w sql s.1) y.1 y.2.1 ++ its)
       else
       let span := c.span.getD (pos, pos)
       if span.1 < pos then refuse (.inconsistent "script" "statements out of order")
@@ -1604,7 +1589,7 @@ def cutItems (served : List Served) (w : JobTexts) (sql : String) (loops : Bool)
               let x := closing c.duty cs
               let y ← c.pieces served sql (String.ofList whole) st span
               let its ← cutItems served w sql loops y.2.2 (span.2 + x.1.length) x.2 rest
-              .ok (c.items (String.ofList (whole ++ x.1)) (linePlace w sql span.1) y.1 y.2.1 ++ its)
+              .ok (c.items (String.ofList (whole ++ x.1)) (c.span.bind fun s => linePlace w sql s.1) y.1 y.2.1 ++ its)
 
 /-- **The statements of a script.** `m` is the answer to `Analyzer.scriptRequest` for the text `sql`. The refusals of all statements are collected before
 the text is cut.
@@ -1638,8 +1623,8 @@ theorem covers_blank {cs : List Char} {its : List Script.Item} : ∀ {bs : List 
     have := Covers.cons (gap := []) (it := b) (by decide +kernel) (covers_blank (fun x hx => hb x (List.mem_cons_of_mem _ hx)) h)
     simpa only [e, List.nil_append, List.cons_append] using this
 
-theorem blank_items (g : Bool) (place : String) (ps : List Piece) :
-    ∀ b ∈ ps.zipIdx.map (fun q => (⟨q.1.kind, "", q.1.sql, g, q.1.hides, none, place ++ ", part " ++ toString (q.2 + 2)⟩ : Script.Item)), b.whole = "" := by
+theorem blank_items (g : Bool) (place : Option String) (ps : List Piece) :
+    ∀ b ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides, none, place⟩ : Script.Item)), b.whole = "" := by
   intro b hb
   obtain ⟨q, _, rfl⟩ := List.mem_map.1 hb
   rfl
@@ -1684,8 +1669,8 @@ theorem cutItems_cover {served : List Served} {w : JobTexts} {sql : String} {loo
                 have e : cs = gap ++ (String.ofList (whole ++ (closing c.duty cs2).1)).toList ++ (closing c.duty cs2).2 := by
                   rw [e1, e2, String.toList_ofList, List.append_assoc, List.append_assoc, closing_append]
                 rw [e]
-                have h4 := covers_blank (blank_items c.gate.isSome (linePlace w sql (c.span.getD (pos, pos)).1) y.2.1) (cutItems_cover h3)
-                have h5 := Covers.cons (it := ⟨y.1.kind, String.ofList (whole ++ (closing c.duty cs2).1), y.1.sql, c.gate.isSome, y.1.hides, c.flag?, linePlace w sql (c.span.getD (pos, pos)).1⟩) (gap := gap)
+                have h4 := covers_blank (blank_items c.gate.isSome (c.span.bind fun s => linePlace w sql s.1) y.2.1) (cutItems_cover h3)
+                have h5 := Covers.cons (it := ⟨y.1.kind, String.ofList (whole ++ (closing c.duty cs2).1), y.1.sql, c.gate.isSome, y.1.hides, c.flag?, c.span.bind fun s => linePlace w sql s.1⟩) (gap := gap)
                   (by simpa using hg) h4
                 exact h5
 

@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Sem
+import Flowtract.GoogleSql.Tree.Script.Called
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Variables — reading a variable, and reading its one-row table
@@ -25,25 +25,79 @@ def variablePrefix : String := "Flowtract:$variable:"
 def Fn.variable? (f : Fn) : Option String :=
   if variablePrefix.toList.isPrefixOf f.name.toList then some (String.ofList (f.name.toList.drop variablePrefix.length)) else none
 
-/-- 意味: 文が始まるときに変数が持つ、型と値。変数でない名前では「なし」。 -/
-abbrev Values := String → Option (Ty × Value)
+/-- 意味: 文が始まるときに変数が持つ、型と値（変数でない名前では「なし」）と、文が呼ぶ関数の定義。 -/
+structure Values where
+  value : String → Option (Ty × Value)
+  defs : List (String × FunDef) := []
 
-/-- 意味: テーブルの名前が変数のものなら、その変数の型。 -/
-abbrev VarTypes := String → Option Ty
+instance : CoeFun Values fun _ => String → Option (Ty × Value) := ⟨Values.value⟩
 
-/-- 意味: 変数の値が、どれも変数の型の値として与えられていること。 -/
-def Typed (τ : VarTypes) (V : Values) : Prop := ∀ n, τ n = (V n).map (·.1)
+/-- 意味: テーブルの名前が変数のものなら、その変数の型。それと、文が呼ぶ関数の定義。 -/
+structure VarTypes where
+  type : String → Option Ty
+  defs : List (String × FunDef) := []
 
-/-- **The meaning of the functions where variables have the values `V`.** A read has exactly one outcome, the value.
+instance : CoeFun VarTypes fun _ => String → Option Ty := ⟨VarTypes.type⟩
 
-意味: 変数の値が `V` であるときの、関数の意味。変数を読むことの結果は、その変数の値だけで、失敗しない。ほかの関数の意味は `M` のまま。 -/
+/-- 意味: 変数の値が、どれも変数の型の値として与えられ、関数の定義が同じであること。 -/
+def Typed (τ : VarTypes) (V : Values) : Prop := (∀ n, τ n = (V n).map (·.1)) ∧ V.defs = τ.defs
+
+/-- 意味: 関数の名前が、スクリプトの関数の呼び出しを表すなら、その定義。 -/
+def definition (ds : List (String × FunDef)) (f : Fn) : Option FunDef :=
+  if f.variable? = none ∧ f.name ∉ lazyNames ∧ calledPrefix.toList.isPrefixOf f.name.toList = true then ds.lookup f.name else none
+
+/-- **The meaning of the functions where variables have the values `V`.** A read has exactly one outcome, the value. A call of a function of the script has the
+outcomes of its body, once the arguments are computed. An external call inside the body is not given the early failure it has elsewhere (`apart`): the rewritten statement permits this
+failure as well, and the proofs are about that statement.
+
+意味: 変数の値が `V` であるときの、関数の意味。変数を読むことの結果は、その変数の値だけで、失敗しない。`V` が定義する関数の結果は、引数の値の上で本体を計算した
+結果である。ほかの関数の意味は `M` のまま。 -/
 def Meaning.reading (M : Meaning) (V : Values) : Meaning :=
   { M with
     scalar := fun f ps t vs res => match f.variable? with
       | some n => vs = [] ∧ ∃ v, V n = some (t, v) ∧ res = .ok v
-      | none => M.scalar f ps t vs res
-    form := fun f ps rs res => f.variable? = none ∧ M.form f ps rs res
-    apart := fun f => f.variable? = none ∧ M.apart f }
+      | none => match definition V.defs f with
+        | some d => d.type = t ∧ d.Ev M vs res
+        | none => M.scalar f ps t vs res
+    form := fun f ps rs res => f.variable? = none ∧ definition V.defs f = none ∧ M.form f ps rs res
+    apart := fun f => f.variable? = none ∧ definition V.defs f = none ∧ M.apart f }
+
+theorem definition_ok {ds : List (String × FunDef)} {f : Fn} {d : FunDef} (h : definition ds f = some d) : f.variable? = none ∧ f.name ∉ lazyNames := by
+  unfold definition at h
+  split at h
+  · rename_i h1; exact ⟨h1.1, h1.2.1⟩
+  · cases h
+
+theorem definition_none {ds : List (String × FunDef)} {f : Fn} (h : f.name ∈ lazyNames) : definition ds f = none := by
+  cases hd : definition ds f with
+  | none => rfl
+  | some d => exact absurd h (definition_ok hd).2
+
+/-- 意味: 定数か列。 -/
+def Expr.bare : Expr → Bool
+  | .lit .. | .col .. => true
+  | _ => false
+
+mutual
+/-- 意味: 計算しても失敗しない引数。定数、列、変数と、本体が定数か列である関数を、そのような引数で呼んだもの。`ds` は、関数の定義。 -/
+def Expr.quiet (ds : List (String × FunDef)) : Expr → Bool
+  | .lit .. | .col .. => true
+  | .call f _ as => (f.variable?.isSome && as.isEmpty) || ((definition ds f).any (fun d => d.body.bare) && Exprs.quiet ds as)
+  | _ => false
+def Exprs.quiet (ds : List (String × FunDef)) : List Expr → Bool
+  | [] => true
+  | a :: as => a.quiet ds && Exprs.quiet ds as
+end
+
+/-- 意味: 関数 `d` の引数 `as` を、本体の中に置いた `cs` に代えてよいこと。失敗しうる引数は、本体の、必ず計算される所でちょうど 1 度だけ読む。`ds` は、文が呼ぶ関数の定義。 -/
+structure FunDef.Takes (ds : List (String × FunDef)) (d : FunDef) (as cs : List Expr) : Prop where
+  type : d.body.type = d.type
+  value : partOf d.body = none
+  ids : (d.params.map (·.id)).Nodup
+  count : as.length = d.params.length
+  plain : ∀ a ∈ as, partOf a = none
+  fitting : Fitted (d.params.zip cs)
+  once : ∀ w ∈ d.params.zip as, w.2.quiet ds = true ∨ d.body.needs w.1 = true
 
 /-! ## The table of a variable -/
 
@@ -112,7 +166,9 @@ inductive Expr.Reads (V : Values) : HeldCols → Bool → Expr → Expr → Prop
   | lit {N J t l e i} : Expr.Reads V N J (.lit t l e i) (.lit t l e i)
   | col {N c} : N.lookup c.id = none → Expr.Reads V N false (.col c false) (.col c false)
   | outer {N c} : Expr.Reads V N false (.col c true) (.col c true)
-  | call {N J f t as bs} : f.variable? = none → Exprs.Reads V N J as bs → Expr.Reads V N J (.call f t as) (.call f t bs)
+  | fn {N J f t as cs d n b} : definition V.defs f = some d → d.type = t → Exprs.Reads V N J as cs → d.Takes V.defs as cs →
+      Expr.becomes n (.of (d.params.zip cs)) d.body b = true → Expr.Reads V N J (.call f t as) b
+  | call {N J f t as bs} : f.variable? = none → definition V.defs f = none → Exprs.Reads V N J as bs → Expr.Reads V N J (.call f t as) (.call f t bs)
   | cast {N J t a b s} : Expr.Reads V N J a b → Expr.Reads V N J (.cast t a s) (.cast t b s)
   | makeStruct {N J t as bs} : Exprs.Reads V N J as bs → Expr.Reads V N J (.makeStruct t as) (.makeStruct t bs)
   | getField {N J t a b i} : Expr.Reads V N J a b → Expr.Reads V N J (.getField t a i) (.getField t b i)
@@ -452,6 +508,8 @@ theorem takenFrom_part {t e} (h : partOf e = none) : partOf (takenFrom t e) = no
 theorem Expr.Reads.part {N J a b} (h : Expr.Reads V N J a b) : partOf b = partOf a := by
   cases h with
   | sub | ref => exact takenFrom_part rfl
+  | fn _ h1 _ h2 h3 =>
+    rw [(Expr.becomes_shape h2.fitting h3).2, h2.value]; rfl
   | _ => rfl
 
 theorem takenFrom_type {t e} (h : e.type = heldIn t) : (takenFrom t e).type = t := by cases t <;> first | exact h | rfl
@@ -460,6 +518,8 @@ theorem Expr.Reads.type {N J a b} (h : Expr.Reads V N J a b) : b.type = a.type :
   cases h with
   | sub => exact takenFrom_type rfl
   | ref _ _ hh _ => exact takenFrom_type hh.1
+  | fn _ h1 _ h2 h3 =>
+    rw [(Expr.becomes_shape h2.fitting h3).1, h2.type, h1]; rfl
   | _ => rfl
 
 theorem Exprs.Reads.length {N J} : ∀ {as bs}, Exprs.Reads V N J as bs → bs.length = as.length
@@ -548,6 +608,98 @@ theorem Scan.Reads.input {s s' i : Scan} (h : Scan.Reads V s s') (hi : i ∈ s.i
     | some h1 => cases List.mem_singleton.1 hi; exact ⟨_, _, _, h1, .base, by simp [Scan.inputs]⟩
   case analytic h1 _ | orderBy h1 | limit h1 => subst hi; exact ⟨_, _, _, h1, .base, by simp [Scan.inputs]⟩
 
+theorem given_at {N J} : ∀ {ps : List Col} {as cs : List Expr}, Exprs.Reads V N J as cs → as.length = ps.length → (ps.map (·.id)).Nodup → ∀ a ∈ as,
+    ∃ p c, (p, a) ∈ ps.zip as ∧ given (ps.zip cs) p = some c ∧ Expr.Reads V N J a c
+  | _, _, _, .nil, _, _, _, h => by cases h
+  | [], _, _, .cons _ _, h, _, _, _ => by simp at h
+  | q :: ps, _, _, .cons (a := a) (b := c) h1 h2, hl, hn, b, hb => by
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.1 hb with rfl | hb
+    · exact ⟨q, c, List.mem_cons_self, by simp [given], h1⟩
+    · obtain ⟨p, c', h3, h4, h5⟩ := given_at h2 (by simpa using hl) hn.2 b hb
+      have : q ≠ p := fun e => hn.1 (e ▸ List.mem_map_of_mem (List.of_mem_zip h3).1)
+      exact ⟨p, c', List.mem_cons_of_mem _ h3, by simpa [given, List.find?_cons, this] using h4, h5⟩
+
+theorem Exprs.Reads.placed {N J as cs} {d : FunDef} (h : Exprs.Reads V N J as cs) (ht : d.Takes V.defs as cs) {a : Expr} (ha : a ∈ as) :
+    ∃ p c, (p, a) ∈ d.params.zip as ∧ given (d.params.zip cs) p = some c ∧ Expr.Reads V N J a c := given_at h ht.count ht.ids a ha
+
+theorem lazy_either {f : Fn} (h : isAnd f ∨ isOr f) : f.name ∈ lazyNames := by rcases h with h | h <;> rw [h] <;> decide
+
+theorem lazy_conn {f : Fn} {p q : Prop} (h : (isAnd f ∧ p) ∨ (isOr f ∧ q)) : f.name ∈ lazyNames := lazy_either (h.imp And.left And.left)
+
+theorem lazy_first {f : Fn} (h : f.name = "GoogleSQL:coalesce" ∨ f.name = "GoogleSQL:ifnull") : f.name ∈ lazyNames := by rcases h with h | h <;> rw [h] <;> decide
+
+theorem lazy_one {f : Fn} {n : String} (h : f.name = n) (hn : n ∈ lazyNames := by decide) : f.name ∈ lazyNames := h ▸ hn
+
+mutual
+theorem Expr.quiet_apart {p : Expr} : ∀ {a : Expr}, a.quiet V.defs = true → ¬ Apart (M.reading V) a p
+  | .lit .., _, hp | .col .., _, hp => by cases hp
+  | .call f t as, h, hp => by
+    simp only [Expr.quiet, Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at h
+    cases hp with
+    | extern hf =>
+      rcases h with h | h
+      · rw [hf.1] at h; cases h.1
+      · rw [hf.2.1] at h; cases h.1
+    | call hm h1 =>
+      rcases h with ⟨_, rfl⟩ | h
+      · cases hm
+      · exact Exprs.quiet_apart h.2 _ (List.mem_filter.1 hm).1 h1
+  | .cast .., h, _ | .makeStruct .., h, _ | .getField .., h, _ | .withExpr .., h, _ | .subquery .., h, _ => by simp [Expr.quiet] at h
+theorem Exprs.quiet_apart {p : Expr} : ∀ {as : List Expr}, Exprs.quiet V.defs as = true → ∀ a ∈ as, ¬ Apart (M.reading V) a p
+  | [], _, _, hm => by cases hm
+  | c :: cs, h, b, hm => by
+    simp only [Exprs.quiet, Bool.and_eq_true] at h
+    have h1 := Expr.quiet_apart (p := p) (a := c) h.1
+    have h2 := Exprs.quiet_apart (p := p) (as := cs) h.2
+    rcases List.mem_cons.1 hm with rfl | hm
+    · exact h1
+    · exact h2 b hm
+end
+
+theorem Exprs.Ev.failing {x : Ctx} {o r : Asn} {as res e} (h : Exprs.Ev M x o r as res) (he : res = .error e) : ∃ a ∈ as, Expr.Ev M x o r a (.error e) := by
+  cases h with
+  | nil | cons => cases he
+  | err h1 h2 => cases he; exact ⟨_, h1, h2⟩
+
+mutual
+theorem Expr.quiet_ok {x : Ctx} {o r : Asn} {e : Err} : ∀ {a : Expr}, a.quiet V.defs = true → ¬ Expr.Ev (M.reading V) x o r a (.error e)
+  | .lit .., _, he | .col .., _, he => by cases he
+  | .call f t as, h, he => by
+    simp only [Expr.quiet, Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at h
+    rcases h with ⟨h, rfl⟩ | ⟨h, h2⟩
+    · obtain ⟨n, hn⟩ := Option.isSome_iff_exists.1 h
+      obtain ⟨_, _, h1⟩ := read_value hn he; cases h1
+    · obtain ⟨d, hd, hb⟩ := (Option.any_eq_true ..).1 h
+      obtain ⟨hv, hz⟩ := definition_ok hd
+      cases he with
+      | call _ _ hm =>
+        simp only [Meaning.reading, hv, hd] at hm
+        have hm := hm.2.2
+        unfold Expr.bare at hb
+        split at hb
+        · rename_i hq; rw [hq] at hm; cases hm
+        · rename_i hq; rw [hq] at hm; cases hm
+        · cases hb
+      | callErr _ hs => obtain ⟨b, hm, h3⟩ := hs.failing rfl; exact Exprs.quiet_ok h2 _ (List.mem_filter.1 hm).1 h3
+      | callForm _ _ hm => have := hm.2.1; rw [hd] at this; cases this
+      | conn hc => exact hz (lazy_conn hc)
+      | connBad hc => exact hz (lazy_either hc)
+      | first hn => exact hz (lazy_first hn)
+      | early hn => exact hz hn
+      | _ => exact hz (lazy_one ‹_›)
+  | .cast .., h, _ | .makeStruct .., h, _ | .getField .., h, _ | .withExpr .., h, _ | .subquery .., h, _ => by simp [Expr.quiet] at h
+theorem Exprs.quiet_ok {x : Ctx} {o r : Asn} {e : Err} : ∀ {as : List Expr}, Exprs.quiet V.defs as = true → ∀ a ∈ as, ¬ Expr.Ev (M.reading V) x o r a (.error e)
+  | [], _, _, hm => by cases hm
+  | c :: cs, h, b, hm => by
+    simp only [Exprs.quiet, Bool.and_eq_true] at h
+    have h1 := Expr.quiet_ok (x := x) (o := o) (r := r) (e := e) (a := c) h.1
+    have h2 := Exprs.quiet_ok (x := x) (o := o) (r := r) (e := e) (as := cs) h.2
+    rcases List.mem_cons.1 hm with rfl | hm
+    · exact h1
+    · exact h2 b hm
+end
+
 theorem Apart.withTables {a p : Expr} {N J} (h : Apart (M.reading V) a p) {y : Ctx} {o' r' : Asn} {e : Err} (hy : Holding V N y r')
     (hp : ∀ {q}, Expr.Reads V N J p q → Expr.Ev M y o' r' q (.error e)) : ∀ {b}, Expr.Reads V N J a b → ∃ q, Apart M b q ∧ Expr.Ev M y o' r' q (.error e) := by
   induction h with
@@ -557,10 +709,16 @@ theorem Apart.withTables {a p : Expr} {N J} (h : Apart (M.reading V) a p) {y : C
   | operand hk _ ih => intro b hr; cases hr with | operand h1 h2 h3 => obtain ⟨q, h4, h5⟩ := ih hp h2; exact ⟨q, .operand hk h4, h5⟩
   | extern hf => intro b hr; cases hr with
     | sub h1 | ref h1 => simp only [Meaning.reading, h1] at hf; cases hf.1
-    | call h1 h2 => exact ⟨_, .extern hf.2, hp (.call h1 h2)⟩
+    | fn h1 => have := hf.2.1; rw [h1] at this; cases this
+    | call h1 h0 h2 => exact ⟨_, .extern hf.2.2, hp (.call h1 h0 h2)⟩
   | call hm _ ih => intro b hr; cases hr with
     | sub | ref => cases hm
-    | call h1 h2 => obtain ⟨c, hc, h3⟩ := h2.values.mem hm; obtain ⟨q, h4, h5⟩ := ih hp h3; exact ⟨q, .call hc h4, h5⟩
+    | fn h1 _ h2 h3 hl =>
+      obtain ⟨p', c, h4, h5, h6⟩ := h2.placed h3 (List.mem_filter.1 hm).1
+      rcases h3.once _ h4 with h7 | h7
+      · exact (Expr.quiet_apart h7 ‹_›).elim
+      · obtain ⟨q, h8, h9⟩ := ih hp h6; exact ⟨q, (Expr.becomes_needs (x := y) (o := o') (r := r') h3.fitting h5 _ _ _ h7 hl).2 _ h8, h9⟩
+    | call h1 _ h2 => obtain ⟨c, hc, h3⟩ := h2.values.mem hm; obtain ⟨q, h4, h5⟩ := ih hp h3; exact ⟨q, .call hc h4, h5⟩
   | cast _ ih => intro b hr; cases hr with | cast h => obtain ⟨q, h4, h5⟩ := ih hp h; exact ⟨q, .cast h4, h5⟩
   | makeStruct hm _ ih => intro b hr; cases hr with
     | makeStruct h => obtain ⟨c, hc, h3⟩ := h.mem hm; obtain ⟨q, h4, h5⟩ := ih hp h3; exact ⟨q, .makeStruct hc h4, h5⟩
@@ -627,11 +785,22 @@ theorem Tower.res (hc : Ctx.Keeps V x y) {o : Asn} {N b j res} (ht : Tower V N b
   | ok l => exact ht.ev hc h
   | error e => exact ht.err h
 
-theorem Expr.Reads.call_inv {N J f t as b} (h : Expr.Reads V N J (.call f t as) b) (hf : f.variable? = none) :
-    ∃ bs, b = .call f t bs ∧ Exprs.Reads V N J as bs := by
+theorem valueArgs_plain {as : List Expr} (h : ∀ a ∈ as, partOf a = none) : valueArgs as = as :=
+  List.filter_eq_self.2 fun a ha => by rw [h a ha]; rfl
+
+theorem Exprs.Reads.plain {N J} : ∀ {as bs}, Exprs.Reads V N J as bs → (∀ a ∈ as, partOf a = none) → ∀ b ∈ bs, partOf b = none
+  | _, _, .nil, _, _, h => by cases h
+  | _, _, .cons h1 h2, h, b, hb => by
+    rcases List.mem_cons.1 hb with rfl | hb
+    · rw [h1.part]; exact h _ List.mem_cons_self
+    · exact h2.plain (fun a ha => h a (List.mem_cons_of_mem _ ha)) b hb
+
+theorem Expr.Reads.call_inv {N J f t as b} (h : Expr.Reads V N J (.call f t as) b) (hf : f.variable? = none)
+    (hd : definition V.defs f = none) : ∃ bs, b = .call f t bs ∧ Exprs.Reads V N J as bs := by
   cases h with
   | sub h | ref h => rw [hf] at h; cases h
-  | call _ h => exact ⟨_, rfl, h⟩
+  | fn h => rw [hd] at h; cases h
+  | call _ _ h => exact ⟨_, rfl, h⟩
 
 /-- The two ways to read a variable have its value. -/
 theorem Expr.Ev.read_or {o r o' r' a b res N J} (h : Expr.Ev (M.reading V) x o r a res) (hc : Ctx.Keeps V x y)
@@ -647,7 +816,8 @@ theorem Expr.Ev.read_or {o r o' r' a b res N J} (h : Expr.Ev (M.reading V) x o r
     obtain ⟨v, h1, rfl⟩ := read_value hf h
     rw [hv] at h1; cases h1
     exact .inl (takenFrom_ev (.col (ha.2 _ _ _ hi hv)))
-  | call hf _ => exact .inr fun _ _ _ e => by cases e; exact hf
+  | call hf => exact .inr fun _ _ _ e => by cases e; exact hf
+  | fn hd => exact .inr fun _ _ _ e => by cases e; exact (definition_ok hd).1
   | _ => exact .inr nofun
 
 set_option maxHeartbeats 4000000 in
@@ -663,63 +833,71 @@ theorem Expr.Ev.reads {x y : Ctx} {o r o' r' a b res N J} (h : Expr.Ev (M.readin
   | .outer hv => cases hr with | outer => exact .outer (by rw [(ha.1 rfl).1]; exact hv)
   | .call hz h1 hm =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
-    exact .call hz (h1.reads hc hs.values ha) (by simp only [Meaning.reading, hf] at hm; rw [hs.parts]; exact hm)
+    cases hr with
+    | sub h | ref h => rw [hf] at h; cases h
+    | fn hd ht hs hk hl =>
+      simp only [Meaning.reading, hf, hd] at hm
+      have h2 := h1.reads hc hs.values ha
+      rw [valueArgs_plain (hs.plain hk.plain)] at h2
+      exact hm.2.filled h2 hk.ids hk.fitting hl
+    | call _ hd hs => exact .call hz (h1.reads hc hs.values ha) (by simp only [Meaning.reading, hf, hd] at hm; rw [hs.parts]; exact hm)
   | .callErr hz h1 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
-    exact .callErr hz (h1.reads hc hs.values ha)
+    cases hr with
+    | sub h | ref h => rw [hf] at h; cases h
+    | fn hd ht hs hk hl => exact h1.readsFilled hc rfl (fun _ h => (List.mem_filter.1 h).1) hs hk ha hl
+    | call _ hd hs => exact .callErr hz (h1.reads hc hs.values ha)
   | .callForm hz h1 hm =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
-    exact .callForm hz (h1.reads hc hs.values ha) (by rw [hs.parts]; exact hm.2)
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf hm.2.1
+    exact .callForm hz (h1.reads hc hs.values ha) (by rw [hs.parts]; exact hm.2.2)
   | .conn hn h1 h2 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_conn hn))
     exact .conn hn (h1.reads hc hs ha) h2
   | .connBad hn h1 h2 h3 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_either hn))
     exact .connBad hn (h1.reads hc hs ha) h2 h3
   | .ifTrue hn h1 h2 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_one hn))
     cases hs with | cons r1 hs => cases hs with | cons r2 hs => cases hs with | cons r3 hs => cases hs with | nil =>
     exact .ifTrue hn (h1.reads hc r1 ha) (h2.reads hc r2 ha)
   | .ifElse hn h1 hv h2 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_one hn))
     cases hs with | cons r1 hs => cases hs with | cons r2 hs => cases hs with | cons r3 hs => cases hs with | nil =>
     exact .ifElse hn (h1.reads hc r1 ha) hv (h2.reads hc r3 ha)
   | .ifErr hn h1 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_one hn))
     cases hs with | cons r1 hs => cases hs with | cons r2 hs => cases hs with | cons r3 hs => cases hs with | nil =>
     exact .ifErr hn (h1.reads hc r1 ha)
   | .ifBad hn h1 hv =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_one hn))
     cases hs with | cons r1 hs => cases hs with | cons r2 hs => cases hs with | cons r3 hs => cases hs with | nil =>
     exact .ifBad hn (h1.reads hc r1 ha) hv
   | .first hn h1 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_first hn))
     exact .first hn (h1.reads hc hs ha)
   | .caseNo hn h1 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_one hn))
     exact .caseNo hn (h1.reads hc hs ha)
   | .caseWith hn h1 h2 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_one hn))
     cases hs with | cons r1 hs => exact .caseWith hn (h1.reads hc r1 ha) (h2.reads hc hs ha)
   | .caseErr hn h1 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none (lazy_one hn))
     cases hs with | cons r1 hs => exact .caseErr hn (h1.reads hc r1 ha)
   | .early hn hm hp h1 =>
     have hf := hnv _ _ _ rfl
-    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
+    obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf (definition_none hn)
     obtain ⟨c, hc', r1⟩ := hs.values.mem hm
     obtain ⟨q, hq, h2⟩ := hp.withTables (hc.holding ha) (fun r2 => h1.reads hc r2 ha) r1
     exact .early hn hc' hq h2
@@ -751,6 +929,19 @@ theorem Exprs.Ev.reads {x y : Ctx} {o r o' r' as bs res N J} (h : Exprs.Ev (M.re
   | .nil => cases hr with | nil => exact .nil
   | .cons h1 h2 => cases hr with | cons r1 r2 => exact .cons (h1.reads hc r1 ha) (h2.reads hc r2 ha)
   | .err hm h1 => obtain ⟨b, hb, r1⟩ := hr.mem hm; exact .err hb (h1.reads hc r1 ha)
+
+theorem Exprs.Ev.readsFilled {x y : Ctx} {o r o' r' as as' cs res e d N J} (h : Exprs.Ev (M.reading V) x o r as' res) (hc : Ctx.Keeps V x y)
+    (he : res = .error e) (hm : ∀ a ∈ as', a ∈ as) (hs : Exprs.Reads V N J as cs) (hk : FunDef.Takes V.defs d as cs) (ha : RowsAgree V N J o r o' r')
+    {n b} (hl : Expr.becomes n (.of (d.params.zip cs)) d.body b = true) : Expr.Ev M y o' r' b (.error e) := by
+  match h with
+  | .nil | .cons _ _ => cases he
+  | .err h1 h2 =>
+    obtain ⟨p, c, h4, h5, h6⟩ := hs.placed hk (hm _ h1)
+    have h8 := h2.reads hc h6 ha
+    cases he
+    rcases hk.once _ h4 with h7 | h7
+    · exact (Expr.quiet_ok h7 h2).elim
+    · exact (Expr.becomes_needs hk.fitting h5 _ _ _ h7 hl).1 _ h8
 
 theorem Exprs.Ev.readsColumns {x y : Ctx} {o r o' r' as res N} (h : Exprs.Ev (M.reading V) x o r as res) (hc : Ctx.Keeps V x y)
     {cs ds} (he : as = cs.map (·.2)) (hr : Columns.Reads V N cs ds) (ha : RowsAgree V N false o r o' r') : Exprs.Ev M y o' r' (ds.map (·.2)) res := by

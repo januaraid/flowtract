@@ -17,7 +17,11 @@ open Flowtract.Adapter
 
 /-- 意味: 設定のキーが伴う、確認する事実の文とその訳。 -/
 def settingTexts : List (String × String) :=
-  [ ("Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables.",
+  [ (Dbt.functionGrantPremise,
+     "この実行をするアカウントが、関数の権限を変えてよく、そのために dbt が送る文を BigQuery が受け付けること。"),
+    (Dbt.functionDocsPremise,
+     "関数を作った後に、dbt がその説明を書き込めること。BigQuery が関数についてこれを受け付けることは、確認していない。"),
+    ("Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables.",
      "これらのタグによって権限が決まる場合に、パイプラインを実行するアカウントが、引き続きテーブルを読み書きできること。ワイルドカードテーブルへの問い合わせでは、対象のすべてのテーブルに同じタグが要る。"),
     ("The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored.",
      "パイプラインを実行するアカウントが、マスクされていない値を読めること。列のポリシータグが変えるのは、ほかの問い合わせに見える値であり、保存される行ではない。"),
@@ -86,7 +90,13 @@ def settingTexts : List (String × String) :=
 
 /-- 意味: キーの表に無い、読み取りの警告の文とその訳。 -/
 def warningTexts : List (String × String) :=
-  [ (strayPremise,
+  [ (Dbt.headerPremise,
+     "dbt は、一時的なモデルの sql_header を送らない。一時的なモデルの SQL を、それを使うモデルに埋め込むだけである。Flowtract の外で確認すること：この SQL が実行されることに頼るものが無いこと。"),
+    (pointerElsewherePremise,
+     "dbt は、名前を挙げたモデルのほかに、版の付かないモデルの名前でビューを書き、このノードは、その名前のテーブルを読むか、その名前の関数を呼ぶ。Flowtract の外で確認すること：このノードが読むか呼ぶものが、検証したもの（宣言した入力、依存閉包の中の定義、または外部の契約が述べるもの）であり、そのビューが、それに取って代わらず、実行の間に変わらないこと。"),
+    (Dbt.pointerNamePremise,
+     "このモデルのほかに dbt が書くビューの名前を、プロジェクトのマクロ（generate_latest_version_pointer_alias）が決める。Flowtract は、そのマクロを読まない。Flowtract の外で確認すること：そのビューの名前が、検証する依存閉包が作るか読むテーブルの名前でも、呼ぶ関数の名前でもないこと。"),
+    (strayPremise,
      "このノードの SQL がこの関数を呼び、プロジェクトの、名前を挙げたノードが同じ名前の関数を作るが、呼ぶノードは、そのノードを待たない。Flowtract の外で確認すること：呼ぶノードが実行されるときには、いつも、関数が検証したもの（依存閉包の中の定義か、外部の契約が述べるもの）であり、名前を挙げたノードが、実行の間に、それを違うものに置き換えないこと。"),
     ("The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails. For BigQuery this includes a query on a view or a materialized view that reads this table.",
      "検証の対象のノードがこの表を読む問い合わせは、どれも、パーティションの列で絞り込んでいる。ほかにこの表を読む問い合わせも、すべてそうしていること。この条件の無い問い合わせは失敗する。このテーブルを読むビューやマテリアライズドビューへの問い合わせにも、BigQuery は同じ条件を求める。"),

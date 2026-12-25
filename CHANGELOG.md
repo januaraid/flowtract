@@ -39,7 +39,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
      An assumption with the plain name is refused (3), and the message lists the names (`docs/verify-guide.md` 3.5); it may use the plain name beside all
      the readings. `flowtract translate` lists the names (`readings`). A target view counts the query that reads it as one more reader, and a materialized
      view its refresh (`raw.orders@mart.view/refresh`).
-     In a counterexample and in a witness, give rows for every reading and for the plain name; those of the plain name equal the rows of one reading.
+     In a counterexample and in a witness, give rows for every reading and for the plain name; those of the plain name equal the rows of one reading
+     that happens in the case. A proof that names the plan of a statement has to write the reading, `.scan "raw.orders@mart.sales"`. The goals of a target that is
+     a view of tables change in any case: their last node is a `.reading`, the query that reads the view.
    - **A statement that looks up a table under a name** that is neither an input, nor declared, nor there before the run ends the verification with 3. Under
      such a name it said nothing about the pipeline. A declared table that no statement of the SQL reads is an input of the goals now: the requirement is
      judged, and a counterexample lists the rows of this table. The report has the members `tableNames` and `unreadTables` for these cases.
@@ -47,6 +49,7 @@ To move a project from `v0.1.0-dev.5`, in this order:
 5. Correct the proofs; `lake build` shows what is left.
    - The premise about the input tables: `inputsConform_iff.1 ha.1` becomes `inputsConform_iff.1 ha.1.1`.
    - A callee, as in step 3, also in the plan of a proof and in the `answers` of a counterexample.
+   - The place of a call or a scan (`Site`) has a third part: `⟨"p.mart.scores", []⟩` in a proof becomes `.top "p.mart.scores"`.
    - `post` and `pred` can read the moment of the run. A lemma with `s.post db t` or `a.holds db` for a requirement `s` or
      an assumption `a` it does not name ends with "failed to synthesize RunMoment". Take the moment as an implicit
      argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of
@@ -57,7 +60,8 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - A target with a FLOAT64 or ARRAY column: `Closure.Goal.storedTables` and `Closure.StoredSteps.table` take the place of
      `Closure.Goal.tables` and `Closure.Steps.table`, because such a value can change or fail when it is stored. The proof also has to
      show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`), and speaks of the
-     written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`.
+     written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`: it says
+     that the array can be written, not that its elements stay the same (`obtain ⟨ys, h⟩ := …`; finished: `ReviewEmbeddings/Proofs.lean` beside the example below).
      A finished example is `testdata/shop/contracts/flowtract/Contracts/ChurnScores/Proofs.lean`.
    - A run written out, in a witness or a counterexample (`RunWorld`): `⟨fun _ => ⟨0, by decide⟩, answers⟩` becomes
      `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`. The new parts are the values of the built-in functions that the
@@ -124,7 +128,12 @@ To move a project from `v0.1.0-dev.5`, in this order:
   contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
-  When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else. «report»
+  When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else.
+  The next steps and the summary name only the obstacles in the way of a final table; those of other nodes, an operation nothing depends on for example,
+  stand in the list of the nodes under `DETAILS`. Final tables whose SQL could not be analysed have a next step of their own (`readObstacles`).
+  A function the statements make themselves (`CREATE TEMP FUNCTION`) no longer counts as one that is not known.
+- **Tables with a STRING inside a STRUCT:** get their metadata with `bq show --format=json`. The rows of `INFORMATION_SCHEMA.COLUMNS` do for a
+  diagnosis, but `flowtract import-bq-schema` refuses them, because they do not say the collation of such a STRING.
 - `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
 
 ### Changed
@@ -132,6 +141,11 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **Premises to confirm outside** are listed by `translate` and `verify` only where the closure is concerned (the full-refresh request of dbt,
   declared partition expirations), and the report has each of them once. `read` can list more, and says so. In the JSON of `read`, `translate` and `verify` a warning about
   the full-refresh request has a new member `inClosure` (`true` or `false`): whether the model lies in the closure of the target.
+- **The text report of `verify` is shorter.** Of the premises to confirm outside it has only what somebody has to confirm, once, first what
+  concerns this pipeline; the reasons stand in the JSON report, and how to confirm each is a table in `docs/verify-guide.md` 6.2. What a result rests
+  on is listed by title, first what people of the project can look at or decide.
+- **Input tables that are views:** where a declared input has an array or a `FLOAT64` column, you are now asked to confirm that, if it is a view, it shows no
+  NULL array, no array with a NULL element and no -0.0. This was said before only among what a result rests on.
 - **The current date and time:** a goal now has the premise that the statements of a run that use them begin from 2000 to
   2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
   a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose

@@ -2,6 +2,7 @@ import Lean
 import Flowtract.Verify
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.OneRow
+import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.Recur
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Branches
@@ -108,7 +109,7 @@ def goalLemmas : List Name :=
     ``satShown_of_input, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
-    ``Rel.rowwise_once, ``Rel.rowwise_once_map,
+    ``Rel.rowwise_once, ``Rel.rowwise_once_map, ``Rel.table_rows, ``Closure.Steps.fits, ``Decls.Fits.typed,
     -- recursions
     ``Rel.recur_all, ``Rel.recur_mem, ``Rel.recur_base, ``Rel.recur_step, ``Rel.recur_level, ``Rel.recur_ends, ``Rel.recur_risks,
 -- no failure, and what a query keeps of the rows it reads
@@ -129,7 +130,7 @@ def stateLemmas : List Name :=
     -- a dbt microbatch, and partitions that are replaced
     ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.inWindow_some, ``Partitions.declared_step,
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
-    ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
+    ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
     -- a dbt snapshot
     ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.noEnd_eval,
     ``Merge.part_sublist, ``eq_alike]

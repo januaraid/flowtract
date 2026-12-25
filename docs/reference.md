@@ -277,7 +277,13 @@ into the proof goals, rejects proofs that use an unstated assumption, and report
 assumptions that have to be confirmed outside. Writing an assumption never makes an
 unsupported SQL feature verifiable. Within one pipeline project the upstream tables are
 part of the formal model; a table supplied by another project is an external input.
-«time: what holds when an input table changes during a run or between runs, and how a statement names one reading of it»
+An input table may change during a run and between runs, and Flowtract does not assume otherwise.
+Where several statements of a run read one input, each may find other rows, and every such
+reading has a name, `raw.orders@mart.sales`; `flowtract translate` lists them. A requirement that
+writes the plain `raw.orders` is proved only if it holds whichever reading is meant. One that depends on the
+reading names it, or states a premise about how the readings are related. A table that the
+project declares, a requirement looks up and the SQL does not read is an input of the
+goals too: the requirement is judged, and the report asks whether a join is missing.
 
 **Incremental updates** are modelled with the table state before the update as part of
 the input, without a verification method of their own. The state before the update is
@@ -1167,8 +1173,9 @@ are the three standard Lean axioms `propext`, `Classical.choice` and `Quot.sound
   which says nothing about the SQL. The memory limit does not bound the `flowtract`
   process itself (it no longer compiles the analyzer module when it starts; about
   0.2 GiB at the peak in one measurement of `verify` on the fixture). Not
-  covered by the time limit: the printing of the end, and the first judgement of the
-  command line by `translate`. If `flowtract` itself is killed, a program it started
+  covered by the time limit: the printing of the end. The first judgement of the command
+  line, which states the limits of the run, has a fixed limit of 60 seconds and 8,192
+  megabytes that no option changes; stopped by it the run ends with exit code 5. If `flowtract` itself is killed, a program it started
   ends with it on Windows; on Linux and macOS it may be left running. A run stopped by
   a limit ends with exit code 5, delivers no answer and writes no partial file (an
   output file is written whole or not at all). That a limit really stops a run is the

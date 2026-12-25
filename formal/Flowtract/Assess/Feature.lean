@@ -369,17 +369,18 @@ def ofType (kind : String) : Feature :=
   | some w => .type w
   | none => .otherType
 
-/-- 意味: 関数の名前（大文字にしたもの）を、`SAFE.` を除いて一覧で引く。 -/
+/-- 意味: 関数の名前を、`SAFE.` を除いて一覧で引く。大文字と小文字は区別しない。 -/
 def function? (name : String) : Option Feature :=
+  let name := upper name
   (Word.find? functionNames ((after? "SAFE." name).getD name)).map .function
 
-/-- 意味: SQL に書かれた関数の名前（大文字にしたもの）から。一覧は、解析器が知る関数の名前をすべて
+/-- 意味: SQL に書かれた関数の名前から。大文字と小文字は区別しない。一覧は、解析器が知る関数の名前をすべて
 含む。一覧に無く、`.` を含む名前は、利用者が定義した関数とみなす。`.` を含まない名前は、利用者が定義した
 関数か、一覧より新しい関数であり、どちらかは分からない。 -/
 def ofSqlFunction (name : String) : Feature :=
   match function? name with
   | some f => f
-  | none => if ((after? "SAFE." name).getD name).toList.contains '.' then .userFunction else .unknownFunction
+  | none => if ((after? "SAFE." (upper name)).getD name).toList.contains '.' then .userFunction else .unknownFunction
 
 /-- 意味: 解析器の答えの関数の名前（`GoogleSQL:` で始まる組み込みの関数、`$` で始まる演算子）から。
 組み込みの関数でなければ、利用者が定義した関数とする。 -/
@@ -389,7 +390,7 @@ def ofAnalyzerFunction (name : String) : Feature :=
     match Word.find? operatorNames op with
     | some w => .operator w
     | none => .otherFunction
-  | none, some fn => (function? (upper fn)).getD .otherFunction
+  | none, some fn => (function? fn).getD .otherFunction
   | none, none => .userFunction
 
 /-- 意味: シグネチャの選択肢の名前から。 -/

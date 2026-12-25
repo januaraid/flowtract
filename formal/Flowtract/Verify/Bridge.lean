@@ -26,13 +26,14 @@ open Flowtract.Translate (ContractDecl)
 
 /-! ## The premises a run states itself -/
 
-/-- 意味: 入力 `t` の、読み取りの名前の一覧 `among` での名前。複数の文が読む入力でなければ、空。 -/
-def readingsOf (among : List (String × List String)) (t : String) : List String := (among.filter (·.1 = t)).flatMap (·.2)
+/-- 意味: 複数の文が読む入力であるかどうか。その場合だけ、テーブル名だけの名前が、読み取りのどれを指すかが問題になる。 -/
+def Program.severally (P : Program) (t : String) : Bool := P.among.any (·.1 == t)
 
-/-- 意味: 外部入力テーブルのスキーマの前提。テーブルが在り、どの行も、宣言された列の型と REQUIRED に合う。複数の文が読む入力の、テーブル名だけの名前に
-ついては、読み取りのどれか 1 つの内容を指すことも述べる。これは名前の定義で、実際のテーブルについて確認することではない。 -/
-def schemaPremise (among : List (String × List String)) (t : Schema.Table) : Premise :=
-  ⟨.inputSchema, t.table :: readingsOf among t.table, .there, fun _ db => schemaHolds t db ∧ NamedBy (among.filter (·.1 = t.table)) db⟩
+/-- 意味: 外部入力テーブルのスキーマの前提。テーブルが在り、どの行も、宣言された列の型と REQUIRED に合う。複数の文が読む入力については、テーブル名だけの
+名前が、どれかの場合に起こる読み取りの内容を指すことも述べる（`Program.InCase`）。これは名前の定義で、実際のテーブルについて確認することではない。 -/
+def schemaPremise (P : Program) (t : Schema.Table) : Premise :=
+  ⟨.inputSchema, t.table :: if P.severally t.table then (P.inputs ++ P.states).map (·.table) else [], .either,
+    fun _ db => schemaHolds t db ∧ (P.severally t.table = true → ∃ p, P.InCase p db)⟩
 
 /-- 意味: 実行の前の状態（増分更新のテーブルと、前の内容を持ち越す操作のテーブル）についての、スキーマの前提。テーブルが在るなら、どの行も、期待する列の型に合う。どの行があるか、重複が無いか、
 値がどの範囲にあるかは、何も述べない。 -/
@@ -57,7 +58,7 @@ def Program.environmentPremise (P : Program) : Premise where
   origin := .environment
   tables := (P.inputs ++ P.states).map (·.table)
   presence := .either
-  pred E db := ∃ p st, P.Matches p db ∧ (P.at p).Fits E db st
+  pred E db := ∃ p st, P.InCase p db ∧ (P.at p).Fits E db st
 
 /-- **The premise on the moment of the run**, one for the whole product and only where the SQL uses the current time. It is about the clock
 of the listed statements and says nothing about dates and times in the input.
@@ -108,7 +109,7 @@ def Program.premiseRefs (P : Program) (ref : Schema.Table → String × Digest) 
 大きさを測る処理があれば実行環境の容量、現在の日付や時刻を使う文があれば実行の時点。作成者の前提は含まない。 -/
 def Program.premises (P : Program) (ref : Schema.Table → String × Digest) (all : List GoogleSql.Core.Contract) :
     List ((String × Digest) × Premise) :=
-  P.inputs.map (fun t => (ref t, schemaPremise P.among t)) ++ P.states.map (fun t => (stateRef ref t, statePremise t)) ++
+  P.inputs.map (fun t => (ref t, schemaPremise P t)) ++ P.states.map (fun t => (stateRef ref t, statePremise t)) ++
     P.contracts.map (fun c => (contractRef c, contractPremise all c)) ++
     (if P.sizes = [] then [] else [(P.environmentRef, P.environmentPremise)]) ++
     if P.clocks = [] then [] else [(P.clockRef, P.clockPremise)]
@@ -149,7 +150,7 @@ def resolveOf (closure : List (String × Digest)) (nodes : Stages) : Digest → 
 /-- 意味: 世界 `E` での、パイプラインの意味。入力のとおりに在るテーブルと無いテーブルについて、コードが許すどの実行も含む。測られる大きさが
 収まる実行について、成功しうるなら結果の行、起こりうるエラーがあるなら失敗。 -/
 def Program.outcomes (P : Program) (E : RunWorld) : Semantics Database Table := fun db o =>
-  ∃ p st, P.Matches p db ∧ (P.at p).Fits E db st ∧
+  ∃ p st, P.InCase p db ∧ (P.at p).Fits E db st ∧
     match o with
     | .success t => ((P.at p).run E db st).ok = true ∧ ((P.at p).run E db st).rows = t
     | .failure => ((P.at p).run E db st).errs ≠ []
@@ -175,32 +176,6 @@ variable {P : Program} {p : Case} {ref : Schema.Table → String × Digest} {L :
 theorem schemaHolds_restrict {t : Schema.Table} : schemaHolds t (restrictTo db [t.table]) ↔ schemaHolds t db := by
   simp [schemaHolds, restrictTo]
 
-theorem schemaPremise_holds [RunMoment] (among : List (String × List String)) (t : Schema.Table) : (schemaPremise among t).holds E db ↔
-    (∀ n ∈ readingsOf among t.table, (db n).isSome) ∧ schemaHolds t db ∧ ∀ x ∈ among, x.1 = t.table → ∃ r ∈ x.2, db x.1 = db r := by
-  have e1 : restrictTo db (t.table :: readingsOf among t.table) t.table = db t.table := by simp [restrictTo]
-  have e2 : NamedBy (among.filter (·.1 = t.table)) (restrictTo db (t.table :: readingsOf among t.table)) ↔ ∀ x ∈ among, x.1 = t.table → ∃ r ∈ x.2, db x.1 = db r := by
-    simp only [NamedBy, List.mem_filter, decide_eq_true_eq, and_imp]
-    refine forall_congr' fun x => forall_congr' fun hx => forall_congr' fun e => exists_congr fun r => and_congr_right fun hr => ?_
-    have : r ∈ readingsOf among t.table := List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨hx, by simpa using e⟩, hr⟩
-    rw [e, e1]; simp [restrictTo, this]
-  simp only [Premise.holds, schemaPremise, e2, List.forall_mem_cons]
-  simp only [schemaHolds, e1]
-  exact ⟨fun h => ⟨h.1.2, h.2⟩, fun h => ⟨⟨by obtain ⟨-, ⟨_, e, -⟩, -⟩ := h; simp [e], h.1⟩, h.2⟩⟩
-
-/-- The premises about the input tables, together: every table keeps to its declaration, and every plain name stands for a reading. -/
-theorem schemaPremises_hold [RunMoment] (h : ∀ x ∈ P.among, x.1 ∈ P.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ P.inputs.map (·.table)) :
-    (∀ t ∈ P.inputs, (schemaPremise P.among t).holds E db) ↔ (∀ t ∈ P.inputs, schemaHolds t db) ∧ NamedBy P.among db := by
-  simp only [schemaPremise_holds]
-  constructor
-  · refine fun k => ⟨fun t ht => (k t ht).2.1, fun x hx => ?_⟩
-    obtain ⟨t, ht, e⟩ := List.mem_map.1 (h x hx).1
-    exact (k t ht).2.2 x hx e.symm
-  · refine fun k t ht => ⟨fun n hn => ?_, k.1 t ht, fun x hx _ => k.2 x hx⟩
-    obtain ⟨x, hx, hn⟩ := List.mem_flatMap.1 hn
-    obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ((h x (List.mem_filter.1 hx).1).2.2 n hn)
-    obtain ⟨_, e, -⟩ := k.1 u hu
-    simp [e]
-
 theorem statePremise_holds [RunMoment] (t : Schema.Table) : (statePremise t).holds E db ↔ ((db t.table).isSome → schemaHolds t db) := by
   simp only [Premise.holds, statePremise, schemaHolds_restrict, List.mem_singleton, forall_eq]
 
@@ -222,19 +197,19 @@ theorem conforms_iff [RunMoment] {cs : List ContractDecl} : E.Conforms (Model.co
     obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.1 hx
     exact h c hc y hy n _ (List.mem_singleton.2 rfl)
 
-/-- 意味: パイプラインの入力が満たす前提。入力テーブルの行、実行の前の状態がある場合のその行、作成者の前提。複数の文が読む入力の、テーブル名だけの名前は、読み取りのどれかを指す。 -/
+/-- 意味: パイプラインの入力が満たす前提。入力テーブルの行、実行の前の状態がある場合のその行、作成者の前提。 -/
 def Program.Admissible [RunMoment] (P : Program) (as : List AssumptionDef) (db : Database) : Prop :=
-  (∀ t ∈ P.inputs, schemaHolds t db) ∧ (∀ t ∈ P.states, (db t.table).isSome → schemaHolds t db) ∧ (∀ a ∈ as, a.holds db) ∧ NamedBy P.among db
+  (∀ t ∈ P.inputs, schemaHolds t db) ∧ (∀ t ∈ P.states, (db t.table).isSome → schemaHolds t db) ∧ ∀ a ∈ as, a.holds db
 
 theorem Program.admissible_at [RunMoment] {as : List AssumptionDef} (h : P.Matches p db) :
-    Verify.Admissible (P.at p) as db ∧ (∀ n ∈ (P.at p).absent, db n = none) ∧ NamedBy (P.at p).among db ↔ P.Admissible as db := by
+    Verify.Admissible (P.at p) as db ∧ (∀ n ∈ (P.at p).absent, db n = none) ↔ P.Admissible as db := by
   simp only [Verify.Admissible, inputsConform, Program.at, List.mem_append, or_imp, forall_and, List.mem_filter, List.forall_mem_map, and_imp,
     Program.Admissible, Bool.not_eq_true']
   constructor
-  · rintro ⟨⟨⟨h1, h2⟩, h3⟩, -, h4⟩
-    exact ⟨h1, fun t ht hs => h2 t ht ((h t ht).trans hs), h3, h4⟩
-  · rintro ⟨h1, h2, h3, h4⟩
-    exact ⟨⟨⟨h1, fun t ht hp => h2 t ht ((h t ht).symm.trans hp)⟩, h3⟩, fun t ht hp => by simpa [hp] using (h t ht).symm, h4⟩
+  · rintro ⟨⟨⟨h1, h2⟩, h3⟩, -⟩
+    exact ⟨h1, fun t ht hs => h2 t ht ((h t ht).trans hs), h3⟩
+  · rintro ⟨h1, h2, h3⟩
+    exact ⟨⟨⟨h1, fun t ht hp => h2 t ht ((h t ht).symm.trans hp)⟩, h3⟩, fun t ht hp => by simpa [hp] using (h t ht).symm⟩
 
 theorem Program.matches_of_runs {all : List GoogleSql.Core.Contract} {as : List AssumptionDef} {st : Nat → Step}
     (h : Runs (P.at p) all as E db st) : P.Matches p db := by
@@ -250,12 +225,36 @@ def caseOf (db : Database) : Case := fun n => ⟨(db n).isSome, false⟩
 
 theorem Program.matches_caseOf : P.Matches (caseOf db) db := fun _ _ => rfl
 
-theorem environment_holds [RunMoment] (hw : P.WellTyped L.contracts) : P.environmentPremise.holds E db ↔ ∃ p st, P.Matches p db ∧ (P.at p).Fits E db st := by
+theorem inCase_restrict (hw : P.WellTyped L.contracts) {ns : List String} (hn : ∀ n ∈ (P.inputs ++ P.states).map (·.table), n ∈ ns) :
+    P.InCase p (restrictTo db ns) ↔ P.InCase p db := by
+  have hs : ∀ n ∈ (P.inputs ++ P.states).map (·.table), restrictTo db ns n = db n := fun n h => by simp [restrictTo, hn n h]
+  have hi : ∀ n ∈ P.inputs.map (·.table), restrictTo db ns n = db n := fun n h => hs n (List.map_append ▸ List.mem_append_left _ h)
+  refine and_congr (forall_congr' fun t => forall_congr' fun ht => ?_) (forall_congr' fun x => forall_congr' fun hx => exists_congr fun r => and_congr_right fun hr => ?_)
+  · rw [hs _ (List.mem_map_of_mem (List.mem_append_right _ ht))]
+  · obtain ⟨a, -, b⟩ := hw.amongAt p x hx
+    rw [hi _ a, hi _ (b r hr)]
+
+/-- The premises about the input tables, together: every table keeps to its declaration, and the plain names stand for readings of one case. -/
+theorem schemaPremises_hold [RunMoment] (hw : P.WellTyped L.contracts) :
+    (∀ t ∈ P.inputs, (schemaPremise P t).holds E db) ↔ (∀ t ∈ P.inputs, schemaHolds t db) ∧ (P.among ≠ [] → ∃ p, P.InCase p db) := by
+  have one : ∀ t ∈ P.inputs, ((schemaPremise P t).holds E db ↔ schemaHolds t db ∧ (P.severally t.table = true → ∃ p, P.InCase p db)) := fun t _ => by
+    simp only [Premise.holds, schemaPremise]
+    refine and_congr (by simp [schemaHolds, restrictTo]) (forall_congr' fun hs => exists_congr fun p => ?_)
+    exact inCase_restrict hw fun n hn => List.mem_cons_of_mem _ (by simpa only [hs, ↓reduceIte] using hn)
+  rw [forall_congr' fun t => forall_congr' (one t)]
+  constructor
+  · refine fun k => ⟨fun t ht => (k t ht).1, fun hne => ?_⟩
+    obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hne
+    obtain ⟨t, ht, e⟩ := List.mem_map.1 (hw.among x hx).1
+    exact (k t ht).2 (List.any_eq_true.2 ⟨x, hx, by simp [e]⟩)
+  · refine fun k t ht => ⟨k.1 t ht, fun hs => k.2 fun e => ?_⟩
+    simp [Program.severally, e] at hs
+
+theorem environment_holds [RunMoment] (hw : P.WellTyped L.contracts) : P.environmentPremise.holds E db ↔ ∃ p st, P.InCase p db ∧ (P.at p).Fits E db st := by
   simp only [Premise.holds, Program.environmentPremise]
   have hs : ∀ t ∈ P.inputs ++ P.states, restrictTo db ((P.inputs ++ P.states).map (·.table)) t.table = db t.table := fun t ht => by
     simp only [restrictTo, List.mem_map_of_mem ht, ↓reduceIte]
-  refine exists_congr fun p => exists_congr fun st => and_congr (forall_congr' fun t => forall_congr' fun ht => ?_) ?_
-  · rw [hs t (List.mem_append_right _ ht)]
+  refine exists_congr fun p => exists_congr fun st => and_congr (inCase_restrict hw fun _ h => h) ?_
   · have he : ∀ n, (((P.at p).decls L.contracts).tables n).isSome → restrictTo db ((P.inputs ++ P.states).map (·.table)) n = db n := by
       intro n hn
       simp only [Model.decls, Option.isSome_map, List.find?_isSome, decide_eq_true_eq, Program.at, List.mem_append, List.mem_filter] at hn
@@ -320,7 +319,7 @@ as a premise is missing from the list, whatever its origin.
 theorem premises_iff {resolve : Digest → Option Stage} {user : AssumptionSet} {as : List AssumptionDef} (h : Resolves P ref L user as) :
     asDenote (P.elab resolve ref L) (P.allRefs ref user) E db ↔
       E.Conforms (Model.contractsOf ⟨"", [], P.contracts, [], [], [], [], []⟩ L.contracts) ∧ @Program.Admissible (P.moment E) P as db ∧
-        (∃ p st, P.Matches p db ∧ (P.at p).Fits E db st) ∧ MomentsFit P.clocks P.order E := by
+        (∃ p st, P.InCase p db ∧ (P.at p).Fits E db st) ∧ MomentsFit P.clocks P.order E := by
   letI : RunMoment := P.moment E
   have h1 : ∀ p ∈ P.premises ref L.contracts, (P.elab resolve ref L).lib.assume p.1 = some p.2 := fun p hp => by
     simp only [Program.elab, withPremises, find_ref (P.premises_refs ref L.contracts ▸ h.distinct) p hp]
@@ -332,14 +331,20 @@ theorem premises_iff {resolve : Digest → Option Stage} {user : AssumptionSet} 
       have : p.1 = a := by simpa using List.find?_some hf
       exact absurd (P.premises_refs ref L.contracts ▸ this ▸ List.mem_map_of_mem (List.mem_of_find?_eq_some hf)) (h.disjoint a ha)
   have hp : (∀ p ∈ P.premises ref L.contracts, p.2.holds E db) ↔ ((∀ t ∈ P.inputs, schemaHolds t db) ∧
-      NamedBy P.among db ∧ (∀ t ∈ P.states, (db t.table).isSome → schemaHolds t db)) ∧ E.Conforms (Model.contractsOf ⟨"", [], P.contracts, [], [], [], [], []⟩ L.contracts) ∧
-      (∃ p st, P.Matches p db ∧ (P.at p).Fits E db st) ∧ MomentsFit P.clocks P.order E := by
-    simp only [Program.premises, List.mem_append, or_imp, forall_and, List.forall_mem_map, schemaPremises_hold h.typed.among, statePremise_holds, conforms_iff (db := db), and_assoc]
-    refine and_congr Iff.rfl (and_congr Iff.rfl (and_congr Iff.rfl (and_congr Iff.rfl (and_congr ?_ ?_))))
+      (P.among ≠ [] → ∃ p, P.InCase p db) ∧ (∀ t ∈ P.states, (db t.table).isSome → schemaHolds t db)) ∧ E.Conforms (Model.contractsOf ⟨"", [], P.contracts, [], [], [], [], []⟩ L.contracts) ∧
+      (∃ p st, P.InCase p db ∧ (P.at p).Fits E db st) ∧ MomentsFit P.clocks P.order E := by
+    simp only [Program.premises, List.mem_append, or_imp, forall_and, List.forall_mem_map, schemaPremises_hold h.typed, statePremise_holds, conforms_iff (db := db), and_assoc]
+    refine and_congr Iff.rfl (and_congr_right fun hc => and_congr Iff.rfl (and_congr Iff.rfl (and_congr ?_ ?_)))
     · split
       · rename_i hs
         simp only [List.not_mem_nil, false_imp_iff, implies_true, true_iff]
-        exact ⟨caseOf db, fun _ => {}, P.matches_caseOf, P.fits_of_nil h.typed hs _ _⟩
+        have ⟨p, hp⟩ : ∃ p, P.InCase p db := by
+          by_cases e : P.among = []
+          · refine ⟨caseOf db, P.matches_caseOf, fun x hx => ?_⟩
+            obtain ⟨y, hy, -⟩ := Program.mem_amongAt hx
+            rw [e] at hy; cases hy
+          · exact hc e
+        exact ⟨p, fun _ => {}, hp, P.fits_of_nil h.typed hs _ _⟩
       · simp [environment_holds h.typed]
     · split
       · rename_i hs; simp [hs, Program.order, momentsFit_nil]
@@ -355,22 +360,22 @@ theorem premises_iff {resolve : Digest → Option Stage} {user : AssumptionSet} 
   simp only [List.mem_append, or_imp, forall_and]
   refine (and_congr (hm.trans hp) hu).trans ?_
   constructor
-  · rintro ⟨⟨⟨a, e, a'⟩, b, c⟩, d⟩; exact ⟨b, ⟨a, a', d, e⟩, c⟩
-  · rintro ⟨b, ⟨a, a', d, e⟩, c⟩; exact ⟨⟨⟨a, e, a'⟩, b, c⟩, d⟩
+  · rintro ⟨⟨⟨a, -, a'⟩, b, c⟩, d⟩; exact ⟨b, ⟨a, a', d⟩, c⟩
+  · rintro ⟨b, ⟨a, a', d⟩, ⟨p, st, e, f⟩, c⟩; exact ⟨⟨⟨a, fun _ => ⟨p, e⟩, a'⟩, b, ⟨p, st, e, f⟩, c⟩, d⟩
 
 /-- 題名: どの場合の実行も、一覧の前提をすべて満たす。逆に、それらを満たす入力には、対応する場合の実行がある -/
 theorem runs_iff {resolve : Digest → Option Stage} {user : AssumptionSet} {as : List AssumptionDef} (h : Resolves P ref L user as) {st : Nat → Step} :
     Runs (P.at p) L.contracts as E db st ↔
-      asDenote (P.elab resolve ref L) (P.allRefs ref user) E db ∧ P.Matches p db ∧ (P.at p).Fits E db st := by
+      asDenote (P.elab resolve ref L) (P.allRefs ref user) E db ∧ P.InCase p db ∧ (P.at p).Fits E db st := by
   rw [premises_iff h]
   letI : RunMoment := P.moment E
   constructor
   · intro hr
     have hm := Program.matches_of_runs hr
-    exact ⟨⟨hr.world, (P.admissible_at hm).1 ⟨hr.input, hr.absent, hr.named⟩, ⟨p, st, hm, hr.sizes⟩, hr.clock⟩, hm, hr.sizes⟩
+    exact ⟨⟨hr.world, (P.admissible_at hm).1 ⟨hr.input, hr.absent⟩, ⟨p, st, ⟨hm, hr.named⟩, hr.sizes⟩, hr.clock⟩, ⟨hm, hr.named⟩, hr.sizes⟩
   · rintro ⟨⟨hw, ha, -, hc⟩, hm, hs⟩
-    obtain ⟨h1, h2, h3⟩ := (P.admissible_at hm).2 ha
-    exact ⟨hw, h1, h2, hs, hc, h3⟩
+    obtain ⟨h1, h2⟩ := (P.admissible_at hm.1).2 ha
+    exact ⟨hw, h1, h2, hs, hc, hm.2⟩
 
 /-! ## The bridges -/
 
@@ -454,10 +459,10 @@ theorem sat_iff (h : Resolves P ref L user as) :
   constructor
   · rintro ⟨E, db, hf, ha⟩
     obtain ⟨-, -, ⟨p, st, hm, hs⟩, -⟩ := (premises_iff h).1 ha
-    exact ⟨p, fun t ht => (hm t ht).trans (hf t ht), E, db, st, (runs_iff h).2 ⟨ha, hm, hs⟩⟩
+    exact ⟨p, fun t ht => (hm.1 t ht).trans (hf t ht), E, db, st, (runs_iff h).2 ⟨ha, hm, hs⟩⟩
   · rintro ⟨p, hf, E, db, st, hr⟩
     obtain ⟨ha, hm, -⟩ := (runs_iff (resolve := resolve) h).1 hr
-    exact ⟨E, db, fun t ht => (hm t ht).symm.trans (hf t ht), ha⟩
+    exact ⟨E, db, fun t ht => (hm.1 t ht).symm.trans (hf t ht), ha⟩
 
 end
 

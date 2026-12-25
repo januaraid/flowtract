@@ -262,7 +262,7 @@ SELECT customer_id, `my-project.tools.grade`(customer_id) AS grade FROM `my-proj
 SELECT customer_id, grade, `my-project.tools.grade`(customer_id) AS grade_now FROM `my-project.mart.grades`
 ```
 
-1. 契約を書き、`flowtract.toml` の `[catalog]` に `contracts = "Shop.contracts"` と書く。
+1. 契約を書き、`flowtract.toml` の `[catalog]` に `contracts = "Shop.contracts"` と書く。契約を新しいモジュールに書いたら、そのモジュールを、`[verify]` の `specification` に挙げたモジュール（`Shop.Requirements` など）で `import` する。ほかのモジュールは、契約とスキーマを読むときにビルドされない。
 
 ```lean
 import Flowtract.Verify
@@ -294,18 +294,18 @@ def gradesAgree : ReqDef :=
 ```
 
 3. `flowtract translate` で、契約が SQL の呼び出しに使われること（答えの `contracts`）と、外部で確かめる前提を見る。あとは 4 章と 5 章のとおりに進める。
-   証明の中で契約を使うところは、次の形になる。`E` は 1 回の実行、`n` と `m` は 2 つの呼び出しのノード、`p` と `q` はノードの中での場所である（`model` は、生成されたモジュールの定義。証明のモジュールでは、
+   証明の中で契約を使うところは、次の形になる。`E` は 1 回の実行、`s` と `s'` は 2 つの呼び出しの場所（ノードと、その中での位置）である（`model` は、生成されたモジュールの定義。証明のモジュールでは、
    `Flowtract`、`Flowtract.Verify`、`Flowtract.GoogleSql.Core` と、生成されたモジュールの名前空間を開いておく）。
 
 ```lean
 /-- 題名: 契約の `same` により、どのノードのどの呼び出しでも、同じ顧客番号の格付けは等しい -/
 theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
-    {n m : String} {p q : List Nat} {a v u : Value} (ha : Row.Typed [a] [.int64])
-    (h1 : E.ext ⟨n, p⟩ grade.callee ⟨[], [[a]]⟩ = .ok [[v]])
-    (h2 : E.ext ⟨m, q⟩ grade.callee ⟨[], [[a]]⟩ = .ok [[u]]) : v = u := by
+    {s s' : Site} {a v u : Value} (ha : Row.Typed [a] [.int64])
+    (h1 : E.ext s grade.callee ⟨[], [[a]]⟩ = .ok [[v]])
+    (h2 : E.ext s' grade.callee ⟨[], [[a]]⟩ = .ok [[u]]) : v = u := by
   have typed : grade.TypedArgs ⟨[], [[a]]⟩ :=
     ⟨trivial, fun _ hr => List.mem_singleton.1 hr ▸ ha, fun _ => rfl⟩
-  have := (hE n grade List.mem_cons_self).same _ rfl ⟨n, p⟩ ⟨m, q⟩ _ _ _ _
+  have := (hE s.node grade List.mem_cons_self).same _ rfl s s' _ _ _ _
     trivial typed typed (grade.alike_refl _ _) h1 h2
   simpa using List.perm_singleton.1 this
 ```
@@ -445,11 +445,11 @@ def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 
 
 | 要件 | 書き方 | 理由 |
 | --- | --- | --- |
-| 注文番号は NULL でない | `raw.orders` と書く | どちらの文が読んだ内容でも成り立つ |
-| 金額は正の数である | 同じ | 同じ |
+| 出力の注文番号は NULL でなく、金額は正の数である | 入力を引かない | 出力だけについて述べている |
+| 出力のうち番号が 1000 より小さい注文は、注文のテーブルに、同じ金額で在る。その注文は、もう加わらず、変わらない（前提 `fixedRows`） | `raw.orders` と書く | どの文が読んだ内容と比べても成り立つ |
 | 売上の合計は、注文の金額の合計に等しい | `raw.orders@mart.sales` と書く | どちらの文が読んだ注文と比べるかで、結果が変わる |
 
-この 3 つを書いた例は `testdata/shop/readings/` にある。
+これらと、前提のもとでテーブルの名前だけを使う要件（移した注文は、もう変わらない）を書いた例は `testdata/shop/readings/` にある。
 
 **読み取りの名前。** データベース `db` から入力を引くときの名前である。どれも、プロジェクトからの完全な名前で書く。
 
@@ -460,13 +460,13 @@ def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 
 | 1 つのノードの中に複数ある | `raw.orders@ops.load/mart.log` のように、その文が書くテーブルも付ける |
 | そのうち、同じテーブルを書く文が複数ある | `raw.orders@ops.load/mart.log(1/2)` のように、何番目かも付ける |
 
-増分更新のノードでは、作成、更新、全件更新は、1 回の実行にどれか 1 つなので、同じ名前になる。
+増分更新のノードの作成、更新、全件更新は、1 回の実行にどれか 1 つである。それぞれが入力を 1 度だけ読むなら、名前は同じである。更新だけが 2 度読むなら、作成は `raw.orders@mart.log/mart.log`、更新は `raw.orders@mart.log/mart.log(1/2)` と `(2/2)` のように、場合によって名前が違う。その場合に起こらない読み取りの行については、何も言えない。入力を読む文が 1 つも無い場合では、テーブルの名前だけの名前も、宣言に合うどんな内容でもありうる。
 
 名前の一覧は、対象について `flowtract translate` を実行すると、答えの `readings` にある。そこに無い入力は、テーブルの名前のままである。
 
 名前は、対象ごとに決まる。同じ読み取りが、ある対象では `raw.orders`、別の対象では `raw.orders@mart.sales` になりうる。複数の対象で共有する定義は、名前を引数にし（`def uniqueOrders (r : String) : AssumptionDef := everyRead [r] …`）、対象ごとに定数を 1 つ書く。
 
-- 複数の文が読む入力では、テーブルの名前だけの `raw.orders` は、読み取りのどれか 1 つの内容を指し、どれであるかは決まっていない。だから、この名前を使った要件は、どの読み取りと読んでも成り立つときにだけ、証明できる。`everyRead` で読み取りのすべてについて述べた前提は、この名前にも効く。既定で最後の読み取りになることは無い。
+- 複数の文が読む入力では、テーブルの名前だけの `raw.orders` は、その場合（作成、更新、全件更新）に起こる読み取りのどれか 1 つの内容を指し、どれであるかは決まっていない。だから、この名前を使った要件は、どの読み取りと読んでも成り立つときにだけ、証明できる。`everyRead` で読み取りのすべてについて述べた前提は、この名前にも効く。既定で最後の読み取りになることは無い。
 - 後から、同じ入力を読む文を加えると、`raw.orders` だけで書いていた要件は、証明できなくなることがある。黙って別の読み取りを指すようになることは無い。
 - `(1/2)` のように順番で見分ける文は、**順番を入れ替えると、名前の指す文も入れ替わり、Flowtract はそれに気づけない。** 作業パッケージ、`check`、報告は、名前の横に、それが指す文の位置と最初の行を示すので、見比べる。
 
@@ -494,7 +494,7 @@ def uniqueOrders : AssumptionDef :=
 
 - 入力と、その読み取り。
 - 実行の前から在る、増分更新のテーブルの内容。
-- 宣言してあるのに、SQL のどの文も読まないテーブル。例えば「返金済みの注文は出力に無い」という要件が `raw.refunds` を引き、SQL が結合を忘れているときである。このテーブルも証明目標の入力になる。要件は、どんな行があっても成り立つときにだけ証明できる。反例は、このテーブルの行も `inputs` に書く。報告は、要件の横に `unreadTables`（文の報告では `table not read`）を付け、結合の書き忘れを疑うよう述べる。作成者の前提は、このようなテーブルについて述べられない（3）。
+- 宣言してあるのに、SQL のどの文も読まないテーブル。例えば「返金済みの注文は出力に無い」という要件が `raw.refunds` を引き、SQL が結合を忘れているときである。このテーブルも証明目標の入力になる。要件は、どんな行があっても成り立つときにだけ証明できる。反例は、このテーブルの行も `inputs` に書く。報告は、要件の横に `unreadTables`（文の報告では `table not read`）を付け、結合の書き忘れを疑うよう述べる。作成者の前提は、このようなテーブルについて述べられない（3）。前に使えていた前提がこの理由で断られたら、SQL から結合が消えていないかを確かめる。要件がこのようなテーブルを新しく引くと、モデルの入力が増えるので、対象のどの証明目標も変わる。
 
 断られる名前には、途中で作るテーブル（`mart.customers`）が含まれる。それについての要件は、元になる入力について書く。対象そのものの行は、データベースからは引かず、文の引数の出力で述べる。
 
@@ -698,7 +698,7 @@ COUNT の結果が INT64 に収まることのように、実行環境から来�
 
 1. **データ**: 型 `Flowtract.Verify.Counterexample` の定数。欄は次のとおり。
    - `inputs`: 宣言した外部入力テーブルごとの行。行は、値のモデルの列の値を、宣言の順に、**過不足なく**並べたものである。
-     `Value.int 7`、`Value.int (-3)`、`Value.bool true`、`Value.str "a"`、NULL は `none` と書く。
+     `Value.int 7`、`Value.int (-3)`、`Value.bool true`、`Value.str "a"`、NULL は `none` と書く。ほかの型は、`some (.date 0)`、`some (.float (.ofBits 0))`（64 ビットの並びを数で）、`some (.bytes [1, 2])` のように書く。列ごとの見本は、作業パッケージにある。
      内容を保つテーブル（増分更新）が実行の前から在る場合は、**その前の内容も `inputs` に書く**（行が無くても `("mart.sales", [])` と書く）。書かなければ、そのテーブルがまだ無い、初回の作成の反例になる。
    - `refresh`: 全件更新を求めるノードの名前。プロジェクトが全件更新を許しているノードだけを書ける。
    - `shown`: 実行が示すもの。成功なら `.success [行…]` で対象テーブルの行、実行時エラーなら `.failure <エラーの種類>`。
@@ -930,7 +930,7 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 | ほかの MERGE | `Merge.steps` と、`Merge.Rules` の `insertOnly_rows`・`updateOnly_rows` | 補題の結論のとおり |
 
 ON FALSE の MERGE になるのは、パーティションを入れ替える `insert_overwrite` と、`unique_key` の無い dbt の増分更新（行を足すだけで、DELETE は無い）である。
-`insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は `Rel.setTo_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。`copy_partitions` では、分割の値が NULL か 1000 年より前の行が無いことを確かめる ASSERT が、その前に加わる。中間テーブルにそのような行が無いことを示せば、`Rel.assertNone_risks` で進む（`Flowtract.GoogleSql.Core.Merge.Asserts`）。
+`insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は、Dataform なら `Rel.setTo_rows`、STRUCT から取り出す dbt なら `Rel.setToField_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。`copy_partitions` では、分割の値が NULL か 1000 年より前の行が無いことを確かめる ASSERT が、その前に加わる。中間テーブルにそのような行が無いことを示せば、`Rel.assertNone_risks` で進む（`Flowtract.GoogleSql.Core.Merge.Asserts`）。
 BigQuery は NULL の要素を持つ配列を書き込めないので、一覧に NULL が無いことを示す（`Rel.arrayAgg_ignoreNulls`、`Rel.arrayAgg_rows`）。変数を読む文が失敗しないことは `Rel.reads_variable` で分かる。
 配列の列があるので、場合ごとの証明は `Goal.storedTables` で始める。例は `OverwriteTest/` にある。
 
@@ -1012,7 +1012,9 @@ flowtract verify \
   成果物が公式 CLI の出力そのままであること、閉包の外から書き込まれないこと、フレームワークが標準の文でテーブルを作り、更新すること、など。
   対象がテーブルを読む論理ビューなら、テーブルができた後に読むこと、読むときに上流のテーブルがその実行の結果のままであることも並ぶ。ビューが直接読む外部入力テーブルの行は、その実行のときと違ってよい（読み取りの 1 つとして扱う。3.5 節）。読む時刻と読む人は、実行のときと違ってよい（ビューの中の `SESSION_USER` は、読む人のもの）。
   **コンパイル済みの SQL が BigQuery で有効であること（外部の前提）は、データに依る実行時エラーが無いことを含まない。** それは前提ではなく、
-  正常実行の命題として証明する（報告の `sqlValidityScope`）。割り当て、資源の上限、権限、フレームワークやジョブの失敗は、形式意味論に無く、対象外である。
+  正常実行の命題として証明する。割り当て、資源の上限、権限、フレームワークやジョブの失敗は、形式意味論に無く、対象外である（正常実行の節が、そう述べる）。
+  それぞれを何で確かめるかは、6.2 節の表にある。
+  対象がビューのとき検証していないことは、前提ではないので、前提には並ばない。1 行目の近くの `Scope of a view target` にある（JSON では `targetScope`）。
 - **信頼境界**: この検証が拠っていて、証明していないこと（解析器、形式意味論が BigQuery の意味であること、Lean のカーネルとツールチェーン、ほか）。
 - **どの命題にも当たらない証拠**（あれば、検証は成立しない）、読み取りの警告、解析しなかったノード。
 
@@ -1109,6 +1111,38 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 - 成果物を指定するときは、`--framework`・`--dialect`・`--engine`・`--compiled` をすべて、`--results` と一緒に指定する（そうでなければ 2）。
 - **画面での見え方**（`flowtract docs-site` で組み立てたページ。`docs/viewer-spa-design.md` 5 章）: 保存した結果は、照合の状態（「一致」「一致しない（再検証が必要）」「一致するか確認できない」）と、何と何を比べたか（開くと識別ごとの値と結果）と一緒に示す。一致するときだけ、命題・条件・要件の証明状況と目的ツリーの数を、いまの状況として示す。一致しないか確認できないときは、それらを「保存した時点の対象についての記録」として要件詳細にだけ、保存したときの条件の文とともに示し（ほかの要件を変えても失われない）、一覧・横の一覧・目的ツリーには ⚠ の印だけを出す。状況は、識別子・種類・要件・属する条件・文（名前とダイジェスト）・前提がいまの命題と同じ記録にだけ付く。命題の前提には、保存した実行での使われ方（使った・使わなかった・確定できない）を添える。検証結果が無いときも、要件のレビューに使える（状況は示さない）。
 - **置き方の例**: 同じ Git リポジトリの中で、`flowtract/`（要件と証明）の横に `flowtract-results/` を置く（README の「Recommended layout」）。
+
+### 6.2 外部の前提を、何で確かめるか
+
+文の報告は、確認することだけを、同じことは 1 度だけ書く。その項目の名前（かっこの中は、カタログでの名前）から引く。並ぶのは、このパイプラインに当たるものだけである。理由などの説明を含む全文は、JSON の `outsidePremises` にある。確かめるのは Flowtract の外で、Flowtract は結果を受け取らない。
+「個別」は、このパイプラインのテーブルや設定を見るもの。「共通」は、実行のしかたを一度決めれば、どのパイプラインでも同じもの。
+
+| 項目 | 確かめること | 確かめ方 | |
+|---|---|---|---|
+| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない。`REQUIRED` の列が、実行するアカウントに NULL と見えない。**入力がビューなら**、配列が NULL でも NULL の要素を持つものでもなく、`FLOAT64` に -0.0 が無い | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト。`type` が `VIEW` なら、ビューの SQL を見る（配列は `IFNULL(列, [])` と `ARRAY_AGG(… IGNORE NULLS)`、-0.0 は `列 + 0.0` で除ける）。`REQUIRED` の列の `policyTags` に、NULL に見せるマスキングが無いことを見る | 個別 |
+| `Existing tables`（既にあるテーブルのスキーマ） | 増分更新のテーブルが、報告に並ぶ列を持ち、作成の文に無い制限を持たない | 同じ `bq show`。最後に作り直した後で、SQL の列や設定を変えていないかを、Git の履歴で見る | 個別 |
+| `Contracts`（外部の処理の契約） | モデルや関数が、契約の条項を守る | 契約に書いた根拠（公式文書の箇所など）を見直す。根拠が文書に無い条項は、そのモデルや関数の管理者に聞く | 個別 |
+| 作成者が明示した前提 | 前提の文のとおり | dbt のテスト、Dataform のアサーション、または 1 回の集計クエリ。データで分からないものは、元のシステムの担当者に聞く | 個別 |
+| `Expiration`（テーブルと行の期限） | 期限の前に読む。宣言に無い分割の期限が無い | `bq show --format=prettyjson` で、テーブルの `expirationTime` と `timePartitioning.expirationMs`、データセットの `defaultTableExpirationMs` と `defaultPartitionExpirationMs` を見る | 個別 |
+| `Default collation`（既定の照合順序） | テーブルを作るデータセットに、既定の照合順序が無い | `bq show --format=prettyjson <データセット>` に `defaultCollation` が無いこと | 個別 |
+| `Default time zone`（既定のタイムゾーン） | 文を実行する環境の既定が UTC。対象がビューなら、読む側も | パイプラインと同じプロジェクトと設定で `SELECT @@time_zone` を実行する。ビューを読む側は、読む人に聞く。SQL に `'Asia/Tokyo'` などと書けば、この項目は無くなる | 個別 |
+| `Hidden rows and values`（行と値を隠す設定） | 実行するアカウントに、すべての行が本当の値で見える | `bq ls --row_access_policies <テーブル>` と、`bq show --format=prettyjson` の列の `policyTags`。分からなければ、データの管理者に聞く | 個別 |
+| `Inputs that one statement reads several times`（1 つの文が何度も参照する入力） | 並ぶ入力が、文の途中で変わらない | `bq show` の `type` が `TABLE` なら、それでよい。`EXTERNAL` や `VIEW` なら、もとのファイルや関数を見る | 個別 |
+| `Contents at an earlier point in time`（過去の時点の内容） | 時点がタイムトラベルの期間の中にあり、そのとき、宣言した列を持つテーブルだった | データセットの `maxTimeTravelHours`、テーブルの作成日時と変更の履歴 | 個別 |
+| `Reading the view`（ビューを読む時点） | もとのテーブルが、最後まで終わった 1 回の実行の結果のとき読む。マテリアライズドビューでは、もとのテーブルを、ビューの後に作り直していない | 読む時刻と実行の時刻を比べる。マテリアライズドビューは、一度読んでみて、断られないこと | 個別 |
+| `Contents behind the rows of the view`（ビューが返す行の時点） | 古い内容や、時点の違う内容でも、明示した前提が成り立つ | 前提を 1 つずつ見て、1 行ごとのものか、複数の行やテーブルにわたるものかを分ける。わたるものがあれば、`max_staleness` を外す | 個別 |
+| `Statements of single nodes`（ノードが送る文の条件） | 報告に文ごとに並ぶこと | 並ぶ文に従う。丸め方の既定は `bq show` の `defaultRoundingMode` で分かる | 個別 |
+| `Full-refresh flag`（フルリフレッシュの指定。dbt） | 並ぶモデルの SQL が、`--full-refresh` の有無で変わらない | モデルとマクロを `FULL_REFRESH` で検索する | 個別 |
+| `Jobs sent again`（ジョブの送り直し） | 並ぶノードで、途中で止まったジョブを、自動で送り直さない | Dataform は `--action-retry-limit` を付けない。BigQuery の内部エラーの後には、Dataform が自分で送り直すことがあるので、実行の記録で、1 度だけ送られたことを見る。dbt は、接続の設定の `job_retries` を 0 にする。止まったときは、全件更新でやり直すか、書かれた行を見てから続ける | 共通 |
+| `Moment of the run`（実行の時点） | 文が、実行の順に始まる。日時が 2000 年から 2099 年まで | 実行の順序を変えて動かさない | 共通 |
+| `Capacity of the environment`（実行環境の容量） | 件数や長さが INT64 に収まる | 桁の見当で足りる（9,223,372,036,854,775,807 まで） | 共通 |
+| `Compiled artifacts`（成果物） | 検証した成果物が、実行するプロジェクトを、実行と同じ設定でコンパイルしたもの | 実行と同じコミット、同じ変数と対象で、公式 CLI がコンパイルしたものを渡す。報告のファイルの SHA-256 で、どれを検証したかが分かる | 共通 |
+| `Compile results of dbt`（コンパイル時の状態） | 結果を、申告した状態で作った。SQL が、時刻や環境やコンパイル中のクエリの結果で変わらない | `docs/translate-guide.md` の手順で作る。モデルとマクロを `run_query`・`env_var`・`run_started_at`・`target` で検索する | 共通 |
+| `Tool version`（ツールのバージョン） | 調べていない版でも、形式と送る文が同じ | 報告の警告に出る版の変更履歴を見るか、調べた版を使う | 共通 |
+| `Other writers`（ほかの処理からの書き込み） | 検証したテーブルに、ほかの何も書き込まない | 報告が挙げる、閉包の外のノードの SQL を見る。ほかのプロジェクトや手作業は、テーブルに書ける人とサービスアカウントの一覧と、ジョブの履歴（`INFORMATION_SCHEMA.JOBS` の `destination_table`）で見る | 共通 |
+| `The run`（ノードの実行） | SQL が BigQuery で有効で、全部のノードが、依存の順に成功する。並ぶ `GRANT` などの文も成功する | 前もってなら、ドライラン（`dataform run --dry-run`、`bq query --dry_run`）。後なら、実行の記録 | 共通 |
+| `Statements of the framework`（作成・更新の処理） | フレームワークが送る文が、Flowtract の書いた文と同じ | 信頼するもの。疑うときだけ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 共通 |
+| `Macros of the project`（プロジェクトのマクロ。dbt） | 警告 `macro_may_replace_builtin` が挙げるマクロが、dbt の送る文を変えない | 挙がったマクロの本体を読み、組み込みのものと比べる。分からなければ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 個別 |
 
 ## 7. 終了コードと、断られる場合
 
@@ -1234,6 +1268,8 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 - **写しが覆わないもの**: lakefile がソースとして指す、またはソースが処理の途中で読む、プロジェクトとパッケージのディレクトリの外のファイル（絶対パスや、`..` でパッケージの外に出るパス）は、
   その場所から、ビルドが読む時点の内容で読まれる。プロジェクトの `.lake/package-overrides.json` は、写さないので、使われない（マニフェストのとおりに解決される。写しに在る同じ名前のファイルは、Flowtract がマニフェストから作る）。
   ローカルのパスで要求されたパッケージが大きいと、その写しとコンパイルの時間が、実行のたびに掛かる。
+- **外部のパッケージを使わないプロジェクトの目安**（Linux、4 コア、メモリ 16 GB の機械での測定。目安であって、保証ではない）。`instruct` も `verify` も、最終テーブル 1 つにつき 約 40〜60 秒、
+  起動したプログラムを合わせたメモリの最大は 約 3.3〜4.3 GB であった（30 ノード程度の Dataform と dbt のプロジェクトの `instruct` と、契約の見本などの `verify`）。
 - **資源の目安**（開発機の Windows、1 回ずつの測定。`testdata/shop/mathlib-example`。目安であって、保証ではない）。検証器は、プロジェクトが import する
   モジュールのすべてを、自分のメモリに読み込む（下の「ビルドは 2 段に分け…」の 4）ので、**メモリは、import するパッケージのモジュールの量に比例して要る。**
   Mathlib の一部（`Mathlib.Algebra.Order.BigOperators.Group.List` など）だけを import する例: 何も変えない再実行と、証明のファイルを変えたあとの実行は、
@@ -1375,6 +1411,8 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 （目標は、検証器が組み立てる）。**これは、任意のコードの実行への防御ではない。閉じていないことは、8 章に書く。**
 
 ## 8. この結果が意味しないこと、信頼していること
+
+文の報告は、信頼していることを題名だけで挙げる。全文は、JSON の `trustBoundary` に、同じ順にある。次は、その要点である。
 
 証明が保証するのは、「形式仕様が定めた形式モデルについて、Lean の文が成り立つ」ことである。次は、どれも保証されない。
 
