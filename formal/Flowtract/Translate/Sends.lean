@@ -276,7 +276,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     rw [hs] at ho
     generalize hS : GoogleSql.Tree.Stage.script ns outs = S at ho
     cases ho with
-    | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e <;> cases hS.trans e
+    | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
     | only | update | keeps => cases hS
     | script hq hk hi hj hg =>
       obtain ⟨rfl, -⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
@@ -297,7 +297,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     rw [hs] at ho made
     generalize hS : GoogleSql.Tree.Stage.update c u rf = S at ho
     cases ho with
-    | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e <;> cases hS.trans e
+    | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
     | script | only | operation => cases hS
     | @update inc creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols hr hall =>
       obtain ⟨rfl, rfl, rfl⟩ := GoogleSql.Tree.Stage.update.inj hS.symm

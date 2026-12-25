@@ -490,7 +490,9 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                     · split at hfin
                       · cases hfin
                       · dsimp only at hfin
-                        split at hfin <;> cases hfin
+                        split at hfin
+                        case isFalse => cases hfin
+                        obtain ⟨_, _, rfl, -⟩ := separated_facts hfin
                         obtain ⟨hm, -, -⟩ := prepared_ok hprep
                         obtain ⟨added, hd, -, hN⟩ := rounds_of (P := fun env x d => Carried ds i.responses f.contracts env x d) (I := fun _ => True)
                           (fun _ _ => trivial) (fun _ h => nodeStep_noted h) _ _ _ trivial hfold
@@ -507,7 +509,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         obtain ⟨x, hx, e3, hc⟩ := hN d (hd ▸ hd')
                         refine ⟨x.node, x.sql, hm ▸ List.mem_map.2 ⟨x, hx, rfl⟩, (congrArg RawNode.name (e1.trans e3)).symm, fun hq => ?_⟩
                         obtain ⟨tables, hc⟩ := hc hq
-                        exact ⟨tables, d.notes, hc, fun t ht hp => assembled_passed he hp (e2 ▸ ht)⟩
+                        exact ⟨tables, d.notes, hc, fun t ht hp => assembled_passed (sha := sha) (i := i) (f := f) (cs := cs) he hp (e2 ▸ ht)⟩
 
 /-- **The premise of every statement that was passed over is delivered.**
 

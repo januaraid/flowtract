@@ -1,0 +1,15 @@
+# Nothing here is a verification result.
+[catalog]
+title = "Shop: 実行の間にも書かれる入力（検証用の見本）"
+about = "架空のオンラインショップ。2 つの文が、同じ入力のテーブルを読む最終テーブルの要件体系。"
+roots = ["ShopReadings"]
+lib = ".lake/build/lib/lean"
+src = "."
+schemas = "ShopReadings.inputs"
+
+[verify]
+systems = "ShopReadings.systems"
+evidence = "ShopReadings.evidence"
+specification = ["ShopReadings.Requirements"]
+proofs = ["ShopReadings.Proofs"]
+goals = "ShopReadings.Goals"

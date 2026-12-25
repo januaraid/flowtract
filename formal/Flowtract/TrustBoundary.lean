@@ -860,9 +860,8 @@ formal model. What it rests on and does not establish:
   query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an
   expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That
   BigQuery evaluates a reader so is assumed; a finite number of cases was observed. A view target over
-  tables of the closure is evaluated once, after the run built them (`Translate.settled`); that it is read so, with the external
-  inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). An external input has one content for the
-  whole run; that every statement finds the same rows in it is an outside premise (`Translate.inputsUnchangedText`). Metadata of BigQuery
+  tables of the closure is evaluated once, after the run built them (`Translate.settled`); that it is read so is an outside premise (`Translate.viewReadingPremise`). An external input may have another content for every
+  statement and for the reader of a view (`Translate.Delivered.Separate.covers`). Inside one statement it has one: where the statement refers to it more than once, this is an outside premise (`Translate.inputsUnchangedText`). Metadata of BigQuery
   (`Schema.metadataName`) changes with the run: it is accepted only where one statement reads it (`Translate.checkMetadata`,
   `Translate.step_metadata_once`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
@@ -885,10 +884,11 @@ formal model. What it rests on and does not establish:
   computed again, or merged), and that it rewrites a query over the base tables to use the view only where this changes nothing, whatever `max_staleness` says: that
   option concerns only a query that names the view, so a reader that does not name it never gets older rows. This rests on the pages of the BigQuery
   documentation on materialized views (introduction, create, use, manage; read 2026-12-25). Refused inside a closure is a view that may answer with
-  older rows, and, because stored and computed rows differ in the model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are
+  older rows, and, because stored and computed rows can differ in ways the model has no place for: the clock, a function of which only facts are
   known, an external call (`Translate.cachedFault?`). This is judged on the query as the SQL has it: where rows of a base table expire with their partitions, every
-  reading of the view, and its refresh, may lack the rows that can be gone or have them, each by itself (`Translate.Done.asWritten`). A target with an
-  array or a FLOAT64 column is refused as well, because one answer can mix stored and computed rows (`Translate.cachedFault?_reading`). A target is read once after the run; what that takes for granted is an outside premise
+  reading of the view, and its refresh, may lack the rows that can be gone or have them, each by itself (`Translate.Done.asWritten`). Storing turns a NULL array into an
+  empty one and -0.0 into 0.0, and one answer can mix stored and computed rows: in a column that is a FLOAT64 value or an array, each value of each reading may be either
+  (`GoogleSql.Tree.Stmt.answered_ev`); such values inside a STRUCT or an array are refused, in a target too (`Translate.cachedFault?_reading`). A target is read once after the run; what that takes for granted is an outside premise
   (`Translate.targetPremise`), and where its declaration permits older rows the premise covers what the same pages permit: stored rows, or stored rows combined with later
   changes, from contents that differ in age between base tables and between partitions, possibly without streamed rows. Such a target is accepted only
   where every such answer is the result on some admissible input (`Translate.cachedFault?_stale`). That dbt's existing object was created from the

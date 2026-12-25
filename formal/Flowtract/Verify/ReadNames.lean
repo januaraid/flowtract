@@ -1,0 +1,110 @@
+import Flowtract.Obligation
+import Flowtract.Translate.ReadNames
+
+/-!
+# Flowtract.Verify.ReadNames — the names of the readings, where an author writes them
+
+`Translate.ReadNames` gives the names. Here: what an assumption may declare. A statement may write any name: with the plain name of an input that several
+statements read, it is proved only if it holds whichever reading is meant, and the report says so.
+-/
+
+namespace Flowtract.Verify
+
+open Flowtract.GoogleSql.Core
+open Flowtract.Translate (InputNames)
+
+/-! ## What an assumption declares -/
+
+/-- 意味: 前提の宣言するテーブルの名前の、誤り。
+
+* `plain` — 複数の文が読む入力 `t` を、テーブル名だけで挙げ、読み取り `names` のすべてを挙げてはいない
+* `gone` — 入力 `t` の読み取りを指す形の名前 `name` が、読み取りの名前 `names` のどれでもない -/
+inductive NameFault where
+  | plain (t : String) (names : List String)
+  | gone (name t : String) (names : List String)
+  deriving DecidableEq, Repr
+
+/-- 意味: 宣言された名前 `n` が、入力 `x` について誤っていれば、その誤り。`declared` は、同じ前提の宣言する名前のすべて、`known` は、入力とその読み取りの名前のすべて。 -/
+def nameFault? (known declared : List String) (n : String) (x : InputNames) : Option NameFault :=
+  if n = x.table then
+    if x.several && !x.names.all declared.contains then some (.plain x.table x.names) else none
+  else if (x.table ++ "@").toList.isPrefixOf n.toList && !known.contains n then some (.gone n x.table x.names)
+  else none
+
+/-- 意味: 入力とその読み取りの名前のすべて。過去の時点の内容の名前（`raw.orders@past:…`）は、それ自身が入力の名前である。 -/
+def knownNames (inputs : List InputNames) : List String := inputs.flatMap fun x => x.table :: x.names
+
+/-- 意味: 前提の宣言する名前 `declared` の、最初の誤り。 -/
+def declaredFault? (inputs : List InputNames) (declared : List String) : Option NameFault :=
+  declared.findSome? fun n => inputs.findSome? (nameFault? (knownNames inputs) declared n)
+
+/-- 題名: 前提の宣言する名前に誤りが無いなら、複数の文が読む入力をテーブル名だけで挙げる前提は、その読み取りのすべてを挙げており、読み取りを指す形の名前は、どれも入力かその読み取りの名前である
+
+変数:
+* `inputs` — 入力と、その読み取りの名前
+* `declared` — 前提の宣言するテーブルの名前 -/
+theorem declaredFault_none {inputs : List InputNames} {declared : List String} (h : declaredFault? inputs declared = none) {x : InputNames} (hx : x ∈ inputs) :
+    (x.table ∈ declared → x.table ∉ x.names → ∀ r ∈ x.names, r ∈ declared) ∧
+      ∀ n ∈ declared, (x.table ++ "@").toList <+: n.toList → n ∈ knownNames inputs := by
+  have key : ∀ n ∈ declared, nameFault? (knownNames inputs) declared n x = none := fun n hn => List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h n hn) x hx
+  refine ⟨fun ht hs r hr => ?_, fun n hn hp => ?_⟩
+  · have := key _ ht
+    by_cases hd : r ∈ declared
+    · exact hd
+    · have hc : (!x.names.contains x.table && !x.names.all declared.contains) = true := by
+        rw [Bool.and_eq_true]
+        exact ⟨by simpa using hs, by simpa using ⟨r, hr, hd⟩⟩
+      simp only [nameFault?, ↓reduceIte, InputNames.several, hc] at this
+      cases this
+  · by_cases hne : n = x.table
+    · subst hne; exact List.mem_flatMap.2 ⟨x, hx, List.mem_cons_self⟩
+    have := key _ hn
+    simp only [nameFault?, hne, ↓reduceIte] at this
+    split at this
+    · cases this
+    · rename_i hc
+      by_cases hd : n ∈ knownNames inputs
+      · exact hd
+      · exact absurd (show ((x.table ++ "@").toList.isPrefixOf n.toList && !(knownNames inputs).contains n) = true by
+          rw [Bool.and_eq_true]
+          exact ⟨List.isPrefixOf_iff_prefix.2 hp, by simpa using hd⟩) hc
+
+/-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。作成者の前提（出どころ `o`）で、宣言する名前 `declared` に
+誤りがあれば、無い。Flowtract が置くスキーマの前提は、テーブル名だけの内容についても、それぞれの読み取りの内容についても、1 つずつ述べるので、テーブル名だけでも誤りでない。 -/
+def inputOf (inputs : List InputNames) (o : PremiseOrigin) (declared : List String) (n : String) : Option String :=
+  if o = .author ∧ (declaredFault? inputs declared).isSome then none
+  else some (Translate.inputNamed inputs n)
+
+/-- 題名: 読み取りを取り違えうる名前を宣言する、作成者の前提は、受け付けられない
+
+変数:
+* `inputs` — 入力と、その読み取りの名前
+* `declared` — 前提の宣言するテーブルの名前
+* `n`、`t` — そのうちの名前と、それが指す入力テーブル -/
+theorem inputOf_ok {inputs : List InputNames} {declared : List String} {n t : String} (h : inputOf inputs .author declared n = some t) :
+    declaredFault? inputs declared = none := by
+  unfold inputOf at h
+  split at h
+  · cases h
+  · rename_i h1; simpa using h1
+
+/-! ## What people read -/
+
+/-- The names in a message. -/
+def listed (ns : List String) : String := ", ".intercalate ns
+
+def NameFault.text : NameFault → String
+  | .plain t ns => "the assumption is about " ++ t ++ ", which several statements read, each perhaps with another content. Name the readings it is about: " ++ listed ns ++
+      ". If the table does not change while the pipeline runs, state Flowtract.Verify.unchanged with all of them"
+  | .gone n t ns =>
+    if ns = [t] then n ++ " is no reading: only one statement reads " ++ t ++ " now, and its reading has the plain name " ++ t
+    else if ns.isEmpty then n ++ " is no reading: no statement reads " ++ t
+    else n ++ " is no reading of " ++ t ++ "; its readings are " ++ listed ns
+
+/-! ## Examples -/
+
+example : declaredFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a"] = some (.plain "a" ["a@x", "a@y"]) ∧
+    declaredFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a", "a@x", "a@y"] = none ∧ declaredFault? [⟨"a", ["a"], []⟩] ["a@x"] = some (.gone "a@x" "a" ["a"]) ∧
+    declaredFault? [⟨"a", ["a"], []⟩, ⟨"a@past:5", ["a@past:5"], []⟩] ["a@past:5"] = none := by decide +kernel
+
+end Flowtract.Verify

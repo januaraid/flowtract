@@ -217,6 +217,113 @@ theorem treeDecls_fits {p : String → GoogleSql.Core.Branch} {all : List Google
     (d.caseDecls cs p).core.Fits db := fun n ts hn => hf n ts <| by
   simpa [GoogleSql.Tree.Decls.core, Delivered.caseDecls, treeDecls, Delivered.declsAt, GoogleSql.Core.decide_nameEq, layout, Function.comp_def] using hn
 
+/-- The contract a call was matched with is the one the list of contracts names for its callee. -/
+theorem known_of {d : Delivered} {cs : List ContractDecl} (h1 : ∀ c ∈ cs, c ∈ d.contracts ∨ c ∈ d.unusedContracts) (h2 : ∀ c ∈ d.contracts, ∃ n ∈ d.nodes, c.callee ∈ n.calls)
+    (h3 : ∀ c ∈ d.unusedContracts, ∀ n ∈ d.nodes, c.callee ∉ n.calls) (hd : (d.contracts.map (·.callee)).Nodup) (p : String → GoogleSql.Core.Branch) :
+    (d.caseDecls cs p).Known := by
+  intro e he c' hk
+  obtain ⟨x, hx, ex⟩ := externs_declared (cs := cs) he
+  rw [ex] at hk ⊢
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
+  have e : y.contract.callee = x.contract.callee := by simpa using List.find?_some hk
+  change y.callee = x.callee at e
+  have hx : x ∈ d.contracts := by
+    rcases h1 x hx with hx | hx
+    · exact hx
+    · obtain ⟨n, hn, h4⟩ := h2 y hy
+      exact absurd (e ▸ h4) (h3 x hx n hn)
+  rw [GoogleSql.Tree.eq_of_callee hd hy hx e]
+
+/-- **A translation whose model was converted from its trees**, in every case. Every theorem about the meaning needs only this.
+
+意味: `d` の形式モデルが、どの場合でも、`d` の解析木のパイプラインを変換したものであり、呼び出しの契約が決まること。 -/
+structure Delivered.Sound (d : Delivered) (cs : List ContractDecl) : Prop where
+  converts : ∀ p, GoogleSql.Tree.Pipeline.conv (d.caseDecls cs p) (d.trees.nodes p) (d.trees.final d.target) = .ok (d.stages.closure p)
+  known : ∀ p, (d.caseDecls cs p).Known
+  distinct : (d.contracts.map (·.callee)).Nodup
+  final : ∀ n, d.stages.final n = d.trees.final n
+
+theorem step_sound (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) : d.Sound cs := by
+  obtain ⟨cs', hc', h1, h2, h3⟩ := step_contracts h
+  obtain rfl : cs' = cs := Except.ok.inj (hc'.symm.trans hc)
+  exact ⟨step_converts h hc, known_of (fun c hx => (h1 c).1 hx) h2 h3 (step_checked h).distinct, (step_checked h).distinct, step_final h hc⟩
+
+/-- 題名: 宣言に合う完全な入力テーブルは、どれも読むことができる -/
+theorem FullTables.run {U : Type} {F : FullTables U} {ts : List Schema.Table} (h : F.Fits ts) (cs : List ContractDecl) :
+    GoogleSql.Tree.TablesRun (treeDecls ts cs) F.stored := by
+  intro n l hl
+  obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 hl
+  obtain ⟨rows, hrows, hm⟩ := h t (List.mem_of_find?_eq_some ht)
+  rw [show t.table = n by simpa using List.find?_some ht] at hrows
+  refine ⟨_, ⟨_, (show (F n).map (·.map FullRow.stored) = some (rows.map FullRow.stored) by simp [hrows]), rfl⟩, ?_⟩
+  rintro _ ⟨⟩ r hr i p hp
+  obtain ⟨r, hr', rfl⟩ := List.mem_map.1 hr
+  obtain ⟨v, h1, -⟩ := kept_place (hm r hr') hp
+  exact ⟨v, h1⟩
+
+/-- `step_preserved`, for every translation converted from its trees. -/
+theorem Delivered.Sound.preserved {d : Delivered} {cs : List ContractDecl} (h : d.Sound cs) (p : String → GoogleSql.Core.Branch)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.declsAt all p).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits (d.inputs ++ d.present p)) (hf : (d.declsAt all p).Fits F.kept) {post : Table → Prop}
+    (H : ∀ E', E.Varies E' → GoogleSql.Core.Closure.Holds E' (d.stages.closure p) (d.trees.final d.target) F.kept post) {res}
+    (hv : d.Ev cs p E F res) :
+    ∃ t, res = .ok t ∧ post t := by
+  exact GoogleSql.Tree.Pipeline.preserved (h.converts p) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs) (FullTables.ok hF cs) H hv
+
+/-- `step_run`, for every translation converted from its trees. -/
+theorem Delivered.Sound.run {d : Delivered} {cs : List ContractDecl} (h : d.Sound cs) (p : String → GoogleSql.Core.Branch)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.declsAt all p).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits (d.inputs ++ d.present p)) :
+    ∃ E' : RunWorld, E'.env = E.env ∧ E'.Conforms (d.declsAt all p).contracts ∧
+      (∀ c ∈ (d.declsAt all p).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
+      ∃ res, d.Ev cs p E' F res := by
+  have hn := d.contractsOf_nodup h.distinct ha
+  let E' : RunWorld := { E with ext := (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext }
+  have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.declsAt all p).contracts := fun _ => rfl
+  refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht, ?_⟩
+  refine GoogleSql.Tree.Pipeline.run (h.converts p) (fun n => ⟨h.known p, ?_⟩) (FullTables.run hF cs)
+  intro c hk s a t he r hr
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
+  obtain ⟨c, h4, -, h5, h6⟩ := d.goal_contract ha hy
+  have := GoogleSql.Tree.fitted_widths (w := E.at n) c h4 s a t (by rw [h5]; exact he) r hr
+  rw [this, h6]; rfl
+
+/-- `step_realized`, for every translation converted from its trees. -/
+theorem Delivered.Sound.realized {d : Delivered} {cs : List ContractDecl} (h : d.Sound cs) (p : String → GoogleSql.Core.Branch)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.declsAt all p).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits (d.inputs ++ d.present p)) {db : Database} (hk : ∀ t ∈ d.inputs ++ d.present p, F.kept t.table = db t.table)
+    (hf : (d.declsAt all p).Fits db) (st : Nat → GoogleSql.Core.Step) (hok : ((d.stages.closure p).written E (d.trees.final d.target) st db).ok = true) :
+    d.Ev cs p E F
+      (.ok ((d.stages.closure p).written E (d.trees.final d.target) st db).rows) :=
+  GoogleSql.Tree.Pipeline.realized (h.converts p) (h.known p) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs)
+    ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
+
+/-- `step_failed`, for every translation converted from its trees. -/
+theorem Delivered.Sound.failed {d : Delivered} {cs : List ContractDecl} (h : d.Sound cs) (p : String → GoogleSql.Core.Branch)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.declsAt all p).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits (d.inputs ++ d.present p)) {db : Database} (hk : ∀ t ∈ d.inputs ++ d.present p, F.kept t.table = db t.table)
+    (hf : (d.declsAt all p).Fits db) (st : Nat → GoogleSql.Core.Step) (hok : ((d.stages.closure p).written E (d.trees.final d.target) st db).ok = false) :
+    ∃ E' : RunWorld, E'.env = E.env ∧ E'.Conforms (d.declsAt all p).contracts ∧
+      (∀ c ∈ (d.declsAt all p).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
+      ∃ e, d.Ev cs p E' F (.error e) := by
+  have hn := d.contractsOf_nodup h.distinct ha
+  let E' : RunWorld := { E with ext := (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext }
+  have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.declsAt all p).contracts := fun _ => rfl
+  have typed : ∀ c ∈ (d.declsAt all p).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a :=
+    fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht
+  refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), typed, ?_⟩
+  refine GoogleSql.Tree.Pipeline.fails (E := E) (x' := E'.ext) (h.converts p) (treeDecls_conforms ha hE cs) (fun n c' hc' s a ht => ?_) (fun n => ⟨h.known p, ?_⟩)
+    (treeDecls_fits hf cs) ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc'
+    obtain ⟨c, h1, w, -⟩ := d.goal_contract ha hx
+    rw [w.callee]
+    exact typed c h1 s a (w.typed a ht)
+  · intro c hk s a t he r hr
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
+    obtain ⟨c, h4, -, h5, h6⟩ := d.goal_contract ha hy
+    have := GoogleSql.Tree.fitted_widths (w := E.at n) c h4 s a t (by rw [h5]; exact he) r hr
+    rw [this, h6]; rfl
+
 /-- **What is established of the delivered closure holds of the SQL of this run**, as its resolved trees say it.
 
 題名: 渡された形式モデルで成り立つことは、この実行の SQL の解析木が表すパイプラインの、どの実行でも成り立つ
@@ -247,8 +354,8 @@ theorem step_preserved (h : step sha i = .done format toFile d) {cs : List Contr
     {U : Type} {F : FullTables U} (hF : F.Fits (d.inputs ++ d.present p)) (hf : (d.declsAt all p).Fits F.kept) {post : Table → Prop}
     (H : ∀ E', E.Varies E' → GoogleSql.Core.Closure.Holds E' (d.stages.closure p) (d.trees.final d.target) F.kept post) {res}
     (hv : d.Ev cs p E F res) :
-    ∃ t, res = .ok t ∧ post t := by
-  exact GoogleSql.Tree.Pipeline.preserved (step_converts h hc p) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs) (FullTables.ok hF cs) H hv
+    ∃ t, res = .ok t ∧ post t :=
+  (step_sound h hc).preserved p ha hE hF hf H hv
 
 /-- **Columns without value semantics do not matter**: two inputs that differ in such columns only permit the same outcomes.
 
@@ -278,36 +385,6 @@ theorem unread_irrelevant (d : Delivered) (cs : List ContractDecl) (p : String �
       d.Ev cs p E F' res := by
   unfold Delivered.Ev; rw [FullTables.stored_eq hF hF' hk hn]
 
-/-- 題名: 宣言に合う完全な入力テーブルは、どれも読むことができる -/
-theorem FullTables.run {U : Type} {F : FullTables U} {ts : List Schema.Table} (h : F.Fits ts) (cs : List ContractDecl) :
-    GoogleSql.Tree.TablesRun (treeDecls ts cs) F.stored := by
-  intro n l hl
-  obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 hl
-  obtain ⟨rows, hrows, hm⟩ := h t (List.mem_of_find?_eq_some ht)
-  rw [show t.table = n by simpa using List.find?_some ht] at hrows
-  refine ⟨_, ⟨_, (show (F n).map (·.map FullRow.stored) = some (rows.map FullRow.stored) by simp [hrows]), rfl⟩, ?_⟩
-  rintro _ ⟨⟩ r hr i p hp
-  obtain ⟨r, hr', rfl⟩ := List.mem_map.1 hr
-  obtain ⟨v, h1, -⟩ := kept_place (hm r hr') hp
-  exact ⟨v, h1⟩
-
-/-- The contract a call was matched with is the one the list of contracts names for its callee. -/
-theorem step_known (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) : (d.caseDecls cs p).Known := by
-  obtain ⟨cs', hc', h1, h2, h3⟩ := step_contracts h
-  obtain rfl : cs' = cs := Except.ok.inj (hc'.symm.trans hc)
-  intro e he c' hk
-  obtain ⟨x, hx, ex⟩ := externs_declared (cs := cs') he
-  rw [ex] at hk ⊢
-  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
-  have e : y.contract.callee = x.contract.callee := by simpa using List.find?_some hk
-  change y.callee = x.callee at e
-  have hx : x ∈ d.contracts := by
-    rcases (h1 x).1 hx with hx | hx
-    · exact hx
-    · obtain ⟨n, hn, h4⟩ := h2 y hy
-      exact absurd (e ▸ h4) (h3 x hx n hn)
-  rw [GoogleSql.Tree.eq_of_callee (step_checked h).distinct hy hx e]
-
 /-- **The SQL of this run has a run**: `step_preserved` is not empty.
 
 題名: 渡された変換の SQL には、解析木の意味で許される実行が必ずある
@@ -334,18 +411,8 @@ theorem step_run (h : step sha i = .done format toFile d) {cs : List ContractDec
     {U : Type} {F : FullTables U} (hF : F.Fits (d.inputs ++ d.present p)) :
     ∃ E' : RunWorld, E'.env = E.env ∧ E'.Conforms (d.declsAt all p).contracts ∧
       (∀ c ∈ (d.declsAt all p).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
-      ∃ res, d.Ev cs p E' F res := by
-  have hch : d.Checked := step_checked h
-  have hn := hch.contracts_distinct ha
-  let E' : RunWorld := { E with ext := (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext }
-  have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.declsAt all p).contracts := fun _ => rfl
-  refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht, ?_⟩
-  refine GoogleSql.Tree.Pipeline.run (step_converts h hc p) (fun n => ⟨step_known h hc p, ?_⟩) (FullTables.run hF cs)
-  intro c hk s a t he r hr
-  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
-  obtain ⟨c, h4, -, h5, h6⟩ := d.goal_contract ha hy
-  have := GoogleSql.Tree.fitted_widths (w := E.at n) c h4 s a t (by rw [h5]; exact he) r hr
-  rw [this, h6]; rfl
+      ∃ res, d.Ev cs p E' F res :=
+  (step_sound h hc).run p ha hE hF
 
 /-- **What the SQL as written gives in the model, the trees of the SQL permit**: the way back of `step_preserved`.
 
@@ -378,8 +445,7 @@ theorem step_realized (h : step sha i = .done format toFile d) {cs : List Contra
     (hf : (d.declsAt all p).Fits db) (st : Nat → GoogleSql.Core.Step) (hok : ((d.stages.closure p).written E (d.trees.final d.target) st db).ok = true) :
     d.Ev cs p E F
       (.ok ((d.stages.closure p).written E (d.trees.final d.target) st db).rows) :=
-  GoogleSql.Tree.Pipeline.realized (step_converts h hc p) (step_known h hc p) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs)
-    ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
+  (step_sound h hc).realized p ha hE hF hk hf st hok
 
 /-- **Where the SQL as written fails in the model, the trees of the SQL permit an error**: the other half of `step_realized`.
 
@@ -411,24 +477,333 @@ theorem step_failed (h : step sha i = .done format toFile d) {cs : List Contract
     (hf : (d.declsAt all p).Fits db) (st : Nat → GoogleSql.Core.Step) (hok : ((d.stages.closure p).written E (d.trees.final d.target) st db).ok = false) :
     ∃ E' : RunWorld, E'.env = E.env ∧ E'.Conforms (d.declsAt all p).contracts ∧
       (∀ c ∈ (d.declsAt all p).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
-      ∃ e, d.Ev cs p E' F (.error e) := by
-  have hch : d.Checked := step_checked h
-  have hn := hch.contracts_distinct ha
-  let E' : RunWorld := { E with ext := (GoogleSql.Tree.fitted (E.at "") (d.declsAt all p).contracts).ext }
-  have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.declsAt all p).contracts := fun _ => rfl
-  have typed : ∀ c ∈ (d.declsAt all p).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a :=
-    fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht
-  refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), typed, ?_⟩
-  refine GoogleSql.Tree.Pipeline.fails (E := E) (x' := E'.ext) (step_converts h hc p) (treeDecls_conforms ha hE cs) (fun n c' hc' s a ht => ?_) (fun n => ⟨step_known h hc p, ?_⟩)
-    (treeDecls_fits hf cs) ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc'
-    obtain ⟨c, h1, w, -⟩ := d.goal_contract ha hx
-    rw [w.callee]
-    exact typed c h1 s a (w.typed a ht)
-  · intro c hk s a t he r hr
-    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
-    obtain ⟨c, h4, -, h5, h6⟩ := d.goal_contract ha hy
-    have := GoogleSql.Tree.fitted_widths (w := E.at n) c h4 s a t (by rw [h5]; exact he) r hr
-    rw [this, h6]; rfl
+      ∃ e, d.Ev cs p E' F (.error e) :=
+  (step_sound h hc).failed p ha hE hF hk hf st hok
+
+/-! ## Inputs that change during the run
+
+An external input is written by others, at any time. `H n` is what the statement `n` finds. The goals are about one database `F`, in which every
+reading has a name of its own. -/
+
+/-- 意味: 場合 `p` に、渡された変換の SQL を、入力が変わってよい実行で実行した後の、対象の内容か、エラーとして許されるもの。`H n` は、文 `n` の見つける、入力テーブルと、実行の前の状態。
+対象がビューなら、`H d.target` は、実行の後に対象を読む文の見つける内容。 -/
+def Delivered.EvAt (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) {U : Type} (H : String → FullTables U)
+    (res : Except GoogleSql.Core.Err Table) : Prop :=
+  GoogleSql.Tree.Pipeline.EvAt (fun n => (H n).stored) (fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) (d.trees.nodes p) (d.trees.final d.target) res
+
+/-- 意味: `d` のパイプラインに、対象がビューなら、それを読む文を加えたもの。 -/
+def Delivered.read (d : Delivered) : GoogleSql.Tree.Stages := d.trees.withReader d.target
+
+/-- 意味: 場合 `p` に、文 `k` が、ビューを通してでも、`m` を読むこと。 -/
+def Delivered.Reads (d : Delivered) (p : String → GoogleSql.Core.Branch) (k m : String) : Prop := d.read.runs p k ∧ d.read.readsIn d.readers p k m = true
+
+/-- 意味: `F` が、`H` のどの読み取りの内容も、その読み取りの名前で持つこと。読み取りの名前は `Stages.nameIn` が決める。例: 文 `mart.sales` の読む `raw.orders` は、ほかにも読む文が
+あれば `raw.orders@mart.sales`、無ければ `raw.orders`。 -/
+def Delivered.Holds (d : Delivered) (p : String → GoogleSql.Core.Branch) {U : Type} (H : String → FullTables U) (F : FullTables U) : Prop :=
+  ∀ k m, d.Reads p k m → H (GoogleSql.Tree.finder d.target k) m = F (d.read.nameIn d.readers p k m)
+
+theorem step_separate (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) : d.Separate cs := by
+  obtain ⟨f, hf, hs⟩ := run_separate (step_done h)
+  cases (fixed_facts hf).contracts.symm.trans hc
+  exact hs
+
+/-- The goals are about a translation whose model was converted from its trees. -/
+theorem Delivered.Separate.sound {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hd : d.Sound cs) : d.goal.Sound cs := by
+  obtain ⟨-, e2, -⟩ := d.goal_same
+  rcases hs.goal with ⟨-, h⟩ | ⟨⟨L, hL, hn⟩, ht, -, hf, -⟩
+  · rw [h]; exact hd
+  · have e1 := d.goal_same.1
+    rw [← ht, ← e1] at hL
+    obtain ⟨h1, h2⟩ := stages_agree hL hn hf.states
+    refine ⟨fun p => ?_, fun p => ?_, hf.distinct, fun n => by rw [h1]; exact GoogleSql.Tree.stagesOf_final hL n⟩
+    · rw [← h2, h1]; exact GoogleSql.Tree.Stages.conv_case hL p
+    · have := hd.known p
+      unfold Delivered.caseDecls at this ⊢
+      rw [e2]; exact this
+
+private theorem given_tables (D : GoogleSql.Tree.Decls) (T) : ∀ args, GoogleSql.Tree.meaning.Given { D with tables := T } args = GoogleSql.Tree.meaning.Given D args
+  | [] => rfl
+  | .scalar v :: as => by simp only [GoogleSql.Tree.meaning.Given, given_tables D T as]
+  | .model n i :: as => by simp only [GoogleSql.Tree.meaning.Given, given_tables D T as]; rfl
+  | .relation rows :: as => by simp only [GoogleSql.Tree.meaning.Given, given_tables D T as]
+
+/-- What a function means does not depend on which tables are declared. -/
+theorem meaning_tables (D : GoogleSql.Tree.Decls) (T) (w : GoogleSql.Core.World) (n : String) :
+    GoogleSql.Tree.meaning { D with tables := T } w n = GoogleSql.Tree.meaning D w n := by
+  unfold GoogleSql.Tree.meaning
+  rw [show GoogleSql.Tree.meaning.Given { D with tables := T } = GoogleSql.Tree.meaning.Given D from funext (given_tables D T)]
+  rfl
+
+/-- 題名: 証明目標の形式モデルの表す SQL は、入力が文ごとに変わってよい、この実行の SQL と、同じ結果を許す
+
+**Both directions**: what is proved over one database holds however the inputs change while the pipeline runs, and a counterexample is a history of
+the inputs.
+
+変数:
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `p` — 場合
+* `E` — 日付と、外部の処理の答え
+* `H` — 文ごとに、その見つける入力テーブルの内容
+* `F` — どの読み取りの内容も、その名前で持つ、1 つのデータベース
+* `U` — 値の意味を持たない列の値
+* `res` — 対象の内容か、エラー -/
+theorem Delivered.Separate.ev {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (p : String → GoogleSql.Core.Branch) (E : RunWorld) {U : Type}
+    {H : String → FullTables U} {F : FullTables U} (hF : d.Holds p H F) (res : Except GoogleSql.Core.Err Table) : d.EvAt cs p E H res ↔ d.goal.Ev cs p E F res := by
+  have key := hs.good.result_same hs.settled p (T := fun n => (H n).stored) (T' := F.stored)
+    (M := fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) (fun k hk m hm r => by
+      have := hF k m ⟨hk, hm⟩
+      simp only [FullTables.stored, GoogleSql.Tree.Tables.stored, Delivered.read] at this ⊢
+      rw [this]) res
+  refine key.trans ?_
+  have e2 : (fun n => GoogleSql.Tree.meaning (d.goal.caseDecls cs p) (E.at n) n) = fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n := by
+    funext n
+    unfold Delivered.caseDecls; rw [d.goal_same.2.1]
+    exact meaning_tables ({ Translate.treeDecls (d.inputs ++ d.present p) cs with contracts := d.contracts.map (·.contract) }) _ _ _
+  unfold Delivered.Ev
+  rw [e2, d.goal_same.1]
+  rcases hs.goal with ⟨h1, h2⟩ | ⟨-, h2, -⟩
+  · rw [h2, GoogleSql.Tree.split_nodes_none h1]
+  · rw [h2, GoogleSql.Tree.Readers.split_final]
+
+theorem Delivered.Separate.fit {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hd : d.Checked) : d.goal.Fit := by
+  rcases hs.goal with ⟨-, h⟩ | ⟨-, -, -, h, -⟩
+  · rw [h]; exact hd.fit
+  · exact h
+
+/-- No two tables of the goals share a name. -/
+theorem Delivered.Separate.tables {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hn : ((d.inputs ++ d.states).map (·.table)).Nodup) :
+    ((d.goal.inputs ++ d.goal.states).map (·.table)).Nodup := by
+  rcases hs.goal with ⟨-, h⟩ | ⟨-, -, -, -, h, -⟩
+  · rw [h]; exact hn
+  · exact h
+
+/-- 意味: 1 回の実行で、文ごとに見つける入力の内容 `H` が、起こりうるものであること。どの文も、宣言のとおりのテーブルを見つける。違ってよいのは外部の入力の内容だけで、実行の前の状態と、
+1 つに決まった過去の時点の版は、どの文にも同じである。
+
+例: 文 `mart.a` は、朝の `raw.orders` を、文 `mart.b` は、行の加わった昼の `raw.orders` を見つける。 -/
+structure Delivered.History (d : Delivered) (p : String → GoogleSql.Core.Branch) {U : Type} (H : String → FullTables U) : Prop where
+  fits : ∀ k, (H k).Fits (d.inputs ++ d.present p)
+  absent : ∀ k, ∀ t ∈ d.states, (p t.table).present = (H k t.table).isSome
+  same : ∀ k k' m, varies (d.inputs.map (·.table)) m = false → H k m = H k' m
+
+/-- 題名: 証明目標は、入力のどんな変わり方も含む
+
+文ごとに違う内容の入力を見つける、どの実行にも、証明目標の語る 1 つのデータベースがある。それは、読み取りの名前ごとにその内容を持ち、宣言のとおりで、実行の前の状態の有無も、
+場合のとおりである。だから、証明された要件は、実行の途中で入力がどう変わっても成り立つ。変わり方を限るのは、作成者の書く前提だけである。
+
+変数:
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `p` — 場合
+* `H` — 文ごとに、その見つける内容
+* `U` — 値の意味を持たない列の値 -/
+theorem Delivered.Separate.covers {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) {p : String → GoogleSql.Core.Branch} {U : Type} {H : String → FullTables U}
+    (hH : d.History p H) :
+    ∃ F : FullTables U, d.Holds p H F ∧ F.Fits (d.goal.inputs ++ d.goal.present p) ∧ (∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) ∧
+      (∀ t ∈ d.inputs, ∃ k, F t.table = H k t.table) ∧ ∀ a ∈ d.readers.added, ∃ k, F a.2 = H k a.1 := by
+  obtain ⟨F, h1, h2⟩ := hs.good.every_history p (fun k m => H (GoogleSql.Tree.finder d.target k) m)
+    (fun y => match d.readers.added.find? (·.2 == y) with | some a => H "" a.1 | none => H "" y) (fun k k' _ _ m hm => hH.same _ _ m hm)
+  have plain : ∀ y, (∀ a ∈ d.readers.added, a.2 ≠ y) → ∃ k, F y = H k y := by
+    intro y hy
+    by_cases h : ∃ k m, d.Reads p k m ∧ d.read.nameIn d.readers p k m = y
+    · obtain ⟨k, m, ⟨hk, hm⟩, e⟩ := h
+      have := h1 k hk m hm
+      obtain rfl := hs.good.reading_plain p hk e hy
+      exact ⟨_, (congrArg F e).symm.trans this⟩
+    · refine ⟨"", (h2 y fun k hk m hm e => h ⟨k, m, ⟨hk, hm⟩, e⟩).trans ?_⟩
+      rw [List.find?_eq_none.2 fun a ha => by simpa using hy a ha]
+  have named : ∀ a ∈ d.readers.added, ∃ k, F a.2 = H k a.1 := by
+    intro a ha
+    by_cases h : ∃ k m, d.Reads p k m ∧ d.read.nameIn d.readers p k m = a.2
+    · obtain ⟨k, m, ⟨hk, hm⟩, e⟩ := h
+      have := h1 k hk m hm
+      obtain rfl := hs.good.reading_of p hk hm e ha
+      exact ⟨_, (congrArg F e).symm.trans this⟩
+    · refine ⟨"", (h2 a.2 fun k hk m hm e => h ⟨k, m, ⟨hk, hm⟩, e⟩).trans ?_⟩
+      cases hf : d.readers.added.find? (·.2 == a.2) with
+      | none => exact absurd (List.find?_eq_none.1 hf a ha) (by simp)
+      | some b => dsimp only; rw [hs.good.one b (List.mem_of_find?_eq_some hf) a ha (by simpa using List.find?_some hf)]
+  have fresh : ∀ t ∈ d.inputs ++ d.states, ∀ a ∈ d.readers.added, a.2 ≠ t.table := by
+    intro t ht a ha e
+    rcases hs.goal with ⟨h, -⟩ | ⟨-, -, -, -, -, -, h⟩
+    · rw [h] at ha; cases ha
+    · exact (h a ha).1 (e ▸ List.mem_map_of_mem ht)
+  have states : d.goal.states = d.states := by
+    rcases hs.goal with ⟨-, h⟩ | ⟨-, -, -, -, -, h, -⟩
+    · rw [h]
+    · exact h
+  have kept : ∀ t ∈ d.states, ∃ k, F t.table = H k t.table := by
+    intro t ht
+    exact plain _ (fresh t (List.mem_append_right _ ht))
+  refine ⟨F, fun k m h => (h1 k h.1 m h.2).symm, ?_, ?_, fun t ht => plain _ (fresh t (List.mem_append_left _ ht)), named⟩
+  · have hin : ∀ t ∈ d.inputs, ∃ rows, F t.table = some rows ∧ ∀ r ∈ rows, r.Fits t.columns := by
+      intro t ht
+      obtain ⟨k, e⟩ := plain _ (fresh t (List.mem_append_left _ ht))
+      rw [e]; exact hH.fits k t (List.mem_append_left _ ht)
+    intro t ht
+    rcases List.mem_append.1 ht with ht | ht
+    · rcases hs.goal with ⟨-, h⟩ | ⟨-, -, h, -⟩
+      · rw [h] at ht; exact hin t ht
+      · rw [h] at ht
+        obtain ⟨u, hu, ht⟩ := List.mem_flatMap.1 ht
+        rcases List.mem_cons.1 ht with rfl | ht
+        · exact hin t hu
+        · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ht
+          obtain ⟨a, ha, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hy)
+          obtain ⟨ha, e⟩ := List.mem_filter.1 ha
+          obtain ⟨k, e'⟩ := named a ha
+          obtain ⟨rows, h1, h2⟩ := hH.fits k u (List.mem_append_left _ hu)
+          exact ⟨rows, by rw [show ({ u with table := a.2 } : Schema.Table).table = a.2 from rfl, e', show a.1 = u.table by simpa using e]; exact h1, h2⟩
+    · have ht : t ∈ d.present p := by unfold Delivered.present at ht ⊢; rwa [states] at ht
+      obtain ⟨k, e⟩ := kept t (List.mem_filter.1 ht).1
+      rw [e]; exact hH.fits k t (List.mem_append_right _ ht)
+  · intro t ht
+    rw [states] at ht
+    obtain ⟨k, e⟩ := kept t ht
+    rw [e]; exact hH.absent k t ht
+
+/-- 題名: 複数の文が読む入力の、テーブル名だけの名前の内容は、どの読み取りの内容であってもよい
+
+**The plain name is no hidden choice.** A database of the goals, with the content of any reading put under the plain name, is a database of the goals for the same
+history. So a requirement that writes the plain name is proved only if it holds whichever reading is meant.
+
+変数:
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `p` — 場合
+* `H` — 文ごとに、その見つける内容
+* `F` — 証明目標の語るデータベース
+* `t` — 複数の文が読む入力。例: `raw.orders`
+* `r` — その読み取りの名前の 1 つ。例: `raw.orders@mart.sales`
+* `U` — 値の意味を持たない列の値 -/
+theorem Delivered.Separate.plain_any {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hn : ((d.inputs ++ d.states).map (·.table)).Nodup)
+    {p : String → GoogleSql.Core.Branch} {U : Type} {H : String → FullTables U} {F : FullTables U} (hH : d.Holds p H F) (hF : F.Fits (d.goal.inputs ++ d.goal.present p))
+    (ha : ∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) {t r : String} (ht : t ∈ d.inputs.map (·.table)) (hr : (t, r) ∈ d.readers.added)
+    (none : ∀ k m, d.Reads p k m → d.read.nameIn d.readers p k m ≠ t) :
+    let F' : FullTables U := fun n => if n = t then F r else F n
+    d.Holds p H F' ∧ F'.Fits (d.goal.inputs ++ d.goal.present p) ∧ ∀ t ∈ d.goal.states, (p t.table).present = (F' t.table).isSome := by
+  intro F'
+  have other : ∀ n, n ≠ t → F' n = F n := fun n h => ite_eq_right h
+  rcases hs.goal with ⟨h, -⟩ | ⟨-, -, hi, -, hn', hst, -⟩
+  · rw [h] at hr; cases hr
+  have off : ∀ x ∈ d.goal.states, x.table ≠ t := by
+    intro x hx e
+    rw [hst] at hx
+    rw [List.map_append] at hn
+    exact (List.nodup_append.1 hn).2.2 _ ht _ (List.mem_map_of_mem hx) e.symm
+  refine ⟨fun k m hk => (hH k m hk).trans (other _ (none k m hk)).symm, fun x hx => ?_, fun x hx => by rw [other _ (off x hx)]; exact ha x hx⟩
+  by_cases e : x.table = t
+  · rcases List.mem_append.1 hx with hx | hx
+    · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
+      have same : x = u := GoogleSql.Tree.unique_of_nodup (List.nodup_append.1 (by rw [List.map_append] at hn'; exact hn')).1 hx
+        (by rw [hi]; exact List.mem_flatMap.2 ⟨u, hu, .head _⟩) e
+      subst same
+      obtain ⟨rows, h1, h2⟩ := hF { x with table := r } (List.mem_append_left _ (by
+        rw [hi]
+        exact List.mem_flatMap.2 ⟨x, hu, .tail _ (List.mem_map.2 ⟨r, List.mem_eraseDups.2 (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨hr, by simp⟩, rfl⟩), rfl⟩)⟩))
+      exact ⟨rows, (ite_eq_left rfl).trans h1, h2⟩
+    · exact absurd e (off x (List.mem_filter.1 hx).1)
+  · rw [other _ e]; exact hF x hx
+
+/-- 題名: 証明目標の語るどのデータベースも、入力のある変わり方である
+
+だから、確認された反例の入力は、文ごとに内容の変わりうる入力の、起こりうる 1 つの変わり方を表す。
+
+変数:
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `p` — 場合
+* `F` — 証明目標の語るデータベース。宣言のとおりで、ほかのテーブルを持たない
+* `U` — 値の意味を持たない列の値 -/
+theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hn : ((d.inputs ++ d.states).map (·.table)).Nodup)
+    {p : String → GoogleSql.Core.Branch} {U : Type} {F : FullTables U} (hF : F.Fits (d.goal.inputs ++ d.goal.present p))
+    (ha : ∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) (ho : ∀ n, n ∉ (d.goal.inputs ++ d.goal.states).map (·.table) → F n = none) :
+    ∃ H : String → FullTables U, d.Holds p H F ∧ d.History p H := by
+  obtain ⟨H, h1, h2⟩ := hs.good.back hs.settled p F
+  have facts : ∀ a ∈ d.readers.added, d.goal.inputs = d.goalInputs d.readers ∧ d.goal.states = d.states ∧ a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
+      (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies (d.inputs.map (·.table)) a.1 = true) := by
+    intro a ha
+    rcases hs.goal with ⟨h, -⟩ | ⟨-, -, h, -, -, h', h''⟩
+    · rw [h] at ha; cases ha
+    · exact ⟨h, h', h'' a ha⟩
+  have states : d.goal.states = d.states := by
+    rcases hs.goal with ⟨-, h⟩ | ⟨-, -, -, -, -, h, -⟩
+    · rw [h]
+    · exact h
+  have inputs : ∀ t ∈ d.inputs, t ∈ d.goal.inputs := by
+    intro t ht
+    rcases hs.goal with ⟨-, h⟩ | ⟨-, -, h, -⟩
+    · rw [h]; exact ht
+    · rw [h]; exact List.mem_flatMap.2 ⟨t, ht, .head _⟩
+  have inputs' : ∀ t ∈ d.goal.inputs, t.table ∈ d.inputs.map (·.table) ∨ ∃ b ∈ d.readers.added, b.2 = t.table ∧ b.1 ∈ d.inputs.map (·.table) := by
+    intro t ht
+    rcases hs.goal with ⟨-, h⟩ | ⟨-, -, h, -⟩
+    · rw [h] at ht; exact .inl (List.mem_map_of_mem ht)
+    · rw [h] at ht
+      obtain ⟨u, hu, ht⟩ := List.mem_flatMap.1 ht
+      rcases List.mem_cons.1 ht with rfl | ht
+      · exact .inl (List.mem_map_of_mem hu)
+      · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ht
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hy)
+        obtain ⟨ha, e⟩ := List.mem_filter.1 ha
+        exact .inr ⟨a, ha, rfl, List.mem_map.2 ⟨u, hu, by simpa using (beq_iff_eq.1 e).symm⟩⟩
+  -- a new name of what is no table of the pipeline's surroundings is no table of the goals either
+  have away : ∀ a ∈ d.readers.added, a.1 ∉ (d.inputs ++ d.states).map (·.table) → F a.2 = none := by
+    intro a ha hx
+    refine ho _ fun hy => ?_
+    obtain ⟨t, ht, e⟩ := List.mem_map.1 hy
+    rcases List.mem_append.1 ht with ht | ht
+    · rcases inputs' t ht with h | ⟨b, hb, e', h⟩
+      · exact (facts a ha).2.2.1 (by rw [List.map_append]; exact List.mem_append_left _ (e ▸ h))
+      · rw [hs.good.one b hb a ha (e'.trans e)] at h
+        exact hx (by rw [List.map_append]; exact List.mem_append_left _ h)
+    · rw [states] at ht
+      exact (facts a ha).2.2.1 (List.mem_map.2 ⟨t, List.mem_append_right _ ht, e⟩)
+  have still : ∀ m ∈ (d.inputs ++ d.states).map (·.table), varies (d.inputs.map (·.table)) m = false → ∀ k, H k m = F m := by
+    intro m hm hv k
+    rcases h2 k m with h | ⟨a, ha, rfl, -⟩
+    · exact h
+    · rw [(facts a ha).2.2.2 hm] at hv; cases hv
+  have state : ∀ t ∈ d.states, ∀ k, H k t.table = F t.table := by
+    intro t ht k
+    refine still _ (List.mem_map_of_mem (List.mem_append_right _ ht)) (Bool.eq_false_iff.2 fun hv => ?_) k
+    simp only [varies, Bool.and_eq_true, List.contains_iff_mem] at hv
+    rw [List.map_append] at hn
+    exact (List.nodup_append.1 hn).2.2 _ hv.1 _ (List.mem_map_of_mem ht) rfl
+  refine ⟨fun k m => if m ∈ (d.inputs ++ d.states).map (·.table) then H k m else none, fun k m hk => ?_, ⟨fun k t ht => ?_, fun k t ht => ?_, fun k k' m hv => ?_⟩⟩
+  · dsimp only
+    split
+    · exact h1 k m hk.1
+    · rename_i hx
+      rcases GoogleSql.Tree.Readers.nameIn_cases (rs := d.readers) (es := d.read) p k m with h | h
+      · rw [h]
+        refine (ho _ fun hy => ?_).symm
+        obtain ⟨t, ht, e⟩ := List.mem_map.1 hy
+        rcases List.mem_append.1 ht with ht | ht
+        · rcases inputs' t ht with h | ⟨b, hb, e', -⟩
+          · exact hx (by rw [List.map_append]; exact List.mem_append_left _ (e ▸ h))
+          · obtain ⟨r, hr, h3, -⟩ := hs.good.runs p hk.1
+            exact (hs.good.reader r hr).2.2.2.2 m ((GoogleSql.Tree.Readers.readsIn_of h3).1 hk.2) b hb (e'.trans e)
+        · rw [states] at ht
+          exact hx (List.mem_map.2 ⟨t, List.mem_append_right _ ht, e⟩)
+      · exact (away _ h hx).symm
+  · have hsub : t ∈ d.inputs ++ d.states := (List.mem_append.1 ht).elim (List.mem_append_left _) fun h => List.mem_append_right _ (List.mem_filter.1 h).1
+    rw [ite_eq_left (List.mem_map_of_mem hsub)]
+    rcases List.mem_append.1 ht with ht | ht
+    · rcases h2 k t.table with h | ⟨a, ha, e, h⟩
+      · rw [h]; exact hF t (List.mem_append_left _ (inputs t ht))
+      · obtain ⟨rows, h3, h4⟩ := hF { t with table := a.2 } (List.mem_append_left _ (by
+          rw [(facts a ha).1]
+          exact List.mem_flatMap.2 ⟨t, ht, .tail _ (List.mem_map.2 ⟨a.2, List.mem_eraseDups.2 (List.mem_map.2 ⟨a, List.mem_filter.2 ⟨ha, by simpa using e⟩, rfl⟩), rfl⟩)⟩))
+        exact ⟨rows, h.trans h3, h4⟩
+    · obtain ⟨ht, hp⟩ := List.mem_filter.1 ht
+      rw [state t ht k]
+      exact hF t (List.mem_append_right _ (List.mem_filter.2 ⟨states ▸ ht, hp⟩))
+  · rw [ite_eq_left (List.mem_map_of_mem (List.mem_append_right _ ht)), state t ht k]
+    exact ha t (states ▸ ht)
+  · split
+    · rename_i hm; rw [still m hm hv k, still m hm hv k']
+    · rfl
 
 end Flowtract.Translate

@@ -5,6 +5,7 @@ import Flowtract.GoogleSql.Tree.Script.Zoned
 import Flowtract.GoogleSql.Tree.Script.Items
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Script.Nodes
+import Flowtract.GoogleSql.Core.Operands
 import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.GoogleSql.Tree.Script.VariablesCommand
 import Flowtract.GoogleSql.Tree.Script.GateEmpty
@@ -45,8 +46,10 @@ What is read and not used, with the reason:
   An expiry of partitions of a table that the script made is written to `Scope.fading`, as above.
 
 **Default values.** The analyzer never says what the default of a column is, neither at a DEFAULT nor at a column an INSERT leaves out.
-`Default` keeps what the statement creating or altering the table wrote; it is evaluated where a row is written, as BigQuery does. A default
-Flowtract has no meaning for does not refuse the statement that defines it, only one that uses it. For a table that is there before the
+`Default` keeps what the statement creating or altering the table wrote; its value is computed by the statement that writes the row. BigQuery
+computes it when the row is written, which is not the moment the statement begins. So the current time in a default is read as a function of its
+own (`atWriting`): a value of its type of which nothing more is known, not equal to CURRENT_TIMESTAMP in the same statement. A default Flowtract
+has no meaning for does not refuse the statement that defines it, only one that uses it. For a table that is there before the
 run the defaults are those of its creation: a **premise** outside the model, written to `Scope.notes` where it is used.
 
 **ALTER TABLE on columns** (`Scope.alterOf`). The actions are applied in their order to what is known of the table. If they change the
@@ -129,6 +132,42 @@ structure ScopeVar where
   type : Ty
   table : String
 
+/-- **Which moment a function asks for, by its name.** Outside a transaction every function gets the moment at which its statement begins. In a
+transaction CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME give the moment at which the transaction began, and CURRENT_DATETIME that at
+which the statement begins (https://docs.cloud.google.com/bigquery/docs/transactions does not list it). For a CAST with FORMAT, which takes a
+missing year or month from the current date, the documents do not say it.
+
+意味: トランザクションの中で、関数がどの時刻を使うか。
+
+* `transaction` — トランザクションが始まった時刻
+* `statement` — 文が始まる時刻
+* `unsaid` — 公式の文書が述べていない -/
+inductive NowKind where
+  | transaction
+  | statement
+  | unsaid
+  deriving DecidableEq, Repr
+
+/-- 意味: 関数の意味が、現在の時刻を使うこと。 -/
+def Op.asksNow : Op → Bool
+  | .fn f | .safe f => f.readsClock
+  | .byForm _ l => l.any fun x => x.now || x.fn.readsClock
+  | .atNow .. => true
+  | _ => false
+
+/-- 意味: 解析器での名前 `n` の関数が使う、現在の時刻の種類。時刻を使わなければ「なし」。 -/
+def nowKind? (n : String) : Option NowKind :=
+  if ops.any fun x => x.1.1 == n && x.2.asksNow then
+    some (if ["GoogleSQL:current_timestamp", "GoogleSQL:current_date", "GoogleSQL:current_time"].contains n then .transaction else .statement)
+  else none
+
+/-- 意味: メッセージ `m` の中の関数の呼び出しと、書式を指定した変換が使う、現在の時刻の種類。変換では、書式に年や月があるかを見ずに、使うとする。 -/
+def nowKinds (m : Msg) : List NowKind :=
+  [NowKind.transaction, .statement, .unsaid].filter fun k => tally (fun _ => false) (fun y =>
+    (y.type == "googlesql.ResolvedCastProto" && (y.get? "format").isSome && k = .unsaid) || y.type == "googlesql.FunctionRefProto" && match y.get? "name" with
+      | some [.str n] => nowKind? n == some k
+      | _ => false) m != 0
+
 /-- **What a statement of a script sees.**
 
 意味: 文の前に見えるもの。
@@ -146,6 +185,7 @@ structure ScopeVar where
   分割の期限を持つなら、新しいテーブルも持つので、変換が断る（`Translate.checkScopes`）
 * `fading` — 文が分割の期限を設定したテーブルと、そこから LIKE、COPY、CLONE で作ったテーブル。どの行も、いつ消えてもよいものとして扱う。消して作り直しても、
   ここからは除かない
+* `within` — トランザクションの中なら、その中のここまでの文が使った、現在の時刻の種類
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いまのジョブの関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない -/
 structure Scope where
@@ -159,6 +199,7 @@ structure Scope where
   notes : List String := []
   ended : List String := []
   copied : List String := []
+  within : Option (List NowKind) := none
   fading : List String := []
   zone : Option ZoneSet := none
   folded : List String := []
@@ -588,7 +629,33 @@ def parametersRule : Rule Msg RawParameters := typeNumbersRule
 /-- A default value as it is written, and what it means. -/
 abbrev RawDefault := Kept × Default
 
-/-- 意味: 既定の値の式を、テーブルを定義する文で読む。読めない式、問い合わせや変数や列を読む式は「分からない」とし、理由を残す。ここでは
+/-- **The current time in a default value is that of the writing of the row**, not that of the statement: each call is replaced by a function that
+gives any value of its type (`FreshFn.writtenTimestamp` and the others). A time zone that is written is left out where it is one that exists, as
+the date may be any.
+
+意味: 既定の値の中の、現在の時刻を使う関数の呼び出しを、行が書かれる時点の値を返す関数（`writtenNames`）の呼び出しに置き換えたもの。引数は、
+無いか、在るタイムゾーンを書いた文字列だけを受け入れ、取り除く。ほかの引数を持つ呼び出しは、そのまま残る。 -/
+def atWriting (e : Rule Msg Expr) (m : Msg) : Msg :=
+  (swap (fun _ => false) (fun _ y => match y with
+    | .mk t fs => if t != "googlesql.ResolvedFunctionCallBaseProto" then none else
+      match (oneMsg y "function").bind (·.get? "name") with
+      | some [.str n] => (writtenNames.lookup n).bind fun w =>
+        let zone (v : Val) : Bool := match v with
+          | .msg a => match e.parse a with
+            | .ok (.lit _ (.string z) _ _) => Core.isZone z
+            | _ => false
+          | _ => false
+        if ((y.get? "argument_list").getD []).all zone then
+          some (.mk t (fs.filterMap fun x =>
+            if x.1 = "argument_list" then none
+            else if x.1 = "function" then some (x.1, x.2.map fun v => match v with
+              | .msg (.mk u gs) => .msg (.mk u (gs.map fun g => if g.1 = "name" then (g.1, [.str w]) else g))
+              | v => v)
+            else some x))
+        else none
+      | _ => none) m 0).1
+
+/-- 意味: 既定の値の式を、テーブルを定義する文で読む。現在の時刻は、行が書かれる時点の、分からない値とする（`atWriting`）。読めない式、問い合わせや変数や列を読む式は「分からない」とし、理由を残す。ここでは
 何も断らない。 -/
 def readDefault (e : Rule Msg Expr) (m : Msg) : Default :=
   match oneMsg m "expression" with
@@ -596,7 +663,9 @@ def readDefault (e : Rule Msg Expr) (m : Msg) : Default :=
   | some x =>
     if !queryFree x || tally (fun _ => false) (fun y => ["googlesql.ResolvedColumnRefProto", "googlesql.ResolvedWithExprProto"].contains y.type) x != 0 then
       .unknown "it reads a query, a variable or a column"
-    else match e.parse x with
+    else if !(nowKinds (atWriting e x)).isEmpty then
+      .unknown "it uses the current time in a CAST with FORMAT, or with an argument that is no known time zone; BigQuery computes it when the row is written"
+    else match e.parse (atWriting e x) with
       | .ok v => .expr ⟨eraseMsg x⟩ v
       | .error r => .unknown ("it is outside the supported range: " ++ r.first.describe)
 
@@ -1820,6 +1889,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
   | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
+  | .transaction begins => .ok ([], { s with notes := s.notes ++ [transactionNote], within := if begins then some [] else none })
   | .zone (some z) => .ok ([], s.inZone (.named z))
   | .zone none => do s.holdZone (← (← read m).1.asQuery)
   | .statement _ => do
@@ -1863,13 +1933,16 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
     notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables correctly" "values computed into variables of their own before the statement"
   .ok (bs.map Original.command, x.2)
 
+/-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
+def Scope.momentsAfter (s : Scope) (m : Msg) : Option (List NowKind) := s.within.map fun l => (l ++ nowKinds (inlined s.funs m)).eraseDups
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
 既定が UTC であるという前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。式の一部を変数の値によって計算したり
 しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文では、走査の外だけを見る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
-作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
+トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
   withReasons (tableReasons it.sql m) <| if it.exposed (inlined s.funs (unplaced m)) then
@@ -1878,6 +1951,9 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
   else if hidesFlag m then
     refuse (.value "script" "a name" "a column whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_"
       "another name; Flowtract uses these names for conditions and for values it hands on")
+  else if (s.momentsAfter m).any (·.length > 1) then
+    refuse (.value "script" "BEGIN TRANSACTION" "statements that use the current time in different ways: in a transaction CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME give the time at which the transaction began, CURRENT_DATETIME the time at which the statement begins, and for a CAST with FORMAT the documents do not say it"
+      "one of these ways in a transaction, for example DATETIME(CURRENT_TIMESTAMP()) in place of CURRENT_DATETIME()")
   else match s.leftOpen? it.sql p with
     | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the statement itself, or no SET @@time_zone in this script")
     | none => do
@@ -1887,6 +1963,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
       | none =>
         let after := x.2.unzoned
         .ok (x.1, { after with
+          within := after.within.map fun _ => (s.momentsAfter m).getD []
           notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones m
           folded := if makesFunction p && (literals p).any (literalDepends it.sql) then after.functions.take 1 ++ after.folded else after.folded })
 
@@ -1905,21 +1982,23 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
   have h := (withReasons_ok.1 h).2
   split at h
   · cases h
-  · split at h
-    · cases h
-    · split at h
-      · cases h
-      · obtain ⟨y, h1, h2⟩ := bind_ok.1 h
-        split at h2
-        · cases h2
-        · cases h2
-          obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
-          obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
-          obtain ⟨bs, _, h6⟩ := bind_ok.1 h6
-          dsimp only at h6
-          cases h7 : s.rewritten z.2 os bs.flatten with
-          | false => rw [h7] at h6; cases h6
-          | true => rw [h7] at h6; cases h6; exact ⟨os, bs.flatten, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  · obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+    split at h2
+    · cases h2
+    · cases h2
+      obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
+      obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
+      obtain ⟨bs, _, h6⟩ := bind_ok.1 h6
+      dsimp only at h6
+      cases h7 : s.rewritten z.2 os bs.flatten with
+      | false => rw [h7] at h6; cases h6
+      | true => rw [h7] at h6; cases h6; exact ⟨os, bs.flatten, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
 
 /-- 題名: スクリプトの読めた文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
 
@@ -1967,6 +2046,8 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
   replace h := (withReasons_ok.1 h).2
   split at h
   · cases h
+  split at h
+  · cases h
   · split at h
     · cases h
     · split at h
@@ -1999,6 +2080,8 @@ theorem read_unnoted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
       ∀ l ∈ literals (s.placed it.sql m), literalDepends it.sql l = false := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
   split at h
   · cases h
   · split at h

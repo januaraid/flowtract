@@ -316,6 +316,7 @@ theorem steps_noted {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (
     · exact List.subset_append_left _ _
     · exact fun _ h => h
   · exact retains_ok (List.subset_append_left _ _)
+  · exact retains_ok (List.subset_append_left _ _)
   · refine retains_ok ?_
     unfold Scope.inZone
     rw [unzoned_noted]
@@ -333,6 +334,8 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ s.notes ⊆ x.2.notes ∧ x.2.notes ⊆ r.2.notes := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
   split at h
   · cases h
   · split at h
@@ -421,6 +424,8 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
     ∃ x, it.steps s m (it.raw env s) = .ok ([], x) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
   split at h
   · cases h
   · split at h

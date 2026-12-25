@@ -605,14 +605,14 @@ def keptTypes (t : Schema.Table) : List String := (modelColumns t).map (·.2.tex
 
 /-- 意味: ノードの出力の列の名前（変換が導出したもの）。ノードが無ければ空。 -/
 def nodeColumns (i : Input) (node : String) : List String :=
-  match i.translation.nodes.find? (·.name == node) with
+  match i.translation.goal.nodes.find? (·.name == node) with
   | some n => n.columns.map (·.1)
   | none => []
 
 /-- 意味: 場合 `p` に実行する文のうち、`node` という名前のテーブルを作る文の、出力の列の名前と型の名前。いくつもの文からなるノードの、途中の
 テーブルにも使える。無ければ空。 -/
 def statementColumns (i : Input) (p : Case) (node : String) : List String × List String :=
-  match (i.translation.trees.nodes p).find? (·.name == node) with
+  match (i.translation.goal.trees.nodes p).find? (·.name == node) with
   | some y => (y.stmt.output.map (·.1), y.stmt.output.map fun c =>
       match GoogleSql.Tree.sqlType c.2.type with | .ok t => t.text | .error _ => "")
   | none => ([], [])
@@ -1227,13 +1227,11 @@ inductive PrintedPremise where
 def generatedPremises (T : Translate.Delivered) : List PrintedPremise :=
   T.premises.map (fun p => .environment p.1 p.2) ++ if T.clockNodes.isEmpty then [] else [.clock T.clockNodes]
 
-/-- That the external inputs keep their rows during a run: a premise where a run sends more than one statement over them, that is, where
-it builds a table. A closure of views is evaluated by one statement.
+/-- That an input keeps its rows during a statement: a premise only of the inputs that one statement refers to more than once.
 
-意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという前提。閉包がテーブルを作り、外部の入力テーブルを持つときだけある。
-閉包の操作が残すテーブルは、入力ではないので、挙げない。 -/
+意味: 1 つの文が 2 度以上参照する入力の行が、その文の中で同じであるという前提。そのような入力が無ければ、無い。文と文の間に入力が変わることは、モデルに含まれる。 -/
 def inputsUnchangedOf (i : Input) : List PrintedPremise :=
-  if buildsTables i.translation && !i.translation.inputs.isEmpty then [.inputsUnchanged (i.translation.inputs.map (·.table))] else []
+  if i.translation.repeated.isEmpty then [] else [.inputsUnchanged i.translation.repeated]
 
 /-- 意味: 行を次の実行に持ち越すテーブルの行と値が、実行するアカウントから隠されていないという前提。そのようなテーブルが閉包にあるときだけある。 -/
 def rowsVisibleOf (d : Translate.Delivered) : List PrintedPremise :=
@@ -1247,13 +1245,13 @@ def saidByKind (r : Report) : List String :=
     | _ => none
 
 /-- The outside premises of a run: those of the report, the concrete schema of every
-declared input table (which column of which table is expected to be what), that these tables hold still during the run, the contracts of the external
+declared input table (which column of which table is expected to be what), that an input referred to twice by one statement holds still during it, the contracts of the external
 processing the closure calls, the premises on the execution environment, and the premises of the reading. The text report and the JSON report print this list.
 
 意味: 実行の外部の前提の一覧。報告の前提、宣言された外部入力テーブルごとの具体的なスキーマ（どのテーブルの
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
-  (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
+  (r.outsidePremises ++ i.translation.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
     [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
     generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map PrintedPremise.reading ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
@@ -1383,6 +1381,7 @@ inductive ItemKind where
   | unusedContracts
   | ordering
   | unreadDependencies
+  | readings
   deriving DecidableEq, Repr
 
 /-- 意味: 報告に並ぶ項目 1 件。 -/
@@ -1398,6 +1397,7 @@ inductive ReportItem where
   | unusedContract (c : ContractDecl)
   | ordering (o : OrderingDependency)
   | unread (node dependency : String)
+  | reading (x : Translate.InputNames)
 
 /-- **The items of a report**, per kind and in order. The text report and the JSON report
 print these and nothing else of their kinds (`reports_same_items`).
@@ -1417,6 +1417,7 @@ def reportItems (i : Input) (r : Report) : ItemKind → List ReportItem
   | .unusedContracts => i.translation.unusedContracts.map .unusedContract
   | .ordering => i.translation.ordering.map .ordering
   | .unreadDependencies => i.translation.unread.map fun x => .unread x.1 x.2
+  | .readings => (i.translation.readings.filter (·.apart)).map .reading
 
 /-- 題名: 宣言されていて、ノードの問い合わせが読みも呼びもしない依存先は、どれも報告の項目になる
 
@@ -1453,6 +1454,7 @@ def itemJson (i : Input) : ReportItem → Json
   | .unusedContract c => .obj [("name", .str (contractRef c).1), ("position", nat c.index), ("digest", .str c.digest)]
   | .ordering o => .obj [("node", .str o.node), ("assertion", .str o.assertion)]
   | .unread n d => .obj [("node", .str n), ("dependency", .str d)]
+  | .reading x => Translate.readingJson x
 
 def itemsJson (i : Input) (r : Report) (k : ItemKind) : Json :=
   .arr ((reportItems i r k).map (itemJson i))
@@ -1531,6 +1533,7 @@ def resultMembers (i : Input) (r : Report) : List (String × Json) :=
        ("runsCovered", runsCoveredJson i r)]),
    ("closure", .obj [("status", .str (closureName r.closure)), ("nodes", itemsJson i r .nodes)]),
    ("unmatchedEvidence", itemsJson i r .unmatchedEvidence),
+   ("readings", itemsJson i r .readings),
    ("outsidePremises", itemsJson i r .outsidePremises),
    ("contracts", .obj [("used", strs (contractNames r)), ("text", if (contractNames r).isEmpty then .null else .str contractsText),
       ("notCalled", itemsJson i r .unusedContracts)]),
@@ -2072,6 +2075,7 @@ def itemLines (i : Input) : ReportItem → List String
   | .unusedContract c => ["  - " ++ (contractRef c).1]
   | .ordering o => ["  - " ++ o.node ++ " after " ++ o.assertion]
   | .unread n d => ["  - " ++ n ++ " after " ++ d]
+  | .reading x => ("  - " ++ x.sentence) :: x.lines.map ("      " ++ ·)
 
 /-- One section of the text report: its heading, the kinds of items printed under it, other
 lines, and what stands there when there is nothing. -/
@@ -2135,6 +2139,7 @@ def textSections (i : Input) (r : Report) : List TextSection :=
    { head := ["Evidence that matches no proposition of the requirement system:"], kinds := [.unmatchedEvidence] },
    { head := ["Outside premises (not confirmed by Flowtract; no real environment was read):"]
      kinds := [.outsidePremises] },
+   { head := ["Input tables with several readings:"], kinds := [.readings] },
    { head := ["To be confirmed outside Flowtract as well, because of what the compiled artifacts contain (settings, macros, hooks, seeds, snapshots, batches, versions):"]
      kinds := [.readingWarnings] },
    { head := ["Contracts of external processing the results rest on: " ++ (if (contractNames r).isEmpty then "(none)" else
@@ -2386,7 +2391,7 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     text := fun d => (text d).or (ownPremiseText i d)
     deps := fun d => if (ownPremiseText i d).isSome then some ((deps d).getD []) else deps d
     limit := limit
-    lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
+    lowered := fun d => (i.translation.goal.nodes.find? (·.definitionDigest == d)).map fun n =>
       match n.stage with
         | .result q _ | .view q _ => (relSyn q).lean ""
         | x => (stageSyn x).lean ""
@@ -2531,8 +2536,9 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("model", .obj [("target", .str i.model.target),
       ("inputs", .arr (i.model.inputs.map Translate.sourceJson)),
       ("tablesThatKeepTheirContent", .arr (i.model.states.map Translate.sourceJson)),
-      ("nodes", .arr (i.translation.nodes.map Translate.nodeJson)),
+      ("nodes", .arr (i.translation.goal.nodes.map Translate.nodeJson)),
       ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm i.translation.reader))),
+      ("readings", .arr ((i.translation.readings.filter (·.apart)).map Translate.readingJson)),
       ("generatedPremises", .arr ((generatedPremises i.translation).map PrintedPremise.toJson))]),
     ("warnings", .arr (i.translation.warnings.map fun w => itemJson i (.warning w))),
     ("propositions", .arr ((propositionTexts i.system).map fun t =>

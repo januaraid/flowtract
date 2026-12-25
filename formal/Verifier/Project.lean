@@ -1,6 +1,7 @@
 import Lean
 import Flowtract.Spec
 import Flowtract.Verify.Counterexample
+import Flowtract.Verify.Reads
 import Generator.Describe
 import Generator.Schemas
 import Generator.Types
@@ -38,7 +39,7 @@ What the verifier reads from the compiled modules of the user's project, and how
   constant whose type is `Flowtract.ReqDef`, written as a structure instance whose
   `target` and `columns` are literals, is a statement; a constant of type
   `Flowtract.AssumptionDef` whose `tables` is a literal, or which is written
-  `Flowtract.Verify.stateSatisfies "<table>" <property>` with the name as a literal, is an assumption;
+  with one of the definitions `assumptionForms` and the names as literals, is an assumption;
   everything else is `other`.
 * **The data of a counterexample** (`Flowtract.Verify.Counterexample`) are read the same
   way (`counterexample`): the tables, rows and values written out — `none`, `Value.int n`,
@@ -505,15 +506,23 @@ def texts (e : Expr) : Option (List String) :=
   | .ok xs => xs.mapM fun x => (text "" x).toOption
   | .error _ => none
 
-/-- The value `e` of a constant; an application of `Flowtract.Verify.stateSatisfies` is replaced by the body of that definition, as the
-loaded formal package has it. It is the form in which the work package asks for an assumption on the content before the run. -/
+/-- The definitions of the formal package that write an assumption: about the content before the run, and about the readings of an input. -/
+def assumptionForms : List Name :=
+  [``Flowtract.Verify.stateSatisfies, ``Flowtract.Verify.everyRead, ``Flowtract.Verify.fixedRows, ``Flowtract.Verify.rowsOnlyAdded,
+    ``Flowtract.Verify.unchanged]
+
+/-- The value `e` of a constant; an application of one of the `assumptionForms` is replaced by the body of that definition, as the
+loaded formal package has it. They are the forms in which the work package asks for these assumptions. -/
 def stateOpened (env : Environment) (e : Expr) : Expr :=
   let v := peel e
-  if v.getAppFn.isConstOf ``Flowtract.Verify.stateSatisfies then
-    match (env.find? ``Flowtract.Verify.stateSatisfies).bind (·.value?) with
-    | some body => (peel body).beta v.getAppArgs
-    | none => e
-  else e
+  match v.getAppFn with
+  | .const f _ =>
+    if assumptionForms.contains f then
+      match (env.find? f).bind (·.value?) with
+      | some body => (peel body).beta v.getAppArgs
+      | none => e
+    else e
+  | _ => e
 
 /-- **Whether the condition of a statement or an assumption mentions the moment of the run** (`Flowtract.RunMoment`): the last field of the
 structure is a function of the instance, and its body mentions it. Where the field is written in another way, the answer is yes: the report

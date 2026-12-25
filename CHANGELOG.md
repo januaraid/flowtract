@@ -34,6 +34,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - **Targets that were refused before** and read a dbt seed, a disabled Dataform table, a materialized view or a table that an operation
      makes: declare the columns of a seed or a disabled table like those of a source. A table that an operation of the pipeline makes is
      no input, so an assumption about it is refused: its rows follow from the statements of the operation.
+   - **An input table that several statements read** may have another content for each of them, because somebody may write it during the run. Every reading has a
+     name, `raw.orders@mart.sales`. A statement that writes `raw.orders` can be proved only if it holds whichever reading is meant; if not, name the reading.
+     An assumption with the plain name is refused (3), and the message lists the names (`docs/verify-guide.md` 3.5).
 4. `flowtract instruct --task prove` for every target, with the same options and the same `--out` as before.
 5. Correct the proofs; `lake build` shows what is left.
    - The premise about the input tables: `inputsConform_iff.1 ha.1` becomes `inputsConform_iff.1 ha.1.1`.
@@ -56,6 +59,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - A counterexample whose SQL reads the current date: a day before 2000 in `days` is refused. Take a later one.
    - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
      under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
+   - A materialized view may have a column that is a FLOAT64 value or an array. Stored rows and rows computed again differ there (a NULL array is
+     stored as an empty one, -0.0 as 0.0), so the query of the view has a column `IF(RAND() < 0.5, <stored>, <computed>)` in its place, and a proof
+     has to hold for either value. Such values inside a STRUCT or an array stay refused.
    - Joins: in `Rel.join_adds` the two sides stand at the sites `s.left k` and `s.right k` instead of `s.at 0` and `s.at 1`, and the hypothesis
      `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side.
      `Tree.where_errs` and `Rel.push_placed` take a proof that every condition can drop a row

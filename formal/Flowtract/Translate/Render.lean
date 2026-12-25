@@ -227,6 +227,11 @@ def bndSyn : Bnd → Syn
 
 def frameSyn (f : Frame) : Syn := .tuple [("range", .bool f.range), ("start", bndSyn f.lo), ("end", bndSyn f.hi)]
 
+/-- The name of the constructor. -/
+def freshName : GoogleSql.Core.FreshFn → String
+  | .rand => "rand" | .uuid => "uuid" | .writtenTimestamp => "writtenTimestamp" | .writtenDate => "writtenDate"
+  | .writtenDatetime => "writtenDatetime" | .writtenTime => "writtenTime"
+
 def posFnSyn : PosFn → Syn
   | .rowNumber => .node "rowNumber" [] | .rank => .node "rank" [] | .denseRank => .node "denseRank" [] | .percentRank => .node "percentRank" []
   | .cumeDist => .node "cumeDist" [] | .ntile => .node "ntile" []
@@ -236,7 +241,7 @@ def posFnSyn : PosFn → Syn
   | .nth b => .node "nth" [("ignoreNulls", .bool b)]
   | .percentileCont t b => .node "percentileCont" [("type", typeSyn t), ("respectNulls", .bool b)]
   | .percentileDisc b => .node "percentileDisc" [("respectNulls", .bool b)]
-  | .fresh f => .node "fresh" [("function", .node (match f with | .rand => "rand" | .uuid => "uuid") [])]
+  | .fresh f => .node "fresh" [("function", .node (freshName f) [])]
 
 def winFnSyn : WinFn → Syn
   | .frame a n fr ds => .node "frame" [("aggregate", aggFnSyn a), ("arguments", .nat n), ("frame", frameSyn fr), ("order", .list (ds.map dirSyn))]
@@ -358,6 +363,11 @@ def sourceJson (t : Schema.Table) : Json :=
     ("dropped", .arr ((leftOut t).map fun c =>
       .obj [("name", .str c.name), ("type", .str c.type.name), ("reason", .str (droppedReason c))]))]
 
+/-- 意味: 入力の読み取りの名前と、それが指す文の JSON。 -/
+def readingJson (x : InputNames) : Json :=
+  .obj [("table", .str x.table), ("text", .str x.sentence),
+    ("names", .arr (x.standsFor.map fun y => .obj [("name", .str y.1), ("statement", .str y.2)]))]
+
 def Delivered.message (d : Delivered) : String := deliveredMessage d.target d.nodes.length d.inputs.length d.contracts.length
 
 /-- 意味: 契約の定数の名前。無ければ空。 -/
@@ -381,6 +391,7 @@ def Delivered.toJson (d : Delivered) : Json :=
     ("generatedPremises", .arr <| (d.premises.map fun p =>
       .obj [("kind", .str (sizeName p.1)), ("nodes", strs p.2), ("text", .str (sizeStatement p.1))]) ++
       if d.clockNodes.isEmpty then [] else [.obj [("kind", .str "currentTime"), ("nodes", strs d.clockNodes), ("text", .str clockStatement)]]),
+    ("readings", .arr ((d.readings.filter (·.apart)).map readingJson)),
     ("ordering", .arr (d.ordering.map fun o => .obj [("node", .str o.node), ("assertion", .str o.assertion)])),
     ("identity", .obj
       [("analyzer", .obj

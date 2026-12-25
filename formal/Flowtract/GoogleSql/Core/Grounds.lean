@@ -508,7 +508,7 @@ def PosFn.grounds : PosFn → List Ground
   | .ntile => [.named "numbering_functions", engine]
   | .shift _ | .percentileCont _ _ | .percentileDisc _ => [.named "navigation_functions", engine]
   | .rowNumber | .rank | .denseRank | .percentRank | .cumeDist | .first _ | .last _ | .nth _ => [engine]
-  | .fresh .rand => [engine]
+  | .fresh .rand | .fresh .writtenTimestamp | .fresh .writtenDate | .fresh .writtenDatetime | .fresh .writtenTime => [engine]
   | .fresh .uuid => [.source "public/functions/uuid.cc"]
 
 /-- 題名: 契約のある外部の関数のほかの集約関数には、失敗しないとみなす根拠が 1 つは書いてある -/

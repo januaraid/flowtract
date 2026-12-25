@@ -679,11 +679,9 @@ def checkKinds (nodes : List RawNode) : M Unit :=
 
 /-! ### Metadata as an input
 
-The model has one content per external input for the whole run. That is right for an input nobody writes during the run (a stated premise,
-`inputsUnchangedText`). It is not right for the metadata of BigQuery (`Schema.metadataName`), whose rows change with every table the run
-makes. Of such an input nothing is known and nothing is assumed: its rows are free. If exactly one statement of the run reads it, there is
-one moment of reading and one content, and the model is exact. With two statements it would say that both see the same rows, so that is
-refused. -/
+The rows of an external input may be other ones for every statement, and the readings then have names of their own (`Translate.Readings`). The metadata of
+BigQuery (`Schema.metadataName`) changes with every table the run makes, and nothing is assumed of its rows. It is accepted only where exactly one statement of
+the run reads it; more readers are still refused. -/
 
 /-- The nodes whose statements read one of the names `held`, a logical view being read by its readers.
 

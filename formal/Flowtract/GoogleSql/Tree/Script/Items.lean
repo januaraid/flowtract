@@ -745,7 +745,8 @@ def silent (cs : List Char) : Bool :=
 
 /-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
-モデルの外で確かめることがある文。`zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。 -/
+モデルの外で確かめることがある文。`transaction` は、トランザクションの始まり（真）か終わり（偽）。
+`zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
   | declare (names : List String) (value : Bool)
@@ -753,6 +754,7 @@ inductive ItemKind where
   | fields (names : List String)
   | passed (unread : Bool)
   | noted (note : String)
+  | transaction (begins : Bool)
   | zone (name : Option String)
   deriving DecidableEq, Repr
 
@@ -776,7 +778,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. | .zone _ => true
-  | .set _ | .fields _ | .passed _ | .noted _ => false
+  | .set _ | .fields _ | .passed _ | .noted _ | .transaction _ => false
 
 /-- 意味: 変数の名前は、大文字と小文字を区別しない。 -/
 def variableKey (n : String) : String := n.map Char.toLower
@@ -1250,10 +1252,6 @@ def backPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) 
 def procedureNote (name : String) : String :=
   "The script creates or replaces the procedure " ++ name ++ ", which stays after the run. The calls in this script were read with the body written here. Confirm outside that no other processing changes the procedure during the run."
 
-/-- 意味: トランザクションについて、外で確かめること。 -/
-def transactionNote : String :=
-  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model."
-
 /-- **ROLLBACK.** The rows that a table had when the transaction began are kept in a temporary table and put back.
 
 意味: `ROLLBACK` で終わるトランザクションが書くテーブル `t` 1 つのために、始まり（`begins`）では内容を一時テーブルに控える文、終わりではそれを戻す文。`i` は、テーブルの番号。 -/
@@ -1294,7 +1292,7 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (span 
     | .plain (.defined name) => .ok (⟨.noted (procedureNote name), "SELECT 1", []⟩, [], st)
     | .plain (.transaction begins undone) => do
       let ps ← mapV (undoPieces begins) (undone.getD []).zipIdx
-      .ok (⟨.noted transactionNote, "SELECT 1", []⟩, ps.flatten, st)
+      .ok (⟨.transaction begins, "SELECT 1", []⟩, ps.flatten, st)
     | .plain (.zone _) => do
       if c.away || !st.frames.isEmpty then
         refuse (.value "script" "SET" "@@time_zone in a procedure" "SET @@time_zone in the script itself; the documents do not say which time zone holds after the CALL")
@@ -1741,5 +1739,9 @@ theorem transactions_closed {sql : String} : ∀ {cs : List Cut} {inside : Bool}
       · cases h
       · rw [List.filterMap_cons_none hb]
         exact transactions_closed h
+
+/-- 意味: トランザクションについて、外で確かめること。 -/
+def transactionNote : String :=
+  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME."
 
 end Flowtract.GoogleSql.Tree

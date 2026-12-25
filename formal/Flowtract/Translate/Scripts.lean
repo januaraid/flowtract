@@ -77,10 +77,16 @@ def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Scrip
 
 /-! ## The replay -/
 
+/-- 意味: 人に見せるための、文の最初の行。空の行とコメントの行を除く。長ければ切る。 -/
+def firstLine (sql : String) : String :=
+  let ls := (sql.splitOn "\n").map fun l => l.trimAscii.toString
+  let l := (ls.find? fun l => !(l.isEmpty || l.startsWith "--" || l.startsWith "#")).getD ""
+  if l.length ≤ 100 then l else String.ofList (l.toList.take 100) ++ "…"
+
 /-- 意味: スクリプトの読み取りの結果。`wait` は、まだ要る要求。`read` は、読んだ文と、最後の文の後に見えるもの。 -/
 inductive Replay where
   | wait (requests : List Request)
-  | read (commands : List Command) (scope : Scope) (exchanges : List (Request × ByteArray))
+  | read (commands : List Command) (scope : Scope) (exchanges : List (Request × ByteArray × List (String × String)))
 
 /-- 意味: ジョブの文を、順に読む。答えの無い文があれば、要求を集める。その文が、後の文に見えるものを変えるなら、そこで止まる。 -/
 def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Request → M Replay
@@ -95,7 +101,7 @@ def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scri
       | .ok (cs, s') =>
         match ← t.items j (k + 1) s' its needed with
         | .wait rs => .ok (.wait rs)
-        | .read cs' s'' ex => .ok (.read (cs ++ cs') s'' ((r, payload) :: ex))
+        | .read cs' s'' ex => .ok (.read (cs ++ cs') s'' ((r, payload, cs.flatMap fun c => c.writes.map (·, firstLine it.whole)) :: ex))
 
 /-- 意味: ジョブを、順に読む。 -/
 def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
@@ -113,7 +119,7 @@ def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
         | .read cs s' ex =>
           match ← t.jobs (j + 1) s'.nextJob texts with
           | .wait rs => .ok (.wait rs)
-          | .read cs' s'' ex' => .ok (.read (cs ++ cs') s'' ((r, payload) :: ex ++ ex'))
+          | .read cs' s'' ex' => .ok (.read (cs ++ cs') s'' ((r, payload, []) :: ex ++ ex'))
 
 /-! ## Where the commands come from -/
 

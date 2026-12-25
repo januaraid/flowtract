@@ -265,7 +265,7 @@ reading_phrase conversionSchemasRead (sha : ByteArray → String) (i : Translate
 reading_names Flowtract.GoogleSql.Core.Rel.fault_permitted : "db" => "入力データ", "ch" => "エンジンの選択", "out" => "外側の行", "ch'" => "結果の同じ別の選択", "ch" => "実行の選択", "ch'" => "別の実行の選択"
 reading_names Flowtract.GoogleSql.Core.Expr.eval_typed : "os" => "外側の行の列の型", "ts" => "列の型の並び", "os" => "外側の列の型", "ts" => "行の列の型", "o" => "外側の列", "c" => "行の列", "t" => "式の型"
 reading_names Flowtract.GoogleSql.Core.Rel.answer_typed : "D" => "型の宣言", "cols" => "出力の列の型", "node" => "ノードの名前"
-reading_names Flowtract.Translate.Delivered.Checked.wellTyped : "all" => "契約の定数"
+reading_names Flowtract.Translate.Delivered.Fit.wellTyped : "all" => "契約の定数"
 reading_names Flowtract.GoogleSql.Tree.read_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.read_struct_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.read_written : "sql" => "解析したSQL", "m" => "解析器の答え"

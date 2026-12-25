@@ -1,0 +1,16 @@
+# Fictional online shop. No real project, data or credentials.
+name: shop_readings
+version: "1.0.0"
+config-version: 2
+profile: shop
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  shop_readings:
+    mart:
+      +schema: mart
