@@ -259,8 +259,9 @@ def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractD
   | .ok m => encodeRequest ds (analyzeId node) .analyze m
   | .error l => stopAsk node l
 
-/-- 意味: 答えを木として読み、変換できることを確かめる。結果は、木、出力の列、実行計画。 -/
+/-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。結果は、木、出力の列、実行計画。 -/
 def understood (D : GoogleSql.Tree.Decls) (node sql : String) (m : Msg) : M (GoogleSql.Tree.Stmt × List (String × SqlType) × Rel) :=
+  let m := GoogleSql.Tree.stated sql false m
   match GoogleSql.Tree.read D.env sql m with
   | .error r => let x := GoogleSql.Tree.unreadReasons D sql m r; stopReasons node x.1 (nameFault? x.2).toList
   | .ok s =>
@@ -1125,6 +1126,21 @@ theorem cachedFault?_stale {inputs : List String} {done : List Done} {cs : List 
       unfold staleCovered at h1
       simpa using h1
 
+/-- 意味: 読み終えたノードのうち、値が既定のタイムゾーンによりうる論理ビュー。そのようなビューを読むビューも含む。 -/
+def zonedViews (done : List Done) : List String := done.foldl (fun vs d =>
+  if d.raw.kind == .view && (d.notes.contains GoogleSql.Tree.zonePremise || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs) []
+
+/-- **A view that depends on the default time zone is read behind no `SET @@time_zone`.** The query of a view runs as a part of the statement that reads it. The documents
+do not say whether it then uses the zone that the script set.
+
+意味: 値が既定のタイムゾーンによりうる論理ビューを読むノードのうち、SQL に `@@` と `time_zone` が書かれているものを断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def zoneFault? (done : List Done) : Option (String × String × String) :=
+  let vs := zonedViews done
+  if vs.isEmpty then none else (done.find? fun d => d.reads.any vs.contains &&
+      (let t := fold d.raw.identityText; (t.splitOn "@@").length > 1 && (t.splitOn "time_zone").length > 1)).map fun d =>
+    (d.raw.name, "SQL", "the script names @@time_zone and reads the view " ++ ((d.reads.find? vs.contains).getD "") ++
+      ", whose query depends on the default time zone. The documents do not say whether a view uses the time zone that the script sets; write the time zone in the query of the view")
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
@@ -1138,7 +1154,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
       match cs.findSome? fun x => (outputFault? f x).map (x.name, ·) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match cachedFault? (f.static.sources.map (·.table)) p.done cs with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (zoneFault? p.done) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

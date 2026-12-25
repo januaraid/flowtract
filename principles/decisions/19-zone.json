@@ -1,0 +1,235 @@
+{
+ "title": "19 回目の指示の作業: タイムゾーン",
+ "range": {
+  "base": "a674c300",
+  "head": "HEAD"
+ },
+ "matters": [
+  {
+   "id": "D19-Z1",
+   "title": "別の既定のタイムゾーンをプロジェクトが宣言する設定は、いまは加えない",
+   "choice": "外部の前提が、確かめることとして UTC を名指しする。別の既定を使うプロジェクトは、SQL にタイムゾーンを書くか、スクリプトの先頭に SET @@time_zone を書く。必要だと分かってから加えても、いまの要件と証明は変わらない。",
+   "answers": {
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "設定の無い、いまの流れのまま"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "加えないことを選んだ"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限ではない。SQL に書けば検証できる"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "別の既定での検証はできないと書いた"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "後から加えられる設定の時期の選択。UTC を外で確かめる前提にすることは変わらない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": true,
+     "why": "別の既定を設定した環境で、前提を確かめずに結果を使うと、日付が違いうる。前提は報告に必ず示される"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "paths": [
+    "docs/translate-guide.md",
+    "formal/Flowtract/GoogleSql/Tree/Zone.lean"
+   ]
+  },
+  {
+   "id": "D19-Z2",
+   "title": "名前のあるタイムゾーンの時計の進み方を、データとして形式仕様に持つ",
+   "choice": "タイムゾーンのデータベースの 4 つの版で一致する 548 の名前を、1970 年から名前ごとに決めた年まで写す。ほかの年と名前では値を述べない。BigQuery がこのデータと同じ時計を使うことは信頼する。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "述べる値が増えるだけで、これまでの定理は残る。計算された定数を受け入れる条件は、進み方の確かな名前にまで広がる"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "既に信頼している BigQuery のタイムゾーンの動作を、公式の文書が挙げるデータベースのデータで、版の間の違いを除いて入れた。約 8 万 5 千の時点を実際の BigQuery と比べて違いは無かった。有限個の確認で、証明ではない"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "データの表と、それを書き出すスクリプトが増える"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "年の上限は、版の間で一致し、いま分かっている年まで"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "対応する範囲の広げ方の中での、値の持ち方の選択"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "米国や欧州の店舗の売上を現地の日付で集計するデータ開発者。日付が決まらないと、日付の要件を証明できない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/Builtin/Time/*",
+    "scripts/make_time_zones.py"
+   ]
+  },
+  {
+   "id": "D19-Z3",
+   "title": "SET @@time_zone の後で、公式の文書が述べていない組み合わせは断る",
+   "choice": "手続きの中と、ROLLBACK で終わるトランザクションの中の SET、SET の後の手続きの CALL、既定のタイムゾーンによる論理ビューを SET の後に読むことを断る。理由と書き直し方を示す。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "前は SET @@time_zone を含むスクリプトをすべて断っていた"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": true,
+     "why": "4 つの組み合わせを断る"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "対応範囲の中での、安全側の扱い"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitGrounded": {
+     "is": true,
+     "why": "どのタイムゾーンで計算されるかを公式の文書が述べていないので、値を述べると誤りうる"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Tree/Script/*",
+    "formal/Flowtract/Translate/Step.lean"
+   ]
+  }
+ ]
+}

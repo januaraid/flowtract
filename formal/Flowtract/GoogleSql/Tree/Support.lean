@@ -572,7 +572,7 @@ def groupOnly (name : String) : Bool :=
 
 例: `IFNULL` を引数 2 つで使うシグネチャは書けるが、3 つでは書けない。 -/
 def Signature.inSql (s : Signature) : Bool :=
-  s.name != groupKeyName && (if s.name = "GoogleSQL:$and" ∨ s.name = "GoogleSQL:$or" ∨ s.name = "GoogleSQL:$case_no_value" then 2 ≤ s.args.length
+  !readerNames.contains s.name && (if s.name = "GoogleSQL:$and" ∨ s.name = "GoogleSQL:$or" ∨ s.name = "GoogleSQL:$case_no_value" then 2 ≤ s.args.length
    else if s.name = "GoogleSQL:ifnull" then s.args.length = 2
    else if s.name = "GoogleSQL:logical_and" ∨ s.name = "GoogleSQL:logical_or" then s.args.all (· == .bool)
    else if s.name = "GoogleSQL:concat" then s.args.length ≠ 1 ∨ s.args = [.string] ∨ s.args = [.bytes]
@@ -1103,7 +1103,7 @@ theorem supportTable_iff (s : Signature) :
     obtain ⟨-, hc, h⟩ := (mem_convertedOf s n).1 h
     exact ⟨hc, hw, h⟩
   · rintro ⟨hc, hw, h⟩
-    have hk : s.name ≠ groupKeyName := fun e => by simp [Signature.inSql, e] at hw
+    have hk : s.name ∉ readerNames := fun e => by simp [Signature.inSql, e] at hw
     have hn := (List.mem_append.1 (usesOf_name (use_mem hc))).elim (List.mem_append_left _) fun h => List.mem_append_right _ (mem_tableNames h hk)
     exact ⟨_, ⟨s.name, hn, rfl⟩, List.mem_filter.2 ⟨(mem_convertedOf s s.name).2 ⟨rfl, hc, h⟩, hw⟩⟩
 

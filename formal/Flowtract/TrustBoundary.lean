@@ -745,15 +745,18 @@ formal model. What it rests on and does not establish:
   (`Translate.trustStatements`); neither says which of these functions a closure uses.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
-  zone could depend on them; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
+  zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
   STRUCT may have been cast, by how the whole statement is written, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
-  accepted form names a zone other than UTC (also as `Etc/UTC`), an offset, or Asia/Tokyo in a year from 1952 on, where every edition of
-  the data has 9 hours. The core states by itself, and it is trusted that BigQuery
+  accepted form names a zone other than UTC (also as `Etc/UTC`), an offset, or a zone of which the core states the rule at that time. The core states by itself, and it is trusted that BigQuery
   agrees: the documented form of an offset; that Asia/Tokyo is 9 hours ahead of UTC from 1888 to 1947 and since 1952
-  (`GoogleSql.Core.tokyoSure`); that the names of `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
-  with a valid zone fails only for a result outside the years 1 to 9999. Where the SQL names no time zone, UTC is used. That it is the
+  (`GoogleSql.Core.tokyoSure`); the clocks of the names of `GoogleSql.Core.zoneRows` from 1970 on, for each up to a stated year, at most 2026 (copied by
+  scripts/make_time_zones.py from the tz database, where four of its editions agree: which edition BigQuery uses is not documented); that the names of
+  `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
+  with a valid zone fails only for a result outside the years 1 to 9999. Where neither the SQL names a time zone nor the script sets one, UTC is used. That it is the
   default is no trust but an outside premise, listed when a statement may depend on it (`GoogleSql.Tree.zonePremise`); which functions do
-  not depend on it is a written list (`GoogleSql.Tree.zoneFree`).
+  not depend on it is a written list (`GoogleSql.Tree.zoneFree`). After `SET @@time_zone` the zone is written into the analyzer's answer
+  (`GoogleSql.Tree.inZone`); trusted is that a call with the zone as its argument means what the call without it means under that default, and that the
+  setting lasts from the statement to the end of the script.
 * **Declared schemas of the input tables.** The schemas of the external input tables are
   declarations in Lean (`Schema.Table`), read as literals from the user's project by the
   model generator. That the real tables have these columns, in this order, with these

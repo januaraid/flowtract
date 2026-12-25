@@ -201,6 +201,6 @@ def yearMinutes (y : Int) : Int := (365 * (y - 1970) + (y - 1969) / 4) * 1440
 def ZoneRow.rules (r : ZoneRow) : ClockRules := ⟨yearMinutes r.start, yearMinutes r.stop, r.first, decodeChanges 400 r.code⟩
 
 /-- 意味: 名前の文字を、1 つの数にしたもの。 -/
-def nameCode (z : String) : Nat := z.toList.foldl (fun n c => n * 256 + c.toNat) 0
+def zoneCode (z : String) : Nat := z.toList.foldl (fun n c => n * 256 + c.toNat) 0
 
 end Flowtract.GoogleSql.Core

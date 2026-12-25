@@ -54,6 +54,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
 
 ### Added
 
+- **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
+  (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
+  an outside premise only where neither the SQL nor the script says a time zone (`docs/translate-guide.md`, 「時間帯について」).
 - **Incremental tables**, as the target and upstream: append, MERGE by key and replaced partitions in Dataform; `merge`,
   `insert_overwrite`, `microbatch` and snapshots in dbt, which needs up to three compile results
   (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first

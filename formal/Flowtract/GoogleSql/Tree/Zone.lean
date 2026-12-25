@@ -4,12 +4,15 @@ import Flowtract.GoogleSql.Tree.Named
 # Flowtract.GoogleSql.Tree.Zone — does a statement depend on the default time zone?
 
 A project or an organization can set a default time zone (documentation: "Data definition language", option `default_time_zone`).
-Functions, casts and constants that name no time zone then use it. The formal model and the constants the analyzer computes use UTC.
-That the default is UTC is an outside premise (`zonePremise`). It is shown when the analyzer's answer for a statement has
+Functions, casts and constants that name no time zone then use it; without such a setting every script starts with UTC (documentation:
+"System variables", `@@time_zone`). The formal model and the constants the analyzer computes use UTC there.
+That nothing outside sets another default is an outside premise (`zonePremise`). A zone that the SQL names is no premise, and neither is one that the
+script sets itself with `SET @@time_zone` (`Script.Zoned`). The premise is shown when the analyzer's answer for a statement has
 
 * a function call with a TIMESTAMP among its arguments or as its result, or one of `CURRENT_DATE`, `CURRENT_DATETIME` and
   `CURRENT_TIME`, unless the call names a zone or the function is known not to use one (`zoneFree`);
-* a cast with a TIMESTAMP in it;
+* a cast with a TIMESTAMP in it, or one of a text with FORMAT that takes a missing year or month from the current date;
+* a read of `@@time_zone`;
 * a constant that may have been computed from a text without a zone (`textDepends`).
 
 The test may answer "depends" where nothing does: a function that is missing in `zoneFree` counts as dependent. That each of these lists
@@ -22,7 +25,7 @@ open Flowtract.Proto (Msg Val)
 
 /-- 意味: 既定のタイムゾーンについて、外部で確認する前提の文。 -/
 def zonePremise : String :=
-  "The default time zone in which the statements run is UTC: neither the project nor the organization sets another one (option default_time_zone), and none is set for the job or the session. The SQL uses a TIMESTAMP or the current date or time without naming a time zone; the formal model and the constants computed during the analysis use UTC there."
+  "Nothing outside the SQL sets another default time zone than UTC: neither the project nor the organization has the option default_time_zone with another zone, and the tool that sends the statements sets none for the job or the session. The SQL uses a TIMESTAMP or the current date or time without naming a time zone, and no SET @@time_zone stands before it in the same script; BigQuery then uses the default, which is UTC unless it is set there."
 
 /-- The premises that concern the whole environment. They are shown once and not per node.
 
@@ -45,18 +48,43 @@ end
 /-- 意味: 答えの一部の、どこかの型に TIMESTAMP があること。 -/
 def hasTimestamp (m : Msg) : Bool := (enumsIn m).any (· ∈ ["TYPE_TIMESTAMP", "TYPE_TIMESTAMP_PICOS"])
 
+/-- The type of an expression, as the answer writes it. -/
+def typeOf : Nat → Msg → Option Msg
+  | 0, _ => none
+  | fuel + 1, m =>
+    if m.type = "googlesql.ResolvedExprProto" then oneMsg m "type"
+    else match oneMsg m "parent", m with
+      | some p, _ => typeOf fuel p
+      | none, .mk _ [(_, [.msg x])] => typeOf fuel x
+      | none, _ => none
+
+/-- 意味: 型の変換の、変換の前か後の型に TIMESTAMP があること。TIMESTAMP から TIMESTAMP への変換は数えない。型が読めなければ、中のどこかに TIMESTAMP があること。 -/
+def castStamped (c : Msg) : Bool :=
+  match (oneMsg c "parent").bind (oneMsg · "type"), (oneMsg c "expr").bind (typeOf 8) with
+  | some t, some u => (hasTimestamp t || hasTimestamp u) && !(enumsIn t == ["TYPE_TIMESTAMP"] && enumsIn u == ["TYPE_TIMESTAMP"])
+  | _, _ => hasTimestamp c
+
 /-- The functions of TIMESTAMP values that no time zone enters. A name that is missing here only shows a premise that is not needed.
 
-意味: TIMESTAMP を扱うが、タイムゾーンによらない関数。 -/
+意味: TIMESTAMP を扱うが、タイムゾーンによらない関数。JSON への変換は、いつも UTC で書く（公式文書「JSON encodings」）。 -/
 def zoneFree : List String :=
   ["$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in", "$in_array", "$is_null",
     "$is_distinct_from", "$is_not_distinct_from", "$case_no_value", "$case_with_value", "$make_array", "if", "ifnull", "nullif", "coalesce",
     "count", "min", "max", "any_value", "max_by", "min_by", "array_agg", "least", "greatest", "lag", "lead", "first_value", "last_value", "nth_value",
+    "array_concat_agg", "array_first", "array_last", "array_slice", "approx_count_distinct", "approx_quantiles", "approx_top_count", "percentile_disc", "range_bucket", "error",
     "unix_seconds", "unix_millis", "unix_micros", "timestamp_seconds", "timestamp_millis", "timestamp_micros",
-    "current_timestamp", "timestamp_add", "timestamp_sub", "timestamp_diff"].map ("GoogleSQL:" ++ ·)
+    "current_timestamp", "timestamp_add", "timestamp_sub", "timestamp_diff", "timestamp_bucket", "generate_timestamp_array",
+    "array_length", "array_concat", "array_reverse", "$array_at_offset", "$array_at_ordinal", "$safe_array_at_offset", "$safe_array_at_ordinal",
+    "range", "range_contains", "range_overlaps", "range_intersect", "range_start", "range_end", "range_is_start_unbounded", "range_is_end_unbounded",
+    "generate_range_array", "to_json", "to_json_string", "json_object", "json_array"].map ("GoogleSQL:" ++ ·)
 
 /-- 意味: 今の日付や時刻を、タイムゾーンに従って返す関数。引数の型に TIMESTAMP は現れない。 -/
 def zonedNow : List String := ["GoogleSQL:current_date", "GoogleSQL:current_datetime", "GoogleSQL:current_time"]
+
+/-- What the reading writes for `CAST(text AS TIMESTAMP)` and `TIMESTAMP(text)` in a zone that the script set. A user cannot write this name.
+
+意味: 文字列を TIMESTAMP として読む関数の、モデルでの名前。2 番目の引数は、文字列にタイムゾーンが書かれていないときのタイムゾーン。 -/
+def zonedText : String := "GoogleSQL:$timestamp_in"
 
 /-- The functions of which the last argument is a time zone if there are at least so many arguments; the part of a date counts as one.
 
@@ -66,7 +94,7 @@ def zoneForms : List (String × Nat) :=
     ("GoogleSQL:datetime", 2), ("GoogleSQL:time", 2), ("GoogleSQL:timestamp", 2), ("GoogleSQL:string", 2),
     ("GoogleSQL:$extract_date", 2), ("GoogleSQL:$extract_time", 2), ("GoogleSQL:$extract_datetime", 2), ("GoogleSQL:$extract", 3),
     ("GoogleSQL:timestamp_trunc", 3), ("GoogleSQL:format_date", 3), ("GoogleSQL:format_datetime", 3), ("GoogleSQL:format_timestamp", 3),
-    ("GoogleSQL:parse_timestamp", 3)]
+    ("GoogleSQL:parse_timestamp", 3), (zonedText, 2)]
 
 /-- An argument that a call leaves out stays in the signature of the answer, with the number of occurrences 0: `DATE(ts)` has a second
 argument of type STRING there. It must not count, or the call would seem to name a zone.
@@ -89,16 +117,21 @@ def namesZone (n : String) (ts : List Msg) : Bool :=
   | some k, some t => decide (k ≤ ts.length) && enumsIn t == ["TYPE_STRING"]
   | _, _ => false
 
+/-- 意味: TIMESTAMP の値だけを取る `TIMESTAMP(…)` の呼び出し。値はそのままで、タイムゾーンによらない。 -/
+def keepsStamp (n : String) (ts : List Msg) : Bool :=
+  n == "GoogleSQL:timestamp" && ts.length == 1 && ts.all fun t => enumsIn t == ["TYPE_TIMESTAMP"]
+
 /-- 意味: 呼び出しの結果が、既定のタイムゾーンによりうること。名前の読めない呼び出しは、TIMESTAMP があれば、よりうるものとする。 -/
 def callDepends (c : Msg) : Bool :=
   let stamped := (oneMsg c "signature").any hasTimestamp
   match calledName c with
-  | some (n, _) => (zonedNow.contains n || (stamped && !zoneFree.contains n)) && !namesZone n (argumentTypes c)
+  | some (n, _) => (zonedNow.contains n || (stamped && !zoneFree.contains n)) && !namesZone n (argumentTypes c) &&
+      !keepsStamp n (argumentTypes c)
   | none => stamped
 
-/-- 意味: 日付で始まる文字列が、日付の後ろで、UTC との差か UTC を名指していること。日付は 10 文字以内なので、その後ろだけを見る。 -/
+/-- 意味: 日付で始まる文字列が、日付の後ろで、UTC との差か UTC か、ほかのタイムゾーンを名指していること。日付は 10 文字以内なので、その後ろだけを見る。 -/
 def endsInZone (body : List Char) : Bool :=
-  body.head?.any Char.isDigit && (body.drop 10).any (· ∈ ['+', '-', 'Z', 'z', 'U', 'u'])
+  body.head?.any Char.isDigit && ((body.drop 10).any (· ∈ ['+', '-', 'Z', 'z', 'U', 'u']) || (Core.namedText (String.ofList body)).any fun x => Core.isZone x.2)
 
 /-- **May a constant written as `t` depend on the default time zone?** `stamped`: a TIMESTAMP occurs in its type. If it does, every text in
 quotes has to end in a zone, and no cast is written. If it does not, a TIMESTAMP may still have been on the way to the value.
@@ -121,11 +154,65 @@ def literalDepends (sql : String) (l : Msg) : Bool :=
   | some t => textDepends stamped t
   | none => stamped
 
+/-- A constant format with four digits for the year and with a month leaves nothing to the current date.
+
+意味: 書式が、年を 4 桁で書き、月も書く定数であること。 -/
+def datedFormat (f : Msg) : Bool :=
+  match f with
+  | .mk _ [("resolved_literal_node", [.msg l])] =>
+    match ((oneMsg l "value").bind (oneMsg · "value")).bind (·.get? "string_value") with
+    | some [.str t] =>
+      let t := String.ofList (t.toList.map Char.toUpper)
+      (t.splitOn "YYYY").length > 1 && ((t.splitOn "MM").length > 1 || (t.splitOn "MON").length > 1)
+    | _ => false
+  | _ => false
+
+/-- `CAST(text AS DATE FORMAT 'DD')` takes the year and the month from the current date (documentation: "Format elements").
+
+意味: 型の変換の結果が、既定のタイムゾーンによりうること。TIMESTAMP があって `AT TIME ZONE` が無いか、書式のある変換で、書かれていない年や月を今の日付から取りうるもの。 -/
+def castDepends (c : Msg) : Bool :=
+  (oneMsg c "time_zone").isNone && (castStamped c ||
+    match oneMsg c "format", ((oneMsg c "parent").bind (oneMsg · "type")).map enumsIn with
+    | some f, some [t] => ["TYPE_DATE", "TYPE_DATETIME"].contains t && !datedFormat f
+    | _, _ => false)
+
+mutual
+/-- 意味: 答えのどこかで、`@@time_zone` を読むこと。 -/
+def readsZone : Msg → Bool
+  | .mk t fs => t = "googlesql.ResolvedSystemVariableProto" || readsZoneF fs
+def readsZoneF : List (String × List Val) → Bool
+  | [] => false
+  | (_, vs) :: rest => readsZoneV vs || readsZoneF rest
+def readsZoneV : List Val → Bool
+  | [] => false
+  | .msg m :: vs => readsZone m || readsZoneV vs
+  | _ :: vs => readsZoneV vs
+end
+
+/-- 意味: 文の答えの、定数のほかのところが、既定のタイムゾーンによりうること。 -/
+def codeDepends (m : Msg) : Bool := (callsOf m).any callDepends || (castsOf m).any castDepends || readsZone m
+
 /-- **What has to be confirmed of the environment for one statement.** `m` is the analyzer's answer for `sql`, with the places.
 
 意味: 文 1 つのために、実行環境について確認する前提の文。 -/
 def environmentNotes (sql : String) (m : Msg) : List String :=
-  if (callsOf m).any callDepends || (castsOf m).any hasTimestamp || (literals m).any (literalDepends sql) then [zonePremise] else []
+  if codeDepends m || (literals m).any (literalDepends sql) then [zonePremise] else []
+
+/-- 題名: 既定のタイムゾーンの前提が挙がらない文では、どの関数の呼び出しも、型の変換も、定数も、既定のタイムゾーンによりうるものに当たらない
+
+変数:
+* `sql` — 解析した文
+* `m` — 解析器の答え -/
+theorem unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes sql m) :
+    (∀ c ∈ callsOf m, callDepends c = false) ∧ (∀ c ∈ castsOf m, castDepends c = false) ∧ readsZone m = false ∧
+      ∀ l ∈ literals m, literalDepends sql l = false := by
+  have h : (codeDepends m || (literals m).any (literalDepends sql)) = false := by
+    cases hc : codeDepends m || (literals m).any (literalDepends sql) with
+    | false => rfl
+    | true => unfold environmentNotes at h; rw [hc] at h; exact absurd (List.mem_singleton.2 rfl) h
+  unfold codeDepends at h
+  simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h
+  exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
 /-! ## Cases -/
 
@@ -133,6 +220,9 @@ example : ["TIMESTAMP '2024-01-31 00:00:00+09'", "TIMESTAMP '2024-01-31 00:00:00
     ["TIMESTAMP '2024-01-31'", "'2024-01-31 00:00:00'", "DATE '2024-01-31'", "[TIMESTAMP '2024-01-31 00:00:00+00', '2024-02-01']"].all
       (textDepends true) := by
   decide +kernel
+
+example : ["TIMESTAMP '2024-01-31 America/New_York'", "'2045-01-31 00:00:00 Europe/Paris'"].all (!textDepends true ·) ∧
+    textDepends true "'2024-01-31 00:00:00 Asia/Nowhere'" = true := by decide +kernel
 
 example : textDepends false "DATE '2024-01-31'" = false ∧ textDepends false "CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS STRING)" = true := by
   decide +kernel

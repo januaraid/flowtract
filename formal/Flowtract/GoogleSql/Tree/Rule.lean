@@ -86,8 +86,8 @@ def ReadRefusal.describe : ReadRefusal → String
       ") has no entry in the function registry"
   | .external form n => "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
   | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
-      " is not written in an accepted form: a constant with a date or a time may name no time zone other than UTC, an offset such as +09:00," ++
-      " or Asia/Tokyo at the end of a time from 1952 on, and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"
+      " is not written in an accepted form: a constant with a date or a time may name no time zone but UTC, an offset such as +09:00," ++
+      " or a name at the end of a time for which its rules are known (Asia/Tokyo from 1952 on, America/New_York from 1970 to 2026, …), and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"
   | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
       " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted)"
   | .ordered n => "the contract of " ++ n ++ " does not say where the new columns stand among those of its input (placement), and the result of the statement can depend on it:" ++

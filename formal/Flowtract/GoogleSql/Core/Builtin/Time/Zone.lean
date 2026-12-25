@@ -66,7 +66,7 @@ def fixedNames : List (String × Int) :=
 
 /-- 意味: 名前 `z` の行。無ければ「なし」。 -/
 def zoneRow? (z : String) : Option ZoneRow :=
-  let k := nameCode z
+  let k := zoneCode z
   if k = 0 then none else zoneRows.find? fun r => r.names.any fun x => x.2.beq k && decide (x.1 = z)
 
 /-- 意味: 文字列の表すタイムゾーン。UTC との差がここでは分からないものは「なし」。 -/
@@ -122,7 +122,7 @@ def inner (t : Int) : Bool := decide (timestampMin + 400 * dayMicros ≤ t ∧ t
 
 set_option maxRecDepth 4000 in
 /-- 題名: 表のどの行でも、差は 15 時間以内で、変わり目は 2 日より近くには並ばず、名前を表す数は、その名前のものである -/
-theorem zoneRows_ok : zoneRows.all (fun r => ClockRules.spaced r.rules.start r.rules.first r.rules.changes && r.names.all fun x => x.2 == nameCode x.1) = true := by
+theorem zoneRows_ok : zoneRows.all (fun r => ClockRules.spaced r.rules.start r.rules.first r.rules.changes && r.names.all fun x => x.2 == zoneCode x.1) = true := by
   decide +kernel
 
 theorem zoneOf_spaced {z : String} {r : ClockRules} (h : zoneOf z = some (.ruled r)) : ClockRules.spaced r.start r.first r.changes = true := by

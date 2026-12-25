@@ -10,6 +10,7 @@ import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Funcs
 import Flowtract.Words.Parts.Fix1
+import Flowtract.Words.Parts.Zone
 import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.Forms
 import Flowtract.GoogleSql.Tree.Zone
@@ -90,7 +91,7 @@ reading_phrase nwIsGiven (a : Proto.Msg) : "シグネチャの引数{a}が、呼
 reading_phrase nwArgumentTypes (c : Proto.Msg) : "呼び出し{c}に実際に書かれた引数の型の並び" := Tree.argumentTypes c
 reading_phrase nwNamesZone (n : String) (ts : List Proto.Msg) : "引数の型が{ts}の、関数{n}の呼び出しが、タイムゾーンを引数に持つかどうか" := Tree.namesZone n ts
 reading_phrase nwCallDepends (c : Proto.Msg) : "呼び出し{c}の結果が、既定のタイムゾーンによりうるかどうか" note "名前の読めない呼び出しは、TIMESTAMP があれば、よりうるものとする。" := Tree.callDepends c
-reading_phrase nwEndsInZone (cs : List Char) : "日付で始まる文字の並び{cs}が、日付の後ろで UTC との差か UTC を名指しているかどうか" := Tree.endsInZone cs
+reading_phrase nwEndsInZone (cs : List Char) : "日付で始まる文字の並び{cs}が、日付の後ろで UTC との差か、タイムゾーンの名前を書いているかどうか" := Tree.endsInZone cs
 reading_phrase nwTextDepends (b : Bool) (t : String) : "{t}と書かれた定数の値が、既定のタイムゾーンによりうるかどうか（TIMESTAMP の定数か：{b}）" := Tree.textDepends b t
 reading_phrase nwLiteralDepends (sql : String) (l : Proto.Msg) : "SQL：{sql}についての解析器の答えの中の定数{l}の値が、既定のタイムゾーンによりうるかどうか" := Tree.literalDepends sql l
 reading_noun nwZoneNames : "UTC との差の規則は述べないが、タイムゾーンの名前であることは確かなものの一覧" := Core.zoneNames

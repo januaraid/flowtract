@@ -540,7 +540,7 @@ theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : L
     · exact refuses_ok _
 
 theorem refuses_understood (D : GoogleSql.Tree.Decls) (n sql : String) (m : Proto.Msg) : Refuses k (understood D n sql m) := by
-  unfold understood; refuses
+  unfold understood; dsimp only; refuses
 
 theorem refuses_map {α β : Type} {m : M α} {f : α → β} (h : Refuses k m) : Refuses k (m.map f) := by
   cases m with
