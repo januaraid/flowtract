@@ -339,6 +339,17 @@ private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e :
   unfold modelNode sourceProblems
   rw [hd, hk, hi, hf, hr, other_eq, other_eq]
 
+private theorem snapshot_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (v : String) (e : Json) :
+    snapshotNode { ctx with custom := b } (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
+      snapshotNode ctx inc fr e := by
+  have h2 : (fr.map (withVersion · v)).isNone = fr.isNone := by cases fr <;> rfl
+  have hf : flagDependence (inc.map (withVersion · v)) (fr.map (withVersion · v)) e = flagDependence inc fr e := by
+    unfold flagDependence
+    rw [h2, incremental_eq, incremental_eq, other_eq, other_eq]
+  unfold snapshotNode snapshotUnsupported
+  rw [hf]
+  rfl
+
 /-- 意味: モデルの設定と列の記述に、規則の知らないキーが無いこと。
 
 例: 設定 `my_key` を持つモデルでは成り立たない。 -/
@@ -376,6 +387,14 @@ private theorem custom_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (e :
   unfold modelNode
   simp only [h1, h2]
   rfl
+
+private theorem entry_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (v : String) (e : Json)
+    (hm : supportedNodeKind (kindOf e) = true → KeysKnown e) :
+    entryNode { ctx with custom := b } (inc.map (withVersion · v)) (fr.map (withVersion · v)) e = entryNode ctx inc fr e := by
+  unfold entryNode
+  by_cases hs : isSnapshot e = true
+  · rw [ite_eq_left hs, ite_eq_left hs, snapshot_eq]
+  · rw [ite_eq_right hs, ite_eq_right hs, node_eq, custom_eq ctx b inc fr e hm]
 
 /-- 意味: `x` が、モデル `e` の設定か列の記述にある、規則の知らないキーを挙げる理由であること。
 
@@ -612,10 +631,8 @@ theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : Strin
       unfold nodes
       rw [context_eq, withVersion_entries m v "nodes" (by decide)]
       dsimp only
-      congr 1
-      · refine List.map_congr_left fun kv hkv => ?_
-        rw [node_eq]
-        exact custom_eq (contextOf m) _ _ _ kv.2 (hk kv hkv)
+      refine congr (congrArg (fun a b : List RawNode => a ++ b) ?_) ?_
+      · exact List.map_congr_left fun kv hkv => entry_eq (contextOf m) _ _ _ v kv.2 (hk kv hkv)
       · exact flatMap_congr fun sec hs => by rw [ha sec hs]; rfl
     rw [hn]
     simp only [sources, names_eq, withVersion_entries m v "sources" (by decide)]

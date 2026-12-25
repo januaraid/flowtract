@@ -281,6 +281,7 @@ def UpdateStatement.plain : UpdateStatement → Bool
   | .dataform d => d.condition.isNone && d.partitionFilter.isNone && d.predicates.all blankText && !d.compared
   | .dbt d => d.predicates.isEmpty && d.updateColumns.isEmpty && d.excludeColumns.isEmpty && !d.compared &&
       d.header.isNone
+  | .snapshot _ => false
   | .unknown _ => false
 
 /-- The update of a node, from its method and key and from everything else its statement contains.

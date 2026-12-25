@@ -388,9 +388,29 @@ def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree
 
 /-- The jobs of a node, or the reason why they cannot be written. -/
 def jobsOf (n : RawNode) (columns : List String) (path : Adapter.RunPath) : M (List String) :=
-  match n.jobs (n.destination columns) path with
-  | some js => .ok js
-  | none => stopUnsupported n.name "update" "the statements the tool sends cannot be written from what the artifact declares"
+  match n.snapshotFault? columns path with
+  | some why => stopUnsupported n.name "update" why
+  | none =>
+    match n.jobs (n.destination columns) path with
+    | some js => .ok js
+    | none => stopUnsupported n.name "update" "the statements the tool sends cannot be written from what the artifact declares"
+
+/-- 題名: 更新の文を正確に書けない列を持つ snapshot は、文を作らずに断る
+
+変数:
+* `n` — ノード。例: 列 `dbt_valid_to` を出力する `snapshot`
+* `columns` — 作られるテーブルの列
+* `path` — 実行の種類。例: 増分更新
+* `why` — その理由
+* `js` — ジョブの文字列の並び -/
+theorem snapshot_fault_refused {n : RawNode} {columns : List String} {path : Adapter.RunPath} {why : String}
+    (h : n.snapshotFault? columns path = some why) (js : List String) : jobsOf n columns path ≠ .ok js := by
+  have h2 : jobsOf n columns path = stopUnsupported n.name "update" why := by
+    simp only [jobsOf, h]
+  rw [h2]
+  unfold stopUnsupported
+  intro hj
+  cases hj
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=

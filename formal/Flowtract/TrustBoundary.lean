@@ -186,7 +186,7 @@ External obligations (not established by Lean):
   and are run as they are. Lean establishes that every entry of the sections the rules
   read is read, a table / node with its queries, its declared dependencies and its
   declaration of the update as written (`Dataform.table_read`, `Dataform.actions_read`,
-  `Dbt.node_read`, `Dbt.entries_read`; a disabled Dataform operation that sends nothing is no
+  `Dbt.node_read`, `Dbt.snapshot_read`, `Dbt.entries_read`; a disabled Dataform operation that sends nothing is no
   node, and its dependencies are handed on: `Dataform.step_disabled`,
   `Dataform.steps_handed_over`), that an unknown key and a used feature without
   formal meaning — also inside the objects of a node — are reported and make the node
@@ -271,6 +271,15 @@ External obligations (not established by Lean):
     is written with a `.` segment, which the comparison with the compiled files
     normalises (`Dbt.normalPath`: separators and `.` segments only; `..` is never
     resolved). The form of that path on Linux or macOS was not examined;
+  - **dbt snapshots** (implementer's work, not approved): the statements of the creation and of the update
+    (`SnapshotUpdate.creation`, `SnapshotUpdate.jobs`) were written from the macros of dbt-core 1.12.8 and dbt-bigquery
+    1.12.5. Those of the strategy `check` with all columns, one key, `dbt_valid_to_current` and `hard_deletes: invalidate`
+    were also compared with the statements of one run; those of the strategy `timestamp`, of a list of keys and of
+    `hard_deletes: new_record` were read in the macros only. That the existing table has the columns of the creation, the place of the
+    snapshot in the order of a run, and that no macro replaces the standard ones are listed as warnings (`Dbt.snapshotFacts`). Whether
+    two NULLs are equal in the comparisons is a project flag that is not recorded: both are permitted runs. Of the MD5 in the
+    identifier of a record only determinism is used: that different texts have different values is neither assumed nor stated as a
+    premise, so a goal also speaks about values that collide;
   - **dbt macros that replace the built-in ones** (owner decision 2026-12-13, seventh
     directive). The compiled code is the SELECT only; the statements that create and
     update a table come from the materialization and strategy macros, and the mapping of

@@ -151,6 +151,28 @@
 
 データセットの既定の期限は、成果物に書かれていない。閉包のテーブルの行や分割が期限で消えないことは、どの読み取りでも外部の前提として挙げる。
 
+### `snapshot` の設定
+
+`snapshot` は、作り直されることの無い増分更新のノードとして読み取る。下に無い設定は、テーブルのモデルと同じ扱いである。ただし、表に無いキーは、どの版の dbt でも受け入れない。
+
+| 設定 | 扱い |
+| --- | --- |
+| `strategy` | `timestamp` と `check` を読む。ほかの方法は断る |
+| `unique_key` | 文字列か、文字列の一覧。無ければ断る |
+| `updated_at` | 式として読む。`timestamp` では必須。`check` で書かれていなければ、実行の時刻 |
+| `check_cols` | `all` か、列の一覧。一覧の名前は、クエリの列と大文字・小文字まで同じでなければ断る。引用符の要る名前（予約語を含む）と、重複のある一覧も断る |
+| `hard_deletes`、`invalidate_hard_deletes` | `ignore`、`invalidate`、`new_record` と、古い書き方。両方を書けば断る（dbt も誤りとする） |
+| `dbt_valid_to_current`、`snapshot_meta_column_names` | 読み取って、文に反映する |
+| `sql_header` | 断る。dbt は、テーブルを書く前に、同じクエリを `sql_header` なしでもう一度実行するので、`sql_header` の要るクエリは必ず失敗する |
+| `partition_by`、`cluster_by` | 列と型を確認する事実として挙げる。中間テーブルにも付く |
+| `require_partition_filter`、`snapshot_table_column_names`、強制される `contract` | 断る |
+| `transaction: false` のフック | SQL が書かれていれば断る。モデルと違って、dbt が実行する |
+| `target_schema`、`target_database`、`full_refresh` | 影響しない |
+
+クエリが、dbt の加える列と同じ名前の列や、`dbt_change_type`、`dbt_unique_key` で始まる名前の列を出力すれば、断る。
+
+`dbt_scd_id` の MD5 について使うのは、同じ文字列には同じ値が決まることだけである。違う文字列の値が違うとは仮定しない。そのため、行が変わりうる `snapshot` の更新では、`MERGE` が 1 つの行に 2 つの行を当てて失敗する場合が形式モデルに残り、正常な実行を証明できないことがある。そのような反例は、値の衝突に基づくものなら、実際の BigQuery でまず起きない。
+
 ## 分かっている限界
 
 - `on_error` のほか、実行のときの指定（一部だけの実行、失敗の後の続き）は成果物に無い。閉包のノードがすべて依存の順に成功することを、外部の前提とする。

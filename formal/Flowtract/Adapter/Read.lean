@@ -540,6 +540,29 @@ def PartitionSpec.toJson (p : PartitionSpec) : Json :=
 /-- 意味: 更新の文を書くもとになる宣言を、JSON の値にしたもの。宣言のすべての部分を含む。 -/
 def UpdateStatement.toJson : UpdateStatement → Json
   | .unknown reason => .obj [("tool", .null), ("reason", .str reason)]
+  | .snapshot u => .obj
+    [ ("tool", .str "dbt"),
+      ("method", match u.strategy with
+        | .timestamp at_ => .obj [("kind", .str "snapshotTimestamp"), ("updatedAt", .str at_)]
+        | .check columns at_ => .obj
+          [ ("kind", .str "snapshotCheck"),
+            ("columns", match columns with
+              | some cs => .arr (cs.map .str)
+              | none => .null),
+            ("updatedAt", optStr at_) ]),
+      ("key", match u.key with
+        | .one e => .str e
+        | .listed es => .arr (es.map .str)),
+      ("hardDeletes", .str (match u.hardDeletes with
+        | .ignore => "ignore"
+        | .invalidate => "invalidate"
+        | .newRecord => "new_record")),
+      ("validToCurrent", optStr u.validToCurrent),
+      ("columnNames", .arr ([u.names.validFrom, u.names.validTo, u.names.scdId, u.names.updatedAt, u.names.isDeleted].map .str)),
+      ("partition", match u.partition with
+        | some p => p.toJson
+        | none => .null),
+      ("clusterBy", .arr (u.clusterBy.map .str)) ]
   | .dataform d => .obj
     [ ("tool", .str "dataform"),
       ("method", match d.method with

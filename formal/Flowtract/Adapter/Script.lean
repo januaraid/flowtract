@@ -21,6 +21,9 @@ writes the update statement as the tool does (`UpdateStatement.jobs`).
   statement sent through it sees no variable of the script but those it is given: an update that
   reads another one is refused (`RawNode.dynamicSource`, `Translate.Script.leaks`).
 * **Names of intermediate tables** contain a random or time dependent part; the caller gives one.
+* **Snapshots of dbt** (`SnapshotUpdate`): the query of the creation and the two jobs of the update. The columns are those of
+  the table the creation makes. Not in the texts: the statement that drops the intermediate table afterwards, and the statements
+  by which dbt asks for columns. That the existing table has these columns is a premise the reading states.
 * That the tools send these texts is a trust boundary. They were read in the sources of Dataform
   3.2.1 and of dbt-core 1.12.8 with dbt-bigquery 1.12.5. For the update methods, the schema change
   policies, headers, contracts and hooks named above they were compared once with the statements
@@ -361,6 +364,85 @@ structure DbtUpdate where
   declarations : List String := []
   deriving DecidableEq, Repr
 
+/-- How a dbt snapshot tells that a row has changed.
+
+意味: dbt の `snapshot` が、行が変わったことを見分ける方法（`strategy`）。
+
+例: `strategy: timestamp`、`updated_at: updated_at` では `timestamp "updated_at"`。 -/
+inductive SnapshotStrategy where
+  /-- 意味: 更新の時刻の式 `updatedAt` が、記録の `dbt_valid_from` より後なら、変わったとみなす。 -/
+  | timestamp (updatedAt : String)
+  /-- 意味: 列の値を比べる。`columns` が「なし」なら、クエリのすべての列（`check_cols: all`）。`updatedAt` が「なし」なら、
+  更新の時刻として、いまの時刻を使う。 -/
+  | check (columns : Option (List String)) (updatedAt : Option String)
+  deriving DecidableEq, Repr
+
+/-- What a dbt snapshot does with a key that the query no longer returns.
+
+意味: dbt の `snapshot` が、クエリの結果から消えたキーをどう扱うか（`hard_deletes`）。
+
+例: `hard_deletes: new_record` では `newRecord`。 -/
+inductive HardDeletes where
+  /-- 意味: 何もしない（既定）。 -/
+  | ignore
+  /-- 意味: 開いている記録を、いまの時刻で閉じる。 -/
+  | invalidate
+  /-- 意味: 開いている記録を閉じて、削除を表す新しい記録を加える。 -/
+  | newRecord
+  deriving DecidableEq, Repr
+
+/-- The key of a dbt snapshot.
+
+意味: dbt の `snapshot` のキー（`unique_key`）。文字列で書かれたものと、一覧で書かれたものでは、dbt の書く文が違う。
+
+例: `unique_key: order_id` は `one "order_id"`。 -/
+inductive SnapshotKey where
+  /-- 意味: 文字列で書かれた式。 -/
+  | one (expression : String)
+  /-- 意味: 一覧で書かれた式の並び。 -/
+  | listed (expressions : List String)
+  deriving DecidableEq, Repr
+
+/-- The names of the columns that dbt adds to a snapshot.
+
+意味: dbt が `snapshot` のテーブルに加える列の名前（`snapshot_meta_column_names`）。書かれていなければ、dbt の決めた名前。
+
+例: `dbt_valid_from` を `valid_from` に替えたもの。 -/
+structure SnapshotNames where
+  /-- 意味: 記録が有効になった時刻の列。 -/
+  validFrom : String := "dbt_valid_from"
+  /-- 意味: 記録が無効になった時刻の列。 -/
+  validTo : String := "dbt_valid_to"
+  /-- 意味: 記録の識別子の列。 -/
+  scdId : String := "dbt_scd_id"
+  /-- 意味: 更新の時刻の列。 -/
+  updatedAt : String := "dbt_updated_at"
+  /-- 意味: 削除を表す記録かどうかの列。`hard_deletes: new_record` のときだけ在る。 -/
+  isDeleted : String := "dbt_is_deleted"
+  deriving DecidableEq, Repr
+
+/-- What a dbt artifact declares about a snapshot.
+
+意味: dbt の `snapshot` の、テーブルを作る文と更新の文を書くのに要る宣言。式はどれも書かれたまま。
+
+例: 方法 `timestamp "updated_at"`、キー `one "order_id"`、消えたキーは無視。 -/
+structure SnapshotUpdate where
+  /-- 意味: 行が変わったことを見分ける方法。 -/
+  strategy : SnapshotStrategy
+  /-- 意味: キー。 -/
+  key : SnapshotKey
+  /-- 意味: クエリの結果から消えたキーの扱い。 -/
+  hardDeletes : HardDeletes := .ignore
+  /-- 意味: 開いている記録の、無効になった時刻として書く式（`dbt_valid_to_current`）。「なし」なら NULL。 -/
+  validToCurrent : Option String := none
+  /-- 意味: dbt が加える列の名前。 -/
+  names : SnapshotNames := {}
+  /-- 意味: パーティションの宣言。中間テーブルにも付く。 -/
+  partition : Option PartitionSpec := none
+  /-- 意味: `cluster by` の列（書かれたまま）。中間テーブルにも付く。 -/
+  clusterBy : List String := []
+  deriving DecidableEq, Repr
+
 /-- The declaration from which the update statement is written.
 
 意味: 更新の文を書くもとになる宣言。ツールごとに形が違う。
@@ -369,6 +451,8 @@ structure DbtUpdate where
 inductive UpdateStatement where
   | dataform (declared : DataformUpdate)
   | dbt (declared : DbtUpdate)
+  /-- 意味: dbt の `snapshot`。 -/
+  | snapshot (declared : SnapshotUpdate)
   /-- 意味: 更新の文を正確に書けない。`reason` は理由。 -/
   | unknown (reason : String)
   deriving DecidableEq, Repr
@@ -388,7 +472,7 @@ structure Destination where
   /-- 意味: 既存のテーブルの列名（引用符なし、並び順のまま）。 -/
   columns : List String
   /-- 意味: 文字列で書かれた dbt のキーで、NULL どうしを等しいとみなすか。成果物からは分からないので、既定は「なし」。そのときは、
-  どちらでもありうる文を書く（`nullsFlag`）。ほかの宣言では使わない。 -/
+  どちらでもありうる文を書く（`nullsFlag`）。`snapshot` の、一覧で書かれたキーと `dbt_valid_to_current` にも使う。 -/
   nullsMatch : Option Bool := none
   deriving DecidableEq, Repr
 
@@ -560,6 +644,230 @@ def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (Li
       [replaced source (p.wrapped "dbt_internal_dest." ++ " in (\n" ++ ", ".intercalate partitions ++ "\n)")] ++
       if d.compared then ["drop table if exists " ++ t.temp] else []]
 
+/-! ## Snapshots of dbt
+
+The texts are those of the macros `snapshot_staging_table`, `build_snapshot_table`, `snapshot_merge_sql`,
+`snapshot_timestamp_strategy`, `snapshot_check_strategy` of dbt-core 1.12.8 and `snapshot_hash_arguments` of dbt-bigquery 1.12.5, up
+to white space and comments. The order of the columns in the parts of the `UNION ALL` is dbt's: the parts for deleted keys
+write the start of the validity before the time of the update, the other parts the other way round, and the union goes by position. -/
+
+/-- 意味: dbt が、いまの時刻として書く式。 -/
+def snapshotClock : String := "current_timestamp()"
+
+/-- Equality as the macro `equals` of dbt writes it. Whether two NULLs are equal is a project flag no artifact records.
+
+意味: dbt が 2 つの式 `a`、`b` の等しさを書いたもの。NULL どうしを等しいとみなすかが分からなければ（「なし」）、どちらでもありうる変数
+（`nullsFlag`）で書き分ける。 -/
+def snapshotEquals (nullsMatch : Option Bool) (a b : String) : String :=
+  match nullsMatch with
+  | some true => "(" ++ a ++ " is not distinct from " ++ b ++ ")"
+  | some false => "(" ++ a ++ " = " ++ b ++ ")"
+  | none => "if(" ++ nullsFlag ++ ", " ++ a ++ " is not distinct from " ++ b ++ ", " ++ a ++ " = " ++ b ++ ")"
+
+/-- The identifier of a record: the MD5 of the texts of its arguments. Nothing is assumed of MD5 but that equal texts have
+equal values; two records may have the same identifier.
+
+意味: 記録の識別子の式。引数を文字列に変え、`|` でつないだものの MD5。形式モデルが MD5 について使うのは、同じ文字列には同じ値が決まる
+ことだけである。違う文字列の値が違うとは仮定しない。 -/
+def snapshotHash (args : List String) : String :=
+  "to_hex(md5(concat(" ++ ", '|',".intercalate (args.map fun a => "coalesce(cast(" ++ a ++ " as string), '')") ++ ")))"
+
+/-- 意味: 更新の時刻の式。 -/
+def SnapshotStrategy.updated : SnapshotStrategy → String
+  | .timestamp u => u
+  | .check _ u => u.getD snapshotClock
+
+/-- 意味: キーの式の一覧。 -/
+def SnapshotKey.expressions : SnapshotKey → List String
+  | .one e => [e]
+  | .listed es => es
+
+/-- 意味: キーの式と、それに dbt が付ける列の名前の組の一覧。
+
+例: 一覧 `["a", "b"]` では、`a` と `dbt_unique_key_1`、`b` と `dbt_unique_key_2`。 -/
+def SnapshotKey.named : SnapshotKey → List (String × String)
+  | .one e => [(e, "dbt_unique_key")]
+  | .listed es => es.zipIdx.map fun x => (x.1, "dbt_unique_key_" ++ toString (x.2 + 1))
+
+/-- 意味: キーの列を SELECT 句に書いたもの。 -/
+def SnapshotKey.fields (k : SnapshotKey) : String :=
+  ", ".intercalate (k.named.map fun x => x.1 ++ " as " ++ x.2)
+
+/-- 意味: 記録とクエリの行を、キーで結び付ける条件。一覧で書かれたキーでは、dbt の `equals` で比べる。 -/
+def SnapshotKey.join (k : SnapshotKey) (nullsMatch : Option Bool) : String :=
+  match k with
+  | .one _ => "snapshotted_data.dbt_unique_key = source_data.dbt_unique_key"
+  | .listed _ => " and ".intercalate (k.named.map fun x =>
+      snapshotEquals nullsMatch ("snapshotted_data." ++ x.2) ("source_data." ++ x.2))
+
+/-- 意味: 結び付く行の有無を見分けるために、dbt が NULL かどうかを調べる列。一覧で書かれたキーでは、最初の列だけ。 -/
+def SnapshotKey.first : SnapshotKey → String
+  | .one _ => "dbt_unique_key"
+  | .listed _ => "dbt_unique_key_1"
+
+/-- 意味: キーが一覧で書かれているか。 -/
+def SnapshotKey.isListed : SnapshotKey → Bool
+  | .one _ => false
+  | .listed _ => true
+
+/-- 意味: 消えたキーについて、削除を表す記録を加えるか。 -/
+def SnapshotUpdate.recordsDeletes (u : SnapshotUpdate) : Bool := u.hardDeletes == .newRecord
+
+/-- 意味: dbt がクエリの列の後に加える列の名前。テーブルを作る文での順。 -/
+def SnapshotUpdate.metaColumns (u : SnapshotUpdate) : List String :=
+  [u.names.scdId, u.names.updatedAt, u.names.validFrom, u.names.validTo] ++
+    if u.recordsDeletes then [u.names.isDeleted] else []
+
+/-- 意味: 作られるテーブルの列 `created` のうち、クエリの列。dbt の加える列を後ろから除いたもの。 -/
+def SnapshotUpdate.sourceColumns (u : SnapshotUpdate) (created : List String) : List String :=
+  created.take (created.length - u.metaColumns.length)
+
+/-- 意味: 記録の識別子の式。キーと更新の時刻から作る。 -/
+def SnapshotUpdate.scdId (u : SnapshotUpdate) : String := snapshotHash (u.key.expressions ++ [u.strategy.updated])
+
+/-- 意味: 開いている記録の、無効になった時刻として書く式。 -/
+def SnapshotUpdate.openEnd (u : SnapshotUpdate) : String :=
+  "coalesce(nullif(" ++ u.strategy.updated ++ ", " ++ u.strategy.updated ++ "), " ++ u.validToCurrent.getD "null" ++ ")"
+
+/-- The query of the statement that creates the table of a snapshot.
+
+意味: `snapshot` のテーブルを作る文のクエリ。書かれたクエリ `query` の行に、識別子と時刻の列を加える。
+
+例: ``select *, to_hex(…) as dbt_scd_id, updated_at as dbt_updated_at, … from (…) sbq``。 -/
+def SnapshotUpdate.creation (u : SnapshotUpdate) (query : String) : String :=
+  "select *,\n  " ++ u.scdId ++ " as " ++ u.names.scdId ++ ",\n  " ++ u.strategy.updated ++ " as " ++ u.names.updatedAt ++
+    ",\n  " ++ u.strategy.updated ++ " as " ++ u.names.validFrom ++ ",\n  " ++ u.openEnd ++ " as " ++ u.names.validTo ++
+    (if u.recordsDeletes then ",\n  'False' as " ++ u.names.isDeleted else "") ++ "\nfrom (\n" ++ query ++ "\n) sbq"
+
+/-- 意味: 開いている記録と、同じキーのクエリの行が違うという条件。`source` は、クエリの列。 -/
+def SnapshotUpdate.changed (u : SnapshotUpdate) (source : List String) : String :=
+  match u.strategy with
+  | .timestamp at_ => "(snapshotted_data." ++ u.names.validFrom ++ " < source_data." ++ at_ ++ ")"
+  | .check columns _ => "(" ++ " or ".intercalate ((columns.getD source).map fun c =>
+      let old := "snapshotted_data." ++ backquoted c
+      let new := "source_data." ++ backquoted c
+      old ++ " != " ++ new ++ " or (((" ++ old ++ " is null) and not (" ++ new ++ " is null)) or ((not " ++ old ++
+        " is null) and (" ++ new ++ " is null)))") ++ ")"
+
+/-- The query of the intermediate table: which records are added and which are closed.
+
+意味: 中間テーブルのクエリ。加える記録（`insert`）、閉じる記録（`update`、`delete`）を、`UNION ALL` で並べる。 -/
+def SnapshotUpdate.staging (u : SnapshotUpdate) (t : Destination) (query : String) : String :=
+  let source := u.sourceColumns t.columns
+  let n := u.names
+  let at_ := u.strategy.updated
+  let deletes := u.hardDeletes != .ignore
+  let on_ := u.key.join t.nullsMatch
+  let first := u.key.first
+  let changed := u.changed source ++
+    (if u.recordsDeletes then " or snapshotted_data." ++ n.isDeleted ++ " = 'True'" else "")
+  let isOpen := match u.validToCurrent with
+    | some v => "(" ++ snapshotEquals t.nullsMatch n.validTo v ++ " or " ++ n.validTo ++ " is null)"
+    | none => n.validTo ++ " is null"
+  let gone := "\n  from snapshotted_data left join deletes_source_data as source_data on " ++ on_ ++
+    "\n  where source_data." ++ first ++ " is null" ++
+    (if u.recordsDeletes then "\n  and not (snapshotted_data." ++ n.isDeleted ++ " = 'True' and snapshotted_data." ++ n.validTo ++
+      (match u.validToCurrent with
+        | some v => " = " ++ v
+        | none => " is null") ++ ")" else "")
+  "with snapshot_query as (\n" ++ query ++ "\n),\nsnapshotted_data as (\n  select *, " ++ u.key.fields ++ "\n  from " ++ t.table ++
+    "\n  where " ++ isOpen ++ "\n),\ninsertions_source_data as (\n  select *, " ++ u.key.fields ++ ", " ++ at_ ++ " as " ++
+    n.updatedAt ++ ", " ++ at_ ++ " as " ++ n.validFrom ++ ", " ++ u.openEnd ++ " as " ++ n.validTo ++ ", " ++ u.scdId ++ " as " ++
+    n.scdId ++ "\n  from snapshot_query\n),\nupdates_source_data as (\n  select *, " ++ u.key.fields ++ ", " ++ at_ ++ " as " ++
+    n.updatedAt ++ ", " ++ at_ ++ " as " ++ n.validFrom ++ ", " ++ at_ ++ " as " ++ n.validTo ++ "\n  from snapshot_query\n),\n" ++
+    (if deletes then "deletes_source_data as (\n  select *, " ++ u.key.fields ++ "\n  from snapshot_query\n),\n" else "") ++
+    "insertions as (\n  select 'insert' as dbt_change_type, source_data.*" ++
+    (if u.recordsDeletes then ", 'False' as " ++ n.isDeleted else "") ++
+    "\n  from insertions_source_data as source_data left outer join snapshotted_data on " ++ on_ ++
+    "\n  where snapshotted_data." ++ first ++ " is null or (snapshotted_data." ++ first ++ " is not null and (" ++ changed ++
+    "))\n),\nupdates as (\n  select 'update' as dbt_change_type, source_data.*, snapshotted_data." ++ n.scdId ++
+    (if u.recordsDeletes then ", snapshotted_data." ++ n.isDeleted else "") ++
+    "\n  from updates_source_data as source_data join snapshotted_data on " ++ on_ ++ "\n  where (" ++ changed ++ ")\n)" ++
+    (if deletes then ",\ndeletes as (\n  select 'delete' as dbt_change_type, source_data.*, " ++ snapshotClock ++ " as " ++
+      n.validFrom ++ ", " ++ snapshotClock ++ " as " ++ n.updatedAt ++ ", " ++ snapshotClock ++ " as " ++ n.validTo ++
+      ", snapshotted_data." ++ n.scdId ++ (if u.recordsDeletes then ", snapshotted_data." ++ n.isDeleted else "") ++ gone ++
+      "\n)" else "") ++
+    (if u.recordsDeletes then ",\ndeletion_records as (\n  select 'insert' as dbt_change_type, " ++
+      String.join (source.map fun c => "snapshotted_data." ++ backquoted c ++ ", ") ++
+      (match u.key with
+        | .one _ => "snapshotted_data.dbt_unique_key as dbt_unique_key, "
+        | .listed _ => String.join (u.key.named.map fun x => "snapshotted_data." ++ x.1 ++ " as " ++ x.2 ++ ", ")) ++
+      snapshotClock ++ " as " ++ n.validFrom ++ ", " ++ snapshotClock ++ " as " ++ n.updatedAt ++ ", snapshotted_data." ++
+      n.validTo ++ " as " ++ n.validTo ++ ", " ++ snapshotHash [n.scdId, snapshotClock] ++ " as " ++ n.scdId ++ ", 'True' as " ++
+      n.isDeleted ++ gone ++ "\n)" else "") ++
+    "\nselect * from insertions\nunion all\nselect * from updates" ++
+    (if deletes then "\nunion all\nselect * from deletes" else "") ++
+    (if u.recordsDeletes then "\nunion all\nselect * from deletion_records" else "")
+
+/-- 意味: 中間テーブルの行を、テーブルに反映する `MERGE`。開いている記録だけを閉じ、新しい記録を加える。 -/
+def SnapshotUpdate.merge (u : SnapshotUpdate) (t : Destination) : String :=
+  let n := u.names
+  let dest := "DBT_INTERNAL_DEST." ++ n.validTo
+  let cols := columnList t.columns
+  "merge into " ++ t.table ++ " as DBT_INTERNAL_DEST\nusing " ++ t.temp ++ " as DBT_INTERNAL_SOURCE\non DBT_INTERNAL_SOURCE." ++
+    n.scdId ++ " = DBT_INTERNAL_DEST." ++ n.scdId ++ "\nwhen matched and " ++
+    (match u.validToCurrent with
+      | some v => "(" ++ snapshotEquals t.nullsMatch dest v ++ " or " ++ dest ++ " is null)"
+      | none => dest ++ " is null") ++
+    " and DBT_INTERNAL_SOURCE.dbt_change_type in ('update', 'delete')\n  then update set " ++ n.validTo ++
+    " = DBT_INTERNAL_SOURCE." ++ n.validTo ++
+    "\nwhen not matched and DBT_INTERNAL_SOURCE.dbt_change_type = 'insert'\n  then insert (" ++ cols ++ ")\n  values (" ++ cols ++ ")"
+
+/-- The two jobs by which dbt updates the table of a snapshot. Each job that compares with `equals` declares the variable of the
+unknown flag for itself, so the model also has runs in which the two jobs differ in it: more than dbt can do, never less.
+
+意味: `snapshot` のテーブルを更新するジョブ。中間テーブルを作るジョブと、`MERGE` のジョブの 2 つ。NULL の比べ方の変数はジョブごとに宣言する
+ので、2 つのジョブで違う場合も、許される実行に入る。 -/
+def SnapshotUpdate.jobs (u : SnapshotUpdate) (t : Destination) (query : String) : List (List String) :=
+  let flag (used : Bool) : List String := if used && t.nullsMatch.isNone then [nullsFlagDeclaration] else []
+  [flag (u.key.isListed || u.validToCurrent.isSome) ++
+      ["create or replace table " ++ t.temp ++ ((u.partition.map fun p => "\n" ++ p.clause).getD "") ++
+        (if u.clusterBy.isEmpty then "" else "\ncluster by " ++ ", ".intercalate u.clusterBy) ++
+        "\nas (\n" ++ u.staging t query ++ "\n)"],
+    flag u.validToCurrent.isSome ++ [u.merge t]]
+
+/-- Why the update of a snapshot cannot be written for a table with these columns. The macros of dbt take columns of the query and
+columns of their own by name out of one list; a query with a column of such a name gives another statement or none.
+
+意味: 作られるテーブルの列が `created` のとき、更新の文を正確に書けない理由。無ければ「なし」。クエリの列が、dbt の加える列と同じ名前か、
+dbt が途中で使う名前（`dbt_change_type`、`dbt_unique_key` で始まるもの）であるときと、`check_cols` に書かれた名前が、クエリの列の名前と
+大文字・小文字まで同じでないとき。
+
+例: クエリが列 `dbt_valid_to` を出力すれば、その名前を挙げる。 -/
+def SnapshotUpdate.fault? (u : SnapshotUpdate) (created : List String) : Option String :=
+  let source := u.sourceColumns created
+  if source ++ u.metaColumns != created then
+    some "the columns of the table are not those of the query followed by those dbt adds"
+  else
+    match source.find? fun c => ("dbt_change_type" :: u.metaColumns.map String.toLower).contains c.toLower ||
+        c.toLower.startsWith "dbt_unique_key" with
+    | some c => some ("the query of the snapshot has a column with a name that dbt uses itself: " ++ c)
+    | none =>
+      match u.strategy with
+      | .check (some columns) _ =>
+        (columns.find? fun c => !source.contains c).map fun c =>
+          "check_cols names no column of the query, compared letter by letter: " ++ c
+      | _ => none
+
+/-- 題名: snapshot の更新は、中間テーブルを作るジョブと、MERGE のジョブの、2 つで行う
+
+変数:
+* `u` — 宣言。例: 方法が `timestamp` のもの
+* `t` — 対象のテーブル
+* `query` — 書かれたクエリ -/
+theorem SnapshotUpdate.jobs_two (u : SnapshotUpdate) (t : Destination) (query : String) :
+    (u.jobs t query).length = 2 := rfl
+
+/-- 題名: 作られる列から dbt の加える列を除くと、クエリの列がちょうど残る
+
+変数:
+* `u` — 宣言
+* `columns` — クエリの列。例: `order_id`、`updated_at` -/
+theorem SnapshotUpdate.sourceColumns_created (u : SnapshotUpdate) (columns : List String) :
+    u.sourceColumns (columns ++ u.metaColumns) = columns := by
+  unfold SnapshotUpdate.sourceColumns
+  rw [List.length_append, Nat.add_sub_cancel, List.take_left]
+
 /-- The jobs of the statement that changes the existing table.
 
 意味: 既存のテーブルを変える文を、ジョブごとに、送る順に並べたもの。`query` は成果物に書かれた増分
@@ -570,6 +878,7 @@ def UpdateStatement.jobs (u : UpdateStatement) (t : Destination) (query : String
   match u with
   | .dataform d => [d.statements t query]
   | .dbt d => d.jobs t query
+  | .snapshot d => d.jobs t query
   | .unknown _ => []
 
 /-- 意味: 既存のテーブルを変えるために送る文を、ジョブの区切りを除いて並べたもの。 -/
@@ -903,6 +1212,10 @@ theorem UpdateStatement.jobs_nonempty (u : UpdateStatement) (t : Destination) (q
     simp only [UpdateStatement.jobs]
     unfold DbtUpdate.jobs
     cases d.method <;> cases d.compared <;> simp
+  | snapshot d =>
+    simp only [UpdateStatement.jobs]
+    unfold SnapshotUpdate.jobs
+    simp
 
 /-- 題名: Jinja の印の無いフックの SQL は、成果物に書かれたまま渡される
 
