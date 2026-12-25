@@ -187,6 +187,18 @@ structure Definition where
   contract : List ContractColumn
   deriving DecidableEq, Repr
 
+/-- A column named by the `PARTITION BY` or `CLUSTER BY` of a statement that creates a table.
+
+意味: 分割かクラスタ化の句が挙げる列。`types` は、その句が受け付ける型の名前。`RANGE` は、要素の型によらない。
+
+例: 句 `DATE(created_at)` の列は、名前が `created_at`、型が `DATETIME` と `TIMESTAMP`。 -/
+structure LayoutColumn where
+  /-- 意味: 句に書かれた、列の名前。例: `created_at`。 -/
+  name : String
+  /-- 意味: 句が受け付ける型の名前。例: `TIMESTAMP`。 -/
+  types : List String
+  deriving DecidableEq, Repr
+
 /-- What the reading extracts about one node.
 
 意味: フレームワーク（Dataform または dbt）の公式のコンパイル結果から、ノード一つについて
@@ -242,9 +254,9 @@ structure RawNode where
   /-- 意味: このノードのテーブルを作る文に書かれる列の一覧（強制される dbt の契約）。書かれなければ空。NULL を許さない
   列に NULL を書き込む実行は失敗する。例: `order_id int64 not null`。 -/
   contract : List ContractColumn := []
-  /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列の名前。Dataform のテーブルだけが持つ。クエリがその列を出力しなければ、作成は
-  毎回失敗する。例: `created_at`。 -/
-  layout : List String := []
+  /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列。Dataform のテーブルと、dbt のテーブルと増分更新のモデルが持つ。クエリが
+  その列を、書ける型で出力しなければ、作成は毎回失敗する。例: `created_at`、`DATE`。 -/
+  layout : List LayoutColumn := []
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に

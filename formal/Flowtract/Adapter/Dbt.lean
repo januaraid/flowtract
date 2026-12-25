@@ -621,10 +621,10 @@ def configFields (k : NodeKind) : List Field :=
         why := "BigQuery has no such option for a view: the statement fails" } ]
   else
     [ { key := "partition_by", cls := .premise [.null]
-          "The query outputs the column named in field with exactly the declared data_type (date when none is written); otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
+          "No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
         why := "how the rows are laid out; with insert_overwrite it also decides which rows are replaced (part of the update statement)" },
       { key := "cluster_by", cls := .premise [.null]
-          "The query outputs the columns named here, with types BigQuery can cluster by; otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
+          "No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
         why := "how the rows are laid out; the rows are unchanged" },
       { key := "require_partition_filter", cls := .premise [.null, .bool false]
           "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
@@ -1077,6 +1077,13 @@ def clusterOf (e : Json) : List String :=
   | some (.str s) => [s]
   | some v => (v.strs?).getD []
   | none => []
+
+/-- dbt writes the column alone for days of a DATE, `date_trunc`, `datetime_trunc` or `timestamp_trunc` after the declared type, and
+`range_bucket` for `int64`; each takes a column of the declared type only.
+
+意味: モデルのテーブルを作る文の、`partition by` と `cluster by` が挙げる列。 -/
+def layoutOf (e : Json) : List LayoutColumn :=
+  ((partitionOf e).map fun p => (⟨p.field, [p.dataType.toUpper]⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
 
 /-- The objects inside a model whose keys are classified, with their tables and places.
 
@@ -1615,6 +1622,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    layout := if kind = .table ∨ kind = .incremental then layoutOf e else []
     declaredUnsupported :=
       if supportedNodeKind kind then
         classify nodeFields "" e ++ classify (configTable ctx.custom e) "config." (configOf e) ++

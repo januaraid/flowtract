@@ -330,8 +330,9 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。
-- `NUMERIC(P, S)`・`BIGNUMERIC(P, S)` の列（強制される dbt の契約が書くものを含む）。書く値は小数点以下 S 桁に丸められ、P 桁に収まらなければ文は失敗する。データセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、
-  外部で確認する前提になる。桁数のある列の既定の値を使う文と、桁数を変える `ALTER` は断る（4）。
+- `NUMERIC(P, S)`・`BIGNUMERIC(P, S)` の列（強制される dbt の契約が書くものを含む）。書く値は小数点以下 S 桁に丸められ、P 桁に収まらなければ文は失敗する。丸め方は、列の `OPTIONS(rounding_mode = …)`、
+  テーブルの `OPTIONS(default_rounding_mode = …)` の順に、書かれたものに従う。どちらにも書かれていない列だけ、テーブルとデータセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、外部で確認する前提になる。桁数のある列の既定の値を使う文と、桁数を変える `ALTER` は断る（4）。
+- 文字列の列を持つテーブルをパイプラインが作るときは、そのデータセットに既定の照合順序（default collation）が無いことが、外部で確認する前提になる。
 - `CREATE TABLE … LIKE`、`COPY`、`CLONE`。元のテーブルがスクリプトの外にあるときは、その列（STRUCT の項目を含む）に NOT NULL、長さ、桁数、既定の値が無いことが前提になる。宣言したスキーマにあるときは断る（4）。
   その場合は、新しいテーブルの列を書く。
 

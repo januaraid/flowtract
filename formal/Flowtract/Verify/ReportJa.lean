@@ -126,6 +126,8 @@ def fixed : List (String × String) :=
      "対象は、パイプラインの表を読む論理ビューである。検証するのは、ビュー自身のクエリである。依存閉包の 1 回の実行がこれらの表を作った後に 1 度だけ評価したときに得られる行を、前提を満たすどの入力についても述べる。ビューがそのように読まれ、ビュー自身が読む外部の入力テーブルがその実行から変わっていないことは、外部の前提として挙げる。読む利用者と時刻は、実行のものと違ってよい。ビューの中の SESSION_USER などの値は、読む側のものである。依存閉包の外の、ビューを読むクエリは、モデルに含まれない。そのような読み手が何を返すかについては、何も述べない。成功の種類の命題は、実行とビュー自身のクエリが失敗しえないことを述べるのであり、ビューの読み手が失敗しえないことは述べない（BigQuery は、ビューの条件が落とす行の上でも、読み手の式を評価することがある）。"),
     (Translate.viewReadingPremise,
      "対象は論理ビューであり、依存する表が作られた後に読まれる。読まれるとき、それらの表は依存閉包の 1 回の実行が残した内容を持ち、ビュー自身が読む外部の入力テーブルは、その実行の間に持っていた行を持つ。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。契約が、1 回の実行の全体で同じ引数に同じ結果を返すと約束していても、その約束は、実行の中と、読むときの中とで別々に成り立ち、両者の間には及ばない。表を作り直している間や、そうした入力が変わってから次の実行までの間に、ビューが何を示すかは、モデルに含まれない。"),
+    (Translate.defaultCollationPremise,
+     "パイプラインが表を作るデータセットのどれにも、既定の照合順序（default collation）が無い。あると、新しい表は、照合順序の書かれていない STRING の列のすべてにそれを引き継ぎ、その列の比較、結合、グループ化、並べ替えは、大文字と小文字を区別しなくなる。形式モデルは、区別する。照合順序のある列は、クラスタ化にも使えない。"),
     -- the inputs during a run, the rows before a run
     (Translate.inputsUnchangedText,
      "ここに挙げた外部の入力テーブルは、どれも、1 回の実行の中で最初にそれを読む文から最後に読む文まで、同じ行を持つ。モデルは、どの入力にも、実行の全体で 1 つの内容だけを持つ。フレームワークは文を順に送る。途中で入力が変わると、パイプラインの 2 つの表が違う行から作られることがある。モデルにそのような実行は無く、この報告のどの結果も、そのような実行については述べない。"),
@@ -491,10 +493,10 @@ def limitTemplate : Template where
   en := ["If the table ", " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: ", "; the other columns have none."]
   ja := ["表 ", " が実行の前に在るなら、その列の制限は、表を作る文が書くもの（", "）より厳しくない。桁数の指定は、書かれたものと同じである。ほかの列には、制限が無い。"]
 
-/-- 意味: NUMERIC(P, S) の列を持つテーブルを作ることについての前提。入る名前は、テーブル。 -/
+/-- 意味: NUMERIC(P, S) の列についての前提。入る名前は、列の一覧と、テーブル。 -/
 def roundingTemplate : Template where
-  en := ["The values written to the columns with a precision of ", " are rounded with halves away from zero. Confirm outside that the dataset has no default rounding mode ROUND_HALF_EVEN."]
-  ja := ["表 ", " の桁数の指定がある列に書く値は、ちょうど中間なら 0 から遠いほうに丸められる。データセットの既定の丸め方が ROUND_HALF_EVEN でないことを、外部で確認する。"]
+  en := ["The values written to the columns ", " of ", " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN."]
+  ja := ["列 ", "（表 ", "）に書く値は、ちょうど中間なら 0 から遠いほうに丸められる。表とそのデータセットの既定の丸め方が ROUND_HALF_EVEN でないことを、外部で確認する。"]
 
 /-- 意味: パーティションの条件を求めるテーブルについての前提。入る名前は、テーブル。 -/
 def partitionFilterTemplate : Template where

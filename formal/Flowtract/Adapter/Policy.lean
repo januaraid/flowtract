@@ -469,6 +469,16 @@ def namesInWords : List String → Option (List String)
 例: `id` は `id` だけの一覧。`id OPTIONS(default_rounding_mode='ROUND_HALF_EVEN')` は「なし」。 -/
 def clauseColumns (text : String) : Option (List String) := (clauseWords false [] text.toList).bind namesInWords
 
+/-- The types of a clustering column, from the page "Introduction to clustered tables".
+
+意味: `CLUSTER BY` に書ける列の型。 -/
+def clusterTypes : List String :=
+  ["BIGNUMERIC", "BOOL", "DATE", "DATETIME", "GEOGRAPHY", "INT64", "NUMERIC", "RANGE", "STRING", "TIMESTAMP"]
+
+/-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` が挙げる列。 -/
+def clusterColumns (texts : List String) : List LayoutColumn :=
+  (texts.flatMap fun s => (clauseColumns s).getD []).map (⟨·, clusterTypes⟩)
+
 /-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` についての報告。列の名前の並びとして読めないものと、BigQuery の上限（4 つ）を
 超える列。`loc` は、書かれた設定の名前。 -/
 def clusterProblems (loc : String) (texts : List String) : List (String × String) :=

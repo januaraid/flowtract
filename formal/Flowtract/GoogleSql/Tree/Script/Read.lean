@@ -89,13 +89,14 @@ def Default.keptBy : (a b : Default) → Bool
   | _, _ => false
 
 /-- 意味: 文が書いてよいテーブルの、列と制限と既定の値。`made` は、スクリプトの中で作られたこと。`defaults` に無い列の既定の値は、
-分からない。 -/
+分からない。`even` は、テーブルを作る文に書かれた既定の丸め方（`Limit.even`）。後から加える列が引き継ぐ。 -/
 structure ScopeTable where
   name : String
   cols : List (String × Ty)
   limits : List Limit := []
   made : Bool := false
   defaults : List Default := []
+  even : Option Bool := none
 
 /-- 意味: `i` 番目の列の既定の値。 -/
 def ScopeTable.initial (t : ScopeTable) (i : Nat) : Default := (t.defaults[i]?).getD (.unknown "it is not known")
@@ -158,7 +159,8 @@ def ScopeTable.limited (t : ScopeTable) : List (String × Limit) :=
 def ScopeTable.limitTexts (t : ScopeTable) : List String :=
   t.limited.map fun x => x.1 ++ " " ++
     " and ".intercalate ((if x.2.required then ["NOT NULL"] else []) ++ (x.2.length.map fun n => "length " ++ toString n).toList ++
-      (x.2.digits.map fun d => "precision " ++ toString d.1 ++ (d.2.map fun s => " and scale " ++ toString s).getD "").toList)
+      (x.2.digits.map fun d => "precision " ++ toString d.1 ++ (d.2.map fun s => " and scale " ++ toString s).getD "" ++
+        (x.2.even.map fun b => if b then " rounded half to even" else " rounded half away from zero").getD "").toList)
 
 /-- 意味: 文が作るテーブルの名前と、その列の名前と型。テーブルを作らない文では「なし」。 -/
 def Command.makes? : Command → Option (String × List (String × Ty))
@@ -858,11 +860,21 @@ def notCovered {α : Type} (what found expected : String) : V α := refuse (.val
 /-- 意味: 名前の部分の並びを、`.` でつないだ 1 つの名前にしたもの。 -/
 def pathName (ps : List String) : String := ".".intercalate ps
 
-/-- 意味: 型が `t` の列に書く値の式。NUMERIC(P, S) と BIGNUMERIC(P, S) の列では、小数点以下 S 桁に丸め、P 桁に収まらなければエラーになる。 -/
+/-- 意味: `e` の値を小数点以下 `s` 桁に、ちょうど中間なら偶数の側へ丸める式。`ROUND(e, s, 'ROUND_HALF_EVEN')` と同じ。 -/
+def roundedToEven (t : Ty) (e : Expr) (s : Int) : Expr :=
+  writtenCall "GoogleSQL:round" t
+    [e, typeNumber s, .lit (.enum "googlesql.functions.RoundingMode" "googlesql/public/functions/rounding_mode.proto") (.enum roundHalfEven) false 0] false
+
+/-- **What a column with a precision stores.** A value that has been rounded to even has no digit left that the second rounding could
+look at, so the order of the two calls gives the mode that is written.
+
+意味: 型が `t` の列に書く値の式。NUMERIC(P, S) と BIGNUMERIC(P, S) の列では、小数点以下 S 桁に丸め、P 桁に収まらなければエラーになる。
+丸め方が ROUND_HALF_EVEN と書かれた列では、先に偶数の側へ丸める。 -/
 def Limit.rounded (l : Limit) (t : Ty) (e : Expr) : Expr :=
   match l.digits with
   | none => e
-  | some (p, s) => writtenCall typeDigitsName t (e :: typeNumber p :: (s.map typeNumber).toList) false
+  | some (p, s) =>
+    writtenCall typeDigitsName t ((if l.even = some true then roundedToEven t e (s.getD 0) else e) :: typeNumber p :: (s.map typeNumber).toList) false
 
 /-- 意味: 文が変えるテーブルの、列 `c` の制限。 -/
 def Target.limitOf (t : Target) (c : Col) : Limit := ((t.cols.zip t.limits).lookup c).getD {}
@@ -981,11 +993,22 @@ where
 def demandsFilter (os : List RawOption) : Bool :=
   os.any fun (_, n, v, _) => n == "require_partition_filter" && (hoursFromNow.literal? v.msg >>= (·.get? "bool_value")) != some [.bool false]
 
+/-- 意味: 設定に定数で書かれた丸め方が、ROUND_HALF_EVEN かどうか。公式文書が挙げる 2 つのどちらでもなければ「なし」。 -/
+def roundingWritten (value : Msg) : Option Bool :=
+  match hoursFromNow.literal? value >>= (·.get? "string_value") with
+  | some [.str "ROUND_HALF_EVEN"] => some true
+  | some [.str "ROUND_HALF_AWAY_FROM_ZERO"] => some false
+  | _ => none
+
+/-- 意味: 設定 `os` の、名前が `name` のものに書かれた丸め方。無ければ「なし」。 -/
+def roundingOf (name : String) (os : List RawOption) : Option Bool :=
+  os.findSome? fun (_, n, v, _) => if n == name then roundingWritten v.msg else none
+
 /-- 意味: 新しいテーブルの設定を断る理由。 -/
 def optionReasons (isTarget : Bool) (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
-    if harmlessOptions.contains n || (!isTarget && n == "expiration_timestamp" && hoursFromNow v.msg) then none
-    else some (.value "ResolvedOptionProto" "name" n (", ".intercalate harmlessOptions))
+    if harmlessOptions.contains n || (n == "default_rounding_mode" && (roundingWritten v.msg).isSome) || (!isTarget && n == "expiration_timestamp" && hoursFromNow v.msg) then none
+    else some (.value "ResolvedOptionProto" "name" n (", ".intercalate (harmlessOptions ++ ["default_rounding_mode"])))
 
 /-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの）。 -/
 def expiryNotes (c : RawTable) : List String :=
@@ -997,16 +1020,17 @@ def expiryNotes (c : RawTable) : List String :=
       some ("The table " ++ pathName c.1.1.2.1 ++ " is created with an expiry of " ++ hours ++
         " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table with all its rows.")
 
-/-- 意味: 新しいテーブルの列の制限。 -/
-def columnLimit (c : RawColumn) : V Limit :=
+/-- 意味: 新しい列の制限。`table` は、テーブルに書かれた既定の丸め方。列に書かれた丸め方が、それに優先する。 -/
+def columnLimit (table : Option Bool) (c : RawColumn) : V Limit :=
   match c.2.2.1 with
   | none => .ok {}
-  | some (required, _, parameters) =>
+  | some (required, options, parameters) =>
     match c.2.1, parameters.getD (none, none) with
     | _, (none, none) => .ok { required := required.getD false }
     | .simple "STRING", (some n, none) | .simple "BYTES", (some n, none) =>
       if 1 ≤ n then .ok { required := required.getD false, length := some n.toNat } else refuse (.inconsistent "StringTypeParametersProto" "a length below 1")
-    | .simple "NUMERIC", (none, some d) | .simple "BIGNUMERIC", (none, some d) => .ok { required := required.getD false, digits := some d }
+    | .simple "NUMERIC", (none, some d) | .simple "BIGNUMERIC", (none, some d) =>
+      .ok { required := required.getD false, digits := some d, even := (roundingOf "rounding_mode" options).or table }
     | t, _ => notCovered "CREATE TABLE" ("a column of type " ++ t.show ++ " with a length or a precision") "a length of STRING and BYTES, a precision of NUMERIC and BIGNUMERIC"
 
 /-- 意味: 列の既定の値について分かっていること。NUMERIC(P, S) の列の既定の値がいつ丸められるかを、公式文書は述べないので、あれば「分からない」。 -/
@@ -1016,10 +1040,14 @@ def Limit.initial (l : Limit) (d : Default) : Default :=
   | some _, .none => .none
   | some _, _ => .unknown "the column has a precision"
 
-/-- 意味: NUMERIC(P, S) の列を持つテーブルを作るとき、外で確かめること。 -/
-def roundingNotes (name : String) (ls : List Limit) : List String :=
-  if ls.any (·.digits.isSome) then ["The values written to the columns with a precision of " ++ name ++
-    " are rounded with halves away from zero. Confirm outside that the dataset has no default rounding mode ROUND_HALF_EVEN."] else []
+/-- **Only a rounding mode that is written nowhere is asked for.** A column takes the mode written for it, else the default of its
+table, else that of the dataset, else halves away from zero.
+
+意味: テーブル `name` に作る列 `cs` のうち、桁数の指定があり、丸め方がどこにも書かれていないものについて、外で確かめること。 -/
+def roundingNotes (name : String) (cs : List (String × Limit)) : List String :=
+  let unwritten := cs.filter fun c => c.2.digits.isSome && c.2.even.isNone
+  if unwritten.isEmpty then [] else ["The values written to the columns " ++ ", ".intercalate (unwritten.map (·.1)) ++ " of " ++ name ++
+    " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN."]
 
 /-- 意味: ALTER か、新しいテーブルの列で設定しても、テーブルの行と列にも、後の文の結果にも関わらない設定。説明の文字列と、管理のための札だけ。 -/
 def describingOptions : List String := ["description", "friendly_name", "labels", "tags"]
@@ -1033,6 +1061,11 @@ def alterReasons (os : List RawOption) : List ReadRefusal :=
     if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (", ".intercalate describingOptions))
     else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
     else none
+
+/-- 意味: 新しい列の設定を断る理由。丸め方は、NUMERIC と BIGNUMERIC の列にだけ書ける。 -/
+def columnReasons (d : RawColumn) : List ReadRefusal :=
+  alterReasons (((d.2.2.1.map (·.2.1)).getD []).filter fun (_, n, v, _) =>
+    !(n == "rounding_mode" && (roundingWritten v.msg).isSome && [Ty.simple "NUMERIC", .simple "BIGNUMERIC"].contains d.2.1))
 
 /-- 意味: BigQuery が疑似列のために予約している名前。普通の列は、この名前を持てない。 -/
 def isPseudoName (n : String) : Bool :=
@@ -1056,7 +1089,7 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
     | none =>
       if source == s.target || (s.dropped ++ s.ended).contains source then notCovered what ("the table " ++ source ++ ", which does not exist here") "a table that exists"
       else if source.toList.contains '*' then notCovered what ("the wildcard table " ++ source) "one table"
-      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none⟩, { s with
+      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none⟩, { s with
         copied := s.copied ++ [source]
         notes := s.notes ++ [what ++ " " ++ source ++ " makes the table " ++ name ++ ", which takes over the settings of " ++ source ++ ". Confirm outside that " ++ source ++
           " is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has no expiration and demands no partition filter."] })
@@ -1082,13 +1115,14 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     notCovered "CREATE TEMP TABLE" name "a name of one part, without _SESSION and without a dataset, under which the later statements read the table"
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
-  withReasons (optionReasons (name == s.target) options ++ defs.flatMap fun d => alterReasons ((d.2.2.1.map (·.2.1)).getD [])) (.ok ())
+  withReasons (optionReasons (name == s.target) options ++ defs.flatMap columnReasons) (.ok ())
   let s := if demandsFilter options then { s with notes := s.notes ++ ["CREATE TABLE " ++ name ++
     " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."] } else s
   -- a table of this name that ended with an earlier job is not there any more
   let before : List Command := if s.ended.contains name then [.drop name true] else []
   let s := { s with ended := s.ended.filter (· != name) }
-  let written ← mapV columnLimit defs
+  let even := roundingOf "default_rounding_mode" options
+  let written ← mapV (columnLimit even) defs
   let cols := defs.map fun d => d.2.2.2.2.1
   let shape := defs.map fun d => (d.1, d.2.1)
   if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
@@ -1111,8 +1145,8 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       | some source =>
         if written.any (· ≠ {}) || defs.any fun d => d.2.2.2.2.2.isSome then refuse (.inconsistent "ResolvedCreateTableStmtBaseProto" "LIKE with limits of its own")
         else s.inherited "CREATE TABLE LIKE" name source shape
-      | none => .ok (⟨name, shape, written, true, (defs.zip written).map fun (d, l) => l.initial ((d.2.2.2.2.2.map (·.2)).getD .none)⟩,
-          { s with notes := s.notes ++ roundingNotes name written }) : V (ScopeTable × Scope))
+      | none => .ok (⟨name, shape, written, true, (defs.zip written).map fun (d, l) => l.initial ((d.2.2.2.2.2.map (·.2)).getD .none), even⟩,
+          { s with notes := s.notes ++ roundingNotes name ((shape.map (·.1)).zip written) }) : V (ScopeTable × Scope))
     let limits := t.limits
     let limited := limits.any (· ≠ {})
     let after := made s t
@@ -1215,8 +1249,9 @@ def AlteredColumn.retyped (c : AlteredColumn) (t : Ty) (length : Option Nat) : V
 /-- **One action of an ALTER TABLE**, on the columns and on the names that the statement has dropped. An action BigQuery certainly
 refuses is refused.
 
-意味: ALTER TABLE の操作 1 つ。左は列、右は、同じ文がここまでに消した列の名前。 -/
-def alterStep (x : List AlteredColumn × List String) : RawAction → V (List AlteredColumn × List String)
+意味: ALTER TABLE の操作 1 つ。左は列、右は、同じ文がここまでに消した列の名前。`even` は、テーブルに書かれた
+既定の丸め方。 -/
+def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : RawAction → V (List AlteredColumn × List String)
   | .options os => withReasons (alterReasons os) (.ok x)
   | .columnOptions q n os => withReasons (alterReasons os) ((onColumn q n x.1 .ok).map fun cs => (cs, x.2))
   | .add q (name, type, said, hidden, col, initial) =>
@@ -1226,8 +1261,8 @@ def alterStep (x : List AlteredColumn × List String) : RawAction → V (List Al
     else if initial.isSome then notCovered "ADD COLUMN" ("a default value of " ++ name) "ADD COLUMN without one, and then ALTER COLUMN SET DEFAULT"
     else if said.any fun a => a.1.getD false then notCovered "ADD COLUMN" ("NOT NULL for " ++ name) "a column that accepts NULL"
     else if (col.name, col.type) ≠ (name, type) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
-    else withReasons (alterReasons ((said.map (·.2.1)).getD []))
-      ((columnLimit (name, type, said, hidden, col, initial)).map fun l => (x.1 ++ [⟨name, type, l, .none, .fresh⟩], x.2))
+    else withReasons (columnReasons (name, type, said, hidden, col, initial))
+      ((columnLimit even (name, type, said, hidden, col, initial)).map fun l => (x.1 ++ [⟨name, type, l, .none, .fresh⟩], x.2))
   | .drop q n =>
     (onColumn q n x.1 .ok).map fun cs => (cs.filter fun c => !sameName c.name n, if cs.any fun c => sameName c.name n then n :: x.2 else x.2)
   | .rename q n m =>
@@ -1239,7 +1274,7 @@ def alterStep (x : List AlteredColumn × List String) : RawAction → V (List Al
     if said.any fun a => a.1.getD false then notCovered "ALTER COLUMN SET DATA TYPE" "NOT NULL" "a type"
     else if said.any fun a => a.2.isSome && a.2.getD (none, none) != p.getD (none, none) then refuse (.inconsistent "ResolvedAlterColumnSetDataTypeActionProto" "two different lengths")
     else do
-      let l ← columnLimit (n, t, some (none, [], p), none, ⟨0, "", n, t⟩, none)
+      let l ← columnLimit none (n, t, some (none, [], p), none, ⟨0, "", n, t⟩, none)
       let cs ← onColumn q n x.1 fun c =>
         if l.digits.isSome || c.limit.digits.isSome then notCovered "ALTER COLUMN SET DATA TYPE" ("a precision of " ++ c.name) "a type without a precision, before and after"
         else c.retyped t l.length
@@ -1302,7 +1337,7 @@ def Scope.alterOf (s : Scope) (name : String) (quiet : Bool) (actions : List Raw
   | some t => do
     let renames := (actions.filter (·.isRename)).length
     if renames ≠ 0 ∧ renames ≠ actions.length then notCovered "ALTER TABLE" "RENAME COLUMN beside another action" "RENAME COLUMN in a statement of its own"
-    let (cs, _) ← actions.foldlM alterStep (t.altered, [])
+    let (cs, _) ← actions.foldlM (alterStep t.even) (t.altered, [])
     if cs.isEmpty then notCovered "ALTER TABLE" ("every column of " ++ name ++ " is dropped") "a table with a column"
     let after : ScopeTable := { t with cols := cs.map fun c => (c.name, c.type), limits := cs.map (·.limit), defaults := cs.map (·.initial) }
     let same : Bool := decide (after.cols = t.cols) && decide (cs.map (·.source) = (List.range t.cols.length).map ValueSource.kept)
@@ -1310,7 +1345,8 @@ def Scope.alterOf (s : Scope) (name : String) (quiet : Bool) (actions : List Raw
       | .cast _ => true
       | _ => false
     let temp := name != s.target && (Analyzer.nameParts? name).isNone
-    .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with notes := s.notes ++ [alterNote name cast] })
+    .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with
+      notes := s.notes ++ alterNote name cast :: roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) })
 
 /-- 意味: 設定だけを変える操作なら、その設定。 -/
 def RawAction.only? : RawAction → Option (List RawOption)

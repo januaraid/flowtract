@@ -593,7 +593,7 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
 /-- 題名: 読み終えたノードが実行環境について挙げた前提は、渡される変換の前提に必ず載る -/
 theorem assembled_environment {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
     (ht : t ∈ GoogleSql.Tree.environmentPremises) (hn : t ∈ e.notes) : t ∈ (assembled sha i f p cs).readingPremises :=
-  List.mem_append_left _ (List.mem_append_right _ (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hn⟩⟩))
+  List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hn⟩⟩)))
 
 theorem assembled_nodes {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.map (·.name) = p.done.map (·.raw.name)) :
     (assembled sha i f p cs).nodes.map (fun n => (n.name, n.columns, n.stage)) = cs.map (fun x => (x.name, x.cols, x.stage)) ∧
@@ -725,7 +725,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                             simpa using ho.isView (by rw [(hN.atReading e2).raw]; exact hxv)
                       refine ⟨x, hx, p.done[k], snap, fun hsn => ?_, hN, ?_⟩
                       · obtain ⟨a1, a2, a3⟩ := hsnap hsn
-                        refine ⟨by rw [List.getElem_zipWith]; exact a1, a2, List.mem_append_right _ ?_⟩
+                        refine ⟨by rw [List.getElem_zipWith]; exact a1, a2, List.mem_append_left _ (List.mem_append_right _ ?_)⟩
                         rw [ite_eq_left (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [a2, a3]⟩)]
                         exact List.mem_singleton_self _
                       have hv : (cs[k].stage.isView) = (!snap && p.done[k].raw.kind == .view) := by
@@ -780,7 +780,7 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 theorem run_premises {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ r, ∀ p ∈ Adapter.outsidePremises r, p ∈ d.readingPremises := by
   obtain ⟨f, p, cl, -, rfl, -⟩ := run_assembled h
-  exact ⟨_, fun _ hp => List.mem_append_left _ (List.mem_append_left _ hp)⟩
+  exact ⟨_, fun _ hp => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hp))⟩
 
 theorem run_contracts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ cs, contractsOf sha i = .ok cs ∧ (∀ c, c ∈ cs ↔ c ∈ d.contracts ∨ c ∈ d.unusedContracts) ∧
@@ -1149,11 +1149,11 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isI
   obtain ⟨h1, h2⟩ := nameFault_none hf
   exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2⟩
 
-/-- 題名: 渡された変換のどのノードの列にも、テーブルを作る文の分割とクラスタ化の句が挙げる列が、どれも在る
+/-- 題名: 渡された変換のどのノードの列にも、テーブルを作る文の分割とクラスタ化の句が挙げる列が、どれも、句の受け付ける型で在る
 
-無い列を挙げる文は、BigQuery が断るので、作成は毎回失敗する。名前は、大文字と小文字を区別せずに比べる。
+無い列や、受け付けない型の列を挙げる文は、BigQuery が断るので、作成は毎回失敗する。名前は、大文字と小文字を区別せずに比べる。
 
-述べていないこと: dbt のモデルの句（`RawNode.layout` は、Dataform のテーブルだけが持つ）。その列の型で、分割やクラスタリングができること。既にあるテーブルの
+述べていないこと: 句が受け付ける型の一覧（公式文書から写したもの）が正しいこと。dbt の snapshot の句。既にあるテーブルの
 分割とクラスタリングが、宣言と同じこと。テーブルを作った後の文が、同じ名前のテーブルを作り直すときの、途中のテーブルの列。
 
 変数:
@@ -1164,10 +1164,10 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isI
 * `rep` — 成果物の読み取りの報告
 * `n` — 変換したノード
 * `raw` — 成果物から読み取った、同じ名前のノード
-* `c` — 句が挙げる列の名前。例: `created_at`
+* `c` — 句が挙げる列の名前と、句の受け付ける型。例: `created_at`、`DATETIME` と `TIMESTAMP`
 * `x` — ノードの出力の列の、名前と型 -/
 theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∀ raw ∈ rep.reading.extraction.content.nodes,
-    raw.name = n.name → ∀ c ∈ raw.layout, ∃ x ∈ n.columns, fold x.1 = fold c := by
+    raw.name = n.name → ∀ c ∈ raw.layout, ∃ x ∈ n.columns, carries c x = true := by
   obtain ⟨f, p, cl, hok, rfl, -, hnames, hfault⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
@@ -1183,6 +1183,31 @@ theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes
   simp only [List.getElem?_map, List.getElem?_eq_getElem hp, List.getElem?_eq_getElem hl, Option.map_some, Option.some.injEq] at h1
   have hcn : cl[k].name = raw.name := h1.trans hname.symm
   exact outputFault_layout (hfault cl[k] (List.getElem_mem hl)) (by rw [hcn]; exact hfind) c hc
+
+/-- 題名: 渡された変換に、文字列の列を持つテーブルのノードがあれば、データセットに既定の照合順序が無いことが、外部で確認する前提にある
+
+データセットに既定の照合順序があると、そこに作るテーブルの文字列の列は、それを引き継ぎ、大文字と小文字を区別せずに比べられる。成果物には、書かれていない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `n` — 変換したノード
+* `x` — ノードの出力の列の、名前と型。例: `status`、STRING -/
+theorem step_collation : ∀ n ∈ d.nodes, n.kind ≠ Adapter.kindName .view → (∃ x ∈ n.columns, x.2.hasText = true) →
+    defaultCollationPremise ∈ d.readingPremises := by
+  obtain ⟨f, p, cl, -, rfl, -, -, -⟩ := run_assembled (step_done h)
+  intro n hn hk ⟨x, hx, ht⟩
+  simp only [assembled] at hn
+  obtain ⟨k, hl, rfl⟩ := List.mem_iff_getElem.1 hn
+  simp only [List.length_zipWith] at hl
+  rw [List.getElem_zipWith] at hk hx
+  have hz : (p.done[k]'(by omega), cl[k]'(by omega)) ∈ p.done.zip cl := List.mem_iff_getElem.2 ⟨k, by simpa using hl, List.getElem_zip⟩
+  have hv : ¬(p.done[k]'(by omega)).raw.kind = .view := fun e => hk (by simp only [coreNode, e])
+  refine List.mem_append_right _ ?_
+  rw [ite_eq_left (List.any_eq_true.2 ⟨_, hz, by simpa [hv] using ⟨x.1, x.2, hx, ht⟩⟩)]
+  exact List.mem_singleton.2 rfl
 
 /-- An external input, or a node before the node `n`. -/
 private def isPlaced (d : Delivered) (n t : String) : Prop :=

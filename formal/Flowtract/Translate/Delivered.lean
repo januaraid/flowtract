@@ -244,6 +244,27 @@ def settledViewScope : String :=
 def viewReadingPremise : String :=
   "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run, and so may the result of an external function, also where its contract promises equal results for equal arguments in the whole run: that promise holds within the run and within the reading, not between them. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
+mutual
+/-- 意味: 型が STRING か、要素か項目に STRING を持つこと。 -/
+def _root_.Flowtract.GoogleSql.Core.SqlType.hasText : GoogleSql.Core.SqlType → Bool
+  | .string => true
+  | .array a => a.hasText
+  | .struct fs => anyText fs
+  | _ => false
+/-- 意味: STRUCT の項目 `fs` のどれかの型が、STRING を持つこと。 -/
+def anyText : List (String × GoogleSql.Core.SqlType) → Bool
+  | [] => false
+  | f :: fs => f.2.hasText || anyText fs
+end
+
+/-- **Only the warehouse knows the default collation of a dataset.** A new table takes it over for each of its STRING columns ("ALTER
+SCHEMA SET DEFAULT COLLATE" in the reference of the definition language), and what reads these columns then compares without letter case.
+Nothing in an artifact says that a dataset has one.
+
+意味: パイプラインが、文字列の列を持つテーブルを作るときに、外部で確認する前提の文。 -/
+def defaultCollationPremise : String :=
+  "No dataset in which the pipeline creates a table has a default collation. A new table takes it over for every STRING column that is written without one: comparisons, joins, groups and orders of these columns then ignore letter case, which the formal model does not. A clustering column cannot have a collation at all."
+
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/

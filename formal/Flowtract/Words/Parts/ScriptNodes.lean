@@ -62,7 +62,9 @@ reading_phrase scriptCtxRenamed (p : String → Bool) (σ : String → String) (
 reading_noun scriptLimit : "書き込みの制限" note "列に書き込める値の制限。NULL を受け付けるかどうか（REQUIRED）と、STRING(L)・BYTES(L) の長さの上限。" := Tree.Limit
 reading_phrase scriptLimitRequired (l : Tree.Limit) : "{l}の REQUIRED の指定" := l.required
 reading_phrase scriptLimitLength (l : Tree.Limit) : "{l}の長さの上限" note "STRING(L) や BYTES(L) の L。書かれていなければ値なし。" := l.length
-reading_phrase scriptLimitMk (r : Bool) (n : Option Nat) (d : Option (Int × Option Int)) : "REQUIRED の指定：{r}、長さの上限：{n}、丸める桁数：{d}からなる書き込みの制限" := Tree.Limit.mk r n d
+reading_phrase scriptLimitMk (r : Bool) (n : Option Nat) (d : Option (Int × Option Int)) (e : Option Bool) :
+    "REQUIRED の指定：{r}、長さの上限：{n}、丸める桁数：{d}、書かれた丸め方が偶数の側へのものか：{e}からなる書き込みの制限" := Tree.Limit.mk r n d e
+reading_phrase scriptLimitEven (l : Tree.Limit) : "{l}に書かれた丸め方が、ちょうど中間の値を偶数の側へ丸めるものかどうか" note "列にもテーブルにも書かれていなければ値なし。" := l.even
 reading_phrase scriptLimitDigits (l : Tree.Limit) : "{l}の丸める桁数" note "NUMERIC(P, S) や BIGNUMERIC(P, S) の P と S。書かれていなければ値なし。" := l.digits
 reading_noun scriptTarget : "書き込み先" note "文が変えるテーブル。名前と、文の中での列（宣言の全列を宣言の順に持つ）と、列ごとの書き込みの制限。" := Tree.Target
 reading_phrase scriptTargetName (t : Tree.Target) : "{t}のテーブルの名前" := t.name
