@@ -285,12 +285,21 @@ theorem addMacro_contextOf (kv : String × Json) (hkv : ForeignMacro kv) (m : Js
   rw [addMacro_idMap, addMacro_nodeNames, addMacro_entries kv m "nodes" (by decide),
     addMacro_entries kv m "sources" (by decide), addMacro_customAllowed, addMacro_hookShadowsOf kv hkv m hm]
 
+theorem addMacro_auxNode (kv : String × Json) (ctx : Context) (inc fr : Option Json) (sec : String) (e : Json) :
+    auxNode ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) sec e = auxNode ctx inc fr sec e := by
+  have h (o : Option Json) : functionVaries (o.map (addMacro kv)) e = functionVaries o e := by
+    cases o with
+    | none => rfl
+    | some m => simp only [functionVaries, Option.map_some, Option.any_some, addMacro_entries kv m "functions" (by decide)]
+  unfold auxNode
+  rw [h, h]
+
 theorem addMacro_nodes (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) (hm : MacroFree kv.1 m)
     (inc fr : Option Json) :
     nodes (addMacro kv m) (inc.map (addMacro kv)) (fr.map (addMacro kv)) = nodes m inc fr := by
   unfold nodes
-  simp only [addMacro_contextOf kv hkv m hm, addMacro_entryNode, addMacro_programAt, addMacro_entries kv m "nodes" (by decide)]
-  rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m) sec kv.2]
+  simp only [addMacro_contextOf kv hkv m hm, addMacro_entryNode, addMacro_programAt, addMacro_auxNode, addMacro_entries kv m "nodes" (by decide)]
+  rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m) inc fr sec kv.2]
 
 theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))
     (h : x.1 ∉ a.map (·.1)) : Json.sameFields a (x :: b) = Json.sameFields a b := by
@@ -365,7 +374,7 @@ theorem addMacro_compiledProblems (kv : String × Json) (hkv : ForeignMacro kv) 
   | none => rfl
   | some m =>
     simp only [Option.map_some, addMacro_manifestProblems kv hkv m (hc m h), runProblems,
-      textProblems, addMacro_metadata, addMacro_entries kv m "nodes" (by decide)]
+      textProblems, addMacro_metadata, addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "functions" (by decide)]
 
 theorem addMacro_secondProblems (kv : String × Json) (hkv : ForeignMacro kv) (flag : Bool)
     (c x : Compiled) (hc : c.MacroFree kv.1) (hx : x.MacroFree kv.1) :

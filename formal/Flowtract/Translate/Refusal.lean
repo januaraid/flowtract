@@ -573,10 +573,13 @@ theorem refuses_items (t : Desk) (j : Nat) : ∀ (its : List GoogleSql.Tree.Scri
     refine refuses_bind ?_ fun r => refuses_bind (refuses_answerOf _ _ _ _) fun a => ?_
     · unfold Desk.statement
       split
-      · exact refuses_ask _ _
+      · exact refuses_unsupported _ _ _
+      · exact refuses_unsupported _ _ _
       · split
-        · exact refuses_encode _ _ _ _
         · exact refuses_ask _ _
+        · split
+          · exact refuses_encode _ _ _ _
+          · exact refuses_ask _ _
     · split
       · split
         · exact refuses_ok _
@@ -635,13 +638,8 @@ theorem refuses_scripted (sha : ByteArray → String) (moved : List String) (ts 
 theorem refuses_checkScopes (n : RawNode) (ts : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (ss : List GoogleSql.Tree.Scope) :
     Refuses k (checkScopes n ts own ss) := by
   unfold checkScopes
-  split
-  · exact refuses_unsupported _ _ _
-  · split
-    · exact refuses_unsupported _ _ _
-    · split
-      · exact refuses_unsupported _ _ _
-      · exact refuses_ok _
+  repeat' split
+  all_goals first | exact refuses_unsupported _ _ _ | exact refuses_ok _
 
 theorem refuses_lastingPlan (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (ts : List Schema.Table) (n : RawNode)
     (start : GoogleSql.Tree.Names) (texts : List String) : Refuses k (lastingPlan sha desk D ts n start texts) := by
@@ -663,14 +661,16 @@ theorem refuses_viewStep (sha : ByteArray → String) (desk : String → Desk) (
   · split
     · exact refuses_unsupported _ _ _
     · split
-      · refine refuses_bind (refuses_checkScopes _ _ _ _) fun _ => ?_
-        split
-        · refine refuses_bind (refuses_lastingPlan _ _ _ _ _ _ _) fun _ => ?_
-          split
-          · exact refuses_ok _
-          · exact refuses_scripted _ _ _ _ _ _ _ _ _ _
-        · exact refuses_scripted _ _ _ _ _ _ _ _ _ _
       · exact refuses_unsupported _ _ _
+      · split
+        · refine refuses_bind (refuses_checkScopes _ _ _ _) fun _ => ?_
+          split
+          · refine refuses_bind (refuses_lastingPlan _ _ _ _ _ _ _) fun _ => ?_
+            split
+            · exact refuses_ok _
+            · exact refuses_scripted _ _ _ _ _ _ _ _ _ _
+          · exact refuses_scripted _ _ _ _ _ _ _ _ _ _
+        · exact refuses_unsupported _ _ _
 
 theorem refuses_operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Mentioned) (ns outs notes ex fading) :
     Refuses k (operated sha D moved ts x ns outs notes ex fading) := by

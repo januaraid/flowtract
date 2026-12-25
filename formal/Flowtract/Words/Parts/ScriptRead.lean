@@ -65,7 +65,7 @@ reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List St
   := Tree.Scope.mk t ts ds vs fs gs j ns es cs w fd z us
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
-reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、スクリプトの関数、一時テーブルは無くなり、ほかのテーブルは残る。" := s.nextJob
+reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、一時的な関数、一時テーブルは無くなり、ほかのテーブルと関数は残る。" := s.nextJob
 reading_phrase srdTableOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の書き込み可能なテーブル（無ければ値なし）" := s.table? n
 reading_phrase srdVarOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の変数（無ければ値なし）" note "大文字と小文字は区別しない。" := s.var? n
 reading_phrase srdVarTable (s : Tree.Scope) (n : String) : "{s}のジョブで、変数{n}の値を持たせるテーブルの名前" note "@ で始まり、ジョブの番号を含む。実際のテーブルの名前とは重ならない。" := s.varTable n
@@ -79,7 +79,7 @@ reading_phrase srdKinds : "スクリプトの解析で許す文の種類の一�
 reading_phrase srdSettings (c : Analyzer.Settings) : "{c}の、許す文の種類だけをスクリプト用に替えた解析の設定" := Tree.scriptSettings c
 reading_phrase srdAddField (f : String) (vs : List Proto.Val) (fs : List (String × List Proto.Val)) : "メッセージの項目の並び{fs}の、項目{f}の値の後ろに{vs}を加えたもの"
   note "その項目が無ければ、最後に作る。加える値も無ければ、元のまま。" := Tree.addField f vs fs
-reading_phrase srdCatalogWith (t : Proto.Msg) (p : List String) (c : Proto.Msg) : "カタログ{c}の中の、場所{p}にテーブル{t}を加えたもの" note "その場所のカタログが無ければ作る。" := Tree.catalogWith t p c
+reading_phrase srdCatalogWith (f : String) (t : Proto.Msg) (p : List String) (c : Proto.Msg) : "カタログ{c}の中の、場所{p}の項目{f}に{t}を加えたもの" note "その場所のカタログが無ければ作る。" := Tree.catalogWith f t p c
 reading_phrase srdCatalog (s : Tree.Scope) (c : Proto.Msg) : "カタログ{c}に、{s}のテーブルと変数とスクリプトの関数を加えたもの" := s.catalog c
 reading_phrase srdExtend (s : Tree.Scope) (m : Proto.Msg) : "解析の要求{m}のカタログに、{s}のテーブルと変数とスクリプトの関数を加えた要求" := s.extend m
 
@@ -198,9 +198,9 @@ reading_phrase srdJoinVariables (q : Tree.Scan) (vs : List (Tree.Col × String))
 reading_phrase srdClauseOf (t : Tree.Target) (ds : List Tree.Default) (c : Tree.RawClause) :
     "{t}への{c}を、モデルの MERGE の句にした結果（列の順の既定の値：{ds}、受け付けなければ断る理由）" := Tree.Scope.clauseOf t ds c
 reading_phrase srdHarmlessOptions : "新しいテーブルに書かれていても、行と列に関わらない設定の名前の一覧" := Tree.harmlessOptions
-reading_phrase srdHoursFromNow (m : Proto.Msg) : "式{m}が、現在の時刻に定数の 1 時間以上を足す TIMESTAMP_ADD かどうか" := Tree.hoursFromNow m
+reading_phrase srdHoursFromNow (m : Proto.Msg) : "式{m}が、現在の時刻に、定数の 1 時間か 1 日以上を足す TIMESTAMP_ADD かどうか" := Tree.hoursFromNow m
 reading_phrase srdOptionReasons (os : List Tree.RawOption) : "新しいテーブルの設定{os}を断る理由の一覧"
-  note "いまから 1 時間以上後の有効期限も受け付ける。" := Tree.optionReasons os
+  note "いまから 1 時間か 1 日以上後の有効期限も受け付ける。" := Tree.optionReasons os
 reading_phrase srdExpiresPartitions (o : Tree.RawOption) : "{o}が、分割の期限の設定かどうか" := Tree.expiresPartitions o
 reading_phrase srdFades (s : Tree.Scope) (n : String) (os : List Tree.RawOption) : "文が、テーブル{n}に{os}を設定した後の、{s}（分割の期限があれば、それを書き加える）" := s.fades n os
 reading_phrase srdSetOptions (s : Tree.Scope) (w : Bool) (n : String) (os : List Tree.RawOption) (q : Bool) :
@@ -213,7 +213,7 @@ reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（受け付けなければ断る理由）"
   note "元のテーブルがスクリプトの外にあるときは、NOT NULL、長さ、既定の値が無いことを、外部で確認する事項に加える。" := s.inherited w n o cs
 reading_phrase srdFunctionOf (s : Tree.Scope) (f : Tree.RawFunction) : "{s}のもとで、{f}が作るスクリプトの関数を加えた、次の文から見える範囲（受け付けなければ断る理由）"
-  note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数だけ。" := s.functionOf f
+  note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数と、名前が project.dataset.name で OR REPLACE の付いた、ジョブの後にも残る関数だけ。残る関数の本体が読めなければ、外部の処理として契約を求める。" := s.functionOf f
 reading_phrase srdDescribingOptions : "ALTER で変えても、行にも列にも後の結果にも関わらない設定の名前の一覧" := Tree.describingOptions
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
 reading_phrase srdColumnOptions : "行にも列の値にも関わらない設定のうち、列に付けられるものの名前の一覧" := Tree.columnOptions

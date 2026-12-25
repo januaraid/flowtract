@@ -132,7 +132,7 @@ reading_phrase psSending (d : String → Translate.Desk) (n : Adapter.RawNode) :
   := Translate.Sending d n
 reading_phrase psSpoken (e : Tree.Env) (z : Translate.ReadItem) (told : String → Prop) :
     "{z}は、黙って読み飛ばされていない（読み取りの環境：{e}、伝えてある文：{told}）"
-  note "実行する文を何も残さない文は、一時関数の定義か、その対象を挙げる文が伝えてある。読まなかった部分と、テーブルの作成に書いた説明や札も、伝えてある。" := Translate.Spoken e z told
+  note "実行する文を何も残さない文は、関数の定義か、その対象を挙げる文が伝えてある。読まなかった部分と、テーブルの作成に書いた説明や札も、伝えてある。" := Translate.Spoken e z told
 reading_names Flowtract.Translate.step_silent : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
   "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列",
   "z" => "読んだ文", "t" => "前提の文"

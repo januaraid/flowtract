@@ -375,15 +375,17 @@ theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
     split at h
     · cases h
     · split at h
-      · obtain ⟨_, -, h⟩ := bind_ok h
-        refine allNoted_once hi (by unfold creationOf; rw [ite_eq_left (by rw [hi, hv]; rfl)]; exact hc) hj (.inr fun e => by rw [e] at hv; cases hv) ?_
-        split at h
-        · obtain ⟨_, -, h⟩ := bind_ok h
-          split at h
-          · cases h
-          · exact scripted_notes h
-        · exact scripted_notes h
       · cases h
+      · split at h
+        · obtain ⟨_, -, h⟩ := bind_ok h
+          refine allNoted_once hi (by unfold creationOf; rw [ite_eq_left (by rw [hi, hv]; rfl)]; exact hc) hj (.inr fun e => by rw [e] at hv; cases hv) ?_
+          split at h
+          · obtain ⟨_, -, h⟩ := bind_ok h
+            split at h
+            · cases h
+            · exact scripted_notes h
+          · exact scripted_notes h
+        · cases h
 
 theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) :
@@ -562,7 +564,7 @@ theorem JobIn.does {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s t
   | here _ _ _ h => exact h.does
   | later _ _ _ _ _ ih => exact ih
 
-/-- 意味: 文 `z` が、黙って読み飛ばされていないこと。`told` は、伝えてある文。実行する文を何も残さない文は、一時関数の定義か、その対象を挙げる文が伝えてある。`CREATE TABLE` に書いた
+/-- 意味: 文 `z` が、黙って読み飛ばされていないこと。`told` は、伝えてある文。実行する文を何も残さない文は、関数の定義か、その対象を挙げる文が伝えてある。`CREATE TABLE` に書いた
 説明や札と、読まなかった部分も、伝えてある。 -/
 def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : Prop :=
   (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧
@@ -573,7 +575,7 @@ def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : 
 
 /-- **No statement is passed over in silence.**
 
-題名: 渡された変換では、ほかの SQL も送るノードのスクリプトの文のうち、実行する文を何も残さないものは、一時関数の定義か、外部で確認する前提がその対象を挙げるものであり、読まなかった部分と、テーブルの作成に書いた説明や札も、外部で確認する前提に載っている
+題名: 渡された変換では、ほかの SQL も送るノードのスクリプトの文のうち、実行する文を何も残さないものは、関数の定義か、外部で確認する前提がその対象を挙げるものであり、読まなかった部分と、テーブルの作成に書いた説明や札も、外部で確認する前提に載っている
 
 述べていないこと: どの文を読み飛ばしてよいかが正しいこと。
 
