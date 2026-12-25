@@ -29,17 +29,20 @@ structure Carries (T : Tables) (M : String → Meaning) (its : List (String × I
 
 variable {T : Tables} {M : String → Meaning} {its : List (String × Item)}
 
-theorem nodes_table {n : String} {q : Stmt} {rest : List Node} {res} : Nodes.Ev T M its (⟨n, false, q⟩ :: rest) res ↔
+theorem put_written {m : Meaning} {q : Stmt} {res} (hq : q.asRead = false) : Written T m its q res ↔ Put q.types (Stmt.Ev m (seen T m its) q) res := by
+  obtain ⟨o, s, _⟩ := q; cases hq; exact .rfl
+
+theorem nodes_table {n : String} {q : Stmt} {rest : List Node} {res} (hq : q.asRead = false) : Nodes.Ev T M its (⟨n, false, q⟩ :: rest) res ↔
     (∃ rows, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) ∧ Nodes.Ev T M ((n, .table rows) :: its) rest res) ∨
     ∃ e, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.error e) ∧ res = .error e := by
   constructor
   · intro h
     cases h with
-    | table h1 h2 => exact .inl ⟨_, h1, h2⟩
-    | fail h1 => exact .inr ⟨_, h1, rfl⟩
+    | table h1 h2 => exact .inl ⟨_, (put_written hq).1 h1, h2⟩
+    | fail h1 => exact .inr ⟨_, (put_written hq).1 h1, rfl⟩
   · rintro (⟨rows, h1, h2⟩ | ⟨e, h, rfl⟩)
-    · exact .table h1 h2
-    · exact .fail h
+    · exact .table ((put_written hq).2 h1) h2
+    · exact .fail ((put_written hq).2 h)
 
 theorem nodes_nil {res} : Nodes.Ev T M its [] res ↔ res = .ok its := ⟨fun h => by cases h; rfl, fun h => h ▸ .nil⟩
 
@@ -109,7 +112,10 @@ theorem seen_any {m m' : Meaning} {n : String} {r} : ∀ {its : List (String × 
 
 /-! ## Statements with one node -/
 
-theorem carries_one {n : String} {q : Stmt} {vers : List String} {E : Except Err (List (List (List Value))) → Prop} (hv : vers = [n] ∨ vers = [])
+theorem Stmt.kept_stored {q : Stmt} (h : q.kept = true) : q.asRead = false := by
+  simp only [Stmt.kept, Bool.and_eq_true, Bool.not_eq_true'] at h; exact h.1
+
+theorem carries_one {n : String} {q : Stmt} {vers : List String} {E : Except Err (List (List (List Value))) → Prop} (hq : q.asRead = false) (hv : vers = [n] ∨ vers = [])
     (f : List (List Value) → List (List (List Value)))
     (h1 : ∀ rows, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) → E (.ok (f rows)) ∧ (vers = [n] → f rows = [rows]))
     (h2 : ∀ rs, E (.ok rs) → ∃ rows, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) ∧ (vers = [n] → rs = [rows]))
@@ -126,16 +132,16 @@ theorem carries_one {n : String} {q : Stmt} {vers : List String} {E : Except Err
       · rw [hv] at hv'; simp at hv'
   constructor
   · intro its' h
-    rcases nodes_table.1 h with ⟨rows, h4, h5⟩ | ⟨e, _, h5⟩
+    rcases (nodes_table hq).1 h with ⟨rows, h4, h5⟩ | ⟨e, _, h5⟩
     · cases nodes_nil.1 h5
       exact ⟨_, [(n, .table rows)], (h1 _ h4).1, rfl, hx (h1 _ h4).2⟩
     · cases h5
   · intro rs h
     obtain ⟨rows, h4, h5⟩ := h2 _ h
-    exact ⟨[(n, .table rows)], nodes_table.2 (.inl ⟨rows, h4, nodes_nil.2 rfl⟩), hx h5⟩
+    exact ⟨[(n, .table rows)], (nodes_table hq).2 (.inl ⟨rows, h4, nodes_nil.2 rfl⟩), hx h5⟩
   · rw [← h3]
     refine exists_congr fun e => ?_
-    rw [nodes_table]
+    rw [nodes_table hq]
     constructor
     · rintro (⟨_, _, h5⟩ | ⟨_, h4, h5⟩)
       · cases nodes_nil.1 h5
@@ -167,10 +173,10 @@ theorem clauses_ok {t : Target} {s : Scan} {on : Expr} {cs : List Clause} (h : (
 theorem dml_put {m : Meaning} {T : Tables} {t : Target} {d : Dml} {q : Stmt} (hq : q.types = t.types) (h : Alike (Stmt.Ev m T q) (Dml.Ev m (.mk T []) t d)) :
     Alike (Put q.types (Stmt.Ev m T q)) (Dml.Put m (.mk T []) t d) := by rw [hq]; exact h.put
 
-theorem carries_put {n : String} {q : Stmt} {t : Target} {d : Dml}
+theorem carries_put {n : String} {q : Stmt} {t : Target} {d : Dml} (hq : q.asRead = false)
     (h : Alike (Put q.types (Stmt.Ev (M n) (seen T (M n) its) q)) (Dml.Put (M n) (.mk (seen T (M n) its) []) t d)) :
     Carries T M its [⟨n, false, q⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.dml t d)) := by
-  refine carries_one (.inl rfl) (fun rows => [rows]) (fun rows h1 => ⟨.dml ((h.1 _).1 h1), fun _ => rfl⟩) (fun rs h1 => ?_) ?_
+  refine carries_one hq (.inl rfl) (fun rows => [rows]) (fun rows h1 => ⟨.dml ((h.1 _).1 h1), fun _ => rfl⟩) (fun rs h1 => ?_) ?_
   · cases h1 with | dml h1 => exact ⟨_, (h.1 _).2 h1, fun _ => rfl⟩
   · rw [h.2]
     exact exists_congr fun e => ⟨.dmlErr, fun h1 => by cases h1; assumption⟩
@@ -203,11 +209,11 @@ theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.s
   have hb : ∀ is : List ColId, (∀ i ∈ t.ids, i ∈ is) → ∀ i ∈ t.ids, i < above is := fun is h i hi => above_gt (h i hi)
   cases d with
   | insert src =>
-    refine carries_put (dml_put stmtOf_types (insert_agree (hP _) ht' fun s hs => ?_))
+    refine carries_put rfl (dml_put stmtOf_types (insert_agree (hP _) ht' fun s hs => ?_))
     simp only [Dml.sound, List.all_eq_true, beq_iff_eq] at hd
     exact hd s hs
-  | delete c => exact carries_put (dml_put stmtOf_types (delete_agree ht' (hb _ fun _ h => h)))
-  | truncate => exact carries_put (dml_put stmtOf_types truncate_agree)
+  | delete c => exact carries_put rfl (dml_put stmtOf_types (delete_agree ht' (hb _ fun _ h => h)))
+  | truncate => exact carries_put rfl (dml_put stmtOf_types truncate_agree)
   | update c sets =>
     simp only [Dml.sound, Bool.and_eq_true, beq_iff_eq, List.any_eq_true, List.all_eq_true] at hd
     obtain ⟨⟨⟨_, h2⟩, h3⟩, h4⟩ := hd
@@ -219,7 +225,7 @@ theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.s
       (by obtain ⟨e, h5, h6⟩ := h3; obtain ⟨a, rfl⟩ := Option.isSome_iff_exists.1 h6; exact ⟨a, h5⟩)
       (fun e he => by have := h4 _ he; simpa only [Option.map_some, Option.getD_some, within_iff] using this) hlen
     rw [← hq] at h5
-    refine carries_put (dml_put ?_ h5)
+    refine carries_put rfl (dml_put ?_ h5)
     simp only [Stmt.types]
     rw [hq]
     refine (List.filterMap_map (f := Prod.snd) (g := fun c : Col => c.type.sql?)).symm.trans ?_
@@ -252,9 +258,9 @@ theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.s
         subst hv; simp [List.lookup]
     constructor
     · intro its' h
-      rcases nodes_table.1 h with ⟨R, k1, h⟩ | ⟨_, _, h⟩
-      · rcases nodes_table.1 h with ⟨A, k2, h⟩ | ⟨_, _, h⟩
-        · rcases nodes_table.1 h with ⟨rows, k3, h⟩ | ⟨_, _, h⟩
+      rcases (nodes_table rfl).1 h with ⟨R, k1, h⟩ | ⟨_, _, h⟩
+      · rcases (nodes_table rfl).1 h with ⟨A, k2, h⟩ | ⟨_, _, h⟩
+        · rcases (nodes_table rfl).1 h with ⟨rows, k3, h⟩ | ⟨_, _, h⟩
           · cases nodes_nil.1 h
             exact ⟨[rows], [(next, .table rows), (acts, .table A), (old, .table R)], .dml ((key.1 rows).1 ⟨R, A, k1, k2, k3⟩), rfl, hx⟩
           · cases h
@@ -264,24 +270,24 @@ theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.s
       cases h with
       | dml h =>
         obtain ⟨R, A, k1, k2, k3⟩ := (key.1 _).2 h
-        exact ⟨[(next, .table _), (acts, .table A), (old, .table R)], nodes_table.2 (.inl ⟨R, k1, nodes_table.2 (.inl ⟨A, k2, nodes_table.2 (.inl ⟨_, k3, nodes_nil.2 rfl⟩)⟩)⟩), hx⟩
+        exact ⟨[(next, .table _), (acts, .table A), (old, .table R)], (nodes_table rfl).2 (.inl ⟨R, k1, (nodes_table rfl).2 (.inl ⟨A, k2, (nodes_table rfl).2 (.inl ⟨_, k3, nodes_nil.2 rfl⟩)⟩)⟩), hx⟩
     · have he : (∃ e, Command.Ev (M acts) (seen T (M acts) its) (.dml t (.merge s on cs)) (.error e)) ↔
           ∃ e, Dml.Put (M acts) (.mk (seen T (M acts) its) []) t (.merge s on cs) (.error e) :=
         exists_congr fun e => ⟨fun h1 => by cases h1; assumption, .dmlErr⟩
       refine Iff.trans ?_ (key.2.trans he.symm)
       constructor
       · rintro ⟨e, h⟩
-        rcases nodes_table.1 h with ⟨R, k1, h⟩ | ⟨_, k1, h⟩
-        · rcases nodes_table.1 h with ⟨A, k2, h⟩ | ⟨_, k2, h⟩
-          · rcases nodes_table.1 h with ⟨_, _, h⟩ | ⟨_, k3, h⟩
+        rcases (nodes_table rfl).1 h with ⟨R, k1, h⟩ | ⟨_, k1, h⟩
+        · rcases (nodes_table rfl).1 h with ⟨A, k2, h⟩ | ⟨_, k2, h⟩
+          · rcases (nodes_table rfl).1 h with ⟨_, _, h⟩ | ⟨_, k3, h⟩
             · cases nodes_nil.1 h
             · exact .inr ⟨R, k1, .inr ⟨A, k2, _, k3⟩⟩
           · exact .inr ⟨R, k1, .inl ⟨_, k2⟩⟩
         · exact .inl ⟨_, k1⟩
       · rintro (⟨e, k1⟩ | ⟨R, k1, ⟨e, k2⟩ | ⟨A, k2, e, k3⟩⟩)
-        · exact ⟨e, nodes_table.2 (.inr ⟨e, k1, rfl⟩)⟩
-        · exact ⟨e, nodes_table.2 (.inl ⟨R, k1, nodes_table.2 (.inr ⟨e, k2, rfl⟩)⟩)⟩
-        · exact ⟨e, nodes_table.2 (.inl ⟨R, k1, nodes_table.2 (.inl ⟨A, k2, nodes_table.2 (.inr ⟨e, k3, rfl⟩)⟩)⟩)⟩
+        · exact ⟨e, (nodes_table rfl).2 (.inr ⟨e, k1, rfl⟩)⟩
+        · exact ⟨e, (nodes_table rfl).2 (.inl ⟨R, k1, (nodes_table rfl).2 (.inr ⟨e, k2, rfl⟩)⟩)⟩
+        · exact ⟨e, (nodes_table rfl).2 (.inl ⟨R, k1, (nodes_table rfl).2 (.inl ⟨A, k2, (nodes_table rfl).2 (.inr ⟨e, k3, rfl⟩)⟩)⟩)⟩
 
 /-! ## Queries of one row -/
 
@@ -336,14 +342,14 @@ theorem put_single {m : Meaning} {T : Tables} {q : Stmt} (hs : q.scan.single = t
 
 variable {n : String} {q : Stmt}
 
-theorem create_carries {name : String} {md : CreateMode} {p : Bool} :
+theorem create_carries {name : String} {md : CreateMode} {p : Bool} (hk : q.kept = true) :
     Carries T M its [⟨n, false, q⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.create name md p q)) := by
-  refine carries_one (.inl rfl) (fun rows => [rows]) (fun rows h1 => ⟨.create h1, fun _ => rfl⟩) (fun rs h1 => ?_) ?_
+  refine carries_one (Stmt.kept_stored hk) (.inl rfl) (fun rows => [rows]) (fun rows h1 => ⟨.create h1, fun _ => rfl⟩) (fun rs h1 => ?_) ?_
   · cases h1 with | create h1 => exact ⟨_, h1, fun _ => rfl⟩
   · exact exists_congr fun e => ⟨.createErr, fun h1 => by cases h1; assumption⟩
 
-theorem query_carries : Carries T M its [⟨n, false, q⟩] [] (Command.Ev (M n) (seen T (M n) its) (.query q)) := by
-  refine carries_one (.inr rfl) (fun _ => []) (fun rows h1 => ⟨.query h1, fun h => by cases h⟩) (fun rs h1 => ?_) ?_
+theorem query_carries (hk : q.kept = true) : Carries T M its [⟨n, false, q⟩] [] (Command.Ev (M n) (seen T (M n) its) (.query q)) := by
+  refine carries_one (Stmt.kept_stored hk) (.inr rfl) (fun _ => []) (fun rows h1 => ⟨.query h1, fun h => by cases h⟩) (fun rs h1 => ?_) ?_
   · cases h1 with | query h1 => exact ⟨_, h1, fun h => by cases h⟩
   · exact exists_congr fun e => ⟨.queryErr, fun h1 => by cases h1; assumption⟩
 
@@ -361,20 +367,20 @@ theorem empty_carries {name : String} {md : CreateMode} {p : Bool} {cs : List Co
     rintro (⟨e, h1⟩ | ⟨_, h1, h2⟩)
     · cases h1 with | scanErr h _ => exact h rfl
     · cases h1; cases h2
-  refine carries_one (.inl rfl) (fun rows => [rows]) (fun rows h3 => ⟨?_, fun _ => rfl⟩) (fun rs h3 => ?_) ?_
+  refine carries_one rfl (.inl rfl) (fun rows => [rows]) (fun rows h3 => ⟨?_, fun _ => rfl⟩) (fun rs h3 => ?_) ?_
   · cases (h1 _).1 ((h.1 _).1 h3); exact .empty
   · cases h3; exact ⟨[], (h.1 _).2 ((h1 _).2 rfl), fun _ => rfl⟩
   · rw [h.2]
     exact ⟨fun h3 => absurd h3 h2, fun ⟨e, h3⟩ => by cases h3⟩
 
-theorem set_carries_one {name : String} (hs : q.scan.single = true) (hl : q.output.length = 1) :
+theorem set_carries_one {name : String} (hk : q.kept = true) (hs : q.scan.single = true) (hl : q.output.length = 1) :
     Carries T M its [⟨n, false, q⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.set [name] q)) := by
   have key : ∀ {rows}, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) → ∃ a, rows = [[a]] := by
     intro rows h
     obtain ⟨v, rfl, h1, _⟩ := put_single hs h
     obtain ⟨a, rfl⟩ := List.length_eq_one_iff.1 (h1.trans hl)
     exact ⟨a, rfl⟩
-  refine carries_one (.inl rfl) (fun rows => [rows]) (fun rows h1 => ⟨?_, fun _ => rfl⟩) (fun rs h1 => ?_) ?_
+  refine carries_one (Stmt.kept_stored hk) (.inl rfl) (fun rows => [rows]) (fun rows h1 => ⟨?_, fun _ => rfl⟩) (fun rs h1 => ?_) ?_
   · obtain ⟨a, rfl⟩ := key h1; exact .set h1
   · cases h1 with | set h1 => obtain ⟨a, h2⟩ := key h1; cases h2; exact ⟨_, h1, fun _ => rfl⟩
   · exact exists_congr fun e => ⟨.setErr, fun h1 => by cases h1; assumption⟩
@@ -456,7 +462,7 @@ theorem picks_run {h : String} {vs : Row} : ∀ {ps : List ((String × (String �
     have ih := fun {res} => picks_run (ps := ps) h3 (fun p hp' => hp p (List.mem_cons_of_mem _ hp')) (res := res)
     have hva : valueAt vs k = a := by simp [valueAt, ha]
     rw [List.map_cons]
-    refine nodes_table.trans ?_
+    refine (nodes_table rfl).trans ?_
     change ((∃ rows, Put _ _ _ ∧ _) ∨ ∃ e, Put _ _ _ ∧ _) ↔ _
     constructor
     · rintro (⟨rows, h4, h5⟩ | ⟨e, h4, _⟩)
@@ -486,7 +492,7 @@ theorem kept_types {q : Stmt} (h : q.kept = true) : q.types.length = q.output.le
       cases k with
       | zero => cases hk; simpa using hty
       | succ k => simpa using ih.2 k d (by simpa using hk)
-  exact key (by simpa [Stmt.kept] using h)
+  exact key (by simp only [Stmt.kept, Bool.and_eq_true, List.all_eq_true] at h; exact h.2)
 
 theorem set_carries {h : String} {vers names : List String} (hk : q.kept = true) (hs : q.scan.single = true) (hl : q.output.length = names.length)
     (hv : vers.length = names.length) (hn : (h :: vers).Nodup) :
@@ -542,7 +548,7 @@ theorem set_carries {h : String} {vers names : List String} (hk : q.kept = true)
       · simp [valueAt, h5, ← h6]
   constructor
   · intro its' h1
-    rcases nodes_table.1 h1 with ⟨rows, h2, h3⟩ | ⟨_, _, h3⟩
+    rcases (nodes_table (Stmt.kept_stored hk)).1 h1 with ⟨rows, h2, h3⟩ | ⟨_, _, h3⟩
     · obtain ⟨vs, rfl, h4, h5⟩ := put_single hs h2
       cases (run h4 h5).1 h3
       exact ⟨_, _, .set h2, rfl, hx h4⟩
@@ -552,13 +558,13 @@ theorem set_carries {h : String} {vers names : List String} (hk : q.kept = true)
     | @set _ _ vs h2 =>
       obtain ⟨_, h3, h4, h5⟩ := put_single hs h2
       cases h3
-      exact ⟨_, nodes_table.2 (.inl ⟨_, h2, (run h4 h5).2 rfl⟩), hx h4⟩
+      exact ⟨_, (nodes_table (Stmt.kept_stored hk)).2 (.inl ⟨_, h2, (run h4 h5).2 rfl⟩), hx h4⟩
   · refine exists_congr fun e => ⟨fun h1 => ?_, fun h1 => ?_⟩
-    · rcases nodes_table.1 h1 with ⟨rows, h2, h3⟩ | ⟨_, h2, h3⟩
+    · rcases (nodes_table (Stmt.kept_stored hk)).1 h1 with ⟨rows, h2, h3⟩ | ⟨_, h2, h3⟩
       · obtain ⟨vs, rfl, h4, h5⟩ := put_single hs h2
         cases (run h4 h5).1 h3
       · cases h3; exact .setErr h2
-    · cases h1 with | setErr h1 => exact nodes_table.2 (.inr ⟨_, h1, rfl⟩)
+    · cases h1 with | setErr h1 => exact (nodes_table (Stmt.kept_stored hk)).2 (.inr ⟨_, h1, rfl⟩)
 
 /-! ## ASSERT -/
 
@@ -686,7 +692,7 @@ theorem assert_carries (hs : q.scan.single = true) (hl : q.output.length = 1) :
         exact ⟨_, plus_err.2 (.inr ⟨_, s1ok.2 ⟨r, _, h3, (hck h4).2 (.inl rfl), rfl⟩, _, List.mem_singleton.2 rfl, hg.2 (by simp [h2]; rfl)⟩)⟩
       | assertErr h1 => exact ⟨e, plus_err.2 (.inl (plus_err.2 (.inl (stmt_err.1 h1))))⟩
   have hw : writeAll (assertStmt q).types [[none]] = some [[none]] := by rw [hst]; rfl
-  refine carries_one (.inr rfl) (fun _ => []) (fun rows h1 => ⟨?_, fun h => by cases h⟩) (fun rs h1 => ?_) ?_
+  refine carries_one rfl (.inr rfl) (fun _ => []) (fun rows h1 => ⟨?_, fun h => by cases h⟩) (fun rs h1 => ?_) ?_
   · obtain ⟨_, h2, _⟩ := put_ok.1 h1; exact .assert ((ok _).1 h2).2
   · cases h1 with | assert h1 => exact ⟨_, put_ok.2 ⟨_, (ok _).2 ⟨rfl, h1⟩, hw⟩, fun h => by cases h⟩
   · rw [put_err, err]
@@ -721,10 +727,10 @@ theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List S
     simp only [Command.sound, Bool.and_eq_true] at hc
     simp only [Command.only, Bool.and_eq_true] at hon
     exact dml_carries hP hc.1 hc.2 h1 hnd hon.2 (fun h3 => by have h4 := List.contains_iff_mem.2 h3; exact absurd hon.1 (by simp only [Command.nodes, List.headD_cons] at h4 ⊢; rw [h4]; decide)) hw h2
-  | create _ _ _ q => obtain ⟨v, rfl⟩ := one rfl; exact create_carries
+  | create _ _ _ q => obtain ⟨v, rfl⟩ := one rfl; exact create_carries hc
   | empty _ _ _ cs => obtain ⟨v, rfl⟩ := one rfl; exact empty_carries
   | drop n q => exact absurd rfl (hd n q)
-  | query q => cases List.length_eq_zero_iff.1 hv; exact query_carries
+  | query q => cases List.length_eq_zero_iff.1 hv; exact query_carries hc
   | assert q =>
     cases List.length_eq_zero_iff.1 hv
     simp only [Command.sound, Bool.and_eq_true, beq_iff_eq] at hc
@@ -747,7 +753,7 @@ theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List S
     match ns, many, hv, hc with
     | [_], _, hv, hc =>
       obtain ⟨v, rfl⟩ := List.length_eq_one_iff.1 hv
-      exact set_carries_one hc.1.2 hc.2
+      exact set_carries_one hc.1.1 hc.1.2 hc.2
     | [], many, _, _ => exact many rfl
     | _ :: _ :: _, many, _, _ => exact many rfl
 

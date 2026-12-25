@@ -261,10 +261,28 @@ def refusedColumns (text : String) : Bool :=
   text.startsWith "Invalid table-valued function " &&
     [": two columns named ", ": a column without a name"].any fun s => decide (1 < (text.splitOn s).length)
 
+/-- The words of a name that puts words with a capital together: `CreateView` is `Create`, `View`. -/
+def camelWords : List Char → List (List Char)
+  | [] => []
+  | c :: cs => match camelWords cs with
+    | [] => [[c]]
+    | w :: ws => if w.head?.any Char.isUpper then [c] :: w :: ws else (c :: w) :: ws
+
+/-- 意味: 「この種類の文には対応していない」という解析器の答えが述べる、文の種類を、SQL の言葉にしたもの。ほかの答えでは「なし」。
+
+例: `Statement not supported: CreateViewStatement [at 1:1]` では `CREATE VIEW`、`AuxLoadDataStatement` では `LOAD DATA`。 -/
+def statementKind? (text : String) : Option String :=
+  let start := "Statement not supported: ".toList
+  if start.isPrefixOf text.toList then
+    let ws := ((camelWords ((text.toList.drop start.length).takeWhile Char.isAlpha)).map String.ofList).filter fun w => w != "Statement" && w != "Aux"
+    if ws.isEmpty then none else some (" ".intercalate (ws.map String.toUpper))
+  else none
+
 /-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。テーブルが見つからないときは、ありうる理由を挙げる。解析器の
 答えからは、そのどちらであるかは分からない。 -/
 def rejectedFeature (text : String) : String :=
-  if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
+  if let some k := statementKind? text then "the statement " ++ k ++ ", a kind of statement outside the supported range"
+  else if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
     "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL or whose body contains a query; otherwise the name is unknown to this analyzer)"
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
@@ -281,8 +299,16 @@ def nestingFeature : String := "a statement nested deeper than the reader follow
 def nestingText : String :=
   "the tree of this statement is nested deeper than " ++ toString Proto.maxDepth ++ " messages, the limit of the reader (a limit of Flowtract, not an error of the SQL). An expression nests one level per operation: a sum a + b + c + … is as deep as it has terms. Divide it, for example with parentheses into sums of parts, or into columns of an earlier query"
 
+/-- 意味: 解析器の失敗の文が、書式 `%t`、`%T` で書けない型の値についてのものであること。解析器は、そのような FORMAT の呼び出しを断る代わりに失敗する。
+
+例: `%t` なら `INTERNAL: Invalid type for MakeValueAsStringSetter: GEOGRAPHY [at 1:8]`、`%T` なら `MakeValueLiteralSetter`。 -/
+def unprintable (text : String) : Bool :=
+  ["MakeValueAsStringSetter", "MakeValueLiteralSetter"].any fun f => text.startsWith ("INTERNAL: Invalid type for " ++ f ++ ": ")
+
+def unprintableFeature : String := "FORMAT with %t or %T of a type that this analyzer cannot write (GEOGRAPHY and the like; a limit of Flowtract, not an error of the SQL: write the value with a function of its type, for example ST_ASTEXT)"
+
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
-文を拒否したら対応範囲外（解析器の文をそのまま添える）、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
+文を拒否したら対応範囲外（解析器の文をそのまま添える）、`%t` で書けない型の値の FORMAT による失敗も対応範囲外、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
 失敗・トラップ・読めない答えは道具の失敗。ただし、深すぎて読めない答えは対応範囲外。 -/
 def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
     M (Option (Msg × ByteArray)) :=
@@ -291,7 +317,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
   | some resp =>
     match resp.reply with
     | .trap text =>
-      stopFailed ("request " ++ r.id ++ ": the analyzer module trapped or exceeded a limit: " ++ text)
+      stopFailed ("node " ++ node ++ ": the analyzer module trapped or exceeded a limit on a statement of this node (request " ++ r.id ++ "): " ++ text)
     | .answer 0 payload =>
       match Proto.decode ds r.entry.responseType payload with
       | .ok m => .ok (some (m, payload))
@@ -306,7 +332,8 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
       else stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
         payloadText payload)
     | .answer 3 payload =>
-      stopFailed ("request " ++ r.id ++ ": the analyzer module failed: " ++ payloadText payload)
+      if unprintable (payloadText payload) then stopUnsupported node unprintableFeature (payloadText payload)
+      else stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ payloadText payload)
     | .answer s _ =>
       stopFailed ("request " ++ r.id ++ ": unknown status " ++ toString s)
 
@@ -397,8 +424,73 @@ def checkBundle (sha : ByteArray → String) (i : StepInput) : M Unit :=
       | .error e => stopFailed ("the descriptor set cannot be read: " ++ e)
       | .ok _ => .ok ()
 
+/-- 意味: 宣言 `ages`（行が期限で消えるテーブルだけの並び）によるテーブル `t` の期限。`t` そのものの宣言が 1 つだけ当たれば、その期限。`t` を含む
+ワイルドカードテーブルの宣言が当たるときと、いくつも当たるときは、どの行も消えうる。どれも当たらなければ、消えない。
+
+例: `p.raw.log_*` だけが期限つきで宣言されていれば、`p.raw.log_1` は、どの行も消えうる。 -/
+def declaredExpiry (ages : List Schema.Table) (t : String) : Schema.Expiry :=
+  match ages.filter fun a => a.table == t || a.covers t with
+  | [] => .never
+  | [a] => if a.table = t then a.expires else .anyRow
+  | _ => .anyRow
+
+/-- 意味: 宣言のうち、行が期限で消えるもの。 -/
+def agesOf (declared : List Schema.Table) : List Schema.Table := declared.filter (·.expires.loses)
+
+/-- 意味: 渡されたスキーマの宣言のうち、行が期限で消えるもの。宣言を読めなければ空。 -/
+def StepInput.ages (i : StepInput) : List Schema.Table :=
+  match Schema.ofJson i.schemas with
+  | .ok declared => agesOf declared
+  | .error _ => []
+
+/-- One table can have two declarations: under its own name, and as one of the tables of a wildcard table. BigQuery deletes its rows by one setting, so an
+expiration that one of them states holds for both.
+
+意味: 入力テーブルの宣言 `t` に、ほかの宣言が同じ行について述べる期限を加えたもの。`ages` に、`t` を含むワイルドカードテーブルか、`t` に含まれるテーブルが
+あれば、`t` のどの行も消えうる。なければ、`t` のまま。
+
+例: `p.raw.log_1` が期限つきで宣言されていれば、期限なしで宣言された `p.raw.log_*` の、どの行も消えうる。 -/
+def aged (ages : List Schema.Table) (t : Schema.Table) : Schema.Table :=
+  if ages.any fun a => a.table != t.table && (a.covers t.table || t.covers a.table) then { t with expires := .anyRow } else t
+
+theorem aged_same (ages : List Schema.Table) (t : Schema.Table) : (aged ages t).table = t.table ∧ (aged ages t).columns = t.columns ∧
+    ((aged ages t).expires = t.expires ∨ (aged ages t).expires = .anyRow) := by
+  unfold aged; split
+  · exact ⟨rfl, rfl, .inr rfl⟩
+  · exact ⟨rfl, rfl, .inl rfl⟩
+
+/-- 題名: 行が期限で消えると宣言されたテーブルを名前で含むか、それに含まれるテーブルは、宣言に期限が無くても、どの行も消えうるものとして扱う
+
+変数:
+* `ages` — 行が期限で消えると宣言されたテーブル
+* `t` — 入力テーブルの宣言。例: `p.raw.log_*`
+* `a` — 期限のある、ほかの宣言。例: `p.raw.log_1` -/
+theorem aged_any {ages : List Schema.Table} {t a : Schema.Table} (ha : a ∈ ages) (hn : a.table ≠ t.table) (hc : a.covers t.table = true ∨ t.covers a.table = true) :
+    (aged ages t).expires = .anyRow := by
+  unfold aged
+  rw [ite_eq_left (List.any_eq_true.2 ⟨a, ha, by simpa [hn] using hc⟩)]
+
+/-- 題名: テーブルについて宣言された期限は、宣言のとおりか、どの行も消えうるとする、より広いものになる
+
+変数:
+* `ages` — 行が期限で消えると宣言されたテーブル
+* `a` — そのうちの 1 つ
+* `t` — `a` そのものか、ワイルドカードテーブル `a` に含まれるテーブルの名前 -/
+theorem declaredExpiry_kept {ages : List Schema.Table} {a : Schema.Table} {t : String} (ha : a ∈ ages) (ht : a.table = t ∨ a.covers t = true) :
+    declaredExpiry ages t = a.expires ∨ declaredExpiry ages t = .anyRow := by
+  have hm : a ∈ ages.filter fun a => a.table == t || a.covers t := List.mem_filter.2 ⟨ha, by simpa using ht⟩
+  unfold declaredExpiry
+  split
+  · rename_i h; rw [h] at hm; cases hm
+  · rename_i b h
+    rw [h, List.mem_singleton] at hm; subst hm
+    split
+    · exact .inl rfl
+    · exact .inr rfl
+  · exact .inr rfl
+
 /-- Step 4: the declared schemas with their recomputed digest. No node of the project has a
-declaration. -/
+declaration, and none belongs to a wildcard table that is declared to lose rows by age: whether that holds for the table of the node cannot be told. -/
 def declaredSchemas (sha : ByteArray → String) (i : StepInput) (content : Content) :
     M (List Schema.Table × String) :=
   match Schema.ofJson i.schemas with
@@ -420,7 +512,77 @@ def declaredSchemas (sha : ByteArray → String) (i : StepInput) (content : Cont
       | some t =>
         stopInput ("a schema is declared for " ++ t.table ++
           ", which is a node of the project: the columns of a node are derived from its SQL, not declared")
-      | none => .ok (declared, schemasDigest)
+      | none =>
+        match (agesOf declared).findSome? fun t => (content.names.find? fun n => t.covers n || Schema.Table.covers { table := n, columns := [] } t.table).map (t.table, ·) with
+        | some (t, n) =>
+          stopInput ("the table " ++ t ++ " is declared with rows that are deleted by age (expires), and its name matches, as that of a wildcard table, " ++ n ++
+            ", which is a node of the project: whether the table of the node loses rows cannot be told. State the expiration of the node in its own settings, " ++
+            "and declare the other tables under names that do not match the node")
+        | none => .ok (declared, schemasDigest)
+
+/-- 題名: 受け付けた宣言では、行が期限で消えると宣言されたテーブルは、プロジェクトのノードのテーブルではなく、ワイルドカードテーブルとしてそれを含むことも、それに含まれることも無い
+
+変数:
+* `sha` — SHA-256 の計算
+* `i` — 1 段の入力
+* `content` — 成果物の中身
+* `declared`、`digest` — 受け付けた宣言と、その識別値 -/
+theorem declaredSchemas_ages {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
+    (h : declaredSchemas sha i content = .ok (declared, digest)) :
+    i.ages = agesOf declared ∧ ∀ a ∈ i.ages, ∀ n ∈ content.names, a.table ≠ n ∧ a.covers n = false ∧
+      Schema.Table.covers { table := n, columns := [] } a.table = false := by
+  unfold declaredSchemas at h
+  split at h
+  · split at h <;> cases h
+  · rename_i ds hds
+    dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i h1
+          split at h
+          · cases h
+          · rename_i h2
+            cases h
+            have e : i.ages = agesOf declared := by simp only [StepInput.ages, hds]
+            refine ⟨e, fun a ha n hn => ⟨fun hc => ?_, ?_⟩⟩
+            · rw [e] at ha
+              have := List.find?_eq_none.1 h1 a (List.mem_filter.1 ha).1
+              exact this (by simpa [hc] using hn)
+            · have := Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h2 a (e ▸ ha))
+              simpa using List.find?_eq_none.1 this n hn
+
+theorem declaredSchemas_unique {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
+    (h : declaredSchemas sha i content = .ok (declared, digest)) {a b : Schema.Table} (ha : a ∈ declared) (hb : b ∈ declared) (hn : a.table = b.table) : a = b := by
+  have hw : Schema.wellFormed declared = true := by
+    unfold declaredSchemas at h
+    split at h
+    · split at h <;> cases h
+    · dsimp only at h
+      split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i hw
+          split at h
+          · cases h
+          · split at h <;> cases h
+            simpa using hw
+  unfold Schema.wellFormed at hw
+  have hd := of_decide_eq_true (Bool.and_eq_true_iff.1 hw).2
+  clear hw h
+  induction declared with
+  | nil => cases ha
+  | cons c l ih =>
+    rw [List.map_cons, List.nodup_cons] at hd
+    rcases List.mem_cons.1 ha with e | ha' <;> rcases List.mem_cons.1 hb with e' | hb'
+    · rw [e, e']
+    · exact absurd (List.mem_map.2 ⟨b, hb', by rw [← hn, e]⟩) hd.1
+    · exact absurd (List.mem_map.2 ⟨a, ha', by rw [hn, e']⟩) hd.1
+    · exact ih ha' hb' hd.2
 
 /-- Step 4: the declarations of the external inputs of the closure, in their order.
 
@@ -799,7 +961,7 @@ theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : Str
       · split at h <;> cases h
     · cases h
     · split at h <;> cases h
-    · cases h
+    · split at h <;> cases h
     · cases h
 
 theorem bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}

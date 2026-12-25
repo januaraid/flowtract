@@ -210,14 +210,16 @@ def PartitionUnit.name : PartitionUnit → String
 def PartitionUnit.ofName? (s : String) : Option PartitionUnit :=
   [PartitionUnit.hour, .day, .month, .year].find? (·.name == s.toUpper)
 
-/-- **Which rows of a table go by age.** The time is counted from the end of the partition of the row, in UTC; when after it BigQuery deletes the
-rows is not known.
+/-- **Which rows of a table go by age.** When BigQuery deletes the rows of an expired partition is not known, and the documentation does not agree on where the time is counted
+from: "calculated from the partition boundary in UTC", with a partition that goes some hours after its day is over, against "the partition's date plus the
+integer value" of the command line tool. So the earlier moment is taken: a row can be gone when the time has passed since the start of its partition, in UTC,
+and nothing ever says that it is gone.
 
 意味: テーブルのどの行が、古さによって、いつとは分からない時点で消えうるか。
 
 * `never` — 消えない
 * `anyRow` — 分割か期限が分からないので、どの行も消えうる
-* `partitions` — 列 `column` の値の時刻を `unit` で区切った分割が、その終わり（UTC）から `ms` ミリ秒を過ぎると消えうる
+* `partitions` — 列 `column` の値の時刻を `unit` で区切った分割が、その始まり（UTC）から `ms` ミリ秒を過ぎると消えうる
 
 例: `day` 列の日ごとの分割で、期限が 30 日なら、`partitions "day" .day 2592000000`。 -/
 inductive Expiry where

@@ -97,7 +97,7 @@ reading_names Flowtract.GoogleSql.Core.Stages.state_kept : "es" => "ノードの
 
 /-! ## Statements that are passed over (`GoogleSql.Tree.Script.Passed`) -/
 
-reading_phrase psIsPassed (t : String) : "文についての前提の文{t}が、読み飛ばした文についてのものかどうか" := Tree.isPassed t
+reading_phrase psIsPassed (t : String) : "文についての前提の文{t}が、読み飛ばした文か、読まなかった部分についてのものかどうか" := Tree.isPassed t
 reading_phrase psPassing (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Option (Tree.Meaning × Tree.Command))) (r : Tree.State × Option Err) :
     "状態{st}から、読み飛ばした文も含む文の並び{cs}を順に実行した結果として、{r}が許される（前に在るテーブル：{E}、その内容：{S}）"
   note "読み飛ばした文は「値なし」と書く。何も変えずに終わるか、モデルの外の理由で失敗して、そこで終わる。" := Tree.Script.Passing E S st cs r
@@ -108,10 +108,14 @@ reading_phrase psPassedJson (p : String × String) : "読み飛ばした文{p}�
 reading_phrase psRunJson (i : Verify.Input) (r : ObligationRow) : "{i}の報告にある、正常実行の結果{r}のJSON" := Verify.normalExecutionJson i r
 
 reading_names Flowtract.GoogleSql.Tree.passOver_noted : "s" => "文の前の範囲", "s'" => "文の後の範囲", "what" => "文の種類", "name" => "対象", "effect" => "変えるもの",
-  "table" => "表かビューか", "quiet" => "欠けてよいか", "cs" => "残る文", "t" => "前提の文"
+  "table" => "表かビューか", "quiet" => "欠けてよいか", "cs" => "残る文"
 reading_names Flowtract.GoogleSql.Tree.Script.Passing.done_exact : "E" => "前の有無", "S" => "前の内容", "st" => "始めの状態", "st'" => "終わりの状態", "cs" => "文の並び"
 reading_names Flowtract.GoogleSql.Tree.Script.Passing.failed_prefix : "E" => "前の有無", "S" => "前の内容", "st" => "始めの状態", "st'" => "失敗の状態",
-  "cs" => "文の並び", "e" => "エラー", "before" => "先の文", "failed" => "失敗した文", "after" => "残りの文"
+  "cs" => "文の並び", "e" => "エラー", "before" => "先の文", "failed" => "失敗した文", "after" => "残りの文", "M" => "関数の意味", "c" => "文"
+reading_phrase psPassedNote (w n e : String) : "文{w}（対象：{n}、変えるもの：{e}）が成功することを外部で確認する文" := Tree.passedNote w n e
+reading_noun psAlterEffect : "列の名前も型も値も変えないALTERが変えるもの" := Tree.alterEffect
+reading_phrase psDescribedNotes (c : Tree.RawTable) : "新しいテーブル{c}に付けた説明と札について、外部で確認する前提の文の一覧（無ければ空）" := Tree.describedNotes c
+reading_names Flowtract.Translate.assembled_passed : "f" => "固定の情報", "p" => "読み終えたもの", "cs" => "変換したノード", "e" => "ノード", "t" => "前提の文"
 reading_names Flowtract.Verify.passed_beside_run : "i" => "検証の入力", "row" => "正常実行の結果", "l" => "読み飛ばした文の一覧", "p" => "文"
 
 end Flowtract.Words

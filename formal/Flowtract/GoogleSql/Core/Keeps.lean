@@ -73,7 +73,7 @@ variable {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {β 
 theorem scan {n : String} {t : Table} (h : db n = some t) : ((Rel.scan n).den w db ch s out).Keeps f (t.map f) :=
   .of_perm ((Rel.scan_rows h).map f)
 
-theorem filter {p : Expr} {q : Rel} (h : (q.den w db (ch.kid 0) s out).Keeps f xs) : ((Rel.filter p q).den w db ch s out).Keeps f xs :=
+theorem filter {p : Expr} {q : Rel} (h : (q.den w db (ch.kid 0) (s.under p.drops) out).Keeps f xs) : ((Rel.filter p q).den w db ch s out).Keeps f xs :=
   (Below.of_sublist ((Rel.filter_sub.trans List.filter_sublist).map f)).trans h
 
 theorem project {es : List Expr} {q : Rel} (h : (q.den w db (ch.kid 0) (s.at 0) out).Keeps (fun r => f (rowOf (exprsOf w.env out es) r)) xs) :
@@ -116,15 +116,15 @@ theorem window {part : List Expr} {order : List (Expr × Dir)} {g : WinFn} {args
 
 /-- An inner or a left join in which every left row has at most one partner. `f` looks at the left columns only. -/
 theorem join {k : JoinKind} (hk : k.outerRight = false) {wl wr : Nat} {on : Expr} {l r : Rel}
-    (h : (l.den w db (ch.kid 0) (s.at 0) out).Keeps f xs)
-    (hf : ∀ a ∈ (l.den w db (ch.kid 0) (s.at 0) out).rows, ∀ b : Row, f (a ++ b) = f a)
-    (one : ∀ a ∈ (l.den w db (ch.kid 0) (s.at 0) out).rows,
-      (Den.matched (on.eval w.env out) a (r.den w db (ch.kid 1) (s.at 1) out).rows).length ≤ 1) :
+    (h : (l.den w db (ch.kid 0) (s.left k) out).Keeps f xs)
+    (hf : ∀ a ∈ (l.den w db (ch.kid 0) (s.left k) out).rows, ∀ b : Row, f (a ++ b) = f a)
+    (one : ∀ a ∈ (l.den w db (ch.kid 0) (s.left k) out).rows,
+      (Den.matched (on.eval w.env out) a (r.den w db (ch.kid 1) (s.right k) out).rows).length ≤ 1) :
     ((Rel.join k wl wr on l r).den w db ch s out).Keeps f xs := by
   unfold Den.Keeps
   simp only [Rel.den, Den.join, hk, Bool.false_eq_true, ↓reduceIte, List.append_nil, Den.settle_rows]
-  generalize l.den w db (ch.kid 0) (s.at 0) out = d at h hf one ⊢
-  generalize r.den w db (ch.kid 1) (s.at 1) out = d' at one ⊢
+  generalize l.den w db (ch.kid 0) (s.left k) out = d at h hf one ⊢
+  generalize r.den w db (ch.kid 1) (s.right k) out = d' at one ⊢
   split
   · refine .trans (.of_sublist (flatMap_keys_sublist fun a ha => ?_)) h
     unfold Den.leftRows
@@ -164,7 +164,7 @@ def Rel.quiet : Rel → Bool
 
 theorem AggFn.quiet_safe {D : Decls} {rows : List Row} : ∀ {a : AggFn}, a.quiet = true → a.Safe D rows
   | .countStar, _ | .count, _ | .countDistinct, _ | .min, _ | .max, _ | .arrayAgg, _ => trivial
-  | .of _ a, h => fun _ _ => AggFn.quiet_safe (a := a) h
+  | .of _ a, h => fun _ _ => ⟨AggFn.quiet_safe (a := a) h, fun _ _ => AggFn.quiet_safe (a := a) h⟩
 
 /-- 題名: 失敗について示すことが残らないと形から分かる計画は、どの入力の上でも、残された失敗の可能性を持たない -/
 theorem Rel.quiet_risks {D : Decls} {w : World} {db : Database} : ∀ (q : Rel), q.quiet = true → ∀ (ch : Choice) (s : Site) (o : Cells),

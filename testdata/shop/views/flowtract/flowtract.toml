@@ -1,0 +1,15 @@
+# Nothing here is a verification result.
+[catalog]
+title = "Shop: 論理ビューが返す NULL の配列（検証用の見本）"
+about = "架空のオンラインショップ。テーブルを読む論理ビューを最終成果物とする要件体系。"
+roots = ["ShopViews"]
+lib = ".lake/build/lib/lean"
+src = "."
+schemas = "ShopViews.inputs"
+
+[verify]
+systems = "ShopViews.systems"
+evidence = "ShopViews.evidence"
+specification = ["ShopViews.Requirements"]
+proofs = ["ShopViews.Proofs"]
+goals = "ShopViews.Goals"

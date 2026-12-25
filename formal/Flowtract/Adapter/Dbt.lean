@@ -1022,7 +1022,9 @@ def seedConfigFields : List Field :=
     { key := "persist_docs", cls := .noEffect, why := "writes descriptions to the table after the load" },
     { key := "labels", cls := .noEffect, why := "labels attached to the table" },
     { key := "labels_from_meta", cls := .noEffect, why := "labels attached to the table" },
-    { key := "resource_tags", cls := .noEffect, why := "tags attached to the table" },
+    { key := "resource_tags", cls := .premise [.null, .obj []]
+        "Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables."
+      why := "tags attached to the table" },
     { key := "reservation", cls := .noEffect, why := "the slots the job uses" },
     { key := "job_execution_timeout_seconds", cls := .noEffect
       why := "a load that takes longer fails; the fact to confirm is about the last load that succeeded" },
@@ -1390,15 +1392,19 @@ def expiryProblems (e : Json) : List (String × String) :=
     if s ≠ "" && s.toList.all (fun c => c.isDigit || c == '.') then [] else [("config.partition_expiration_days is not a number", Json.quote s)]
   | some v => [("config.partition_expiration_days is not a number", v.render)]
 
-/-- 意味: モデルに設定する期限で、どの行が消えうるか。分割は、日付か時刻の列によるもの（`partition_by` の `field` と `granularity`）だけを使う。分割か日数が
+/-- 意味: 設定に書かれた `partition_expiration_days` の値。書かれていないか null なら空。 -/
+def expirationDays (e : Json) : List Json :=
+  ((configOf e).fields.filter fun kv => kv.1 == "partition_expiration_days" && !kv.2.same .null).map (·.2)
+
+/-- 意味: モデルか `snapshot` に設定する期限で、どの行が消えうるか。分割は、日付か時刻の列によるもの（`partition_by` の `field` と `granularity`）だけを使う。分割か日数が
 読めなければ、どの行も消えうる。 -/
 def expiryOf (e : Json) : Schema.Expiry :=
-  match (configOf e).get? "partition_expiration_days" with
-  | none | some .null => .never
-  | some (.num d) | some (.str d) =>
+  match expirationDays e with
+  | [] => .never
+  | [.num d] | [.str d] =>
     .ofDays ((partitionOf e).bind fun p =>
       if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (p.field, ·) else none) (some d)
-  | some _ => .anyRow
+  | _ => .anyRow
 
 /-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and
 `materialized_view_teardown` of dbt-adapters), before and after the others, and sends a statement `commit;` before each group. The jobs of
@@ -1424,19 +1430,6 @@ def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
 /-- 意味: 増分更新のモデルが、期間ごとに分けて実行されること（方式が `microbatch`）。 -/
 def microbatch (e : Json) : Bool :=
   (configOf e).getStr? "incremental_strategy" == some "microbatch" && kindOf e == .incremental
-
-/-- What no artifact says of a model that is run in batches, and what the verification of one batch needs in order to say something
-about a run of dbt.
-
-意味: `microbatch` のモデルについて、成果物に書かれていないことと、外で確認する事実。 -/
-def batchPremise : String :=
-  "The artifact contains neither the filter on event_time that dbt puts around the tables a batch reads nor which batches a run has (that depends on begin, lookback, the clock, --event-time-start, --event-time-end and dbt retry). " ++
-  "Verified is one batch, for every time span of the length batch_size that is aligned in UTC and starts before 9999-01-01, with the filter as dbt 1.12 writes it. To be confirmed outside Flowtract: " ++
-  "(1) the project has no macro get_incremental_microbatch_sql of its own, and dbt puts this filter around every ref and source whose table declares event_time and changes nothing else in the SQL from batch to batch; " ++
-  "(2) every batch of the run succeeded (dbt goes on after a failed batch and reports a partial success); " ++
-  "(3) the tables the model reads do not change between the batches of a run, and batches that run at the same time leave the table as if they had run one after another; " ++
-  "(4) what the specification assumes about this table before a run holds before every batch, that is, also of the content the previous batch left. " ++
-  "Not verified: that the batches that ran cover all the data (a row whose event_time is NULL is in no batch)."
 
 /-- 意味: モデルの設定が伴う、外で確認する事実の一覧。 -/
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
@@ -1547,13 +1540,35 @@ def replacesBuiltin (bases : List String) (name : Option String) : Bool :=
     !allowedOverrides.contains (dispatchBase n) &&
       (bases.contains (dispatchBase n) || n.startsWith "materialization_")
 
+/-- 意味: 組み込みのマクロに取って代わりうるマクロについて、外で確認すること。 -/
+def standardPremise : String :=
+  "A macro of a package other than dbt / dbt_bigquery that, by its name, can replace a built-in macro. The macro body is not read. To be confirmed outside Flowtract: the statements that create and update the tables of the verified closure are the standard ones of dbt-bigquery (CREATE OR REPLACE TABLE ... AS for creation and full refresh, MERGE on the unique key / INSERT for the incremental run), i.e. this macro does not change them."
+
+/-- 意味: マクロの名前 `name` が定める、組み込みのどれでもない独自のマテリアライゼーションの名前。組み込みと同じ種類のものか、マテリアライゼーションの
+マクロでなければ「なし」。名前の最後の部分は、アダプタの名前（`bigquery`、`default` など）である。
+
+例: `materialization_two_step_bigquery` では `two_step`。`materialization_table_bigquery` では「なし」。 -/
+def ownMaterialization (m : Json) (name : Option String) : Option String :=
+  let kind (n : String) : Option String :=
+    if n.startsWith "materialization_" then some ("_".intercalate ((n.drop 16).toString.splitOn "_").dropLast) else none
+  match name.bind kind with
+  | some k => if k = "" || ((builtinMacroNames m).filterMap kind).contains k then none else some k
+  | none => none
+
+/-- 意味: `macroWarnings` の警告が確認を求めること。 -/
+def macroPremise (m : Json) (name : Option String) : String :=
+  match ownMaterialization m name with
+  | some k => "This macro defines the materialization " ++ k ++ ", which is none of dbt: it replaces no built-in macro of that name, and no node of another materialization runs it. The macro body is not read. A node that uses it is a table made by a program: it is outside the supported range without an external contract, and under one, that the macro makes the table as the contract states, and changes nothing else, is to be confirmed outside Flowtract."
+  | none => standardPremise
+
 /-- The macros of the manifest that are reported as warnings: macros of a package other
 than the built-in ones that can replace a built-in macro. Reported with the key of the
-entry (its `unique_id`) and with what has to be confirmed outside.
+entry (its `unique_id`) and with what has to be confirmed outside (`macroPremise`).
 
 意味: マニフェストのマクロのうち、警告として報告するもの。組み込み以外のパッケージ（プロジェクト
 自身、導入したパッケージ）のマクロで、組み込みのマクロに取って代わりうるもの（`replacesBuiltin`）。
-その要素のキー（`unique_id`）と、外で確認すべきこと（更新の処理が標準のものであること）を挙げる。
+その要素のキー（`unique_id`）と、外で確認すべきこと（更新の処理が標準のものであること。独自の
+マテリアライゼーションでは、契約のとおりにテーブルを作ること）を挙げる。
 マクロの本文は読まないので、実際に取って代わるかどうか、取って代わったときに何を実行するかは
 判定しない。警告は、対応範囲の外にする理由ではない: 成果物から、更新の処理が標準のモデルと
 食い違うと分かったとき（宣言された方式・マテリアライゼーションが対応していない、など）だけ、
@@ -1563,7 +1578,7 @@ def macroWarnings (m : Json) : List Warning :=
     !isBuiltinMacro kv.2 && replacesBuiltin (builtinBases m) (kv.2.getStr? "name")).map
     fun kv =>
       { code := "macro_may_replace_builtin", subject := kv.1
-        confirm := "A macro of a package other than dbt / dbt_bigquery that, by its name, can replace a built-in macro. The macro body is not read. To be confirmed outside Flowtract: the statements that create and update the tables of the verified closure are the standard ones of dbt-bigquery (CREATE OR REPLACE TABLE ... AS for creation and full refresh, MERGE on the unique key / INSERT for the incremental run), i.e. this macro does not change them." }
+        confirm := macroPremise m (kv.2.getStr? "name") }
 
 /-! ## Nodes -/
 
@@ -2027,7 +2042,7 @@ def programReasons (ctx : Context) (inc fr : Option Json) (e : Json) : List (Str
 
 /-- The node of a model made by a program: a table without SQL, with the program in its place. Another node is left as it is.
 
-意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、対応範囲の外にある理由を加えたもの。ほかの要素では、
+意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、設定にある分割の期限と、対応範囲の外にある理由を加えたもの。ほかの要素では、
 何も変えない。 -/
 def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : RawNode :=
   { n with
@@ -2035,6 +2050,7 @@ def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : 
     compiledSql := if isProgramTable e then none else n.compiledSql
     external := if isProgramTable e then some (programText e) else n.external
     runs := if isProgramTable e then Runs.always [[.main]] else n.runs
+    expires := if isProgramTable e then expiryOf e else n.expires
     declaredUnsupported := if isProgramTable e then programReasons ctx inc fr e ++ n.declaredUnsupported else n.declaredUnsupported }
 
 /-- 意味: 要素を読み取ったノードの種別。プログラムが作るテーブルのモデルはテーブル、ほかは `nodeKind`。 -/
@@ -2366,7 +2382,7 @@ def snapshotRuns (ctx : Context) (e : Json) : Runs :=
 rebuilds the table.
 
 意味: `snapshot` から読み取ったノード。宣言を読めれば、作り直されることの無い増分更新のノードで、作成のクエリは、書かれたクエリに dbt の列を
-加えたもの、増分クエリは、書かれたクエリそのもの。読めなければ、種別「その他（snapshot）」で、理由を挙げる。 -/
+加えたもの、増分クエリは、書かれたクエリそのもの。分割の期限の設定があれば、モデルと同じく、行が消える期限を持つ。読めなければ、種別「その他（snapshot）」で、理由を挙げる。 -/
 def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
   match e.getStr? "compiled_code", snapshotOf e with
   | some q, some u =>
@@ -2376,7 +2392,7 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         { query := some q, strategy := (configOf e).getStr? "strategy"
           uniqueKey := DeclaredKey.ofJson ((configOf e).get? "unique_key")
           update := .byStatement, fullRefresh := .never, refresh := none, statement := .snapshot u }
-      relation := relationOf e, runs := snapshotRuns ctx e
+      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e
       declaredUnsupported := snapshotUnsupported ctx inc fr e }
   | code, _ =>
     { name := nameOf "alias" e, kind := .other "snapshot", aliases := [], declaredDeps := (depsOf ctx e).eraseDups
@@ -4182,6 +4198,98 @@ theorem premise_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c
   rw [hm]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hs]⟩, ?_⟩))
   exact List.mem_append_left _ (List.mem_map.2 ⟨x, hx, rfl⟩)
+
+private theorem expiryOf_loses {e : Json} {kv : String × Json} (h : kv ∈ (configOf e).fields) (hk : kv.1 = "partition_expiration_days")
+    (hv : kv.2.same .null = false) : (expiryOf e).loses = true := by
+  have hm : kv.2 ∈ expirationDays e :=
+    List.mem_map_of_mem (List.mem_filter.2 ⟨h, by simp [hk, hv]⟩)
+  unfold expiryOf
+  split
+  · rename_i h0; rw [h0] at hm; cases hm
+  · exact ofDays_loses ..
+  · exact ofDays_loses ..
+  · rfl
+
+private theorem kindOf_statement (e : Json) : kindOf e ≠ .operation := by
+  unfold kindOf; dsimp only
+  repeat' split
+  all_goals exact nofun
+
+/-- 意味: 要素 `e` の `config` を照らすキーの表。`snapshot` では `snapshotFields`、ほかではモデルの表（`configTable`）。 -/
+def fieldsRead (custom : Bool) (e : Json) : List Field := if isSnapshot e then snapshotFields else configTable custom e
+
+private theorem fieldsRead_expiry {custom : Bool} {e : Json} {g : Field} {ds : List Json} {c : String}
+    (hg : findField (fieldsRead custom e) "partition_expiration_days" = some g) (hc : g.cls = .premise ds c) :
+    (isSnapshot e = true ∨ kindOf e ≠ .view ∧ kindOf e ≠ .materializedView) ∧ ds = [.null] := by
+  unfold fieldsRead at hg
+  split at hg
+  · rename_i hs
+    have : findField snapshotFields "partition_expiration_days" = findField (configFields .table) "partition_expiration_days" := by rfl
+    rw [this] at hg
+    cases hg; cases hc; exact ⟨.inl hs, rfl⟩
+  · have hw : ∀ {l : List Field} {x : Field}, findField l "partition_expiration_days" = some x →
+        findField (withCustom custom l (configOf e)) "partition_expiration_days" = some x := fun {l x} h => by
+      unfold withCustom findField at *
+      split
+      · rw [List.find?_append, h]; rfl
+      · exact h
+    unfold configTable at hg
+    cases hk : kindOf e <;> rw [hk] at hg <;> (rw [hw (by rfl)] at hg; cases hg; cases hc) <;>
+      exact ⟨.inr ⟨nofun, nofun⟩, rfl⟩
+
+/-- **No partition expiration is accepted and then forgotten.** The premise says that the loss of the rows is part of the formal model; this is the
+theorem that the node carries what the model needs for it. It holds for models, for snapshots and for models whose table a program makes.
+
+題名: 分割の期限の前提が挙がる dbt の要素からは、行が消える期限を持つノードか、対応していないノードが読み取られる
+
+前提の文は、行が消えることが形式モデルに入っていると述べる。この定理は、そのためにモデルが要るものを、ノードが持つことを述べる。モデル、`snapshot`、プログラムがテーブルを作るモデルの
+どれでも成り立つ。対応していないノードになるのは、必要なコンパイル結果が無い増分更新のモデルや、宣言を読めない `snapshot` などで、種別は「その他」である。
+
+述べていないこと: どの行が消えうるか。これは `expiryOf` が決め、分割か日数が読めなければ、どの行も消えうるとする。
+
+変数:
+* `c` — 作成の状態のコンパイル結果。例: `--compiled` で指定したディレクトリの内容
+* `i`、`f` — 増分の状態のもの、全件更新のもの（あれば）。例: 無し
+* `m` — `c` のマニフェスト
+* `kv` — `nodes` の要素（識別名と値）。例: `partition_expiration_days` を 30 とした `snapshot`
+* `n` — 読み取ったノード -/
+theorem expiry_carried (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
+    (kv : String × Json) (hkv : kv ∈ entries m "nodes") (hs : isSeed kv.2 = false)
+    (hx : ("config.partition_expiration_days", partitionExpiryPremise) ∈ premisesIn (fieldsRead (customAllowed m) kv.2) "config." (configOf kv.2)) :
+    ∃ n ∈ (read c i f).extraction.content.nodes, n.name = nameOf "alias" kv.2 ∧ (n.expires.loses = true ∨ ∃ s, n.kind = .other s) := by
+  obtain ⟨p, hp, hk, g, ds, hg, hc, hd⟩ := premise_from (k := "partition_expiration_days") hx
+  obtain ⟨hr, rfl⟩ := fieldsRead_expiry hg hc
+  have hl := expiryOf_loses hp hk (by simpa using hd)
+  refine ⟨programAt (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 (entryNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2), ?_, ?_, ?_⟩
+  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
+    rw [hm]
+    exact List.mem_append_left _ (List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hs]⟩, rfl⟩)
+  · show (entryNode _ _ _ _).name = _
+    unfold entryNode snapshotNode
+    split
+    · split <;> rfl
+    · rfl
+  · unfold programAt
+    dsimp only
+    by_cases hj : isProgramTable kv.2 = true
+    · left; rw [ite_eq_left hj]; exact hl
+    · rw [ite_eq_right hj, ite_eq_right hj]
+      unfold entryNode snapshotNode
+      split
+      · split
+        · exact .inl hl
+        · exact .inr ⟨_, rfl⟩
+      · rename_i hn
+        obtain ⟨h1, h2⟩ := hr.resolve_left hn
+        show (ite (nodeKind _ _ _ = .table ∨ nodeKind _ _ _ = .incremental) (expiryOf kv.2) .never).loses = true ∨ ∃ s, nodeKind _ _ _ = .other s
+        cases hq : nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 with
+        | table => exact .inl hl
+        | incremental => exact .inl hl
+        | other s => exact .inr ⟨s, rfl⟩
+        | _ =>
+          have := nodeKind_supported _ _ kv.2 (by rw [hq]; rfl)
+          rw [hq] at this
+          first | exact absurd this.symm h1 | exact absurd this.symm h2 | exact absurd this.symm (kindOf_statement _)
 
 private theorem custom_premise {custom : Bool} {table : List Field} {pre : String} {obj : Json} {k : String}
     {v : Json} (hc : custom = true) (hkv : (k, v) ∈ obj.fields) (h : findField table k = none) :

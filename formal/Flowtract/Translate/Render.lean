@@ -329,15 +329,17 @@ def updateSyn (u : GoogleSql.Core.Update) : Syn :=
 /-- 意味: ノードの処理を、形式モデルの式として書いたもの。 -/
 def stageSyn : Stage → Syn
   | .table q cols => .node "table" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
+  | .reading q cols => .node "reading" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .view q cols => .node "view" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .cached q cols => .node "cached" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .script s outs => .node "script" [("statements", segmentSyn s), ("outputs", .line (.list (outs.map outputSyn)))]
   | .update u => .node "update" [("cases", .line (updateSyn u))]
 
-/-- 意味: 答えの中での、ノードの処理の項目。1 つの問い合わせは `query`、文の並びは `statements`、その後に残るテーブルと最後の版は `outputs`、
+/-- 意味: 答えの中での、ノードの処理の項目。1 つの問い合わせは `query`（行を、値を変えずに読む問い合わせへ渡すなら、`rowsAsRead` も）、文の並びは `statements`、その後に残るテーブルと最後の版は `outputs`、
 実行の前の状態に応じた処理は `cases` に書く。 -/
 def stageFields : Stage → List (String × Json)
   | .table q _ | .view q _ | .cached q _ => [("query", (relSyn q).json)]
+  | .reading q _ => [("query", (relSyn q).json), ("rowsAsRead", .bool true)]
   | .script s outs => [("statements", (segmentSyn s).json), ("outputs", .arr (outs.map fun o => (outputSyn o).json))]
   | .update u => [("cases", (updateSyn u).json)]
 
@@ -424,6 +426,12 @@ def commentSafe (s : String) : String :=
 /-- A list of a definition, one element per line. -/
 def leanLines (xs : List String) : String := "[" ++ (if xs.isEmpty then "" else "\n  " ++ ",\n  ".intercalate xs) ++ " ]\n\n"
 
+/-- 意味: 変換した SQL と成果物が、外で確認するよう求めることの一覧。成果物の読み取りの前提、文が成功するという前提、SQL の有効性、読み取りの警告。
+JSON の答えでは `outsidePremises` と `warnings` にある。スキーマと契約についての文は、別に書く。 -/
+def Delivered.toConfirm (d : Delivered) : List String :=
+  d.readingPremises ++ d.statementPremises.map (fun p => p.1 ++ ": " ++ p.2) ++ [sqlValidityStatement] ++
+    d.warnings.map fun w => w.subject ++ ": " ++ w.confirm
+
 /-- 意味: 成功した変換の結果を、形式パッケージを読み込む Lean のモジュールのソースとして書いたもの。対象の名前、外部入力テーブルの宣言、依存の順に
 並べたノードとその実行計画、出力の列の名前、呼び出す外部の処理、変換に関わったものの識別を、名前空間 `Translated` の定義として書く。冒頭の注記は、
 検証を行っていないことと、変換が拠って立つ信頼境界（`trustStatements`）を述べる。 -/
@@ -441,6 +449,8 @@ def Delivered.render (d : Delivered) : String :=
   String.join ((trustStatements ++ d.contracts.map (contractStatement d.contractsConstant d.reader) ++
       ["The schemas of the external input tables are the ones declared in Lean (`inputs`); that the real tables have them is an outside premise."]).map
     fun x => "* " ++ commentSafe x ++ "\n") ++
+  "\nTo be confirmed outside Flowtract:\n\n" ++
+  String.join (d.toConfirm.map fun x => "* " ++ commentSafe x ++ "\n") ++
   "-/\n\n" ++
   "namespace Translated\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
   "/-- The target of the translation. -/\ndef target : String := " ++ leanStr d.target ++ "\n\n" ++
@@ -482,5 +492,25 @@ def Delivered.render (d : Delivered) : String :=
   "    requests := [" ++ ", ".intercalate (d.exchanges.map fun x =>
     "(" ++ leanStr x.id ++ ", " ++ leanStr x.entry ++ ", " ++ leanStr x.requestSha256 ++ ", " ++
       leanStr x.responseSha256 ++ ")") ++ "] }\n\nend Translated\n"
+
+/-- 題名: 変換の結果を書いた Lean のモジュールにも、読み取りの警告がどれも、対象の名前とともに、外で確認することとして載る
+
+変数:
+* `d` — 成功した変換の結果
+* `w` — 読み取りの警告 -/
+theorem render_warns (d : Delivered) (w : Adapter.Warning) (h : w ∈ d.warnings) :
+    ∃ before after, d.render = before ++ ("* " ++ commentSafe (w.subject ++ ": " ++ w.confirm) ++ "\n") ++ after := by
+  have hj : ∀ (l : List String) (x : String), x ∈ l → ∃ a b, String.join l = a ++ x ++ b := by
+    intro l x hx
+    obtain ⟨u, v, rfl⟩ := List.append_of_mem hx
+    exact ⟨String.join u, String.join v, by simp [String.join_append, String.join_cons, String.append_assoc]⟩
+  have left : ∀ (x u t : String), (∃ a b, t = a ++ x ++ b) → ∃ a b, u ++ t = a ++ x ++ b := by
+    rintro x u t ⟨a, b, rfl⟩; exact ⟨u ++ a, b, by simp only [String.append_assoc]⟩
+  have right : ∀ (x u t : String), (∃ a b, t = a ++ x ++ b) → ∃ a b, t ++ u = a ++ x ++ b := by
+    rintro x u t ⟨a, b, rfl⟩; exact ⟨a, b ++ u, by simp only [String.append_assoc]⟩
+  have here := hj (d.toConfirm.map fun x => "* " ++ commentSafe x ++ "\n") _
+    (List.mem_map_of_mem (List.mem_append_right _ (List.mem_map_of_mem (f := fun w : Adapter.Warning => w.subject ++ ": " ++ w.confirm) h)))
+  unfold Delivered.render
+  repeat (first | with_reducible exact left _ _ _ here | apply right)
 
 end Flowtract.Translate

@@ -90,7 +90,7 @@ theorem typesCode_inj : ∀ {a b : List SqlType}, typesCode a = typesCode b → 
 
 /-- 意味: 引数の型によって結果の変わる関数の種類。`castTo` は、書式を指定した、型 `target` への変換で、引数は、値、書式、あればタイムゾーン。
 `castNested` は、STRUCT から STRUCT への変換のうち、値の一部だけを定めた変換が、欄の中にあるもの。`castInner` は、失敗しうる変換が中にある、STRUCT か配列の
-SAFE_CAST。
+SAFE_CAST。SQL に STRUCT の値を欄ごとに書いた変換は、ここに来ない。解析器が、欄ごとの変換に書き換えるためである。
 `contains` は、値か、その中の欄や要素の文字列の中を探す `CONTAINS_SUBSTR`。`groups` は、正規表現の括弧ごとの一致を並べた STRUCT（型 `target`）を返す
 `REGEXP_EXTRACT_GROUPS`。`raiseAs` は、INT64 のほかの型 `target` の場所に書かれた `ERROR`。 -/
 inductive TypedKind where
@@ -459,17 +459,18 @@ def entry (f : TypedFact) : Entry :=
 /-- `DATE` of a text is not in the documentation; a text that is more than a date can name a time zone. A text that is a date has its value anyway (`knownDate`).
 
 意味: 結果が、引数のほかに依るもの。STRUCT の変換では、文字列の欄がタイムゾーンの名前を含みうる。SAFE_CAST では、欄が変換できないときに、どこが NULL に
-なるかを、文書が述べていない。書式を指定した変換は `CastFormat.rests` による。値の中に FLOAT64 があれば、それを書いた文字列は、BigQuery の版に依る。 -/
+なるかを、文書が述べていない。書式を指定した変換は `CastFormat.rests` による。値の中に FLOAT64、GEOGRAPHY、JSON の中の短い整数でない数（JSON を作る関数では NUMERIC も）があれば、それを書いた文字列は、BigQuery の版に依る。 -/
 def rests (f : TypedFact) : RestsOn :=
   match f.kind with
   | .castTo t => CastFormat.rests t
   | .castNested _ => .always [.zoneRules, .defaultZone, .engine]
   | .castInner _ => .always [.zoneRules, .defaultZone, .engine, .unknown]
   | .date => if f.types = [.date] then [] else .always [.zoneRules, .defaultZone]
-  | .typeName | .contains | .groups _ | .raiseAs _ => []
-  | .format => .when (Datum.anyHolds (·.isFloat)) [.engine] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
-  | .toJson | .toJsonString | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert =>
-    .when (Datum.anyHolds (·.isFloat)) [.engine]
+  | .typeName | .groups _ | .raiseAs _ => []
+  | .contains => .when (Datum.anyHolds (·.isApprox)) [.engine] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
+  | .format => .when (Datum.anyHolds (·.isApprox)) [.engine]
+  | .toJsonString => .when (Datum.anyHolds (·.isApprox)) [.engine]
+  | .toJson | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert => .when (Datum.anyHolds (·.isWide)) [.engine]
 
 theorem entry_ok (f : TypedFact) : f.entry.Ok := by
   obtain ⟨k, ts⟩ := f

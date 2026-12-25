@@ -55,8 +55,8 @@ def Scan.single : Scan → Bool
   | .project _ _ i => i.single
   | _ => false
 
-/-- 意味: 出力の列が、どれも値の意味を持つ型であること。 -/
-def Stmt.kept (q : Stmt) : Bool := q.output.all fun c => c.2.type.sql?.isSome
+/-- 意味: 結果を保存する文で、出力の列が、どれも値の意味を持つ型であること。 -/
+def Stmt.kept (q : Stmt) : Bool := !q.asRead && q.output.all fun c => c.2.type.sql?.isSome
 
 /-- 意味: 文が翻訳できる形であること。 -/
 def Command.sound : Command → Bool
@@ -81,10 +81,10 @@ def assertStmt (q : Stmt) : Stmt :=
   let b := above (v.id :: q.scan.head.all.map (·.id))
   let bad := new b "bad" boolT
   let guard := new (b + 1) "guard" intT
-  ⟨[("guard", guard)], (q.scan.plus [(bad, ifE boolT (at_ v) no yes)]).plus [(guard, failIf (b + 2) bad)]⟩
+  ⟨[("guard", guard)], (q.scan.plus [(bad, ifE boolT (at_ v) no yes)]).plus [(guard, failIf (b + 2) bad)], false⟩
 
 /-- 意味: 1 行のテーブル `h` の、`i` 番目の列を取り出すノード。 -/
-def nth (h : String) (p : (String × String × Col) × Nat) : Node := ⟨p.1.1, false, ⟨[p.1.2], .table ⟨[p.1.2.2], false, []⟩ h "" [p.2]⟩⟩
+def nth (h : String) (p : (String × String × Col) × Nat) : Node := ⟨p.1.1, false, ⟨[p.1.2], .table ⟨[p.1.2.2], false, []⟩ h "" [p.2], false⟩⟩
 
 /-- 意味: 行を変える文の式を計算するノードの名前。 -/
 def Dml.main (next : String) : Dml → String
@@ -172,8 +172,8 @@ def Command.write (may : List String) (s : Names) (version : String → String) 
   let new := ns.1.map (·.name)
   if !c.allowed may s then noScript "statement" ("writes " ++ ", ".intercalate c.writes) "the table of the pipeline, or a temporary one"
   if !c.fits s then noScript "statement" ("changes " ++ ", ".intercalate c.writes) "a table whose columns are known, with their types"
-  if !c'.sound then noScript "statement" "a shape that is not known" "one expression for every column, on the columns of the statement"
-  if !(c.only (s.reads new) && s.reads new Core.workName && s.now Core.workName == Core.workName) then noScript "statement" "reads a table that was dropped, or a name used here" "a table"
+  if !c'.sound then noScript "statement" "has a shape that is not known" "one expression for every column, on the columns of the statement"
+  if !(c.only (s.reads new) && s.reads new Core.workName && s.now Core.workName == Core.workName) then noScript "statement" "reads a table that was dropped, or a name used here" "a table that is there"
   if !(decide new.Nodup && decide vers.Nodup && decide c.writes.Nodup && new.all (!s.used.contains ·) && vers.all new.contains) then noScript "name" (", ".intercalate new) "unused names"
   .ok (ns.1, ns.2, s.after c vers new)
 

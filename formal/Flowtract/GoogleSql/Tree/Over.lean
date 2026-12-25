@@ -219,7 +219,7 @@ theorem esim_in {t : Ty} {kind : String} (hk : Compares kind) {ps : List (Col ×
     cases e1
     obtain rfl := one_column hl hcols h10 h6
     obtain ⟨h11, -, -⟩ := h3 _ h9
-    have hg : ∀ a : AggCall, ∃ v, a.fn.Gives w node (argRows w ρ2 a (vs.map fun v => [v])) v := fun a => ⟨_, ⟨node, []⟩, default, rfl, rfl⟩
+    have hg : ∀ a : AggCall, ∃ v, a.fn.Gives w node (argRows w ρ2 a (vs.map fun v => [v])) v := fun a => ⟨_, (.top node), default, rfl, rfl⟩
     obtain ⟨m1, h12⟩ := hg ⟨.max, [inEq (cur.length + hs.length)]⟩
     obtain ⟨m2, h13⟩ := hg ⟨.max, [.call .isNull [inEq (cur.length + hs.length)]]⟩
     have h14 := (inSub_val hn (fun x hx => Core.Expr.eval_good _ _ _ _ (h11 _ (.head _) [x] (List.mem_map.2 ⟨x, hx, rfl⟩) _ (.head _))) h12 h13).2
@@ -254,9 +254,9 @@ theorem esim_array {t : Ty} {kind : String} (hk : kind = "ARRAY") {ty : Core.Sql
     cases e1
     obtain rfl := one_column hl hcols h10 h6
     obtain ⟨-, h11, -⟩ := h3 _ h9
-    have h12 := Core.AggFn.run_good w ⟨node, []⟩ default _ _ (h11 _ (.head _) ⟨node, []⟩ default rfl)
+    have h12 := Core.AggFn.run_good w (.top node) default _ _ (h11 _ (.head _) (.top node) default rfl)
     have h13 := arrayAgg_val h12
-    have h15 := over_doc (e := .ifNull (.col 0) (.lit ty (some (.arr [])))) h9 (aggs := [⟨.arrayAgg, [.col 0]⟩]) (vs := [_]) ⟨⟨⟨node, []⟩, default, rfl, rfl⟩, trivial⟩
+    have h15 := over_doc (e := .ifNull (.col 0) (.lit ty (some (.arr [])))) h9 (aggs := [⟨.arrayAgg, [.col 0]⟩]) (vs := [_]) ⟨⟨(.top node), default, rfl, rfl⟩, trivial⟩
     rw [arrPick.2, h13, arrArgs, show ∀ l : List Row, (default : Shuffle Row).run l = l from fun _ => rfl, firstCol_ones] at h15
     have h16 : (arraySub ty P.rel).Doc w db node ρ1 [[some (.arr vs)]] := by
       cases vs <;> exact h15
@@ -265,7 +265,7 @@ theorem esim_array {t : Ty} {kind : String} (hk : kind = "ARRAY") {ty : Core.Sql
     obtain ⟨l', t', e1, h9, h10, -⟩ := h _ _ _ (hands.sees hp) h2 h5
     cases e1
     obtain ⟨-, h11, -⟩ := h3 _ h9
-    have h12 := Core.AggFn.run_good w ⟨node, []⟩ default _ _ (h11 _ (.head _) ⟨node, []⟩ default rfl)
+    have h12 := Core.AggFn.run_good w (.top node) default _ _ (h11 _ (.head _) (.top node) default rfl)
     have h13 : ¬ Core.InInt64 (Core.firstCol (argRows w ρ1 ⟨.arrayAgg, [.col 0]⟩ t')).length := by
       simpa [Core.firstCol, argRows, ← Each.length h10] using h6
     simp only [Core.AggFn.run, show ∀ l : List Row, (default : Shuffle Row).run l = l from fun _ => rfl, h13, ↓reduceIte] at h12

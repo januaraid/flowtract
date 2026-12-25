@@ -317,6 +317,30 @@ theorem premise_listed (table : List Field) (pre : String) (obj : Json) (k : Str
   refine List.mem_filterMap.2 ⟨(k, v), hkv, ?_⟩
   simp [hf, hc, hv]
 
+/-- 補助定理: 挙がった前提は、オブジェクトに書かれたキーから来ていて、そのキーは、表で、その前提を伴う設定であり、値は既定値でない。 -/
+theorem premise_from {table : List Field} {pre : String} {obj : Json} {k c : String} (h : (pre ++ k, c) ∈ premisesIn table pre obj) :
+    ∃ kv ∈ obj.fields, kv.1 = k ∧ ∃ g ds, findField table k = some g ∧ g.cls = .premise ds c ∧ ds.any kv.2.same = false := by
+  obtain ⟨kv, h1, h2⟩ := List.mem_filterMap.1 h
+  split at h2
+  · rename_i g hg
+    split at h2
+    · rename_i ds c' hc
+      split at h2
+      · cases h2
+      · rename_i hd
+        cases h2' : kv
+        simp only [Option.some.injEq, Prod.mk.injEq] at h2
+        have hk : kv.1 = k := by
+          have := congrArg String.toList h2.1
+          simpa [String.toList_append, String.toList_inj] using this
+        exact ⟨kv, h1, hk, g, ds, hk ▸ hg, h2.2 ▸ hc, by simpa using hd⟩
+    · cases h2
+  · cases h2
+
+/-- 補助定理: 日数が書かれた期限では、行が消えうる。 -/
+theorem ofDays_loses (p : Option (String × Schema.PartitionUnit)) (d : Option String) : (Schema.Expiry.ofDays p d).loses = true := by
+  unfold Schema.Expiry.ofDays; split <;> rfl
+
 /-- 意味: 入れ子の値 `v`（場所の名前 `loc`）を、オブジェクトとしてキーの表に照らす。オブジェクトで
 なければ、そのこと自体を、対応範囲の外にある理由として挙げる（読み飛ばさない）。 -/
 def classifyObject (table : List Field) (loc : String) (v : Json) : List (String × String) :=
@@ -548,6 +572,23 @@ def filterReader (a d : String) : Warning :=
   { code := "setting_premise", subject := a ++ ": reads " ++ d
     confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
     node := a }
+
+/-- What no artifact says of a model that is run in batches, and what the verification of one batch needs in order to say something
+about a run of dbt.
+
+意味: `microbatch` のモデルについて、成果物に書かれていないことと、外で確認する事実。 -/
+def Dbt.batchPremise : String :=
+  "The artifact contains neither the filter on event_time that dbt puts around the tables a batch reads nor which batches a run has (that depends on begin, lookback, the clock, --event-time-start, --event-time-end and dbt retry). " ++
+  "Verified is one batch, for every time span of the length batch_size that is aligned in UTC and starts before 9999-01-01, with the filter as dbt 1.12 writes it. To be confirmed outside Flowtract: " ++
+  "(1) the project has no macro get_incremental_microbatch_sql of its own, and dbt puts this filter around every ref and source whose table declares event_time and changes nothing else in the SQL from batch to batch; " ++
+  "(2) every batch of the run succeeded (dbt goes on after a failed batch and reports a partial success); " ++
+  "(3) the tables the model reads do not change between the batches of a run, and batches that run at the same time leave the table as if they had run one after another; " ++
+  "(4) what the specification assumes about this table before a run holds before every batch, that is, also of the content the previous batch left. " ++
+  "Not verified: that the batches that ran cover all the data (a row whose event_time is NULL is in no batch)."
+
+/-- 意味: 1 つのバッチだけを検証したと述べる警告（`Dbt.batchPremise`）が挙げるノード。`microbatch` のモデルである。 -/
+def batchNodes (ws : List Warning) : List String :=
+  ((ws.filter (·.confirm == Dbt.batchPremise)).map (·.node)).eraseDups
 
 /-- 意味: ノードの設定が伴う、外で確認する事実を、警告にしたもの。
 

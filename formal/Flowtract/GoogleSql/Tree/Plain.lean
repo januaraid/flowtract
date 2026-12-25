@@ -151,7 +151,7 @@ def Scan.plain (E : List Extern) : Scan → Scan
 end
 
 /-- 意味: 文を、変換が持つ走査だけで書き直したもの。出力の列は変わらない。 -/
-def Stmt.plain (E : List Extern) (s : Stmt) : Stmt := ⟨s.output, s.scan.plain E⟩
+def Stmt.plain (E : List Extern) (s : Stmt) : Stmt := { s with scan := s.scan.plain E }
 
 /-- 意味: 問い合わせ文の変換。大きすぎる文（`spanLimit`）は断る。そうでなければ、まず文を書き直し（`Stmt.plain`）、それを変換する。結果は、出力の列の名前と、
 出力の列の順に並べた実行計画。 -/

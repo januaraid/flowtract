@@ -54,7 +54,7 @@ theorem Program.goals_of_one {P : Program} {all : List GoogleSql.Core.Contract} 
 * `h` — 残りのノードについて示すこと -/
 theorem Closure.Steps.kept {E : GoogleSql.Core.RunWorld} {inv : Database → Prop} {D : GoogleSql.Core.Decls} {vs : GoogleSql.Core.Views} {n : String}
     {q : GoogleSql.Core.Rel} {cols : List GoogleSql.Core.SqlType} {rest : Closure} {db : Database} (plan : GoogleSql.Core.Rel)
-    (quiet : ∀ ch, plan.Risks D (E.at (GoogleSql.Core.refreshOf n)) db ch ⟨GoogleSql.Core.refreshOf n, []⟩ (GoogleSql.Core.Row.full []))
+    (quiet : ∀ ch, plan.Risks D (E.at (GoogleSql.Core.refreshOf n)) db ch (.top (GoogleSql.Core.refreshOf n)) (GoogleSql.Core.Row.full []))
     (h : ∀ t, Closure.Steps E inv (D.set (GoogleSql.Core.refreshOf n) cols) ((n, vs.plan q) :: vs) rest (db.set (GoogleSql.Core.refreshOf n) t))
     (hp : (vs.plan q).push [] = plan := by rfl) :
     Closure.Steps E inv D vs ((GoogleSql.Core.refreshOf n, .table q cols) :: (n, .view q cols) :: rest) db :=

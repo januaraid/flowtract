@@ -37,7 +37,19 @@ theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.tra
     simp [hb, h]
   refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.inputsUnchanged (i.translation.inputs.map (·.table))), ?_, rfl⟩⟩
   simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
-  exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr hm))))), rfl⟩
+  exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr (.inl hm)))))), rfl⟩
+
+/-- 題名: 行を次の実行に持ち越すテーブルがある閉包の報告は、実行するアカウントにその行と値が隠されていないことを、テーブルの名前とともに、外部で確認する前提として挙げる
+
+変数:
+* `i` — 検証の実行への入力。例: 日々の行を `mart.sales` に加えるパイプラインの検証
+* `r` — 検証の報告の内容。例: その検証の報告 -/
+theorem rowsVisible_listed (i : Input) (r : Report) (h : i.translation.states.isEmpty = false) :
+    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.rowsVisible (i.translation.states.map (·.table))).toJson ∈ l := by
+  have hm : PrintedPremise.rowsVisible (i.translation.states.map (·.table)) ∈ rowsVisibleOf i.translation := by simp [rowsVisibleOf, h]
+  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.rowsVisible (i.translation.states.map (·.table))), ?_, rfl⟩⟩
+  simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
+  exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr (.inr hm)))))), rfl⟩
 
 /-- 題名: 検証の報告は、宣言されたどの契約も、Flowtract が加えたどの容量の前提も、実行の時点の前提も、読み飛ばした文が成功するという前提も、外部で確認する前提として、出どころとともに挙げる
 

@@ -149,13 +149,12 @@ the release in its `lakefile.toml`, from the tag that holds that package only:
 [[require]]
 name = "flowtract-formal"
 git = "https://github.com/januaraid/flowtract"
-rev = "lean-v0.1.0-dev.5"
+rev = "lean-v<version of your flowtract>"     # flowtract init writes it, flowtract --version prints it
 ```
 
-Development builds up to `v0.1.0-dev.2` used `rev = "v0.1.0-dev.N"` with
-`subDir = "formal"`. `flowtract upgrade --project <dir>` reports what to change for the
-release you run (and the changes of how specifications are written since), and changes
-those lines and `lean-toolchain` only with `--apply yes`.
+`flowtract upgrade --project <dir>` reports what to change for the
+release you run (and the steps for the specification, the contracts and the proofs), and changes
+`lakefile.toml` and `lean-toolchain` only with `--apply yes`.
 
 The revision must be the release your `flowtract` comes from: `verify` compares the
 semantics digest of the package the project is built against with its own, and a
@@ -271,7 +270,9 @@ unformalized conditions remain, and those are listed in the report and in the ca
 
 **External tables are described by assumptions stated in Lean; processing Flowtract cannot
 look into (a model, for example) by a contract declared in Lean.** A proof covers every
-behaviour the contract permits. Flowtract builds the stated assumptions
+behaviour the contract permits, and what the contract does not say is permitted: another result for
+the same input, NULL, any number of rows, a failure. How to write one, with an example to copy:
+[verify-guide.md](verify-guide.md) 3.1 (Japanese). Flowtract builds the stated assumptions
 into the proof goals, rejects proofs that use an unstated assumption, and reports the
 assumptions that have to be confirmed outside. Writing an assumption never makes an
 unsupported SQL feature verifiable. Within one pipeline project the upstream tables are
@@ -462,10 +463,9 @@ a file with a repeated object key or a number whose exponent is written with fiv
 more digits (a limit of the reader, not of JSON), a target whose dependency closure
 contains an incremental dbt model for which a required compile result was not given);
 4 something outside the supported range in the artifact as a
-whole or in the closure of the target (an unknown key, a node kind other than table,
-view, incremental or operation, a Dataform table compiled at run time (JiT), a declared feature
-without a formal meaning such as hooks or partition settings, an update method other
-than append or merge by key columns, a dbt model whose compiled code depends on the full-refresh flag
+whole or in the closure of the target (an unknown key, a node kind Flowtract does not know, a declared feature
+without a formal meaning, an update method it does not know; `docs/settings.md` says what becomes of
+each setting, a dbt model whose compiled code depends on the full-refresh flag
 in a way the model cannot express); 5 a failure of the processing itself (the reader
 cannot be started or its answer cannot be read).
 
@@ -558,7 +558,7 @@ apply:
   branch, so a source used only in the incremental branch is missing. This is reported,
   not repaired;
 - actions outside the dependency closure of the target that may write its tables
-  (Dataform operations, dbt hooks) are not analysed and do not refuse the target: that
+  are not analysed and do not refuse the target: that
   nothing outside the closure interferes is a premise to confirm outside. With `--target`
   the report lists the nodes outside the closure that are not supported nodes, and the SQL that
   the others run beside a query, operations included, in its
@@ -619,8 +619,8 @@ The supported range is listed in chapter 5 of [translate-guide.md](translate-gui
 reason, never approximated. What is judged is the tree the analyzer answers, not the
 keyword: pipe syntax (`|>`) is converted where the analyzer resolves it to the same
 kinds of nodes as the standard notation. A table may have columns of types without a
-meaning in the formal model (NUMERIC, GEOGRAPHY, …) as long as the statement neither
-reads nor outputs them; the answer lists them as left out, and that their content cannot
+meaning in the formal model as long as the statement neither
+reads nor outputs them (chapter 5 of the guide lists the types that have one); the answer lists them as left out, and that their content cannot
 change the result is a theorem of the specification. A call of a model or of an external
 function needs a contract declared in the Lean project (`contracts` in `[catalog]`);
 that the real processing satisfies the contract is a premise to confirm outside.

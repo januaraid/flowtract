@@ -53,16 +53,16 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
   使う関数の意味を決める名前。
 * `operation` — 操作の文の並び `cs`。`ws` は、自分の名前のほかに書くテーブル。残るのは `source` の挙げるもので、宣言した自分のテーブルと `ws` のうち、
   文が書いた最後の版が残っているもの（`GoogleSql.Tree.Names.kept`）である。期限で行が消えることは、ここでも書き加える（`operationCommands`）。 -/
-inductive Sends (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch) : Work → Prop
-  | query {v s} : source = .single v s → Sends desk tables moved n source b (.query [⟨n.name, v, s⟩])
-  | cached {s} : source = .cached s → Sends desk tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s⟩, ⟨n.name, true, s⟩])
+inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch) : Work → Prop
+  | query {v s} : source = .single v s → Sends desk ages tables moved n source b (.query [⟨n.name, v, s⟩])
+  | cached {s} : source = .cached s → Sends desk ages tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved⟩, ⟨n.name, true, s⟩])
   | script {w cs ms s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → ms.length = (w.commands (desk w.path) cs).length →
-      Sends desk tables moved n source b (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) cs) ms)
+      Sends desk ages tables moved n source b (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) cs) ms)
   | operation {texts cs s ws ns ms t} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none) texts cs s →
-      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startNames moved (tables.map (·.table))) n.name (operationCommands n tables s.fading cs) = .ok (ns, ms, t) →
+      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startNames moved (tables.map (·.table))) n.name (operationCommands ages n tables s.fading cs) = .ok (ns, ms, t) →
       source = .script ns (t.kept (operationOuts n ws)) →
-      Sends desk tables moved n source b (.script (startNames moved (tables.map (·.table))) (t.kept (operationOuts n ws)) (operationCommands n tables s.fading cs) ms)
+      Sends desk ages tables moved n source b (.script (startNames moved (tables.map (·.table))) (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading cs) ms)
 
 /-! ## The premises of the comparison -/
 
@@ -253,22 +253,31 @@ theorem step_fits (h : step sha i = .done format toFile d) {cs : List ContractDe
 /-! ## The comparison -/
 
 /-- What a node sends in a case, and the nodes it was turned into. -/
-theorem node_piece (h : step sha i = .done format toFile d) {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {raw : RawNode} {sql : String}
-    {snap : Bool} {n : CoreNode} (hn : n ∈ d.nodes) (hname : raw.name = n.name) (ho : Origin snap desk tables moved raw sql n.source) (b : GoogleSql.Core.Branch) :
-    ∃ w, Sends desk tables moved raw n.source b w ∧ (∀ outs, w.outs? = some outs → outs.map (·.2) = n.source.left n.name) ∧
+theorem node_piece (h : step sha i = .done format toFile d) {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {raw : RawNode} {sql : String}
+    {snap : Bool} {n : CoreNode} (hn : n ∈ d.nodes) (hname : raw.name = n.name) (ho : Origin snap desk ages tables moved raw sql n.source) (b : GoogleSql.Core.Branch) :
+    ∃ w, Sends desk ages tables moved raw n.source b w ∧ (∀ outs, w.outs? = some outs → outs.map (·.2) = n.source.left n.name) ∧
       ∀ T, (n.source.isUpdate = true → b.present = true → GoogleSql.Tree.Fits (n.columns.map (·.2)) (T n.name)) →
         GoogleSql.Tree.Turned T (n.source.names n.name) (n.source.nodes n.name b) w := by
   have made := fun hne => step_made h n hn hne fun _ => ⟨false, false⟩
   rw [← hname] at made ⊢
   cases hs : n.source with
-  | single v s => exact ⟨_, .query rfl, fun _ e => (by cases e), fun T _ => .query⟩
+  | single v s =>
+    rw [hs] at ho
+    generalize hS : GoogleSql.Tree.Stage.single v s = S at ho
+    cases ho with
+    | only hq hk hi hj hg =>
+      obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
+      obtain ⟨s, cs, ms, h1, h2, -⟩ := hg
+      exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2), fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its _ => GoogleSql.Tree.right_untyped rfl⟩
+    | query | view => rw [← hS]; exact ⟨_, .query rfl, fun _ e => (by cases e), fun T _ => .query⟩
+    | script | update | operation | keeps => cases hS
   | cached s => exact ⟨_, .cached rfl, fun _ e => (by cases e), fun T _ => .query⟩
   | script ns outs =>
     rw [hs] at ho
     generalize hS : GoogleSql.Tree.Stage.script ns outs = S at ho
     cases ho with
-    | query | view => rcases stageOf_forms snap raw.kind _ with e | e <;> cases hS.trans e
-    | update | keeps => cases hS
+    | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e <;> cases hS.trans e
+    | only | update | keeps => cases hS
     | script hq hk hi hj hg =>
       obtain ⟨rfl, -⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
       obtain ⟨s, cs, ms, h1, h2, -⟩ := hg
@@ -288,8 +297,8 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     rw [hs] at ho made
     generalize hS : GoogleSql.Tree.Stage.update c u rf = S at ho
     cases ho with
-    | query | view => rcases stageOf_forms snap raw.kind _ with e | e <;> cases hS.trans e
-    | script | operation => cases hS
+    | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e <;> cases hS.trans e
+    | script | only | operation => cases hS
     | @update inc creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols hr hall =>
       obtain ⟨rfl, rfl, rfl⟩ := GoogleSql.Tree.Stage.update.inj hS.symm
       subst hcols
@@ -364,7 +373,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
 /-- 意味: 渡された変換のノード `n` が、場合 `b` に実行するものが `w` であること。成果物にあるそのノードの SQL と、枠組みが送るジョブの文字列から来る。 -/
 def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (n : CoreNode) (b : GoogleSql.Core.Branch) (w : Work) : Prop :=
   ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved,
-    Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) tables moved raw n.source b w
+    Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) i.ages tables moved raw n.source b w
 
 /-- **The delivered trees permit what the statements of this run permit.**
 
