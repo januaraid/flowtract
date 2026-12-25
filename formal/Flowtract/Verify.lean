@@ -124,7 +124,7 @@ variable {m : Model} {as bs : List AssumptionDef} {db : Database} {all : List Go
 /-- 題名: 入力が宣言に合うのは、どの入力テーブルも存在し、その行がどれも宣言どおりの行であるときに限る -/
 theorem inputsConform_iff : inputsConform m db ↔ ∀ t ∈ m.inputs, ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r := Iff.rfl
 
-theorem Admissible.mono [RunMoment] (h : ∀ a ∈ as, a ∈ bs) (hb : Admissible m bs db) : Admissible m as db :=
+theorem Admissible.mono {_ : RunMoment} (h : ∀ a ∈ as, a ∈ bs) (hb : Admissible m bs db) : Admissible m as db :=
   ⟨hb.1, fun a ha => hb.2 a (h a ha)⟩
 
 theorem inputsConform.fits (h : inputsConform m db) : (m.decls all).Fits db := by
