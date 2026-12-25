@@ -134,13 +134,15 @@ structure Gathered where
   seen : NameSet := {}
   decls : Array Decl := #[]
 
+/-- As an extraction. Its declarations do not say on which axioms they depend: the verifier asks that of the re-checked
+environment (`Kernel.axiomsOf`). -/
 def Gathered.extraction (g : Gathered) : Extraction := { modules := [], decls := g.decls.toList, index := [], problems := [] }
 
 /-- The declarations the roots reach, added to those of `before`, which were read from **the same environment**: `before` holds
 everything its names reach, so nothing of it is read a second time. -/
 def extended (env : Environment) (own : Name → Bool) (source : Generator.Source) (before : Gathered) (roots : List Name) : IO Gathered := do
   let t : Generator.Target :=
-    { env, modules := {}, source, origin := s!"Lean {Lean.versionString}" }
+    { env, modules := {}, source, origin := s!"Lean {Lean.versionString}", axioms := false }
   let act : MetaM (NameSet × Array Decl) := (gather t own roots before.seen before.decls).run' {}
   let ((seen, decls), _) ← act.run'.toIO
     { fileName := "<verify>", fileMap := default, maxHeartbeats := 0 } { env }

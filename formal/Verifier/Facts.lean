@@ -193,6 +193,8 @@ def statedRows (l : Kernel.Loaded) (n : Name) : Option Verify.WitnessRows := do
 /-- The state of the re-check: the environment re-checked so far. -/
 structure Checked where
   env : Environment
+  /-- What the walks for axioms already know of `env`. -/
+  refs : Kernel.Refs := {}
 
 /-- Adds to the re-checked environment the declarations outside the Lean distribution that
 the constants `names` reach and that are not in it yet, and then the declarations `extra`.
@@ -204,7 +206,7 @@ def extend (l : Kernel.Loaded) (names : List Name) (extra : List ConstantInfo) :
   let todo := extra.foldl (fun acc c => acc.insert c.name c) todo
   match ← Kernel.replay cur todo with
   | .ok env =>
-    set ({ env } : Checked)
+    modify fun c => { c with env }
     return .yes
   | .error message =>
     if ← Kernel.noAnswer message then
@@ -280,14 +282,16 @@ def theoremFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name
   let digest := x.digest [name.toString]
   match ← Kernel.replay cur todo with
   | .ok env =>
-    set ({ env } : Checked)
+    let refs ← modifyGet fun c => (c.refs, { c with refs := {} })
+    let (axioms, refs) := Kernel.axiomsOf env name refs
+    set ({ env, refs } : Checked)
     return { name, present := true, digest := digest.getD "", goal := g
              typeMatches := if env.contains name then Kernel.proves env bridge goal else .no
              replayed := if !env.contains name then .no
                else if digest.isNone then
                  .failed ("the content identity of the theorem " ++ name.toString ++ " could not be computed")
                else .yes
-             axioms := Kernel.axiomsOf env name }
+             axioms }
   | .error message =>
     let unanswered ← Kernel.noAnswer message
     return { name, present := true, digest := digest.getD "", goal := g
@@ -296,7 +300,7 @@ def theoremFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name
                  .failed ("the kernel gave no answer for " ++ name.toString ++ ": " ++
                    (message.splitOn "\n").getLast!)
                else .no
-             axioms := Kernel.axiomsOf l.env name }
+             axioms := (Kernel.axiomsOf l.env name).1 }
 
 /-- The fact of a satisfiability theorem, and what it shows about the rows of the input tables as far as
 the kernel accepts it (`Verify.certShown`). -/
