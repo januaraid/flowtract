@@ -740,6 +740,52 @@ def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSq
     [("text", .str (if confirmed then causeScope
       else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact.")), ("namesText", .str namesScope)])
 
+/-- 意味: 反例の実行で、スクリプトの条件の付いた文が実行されたかについての説明。`none` は、分からなかったとき。 -/
+def branchesText (known : Bool) : String :=
+  (if known then "Which statements the run of this counterexample took. Computed by Flowtract from the data, for the run in which the engine makes no choice of its own and which ends as shown; the Lean kernel did not confirm it. "
+    else "Which statements the run of this counterexample took is not known: the run in which the engine makes no choice of its own does not end as shown. ") ++
+    Translate.conditionsText
+
+/-- 意味: 条件のテーブル `flag` を作るノードの名前。 -/
+def branchNode (i : Input) (flag : String) : Option String :=
+  (i.translation.nodes.find? fun n => flag.startsWith (n.name ++ "/")).map (·.name)
+
+/-- 意味: 条件 1 つについて、反例の実行でどうなったかを述べる言葉。 -/
+def branchLine (i : Input) (x : String × Option Bool) : String :=
+  (match branchNode i x.1 with
+    | some n => n ++ ": "
+    | none => "") ++ match Translate.scriptCondition? x.1, x.2 with
+    | some c, some b => Translate.conditionName x.1 ++ (if b then " was taken: its statements were run" else " was not taken: its statements were not run") ++
+        match c.other, b with
+        | false, true => " (the condition was TRUE)"
+        | false, false => " (the condition was FALSE or NULL, or an enclosing branch was not taken)"
+        | true, true => " (the condition was FALSE or NULL)"
+        | true, false => " (the condition was TRUE, or an enclosing branch was not taken)"
+    | none, some b => Translate.conditionName x.1 ++ (if b then " was TRUE: its statements were run" else " was not TRUE: its statements were not run")
+    | _, none => Translate.conditionName x.1 ++ " was not reached: the run failed before it"
+
+/-- 意味: 反例の実行で、スクリプトの条件の付いた文が実行されたかを述べる項目。条件の付いた文が無ければ、項目も無い。 -/
+def branchFields (i : Input) (cx : Counterexample) : List (String × Json) :=
+  let m := cx.model i.model
+  if (gateFlags m.nodes).isEmpty then [] else
+    let known := cx.branches m
+    [("branches", .obj [("confirmedByKernel", .bool false),
+      ("conditions", match known with
+        | none => .null
+        | some l => .arr (l.map fun x => .obj [("node", optStr (branchNode i x.1)),
+            ("condition", ((Translate.scriptCondition? x.1).map fun c => nat c.number).getD .null),
+            ("otherSide", ((Translate.scriptCondition? x.1).map fun c => .bool c.other).getD .null),
+            ("taken", (x.2.map .bool).getD .null), ("text", .str (branchLine i x))])),
+      ("text", .str (branchesText known.isSome))])]
+
+/-- 意味: 文の報告での、反例の実行で実行された文の行。 -/
+def branchLines (i : Input) (cx : Counterexample) : List String :=
+  let m := cx.model i.model
+  if (gateFlags m.nodes).isEmpty then [] else
+    match cx.branches m with
+    | none => ["        " ++ branchesText false]
+    | some l => ["        " ++ branchesText true] ++ l.map fun x => "          " ++ branchLine i x
+
 def builtinValueLine (x : GoogleSql.Core.BuiltinValue) : String :=
   (match x.node with
     | some n => "in node " ++ n ++ ": "
@@ -794,7 +840,7 @@ the note of the author, marked as not checked.
 （対象の列の名前つきの出力のテーブル、またはエラーと、述べていればその場所）。作成者の覚え書き（Flowtract が
 確かめていないことを明記する）。 -/
 def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) : Json :=
-  .obj [("case", if i.model.states.isEmpty then .null else .obj
+  .obj <| [("case", if i.model.states.isEmpty then .null else .obj
       [("tablesThatKeepTheirContent", .arr (i.model.states.map fun t =>
         .obj [("table", .str t.table), ("beforeTheRun", .str (if (cx.case t.table).present then "present" else "absent")),
           ("fullRefresh", .bool (cx.case t.table).refresh)])),
@@ -826,7 +872,7 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
     ("evaluation", .obj [("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
       ("text", .str (referenceText cx.reference))]),
     ("authorNote", .obj [("text", .str cx.note),
-      ("checkedByFlowtract", .bool false)])]
+      ("checkedByFlowtract", .bool false)])] ++ branchFields i cx
 
 /-- What the fact table says is wrong with a counterexample candidate, in words; empty when
 the counterexample is confirmed. A candidate with a problem is **not** a counterexample,
@@ -1860,6 +1906,7 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
         (match cx.cause with
           | some c => causeLines i confirmed cx c
           | none => ["          " ++ noCauseText])) ++
+  branchLines i cx ++
   [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceText cx.reference] ++
   (if cx.note.isEmpty then [] else
     ["        note of the author (an explanation, NOT checked by Flowtract): " ++ cx.note])
@@ -2319,6 +2366,9 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   (if i.model.clocks.isEmpty then "" else ", that the statements that\nuse the current time, and the one that makes the target, begin from 2000-01-01 on and before 2100-01-01 (UTC), in the order of the run") ++ ".\n" ++
   (if made.isEmpty then "" else "NOT VERIFIED is the processing that makes the rows of these input tables (a dbt seed, or a Dataform table\ndeclared disabled): " ++
     ", ".intercalate (made.map inComment) ++ ".\nWhat a proof needs of their rows has to be a stated assumption.\n") ++
+  (match i.model.nodes.flatMap Translate.conditionLines with
+    | [] => ""
+    | ls => "Statements that a script runs on a condition. " ++ Translate.conditionsText ++ "\n" ++ String.join (ls.map fun x => "* " ++ inComment x ++ "\n")) ++
   "A verification is established only if the goal of normal execution (`normalExecution`) is\nproved as well.\n-/\n\n" ++
   "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
   (match i.model.plain? with
@@ -2388,8 +2438,8 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     limit := limit
     lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
       match n.stage with
-        | .result q _ | .view q _ => (relSyn q).lean ""
-        | x => (stageSyn x).lean ""
+        | .result q ⟨_, _, none⟩ | .view q _ => (relSyn q).lean ""
+        | x => String.join ((Translate.conditionLines (n.name, x)).map fun l => "-- " ++ inComment l ++ "\n") ++ (stageSyn x).lean ""
     goalText := fun g => (i.spec.propositions.zip i.system.allPropositions).findSome? fun (ps, p) =>
       if genGoal i.spec i.impl.version ps (i.spec.statedFor ps) = g then
         some (

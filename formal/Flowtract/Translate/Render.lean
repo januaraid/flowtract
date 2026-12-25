@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.Flag
 import Flowtract.Schema.Import
 import Flowtract.Translate.Contracts
 
@@ -29,12 +30,13 @@ open Flowtract.GoogleSql.Core (Rel Expr SqlType Value Datum Row Fn DatePart Dir 
 /-! ## A tree of named parts -/
 
 /-- 意味: 書き出すための木。`node` は構成子とその名前つきの引数、`tuple` は名前つきの項目を持つ構造体、`line` は、Lean のソースで改行してから
-書く部分。 -/
+書く部分、`absent` は、値が無く、JSON では項目ごと書かない部分。 -/
 inductive Syn where
   | node (kind : String) (args : List (String × Syn))
   | tuple (fields : List (String × Syn))
   | list (xs : List Syn)
   | none
+  | absent
   | some (x : Syn)
   | str (s : String)
   | nat (n : Nat)
@@ -47,7 +49,7 @@ def Syn.json : Syn → Json
   | .node k args => .obj (("kind", .str k) :: Syn.jsonFields args)
   | .tuple fs => .obj (Syn.jsonFields fs)
   | .list xs => .arr (Syn.jsonAll xs)
-  | .none => .null
+  | .none | .absent => .null
   | .some x | .line x => x.json
   | .str s => .str s
   | .nat n => .num (toString n)
@@ -55,6 +57,7 @@ def Syn.json : Syn → Json
   | .bool b => .bool b
 def Syn.jsonFields : List (String × Syn) → List (String × Json)
   | [] => []
+  | (_, .absent) :: xs => Syn.jsonFields xs
   | (n, x) :: xs => (n, x.json) :: Syn.jsonFields xs
 def Syn.jsonAll : List Syn → List Json
   | [] => []
@@ -68,7 +71,7 @@ def Syn.lean (ind : String) : Syn → String
   | .node k args => "(." ++ k ++ Syn.leanArgs ind args ++ ")"
   | .tuple fs => "⟨" ++ ", ".intercalate (Syn.leanFields ind fs) ++ "⟩"
   | .list xs => "[" ++ ", ".intercalate (Syn.leanAll ind xs) ++ "]"
-  | .none => "none"
+  | .none | .absent => "none"
   | .some x => "(some " ++ x.lean ind ++ ")"
   | .str s => leanStr s
   | .nat n => toString n
@@ -313,9 +316,14 @@ def contractStatement (constant : String) (reader : Option String) (c : Contract
 
 /-! ## The processing of a node -/
 
-/-- 意味: 順に実行する文の並びを書いたもの。文ごとに、結果の名前、問い合わせ、列の型。 -/
+/-- 意味: 文を実行する条件を書いたもの。条件の変数を持つテーブルと、文の直前の、書くテーブルの内容の名前。 -/
+def gateSyn : Option GoogleSql.Core.Gate → Syn
+  | none => .absent
+  | some g => .some (.tuple [("runsOnlyIfTrue", .str g.flag), ("otherwiseKeeps", optSyn .str g.before)])
+
+/-- 意味: 順に実行する文の並びを書いたもの。文ごとに、結果の名前、問い合わせ、列の型と、あれば、文を実行する条件。 -/
 def segmentSyn (s : Segment) : Syn :=
-  .list (s.map fun x => .line (.tuple [("name", .str x.1), ("query", relSyn x.2.rel), ("types", .list (x.2.cols.map typeSyn))]))
+  .list (s.map fun x => .line (.tuple [("name", .str x.1), ("query", relSyn x.2.rel), ("types", .list (x.2.cols.map typeSyn)), ("condition", gateSyn x.2.gate)]))
 
 /-- 意味: スクリプトの後に読めるテーブルを書いたもの。テーブルの名前、最後の内容の名前、列の型。 -/
 def outputSyn (o : GoogleSql.Core.Output) : Syn :=
@@ -330,6 +338,7 @@ def updateSyn (u : GoogleSql.Core.Update) : Syn :=
 def stageSyn : Stage → Syn
   | .table q cols => .node "table" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .reading q cols => .node "reading" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
+  | .result q d => .node "result" [("query", .line (relSyn q)), ("rows", .line (.tuple [("types", .list (d.types.map typeSyn)), ("asRead", .bool d.asRead), ("condition", gateSyn d.gate)]))]
   | .view q cols => .node "view" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .cached q cols => .node "cached" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .script s outs => .node "script" [("statements", segmentSyn s), ("outputs", .line (.list (outs.map outputSyn)))]
@@ -340,15 +349,60 @@ def stageSyn : Stage → Syn
 def stageFields : Stage → List (String × Json)
   | .table q _ | .view q _ | .cached q _ => [("query", (relSyn q).json)]
   | .reading q _ => [("query", (relSyn q).json), ("rowsAsRead", .bool true)]
+  | .result q d => [("query", (relSyn q).json), ("rowsAsRead", .bool d.asRead), ("condition", (gateSyn d.gate).json)]
   | .script s outs => [("statements", (segmentSyn s).json), ("outputs", .arr (outs.map fun o => (outputSyn o).json))]
   | .update u => [("cases", (updateSyn u).json)]
 
+/-! ## The conditions of a script, in words -/
+
+/-- 意味: スクリプトの、文を実行するかどうかを決める条件 1 つを、人に分かる言葉で指すもの。`number` は、IF と CASE の条件のうち、文を実行するかどうかを決めるものを、
+書かれた順に 1 から数えた番号（CASE の WHEN と ELSEIF も、1 つずつ数える）。`other` なら、その条件が成り立たないときの側（ELSE）。 -/
+structure ScriptCondition where
+  number : Nat
+  other : Bool
+  deriving DecidableEq
+
+/-- 意味: 条件の値を持つテーブル `flag` が、スクリプトのどの条件のものか。条件のテーブルの名前でなければ「なし」。 -/
+def scriptCondition? (flag : String) : Option ScriptCondition :=
+  ((String.ofList (flag.toList.reverse.takeWhile Char.isDigit).reverse).toNat?.filter fun k => flag.endsWith (":" ++ GoogleSql.Tree.openName k)).map
+    fun k => ⟨k / 2 + 1, k % 2 == 1⟩
+
+/-- 意味: 条件のテーブル `flag` を、報告と作業パッケージで指す言葉。 -/
+def conditionName (flag : String) : String :=
+  match scriptCondition? flag with
+  | some c => (if c.other then "the ELSE side of condition " else "condition ") ++ toString c.number ++ " of the script"
+  | none => "a condition of the script"
+
+/-- 意味: 文の並び `s` の、文を実行する条件。 -/
+def segmentGates (s : Segment) : List GoogleSql.Core.Gate := s.filterMap (·.2.gate)
+
+/-- 意味: ノードの文を実行する条件のテーブル。同じものは 1 つにする。 -/
+def stageConditions : Stage → List String
+  | .result _ d => d.gate.toList.map (·.flag)
+  | .view .. | .cached .. => []
+  | .script s _ => ((segmentGates s).map (·.flag)).eraseDups
+  | .update u => ((segmentGates (u.create ++ u.update ++ u.refresh.getD [])).map (·.flag)).eraseDups
+
+/-- 意味: 条件の番号の数え方と、条件が成り立たないときの文の扱いについての説明。 -/
+def conditionsText : String :=
+  "The conditions of a script that are numbered are those of IF, ELSEIF and WHEN that decide whether a statement is run, in the order of the text. A statement is run if its condition is TRUE. If it is FALSE or NULL, or if an enclosing branch is not taken, the statement is not run: nothing of it is computed, it cannot fail, and the table it writes keeps its content."
+
+/-- 意味: ノード `n` の条件を、名前ごとに言葉で述べた行。 -/
+def conditionLines (n : String × Stage) : List String :=
+  (stageConditions n.2).map fun f => "`" ++ f ++ "` holds whether the statements under " ++ conditionName f ++ " of " ++ n.1 ++ " are run"
+
 /-! ## JSON -/
+
+/-- 意味: 答えの中での、ノードの条件の項目。条件の付いた文が無ければ、項目も無い。 -/
+def conditionFields (x : Stage) : List (String × Json) :=
+  match stageConditions x with
+  | [] => []
+  | fs => [("conditions", .arr (fs.map fun f => .obj [("table", .str f), ("text", .str (conditionName f))])), ("conditionsText", .str conditionsText)]
 
 def nodeJson (n : CoreNode) : Json :=
   .obj <| [("name", .str n.name), ("kind", .str n.kind), ("definitionDigest", .str n.definitionDigest),
     ("columns", .arr (n.columns.map fun c => .obj [("name", .str c.1), ("type", .str c.2.text)])),
-    ("dependencies", strs n.dependencies), ("reads", strs n.reads), ("unread", strs n.unread), ("calls", .arr (n.calls.map fun c => (calleeSyn c).json))] ++ stageFields n.stage
+    ("dependencies", strs n.dependencies), ("reads", strs n.reads), ("unread", strs n.unread), ("calls", .arr (n.calls.map fun c => (calleeSyn c).json))] ++ stageFields n.stage ++ conditionFields n.stage
 
 /-- The columns of a declared table: those of the model with their positions, and those left out. -/
 def sourceJson (t : Schema.Table) : Json :=
@@ -449,6 +503,9 @@ def Delivered.render (d : Delivered) : String :=
   String.join ((trustStatements ++ d.contracts.map (contractStatement d.contractsConstant d.reader) ++
       ["The schemas of the external input tables are the ones declared in Lean (`inputs`); that the real tables have them is an outside premise."]).map
     fun x => "* " ++ commentSafe x ++ "\n") ++
+  (match d.stages.flatMap conditionLines with
+    | [] => ""
+    | ls => "\nStatements that a script runs on a condition. " ++ conditionsText ++ "\n\n" ++ String.join (ls.map fun x => "* " ++ commentSafe x ++ "\n")) ++
   "\nTo be confirmed outside Flowtract:\n\n" ++
   String.join (d.toConfirm.map fun x => "* " ++ commentSafe x ++ "\n") ++
   "-/\n\n" ++

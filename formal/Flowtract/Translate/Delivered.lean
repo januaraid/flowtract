@@ -424,8 +424,11 @@ theorem SameData.set {D D' : Core.Decls} (h : SameData D D') (n : String) (cols 
   ⟨congrArg (fun (T : String → Option (List SqlType)) m => @ite _ (m = n) (Core.nameEq m n) (some cols) (T m)) h.tables, h.contracts⟩
 
 theorem SameData.left {D D' : Core.Decls} (h : SameData D D') (n : String) : ∀ d : Core.Delivery, SameData (D.left n d) (D'.left n d)
-  | ⟨ts, false⟩ => h.set n ts
-  | ⟨_, true⟩ => ⟨congrArg (fun (T : String → Option (List SqlType)) m => @ite _ (m = n) (Core.nameEq m n) none (T m)) h.tables, h.contracts⟩
+  | ⟨ts, false, _⟩ => h.set n ts
+  | ⟨_, true, _⟩ => ⟨congrArg (fun (T : String → Option (List SqlType)) m => @ite _ (m = n) (Core.nameEq m n) none (T m)) h.tables, h.contracts⟩
+
+theorem SameData.delivery {D D' : Core.Decls} (h : SameData D D') (d : Core.Delivery) : d.typed D = d.typed D' := by
+  simp only [Core.Delivery.typed, h.tables]
 
 theorem SameData.type {D D' : Core.Decls} (h : SameData D D') : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
   | .scan n, _ => by simp [Rel.type?, h.tables]
@@ -451,7 +454,7 @@ theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views
     Closure.typed D vs nodes = Closure.typed D' vs nodes
   | _, _, _, _, [] => rfl
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed h _ rest]
-  | _, _, h, vs, (n, .result q d) :: rest => by simp only [Closure.typed, h.type, SameData.typed (h.left n d) vs rest]
+  | _, _, h, vs, (n, .result q d) :: rest => by simp only [Closure.typed, h.type, h.delivery, SameData.typed (h.left n d) vs rest]
 
 theorem SameData.segment {D D' : Core.Decls} (h : SameData D D') (vs : Views) (outs : List (String × List SqlType)) (s : Segment) :
     s.ok D vs outs = s.ok D' vs outs := by simp only [Segment.ok, SameData.typed h]
@@ -463,7 +466,7 @@ theorem SameData.sets : ∀ (outs : List (String × List SqlType)) {D D' : Core.
 theorem SameData.stages : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (es : Stages), Stages.typed D vs es = Stages.typed D' vs es
   | _, _, _, _, [] => rfl
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
-  | _, _, h, vs, (n, .result q d) :: rest => by simp only [Stages.typed, h.type, SameData.stages (h.left n d) vs rest]
+  | _, _, h, vs, (n, .result q d) :: rest => by simp only [Stages.typed, h.type, h.delivery, SameData.stages (h.left n d) vs rest]
   | _, _, h, vs, (n, .cached q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
   | _, _, h, vs, (n, .script s outs) :: rest => by
     simp only [Stages.typed, h.segment, SameData.stages (SameData.sets (outs.map Core.Output.told) h) vs rest]

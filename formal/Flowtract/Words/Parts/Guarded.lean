@@ -28,4 +28,27 @@ reading_phrase gdCutFlag (c : Tree.Cut) : "{c}から作る文を実行するか�
 reading_phrase gdItemGate (i : Tree.Script.Item) : "{i}を実行するかどうかを決める変数の名前（無ければ値なし）" := Tree.Script.Item.gate i
 reading_phrase gdChanging : "行だけを変える文の、構文木での種類の一覧" := Tree.changingStatements
 
+reading_phrase gdGateIdle (g : Core.Gate) (ts : List Core.SqlType) : "{g}が成り立たないときに、列の型{ts}の文の代わりに計算するもの"
+  note "文の直前の内容。無ければ、行の無い結果。" := Core.Gate.idle g ts
+reading_phrase gdGateOpen (g : Core.Gate) (db : Core.Database) : "{db}で{g}が成り立つかどうか" note "変数のテーブルが、TRUE の値 1 つだけの 1 行であるとき、そのときに限る。" := Core.Gate.open g db
+reading_phrase gdPick (d : Core.Delivery) (db : Core.Database) (q : Core.Rel) : "{db}で、{d}の条件に応じて実際に計算する問い合わせ（書かれた問い合わせは{q}）"
+  note "条件が無いか成り立てば、書かれた問い合わせ。成り立たなければ、書かれた問い合わせのどの部分も計算せず、文の直前の内容を渡す。" := Core.Delivery.pick d db q
+reading_phrase gdDeliveryReads (d : Core.Delivery) : "{d}の条件のために読むテーブル" note "条件が成り立つかどうかによらない。" := Core.Delivery.reads d
+reading_phrase gdDeliveryTyped (D : Core.Decls) (d : Core.Delivery) : "{D}のもとで、{d}の条件に型が付くかどうか" := Core.Delivery.typed D d
+reading_phrase gdDeliveryBare (d : Core.Delivery) (E : String → Bool) : "{d}の文を実行しないとき、残る行が無いかどうか（行の無いテーブルは{E}による）" := Core.Delivery.bare d E
+reading_phrase gdMadeGate (m : Core.Made) : "{m}を作る文を実行する条件（無ければ値なし）" := m.gate
+reading_phrase gdMadeDelivery (m : Core.Made) : "{m}の、結果の行の渡し方" := m.delivery
+reading_phrase gdMadeReads (m : Core.Made) : "{m}を作る文と、その条件が読むテーブル" := m.reads
+reading_phrase gdNodeGate (x : Tree.Node) : "{x}の文を実行する条件（無ければ値なし）" := x.gate
+reading_phrase gdCommandGated (f : String) (c : Tree.Command) : "変数{f}が TRUE のときだけ実行する文{c}" := Tree.Command.gated f c
+reading_phrase gdOpened (l : List Tree.Stored) : "{l}は、値が TRUE の、ちょうど 1 行である" := Tree.Opened l
+reading_phrase gdKeeps (s : Tree.Stmt) (b : String) : "{s}を実行しない代わりに、テーブル{b}の行を変えずに渡す文" := Tree.Stmt.keeps s b
+reading_phrase gdRan (T : Tree.Tables) (M : Tree.Meaning) (its : List (String × Tree.Item)) (g : Option Core.Gate) (s : Tree.Stmt)
+    (r : Except Core.Err (List (List Core.Value))) : "前のノード{its}と入力{T}の上で、条件{g}の付いた文{s}が、評価{M}のもとで、結果{r}になりうる"
+  note "条件の変数の計算が失敗していれば、文も失敗する。" := Tree.Ran T M its g s r
+reading_phrase gdNodeGated (D : Tree.Decls) (C : Core.Decls) (vs : Core.Views) (x : Tree.Node) (ts : List Core.SqlType) :
+    "{x}の条件が読むものが、列の型{ts}に合ってそろっているかどうか（解析木の宣言は{D}、形式モデルの宣言は{C}、ビューは{vs}）" := Tree.Node.gated D C vs x ts
+reading_phrase gdNodeOnly (p : String → Bool) (x : Tree.Node) : "{x}が、{p}を満たす名前のテーブルだけを読むかどうか" note "条件の変数のテーブルと、文の直前の内容も、読むものに数える。" := Tree.Node.only p x
+reading_phrase gdChanges (c : Tree.Command) : "{c}が行を変えるテーブルの、文の直前の内容の名前（行を変えない文なら値なし）" := Tree.Command.changes c
+
 end Flowtract.Words

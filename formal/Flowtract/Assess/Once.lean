@@ -608,7 +608,7 @@ def singleConv (C : GoogleSql.Core.Decls) (vs : Views) (taken : Bool) (n : Strin
   if !plan.tables.all fun n => decide (n ≠ GoogleSql.Core.workName) && (C.tables n).isSome then GoogleSql.Tree.bad "pipeline" s!"{n} reads a table that is not there"
   let cols := names.zip ts
   if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ names then GoogleSql.Tree.bad "pipeline" s!"the columns of {n}"
-  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .result r ⟨ts, k⟩⟩
+  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .result r ⟨ts, k, none⟩⟩
 
 /-- 意味: 1 つのノードの変換。 -/
 def stageConv (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (vs : Views) (x : String × GoogleSql.Tree.Stage) : GoogleSql.Tree.V GoogleSql.Tree.Converted :=
@@ -635,7 +635,7 @@ def stagesConv (uses : Callee → Bool) (visible : String → Option Layout) (C 
     let visible' := ((declared cs visible uses).grow c.outs).tables
     match c.stage with
     | .view r _ | .cached r _ => .ok (c :: (← stagesConv uses visible' C ((c.name, vs.plan r) :: vs) rest))
-    | .result _ ⟨_, true⟩ => .ok (c :: (← stagesConv uses visible' C vs rest))
+    | .result _ ⟨_, true, _⟩ => .ok (c :: (← stagesConv uses visible' C vs rest))
     | _ => .ok (c :: (← stagesConv uses visible' (GoogleSql.Tree.growTables C c.outs) vs rest))
 
 theorem stageConv_single {D : GoogleSql.Tree.Decls} {C : GoogleSql.Core.Decls} {vs : Views} {n : String} {v : Bool} {s : Stmt} {found r}
@@ -674,14 +674,14 @@ theorem stagesConv_cons (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (v
     GoogleSql.Tree.stagesConv D C vs (x :: rest) = stageConv D C vs x >>= fun c =>
       match c.stage with
       | .view r _ | .cached r _ => GoogleSql.Tree.stagesConv (D.grow c.outs) C ((c.name, vs.plan r) :: vs) rest >>= fun l => .ok (c :: l)
-      | .result _ ⟨_, true⟩ => GoogleSql.Tree.stagesConv (D.grow c.outs) C vs rest >>= fun l => .ok (c :: l)
+      | .result _ ⟨_, true, _⟩ => GoogleSql.Tree.stagesConv (D.grow c.outs) C vs rest >>= fun l => .ok (c :: l)
       | _ => GoogleSql.Tree.stagesConv (D.grow c.outs) (GoogleSql.Tree.growTables C c.outs) vs rest >>= fun l => .ok (c :: l) := by
   obtain ⟨n, x⟩ := x
   unfold stageConv
   cases x with
   | single v s =>
     simp only [GoogleSql.Tree.stagesConv]
-    cases GoogleSql.Tree.nodesConv D C vs [⟨n, v, s⟩] with
+    cases GoogleSql.Tree.nodesConv D C vs [⟨n, v, s, none⟩] with
     | error e => rfl
     | ok cl =>
       simp only [bind, Except.bind]
@@ -750,7 +750,7 @@ def singleBy (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCo
   if r.type? (C.over ks) [] ≠ some ts then GoogleSql.Tree.bad "pipeline" s!"the types of {n} differ with the views in place"
   let cols := names.zip ts
   if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ names then GoogleSql.Tree.bad "pipeline" s!"the columns of {n}"
-  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .result r ⟨ts, k⟩⟩
+  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .result r ⟨ts, k, none⟩⟩
 
 theorem singleBy_eq {C : GoogleSql.Core.Decls} {vs : Views} {ks : GoogleSql.Core.ViewCols} (h : vs.Typed C ks) (taken : Bool) (n : String) (v k : Bool)
     (names : List String) (found : List (String × SqlType)) (r : Rel) : singleBy C vs ks taken n v k names found r = singleConv C vs taken n v k names found r := by
@@ -802,7 +802,7 @@ def stagesOnce (uses : Callee → Bool) (visible : String → Option Layout) (C 
     | .view r ts | .cached r ts =>
       if r.type? (C.over ks) [] = some ts ∧ r.readsWork = false then .ok (c :: (← stagesOnce uses visible' C ((c.name, vs.plan r) :: vs) ((c.name, ts) :: ks) rest))
       else .ok (c :: (← stagesConv uses visible' C ((c.name, vs.plan r) :: vs) rest))
-    | .result _ ⟨_, true⟩ => .ok (c :: (← stagesOnce uses visible' C vs ks rest))
+    | .result _ ⟨_, true, _⟩ => .ok (c :: (← stagesOnce uses visible' C vs ks rest))
     | _ =>
       if GoogleSql.Tree.newTables C c.outs then .ok (c :: (← stagesOnce uses visible' (GoogleSql.Tree.growTables C c.outs) vs ks rest))
       else .ok (c :: (← stagesConv uses visible' (GoogleSql.Tree.growTables C c.outs) vs rest))

@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Constant
+import Flowtract.GoogleSql.Tree.Script.Flag
 import Flowtract.GoogleSql.Tree.Script.Loops
 import Flowtract.GoogleSql.Tree.Script.Dynamic
 import Flowtract.GoogleSql.Core.Contract
@@ -793,9 +794,6 @@ def spanText (sql : String) (p : Nat × Nat) : V String :=
   match textAt sql p with
   | some s => .ok s
   | none => refuse (.inconsistent "script" "a place that is not in the text")
-
-/-- 意味: 条件が成り立ったかどうかを持つ変数の名前。`k` は、`Control.Op.flag` の番号。 -/
-def openName (k : Nat) : String := "flowtract_if_" ++ toString k
 
 /-- 意味: `CASE x` の `x` の値を持つ変数の名前。`n` は、`x` の始まりのバイト。 -/
 def caseName (n : Nat) : String := "flowtract_case_" ++ toString n
