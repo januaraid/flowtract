@@ -29,7 +29,7 @@ reading_phrase gdDmlUnder (t : Tree.Target) (f : Tree.Flag) (d : Tree.Dml) : "{f
 reading_phrase gdGated (s : Tree.Scope) (n : String) (cs : List Tree.Command) :
     "行を変える文{cs}を、変数{n}が TRUE のときだけ実行するようにしたもの（{s}に変数が無いか、行を変える文でなければ断る理由）" := Tree.Scope.gated s n cs
 reading_phrase gdUnprotectedOutside (m : Proto.Msg) : "解析器の答え{m}の走査の外に、問い合わせを含む式か、組み込みでない関数の呼び出しがあるかどうか" := Tree.unprotectedOutside m
-reading_phrase gdItemUnsafe (i : Tree.Script.Item) (m : Proto.Msg) : "{i}は一部の道でだけ実行する文で、解析器の答え{m}に、実行しない道でも計算されうる式があるかどうか" := Tree.Script.Item.unsafe i m
+reading_phrase gdItemExposed (i : Tree.Script.Item) (m : Proto.Msg) : "{i}は一部の道でだけ実行する文で、解析器の答え{m}に、実行しない道でも計算されうる式があるかどうか" := Tree.Script.Item.exposed i m
 reading_phrase gdCutFlag (c : Tree.Cut) : "{c}から作る文を実行するかどうかを決める変数の名前（文字列に条件を書き入れた文と、いつも実行する文では値なし）" := Tree.Cut.flag? c
 reading_phrase gdItemGate (i : Tree.Script.Item) : "{i}を実行するかどうかを決める変数の名前（無ければ値なし）" := Tree.Script.Item.gate i
 reading_phrase gdChanging : "行だけを変え、条件を後から付けられる文の、構文木での種類の一覧" := Tree.changingStatements

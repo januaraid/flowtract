@@ -752,7 +752,7 @@ formal model. What it rests on and does not establish:
   arguments, from the closed list `GoogleSql.Core.Rest`: the moment of the run, the default time zone, the rules of a named time zone, the user, a key in Cloud KMS, the version of the
   engine, or unknown, which stands where nothing was written (`GoogleSql.Core.BuiltinFn.restsOn`). **That these lists are complete is trusted.** Only the default time zone is the same in every
   node and, for a view target, at the later reading, each by an outside premise (`GoogleSql.Tree.zonePremise`, `Translate.zoneReadingPremise`); a result that rests on anything else may differ from node to node (`GoogleSql.Core.BuiltinFn.lasting_iff`, `GoogleSql.Core.RunWorld.own`). It is taken
-  that the version of Unicode does not change between the nodes. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
+  that the versions of Unicode and of RE2 (regular expressions) do not change between the nodes, nor before the later reading of a view target. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
   official documentation. **That a function does not fail beyond the cases the model names is trusted on reasonable grounds**, for the functions with a

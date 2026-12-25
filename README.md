@@ -128,10 +128,11 @@ names and SQL. Keep them outside the repository and inside your organisation. `-
 
 ## Current status
 
-- **SQL:** tables, incremental tables and logical views with joins, aggregation, `DISTINCT`, `UNION`, `WITH`, `UNNEST`, subqueries,
-  some window functions, and a listed set of functions and types. The list is printed by
-  `flowtract describe`. Everything else is refused with a reason and never approximated, among it
-  **Dataform operations, and a materialized view with `max_staleness` that another node reads**. dbt needs up to three compile results for an incremental table.
+- **SQL:** tables, incremental tables, logical and materialized views, Dataform operations and the scripts around a query, with joins,
+  aggregation, window functions, `UNION`, `INTERSECT`, `EXCEPT`, `WITH`, `UNNEST`, `PIVOT`, subqueries, all value types of BigQuery and most of its
+  functions. `flowtract describe` prints the functions; the [guide to translate](docs/translate-guide.md) (Japanese, chapter 5) says what is in the range and what is not.
+  Everything else is refused with a reason and never approximated. A model or a function Flowtract gives no meaning needs a
+  [contract](docs/external-contracts.md). dbt needs up to three compile results for an incremental table.
 - **Compilers:** confirmed with real artifacts of Dataform 3.2.1 and dbt-core 1.12.8 with dbt-bigquery
   1.12.5; other versions are read with a warning when their structure is the known one. Managed Dataform and
   dbt Cloud were not checked.

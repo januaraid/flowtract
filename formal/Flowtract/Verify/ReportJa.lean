@@ -590,6 +590,13 @@ def effectTemplate : Template where
   ja := ["外部の処理 ", " の効果は、プロジェクトの契約が宣言したもの（それぞれに、プロジェクトの関数の名前を付けてある）だけである。書くテーブル：[", "]、新しい値を受け取る変数：[",
     "]。この一覧が全部であることを、外部で確認する。つまり、この処理が、パイプラインの読むもの、呼び出すもの、スクリプトの変数を、ほかに何も変えないことと、書いたテーブルが、処理の後に、宣言した列を宣言した順序で持ち、NOT NULL、長さ、既定の値を持たないことである。"]
 
+/-- 意味: 同じ引数に同じ結果を約束する契約が、渡される列の一部を名指ししていないことについての前提（`GoogleSql.Tree.unnamedNote`）。入るのは、相手と、列の一覧。 -/
+def unnamedTemplate : Template where
+  en := ["The contract of the project for ", " promises equal results for equal arguments (same), and the SQL also hands over columns that the contract does not name: [",
+    "]. So the promise says that the result does not depend on these columns. Confirm this outside. If it depends on one of them, name the column in the contract (inputs) or leave the promise out."]
+  ja := ["プロジェクトの契約（相手は ", "）は、同じ引数には同じ結果を返すと約束している（same）。SQL は、契約が名指ししていない列も渡している：[",
+    "]。そのため、この約束は、結果がこれらの列に依らないことも述べている。そのことを外部で確認する。どれかの列に依るなら、契約の inputs にその列を書くか、約束を外す。"]
+
 /-- 意味: 行ごとに呼ぶ表関数の契約について、外部で確認する 3 つのことの日本語。`side` は、新しい列の置き場所についての文。 -/
 def rowwiseJa (side : String) : String :=
   "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなる。" ++ side ++
@@ -636,7 +643,7 @@ def templates : List Template :=
     schemaTemplates agingEn agingJa ++ schemaTemplates (glue pseudoEn agingEn) (glue pseudoJa agingJa) ++
   [ existingSchemaTemplate, expiryTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
         passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
-    filterTemplate, textTemplate, procedureTemplate, effectTemplate ] ++ contractTemplates
+    filterTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate ] ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.

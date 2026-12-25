@@ -1694,7 +1694,7 @@ def Scope.holdZone (s : Scope) (q : Stmt) : V (List Command × Scope) :=
       let q := namedQuery [zoneVariable] [text] q
       let last := (q.output.map (·.2.id)).foldl max 0 + 1
       let o : Col := ⟨last, "$query", variableKey zoneVariable, text⟩
-      let named : Stmt := ⟨[(o.name, o)], .project ⟨[o], false, []⟩ (q.output.map fun x => (o, .call (Build.fn "GoogleSQL:$zone_name") text [.col x.2 false])) q.scan⟩
+      let named : Stmt := { output := [(o.name, o)], scan := .project ⟨[o], false, []⟩ (q.output.map fun x => (o, .call (Build.fn "GoogleSQL:$zone_name") text [.col x.2 false])) q.scan }
       .ok ([.set [v.table] named], Scope.inZone { s with vars := v :: s.vars.filter (·.name != zoneVariable) } .held)
   | _ => refuse (.inconsistent "local_service.AnalyzeResponse" "not one value for @@time_zone")
 
@@ -1713,7 +1713,7 @@ def Scope.environment (s : Scope) (sql : String) (p : Msg) : List String :=
   else if (literals p).any (literalDepends sql) || (!makesFunction p && codeDepends (s.zoned (unplaced p))) then [zonePremise] else []
 
 /-- 意味: 一部の道でだけ実行する文 `it` の答え `m` に、実行しない道でも計算されうる式があること。後から条件を付ける文（`Script.Item.gate`）では、走査の外だけを見る。 -/
-def Script.Item.unsafe (it : Script.Item) (m : Msg) : Bool :=
+def Script.Item.exposed (it : Script.Item) (m : Msg) : Bool :=
   it.guarded && match it.gate with
     | some _ => unprotectedOutside m
     | none => unprotected m
@@ -1745,12 +1745,12 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
-前提は無く、書き入れられない所があれば断る。式の一部を変数の値によって計算したり
+前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。式の一部を変数の値によって計算したり
 しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文では、走査の外だけを見る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
 作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m) <| if it.unsafe (inlined s.funs (unplaced m)) then
+  withReasons (tableReasons it.sql m) <| if it.exposed (inlined s.funs (unplaced m)) then
     refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
       "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
   else if hidesFlag m then
@@ -1765,7 +1765,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
       | none =>
         let after := x.2.unzoned
         .ok (x.1, { after with
-          notes := after.notes ++ s.environment it.sql p ++ keyNotes m
+          notes := after.notes ++ s.environment it.sql p ++ keyNotes m ++ env.claims m
           folded := if makesFunction p && (literals p).any (literalDepends it.sql) then after.functions.take 1 ++ after.folded else after.folded })
 
 /-! ## Nothing is lost -/
