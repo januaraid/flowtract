@@ -34,6 +34,24 @@ structure OutputColumn where
   type : SqlType
   deriving DecidableEq, Repr
 
+/-- **The moment a statement or an assumption may name.** Whoever writes `post` or `pred` may use `RunMoment.now` or `RunMoment.today` in
+it; who does not name it writes the same as without it. The goals fill it in: it is the moment at which the statement that makes the final
+table begins (for a view: the statement that reads it).
+
+意味: 要件の文と作成者の前提が名指しできる、実行の時点。最終テーブルを作る文（ビューなら、それを読む文）を始める時点である。文も前提も、
+使わなければ、この時点によらない。
+
+例: 「直近 2 日の注文は、どれも出力に在る」の「直近」の基準。 -/
+class RunMoment where
+  /-- 意味: 最終テーブルを作る文を始める時点。 -/
+  clock : Clock
+
+/-- 意味: 最終テーブルを作る文を始める時点。1970-01-01 00:00:00 UTC からのマイクロ秒で、TIMESTAMP の値と同じ数え方である。 -/
+def RunMoment.now [m : RunMoment] : Int := m.clock.now
+
+/-- 意味: 最終テーブルを作る文を始める時点の、UTC での日付。1970-01-01 からの日数で、DATE の値と同じ数え方である。 -/
+def RunMoment.today [m : RunMoment] : Int := m.clock.today
+
 /-- 意味: 要件の文 1 つの定義。対象テーブル名、対象テーブルの列の名前と型、対象テーブルが満たすべき条件からなる。
 
 例: 対象が `sales_daily`、列が 2 つ、条件が「売上金額の列に負の値が無い」という定義。 -/
@@ -47,10 +65,11 @@ structure ReqDef where
 
   例: `[⟨"order_id", .int64⟩, ⟨"amount_cents", .int64⟩]`。 -/
   columns : List OutputColumn
-  /-- 意味: 要件が求める条件そのもの。入力データベースと、できあがった対象テーブルの内容について述べる。
+  /-- 意味: 要件が求める条件そのもの。入力データベースと、できあがった対象テーブルの内容について述べる。実行の時点（`RunMoment.now`、
+  `RunMoment.today`）を使ってもよい。
 
   例: 「対象テーブルのどの行も売上金額が 0 以上である」。 -/
-  post : Database → Table → Prop
+  post : [RunMoment] → Database → Table → Prop
 
 /-- 意味: 要件の文が述べる列の型だけの、順序どおりの並び。 -/
 def ReqDef.schema (rd : ReqDef) : Pipeline.Schema := rd.columns.map (·.type)
@@ -69,8 +88,11 @@ structure AssumptionDef where
 
   例: `orders`。更新前の状態について述べる前提なら `sales_daily`。テーブルがまだ無い実行では、そのテーブルについての前提は何も求めない。 -/
   tables : List String
-  /-- 意味: 前提の内容。宣言したテーブル（`tables`）だけを残した入力データベースが満たしているはずの条件。 -/
-  pred : Database → Prop
+  /-- 意味: 前提の内容。宣言したテーブル（`tables`）だけを残した入力データベースが満たしているはずの条件。実行の時点（`RunMoment.now`、
+  `RunMoment.today`）を使ってもよい。その前提は、時点の範囲を狭めることがあるので、報告はそのことを示す。
+
+  例: 「どの注文の日時も、実行の時点より後ではない」。 -/
+  pred : [RunMoment] → Database → Prop
 
 /-- **An assumption about a table says nothing where the table is not there.** So an assumption about the content of an incremental
 table before the run never takes the run that creates the table out of a proof. That an input table exists is a premise of its
@@ -79,14 +101,14 @@ schema, not of an author's assumption.
 意味: 前提 `d` が入力データベース `db` で成り立つ、という条件。`d` が内容を読むテーブルがどれも在るなら、それだけを残した見え方（`restrictTo`）が `d` の条件を満たすこと。内容を読むテーブルが 1 つでも無ければ、条件は何も求めない。宣言していないテーブルの内容は、この条件に現れない。
 
 例: 対象が `orders` の前提「`customer_id` は NULL でない」は、`orders` の内容だけで成否が決まる。`sales_daily` の更新前の内容についての前提は、`sales_daily` がまだ無い初回の作成では、何も求めない。 -/
-def AssumptionDef.holds (d : AssumptionDef) (db : Database) : Prop :=
+def AssumptionDef.holds [RunMoment] (d : AssumptionDef) (db : Database) : Prop :=
   (∀ n ∈ d.tables, (db n).isSome) → d.pred (restrictTo db d.tables)
 
 /-! ## Every premise of a goal in one form
 
-A goal has premises of five origins: the author's assumptions, the declared schemas of the input
+A goal has premises of six origins: the author's assumptions, the declared schemas of the input
 tables, the columns the SQL gives a table that keeps its content between the runs, the contracts of external calls, and what
-Flowtract generates about the execution environment. The first three speak about tables, the last two about the world of a run
+Flowtract generates about the execution environment: its capacity and the moment of the run. The first three speak about tables, the others about the world of a run
 (`GoogleSql.Core.RunWorld`: the day of every node and the answers of external calls). `Premise` is the
 common form; only `AssumptionDef` is written by an author. -/
 
@@ -95,6 +117,7 @@ common form; only `AssumptionDef` is written by an author. -/
 * `inputSchema` — 外部入力テーブルの、宣言されたスキーマ。
 * `stateSchema` — 内容を持ち越すテーブルが実行の前に在るときの、SQL から決まる列。誰も宣言しない。
 * `environment` — 実行環境の容量から Flowtract が生成する前提（行数が INT64 に収まることなど）。
+* `clock` — 現在の日付や時刻を使う SQL のために Flowtract が生成する、実行の時点についての前提。
 * `contract` — 外部の処理の契約。
 
 例: 「`orders` の `order_id` は重複しない」は `author`、`ML.PREDICT` の契約は `contract`。 -/
@@ -103,6 +126,7 @@ inductive PremiseOrigin where
   | inputSchema
   | stateSchema
   | environment
+  | clock
   | contract
   deriving DecidableEq, Repr
 
@@ -111,7 +135,7 @@ inductive PremiseOrigin where
 意味: 対象のテーブルの有無について、前提が何を述べるか。
 * `there` — どれも在る。外部入力テーブルのスキーマの前提。
 * `ifThere` — どれも在るなら、条件が成り立つ。1 つでも無ければ、何も求めない。作成者の前提と、増分更新のテーブルの、実行の前の状態についての前提。
-* `either` — 有無について何も述べない。実行環境の容量の前提と、外部の処理の契約。 -/
+* `either` — 有無について何も述べない。実行環境の容量と時点の前提と、外部の処理の契約。 -/
 inductive Presence where
   | there
   | ifThere
@@ -127,19 +151,19 @@ structure Premise where
   origin : PremiseOrigin
   tables : List String
   presence : Presence
-  pred : RunWorld → Database → Prop
+  pred : [RunMoment] → RunWorld → Database → Prop
 
 /-- 意味: 作成者の前提を、共通の形で書いたもの。条件は同じである。 -/
 def AssumptionDef.toPremise (d : AssumptionDef) : Premise := ⟨.author, d.tables, .ifThere, fun _ => d.pred⟩
 
 /-- 意味: 前提が、実行の世界 `w` と入力のデータベース `db` で成り立つこと。 -/
-def Premise.holds (d : Premise) (w : RunWorld) (db : Database) : Prop :=
+def Premise.holds [RunMoment] (d : Premise) (w : RunWorld) (db : Database) : Prop :=
   match d.presence with
     | .there => (∀ n ∈ d.tables, (db n).isSome) ∧ d.pred w (restrictTo db d.tables)
     | .ifThere => (∀ n ∈ d.tables, (db n).isSome) → d.pred w (restrictTo db d.tables)
     | .either => d.pred w (restrictTo db d.tables)
 
-theorem AssumptionDef.toPremise_holds (d : AssumptionDef) (w : RunWorld) (db : Database) :
+theorem AssumptionDef.toPremise_holds [RunMoment] (d : AssumptionDef) (w : RunWorld) (db : Database) :
     d.toPremise.holds w db ↔ d.holds db := Iff.rfl
 
 /-- 題名: 前提が宣言したテーブルの状態が同じ二つの入力では、前提は一方で成り立つとき、かつそのときに限り他方でも成り立つ
@@ -152,7 +176,7 @@ theorem AssumptionDef.toPremise_holds (d : AssumptionDef) (w : RunWorld) (db : D
 * `db` — 一方の入力データベース。例: `orders` に 3 行、`customers` に 2 行
 * `db'` — もう一方の入力データベース。例: `orders` は同じ 3 行、`customers` は 0 行
 * `n` — 前提が宣言したテーブルの名前。例: `orders` -/
-theorem Premise.holds_congr (d : Premise) (w : RunWorld) (db db' : Database)
+theorem Premise.holds_congr [RunMoment] (d : Premise) (w : RunWorld) (db db' : Database)
     (h : ∀ n ∈ d.tables, db n = db' n) : d.holds w db ↔ d.holds w db' := by
   have ht : restrictTo db d.tables = restrictTo db' d.tables := by
     funext n
@@ -210,7 +234,7 @@ theorem Premise.about_iff (d : Premise) (target : String) :
 * `target` — 対象テーブルの名前。例: `sales_daily`
 * `db` — 入力データベース。例: `orders` に 3 行、`sales_daily` に 2 行
 * `pre` — 差し替える更新前の状態。例: テーブルが無い -/
-theorem Premise.otherInputs_any_prestate (d : Premise) (target : String)
+theorem Premise.otherInputs_any_prestate [RunMoment] (d : Premise) (target : String)
     (h : d.about target = .otherInputs) (w : RunWorld) (db : Database) (pre : PreState) :
     d.holds w (withPre db target pre) ↔ d.holds w db := by
   have hn := (d.about_iff target).2.1.1 h
@@ -228,7 +252,7 @@ assumption holds is not read off its declaration.
 * `d` — 前提の定義。例: `sales_daily` を宣言した前提
 * `target` — 対象テーブルの名前。例: `sales_daily`
 * `db` — 対象テーブルが無い入力データベース -/
-theorem Premise.preState_created (d : Premise) (target : String) (h : d.about target = .preState)
+theorem Premise.preState_created [RunMoment] (d : Premise) (target : String) (h : d.about target = .preState)
     (w : RunWorld) (db : Database) (hn : db target = none) : d.holds w db := by
   obtain ⟨ht, -, hg⟩ := (d.about_iff target).1.1 h
   simp only [Premise.holds, hg]
@@ -256,6 +280,8 @@ structure Elab where
   resolve : Digest → Option Stage
   /-- 意味: 明示された要件ライブラリ。要件の文と前提の定義を識別子から引く。 -/
   lib : ReqLib
+  /-- 意味: 実行の世界 `w` で、文と前提が名指しする時点。 -/
+  moment : RunWorld → RunMoment
   /-- 意味: 入力のデータベースに、実行の前の状態を持つテーブルがどれも在ること。テーブルが無いだけで満たされる前提を、両立の証拠に
   しないために使う。そのようなテーブルの無いパイプラインでは、何も求めない。 -/
   full : Database → Prop := fun _ => True
@@ -264,6 +290,7 @@ structure Elab where
 
 例: 前提が「注文 ID は重複しない」だけなら、注文 ID に重複の無い入力と、任意の世界。 -/
 def asDenote (E : Elab) (as : AssumptionSet) (w : RunWorld) (db : Database) : Prop :=
+  letI := E.moment w
   ∀ a ∈ as, ∃ d, E.lib.assume a = some d ∧ d.holds w db
 
 /-- 意味: 前提の集合が充足可能であること。すべての前提を同時に満たす世界と入力が、少なくとも 1 組在り、その入力には、実行の前の状態を
@@ -283,8 +310,8 @@ def versionSem (E : Elab) (w : RunWorld) (v : VersionIdentity) (target : String)
 def Goal.denote (E : Elab) (g : Goal) : Prop :=
   ∃ rd, E.lib.req g.statement = some rd ∧ rd.target = g.target ∧ ∀ w, ∃ sem, versionSem E w g.impl g.target = some sem ∧
     match g.kind with
-    | .post => PartialCorrect sem ⟨asDenote E g.assumptions w, rd.post, false⟩
-    | .success => TotalSuccess sem ⟨asDenote E g.assumptions w, rd.post, true⟩
+    | .post => PartialCorrect sem ⟨asDenote E g.assumptions w, @rd.post (E.moment w), false⟩
+    | .success => TotalSuccess sem ⟨asDenote E g.assumptions w, @rd.post (E.moment w), true⟩
 
 /-- 題名: 各前提が宣言したテーブルの状態が同じ二つの入力では、前提の集合は一方で満たされるとき、かつそのときに限り他方でも満たされる
 
@@ -304,10 +331,10 @@ theorem asDenote_congr (E : Elab) (as : AssumptionSet) (w : RunWorld) (db db' : 
   constructor
   · intro hd a ha
     obtain ⟨d, hdef, hh⟩ := hd a ha
-    exact ⟨d, hdef, (d.holds_congr w db db' (h a ha d hdef)).1 hh⟩
+    exact ⟨d, hdef, (@Premise.holds_congr (E.moment w) d w db db' (h a ha d hdef)).1 hh⟩
   · intro hd a ha
     obtain ⟨d, hdef, hh⟩ := hd a ha
-    exact ⟨d, hdef, (d.holds_congr w db db' (h a ha d hdef)).2 hh⟩
+    exact ⟨d, hdef, (@Premise.holds_congr (E.moment w) d w db db' (h a ha d hdef)).2 hh⟩
 
 /-- 題名: どの前提も「ほかの入力」についてなら、前提の集合が満たされるかは、対象テーブルの更新前の状態を差し替えても変わらない
 

@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.ClockUse
 import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
@@ -213,6 +214,18 @@ def inputsUnchangedText : String :=
 意味: 内容を持ち越すテーブルについて作成者が述べた前提に、必ず添える文。前提は、実行の前からある行についてのものである。 -/
 def stateBeforeRunText : String :=
   "This is an assumption about rows that are there before the run. It has to hold before every run the result is used for, not only before this one. A proof that uses it says nothing about runs that start from other rows. This report does not determine whether a run leaves rows that satisfy it again: that needs a proved proposition whose statement contains the property (the theorem Flowtract.Verify.Program.after_every_run states what then follows)."
+
+/-- What an assumption that names the moment of the run may do.
+
+意味: 実行の時点を名指しする前提に、必ず添える文。前提は入力と時点の両方についてのもので、時点の範囲を狭めることがある。 -/
+def momentAssumptionText : String :=
+  "This assumption names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). It has to hold of the input data together with that moment, in every run the result is used for. It may restrict the moment itself: a proof that uses it says nothing about a run that begins at a moment for which it does not hold. This report sees that the definition mentions the moment, not in which way it depends on it."
+
+/-- What a statement that names the moment of the run is about.
+
+意味: 実行の時点を名指しする要件の文に添える文。文が、どの時点を基準にするかを述べる。 -/
+def momentStatementText : String :=
+  "This statement names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). What it says is relative to that moment of each run; as time passes afterwards, nothing is said."
 
 /-- How the summary of the runs a proof covers is to be read.
 
@@ -571,6 +584,9 @@ theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMa
 def premises (d : Delivered) : List (SizeKind × List String) :=
   d.sizes.map fun k => (k,
     if d.onlyViews then [d.target] else ((measured [] d.stages).filter (·.2.contains k)).map (·.1))
+
+/-- 意味: 現在の日付か時刻を使う文を持つノード。1 つも無ければ、実行の時点についての前提は生成しない。 -/
+def clockNodes (d : Delivered) : List String := ((d.stages.clocked d.target).map (·.1)).eraseDups
 
 /-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
 

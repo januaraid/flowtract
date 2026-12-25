@@ -22,7 +22,7 @@ open Flowtract.GoogleSql.Core (Closure Branch Database Table)
 * `one` — ほかのテーブルについての場合が、モデルを変えないこと。具体的なパイプラインでは計算で決まる -/
 theorem Program.goals_by_branch {P : Program} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as : List AssumptionDef} (n : String)
     (h : ∀ b : Branch, Closure.Goal ((P.at fun _ => b).decls all) (P.at fun _ => b).required (P.at fun _ => b).nodes (P.at fun _ => b).target
-      (assumeOf (P.at fun _ => b) as) (postOf rd))
+      (assumeOf (P.at fun _ => b) as) (postOf rd (P.at fun _ => b).target))
     (one : ∀ p : Case, P.at p = P.at fun _ => p n := by intro p; rfl) : P.runGoal all as ∧ P.postGoal all rd as :=
   ⟨fun p => by rw [one p]; exact (goals_iff.2 (h (p n))).1, fun p => by rw [one p]; exact (goals_iff.2 (h (p n))).2⟩
 
@@ -33,22 +33,22 @@ theorem restrictTo_eq {db : Database} {ns : List String} {n : String} {t : Table
 
 /-- 題名: 作成者の前提が、テーブルがどれも空のデータベースで成り立ち、契約が満たせるなら、前提をすべて満たす実行がある
 
-示されるのは、入力のテーブルがどれも空のときに前提が両立することだけである。 -/
+示されるのは、入力のテーブルがどれも空のときに前提が両立することだけである。実行の時点を名指しする前提は、2000-01-01 に始まる実行で成り立てばよい。 -/
 theorem satShown_empty {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef}
     (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true)
-    (ha : ∀ a ∈ as, ∀ db : Database, (∀ n t, db n = some t → t = []) → a.pred db) (hn : m.absent = [] := by rfl) : satShown m all as .empty := by
-  obtain ⟨E, -, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.ofDay 0 (by decide), .plain⟩ hd hc h
+    (ha : ∀ a ∈ as, ∀ db : Database, (∀ n t, db n = some t → t = []) → @a.pred ⟨.sample⟩ db) (hn : m.absent = [] := by rfl) : satShown m all as .empty := by
+  obtain ⟨E, hv, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.sample, .plain⟩ hd hc h
   have he : NoRows m (Closure.emptyInputs (m.decls all)) := by
     intro t ht
     have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩
     simp [Closure.emptyInputs, Model.decls, this]
-  have hp : ∀ a ∈ as, a.holds (Closure.emptyInputs (m.decls all)) := fun a h _ => ha a h _ fun n t ht => by
+  have hp : ∀ a ∈ as, @a.holds ⟨.sample⟩ (Closure.emptyInputs (m.decls all)) := fun a h _ => ha a h _ fun n t ht => by
     unfold restrictTo Closure.emptyInputs at ht
     split at ht
     · split at ht <;> cases ht
       rfl
     · cases ht
-  exact ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, hp⟩, by simp [hn], hs _⟩, he⟩
+  exact ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, by rw [Model.moment, show E.day m.target = .sample from congrArg GoogleSql.Core.Env.toClock (hv _)]; exact hp⟩, by simp [hn], hs _, sample_env hv⟩, he⟩
 
 end Flowtract.Verify

@@ -988,7 +988,7 @@ def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
       if !(env.find? n.toName).any (·.type.isConstOf ``Flowtract.ReqDef) then continue
       -- columns that cannot be read are a fault the page names
       let cs ← try Readings.runCore env Readings.attemptBudget (columnsOf n.toName) catch _ => pure none
-      consts := consts ++ [⟨n.toName, "", cs.elim .other (.statement t.name)⟩]
+      consts := consts ++ [{ name := n.toName, digest := "", shape := cs.elim .other (.statement t.name) }]
     -- the definitions of the specification, asked about the statements listed for the target
     let s : Flowtract.Spec.System :=
       { target := t.name, title := "", requirements := [{ id := "", title := "", conditions :=

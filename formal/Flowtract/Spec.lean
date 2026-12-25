@@ -408,6 +408,11 @@ structure ConstInfo where
   name : Lean.Name
   digest : Digest
   shape : ConstShape
+  /-- 意味: 要件の文か前提の条件が、実行の時点（`RunMoment`）を名指しするか。定義に書かれているかどうかだけを見る。条件の成否が実際に時点によるかは
+  判断しない。報告が、時点を名指しする前提をそうと示すために使う。
+
+  例: 「どの注文の日時も、実行の時点より後ではない」なら真。 -/
+  moment : Bool := false
   deriving DecidableEq, Repr
 
 /-- 意味: 名前から、読み取った定数の項目を引く。無ければ「なし」。 -/

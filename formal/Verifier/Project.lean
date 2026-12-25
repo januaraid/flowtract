@@ -501,6 +501,20 @@ def stateOpened (env : Environment) (e : Expr) : Expr :=
     | none => e
   else e
 
+/-- **Whether the condition of a statement or an assumption mentions the moment of the run** (`Flowtract.RunMoment`): the last field of the
+structure is a function of the instance, and its body mentions it. Where the field is written in another way, the answer is yes: the report
+then says that the moment may be named, never that it is not. -/
+def namesMoment (env : Environment) (n : Name) : Bool := (do
+  let ci ← env.find? n
+  let head := match peel ci.type with
+    | .const t _ => some t
+    | _ => none
+  if head != some ``ReqDef && head != some ``AssumptionDef then return false
+  let (_, args) ← ci.value?.bind fun v => ctorApp (stateOpened env v)
+  match peel (← args.back?) with
+  | .lam _ _ b .instImplicit => return b.hasLooseBVar 0
+  | _ => return true : Option Bool).getD false
+
 /-- **What a named constant is** (`Flowtract.Spec.ConstShape`), read from its type and from
 its value as written (`stateOpened`). `none`: no constant of that name. -/
 def shapeOfConst (env : Environment) (n : Name) : Option Spec.ConstShape := do

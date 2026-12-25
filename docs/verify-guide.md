@@ -285,6 +285,36 @@ def amountsPositiveAfter : ReqDef :=
 **コマンド自身の説明。** `flowtract describe [--format human|json]` は、操作とオプション、終了コード、資源の上限の既定値、作業の種類ごとの規則の文、
 作業の手順、Flowtract が判断しないこと、対応している関数と、受け付ける引数と結果の型の表（`--format json` の `functions`）、この版が実装しているオプションの組み合わせ（`builtForms`。それ以外の組み合わせは 4 か 2）を出す（形式 `flowtract-describe-output/1`）。何も読まず、書かず、検証しない。外部の AI は最初にこれを読む。
 
+### 3.3 実行の時点を使う要件と前提
+
+「直近 7 日の注文は、どれも出力に在る」のような要件は、実行の時点を基準にする。要件の文（`post`）と前提（`pred`）の中では、次の 2 つを使える。
+
+- `RunMoment.now`: 実行の時点。1970-01-01 00:00:00 UTC からのマイクロ秒で、`Value.timestamp` と同じ数え方である。
+- `RunMoment.today`: その時点の、UTC での日付。1970-01-01 からの日数で、`Value.date` と同じ数え方である。
+
+指すのは、**最終テーブルを作る文を始める時点**である。ビューなら、それを読む文を始める時点になる。ほかの文の時点は名指しできない。使わない要件と前提の書き方は、これまでと変わらない。
+
+```lean
+/-- 題名: 直近 7 日の注文は、どれも出力に在る -/
+def recentOrdersAreKept : ReqDef :=
+  { target := "my-project.mart.recent_orders"
+    columns := columns
+    post := fun db output => ∀ orders, db "my-project.raw.orders" = some orders →
+      ∀ row ∈ orders, ∀ at_ : Int, row[1]? = some (some (.timestamp at_)) →
+        RunMoment.now - 7 * 86400000000 ≤ at_ → row ∈ output }
+
+/-- 題名: どの注文の日時も、実行の時点より後ではない -/
+def noOrderAfterTheRun : AssumptionDef :=
+  { tables := ["my-project.raw.orders"]
+    pred := fun db => ∀ orders, db "my-project.raw.orders" = some orders →
+      ∀ row ∈ orders, ∀ at_ : Int, row[1]? = some (some (.timestamp at_)) → at_ ≤ RunMoment.now }
+```
+
+- 条件を別の定義に分けて書き、その中で `RunMoment.now` か `RunMoment.today` を使うなら、その定義の引数に `[RunMoment]` を加える。
+- **時点を名指しする前提は、時点の範囲を狭めることがある。** たとえば、古い注文が在ると、上の前提は、それより前に始まる実行を除く。報告は、そうした前提のそれぞれに、そのことを添える（6 章）。
+- どの要件の文にも使える補題を自分で書いているなら、その仮定の `s.post db t` は、どの時点についても述べる形（`∀ [RunMoment] db t, …`）にする。
+- 時点を名指しする文への反例には、対象を作る文の時点を `days` か `times` に書く（5.1 節）。
+
 ## 4. 証明目標と作業パッケージを作る（手順 5）
 
 ```
@@ -399,10 +429,11 @@ theorem run_proof : Shop.Goals.normalExecution := by
 
 **`+` や合計は、桁あふれで失敗しうる。** 実行時エラーがありうるなら、SQL の側で処理するか、起こらないことを上流の SQL から証明するか、
 それを除く入力の性質を、前提として Lean に明示する（前提は、外部で確かめるものとして報告される）。偽の目標を、こじつけて証明しない。
-COUNT の結果が INT64 に収まることのように、実行環境の容量から来る前提だけは、Flowtract が必要なときに加え、目標と報告に示す。
+COUNT の結果が INT64 に収まることのように、実行環境から来る前提（容量と、次に述べる実行の時点）だけは、Flowtract が必要なときに加え、目標と報告に示す。
 
-**今の日付と時刻は、1 年から 9999 年までのどれでもありうるものとして扱う（モデルの限界）。** `DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)` や `CURRENT_DATE('Asia/Tokyo')` は、その範囲の端の近くで失敗しうるので、
-そのままでは正常実行を証明できない。そうした日を書いた反例は、モデルの上で確認されるが、現在の時刻で動く BigQuery では起こらない。前提では除けないので、SQL の側で `SAFE.` の形か `IF` を使う（書き方は docs/translate-guide.md の 5 章「今の日付と時刻について」）。
+**今の日付と時刻を使う文は、2000-01-01 以後、2100-01-01 より前（UTC）に始まるものとする。** 対象を作る文も同じで、これらの文は実行の順に始まる。どの文も、同じノードの前の文や、そのノードが読むノードの文より前には始まらない。Flowtract がこの前提を加え、目標（`Runs` の `clock`）と報告に示す。
+`DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)` や `CURRENT_DATE('Asia/Tokyo')` が失敗しないことは、補題 `Clock.InService.today`・`.sub`・`.add`・`.dateAt` で示せる。
+反例に書く時刻も、この範囲になければならない。データの中の日付や時刻については、何も仮定しない（docs/translate-guide.md の 5 章「今の日付と時刻について」）。
 
 **WHERE の条件は、SELECT の式の実行時エラーを、モデルの上では除かない（モデルの限界）。** 形式意味論は、条件と SELECT の式の
 評価の順序を仮定せず、**WHERE が落とす行の上でも、SELECT の式の失敗を許す**。たとえば `SELECT x + 1 FROM t WHERE x < 100` は、
@@ -664,7 +695,7 @@ ON FALSE の MERGE になるのは、パーティションを入れ替える `in
 `insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。
 
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
-増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、モデルの中で失敗しうるので、このままでは正常実行を証明できない。`SAFE.TIMESTAMP_SUB(…)` と書く（理由は translate-guide.md の「今の日付と時刻について」）。
+増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
 
 `Merge.upsert` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
 キーの列の型は、`=` が値の一致と同じ意味になるもの（`Value.plain`）に限る。FLOAT64 のキーには使えない。
@@ -733,6 +764,7 @@ flowtract verify \
   外部入力テーブルの宣言スキーマも、前提として並ぶ（`schema:<テーブル>`）。増分更新のテーブルが在るなら SQL の作る列を持つことも並ぶ（`state:schema:<テーブル>`）。
   対象のテーブルの実行の前の内容について作成者が述べた前提は、JSON の `about` が `stateBeforeUpdate` である。この前提に頼る「証明済み」は、過去のすべての実行についての証明ではない（3.2 節）。
   対象が増分更新のテーブルなら、証明された命題ごとに、証明がどの実行に及ぶかを、テーブルがまだ無い実行と在る実行に分けて述べる（JSON の `coverage` の `tableAbsent`・`tablePresent`）。要件の文ごとのまとめは `assumptions.runsCovered` にあり、証明が使う、実行の前の行についての前提も挙げる。上流の増分更新のテーブルについての前提には、`stateBeforeRun` が付く。
+  実行の時点を名指しする前提と文には、JSON の `momentOfRun` が付く。その前提は、入力データだけでなく時点の範囲を狭めることがあるので、報告がそのことを添える（3.3 節）。
 - **外部の前提**: 実際の環境のテーブルが宣言スキーマのとおりであること（どのテーブルのどの列が何であるかが、具体的に並ぶ。実際のテーブルは読んでいない）、
   増分更新のテーブルが在るなら、報告に並ぶとおりの列を持つこと（SQL から導いたもので、これも実際のテーブルは読んでいない）、
   成果物が公式 CLI の出力そのままであること、閉包の外から書き込まれないこと、フレームワークが標準の文でテーブルを作り、更新すること、など。
