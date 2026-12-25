@@ -749,7 +749,9 @@ formal model. What it rests on and does not establish:
   fail, no loop goes on for longer, the script cannot fail, and both succeed in the same states (`GoogleSql.Tree.Control.loops_ok`). No established verification rests on the number, because it needs the
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
   the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
-  that the queries written for a condition, for RAISE, for the variable of a FOR, and for a DECLARE or SET under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
+  that the query written for the variable of a FOR means what it stands for (`GoogleSql.Tree.Cut.item`). Of the statements written for a condition, for RAISE, and for a DECLARE or SET under a condition,
+  the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`,
+  `GoogleSql.Tree.guarded_open`, `GoogleSql.Tree.guarded_shut`); that the tree of the condition in it is the one BigQuery gives the condition, and that these statements together do what `flat_ok` says of a list, is trusted.
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable: that this means the same is trusted. A variable is read from a table of one row, and a call of a function
   that the script, or an operation before it, defines in SQL is replaced by its body. Proved: what a script permits whose variables are values and whose calls compute the arguments first

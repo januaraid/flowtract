@@ -35,6 +35,7 @@ import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Rollback
+import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.Translate.Losses
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
@@ -1694,7 +1695,24 @@ def requirements : List Entry := [
             "外部の処理の答えは、型の合わない呼び出しについてだけ変えることがある。契約は、そのような呼び出しについて何も述べない。"]]
           limits := "解析木の意味で許されるエラーが、形式モデルで示されたものと同じ種類で、同じ場所にあるとは述べない。条件を早く評価する実行だけで起こる失敗についても述べない。"
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であることは、信頼境界である。" },
-        statements := [``Flowtract.Translate.step_failed] }],
+        statements := [``Flowtract.Translate.step_failed] },
+      { title := "IF、CASE、RAISE の条件のために Flowtract が書いた文は、書いたとおりの形に読めたことを確かめてあり、条件が決める結果をどれも許す",
+        description := {
+          summary := "分岐のあるスクリプトは、条件の値を変数に入れる文や、条件を確かめる ASSERT に書き直して検証する。書いた文が、つもりと違う意味に読まれていれば、断る。"
+          technical := [.list [
+            "文ごとに役目（Aim）を記録し、解析の結果を、変数を残したまま読んだ文が、役目のとおりの形であることを計算で確かめる（item_aimed）。",
+            "この形の文は、条件の式の結果が TRUE か、FALSE か NULL か、エラーかに応じて、続くか、失敗するか、変数に真偽を入れるかの、求められた結果をどれも許す（permits）。",
+            "分岐の中の SET、DECLARE などの、値を入れる文は、分岐の変数が真なら、書かれた式だけの文の結果をどれも許し（guarded_open）、偽なら、変数の前の値を入れ直して成功することを許す（guarded_shut）。"]]
+          limits := [.list [
+            "向きは、求められた結果が許されることだけである。書いた文が、それより多くの結果を許すことはありうる。IF の値を選ぶ前に、選ばれない側の式がエラーになることを、解析木の意味が許すからである。",
+            "文の並び全体が、IF や CASE の道筋のとおりに進むことは、文ごとのこの命題からは出ない。並びの理屈（flat_ok）は、文と条件を抽象的なものとして証明してあり、この命題とつなぐ定理は無い。",
+            "guarded_shut は、変数の前の値が、書き込んでも変わらない値であることを仮定する。"]]
+          trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
+          scene := some {
+            who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"
+            situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
+            wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
+        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.GoogleSql.Tree.guarded_open, ``Flowtract.GoogleSql.Tree.guarded_shut] }],
     theorems := [``Flowtract.Assess.collected_step, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",

@@ -157,6 +157,7 @@
 | REQ-07 の 40 | 文字列として実行する文は、スクリプトの変数が見えないものとして解析し、USING が無ければ、文字列を一字も変えない | 無し | ― | 対応範囲を広げるために加えた | 一部を証明済み | どの変数を見えないものにするかは、文を書き直す定義（textPieces、callPieces）が決め、それが BigQuery の決まりと同じであることは信頼する。 | ＋`GoogleSql.Tree.hidden_unseen`、＋`GoogleSql.Tree.visible_seen`、＋`GoogleSql.Tree.call_hides`、＋`GoogleSql.Tree.Dynamic.fill_nil` |
 | REQ-07 の 41 | 変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み | 理由の文の内容は、命題で述べない。 | ＋`Translate.step_stopped_exit`、＋`Translate.reading_refused_exit` |
 | REQ-07 の 42 | 書かれたとおりの実行が失敗する入力では、渡された SQL そのものにもエラーが許される | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 解析木の意味で許されるエラーが、形式モデルで示されたものと同じ種類で、同じ場所にあるとは述べない。 | ＋`Translate.step_failed` |
+| REQ-07 の 43 | IF、CASE、RAISE の条件のために Flowtract が書いた文は、書いたとおりの形に読めたことを確かめてあり、条件が決める結果をどれも許す | 無し | ― | 信頼していた書き直しを、検査と証明に置き換えるために加えた | 一部を証明済み | 文の並び全体が分岐の道筋のとおりに進むこと（flat_ok）とつなぐ定理は無い。向きは、求められた結果が許されることだけである。 | ＋`GoogleSql.Tree.item_aimed`、＋`GoogleSql.Tree.Aim.permits`、＋`GoogleSql.Tree.guarded_open`、＋`GoogleSql.Tree.guarded_shut` |
 
 ### REQ-08
 

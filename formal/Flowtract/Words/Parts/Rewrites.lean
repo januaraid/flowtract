@@ -1,6 +1,7 @@
 import Flowtract.Words.Parts.ScriptVariables
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Translate.Rollback
+import Flowtract.GoogleSql.Tree.Script.Aim
 
 /-!
 # Flowtract.Words.Parts.Rewrites — words for what a script becomes when its statements are written as other ones
@@ -40,5 +41,34 @@ reading_phrase rwIsOwn (n : String) : "{n}が、Flowtract が作る変数か一�
 
 reading_names Flowtract.GoogleSql.Tree.visible_seen : "s" => "見えるもの", "names" => "隠した名前", "n" => "テーブル名", "t" => "型", "v" => "変数"
 reading_names Flowtract.GoogleSql.Tree.call_hides : "sql" => "スクリプト", "st" => "呼び出しの前の状態", "gate" => "条件", "c" => "呼び出し", "r" => "書き直した結果", "n" => "変数の名前"
+
+/-! ## The statements written for conditions (`GoogleSql.Tree.Script.Aim`) -/
+
+reading_noun rwAim : "Flowtract が書いた文の役目" note "条件を確かめる ASSERT、RAISE のための失敗、条件の値か、その否定を変数に入れる文、条件の下で変数に値を入れる文のどれか。" := Tree.Aim
+reading_phrase rwItemAim (it : Tree.Script.Item) : "{it}の役目（書かれた文なら値なし）" := it.aim
+reading_phrase rwNamed (f : String → Option String) (a : Tree.Aim) : "{a}の中の変数の名前を、{f}でテーブルの名前に直したもの（直せなければ値なし）" := a.named f
+reading_phrase rwFits (t : String → Option Tree.Ty) (a : Tree.Aim) (o : Tree.Original) : "{o}が、{a}のとおりの形かどうか（変数の型：{t}）" := a.fits t o
+reading_phrase rwAimedAt (a : Tree.Aim) (o : Tree.Original) : "{o}が{a}のとおりの形なら、その中の条件の式（違う形なら値なし）" := o.aimed a
+reading_phrase rwAimNames (a : Tree.Aim) : "{a}の中の変数" := a.names
+reading_phrase rwTruths (M : Tree.Meaning) : "{M}で、IS TRUE と NOT が GoogleSQL の意味を持つ" := Tree.Truths M
+reading_phrase rwWants (M : Tree.Meaning) (τ : Tree.VarTypes) (T : Tree.Tables) (st : Tree.State) (f : String → Bool) (a : Tree.Aim) (c : Tree.Expr) (r : Option (Option Bool)) :
+    "{st}で条件の式{c}を計算し、条件の変数の値が{f}のとき、{a}の文は、結果{r}を許さなければならない（関数の意味：{M}、変数の型：{τ}、前の内容：{T}）"
+  note "結果は、値なしなら失敗、値なしの入った値なら、何も変えない成功、真偽の入った値なら、変数にそれを入れる成功。" := a.Wants M τ T st f c r
+reading_phrase rwDoes (M : Tree.Meaning) (τ : Tree.VarTypes) (E : String → Option Bool) (T : Tree.Tables) (st : Tree.State) (o : Tree.Original) (r : Option (Option Bool)) :
+    "{st}で{o}を実行した結果として、{r}が許される（関数の意味：{M}、変数の型：{τ}、前からあるか：{E}、前の内容：{T}）"
+  note "結果は、値なしなら失敗、値なしの入った値なら、何も変えない成功、真偽の入った値なら、変数にそれを入れる成功。" := o.Does M τ E T st r
+reading_phrase rwUnguarded (g : String) (n : Option (String × Tree.Ty)) (o : Tree.Original) :
+    "{o}から、変数{g}が真のときだけという条件を除いた文（条件の付いた代入の形でなければ値なし、前の値を保つ変数：{n}）" := o.unguarded g n
+reading_phrase rwSettled (t : Tree.Ty) (v : Value) : "型{t}の変数の値{v}を、変数のテーブルに書き込んでも変わらない" := Tree.SettledValue t v
+reading_phrase rwHeldAs (t : Tree.Ty) (v : Value) : "型{t}の変数の値{v}を、変数のテーブルに持つときの値" := Tree.heldAs t v
+
+reading_names Flowtract.GoogleSql.Tree.item_aimed : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "a" => "役目",
+  "o" => "変数の残る文", "ds" => "呼び出しの定義", "b" => "テーブル名の役目"
+reading_names Flowtract.GoogleSql.Tree.Aim.permits : "M" => "関数の意味", "τ" => "変数の型", "E" => "前からあるか", "T" => "前の内容", "st" => "文の前の状態", "a" => "役目", "o" => "読んだ文",
+  "c" => "条件の式", "f" => "条件の変数の値", "out" => "求める結果", "n" => "変数"
+reading_names Flowtract.GoogleSql.Tree.guarded_open : "M" => "関数の意味", "τ" => "変数の型", "E" => "前からあるか", "T" => "前の内容", "st" => "文の前の状態", "g" => "条件の変数", "own" => "保たれる変数",
+  "w" => "条件の付いた文", "w'" => "条件の無い文", "res" => "結果"
+reading_names Flowtract.GoogleSql.Tree.guarded_shut : "M" => "関数の意味", "τ" => "変数の型", "E" => "前からあるか", "T" => "前の内容", "st" => "文の前の状態", "g" => "条件の変数", "n" => "代入先の変数",
+  "w" => "条件の付いた文", "w'" => "条件の無い文", "t" => "型", "v" => "前の値"
 
 end Flowtract.Words

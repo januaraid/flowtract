@@ -11,6 +11,7 @@ import Flowtract.GoogleSql.Core.Operands
 import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.GoogleSql.Tree.Script.VariablesCommand
 import Flowtract.GoogleSql.Tree.Script.Undone
+import Flowtract.GoogleSql.Tree.Script.AimShape
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -2276,6 +2277,12 @@ def Scope.rewritten (s s' : Scope) (hides : List String) (ds : List (String × F
   ((typesOf s.types) Core.workName).isNone && ((s.hiding hides).types.all fun v => decide ((typesOf s.types) v.1 = some v.2)) &&
     Originals.readsB (typesOf (s.hiding hides).types ds) checkDepth os bs && Originals.keeps s.types s'.types os
 
+/-- 意味: 文 `it` が、Flowtract が条件のために書いたものなら、変数を残したまま読んだ文の並び `os` が、その役目のとおりの形の 1 文であること。 -/
+def Script.Item.aimed (s : Scope) (it : Script.Item) (os : List Original) : Bool :=
+  it.aim.all fun a => (a.named fun n => (s.var? n).map (·.table)).any fun a => match os with
+    | [o] => a.fits (typesOf s.types) o
+    | _ => false
+
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
@@ -2286,6 +2293,7 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   let cs := x.1.map Original.command
   -- no part of this statement is taken for a part of the next one
   if Script.closed cs = false then refuse (.inconsistent "script" "a query that stands beside no statement")
+  if it.aimed s os.1 = false then refuse (.inconsistent "script" "a statement written for a condition")
   .ok (cs, x.2)
 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
@@ -2370,7 +2378,51 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
         simp only [Bool.true_eq_false, ↓reduceIte] at h6
         split at h6
         · cases h6
+        split at h6
+        · cases h6
         cases h6; exact ⟨os.1, os.2, z.1, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
+
+/-- 題名: 条件か RAISE のために Flowtract が書いた文と、条件の下で変数に値を入れる文は、読めたなら、その役目のとおりの形の 1 つの文だと確かめてある
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの
+* `a` — 文の役目 -/
+theorem item_aimed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {a : Aim} (h : it.read env s m = .ok x) (ha : it.aim = some a) :
+    ∃ o ds b, it.original env s m = .ok ([o], ds) ∧ a.named (fun n => (s.var? n).map (·.table)) = some b ∧ b.fits (typesOf s.types) o = true := by
+  have h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, -⟩ := bind_ok.1 h
+  obtain ⟨z, -, h4⟩ := bind_ok.1 h1
+  obtain ⟨⟨os, ds⟩, h5, h6⟩ := bind_ok.1 h4
+  dsimp only at h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  split at h6
+  · cases h6
+  rename_i h7
+  have h7 : it.aimed s os = true := by simpa using h7
+  simp only [Script.Item.aimed, ha, Option.all_some] at h7
+  cases h8 : a.named (fun n => (s.var? n).map (·.table)) with
+  | none => rw [h8] at h7; cases h7
+  | some b =>
+    rw [h8] at h7
+    simp only [Option.any_some] at h7
+    split at h7
+    · exact ⟨_, ds, b, h5, rfl, h7⟩
+    · cases h7
 
 /-- 題名: スクリプトの読めた文 1 つから来る並びは、次の文の一部である計算では終わらない
 
@@ -2405,6 +2457,8 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
     split at h6
     · cases h6
     · rename_i h7
+      split at h6
+      · cases h6
       cases h6
       simpa using h7
 
