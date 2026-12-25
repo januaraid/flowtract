@@ -265,8 +265,8 @@ inductive Command.Ev (T : Tables) : Command → Except Err (List (List (List Val
   /-- FALSE and NULL. -/
   | assertFails {q v} : Stmt.Ev M T q (.ok [[v]]) → v ≠ some (.bool true) → Command.Ev T (.assert q) (.error .argument)
   | assertErr {q e} : Stmt.Ev M T q (.error e) → Command.Ev T (.assert q) (.error e)
-  | query {q rows} : Put q.types (Stmt.Ev M T q) (.ok rows) → Command.Ev T (.query q) (.ok [])
-  | queryErr {q e} : Put q.types (Stmt.Ev M T q) (.error e) → Command.Ev T (.query q) (.error e)
+  | query {b q rows} : Put q.types (Stmt.Ev M T q) (.ok rows) → Command.Ev T (.query b q) (.ok [])
+  | queryErr {b q e} : Put q.types (Stmt.Ev M T q) (.error e) → Command.Ev T (.query b q) (.error e)
 
 /-- 意味: CREATE TABLE がテーブルを作りうること。OR REPLACE か、テーブルが無いとき。そのほかの、内容を書く文は、いつも行う。 -/
 def Command.runs (E : String → Option Bool) (st : State) : Command → Prop

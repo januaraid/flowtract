@@ -418,7 +418,12 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
           have e : y.2 = z.2 := by
             cases h7 : s.rewritten z.2 os.2 os.1 bs.flatten with
             | false => rw [h7] at h6; cases h6
-            | true => rw [h7] at h6; cases h6; rfl
+            | true =>
+              rw [h7] at h6
+              simp only [Bool.true_eq_false, ↓reduceIte] at h6
+              split at h6
+              · cases h6
+              · cases h6; rfl
           refine ⟨z, h3, steps_noted z h3, fun t ht => ?_⟩
           simp only [List.mem_append]
           rw [e, unzoned_noted]
@@ -505,6 +510,8 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
           obtain ⟨_, -, h6⟩ := bind_ok.1 h4
           obtain ⟨bs, h5, h6⟩ := bind_ok.1 h6
           dsimp only at h6
+          split at h6
+          · cases h6
           split at h6
           · cases h6
           · cases h6
