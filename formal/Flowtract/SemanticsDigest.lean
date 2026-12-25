@@ -50,7 +50,9 @@ for users; it is not what identifies the semantics.
   execution environment can hold), and `Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`,
   `Verify.satGoal` and `Verify.satShown` (the propositions a proof is checked against). The type
   of every theorem a verification accepts is one of these applied to the model of the run, so a
-  change of any of them, or of anything they refer to, changes the digest. The form in which
+  change of any of them, or of anything they refer to, changes the digest. The same propositions about
+  a pipeline with cases (`Verify.Program.postGoal` and the others), and the step from a model to
+  such a pipeline (`Verify.Model.program`), are roots as well. The form in which
   the kernel is asked is in the scope too: the certified goals (`Verify.certPost` and the
   others, and through them `Verify.Model.toTree`), and the trees by which the reading of the
   requirement systems and of the evidence is certified (`Spec.systemsTree`,
@@ -130,7 +132,8 @@ SQL から形式モデルへの変換は、Lean の定義である範囲で対�
 具体的な証明目標も対象に入る: モデルの実行 `Verify.Model.run`、目標の前提の全体 `Verify.Runs`（契約、入力の
 スキーマ、述べた前提、大きさの上限）、証明が検査される命題 `Verify.postGoal`・`Verify.successGoal`・
 `Verify.runGoal`（正常実行）・`Verify.satGoal`・`Verify.satShown`。検証が受理する定理の型は、これらを今回の
-モデルに適用したものである。カーネルに問うときの形（木で述べた目標、要件体系と証拠の木）と、反例が検査される命題も
+モデルに適用したものである。場合分けのあるパイプラインについての同じ命題 `Verify.Program.postGoal` などと、モデルからそれを作る
+`Verify.Model.program` も入る。カーネルに問うときの形（木で述べた目標、要件体系と証拠の木）と、反例が検査される命題も
 同じく入る。プロジェクトが宣言した契約の内容は、この値に入らず、別に識別する。契約が何を意味するかの定義は入る。
 
 例: `Verify.Runs` からは、契約の意味 `Core.World.Conforms`、入力の行の条件 `Verify.InputRow`、SQL の評価に届く。 -/
@@ -140,6 +143,10 @@ def roots : List Lean.Name :=
     ``Flowtract.Verify.Model.run, ``Flowtract.Verify.Runs,
     ``Flowtract.Verify.postGoal, ``Flowtract.Verify.successGoal, ``Flowtract.Verify.runGoal,
     ``Flowtract.Verify.satGoal, ``Flowtract.Verify.satShown,
+    ``Flowtract.Verify.Model.program, ``Flowtract.Verify.Program.toTree,
+    ``Flowtract.Verify.Program.postGoal, ``Flowtract.Verify.Program.successGoal, ``Flowtract.Verify.Program.runGoal,
+    ``Flowtract.Verify.Program.satGoal, ``Flowtract.Verify.Program.satShown,
+    ``Flowtract.Verify.Program.postRefutes, ``Flowtract.Verify.Program.runRefutes,
     ``Flowtract.Verify.certDeclared, ``Flowtract.Verify.schemasTree, ``Flowtract.Verify.certPost, ``Flowtract.Verify.certSuccess,
     ``Flowtract.Verify.certRun, ``Flowtract.Verify.certSat, ``Flowtract.Verify.certShown,
     ``Flowtract.Spec.systemsTree, ``Flowtract.Spec.evidenceTree,
