@@ -106,7 +106,10 @@ def check_saving(x, framework):
     content = data.decode("utf-8")
     places = [x.tmp, r.shop, REPO, Path.home(), project]
     check(not any(s in content.replace("\\\\", "/") for p in places for s in (p.as_posix(), p.resolve().as_posix())), f"{framework}: no path of this machine is in the file")
-    check(not re.search(r"\b20\d\d-\d\d-\d\d|\b\d\d:\d\d:\d\d\b", content), f"{framework}: no time is in the file")
+    # the bounds of the premise about the moment of a run are the same text in every file, and no moment of this run
+    dated = re.sub(r"\b(2000|2100)-01-01( 00:00:00)?\b", "", content)
+    times = re.findall(r"\b2[01]\d\d-\d\d-\d\d|\b\d\d:\d\d:\d\d\b", dated)
+    check(not times, f"{framework}: no time is in the file ({times[:3]})")
     saved = json.loads(content)
     check(saved["schema"] == SCHEMA and saved["established"] is True and saved["exit"] == 0, f"{framework}: the document is {SCHEMA}, established, exit 0")
     check(all(p["result"] == "proved" for p in saved["propositions"]) and saved["normalExecution"]["result"] == "proved", f"{framework}: the results of the propositions and of normal execution are in it")
