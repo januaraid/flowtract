@@ -31,14 +31,33 @@ structure Paren where
   star : Bool := false
   argument : Bool := false
 
+/-- A word that cannot be a keyword is marked, so that no comparison with a keyword finds it.
+
+意味: 文の字句の並び。逆引用符で囲んだ名前と、`.` の直後の語は、キーワードではないので、頭に `` ` `` を付ける。引用符か注釈が閉じていないか、逆引用符の中に `\` があれば「なし」。
+`point` は、直前の字句が `.` であるか。
+
+例: ``x.select, `from` `` の語は、`X`、`` `SELECT ``、`` `FROM ``。 -/
+def marked (point : Bool) : List Lex.Piece → Option (List Token)
+  | [] => some []
+  | p :: ps =>
+    if p.kind == .broken || p.kind == .name && p.chars.contains '\\' then none
+    else match token? p with
+      | none => marked point ps
+      | some (.word w) => (marked false ps).map (.word (if point || p.kind == .name then "`" ++ w else w) :: ·)
+      | some t => (marked (t == .sign '.') ps).map (t :: ·)
+
+/-- 意味: 印（`marked`）を除いた語。 -/
+def unmarked (w : String) : String := if w.startsWith "`" then (w.drop 1).toString else w
+
 /-- 意味: 開き括弧の直前に書かれた名前を、大文字で。語は後ろから並ぶ。 -/
 def nameBefore : List Token → String
-  | .word w :: .sign '.' :: rest => nameBefore rest ++ "." ++ w
-  | .word w :: _ => w
+  | .word w :: .sign '.' :: rest => nameBefore rest ++ "." ++ unmarked w
+  | .word w :: _ => unmarked w
   | _ => ""
 
-/-- 意味: `*` が掛け算の記号であること。直前の語（`before`、後ろから）が値の終わりである。 -/
+/-- 意味: `*` が掛け算の記号であること。直前の語（`before`、後ろから）が値の終わりである。`@` の後の語は、パラメーターともヒントとも決めない。 -/
 def isTimes : List Token → Bool
+  | .word _ :: .sign '@' :: _ => false
   | .word w :: _ => w ∉ ["SELECT", "DISTINCT", "ALL", "STRUCT", "VALUE", "AS"]
   | .quoted _ :: _ | .sign ')' :: _ | .sign ']' :: _ => true
   | _ => false
@@ -100,7 +119,7 @@ def Levels.step (fns : List String) (l : Levels) : Token → Levels
 
 /-- 意味: 文 `sql` が、`fns` の関数の呼び出し `n` 個の結果を、列の名前だけで読むこと。呼び出しを `n` 個見つけられなければ偽。 -/
 def byName (fns : List String) (n : Nat) (sql : String) : Bool :=
-  match tokens sql.toList with
+  match marked false (Lex.lex sql.toList) with
   | none => false
   | some ts =>
     let l := ts.foldl (Levels.step (fns.map (·.toUpper))) {}
@@ -158,6 +177,10 @@ example : reads "FROM ML.PREDICT(MODEL m, TABLE t)" = false := by decide +kernel
 example : reads "SELECT a, b FROM t UNION ALL (FROM ML.PREDICT(MODEL m, TABLE t))" = false := by decide +kernel
 example : reads "SELECT a FROM t UNION ALL FROM ML.PREDICT(MODEL m, TABLE t)" = false := by decide +kernel
 example : reads "SELECT id FROM t WHERE id IN (SELECT id FROM ML.PREDICT(MODEL m, TABLE t)) -- SELECT *" = true := by decide +kernel
+example : reads "SELECT a, b AS `SELECT` FROM t UNION ALL FROM ML.PREDICT(MODEL m, TABLE t)" = false := by decide +kernel
+example : reads "SELECT a, u.select FROM u UNION ALL FROM ML.PREDICT(MODEL m, TABLE t)" = false := by decide +kernel
+example : reads "SELECT a, b `distinct` FROM t UNION ALL FROM ML.PREDICT(MODEL m, TABLE t)" = false := by decide +kernel
+example : reads "SELECT @5 * FROM ML.PREDICT(MODEL m, TABLE t)" = false := by decide +kernel
 example : reads "SELECT AS STRUCT * FROM ML.PREDICT(MODEL m, TABLE t)" = false := by decide +kernel
 example : reads "MERGE d.t USING ML.PREDICT(MODEL m, TABLE t) p ON FALSE WHEN NOT MATCHED THEN INSERT ROW" = false := by decide +kernel
 example : reads "SELECT id FROM ML.PREDICT(MODEL m, (SELECT * FROM ML.PREDICT(MODEL n, TABLE t)))" 2 = false := by decide +kernel

@@ -822,7 +822,7 @@ def zoneItem (gate : Option Nat) (e : String) : ItemKind × String :=
   | none, some z => (.zone (some z), "SELECT " ++ e)
   | _, _ => (.zone none, "SELECT IFNULL(" ++ whenOpen gate ("(" ++ e ++ ")") "@@time_zone" ++ ", ERROR('@@time_zone is set to NULL'))")
 
-/-- 意味: 文の文字列が `SET @@time_zone = 式` なら、その式の文字列。 -/
+/-- 意味: 文の文字列が `SET @@time_zone = 式` なら、その式の文字列。後ろの注釈は除く。式の後に括弧を続けて書くからである。 -/
 def zoneText? (q : String) : Option String :=
   let next (ps : List Lex.Piece) := ps.dropWhile (·.isGap)
   let after (f : Lex.Piece → Bool) (ps : List Lex.Piece) : Option (List Lex.Piece) :=
@@ -830,7 +830,7 @@ def zoneText? (q : String) : Option String :=
     | p :: ps => if f p then some ps else none
     | [] => none
   (((((after (·.upper == "SET") (Lex.lex q.toList)).bind (after (·.is '@'))).bind (after (·.is '@'))).bind (after (·.upper == "TIME_ZONE"))).bind
-    (after (·.is '='))).map fun ps => String.ofList (ps.flatMap (·.chars))
+    (after (·.is '='))).map fun ps => String.ofList ((ps.reverse.dropWhile (·.isGap)).reverse.flatMap (·.chars))
 
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。`gate` は、文を実行するかどうかを決めるフラグ。フラグがあるときに書けない種類の文は、
 `Cut.allowed` が先に断る。 -/
@@ -1343,8 +1343,9 @@ def Cut.outsideOnly? (sql : String) (c : Cut) : Option String :=
   | .plain (.statement ddl) =>
     let ts := ((c.span.bind (textAt sql)).map fun t => Lex.solid (Lex.lex t.toList)).getD []
     if ddl then (if Dynamic.makesTemporary ts || Dynamic.dropsTemporary ts then none else some "CREATE, DROP or ALTER of a table that stays")
-    else if ["GRANT", "REVOKE"].contains ((ts.head?.map (·.upper)).getD "") then some "GRANT or REVOKE"
-    else none
+    else match ts.head? with
+      | none => some "a statement whose text cannot be read"
+      | some t => if ["GRANT", "REVOKE"].contains t.upper then some "GRANT or REVOKE" else none
   | .plain (.execute _) => some "EXECUTE IMMEDIATE"
   | .plain (.outside ..) => some "CALL of a procedure that the script does not make"
   | .plain (.defined _) => some "CREATE PROCEDURE"
@@ -1365,11 +1366,11 @@ def transactions (sql : String) : (inside : Bool) → List Cut → V Unit
         refuse (.value "script" "BEGIN TRANSACTION" ((c.outsideOnly? sql).getD "" ++ " between it and COMMIT") "queries, statements that change rows, variables, and CREATE and DROP of temporary tables")
       else transactions sql inside cs
 
-/-- 意味: スクリプトのどこにも、Flowtract が作る名前（`Dynamic.isOwn`）が書かれていないことを確かめる。テーブルの名前では、その名前の一時テーブルと取り違えないためのもの。 -/
+/-- 意味: スクリプトのどこにも、Flowtract が作る名前（`Dynamic.maybeOwn`）が書かれていないことを確かめる。テーブルの名前では、その名前の一時テーブルと取り違えないためのもの。 -/
 def ownNames (sql : String) : V Unit :=
-  if (Lex.lex sql.toList).any fun t => (Dynamic.variable? t).any Dynamic.isOwn then
-    refuse (.value "script" "a name" "a name that contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_ or flowtract_saved_"
-      "another name; Flowtract uses these names for conditions and for values it hands on")
+  if (Lex.lex sql.toList).any Dynamic.maybeOwn then
+    refuse (.value "script" "a name" "a name in backquotes with an escape, or a name that contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_ or flowtract_saved_"
+      "a name without an escape, and another name; Flowtract uses these names for conditions and for values it hands on")
   else .ok ()
 
 /-! ## How many rounds a loop takes
