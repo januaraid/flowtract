@@ -6,4 +6,5 @@ import Shop.PipelineTest.Proofs
 import Shop.CounterexampleTest.Proofs
 import Shop.IncrementalTest.Proofs
 import Shop.AppendTest.Proofs
+import Shop.OverwriteTest.Proofs
 import Shop.LateOrderTest.Proofs

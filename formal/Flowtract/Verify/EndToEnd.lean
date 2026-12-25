@@ -83,12 +83,18 @@ theorem inputs_legitimate {T : Delivered} (h : step sha si = .done format toFile
       rw [List.filter_beq, (step_inputs h).count, ite_eq_left hs]; rfl
     unfold Dependency.Graph.resolve Dependency.Graph.candidates
     rw [c1, c2]; rfl
+  -- no operation of the closure leaves an input
+  have hmk : T.maker t.table = t.table := by
+    unfold Delivered.maker
+    rw [List.find?_eq_none.2 fun m hm hw => ((step_operations h m hm _ (List.contains_iff_mem.1 hw)).2.2.2.2 t ht).1 rfl]; rfl
+  have hne : t.table ≠ n.name := fun e => h2 t ht (e ▸ List.mem_map_of_mem hn)
   unfold legitimateInput
   simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
   refine .inl ⟨List.contains_iff_mem.2 hs, n.name, List.mem_map_of_mem hn, ?_⟩
   rw [show (graphOf T).find? n.name = _ from (List.find?_map ..).trans (congrArg (Option.map _) (named _ h1 hn))]
   simp only [Option.map_some, Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
-  exact ⟨by simp only [List.contains_iff_mem, List.mem_filter, Bool.or_eq_true]; exact ⟨h4, .inl hs⟩, t.table, List.mem_append_left _ h3, hres⟩
+  exact ⟨by simp only [List.contains_iff_mem, List.mem_filter, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne]
+            exact ⟨List.mem_map.2 ⟨t.table, h4, hmk⟩, hne, .inl hs⟩, t.table, List.mem_append_left _ (List.mem_map.2 ⟨t.table, h3, hmk⟩), hres⟩
 
 /-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
 
@@ -480,10 +486,10 @@ def SqlColumns (T : Delivered) (node : String) (cs : List OutputColumn) : Prop :
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
 * `T` — 渡された変換。例: `mart.valid_orders` の変換
-* `node` — ノードの名前。例: `mart.valid_orders`
+* `node` — ノードの名前。自分の名前のテーブルを残さない操作（出力を宣言していないもの）は除く。例: `mart.valid_orders`
 * `cs` — 読み取った出力の列。例: `order_id`、`customer_id`、`amount_cents`（どれも INT64） -/
 theorem outputColumns_of_run {T : Delivered} (h : step sha si = .done format toFile T)
-    (node : String) (cs : List OutputColumn) (hcs : outputColumnsOf T node = some cs) :
+    (node : String) (cs : List OutputColumn) (hown : ∀ n ∈ T.nodes, n.name = node → n.source.own? n.name ≠ none) (hcs : outputColumnsOf T node = some cs) :
     (∃ n ∈ T.nodes, n.name = node) ∧ SqlColumns T node cs := by
   unfold outputColumnsOf at hcs
   cases hf : T.nodes.find? (·.name == node) with
@@ -494,7 +500,7 @@ theorem outputColumns_of_run {T : Delivered} (h : step sha si = .done format toF
     obtain rfl : n.name = node := by simpa using List.find?_some hf
     subst hcs
     refine ⟨⟨n, hn, rfl⟩, fun p => ?_⟩
-    obtain ⟨y, hy, h1, h2, h3⟩ := step_outputs h n hn p
+    obtain ⟨y, hy, h1, h2, h3⟩ := step_outputs h n hn (hown n hn rfl) p
     exact ⟨y, hy, h1, by simpa [Function.comp_def] using h2, by simpa [Function.comp_def] using h3⟩
 
 /-- 題名: 終了コード 0 のとき、今回の SQL の最終テーブルの出力の列は、名前・型・順序のすべてで、どの命題の文が述べる列とも一致する
@@ -531,7 +537,7 @@ theorem verified_output_columns (i : Input) (L : Project)
     simp only [checkers]
     exact ite_eq_left rfl
   rw [hread] at hc
-  exact ⟨rd, hrd, (outputColumns_of_run hstep _ _ hc).2⟩
+  exact ⟨rd, hrd, (outputColumns_of_run hstep _ _ (step_target_own hstep) hc).2⟩
 
 /-- 題名: 終了コード 0 のとき、同じ最終テーブルについてのどの 2 つの命題の文も、同じ列（名前・型・順序）を述べている
 

@@ -79,8 +79,8 @@ def AnalysisReached (sha : ByteArray → String) (i : StepInput) (node : String)
     prepared sha ds i.responses f = .ok (mentioned, g) ∧ mentioned = pre ++ x :: post ∧
     pre.foldlM (nodeStep sha ds i.responses f g)
       ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ = .ok p ∧
-    (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).all fun d => p.tables.any (·.table = d)) = true ∧
-    request ds (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap fun d => p.tables.find? (·.table = d))
+    ((x.node.declaredDeps.filter (¬ f.external.contains ·)).all fun d => p.tables.any (·.table = d)) = true ∧
+    request ds (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap (foundTable p.tables))
       f.contracts x.node.name x.sql = .ok r ∧ x.node.name = node ∧ queryOnly x.node = true
 
 /-! ## Supporting lemmas -/
@@ -485,6 +485,8 @@ theorem refuses_answerOf (ds : Descriptors) (rs : List Response) (n : String) (r
 
 theorem refuses_ask {α : Type} (n : String) (l : List AskRefusal) : Refuses k (stopAsk n l : M α) := by unfold stopAsk; dsimp only; refuses
 
+theorem refuses_queryOf (cs : List ContractDecl) (n : Adapter.RawNode) : Refuses k (queryOf cs n) := by unfold queryOf; refuses
+
 theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (fixed sha i) := by
   unfold fixed
   refine refuses_bind ?_ fun inv => refuses_bind ?_ fun _ => refuses_bind ?_ fun x =>
@@ -504,7 +506,13 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (
   · unfold checkWildcards; refuses
   · exact refuses_mapM (fun _ => by refuses) _
   · unfold checkKinds; refuses
-  · exact refuses_mapM (fun _ => by refuses) _
+  · refine refuses_mapM (fun n => ?_) _
+    split
+    · exact refuses_ok _
+    · rename_i he
+      intro e' h
+      cases h
+      exact refuses_queryOf _ n _ he
   · unfold checkSeeds; refuses
 
 theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : List Response)
@@ -599,22 +607,23 @@ theorem refuses_read (w : Script) (desk : String → Desk) (sha : ByteArray → 
 theorem refuses_jobsOf (n : RawNode) (cols : List String) (path : Adapter.RunPath) : Refuses k (jobsOf n cols path) := by
   unfold jobsOf; refuses
 
+theorem refuses_convertedAll (n : String) : ∀ (l : List GoogleSql.Tree.Node) (D : GoogleSql.Tree.Decls), Refuses k (convertedAll n D l) := by
+  intro l
+  induction l with
+  | nil => intro _; exact refuses_ok _
+  | cons a l ih =>
+    intro D
+    unfold convertedAll
+    split
+    · exact refuses_reasons _ _ _
+    · split
+      · rename_i he; intro e h; cases h; exact ih _ _ he
+      · exact refuses_ok _
+
 theorem refuses_scripted (sha : ByteArray → String) (moved : List String) (ts : List Schema.Table) (x : Mentioned) (source parts notes ex) :
     Refuses k (scripted sha moved ts x source parts notes ex) := by
-  have all : ∀ (n : String) (l : List GoogleSql.Tree.Node) (D : GoogleSql.Tree.Decls), Refuses k (convertedAll n D l) := by
-    intro n l
-    induction l with
-    | nil => intro _; exact refuses_ok _
-    | cons a l ih =>
-      intro D
-      unfold convertedAll
-      split
-      · exact refuses_reasons _ _ _
-      · split
-        · rename_i he; intro e h; cases h; exact ih _ _ he
-        · exact refuses_ok _
   unfold scripted
-  refine refuses_bind (refuses_mapM (fun _ => all _ _ _) _) fun _ => ?_
+  refine refuses_bind (refuses_mapM (fun _ => refuses_convertedAll _ _ _) _) fun _ => ?_
   dsimp only
   generalize List.find? _ _ = found
   cases found with
@@ -642,8 +651,56 @@ theorem refuses_checkScopes (n : RawNode) (ts : List Schema.Table) (own : Option
     · exact refuses_unsupported _ _ _
     · exact refuses_ok _
 
-theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
-    (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs names D moved ts x) := by
+theorem refuses_operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Mentioned) (ns outs notes ex) :
+    Refuses k (operated sha D moved ts x ns outs notes ex) := by
+  unfold operated
+  refine refuses_bind (refuses_convertedAll _ _ _) fun _ => ?_
+  dsimp only
+  split
+  · exact refuses_unsupported _ _ _
+  · split
+    · exact refuses_unsupported _ _ _
+    · exact refuses_ok _
+
+theorem refuses_keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table)
+    (x : Mentioned) (start : GoogleSql.Tree.Names) (texts : List String) : Refuses k (keptStep sha desk D moved ts x start texts) := by
+  unfold keptStep; dsimp only
+  refine refuses_bind (refuses_read _ _ _) fun _ => ?_
+  split
+  · exact refuses_ok _
+  · split
+    · exact refuses_failed _
+    · split
+      · refine refuses_bind (refuses_read _ _ _) fun _ => ?_
+        split
+        · exact refuses_ok _
+        · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_scripted _ _ _ _ _ _ _ _
+      · exact refuses_failed _
+
+theorem refuses_operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around) (ts : List Schema.Table)
+    (x : Mentioned) (start : GoogleSql.Tree.Names) (texts : List String) : Refuses k (operationStep sha desk D moved a ts x start texts) := by
+  unfold operationStep; dsimp only
+  split
+  · exact refuses_unsupported _ _ _
+  · refine refuses_bind (refuses_jobs _ _ _ _) fun _ => ?_
+    split
+    · exact refuses_ok _
+    · split
+      · exact refuses_unsupported _ _ _
+      · split
+        · split
+          · split
+            · exact refuses_unsupported _ _ _
+            · exact refuses_keptStep _ _ _ _ _ _ _ _
+          · exact refuses_unsupported _ _ _
+        · split
+          · exact refuses_reasons _ _ _
+          · split
+            · exact refuses_unsupported _ _ _
+            · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_operated _ _ _ _ _ _ _ _ _
+
+theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
+    (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs a D moved ts x) := by
   unfold scriptStep; dsimp only
   refine refuses_bind ?_ fun _ => refuses_bind (refuses_jobsOf _ _ _) fun _ => ?_
   · unfold namesFree; refuses
@@ -665,20 +722,22 @@ theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs :
             · repeat first
                 | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ _ | split
     · split
-      · exact refuses_viewStep _ _ _ _ _ _ _
-      · refine refuses_bind (refuses_read _ _ _) fun _ => ?_
-        split
-        · exact refuses_ok _
-        · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_scripted _ _ _ _ _ _ _ _
+      · exact refuses_operationStep _ _ _ _ _ _ _ _ _
+      · split
+        · exact refuses_viewStep _ _ _ _ _ _ _
+        · refine refuses_bind (refuses_read _ _ _) fun _ => ?_
+          split
+          · exact refuses_ok _
+          · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_scripted _ _ _ _ _ _ _ _
 
 theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : Refuses rs.length (nodeStep sha ds rs f g p x) := by
   unfold nodeStep; dsimp only
-  split <;> split
-  · exact refuses_ok _
-  · exact refuses_map (refuses_queryStep _ _ _ _ _ _ _ _)
-  · exact refuses_ok _
-  · exact refuses_map (refuses_scriptStep _ _ _ _ _ _ _ _ _)
+  repeat' split
+  all_goals first
+    | exact refuses_ok _
+    | exact refuses_map (refuses_queryStep _ _ _ _ _ _ _ _)
+    | exact refuses_map (refuses_scriptStep _ _ _ _ _ _ _ _ _)
 
 theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : Refuses i.responses.length (finished sha i f p) := by
   unfold finished; dsimp only; refuses

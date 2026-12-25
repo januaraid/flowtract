@@ -342,6 +342,15 @@ private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e :
   unfold modelNode sourceProblems
   rw [hp, hd, hk, hi, hf, hr, other_eq, other_eq]
 
+private theorem program_eq (ctx : Context) (inc fr : Option Json) (v : String) (e : Json) (n : RawNode) :
+    programAt ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e n = programAt ctx inc fr e n := by
+  unfold programAt programReasons
+  rw [other_eq, other_eq]
+
+/-- For a model made by a program a key the rules do not know is refused for every version. -/
+private theorem program_custom (ctx : Context) (b : Bool) (inc fr : Option Json) (e : Json) (n : RawNode) :
+    programAt { ctx with custom := b } inc fr e n = programAt ctx inc fr e n := rfl
+
 private theorem snapshot_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (v : String) (e : Json) :
     snapshotNode { ctx with custom := b } (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
       snapshotNode ctx inc fr e := by
@@ -635,7 +644,8 @@ theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : Strin
       rw [context_eq, withVersion_entries m v "nodes" (by decide)]
       dsimp only
       refine congr (congrArg (fun a b : List RawNode => a ++ b) ?_) ?_
-      · exact List.map_congr_left fun kv hkv => entry_eq (contextOf m) _ _ _ v kv.2 (hk kv (List.mem_filter.1 hkv).1)
+      · refine List.map_congr_left fun kv hkv => ?_
+        rw [program_eq, program_custom (contextOf m), entry_eq (contextOf m) _ _ _ v kv.2 (hk kv (List.mem_filter.1 hkv).1)]
       · exact flatMap_congr fun sec hs => by rw [ha sec hs]; rfl
     rw [hn]
     simp only [sources, names_eq, withVersion_entries m v "sources" (by decide), withVersion_entries m v "nodes" (by decide)]

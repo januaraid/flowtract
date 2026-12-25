@@ -257,12 +257,18 @@ def staleReadingPremise : String :=
 /-- 意味: 対象のビューを読む時点についての前提の文のすべて。`targetPremise` は、このどれかを答える。 -/
 def readingTexts : List String := [viewReadingPremise, materializedReadingPremise, staleReadingPremise]
 
+/-- The premise stated for the SQL of an operation of the closure.
+
+意味: 閉包の中の操作について、外部で確認する前提の文。 -/
+def operationPremise : String :=
+  "The SQL of this operation is part of the model. Five things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: the job is not sent again after a run of it that stopped part way; a part of the statements may have been carried out then. Third: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Fourth: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fifth: a table that the operation leaves with an expiry is still there, with all its rows, when the last node of the closure that depends on it reads it. Of a declared table that the operation leaves beside a table of its own name nothing is assumed for the time before the run: it is no input of the model, its declared columns were compared with the columns that the operation makes, by name, type and order, and no node of the closure reads what it held before."
+
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns of the result of its own query. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. Beyond these columns, and what is said next of arrays, its content is not assumed to satisfy anything the specification does not state." ++
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. Beyond these columns, and what is said next of arrays, its content is not assumed to satisfy anything the specification does not state." ++
     " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.
@@ -411,6 +417,54 @@ end
 def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table :=
   { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2 } }
 
+/-! ## What a node writes beside its own table -/
+
+/-- 意味: ノード `n` の処理が、`n` のほかに後のノードへ残すテーブルと、その最後の版の名前。操作のほかには無い。 -/
+def _root_.Flowtract.GoogleSql.Tree.Stage.others (n : String) : GoogleSql.Tree.Stage → List (String × String)
+  | .script _ outs => outs.filter (·.1 != n)
+  | _ => []
+
+/-- 意味: スクリプトが作る版 `v` の、列の名前と型。その版が無ければ空。 -/
+def _root_.Flowtract.GoogleSql.Tree.Stage.columnsOf (v : String) : GoogleSql.Tree.Stage → List (String × SqlType)
+  | .script ns _ => match ns.find? (·.name == v) with
+    | some n => n.stmt.output.filterMap fun c => c.2.type.sql?.map (c.1, ·)
+    | none => []
+  | _ => []
+
+/-- 意味: 処理の並び `es` の操作が、自分の名前のほかに後のノードへ残すテーブルの名前。 -/
+def _root_.Flowtract.GoogleSql.Tree.Stages.leaves (es : GoogleSql.Tree.Stages) : List String := es.flatMap fun x => (x.2.others x.1).map (·.1)
+
+/-- 意味: `waiters` の 1 段。`x` は、ノードの名前と、宣言された依存先。 -/
+def waiterStep (acc : List String) (x : String × List String) : List String := if x.2.any acc.contains then acc ++ [x.1] else acc
+
+/-- 意味: 依存の順に並べたノードの一覧 `l` のうち、ノード `n` が終わるのを待つものの名前。`n` 自身を含む。 -/
+def waiters (n : String) (l : List (String × List String)) : List String := l.foldl waiterStep [n]
+
+/-- 意味: ノード `m` が、宣言された依存をたどって、ノード `n` が終わるのを待つこと。`l` は、ノードの名前と、宣言された依存先の組。 -/
+inductive Waits (l : List (String × List String)) (n : String) : String → Prop
+  | self : Waits l n n
+  | step {m ds a} : (m, ds) ∈ l → a ∈ ds → Waits l n a → Waits l n m
+
+theorem waiters_waits {n : String} {l : List (String × List String)} : ∀ m ∈ waiters n l, Waits l n m := by
+  have h : ∀ (k : List (String × List String)) (acc : List String), (∀ x ∈ k, x ∈ l) → (∀ m ∈ acc, Waits l n m) →
+      ∀ m ∈ k.foldl waiterStep acc, Waits l n m := by
+    intro k
+    induction k with
+    | nil => intro acc _ h2; exact h2
+    | cons x k ih =>
+      intro acc h1 h2
+      refine ih _ (fun y hy => h1 y (List.mem_cons_of_mem _ hy)) fun m hm => ?_
+      unfold waiterStep at hm
+      split at hm
+      · rename_i h3
+        rcases List.mem_append.1 hm with h4 | h4
+        · exact h2 m h4
+        · cases List.mem_singleton.1 h4
+          obtain ⟨a, h5, h6⟩ := List.any_eq_true.1 h3
+          exact .step (h1 x List.mem_cons_self) h5 (h2 a (List.contains_iff_mem.1 h6))
+      · exact h2 m hm
+  exact h l [n] (fun _ hx => hx) fun m hm => by cases List.mem_singleton.1 hm; exact .self
+
 /-! ## The result -/
 
 /-- 意味: 閉包のノード 1 つ。
@@ -462,6 +516,7 @@ structure ProjectConstants where
 意味: 成功した変換の結果。
 * `nodes` — 依存の順に並べた閉包。
 * `inputs` — 閉包の文が名前で挙げる、宣言された外部の入力テーブル。順序のためだけに宣言されたものは入らない。値の意味を持たない列も、宣言のまま残す。
+  閉包の操作が残すテーブルは、宣言されていても、入力ではない。実行の前の内容について、何も仮定しない。
 * `contracts` — 閉包が呼ぶ相手の契約。プロジェクトにあっても、閉包が呼ばないものは `unusedContracts` に入り、前提にならない。
 * `ordering` — 順序だけの依存。
 残りは、出所と識別、報告に載せる警告と外部の前提で、証明の対象には入らない。 -/
@@ -506,6 +561,10 @@ def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.sta
 /-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
 def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.contracts.filterMap (all[·.index]?)
 
+/-- 意味: 名前 `t` のテーブルを作るノード。閉包の操作が、自分の名前のほかに `t` を残すなら、その操作。ほかの名前は、そのまま。 -/
+def maker (d : Delivered) (t : String) : String :=
+  ((d.nodes.find? fun n => ((n.source.others n.name).map (·.1)).contains t).map (·.name)).getD t
+
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
   tables n := (d.inputs.find? (fun t => @decide (t.table = n) (Core.nameEq _ _))).map fun t => (modelColumns t).map (·.2)
@@ -520,10 +579,28 @@ def ContractsOk (d : Delivered) (all : List Core.Contract) : Prop :=
 /-- The declarations with contracts that promise nothing: what a run of the tool can compute with. -/
 def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contracts.map (·.contract) }
 
+/-- **Nothing of the closure meets a table of an operation at the wrong time.**
+
+意味: 閉包の操作が、自分の名前のほかに残すどのテーブル `w` についても、`w` は閉包のノードの名前ではなく、`w` を依存先に宣言するどのノードも、
+宣言された依存をたどってその操作を待ち、`w` を残す操作はほかに無く、操作は、`w` の前からあった行を読まず、`w` は外部の入力テーブルではなく、閉包が読むワイルド
+カードテーブルの名前は `w` に合わないこと。操作が作って消すテーブルは、`others` に入らないので、ここでは
+比べない。変換が、時点の決まらない別の操作があれば断る（`leftFault?`）。 -/
+def Ordered (d : Delivered) : Prop :=
+  ∀ n ∈ d.nodes, ∀ w ∈ (n.source.others n.name).map (·.1),
+    (∀ m ∈ d.nodes, m.name ≠ w) ∧
+    (∀ m ∈ d.nodes, w ∈ m.dependencies → m.name ∈ waiters n.name (d.nodes.map fun m => (m.name, m.dependencies))) ∧
+    (∀ m ∈ d.nodes, w ∈ (m.source.others m.name).map (·.1) → m.name = n.name) ∧
+    w ∉ n.reads ∧ ∀ t ∈ d.inputs, t.table ≠ w ∧ t.covers w = false
+
+set_option synthInstance.maxSize 512 in
+set_option synthInstance.maxHeartbeats 80000 in
+instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_instance
+
 /-- **What the conversion guarantees of its result.** Every part is computed.
 
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
+操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
 どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
@@ -531,12 +608,13 @@ structure Checked (d : Delivered) : Prop where
   view : ∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true
   distinct : (d.contracts.map (·.callee)).Nodup
   states : d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = d.stages.states.map fun x => (x.1, x.2.cols)
+  ordered : d.Ordered
   apart : d.trees.apart = true
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = d.stages.states.map (fun x => (x.1, x.2.cols)) ∧ d.trees.apart = true :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 

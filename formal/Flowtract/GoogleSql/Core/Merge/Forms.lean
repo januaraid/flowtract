@@ -246,6 +246,55 @@ theorem replace {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Vi
     (fun src t t₁ t₂ hS ht => next src t t₁ t₂ hS.2 (ht.trans (.of_eq (Rules.overwrite_rows (M := x.rules (E.at A).env vs)
       (fun a _ b _ => hon a b) stay go (fun b hb => cells b (hS.1 b hb)) w0)))) (by simp [ok1, ok2]) hAO h₁ h₂ h₃
 
+/-- 題名: 一覧にある行を入れ替える MERGE（ON FALSE）の後のテーブルにも、ソースのすべての行が在る
+
+The same as `replace` where the rows to be deleted are those a list names, which is only known in the run (`insert_overwrite`). What the
+DELETE takes is said by the rules of the statement itself. `go`: a clause for a row of the table writes no row. -/
+theorem replace_listed {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+    {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
+    (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (vs : Row) (sel : Row → Row)
+    (S : Table → Prop) (hT : db T = some old) (wid : ∀ a ∈ old, a.length = x.n)
+    (hv : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → x.vars.map db' = vs.map fun v => some [[v]])
+    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
+      ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
+        (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
+    (cells : ∀ b : Row, b.length = x.m → x.ws.contains ((x.rules (E.at A).env vs).source b).1 = true ∧ ((x.rules (E.at A).env vs).source b).2 = sel b)
+    (go : ∀ a ∈ old, x.ws.contains ((x.rules (E.at A).env vs).target a).1 = false)
+    (next : ∀ src t t₁ t₂, S src → t.Perm ((old.filter fun a => decide (((x.rules (E.at A).env vs).target a).1 = 0)) ++ src.map sel) →
+      Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
+    (ok : (x.formed && x.calm && x.onFalse) = true := by decide) (hAO : O ≠ A := by decide)
+    (h₁ : (views.plan q₁).push [] = oldPlan T := by rfl)
+    (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC := by rfl)
+    (h₃ : (views.plan q₃).push [] = x.afterPlan O A := by rfl) :
+    Closure.Steps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db :=
+  replace _hx vs (fun a => !decide (((x.rules (E.at A).env vs).target a).1 = 0)) sel S hT wid hv hsrc cells
+    (fun a _ h => by simpa using h) (fun a ha h => ⟨by simpa using h, go a ha⟩)
+    (fun src t t₁ t₂ hS ht => next src t t₁ t₂ hS (by simpa only [Bool.not_not] using ht)) ok hAO h₁ h₂ h₃
+
+/-- 題名: 行を除く句（DELETE）だけがテーブルの行に当てはまる MERGE では、テーブルの行を書く句は無い
+
+What `replace_listed` asks as `go`, for the statement the tools send: clause 1 deletes the rows for which `c` is TRUE. `h` is `rfl`.
+
+変数:
+* `c` — DELETE の条件 -/
+theorem deletes {x : Shape} {env : Env} {vs a : Row} {c e₀ e₂ : Expr} (ha : a.length = x.n)
+    (h : x.act = .ite (.col (x.n + 1)) (.ite (.col (x.n + x.m + 2)) e₀ (.ite c (num 1) (num 0))) e₂ := by rfl)
+    (h1 : (x.ws.contains 0 || x.ws.contains 1) = false := by decide) : x.ws.contains ((x.rules env vs).target a).1 = false := by
+  obtain ⟨w0, w1⟩ := Bool.or_eq_false_iff.1 h1
+  have g1 : (half x.m a ++ vs)[x.n + 1]? = some tt := by simp [half, ← ha, List.append_assoc]
+  have g2 : (half x.m a ++ vs)[x.n + x.m + 2]? = some none := by
+    rw [half, List.append_assoc, List.getElem?_append_right (by simp [ha]), List.getElem?_append_left (by simp [nulls, ha])]
+    simp [nulls, ha]
+  have pick : ∀ d : EDen, intOf (EDen.ite d (.pure (some (.int 1))) (.pure (some (.int 0)))).val = 1 ∨
+      intOf (EDen.ite d (.pure (some (.int 1))) (.pure (some (.int 0)))).val = 0 := by
+    intro d; unfold EDen.ite; (repeat' split) <;> first | exact .inl rfl | exact .inr rfl
+  have key : ((x.rules env vs).target a).1 = 1 ∨ ((x.rules env vs).target a).1 = 0 := by
+    show intOf ((x.act.eval env [] (half x.m a ++ vs).full).val) = 1 ∨ intOf ((x.act.eval env [] (half x.m a ++ vs).full).val) = 0
+    rw [h]
+    simp only [Expr.eval, cellAt_full g1, cellAt_full g2, num]
+    exact pick _
+  rcases key with e | e <;> rw [e] <;> assumption
+
 /-! ## INSERT -/
 
 /-- 題名: INSERT の後のテーブルは、前の行に、追加した問い合わせの行を足したものである

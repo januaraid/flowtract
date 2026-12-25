@@ -9,7 +9,7 @@
 - **領域の中のモジュール。** 2.1 節の表のうち、いまも在るのは `GoogleSql.Analyzer.*` だけである。いまの領域は、おもに 3 つに分かれる。`GoogleSql.Core`: 値、式、問い合わせ、依存閉包、外部契約の意味と、関数の表（`Core.Lib`、`Core.Builtin`、`Core.Agg`）。`GoogleSql.Tree`: 解析器の答えの木、その意味、読み取りの規則、変換と意味の保存の証明。テーブルを書き込む文は `Tree.Script`。`GoogleSql.Analyzer`: 固定した解析器と、それへの要求。このほかに、利用者向けの言い換えの表 `GoogleSql.PlainWords` がある。E5-C3 の時点の `Resolved`、`Registry`、`Source`、`IR`、`Dml`、`DmlEquiv` は無い。
 - **`Flowtract.Pipeline`。** 更新の方式の意味と、MERGE の衝突（`mergeConflict`）は、もう持たない。ノードと更新の意味は `GoogleSql.Core`（`Stages`）に、MERGE の意味は `Tree.Script` に在る。
 - **境界の例外。** 例外は無くなった（3 節）。
-- **8 章。** 「いまの事実」は E5-C3 の時点のものである。いま対応している SQL は `docs/translate-guide.md` 5 章、設定は `docs/settings.md`、作りは `docs/implementation-notes.md` にある。
+- **8 章。** 8.1 節と 8.3 節は E5-C3 の時点のものである。いま対応している SQL は `docs/translate-guide.md` 5 章、設定は `docs/settings.md`、作りは `docs/implementation-notes.md` にある。
 
 ## 1. 何をしたか
 
@@ -58,7 +58,7 @@
 
 ## 3. 境界の検査
 
-`formal/scripts/DialectBoundary.lean`（`verify.sh commit` の段階 `dialect-boundary`）は、コンパイルされた環境に Lean が記録した読み込みの関係から、領域のモジュールが直接・間接に読み込むのが、領域のモジュール、`Flowtract.Core.Outcome`、`Flowtract.Proto.*`、`Flowtract.Schema*`、`Flowtract.Adapter.Json`（宣言が読まれる JSON の値）、Lean 自身のモジュールだけであることを確かめる。例外は無い（E5-C3 の時点に在った 2 つの例外、`DmlEquiv` と `Resolved.Examples` は、モジュールごと無くなった）。
+`formal/scripts/DialectBoundary.lean`（`verify.sh commit` の段階 `dialect-boundary`）は、コンパイルされた環境に Lean が記録した読み込みの関係から、領域のモジュールが直接・間接に読み込むのが、領域のモジュール、`Flowtract.Proto.*`、`Flowtract.Schema*`、`Flowtract.Adapter.Json`（宣言が読まれる JSON の値）、Lean 自身のモジュールだけであることを確かめる。例外は無い（E5-C3 の時点に在った 2 つの例外、`DmlEquiv` と `Resolved.Examples` は、モジュールごと無くなった）。
 
 検査そのものは形式的に検証されていないので、同じ段階が毎回、許す相手から `Flowtract.Proto` を除いた写しを実行し、それが失敗し、`Flowtract.Proto` の読み込みが違反として報告されることを確かめる（監査の自己検査 audit-selftest と同じ考え方）。これはモジュールの構造の検査であり、定義の意味については何も言わない。モジュールが何を読み込むかは Lean の命題として述べられないので、形式命題は無い。
 
@@ -146,17 +146,8 @@
 
 ### 8.2 機能ごと
 
-| 機能 | いまの事実 | 拡張で必要になること・課題 |
-|---|---|---|
-| 型・関数・演算子 | 値は BOOL と INT64 だけ（`Datum`、`SqlType`）。関数は登録簿の項目で、根拠（公式の URL、取得日、内容のハッシュ）を記録できる。SAFE 形は `SafeSpec`。`Flowtract.Schema.ColType` は BigQuery の型をすべて書けるが、値の意味論は 2 つだけ | 型を足すたびに 8.1 節の場所すべて。暗黙の型変換・上位型・照合（collation）は未形式化。照合のある列は、読まれれば拒否（4）。IF、CASE、COALESCE、IFNULL、SAFE 関数、条件式の短絡評価が優先（12 回目の指示）で、評価しない枝のエラーの扱いを公式の仕様が保証する範囲で定める必要がある |
-| JOIN、集約、ウィンドウ、CTE、サブクエリ | クエリは 1 つのテーブルの走査、WHERE、SELECT の式だけ | 関係の構成子（結合、集約、集合演算、相関サブクエリ、WITH、ウィンドウのフレーム）を元の意味・中間表現・解析器の木の 3 か所に足す。多重集合と順序付きの関係（ORDER BY、LIMIT）の両方、関数ごとの非決定性（ANY_VALUE、ARRAY_AGG の順序、FLOAT64 の集約）を許される結果の関係として扱う。JOIN が作る NULL と入力の NULL を分ける。宣言されただけの制約（PRIMARY KEY）を前提にしないこと（13 回目の指示）と、違反したデータでの BigQuery の振る舞いの再確認 |
-| 増分更新と MERGE | 文の意味（`GoogleSql.Dml`）と更新のモデルとの一致（`DmlEquiv`）は定理だけで、製品の経路は無い。`translate` は増分更新のノードを含む閉包を断る（4） | 製品経路の実装、更新前の状態を反例で指定・表示できること、REQ-32 の条件 19（増分クエリの出力列名と型の一致）の証明。述語つき MERGE、`insert_overwrite`、`microbatch` などほかの戦略は未対応 |
-| ARRAY、STRUCT | 宣言には書け（`ColType.struct`、`Mode.repeated`、`Schema.Nested`）、値のモデルからは外れる。読まれれば拒否 | 値の型の追加、親の STRUCT が NULL の場合と子の REQUIRED の区別（13 回目の指示）、UNNEST、比較と等価の規則 |
-| 日付・時刻・タイムゾーン | 実行の文脈 `Ctx` に時刻と既定のタイムゾーンがある。タイムゾーンのデータは解析器に埋め込み済み。TIMESTAMP の値の意味論は無い | ホスト流の名前、`Factory`、backzone の BigQuery との違いの解消（拡張の前提として決定済み）。定数畳み込みされたキャストの扱いは解析器の印を信頼している。文脈に依存する関数（CURRENT_TIMESTAMP など）は実行の文脈を前提として述べる必要がある |
-| テーブル、論理ビュー、マテリアライズドビュー | `Pipeline.ClosureNode` で区別。テーブルを読むビューが対象のもの、失敗しうるビューは拒否（4）。マテリアライズドビューは読み取りでノードの種類として拒否 | ビューの 2 つの入力状態（実行時と参照時）の意味、マテリアライズドビューの更新と鮮度の意味論（E7 のあとの計画） |
-| パイプ構文 | `FROM t \|> WHERE c \|> SELECT cols` は標準の書き方と同じ答え・同じモデルになり、検証できる。ほかの形は拒否（4）。解析器の設定に `FEATURE_PIPES` がある | 解析器の木の正規化を `Resolved.Convert` に足す（パイプ専用の構文解析器は作らない） |
-| UDF、スクリプト、動的 SQL | 登録簿に無い関数の呼び出しは対応範囲外。ノードの前後に実行される文（フック）は対象を対応範囲外にする | SQL の UDF は定義を形式化するか、性質を Lean で前提として述べる設計が許されている（7 回目の指示）。JavaScript の UDF、リモート関数、手続き言語、EXECUTE IMMEDIATE は意味論の範囲外 |
-| Dataform・dbt に固有の処理 | 読み取りの規則は `Flowtract.Adapter`（フレームワークの軸で、方言の領域の外）。JiT で作るテーブルは対応範囲外。マクロは展開後の SQL として検証 | フレームワークの読み取りは方言から独立している。方言を増やしても、読み取りの規則は変わらない見込み（確かめていない） |
+ここにあった、機能ごとの当時の対応と課題の表は、その後の拡張で古くなったので除いた。いま対応しているものと断るものは、`docs/translate-guide.md` 5 章と
+`flowtract describe` にある。
 
 ### 8.3 解析器
 

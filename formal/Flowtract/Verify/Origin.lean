@@ -210,7 +210,7 @@ theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t'
   simp only [modelOf, Delivered.stages, Delivered.states, h.target, h.nodes, h.inputs, h.contracts]
 
 private theorem SameContent.checked {t t' : Delivered} (h : SameContent t t') : t'.Checked ↔ t.Checked := by
-  simp only [Delivered.checked_iff, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.stages, Delivered.states, Delivered.trees, h.target, h.nodes, h.inputs, h.contracts]
+  simp only [Delivered.checked_iff, Delivered.Ordered, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.stages, Delivered.states, Delivered.trees, h.target, h.nodes, h.inputs, h.contracts]
 
 /-- The input of the same verification with another translation, of sources with another
 revision identifier.
@@ -296,7 +296,8 @@ private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Diges
   have hcl : (i.from t rv).closure = i.closure := by
     simp only [Input.closure, Input.from, h.nodes]
   have hgr : graphOf t = graphOf i.translation := by
-    simp only [graphOf, h.nodes, h.inputs]
+    have hm : t.maker = i.translation.maker := by funext n; simp only [Delivered.maker, h.nodes]
+    simp only [graphOf, hm, h.nodes, h.inputs]
   have hcc : (request (i.from t rv)).impl.version.closure = (request i).impl.version.closure := hcl
   have hlib : (checkers (i.from t rv) L).lib = (checkers i L).lib := by
     simp only [checkers, hmo, hre]

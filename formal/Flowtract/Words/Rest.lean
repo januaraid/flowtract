@@ -103,6 +103,8 @@ reading_phrase placeMk (ps : List String) (n : String) : "名前空間{ps}の中
 reading_phrase registrationPlace (r : Translate.Registration) : "{r}の登録先" := r.place
 reading_phrase registrationDecls (r : Translate.Registration) : "{r}の契約の宣言" := r.decls
 reading_phrase namesWords (n : String) : "{n}という相手を登録する場所の一覧（登録できない名前なら値なし）" := Translate.names n
+reading_phrase nodeTableWords (n : String) : "{n}という相手が指す、プログラムが作るテーブルの名前（その形でなければ値なし）" := Translate.nodeTable? n
+reading_phrase properTableWords (n : String) : "{n}が、プロジェクト、データセット、テーブルの 3 つの普通の名前を点でつないだものかどうか" := Translate.properTable n
 reading_phrase routinePlacesWords (n : String) : "ルーチン{n}を登録する場所の一覧（形が違えば値なし）" := Translate.routinePlaces n
 reading_phrase namespacesWords : "契約を宣言できる名前空間の一覧" := Translate.namespaces
 reading_phrase synJson (s : Translate.Syn) : "式の木{s}を書いた JSON" := s.json

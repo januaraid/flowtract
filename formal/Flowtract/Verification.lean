@@ -437,12 +437,12 @@ theorem evidenceMatchedOk_iff (r : Request) : evidenceMatchedOk r = true ↔ Evi
 
 /-! ### A version is checked and its execution configuration supported -/
 
-/-- 意味: 依存グラフ g のノード n が、対応している種類（table、view、materialized view、incremental）であり、かつ、成果物がそのノードについて、形式的な意味を定めていない機能を一つも宣言していないかを計算する。グラフに無いノードは false。incremental のノードの更新方式に意味が定められているかどうかは、ここではなく `closureStatus` が見る。
+/-- 意味: 依存グラフ g のノード n が、対応している種類（table、view、materialized view、incremental、operation）であり、かつ、成果物がそのノードについて、形式的な意味を定めていない機能を一つも宣言していないかを計算する。グラフに無いノードは false。incremental のノードの更新方式に意味が定められているかどうかは、ここではなく `closureStatus` が見る。
 
-例: operation のノードは false。コンパイル結果に `snapshot` と書かれた「その他」の種別のノードも false。種別が table でも、前処理（`pre_operations`）が宣言されていれば false。 -/
+例: コンパイル結果に `snapshot` と書かれた「その他」の種別のノードは false。操作（operation）のノードは、種別だけを見れば true で、その文を読めるかどうかは変換が決める。種別が table でも、前処理（`pre_operations`）が宣言されていれば false。 -/
 def supportedKind (g : Dependency.Graph) (n : String) : Bool :=
   match g.find? n with
-  | some nd => (nd.kind == .table || nd.kind == .view || nd.kind == .materializedView || nd.kind == .incremental) &&
+  | some nd => (nd.kind == .table || nd.kind == .view || nd.kind == .materializedView || nd.kind == .incremental || nd.kind == .operation) &&
       nd.declaredUnsupported.isEmpty
   | none => false
 
@@ -469,41 +469,43 @@ theorem declared_unsupported_kind (g : Dependency.Graph) (n : String) (nd : Depe
     | cons a l => rfl
   simp [supportedKind, hf, this]
 
-/-- 題名: 依存グラフに table・view・materialized view・incremental のノードとして無い名前は、対応している種類ではない
+/-- 題名: 依存グラフに table・view・materialized view・incremental・operation のノードとして無い名前は、対応している種類ではない
 
-A name that the dependency graph has no table, view, materialized view or incremental node for is never of a
-supported kind: an operation, a kind the adapter does not know, a name not in the graph.
+A name that the dependency graph has no table, view, materialized view, incremental or operation node for is never of a
+supported kind: a kind the adapter does not know, a name not in the graph.
 
-**依存グラフで、その名前のノードが table・view・materialized view・incremental のどれでもなければ、対応している種類では
-ない。** 操作、アダプタが知らない種別、グラフに無い名前の、どれも当たる。
+**依存グラフで、その名前のノードが table・view・materialized view・incremental・operation のどれでもなければ、対応している種類では
+ない。** アダプタが知らない種別、グラフに無い名前の、どちらも当たる。
 
 変数:
 * `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg_orders、int_sales、sales_daily とその依存関係
 * `n` — グラフのノードの名前。例: int_sales
-* `nd` — グラフの中でその名前を持つノード（無ければ、前提は自明に成り立つ）。例: 種別が「操作」のノード int_sales -/
+* `nd` — グラフの中でその名前を持つノード（無ければ、前提は自明に成り立つ）。例: 種別が「その他（snapshot）」のノード int_sales -/
 theorem other_kind_unsupported (g : Dependency.Graph) (n : String)
     (h : ∀ nd, g.find? n = some nd →
-      nd.kind ≠ .table ∧ nd.kind ≠ .view ∧ nd.kind ≠ .materializedView ∧ nd.kind ≠ .incremental) :
+      nd.kind ≠ .table ∧ nd.kind ≠ .view ∧ nd.kind ≠ .materializedView ∧ nd.kind ≠ .incremental ∧ nd.kind ≠ .operation) :
     supportedKind g n = false := by
   unfold supportedKind
   split
   · rename_i nd hn
-    obtain ⟨a, b, m, c⟩ := h nd hn
-    simp [a, b, m, c]
+    obtain ⟨a, b, m, c, e⟩ := h nd hn
+    simp [a, b, m, c, e]
   · rfl
 
-/-- 意味: 依存先 `d` を、形式モデルの問い合わせが読むときの名前。増分更新のノードなら、その実行の後のテーブルの名前。ソースと、ほかの種別の
-ノードなら、そのままの名前。 -/
-def dependencyName (g : Dependency.Graph) (d : String) : String :=
-  if (g.find? d).any (·.kind == .incremental) then after d else d
+/-- 意味: 依存先 `d` に依存するノードの問い合わせが、`d` について読んでよい名前。`d` が増分更新のノードなら、その実行の後のテーブルの名前、ほかなら
+`d` そのもの。`d` が、自分の名前のほかにもテーブルを残す操作なら、それぞれのテーブルの、実行の後の名前も入る。
+
+例: 操作 `ops.audit` が `mart.audit` を残すなら、`ops.audit` と、`mart.audit` の実行の後の名前。 -/
+def dependencyNames (g : Dependency.Graph) (d : String) : List String :=
+  (if (g.find? d).any (·.kind == .incremental) then after d else d) :: (g.written.filter (·.2 == d)).map fun w => after w.1
 
 /-- The resolved definition of a node agrees with the dependency graph. The semantics of a node is given by its resolved definition
 alone (`versionSem`), the dependency closure by the graph alone; this check ties the two together. What a node reads are its
-declared dependencies, and of an incremental dependency the table **after** the run. The update of an incremental node may read the
+declared dependencies: of an incremental dependency the table **after** the run, of an operation also the tables it leaves beside its own. The update of an incremental node may read the
 node's own table — its state before the run — and then only if the graph records that reference. A node has a state before the run
 exactly if its kind is incremental. A node whose compiled definition does not resolve passes here and is reported by `closureStatus`.
 
-意味: 依存グラフ g のノード n について、解決して得たノードの定義が依存グラフと合っているかを計算する。ノードが読むどのテーブルも、宣言された依存先の一つであること。依存先が増分更新のノードなら、その実行の**後**のテーブルを読むこと。実行の前の状態に応じた処理を持つのは種別が incremental のときで、かつそのときに限ること。自分自身の、実行の前の状態を読めるのは更新の処理だけで、依存グラフが増分クエリの中の自分自身への参照を記録しているときに限ること。グラフに無いノードは false。定義が解決できないノードはここでは true とし、解決できないことは `closureStatus` が扱う。
+意味: 依存グラフ g のノード n について、解決して得たノードの定義が依存グラフと合っているかを計算する。ノードが読むどのテーブルも、宣言された依存先の一つであること。依存先が増分更新のノードなら、その実行の**後**のテーブルを読むこと。依存先が操作なら、その操作が自分の名前のほかに残すテーブルの、実行の後のものも読んでよい。実行の前の状態に応じた処理を持つのは種別が incremental のときで、かつそのときに限ること。自分自身の、実行の前の状態を読めるのは更新の処理だけで、依存グラフが増分クエリの中の自分自身への参照を記録しているときに限ること。グラフに無いノードは false。定義が解決できないノードはここでは true とし、解決できないことは `closureStatus` が扱う。
 
 例: `mart.sales` の依存先が `stg.orders` だけなのに、解決したクエリが `hidden.t` を読むなら false。種別が table なのに更新の処理があれば false。作成の処理が自分自身を読むなら false。 -/
 def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option Stage) (n : String) : Bool :=
@@ -511,7 +513,7 @@ def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option Stage) (n 
   | some nd =>
     match resolve nd.sqlDigest with
     | some x =>
-      let deps := nd.declaredDeps.map (dependencyName g)
+      let deps := nd.declaredDeps.flatMap (dependencyNames g)
       (x.state?.isSome == (nd.kind == .incremental)) && (Stages.readsOf x).all deps.contains &&
         (Stages.readsOnUpdate x).all fun t => deps.contains t ||
           (t == n && (nd.incrementalRefs.getD []).any fun r => g.resolve r == some n)
@@ -520,7 +522,7 @@ def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option Stage) (n 
 
 /-- 意味: 実装の版 v が検査済みで、その実行設定が対応範囲内かを計算する。依存グラフと実行設定が読めること、order が target の依存閉包の正しい並びであること、その閉包の識別子が v の記録と一致すること、v の意味論のダイジェストが実行中のツールのもの（`c.semantics`）と同じであること、書込みが不可分であること、SQL の方言と実行エンジンが対応済みのものであること、全ノードが対応する種類であること、各ノードの解決済みの定義が依存グラフと合っていること（`readsDeclared`）、のすべてが必要。
 
-例: 閉包の中に operation のノードが 1 つでもあれば false。方言が "googlesql" でなければ false。 -/
+例: 閉包の中に、種別が「その他」のノードが 1 つでもあれば false。方言が "googlesql" でなければ false。 -/
 def versionOk (c : Checkers) (target : String) (v : VersionIdentity) (order : List String) :
     Bool :=
   match c.graph v.compiledArtifact, c.config v.configuration with
@@ -584,9 +586,9 @@ def identityOk (c : Checkers) (target : String) (v : VersionIdentity) (order : L
 意味: 実装の版 `v` の実行環境が対応範囲内かを計算する。意味論のダイジェストが実行中のツールのもの
 （`c.semantics`）と同じであること（別の意味論のもとでの検証は、このツールにはできない）、
 書込みが不可分であること、SQL の方言と実行エンジンが対応済みのものであること、全ノードが対応
-する種類（table、view、incremental）であること。依存グラフか実行設定が読めなければ false。
+する種類（table、view、incremental、operation）であること。依存グラフか実行設定が読めなければ false。
 
-例: 閉包の中に operation のノードが一つでもあれば false。 -/
+例: 閉包の中に、種別が「その他」のノードが一つでもあれば false。 -/
 def environmentOk (c : Checkers) (v : VersionIdentity) (order : List String) : Bool :=
   match c.graph v.compiledArtifact, c.config v.configuration with
   | some g, some cfg =>
@@ -2317,9 +2319,12 @@ theorem mapM_some_mem {α β : Type} (f : α → Option β) :
 **検証が成立したなら、依存閉包のどのノードも、そのノードの宣言された依存先だけを読む。** 証明目標が対象とする意味論を作る解決済みの
 ノードの定義それぞれについて: (1) 実行の前の状態を持つのは、種別が増分更新のノードで、かつそのときに限る。(2) テーブル・ビュー・
 スクリプトの問い合わせと、作成と全件更新の処理が読むテーブルは、依存グラフでそのノードの依存先として宣言された名前（増分更新のノードなら、
-その実行の後のテーブル）であり、その依存先は、そのノード自身ではなく、宣言されたソースであるか、閉包の並びでより前にあるノードである。
+その実行の後のテーブル。操作なら、それが自分の名前のほかに残すテーブルの、実行の後のものでもよい）であり、その依存先は、そのノード自身ではなく、宣言されたソースであるか、閉包の並びでより前にあるノードである。
 (3) 更新の処理が読むテーブルは、(2) と同じか、そのノード自身の実行の前の状態（依存グラフが増分クエリの中の自分自身への参照を記録
 している）である。何が「ソース」として宣言されているかは、コンパイル成果物から読み取ったとおりに扱う。
+
+述べていないこと: 操作が残すテーブルを読むノードが、そのテーブルの名前そのものを依存先に宣言していること。ここで言うのは、それを残す操作に依存すること
+までである。名前そのものの宣言は、変換が確かめる（`Flowtract.Translate.step_reads_declared`）。
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
@@ -2338,10 +2343,10 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
       pipelineNodes c.resolve r.impl.closure = some ns ∧
       ∀ np ∈ ns, ∃ node, gr.find? np.1 = some node ∧
         (np.2.state?.isSome = true ↔ node.kind = .incremental) ∧
-        (∀ t ∈ Stages.readsOf np.2, ∃ d ∈ node.declaredDeps, t = dependencyName gr d ∧ d ≠ np.1 ∧
+        (∀ t ∈ Stages.readsOf np.2, ∃ d ∈ node.declaredDeps, t ∈ dependencyNames gr d ∧ d ≠ np.1 ∧
           (d ∈ gr.sources ∨ (d ∈ r.closureOrder ∧ r.closureOrder.idxOf d < r.closureOrder.idxOf np.1))) ∧
         ∀ t ∈ Stages.readsOnUpdate np.2,
-          (∃ d ∈ node.declaredDeps, t = dependencyName gr d ∧
+          (∃ d ∈ node.declaredDeps, t ∈ dependencyNames gr d ∧
             (d ∈ gr.sources ∨ (d ∈ r.closureOrder ∧ r.closureOrder.idxOf d < r.closureOrder.idxOf np.1))) ∨
           (t = np.1 ∧ ∃ x ∈ node.incrementalRefs.getD [], gr.resolve x = some np.1) := by
   obtain ⟨gr, _, hgr, _, hck, hid, _, _, _, _, _, hreads⟩ := (hg r h).version
@@ -2359,7 +2364,7 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
     simp only [hq, Option.map_some, Option.some.injEq] at hres
     subst hres
     have hr := hreads n hn
-    simp only [readsDeclared, hf, hq, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem, Bool.or_eq_true, List.mem_map,
+    simp only [readsDeclared, hf, hq, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem, Bool.or_eq_true, List.mem_flatMap,
       beq_iff_eq, List.any_eq_true] at hr
     obtain ⟨⟨hkind, hcreate⟩, hupd⟩ := hr
     obtain ⟨node', hf', hself, _⟩ := Dependency.checkClosure_refs gr _ _ hck n hn
@@ -2367,10 +2372,10 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
     cases hf'
     refine ⟨node, hf, ?_, fun t ht => ?_, fun t ht => ?_⟩
     · simp only [hkind, beq_iff_eq]
-    · obtain ⟨d, hd, rfl⟩ := hcreate t ht
-      exact ⟨d, hd, rfl, fun (he : d = n) => hself (he ▸ hd), hdeps _ hd⟩
-    · rcases hupd t ht with ⟨d, hd, rfl⟩ | ⟨rfl, x, hx, he⟩
-      · exact .inl ⟨d, hd, rfl, hdeps _ hd⟩
+    · obtain ⟨d, hd, hn⟩ := hcreate t ht
+      exact ⟨d, hd, hn, fun (he : d = n) => hself (he ▸ hd), hdeps _ hd⟩
+    · rcases hupd t ht with ⟨d, hd, hn⟩ | ⟨rfl, x, hx, he⟩
+      · exact .inl ⟨d, hd, hn, hdeps _ hd⟩
       · exact .inr ⟨rfl, x, hx, he⟩
 
 /-- 題名: 事後条件の証明目標が主張するのは、要件の文が定義されて対象テーブルが合い、その版の意味論があり、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功した実行の結果が要件の文の条件を満たすことである
@@ -2644,7 +2649,7 @@ theorem empty_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c
 
 /-- 題名: （検証の判定が健全なら）依存閉包に、対応していない種類のノードがあれば、検証は成立しない
 
-An unsupported node kind (operation, or a kind the adapter does not know) is
+An unsupported node kind (a kind the adapter does not know) is
 rejected.
 
 変数:
@@ -2652,7 +2657,7 @@ rejected.
 * `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `gr` — 現在の版のコンパイル済み成果物から読んだ依存グラフ。例: stg_orders、int_sales、sales_daily とその依存関係
-* `n` — 依頼の閉包の並びに含まれるノード。例: operation として定義された int_sales -/
+* `n` — 依頼の閉包の並びに含まれるノード。例: snapshot として定義された int_sales -/
 theorem unsupported_kind_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (gr : Dependency.Graph) (hgr : c.graph r.impl.compiledArtifact = some gr)
     (n : String) (hn : n ∈ r.closureOrder) (hk : supportedKind gr n = false) : g r ≠ true := by

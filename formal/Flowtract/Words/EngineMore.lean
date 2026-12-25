@@ -43,7 +43,7 @@ reading_phrase nodeAllRefs (nd : Dependency.Node) : "{nd}の SQL の中の参照
 reading_phrase nodeDeclaredUnsupported (nd : Dependency.Node) : "{nd}の未定義の宣言機能の一覧" := nd.declaredUnsupported
 reading_phrase nodeAliases (nd : Dependency.Node) : "{nd}のノードの別名の一覧" := nd.aliases
 reading_noun nodeKindWord : "ノードの種別" := Dependency.NodeKind
-reading_phrase graphMk (ns : List Dependency.Node) (ss : List String) : "ノード：{ns}とソース名：{ss}からなる依存グラフ" := Dependency.Graph.mk ns ss
+reading_phrase graphMk (ns : List Dependency.Node) (ss : List String) (ws : List (String × String)) : "ノード：{ns}、ソース名：{ss}、操作が自分の名前のほかに残すテーブルと、その操作の組：{ws}からなる依存グラフ" := Dependency.Graph.mk ns ss ws
 reading_phrase depNodeMk (name : String) (k : Dependency.NodeKind) (al deps refs : List String) (dg : String) (inc : Option (List String)) (du : List (String × String)) :
     "名前：{name}、種別：{k}、別名：{al}、宣言された依存先：{deps}、作成のクエリ（と、別に持つ全件更新のクエリ）の参照：{refs}、実装の識別値：{dg}、増分クエリの参照：{inc}、未定義の宣言機能：{du}の依存グラフのノード" :=
   Dependency.Node.mk name k al deps refs dg inc du
@@ -104,11 +104,11 @@ reading_phrase dataformByKeyOf (k : Adapter.DeclaredKey) : "Dataform でキー�
 reading_phrase dbtByKeyOf (k : Adapter.DeclaredKey) : "dbt で方式が merge のとき、キーの宣言{k}が表す更新" := Adapter.dbtByKey k
 reading_phrase dataformFullRefreshOf (b : Option Bool) : "Dataform の protected の宣言{b}から決まる全件更新の宣言" := Adapter.dataformFullRefresh b
 reading_phrase dbtFullRefreshOf (b : Option Bool) : "dbt の full_refresh の設定{b}から決まる全件更新の宣言" := Adapter.dbtFullRefresh b
-reading_phrase supportedNodeKindOf (k : Dependency.NodeKind) : "{k}が対応している種別（テーブル、ビュー、マテリアライズドビュー、増分更新）かどうか" := Adapter.supportedNodeKind k
+reading_phrase supportedNodeKindOf (k : Dependency.NodeKind) : "{k}が対応している種別（テーブル、ビュー、マテリアライズドビュー、増分更新、操作）かどうか" := Adapter.supportedNodeKind k
 reading_phrase toGraphOf (refs : String → List String) (h : Adapter.Definition → Digest) (e : Adapter.Content) :
     "{e}を写した共通の依存グラフ（SQL の参照は{refs}、定義の識別値は{h}で求める）" := Adapter.toGraph refs h e
 reading_phrase adapterConsistent (e : Adapter.Content) : "{e}は、読み取った内容として整合している"
-  note "対応している種別のどのノードにもコンパイル済み SQL があり、ノード名に重複が無く、依存先はノードかソースで、ノードでもソースでもある名前が無く、増分更新の宣言に欠落が無く、依存に循環が無い。" := Adapter.Consistent e
+  note "対応している種別のどのノードにもコンパイル済み SQL があり（テーブルは、それを作るプログラムでもよい）、ノード名に重複が無く、依存先はノードかソースで、ノードでもソースでもある名前が無く、増分更新の宣言に欠落が無く、依存に循環が無い。" := Adapter.Consistent e
 reading_phrase problemsOf (e : Adapter.Content) : "{e}の欠陥の一覧" := Adapter.problems e
 reading_phrase incrementalProblemOf (n : Adapter.RawNode) : "{n}の増分更新の宣言についての欠陥（無ければ値なし）" := Adapter.incrementalProblem n
 reading_phrase errMissingIncQuery (node : String) : "ノード{node}の増分更新の宣言に増分クエリが無いこと" := Adapter.AdapterError.missingIncrementalQuery node
@@ -150,6 +150,11 @@ reading_phrase dataformKindOf (t : Adapter.Json) : "Dataform のテーブル{t}�
 reading_phrase dataformDepsOf (a : Adapter.Json) : "Dataform のアクション{a}の宣言された依存先の一覧" := Adapter.Dataform.depsOf a
 reading_phrase dataformTableNode (t : Adapter.Json) : "Dataform の tables の要素{t}から読み取ったノード" := Adapter.Dataform.tableNode t
 reading_phrase dataformIsJit (t : Adapter.Json) : "Dataform のテーブル{t}が実行時にコンパイルされるもの（JiT）かどうか" := Adapter.Dataform.isJit t
+reading_phrase dataformIsJitTable (t : Adapter.Json) : "Dataform のテーブル{t}が、実行時にプログラムがクエリを作る通常のテーブルかどうか" := Adapter.Dataform.isJitTable t
+reading_phrase dataformJitText (j t : Adapter.Json) : "文書{j}のテーブル{t}のクエリを作るプログラムと、その入力の設定" := Adapter.Dataform.jitText j t
+reading_phrase dataformJitReasons (t : Adapter.Json) : "実行時にコンパイルされるテーブル{t}の、対応範囲の外にある理由の一覧" := Adapter.Dataform.jitReasons t
+reading_phrase dataformAtRun (j t : Adapter.Json) (n : Adapter.RawNode) : "{n}を、文書{j}のテーブル{t}がプログラムの作るものなら、そのプログラムを持つテーブルに直したもの" := Adapter.Dataform.atRun j t n
+reading_phrase dataformTableKind (t : Adapter.Json) : "Dataform のテーブル{t}を読み取り結果に入れるときの種別" := Adapter.Dataform.tableKind t
 reading_phrase dataformJitKind : "実行時にコンパイルされるテーブルの種別の名前" := Adapter.Dataform.jitKind
 reading_phrase dataformConfirmed : "規則を作るときに調べた Dataform Core の版の一覧" := Adapter.Dataform.confirmedVersions
 reading_phrase dataformVersion (j : Adapter.Json) : "{j}に書かれた Dataform Core の版（書かれていないか文字列でなければ空の文字列）" := Adapter.Dataform.version j
@@ -165,6 +170,15 @@ reading_phrase dbtKindOf (e : Adapter.Json) : "dbt の要素{e}が宣言する�
 reading_phrase dbtNodeKind (inc fr : Option Adapter.Json) (e : Adapter.Json) :
     "dbt の要素{e}を読み取り結果に入れるときの種別（増分の状態のマニフェストは{inc}、全件更新のものは{fr}）"
   note "要素が宣言する種別。ただし、増分更新のモデルは、必要なコンパイル結果が与えられていなければ「その他」。" := Adapter.Dbt.nodeKind inc fr e
+reading_phrase dbtIsProgramTable (e : Adapter.Json) : "dbt の要素{e}が、プログラムによってテーブルを作るモデルかどうか" := Adapter.Dbt.isProgramTable e
+reading_phrase dbtProgramText (e : Adapter.Json) : "dbt のモデル{e}のテーブルを作るプログラムと、モデルの設定の全体" := Adapter.Dbt.programText e
+reading_phrase dbtProgramReasons (ctx : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) :
+    "プログラムがテーブルを作るモデル{e}の、対応範囲の外にある理由の一覧（文脈は{ctx}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.programReasons ctx inc fr e
+reading_phrase dbtProgramAt (ctx : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) (n : Adapter.RawNode) :
+    "{n}を、dbt の要素{e}がプログラムによってテーブルを作るモデルなら、そのプログラムを持つテーブルに直したもの（文脈は{ctx}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.programAt ctx inc fr e n
+reading_phrase dbtReadKind (inc fr : Option Adapter.Json) (e : Adapter.Json) :
+    "dbt の要素{e}を読み取ったノードの種別（増分の状態のマニフェストは{inc}、全件更新のものは{fr}）"
+  note "プログラムがテーブルを作るモデルはテーブル。ほかは、読み取り結果に入れるときの種別のまま。" := Adapter.Dbt.kindRead inc fr e
 reading_phrase dbtModelNode (ctx : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) :
     "dbt の nodes の要素{e}から読み取ったノード（文脈は{ctx}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.modelNode ctx inc fr e
 reading_phrase dbtIsSnapshot (e : Adapter.Json) : "dbt の要素{e}が snapshot かどうか" := Adapter.Dbt.isSnapshot e

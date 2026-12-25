@@ -138,7 +138,7 @@ committed compile results. `translate` and `verify` still refuse them.
 | `daily_revenue_mv` | a materialized view (its SQL is valid); as the target it is read after a run |
 | `disabled_table` | `disabled: true` (read as an external input table; it cannot be the target) |
 | `js_defined_table` (`.js`) | an action defined with the JavaScript API |
-| `jit_event_summary` (`.js`) | a table compiled at run time (`jitCode`, just-in-time compilation): the compile result holds no query for it |
+| `jit_event_summary` (`.js`) | a table compiled at run time (`jitCode`, just-in-time compilation): the compile result holds no query for it, only the program; `translate` needs an external contract (`node:` and the name of the table) |
 
 ### Invalid SQL (negative case for the analysis of the SQL)
 
@@ -168,7 +168,7 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 | `dbt_project.yml` (`on-run-start`, `on-run-end`) | hooks of the whole run: nodes of resource type `operation`, in no model's dependencies |
 | `models/unsupported/orders_expression_key` | a `unique_key` that is an SQL expression |
 | `models/unsupported/orders_string_key` | a `unique_key` written as a string (`'order_id'`) instead of a list: how NULL keys match then depends on a project flag that no artifact records |
-| `models/unsupported/py_order_counts.py` | a Python model |
+| `models/unsupported/py_order_counts.py` | a Python model: a table made by a program; `translate` needs an external contract, and none is declared here |
 | `models/unsupported/schema.yml` (`unit_tests`) | unit tests with `overrides: macros: is_incremental` |
 | `seeds/country_names.csv` | a seed (read as an external input table; it cannot be the target) |
 | `snapshots/orders_snapshot.sql` | a snapshot. **Not unsupported** any more, although its comment still says so, for the same reason |
@@ -182,8 +182,8 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 Both projects contain `flowtract/` (`flowtract.toml`, `lakefile.toml`, `lean-toolchain`,
 `lake-manifest.json`, the Lean modules under `Shop/`), the recommended place for the
 specification and proofs. The Lean files of the two projects are the same, byte for byte,
-the generated modules included, except `Shop/IncrementalTest/Goals.lean`, `Shop/AppendTest/Goals.lean` and
-`Shop/AppendTest/Proofs.lean`, because the two tools send other statements, and `Shop/LateOrderTest/`, which only the
+the generated modules included, except `Shop/IncrementalTest/Goals.lean`, `Shop/AppendTest/Goals.lean`,
+`Shop/AppendTest/Proofs.lean`, `Shop/OverwriteTest/Goals.lean` and `Shop/OverwriteTest/Proofs.lean`, because the two tools send other statements, and `Shop/LateOrderTest/`, which only the
 Dataform project has.
 
 * `Shop/Inputs.lean` declares the schemas of the external input tables (`raw.orders`,
@@ -243,13 +243,14 @@ Dataform project has.
   this system `verify` ends with 1 and reports the confirmed counterexample, which is what
   the directory is for. A
   counterexample is one in the formal model; nothing was run on BigQuery.
-* `Shop/IncrementalTest/`, `Shop/AppendTest/` and `Shop/LateOrderTest/` are **not requirements of the shop**
-  either. They are about tables that keep their content between runs. The first two are complete proofs, to read as
+* `Shop/IncrementalTest/`, `Shop/AppendTest/`, `Shop/OverwriteTest/` and `Shop/LateOrderTest/` are **not requirements of
+  the shop** either. They are about tables that keep their content between runs. The first three are complete proofs, to read as
   examples: after a run of `mart.orders_current` (a MERGE on `order_id`) every order occurs once; the log
-  `staging.order_events_log` (an INSERT of the newer events; dbt sends a MERGE ON FALSE) has events of the source only, each at most once. The
-  third has two statements that do not hold of `mart.orders_current`, each with a counterexample to an update: an
-  order that arrives late is never read, and a cancelled order stays in the table. `verify` of the first two is
-  established; of the third it ends with exit code 1 by design. The proofs were written by the AI that wrote the
+  `staging.order_events_log` (an INSERT of the newer events; dbt sends a MERGE ON FALSE) has events of the source only, each at most once;
+  `mart.events_insert_overwrite` (the days that were read are replaced) has every event of the two days before the run, a statement that names
+  the moment of the run and rests on the premise about it. The last has two statements that do not hold of `mart.orders_current`, each with a counterexample to an update: an
+  order that arrives late is never read, and a cancelled order stays in the table. `verify` of the first three is
+  established; of the last it ends with exit code 1 by design. The proofs were written by the AI that wrote the
   lemmas they use.
 * `flowtract.toml` names all of this under `[verify]`.
 

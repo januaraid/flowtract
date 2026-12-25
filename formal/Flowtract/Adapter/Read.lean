@@ -595,12 +595,12 @@ def UpdateStatement.toJson : UpdateStatement → Json
 every part of the definition: kind, creation query, the declaration of the update (query,
 strategy and key as written, mapped update, full-refresh declaration, the full-refresh
 query where the node has one of its own, the declaration of the statement), the declared
-features without formal meaning, the jobs of every run, the columns written into the creating statement and, where a
-materialized view may show older rows, this.
+features without formal meaning, the jobs of every run, the columns written into the creating statement, the program that makes the
+table where there is no SQL and, where a materialized view may show older rows, this.
 
 意味: ノードのコンパイル済みの定義の、正準な文字列。識別値は、この文字列の SHA-256 とする。定義の
 すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能、送るジョブ、テーブルを作る文に
-書かれる列、マテリアライズドビューが古い行を返してよいときはそのこと）を、決まった順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
+書かれる列、SQL の代わりにテーブルを作るプログラム、マテリアライズドビューが古い行を返してよいときはそのこと）を、決まった順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
 付ける。 -/
 def Definition.canonical (d : Definition) : String :=
   (Json.obj <|
@@ -617,7 +617,8 @@ def Definition.canonical (d : Definition) : String :=
             ("refresh", optStr inc.refresh), ("statement", inc.statement.toJson) ]),
       ("declaredUnsupported", .arr (d.declaredUnsupported.map fun f =>
         .arr [.str f.1, .str f.2])),
-      ("runs", d.runs.toJson), ("contract", .arr (d.contract.map (·.toJson))) ] ++
+      ("runs", d.runs.toJson), ("contract", .arr (d.contract.map (·.toJson))),
+      ("external", optStr d.external) ] ++
     match d.serves with
     | .current => []
     | .older => [("serves", .str "older")]

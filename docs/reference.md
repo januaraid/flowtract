@@ -462,7 +462,7 @@ more digits (a limit of the reader, not of JSON), a target whose dependency clos
 contains an incremental dbt model for which a required compile result was not given);
 4 something outside the supported range in the artifact as a
 whole or in the closure of the target (an unknown key, a node kind other than table,
-view or incremental, a Dataform table compiled at run time (JiT), a declared feature
+view, incremental or operation, a Dataform table compiled at run time (JiT), a declared feature
 without a formal meaning such as hooks or partition settings, an update method other
 than append or merge by key columns, a dbt model whose compiled code depends on the full-refresh flag
 in a way the model cannot express); 5 a failure of the processing itself (the reader
@@ -559,7 +559,8 @@ apply:
 - actions outside the dependency closure of the target that may write its tables
   (Dataform operations, dbt hooks) are not analysed and do not refuse the target: that
   nothing outside the closure interferes is a premise to confirm outside. With `--target`
-  the report lists the nodes outside the closure that are not supported nodes, in its
+  the report lists the nodes outside the closure that are not supported nodes, and the SQL that
+  the others run beside a query, operations included, in its
   message and in `target.notAnalysed`, and the code stays 0. dbt `on-run-start` /
   `on-run-end` hooks are treated as processing outside the closure (owner decision).
   Statements a model runs through `run_query` or `statement` calls, and
