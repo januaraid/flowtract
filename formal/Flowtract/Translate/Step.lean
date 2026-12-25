@@ -199,17 +199,20 @@ def prepared (sha : ByteArray → String) (ds : Descriptors) (responses : List R
 
 /-! ## The names of the output columns -/
 
-/-- 意味: 出力の列の名前を断る理由。名前が無いか解析器が付けた名前、英数字と `_` 以外を含む名前、BigQuery が表で予約している名前、
-大文字と小文字だけが違う重複。 -/
+/-- 意味: 出力の列の名前を断る理由。名前が無いか解析器が付けた名前、BigQuery が列の名前に使わせない文字を含む名前（`Schema.columnName`）、BigQuery が表で予約している名前、
+大文字と小文字だけが違う重複（`É` と `é` のような、ASCII の外の文字も含む）。 -/
 def nameFault? : List String → Option String
   | [] => none
   | n :: ns =>
     if n = "" ∨ n.startsWith "$" then some "an output column has no name of its own"
-    else if !isIdent n then some ("the output column name " ++ n ++ " is not an ASCII letter or _ followed by ASCII letters, digits or _ (a limit of Flowtract: the flexible column names of BigQuery, with other characters, are not supported)")
+    else if !Schema.columnName n then
+      some ("the output column name " ++ n ++ " cannot be the name of a column of a BigQuery table: by the documentation a name has at most 300 characters, each a letter or digit of any language, a space or one of _ - & % = + : ' < > # |")
     else if Schema.reservedName n then
       some ("the output column name " ++ n ++ " begins like a name BigQuery reserves")
     else if ns.any (fold · = fold n) then some ("two output columns are named " ++ n ++ " (letter case ignored)")
-    else nameFault? ns
+    else match ns.find? fun m => LetterCase.letterKey m = LetterCase.letterKey n with
+      | some m => some ("the output columns " ++ n ++ " and " ++ m ++ " differ at most in the case of letters: BigQuery finds them as two columns in a query, and refuses a table that has both")
+      | none => nameFault? ns
 
 /-- 意味: 出力の列を断る理由。名前のほか、テーブルに保存できない型。 -/
 def columnFault? (cols : List (String × SqlType)) : Option String :=
@@ -900,6 +903,15 @@ def copiedLimit (n : RawNode) (tables : List Schema.Table) (s : GoogleSql.Tree.S
       else (t.columns.find? fun c => decide (c.mode = .required) || requiredInside c.type || !c.params.isEmpty).map fun c =>
         name ++ ", whose column " ++ c.name ++ " is declared NOT NULL, or with a NOT NULL field, a length or a precision"
 
+/-- 意味: スクリプトが定義した、残る関数のうち、読み取りがノードの文字列に見つけなかったもの（`Adapter.definedFunctions`）。別のノードも同じ関数を
+定義していないことを、読み取りが見つけた名前で確かめるので（`checkKinds`）、見つけていないものは断る。 -/
+def unlisted? (n : RawNode) (s : GoogleSql.Tree.Scope) : Option String :=
+  let listed := (n.runs.sqls.map (·.2)).eraseDups.flatMap Adapter.definedFunctions
+  s.functions.find? fun f => (GoogleSql.Tree.lastingParts? f).isSome && !listed.contains f
+
+def unlistedText (f : String) : String :=
+  "the statements define the function " ++ f ++ " in a form that is not found in the text (for example with EXECUTE IMMEDIATE); write CREATE OR REPLACE FUNCTION project.dataset.name as a statement of its own"
+
 /-- 意味: LIKE、COPY、CLONE の元になったテーブルのうち、期限つきの宣言 `ages` が当たるもの。操作が自分で作ったテーブルも含む。新しいテーブルが期限を引き継ぎうるので、
 `copiedLimit` が断る。 -/
 def copiedAges (ages : List Schema.Table) (s : GoogleSql.Tree.Scope) : List Schema.Table :=
@@ -911,6 +923,9 @@ before the run, so that no run may leave another default value.
 意味: スクリプトの後に見えるもの `scopes` の確認。LIKE、COPY、CLONE の元に、引き継がれる制限と、分割の期限が無いこと。`own`（作成の後のテーブル）で分かっている
 既定の値が、どのスクリプトの後でも同じであること。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。 -/
 def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (scopes : List GoogleSql.Tree.Scope) : M Unit :=
+  match scopes.findSome? (unlisted? n) with
+  | some f => stopUnsupported n.name "CREATE FUNCTION" (unlistedText f)
+  | none =>
   if n.kind != .operation && scopes.any (!·.fading.isEmpty) then
     stopUnsupported n.name "partition expiration" ("a statement around the query sets partition_expiration_days of " ++ ", ".intercalate (scopes.flatMap (·.fading)).eraseDups ++
       "; set the expiration in the configuration of the node instead (Dataform: partitionExpirationDays; dbt: partition_expiration_days)")
@@ -922,6 +937,25 @@ def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleS
     | some c => stopUnsupported n.name "update" ("a run leaves another default value of the column " ++ c ++
         " than the creation of the table, so that the next run would not find what was read. Write the same default value in the statements that create the table")
     | none => .ok ()
+
+/-- 題名: 読み終えたスクリプトが定義した残る関数は、どれも、読み取りがノードの文字列に見つけたものである
+
+変数:
+* `n` — ノード
+* `scopes` — それぞれのスクリプトの後に見えるもの
+* `f` — 関数の名前。例: `p.d.f` -/
+theorem checkScopes_functions {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {scopes : List GoogleSql.Tree.Scope}
+    (h : checkScopes n tables own scopes = .ok ()) {s : GoogleSql.Tree.Scope} (hs : s ∈ scopes) {f : String} (hf : f ∈ s.functions)
+    (hl : (GoogleSql.Tree.lastingParts? f).isSome) : ∃ x ∈ n.runs.sqls, f ∈ Adapter.definedFunctions x.2 := by
+  unfold checkScopes at h
+  split at h
+  · cases h
+  · rename_i h1
+    have h2 := List.find?_eq_none.1 (List.findSome?_eq_none_iff.1 h1 s hs) f hf
+    simp only [hl, Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, List.contains_eq_mem, decide_eq_true_eq, List.mem_flatMap,
+      List.mem_eraseDups, List.mem_map] at h2
+    obtain ⟨_, ⟨x, hx, rfl⟩, h3⟩ := h2
+    exact ⟨x, hx, h3⟩
 
 /-- 意味: 作成の文の並び `c` のうち、テーブルを作るものの列の型が、作成の後に見えるもの `own` の列の型と同じであること。更新の文は、`own` の列の
 テーブルを読む。 -/
@@ -1189,7 +1223,7 @@ def lastingPlan (sha : ByteArray → String) (desk : String → Desk) (D : Googl
 /-- **A logical or materialized view with other SQL beside its query.** Its jobs are read as those of a table, that is, as if the query were stored under the
 name of the view. They are accepted if nothing but the query is left of them: a statement that writes a table, queries, sets a variable or checks something
 gives a node of its own (`GoogleSql.Tree.Command.nodes`); GRANT and an ALTER of descriptions (`Scope.passOver`) and DROP … IF EXISTS of the view before it is
-made give none. CREATE TEMP FUNCTION gives none either and is refused here, because BigQuery lets no view use a temporary function. The query is then the
+made give none, and neither does CREATE OR REPLACE FUNCTION of a function that stays. CREATE TEMP FUNCTION gives none either and is refused here, because BigQuery lets no view use a temporary function. The query is then the
 definition of the view, which is computed when the view is read. The columns of a contract are written for a table only. -/
 def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
     (start : GoogleSql.Tree.Names) : M Looked := do
@@ -1197,9 +1231,10 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
   match ← (tableScript x.node start texts).read desk sha with
   | .inl rs => .ok (.wait rs)
   | .inr (ns, s, ex) =>
-    if !s.functions.isEmpty then
+    if let some f := unlisted? x.node s then stopUnsupported x.node.name "CREATE FUNCTION" (unlistedText f)
+    else if (s.functions.any fun f => (GoogleSql.Tree.lastingParts? f).isNone) then
       stopUnsupported x.node.name "statements around a view"
-        ("the statements of the view create the temporary function " ++ ", ".intercalate s.functions ++ "; BigQuery does not let a view use a temporary function")
+        ("the statements of the view create the temporary function " ++ ", ".intercalate (s.functions.filter fun f => (GoogleSql.Tree.lastingParts? f).isNone) ++ "; BigQuery does not let a view use a temporary function")
     else match ns with
     | [c] => do
       checkScopes x.node tables none [s]

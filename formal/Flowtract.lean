@@ -103,6 +103,7 @@ import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Nodes
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
+import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot
@@ -133,6 +134,7 @@ import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion
 import Flowtract.Adapter.Read
 import Flowtract.Adapter.DbtMacros
+import Flowtract.Adapter.Refused
 import Flowtract.Effects
 import Flowtract.Proto.Wire
 import Flowtract.Proto.Descriptor
@@ -265,6 +267,7 @@ import Flowtract.Reading.Term
 import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
+import Flowtract.Assess.Refused
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review

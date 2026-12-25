@@ -175,6 +175,14 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 
 **ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。`nodes` の `queries` には、クエリごとの項目のほかに、更新の文とクエリの前後の文をまとめた `statements` の項目が並ぶことがある。前後の文を変換できなかったときは、その字面だけから使っている機能を挙げ（`syntaxOnly`）、宣言された依存先のすべてを読むとみなす。
 
+**BigQuery か dbt 自身が受け付けないもの。** 妨げのうち、Flowtract の対応を待っても動かないと規則で分かっているものには、文字の出力では `not accepted by BigQuery itself:` か `not accepted by dbt itself:` に続けて根拠が付く。JSON では、`refusedBy`（`BigQuery` か `dbt`）と `ground` である。プロジェクトの側を直す。区分は `unsupported feature` のままである。付くのは次のものだけである。
+
+- 設定: `merge_update_columns` と `merge_exclude_columns` の両方、列の無い `cluster_by`、空の `partition_by`、DATE の列の時間ごとの分割、`batch_size` と違う粒度の microbatch、ビューには無いオプション。
+- 作成のクエリの、テーブルの列にできない名前か型（名前の無い列、同じ名前の 2 つの列など）。
+- `INTERSECT ALL` と `EXCEPT ALL`。
+
+付いていないことは、BigQuery が受け付けるという意味ではない。解析器が断った文についても、BigQuery が断るかどうかは分からない。
+
 妨げごとに、分かった根拠（basis）が付く。
 
 - `analysis`: 解析器が文を解析した結果から分かった。変換が断る理由を、そのままの文で挙げている。一覧が完全だとは言えない（6 章）。

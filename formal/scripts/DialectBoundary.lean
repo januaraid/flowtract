@@ -16,7 +16,7 @@ Checked here, on the compiled environment (the imports Lean actually recorded):
 
 * every module of the area imports — directly or
   transitively — only modules of the area, `Flowtract.Proto.*` (the protobuf wire format), `Flowtract.Schema*` (the declared shapes of
-  BigQuery tables; see the document for why it is not in the area) and
+  BigQuery tables; see the document for why it is not in the area), `Flowtract.LetterCase*` (the letters that differ only in case, for these shapes) and
   `Flowtract.Adapter.Json` (the JSON value the schema declarations are read from), and
   modules of Lean itself. There is no exception.
 
@@ -35,7 +35,7 @@ open Lean Elab Command
     (`Init).isPrefixOf m || (`Std).isPrefixOf m || (`Lean).isPrefixOf m || (`Lake).isPrefixOf m
   let base (m : Name) : Bool :=
     area.isPrefixOf m || (`Flowtract.Proto).isPrefixOf m ||
-      m == `Flowtract.Schema || (`Flowtract.Schema).isPrefixOf m || m == `Flowtract.Adapter.Json ||
+      m == `Flowtract.Schema || (`Flowtract.Schema).isPrefixOf m || (`Flowtract.LetterCase).isPrefixOf m || m == `Flowtract.Adapter.Json ||
       leanItself m
   let importsOf (m : Name) : Array Name :=
     match names.idxOf? m with

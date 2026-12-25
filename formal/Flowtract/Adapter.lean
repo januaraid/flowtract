@@ -291,6 +291,9 @@ structure RawNode where
   filterOn : Option String := none
   /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。ほかの種別では、いつも `current`。 -/
   serves : Freshness := .current
+  /-- 意味: このノードが作る、ジョブの後にも残る関数のうち、成果物が名前を述べているもの（dbt の節 `functions`）。操作の SQL が定義する関数は、
+  ここではなく、その SQL から見つける（`RawNode.defines`）。例: `p.mart.js_len`。 -/
+  defined : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に

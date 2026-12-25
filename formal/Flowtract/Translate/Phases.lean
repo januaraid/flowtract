@@ -278,14 +278,16 @@ def statementKind? (text : String) : Option String :=
     if ws.isEmpty then none else some (" ".intercalate (ws.map String.toUpper))
   else none
 
-/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。解析器の
+/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。テーブルが見つからないときは、ありうる理由を挙げる。解析器の
 答えからは、そのどちらであるかは分からない。 -/
 def rejectedFeature (text : String) : String :=
   if let some k := statementKind? text then "the statement " ++ k ++ ", a kind of statement outside the supported range"
   else if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
-    "a function or a model that is not known here (external processing needs a contract in the Lean project; otherwise the name is unknown to this analyzer)"
+    "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL or whose body contains a query; otherwise the name is unknown to this analyzer)"
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
+  else if text.startsWith "Table not found: " then
+    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: Flowtract reads a function only if its body is an expression of the parameters, without a query)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
 
 /-- 意味: 解析器の答えの木が、読み取りの上限（`Proto.maxDepth`）より深いことの見出しと、その説明。SQL は正しくてよく、道具の失敗でもない。
@@ -669,13 +671,17 @@ theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract =
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
 
 /-- Step 5: a logical or materialized view that is declared like a table that is written is outside the supported range. Whether the SQL sent before and
-after its query can be passed over is judged when the statements are read (`viewStep`). -/
+after its query can be passed over is judged when the statements are read (`viewStep`). A function that stays and that two nodes define is refused too. -/
 def checkKinds (nodes : List RawNode) : M Unit :=
   match nodes.find? fun n => n.kind.computed && !plainView n with
   | some n =>
     stopUnsupported n.name "declaration on a view"
       "the artifact declares an update, or a column that is NOT NULL, for a view or a materialized view, into which no rows are written; this is not supported"
-  | none => .ok ()
+  | none =>
+    match Adapter.functionClash? nodes with
+    | some (f, a, b) =>
+      stopUnsupported b "CREATE FUNCTION" ("the function " ++ f ++ " is defined by " ++ a ++ " and by " ++ b ++ " (letter case ignored): which definition a call finds depends on the order of the run; define it in one place")
+    | none => .ok ()
 
 /-! ### Metadata as an input
 
@@ -1029,6 +1035,20 @@ theorem checkKinds_ok {nodes : List RawNode}
   · rename_i hf
     intro n hn hv
     simpa [hv] using List.find?_eq_none.1 hf n hn
+
+/-- 題名: 変換する依存閉包では、残る関数のそれぞれを定義するノードは、多くても 1 つである
+
+変数:
+* `nodes` — 依存閉包のノード -/
+theorem checkKinds_functions {nodes : List RawNode} (h : checkKinds nodes = .ok ()) :
+    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower := by
+  unfold checkKinds at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hf
+      exact Adapter.functionClash_none hf
 
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}

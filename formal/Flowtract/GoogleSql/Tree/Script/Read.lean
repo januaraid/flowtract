@@ -34,7 +34,7 @@ What is read and not used, with the reason:
   statements (`Translate.operationCommands`) or refuse them (`Translate.checkScopes`). A demanded
   partition filter makes a later query without one fail; that every query has it is a **premise** outside the model, written to
   `Scope.notes`.
-  `expiration_timestamp` is accepted if it is a number of hours after the current time (also for the target): dbt writes
+  `expiration_timestamp` is accepted if it is a number of hours or days after the current time (also for the target): dbt writes
   it for its intermediate tables. That the script ends before that time is a **premise** outside the model, written to `Scope.notes` (`expiryNotes`).
 * the options of a column of a new table in `columnOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
@@ -177,7 +177,7 @@ def nowKinds (m : Msg) : List NowKind :=
 * `tables` — いま有る、文が書いてよいテーブル。最初は、対象が既にあるときの対象だけ
 * `dropped` — スクリプトが消したテーブル
 * `vars` — いまのジョブの変数
-* `funs` — いまのジョブの、スクリプトが作った関数
+* `funs` — スクリプトが作った関数のうち、いま使えるもの。一時的な関数は、作ったジョブの中だけ
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
@@ -187,7 +187,7 @@ def nowKinds (m : Msg) : List NowKind :=
   ここからは除かない
 * `within` — トランザクションの中なら、その中のここまでの文が使った、現在の時刻の種類
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
-* `folded` — いまのジョブの関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない -/
+* `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -208,11 +208,12 @@ structure Scope where
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
   { target, tables := (existing.map fun x => { x with name := target, made := false }).toList }
 
-/-- 意味: 次のジョブの前に見えるもの。変数と関数と一時テーブルはジョブとともに終わり、ほかのテーブルは残る。一時テーブルは、名前の部分が
+/-- 意味: 次のジョブの前に見えるもの。変数と一時的な関数と一時テーブルはジョブとともに終わり、ほかのテーブルと関数は残る。一時テーブルは、名前の部分が
 1 つだけのテーブルである（`Scope.createOf`）。 -/
 def Scope.nextJob (s : Scope) : Scope :=
   let stays (t : ScopeTable) : Bool := t.name == s.target || (Analyzer.nameParts? t.name).isSome
-  { s with vars := [], funs := [], zone := none, folded := [], job := s.job + 1, tables := s.tables.filter stays,
+  { s with vars := [], funs := s.funs.filter fun f => (lastingParts? f.name).isSome, zone := none,
+             folded := s.folded.filter fun f => (lastingParts? f).isSome, job := s.job + 1, tables := s.tables.filter stays,
            ended := s.ended ++ (s.tables.filter fun t => !stays t).map (·.name) }
 
 /-- 意味: 制限のある列の名前と、その制限。列の順。 -/
@@ -299,9 +300,9 @@ def addField (f : String) (vs : List Val) : List (String × List Val) → List (
   | [] => if vs.isEmpty then [] else [(f, vs)]
   | (g, ws) :: rest => if g = f then (g, ws ++ vs) :: rest else (g, ws) :: addField f vs rest
 
-/-- 意味: カタログの、`path` の中のカタログに、テーブルを加える。無いカタログは作る。 -/
-def catalogWith (table : Msg) : (path : List String) → Msg → Msg
-  | [], .mk t fs => .mk t (addField "table" [.msg table] fs)
+/-- 意味: カタログの、`path` の中のカタログの項目 `field` に、`entry` を加える。無いカタログは作る。 -/
+def catalogWith (field : String) (entry : Msg) : (path : List String) → Msg → Msg
+  | [], .mk t fs => .mk t (addField field [.msg entry] fs)
   | p :: ps, .mk t fs =>
     let subs := ((Msg.mk t fs).get? "catalog").getD []
     let here (v : Val) : Bool := match v with
@@ -309,9 +310,9 @@ def catalogWith (table : Msg) : (path : List String) → Msg → Msg
       | _ => false
     if subs.any here then
       .mk t (fs.map fun (f, vs) => if f = "catalog" then (f, vs.map fun v => match v with
-        | .msg c => if here (.msg c) then .msg (catalogWith table ps c) else v
+        | .msg c => if here (.msg c) then .msg (catalogWith field entry ps c) else v
         | _ => v) else (f, vs))
-    else .mk t (addField "catalog" [.msg (catalogWith table ps (.mk "googlesql.SimpleCatalogProto" [("name", [.str p])]))] fs)
+    else .mk t (addField "catalog" [.msg (catalogWith field entry ps (.mk "googlesql.SimpleCatalogProto" [("name", [.str p])]))] fs)
 
 /-- A table for the catalog, named `inCatalog` there. -/
 def ScopeTable.msg (t : ScopeTable) (inCatalog : String) : Msg :=
@@ -325,12 +326,16 @@ def ScopeTable.msg (t : ScopeTable) (inCatalog : String) : Msg :=
 def ScopeVar.msg (v : ScopeVar) : Msg :=
   .mk "googlesql.SimpleConstantProto" [("name_path", [.str v.name]), ("type", [.msg (ty.write v.type)])]
 
-/-- 意味: カタログに、見えるテーブルと変数と関数を加える。名前が 3 つの部分から成るテーブルは、`Analyzer.catalog` と同じ 2 つの書き方で引ける。 -/
+/-- 意味: カタログに、見えるテーブルと変数と関数を加える。名前が 3 つの部分から成るテーブルと関数は、`Analyzer.catalog` と同じ 2 つの書き方で引ける。 -/
 def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
   let cat := s.tables.foldl (fun c t =>
-    let c := catalogWith (t.msg t.name) [] c
+    let c := catalogWith "table" (t.msg t.name) [] c
     match Analyzer.nameParts? t.name with
-    | some (p, d, n) => catalogWith (t.msg n) [p, d] c
+    | some (p, d, n) => catalogWith "table" (t.msg n) [p, d] c
+    | none => c) cat
+  let cat := s.funs.foldl (fun c f =>
+    match lastingParts? f.name with
+    | some (p, d, n) => catalogWith "custom_function" (f.msg n (routineGroup p d)) [p, d] c
     | none => c) cat
   match cat with
   | .mk t fs => .mk t (addField "custom_function" (s.funs.map fun f => .msg f.msg) (addField "constant" ((s.vars.filter (·.name != zoneVariable)).map fun v => .msg v.msg) fs))
@@ -1064,13 +1069,14 @@ def Scope.clauseOf (t : Target) (ds : List Default) (c : RawClause) : V Clause :
 （`demandsFilter`）。 -/
 def harmlessOptions : List String := describingOptions ++ ["require_partition_filter"]
 
-/-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)` を解析した式で、`n` が 1 以上であること。HOUR は、日付の部分の 7 番。 -/
+/-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)`（か `DAY`）を解析した式で、`n` が 1 以上であること。日付の部分の番号は、DAY が 3、
+HOUR が 7。 -/
 def hoursFromNow (e : Msg) : Bool :=
   match call? e with
   | some ("GoogleSQL:timestamp_add", [now, n, part]) =>
     (match call? now with | some ("GoogleSQL:current_timestamp", []) => true | _ => false) &&
     (match literal? n >>= (·.get? "int64_value") with | some [.int i] => decide (1 ≤ i) | _ => false) &&
-    (match literal? part >>= (·.get? "enum_value") with | some [.int 7] => true | _ => false)
+    (match literal? part >>= (·.get? "enum_value") with | some [.int 7] | some [.int 3] => true | _ => false)
   | _ => false
 where
   call? (m : Msg) : Option (String × List Msg) := do
@@ -1116,15 +1122,15 @@ def optionReasons (os : List RawOption) : List ReadRefusal :=
 def Scope.fades (s : Scope) (name : String) (os : List RawOption) : Scope :=
   if os.any expiresPartitions then { s with fading := s.fading ++ [name] } else s
 
-/-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの）。 -/
+/-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの。日で書かれていれば、24 倍した時間）。 -/
 def expiryNotes (c : RawTable) : List String :=
   c.1.2.1.filterMap fun (_, n, v, _) =>
     if n != "expiration_timestamp" then none else
       let hours := match hoursFromNow.call? v.msg with
-        | some (_, [_, k, _]) => (match hoursFromNow.literal? k >>= (·.get? "int64_value") with | some [.int h] => toString h | _ => "some")
+        | some (_, [_, k, unit]) => (match hoursFromNow.literal? k >>= (·.get? "int64_value") with | some [.int h] => toString (match hoursFromNow.literal? unit >>= (·.get? "enum_value") with | some [.int 3] => 24 * h | _ => h) | _ => "some")
         | _ => "some"
       some ("The table " ++ pathName c.1.1.2.1 ++ " is created with an expiry of " ++ hours ++
-        " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table still there.")
+        " hours after its creation. Confirm outside that the script ends before that time: every later statement, and every reader of the table, finds the table still there.")
 
 /-- 意味: 新しいテーブルかその列に、説明や札（`describingOptions`）が付いているとき、それについて外部で確認する前提の文。 -/
 def describedNotes (c : RawTable) : List String :=
@@ -1144,12 +1150,17 @@ def columnLimit (table : Option Bool) (c : RawColumn) : V Limit :=
       .ok { required := required.getD false, digits := some d, even := (roundingOf "rounding_mode" options).or table }
     | t, _ => notCovered "CREATE TABLE" ("a column of type " ++ t.show ++ " with a length or a precision") "a length of STRING and BYTES, a precision of NUMERIC and BIGNUMERIC"
 
-/-- 意味: 列の既定の値について分かっていること。NUMERIC(P, S) の列の既定の値がいつ丸められるかを、公式文書は述べないので、あれば「分からない」。 -/
+/-- The documentation does not say when the default value of a column with a precision is rounded: when the default is set or when it is written.
+The value stored is the same: the column holds only values with `S` digits, so the value is rounded by the one mode of the column. Where it does not fit into
+`P` digits, the statement that sets the default may already fail; the model has the error at the statement that writes it, which is
+an error that has to be excluded as well.
+
+意味: 列の既定の値について分かっていること。NUMERIC(P, S) の列では、書く値と同じに、丸めた値にする。 -/
 def Limit.initial (l : Limit) (d : Default) : Default :=
   match l.digits, d with
   | none, d => d
-  | some _, .none => .none
-  | some _, _ => .unknown "the column has a precision"
+  | some _, .expr k v => .expr k (l.rounded v.type v)
+  | some _, d => d
 
 /-- 意味: ALTER がテーブルかビューに付ける設定を断る理由。`table` は、設定がテーブルに付くこと。ビューに付くなら「いいえ」。 -/
 def alterReasons (table : Bool) (os : List RawOption) : List ReadRefusal :=
@@ -1244,6 +1255,8 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let cols := defs.map fun d => d.2.2.2.2.1
   let shape := defs.map fun d => (d.1, d.2.1)
   if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
+  if let some (a, b) := LetterCase.sameLetters? (shape.map (·.1)) then
+    notCovered "CREATE TABLE" ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more; BigQuery refuses a table that has both"
   let made (s : Scope) (t : ScopeTable) : Scope := if mode = .keep && (s.table? name).isSome then s else
     s.withTable { t with filtered := t.filtered || demandsFilter options, expires := t.expires || setsExpiry options }
   match c.2.1.1.or c.2.1.2 with
@@ -1278,15 +1291,44 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL, a length or a precision") "another table"
       else .ok (before ++ [.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, (out.zip limits).map fun (o, l) => l.rounded o.2.type (.col o.2 false))])], after)
 
-/-- 意味: CREATE TEMP FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
+/-- 意味: 関数を定義する文が、本体を読めない理由。無ければ「なし」。 -/
+def opaqueFunction? (language : String) (signature : Msg) (body : Option Kept) : Option (String × String) :=
+  if language ≠ "SQL" then some ("the language " ++ language, "SQL")
+  else if !((signature.get? "argument").getD []).all (fun
+    | .msg a => match a.get? "kind", oneMsg a "type" with
+      | some [.enum "ARG_KIND_EXPR_FIXED"], some _ => true
+      | _, _ => false
+    | _ => false) then some ("a parameter without a type", "parameters with a type")
+  else match body with
+    | none => some ("no resolved body", "a body whose type is known")
+    | some e => if queryFree e.msg then none else some ("a query or a variable in the body", "an expression of the parameters")
+
+/-- **CREATE FUNCTION.** A temporary function lives as long as the job. A function that stays (`CREATE OR REPLACE FUNCTION p.d.f`) is seen by the later jobs too, and by other
+nodes, before whose statements this one is put (`Adapter.linkFunctions`). If the body of such a function cannot be read, the statement is passed over, because it changes no
+row: a call then needs an external contract. A temporary function has none, so its statement is refused.
+
+`CREATE FUNCTION` without `OR REPLACE` fails when the function is there, so at every run but the first; with `IF NOT EXISTS` the function may be an older one.
+
+意味: CREATE FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
   let ((_, path, scope, mode), _, type, names, signature, _, language, _, body, _) := f
   let name := pathName path
-  if scope ≠ "CREATE_TEMP" then notCovered "CREATE FUNCTION" "a function that stays after the script" "CREATE TEMP FUNCTION"
+  let lasting := scope != "CREATE_TEMP"
+  if lasting && (scope != "CREATE_DEFAULT_SCOPE" || (lastingParts? name).isNone) then
+    notCovered "CREATE FUNCTION" ("the function " ++ name) "CREATE TEMP FUNCTION, or a function named project.dataset.name"
+  if !lasting && (lastingParts? name).isSome then notCovered "CREATE TEMP FUNCTION" ("the name " ++ name) "a name without a project and a dataset"
+  if lasting && mode != "CREATE_OR_REPLACE" then
+    notCovered "CREATE FUNCTION" ("the function " ++ name ++ ", which stays after the script, without OR REPLACE") "CREATE OR REPLACE FUNCTION, so that every run leaves this definition"
   if mode = "CREATE_IF_NOT_EXISTS" then notCovered "CREATE FUNCTION" "IF NOT EXISTS" "CREATE TEMP FUNCTION and CREATE OR REPLACE TEMP FUNCTION"
+  -- A function read before may call the one that is replaced; its body was put together with the old one.
+  if lasting && s.functions.any (sameName · name) then
+    notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
   -- BigQuery tells names apart by letter case, the catalog of the analyzer does not, so it cannot hold both functions
   if s.funs.any (fun g => sameName g.name name && (g.name != name || mode != "CREATE_OR_REPLACE")) then
     notCovered "CREATE FUNCTION" ("a second function " ++ name) "names that differ in more than letter case; CREATE OR REPLACE replaces a function of exactly the same name"
+  if let (true, some why) := (lasting, opaqueFunction? language signature.msg body) then
+    return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
+                         notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun
@@ -1299,7 +1341,51 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   | none => notCovered "CREATE FUNCTION" ("no resolved body of " ++ name) "a body whose type is known"
   | some e =>
     if !queryFree e.msg then notCovered "CREATE FUNCTION" ("a query or a variable in the body of " ++ name) "an expression of the parameters"
-    else .ok ([], { s with functions := name :: s.functions, funs := ⟨name, names.zip types, type, e.msg⟩ :: s.funs.filter fun g => !sameName g.name name })
+    else
+      let made : ScopeFun := ⟨name, names.zip types, type, e.msg⟩
+      if !made.fits then
+        refuse (.inconsistent "ResolvedCreateFunctionStmtProto" "two parameters of one name, a body of another type than the result, or an argument that is no parameter")
+      else .ok ([], { s with functions := name :: s.functions, funs := made :: s.funs.filter fun g => !sameName g.name name })
+
+/-- 意味: 読み取りの結果 `m` が、あれば、文を何も残さず、見える関数がどれも `ScopeFun.fits` であること。 -/
+def FunctionsFit (m : V (List Command × Scope)) : Prop := ∀ y, m = .ok y → y.1 = [] ∧ ∀ g ∈ y.2.funs, g.fits = true
+
+/-- **A function that is not temporary is held to the same conditions as a temporary one.** Every replacement of a call goes through `inlineCall`, which takes
+only functions of the scope.
+
+題名: スクリプトから呼べる関数は、一時的なものも、ジョブの後に残るものも、どれも本体を呼び出しの所に置いてよい形である
+
+変数:
+* `s` — 文の前に見えるもの
+* `f` — CREATE FUNCTION の写し
+* `x` — 実行する文（空の並び）と、次の文の前に見えるもの -/
+theorem functionOf_fits {s : Scope} {f : RawFunction} {x : List Command × Scope} (h : s.functionOf f = .ok x) (hs : ∀ g ∈ s.funs, g.fits = true) :
+    x.1 = [] ∧ ∀ g ∈ x.2.funs, g.fits = true := by
+  have hr : ∀ {α : Type} {r : ReadRefusal} {k : α → V (List Command × Scope)}, FunctionsFit ((refuse r : V α) >>= k) := fun _ h => by cases h
+  have hb : ∀ {α : Type} {m : V α} {k : α → V (List Command × Scope)}, (∀ a, FunctionsFit (k a)) → FunctionsFit (m >>= k) := fun hk y hy => by
+    obtain ⟨a, -, h2⟩ := bind_ok.1 hy
+    exact hk a y h2
+  have hi : ∀ {c : Prop} [Decidable c] {a b : V (List Command × Scope)}, (c → FunctionsFit a) → (¬c → FunctionsFit b) → FunctionsFit (if c then a else b) :=
+    fun ha hb => by split <;> first | exact ha ‹_› | exact hb ‹_›
+  have key : FunctionsFit (s.functionOf f) := by
+    unfold Scope.functionOf notCovered
+    dsimp only
+    repeat' first
+      | with_reducible refine hi (fun _ => ?_) fun _ => ?_
+      | with_reducible exact hr
+      | with_reducible refine hb fun _ => ?_
+      | split
+    all_goals
+      intro y hy
+      cases hy
+    all_goals
+      refine ⟨rfl, fun g hg => ?_⟩
+      first
+        | exact hs g (List.mem_filter.1 hg).1
+        | (rcases List.mem_cons.1 hg with rfl | hg
+           · simp_all
+           · exact hs g (List.mem_filter.1 hg).1)
+  exact key x h
 
 
 
@@ -1406,7 +1492,9 @@ def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : Raw
   | .add q (name, type, said, hidden, col, initial) =>
     if x.1.any fun c => sameName c.name name then
       if q.getD false then .ok x else notCovered "ADD COLUMN" ("the column " ++ name ++ ", which the table has") "a new name, or IF NOT EXISTS"
-    else if x.2.any (sameName name) then notCovered "ADD COLUMN" ("the name " ++ name ++ " that the same statement dropped") "another name, or a statement of its own"
+    else if x.1.any fun c => LetterCase.letterKey c.name = LetterCase.letterKey name then
+      notCovered "ADD COLUMN" ("the column " ++ name ++ ", which differs from a column of the table only in the case of letters") "a name that differs in more"
+    else if x.2.any fun d => LetterCase.letterKey d = LetterCase.letterKey name then notCovered "ADD COLUMN" ("the name " ++ name ++ " that the same statement dropped") "another name, or a statement of its own"
     else if initial.isSome then notCovered "ADD COLUMN" ("a default value of " ++ name) "ADD COLUMN without one, and then ALTER COLUMN SET DEFAULT"
     else if said.any fun a => a.1.getD false then notCovered "ADD COLUMN" ("NOT NULL for " ++ name) "a column that accepts NULL"
     else if (col.name, col.type) ≠ (name, type) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
@@ -1415,8 +1503,8 @@ def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : Raw
   | .drop q n =>
     (onColumn q n x.1 .ok).map fun cs => (cs.filter fun c => !sameName c.name n, if cs.any fun c => sameName c.name n then n :: x.2 else x.2)
   | .rename q n m =>
-    if sameName n m then notCovered "RENAME COLUMN" (n ++ " to " ++ m) "a name that differs in more than letter case"
-    else if (x.1.any fun c => sameName c.name n) && x.1.any fun c => sameName c.name m then
+    if LetterCase.letterKey n = LetterCase.letterKey m then notCovered "RENAME COLUMN" (n ++ " to " ++ m) "a name that differs in more than letter case"
+    else if (x.1.any fun c => sameName c.name n) && x.1.any fun c => LetterCase.letterKey c.name = LetterCase.letterKey m then
       notCovered "RENAME COLUMN" (n ++ " to " ++ m ++ ", which the table has") "a name that is free"
     else (onColumn q n x.1 fun c => .ok { c with name := m }).map fun cs => (cs, x.2)
   | .retype q n t p said =>
