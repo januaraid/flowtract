@@ -2371,6 +2371,7 @@ def reportLines (i : Input) (g : Origin) (o : Cli.Outcome) : List String :=
   let body :=
     match o with
     | .verified r => (textSections i r).flatMap (·.lines i r)
+    | .input (.artifact d) => ["No proposition was judged.", "Reason: " ++ d, ""]
     | _ => ["No proposition was judged.", ""]
   (head ++ body ++ (trustHead :: trustLines)).map oneLine
 
