@@ -146,9 +146,9 @@ theorem startNames_congr (hm : SameMoved tables moved moved') :
   unfold startNames
   rw [show (tables.map (·.table)).filter moved.contains = (tables.map (·.table)).filter moved'.contains from List.filter_congr hm]
 
-theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} {plain : Option GoogleSql.Core.Rel} {fading : List String} (ps : Paired)
+theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} {plain : Option GoogleSql.Core.Rel} {fading : List String} {scopes : List GoogleSql.Tree.Scope} (ps : Paired)
     (hp : ∀ p ∈ ps, p.1.Within p.2.1) (hm : SameMoved tables moved moved') :
-    Keeps (scripted sha moved tables x source ps.first notes ex plain fading) (scripted sha moved' tables x source ps.second notes ex plain fading) := by
+    Keeps (scripted sha moved tables x source ps.first notes ex plain fading scopes) (scripted sha moved' tables x source ps.second notes ex plain fading scopes) := by
   have hf : ps.first.flatMap (·.2) = ps.second.flatMap (·.2) := by
     simp only [Paired.first, Paired.second, List.flatMap_map]
   have hd : ∀ read past : List String, ((tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d) =

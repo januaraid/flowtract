@@ -78,6 +78,11 @@ def revokeReason : String := "rights that are taken away: a later statement, or 
 def passedEnding : String :=
   ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."
 
+/-- 意味: 何かを省いたことと、文の場所 `place`。場所が分からなければ、省いたことだけ。 -/
+def shortenedAt : Option String → String
+  | none => " (shortened)"
+  | some p => " (shortened; the statement is at " ++ p ++ ")"
+
 /-- 意味: 読み飛ばした文についての前提の文。`what` は文が言うこと（`RawStmt.passedNotes` が作る）、`name` は対象、`effect` は、その文が変えるもの。 -/
 def passedNote (what name effect : String) : String := "On " ++ name ++ ": " ++ what ++ " " ++ effect ++ passedEnding
 
@@ -97,9 +102,10 @@ def fadeEnding : String :=
 /-- 意味: 分割の期限を設定する文についての前提の文。引数は、文が言うことと、対象。 -/
 def fadeNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ fadeEnding
 
-/-- 意味: IF EXISTS と書かれ、対象の無い文についての前提の文の終わり。 -/
+/-- 意味: IF EXISTS と書かれ、対象が無いか、この実行では使わない前の実行のものである文についての、前提の文の終わり。 -/
 def absentEnding : String :=
-  " does nothing: the statement says IF EXISTS, and the table is not there at that point of the script. Confirm outside that the statement succeeds: the permission for it is given."
+  " changes nothing that this run leaves: the statement says IF EXISTS, and at that point of the script the table is not there, or it is the one of an earlier run, \
+    which no later statement of the script reads before it is made again. Confirm outside that the statement succeeds: the permission for it is given, and a table of an earlier run accepts it."
 
 /-- 意味: IF EXISTS と書かれ、対象の無い文についての前提の文。引数は、文が言うことと、対象。 -/
 def absentNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ absentEnding
