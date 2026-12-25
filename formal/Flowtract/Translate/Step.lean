@@ -1857,7 +1857,7 @@ def zoneFault? (done : List Done) : Option (String × String × String) :=
   let read (d : Done) : Option String := d.reads.find? fun v => vs.contains v && d.notes.contains (GoogleSql.Tree.underZone v)
   (done.find? fun d => (read d).isSome).map fun d =>
     (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
-      ", which depends, itself or through a view that it reads, on the default time zone. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
+      ", whose value depends on the default time zone: in its query, in a function that it calls, or in a view that it reads. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view, or in the body of the function, in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
 
 /-- **A view that uses the current time is read in no transaction.** In a transaction CURRENT_TIMESTAMP gives the time at which the transaction began and CURRENT_DATETIME
 the time at which the statement begins (`GoogleSql.Tree.NowKind`), and what a view uses is not seen where the script is read.
@@ -1897,6 +1897,12 @@ def Delivered.goalNodes (d : Delivered) (rs : GoogleSql.Tree.Readers) (L : List 
 def Delivered.goalInputs (d : Delivered) (rs : GoogleSql.Tree.Readers) : List Schema.Table :=
   d.inputs.flatMap fun t => t :: (((rs.added.filter (·.1 == t.table)).map (·.2)).eraseDups.map fun x => { t with table := x })
 
+/-- 意味: 名前を分けた読み取りのある入力と、その名前の一覧。 -/
+def Delivered.goalAmong (d : Delivered) (rs : GoogleSql.Tree.Readers) : List (String × List String) :=
+  d.inputs.filterMap fun t =>
+    let ns := ((rs.added.filter (·.1 == t.table)).map (·.2)).eraseDups
+    if ns.isEmpty then none else some (t.table, ns)
+
 /-- 意味: 読み取りの名前が決まらないときの、断る文。 -/
 def readingsUnclear : String :=
   "an input that several statements read cannot be given a name for every reading: two readings would have the same name, or a name of the pipeline. A node or an input " ++
@@ -1929,7 +1935,7 @@ def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
       match (d.trees.splitFor rs d.target).conv (({ d with inputs := d.goalInputs rs } : Delivered).treeDecls cs) d.target with
       | .error r => stopReasons d.target r
       | .ok L =>
-        let d' := { d with readings := namesOf d.lines names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs) }
+        let d' := { d with readings := namesOf d.lines names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs, d.goalAmong rs) }
         if d'.named ∧ d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup ∧ d'.goal.states = d.states ∧ ∀ a ∈ rs.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
               (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies names a.1 = true) then .ok d'
         else stopFailed "the pipeline with the names of the readings does not pass its own checks"

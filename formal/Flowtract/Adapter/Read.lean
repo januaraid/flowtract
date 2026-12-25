@@ -155,11 +155,32 @@ def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
     texts := a.texts.map fun t => (t.path, t.text)
     problems := problem "manifest.json" ++ problem "run_results.json" }
 
+/-- 意味: `Reading.linked` のノード。 -/
+def Reading.linkedNodes (r : Reading) : List RawNode :=
+  (linkFunctions r.extraction.content.nodes).map fun n => n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n)
+
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
-警告（`strayWarnings`）を加えたもの。 -/
+警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
+読むか呼ぶノードには警告を加える。 -/
 def Reading.linked (r : Reading) : Reading :=
-  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := linkFunctions r.extraction.content.nodes } }
-           warnings := r.warnings ++ strayWarnings r.extraction.content.nodes }
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes } }
+           warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
+             pointerReads r.pointers r.extraction.content.sources (r.fileTables.map (·.name)) r.extraction.content.nodes }
+
+/-- 題名: ツールがノードのほかに書くビューと同じ名前のテーブルを作るノードは、対応範囲の外とされる
+
+**Two writers of one name inside the project are never resolved by a guess.**
+
+変数:
+* `r` — 規則が成果物から作ったもの。例: dbt のコンパイル結果の読み取り
+* `p` — ノードのほかに書かれるビューの名前と、もとのノード。例: `p.mart.orders` と `p.mart.orders_v2`
+* `n` — 読み取ったノード。例: 名前 `p.mart.orders` のモデル -/
+theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p ∈ r.pointers) (n : RawNode)
+    (hn : n ∈ r.linked.extraction.content.nodes) (h : p.1.toLower = n.name.toLower) : n.unsupported ≠ [] := by
+  obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
+  have h1 : sameName p.1 n'.name = true := beq_iff_eq.2 h
+  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩)))
+  rw [h1]; rfl
 
 /-- Recognise the artifact and apply the reading rule of its framework. The framework is
 recognised from the artifact, never from the option.

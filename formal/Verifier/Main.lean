@@ -1170,10 +1170,11 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
     if Generator.Sha256.hex ((Schema.toJson declared).render ++ "\n").toUTF8 != t.constants.schemasSha256 then
       return unusable p.shape ("the declared schemas that this run loaded for its judgement (the constant " ++ cfg.schemas ++ ") are not the ones the SQL was converted with: they were changed in between. Nothing was verified") "specificationChanged"
     -- every constant of the goal terms of this run is inside that identification
-    let terms := Facts.termsOf (Verify.modelOf t) cfg.contractsConst
+    let r ← Facts.read l systemsConst s evidence identity.read
+    let unread := Verify.unreadOf t declared (Verify.lookedNames s r.consts)
+    let terms := Facts.termsOf (Verify.modelOf t unread) cfg.contractsConst
     if let some c := Facts.uncovered l identity terms then
       return failed p.shape ("the constant " ++ c.toString ++ ", which the proof goals of this run refer to, is not inside the identification of the specification; nothing was verified")
-    let r ← Facts.read l systemsConst s evidence identity.read
     let allNamed := (s.statements ++ s.assumptions).all l.env.contains
     let specDigest ← match r.specDigest with
       | some d => pure d
@@ -1201,6 +1202,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         dialect := (p.inv.get .dialect).getD ""
         engine := (p.inv.get .engine).getD ""
         declared
+        unread
         system := s
         evidence
         consts := r.consts
@@ -1284,7 +1286,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         | _ => none).head?
       let notes := Verify.goalsNotes i ++ (differences.map fun ds =>
         Verify.columnsHeadline ds ++ ". This difference is no defect of a proof: correct the SQL, or the stated columns if they are wrong").toList ++
-        (i.translation.readings.filter (·.apart)).map fun x => x.sentence ++ " " ++ "; ".intercalate x.lines
+        ((i.translation.readings.filter (·.apart)).map fun x => x.sentence ++ " " ++ "; ".intercalate x.lines) ++
+        Verify.unreadNotes i
       let problems := match o with
         | .checked _ => problems
         | .failed d => [d]

@@ -20,11 +20,13 @@ open Flowtract.Translate (InputNames)
 * `plain` — 複数の文が読む入力 `t` を、テーブル名だけで挙げ、読み取り `names` のすべてを挙げてはいない
 * `gone` — 入力 `t` の読み取りを指す形の名前 `name` が、読み取りの名前 `names` のどれでもない
 * `made` — 要件の文が内容を引く名前 `name` が、パイプラインが途中で作るテーブルを指す。`names` は、文が使える名前
-* `nowhere` — 要件の文が内容を引く名前 `name` が、入力でも、対象の実行の前の状態でもない。`names` は、文が使える名前 -/
+* `final` — 要件の文が内容を引く名前 `name` が、対象そのものを指し、対象は実行の前の状態を持たない
+* `nowhere` — 要件の文が内容を引く名前 `name` が、入力でも、宣言されたテーブルでも、実行の前の状態でもない。`names` は、文が使える名前 -/
 inductive NameFault where
   | plain (t : String) (names : List String)
   | gone (name t : String) (names : List String)
   | made (name : String) (names : List String)
+  | final (name : String)
   | nowhere (name : String) (names : List String)
   deriving DecidableEq, Repr
 
@@ -79,12 +81,12 @@ theorem declaredFault_none {inputs : List InputNames} {declared : List String} (
 before the run. Under any other name it may hold anything or nothing, so a condition on it says nothing about the pipeline.
 
 意味: 要件の文が内容を引く名前 `n` の、誤り。`held` は、証明目標のデータベースが内容を定める名前（入力とその読み取り、実行の前の状態）、`makes` は、パイプラインが
-作るテーブルの名前。 -/
-def lookedFault? (inputs : List InputNames) (held makes : List String) (n : String) : Option NameFault :=
+作るテーブルの名前、`target` は、対象の名前。宣言されたテーブルは、SQL が読まなくても、証明目標の入力になるので、`held` に入る（`Verify.unreadOf`）。 -/
+def lookedFault? (inputs : List InputNames) (held makes : List String) (target n : String) : Option NameFault :=
   if held.contains n then none
   else match inputs.find? fun x => (x.table ++ "@").toList.isPrefixOf n.toList with
     | some x => some (.gone n x.table x.names)
-    | none => some (if makes.contains n then .made n held else .nowhere n held)
+    | none => some (if n = target then .final n else if makes.contains n then .made n held else .nowhere n held)
 
 /-- 題名: 要件の文が内容を引く名前に誤りが無いのは、それが、証明目標のデータベースが内容を定める名前であるときに限る
 
@@ -92,8 +94,9 @@ def lookedFault? (inputs : List InputNames) (held makes : List String) (n : Stri
 * `inputs` — 入力と、その読み取りの名前
 * `held` — 内容の定まる名前。例: `raw.orders`
 * `makes` — パイプラインが作るテーブルの名前。例: `mart.customers`
+* `target` — 対象の名前。例: `mart.sales`
 * `n` — 文が内容を引く名前 -/
-theorem lookedFault_none {inputs : List InputNames} {held makes : List String} {n : String} : lookedFault? inputs held makes n = none ↔ n ∈ held := by
+theorem lookedFault_none {inputs : List InputNames} {held makes : List String} {target n : String} : lookedFault? inputs held makes target n = none ↔ n ∈ held := by
   unfold lookedFault?
   split
   · rename_i h; simpa using h
@@ -127,13 +130,14 @@ def listed (ns : List String) : String := ", ".intercalate ns
 
 def NameFault.text : NameFault → String
   | .plain t ns => "the assumption is about " ++ t ++ ", which several statements read, each perhaps with another content. Name the readings it is about: " ++ listed ns ++
-      ". If the table does not change while the pipeline runs, state Flowtract.Verify.unchanged with all of them"
+      ". For a property that every reading has, such as unique order numbers, state Flowtract.Verify.everyRead with all of them; for other relations between the readings, from the weakest to the strongest, see docs/verify-guide.md 3.5. If it is not clear which reading is meant, ask the person who owns the requirement"
   | .gone n t ns =>
     if ns = [t] then n ++ " is no reading: only one statement reads " ++ t ++ " now, and its reading has the plain name " ++ t
     else if ns.isEmpty then n ++ " is no reading: no statement reads " ++ t
     else n ++ " is no reading of " ++ t ++ "; its readings are " ++ listed ns
   | .made n ns => "the statement looks up " ++ n ++ ", which the pipeline makes. A requirement speaks about the inputs and the final table: what holds of a table made on the way is said of the inputs it is made from. The names a statement can look up here: " ++ listed ns
-  | .nowhere n ns => "the statement looks up " ++ n ++ ", which is no input of this pipeline and no table it finds before the run, so a condition on it would say nothing about the pipeline. The names a statement can look up here: " ++ listed ns
+  | .final n => "the statement looks up " ++ n ++ ", which is the target itself, and the target keeps no rows between runs. Speak of its rows as the output"
+  | .nowhere n ns => "the statement looks up " ++ n ++ ", which is no declared table and no table the pipeline finds before the run, so a condition on it would say nothing about the pipeline. If it is a table from outside the project, declare its schema. If a node of the project makes it, the SQL of the target does not depend on that node: do not declare it as an input. The names a statement can look up here: " ++ listed ns
 
 /-! ## Examples -/
 
@@ -141,8 +145,9 @@ example : declaredFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a"] = some (.plain "a
     declaredFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a", "a@x", "a@y"] = none ∧ declaredFault? [⟨"a", ["a"], []⟩] ["a@x"] = some (.gone "a@x" "a" ["a"]) ∧
     declaredFault? [⟨"a", ["a"], []⟩, ⟨"a@past:5", ["a@past:5"], []⟩] ["a@past:5"] = none := by decide +kernel
 
-example : lookedFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a", "a@x", "a@y"] ["m"] "a@z" = some (.gone "a@z" "a" ["a@x", "a@y"]) ∧
-    lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m"] "m" = some (.made "m" ["a"]) ∧ lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m"] "b" = some (.nowhere "b" ["a"]) := by
+example : lookedFault? [⟨"a", ["a@x", "a@y"], []⟩] ["a", "a@x", "a@y"] ["m"] "o" "a@z" = some (.gone "a@z" "a" ["a@x", "a@y"]) ∧
+    lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m"] "o" "m" = some (.made "m" ["a"]) ∧ lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m"] "o" "b" = some (.nowhere "b" ["a"]) ∧
+    lookedFault? [⟨"a", ["a"], []⟩] ["a"] ["m", "o"] "o" "o" = some (.final "o") := by
   decide +kernel
 
 end Flowtract.Verify

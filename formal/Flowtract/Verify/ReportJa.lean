@@ -61,8 +61,8 @@ def fixed : List (String × String) :=
     ("A program makes this table (a materialization of the project is one too, whatever SQL the model has), and Flowtract does not read the program. That the rows it leaves in the table satisfy the external contract node:<this table>, for every content of the declared dependencies and on every path of a run (first creation, a later run, a full refresh), and that it ends without an error wherever the contract permits no failure, is confirmed outside.",
      "この表を作るのはプログラムである（プロジェクトの定めた実体化の方法も、モデルの SQL によらず、これに当たる）。Flowtract はプログラムを読まない。プログラムがテーブルに残す行が、宣言された依存先のどの内容に対しても、実行のどの経路（初回作成、2 回目以降の実行、全件更新）でも、外部契約 node:<この表> を満たすこと、契約が失敗を許していない入力ではエラーなく終わることは、外部で確認する。"),
     -- external program
-    ("The program reads nothing but the declared dependencies and values that do not change, or the contract permits every result that anything else it reads can cause (the time, a table that is not declared, the rows this table had before the run, a service, a random number). A dependency that is read more than once has the same content each time. A column the program reads and the contract does not name, or names with another type than the table has, is not visible to the contract as it is: the contract then permits every result its values can cause and does not state that the same input gives the same result.",
-     "プログラムは、宣言された依存先と、変わらない値のほかには何も読まない。ほかのもの（時刻、宣言されていないテーブル、実行の前にこのテーブルにあった行、サービス、乱数）を読むなら、それによって起こりうるどの結果も契約が許している。2 回以上読む依存先は、毎回同じ内容である。プログラムが読むのに契約が挙げていない列と、テーブルと違う型で挙げた列は、契約からは、そのままの形では見えない。そのときの契約は、その列の値によって起こりうるどの結果も許し、同じ入力から同じ結果になるとは述べない。"),
+    ("The program reads nothing but the declared dependencies and values that do not change, or the contract permits every result that anything else it reads can cause (the time, a table that is not declared, the rows this table had before the run, a service, a random number). A dependency can change while the program runs, and the model gives each one content: the table then still satisfies the contract for one content the dependency had during that time. A column the program reads and the contract does not name, or names with another type than the table has, is not visible to the contract as it is: the contract then permits every result its values can cause and does not state that the same input gives the same result.",
+     "プログラムは、宣言された依存先と、変わらない値のほかには何も読まない。ほかのもの（時刻、宣言されていないテーブル、実行の前にこのテーブルにあった行、サービス、乱数）を読むなら、それによって起こりうるどの結果も契約が許している。依存先は、プログラムの間に変わりうるが、モデルは、そのどれにも 1 つの内容だけを与える。変わったときにも、できたテーブルは、依存先がその間に持った内容のどれか 1 つについて、契約を満たす。プログラムが読むのに契約が挙げていない列と、テーブルと違う型で挙げた列は、契約からは、そのままの形では見えない。そのときの契約は、その列の値によって起こりうるどの結果も許し、同じ入力から同じ結果になるとは述べない。"),
     -- external program
     ("The program, and whatever it starts, changes no table, view, model or function that the closure of the target reads or writes, except the table of this node. The artifact does not say what a program writes.",
      "プログラムと、それが起動するものは、このノードのテーブルのほかには、対象の閉包が読むか書くテーブル、ビュー、モデル、関数のどれも変えない。成果物は、プログラムが何に書くかを述べない。"),
@@ -173,8 +173,8 @@ def fixed : List (String × String) :=
      "この前提は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。この結果を使うどの実行でも、入力データとその時点の組について成り立つ必要がある。時点そのものの範囲を狭めることがある。この前提を使う証明は、前提の成り立たない時点に始まる実行について何も述べない。この報告が見ているのは、定義に時点が書かれていることであり、どのように時点によるかではない。"),
     (Translate.momentStatementText,
      "この文は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。文が述べるのは、実行ごとのその時点を基準とする内容である。その後に時間が経ったときのことは述べない。"),
-    ("The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write the name of the table as a text.",
-     "この文がテーブルの内容を引く名前のうちに、Flowtract が定義から読めないものがある。だから、その名前が入力のものかを確かめていない。入力でない名前についての条件は、パイプラインについて何も述べず、その条件への反例は、名前だけから生じうる。テーブルの名前を、文字列として書く。"),
+    ("The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write one lookup per table, with the name as a text or texts joined with ++ (not a name taken from a list, a field or an interpolated text).",
+     "この文がテーブルの内容を引く名前のうちに、Flowtract が定義から読めないものがある。だから、その名前が入力のものかを確かめていない。入力でない名前についての条件は、パイプラインについて何も述べず、その条件への反例は、名前だけから生じうる。1 つのテーブルにつき 1 回ずつ引き、名前は、文字列か、文字列を ++ でつないだもので書く（一覧や項目から取った名前、式を埋め込んだ文字列は読めない）。"),
     (Translate.runsCoveredText,
      "実行の間で内容を保つ対象についての文ごとに、表が無い実行について証明した命題（tableAbsent）と、表が在る実行について証明した命題（tablePresent）を、受理された証明が及ぶ範囲と、その証明が使う、実行の前の行（対象のものと、内容を保つ上流の表のもの）についての前提とともに挙げる。両方に項目があっても、実行を繰り返した後に文が成り立つとは言えない。それには、1 回の実行が残す行が、次の実行の前提を満たす必要がある（Flowtract.Verify.Program.after_every_run）。"),
     -- causeScope
@@ -506,11 +506,11 @@ def wildcardJa : String :=
 
 /-- 意味: 行が期限で消えるテーブルについての文。 -/
 def expiryEn : String :=
-  " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read."
+  " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read. Where this table is declared without an expiration, or with a narrower one, the expiration is that of another declaration of the same rows: a wildcard table that stands for this table, or a table that this wildcard table stands for."
 
 /-- 意味: `expiryEn` の日本語。 -/
 def expiryJa : String :=
-  "この表の行は、期限で消える。BigQuery は、古いパーティションの行を、名前が * で終わるなら名前の合う古い表も、いつとは分からない時点で消す。形式モデルは、表のどの行が消えていることも許し、消えている行は、表を読む場所ごとに違ってよい。日数については何も仮定していない。名前が * で終わるなら、どの読み取りの時点にも、名前の合う表が少なくとも 1 つ有ることを確認する。"
+  "この表の行は、期限で消える。BigQuery は、古いパーティションの行を、名前が * で終わるなら名前の合う古い表も、いつとは分からない時点で消す。形式モデルは、表のどの行が消えていることも許し、消えている行は、表を読む場所ごとに違ってよい。日数については何も仮定していない。名前が * で終わるなら、どの読み取りの時点にも、名前の合う表が少なくとも 1 つ有ることを確認する。この表の宣言に期限が無いか、もっと狭い期限が書かれているなら、期限は、同じ行についての別の宣言のものである。別の宣言とは、この表を含むワイルドカードテーブルか、このワイルドカードテーブルが含む表である。"
 
 /-- 意味: 分割の列と期限の分かっているテーブルについての文。入るのは、分割の列、単位、期限のミリ秒の数。 -/
 def agingEn : List String :=
@@ -595,9 +595,9 @@ def procedureTemplate : Template where
 def effectTemplate : Template where
   en := ["The outside processing ", " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it writes the tables [",
     "] and gives the variables [",
-    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls and no other variable of the script, and a table it writes has the declared columns in the declared order afterwards, without NOT NULL, lengths or default values."]
+    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls and no other variable of the script, and a table it writes has the declared columns in the declared order afterwards, without NOT NULL, lengths or default values. A table that it reads can change while it runs, and the model gives each such table one content: confirm that what the contracts promise also holds then, for one content the table had during that time."]
   ja := ["外部の処理 ", " の効果は、プロジェクトの契約が宣言したもの（それぞれに、プロジェクトの関数の名前を付けてある）だけである。書くテーブル：[", "]、新しい値を受け取る変数：[",
-    "]。この一覧が全部であることを、外部で確認する。つまり、この処理が、パイプラインの読むもの、呼び出すもの、スクリプトの変数を、ほかに何も変えないことと、書いたテーブルが、処理の後に、宣言した列を宣言した順序で持ち、NOT NULL、長さ、既定の値を持たないことである。"]
+    "]。この一覧が全部であることを、外部で確認する。つまり、この処理が、パイプラインの読むもの、呼び出すもの、スクリプトの変数を、ほかに何も変えないことと、書いたテーブルが、処理の後に、宣言した列を宣言した順序で持ち、NOT NULL、長さ、既定の値を持たないことである。この処理が読むテーブルは、処理の間に変わりうるが、モデルは、そのどれにも 1 つの内容だけを与える。変わったときにも、そのテーブルがその間に持った内容のどれか 1 つについて、契約の約束が成り立つことも確認する。"]
 
 /-- 意味: 同じ引数に同じ結果を約束する契約が、渡される列の一部を名指ししていないことについての前提（`GoogleSql.Tree.unnamedNote`）。入るのは、相手と、列の一覧。 -/
 def unnamedTemplate : Template where
@@ -637,6 +637,11 @@ def filterTemplate : Template where
   en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["CREATE TABLE で作る表 ", " は、パーティションの絞り込みを要求する。この表を読むどのクエリも、パーティションの列だけによる条件で絞り込んでいること。そうでないクエリは失敗する。"]
 
+/-- 意味: 要件の文が引く、SQL の読まない、宣言されたテーブルについての文（`Verify.unreadNamesText`）。入る名前は、テーブルの一覧。 -/
+def unreadTemplate : Template where
+  en := ["", ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows."]
+  ja := ["", "：宣言されているが、依存閉包のどの文も読まない。SQL に結合の書き忘れがないか。この要件は、このテーブルにどんな行があっても成り立つときにだけ、証明できる。反例は、このテーブルの行も挙げる。"]
+
 /-- **The texts with places for names**: the outside premise of the schema of an input table, that of a contract, that of a
 statement that is passed over, and that of a table that demands a partition filter.
 
@@ -653,7 +658,7 @@ def templates : List Template :=
   [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
         passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
         passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
-    filterTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate ] ++ contractTemplates
+    filterTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate, unreadTemplate ] ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.

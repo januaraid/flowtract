@@ -1397,8 +1397,8 @@ the report names the node and the feature: `Flowtract.declared_unsupported_locat
 * `store` — コンパイル結果の置き場（識別値から読み取り結果を引く）。例: プロジェクトのコンパイル結果から読み取ったものを収めた置き場
 * `r` — 検証の依頼。例: 対象テーブル `sales_daily`、実装の版 v12 の検証の依頼
 * `e` — 置き場にある、依頼が指すコンパイル結果の読み取り結果。例: dbt のコンパイル結果から読み取ったもの
-* `n` — 読み取ったノードのうち、意味を定めていない機能が宣言されているもの。例: `copy_partitions` を宣言した `mart.sales`
-* `f` — その機能の名前と内容。例: （`copy_partitions`、`true`） -/
+* `n` — 読み取ったノードのうち、意味を定めていない機能が宣言されているもの。例: `max_staleness` を宣言した `mart.sales`
+* `f` — その機能の名前と内容。例: （`max_staleness`、`INTERVAL 4 HOUR`） -/
 theorem declared_unsupported_rejected (c : Checkers) (refs : String → List String)
     (h : Definition → Digest)
     (store : Digest → Option Extraction) (r : Request) (e : Extraction)

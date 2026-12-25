@@ -776,7 +776,7 @@ def restingExpiryText : String :=
 
 /-- 意味: 無効なテーブルに書かれた、分割の期限の設定。設定の値と、クエリの前後に送る SQL のうち `partition_expiration` を含むもの。以前の実行が期限を設定していれば、無効にした後も、
 行は消え続ける。SQL は解析せず、文字の並びだけを見る。オプションの名前は文にそのまま書かれるので、直接に設定する文は、どれも含まれる。文を文字列から組み立てて送るもの
-（`EXECUTE IMMEDIATE`）は、含まれないことがある。無効でなければ空。
+（`EXECUTE IMMEDIATE`）は、含まれないことがある。注釈の中にだけある言葉でも含まれ、そのテーブルは断られる（安全側）。無効でなければ空。
 
 例: `postOps` に `ALTER TABLE … SET OPTIONS (partition_expiration_days = 30)` を書いた無効なテーブルでは、その文。 -/
 def restingExpiry (t : Json) : List (String × String) :=
@@ -939,7 +939,7 @@ def restingNames (j : Json) : List String := ((entries j "tables").filter (isRes
 意味: 無効なテーブルを入力テーブルとして読むときに、外で確認する事実の警告。 -/
 def restingWarning (name : String) : Warning :=
   { code := "disabled_table_is_input", subject := name, node := name
-    confirm := "This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, and it has the declared schema. Its rows may change between two statements of a run; what is assumed of them has to hold whenever a statement reads them. The processing that makes its rows is no part of what is verified: its query in the compile result is not used and says nothing about them. If the table has a partition expiration (from an earlier run, a default of its dataset or a change by hand), rows go on being deleted by age: state it in the declared schema (expires)." }
+    confirm := "This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, and it has the declared schema. Its rows may change between two statements of a run; what is assumed of them has to hold whenever a statement reads them. The processing that makes its rows is no part of what is verified: its query in the compile result is not used and says nothing about them. If the table has a partition expiration (from an earlier run, a statement of another action, such as an operation or the postOps of another table, a default of its dataset, or a change by hand), rows go on being deleted by age: state it in the declared schema (expires)." }
 
 /-- What an action waits for once the disabled operations are passed through.
 
@@ -1538,7 +1538,7 @@ theorem expiry_carried (j t : Json) (ht : t ∈ entries j "tables")
 
 題名: 分割の期限の設定が書かれた、無効な Dataform のテーブルは、入力テーブルとは読まれず、期限のことを理由に挙げて断られるノードになる
 
-述べていないこと: 書かれていない期限があるか。`EXECUTE IMMEDIATE` が組み立てる文、データセットの既定の期限、ほかの処理が設定した期限は、成果物からは分からない。外で確認する事実として、警告が挙げる。
+述べていないこと: 書かれていない期限があるか。`EXECUTE IMMEDIATE` が組み立てる文、データセットの既定の期限、ほかの処理（同じプロジェクトの操作や、ほかの表の前後に送る SQL を含む）が設定した期限は、ここでは調べない。外で確認する事実として、警告が挙げる。
 
 変数:
 * `j` — コンパイル結果の文書。例: `dataform compile --json` の出力

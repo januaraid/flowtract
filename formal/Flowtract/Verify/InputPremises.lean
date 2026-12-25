@@ -18,10 +18,11 @@ namespace Flowtract.Verify
 * `t` — 外部入力テーブルの宣言。例: `raw.orders` の宣言
 * `l` — 報告の、外部で確認する前提の一覧。例: `raw.orders` のスキーマと、決まった前提の文 -/
 theorem inputSchema_listed (i : Input) (r : Report) (t : Schema.Table)
-    (h : t ∈ i.translation.inputs) :
+    (h : t ∈ i.translation.inputs ++ i.unread) :
     ∃ l, itemsJson i r .outsidePremises = .arr l ∧ premiseJson (.inputSchema t) ∈ l := by
   refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.premise (.inputSchema t)), ?_, rfl⟩⟩
-  simp [reportItems, printedPremises, h]
+  simp only [reportItems, printedPremises, List.map_append, List.mem_append, List.mem_map] at h ⊢
+  simp [h]
 
 /-- 題名: 1 つの文が 2 度以上参照する外部の入力があれば、検証の報告は、その行が文の中で変わらないことを、入力の名前とともに、外部で確認する前提として挙げる
 

@@ -151,7 +151,7 @@ def pseudoStatement (t : Schema.Table) : String :=
   match t.expires with
   | .never => ""
   | .anyRow =>
-    " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read."
+    " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read. Where this table is declared without an expiration, or with a narrower one, the expiration is that of another declaration of the same rows: a wildcard table that stands for this table, or a table that this wildcard table stands for."
   | .partitions c u ms =>
     " The table loses rows by age: BigQuery deletes the rows of old partitions, at a time that is not known. Declared is that the table is partitioned by the column " ++ c ++ " by " ++ u.name ++
       ", in UTC, and that a partition expires " ++ toString ms ++ " milliseconds after its start, the earlier of the two readings of the documentation. The formal model allows that the rows whose partition can have reached that age are gone, also the rows without a value in that column and those outside the years 1960 to 2159, for every place that reads the table different ones; if the declared column is no DATE, DATETIME or TIMESTAMP column of the table, any rows. Confirm that the table has this partitioning, and that its expiration is and was never shorter."
@@ -651,8 +651,9 @@ structure Delivered where
   notAnalysed : List (String × String × String)
   /-- The names of the readings of every input. -/
   readings : List InputNames := []
-  /-- Where a reading has a name of its own: the nodes and the inputs of the goals. `nodes` and `inputs` are those of the project. -/
-  apart : Option (List CoreNode × List Schema.Table) := none
+  /-- Where a reading has a name of its own: the nodes and the inputs of the goals, and the names of the readings of each input that has several. `nodes` and
+  `inputs` are those of the project. -/
+  apart : Option (List CoreNode × List Schema.Table × List (String × List String)) := none
   /-- The tables to which the statements of an operation of the closure give an expiration of partitions: any of their rows may be gone. -/
   fading : List String := []
 
@@ -682,7 +683,10 @@ namespace Delivered
 意味: 証明目標に置く変換。読み取りの名前を分けていなければ、渡された変換そのもの。 -/
 def goal (d : Delivered) : Delivered := match d.apart with
   | none => d
-  | some (ns, is) => { d with nodes := ns, inputs := is, apart := none }
+  | some (ns, is, _) => { d with nodes := ns, inputs := is, apart := none }
+
+/-- 意味: 証明目標での、複数の文が読む入力と、その読み取りの名前の一覧。テーブル名だけの名前は、このどれかを指す。 -/
+def among (d : Delivered) : List (String × List String) := (d.apart.map (·.2.2)).getD []
 
 theorem goal_same (d : Delivered) : d.goal.target = d.target ∧ d.goal.contracts = d.contracts ∧ d.goal.constants = d.constants ∧ d.goal.bundle = d.bundle ∧
     d.goal.artifacts = d.artifacts ∧ d.goal.framework = d.framework := by

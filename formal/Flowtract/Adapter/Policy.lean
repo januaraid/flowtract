@@ -658,6 +658,9 @@ structure Reading where
   fileTables : List FileTable := []
   /-- 意味: 無効にされていて、どの実行も書き込まないテーブルの名前（Dataform の `disabled`）。どれも、宣言されたソースの一覧にもある。 -/
   restingTables : List String := []
+  /-- 意味: ノードのテーブルのほかに、ツールが書くビューの名前と、もとのノードの名前（dbt の `latest_version_pointer`）。どのノードの名前でもないので、
+  これを読むノードの依存先には現れない。例: `p.mart.orders` と `p.mart.orders_v2`。 -/
+  pointers : List (String × String) := []
   deriving Repr
 
 /-- 意味: プロジェクトの要素でありながら、入力テーブルとして読むものの名前。dbt のシードと、Dataform の無効なテーブル。 -/

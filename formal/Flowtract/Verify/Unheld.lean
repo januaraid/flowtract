@@ -40,13 +40,17 @@ theorem Program.unheld_free {P : Program} {all : List GoogleSql.Core.Contract} {
   have hr := (hw.at p).reads
   have he := Closure.run_congr (E := E) (target := (P.at p).target) (st := st) hr (fun n hn => (hd n hn).symm) (hg p E db st h)
   have hR : Runs (P.at p) all as E (holding db x c) st := by
-    refine ⟨h.world, ⟨fun t ht => ?_, fun a hm => ?_⟩, fun n hn => ?_, fun k hk => Closure.sizeFits_congr hr hd (h.sizes k hk), h.clock⟩
+    refine ⟨h.world, ⟨fun t ht => ?_, fun a hm => ?_⟩, fun n hn => ?_, fun k hk => Closure.sizeFits_congr hr hd (h.sizes k hk), h.clock, fun y hy => ?_⟩
     · obtain ⟨rows, h1, h2⟩ := h.input.1 t ht
       exact ⟨rows, (off _ (hin t ht)).trans h1, h2⟩
     · exact (@Premise.holds_congr ((P.at p).moment E) a.toPremise E (holding db x c) db fun n hn => off n fun e => ha a hm (e ▸ hn)).2 (h.input.2 a hm)
     · refine (off n fun e => hx (e ▸ ?_)).trans (h.absent n hn)
       obtain ⟨t, ht, e'⟩ := List.mem_map.1 hn
       exact e' ▸ List.mem_map_of_mem (List.mem_append_right _ (List.mem_filter.1 ht).1)
+    · have input : ∀ n ∈ P.inputs.map (·.table), n ≠ x := fun n hn e => hx (e ▸ (List.map_append ▸ List.mem_append_left _ hn))
+      obtain ⟨r, hr, e⟩ := h.named y hy
+      obtain ⟨h1, -, h2⟩ := hw.amongAt p y hy
+      exact ⟨r, hr, by rw [off _ (input _ h1), off _ (input _ (h2 r hr)), e]⟩
   have := hp p E _ st hR ((hg p).ok hR)
   unfold Model.run at this ⊢
   rwa [he] at this

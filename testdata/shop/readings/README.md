@@ -17,7 +17,7 @@ project. Everything is fictional and nothing was run on BigQuery.
 | every customer is in `mart.customers` | no proposition yet | false if an order arrives between the two statements; whether `raw.orders` may be assumed unchanged is a question to the business |
 
 The first three are proved without a premise that `raw.orders` stays unchanged (`ShopReadings/Proofs.lean`), and so is normal execution.
-`raw.orders` alone is a name without a value of its own here: what is proved of it holds for either reading. The fourth condition is
+`raw.orders` alone has the content of one of the two readings, and nothing says of which: what is proved of it holds for either. The fourth condition is
 reported as not formalized.
 
 `ShopReadings/Goals.lean` is written by `flowtract instruct --task prove`; do not edit it.
