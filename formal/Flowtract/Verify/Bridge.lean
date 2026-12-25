@@ -57,13 +57,14 @@ def Program.environmentPremise (P : Program) : Premise where
 /-- **The premise on the moment of the run**, one for the whole product and only where the SQL uses the current time. It is about the clock
 of the listed statements and says nothing about dates and times in the input.
 
-意味: 実行の時点についての前提。現在の日付か時刻を求める文を始める時点が、どれも、UTC で 2000-01-01 以後、2100-01-01 より前であること。
+意味: 実行の時点についての前提。現在の日付か時刻を求める文と、対象を作る文を始める時点が、どれも、UTC で 2000-01-01 以後、2100-01-01 より前であり、
+実行の順に並ぶこと（`MomentsFit`）。順は、1 つのノードの文の順と、ノードの依存による。
 入力データの中の日付や時刻については、何も述べない。 -/
 def Program.clockPremise (P : Program) : Premise where
   origin := .clock
   tables := []
   presence := .either
-  pred E _ := ∀ n ∈ P.clocks, (E.day n).InService
+  pred E _ := MomentsFit P.clocks P.order E
 
 /-- 意味: 大きさの種類の名前。前提の参照と報告に使う。 -/
 def sizeName : SizeKind → String
@@ -89,7 +90,7 @@ def Program.environmentRef (P : Program) : String × Digest := ("environment:INT
 
 /-- 意味: 実行の時点についての前提を指す参照。前提の範囲と、それが当てはまる文を並べる。 -/
 def Program.clockRef (P : Program) : String × Digest :=
-  ("environment:current time", "from 2000-01-01 before 2100-01-01 UTC: " ++ ", ".intercalate P.clocks)
+  ("environment:current time", "from 2000-01-01 before 2100-01-01 UTC, in the order of the run: " ++ ", ".intercalate P.clocks)
 
 /-- 意味: 実行が自分で置く前提の参照の並び。入力テーブル、実行の前の状態、契約、実行環境の容量、実行の時点の順。 -/
 def Program.premiseRefs (P : Program) (ref : Schema.Table → String × Digest) : AssumptionSet :=
@@ -182,7 +183,7 @@ theorem statePremise_shape_only (t : Schema.Table) : (statePremise t).holds E db
   rw [statePremise_holds]
   cases h : db t.table <;> simp [schemaHolds, h]
 
-theorem conforms_iff {cs : List ContractDecl} : E.Conforms (Model.contractsOf ⟨"", [], cs, [], [], []⟩ L.contracts) ↔
+theorem conforms_iff {cs : List ContractDecl} : E.Conforms (Model.contractsOf ⟨"", [], cs, [], [], [], []⟩ L.contracts) ↔
     ∀ c ∈ cs, (contractPremise L.contracts c).holds E db := by
   simp only [Premise.holds, contractPremise]
   constructor
@@ -289,8 +290,8 @@ as a premise is missing from the list, whatever its origin.
 * `as` — その定義。例: 「`order_id` は重複しない」 -/
 theorem premises_iff {closure : List (String × Digest)} {user : AssumptionSet} {as : List AssumptionDef} (h : Resolves P ref L user as) :
     asDenote (P.elab closure ref L) (P.allRefs ref user) E db ↔
-      E.Conforms (Model.contractsOf ⟨"", [], P.contracts, [], [], []⟩ L.contracts) ∧ P.Admissible as db ∧
-        (∃ p st, P.Matches p db ∧ (P.at p).Fits E db st) ∧ ∀ n ∈ P.clocks, (E.day n).InService := by
+      E.Conforms (Model.contractsOf ⟨"", [], P.contracts, [], [], [], []⟩ L.contracts) ∧ P.Admissible as db ∧
+        (∃ p st, P.Matches p db ∧ (P.at p).Fits E db st) ∧ MomentsFit P.clocks P.order E := by
   have h1 : ∀ p ∈ P.premises ref L.contracts, (P.elab closure ref L).lib.assume p.1 = some p.2 := fun p hp => by
     simp only [Program.elab, withPremises, find_ref (P.premises_refs ref L.contracts ▸ h.distinct) p hp]
   have h2 : ∀ a ∈ user, (P.elab closure ref L).lib.assume a = L.assume a := fun a ha => by
@@ -301,8 +302,8 @@ theorem premises_iff {closure : List (String × Digest)} {user : AssumptionSet} 
       have : p.1 = a := by simpa using List.find?_some hf
       exact absurd (P.premises_refs ref L.contracts ▸ this ▸ List.mem_map_of_mem (List.mem_of_find?_eq_some hf)) (h.disjoint a ha)
   have hp : (∀ p ∈ P.premises ref L.contracts, p.2.holds E db) ↔ ((∀ t ∈ P.inputs, schemaHolds t db) ∧
-      (∀ t ∈ P.states, (db t.table).isSome → schemaHolds t db)) ∧ E.Conforms (Model.contractsOf ⟨"", [], P.contracts, [], [], []⟩ L.contracts) ∧
-      (∃ p st, P.Matches p db ∧ (P.at p).Fits E db st) ∧ ∀ n ∈ P.clocks, (E.day n).InService := by
+      (∀ t ∈ P.states, (db t.table).isSome → schemaHolds t db)) ∧ E.Conforms (Model.contractsOf ⟨"", [], P.contracts, [], [], [], []⟩ L.contracts) ∧
+      (∃ p st, P.Matches p db ∧ (P.at p).Fits E db st) ∧ MomentsFit P.clocks P.order E := by
     simp only [Program.premises, List.mem_append, or_imp, forall_and, List.forall_mem_map, schemaPremise_holds, statePremise_holds, conforms_iff (db := db), and_assoc]
     refine and_congr Iff.rfl (and_congr Iff.rfl (and_congr Iff.rfl (and_congr ?_ ?_)))
     · split
@@ -311,7 +312,7 @@ theorem premises_iff {closure : List (String × Digest)} {user : AssumptionSet} 
         exact ⟨caseOf db, fun _ => {}, P.matches_caseOf, P.fits_of_nil h.typed hs _ _⟩
       · simp [environment_holds h.typed]
     · split
-      · rename_i hs; simp [hs]
+      · rename_i hs; simp [hs, Program.order, momentsFit_nil]
       · simp [Premise.holds, Program.clockPremise]
   have hu : (∀ a ∈ user, ∃ d, (P.elab closure ref L).lib.assume a = some d ∧ d.holds E db) ↔ ∀ d ∈ as, d.holds db := by
     rw [← resolved_holds L.assume E db user as h.assumptions]

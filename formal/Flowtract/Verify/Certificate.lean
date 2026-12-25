@@ -907,7 +907,7 @@ theorem plainNodes_spec : ∀ {es : Stages} {ns : Closure}, plainNodes es = some
 
 /-- 意味: パイプラインが、1 つの問い合わせで作り直すテーブルと論理ビューだけからなるときの、その形式モデル。ほかのノードがあれば「なし」。 -/
 def Program.plain? (P : Program) : Option Model :=
-  if P.states = [] then (plainNodes P.nodes).map fun ns => { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns, clocks := P.clocks }
+  if P.states = [] then (plainNodes P.nodes).map fun ns => { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns, clocks := P.clocks, order := P.order }
   else none
 
 /-- 題名: 1 つの問い合わせのノードだけからなるパイプラインの形式モデルは、もとのパイプラインと同じものを表す -/
@@ -915,7 +915,7 @@ theorem Program.plain_program {P : Program} {m : Model} (h : P.plain? = some m) 
   obtain ⟨target, inputs, states, contracts, nodes⟩ := P
   simp only [Program.plain?, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
   obtain ⟨rfl, ns, hn, rfl⟩ := h
-  exact ⟨by simp only [Model.program, plainNodes_spec hn], rfl, by simp only [Model.program, plainNodes_spec hn]⟩
+  exact ⟨by simp only [Model.program, plainNodes_spec hn], rfl, by simp only [Model.program, plainNodes_spec hn], by simp only [Model.program, plainNodes_spec hn]⟩
 
 end
 

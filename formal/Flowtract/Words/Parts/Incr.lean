@@ -63,11 +63,18 @@ reading_noun clockServiceEnd : "2100-01-01 00:00:00 UTC のマイクロ秒での
 reading_phrase clockReads (ns : Closure) (t : String) : "ノード{ns}から対象{t}を作るどれかの計画が、現在の日付か時刻を使うかどうか" := Core.Closure.readsClock ns t
 reading_phrase clockClocked (es : Core.Stages) (t : String) : "対象{t}のための{es}の文のうち、現在の日付か時刻を使うもの（属するノードと、文の名前の組の一覧）"
   note "どの場合の文も数える。ビューの中の文は、それを読むノードのものになる。" := es.clocked t
-reading_phrase clockModelClocks (m : Verify.Model) : "{m}の文のうち、現在の日付か時刻を使うものの名前の一覧" := m.clocks
-reading_phrase clockProgramClocks (P : Verify.Program) : "{P}の文のうち、現在の日付か時刻を使うものの名前の一覧" note "どの場合の文も含む。" := P.clocks
-reading_phrase clockFits (m : Verify.Model) (E : RunWorld) : "世界{E}で、現在の日付か時刻を使う{m}のどの文も、2000-01-01 以後、2100-01-01 より前（UTC）に始まる"
+reading_phrase clockModelClocks (m : Verify.Model) : "{m}の文のうち、始まる時点が問題になるものの名前の一覧" note "現在の日付か時刻を使う文と、対象を作る文。" := m.clocks
+reading_phrase clockModelOrder (m : Verify.Model) : "{m}の、始まる時点が問題になる文の、始まる順（先の文と後の文の組の一覧）" := m.order
+reading_phrase clockProgramClocks (P : Verify.Program) : "{P}の文のうち、始まる時点が問題になるものの名前の一覧" note "現在の日付か時刻を使う文と、対象を作る文。どの場合の文も含む。使う文が無ければ空。" := P.clocks
+reading_phrase clockProgramOrder (P : Verify.Program) : "{P}の、始まる時点が問題になる文の、始まる順（先の文と後の文の組の一覧）" := P.order
+reading_phrase clockMomentsFit (cs : List String) (order : List (String × String)) (E : RunWorld) : "世界{E}で、文{cs}はどれも 2000-01-01 以後、2100-01-01 より前（UTC）に始まり、組{order}のどれでも、先の文は後の文より後には始まらない" := MomentsFit cs order E
+reading_phrase clockOrderOf (ns : List String) (es : Core.Stages) : "{es}の文のうち{ns}にあるものの、始まる順（先の文と後の文の組の一覧）"
+  note "1 つのノードの文は順に始まり、ノードは、読むノードの後に始まる。" := es.order ns
+reading_phrase clockGoesAhead (es : Core.Stages) (a b : String) : "{es}で、文{a}は文{b}より先に進む"
+  note "同じノードの同じ場合の前の文であるか、{b}のノードが直接または間接に読むノードの文であること。" := es.GoesAhead a b
+reading_phrase clockFits (m : Verify.Model) (E : RunWorld) : "世界{E}で、{m}の、現在の日付か時刻を使う文と対象を作る文は、どれも 2000-01-01 以後、2100-01-01 より前（UTC）に、実行の順に始まる"
   note "そのような文が無ければ、何も求めない。入力データの中の日付や時刻については、何も述べない。" := m.ClockFits E
-reading_phrase clockPremiseOf (P : Verify.Program) : "現在の日付か時刻を使う{P}のどの文も、2000-01-01 以後、2100-01-01 より前（UTC）に始まるという前提"
+reading_phrase clockPremiseOf (P : Verify.Program) : "{P}の、現在の日付か時刻を使う文と対象を作る文が、どれも 2000-01-01 以後、2100-01-01 より前（UTC）に、実行の順に始まるという前提"
   note "入力データの中の日付や時刻については、何も述べない。" := P.clockPremise
 reading_phrase clockRefOf (P : Verify.Program) : "{P}についての、実行の時点の前提を指す参照" := P.clockRef
 reading_phrase clockAlone (m : Verify.Model) : "{m}は、場合の無いパイプラインの全体を表す"

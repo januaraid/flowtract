@@ -774,16 +774,16 @@ satisfies them, the last one says that there is one. There is no other premise.
 theorem goals_input_premise (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) :
     (postGoal m all rd as ↔ ∀ E db st, E.Conforms (m.contractsOf all) → inputsConform m db → (∀ a ∈ as, a.holds db) →
       (∀ n ∈ m.absent, db n = none) → (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
-      (∀ n ∈ m.clocks, (E.day n).InService) →
+      GoogleSql.Core.MomentsFit m.clocks m.order E →
       (m.run E db st).ok = true → rd.post db (m.run E db st).rows) ∧
     (runGoal m all as ↔ ∀ E db st, E.Conforms (m.contractsOf all) → inputsConform m db → (∀ a ∈ as, a.holds db) →
       (∀ n ∈ m.absent, db n = none) → (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
-      (∀ n ∈ m.clocks, (E.day n).InService) →
+      GoogleSql.Core.MomentsFit m.clocks m.order E →
       (m.run E db st).errs = []) ∧
     (successGoal m all rd as ↔ runGoal m all as) ∧
     (satGoal m all as ↔ ∃ E db st, E.Conforms (m.contractsOf all) ∧ inputsConform m db ∧ (∀ a ∈ as, a.holds db) ∧
       (∀ n ∈ m.absent, db n = none) ∧ (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) ∧
-      ∀ n ∈ m.clocks, (E.day n).InService) :=
+      GoogleSql.Core.MomentsFit m.clocks m.order E) :=
   ⟨⟨fun h E db st h1 h2 h3 h4 h5 h6 => h E db st ⟨h1, ⟨h2, h3⟩, h4, h5, h6⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.absent hr.sizes hr.clock⟩,
    ⟨fun h E db st h1 h2 h3 h4 h5 h6 => h E db st ⟨h1, ⟨h2, h3⟩, h4, h5, h6⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.absent hr.sizes hr.clock⟩,
    successGoal_iff_runGoal,

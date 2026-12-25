@@ -553,7 +553,7 @@ instance {db : Database} {t : Schema.Table} : Decidable (∃ rows, db t.table = 
   | none => .isFalse fun ⟨_, h', _⟩ => by cases h'
   | some rows => decidable_of_iff (∀ r ∈ rows, InputRow t r) ⟨fun hx => ⟨rows, rfl, hx⟩, fun ⟨_, h', hx⟩ => by cases h'; exact hx⟩
 
-instance {E : RunWorld} : Decidable (m.ClockFits E) := inferInstanceAs (Decidable (∀ n ∈ m.clocks, _))
+instance {E : RunWorld} : Decidable (m.ClockFits E) := inferInstanceAs (Decidable (MomentsFit ..))
 
 instance {base : RunWorld} {st : Nat → Step} : Decidable (cx.Checks m base st) := inferInstanceAs (Decidable (_ ∧ _))
 

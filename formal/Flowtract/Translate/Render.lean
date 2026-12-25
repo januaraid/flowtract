@@ -285,7 +285,7 @@ def sizeStatement : SizeKind → String
 
 /-- 意味: Flowtract が生成する、実行の時点についての前提の文。 -/
 def clockStatement : String :=
-  "Every statement of this run that uses the current date or time begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC)."
+  "Every statement of this run that uses the current date or time, and the statement that makes the target, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC). These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others."
 
 /-- 意味: 行ごとの表関数の契約について、外部で確認することを述べる文。結果の列の順序、入力の列の写し、1 行あたりの行数。 -/
 def rowwiseStatement (p : Option GoogleSql.Core.Placement) : String :=

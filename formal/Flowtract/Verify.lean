@@ -43,7 +43,8 @@ open Flowtract.Translate (ContractDecl modelColumns requiredColumns)
 
 /-- 意味: 1 回の実行の形式モデル。対象の名前、宣言された外部の入力テーブル、閉包が呼ぶ相手の契約（値として読み取れる
 部分と、プロジェクトの定数の中での位置）、依存の順に並べた閉包。変換の結果から作られ、人は書かない。`absent` は、この実行の前には
-まだ無いテーブルの名前。増分更新のテーブルを初めて作る場合に現れる（`Program.at`）。`clocks` は、現在の日付か時刻を求める文の名前。 -/
+まだ無いテーブルの名前。増分更新のテーブルを初めて作る場合に現れる（`Program.at`）。`clocks` は、時点が問題になる文の名前で、`order` は、
+そのうちのどれがどれより先に始まるか。 -/
 structure Model where
   target : String
   inputs : List Schema.Table
@@ -51,6 +52,7 @@ structure Model where
   nodes : Closure
   absent : List String := []
   clocks : List String := []
+  order : List (String × String) := []
 
 /-- 意味: プロジェクトの契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
 def Model.contractsOf (m : Model) (all : List GoogleSql.Core.Contract) : List GoogleSql.Core.Contract := m.contracts.filterMap (all[·.index]?)
@@ -182,15 +184,15 @@ def Model.Fits (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step) : 
 
 /-- **The premise about the moments of the run.** It is about the listed statements and nothing else.
 
-意味: 現在の日付か時刻を求める文を始める時点が、どれも、UTC で 2000-01-01 以後、2100-01-01 より前であること（`Clock.InService`）。
-求める文が無ければ、何も述べない。入力データの中の日付や時刻については、何も述べない。 -/
-def Model.ClockFits (m : Model) (E : RunWorld) : Prop := ∀ n ∈ m.clocks, (E.day n).InService
+意味: 現在の日付か時刻を求める文と、対象を作る文を始める時点が、どれも、UTC で 2000-01-01 以後、2100-01-01 より前であり（`Clock.InService`）、
+実行の順に並ぶこと。求める文が無ければ、何も述べない。入力データの中の日付や時刻については、何も述べない。 -/
+def Model.ClockFits (m : Model) (E : RunWorld) : Prop := MomentsFit m.clocks m.order E
 
 /-- **A run a goal speaks about.** `E`: the world, with the answers of external calls; `st`: what
 the engine chooses at every node.
 
 意味: 証明の対象になる実行。外部の処理の答えは、宣言された契約に従う。入力は宣言に合い、作成者の前提を満たす。Flowtract が
-生成する前提（この実行で、INT64 に収まらない大きさが測られないことと、現在の日付や時刻を使うなら、その時点が 2000 年から 2099 年までにあること）が成り立つ。まだ無いテーブルは、入力にも無い。 -/
+生成する前提（この実行で、INT64 に収まらない大きさが測られないことと、現在の日付や時刻を使うなら、その時点が 2000 年から 2099 年までにあり、実行の順に並ぶこと）が成り立つ。まだ無いテーブルは、入力にも無い。 -/
 structure Runs (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (E : RunWorld) (db : Database) (st : Nat → Step) : Prop where
   world : E.Conforms (m.contractsOf all)
   input : Admissible m as db
@@ -231,7 +233,7 @@ definition, goal or proof uses it; its value is a placeholder that is never show
 any pipeline.
 
 意味: カタログの 1 つの要件体系が扱うパイプラインの形式モデル。表示のためだけの定数で、どの証明目標にも現れない。 -/
-def pipelineModel : Model := ⟨"", [], [], [], [], []⟩
+def pipelineModel : Model := ⟨"", [], [], [], [], [], []⟩
 
 /-- Display only, like `pipelineModel`: stands for the constant of contracts the project names.
 
@@ -352,11 +354,10 @@ theorem established (ht : Closure.WellTyped (m.decls all) m.nodes) (hd : ((m.con
   witness := satGoal_iff.1 hs
   goal := goals_iff.1 ⟨hr, postGoal_mono hsub hp⟩
 
-theorem sample_day (h : E.day = fun _ => .sample) : m.ClockFits E := fun n _ => by rw [h]; exact Clock.sample_inService
+theorem sample_day (h : E.day = fun _ => .sample) : m.ClockFits E := .of_const Clock.sample_inService fun _ => by rw [h]
 
-theorem sample_env {F : Fns} (h : ∀ n, E.env n = ⟨.sample, F⟩) : m.ClockFits E := fun n _ => by
-  have : E.day n = .sample := congrArg Env.toClock (h n)
-  rw [this]; exact Clock.sample_inService
+theorem sample_env {F : Fns} (h : ∀ n, E.env n = ⟨.sample, F⟩) : m.ClockFits E :=
+  .of_const Clock.sample_inService fun n => congrArg Env.toClock (h n)
 
 /-! ## What an author uses -/
 

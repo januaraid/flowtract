@@ -133,7 +133,7 @@ theorem postGoal_run {T : Delivered} (h : step sha si = .done format toFile T) {
   refine step_preserved h hcs p hc hs.world hs.rows hs.input.fits (fun E' hE' => ?_) hv
   rw [← step_final h hcs]
   refine Closure.holds_iff.2 fun st => ⟨he E' hE' st, hp p E' _ st ?_ (Closure.run_good st (he E' hE' st))⟩
-  exact ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, ha⟩, hs.absent, hs.sizes E' hE' st, fun n hn => by rw [show E'.day n = E.day n from congrArg Env.toClock (congrFun hE'.1 n)]; exact hs.clock n hn⟩
+  exact ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, ha⟩, hs.absent, hs.sizes E' hE' st, hs.clock.same fun n => congrArg Env.toClock (congrFun hE'.1 n)⟩
 
 /-- 題名: 正常実行が証明されていれば、その前提を満たす入力では、形式モデルでエラーが起こりえない
 
@@ -141,7 +141,7 @@ theorem postGoal_run {T : Delivered} (h : step sha si = .done format toFile T) {
 theorem runGoal_errorFree {T : Delivered} {all : List GoogleSql.Core.Contract} {bs : List AssumptionDef}
     (hr : (modelOf T).runGoal all bs) {p : Case} {E : RunWorld} {F : FullTables U} (hs : Setting T all p E F) (hb : ∀ b ∈ bs, b.holds F.kept) :
     ErrorFree ((modelOf T).at p) E F.kept := fun E' hE' st =>
-  hr p E' _ st ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, hb⟩, hs.absent, hs.sizes E' hE' st, fun n hn => by rw [show E'.day n = E.day n from congrArg Env.toClock (congrFun hE'.1 n)]; exact hs.clock n hn⟩
+  hr p E' _ st ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, hb⟩, hs.absent, hs.sizes E' hE' st, hs.clock.same fun n => congrArg Env.toClock (congrFun hE'.1 n)⟩
 
 /-- 題名: 正常実行と事後条件が証明されていれば、この実行の SQL のどの実行も成功し、対象は要件の文の条件を満たす
 

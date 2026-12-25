@@ -38,8 +38,22 @@ structure Program where
   contracts : List ContractDecl := []
   nodes : Stages
 
-/-- 意味: 時点が結果に関わる文の、モデルの中での名前。どの場合の文も含む。1 つも無ければ、実行の時点については何も前提にしない。 -/
-def Program.clocks (P : Program) : List String := (P.nodes.clocked P.target).map (·.2)
+/-- 意味: 時点が問題になる文の、モデルの中での名前。現在の日付か時刻を求める文と、対象を作る文。どの場合の文も含む。求める文が 1 つも
+無ければ、一覧は空で、実行の時点については何も前提にしない。 -/
+def Program.clocks (P : Program) : List String :=
+  if P.nodes.clocked P.target = [] then [] else ((P.nodes.clocked P.target).map (·.2) ++ [P.nodes.final P.target]).eraseDups
+
+/-- 意味: 時点が問題になる文のうち、どれがどれより後には始まらないか。1 つのノードの文は順に始まり、ノードは、読むノードの後に始まる。 -/
+def Program.order (P : Program) : List (String × String) := if P.clocks = [] then [] else P.nodes.order P.clocks
+
+theorem Program.clocks_nil {P : Program} : P.clocks = [] ↔ P.nodes.clocked P.target = [] := by
+  unfold Program.clocks
+  split
+  · simp_all
+  · rename_i h
+    refine iff_of_false (fun e => ?_) h
+    have : P.nodes.final P.target ∈ ([] : List String) := e ▸ List.mem_eraseDups.2 (List.mem_append_right _ (.head _))
+    cases this
 
 /-- **The model of one case.**
 
@@ -52,6 +66,7 @@ def Program.at (P : Program) (p : Case) : Model where
   contracts := P.contracts
   nodes := P.nodes.closure p
   clocks := P.clocks
+  order := P.order
 
 /-- 意味: 入力のデータベースで、実行の前の状態を持つテーブルの有無が、場合 `p` のとおりであること。 -/
 def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈ P.states, (p t.table).present = (db t.table).isSome
@@ -187,7 +202,7 @@ at any other moment; here at 2000-01-01.
 * `E` — 実行の時点と、外部の処理の答え。例: 1970-01-01 の実行 -/
 theorem Program.run_anytime (ht : P.WellTyped all) (h : P.clocks = []) (p : Case) (E : RunWorld) (db : Database) (st : Nat → Step) :
     (P.at p).run { E with day := fun _ => .sample } db st = (P.at p).run E db st :=
-  Closure.run_in_service (Stages.unclocked ht.nodes (P.nodes.final P.target) P.target (fun e => by simp [Stages.final, e]) (List.map_eq_nil_iff.1 h)) E st db
+  Closure.run_in_service (Stages.unclocked ht.nodes (P.nodes.final P.target) P.target (fun e => by simp [Stages.final, e]) (Program.clocks_nil.1 h)) E st db
 
 /-! ## A pipeline without such tables -/
 
@@ -203,6 +218,7 @@ def Model.program (m : Model) : Program := ⟨m.target, m.inputs, [], m.contract
 structure Model.Alone (m : Model) : Prop where
   absent : m.absent = []
   clocks : m.program.clocks = m.clocks
+  order : m.program.order = m.order
 
 /-- 題名: 実行の前の状態を持つノードが無ければ、どの場合の形式モデルも、もとの形式モデルである -/
 theorem Model.program_at {m : Model} (h : m.Alone) (p : Case) : m.program.at p = m := by
@@ -214,9 +230,10 @@ theorem Model.program_at {m : Model} (h : m.Alone) (p : Case) : m.program.at p =
     conv => rhs; rw [← List.flatMap_singleton' m.nodes]
     congr; funext ⟨n, x⟩; cases x <;> rfl
   have h3 := h.clocks
+  have h5 := h.order
   have h4 := h.absent
   cases m
-  simp only [Program.at, h2, h3, Stages.final, h1, Model.mk.injEq]
+  simp only [Program.at, h2, h3, h5, Stages.final, h1, Model.mk.injEq]
   simp_all [Model.program]
 
 theorem Model.program_goals {m : Model} (h : m.Alone) :
