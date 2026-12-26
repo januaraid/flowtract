@@ -413,16 +413,17 @@ END IF;
 - 列の `DEFAULT`。`INSERT` が書かない列と、`DEFAULT` と書いた値には、テーブルを作る文か `ALTER` が決めた既定の値が入る。既定の値の式を扱えないときは、その値を使う文だけを断る（4）。
   既定の値の `CURRENT_TIMESTAMP()` など、現在の時刻は、行を書く時に計算される。そこで、NULL ではないその型の値とだけ分かるものとし、同じ文の `CURRENT_TIMESTAMP()` と等しいとはしない。
   実行の前からあるテーブルでは、既定の値が作成の文のとおりであることが、外部で確認する前提になる。更新が既定の値を作成と違うものに変えるノードは断る（4）。
-- `CREATE OR REPLACE TABLE` で、スクリプトがそれまでに作ったテーブルを、分割やクラスタ化の違うテーブルに置き換える文は断る（4）。BigQuery は、分割かクラスタ化が違う置き換えを拒む（付ける、外す、クラスタ化の列だけを変える、も同じ）。同じ分割を別の書き方で書いた文と、分割の無いテーブルを分割のあるテーブルの `COPY` で置き換える文は、BigQuery は受け付けるが、断る。先に `DROP TABLE` を書く。
+- `CREATE OR REPLACE TABLE` で、スクリプトがそれまでに作ったテーブルを、分割やクラスタ化の違うテーブルに置き換える文は断る（4）。BigQuery は、分割かクラスタ化が違う置き換えを拒む（付ける、外す、クラスタ化の列だけを変える、も同じ）。同じ分割を別の書き方で書いた文と、分割の無いテーブルを分割のあるテーブルの `COPY` で置き換える文は、BigQuery は受け付けるが、断る。テーブルの名前は、大文字と小文字を区別せずに比べる。先に `DROP TABLE` を書く。
   1 回の実行が残すテーブルの分割かクラスタ化が、どれかのノードの、`DROP TABLE` を先に書いていない `CREATE OR REPLACE TABLE` の求めるものと違うときも断る（4）。次の実行の、その文が失敗するからである。
-  残すノードと置き換えるノードが別でも比べる。dbt のモデルが自分のテーブルを置き換える文は、dbt が先に消すので比べない。
+  残すノードと置き換えるノードが別でも比べる。dbt は、分割の違う自分のテーブルを作る前に消すが、フックはその前に走る。そこで、テーブルを作る文の前に何も送らないモデルの、その文だけを、比べない。
+  ノードの設定が分割かクラスタ化を宣言しているとき、前後の文（フック）がそのノードのテーブルを作れば、同じ分割を書いていても断る（4）。設定と文を比べないからである。テーブルはツールだけに作らせるか、分割を設定でなく操作の文に書く。
   `PARTITION BY` に変数か現在の時刻を書くと、実行ごとに違う分割になりうるので、同じ文でも同じ分割とはしない。定数を書くか、先に `DROP TABLE IF EXISTS` を書く。
-  `CREATE OR REPLACE TABLE … CLONE` は、分割の違うテーブルも置き換えられるので、比べない。`partition_expiration_days` と `require_partition_filter` の違いも断らない。`CREATE TABLE … COPY` と
+  `CREATE OR REPLACE TABLE … CLONE` は、分割の違うテーブルも置き換えられるので、比べない。`partition_expiration_days` と `require_partition_filter` の違いも断らない。分割の無いテーブルを `require_partition_filter` を付けて作る文は断る（4）。BigQuery がそれを拒む。`CREATE TABLE … COPY` と
   `CREATE TABLE … CLONE` に `PARTITION BY` か `CLUSTER BY` を書いた文も断る（4）。新しいテーブルは、元のテーブルのものを引き継ぐ。
-  分割かクラスタ化に使われた列を、`ALTER TABLE` で消す文、名前を変える文、別の型にする文も断る（4）。
+  分割かクラスタ化に使われた列を、`ALTER TABLE` で消す文、名前を変える文、別の型にする文も断る（4）。`LIKE`、`COPY`、`CLONE` で引き継いだ分割とクラスタ化でも、元のテーブルをパイプラインのノードが作るなら、同じである。
   最初の実行の前からあるテーブルについては、分割とクラスタ化が同じであることが、外部で確認する前提になる。
-- `LIKE`、`COPY`、`CLONE` の文に書いた `default_rounding_mode` は、元のテーブルの設定に優先し、後から加える列に効く。`CLONE` で `ROUND_HALF_EVEN` を書き、元に、桁数の指定があって丸め方の書かれていない列があれば断る（4）。
-  Dataform のノードの `additionalOptions` に `default_rounding_mode` があるとき、そのテーブルに桁数の指定のある列を加える文と、そのテーブルの設定を引き継ぐ `LIKE`、`COPY`、`CLONE` も断る。
+- `LIKE`、`COPY`、`CLONE` の文に書いた `default_rounding_mode` は、後から加える列にだけ効き、そこでは元のテーブルの設定に優先する。引き継いだ列の丸め方は、元のテーブルのままである。`CLONE` で `ROUND_HALF_EVEN` を書き、元に、桁数の指定があって丸め方の書かれていない列があれば断る（4）。
+  Dataform のノードの `additionalOptions` に `default_rounding_mode` があるとき、そのテーブルに桁数の指定のある列を加える文（後で消す列でも。列に `rounding_mode` を書いて、後で消すなら受け付ける）と、そのテーブルの設定を引き継ぐ `LIKE`、`COPY`、`CLONE` も断る。
 - 読み飛ばす `GRANT` と `ALTER … SET OPTIONS` が、対象を、プロジェクトの作るものと違う種類で呼ぶなら断る（4）。たとえば、テーブルのノードへの `ALTER VIEW` である。種類が分からない対象では、種類が合うことが前提になる。対象の名前は `project.dataset.name` の形で書く。プロジェクトを省いた名前は、プロジェクトの作るものと比べられないので断る（4）。`DROP TABLE` でも同じである。
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。

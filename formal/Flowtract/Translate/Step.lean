@@ -420,7 +420,7 @@ structure Done where
   plain : Option Rel := none
   fading : List String := []
   leaves : List GoogleSql.Tree.ScopeTable := []
-  assumed : List (String × Bool) := []
+  assumed : List GoogleSql.Tree.Taken := []
   kinds : List (String × String) := []
   replaced : List (String × Option GoogleSql.Tree.SplitForm) := []
   made : List String
@@ -991,7 +991,8 @@ def copiedAges (ages : List Schema.Table) (s : GoogleSql.Tree.Scope) : List Sche
 before the run, so that no run may leave another default value.
 
 意味: スクリプトの後に見えるもの `scopes` の確認。LIKE、COPY、CLONE の元に、引き継がれる制限と、分割の期限が無いこと。`own`（作成の後のテーブル）で分かっている
-既定の値が、どのスクリプトの後でも同じであること。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。 -/
+既定の値が、どのスクリプトの後でも同じであること。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。
+設定が分割かクラスタ化を宣言するノードでは、ツールのほかに、ノードのテーブルを作る文が無いこと。設定の句は、読む文に書かれていないので、文の句と比べられない。 -/
 def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (scopes : List GoogleSql.Tree.Scope) : M Unit :=
   match scopes.findSome? (unlisted? n) with
   | some f => stopUnsupported n.name "CREATE FUNCTION" (unlistedText f)
@@ -1006,7 +1007,11 @@ def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleS
     match own.bind fun own => scopes.findSome? fun s => (s.table? n.name).bind own.difference with
     | some c => stopUnsupported n.name "update" ("a run leaves another default value of the column " ++ c ++
         " than the creation of the table, so that the next run would not find what was read. Write the same default value in the statements that create the table")
-    | none => .ok ()
+    | none =>
+      if !n.layout.isEmpty && scopes.any (1 < ·.makes) then
+        stopUnsupported n.name "CREATE TABLE" ("a statement before or after the query makes the table of the node, whose settings partition or cluster it by " ++ ", ".intercalate (n.layout.map (·.name)) ++
+          ": BigQuery refuses to replace a table by one with another partitioning or clustering, and Flowtract does not compare the settings with statements. Let only the tool make the table, or write PARTITION BY and CLUSTER BY in an operation instead of the settings")
+      else .ok ()
 
 /-- 題名: 読み終えたスクリプトが定義した残る関数は、どれも、読み取りがノードの文字列に見つけたものである
 
@@ -1026,6 +1031,31 @@ theorem checkScopes_functions {n : RawNode} {tables : List Schema.Table} {own : 
       List.mem_eraseDups, List.mem_map] at h2
     obtain ⟨_, ⟨x, hx, rfl⟩, h3⟩ := h2
     exact ⟨x, hx, h3⟩
+
+/-- 題名: 読み終えたスクリプトでは、設定が分割かクラスタ化を宣言するノードのテーブルを、CREATE TABLE の文が作るのは、高々 1 回である
+
+始まるときにテーブルが在るスクリプトでは、在ることを 1 回と数えるので、文が作り直すことは無い。
+
+変数:
+* `n` — ノード。設定に分割かクラスタ化がある
+* `scopes` — それぞれのスクリプトの後に見えるもの
+* `s` — その 1 つ -/
+theorem checkScopes_makes {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {scopes : List GoogleSql.Tree.Scope}
+    (h : checkScopes n tables own scopes = .ok ()) (hl : n.layout ≠ []) {s : GoogleSql.Tree.Scope} (hs : s ∈ scopes) : s.makes ≤ 1 := by
+  unfold checkScopes at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  · rename_i h1
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.any_eq_true, decide_eq_true_eq, not_and, not_exists] at h1
+    exact Nat.not_lt.1 (h1 hl s hs)
 
 /-- 意味: 作成の文の並び `c` のうち、テーブルを作るものの列の型が、作成の後に見えるもの `own` の列の型と同じであること。更新の文は、`own` の列の
 テーブルを読む。 -/
@@ -1574,15 +1604,22 @@ had none of them (`GoogleSql.Tree.Scope.inherited`, `Done.assumed`). For a table
 /-- 意味: ノード `e` が、テーブル `s` を作ること。 -/
 def Done.makes (e : Done) (s : String) : Bool := e.raw.name == s || e.leaves.any (·.name == s)
 
-/-- 意味: ノード `e` が作るテーブル `s` から、LIKE、COPY、CLONE で作るテーブルが引き継ぐもの。無いか、`e` が `s` を作らないなら、「なし」。`own` は、新しいテーブルを作る文が、既定の丸め方を自分で書くこと。期限は、依存閉包のテーブルが実行の終わりまで残るという前提（`Adapter.expirationPremise`）に入るので、ここでは見ない。 -/
-def Done.handsOn (e : Done) (s : String) (own : Bool) : Option String :=
+/-- 意味: ノード `e` が作るテーブル `s` の、分割かクラスタ化に、列 `n` が使われていると分かること。ノードの設定と、スクリプトが残すテーブルを見る。 -/
+def Done.splitsBy (e : Done) (s n : String) : Bool :=
+  (e.raw.name == s && e.raw.layout.any (GoogleSql.Tree.sameName ·.name n)) || e.leaves.any fun t => t.name == s && GoogleSql.Tree.usedIn t.laid.1 n
+
+/-- 意味: ノード `e` が作るテーブル `s` から、LIKE、COPY、CLONE で作るテーブルが引き継ぐもの。無いか、`e` が `s` を作らないなら、「なし」。`own` は、新しいテーブルを作る文が、既定の丸め方を自分で書くこと。`touched` は、
+新しいテーブルで ALTER が消すか、名前を変えるか、別の型にする列で、`s` の分割かクラスタ化に使われていれば、それも理由になる。期限は、依存閉包のテーブルが実行の終わりまで残るという前提（`Adapter.expirationPremise`）に入るので、ここでは見ない。 -/
+def Done.handsOn (e : Done) (s : String) (own : Bool) (touched : List String) : Option String :=
   let over (why : String) := why ++ ": the new table takes this over. Write the columns of the new table, or CREATE TABLE with a query, instead"
   if e.raw.name == s && e.raw.kind.computed then some "which is a view: the documentation asks for a table as the source. Write CREATE TABLE with a query on the view instead"
+  else if let some n := touched.find? (e.splitsBy s) then
+    some ("which is partitioned or clustered by " ++ n ++ ": the new table takes this over, and a later ALTER TABLE drops, renames or converts that column, which BigQuery refuses. Write both PARTITION BY and CLUSTER BY for the new table, with other columns, or make it with a query")
   else if e.raw.name == s && e.raw.filterOn.isSome then some (over "which demands a partition filter")
   else if e.raw.name == s && e.raw.rounds && !own then some (over "which has a default rounding mode")
   else (e.leaves.filter (·.name == s)).findSome? fun t => match t with
   -- every field is named, so that a new one does not compile before it is decided here
-  | ⟨_name, _cols, _limits, _made, defaults, even, filtered, _expires, _split⟩ =>
+  | ⟨_name, _cols, _limits, _made, defaults, even, filtered, _expires, _laid, _steady⟩ =>
     if filtered then some (over "which demands a partition filter")
     else if even.isSome && !own then some (over "which has a default rounding mode")
     else if !t.limited.isEmpty then some (over ("whose columns have limits: " ++ ", ".intercalate t.limitTexts))
@@ -1593,12 +1630,13 @@ def Done.handsOn (e : Done) (s : String) (own : Bool) : Option String :=
 
 /-- 意味: LIKE、COPY、CLONE の元が、パイプラインのノードが作るテーブルで、新しいテーブルに引き継ぐものを持つために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def takenFault? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => d.assumed.findSome? fun s => (done.findSome? (·.handsOn s.1 s.2)).map fun why =>
+  done.findSome? fun d => d.assumed.findSome? fun s => (done.findSome? (·.handsOn s.1 s.2.1 s.2.2)).map fun why =>
     (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", "of " ++ s.1 ++ ", " ++ why)
 
-/-- 意味: パイプラインのどのノードも作らない、LIKE、COPY、CLONE の元についての前提。ノードの名前との組。 -/
+/-- 意味: パイプラインのどのノードも作らない、LIKE、COPY、CLONE の元についての前提。ノードの名前との組。ALTER が列を変えるために加わったものについては、その ALTER の前提（`GoogleSql.Tree.alterNote`）が
+言うので、ここには挙げない。 -/
 def takenPremises (done : List Done) : List (String × String) :=
-  done.flatMap fun d => (d.assumed.filter fun s => !done.any (·.makes s.1)).map fun s => (d.raw.name, takenNote s.1 s.2)
+  done.flatMap fun d => (d.assumed.filter fun s => s.2.2.isEmpty && !done.any (·.makes s.1)).map fun s => (d.raw.name, takenNote s.1 s.2.1)
 
 /-- 意味: 計算できない文字列の EXECUTE IMMEDIATE に契約が答えるノードがあり、パイプラインが関数か手続き `made` を作るときの、外部で確認する前提の文。 -/
 def textCallsNote (made : List String) : String :=
@@ -1621,16 +1659,17 @@ def textPremises (done : List Done) : List (String × String) :=
 変数:
 * `done` — 読み終えたノード
 * `d` — その 1 つ。例: `CREATE TABLE t LIKE s` を送るノード
-* `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか -/
-theorem taken_sound {done : List Done} (h : takenFault? done = none) {d : Done} (hd : d ∈ done) {s : String × Bool} (hs : s ∈ d.assumed) :
-    (∃ e ∈ done, e.makes s.1 = true ∧ ∀ e' ∈ done, e'.handsOn s.1 s.2 = none) ∨ ((∀ e ∈ done, e.makes s.1 = false) ∧ (d.raw.name, takenNote s.1 s.2) ∈ takenPremises done) := by
+* `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くかと、新しいテーブルで ALTER が変える列 -/
+theorem taken_sound {done : List Done} (h : takenFault? done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) :
+    (∃ e ∈ done, e.makes s.1 = true ∧ ∀ e' ∈ done, e'.handsOn s.1 s.2.1 s.2.2 = none) ∨
+      ((∀ e ∈ done, e.makes s.1 = false) ∧ (s.2.2 = [] → (d.raw.name, takenNote s.1 s.2.1) ∈ takenPremises done)) := by
   cases hm : done.any (·.makes s.1) with
   | true =>
     obtain ⟨e, he, hm⟩ := List.any_eq_true.1 hm
     have := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs
     exact .inl ⟨e, he, hm, List.findSome?_eq_none_iff.1 (Option.map_eq_none_iff.1 this)⟩
   | false =>
-    exact .inr ⟨fun e he => Bool.eq_false_iff.2 (List.any_eq_false.1 hm e he), List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, by rw [hm]; rfl⟩, rfl⟩⟩⟩
+    exact .inr ⟨fun e he => Bool.eq_false_iff.2 (List.any_eq_false.1 hm e he), fun hn => List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, by rw [hm, hn]; rfl⟩, rfl⟩⟩⟩
 
 /-! ### Putting a run together -/
 
@@ -2072,10 +2111,14 @@ theorem kinds_sound {nodes : List RawNode} {done : List Done} (h : kindFault? no
   · exact e.symm
   · simp [Option.filter, e] at this
 
-/-- 意味: 設定が既定の丸め方を付けるテーブルに、ノードの文が、桁数の指定のある列を加えるために、変換を断る理由（ノード、見出し、文）。その丸め方は、作成の文に載らないので、
+/-- 意味: 記録 `notes` に、テーブル `name` の列の丸め方がどこにも書かれていないので外で確かめる、という文（`GoogleSql.Tree.roundingNotes`）があること。 -/
+def asksRounding (name : String) (notes : List String) : Bool := notes.any fun n => (GoogleSql.Tree.roundingTail name).toList.isSuffixOf n.toList
+
+/-- 意味: 設定が既定の丸め方を付けるテーブルに、ノードの文が、桁数の指定のある列を加えるために、変換を断る理由（ノード、見出し、文）。後の文がその列を消しても断る。
+丸め方を列に書いていれば、最後に残る列だけを断る。設定の丸め方は、作成の文に載らないので、
 モデルの丸め方と違いうる。無ければ「なし」。 -/
 def roundsFault? (done : List Done) : Option (String × String × String) :=
-  (done.find? fun d => d.raw.rounds && d.leaves.any fun t => t.name == d.raw.name && t.limits.any (·.digits.isSome)).map fun d =>
+  (done.find? fun d => d.raw.rounds && ((d.leaves.any fun t => t.name == d.raw.name && t.limits.any (·.digits.isSome)) || asksRounding d.raw.name d.notes)).map fun d =>
     (d.raw.name, "ALTER TABLE", "a column with a precision in a table whose settings have default_rounding_mode: write the table with CREATE TABLE … OPTIONS (default_rounding_mode = …) in an operation, or leave the precision out")
 
 /-- **A table whose settings give it a default rounding mode gets no column with a precision from the statements beside its query.**
@@ -2094,16 +2137,47 @@ def roundsFault? (done : List Done) : Option (String × String × String) :=
 theorem rounds_sound {done : List Done} (h : roundsFault? done = none) {d : Done} (hd : d ∈ done) (hr : d.raw.rounds = true)
     {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d.leaves) (hn : t.name = d.raw.name) {l : GoogleSql.Tree.Limit} (hl : l ∈ t.limits) : l.digits = none := by
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) d hd
-  simp only [hr, Bool.true_and, List.any_eq_true, not_exists, not_and] at this
-  have := this t ht
+  simp only [hr, Bool.true_and, Bool.or_eq_true, not_or, List.any_eq_true, not_exists, not_and] at this
+  have := this.1 t ht
   simp only [hn, beq_self_eq_true, Bool.true_and, List.any_eq_true, not_exists, not_and] at this
   simpa using this l hl
 
+/-- **What the settings answer is not asked.** Every column with a precision whose mode is written nowhere leaves such a note, whatever becomes of the column later.
+
+題名: 設定が既定の丸め方を付けるテーブルについて、受け付けたノードの記録には、列の丸め方がどこにも書かれていないので外で確かめる、という文が 1 つも無い
+
+述べていないこと: 設定に丸め方があるかどうかの読み取り（`RawNode.rounds`）が、成果物のとおりであること。
+
+変数:
+* `done` — 読み終えたノード
+* `d` — その 1 つ。設定に `default_rounding_mode` がある
+* `cs` — 列の、名前と制限
+* `n` — その列について挙がるはずの文 -/
+theorem rounds_unasked {done : List Done} (h : roundsFault? done = none) {d : Done} (hd : d ∈ done) (hr : d.raw.rounds = true)
+    {cs : List (String × GoogleSql.Tree.Limit)} {n : String} (hn : n ∈ GoogleSql.Tree.roundingNotes d.raw.name cs) : n ∉ d.notes := by
+  intro hm
+  have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) d hd
+  simp only [hr, Bool.true_and, Bool.or_eq_true, not_or] at this
+  refine this.2 (List.any_eq_true.2 ⟨n, hm, ?_⟩)
+  unfold GoogleSql.Tree.roundingNotes at hn
+  dsimp only at hn
+  split at hn
+  · cases hn
+  · cases List.mem_singleton.1 hn
+    simp only [String.toList_append, List.isSuffixOf_iff_suffix]
+    exact ⟨_, rfl⟩
+
+/-- 意味: ノードを作る実行で、ツールが自分のテーブルを作る文より前には、何も送らないこと。そのとき、自分のテーブルについて最初に求めるのは、その文である。 -/
+def Done.opens (d : Done) : Bool := [Adapter.RunPath.create, .refresh].all fun p => match (d.raw.runs.on p).flatten with
+  | .main :: _ => true
+  | _ => false
+
 /-- 意味: ノードのスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化。CREATE OR REPLACE TABLE が置き換えるテーブルのもの（`Done.replaced`）と、前の内容を
 持ち越すノードでは、更新の文を読むときに在るとした、自分のテーブルのもの。後の方は、スクリプトの後に見える自分のテーブルの、分かっているもののすべてで、どれも同じでなければならない。
-`drops` は、ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと（dbt）。そのとき、自分のテーブルを置き換える文は、何も求めない。 -/
+`drops` は、ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと（dbt）。そのとき、ツールが自分のテーブルを作る文は、何も求めない。ツールが消すのは前のフックの後なので、
+その前に何かを送るノード（`Done.opens`）では、自分のテーブルについて求めるものも、すべて残す。 -/
 def Done.expects (drops : Bool) (d : Done) : List (String × Option GoogleSql.Tree.SplitForm) :=
-  (d.replaced.filter fun r => !(drops && r.1 == d.raw.name)) ++
+  (d.replaced.filter fun r => !(drops && d.opens && r.1 == d.raw.name)) ++
     if d.source.isUpdate then (d.leaves.filter fun t => t.name == d.raw.name && t.split.isSome).map fun t => (t.name, t.form) else []
 
 /-- **The next run finds what this one leaves.** `CREATE OR REPLACE TABLE t … PARTITION BY a; DROP TABLE t; CREATE TABLE t … PARTITION BY b` succeeds once and fails in the
@@ -2111,25 +2185,25 @@ next run, whose first statement replaces a table partitioned by `b`. The second 
 from run to run, copied by another node, makes the copy differ too; so such a copy is refused as well.
 
 意味: 1 回の実行が残すテーブルの分割とクラスタ化が、次の実行のどれかの文が求めるものと違うか、実行ごとに違いうるために、変換を断る理由（ノード、見出し、文）。残すのが、求めるノードとは別の
-ノードでもよい。無ければ「なし」。 -/
+ノードでもよい。テーブルの名前は、大文字と小文字を区別しないデータセットもあるので、区別せずに比べる。無ければ「なし」。 -/
 def splitFault? (drops : Bool) (done : List Done) : Option (String × String × String) :=
   let left := done.flatMap (·.leaves)
-  (done.findSome? fun d => ((d.expects drops).find? fun r => left.any fun t => t.name == r.1 && (r.2.isNone || decide (t.form ≠ r.2))).map fun r =>
+  (done.findSome? fun d => ((d.expects drops).find? fun r => left.any fun t => fold t.name == fold r.1 && (r.2.isNone || decide (t.form ≠ r.2))).map fun r =>
     (d.raw.name, "CREATE TABLE", r.1 ++ " with another partitioning or clustering at the end of a run than the statements ask for at the start of the next one, or with one that can differ from run to run " ++
-      "(a variable or the current time in the clause): the next run would fail, because BigQuery refuses to replace such a table. Write the same PARTITION BY and CLUSTER BY, or DROP TABLE IF EXISTS before the first statement that makes the table")).or
-  (done.findSome? fun d => (d.assumed.find? fun x => left.any fun t => t.name == x.1 && t.form.isNone).map fun x =>
+      "(a variable or the current time in the clause): the next run can fail, because BigQuery refuses to replace a table by one with another partitioning or clustering. Write the same PARTITION BY and CLUSTER BY, or DROP TABLE IF EXISTS before the first statement that makes the table")).or
+  (done.findSome? fun d => (d.assumed.find? fun x => left.any fun t => fold t.name == fold x.1 && t.form.isNone).map fun x =>
     (d.raw.name, "CREATE TABLE", "LIKE, COPY or CLONE of " ++ x.1 ++ ", whose partitioning or clustering can differ from run to run (a variable or the current time in the clause). Write constants there"))
 
 /-- **What a run leaves is what the next one asks for.**
 
 題名: 1 回の実行がテーブルを残すなら、その分割とクラスタ化は、どのノードの CREATE OR REPLACE TABLE が次の実行の始まりに求めるものとも同じで、実行ごとに違いうるものでもない
 
-違えば、変換は断る。スクリプトの外のテーブルから引き継いだ分割とクラスタ化は、元が同じテーブルなら、同じとする。
+テーブルの名前は、大文字と小文字を区別せずに比べる。違えば、変換は断る。スクリプトの外のテーブルから引き継いだ分割とクラスタ化は、元が同じテーブルなら、同じとする。
 
 前の内容を持ち越すノードでは、残る自分のテーブルの分割とクラスタ化は、どのスクリプトの後でも、分かっているなら同じである。
 
 述べていないこと: `d.leaves` が、スクリプトの後のテーブルのとおりであること。引き継いだ元のテーブルの分割が、実行と実行の間に変わらないこと。ほかの誰かが、その間にテーブルを
-作り直さないこと。dbt が、自分のテーブルを比べて消すこと（`drops`）。
+作り直さないこと。dbt が、前のフックの後に、自分のテーブルを比べて消すこと（`drops`）。
 
 変数:
 * `drops` — ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと
@@ -2139,7 +2213,7 @@ def splitFault? (drops : Bool) (done : List Done) : Option (String × String × 
 * `r` — 始まるときに在るテーブルと、求める分割とクラスタ化
 * `t` — `d'` のスクリプトの後に見える、同じ名前のテーブル -/
 theorem split_sound {drops : Bool} {done : List Done} (h : splitFault? drops done = none) {d d' : Done} (hd : d ∈ done) (hd' : d' ∈ done)
-    {r : String × Option GoogleSql.Tree.SplitForm} (hr : r ∈ d.expects drops) {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d'.leaves) (hn : t.name = r.1) :
+    {r : String × Option GoogleSql.Tree.SplitForm} (hr : r ∈ d.expects drops) {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d'.leaves) (hn : fold t.name = fold r.1) :
     t.form = r.2 ∧ r.2.isSome = true := by
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).1 d hd)) r hr
   simp only [List.any_eq_true, not_exists, not_and] at this

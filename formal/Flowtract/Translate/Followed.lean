@@ -457,21 +457,21 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 * `ds` — 記述子
 * `done` — 読み終えたノードの並び
 * `e` — その 1 つ。例: `CREATE TABLE t LIKE s` を送るノード
-* `x` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか -/
+* `x` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くかと、新しいテーブルで ALTER が変える列 -/
 theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, ∀ x ∈ e.assumed, (∃ e' ∈ done, e'.makes x.1 = true ∧ ∀ e' ∈ done, e'.handsOn x.1 x.2 = none) ∨
-        ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (e.raw.name, takenNote x.1 x.2) ∈ d.statementPremises) := by
+      ∀ e ∈ done, ∀ x ∈ e.assumed, (∃ e' ∈ done, e'.makes x.1 = true ∧ ∀ e' ∈ done, e'.handsOn x.1 x.2.1 x.2.2 = none) ∨
+        ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (x.2.2 = [] → (e.raw.name, takenNote x.1 x.2.1) ∈ d.statementPremises)) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx => ?_⟩
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
+  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, fun hx => hd.taken (b hx)⟩
 
 /-- 題名: 渡された変換では、どのノードが残すテーブルも、どのノードが次の実行の始まりに求めるものとも、分割とクラスタ化が同じである
 
 `done` のそれぞれは、送るスクリプトの最後に見えるテーブルと、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルの、すべてを持つ（`Finished`、`Kept`）。どの文が
-何を求めるかは `step_asked` が述べる。
+何を求めるかは `step_asked` が述べる。テーブルの名前は、大文字と小文字を区別せずに比べる。
 
 述べていないこと: 分割とクラスタ化を引き継いだ、外のテーブルが、実行と実行の間に変わらないこと。ほかの誰かが、その間にテーブルを作り直さないこと。
 
@@ -489,7 +489,7 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `t` — `e'` のスクリプトの後に見える、同じ名前のテーブル -/
 theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, ∀ e' ∈ done, ∀ r ∈ e.expects f.static.drops, ∀ t ∈ e'.leaves, t.name = r.1 → t.form = r.2 ∧ r.2.isSome = true := by
+      ∀ e ∈ done, ∀ e' ∈ done, ∀ r ∈ e.expects f.static.drops, ∀ t ∈ e'.leaves, fold t.name = fold r.1 → t.form = r.2 ∧ r.2.isSome = true := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he e' he' r hr t ht hn => ?_⟩
   obtain ⟨_, hc⟩ := hd.fits
@@ -501,7 +501,7 @@ theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 そのような文は、CLONE でも一時テーブルでもなく、スクリプトがその前に作っても消してもいないテーブルを置き換えるものである（`Tree.Scope.Meets`）。求めるものは、文が作るテーブルの分割とクラスタ化で
 ある。渡された変換では、それが、残るテーブルと比べてある（`step_replaced`）。
 
-述べていないこと: dbt のノードが自分のテーブルを置き換える文は、比べない（`Done.expects`）。ALTER の列の変更を、Flowtract が置き換えの文として書いたもの。
+述べていないこと: dbt のノードで、ツールが自分のテーブルを作る文の前に何も送らないとき、自分のテーブルについて求めるものは、比べない（`Done.expects`）。ALTER の列の変更を、Flowtract が置き換えの文として書いたもの。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -604,6 +604,43 @@ theorem step_rounds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
   exact rounds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hr ht hn hl
+
+/-- 題名: 渡された変換では、設定が既定の丸め方を付けるテーブルについて、どのスクリプトのどの文の後の記録にも、列の丸め方がどこにも書かれていないので外で確かめる、という文が無い
+
+桁数の指定があり、丸め方の書かれていない列を加える文は、その文を必ず記録に残す（`GoogleSql.Tree.altered_rounds`）。そこで、後で消す列も、加えていない。
+
+述べていないこと: 設定に丸め方があるかどうかの読み取り（`RawNode.rounds`）が、成果物のとおりであること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — その 1 つ。設定に `default_rounding_mode` がある
+* `tables` — 解析のときに宣言した表
+* `path` — 実行の種類。例: `create`
+* `before` — 最初の文の前に見えるもの
+* `texts` — ジョブの文字列
+* `z` — 読んだ文の 1 つ
+* `cs` — 列の、名前と制限
+* `n` — その列について挙がるはずの文 -/
+theorem step_rounded {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, e.raw.rounds = true → queryOnly e.raw = false → ∃ tables, ∀ path before texts,
+        Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) e.raw path before texts →
+        ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z →
+          ∀ cs, ∀ n ∈ GoogleSql.Tree.roundingNotes e.raw.name cs, n ∉ z.does.2.notes := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he hr hq => ?_⟩
+  obtain ⟨tables, -, h2⟩ := hd.scripts he hq
+  refine ⟨tables, fun path before texts hp z hz cs n hn hm => ?_⟩
+  obtain ⟨_, s, hj, hs⟩ := h2 path before texts hp
+  obtain ⟨_, hc⟩ := hd.fits
+  unfold crossFault? at hc
+  exact rounds_unasked (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hr hn (hs.notes ((hj.noted hz).1 n hm))
 
 /-- **Every node of the closure was read from an entry that gives no reason to refuse it.** Each rule of the reading that adds a reason
 (`Adapter.Dbt.model_unknown_or_feature_unsupported` and the like) therefore says something about every delivered translation.

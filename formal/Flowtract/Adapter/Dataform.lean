@@ -672,6 +672,14 @@ def requiresFilter (t : Json) : Bool :=
   (premisesIn (bigqueryFields (partitioned t)) "" (bigqueryOf t)).any (·.1 == "requirePartitionFilter") ||
   (premisesIn (optionFields false) "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "require_partition_filter")
 
+/-- 意味: `partitionBy` の無いテーブルの `additionalOptions` に、絞り込みの必須化（`require_partition_filter`）が真と書かれていることについての報告。ツールは設定をそのまま文に書き、
+BigQuery は、分割の無いテーブルを作るその文を拒む。 -/
+def unpartitionedFilter (t : Json) : List (String × String) :=
+  match partitioned t, ((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "require_partition_filter") with
+  | false, some v => if v.toLower == "true" then
+      [("bigquery.additionalOptions.require_partition_filter for a table without bigquery.partitionBy: BigQuery refuses the statement that creates the table", v)] else []
+  | _, _ => []
+
 /-- The `MERGE` of the tool compares the keys only; unlike dbt it adds no condition on the partitions.
 On a table that requires a filter the author has to give one.
 
@@ -738,7 +746,7 @@ def plainProblems (t : Json) : List (String × String) :=
     | _, _ => none
 
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
-def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
+def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedFilter t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
   (materializedProblems t ++ plainProblems t ++ placedProblems (writtenTexts t))
 
 /-- Both options permit rows older than the base tables. That every run makes the view anew bounds nothing: the documentation does not say
@@ -1770,7 +1778,7 @@ theorem clause_text_unsupported (t : Json) (s : String)
     (tableNode t).unsupported ≠ [] := by
   refine table_value_unsupported t fun hnil => ?_
   simp only [valueProblems, clauseProblems, clusterProblems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at hnil
-  obtain ⟨⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩, -⟩ := hnil
+  obtain ⟨⟨⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hnil
   rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2⟩
   · exact hp s (by simp [h1]) (by simp [h2, h3])
   · exact hc s h1 (by simp [h2])

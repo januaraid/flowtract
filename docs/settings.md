@@ -95,7 +95,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `description`、`friendly_name`、`labels` | 1 | テーブルに付く文と名札 | |
 | `enable_change_history` | 3（増分更新でなければ 1） | 変更の履歴を別に残す。行は変わらないが、最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |
 | `kms_key_name` | 3 | 鍵を使えなければジョブが失敗する | 前提: 実行するアカウントが鍵を使える |
-| `require_partition_filter` | 3 | `requirePartitionFilter` と同じ | 同じ |
+| `require_partition_filter` | 3（分割が無いのに真と書けば断る） | `requirePartitionFilter` と同じ | 同じ |
 | `expiration_timestamp` | 3 | 下の「期限」 | 前提: テーブルを、その時刻より前に読む |
 | `partition_expiration_days` | 3 | 下の「期限」 | `partitionExpirationDays` と同じ |
 | `default_rounding_mode` | 3 | 桁数の指定（`NUMERIC(P, S)`）のある列に書く値の丸め方だけを決める。Dataform が書く作成の文は、列を宣言しない | 前提: テーブルに桁数の指定のある列が無い |

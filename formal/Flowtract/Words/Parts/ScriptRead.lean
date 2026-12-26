@@ -25,18 +25,26 @@ reading_phrase srdScopeTableCols (t : Tree.ScopeTable) : "{t}の列名と型の�
 reading_phrase srdScopeTableLimits (t : Tree.ScopeTable) : "{t}の列ごとの制限" note "NULL を受け付けるか、文字列やバイト列の長さの上限。" := t.limits
 reading_phrase srdScopeTableMade (t : Tree.ScopeTable) : "{t}のテーブルがスクリプトの中で作られたかどうか" := t.made
 reading_phrase srdScopeTableDefaults (t : Tree.ScopeTable) : "{t}の列ごとの既定の値" note "並びに無い列の既定の値は、分からない。" := t.defaults
-reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (e : Option Bool) (f x : Bool) (sp : Option Tree.SplitForm) :
-    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、書かれた既定の丸め方が偶数の側へのものか：{e}、パーティションの条件を求める設定か：{f}、期限があるか：{x}、分割とクラスタ化：{sp}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds e f x sp
+reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (e : Option Bool) (f x : Bool) (sp : Tree.SplitForm) (st : Bool) :
+    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、書かれた既定の丸め方が偶数の側へのものか：{e}、パーティションの条件を求める設定か：{f}、期限があるか：{x}、分割とクラスタ化：{sp}、それがどの実行でも同じか：{st}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds e f x sp st
 reading_noun srdSplitForm : "分割とクラスタ化" note "書かれた分割の式とクラスタ化の列、および、書かれていないものを引き継いだ、スクリプトの外のテーブルの名前。" := Tree.SplitForm
 reading_phrase srdScopeTableForm (t : Tree.ScopeTable) : "{t}のテーブルの分割とクラスタ化" note "分からないか、実行ごとに違いうるなら、値なし。スクリプトの外のテーブルから引き継いだものは、元の名前で表す。" := t.form
 reading_phrase srdScopeTableSplit (t : Tree.ScopeTable) : "{t}のテーブルの、分割の式とクラスタ化の列" note "分からないか、スクリプトの外のテーブルから引き継いだなら、値なし。" := t.split
 reading_phrase srdSteady (c : Tree.RawTable) : "{c}に書かれた分割とクラスタ化が、変数も現在の時刻も使わないかどうか" := c.steady
-reading_phrase srdOptioned (t : Tree.ScopeTable) (os : List Tree.RawOption) (sp : Option Tree.SplitForm) : "{t}に、文に書かれた設定{os}と、分割とクラスタ化{sp}を合わせたもの" := t.optioned os sp
+reading_phrase srdOptioned (t : Tree.ScopeTable) (os : List Tree.RawOption) (sp : Tree.SplitForm × Bool) : "{t}に、文に書かれた設定{os}と、分割とクラスタ化{sp}（どの実行でも同じかの印とともに）を合わせたもの" := t.optioned os sp
 reading_phrase srdSplitOf (c : Tree.RawTable) : "{c}に書かれた、分割の式とクラスタ化の列" := Tree.splitOf c
 reading_phrase srdRawTableName (c : Tree.RawTable) : "{c}が作るテーブルの名前" := c.name
 reading_phrase srdRawTableMode (c : Tree.RawTable) : "{c}の、OR REPLACE と IF NOT EXISTS の有無を表す語" := c.mode
 reading_phrase srdRawTableCopies (c : Tree.RawTable) : "{c}に、LIKE、COPY、CLONE の元が書かれているか" := c.copies
 reading_phrase srdSplitAfter (c : Tree.RawTable) (t : Tree.ScopeTable) : "{c}が、{t}を LIKE、COPY、CLONE の元にして作るテーブルの、分割とクラスタ化" note "書かれていない方は、元から引き継ぐ。元が書かれていなければ、文に書かれたもの。実行ごとに違いうるなら、値なし。" := c.splitAfter t
+reading_phrase srdLaidAfter (c : Tree.RawTable) (t : Tree.ScopeTable) : "{c}が、{t}を LIKE、COPY、CLONE の元にして作るテーブルの、分割とクラスタ化のうち分かっているものと、どの実行でも同じかどうか" := c.laidAfter t
+reading_phrase srdLaid (t : Tree.ScopeTable) : "{t}のテーブルの、分割とクラスタ化のうち分かっているものと、引き継いだ元" := t.laid
+reading_phrase srdLaidSteady (t : Tree.ScopeTable) : "{t}のテーブルの分割とクラスタ化が、どの実行でも同じかどうか" := t.steady
+reading_phrase srdFilterReasons (os : List Tree.RawOption) (l : Tree.SplitForm) : "分割とクラスタ化{l}のテーブルに、パーティションの条件を求める設定{os}を付けることを断る理由の一覧" := Tree.filterReasons os l
+reading_phrase srdUsedIn (w : List Tree.Kept × List Tree.Kept) (n : String) : "分割とクラスタ化の式{w}のどれかに、列{n}が使われているかどうか" := Tree.usedIn w n
+reading_phrase srdTouches (t : Tree.ScopeTable) (a : Tree.RawAction) : "操作{a}が、{t}の列を消すか、名前を変えるか、別の型にするとき、その列" note "ほかの操作では値なし。" := t.touches a
+reading_phrase srdBorrowed (t : Tree.ScopeTable) (l : List Tree.RawAction) : "{t}がスクリプトの外から引き継いだ分割とクラスタ化について、列を変える操作{l}のために、後で確かめるもの" := t.borrowed l
+reading_phrase srdRoundingTail (n : String) : "テーブル{n}の列の丸め方を外部で確かめる文の、列の名前の後" := Tree.roundingTail n
 reading_phrase srdHolds (t : Tree.ScopeTable) (a : Tree.RawAction) : "操作{a}が消すか、名前を変えるか、別の型にする列で、{t}の分割かクラスタ化に使われていると分かるもの" note "無ければ値なし。" := t.holds a
 reading_phrase srdKeepsSplit (t : Tree.ScopeTable) (l : List Tree.RawAction) : "操作{l}が、{t}の分割かクラスタ化に使われた列を変えないことの検査" := t.keepsSplit l
 reading_phrase srdNamesIn (m : Proto.Msg) : "{m}の中に書かれた、列などの名前" := Tree.namesIn m
@@ -83,9 +91,10 @@ reading_phrase srdScopeFuns (s : Tree.Scope) : "{s}のスクリプトの関数�
 reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.job
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
-reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (un : Option (List Tree.Saved)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List (String × Bool)) (ks : List (String × String)) (rp : List (String × Option Tree.SplitForm)) (ps : List String) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、これまでに作られた手続きの名前：{ps}からなる、文から見える範囲"
-  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp ps
+reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (un : Option (List Tree.Saved)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List Tree.Taken) (ks : List (String × String)) (rp : List (String × Option Tree.SplitForm)) (ps aw : List String) (mk : Nat) :
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、これまでに作られた手続きの名前：{ps}、契約の効果で置き換えた処理の名前：{aw}、対象のテーブルを作った回数：{mk}からなる、文から見える範囲"
+  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp ps aw mk
+reading_phrase srdScopeMakes (s : Tree.Scope) : "{s}までに、CREATE TABLE の文が対象のテーブルを作った回数" note "始まるときに在るテーブルは、1 と数える。" := s.makes
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
 reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、一時的な関数、一時テーブルは無くなり、ほかのテーブルと関数は残る。" := s.nextJob
