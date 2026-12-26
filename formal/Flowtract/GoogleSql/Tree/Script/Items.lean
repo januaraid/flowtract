@@ -406,6 +406,9 @@ def paramOf : Val → V ProcParam
     | _, _ => refuse (.value "script" "CREATE PROCEDURE" "a parameter without a name or with ANY TYPE" "parameters with a name and a type")
   | _ => refuse (.inconsistent "ASTFunctionParametersProto" "a parameter that is no message")
 
+/-- 意味: 作る文の節 `m` に、`TEMP` か `TEMPORARY` が書いてあること。 -/
+def temporary (m : Msg) : Bool := ((oneMsg m "parent").bind (·.get? "scope")) matches some [.enum "TEMPORARY"]
+
 /-- 意味: スクリプトの並びの文 1 つが作る手続き。ほかの文では空。SQL で書かれていて、OR REPLACE の付いたものだけを受け付ける。 -/
 def procedureOf : Val → V (List Procedure)
   | .msg z =>
@@ -420,6 +423,8 @@ def procedureOf : Val → V (List Procedure)
         else match oneMsg m "language", oneMsg m "code", oneMsg m "with_connection_clause", (oneMsg m "body").bind (oneMsg · "statement_list_node") with
           | none, none, none, some l => do
             let params ← mapV paramOf (((oneMsg m "parameters").bind (·.get? "parameter_entries")).getD [])
+            if temporary m && !(← pathText (oneMsg m "name")).contains '.' then
+              refuse (.value "script" "CREATE PROCEDURE" "TEMP, and a name without a dataset; BigQuery refuses it" "a name with its dataset")
             .ok [⟨← pathText (oneMsg m "name"), params, (l.get? "statement_list").getD [], (← spanIn 8 x).1⟩]
           | _, _, _, _ => refuse (.value "script" "CREATE PROCEDURE" "a procedure in another language than SQL, or without a body" "a procedure in SQL")
   | _ => .ok []
@@ -799,7 +804,7 @@ def namesWithin (field : String) : Msg → List (String × String)
   | .mk t fs =>
     let m := Msg.mk t fs
     let made (kind : String) (name : Option Msg) : List (String × String) :=
-      if ((oneMsg m "parent").bind (·.get? "scope")) matches some [.enum "TEMPORARY"] then ((pathText name).toOption.map (kind, ·)).toList else []
+      if temporary m then ((pathText name).toOption.map (kind, ·)).toList else []
     (match t with
       | "googlesql.ASTPathExpressionProto" => ((pathText (some m)).toOption.map (field, ·)).toList
       | "googlesql.ASTAliasedQueryProto" => (((oneMsg m "alias").bind fun i => (identifier i).toOption).map ("with", ·)).toList
