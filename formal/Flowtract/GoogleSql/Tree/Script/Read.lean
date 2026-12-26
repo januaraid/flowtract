@@ -1434,20 +1434,19 @@ def asksV : List Val → Bool
   | _ :: vs => asksV vs
 end
 
-/-- BigQuery computes such a value when the statement runs (observed 2026-12-26 for `description = CONCAT('a', 'b')` and labels made with STRUCT). That it ends without
-an error is part of the premise that every passed-over text or label has (`passedNote`).
+/-- BigQuery computes such a value when the statement runs (observed 2026-12-26 for `description = CONCAT('a', 'b')`); it refuses labels with a computed text. That it ends without
+an error is part of the premise that every passed-over text has (`passedNote`).
 
-意味: 式 `v` の値が、説明か札の設定 `n` の受け付ける型で、式に問い合わせが書かれていないこと。 -/
+意味: 式 `v` の値が、説明の設定 `n` の受け付ける型で、式に問い合わせが書かれていないこと。 -/
 def computedFits (n : String) (v : Kept) : Bool :=
   !asks v.msg &&
   match writtenType? 16 v.msg with
   | some (.simple "STRING") => ["description", "friendly_name"].contains n
-  | some (.array (.struct [(_, .simple "STRING"), (_, .simple "STRING")])) => n == "labels"
   | _ => false
 
 /-- 意味: 設定 `n` に書かれた値を断る理由。受け付ける型の式（`computedFits`）でも定数でもないものと、設定が受け付ける種類の値でないもの。 -/
 def valueReason (n : String) (v : Kept) (column : Bool := false) : Option ReadRefusal :=
-  if !v.isConstant then if computedFits n v then none else some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant, or for description, friendly_name and labels an expression of their type without a query")
+  if !v.isConstant then if computedFits n v then none else some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant, or for description and friendly_name a text that is computed without a query")
   else if constantFits n v.msg then
     if n == "description" && (match hoursFromNow.literal? v.msg >>= (·.get? "string_value") with | some [.str s] => descriptionTooLong column s | _ => false) then
       some (.value "ResolvedOptionProto" "value" "a description longer than BigQuery allows" "at most 16,384 characters for a table and 1,024 for a column")

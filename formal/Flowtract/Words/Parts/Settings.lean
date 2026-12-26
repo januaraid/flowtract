@@ -282,7 +282,7 @@ reading_phrase lexCodePoint (n : Nat) : "番号{n}の文字（サロゲートと
 reading_phrase lexUnescaped (b : Bool) (cs : List Char) : "引用符の中に書かれた{cs}の、逆斜線で始まる書き方を直したもの（BYTES かどうかは{b}、受け付けられない書き方があれば、なし）" := GoogleSql.Lex.unescaped b cs
 reading_phrase lexPieceValue (p : GoogleSql.Lex.Piece) : "部分{p}が表す文字の並び（解析器が受け付けない書き方があれば、なし）" := GoogleSql.Lex.Piece.value? p
 reading_names Flowtract.GoogleSql.Lex.alone_values : "s" => "書き入れる文字列", "p" => "文字列の部分", "v" => "表す文字の並び"
-reading_phrase settingsUnstruct (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}から、組の前の STRUCT を除いたもの" := Adapter.unstruct ps
+reading_phrase settingsUnstruct (b : Bool) (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}から、組の前の STRUCT と、組の中の名前を除いたもの（始まりが STRUCT の括弧の中か：{b}）" := Adapter.unstruct b ps
 reading_names Flowtract.Adapter.option_labels_apart : "s" => "書かれた文字列", "o" => "開く括弧", "rest" => "残りの部分", "l" => "ラベル一覧", "p" => "ラベル"
 reading_phrase settingsSealed (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}が、後に続く文字を引用符や注釈の中に入れないかどうか" := GoogleSql.Lex.isSealed ps
 reading_phrase settingsDepth (n : Nat) (ps : List GoogleSql.Lex.Piece) : "{n}個の括弧が開いているところに部分の並び{ps}を続けた後で、開いている括弧の数"

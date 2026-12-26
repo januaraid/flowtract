@@ -39,7 +39,7 @@ def OptionKind.form : OptionKind → String
   | .truth => "true or false, without quotation marks"
   | .positive => "a number greater than 0, written with digits, without quotation marks"
   | .key => "the name of a key in quotation marks, such as 'projects/p/locations/l/keyRings/r/cryptoKeys/k'"
-  | .labels => "a list of pairs of texts, such as [('team', 'sales')], in which no key stands twice and every key and value is one that BigQuery allows: " ++ labelRule ++ "; at most 64 pairs"
+  | .labels => "a list of pairs of texts in quotation marks, such as [('team', 'sales')], in which no key stands twice and every key and value is one that BigQuery allows: " ++ labelRule ++ "; at most 64 pairs"
   | .instant => "a time, such as TIMESTAMP '2030-01-01 00:00:00 UTC' or TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)"
   | .interval => "a length of time, such as INTERVAL 4 HOUR or INTERVAL '4:0:0' HOUR TO SECOND"
 
@@ -61,11 +61,6 @@ def positiveText (s : String) : Bool :=
 /-- 意味: `INTERVAL` に書ける、時間の部分の名前。 -/
 def intervalParts : List String := ["YEAR", "QUARTER", "MONTH", "WEEK", "DAY", "HOUR", "MINUTE", "SECOND"]
 
-/-- 意味: 部分の並びから、`[` か `,` と、`(` の間に書かれた `STRUCT` を除いたもの。 -/
-def unstruct : List Lex.Piece → List Lex.Piece
-  | a :: b :: c :: r => if (a.is '[' || a.is ',') && b.upper == "STRUCT" && c.is '(' then a :: unstruct (c :: r) else a :: unstruct (b :: c :: r)
-  | ps => ps
-
 /-- 意味: `[` の後の部分が、キーと値の組を `,` で並べて `]` で閉じたものなら、その組。そうでなければ「なし」。組の前に `STRUCT` と書いてもよい（`unstruct` が除く）。 -/
 def labelPairs : List Lex.Piece → Option (List (String × String))
   | o :: k :: c :: v :: e :: d :: rest =>
@@ -85,6 +80,17 @@ def reservedWords : List String :=
     "LATERAL", "LEFT", "LIKE", "LIMIT", "LOOKUP", "MERGE", "NATURAL", "NEW", "NO", "NOT", "NULL", "NULLS", "OF", "ON", "OR", "ORDER", "OUTER", "OVER",
     "PARTITION", "PRECEDING", "PROTO", "QUALIFY", "RANGE", "RECURSIVE", "RESPECT", "RIGHT", "ROLLUP", "ROWS", "SELECT", "SET", "SOME", "STRUCT", "TABLESAMPLE",
     "THEN", "TO", "TREAT", "TRUE", "UNBOUNDED", "UNION", "UNNEST", "USING", "WHEN", "WHERE", "WINDOW", "WITH", "WITHIN"]
+
+/-- 意味: 部分の並びから、`[` か `,` と、`(` の間に書かれた `STRUCT` と、その括弧の中で文字列に付けられた `AS` と名前を除いたもの。`inside` は、その括弧の中にいること。
+
+例: `[STRUCT('a' AS key, 'b' AS value)]` の部分から、`[('a','b')]` の部分。 -/
+def unstruct (inside : Bool) : List Lex.Piece → List Lex.Piece
+  | a :: b :: c :: r =>
+    if inside && a.kind == .text && b.upper == "AS" && c.kind == .word && !reservedWords.contains c.upper then a :: unstruct true r
+    else if (a.is '[' || a.is ',') && b.upper == "STRUCT" && c.is '(' then a :: c :: unstruct true r
+    else a :: unstruct (inside && !a.is ')') (b :: c :: r)
+  | ps => ps
+termination_by ps => ps.length
 
 /-- BigQuery accepts `OPTIONS(description=orders)` and `OPTIONS(friendly_name=orders)` (tried once each, 2026-12-26).
 
@@ -127,12 +133,12 @@ def OptionKind.takes (k : OptionKind) (s : String) : Option Bool :=
   | .truth => if ws == ["TRUE"] || ws == ["FALSE"] then some true else other
   | .positive => if positiveText s then some true else other
   | .key => if ws == ["'"] then some (written.any fun t => keyText (String.ofList t)) else other
-  | .labels => if ws == ["[", "]"] then some true else match unstruct ps with
+  | .labels => if ws == ["[", "]"] then some true else match unstruct false ps with
     | o :: rest => if o.is '[' then match labelPairs rest with
         | some l => some (decide (l.length ≤ 64) && decide (l.map (·.1)).Nodup && l.all fun p => labelText true p.1 && labelText false p.2)
-        | none => other
-      else other
-    | [] => other
+        | none => some false
+      else some false
+    | [] => some false
   | .instant =>
     if ws == ["TIMESTAMP", "'"] || ws == ["TIMESTAMP", "(", "'", ")"] then
       some (written.any fun t => match GoogleSql.Core.readTimestamp t with | .fails => false | _ => true)
@@ -171,14 +177,14 @@ def computedPremises (loc name s : String) : List (String × String) :=
   ("enable_change_history", "True"), ("partition_expiration_days", "0.5"), ("description", "null"), ("description", "orders"), ("friendly_name", " orders "), ("expiration_timestamp", "TIMESTAMP '2030-01-01 00:00:00 UTC'"),
   ("expiration_timestamp", "timestamp_add(current_timestamp(), interval 30 day)"), ("max_staleness", "INTERVAL \"4:0:0\" HOUR TO SECOND"),
   ("max_staleness", "INTERVAL '0-0 0 4:0:0' YEAR TO SECOND"), ("max_staleness", "INTERVAL 15 MINUTE"), ("max_staleness", "INTERVAL 1 WEEK"), ("max_staleness", "INTERVAL '1-2 3 4' YEAR TO HOUR"),
-  ("kms_key_name", "'projects/p/locations/l/keyRings/r/cryptoKeys/k'"), ("labels", "[('a', '\\x62'), STRUCT('b', '')]")].all fun x => optionFits x.1 x.2 && (computedPremises "" x.1 x.2).isEmpty
-#guard [("description", "CONCAT('a', 'b')"), ("labels", "[STRUCT('a' AS key, 'b' AS value)]"), ("expiration_timestamp", "TIMESTAMP('2030-01-01', 'UTC')"),
+  ("kms_key_name", "'projects/p/locations/l/keyRings/r/cryptoKeys/k'"), ("labels", "[('a', '\\x62'), STRUCT('b', '')]"), ("labels", "[STRUCT('a' AS key, 'b' as value), ('b', '')]")].all fun x => optionFits x.1 x.2 && (computedPremises "" x.1 x.2).isEmpty
+#guard [("description", "CONCAT('a', 'b')"), ("expiration_timestamp", "TIMESTAMP('2030-01-01', 'UTC')"),
   ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 24*3 HOUR)"), ("expiration_timestamp", "TIMESTAMP(DATE_ADD(CURRENT_DATE(), INTERVAL 7 DAY))")].all fun x => optionFits x.1 x.2 && !(computedPremises "" x.1 x.2).isEmpty
 #guard ![("description", "orders of the shop"), ("description", "select"), ("description", "true"), ("kms_key_name", "orders"), ("description", "5"), ("description", "b'x'"), ("description", "'a' 'b'"), ("friendly_name", "My table"), ("labels", "5"), ("labels", "[(\"A B\",\"x\")]"),
   ("labels", "[('a', 1)]"), ("labels", "[('a', 'b'),]"), ("enable_change_history", "\"maybe\""), ("enable_change_history", "'true'"), ("kms_key_name", "5"),
   ("expiration_timestamp", "tomorrow"), ("expiration_timestamp", "TIMESTAMP 'tomorrow'"), ("partition_expiration_days", "-1"), ("partition_expiration_days", "0"),
   ("partition_expiration_days", "'30'"), ("max_staleness", "INTERVAL 'x' HOUR TO SECOND"), ("max_staleness", "15"), ("max_staleness", "INTERVAL '4:0:0' YEAR TO MONTH"), ("max_staleness", "INTERVAL '4' SECOND TO YEAR"), ("max_staleness", "INTERVAL '-4:0:0' HOUR TO SECOND"),
-  ("labels", "[('a', 'b'), ('a', 'c')]"), ("labels", "[('a', 'b'), STRUCT('\\x61', 'b')]"), ("max_staleness", "INTERVAL '\\x34' HOUR TO SECOND"), ("description", "'a\\q'"), ("kms_key_name", "'abc'"), ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 0 HOUR)")].any fun x => optionFits x.1 x.2
+  ("labels", "[('a', 'b'), ('a', 'c')]"), ("labels", "[('a', 'b'), ('b', CONCAT('c', 'd'))]"), ("labels", "[STRUCT('a' AS key, 'b' AS value), ('a', 'c')]"), ("labels", "[('a' AS key, 'b')]"), ("labels", "[STRUCT('a' AS select, 'b')]"), ("labels", "[('a', 'b'), STRUCT('\\x61', 'b')]"), ("max_staleness", "INTERVAL '\\x34' HOUR TO SECOND"), ("description", "'a\\q'"), ("kms_key_name", "'abc'"), ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 0 HOUR)")].any fun x => optionFits x.1 x.2
 
 /-- 題名: 設定が受け付ける値として読んだ文字列は、書き入れる場所を終わらせない
 
@@ -188,19 +194,18 @@ def computedPremises (loc name s : String) : List (String × String) :=
 theorem option_fits_alone {name s : String} (h : optionFits name s = true) : standsAlone s = true :=
   accepted_texts_alone (.inl (Bool.and_eq_true_iff.1 h).1)
 
-/-- 題名: 設定 `labels` の値として読んだ文字列は、式の値を外で確認するものでなければ、`NULL` か、空の一覧か、キーと値の組の一覧で、同じキーは 2 度無く、どのキーと値も BigQuery が許す
+/-- 題名: 設定 `labels` の値として受け付ける文字列は、`NULL` か、空の一覧か、キーと値の組の一覧で、同じキーは 2 度無く、どのキーと値も BigQuery が許す
 
 キーと値は、引用符の中の `\` で始まる書き方を直してから比べる。
 
 変数:
 * `s` — 書かれた文字列。例: `[('team', 'sales')]` -/
-theorem option_labels_apart {s : String} (h : optionTakes "labels" s = some true) :
+theorem option_labels_apart {s : String} (h : optionTakes "labels" s ≠ some false) :
     (solid (lex s.toList)).map optionWord ∈ [["NULL"], ["[", "]"]] ∨
-      ∃ o rest l, unstruct (solid (lex s.toList)) = o :: rest ∧ labelPairs rest = some l ∧ l.length ≤ 64 ∧ (l.map (·.1)).Nodup ∧ ∀ p ∈ l, labelText true p.1 = true ∧ labelText false p.2 = true := by
+      ∃ o rest l, unstruct false (solid (lex s.toList)) = o :: rest ∧ labelPairs rest = some l ∧ l.length ≤ 64 ∧ (l.map (·.1)).Nodup ∧ ∀ p ∈ l, labelText true p.1 = true ∧ labelText false p.2 = true := by
   have hb : (bareNamed.contains "labels" && bareName s) = false := by rw [show bareNamed.contains "labels" = false by decide +kernel]; rfl
   have hk : optionKinds.lookup "labels" = some .labels := by decide +kernel
   simp only [optionTakes, hb, Bool.false_eq_true, ite_false, hk, OptionKind.takes] at h
-  have other : (if isComputed (solid (lex s.toList)) then none else some false) ≠ some true := by split <;> simp
   split at h
   · rename_i hw; exact .inl (by rw [beq_iff_eq.1 hw]; simp)
   split at h
@@ -210,11 +215,11 @@ theorem option_labels_apart {s : String} (h : optionTakes "labels" s = some true
     split at h
     · split at h
       · rename_i l hl
-        simp only [Option.some.injEq, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+        simp only [ne_eq, Option.some.injEq, Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
         exact .inr ⟨o, rest, l, hu, hl, h.1.1, h.1.2, h.2⟩
-      · exact absurd h other
-    · exact absurd h other
-  · exact absurd h other
+      · exact absurd rfl h
+    · exact absurd rfl h
+  · exact absurd rfl h
 
 /-! ## Ranges of whole numbers -/
 

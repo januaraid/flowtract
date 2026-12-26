@@ -46,13 +46,13 @@ dbt の設定は、dbt がその種類のモデルについて送るものだけ
 | --- | --- |
 | `kms_key_name` | `'projects/…/cryptoKeys/…'` の形の文字列 1 つ |
 | `description`、`friendly_name`、`default_rounding_mode` | 引用符で囲んだ文字列 1 つ。テーブルの説明は 16,384 文字まで、列の説明は 1,024 文字まで（ほかの場所に書く説明も）。`OPTIONS` に書いた説明に `\` があれば、長さは数えない |
-| `labels` | `[('team', 'sales'), …]`。64 組まで。同じキーは 1 度だけ。キーと値は、BigQuery が許すもの |
+| `labels` | `[('team', 'sales'), …]`。組は `STRUCT('team' AS key, 'sales' AS value)` とも書ける。計算した文字列は BigQuery が拒むので断る。64 組まで。同じキーは 1 度だけ。キーと値は、BigQuery が許すもの |
 | `enable_change_history`、`require_partition_filter`、`enable_refresh`、`allow_non_incremental_definition` | `true` か `false` |
 | `partition_expiration_days`、`refresh_interval_minutes` | 0 より大きい数。指数の書き方は読まない |
 | `expiration_timestamp` | `TIMESTAMP '…'` か、`TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)` の形（0 は断る） |
 | `max_staleness` | `INTERVAL 4 HOUR` か `INTERVAL '4:0:0' HOUR TO SECOND` の形。文字列は、書いた部分の並びに合うもの。負の長さは断る |
 
-どのオプションにも `NULL` は書ける（BigQuery は、そのオプションを無視する）。関数の呼び出しを含む式（`CONCAT(…)`、`[STRUCT(…)]`、`TIMESTAMP('…', 'UTC')` など）と、`\` のある文字列は、Flowtract が計算しないので、値を挙げて、外で確認する前提とする。値がその場で分かるのに種類が違うものは断る。
+どのオプションにも `NULL` は書ける（BigQuery は、そのオプションを無視する）。関数の呼び出しを含む式（`CONCAT(…)`、`TIMESTAMP('…', 'UTC')` など）と、`\` のある文字列は、Flowtract が計算しないので、値を挙げて、外で確認する前提とする。値がその場で分かるのに種類が違うものは断る。
 
 dbt が 2 度送るもののために、次のものは断る（4）。
 
