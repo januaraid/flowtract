@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Tree.Script.Listed
 /-!
 # Flowtract.Words.Parts.Whole — words for a whole script with branches, and for the rounds of a FOR
 
-Human names for the definitions in the propositions about what a script with branches and the list of statements written for it can do (`Script.Followed`, `Script.Settle`), and about the rows that
+Human names for the definitions in the propositions about what a script with branches and the list of statements written for it can do (`Script.Followed`), and about the rows that
 the rounds of a FOR take (`Script.Listed`), written after reading each definition.
 -/
 
@@ -30,7 +30,7 @@ reading_phrase whReady (E : String → Option Bool) (S : Tree.Meaning → Tree.T
 reading_phrase whAll {α : Type} (R : Tree.Parts α) (n : Nat → String) (P : String → Bool) (p : Tree.Place) (ops : List (Tree.Control.Op α))
     (ws : List (Tree.Meaning × Tree.VarTypes × Tree.Original)) (q : Tree.Place) :
     "{ws}は、並び{ops}の要素のために書いた文を、順に読んだものである（書かれた文と条件：{R}、条件の変数の名前：{n}、加えた変数の名前か：{P}、始まり：{p}、終わり：{q}）"
-  note "条件の無い文は書かれたまま。条件の付いた文は、条件を除くと、書かれた文になる。ほかは、条件を確かめる文、失敗する文、条件を変数に入れる文。" := Tree.Control.Op.All R n P p ops ws q
+  note "条件の無い文は書かれたまま。条件の下の文は、書かれた文に、条件の変数を付けたもの。ほかは、条件を確かめる文、失敗する文、条件を変数に入れる文、変数に先に NULL を入れておく文。" := Tree.Control.Op.All R n P p ops ws q
 reading_phrase whMore (P : String → Bool) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (s t : Tree.State) :
     "{t}は、{s}に、名前が{P}に当たる変数と、前からある内容のままのテーブルを加えただけのものである（前からあるか：{E}、前の内容：{S}）" := s.More P E S t
 reading_phrase whSettled (τ : Tree.VarTypes) (st : Tree.State) : "{st}で、{τ}のどの変数も、もう一度書き込んでも変わらない値を持つ" := st.Settled τ
@@ -38,8 +38,6 @@ reading_phrase whSettled (τ : Tree.VarTypes) (st : Tree.State) : "{st}で、{τ
 reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容", "W" => "実行の動作", "P" => "加えた変数の名前か",
   "name" => "条件の変数の名前", "r" => "分岐のあるスクリプト", "ops" => "書き直した並び", "k" => "条件の変数の数", "ws" => "書いた文の並び", "p" => "始まりの知識", "q" => "終わりの知識",
   "s" => "始まりの状態", "i" => "番号", "j" => "別の番号", "n" => "変数", "t" => "終わりの状態", "t'" => "並びの終わりの状態", "e" => "エラー"
-reading_names Flowtract.GoogleSql.Tree.guarded_stays : "M" => "関数の意味", "τ" => "変数の型", "E" => "前からあるか", "T" => "前の内容", "st" => "文の前の状態", "g" => "条件の変数", "n" => "代入先の変数",
-  "t" => "型", "w" => "条件の付いた文", "w'" => "条件の無い文", "st'" => "文の後の状態", "m" => "変数の名前"
 
 /-! ## The rounds of a FOR -/
 
@@ -56,6 +54,6 @@ reading_names Flowtract.GoogleSql.Tree.row_pieces : "served" => "宣言一覧", 
   "fields" => "項目の場所", "q" => "問い合わせの場所", "k" => "回の番号", "n" => "回数", "p" => "並べて渡す文"
 reading_names Flowtract.GoogleSql.Tree.for_round : "M" => "関数の意味", "T" => "テーブルの内容", "env" => "読み取りの環境", "s" => "見えるもの", "it" => "問い合わせの文", "it'" => "後の文", "m" => "解析器の答え",
   "m'" => "後の文の答え", "x" => "読んだ結果", "y" => "後の文の結果", "k" => "回の番号", "n" => "回数", "q" => "問い合わせ", "joined" => "結合する変数のテーブル", "rows" => "行の並び", "row" => "その回の行",
-  "res" => "結果", "K" => "返す行", "o" => "変数の残る文", "ds" => "呼び出しの定義", "a" => "代入の文", "fs" => "項目の並び", "g" => "条件の変数"
+  "res" => "結果", "K" => "返す行", "o" => "変数の残る文", "ds" => "呼び出しの定義", "a" => "代入の文", "fs" => "項目の並び"
 
 end Flowtract.Words

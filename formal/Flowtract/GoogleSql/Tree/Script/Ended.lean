@@ -79,8 +79,8 @@ theorem lookup_names {known : Declared} {keys : List String} {t : Option String}
       exact bne_iff_ne.2 fun h => e (h ▸ hk)
     · exact List.lookup_eq_none_iff.1 hk p hp
 
-theorem itemOf_known {sql whole : String} {known : Declared} {gate : Option Nat} {s : Shape} {x : ItemKind × String × Declared}
-    (h : itemOf sql whole known gate s = .ok x) (hk : known.lookup n = none) : x.2.2.lookup n = none ∨ x.1.declares n = true := by
+theorem itemOf_known {sql whole : String} {known : Declared} {s : Shape} {x : ItemKind × String × Declared}
+    (h : itemOf sql whole known s = .ok x) (hk : known.lookup n = none) : x.2.2.lookup n = none ∨ x.1.declares n = true := by
   have own : ∀ {name : String} {b : Bool}, n = variableKey name → (ItemKind.declare [name] b).declares n = true := by
     rintro name b rfl; simp [ItemKind.declares]
   have named : ∀ {names : List String} {b : Bool}, n ∈ names.map variableKey → (ItemKind.declare names b).declares n = true := fun h => by
@@ -178,8 +178,8 @@ where
       · exact hh
       · exact holders_hides h2 hh p hp
 
-theorem paramPieces_kept {sql : String} {gate : Option Nat} : ∀ {ps : List (ProcParam × String)} {hides : List String} (_ : n ∈ hides) {known : Declared}
-    {r : List Piece × Declared}, paramPieces sql hides gate known ps = .ok r →
+theorem paramPieces_kept {sql : String} : ∀ {ps : List (ProcParam × String)} {hides : List String} (_ : n ∈ hides) {known : Declared}
+    {r : List Piece × Declared}, paramPieces sql hides known ps = .ok r →
       (∀ p ∈ r.1, n ∈ p.hides) ∧ (known.lookup n = none → (∃ p ∈ r.1, p.kind.declares n = true) ∨ r.2.lookup n = none)
   | [], _, _, _, _, h => by cases h; exact ⟨nofun, .inr⟩
   | (p, e) :: ps, hides, hh, known, r, h => by
@@ -303,7 +303,7 @@ theorem effectPieces_gone {served : List Served} {st : Cutting} {what statement 
       · rw [written_hides h6 p hp]; exact .inr (List.mem_append_right _ hh)
       · exact .inl rfl
 
-theorem callPieces_gone {sql : String} {st : Cutting} {gate : Option Nat} {c : ProcCall} {y} (h : callPieces sql st gate c = .ok y) (hg : st.Gone n)
+theorem callPieces_gone {sql : String} {st : Cutting} {c : ProcCall} {y} (h : callPieces sql st c = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
   unfold callPieces at h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
@@ -320,7 +320,7 @@ theorem callPieces_gone {sql : String} {st : Cutting} {gate : Option Nat} {c : P
   · show Cutting.Gone (Cutting.typed _ r.2) n
     exact ⟨List.mem_filter.2 ⟨hg.ended, by simp [h]⟩, h⟩
 
-theorem backPieces_gone {sql : String} {st : Cutting} {gate : Option Nat} {c : ProcCall} {y} (h : backPieces sql st gate c = .ok y) (hg : st.Gone n)
+theorem backPieces_gone {sql : String} {st : Cutting} {c : ProcCall} {y} (h : backPieces sql st c = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
   unfold backPieces at h
   split at h
@@ -333,7 +333,6 @@ theorem backPieces_gone {sql : String} {st : Cutting} {gate : Option Nat} {c : P
     rcases List.mem_cons.1 hp with rfl | hp
     · exact .inl rfl
     · obtain ⟨_, _, h⟩ := mapV_from h1 p hp
-      obtain ⟨_, -, h⟩ := bind_ok.1 h
       obtain ⟨_, -, h⟩ := bind_ok.1 h
       cases h
       exact .inr (List.mem_filter.2 ⟨List.mem_append_right _ hg.ended, by simp [ho]⟩)
@@ -370,10 +369,21 @@ theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · split at h
-    · cases h
-    · obtain ⟨x, h1, h⟩ := bind_ok.1 h
-      cases h
-      exact ⟨by simp [hh], .inr ⟨hg.ended, hg.unknown⟩⟩
+    · split at h
+      · cases h
+      · obtain ⟨x, h1, h⟩ := bind_ok.1 h
+        cases h
+        exact ⟨by simp [hh], .inr ⟨hg.ended, hg.unknown⟩⟩
+    · split at h
+      · cases h
+      · obtain ⟨x, h1, h⟩ := bind_ok.1 h
+        obtain ⟨_, -, h⟩ := bind_ok.1 h
+        obtain ⟨k', h2, h⟩ := bind_ok.1 h
+        cases h
+        refine ⟨by simp [hh], ?_⟩
+        rcases withOwn_known h2 hg.unknown with h3 | h3
+        · exact .inr ⟨hg.ended, h3⟩
+        · exact .inl ⟨_, List.mem_cons_self .., by simp [ItemKind.declares, h3]⟩
   · obtain ⟨x, h1, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h
@@ -519,13 +529,12 @@ theorem ended_hidden {served : List Served} {w : JobTexts} {sql : String} {loops
 変数:
 * `sql` — スクリプト
 * `st` — 呼び出しの終わりの前に覚えていること
-* `gate` — 呼び出しに付く条件
 * `c` — 手続きの呼び出し
 * `y` — 書き直した文と、その後に覚えていること
 * `known` — 呼び出しの前に宣言されていた変数
 * `n` — 変数の名前 -/
-theorem call_ends {sql : String} {st : Cutting} {gate : Option Nat} {c : ProcCall} {y : Piece × List Piece × Cutting} {known : Declared}
-    (h : backPieces sql st gate c = .ok y) (hf : (st.frames.head?.map (·.1)) = some known) {n : String} (hn : n ∈ st.known.map (·.1)) (hk : known.lookup n = none) :
+theorem call_ends {sql : String} {st : Cutting} {c : ProcCall} {y : Piece × List Piece × Cutting} {known : Declared}
+    (h : backPieces sql st c = .ok y) (hf : (st.frames.head?.map (·.1)) = some known) {n : String} (hn : n ∈ st.known.map (·.1)) (hk : known.lookup n = none) :
     y.2.2.Gone n := by
   unfold backPieces at h
   split at h

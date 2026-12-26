@@ -17,6 +17,14 @@ open Core (Value Err SqlType Each Row)
 section
 variable {M : Meaning} {T T' : Tables} {p q : String → Bool} {σ τ : String → String}
 
+theorem Command.rename_kept {c : Command} : (c.rename σ).kept = c.kept.map (·.map (·.rename σ)) := by
+  cases c with
+  | set ns q =>
+    simp only [Command.rename, Command.kept, Option.map_some, List.map_map]
+    show some (((ns.map σ).zip q.output).map _) = _
+    rw [List.zip_map_left, List.map_map]; rfl
+  | _ => rfl
+
 theorem Command.ev_rename (hT : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) : ∀ {c : Command}, c.only p = true → ∀ {res},
     (Command.Ev M T c res ↔ Command.Ev M T' (c.rename σ) res) := by
   have put : ∀ {ts E F r}, (∀ res, E res ↔ F res) → (Put ts E r ↔ Put ts F r) := fun h => exists_congr fun _ => and_congr_left fun _ => h _
@@ -24,36 +32,41 @@ theorem Command.ev_rename (hT : SameTables p σ T T') (hb : ∀ n, p n = true �
   intro c hc res
   induction c generalizing res with
   | gated f c ih =>
-    simp only [Command.only, Bool.and_eq_true] at hc
-    have hf := hT.1 f hc.1
-    have all : ∀ {t d}, c = .dml t d → ∀ {r}, Put t.types (Stmt.Ev M T t.all) r ↔ Put t.types (Stmt.Ev M T' (t.rename σ).all) r := by
-      rintro t d rfl r
-      have h1 := hc.2
-      simp only [Command.only, Bool.and_eq_true] at h1
-      exact put (hq (q := t.all) (by simpa only [Target.all, Target.scan, Scan.only] using h1.1))
+    simp only [Command.only, Bool.and_eq_true, List.all_eq_true] at hc
+    have hf := hT.1 f hc.1.1
+    have half : ∀ {T T' : Tables} {ρ : String → String} {ts : List Target} {r}, (∀ t ∈ ts, ∀ r, Put t.types (Stmt.Ev M T t.all) r → Put t.types (Stmt.Ev M T' (t.rename ρ).all) r) →
+        Unmoved M T ts r → Unmoved M T' (ts.map (·.rename ρ)) r := by
+      intro T T' ρ ts r ht h
+      induction h with
+      | nil => exact .nil
+      | cons h1 _ ih => exact .cons (ht _ (.head _) _ h1) (ih fun t h => ht t (.tail _ h))
+      | err h1 => exact .err (ht _ (.head _) _ h1)
+      | later h1 _ ih => exact .later (ht _ (.head _) _ h1) (ih fun t h => ht t (.tail _ h))
+    have back : ∀ {ts : List Target} {r}, (∀ t ∈ ts, ∀ r, Put t.types (Stmt.Ev M T' (t.rename σ).all) r → Put t.types (Stmt.Ev M T t.all) r) →
+        Unmoved M T' (ts.map (·.rename σ)) r → Unmoved M T ts r := by
+      intro ts
+      induction ts with
+      | nil => intro r _ h; cases h; exact .nil
+      | cons t ts ih =>
+        intro r ht h
+        cases h with
+        | cons h1 h2 => exact .cons (ht _ (.head _) _ h1) (ih (fun t h => ht t (.tail _ h)) h2)
+        | err h1 => exact .err (ht _ (.head _) _ h1)
+        | later h1 h2 => exact .later (ht _ (.head _) _ h1) (ih (fun t h => ht t (.tail _ h)) h2)
+    have all : ∀ {ts}, c.kept = some ts → ∀ t ∈ ts, ∀ r, Put t.types (Stmt.Ev M T t.all) r ↔ Put t.types (Stmt.Ev M T' (t.rename σ).all) r := fun hk t ht r =>
+      put (hq (q := t.all) (by simpa only [Target.all, Target.scan, Scan.only] using hc.2 t (by rw [hk]; exact ht)))
     constructor <;> intro h1
     · cases h1 with
-      | taken h1 h2 h3 => exact .taken ((hf _).1 h1) h2 ((ih hc.2).1 h3)
-      | passed h1 h2 h3 => exact .passed ((hf _).1 h1) h2 ((all rfl).1 h3)
-      | passedErr h1 h2 h3 => exact .passedErr ((hf _).1 h1) h2 ((all rfl).1 h3)
-      | skipped h1 h2 => exact .skipped ((hf _).1 h1) h2
+      | taken h1 h2 h3 => exact .taken ((hf _).1 h1) h2 ((ih hc.1.2).1 h3)
+      | shut h1 h2 h3 h4 => exact .shut ((hf _).1 h1) h2 (Command.rename_kept.trans (by rw [h3]; rfl)) (half (fun t h r => (all h3 t h r).1) h4)
       | flagErr h1 => exact .flagErr ((hf _).1 h1)
-    · cases c with
-      | dml t d =>
-        cases h1 with
-        | taken h1 h2 h3 => exact .taken ((hf _).2 h1) h2 ((ih hc.2).2 h3)
-        | passed h1 h2 h3 => exact .passed ((hf _).2 h1) h2 ((all rfl).2 h3)
-        | passedErr h1 h2 h3 => exact .passedErr ((hf _).2 h1) h2 ((all rfl).2 h3)
-        | flagErr h1 => exact .flagErr ((hf _).2 h1)
-      | query q =>
-        cases h1 with
-        | taken h1 h2 h3 => exact .taken ((hf _).2 h1) h2 ((ih hc.2).2 h3)
-        | skipped h1 h2 => exact .skipped ((hf _).2 h1) h2
-        | flagErr h1 => exact .flagErr ((hf _).2 h1)
-      | _ =>
-        cases h1 with
-        | taken h1 h2 h3 => exact .taken ((hf _).2 h1) h2 ((ih hc.2).2 h3)
-        | flagErr h1 => exact .flagErr ((hf _).2 h1)
+    · cases h1 with
+      | taken h1 h2 h3 => exact .taken ((hf _).2 h1) h2 ((ih hc.1.2).2 h3)
+      | shut h1 h2 h3 h4 =>
+        rw [Command.rename_kept] at h3
+        obtain ⟨ts, h5, rfl⟩ := Option.map_eq_some_iff.1 h3
+        exact .shut ((hf _).2 h1) h2 h5 (back (fun t h r => (all h5 t h r).2) h4)
+      | flagErr h1 => exact .flagErr ((hf _).2 h1)
   | dml t d =>
     simp only [Command.only, Bool.and_eq_true] at hc
     have h : ∀ {r}, Dml.Put M (.mk T []) t d r ↔ Dml.Put M (.mk T' []) (t.rename σ) (d.rename σ) r := put fun _ => Dml.ev_rename hT hb hc.1 hc.2
@@ -88,7 +101,17 @@ theorem Command.rename_only (hq : ∀ n, p n = true → q (σ n) = true) {c : Co
   | gated f c ih =>
     simp only [Command.only, Bool.and_eq_true] at hc
     simp only [Command.rename, Command.only, Bool.and_eq_true]
-    exact ⟨hq _ hc.1, ih hc.2⟩
+    refine ⟨⟨hq _ hc.1.1, ih hc.1.2⟩, ?_⟩
+    have h := hc.2
+    rw [List.all_eq_true] at h ⊢
+    intro t ht
+    rw [Command.rename_kept] at ht
+    cases hk : c.kept with
+    | none => rw [hk] at ht; cases ht
+    | some ts =>
+      rw [hk] at ht h
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
+      exact hq _ (h u hu)
   | dml t d =>
     simp only [Command.only, Bool.and_eq_true] at hc
     simp only [Command.rename, Command.only, Bool.and_eq_true]
@@ -99,6 +122,7 @@ theorem Command.rename_only (hq : ∀ n, p n = true → q (σ n) = true) {c : Co
 theorem Command.rename_writes {c : Command} : (c.rename σ).writes.length = c.writes.length := by
   induction c with
   | gated _ _ ih => exact ih
+  | set => exact List.length_map ..
   | _ => rfl
 theorem Command.rename_types {c : Command} : (c.rename σ).types = c.types := by
   induction c with
@@ -409,7 +433,7 @@ theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : St
           simp only [Command.fits, Bool.and_eq_true] at w1
           change (Command.gated _ _).sound = true at w2
           simp only [Command.sound, Bool.and_eq_true] at w2
-          exact one (by simpa [Command.fits] using w1.2) w2.1
+          exact one (by simpa [Command.fits] using w1.1.2) w2.1
         | _ => cases he
       | _ => cases he
   have hflag : ∀ f d, c' = .gated f d → ∃ rows, its.lookup f = some (.table rows) := by
@@ -419,14 +443,29 @@ theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : St
     | gated f0 c0 =>
       cases he
       simp only [Command.fits, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at w1
-      obtain ⟨m, rows, h1, h2⟩ := hk.made f0 w1.1.1
+      obtain ⟨m, rows, h1, h2⟩ := hk.made f0 w1.1.1.1
       exact ⟨rows, by rw [Names.now_cur h1]; exact h2⟩
+    | _ => cases he
+  have hkt : ∀ f d, c' = .gated f d → ∀ t ∈ d.kept.getD [], ∀ q, its.lookup t.name ≠ some (.view q) := by
+    intro f d he t ht
+    change c.rename s.now = _ at he
+    cases c with
+    | gated f0 c0 =>
+      cases he
+      simp only [Command.fits, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at w1
+      rw [Command.rename_kept] at ht
+      cases h1 : c0.kept with
+      | none => rw [h1] at ht; cases ht
+      | some ts =>
+        rw [h1] at ht w1
+        obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
+        exact (hk.typed u.name u.types (w1.2 u hu)).2.1
     | _ => cases he
   have hcar := command_carries (its := its) (T := T) hP (c := c') (vers := vers) (h := h) w2 (fun n q he => by
       change c.rename s.now = _ at he
       cases c <;> first | exact hd _ _ rfl | cases he)
     (by rw [Command.rename_writes]; exact List.length_map ..) w4
-    (Command.rename_only (p := s.reads new) (fun n hn => by have := (hr hn).1; simpa [new, c', vers] using this) w3) (by have := (hr wr).1; rwa [wn] at this) hflag hdml
+    (Command.rename_only (p := s.reads new) (fun n hn => by have := (hr hn).1; simpa [new, c', vers] using this) w3) (by have := (hr wr).1; rwa [wn] at this) hflag hkt hdml
   have hrun : c.runs (start.has.lookup ·) st := (runs_iff hd).2 fun n md p h1 => (hc n md p h1).imp id fun h2 h3 => (by rw [hk.there, h2] at h3; cases h3)
   have keep : ∀ {rs extra}, Command.Ev (M m) (seen T (M m) its) c' (.ok rs) → Extra new vers rs extra →
       Keeps T its0 start (s.after c vers new) (c.writes.zip (rs.map some) ++ st) (extra ++ its) := by

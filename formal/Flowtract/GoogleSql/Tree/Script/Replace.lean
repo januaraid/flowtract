@@ -400,18 +400,15 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
     (hk : it.kind = .statement ddl) {st : RawStmt} {joined : List (Col × String)} (hr : it.raw env s m = .ok (st, joined)) :
     ∃ x, (st.coded env s.target).commands s it.place joined = .ok x ∧ ∀ n t, x.2.table? n = some t → ∃ t', r.2.table? n = some t' ∧ t'.split = t.split := by
   obtain ⟨x, h1, he⟩ : ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ ∀ n, r.2.table? n = x.2.unzoned.table? n := by
-    obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
-    exact ⟨z, p.steps, fun _ => rfl⟩
+    obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+    exact ⟨(raw, z.2), p.steps, fun _ => rfl⟩
   unfold Script.Item.steps at h1
   simp only [hk, hr] at h1
   obtain ⟨⟨st', joined'⟩, e1, h1⟩ := bind_ok.1 h1
   cases e1
   obtain ⟨y, e2, h1⟩ := bind_ok.1 h1
   refine ⟨y, e2, fun n t ht => ?_⟩
-  have e : x.2 = y.2 := by
-    split at h1
-    · obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
-    · cases h1; rfl
+  have e : x.2 = y.2 := by cases h1; rfl
   rw [he n, e]
   exact y.2.unzoned_table n ht
 
