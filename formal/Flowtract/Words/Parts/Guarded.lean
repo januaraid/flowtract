@@ -19,21 +19,16 @@ reading_noun gdGate : "文を実行する条件" note "条件の変数を持つ�
 reading_phrase gdGateMk (f : String) (b : Option String) : "変数のテーブル{f}の値が TRUE のときだけ実行し、ほかでは直前の内容{b}を残すという条件" := Core.Gate.mk f b
 reading_phrase gdGateFlag (g : Core.Gate) : "{g}の変数のテーブルの名前" := g.flag
 reading_phrase gdGateBefore (g : Core.Gate) : "{g}の、文の直前の内容の名前（無ければ値なし）" := g.before
-reading_phrase gdScopeBranch (s : Tree.Scope) (n : String) (cs : List Tree.Command) :
-    "行を変える文{cs}を、変数{n}が TRUE のときだけ実行するものにしたもの（{s}に変数が無いか、行を変える文でなければ断る理由）" := Tree.Scope.branch s n cs
+reading_phrase gdBehind (s : Tree.Scope) (i : Tree.Script.Item) (os : List Tree.Original) :
+    "{i}の、条件の無い読み方{os}に、分岐の条件を付けたもの（{s}で条件の変数が見えないか、条件を付けられない文なら断る理由）"
+  note "条件が無ければ、そのまま。条件が TRUE でない実行では、どの部分も計算しない。値のある DECLARE は、先に変数を NULL にする。" := Tree.Script.Item.behind s i os
+reading_phrase gdUnder (f : String) (w : Tree.Original) : "変数{f}が TRUE のときだけ行う文{w}" := Tree.Original.under f w
+reading_phrase gdGates (w : Tree.Original) : "{w}が、条件を付けられる文かどうか" note "変数に値を入れる文、行を変える文、確かめるだけの文、結果を誰も読まない問い合わせ。" := Tree.Original.gates w
+reading_phrase gdSetIf (f : String) (a : Tree.Assign) : "変数{f}が TRUE のときだけ行う代入{a}" := Tree.Original.setIf f a
+reading_phrase gdKept (c : Tree.Command) : "{c}に条件が付いていて行われないとき、内容がそのまま残るテーブルの並び（条件を付けられない文なら値なし）"
+  note "変数も、1 列のテーブルとして数える。" := Tree.Command.kept c
 reading_phrase gdMade (c : Tree.Command) : "{c}は、結果を誰も読まない問い合わせである" note "条件が付いていてもよい。" := Tree.Command.Made c
 reading_phrase gdOriginalMade (w : Tree.Original) : "{w}が、結果を誰も読まない問い合わせかどうか" := Tree.Original.made w
-reading_phrase gdItemExposed (e : Tree.Env) (i : Tree.Script.Item) (os : List Tree.Original) (ds : List (String × Tree.FunDef)) :
-    "{e}のもとで、{i}は一部の道でだけ実行する文で、変数を残したまま読んだ{os}か、呼ぶ関数の定義{ds}に、実行しない道でも失敗しうる部分があるかどうか"
-  note "そのような部分は、サブクエリと、契約が答える関数の呼び出し。" := Tree.Script.Item.exposed e i os ds
-reading_phrase gdOriginalWhole (out : String → Tree.Sig → Bool) (w : Tree.Original) :
-    "{w}が、テーブルを読まず、IF に守られない部分の無い式だけを計算するかどうか（契約が答える呼び出しの見分け方：{out}）" := Tree.Original.whole out w
-reading_phrase gdExprWhole (out : String → Tree.Sig → Bool) (e : Tree.Expr) :
-    "{e}に、サブクエリも、契約が答える関数の呼び出しも無いかどうか（契約が答える呼び出しの見分け方：{out}）" := Tree.Expr.whole out e
-reading_phrase gdOriginalValues (w : Tree.Original) : "{w}が、テーブルを読まずに計算する式の並び（ほかの文なら値なし）" := Tree.Original.values? w
-reading_phrase gdChosen (M : Tree.Meaning) (V : Tree.Values) (e : Tree.Expr) :
-    "関数の意味{M}と変数の値{V}のもとで、{e}の中の、変数を条件とするどの IF も、許される結果が、選ばれる側だけを計算した結果とちょうど同じである" := Tree.Expr.Chosen M V e
-reading_phrase gdCutFlag (c : Tree.Cut) : "{c}から作る文を実行するかどうかを決める変数の名前（行を変える文でないか、いつも実行するなら値なし）" := Tree.Cut.flag? c
 reading_phrase gdItemGate (i : Tree.Script.Item) : "{i}を実行するかどうかを決める変数の名前（無ければ値なし）" := Tree.Script.Item.gate i
 reading_phrase gdChanging : "行だけを変える文の、構文木での種類の一覧" := Tree.changingStatements
 
@@ -62,7 +57,6 @@ reading_phrase gdRan (T : Tree.Tables) (M : Tree.Meaning) (its : List (String ×
 reading_phrase gdNodeGated (D : Tree.Decls) (C : Core.Decls) (vs : Core.Views) (x : Tree.Node) (ts : List Core.SqlType) :
     "{x}の条件が読むものが、列の型{ts}に合ってそろっているかどうか（解析木の宣言は{D}、形式モデルの宣言は{C}、ビューは{vs}）" := Tree.Node.gated D C vs x ts
 reading_phrase gdNodeOnly (p : String → Bool) (x : Tree.Node) : "{x}が、{p}を満たす名前のテーブルだけを読むかどうか" note "条件の変数のテーブルと、文の直前の内容も、読むものに数える。" := Tree.Node.only p x
-reading_phrase gdChanges (c : Tree.Command) : "{c}が行を変えるテーブルの、文の直前の内容の名前（行を変えない文なら値なし）" := Tree.Command.changes c
 
 open Core Verify in
 reading_phrase gdNamesHappen (m : Model) (cx : Counterexample) (E : RunWorld) (st : Nat → Step) :

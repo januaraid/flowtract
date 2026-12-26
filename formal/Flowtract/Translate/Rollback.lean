@@ -57,6 +57,57 @@ theorem withoutBeside_copies {ss : List Saved} {f : Saved → Command} (hf : ∀
     rw [e] at h2; cases h2
   · rfl
 
+/-- What the condition of a branch makes of the statements: statements that touch the same tables. -/
+theorem behind_from {s : Scope} {it : Script.Item} {os gs : List Original} (h : it.behind s os = .ok gs) : ∀ g ∈ gs, ∃ o ∈ os, g.touches = o.touches := by
+  have same : ∀ {f : String} {o : Original}, (o.under f).touches = o.touches := fun {f o} => by cases o <;> rfl
+  unfold Script.Item.behind at h
+  split at h
+  · cases h; exact fun g hg => ⟨g, hg, rfl⟩
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h; exact fun g hg => ⟨g, hg, rfl⟩
+  · cases h
+    intro g hg
+    obtain ⟨o, ho, h⟩ := List.mem_flatMap.1 hg
+    refine ⟨o, ho, ?_⟩
+    cases o with
+    | set a =>
+      rcases List.mem_cons.1 h with rfl | h
+      · rfl
+      · cases List.mem_singleton.1 h; rfl
+    | _ => cases List.mem_singleton.1 h; exact same
+  · cases h
+    intro g hg
+    obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hg
+    exact ⟨o, ho, same⟩
+
+theorem behind_undoable {s : Scope} {it : Script.Item} {os gs : List Original} {ss : List Saved} (h : it.behind s os = .ok gs) (ho : ∀ o ∈ os, o.undoable ss = true) :
+    ∀ g ∈ gs, g.undoable ss = true := fun g hg => by
+  obtain ⟨o, h1, h2⟩ := behind_from h g hg
+  unfold Original.undoable
+  rw [h2]; exact ho o h1
+
+/-- Statements that take no condition are read as they stand. -/
+theorem behind_same {s : Scope} {it : Script.Item} {os gs : List Original} (h : it.behind s os = .ok gs) (hn : ∀ o ∈ os, o.gates = false) : gs = os := by
+  cases os with
+  | nil => exact List.eq_nil_iff_forall_not_mem.2 fun g hg => by obtain ⟨_, h1, _⟩ := behind_from h g hg; cases h1
+  | cons o os =>
+    unfold Script.Item.behind at h
+    split at h
+    · cases h; rfl
+    split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    · rename_i h1; exact absurd (by simp [hn o List.mem_cons_self]) h1
+
 theorem begin_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} {os : List Original} {ds : List (String × FunDef)} {ts : List String}
     (h : it.original env s m = .ok (os, ds)) (hk : it.kind = .transaction true (some ts)) :
     ∃ ss, it.undoing s = some ss ∧ Saved.Fine ss ∧ os = ss.map fun s => .other s.save := by
@@ -123,21 +174,22 @@ theorem WrittenItems.back {t : Desk} {j : Nat} {e : GoogleSql.Tree.Script.Item} 
         ws = w0 ++ (begins ++ (m ++ (ends ++ r))) ∧ WrittenItems t j k s p w0 ∧ Undone ss begins m ends
   | [], k, s, ws, h => by
     cases h with
-    | @cons _ _ _ _ _ _ _ _ os ds ws h1 h2 h3 h4 h5 =>
+    | @cons _ _ _ _ _ _ _ _ os ds gs ws h1 h2 h3 h4 hg h5 =>
       obtain ⟨ss, h6, rfl⟩ := GoogleSql.Tree.end_original h4 he
+      cases GoogleSql.Tree.behind_same hg fun o ho => by obtain ⟨x, _, rfl⟩ := List.mem_map.1 ho; rfl
       exact .inl ⟨ss, [], _, ws, h6, rfl, nofun, nofun, by simp [Function.comp_def]⟩
   | i :: pre, k, s, ws, h => by
     cases h with
-    | @cons _ _ _ _ _ _ _ s' os ds ws h1 h2 h3 h4 h5 =>
+    | @cons _ _ _ _ _ _ _ s' os ds gs ws h1 h2 h3 h4 hg h5 =>
       have hu : s'.undoing = i.undoing s := GoogleSql.Tree.read_undoing (readItem_ok h3)
       rcases WrittenItems.back he h5 with ⟨ss, m, ends, r, a1, rfl, a2, a3, a4⟩ | ⟨p, a, q, ts, ss, w0, begins, m, ends, r, rfl, a1, a2, rfl, a3, a4⟩
       · by_cases hp : Plain i
-        · refine .inl ⟨ss, os.map (fun o => (GoogleSql.Tree.typesOf (s.hiding i.hides).types ds, o)) ++ m, ends, r, by rw [← undoing_plain hp, ← hu, a1], by simp only [List.append_assoc], ?_, ?_, a4⟩
+        · refine .inl ⟨ss, gs.map (fun o => (GoogleSql.Tree.typesOf (s.hiding i.hides).types ds, o)) ++ m, ends, r, by rw [← undoing_plain hp, ← hu, a1], by simp only [List.append_assoc], ?_, ?_, a4⟩
           · intro it hit; exact (List.mem_cons.1 hit).elim (fun e => e ▸ hp) (a2 it)
           · intro w hw
             rcases List.mem_append.1 hw with hw | hw
             · obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hw
-              exact (GoogleSql.Tree.original_steps h4).2 ss (by rw [← undoing_plain hp, ← hu, a1]) o ho
+              exact GoogleSql.Tree.behind_undoable hg ((GoogleSql.Tree.original_steps h4).2 ss (by rw [← undoing_plain hp, ← hu, a1])) o ho
             · exact a3 w hw
         · obtain ⟨b, v, hk⟩ : ∃ b v, i.kind = .transaction b v := Classical.byContradiction fun h => hp fun b v e => h ⟨b, v, e⟩
           rw [hu] at a1
@@ -145,10 +197,11 @@ theorem WrittenItems.back {t : Desk} {j : Nat} {e : GoogleSql.Tree.Script.Item} 
           | true, some ts, hk =>
             obtain ⟨ss', b1, b2, rfl⟩ := GoogleSql.Tree.begin_original h4 hk
             cases a1.symm.trans b1
+            cases GoogleSql.Tree.behind_same hg fun o ho => by obtain ⟨x, _, rfl⟩ := List.mem_map.1 ho; rfl
             exact .inr ⟨[], i, pre, ts, ss, [], _, m, ends, r, rfl, hk, a2, rfl, .nil, b2, by simp [Function.comp_def], a3, a4⟩
           | true, none, hk => simp [GoogleSql.Tree.Script.Item.undoing, hk] at a1
           | false, _, hk => simp [GoogleSql.Tree.Script.Item.undoing, hk] at a1
-      · exact .inr ⟨i :: p, a, q, ts, ss, _, begins, m, ends, r, rfl, a1, a2, (List.append_assoc ..).symm, .cons h1 h2 h3 h4 a3, a4⟩
+      · exact .inr ⟨i :: p, a, q, ts, ss, _, begins, m, ends, r, rfl, a1, a2, (List.append_assoc ..).symm, .cons h1 h2 h3 h4 hg a3, a4⟩
 
 /-- **Every ROLLBACK of a script that was read puts back what the transaction changed.**
 

@@ -106,9 +106,14 @@ theorem Command.Ev.wider (hM : M.Wider M') {T T' : Tables} (hT : ∀ n r, T n r 
   | query h => exact .query (q h)
   | queryErr h => exact .queryErr (q h)
   | taken h1 h2 _ ih => exact .taken (hT _ _ h1) h2 ih
-  | passed h1 h2 h3 => exact .passed (hT _ _ h1) h2 (q h3)
-  | passedErr h1 h2 h3 => exact .passedErr (hT _ _ h1) h2 (q h3)
-  | skipped h1 h2 => exact .skipped (hT _ _ h1) h2
+  | shut h1 h2 h3 h4 =>
+    refine .shut (hT _ _ h1) h2 h3 ?_
+    clear h3
+    induction h4 with
+    | nil => exact .nil
+    | cons h _ ih => exact .cons (q h) ih
+    | err h => exact .err (q h)
+    | later h _ ih => exact .later (q h) ih
   | flagErr h => exact .flagErr (hT _ _ h)
 
 /-! ## The state -/
@@ -162,6 +167,8 @@ theorem State.More.reading {τ τ' : VarTypes} (h : st.More P E S st') (ht : τ.
 
 /-- 題名: 文がある状態でしうることは、変数がもっとある状態でもしうる。書き加えるものも同じである
 
+条件の付いた代入は、スクリプトには書かれない文なので、除いてある。
+
 変数:
 * `M` — 関数の意味
 * `τ` — 文が読める変数の型
@@ -174,7 +181,7 @@ theorem State.More.reading {τ τ' : VarTypes} (h : st.More P E S st') (ht : τ.
 * `w` — 文
 * `u` — 文の後の状態 -/
 theorem Original.Step.wider {τ τ' : VarTypes} {w : Original} (h : st.More P E S st') (hP : ∀ M n r, P n = true → ¬ S M n r) (ht : τ.More τ')
-    (hw : ∀ c, w = .other c → ∀ n ∈ c.writes ++ c.dropped, P n = false) :
+    (hw : match w with | .set _ => True | .setIf .. => False | .other c => ∀ n ∈ c.writes ++ c.dropped, P n = false) :
     (∀ u, Original.Step M τ E (S M) st w (.ok u) → ∃ l, u = l ++ st ∧ Original.Step M τ' E (S M) st' w (.ok (l ++ st')) ∧
       (∀ a, w = .set a → ∃ vs : List Value, l = a.tables.zip (vs.map fun v => some [[v]])) ∧ ∀ c, w = .other c → ∀ n, l.lookup n ≠ none → n ∈ c.writes ++ c.dropped) ∧
     ∀ e, Original.Step M τ E (S M) st w (.error e) → Original.Step M τ' E (S M) st' w (.error e) := by
@@ -185,8 +192,8 @@ theorem Original.Step.wider {τ τ' : VarTypes} {w : Original} (h : st.More P E 
   · intro u hu
     cases hu with
     | set h1 h2 => exact ⟨_, rfl, .set (h1.wider hM hT) h2, fun _ e => by cases e; exact ⟨_, rfl⟩, nofun⟩
+    | setOpen | setShut => exact hw.elim
     | @other c _ hu =>
-      have hw := hw c rfl
       cases hu with
       | run hr h1 =>
         refine ⟨_, rfl, .other (.run ?_ (h1.wider hM hT)), nofun, fun _ e n hn => by cases e; exact List.mem_append_left _ (named hn)⟩
@@ -199,7 +206,7 @@ theorem Original.Step.wider {τ τ' : VarTypes} {w : Original} (h : st.More P E 
         have hn : n ∈ c.writes := by cases c <;> simp_all [Command.creates, Command.writes]
         exact ⟨[], rfl, .other (.keep hc (by rw [h.has (hw _ (List.mem_append_left _ hn))]; exact h1)), nofun, fun _ _ n hn => by simp at hn⟩
       | drop h1 =>
-        rename_i n quiet _
+        rename_i n quiet
         refine ⟨[(n, none)], rfl, .other (.drop (by rw [h.has (hw n (by simp [Command.dropped]))]; exact h1)), nofun, fun _ e m hm => ?_⟩
         cases e
         simp only [List.lookup_cons, List.lookup_nil] at hm
@@ -210,8 +217,8 @@ theorem Original.Step.wider {τ τ' : VarTypes} {w : Original} (h : st.More P E 
     cases hu with
     | unfit h1 h2 => exact .unfit (h1.wider hM hT) h2
     | setErr h1 => exact .setErr (h1.wider hM hT)
+    | setOpen | setFlagErr => exact hw.elim
     | @other c _ hu =>
-      have hw := hw c rfl
       cases hu with
       | fail hr h1 =>
         refine .other (.fail ?_ (h1.wider hM hT))

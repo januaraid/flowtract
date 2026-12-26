@@ -92,8 +92,8 @@ inductive CreateMode where
   テーブルとして持ち、変数を読む式は、そのテーブルを読むサブクエリである。
 * `assert` — `query` は、条件の値だけの 1 行を返す問い合わせ。TRUE でなければエラー。
 * `query` — 結果を誰も読まない問い合わせ。エラーにはなりうる。`beside` なら、書かれた文ではなく、次の文の一部である計算（`Target.beside`）。次の文と同じ時点の内容を読む。
-* `gated` — 変数 `flag` が TRUE のときだけ行う文。スクリプトの `IF` と `CASE` の分岐の中の文である。行を変える文と、結果を誰も読まない問い合わせだけが、
-  この形になる。 -/
+* `gated` — 変数 `flag` が TRUE のときだけ行う文。スクリプトの `IF` と `CASE` の分岐の中の文である。行を変える文、変数に値を入れる文、ASSERT、結果を誰も読まない
+  問い合わせだけが、この形になる。 -/
 inductive Command where
   | dml (target : Target) (change : Dml)
   | create (name : String) (mode : CreateMode) (temp : Bool) (query : Stmt)
@@ -111,6 +111,15 @@ def Command.writes : Command → List String
   | .set ns _ => ns
   | .gated _ c => c.writes
   | .drop .. | .assert _ | .query .. => []
+
+/-- **What stays as it is where the statement is not run.** No case for the rest: a new kind of statement has to say here whether it can stand under a condition.
+
+意味: 条件の付いた文を行わないときに、いまの内容のまま残すテーブルと変数。`Command.writes` と同じ順。変数は、1 列のテーブルとして書く。条件を付けられない文では「なし」。 -/
+def Command.kept : Command → Option (List Target)
+  | .dml t _ => some [t]
+  | .set ns q => some ((ns.zip q.output).map fun p => ⟨p.1, [p.2.2], []⟩)
+  | .assert _ | .query .. => some []
+  | .create .. | .empty .. | .drop .. | .gated .. => none
 
 /-- 意味: 書かれた文ではなく、次の文の一部であること。 -/
 def Command.isBeside : Command → Bool

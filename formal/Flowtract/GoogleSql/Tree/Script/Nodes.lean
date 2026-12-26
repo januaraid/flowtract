@@ -25,11 +25,11 @@ open Build
 
 /-! ## Names in a statement -/
 
-/-- 意味: 文が読むテーブルの名前を、`σ` で置き換えたもの。書くテーブルの名前は変えない（DML の対象は、読む名前でもある）。 -/
+/-- 意味: 文が読むテーブルの名前を、`σ` で置き換えたもの。書くテーブルの名前は変えない（DML の対象と、値を入れる変数は、条件が偽のときに読む名前でもある）。 -/
 def Command.rename (σ : String → String) : Command → Command
   | .dml t d => .dml (t.rename σ) (d.rename σ)
   | .create n m p q => .create n m p (q.rename σ)
-  | .set ns q => .set ns (q.rename σ)
+  | .set ns q => .set (ns.map σ) (q.rename σ)
   | .assert q => .assert (q.rename σ)
   | .query b q => .query b (q.rename σ)
   | .gated f c => .gated (σ f) (c.rename σ)
@@ -40,7 +40,7 @@ def Command.rename (σ : String → String) : Command → Command
 def Command.only (p : String → Bool) : Command → Bool
   | .dml t d => p t.name && d.only p
   | .create _ _ _ q | .set _ q | .assert q | .query _ q => q.scan.only p
-  | .gated f c => p f && c.only p
+  | .gated f c => p f && c.only p && (c.kept.getD []).all fun t => p t.name
   | .empty .. | .drop .. => true
 
 /-- 意味: テーブル `source` を読む DML の文が、`own` のほかの変数を読むこと。変数のテーブルの名前は `@` で始まる。
@@ -73,9 +73,7 @@ def Command.sound : Command → Bool
   | .drop .. => true
   | .set ns q => q.kept && q.scan.single && q.output.length == ns.length
   | .assert q => q.scan.single && q.output.length == 1
-  | .gated _ c => c.sound && match c with
-    | .dml .. | .query .. => true
-    | .create .. | .empty .. | .drop .. | .set .. | .assert _ | .gated .. => false
+  | .gated _ c => c.sound && c.kept.isSome
 
 /-- 意味: 文が書くテーブルの、列の型。`Command.writes` の順。 -/
 def Command.types : Command → List (List Core.SqlType)
@@ -102,14 +100,9 @@ def Dml.main (next : String) : Dml → String
   | .merge .. => next ++ "#acts"
   | _ => next
 
-/-- 意味: 文が行を変えるテーブルの、文の直前の版の名前。 -/
-def Command.changes : Command → Option String
-  | .dml t _ => some t.name
-  | .create .. | .empty .. | .drop .. | .set .. | .assert _ | .query .. | .gated .. => none
-
-/-- 意味: 条件 `flag` を付けたノード。文の後の版（`vers`）を作るノードは、文を行わないとき、直前の版 `before` の行を持つ。ほかのノードは、行を持たない。 -/
-def Node.under (flag : String) (before : Option String) (vers : List String) (x : Node) : Node :=
-  { x with gate := some ⟨flag, if vers.contains x.name then before else none⟩ }
+/-- 意味: 条件 `flag` を付けたノード。`before` は、文の後の版の名前と、直前の版の名前の組。文の後の版を作るノードは、文を行わないとき、直前の版の行を持つ。ほかのノードは、行を持たない。 -/
+def Node.under (flag : String) (before : List (String × String)) (x : Node) : Node :=
+  { x with gate := some ⟨flag, before.lookup x.name⟩ }
 
 /-- **The nodes of a statement**, from the one that is run first, and the node whose functions are those of the statement.
 
@@ -124,7 +117,7 @@ def Command.nodes (vers : List String) (h : String) : Command → List Node × S
   | .set _ q => (⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h), h)
   | .assert q => ([⟨h, false, assertStmt q, none⟩], h)
   | .query _ q => ([⟨h, false, q, none⟩], h)
-  | .gated f c => ((c.nodes vers h).1.map (Node.under f c.changes vers), (c.nodes vers h).2)
+  | .gated f c => ((c.nodes vers h).1.map (Node.under f (vers.zip ((c.kept.getD []).map (·.name)))), (c.nodes vers h).2)
 
 /-! ## The names a script has given -/
 
@@ -181,10 +174,11 @@ def Command.allowed (may : List String) (s : Names) : Command → Bool
   | .gated _ c => c.allowed may s
   | .set .. | .assert _ | .query .. => true
 
-/-- 意味: 行を変える文の対象の列の型が、いまのテーブルの列の型と同じであること。文の条件は、スクリプトの中で値を入れた、真偽値の変数であること。 -/
+/-- 意味: 行を変える文の対象の列の型が、いまのテーブルの列の型と同じであること。文の条件は、スクリプトの中で値を入れた、真偽値の変数であること。条件の付いた文が値を入れる変数も、
+同じ型の値をもう持つこと。 -/
 def Command.fits (s : Names) : Command → Bool
   | .dml t _ => s.types.lookup t.name == some t.types
-  | .gated f c => s.made.contains f && s.types.lookup f == some [.bool] && c.fits s
+  | .gated f c => s.made.contains f && s.types.lookup f == some [.bool] && c.fits s && (c.kept.getD []).all fun t => s.types.lookup t.name == some t.types
   | .create .. | .empty .. | .drop .. | .set .. | .assert _ | .query .. => true
 
 /-- 意味: スクリプトの文を断る理由。 -/
