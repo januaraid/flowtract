@@ -43,6 +43,8 @@ import Flowtract.Translate.Variables
 import Flowtract.Translate.Rollback
 import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.Fields
+import Flowtract.GoogleSql.Tree.Script.Followed
+import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.Translate.Losses
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
@@ -1779,7 +1781,7 @@ def requirements : List Entry := [
           summary := "繰り返しは、スクリプトに書かれた値から計算した回数だけ文を並べて検証する。回数が違っていれば、並べた文が失敗しうるので、正常な実行を証明できず、検証は成立しない。"
           technical := "条件は、並べた 1 回ごとに確かめる（Control.Prog.unroll）。命題は、文と条件の働きによらず成り立つ。渡された変換のどのスクリプトでも、読んだ文の並びは、この並びから作ってある（step_loops）。"
           outOfScope := "終わらない実行の間に起きる事。"
-          limits := "並べた文が失敗しうるときの結果については、何も述べない。並べたものから、解析器に渡す文を切り出すこと（cutItems）が意味を変えないことは、定理では述べない。反例と、正常実行が未証明のまま証明された事後条件は、計算した回数が正しいことに依る。FOR が配列の要素をその順に取ることは信頼する。回数がデータで決まる繰り返しは断る。"
+          limits := "並べた文が失敗しうるときの結果については、何も述べない。並べたものから、解析器に渡す文を切り出すこと（cutItems）が意味を変えないことは、定理では述べない。反例と、正常実行が未証明のまま証明された事後条件は、計算した回数が正しいことに依る。FOR の回ごとの値については、別の条件で述べる。回数がデータで決まる繰り返しは断る。"
           scene := some {
             who := "国ごとの読み込みを、FOR で繰り返すスクリプトを検証しようとしたデータ開発者"
             situation := "1 回分の文だけを見た証明で、全部の回について確かめたことになるのかを知りたい"
@@ -1827,17 +1829,19 @@ def requirements : List Entry := [
           technical := [.list [
             "文ごとに役目（Aim）を記録し、解析の結果を、変数を残したまま読んだ文が、役目のとおりの形であることを計算で確かめる（item_aimed）。",
             "この形の文は、条件の式の結果が TRUE か、FALSE か NULL か、エラーかに応じて、続くか、失敗するか、変数に真偽を入れるかの、求められた結果をどれも許す（permits）。",
-            "分岐の中の SET、DECLARE などの、値を入れる文は、分岐の変数が真なら、書かれた式だけの文の結果をどれも許し（guarded_open）、偽なら、変数の前の値を入れ直して成功することを許す（guarded_shut）。"]]
+            "分岐の中の SET、DECLARE などの、値を入れる文は、分岐の変数が真なら、書かれた式だけの文の結果をどれも許し（guarded_open）、偽なら、変数の前の値を入れ直して成功することを許す（guarded_shut、guarded_stays）。",
+            "分岐のあるスクリプトの全体については、書かれたとおりの道筋で成功して終わる結果が、書いた文の並びでも許され、失敗しうるなら、並びも失敗しうる（written_permits）。違うのは、条件の変数、通らない分岐で宣言した変数（NULL を持つ）、通らない分岐が書くテーブルの、前と同じ行だけである。"]]
           limits := [.list [
             "向きは、求められた結果が許されることだけである。書いた文が、それより多くの結果を許すことはありうる。IF の値を選ぶ前に、選ばれない側の式がエラーになることを、解析木の意味が許すからである。",
-            "文の並び全体が、IF や CASE の道筋のとおりに進むことは、文ごとのこの命題からは出ない。並びの理屈（flat_ok）は、文と条件を抽象的なものとして証明してあり、この命題とつなぐ定理は無い。",
-            "guarded_shut は、変数の前の値が、書き込んでも変わらない値であることを仮定する。"]]
+            "written_permits は、読んだ文の並びについての定理である。スクリプトを切り分けて解析に渡すところ（Script.items）が、その仮定のとおりの並びを作ることを述べる定理は無く、信頼する。",
+            "written_permits の仮定：どの文と条件にも、何らかの結果がある。分岐の中で宣言する変数は、それより前に値を持っていない。条件を付けて書いた INSERT、UPDATE、MERGE などの対象のテーブルは、在って、行が列に合う。"]]
           trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
           scene := some {
             who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"
             situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
             wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
-        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.GoogleSql.Tree.guarded_open, ``Flowtract.GoogleSql.Tree.guarded_shut] },
+        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.GoogleSql.Tree.guarded_open, ``Flowtract.GoogleSql.Tree.guarded_shut,
+          ``Flowtract.GoogleSql.Tree.guarded_stays, ``Flowtract.GoogleSql.Tree.written_permits] },
       { title := "1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す",
         description := {
           summary := "SET (a, b) = 式 と、EXECUTE IMMEDIATE … INTO a, b は、変数ごとの列や文に書き直して検証する。"
@@ -1856,7 +1860,23 @@ def requirements : List Entry := [
             who := "計算した SQL の結果を、件数と合計の 2 つの変数に受け取るスクリプトを検証するデータ開発者"
             situation := "2 つの変数の値が入れ替わって扱われていないかが気になる"
             wants := "どの変数にも、その場所の列の値が入るものとして検証されていると分かる" } },
-        statements := [``Flowtract.GoogleSql.Tree.fields_permits, ``Flowtract.GoogleSql.Tree.layered_permits, ``Flowtract.GoogleSql.Tree.item_into, ``Flowtract.GoogleSql.Tree.picks_permits, ``Flowtract.GoogleSql.Tree.held_permits] }],
+        statements := [``Flowtract.GoogleSql.Tree.fields_permits, ``Flowtract.GoogleSql.Tree.layered_permits, ``Flowtract.GoogleSql.Tree.item_into, ``Flowtract.GoogleSql.Tree.picks_permits, ``Flowtract.GoogleSql.Tree.held_permits] },
+      { title := "定数の配列についての FOR は、問い合わせの行の数だけ書き並べてあり、どの回の変数の値も、問い合わせのその場所の行である",
+        description := {
+          summary := "FOR の問い合わせそのものも解析に渡し、回ごとに書いた定数と、列の名前、型、値を比べる。違っていれば断る。"
+          technical := [.list [
+            "FOR の 1 回分は、その問い合わせと、変数に値を入れる文の 2 つに書き直す（row_pieces）。",
+            "問い合わせに許される結果は、解析の結果から読んだ定数の行を、並べ替えたものに限り、失敗は無い。書いた回数はその行の数と同じで、変数に入れる文に許される結果は、その回の行だけである（for_round）。"]]
+          limits := [.list [
+            "FOR が配列の要素を、その順に取ることは信頼する。公式の文書は、UNNEST の行の順序を定めていない。",
+            "for_round は、問い合わせと、すぐ後の文についての定理である。書き並べた全部の回が、0 回目から順に並んでいることを述べる定理は無い。",
+            "対象は、定数の配列の列だけを選ぶ FOR である。ほかの問い合わせの FOR は断る。"]]
+          trust := "変数に入れる文の後の、変数の読み取り。"
+          scene := some {
+            who := "国の一覧を FOR で回して、国ごとの行を書くスクリプトを検証するデータ開発者"
+            situation := "Flowtract が、一覧の要素を 1 つ落としたり、別の列の値を入れたりしていないかが気になる"
+            wants := "どの回も、書いたとおりの要素で検証されていると分かる" } },
+        statements := [``Flowtract.GoogleSql.Tree.row_pieces, ``Flowtract.GoogleSql.Tree.for_round] }],
     theorems := [``Flowtract.Assess.collected_step, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",

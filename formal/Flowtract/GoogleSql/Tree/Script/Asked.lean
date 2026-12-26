@@ -142,6 +142,9 @@ theorem steps_recalled {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → 
   · refine retains_ok ?_
     split <;> exact fun _ h => h
   · exact retains_ok fun _ h => h
+  · refine retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ e => retains_ok ?_
+    obtain ⟨_, _, _, _, _, rfl⟩ := await_ok e
+    exact fun _ h => h
   · split <;> exact retains_bind fun _ _ => retains_ok fun _ h => h
   · refine retains_ok ?_
     unfold Scope.inZone
@@ -158,26 +161,8 @@ theorem steps_recalled {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → 
 theorem item_leaves {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.replaced = x.2.replaced ∧
       ∀ n, (r.2.table? n).map (·.form) = (x.2.table? n).map (·.form) := by
-  unfold Script.Item.read at h
-  replace h := (withReasons_ok.1 h).2
-  split at h
-  · cases h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
-  split at h2
-  · cases h2
-  cases h2
-  unfold Script.Item.effect at h1
-  obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
-  obtain ⟨os, -, h6⟩ := bind_ok.1 h4
-  dsimp only at h6
-  have e : y.2 = z.2 := by
-    repeat (split at h6; · cases h6)
-    cases h6; rfl
-  exact ⟨z, h3, by rw [← e]; exact unzoned_recalled y.2, fun n => by rw [← e]; exact unzoned_form y.2 n⟩
+  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  exact ⟨z, p.steps, unzoned_recalled z.2, unzoned_form z.2⟩
 
 theorem item_kept {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : s.replaced ⊆ r.2.replaced := by
   obtain ⟨x, h1, h2, -⟩ := item_leaves h

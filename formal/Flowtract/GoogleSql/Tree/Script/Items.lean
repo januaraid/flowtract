@@ -140,7 +140,7 @@ structure ProcCall where
 * `leave` — 後ろに何も無い RETURN。何もしない
 * `subject` — `CASE x` の `x`。`value` は、式の場所
 * `test` — IF、ELSEIF、WHEN の条件。`subject` は、`CASE x` の `x` の場所の始まり。`x` が無ければ「なし」
-* `row` — FOR の 1 回分。変数 `name` に、項目の名前と、書かれた型の場所と、値の場所の並び `fields` の STRUCT を入れる
+* `row` — FOR の `rounds` 回のうち、`round` 回目（0 から）の分。変数 `name` に、項目の名前と、書かれた型の場所と、値の場所の並び `fields` の STRUCT を入れる。`query` は、FOR の問い合わせの場所
 * `close` — ブロックの終わり。`names` は、そこで終わる変数
 * `execute` — `EXECUTE IMMEDIATE`
 * `call` — スクリプトが作った手続きの呼び出しの始まり。`back` は、その終わり
@@ -160,7 +160,7 @@ inductive Shape where
   | leave
   | subject (value : Nat × Nat)
   | test (subject : Option Nat) (value : Nat × Nat)
-  | row (name : String) (fields : List (String × Option (Nat × Nat) × (Nat × Nat)))
+  | row (name : String) (fields : List (String × Option (Nat × Nat) × (Nat × Nat))) (query : Nat × Nat) (round rounds : Nat)
   | close (names : List String)
   | execute (x : Execute)
   | call (c : ProcCall)
@@ -551,7 +551,7 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
           let name ← identifier x
           let start ← spanOf 16 z
           let stop ← spanOf 16 q
-          .ok (.each (rows.map fun fields => ⟨.row name fields, (start.1, stop.2), away⟩) ((← all body).append (onePart (.close [name]) (0, 0))) .done))
+          .ok (.each (rows.zipIdx.map fun (fields, k) => ⟨.row name fields stop k rows.length, (start.1, stop.2), away⟩) ((← all body).append (onePart (.close [name]) (0, 0))) .done))
       | _, _, _, _, _ => refuse (.inconsistent z.type "a loop of an unknown form")
 
 /-- 意味: 構文木の文 1 つを、分岐とハンドラーと繰り返しのあるスクリプトにする。ほかの扱わない種類の文は `Shape.other` にし、実行される所に
@@ -735,7 +735,8 @@ structure Held where
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
 モデルの外で確かめることがある文で、`made` は、その文が作る手続きの名前、`answered` は、契約の述べる効果で置き換えた処理の名前（手続きの名前か、書かれたままの EXECUTE IMMEDIATE の文）。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
 `zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。`into` は、問い合わせのただ 1 つの行の値を変数に入れる、Flowtract が書いた文。
-`place` があれば、その場所を読む。 -/
+`place` があれば、その場所を読む。`listed` は、`rounds` 回繰り返す FOR の問い合わせで、すぐ後に、`round` 回目（0 から）の値を変数に入れる文が続く。
+何もしないが、その値が問い合わせの行と同じかどうかを確かめるために読む。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
   | declare (names : List String) (value : Bool)
@@ -745,6 +746,7 @@ inductive ItemKind where
   | noted (note : String) (made answered : List String)
   | transaction (begins : Bool) (undone : Option (List String))
   | zone (name : Option String)
+  | listed (round rounds : Nat)
   | into (name : String) (place : Option Held)
   deriving DecidableEq, Repr
 
@@ -785,7 +787,22 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. | .zone _ => true
-  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .transaction .. => false
+  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .transaction .. | .listed .. => false
+
+/-- 意味: `SELECT 式, …` の値を、1 つずつ別の変数に入れる文であること。 -/
+def ItemKind.assigns : ItemKind → Bool
+  | .declare .. | .set _ | .fields _ => true
+  | _ => false
+
+/-- 意味: STRUCT の値のフィールドを、1 つずつ別の変数に入れる文であること。 -/
+def ItemKind.takesFields : ItemKind → Bool
+  | .fields _ => true
+  | _ => false
+
+/-- 意味: FOR の問い合わせであること。 -/
+def ItemKind.lists : ItemKind → Bool
+  | .listed .. => true
+  | _ => false
 
 /-- 意味: 変数の名前は、大文字と小文字を区別しない。 -/
 def variableKey (n : String) : String := n.map Char.toLower
@@ -867,7 +884,7 @@ def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) : Shape �
     .ok (x.1, x.2, known)
   | .subject v => do
     .ok (.declare [caseName v.1] true, "SELECT " ++ whenOpen gate ("(" ++ (← spanText sql v) ++ ")") "NULL", ← known.withOwn (caseName v.1) none)
-  | .row name fields => do
+  | .row name fields .. => do
     let vs ← mapV (fun (f : String × Option (Nat × Nat) × (Nat × Nat)) => do
       let t : Option String ← match f.2.1 with
         | some t => (spanText sql t).map some
@@ -1021,7 +1038,7 @@ def Cutting.after (st : Cutting) (sql : String) (gate : Option Nat) : Shape → 
   | .declare names _ (some v) => st.value sql gate names v
   | .set name v => st.value sql gate [name] v
   | .declare names _ none | .fields names _ => st.forget names
-  | .row name fields =>
+  | .row name fields .. =>
     let st' := st.forget [name]
     { st' with texts := (fields.filterMap fun f => ((textAt sql f.2.2).bind (guessText [])).map fun v => (variableKey name ++ "." ++ variableKey f.1, v)) ++ st'.texts }
   | _ => st
@@ -1316,6 +1333,9 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
         refuse (.value "script" "SET" "@@time_zone in a procedure" "SET @@time_zone in the script itself; the documents do not say which time zone holds after the CALL")
       let y ← c.item sql whole st.known
       .ok (⟨y.1, y.2.1, st.hides⟩, [], { st with zoned := true })
+    | .plain (.row name fields q k n) => do
+      let y ← c.item sql whole st.known
+      .ok (⟨.listed k n, ← spanText sql q, st.hides⟩, [⟨y.1, y.2.1, st.hides⟩], (st.after sql c.gate (.row name fields q k n)).typed y.2.2)
     | .plain s => do
       if s.sets.any fun n => st.hides.contains (variableKey n) then
         refuse (.value "script" "SET" "a variable of the script in a procedure, which does not see it" "a variable or a parameter of the procedure")
@@ -1473,7 +1493,7 @@ def Shape.assigns (sql : String) : Shape → List String
   | .declare names .. => names
   | .set name _ => [name]
   | .fields names _ => names
-  | .row name _ => [name]
+  | .row name .. => [name]
   | .close names => names
   | .execute x => x.into
   | .call c => c.params.map (·.name)
