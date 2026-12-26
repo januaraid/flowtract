@@ -99,7 +99,7 @@ def ReadRefusal.describe : ReadRefusal → String
       " is not written in an accepted form: a constant with a date or a time may name no time zone but UTC, an offset such as +09:00," ++
       " or a name at the end of a time for which its rules are known (Asia/Tokyo from 1952 on, America/New_York from 1970 to 2026, …), and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"
   | .folded t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
-      " has a value the analyzer computed from a text, and BigQuery may compute another one. Write a date, a time or a number in the documented form, with at most six digits after the point of a second" ++
+      " has a value the analyzer computed, and BigQuery may compute another one. Write a date, a time or a number in the documented form, with at most six digits after the point of a second" ++
       " and, for a NUMERIC, without a negative exponent"
   | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
       " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted, nor SAFE. before it)"
