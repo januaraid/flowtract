@@ -857,6 +857,92 @@ theorem step_said {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
   obtain ⟨_, _, _, hp, _⟩ := hd.read e he
   exact ⟨fun h => hp _ h (alone_toConfirm _ w), fun h => hp _ h (replaceable_toConfirm w), fun h => hp _ h (conflict_toConfirm _ w)⟩
 
+/-- 題名: 行を変える文が受け付けられるのは、その対象が、文の前に見えるテーブルの 1 つのときだけである
+
+変数:
+* `s` — 文の前に見えるもの
+* `t` — 文の対象の写し
+* `r` — 照らし合わせた対象 -/
+theorem target_there {s : Scope} {t : GoogleSql.Tree.RawTarget} {r : GoogleSql.Tree.Target × GoogleSql.Tree.ScopeTable} (h : s.targetOf t = .ok r) :
+    r.2 ∈ s.tables ∧ r.2.name = t.2.1 := by
+  unfold GoogleSql.Tree.Scope.targetOf at h
+  split at h
+  · cases h
+  · rename_i x hx
+    split at h
+    · cases h; exact ⟨List.mem_of_find?_eq_some hx, by simpa using List.find?_some hx⟩
+    · cases h
+
+theorem there_toConfirm {t : GoogleSql.Tree.ScopeTable} : ∀ x ∈ t.thereNotes, GoogleSql.Tree.toConfirm x = true := by
+  intro x hx
+  rcases List.mem_cons.1 hx with rfl | hx
+  · refine GoogleSql.Tree.letter_toConfirm (c := 'T') ?_ rfl
+    simp only [String.toList_append, List.append_assoc]; rfl
+  · unfold GoogleSql.Tree.roundingNotes at hx
+    dsimp only at hx
+    split at hx
+    · cases hx
+    · cases List.mem_singleton.1 hx
+      refine GoogleSql.Tree.letter_toConfirm (c := 'T') ?_ rfl
+      simp only [String.toList_append, List.append_assoc]; rfl
+
+/-- **No table outside the closure is taken to be there without saying so.** What a statement can need is in the scope before it: a table that is not is refused (`target_there`). Before the first
+statement of a script the scope has the declared tables the statements write beside the node's own, and on an update the table of the node, nothing else. Of each of the declared ones the report asks
+that it is there, with its columns, whatever the statements do with it: also where they read no row of it, as TRUNCATE and an INSERT after it do.
+
+題名: 渡された変換が、最初の文の前から在るとするテーブルは、更新のときのノード自身のテーブルと、文が書く宣言されたほかのテーブルだけで、後者のそれぞれが在り、宣言の列と制限を持つことは、いつも、ノードの名前とともに、外部で確認する前提に載っている
+
+文がその行を読むかどうかにはよらない。宣言されたテーブルの行についての前提（`Verify.schemaHolds`）は、行を読む文があるときだけ、別に加わる。
+
+述べていないこと: 実際のテーブルが在ること。無ければ、書く文は失敗するか、`CREATE TABLE IF NOT EXISTS` が作ったものに書く。その実行は、保証の範囲の外にある。読み飛ばした文（`GRANT`、`ALTER TABLE … SET OPTIONS`）の
+対象が在ることは、その文が成功するという前提に含まれる（`step_passed`）。更新のときのノード自身のテーブルについては、`Verify.statePremise` が述べる。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `ds` — 記述子
+* `cs` — 渡された契約の全体
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `tables` — 解析のときに宣言した表
+* `t` — 最初の文の前に在るとするテーブル。例: `p.log.runs`
+* `x` — それについて外で確かめることの文
+* `path` — 実行の種類
+* `before` — 最初の文の前に見えるもの
+* `texts` — ジョブの文字列 -/
+theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
+      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
+          (∀ t ∈ besideTables raw tables, ∀ x ∈ t.thereNotes, (n.name, x) ∈ d.statementPremises) ∧
+          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+            ∀ t ∈ before.tables, t ∈ besideTables raw tables ∨ (path = "incremental" ∧ t.name = raw.name)) := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn' => ?_⟩
+  obtain ⟨e, hed, he⟩ := hd.named n hn'
+  obtain ⟨sql, hm, hq, h2, -⟩ := hd.read e hed
+  refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun h => ?_⟩
+  obtain ⟨tables, h1, h3⟩ := hq.2 h
+  refine ⟨tables, h1, fun t ht x hx => ?_, fun path before texts hs t ht => ?_⟩
+  · obtain ⟨⟨before, texts, hs⟩, -⟩ := h1
+    obtain ⟨cs, s, hj, hk⟩ := h3 _ _ _ hs
+    have h4 : x ∈ before.notes := by
+      generalize hp : "create" = path at hs
+      cases hs with
+      | update => exact absurd hp (by decide +kernel)
+      | _ => exact List.mem_flatMap.2 ⟨t, ht, hx⟩
+    exact he ▸ h2 x (hk.notes (hj.carry (p := (·.notes)) (fun h _ => GoogleSql.Tree.item_noted h _) (fun _ => rfl) h4)) (there_toConfirm x hx)
+  · cases hs with
+    | update =>
+      rcases List.mem_append.1 ht with ht | ht
+      · cases List.mem_singleton.1 ht
+        exact .inr ⟨rfl, rfl⟩
+      · exact .inl ht
+    | _ => exact .inl (by simpa [GoogleSql.Tree.Scope.start] using ht)
+
 /-- **Where all statements of a run are taken to find one content of a table that a node writes, the report says what that rests on.**
 
 題名: 渡された変換が、前後の文の書くテーブルについて、どの文も、ノードの前の同じ内容か、そのノードの書いたものを見つけるとするなら、ほかの誰もそのテーブルを書かないことが、ノードの名前とともに、外部で確認する前提に載っている

@@ -2394,7 +2394,8 @@ A statement around the query of a node can write a table that no node makes (`Ad
 what it wrote, if no other entry of the project writes the table. If one does (`Adapter.RawNode.shared`), every statement that changes the table works on a copy of the rows found at that moment
 (`GoogleSql.Tree.onCopies`), and every reading of the table finds any rows of the declared columns. No other node may read the table without writing it, and several nodes of the closure
 may write it only if none leaves a content of its own to the statements after it: a statement that makes the table does. One that does nothing but create the table where it is missing, and does not read it,
-stands beside every other one: the table is there before the run, by the premise about its schema. -/
+stands beside every other one: that the table is there before the run, with the declared columns, is among the premises about the statements of every node that writes or creates it
+(`GoogleSql.Tree.ScopeTable.thereNotes`, `Translate.step_there`). It is no hypothesis of a goal, unless a statement reads rows of the table. -/
 
 /-- 意味: ノード `d` のどの場合のどの文も、テーブル `w` に行を加えるだけか、`w` を読まないこと。 -/
 def Done.onlyAppends (d : Done) (w : String) : Bool := addsOnly d.raw.name d.source w

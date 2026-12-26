@@ -330,10 +330,13 @@ def ScopeTable.limitNotes (t : ScopeTable) : List String :=
     ["If the table " ++ t.name ++ " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: " ++ ", ".intercalate ls ++
       "; the other columns have none."] ++ roundingNotes t.name ((t.cols.map (·.1)).zip t.limits)
 
-/-- 意味: 文が書いてよい、対象のほかの、前からあるテーブルについて、外で確かめること。在ることと、列の制限と、書く値の丸め方。 -/
+/-- 意味: 列の名前と型を、`n INT64, model STRING` のように並べた文字列。 -/
+def columnsText (cs : List (String × Ty)) : String := ", ".intercalate (cs.map fun c => c.1 ++ " " ++ (c.2.sql?.map (·.text)).getD "of another type")
+
+/-- 意味: 文が書いてよい、対象のほかの、前からあるテーブルについて、外で確かめること。在ることと、列と、その制限と、書く値の丸め方。 -/
 def ScopeTable.thereNotes (t : ScopeTable) : List String :=
-  ("The table " ++ t.name ++ ", which a statement around the query writes, is there before the run, with the columns of its declaration in this order" ++
-    (if t.limitTexts.isEmpty then ", without NOT NULL, a length or a precision." else " and exactly these limits: " ++ ", ".intercalate t.limitTexts ++ ".")) ::
+  ("The table " ++ t.name ++ ", which a statement around the query writes, is there before the run, with exactly the columns of its declaration, in this order: " ++ columnsText t.cols ++
+    (if t.limitTexts.isEmpty then "; none of them has NOT NULL, a length or a precision." else "; it has exactly these limits: " ++ ", ".intercalate t.limitTexts ++ ".")) ::
     roundingNotes t.name ((t.cols.map (·.1)).zip t.limits)
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、文が書いてよい、対象のほかの、
@@ -342,6 +345,15 @@ def Scope.start (target : String) (existing : Option ScopeTable) (others : List 
   { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others, notes := others.flatMap (·.thereNotes) }
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
+
+/-- 意味: `CREATE TABLE IF NOT EXISTS` が、前から在るとしたほかのテーブル `name` を、宣言と違う列 `cols` で作ることの記録。名前の大文字と小文字は区別しない。同じ列か、前から在るとしていないテーブルなら、無い。 -/
+def Scope.unlikeNotes (s : Scope) (name : String) (cols : List (String × Ty)) : List String :=
+  let key (cs : List (String × Ty)) := cs.map fun c => (LetterCase.letterKey c.1, c.2)
+  match s.table? name with
+  | some t => if t.made || name == s.target || key t.cols = key cols then [] else
+      ["The declaration of the table " ++ name ++ " and a CREATE TABLE IF NOT EXISTS of this node do not agree. Declared: " ++ columnsText t.cols ++ ". Written in the statement: " ++ columnsText cols ++
+        ". Flowtract takes the declared columns: the table is there, and the statement leaves it as it is. Confirm outside which columns the table has; where it is missing, the statement makes one that is not the declared one. Correct the one that is wrong."]
+  | none => []
 
 def Scope.var? (s : Scope) (n : String) : Option ScopeVar := s.vars.find? fun v => variableKey v.name == variableKey n
 
@@ -2443,7 +2455,8 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .truncate t => do
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
-  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c })
+  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++
+      if c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS" then s.unlikeNotes (pathName c.1.1.2.1) (c.1.2.2.1.map fun d => (d.1, d.2.1)) else [] })
   | .function f => s.functionOf f
   | .drop object quiet path _ =>
     let name := pathName path
