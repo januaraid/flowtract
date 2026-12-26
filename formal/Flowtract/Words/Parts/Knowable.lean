@@ -30,12 +30,12 @@ reading_phrase knParens (n : Adapter.RawNode) : "{n}のテーブルを作る文�
 reading_phrase knWholeText (n : Adapter.RawNode) (q : String) : "クエリ{q}から{n}のテーブルかビューを作る文"
   note "契約の列と主キー、分割とクラスタ化の句、OPTIONS を、設定から書く。ビューも、テーブルを作る文として書く。" := n.wholeText q
 reading_phrase knBareStatement (s : String) : "文{s}から、終わりの空白、注釈、セミコロンを除いたもの" := Adapter.bareStatement s
-reading_phrase knCreations (n : Adapter.RawNode) : "{n}の作成と全件更新のために、ツールが設定から書く、テーブルを作る文の一覧" := n.creations
+reading_phrase knCreations (n : Adapter.RawNode) : "{n}の作成と全件更新のために、ツールが設定から書く、テーブルを作る文の、解析する形と送る形の組の一覧" := n.creations
 reading_phrase knSent (x : Translate.Mentioned) : "{x}について解析を求める文" := x.sent
 reading_phrase knCreatedQuery (m : Proto.Msg) : "答え{m}がテーブルを作る文のものなら、その中の問い合わせ"
   note "ほかの答えと、問い合わせのほかの部分がテーブルを読む答えでは、答えのまま。" := GoogleSql.Tree.createdQuery m
 reading_phrase knUndecorated (m : Proto.Msg) : "答え{m}がテーブルを作る文のものなら、既定の丸め方のほかの OPTIONS を除いたもの" := GoogleSql.Tree.undecorated m
-reading_phrase knOwn (t : Translate.Desk) : "{t}で、ツールが設定から書く、テーブルを作る文の一覧" := t.own
+reading_phrase knOwn (t : Translate.Desk) : "{t}で、ツールが設定から書く、テーブルを作る文の、解析する形と送る形の組の一覧" := t.own
 reading_phrase knView (t : Translate.Desk) (it : GoogleSql.Tree.Script.Item) (m : Proto.Msg) : "文{it}の答え{m}のうち、文の意味として読むもの（環境は{t}）"
   note "ツールが設定から書いた文では、OPTIONS を除いたもの。" := t.view it m
 reading_phrase knReads (t : Translate.Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Script.Item) (m : Proto.Msg) :

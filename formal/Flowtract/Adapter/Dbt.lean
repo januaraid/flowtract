@@ -2067,12 +2067,6 @@ def expiryProblems (e : Json) : List (String × String) :=
 def plainContract (e : Json) : List ContractColumn :=
   if (contractOf e).all fun c => nameText c.name && typeText c.dataType then contractOf e else []
 
-/-- BigQuery refuses an unknown type wherever dbt writes it.
-
-意味: dbt が列を比べるかが分からないモデル（`snapshot` と、プログラムがテーブルを作るもの）で、契約に書かれた型だけを解析器に確かめさせるために、解析する文に書き足す設定。 -/
-def typesOnly (e : Json) : List (String × String) :=
-  if (plainContract e).isEmpty then [] else [("dbt_contract_types", contractTypes (plainContract e))]
-
 /-- The expiration of a materialized view with `hours_to_expiration` is a time that dbt computes itself; it is not in this text (`hoursFit` is its rule).
 
 意味: dbt が、テーブルかビューを作る文の `OPTIONS` に書く設定の、名前と値の文字列。断られる値のもの（`optionProblems`、`labelProblems`、`expiryProblems`）は除く。 -/
@@ -2898,7 +2892,7 @@ def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : 
     expires := if isProgramTable e then expiryOf e else n.expires
     layout := if isProgramTable e then layoutOf e else n.layout
     clauses := if isProgramTable e then (if e.getStr? "language" == some "python" then "" else clausesOf e) else n.clauses
-    options := if isProgramTable e then (if e.getStr? "language" == some "python" then [] else optionsOf e ++ typesOnly e) else n.options
+    options := if isProgramTable e then (if e.getStr? "language" == some "python" then [] else optionsOf e) else n.options
     declaredUnsupported := if isProgramTable e then programReasons ctx inc fr e ++ n.declaredUnsupported else n.declaredUnsupported }
 
 /-- 意味: 要素を読み取ったノードの種別。プログラムが作るテーブルのモデルはテーブル、ほかは `nodeKind`。 -/
@@ -3281,7 +3275,7 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         { query := some q, strategy := (configOf e).getStr? "strategy"
           uniqueKey := DeclaredKey.ofJson ((configOf e).get? "unique_key")
           update := .byStatement, fullRefresh := .never, refresh := none, statement := .snapshot u }
-      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, options := optionsOf e ++ typesOnly e, layout := layoutOf e
+      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, options := optionsOf e, layout := layoutOf e
       declaredUnsupported := snapshotUnsupported ctx inc fr e }
   | code, _ =>
     { name := nameOf "alias" e, kind := .other "snapshot", aliases := [], declaredDeps := (depsOf ctx e).eraseDups
