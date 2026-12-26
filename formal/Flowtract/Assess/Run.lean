@@ -77,6 +77,8 @@ structure Input where
   declared : Option (String × Json × String)
   contracts : Option (String × Json × String) := none
   metadata : Option (Except String Json)
+  /-- `Project.collecting`. -/
+  collects : Bool := false
   bundle : Translate.Bundle
   descriptor : ByteArray
 
@@ -277,6 +279,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     versions := tables.filter fun t => GoogleSql.Tree.current t.table != t.table
                     contracts
                     nodeMetadata
+                    collecting := i.collects
                     graph := { nodes := content.nodes.map (Adapter.RawNode.toNode (fun _ => []) fun _ => "")
                                sources := content.sources } }
                 let done (names : List String) (defective : List (RawNode × Defect × List Defect))
@@ -530,8 +533,9 @@ def isFinal (reports : Std.HashMap String NodeReport) (nodes : List RawNode) : S
   fun x => !read.contains x
 
 /-- 意味: 診断する対象。対象が指定されていればそのノード、いなければ、テーブルやビューを作るすべての
-ノード（欠陥のあるノードも含む）。 -/
+ノード（欠陥のあるノードも含む）。答えを集めるだけの実行では、どの対象も診断しない。 -/
 def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
+  if b.project.collecting then [] else
   match b.target with
   | some t => (b.given.look t).toList
   | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter makesTable
@@ -545,9 +549,10 @@ def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option
 def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
     (s : State) : Result :=
   let final := isFinal s.done b.content.nodes
-  let once := b.once pool
+  -- without a target the statements are not converted
+  let once := Thunk.mk fun _ => b.once pool
   { nodes := s.finished.reverse
-    targets := (targetsOf b).map fun n => judgeOne b once asked pool s.done (final n.name) n }
+    targets := (targetsOf b).map fun n => judgeOne b once.get asked pool s.done (final n.name) n }
 
 /-- 題名: 結果の中で「範囲内」とされた対象は、どれも、この実行のスキーマと解析器の答えのもとで変換が渡される。成果物に欠陥のあるノードが無ければ、その変換は `translate` のものである
 
@@ -570,6 +575,7 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
         ∀ cs, Translate.contractsOf sha (targetInput b pool t.name t.closure) = .ok cs →
           ∀ p, GoogleSql.Tree.Pipeline.conv (T.caseDecls cs p) (T.trees.nodes p) (T.trees.final T.target) = .ok (T.stages.closure p)) := by
   obtain ⟨n, _, rfl⟩ := List.mem_map.1 ht
+  simp only [Thunk.get] at h ⊢
   obtain ⟨C, f, tf, T, hC, hT, hs, hr, he⟩ := inRange_translates b (b.once pool) asked pool s.done _ n h
   have hname : ∀ f, (judgeOne b (b.once pool) asked pool s.done f n).name = n.name ∧
       (judgeOne b (b.once pool) asked pool s.done f n).closure = C := by
@@ -650,8 +656,24 @@ inductive Turn where
   | done (r : Result)
   | failed (message : String)
 
+/-- 意味: 要求を送ったことを書き留める。名前には、最初に送った要求の識別値が残る。同じ名前で別の要求を送っても、前の答えがその要求への答えに見えることはない。 -/
 def Session.ask {sha : ByteArray → String} (s : Session sha) (rs : List Translate.Request) : Session sha :=
-  { s with asked := rs.foldl (fun h r => h.insert r.id (sha r.payload)) s.asked }
+  { s with asked := rs.foldl (fun h r => h.insertIfNew r.id (sha r.payload)) s.asked }
+
+/-- **A name keeps the digest of the request it was first asked with.** `Session.next` takes one answer per name, so the digest and the answer
+belong together as long as the shell answers every request of a step. -/
+theorem Session.ask_first {sha : ByteArray → String} {s : Session sha} {x d : String} (h : s.asked[x]? = some d) :
+    ∀ rs : List Translate.Request, (s.ask rs).asked[x]? = some d := by
+  intro rs
+  unfold Session.ask
+  dsimp only
+  generalize s.asked = m at h
+  induction rs generalizing m with
+  | nil => exact h
+  | cons r rs ih =>
+    refine ih _ ?_
+    have hm : x ∈ m := Std.HashMap.mem_iff_isSome_getElem?.2 (by rw [h]; rfl)
+    rw [Std.HashMap.getElem?_insertIfNew, ite_eq_right (fun e => e.2 (by rw [show r.id = x by simpa using e.1]; exact hm)), h]
 
 /-- 意味: いまある答えで進めるだけ進め、次の要求か結果を返す。 -/
 def Session.advance {sha : ByteArray → String} (s : Session sha) : Session sha × Turn :=
@@ -777,9 +799,12 @@ theorem targets_reported {sha : ByteArray → String} (b : Base sha) (x : Sessio
   obtain ⟨n, hn, rfl⟩ := List.mem_map.1 ht
   have hname : ∀ f, (judgeOne b (b.once pool) asked pool st.done f n).name = n.name := by
     intro f; unfold judgeOne; dsimp only; split <;> rfl
+  simp only [Thunk.get]
   rw [hname]
   apply hall
   unfold targetsOf at hn
+  split at hn
+  · cases hn
   rw [hb] at hn
   rcases List.mem_append.1 (List.mem_filter.1 hn).1 with hn | hn
   · exact List.mem_append_left _ (List.mem_map_of_mem hn)

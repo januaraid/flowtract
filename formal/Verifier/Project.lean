@@ -207,14 +207,14 @@ def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=
 /-- The value of a constant whose type is `List T`, written as such, as the list of its elements. -/
 def listConstant (env : Environment) (constant element : Name) : Except String (List Expr) := do
   let c := constant.toString
-  if let some t := shapeFault? env then
-    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
   let some ci := env.find? constant
     | throw s!"{c}: no such constant in the compiled project"
   let typeOk := match peel ci.type with
     | .app (.const ``List _) (.const t _) => t == element
     | _ => false
   if !typeOk then throw s!"{c}: the type of the constant is not List {element}"
+  if let some t := shapeFault? env then
+    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
   let some value := ci.value? | throw s!"{c}: the constant has no value"
   list c value
 
