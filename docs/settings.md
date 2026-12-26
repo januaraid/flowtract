@@ -26,10 +26,10 @@
 | 場所 | 受け付ける形 |
 | --- | --- |
 | Dataform の `additionalOptions`、dbt の `max_staleness`、`expiration_timestamp` | そのオプションが受け付ける種類の、1 つの値（下の表） |
-| dbt の `hours_to_expiration` | 0 以上の整数 |
+| dbt の `hours_to_expiration` | 1 以上の整数（0 では、作ったテーブルがすぐに消える）。マテリアライズドビューでは、dbt が計算に使うので、引用符の無い 0 より大きい数 |
 | dbt の `refresh_interval_minutes`、`partition_expiration_days` | 0 より大きい数 |
 | dbt の `require_partition_filter`、`enable_change_history`、`enable_refresh` | 真偽値 |
-| dbt の `kms_key_name` | 引用符も `\` も含まない文字列 |
+| dbt の `kms_key_name` | `projects/…/cryptoKeys/…` の形で、引用符も `\` も含まない文字列 |
 | 強制される契約の列（ビューも） | 名前 1 つと、型 1 つ |
 | 強制される契約の主キーと外部キー | 名前だけ。外部キーの `expression` は `テーブル (列, …)`。主キーの `expression` は空 |
 | dbt の関数（契約だけで扱う JavaScript・Python・集約関数でも）の引数と結果 | 名前 1 つと、型 1 つ。引数の型は `ANY TYPE` でもよい |
@@ -38,18 +38,21 @@
 | dbt のシードの `column_types` | 型 1 つ |
 | dbt のデータベース、スキーマ、テーブルの名前（最新の版のためのビューの名前も） | `.`、引用符、`$`、`\`、`*`、制御文字（改行など）を含まない文字列。ソースのテーブルの名前は、最後の 1 文字が `*` でもよい（ワイルドカードテーブル） |
 
-ツールは `OPTIONS` の値も書かれたとおりに文に入れるので、文字列の値には、文字列の中にも引用符が要る（`"description": "'orders of the shop'"`）。引用符が無ければ、テーブルを作る文がどの実行でも失敗する。引用符の無い 1 語（`orders`）だけは、BigQuery が `description` で受け付ける。`friendly_name` では確かめていないので、外で確認する前提として挙げる。
+ツールは `OPTIONS` の値も書かれたとおりに文に入れるので、文字列の値には、文字列の中にも引用符が要る（`"description": "'orders of the shop'"`）。引用符が無ければ、テーブルを作る文がどの実行でも失敗する。引用符の無い 1 語（`orders`）だけは、BigQuery が `description` と `friendly_name` で受け付ける。
+
+dbt の設定は、dbt がその種類のモデルについて送るものだけを調べる。たとえば `max_staleness`、`expiration_timestamp`、`refresh_interval_minutes`、`enable_refresh` を送るのは、マテリアライズドビューだけである。
 
 | オプション | 受け付ける値 |
 | --- | --- |
-| `description`、`friendly_name`、`kms_key_name`、`default_rounding_mode` | 引用符で囲んだ文字列 1 つ。テーブルの説明は 16,384 文字まで、列の説明は 1,024 文字まで（ほかの場所に書く説明も） |
-| `labels` | `[('team', 'sales'), …]`。64 組まで。キーと値は、BigQuery が許すもの |
+| `kms_key_name` | `'projects/…/cryptoKeys/…'` の形の文字列 1 つ |
+| `description`、`friendly_name`、`default_rounding_mode` | 引用符で囲んだ文字列 1 つ。テーブルの説明は 16,384 文字まで、列の説明は 1,024 文字まで（ほかの場所に書く説明も）。`OPTIONS` に書いた説明に `\` があれば、長さは数えない |
+| `labels` | `[('team', 'sales'), …]`。64 組まで。同じキーは 1 度だけ。キーと値は、BigQuery が許すもの |
 | `enable_change_history`、`require_partition_filter`、`enable_refresh`、`allow_non_incremental_definition` | `true` か `false` |
 | `partition_expiration_days`、`refresh_interval_minutes` | 0 より大きい数。指数の書き方は読まない |
-| `expiration_timestamp` | `TIMESTAMP '…'` か、`TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)` の形 |
-| `max_staleness` | `INTERVAL 4 HOUR` か `INTERVAL '4:0:0' HOUR TO SECOND` の形 |
+| `expiration_timestamp` | `TIMESTAMP '…'` か、`TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)` の形（0 は断る） |
+| `max_staleness` | `INTERVAL 4 HOUR` か `INTERVAL '4:0:0' HOUR TO SECOND` の形。文字列は、書いた部分の並びに合うもの。負の長さは断る |
 
-どのオプションにも `NULL` は書ける（BigQuery は、そのオプションを無視する）。ほかの式（`CONCAT(…)` など）は、正しく動くものでも断る。
+どのオプションにも `NULL` は書ける（BigQuery は、そのオプションを無視する）。関数の呼び出しを含む式（`CONCAT(…)`、`[STRUCT(…)]`、`TIMESTAMP('…', 'UTC')` など）と、`\` のある文字列は、Flowtract が計算しないので、値を挙げて、外で確認する前提とする。値がその場で分かるのに種類が違うものは断る。
 
 dbt が 2 度送るもののために、次のものは断る（4）。
 
@@ -57,7 +60,7 @@ dbt が 2 度送るもののために、次のものは断る（4）。
 - 契約を強制するモデルの、`_dbt_max_partition` を使うクエリ。列を比べる問い合わせには、この変数の宣言が無いので、実行が失敗する。代わりの書き方: `{{ this }}` から最大値を求めるサブクエリ。
 - 最新の版のモデルの、テーブルを読むか変える文か、一時的な関数を持つ `sql_header`（BigQuery は、一時的な関数のあるジョブでビューを作らせない）と、`enable_change_history: true`。dbt は、版の付かない名前のビューにも同じ設定を使う。マテリアライズドビューの `sql_header` は、このビューと一緒にだけ送られるので、何が書かれていても断る。`latest_version_pointer` の `enabled` を `false` にすれば、ビューは書かれない。
 
-dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、整数でない `hours_to_expiration` である。BigQuery が許さないラベルも断る（Dataform の `bigquery.labels` も）。キーと値は 63 文字まで、ASCII では小文字、数字、`_`、`-` だけ、キーは文字で始まり、1 つのテーブルに 64 個までである。`labels_from_meta` では、`meta` の `Sales Team` のような値がこれに当たる。
+dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、1 以上の整数でない `hours_to_expiration` である。BigQuery が許さないラベルも断る（Dataform の `bigquery.labels` も）。キーと値は 63 文字まで、ASCII では小文字、数字、`_`、`-` だけ、キーは文字で始まり、1 つのテーブルに 64 個までである。`labels_from_meta` では、`meta` の `Sales Team` のような値がこれに当たる。
 
 ## コンパイル結果に反映済みのもの
 
