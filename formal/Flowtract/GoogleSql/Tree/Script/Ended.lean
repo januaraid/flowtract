@@ -268,8 +268,16 @@ theorem textPieces_gone {sql : String} {st : Cutting} {x : Execute} {e t : Strin
         obtain ⟨body, hb, h⟩ := bind_ok.1 h
         first
         | (cases hb; done)
-        | (cases hb; cases h; exact all hh rfl (by simpa using Or.inr hh) rfl rfl)
-        | (cases h; exact all hh rfl (fun p hp => by rw [into_hides hb p hp]; exact List.mem_append_right _ hh) rfl rfl)
+        | (cases hb; cases h
+           refine all hh rfl (fun p hp => ?_) rfl rfl
+           rcases List.mem_append.1 hp with hp | hp
+           · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; exact List.mem_append_right _ hh
+           · cases List.mem_singleton.1 hp; exact List.mem_append_right _ hh)
+        | (cases h
+           refine all hh rfl (fun p hp => ?_) rfl rfl
+           rcases List.mem_append.1 hp with hp | hp
+           · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; exact List.mem_append_right _ hh
+           · rw [into_hides hb p hp]; exact List.mem_append_right _ hh)
 
 theorem effectPieces_gone {served : List Served} {st : Cutting} {what statement : String} {args : List String} {v : Nat → Option String} {all : Option (List String)}
     {start : Nat} {y} (h : effectPieces served st what statement args v all start = .ok y) (hg : st.Gone n) (ho : Dynamic.isOwn n = false) :
@@ -347,8 +355,14 @@ theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {
     split at h
     · split at h
       · cases h
-      · exact textPieces_gone h hg ho
-    · obtain ⟨_, -, h⟩ := bind_ok.1 h
+      · obtain ⟨_, h1, h⟩ := bind_ok.1 h
+        split at h
+        · cases h
+        cases h
+        exact textPieces_gone h1 hg ho
+    · split at h
+      · cases h
+      obtain ⟨_, -, h⟩ := bind_ok.1 h
       obtain ⟨z, h1, h⟩ := bind_ok.1 h
       cases h
       obtain ⟨-, h2, h3⟩ := effectPieces_gone h1 hg ho
