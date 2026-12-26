@@ -846,6 +846,11 @@ def ItemKind.assigns : ItemKind → Bool
   | .declare .. | .set _ | .fields _ => true
   | _ => false
 
+/-- 意味: DEFAULT の無い DECLARE であること。値は NULL で、作者の書いた式は無い。`DEFAULT NULL` は、これに当たらない。 -/
+def ItemKind.blank : ItemKind → Bool
+  | .declare _ false => true
+  | _ => false
+
 /-- 意味: STRUCT の値のフィールドを、1 つずつ別の変数に入れる文であること。 -/
 def ItemKind.takesFields : ItemKind → Bool
   | .fields _ => true

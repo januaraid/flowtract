@@ -44,6 +44,12 @@ reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前",
 reading_phrase whListed (k n : Nat) : "{n}回繰り返す FOR の、{k}回目（先頭が 0）の前に読む問い合わせという種類" := Tree.ItemKind.listed k n
 reading_phrase whDeclare (ns : List String) (b : Bool) : "変数{ns}の宣言という種類（DEFAULT があるか：{b}）" := Tree.ItemKind.declare ns b
 reading_phrase whItemKind (it : Tree.Script.Item) : "{it}の種類" := it.kind
+reading_phrase whBlank (k : Tree.ItemKind) : "{k}が、DEFAULT の無い DECLARE であるかどうか" := k.blank
+reading_phrase whOutputTypes (m : Proto.Msg) : "解析器の答え{m}の、出力の列の名前と型の並び（無ければ値なし）" := Tree.outputColumns? m
+reading_phrase whSteps (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) (read : Proto.Msg → Tree.V (Tree.RawStmt × List (Tree.Col × String))) :
+    "文{it}を、解析器の答え{m}から、読み方{read}で読んだ、することの並びと、その後に見えるもの（文の前に見えるもの：{s}、読めなければ断る理由）" := it.steps s m read
+reading_names Flowtract.GoogleSql.Tree.steps_blank : "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "m'" => "別の答え", "read" => "読み方",
+  "read'" => "別の読み方"
 reading_phrase whRow (x : String) (fs : List (String × Option (Nat × Nat) × (Nat × Nat))) (q : Nat × Nat) (k n : Nat) :
     "{n}回繰り返す FOR の{k}回目（先頭が 0）に、変数{x}へ、場所{fs}の定数を並べた STRUCT を入れる文という形（問い合わせの場所：{q}）" := Tree.Shape.row x fs q k n
 reading_phrase whPieces (d : List Tree.Served) (sql w : String) (st : Tree.Cutting) (c : Tree.Cut) :
