@@ -102,6 +102,15 @@ def guessOne (known : Texts) : (fuel : Nat) → List Piece → Option (String ×
                   | [] => none
             else none
           | [] => none
+        else if t.upper == "CAST" then
+          match rest with
+          | b :: inner =>
+            if b.is '(' then
+              (guessSum known n inner).bind fun x => match x.2 with
+                | a :: s :: c :: after => if a.upper == "AS" && s.upper == "STRING" && c.is ')' then some (x.1, after) else none
+                | _ => none
+            else none
+          | [] => none
         else if t.kind == .word && t.chars.all Char.isDigit then
           -- 007 is the number 7, whose text is another one
           if t.chars.length == 1 || t.chars.head? != some '0' then some (String.ofList t.chars, rest) else none
@@ -210,6 +219,43 @@ theorem fill_none : ∀ {ts : List Piece} {st : At} {n : Nat} {r : List Char}, f
 theorem fill_nil {s : String} {r : List Char} (h : fill [] .plain 0 (lex s.toList) = some r) : r = s.toList := by
   rw [fill_none h, lex_text]
 
+/-- 意味: `SELECT` の列の並びの中で、別名の無い式の終わりの次に来うる部分であること。 -/
+def endsItem (t : Option Piece) : Bool := t.all fun t =>
+  t.is ',' || t.is ')' || t.is '|' || ["FROM", "WHERE", "GROUP", "HAVING", "QUALIFY", "WINDOW", "ORDER", "LIMIT", "UNION", "INTERSECT", "EXCEPT"].contains t.upper
+
+/-- **A column without a name.** A parameter that is a column by itself, as in `SELECT ?`, gives the column no name. The variable in its place would give the column its own name, and
+a query around it that has the same parameter would then read the column. A call of COALESCE with one argument has the value of the argument and no name.
+
+意味: パラメーターを変数で置き換えた後の文字列の部分の並びのうち、`own` の名前が、それだけで `SELECT` の列になっている所を、`COALESCE(名前)` にした文字の並び。`selects` は、
+開いている括弧ごとに、`SELECT` の列の並びの中であること。`fresh` は、列の始まりであること。 -/
+def unnamed (own : String → Bool) : (selects : List Bool) → (fresh : Bool) → List Piece → List Char
+  | _, _, [] => []
+  | selects, fresh, t :: ts =>
+    let one := t.chars ++ unnamed own selects fresh ts
+    if t.isGap then one
+    else if t.is '(' then t.chars ++ unnamed own (false :: selects) false ts
+    else if t.is ')' then t.chars ++ unnamed own (selects.drop 1) false ts
+    else if t.upper == "SELECT" then t.chars ++ unnamed own (true :: selects.drop 1) true ts
+    else if t.upper == "FROM" then t.chars ++ unnamed own (false :: selects.drop 1) false ts
+    else
+      let inside := selects.headD false
+      if inside && fresh && (variable? t).any own && endsItem (ts.dropWhile (·.isGap)).head? then
+        "COALESCE(".toList ++ t.chars ++ ')' :: unnamed own selects false ts
+      else t.chars ++ unnamed own selects (inside && (t.is ',' || (fresh && ["ALL", "DISTINCT", "AS", "STRUCT"].contains t.upper))) ts
+
+/-- **A parameter behind LIMIT or OFFSET.** There a number has to stand. `values` are the variables with a guess of their value. The statement that is written then rests on the guess, so
+`Script.items` writes an ASSERT that the variable has this value before it.
+
+意味: パラメーターを変数で置き換えた後の文字列の部分の並びのうち、`LIMIT` か `OFFSET` のすぐ後にある変数を、`values` にある 0 以上の整数で置き換えた文字の並びと、置き換えた変数と
+その整数。`counts` は、すぐ前が `LIMIT` か `OFFSET` であること。 -/
+def counted (values : Texts) : (counts : Bool) → List Piece → List Char × Texts
+  | _, [] => ([], [])
+  | counts, t :: ts =>
+    let y := counted values ((t.isGap && counts) || t.upper == "LIMIT" || t.upper == "OFFSET") ts
+    match (if counts then (variable? t).bind fun n => (values.lookup n).bind fun v => if !v.isEmpty && v.toList.all Char.isDigit then some (n, v) else none else none) with
+    | some x => (x.2.toList ++ y.1, x :: y.2)
+    | none => (t.chars ++ y.1, y.2)
+
 /-! ## What a text may be -/
 
 /-- 意味: Flowtract が作る変数と一時テーブルの名前か、その名前を途中に含む名前であること。`n` は、小文字にした名前。 -/
@@ -305,6 +351,11 @@ example : writes (solid (lex "@{h=1} UPDATE t SET a = 1 WHERE TRUE".toList)) = n
 example : guessText [("t", "p.d.orders")] "'SELECT * FROM `' || t || \"` WHERE a = 'x'\"" = some "SELECT * FROM `p.d.orders` WHERE a = 'x'" := by decide +kernel
 example : guessText [("t", "orders")] "FORMAT('DELETE FROM %s WHERE n %% 2 = ?', CONCAT('p.', T))" = some "DELETE FROM p.orders WHERE n % 2 = ?" := by decide +kernel
 example : guessText [("r.t", "a")] "FORMAT('x_%s_%d', R.t, 3)" = some "x_a_3" := by decide +kernel
+example : guessText [("i", "3")] "'t_' || CAST(i AS STRING)" = some "t_3" := by decide +kernel
+example : String.ofList (unnamed (· == "p") [false] false (lex "SELECT p , (SELECT DISTINCT p), f(p, p), p AS a, p b, p+1, p FROM t".toList)) =
+    "SELECT COALESCE(p) , (SELECT DISTINCT COALESCE(p)), f(p, p), p AS a, p b, p+1, COALESCE(p) FROM t" := by decide +kernel
+example : ((counted [("p", "10"), ("q", "3")] false (lex "SELECT p FROM t LIMIT `p` OFFSET q".toList)).1, (counted [("p", "10")] false (lex "LIMIT p".toList)).2) =
+    ("SELECT p FROM t LIMIT 10 OFFSET 3".toList, [("p", "10")]) := by decide +kernel
 example : guessText [] "(SELECT s FROM t)" = none := by decide +kernel
 example : guessText [] "CONCAT('t', 7)" = some "t7" ∧ guessText [] "CONCAT('t', 007)" = none := by decide +kernel
 example : dropsTemporary (solid (lex "DROP TABLE IF EXISTS tmp".toList)) = true ∧ dropsTemporary (solid (lex "DROP TABLE `p.d.t`".toList)) = false ∧

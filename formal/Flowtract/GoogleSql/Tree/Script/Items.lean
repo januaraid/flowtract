@@ -35,7 +35,8 @@ written that computes the value.
   (`Control.flat_ok`). A condition is written as `ASSERT NOT ((c) IS TRUE)` before a branch that ends with RAISE, and otherwise as two variables,
   `flowtract_if_<n>` for THEN and `flowtract_if_<n+1>` for ELSE. Under such a variable g every statement keeps its text and becomes a command
   under g (`Script.Item.gate`, `Script.Item.behind`, `Command.gated`): where g is not TRUE, no part of it is computed, a subquery in it included. A DECLARE with a value and the `x` of `CASE x`
-  give NULL first (nothing that is run there reads it). CREATE, DROP, ALTER, EXECUTE IMMEDIATE, a CALL that contracts describe and transactions are refused there. A
+  give NULL first (nothing that is run there reads it). CREATE, DROP, ALTER, an EXECUTE IMMEDIATE whose text is
+  one of these or cannot be computed, a CALL that contracts describe and transactions are refused there. A
   column named like such a variable would hide it in a value; `Script.Item.read` refuses that (`hidesFlag`). The message of RAISE is not computed: the script
   fails with it or without it.
 * `CASE x WHEN v THEN …` computes `x` once, into the variable `flowtract_case_<n>`, and then `v`, in the order of the clauses, as long as none was equal.
@@ -57,7 +58,8 @@ written that computes the value.
   USING; and T itself, given to the analyzer like a statement that is written there. The assertion stands beside T always. So the run that goes on is one in which `e` has this value,
   and a wrong guess of Flowtract makes a proof of normal execution impossible. A counterexample, and a postcondition that is proved while normal execution is not, rest on the guess. T sees no variable of the script but those values (`Script.Item.hides`), as in BigQuery. With INTO,
   `SET x = (T)`; for several variables a temporary table takes the result of T first, which is read once for every variable. No row gives NULL and a second row is
-  an error in both. BigQuery looks at T only when it runs it, so its validity is said again as a premise (`textNote`).
+  an error in both. A value of USING that is a column by itself is written so that the column has no name (`Dynamic.unnamed`), and one behind LIMIT or OFFSET as its number, with an ASSERT
+  that it is this number (`Dynamic.counted`). BigQuery looks at T only when it runs it, so its validity is said again as a premise (`textNote`).
 * **CREATE OR REPLACE PROCEDURE and CALL in one script.** The parser gives the statements of the body with their places in the text. A CALL becomes a DECLARE for every parameter
   (OUT: without a value), the statements of the body as they are written in the procedure, a SET of every OUT and INOUT argument to the parameter, and the end of
   these variables. The variables of the caller are hidden between them. The documents say that the caller sees the last value if the procedure ends successfully,
@@ -740,7 +742,7 @@ def cutsOf : Control.Op Part → V (List Cut)
     | _ => refuse (.inconsistent "script" "a condition that is none")
 
 /-- 意味: 条件の下で実行する文として、断る理由に添えて書く、扱う文。 -/
-def statementsBehind : String := "DECLARE, SET, INSERT, UPDATE, DELETE, MERGE, TRUNCATE, ASSERT, queries, RAISE, IF and CASE; or a branch that ends with RAISE"
+def statementsBehind : String := "DECLARE, SET, INSERT, UPDATE, DELETE, MERGE, TRUNCATE, ASSERT, queries, RAISE, IF and CASE, and EXECUTE IMMEDIATE with a text of such a statement that can be computed; or a branch that ends with RAISE"
 
 /-- 意味: 扱わない種類の文と、条件によって実行されたりされなかったりする所では扱えない文を断る。残りの文は、読んだ後に、行わないことにできるかを確かめる（`Script.Item.behind`）。 -/
 def Cut.allowed (c : Cut) : V Unit :=
@@ -748,7 +750,6 @@ def Cut.allowed (c : Cut) : V Unit :=
   match c.duty, c.gate with
   | .plain (.other arm), _ => refuse (.node "AnyASTStatementProto" arm)
   | .plain (.statement true), some _ => needsChoice "CREATE, DROP or ALTER"
-  | .plain (.execute _), some _ => needsChoice "EXECUTE IMMEDIATE"
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
   | _, _ => .ok ()
@@ -1199,16 +1200,20 @@ def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (P
     match Dynamic.fill (x.values.zipIdx.map fun (u, i) => (u.2.map variableKey, base ++ toString i)) .plain 0 ts with
     | none => refuse (.value "script" "EXECUTE IMMEDIATE" "parameters of the text and values of USING that do not fit" "one value for every ?, or a name for every @name")
     | some q => do
-      let q := String.ofList q
+      let q := String.ofList (if values.isEmpty then q else Dynamic.unnamed Dynamic.isOwn [false] false (Lex.lex q))
       -- the text sees none of the variables that were there before its values
       let hides := st.known.map (·.1) ++ st.hides
+      let guesses := values.zipIdx.filterMap fun (v, i) => (guessText st.texts v).map (base ++ toString i, ·)
+      let numbers := Dynamic.counted guesses false (Lex.lex q.toList)
+      let q := String.ofList numbers.1
+      let sure := numbers.2.eraseDups.map fun (n, v) => (⟨.statement false, "ASSERT " ++ n ++ " = " ++ v, hides⟩ : Piece)
       let zone := if x.into.isEmpty then zoneText? q else none
       let body ← if let some v := zone then let y := zoneItem v; .ok [(⟨y.1, y.2, hides⟩ : Piece)]
         else if x.into.isEmpty then .ok [(⟨.statement true, q, hides⟩ : Piece)]
         else if !Dynamic.balanced 0 ts || Dynamic.givesValue (Lex.solid ts) then
           refuse (.value "script" "EXECUTE IMMEDIATE" "INTO with a text that is no query of columns" "a query without AS STRUCT and AS VALUE")
         else intoPieces st hides x.start q x.into
-      .ok (⟨.statement false, "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t, st.hides⟩, h.1 ++ body ++ [⟨.noted (textNote t) [] [], "SELECT 1", []⟩],
+      .ok (⟨.statement false, "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t, st.hides⟩, h.1 ++ (sure ++ body) ++ [⟨.noted (textNote t) [] [], "SELECT 1", []⟩],
         { st.forget x.into with known := h.2, zoned := st.zoned || zone.isSome })
 
 /-! ### Processing that is known by a contract -/
@@ -1399,8 +1404,15 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
       | some t =>
         if (zoneText? t).isSome && (c.away || !st.frames.isEmpty) then
           refuse (.value "script" "SET" "@@time_zone in a procedure" "SET @@time_zone in the script itself; the documents do not say which time zone holds after the CALL")
-        else textPieces sql st x e t
+        else do
+          let y ← textPieces sql st x e t
+          -- a time zone has no condition
+          if c.gate.isSome && y.2.1.any (·.kind.setsZone) then
+            refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "SET @@time_zone without EXECUTE IMMEDIATE")
+          .ok y
       | none => do
+        if c.gate.isSome then
+          refuse (.value "script" "IF or CASE" "EXECUTE IMMEDIATE that is run on some paths only, with a text whose value Flowtract cannot compute" statementsBehind)
         let es ← mapV (fun u => spanText sql u.1) x.values
         let y ← effectPieces served st "EXECUTE IMMEDIATE" whole es (x.into[·]?) (some x.into) x.start
         -- the text itself is computed in every run: this can fail, and a NULL is no statement
@@ -2261,9 +2273,15 @@ theorem items_effects {served : List Served} {w : JobTexts} {sql : String} {m : 
     · rename_i t _
       split at h1
       · cases h1
-      · obtain ⟨k1, k2⟩ := textPieces_asserts h1
+      · obtain ⟨_, h1, h5⟩ := bind_ok.1 h1
+        split at h5
+        · cases h5
+        cases h5
+        obtain ⟨k1, k2⟩ := textPieces_asserts h1
         exact ⟨e, _, _, he, h2, k1, .inl ⟨t, _, y, _, _, h1, rfl, k2⟩⟩
-    · obtain ⟨es, hes, h1⟩ := bind_ok.1 h1
+    · split at h1
+      · cases h1
+      obtain ⟨es, hes, h1⟩ := bind_ok.1 h1
       obtain ⟨z, h3, h1⟩ := bind_ok.1 h1
       cases h1
       exact ⟨e, _, _, he, h2, rfl, .inr ⟨whole, hr, rfl, es, st, z, shown, place, hes, h3, rfl, effectPieces_declared h3 same⟩⟩
