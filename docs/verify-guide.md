@@ -15,6 +15,8 @@
 - 対応している SQL の範囲は `docs/translate-guide.md` 5 章にある。範囲の外の処理を含む対象は、理由つきで断られる（終了コード 4）。
   中身の分からない処理（BigQuery ML のモデルなど）は、その契約を Lean で宣言すれば扱える（3.1 節）。
 - Flowtract は、BigQuery に接続せず、SQL を実行せず、Dataform も dbt も実行しない。
+- **文書の中の `testdata/shop/` について。** 例として挙げる `testdata/shop/dataform/` と `testdata/shop/dbt/` の Lean のプロジェクトは、配布物の `examples/shop/` にある。それ以外（`contracts/`、`history/`、`readings/` など）は、
+  配布物には無く、https://github.com/januaraid/flowtract/tree/main/testdata/shop にある。使っている版のものを見るには、`main` の代わりに、その版のタグを選ぶ。形式パッケージの例（`Flowtract/Examples/`、`Flowtract/GoogleSql/Core/Cases/`）は、パッケージの中にある。
 - **`lake build` は、プロジェクトの Lean のコードを、呼び出した人の権限で実行しうる**（7 章）。外部の AI が書いた証明のファイルも、ビルドのときにコードを実行しうる。
   信頼できないプロジェクトや証明は、隔離した環境で扱う。
 - **3 つのコマンドは、ビルド領域のロックを取った時点（別の実行が在れば、それが終わったあと）のソースの写しを、プロジェクトの中の Flowtract 自身のビルド領域（`.flowtract`）に取り、その写しをビルドする**（7 章）。
@@ -794,7 +796,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
    前提の並びは、その命題の目標（生成されたモジュール）と同じに書く。前提を 1 つでも満たさない入力は、反例ではない。
 
    モジュールに `program` があるときは、`Flowtract.Verify.Program.postRefutes <Goals>.program …` と `Flowtract.Verify.Program.runRefutes <Goals>.program …` である。残りの引数は同じ。
-   証明は `⟨by decide, postRefutes_of …⟩` の形になる（初めの `by decide` は、`refresh` のテーブルが全件更新を許されていること）。1 つの場合の反例があれば、すべての場合についての目標は成り立たない。
+   証明は `⟨by decide +kernel, postRefutes_of …⟩` の形になる（初めの `by decide +kernel` は、`refresh` のテーブルが全件更新を許されていること）。1 つの場合の反例があれば、すべての場合についての目標は成り立たない。
 
    契約の一覧は、契約を使わないモデルでは `[]` である。
 
@@ -979,12 +981,12 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 
 | 前提の書き方 | 示し方 |
 | --- | --- |
-| `∃ rows, db "p.raw.orders" = some rows ∧ …` | `intro _; exact ⟨_, rfl, by decide⟩` |
-| `∀ rows, db "p.raw.orders" = some rows → …` | `intro _ rows h; obtain rfl := Option.some.inj h; decide` |
-| `everyRead [読み取り, …] P` | `refine (everyRead_holds (by decide)).2 fun r hr rows h => ?_` のあと、`hr` から読み取りごとに分け、上と同じく `rows` を書いた行にする |
+| `∃ rows, db "p.raw.orders" = some rows ∧ …` | `intro _; exact ⟨_, rfl, by decide +kernel⟩` |
+| `∀ rows, db "p.raw.orders" = some rows → …` | `intro _ rows h; obtain rfl := Option.some.inj h; decide +kernel` |
+| `everyRead [読み取り, …] P` | `refine (everyRead_holds (by decide +kernel)).2 fun r hr rows h => ?_` のあと、`hr` から読み取りごとに分け、上と同じく `rows` を書いた行にする |
 | `stateSatisfies "p.mart.sales" P` | `refine stateSatisfies_holds.2 fun rows h => ?_` のあと、同じ |
 
-`decide` は、書き下した行についての性質（鍵が重ならない `Nodup`、数の比較など）を計算する。すべての数についての `∀`、`∃` は計算しないので、`List.mem_singleton`・`List.mem_cons` で行を 1 つずつ取り出し、数を名指しする。
+`decide +kernel` は、書き下した行についての性質（鍵が重ならない `Nodup`、数の比較など）を計算する。すべての数についての `∀`、`∃` は計算しないので、`List.mem_singleton`・`List.mem_cons` で行を 1 つずつ取り出し、数を名指しする。
 証明が書けないときは、`#eval` で行の値を確かめる。前提を満たさない行を書いているなら、直すのは行である。
 
 ### 5.2 確かめる
@@ -1023,6 +1025,7 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 |---|---|---|
 | キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
 | 1 つの列のキーで更新・追加する MERGE（`unique_key` が文字列 1 つの dbt のモデルを含む）で、前からの行のキーについて何も仮定しないとき | `Merge.unique_key`。dbt の ON は NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）だが、ソースのキーが NULL でなければ、結果は変わらない | `Merge.Upserted`: どの行も、前からの行かソースの行。ソースの行はすべて在る。ソースにキーが無い前からの行は残る。前からの行でキーが重複しないなら、後でも重複しない |
+| 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない） |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
@@ -1034,9 +1037,10 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 配列の列があるので、場合ごとの証明は `Goal.storedTables` で始める。例は `OverwriteTest/` にある。
 
 **FLOAT64 や配列の列があるテーブル。** 目標は `Closure.StoredSteps` になる（`Closure.Goal.storedTables` で始める）。FLOAT64 の `-0.0` は、保存すると `0.0` になるので、テーブルの行は、問い合わせの行そのものではなく、それを書き込んだもの（`Row.kept`）である。
-FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Merge.unique_key_stored`、`Merge.append_step` の代わりに `Merge.append_stored`、ふつうのテーブルには `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。
+FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Merge.unique_key_stored`、`Merge.append_step` の代わりに `Merge.append_stored`、ふつうのテーブルには `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。`Row.kept` の行が、テーブルに在りうる行（`Row.Stored`）であることは、`Row.Stored.of_write` と `Row.write_kept` で分かる。
+配列の列があるとき（配列か FLOAT64 を中に持つ STRUCT の列も同じ）は、`Merge.unique_key_arrays` と `Merge.append_arrays` を使う。NULL の要素を持つ配列は保存できないので、書く行が保存できることを、加えて示す。NULL の配列は、空の配列になる。どの補題にも、生成される形の計画での例が、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` にある。
 残りの文がこれらの型の列に書かないなら、`Closure.Steps.stored` で `Closure.Steps` に変えれば、上の補題をそのまま使える（変数だけに配列が入る `insert_overwrite` など）。
-MERGE のほかの補題と、配列の列を持つテーブルには、この形のものが無い。3 つのテーブルを `Closure.StoredSteps.table` で 1 つずつ進める。
+MERGE のほかの補題（一部の列だけを更新する `Merge.unique_key_columns` も）には、この形のものが無い。3 つのテーブルを `Closure.StoredSteps.table` で 1 つずつ進める。
 
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。

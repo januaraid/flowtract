@@ -86,7 +86,7 @@ def goalLemmas : List Name :=
   [ -- the goals of a run
     ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.Goal.storedTables, ``Closure.StoredSteps.table, ``Closure.StoredSteps.floats, ``Closure.StoredSteps.reading, ``Datum.write_array,
     ``Datum.write_floats, ``Row.write_cons_asIs, ``Row.write_cons_float, ``Row.write_always, ``Row.written_map,
-    ``Row.kept_rows, ``Row.kept_get, ``Row.kept_cons, ``Row.kept_typed,
+    ``Row.kept_rows, ``Row.kept_get, ``Row.write_get, ``Row.write_kept_of, ``Row.write_kept, ``Row.Stored.of_write, ``Row.kept_cons, ``Row.kept_typed,
     ``Closure.holds_view, ``successGoal_iff_runGoal, ``runGoal.ok,
     ``inputsConform_iff, ``InputRow.notNull, ``Value.int_cases, ``Value.bool_cases, ``Value.str_cases, ``Value.date_cases, ``Value.timestamp_cases, ``Row.Typed.each, ``Row.Typed.uncons,
     ``Runs.mono, ``postGoal_mono, ``runGoal_mono, ``satGoal_mono,
@@ -118,7 +118,7 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
   [``Program.goals_by_branch, ``Program.goals_of_one, ``Closure.Steps.kept, ``Program.goals_by_node, ``Program.NodeShown, ``Program.Given, ``Stages.NodeSteps, ``Stages.Before, ``Closure.Steps.stored,
-    ``restrictTo_eq, ``Merge.unique_key, ``Merge.unique_key_stored, ``Merge.Upserted, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.append_stored, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
+    ``restrictTo_eq, ``Merge.unique_key, ``Merge.unique_key_stored, ``Merge.unique_key_arrays, ``Merge.unique_key_columns, ``Merge.Patched, ``Merge.Patched.mem, ``Merge.Patched.keyed, ``Merge.append_arrays, ``Merge.Upserted, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.append_stored, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
     ``Merge.Rules.upsert_rows, ``Merge.Rules.one_of_key,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.Shape.result_length, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
