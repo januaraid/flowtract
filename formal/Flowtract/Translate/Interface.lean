@@ -48,9 +48,9 @@ def fieldTypes? : List Schema.Field → Option (List (String × SqlType))
     pure ((n, if m = .repeated then .array t else t) :: fs)
 end
 
-/-- 意味: 列 1 つの、値の意味。照合順序を持つ列には無い。REPEATED の列は配列。 -/
+/-- 意味: 列 1 つの、値の意味。照合順序を持つ列と、マイクロ秒より細かい TIMESTAMP の列には無い。REPEATED の列は配列。 -/
 def columnType? (c : Schema.Column) : Option SqlType :=
-  if c.collation.isSome then none
+  if c.collation.isSome || c.tooFine then none
   else (valueType? c.type).map fun t => if c.mode = .repeated then .array t else t
 
 /-- 意味: モデルに入る列。値の意味を持つ列だけを、宣言の順に並べる。モデルの行での列の位置は、この並びでの位置。 -/

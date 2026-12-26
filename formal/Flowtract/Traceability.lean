@@ -1405,7 +1405,7 @@ def requirements : List Entry := [
             "扱わない型の列を除いた表は、変換が読む列について、元の表と同じ値を持つ（FullTables.ok）。",
             "そのような列の中身だけが違う 2 つの入力では、解析木の意味で許される結果が、行もエラーもちょうど同じである（unread_irrelevant）。",
             "解析木の意味では、扱わない型の列を読む式には値が無い。それでも、渡された変換には必ず実行がある（step_run）ので、受け付けた文の計算が、そのような列の値を必要とすることは無い。"]]
-          limits := "いま値を扱えないのは、解析器に渡せない型の列（解析器の知らない型、DATE・DATETIME・TIMESTAMP のほかの RANGE、それらを含む STRUCT）と、照合順序を持つ列だけである。そのような列を持つ表を読む文は、列を使わなくても、変換が断る。したがって、いま変換が受け付ける文の読む表には、値を扱えない型の列は無い。" },
+          limits := "いま値を扱えないのは、解析器に渡せない型の列（解析器の知らない型、DATE・DATETIME・TIMESTAMP のほかの RANGE、それらを含む STRUCT）と、照合順序を持つ列と、マイクロ秒より細かい TIMESTAMP の列だけである。そのような列を持つ表を読む文は、列を使わなくても、変換が断る。したがって、いま変換が受け付ける文の読む表には、値を扱えない型の列は無い。" },
         statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.unread_irrelevant, ``Flowtract.Translate.FullTables.ok, ``Flowtract.Translate.step_run] },
       { title := "変換したノードの列の名前・型・順序は、解析木の出力の列のものであり、どの列にも、BigQuery の列の名前に使える文字だけの名前があって重複は無い",
         description := {
@@ -1467,10 +1467,10 @@ def requirements : List Entry := [
             who := "作業時間を INTERVAL の列に持つテーブルを集計するデータ開発者"
             situation := "上流のシステムが、ナノ秒までの文字列から、その列を作っている"
             wants := "証明が、その細かい値には当てはまらないことを知る" }
-          technical := "外から入りうるのは、入力テーブルの列、実行の前からあるテーブルの列、契約のある外部の処理の結果、文字列からの変換である（intervalsEnter）。STRUCT と配列の中のものも数える。定数は、解析器の答えにある値で分かるので、細かければ断り、前提にしない（microsOfNanos）。"
+          technical := "外から入りうるのは、入力テーブルの列、実行の前からあるテーブルの列、契約のある外部の処理の結果、文字列からの変換である（intervalsEnter）。STRUCT と配列の中のものも数え、STRUCT の欄の STRING を INTERVAL に変える変換も、文字列からの変換である（Fn.readsInterval）。式の中にほかの入り口が無いことは、関数の型から証明している。INTERVAL を持つ結果を、INTERVAL を持たない引数から返す関数は、この変換のほかには、INTERVAL の関数と演算と、値を返さない ERROR だけである（Fn.interval_from。集計関数とウィンドウ関数は AggFn.interval_from と WinFn.interval_from）。関数を足して、どちらでもなければ、この証明が通らない。定数は、解析器の答えにある値で分かるので、細かければ断り、前提にしない（microsOfNanos）。"
           limits := "文が読まない列に INTERVAL があるときにも、前提が挙がる。"
-          trust := "モデルの演算が、マイクロ秒の整数倍の値から、それより細かい値を作らないと見なしていることが、BigQuery でも正しいこと。" },
-        statements := [``Flowtract.Translate.step_intervals] },
+          trust := "INTERVAL の関数と演算（Fn.makesMicros）と、INTERVAL の集計が、マイクロ秒の整数倍の値から、それより細かい値を作らないこと。割り算と AVG が細かい端数を切り捨てることは、数回の観察による。値がテーブルの外から入る道が、入力テーブル、実行の前からあるテーブル、契約のある処理、式の中の変換と定数のほかに無いこと。" },
+        statements := [``Flowtract.Translate.step_intervals, ``Flowtract.GoogleSql.Core.Fn.interval_from, ``Flowtract.GoogleSql.Core.AggFn.interval_from, ``Flowtract.GoogleSql.Core.WinFn.interval_from] },
       { title := "既定のタイムゾーンが UTC であることを確かめる前提が挙がらない文では、TIMESTAMP を扱う関数の呼び出しはどれも、タイムゾーンを書いているか、既定によらない理由が述べてある",
         description := {
           summary := "SQL の外の設定に頼るのは、既定のタイムゾーンを使う文だけであり、そのときは必ず、確かめることとして示す。SQL がタイムゾーンを書いているところには、前提を挙げない。"
