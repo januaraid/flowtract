@@ -409,6 +409,16 @@ theorem step_reads {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       ∀ z, JobIn t 0 before texts z → z.item.read t.env z.before z.answer = .ok z.does) :=
   step_every_script (fun _ _ _ commands s hj _ => ⟨⟨commands, s, hj⟩, fun _ hz => hz.does⟩) h
 
+theorem ItemIn.asked {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∃ k r, t.statement j k z.before z.written = .ok r := by
+  induction h with
+  | here h1 _ _ => exact ⟨_, _, h1⟩
+  | later _ _ _ _ ih => exact ih
+
+theorem JobIn.asked {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∃ j k r, t.statement j k z.before z.written = .ok r := by
+  induction h with
+  | here _ _ _ h => exact ⟨_, h.asked⟩
+  | later _ _ _ _ _ ih => exact ih
+
 /-- 意味: 関数を作る文の答え `m` が、一時的な関数を作るものであること。 -/
 def forThisJob (m : Msg) : Bool :=
   GoogleSql.Tree.tally (fun _ => false) (fun x => x.get? "create_scope" == some [.enum "CREATE_TEMP"]) m != 0
@@ -418,7 +428,8 @@ def forThisJob (m : Msg) : Bool :=
 * `rewritten` — 文がすることは、変数と関数の呼び出しを残したままの文（`Script.Item.original`）に、分岐の中の文なら条件を付けたもの（`Script.Item.behind`）の、変数を読む所と呼び出しだけを書き直したものだと確かめてある（`Scope.rewritten`）
 * `closed` — 文がすることの並びは、次の文の一部である計算では終わらない
 * `names` — 文の答えに、Flowtract が自分で使う変数と紛れる名前の列は無い
-* `lasting` — 残る関数を作る文の答えの中に、前に作った一時的な関数の呼び出しは無い -/
+* `lasting` — 残る関数を作る文の答えの中に、前に作った一時的な関数のうち、規則が本体に置き換えるものの呼び出しは無い
+* `lastingText` — 残る関数を作る文字列（`Adapter.definedFunctions`）の中に、前に作った一時的な関数のうち、解析器が本体を展開するものの名前の、書かれた呼び出し（`Adapter.calledPaths`）は無い。展開した呼び出しは答えに残らないので、文字列について述べる -/
 structure CheckedItem (env : GoogleSql.Tree.Env) (z : ReadItem) : Prop where
   rewritten : ∃ os ds ws bs, z.item.original env z.before z.answer = .ok (os, ds) ∧ z.item.behind z.before os = .ok ws ∧ z.before.rewritten z.does.2 z.item.hides ds ws bs = true ∧
     z.does.1 = bs.map GoogleSql.Tree.Original.command
@@ -426,9 +437,29 @@ structure CheckedItem (env : GoogleSql.Tree.Env) (z : ReadItem) : Prop where
   names : GoogleSql.Tree.hidesFlag z.answer = false
   lasting : GoogleSql.Tree.makesFunction z.answer = true → forThisJob z.answer = false → ∀ f ∈ z.before.funs, (GoogleSql.Tree.lastingParts? f.name).isNone = true →
     ∀ c ∈ GoogleSql.Tree.callsOf z.answer, ∀ n, GoogleSql.Tree.calledName c = some n → n.1 ∉ f.answered
+  lastingText : Adapter.definedFunctions z.written.sql ≠ [] → ∀ f ∈ z.before.templates, (GoogleSql.Tree.lastingParts? f.name).isNone = true →
+    ∀ c ∈ Adapter.calledPaths z.written.sql, GoogleSql.Tree.sameName f.name c = false
 
-theorem read_checked {env : GoogleSql.Tree.Env} {z : ReadItem} (h : z.item.read env z.before z.answer = .ok z.does) : CheckedItem env z := by
-  refine ⟨GoogleSql.Tree.item_rewritten h, GoogleSql.Tree.item_closed h, ?_, fun h1 h2 f hf hl c hc n hn hin => ?_⟩
+theorem shortLived?_none {s : Scope} {sql : String} (h : shortLived? s sql = none) (hd : Adapter.definedFunctions sql ≠ []) :
+    ∀ f ∈ s.templates, (GoogleSql.Tree.lastingParts? f.name).isNone = true → ∀ c ∈ Adapter.calledPaths sql, GoogleSql.Tree.sameName f.name c = false := by
+  intro f hf hl c hc
+  unfold shortLived? at h
+  rw [ite_eq_right (by simpa using hd)] at h
+  have := List.find?_eq_none.1 h f.name (List.mem_append_right _ (List.mem_map_of_mem hf))
+  exact Bool.eq_false_iff.2 fun e => this (by rw [hl, Bool.true_and]; exact List.any_eq_true.2 ⟨c, hc, e⟩)
+
+theorem Desk.statement_lasting {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} (h : t.statement j k s it = .ok r) :
+    shortLived? s it.sql = none := by
+  unfold Desk.statement at h
+  dsimp only at h
+  split at h
+  · cases h
+  · cases h
+  · assumption
+
+theorem read_checked {env : GoogleSql.Tree.Env} {z : ReadItem} (h : z.item.read env z.before z.answer = .ok z.does) (hs : shortLived? z.before z.written.sql = none) :
+    CheckedItem env z := by
+  refine ⟨GoogleSql.Tree.item_rewritten h, GoogleSql.Tree.item_closed h, ?_, fun h1 h2 f hf hl c hc n hn hin => ?_, shortLived?_none hs⟩
   · unfold GoogleSql.Tree.Script.Item.read at h
     have h := (GoogleSql.Tree.withReasons_ok.1 h).2
     split at h
@@ -449,7 +480,9 @@ theorem read_checked {env : GoogleSql.Tree.Env} {z : ReadItem} (h : z.item.read 
 
 どの検査のことかは、`CheckedItem` が述べる。書き直しの検査から、元の文に許される結果について何が言えるかは、`GoogleSql.Tree.Originals.readsB_sound` と `Jobs.reads` が述べる。
 
-述べていないこと: 書き直した文の結果が、どれも、元の文の結果であること。
+呼ばないことは、規則が本体に置き換える一時的な関数については答えの中の呼び出しで、解析器が本体を展開するものについては、書かれた文字列の中の呼び出しで確かめる。
+
+述べていないこと: 書き直した文の結果が、どれも、元の文の結果であること。文字列から探した呼び出しに、漏れが無いこと。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -458,7 +491,9 @@ theorem read_checked {env : GoogleSql.Tree.Env} {z : ReadItem} (h : z.item.read 
 * `d` — 渡された変換 -/
 theorem step_items_checked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d (OfScripts i d (OfStatements fun t z => CheckedItem t.env z)) :=
-  step_every_statement (fun _ _ hr _ => read_checked hr) h
+  step_every_script (fun _ _ _ _ _ _ _ _ hz => by
+    obtain ⟨_, _, _, hr⟩ := hz.asked
+    exact read_checked hz.does (Desk.statement_lasting hr)) h
 
 /-! ## The default time zone -/
 

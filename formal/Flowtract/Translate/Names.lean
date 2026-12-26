@@ -89,16 +89,6 @@ theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.
       have hu := List.contains_iff_mem.2 hu
       exact this (List.any_eq_true.2 ⟨c, List.mem_filter.2 ⟨hc, by rw [hu]; rfl⟩, by rw [e, hu]; rfl⟩)
 
-theorem ItemIn.asked {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∃ k r, t.statement j k z.before z.written = .ok r := by
-  induction h with
-  | here h1 _ _ => exact ⟨_, _, h1⟩
-  | later _ _ _ _ ih => exact ih
-
-theorem JobIn.asked {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∃ j k r, t.statement j k z.before z.written = .ok r := by
-  induction h with
-  | here _ _ _ h => exact ⟨_, h.asked⟩
-  | later _ _ _ _ _ ih => exact ih
-
 theorem ItemIn.tables {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
   induction h with
   | here _ _ h => exact readItem_tables h
