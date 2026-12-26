@@ -257,7 +257,7 @@ theorem alterOf_silent {s s' : Scope} {place : Option String} {name : String} {q
 変数:
 * `s` — 文の前に見えるもの
 * `place` — 文の場所。前提の文が何かを省くときに書く
-* `joined` — ソースに結合する変数のテーブル
+* `joined` — ソースの行に値を足す変数のテーブル
 * `st` — 読んだ文。例: `GRANT …`
 * `cs` — 文がすること
 * `s'` — 文の後に見えるもの -/
@@ -315,7 +315,7 @@ theorem optionNotes_some {gone : Bool} {place : Option String} {kind name : Stri
 
 変数:
 * `s` — 文の前に見えるもの
-* `joined` — ソースに結合する変数のテーブル
+* `joined` — ソースの行に値を足す変数のテーブル
 * `st` — 読んだ文。例: `GRANT …`
 * `s'` — 文の後に見えるもの -/
 theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} (h : st.commands s place joined = .ok ([], s')) :
@@ -673,7 +673,7 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
 * `m` — 解析器の答え
 * `r` — 読んだ結果
 * `st` — 読んだ文。例: `GRANT …`
-* `joined` — ソースに結合する変数のテーブル
+* `joined` — ソースの行に値を足す変数のテーブル
 * `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW` -/
 theorem item_object {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined)) {x : String × String} (hx : st.object? = some x) :
@@ -709,7 +709,7 @@ theorem item_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
 * `m` — 解析器の答え
 * `r` — 読んだ結果
 * `st` — 読んだ文。例: `GRANT …`
-* `joined` — ソースに結合する変数のテーブル
+* `joined` — ソースの行に値を足す変数のテーブル
 * `cs` — 直した並び
 * `s'` — 直した後に見えるもの -/
 theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}

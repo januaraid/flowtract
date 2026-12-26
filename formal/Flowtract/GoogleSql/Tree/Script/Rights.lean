@@ -138,7 +138,7 @@ theorem setOptions_named {s : Scope} {place : Option String} {view : Bool} {name
 変数:
 * `s`、`s'` — 文の前と後に見えるもの
 * `place` — 文の場所
-* `joined` — ソースに結合する変数のテーブル
+* `joined` — ソースの行に値を足す変数のテーブル
 * `cs` — 残る文
 * `revoke` — REVOKE であること
 * `roles` — 役割の一覧
@@ -168,7 +168,7 @@ theorem commands_granted {s s' : Scope} {place : Option String} {joined : List (
 変数:
 * `s`、`s'` — 文の前と後に見えるもの
 * `place` — 文の場所
-* `joined` — ソースに結合する変数のテーブル
+* `joined` — ソースの行に値を足す変数のテーブル
 * `st` — 文。例: `GRANT … ON TABLE p.d.t`
 * `cs` — 残る文
 * `x` — 対象の名前、文に書かれた種類、IF EXISTS と書かれているか -/

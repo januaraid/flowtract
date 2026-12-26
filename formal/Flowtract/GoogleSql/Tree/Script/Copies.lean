@@ -172,7 +172,7 @@ theorem item_copied {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
 * `m` — 解析器の答え
 * `r` — 読んだ結果
 * `c` — CREATE TABLE の文。例: `CREATE TABLE p.d.t LIKE p.d.s`
-* `joined` — ソースに結合する変数のテーブル
+* `joined` — ソースの行に値を足す変数のテーブル
 * `n` — 元のテーブルの名前。例: `p.d.s` -/
 theorem item_source {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
     {ddl : Bool} (hk : it.kind = .statement ddl) {c : RawTable} {joined : List (Col × String)} (hr : it.raw env s m = .ok (.create c, joined)) {n : String}

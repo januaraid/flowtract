@@ -21,6 +21,6 @@ reading_phrase rgClear (s : Tree.Scope) (st : Tree.RawStmt) : "{st}が与える�
 
 reading_names Flowtract.GoogleSql.Tree.grantRefusal_allowed : "kind" => "対象の種類", "roles" => "役割の一覧", "r" => "役割"
 reading_names Flowtract.Translate.step_rights : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "t" => "読み取りの環境", "z" => "読んだ文",
-  "ddl" => "作成か削除の文かどうか", "st" => "文の中身", "joined" => "結合する変数のテーブル"
+  "ddl" => "作成か削除の文かどうか", "st" => "文の中身", "joined" => "足す変数のテーブル"
 
 end Flowtract.Words

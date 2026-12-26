@@ -21,10 +21,10 @@ reading_phrase cpAllPass (d : String → Translate.Desk) (n : Adapter.RawNode) (
     "{n}が送るどのスクリプトも、読み終えてあり、最後の確認を通っている（読み取りの材料：{d}、依存先の宣言：{ts}）" := Translate.AllPass d n ts
 
 reading_names Flowtract.GoogleSql.Tree.item_source : "env" => "読み取りの環境", "s" => "文の前の範囲", "it" => "文", "ddl" => "作成か削除の文かどうか", "m" => "解析器の答え", "r" => "読んだ結果",
-  "c" => "作成の文", "joined" => "結合する変数のテーブル", "n" => "元のテーブルの名前"
+  "c" => "作成の文", "joined" => "足す変数のテーブル", "n" => "元のテーブルの名前"
 reading_names Flowtract.Translate.step_copied : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ds" => "記述子", "cs" => "契約の全体", "raw" => "成果物のノード",
   "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "ddl" => "作成か削除の文かどうか", "c" => "作成の文",
-  "joined" => "結合する変数のテーブル", "source" => "元のテーブルの名前"
+  "joined" => "足す変数のテーブル", "source" => "元のテーブルの名前"
 reading_names Flowtract.Translate.step_defaults : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ds" => "記述子", "cs" => "契約の全体", "raw" => "成果物のノード",
   "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "commands" => "文の並び", "s" => "最後の範囲", "own" => "更新の前のテーブル",
   "again" => "更新のジョブの文字列", "after" => "スクリプトの後のテーブル", "k" => "列の番号"
