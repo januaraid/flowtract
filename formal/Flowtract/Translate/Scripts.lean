@@ -302,25 +302,38 @@ inductive Replay where
   | wait (requests : List Request)
   | read (commands : List Command) (scope : Scope) (exchanges : List (Request × ByteArray × List (String × String)))
 
+/-- 意味: 「テーブルが見つからない」という解析器のメッセージに書かれた、テーブルの名前（引用符を除く）。ほかのメッセージでは「なし」。 -/
+def tableNotFound? (message : String) : Option String :=
+  match message.splitOn "Table not found: " with
+  | _ :: rest :: _ => some (String.ofList ((rest.toList.takeWhile fun c => c != ' ' && c != ';').filter (· != '`')))
+  | _ => none
+
+/-- An operation that only deletes from its own table and inserts into it says nowhere what the table is. Declaring it as an input is refused, because the operation makes it.
+
+意味: ノード `name` の文が、自分のテーブルを、まだ在ると分からない所で読むか変えることを述べる、断る理由の見出し。 -/
+def ownAbsent (name : String) : String :=
+  "a statement that reads or changes " ++ name ++ ", the table of this node itself, where the statements before it do not say that the table is there. An operation that changes its own table in every run has to begin with CREATE TABLE IF NOT EXISTS and the columns: " ++
+    "Flowtract then reads the statements for a run without the table and for a run with it. To declare the table as an input or a dependency does not help"
+
 /-- The text of `SET s = e` for a variable without a written type begins with an IF of Flowtract (`givenText`), so the message of the analyzer speaks of an IF the script does not have.
 
-意味: 解析器が文 `it` を断ったことの見出し。型を書かずに宣言した変数への代入で、値の型が変数の型に合わないときは、解析器の文が道具の書いた `IF` についてのものなので、
-その代入のことを述べる。
+意味: 解析器がノード `node` の文 `it` を断ったことの見出し。型を書かずに宣言した変数への代入で、値の型が変数の型に合わないときは、解析器の文が道具の書いた `IF` についてのものなので、
+その代入のことを述べる。見つからないテーブルがノード自身のものなら、そのことを述べる（`ownAbsent`）。
 
 例: `DECLARE s DEFAULT 1; SET s = '5';` では、変数 `s` への代入。 -/
-def rejectedItem (it : GoogleSql.Tree.Script.Item) (text : String) : String :=
+def rejectedItem (node : String) (it : GoogleSql.Tree.Script.Item) (text : String) : String :=
   let own := text.startsWith "No matching signature for function IF" && (GoogleSql.Lex.lex it.whole.toList).all (·.upper != "IF")
   let assigned (to : String) : String :=
     "the assignment to " ++ to ++ " of a value whose type does not fit the variable. The DECLARE names no type, so the variable has the type of its DEFAULT; the IF in the message is Flowtract's way to compare the two types, and the SQL has none. An explicit CAST in the SET says which conversion is meant"
   match own, it.kind with
   | true, .set name => assigned ("the variable " ++ name)
   | true, .fields names => assigned ("one of the variables " ++ ", ".intercalate names)
-  | _, _ => rejectedFeature text
+  | _, _ => if tableNotFound? text = some node then ownAbsent node else rejectedFeature text
 
 /-- 意味: 文 `it` の要求への答え。解析器が文を断ったときの見出しのほかは、`answerOf` と同じである。 -/
 def Desk.answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) : M (Option (Msg × ByteArray)) :=
   match (t.responses.find? (·.id == r.id)).map Response.reply with
-  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem it (payloadText payload)) (payloadText payload)
+  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node it (payloadText payload)) (payloadText payload)
   | _ => answerOf t.ds t.responses t.node r
 
 /-- 題名: 文の要求への答えが読めるのは、答えそのものが同じに読めるときである

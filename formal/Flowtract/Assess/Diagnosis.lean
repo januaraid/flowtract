@@ -975,20 +975,15 @@ def writtenTables : (start : Bool) → List GoogleSql.Tree.Token → List String
   | start, t :: ts => (if start then writtenAt (t :: ts) else []) ++
       writtenTables (t = .sign ';' || [.word "BEGIN", .word "THEN", .word "ELSE", .word "DO", .word "LOOP"].contains t) ts
 
-/-- 意味: 「テーブルが見つからない」という解析器のメッセージに書かれた、テーブルの名前（引用符を除く）。ほかのメッセージでは「なし」。 -/
-def tableNotFound? (message : String) : Option String :=
-  match message.splitOn "Table not found: " with
-  | _ :: rest :: _ => some (String.ofList ((rest.toList.takeWhile fun c => c != ' ' && c != ';').filter (· != '`')))
-  | _ => none
-
 /-- 意味: 解析器がテーブルを見つけられないと述べた妨げのうち、ノード `n` の文がそのテーブルへ書くものを、そのとおりに述べ直したもの。SQL の誤りでは
 ない。操作は、宣言されたテーブルにも書けるので、宣言が足りないものとする。ほかのノードの前後の文は、宣言があっても、そのノードのテーブルにしか書けない。 -/
 def writtenElsewhere (n : RawNode) (o : Obstacle) : Obstacle :=
-  match if o.feature == .matter .rejected then tableNotFound? o.detail else none with
+  match if o.feature == .matter .rejected then Translate.tableNotFound? o.detail else none with
   | some t =>
     let sqls := n.runs.sqls.map (·.2) ++ (if n.kind == .operation then n.compiledSql.toList else [])
     if sqls.any fun s => (writtenTables true (GoogleSql.Tree.tokensSeen s.toList)).contains (Feature.upper t) then
-      if n.kind == .operation then { o with feature := .matter .unknownTable, detail := "the operation writes the table " ++ t ++ ", which the project neither makes nor declares: declare it, with its schema" }
+      if t == n.name then { o with feature := .matter .statement, detail := Translate.ownAbsent n.name }
+      else if n.kind == .operation then { o with feature := .matter .unknownTable, detail := "the operation writes the table " ++ t ++ ", which the project neither makes nor declares: declare it, with its schema" }
       else { o with feature := .matter .statement, detail := "a statement sent before or after the query writes the table " ++ t ++ ", which is not the table of this node; Flowtract follows writes to the table of the node, to temporary tables and to a table project.dataset.table that no node makes and whose schema is declared; around a view, a materialized view included, only where the statements do not name the view and have no function, call, computed text, transaction or @@variable" }
     else o
   | none => o
@@ -999,7 +994,7 @@ not found, at a place in a text the author of the calling node did not write. Th
 意味: 解析器がテーブルを見つけられないと述べた妨げのうち、ノード `n` が呼ぶ、プロジェクトの関数の本体がそのテーブルを読むことによるものを、そのとおりに述べ直したもの。
 `contracted` は、契約のある関数の名前。契約があれば、足りないのは依存の宣言だけである。 -/
 def readInFunction (contracted : List String) (n : RawNode) (o : Obstacle) : Obstacle :=
-  match if o.feature == .matter .rejected then tableNotFound? o.detail else none with
+  match if o.feature == .matter .rejected then Translate.tableNotFound? o.detail else none with
   | some t =>
     let reading := (n.runs.sqls.filter (·.1 == .library)).filter fun x => (GoogleSql.Tree.tokensSeen x.2.toList).contains (.word (Feature.upper t))
     match reading.findSome? fun x => (Adapter.definedFunctions x.2).head? with

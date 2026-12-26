@@ -2840,15 +2840,20 @@ def Done.expects (drops : Bool) (d : Done) : List (String × Option GoogleSql.Tr
   (d.replaced.filter fun r => !(drops && d.opens && r.1 == d.raw.name)) ++
     if d.source.isUpdate then (d.leaves.filter fun t => t.name == d.raw.name && t.split.isSome).map fun t => (t.name, t.form) else []
 
+/-- A node that only says `CREATE TABLE IF NOT EXISTS` beside its query has the premise that this table is there before the run (`GoogleSql.Tree.ScopeTable.thereNotes`), so it leaves what it finds.
+
+意味: ノード `d` のスクリプトの後に見えるテーブル `t` が、前後の文の書くほかのテーブルで、始まるときに在ったまま、行も作り方も変えていないものであること。 -/
+def Done.passes (d : Done) (t : GoogleSql.Tree.ScopeTable) : Bool := !t.made && d.raw.beside.contains t.name && d.leavesAlone t.name
+
 /-- **The next run finds what this one leaves.** `CREATE OR REPLACE TABLE t … PARTITION BY a; DROP TABLE t; CREATE TABLE t … PARTITION BY b` succeeds once and fails in the
 next run, whose first statement replaces a table partitioned by `b`. The second table may as well be left by another operation. A table with a partitioning that can differ
 from run to run, copied by another node, makes the copy differ too; so such a copy is refused as well.
 
 意味: 1 回の実行が残すテーブルの分割とクラスタ化が、次の実行のどれかの文が求めるものと違うか、実行ごとに違いうるために、変換を断る理由（ノード、見出し、文）。残すのが、求めるノードとは別の
-ノードでもよい。テーブルの名前は、大文字と小文字を区別しないデータセットもあるので、区別せずに比べる。無ければ「なし」。 -/
+ノードでもよい。始まるときに在るテーブルの分割とクラスタ化が、求めるとおりであることを、求めるノードが前提に挙げている（`replaceableText`）なら、見つけたテーブルをそのままにするだけのノード（`Done.passes`）は、残すものに数えない。テーブルの名前は、大文字と小文字を区別しないデータセットもあるので、区別せずに比べる。無ければ「なし」。 -/
 def splitFault? (drops : Bool) (done : List Done) : Option (String × String × String) :=
   let left := done.flatMap (·.leaves)
-  (done.findSome? fun d => ((d.expects drops).find? fun r => left.any fun t => fold t.name == fold r.1 && (r.2.isNone || decide (t.form ≠ r.2))).map fun r =>
+  (done.findSome? fun d => ((d.expects drops).find? fun r => done.any fun e => e.leaves.any fun t => fold t.name == fold r.1 && !(e.passes t && d.notes.contains (replaceableText r.1)) && (r.2.isNone || decide (t.form ≠ r.2))).map fun r =>
     (d.raw.name, "CREATE TABLE", r.1 ++ " with another partitioning or clustering at the end of a run than the statements ask for at the start of the next one, or with one that can differ from run to run " ++
       "(a variable or the current time in the clause): the next run can fail, because BigQuery refuses to replace a table by one with another partitioning or clustering. Write the same PARTITION BY and CLUSTER BY, or DROP TABLE IF EXISTS before the first statement that makes the table")).or
   (done.findSome? fun d => (d.assumed.find? fun x => left.any fun t => fold t.name == fold x.1 && t.form.isNone).map fun x =>
@@ -2856,7 +2861,7 @@ def splitFault? (drops : Bool) (done : List Done) : Option (String × String × 
 
 /-- **What a run leaves is what the next one asks for.**
 
-題名: 1 回の実行がテーブルを残すなら、その分割とクラスタ化は、どのノードの CREATE OR REPLACE TABLE が次の実行の始まりに求めるものとも同じで、実行ごとに違いうるものでもない
+題名: 1 回の実行がテーブルを残すなら、その分割とクラスタ化は、どのノードの CREATE OR REPLACE TABLE が次の実行の始まりに求めるものとも同じで、実行ごとに違いうるものでもない。残すノードが、見つけたテーブルをそのままにしただけなら、求めるノードが、見つけるテーブルの分割とクラスタ化を前提に挙げていてもよい
 
 テーブルの名前は、大文字と小文字を区別せずに比べる。違えば、変換は断る。スクリプトの外のテーブルから引き継いだ分割とクラスタ化は、元が同じテーブルなら、同じとする。
 
@@ -2874,12 +2879,14 @@ def splitFault? (drops : Bool) (done : List Done) : Option (String × String × 
 * `t` — `d'` のスクリプトの後に見える、同じ名前のテーブル -/
 theorem split_sound {drops : Bool} {done : List Done} (h : splitFault? drops done = none) {d d' : Done} (hd : d ∈ done) (hd' : d' ∈ done)
     {r : String × Option GoogleSql.Tree.SplitForm} (hr : r ∈ d.expects drops) {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d'.leaves) (hn : fold t.name = fold r.1) :
-    t.form = r.2 ∧ r.2.isSome = true := by
+    (t.form = r.2 ∧ r.2.isSome = true) ∨ (d'.passes t = true ∧ replaceableText r.1 ∈ d.notes) := by
+  by_cases hq : (d'.passes t && d.notes.contains (replaceableText r.1)) = true
+  · exact .inr ⟨(Bool.and_eq_true_iff.1 hq).1, List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hq).2⟩
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).1 d hd)) r hr
   simp only [List.any_eq_true, not_exists, not_and] at this
-  have := this t (List.mem_flatMap.2 ⟨d', hd', ht⟩)
-  simp only [hn, beq_self_eq_true, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none, not_or, Decidable.not_not] at this
-  exact ⟨this.2, Option.isSome_iff_ne_none.2 this.1⟩
+  have := this d' hd' t ht
+  simp only [hn, beq_self_eq_true, Bool.eq_false_iff.2 hq, Bool.not_false, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none, not_or, Decidable.not_not] at this
+  exact .inl ⟨this.2, Option.isSome_iff_ne_none.2 this.1⟩
 
 /-! ### A contract never stands in the place of a definition -/
 
