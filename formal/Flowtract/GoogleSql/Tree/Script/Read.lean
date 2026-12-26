@@ -2465,6 +2465,11 @@ def RawAction.reshapes : RawAction → Bool
   | .add .. | .drop .. | .rename .. | .retype .. => true
   | _ => false
 
+/-- 意味: 列を足すか消す操作であること。BigQuery は、`ALTER TABLE IF EXISTS` にこの操作を書いた文を拒む。 -/
+def RawAction.adjusts : RawAction → Bool
+  | .add .. | .drop .. => true
+  | _ => false
+
 /-- 意味: 操作が、列の設定、NOT NULL、既定の値だけを変えること。 -/
 def RawAction.annotates : RawAction → Bool
   | .columnOptions .. | .dropRequired .. | .setDefault .. | .dropDefault .. => true
@@ -2995,6 +3000,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .alter view (path, actions, quiet) =>
     if actions.all (·.only?.isSome) then s.setOptions place view (pathName path) actions (quiet.getD false)
     else if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
+    else if quiet.getD false && actions.any (·.adjusts) then notCovered "ALTER TABLE" "IF EXISTS of the table with ADD COLUMN or DROP COLUMN, which BigQuery refuses in every run" "ALTER TABLE without IF EXISTS (of a column, IF EXISTS and IF NOT EXISTS can be written)"
     else (s.alterOf place (pathName path) (quiet.getD false) actions).map fun r =>
       (r.1, { r.2 with notes := r.2.notes ++ (RawStmt.alter view (path, actions, quiet)).passedNotes s place })
   | .options path os quiet => s.setOptions place false (pathName path) [.options os] (quiet.getD false)

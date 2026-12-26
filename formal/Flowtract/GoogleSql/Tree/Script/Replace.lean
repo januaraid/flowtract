@@ -441,6 +441,8 @@ theorem altered_combined {s : Scope} {place : Option String} {joined : List (Col
       · cases h
   split at h
   · cases h
+  split at h
+  · cases h
   obtain ⟨y, h, -⟩ := map_ok.1 h
   unfold Scope.alterOf at h
   split at h
@@ -508,7 +510,9 @@ theorem item_split {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : 
     · rename_i ho
       have := List.all_eq_true.1 ho a ha
       cases a <;> first | rfl | (cases this)
-    · obtain ⟨y, hy, -⟩ := map_ok.1 hx
-      exact altered_split hy h1 ha
+    · split at hx
+      · cases hx
+      · obtain ⟨y, hy, -⟩ := map_ok.1 hx
+        exact altered_split hy h1 ha
 
 end Flowtract.GoogleSql.Tree

@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Script.Merged
+import Flowtract.GoogleSql.Tree.Script.Settled
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.MergeSteps — the three queries of a MERGE, one after the other
@@ -125,7 +126,7 @@ theorem step_acts (hP : Helpers M) {b : ColId} (hd3 : Apart3 t s b) {T1 : Tables
     {R : List (List Value)} (hR : R.Perm (ts.zipIdx.map t.row)) (hT : ∀ r, T1 old r ↔ r = .ok (R.map store)) (hon : ∀ i ∈ on.reads, i ∈ t.ids ++ s.head.ids)
     (hc : ClausesOk t s cs) (h1 : SameParts M (.mk T []) (.mk T1 []) s on cs) (h2 : SameParts M (.mk T1 []) (.mk T []) s on cs) :
     let k := mergeCols b t
-    let N := stmtOf (k.row :: k.act :: k.vals) (actScan k t old s on cs)
+    let N := stmtOf (k.row :: k.act :: k.vals) (actScan .asIs k t old s on cs)
     (∀ A, Put N.types (Stmt.Ev M T1 N) (.ok A) ↔ ∃ zs : List Act, JoinOf M (.mk T []) t s on ts.zipIdx (zs.map (·.1)) ∧ (∀ z ∈ zs, z.Is M (.mk T []) cs) ∧
       (∀ z ∈ zs, z.Fits t) ∧ Storable t zs ∧ A.Perm ((zs.map (Act.toLine t)).map Line.vals)) ∧
     ((∃ e, Put N.types (Stmt.Ev M T1 N) (.error e)) ↔ ActsFail M (.mk T []) t s on cs ts.zipIdx ∨
@@ -402,7 +403,7 @@ theorem merge_steps {M0 M1 M2 : Meaning} (hP0 : Helpers M0) (hP1 : Helpers M1) (
     (h2a : ∀ R A r, T2 R A acts r ↔ r = .ok (A.map store)) (hn : (Dml.merge s on cs).only p = true) (hk : t.Settled M1 (.mk T [])) :
     let k := mergeCols b t
     let N0 := stmtOf (t.cols ++ [k.row]) (numberScan k t)
-    let N1 := stmtOf (k.row :: k.act :: k.vals) (actScan k t old s on cs)
+    let N1 := stmtOf (k.row :: k.act :: k.vals) (actScan .settled k t old s on cs)
     let N2 := stmtOf t.cols (mergeScan k t old acts cs)
     (∀ rows, (∃ R A, Put N0.types (Stmt.Ev M0 T0 N0) (.ok R) ∧ Put N1.types (Stmt.Ev M1 (T1 R) N1) (.ok A) ∧ Put N2.types (Stmt.Ev M2 (T2 R A) N2) (.ok rows)) ↔
       Dml.Put M1 (.mk T []) t (.merge s on cs) (.ok rows)) ∧
@@ -416,7 +417,9 @@ theorem merge_steps {M0 M1 M2 : Meaning} (hP0 : Helpers M0) (hP1 : Helpers M1) (
   have p1 : ∀ R, SameParts M1 (.mk T []) (.mk (T1 R) []) s on cs := fun R => .of (h1 R) hn
   have p2 : ∀ R, SameParts M1 (.mk (T1 R) []) (.mk T []) s on cs := fun R => .of ⟨fun n hp r => ((h1 R).tables n hp r).symm, (h1 R).work, rfl⟩ hn
   have s1 := fun {R ts} (h : Scan.Ev M1 (.mk T []) .empty t.scan (.ok ts)) (hR : R.Perm (ts.zipIdx.map t.row)) =>
-    step_acts ht hP1 hd3 h hR (h1o R) hon hc (p1 R) (p2 R)
+    have h1 := step_acts ht hP1 hd3 h hR (h1o R) hon hc (p1 R) (p2 R)
+    have h2 := (acts_settled (M := M1) (T := T1 R) (t := t) b old s on cs).put (ts := N1.types)
+    And.intro (fun A => (h2.1 A).trans (h1.1 A)) (h2.2.trans h1.2)
   have s2 := fun {R A ts zs} (h : Scan.Ev M1 (.mk T []) .empty t.scan (.ok ts)) (hR : R.Perm (ts.zipIdx.map t.row)) (hz : ∀ z ∈ zs, z.Is M1 (.mk T []) cs)
       (hs : Storable t zs) (hA : A.Perm ((zs.map (Act.toLine t)).map Line.vals)) =>
     step_last ht hP2 hd3.table h hk hR (h2o R A) hz hc hs hA (h2a R A)

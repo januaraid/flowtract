@@ -175,9 +175,11 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
     · exact setOptions_noted
     · split
       · exact retains_notCovered
-      · intro r h
-        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-        exact fun t ht => List.mem_append_left _ (alterOf_noted b h1 ht)
+      · split
+        · exact retains_notCovered
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact fun t ht => List.mem_append_left _ (alterOf_noted b h1 ht)
   case h_14 => exact setOptions_noted
   case h_3 =>
     refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
@@ -283,9 +285,11 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
       exact List.mem_append_right _ ht
     · split at h
       · cases h
-      · obtain ⟨b, -, h2⟩ := map_ok.1 h
-        cases h2
-        exact List.mem_append_right _ ht
+      · split at h
+        · cases h
+        · obtain ⟨b, -, h2⟩ := map_ok.1 h
+          cases h2
+          exact List.mem_append_right _ ht
   case h_14 => rw [setOptions_notes h]; exact List.mem_append_right _ ht
   all_goals cases ht
 
@@ -337,7 +341,9 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     · rename_i ha
       split at h
       · cases h
-      · obtain ⟨⟨b1, b2⟩, h1, h2⟩ := map_ok.1 h
+      · split at h
+        · cases h
+        obtain ⟨⟨b1, b2⟩, h1, h2⟩ := map_ok.1 h
         cases h2
         simp only [RawStmt.silentNotes, ha]
         refine ⟨List.cons_ne_nil _ _, fun t ht => ?_⟩
@@ -572,9 +578,11 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
     · exact setOptions_kept
     · split
       · exact retains_notCovered
-      · intro r h
-        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-        exact alterOf_kinds b h1
+      · split
+        · exact retains_notCovered
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact alterOf_kinds b h1
   case h_14 => exact setOptions_kept
   case h_3 =>
     refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
@@ -608,6 +616,8 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
     · split at h
       · cases h
       · rename_i hv
+        split at h
+        · cases h
         obtain ⟨⟨b1, b2⟩, h1, h2⟩ := map_ok.1 h
         cases h2
         simp only [Bool.not_eq_true] at hv

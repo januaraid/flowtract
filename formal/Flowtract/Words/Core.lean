@@ -11,6 +11,7 @@ import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Core.WrittenRun
 import Flowtract.GoogleSql.Core.Recur
+import Flowtract.GoogleSql.Core.Settled
 import Flowtract.GoogleSql.Core.Premise
 
 /-!
@@ -129,6 +130,10 @@ reading_phrase relApply (k : SubKind) (n : Nat) (s q : Rel) : "{q}の行（{n}�
 reading_phrase relRowwise (f : Callee) (c : Row) (i : List Nat) (n : Nat) (q : Rel) : "{q}の行ごとに、位置{i}の列を渡して{f}（定数の引数{c}）を呼び、答えの{n}列を足す問い合わせ" := Rel.rowwise f c i n q
 reading_phrase relRecur (d : Bool) (b st : Rel) : "{b}の行から始め、新しい行が無くなるまで{st}を繰り返す再帰の問い合わせ（重複を除くかどうか：{d}）"
   note "WITH RECURSIVE。各回の{st}は、直前の回で得た新しい行だけを、作業テーブル（名前 $recursive）から読む。結果は、どの回の行もすべて集めたもの。500 回で終わらなければ失敗する。" := Rel.recur d b st
+reading_phrase relSettled (q : Rel) (cs : List Core.Expr) : "{q}の結果の行だけを、上の式に渡す問い合わせ（列ごとの NULL：{cs}）" note "行を足さない再帰で包む。条件が落とす行は、上の式に渡らない。" := q.settled cs
+reading_phrase exprAllLit (cs : List Core.Expr) : "式{cs}がどれも定数か" := Core.Expr.allLit cs
+reading_phrase relChecked (n : Nat) (b : Core.Expr) (m : String) (os : List Nat) (q : Rel) (cs : List Core.Expr) :
+    "{q}（{n}列）の結果の行ごとに、{b}が TRUE なら文{m}のエラーにし、そうでなければ位置{os}の列を渡す問い合わせ（列ごとの NULL：{cs}）" := Rel.checked n b m os q cs
 reading_phrase relWorkName : "再帰の作業テーブルの名前" := workName
 reading_phrase relIterationLimit : "再帰の繰り返しの上限（500 回）" := iterationLimit
 reading_phrase relTurns (w : World) (db : Database) (d : Bool) (b st : Rel) (ch : Choice) (s : Site) (o : Cells) (i : Nat) (seen new : List Row) :
