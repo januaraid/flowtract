@@ -1,3 +1,4 @@
+import Flowtract.Verify.Named
 import Flowtract.Verify.Saved
 import Flowtract.Verify.Topics
 
@@ -26,16 +27,6 @@ open Flowtract.Adapter (Json)
 
 -- Every ask has a Japanese text, and an explanation in both languages or in none.
 #guard knownAsks.all (·.all fun a => a.ja != "" && (a.more == "") == (a.moreJa == ""))
-
-/-- **Whether a premise of this kind is a condition of the model as a whole**, told in the list of this module. Every other kind, among them
-every kind nobody has thought of yet, has a row of its own in the table of the premises (`Viewer.premise_there`): the list of kinds stands
-here once, and what is not in it is not lost.
-
-意味: 外部の前提 1 件の種類が、形式モデル全体が実際の動作と合うための条件か。そうなら、実行環境について確認することの一覧に、事実ごとにまとめて
-示す。ほかの種類は、知らない種類も含めて、前提の表に 1 件ずつ示す。 -/
-def general (premise : Json) : Bool :=
-  ["noInterference", "standardUpdate", "sqlValidity", "statement", "statementSuccess", "inputsUnchanged", "rowsVisible"].contains
-    ((premise.getStr? "kind").getD "")
 
 /-- 意味: 保存した検証結果の外部の前提のうち、形式モデル全体についての条件（`general`）。ほかは、画面の前提の表に出す。 -/
 def entriesIn (content : Json) : List Entry :=

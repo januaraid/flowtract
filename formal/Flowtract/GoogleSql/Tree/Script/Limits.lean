@@ -154,8 +154,9 @@ structure Helpers (M : Meaning) : Prop where
   greater : ∀ t (a b : Int) res, M.scalar (fn "GoogleSQL:$greater") [] t [some (.int a), some (.int b)] res ↔ res = .ok (some (.bool (decide (b < a))))
   greaterNull : ∀ t (b : Int) res, M.scalar (fn "GoogleSQL:$greater") [] t [none, some (.int b)] res ↔ res = .ok none
   length : ∀ t v res, M.scalar (fn "GoogleSQL:length") [] t [v] res ↔ res = lengthOf v
-  form : ∀ n ps rs res, n ∈ ["GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length"] → ¬ M.form (fn n) ps rs res
-  apart : ∀ n, n ∈ ["GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:if", "GoogleSQL:$case_with_value"] → ¬ M.apart (fn n)
+  error : ∀ t v res, M.scalar (fn "GoogleSQL:error") [] t [v] res ↔ res = .error .argument
+  form : ∀ n ps rs res, n ∈ ["GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:error"] → ¬ M.form (fn n) ps rs res
+  apart : ∀ n, n ∈ ["GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:if", "GoogleSQL:$case_with_value", "GoogleSQL:error"] → ¬ M.apart (fn n)
 
 /-- 意味: 特別な形でない関数の呼び出しに許される結果。引数の値からの結果か、引数のエラー。 -/
 theorem callEv_iff {n : String} {t : Ty} {as : List Expr} {r : Asn} (hn : n ∉ lazyNames) (hf : ∀ ps rs res, ¬ M.form (fn n) ps rs res)
