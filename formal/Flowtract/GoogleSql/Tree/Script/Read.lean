@@ -1594,8 +1594,8 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let temp ← createTemp scope
   let mode ← createMode mode
   -- the tables of variables have names with `@` (`Scope.varTable`); BigQuery allows none in the name of a table
-  if temp && (path.length != 1 || name.toList.contains '.' || name.toList.contains '@') then
-    notCovered "CREATE TEMP TABLE" name "a name of one part, without @, without _SESSION and without a dataset, under which the later statements read the table"
+  if name.toList.contains '@' || temp && (path.length != 1 || name.toList.contains '.') then
+    notCovered (if temp then "CREATE TEMP TABLE" else "CREATE TABLE") name <| if !temp then "a name without @" else "a name of one part, without @, without _SESSION and without a dataset, under which the later statements read the table"
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
   -- BigQuery refuses it: "OPTIONS on temporary tables are not supported" (observed 2026-12-26)

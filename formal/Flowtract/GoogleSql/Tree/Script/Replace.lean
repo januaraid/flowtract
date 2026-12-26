@@ -223,6 +223,40 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
       refine yields_ite (fun _ => nofun) fun _ => ?_
       exact yields_ok (key _ y u hn.1 h2 ha hf)
 
+/-- 題名: スクリプトが作るテーブルの名前は、ノードの中での名前も、変数のテーブルの名前ではない
+
+**No table a script makes is taken for a variable.** A name with `@` is refused.
+
+変数:
+* `s` — 文の前に見えるもの
+* `c` — CREATE TABLE の文
+* `r` — それを読んだ結果
+* `node` — ノードと、文の番号。例: `mart.sales@1` -/
+theorem Scope.createOf_not_variable {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r) (node : String) :
+    Core.isVariable c.name = false ∧ Core.isVariable (node ++ "/" ++ c.name) = false := by
+  have hn : '@' ∉ c.name.toList := by
+    refine (show Yields (fun _ => '@' ∉ c.name.toList) (s.createOf c) from ?_) r h
+    unfold Scope.createOf
+    dsimp only
+    refine yields_bind fun _ _ => yields_bind fun _ _ => yields_bind fun _ _ => yields_ite (fun _ => yields_bind nofun) fun hc => ?_
+    intro _ _ hm
+    exact hc (by simp only [Bool.or_eq_true]; exact .inl (List.contains_iff_mem.2 hm))
+  have key : ∀ l : List Char, '@' ∉ l.takeWhile (· != '/') → ∀ n : String, n.toList.reverse = l → Core.isVariable n = false := by
+    intro l hl n e
+    unfold Core.isVariable
+    rw [e]
+    split
+    · rename_i cs hs
+      exact absurd (List.mem_reverse.1 (hs ▸ List.mem_cons_self)) hl
+    · rfl
+  have own : '@' ∉ c.name.toList.reverse.takeWhile (· != '/') := fun hm => hn (List.mem_reverse.1 ((List.takeWhile_sublist _).subset hm))
+  refine ⟨key _ own _ rfl, key (c.name.toList.reverse ++ '/' :: node.toList.reverse) (fun hm => ?_) _ (by simp [String.toList_append])⟩
+  rw [List.takeWhile_append] at hm
+  split at hm
+  · simp only [bne_self_eq_false, Bool.false_eq_true, not_false_eq_true, List.takeWhile_cons_of_neg, List.append_nil] at hm
+    exact hn (List.mem_reverse.1 hm)
+  · exact own hm
+
 /-- What CREATE OR REPLACE TABLE leaves, unless it is a CLONE. -/
 theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : RawTable} (hm : c.mode = "CREATE_OR_REPLACE") (hc : c.2.1.1 = none)
     (hP : ∀ (cs : List Command) (s1 s' : Scope) (t' : ScopeTable) (os : List RawOption) (temp : Bool) (u : Unit), t'.name = c.name → createTemp c.1.1.2.2.1 = .ok temp →
