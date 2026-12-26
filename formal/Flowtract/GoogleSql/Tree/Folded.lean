@@ -6,7 +6,8 @@ import Flowtract.GoogleSql.Core.Builtin.Cast
 # Flowtract.GoogleSql.Tree.Folded — constants that the analyzer computed
 
 The analyzer computes the cast of a constant itself, and the module does not always compute what BigQuery does: it reads seven digits after the
-point of a second, where BigQuery finds no time, and `5e-10` as the NUMERIC 0, where BigQuery finds 0.000000001 (observed). So the value in the answer
+point of a second, where BigQuery finds no time, and every text with an exponent below -9 as the NUMERIC 0 (below -38 as a BIGNUMERIC), whatever its size: a defect of the build for 32 bits
+(`numeric_parser.cc` negates a length without a sign). BigQuery reads `5e-10` as 0.000000001 (observed). So the value in the answer
 is compared with what the casts of the model make of the constant as it is written, which is also what a cast of a column means.
 
 * A constant that is one text or one number, under any number of casts, has the value the model computes, where the model settles one (`castResult`).
@@ -83,10 +84,9 @@ inductive Computed where
   | typed (t : SqlType) (r : TextRead)
 
 /-- **A cast of what was computed.** A number keeps the way it is written until its first cast: to NUMERIC and BIGNUMERIC, BigQuery reads the characters and not the FLOAT64
-they stand for (observed: 1.5e-9 is 0.000000002, and 0.000000001 from a FLOAT64). For a number with a minus nothing was observed.
+they stand for (observed: 1.5e-9 is 0.000000002, and 0.000000001 from a FLOAT64; one minus in front changes nothing).
 
-意味: 計算の途中の定数を、型 `t` に変換した結果。書かれたままの数は、NUMERIC、BIGNUMERIC、FLOAT64 には、書かれた文字から変換する。負の数では、FLOAT64 を経ても
-同じになるときだけ、決まっているものとする。ほかの型には、整数なら INT64、そうでなければ FLOAT64 の値にしてから変換する。 -/
+意味: 計算の途中の定数を、型 `t` に変換した結果。書かれたままの数は、NUMERIC、BIGNUMERIC、FLOAT64 には、書かれた文字から変換する。ほかの型には、整数なら INT64、そうでなければ FLOAT64 の値にしてから変換する。 -/
 def Computed.to (t : SqlType) : Computed → TextRead
   | .typed s r => step s r
   | .number n =>
@@ -96,16 +96,12 @@ def Computed.to (t : SqlType) : Computed → TextRead
       | .fails => .unsettled
       | r => step own r
     if (t = .numeric ∨ t = .bignumeric ∨ t = .float64) ∧ !(n.contains 'x' || n.contains 'X') then
-      if n.head? = some '-' ∧ !whole ∧ !agree natural (textAs t n) then .unsettled else textAs t n
+      textAs t n
     else natural
 where
   step (s : SqlType) : TextRead → TextRead
     | .value d => datumAs s t d
     | r => r
-  agree : TextRead → TextRead → Bool
-    | .value a, .value b => decide (a = b)
-    | .fails, .fails => true
-    | _, _ => false
 
 /-! ## Forms that the module and BigQuery read alike -/
 
@@ -245,15 +241,18 @@ def writtenTypes (d : Nat) : List Atom → List SqlType
   | _ :: r => writtenTypes d r
 
 /-- 意味: 字句の並びの中のどの文字列と数も、`ts` のどの型と、すぐ前に書かれた型でも、解析器と BigQuery が同じに読むと分かっている形であること。引用符の無い数は、NUMERIC と
-BIGNUMERIC としてだけ見る。`before` は、すぐ前の字句。 -/
+BIGNUMERIC としてだけ見る。ただし、STRING もあれば、負の 0 は、FLOAT64 になる文字列も含めて受け入れない（BigQuery は、場所によって `0` とも `-0` とも書く）。`before` は、すぐ前の字句。 -/
 def eachAlike (ts : List SqlType) (before : Option Atom) : List Atom → Bool
   | [] => true
   | a :: r => (match a with
-      | .text s => ts.all (readAlike · s) && match before with
+      | .text s => ts.all (readAlike · s) && !(ts.contains .string && ts.contains .float64 && isMinusZero s) && match before with
         | some (.word w) => (typeOfWord? w).all (readAlike · s)
         | _ => true
-      | .number s => (ts.filter fun t => t = .numeric || t = .bignumeric).all (readAlike · s)
+      | .number s => (ts.filter fun t => t = .numeric || t = .bignumeric).all (readAlike · s) && !(before = some (.sign '-') && ts.contains .string && isMinusZero ('-' :: s) && s.contains '.')
       | _ => true) && eachAlike ts (some a) r
+where
+  isMinusZero (s : List Char) : Bool := s.contains '-' && s.contains '0' &&
+    (s.takeWhile fun c => c != 'e' && c != 'E').all fun c => c == '0' || c == '.' || c == '-' || Core.isBlank c
 
 /-- 意味: 字句の並びの中のどの文字列と数も、読まれうるどの型でも、解析器と BigQuery が同じに読むと分かっている形であること。`own` は、定数の型の中の型。 -/
 def allAlike (own : List SqlType) (ts : List Atom) : Bool := eachAlike (own ++ writtenTypes 0 ts) none ts
@@ -393,7 +392,7 @@ example : ok (num [1]) "SAFE_CAST('5e-10' AS NUMERIC)" ∧ !ok (num [0]) "SAFE_C
 
 /-- Observed: through a FLOAT64 1.5e-9 is 0.000000001, and 0.000000002 without; 5e-10 is 0.000000001 both ways. -/
 example : ok (num [1]) "CAST(CAST(1.5e-9 AS FLOAT64) AS NUMERIC)" ∧ ok (num [2]) "CAST(1.5e-9 AS NUMERIC)" ∧ !ok (num [2]) "CAST(CAST(1.5e-9 AS FLOAT64) AS NUMERIC)" ∧
-    ok (num [1]) "CAST(CAST('5e-10' AS FLOAT64) AS NUMERIC)" ∧ !ok (num [0]) "CAST(CAST(5e-10 AS FLOAT64) AS NUMERIC)" ∧
+    ok (num [0xfe]) "CAST(-1.5e-9 AS NUMERIC)" ∧ ok (num [1]) "CAST(CAST('5e-10' AS FLOAT64) AS NUMERIC)" ∧ !ok (num [0]) "CAST(CAST(5e-10 AS FLOAT64) AS NUMERIC)" ∧
     !ok (num [0]) "CAST(STRUCT('5e-10' AS date) AS STRUCT<n NUMERIC>)" := by decide +kernel
 
 /-- Observed: a number is cast as a value to INT64 and BOOL. -/
@@ -416,7 +415,8 @@ example : let whole (s : String) := (atoms s).any (allAlike []);
     whole "SELECT SUM(x) OVER (ORDER BY y RANGE BETWEEN 1 PRECEDING AND CURRENT ROW), '[a-z]+', 1e-3, a < b, numeric, '5e-10'" ∧
     whole "SELECT CAST(0 AS INT64) FROM t WHERE note = '1/2 Europe/Paris' OR REGEXP_CONTAINS(note, r'^\\d+$')" ∧
     !whole "[TIMESTAMP '2024-01-05 10:00:00.0000000+00']" ∧ !whole "[CAST(CAST(5e-10 AS FLOAT64) AS NUMERIC)]" ∧
-    !whole "ARRAY<DATETIME>['2024-01-05 10:00:00.\\x30000000']" ∧ !whole "ARRAY<STRUCT<a NUMERIC>>[STRUCT('5e-10')]" := by decide +kernel
+    !whole "[CAST(-0.0 AS STRING)]" ∧ whole "[CAST(0.0 AS STRING), CAST(-1.5 AS STRING)]" ∧ !whole "CAST(STRUCT('12345678901e-10' AS int64) AS STRUCT<x NUMERIC>)" ∧
+    whole "[STRUCT(1 AS a, NUMERIC '0.5' AS r), (2, 1e-3)]" ∧ !whole "ARRAY<DATETIME>['2024-01-05 10:00:00.\\x30000000']" ∧ !whole "ARRAY<STRUCT<a NUMERIC>>[STRUCT('5e-10')]" := by decide +kernel
 end
 
 end Flowtract.GoogleSql.Tree

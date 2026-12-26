@@ -858,7 +858,7 @@ formal model. What it rests on and does not establish:
   (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
   (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
 * **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits
-  after its point, a NUMERIC with more digits than fit and a negative exponent). A constant that is one text or one number under any casts is accepted only with the value the model's
+  after its point, and, by a defect of the build for 32 bits, every text to NUMERIC with an exponent below -9, which it reads as 0). A constant that is one text or one number under any casts is accepted only with the value the model's
   casts give; where the model gives none, and in an array or a STRUCT, the value is not compared, and only forms are accepted that both are taken to read alike
   (`GoogleSql.Tree.read_folded`, `GoogleSql.Tree.readAlike`). Trusted: that list of forms, by which a text that does not begin like a date (`dddd-d`) or a time (`d:d`) is none for
   either, `20240105` and `2024/01/05` among them; that a constant for which the analyzer gives neither a place nor a written type was made from no text; that the casts of the model are
