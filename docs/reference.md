@@ -688,8 +688,8 @@ losing a field that does not hold its default. Not proved, and stated in every a
 - that the real input tables have the declared schemas, that the framework sends the
   statements Flowtract writes from the artifact, in their order, and that a created table has
   exactly the derived columns;
-- where a script is cut into statements, what a computed `EXECUTE IMMEDIATE` text is, and that
-  putting values in the place of variables keeps the meaning.
+- where a script is cut into statements, and those ways of rewriting a script that no theorem covers yet,
+  such as writing out a `CALL`; for a counterexample also what a computed `EXECUTE IMMEDIATE` text is.
 
 ## Verifying a final table
 
@@ -981,7 +981,8 @@ HTML page from a Lean project:
 - purposes → goals → means → requirements → conditions → formal propositions;
 - each proposition as a reading in words, in mathematical notation with the symbols it uses
   explained, and as Lean source, with its variables and the definitions it refers to opened in place;
-  «catalog: which definitions are shown in full and which by name and place only»
+  whatever a requirement, a premise or a target leads to is shown with its content, the other declarations by name and place
+  (with explanation and source if a person wrote them);
 - a comparison with a baseline (what was added, changed, removed, possibly affected),
   including conditions that have no formal proposition. It is a review aid: a
   structural difference is not a proof of a difference in meaning;
