@@ -287,7 +287,7 @@ def rejectedFeature (text : String) : String :=
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else if text.startsWith "Table not found: " then
-    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: Flowtract reads a function only if its body reads no table)"
+    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: then declare the table as a dependency of this node too, and write an external contract for the function, because Flowtract reads no body that reads a table)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
       "; in the message, Templated_SQL_Function:f is the function f of the script, and a line behind the end of the statement is in the body of a function, which Flowtract puts there" else "") ++ ")"
 

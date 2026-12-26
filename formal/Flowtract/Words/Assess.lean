@@ -307,6 +307,7 @@ reading_phrase asStatementKind (t : String) : "解析器のメッセージ{t}が
 reading_phrase asUncontracted (cs : List Translate.ContractDecl) (s : String) : "SQL {s}が呼ぶのに契約{cs}の中に無く、解析器に聞く前に断る関数の一覧" := Translate.uncontracted cs s
 reading_phrase asMakerOf (p : Project) (done : Std.HashMap String NodeReport) (t : String) : "{p}の、診断の済んだ操作{done}の中で、テーブル{t}を作るもの（無ければ値なし）" := makerOf? p done t
 reading_phrase asWrittenElsewhere (n : Adapter.RawNode) (o : Obstacle) : "{o}が、{n}の文がほかのテーブルへ書くことによるものなら、そのとおりに述べ直したもの" := writtenElsewhere n o
+reading_phrase asReadInFunction (cs : List String) (n : Adapter.RawNode) (o : Obstacle) : "{o}が、{n}の呼ぶ関数の本体がほかのテーブルを読むことによるものなら、そのとおりに述べ直したもの（契約のある関数は{cs}）" := readInFunction cs n o
 reading_phrase asOwnMaterialization (m : Adapter.Json) (n : Option String) : "{m}の中のマクロ{n}が定める、組み込みのどれでもないマテリアライゼーションの名前（無ければ値なし）" := Adapter.Dbt.ownMaterialization m n
 reading_phrase asMacroPremise (m : Adapter.Json) (n : Option String) : "{m}の中のマクロ{n}について、外で確認すること" := Adapter.Dbt.macroPremise m n
 

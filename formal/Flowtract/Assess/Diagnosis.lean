@@ -930,6 +930,25 @@ def writtenElsewhere (n : RawNode) (o : Obstacle) : Obstacle :=
     else o
   | none => o
 
+/-- The definition of a function is read before the statement that calls it, with the tables of the calling node. Where its body reads another one, the analyzer says that a table is
+not found, at a place in a text the author of the calling node did not write. The message then names the function and what to do.
+
+意味: 解析器がテーブルを見つけられないと述べた妨げのうち、ノード `n` が呼ぶ、プロジェクトの関数の本体がそのテーブルを読むことによるものを、そのとおりに述べ直したもの。
+`contracted` は、契約のある関数の名前。契約があれば、足りないのは依存の宣言だけである。 -/
+def readInFunction (contracted : List String) (n : RawNode) (o : Obstacle) : Obstacle :=
+  match if o.feature == .matter .rejected then tableNotFound? o.detail else none with
+  | some t =>
+    let reading := (n.runs.sqls.filter (·.1 == .library)).filter fun x => (GoogleSql.Tree.tokensSeen x.2.toList).contains (.word (Feature.upper t))
+    match reading.findSome? fun x => (Adapter.definedFunctions x.2).head? with
+    | some f =>
+      let known := contracted.contains f
+      { o with feature := if known then .matter .unknownTable else Feature.ofSqlFunction f
+               detail := "the function " ++ f ++ ", which this node calls, reads the table " ++ t ++ " in its body. Flowtract does not read such a body: " ++
+                 (if known then "its external contract is used, but" else "declare an external contract for the function, and") ++
+                 " this node must also declare the table as a dependency (its result depends on it)" }
+    | none => o
+  | none => o
+
 /-- 意味: ノード `nodes` が作る関数と手続きの、名前と、作るノードの名前（`Adapter.RawNode.routines`）。 -/
 def makers (nodes : List RawNode) : List (String × String) := nodes.flatMap fun d => d.routines.map (·, d.name)
 
@@ -1046,7 +1065,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
                 (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.besideTables n tables)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
-        let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ writtenElsewhere n)
+        let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
         .done ((parts.map fun q => { q with
           converted := false
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++ unreadStatements n, reasons)
