@@ -252,7 +252,9 @@ theorem Fns.value_null (F : Fns) {f : BuiltinFn} {ts : List SqlType} {t : SqlTyp
 変数:
 * `f` — `.upper` か `.lower`
 * `v` — 引数の値。文字列か NULL
-* `u` — 関数の値 -/
+* `u` — 関数の値
+
+例: 計画の計算の式 `up` から使うときは、`f` と `v` を書く: `Fns.case_null _ (f := .upper) (v := none) (by simp [Value.HasType]) up`。 -/
 theorem Fns.case_null (F : Fns) {f : TextFact} {v u : Value} (hv : v.HasType .string)
     (h : F.value (.text f) [v] = .ok u) (hf : (f = .upper ∨ f = .lower) := by simp) : u = none ↔ v = none := by
   have hs : (BuiltinFn.text f).sig [.string] = some .string := by
