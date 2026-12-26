@@ -739,15 +739,16 @@ def Script.readsSame (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) : Bool :
 /-- **The partitions that are copied have the columns of the target.** A copy job converts nothing: it takes the schema of its source.
 
 意味: 分割を複製のジョブで置き換えるスクリプト（`source`）で、中間テーブルを作るジョブの後に、中間テーブルと対象のテーブルがどちらも在り、同じ列を、同じ型、同じ制限（NOT NULL、長さ）で、
-同じ順に持つこと。ほかのスクリプトでは真。 -/
+同じ順に持つこと。そのときの対象の分割とクラスタ化が、作成の後のテーブルと同じこと。ほかのスクリプトでは真。 -/
 def Script.copiesAlike (w : Script) (t : Desk) : Bool :=
   w.source.all fun source => match t.jobs 0 w.before (w.texts.take (w.asked.getD 0 + 1)) with
-    | .ok (.read _ m _) => (m.table? w.before.target).any fun x => (m.table? source).any fun y => decide (x.cols = y.cols) && decide (x.limited = y.limited)
+    | .ok (.read _ m _) => (m.table? w.before.target).any fun x => ((m.table? source).any fun y => decide (x.cols = y.cols) && decide (x.limited = y.limited)) &&
+      w.own.all fun own => decide (x.form = own.form)
     | _ => false
 
-/-- 意味: スクリプトの後の対象のテーブルが、作成の後と同じ列に、同じ制限（NOT NULL、長さ）を持つこと。`s` は、最後の文の後に見えるもの。 -/
+/-- 意味: スクリプトの後の対象のテーブルが、作成の後と同じ列に、同じ制限（NOT NULL、長さ）を持ち、既定の丸め方も同じこと。`s` は、最後の文の後に見えるもの。 -/
 def Script.keepsLimits (w : Script) (s : GoogleSql.Tree.Scope) : Bool :=
-  w.own.all fun own => (s.table? w.before.target).any fun t => decide (t.limited = own.limited)
+  w.own.all fun own => (s.table? w.before.target).any fun t => decide (t.limited = own.limited ∧ t.even = own.even)
 
 /-- **BigQuery looks at the clauses when it creates the table**, before a later statement changes the columns.
 
@@ -782,6 +783,12 @@ def Script.readText (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) : String 
     "the statement that creates the snapshot makes the columns (" ++ there ++ "), and the statements after it leave the table with (" ++ left ++
       "). The next run would start from other columns than the statements read here: dbt adds a column of the query that the table lacks, and with the strategy check on all columns it then takes every row for changed. Do not change the columns of the table in a hook; write them in the query"
 
+/-- 意味: スクリプト `w` の、要求のある文を読むときに見えるテーブルの分割とクラスタ化が、作成の後のものと違うこと。断る文を選ぶのに使う。 -/
+def Script.movedForm (w : Script) (t : Desk) : Bool :=
+  match t.jobs 0 w.before (w.texts.take (w.asked.getD 0 + 1)) with
+  | .ok (.read _ m _) => (m.table? w.before.target).any fun x => w.own.any fun own => decide (x.form ≠ own.form)
+  | _ => false
+
 /-- The message for copied partitions with other columns than the target. -/
 def Script.copiesText (w : Script) (t : Desk) : String :=
   let said (x : Option GoogleSql.Tree.ScopeTable) : String :=
@@ -789,7 +796,9 @@ def Script.copiesText (w : Script) (t : Desk) : String :=
   let (target, source) := match t.jobs 0 w.before (w.texts.take (w.asked.getD 0 + 1)) with
     | .ok (.read _ m _) => (said (m.table? w.before.target), said (w.source.bind m.table?))
     | _ => (said none, said none)
-  "with copy_partitions dbt overwrites the partitions with copy jobs, which convert nothing and take the columns of the intermediate table. When they start, the table has the columns (" ++ target ++
+  if w.movedForm t then
+    "with copy_partitions dbt copies partitions into the table, and a statement before the copy jobs leaves it with another partitioning or clustering than its creation, or with one that is not known. Do not make the table anew in a hook or in sql_header"
+  else "with copy_partitions dbt overwrites the partitions with copy jobs, which convert nothing and take the columns of the intermediate table. When they start, the table has the columns (" ++ target ++
     ") and the intermediate table, made from the query of the update, has (" ++ source ++
     "). Give both queries of the model the same columns, with the same types and in the same order, and do not change the columns in a hook"
 
@@ -798,7 +807,13 @@ def Script.limitsText (w : Script) (s : GoogleSql.Tree.Scope) : String :=
   let said (t : Option GoogleSql.Tree.ScopeTable) : String :=
     let ls := (t.map (·.limitTexts)).getD []
     if ls.isEmpty then "none" else ", ".intercalate ls
-  "the run leaves the table with other NOT NULL columns, lengths or precisions (" ++ said (s.table? w.before.target) ++ ") than its creation (" ++ said w.own ++
+  let mode (t : Option GoogleSql.Tree.ScopeTable) : String := match t.bind (·.even) with
+    | none => "no default rounding mode"
+    | some e => "the default rounding mode " ++ if e then "ROUND_HALF_EVEN" else "ROUND_HALF_AWAY_FROM_ZERO"
+  let there := s.table? w.before.target
+  if there.any fun t => w.own.any fun own => decide (t.limited = own.limited) then
+    "the run leaves the table with another default rounding mode than its creation (" ++ mode there ++ ", not " ++ mode w.own ++ "); write the same OPTIONS in every statement that creates it"
+  else "the run leaves the table with other NOT NULL columns, lengths or precisions (" ++ said (s.table? w.before.target) ++ ") than its creation (" ++ said w.own ++
     "), or without the table; write the same limits in the statements that create it"
 
 /-- **The statements of a script, with the rows that an expiration can take away.** A table that expires, that of the node included, loses rows for each
@@ -862,9 +877,9 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
       | .ok (ns, _) => .ok (.inr (ns, s, ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }))
 
 /-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読み、期限で行が消えることを書き加えて（`Script.commands`）直したもので、`s` が、最後の文の後に見えるもので
-あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限が変わらず、
+あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限と既定の丸め方が変わらず、
 ツールが列を比べるなら、列も変わらない。対象を作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る。ツールが対象の列を途中で読んで文を書くなら、そのときの列は、文を書くのに使ったものである
-（`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持つ（`Script.copiesAlike`）。 -/
+（`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持ち、対象の分割は、作成の後と同じである（`Script.copiesAlike`）。 -/
 def Script.Ends (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Prop :=
   ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) cs) = .ok (ns, ms) ∧
     cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true
@@ -1018,7 +1033,7 @@ def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleS
     | some c => stopUnsupported n.name "update" ("a run leaves another default value of the column " ++ c ++
         " than the creation of the table, so that the next run would not find what was read. Write the same default value in the statements that create the table")
     | none => if copiesFit n own scopes then .ok () else stopUnsupported n.name "update"
-      "with copy_partitions dbt copies partitions into the table, and a statement around the query leaves it with another partitioning or clustering than the settings declare, or with one that is not known. Do not make the table anew in a hook"
+      "with copy_partitions dbt copies partitions into the table, so it has to keep the partitioning and the clustering that the settings declare. A statement around the query drops the table or makes it before the tool does, or leaves it with another partitioning or clustering, or with one that is not known. Neither drop the table nor make it anew in a hook"
 
 /-- 題名: 読み終えたスクリプトが定義した残る関数は、どれも、読み取りがノードの文字列に見つけたものである
 
@@ -1589,8 +1604,11 @@ theorem storesText_nodes {n : String} {b : GoogleSql.Core.Branch} {s : GoogleSql
 The new table gets limits, default values, an expiration and the demand for a partition filter from its source. A source that the script does not make is read as if it
 had none of them (`GoogleSql.Tree.Scope.inherited`, `Done.assumed`). For a table that a node of the pipeline makes, the project says whether that is so. -/
 
-/-- 意味: ノード `e` が、テーブル `s` を作ること。名前は、大文字と小文字を区別せずに比べる。 -/
-def Done.makes (e : Done) (s : String) : Bool := fold e.raw.name == fold s || e.leaves.any (fold ·.name == fold s)
+/-- **A premise is left out only for this very table.** BigQuery tells the names of tables apart by letter case, so that a node that makes `p.d.Src` says nothing of `p.d.src`. What refuses
+(`Done.handsOn`, `Done.breaksNeed`) folds the case, which is safe there.
+
+意味: ノード `e` が、テーブル `s` を作ること。名前は、大文字と小文字を区別して比べる。前提を挙げなくてよいテーブルを決めるのに使う。 -/
+def Done.makes (e : Done) (s : String) : Bool := e.raw.name == s || e.leaves.any (·.name == s)
 
 /-- 意味: ノード `e` が作るテーブル `s` から、LIKE、COPY、CLONE で作るテーブルが引き継ぐもの。無いか、`e` が `s` を作らないなら、「なし」。`own` は、新しいテーブルを作る文が、既定の丸め方を自分で書くこと。
 分割とクラスタ化は、`unfitText?` が見る。名前は、大文字と小文字を区別せずに比べる。期限は、依存閉包のテーブルが実行の終わりまで残るという前提（`Adapter.expirationPremise`）に入るので、ここでは見ない。 -/
@@ -1670,15 +1688,22 @@ def unfitText? (files : List String) (done : List Done) (x : GoogleSql.Tree.Take
   if R.any fun y => (needsOn done y).any fun z => !R.contains z then some "whose partitioning and clustering could not be followed to the statement that writes them"
   else (R.find? fun y => filesBreak files y || done.any (·.breaksNeed y)).map fun y => "whose partitioning and clustering do not fit the statements: " ++ breakText y
 
-/-- 意味: LIKE、COPY、CLONE の元が、パイプラインのノードが作るテーブルで、新しいテーブルに引き継ぐものを持つか、分割とクラスタ化が、文の求めることに反するために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+/-- 意味: LIKE、COPY、CLONE の元が、パイプラインのノードが作るテーブルで、新しいテーブルに引き継ぐものを持つか、分割とクラスタ化が、文の求めることに反するか、元を同じノードが後から作るために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。
+同じノードが後から作る元では、引き継ぐのは実行の前からあるテーブルのもので、後に残るテーブルからは分からない。 -/
 def takenFault? (files : List String) (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => d.assumed.findSome? fun s => ((done.findSome? (·.handsOn s.1 s.2.1)).or (unfitText? files done s)).map fun why =>
+  done.findSome? fun d => d.assumed.findSome? fun s => ((if d.makes s.1 then some "which the same SQL makes later: the new table takes over what was there before the run, which is not part of the model. Make the source first, or write the columns of the new table" else none).or
+    ((done.findSome? (·.handsOn s.1 s.2.1)).or (unfitText? files done s))).map fun why =>
     (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", "of " ++ s.1 ++ ", " ++ why)
 
-/-- 意味: パイプラインのどのノードも作らないテーブルについての前提。ノードの名前との組。LIKE、COPY、CLONE の元に、引き継ぐものが無いこと（`takenNote`）と、文が分割を求める設定を付けるとき、
+/-- 意味: ノード `d` が LIKE、COPY、CLONE の元にする、宣言されたテーブルのうち、どのノードも作らず、どの文も行を読まないもの。その列は、入力の一覧（`usedInputs`）に挙がらないので、前提が挙げる（`takenColumnsNote`）。 -/
+def unlistedTaken (done : List Done) (d : Done) : List Schema.Table :=
+  d.tables.filter fun t => d.assumed.any (fun s => s.1 == t.table && s.2.2.isEmpty) && !done.any (·.makes t.table) && !done.any (·.uses t.table)
+
+/-- 意味: パイプラインのどのノードも作らないテーブルについての前提。ノードの名前との組。LIKE、COPY、CLONE の元に、引き継ぐものが無いこと（`takenNote`）と、行を読まない元の列が宣言のとおりであること（`takenColumnsNote`）と、文が分割を求める設定を付けるとき、
 分割をもともと持つテーブルが分割されていること（`splitNote`）。ALTER が列を変えるために加わったものについては、その ALTER の前提（`GoogleSql.Tree.alterNote`）が言うので、ここには挙げない。 -/
 def takenPremises (done : List Done) : List (String × String) :=
   done.flatMap fun d => ((d.assumed.filter fun s => s.2.2.isEmpty && !done.any (·.makes s.1)).map fun s => (d.raw.name, takenNote s.1 s.2.1)) ++
+    (unlistedTaken done d).map (fun t => (d.raw.name, takenColumnsNote t)) ++
     d.assumed.flatMap fun s => (needsOf done s).filterMap fun y => match y.2 with
       | .split timed => if done.any (·.makes y.1) then none else some (d.raw.name, splitNote y.1 timed)
       | .free .. => none
@@ -1693,9 +1718,16 @@ def textPremises (done : List Done) : List (String × String) :=
   let made := (done.flatMap fun d => d.made ++ d.unread).eraseDups
   if made.isEmpty then [] else (done.filter (·.answered.any isText)).map fun d => (d.raw.name, textCallsNote made)
 
+theorem taken_apart {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) :
+    d.makes s.1 = false := by
+  have := (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).1
+  cases hm : d.makes s.1 with
+  | false => rfl
+  | true => simp [hm] at this
+
 /-- **Nothing that a copy takes over is left unsaid**, apart from its partitioning and clustering (`needs_sound`).
 
-題名: LIKE、COPY、CLONE の元のうちスクリプトから見えないものは、制限も、既定の値も、既定の丸め方も、絞り込みの必須化も引き継がせないと分かっている、パイプラインのノードのテーブルか、それが前提として挙がっているテーブルである
+題名: LIKE、COPY、CLONE の元のうちスクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も、絞り込みの必須化も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが前提として挙がっているテーブルである
 
 前提は、パイプラインの外のテーブルについてだけ挙げる。プロジェクトから決まることは、前提にしない。分割とクラスタ化に求めることは、`needs_sound` が述べる。
 
@@ -1707,16 +1739,45 @@ def textPremises (done : List Done) : List (String × String) :=
 * `d` — その 1 つ。例: `CREATE TABLE t LIKE s` を送るノード
 * `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか。文が元の分割とクラスタ化に求めることを挙げる組ではないもの -/
 theorem taken_sound {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) (hn : s.2.2 = []) :
-    (∃ e ∈ done, e.makes s.1 = true ∧ ∀ e' ∈ done, e'.handsOn s.1 s.2.1 = none) ∨
-      ((∀ e ∈ done, e.makes s.1 = false) ∧ (d.raw.name, takenNote s.1 s.2.1) ∈ takenPremises done) := by
+    d.makes s.1 = false ∧ ((∃ e ∈ done, e.makes s.1 = true ∧ ∀ e' ∈ done, e'.handsOn s.1 s.2.1 = none) ∨
+      ((∀ e ∈ done, e.makes s.1 = false) ∧ (d.raw.name, takenNote s.1 s.2.1) ∈ takenPremises done)) := by
+  refine ⟨taken_apart h hd hs, ?_⟩
   cases hm : done.any (·.makes s.1) with
   | true =>
     obtain ⟨e, he, hm⟩ := List.any_eq_true.1 hm
     have := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs
-    exact .inl ⟨e, he, hm, List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 this)).1⟩
+    exact .inl ⟨e, he, hm, List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 this)).2).1⟩
   | false =>
     exact .inr ⟨fun e he => Bool.eq_false_iff.2 (List.any_eq_false.1 hm e he),
-      List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, by rw [hm, hn]; rfl⟩, rfl⟩)⟩⟩
+      List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, by rw [hm, hn]; rfl⟩, rfl⟩))⟩⟩
+
+/-- **The declared columns that a copy takes over are shown to the user.**
+
+題名: LIKE、COPY、CLONE の元のうち、スクリプトから見えない、宣言されたテーブルは、同じノードが作るものではなく、ほかのノードが作るか、どれかのノードの文が読むか、宣言された列が前提として挙がっている
+
+文が読むテーブルの列は、入力テーブルの一覧に挙がる。
+
+変数:
+* `files` — ファイルから作るテーブルの名前
+* `done` — 読み終えたノード
+* `d` — その 1 つ。例: `CREATE TABLE t LIKE s` を送るノード
+* `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか
+* `t` — 元のテーブルの宣言 -/
+theorem taken_columns {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) (hn : s.2.2 = [])
+    {t : Schema.Table} (ht : t ∈ d.tables) (hk : t.table = s.1) :
+    d.makes s.1 = false ∧ ((∃ e ∈ done, e.makes s.1 = true) ∨ (∃ e ∈ done, e.uses t.table = true) ∨ (d.raw.name, takenColumnsNote t) ∈ takenPremises done) := by
+  refine ⟨taken_apart h hd hs, ?_⟩
+  cases hm : done.any (·.makes s.1) with
+  | true => exact .inl (List.any_eq_true.1 hm)
+  | false =>
+  refine .inr ?_
+  cases hu : done.any (·.uses t.table) with
+  | true => exact .inl (List.any_eq_true.1 hu)
+  | false =>
+    have h1 : d.assumed.any (fun s => s.1 == t.table && s.2.2.isEmpty) = true := List.any_eq_true.2 ⟨s, hs, by simp [hk, hn]⟩
+    have h2 : done.any (·.makes t.table) = false := by rw [hk, hm]
+    exact .inr (List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_right _
+      (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by rw [h1, h2, hu]; rfl⟩, rfl⟩))⟩)
 
 /-- 意味: 必要 `x` から、LIKE、COPY、CLONE の引き継ぎを 0 回以上たどって、必要 `y` に及ぶこと。 -/
 inductive Follows (done : List Done) (x : String × GoogleSql.Tree.Need) : String × GoogleSql.Tree.Need → Prop where
@@ -1752,7 +1813,7 @@ theorem needs_sound {files : List String} {done : List Done} (h : takenFault? fi
     {n : GoogleSql.Tree.Need} (hn : n ∈ s.2.2) {y : String × GoogleSql.Tree.Need} (hy : Follows done (s.1, n) y) :
     filesBreak files y = false ∧ (∀ e ∈ done, e.breaksNeed y = false) ∧
       ∀ timed, y.2 = .split timed → (∀ e ∈ done, e.makes y.1 = false) → (d.raw.name, splitNote y.1 timed) ∈ takenPremises done := by
-  have h1 := (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).2
+  have h1 := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).2).2
   unfold unfitText? at h1
   dsimp only at h1
   split at h1

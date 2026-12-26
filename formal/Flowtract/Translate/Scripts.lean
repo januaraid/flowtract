@@ -142,7 +142,7 @@ def asked (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) (m : Msg) : 
   let declared (cat : Msg) : Msg := placed.foldl (fun c (f, text, start) =>
     let c := GoogleSql.Tree.catalogWith "custom_function" (f.msg [f.name] text start) [] c
     match GoogleSql.Tree.lastingParts? f.name with
-    | some (p, d, n) => GoogleSql.Tree.catalogWith "custom_function" (f.msg [p ++ "." ++ d, n] text start) [p, d] c
+    | some (p, d, n) => [[p, d], [p ++ "." ++ d]].foldl (fun c path => GoogleSql.Tree.catalogWith "custom_function" (f.msg [p ++ "." ++ d, n] text start) path c) c
     | none => c) cat
   match m with
   | .mk t fs => .mk t (fs.map fun (f, vs) =>
