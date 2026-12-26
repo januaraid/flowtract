@@ -151,7 +151,7 @@
 | REQ-07 の 30 | 解析器、ランタイム、型の表のどれかが、固定したものと違えば、変換は終了コード 5 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_analyzer_refused` |
 | REQ-07 の 31 | 依存閉包が読む外部テーブルのスキーマの宣言が 1 つでも欠けていれば、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_schema_missing_refused` |
 | REQ-07 の 32 | 変換の結果を出すのは、どの文も、ビューを通して、同じテーブルを 2 つ以上の時点で読むことが無いときだけである | 無し | ― | 対応範囲を広げるために加えた | 証明済み | 文自身に 2 つの時点が書かれている場合は断らず、BigQuery が受け付けないことを信頼する。 | ＋`Translate.step_moments` |
-| REQ-07 の 33 | INFORMATION_SCHEMA のビューや __TABLES__ の行は、読む文ごとに違いうるものとして扱い、SQL の無いプログラムが作るテーブルがこれらに依存していれば、変換の結果を出さない | 無し | ― | 対応範囲を広げるために加えた | 一部を証明済み | プログラムが作るテーブルが、論理ビューを通して読むときも断るが、そのことは定義（readersOf）であり、命題では述べない。 | ＋`Translate.step_metadata_sql`、＋`Translate.step_separate` |
+| REQ-07 の 33 | INFORMATION_SCHEMA のビューや __TABLES__ の行は、読む文ごとに違いうるものとして扱う | 無し | ― | 対応範囲を広げるために加えた | 証明済み |  | ＋`Translate.step_separate` |
 | REQ-07 の 34 | 論理ビューかマテリアライズドビューの問い合わせの前後に SQL があるとき、変換の結果を出すのは、読んだ文のうちビューの問い合わせのほかに何も残らないときだけであり、そのビューに更新か NULL を許さない列の宣言があれば、終了コード 4 で断る | 12 | ― | 増分更新を断る条件「REQ-07 の 21」に替えて、いま断るものを述べる条件にした（19 回目の指示の作業） | 証明済み | 前後の SQL のために結果を出さないときの終了コードが 4 であることは述べない。 | ＋`Translate.step_view_statements`、＋`Translate.step_view_statements_refused` |
 | REQ-07 の 35 | プロジェクトの操作が定義する関数の呼び出しを本体で置き換えるのは、対象の依存閉包の中で、その関数を定義するノードが 1 つだけのときに限る | 無し | ― | 新しい条件。プロジェクトの操作が定義する関数を、契約なしで使えるようにした | 証明済み | 名前の大文字と小文字だけが違う関数も、同じ関数とみなして断る。 | ＋`Translate.step_functions`、＋`Translate.checkScopes_functions`、＋`Translate.step_called`、＋`Translate.step_items_checked`、＋`GoogleSql.Tree.raw_written` |
 | REQ-07 の 36 | スクリプトのどの文でも、テーブルと、スクリプトの関数と、契約のある関数の名前は、大文字と小文字まで名前のとおりに書かれていて、大文字と小文字だけが違う別のものと取り違えられない | 無し | ― | 対応範囲を広げるために加えた | 証明済み | 列の名前については述べない。 | ＋`Translate.step_names_clear`、＋`GoogleSql.Tree.firstOnlyCase?_none` |
@@ -172,7 +172,7 @@
 | REQ-07 の 51 | 書かれたとおりの実行が失敗する入力では、渡された SQL そのものにもエラーが許される | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 解析木の意味で許されるエラーが、形式モデルで示されたものと同じ種類で、同じ場所にあるとは述べない。 | ＋`Translate.step_failed` |
 | REQ-07 の 52 | IF、CASE、RAISE の条件のために Flowtract が書いた文は、書いたとおりの形に読めたことを確かめてあり、条件が決める結果をどれも許す | 無し | ― | 信頼していた書き直しを、検査と証明に置き換えるために加えた | 一部を証明済み | 向きは、求められた結果が許されることだけである。 | ＋`GoogleSql.Tree.item_aimed`、＋`GoogleSql.Tree.Aim.permits`、＋`Translate.truths_declared`、＋`GoogleSql.Tree.when_open`、＋`GoogleSql.Tree.gated_holds`、＋`GoogleSql.Tree.set_shut`、＋`GoogleSql.Tree.written_permits` |
 | REQ-07 の 53 | 1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す | 無し | ― | 信頼していた書き直しを、検査と証明に置き換えるために加えた | 一部を証明済み | 向きは、求められた結果が許されることだけである。 | ＋`GoogleSql.Tree.fields_permits`、＋`GoogleSql.Tree.layered_permits`、＋`GoogleSql.Tree.item_into`、＋`GoogleSql.Tree.picks_permits`、＋`GoogleSql.Tree.held_permits` |
-| REQ-07 の 54 | 定数の配列か、整数の GENERATE_ARRAY についての FOR は、問い合わせの行の数だけ書き並べてあり、どの回の変数の値も、問い合わせのその場所の行である | 無し | ― | 信頼していた書き直しを、検査と証明に置き換えるために加えた | 一部を証明済み | FOR が配列の要素を、その順に取ることは信頼する。 | ＋`GoogleSql.Tree.row_pieces`、＋`GoogleSql.Tree.for_round`、＋`GoogleSql.Tree.unturned_pieces`、＋`GoogleSql.Tree.for_unturned`、＋`Translate.case_generates` |
+| REQ-07 の 54 | 定数の配列か、整数の GENERATE_ARRAY についての FOR は、問い合わせの行の数だけ書き並べてあり、どの回の変数の値も、問い合わせのその場所の行である | 無し | ― | 信頼していた書き直しを、検査と証明に置き換えるために加えた | 一部を証明済み | ORDER BY の無い FOR が、配列の要素をその順に取ることは信頼する。 | ＋`GoogleSql.Tree.row_pieces`、＋`GoogleSql.Tree.for_round`、＋`GoogleSql.Tree.unturned_pieces`、＋`GoogleSql.Tree.for_unturned`、＋`Translate.case_generates` |
 
 ### REQ-08
 

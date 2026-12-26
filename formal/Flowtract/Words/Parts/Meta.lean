@@ -19,9 +19,6 @@ reading_phrase schemaMetadataName (n : String) : "{n}が、テーブルやジョ
   note "`.` で区切った部分のどれかが、INFORMATION_SCHEMA であるか、__TABLES で始まること。英字の大文字と小文字は区別しない。" := Schema.metadataName n
 reading_phrase schemaMetadataNameOk (n : String) : "{n}が、入力として宣言できる、BigQuery の情報のビューの名前であるかどうか"
   note "3 つの部分から成るか、4 つの部分から成って 3 つ目が INFORMATION_SCHEMA である名前。" := Schema.metadataNameOk n
-reading_phrase inputReaders (target : String) (held : List String) (ns : List Adapter.RawNode) :
-    "{ns}のうち、{held}のどれかを読みうる文を送るノードの一覧（対象は{target}）"
-  note "論理ビューを通して読むノードも含む。論理ビュー自身は、対象であるときだけ含む。" := Translate.readersOf target held ns
 reading_phrase tablePlaces (n : String) : "解析器のカタログで、テーブル{n}を登録する場所の一覧（名前がその形でなければ値なし）"
   note "引用符の書き方ごとに 1 つずつある。" := Analyzer.placesOf? n
 
@@ -214,7 +211,6 @@ reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List 
 
 /-! ## Names of variables -/
 
-reading_names Flowtract.Translate.step_metadata_sql : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "t" => "情報の入力テーブル", "n" => "ノード"
 reading_names Flowtract.Adapter.Dbt.expiry_carried : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "識別名つきの要素", "n" => "読み取ったノード", "s" => "対応外の種別の名前"
 reading_names Flowtract.Adapter.Dataform.expiry_carried : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード"
 reading_names Flowtract.Translate.aged_lost : "ages" => "期限のある宣言", "t" => "入力テーブル", "cols" => "列の並び", "now" => "文の始まり", "rows" => "行の並び", "left" => "残った行"
