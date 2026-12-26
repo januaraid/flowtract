@@ -425,6 +425,15 @@ structure NodeReport where
   /-- The declared inputs as they are after the node, where an operation up to and including it makes them (`leftAfter`). -/
   left : List Schema.Table := []
 
+/-- 意味: ノードのクエリが読むテーブルがすべて分かっているか。解析器がテーブルの名前を挙げられなかった
+クエリがあれば偽。 -/
+def listed (parts : List PartReport) : Bool :=
+  !parts.isEmpty && parts.all fun q => !(q.basis == .syntaxOnly && q.reads.isEmpty)
+
+/-- 意味: ノードが読むテーブル。クエリから分からなければ、宣言された依存先のすべて。 -/
+def NodeReport.reads (r : NodeReport) : List String :=
+  if listed r.parts then r.parts.flatMap (·.reads) else r.deps
+
 /-- **The statements around a view are told as part of the view.** The node that holds them is Flowtract's own (`Adapter.RawNode.apart`).
 
 意味: ビューの診断に、その前後の文だけのノードの診断 `ss` を加えたもの。 -/
@@ -432,6 +441,7 @@ def NodeReport.withSent (r : NodeReport) (ss : List NodeReport) : NodeReport :=
   if ss.isEmpty then r else
   { r with
     deps := r.deps.filter fun d => !ss.any (·.name == d)
+    unread := r.unread.filter fun d => !ss.any fun s => s.reads.contains d
     beside := r.beside ++ ss.flatMap (·.beside)
     own := r.own ++ ss.flatMap (·.own)
     parts := r.parts ++ ss.flatMap fun s => s.parts.filter fun q => q.part == .statements || !q.obstacles.isEmpty }
@@ -468,15 +478,6 @@ def NodeReport.counted (r : NodeReport) : List Obstacle :=
 /-- 意味: ノードについて示す区分。欠陥の無いテストとアサーションには、区分が無い。 -/
 def NodeReport.countedClasses (r : NodeReport) : List Class :=
   if r.sort = .test then (r.counted.map (·.cls)).eraseDups else r.classes
-
-/-- 意味: ノードのクエリが読むテーブルがすべて分かっているか。解析器がテーブルの名前を挙げられなかった
-クエリがあれば偽。 -/
-def listed (parts : List PartReport) : Bool :=
-  !parts.isEmpty && parts.all fun q => !(q.basis == .syntaxOnly && q.reads.isEmpty)
-
-/-- 意味: ノードが読むテーブル。クエリから分からなければ、宣言された依存先のすべて。 -/
-def NodeReport.reads (r : NodeReport) : List String :=
-  if listed r.parts then r.parts.flatMap (·.reads) else r.deps
 
 def NodeReport.used (r : NodeReport) : List Feature := (r.parts.flatMap (·.used)).eraseDups
 
@@ -1140,15 +1141,16 @@ def unread (p : Project) (n : RawNode) (parts : List PartReport) : List String :
 def unreadBeside (n : RawNode) (parts : List PartReport) : List String :=
   if listed parts then n.beside.filter fun d => n.declaredDeps.contains d && !(parts.flatMap (·.reads)).contains d else []
 
-/-- 意味: 宣言された依存についての妨げ。クエリが読まない外部の入力テーブルにも、変換はスキーマの宣言を求めるので、無ければ挙げる。
+/-- 意味: 宣言された依存についての妨げ。クエリが読まない外部の入力テーブルにも、変換はスキーマの宣言を求めるので、無ければ挙げる。ビューの前後の文だけのノードでは、文が書くテーブルについてだけ挙げる。ほかはビューが挙げる。
 クエリが読むテーブルとの食い違いの判定は、変換が使う検査（`Dependency.nodeOk`）そのもの。 -/
 def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : List Obstacle :=
-  let bare := ((unread p n parts ++ unreadBeside n parts).filter fun d => (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d).map fun d =>
+  let own := if n.sentFor.isSome then unreadBeside n parts else unread p n parts ++ unreadBeside n parts
+  let bare := (own.filter fun d => (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d).map fun d =>
     if n.beside.contains d then
       ⟨.matter .missingSchema, some .statements, .artifact, "the schema of the table " ++ d ++ ", which a statement before or after the query writes, is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)"⟩
     else (⟨.matter .missingSchema, none, .artifact, "the schema of the external input table " ++ d ++
       ", a declared dependency no query of the node reads, is not known: declare it in the Lean project (--project)" ++
-      (if n.runs.sqls.isEmpty then ", give metadata of the table (--metadata), or remove the dependency"
+      (if n.runs.sqls.isEmpty && !n.declaredDeps.any Adapter.isSentName then ", give metadata of the table (--metadata), or remove the dependency"
         else " or give metadata of the table (--metadata). The SQL sent before or after the query was not examined and may read this table: do not remove the dependency on the ground of this message")⟩ :
       Obstacle)
   if !listed parts then []

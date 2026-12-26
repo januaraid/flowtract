@@ -291,7 +291,7 @@ External obligations (not established by Lean):
     its query, its hooks, its header) is delivered with the node, word for word and in its
     order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
     names of tables (`hookText_rendered`, `Dbt.hook_names_dependency`), `target` and `model` by what the entries of the artifact show, and `invocation_id` by a variable with
-    any value of the form of a UUID; what a macro of the project may change in them is a stated premise (`Dbt.hookWarnings`). That dbt renders these forms so — the name in
+    any value of the form of a UUID; the values read for `target` are a stated premise (`Dbt.hookWarnings`). That dbt renders these forms so — the name in
     `relation_name`, a comment to nothing, every other character as written, apart from white space at both ends —, that it
     takes only a macro or package of the project before its own words, and that a disabled Dataform operation sends
     nothing while its dependents wait for what it depends on, was read in the sources of the examined versions and

@@ -3396,11 +3396,11 @@ def hookTable (leaf group : String) (e : Json) : Option (String × HookTable) :=
                eventTime := eventField e })
 
 /-- dbt looks a name of a hook or a model up among the macros and packages of the project before its own
-`this`, `ref`, `source` and `config`.
+`this`, `ref`, `source`, `config`, `target`, `model` and `invocation_id`.
 
-意味: マクロ `e` が、フックと本文の中で取って代わる語。マクロかそのパッケージの名前が `this`、`ref`、`source`、`config` のどれかなら、その語。 -/
+意味: マクロ `e` が、フックと本文の中で取って代わる語。マクロかそのパッケージの名前が `this`、`ref`、`source`、`config`、`target`、`model`、`invocation_id` のどれかなら、その語。 -/
 def shadowedBy (e : Json) : List String :=
-  ["this", "ref", "source", "config"].filter fun w => e.getStr? "name" == some w || e.getStr? "package_name" == some w
+  ["this", "ref", "source", "config", "target", "model", "invocation_id"].filter fun w => e.getStr? "name" == some w || e.getStr? "package_name" == some w
 
 /-- 意味: 組み込みでないマクロが、フックの中で取って代わる語の一覧。 -/
 def hookShadowsOf (m : Json) : List String :=
@@ -3485,16 +3485,13 @@ def agreed (xs : List String) : Option String :=
   | [] => none
   | x :: r => if r.all (· == x) then some x else none
 
-/-- The project of the target. dbt gives it to a source whose `database` is not written (`unrendered_database` is null), and, with its own
-`generate_database_name`, to a model or seed without a `database` (a catalog may name another project: such an entry is not used). A project that
-has a macro of that name decides it itself: then the value is a stated premise (`hookWarnings`).
+/-- The project of the target. With its own `generate_database_name`, dbt gives it to a model or seed without a `database` (a catalog may name another project: such an entry is not used). A project that
+has a macro of that name decides it itself. The value is a stated premise (`hookWarnings`). Sources are not used: dbt writes null for `unrendered_database` also where the source names its project with `project:`,
+the other word for `database`.
 
 意味: 成果物に現れる、実行先のプロジェクト。どの現れも同じでなければ「なし」。 -/
 def targetProject (m : Json) : Option String :=
-  agreed ((entries m "sources").filterMap (fun kv => match kv.2.get? "unrendered_database" with
-      | some .null => kv.2.getStr? "database"
-      | _ => none) ++
-    (entries m "nodes").filterMap fun kv =>
+  agreed ((entries m "nodes").filterMap fun kv =>
       let c := configOf kv.2
       if !(kv.2.getStr? "resource_type").any ["model", "seed"].contains || !((c.get? "catalog_name").getD .null).isNull then none
       else match c.get? "database" with
@@ -3502,7 +3499,7 @@ def targetProject (m : Json) : Option String :=
         | _ => none)
 
 /-- The dataset of the target. The built-in `generate_schema_name` gives an entry without a `schema` this one, and an entry with the `schema` s the one named by it,
-an underscore and s. A macro of the project often gives s alone; such an entry shows nothing. Where there is such a macro, the value is a stated premise (`hookWarnings`).
+an underscore and s. A macro of the project often gives s alone; such an entry shows nothing. The value is a stated premise (`hookWarnings`).
 
 意味: 成果物に現れる、実行先のデータセット。どの現れも同じでなければ「なし」。例: `schema: mart` のモデルが `prod_mart` に作られるなら、`prod`。 -/
 def targetSchema (m : Json) : Option String :=
@@ -4206,29 +4203,26 @@ def hookUses (m : Json) : List HookName :=
     let raw := ((h.getStr? "sql").getD "").toList
     ((hookPieces raw.length raw).getD []).filterMap HookPiece.tableName
 
-/-- What a macro of the project may change in the value of a name in a hook is no part of the artifact. The value is read, and that it is this one is stated.
+/-- The values of `target` that hooks use are read from the compile. A run for another target has others, and a macro of the project may decide the names they are read from.
 The warnings belong to no node: the hook of any node may write a table that another one reads.
 
-意味: フックの中の `target`、`model`、`invocation_id` の値について、プロジェクトのマクロのために、外部で確認する事実。スキーマかプロジェクトの名前を決めるマクロがプロジェクトに
-あるときと、同じ名前のマクロかパッケージがあるときに挙げる。 -/
-def hookWarnings (m : Json) : List Warning :=
+意味: フックの中の `target` の値について、読んだ値とともに、外部で確認する事実。`r` は、作成の状態の `run_results.json`。スキーマかプロジェクトの名前を決めるマクロがプロジェクトにあるときは、そのことも述べる。 -/
+def hookWarnings (m : Json) (r : Option Json) : List Warning :=
   let uses := hookUses m
   let foreign := (entries m "macros").filter fun kv => !isBuiltinMacro kv.2
   let decides (key : String) : Bool := foreign.any fun kv => (kv.2.getStr? "name").all fun n => n == key || ("__" ++ key).toList.isSuffixOf n.toList
-  let value (keys : List String) (macroName : String) (v : Option String) : List Warning :=
-    if uses.any (fun u => keys.any fun k => u == .target k) && decides macroName then v.toList.map fun v =>
-      { code := "setting_premise", subject := "hooks: target." ++ (keys.head?.getD "")
-        confirm := "A hook uses this value, which stands in no artifact. It was read as " ++ v ++ ", from the entries of the project that have no value of their own or the one dbt's own rule would give; "
-          ++ "but the project has a macro " ++ macroName ++ " that decides these names. To be confirmed outside Flowtract: target." ++ (keys.head?.getD "") ++ " is " ++ v ++ " in the run." }
+  let value (keys : List String) (origin : String) (macroName : Option String) (v : Option String) : List Warning :=
+    if uses.any (fun u => keys.any fun k => u == .target k) then v.toList.map fun v =>
+      let named := "target." ++ (keys.head?.getD "")
+      { code := "setting_premise", subject := "hooks: " ++ named
+        confirm := "A hook uses " ++ named ++ ", whose value the artifact does not name as such. It was read as " ++ v ++ ", from " ++ origin ++
+          (match macroName.filter decides with
+            | some n => "; the project has a macro " ++ n ++ " that decides these names, so that they can differ from the setting of the target"
+            | none => "") ++ ". To be confirmed outside Flowtract: " ++ named ++ " is " ++ v ++ " in the run, which is made for the same target as the compile." }
     else []
-  let word (w : String) (used : HookName → Bool) : List Warning :=
-    if uses.any used && foreign.any (fun kv => kv.2.getStr? "name" == some w || kv.2.getStr? "package_name" == some w) then
-      [{ code := "setting_premise", subject := "hooks: " ++ w
-         confirm := "A hook uses the word " ++ w ++ ", and a macro or package of the project has this name, which dbt takes first. The hook was read with dbt's own word. To be confirmed outside Flowtract: "
-          ++ "the hook gets dbt's own value; as long as the macro or package has this name, it does not: rename it." }]
-    else []
-  value ["schema", "dataset"] "generate_schema_name" (targetSchema m) ++ value ["project", "database"] "generate_database_name" (targetProject m) ++
-    word "target" (fun | .target _ => true | _ => false) ++ word "model" (fun | .model _ => true | _ => false) ++ word "invocation_id" (· == .run)
+  let entriesOf := "the entries of the project that have no value of their own or the one dbt's own rule would give"
+  value ["schema", "dataset"] entriesOf (some "generate_schema_name") (targetSchema m) ++ value ["project", "database"] entriesOf (some "generate_database_name") (targetProject m) ++
+    value ["name", "target_name"] "the target given to dbt compile" none (targetName r)
 
 /-- 意味: この読み取りの警告。ツールの版が調べた版でないこと、組み込みのマクロに取って代わりうる
 マクロ（`macroWarnings`）、本文が全件更新の指定に依存しうること（`flagWarnings`）、設定が伴う確認する
@@ -4239,7 +4233,7 @@ def warnings (m : Json) (fr rr : Option Json) : List Warning :=
         confirm := "The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (1.12.8). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one." } ]) ++
   macroWarnings m ++
   flagWarnings m fr ++
-  hookWarnings m ++
+  hookWarnings m rr ++
   nodeWarnings m rr
 
 /-- 意味: この読み取りに当てはまる注記。 -/
