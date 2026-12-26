@@ -122,6 +122,8 @@ inductive Matter where
   | dependencyCycle
   /-- The node depends on a node with a defect in the artifact. -/
   | defectiveDependency
+  /-- An operation makes a declared input table with other columns than are declared. -/
+  | wrongDeclaration
   /-- The SQL reads a table that is not among the declared dependencies, or its own table. -/
   | dependencies
   /-- The kind of the node has no meaning in the model. -/
@@ -176,7 +178,7 @@ namespace Matter
 
 def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
-    .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency,
+    .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency, .wrongDeclaration,
     .dependencies, .nodeKind, .incrementalUpdate, .surroundingSql, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
     .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
     .typeOperation, .outputColumn, .nesting, .size, .statement, .safeCall, .microbatch, .notExamined, .toolFailure]
@@ -194,6 +196,7 @@ def name : Matter → String
   | .updateDeclaration => "incomplete or unusable declaration of an incremental update"
   | .dependencyCycle => "dependency cycle"
   | .defectiveDependency => "dependency on a node with a defect"
+  | .wrongDeclaration => "declared columns that differ from those an operation makes"
   | .dependencies => "table read without a declared dependency"
   | .nodeKind => "kind of node without a formal meaning"
   | .incrementalUpdate => "incremental update"

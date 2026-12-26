@@ -1559,13 +1559,16 @@ example : declaredAs { table := "p.d.t", columns := [{ name := "Id", type := .in
     declaredAs { table := "p.d.t", columns := [{ name := "id", type := .int64 }] } [("id", .string)] = false ∧
     declaredAs { table := "p.d.t", columns := [{ name := "id", type := .int64 }, { name := "g", type := .geography }] } [("id", .int64)] = false := by decide +kernel
 
+/-- 意味: 操作 `op` が、宣言されたテーブル `t` を、宣言と違う列 `cols` で作ることを述べる文。 -/
+def declaredText (op : String) (t : Schema.Table) (cols : List (String × SqlType)) : String :=
+  "the operation " ++ op ++ " makes the table " ++ t.table ++ " with other columns than are declared for it. Made: " ++
+    ", ".intercalate ((outputTable t.table cols).columns.map (·.text)) ++ ". Declared: " ++ ", ".intercalate (t.columns.map (·.text)) ++
+    ". Names, types and order have to agree; correct the declaration in the Lean project, or the SQL"
+
 /-- 意味: 宣言されたテーブルを操作が作るとき、宣言した列が、操作の作る列と違うことの理由。 -/
 def declaredFault? (f : Fixed) (done : List Done) : Option String :=
   (treesOf done).findSome? fun x => (x.2.others x.1).findSome? fun o =>
-    (f.static.sources.find? fun t => t.table == o.1 && !declaredAs t (x.2.columnsOf o.2)).map fun t =>
-      "the operation " ++ x.1 ++ " makes the table " ++ o.1 ++ " with other columns than are declared for it. Made: " ++
-        ", ".intercalate ((outputTable o.1 (x.2.columnsOf o.2)).columns.map (·.text)) ++ ". Declared: " ++ ", ".intercalate (t.columns.map (·.text)) ++
-        ". Names, types and order have to agree; correct the declaration in the Lean project, or the SQL"
+    (f.static.sources.find? fun t => t.table == o.1 && !declaredAs t (x.2.columnsOf o.2)).map fun t => declaredText x.1 t (x.2.columnsOf o.2)
 
 theorem declaredFault_none {f : Fixed} {done : List Done} (h : declaredFault? f done = none) : ∀ x ∈ treesOf done, ∀ o ∈ x.2.others x.1,
     ∀ t ∈ f.static.sources, t.table = o.1 → declaredAs t (x.2.columnsOf o.2) = true := by

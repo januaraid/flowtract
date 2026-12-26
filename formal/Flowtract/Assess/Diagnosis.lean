@@ -50,7 +50,7 @@ def answersFor (pool : Pool) (C : List String) : List Response :=
 
 /-- 意味: 診断の区分。`inRange` は「現在の技術的な対応範囲内」、`additionalDefinition` は「外部契約などの
 追加の定義が要る」、`unsupported` は「対応していない機能がある」、`defectiveInput` は「コンパイル結果の
-その部分に欠陥がある」（直すのは入力であって、対応範囲の問題ではない）、`undetermined` は「情報の不足や
+その部分に欠陥がある」か「宣言した列が、操作の作る列と違う」（直すのは入力であって、対応範囲の問題ではない）、`undetermined` は「情報の不足や
 解析できないことにより判定できない」。`inRange` 以外は同時に成り立ちうる。 -/
 inductive Class where
   | inRange
@@ -100,7 +100,7 @@ def Feature.cls : Feature → Class
     | .typeOperation | .outputColumn | .nesting | .size | .statement | .safeCall | .microbatch => .unsupported
     | .missingContract | .contractMismatch => .additionalDefinition
     | .missingSql | .duplicateNode | .undeclaredDependency | .nodeAndSource | .updateDeclaration
-    | .dependencyCycle | .defectiveDependency => .defectiveInput
+    | .dependencyCycle | .defectiveDependency | .wrongDeclaration => .defectiveInput
     | .missingSchema | .unknownTable | .upstreamColumns | .missingCompileResult | .rejected
     | .dependencies | .unusableInput | .notExamined | .toolFailure => .undetermined
   | .userFunction => .additionalDefinition
@@ -720,7 +720,7 @@ def leftAfter (p : Project) (before : List Schema.Table) (parts : List PartRepor
 
 /-- 意味: クエリが読むテーブルの列。入力テーブルは宣言かメタデータから、上流のノードはその診断から
 （SQL から分からなければ、そのテーブルのメタデータから）。前の操作が作る入力テーブル（`left`。`leftBefore`）は、宣言があっても、文の作る列にする。宣言と違うことは、
-対象を決めた変換が言う（`Translate.declaredFault?`）。宣言が無ければ、作る操作があっても、足りないとする。変換には宣言が要る。 -/
+作る操作の妨げとして言う（`wronglyDeclared`）。宣言が無ければ、作る操作があっても、足りないとする。変換には宣言が要る。 -/
 def known (p : Project) (done : Std.HashMap String NodeReport) (left : List Schema.Table) (part : Part) (name : String) : Known :=
   match p.look name with
   | some _ =>
@@ -984,6 +984,13 @@ def statementTables (p : Project) (done : Std.HashMap String NodeReport) (n : Ra
   let left := leftBefore done n
   (statementDeps p n).filterMap fun d => match known p done left .statements d with | .table t => some { t with expires := (((p.look d).map (·.expires)).filter (·.loses)).getD t.expires } | .missing _ => none
 
+/-- 意味: 操作 `op` が宣言された入力テーブルを作るとき、その列が宣言と違うこと。比べ方と文は、変換のもの（`Translate.declaredFault?`）と同じ定義である。変換は、対象の閉包に
+ほかの妨げが無いときにだけ、これを言うので、診断では操作そのものの妨げにする。 -/
+def wronglyDeclared (p : Project) (op : String) (s : GoogleSql.Tree.Stage) : List Obstacle :=
+  (s.others op).filterMap fun o => (p.schemas[o.1]?).bind fun t =>
+    if Translate.declaredAs t (s.columnsOf o.2) then none
+    else some ⟨.matter .wrongDeclaration, some .statements, .analysis, Translate.declaredText op t (s.columnsOf o.2)⟩
+
 /-- 意味: 前後に文を実行するノードと更新するノードの、文についての妨げ。文の読み取りは `translate` のもの（`Translate.scriptStep`）そのもので
 ある。文の並びを読めれば、クエリはその中で変換できたことになり、クエリだけを切り出して解析したときの妨げ（前の文が宣言した変数を知らない、など）は
 挙げない。文が使うもの、読むテーブル、呼ぶ契約は、クエリとは別の項目（`Part.statements`）にする。クエリだけでは解析できなかったとき、クエリの
@@ -1022,7 +1029,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           [{ part := .statements, used := stated, basis := .analysis, reads := d.reads, obstacles := [], converted := true
              columns := if n.kind == .operation && n.relation != "" then some (Translate.outputTable n.name cols) else none
              underContract := called, keeps := n.kind == .operation && d.source.isUpdate, makes := (d.source.others n.name).map (·.1)
-             leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }], [])
+             leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }], wronglyDeclared p n.name d.source)
       | .error stop =>
         let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
