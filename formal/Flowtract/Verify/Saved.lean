@@ -1557,6 +1557,7 @@ Japanese, the build stops here. -/
 #guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
 #guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1 && (ReportJa.pairs (premiseJson (.noInterference []))).length == 1
 #guard (ReportJa.ja (GoogleSql.Tree.templateNote "p.d.f")).isSome
+#guard (ReportJa.ja (GoogleSql.Tree.contractedNote "p.d.f")).isSome
 #guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
 #guard ([GoogleSql.Tree.grantEffect, GoogleSql.Tree.optionEffect, GoogleSql.Tree.alterEffect].map (GoogleSql.Tree.passedNote "GRANT a TO b: c" "p.d.t") ++
     [GoogleSql.Tree.fadeNote "ALTER TABLE SET OPTIONS (partition_expiration_days = 3)" "p.d.t", GoogleSql.Tree.historyNote "p.d.t",

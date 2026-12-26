@@ -249,6 +249,9 @@ structure Scope where
 /-- 意味: いま使える、本体を読む関数の名前。 -/
 def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templates.map (·.name)
 
+/-- 意味: いま使える、本体を読む関数のすべて。 -/
+def Scope.readables (s : Scope) : List (ScopeFun ⊕ ScopeTemplate) := s.funs.map .inl ++ s.templates.map .inr
+
 /-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
 def Scope.routines (s : Scope) : List String := s.callable.filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
@@ -1574,13 +1577,14 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       else .ok (before ++ [.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, (out.zip limits).map fun (o, l) => l.rounded o.2.type (.col o.2 false))])], after)
 
 /-- 意味: 関数を定義する文が、本体を読めない理由。無ければ「なし」。 -/
-def opaqueFunction? (language : String) (signature : Msg) (body : Option Kept) : Option (String × String) :=
+def opaqueFunction? (language : String) (names : List String) (code : Option String) (signature : Msg) (body : Option Kept) : Option (String × String) :=
   if language ≠ "SQL" then some ("the language " ++ language, "SQL")
   else if !((signature.get? "argument").getD []).all (fun
     | .msg a => match a.get? "kind", oneMsg a "type" with
       | some [.enum "ARG_KIND_EXPR_FIXED"], some _ => true
       | _, _ => false
-    | _ => false) then some ("a parameter without a type, and a body that reads a table or is not in the answer", "parameters with a type, or a body that reads no table")
+    | _ => false) then
+    some ((code.bind (unexpanded? names)).elim ("a parameter without a type, and a body that is not in the answer", "parameters with a type") fun x => ("a parameter without a type, and " ++ x.1, "parameters with a type, or " ++ x.2))
   else match body with
     | none => some ("no resolved body", "a body whose type is known")
     | some e => if queryFree e.msg then none else some ("a query or a variable in the body", "an expression of the parameters")
@@ -1588,7 +1592,8 @@ def opaqueFunction? (language : String) (signature : Msg) (body : Option Kept) :
 /-- **CREATE FUNCTION.** A temporary function lives as long as the job. A function that stays (`CREATE OR REPLACE FUNCTION p.d.f`) is seen by the later jobs too, and by other
 nodes, before whose statements this one is put (`Adapter.linkFunctions`). If the body of such a function cannot be read, the statement is passed over, because it changes no
 row: a call then needs an external contract. A temporary function has none, so its statement is refused.
-A function with a parameter of `ANY TYPE` is kept with the text of its body (`ScopeTemplate`), which the analyzer resolves at every call.
+A function with a parameter of `ANY TYPE` is kept with the text of its body (`ScopeTemplate`), which the analyzer resolves at every call. If it stays after the job and has an
+external contract, the contract is used and the body is not read (`Script.Item.read`): whether the body can be read is known only at a call.
 
 `CREATE FUNCTION` without `OR REPLACE` fails when the function is there, so at every run but the first; with `IF NOT EXISTS` the function may be an older one.
 
@@ -1609,7 +1614,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   if !lasting then
     if let some g := s.callable.find? (sameName · name) then
       notCovered "CREATE FUNCTION" (if g = name then "a second temporary function " ++ name ++ "; BigQuery refused the same name again when observed"
-        else "the temporary functions " ++ g ++ " and " ++ name ++ "; BigQuery tells the two names apart, but the catalog of the SQL analyzer cannot hold both") "names that differ in more than letter case"
+        else "the temporary functions " ++ g ++ " and " ++ name ++ ", whose names differ only in capital and small letters; BigQuery refuses this too") "names that differ in more than letter case"
     -- the analyzer could not take the name into its catalog for the statements that follow
     if Analyzer.ownNames.any (sameName · name) then
       notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which the SQL analyzer has as a function of its own, so that it cannot take yours; BigQuery itself refuses the names of its own built-in functions") "a name that the analyzer does not have"
@@ -1618,8 +1623,8 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
   if let some t := template? name language names signature.msg (if stated = some true then some type else none) code then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
-                         templates := t :: s.templates.filter (fun g => !sameName g.name name), notes := s.notes ++ [templateNote name] })
-  if let (true, some why) := (lasting, opaqueFunction? language signature.msg body) then
+                         templates := t :: s.templates.filter (fun g => !sameName g.name name) })
+  if let (true, some why) := (lasting, opaqueFunction? language names code signature.msg body) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
                          notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
   if language ≠ "SQL" then
@@ -1627,7 +1632,8 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   let types ← mapV (fun
     | .msg a => match a.get? "kind", oneMsg a "type" with
       | some [.enum "ARG_KIND_EXPR_FIXED"], some t => ty.parse t
-      | _, _ => notCovered "CREATE FUNCTION" ("a parameter of " ++ name ++ " without a type, and a body that reads a table or is not in the answer") "parameters with a type, or a body that reads no table"
+      | _, _ => let why := (code.bind (unexpanded? names)).getD ("a body that is not in the answer", "a body in SQL")
+        notCovered "CREATE FUNCTION" ("a parameter of " ++ name ++ " without a type, and " ++ why.1) ("parameters with a type, or " ++ why.2)
     | _ => refuse (.inconsistent "FunctionSignatureProto" "an argument that is no message")) ((signature.msg.get? "argument").getD [])
   if types.length ≠ names.length then refuse (.inconsistent "ResolvedCreateFunctionStmtProto" "not one type for every parameter")
   match body with
@@ -2595,11 +2601,14 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
       | some (a, b) => refuse (.written (some b) a)
       | none =>
         let after := x.2.unzoned
+        let contracted (f : ScopeTemplate) : Bool := (lastingParts? f.name).isSome && env.contracted f.name
         .ok (x.1, { after with
           within := after.within.map fun _ => (s.momentsAfter m).getD []
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
-          notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones it.sql m
+          notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones it.sql m ++
+            (after.templates.filter fun f => !s.templates.any (·.name == f.name)).map fun f => if contracted f then contractedNote f.name else templateNote f.name
+          templates := after.templates.filter (!contracted ·)
           folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded })
 
 /-! ## Nothing is lost -/
@@ -2639,8 +2648,8 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ os ds z, it.Passed env s m os ds z ∧ ∃ within undoing notes folded, z.2.unzoned.notes ⊆ notes ∧ x = (z.1.map Original.command, { z.2.unzoned with
-      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded }) := by
+    ∃ os ds z, it.Passed env s m os ds z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
+      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -2654,7 +2663,7 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
   split at h2
   · cases h2
   cases h2
-  exact ⟨os, ds, z, h3, _, _, _, _, fun t ht => by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl ht))), rfl⟩
+  exact ⟨os, ds, z, h3, _, _, _, _, _, fun t ht => by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inl ht)))), fun _ h => (List.mem_filter.1 h).1, rfl⟩
 
 /-- 題名: 読めた文は、変数と関数の呼び出しを残したままの文の、変数を読む所と呼び出しだけを書き直したものだと確かめてある。手続きの本体の文は、呼び出し側の変数を読んでいない
 
@@ -2666,7 +2675,7 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     ∃ os ds bs, it.original env s m = .ok (os, ds) ∧ s.rewritten x.2 it.hides ds os bs = true ∧ x.1 = bs.map Original.command := by
-  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   refine ⟨os, ds, z.1, p.original, ?_, rfl⟩
   have h1 := p.rewritten
   unfold Scope.rewritten Scope.types at h1 ⊢
@@ -2685,7 +2694,7 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
 theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {f : ScopeFun} (h : it.read env s m = .ok x) (hf : f ∈ x.2.funs) (hn : f ∉ s.funs) :
     ∃ kept, functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept ∧
       f.Follows env env.withVariables kept (s.withCalls env (unplaced (s.placed it.sql m))).2 := by
-  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h7 := p.inner
   have e : z.2.unzoned.funs = z.2.funs := by simp only [Scope.unzoned]; split <;> rfl
   have h8 := List.all_eq_true.1 h7 f (e ▸ hf)
@@ -2711,7 +2720,7 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
 * `a` — 文の役目 -/
 theorem item_aimed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {a : Aim} (h : it.read env s m = .ok x) (ha : it.aim = some a) :
     ∃ o ds b, it.original env s m = .ok ([o], ds) ∧ a.named (fun n => (s.var? n).map (·.table)) = some b ∧ b.fits (typesOf s.types) o = true := by
-  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h5 := p.original
   have h7 := p.aimed
   simp only [Script.Item.aimed, ha, Option.all_some] at h7
@@ -2735,7 +2744,7 @@ theorem item_aimed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) : Script.closed x.1 = true := by
-  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact p.closed
 
 /-- **What the check of a statement in a branch gives.** `M`: any meaning of the functions in which only calls that `env.outside` names are external.
@@ -2758,7 +2767,7 @@ theorem item_branches {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : 
     (hg : it.guarded = true) (hn : it.gate = none) :
     ∃ os ds, it.original env s m = .ok (os, ds) ∧ ∀ w ∈ os, ∃ es, w.values? = some es ∧ ∀ e ∈ es, ∀ (M : Meaning) (V : Values),
       (∀ f, M.apart f → env.outside f.name f.sig = true) → e.Chosen M V := by
-  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h7 := p.covered
   simp only [Script.Item.exposed, hg, hn, Option.isNone_none, Bool.true_and, Bool.not_eq_false', Bool.and_eq_true, List.all_eq_true] at h7
   refine ⟨os, ds, p.original, fun w hw => ?_⟩
@@ -2856,7 +2865,7 @@ theorem read_unnoted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
         split at h2
         · cases h2
         · cases h2
-          have hn : zonePremise ∉ s.environment it.sql m := fun hm => hn (by simp only [List.mem_append]; exact .inl (.inl (.inl (.inr hm))))
+          have hn : zonePremise ∉ s.environment it.sql m := fun hm => hn (by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inr hm)))))
           have hc : (constantsDepend it.sql (s.placed it.sql m) ||
               (readsZone m || codeDepends (s.zoned (unplaced (s.placed it.sql m))))) = false := by
             refine Bool.eq_false_iff.2 fun hc => hn ?_
@@ -2895,8 +2904,8 @@ theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r
   · cases h2
   · cases h2
     constructor <;> intro t ht <;> simp only [List.mem_append]
-    · exact .inl (.inl (.inl (.inr ht)))
-    · exact .inr ht
+    · exact .inl (.inl (.inl (.inl (.inr ht))))
+    · exact .inl (.inr ht)
 
 /-- 題名: `SET @@time_zone` の後の文として読めたなら、文が読むどのテーブルやビューにも、そのタイムゾーンの下で読むという記録が残る
 

@@ -96,6 +96,7 @@ reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List St
   := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp aw ps an mk te
 reading_phrase srdScopeMakes (s : Tree.Scope) : "{s}までに、CREATE TABLE の文が対象のテーブルを作った回数" note "始まるときに在るテーブルは、1 と数える。" := s.makes
 reading_phrase srdScopeTemplates (s : Tree.Scope) : "{s}の、引数の型が呼び出しで決まるスクリプトの関数の一覧" := s.templates
+reading_phrase srdScopeReadables (s : Tree.Scope) : "{s}の、本体を読む関数の一覧" note "引数の型がすべて書かれた関数と、ANY TYPE の引数を持つ関数。" := s.readables
 reading_phrase srdScopeCallable (s : Tree.Scope) : "{s}の、本体を読む関数の名前の一覧" := s.callable
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o

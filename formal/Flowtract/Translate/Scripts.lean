@@ -151,13 +151,22 @@ def asked (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) (m : Msg) : 
     else if f = "sql_statement" then (f, [.str sql])
     else (f, vs))
 
-/-- 意味: 本体の文字列の中の語のうち、引数でなく、文から見える変数の名前であるもの。解析器は変数として読みうるが、関数の本体は変数を読めない。 -/
-def capturedVariable? (s : Scope) (used : List GoogleSql.Tree.ScopeTemplate) : Option (String × String) :=
-  used.findSome? fun f =>
-    let words := (GoogleSql.Tree.tokensSeen f.code.toList).filterMap fun | .word w => some w.toLower | _ => none
-    (s.vars.find? fun v => words.contains v.name.toLower && !f.params.any (GoogleSql.Tree.sameName ·.1 v.name)).map (f.name, ·.name)
+/-- The analyzer would take the call; BigQuery answers "SAFE with function f is not supported" (observed, 2026-12-26).
 
-/-- BigQuery does not allow it; the function would call one that ends with the job (`Scope.shortLived` says so of the calls that stay in the answer).
+意味: 文 `sql` が `SAFE.` を付けて呼ぶ、引数の型が呼び出しで決まる関数 `used` の 1 つ。 -/
+def safeCall? (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) : Option String := if used.isEmpty then none else go (GoogleSql.Tree.tokensSeen sql.toList)
+where
+  path : List GoogleSql.Tree.Token → String
+    | .word w :: ts => w ++ path ts
+    | .sign '.' :: ts => "." ++ path ts
+    | _ => ""
+  go : List GoogleSql.Tree.Token → Option String
+    | [] => none
+    | t :: ts =>
+      let here := if t == .word "SAFE" && ts.head? == some (.sign '.') then (used.find? fun f => GoogleSql.mayName (path ts.tail) f.name).map (·.name) else none
+      here.or (go ts)
+
+/-- BigQuery does not allow the two CREATE statements in this order in one script (observed, 2026-12-26); the function would call one that ends with the job (`Scope.shortLived` says so of the calls that stay in the answer).
 
 意味: 残る関数を作る文 `sql` が書く呼び出しのうち、一時的な関数のもの。 -/
 def shortLived? (s : Scope) (sql : String) : Option String :=
@@ -172,7 +181,7 @@ def shortLived? (s : Scope) (sql : String) : Option String :=
 there, or a body of a function that was not handed over, is refused.
 
 意味: 答え `m` のうち、`ScopeTemplate` の関数 `used` の展開について断るもの。順に、展開されずに残った呼び出し、渡していない関数の本体、本体の中で読むテーブル、
-`SAFE.` を付けた呼び出し（解析器は `IFERROR` にする）。 -/
+本体の中で読む変数（場所の分からない変数の読み取りも断る）。 -/
 def expansionReasons (used : List GoogleSql.Tree.ScopeTemplate) (sql text : String) (m : Msg) : List GoogleSql.Tree.ReadRefusal :=
   let count (f : Msg → Bool) : Nat := GoogleSql.Tree.tally (fun _ => false) f m
   let left : Msg → Bool := fun x => x.type == "googlesql.FunctionRefProto" && match x.get? "name" with
@@ -182,13 +191,16 @@ def expansionReasons (used : List GoogleSql.Tree.ScopeTemplate) (sql text : Stri
     | some [.str n] => GoogleSql.Tree.inlinedPrefix.toList.isPrefixOf n.toList && !used.any fun f =>
         n == GoogleSql.Tree.inlinedPrefix ++ f.name || (match GoogleSql.Tree.lastingParts? f.name with | some (_, _, l) => n == GoogleSql.Tree.inlinedPrefix ++ l | none => false)
     | _ => false
-  let safe : Msg → Bool := fun x => x.type == "googlesql.FunctionRefProto" && x.get? "name" == some [.str "GoogleSQL:iferror"]
+  let captured : Msg → Bool := fun x => x.type == "googlesql.ResolvedConstantProto" &&
+    match (((GoogleSql.Tree.oneMsg x "parent").bind (GoogleSql.Tree.oneMsg · "parent")).bind (GoogleSql.Tree.oneMsg · "parse_location_range")).bind (·.get? "start") with
+    | some [.int k] => decide (k ≥ sql.utf8ByteSize)
+    | _ => true
   let names := ", ".intercalate (used.map (·.name))
   (if count left != 0 then [.value "script" "a call" ("a call of a function with a parameter of ANY TYPE (" ++ names ++ ") that the analyzer did not replace by its body") "a call without a hint, as an ordinary function"] else []) ++
     (if count foreign != 0 then [.value "script" "a name" "a column of a table whose name begins with $inlined_" "another name; the SQL analyzer uses it for the bodies of functions"] else []) ++
     (if GoogleSql.Tree.tableReasons sql m ≠ [] ∧ (used ≠ [] ∧ GoogleSql.Tree.tableReasons text m = []) then [.value "script" "CREATE FUNCTION" ("a query in the body of a function with a parameter of ANY TYPE (" ++ names ++ ") that reads a table")
-      "a body that reads no table; the query can stand in the statement itself, or its result can be an argument of the function"] else []) ++
-    (if !used.isEmpty && count safe != 0 then [.value "script" "a call" ("SAFE. before a function with a parameter of ANY TYPE (" ++ names ++ "), or IFERROR") "SAFE. before the functions inside the body, for example SAFE_DIVIDE or SAFE.PARSE_DATE"] else [])
+      "a body that reads no table; the query can stand in the statement itself, or its result can be an argument of the function; for a function project.dataset.name an external contract is possible too"] else []) ++
+    (if !used.isEmpty && count captured != 0 then [.value "script" "CREATE FUNCTION" ("the name of a variable of the script in the body of a function with a parameter of ANY TYPE (" ++ names ++ "); BigQuery does not allow it either") "the value as an argument of the function"] else [])
 
 /-- 意味: スクリプトの文 1 つを、答え `m` から読む。`ScopeTemplate` の関数を呼びうる文は、その本体を続けた文字列（`widened`）について読む。 -/
 def readItem (env : GoogleSql.Tree.Env) (s : Scope) (it : GoogleSql.Tree.Script.Item) (m : Msg) : GoogleSql.Tree.V (List Command × Scope) :=
@@ -225,9 +237,9 @@ def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
 def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Script.Item) : M Request :=
   let used := usedTemplates s it.sql
   let text := (widened s it).sql
-  match capturedVariable? (s.hiding it.hides) used, shortLived? s it.sql with
-  | some (f, v), _ => stopUnsupported t.node "SQL" ("the body of the function " ++ f ++ " has the name " ++ v ++ ", and the statement sees a variable of that name, which the body of a function cannot read; give the variable another name")
-  | none, some f => stopUnsupported t.node "CREATE FUNCTION" ("a call of the temporary function " ++ f ++ " in the body of a function that stays, which BigQuery does not allow; let the body call functions that stay")
+  match safeCall? used text, shortLived? s it.sql with
+  | some f, _ => stopUnsupported t.node "SQL" ("SAFE. before the function " ++ f ++ ", which is written in SQL; BigQuery does not support this either. Write SAFE. before the functions inside its body, for example SAFE_DIVIDE or SAFE.PARSE_DATE")
+  | none, some f => stopUnsupported t.node "CREATE FUNCTION" ("a call of the temporary function " ++ f ++ " in the body of a function that stays, which BigQuery does not allow in this order; let the body call functions that stay")
   | none, none =>
   match declaredTwice? t.contracts s text, miswritten? s text with
   | some f, _ => stopUnsupported t.node "SQL" ("the function " ++ f ++ " has a definition that Flowtract reads, in an operation of the project, and an external contract is about that name too, or about the same name without a project; remove the contract, and write the call as the function is defined")

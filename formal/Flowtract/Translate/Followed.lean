@@ -218,12 +218,12 @@ theorem step_around {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 
 /-! ## Functions of a script -/
 
-/-- 意味: 関数 `g` が、読んだ文 `z` の作る関数であること。`z` は CREATE FUNCTION の文で、名前、引数の名前、結果の型、本体の式は、そこに書かれたものである。 -/
-def MadeBy (t : Desk) (z : ReadItem) (g : GoogleSql.Tree.ScopeFun) : Prop :=
+/-- 意味: 関数 `g` が、読んだ文 `z` の作る関数であること。`z` は CREATE FUNCTION の文で、名前、引数の名前、結果の型、本体は、そこに書かれたものである。 -/
+def MadeBy (t : Desk) (z : ReadItem) (g : GoogleSql.Tree.ScopeFun ⊕ GoogleSql.Tree.ScopeTemplate) : Prop :=
   ∃ f joined, z.item.raw t.env z.before z.answer = .ok (.function f, joined) ∧ GoogleSql.Tree.Defines f g
 
 theorem Items.functions {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') :
-    ∀ g ∈ s'.funs, g ∈ s.funs ∨ ∃ z, ItemIn t j k s its z ∧ MadeBy t z g := by
+    ∀ g ∈ s'.readables, g ∈ s.readables ∨ ∃ z, ItemIn t j k s its z ∧ MadeBy t z g := by
   induction h with
   | nil => exact fun _ h => .inl h
   | cons h1 h2 h3 _ ih =>
@@ -233,7 +233,7 @@ theorem Items.functions {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Item
     · exact .inr ⟨z, .later h1 h2 h3 hz, hm⟩
 
 theorem ItemIn.functions {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) :
-    ∀ g ∈ z.before.funs, g ∈ s.funs ∨ ∃ z', ItemIn t j k s its z' ∧ MadeBy t z' g := by
+    ∀ g ∈ z.before.readables, g ∈ s.readables ∨ ∃ z', ItemIn t j k s its z' ∧ MadeBy t z' g := by
   induction h with
   | here => exact fun _ h => .inl h
   | later h1 h2 h3 _ ih =>
@@ -243,21 +243,21 @@ theorem ItemIn.functions {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn 
     · exact .inr ⟨z, .later h1 h2 h3 hz, hm⟩
 
 theorem JobIn.functions {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) :
-    ∀ g ∈ z.before.funs, g ∈ s.funs ∨ ∃ z', JobIn t j s texts z' ∧ MadeBy t z' g := by
+    ∀ g ∈ z.before.readables, g ∈ s.readables ∨ ∃ z', JobIn t j s texts z' ∧ MadeBy t z' g := by
   induction h with
   | here h1 h2 h3 h4 => exact fun g hg => (h4.functions g hg).imp id fun ⟨z', hz, hm⟩ => ⟨z', .here h1 h2 h3 hz, hm⟩
   | later h1 h2 h3 h4 _ ih =>
     intro g hg
     rcases ih g hg with h | ⟨z, hz, hm⟩
-    · exact (h4.functions g (List.mem_filter.1 h).1).imp id fun ⟨z', hz, hm⟩ => ⟨z', .here h1 h2 h3 hz, hm⟩
+    · exact (h4.functions g (GoogleSql.Tree.nextJob_functions _ h)).imp id fun ⟨z', hz, hm⟩ => ⟨z', .here h1 h2 h3 hz, hm⟩
     · exact .inr ⟨z, .later h1 h2 h3 h4 hz, hm⟩
 
 theorem Sent.functions {desk : String → Desk} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk n path before texts) :
-    before.funs = [] := by cases h <;> rfl
+    before.readables = [] := by cases h <;> rfl
 
-/-- 題名: 渡された変換のどのスクリプトの、どの文でも、そこから呼べる、スクリプトの関数は、どれも、同じスクリプトの CREATE FUNCTION の文が作ったもので、名前、引数の名前、結果の型、本体の式は、その文にあるものである
+/-- 題名: 渡された変換のどのスクリプトの、どの文でも、そこから呼べる、スクリプトの関数は、どれも、同じスクリプトの CREATE FUNCTION の文が作ったもので、名前、引数の名前、結果の型、本体は、その文にあるものである
 
-文の中の呼び出しは、この本体に置き換えて読む（`GoogleSql.Tree.raw_written`）。
+引数の型がすべて書かれた関数の、文の中の呼び出しは、この本体に置き換えて読む（`GoogleSql.Tree.raw_written`）。`ANY TYPE` の引数を持つ関数では、この本体の文字列を、文とともに解析器に渡す（`asked`）。
 
 述べていないこと: 作る文が、呼ぶ文より前にあること。
 
@@ -267,9 +267,9 @@ theorem Sent.functions {desk : String → Desk} {n : RawNode} {path : String} {b
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_called {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d (OfScripts i d fun t before texts => ∀ z, JobIn t 0 before texts z → ∀ g ∈ z.before.funs, ∃ z', JobIn t 0 before texts z' ∧ MadeBy t z' g) := by
+    EveryNode sha i d (OfScripts i d fun t before texts => ∀ z, JobIn t 0 before texts z → ∀ g ∈ z.before.readables, ∃ z', JobIn t 0 before texts z' ∧ MadeBy t z' g) := by
   obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_every_script (P := fun t before texts => ∀ z, JobIn t 0 before texts z →
-    ∀ g ∈ z.before.funs, g ∈ before.funs ∨ ∃ z', JobIn t 0 before texts z' ∧ MadeBy t z' g) (fun _ _ _ _ _ _ _ _ hz => hz.functions) h
+    ∀ g ∈ z.before.readables, g ∈ before.readables ∨ ∃ z', JobIn t 0 before texts z' ∧ MadeBy t z' g) (fun _ _ _ _ _ _ _ _ hz => hz.functions) h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn => ?_⟩
   obtain ⟨raw, a, b, c⟩ := h4 n hn
   refine ⟨raw, a, b, fun hq => ?_⟩
