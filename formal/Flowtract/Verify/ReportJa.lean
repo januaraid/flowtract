@@ -257,8 +257,11 @@ def fixed : List (String × String) :=
     ("a run-time error of the formal SQL semantics is possible: such a run fails and writes no result",
      "形式的な SQL の意味論の実行時エラーが起こりうる。そのような実行は失敗し、結果を書かない"),
     -- cx.content.outcome.error.text
-    ("overflow (a result outside the range of its type)",
-     "オーバーフロー（結果が型の範囲の外にある）"),
+    ("overflow (a result outside the range of its type, or longer than the length or precision that is demanded)",
+     "オーバーフロー（結果が型の範囲の外にあるか、求められた長さや桁数を超える）"),
+    -- cx.content.outcome.error.text
+    ("an argument the function has no result for (such as a text that is no date, or NULL where NOT NULL is demanded)",
+     "関数が結果を持たない引数（日付でない文字列、NOT NULL が求められた所の NULL など）"),
     -- cx.content.outcome.error.text
     ("division by zero",
      "0 による除算"),
