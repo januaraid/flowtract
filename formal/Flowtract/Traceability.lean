@@ -10,6 +10,7 @@ import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
 import Flowtract.Translate.Rights
 import Flowtract.Translate.Copied
+import Flowtract.Translate.Start
 import Flowtract.Translate.BatchWindow
 import Flowtract.Rejections
 import Flowtract.Catalog
@@ -3975,8 +3976,8 @@ def requirements : List Entry := [
           confirm := [
             { what := "既にあるテーブルの列が、期待する列と、名前・型・順序まで同じであること"
               how := "報告が示す期待するスキーマと、実際のテーブルのスキーマを見比べる" }]
-          technical := "どの場合についても、テーブルを作る文の出力の列が、ノードの列と、名前・型・順序まで同じであることを述べる（step_outputs）。制限と、列の違いを調べる設定での増分クエリの列は、step_update_shape が述べる。更新の文を読むときに在るとしたテーブルについては、列の既定の値が、どのスクリプトの後でも同じことを step_defaults が述べる。検証の成立が比べる出力の列は、この列である（verified_output_columns）。" },
-        statements := [``Flowtract.Translate.step_outputs, ``Flowtract.Translate.step_update_shape, ``Flowtract.Translate.step_defaults, ``Flowtract.Verify.verified_output_columns] },
+          technical := "どの場合についても、テーブルを作る文の出力の列が、ノードの列と、名前・型・順序まで同じであることを述べる（step_outputs）。制限と、列の違いを調べる設定での増分クエリの列は、step_update_shape が述べる。更新の文を読むときに在るとしたテーブルについては、列の型が、作成の文が作る行の型と同じことを step_update_start が、列の既定の値が、どのスクリプトの後でも同じことを step_defaults が述べる。検証の成立が比べる出力の列は、この列である（verified_output_columns）。" },
+        statements := [``Flowtract.Translate.step_outputs, ``Flowtract.Translate.step_update_shape, ``Flowtract.Translate.step_update_start, ``Flowtract.Translate.step_defaults, ``Flowtract.Verify.verified_output_columns] },
       { title := "結果が 1 つに決まらない処理を、許される結果の関係として表す",
         description := {
           summary := "クエリやパイプラインの意味は、入力から 1 つの結果への関数ではなく、入力と、許される結果の間の関係である。証明目標は、許されるすべての結果について述べる。"
