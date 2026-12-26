@@ -224,6 +224,10 @@ reading_phrase nwOnDropped (b : Tree.ColId) (i : Tree.Scan) (es : List Tree.Expr
   note "結果は、いつも 0 行。落ちる行の上の式のエラーを、許すためにある。" := Tree.onDropped b i es
 reading_phrase nwBeside (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}の、新しい値と句の条件を、それを使わない行の上でも計算する問い合わせの並び" := Tree.Target.beside t d
 reading_phrase nwChanged (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}と、その前に置く、値を使わない行の上の計算" := Tree.Target.changed t d
+reading_phrase nwMeasured (n : Nat) (q : Tree.Stmt) : "変換する前の式の列が付いた問い合わせ{q}を、変数{n}個に入れる問い合わせとして受け付けた結果" := q.measured n
+reading_phrase nwAssignable (q : Tree.Stmt) (o : Tree.Col) (t : Tree.Ty) : "問い合わせ{q}の列{o}の式を、型{t}の変数の値として書けるかどうか"
+  note "値の型が同じか、暗黙に変換されるか、型を書かない定数が合うとき。" := q.assignable o t
+reading_names Flowtract.GoogleSql.Tree.measured_assignable : "n" => "変数の数", "q" => "値の問い合わせ", "q'" => "受け付けた問い合わせ", "x" => "式の列", "y" => "入れる値の列"
 reading_phrase nwCoerces (a t : Tree.Ty) : "型{a}の値を型{t}の変数に入れるときに、暗黙に行われる変換があるかどうか" := Tree.coerces a t
 reading_phrase nwNullAt (q : Tree.Stmt) (o : Tree.Col) : "{q}の列{o}が、型を書かない NULL かどうか" := q.nullAt o
 reading_phrase nwStmtTakes (q : Tree.Stmt) (o : Tree.Col) (t : Tree.Ty) : "{q}の列{o}の値を、型{t}の変数に入れられるかどうか" := q.takes o t

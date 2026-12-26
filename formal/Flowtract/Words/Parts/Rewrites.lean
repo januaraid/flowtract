@@ -48,7 +48,7 @@ reading_phrase rwBackPieces (q : String) (st : Tree.Cutting) (g : Option Nat) (c
     "スクリプト{q}の手続きの呼び出し{c}の終わりを、結果を変数に入れる文に書き直した結果（呼び出しの終わりの前の状態：{st}、条件：{g}）" := Tree.backPieces q st g c
 reading_phrase rwFrames (st : Tree.Cutting) : "{st}で、終わっていない手続きの呼び出しごとの、呼び出しの前の状態" := st.frames
 reading_phrase rwCloses (c : Tree.Cut) : "{c}で終わるブロックが宣言した変数（ブロックの終わりでなければ値なし）" := c.closes
-reading_phrase rwUnseen (n : String) (its : List Tree.Script.Item) : "文の並び{its}の、変数{n}を再び宣言する文より前の、何かを読むどの文にも、その変数は見えない" := Tree.Unseen n its
+reading_phrase rwUnseen (n : String) (its : List Tree.Script.Item) : "文の並び{its}の、変数{n}を再び宣言する文までの、何かを読むどの文でも、その変数は、見えなくする変数に入っている" := Tree.Unseen n its
 reading_phrase rwGone (st : Tree.Cutting) (n : String) : "{st}で、変数{n}は終わっていて、まだ再び宣言されていない" := st.Gone n
 reading_phrase rwRespelled (w : Tree.Around) (n : String) (p : Nat) :
     "{w}で、位置{p}の呼び出しの名前{n}と同じ手続きを指しうるのに、書き方の違う名前で前に作った手続きの名前（無ければ値なし）" := w.respelled? n p
@@ -62,8 +62,9 @@ reading_phrase rwProcedureName (q : Tree.Procedure) : "{q}の名前" := q.name
 reading_names Flowtract.GoogleSql.Tree.ended_hidden : "served" => "契約の宣言", "w" => "ジョブの文字列", "sql" => "スクリプト", "loops" => "繰り返しの有無", "st" => "始まりの状態",
   "pos" => "位置", "xs" => "残りの文字", "pre" => "前の部分", "post" => "後ろの部分", "c" => "ブロックの終わり", "names" => "宣言した変数", "n" => "変数の名前", "its" => "作った文",
   "its1" => "前の文", "its2" => "後ろの文", "st'" => "終わった後の状態", "pos'" => "後ろの位置", "xs'" => "後ろの文字"
-reading_names Flowtract.GoogleSql.Tree.call_ends : "sql" => "スクリプト", "st" => "呼び出しの終わりの前の状態", "gate" => "条件", "c" => "呼び出し", "y" => "書き直した結果",
-  "known" => "呼び出しの前の変数", "n" => "変数の名前"
+reading_names Flowtract.GoogleSql.Tree.call_hidden : "served" => "契約の宣言", "w" => "ジョブの文字列", "sql" => "スクリプト", "loops" => "繰り返しの有無", "st" => "呼び出しの終わりの前の状態",
+  "pos" => "位置", "xs" => "残りの文字", "gate" => "条件", "c" => "呼び出し", "span" => "呼び出しの文の場所", "cs" => "後ろの部分", "its" => "作った文", "js" => "呼び出しの終わりの文",
+  "rest" => "後ろの文", "st'" => "終わった後の状態", "known" => "呼び出しの前の変数", "n" => "変数の名前"
 reading_names Flowtract.GoogleSql.Tree.respelled_none : "w" => "周り", "name" => "呼び出しの名前", "start" => "呼び出しの始まり", "q" => "手続き"
 reading_names Flowtract.Translate.Written.job : "t" => "読み取りの環境", "j" => "最初のジョブの番号", "s" => "見えるもの", "texts" => "ジョブの文字列の並び", "ws" => "読んだ文の全部",
   "i" => "並びの中の番号", "text" => "ジョブの文字列", "r" => "解析の要求", "m" => "解析器の答え", "its" => "ジョブの文", "s0" => "ジョブの前の範囲", "vs" => "ジョブの読んだ文",

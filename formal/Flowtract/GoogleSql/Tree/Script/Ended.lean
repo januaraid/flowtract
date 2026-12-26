@@ -488,9 +488,9 @@ theorem cutItems_split {served : List Served} {w : JobTexts} {sql : String} {loo
 
 /-- **What ended is not seen.**
 
-題名: ブロックの終わりより後ろの文には、そのブロックで宣言した変数は、同じ名前が再び宣言されるまで見えない
+題名: ブロックの終わりより後ろの文では、そのブロックで宣言した変数は、Flowtract が作る名前のものを除き、同じ名前が再び宣言されるまで、見えなくする変数に入っている
 
-`its2` は、`c` より後ろの部分から作った文のすべてである（`cutItems`）。何も読まない文（`SELECT 1`）は除く。
+`its2` は、`c` より後ろの部分から作った文のすべてである（`cutItems`）。何も読まない文（`SELECT 1`）は除く。見えなくする変数が、解析の要求に渡す変数の中に無いことは、`hidden_unseen` が述べる。
 
 変数:
 * `served` — 契約が宣言した、スクリプトの外の処理の効果
@@ -510,7 +510,7 @@ theorem ended_hidden {served : List Served} {w : JobTexts} {sql : String} {loops
   obtain ⟨a, b, st', pos', xs', rfl, h2⟩ := cutItems_split hc h
   exact ⟨a, b, rfl, cutItems_unseen ho h2 (close_gone _ hn), _, pos', xs', h2⟩
 
-/-- 題名: 手続きの呼び出しが終わると、引数と、本体が宣言した変数は、終わった変数になる
+/-- 意味: 手続きの呼び出しが終わると、引数と、本体が宣言した変数は、終わった変数になること（`call_hidden` の補助）。
 
 変数:
 * `sql` — スクリプト
@@ -534,5 +534,41 @@ theorem call_ends {sql : String} {st : Cutting} {gate : Option Nat} {c : ProcCal
     cases h
     refine ⟨List.mem_append_left _ (List.mem_filter.2 ⟨hn, by simp [hk]⟩), List.lookup_eq_none_iff.2 fun p hp => ?_⟩
     exact List.lookup_eq_none_iff.1 hk p (List.mem_filter.1 hp).1
+
+/-- 題名: 手続きの呼び出しより後ろの文では、引数と、本体が宣言した変数は、Flowtract が作る名前のものを除き、同じ名前が再び宣言されるまで、見えなくする変数に入っている
+
+`rest` は、呼び出しの終わりより後ろの部分 `cs` から作った文のすべてである。
+
+変数:
+* `served` — 契約が宣言した、スクリプトの外の処理の効果
+* `w` — ジョブの文字列をつないだもとの文字列
+* `sql` — スクリプトの文字列
+* `loops` — 繰り返しがあること
+* `st`、`pos`、`xs` — 呼び出しの終わりの前に覚えていることと、位置
+* `gate` — 呼び出しに付く条件
+* `c` — 手続きの呼び出し
+* `span` — 呼び出しの文の場所
+* `cs` — 呼び出しの終わりより後ろの、切り出すもの
+* `its` — 作った文
+* `known` — 呼び出しの前に宣言されていた変数
+* `n` — 引数か、本体が宣言した変数の名前（小文字） -/
+theorem call_hidden {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} {st : Cutting} {pos : Nat} {xs : List Char} {gate : Option Nat} {c : ProcCall}
+    {span : Option (Nat × Nat)} {cs : List Cut} {its : List Script.Item} {known : Declared}
+    (h : cutItems served w sql loops st pos xs (⟨gate, .plain (.back c), span, true⟩ :: cs) = .ok its) (hf : (st.frames.head?.map (·.1)) = some known)
+    {n : String} (hn : n ∈ st.known.map (·.1)) (hk : known.lookup n = none) (ho : Dynamic.isOwn n = false) :
+    ∃ js rest, its = js ++ rest ∧ Unseen n rest ∧ ∃ st', cutItems served w sql loops st' pos xs cs = .ok rest := by
+  simp only [cutItems, Cut.closes, Bool.true_or, ite_true] at h
+  obtain ⟨y, h1, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+  obtain ⟨rest, h2, h⟩ := bind_ok.1 h
+  cases h
+  have e : st.again (.plain (.back c)) = st := by
+    unfold Cutting.again
+    simp only [Bool.not_false]
+    rw [List.filter_eq_self.2 fun _ _ => rfl]
+  rw [e] at h1
+  simp only [Cut.pieces] at h1
+  obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+  exact ⟨_, rest, rfl, cutItems_unseen ho h2 (call_ends h1 hf hn hk), _, h2⟩
 
 end Flowtract.GoogleSql.Tree
