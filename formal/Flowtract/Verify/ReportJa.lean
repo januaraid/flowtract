@@ -260,8 +260,8 @@ def fixed : List (String × String) :=
     ("an array position outside the array",
      "配列の範囲の外の位置"),
     -- cx.content.outcome.error.text
-    ("a scalar subquery with more than one row",
-     "2 行以上を返したスカラーサブクエリ"),
+    ("a scalar subquery with more than one row, or a MERGE in which several rows of the source match one row of the table",
+     "2 行以上を返したスカラーサブクエリか、テーブルの 1 行にソースの複数の行が対応する MERGE"),
     -- cx.content.outcome.error.text
     ("an array with a NULL element in the result of a statement",
      "文の結果にある、NULL の要素を持つ配列"),

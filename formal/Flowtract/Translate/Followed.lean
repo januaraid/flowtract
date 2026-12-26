@@ -781,13 +781,13 @@ theorem step_entries {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 /-- **A node that finds what it wrote beside its own table is the only entry of the artifact in which such a statement is found.** All entries were
 looked at: those outside the closure, Python models, custom materializations and the hooks of the project included.
 
-題名: 渡された変換で、ノードが自分の書いたほかのテーブルの内容を後の文で読むなら、成果物のほかのどの要素の SQL の文字列にも、そのテーブルを書く文は無い。ノードとほかの要素の CREATE OR REPLACE TABLE は、同じ分割とクラスタ化の句を書く。成果物から実行するもののすべては分からない要素の名前は、ノードに挙がっている
+題名: 渡された変換で、ノードが自分の書いたほかのテーブルの内容を後の文で読むなら、成果物のほかのどの要素の SQL の文字列にも、そのテーブルの名前は、読まれるだけの所にしか無い。ノードとほかの要素の CREATE OR REPLACE TABLE は、同じ分割とクラスタ化の句を書く。成果物から実行するもののすべては分からない要素の名前は、ノードに挙がっている
 
 ほかの要素も書くテーブルでは、ノードは、書いた内容を後の文で読まない。読むたびに、宣言した列を持つ任意の行が在るとする（`Tree.onCopies`）。
 
 実行するもののすべては分からない要素には、手続きを呼ぶものと、実行時に文を作るものも入る（`Adapter.Writer.unclear`）。
 
-述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文、プログラムの中の文）が無いこと。成果物の要素のすべてが、送る SQL とともに `writers` にあること。
+述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE の文、成果物に無い手続きの中の文、プログラムの中の文）が無いこと。成果物の要素のすべてが、送る SQL とともに `writers` にあること。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装

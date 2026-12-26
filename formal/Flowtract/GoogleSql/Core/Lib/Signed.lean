@@ -244,6 +244,19 @@ theorem add_ne_minus (x : Float.Model) : x + .ofInt 0 ≠ minusZero := by
   | zero s => cases s <;> decide +kernel
   | finite s m e h => exact finite_ne (unpack_good hx)
 
+/-- 題名: 0.0 に FLOAT64 の値を足した結果は、-0 にならない
+
+変数:
+* `x` — 足される値。例: -0 -/
+theorem zero_add_ne_minus (x : Float.Model) : Float.Model.ofInt 0 + x ≠ minusZero := by
+  show Float.Model.pack (UnpackedFloat.add F (Float.Model.ofInt 0).unpack x.unpack) ≠ minusZero
+  rw [show (Float.Model.ofInt 0).unpack = .zero .positive from rfl]
+  cases hx : x.unpack with
+  | notANumber => decide +kernel
+  | infinity s => cases s <;> decide +kernel
+  | zero s => cases s <;> decide +kernel
+  | finite s m e h => exact finite_ne (unpack_good hx)
+
 end
 
 theorem minus_unpack : minusZero.unpack = .zero .negative := rfl
