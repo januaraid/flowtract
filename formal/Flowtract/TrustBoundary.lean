@@ -285,7 +285,7 @@ External obligations (not established by Lean):
     view (`Adapter.RawNode.apart`): that a statement which does not name the view has the same effect before and after the view is made is trusted. For a table that a node writes beside its own, the SQL of every
     other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
     time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
-    listed in `onlyRead` show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
+    listed in `readingWords`, a sign that ends no hint, and another name before it show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
     BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. The SQL that is
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
