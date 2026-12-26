@@ -2346,19 +2346,33 @@ def RawAction.keys : RawAction → Bool
   | .addKey .. | .dropKey .. => true
   | _ => false
 
+/-- 意味: 操作が、既定の値を決めるか消すこと。 -/
+def RawAction.givesDefault : RawAction → Bool
+  | .setDefault .. | .dropDefault .. => true
+  | _ => false
+
+/-- 意味: 列への操作の種類と、列の名前。既定の値を決める操作と消す操作は、同じ種類とする。名前は、大文字と小文字を区別しない形にする。列への操作でなければ「なし」。 -/
+def RawAction.onColumn? (a : RawAction) : Option (String × List Char) :=
+  (match a with
+    | .options _ | .addKey .. | .dropKey .. => none
+    | .add _ c => some c.1
+    | .columnOptions _ n _ | .drop _ n | .rename _ n _ | .retype _ n .. | .dropRequired _ n | .setDefault _ n _ | .dropDefault _ n => some n).map fun n =>
+      (if a.givesDefault then "a default value" else if columnActionTag a = "" then actionTag a else columnActionTag a, LetterCase.letterKey n)
+
 /-- The documents repeat ADD COLUMN, DROP COLUMN, RENAME COLUMN and ALTER COLUMN in one statement and let RENAME COLUMN stand beside no other action. BigQuery refuses at every
 run a statement with an action of `RawAction.reshapes` and one of `RawAction.annotates` ("does not support mixing"), and one with two SET OPTIONS of the table ("supports only one
 SET OPTIONS action"), and one with an action on a key and SET OPTIONS (all observed 2026-12-26). Several actions on keys are accepted (documented for ADD, observed for DROP with ADD).
-SET OPTIONS of the table or an action on a key beside an action on a column is neither documented nor observed, so it is refused here.
+SET OPTIONS of the table or an action on a key beside an action on a column is refused too, and so are two SET DEFAULT for one column ("only one ... for each column"; observed 2026-12-26).
+That the same holds for every other action given twice for one column is not observed; it is refused here.
 
-意味: 1 つの ALTER に並べてよい操作であること。1 つだけか、すべてが RENAME COLUMN か、すべてが列を足すか、消すか、型を変えるものか、すべてが列の設定、NOT NULL、既定の値だけを変えるものか、すべてがキーの宣言を加えるか消すもの。 -/
+意味: 1 つの ALTER に並べてよい操作であること。1 つだけか、すべてが RENAME COLUMN か、すべてが列を足すか、消すか、型を変えるものか、すべてが列の設定、NOT NULL、既定の値だけを変えるものか、すべてがキーの宣言を加えるか消すもの。同じ列への同じ操作は、2 度書けない。 -/
 def combined (actions : List RawAction) : Bool :=
-  decide (actions.length ≤ 1) || actions.all (·.isRename) || actions.all (fun a => a.reshapes && !a.isRename) || actions.all (·.annotates) || actions.all (·.keys)
+  decide (actions.filterMap (·.onColumn?)).Nodup && (decide (actions.length ≤ 1) || actions.all (·.isRename) || actions.all (fun a => a.reshapes && !a.isRename) || actions.all (·.annotates) || actions.all (·.keys))
 
 /-- 意味: 並べてよくない操作を並べた ALTER について、断るときに言うことと、代わりの書き方。 -/
 def uncombined : String × String :=
   ("actions that BigQuery does not accept in one statement, or of which that is not known",
-    "one action, or only RENAME COLUMN, or only ADD COLUMN, DROP COLUMN and SET DATA TYPE, or only ALTER COLUMN with SET OPTIONS, DROP NOT NULL, SET DEFAULT and DROP DEFAULT, or only ADD and DROP of keys and constraints; the others in a statement of their own")
+    "one action, or only RENAME COLUMN, or only ADD COLUMN, DROP COLUMN and SET DATA TYPE, or only ALTER COLUMN with SET OPTIONS, DROP NOT NULL, SET DEFAULT and DROP DEFAULT, or only ADD and DROP of keys and constraints, and none of them twice for one column; the others in a statement of their own")
 
 /-- 意味: 設定だけを変える操作なら、その設定。 -/
 def RawAction.only? : RawAction → Option (List RawOption)
@@ -3244,7 +3258,8 @@ def freshDefaults : List String := ["GoogleSQL:rand", "GoogleSQL:generate_uuid"]
 /-- **BigQuery accepts only the forms its page on default values lists**: a constant, CURRENT_DATE, CURRENT_DATETIME, CURRENT_TIME, CURRENT_TIMESTAMP, GENERATE_UUID, RAND,
 SESSION_USER and ST_GEOGPOINT, and a STRUCT or an ARRAY of these. An operator or another function is refused at every run ("Found unsupported function call", observed
 2026-12-26), and so are a NULL array and an array with a NULL element. The analyzer computes the cast of a constant, so a cast in its answer is one of a function, or one that
-fails. The page lists no cast; only the ones BigQuery adds by itself (`coerced`) are accepted, and one of these that is written looks the same.
+fails. The page lists no cast. Accepted are the ones BigQuery adds by itself (`coerced`), written or not, and the cast of a constant to a length or a precision, which stays a call
+here because it can fail (both observed 2026-12-26).
 
 意味: 式 `e` が、既定の値として書ける形であること。定数か、公式文書が挙げる関数か、それらの STRUCT か配列で、NULL の配列も、NULL の要素を持つ配列も書かれていない。`k` は、見る深さ。 -/
 def Expr.declarable : Nat → Expr → Bool
@@ -3253,7 +3268,10 @@ def Expr.declarable : Nat → Expr → Bool
   | k + 1, .cast t a false => coerced a.type t && a.declarable k
   | k + 1, .makeStruct _ es => es.all (·.declarable k)
   | k + 1, .call f _ es => !f.safe &&
-    if f.name = "GoogleSQL:$make_array" then es.all fun e => e.declarable k && match e with
+    if f.name = typeDigitsName ∨ f.name = typeLengthName then es.all fun
+      | .lit .. | .cast _ (.lit ..) false => true
+      | _ => false
+    else    if f.name = "GoogleSQL:$make_array" then es.all fun e => e.declarable k && match e with
       | .lit _ .null _ _ => false
       | _ => true
     else if f.name = "GoogleSQL:st_geogpoint" then es.all fun
@@ -3266,15 +3284,15 @@ def Expr.declarable : Nat → Expr → Bool
 `needed` なら、NULL でない定数だけ。 -/
 def Expr.settled (needed : Bool) : Expr → Bool
   | .lit _ .null _ _ => !needed
-  | .lit t l _ _ => l.whole t
+  | .lit t l _ _ => l.whole t && l.value?.isSome
   | .call f _ [] => !needed && !f.safe && freshDefaults.contains f.name
   | _ => false
 
-/-- 意味: 既定の値を、名前が `value` の欄 1 つの STRUCT に入れて確かめるときの、その型。 -/
-def heldType (t : Ty) : Ty := .struct [("value", t)]
+/-- 意味: 既定の値を、名前が `default value` の欄 1 つの STRUCT に入れて確かめるときの、その型。 -/
+def heldType (t : Ty) : Ty := .struct [("default value", t)]
 
 /-- 意味: 既定の値を入れた STRUCT に当てはめる制限。 -/
-def DefaultRule.conv (r : DefaultRule) : Core.Conv := .struct (if r.needed then .needed "value" r.c .empty else .field "value" r.c .empty)
+def DefaultRule.conv (r : DefaultRule) : Core.Conv := .struct (if r.needed then .needed "default value" r.c .empty else .field "default value" r.c .empty)
 
 /-- 意味: 既定の値の式 `e` が、守らなければならないことを満たさなければ失敗する式。 -/
 def DefaultRule.checked (r : DefaultRule) (t : Ty) (e : Expr) : Expr :=
@@ -3301,24 +3319,24 @@ def checkDefault (name : String) (t : Ty) (l : Limit) : Default → V (List Comm
     else if typedOf (limitsFn (heldType t) r.conv) = some (.lib (.nested (.convert r.conv))) then .ok [tried name (r.checked t v)]
     else notCovered "the default value" ("of " ++ name ++ ", of the type " ++ t.show ++ ", which is computed where it is declared") "a constant, or a type with a meaning"
 where
-  defaultForms : String := "a constant, CURRENT_DATE, CURRENT_DATETIME, CURRENT_TIME, CURRENT_TIMESTAMP, GENERATE_UUID, RAND, SESSION_USER or ST_GEOGPOINT, or a STRUCT or an ARRAY of these, without a cast, a NULL array and an array with a NULL element"
+  defaultForms : String := "a constant, CURRENT_DATE, CURRENT_DATETIME, CURRENT_TIME, CURRENT_TIMESTAMP, GENERATE_UUID, RAND, SESSION_USER or ST_GEOGPOINT, or a STRUCT or an ARRAY of these, without a NULL array, an array with a NULL element, and a CAST of a function that is not one from DATE to DATETIME"
 
-/-- 意味: 列の制限のうち、名前が `n` の列のもの。型と制限の組。 -/
-def ScopeTable.limitsNamed (t : ScopeTable) (n : String) : List (Ty × Limit) :=
-  (t.cols.zip t.limits).filterMap fun x => if sameName x.1.1 n then some (x.1.2, x.2) else none
-
-/-- 意味: 文が決める既定の値と、その列の名前、型、制限。`after` は、文の後に見えるもの。既定の値を決める ALTER は、列の型も長さも変えない（`Scope.alterOf`）。 -/
-def RawStmt.defaults (after : Scope) : RawStmt → V (List (String × Ty × Limit × Default))
+/-- 意味: 文が決める既定の値と、その列の名前、型、制限。`before` は、文の前に見えるもの。ALTER では、操作の前に、同じ文のそれまでの操作がした後の制限。BigQuery は、操作を書かれた順に
+見る。`DROP NOT NULL` の後の `SET DEFAULT NULL` は受け付け、逆の順は断る（2026-12-26 に観察した）。 -/
+def RawStmt.defaults (before : Scope) : RawStmt → V (List (String × Ty × Limit × Default))
   | .create c => mapV (fun d => (columnLimit (roundingOf "default_rounding_mode" c.1.2.1) d).map fun l => (d.1, d.2.1, l, d.initial))
       (c.1.2.2.1.filter fun d => d.2.2.2.2.2.isSome)
-  | .alter _ (path, actions, _) => .ok (actions.flatMap fun
-    | .setDefault _ n d => (((after.table? (pathName path)).map (·.limitsNamed n)).getD []).map fun x => (n, x.1, x.2, d.2)
-    | _ => [])
+  | .alter _ (path, actions, _) => match before.table? (pathName path) with
+    | none => .ok []
+    | some t => (mapV (fun (a, i) => match a with
+        | .setDefault _ n d => ((actions.take i).foldlM (alterStep t.even) (t.altered, [])).map fun x =>
+            (x.1.filter (sameName ·.name n)).map fun c => (n, c.type, c.limit, d.2)
+        | _ => .ok []) actions.zipIdx).map List.flatten
   | _ => .ok []
 
-/-- 意味: 文が決める既定の値を、文がその場で計算すること。`after` は、文の後に見えるもの。 -/
-def RawStmt.checks (after : Scope) (r : RawStmt) : V (List Command) := do
-  let css ← mapV (fun x => checkDefault x.1 x.2.1 x.2.2.1 x.2.2.2) (← r.defaults after)
+/-- 意味: 文が決める既定の値を、文がその場で計算すること。`before` は、文の前に見えるもの。 -/
+def RawStmt.checks (before : Scope) (r : RawStmt) : V (List Command) := do
+  let css ← mapV (fun x => checkDefault x.1 x.2.1 x.2.2.1 x.2.2.2) (← r.defaults before)
   .ok css.flatten
 
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
@@ -3346,7 +3364,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
   | .statement _ => do
     let (r, joined) ← read m
     let x ← (r.coded env s.target).commands s it.place joined
-    let cs ← (r.coded env s.target).checks x.2
+    let cs ← (r.coded env s.target).checks s
     .ok ((cs ++ x.1).map .other, x.2)
   | .declare names true => do s.setOf true names (← (← (← read m).1.asQuery).measured names.length)
   | .set name => do s.setOf false [name] (← (← (← read m).1.asQuery).measured 1)
@@ -3603,6 +3621,17 @@ def joinedReasons (sql : String) (m : Msg) : List ReadRefusal :=
       ((ps.zip (ps.drop 1)).filter fun x => x.1.upper == "SET" && x.2.upper == "OPTIONS").length ≤ 1 then [] else
     [.value "script" "ALTER TABLE" uncombined.1 uncombined.2]
 
+/-- A function of the user is replaced by its body before a default value is read, so that only the answer as it came shows the call. BigQuery refuses the call ("Function not found",
+observed 2026-12-26).
+
+意味: 解析した文 `m` の、列の既定の値に、組み込みの関数でない関数の呼び出しがあれば、断る理由。 -/
+def undeclarableReasons (m : Msg) : List ReadRefusal :=
+  let own (x : Msg) : Bool := x.type == "googlesql.ResolvedFunctionCallBaseProto" && !((oneMsg x "function").bind (·.get? "name")).any fun
+    | [.str n] => n.startsWith "GoogleSQL:"
+    | _ => false
+  if tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedColumnDefaultValueProto" && tally (fun _ => false) own x != 0) m == 0 then [] else
+    [.value "script" "the default value" "of a column, with a function that is not built in: BigQuery refuses it at every run" "a constant or one of the functions that a default value can have"]
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
@@ -3611,7 +3640,7 @@ def joinedReasons (sql : String) (m : Msg) : List ReadRefusal :=
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ joinedReasons it.sql m))) <| if hidesFlag m then
+  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ undeclarableReasons m)))) <| if hidesFlag m then
     refuse (.value "script" "a name" "a column with a name that Flowtract uses itself: a column of a table whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_, or a column or a field of a STRUCT that is a parameter of EXECUTE IMMEDIATE and has no name of its own"
       "another name for the column of the table; a name for the parameter, as in SELECT @p AS q")
   else if (s.momentsAfter m).any (·.length > 1) then
