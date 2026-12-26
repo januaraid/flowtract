@@ -1082,7 +1082,7 @@ def requirements : List Entry := [
             situation := "列には丸め方を書いてあり、分割の列も SQL を読めば分かる"
             wants := "SQL から決まることを確かめさせられずに、自分にしか分からないことだけを確かめる" }
           limits := "ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧と、分割の列で絞っているとする条件の形が、公式文書のとおりであることは、信頼する。絞っていると分からない形では、確認を求める。" },
-        statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.GoogleSql.Tree.altered_rounds, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.Translate.step_open_inputs, ``Flowtract.Translate.step_flag_warned, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
+        statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.GoogleSql.Tree.altered_rounds, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.Translate.step_open_inputs, ``Flowtract.Translate.open_through_view, ``Flowtract.Translate.step_flag_warned, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
           ``Flowtract.GoogleSql.Tree.Expr.prunes_or, ``Flowtract.Translate.step_collation, ``Flowtract.Translate.step_premises_kept] },
       { title := "LIKE、COPY、CLONE の元のテーブルをパイプラインのノードが作るなら、新しいテーブルが引き継ぐものを持たないことは変換が確かめ、外部で確認する前提にするのは、パイプラインの外のテーブルについてだけである",
         description := {
