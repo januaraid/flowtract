@@ -126,15 +126,29 @@ reading_phrase srRekeyed (s : Tree.Scope) (v g : Bool) (n : String) (as : List T
 reading_noun srKeyMark : "宣言されたキーを確かめるノードの名前の終わり" := Tree.keyMark
 reading_noun srKeyColumnName : "宣言されたキーを確かめる条件の値の、列の名前" := Tree.keyColumn
 reading_phrase srNoneBreaks (q : Tree.Scan) : "問い合わせ{q}に行が無いことを確かめる文" := Tree.noneBreaks q
-reading_phrase srKeyBreaks (t : String) (cs : List (String × Tree.Ty)) (ks : List Nat) : "列が{cs}のテーブル{t}の、番号が{ks}の列が主キーでないことを示す行の問い合わせ" := Tree.keyBreaks t cs ks
+reading_phrase srColumnsFrom (b : Nat) (cs : List (String × Option Tree.Ty)) : "列{cs}のうち値の意味を持つものの、番号と、番号に{b}を足した識別子の列" := Tree.columnsFrom b cs
+reading_phrase srRefBreaks (t : String) (cs : List (String × Option Tree.Ty)) (ks : List Nat) (p : String) (ds : List (String × Option Tree.Ty)) (ps : List Nat) :
+    "列が{cs}のテーブル{t}の行のうち、番号が{ks}の列の値が、列が{ds}のテーブル{p}のどの行の番号{ps}の列にも無いものの問い合わせ" := Tree.refBreaks t cs ks p ds ps
+reading_phrase srRefersBy (t : String) (ns : List String) (l : List (String × Tree.KeyFact)) : "{l}から分かる、テーブル{t}の外部キーの、列、指すテーブル、その列の番号の一覧（もう見た名前：{ns}）" := Tree.refersBy t ns l
+reading_phrase srAlters (c : Tree.Command) : "文{c}が作るか、行を変えるテーブル（無ければ値なし）" := c.alters
+reading_phrase srColumnsSeen (s : Tree.Scope) (n : String) : "{s}から見えるテーブル{n}の列（見えなければ値なし）" := s.columns? n
+reading_phrase srScopeSeen (s : Tree.Scope) : "{s}の、宣言された依存先のテーブルとその列" := s.seen
+reading_phrase srScopeOwed (s : Tree.Scope) : "{s}の、ツールが設定から対象に書く外部キー" := s.owed
+reading_noun srSurroundings : "文が、対象のほかのテーブルについて見るもの" := Tree.Surroundings
+reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × Tree.KeyFact)) :
+    "書いてよい前からあるテーブル：{w}、依存先の列：{s}、ツールが設定から書く外部キー：{o}" := Tree.Surroundings.mk w s o
+reading_phrase srSurroundingsWrites (x : Tree.Surroundings) : "{x}の、文が書いてよい前からあるテーブル" := x.writes
+reading_phrase srSurroundingsSeen (x : Tree.Surroundings) : "{x}の、依存先のテーブルとその列" := x.seen
+reading_phrase srSurroundingsOwed (x : Tree.Surroundings) : "{x}の、ツールが設定から書く外部キー" := x.owed
+reading_phrase srKeyBreaks (t : String) (cs : List (String × Option Tree.Ty)) (ks : List Nat) : "列が{cs}のテーブル{t}の、番号が{ks}の列が主キーでないことを示す行の問い合わせ" := Tree.keyBreaks t cs ks
 reading_phrase srBrings (c : Tree.Command) : "文{c}が行を加えるか、行の値を変えうるテーブル（無ければ値なし）" := c.brings
-reading_phrase srKeyChecks (s s' : Tree.Scope) (cs : List Tree.Command) : "{s}から{s'}への文{cs}の後に、宣言された主キーを確かめる文の一覧" := s.keyChecks s' cs
+reading_phrase srKeyChecks (s s' : Tree.Scope) (cs : List Tree.Command) : "{s}から{s'}への文{cs}の後に、宣言されたキーを確かめる文の一覧" := s.keyChecks s' cs
 reading_phrase srMadeKeys (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、CREATE TABLE の文{c}の後に、キーについて分かっていること" := s.madeKeys c
 reading_phrase srdScopeTemplates (s : Tree.Scope) : "{s}の、解析器が本体を展開するスクリプトの関数の一覧" := s.templates
 reading_phrase srdScopeReadables (s : Tree.Scope) : "{s}の、本体を読む関数の一覧" note "呼び出しを仕様の規則で置き換える関数と、解析器が本体を展開する関数。" := s.readables
 reading_phrase srdScopeCallable (s : Tree.Scope) : "{s}の、本体を読む関数の名前の一覧" := s.callable
-reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) (r : List Tree.ScopeTable) :
-    "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}、前からあって書いてよいほかのテーブル：{r}）" := Tree.Scope.start t o r
+reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) (r : Tree.Surroundings) :
+    "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}、ほかのテーブル：{r}）" := Tree.Scope.start t o r
 reading_phrase srThereNotes (t : Tree.ScopeTable) : "前からあって文が書いてよいほかのテーブル{t}について、外で確かめることの文の一覧" := t.thereNotes
 reading_phrase srColumnsText (cs : List (String × Tree.Ty)) : "列{cs}の名前と型を並べた文字列" := Tree.columnsText cs
 reading_phrase srUnlikeNotes (s : Tree.Scope) (c : Tree.Command) : "{s}で前から在るとしたテーブルを、文{c}が、宣言と違う列で作ることについての記録" := s.unlikeNotes c

@@ -4,13 +4,13 @@ import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Forms
 import Flowtract.GoogleSql.Core.Paths
 /-!
-# Flowtract.GoogleSql.Core.Merge.Keys — a declared primary key as a check
+# Flowtract.GoogleSql.Core.Merge.Keys — a declared key as a check
 
-BigQuery does not check a primary key and may rely on it, so that Flowtract asks it of the rows after every statement that can break it (`Tree.Scope.keyChecks`). The check is a query
-for the rows that break the key, asked with NOT EXISTS. Here is what an author shows to pass it (`KeyHolds`, `Closure.Steps.primaryKey`), and that GROUP BY makes its keys unique
+BigQuery does not check a declared key and may rely on it, so that Flowtract asks it of the rows after every statement that can break it (`Tree.Scope.keyChecks`). The check is a query
+for the rows that break the key, asked with NOT EXISTS. Here is what an author shows to pass it (`KeyHolds` with `Closure.Steps.primaryKey`, `RefHolds` with `Closure.Steps.foreignKey`), and that GROUP BY makes its keys unique
 (`Rel.agg_nodup`).
 
-意味: 宣言された主キーの確認を通ることの証明に使う補題。
+意味: 宣言されたキーの確認を通ることの証明に使う補題。
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -18,6 +18,11 @@ namespace Flowtract.GoogleSql.Core
 /-- 意味: テーブル `t` の列 `ks` が、主キーになること。どの行でも値があって NULL でなく、並びとして重ならない。 -/
 def KeyHolds (ks : List Nat) (t : Table) : Prop :=
   (∀ r ∈ t, ∀ k ∈ ks, ∃ v, r[k]? = some v ∧ v.plain = true) ∧ (t.map fun r => ks.map (r[·]?)).Nodup
+
+/-- 意味: テーブル `t` の列 `ks` が、テーブル `p` の列 `ps` を指す外部キーになること。`ks` の値がどれも NULL でないどの行にも、`p` の列 `ps` に同じ値を持つ行がある。 -/
+def RefHolds (ks ps : List Nat) (t p : Table) : Prop :=
+  (∀ r ∈ t, ∀ k ∈ ks, ∃ v, r[k]? = some v ∧ (v = none ∨ v.plain = true)) ∧
+    ∀ r ∈ t, (∀ k ∈ ks, r[k]? ≠ some none) → ∃ r' ∈ p, ps.map (r'[·]?) = ks.map (r[·]?)
 
 theorem KeyedAt.holds {i : Nat} {t : Table} (h : KeyedAt i t) : KeyHolds [i] t := by
   refine ⟨fun r hr j hj => List.mem_singleton.1 hj ▸ h.1 r hr, ?_⟩
@@ -30,6 +35,11 @@ abbrev sameKeys (ps ks : List Nat) : List Expr := (ps.zip ks).map fun x => .call
 abbrev Rel.keyBroken (n : Nat) (ks : List Nat) (T : String) : Rel :=
   .filter (.conn false [.conn true (ks.map (fun k => .call .isNull [.col k]) ++ [.col n])])
     (.apply .exists n (.limit [] ⟨1, 1⟩ (.filter (.conn false (sameKeys ks ks)) (.scan T))) (.scan T))
+
+/-- The rows of `T` with a value in every column `ks` that no row of `P` has in `ps`. -/
+abbrev Rel.refBroken (n : Nat) (ks ps : List Nat) (T P : String) : Rel :=
+  .filter (.conn false (ks.map (fun k => .call .not [.call .isNull [.col k]]) ++ [.call .not [.col n]]))
+    (.apply .exists n (.filter (.conn false (sameKeys ps ks)) (.scan P)) (.scan T))
 
 section
 variable {w : World} {db : Database} {ch : Choice} {s : Site}
@@ -172,6 +182,31 @@ theorem Rel.keyBroken_rows {T : String} {t : Table} (hT : db T = some t) {n : Na
     refine at_most_one h.2 (b := ks.map (r[·]?)) fun r' hr' e => ?_
     exact (same_keys rfl (h.1 r hr) fun k hk => let ⟨v, a, b⟩ := h.1 r' hr' k hk; ⟨v, a, .inr b⟩).1 (and_true.1 e)
 
+theorem Rel.refBroken_rows {T P : String} {t p : Table} (hT : db T = some t) (hP : db P = some p) {n : Nat} {ks ps : List Nat} (hn : ∀ r ∈ t, r.length = n)
+    (hl : ps.length = ks.length) (hp : ∀ r ∈ p, ∀ k ∈ ps, ∃ v, r[k]? = some v ∧ (v = none ∨ v.plain = true)) (h : RefHolds ks ps t p)
+    (he : ((Rel.refBroken n ks ps T P).den w db ch s (Row.full [])).errs = []) : ((Rel.refBroken n ks ps T P).den w db ch s (Row.full [])).rows = [] := by
+  refine Rel.none_kept hT (fun r hr ch s hs => ?_) he
+  rw [Bool.eq_false_iff]
+  intro hc
+  have all := and_true.1 hc
+  have hv := all (.call .not [.col n]) (List.mem_append_right _ (List.mem_singleton.2 rfl))
+  have nn : ∀ k ∈ ks, r[k]? ≠ some none := by
+    intro k hk e
+    have := all _ (List.mem_append_left _ (List.mem_map_of_mem hk))
+    simp only [Expr.eval, Expr.evalList, cellAt_full ((List.getElem?_append_left (List.getElem?_eq_some_iff.1 e).1).trans e), EDen.pure, EDen.call, EDen.ofRes, Fn.app] at this
+    simp [EDen.is, strict1] at this
+  obtain ⟨r', hr', e⟩ := h.2 r hr nn
+  have pl : ∀ k ∈ ks, ∃ v, r[k]? = some v ∧ v.plain = true := fun k hk => by
+    obtain ⟨v, e, h⟩ := h.1 r hr k hk
+    exact ⟨v, e, h.resolve_left fun h => nn k hk (h ▸ e)⟩
+  have yes := and_true.2 ((same_keys (env := w.env) hl pl (hp r' hr')).2 e)
+  obtain ⟨-, rows⟩ := Rel.filter_rows hs
+  have ne : ((Rel.filter (.conn false (sameKeys ps ks)) (.scan P)).den w db ch s r.full).rows ≠ [] := by
+    rw [rows]; exact List.ne_nil_of_mem (List.mem_filter.2 ⟨(Rel.scan_rows hP).mem_iff.2 hr', yes⟩)
+  rw [Expr.eval, Expr.evalList, Expr.evalList, Expr.eval, cellAt_full (List.getElem?_append_right (hn r hr ▸ Nat.le_refl _) |>.trans (by rw [hn r hr, Nat.sub_self]; rfl))] at hv
+  have good := Rel.den_good w db (.filter (.conn false (sameKeys ps ks)) (.scan P)) ch s r hs
+  simp [Den.subVal, good, ne, EDen.pure, EDen.call, EDen.ofRes, Fn.app, EDen.is, strict1] at hv
+
 theorem Rel.keyBroken_risks {D : Decls} {T : String} {n : Nat} {ks : List Nat} {c : Cells}
     (quiet : (Rel.apply .exists n (.filter (.conn false (sameKeys ks ks)) (.scan T)) (.scan T)).quiet = true)
     (still : (Expr.conn false [.conn true (ks.map (fun k => .call .isNull [.col k]) ++ [.col n])]).static = true) :
@@ -232,6 +267,16 @@ theorem Closure.Steps.primaryKey {E : RunWorld} {inv : Database → Prop} {D : D
 
 
 variable {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row}
+
+/-- **The check of a declared foreign key is passed** where every row of `T` that has a value in all columns `ks` finds these values in the columns `ps` of a row of `P`. -/
+theorem Closure.Steps.foreignKey {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {H N : String} {q₁ q₂ : Rel} {c₁ c₂ : List SqlType}
+    {rest : Closure} {db : Database} (T P : String) (n : Nat) (ks ps : List Nat) {t p : Table} (hT : db T = some t) (hP : db P = some p) (hn : ∀ r ∈ t, r.length = n)
+    (hp : ∀ r ∈ p, ∀ k ∈ ps, ∃ v, r[k]? = some v ∧ (v = none ∨ v.plain = true)) (h : RefHolds ks ps t p)
+    (next : ∀ t, Closure.Steps E inv ((D.set H c₁).set N c₂) vs rest ((db.set H [[some (.bool true)]]).set N t))
+    (hl : ps.length = ks.length := by rfl) (quiet : (Rel.refBroken n ks ps T P).quiet = true := by decide)
+    (h₁ : (vs.plan q₁).push [] = .askedNone (.project ((List.range n).map .col) (.refBroken n ks ps T P)) := by rfl) (h₂ : (vs.plan q₂).push [] = .holds H := by rfl) :
+    Closure.Steps E inv D vs ((H, .table q₁ c₁) :: (N, .table q₂ c₂) :: rest) db :=
+  .checked (q := .project ((List.range n).map .col) (.refBroken n ks ps T P)) (fun _ _ _ => ⟨Rel.quiet_risks _ quiet _ _ _, exprsSafe_static (List.all_eq_true.2 (cols_still n))⟩) (fun _ _ => Rel.kept_none (o := []) fun _ _ => Rel.refBroken_rows hT hP hn hl hp h) next h₁ h₂
 
 /-- **GROUP BY makes its keys unique.** -/
 theorem Rel.agg_nodup {keys : List Expr} {aggs : List AggCall} {q : Rel} (hne : keys ≠ [])

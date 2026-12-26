@@ -869,10 +869,6 @@ theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name :
   rcases ht with ((ht | ht) | ht) | ht | ht
   case inr.inr =>
     unfold constraintNotes at ht
-    rcases List.mem_append.1 ht with ht | ht
-    · split at ht
-      · cases List.mem_singleton.1 ht; simp only [String.append_assoc]; exact on_toConfirm _
-      · cases ht
     · obtain ⟨a, -, ht⟩ := List.mem_filterMap.1 ht
       split at ht
       · cases ht; refine letter_toConfirm (c := 'A') ?_ rfl; simp only [String.toList_append, List.append_assoc]; rfl

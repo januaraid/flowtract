@@ -17,7 +17,7 @@ reading_phrase cpNothing (n : Adapter.RawNode) (ts : List Schema.Table) (m : Str
 reading_phrase cpPasses (n : Adapter.RawNode) (ts : List Schema.Table) (o : Option Tree.ScopeTable) (s : Tree.Scope) :
     "{n}のスクリプトの後に見える{s}が、最後の確認を通っている（依存先の宣言：{ts}、比べる相手のテーブル：{o}）"
   note "確認するのは、読み取りが見つけていない関数、分割の期限の設定、LIKE、COPY、CLONE の元、列の既定の値。" := Translate.Passes n ts o s
-reading_phrase cpAllPass (d : String → Translate.Desk) (o : List Tree.ScopeTable) (n : Adapter.RawNode) (ts : List Schema.Table) :
+reading_phrase cpAllPass (d : String → Translate.Desk) (o : Tree.Surroundings) (n : Adapter.RawNode) (ts : List Schema.Table) :
     "{n}が送るどのスクリプトも、読み終えてあり、最後の確認を通っている（読み取りの材料：{d}、依存先の宣言：{ts}、前からあって文が書いてよいほかのテーブル：{o}）" := Translate.AllPass d o n ts
 
 reading_names Flowtract.GoogleSql.Tree.item_source : "env" => "読み取りの環境", "s" => "文の前の範囲", "it" => "文", "ddl" => "作成か削除の文かどうか", "m" => "解析器の答え", "r" => "読んだ結果",

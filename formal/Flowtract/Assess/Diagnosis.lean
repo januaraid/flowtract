@@ -1112,16 +1112,16 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
         let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
-        let start := GoogleSql.Tree.Scope.start n.name none (Translate.besideTables n tables)
+        let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
         let creation := texts [] .create
         let found := match (desk "create").jobs 0 start creation with
           | .ok (.read cs s _) =>
             (s.table? n.name).bind fun own =>
               let cols := own.cols.map (·.1)
               if n.kind == .operation then
-                if Translate.keepsOwn n cs then unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.besideTables n tables)) creation else none
+                if Translate.keepsOwn n cs then unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) creation else none
               else
-                (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.besideTables n tables)) (texts cols .incremental)).or
+                (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
         let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
@@ -1228,7 +1228,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n
   let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
-  let start := GoogleSql.Tree.Scope.start n.name none (Translate.besideTables n tables)
+  let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
   let creation := texts [] .create
   let stop (path : String) (s : GoogleSql.Tree.Scope) (texts : List String) : List ((String × Place) × List Translate.Request) :=
     ((stopJobs (desk responses path) 0 s texts).map fun x => ((path, x.1), x.2)).toList
@@ -1240,7 +1240,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
         | none => []
         | some own =>
           let cols := own.cols.map (·.1)
-          let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.besideTables n tables)
+          let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.aroundTables n tables)
           if n.kind == .operation then if Translate.keepsOwn n cs then stop "incremental" there creation else []
           else stop "incremental" there (texts cols .incremental) ++
             (if texts cols .refresh = creation then [] else stop "refresh" start (texts cols .refresh))
