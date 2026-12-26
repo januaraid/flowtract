@@ -29,6 +29,6 @@ reading_names Flowtract.Translate.step_one_clock : "sha" => "SHA-256の計算", 
 reading_names Flowtract.Translate.clockFault?_none : "done" => "読み終えたノードの並び", "cs" => "変換の並び", "e" => "読み終えたノード", "k" => "位置", "v" => "ビュー"
 reading_names Flowtract.Translate.step_clock_views : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "記述子",
   "cs" => "契約の一覧", "done" => "読み終えたノードの並び", "xs" => "変換の並び", "n" => "渡されたノード", "raw" => "成果物のノード", "t" => "読み取りの材料", "before" => "初めの範囲",
-  "texts" => "送る文字列", "z" => "読んだ文", "b" => "始める文かどうか", "k" => "位置", "v" => "ビュー"
+  "texts" => "送る文字列", "z" => "読んだ文", "b" => "始める文かどうか", "u" => "戻すテーブル", "k" => "位置", "v" => "ビュー"
 
 end Flowtract.Words

@@ -2057,7 +2057,8 @@ theorem items_effects {served : List Served} {w : JobTexts} {sql : String} {m : 
   obtain ⟨p, ops, cuts, hm⟩ := items_made h
   obtain ⟨undone, hu, hi⟩ := hm.items
   have hp := cutItems_pieces (List.suffix_refl _) hi
-  have same : ∀ {g place} {ps : List Piece}, ∀ p ∈ ps, ∃ it ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides, none, place⟩ : Script.Item)), it.kind = p.kind ∧ it.sql = p.sql :=
+  have same : ∀ {g place} {aim : ItemKind → Option Aim} {ps : List Piece}, ∀ p ∈ ps,
+      ∃ it ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides, none, aim q.kind, place⟩ : Script.Item)), it.kind = p.kind ∧ it.sql = p.sql :=
     fun p hp => ⟨_, List.mem_map.2 ⟨p, hp, rfl⟩, rfl, rfl⟩
   refine ⟨p, ops, cuts, hm, fun c hc => ⟨fun name args start hd => ?_, fun x hd => ?_⟩⟩
   · obtain ⟨whole, st, y, shown, place, -, h1, h2⟩ := hp c (undoneTransactions_keep hu c hc (by simp [Cut.begins?, hd])) (by simp [Cut.closes, hd])

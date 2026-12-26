@@ -161,7 +161,7 @@ theorem commands_within {s : Scope} {place : Option String} {joined : List (Col 
       | exact relies_within s _ _
       | (dsimp only; split <;> exact stays_ok (relies_within s _ _))
 
-theorem steps_within {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} (hk : ∀ b, it.kind ≠ .transaction b) :
+theorem steps_within {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} (hk : ∀ b u, it.kind ≠ .transaction b u) :
     Stays s.within (it.steps s m read) := by
   unfold Script.Item.steps
   dsimp only
@@ -172,7 +172,7 @@ theorem steps_within {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V 
   · refine stays_ok ?_
     split <;> rfl
   · exact stays_ok rfl
-  · rename_i h; exact absurd h (hk _)
+  · rename_i h; exact absurd h (hk _ _)
   · refine stays_ok ?_
     unfold Scope.inZone
     rw [unzoned_within]
@@ -184,6 +184,10 @@ theorem steps_within {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V 
   · exact stays_bind fun _ _ => stays_bind fun _ _ => setOf_within
   · exact stays_bind fun _ _ => stays_bind fun _ _ => setOf_within
   · exact stays_bind fun _ _ => stays_bind fun _ _ => stays_bind fun _ _ => setOf_within
+  · refine stays_bind fun _ _ => stays_bind fun _ _ => ?_
+    split
+    · exact setOf_within
+    · exact stays_notCovered
 
 private theorem single {l : List NowKind} (h : l.length ≤ 1) : ∀ a ∈ l, ∀ b ∈ l, a = b := by
   match l with
@@ -201,8 +205,6 @@ private theorem read_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} 
   · cases h
   split at h
   · cases h
-  split at h
-  · cases h
   rename_i hm
   split at h
   · cases h
@@ -214,14 +216,10 @@ private theorem read_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} 
   obtain ⟨os, -, h6⟩ := bind_ok.1 h4
   dsimp only at h6
   have e : y.2 = z.2 := by
-    cases h7 : s.rewritten z.2 os.2 os.1 z.1 with
-    | false => rw [h7] at h6; cases h6
-    | true =>
-      rw [h7] at h6
-      simp only [Bool.true_eq_false, ↓reduceIte] at h6
-      split at h6
-      · cases h6
-      · cases h6; rfl
+    repeat' first
+      | (cases h6; rfl)
+      | (cases h6; done)
+      | split at h6
   exact ⟨by simpa using hm, z, h3, by rw [← e, ← unzoned_within y.2]⟩
 
 /-- 意味: 文の答え `m` が使う、現在の時刻の種類。文から呼ぶ、スクリプトの関数の本体の中のものも入る。 -/
@@ -241,7 +239,7 @@ def Scope.clocks (s : Scope) (m : Msg) : List NowKind := nowKinds (inlined s.fun
 theorem item_moments {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) {l : List NowKind}
     (hl : s.within = some l) :
     (∀ a ∈ l ++ s.clocks m, ∀ b ∈ l ++ s.clocks m, a = b) ∧
-      ((∀ b, it.kind ≠ .transaction b) → ∃ l', r.2.within = some l' ∧ (∀ a ∈ l', ∀ b ∈ l', a = b) ∧ ∀ a ∈ l ++ s.clocks m, a ∈ l') := by
+      ((∀ b u, it.kind ≠ .transaction b u) → ∃ l', r.2.within = some l' ∧ (∀ a ∈ l', ∀ b ∈ l', a = b) ∧ ∀ a ∈ l ++ s.clocks m, a ∈ l') := by
   obtain ⟨h1, x, h2, h3⟩ := read_steps h
   have hm : s.momentsAfter m = some (l ++ s.clocks m).eraseDups := by unfold Scope.momentsAfter Scope.clocks; rw [hl]; rfl
   rw [hm] at h1 h3
@@ -257,13 +255,17 @@ theorem item_moments {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
 * `s` — 文の前に見えるもの
 * `it` — 文。例: `BEGIN TRANSACTION`
 * `m` — 解析器の答え
-* `r` — 読んだ結果 -/
-theorem item_begins {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hk : it.kind = .transaction true) :
+* `r` — 読んだ結果
+* `u` — `ROLLBACK` で終わるなら、元に戻すテーブル -/
+theorem item_begins {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) {u : Option (List String)} (hk : it.kind = .transaction true u) :
     ∃ l, r.2.within = some l ∧ ∀ a ∈ l, ∀ b ∈ l, a = b := by
   obtain ⟨h1, x, h2, h3⟩ := read_steps h
   unfold Script.Item.steps at h2
   rw [hk] at h2
-  cases h2
+  have hw : x.2.within = some [] := by
+    dsimp only at h2
+    split at h2 <;> obtain ⟨_, -, h2⟩ := bind_ok.1 h2 <;> cases h2 <;> rfl
+  rw [hw] at h3
   refine ⟨_, h3, single ?_⟩
   cases hm : s.momentsAfter m with
   | none => exact Nat.zero_le _

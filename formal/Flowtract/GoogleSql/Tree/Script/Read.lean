@@ -2831,8 +2831,6 @@ theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r
   · cases h
   split at h
   · cases h
-  split at h
-  · cases h
   obtain ⟨y, h1, h2⟩ := bind_ok.1 h
   split at h2
   · cases h2

@@ -154,7 +154,7 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? viewFault? at hc
-  have hz' := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1
+  have hz' := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).1
   have hnames : d.nodes.map (·.name) = done.map (·.raw.name) := by simpa [Function.comp_def] using congrArg (List.map (·.1)) hd.same
   have hnd : (done.map (·.raw.name)).Nodup := hnames ▸ (List.nodup_append.1 (step_names_apart h)).1
   -- the finished node of a delivered one
@@ -217,7 +217,7 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
     · obtain ⟨tables, hs, ha⟩ := hq.2 hq'
       refine ⟨tables, hs, fun path before texts hp z hz => ?_⟩
       obtain ⟨_, _, hj, hk⟩ := ha path before texts hp
-      exact unzoned_of hz.does (fun _ h => h1 (hk.notes (hj.noted hz _ h))) (fun h => h2 (hk.notes (hj.noted hz _ h)))
+      exact unzoned_of hz.does (fun _ h => h1 (hk.notes ((hj.noted hz).1 _ h))) (fun h => h2 (hk.notes ((hj.noted hz).1 _ h)))
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
   obtain ⟨e, he, e1, -, e3⟩ := of n hn
   obtain ⟨sql, hm, hq, -⟩ := hd.read e he
@@ -225,10 +225,10 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   obtain ⟨tables, hs, ha⟩ := hq.2 hq'
   refine ⟨tables, hs, fun path before texts hp z hz hzone => ⟨fun c hc t ht v hv => ?_, fun hs => ?_⟩⟩
   all_goals obtain ⟨_, _, hj, hk⟩ := ha path before texts hp
-  · have h1 := (zoneFault?_none hz' he).2 t (hk.notes (hj.noted hz _ (GoogleSql.Tree.item_underZone hz.does hzone hc ht)))
+  · have h1 := (zoneFault?_none hz' he).2 t (hk.notes ((hj.noted hz).1 _ (GoogleSql.Tree.item_underZone hz.does hzone hc ht)))
     have hv' : v ∈ d.nodes ∧ v.Shown := by cases hv <;> exact ⟨‹_›, ‹_›⟩
     exact free v hv'.1 hv'.2 (up t v hv h1)
-  · exact unzoned_of hz.does (fun e => by rw [e] at hzone; cases hzone) (fun h => (zoneFault?_none hz' he).1 (e3 hs) (hk.notes (hj.noted hz _ h)))
+  · exact unzoned_of hz.does (fun e => by rw [e] at hzone; cases hzone) (fun h => (zoneFault?_none hz' he).1 (e3 hs) (hk.notes ((hj.noted hz).1 _ h)))
 
 /-! ## The compile results -/
 
