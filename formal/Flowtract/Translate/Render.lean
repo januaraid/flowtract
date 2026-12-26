@@ -234,7 +234,7 @@ def frameSyn (f : Frame) : Syn := .tuple [("range", .bool f.range), ("start", bn
 /-- The name of the constructor. -/
 def freshName : GoogleSql.Core.FreshFn → String
   | .rand => "rand" | .uuid => "uuid" | .writtenTimestamp => "writtenTimestamp" | .writtenDate => "writtenDate"
-  | .writtenDatetime => "writtenDatetime" | .writtenTime => "writtenTime"
+  | .writtenDatetime => "writtenDatetime" | .writtenTime => "writtenTime" | .zero => "zero"
 
 def posFnSyn : PosFn → Syn
   | .rowNumber => .node "rowNumber" [] | .rank => .node "rank" [] | .denseRank => .node "denseRank" [] | .percentRank => .node "percentRank" []

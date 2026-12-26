@@ -543,6 +543,14 @@ abbrev Withs := List (String × Plan)
 /-- The condition that is always TRUE. -/
 abbrev yesExpr : Core.Expr := .lit .bool (Value.bool true)
 
+/-- What stands in the way of a condition that has to be computed at its place, and what to write instead. `other` names the subqueries and external calls.
+
+意味: 条件より先に行う計算 `hs` があるために条件を断るときの、理由と、代わりに書けるもの。TO_JSON_STRING の引数の `-0.0` のための計算があれば、それを挙げる。 -/
+def heldBack (hs : List Hoist) (other : String) : String × String :=
+  if hs.any fun | .fresh .zero => true | _ => false then
+    ("TO_JSON_STRING of a value with a FLOAT64 inside, which BigQuery writes as 0 or as -0 if it is -0.0", "an expression without one (for a FLOAT64 x, write x + 0.0, which is never -0.0)")
+  else (other, "an expression without one")
+
 /-- The join of two plans. A condition with a subquery or an external call becomes the filter over all pairs of rows; for an outer join it is
 refused. `hs` has to be evaluated before the condition `c`. -/
 def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKind × Plan × Plan) (c : Core.Expr) (hs : List Hoist) : V Plan :=
@@ -552,14 +560,14 @@ def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKi
   | [] => do checked D o (← pick (slots cols) h.cols (pairs c))
   | _ :: _ => do
     if kind ≠ "INNER" then
-      refuse (.value "ResolvedJoinScan" "expression" ("a subquery or an external call in the condition of an outer join (a WITH expression, or a call of a temporary " ++
+      let p := heldBack hs ("a subquery or an external call in the condition of an outer join (a WITH expression, or a call of a temporary " ++
         "function with a computed argument, counts as a subquery if a variable or parameter is read more than once or only inside IF, CASE, AND and the like)")
-        "an expression without one")
+      refuse (.value "ResolvedJoinScan" "expression" p.1 p.2)
     let q ← checked D o (← pick (slots cols) cols (pairs yesExpr))
     checked D o (← pick (slots q.cols ++ hs.map fun _ => none) h.cols (.filter c (hoist hs q.cols.length q.rel)))
 
 abbrev noHoist (n : Nat) (hs : List Hoist) (where_ : String) : V Unit :=
-  if n = 0 ∧ hs.isEmpty then .ok () else refuse (.value where_ "expression" "a subquery or an external call" "an expression without one")
+  if n = 0 ∧ hs.isEmpty then .ok () else refuse (.value where_ "expression" (heldBack hs "a subquery or an external call").1 (heldBack hs "").2)
 
 /-- One window function after the other; every one appends its column. -/
 def winsConv (D : Decls) (o : Outer) : List (List (Col × Bool) × List OrderItem × Col × Win) → List (List Core.Expr) →

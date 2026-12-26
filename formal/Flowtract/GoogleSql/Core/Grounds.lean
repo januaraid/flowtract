@@ -107,7 +107,7 @@ def HashFn.grounds (_ : HashFn) : List Ground := [.source "public/functions/hash
 def OtherFn.grounds : OtherFn → List Ground
   | .ipNetMask | .ipTrunc | .ipv4FromInt | .ipv4ToInt => [.named "net_functions", .source "public/functions/net.cc"]
   | .raised _ => [.named "debugging_functions"]
-  | .distinct _ | .pi | .allDistinct | .groupKey => [engine]
+  | .distinct _ | .pi | .allDistinct | .groupKey | .signed => [engine]
 
 /-- 意味: 厳密な意味を定めた関数を、挙げた場合のほかに失敗しないとみなす根拠。 -/
 def LibFn.grounds : LibFn → List Ground
@@ -510,6 +510,7 @@ def PosFn.grounds : PosFn → List Ground
   | .shift _ | .percentileCont _ _ | .percentileDisc _ => [.named "navigation_functions", engine]
   | .rowNumber | .rank | .denseRank | .percentRank | .cumeDist | .first _ | .last _ | .nth _ => [engine]
   | .fresh .rand | .fresh .writtenTimestamp | .fresh .writtenDate | .fresh .writtenDatetime | .fresh .writtenTime => [engine]
+  | .fresh .zero => [engine]
   | .fresh .uuid => [.source "public/functions/uuid.cc"]
 
 /-- 題名: 契約のある外部の関数のほかの集約関数には、失敗しないとみなす根拠が 1 つは書いてある -/

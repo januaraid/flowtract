@@ -185,6 +185,7 @@ import Flowtract.GoogleSql.Tree.DocClean
 import Flowtract.GoogleSql.Tree.Value
 import Flowtract.GoogleSql.Tree.Mean
 import Flowtract.GoogleSql.Tree.KeysMean
+import Flowtract.GoogleSql.Tree.SignedMean
 import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.ArrayOnMean
 import Flowtract.GoogleSql.Tree.Sim
