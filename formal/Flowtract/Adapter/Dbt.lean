@@ -2095,9 +2095,18 @@ def pointerTextProblems (e : Json) : List (String × String) :=
   if ((e.get? "version").getD .null).isNull || leafOk (pointerLeaf e) then [] else
     [("the name of the view for the latest version is no plain name", Json.quote (pointerLeaf e))]
 
+/-- The CREATE statement of the model does not show the keys of its contract (`constraintOk`), so what a hook does to keys cannot be judged beside them: a second primary key fails.
+
+意味: 強制される契約が主キーか外部キーを宣言するモデルの、キーか制約という語のあるフック。 -/
+def hookKeyProblems (ctx : Context) (e : Json) : List (String × String) :=
+  let declares (c : Json) := hasConstraint "primary_key" c || hasConstraint "foreign_key" c
+  if !enforced e || kindOf e == .view || !(declares e || (columnEntries e).any (declares ·.2)) then [] else
+    ((hookSql ctx "pre-hook" e ++ hookSql ctx "post-hook" e).filter fun s => ["KEY", "CONSTRAINT"].any (statementWords s).contains).map fun s =>
+      ("a hook about keys beside those of the enforced contract; declare them in one of the two places only", Json.quote s)
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
+  hookKeyProblems ctx e ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
