@@ -821,6 +821,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
   **例外: `TO_JSON_STRING` の `-0.0`。** `.written` が述べるのは、評価の順序だけである。`-0.0` を `0` と書くか `-0` と書くかは、モデルでは呼び出しごとに決まらず、`.written` の実行も、どちらの書き方も取りうる。
   BigQuery がその呼び出しをその書き方にするとは言えない（`IF(TO_JSON_STRING(x) = TO_JSON_STRING(x), 1, ERROR('differs'))` の失敗は `.written` で確認されうるが、BigQuery で試すと、2 つの書き方は同じだった）。
 - `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。ただし、MERGE でテーブルの 1 行にソースの複数の行が対応する失敗（`.manyRows`）は、モデルが副問い合わせの失敗として計算するので、書かれた順の実行で起こるものでも `.early` で書く。
+  書く値が列の制限に合わない失敗（NOT NULL の列への NULL、長さの上限を超える値）は、これに当たらない。`ERROR` の呼び出しの失敗として、エラーは `.argument`、評価は `.written` で書ける。INSERT で既定の値が NULL のときも、列を宣言して `CREATE TABLE … AS SELECT` で作るときも同じである。
   **式の中の副問い合わせか、行ごとの外部の関数の呼び出しが失敗する実行は、いつもこちらで書く**（`DIV(10, x) IN (SELECT …)` の割り算のような、IN の左の式の失敗も同じ）。それらは、囲む IF や OR が必要としない行でも計算されるので、
   書かれたとおりの評価で起こるとは言えず、`.written` と書いた候補は確認されない。それらが失敗しない実行（`SELECT DIV(10, x) … WHERE id IN (SELECT …)` の、残った行の割り算の失敗など）と、出力についての反例には、この制限は無い。
 
@@ -1033,6 +1034,11 @@ ON FALSE の MERGE になるのは、パーティションを入れ替える `in
 BigQuery は NULL の要素を持つ配列を書き込めないので、一覧に NULL が無いことを示す（`Rel.arrayAgg_ignoreNulls`、`Rel.arrayAgg_rows`）。変数を読む文が失敗しないことは `Rel.reads_variable` で分かる。
 配列の列があるので、場合ごとの証明は `Goal.storedTables` で始める。例は `OverwriteTest/` にある。
 
+**FLOAT64 や配列の列があるテーブル。** 目標は `Closure.StoredSteps` になる（`Closure.Goal.storedTables` で始める）。FLOAT64 の `-0.0` は、保存すると `0.0` になるので、テーブルの行は、問い合わせの行そのものではなく、それを書き込んだもの（`Row.kept`）である。
+FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Merge.unique_key_stored`、`Merge.append_step` の代わりに `Merge.append_stored`、ふつうのテーブルには `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。
+残りの文がこれらの型の列に書かないなら、`Closure.Steps.stored` で `Closure.Steps` に変えれば、上の補題をそのまま使える（変数だけに配列が入る `insert_overwrite` など）。
+MERGE のほかの補題と、配列の列を持つテーブルには、この形のものが無い。3 つのテーブルを `Closure.StoredSteps.table` で 1 つずつ進める。
+
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
 
@@ -1043,6 +1049,8 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 
 - 失敗しないこと: `Rel.quiet_risks _ (by decide)`。失敗しうる計算を含む問い合わせでは、`by decide` が通らない。その計算が失敗しないことを、別に示す。
 - 入力の行から高々 1 度ずつ作られること: `Den.Keeps` の補題（`scan`、`filter`、`project`、`apply`、`window`、`join`）。問い合わせの形に沿って並べる。
+- 左外部結合で、相手が高々 1 行のとき、左のキーが重複しないままであること: `Den.matched_one` と `Den.Keeps.join`。
+- 型の付いた行を列ごとの値に分けること: `Row.Typed.each`。条件が TRUE の行の列の値: `Expr.col_true`（`列 = 定数`）。
 - テーブルの最も新しい行より新しい行だけを読むこと（`WHERE t > (SELECT MAX(t) FROM <自身>)`）: `Rel.newer_rows`。
 
 **4. キーが重複しないこと。** 追加では `keyed_append`、入れ替えでは `Merge.overwrite_keyed`、どの形の MERGE でも `Merge.Rules.result_keyed` が使える。

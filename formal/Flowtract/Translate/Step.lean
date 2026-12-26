@@ -407,7 +407,8 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
 問い合わせの計画。`fading` は、操作の文が分割の期限を設定したテーブルで、どの行も、いつ消えてもよい。`leaves` は、
 スクリプトの後に見えるテーブルと、その列の制限と既定の値。`assumed` は、LIKE、COPY、CLONE の元のうち、スクリプトから見えないもの（`GoogleSql.Tree.Scope.inherited`）。`replaced` は、
 スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。`made` は、文が作る、本体を読める関数と、手続きの名前、
-`unread` は、本体を読めない関数の名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。 -/
+`unread` は、本体を読めない関数の名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。
+`visits` は、読むか変えるテーブルの、文に書かれた名前と、その文（`GoogleSql.Tree.Scope.visitsOf`）。 -/
 structure Done where
   raw : RawNode
   sql : String
@@ -426,6 +427,8 @@ structure Done where
   made : List String
   answered : List String
   unread : List String
+  keys : List (List (String × GoogleSql.Tree.KeyFact))
+  visits : List (String × GoogleSql.Tree.Command) := []
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -661,7 +664,8 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
-                          made := [], answered := [], unread := []
+                          made := [], answered := [], unread := [], keys := []
+                          visits := s.scan.mentions.eraseDups.map (·, .query false s)
                           notes := GoogleSql.Tree.environmentNotes x.sent (GoogleSql.Tree.createdQuery m) ++ D.env.claims (GoogleSql.Tree.createdQuery m) ++ externalNotes x.node
                           plain := if rewrites x.node tables s then some q else none } cols
           [exchange sha x.request x.payload, exchange sha r payload])
@@ -1071,7 +1075,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, (notes ++ besideNotes x.node source scopes).eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits)⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -1130,6 +1134,9 @@ def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleS
   else match scopes.findSome? (copiedLimit n tables) with
   | some x => stopUnsupported n.name "CREATE TABLE LIKE, COPY or CLONE" ("of " ++ x ++
       ": the new table takes this over. Write the columns of the new table, or CREATE TABLE with a query, instead")
+  | none =>
+  match GoogleSql.Tree.touchedKey? scopes with
+  | some x => stopUnsupported n.name "ALTER TABLE" ("a statement drops, renames or converts the column " ++ x.2 ++ " of " ++ x.1 ++ ", which can still have the key of an earlier run on this column; write DROP PRIMARY KEY IF EXISTS, or DROP CONSTRAINT IF EXISTS, before it")
   | none =>
     match own.bind fun own => scopes.findSome? fun s => (s.table? n.name).bind own.difference with
     | some c => stopUnsupported n.name "update" ("a run leaves another default value of the column " ++ c ++
@@ -1340,7 +1347,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits)⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
@@ -1854,6 +1861,58 @@ def takenPremises (done : List Done) : List (String × String) :=
       | .free .. => none) ++
     (d.assumed.filter fun s => s.2.2.isEmpty && demandsFilter done (done.length + 1) s.1).filterMap fun s => s.2.1.2.map fun n => (d.raw.name, GoogleSql.Tree.filterNote n)
 
+/-- 意味: 宣言されたテーブルの列の、名前と型。値の意味を持たない型なら、型は「なし」。 -/
+def referable (t : Schema.Table) : List (String × Option GoogleSql.Core.SqlType) :=
+  t.columns.map fun c => (c.name, ((modelColumns t).find? (·.1.name == c.name)).map (·.2))
+
+/-- 意味: ノード `d` の文が外部キーで指す、テーブルの名前、列の番号、キーの列の型、テーブルの列（分からなければ「なし」）。 -/
+def Done.references (d : Done) : List (String × List Int × List (Option GoogleSql.Core.SqlType) × Option (List (String × Option GoogleSql.Core.SqlType))) :=
+  (d.keys.flatten.filterMap fun
+    | (_, .refers to places types cols) => some (to, places, types, cols.or ((d.tables.find? (·.table == to)).map referable))
+    | _ => none).eraseDups
+
+/-- 意味: ノード `e` が残すテーブル `t` の主キーについて、実行の種類ごとに分かること（`GoogleSql.Tree.primaryOf?`）。問い合わせだけを送るテーブルとビューには、無い。プログラムが作るなら、分からない。 -/
+def Done.primaries (e : Done) (t : String) : List (Option (Option (List String))) :=
+  if e.raw.external.isSome then [none]
+  else if e.raw.name == t && (e.keys.isEmpty || e.raw.kind.computed) then [some none]
+  else e.keys.map (GoogleSql.Tree.primaryOf? t)
+
+/-- 意味: 外部キーが、パイプラインのほかのノードの、その列の主キーが無いと分かるテーブルか、数か型の違う列を指すために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def keyFault? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => d.references.findSome? fun (to, places, types, cols) =>
+    ((match cols with
+      | none => some ("a foreign key to " ++ to ++ ", whose columns are not known here")
+      | some cols => (none :: ((done.filter fun e : Done => e.raw.name != d.raw.name && e.makes to).flatMap fun e : Done => e.primaries to)).findSome? (GoogleSql.Tree.referenceFault? to cols places types)).map fun why =>
+        (d.raw.name, "ALTER TABLE", why ++ "; declare the primary key in the node that makes the table, in every run that makes it anew"))
+
+/-- 意味: 外部キーの指すテーブルについての前提。ノードの名前との組。パイプラインのノードが、どの実行でもその主キーを残すと分かるなら無い。 -/
+def keyPremises (done : List Done) : List (String × String) :=
+  done.flatMap fun d => d.references.filterMap fun (to, places, _, cols) =>
+    let known := (done.filter (·.makes to)).any fun e => let ps := e.primaries to; !ps.isEmpty && ps.all fun p => (p.bind id).isSome
+    if known then none else some (d.raw.name, GoogleSql.foreignText ("that a statement of " ++ d.raw.name ++ " declares") to (((cols.bind fun cs => GoogleSql.Tree.columnsAt? cs places).getD []).map (·.1)))
+
+/-- 題名: 渡せるノードの並びでは、外部キーの指すテーブルの列は分かっていて、キーの列と数も型も同じであり、それを作るほかのノードのどれについても、その列の主キーが無いとは分かっていない
+
+変数:
+* `done` — 読み終えたノード。例: `[顧客のテーブル, 注文のテーブル]`
+* `d` — その 1 つで、外部キーを加える文のあるもの
+* `r` — 文が指すテーブルの名前、列の番号、キーの列の型、テーブルの列
+* `cols` — そのテーブルの列
+* `e` — そのテーブルを作る、ほかのノード
+* `p` — 実行の種類の 1 つで、主キーについて分かっていること -/
+theorem references_fit {done : List Done} (h : keyFault? done = none) {d : Done} (hd : d ∈ done) {r} (hr : r ∈ d.references) :
+    ∃ cols, r.2.2.2 = some cols ∧ GoogleSql.Tree.referenceFault? r.1 cols r.2.1 r.2.2.1 none = none ∧
+      ∀ e ∈ done, e.raw.name ≠ d.raw.name → e.makes r.1 = true → ∀ p ∈ e.primaries r.1, GoogleSql.Tree.referenceFault? r.1 cols r.2.1 r.2.2.1 p = none := by
+  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) r hr
+  obtain ⟨to, places, types, cols⟩ := r
+  dsimp only at h1 ⊢
+  cases cols with
+  | none => cases h1
+  | some cols =>
+    have h2 := List.findSome?_eq_none_iff.1 (Option.map_eq_none_iff.1 h1)
+    refine ⟨cols, rfl, h2 _ (List.mem_cons_self ..), fun e he hn hm p hp => h2 p (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨e, List.mem_filter.2 ⟨he, ?_⟩, hp⟩))⟩
+    simp [hn, hm]
+
 /-- 意味: 計算できない文字列の EXECUTE IMMEDIATE に契約が答えるノードがあり、パイプラインが関数か手続き `made` を作るときの、外部で確認する前提の文。 -/
 def textCallsNote (made : List String) : String :=
   "The text of an EXECUTE IMMEDIATE that this node runs is not known, and a contract states what it does. The pipeline makes these functions and procedures itself: [" ++
@@ -1864,49 +1923,97 @@ def textPremises (done : List Done) : List (String × String) :=
   let made := (done.flatMap fun d => d.made ++ d.unread).eraseDups
   if made.isEmpty then [] else (done.filter (·.answered.any isText)).map fun d => (d.raw.name, textCallsNote made)
 
-/-- 意味: 入力テーブル `t` を分割しているかもしれない列。宣言に分割の期限があり、列が書かれていれば、その列だけ。無ければ、分割できる型のどの列も。 -/
+/-- BigQuery partitions a table by a column of type DATE, DATETIME or TIMESTAMP, by the time of ingestion, or by a range of an INT64 column. A condition on an INT64 column is mostly one
+on an identifier, so it does not silence the premise.
+
+意味: 入力テーブル `t` を分割しているかもしれない列。宣言に分割の期限があり、列が書かれていれば、その列だけ。取り込みの時刻の疑似列（`_PARTITIONTIME`、`_PARTITIONDATE`）が宣言されていれば、それだけ。
+どちらも無ければ、DATE、DATETIME、TIMESTAMP のどの列も。INT64 の範囲の分割は、数えない。 -/
 def splitColumns (t : Schema.Table) : List String := match t.expires with
   | .partitions c .. => [c]
-  | _ => (t.columns.filter fun c => [Schema.ColType.date, .datetime, .timestamp, .int64].contains c.type && c.mode != .repeated).map (·.name)
+  | _ =>
+    let ingested := t.columns.filter fun c => c.pseudo && ["_partitiontime", "_partitiondate"].contains (fold c.name)
+    (if ingested.isEmpty then t.columns.filter fun c => [Schema.ColType.date, .datetime, .timestamp].contains c.type && c.mode != .repeated else ingested).map (·.name)
 
-/-- 意味: ノード `x` の文のうち、テーブル `t` を読むものの、走査。`COPY` と `CLONE` の元の読み取り（`takenNote` が言う）と、`t` 自身の行を変える文（`GoogleSql.Tree.Scope.changedOpen` が言う）は除く。 -/
-def Done.readsOf (x : Done) (t : String) : List GoogleSql.Tree.Scan :=
-  ((x.source.every x.raw.name).filter fun y => y.stmt.scan.mentions.contains t && !y.stmt.scan.isCopy && copiedFrom (writtenTable x.raw.name y) != GoogleSql.Tree.current t).map (·.stmt.scan)
+/-- 意味: ノード `x` のほかのノードのスクリプトが、テーブル `t` を作って残すこと。 -/
+def handed (done : List Done) (x : Done) (t : String) : Bool := done.any fun e => e.raw.name != x.raw.name && e.leaves.any fun u => u.name == t && u.made
 
-/-- 意味: ノード `x` が、入力テーブル `t` を読むどのところでも、`t` を分割しているかもしれない同じ 1 つの列を、`WHERE` の条件で定数と比べていること。`t` を読まなければ成り立つ。 -/
-def Done.sureOf (x : Done) (t : Schema.Table) : Bool :=
-  (x.readsOf t.table).isEmpty || (splitColumns t).any fun c => (x.readsOf t.table).all (·.pruned t.table (some c) [])
+/-- 意味: ノード `x` の文のうち、テーブル `t` かその過去の版を、読むか変えるものと、文に書かれた名前。`x` のスクリプトが作った後の `t` を読む文と、ほかのノードが作った `t` を読む文は、除く。 -/
+def Done.visitsTo (done : List Done) (x : Done) (t : String) : List (String × GoogleSql.Tree.Command) :=
+  x.visits.filter fun a => GoogleSql.Tree.current a.1 == t && (a.1 != t || !handed done x t)
+
+/-- 意味: ノード `x` の、入力テーブル `t` を読むか変えるどの文も、`t` を分割しているかもしれない同じ 1 つの列を絞っているか、条件が要らないこと（`GoogleSql.Tree.Command.sure`）。 -/
+def Done.sureOf (done : List Done) (x : Done) (t : Schema.Table) : Bool :=
+  let open_ := (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure a.1 none
+  open_.isEmpty || (splitColumns t).any fun c => open_.all fun a => a.2.sure a.1 (some c)
 
 /-- 意味: ノード `x` が、論理ビューであること。 -/
 def Done.isView (x : Done) : Bool := match x.source with
   | .single v _ => v
   | _ => false
 
+/-- 意味: ノード `x` の文が、`n` という名前のテーブルかビューを、名前で挙げること。 -/
+def Done.names (x : Done) (n : String) : Bool := x.visits.any (·.1 == n)
+
 /-- A view leaves the demand to its readers. A condition around the view is not looked at (as in `addUnfiltered`).
 
-意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で読むノードの一覧 `out` に、次のノード `x` を加えたもの。`x` 自身がそう読むか、`out` のビュー（名前の一覧 `views` にあるもの）を読むときに加える。 -/
-def addOpen (views : List String) (t : Schema.Table) (out : List String) (x : Done) : List String :=
-  if x.sureOf t && !(out.any fun v => views.contains v && !(x.readsOf v).isEmpty) then out else out ++ [x.raw.name]
+意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で読むノードの一覧 `out` に、次のノード `x` を加えたもの。`x` 自身がそう読むか、`out` のビュー（`done` の論理ビュー）を読むときに加える。 -/
+def addOpen (done : List Done) (t : Schema.Table) (out : List String) (x : Done) : List String :=
+  if x.sureOf done t && !(out.any fun v => x.names v && done.any fun e => e.isView && e.raw.name == v) then out else out ++ [x.raw.name]
 
-/-- 意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で、自分で、またはビューを通して読むノードの名前。`done` は、依存先が先に並ぶ、変換したすべてのノード。 -/
-def openReaders (done : List Done) (t : Schema.Table) : List String :=
-  done.foldl (addOpen ((done.filter (·.isView)).map (·.raw.name)) t) []
+/-- 意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で、自分で、またはビューを通して読むか変えるノードの名前。`done` は、依存先が先に並ぶ、変換したすべてのノード。 -/
+def openReaders (done : List Done) (t : Schema.Table) : List String := done.foldl (addOpen done t) []
 
-/-- 意味: パイプラインのノードが読む、宣言されたテーブルのうち、パイプラインの作らないもの。`files` は、ファイルから作るテーブル（dbt の seed）で、分割されない。過去の版は、別に数える。`INFORMATION_SCHEMA` のビューは除く。 -/
+/-- 意味: パイプラインのノードが読む、宣言されたテーブルのうち、ノードのテーブルでないもの。`files` は、ファイルから作るテーブル（dbt の seed）で、分割されない。`INFORMATION_SCHEMA` のビューも除く。 -/
 def outerTables (files : List String) (done : List Done) : List Schema.Table :=
-  let made (n : String) := files.contains n || done.any fun e => e.raw.name == n || e.leaves.any fun t => t.name == n && t.made
+  let made (n : String) := files.contains n || done.any (·.raw.name == n)
   (done.flatMap (·.tables)).eraseDups.filter fun t => !made (GoogleSql.Tree.current t.table) && !(t.table.splitOn ".").contains "INFORMATION_SCHEMA"
 
-/-- 意味: ノード `x` の前提が挙げる入力テーブル。絞り込みの要求を満たすと分からない形で読むもの。ほかのノードが読むビューでは、読むノードの前提が挙げるので、無い。 -/
-def openInputs (files : List String) (done : List Done) (x : Done) : List String :=
-  if x.isView && done.any fun y => !(y.readsOf x.raw.name).isEmpty then [] else
-    (((outerTables files done).filter fun t => (openReaders done t).contains x.raw.name).map (GoogleSql.Tree.current ·.table)).eraseDups
+/-- 意味: パイプラインの作らないテーブルの名前と、それを、絞り込みの要求を満たすと分からない形で読むか変えるノードの名前（`openReaders`）の組。 -/
+def openTables (files : List String) (done : List Done) : List (String × List String) :=
+  (outerTables files done).map fun t => (GoogleSql.Tree.current t.table, openReaders done t)
+
+/-- 意味: ノード `x` の前提が挙げる入力テーブル。`opens` は、テーブルと、それを開いて読むノードの組（`openTables`）。絞り込みの要求を満たすと分からない形で読むか変えるもの。ほかのノードが読むビューでは、読むノードの前提が挙げるので、無い。 -/
+def openInputs (opens : List (String × List String)) (done : List Done) (x : Done) : List String :=
+  if x.isView && done.any (·.names x.raw.name) then [] else
+    ((opens.filter (·.2.contains x.raw.name)).map (·.1)).eraseDups
 
 /-- 意味: 入力テーブルが、パーティションの条件を求めないことについての前提。ノードごとに 1 つで、テーブルを並べる。宣言には、それを書く所が無い。 -/
 def openPremises (files : List String) (done : List Done) : List (String × String) :=
-  (done.filter fun x => !(openInputs files done x).isEmpty).map fun x => (x.raw.name, GoogleSql.Tree.openInputNote (openInputs files done x))
+  let opens := openTables files done
+  (done.map fun x => (x.raw.name, openInputs opens done x)).filterMap fun p => if p.2.isEmpty then none else some (p.1, GoogleSql.Tree.openInputNote p.2)
 
-/-- 題名: ノードの前提が挙げない入力テーブルについては、ノードがほかのノードの読むビューであるか、ノードがそのテーブルを読むどの文でも、分割の列でありうる同じ 1 つの列を、条件が絞っている
+theorem open_added {done a b : List Done} {y : Done} {t : Schema.Table} (e : done = a ++ y :: b)
+    (h : (y.sureOf done t && !((a.foldl (addOpen done t) []).any fun v => y.names v && done.any fun e => e.isView && e.raw.name == v)) = false) :
+    y.raw.name ∈ openReaders done t := by
+  have kept : ∀ (l : List Done) (out : List String), y.raw.name ∈ out → y.raw.name ∈ l.foldl (addOpen done t) out := by
+    intro l
+    induction l with
+    | nil => exact fun _ h => h
+    | cons z l ih => exact fun out h => ih _ (by unfold addOpen; split; exact h; exact List.mem_append_left _ h)
+  have step : y.raw.name ∈ addOpen done t (a.foldl (addOpen done t) []) y := by
+    unfold addOpen at h ⊢
+    rw [h]
+    exact List.mem_append_right _ List.mem_cons_self
+  have := kept b _ step
+  rw [← List.foldl_cons, ← List.foldl_append, ← e] at this
+  exact this
+
+/-- 題名: 絞り込みの要求を満たすと分からない形で入力テーブルを読むビューを、後のノードが読めば、そのノードも、そのように読むものに数える
+
+変数:
+* `done` — 読み終えたノード。依存先が先に並ぶ
+* `a` — `y` より前のもの
+* `y` — ビューを読むノード
+* `b` — `y` より後のもの
+* `t` — 入力テーブルの宣言
+* `v` — ビュー -/
+theorem open_through_view {done a b : List Done} {y v : Done} {t : Schema.Table} (e : done = a ++ y :: b) (hv : v ∈ done) (h1 : v.isView = true)
+    (h2 : v.raw.name ∈ a.foldl (addOpen done t) []) (h3 : y.names v.raw.name = true) : y.raw.name ∈ openReaders done t := by
+  refine open_added e ?_
+  rw [Bool.and_eq_false_iff, Bool.not_eq_false']
+  exact .inr (List.any_eq_true.2 ⟨_, h2, by rw [h3, Bool.true_and]; exact List.any_eq_true.2 ⟨v, hv, by simp [h1]⟩⟩)
+
+/-- 題名: ノードの前提が挙げない入力テーブルについては、ノードがほかのノードの読むビューであるか、ノードのどの文も、分割の列でありうる同じ 1 つの列を絞っている
 
 変数:
 * `files` — ファイルから作るテーブルの名前
@@ -1914,37 +2021,20 @@ def openPremises (files : List String) (done : List Done) : List (String × Stri
 * `x` — その 1 つ
 * `t` — パイプラインの作らないテーブルの宣言 -/
 theorem open_inputs_sound {files : List String} {done : List Done} {x : Done} (hx : x ∈ done) {t : Schema.Table} (ht : t ∈ outerTables files done)
-    (h : GoogleSql.Tree.current t.table ∉ openInputs files done x) :
-    (x.isView = true ∧ ∃ y ∈ done, y.readsOf x.raw.name ≠ []) ∨ x.sureOf t = true := by
+    (h : GoogleSql.Tree.current t.table ∉ openInputs (openTables files done) done x) :
+    (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨ x.sureOf done t = true := by
   unfold openInputs at h
   split at h
   · rename_i hv
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 hv
-    obtain ⟨y, hy, h2⟩ := List.any_eq_true.1 h2
-    exact .inl ⟨h1, y, hy, by simpa using h2⟩
+    exact .inl ⟨h1, List.any_eq_true.1 h2⟩
   refine .inr ?_
   have ho : x.raw.name ∉ openReaders done t := fun hc =>
-    h (List.mem_eraseDups.2 (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, List.contains_iff_mem.2 hc⟩, rfl⟩))
-  unfold openReaders at ho
-  generalize (done.filter (·.isView)).map (·.raw.name) = views at ho
-  have mono : ∀ (l : List Done) (out : List String), x.raw.name ∈ out → x.raw.name ∈ l.foldl (addOpen views t) out := by
-    intro l
-    induction l with
-    | nil => exact fun _ h => h
-    | cons y l ih => exact fun out h => ih _ (by unfold addOpen; split; exact h; exact List.mem_append_left _ h)
-  have key : ∀ (l : List Done) (out : List String), x ∈ l → x.raw.name ∉ l.foldl (addOpen views t) out → x.sureOf t = true := by
-    intro l
-    induction l with
-    | nil => intro _ h; cases h
-    | cons y l ih =>
-      intro out hm ho
-      rcases List.mem_cons.1 hm with rfl | hm
-      · rw [List.foldl_cons, addOpen] at ho
-        split at ho
-        · rename_i c; exact (Bool.and_eq_true_iff.1 c).1
-        · exact absurd (mono l _ (List.mem_append_right _ List.mem_cons_self)) ho
-      · exact ih _ hm ho
-  exact key done [] hx ho
+    h (List.mem_eraseDups.2 (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨List.mem_map.2 ⟨t, ht, rfl⟩, List.contains_iff_mem.2 hc⟩, rfl⟩))
+  obtain ⟨a, b, e⟩ := List.append_of_mem hx
+  cases hs : x.sureOf done t with
+  | true => rfl
+  | false => exact absurd (open_added e (by rw [hs, Bool.false_and])) ho
 
 theorem taken_apart {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) :
     d.makes s.1 = false := by
@@ -2113,7 +2203,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ openPremises f.static.files p.done))
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ openPremises f.static.files p.done)))
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
@@ -2492,16 +2582,17 @@ def kindOf? (nodes : List RawNode) (done : List Done) (name : String) : Option S
   | some k => some k
   | none => if done.any fun d => d.leaves.any (·.name == name) then some "TABLE" else none
 
-/-- 意味: 読み飛ばした GRANT か ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+/-- 意味: GRANT か ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def kindFault? (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => d.kinds.findSome? fun x => ((kindOf? nodes done x.1).filter (· != x.2)).map fun k =>
     (d.raw.name, "GRANT or ALTER", x.2 ++ " " ++ x.1 ++ ": the project makes it a " ++ k ++
       ", and the documentation does not say that BigQuery accepts the statement for another kind of object. Write the statement for a " ++ k ++
+      (if k = "VIEW" then " (its options can be set; to change its columns, defaults or keys is for tables only)" else "") ++
       (if k = "MATERIALIZED VIEW" then ", which is not supported here, or set this in the settings of the node or outside the pipeline" else ""))
 
 /-- **A statement that is passed over names the kind of its object rightly, as far as the project tells it.**
 
-題名: 読み飛ばした GRANT と ALTER の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
+題名: GRANT と ALTER の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
 
 分からないもの（宣言された外部のテーブルなど）では、種類が合うことを、その文の前提が挙げる。
 
@@ -2830,7 +2921,7 @@ def contractFault? (done : List Done) : Option (String × String × String) :=
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (contractFault? done))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((contractFault? done).or (keyFault? done)))
 
 /-! ### Readings of an input at different moments
 

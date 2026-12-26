@@ -61,7 +61,7 @@ reading_phrase flTemporary (m : Proto.Msg) : "答え{m}が一時的な関数を�
 reading_phrase flChecked (E : Tree.Env) (z : Translate.ReadItem) : "{z}は、変換が文ごとに行う検査を通っている（読み取りの環境：{E}）"
   note "変数を読む所と関数の呼び出しだけを書き直したこと、次の文の一部で終わらないこと、Flowtract が自分で使う名前と紛れる列が無いこと、残る関数の本体が一時的な関数を呼ばないこと。" := Translate.CheckedItem E z
 reading_phrase flNamesKind (E : Tree.Env) (k : String → Option String) (z : Translate.ReadItem) :
-    "{z}が GRANT か ALTER なら、対象は、文の前に見えているテーブルで、書かれた種類もテーブルであるか、分かる種類（{k}）と、文に書かれた種類が同じである（読み取りの環境：{E}）" := Translate.NamesKind E k z
+    "{z}が GRANT か ALTER なら、対象の分かる種類（{k}）と、文に書かれた種類が同じである（読み取りの環境：{E}）" := Translate.NamesKind E k z
 reading_phrase flPlaced (m : List (List String)) (job : List Adapter.Piece) (ts : List (List String)) :
     "ジョブ{job}の本体の場所に文{m}を入れると、前と後の SQL の間にそれを置いた{ts}になる" note "本体の文が無いジョブは、書かれた SQL だけの、1 つのジョブのままである。" := Adapter.Piece.Placed m job ts
 reading_phrase flMadeBy (t : Translate.Desk) (z : Translate.ReadItem) (g : Tree.ScopeFun ⊕ Tree.ScopeTemplate) : "{g}は、{t}で読んだ{z}が作る関数で、名前、引数の名前、結果の型、本体は、その文にあるものである"
@@ -123,7 +123,9 @@ reading_names Flowtract.Translate.step_external : "sha" => "SHA-256の計算", "
 reading_names Flowtract.Translate.step_taken : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "写すノード", "x" => "元のテーブル", "e'" => "ほかのノード", "t" => "元の宣言", "n" => "新しいテーブルの名前"
 reading_names Flowtract.Translate.step_open_inputs : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
-  "x" => "読むノード", "t" => "読むテーブルの宣言", "ts" => "前提の並べるテーブル", "y" => "ビューの読み手", "c" => "絞られた列", "s" => "読む走査"
+  "x" => "読むノード", "t" => "読むテーブルの宣言", "ts" => "前提の並べるテーブル", "y" => "ビューの読み手", "a" => "調べる組",
+  "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文", "c" => "絞られた列か文", "n" => "書かれた名前", "u" => "見えるテーブル"
+reading_names Flowtract.Translate.open_through_view : "done" => "読み終えたノードの並び", "a" => "前のノード", "y" => "ビューの読み手", "b" => "後のノード", "v" => "ビュー", "t" => "入力テーブルの宣言"
 reading_names Flowtract.GoogleSql.Tree.item_object : "env" => "読み取りの環境", "s" => "文の前の範囲", "it" => "スクリプトの文", "ddl" => "定義の文かどうか", "m" => "解析器の答え", "r" => "読んだ結果",
   "st" => "書かれた文", "joined" => "結合の列", "x" => "呼ばれた対象"
 reading_names Flowtract.Translate.step_replaced : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",

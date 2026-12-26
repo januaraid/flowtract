@@ -104,6 +104,31 @@ theorem createdQuery_tables {m : Msg} : ∀ c ∈ tablesOf m, c ∈ tablesOf (cr
     · exact hc
   · exact hc
 
+theorem lookup_filter {α : Type} {k : String} {p : String × α → Bool} (hp : ∀ v, p (k, v) = true) : ∀ fs : List (String × α), (fs.filter p).lookup k = fs.lookup k
+  | [] => rfl
+  | (j, v) :: rest => by
+    by_cases h : j = k
+    · subst h; simp [hp, List.lookup]
+    · have hk : (k == j) = false := beq_eq_false_iff_ne.2 fun e => h e.symm
+      cases hj : p (j, v) <;> simp [hj, List.lookup, hk, lookup_filter hp rest]
+
+/-- 題名: テーブルを作る文の答えから取り出した問い合わせは、文の出力の列と問い合わせを、そのまま持つ
+
+取り出せない答えは、変わらない。取り出すときに落とすのは、文のほかの部分、つまり、テーブルの名前、分割とクラスタ化、OPTIONS、列の宣言とキーである。それらを断る理由は、ここには残らない。
+
+変数:
+* `m` — 解析器の答え -/
+theorem createdQuery_keeps (m : Msg) : createdQuery m = m ∨
+    ∃ s a q, alone createdPath m = some s ∧ (createdQuery m).get? "resolved_statement" = some [.msg a] ∧ a.get? "resolved_query_stmt_node" = some [.msg q] ∧
+      ∀ k ∈ queryParts, q.get? k = s.get? k := by
+  unfold createdQuery
+  split
+  · rename_i t fs h
+    split
+    · exact .inr ⟨_, _, _, h, rfl, rfl, fun k hk => lookup_filter (p := fun f => queryParts.contains f.1) (fun _ => List.contains_iff_mem.2 hk) fs⟩
+    · exact .inl rfl
+  · exact .inl rfl
+
 /-- `default_rounding_mode` stays, because it says what the statement does with the values.
 
 意味: ツールが設定から書いた CREATE TABLE … AS の文の答えから、`OPTIONS` の設定を除いたもの。既定の丸め方は残す。ほかの設定の値と意味は、設定そのものから読む。 -/

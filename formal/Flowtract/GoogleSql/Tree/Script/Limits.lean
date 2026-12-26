@@ -349,115 +349,43 @@ omit hP
 
 /-! ## The guard -/
 
-theorem two_rows {b : ColId} {res} : Scan.Ev M x o (twoRows b) res ↔ res = .ok [Asn.of [b] [some (.int 1)], Asn.of [b] [some (.int 1)]] := by
-  have hc : (hd [new b "two" intT]).ids = [b] := rfl
-  have one : ∀ res, Scan.Ev M x o (.project (hd [new b "two" intT]) [(new b "two" intT, num 1)] (.singleRow (hd []))) res ↔ res = .ok [Asn.of [b] [some (.int 1)]] := fun res => by
-    cases res with
-    | ok l =>
-      rw [project_ok]
-      simp only [single_ok, Except.ok.injEq, exists_eq_left]
-      have hx : (Asn.empty.with (.of [b] [some (.int 1)])).only [b] = Asn.of [b] [some (.int 1)] := by
-        funext i; simp only [Asn.only, Asn.with, Asn.of, Asn.empty, List.mem_singleton]; split <;> simp
-      cases l with
-      | nil => simp [Each]
-      | cons r l =>
-        cases l with
-        | nil =>
-          simp only [Each, and_true, List.map_cons, List.map_nil, List.cons.injEq, exprs_one]
-          constructor
-          · rintro ⟨vs, ⟨v, rfl, h⟩, rfl⟩; cases (is_num 1 _).1 h; exact hx
-          · rintro rfl; exact ⟨_, ⟨_, rfl, (is_num 1 _).2 rfl⟩, hx.symm⟩
-        | cons => simp [Each]
-    | error e =>
-      rw [project_err]
-      simp only [single_ok, reduceCtorEq, false_or, Except.ok.injEq, exists_eq_left, List.mem_singleton, List.map_cons, List.map_nil, exprs_one_err, iff_false]
-      intro h; cases (is_num 1 _).1 h
-  have hk : (kept [new b "two" intT]).map (·.id) = [b] := rfl
-  have hv : (Asn.of [b] [some (.int 1)]).vals [b] = some [some (.int 1)] := by simp [Asn.vals, Asn.of]
-  unfold twoRows
-  cases res with
-  | ok l =>
-    refine union_ok.trans ⟨?_, ?_⟩
-    · rintro ⟨vss, h1, h2⟩
-      have h3 : vss = [[[some (.int 1)]], [[some (.int 1)]]] := by
-        rw [← List.map_id (List.replicate _ _)] at h1
-        refine (each_fun (f := id) (g := fun _ => [[some (.int 1)]]) fun p hp v => ?_).1 h1
-        rw [List.eq_of_mem_replicate hp]
-        simp only [id, Gives, one, Except.ok.injEq, exists_eq_left, hk, List.mapM_cons, List.mapM_nil, hv]
-        simp [eq_comm]
-      subst h3
-      have h4 : l.Perm (List.replicate 2 (Asn.of [b] [some (.int 1)])) := h2
-      rw [List.perm_replicate.1 h4]; rfl
-    · intro h
-      cases h
-      refine ⟨[[[some (.int 1)]], [[some (.int 1)]]], ?_, .refl _⟩
-      have : Gives M x o (.project (hd [new b "two" intT]) [(new b "two" intT, num 1)] (.singleRow (hd []))) [new b "two" intT] [[some (.int 1)]] :=
-        ⟨_, (one _).2 rfl, by rw [hk, List.mapM_cons, hv]; rfl⟩
-      exact ⟨this, this, trivial⟩
-  | error e =>
-    refine union_err.trans ⟨?_, fun h => by cases h⟩
-    rintro ⟨i, h1, h2⟩
-    rw [List.eq_of_mem_replicate h1] at h2
-    cases (one _).1 h2
-
-/-- 意味: `failIf` は、列 `bad` が TRUE の行でエラー、そのほかの行で NULL。 -/
-theorem failIf_ev {r : Asn} {b : ColId} {bad : Col} {v : Value} (h : r bad.id = some v) {res} :
-    Expr.Ev M x o r (failIf b bad) res ↔ res = if v = some (.bool true) then .error .manyRows else .ok none := by
-  have hp : ∀ p, Params o r [(bad, false)] p ↔ p = .of [bad.id] [v] := fun p => by simp [Params, h]
-  have hs : ∀ res, Scan.Ev M x (.of [bad.id] [v]) (.filter (hd [new b "two" intT]) (twoRows b) (out bad)) res ↔
-      res = .ok (if v = some (.bool true) then [Asn.of [b] [some (.int 1)], Asn.of [b] [some (.int 1)]] else []) := fun res => by
-    have hb : ∀ r res, Expr.Ev M x (.of [bad.id] [v]) r (out bad) res ↔ res = .ok v := fun r => is_out (by simp [Asn.of])
-    have hx : (Asn.of [b] [some (.int 1)]).only [b] = Asn.of [b] [some (.int 1)] := by
-      funext i; simp only [Asn.only, Asn.of, Asn.empty, List.mem_singleton]; split <;> simp_all
-    have hc : (hd [new b "two" intT]).ids = [b] := rfl
-    cases res with
-    | ok l =>
-      rw [filter_ok]
-      simp only [two_rows, Except.ok.injEq, exists_and_left, exists_eq_left, hb, hc]
-      constructor
-      · rintro ⟨vs, h1, rfl⟩
-        have h1 := (each_fun (f := id) (g := fun _ => v) (R := fun _ (u : Value) => u = v) (fun _ _ _ => .rfl)).1 (by simpa using h1)
-        subst h1
-        by_cases hv : v = some (.bool true) <;> simp [held, hv, hx]
-      · rintro rfl
-        refine ⟨[v, v], ⟨rfl, rfl, trivial⟩, ?_⟩
-        by_cases hv : v = some (.bool true) <;> simp [held, hv, hx]
-    | error e =>
-      rw [filter_err]
-      simp [two_rows, hb]
+/-- 意味: `failIf` は、真偽値の列 `bad` が TRUE の行でエラー、そのほかの行で NULL。 -/
+theorem failIf_ev (hP : Helpers M) {r : Asn} {bad : Col} {v : Value} (h : r bad.id = some v) (hv : v.isBoolish = true) {res} :
+    Expr.Ev M x o r (failIf bad) res ↔ res = if v = some (.bool true) then .error .argument else .ok none := by
+  have he : ∀ res, Expr.Ev M x o r (.call (fn "GoogleSQL:error") intT [unfit]) res ↔ res = .error .argument := fun res => by
+    have hu : Is M x o r unfit (some (.str "a value does not fit the column it is written to: NULL where NOT NULL is demanded, or a value that is too long")) := is_lit rfl
+    rw [call_is (by decide) (fun _ _ _ => hP.form _ _ _ _ (by simp)) (fun a ha => by cases List.mem_singleton.1 ha; rfl) (each_one hu), hP.error]
+  have quiet : ∀ a ∈ [at_ bad, .call (fn "GoogleSQL:error") intT [unfit], nullOf (new bad.id "guard" intT)], Calm M a := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    exact ⟨quiet_col, quiet_call (hP.apart _ (by simp)) fun a ha => by cases List.mem_singleton.1 ha; exact quiet_lit, quiet_lit⟩
+  have hn := is_null (M := M) (x := x) (o := o) (r := r) (new bad.id "guard" intT) res
   unfold failIf
-  constructor
-  · intro hr
-    generalize he : Expr.subquery intT "SCALAR" [(bad, false)] none (.filter (hd [new b "two" intT]) (twoRows b) (out bad)) = e at hr
-    cases hr with
-    | scalarNone h1 h2 =>
-      cases he; rw [(hp _).1 h1, hs] at h2
-      by_cases hv : v = some (.bool true)
-      · simp [hv] at h2
-      · simp [hv]
-    | scalarOne h1 h2 _ =>
-      cases he; rw [(hp _).1 h1, hs] at h2
-      by_cases hv : v = some (.bool true) <;> simp [hv] at h2
-    | scalarMany h1 h2 =>
-      cases he; rw [(hp _).1 h1, hs] at h2
-      by_cases hv : v = some (.bool true)
-      · simp [hv]
-      · simp [hv] at h2
-    | subErr h1 h2 => cases he; rw [(hp _).1 h1, hs] at h2; cases h2
-    | «exists» | array | arrayMany | «in» | inNone | inErr => simp at he
-    | _ => cases he
-  · rintro rfl
-    by_cases hv : v = some (.bool true)
-    · rw [ite_eq_left hv]
-      exact .scalarMany ((hp _).2 rfl) ((hs _).2 (by rw [ite_eq_left hv]))
-    · rw [ite_eq_right hv]
-      exact .scalarNone ((hp _).2 rfl) ((hs _).2 (by rw [ite_eq_right hv]))
+  rw [if_known (is_at h)]
+  simp only [quiet_early quiet, hv, Bool.true_eq_false, false_and, or_false]
+  by_cases ht : v = some (.bool true)
+  · simp only [ite_eq_left ht, he]
+  · simp only [ite_eq_right ht, hn]
+
+theorem failIf_ok (hP : Helpers M) {r : Asn} {bad : Col} {v u : Value} (h : r bad.id = some v) (hu : Expr.Ev M x o r (failIf bad) (.ok u)) :
+    u = none ∧ v ≠ some (.bool true) := by
+  by_cases hv : v.isBoolish = true
+  · have := (failIf_ev hP h hv).1 hu
+    by_cases ht : v = some (.bool true)
+    · simp [ht] at this
+    · exact ⟨by simpa [ht] using this, ht⟩
+  · have ht : v ≠ some (.bool true) := fun ht => hv (by rw [ht]; rfl)
+    unfold failIf at hu
+    rcases (if_known (is_at h)).1 hu with h1 | ⟨_, h1⟩ | ⟨_, _, _, _, _, _, h1⟩
+    · rw [ite_eq_right ht] at h1
+      cases (is_null _ _).1 h1; exact ⟨rfl, ht⟩
+    · cases h1
+    · cases h1
 
 /-! ## The rows of a scan, guarded -/
 
 /-- 意味: 走査 `s` の行に、`e` が TRUE ならエラーになる列を足したもの。 -/
 def Scan.guarded (s : Scan) (b : ColId) (e : Expr) : Scan :=
-  (s.plus [(new b "bad" boolT, e)]).plus [(new (b + 1) "guard" intT, failIf (b + 2) (new b "bad" boolT))]
+  (s.plus [(new b "bad" boolT, e)]).plus [(new (b + 1) "guard" intT, failIf (new b "bad" boolT))]
 
 /-- 意味: 走査 `s` の行 `r` を、`guarded` が渡すときの形。 -/
 def passed (s : Scan) (b : ColId) (r : Asn) : Asn :=
@@ -503,7 +431,7 @@ theorem judged_of {r : Asn} {e : Expr} {okay : Prop} {f : Bool} (hf : f = true �
 /-- **The guard lets the rows through or fails.**
 
 意味: `guarded` は、どの行も `okay` なら行をそのまま渡し、`okay` でない行か `odd` の行があればエラーになりうる。 -/
-theorem guarded_ev {s : Scan} {b : ColId} {e : Expr} {okay odd : Asn → Prop}
+theorem guarded_ev (hP : Helpers M) {s : Scan} {b : ColId} {e : Expr} {okay odd : Asn → Prop}
     (h : ∀ l, Scan.Ev M x o s (.ok l) → ∀ r ∈ l, Judged M x o r e (okay r) (odd r)) :
     (∀ l', Scan.Ev M x o (s.guarded b e) (.ok l') ↔ ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, okay r) ∧ l' = l.map (passed s b)) ∧
     ((∃ err, Scan.Ev M x o (s.guarded b e) (.error err)) ↔ (∃ err, Scan.Ev M x o s (.error err)) ∨
@@ -512,8 +440,8 @@ theorem guarded_ev {s : Scan} {b : ColId} {e : Expr} {okay odd : Asn → Prop}
   have hrow : ∀ q, row q b = some q.2 := fun q => by
     show Asn.only _ _ b = _
     rw [only_of (i := b) (mem_ids_append.2 (.inr (mem_ids.2 ⟨new b "bad" boolT, by simp, rfl, rfl⟩)))]; simp [Asn.with, Asn.of]
-  have hg : ∀ q res, Expr.Ev M x o (row q) (failIf (b + 2) (new b "bad" boolT)) res ↔ res = if q.2 = some (.bool true) then .error .manyRows else .ok none :=
-    fun q res => failIf_ev (hrow q)
+  have hg : ∀ q, q.2.isBoolish = true → ∀ res, Expr.Ev M x o (row q) (failIf (new b "bad" boolT)) res ↔ res = if q.2 = some (.bool true) then .error .argument else .ok none :=
+    fun q hb res => failIf_ev hP (hrow q) hb
   -- what the first column may be
   have hv : ∀ l, Scan.Ev M x o s (.ok l) → ∀ r ∈ l, ∀ v, Expr.Ev M x o r e (.ok v) → (okay r ∧ v = some (.bool false)) ∨ (¬ okay r ∧ v = some (.bool true)) :=
     fun l hl r hr => (h l hl r hr).ok
@@ -529,14 +457,11 @@ theorem guarded_ev {s : Scan} {b : ColId} {e : Expr} {okay odd : Asn → Prop}
         have h7 : Each (fun q (v : Value) => v = none ∧ (q : Asn × Value).2 ≠ some (.bool true)) (qs.map id) (qs2.map (·.2)) := by
           rw [List.map_id]
           have h8 : qs2.map (·.1) = qs.map row := h2
-          have : Each (fun r v => Expr.Ev M x o r (failIf (b + 2) (new b "bad" boolT)) (.ok v)) (qs2.map (·.1)) (qs2.map (·.2)) := .of_map _ _ h3
+          have : Each (fun r v => Expr.Ev M x o r (failIf (new b "bad" boolT)) (.ok v)) (qs2.map (·.1)) (qs2.map (·.2)) := .of_map _ _ h3
           rw [h8, each_map_left] at this
           refine each_imp ?_ this
           intro q _ v _ hq
-          have := (hg q _).1 hq
-          by_cases ht : q.2 = some (.bool true)
-          · simp [ht] at this
-          · exact ⟨by simpa [ht] using this, ht⟩
+          exact failIf_ok hP (hrow q) hq
         obtain ⟨gs, h9, h10, h11⟩ := each_pairs.1 h7
         refine ⟨gs, h9, h10, ?_⟩
         have h12 : qs2.map (·.1) = gs.map fun g => row g.1 := by rw [show qs2.map (·.1) = qs.map row from h2, ← h9, List.map_map]; rfl
@@ -563,7 +488,7 @@ theorem guarded_ev {s : Scan} {b : ColId} {e : Expr} {okay odd : Asn → Prop}
         exact (h l h1 r hr).yes (h2 r hr)
       · simp only [List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
         intro r _
-        exact (hg _ _).2 (by simp)
+        exact (hg (r, some (.bool false)) rfl _).2 (by simp)
       · simp only [List.map_map]; rfl
   · unfold Scan.guarded
     simp only [plus_err]
@@ -573,10 +498,11 @@ theorem guarded_ev {s : Scan} {b : ColId} {e : Expr} {okay odd : Asn → Prop}
       · exact .inr ⟨l, h1, r, hr, (h l h1 r hr).err _ h2⟩
       · obtain ⟨l, h4, qs, rfl, h5, rfl⟩ := plus_ok.1 h1
         obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hr
-        have h6 := (hg q _).1 h2
+        have h8 := hv _ h4 q.1 (List.mem_map_of_mem hq) _ (h5 q hq)
+        have h6 := (hg q (by rcases h8 with ⟨_, h7⟩ | ⟨_, h7⟩ <;> rw [h7] <;> rfl) _).1 h2
         by_cases ht : q.2 = some (.bool true)
         · refine .inr ⟨_, h4, q.1, List.mem_map_of_mem hq, .inl ?_⟩
-          rcases hv _ h4 q.1 (List.mem_map_of_mem hq) _ (h5 q hq) with ⟨_, h7⟩ | ⟨h7, _⟩
+          rcases h8 with ⟨_, h7⟩ | ⟨h7, _⟩
           · rw [h7] at ht; simp at ht
           · exact h7
         · simp [ht] at h6
@@ -603,10 +529,10 @@ theorem guarded_ev {s : Scan} {b : ColId} {e : Expr} {okay odd : Asn → Prop}
           obtain ⟨qs, h3, h4⟩ := this l fun _ h => h
           subst h3
           obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hr
-          refine ⟨.manyRows, .inr ⟨_, plus_ok.2 ⟨_, h1, qs, rfl, h4, rfl⟩, row q, List.mem_map_of_mem hq, (hg q _).2 ?_⟩⟩
+          refine ⟨.argument, .inr ⟨_, plus_ok.2 ⟨_, h1, qs, rfl, h4, rfl⟩, row q, List.mem_map_of_mem hq, ?_⟩⟩
           rcases hv _ h1 q.1 hr _ (h4 q hq) with ⟨h5, _⟩ | ⟨_, h5⟩
           · exact absurd h5 h2
-          · rw [h5]; rfl
+          · exact (hg q (by rw [h5]; rfl) _).2 (by rw [h5]; rfl)
 
 /-! ## The limits of a table -/
 
@@ -643,7 +569,7 @@ theorem limited_all (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs :
     rintro (h | ⟨_, _, r, _, h⟩)
     · exact h
     · exact absurd (hf r) h
-  · have hg := guarded_ev (M := M) (x := x) (o := o) (s := s) (b := b) (e := ifE boolT when_ (misfit (vs.zip ls)) no) (okay := Fitting M x o when_ vs ls)
+  · have hg := guarded_ev hP (x := x) (o := o) (s := s) (b := b) (e := ifE boolT when_ (misfit (vs.zip ls)) no) (okay := Fitting M x o when_ vs ls)
       (odd := Odd M x o when_) (by
       intro l h1 r hr
       obtain ⟨⟨v, h3⟩, us, h4⟩ := h l h1 r hr

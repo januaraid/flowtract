@@ -77,7 +77,7 @@ theorem copied_grown {s s1 s2 : Scope} {n : String} (h1 : s1.copied = s.copied) 
 
 /-- What was copied before stays known, and the source that the statement writes is added. -/
 theorem createOf_copied {s : Scope} {c : RawTable} : LeavesAll Scope.copied (s.copied ++ c.source?.toList) (s.createOf c) := by
-  obtain ⟨⟨head, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
+  obtain ⟨⟨head, options, written, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
   unfold Scope.createOf RawTable.source?
   dsimp only
   generalize RawTable.splitAfter _ = split

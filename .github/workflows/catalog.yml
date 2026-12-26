@@ -52,12 +52,12 @@ jobs:
       - name: Build the module from this source
         if: steps.built.outputs.cache-hit != 'true'
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
             | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
           export PATH="$HOME/.elan/bin:$PATH"
           (cd formal && lake build Flowtract.Viewer.Entry)
           . viewer/pins.sh
-          curl -sSfL -o "$RUNNER_TEMP/wasi-sdk.tar.gz" "$WASI_SDK_URL"
+          curl -sSfL --retry 5 -o "$RUNNER_TEMP/wasi-sdk.tar.gz" "$WASI_SDK_URL"
           echo "$WASI_SDK_SHA256  $RUNNER_TEMP/wasi-sdk.tar.gz" | sha256sum --check
           mkdir "$RUNNER_TEMP/wasi-sdk"
           tar -xzf "$RUNNER_TEMP/wasi-sdk.tar.gz" -C "$RUNNER_TEMP/wasi-sdk" --strip-components=1
@@ -84,7 +84,7 @@ jobs:
       # downloads the current release of elan, and elan the toolchain formal/lean-toolchain names.
       - name: Install Lean (elan, toolchain of formal/lean-toolchain)
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
             | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 

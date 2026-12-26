@@ -98,13 +98,15 @@ reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.jo
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
 reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (un : Option (List Tree.Saved)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List Tree.Taken) (ks : List (String × String)) (rp : List (String × Option Tree.SplitForm)) (aw : Option Tree.RoundRow) (ps an : List String) (te : List Tree.ScopeTemplate) (kf : List (String × Tree.KeyFact)) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、次の文が変数に入れる FOR の行：{aw}、これまでに作られた手続きの名前：{ps}、契約の効果で置き換えた処理の名前：{an}、解析器が本体を展開する関数：{te}、主キーと外部キーについて分かっていること：{kf}からなる、文から見える範囲"
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、次の文が変数に入れる FOR の行：{aw}、これまでに作られた手続きの名前：{ps}、契約の効果で置き換えた処理の名前：{an}、解析器が本体を展開する関数：{te}、主キーと外部キーについて分かっていること：{kf}からなる、文から見える範囲"
   := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp aw ps an te kf
 reading_phrase srdScopeKeys (s : Tree.Scope) : "{s}の、主キーと外部キーについて分かっていることの一覧" := s.keys
 reading_noun srKeyFact : "テーブルのキーについて分かること" := Tree.KeyFact
 reading_phrase srKeyFresh : "新しく作られ、キーは無い" := Tree.KeyFact.fresh
 reading_phrase srKeyUnsure : "ほかのテーブルをもとに作られ、キーは分からない" := Tree.KeyFact.unsure
-reading_phrase srKeyKnown (k : Option String) (b : Bool) : "キー{k}（値なしは主キー）が在るか：{b}" := Tree.KeyFact.key k b
+reading_phrase srKeyKnown (k : Option String) (cs : Option (List String)) : "キー{k}（値なしは主キー）の列：{cs}（値なしは、そのキーが無い）" := Tree.KeyFact.key k cs
+reading_phrase srKeyRefers (t : String) (ps : List Int) (ts : List (Option Core.SqlType)) (cs : Option (List (String × Option Core.SqlType))) : "型が{ts}の列の外部キーが、テーブル{t}（列：{cs}）の番号{ps}の列を指す" := Tree.KeyFact.refers t ps ts cs
+reading_phrase srKeyTouched (c : String) (ks : List (Option String)) : "前の実行のキーが残りうるときに、列{c}を変えた（無いと分かっていたキー：{ks}）" := Tree.KeyFact.touched c ks
 reading_phrase srHasKey (t : String) (k : Option String) (l : List (String × Tree.KeyFact)) : "{l}から分かる、テーブル{t}にキー{k}（値なしは主キー）が在るかどうか（分からなければ値なし）" := Tree.hasKey? t k l
 reading_phrase srKnowsKeys (t : String) (l : List (String × Tree.KeyFact)) : "{l}から、テーブル{t}のキーがすべて分かるかどうか" := Tree.knowsKeys t l
 reading_noun srRawKey : "宣言されたキーの写し" := Tree.RawKey
@@ -113,8 +115,11 @@ reading_phrase srActDropKey (q : Option Bool) (n : Option String) : "キー{n}�
 reading_phrase srActIsKey (a : Tree.RawAction) : "{a}が、キーの宣言についての操作かどうか" := a.isKey
 reading_phrase srActKeyText (b : Bool) (a : Tree.RawAction) : "キーの宣言についての操作{a}を書いたもの（全部を書くか：{b}、ほかの操作では値なし）" := a.keyText b
 reading_phrase srConstraintNotes (n : String) (as : List Tree.RawAction) : "{as}がテーブル{n}に加えるキーについて、外で確かめることの文の一覧" := Tree.constraintNotes n as
+reading_phrase srKeyColumns (k : Tree.RawKey) : "{k}の列の名前" := k.columns
 reading_phrase srKeyPlain (k : Tree.RawKey) : "{k}が、強制しないと書かれただけのキーかどうか" := k.plain
-reading_phrase srKeyStep (n : String) (l : List (String × Tree.KeyFact)) (a : Tree.RawAction) : "操作{a}の後で、テーブル{n}のキーについて分かっていること（前：{l}）" := Tree.keyStep n l a
+reading_phrase srKeyStep (n : String) (cs : List (String × Option Core.SqlType)) (f : String → Option (List (String × Option Core.SqlType))) (l : List (String × Tree.KeyFact)) (a : Tree.RawAction) :
+    "操作{a}の後で、テーブル{n}（列：{cs}）のキーについて分かっていること（前：{l}、見えるテーブルの列：{f}）" := Tree.keyStep n cs f l a
+reading_phrase srKeyColumnFault (cs : List (String × Option Core.SqlType)) (ks : List String) : "列が{cs}のテーブルで、列の並び{ks}をキーにできない理由（できれば値なし）" := Tree.keyColumnFault? cs ks
 reading_phrase srRekeyed (s : Tree.Scope) (v g : Bool) (n : String) (as : List Tree.RawAction) : "{s}のもとで、操作{as}の後に、{n}のキーについて分かっていること（ビューか：{v}、無いと分かっているか：{g}）" := s.rekeyed v g n as
 reading_phrase srMadeKeys (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、CREATE TABLE の文{c}の後に、キーについて分かっていること" := s.madeKeys c
 reading_phrase srdScopeTemplates (s : Tree.Scope) : "{s}の、解析器が本体を展開するスクリプトの関数の一覧" := s.templates
@@ -199,7 +204,7 @@ reading_noun srdRawAlter : "ALTER の内容の写し" note "対象の名前、�
 reading_noun srdRawGrant : "GRANT か REVOKE の内容の写し" note "権限の一覧、対象の種類、対象の名前、相手の一覧。" := Tree.RawGrant
 reading_noun srdRawParameters : "列の型に添えた数の写し" note "STRING(L) と BYTES(L) の L、NUMERIC(P, S) と BIGNUMERIC(P, S) の P と S。書かれていなければ値なし。" := Tree.RawParameters
 reading_noun srdRawColumn : "新しいテーブルの列の写し" note "列名、型、NOT NULL と長さの指定、列の番号、既定の値。" := Tree.RawColumn
-reading_noun srdRawCreate : "CREATE TABLE の問い合わせ以外の写し" note "テーブルの名前、一時テーブルかどうか、同じ名前のテーブルがあるときの働き、OPTIONS、列、LIKE の元のテーブル。" := Tree.RawCreate
+reading_noun srdRawCreate : "CREATE TABLE の問い合わせ以外の写し" note "テーブルの名前、一時テーブルかどうか、同じ名前のテーブルがあるときの働き、OPTIONS、列、LIKE の元のテーブル、主キー。" := Tree.RawCreate
 reading_noun srdRawTable : "CREATE TABLE の写し" note "テーブルの宣言、CLONE と COPY の元、分割と並び替えの指定、AS の後の問い合わせ（書かれていなければ値なし）。" := Tree.RawTable
 reading_noun srdRawFunction : "CREATE FUNCTION の写し" note "名前、一時関数かどうか、戻り値の型、引数の名前、シグネチャ、言語、本体など。" := Tree.RawFunction
 reading_noun srdRawStmt : "スクリプトの文の写し" note "解析器の答えを読んで、そのまま写した文。文の意味に使わない項目も残す。" := Tree.RawStmt
@@ -262,6 +267,7 @@ reading_phrase srdClauseOf (t : Tree.Target) (ds : List Tree.Default) (c : Tree.
 reading_phrase srdHarmlessOptions : "新しいテーブルに書かれていても、行と列に関わらない設定の名前の一覧" := Tree.harmlessOptions
 reading_phrase srdHoursFromNow (m : Proto.Msg) : "式{m}が、現在の時刻に、定数の 1 時間か 1 日以上を足す TIMESTAMP_ADD かどうか" := Tree.hoursFromNow m
 reading_phrase srdTwiceReasons (m : Proto.Msg) : "解析した文{m}の OPTIONS に、同じ設定が 2 度書かれているときの、断る理由の一覧" := Tree.twiceReasons m
+reading_phrase srdPartitionReasons (m : Proto.Msg) : "解析した文{m}がテーブルを作り、その分割の式が BigQuery の文書にある形でないときの、断る理由の一覧" := Tree.partitionReasons m
 reading_phrase srdConstantNull (m : Proto.Msg) : "解析した式{m}が、NULL の定数かどうか" := Tree.constantNull m
 reading_phrase srdOptionReasons (os : List Tree.RawOption) : "新しいテーブルの設定{os}を断る理由の一覧"
   note "いまから 1 時間か 1 日以上後の有効期限も受け付ける。" := Tree.optionReasons os
@@ -276,7 +282,7 @@ reading_phrase srdSetOptions (s : Tree.Scope) (p : Option String) (w : Bool) (n 
 reading_phrase srdColumnLimit (e : Option Bool) (c : Tree.RawColumn) : "{c}の NOT NULL と長さと桁数と丸め方の指定から決まる、列に書ける値の制限（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.columnLimit e c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
   note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c
-reading_phrase srdNamedKinds (s : Tree.Scope) : "{s}のうち、読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた種類の並び" := s.kinds
+reading_phrase srdNamedKinds (s : Tree.Scope) : "{s}のうち、GRANT と ALTER の、対象の名前と、文に書かれた種類の並び" := s.kinds
 reading_phrase srdAssumed (s : Tree.Scope) : "{s}のうち、引き継ぐものがスクリプトから分からない、LIKE、COPY、CLONE の元のテーブル" := s.assumed
 reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) (os : List Tree.RawOption) :
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（文に書かれた設定：{os}、受け付けなければ断る理由）"
@@ -296,6 +302,15 @@ reading_phrase srdAsksF (fs : List (String × List Proto.Val)) : "項目の一�
 reading_phrase srdAsksV (vs : List Proto.Val) : "値の一覧{vs}の中に、問い合わせが書かれているかどうか" := Tree.asksV vs
 reading_phrase srdComputedFits (n : String) (v : Tree.Kept) : "式{v}の値が、説明か札の設定{n}の受け付ける型かどうか" := Tree.computedFits n v
 reading_phrase srdValueReason (n : String) (v : Tree.Kept) (c : Bool) : "設定{n}に書かれた値{v}を断る理由（受け付けるなら、なし）、列の設定かどうかは{c}" := Tree.valueReason n v c
+reading_phrase srdLayoutReasons (c : Tree.RawTable) : "新しいテーブル{c}の分割とクラスタ化を、列の型と数から断る理由の一覧" := Tree.layoutReasons c
+reading_phrase srdDeclaredNotes (c : Tree.RawTable) : "CREATE TABLE の文{c}が主キーを宣言するときの前提の文（なければ空）" := Tree.declaredNotes c
+reading_noun srdRawPrimary : "主キーの写し" note "列の番号、設定、NOT ENFORCED の印、名前、列の名前。" := Tree.RawPrimary
+reading_phrase srdKeyReasons (c : Tree.RawTable) : "新しいテーブル{c}の主キーを断る理由の一覧" := Tree.keyReasons c
+reading_phrase srdPartitionForm (m : Proto.Msg) : "分割の式{m}が、BigQuery の文書にある形で、列の型もそのとおりであるかどうか" := Tree.partitionForm m
+reading_phrase srdNamedType (m : Proto.Msg) : "式{m}が列の名前一つなら、その列の型（そうでなければ値なし）" := Tree.namedType? m
+reading_phrase srdClusterable (t : Tree.Ty) : "型{t}の列でクラスタ化できるかどうか" := Tree.clusterable t
+reading_phrase srdKeyUsable : "キーの列に使えるものを言う文" := Tree.keyUsable
+reading_phrase srdRequiredArray (k : Nat) (t : Tree.Ty) (n : Tree.RawNote) : "型{t}に付いた印{n}のどこかで、ARRAY の列か欄に NOT NULL が付いているかどうか（深さ{k}まで）" := Tree.requiredArray k t n
 reading_phrase srdRangeReasons (c : Tree.RawTable) : "新しいテーブル{c}の、分割とクラスタ化の式を断る理由の一覧" := Tree.rangeReasons c
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
 reading_phrase srdColumnOptions : "行にも列の値にも関わらない設定のうち、列に付けられるものの名前の一覧" := Tree.columnOptions

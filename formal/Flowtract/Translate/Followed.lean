@@ -571,7 +571,7 @@ theorem step_settled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 * `d` — 渡された変換 -/
 theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => raw.external.isSome = true → ∃ c ∈ cs, c.callee = nodeCallee raw.name ∧
-      ∃ sql tables r m, standIn c raw.declaredDeps raw.name = .ok sql ∧ request ds tables cs raw.name sql = .ok r ∧ Answered ds i.responses r m ∧
+      ∃ sql tables r m, standIn c raw.declaredDeps raw.name = .ok sql ∧ request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds i.responses r m ∧
         ∀ t ∈ externalTexts, (raw.name, t) ∈ d.statementPremises := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
@@ -580,7 +580,7 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun hx => ?_⟩
   obtain ⟨c, hc, b1, b2, -, b3, -⟩ := queryOf_contract hx (hf.nodes (e.raw, sql) hm).2.1
   obtain ⟨tables, r, m, a1, a2, -, a4⟩ := hq.1 b3
-  exact ⟨c, hc, b1, sql, tables, r, m, b2, by rwa [Adapter.RawNode.wholeText_external hx] at a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
+  exact ⟨c, hc, b1, sql, tables, r, m, b2, a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
     (by simp [GoogleSql.Tree.toConfirm, externalTexts_apart t ht, externalTexts_shown t ht])⟩
 
 /-- 題名: 渡された変換では、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが、外部で確認する前提に挙がっているテーブルである。引き継ぐパーティションの条件の要求は、前提に挙がっている
@@ -617,13 +617,14 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   exact (taken_sound hf he hx hn).imp id fun h => h.imp id fun ⟨a, b⟩ => ⟨a, hd.taken b, fun _ ht hk =>
     (taken_columns hf he hx hn ht hk).2.elim (fun ⟨e', h1, h2⟩ => absurd h2 (by simp [a e' h1])) fun h => h.imp id fun h => hd.taken h⟩
 
-/-- **Without the premise, every read of an input table is recognised as filtered.**
+/-- **Without the premise, every statement that reads or changes an input table is recognised as filtered.**
 
-題名: 渡された変換では、どのノードのどの入力テーブルについても、絞り込みを要求しないことが、外部で確認する前提に挙がっているか、ノードがほかのノードの読むビューであるか、ノードがそのテーブルを読むどの文でも、分割の列でありうる同じ 1 つの列を、条件が絞っている
+題名: 渡された変換では、絞り込みを調べる文の一覧に、スクリプトのどの文も、それまでに同じスクリプトが作ったものでない、読むか変えるどのテーブルとも組にして入っている。前提に挙がっていないノードと入力テーブルの組では、ノードがほかのノードの読むビューであるか、一覧のどの文も、条件が要らないか、分割の列でありうる同じ 1 つの列を絞っている
 
-入力テーブルの宣言には、パーティションの条件を求めることを書く所が無い。ビューは、要求を読み手に残す。絞っていると認めるのは、テーブルの直接の上の `WHERE` が、DATE、DATETIME、TIMESTAMP、INT64 の列を定数と比べるときである（`GoogleSql.Tree.Scan.pruned`）。
+入力テーブルの宣言には、パーティションの条件を求めることを書く所が無い。前提は、入力テーブルが絞り込みを要求しないことである。ビューは、要求を読み手に残す。テーブルは、文に書かれた名前で見分けるので、スクリプトが行を変えた後の読み取りも、作り直す前の読み取りも、過去の版の読み取りも、同じテーブルについてのものである。
+絞っていると認めるのは、宣言から分割に使えると分かる日付か時刻の列を、実行の前に決まっている値と比べるときである（`GoogleSql.Tree.Command.sure`、`splitColumns`）。ほかのノードが作ったテーブルを読む文は、除く（`Done.visitsTo`）。
 
-述べていないこと: 絞られている列が、実際のテーブルの分割の列であること。ビューを読むノードに前提が挙がること（`addOpen`）。UPDATE、DELETE、MERGE が変えるテーブル（`GoogleSql.Tree.Scope.changedOpen`）。
+述べていないこと: 絞られている列が、実際のテーブルの分割の列であること。BigQuery が、絞っていると認めた形の文を受け付けること。クエリだけを送るノードの一覧が、クエリの読むテーブルをすべて持つこと。ビューを読むノードの扱いは、`open_through_view` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -634,24 +635,57 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `ds` — 記述子
 * `done` — 読み終えたノードの並び
 * `x` — 読むノード。例: `SELECT * FROM p.raw.orders` のビュー
-* `t` — パイプラインの作らないテーブルの宣言。例: `p.raw.orders` のもの -/
+* `t` — パイプラインの作らないテーブルの宣言。例: `p.raw.orders` のもの
+* `tables` — 解析のときに宣言した表
+* `path` — 実行の種類
+* `before` — 最初の文の前に見えるもの
+* `texts` — ジョブの文字列
+* `z` — 読んだ文の 1 つ
+* `c` — その文がすること
+* `n` — 文に書かれたテーブルの名前 -/
 theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ x ∈ done, ∀ t ∈ outerTables f.static.files done,
-        (∃ ts, GoogleSql.Tree.current t.table ∈ ts ∧ (x.raw.name, GoogleSql.Tree.openInputNote ts) ∈ d.statementPremises) ∨ (x.isView = true ∧ ∃ y ∈ done, y.readsOf x.raw.name ≠ []) ∨
-          x.readsOf t.table = [] ∨ ∃ c ∈ splitColumns t, ∀ s ∈ x.readsOf t.table, s.pruned t.table (some c) [] = true := by
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧ ∀ x ∈ done,
+      (∀ t ∈ outerTables f.static.files done,
+        (∃ ts, GoogleSql.Tree.current t.table ∈ ts ∧ (x.raw.name, GoogleSql.Tree.openInputNote ts) ∈ d.statementPremises) ∨ (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨
+          (∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure a.1 none = true) ∨
+          ∃ c ∈ splitColumns t, ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure a.1 none = true ∨ a.2.sure a.1 (some c) = true) ∧
+      (queryOnly x.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (besideTables x.raw tables) x.raw ∧
+        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (besideTables x.raw tables) x.raw path before texts →
+          ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw path) 0 before texts z →
+            ∀ c ∈ z.does.1, c.isBeside = false → ∀ n ∈ c.mentions, (∀ u, z.before.table? n = some u → u.made = false) → (n, c) ∈ x.visits) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  refine ⟨f, ds, done, hf.report, hds, hd, fun x hx t ht => ?_⟩
-  by_cases hm : GoogleSql.Tree.current t.table ∈ openInputs f.static.files done x
-  · refine .inl ⟨_, hm, hd.opened (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, ?_⟩, rfl⟩)⟩
-    cases he : openInputs f.static.files done x with
-    | nil => rw [he] at hm; cases hm
-    | cons a l => rfl
-  · refine .inr ((open_inputs_sound hx ht hm).imp id fun h => ?_)
-    rcases Bool.or_eq_true_iff.1 h with h | h
-    · exact .inl (List.isEmpty_iff.1 h)
-    · obtain ⟨c, hc, h⟩ := List.any_eq_true.1 h
-      exact .inr ⟨c, hc, List.all_eq_true.1 h⟩
+  refine ⟨f, ds, done, hf.report, hds, hd, fun x hx => ⟨fun t ht => ?_, fun hq => ?_⟩⟩
+  · by_cases hm : GoogleSql.Tree.current t.table ∈ openInputs (openTables f.static.files done) done x
+    · refine .inl ⟨_, hm, hd.opened (List.mem_filterMap.2 ⟨_, List.mem_map.2 ⟨x, hx, rfl⟩, ite_eq_right ?_⟩)⟩
+      intro he
+      have he : openInputs (openTables f.static.files done) done x = [] := List.isEmpty_iff.1 he
+      rw [he] at hm
+      cases hm
+    · refine .inr ((open_inputs_sound hx ht hm).imp id fun h => ?_)
+      have free : ∀ {a}, a ∈ x.visitsTo done (GoogleSql.Tree.current t.table) → a.2.sure a.1 none = false →
+          a ∈ (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure a.1 none := fun ha hn => List.mem_filter.2 ⟨ha, by rw [hn]; rfl⟩
+      rcases Bool.or_eq_true_iff.1 h with h | h
+      · refine .inl fun a ha => ?_
+        cases hn : a.2.sure a.1 none with
+        | true => rfl
+        | false => rw [List.isEmpty_iff.1 h] at free; cases free ha hn
+      · obtain ⟨c, hc, h⟩ := List.any_eq_true.1 h
+        refine .inr ⟨c, hc, fun a ha => ?_⟩
+        cases hn : a.2.sure a.1 none with
+        | true => exact .inl rfl
+        | false => exact .inr (List.all_eq_true.1 h a (free ha hn))
+  · obtain ⟨tables, h1, h2⟩ := hd.scripts hx hq
+    refine ⟨tables, h1, fun path before texts hp z hz c hc hb n hn hm => ?_⟩
+    obtain ⟨_, s, hj, hs⟩ := h2 path before texts hp
+    refine hs.visits (hz.carry (p := (·.visits)) (fun h _ hv => GoogleSql.Tree.item_visits h ▸ List.mem_append_left _ hv) (fun _ => rfl) hj ?_)
+    rw [GoogleSql.Tree.item_visits hz.does]
+    refine List.mem_append_right _ (List.mem_flatMap.2 ⟨c, hc, ?_⟩)
+    unfold GoogleSql.Tree.Scope.visitsOf
+    rw [hb]
+    refine List.mem_map.2 ⟨n, List.mem_filter.2 ⟨List.mem_eraseDups.2 hn, ?_⟩, rfl⟩
+    cases ht : z.before.table? n with
+    | none => rfl
+    | some u => simp [hm u ht]
 
 /-- 題名: 渡された変換では、文が、LIKE、COPY、CLONE の元の分割とクラスタ化に求めることに、引き継ぎをどれだけたどった先でも、パイプラインのノードのテーブルは反しない。先が、分割を求められる、パイプラインの外のテーブルなら、それが、外部で確認する前提に挙がっている
 
@@ -750,12 +784,12 @@ theorem step_asked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   obtain ⟨t, h1, h2⟩ := GoogleSql.Tree.item_asked hz.does hk hr hc
   exact ⟨t, h1, hkept.replaced (hz.carry (p := (·.replaced)) GoogleSql.Tree.item_kept (fun _ => rfl) hj h2)⟩
 
-/-- 意味: 読んだ文 `z` が GRANT か ALTER なら、対象は、文の前に見えているテーブルで、文に書かれた種類もテーブルであるか、`kindOf` が対象の種類を挙げるときには、文に書かれた種類のものであること。 -/
+/-- 意味: 読んだ文 `z` が GRANT か ALTER なら、対象は、`kindOf` が対象の種類を挙げるときには、文に書かれた種類のものであること。 -/
 def NamesKind (env : GoogleSql.Tree.Env) (kindOf : String → Option String) (z : ReadItem) : Prop :=
   ∀ ddl st joined, z.item.kind = .statement ddl → z.item.raw env z.before z.answer = .ok (st, joined) → ∀ x, st.object? = some x →
-    (z.before.table? x.1).isSome = true ∧ x.2 = "TABLE" ∨ ∀ k, kindOf x.1 = some k → x.2 = k
+    ∀ k, kindOf x.1 = some k → x.2 = k
 
-/-- 題名: 渡された変換のどのスクリプトでも、GRANT と ALTER の対象は、文の前に見えているテーブルであるか、プロジェクトから種類が分かるなら、文に書かれた種類のものである
+/-- 題名: 渡された変換のどのスクリプトでも、GRANT と ALTER の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
 
 `done` は、変換を作った、読み終えたノードの並びである。プロジェクトから分かる種類（`kindOf?`）は、成果物のノードの種類と、スクリプトが残すテーブルから決まる。
 
@@ -784,12 +818,12 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
   obtain ⟨tables, h1, h2⟩ := hd.scripts he hq
-  refine ⟨tables, h1, fun path before texts hp z hz ddl st joined hk hr x hx => ?_⟩
+  refine ⟨tables, h1, fun path before texts hp z hz ddl st joined hk hr x hx k hk' => ?_⟩
   obtain ⟨_, s, hj, hs⟩ := h2 path before texts hp
-  refine (GoogleSql.Tree.item_object hz.does hk hr hx).symm.imp_right fun hx k hk => ?_
+  have hx := GoogleSql.Tree.item_object hz.does hk hr hx
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk
+  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk'
 
 /-! ## The texts of settings -/
 

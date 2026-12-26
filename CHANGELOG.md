@@ -48,7 +48,7 @@ nothing and prints no steps; the ones here hold all the same.
 - **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF` (with INSERT,
   UPDATE, MERGE, TRUNCATE, DELETE, SET and `EXECUTE IMMEDIATE` of such a statement in its branches), loops whose rounds can be counted, temporary functions,
   `EXECUTE IMMEDIATE` of a text that can be computed (from constants and variables whose value the script alone determines, also through whole-number `+` and `-`, `REPLACE`,
-  `FORMAT`, `INTO`, `OUT` and an IF whose condition the script itself decides; also as a parameter behind LIMIT and OFFSET; a refusal names the variables whose value it does not), procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
+  `FORMAT`, `INTO`, `OUT` and an IF whose condition the script itself decides; also as a parameter behind LIMIT and OFFSET; a refusal names the variables whose value it does not; one whose `DEFAULT` is computed, as in `DECLARE x DEFAULT CONCAT(…)`, needs its type for that: `DECLARE x STRING DEFAULT …`), procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
   `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
   A statement in a branch that is not taken is not run: nothing of it is computed, and it cannot fail. The report of a counterexample says which
   branches its run took, by the number of the condition in the script.
@@ -111,7 +111,7 @@ nothing and prints no steps; the ones here hold all the same.
   diagnosis, but `flowtract import-bq-schema` refuses them, because they do not say the collation of such a STRING.
 - `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
 - **More lemmas for proofs** in `Flowtract.Verify.Toolbox`: the MERGE on one key of Dataform and of dbt without a premise about the rows before the run
-  (`Merge.unique_key`), what a condition that is TRUE says about the values, `UPPER` and `LOWER`, `MAX` and `MIN` of a group. If `by same_run` fails in a
+  (`Merge.unique_key`; for a table with a FLOAT64 column `Merge.unique_key_stored` and `Closure.StoredSteps.floats`), the values of a typed row, what a condition that is TRUE says about the values, `UPPER` and `LOWER`, `MAX` and `MIN` of a group. If `by same_run` fails in a
   counterexample, the message says why.
 
 ### Changed

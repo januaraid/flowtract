@@ -119,6 +119,11 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/folded-safe-cast-host-zone.json` | The filter of mart.valid_orders asks whether a SAFE_CAST to TIMESTAMP of a text with a host-style time zone name is NULL (the analyzer folds the cast). | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-cast-chain-to-int64.json` | mart.valid_orders outputs an INT64 made by a chain of SAFE_CASTs through TIMESTAMP and STRING, with a host-style time zone name. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-cast-to-bool.json` | The filter of mart.valid_orders is an explicit cast of a text to BOOL, which the analyzer folds to a literal: one cast of a plain constant, a form that is accepted. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/folded-long-fraction.json` | mart.valid_orders outputs a SAFE_CAST to TIMESTAMP of a text with nine digits after the point of the second. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-long-fraction-array.json` | The filter of mart.valid_orders reads an array of DATETIME of which one text has seven digits after the point of the second. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-numeric-exponent.json` | mart.valid_orders outputs a SAFE_CAST to NUMERIC of 5e-10, written as a text. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-numeric-exponent-number.json` | mart.valid_orders outputs a cast to NUMERIC of the number 5e-10. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-values-that-agree.json` | mart.valid_orders outputs constants computed from texts that the model reads as the analyzer does. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/cast-format-time-zone.json` | mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/system-time-as-of.json` | mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time; the project declares no such version. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/timestamp-literal-factory-zone.json` | The filter of mart.valid_orders asks whether a TIMESTAMP literal with the zone name Factory is NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
@@ -129,6 +134,74 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/table-name-case.json` | mart.valid_orders names raw.orders in another letter case. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
 | `dataform/reads-itself.json` | mart.valid_orders reads its own table. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
 | `dataform/deep-expression.json` | mart.valid_orders outputs a sum of 30000 terms: the analyzer module exhausts its stack (a trap), under the fixed limits of the run. | `flowtract-fixture.mart.valid_orders` | failure of the tool (5) |
+
+## Dataform compile results with other settings or operations
+
+As above; what was replaced is a setting of mart.valid_orders or the statement of the operation
+mart.op_customer_snapshot, which creates its table itself.
+
+| Case | What was changed | Target | Outcome |
+| --- | --- | --- | --- |
+| `dataform/cluster-by-reserved-word.json` | mart.valid_orders is clustered by `group`, written without backquotes. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/cluster-by-reserved-word-quoted.json` | The same with backquotes in the setting. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/partition-by-select-word.json` | mart.valid_orders is partitioned by a reserved word without backquotes. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/semicolon-with-pre-operation.json` | The query of mart.valid_orders ends with a semicolon, and a statement is sent before it. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/semicolon-alone.json` | The same query without another statement. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/create-five-clustering-columns.json` | The operation creates a table with five clustering columns. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-four-clustering-columns.json` | The same with four, the most BigQuery allows. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
+| `dataform/create-clustered-by-array.json` | The operation creates a table clustered by an ARRAY column. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-partitioned-by-string.json` | The operation creates a table partitioned by a STRING column. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-partitioned-by-date-of-timestamp.json` | The operation creates a table partitioned by the day of a TIMESTAMP column. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
+| `dataform/create-partitioned-by-timestamp-month.json` | The operation creates a table partitioned by the month of a TIMESTAMP column. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
+| `dataform/create-partitioned-by-datetime-hour.json` | The operation creates a table partitioned by the hour of a DATETIME column. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
+| `dataform/create-partitioned-by-date-year.json` | The operation creates a table partitioned by the year of a DATE column. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
+| `dataform/create-partitioned-by-integer-range.json` | The operation creates a table partitioned by a range of an INT64 column. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
+| `dataform/create-partitioned-by-timestamp-minute.json` | The operation creates a table partitioned by the minute, which is no unit of partitions. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-partitioned-by-date-in-utc.json` | The operation creates a table partitioned with a time zone, which BigQuery refuses. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/partition-by-date-in-utc.json` | The same expression in the settings of mart.valid_orders. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/partition-by-date-in-utc-before-statement.json` | The same with a statement before the query. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/create-partitioned-by-timestamp-day-in-utc.json` | The operation creates a table partitioned with a time zone, which BigQuery refuses. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/partition-by-timestamp-day-in-utc.json` | The same expression in the settings of mart.valid_orders. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/partition-by-timestamp-day-in-utc-before-statement.json` | The same with a statement before the query. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/create-not-null-array.json` | The operation creates a table with NOT NULL on an ARRAY column. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-not-null-array-field.json` | The same on an ARRAY field of a STRUCT. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-duplicate-column.json` | The query of the operation has two columns whose names differ in letter case only. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-unnamed-column.json` | The query of the operation has a column without a name. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-key-on-array.json` | The operation creates a table whose primary key is an ARRAY column. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+
+## dbt compile results with other settings
+
+Derived from `artifacts/real/dbt/creation/` by replacing the contract, the settings or the compiled SQL of one
+model. **None of these is the output of dbt.** Read with the fixture project `dbt/flowtract`; the targets
+need no other compile result.
+
+| Case | What was changed | Target | Outcome |
+| --- | --- | --- | --- |
+| `dbt/contract/` | The contract of mart.valid_orders is enforced (the control of the cases below). | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/contract-primary-key/` | The contract declares a primary key. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/contract-named-primary-key/` | The primary key has a name, which dbt writes before it. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-two-primary-keys/` | The contract declares two primary keys. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-primary-key-of-model-and-column/` | One primary key stands at the model and one at a column. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-key-without-columns/` | The primary key names no column. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-key-of-unknown-column/` | The primary key names a column the table does not have. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-key-names-a-column-twice/` | The primary key names a column twice. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-key-on-float64/` | The primary key is a FLOAT64 column. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-key-on-array/` | The primary key is an ARRAY column. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-array/` | A column of the contract is an ARRAY. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/contract-not-null/` | A column of the contract is NOT NULL. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/contract-not-null-twice/` | The constraint not_null stands twice at one column. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-not-null-array/` | An ARRAY column of the contract is NOT NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-reference-without-dataset/` | A foreign key references a table without a dataset. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-reference-to-view/` | A foreign key references a view of the project. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-reference-to-table-without-key/` | A foreign key references a table of the project that declares no primary key. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-reference-to-outside-table/` | A foreign key references an external table: that it has a primary key is a premise to confirm. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/view-contract/` | The contract of the view staging.stg_orders is enforced. | `flowtract-fixture.staging.stg_orders` | delivered (0) |
+| `dbt/view-contract-unknown-type/` | The contract of the view gives a column the type varchar. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
+| `dbt/view-contract-misspelt-type/` | The contract of the view gives a column the type int46. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
+| `dbt/description-with-emoji/` | The description of mart.valid_orders has an emoji, and persist_docs writes it. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/description-written/` | The same with other characters. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/cluster-by-reserved-word/` | The model is clustered by `group`, written without backquotes. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/partition-field-in-backquotes/` | The field of partition_by is written in backquotes. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 
 ## Projects with other schema declarations
 

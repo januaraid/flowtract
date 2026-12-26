@@ -163,7 +163,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
   case h_7 =>
     intro r h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht))))
+    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht)))))
   case h_8 => exact functionOf_noted
   case h_11 => exact retains_notCovered
   case h_12 =>
@@ -267,7 +267,7 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
   case h_7 =>
     obtain ⟨b, -, h2⟩ := map_ok.1 h
     cases h2
-    exact List.mem_append_left _ (List.mem_append_right _ ht)
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ht))
   case h_12 =>
     dsimp only at h
     split at h
@@ -590,7 +590,7 @@ def RawStmt.object? : RawStmt → Option (String × String)
   | _ => none
 
 theorem commands_object {s s' : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {cs : List Command} (h : st.commands s place joined = .ok (cs, s'))
-    {x : String × String} (hx : st.object? = some x) : x ∈ s'.kinds ∨ (s.table? x.1).isSome = true ∧ x.2 = "TABLE" := by
+    {x : String × String} (hx : st.object? = some x) : x ∈ s'.kinds := by
   unfold RawStmt.commands at h
   split at h
   case h_12 =>
@@ -600,11 +600,11 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
     · cases h
     · split at h
       · cases h
-      · exact .inl (passOver_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+      · exact passOver_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
   case h_13 view path actions quiet =>
     cases hx
     split at h
-    · exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+    · exact setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
     · split at h
       · cases h
       · rename_i hv
@@ -615,13 +615,20 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
         unfold Scope.alterOf at h1
         split at h1
         · split at h1
-          · cases h1; exact .inl (List.mem_append_right _ (List.mem_cons_self ..))
+          · cases h1; exact List.mem_append_right _ (List.mem_cons_self ..)
           · cases h1
-        · rename_i ht
-          exact .inr ⟨by rw [ht]; rfl, rfl⟩
+        · dsimp only at h1
+          obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          split at h1
+          · obtain ⟨_, h1, -⟩ := bind_ok.1 h1; cases h1
+          obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          split at h1
+          · obtain ⟨_, h1, -⟩ := bind_ok.1 h1; cases h1
+          cases h1
+          exact List.mem_append_right _ (List.mem_cons_self ..)
   case h_14 =>
     cases hx
-    exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+    exact setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
   all_goals cases hx
 
 theorem steps_kinds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.kinds s.kinds (it.steps env s m read) := fun _ h => by
@@ -664,7 +671,7 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
   have e : x.2 = s' := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   exact e ▸ ⟨h2, h3⟩
 
-/-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っているか、対象が、文の前に見えているテーブルで、文に書かれた種類もテーブルである
+/-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っている
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -678,7 +685,7 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
 * `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW` -/
 theorem item_object {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined)) {x : String × String} (hx : st.object? = some x) :
-    x ∈ r.2.kinds ∨ (s.table? x.1).isSome = true ∧ x.2 = "TABLE" := by
+    x ∈ r.2.kinds := by
   obtain ⟨y, h1, -, -⟩ := item_passes h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -686,7 +693,7 @@ theorem item_object {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   cases hr.symm.trans e1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
   have hs : st.coded env s.target = st := coded_same fun f e => by subst e; cases hx
-  exact (commands_object (hs ▸ e2 : st.commands s it.place joined = _) hx).imp_left fun hx => (item_after h hk hr e2).2 hx
+  exact (item_after h hk hr e2).2 (commands_object (hs ▸ e2 : st.commands s it.place joined = _) hx)
 
 /-- 題名: スクリプトの文を 1 つ読んでも、それまでに記録した、外部で確認することは、どれも失われない
 
@@ -858,9 +865,14 @@ theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name :
   rcases ht with ((ht | ht) | ht) | ht | ht
   case inr.inr =>
     unfold constraintNotes at ht
-    split at ht
-    · cases List.mem_singleton.1 ht; simp only [String.append_assoc]; exact on_toConfirm _
-    · cases ht
+    rcases List.mem_append.1 ht with ht | ht
+    · split at ht
+      · cases List.mem_singleton.1 ht; simp only [String.append_assoc]; exact on_toConfirm _
+      · cases ht
+    · obtain ⟨a, -, ht⟩ := List.mem_filterMap.1 ht
+      split at ht
+      · cases ht; refine letter_toConfirm (c := 'A') ?_ rfl; simp only [String.toList_append, List.append_assoc]; rfl
+      · cases ht
   all_goals
     split at ht
     all_goals first
@@ -910,7 +922,7 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
         unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _
     · cases ht
 
-/-- 題名: IF NOT EXISTS と書かずにキーを加える文が受け付けられるのは、そのテーブルにそのキーがまだ無いと、同じスクリプトの前の文から分かるときだけである
+/-- 題名: キーを加える文が受け付けられるのは、キーの列が、どれもテーブルに 1 度だけある、キーにできる型の列のときだけで、IF NOT EXISTS と書かれていなければ、さらに、そのキーがまだ無いと同じスクリプトの前の文から分かるときだけである
 
 前の実行から残るテーブルでは、1 回目に成功した文が、2 回目には失敗する。そのような文は断る。
 
@@ -918,21 +930,25 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
 
 変数:
 * `name` — テーブルの名前
+* `cols` — テーブルの列の、名前と型。例: `order_id` INT64
+* `known` — 文から見えるテーブルの列
 * `ks` — 文の前に、キーについて分かっていること
 * `ks'` — 文の後に、キーについて分かっていること
 * `q` — IF NOT EXISTS と書かれているかどうか
 * `k` — 書かれたキー。例: `PRIMARY KEY (order_id) NOT ENFORCED`
 * `t` — 文に書かれたテーブル -/
-theorem key_once {name : String} {ks ks' : List (String × KeyFact)} {q : Option Bool} {k : RawKey} {t : Option RawLike}
-    (h : keyStep name ks (.addKey q k t) = .ok ks') (hq : q ≠ some true) :
-    k.plain = true ∧ (knowsKeys name ks = true ∨ ∃ key, hasKey? name key ks = some false) := by
-  have hq : q.getD false = false := by cases q with | none => rfl | some b => cases b with | false => rfl | true => exact absurd rfl hq
-  have key {ks ks' k a b} (h : keyStep.step name q ks k a b = .ok ks') : hasKey? name k ks = some false := by
+theorem key_once {name : String} {cols : List (String × Option Core.SqlType)} {known : String → Option (List (String × Option Core.SqlType))} {ks ks' : List (String × KeyFact)} {q : Option Bool}
+    {k : RawKey} {t : Option RawLike} (h : keyStep name cols known ks (.addKey q k t) = .ok ks') :
+    k.plain = true ∧ keyColumnFault? cols k.columns = none ∧ (q ≠ some true → knowsKeys name ks = true ∨ ∃ key, hasKey? name key ks = some false) := by
+  have key {ks ks' k a b} (hq : q ≠ some true) (h : keyStep.step name q ks k a b = .ok ks') : hasKey? name k ks = some false := by
+    have hq : q.getD false = false := by cases q with | none => rfl | some b => cases b with | false => rfl | true => exact absurd rfl hq
     unfold keyStep.step at h
-    rw [hq, Bool.false_or] at h
+    rw [hq, Bool.false_and, Bool.false_or] at h
     split at h
-    · rename_i h1; exact of_decide_eq_true h1
-    · cases h
+    · rename_i h1; cases h1
+    · split at h
+      · rename_i h1; exact of_decide_eq_true h1
+      · cases h
   unfold keyStep at h
   dsimp only at h
   split at h
@@ -941,10 +957,17 @@ theorem key_once {name : String} {ks ks' : List (String × KeyFact)} {q : Option
     refine ⟨by simpa using hp, ?_⟩
     split at h
     · split at h
-      · split at h
-        · exact .inl ‹_›
-        · cases h
-      · exact .inr ⟨_, key h⟩
-    · exact .inr ⟨_, key h⟩
+      · cases h
+      · exact ⟨‹_›, fun hq => .inr ⟨_, key hq h⟩⟩
+    · split at h
+      · cases h
+      · rename_i hf
+        refine ⟨(Option.or_eq_none_iff.1 hf).1, fun hq => ?_⟩
+        split at h
+        · split at h
+          · exact .inl ‹_›
+          · obtain ⟨x, hx, -⟩ := bind_ok.1 h; cases hx
+        · obtain ⟨x, hx, -⟩ := bind_ok.1 h
+          exact .inr ⟨_, key hq hx⟩
 
 end Flowtract.GoogleSql.Tree
