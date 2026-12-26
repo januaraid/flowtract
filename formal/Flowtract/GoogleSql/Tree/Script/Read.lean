@@ -1285,6 +1285,9 @@ where
     | _ => none
   literal? (m : Msg) : Option Msg := do oneMsg (← oneMsg (← oneMsg m "resolved_literal_node") "value") "value"
 
+/-- 意味: 解析した式が、NULL の定数であること。 -/
+def constantNull (m : Msg) : Bool := match hoursFromNow.literal? m with | some (.mk _ []) => true | _ => false
+
 /-- 意味: 新しいテーブルの設定が、パーティションの列で絞らない問い合わせを断るようにすること。値が FALSE と書かれているときだけ、そうでない。 -/
 def demandsFilter (os : List RawOption) : Bool :=
   os.any fun (_, n, v, _) => n == "require_partition_filter" && (hoursFromNow.literal? v.msg >>= (·.get? "bool_value")) != some [.bool false]
@@ -1386,7 +1389,7 @@ def expiresPartitions (o : RawOption) : Bool := o.2.1 == "partition_expiration_d
 /-- 意味: 新しいテーブルの設定を断る理由。式で書いた値は、説明と札のほかでは断る（期限の `hoursFromNow` を除く）。 -/
 def optionReasons (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (q, n, v, x) =>
-    if (n == "default_rounding_mode" && (roundingWritten v.msg).isSome) || (n == "expiration_timestamp" && hoursFromNow v.msg) then none
+    if (n == "default_rounding_mode" && (roundingWritten v.msg).isSome) || (n == "expiration_timestamp" && (hoursFromNow v.msg || constantNull v.msg)) then none
     else if harmlessOptions.contains n || expiresPartitions (q, n, v, x) then valueReason n v
     else some (.value "ResolvedOptionProto" "name" n
       (acceptedInstead (harmlessOptions ++ ["default_rounding_mode", "partition_expiration_days", "expiration_timestamp as a number of hours from now"]) n))
@@ -1398,7 +1401,7 @@ def Scope.fades (s : Scope) (name : String) (os : List RawOption) : Scope :=
 /-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの。日で書かれていれば、24 倍した時間）。 -/
 def expiryNotes (c : RawTable) : List String :=
   c.1.2.1.filterMap fun (_, n, v, _) =>
-    if n != "expiration_timestamp" then none else
+    if n != "expiration_timestamp" || constantNull v.msg then none else
       let hours := match hoursFromNow.call? v.msg with
         | some (_, [_, k, unit]) => (match hoursFromNow.literal? k >>= (·.get? "int64_value") with | some [.int h] => toString (match hoursFromNow.literal? unit >>= (·.get? "enum_value") with | some [.int 3] => 24 * h | _ => h) | _ => "some")
         | _ => "some"
@@ -1452,9 +1455,7 @@ end
 def keptText (all : Bool) (k : Kept) : String := ((hoursFromNow.literal? k.msg).bind (shownValue all)).getD (unsaid all)
 
 /-- 意味: 式 `k` が、NULL の定数であること。 -/
-def Kept.isNull (k : Kept) : Bool := match hoursFromNow.literal? k.msg with
-  | some (.mk _ []) => true
-  | _ => false
+def Kept.isNull (k : Kept) : Bool := constantNull k.msg
 
 /-- 題名: 文が言うことを書いた文は、何も省いていないか、省いたことと、分かっている文の場所とを挙げている
 
@@ -1608,7 +1609,7 @@ def openInputNote (t : String) : String := "The table " ++ t ++
   ", which the pipeline does not make, is read or changed at a place without any condition on a column by which it may be partitioned. Confirm outside that it does not demand a partition filter (require_partition_filter): BigQuery would refuse the statement."
 
 /-- 意味: 新しいテーブルの設定に、期限があること。 -/
-def setsExpiry (os : List RawOption) : Bool := os.any (·.2.1 == "expiration_timestamp")
+def setsExpiry (os : List RawOption) : Bool := os.any fun o => o.2.1 == "expiration_timestamp" && !constantNull o.2.2.1.msg
 
 /-- Every field is named, so that a new one does not compile before it is decided here.
 
@@ -1745,6 +1746,8 @@ def rangeReasons (c : RawTable) : List ReadRefusal :=
   (c.2.2.1.filterMap (·.bounds?)).filterMap fun a =>
     if !(hoursFromNow.call? a).any (·.1 == "GoogleSQL:generate_array") then
       some (.value "script" "PARTITION BY RANGE_BUCKET" "bounds that are not written with GENERATE_ARRAY" "GENERATE_ARRAY(start, end, interval)")
+    else if (((hoursFromNow.call? a).map (·.2)).getD []).any constantNull then
+      some (.value "script" "PARTITION BY RANGE_BUCKET" "GENERATE_ARRAY with NULL, which BigQuery refuses" "whole numbers")
     else (boundNumbers? a).bind fun (x, y, i) => (rangeProblem x y i).map fun why =>
       .value "script" "PARTITION BY RANGE_BUCKET" (why ++ ": BigQuery refuses the statement") "an interval greater than 0, an end greater than the start, at most 10,000 ranges"
 
@@ -3322,6 +3325,11 @@ def Scope.changedOpen (s : Scope) : Command → List String
   | .gated _ c => s.changedOpen c
   | _ => []
 
+/-- 意味: 解析した文 `m` のどこかの `OPTIONS` の一覧に、同じ設定（大文字と小文字を区別しない）が 2 度書かれていれば、断る理由。 -/
+def twiceReasons (m : Msg) : List ReadRefusal :=
+  let twice (x : Msg) : Bool := !decide (((x.get? "option_list").getD []).filterMap fun | .msg o => some (((o.get? "name").getD []).map fun | .str n => n.toLower | _ => "") | _ => none).Nodup
+  if tally (fun _ => false) twice m == 0 then [] else [.value "script" "OPTIONS" "an option that is written twice, which BigQuery refuses" "each option once"]
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
@@ -3330,7 +3338,7 @@ def Scope.changedOpen (s : Scope) : Command → List String
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m ++ s.shortLived m) <| if hidesFlag m then
+  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ twiceReasons m)) <| if hidesFlag m then
     refuse (.value "script" "a name" "a column with a name that Flowtract uses itself: a column of a table whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_, or a column or a field of a STRUCT that is a parameter of EXECUTE IMMEDIATE and has no name of its own"
       "another name for the column of the table; a name for the parameter, as in SELECT @p AS q")
   else if (s.momentsAfter m).any (·.length > 1) then

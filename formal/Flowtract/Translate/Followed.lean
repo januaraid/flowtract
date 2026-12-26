@@ -472,7 +472,7 @@ theorem read_checked {env : GoogleSql.Tree.Env} {z : ReadItem} (h : z.item.read 
     · cases h
     · rename_i h1; simpa using h1
   · unfold GoogleSql.Tree.Script.Item.read at h
-    have h := (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 h).1).2
+    have h := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 h).1).2).1
     unfold GoogleSql.Tree.Scope.shortLived at h
     unfold forThisJob at h2
     rw [ite_eq_left (by rw [h1, Bool.true_and]; simpa using h2)] at h

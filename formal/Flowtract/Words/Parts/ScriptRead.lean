@@ -244,6 +244,8 @@ reading_phrase srdClauseOf (t : Tree.Target) (ds : List Tree.Default) (c : Tree.
     "{t}への{c}を、モデルの MERGE の句にした結果（列の順の既定の値：{ds}、受け付けなければ断る理由）" := Tree.Scope.clauseOf t ds c
 reading_phrase srdHarmlessOptions : "新しいテーブルに書かれていても、行と列に関わらない設定の名前の一覧" := Tree.harmlessOptions
 reading_phrase srdHoursFromNow (m : Proto.Msg) : "式{m}が、現在の時刻に、定数の 1 時間か 1 日以上を足す TIMESTAMP_ADD かどうか" := Tree.hoursFromNow m
+reading_phrase srdTwiceReasons (m : Proto.Msg) : "解析した文{m}の OPTIONS に、同じ設定が 2 度書かれているときの、断る理由の一覧" := Tree.twiceReasons m
+reading_phrase srdConstantNull (m : Proto.Msg) : "解析した式{m}が、NULL の定数かどうか" := Tree.constantNull m
 reading_phrase srdOptionReasons (os : List Tree.RawOption) : "新しいテーブルの設定{os}を断る理由の一覧"
   note "いまから 1 時間か 1 日以上後の有効期限も受け付ける。" := Tree.optionReasons os
 reading_phrase srdExpiresPartitions (o : Tree.RawOption) : "{o}が、分割の期限の設定かどうか" := Tree.expiresPartitions o

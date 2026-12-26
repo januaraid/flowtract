@@ -274,7 +274,16 @@ reading_phrase dataformBigqueryFields (partitioned : Bool) : "Dataform の bigqu
   note "パーティションの有効期限と絞り込みの必須化は、式があるときだけ送られるので、扱いが変わる。" := Adapter.Dataform.bigqueryFields partitioned
 reading_phrase dataformPartitioned (a : Adapter.Json) : "Dataform のアクション{a}にパーティションの式が書かれているかどうか" := Adapter.Dataform.partitioned a
 reading_phrase settingsStandsAlone (s : String) : "文字列{s}が、文の途中にそのまま書かれても、その場所を終わらせないかどうか"
-  note "引用符、注釈、括弧が中で閉じ、; が無いこと。" := GoogleSql.Lex.standsAlone s
+  note "引用符、注釈、括弧が中で閉じ、; が無いこと。引用符の中の逆斜線の書き方は、解析器が受け付けるものだけであること。" := GoogleSql.Lex.standsAlone s
+reading_phrase lexHexDigit (c : Char) : "文字{c}の、16 進数の数字としての値" := GoogleSql.Lex.hexDigit? c
+reading_phrase lexDigits (b : Nat) (cs : List Char) : "数字の並び{cs}の、{b}進数としての値" := GoogleSql.Lex.digits? b cs
+reading_phrase lexPlainEscape (c : Char) : "逆斜線の後の 1 文字{c}が表す文字" := GoogleSql.Lex.plainEscape? c
+reading_phrase lexCodePoint (n : Nat) : "番号{n}の文字（サロゲートと、範囲の外なら、なし）" := GoogleSql.Lex.codePoint? n
+reading_phrase lexUnescaped (b : Bool) (cs : List Char) : "引用符の中に書かれた{cs}の、逆斜線で始まる書き方を直したもの（BYTES かどうかは{b}、受け付けられない書き方があれば、なし）" := GoogleSql.Lex.unescaped b cs
+reading_phrase lexPieceValue (p : GoogleSql.Lex.Piece) : "部分{p}が表す文字の並び（解析器が受け付けない書き方があれば、なし）" := GoogleSql.Lex.Piece.value? p
+reading_names Flowtract.GoogleSql.Lex.alone_values : "s" => "書き入れる文字列", "p" => "文字列の部分", "v" => "表す文字の並び"
+reading_phrase settingsUnstruct (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}から、組の前の STRUCT を除いたもの" := Adapter.unstruct ps
+reading_names Flowtract.Adapter.option_labels_apart : "s" => "書かれた文字列", "o" => "開く括弧", "rest" => "残りの部分", "l" => "ラベル一覧", "p" => "ラベル"
 reading_phrase settingsSealed (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}が、後に続く文字を引用符や注釈の中に入れないかどうか" := GoogleSql.Lex.isSealed ps
 reading_phrase settingsDepth (n : Nat) (ps : List GoogleSql.Lex.Piece) : "{n}個の括弧が開いているところに部分の並び{ps}を続けた後で、開いている括弧の数"
   note "開いていない括弧を閉じるか、; があれば「なし」。" := GoogleSql.Lex.depth n ps
@@ -316,6 +325,7 @@ reading_phrase settingsNamePieces (ps : List GoogleSql.Lex.Piece) : "部分の�
 reading_phrase settingsNameText (s : String) : "文字列{s}が、列かテーブルの名前だけかどうか" := Adapter.nameText s
 reading_phrase settingsReferenceText (s : String) : "文字列{s}が、テーブルの名前と、括弧の中の列の名前の並びかどうか" := Adapter.referenceText s
 reading_phrase dataformWrittenTexts (t : Adapter.Json) : "Dataform の増分テーブル{t}の宣言のうち、更新の文にそのまま書き入れる文字列の一覧" := Adapter.Dataform.writtenTexts t
+reading_phrase dataformDoubledOptions (t : Adapter.Json) : "Dataform のテーブル{t}を作る文の OPTIONS に、2 度書かれる設定の一覧" := Adapter.Dataform.doubledOptions t
 reading_phrase dataformPlainProblems (t : Adapter.Json) : "Dataform のテーブル{t}の、パーティションの期限と絞り込みの必須化のうち、数や真偽値でないものの一覧" := Adapter.Dataform.plainProblems t
 reading_phrase dbtIsWhole (v : Adapter.Json) : "値{v}が、1 以上の整数か、それだけを書いた文字列かどうか" := Adapter.Dbt.isWhole v
 reading_phrase dbtIsDuration (v : Adapter.Json) : "値{v}が、dbt の計算できる 0 より大きい時間の数か、読み飛ばす値かどうか" := Adapter.Dbt.isDuration v
