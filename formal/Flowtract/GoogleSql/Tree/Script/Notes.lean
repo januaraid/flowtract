@@ -395,8 +395,8 @@ theorem steps_noted {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (
     exact fun _ h => h
   · exact retains_bind fun _ _ => retains_bind fun _ _ => holdZone_noted
   · exact retains_bind fun _ _ => retains_next commands_noted fun _ h => retains_gate h
-  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
-  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
   · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
   · refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
     split
@@ -592,8 +592,8 @@ theorem steps_kinds {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (
     exact fun _ h => h
   · exact retains_bind fun _ _ => retains_bind fun _ _ => holdZone_kinds
   · exact retains_bind fun _ _ => retains_next commands_kinds fun _ h => retains_gate h
-  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_kinds
-  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_kinds
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_kinds
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_kinds
   · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_kinds
   · refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
     split

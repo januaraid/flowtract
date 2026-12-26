@@ -495,14 +495,21 @@ def Scope.ownRow (s : Scope) (n : Nat) (e : Msg) : Option Msg := do
   let type ← typeOf 8 e
   some (valueOf n type e [] singleRowMsg)
 
+/-- Two values that read variables stand side by side in one SELECT. A table of a variable that was joined for both would change the row they are computed on.
+
+意味: `SELECT` の 1 つの式の、変数を読む所を、サブクエリにする。`Scope.ownRow` が当たらない式では、読む所そのものを、変数のテーブルのサブクエリにする。 -/
+def Scope.ownValue (s : Scope) (n : Nat) (e : Msg) : Option Msg :=
+  if e.type ≠ "googlesql.AnyResolvedExprProto" then none
+  else (s.ownRow n e).or (if (s.readsOf [.msg e]).isEmpty then none else some (swap isScan (fun n m => (s.constant? m).map (·.subquery n)) e n).1)
+
 /-- 意味: `SELECT 式, …` と ASSERT の、式ごとの `Scope.ownRow`。変数に入れる値は、入力が 1 行の問い合わせでなければならないので、結合でなく、式の中の
-サブクエリにする。 -/
+サブクエリにする（`Scope.ownValue`）。 -/
 def Scope.ownRows (s : Scope) (n : Nat) (stmt : Msg) : Msg × Nat :=
   if stmt.type = "googlesql.ResolvedAssertStmtProto" then swap isScan s.ownRow stmt n
   else if stmt.type = "googlesql.ResolvedQueryStmtProto" then
     match stmt with
     | .mk t fs =>
-      let x := swapTop s.ownRow fs n
+      let x := swapTop s.ownValue fs n
       (.mk t x.1, x.2)
   else (stmt, n)
 where
@@ -2130,6 +2137,23 @@ def Stmt.nullAt (q : Stmt) (o : Col) : Bool := match q.scan with
 /-- 意味: 列 `o` の値を、型 `t` の変数に入れられること。 -/
 def Stmt.takes (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || q.nullAt o || coerces o.type t
 
+/-- **The type before the CAST.** Flowtract asks for the value of a variable as `SELECT CAST(e AS T), (e)`: the CAST converts more than an assignment does, so the last column says
+which type the expression has by itself. Nothing else of this column is used.
+
+意味: `n` 個の値に、もう 1 列（変換する前の式）が続く問い合わせなら、その列の型を、どの値の型の変数にも入れられることを確かめて、その列を除いたもの。もう 1 列が無ければ、
+そのまま。 -/
+def Stmt.measured (n : Nat) (q : Stmt) : V Stmt :=
+  if q.output.length ≠ n + 1 then .ok q
+  else match q.output.getLast?, q.scan with
+    | some (_, o), .project h cs i =>
+      if ¬ (q.output.dropLast.all (fun x => q.takes o x.2.type)) then
+        notCovered "a variable or a parameter" ("the value of type " ++ o.type.show ++ " for the type " ++ ", ".intercalate ((q.output.dropLast.map (·.2.type.show)).eraseDups))
+          "a value of the declared type, or of one that is coerced to it; otherwise an explicit CAST"
+      else if h.all.getLast? = some o ∧ (cs.getLast?.map (·.1)) = some o ∧ o ∉ h.all.dropLast ∧ (q.output.dropLast.all fun x => x.2 != o) then
+        .ok ⟨q.output.dropLast, .project ⟨h.all.dropLast, h.ordered, h.notes⟩ cs.dropLast i, q.asRead⟩
+      else refuse (.inconsistent "ResolvedProjectScanProto" "the last column is not the computed one")
+    | _, _ => refuse (.inconsistent "ResolvedProjectScanProto" "a query of values that is no projection")
+
 /-- 意味: 列 `o` の値を、型 `t` にした式。 -/
 def Stmt.given (q : Stmt) (o : Col) (t : Ty) : Expr :=
   if o.type = t then .col o false else if q.nullAt o then nullOf t else .cast t (.col o false) false
@@ -2180,11 +2204,21 @@ def Scope.zoned (s : Scope) (m : Msg) : Msg :=
   | none => inlined s.funs m
   | some z => if makesFunction m then inlined s.funs m else inZone z.msg (inlined s.funs m)
 
-/-- 意味: 答えの、関数の呼び出しを本体に、変数を読む式をテーブルを読む式に、置き換えたもの。既定のタイムゾーンも書き入れる（`Scope.zoned`）。 -/
-def Scope.readable (s : Scope) (m : Msg) : Msg × List (Col × String) :=
+/-- 意味: `SELECT (式, …)` の、STRUCT のフィールドごとの式に、`Scope.ownValue` を行ったもの。`SET (a, b) = (式, …)` は、フィールドごとに 1 つの変数の値になる。 -/
+def Scope.ownFields (s : Scope) (stmt : Msg) : Msg :=
+  let fields (n : Nat) (e : Msg) : Option Msg := match e with
+    | .mk a [("resolved_make_struct_node", [.msg (.mk b ps)])] =>
+      some (.mk a [("resolved_make_struct_node", [.msg (.mk b (ps.map fun g => if g.1 = "field_list" then (g.1, (swapV isScan s.ownValue g.2 n).1) else g))])])
+    | _ => none
+  match stmt with
+  | .mk t fs => if t = "googlesql.ResolvedQueryStmtProto" then .mk t (Scope.ownRows.swapTop fields fs (lastColumn stmt + 1)).1 else stmt
+
+/-- 意味: 答えの、関数の呼び出しを本体に、変数を読む式をテーブルを読む式に、置き換えたもの。既定のタイムゾーンも書き入れる（`Scope.zoned`）。`fields` なら、1 つの STRUCT の
+フィールドごとに置き換える（`Scope.ownFields`）。 -/
+def Scope.readable (s : Scope) (m : Msg) (fields : Bool := false) : Msg × List (Col × String) :=
   match s.zoned m with
   | .mk t [("resolved_statement", [.msg (.mk u [(arm, [.msg stmt])])])] =>
-    let x := s.withoutConstants stmt
+    let x := s.withoutConstants (if fields then s.ownFields stmt else stmt)
     (.mk t [("resolved_statement", [.msg (.mk u [(arm, [.msg x.1])])])], x.2)
   | m => (m, [])
 
@@ -2207,11 +2241,16 @@ def Scope.withCalls (env : Env) (s : Scope) (m : Msg) : Msg × List CallSite :=
 def Env.withVariables (env : Env) : Env :=
   { env with call := fun k n g => if (Fn.variable? ⟨n, g, false⟩).isSome || calledPrefix.toList.isPrefixOf n.toList then [] else env.call k n g }
 
+/-- 意味: 1 つの STRUCT のフィールドを、変数に 1 つずつ入れる文であること。 -/
+def ItemKind.fieldwise : ItemKind → Bool
+  | .fields _ => true
+  | _ => false
+
 /-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。 -/
 def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
   let p := s.placed it.sql m
   withReasons (constantReasons it.sql p ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
-    (((rawRule env).parse (s.readable (unplaced p)).1).map (·, (s.readable (unplaced p)).2))
+    (((rawRule env).parse (s.readable (unplaced p) it.kind.fieldwise).1).map (·, (s.readable (unplaced p) it.kind.fieldwise).2))
 
 /-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made.
 
@@ -2351,8 +2390,8 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
     match it.gate with
     | some n => .ok ((← s.branch n x.1).map .other, x.2)
     | none => .ok (x.1.map .other, x.2)
-  | .declare names true => do s.setOf true names (← (← read m).1.asQuery)
-  | .set name => do s.setOf false [name] (← (← read m).1.asQuery)
+  | .declare names true => do s.setOf true names (← (← (← read m).1.asQuery).measured names.length)
+  | .set name => do s.setOf false [name] (← (← (← read m).1.asQuery).measured 1)
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← read m).1.asQuery))
   | .into name place => do
     let q ← (← read m).1.asQuery
@@ -2718,7 +2757,7 @@ theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `r` — 読んだ文
 * `joined` — ソースに結合する変数のテーブル -/
 theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : RawStmt} {joined : List (Col × String)}
-    (h : it.raw env s m = .ok (r, joined)) : eraseMsg (s.readable (unplaced (s.placed it.sql m))).1 = (rawRule env).write r := by
+    (h : it.raw env s m = .ok (r, joined)) : eraseMsg (s.readable (unplaced (s.placed it.sql m)) it.kind.fieldwise).1 = (rawRule env).write r := by
   obtain ⟨r', h1, h2⟩ := map_ok.1 (withReasons_ok.1 h).2
   cases h2
   have := (rawRule env).sound _ _ h1

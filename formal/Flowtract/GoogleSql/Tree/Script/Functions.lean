@@ -260,8 +260,8 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     split
     · exact gains_bind fun _ _ r e => by cases e; exact hc
     · intro r e; cases e; exact hc
-  · exact (draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
-  · exact (draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
+  · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
+  · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · refine (draws_bind fun _ _ => draws_bind fun _ _ => ?_).gains
     split
