@@ -263,7 +263,7 @@ theorem step_clock_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨xs, hc, hx⟩ := hd.fits
   unfold crossFault? viewFault? at hc
-  have hz := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).2
+  have hz := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).1).2
   have hnames : d.nodes.map (·.name) = done.map (·.raw.name) := by simpa [Function.comp_def] using congrArg (List.map (·.1)) hd.same
   refine ⟨_, ds, _, done, xs, hf.report, hds, hf.contracts, hx, hnames, fun n hn => ?_⟩
   have hs := List.mem_map_of_mem (f := fun n : CoreNode => (n.name, n.kind, n.reads)) hn

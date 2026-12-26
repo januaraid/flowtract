@@ -2625,10 +2625,67 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
   exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
+/-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a read with no condition at all
+above it; where there is one that is not known to be such a condition, the premise stays (`filterSettled`). A view may leave the condition to its reader.
+
+意味: 絞り込みを要求するテーブルを、上に条件が 1 つも無いまま読むノードと、断る理由。無ければ「なし」。 -/
+def openFault? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => if d.raw.filterOn.isNone then none else
+    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView &&
+      [d.raw.name, GoogleSql.Core.after d.raw.name].any (x.source.readsOpen · (x.raw.name == d.raw.name))).map fun x =>
+        (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition at all, so that BigQuery refuses the query. "
+          ++ "Write a condition on the partitioning column" ++ (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " there")
+
+/-- 意味: 契約に書かれた型の、長さと桁数を除いた名前を、解析器の型の名前にしたもの。表に無い型（ARRAY、STRUCT など）では「なし」。 -/
+def contractType? (written : String) : Option String :=
+  [("INT64", "INT64"), ("INT", "INT64"), ("INTEGER", "INT64"), ("BIGINT", "INT64"), ("SMALLINT", "INT64"), ("TINYINT", "INT64"), ("BYTEINT", "INT64"), ("FLOAT64", "DOUBLE"),
+    ("STRING", "STRING"), ("BOOL", "BOOL"), ("BOOLEAN", "BOOL"), ("NUMERIC", "NUMERIC"), ("DECIMAL", "NUMERIC"), ("BIGNUMERIC", "BIGNUMERIC"), ("BIGDECIMAL", "BIGNUMERIC"),
+    ("DATE", "DATE"), ("DATETIME", "DATETIME"), ("TIME", "TIME"), ("TIMESTAMP", "TIMESTAMP"), ("BYTES", "BYTES"), ("JSON", "JSON"), ("GEOGRAPHY", "GEOGRAPHY"), ("INTERVAL", "INTERVAL")].lookup
+      (String.ofList ((written.toList.takeWhile (· != '(')).filter (!·.isWhitespace))).toUpper
+
+/-- 意味: 契約の列 `c` と、クエリの列の型 `t` が、違うと分かること。 -/
+def otherType (c : Adapter.ContractColumn) (t : GoogleSql.Tree.Ty) : Bool :=
+  match contractType? c.dataType with
+  | some k => t != .simple k
+  | none => false
+
+/-- 意味: 契約の列を選ぶ問い合わせに包まれたクエリ（`contractQuery`）の、選ぶ列の型と、クエリが上に渡す列の数。型を変えて書き込む段は、通り抜ける。 -/
+def wrapped? : GoogleSql.Tree.Scan → Option (List GoogleSql.Tree.Ty × Nat)
+  | .project h [] i => some (h.all.map (·.type), i.head.all.length)
+  | .project _ _ i => wrapped? i
+  | _ => none
+
+/-- dbt compares the number, the names (upper and lower case included) and the types of the columns before it creates anything, and stops where they differ. For a table the
+names are looked at in the text (`Adapter.Dbt.contractNameProblems`).
+
+意味: 名前 `n` のノード（`view` ならビュー）の、強制される契約 `cs` と、クエリの列が、違うと分かるとき、断る理由。ビューでは、列の名前、数、型を比べる。テーブルでは、テーブルを作る文から、数と型を比べる。 -/
+def contractText? (n : String) (view : Bool) (cs : List Adapter.ContractColumn) (x : GoogleSql.Tree.Stage) : Option String :=
+  let plain (n : String) := String.ofList (n.toList.filter (· != '`'))
+  let count (n : Nat) := "the query has " ++ toString n ++ " columns and the contract " ++ toString cs.length
+  let typed (c : Adapter.ContractColumn) := "the column " ++ plain c.name ++ " has another type in the query than in the contract (" ++ c.dataType ++ ")"
+  let built (ns : List GoogleSql.Tree.Scan) :=
+    -- the statement that creates the table selects the columns of the contract, in its order, from the query
+    let whys := ((ns.filterMap wrapped?).filter (·.1.length == cs.length)).map fun w =>
+      if cs.length < w.2 then some (count w.2) else ((cs.zip w.1).find? fun x => otherType x.1 x.2).map fun x => typed x.1
+    if whys.all (·.isSome) then whys.head?.join else none
+  let named (ns : List GoogleSql.Tree.Node) := (ns.filter fun w => w.name == n || w.name == GoogleSql.Core.after n).map (·.stmt.scan)
+  if cs.isEmpty then none else match x with
+  | .single _ s =>
+    if !view then built [s.scan] else
+    if s.output.length != cs.length then some (count s.output.length) else cs.findSome? fun c => match s.output.lookup (plain c.name) with
+      | none => some ("the query has no column with the name " ++ plain c.name ++ " (upper and lower case count)")
+      | some o => if otherType c o.type then some (typed c) else none
+  | .script ns _ | .update ns _ _ => built (named ns)
+  | .cached _ => none
+
+/-- 意味: 強制される契約と、クエリの列が違うと分かるノードと、断る理由。無ければ「なし」。 -/
+def contractFault? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => (contractText? d.raw.name (d.raw.kind == .view) d.raw.compared d.source).map fun why => (d.raw.name, "SQL", why ++ ": dbt compares them before it creates anything, and stops")
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  (((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (contractFault? done))
 
 /-! ### Readings of an input at different moments
 
