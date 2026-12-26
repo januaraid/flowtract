@@ -711,64 +711,9 @@ def checkKinds (nodes : List RawNode) : M Unit :=
 /-! ### Metadata as an input
 
 The rows of an external input may be other ones for every statement, and the readings then have names of their own (`Translate.Readings`). The metadata of
-BigQuery (`Schema.metadataName`) changes with every table the run makes, so this is what it needs, and nothing is assumed of its rows. What is refused is a
-table that a program makes from it: how often the program reads, and between which writes, is not known, and its contract speaks about one content. -/
-
-/-- The nodes whose statements read one of the names `held`, a logical view being read by its readers.
-
-意味: 依存の順に並べたノード `ns` のうち、その文が `held` のどれかを読みうるもの。論理ビューは、読む文の中で評価されるので、それ自身ではなく、ビューを読むノードを
-挙げる。対象の論理ビューは、それ自身を挙げる。マテリアライズドビューは、作成と更新のときにも計算されるので、それ自身も、それを読むノードも挙げる。読みうるかどうかは、宣言された依存で決める（SQL が挙げるテーブルは、すべてそこにある）。 -/
-def readersOf (target : String) : (held : List String) → (ns : List RawNode) → List RawNode
-  | _, [] => []
-  | held, n :: ns =>
-    if n.declaredDeps.any held.contains then
-      if n.kind = .view then (if n.name = target then [n] else []) ++ readersOf target (n.name :: held) ns
-      else if n.kind = .materializedView then n :: readersOf target (n.name :: held) ns
-      else n :: readersOf target held ns
-    else readersOf target held ns
-
-/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、SQL の無いプログラムが作るテーブルが、直接にか論理ビューを通して読むなら断る。その行はパイプラインの実行によって変わり、
-プログラムが何度、いつ読むかは分からない。SQL の文が読むときは、文ごとに違う内容でありうるものとして扱う（`Translate.varies`）。 -/
-def checkMetadata (target : String) (sources : List Schema.Table) (nodes : List RawNode) : M Unit :=
-  match sources.findSome? fun t =>
-      if Schema.metadataName t.table then ((readersOf target [t.table] nodes).find? (·.external.isSome)).map (t.table, ·) else none with
-  | some (t, n) =>
-    stopUnsupported n.name "metadata read by a program"
-      ("the rows of " ++ t ++ " change while the pipeline writes its tables, and it is not known how often, and when, the program that makes this table reads them. Store what is needed of it in a table with a SQL node, and read that table")
-  | none => .ok ()
-
-theorem checkMetadata_ok {target : String} {sources : List Schema.Table} {nodes : List RawNode} (h : checkMetadata target sources nodes = .ok ()) :
-    ∀ t ∈ sources, Schema.metadataName t.table = true → ∀ n ∈ readersOf target [t.table] nodes, n.external = none := by
-  intro t ht hv n hn
-  unfold checkMetadata at h
-  split at h
-  · cases h
-  · rename_i hx
-    have h1 := List.findSome?_eq_none_iff.1 hx t ht
-    rw [ite_eq_left hv, Option.map_eq_none_iff] at h1
-    have h2 := List.find?_eq_none.1 h1 n hn
-    simpa using h2
-
-/-- A node that is no view and depends on one of the names is listed. -/
-theorem readersOf_mem {target : String} {n : RawNode} (hk : n.kind ≠ .view) : ∀ {ns : List RawNode} {held : List String},
-    n ∈ ns → n.declaredDeps.any held.contains = true → n ∈ readersOf target held ns
-  | [], _, hn, _ => by cases hn
-  | m :: ns, held, hn, hd => by
-    rcases List.mem_cons.1 hn with rfl | hn
-    · rw [readersOf, ite_eq_left hd, ite_eq_right hk]
-      split <;> exact List.mem_cons_self
-    · have grow : n.declaredDeps.any (m.name :: held).contains = true := by
-        obtain ⟨d, h1, h2⟩ := List.any_eq_true.1 hd
-        refine List.any_eq_true.2 ⟨d, h1, ?_⟩
-        rw [List.contains_cons, h2, Bool.or_true]
-      rw [readersOf]
-      split
-      · split
-        · exact List.mem_append_right _ (readersOf_mem hk hn grow)
-        · split
-          · exact List.mem_cons_of_mem _ (readersOf_mem hk hn grow)
-          · exact List.mem_cons_of_mem _ (readersOf_mem hk hn hd)
-      · exact readersOf_mem hk hn hd
+BigQuery (`Schema.metadataName`) changes with every table the run makes, so this is what it needs, and nothing is assumed of its rows. Processing that is known by
+a contract only, a program that makes a table (`externalTexts`) or a statement of a script (`Tree.effectNote`), may read it as well: how often and when it reads is not known, and that
+the contract holds for one content the input had during that time is confirmed outside, for metadata as for every table that can change meanwhile. -/
 
 /-- 意味: 型の引数から、書かなくても同じである位取り 0 を除く。例: 10、0 は、10 だけにする。 -/
 def withoutZeroScale : List Nat → List Nat

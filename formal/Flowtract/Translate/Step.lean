@@ -48,7 +48,6 @@ checks it.
    A dbt seed is an external input; a declaration that contradicts the artifact is 3 (`checkSeeds`).
 5. **The kinds of the nodes** (`checkKinds`): a logical or materialized view with an update or a column that is NOT NULL is 4. Other SQL beside the
    query of a view is judged in step 7 (`viewStep`): it is 4 unless it changes neither rows nor columns.
-   Metadata of BigQuery (`INFORMATION_SCHEMA`, `__TABLES__`) that a table made by a program reads is 4 (`checkMetadata`).
    A table that a program makes, without SQL, needs an external contract (`queryOf`): without one it is 4, and one that does not fit is 3.
    With one, a query written from the contract and the declared dependencies takes the place of the missing SQL (`standIn`).
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
@@ -182,7 +181,6 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   checkWildcards sources tr.closure
   let nodes ← closureNodes content tr.closure
   checkKinds nodes
-  checkMetadata tr.name sources nodes
   let sqls ← nodeSqls cs nodes
   let sources := (sources ++ versionsOf declared tr.sources tr.closure).map (aged (agesOf declared))
   checkSeeds report.reading.fileTables sources

@@ -74,9 +74,6 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   functions : (f.static.sqls.map (·.1)).Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, GoogleSql.mayName f g = false
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
   apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
-  /-- Metadata of BigQuery is read by no table that a program makes. -/
-  metadata : ∀ t ∈ f.static.sources, Schema.metadataName t.table = true →
-    ∀ n ∈ readersOf f.static.tr.name [t.table] (f.static.sqls.map (·.1)), n.external = none
   /-- The declaration of a seed says nothing the artifact contradicts. -/
   seeds : ∀ x ∈ f.static.report.reading.fileTables, ∀ t ∈ f.static.sources, t.table = x.name → seedFault? x t = none
   /-- A source that the project declares is no external processing, and it stands with the declaration of the project, with the expiration that
@@ -109,7 +106,6 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
   obtain ⟨⟨⟩, hwild, h⟩ := bind_ok h
   obtain ⟨nodes, hnodes, h⟩ := bind_ok h
   obtain ⟨⟨⟩, hkinds, h⟩ := bind_ok h
-  obtain ⟨⟨⟩, hmeta, h⟩ := bind_ok h
   obtain ⟨sqls, hsqls, h⟩ := bind_ok h
   obtain ⟨⟨⟩, hseeds, h⟩ := bind_ok h
   cases h
@@ -118,15 +114,13 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
     have := mapM_map_eq _ (fun n : RawNode => n) (fun x : RawNode × String => x.1)
       (fun x y hxy => by split at hxy <;> cases hxy; rfl) nodes sqls hsqls
     simpa using this
-  have hone : ∀ t ∈ sources, Schema.metadataName t.table = true → ∀ n ∈ readersOf tr.name [t.table] (sqls.map (·.1)), n.external = none := by
-    rw [hfst]; exact checkMetadata_ok hmeta
   have hvs := versionsOf_spec declared tr.sources tr.closure
   obtain ⟨hages, hapart⟩ := declaredSchemas_ages hdecl
   have back : ∀ t ∈ (sources ++ versionsOf declared tr.sources tr.closure).map (aged (agesOf declared)), ∃ u ∈ sources ++ versionsOf declared tr.sources tr.closure,
       t.table = u.table := fun t ht => by
     obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
     exact ⟨u, hu, (aged_same _ u).1⟩
-  refine ⟨h1, h2, h3, hcs, ⟨hages.symm, hapart⟩, fun n hn => ?_, ?_, ?_, ?_, hfst ▸ checkKinds_functions hkinds, fun t ht n hn => ?_, fun t ht hm => ?_,
+  refine ⟨h1, h2, h3, hcs, ⟨hages.symm, hapart⟩, fun n hn => ?_, ?_, ?_, ?_, hfst ▸ checkKinds_functions hkinds, fun t ht n hn => ?_,
     checkSeeds_ok hseeds, declared, digest, hdecl, fun t ht hin => hages ▸ List.mem_map_of_mem (List.mem_append_left _ ?_), fun t ht => ?_⟩
   · obtain ⟨h1, h2⟩ := List.mem_filter.1 hn
     simp only [Bool.and_eq_true] at h2
@@ -170,11 +164,6 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
     · have := (hvs.2 u hu).2.2.2.1
       simp only [Schema.Table.wildcard] at this
       simp [this]
-  · obtain ⟨u, hu, e⟩ := back t ht
-    rcases List.mem_append.1 hu with hu | hu
-    · have := hone u hu (e ▸ hm)
-      simpa only [e] using this
-    · exact absurd (e ▸ hm) (by rw [(hvs.2 u hu).2.2.2.2]; exact Bool.false_ne_true)
   · have hany : declared.any (·.table = t.table) = true := List.any_eq_true.2 ⟨t, List.mem_of_find?_eq_some ht, by simp⟩
     obtain ⟨y, hy, he⟩ := mapM_ok_of_mem _ _ sources hsrc t.table (List.mem_filter.2 ⟨hin, by simp [hany]⟩)
     simp only [ht] at he
@@ -3029,38 +3018,6 @@ theorem step_closure : i.reading.outcome = .delivered ∧ ∃ rep, i.reading.rep
     rw [hxn] at a2
     have : raw = x.1 := Option.some.inj (a1.symm.trans a2)
     rw [this]; exact hinc
-
-/-- 題名: 渡された変換では、テーブルやジョブについての BigQuery の情報に直接に依存するテーブルのノードは、どれも、SQL の無いプログラムが作るものではない
-
-`INFORMATION_SCHEMA` のビューや `__TABLES__` の行は、パイプラインがテーブルを書くと変わる。SQL の文が読むときは、文ごとに違う内容でありうる（`step_separate`）。プログラムは、何度、いつ読むかが分からない。
-
-述べていないこと: 論理ビューを通して読むノードについて。それも断ること（`readersOf`）は、定義であり、この命題の外にある。
-
-変数:
-* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
-* `i` — シェルが渡したもの全体
-* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
-* `d` — 渡された変換
-* `rep` — 成果物の読み取りの報告
-* `t` — 外部の入力テーブル。例: `p.raw.INFORMATION_SCHEMA.TABLES`
-* `n` — 依存閉包にある、論理ビューでないノードで、`t` に依存するもの -/
-theorem step_metadata_sql : ∃ rep, i.reading.report = some rep ∧
-    ∀ t ∈ d.inputs, Schema.metadataName t.table = true →
-      ∀ n ∈ rep.reading.extraction.content.nodes, n.name ∈ d.nodes.map (·.name) → n.kind ≠ .view → t.table ∈ n.declaredDeps → n.external = none := by
-  obtain ⟨f, ds, me, hf, -, -, -, -, h2, h3, -⟩ := run_facts (step_done h)
-  obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
-  have listed : ∀ raw ∈ f.static.report.reading.extraction.content.nodes, raw.name ∈ d.nodes.map (·.name) → raw ∈ f.static.sqls.map (·.1) := by
-    intro raw hraw hC
-    rw [h3, ← hf.names] at hC
-    obtain ⟨x, hx, hxn⟩ := List.mem_map.1 hC
-    obtain ⟨hmem, -⟩ := hf.nodes x hx
-    have a1 := Adapter.find_by_name _ hcons.unique raw hraw
-    have a2 := Adapter.find_by_name _ hcons.unique x.1 hmem
-    rw [hxn] at a2
-    have e : raw = x.1 := Option.some.inj (a1.symm.trans a2)
-    rw [e]; exact List.mem_map.2 ⟨x, hx, rfl⟩
-  refine ⟨_, hf.report, fun t ht hm n hn cn kn dn => ?_⟩
-  exact hf.metadata t (h2.1.subset ht) hm n (readersOf_mem kn (listed n hn cn) (List.any_eq_true.2 ⟨_, dn, by simp⟩))
 
 /-- 題名: 渡された変換のノードは、成果物の宣言された依存をたどって対象から届くノードとちょうど一致し、循環は無い
 

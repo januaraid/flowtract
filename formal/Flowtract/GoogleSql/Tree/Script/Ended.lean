@@ -57,8 +57,13 @@ theorem after_ended {st : Cutting} {sql : String} {gate : Option Nat} {s : Shape
     split
     · dsimp only; split <;> rfl
     · rfl
+    · rfl
+  have row : ∀ {names v}, (st.row sql gate names v).ended = st.ended := by
+    intro names v
+    unfold Cutting.row
+    split <;> rfl
   unfold Cutting.after
-  split <;> first | exact value | rfl
+  split <;> first | exact value | exact row | rfl
 
 /-- What a statement declares is what the names behind it have more. -/
 theorem withOwn_known {known known' : Declared} {name : String} {t : Option String} (h : known.withOwn name t = .ok known') (hk : known.lookup n = none) :
