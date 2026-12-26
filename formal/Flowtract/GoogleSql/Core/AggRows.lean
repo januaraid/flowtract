@@ -58,9 +58,9 @@ private theorem filterMap_eq {α β : Type} {f g : α → Option β} : ∀ {l : 
   | a :: l, h => by
     rw [List.filterMap_cons, List.filterMap_cons, h a List.mem_cons_self, filterMap_eq fun x hx => h x (List.mem_cons_of_mem _ hx)]
 
-/-- 題名: 選択リストの上で足される値は、その下で足される値である
+/-- 題名: 選択リストの上で足される値は、その下で足される値の並びにあり、そこにある回数より多くは現れない
 
-What is added up above a select list is what the expression of the list gives below it. `f` reads the columns of the list. -/
+What is added up above a select list are values the expression of the list gives below it, each at most as often as there (`Den.Adds`). `f` reads the columns of the list. -/
 theorem Rel.project_adds {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {f g : CellFn} {vs : List Value} {es : List Expr} {q : Rel}
     (h : (q.den w db (ch.kid 0) (s.at 0) out).Adds g vs) (hf : ∀ c, (f (cellsOf (exprsOf w.env out es) c)).cell = (g c).cell) :
     ((Rel.project es q).den w db ch s out).Adds f vs := by

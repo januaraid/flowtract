@@ -183,23 +183,73 @@ theorem Rel.variable_rows {V : String} {v : Value} {n : Nat} {q : Rel} (hV : db 
   generalize (q.den w db (ch.kid 0) (s.at 0) o.full).rows = rows
   rw [show (fun x : Row × Nat => x.1 ++ [(Den.subVal .scalar ⟨[[v]], true, [], [], []⟩).val]) = (· ++ [v]) ∘ Prod.fst from rfl, ← List.map_map, List.zipIdx_map_fst]
 
-private theorem append_reach {one : Nat → Cells → EDen} {more : Nat → Cells → List Cell} {part : Nat → Part} {place : Nat → Nat} {d : Den} {c : Cells} {P : Cell → Prop}
-    (h1 : ∀ i x, P (one i x).cell ∧ P (some (one i x).val)) (h2 : ∀ i x, ∀ v ∈ more i x, P v) (h0 : P none)
+/-- 題名: 計算した列を足した行の上で計算する式が出会うのは、元の行に、その列の値か、まだ無い値を付けたものだけである -/
+theorem Den.append_reach {one : Nat → Cells → EDen} {more : Nat → Cells → List Cell} {part : Nat → Part} {place : Nat → Nat} {d : Den} {c : Cells} {P : Cell → Prop}
+    (h1 : ∀ i x, P (one i x).cell) (h2 : ∀ i x, ∀ v ∈ more i x, P v) (h0 : P none)
     (hc : c ∈ (Den.append one more part place d).reach) : ∃ x ∈ d.reach, ∃ v, P v ∧ c = x ++ [v] := by
-  simp only [Den.append] at hc
   rcases Den.mem_reach.1 hc with ⟨r, hr, rfl⟩ | h | h
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
-    exact ⟨x.1.full, Den.settle_reach_mem (Den.mem_reach.2 (.inl ⟨_, List.fst_mem_of_mem_zipIdx hx, rfl⟩)), _, (h1 x.2 x.1.full).2, by simp [Row.full]⟩
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
-    exact ⟨x.1, Den.settle_reach_mem (Den.mem_reach.2 (.inr (.inl (List.fst_mem_of_mem_zipIdx hx)))), _, (h1 _ _).1, rfl⟩
-  · simp only [List.mem_append, List.mem_flatMap, List.mem_map] at h
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (show r ∈ List.map _ _ from hr)
+    cases hk : d.ok && d.rows.zipIdx.all fun x => (one x.2 x.1.full).ok
+    · simp [Den.settle, hk] at hx
+    · simp only [Den.settle, hk, ↓reduceIte] at hx
+      have ok := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hk).2 x hx
+      refine ⟨x.1.full, Den.mem_reach.2 (.inl ⟨_, List.fst_mem_of_mem_zipIdx hx, rfl⟩), some (one x.2 x.1.full).val, ?_, by simp [Row.full]⟩
+      have := h1 x.2 x.1.full
+      simpa only [EDen.cell, ok, ↓reduceIte] using this
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (show c ∈ List.map _ _ from h)
+    exact ⟨x.1, Den.settle_reach_mem (Den.mem_reach.2 (.inr (.inl (List.fst_mem_of_mem_zipIdx hx)))), _, h1 _ _, rfl⟩
+  · simp only [Den.append, List.mem_append, List.mem_flatMap, List.mem_map] at h
     rcases h with (⟨x, hx, a, ha, rfl⟩ | ⟨x, hx, a, ha, rfl⟩) | ⟨x, hx, rfl⟩
     · refine ⟨x.1, Den.settle_reach_mem (List.fst_mem_of_mem_zipIdx hx), a, ?_, rfl⟩
       rcases List.mem_cons.1 ha with rfl | ha
-      · exact (h1 _ _).1
+      · exact h1 _ _
       · exact h2 _ _ _ ha
     · exact ⟨x.1.full, Den.mem_reach.2 (.inl ⟨_, List.fst_mem_of_mem_zipIdx hx, rfl⟩), a, h2 _ _ _ ha, rfl⟩
     · exact ⟨x, Den.settle_reach_mem hx, none, h0, rfl⟩
+
+/-- 題名: 計算した列を足した行は、値があれば、元の行の末尾にその値を付けたものである -/
+theorem Den.append_ok {one : Nat → Cells → EDen} {more : Nat → Cells → List Cell} {part : Nat → Part} {place : Nat → Nat} {d : Den}
+    (h : (Den.append one more part place d).ok = true) : d.ok = true ∧ (∀ x ∈ d.rows.zipIdx, (one x.2 x.1.full).ok = true) ∧
+      (Den.append one more part place d).rows = d.rows.zipIdx.map fun x => x.1 ++ [(one x.2 x.1.full).val] := by
+  cases hk : d.ok && d.rows.zipIdx.all fun x => (one x.2 x.1.full).ok
+  · simp [Den.append, Den.settle, hk] at h
+  · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 hk
+    exact ⟨h1, List.all_eq_true.1 h2, by simp only [Den.append, Den.settle, hk, ↓reduceIte]⟩
+
+/-- 題名: 射影の行は、結果があれば、元の行ごとに式を計算したものである -/
+theorem Den.project_ok {fs : List CellFn} {part : Nat → Part} {d : Den} (h : (Den.project fs part d).ok = true) :
+    d.ok = true ∧ (Den.project fs part d).rows = d.rows.map (rowOf fs) := by
+  cases hk : d.ready fs
+  · simp [Den.project, Den.settle, hk] at h
+  · exact ⟨(Bool.and_eq_true_iff.1 hk).1, by simp only [Den.project, Den.settle, hk, ↓reduceIte]⟩
+
+/-- 意味: 変数の値を足した行の上で計算する式が、元の行 `y` に付いた値として出会うもの。`P` は、その値についての条件。 -/
+private theorem variable_reach_of {V : String} {v : Value} {n : Nat} {q : Rel} {out c : Cells} {P : Cell → Prop} (hV : db V = some [[v]])
+    (h1 : P (some v)) (h0 : P none) (hg : ∀ ch : Choice, ∀ s' : Site, s'.above = s.above → ∀ c x, x ∈ subGone w .scalar (.scan V) ch s' c → P x)
+    (hc : c ∈ ((Rel.apply .scalar n (.scan V) q).den w db ch s out).reach) :
+    ∃ (y : Cells) (x : Cell), (y ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach ∨ y = absent n) ∧ P x ∧ c = y ++ [x] := by
+  have more : ∀ {ch : Choice} {s : Site} {c : Cells} {x : Cell}, x ∈ Den.subMore .scalar ((Rel.scan V).den w db ch s c) → x = some v := by
+    intro ch s c x hx
+    simpa only [Rel.scan_one hV, Den.subMore, Den.reach, Row.full, List.map_cons, List.map_nil, List.append_nil, List.mem_singleton, List.headD_cons] using hx
+  simp only [Rel.den, Den.apply] at hc
+  have core := fun c => Den.append_reach (one := fun i c => Den.subVal .scalar ((Rel.scan V).den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c))
+    (more := fun i c => Den.subMore .scalar ((Rel.scan V).den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c) ++
+      subGone w .scalar (.scan V) (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c)
+    (part := ch.here.part) (place := ch.here.place) (d := q.den w db (ch.kid 0) (s.at 0) out) (P := P) (c := c)
+    (fun i x => by simp only [Rel.scan_one hV]; exact h1)
+    (fun i x a ha => by
+      rcases List.mem_append.1 ha with ha | ha
+      · exact more ha ▸ h1
+      · exact hg (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) rfl x a ha) h0
+  have core : ∀ c ∈ _, ∃ (y : Cells) (x : Cell), (y ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach ∨ y = absent n) ∧ P x ∧ c = y ++ [x] :=
+    fun c h => let ⟨x, hx, v, hv, e⟩ := core c h; ⟨x, v, .inl hx, hv, e⟩
+  rcases Den.mem_reach.1 hc with h | h | h
+  · exact core _ (Den.mem_reach.2 (.inl h))
+  · exact core _ (Den.mem_reach.2 (.inr (.inl h)))
+  · rcases List.mem_append.1 h with h | h
+    · exact core _ (Den.mem_reach.2 (.inr (.inr h)))
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+      exact ⟨_, _, .inr rfl, more (ch := ch.kid 1) (s := (s.at 1).at 0) (c := absent n) hx ▸ h1, rfl⟩
 
 /-- 題名: 変数の値を足した行の上で計算する式が出会うのは、元の行か、まだ何も無い行に、変数の値か、NULL か、まだ無い値を付けたものだけである
 
@@ -211,32 +261,23 @@ private theorem append_reach {one : Nat → Cells → EDen} {more : Nat → Cell
 * `c` — 式が出会う行 -/
 theorem Rel.variable_reach {V : String} {v : Value} {n : Nat} {q : Rel} {out c : Cells} (hV : db V = some [[v]])
     (hc : c ∈ ((Rel.apply .scalar n (.scan V) q).den w db ch s out).reach) :
-    ∃ (y : Cells) (x : Cell), (y ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach ∨ y = absent n) ∧ (x = some v ∨ x = some none ∨ x = none) ∧ c = y ++ [x] := by
-  have more : ∀ {ch : Choice} {s : Site} {c : Cells} {x : Cell}, x ∈ Den.subMore .scalar ((Rel.scan V).den w db ch s c) → x = some v := by
-    intro ch s c x hx
-    simpa only [Rel.scan_one hV, Den.subMore, Den.reach, Row.full, List.map_cons, List.map_nil, List.append_nil, List.mem_singleton, List.headD_cons] using hx
-  simp only [Rel.den, Den.apply] at hc
-  have core := fun c => append_reach (one := fun i c => Den.subVal .scalar ((Rel.scan V).den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c))
-    (more := fun i c => Den.subMore .scalar ((Rel.scan V).den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c) ++
-      subGone w .scalar (.scan V) (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c)
-    (part := ch.here.part) (place := ch.here.place) (d := q.den w db (ch.kid 0) (s.at 0) out) (P := fun x : Cell => x = some v ∨ x = some none ∨ x = none) (c := c)
-    (fun i x => by simp only [Rel.scan_one hV]; exact ⟨.inl rfl, .inl rfl⟩)
-    (fun i x a ha => by
-      rcases List.mem_append.1 ha with ha | ha
-      · exact .inl (more ha)
-      · unfold subGone at ha
-        split at ha
-        · exact .inr (.inl (List.mem_singleton.1 ha))
-        · cases ha) (.inr (.inr rfl))
-  have core : ∀ c ∈ _, ∃ (y : Cells) (x : Cell), (y ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach ∨ y = absent n) ∧ (x = some v ∨ x = some none ∨ x = none) ∧ c = y ++ [x] :=
-    fun c h => let ⟨x, hx, v, hv, e⟩ := core c h; ⟨x, v, .inl hx, hv, e⟩
-  rcases Den.mem_reach.1 hc with h | h | h
-  · exact core _ (Den.mem_reach.2 (.inl h))
-  · exact core _ (Den.mem_reach.2 (.inr (.inl h)))
-  · rcases List.mem_append.1 h with h | h
-    · exact core _ (Den.mem_reach.2 (.inr (.inr h)))
-    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
-      exact ⟨_, _, .inr rfl, .inl (more (s := s) (c := []) hx), rfl⟩
+    ∃ (y : Cells) (x : Cell), (y ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach ∨ y = absent n) ∧ (x = some v ∨ x = some none ∨ x = none) ∧ c = y ++ [x] :=
+  variable_reach_of (P := fun x => x = some v ∨ x = some none ∨ x = none) hV (.inl rfl) (.inr (.inr rfl)) (fun ch s' _ c x hx => by
+    unfold subGone at hx
+    split at hx
+    · exact .inr (.inl (List.mem_singleton.1 hx))
+    · cases hx) hc
+
+/-- 題名: 上に行を落とす条件や結合が無ければ、変数の値を足した行の上で計算する式が、変数の値の代わりに NULL に出会うことはない
+
+変数:
+* `hs` — 上に、行を落としうる条件や結合が無いこと。計画のいちばん上から射影だけを通って着く所では `rfl`
+* ほかは `Rel.variable_reach` と同じ -/
+theorem Rel.variable_quiet_reach {V : String} {v : Value} {n : Nat} {q : Rel} {out c : Cells} (hV : db V = some [[v]]) (hs : s.above = false)
+    (hc : c ∈ ((Rel.apply .scalar n (.scan V) q).den w db ch s out).reach) :
+    ∃ (y : Cells) (x : Cell), (y ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach ∨ y = absent n) ∧ (x = none ∨ x = some v) ∧ c = y ++ [x] :=
+  variable_reach_of (P := fun x => x = none ∨ x = some v) hV (.inr rfl) (.inl rfl) (fun ch s' e c x hx => by
+    simp [subGone, e, hs, Rel.drops, Rel.dropsIn] at hx) hc
 
 /-- 題名: 変数の値だけから計算する式の問い合わせは、その式の値の 1 行を返す
 

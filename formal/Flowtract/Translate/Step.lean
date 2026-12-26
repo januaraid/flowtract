@@ -407,7 +407,8 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
 実行環境の全体についてのもの（`Tree.environmentPremises`）も含む。`plain` は、1 つの問い合わせのノードで、期限で行が消えることか、マテリアライズドビューの保存した値と計算した値の違いを書き加えた（`rewrites`）とき、書き加える前の
 問い合わせの計画。`fading` は、操作の文が分割の期限を設定したテーブルで、どの行も、いつ消えてもよい。`leaves` は、
 スクリプトの後に見えるテーブルと、その列の制限と既定の値。`assumed` は、LIKE、COPY、CLONE の元のうち、スクリプトから見えないもの（`GoogleSql.Tree.Scope.inherited`）。`replaced` は、
-スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。 -/
+スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。`made` は、文が作る、本体を読める関数と、手続きの名前、
+`unread` は、本体を読めない関数の名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。 -/
 structure Done where
   raw : RawNode
   sql : String
@@ -420,10 +421,12 @@ structure Done where
   plain : Option Rel := none
   fading : List String := []
   leaves : List GoogleSql.Tree.ScopeTable := []
-  assumed : List (String × Bool) := []
+  assumed : List GoogleSql.Tree.Taken := []
   kinds : List (String × String) := []
-  replaced : List (String × Option (List GoogleSql.Tree.Kept × List GoogleSql.Tree.Kept)) := []
-  made : List String := []
+  replaced : List (String × Option GoogleSql.Tree.SplitForm) := []
+  made : List String
+  answered : List String
+  unread : List String
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -653,6 +656,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
+                          made := [], answered := [], unread := []
                           notes := GoogleSql.Tree.environmentNotes x.sql m ++ D.env.claims m ++ externalNotes x.node
                           plain := if rewrites x.node tables s then some q else none } cols
           [exchange sha x.request x.payload, exchange sha r payload])
@@ -689,7 +693,9 @@ def carries (c : Adapter.LayoutColumn) (d : String × SqlType) : Bool :=
 * `dynamic` — 更新の文が `EXECUTE IMMEDIATE` で実行されるときの、その文が読む途中のテーブル
 * `own` — 作成の後のテーブル。作成そのもののスクリプトでは「なし」
 * `staged` — ツールが既存のテーブルと列を比べる途中のテーブルと、型も比べるかどうか
-* `layout` — 対象を作る文の、分割とクラスタ化の句が挙げる列 -/
+* `layout` — 対象を作る文の、分割とクラスタ化の句が挙げる列
+* `asked` — ツールが対象の列を途中で読んで文を書くときの、対象が決まった列を持たなければならないところまでのジョブの数
+* `source` — 分割を複製のジョブで置き換えるときの、複製の元になる中間テーブルの名前 -/
 structure Script where
   path : String
   texts : List String
@@ -703,6 +709,8 @@ structure Script where
   own : Option GoogleSql.Tree.ScopeTable
   staged : Option (String × Bool)
   layout : List Adapter.LayoutColumn
+  asked : Option Nat
+  source : Option String
 
 /-- 意味: `EXECUTE IMMEDIATE` で実行される文 `c` が、スクリプトの変数を読むこと。そこからは、ツールが渡すもののほかは見えない。 -/
 def Script.leaks (w : Script) (c : GoogleSql.Tree.Command) : Bool :=
@@ -717,6 +725,25 @@ def Script.keepsColumns (w : Script) (cs : List GoogleSql.Tree.Command) : Bool :
     (cs.any fun c => c.makes?.any fun m => m.1 == t) &&
       cs.all fun c => c.makes?.all fun m => !(m.1 == t || m.1 == w.before.target) || GoogleSql.Tree.sameColumns types own.cols m.2
   | _, _ => true
+
+/-- **The columns that are in the text are those the tool reads.** dbt asks for the columns of the table after the pre-hooks.
+
+意味: ツールが対象の列を途中で読んで文を書くスクリプト（`asked`）で、そこまでのジョブの後に対象のテーブルが在り、文を書くのに使った列（作成の後のテーブルのもの。作成のスクリプトでは、
+最後に残るテーブルのもの）と、同じ名前の列を持つこと。名前は、大文字と小文字を区別し、順序は比べない。ほかのスクリプトでは真。`s` は、最後の文の後に見えるもの。 -/
+def Script.readsSame (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) : Bool :=
+  w.asked.all fun k => match t.jobs 0 w.before (w.texts.take k) with
+    | .ok (.read _ m _) => (w.own.or (s.table? w.before.target)).all fun own =>
+        (m.table? w.before.target).any fun x => GoogleSql.Tree.sameColumns false own.cols x.cols
+    | _ => false
+
+/-- **The partitions that are copied have the columns of the target.** A copy job converts nothing: it takes the schema of its source.
+
+意味: 分割を複製のジョブで置き換えるスクリプト（`source`）で、中間テーブルを作るジョブの後に、中間テーブルと対象のテーブルがどちらも在り、同じ列を、同じ型、同じ制限（NOT NULL、長さ）で、
+同じ順に持つこと。ほかのスクリプトでは真。 -/
+def Script.copiesAlike (w : Script) (t : Desk) : Bool :=
+  w.source.all fun source => match t.jobs 0 w.before (w.texts.take (w.asked.getD 0 + 1)) with
+    | .ok (.read _ m _) => (m.table? w.before.target).any fun x => (m.table? source).any fun y => decide (x.cols = y.cols) && decide (x.limited = y.limited)
+    | _ => false
 
 /-- 意味: スクリプトの後の対象のテーブルが、作成の後と同じ列に、同じ制限（NOT NULL、長さ）を持つこと。`s` は、最後の文の後に見えるもの。 -/
 def Script.keepsLimits (w : Script) (s : GoogleSql.Tree.Scope) : Bool :=
@@ -740,6 +767,31 @@ def Script.columnsText (w : Script) (cs : List GoogleSql.Tree.Command) : String 
   "the columns of the query that creates the table (" ++ names ((w.own.map (·.cols)).getD []) ++
     ") are not those of the query that updates it (" ++ "; ".intercalate (made.map fun m => names m.2) ++
     "): names are compared with letter case, and for dbt the types too. With this schema change setting every such run fails or changes the columns of the table; give both queries the same columns, or set onSchemaChange to IGNORE (dbt: on_schema_change to ignore)"
+
+/-- The message for columns that the tool does not read as they are written here. -/
+def Script.readText (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) : String :=
+  let names (x : Option GoogleSql.Tree.ScopeTable) : String := (x.map fun x => ", ".intercalate (x.cols.map (·.1))).getD "no table"
+  let there := match t.jobs 0 w.before (w.texts.take (w.asked.getD 0)) with
+    | .ok (.read _ m _) => names (m.table? w.before.target)
+    | _ => "not known"
+  let left := names (w.own.or (s.table? w.before.target))
+  if w.own.isSome then
+    "dbt reads the columns of the table after the pre-hooks and writes the statement that changes the table with them. After the pre-hooks the table has the columns (" ++ there ++
+      "), and the creation leaves it with (" ++ left ++ "), so that the statement dbt sends is not the one that is read here. Do not change the columns of the table in a pre-hook; write them in the query"
+  else
+    "the statement that creates the snapshot makes the columns (" ++ there ++ "), and the statements after it leave the table with (" ++ left ++
+      "). The next run would start from other columns than the statements read here: dbt adds a column of the query that the table lacks, and with the strategy check on all columns it then takes every row for changed. Do not change the columns of the table in a hook; write them in the query"
+
+/-- The message for copied partitions with other columns than the target. -/
+def Script.copiesText (w : Script) (t : Desk) : String :=
+  let said (x : Option GoogleSql.Tree.ScopeTable) : String :=
+    (x.map fun x => ", ".intercalate (x.cols.map fun c => c.1 ++ " " ++ c.2.show) ++ (if x.limited.isEmpty then "" else "; " ++ ", ".intercalate x.limitTexts)).getD "not known"
+  let (target, source) := match t.jobs 0 w.before (w.texts.take (w.asked.getD 0 + 1)) with
+    | .ok (.read _ m _) => (said (m.table? w.before.target), said (w.source.bind m.table?))
+    | _ => (said none, said none)
+  "with copy_partitions dbt overwrites the partitions with copy jobs, which convert nothing and take the columns of the intermediate table. When they start, the table has the columns (" ++ target ++
+    ") and the intermediate table, made from the query of the update, has (" ++ source ++
+    "). Give both queries of the model the same columns, with the same types and in the same order, and do not change the columns in a hook"
 
 /-- The message for limits that differ. -/
 def Script.limitsText (w : Script) (s : GoogleSql.Tree.Scope) : String :=
@@ -796,7 +848,9 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
   match ← (desk w.path).jobs 0 w.before w.texts with
   | .wait rs => .ok (.inl rs)
   | .read cs s ex =>
-    if cs.any w.leaks then
+    if !w.readsSame (desk w.path) s then stopUnsupported (desk w.path).node "update" (w.readText (desk w.path) s)
+    else if !w.copiesAlike (desk w.path) then stopUnsupported (desk w.path).node "update" (w.copiesText (desk w.path))
+    else if cs.any w.leaks then
       stopUnsupported (desk w.path).node "update" "with onSchemaChange other than IGNORE Dataform sends the update through EXECUTE IMMEDIATE, where the variables of the script are not visible, and a condition of the update reads one"
     else if !w.keepsColumns cs then stopUnsupported (desk w.path).node "schema change" (w.columnsText cs)
     else if !w.keepsLimits s then stopUnsupported (desk w.path).node "update" (w.limitsText s)
@@ -809,10 +863,11 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
 
 /-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読み、期限で行が消えることを書き加えて（`Script.commands`）直したもので、`s` が、最後の文の後に見えるもので
 あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限が変わらず、
-ツールが列を比べるなら、列も変わらない。対象を作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る。 -/
+ツールが列を比べるなら、列も変わらない。対象を作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る。ツールが対象の列を途中で読んで文を書くなら、そのときの列は、文を書くのに使ったものである
+（`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持つ（`Script.copiesAlike`）。 -/
 def Script.Ends (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Prop :=
   ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) cs) = .ok (ns, ms) ∧
-    cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none
+    cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true
 
 /-- 意味: 文の並び `ns` が、スクリプトを読んで直したものであること（`Script.Ends`）。 -/
 def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) : Prop := ∃ s, w.Ends desk ns s
@@ -849,23 +904,23 @@ def tableOf (n : RawNode) (cs : List (String × GoogleSql.Tree.Ty)) : GoogleSql.
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none, start, n.helpers, n.name, n.expires, none, none, none, none, n.layout⟩
+  ⟨"create", texts, .start n.name none, start, n.helpers, n.name, n.expires, none, none, none, none, n.layout, none, none⟩
 
 /-- 意味: 更新するノードの、テーブルが無いときのスクリプト。 -/
 def createScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none, { start with has := (n.name, false) :: start.has }, n.helpers, GoogleSql.Core.after n.name, n.expires, none, none, none, none, n.layout⟩
+  ⟨"create", texts, .start n.name none, { start with has := (n.name, false) :: start.has }, n.helpers, GoogleSql.Core.after n.name, n.expires, none, none, none, none, n.layout, n.asked .create, none⟩
 
 /-- 意味: 更新するノードの、テーブルが在るときのスクリプト。`own` は、作成の後のテーブル。 -/
 def updateScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
   let before : GoogleSql.Tree.Scope := .start n.name (some own)
   let names := before.names n.name
   ⟨"incremental", texts, before, ⟨names.cur ++ start.cur, names.has ++ start.has, start.temps, names.types ++ start.types, names.used ++ start.used, names.made ++ start.made⟩,
-    n.helpers, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?, n.layout⟩
+    n.helpers, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?, n.layout, n.asked .incremental, n.copySource⟩
 
 /-- 意味: 全件更新のスクリプト。テーブルは、在ることも無いこともある。在るときの行は、どの文も読めないので、期限で消えることは最初の文の後から書き加える。送る文字列が作成のときと同じなら、同じ要求の答えを使う。
 `own` は、作成の後のテーブル。 -/
 def refreshScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (created texts : List String) : Script :=
-  ⟨if texts = created then "create" else "refresh", texts, .start n.name none, start, n.helpers, GoogleSql.Core.after n.name, n.expires, none, none, some own, none, n.layout⟩
+  ⟨if texts = created then "create" else "refresh", texts, .start n.name none, start, n.helpers, GoogleSql.Core.after n.name, n.expires, none, none, some own, none, n.layout, none, none⟩
 
 /-- 意味: スクリプトの前に分かっている、依存先の名前。 -/
 def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
@@ -888,7 +943,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, notes.eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -938,7 +993,8 @@ def copiedAges (ages : List Schema.Table) (s : GoogleSql.Tree.Scope) : List Sche
 before the run, so that no run may leave another default value.
 
 意味: スクリプトの後に見えるもの `scopes` の確認。LIKE、COPY、CLONE の元に、引き継がれる制限と、分割の期限が無いこと。`own`（作成の後のテーブル）で分かっている
-既定の値が、どのスクリプトの後でも同じであること。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。 -/
+既定の値が、どのスクリプトの後でも同じであること。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。
+設定が分割かクラスタ化を宣言するノードでは、ツールのほかに、ノードのテーブルを作る文が無いこと。設定の句は、読む文に書かれていないので、文の句と比べられない。 -/
 def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (scopes : List GoogleSql.Tree.Scope) : M Unit :=
   match scopes.findSome? (unlisted? n) with
   | some f => stopUnsupported n.name "CREATE FUNCTION" (unlistedText f)
@@ -953,7 +1009,11 @@ def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleS
     match own.bind fun own => scopes.findSome? fun s => (s.table? n.name).bind own.difference with
     | some c => stopUnsupported n.name "update" ("a run leaves another default value of the column " ++ c ++
         " than the creation of the table, so that the next run would not find what was read. Write the same default value in the statements that create the table")
-    | none => .ok ()
+    | none =>
+      if !n.layout.isEmpty && scopes.any (1 < ·.makes) then
+        stopUnsupported n.name "CREATE TABLE" ("a statement before or after the query makes the table of the node, whose settings partition or cluster it by " ++ ", ".intercalate (n.layout.map (·.name)) ++
+          ": BigQuery refuses to replace a table by one with another partitioning or clustering, and Flowtract does not compare the settings with statements. Let only the tool make the table, or write PARTITION BY and CLUSTER BY in an operation instead of the settings")
+      else .ok ()
 
 /-- 題名: 読み終えたスクリプトが定義した残る関数は、どれも、読み取りがノードの文字列に見つけたものである
 
@@ -973,6 +1033,31 @@ theorem checkScopes_functions {n : RawNode} {tables : List Schema.Table} {own : 
       List.mem_eraseDups, List.mem_map] at h2
     obtain ⟨_, ⟨x, hx, rfl⟩, h3⟩ := h2
     exact ⟨x, hx, h3⟩
+
+/-- 題名: 読み終えたスクリプトでは、設定が分割かクラスタ化を宣言するノードのテーブルを、CREATE TABLE の文が作るのは、高々 1 回である
+
+始まるときにテーブルが在るスクリプトでは、在ることを 1 回と数えるので、文が作り直すことは無い。
+
+変数:
+* `n` — ノード。設定に分割かクラスタ化がある
+* `scopes` — それぞれのスクリプトの後に見えるもの
+* `s` — その 1 つ -/
+theorem checkScopes_makes {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {scopes : List GoogleSql.Tree.Scope}
+    (h : checkScopes n tables own scopes = .ok ()) (hl : n.layout ≠ []) {s : GoogleSql.Tree.Scope} (hs : s ∈ scopes) : s.makes ≤ 1 := by
+  unfold checkScopes at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  · rename_i h1
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.any_eq_true, decide_eq_true_eq, not_and, not_exists] at h1
+    exact Nat.not_lt.1 (h1 hl s hs)
 
 /-- 意味: 作成の文の並び `c` のうち、テーブルを作るものの列の型が、作成の後に見えるもの `own` の列の型と同じであること。更新の文は、`own` の列の
 テーブルを読む。 -/
@@ -1040,6 +1125,12 @@ theorem namesFree_ok {names columns : List String} {n : RawNode} (h : namesFree 
           simp only [List.any_eq_true, Bool.or_eq_true, beq_iff_eq, not_exists, not_and, not_or, Bool.not_eq_true] at this
           exact this s hs
         · exact List.find?_eq_none.1 hv c hc (List.any_eq_true.2 ⟨_, hm, beq_self_eq_true _⟩)
+
+theorem namesFree_taken {names columns : List String} {n : RawNode} (h : namesFree names columns n = .ok ()) : n.taken? = none := by
+  unfold namesFree at h
+  split at h
+  · cases h
+  · assumption
 
 /-- 意味: スクリプトが書くテーブルを確かめるときに見る、ノードのまわりのもの。
 
@@ -1152,7 +1243,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
@@ -1521,15 +1612,22 @@ had none of them (`GoogleSql.Tree.Scope.inherited`, `Done.assumed`). For a table
 /-- 意味: ノード `e` が、テーブル `s` を作ること。 -/
 def Done.makes (e : Done) (s : String) : Bool := e.raw.name == s || e.leaves.any (·.name == s)
 
-/-- 意味: ノード `e` が作るテーブル `s` から、LIKE、COPY、CLONE で作るテーブルが引き継ぐもの。無いか、`e` が `s` を作らないなら、「なし」。`own` は、新しいテーブルを作る文が、既定の丸め方を自分で書くこと。期限は、依存閉包のテーブルが実行の終わりまで残るという前提（`Adapter.expirationPremise`）に入るので、ここでは見ない。 -/
-def Done.handsOn (e : Done) (s : String) (own : Bool) : Option String :=
+/-- 意味: ノード `e` が作るテーブル `s` の、分割かクラスタ化に、列 `n` が使われていると分かること。ノードの設定と、スクリプトが残すテーブルを見る。 -/
+def Done.splitsBy (e : Done) (s n : String) : Bool :=
+  (e.raw.name == s && e.raw.layout.any (GoogleSql.Tree.sameName ·.name n)) || e.leaves.any fun t => t.name == s && GoogleSql.Tree.usedIn t.laid.1 n
+
+/-- 意味: ノード `e` が作るテーブル `s` から、LIKE、COPY、CLONE で作るテーブルが引き継ぐもの。無いか、`e` が `s` を作らないなら、「なし」。`own` は、新しいテーブルを作る文が、既定の丸め方を自分で書くこと。`touched` は、
+新しいテーブルで ALTER が消すか、名前を変えるか、別の型にする列で、`s` の分割かクラスタ化に使われていれば、それも理由になる。期限は、依存閉包のテーブルが実行の終わりまで残るという前提（`Adapter.expirationPremise`）に入るので、ここでは見ない。 -/
+def Done.handsOn (e : Done) (s : String) (own : Bool) (touched : List String) : Option String :=
   let over (why : String) := why ++ ": the new table takes this over. Write the columns of the new table, or CREATE TABLE with a query, instead"
   if e.raw.name == s && e.raw.kind.computed then some "which is a view: the documentation asks for a table as the source. Write CREATE TABLE with a query on the view instead"
+  else if let some n := touched.find? (e.splitsBy s) then
+    some ("which is partitioned or clustered by " ++ n ++ ": the new table takes this over, and a later ALTER TABLE drops, renames or converts that column, which BigQuery refuses. Write both PARTITION BY and CLUSTER BY for the new table, with other columns, or make it with a query")
   else if e.raw.name == s && e.raw.filterOn.isSome then some (over "which demands a partition filter")
   else if e.raw.name == s && e.raw.rounds && !own then some (over "which has a default rounding mode")
   else (e.leaves.filter (·.name == s)).findSome? fun t => match t with
   -- every field is named, so that a new one does not compile before it is decided here
-  | ⟨_name, _cols, _limits, _made, defaults, even, filtered, _expires, _split⟩ =>
+  | ⟨_name, _cols, _limits, _made, defaults, even, filtered, _expires, _laid, _steady⟩ =>
     if filtered then some (over "which demands a partition filter")
     else if even.isSome && !own then some (over "which has a default rounding mode")
     else if !t.limited.isEmpty then some (over ("whose columns have limits: " ++ ", ".intercalate t.limitTexts))
@@ -1540,12 +1638,23 @@ def Done.handsOn (e : Done) (s : String) (own : Bool) : Option String :=
 
 /-- 意味: LIKE、COPY、CLONE の元が、パイプラインのノードが作るテーブルで、新しいテーブルに引き継ぐものを持つために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def takenFault? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => d.assumed.findSome? fun s => (done.findSome? (·.handsOn s.1 s.2)).map fun why =>
+  done.findSome? fun d => d.assumed.findSome? fun s => (done.findSome? (·.handsOn s.1 s.2.1 s.2.2)).map fun why =>
     (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", "of " ++ s.1 ++ ", " ++ why)
 
-/-- 意味: パイプラインのどのノードも作らない、LIKE、COPY、CLONE の元についての前提。ノードの名前との組。 -/
+/-- 意味: パイプラインのどのノードも作らない、LIKE、COPY、CLONE の元についての前提。ノードの名前との組。ALTER が列を変えるために加わったものについては、その ALTER の前提（`GoogleSql.Tree.alterNote`）が
+言うので、ここには挙げない。 -/
 def takenPremises (done : List Done) : List (String × String) :=
-  done.flatMap fun d => (d.assumed.filter fun s => !done.any (·.makes s.1)).map fun s => (d.raw.name, takenNote s.1 s.2)
+  done.flatMap fun d => (d.assumed.filter fun s => s.2.2.isEmpty && !done.any (·.makes s.1)).map fun s => (d.raw.name, takenNote s.1 s.2.1)
+
+/-- 意味: 計算できない文字列の EXECUTE IMMEDIATE に契約が答えるノードがあり、パイプラインが関数か手続き `made` を作るときの、外部で確認する前提の文。 -/
+def textCallsNote (made : List String) : String :=
+  "The text of an EXECUTE IMMEDIATE that this node runs is not known, and a contract states what it does. The pipeline makes these functions and procedures itself: [" ++
+    ", ".intercalate made ++ "]. Confirm outside that the text calls none of them, or that the contract is right although it does."
+
+/-- 意味: 契約が、書かれたままの EXECUTE IMMEDIATE の文に答えるノードについての前提（`textCallsNote`）。閉包が関数も手続きも作らなければ無い。 -/
+def textPremises (done : List Done) : List (String × String) :=
+  let made := (done.flatMap fun d => d.made ++ d.unread).eraseDups
+  if made.isEmpty then [] else (done.filter (·.answered.any isText)).map fun d => (d.raw.name, textCallsNote made)
 
 /-- **Nothing that a copy takes over is left unsaid.**
 
@@ -1558,16 +1667,17 @@ def takenPremises (done : List Done) : List (String × String) :=
 変数:
 * `done` — 読み終えたノード
 * `d` — その 1 つ。例: `CREATE TABLE t LIKE s` を送るノード
-* `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか -/
-theorem taken_sound {done : List Done} (h : takenFault? done = none) {d : Done} (hd : d ∈ done) {s : String × Bool} (hs : s ∈ d.assumed) :
-    (∃ e ∈ done, e.makes s.1 = true ∧ ∀ e' ∈ done, e'.handsOn s.1 s.2 = none) ∨ ((∀ e ∈ done, e.makes s.1 = false) ∧ (d.raw.name, takenNote s.1 s.2) ∈ takenPremises done) := by
+* `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くかと、新しいテーブルで ALTER が変える列 -/
+theorem taken_sound {done : List Done} (h : takenFault? done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) :
+    (∃ e ∈ done, e.makes s.1 = true ∧ ∀ e' ∈ done, e'.handsOn s.1 s.2.1 s.2.2 = none) ∨
+      ((∀ e ∈ done, e.makes s.1 = false) ∧ (s.2.2 = [] → (d.raw.name, takenNote s.1 s.2.1) ∈ takenPremises done)) := by
   cases hm : done.any (·.makes s.1) with
   | true =>
     obtain ⟨e, he, hm⟩ := List.any_eq_true.1 hm
     have := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs
     exact .inl ⟨e, he, hm, List.findSome?_eq_none_iff.1 (Option.map_eq_none_iff.1 this)⟩
   | false =>
-    exact .inr ⟨fun e he => Bool.eq_false_iff.2 (List.any_eq_false.1 hm e he), List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, by rw [hm]; rfl⟩, rfl⟩⟩⟩
+    exact .inr ⟨fun e he => Bool.eq_false_iff.2 (List.any_eq_false.1 hm e he), fun hn => List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, by rw [hm, hn]; rfl⟩, rfl⟩⟩⟩
 
 /-! ### Putting a run together -/
 
@@ -1607,7 +1717,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ takenPremises p.done
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ textPremises p.done)
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
@@ -1930,14 +2040,18 @@ theorem cachedFault?_stale {inputs : List String} {done : List Done} {cs : List 
 /-- **A view that depends on the default time zone is read behind no `SET @@time_zone`.** The query of a view runs as a part of the statement that reads it. The documents
 do not say whether it then uses the zone that the script set.
 
-意味: 値が既定のタイムゾーンによりうる論理ビューを、`SET @@time_zone` の後の文で読むノードを断る理由（ノード、見出し、文）。無ければ「なし」。文の文字列ではなく、文の前に
-見えるもの（`Scope.zone`）から決まる。`EXECUTE IMMEDIATE` が計算した文字列の `SET` も数える。 -/
+意味: 値が既定のタイムゾーンによりうるビューを、`SET @@time_zone` の後の文で読むノードを断る理由（ノード、見出し、文）。無ければ「なし」。文の文字列ではなく、文の前に
+見えるもの（`Scope.zone`）から決まる。`EXECUTE IMMEDIATE` が計算した文字列の `SET` も数える。
+ビューのノード自身のスクリプトが、値が既定のタイムゾーンによりうる文の前にタイムゾーンを決めるときも、断る。ビューの問い合わせは、読む側の文の一部として動くので、その `SET` は及ばない。 -/
 def zoneFault? (done : List Done) : Option (String × String × String) :=
-  let vs := viewsNoting [GoogleSql.Tree.zonePremise] done
-  let read (d : Done) : Option String := d.reads.find? fun v => vs.contains v && d.notes.contains (GoogleSql.Tree.underZone v)
-  (done.find? fun d => (read d).isSome).map fun d =>
-    (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
-      ", whose value depends on the default time zone: in its query, in a function that it calls, or in a view that it reads. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view, or in the body of the function, in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
+  match done.find? fun d => d.raw.kind.computed && d.notes.contains GoogleSql.Tree.zoneAsked with
+  | some d => some (d.raw.name, "SQL", "the SQL of this view sets @@time_zone before a query whose value depends on the default time zone. A view is computed by the statement that reads it, so that zone does not hold there. Write the time zone in every constant with a time, and in every conversion, in place of the SET")
+  | none =>
+    let vs := viewsNoting [GoogleSql.Tree.zonePremise] done
+    let read (d : Done) : Option String := vs.find? fun v => d.notes.contains (GoogleSql.Tree.underZone v)
+    (done.find? fun d => (read d).isSome).map fun d =>
+      (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
+        ", whose value depends on the default time zone: in its query, in a function that it calls, or in a view that it reads. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view, or in the body of the function, in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
 
 /-- 意味: 関数の値が、文の実行が始まる時刻によりうること。値を定めきっていない関数では、分かっている事実がそう述べること（年を書かない `CAST … FORMAT` など）。 -/
 def atMoment : GoogleSql.Core.Fn → Bool
@@ -2009,10 +2123,14 @@ theorem kinds_sound {nodes : List RawNode} {done : List Done} (h : kindFault? no
   · exact e.symm
   · simp [Option.filter, e] at this
 
-/-- 意味: 設定が既定の丸め方を付けるテーブルに、ノードの文が、桁数の指定のある列を加えるために、変換を断る理由（ノード、見出し、文）。その丸め方は、作成の文に載らないので、
+/-- 意味: 記録 `notes` に、テーブル `name` の列の丸め方がどこにも書かれていないので外で確かめる、という文（`GoogleSql.Tree.roundingNotes`）があること。 -/
+def asksRounding (name : String) (notes : List String) : Bool := notes.any fun n => (GoogleSql.Tree.roundingTail name).toList.isSuffixOf n.toList
+
+/-- 意味: 設定が既定の丸め方を付けるテーブルに、ノードの文が、桁数の指定のある列を加えるために、変換を断る理由（ノード、見出し、文）。後の文がその列を消しても断る。
+丸め方を列に書いていれば、最後に残る列だけを断る。設定の丸め方は、作成の文に載らないので、
 モデルの丸め方と違いうる。無ければ「なし」。 -/
 def roundsFault? (done : List Done) : Option (String × String × String) :=
-  (done.find? fun d => d.raw.rounds && d.leaves.any fun t => t.name == d.raw.name && t.limits.any (·.digits.isSome)).map fun d =>
+  (done.find? fun d => d.raw.rounds && ((d.leaves.any fun t => t.name == d.raw.name && t.limits.any (·.digits.isSome)) || asksRounding d.raw.name d.notes)).map fun d =>
     (d.raw.name, "ALTER TABLE", "a column with a precision in a table whose settings have default_rounding_mode: write the table with CREATE TABLE … OPTIONS (default_rounding_mode = …) in an operation, or leave the precision out")
 
 /-- **A table whose settings give it a default rounding mode gets no column with a precision from the statements beside its query.**
@@ -2031,89 +2149,132 @@ def roundsFault? (done : List Done) : Option (String × String × String) :=
 theorem rounds_sound {done : List Done} (h : roundsFault? done = none) {d : Done} (hd : d ∈ done) (hr : d.raw.rounds = true)
     {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d.leaves) (hn : t.name = d.raw.name) {l : GoogleSql.Tree.Limit} (hl : l ∈ t.limits) : l.digits = none := by
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) d hd
-  simp only [hr, Bool.true_and, List.any_eq_true, not_exists, not_and] at this
-  have := this t ht
+  simp only [hr, Bool.true_and, Bool.or_eq_true, not_or, List.any_eq_true, not_exists, not_and] at this
+  have := this.1 t ht
   simp only [hn, beq_self_eq_true, Bool.true_and, List.any_eq_true, not_exists, not_and] at this
   simpa using this l hl
 
-/-- 意味: ノードのスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化。CREATE OR REPLACE TABLE が置き換えるテーブルのもの（`Done.replaced`）と、前の内容を
-持ち越すノードでは、更新の文を読むときに在るとした、自分のテーブルのもの。後の方は、スクリプトの後に見える自分のテーブルの、分かっているもののすべてで、どれも同じでなければならない。 -/
-def Done.expects (d : Done) : List (String × Option (List GoogleSql.Tree.Kept × List GoogleSql.Tree.Kept)) :=
-  d.replaced ++ if d.source.isUpdate then (d.leaves.filter fun t => t.name == d.raw.name && t.split.isSome).map fun t => (t.name, t.split) else []
+/-- **What the settings answer is not asked.** Every column with a precision whose mode is written nowhere leaves such a note, whatever becomes of the column later.
 
-/-- **The next run finds what this one leaves.** `CREATE OR REPLACE TABLE t … PARTITION BY a; DROP TABLE t; CREATE TABLE t … PARTITION BY b` succeeds once and fails in the
-next run, whose first statement replaces a table partitioned by `b`.
+題名: 設定が既定の丸め方を付けるテーブルについて、受け付けたノードの記録には、列の丸め方がどこにも書かれていないので外で確かめる、という文が 1 つも無い
 
-意味: スクリプトが残すテーブルの分割とクラスタ化が、次の実行の始まりに求めるものと違うために、変換を断る理由（ノード、見出し、文）。前の内容を持ち越すノードには、
-スクリプトがいくつもあるので、分からないときも断る。無ければ「なし」。 -/
-def splitFault? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => (d.expects.find? fun r => d.leaves.any fun t => t.name == r.1 && (decide (t.split ≠ r.2) || d.source.isUpdate && r.2.isNone)).map fun r =>
-    (d.raw.name, "CREATE TABLE", r.1 ++ " with another partitioning or clustering at the end of a run than the statements ask for at the start of the next one, or with one that is not known: " ++
-      "the next run would fail, because BigQuery refuses to replace such a table. Write the same PARTITION BY and CLUSTER BY, or DROP TABLE IF EXISTS before the first statement that makes the table")
-
-/-- **What a run leaves is what the next one asks for.**
-
-題名: スクリプトが残すテーブルの分割とクラスタ化は、次の実行の最初の CREATE OR REPLACE TABLE が求めるものと同じである。違えば、変換は断る
-
-前の内容を持ち越すノードでは、残る自分のテーブルの分割とクラスタ化は、どのスクリプトの後でも、分かっているなら同じである。
-
-述べていないこと: 読んだ文のすべてについて、`d.replaced` に漏れが無いこと。`d.leaves` が、スクリプトの後のテーブルのとおりであること。ほかの誰かが、実行と実行の間にテーブルを作り直さないこと。
+述べていないこと: 設定に丸め方があるかどうかの読み取り（`RawNode.rounds`）が、成果物のとおりであること。
 
 変数:
 * `done` — 読み終えたノード
-* `d` — その 1 つ。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
+* `d` — その 1 つ。設定に `default_rounding_mode` がある
+* `cs` — 列の、名前と制限
+* `n` — その列について挙がるはずの文 -/
+theorem rounds_unasked {done : List Done} (h : roundsFault? done = none) {d : Done} (hd : d ∈ done) (hr : d.raw.rounds = true)
+    {cs : List (String × GoogleSql.Tree.Limit)} {n : String} (hn : n ∈ GoogleSql.Tree.roundingNotes d.raw.name cs) : n ∉ d.notes := by
+  intro hm
+  have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) d hd
+  simp only [hr, Bool.true_and, Bool.or_eq_true, not_or] at this
+  refine this.2 (List.any_eq_true.2 ⟨n, hm, ?_⟩)
+  unfold GoogleSql.Tree.roundingNotes at hn
+  dsimp only at hn
+  split at hn
+  · cases hn
+  · cases List.mem_singleton.1 hn
+    simp only [String.toList_append, List.isSuffixOf_iff_suffix]
+    exact ⟨_, rfl⟩
+
+/-- 意味: ノードを作る実行で、ツールが自分のテーブルを作る文より前には、何も送らないこと。そのとき、自分のテーブルについて最初に求めるのは、その文である。 -/
+def Done.opens (d : Done) : Bool := [Adapter.RunPath.create, .refresh].all fun p => match (d.raw.runs.on p).flatten with
+  | .main :: _ => true
+  | _ => false
+
+/-- 意味: ノードのスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化。CREATE OR REPLACE TABLE が置き換えるテーブルのもの（`Done.replaced`）と、前の内容を
+持ち越すノードでは、更新の文を読むときに在るとした、自分のテーブルのもの。後の方は、スクリプトの後に見える自分のテーブルの、分かっているもののすべてで、どれも同じでなければならない。
+`drops` は、ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと（dbt）。そのとき、ツールが自分のテーブルを作る文は、何も求めない。ツールが消すのは前のフックの後なので、
+その前に何かを送るノード（`Done.opens`）では、自分のテーブルについて求めるものも、すべて残す。 -/
+def Done.expects (drops : Bool) (d : Done) : List (String × Option GoogleSql.Tree.SplitForm) :=
+  (d.replaced.filter fun r => !(drops && d.opens && r.1 == d.raw.name)) ++
+    if d.source.isUpdate then (d.leaves.filter fun t => t.name == d.raw.name && t.split.isSome).map fun t => (t.name, t.form) else []
+
+/-- **The next run finds what this one leaves.** `CREATE OR REPLACE TABLE t … PARTITION BY a; DROP TABLE t; CREATE TABLE t … PARTITION BY b` succeeds once and fails in the
+next run, whose first statement replaces a table partitioned by `b`. The second table may as well be left by another operation. A table with a partitioning that can differ
+from run to run, copied by another node, makes the copy differ too; so such a copy is refused as well.
+
+意味: 1 回の実行が残すテーブルの分割とクラスタ化が、次の実行のどれかの文が求めるものと違うか、実行ごとに違いうるために、変換を断る理由（ノード、見出し、文）。残すのが、求めるノードとは別の
+ノードでもよい。テーブルの名前は、大文字と小文字を区別しないデータセットもあるので、区別せずに比べる。無ければ「なし」。 -/
+def splitFault? (drops : Bool) (done : List Done) : Option (String × String × String) :=
+  let left := done.flatMap (·.leaves)
+  (done.findSome? fun d => ((d.expects drops).find? fun r => left.any fun t => fold t.name == fold r.1 && (r.2.isNone || decide (t.form ≠ r.2))).map fun r =>
+    (d.raw.name, "CREATE TABLE", r.1 ++ " with another partitioning or clustering at the end of a run than the statements ask for at the start of the next one, or with one that can differ from run to run " ++
+      "(a variable or the current time in the clause): the next run can fail, because BigQuery refuses to replace a table by one with another partitioning or clustering. Write the same PARTITION BY and CLUSTER BY, or DROP TABLE IF EXISTS before the first statement that makes the table")).or
+  (done.findSome? fun d => (d.assumed.find? fun x => left.any fun t => fold t.name == fold x.1 && t.form.isNone).map fun x =>
+    (d.raw.name, "CREATE TABLE", "LIKE, COPY or CLONE of " ++ x.1 ++ ", whose partitioning or clustering can differ from run to run (a variable or the current time in the clause). Write constants there"))
+
+/-- **What a run leaves is what the next one asks for.**
+
+題名: 1 回の実行がテーブルを残すなら、その分割とクラスタ化は、どのノードの CREATE OR REPLACE TABLE が次の実行の始まりに求めるものとも同じで、実行ごとに違いうるものでもない
+
+テーブルの名前は、大文字と小文字を区別せずに比べる。違えば、変換は断る。スクリプトの外のテーブルから引き継いだ分割とクラスタ化は、元が同じテーブルなら、同じとする。
+
+前の内容を持ち越すノードでは、残る自分のテーブルの分割とクラスタ化は、どのスクリプトの後でも、分かっているなら同じである。
+
+述べていないこと: `d.leaves` が、スクリプトの後のテーブルのとおりであること。引き継いだ元のテーブルの分割が、実行と実行の間に変わらないこと。ほかの誰かが、その間にテーブルを
+作り直さないこと。dbt が、前のフックの後に、自分のテーブルを比べて消すこと（`drops`）。
+
+変数:
+* `drops` — ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと
+* `done` — 読み終えたノード
+* `d` — 求めるノード。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
+* `d'` — 残すノード。`d` と同じでもよい
 * `r` — 始まるときに在るテーブルと、求める分割とクラスタ化
-* `t` — スクリプトの後に見える、同じ名前のテーブル -/
-theorem split_sound {done : List Done} (h : splitFault? done = none) {d : Done} (hd : d ∈ done) {r : String × Option (List GoogleSql.Tree.Kept × List GoogleSql.Tree.Kept)}
-    (hr : r ∈ d.expects) {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d.leaves) (hn : t.name = r.1) : t.split = r.2 ∧ (d.source.isUpdate = true → r.2.isSome = true) := by
-  have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd)) r hr
+* `t` — `d'` のスクリプトの後に見える、同じ名前のテーブル -/
+theorem split_sound {drops : Bool} {done : List Done} (h : splitFault? drops done = none) {d d' : Done} (hd : d ∈ done) (hd' : d' ∈ done)
+    {r : String × Option GoogleSql.Tree.SplitForm} (hr : r ∈ d.expects drops) {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d'.leaves) (hn : fold t.name = fold r.1) :
+    t.form = r.2 ∧ r.2.isSome = true := by
+  have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).1 d hd)) r hr
   simp only [List.any_eq_true, not_exists, not_and] at this
-  have := this t ht
-  simp only [hn, beq_self_eq_true, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, Option.isNone_iff_eq_none, not_or, not_and, Decidable.not_not] at this
-  exact ⟨this.1, fun hu => Option.isSome_iff_ne_none.2 (this.2 hu)⟩
+  have := this t (List.mem_flatMap.2 ⟨d', hd', ht⟩)
+  simp only [hn, beq_self_eq_true, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none, not_or, Decidable.not_not] at this
+  exact ⟨this.2, Option.isSome_iff_ne_none.2 this.1⟩
 
 /-! ### A contract never stands in the place of a definition -/
 
-/-- 意味: 契約が述べる名前。関数と、効果を述べるなら、その手続き。 -/
-def ContractDecl.about (c : ContractDecl) : List String := c.callee.fn :: c.procedure?.toList
+/-- 意味: 閉包で、契約が答えたものの名前。呼び出しを契約が受けた関数と、契約の述べる効果で置き換えた処理（`Done.answered`）。 -/
+def answeredBy (cs : List ContractDecl) (done : List Done) : List String :=
+  (usedContracts cs done).map (·.callee.fn) ++ done.flatMap (·.answered)
 
-/-- 意味: 閉包の呼ぶ契約の述べるものが、閉包のどれかのノードが定義し、Flowtract が本体を読む関数か手続きでありうるために、変換を断る理由（ノード、見出し、文）。
+/-- 意味: 契約が答えたものが、閉包のどれかのノードが定義するもの（`Done.made`）でありうるために、変換を断る理由（ノード、見出し、文）。
 無ければ「なし」。`cs` は、プロジェクトの契約。 -/
 def twofoldFault? (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
-  (usedContracts cs done).findSome? fun c => done.findSome? fun d => (d.made.find? fun f => c.about.any (GoogleSql.mayName · f)).map fun f =>
-    (d.raw.name, "external contract", "of " ++ ", ".intercalate c.about ++ ": the statements of this node define " ++ f ++
-      ", and Flowtract reads the definition, so that a contract cannot stand in its place. For a function, remove the contract and write its full name in the call. For a procedure, make it in the script that calls it, under the name of the call")
+  (answeredBy cs done).findSome? fun n => done.findSome? fun d => (d.made.find? fun f => GoogleSql.mayName n f).map fun f =>
+    (d.raw.name, "external contract", "of " ++ n ++ ": the statements of this node define " ++ f ++
+      ", so that a contract cannot stand in its place. For a function, remove the contract, write its full name in the call, and put its definition in an operation that does nothing but define functions; a definition in a hook or beside other statements is not known to other nodes. For a procedure, make it in the script that calls it, under the name of the call")
 
-/-- **A call that a contract answers is of a function that no statement of the closure defines.** The names are compared for every default project, because
-no artifact says which project runs the statements.
+/-- **What a contract answers is made by no statement of the closure.** The names are compared for every default project, because no artifact says which
+project runs the statements. Nothing is asked of the form of a name: `answered` has the names as the contracts are looked up by (`Tree.effectPieces_declared`).
 
-題名: 契約が答える呼び出しの関数と、契約が効果を述べる手続きは、既定のプロジェクトが何であっても、閉包のどの文が定義するもの（Flowtract が本体を読むもの）とも違う
+題名: 契約が答えた関数の呼び出しと、契約の効果で置き換えた手続きの呼び出しは、既定のプロジェクトが何であっても、閉包のどの文が定義するもの（本体を読める関数と、手続き）とも違う
 
 述べていないこと: 本体を読めない関数（SQL でない言語、本体の中の問い合わせ）と同じ関数の契約があること。その定義が契約を満たすことは、契約の前提として、
-外部で確認する。閉包の外の操作が、同じ名前の関数を作ること。それは警告が挙げる（`Adapter.strayWarnings`）。
+外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`Adapter.strayWarnings`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
+呼ぶこと（`textPremises`）。
 
 変数:
 * `cs` — プロジェクトの契約
 * `done` — 読み終えたノードのすべて
-* `e` — 契約の関数を呼ぶノード
-* `c` — その契約
-* `n` — 契約の述べる名前。例: `mart.f`
 * `d` — 関数か手続きを定義するノード
 * `f` — その名前。例: `p.mart.f`
 * `p`、`q` — それぞれの文を実行するプロジェクト -/
-theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldFault? cs done = none) {e : Done} (he : e ∈ done) {c : ContractDecl}
-    (hc : c ∈ cs) (hu : c.callee ∈ e.calls) {n : String} (hn : n ∈ c.about) {d : Done} (hd : d ∈ done) {f : String} (hf : f ∈ d.made) (p q : String) :
-    GoogleSql.resolved p n ≠ GoogleSql.resolved q f := by
-  intro he'
-  have hm : c ∈ usedContracts cs done := List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩
-  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h c hm) d hd
-  have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf
-  exact h2 (List.any_eq_true.2 ⟨n, hn, GoogleSql.mayName_iff.2 ⟨p, q, he'⟩⟩)
+theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldFault? cs done = none) {d : Done} (hd : d ∈ done) {f : String} (hf : f ∈ d.made)
+    (p q : String) :
+    (∀ c ∈ cs, ∀ e ∈ done, c.callee ∈ e.calls → GoogleSql.resolved p c.callee.fn ≠ GoogleSql.resolved q f) ∧
+    ∀ e ∈ done, ∀ n ∈ e.answered, GoogleSql.resolved p n ≠ GoogleSql.resolved q f := by
+  have key : ∀ n ∈ answeredBy cs done, GoogleSql.resolved p n ≠ GoogleSql.resolved q f := fun n hn he => by
+    have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h n hn) d hd
+    exact List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf (GoogleSql.mayName_iff.2 ⟨p, q, he⟩)
+  exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
+    fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
-/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約。
-無ければ「なし」。 -/
-def crossFault? (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  (((((viewFault? done cs).or (splitFault? done)).or (takenFault? done)).or (kindFault? nodes done)).or (roundsFault? done)).or (twofoldFault? contracts done)
+/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
+違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
+def crossFault? (drops : Bool) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  (((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? done)).or (kindFault? nodes done)).or (roundsFault? done)).or (twofoldFault? contracts done)
 
 /-! ### Readings of an input at different moments
 
@@ -2194,7 +2355,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.content.nodes f.contracts p.done cs) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.drops f.static.content.nodes f.contracts p.done cs) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

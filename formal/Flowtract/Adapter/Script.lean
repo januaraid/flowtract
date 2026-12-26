@@ -21,7 +21,9 @@ writes the update statement as the tool does (`UpdateStatement.jobs`).
   the statements inside its script without the comparison and without `EXECUTE IMMEDIATE`. A
   statement sent through it sees no variable of the script but those it is given: an update that
   reads another one is refused (`RawNode.dynamicSource`, `Translate.Script.leaks`).
-* **Names of intermediate tables** contain a random or time dependent part; the caller gives one.
+* **Names of intermediate tables** contain a random or time dependent part; the caller gives one. dbt writes the time of day to the microsecond
+  into the name, and the table expires after twelve hours, so that a run never replaces the intermediate table an earlier run left behind,
+  which could have another partitioning.
 * **Snapshots of dbt** (`SnapshotUpdate`): the query of the creation and the two jobs of the update. The columns are those of
   the table the creation makes. Not in the texts: the statement that drops the intermediate table afterwards, and the statements
   by which dbt asks for columns. That the existing table has these columns is a premise the reading states.

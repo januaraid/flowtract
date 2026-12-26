@@ -95,7 +95,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `description`、`friendly_name`、`labels` | 1 | テーブルに付く文と名札 | |
 | `enable_change_history` | 3（増分更新でなければ 1） | 変更の履歴を別に残す。行は変わらないが、最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |
 | `kms_key_name` | 3 | 鍵を使えなければジョブが失敗する | 前提: 実行するアカウントが鍵を使える |
-| `require_partition_filter` | 3 | `requirePartitionFilter` と同じ | 同じ |
+| `require_partition_filter` | 3（分割が無いのに真と書けば断る） | `requirePartitionFilter` と同じ | 同じ |
 | `expiration_timestamp` | 3 | 下の「期限」 | 前提: テーブルを、その時刻より前に読む |
 | `partition_expiration_days` | 3 | 下の「期限」 | `partitionExpirationDays` と同じ |
 | `default_rounding_mode` | 3 | 桁数の指定（`NUMERIC(P, S)`）のある列に書く値の丸め方だけを決める。Dataform が書く作成の文は、列を宣言しない | 前提: テーブルに桁数の指定のある列が無い |
@@ -159,7 +159,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | --- | --- | --- | --- |
 | `partition_by`、`cluster_by` | 3（ビューでは 1） | 行の置き方。`insert_overwrite` では、置き換える行も決める | `field` は列の名前一つ、`granularity` は `hour`・`day`・`month`・`year`、`cluster_by` は 1 つから 4 つの列の名前だけを読み、ほかは断る（テーブルを作る文にそのまま入る）。`date` の列の `hour` も断る。クエリが、その列を、宣言した型（`data_type` が無ければ `date`）で出力しなければ、`translate` が断る。前提: 置き換えの間に読む人がいない（既存のテーブルの分割が違えば、dbt は先に消す） |
 | `partition_by` の `time_ingestion_partitioning` | 4 | 列がテーブルから外れ、取り込みの時刻になる | |
-| `partition_by` の `copy_partitions` | 2 | 分割ごとの複製で、一括では置き換わらない。すべて成功すれば、残る行は、まとめて置き換えたときと同じ | まとめて置き換える文として扱う。`partitions` を書いたもの、`int64` の列、ほかの方式は断る。分割の値が NULL か 1000 年より前の行は、実行時エラーとして扱う。前提: 既存のテーブルの分割と列の並びが同じで、複製のジョブがすべて成功する。ジョブが途中で失敗した実行は、保証に含まない |
+| `partition_by` の `copy_partitions` | 2 | 分割ごとの複製で、一括では置き換わらない。すべて成功すれば、残る行は、まとめて置き換えたときと同じ | まとめて置き換える文として扱う。`partitions` を書いたもの、`int64` の列、ほかの方式は断る。分割の値が NULL か 1000 年より前の行は、実行時エラーとして扱う。更新のクエリの結果が、対象のテーブルと同じ列を、同じ型と制限で、同じ順に持たなければ、変換が断る（複製のジョブは型を変換しない）。前提: 既存のテーブルの分割と列の並びが同じで、複製のジョブがすべて成功する。ジョブが途中で失敗した実行は、保証に含まない |
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
 | `partition_expiration_days` | 3（ビューでは 1） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
 | `enable_change_history` | 3（増分更新と snapshot でなければ 1、ビューでは 4） | 履歴を別に残す。最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する。ビューでは、dbt が文を送る前に止まる。マテリアライズドビューでは送られない | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |

@@ -188,7 +188,8 @@ External obligations (not established by Lean):
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
-  and the expiration of partitions. A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
+  and the expiration of partitions. A column of the new table keeps the rounding mode of the source, whatever `default_rounding_mode` the statement writes
+  (observed for LIKE; for COPY only the documents say it). A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
   pipeline makes with one of the others (`Translate.takenFault?`). That a statement succeeds, and that a source outside the pipeline has none of
   them, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
@@ -395,7 +396,10 @@ External obligations (not established by Lean):
     dbt sends once more, with these statements or with the view for the latest version of a model, and a query that cannot be sent
     without its script are refused where they could change a table or fail (`Dbt.repeatProblems`). That the query of the creation and the query of an update have the same columns,
     as the tool compares them, is checked (`Translate.Script.keepsColumns`); that the table that is really
-    there has them is confirmed outside. With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
+    there has them is confirmed outside. dbt writes the update with the columns it reads after the pre-hooks, and that these are the columns
+    used here is checked (`Translate.Script.readsSame`); that it reads them at this point, and Dataform before it sends anything, is taken
+    from the source code of the examined versions. That a copy job of `copy_partitions` takes the columns of its source is taken from the
+    documents; that the source has the columns of the target is checked (`Translate.Script.copiesAlike`). With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
     sees no variable of the script but the one it is given; an update that reads another one is refused
     (`Translate.Script.leaks`), and that nothing else differs there is taken from the documents. The texts were compared with a finite number of runs of the examined
     versions (`Flowtract.Adapter.Script`);
@@ -760,10 +764,12 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Tree.Control.flat_ok`, for any statements and conditions); a loop is written out for a number of rounds computed from the script, and if what is written cannot
   fail, no loop goes on for longer, the script cannot fail, and both succeed in the same states (`GoogleSql.Tree.Control.loops_ok`). No established verification rests on the number, because it needs the
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
-  the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
-  that the query written for the variable of a FOR means what it stands for (`GoogleSql.Tree.Cut.item`). Of the statements written for a condition, for RAISE, and for a DECLARE or SET under a condition,
+  the statements, that the kind of a node and the structure of the syntax tree are right, and that BigQuery divides the text in the same way.
+  The query of a FOR is given to the analyzer too, before every round: there are as many rounds as it has rows, and a round gives the variable the row at its place, or the script is
+  refused (`GoogleSql.Tree.for_round`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition, for RAISE, and for a DECLARE or SET under a condition,
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`,
-  `GoogleSql.Tree.guarded_open`, `GoogleSql.Tree.guarded_shut`); that the tree of the condition in it is the one BigQuery gives the condition, and that these statements together do what `flat_ok` says of a list, is trusted.
+  `GoogleSql.Tree.guarded_open`, `GoogleSql.Tree.guarded_stays`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
+  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that the list `GoogleSql.Tree.Script.items` makes is one of which `written_permits` speaks.
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
   read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`), and that the tree of the
@@ -894,12 +900,16 @@ formal model. What it rests on and does not establish:
   (`Translate.step_preserved`); and the trees permit a run (`Translate.step_run`). These are statements about **one call** of
   `step`. Trusted: that the shell hands the same answers to every call of one run and that an answer is the analyzer's answer to
   its request (matched by identifier only). That the frameworks and BigQuery run the statements of a closure in this way is assumed.
-* **Checks of the conversion that no theorem describes.** The conversion refuses what it cannot interpret. For the following checks it is no theorem that they refuse every
-  case they are meant for; a gap in one of them would let a wrong meaning be verified. That the statements cut out of a script mean what the script means (`GoogleSql.Tree.cutItems`; proved is that
+* **Checks of the conversion that no theorem describes.** The conversion refuses what it cannot interpret. For some of its checks it is no theorem that they refuse every
+  case they are meant for; a gap in one of them would let a wrong meaning be verified. Known are the following; that there is no other has not been shown. That the statements cut out of a script mean what the script means (`GoogleSql.Tree.cutItems`; proved is that
   its text is covered); that a view is not read under `SET @@time_zone` as if the zone were UTC (`Translate.zoneFault?`); that the statements of a transaction do not use the clock in different ways
   (`GoogleSql.Tree.Scope.momentsAfter`, `Translate.clockFault?`); that compile results of
   dbt or Dataform of another project, state or flag are noticed (`Adapter.Dbt.runProblems` and the like); that the statements of an update are read over the columns the creation leaves
-  (`Translate.madeAs`); that what a copied table inherits is noticed (`Translate.copiedLimit`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
+  (`Translate.madeAs`); that what a copied table inherits is noticed (`Translate.copiedLimit`); that a call which BigQuery resolves to another function than the one read, because of letter case
+  or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that a name written with an escape, which the search in the text would miss, is noticed (`GoogleSql.Tree.ownNames`);
+  that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
+  not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
+  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
   (`Translate.standIn`).
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
   query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an

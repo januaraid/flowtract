@@ -118,7 +118,9 @@ theorem itemOf_known {sql whole : String} {known : Declared} {gate : Option Nat}
     · cases h
     · split at h
       · cases h
-      · obtain ⟨_, -, h⟩ := bind_ok.1 h; cases h; exact .inl hk
+      · obtain ⟨_, -, h⟩ := bind_ok.1 h
+        obtain ⟨_, -, h⟩ := bind_ok.1 h
+        split at h <;> (cases h; exact .inl hk)
 
 theorem item_known {sql whole : String} {known : Declared} {c : Cut} {x : ItemKind × String × Declared} (h : c.item sql whole known = .ok x)
     (hk : known.lookup n = none) : x.2.2.lookup n = none ∨ x.1.declares n = true := by
@@ -176,11 +178,11 @@ where
       · exact hh
       · exact holders_hides h2 hh p hp
 
-theorem paramPieces_kept {sql : String} {hides : List String} {gate : Option Nat} (hh : n ∈ hides) : ∀ {ps : List (ProcParam × String)} {known : Declared}
+theorem paramPieces_kept {sql : String} {gate : Option Nat} : ∀ {ps : List (ProcParam × String)} {hides : List String} (_ : n ∈ hides) {known : Declared}
     {r : List Piece × Declared}, paramPieces sql hides gate known ps = .ok r →
       (∀ p ∈ r.1, n ∈ p.hides) ∧ (known.lookup n = none → (∃ p ∈ r.1, p.kind.declares n = true) ∨ r.2.lookup n = none)
-  | [], _, _, h => by cases h; exact ⟨nofun, .inr⟩
-  | (p, e) :: ps, known, r, h => by
+  | [], _, _, _, _, h => by cases h; exact ⟨nofun, .inr⟩
+  | (p, e) :: ps, hides, hh, known, r, h => by
     unfold paramPieces at h
     dsimp only at h
     split at h
@@ -188,7 +190,7 @@ theorem paramPieces_kept {sql : String} {hides : List String} {gate : Option Nat
     · obtain ⟨t, -, h⟩ := bind_ok.1 h
       obtain ⟨r', h2, h⟩ := bind_ok.1 h
       cases h
-      obtain ⟨h4, h5⟩ := paramPieces_kept hh h2
+      obtain ⟨h4, h5⟩ := paramPieces_kept (List.mem_cons_of_mem _ hh) h2
       refine ⟨fun q hq => ?_, fun hk => ?_⟩
       · rcases List.mem_cons.1 hq with rfl | hq
         · exact hh
@@ -368,7 +370,14 @@ theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {
     · obtain ⟨x, h1, h⟩ := bind_ok.1 h
       cases h
       exact ⟨by simp [hh], .inr ⟨hg.ended, hg.unknown⟩⟩
-  · rename_i s _ _ _ _ _ _ _ _
+  · obtain ⟨x, h1, h⟩ := bind_ok.1 h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
+    cases h
+    refine ⟨by simp [hh], ?_⟩
+    rcases item_known h1 hg.unknown with h2 | h2
+    · exact .inr (hg.typed after_ended h2)
+    · exact .inl ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.2 rfl), h2⟩
+  · rename_i s _ _ _ _ _ _ _ _ _
     by_cases h1 : (s.sets.any fun n => st.hides.contains (variableKey n)) = true
     · rw [ite_eq_left h1] at h; cases h
     · rw [ite_eq_right h1] at h

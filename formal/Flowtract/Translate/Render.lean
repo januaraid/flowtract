@@ -349,7 +349,7 @@ def projectAsk : Ask :=
 
 /-- 意味: 契約の書く名前に、データセットから始まり、プロジェクトの無いものがあること。 -/
 def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
-  (c.callee.fn :: (c.callee.model.toList ++ c.procedure?.toList)).any fun n => (routine? n).any (·.1.length == 1)
+  (c.callee.fn :: c.callee.model.toList).any (fun n => (routine? n).any (·.1.length == 1)) || c.procedure?.any fun n => (GoogleSql.routineParts n).length == 2
 
 /-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
 def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=

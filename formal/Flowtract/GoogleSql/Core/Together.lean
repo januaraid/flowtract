@@ -15,8 +15,8 @@ size exceeds INT64. If these could not hold together, the goal would be true for
 `calm` fails for a plan that measures the size of something that is there without any input: of
 rows written in the query, of the rows of an external table function, of a text in a row of an
 aggregation without keys. A COUNT over no row is 0 whatever is computed beside it (`Rel.still`), so a filter
-by a variable of a script or by a subquery below a COUNT passes. Elsewhere the statement would be false in general (64 joined tables of two
-written rows have 2 ^ 64 rows), and one run has to be computed (`Closure.SizeFits` is decidable).
+by a variable of a script or by a subquery below a COUNT passes. `calm = false` says only that this computation does not show it: the premises may still hold together (they need
+not: 64 joined tables of two written rows have 2 ^ 64 rows), and one run has to be computed (`Closure.SizeFits` is decidable).
 
 The premises **the author** states are not covered: that they can hold together is shown by the
 witness every accepted proof carries. Empty tables are the least of all witnesses; examples with

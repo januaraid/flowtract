@@ -89,10 +89,11 @@ def assess (inp out err : IO.FS.Stream) : IO UInt32 := do
 `flowtract-translate --converse`: the first line is the hand-over of `translate` (`flowtract-translate-input/2`) without answers, the
 requests and the answers go as above, and the last line is the step `final` of `translate` or, where the collected answers give no
 translation (`Assess.collected`), `{"schema":"flowtract-translate-step/1","kind":"rounds"}`: the shell then goes on in rounds.
-`--collect` says `collected` in the place of `final`: the verifier makes the translation again from the answers. -/
+`--collect` says `collected` in the place of `final`: the verifier makes the translation again from the answers. The member `used` names
+the answers the translation was made from (`Session.forTarget`); the shell hands on these alone. -/
 
 partial def converseLoop (sha : ByteArray → String) (inp out err : IO.FS.Stream) (i : StepInput) (whole : Bool)
-    (s : Assess.Session sha) (turn : Assess.Turn) (answers : List Response) : IO UInt32 := do
+    (s : Assess.Session sha) (turn : Assess.Turn) : IO UInt32 := do
   let say (j : Lean.Json) : IO Unit := do out.putStr j.compress; out.putStr "\n"; out.flush
   match turn with
   | .need requests =>
@@ -101,11 +102,12 @@ partial def converseLoop (sha : ByteArray → String) (inp out err : IO.FS.Strea
     | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
     | .ok more =>
       let (s, turn) := s.next more
-      converseLoop sha inp out err i whole s turn (more.reverse ++ answers)
+      converseLoop sha inp out err i whole s turn
   | _ =>
     let kind (k : String) := Lean.Json.mkObj [("schema", "flowtract-translate-step/1"), ("kind", .str k)]
-    say (match Assess.collected sha i s.asked answers.reverse with
-      | some o => if whole then stepJ o else kind "collected"
+    let answers := s.forTarget (s.base.target.getD i.target)
+    say (match Assess.collected sha i s.asked answers with
+      | some o => (if whole then stepJ o else kind "collected").setObjVal! "used" (.arr (answers.map fun a => .str a.id).toArray)
       | none => kind "rounds")
     pure 0
 
@@ -118,6 +120,6 @@ def converse (whole : Bool) (inp out err : IO.FS.Stream) : IO UInt32 := do
       out.putStr "{\"kind\":\"rounds\",\"schema\":\"flowtract-translate-step/1\"}\n"; out.flush; pure 0
     | .ok b =>
       let (s, turn) := Assess.Session.start b
-      converseLoop _ inp out err i whole s turn []
+      converseLoop _ inp out err i whole s turn
 
 end Translator
