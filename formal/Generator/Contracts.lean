@@ -123,13 +123,13 @@ def contract (env : Environment) (constant : String) (index : Nat) (e : Expr) (d
 project or of the formal package (and not of the Lean distribution). -/
 def read (env : Environment) (own : Name → Bool) (constant : Name) : IO (Except String (List Flowtract.Translate.ContractDecl)) := do
   let c := constant.toString
-  if let some t := shapeFault? env then
-    return .error s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
   let some ci := env.find? constant | return .error (absent c)
   let typeOk := match peel ci.type with
     | .app (.const ``List _) (.const ``Contract _) => true
     | _ => false
   if !typeOk then return .error s!"{c}: the type of the constant is not List Flowtract.GoogleSql.Core.Contract"
+  if let some t := shapeFault? env then
+    return .error s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
   let some value := ci.value? | return .error s!"{c}: the constant has no value"
   let elements ← match list c value with
     | .ok es => pure es

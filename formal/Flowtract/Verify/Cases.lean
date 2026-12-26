@@ -1,5 +1,5 @@
 import Flowtract.Verify
-import Flowtract.GoogleSql.Core.Paths
+import Flowtract.GoogleSql.Core.PathCheck
 import Flowtract.GoogleSql.Core.ViewReads
 
 /-!
@@ -185,8 +185,46 @@ structure Program.WellTyped (P : Program) (all : List GoogleSql.Core.Contract) :
   states : P.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = P.nodes.states.map fun x => (x.1, x.2.cols)
   among : ∀ x ∈ P.among, x.1 ∈ P.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ P.inputs.map (·.table)
 
-instance : Decidable (P.WellTyped all) :=
-  decidable_of_iff (_ ∧ _ ∧ _) ⟨fun h => ⟨h.1, h.2.1, h.2.2⟩, fun h => ⟨h.1, h.2, h.3⟩⟩
+/-- 意味: 入力テーブルの宣言を、名前から引ける木にしたもの。同じ名前が 2 度あれば、先のものが残る。 -/
+def knownOf : List Schema.Table → NameTree Known
+  | [] => .leaf
+  -- The name is taken from the declaration by matching: the kernel then computes its number once for the tree and the queries that read it.
+  | ⟨n, cols, e⟩ :: rest => (knownOf rest).insert n ⟨true, (modelColumns ⟨n, cols, e⟩).map (·.2)⟩
+
+theorem knownOf_eq : ∀ ts : List Schema.Table, knownOf ts = .ofList (ts.map fun t => (t.table, ⟨true, (modelColumns t).map (·.2)⟩))
+  | [] => rfl
+  | t :: rest => by rw [knownOf, knownOf_eq rest]; rfl
+
+/-- 意味: パイプラインの入力テーブルの宣言を、名前から引ける木にしたもの。 -/
+def Program.known (P : Program) : NameTree Known := knownOf P.inputs
+
+theorem Program.known_find (n : String) : (P.known.find n).map (·.cols) = (P.decls all).tables n := by
+  unfold Program.known
+  rw [knownOf_eq, NameTree.find_ofList]
+  simp only [Program.decls, Model.decls, decide_nameEq, List.find?_map, Option.map_map, Function.comp_def]
+
+theorem Program.known_isSome {n : String} : (P.known.find n).isSome = true ↔ n ∈ P.inputs.map (·.table) := by
+  unfold Program.known
+  rw [knownOf_eq, NameTree.find_ofList]
+  simp [List.find?_isSome]
+
+/-- 意味: `Program.WellTyped` の判定。どの名前も、入力テーブルの木から引く。 -/
+def Program.wellTypedB (P : Program) (all : List GoogleSql.Core.Contract) : Bool :=
+  let T := P.known
+  P.nodes.wellTypedIn (P.decls all) T &&
+    decide (P.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = P.nodes.states.map fun x => (x.1, x.2.cols)) &&
+    P.among.all fun x => (T.find x.1).isSome && !x.2.isEmpty && x.2.all fun r => (T.find r).isSome
+
+/-- 題名: 名前を木から引く判定が真であることは、パイプラインの形が整っていることと同じである -/
+theorem Program.wellTypedB_iff : P.wellTypedB all = true ↔ P.WellTyped all := by
+  unfold Program.wellTypedB
+  simp only [Bool.and_eq_true, Stages.wellTypedIn_iff (P.known_find (all := all)), decide_eq_true_eq, List.all_eq_true, Program.known_isSome,
+    Bool.not_eq_true', and_assoc]
+  have e (l : List String) : l.isEmpty = false ↔ l ≠ [] := by cases l <;> simp
+  simp only [e]
+  exact ⟨fun h => ⟨h.1, h.2.1, h.2.2⟩, fun h => ⟨h.1, h.2, h.3⟩⟩
+
+instance : Decidable (P.WellTyped all) := decidable_of_iff _ P.wellTypedB_iff
 
 private theorem lookup_states {ss : List Schema.Table} {us : List (String × Update)}
     (h : ss.map (fun t => (t.table, (modelColumns t).map (·.2))) = us.map fun x => (x.1, x.2.cols)) (p : Case) (n : String) :
