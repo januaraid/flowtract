@@ -253,6 +253,11 @@ Flowtract.GoogleSql.Core`; goals and proofs are written again (below).
   `LIMIT` and the number of turns of a loop, and checks each of them in a node whose name ends with `#guess`. Where such a check fails, the script itself need not
   fail: the counterexample is never confirmed as `.written`, and the report says that the reading of the script does not hold for its input
   (first line, `counterexamples[].reason`, `ownCheck`).
+- **A failing MERGE is shown as one.** Where several rows of the source of a MERGE match one row of the table, the report names the MERGE and its
+  table, the values matched, that row and the rows of the source, instead of a subquery inside an expression (`outcome.cause.merge`; the code of
+  the error is `mergeSourceRows` there, not `scalarSubqueryRows`). The data still say `.early`. The kernel confirms that the MERGE can fail; the
+  rows are computed by Flowtract.
+- **A failing run "has no successful result"**, where the report said that it writes no result: what earlier statements of the run wrote may stay.
 - **A counterexample with the reference `.written`** is confirmed only if the error it shows, and the
   cause it states, are among the reasons why the SQL evaluated as written has no result. Evidence written
   with a source build between `v0.1.0-dev.4` and this one may have to be written again; the reasons are

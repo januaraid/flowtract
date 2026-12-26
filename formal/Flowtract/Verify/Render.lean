@@ -412,7 +412,7 @@ def headline (target : String) (o : Cli.Outcome) (misread : Bool := false) : Str
   | .checked _ | .delivered => "VERIFICATION NOT ESTABLISHED: no verification was requested."
 
 /-! What is proved about the resolved statements for a confirmed counterexample, per case: said with the counterexample
-(`Counterexample.inSqlText`) and in the trust boundary. -/
+(`inSqlText`) and in the trust boundary. -/
 
 /-- A result of the evaluation as written (`counterexample_run`). -/
 def inSqlSuccess : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved."
@@ -687,12 +687,6 @@ def realizabilityText : String :=
 （`counterexample_run`、`counterexample_run_failed`）。 -/
 def Counterexample.inSql (cx : Counterexample) : Bool := cx.reference == .written
 
-/-- 意味: 解析木の意味について述べる文。成功した結果、エラー、早い評価に依るものを分ける。 -/
-def Counterexample.inSqlText (cx : Counterexample) : String := match cx.reference, cx.shown with
-  | .written, .success _ => inSqlSuccess
-  | .written, .failure _ => inSqlFailure
-  | .early, _ => inSqlEarly
-
 /-- **What a confirmed counterexample says about the execution context.** The data state the day of the run where
 it matters, and every answer of external processing the run uses; what they do not state was shown not to matter
 (`Counterexample.Presents.shows`). The choices of the engine are in the proof only.
@@ -755,6 +749,52 @@ def tableColumnsOf (i : Input) (p : Case) (table : String) : List String × List
   | some t => (keptNames t, keptTypes t)
   | none => statementColumns i p table
 
+/-- 意味: MERGE のソースの列（解析器の答えの、結合の右側の列）。`GoogleSql.Tree.actScan` の作る走査から読む。 -/
+def mergeSource : GoogleSql.Tree.Scan → Option (List GoogleSql.Tree.Col)
+  | .project _ _ q => mergeSource q
+  | .join _ "FULL" _ r _ _ => some r.head.all.dropLast
+  | _ => none
+
+/-- **A failing MERGE, as a person knows it.**
+
+意味: 失敗した MERGE について、報告に示すもの。
+* `table` — MERGE が書くテーブル。
+* `columns`、`source` — テーブルの列とソースの列の、名前と型の名前。
+* `clash` — 失敗を示す行。求められなければ「なし」。 -/
+structure FailingMerge where
+  table : String
+  columns : List String × List String
+  source : List String × List String
+  clash : Option MergeClash
+
+/-- 意味: 反例の述べる原因が、複数の行が対応する MERGE の失敗なら、その内容。 -/
+def failingMerge (i : Input) (cx : Counterexample) : Option FailingMerge :=
+  cx.cause.bind fun c =>
+    let m := cx.model i.model
+    if !cx.failsInMerge m c then none else
+    let table := (i.translation.trees.findSome? fun s => ((s.2.every s.1).find? (·.name == c.node)).map fun x => Translate.copiedFrom (Translate.writtenTable s.1 x)).getD c.node
+    let clash := cx.mergeClash m c
+    let old := statementColumns i cx.case (c.node ++ "#old")
+    let src := (((i.translation.goal.trees.nodes cx.case).find? (·.name == c.node ++ "#acts")).bind (mergeSource ·.stmt.scan)).getD []
+    let width := clash.elim 0 fun k => (k.partners.head?.map (·.length)).getD 0
+    some { table, clash, columns := (old.1.dropLast, old.2.dropLast)
+           source := if src.length == width then (src.map (·.name), src.map fun c => match GoogleSql.Tree.sqlType c.type with | .ok t => t.text | .error _ => "") else ([], []) }
+
+/-- 意味: `failingMerge` の、ON が比べる列の値。テーブルの列、ソースの列、値。 -/
+def FailingMerge.keys (f : FailingMerge) : List (String × String × GoogleSql.Core.Value) :=
+  (f.clash.elim [] (·.equal)).map fun x => ((f.columns.1[x.1]?).getD s!"column {x.1}", (f.source.1[x.2.1]?).getD s!"column {x.2.1}", x.2.2)
+
+/-- 意味: 失敗した MERGE の文書。 -/
+def FailingMerge.json (f : FailingMerge) : Json :=
+  .obj [("table", .str f.table), ("confirmedByKernel", .bool false),
+    ("certain", (f.clash.map (.bool ·.certain)).getD .null),
+    ("keys", .arr (f.keys.map fun x => .obj [("column", .str x.1), ("sourceColumn", .str x.2.1), ("value", valueJson x.2.2)])),
+    ("columns", strs f.columns.1), ("columnTypes", strs f.columns.2),
+    ("row", (f.clash.map fun k => .arr (k.row.map valueJson)).getD .null),
+    ("sourceColumns", strs f.source.1), ("sourceColumnTypes", strs f.source.2),
+    ("sourceRows", (f.clash.map (rowsJson ·.partners)).getD .null),
+    ("text", .str (mergeRowsText f.clash.isSome))]
+
 /-- **The stated cause of a failing run as a document.** `confirmed` says whether the
 candidate was confirmed: only then is the cause a confirmed fact.
 
@@ -764,7 +804,8 @@ def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSq
   let source := cx.sourceOf (cx.model i.model) c
   let t := (source.map (tableColumnsOf i cx.case)).getD ([], [])
   .obj ([("confirmedByKernel", .bool confirmed)] ++
-    causeMembers (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 cx c ++
+    causeMembers (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 ((failingMerge i cx).map (·.table)) cx c ++
+    [("merge", ((failingMerge i cx).map (·.json)).getD .null)] ++
     -- the table the row is a row of (`sourceOf_fact`), and its columns
     [("sourceTable", optStr source), ("rowColumns", strs t.1), ("rowColumnTypes", strs t.2)] ++
     [("text", .str (if confirmed then causeScope
@@ -868,6 +909,12 @@ def Counterexample.ownCheck (cx : Counterexample) (m : Model) : Option Bool := m
   | .failure _, .early, none => if m.nodes.any (GoogleSql.Core.isGuess ·.1) then some false else none
   | _, _, _ => none
 
+/-- 意味: 解析木の意味について述べる文。成功した結果、エラー、早い評価に依るもの、MERGE の失敗を分ける。 -/
+def inSqlText (i : Input) (cx : Counterexample) : String := match cx.reference, cx.shown with
+  | .written, .success _ => inSqlSuccess
+  | .written, .failure _ => inSqlFailure
+  | .early, _ => if (failingMerge i cx).isSome then mergeSqlText else inSqlEarly
+
 /-- **The data of a counterexample as a document**: per declared input table the names of
 the columns of the value model and the rows; the days of the run and the answers of external processing it assumes;
 the presented outcome (the output table with the column names of the target, or the error with its place, if stated);
@@ -898,8 +945,8 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
           ("columns", strs (targetColumns i)), ("columnTypes", strs (targetTypes i)),
           ("rows", rowsJson t), ("change", changeJson i cx)]
       | .failure e => .obj [("kind", .str "failure"),
-          ("text", .str "a run-time error of the formal SQL semantics is possible: such a run fails and writes no result"),
-          ("error", .obj [("code", .str (errorCode e)), ("text", .str (errorText e))]),
+          ("text", .str failureText),
+          ("error", errorJson (failingMerge i cx).isSome e),
           ("cause", match cx.cause with
             | some c => causeJson i confirmed cx c
             | none => .null),
@@ -910,7 +957,9 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
             | some b => .obj [("certain", .bool b), ("text", .str (ownCheckText b))]
             | none => .null)]),
     ("evaluation", .obj [("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
-      ("text", .str (referenceText cx.reference))]),
+      ("text", .str (match failingMerge i cx with
+        | some f => mergeEvaluationText (f.clash.map (·.certain))
+        | none => referenceText cx.reference))]),
     ("authorNote", .obj [("text", .str cx.note),
       ("checkedByFlowtract", .bool false)])] ++ branchFields i cx
 
@@ -1113,7 +1162,7 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
       ("inRealEnvironment", .str "notConfirmed"),
       ("text", .str realizabilityText),
       ("runOfTheSql", .obj ((en.fact.bind (·.counterexample)).map (fun cx =>
-        [("proved", .bool cx.inSql), ("text", .str (cx.inSqlText))]) |>.getD [])),
+        [("proved", .bool cx.inSql), ("text", .str (inSqlText i cx))]) |>.getD [])),
       ("unfitColumns", .arr (((en.fact.bind (·.counterexample)).map fun cx =>
         (unfitColumns i.model cx).map fun x =>
           .obj [("table", .str x.1), ("column", .str x.2)]).getD [])),
@@ -2057,14 +2106,30 @@ def factProblems (i : Input) (role : String) (f : TheoremFact) : List String :=
 def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : List String :=
   [(if confirmed then "          cause CONFIRMED by the kernel (one cause, not the only possible one): "
      else "          cause stated by the author (NOT confirmed): ") ++
-      "node " ++ c.node ++ "; " ++ placeText (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 cx c ++
+      "node " ++ c.node ++ "; " ++ placeText (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 ((failingMerge i cx).map (·.table)) cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
-      "; error: " ++ errorText c.at_.err]
+      "; error: " ++ if (failingMerge i cx).isSome then mergeErrorText else errorText c.at_.err]
 
 def tableLines (indent : String) (columns : List String) (t : Table) : List String :=
   [indent ++ "columns: " ++ (if columns.isEmpty then "(by position)" else ", ".intercalate columns)] ++
   (if t.isEmpty then [indent ++ "(no rows)"] else
     t.map fun r => indent ++ "row: " ++ ", ".intercalate (r.map valueText))
+
+/-- 意味: 文の報告での、失敗した MERGE の行。 -/
+def mergeLines (f : FailingMerge) : List String :=
+  match f.clash with
+  | none => ["          " ++ mergeRowsText false]
+  | some k =>
+    ["          rows of this failure (computed by Flowtract from the data, NOT confirmed by the kernel)" ++ (if f.keys.isEmpty then "" else ", matched by " ++
+        ", ".intercalate (f.keys.map fun x => x.1 ++ " = " ++ x.2.1 ++ " of the source = " ++ valueText x.2.2)) ++ ":",
+      "            the row of " ++ f.table ++ " before the MERGE:"] ++ tableLines "              " f.columns.1 [k.row] ++
+      ["            the " ++ toString k.partners.length ++ " rows of the source that match it:"] ++ tableLines "              " f.source.1 k.partners
+
+/-- 意味: 失敗した MERGE の、早い評価との関係を、短く言ったもの。 -/
+def mergeWord : Option Bool → String
+  | some true => "certain for the rows shown above; it does not rest on an early evaluation"
+  | some false => "possible: the documentation of BigQuery does not settle whether a MERGE fails for these rows; it does not rest on an early evaluation"
+  | none => "possible: whether it is certain is not known"
 
 /-- 意味: 条件の評価の位置についての主張を、短く言ったもの。意味は、報告の反例についての注意（`counterexampleNotes`）にある。 -/
 def referenceWord : Reference → String
@@ -2079,16 +2144,24 @@ def counterexampleNotes (i : Input) : List String :=
   let note (head : String) (p : Counterexample → Bool) (text : String) : List String := if cxs.any p then ["  - " ++ head ++ ": " ++ text] else []
   let fails (cx : Counterexample) : Bool := match cx.shown with | .failure _ => true | .success _ => false
   let written (cx : Counterexample) : Bool := cx.reference == .written
+  let merges (cx : Counterexample) : Bool := (failingMerge i cx).isSome
+  let early (cx : Counterexample) : Bool := !written cx && !merges cx
+  let ends (r : Option Bool) (cx : Counterexample) : Bool := (failingMerge i cx).any fun f => f.clash.map (·.certain) == r
   if cxs.isEmpty then [] else
   ["", "About the counterexamples of this report (said once; \"below\" and \"here\" mean the data printed with a counterexample):"] ++
     note "what it is" (fun _ => true) counterexampleScope ++
     note "its input" (fun _ => true) realizabilityText ++
     note "its run" (fun _ => true) i.contextText ++
     note "in the written order" written (referenceText .written) ++
-    note "may rest on an early evaluation" (!written ·) (referenceText .early) ++
+    note "may rest on an early evaluation" early (referenceText .early) ++
     note "the SQL, for a successful run in the written order" (fun cx => written cx && !fails cx) inSqlSuccess ++
     note "the SQL, for a failing run in the written order" (fun cx => written cx && fails cx) inSqlFailure ++
-    note "the SQL, for a run that may rest on an early evaluation" (!written ·) inSqlEarly ++
+    note "the SQL, for a run that may rest on an early evaluation" early inSqlEarly ++
+    note "a failing MERGE" (fun cx => (failingMerge i cx).any (·.clash.isSome)) (mergeRowsText true) ++
+    note "a failing MERGE that is certain" (ends (some true)) (mergeEvaluationText (some true)) ++
+    note "a failing MERGE that the documentation leaves open" (ends (some false)) (mergeEvaluationText (some false)) ++
+    note "a failing MERGE without rows" (ends none) (mergeEvaluationText none) ++
+    note "the SQL, for a failing MERGE" merges mergeSqlText ++
     note "a confirmed cause" (·.cause.isSome) (causeScope ++ " " ++ namesScope) ++
     note "no cause" (fun cx => fails cx && cx.cause.isNone) noCauseText ++
     note "rows that appeared or are gone" (fun cx => (cx.change i.model).isSome) changeText ++
@@ -2128,13 +2201,16 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
               ["        rows that are gone after this run:"] ++ tableLines "          " (targetColumns i) c.removed
           | none => [])
     | .failure e =>
-      ["        result of the run in the formal model: FAILURE is possible, by " ++ errorText e ++ " (a failing run writes no result)"] ++
+      ["        result of the run in the formal model: FAILURE is possible, by " ++ (if (failingMerge i cx).isSome then mergeErrorText else errorText e) ++
+          " (such a run has no successful result; what statements before the failing one wrote may stay, except inside a transaction that is rolled back)"] ++
         (match cx.cause with
-          | some c => causeLines i confirmed cx c
+          | some c => causeLines i confirmed cx c ++ (failingMerge i cx).elim [] mergeLines
           | none => ["          (the data state no cause, so none is confirmed)"]) ++
         ((cx.ownCheck (cx.model i.model)).map fun b => "          NOTE: " ++ ownCheckText b).toList) ++
   branchLines i cx ++
-  [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference] ++
+  (match failingMerge i cx with
+    | some f => ["        the failure of the MERGE is " ++ mergeWord (f.clash.map (·.certain))]
+    | none => [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference]) ++
   (if cx.note.isEmpty then [] else
     ["        note of the author (an explanation, NOT checked by Flowtract): " ++ cx.note])
 

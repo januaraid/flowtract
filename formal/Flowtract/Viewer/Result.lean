@@ -111,11 +111,12 @@ def placeWord : String → String
   | "scan" => "テーブルの読み取り" | "values" => "書かれた行の並び" | "filter" => "行の条件（WHERE、HAVING、QUALIFY、または結合条件の片側についての部分）"
   | "project" => "SELECT の列の計算" | "join" => "結合の条件" | "aggregate" => "グループ化と集計" | "window" => "ウィンドウ関数" | "unnest" => "UNNEST"
   | "union" => "UNION ALL" | "distinct" => "重複の除去（DISTINCT）" | "limit" => "ORDER BY と LIMIT" | "recursion" => "再帰の問い合わせ（WITH RECURSIVE）" | "subquery" => "式の中の副問合せ"
-  | "externalCall" => "外部の処理の呼び出し" | w => w
+  | "externalCall" => "外部の処理の呼び出し" | "merge" => "MERGE" | w => w
 
 /-- The step of the SQL a cause names. -/
 def stepText (cause : Json) : H :=
   let q := J.get cause "place"
+  if J.has cause "merge" then [code (J.s (J.get cause "merge") "table"), " への MERGE"] else
   if J.has q "outputColumn" then ["SELECT の列 ", code (J.s q "outputColumn")] else [.text (placeWord (J.s q "operator"))]
 
 /-- The cells of the row a cause names, as values; a column the step had not computed yet says so. -/
@@ -211,6 +212,27 @@ def assumesRun (ct : Json) : Bool := !(J.l (J.get ct "assumedAnswers") "answers"
 /-- What the confirmed cause of an error in the order of the analyzed query does not say about BigQuery; shown beside the cause. -/
 def orderNote : String := "これは、SQL を解析した結果の順に計算した場合です。HAVING、QUALIFY、LIMIT などが除く行やグループについては、BigQuery がこの計算をせず、エラーにならないことがあります。"
 
+/-- Whether a cause is the failure of a MERGE in which several rows of the source match one row of the table. -/
+def isMerge (cause : Json) : Bool := J.has cause "merge"
+
+/-- Whether a counterexample may rest on an evaluation that is earlier than the SQL has it, or on what the documentation leaves open. The data of a
+failing MERGE always claim the first; the failure is certain where the rows say so. -/
+def mayFail (ct : Json) : Bool :=
+  J.s (J.get ct "evaluation") "reference" == "earlyEvaluation" && !J.has (J.get (J.get (J.get ct "outcome") "cause") "merge") "certain"
+
+/-- The rows that make a MERGE fail: a row of the table and the rows of the source that match it. Computed, not confirmed by the kernel. -/
+def mergeView (cause : Json) : H :=
+  let x := J.get cause "merge"
+  let keys := J.l x "keys"
+  when (isMerge cause) ([el .p ["テーブルの 1 行に、ソースの複数の行が対応します。",
+      if J.null? x "certain" then "失敗が確かなものかどうかは分かりません。" else if J.has x "certain" then "次の行については、句の当てはまる行が 2 行以上あり、テーブルの行を書くので、MERGE は失敗します。"
+        else "この場合に BigQuery が失敗するかどうかは、公式の文書からは決まりません。"] "" [.mark .role "merge"]]
+    ++ if J.null? x "row" then [el .p ["どの行が失敗させるかは分かりません。"]] else
+      [el .p ["次の行は、Flowtract がデータから計算したもので、カーネルが確認した事実ではありません。"] "meta"]
+      ++ when (!keys.isEmpty) [el .p ("対応を決めた値: " :: commas (keys.map fun k => [code (J.s k "column"), " = ", code (valText (J.get k "value"))]))]
+      ++ [el .div [code (J.s x "table"), .text "（MERGE の前の行）"] "meta", rowsTable (J.l x "columns") (J.l x "columnTypes") [J.get x "row"] none,
+        el .div [.text "対応するソースの行"] "meta", rowsTable (J.l x "sourceColumns") (J.l x "sourceColumnTypes") (J.l x "sourceRows") none])
+
 /-- What was confirmed about a violation: the step and the row of an error the model confirmed, that a contract permits an assumed
 failure, or only that the condition is violated. -/
 def causeView (ct : Json) (early : Bool) : H :=
@@ -226,7 +248,7 @@ def causeView (ct : Json) (early : Bool) : H :=
     [h5 "確認された原因", el .div ([el .p (Node.text (if rowMarked ct cause then "印（◀）の行から " else if (J.l cause "row").isEmpty then "処理の途中で、" else "処理の途中の次の行から ")
             :: stepText cause ++ (if J.has place "callText" then
           .text " を計算するとき、" :: code (J.s place "callText") "cxval" :: operandsText cause ++ [.text (" が" ++ end')] else [.text (" を計算するときに、" ++ end')] : H))]
-        ++ row)] ++ when (!early) [el .p [orderNote] "" [.mark .role "order"]]
+        ++ row)] ++ when (!early && !isMerge cause) [el .p [orderNote] "" [.mark .role "order"]] ++ mergeView cause
   else [h5 "確認された違反",
     if J.s out "kind" == "success" then el .p ["この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。"]
     else el .p ["この入力に対して、実行が失敗し得ます。失敗する箇所は特定していません。"]]
@@ -266,7 +288,7 @@ def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat)
   let kind := J.s out "kind"
   let error := J.get cause "error"
   let source := J.s cause "sourceTable"
-  let early := J.s (J.get ct "evaluation") "reference" == "earlyEvaluation"
+  let early := J.s (J.get ct "evaluation") "reference" == "earlyEvaluation" && !isMerge cause
   let ds := sqlDifferences sr
   let holds := J.get x "premisesThatHold"
   let confirmed := J.get x "confirmed"
@@ -282,8 +304,8 @@ def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat)
           ++ when (!ds.isEmpty) [el .p ["列の名前は仕様のものです。SQL の出力の列は、次の位置で仕様と違います。"], columnDifferences ds "仕様" "SQL"]
           ++ [rowsTable (J.l out "columns") (J.l out "columnTypes") (J.l out "rows") none] ++ changeView sr out
         else [h5 "実行時エラー", el .p [if known && J.some? error then jaInline sr (J.s error "text")
-          else if kind == "failure" then "許される実行の 1 つが失敗し、その実行の結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
-    ++ causeView ct early
+          else if kind == "failure" then "許される実行の 1 つが失敗し、その実行に成功した結果はありません。失敗した文より前の文が書いたものは、残ることがあります（取り消されるトランザクションの中を除く）。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
+    ++ causeView ct (mayFail ct)
     ++ when early (el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]
       :: when (J.some? (J.get out "ownCheck")) (jaText sr (J.s (J.get out "ownCheck") "text")))
     ++ c.sqlView k sr (if known then J.s cause "node" else "")

@@ -94,6 +94,22 @@ reading_phrase vvFailingValues (k : Verify.FailingCall) : "{k}のオペランド
 reading_phrase vvFailingMk (f : Core.Fn) (es : List Core.Expr) (vs : List Value) : "関数：{f}、オペランド：{es}、値：{vs}からなる失敗する呼び出し" := Verify.FailingCall.mk f es vs
 reading_phrase vvCallOf (m : Verify.Model) (cx : Verify.Counterexample) (c : NodeCause) : "{m}での反例{cx}について{c}から計算した、失敗する呼び出し（示せなければ値なし）" := cx.callOf m c
 reading_phrase vvSourceOf (m : Verify.Model) (cx : Verify.Counterexample) (c : NodeCause) : "{m}での反例{cx}について{c}の行を持つ入力テーブルの名前（入力テーブルの行でなければ値なし）" := cx.sourceOf m c
+reading_noun vvMergeSides : "失敗した MERGE の内容" note "MERGE の規則、MERGE の前のテーブルの行、ソースの行、ON の条件。" := Verify.MergeSides
+reading_phrase vvSidesRules (s : Verify.MergeSides) : "{s}のうちの規則" := s.rules
+reading_phrase vvSidesOld (s : Verify.MergeSides) : "{s}のうちの、テーブルの行" := s.old
+reading_phrase vvSidesSource (s : Verify.MergeSides) : "{s}のうちの、ソースの行" := s.source
+reading_noun vvMergeClash : "MERGE を失敗させる行" note "テーブルの行、それに対応するソースの行、失敗が確かかどうか、ON が比べる列の値。" := Verify.MergeClash
+reading_phrase vvClashRow (k : Verify.MergeClash) : "{k}のうちの、テーブルの行" := k.row
+reading_phrase vvClashPartners (k : Verify.MergeClash) : "{k}のうちの、ソースの行" := k.partners
+reading_phrase vvClashCertain (k : Verify.MergeClash) : "{k}による失敗が確かであることの印" := k.certain
+reading_phrase vvMergeSidesOf (m : Verify.Model) (cx : Verify.Counterexample) (c : NodeCause) : "{m}での反例{cx}について{c}から計算した、失敗した MERGE の内容（示せなければ値なし）"
+  note "エンジンが何も選ばない実行で求める。その実行がデータの示すとおりに失敗しなければ、値なし。" := cx.mergeSides m c
+reading_phrase vvMergeClashOf (m : Verify.Model) (cx : Verify.Counterexample) (c : NodeCause) : "{m}での反例{cx}について{c}から計算した、MERGE を失敗させる行（示せなければ値なし）" := cx.mergeClash m c
+reading_noun vvMergeRules : "MERGE の規則" note "どの行が対応し、どの句が当てはまり、何を書くか。" := Core.Merge.Rules
+reading_phrase vvRulesOn (M : Core.Merge.Rules) (a b : Row) : "{M}で、テーブルの行{a}とソースの行{b}が対応することの印" := M.on a b
+reading_phrase vvRulesBoth (M : Core.Merge.Rules) (a b : Row) : "{M}で、対応する行{a}と行{b}に当てはまる句の番号と、句の書く行" note "当てはまる句が無ければ、番号は 0。" := M.both a b
+reading_phrase vvRulesWrites (M : Core.Merge.Rules) (n : Int) : "{M}で、番号{n}の句が行を書くことの印" := M.writes n
+reading_phrase vvRulesSingle (M : Core.Merge.Rules) (old src : Table) : "{M}で、{old}のどの行にも、対応する{src}の行が高々 1 つであるか、どの対応する行にも句が当てはまらない" := M.Single old src
 reading_phrase vvPlanOf (m : Verify.Model) (cx : Verify.Counterexample) (n : String) : "反例{cx}の原因の場所を読むための、{m}のノード{n}の実行計画"
   note "書かれた順の評価について述べる反例では、条件を書かれた位置に置いたもの。そうでなければ、条件を評価される場所に移したもの。" := cx.planOf m n
 reading_phrase vvPlaceIn (p : Option Rel) (c : Core.Cause) : "実行計画{p}の中で{c}の指す演算と式（計画が無いか、式のエラーでなければ値なし）" := Closure.placeIn p c

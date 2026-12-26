@@ -797,7 +797,7 @@ theorem unproved_why (c : Ctx) (k name : String) (q : PropOf) (d p e t : Json) (
   iterate 5 refine List.mem_append_left _ ?_
   exact List.mem_append_right _ (.head _)
 
-/-- 題名: SQL に書かれた位置より早い評価に頼る反例は、そのことと、実際の BigQuery がそう評価するとは限らないことを述べている
+/-- 題名: SQL に書かれた位置より早い評価に頼る反例は、MERGE の対応の失敗でなければ、そのことと、実際の BigQuery がそう評価するとは限らないことを述べている
 
 変数:
 * `c` — ページを作る内容
@@ -806,13 +806,14 @@ theorem unproved_why (c : Ctx) (k name : String) (q : PropOf) (d p e t : Json) (
 * `x` — 反例
 * `sr` — 検証結果
 * `i` — 検証結果の中での、反例の位置 -/
-theorem early_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (h : J.s (J.get (J.get x "content") "evaluation") "reference" = "earlyEvaluation") :
+theorem early_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (h : J.s (J.get (J.get x "content") "evaluation") "reference" = "earlyEvaluation")
+    (hm : isMerge (J.get (J.get (J.get x "content") "outcome") "cause") = false) :
     Says (c.cxView k v x sr i) "この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。" := by
   have hp : ∀ t, Says (el .p [.text t] "" [.mark .role "early"]) t := fun t => has_el (.head _) (has_text _)
   unfold Ctx.cxView; dsimp only
   refine has_el ?_ (hp _)
   iterate 2 refine List.mem_append_left _ ?_
-  exact List.mem_append_right _ (by simp only [h, when, beq_self_eq_true, ite_true]; exact .head _)
+  exact List.mem_append_right _ (by simp only [h, hm, when, beq_self_eq_true, Bool.not_false, Bool.and_self, ite_true]; exact .head _)
 
 /-- 題名: 前提が両立することの証明が、行を持つ入力テーブルの上でないとき、結果はそのことを、どの命題についてかとともに、概要の「別途確認すること」に述べる
 
@@ -880,7 +881,7 @@ theorem contracts_carried (target : String) (n : Option Verify.Status.Verdict) (
 
 /-- What was confirmed about the violation is in every counterexample. -/
 theorem cause_there (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) : ∀ n ∈ causeView (J.get x "content")
-    (J.s (J.get (J.get x "content") "evaluation") "reference" == "earlyEvaluation"), n ∈ (c.cxView k v x sr i).kids := by
+    (mayFail (J.get x "content")), n ∈ (c.cxView k v x sr i).kids := by
   intro n hn
   unfold Ctx.cxView; dsimp only [el, Node.kids]
   iterate 3 refine List.mem_append_left _ ?_
@@ -910,7 +911,7 @@ theorem operand_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
     exact .tail _ (List.mem_append_left _ (in_commas (List.mem_map_of_mem hf) (.tail _ (.tail _ (.head _))) _))
   have hp : ∀ (h rest : H) (A B D : Node), Says (el .div ([el .p (h ++ (A :: B :: operandsText a ++ [D]))] ++ rest)) (valText (J.get o "value")) :=
     fun h rest A B D => has_el (.head _) (has_el (List.mem_append_right _ (List.mem_append_left _ (.tail _ (.tail _ hm)))) (has_el (.head _) (has_text _)))
-  obtain ⟨n, hn, hs⟩ : ∃ n ∈ causeView (J.get x "content") (J.s (J.get (J.get x "content") "evaluation") "reference" == "earlyEvaluation"),
+  obtain ⟨n, hn, hs⟩ : ∃ n ∈ causeView (J.get x "content") (mayFail (J.get x "content")),
       Says n (valText (J.get o "value")) := by
     unfold causeView; dsimp only
     rw [← ha]; simp only [hk, he, ht, Bool.and_false, Bool.false_eq_true, ite_true, ite_false]
@@ -1031,7 +1032,7 @@ theorem confirmed_heading (ct : Json) (early : Bool) :
 /-- 題名: 確認した原因の文は、早い評価か、仮定した答えや実行日に頼る反例では「なり得ます」とし、「印の行から」は印の付いた行があるときだけ述べる
 
 意味: 早い評価に頼る反例では、実際の BigQuery が同じエラーになるとは限らない。外部の処理の答えや実行日を仮定した反例では、仮定と違う実行がエラーになるとは限らない。
-どちらも、エラーになると言い切らない。ほかの反例では、除かれる行やグループについて BigQuery が計算しないことがあると
+どちらも、エラーになると言い切らない。ほかの反例では、複数の行が対応する MERGE の失敗を除いて、除かれる行やグループについて BigQuery が計算しないことがあると
 添える（畳まれていないことは、この命題は述べない）。入力の行に印が無いときは、
 途中の行からか、行の無い処理の途中でと述べる。
 
@@ -1046,19 +1047,20 @@ theorem cause_said (ct : Json) (early : Bool) :
         (early = false → assumesRun ct = false → Says n " がこのエラーになります。" ∨ Says n " を計算するときに、このエラーになります。") ∧
         (rowMarked ct cause = true → Says n "印（◀）の行から ") ∧
         (rowMarked ct cause = false → Says n "処理の途中で、" ∨ Says n "処理の途中の次の行から ") ∧
-        (early = false → ∃ m ∈ causeView ct early, Says m "これは、SQL を解析した結果の順に計算した場合です。HAVING、QUALIFY、LIMIT などが除く行やグループについては、BigQuery がこの計算をせず、エラーにならないことがあります。") := by
+        (early = false → isMerge cause = false → ∃ m ∈ causeView ct early, Says m "これは、SQL を解析した結果の順に計算した場合です。HAVING、QUALIFY、LIMIT などが除く行やグループについては、BigQuery がこの計算をせず、エラーにならないことがあります。") := by
   intro cause hk he
   have hc : Verify.errorCode .external = "externalFailure" := rfl
   rw [hc] at he
   have hb : ¬ (J.has cause "confirmedByKernel" && assumedFailure cause) = true := by simp [assumedFailure, he]
-  have ho : early = false → ∃ m ∈ causeView ct early, Says m orderNote := by
-    intro h
+  have ho : early = false → isMerge cause = false → ∃ m ∈ causeView ct early, Says m orderNote := by
+    intro h hm
     refine ⟨el .p [orderNote] "" [.mark .role "order"], ?_, has_el (.head _) (has_text _)⟩
     unfold causeView; dsimp only
     change _ ∈ (if (J.has cause "confirmedByKernel" && assumedFailure cause) = true then _ else _)
     rw [ite_eq_right hb, ite_eq_left hk]
-    refine List.mem_append_right _ ?_
-    subst h; exact .head _
+    refine List.mem_append_left _ (List.mem_append_right _ ?_)
+    have hm : isMerge (J.get (J.get ct "outcome") "cause") = false := hm
+    subst h; simp only [hm, Bool.not_false, Bool.and_self, when, ite_true]; exact .head _
   suffices hn : ∃ n ∈ causeView ct early,
       (early = true ∨ assumesRun ct = true → Says n " がこのエラーになり得ます。" ∨ Says n " を計算するときに、このエラーになり得ます。") ∧
       (early = false → assumesRun ct = false → Says n " がこのエラーになります。" ∨ Says n " を計算するときに、このエラーになります。") ∧
@@ -1069,7 +1071,7 @@ theorem cause_said (ct : Json) (early : Bool) :
   unfold causeView; dsimp only
   change ∃ n ∈ (if (J.has cause "confirmedByKernel" && assumedFailure cause) = true then _ else _), _
   rw [ite_eq_right hb, ite_eq_left hk]
-  refine ⟨_, List.mem_append_left _ (.tail _ (.head _)), ?_, ?_, ?_, ?_⟩
+  refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (.tail _ (.head _))), ?_, ?_, ?_, ?_⟩
   · intro h
     have hm : (early || assumesRun ct) = true := by simpa using h
     simp only [hm, ite_true]
@@ -1111,17 +1113,17 @@ theorem cause_said (ct : Json) (early : Bool) :
 theorem unconfirmed_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat)
     (h : J.has (J.get (J.get (J.get x "content") "outcome") "cause") "confirmedByKernel" = false) :
     (J.s (J.get (J.get x "content") "outcome") "kind" = "failure" →
-      Says (c.cxView k v x sr i) "許される実行の 1 つが失敗し、その実行の結果は書かれません。" ∧
+      Says (c.cxView k v x sr i) "許される実行の 1 つが失敗し、その実行に成功した結果はありません。失敗した文より前の文が書いたものは、残ることがあります（取り消されるトランザクションの中を除く）。" ∧
         Says (c.cxView k v x sr i) "この入力に対して、実行が失敗し得ます。失敗する箇所は特定していません。") ∧
       (J.s (J.get (J.get x "content") "outcome") "kind" = "success" →
         Says (c.cxView k v x sr i) "この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。") := by
-  have hv : ∀ n ∈ causeView (J.get x "content") (J.s (J.get (J.get x "content") "evaluation") "reference" == "earlyEvaluation"),
+  have hv : ∀ n ∈ causeView (J.get x "content") (mayFail (J.get x "content")),
       ∀ t, Says n t → Says (c.cxView k v x sr i) t := fun n hn t ht => has_el (cause_there c k v x sr i n hn) ht
   unfold causeView at hv; dsimp only at hv
   simp only [h, Bool.false_and, Bool.false_eq_true, ite_false] at hv
   refine ⟨fun hk => ⟨?_, ?_⟩, fun hk => ?_⟩
   · unfold Ctx.cxView; dsimp only
-    refine has_el (k := el .p [.text "許される実行の 1 つが失敗し、その実行の結果は書かれません。"]) ?_ (has_el (.head _) (has_text _))
+    refine has_el (k := el .p [.text "許される実行の 1 つが失敗し、その実行に成功した結果はありません。失敗した文より前の文が書いたものは、残ることがあります（取り消されるトランザクションの中を除く）。"]) ?_ (has_el (.head _) (has_text _))
     iterate 4 refine List.mem_append_left _ ?_
     refine List.mem_append_right _ ?_
     simp [hk, h]

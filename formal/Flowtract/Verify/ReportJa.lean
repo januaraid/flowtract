@@ -256,8 +256,26 @@ def fixed : List (String × String) :=
     ("the input satisfies the declared schemas (every row is one the declared table can hold), the common assumptions of the requirement system and the individual assumptions of this proposition: the set the goal of this proposition is stated under. An individual assumption of another proposition need not hold on it",
      "入力は、宣言されたスキーマ（どの行も、宣言されたテーブルが持ちうるもの）、要件体系の共通の前提、この命題の個別の前提を満たす。この命題の目標に付く前提の集まりである。ほかの命題の個別の前提は、この入力の上で成り立つとは限らない"),
     -- cx.content.outcome.text
-    ("a run-time error of the formal SQL semantics is possible: such a run fails and writes no result",
-     "形式的な SQL の意味論の実行時エラーが起こりうる。そのような実行は失敗し、結果を書かない"),
+    (failureText,
+     "形式的な SQL の意味論の実行時エラーが起こりうる。そのような実行に、成功した結果は無い。失敗した文より前の文が書いたものは、残ることがある（取り消されるトランザクションの中を除く）"),
+    -- cx.content.outcome.error.text
+    (mergeErrorText,
+     "テーブルの 1 行に、ソースの複数の行が対応する MERGE"),
+    -- cx.content.outcome.cause.merge.text
+    (mergeRowsText true,
+     "失敗した MERGE の行。Lean のカーネルは、この MERGE がこのように失敗しうることを確認したが、どの行が失敗させるかは確認していない。行は、エンジンが自分では何も選ばず、示されたとおりに失敗する実行について、Flowtract がデータから計算したものである（Flowtract.Verify.mergeClash_fact）。MERGE の前のテーブルの 1 行と、ON の条件でそれに対応する、ソースの行のすべてである。ほかの行でも失敗しうる。"),
+    (mergeRowsText false,
+     "どの行がこの MERGE を失敗させるかは分からない。エンジンが自分では何も選ばない実行が、示されたとおりには失敗しないか、その行を計算できなかった。この MERGE がこのように失敗しうることは、Lean のカーネルが確認した。"),
+    -- cx.content.evaluation.text
+    (mergeEvaluationText (some true),
+     "この失敗は、早い評価に頼っていない。テーブルの 1 行に、句の当てはまるソースの行が 2 行以上対応し、そのうちの句がその行を書くとき、MERGE は失敗する。示した行についてそうであることは、データから計算した。ソースにどの行があるかは、それ自体がエンジンの選び方によることがある（並びの決まりきらない LIMIT など）。示した実行は、エンジンが何も選ばないものである。データが、早い評価に頼りうると述べているのは、モデルがこの失敗を、自分で加えた副問い合わせの中で計算するからにすぎない。"),
+    (mergeEvaluationText (some false),
+     "BigQuery がここで失敗するかどうかは、公式の文書からは決まらない。テーブルの 1 行にソースの複数の行が対応するが、句の当てはまる行が 1 行だけであるか、当てはまる句がどれもその行を削除する。モデルは、失敗を許している。条件や式の早い評価には頼っていない。データが、早い評価に頼りうると述べているのは、モデルがこの失敗を、自分で加えた副問い合わせの中で計算するからにすぎない。"),
+    (mergeEvaluationText none,
+     "データが、早い評価に頼りうると述べているのは、MERGE のこの失敗を、モデルが自分で加えた副問い合わせの中で計算するからである。失敗が確かなものかどうかは分からない。"),
+    -- inSqlText
+    (mergeSqlText,
+     "実行は形式モデルのものである。SQL の解決済みの文がそれを許すことを、この実行については証明していない。定理は、書かれた順の評価を主張するデータについてのもので、MERGE のこの失敗についてのデータは、それを主張できない。モデルがこの失敗を、自分で加えた副問い合わせの中で計算するからである。形式モデルは、文が許す実行を落とさず、より多くを許すことがある。"),
     -- cx.content.outcome.error.text
     ("overflow (a result outside the range of its type, or longer than the length or precision that is demanded)",
      "オーバーフロー（結果が型の範囲の外にあるか、求められた長さや桁数を超える）"),
