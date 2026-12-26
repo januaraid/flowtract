@@ -909,7 +909,7 @@ def guessNote : String := "Flowtract read this script on the ground of this cond
 
 /-- **An ASSERT of Flowtract's own.** Flowtract computes the text of an EXECUTE IMMEDIATE, a number behind LIMIT and the number of turns of a loop from
 the script, and checks each of them by an ASSERT. Where such a check fails, the script itself goes on: the reading does not hold for this input. The description
-tells it from an ASSERT of the author, and from a RAISE; the node that checks it gets a name of its own (`checkName`).
+tells it from another ASSERT written at the same place; that the place is one of Flowtract's own says `Script.Item.guesses`, so an author's ASSERT with these words stays one of the author. The node that checks it gets a name of its own (`checkName`).
 
 意味: Flowtract が、スクリプトから計算したこと（EXECUTE IMMEDIATE の文字列、LIMIT の数、繰り返しの回数）を確かめるために書く ASSERT の終わりに付ける説明。 -/
 def guessed : String := " AS '" ++ guessNote ++ "'"
@@ -1038,7 +1038,8 @@ inductive Aim where
 意味: スクリプトの文か条件 1 つ。`whole` は、書かれたままの文。`sql` は、解析器に渡す文字列。DECLARE と SET では、値を計算する SELECT。条件では、
 変数に値を入れる SELECT か、ASSERT。`hides` は、`sql` から見えない変数の名前（小文字）。文字列として
 実行する文からは、スクリプトの変数が見えず、手続きの本体からは、呼び出し側の変数が見えない。`gate` は、IF や CASE の分岐の中の文なら、実行するかどうかを決める
-変数の名前。その変数が TRUE のときだけ、文を実行する（`Script.Item.behind`）。`aim` は、Flowtract が条件のために書いた文なら、その役目。読んだ文がそのとおりの形でなければ断る。`place` は、ジョブの文字列の中の、文の始まりの場所を書いたもの。 -/
+変数の名前。その変数が TRUE のときだけ、文を実行する（`Script.Item.behind`）。`aim` は、Flowtract が条件のために書いた文なら、その役目。読んだ文がそのとおりの形でなければ断る。`place` は、ジョブの文字列の中の、文の始まりの場所を書いたもの。
+`guesses` は、文が、Flowtract が計算したことを確かめる ASSERT（`guessed`）を書く所のものであること。 -/
 structure Script.Item where
   kind : ItemKind
   whole : String
@@ -1047,6 +1048,7 @@ structure Script.Item where
   gate : Option String
   aim : Option Aim
   place : Option String
+  guesses : Bool
   deriving DecidableEq, Repr
 
 /-- 意味: 文の後に、見えるテーブルか変数が変わりうること。変わらない文が続く間は、同じ `Scope` で、まとめて解析を求めてよい。 -/
@@ -2013,10 +2015,19 @@ def linePlace (w : JobTexts) (sql : String) (p : Nat) : Option String :=
   | some t => (String.fromUTF8? (sql.toUTF8.extract t.1 p)).map fun s =>
     "line " ++ toString (s.toList.countP (· == '\n') + 1) ++ ", column " ++ toString ((s.toList.reverse.takeWhile (· != '\n')).length + 1) ++ " of " ++ t.2
 
+/-- The texts of the author that these statements hold are a condition, an expression, and the text of an EXECUTE IMMEDIATE, which has another kind.
+
+意味: 切り出すもの `c` から作った、種類 `k` の文が、Flowtract が計算したことを確かめる ASSERT を書く所のものであること。作者の書いた ASSERT は、`EXECUTE IMMEDIATE` の文字列の中のものも、当たらない。 -/
+def Cut.guesses (c : Cut) (k : ItemKind) : Bool :=
+  match c.duty, k with
+  | .ask _ _ _ counted, _ => counted
+  | .plain (.execute _), .statement false => true
+  | _, _ => false
+
 /-- 意味: 書いた文 `p` 1 つを、スクリプトの文にしたもの。もとの文が条件の下にあれば、同じ条件が付く。既定のタイムゾーンを変える文には付かず、文の中に条件が書いてある。
 呼び出し側の変数の値を取っておく文と、戻す文にも付かない（`Cut.always`）。その値は、呼び出しが行われない経路でも要る。 -/
 def Cut.itemFor (c : Cut) (whole : String) (place : Option String) (p : Piece) : Script.Item :=
-  ⟨p.kind, whole, p.sql, p.hides, if p.kind.setsZone || c.always p.kind then none else c.gate.map openName, c.aim?, place⟩
+  ⟨p.kind, whole, p.sql, p.hides, if p.kind.setsZone || c.always p.kind then none else c.gate.map openName, c.aim?, place, c.guesses p.kind⟩
 
 /-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。どの文の場所も、書かれた文の場所 `place`。 -/
 def Cut.items (c : Cut) (whole : String) (place : Option String) (p : Piece) (ps : List Piece) : List Script.Item :=
