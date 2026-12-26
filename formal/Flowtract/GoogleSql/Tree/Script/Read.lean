@@ -208,11 +208,15 @@ abbrev Taken := String × (Bool × Option String) × List Need
 
 * `fresh` — 文が、テーブルを新しく作った。キーはまだ無い
 * `unsure` — 文が、ほかのテーブルをもとに作ったので、キーがあるかは分からない
-* `key` — 主キー（名前が「なし」）か、その名前の外部キーが、在るか無いか -/
+* `key` — 主キー（名前が「なし」）か、その名前の外部キーが、`columns` に在るか、無いか（`columns` が「なし」）。名前の無い外部キーでは、名前は空の文字列
+* `refers` — 外部キーが、テーブル `to` の、番号が `places` の列を指すこと。`types` は、キーの列の型、`columns` は、文から見えるテーブルなら、その列
+* `touched` — 前の実行のキーが残っているかもしれないときに、文が列 `column` を消すか、名前か型を変えたこと。`absent` は、そのとき無いと分かっていたキーの名前 -/
 inductive KeyFact where
   | fresh
   | unsure
-  | key (name : Option String) (there : Bool)
+  | key (name : Option String) (columns : Option (List String))
+  | refers (to : String) (places : List Int) (types : List (Option Core.SqlType)) (columns : Option (List (String × Option Core.SqlType)))
+  | touched (column : String) (absent : List (Option String))
   deriving DecidableEq, Repr
 
 /-- 意味: テーブル `t` に、キー `k`（主キーなら「なし」、外部キーならその名前）が在るかどうか。分からなければ「なし」。 -/
@@ -221,7 +225,8 @@ def hasKey? (t : String) (k : Option String) : List (String × KeyFact) → Opti
   | (n, f) :: l => if n ≠ t then hasKey? t k l else match f with
     | .fresh => some false
     | .unsure => none
-    | .key k' b => if k' = k then some b else hasKey? t k l
+    | .key k' b => if k' = k then some b.isSome else hasKey? t k l
+    | .refers .. | .touched .. => hasKey? t k l
 
 /-- 意味: テーブル `t` のキーが、すべて、スクリプトの文から分かること。スクリプトがそのテーブルを新しく作ったときだけである。 -/
 def knowsKeys (t : String) : List (String × KeyFact) → Bool
@@ -229,7 +234,65 @@ def knowsKeys (t : String) : List (String × KeyFact) → Bool
   | (n, f) :: l => if n ≠ t then knowsKeys t l else match f with
     | .fresh => true
     | .unsure => false
-    | .key .. => knowsKeys t l
+    | .key .. | .refers .. | .touched .. => knowsKeys t l
+
+/-- 意味: テーブル `t` の主キーの列。無いと分かっていれば、内側の「なし」。分からなければ「なし」。 -/
+def primaryOf? (t : String) : List (String × KeyFact) → Option (Option (List String))
+  | [] => none
+  | (n, f) :: l => if n ≠ t then primaryOf? t l else match f with
+    | .fresh => some none
+    | .unsure => none
+    | .key none b => some b
+    | .key (some _) _ | .refers .. | .touched .. => primaryOf? t l
+
+/-- 意味: テーブル `t` に在ると分かっているキーの、名前と列。`seen` は、もう見たキーの名前。名前の無い外部キーは、どれも挙げる。 -/
+def keyedBy (t : String) (seen : List (Option String)) : List (String × KeyFact) → List (Option String × List String)
+  | [] => []
+  | (n, f) :: l => if n ≠ t then keyedBy t seen l else match f with
+    | .fresh | .unsure => []
+    | .key k b => if seen.contains k then keyedBy t seen l else ((b.map (k, ·)).toList ++ keyedBy t (if k = some "" then seen else k :: seen) l)
+    | .refers .. | .touched .. => keyedBy t seen l
+
+/-- 意味: テーブル `t` に無いと分かっているキーの名前。 -/
+def absentKeys (t : String) (ks : List (String × KeyFact)) : List (Option String) :=
+  (ks.filterMap fun | (n, .key k none) => if n = t then some k else none | _ => none).filter fun k => hasKey? t k ks = some false
+
+/-- 意味: 列の名前が同じであること。大文字と小文字は区別しない。 -/
+def sameColumn (a b : String) : Bool := LetterCase.letterKey a == LetterCase.letterKey b
+
+/-- The documentation of primary and foreign keys names these types. It may name BYTES as well, which is left out here until that is certain.
+
+意味: キーの列にしてよい型。 -/
+def keyTypes : List Core.SqlType := [.bignumeric, .bool, .date, .datetime, .int64, .numeric, .string, .timestamp]
+
+/-- 意味: キーの列に使えるものを言う文。 -/
+def keyUsable : String :=
+  "columns of the table, each once, at most 16, of the types BIGNUMERIC, BOOL, DATE, DATETIME, INT64, NUMERIC, STRING, TIMESTAMP"
+
+/-- 意味: 列の並び `cs` を、列が `cols` のテーブルのキーにできない理由。できるなら「なし」。どの列もテーブルにちょうど 1 度だけあり、並びの中で重ならず、型が `keyTypes` にあり、数が 1 から 16 であることを求める。 -/
+def keyColumnFault? (cols : List (String × Option Core.SqlType)) (cs : List String) : Option String :=
+  if cs.isEmpty || cs.length > 16 then some "a key of no column or of more than 16 columns"
+  else if (cs.map LetterCase.letterKey).eraseDups.length ≠ cs.length then some "a key with the same column twice"
+  else cs.findSome? fun c => match cols.filter fun x => sameColumn x.1 c with
+    | [(_, some t)] => if keyTypes.contains t then none else some ("a key on the column " ++ c ++ " of the type " ++ t.text)
+    | [(_, none)] => some ("a key on the column " ++ c ++ ", whose type has no values here")
+    | _ => some ("a key on the column " ++ c ++ ", which the table does not have")
+
+/-- 意味: 番号が `places` の列の、名前と型。番号の列が無ければ「なし」。 -/
+def columnsAt? (cols : List (String × Option Core.SqlType)) (places : List Int) : Option (List (String × Option Core.SqlType)) :=
+  places.mapM fun i => if i < 0 then none else cols[i.toNat]?
+
+/-- 意味: 型が `types` の列の外部キーが、列が `cols` のテーブル `to` の、番号が `places` の列を指せない理由。`primary` は、そのテーブルの主キーについて分かっていること（`primaryOf?`）。断る理由が無ければ「なし」。 -/
+def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) (places : List Int) (types : List (Option Core.SqlType)) (primary : Option (Option (List String))) : Option String :=
+  match columnsAt? cols places with
+  | none => some ("a foreign key to a column that is not found in " ++ to)
+  | some cs =>
+    if cs.map (·.2) ≠ types then some ("a foreign key whose columns do not have the number and the types of the columns of " ++ to ++ " it refers to")
+    else match primary with
+    | none => none
+    | some none => some ("a foreign key to " ++ to ++ ", which has no primary key then")
+    | some (some ps) => if ps.map LetterCase.letterKey = cs.map (LetterCase.letterKey ·.1) then none else
+        some ("a foreign key to other columns of " ++ to ++ " than its primary key (" ++ ", ".intercalate ps ++ ")")
 
 /-- **What a statement of a script sees.**
 
@@ -1067,14 +1130,14 @@ def alterRule (e : Rule Msg Expr) : Rule Msg RawAlter :=
   message "ResolvedAlterObjectStmtProto" (fTexts _ "name_path" ** fMsgs _ "alter_action_list" (actionRule e) **
     (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterObjectStmtProto" "is_if_exists")))
 
-/-- What CREATE TABLE says beside the query; at the end the primary key. A foreign key is not read (`foreign_key_list`). -/
-abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit × Option RawPrimary
+/-- What CREATE TABLE says beside the query; after the columns the primary key. A foreign key is not read (`foreign_key_list`). -/
+abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option RawPrimary × Option Unit × Option RawLike × Option Unit
 
 def createRule (e : Rule Msg Expr) : Rule Msg RawCreate :=
   message "ResolvedCreateTableStmtBaseProto"
     (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")) **
-      fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fIdle _ "is_value_table" (.bool false) **
-      fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto") ** fMsg? _ "primary_key" primaryRule)
+      fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fMsg? _ "primary_key" primaryRule ** fIdle _ "is_value_table" (.bool false) **
+      fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto"))
 
 /-- The answer for a CREATE TABLE: the declaration, the sources of CLONE and COPY, partitions, clusters, and the query of AS. -/
 abbrev RawTable := RawCreate × (Option Scan × Option Scan) × List Kept × List Kept × Option (List (String × Col) × Option Unit × Scan)
@@ -1834,7 +1897,7 @@ def RawTable.mode (c : RawTable) : String := c.1.1.2.2.2
 /-- Without LIKE the answer has a table reference without a name (`RawLike`).
 
 意味: CREATE TABLE の文に、LIKE、COPY、CLONE の元が書かれていること。 -/
-def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.1.any (·.1.isSome) || c.2.1.1.isSome || c.2.1.2.isSome
+def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.2.1.any (·.1.isSome) || c.2.1.1.isSome || c.2.1.2.isSome
 
 /-- 意味: CREATE TABLE の文が作るテーブルの、分割とクラスタ化。`t` は、LIKE、COPY、CLONE の元について分かっていること。文に書かれた方を使い、書かれていない方は、元のものを引き継ぐ。COPY と CLONE では、書いた文を解析器が拒む（BigQuery も拒む）。
 右は、どの実行でも同じこと。 -/
@@ -1894,7 +1957,7 @@ def namedType? (m : Msg) : Option Ty := do
 `DateTimestampPart`: 1 YEAR, 2 MONTH, 3 DAY, 7 HOUR. The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
 
 意味: 分割の式が、BigQuery の文書にある形のどれかで、列の型もそのとおりであること。DATE の列、`DATE(TIMESTAMP か DATETIME の列)`、`DATE_TRUNC(DATE の列, 月か年)`、
-`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。 -/
+`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。解析器の答えのままの式について言う（`partitionReasons`）。 -/
 def partitionForm (m : Msg) : Bool :=
   let unit (p : Msg) (us : List Int) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with | some [.int i] => us.contains i | _ => false
   match namedType? m, hoursFromNow.call? m with
@@ -1912,34 +1975,18 @@ def clusterable : Ty → Bool
   | .range _ => true
   | _ => false
 
-/-- 意味: 主キーの列に使える型（BigQuery の文書の一覧）。 -/
-def keyable : Ty → Bool
-  | .simple k => ["BIGNUMERIC", "BOOL", "DATE", "DATETIME", "INT64", "NUMERIC", "STRING", "TIMESTAMP"].contains k
-  | _ => false
-
-/-- BigQuery refuses an empty key, one that names a column twice, and one on ARRAY or FLOAT64 (observed 2026-12-26); the analyzer accepts an empty one and every type. At most 16
-columns, from the page "Use primary and foreign keys".
-
-意味: 列 `cols` を持つテーブルの主キーが名前 `names` の列からなるとき、断る理由。列の無いもの、16 を超えるもの、同じ列を 2 度挙げるもの、無い列、キーに使えない型の列。 -/
-def primaryReasons (cols : List (String × Ty)) (names : List String) : List ReadRefusal :=
-  (if names.isEmpty || 16 < names.length || (LetterCase.sameLetters? names).isSome then [.value "script" "PRIMARY KEY" "no column, more than 16, or one named twice" "one to 16 different columns"] else []) ++
-  (names.filter fun n => !(cols.find? (sameName ·.1 n)).any (keyable ·.2)).map fun n =>
-    .value "script" "PRIMARY KEY" ("the column " ++ n ++ ", which is not there or has a type that BigQuery does not take for a key") "columns of the types BIGNUMERIC, BOOL, DATE, DATETIME, INT64, NUMERIC, STRING, TIMESTAMP"
-
-/-- 意味: CREATE TABLE に書かれた主キーを断る理由。`NOT ENFORCED` の無いもの、設定のあるもの、列の合わないもの（`primaryReasons`）。 -/
+/-- 意味: CREATE TABLE に書かれた主キーを断る理由。`NOT ENFORCED` の無いもの、設定のあるもの、キーにできない列のもの（`keyColumnFault?`）。 -/
 def keyReasons (c : RawTable) : List ReadRefusal :=
-  match c.1.2.2.2.2.2.2 with
+  match c.1.2.2.2.1 with
   | none => []
   | some (_, os, unenforced, _, names) =>
     (if unenforced.getD false && os.isEmpty then [] else [.value "script" "PRIMARY KEY" "a key without NOT ENFORCED, which BigQuery refuses, or with options" "PRIMARY KEY … NOT ENFORCED"]) ++
-      primaryReasons (c.1.2.2.1.map fun (d : RawColumn) => (d.1, d.2.1)) names
+      ((keyColumnFault? (c.1.2.2.1.map fun (d : RawColumn) => (d.1, d.2.1.sql?)) names).toList.map fun why => .value "script" "PRIMARY KEY" why keyUsable)
 
-/-- 意味: 新しいテーブルの分割とクラスタ化を、列の型と数から断る理由。2 つ以上の分割の式、文書に無い分割の式（`partitionForm`）、4 つを超えるクラスタ化の列、列の名前でないか、
+/-- 意味: 新しいテーブルの分割とクラスタ化を、列の型と数から断る理由。2 つ以上の分割の式、4 つを超えるクラスタ化の列、列の名前でないか、
 クラスタ化に使えない型のもの。 -/
 def layoutReasons (c : RawTable) : List ReadRefusal :=
-  (if c.2.2.1.length ≤ 1 && c.2.2.1.all (partitionForm ·.msg) then [] else
-    [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
-      "a DATE column, DATE of a TIMESTAMP or DATETIME column, DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC of a column of that type by a documented unit, RANGE_BUCKET of an INT64 column"]) ++
+  (if c.2.2.1.length ≤ 1 then [] else [.value "script" "PARTITION BY" "more than one expression, which BigQuery refuses" "one expression"]) ++
   (if c.2.2.2.1.length ≤ 4 then [] else [.value "script" "CLUSTER BY" "more than 4 columns, which BigQuery refuses" "at most 4 columns"]) ++
   if c.2.2.2.1.all fun k => (namedType? k.msg).any clusterable then [] else
     [.value "script" "CLUSTER BY" "something else than a column, or a column of a type that BigQuery does not cluster by"
@@ -2019,7 +2066,7 @@ def Scope.needing (s : Scope) (filter timed : Bool) (laid : SplitForm) : Scope :
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/
 def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), options, written, _, like, _, _) := c.1
+  let ((_, path, scope, mode), options, written, _, _, like, _) := c.1
   let source? ← likeName like
   -- the definitions of LIKE have the pseudo columns of the source as well
   let defs := if source?.isSome then written.filter fun d => !Schema.reservedName d.1 else written
@@ -2510,14 +2557,14 @@ def Scope.idleNote (s : Scope) (place : Option String) (name : String) (actions 
 
 意味: 主キーか外部キーの宣言を加える文についての、もう 1 つの前提の文。加えなければ、無い。 -/
 def constraintNotes (name : String) (actions : List RawAction) : List String :=
-  if actions.any (fun | .addKey .. => true | _ => false) then
-    ["On " ++ name ++ ": BigQuery does not check the keys that a statement declares, and may rely on them when it plans a query; by its documentation a query over data that violate them may return incorrect results. Flowtract concludes nothing from them, no uniqueness either. \
-      Confirm outside, or state it as a requirement and prove it, that the rows of the table never violate them: the values of a primary key are unique and not NULL, and those of a foreign key occur in the table it refers to, in columns that are the primary key there."]
-  else []
+  (if actions.any (fun | .addKey .. => true | _ => false) then ["On " ++ name ++ ": " ++ keysText] else []) ++
+    actions.filterMap fun
+      | .addKey (some true) (.foreign (some n) ..) _ => some ("ADD CONSTRAINT IF NOT EXISTS on " ++ name ++ " leaves a key with the name " ++ n ++ " that is there already as it is, also where its columns or the table it refers to are others than those written now. Confirm outside that such an older key, if there is one, is the one written.")
+      | _ => none
 
 /-- 意味: CREATE TABLE の文が主キーを宣言するとき、ALTER TABLE と同じ前提の文（`constraintNotes`）。 -/
 def declaredNotes (c : RawTable) : List String :=
-  match c.1.2.2.2.2.2.2 with
+  match c.1.2.2.2.1 with
   | none => []
   | some (p, o, u, n, cs) => constraintNotes (pathName c.1.1.2.1) [.addKey none (.primary p o u n cs) none]
 
@@ -2564,6 +2611,28 @@ def ScopeTable.keepsSplit (t : ScopeTable) (actions : List RawAction) : V Unit :
   | some n => notCovered "ALTER TABLE" ("drops, renames or converts the column " ++ n ++ ", by which the table is partitioned or clustered") "a column by which the table is neither partitioned nor clustered, or a new table"
   | none => .ok ()
 
+/-- 意味: 列を消すか、名前か型を変える操作なら、その列。 -/
+def RawAction.moved? : RawAction → Option String
+  | .drop _ n | .rename _ n _ | .retype _ n .. => some n
+  | _ => none
+
+/-- **A column of a key stays as it is.** BigQuery refuses to drop, rename or convert it (observed 2026-12-26 for a primary key).
+
+意味: 列を変える操作 1 つの後で、テーブル `name` のキーについて分かっていること。在ると分かっているキーの列を変えるなら断る。前の実行のキーが残っているかもしれなければ、変えた列を記録し、スクリプトが残すキーと、すべての文を読んだ後に比べる（`touchedKey?`）。 -/
+def keptKeys (name : String) (ks : List (String × KeyFact)) (a : RawAction) : V (List (String × KeyFact)) :=
+  match a.moved? with
+  | none => .ok ks
+  | some n =>
+    if (keyedBy name [] ks).any fun k => k.2.any (sameColumn n) then
+      notCovered "ALTER TABLE" ("drops, renames or converts the column " ++ n ++ " of a key of " ++ name) "a column of no key, or DROP PRIMARY KEY or DROP CONSTRAINT before"
+    else .ok (if knowsKeys name ks then ks else (name, .touched n (absentKeys name ks)) :: ks)
+
+/-- 意味: スクリプト `scopes` のどれかが、前の実行のキーが残っているかもしれないときに変えた列（テーブルと列）で、どれかのスクリプトが残すキーの列であるもの。次の実行では、そのキーが在るので、文が失敗する。 -/
+def touchedKey? (scopes : List Scope) : Option (String × String) :=
+  scopes.findSome? fun s => s.keys.findSome? fun
+    | (t, .touched c absent) => if scopes.any fun s' => (keyedBy t [] s'.keys).any fun k => !absent.contains k.1 && k.2.any (sameColumn c) then some (t, c) else none
+    | _ => none
+
 /-- **ALTER TABLE on the columns of a known table.** One statement can combine only what `combined` lists.
 IF EXISTS on a table that is not known to exist gives no command: a later statement cannot read or change that table before it is made
 again, because it is not in `tables`.
@@ -2576,7 +2645,7 @@ def Scope.alterOf (s : Scope) (place : Option String) (name : String) (quiet : B
     if quiet && combined actions && (name == s.target || (s.dropped ++ s.ended).contains name) then .ok ([], { s with notes := s.notes ++ [s.idleNote place name actions], kinds := s.kinds ++ [(name, "TABLE")] })
     else notCovered "ALTER TABLE" ("changes the columns of " ++ name) "the table of the pipeline, when it exists, or a table made before in the script"
   | some t => do
-    let _ ← t.keepsSplit actions
+    let keys ← (t.keepsSplit actions).bind fun _ => actions.foldlM (keptKeys name) s.keys
     if !combined actions then notCovered "ALTER TABLE" uncombined.1 uncombined.2
     let (cs, _) ← actions.foldlM (alterStep t.even) (t.altered, [])
     if cs.isEmpty then notCovered "ALTER TABLE" ("every column of " ++ name ++ " is dropped") "a table with a column"
@@ -2587,6 +2656,7 @@ def Scope.alterOf (s : Scope) (place : Option String) (name : String) (quiet : B
       | _ => false
     let temp := name != s.target && (Analyzer.nameParts? name).isNone
     .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with
+      keys := keys
       assumed := s.assumed ++ t.borrowed actions
       notes := s.notes ++ (if same then s.idleNote place name actions else alterNote (alterText place actions) name cast t.split.isSome) :: roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) })
 
@@ -2608,27 +2678,45 @@ def RawKey.plain : RawKey → Bool
   | .primary _ os u n _ => os.isEmpty && u.getD false && n.all (· == "")
   | .foreign _ _ _ _ (m, u, d) e os _ => os.isEmpty && !e.getD true && m.all (· == "SIMPLE") && u.all (· == "NO_ACTION") && d.all (· == "NO_ACTION")
 
+/-- 意味: キーの列の名前。書かれた順。 -/
+def RawKey.columns : RawKey → List String
+  | .primary _ _ _ _ cs | .foreign _ _ _ _ _ _ _ cs => cs
+
 /-- **A key can be declared once.** On a table that stays from run to run a statement that declares it without looking succeeds in one run and fails in the next.
 
-意味: 操作 1 つが、テーブル `name` のキーについて分かっていること `ks` を、どう変えるか。在ると分かっているか、前の実行が残したかもしれないキーを、IF NOT EXISTS と書かずに加える文と、無いかもしれないキーを、IF EXISTS と書かずに消す文は断る。 -/
-def keyStep (name : String) (ks : List (String × KeyFact)) : RawAction → V (List (String × KeyFact))
+意味: 操作 1 つが、列が `cols` のテーブル `name` のキーについて分かっていること `ks` を、どう変えるか。在ると分かっているか、前の実行が残したかもしれないキーを、IF NOT EXISTS と書かずに加える文と、無いかもしれないキーを、IF EXISTS と書かずに消す文は断る。
+キーにできない列（`keyColumnFault?`）と、外部キーが指せない列（`referenceFault?`）も断る。`known` は、文から見えるテーブルの列。見えないテーブルを指す外部キーは、すべてのノードを読んだ後に確かめる（`KeyFact.refers`）。 -/
+def keyStep (name : String) (cols : List (String × Option Core.SqlType)) (known : String → Option (List (String × Option Core.SqlType))) (ks : List (String × KeyFact)) :
+    RawAction → V (List (String × KeyFact))
   | .addKey q k _ =>
-    let kept := "a table that the same script makes before; for a table that stays from run to run, DROP PRIMARY KEY IF EXISTS before ADD PRIMARY KEY, and ADD CONSTRAINT IF NOT EXISTS with a name for a foreign key"
     if !k.plain then notCovered "ALTER TABLE" "a key that is enforced, or has a name (a primary key), options, or a rule for matching, updates or deletes" "a key with NOT ENFORCED and nothing else"
     else match k with
-      | .foreign n .. =>
-        let n := (n.getD "")
-        if n = "" then if knowsKeys name ks then .ok ks else notCovered "ALTER TABLE" ("ADD FOREIGN KEY without a name on " ++ name ++ ", which can have the key of an earlier run already") kept
-        else step q ks (some (String.ofList (LetterCase.letterKey n))) ("the foreign key " ++ n) kept
-      | .primary .. => step q ks none "a primary key" kept
+      | .primary _ _ _ _ cs =>
+        match keyColumnFault? cols cs with
+        | some why => notCovered "ALTER TABLE" (why ++ " (" ++ name ++ ")") keyUsable
+        | none => step q ks none cs "a primary key"
+      | .foreign n _ t others _ _ _ cs => do
+        let n := String.ofList (LetterCase.letterKey (n.getD ""))
+        let to := (t.2.2.or t.1).getD ""
+        let types := cs.map fun c => (cols.find? fun x => sameColumn x.1 c).bind (·.2)
+        match (keyColumnFault? cols cs).or (if LetterCase.letterKey to = LetterCase.letterKey name || (Analyzer.nameParts? to).isNone then some "a foreign key to the same table, or to one without the name project.dataset.table" else
+            if ((keyedBy name [] ks).filter (·.1.isSome)).length ≥ 64 then some "more than 64 foreign keys" else (known to).bind fun tcols => referenceFault? to tcols others types (primaryOf? to ks)) with
+        | some why => notCovered "ALTER TABLE" (why ++ " (" ++ name ++ ")") "columns of the types and in the number of the primary key they refer to, of a table that has this key"
+        | none =>
+          let ks ← if n = "" then
+              if knowsKeys name ks then .ok ((name, .key (some "") (some cs)) :: ks) else notCovered "ALTER TABLE" ("ADD FOREIGN KEY without a name on " ++ name ++ ", which can have the key of an earlier run already") kept
+            else step q ks (some n) cs ("the foreign key " ++ n)
+          .ok ((name, .refers to others types (known to)) :: ks)
   | .dropKey q n =>
     let k := n.map fun n => String.ofList (LetterCase.letterKey n)
-    if q.getD false || hasKey? name k ks = some true then .ok ((name, .key k false) :: ks)
+    if q.getD false || hasKey? name k ks = some true then .ok ((name, .key k none) :: ks)
     else notCovered "ALTER TABLE" ("DROP of a key of " ++ name ++ " that is not known to be there") "IF EXISTS"
   | _ => .ok ks
 where
-  step (q : Option Bool) (ks : List (String × KeyFact)) (k : Option String) (what kept : String) : V (List (String × KeyFact)) :=
-    if q.getD false || hasKey? name k ks = some false then .ok ((name, .key k true) :: ks)
+  kept := "a table that the same script makes before; for a table that stays from run to run, DROP PRIMARY KEY IF EXISTS before ADD PRIMARY KEY, and ADD CONSTRAINT IF NOT EXISTS with a name for a foreign key"
+  step (q : Option Bool) (ks : List (String × KeyFact)) (k : Option String) (cs : List String) (what : String) : V (List (String × KeyFact)) :=
+    if q.getD false && hasKey? name k ks = some true then .ok ks
+    else if q.getD false || hasKey? name k ks = some false then .ok ((name, .key k (some cs)) :: ks)
     else notCovered "ALTER TABLE" ("ADD of " ++ what ++ " to " ++ name ++ ", which has one already, or can have that of an earlier run; BigQuery then refuses the statement") kept
 
 /-- 意味: 操作が、主キーか外部キーの宣言についてのものであること。 -/
@@ -2640,17 +2728,23 @@ def RawAction.isKey : RawAction → Bool
 def Scope.rekeyed (s : Scope) (view gone : Bool) (name : String) (actions : List RawAction) : V (List (String × KeyFact)) :=
   if !actions.any (·.isKey) || gone then .ok s.keys
   else if view then notCovered "ALTER VIEW" "a key" "a key of a table"
-  else if (s.table? name).isNone || (Analyzer.nameParts? name).isNone then notCovered "ALTER TABLE" ("a key of " ++ name) "a key of the table of the node, or of a table project.dataset.table that its statements write"
-  else withReasons (actions.flatMap fun
-      | .addKey _ (.primary _ _ _ _ cs) _ => primaryReasons ((s.table? name).elim [] (·.cols)) cs
-      | _ => []) (actions.foldlM (keyStep name) s.keys)
+  else match s.table? name with
+  | none => outside
+  | some t =>
+    if (Analyzer.nameParts? name).isNone then outside
+    else actions.foldlM (keyStep name (typed t) fun n => (s.table? n).map typed) s.keys
+where
+  typed (t : ScopeTable) : List (String × Option Core.SqlType) := t.cols.map fun c => (c.1, c.2.sql?)
+  outside : V (List (String × KeyFact)) := notCovered "ALTER TABLE" ("a key of " ++ name) "a key of the table of the node, or of a table project.dataset.table that its statements write"
 
 /-- 意味: CREATE TABLE の文 `c` の後で、キーについて分かっていること。新しく作ったテーブルには、文に書かれた主キーのほかに、キーが無い。LIKE、COPY、CLONE が作ったものと、前から在ったかもしれないものでは、分からない。 -/
 def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
   let name := pathName c.1.1.2.1
   let keep := c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS"
   if keep && (s.table? name).isSome then s.keys
-  else (if c.1.2.2.2.2.2.2.isSome then [(name, .key none true)] else []) ++ (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.1.bind (·.1)).isNone && (!keep || s.lacks name) then .fresh else .unsure) :: s.keys
+  else if keep && !s.lacks name then (name, .unsure) :: s.keys
+  else (c.1.2.2.2.1.toList.map fun p => (name, .key none (some p.2.2.2.2))) ++
+    (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.2.1.bind (·.1)).isNone then .fresh else .unsure) :: s.keys
 
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
 
@@ -3173,7 +3267,7 @@ def Env.withVariables (env : Env) : Env :=
 /-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。 -/
 def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
   let p := s.placed it.sql m
-  withReasons (constantReasons it.sql p ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
+  withReasons ((constantReasons it.sql p ++ foldedReasons it.sql p) ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
     (((rawRule env).parse (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).1).map (·, (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).2))
 
 /-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made. A field of a STRUCT gets the name of the variable that is
@@ -3693,7 +3787,7 @@ constants. A comparison with a column of the source is no filter.
 
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
 MERGE では、`ON` が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
-句があるのは、ソースがテーブルを読むときに限る。 -/
+句があるのは、ソースの行が、FROM で読んだテーブルのものであるとき（`Scan.fromTable`）に限る。 -/
 def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
   let by_ (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && some c.name.toLower == key.map (·.toLower)
   match d with
@@ -3705,7 +3799,7 @@ def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
       | _ => false
     (never || by_ on) && cs.all fun c => match c.side with
       | .both => !never
-      | .source => never || s.mentions.any (!Core.isVariable ·)
+      | .source => never || s.fromTable []
       | .target => by_ c.cond
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/
@@ -3761,6 +3855,15 @@ def undeclarableReasons (m : Msg) : List ReadRefusal :=
   if tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedColumnDefaultValueProto" && tally (fun _ => false) own x != 0) m == 0 then [] else
     [.value "script" "the default value" "of a column, with a function that is not built in: BigQuery refuses it at every run" "a constant or one of the functions that a default value can have"]
 
+/-- The zone of partitions is written into the expression before it is read (`partitionZone`), so that only the answer as it came shows whether the author wrote one. BigQuery refuses
+`DATE(ts, 'UTC')` and `TIMESTAMP_TRUNC(ts, DAY, 'UTC')` in `PARTITION BY` (observed 2026-12-26).
+
+意味: 解析した文 `m` がテーブルを作り、その分割の式が BigQuery の文書にある形（`partitionForm`）でなければ、断る理由。 -/
+def partitionReasons (m : Msg) : List ReadRefusal :=
+  if tally (fun _ => false) (fun x => createTableTypes.contains x.type && !(msgsOf "partition_by_list" x).all partitionForm) m == 0 then [] else
+    [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
+      "a DATE column, DATE of a TIMESTAMP or DATETIME column, DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC of a column of that type by a documented unit, RANGE_BUCKET of an INT64 column; without a time zone"]
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
@@ -3769,7 +3872,7 @@ def undeclarableReasons (m : Msg) : List ReadRefusal :=
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ undeclarableReasons m)))) <| if hidesFlag m then
+  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ (undeclarableReasons m ++ partitionReasons m))))) <| if hidesFlag m then
     refuse (.value "script" "a name" "a column with a name that Flowtract uses itself: a column of a table whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_, or a column or a field of a STRUCT that is a parameter of EXECUTE IMMEDIATE and has no name of its own"
       "another name for the column of the table; a name for the parameter, as in SELECT @p AS q")
   else if (s.momentsAfter m).any (·.length > 1) then

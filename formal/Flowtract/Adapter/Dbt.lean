@@ -1701,10 +1701,12 @@ def foreignProblems (e : Json) : List (String × String) :=
   ((foreignKeys e).filter fun x => x.1.isEmpty || x.1.length != (foreignTarget x.2).2 || !x.1.all fun n => ((contractOf e).map (bareName ·.name)).contains (bareName n)).map fun x =>
     ("a foreign key whose columns are not columns of the contract, or not as many as those it refers to", x.2.render)
 
-/-- 意味: 強制される契約の外部キーについて、外で確認する事実。参照先のテーブルに、主キーがあること。 -/
+/-- The primary key of the contract is in the analysed statement, which has this premise of its own (`GoogleSql.Tree.declaredNotes`).
+
+意味: 強制される契約の外部キーについて、外で確認する事実。行がキーを守ることと、参照先のテーブルに主キーがあること。 -/
 def foreignPremises (e : Json) : List (String × String) :=
-  (foreignKeys e).map fun x => ("constraints", "The foreign key (" ++ ", ".intercalate x.1 ++ ") refers to the table " ++ (foreignTarget x.2).1 ++
-    ". Confirm outside that at every run this table is there and has a primary key (NOT ENFORCED) on exactly the columns the foreign key names, of the same types; otherwise BigQuery refuses the statement that creates the table. That the values match is not used.")
+  (if (foreignKeys e).isEmpty then [] else [("constraints", "The statement that makes the table declares the foreign keys of the enforced contract. " ++ GoogleSql.keysText)]) ++
+  (foreignKeys e).map fun x => ("constraints", GoogleSql.foreignText ("(" ++ ", ".intercalate x.1 ++ ")") (foreignTarget x.2).1 [])
 
 /-- 意味: 強制される契約のうち、送られる文を決められないもの。ビューでは、dbt は契約をクエリの列と比べるだけで、送る文には書かないので、
 型の無い列だけを挙げる。 -/
@@ -2232,11 +2234,25 @@ def pointerTextProblems (e : Json) : List (String × String) :=
 
 /-- The analysed CREATE statement of the model shows the primary key of its contract, but not the foreign keys (`foreignPremises`), so what a hook does to keys cannot be judged beside those.
 
-意味: 強制される契約が外部キーを宣言するモデルの、キーか制約という語のあるフック。 -/
+意味: 強制される契約が外部キーを宣言するモデルの、キーか制約という語か、列を消すか名前か型を変える語のあるフックと、計算した文か手続きを実行するフック。 -/
 def hookKeyProblems (ctx : Context) (e : Json) : List (String × String) :=
-  if !enforced e || kindOf e == .view || (foreignKeys e).isEmpty then [] else
-    ((hookSql ctx "pre-hook" e ++ hookSql ctx "post-hook" e).filter fun s => ["KEY", "CONSTRAINT"].any (statementWords s).contains).map fun s =>
-      ("a hook about keys beside a foreign key of the enforced contract; declare them in one of the two places only", Json.quote s)
+  if (foreignKeys e).isEmpty then [] else
+    ((hookSql ctx "pre-hook" e ++ hookSql ctx "post-hook" e).filter fun s =>
+      let has := (statementWords s).contains
+      ["KEY", "CONSTRAINT", "EXECUTE", "CALL"].any has || (has "COLUMN" && ["DROP", "RENAME", "DATA"].any has)).map fun s =>
+      ("a hook about keys or about the name, the type or the presence of a column, or one that runs a computed text or a procedure, beside a foreign key of the enforced contract; declare the keys in the hooks only, or leave these statements out", Json.quote s)
+
+/-- BigQuery refuses a reference to a table without a primary key (observed 2026-12-26). dbt creates such a table with a key only if its contract or a hook says so.
+
+意味: 強制される契約の外部キーのうち、このプロジェクトの、主キーを宣言しないモデルのテーブルか、ビューを参照するもの。主キーの宣言は、強制される契約か、キーという語のあるフックにあるとみなす。ほかの
+テーブルについては、外で確認する事実にする（`foreignPremises`）。 -/
+def keylessProblems (ctx : Context) (e : Json) : List (String × String) :=
+  ((foreignKeys e).filter fun x =>
+    let target := bareName (foreignTarget x.2).1.trimAscii.toString
+    ctx.views.any (fun v => (ctx.names.lookup v.1).any fun n => bareName n == target) || ctx.tables.any fun t =>
+      (kindOf t.2 == .table || kindOf t.2 == .incremental) && bareName (relationOf t.2) == target && (keysOf t.2).isEmpty &&
+        !(hookSql ctx "pre-hook" t.2 ++ hookSql ctx "post-hook" t.2).any fun s => (statementWords s).contains "KEY").map fun x =>
+    ("a foreign key that refers to a view, or to a model without a primary key, which BigQuery refuses; declare a primary key in the enforced contract of that model, which has to make a table", x.2.render)
 
 /-- dbt-bigquery 1.12.5 writes the rows to delete as `datetime_trunc(column, day) in unnest(…)` for a DATETIME column and as `(column - MOD(column - start, interval)) in unnest(…)`
 for a range of integers (`PartitionConfig.render_wrapped`). BigQuery was seen to refuse both on a table that requires a filter (2026-12-26, one statement each). Other forms were
@@ -2255,7 +2271,7 @@ def overwriteProblems (e : Json) : List (String × String) :=
 
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割と、BigQuery が拒む更新の文（`overwriteProblems`）。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  hookKeyProblems ctx e ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
+  (hookKeyProblems ctx e ++ keylessProblems ctx e) ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ overwriteProblems e ++ foreignProblems e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
@@ -2272,7 +2288,7 @@ def microbatch (e : Json) : Bool :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    (grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ foreignPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
+    (foreignPremises e ++ grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
