@@ -263,5 +263,9 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
+  · refine (draws_bind fun _ _ => draws_bind fun _ _ => ?_).gains
+    split
+    · exact setOf_functions
+    · exact draws_notCovered
 
 end Flowtract.GoogleSql.Tree

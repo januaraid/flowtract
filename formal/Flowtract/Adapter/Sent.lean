@@ -190,11 +190,11 @@ def RawNode.taken? (n : RawNode) : Option String :=
 
 /-! ## What the texts keep -/
 
-theorem attach_flatten (before after : List String) : ∀ {jobs : List (List String)}, jobs ≠ [] →
+theorem attach_flatten (before after : List String) : ∀ {jobs : List (List String)},
     (Piece.fill.attach before after jobs).flatten = before ++ jobs.flatten ++ after
-  | [], h => absurd rfl h
-  | [j], _ => by simp [Piece.fill.attach]
-  | j :: k :: js, _ => by simp [Piece.fill.attach, attach_flatten [] after (jobs := k :: js) (by simp)]
+  | [] => by simp [Piece.fill.attach]
+  | [j] => by simp [Piece.fill.attach]
+  | j :: k :: js => by simp [Piece.fill.attach, attach_flatten [] after (jobs := k :: js)]
 
 /-- 題名: ジョブの文字列は、書かれた前の SQL、テーブルに書く文、後の SQL の順に、過不足なく並ぶ
 
@@ -203,9 +203,9 @@ theorem attach_flatten (before after : List String) : ∀ {jobs : List (List Str
 * `job` — ジョブの部分の並び。例: 前処理 1 つと本体
 * `before` — 本体の前の SQL
 * `rest` — 本体の後の部分 -/
-theorem fill_flatten {jobs : List (List String)} (hj : jobs ≠ []) {job : List Piece} {before : List String} {rest : List Piece}
+theorem fill_flatten {jobs : List (List String)} {job : List Piece} {before : List String} {rest : List Piece}
     (h : splitMain job = some (before, rest)) : (Piece.fill jobs job).flatten = before ++ jobs.flatten ++ textsOfPieces rest := by
-  simp only [Piece.fill, h, attach_flatten _ _ hj]
+  simp only [Piece.fill, h, attach_flatten]
 
 /-- 題名: 本体の無いジョブ（フックのジョブなど）は、書かれた SQL だけを送る
 
@@ -216,54 +216,34 @@ theorem fill_none {jobs : List (List String)} {job : List Piece} (h : splitMain 
     Piece.fill jobs job = [textsOfPieces job] := by
   simp only [Piece.fill, h]
 
-theorem splitMain_texts : ∀ {job : List Piece} {before : List String} {rest : List Piece}, splitMain job = some (before, rest) →
-    textsOfPieces job = before ++ textsOfPieces rest
-  | [], _, _, h => by cases h
-  | .main :: ps, _, _, h => by cases h; rfl
-  | .sql r s :: ps, before, rest, h => by
-    obtain ⟨x, hx, he⟩ := Option.map_eq_some_iff.1 h
-    cases he
-    have := splitMain_texts (before := x.1) (rest := x.2) hx
-    simp only [textsOfPieces, List.filterMap_cons] at this ⊢
-    rw [this, List.cons_append]
+/-- 意味: ノードの 1 つのジョブ `job` が、テーブルに書く文 `main` を入れて、ジョブ `sent` になること。
+* 本体の文の無いジョブ（フックのジョブなど）は、書かれた SQL だけの、1 つのジョブのままである
+* 本体の文のあるジョブは、書かれた前の SQL、`main` の文、書かれた後の SQL を、この順に、過不足なく並べたものである。`main` が複数のジョブなら、複数のジョブに分かれる -/
+def Piece.Placed (main : List (List String)) (job : List Piece) (sent : List (List String)) : Prop :=
+  splitMain job = none ∧ sent = [textsOfPieces job] ∨
+    ∃ before rest, splitMain job = some (before, rest) ∧ sent.flatten = before ++ main.flatten ++ textsOfPieces rest
 
-theorem attach_sublist (before after : List String) : ∀ jobs : List (List String), (before ++ after).Sublist (Piece.fill.attach before after jobs).flatten
-  | [] => by simp [Piece.fill.attach]
-  | [j] => by
-    simp only [Piece.fill.attach, List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc]
-    exact (List.Sublist.refl before).append (List.sublist_append_right j after)
-  | j :: k :: js => by
-    simp only [Piece.fill.attach, List.flatten_cons, List.append_assoc]
-    exact (List.Sublist.refl before).append ((attach_sublist [] after (k :: js)).trans (List.sublist_append_right j _))
+/-- **Every text around the query is in the scripts that are sent, in its place.**
 
-/-- **Every text around the query is in the scripts that are sent.**
+題名: 送るスクリプトは、ノードのジョブを順に並べ、本体の文の無いジョブは書かれた SQL だけのジョブとして、本体のあるジョブは、書かれた前の SQL、テーブルに書く文、書かれた後の SQL をこの順に置いて作ったものである
 
-題名: 書かれた前後の SQL は、どれも、書かれた順のまま、送るスクリプトのどれかに入っている
-
-スクリプトは、文字列の組のそれぞれを、空白だけのものを除いてつないだもので、空白だけになったスクリプトは送らない。
+スクリプトは、1 つのジョブの文字列を、空白だけのものを除いてつないだもので、空白だけになったスクリプトは送らない。
 
 変数:
 * `n` — ノード。例: `pre-hook` を 2 つ持つ増分更新のモデル
 * `t` — 更新の文を書くのに要る名前
 * `path` — 実行の種類。例: 増分更新
 * `js` — 送るスクリプト
-* `groups` — スクリプトごとの、つなぐ文字列 -/
+* `main` — テーブルに書く文の、ジョブごとの並び
+* `job` — ノードのジョブの 1 つ。例: フック 1 つ -/
 theorem jobs_texts {n : RawNode} {t : Destination} {path : RunPath} {js : List String} (h : n.jobs t path = some js) :
-    ∃ groups : List (List String), js = (groups.map scriptText).filter (!blankText ·) ∧ (textsOfPieces (n.runs.on path).flatten).Sublist groups.flatten := by
-  obtain ⟨main, -, h⟩ := Option.bind_eq_some_iff.1 h
+    ∃ main, n.mainJobs t path = some main ∧ js = (((n.runs.on path).flatMap (Piece.fill main)).map scriptText).filter (!blankText ·) ∧
+      ∀ job ∈ n.runs.on path, Piece.Placed main job (Piece.fill main job) := by
+  obtain ⟨main, hm, h⟩ := Option.bind_eq_some_iff.1 h
   cases h
-  refine ⟨_, rfl, ?_⟩
-  induction n.runs.on path with
-  | nil => exact .slnil
-  | cons job jobs ih =>
-    simp only [List.flatMap_cons, List.flatten_cons, List.flatten_append, textsOfPieces, List.filterMap_append] at ih ⊢
-    refine List.Sublist.append ?_ ih
-    change (textsOfPieces job).Sublist _
-    unfold Piece.fill
-    split
-    · simp
-    · rename_i before rest hs
-      rw [splitMain_texts hs]
-      exact attach_sublist _ _ _
+  refine ⟨main, hm, rfl, fun job _ => ?_⟩
+  cases hs : splitMain job with
+  | none => exact .inl ⟨hs, fill_none hs⟩
+  | some x => exact .inr ⟨x.1, x.2, hs, fill_flatten hs⟩
 
 end Flowtract.Adapter
