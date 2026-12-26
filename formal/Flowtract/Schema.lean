@@ -173,6 +173,26 @@ def ColType.name : ColType → String
   | .struct _ => "STRUCT"
   | .other n => n
 
+/-- 意味: 型の別名 1 つ。`declares` は、スクリプトの `DECLARE` に書く型の中でも、BigQuery がその名前を受け付けること。 -/
+structure TypeAlias where
+  name : String
+  type : ColType
+  declares : Bool
+
+/-- "SQL aliases" in the documentation (data-types, read 2026-12-26). FLOAT64 has none there. Everything that reads the name of a type uses this table; the analyzer gets it with every
+request (`Translate.namedTypes`), because it has only a part of the names itself. The documentation does not name the exception for DECLARE; BigQuery answered "Type not found" there for
+the six names of INT64, also inside STRUCT and ARRAY (observed, 2026-12-26).
+
+意味: 型の、公式文書にある別名の一覧。
+
+例: `INTEGER` は INT64 で、`DECLARE` には書けない。`DECIMAL` は NUMERIC で、どこにでも書ける。 -/
+def typeAliases : List TypeAlias :=
+  ["INT", "SMALLINT", "INTEGER", "BIGINT", "TINYINT", "BYTEINT"].map (⟨·, .int64, false⟩) ++
+    [⟨"DECIMAL", .numeric, true⟩, ⟨"BIGDECIMAL", .bignumeric, true⟩, ⟨"BOOLEAN", .bool, true⟩]
+
+/-- 意味: 大文字で書かれた名前 `s` が型の別名なら、その型。 -/
+def aliased? (s : String) : Option ColType := (typeAliases.find? (·.name == s)).map (·.type)
+
 /-- 意味: 宣言された列 1 つ。名前、型、モードのほか、型の引数（`STRING(10)` の 10 など）と
 照合順序を、書かれたとおりに持つ。`pseudo` は、疑似列（`_PARTITIONTIME`、`_TABLE_SUFFIX` など）であること。疑似列は、
 名前を書いた式からは読めるが、`SELECT *` には現れない。

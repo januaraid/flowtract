@@ -568,137 +568,225 @@ theorem set_carries {h : String} {vers names : List String} (hk : q.kept = true)
 
 /-! ## ASSERT -/
 
-theorem assert_carries (hs : q.scan.single = true) (hl : q.output.length = 1) :
-    Carries T M its [⟨n, false, assertStmt q, none⟩] [] (Command.Ev (M n) (seen T (M n) its) (.assert q)) := by
-  obtain ⟨⟨nm, v⟩, hq⟩ := List.length_eq_one_iff.1 hl
-  let b := above (v.id :: q.scan.head.all.map (·.id))
-  let bad := new b "bad" boolT
-  let guard := new (b + 1) "guard" intT
-  let ck := ifE boolT (at_ v) no yes
-  let s1 := q.scan.plus [(bad, ck)]
-  have hst : assertStmt q = stmtOf [guard] (s1.plus [(guard, failIf (b + 2) bad)]) := by
-    unfold assertStmt; rw [hq]; rfl
-  let x : Ctx := .mk (seen T (M n) its) []
-  have hout : ∀ {r : Asn} {w}, r v.id = some w → [r].mapM (Asn.vals · (q.output.map (·.2.id))) = some [[w]] := by
-    intro r w h; simp [hq, List.mapM_cons, Asn.vals, h]
-  have hv : ∀ {w}, Stmt.Ev (M n) (seen T (M n) its) q (.ok [[w]]) ↔ ∃ r, Scan.Ev (M n) x .empty q.scan (.ok [r]) ∧ r v.id = some w := by
-    intro w
-    constructor
-    · intro h
-      cases h with
-      | @rows l vs _ h1 h2 h3 =>
-        obtain ⟨r, rfl⟩ := List.length_eq_one_iff.1 (single_length hs h1)
-        refine ⟨r, h1, ?_⟩
-        cases h4 : r v.id with
-        | none => simp [hq, List.mapM_cons, Asn.vals, h4] at h2
-        | some u => rw [hout h4] at h2; cases h2; have := List.perm_singleton.1 h3; simp_all
-    · rintro ⟨r, h1, h2⟩; exact .rows h1 (hout h2) (.refl _)
-  have hck : ∀ {r : Asn} {w}, r v.id = some w → ∀ {res}, Expr.Ev (M n) x .empty r ck res ↔
-      res = .ok (some (.bool (!decide (w = some (.bool true))))) ∨ (w.isBoolish = false ∧ res = .error .typeMismatch) := by
-    intro r w h res
-    rw [if_known (is_at h)]
-    have : ¬ EarlyErr (M n) x .empty r [at_ v, no, yes] res := quiet_early quiet_bools
-    by_cases hw : w = some (.bool true)
-    · simp only [hw, ite_true, is_no res, this, or_false]; simp
-    · simp only [hw, ite_false, is_yes res, this, or_false]; simp
-  have known : ∀ {r : Asn} {res}, Expr.Ev (M n) x .empty r ck res → ∃ w, r v.id = some w := by
-    intro r res h
-    have hc : ∀ {res}, Expr.Ev (M n) x .empty r (at_ v) res → ∃ w, r v.id = some w := fun h => by cases h; exact ⟨_, by assumption⟩
-    rcases if_iff.1 h with h | ⟨_, h, _⟩ | ⟨_, h, _⟩ | ⟨_, h, _⟩ | h
-    · exact hc h.1
-    · exact hc h
-    · exact hc h
-    · exact hc h
-    · exact absurd h (quiet_early quiet_bools)
-  have hbad : bad.id ∈ (hd (q.scan.head.all ++ [bad])).ids := mem_ids.2 ⟨bad, by simp, rfl, rfl⟩
-  have hguard : guard.id ∈ (hd (s1.head.all ++ [guard])).ids := mem_ids.2 ⟨guard, by simp, rfl, rfl⟩
-  let r1 := fun (r : Asn) (u : Value) => (r.with (.of [bad.id] [u])).only (hd (q.scan.head.all ++ [bad])).ids
-  have hr1 : ∀ r u, r1 r u bad.id = some u := fun r u => by
-    show Asn.only _ _ _ = _
-    rw [only_of hbad]; simp [Asn.with, Asn.of]
-  have s1ok : ∀ {l'}, Scan.Ev (M n) x .empty s1 (.ok l') ↔ ∃ r u, Scan.Ev (M n) x .empty q.scan (.ok [r]) ∧ Expr.Ev (M n) x .empty r ck (.ok u) ∧ l' = [r1 r u] := by
-    intro l'
-    rw [plus_ok]
-    constructor
-    · rintro ⟨l, h1, qs, rfl, h2, rfl⟩
-      obtain ⟨p, rfl⟩ := List.length_eq_one_iff.1 ((List.length_map ..).symm.trans (single_length hs h1))
-      exact ⟨p.1, p.2, h1, h2 p (by simp), rfl⟩
-    · rintro ⟨r, u, h1, h2, rfl⟩
-      exact ⟨_, h1, [(r, u)], rfl, by simpa using h2, rfl⟩
-  have hg : ∀ {r u res}, Expr.Ev (M n) x .empty (r1 r u) (failIf (b + 2) bad) res ↔ res = if u = some (.bool true) then .error .manyRows else .ok none :=
-    fun {r u} => failIf_ev (hr1 r u)
-  have hg1 : ∀ r u, ((r1 r u).with (.of [guard.id] [none])).only (hd (s1.head.all ++ [guard])).ids guard.id = some none := fun r u => by
+/-- The one row of a helper table. -/
+theorem helper_row {m : Meaning} {T : Tables} {h : String} {a : Value} (hT : ∀ r, T h r ↔ r = .ok [store [a]]) {c : Col} {ty : SqlType} (hty : c.type.sql? = some ty) {res} :
+    Scan.Ev m (.mk T []) .empty (.table ⟨[c], false, []⟩ h "" [0]) res ↔ res = .ok [Asn.of [c.id] [a]] := by
+  have hc : kept [c] = [c] := AllKept.kept (by simpa [AllKept] using (by simp [hty] : c.type.sql?.isSome = true))
+  have hh : Head.ids ⟨[c], false, []⟩ = [c.id] := by simp only [Head.ids, Head.cols, hc, List.map_cons, List.map_nil]
+  have hat : (Head.mk [c] false []).at [0] = [0] := by simp [Head.at, hty]
+  have hst : store [a] 0 = some a := rfl
+  constructor
+  · intro h1
+    cases h1 with
+    | table h4 h5 h6 =>
+      cases (hT _).1 h4
+      rw [hat] at h5
+      simp only [List.mapM_cons, List.mapM_nil, hst, Option.pure_def, Option.bind_eq_bind, Option.bind_some, Option.some.injEq] at h5
+      subst h5
+      rw [hh] at h6
+      cases List.perm_singleton.1 h6; rfl
+    | tableErr h4 => cases (hT _).1 h4
+    | input h4 _ => simp [Scan.inputs] at h4
+  · rintro rfl
+    refine .table ((hT _).2 rfl) (rows := [[a]]) ?_ ?_
+    · rw [hat]; simp [List.mapM_cons, hst]
+    · rw [hh]; exact .refl _
+
+/-- The check of a settled value: no error exactly where it is TRUE. -/
+theorem check_ev {m : Meaning} {T : Tables} (hP : Helpers m) {h : String} {a : Value} (hT : ∀ r, T h r ↔ r = .ok [store [a]]) {c : String × Col} {ty : SqlType}
+    (hty : c.2.type.sql? = some ty) :
+    (∀ rows, Put (checkStmt h c.2).types (Stmt.Ev m T (checkStmt h c.2)) (.ok rows) ↔ rows = [[none]] ∧ a = some (.bool true)) ∧
+      ((∃ e, Put (checkStmt h c.2).types (Stmt.Ev m T (checkStmt h c.2)) (.error e)) ↔ a ≠ some (.bool true)) := by
+  obtain ⟨nm, c⟩ := c
+  let guard := new (c.id + 1) guardColumn intT
+  let r := Asn.of [c.id] [a]
+  have hs : ∀ {res}, Scan.Ev m (.mk T []) .empty (.table ⟨[c], false, []⟩ h "" [0]) res ↔ res = .ok [r] := helper_row hT hty
+  have hr : r c.id = some a := by simp [r, Asn.of]
+  have hf : ∀ {res}, Expr.Ev m (.mk T []) .empty r (.call (fn "GoogleSQL:error") intT [untrue]) res ↔ res = .error .argument := by
+    intro res
+    have hu : Is m (.mk T []) .empty r untrue (some (.str "the condition is not TRUE")) := is_lit rfl
+    rw [call_is (by decide) (fun _ _ _ => hP.form _ _ _ _ (by simp)) (fun x hx => by cases List.mem_singleton.1 hx; rfl) (each_one hu), hP.error]
+  have quiet : ∀ x ∈ [at_ c, nullOf guard, .call (fn "GoogleSQL:error") intT [untrue]], Calm m x := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    exact ⟨quiet_col, quiet_lit, quiet_call (hP.apart _ (by simp)) fun x hx => by cases List.mem_singleton.1 hx; exact quiet_lit⟩
+  have hv : ∀ {res}, Expr.Ev m (.mk T []) .empty r (ifE intT (at_ c) (nullOf guard) (.call (fn "GoogleSQL:error") intT [untrue])) res ↔
+      (a = some (.bool true) ∧ res = .ok none) ∨ (a ≠ some (.bool true) ∧ (res = .error .argument ∨ a.isBoolish = false ∧ res = .error .typeMismatch)) := by
+    intro res
+    rw [if_known (is_at hr)]
+    have : ¬ EarlyErr m (.mk T []) .empty r [at_ c, nullOf guard, .call (fn "GoogleSQL:error") intT [untrue]] res := quiet_early quiet
+    by_cases ha : a = some (.bool true)
+    · subst ha; simp [is_null guard res, this, Core.Value.isBoolish]
+    · simp [ha, hf, this]
+  have hst : checkStmt h c = stmtOf [guard] (Scan.plus (.table ⟨[c], false, []⟩ h "" [0]) [(guard, ifE intT (at_ c) (nullOf guard) (.call (fn "GoogleSQL:error") intT [untrue]))]) := rfl
+  have hguard : guard.id ∈ (hd (Head.all ⟨[c], false, []⟩ ++ [guard])).ids := mem_ids.2 ⟨guard, by simp, rfl, rfl⟩
+  have hg : ∀ v, ((r.with (.of [guard.id] [v])).only (hd (Head.all ⟨[c], false, []⟩ ++ [guard])).ids) guard.id = some v := fun v => by
     rw [only_of hguard]; simp [Asn.with, Asn.of]
-  have hg2 : ∀ r u, [((r1 r u).with (.of [guard.id] [none])).only (hd (s1.head.all ++ [guard])).ids].mapM (Asn.vals · ([guard].map (·.id))) = some [[none]] :=
-    fun r u => by simp [List.mapM_cons, Asn.vals, hg1]
-  have ok : ∀ rows, Stmt.Ev (M n) (seen T (M n) its) (assertStmt q) (.ok rows) ↔
-      rows = [[none]] ∧ Stmt.Ev (M n) (seen T (M n) its) q (.ok [[some (.bool true)]]) := by
+  have h9 : [((r.with (.of [guard.id] [none])).only (hd (Head.all ⟨[c], false, []⟩ ++ [guard])).ids)].mapM (Asn.vals · ([guard].map (·.id))) = some [[none]] := by
+    simp only [List.mapM_cons, List.mapM_nil, List.map_cons, List.map_nil, Asn.vals, hg]; rfl
+  have ok : ∀ rows, Stmt.Ev m T (checkStmt h c) (.ok rows) ↔ rows = [[none]] ∧ a = some (.bool true) := by
     intro rows
-    rw [hst, stmt_ok, hv]
+    rw [hst, stmt_ok]
     constructor
     · rintro ⟨us, ⟨l, h1, h2⟩, h3⟩
       obtain ⟨l1, h4, qs, h5, h6, rfl⟩ := plus_ok.1 h1
-      obtain ⟨r, u, h7, h8, rfl⟩ := s1ok.1 h4
+      cases hs.1 h4
       obtain ⟨p, rfl⟩ := List.length_eq_one_iff.1 ((List.length_map ..).symm.trans (congrArg List.length h5))
       obtain ⟨p1, p2⟩ := p
-      cases h5
-      have h9 := hg.1 (h6 _ List.mem_cons_self)
-      split at h9
-      · cases h9
-      · rename_i hu
-        cases h9
-        obtain ⟨w, h10⟩ := known h8
-        rcases (hck h10).1 h8 with h11 | ⟨_, h11⟩
-        · cases h11
-          have hw : w = some (.bool true) := by simpa using hu
-          rw [hw] at h10
-          cases (hg2 r _).symm.trans h2
-          exact ⟨List.perm_singleton.1 h3, r, h7, h10⟩
-        · cases h11
-    · rintro ⟨rfl, r, h1, h2⟩
-      refine ⟨[[none]], ⟨_, plus_ok.2 ⟨_, s1ok.2 ⟨r, _, h1, (hck h2).2 (.inl rfl), rfl⟩, [(r1 r _, none)], rfl, ?_, rfl⟩, ?_⟩, .refl _⟩
-      · intro p hp; cases List.mem_singleton.1 hp; exact hg.2 (by simp)
-      · simp [List.mapM_cons, Asn.vals, hg1]
-  have err : (∃ e, Stmt.Ev (M n) (seen T (M n) its) (assertStmt q) (.error e)) ↔ ∃ e, Command.Ev (M n) (seen T (M n) its) (.assert q) (.error e) := by
-    rw [hst]
-    simp only [stmt_err]
+      have h5 : p1 = r := by simpa using h5
+      subst h5
+      rcases hv.1 (h6 _ List.mem_cons_self) with ⟨h7, h8⟩ | ⟨_, h8 | ⟨_, h8⟩⟩ <;> cases h8
+      cases h9.symm.trans h2
+      exact ⟨List.perm_singleton.1 h3, h7⟩
+    · rintro ⟨rfl, h1⟩
+      refine ⟨[[none]], ⟨_, plus_ok.2 ⟨_, hs.2 rfl, [(r, none)], rfl, ?_, rfl⟩, ?_⟩, .refl _⟩
+      · intro p hp; cases List.mem_singleton.1 hp; exact hv.2 (.inl ⟨h1, rfl⟩)
+      · exact h9
+  have hw : writeAll (checkStmt h c).types [[none]] = some [[none]] := rfl
+  refine ⟨fun rows => ?_, ?_⟩
+  · rw [put_ok]
+    constructor
+    · rintro ⟨_, h1, h2⟩
+      obtain ⟨rfl, h3⟩ := (ok _).1 h1
+      rw [hw] at h2; cases h2
+      exact ⟨rfl, h3⟩
+    · rintro ⟨rfl, h1⟩; exact ⟨_, (ok _).2 ⟨rfl, h1⟩, hw⟩
+  · rw [put_err]
+    constructor
+    · rintro (⟨e, h1⟩ | ⟨_, h1, h2⟩)
+      · rw [hst, stmt_err] at h1
+        rcases plus_err.1 h1 with h1 | ⟨l, h1, x, h2, h3⟩
+        · cases hs.1 h1
+        · cases hs.1 h1
+          cases List.mem_singleton.1 h2
+          rcases hv.1 h3 with ⟨_, h4⟩ | ⟨h4, _⟩
+          · cases h4
+          · exact h4
+      · rw [((ok _).1 h1).1, hw] at h2; cases h2
+    · intro h1
+      refine .inl ⟨.argument, ?_⟩
+      rw [hst, stmt_err]
+      exact plus_err.2 (.inr ⟨_, hs.2 rfl, r, List.mem_singleton.2 rfl, hv.2 (.inr ⟨h1, .inl rfl⟩)⟩)
+
+/-- Writing a value neither makes nor loses the value TRUE. -/
+theorem datum_write_true {d d' : Core.Datum} {t : SqlType} (h : d.write t = some d') : d' = .bool true ↔ d = .bool true := by
+  unfold Core.Datum.write at h
+  split at h
+  · cases h; simp
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; simp
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; simp
+  · cases h; rfl
+
+/-- Writing a value into a table neither makes nor loses the value TRUE. -/
+theorem write_true {w a : Value} {ts : List SqlType} (h : Row.write [w] ts = some [a]) : a = some (.bool true) ↔ w = some (.bool true) := by
+  cases ts with
+  | nil => simp only [Row.write, Core.Datum.writeFields, Option.some.injEq, List.cons.injEq, and_true] at h; rw [h]
+  | cons t ts =>
+    cases w with
+    | none =>
+      simp only [Row.write, Core.Datum.writeFields, Option.map_some, Option.some.injEq, List.cons.injEq, and_true] at h
+      subst h
+      unfold Core.SqlType.writtenNull; split <;> simp
+    | some d =>
+      simp only [Row.write, Core.Datum.writeFields] at h
+      split at h
+      · rename_i d' xs' h1 h2
+        cases h2; cases h
+        simpa using datum_write_true h1
+      · cases h
+
+/-- Its value has a table of its own, so the check sees the value and nothing else. -/
+theorem assert_carries (hP : ∀ n, Helpers (M n)) (hk : q.kept = true) (hs : q.scan.single = true) (hl : q.output.length = 1) :
+    Carries T M its [⟨n, false, q, none⟩, checkNode n (q.output.headD ("", new 0 "" boolT))] [] (Command.Ev (M n) (seen T (M n) its) (.assert q)) := by
+  obtain ⟨c, hq⟩ := List.length_eq_one_iff.1 hl
+  have hr := Stmt.kept_stored hk
+  obtain ⟨ty, hty⟩ : ∃ ty, c.2.type.sql? = some ty := by
+    simp only [Stmt.kept, Bool.and_eq_true, List.all_eq_true] at hk
+    exact Option.isSome_iff_exists.1 (hk.2 c (by simp [hq]))
+  have ht : q.types = [ty] := by simp [Stmt.types, hq, hty]
+  rw [hq, List.headD_cons]
+  have one : ∀ {rows}, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) → ∃ a w, rows = [[a]] ∧ Row.write [a] [ty] = some [a] ∧
+      Stmt.Ev (M n) (seen T (M n) its) q (.ok [[w]]) ∧ (a = some (.bool true) ↔ w = some (.bool true)) := by
+    intro rows h
+    obtain ⟨res, h1, h2⟩ := put_ok.1 h
+    obtain ⟨v, rfl, h3⟩ := stmt_single hs h1
+    obtain ⟨w, rfl⟩ := List.length_eq_one_iff.1 (h3.trans hl)
+    simp only [writeAll, List.mapM_cons, List.mapM_nil, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff] at h2
+    obtain ⟨r, h4, _, h5, h6⟩ := h2
+    cases h5; cases h6
+    obtain ⟨a, rfl⟩ := List.length_eq_one_iff.1 (written_len h4)
+    exact ⟨a, w, rfl, ht ▸ Core.Row.write_again h4, h1, write_true h4⟩
+  have chk : ∀ {a : Value} {res}, Nodes.Ev T M ((n, .table [[a]]) :: its) [checkNode n c] (.ok res) ↔
+      a = some (.bool true) ∧ res = [(checkName n c.1, .table [[none]]), (n, .table [[a]])] ++ its := by
+    intro a res
+    have h1 := (check_ev (T := seen T (M (checkName n c.1)) ((n, .table [[a]]) :: its)) (hP (checkName n c.1)) (h := n) (c := c) (fun r => seen_table (rows := [[a]]) (by simp [List.lookup])) hty).1
+    refine (nodes_table rfl).trans ⟨?_, ?_⟩
+    · rintro (⟨rows, h2, h3⟩ | ⟨_, _, h3⟩)
+      · obtain ⟨rfl, h4⟩ := (h1 _).1 h2
+        cases nodes_nil.1 h3
+        exact ⟨h4, rfl⟩
+      · cases h3
+    · rintro ⟨h2, rfl⟩
+      exact .inl ⟨_, (h1 _).2 ⟨rfl, h2⟩, .nil⟩
+  have bad : ∀ {a : Value}, (∃ e, Nodes.Ev T M ((n, .table [[a]]) :: its) [checkNode n c] (.error e)) ↔ a ≠ some (.bool true) := by
+    intro a
+    have h1 := (check_ev (T := seen T (M (checkName n c.1)) ((n, .table [[a]]) :: its)) (hP (checkName n c.1)) (h := n) (c := c) (fun r => seen_table (rows := [[a]]) (by simp [List.lookup])) hty).2
+    rw [← h1]
     constructor
     · rintro ⟨e, h⟩
-      rcases plus_err.1 h with h | ⟨l, h1, r', h2, h3⟩
-      · rcases plus_err.1 h with h | ⟨l, h1, r, h2, h3⟩
-        · exact ⟨e, .assertErr (.err h)⟩
-        · obtain ⟨r0, rfl⟩ := List.length_eq_one_iff.1 (single_length hs h1)
-          cases List.mem_singleton.1 h2
-          obtain ⟨w, h4⟩ := known h3
-          rcases (hck h4).1 h3 with h5 | ⟨h5, _⟩
-          · cases h5
-          · exact ⟨_, .assertFails (hv.2 ⟨r, h1, h4⟩) (by rintro rfl; cases h5)⟩
-      · obtain ⟨r, u, h4, h5, rfl⟩ := s1ok.1 h1
-        cases List.mem_singleton.1 h2
-        have h6 := hg.1 h3
-        split at h6
-        · rename_i hu
-          subst hu
-          obtain ⟨w, h7⟩ := known h5
-          rcases (hck h7).1 h5 with h8 | ⟨_, h8⟩
-          · refine ⟨_, .assertFails (hv.2 ⟨r, h4, h7⟩) ?_⟩
-            rintro rfl; simp at h8
-          · cases h8
-        · cases h6
-    · rintro ⟨e, h⟩
-      cases h with
-      | assertFails h1 h2 =>
-        obtain ⟨r, h3, h4⟩ := hv.1 h1
-        exact ⟨_, plus_err.2 (.inr ⟨_, s1ok.2 ⟨r, _, h3, (hck h4).2 (.inl rfl), rfl⟩, _, List.mem_singleton.2 rfl, hg.2 (by simp [h2]; rfl)⟩)⟩
-      | assertErr h1 => exact ⟨e, plus_err.2 (.inl (plus_err.2 (.inl (stmt_err.1 h1))))⟩
-  have hw : writeAll (assertStmt q).types [[none]] = some [[none]] := by rw [hst]; rfl
-  refine carries_one rfl (.inr rfl) (fun _ => []) (fun rows h1 => ⟨?_, fun h => by cases h⟩) (fun rs h1 => ?_) ?_
-  · obtain ⟨_, h2, _⟩ := put_ok.1 h1; exact .assert ((ok _).1 h2).2
-  · cases h1 with | assert h1 => exact ⟨_, put_ok.2 ⟨_, (ok _).2 ⟨rfl, h1⟩, hw⟩, fun h => by cases h⟩
-  · rw [put_err, err]
-    refine or_iff_left_iff_imp.2 ?_
-    rintro ⟨_, h1, h2⟩
-    rw [((ok _).1 h1).1, hw] at h2; cases h2
+      rcases (nodes_table rfl).1 h with ⟨_, _, h3⟩ | ⟨e, h2, _⟩
+      · cases nodes_nil.1 h3
+      · exact ⟨e, h2⟩
+    · rintro ⟨e, h⟩; exact ⟨e, (nodes_table rfl).2 (.inr ⟨e, h, rfl⟩)⟩
+  constructor
+  · intro its' h1
+    rcases (nodes_table hr).1 h1 with ⟨rows, h2, h3⟩ | ⟨_, _, h3⟩
+    · obtain ⟨a, w, rfl, h4, h5, h6⟩ := one h2
+      obtain ⟨h7, rfl⟩ := chk.1 h3
+      refine ⟨[], _, .assert (h6.1 h7 ▸ h5), rfl, ⟨fun e he => ?_, fun v hv => by cases hv⟩⟩
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl <;> exact ⟨by simp [checkNode, checkName], _, rfl⟩
+    · cases h3
+  · intro rs h1
+    cases h1 with
+    | assert h1 =>
+      have hw : Row.write [some (.bool true)] [ty] = some [some (.bool true)] := by
+        simp only [Row.write, Core.Datum.writeFields, Core.Datum.write]
+      refine ⟨[(checkName n c.1, .table [[none]]), (n, .table [[some (.bool true)]])],
+        (nodes_table hr).2 (.inl ⟨_, put_ok.2 ⟨_, h1, by simp [writeAll, ht, hw]⟩, chk.2 ⟨rfl, rfl⟩⟩), ⟨fun e he => ?_, fun v hv => by cases hv⟩⟩
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl <;> exact ⟨by simp [checkNode, checkName], _, rfl⟩
+  · constructor
+    · rintro ⟨e, h1⟩
+      rcases (nodes_table hr).1 h1 with ⟨rows, h2, h3⟩ | ⟨e, h2, _⟩
+      · obtain ⟨a, w, rfl, h4, h5, h6⟩ := one h2
+        exact ⟨_, .assertFails h5 fun h => bad.1 ⟨e, h3⟩ (h6.2 h)⟩
+      · rcases put_err.1 ⟨e, h2⟩ with ⟨e, h2⟩ | ⟨res, h2, h3⟩
+        · exact ⟨e, .assertErr h2⟩
+        · obtain ⟨v, rfl, h4⟩ := stmt_single hs h2
+          obtain ⟨w, rfl⟩ := List.length_eq_one_iff.1 (h4.trans hl)
+          refine ⟨_, .assertFails h2 ?_⟩
+          rintro rfl
+          have hw : Row.write [some (.bool true)] [ty] = some [some (.bool true)] := by
+            simp only [Row.write, Core.Datum.writeFields, Core.Datum.write]
+          simp [writeAll, ht, hw] at h3
+    · rintro ⟨e, h1⟩
+      cases h1 with
+      | @assertFails _ v h2 h3 =>
+        cases h4 : writeAll q.types [[v]] with
+        | none =>
+          obtain ⟨e, h5⟩ := put_err.2 (.inr ⟨_, h2, h4⟩)
+          exact ⟨e, (nodes_table hr).2 (.inr ⟨e, h5, rfl⟩)⟩
+        | some rows =>
+          have h5 := put_ok.2 ⟨_, h2, h4⟩
+          obtain ⟨a, w, rfl, h6, _, _⟩ := one h5
+          simp only [writeAll, ht, List.mapM_cons, List.mapM_nil, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff] at h4
+          obtain ⟨r, h7, _, h8, h9⟩ := h4
+          cases h8; cases h9
+          obtain ⟨e, h8⟩ := bad.2 fun h => h3 ((write_true h7).1 h)
+          exact ⟨e, (nodes_table hr).2 (.inl ⟨_, h5, h8⟩)⟩
+      | assertErr h2 =>
+        obtain ⟨e, h3⟩ := put_err.2 (.inl ⟨e, h2⟩)
+        exact ⟨e, (nodes_table hr).2 (.inr ⟨e, h3, rfl⟩)⟩
 
 /-! ## Every statement -/
 
@@ -735,7 +823,7 @@ theorem plain_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List Str
   | assert q =>
     cases List.length_eq_zero_iff.1 hv
     simp only [Command.sound, Bool.and_eq_true, beq_iff_eq] at hc
-    exact assert_carries hc.1 hc.2
+    exact assert_carries hP hc.1.1 hc.1.2 hc.2
   | set ns q =>
     simp only [Command.sound, Bool.and_eq_true, beq_iff_eq] at hc
     have many : (Command.nodes vers h (.set ns q)) = (⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h), h) →
@@ -1171,7 +1259,12 @@ theorem Command.nodes_plain {c : Command} {vers : List String} {h : String} (hu 
     · exact h2 x hx
     · exact ⟨rfl, rfl⟩
   | drop => nofun
-  | create | empty | assert | query => intro x hx; cases List.mem_singleton.1 hx; exact ⟨rfl, rfl⟩
+  | create | empty | query => intro x hx; cases List.mem_singleton.1 hx; exact ⟨rfl, rfl⟩
+  | assert =>
+    intro x hx
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨rfl, rfl⟩
+    · cases List.mem_singleton.1 hx; exact ⟨rfl, rfl⟩
   | set ns q =>
     have many : ∀ x ∈ (⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h) : List Node), x.isView = false ∧ x.gate = none := by
       intro x hx
@@ -1191,7 +1284,8 @@ theorem Command.nodes_split {c : Command} {vers : List String} {h : String} {ts 
     obtain ⟨v, rfl⟩ := List.length_eq_one_iff.1 hv
     obtain ⟨init, s, h1, h2, _⟩ := Dml.nodes_last (next := v) (t := t) (d := d)
     exact ⟨init, [(v, s, t)], h1, rfl, rfl, fun l hl => by cases List.mem_singleton.1 hl; exact h2⟩
-  | query | assert => cases hk; cases List.length_eq_zero_iff.1 hv; exact ⟨[_], [], rfl, rfl, rfl, nofun⟩
+  | query => cases hk; cases List.length_eq_zero_iff.1 hv; exact ⟨[_], [], rfl, rfl, rfl, nofun⟩
+  | assert => cases hk; cases List.length_eq_zero_iff.1 hv; exact ⟨[_, _], [], rfl, rfl, rfl, nofun⟩
   | set ns q =>
     cases hk
     simp only [Command.sound, Bool.and_eq_true, beq_iff_eq] at hc

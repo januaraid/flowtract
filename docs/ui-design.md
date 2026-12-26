@@ -23,6 +23,7 @@
 | `Offered`、`Light`、`Behaviour`、`Screen`、`Contents`、`Loading`、`Operations`、`Results`、`DiffSound`、`UpdateSound`、`EncodeSound` | 命題と証明。入口からは import しないので、モジュールの大きさに影響しない |
 
 証明状況と、保存した結果の対応の判定は `Verify.Status` と `Verify.Saved.Correspondence` の定義を使い、画面の側で書き直さない。
+その状態の名前は `Verify.Named` に在り、画面はこれだけを import する。画面が import するモジュールは、すべて WebAssembly に入る。`Verify.Status` を import すると、変換と SQL の意味まで入り、大きさが 2 倍ほどになる。
 
 ## 2. 証明が届く範囲
 

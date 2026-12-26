@@ -1135,13 +1135,13 @@ theorem assembled_reads {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Con
 /-- 意味: 証明目標に置く変換 `d.goal` が、渡された変換 `d` のどの読み取りにも名前を付けたものであること。名前（`d.readers`）は、確かめたものである。名前を分けた
 読み取りがあれば、`d.goal` は、書き直したパイプラインの変換 `L` を持つ。 -/
 structure Delivered.Separate (d : Delivered) (cs : List ContractDecl) : Prop where
-  good : d.readers.Good (varies (d.inputs.map (·.table))) (d.trees.withReader d.target)
+  good : d.readers.Good (varies d.steady (d.inputs.map (·.table))) (d.trees.withReader d.target)
   settled : d.trees.settled d.readers d.target = true
   goal : (d.readers.added = [] ∧ d.goal = d) ∨
     ((∃ L, (d.trees.splitFor d.readers d.target).conv (d.goal.treeDecls cs) d.target = .ok L ∧ d.goal.nodes.map (fun n => (n.name, n.columns, n.stage)) = L.map fun x => (x.name, x.cols, x.stage)) ∧
       d.goal.trees = d.trees.splitFor d.readers d.target ∧ d.goal.inputs = d.goalInputs d.readers ∧ d.goal.Fit ∧ ((d.goal.inputs ++ d.goal.states).map (·.table)).Nodup ∧ d.goal.states = d.states ∧
         ∀ a ∈ d.readers.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
-          (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies (d.inputs.map (·.table)) a.1 = true))
+          (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies d.steady (d.inputs.map (·.table)) a.1 = true))
   named : d.named = true
   among : d.among = d.goalAmong d.readers
   noVariables : noVariables (d.inputs.map (·.table)) d.trees d.readers = true
@@ -1168,7 +1168,7 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
   · rename_i rs hrs
     obtain ⟨hg, hs, hv⟩ := readers?_good hrs
     have hd : ∀ (ns ap), ({ d with readings := ns, apart := ap } : Delivered).readers = rs := fun ns ap => by
-      show (readers? (d.inputs.map (·.table)) d.trees d.target).getD [] = rs; rw [hrs]; rfl
+      show (readers? d.steady (d.inputs.map (·.table)) d.trees d.target).getD [] = rs; rw [hrs]; rfl
     split at h
     · rename_i ha
       split at h
@@ -1232,7 +1232,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
         (e.raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
         (e.raw.kind = .operation → f.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
         (e.tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
-        (∀ w ∈ e.raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → w ∉ e.raw.shared) ∧ w ∉ e.raw.unlike ∧ ∀ m ∈ d.nodes, m.name ≠ n.name →
+        (∀ w ∈ e.raw.beside, w ∉ d.trees.names ∧ (relies n.name n.source w = true → w ∉ e.raw.shared) ∧ w ∉ e.raw.unlike ∧ ∀ m ∈ d.nodes, m.name ≠ n.name →
           ((∃ y ∈ mentioned, y.node.name = m.name ∧ w ∈ y.node.beside) ∧ versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ m.uses w = false) := by
   unfold run at h
   split at h
@@ -2130,7 +2130,7 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
           (raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
           (raw.kind = .operation → i.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
           (tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
-          (∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
+          (∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (relies n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
             ∀ m ∈ d.nodes, m.name ≠ n.name → ((∃ raw' ∈ rep.reading.extraction.content.nodes, raw'.name = m.name ∧ w ∈ raw'.beside) ∧
               versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ m.uses w = false) := by
   obtain ⟨f, ds, me, hf, hds, hm, hc, h1, h2, h3, hck, -, hn⟩ := run_facts (step_done h)
@@ -2249,7 +2249,7 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_beside : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
-    ∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
+    ∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (relies n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
       ∀ m ∈ d.nodes, m.name ≠ n.name → ((∃ raw' ∈ rep.reading.extraction.content.nodes, raw'.name = m.name ∧ w ∈ raw'.beside) ∧
         versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ m.uses w = false := by
   obtain ⟨rep, ds, cs, -, h2, -, -, hn⟩ := node_facts h

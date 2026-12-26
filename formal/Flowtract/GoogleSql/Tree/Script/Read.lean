@@ -2454,9 +2454,10 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
       -- a table of this name that ended with an earlier job is not there any more
       let before : List Command := if s.ended.contains name then [.drop name true] else []
       .ok (before ++ [.drop name (quiet.getD false)], { s.without name with ended := s.ended.filter (· != name) })
-  | .assert e _ =>
-    let c : Col := ⟨0, "$query", "holds", e.type⟩
-    .ok ([.assert ⟨[("holds", c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩), false⟩], s)
+  | .assert e d =>
+    let n := if d = some guessNote then guessColumn else holdsColumn
+    let c : Col := ⟨0, "$query", n, e.type⟩
+    .ok ([.assert ⟨[(n, c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩), false⟩], s)
   | .access true _ => notCovered "REVOKE" revokeReason "GRANT"
   | .access false (roles, object, path, who) =>
     let what := "GRANT"
@@ -2541,9 +2542,10 @@ def coerces (a t : Ty) : Bool := match a.sql?, t.sql? with
   | _, _ => false
 
 mutual
-/-- 意味: STRUCT のフィールドの名前を除いた型。中の STRUCT も同じ。配列の要素の型は、そのままにする。 -/
+/-- 意味: STRUCT のフィールドの名前を除いた型。中の STRUCT と、配列の要素の STRUCT も同じ。 -/
 def Ty.nameless : Ty → Ty
   | .struct fs => .struct (namelessFields fs)
+  | .array t => .array t.nameless
   | t => t
 /-- 意味: フィールドの並びから、名前を除いたもの。 -/
 def namelessFields : List (String × Ty) → List (String × Ty)
@@ -2552,14 +2554,15 @@ def namelessFields : List (String × Ty) → List (String × Ty)
 end
 
 /-- A computed STRUCT is put into a variable by the places of its fields: `STRUCT(v, 'x')` is taken for `STRUCT<a INT64, b STRING>`, and a field of another type is refused, also one that
-alone would be coerced (observed for fields without names; that other names are passed over as well is taken from it).
+alone would be coerced. The same holds inside a STRUCT and for the elements of an ARRAY, and where the names of the two are exchanged (all observed).
 
 意味: 型 `a` と `t` が、STRUCT のフィールドの名前のほかは、同じ型であること。 -/
 def alike (a t : Ty) : Bool := a.nameless == t.nameless
 
 example : alike (.struct [("", .simple "INT64"), ("b", .simple "STRING")]) (.struct [("a", .simple "INT64"), ("b", .simple "STRING")]) = true ∧
     alike (.struct [("", .simple "INT64")]) (.struct [("a", .simple "NUMERIC")]) = false ∧
-    alike (.array (.struct [("", .simple "INT64")])) (.array (.struct [("a", .simple "INT64")])) = false := by decide +kernel
+    alike (.array (.struct [("", .simple "INT64")])) (.array (.struct [("a", .simple "INT64")])) = true ∧
+    alike (.array (.simple "INT64")) (.array (.simple "NUMERIC")) = false := by decide +kernel
 
 /-- 意味: 問い合わせの列 `o` が、型を書かない `NULL` であること。解析器は、これに型 INT64 を与える。 -/
 def Stmt.nullAt (q : Stmt) (o : Col) : Bool := match q.scan with
@@ -2610,8 +2613,8 @@ def Stmt.assignable (q : Stmt) (o : Col) (t : Ty) : Bool := alike o.type t || co
   | .project _ cs _ => (cs.find? (·.1 == o)).any (·.2.assignable t)
   | _ => false
 
-/-- 意味: 列 `o` の値を、解析器の変換を待たずに、型 `t` の変数に入れられること。 -/
-def Stmt.takes (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || q.nullAt o || coerces o.type t
+/-- 意味: 列 `o` の値を、解析器の変換を待たずに、型 `t` の変数に入れられること。STRUCT のフィールドは、名前によらず、順に入る（`alike`）。 -/
+def Stmt.takes (q : Stmt) (o : Col) (t : Ty) : Bool := alike o.type t || q.nullAt o || coerces o.type t
 
 /-- **The type before the CAST.** Flowtract asks for the value of a variable as `SELECT CAST(e AS T), (e)`: the CAST converts more than an assignment does, so the last column says
 which type the expression has by itself. Nothing else of this column is used.
@@ -3061,6 +3064,18 @@ theorem Scope.holdsB_ok {s s' : Scope} (h : s.holdsB s' = true) : s.Holds s' := 
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩ := h
   exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩
 
+/-- 意味: 答え `m` の `LIMIT` か `OFFSET` に、整数の定数でない式が書かれていること。 -/
+def countsComputed (m : Msg) : Bool :=
+  tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedLimitOffsetScanProto" &&
+    ["limit", "offset"].any fun f => (oneMsg x f).any fun e => (oneMsg e "resolved_literal_node").isNone) m != 0
+
+/-- 意味: 文の書き直しを確かめられないときの、理由と、代わりの書き方。`LIMIT` か `OFFSET` の後の変数は、BigQuery も受け付けない。 -/
+def unconfirmed (m : Msg) : String × String :=
+  if countsComputed m then
+    ("a variable or an expression behind LIMIT or OFFSET; written there directly, BigQuery refuses it (\"LIMIT expects an integer literal or parameter\")",
+      "an integer literal there; or EXECUTE IMMEDIATE with a parameter there whose value the script itself determines")
+  else ("a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly", "values computed into variables of their own before the statement")
+
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。一部の道でだけ実行する文には、条件が付く（`Script.Item.behind`）。そのような文が、後の文の読み方を決めるもの（`Scope.Holds`）を変えるなら断る。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
@@ -3069,7 +3084,7 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   let bs ← it.behind s x.1
   let ws ← it.behind s os.1
   if s.rewritten x.2 it.hides os.2 ws bs = false then
-    notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly" "values computed into variables of their own before the statement"
+    notCovered "a script" (unconfirmed m).1 (unconfirmed m).2
   let cs := bs.map Original.command
   -- no part of this statement is taken for a part of the next one
   if Script.closed cs = false then refuse (.inconsistent "script" "a query that stands beside no statement")

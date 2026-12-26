@@ -838,15 +838,6 @@ theorem oneReading_unique {target : String} {nodes : List RawNode} {t : Schema.T
   | [x], _, h1, h2 => rw [List.mem_singleton.1 h1, List.mem_singleton.1 h2]
   | _ :: _ :: _, hl, _, _ => exact absurd hl (by simp only [List.length_cons]; omega)
 
-/-- `Schema.typeOfName`, with the other names GoogleSQL has for INT64, NUMERIC and BIGNUMERIC, which people write in a dbt project.
-
-意味: 大文字で書かれた型の名前から、宣言の型。INT64、NUMERIC、BIGNUMERIC の別名も読む。 -/
-def aliasedType (t : String) : Schema.ColType :=
-  if ["INT", "SMALLINT", "BIGINT", "TINYINT", "BYTEINT"].contains t then .int64
-  else if t = "DECIMAL" then .numeric
-  else if t = "BIGDECIMAL" then .bignumeric
-  else Schema.typeOfName t
-
 /-- 意味: 型の引数から、書かなくても同じである位取り 0 を除く。例: 10、0 は、10 だけにする。 -/
 def withoutZeroScale : List Nat → List Nat
   | [p, 0] => [p]
@@ -860,8 +851,8 @@ distinguish letter case.
 例: `string` は STRING、`bigint` は INT64、`numeric(10, 2)` は NUMERIC と引数 10、2。 -/
 def seedType (s : String) : Schema.ColType × List Nat :=
   match (s.toUpper.replace " " "").splitOn "(" with
-  | [t, ps] => (aliasedType t, withoutZeroScale (((ps.replace ")" "").splitOn ",").filterMap Schema.natOfText?))
-  | _ => (aliasedType (s.toUpper.replace " " ""), [])
+  | [t, ps] => (Schema.typeOfName t, withoutZeroScale (((ps.replace ")" "").splitOn ",").filterMap Schema.natOfText?))
+  | _ => (Schema.typeOfName (s.toUpper.replace " " ""), [])
 
 /-- Where the declared schema of a table that is loaded from a file contradicts the artifact. dbt loads a seed with every
 column NULLABLE, into a table without partitions, from a CSV file, which holds neither an array nor a STRUCT.

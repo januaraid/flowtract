@@ -95,7 +95,7 @@ theorem Counterexample.Presents.place (hp : cx.Presents m all as base st) (hd : 
     obtain ⟨st', hw⟩ := hp.written hr
     have h1 := hw other
     simp only [Counterexample.WrittenShows, ((hp.shows other).2 c hc).1] at h1
-    obtain ⟨op, e, db', h2, h3, -, -, h4, h5⟩ := Closure.failures_place _ _ _ _ _ hd c (h1.2.2 c hc) hx
+    obtain ⟨op, e, db', h2, h3, -, -, h4, h5⟩ := Closure.failures_place _ _ _ _ _ hd c (h1.2.2.1 c hc) hx
     exact ⟨op, e, db', h2, h3, h4, h5⟩
 
 /-- 題名: 確認された反例が示す失敗する呼び出しは、書いていない実行日や答えが何であっても、示した値のオペランドで呼ばれ、示した種類のエラーになる

@@ -36,8 +36,8 @@ def _root_.Flowtract.GoogleSql.Tree.Stages.leaves (es : GoogleSql.Tree.Stages) :
 
 /-- **What the same run may have done to a table before a statement reads it.**
 
-意味: ある文が入力を読む前に、同じ実行の文が、その入力に書いていること。`own` は、同じノードの、それより前の文が書くこと。`earlier` は、読むノードが待つ、ほかのノードのうち、書くもの。
-`perhaps` は、書くノードのうち、読むノードとの順序が分からないもの。どれも、ほかの要素も書くテーブルでだけ起きる。書く文に条件があっても、書くものに数える。 -/
+意味: ある文が入力を読む前に、同じ実行の文が、その入力に書いていること。`own` は、同じノードの、それより前の文が書くこと。`earlier` は、書くもののうち、読むノードが待つほかのノードと、どのモデルよりも先に動く
+フック。`perhaps` は、書くもののうち、読むノードより先に書いているかが分からないもの。閉包の外の要素（`Adapter.RawNode.sharedBy`）も入る。どれも、ほかの要素も書くテーブルでだけ起きる。書く文に条件があっても、書くものに数える。 -/
 structure WrittenInRun where
   own : Bool := false
   earlier : List String := []
@@ -50,12 +50,14 @@ def WrittenInRun.before (w : WrittenInRun) : Bool := w.own || !w.earlier.isEmpty
 /-- 意味: 読む前に書いているかが、順序からは分からないこと。 -/
 def WrittenInRun.open? (w : WrittenInRun) : Bool := !w.before && !w.perhaps.isEmpty
 
+/-- 意味: 名前を並べた文字列。多ければ、初めの 5 つと、残りの数。 -/
+def shownNames (ns : List String) : String := if ns.length ≤ 5 then ", ".intercalate ns else ", ".intercalate (ns.take 5) ++ " and " ++ toString (ns.length - 5) ++ " more"
+
 /-- 意味: 読み取りの説明に添える印。何も書いていなければ空。 -/
 def WrittenInRun.mark (w : WrittenInRun) : String :=
-  let ns := ", ".intercalate
   String.join ((if w.own then [" [an earlier statement of this node has written the table in the same run]"] else []) ++
-    (if w.earlier.isEmpty then [] else [" [in the same run, before this node: written by " ++ ns w.earlier ++ "]"]) ++
-    (if w.perhaps.isEmpty then [] else [" [in the same run, in an order that is not known: written by " ++ ns w.perhaps ++ "]"]))
+    (if w.earlier.isEmpty then [] else [" [in the same run, before this node: written by " ++ shownNames w.earlier ++ ", as far as the SQL shows]"]) ++
+    (if w.perhaps.isEmpty then [] else [" [perhaps written before in the same run, by " ++ shownNames w.perhaps ++ "]"]))
 
 /-- 意味: 入力を読む文 1 つ。`table` は書くテーブル、`number` は、行を作る文のうち、ノードの SQL の中で何番目か（1 から。対象のビューを実行の後に読む者なら 0）、`line` は文の最初の行（分からなければ空）。 -/
 structure ReadBy where
@@ -186,29 +188,41 @@ structure InputNames where
   standsFor : List (String × String) := []
   /-- 意味: `standsFor` の行ごとの、文のノードと、実行の場合の番号（0 は作成、1 は更新、2 は全件更新）。 -/
   places : List (String × Nat) := []
-  /-- 意味: 名前と、それが指すどれかの読み取りについて、同じ実行の文がその前に書いていること。 -/
-  written : List (String × WrittenInRun) := []
+  /-- 意味: 名前と、それが指す読み取りの 1 つについて、その文の場所（`readerText`）と、同じ実行の文がその前に書いていること。 -/
+  written : List (String × String × WrittenInRun) := []
+  /-- 意味: 閉包のノードが書く入力で、プロジェクトのほかの要素もその名前を、書くのとは区別できない所に書いているとき、その要素の名前。 -/
+  others : List String := []
   deriving DecidableEq, Repr
+
+/-- 意味: 読み取りのそれぞれが、宣言された列を持つ任意の行を見つけうるとされる理由の文。`others` の要素が無ければ空。 -/
+def openRowsText (others : List String) : String :=
+  if others.isEmpty then "" else "Every reading may find any rows of the declared columns, also after this node wrote the table, because other entries of the project write the table, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
+    shownNames others ++ ". "
 
 /-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。 -/
 def inputNamed (inputs : List InputNames) (n : String) : String := ((inputs.find? fun x => x.names.contains n).map (·.table)).getD n
 
-/-- The statement a reading stands for: its place and its first line. -/
-def readPlaceText (rs : List NodeReads) (p : ReadPlace) : String :=
+/-- 意味: 読み取りの文の場所。何番目の問い合わせか、どのノードか、ノードにいくつかの場合があれば、どの場合か。例: `query 2 of mart.sales (update)`。 -/
+def readerText (rs : List NodeReads) (p : ReadPlace) : String :=
   if p.statement.number = 0 then "whoever reads " ++ p.statement.table ++ " after the run" else
   let r := rs.find? (·.node == p.node)
   let case := if (r.map (·.cases.length)).getD 0 ≤ 1 then "" else ((r.bind (·.cases[p.case]?)).map fun x => " (" ++ x.1 ++ ")").getD ""
-  "query " ++ toString p.statement.number ++ " of " ++ p.node ++ case ++ ", which writes " ++ p.statement.table ++
+  "query " ++ toString p.statement.number ++ " of " ++ p.node ++ case
+
+/-- The statement a reading stands for: its place and its first line. -/
+def readPlaceText (rs : List NodeReads) (p : ReadPlace) : String :=
+  if p.statement.number = 0 then readerText rs p else
+  readerText rs p ++ ", which writes " ++ p.statement.table ++
     (if p.statement.line.isEmpty then "" else ": " ++ p.statement.line) ++
     p.statement.written.mark
 
 /-- 意味: 入力 `t` の、読み取りの名前と、それが指す文。 -/
 def inputNames (t : String) (rs : List NodeReads) : InputNames :=
   ⟨t, readNames t rs, (namedReadings t rs).map fun x => (x.1, readPlaceText rs x.2), (namedReadings t rs).map fun x => (x.2.node, x.2.case),
-    ((namedReadings t rs).map fun x => (x.1, x.2.statement.written)).eraseDups⟩
+    (namedReadings t rs).map fun x => (x.1, readerText rs x.2, x.2.statement.written), []⟩
 
-/-- 意味: 名前 `n` の指しうる読み取りについて、同じ実行の文がその前に書いていること。入力のテーブルの名前だけなら、その入力のどの読み取りも指しうる。 -/
-def writtenBefore (inputs : List InputNames) (n : String) : List WrittenInRun :=
+/-- 意味: 名前 `n` の指しうる読み取りごとの、文の場所と、同じ実行の文がその前に書いていること。入力のテーブルの名前だけなら、その入力のどの読み取りも指しうる。 -/
+def writtenBefore (inputs : List InputNames) (n : String) : List (String × WrittenInRun) :=
   (inputs.flatMap fun x => if x.table == n then x.written.map (·.2) else (x.written.filter (·.1 == n)).map (·.2)).eraseDups
 
 /-- 題名: どの読み取りの名前にも、それが指す文が添えられる
@@ -234,8 +248,8 @@ def InputNames.apart (x : InputNames) : Bool := 2 ≤ x.names.length
 
 /-- The sentence of the report about an input with several readings. -/
 def InputNames.sentence (x : InputNames) : String :=
-  if !x.several then x.table ++ " is read by several statements, and it may change between them. The names of the readings, with the statements they stand for:" else
-  x.table ++ " is read by several statements, and it may change between them. Nothing is assumed of the plain name " ++ x.table ++
+  if !x.several then x.table ++ " is read by several statements, and it may change between them. " ++ openRowsText x.others ++ "The names of the readings, with the statements they stand for:" else
+  x.table ++ " is read by several statements, and it may change between them. " ++ openRowsText x.others ++ "Nothing is assumed of the plain name " ++ x.table ++
     ": a proposition that uses it is proved only if it holds whichever reading is meant. The names of the readings, with the statements they stand for:"
 
 /-- The lines below the sentence: every name with its statement. -/

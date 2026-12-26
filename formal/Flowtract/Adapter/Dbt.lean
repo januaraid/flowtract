@@ -3975,26 +3975,45 @@ def notes (m : Json) (inc fr : Option Json) : List String :=
   (if confirmedVersions.contains (version m) then [] else
     [ "VERSION NOT CONFIRMED: tool version " ++ version m ++ " is not the examined version (1.12.8). The compile results were read on the assumption that they have the same form and meaning; this was not checked." ])
 
+/-- 意味: 文字の並び `w` が、`s` のどこかに続けて現れること。 -/
+def hasInfix (w : List Char) : List Char → Bool
+  | [] => w.isEmpty
+  | c :: s => w.isPrefixOf (c :: s) || hasInfix w s
+
+/-- What dbt runs while it renders a text is in no compiled code: a query of `run_query`, a `call statement`, a method of the adapter. Other macros are not read.
+
+意味: 要素の、書かれたままのコードに、書き出すときに SQL を実行しうる Jinja（`run_query`、`statement`、`adapter` のメソッド）があること。ほかのマクロの中は、見ていない。 -/
+def runsWhileRendered (e : Json) : Bool :=
+  let code := (((e.getStr? "raw_code").getD "").toList.filter fun c => !c.isWhitespace).map Char.toLower
+  ["run_query", "statement(", "adapter."].any fun w => hasInfix w.toList code
+
 /-- A hook with `transaction: false` counts as well, although dbt runs it for a materialized view only.
 
 意味: マニフェストの要素 `e` が送る SQL。フックのすべてと `sql_header`。決められないフックは、書かれたままの文字列を持つ。プロジェクトのフック（`on-run-start` など）では、そのコードも持つ。
-プログラムが作るテーブルと、決められないフックのある要素と、対応していない種別か更新の方式（プロジェクトが定めたものなど）のモデルは、何を実行するかが、ここからはすべては分からない。 -/
+プログラムが作るテーブルと、決められないフックのある要素と、書き出すときに SQL を実行しうる Jinja のある要素（`runsWhileRendered`）と、対応していない種別か更新の方式（プロジェクトが定めたものなど）のモデルは、何を実行するかが、ここからはすべては分からない。 -/
 def writerOf (ctx : Context) (e : Json) : Writer :=
   let raws := (hooksOf "pre-hook" e ++ hooksOf "post-hook" e).filterMap (·.getStr? "sql")
   let hooks := raws.map fun raw => (raw, hookText (hookNames ctx e) raw)
   let code := (e.getStr? "compiled_code").filter (!blankText ·)
   let run := e.getStr? "resource_type" == some "operation"
-  { name := nameOf "alias" e
+  let turn (t : String) : Bool := run && match e.get? "tags" with | some (.arr ts) => ts.any fun x => x.same (.str t) | _ => false
+  { first := turn "on-run-start", last := turn "on-run-end", name := nameOf "alias" e
     texts := hooks.map (fun h => h.2.getD h.1) ++ (headerOf e).toList ++ if run then (code.or (e.getStr? "raw_code")).toList else []
-    hidden := hooks.any (·.2.isNone) || (run && code.isNone) || (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) &&
+    hidden := runsWhileRendered e || hooks.any (·.2.isNone) || (run && code.isNone) || (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) &&
       (configOf e).getStr? "materialized" != some "ephemeral") || (kindOf e == .incremental &&
       match dbtUpdate ((configOf e).getStr? "incremental_strategy") (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false) }
 
-/-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードも含む。実行されないテストと分析は、送る SQL を持たないので、含まない。 -/
+/-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードも含む。テスト、関数、知らない種類の要素は、書き出すときに SQL を実行しうるか、種類が分からないときだけ、実行するものの分からない要素として含む。分析は実行されず、
+テストと関数の文は、自分のもののほかに何も書かない。 -/
 def writers (ms : List Json) : List Writer :=
   ms.flatMap fun m =>
     let ctx := contextOf m
-    ((entries m "nodes").filter fun kv => (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains).map fun kv => writerOf ctx kv.2
+    ((entries m "nodes" ++ entries m "functions").filter fun kv => match kv.2.getStr? "resource_type" with
+      | some "analysis" => false
+      | some "test" | some "function" => runsWhileRendered kv.2
+      | _ => true).map fun kv =>
+        let w := writerOf ctx kv.2
+        { w with hidden := w.hidden || !(kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains }
 
 /-- The reading of the compile results of dbt.
 

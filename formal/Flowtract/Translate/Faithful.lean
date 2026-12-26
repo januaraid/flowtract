@@ -585,7 +585,7 @@ theorem Delivered.Separate.tables {d : Delivered} {cs : List ContractDecl} (hs :
 structure Delivered.History (d : Delivered) (p : String → GoogleSql.Core.Branch) {U : Type} (H : String → FullTables U) : Prop where
   fits : ∀ k, (H k).Fits (d.inputs ++ d.present p)
   absent : ∀ k, ∀ t ∈ d.states, (p t.table).present = (H k t.table).isSome
-  same : ∀ k k' m, varies (d.inputs.map (·.table)) m = false → H k m = H k' m
+  same : ∀ k k' m, varies d.steady (d.inputs.map (·.table)) m = false → H k m = H k' m
   one : ∀ k k', d.trees.sameStatement p k k' → H k = H k'
 
 /-- The reader of a target that is a view is a statement of its own. -/
@@ -846,7 +846,7 @@ theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs 
     ∃ H : String → FullTables U, d.Holds p H F ∧ d.History p H := by
   obtain ⟨H, h1, h2, h3⟩ := hs.good.back hs.settled p F
   have facts : ∀ a ∈ d.readers.added, d.goal.inputs = d.goalInputs d.readers ∧ d.goal.states = d.states ∧ a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
-      (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies (d.inputs.map (·.table)) a.1 = true) := by
+      (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies d.steady (d.inputs.map (·.table)) a.1 = true) := by
     intro a ha
     rcases hs.goal with ⟨h, -⟩ | ⟨-, -, h, -, -, h', h''⟩
     · rw [h] at ha; cases ha
@@ -884,7 +884,7 @@ theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs 
         exact hx (by rw [List.map_append]; exact List.mem_append_left _ h)
     · rw [states] at ht
       exact (facts a ha).2.2.1 (List.mem_map.2 ⟨t, List.mem_append_right _ ht, e⟩)
-  have still : ∀ m ∈ (d.inputs ++ d.states).map (·.table), varies (d.inputs.map (·.table)) m = false → ∀ k, H k m = F m := by
+  have still : ∀ m ∈ (d.inputs ++ d.states).map (·.table), varies d.steady (d.inputs.map (·.table)) m = false → ∀ k, H k m = F m := by
     intro m hm hv k
     rcases h2 k m with h | ⟨a, ha, rfl, -⟩
     · exact h
@@ -894,7 +894,7 @@ theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs 
     refine still _ (List.mem_map_of_mem (List.mem_append_right _ ht)) (Bool.eq_false_iff.2 fun hv => ?_) k
     simp only [varies, Bool.and_eq_true, List.contains_iff_mem] at hv
     rw [List.map_append] at hn
-    exact (List.nodup_append.1 hn).2.2 _ hv.1 _ (List.mem_map_of_mem ht) rfl
+    exact (List.nodup_append.1 hn).2.2 _ hv.1.2 _ (List.mem_map_of_mem ht) rfl
   refine ⟨fun k m => if m ∈ (d.inputs ++ d.states).map (·.table) then H k m else none, fun k m hk => ?_, ⟨fun k t ht => ?_, fun k t ht => ?_, fun k k' m hv => ?_, fun k k' h => by rw [h3 k k' h]⟩⟩
   · dsimp only
     split

@@ -307,7 +307,7 @@ theorem addMacro_writers (kv : String × Json) (hkv : ForeignMacro kv) (ms : Lis
   induction ms with
   | nil => rfl
   | cons m ms ih =>
-    simp only [List.map_cons, List.flatMap_cons, addMacro_contextOf kv hkv m (h m (by simp)), addMacro_entries kv m "nodes" (by decide)]
+    simp only [List.map_cons, List.flatMap_cons, addMacro_contextOf kv hkv m (h m (by simp)), addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "functions" (by decide)]
     rw [ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
 
 theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))

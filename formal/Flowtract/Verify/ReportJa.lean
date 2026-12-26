@@ -159,9 +159,11 @@ def fixed : List (String × String) :=
     (Translate.stateBeforeRunText,
      "これは、実行の前からある行についての前提である。この結果を使うどの実行の前にも、成り立つ必要がある。今回の実行の前だけではない。この前提を使う証明は、ほかの行から始まる実行について何も述べない。実行が残す行が再びこの前提を満たすかどうかは、この報告からは決まらない。それには、その性質を文に含む、証明済みの命題が要る（そのとき何が言えるかは、定理 Flowtract.Verify.Program.after_every_run が述べる）。"),
     (Translate.stateAfterWriteText,
-     "これは、同じ実行のより前の文が書いた後のテーブルに、文が見つける行についての前提である。書いたのは、同じノードの文か、このノードが待つほかのノードの文である。書かれたばかりの行は、ふつう、そのときそこに在る。それを無いとする前提は、実際には成り立たず、それを使う証明は、実際の実行について何も述べない。Flowtract は、このことを見つけられない。ほかの者も同じテーブルに書き、間に行を消すこともあるので、どんな行が見つかってもよいとし、前提を、実行が書いた行とは比べない。この結果を使うどの実行の、その時点でも、成り立つ必要がある。"),
+     "これは、SQL から分かるかぎり、同じ実行のより前の文が書いた後のテーブルに、文が見つける行についての前提である。書いたのは、同じノードの文か、このノードが待つほかのノードの文か、どのモデルよりも先に動くフックである。書かれたばかりの行は、ふつう、そのときそこに在る。それを無いとする前提は、実際には成り立たず、それを使う証明は、実際の実行について何も述べない。Flowtract は、このことを見つけられない。ほかの者も同じテーブルに書き、間に行を消すこともあるので、どんな行が見つかってもよいとし、前提を、実行が書いた行とは比べない。この結果を使うどの実行の、その時点でも、成り立つ必要がある。"),
     (Translate.statePerhapsWrittenText,
-     "これは、依存閉包のほかのノードが同じ実行で書くテーブルに、文が見つける行についての前提である。宣言された依存からは、2 つのノードの順序が決まらない。そのノードは、もう書いた後かもしれず、まだかもしれない。前提は、どちらの場合にも、この結果を使うどの実行でも、成り立つ必要がある。そのノードが書く行を無いとする前提は、そのノードが先に動く実行では成り立たず、それを使う証明は、そのような実行について何も述べない。Flowtract は、前提を、実行が書いた行とは比べない。"),
+     "これは、プロジェクトのほかの要素も書くか、書くのとは区別できない所で名指しするか、成果物に見えないまま書きうるテーブルに、文が見つける行についての前提である（実行するもののすべては、成果物から分からない要素がある）。その要素は、依存閉包の中のものも、外のものもある。同じ実行で、その要素がもう書いた後かどうかは、Flowtract には分からない。ノードの間の宣言された依存からは、決まらない（アサーションやテストを通る順序は見ていない。シードは、どの実行にも含まれるわけではない）。前提は、どちらの場合にも、この結果を使うどの実行でも、成り立つ必要がある。その要素が書く行を無いとする前提は、その要素が先に動く実行では成り立たず、それを使う証明は、そのような実行について何も述べない。Flowtract は、前提を、実行が書いた行とは比べない。"),
+    (Translate.statePastVersionText,
+     "これは、実行の中で計算する時点で選ぶ、テーブルの過去の版（FOR SYSTEM_TIME AS OF）の行についての前提である。同じ実行のより前の文が、そのテーブルに書いているか、書いているかもしれない。書かれたばかりの行がその版に在るかどうかは、その時点による。CURRENT_TIMESTAMP() なら、ふつうは在り、実行より前の時点なら、無い。Flowtract は、これを決めない。版に在る行を無いとする前提は、実際には成り立たず、それを使う証明は、実際の実行について何も述べない。この結果を使うどの実行の、その版についても、成り立つ必要がある。"),
     (Translate.momentAssumptionText,
      "この前提は、実行の時点を名指しする。最終テーブルを作る文（ビューなら、それを読む文）を始める時点か、実行のほかの文を始める時点である。ほかの文なら、その名前を並べる。この結果を使うどの実行でも、入力データとその時点の組について成り立つ必要がある。時点そのものの範囲を狭めることがある。この前提を使う証明は、前提の成り立たない時点に始まる実行について何も述べない。この報告が見ているのは、定義に時点が書かれていることであり、どのように時点によるかではない。"),
     (Translate.momentStatementText,
@@ -182,6 +184,10 @@ def fixed : List (String × String) :=
     -- noCauseText
     ("The data of this counterexample state no cause. Confirmed is that the formal model permits a run on the input that can meet an error of the stated kind; which node, which place in its query and which row is NOT part of what the kernel confirmed. To have it confirmed, state it in the data (the field `cause` of Flowtract.Verify.Counterexample).",
      "この反例のデータは、原因を述べていない。確認されているのは、述べられた種類のエラーが起こりうる実行を、形式モデルがこの入力の上で許すことである。どのノードの、クエリのどの場所の、どの行かは、カーネルが確認したことに含まれない。確認するには、データに述べる（Flowtract.Verify.Counterexample の欄 `cause`）。"),
+    (ownCheckText true,
+     "Flowtract によるスクリプトの読み取りが、この入力では成り立たない。スクリプトそのものは、失敗するとは限らない。Flowtract は、EXECUTE IMMEDIATE が実行する文字列、LIMIT や OFFSET の後ろの数、繰り返しの回数を、スクリプトから計算し、そのどれもモデルの中で確かめる。この実行で失敗するのは、その確認であって、スクリプトの文ではない。この入力について、モデルはスクリプトのすることを表していないので、この反例は、SQL が要件に反することを示さない。正常に実行されることを証明するには、計算した文字列、数、回数が正しくなるような、入力についての前提を書くか、それを使わないスクリプトにする。"),
+    (ownCheckText false,
+     "この実行で失敗するのは、スクリプトの文ではなく、Flowtract 自身の確認かもしれない。Flowtract は、EXECUTE IMMEDIATE が実行する文字列、LIMIT や OFFSET の後ろの数、繰り返しの回数を、スクリプトから計算し、そのどれもモデルの中で確かめる。その確認が失敗しても、スクリプトそのものは、失敗するとは限らない。どちらかを確認するには、データに原因を述べる（Flowtract.Verify.Counterexample の欄 `cause`）。その確認のノードの名前は、#guess で終わる。"),
     -- referenceText
     ("The same is shown by the run that evaluates every condition where the analyzed query has it, and nothing earlier than there. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query. That the run computes the select list for a group or row such a condition drops does not say that BigQuery does: the documentation gives no guarantee either way. In the few statements tried on BigQuery, a division by zero in the select list failed for a row that QUALIFY or ORDER BY … LIMIT drops, and did not fail for a group that HAVING drops. For an error, the claim means: that run has no result, and the error shown is a reason of it.",
      "どの条件も、解析器の答えの問い合わせの中の位置で評価し、それより早くは何も評価しない実行も、同じことを示す。順序は、解析器の答えの問い合わせのものであり、文の順序と同じとは限らない。HAVING、QUALIFY、LIMIT のある SELECT では、SELECT の並びは、その条件より前に計算されるので、条件が除くグループや行についても計算される（HAVING では、並びの中のウィンドウ関数と、その値を使う計算を除く。これらは HAVING より後に計算される。ただし、ウィンドウ関数の引数の中の集約は、HAVING より前に計算される）。外側の問い合わせの SELECT の並びの式は、それが読む副問い合わせの条件と、その外側の問い合わせの WHERE より後に計算される。この実行が、そのような条件の除くグループや行について SELECT の並びを計算することは、BigQuery もそうすることを意味しない。公式の文書は、どちらとも保証していない。BigQuery で試した少数の文では、SELECT の並びの 0 による除算は、QUALIFY や ORDER BY … LIMIT が除く行では失敗し、HAVING が除くグループでは失敗しなかった。エラーについての主張は、その実行が結果を持たず、示したエラーがその原因の 1 つである、という意味である。"),
@@ -638,11 +644,16 @@ def unreadTemplate : Template where
   en := ["", ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows."]
   ja := ["", "：宣言されているが、依存閉包のどの文も読まない。SQL に結合の書き忘れがないか。この要件は、このテーブルにどんな行があっても成り立つときにだけ、証明できる。反例は、このテーブルの行も挙げる。"]
 
+/-- 意味: `xs` から、順を変えずにいくつかを選ぶ選び方のすべて。 -/
+def picks {α : Type} : List α → List (List α)
+  | [] => [[]]
+  | x :: xs => (picks xs).map (x :: ·) ++ picks xs
+
 /-- 意味: いくつかの時点の行について述べる前提に添える文（`Verify.statesText`）の形のすべて。入る名前は、時点ごとの、テーブルの一覧。短い形は長い文にも合うので、長いものを先に置く。 -/
 def statesTemplates : List Template :=
   let k (t : String) : String × String := (t, ((fixed.find? (·.1 == t)).map (·.2)).getD t)
-  let b := k Translate.stateBeforeRunText; let a := k Translate.stateAfterWriteText; let p := k Translate.statePerhapsWrittenText
-  [[b, a, p], [b, a], [b, p], [a, p]].map fun xs =>
+  let texts := [Translate.stateBeforeRunText, Translate.stateAfterWriteText, Translate.statePerhapsWrittenText, Translate.statePastVersionText].map k
+  (([4, 3, 2].flatMap fun n => (picks texts).filter (·.length == n))).map fun xs =>
     { en := "About " :: (xs.dropLast.map fun x => ": " ++ x.1 ++ " About ") ++ (xs.getLast?.map fun x => ": " ++ x.1).toList
       ja := "" :: (xs.dropLast.map fun x => " について：" ++ x.2 ++ " ") ++ (xs.getLast?.map fun x => " について：" ++ x.2).toList }
 

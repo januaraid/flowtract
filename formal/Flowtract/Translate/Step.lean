@@ -1014,9 +1014,10 @@ def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : S
 /-- 意味: ノードが自分の書いたほかのテーブル `w` を後で読むとき、実行の間にほかの誰もそれを書かず、書いた行と値が実行するアカウントから隠されていないという、
 外部で確認する前提の文。`unseen` は、プロジェクトのほかの要素のうち、実行するもののすべては成果物から分からないものの名前。 -/
 def aloneText (unseen : List String) (w : String) : String :=
-  "While this node runs, nobody else writes the table " ++ w ++ ": statements of the node read it after the node wrote it, and Flowtract takes it that they find exactly what the node left there. " ++
+  "While this node runs, nobody else writes the table " ++ w ++ ": Flowtract takes it that every statement of the node which reads it finds the rows that were there before the node, with exactly what the node itself did to them until then. " ++
     "That is about every other writer: another run of this project at the same time, other projects and tools, and manual changes. " ++
-    "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, the name of the table was found nowhere but where it is only read. " ++
+    "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, the name of the table was found nowhere but where the table is only read, where the name is one of a column, or where the rows of the table stay as they are (GRANT or REVOKE, CREATE TABLE IF NOT EXISTS without a query). " ++
+    "Macros are not read: SQL that a macro runs by itself while dbt renders a model (run_query, call statement) is not seen, so confirm that none of them writes the table. " ++
     (if unseen.isEmpty then "" else "Not all that these entries run can be seen in the artifact, so confirm it of each of them: " ++ ", ".intercalate unseen ++ ". ") ++
     "The account that runs the node also sees every row it wrote there with its real values: no row access policy and no data masking of the table hides them from it."
 
@@ -1046,7 +1047,7 @@ def changesRows (n : String) (s : GoogleSql.Tree.Stage) (w : String) : Bool :=
 /-- 意味: ノード `n` の前後の文が書くほかのテーブルについて、外部で確認する前提の文。`source` は、読み終えた処理、`scopes` は、スクリプトの後に見えるもの。
 作り直すテーブルが、どのスクリプトの後にも残っても、最初の実行の前に手で作られたものや、閉包の外の要素が作ったものがありうるので、前提にする。 -/
 def besideNotes (n : RawNode) (source : GoogleSql.Tree.Stage) (scopes : List GoogleSql.Tree.Scope) : List String :=
-  (n.beside.filter fun w => readsBack n.name source w).map (aloneText n.unseen) ++
+  (n.beside.filter fun w => relies n.name source w).map (aloneText n.unseen) ++
     ((n.beside.filter fun w => scopes.any fun s => s.replaced.any (·.1 == w)).map replaceableText ++
       (n.beside.filter fun w => changesRows n.name source w).map (conflictText n.unseen))
 
@@ -1992,7 +1993,9 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       | ns => [(versionPremise, ns)]
 
     notAnalysed := f.static.tr.outside
-    fading := p.done.flatMap (·.fading) }
+    sharedBy := Adapter.writersBeside f.static.report.reading.writers f.static.content.nodes f.static.tr.closure
+    fading := p.done.flatMap (·.fading)
+    steady := p.done.flatMap fun d => d.raw.beside.filter fun w => d.raw.kind != .operation && (ofStatements d.source && relies d.raw.name d.source w) }
 
 /-- 意味: 変換したノードの、出力の列を断る理由。列そのもの（`columnFault?`）のほか、分割かクラスタ化の句が挙げる列が、句の受け付ける型では、
 作成の後のテーブルに無いこと。 -/
@@ -2404,7 +2407,7 @@ def Done.keepsBeside (d : Done) (t : GoogleSql.Tree.ScopeTable) : Bool :=
   left.length == (d.leaves.filter (·.name == d.raw.name)).length && left.all fun u => u.cols == t.cols && u.limits == t.limits && (t.difference u).isNone
 
 /-- 意味: ノード `d` の前後の文が書くほかのテーブル `w` のために、変換を断る理由。`all` は、終わったノードのすべて。
-自分の書いた後の内容を読むなら（`readsBack`）、閉包の外も含めて、プロジェクトのほかのどの要素も、それを書かないことを求める（`Adapter.RawNode.shared`）。 -/
+自分だけが書くことによるなら（`relies`）、閉包の外も含めて、プロジェクトのほかのどの要素も、それを書かないことを求める（`Adapter.RawNode.shared`）。 -/
 def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
   let others := all.filter fun e => e.raw.name != d.raw.name
   if (treesOf all).names.contains w then some "which is a name of a node's own"
@@ -2420,8 +2423,9 @@ def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
   match others.find? fun e => e.raw.beside.contains w && !(e.leavesOpen w && d.leavesOpen w) with
   | some e => some ("which " ++ e.raw.name ++ " writes too; that is supported for INSERT, UPDATE, DELETE and MERGE, not where one of the nodes gives the table a new content (CREATE OR REPLACE TABLE, or a TRUNCATE TABLE that its later statements rely on). Make it once, outside these nodes, and declare it")
   | none =>
-  if readsBack d.raw.name d.source w && d.raw.shared.contains w then
-    some "which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while another entry of the project writes it too: the rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it"
+  if relies d.raw.name d.source w && d.raw.shared.contains w then
+    some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while other entries of the project write it too, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
+      shownNames (((d.raw.sharedBy.lookup w).getD []).filter (· != d.raw.name)) ++ ". The rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it")
   else if d.raw.unlike.contains w then
     some "which another entry of the project replaces with another partitioning or clustering: BigQuery refuses to replace a table with one that is partitioned or clustered in another way, so one of the two fails. Write the same PARTITION BY and CLUSTER BY in both"
   else match d.tables.find? (·.table == w) with
@@ -2439,7 +2443,6 @@ def besideFault? (done : List Done) : Option (String × String × String) :=
 /-- 題名: 前後の文が書くほかのテーブルは、パイプラインのどの処理の名前でもなく、それを書かないほかのノードは、読みも作りもしない
 
 変数:
-* `nodes` — プロジェクトのノード
 * `done` — 読み終えたノード
 * `d` — 前後に文を送るノード
 * `w` — その文が書くテーブル。例: `p.log.audit`
@@ -2508,7 +2511,7 @@ theorem besideFault_open {done : List Done} (h : besideFault? done = none) {d e 
 * `d` — 前後に文を送るノード
 * `w` — その文が書くテーブル。例: `p.log.seq` -/
 theorem besideFault_alone {done : List Done} (h : besideFault? done = none) {d : Done} (hd : d ∈ done) {w : String} (hw : w ∈ d.raw.beside) :
-    (readsBack d.raw.name d.source w = true → w ∉ d.raw.shared) ∧ w ∉ d.raw.unlike := by
+    (relies d.raw.name d.source w = true → w ∉ d.raw.shared) ∧ w ∉ d.raw.unlike := by
   have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) w hw
   rw [Option.map_eq_none_iff] at h1
   unfold besideText? at h1
@@ -2694,7 +2697,7 @@ def Delivered.treeDecls (d : Delivered) (cs : List ContractDecl) : GoogleSql.Tre
   { Translate.treeDecls d.inputs cs with contracts := d.contracts.map (·.contract) }
 
 /-- 意味: 渡された変換の、読み取りの名前。 -/
-def Delivered.readers (d : Delivered) : GoogleSql.Tree.Readers := (readers? (d.inputs.map (·.table)) d.trees d.target).getD []
+def Delivered.readers (d : Delivered) : GoogleSql.Tree.Readers := (readers? d.steady (d.inputs.map (·.table)) d.trees d.target).getD []
 
 /-- 意味: 証明目標に置くノード。`rs` の名前で書き直したパイプラインと、その変換 `L` から作る。ビューの写しは、もとのビューの記録を持つ。 -/
 def Delivered.goalNodes (d : Delivered) (rs : GoogleSql.Tree.Readers) (L : List GoogleSql.Tree.Converted) : List CoreNode :=
@@ -2731,6 +2734,12 @@ def Delivered.waits (d : Delivered) (n : String) : List String :=
   ((d.nodes.foldl (fun (acc : List (String × List String)) x =>
     (x.name, ((x.dependencies.flatMap fun y => y :: (acc.lookup y).getD []).filter (· != x.name)).eraseDups) :: acc) []).lookup n).getD []
 
+/-- 意味: 変換 `d` の読み取りを説明するのに使う事実。 -/
+def Delivered.around (d : Delivered) : ReadContext :=
+  { waits := d.waits, lines := d.lines
+    outside := fun n w => let xs := (d.sharedBy.filter fun x => x.1 == n && x.2.table == w).map (·.2); (xs.flatMap (·.before), xs.flatMap (·.perhaps))
+    others := fun w => ((d.sharedBy.filter (·.2.table == w)).flatMap (·.2.names)).eraseDups }
+
 /-- 意味: 証明目標に置く入力テーブルの名前が、どれも、渡された変換の入力テーブルを指すこと。 -/
 def Delivered.named (d : Delivered) : Bool := d.goal.inputs.all fun t => (d.inputs.map (·.table)).contains (inputNamed d.readings t.table)
 
@@ -2739,19 +2748,19 @@ def Delivered.named (d : Delivered) : Bool := d.goal.inputs.all fun t => (d.inpu
 意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
 def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
   let names := d.inputs.map (·.table)
-  match readers? names d.trees d.target with
+  match readers? d.steady names d.trees d.target with
   | none => stopUnsupported d.target "SQL" readingsUnclear
   | some rs =>
     if rs.added.isEmpty then
-      let d' := { d with readings := namesOf d.waits d.lines names d.trees d.target }
+      let d' := { d with readings := namesOf d.around d.steady names d.trees d.target }
       if d'.named then .ok d' else stopFailed "a name of a reading stands for no input"
     else
       match (d.trees.splitFor rs d.target).conv (({ d with inputs := d.goalInputs rs } : Delivered).treeDecls cs) d.target with
       | .error r => stopReasons d.target r
       | .ok L =>
-        let d' := { d with readings := namesOf d.waits d.lines names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs, d.goalAmong rs) }
+        let d' := { d with readings := namesOf d.around d.steady names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs, d.goalAmong rs) }
         if d'.named ∧ d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup ∧ d'.goal.states = d.states ∧ ∀ a ∈ rs.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
-              (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies names a.1 = true) then .ok d'
+              (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies d.steady names a.1 = true) then .ok d'
         else stopFailed "the pipeline with the names of the readings does not pass its own checks"
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/

@@ -284,7 +284,8 @@ def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat)
         else [h5 "実行時エラー", el .p [if known && J.some? error then jaInline sr (J.s error "text")
           else if kind == "failure" then "許される実行の 1 つが失敗し、その実行の結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
     ++ causeView ct early
-    ++ when early [el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]]
+    ++ when early (el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]
+      :: when (J.some? (J.get out "ownCheck")) (jaText sr (J.s (J.get out "ownCheck") "text")))
     ++ c.sqlView k sr (if known then J.s cause "node" else "")
     ++ [c.fold (k ++ "/why") ["この入力が許される理由（スキーマと前提）"] (fun _ =>
         (J.l ct "inputs").flatMap (fun t =>

@@ -64,15 +64,18 @@ namespace Flowtract.Schema
 open Flowtract.Adapter (Json)
 
 /-- 意味: BigQuery のメタデータに書かれた型の名前から、宣言の型（入れ子の中身を持たないもの）。
-`RECORD`・`STRUCT`・`RANGE` は中身が要るので、ここでは扱わない。古い名前 `INTEGER`・`FLOAT`・
-`BOOLEAN` は対応する標準の型にする。知らない名前は、書かれたまま `other` にする。
+`RECORD`・`STRUCT`・`RANGE` は中身が要るので、ここでは扱わない。古い名前 `FLOAT` と、
+型の別名（`typeAliases`）は、対応する標準の型にする。知らない名前は、書かれたまま `other` にする。
 
 例: `INTEGER` は INT64。`FOO` は `other "FOO"`。 -/
 def typeOfName (s : String) : ColType :=
-  if s = "INTEGER" then .int64
-  else if s = "FLOAT" then .float64
-  else if s = "BOOLEAN" then .bool
-  else (ColType.ofSimpleName? s).getD (.other s)
+  if s = "FLOAT" then .float64 else ((aliased? s).or (ColType.ofSimpleName? s)).getD (.other s)
+
+/-- 題名: 型の別名は、宣言でも、その型として読む
+
+変数:
+* `x` — 別名と、その型。例: `INTEGER` と INT64 -/
+theorem typeOfName_alias : ∀ x ∈ typeAliases, typeOfName x.name = x.type := by decide +kernel
 
 /-- The first member of the object that is not in `known`. -/
 def unknownMember (known : List String) (j : Json) : Option String :=

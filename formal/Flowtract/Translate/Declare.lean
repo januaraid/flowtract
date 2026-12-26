@@ -950,6 +950,24 @@ def catalogMsg : (depth : Nat) → (name : String) → (extra : List (String × 
     .mk "googlesql.SimpleCatalogProto"
       ([("name", [.str name])] ++ fieldsAt es ++ (if subs.isEmpty then [] else [("catalog", subs)]) ++ extra)
 
+theorem fieldsAt_named (es : List Entry) : (fieldsAt es).lookup "named_type" = none := by
+  rw [List.lookup_eq_none_iff]
+  intro p hp
+  obtain ⟨f, hf, h⟩ := List.mem_filterMap.1 hp
+  split at h
+  · cases h
+  · cases h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl <;> simp
+
+/-- The types with a name that are given for the root catalog are what it holds under `named_type`. -/
+theorem catalogMsg_named (n : Nat) (b : List Val) (types : List Val) (es : List Entry) :
+    (catalogMsg (n + 1) "root" [("builtin_function_options", b), ("named_type", types)] es).get? "named_type" = some types := by
+  unfold catalogMsg Msg.get?
+  dsimp only [Msg.fields]
+  rw [List.lookup_append, List.lookup_append, List.lookup_append, fieldsAt_named]
+  split <;> simp [List.lookup]
+
 /-- 意味: 大文字と小文字だけが違う、カタログの中の名前の組。解析器はこれらを区別できない。同じ場所の同じ名前も含む。 -/
 def confused : List Entry → List (String × String)
   | [] => []
@@ -992,6 +1010,13 @@ def uncontracted (cs : List ContractDecl) (sql : String) : List AskRefusal :=
   if callsFn vectorSearch [] (Tree.tokensSeen sql.toList) && !cs.any (·.callee.fn = vectorSearch) then
     [.uncontracted vectorSearch] else []
 
+/-- A type of the root catalog is looked up only where a type is written, whatever the letter case, and after the names the analyzer has itself; tables, columns, functions and variables
+of the same name are kept apart from it (`SimpleCatalog::GetType`).
+
+意味: 解析器に渡すカタログの、型の別名。どれも、その型そのものを指す（`Schema.typeAliases`）。 -/
+def namedTypes : List Msg := Schema.typeAliases.filterMap fun x =>
+  (Analyzer.typeProto? x.type).map fun t => .mk "googlesql.SimpleCatalogProto.NamedTypeProto" [("name", [.str x.name]), ("type", [.msg t])]
+
 /-- 意味: 1 つの文を解析する要求。文が参照しうるテーブルと、契約から作った宣言を、カタログに載せる。どの節がどこに書かれて
 いるかも答えさせる（定数の書き方と、呼び出しの名前の書き方を確かめるため）。 -/
 def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List ContractDecl) (sql : String) :
@@ -1006,7 +1031,8 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
   let lang := Analyzer.languageOptions s
   let cat := catalogMsg 3 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     ([("language_options", [.msg lang])] ++
-      (match (functions cs).flatMap Analyzer.excluded with | [] => [] | l => [("exclude_function_ids", l.map .enum)])))])] es
+      (match (functions cs).flatMap Analyzer.excluded with | [] => [] | l => [("exclude_function_ids", l.map .enum)])))]),
+    ("named_type", namedTypes.map .msg)] es
   .ok (.mk "googlesql.local_service.AnalyzeRequest"
     [("options", [.msg (.mk "googlesql.AnalyzerOptionsProto"
       [("language_options", [.msg lang]), ("error_message_mode", [.enum s.errorMessageMode]),
@@ -1014,5 +1040,39 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
        ("preserve_column_aliases", [.bool s.preserveColumnAliases]), Analyzer.systemVariables,
        ("parse_location_record_type", [.enum "PARSE_LOCATION_RECORD_FULL_NODE_SCOPE"])])]),
      ("simple_catalog", [.msg cat]), ("sql_statement", [.str sql])])
+
+/-- What the analyzer does with the names is trusted.
+
+題名: どの要求も、型の別名のすべてを、その型として解析器に渡す
+
+変数:
+* `s` — 解析器の設定
+* `tables` — 文が参照しうるテーブル
+* `cs` — 外部契約の宣言
+* `sql` — 文
+* `m` — 要求
+* `x` — 別名と、その型。例: `INTEGER` と INT64 -/
+theorem ask_aliases {s : Analyzer.Settings} {tables : List Schema.Table} {cs : List ContractDecl} {sql : String} {m : Msg} (h : ask s tables cs sql = .ok m) :
+    ∃ cat types, m.get? "simple_catalog" = some [.msg cat] ∧ cat.get? "named_type" = some types ∧
+      ∀ x ∈ Schema.typeAliases, ∃ t, Analyzer.typeProto? x.type = some t ∧
+        .msg (.mk "googlesql.SimpleCatalogProto.NamedTypeProto" [("name", [.str x.name]), ("type", [.msg t])]) ∈ types := by
+  have all : ∀ x ∈ Schema.typeAliases, ∃ t, Analyzer.typeProto? x.type = some t ∧
+      Val.msg (.mk "googlesql.SimpleCatalogProto.NamedTypeProto" [("name", [.str x.name]), ("type", [.msg t])]) ∈ namedTypes.map Val.msg := by
+    intro x hx
+    have hs : (Analyzer.typeProto? x.type).isSome = true := by
+      revert x; simp [Schema.typeAliases, Analyzer.typeProto?]
+    obtain ⟨t, ht⟩ := Option.isSome_iff_exists.1 hs
+    exact ⟨t, ht, List.mem_map_of_mem (List.mem_filterMap.2 ⟨x, hx, by simp [ht]⟩)⟩
+  unfold ask at h
+  simp only [bind, Except.bind] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  cases h
+  refine ⟨_, namedTypes.map .msg, rfl, ?_, all⟩
+  exact catalogMsg_named _ _ _ _
 
 end Flowtract.Translate
