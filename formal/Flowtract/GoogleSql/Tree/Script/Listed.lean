@@ -240,16 +240,22 @@ theorem for_round {M : Meaning} (hM : Generates M) {T : Tables} {env : Env} {s :
 * `st` — ここまでに覚えたこと
 * `c` — FOR の全体
 * `r` — 書き直した結果
+* `name` — FOR の変数の名前
 * `q` — 問い合わせの場所 -/
-theorem unturned_pieces {served : List Served} {sql whole : String} {st : Cutting} {c : Cut} {r : Piece × List Piece × Cutting} {q : Nat × Nat}
-    (h : c.pieces served sql whole st = .ok r) (hc : c.duty = .plain (.unturned q)) :
-    r.1.kind = .listed 0 0 ∧ textAt sql q = some r.1.sql ∧ r.2.1 = [] ∧ r.2.2 = st := by
+theorem unturned_pieces {served : List Served} {sql whole : String} {st : Cutting} {c : Cut} {r : Piece × List Piece × Cutting} {name : String} {q : Nat × Nat}
+    (h : c.pieces served sql whole st = .ok r) (hc : c.duty = .plain (.unturned name q)) :
+    (st.known.lookup (variableKey name)).isSome = false ∧ r.1.kind = .listed 0 0 ∧ textAt sql q = some r.1.sql ∧ r.2.1 = [] ∧ r.2.2 = st := by
   unfold Cut.pieces at h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   simp only [hc] at h
+  obtain ⟨_, h1, h⟩ := bind_ok.1 h
   obtain ⟨t, h2, h⟩ := bind_ok.1 h
   cases h
-  refine ⟨rfl, ?_, rfl, rfl⟩
+  refine ⟨?_, rfl, ?_, rfl, rfl⟩
+  · unfold Declared.withOwn at h1
+    split at h1
+    · cases h1
+    · rename_i hn; exact Bool.eq_false_iff.2 hn
   unfold spanText at h2
   split at h2
   · rename_i e; cases h2; exact e

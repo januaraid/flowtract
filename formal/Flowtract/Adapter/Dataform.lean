@@ -696,11 +696,22 @@ def layoutOf (t : Json) : List LayoutColumn :=
   else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionBy? s).map fun p => (⟨p.1, partitionTypes s, some p.2.isSome⟩ : LayoutColumn)).toList ++
     clusterColumns (textsOf (bigqueryOf t) "clusterBy")
 
-/-- 意味: テーブルを作る文の、分割とクラスタ化の句と、既定の丸め方。設定に書かれたままの文字列で書く。ビューには書かれない。 -/
+/-- 意味: テーブルを作る文の `OPTIONS` に書かれる設定の、名前と値の文字列。ツールの書く順。受け付けない値のもの（`optionProblems` などが断る）は除く。
+分割の期限と、絞り込みの必須化は、分割の式があるときだけ送られる。 -/
+def writtenOptions (t : Json) : List (String × String) :=
+  (if partitioned t then
+    (match (bigqueryOf t).get? "partitionExpirationDays" with | some (.num d) => if positiveText d then [("partition_expiration_days", d)] else [] | _ => []) ++
+      (if ((bigqueryOf t).get? "requirePartitionFilter").bind Json.bool? == some true then [("require_partition_filter", "true")] else []) else []) ++
+  (((bigqueryOf t).get? "additionalOptions").getD (.obj [])).fields.filterMap fun kv =>
+    match kv.2.str? with
+    | some v => if (optionKinds.lookup kv.1).isSome && optionFits kv.1 v then some (kv.1, v) else none
+    | none => none
+
+/-- 意味: テーブルを作る文の、分割とクラスタ化の句と `OPTIONS`。設定に書かれたままの文字列で書く。断られるもの（`clauseProblems` など）は除く。ビューには書かれない。 -/
 def clausesOf (t : Json) : String :=
   if kindOf t = .view then ""
-  else storedAs ((((bigqueryOf t).getStr? "partitionBy").filter (· != "")).map ("partition by " ++ ·)) (textsOf (bigqueryOf t) "clusterBy")
-    (((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "default_rounding_mode"))
+  else storedAs ((((bigqueryOf t).getStr? "partitionBy").filter fun s => (partitionColumn s).isSome).map ("partition by " ++ ·))
+    ((textsOf (bigqueryOf t) "clusterBy").filter fun s => (clauseColumns s).isSome) (writtenOptions t)
 
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=

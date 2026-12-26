@@ -348,7 +348,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   影響しない文は読み飛ばし、`outsidePremises` に挙げる。
   - `GRANT`: 役割 `roles/bigquery.` の `dataViewer`・`dataEditor`・`dataOwner`・`metadataViewer`。データセットかプロジェクトへの `user`。プロジェクトへの `jobUser`・`readSessionUser`・`connectionUser`・`connectionAdmin`・`resourceViewer`・`resourceEditor`・`resourceAdmin`・`studioUser`。組織かプロジェクトが定義した役割（`projects/…/roles/…`・`organizations/…/roles/…`）。
     定義した役割については、見える行と値を変える権限を持たないことも、外で確認する前提として挙げる。確認する権限の名前は、その前提と、役割を断る理由の中に、すべて書かれている。
-  - 設定: `description`・`friendly_name`・`labels`（列では `description` だけ）と、テーブルの `enable_change_history`。`enable_change_history` を TRUE にする文には、最近ストリーミングで書き込まれた行が無いという前提も加わる。 値は、その設定が受け付ける種類の定数でなければ断る（`description=5` など。BigQuery は、どの実行でもその文を拒む）。`description`・`friendly_name`・`labels` では、同じ型の式も受け付け、値を `…` と書いて前提に挙げる。CREATE TABLE の設定と `partition_expiration_days` も同じ。
+  - 設定: `description`・`friendly_name`・`labels`（列では `description` だけ）と、テーブルの `enable_change_history`。`enable_change_history` を TRUE にする文には、最近ストリーミングで書き込まれた行が無いという前提も加わる。 値は、その設定が受け付ける種類の定数でなければ断る（`description=5` など。BigQuery は、どの実行でもその文を拒む）。`description`・`friendly_name` では、文字列の式も受け付け、値を `…` と書いて前提に挙げる。`labels` は、キーと値を文字列で書いた一覧に限る（計算した文字列を含むものは、BigQuery が拒む）。CREATE TABLE の設定と `partition_expiration_days` も同じ。
   - 主キーと外部キーの宣言: `ALTER TABLE … ADD PRIMARY KEY (…) NOT ENFORCED`、`ADD [CONSTRAINT [IF NOT EXISTS] 名前] FOREIGN KEY (…) REFERENCES … NOT ENFORCED`、`DROP PRIMARY KEY`、`DROP CONSTRAINT`。BigQuery はキーを強制しないので、Flowtract は一意性も何も結論しない。行がキーに反しないことを、外で確認する前提として挙げる（反するデータでは、BigQuery が誤った結果を返しうる）。
     同じキーを 2 度加える文は失敗するので、そのキーがまだ無いと分かるときだけ受け付ける。テーブルを毎回作り直すノードでは、そのまま書ける。前の実行から残るテーブル（増分更新）では、主キーは `DROP PRIMARY KEY IF EXISTS` の後に加え、外部キーは名前を付けて `ADD CONSTRAINT IF NOT EXISTS` と書く。`ADD PRIMARY KEY IF NOT EXISTS` という書き方は無い。
     `DROP` は、`IF EXISTS` を付けるか、キーが在ると分かるときだけ書ける。1 つの文で列の変更と一緒に書くもの、`IF` の中のもの、`NOT ENFORCED` の無いもの、`CREATE TABLE` の中のもの、ビューのものは断る。外部キーの参照先は、ノードの依存先でなければならない（dbt では `ref` で書く）。
@@ -502,7 +502,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 **スクリプトの繰り返し。** 回数がスクリプトに書かれている繰り返しを扱う。1 回ごとに文を並べて書くので、中にはどの文も書ける。
 
 - `FOR x IN (SELECT … FROM UNNEST([…]) AS a) DO`。要素は、同じ種類の定数（文字列、整数、小数、真偽値、日付と時刻）と NULL か、それを項目に持つ、名前の付いた STRUCT（`ARRAY<STRUCT<a INT64, b STRING>>[(1, 'x'), …]` のように、名前を型に書いてもよい）。`[0.5]` の要素は FLOAT64 になり、FLOAT64 の変数は断る（4）。NUMERIC なら、`ARRAY<NUMERIC>[0.5, 1.5]` のように、配列に型を書く。`[NUMERIC '0.5']` とも書ける。要素の全体が NULL の STRUCT は断る（4）。`UNNEST(GENERATE_ARRAY(1, 12)) AS a` も書ける。引数は整数の定数だけで、変数と小数は使えない（小数の刻みは、`ARRAY<NUMERIC>[0, 0.5, 1]` のように並べて書く）。`SELECT` には `*` か列の名前だけを書く。`WHERE`、`ORDER BY`、`WITH OFFSET`、`TABLESAMPLE`、`PIVOT` などは書けない。
-  配列に要素が無ければ（`GENERATE_ARRAY(3, 1)`、`ARRAY<INT64>[]`）、1 回も繰り返さない。中の文は実行されないので、読まない。`WHILE` と、条件が先に成り立つ `LOOP` が 1 回も実行しない文を持つときは断る（4）。
+  配列に要素が無ければ（`GENERATE_ARRAY(3, 1)`、`ARRAY<INT64>[]`）、1 回も繰り返さない。中の文は実行されないので、読まない（そのことを、答えの前提に挙げる）。`WHILE` と、条件が先に成り立つ `LOOP` が 1 回も実行しない文を持つときは断る（4）。
 - `WHILE`、`REPEAT`、それに、直下に `IF 条件 THEN BREAK; END IF;` が 1 つだけある `LOOP`。条件は整数の比較で、回数が、`DECLARE` と `SET` の書く整数から計算できるもの。どの値も、数か変数、その符号を変えたもの、その 2 つの和か差で書く（`k * 2`、`a + b + 1`、括弧、サブクエリは断る）。`SET (a, b) = (a + b, b + 1)` のように、いくつかの変数を 1 度に変えてもよい。
   条件は毎回確かめるので、検証の成立は計算した回数に依らない。回数が違えば、正常な実行を証明できない。
 
@@ -511,11 +511,15 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 
 **既定の値、ALTER TABLE、LIKE・COPY・CLONE。** スクリプトの文では、次のものも扱う。
 
-- 列の `DEFAULT`。`INSERT` が書かない列と、`DEFAULT` と書いた値には、テーブルを作る文か `ALTER` が決めた既定の値が入る。既定の値の式を扱えないときは、その値を使う文だけを断る（4）。
+- 列の `DEFAULT`。`INSERT` が書かない列と、`DEFAULT` と書いた値には、テーブルを作る文か `ALTER` が決めた既定の値が入る。書けるのは、公式文書が挙げる形だけで、定数、`CURRENT_DATE`、`CURRENT_DATETIME`、`CURRENT_TIME`、`CURRENT_TIMESTAMP`、`GENERATE_UUID`、`RAND`、`SESSION_USER`、`ST_GEOGPOINT` と、それらの STRUCT と配列である。
+  ほかの式（`1 + 2`、`CONCAT(…)` など）と、NULL の配列、NULL の要素を持つ配列は、BigQuery が受け付けないので断る（4）。関数の値に `CAST` を書いた式も断る。定数のキャストは定数として扱う。
   既定の値が列の長さ、桁数、`NOT NULL`（列の中の欄と要素のものも）に合わなければ、行を書かなくても、それを決める `CREATE TABLE` や `SET DEFAULT` が失敗する。そこで、その値の計算も実行の一部とし、失敗しないことが証明の目標に入る。
-  `GENERATE_UUID()` のように値の分からない既定の値では、ありうるどの値も合うことが要る。制限のある列の扱えない既定の値と、`ROUND_HALF_EVEN` で丸める桁数の列の既定の値は断る（4）。
+  `GENERATE_UUID()` のように値の分からない既定の値では、ありうるどの値も合うことが要る（BigQuery は `STRING(3)` の列の `GENERATE_UUID()` を宣言のときには受け付けたので、これは BigQuery より厳しい）。桁数のある列の既定の値は、書いた値を、列の丸め方で 1 回だけ丸める。
+  この計算は、スクリプトの文 1 つとして数える。そこで、後の文が作るテーブルの途中の状態の番号（`x@1` など）が、その分だけ大きくなる。長さも桁数も `NOT NULL` も無い列の、数、文字列、日時などの定数と、引数の無い上の関数（`SESSION_USER` を除く）は、失敗しないと分かるので計算せず、数えない。
   既定の値の `CURRENT_TIMESTAMP()` など、現在の時刻は、行を書く時に計算される。そこで、NULL ではないその型の値とだけ分かるものとし、同じ文の `CURRENT_TIMESTAMP()` と等しいとはしない。
   実行の前からあるテーブルでは、既定の値が作成の文のとおりであることが、外部で確認する前提になる。更新が既定の値を作成と違うものに変えるノードは断る（4）。
+- 1 つの `ALTER` に並べてよいのは、`RENAME COLUMN` だけ、`ADD COLUMN` と `DROP COLUMN` と `SET DATA TYPE` だけ、`ALTER COLUMN` の `SET OPTIONS` と `DROP NOT NULL` と `SET DEFAULT` と `DROP DEFAULT` だけ、主キーと外部キーの宣言を加える操作と消す操作だけのどれかである。
+  ほかの組み合わせは、BigQuery が受け付けないか、受け付けると分からないので断る（4）。テーブルの `SET OPTIONS` も、1 つだけを、ほかの操作と並べずに書く。
 - `CREATE OR REPLACE TABLE` で、スクリプトがそれまでに作ったテーブルを、分割やクラスタ化の違うテーブルに置き換える文は断る（4）。BigQuery は、分割かクラスタ化が違う置き換えを拒む（付ける、外す、クラスタ化の列だけを変える、も同じ）。同じ分割を別の書き方で書いた文と、分割の無いテーブルを分割のあるテーブルの `COPY` で置き換える文は、BigQuery は受け付けるが、断る。テーブルの名前は、大文字と小文字を区別せずに比べる。先に `DROP TABLE` を書く。
   1 回の実行が残すテーブルの分割かクラスタ化が、どれかのノードの、`DROP TABLE` を先に書いていない `CREATE OR REPLACE TABLE` の求めるものと違うときも断る（4）。次の実行の、その文が失敗するからである。
   残すノードと置き換えるノードが別でも比べる。dbt は、分割の違う自分のテーブルを作る前に消すが、フックはその前に走る。そこで、テーブルを作る文の前に何も送らないモデルの、その文だけを、比べない。
@@ -538,7 +542,9 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   テーブルの `OPTIONS(default_rounding_mode = …)` の順に、書かれたものに従う。どちらにも書かれていない列だけ、テーブルとデータセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、外部で確認する前提になる。桁数のある列に既定の値が入るときも、同じに丸める。桁数を変える `ALTER` は断る（4）。
 - 配列の要素と STRUCT の項目に書いた長さ、桁数、`NOT NULL`（`ARRAY<STRUCT<x STRING(2), y NUMERIC(5, 2) NOT NULL>>` など）。列に値を書くときに、要素ごと、項目ごとに当てはめ、合わなければ文は失敗する。STRUCT そのものが NULL なら、その項目の `NOT NULL` には反しない。
   項目の `OPTIONS` に書けるのは、数の `rounding_mode` と `description` である。どちらの丸め方も書かれていない所は、列と同じく、外部で確認する前提になる。テーブルに書いた `default_rounding_mode` は、項目と配列の要素にも効く。要素に効くことは公式の文書に無く、実際の BigQuery での有限回の観測による。`ALTER COLUMN … SET DATA TYPE` では、変更の前か後の型の中に制限があれば断る（4）。
-- 入力テーブルの宣言には、パーティションの条件を求める設定（`require_partition_filter`）を書く所が無い。分割の列でありうるどの列にも条件を付けずに、入力テーブルを読むと分かるとき（ビューも）と、対象のほかの前からあるテーブルを、そのような条件なしの UPDATE、DELETE、MERGE で変えるときは、そのテーブルがこの設定を持たないことが、外部で確認する前提になる。
+- 入力テーブルの宣言には、パーティションの条件を求める設定（`require_partition_filter`）を書く所が無い。そのため、入力テーブルを読むところと、対象のほかの前からあるテーブルを変える UPDATE、DELETE、MERGE のどれもが、この要求を満たすと分かる条件を持つときのほかは、そのテーブルがこの設定を持たないことが、外部で確認する前提になる。前提はノードごとに 1 つで、テーブルを並べる。
+  満たすと分かるのは、`WHERE` か `ON` の `AND` でつないだ条件が、分割できる型（DATE、DATETIME、TIMESTAMP、INT64）の列を、定数か現在の日付と時刻の計算と比べるときで、読むところが複数あれば、どこでも同じ列を絞っているときである。宣言に分割の期限の列があれば、その列に限る。それが実際の分割の列かどうかは調べない。ほかの形（`OR` を含む条件、列の計算、サブクエリの値との比較など）は、BigQuery が受け付けるものでも、前提が残る。
+  ビューは要求を読み手に残すので、前提は、ビューを読むノードに付く。読み手がビューに付けた条件は見ない。対象のビューのように、読むノードが無いビューには、それを読むクエリについての前提として付く。
 - 文字列の列を持つテーブルをパイプラインが作るときは（後で消すテーブルでも）、そのデータセットに既定の照合順序（default collation）が無いことが、外部で確認する前提になる。
 - `CREATE TABLE … LIKE`、`COPY`、`CLONE`。`CREATE TEMP TABLE … LIKE` は、一時テーブルを元にするときだけ受け付ける。BigQuery は、ほかのテーブルを元にする文を拒む。`CREATE TEMP TABLE` の `COPY` と `CLONE` は、どれも断る。一時テーブルの `COPY` は BigQuery が受け付けるので、`CREATE TEMP TABLE … AS SELECT * FROM …` と書く。元のテーブルを依存閉包の別のノードが作るときは、その NOT NULL、長さ、桁数、既定の値、既定の丸め方を変換が調べ、どれかがあれば断り（4）、無ければ何も求めない。パーティションの条件を求める設定は、新しいテーブルがそれを引き継ぐことを、外部で確認する前提に挙げる（文に `OPTIONS(require_partition_filter = FALSE)` を書けば、引き継がない）。元のテーブルを写すノードの警告は、そのノードがほかの形でも元を読むなら、残る。新しいテーブルがスクリプトの後に残らないときと、分割とクラスタ化を両方とも自分で書く `LIKE` では断る（4）。元を、同じスクリプトが後の文で作るときも断る（引き継ぐのは、実行の前からあるテーブルのもので、モデルが知らない）。
   元のテーブルがパイプラインの外にあるときは、それらが無いことが、外部で確認する前提になる。列の中の項目と要素の NOT NULL、長さ、桁数も同じである。宣言したスキーマに、NOT NULL（項目のものを含む）か、列の長さか桁数があるときは断る（4）。

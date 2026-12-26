@@ -91,7 +91,7 @@ theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.
 
 theorem ItemIn.tables {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
   induction h with
-  | here _ _ h => exact readItem_tables h
+  | here _ _ h => exact readItem_tables (Desk.reads_item h)
   | later _ _ _ _ ih => exact ih
 
 theorem JobIn.tables {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by

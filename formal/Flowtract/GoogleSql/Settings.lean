@@ -19,12 +19,38 @@ def labelText (key : Bool) (s : String) : Bool :=
 def labelRule : String :=
   "a key and a value have at most 63 characters, lowercase letters, digits, _ and - or characters outside ASCII, and a key begins with a letter"
 
-/-- BigQuery refused `kms_key_name = 'abc'` and named the form `projects/…/cryptoKeys/…` (2026-12-26).
+/-- The form in the documentation of BigQuery (docs/customer-managed-encryption). BigQuery refused `kms_key_name = 'abc'` and a name without a location or without a key ring,
+and takes a version of a key (2026-12-26).
 
-意味: 文字列 `s` が、暗号鍵の名前の形であること。`projects/` で始まり、`cryptoKeys` の後に名前が続く。 -/
+意味: 文字列 `s` が、暗号鍵の名前の形 `projects/P/locations/L/keyRings/R/cryptoKeys/K` であること。後に `/cryptoKeyVersions/V` が続いてもよい。どの名前も空でない。 -/
 def keyText (s : String) : Bool :=
-  let parts := s.splitOn "/"
-  parts.head? == some "projects" && ((parts.dropWhile (· != "cryptoKeys")).drop 1).head?.any (· != "") && parts.all (· != "")
+  match s.splitOn "/" with
+  | ["projects", p, "locations", l, "keyRings", r, "cryptoKeys", k] => [p, l, r, k].all (· != "")
+  | ["projects", p, "locations", l, "keyRings", r, "cryptoKeys", k, "cryptoKeyVersions", v] => [p, l, r, k, v].all (· != "")
+  | _ => false
+
+/-- The documentation of the tags (Resource Manager, "Creating and managing tags") excludes these characters from the short name of a key and of a value.
+
+意味: 文字列 `s` が、タグのキーか値の短い名前であること。空でなく、引用符、`\`、`/`、制御文字を含まない。 -/
+def tagText (s : String) : Bool := s != "" && s.toList.all fun c => c != '\'' && c != '"' && c != '\\' && c != '/' && decide (32 ≤ c.val) && c.val != 127
+
+/-- BigQuery refused `tags = [('env', 'prod')]` with "Invalid tagKey" (2026-12-26). The documentation (docs/tags) names the key by the organization or the project it belongs to.
+
+意味: 文字列 `s` が、タグのキーの名前の形であること。組織かプロジェクトと、キーの名前を、`/` でつないだもの。例: `shop-project/env`。 -/
+def tagKeyText (s : String) : Bool :=
+  match s.splitOn "/" with
+  | [parent, key] => tagText parent && tagText key
+  | _ => false
+
+/-- The last moment of a TIMESTAMP is the end of the year 9999. A run is taken to begin from 2000 on and before 2100 (`Clock.InService`), so there is a length that fits from every
+such moment, one that fits from none, and lengths between the two. BigQuery took 69,000,000 hours and refused 100,000,000 (2026-12-26).
+
+意味: 実行の時点に `seconds` 秒を足した時刻を、テーブルの期限にできるかどうか。0 秒ではテーブルがすぐに消え、長すぎれば足し算が失敗する。実行の時点によって変わる長さでは「なし」。 -/
+def expiryFits (seconds : Nat) : Option Bool :=
+  if seconds = 0 then some false
+  else if seconds ≤ 253402300799 - 4102444800 then some true
+  else if 253402300799 - 946684800 < seconds then some false
+  else none
 
 /-- 意味: 主キーか外部キーの宣言を加えることについての、外部で確認する前提の文。 -/
 def keysText : String :=
