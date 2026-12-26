@@ -353,7 +353,7 @@ omit hP
 theorem failIf_ev (hP : Helpers M) {r : Asn} {bad : Col} {v : Value} (h : r bad.id = some v) (hv : v.isBoolish = true) {res} :
     Expr.Ev M x o r (failIf bad) res ↔ res = if v = some (.bool true) then .error .argument else .ok none := by
   have he : ∀ res, Expr.Ev M x o r (.call (fn "GoogleSQL:error") intT [unfit]) res ↔ res = .error .argument := fun res => by
-    have hu : Is M x o r unfit (some (.str "a value does not fit the column it is written to: NULL where NOT NULL is demanded, or a value that is too long")) := is_lit rfl
+    have hu : Is M x o r unfit (some (.str unfitText)) := is_lit rfl
     rw [call_is (by decide) (fun _ _ _ => hP.form _ _ _ _ (by simp)) (fun a ha => by cases List.mem_singleton.1 ha; rfl) (each_one hu), hP.error]
   have quiet : ∀ a ∈ [at_ bad, .call (fn "GoogleSQL:error") intT [unfit], nullOf (new bad.id "guard" intT)], Calm M a := by
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
@@ -555,15 +555,15 @@ theorem limited_all (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs :
     (hb : ∀ c ∈ s.head.all, c.id < b) (hq : Calm M when_)
     (hl : ∀ l ∈ ls, ((l.length.getD 0 : Nat) : Int) ≤ Core.int64Max)
     (h : ∀ l, Scan.Ev M x o s (.ok l) → ∀ r ∈ l, (∃ v : Value, Is M x o r when_ v) ∧ ∃ us, r.vals (vs.map (·.id)) = some us) :
-    (∀ is : List ColId, (∀ i ∈ is, i ∈ s.head.ids) → ∀ us, (∃ l, Scan.Ev M x o (s.limited b when_ vs ls) (.ok l) ∧ l.mapM (Asn.vals · is) = some us) ↔
+    (∀ is : List ColId, (∀ i ∈ is, i ∈ s.head.ids) → ∀ us, (∃ l, Scan.Ev M x o (s.limited .asIs b when_ vs ls) (.ok l) ∧ l.mapM (Asn.vals · is) = some us) ↔
       ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, Fitting M x o when_ vs ls r) ∧ l.mapM (Asn.vals · is) = some us) ∧
-    ((∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) → (∃ err, Scan.Ev M x o s (.error err)) ∨
+    ((∃ err, Scan.Ev M x o (s.limited .asIs b when_ vs ls) (.error err)) → (∃ err, Scan.Ev M x o s (.error err)) ∨
       ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fitting M x o when_ vs ls r ∨ Odd M x o when_ r) ∧
     (((∃ err, Scan.Ev M x o s (.error err)) ∨ ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fitting M x o when_ vs ls r) →
-      ∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) := by
+      ∃ err, Scan.Ev M x o (s.limited .asIs b when_ vs ls) (.error err)) := by
   by_cases hn : ls.all (· = {}) = true
   · have hf : ∀ r, Fitting M x o when_ vs ls r := fun r _ us _ => fits_none hn
-    have he : s.limited b when_ vs ls = s := by simp only [Scan.limited, hn, ite_true]
+    have he : s.limited .asIs b when_ vs ls = s := by simp only [Scan.limited, hn, ite_true]
     rw [he]
     refine ⟨fun _ _ us => by simp only [hf, implies_true, true_and], .inl, ?_⟩
     rintro (h | ⟨_, _, r, _, h⟩)
@@ -594,7 +594,7 @@ theorem limited_all (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs :
         · rcases (hk _).1 he with h | h
           · cases h
           · exact h.1)
-    have he : s.limited b when_ vs ls = s.guarded b (ifE boolT when_ (misfit (vs.zip ls)) no) := by simp only [Scan.limited, hn]; rfl
+    have he : s.limited .asIs b when_ vs ls = s.guarded b (ifE boolT when_ (misfit (vs.zip ls)) no) := by simp only [Scan.limited, hn]; rfl
     rw [he]
     refine ⟨fun is hi us => ?_, hg.2.1, fun h => hg.2.2 (h.imp id fun ⟨l, h1, r, hr, h2⟩ => ⟨l, h1, r, hr, .inl h2⟩)⟩
     simp only [hg.1]
@@ -613,12 +613,12 @@ theorem limited_ev (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs : 
     (hb : ∀ c ∈ s.head.all, c.id < b) (hs : ∀ c ∈ vs, c.id ∈ s.head.ids) (hq : Calm M when_)
     (hl : ∀ l ∈ ls, ((l.length.getD 0 : Nat) : Int) ≤ Core.int64Max)
     (h : ∀ l, Scan.Ev M x o s (.ok l) → ∀ r ∈ l, (∃ v : Value, Is M x o r when_ v) ∧ ∃ us, r.vals (vs.map (·.id)) = some us) :
-    (∀ us, (∃ l, Scan.Ev M x o (s.limited b when_ vs ls) (.ok l) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ↔
+    (∀ us, (∃ l, Scan.Ev M x o (s.limited .asIs b when_ vs ls) (.ok l) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ↔
       ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, Fitting M x o when_ vs ls r) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ∧
-    ((∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) → (∃ err, Scan.Ev M x o s (.error err)) ∨
+    ((∃ err, Scan.Ev M x o (s.limited .asIs b when_ vs ls) (.error err)) → (∃ err, Scan.Ev M x o s (.error err)) ∨
       ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fitting M x o when_ vs ls r ∨ Odd M x o when_ r) ∧
     (((∃ err, Scan.Ev M x o s (.error err)) ∨ ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fitting M x o when_ vs ls r) →
-      ∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) :=
+      ∃ err, Scan.Ev M x o (s.limited .asIs b when_ vs ls) (.error err)) :=
   have h1 := limited_all hP hb hq hl h
   ⟨h1.1 _ (by simpa using hs), h1.2⟩
 

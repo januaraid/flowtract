@@ -187,6 +187,11 @@ External obligations (not established by Lean):
   about. The premise is about shape only (`Verify.statePremise_shape_only`): it says nothing about which rows are there.
   NOT NULL, lengths and default values are read from the statements that create the table; that the real table has these, and no others, is
   confirmed outside, and is reported where a limit is written or a default value is used (`GoogleSql.Tree.Scope.notes`).
+  **A column's limits are checked on the rows that are written, and on no others.** NOT NULL, a length and a precision speak about the rows a statement writes; a row its query
+  does not yield (a WHERE, a join, HAVING, QUALIFY, LIMIT drops it) is never compared with them. The model has this as a table between the query and the check
+  (`GoogleSql.Core.Rel.settled`, `GoogleSql.Tree.insert_settled`, `update_settled`, `acts_settled`). Its ground is what a constraint of a table says, and finite observations: with INSERT, MERGE and CREATE TABLE AS, on
+  tables of 3 and of 300,000 rows, no dropped row made a statement fail, and a written row that breaks a limit did. No proof, and the documents do not say it in these words. It covers the check alone: an expression of the query, a CAST the author writes included, can still be
+  computed on a dropped row. Where the columns of the rows of the query are not known to the conversion, the check keeps the wider freedom of an expression.
   A default value is computed where it is declared, and the statement fails if it does not fit its column (the page on default values, and a few observations): this is
   part of the run (`GoogleSql.Tree.checks_held`); what is not computed cannot fail (`GoogleSql.Tree.settled_fine`). Definitions, and no theorems, are: that the limits a table carries through a script are those
   written for its columns, that a value is rounded by the mode that is written, which forms a default value can have (`Expr.declarable`, from the same page), and that the outermost cast to the length or
@@ -286,13 +291,13 @@ External obligations (not established by Lean):
     view (`Adapter.RawNode.apart`): that a statement which does not name the view has the same effect before and after the view is made is trusted. For a table that a node writes beside its own, the SQL of every
     other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
     time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
-    listed in `onlyRead` show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
+    listed in `readingWords`, a sign that ends no hint, and another name before it show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
     BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. The SQL that is
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
     order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
     names of tables (`hookText_rendered`, `Dbt.hook_names_dependency`), `target` and `model` by what the entries of the artifact show, and `invocation_id` by a variable with
-    any value of the form of a UUID; what a macro of the project may change in them is a stated premise (`Dbt.hookWarnings`). That dbt renders these forms so — the name in
+    any value of the form of a UUID; the values read for `target` are a stated premise (`Dbt.hookWarnings`). That dbt renders these forms so — the name in
     `relation_name`, a comment to nothing, every other character as written, apart from white space at both ends —, that it
     takes only a macro or package of the project before its own words, and that a disabled Dataform operation sends
     nothing while its dependents wait for what it depends on, was read in the sources of the examined versions and
@@ -925,10 +930,11 @@ formal model. What it rests on and does not establish:
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
   listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract
   and for the primary key that a table made with LIKE, COPY or CLONE takes over (`Translate.keyPremises`). Which types and how many columns a key
-  may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. A declared constraint is never
-  taken as a premise automatically, its mere existence adds no item to confirm outside,
-  and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
-  as needing outside confirmation (owner decision of the thirteenth directive). This was
+  may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
+  constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
+  as needing outside confirmation (owner decision of the thirteenth directive). That the rows do not violate a declared key is shown as a premise of the
+  guarantee, because the key can change the results; for data the pipeline makes itself, satisfying the key is to be a proof obligation, told apart from what
+  comes from external inputs (owner decision of 2026-12-26). There is no such obligation yet: today these keys, too, are listed as premises. That such data change the results was
   observed on a BigQuery development project (a finite comparison, research/googlesql-full/bigquery-d18): over tables whose
   data violate a declared primary or foreign key, BigQuery left out joins of whose key table no column is used
   outside the join condition, and the rows, counts and sums it returned differed from those over the same data without the

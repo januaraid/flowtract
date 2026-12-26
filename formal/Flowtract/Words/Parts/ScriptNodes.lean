@@ -222,19 +222,27 @@ reading_phrase scriptFailIf (c : Tree.Col) : "{c}が TRUE の行でエラーに�
   note "`ERROR` の呼び出しで、エラーにする。" := Tree.failIf c
 reading_phrase scriptTooLong (c : Tree.Col) (r : Tree.Expr) (n : Option Nat) : "{c}の値が長さの上限{n}を超えれば TRUE、そのほかでは{r}になる式" note "上限が無ければ、後の式そのもの。" := Tree.tooLong c r n
 reading_phrase scriptMisfit (cs : List (Tree.Col × Tree.Limit)) : "列と制限の組{cs}のどれかで、値が制限に反すれば TRUE になる式" := Tree.misfit cs
-reading_phrase scriptScanLimited (s : Tree.Scan) (b : Tree.ColId) (w : Tree.Expr) (vs : List Tree.Col) (ls : List Tree.Limit) :
-    "{s}の行を渡し、{w}が TRUE の行の列{vs}に制限{ls}に反する値があればエラーになる走査（使ってよい列番号：{b}）" note "どの列にも制限が無ければ、もとの走査のまま。" := s.limited b w vs ls
+reading_phrase scriptScanGives (W : List (String × Nat)) (s : Tree.Scan) : "{s}の結果のどの行にも値があると、走査の形だけから分かる列の番号（WITH で見えている問い合わせの、列の数：{W}）" := s.gives W
+reading_phrase scriptSingled (cs : List Tree.Col) : "{cs}から、番号の重なる 2 つ目以降を除いた列" := Tree.singled cs
+reading_phrase scriptScanSettled (s : Tree.Scan) (is : List Tree.ColId) : "{s}の結果の行だけを、番号{is}の列で渡す走査"
+  note "行を足さない再帰で包む。上の式が、結果に残らない行で先に計算されることはない。どの行にもその列の値があると分からないときは、もとの走査のまま。" := s.settled is
+reading_phrase scriptScanAsIs (s : Tree.Scan) (is : List Tree.ColId) : "{s}のままの走査（上で読む列の番号：{is}）" := s.asIs is
+reading_phrase scriptExprAsRead (e : Tree.Expr) : "{e}が、列か定数そのものか" := e.asRead
+reading_phrase scriptLimitDirect (l : Tree.Limit) (e : Tree.Expr) : "{e}が、列か定数か、それを制限{l}の型に合わせるだけの変換か" := l.direct e
+reading_phrase scriptTargetStores (t : Tree.Target) (es : List Tree.Expr) : "{t}に書くときの変換があり、書く式{es}がどれもその変換のほかに計算をしないか" := t.stores es
+reading_phrase scriptScanLimited (f : Tree.Scan → List Tree.ColId → Tree.Scan) (s : Tree.Scan) (b : Tree.ColId) (w : Tree.Expr) (vs : List Tree.Col) (ls : List Tree.Limit) :
+    "{s}の行を渡し、{w}が TRUE の行の列{vs}に制限{ls}に反する値があればエラーになる走査（使ってよい列番号：{b}、制限を調べる行の渡し方：{f}）" note "どの列にも制限が無ければ、もとの走査のまま。" := s.limited f b w vs ls
 reading_phrase scriptFresh (b : Tree.ColId) (cs : List Tree.Col) : "{cs}と同じ名前と型の、番号が{b}から続く新しい列" := Tree.fresh b cs
 reading_phrase scriptStmtOf (cs : List Tree.Col) (s : Tree.Scan) : "{s}の列{cs}を、その名前で出力する問い合わせ" := Tree.stmtOf cs s
 
 /-! ## Script/Translate.lean — INSERT, UPDATE, DELETE and TRUNCATE -/
 
-reading_phrase scriptInsertScan (b : Tree.ColId) (t : Tree.Target) (ss : List (Tree.Scan × List Tree.Expr)) :
-    "{t}に、{ss}から作る行を加えた後の行を計算する走査（使ってよい列番号：{b}）" note "加える行の値が列の制限に反すればエラーになる。" := Tree.insertScan b t ss
+reading_phrase scriptInsertScan (f : Tree.Scan → List Tree.ColId → Tree.Scan) (b : Tree.ColId) (t : Tree.Target) (ss : List (Tree.Scan × List Tree.Expr)) :
+    "{t}に、{ss}から作る行を加えた後の行を計算する走査（使ってよい列番号：{b}、制限を調べる行の渡し方：{f}）" note "加える行の値が列の制限に反すればエラーになる。" := Tree.insertScan f b t ss
 reading_phrase scriptSetExpr (v : Tree.Col) (c : Tree.Col × Option Tree.Expr) : "列と新しい値の式との組{c}について、{v}が TRUE なら新しい値、そのほかでは元の値になる式"
   note "新しい値の式が値なしなら、いつも元の値。" := Tree.setExpr v c
-reading_phrase scriptUpdateScan (b : Tree.ColId) (t : Tree.Target) (c : Tree.Expr) (es : List (Option Tree.Expr)) :
-    "{t}で、条件{c}が TRUE の行の列を式{es}の値に変えた後の行を計算する走査（使ってよい列番号：{b}）" note "変えた行の値が列の制限に反すればエラーになる。" := Tree.updateScan b t c es
+reading_phrase scriptUpdateScan (f : Tree.Scan → List Tree.ColId → Tree.Scan) (b : Tree.ColId) (t : Tree.Target) (c : Tree.Expr) (es : List (Option Tree.Expr)) :
+    "{t}で、条件{c}が TRUE の行の列を式{es}の値に変えた後の行を計算する走査（使ってよい列番号：{b}、制限を調べる行の渡し方：{f}）" note "変えた行の値が列の制限に反すればエラーになる。" := Tree.updateScan f b t c es
 reading_phrase scriptDeleteScan (b : Tree.ColId) (t : Tree.Target) (c : Tree.Expr) : "{t}から、条件{c}が TRUE の行を除いた後の行を計算する走査（使ってよい列番号：{b}）" := Tree.deleteScan b t c
 reading_phrase scriptNoRows (cs : List Tree.Col) : "列{cs}を持つ、0 行の走査" := Tree.noRows cs
 
@@ -264,9 +272,9 @@ reading_phrase scriptJoinScan (k : Tree.MergeCols) (t : Tree.Target) (n : String
     "ノード{n}にある番号付きの{t}の行と、ソース{s}の行を、条件{e}で結合し、相手の無い行も残す走査（作業列：{k}）" note "FULL JOIN。" := Tree.joinScan k t n s e
 reading_phrase scriptActExpr (k : Tree.MergeCols) (cs : List Tree.Clause) : "{k}の目印から行の種類を決め、句の並び{cs}のうち最初に当てはまるものの番号を求める式" note "当てはまる句が無ければ 0。" := Tree.actExpr k cs
 reading_phrase scriptWritesExpr (k : Tree.MergeCols) (cs : List Tree.Clause) : "{k}の句番号が、句の並び{cs}の中の行を書く句を指せば TRUE、そのほかでは FALSE になる式" := Tree.writesExpr k cs
-reading_phrase scriptActScan (k : Tree.MergeCols) (t : Tree.Target) (n : String) (s : Tree.Scan) (e : Tree.Expr) (cs : List Tree.Clause) :
-    "ノード{n}にある番号付きの{t}の行と、ソース{s}の行の、条件{e}での結合の行ごとに、句の並び{cs}のうち当てはまる句の番号と新しい値を求める走査（作業列：{k}）"
-  note "書く値が列の制限に反すればエラーになる。" := Tree.actScan k t n s e cs
+reading_phrase scriptActScan (f : Tree.Scan → List Tree.ColId → Tree.Scan) (k : Tree.MergeCols) (t : Tree.Target) (n : String) (s : Tree.Scan) (e : Tree.Expr) (cs : List Tree.Clause) :
+    "ノード{n}にある番号付きの{t}の行と、ソース{s}の行の、条件{e}での結合の行ごとに、句の並び{cs}のうち当てはまる句の番号と新しい値を求める走査（作業列：{k}、制限を調べる行の渡し方：{f}）"
+  note "書く値が列の制限に反すればエラーになる。" := Tree.actScan f k t n s e cs
 reading_phrase scriptKeptScan (k : Tree.MergeCols) (t : Tree.Target) (n a : String) :
     "ノード{n}にある番号付きの{t}の行から、ノード{a}で句の当てはまる行を除いた走査（作業列：{k}）" note "MERGE の後もそのまま残る行。" := Tree.keptScan k t n a
 reading_phrase scriptWrittenScan (k : Tree.MergeCols) (t : Tree.Target) (a : String) (cs : List Tree.Clause) :

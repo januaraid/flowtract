@@ -204,9 +204,11 @@ theorem commands_functions {s : Scope} {place : Option String} {joined : List (C
       · exact setOptions_functions
       · split
         · exact draws_notCovered
-        · intro r h
-          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-          exact alterOf_functions b h1
+        · split
+          · exact draws_notCovered
+          · intro r h
+            obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+            exact alterOf_functions b h1
     case h_14 => exact setOptions_functions
     all_goals
       draws

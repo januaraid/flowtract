@@ -54,7 +54,7 @@ def expiryFits (seconds : Nat) : Option Bool :=
 
 /-- 意味: 主キーか外部キーの宣言を加えることについての、外部で確認する前提の文。 -/
 def keysText : String :=
-  "BigQuery does not check the keys that a statement declares, and may rely on them when it plans a query; by its documentation a query over data that violate them may return incorrect results. Flowtract concludes nothing from them, no uniqueness either. \
+  "BigQuery does not check the keys that a statement declares, and may rely on them when it plans a query; by its documentation a query over data that violate them may return incorrect results. A broken key does change results: in a trial, a query that joins the table counted and summed other rows. Flowtract concludes nothing from them, no uniqueness either. \
       Confirm outside, or state it as a requirement and prove it, that the rows of the table never violate them: the values of a primary key are unique and not NULL, and those of a foreign key occur in the table it refers to, in columns that are the primary key there."
 
 /-- 意味: 外部キーの指すテーブル `to` に、その列の主キーがあるという、外部で確認する前提の文。`key` は、外部キーの列か、それを宣言する文。`columns` は、参照先の列。分からなければ空。 -/
@@ -63,12 +63,13 @@ def foreignText (key to : String) (columns : List String) : String :=
     (if columns.isEmpty then "a primary key on exactly the columns the foreign key names" else "the primary key (" ++ ", ".intercalate columns ++ ")") ++
     ", of the same types; otherwise BigQuery refuses the statement, and the run fails."
 
-/-- BigQuery gives the new table the primary key of the source, for LIKE, COPY and CLONE (observed 2026-12-26).
+/-- BigQuery gives the new table the primary key and the foreign keys of the source, for LIKE, COPY and CLONE (observed 2026-12-26).
 
-意味: LIKE、COPY、CLONE で作ったテーブル `name` が、元のテーブル `source` の主キーを引き継ぐことについての、外部で確認する前提の文。`moved` は、後の文が消すか、名前か型を変える、新しいテーブルの列。 -/
-def tookText (name source : String) (moved : List String) : String :=
-  "The table " ++ name ++ " is made from " ++ source ++ " with LIKE, COPY or CLONE, and takes over the primary key of " ++ source ++ ", if there is one. " ++ keysText ++
-    if moved.isEmpty then "" else " Confirm outside too that none of these columns is one of that key: " ++ ", ".intercalate moved ++ ". A later statement drops, renames or converts them, which BigQuery refuses for a column of a key."
+意味: LIKE、COPY、CLONE で作ったテーブル `name` が、元のテーブル `source` の主キーと外部キーを引き継ぐことについての、外部で確認する前提の文。`apart` は、2 つのテーブルのプロジェクトが違うこと。`moved` は、後の文が消すか、名前か型を変える、新しいテーブルの列。 -/
+def tookText (name source : String) (apart : Bool) (moved : List String) : String :=
+  "The table " ++ name ++ " is made from " ++ source ++ " with LIKE, COPY or CLONE, and takes over the primary key and the foreign keys of " ++ source ++ ", if there are any. " ++ keysText ++
+    (if apart then " Confirm outside too that " ++ source ++ " has no foreign key: the new table is in another project, and BigQuery has no foreign key to a table of another project." else "") ++
+    if moved.isEmpty then "" else " Confirm outside too that none of these columns is one of such a key: " ++ ", ".intercalate moved ++ ". A later statement drops, renames or converts them, which BigQuery refuses for a column of a key."
 
 /-- 意味: 設定 `name` に、Flowtract が計算しない値 `value` が書かれているとき、外で確認する事実の文。 -/
 def computedOption (name value : String) : String :=

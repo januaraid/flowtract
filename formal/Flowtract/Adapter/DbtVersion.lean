@@ -544,7 +544,7 @@ private theorem context_eq (m : Json) (v : String) (r : Option Json) :
     rw [withVersion_entries m v "macros" (by decide)]
   have ht : targetValues (withVersion m v) r = targetValues m r := by
     unfold targetValues targetProject targetSchema
-    rw [withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide), withVersion_metadata,
+    rw [withVersion_entries m v "nodes" (by decide), withVersion_metadata,
       set_getStr _ _ _ (by decide)]
   unfold contextOf
   rw [ht, hid, names_eq, withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide), hsh]

@@ -1,5 +1,6 @@
 import Flowtract.Verify.Run
 import Flowtract.Verify.CauseFacts
+import Flowtract.GoogleSql.Core.Settled
 import Flowtract.Translate.Render
 import Flowtract.Verify.Asks
 
@@ -273,7 +274,7 @@ def opName : Rel → String × String
   | .call f .. => ("externalCall", "the external call of " ++ calleeName f)
   | .rowwise f .. => ("externalCall", "the external call of " ++ calleeName f)
   | .table f .. => ("externalCall", "the external call of " ++ calleeName f)
-  | .recur .. => ("recursion", "a recursive query (WITH RECURSIVE)")
+  | .recur d b s => ("recursion", if (Rel.recur d b s).isSettled then "the rows a statement writes, before the limits of their columns are checked" else "a recursive query (WITH RECURSIVE)")
 
 /-! ## Errors and their places -/
 
@@ -281,7 +282,7 @@ def errorText : Err → String
   | .overflow => "overflow (a result outside the range of its type, or longer than the length or precision that is demanded)"
   | .divByZero => "division by zero"
   | .outOfRange => "an array position outside the array"
-  | .argument => "an argument the function has no result for (such as a text that is no date, or NULL where NOT NULL is demanded)"
+  | .argument => "an argument the function has no result for (such as a text that is no date), an ERROR the SQL calls, or a value that does not fit the column it is written to (NULL where NOT NULL is demanded, or a value that is too long)"
   | .manyRows => "a scalar subquery with more than one row, or a MERGE in which several rows of the source match one row of the table"
   | .nullElement => "an array with a NULL element in the result of a statement"
   | .external => "the failure of an external call"
@@ -309,9 +310,9 @@ def errorCode : Err → String
   | .typeMismatch => "typeMismatch"
 
 /-- 意味: エラーの種類の文書。`merge` は、複数の行が対応する MERGE の失敗だと分かっていること。 -/
-def errorJson (merge : Bool) (e : Err) : Json :=
+def errorJson (merge : Bool) (e : Err) (text : String := errorText e) : Json :=
   if merge then .obj [("code", .str "mergeSourceRows"), ("text", .str mergeErrorText)]
-  else .obj [("code", .str (errorCode e)), ("text", .str (errorText e))]
+  else .obj [("code", .str (errorCode e)), ("text", .str text)]
 
 /-- 意味: 行の 1 つの欄を文字にしたもの。まだ計算されていない列は、そう書く。 -/
 def cellText : Option Value → String
@@ -330,6 +331,16 @@ def calledFn : Expr → Option String
 
 /-- 意味: 失敗する呼び出しの、オペランドの式と値の組。 -/
 def FailingCall.pairs (k : FailingCall) : List (Expr × Value) := k.operands.zip k.values
+
+/-- 意味: 原因のエラーを述べる言葉。`ERROR` の呼び出しでは、書く行の検査（文は `Tree.unfitText`）と、SQL に書かれた呼び出しを分ける。 -/
+def causeErrorText (q : Option Rel) (c : Cause) : String :=
+  match q.bind (causeExprs · c) with
+  | some (_, .call (.builtin (.other .raise)) args) =>
+    match args with
+    | [.lit _ (some (.str t))] => if t = GoogleSql.Tree.unfitText then
+        "a value that does not fit the column it is written to (NULL where NOT NULL is demanded, or a value that is too long)" else "an ERROR the SQL calls"
+    | _ => "an ERROR the SQL calls"
+  | _ => errorText c.err
 
 /-- 意味: モデルのテーブルの名前。宣言された入力テーブルと、閉包のノード。 -/
 def Model.tables (m : Model) : List String := m.inputs.map (·.table) ++ m.nodes.map (·.1)
@@ -376,6 +387,6 @@ def causeMembers (m : Model) (cols : String → List String) (columns : List Str
    ("row", .arr (c.at_.row.map fun v => match v with
       | some v => .obj [("value", valueJson v)]
       | none => .str "notComputed")),
-   ("error", errorJson merge.isSome c.at_.err)]
+   ("error", errorJson merge.isSome c.at_.err (causeErrorText q c.at_))]
 
 end Flowtract.Verify
