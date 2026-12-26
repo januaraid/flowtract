@@ -598,7 +598,7 @@ theorem check_ev {m : Meaning} {T : Tables} (hP : Helpers m) {h : String} {a : V
     (∀ rows, Put (checkStmt h c.2).types (Stmt.Ev m T (checkStmt h c.2)) (.ok rows) ↔ rows = [[none]] ∧ a = some (.bool true)) ∧
       ((∃ e, Put (checkStmt h c.2).types (Stmt.Ev m T (checkStmt h c.2)) (.error e)) ↔ a ≠ some (.bool true)) := by
   obtain ⟨nm, c⟩ := c
-  let guard := new (c.id + 1) "guard" intT
+  let guard := new (c.id + 1) guardColumn intT
   let r := Asn.of [c.id] [a]
   have hs : ∀ {res}, Scan.Ev m (.mk T []) .empty (.table ⟨[c], false, []⟩ h "" [0]) res ↔ res = .ok [r] := helper_row hT hty
   have hr : r c.id = some a := by simp [r, Asn.of]
@@ -716,9 +716,9 @@ theorem assert_carries (hP : ∀ n, Helpers (M n)) (hk : q.kept = true) (hs : q.
     obtain ⟨a, rfl⟩ := List.length_eq_one_iff.1 (written_len h4)
     exact ⟨a, w, rfl, ht ▸ Core.Row.write_again h4, h1, write_true h4⟩
   have chk : ∀ {a : Value} {res}, Nodes.Ev T M ((n, .table [[a]]) :: its) [checkNode n c] (.ok res) ↔
-      a = some (.bool true) ∧ res = [(n ++ "#check", .table [[none]]), (n, .table [[a]])] ++ its := by
+      a = some (.bool true) ∧ res = [(checkName n c.1, .table [[none]]), (n, .table [[a]])] ++ its := by
     intro a res
-    have h1 := (check_ev (T := seen T (M (n ++ "#check")) ((n, .table [[a]]) :: its)) (hP (n ++ "#check")) (h := n) (c := c) (fun r => seen_table (rows := [[a]]) (by simp [List.lookup])) hty).1
+    have h1 := (check_ev (T := seen T (M (checkName n c.1)) ((n, .table [[a]]) :: its)) (hP (checkName n c.1)) (h := n) (c := c) (fun r => seen_table (rows := [[a]]) (by simp [List.lookup])) hty).1
     refine (nodes_table rfl).trans ⟨?_, ?_⟩
     · rintro (⟨rows, h2, h3⟩ | ⟨_, _, h3⟩)
       · obtain ⟨rfl, h4⟩ := (h1 _).1 h2
@@ -729,7 +729,7 @@ theorem assert_carries (hP : ∀ n, Helpers (M n)) (hk : q.kept = true) (hs : q.
       exact .inl ⟨_, (h1 _).2 ⟨rfl, h2⟩, .nil⟩
   have bad : ∀ {a : Value}, (∃ e, Nodes.Ev T M ((n, .table [[a]]) :: its) [checkNode n c] (.error e)) ↔ a ≠ some (.bool true) := by
     intro a
-    have h1 := (check_ev (T := seen T (M (n ++ "#check")) ((n, .table [[a]]) :: its)) (hP (n ++ "#check")) (h := n) (c := c) (fun r => seen_table (rows := [[a]]) (by simp [List.lookup])) hty).2
+    have h1 := (check_ev (T := seen T (M (checkName n c.1)) ((n, .table [[a]]) :: its)) (hP (checkName n c.1)) (h := n) (c := c) (fun r => seen_table (rows := [[a]]) (by simp [List.lookup])) hty).2
     rw [← h1]
     constructor
     · rintro ⟨e, h⟩
@@ -744,17 +744,17 @@ theorem assert_carries (hP : ∀ n, Helpers (M n)) (hk : q.kept = true) (hs : q.
       obtain ⟨h7, rfl⟩ := chk.1 h3
       refine ⟨[], _, .assert (h6.1 h7 ▸ h5), rfl, ⟨fun e he => ?_, fun v hv => by cases hv⟩⟩
       simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> exact ⟨by simp [checkNode], _, rfl⟩
+      rcases he with rfl | rfl <;> exact ⟨by simp [checkNode, checkName], _, rfl⟩
     · cases h3
   · intro rs h1
     cases h1 with
     | assert h1 =>
       have hw : Row.write [some (.bool true)] [ty] = some [some (.bool true)] := by
         simp only [Row.write, Core.Datum.writeFields, Core.Datum.write]
-      refine ⟨[(n ++ "#check", .table [[none]]), (n, .table [[some (.bool true)]])],
+      refine ⟨[(checkName n c.1, .table [[none]]), (n, .table [[some (.bool true)]])],
         (nodes_table hr).2 (.inl ⟨_, put_ok.2 ⟨_, h1, by simp [writeAll, ht, hw]⟩, chk.2 ⟨rfl, rfl⟩⟩), ⟨fun e he => ?_, fun v hv => by cases hv⟩⟩
       simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> exact ⟨by simp [checkNode], _, rfl⟩
+      rcases he with rfl | rfl <;> exact ⟨by simp [checkNode, checkName], _, rfl⟩
   · constructor
     · rintro ⟨e, h1⟩
       rcases (nodes_table hr).1 h1 with ⟨rows, h2, h3⟩ | ⟨e, h2, _⟩

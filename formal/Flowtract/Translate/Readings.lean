@@ -40,7 +40,7 @@ def caseWord : Nat → String
 意味: ノード `n` の文 `x` の書くテーブルか変数の、人の知る名前。ASSERT では `assert`。 -/
 def writtenTable (n : String) (x : Tree.Node) : String :=
   let k := Tree.statementOf x.name
-  if x.stmt.output.map (·.1) == ["guard"] then "assert"
+  if x.asserts then "assert"
   else if !k.startsWith (n ++ "@") then k
   else match k.splitOn "/" with
     | _ :: t :: ts => let t := "/".intercalate (t :: ts); if t.startsWith "@" then ":".intercalate ((t.splitOn ":").drop 1) else t

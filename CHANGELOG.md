@@ -231,6 +231,9 @@ Flowtract.GoogleSql.Core`; goals and proofs are written again (below).
   `open Flowtract.GoogleSql.Core`; the generated goals differ, so **proofs of an earlier build no longer
   fit**. Run `flowtract instruct --task prove` again; its text shows the new lemmas. The data of a
   counterexample have new fields (`shown` instead of `outcome`, `answers`, `days`, `reference`).
+- **A counterexample that rests on a check of Flowtract's own** says so. Flowtract computes from a script the text of an `EXECUTE IMMEDIATE`, a number behind
+  `LIMIT` and the number of turns of a loop, and checks each of them in a node whose name ends with `#guess`. Where such a check fails, the script itself need not
+  fail: the counterexample is never confirmed as `.written`, and the report says that the reading of the script does not hold for its input (JSON: `ownCheck`).
 - **A counterexample with the reference `.written`** is confirmed only if the error it shows, and the
   cause it states, are among the reasons why the SQL evaluated as written has no result. Evidence written
   with a source build between `v0.1.0-dev.4` and this one may have to be written again; the reasons are

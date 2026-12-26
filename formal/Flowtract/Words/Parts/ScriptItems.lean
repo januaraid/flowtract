@@ -174,6 +174,10 @@ reading_phrase sxDmlRename (f : Tree.Swap) (d : Tree.Dml) : "行を変える文{
 
 reading_phrase sxCommandRename (f : String → String) (c : Tree.Command) : "スクリプトの文{c}が読むテーブルの名前を、{f}で付け替えたもの"
   note "INSERT、UPDATE、DELETE、MERGE、TRUNCATE では、行を変えるテーブルの名前も付け替える。CREATE で作るテーブルと変数の名前は変えない。" := Tree.Command.rename f c
+reading_noun sxGuessed : "Flowtract がスクリプトから計算したことを確かめる ASSERT に付ける説明" := Tree.guessed
+reading_noun sxGuessNote : "Flowtract がスクリプトから計算したことを確かめる ASSERT の、説明の文" := Tree.guessNote
+reading_noun sxGuessColumn : "Flowtract がスクリプトから計算したことを確かめる条件の値の、列の名前" := Tree.guessColumn
+reading_phrase sxCheckName (h c : String) : "ノード{h}の列{c}の条件の値を確かめるノードの名前" := Tree.checkName h c
 reading_noun sxUntrue : "TRUE でない条件のエラーに添える文字列の定数" := Tree.untrue
 reading_phrase sxCheckStmt (h : String) (c : Tree.Col) : "1 行のテーブル{h}の列{c}が TRUE でなければエラーになる問い合わせ文"
   note "ASSERT の文を、パイプラインのノードにするときに使う。条件の値は、先にテーブル{h}に入れてある。FALSE でも NULL でもエラーになる。" := Tree.checkStmt h c

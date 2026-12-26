@@ -854,6 +854,13 @@ def changeJson (i : Input) (cx : Counterexample) : Json :=
   | some c => .obj [("keptRows", nat c.kept.length), ("added", rowsJson c.added), ("removed", rowsJson c.removed), ("text", .str changeText)]
   | none => .null
 
+/-- 意味: 反例の失敗が、Flowtract がスクリプトから計算したことの確認（`isGuess`）の失敗であるか。`some true` は、述べた原因がそれであること、`some false` は、データが原因を
+述べておらず、モデルにそうしたノードがあるので、そうかもしれないこと。値なしは、そうでないこと。 -/
+def Counterexample.ownCheck (cx : Counterexample) (m : Model) : Option Bool := match cx.shown, cx.reference, cx.cause with
+  | .failure _, .early, some c => if GoogleSql.Core.isGuess c.node then some true else none
+  | .failure _, .early, none => if m.nodes.any (GoogleSql.Core.isGuess ·.1) then some false else none
+  | _, _, _ => none
+
 /-- **The data of a counterexample as a document**: per declared input table the names of
 the columns of the value model and the rows; the days of the run and the answers of external processing it assumes;
 the presented outcome (the output table with the column names of the target, or the error with its place, if stated);
@@ -891,7 +898,10 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
             | none => .null),
           ("causeText", match cx.cause with
             | some _ => .null
-            | none => .str noCauseText)]),
+            | none => .str noCauseText),
+          ("ownCheck", match cx.ownCheck (cx.model i.model) with
+            | some b => .obj [("certain", .bool b), ("text", .str (ownCheckText b))]
+            | none => .null)]),
     ("evaluation", .obj [("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
       ("text", .str (referenceText cx.reference))]),
     ("authorNote", .obj [("text", .str cx.note),
@@ -2083,7 +2093,8 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
       ["        result of the run in the formal model: FAILURE is possible, by " ++ errorText e ++ " (a failing run writes no result)"] ++
         (match cx.cause with
           | some c => causeLines i confirmed cx c
-          | none => ["          (the data state no cause, so none is confirmed)"])) ++
+          | none => ["          (the data state no cause, so none is confirmed)"]) ++
+        ((cx.ownCheck (cx.model i.model)).map fun b => "          NOTE: " ++ ownCheckText b).toList) ++
   branchLines i cx ++
   [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference] ++
   (if cx.note.isEmpty then [] else

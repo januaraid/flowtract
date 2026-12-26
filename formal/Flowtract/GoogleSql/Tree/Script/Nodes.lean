@@ -84,6 +84,20 @@ def Command.types : Command → List (List Core.SqlType)
   | .gated _ c => c.types
   | .drop .. | .assert _ | .query .. => []
 
+/-- 意味: ASSERT と RAISE の条件の値を入れる列の名前。`$` は、作者の列の名前に使えない。 -/
+def holdsColumn : String := "$holds"
+
+/-- 意味: Flowtract が計算したことを確かめる ASSERT（`guessed`）の、条件の値を入れる列の名前。 -/
+def guessColumn : String := "$guess"
+
+/-- 意味: 条件の値を確かめるノードの列の名前。 -/
+def guardColumn : String := "$guard"
+
+/-- 意味: ASSERT か RAISE か、Flowtract が確かめるために書いた ASSERT の、2 つのノードのどちらかであること。 -/
+def Node.asserts (x : Node) : Bool := match x.stmt.output with
+  | [(n, _)] => n == holdsColumn || n == guessColumn || n == guardColumn
+  | _ => false
+
 /-- 意味: `ERROR` に渡す文。 -/
 def untrue : Expr := .lit (.simple "STRING") (.string "the condition is not TRUE") false 0
 
@@ -94,11 +108,26 @@ value of the condition. A value that is not TRUE is certain to fail, so the fail
 
 例: `ASSERT (SELECT COUNT(*) FROM t WHERE a > 100) = 0` は、数え終えた値だけで決まる。条件の計算そのものが失敗すれば、`h` のノードがエラーになる。 -/
 def checkStmt (h : String) (c : Col) : Stmt :=
-  let guard := new (c.id + 1) "guard" intT
-  ⟨[("guard", guard)], Scan.plus (.table ⟨[c], false, []⟩ h "" [0]) [(guard, ifE intT (at_ c) (nullOf guard) (.call (fn "GoogleSQL:error") intT [untrue]))], false⟩
+  let guard := new (c.id + 1) guardColumn intT
+  ⟨[(guardColumn, guard)], Scan.plus (.table ⟨[c], false, []⟩ h "" [0]) [(guard, ifE intT (at_ c) (nullOf guard) (.call (fn "GoogleSQL:error") intT [untrue]))], false⟩
+
+/-- 意味: ノード `h` の、列 `c` の条件の値を確かめるノードの名前。Flowtract が計算したことを確かめるなら、`Core.isGuess` の成り立つ名前。 -/
+def checkName (h c : String) : String := h ++ if c = guessColumn then Core.guessMark else "#check"
+
+/-- 題名: 条件の値を確かめるノードは、Flowtract が計算したことを確かめるときだけ、それと分かる名前を持つ -/
+theorem checkName_guess (h c : String) : Core.isGuess (checkName h c) = decide (c = guessColumn) := by
+  have key : ∀ m : String, m.toList.length = 6 → (Core.guessMark.toList.isSuffixOf (h ++ m).toList = true ↔ Core.guessMark.toList = m.toList) := by
+    intro m hm
+    rw [List.isSuffixOf_iff_suffix, String.toList_append]
+    refine ⟨fun hs => ?_, fun e => e ▸ List.suffix_append _ _⟩
+    exact (List.suffix_of_suffix_length_le hs (List.suffix_append _ _) (by rw [hm]; decide)).eq_of_length (by rw [hm]; decide)
+  unfold checkName Core.isGuess
+  split
+  · rename_i hc; rw [decide_eq_true hc]; exact (key _ (by decide)).2 rfl
+  · rename_i hc; rw [decide_eq_false hc]; exact Bool.eq_false_iff.2 fun e => absurd ((key _ (by decide)).1 e) (by decide)
 
 /-- 意味: `checkStmt` のノード。 -/
-def checkNode (h : String) (c : String × Col) : Node := ⟨h ++ "#check", false, checkStmt h c.2, none⟩
+def checkNode (h : String) (c : String × Col) : Node := ⟨checkName h c.1, false, checkStmt h c.2, none⟩
 
 /-- 意味: 1 行のテーブル `h` の、`i` 番目の列を取り出すノード。 -/
 def nth (h : String) (p : (String × String × Col) × Nat) : Node := ⟨p.1.1, false, ⟨[p.1.2], .table ⟨[p.1.2.2], false, []⟩ h "" [p.2], false⟩, none⟩
