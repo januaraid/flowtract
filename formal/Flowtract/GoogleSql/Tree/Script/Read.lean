@@ -27,6 +27,7 @@ import Flowtract.GoogleSql.Tree.Script.Branches
    variable can hold a NULL array. An expression that reads two variables, or a variable beside a subquery, and the conditions of joins and of a MERGE have no
    conversion with such subqueries. There the variable's table is joined to the rows that the expression is computed for
    (`Scope.joinReads`, `Scope.ownRow`, `stmtFields`); it has exactly one row, so that those rows stay what they are.
+   Where there is no FROM, several variables are added to the one row by a projection each (`addVariables`): a join could drop the row in the model.
 2. **The answer is read by rules** (`rawRule`), as that of a query: every field is read or refused, and what was read can be written
    back (`raw_written`). So nothing is dropped silently.
 3. **The raw statement becomes a `Command`** (`RawStmt.commands`): a new row gets one expression for every column of the table.
@@ -207,7 +208,8 @@ def nowKinds (m : Msg) : List NowKind :=
 * `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
 * `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からないか、実行ごとに違いうる
 * `awaited` — すぐ前の文が FOR の問い合わせ（`ItemKind.listed`）なら、次の文が変数に入れなければならない行
-* `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前 -/
+* `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前
+* `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前 -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -229,8 +231,9 @@ structure Scope where
   replaced : List (String × Option SplitForm) := []
   awaited : Option RoundRow := none
   procedures : List String := []
+  answered : List String := []
 
-/-- 意味: スクリプトが作った、ジョブの後にも残る関数と手続きのうち、Flowtract が本体を読むものの名前。本体を読めない関数は入らない。 -/
+/-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
 def Scope.routines (s : Scope) : List String := (s.funs.map (·.name)).filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
@@ -470,6 +473,23 @@ def withVariables (scan : Msg) : List (ScopeVar × Nat) → Msg
       [("parent", [.msg (.mk "googlesql.ResolvedScanProto" [("column_list", columnsOf 8 scan ++ [.msg (colRule.write (v.col id))])])]),
        ("join_type", [.enum "INNER"]), ("left_scan", [.msg scan]), ("right_scan", [.msg (v.scan id)])])])]) rest
 
+/-- **Several variables beside each other, without a join**: one projection for each, which adds the value of a scalar subquery to the one row.
+A join is an operator that can drop rows, also in the plans an engine may choose, and a subquery that holds one may then be met as NULL. The SQL
+has no such join: an engine reads a variable as a value. So an expression without a FROM gets its variables in this form.
+
+意味: 1 行だけの走査に、変数の値を 1 つずつ、別の射影で足したもの。結合を使わないので、行が落ちることがない。`n` は、サブクエリの列に使う最初の番号。
+
+例: `SELECT i < n` の入力は、`i` の値を足した 1 行に、`n` の値を足した 1 行になる。 -/
+def addVariables (scan : Msg) : List (ScopeVar × Nat) → Nat → Msg
+  | [], _ => scan
+  | (v, id) :: rest, n =>
+    let value : Msg := .mk "googlesql.AnyResolvedExprProto" [("resolved_subquery_expr_node", [.msg (.mk "googlesql.ResolvedSubqueryExprProto"
+      [("parent", [.msg (.mk "googlesql.ResolvedExprProto" [("type", [.msg (ty.write (heldIn v.type))])])]), ("subquery_type", [.enum "SCALAR"]),
+       ("subquery", [.msg (v.scan n)])])])]
+    let col : Val := .msg (colRule.write (v.col id))
+    addVariables (scanMsg "resolved_project_scan_node" "googlesql.ResolvedProjectScanProto" (columnsOf 8 scan ++ [col])
+      [("expr_list", [.msg (.mk "googlesql.ResolvedComputedColumnProto" [("column", [col]), ("expr", [.msg value])])]), ("input_scan", [.msg scan])]) rest (n + 1)
+
 /-- 意味: 走査の、行ごとに計算する式の項目と、変数のテーブルを結合する入力の項目。結合の条件では、左に結合する。左の行は減らず、増えないので、
 どの種類の結合でも、条件を満たす組は変わらない。 -/
 def rowFields (scan : String) : Option (List String × String) :=
@@ -486,7 +506,7 @@ def Scope.refsIn (s : Scope) (fields : String × List Val → Bool) (n : Nat) (f
   (fs.map fun x => if fields x then (x.1, (swapV isScan ref x.2 0).1) else x, vars)
 
 /-- 意味: 走査の 1 つの式の組が、変数を 2 つ以上読むか、変数とサブクエリを並べて使うとき、変数のテーブルを入力に結合する。結合の条件では、1 つでも
-結合する。 -/
+結合する。FROM の無い式が 2 つ以上の変数を読むときは、結合せずに、値を 1 つずつ足す（`addVariables`）。 -/
 def Scope.joinReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
   match m, rowFields m.type with
   | .mk t fs, some (exprs, input) =>
@@ -494,7 +514,9 @@ def Scope.joinReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
     let many := t == "googlesql.ResolvedJoinScanProto" || 2 ≤ s.load ((fs.filter fun x => exprs.contains x.1).flatMap (·.2))
     match r.2, oneMsg m input with
     | _ :: _, some scan =>
-      if many then (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (withVariables scan r.2)]) else x), n + r.2.length) else (m, n)
+      if many && 2 ≤ r.2.length && (oneMsg scan "resolved_single_row_scan_node").isSome then
+        (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (addVariables scan r.2 (n + r.2.length))]) else x), n + 2 * r.2.length)
+      else if many then (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (withVariables scan r.2)]) else x), n + r.2.length) else (m, n)
     | _, _ => (m, n)
   | _, none => (m, n)
 
@@ -2358,7 +2380,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩), false⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
-  | .noted note made => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made })
+  | .noted note made answered => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered })
   | .listed k n => do .ok ([], ← s.await k n (← (← read m).1.asQuery))
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with

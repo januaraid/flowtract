@@ -228,13 +228,16 @@ inductive From.Reads (V : Values) : Option Scan → Option Scan → Prop
   | none : From.Reads V none none
   | some {s s'} : Scan.Reads V s s' → From.Reads V (some s) (some s')
 
-/-- **A scan with the tables of variables joined to it.** Every such table has one row, so the rows stay, each with more columns.
+/-- **A scan with the values of variables beside its rows**: tables of variables joined to it, or values added by a projection. Every such table has
+one row, so the rows stay, each with more columns.
 
-意味: 走査 `b` に、変数のテーブルを 1 つずつ結合したもの。`N` は、増えた列とその変数。 -/
+意味: 走査 `b` に、変数のテーブルを 1 つずつ結合したもの、または、変数の値を 1 つずつ射影で足したもの。`N` は、増えた列とその変数。 -/
 inductive Tower (V : Values) : HeldCols → Scan → Scan → Prop
   | base {b} : Tower V [] b b
   | join {N b j h n t v u} {c : Col} : Tower V N b j → V n = some (t, v) → Holds c t → h.ordered = false → c.id ∈ h.ids →
       (∀ i ∈ j.outIds, i ∈ h.ids) → Tower V ((c.id, n) :: N) b (.join h "INNER" j (heldScan c n) none u)
+  | added {N b j h n t v} {c d : Col} : Tower V N b j → V n = some (t, v) → Holds c t → Holds d t → h.ordered = false → c.id ∈ h.ids →
+      (∀ i ∈ j.outIds, i ∈ h.ids) → Tower V ((c.id, n) :: N) b (.project h [(c, .subquery (heldIn t) "SCALAR" [] none (heldScan d n))] j)
 
 /-- **A query, and the same written with the tables of the variables.**
 
@@ -468,6 +471,22 @@ theorem read_value {f : Fn} {n t o r res} (hf : f.variable? = some n) (h : Expr.
   | caseNo hn _ => exact absurd (by rw [hn]; decide) h1
   | early _ hm _ _ => cases hm
 
+/-- The rows of a scan with the value of one more variable beside them. -/
+theorem beside_only {N : HeldCols} {j : Scan} {h : Head} {n : String} {t : Ty} {v : Value} {c : Col} {o : Asn} {l : List Asn}
+    (h2 : Scan.Ev M y o j (.ok (l.map (widened V N)))) (hv : V n = some (t, v)) (hi : c.id ∈ h.ids) (hj : ∀ i ∈ j.outIds, i ∈ h.ids) :
+    ((l.map (widened V N)).map (·.with (Asn.of [c.id] [heldAs t v]))).map (Asn.only h.ids) = l.map (widened V ((c.id, n) :: N)) := by
+  rw [List.map_map, List.map_map]
+  refine List.map_congr_left fun r hr => ?_
+  funext i
+  have h3 := h2.outIds _ (List.mem_map_of_mem hr) i
+  simp only [Function.comp, Asn.only, Asn.with, Asn.of, widened, List.lookup_cons, Asn.empty] at h3 ⊢
+  by_cases hic : i = c.id
+  · subst hic; simp [hi, hv]
+  · simp only [hic, ite_false, Option.none_or, beq_eq_false_iff_ne.2 hic]
+    split
+    · rfl
+    · rename_i hni; exact (h3 fun hm => hni (hj i hm)).symm
+
 /-- A tower has the rows of its base, each with the columns of the variables. -/
 theorem Tower.ev (hc : Ctx.Keeps V x y) {o : Asn} : ∀ {N b j l}, Tower V N b j → Scan.Ev M y o b (.ok l) → Scan.Ev M y o j (.ok (l.map (widened V N)))
   | _, _, _, l, .base, h => by rw [map_widened_nil]; exact h
@@ -480,24 +499,25 @@ theorem Tower.ev (hc : Ctx.Keeps V x y) {o : Asn} : ∀ {N b j l}, Tower V N b j
       | nil => exact .nil
       | cons a L ih => simpa using Pairs.Ev.cons (a := a) .cross ih
     refine .join (by decide) h2 (heldScan_ev hc hv hh) (pairs _) ?_
-    have e : ((l.map (widened V N)).map (·.with (Asn.of [c.id] [heldAs t v]))).map (Asn.only h.ids) = l.map (widened V ((c.id, n) :: N)) := by
-      rw [List.map_map, List.map_map]
-      refine List.map_congr_left fun r hr => ?_
-      funext i
-      have h3 := h2.outIds _ (List.mem_map_of_mem hr) i
-      simp only [Function.comp, Asn.only, Asn.with, Asn.of, widened, List.lookup_cons, Asn.empty] at h3 ⊢
-      by_cases hic : i = c.id
-      · subst hic; simp [hi, hv]
-      · simp only [hic, ite_false, Option.none_or, beq_eq_false_iff_ne.2 hic]
-        split
-        · rfl
-        · rename_i hni; exact (h3 fun hm => hni (hj i hm)).symm
-    simp only [Delivered, ho, Bool.false_eq_true, ite_false, show ¬ ("INNER" = "RIGHT" ∨ "INNER" = "FULL") by decide, List.append_nil, e]
+    simp only [Delivered, ho, Bool.false_eq_true, ite_false, show ¬ ("INNER" = "RIGHT" ∨ "INNER" = "FULL") by decide, List.append_nil, beside_only h2 hv hi hj]
+    exact .refl _
+  | _, _, _, l, .added (N := N) (j := j) (h := h) (n := n) (t := t) (v := v) (c := c) (d := d) ht hv hh hd ho hi hj, h1 => by
+    have h2 := Tower.ev hc ht h1
+    have one (r : Asn) : Expr.Ev M y o r (.subquery (heldIn t) "SCALAR" [] none (heldScan d n)) (.ok (heldAs t v)) :=
+      .scalarOne (a := .of [_] [_]) (p := .empty) ⟨[], rfl, rfl⟩ (heldScan_ev hc hv hd) (by rw [heldScan_ids hd]; simp [Asn.vals, Asn.of])
+    have all : ∀ L : List Asn, Computed.Ev M y o [(c, .subquery (heldIn t) "SCALAR" [] none (heldScan d n))] L
+        (.ok (L.map (·.with (Asn.of [c.id] [heldAs t v])))) := by
+      intro L
+      induction L with
+      | nil => exact .nil
+      | cons a L ih => exact .cons (.cons (one a) .nil) ih
+    refine .project h2 (all _) ?_
+    simp only [Delivered, ho, Bool.false_eq_true, ite_false, beside_only h2 hv hi hj]
     exact .refl _
 
 theorem Tower.err {o : Asn} {e} : ∀ {N b j}, Tower V N b j → Scan.Ev M y o b (.error e) → Scan.Ev M y o j (.error e)
   | _, _, _, .base, h => h
-  | _, _, _, .join ht _ _ _ _ _, h => .input (by simp [Scan.inputs]) (ht.err h)
+  | _, _, _, .join ht _ _ _ _ _, h | _, _, _, .added ht _ _ _ _ _ _, h => .input (by simp [Scan.inputs]) (ht.err h)
 
 /-! ## Facts about the relation -/
 

@@ -243,6 +243,8 @@ reading_phrase rawNodeEarlier (n : Adapter.RawNode) (path : Adapter.RunPath) : "
   note "dbt では、pre-hook のジョブ。空白だけのものは送らない。" := n.earlier path
 reading_phrase rawNodeAsked (n : Adapter.RawNode) (path : Adapter.RunPath) : "{n}について{path}の実行で、ツールが対象の列を途中で読むまでに送るジョブの数（途中で読まなければ値なし）"
   note "dbt の増分モデルと snapshot の更新では、本体より前のジョブの数。snapshot の作成では、テーブルを作るジョブまでの数。Dataform は、実行の前に読む。" := n.asked path
+reading_phrase rawNodeCopySource (n : Adapter.RawNode) : "{n}で、分割を複製のジョブで置き換えるときの、複製の元になる途中のテーブルの名前（置き換えなければ値なし）"
+  note "dbt の copy_partitions のとき。" := n.copySource
 reading_phrase rawNodeStaging (n : Adapter.RawNode) : "{n}の更新の前に、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べない設定なら値なし）"
   note "Dataform は名前だけ、dbt は名前と型を比べる。" := n.staging?
 reading_phrase rawNodeWritten (n : Adapter.RawNode) : "{n}の作者が書いた、問い合わせと、更新の文に書き込まれる条件や式"
