@@ -97,9 +97,13 @@ theorem current_version (n : String) (e : Expr) (h : '@' ∉ n.toList) : current
 def writtenVersion (h : Head) (n a : String) (is : List Nat) (e : Expr) : Scan :=
   .keyed h (.table h (versionName n e) a is) (.project ⟨[], false, []⟩ [(⟨0, "", "", e.type⟩, e)] (.singleRow ⟨[], false, []⟩))
 
-/-- 意味: テーブルの走査。時点の指定があれば、過去の版の名前のテーブルの走査を、SQL に書かれた形とともに返す。列や副問い合わせを含む時点は断る。 -/
+/-- The name of a table is written in the SQL by its author, so the names of versions have to be kept out of it here. Other names with `@` come here too: the tables that hold the variables of a script.
+
+意味: テーブルの走査。SQL に書かれた名前が、過去の版の名前なら断る。BigQuery に、そのような名前のテーブルは無い。時点の指定があれば、過去の版の名前のテーブルの走査を、SQL に書かれた形とともに返す。列や副問い合わせを含む時点は断る。 -/
 def timed : Head × String × Option Expr × List Nat × String × Unit × Unit → V Scan
-  | (h, n, none, is, a, _, _) => .ok (.table h n a is)
+  | (h, n, none, is, a, _, _) =>
+    if current n ≠ n then refuse (.value "ResolvedTableScanProto" "table" (n ++ ", a name with @past, which no table of BigQuery has") "the name of a table (its earlier version is read with FOR SYSTEM_TIME AS OF)")
+    else .ok (.table h n a is)
   | (h, n, some e, is, a, _, _) =>
     if current (versionName n e) ≠ n then refuse (.value "ResolvedTableScanProto" "table" "FOR SYSTEM_TIME AS OF on a table whose name contains @past" "a name without it")
     else if e.rowless then .ok (.keyed h (writtenVersion h n a is e) (.table h (versionName n e) a is))
@@ -114,7 +118,12 @@ def timed? : Scan → Option (Head × String × Option Expr × List Nat × Strin
 theorem timed_back : ∀ c b, timed c = .ok b → timed? b = some c := by
   rintro ⟨h, n, t, is, a, _, _⟩ b hb
   cases t with
-  | none => cases hb; rfl
+  | none =>
+    unfold timed at hb
+    dsimp only at hb
+    split at hb
+    · cases hb
+    · cases hb; rfl
   | some e =>
     unfold timed at hb
     dsimp only at hb
