@@ -84,10 +84,11 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/
 def goalLemmas : List Name :=
   [ -- the goals of a run
-    ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.Goal.storedTables, ``Closure.StoredSteps.table, ``Closure.StoredSteps.reading, ``Datum.write_array,
-    ``Datum.write_floats, ``Row.write_cons_asIs, ``Row.write_cons_float, ``Row.written_map,
+    ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.Goal.storedTables, ``Closure.StoredSteps.table, ``Closure.StoredSteps.floats, ``Closure.StoredSteps.reading, ``Datum.write_array,
+    ``Datum.write_floats, ``Row.write_cons_asIs, ``Row.write_cons_float, ``Row.write_always, ``Row.written_map,
+    ``Row.kept_rows, ``Row.kept_get, ``Row.kept_cons, ``Row.kept_typed,
     ``Closure.holds_view, ``successGoal_iff_runGoal, ``runGoal.ok,
-    ``inputsConform_iff, ``InputRow.notNull, ``Value.int_cases, ``Value.bool_cases,
+    ``inputsConform_iff, ``InputRow.notNull, ``Value.int_cases, ``Value.bool_cases, ``Value.str_cases, ``Value.date_cases, ``Value.timestamp_cases, ``Row.Typed.each, ``Row.Typed.uncons,
     ``Runs.mono, ``postGoal_mono, ``runGoal_mono, ``satGoal_mono,
     -- a pipeline with cases
     ``Program.postGoal_parts, ``Program.runGoal_parts, ``stateSatisfies_holds, ``Program.after_every_run, ``Program.after_every_run_parts,
@@ -98,7 +99,7 @@ def goalLemmas : List Name :=
     -- the parts of a query that `Lemmas` does not have
     ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.agg_mem, ``Rel.agg_max, ``Rel.agg_min, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell,
     -- what a condition that is TRUE says about the values, and values of functions
-    ``Expr.each_true, ``Expr.any_true, ``Expr.eq_true, ``Expr.notNull_true, ``Expr.int_true, ``Expr.int_cols, ``Expr.call_ok, ``Fns.case_ascii, ``Fns.case_null,
+    ``Expr.each_true, ``Expr.any_true, ``Expr.eq_true, ``Expr.col_true, ``Expr.notNull_true, ``Expr.int_true, ``Expr.int_cols, ``Expr.call_ok, ``Fns.case_ascii, ``Fns.case_null,
     ``Fns.value_null, ``extreme_mem, ``Value.le_int, ``Rel.den_typed,
     ``Datum.optHasType_iff, ``Row.write_asIs, ``Fn.dateAt_ok,
     -- contracts
@@ -117,8 +118,8 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
   [``Program.goals_by_branch, ``Program.goals_of_one, ``Closure.Steps.kept, ``Program.goals_by_node, ``Program.NodeShown, ``Program.Given, ``Stages.NodeSteps, ``Stages.Before, ``Closure.Steps.stored,
-    ``restrictTo_eq, ``Merge.unique_key, ``Merge.Upserted, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
-    ``Merge.Rules.upsert_rows,
+    ``restrictTo_eq, ``Merge.unique_key, ``Merge.unique_key_stored, ``Merge.Upserted, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.append_stored, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
+    ``Merge.Rules.upsert_rows, ``Merge.Rules.one_of_key,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.Shape.result_length, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
     -- statements under a condition of a script, variables, a dbt microbatch, and partitions that are replaced
