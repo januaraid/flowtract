@@ -2660,9 +2660,10 @@ def Scope.asksZone (s : Scope) (sql : String) (m : Msg) : Bool := s.zone.isSome 
 意味: 値が既定のタイムゾーンによりうる文が、`SET @@time_zone` の後で動くことの記録。`underZone` の形で、テーブルの名前が無い。 -/
 def zoneAsked : String := underZone ""
 
-/-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録と、文の値がタイムゾーンによりうるなら `zoneAsked`。`SET @@time_zone` の前の文には無い。 -/
-def Scope.underZones (s : Scope) (sql : String) (m : Msg) : List String :=
-  if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone ++ (if s.asksZone sql m then [zoneAsked] else []) else []
+/-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録と、文の値がタイムゾーンによりうるなら `zoneAsked`。`SET @@time_zone` の前の文には無い。`blank` は、DEFAULT の無い
+DECLARE であることで、そのとき値は NULL であり、タイムゾーンによらない。 -/
+def Scope.underZones (s : Scope) (blank : Bool) (sql : String) (m : Msg) : List String :=
+  if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone ++ (if !blank && s.asksZone sql m then [zoneAsked] else []) else []
 
 /-- 意味: `ROLLBACK` で元に戻すテーブル `ts` の、いまの列と、行を控えるテーブル。どれも、文が書いてよいテーブルとして見えなければならない。 -/
 def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
@@ -2855,7 +2856,7 @@ def Scope.shortLived (s : Scope) (m : Msg) : List ReadRefusal :=
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
-既定が UTC であるという前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
+既定が UTC であるという前提は無く、書き入れられない所があれば断る。DEFAULT の無い DECLARE（`ItemKind.blank`）は、NULL を入れるだけなので、タイムゾーンについて何も尋ねない。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
@@ -2865,7 +2866,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
   else if (s.momentsAfter m).any (·.length > 1) then
     refuse (.value "script" "BEGIN TRANSACTION" "statements that use the current time in different ways: in a transaction CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME give the time at which the transaction began, CURRENT_DATETIME the time at which the statement begins, and for a CAST with FORMAT the documents do not say it"
       "one of these ways in a transaction, for example DATETIME(CURRENT_TIMESTAMP()) in place of CURRENT_DATETIME()")
-  else match s.leftOpen? it.sql m p with
+  else match if it.kind.blank then none else s.leftOpen? it.sql m p with
     | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the constant or the call itself (of a function: in its body), or no SET @@time_zone in this script")
     | none => do
       let x ← it.effect env s m
@@ -2878,7 +2879,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           within := after.within.map fun _ => (s.momentsAfter m).getD []
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
-          notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones it.sql m ++
+          notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ env.claims m ++ s.underZones it.kind.blank it.sql m ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
               | made => (made.filter contracted).map (contractedNote ·.name))
@@ -3075,7 +3076,7 @@ theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Ra
   have := (rawRule env).sound _ _ h1
   rwa [Plain.eq r] at this
 
-/-- 題名: `SET @@time_zone` の後の文として読めたなら、そのタイムゾーンを書き入れた答えには、既定のタイムゾーンによりうる定数も、組み込みの関数の呼び出しも、型の変換も残っておらず、加わる前提は、文字列で書いた DATETIME についてのものだけである
+/-- 題名: DEFAULT の無い DECLARE のほかの文が、`SET @@time_zone` の後の文として読めたなら、そのタイムゾーンを書き入れた答えには、既定のタイムゾーンによりうる定数も、組み込みの関数の呼び出しも、型の変換も残っておらず、加わる前提は、文字列で書いた DATETIME についてのものだけである
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -3085,7 +3086,7 @@ theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Ra
 * `z` — スクリプトが決めたタイムゾーン
 * `r` — 読んだ結果 -/
 theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : ZoneSet} {r : List Command × Scope} (h : it.read env s m = .ok r)
-    (hz : s.zone = some z) (hf : makesFunction (s.placed it.sql m) = false) :
+    (hz : s.zone = some z) (hb : it.kind.blank = false) (hf : makesFunction (s.placed it.sql m) = false) :
     (∀ l ∈ literals (nowOnly (s.placed it.sql m)), literalDepends it.sql l = false) ∧
       (∀ c ∈ callsOf (nowOnly (s.zoned (unplaced (s.placed it.sql m)))), isBuiltIn c = true → callDepends c = false) ∧
       (∀ c ∈ castsOf (nowOnly (s.zoned (unplaced (s.placed it.sql m)))), castStamped c = true → (oneMsg c "time_zone").isSome = true) ∧
@@ -3099,6 +3100,8 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
     · split at h
       · cases h
       · rename_i hl
+        rw [hb] at hl
+        simp only [Bool.false_eq_true, ite_false] at hl
         unfold Scope.leftOpen? at hl
         simp only [hz, Option.isNone_some, Bool.false_eq_true, ite_false, hf, Bool.not_false, Bool.true_and] at hl
         split at hl
@@ -3115,7 +3118,7 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
               obtain ⟨h1, h2⟩ := leftOpen_none (by simpa using ho)
               exact ⟨by simpa using hlit, h1, h2, by simpa using hst, by simp [Scope.environment, hz]⟩
 
-/-- 題名: スクリプトが既定のタイムゾーンをまだ決めていない文として読めて、既定が UTC であるという前提が加わらなければ、その文は `@@time_zone` を読まず、関数の呼び出し、型の変換、定数のどれも、既定のタイムゾーンによりうるものに当たらない
+/-- 題名: DEFAULT の無い DECLARE のほかの文が、スクリプトが既定のタイムゾーンをまだ決めていない文として読めて、既定が UTC であるという前提が加わらなければ、その文は `@@time_zone` を読まず、関数の呼び出し、型の変換、定数のどれも、既定のタイムゾーンによりうるものに当たらない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -3124,7 +3127,7 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
 * `m` — 解析器の答え
 * `r` — 読んだ結果 -/
 theorem read_unnoted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
-    (hz : s.zone = none) (hf : makesFunction (s.placed it.sql m) = false) (hn : zonePremise ∉ r.2.notes) :
+    (hz : s.zone = none) (hb : it.kind.blank = false) (hf : makesFunction (s.placed it.sql m) = false) (hn : zonePremise ∉ r.2.notes) :
     readsZone m = false ∧ codeDepends (s.zoned (unplaced (s.placed it.sql m))) = false ∧
       (∀ l ∈ literals (s.placed it.sql m), literalDepends it.sql l = false) ∧ structDepends it.sql (s.placed it.sql m) = false := by
   unfold Script.Item.read at h
@@ -3139,7 +3142,7 @@ theorem read_unnoted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
         split at h2
         · cases h2
         · cases h2
-          have hn : zonePremise ∉ s.environment it.sql m := fun hm => hn (by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inr hm)))))
+          have hn : zonePremise ∉ s.environment it.sql m := fun hm => hn (by simp only [hb, Bool.false_eq_true, ite_false, List.mem_append]; exact .inl (.inl (.inl (.inl (.inr hm)))))
           have hc : (constantsDepend it.sql (s.placed it.sql m) ||
               (readsZone m || codeDepends (s.zoned (unplaced (s.placed it.sql m))))) = false := by
             refine Bool.eq_false_iff.2 fun hc => hn ?_
@@ -3162,9 +3165,27 @@ theorem environment_unnoted {s : Scope} {sql : String} {m : Msg} (hz : s.zone = 
   simp only [Bool.or_eq_false_iff] at hc
   exact ⟨hc.2.1, hc.2.2, constantsDepend_none hc.1⟩
 
-/-- 補助定理: 読めた文の後の記録には、実行環境について確かめることと、`underZone` の記録が、すべてある。 -/
+/-- **A DECLARE without DEFAULT takes nothing but types from the answer**, so no constant that the analyzer computed gets into it.
+
+題名: DEFAULT の無い DECLARE が何をするかは、解析器の答えの列の名前と型だけで決まり、答えの中の定数にも、ほかの式にも、答えの読み方にもよらない
+
+変数:
+* `s` — 文の前に見えるもの
+* `it` — 文。例: `DECLARE ts TIMESTAMP`
+* `m`、`m'` — 解析器の答え 2 つ。列の名前と型が同じもの
+* `read`、`read'` — 答えの読み方 2 つ -/
+theorem steps_blank {s : Scope} {it : Script.Item} {m m' : Msg} {read read' : Msg → V (RawStmt × List (Col × String))} (hb : it.kind.blank = true)
+    (h : outputColumns? m = outputColumns? m') : it.steps s m read = it.steps s m' read' := by
+  unfold Script.Item.steps
+  cases hk : it.kind with
+  | declare names v => cases v with
+    | false => simp only [h]
+    | true => simp [ItemKind.blank, hk] at hb
+  | _ => simp [ItemKind.blank, hk] at hb
+
+/-- 補助定理: 読めた文の後の記録には、DEFAULT の無い DECLARE のほかでは、実行環境について確かめることがすべてあり、どの文でも、`underZone` の記録がすべてある。 -/
 theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
-    s.environment it.sql m ⊆ r.2.notes ∧ s.underZones it.sql m ⊆ r.2.notes := by
+    (it.kind.blank = false → s.environment it.sql m ⊆ r.2.notes) ∧ s.underZones it.kind.blank it.sql m ⊆ r.2.notes := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -3177,8 +3198,8 @@ theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r
   split at h2
   · cases h2
   · cases h2
-    constructor <;> intro t ht <;> simp only [List.mem_append]
-    · exact .inl (.inl (.inl (.inl (.inr ht))))
+    refine ⟨fun hb t ht => ?_, fun t ht => ?_⟩ <;> simp only [List.mem_append]
+    · exact .inl (.inl (.inl (.inl (.inr (by simpa only [hb, Bool.false_eq_true, ite_false] using ht)))))
     · exact .inl (.inr ht)
 
 /-- 題名: `SET @@time_zone` の後の文として読めたなら、文が読むどのテーブルやビューにも、そのタイムゾーンの下で読むという記録が残る
@@ -3198,7 +3219,7 @@ theorem item_underZone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
   rw [ite_eq_left hz]
   exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_filterMap.2 ⟨c, hc, ht⟩))
 
-/-- 題名: 読めた文について、既定が UTC であるという前提も（`SET @@time_zone` の前なら）、`SET @@time_zone` の後でタイムゾーンによりうるという記録も残らなければ、`SET` が無いものとして見た文は、既定のタイムゾーンによりうるものを含まない
+/-- 題名: 読めた文（DEFAULT の無い DECLARE を除く）について、既定が UTC であるという前提も（`SET @@time_zone` の前なら）、`SET @@time_zone` の後でタイムゾーンによりうるという記録も残らなければ、`SET` が無いものとして見た文は、既定のタイムゾーンによりうるものを含まない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -3207,15 +3228,15 @@ theorem item_underZone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
 * `m` — 解析器の答え
 * `r` — 読んだ結果 -/
 theorem item_unzoned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
-    (h1 : s.zone = none → zonePremise ∉ r.2.notes) (h2 : zoneAsked ∉ r.2.notes) : zonePremise ∉ ({ s with zone := none } : Scope).environment it.sql m := by
+    (hb : it.kind.blank = false) (h1 : s.zone = none → zonePremise ∉ r.2.notes) (h2 : zoneAsked ∉ r.2.notes) : zonePremise ∉ ({ s with zone := none } : Scope).environment it.sql m := by
   intro hm
   cases hz : s.zone with
-  | none => exact h1 hz ((item_environment h).1 (by rwa [show ({ s with zone := none } : Scope) = s from by rw [← hz]] at hm))
+  | none => exact h1 hz ((item_environment h).1 hb (by rwa [show ({ s with zone := none } : Scope) = s from by rw [← hz]] at hm))
   | some z =>
     refine h2 ((item_environment h).2 ?_)
     have : s.asksZone it.sql m = true := by unfold Scope.asksZone; rw [hz]; simpa using hm
     unfold Scope.underZones
-    rw [ite_eq_left (by rw [hz]; rfl), this]
+    rw [ite_eq_left (by rw [hz]; rfl), this, hb]
     exact List.mem_append_right _ (List.mem_singleton.2 rfl)
 
 end Flowtract.GoogleSql.Tree
