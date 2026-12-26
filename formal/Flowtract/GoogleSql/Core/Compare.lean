@@ -253,8 +253,8 @@ theorem Fns.value_null (F : Fns) {f : BuiltinFn} {ts : List SqlType} {t : SqlTyp
 * `f` — `.upper` か `.lower`
 * `v` — 引数の値。文字列か NULL
 * `u` — 関数の値 -/
-theorem Fns.case_null (F : Fns) {f : TextFact} {v u : Value} (hf : (f = .upper ∨ f = .lower) := by simp) (hv : v.HasType .string)
-    (h : F.value (.text f) [v] = .ok u) : u = none ↔ v = none := by
+theorem Fns.case_null (F : Fns) {f : TextFact} {v u : Value} (hv : v.HasType .string)
+    (h : F.value (.text f) [v] = .ok u) (hf : (f = .upper ∨ f = .lower) := by simp) : u = none ↔ v = none := by
   have hs : (BuiltinFn.text f).sig [.string] = some .string := by
     rcases hf with rfl | rfl <;>
       simp [BuiltinFn.sig, BuiltinFn.entry, Partly.entry, TextFact.entry, Entry.valued, TextFact.base, Entry.ofForms, TextFact.same]
