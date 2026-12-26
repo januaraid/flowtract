@@ -1941,10 +1941,17 @@ def handed (done : List Done) (x : Done) (t : String) : Bool := done.any fun e =
 def Done.visitsTo (done : List Done) (x : Done) (t : String) : List (String × GoogleSql.Tree.Command) :=
   x.visits.filter fun a => GoogleSql.Tree.current a.1 == t && (a.1 != t || !handed done x t)
 
+/-- 意味: `done` のビュー（論理ビューとマテリアライズドビュー）の名前と、その列のうち、テーブルの列から計算したものの名前。ビューが読むビューも、その問い合わせの中を見る。行がテーブルの行から作られると分からなければ、列は「なし」。
+`done` は、依存先が先に並ぶ。 -/
+def viewColumns (done : List Done) : List (String × Option (List String)) :=
+  done.foldl (fun vs x => match x.source with
+    | .single true s | .cached s => (x.raw.name, s.tableOutput vs) :: vs
+    | _ => vs) []
+
 /-- 意味: ノード `x` の、入力テーブル `t` を読むか変えるどの文も、`t` を分割しているかもしれない同じ 1 つの列を絞っているか、条件が要らないこと（`GoogleSql.Tree.Command.sure`）。 -/
-def Done.sureOf (done : List Done) (x : Done) (t : Schema.Table) : Bool :=
-  let open_ := (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure a.1 none
-  open_.isEmpty || (splitColumns t).any fun c => open_.all fun a => a.2.sure a.1 (some c)
+def Done.sureOf (vs : List (String × Option (List String))) (done : List Done) (x : Done) (t : Schema.Table) : Bool :=
+  let open_ := (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure vs a.1 none
+  open_.isEmpty || (splitColumns t).any fun c => open_.all fun a => a.2.sure vs a.1 (some c)
 
 /-- 意味: ノード `x` が、論理ビューであること。 -/
 def Done.isView (x : Done) : Bool := match x.source with
@@ -1957,11 +1964,11 @@ def Done.names (x : Done) (n : String) : Bool := x.visits.any (·.1 == n)
 /-- A view leaves the demand to its readers. A condition around the view is not looked at (as in `addUnfiltered`).
 
 意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で読むノードの一覧 `out` に、次のノード `x` を加えたもの。`x` 自身がそう読むか、`out` のビュー（`done` の論理ビュー）を読むときに加える。 -/
-def addOpen (done : List Done) (t : Schema.Table) (out : List String) (x : Done) : List String :=
-  if x.sureOf done t && !(out.any fun v => x.names v && done.any fun e => e.isView && e.raw.name == v) then out else out ++ [x.raw.name]
+def addOpen (vs : List (String × Option (List String))) (done : List Done) (t : Schema.Table) (out : List String) (x : Done) : List String :=
+  if x.sureOf vs done t && !(out.any fun v => x.names v && done.any fun e => e.isView && e.raw.name == v) then out else out ++ [x.raw.name]
 
 /-- 意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で、自分で、またはビューを通して読むか変えるノードの名前。`done` は、依存先が先に並ぶ、変換したすべてのノード。 -/
-def openReaders (done : List Done) (t : Schema.Table) : List String := done.foldl (addOpen done t) []
+def openReaders (vs : List (String × Option (List String))) (done : List Done) (t : Schema.Table) : List String := done.foldl (addOpen vs done t) []
 
 /-- 意味: パイプラインのノードが読む、宣言されたテーブルのうち、ノードのテーブルでないもの。`files` は、ファイルから作るテーブル（dbt の seed）で、分割されない。`INFORMATION_SCHEMA` のビューも除く。 -/
 def outerTables (files : List String) (done : List Done) : List Schema.Table :=
@@ -1970,7 +1977,8 @@ def outerTables (files : List String) (done : List Done) : List Schema.Table :=
 
 /-- 意味: パイプラインの作らないテーブルの名前と、それを、絞り込みの要求を満たすと分からない形で読むか変えるノードの名前（`openReaders`）の組。 -/
 def openTables (files : List String) (done : List Done) : List (String × List String) :=
-  (outerTables files done).map fun t => (GoogleSql.Tree.current t.table, openReaders done t)
+  let vs := viewColumns done
+  (outerTables files done).map fun t => (GoogleSql.Tree.current t.table, openReaders vs done t)
 
 /-- 意味: ノード `x` の前提が挙げる入力テーブル。`opens` は、テーブルと、それを開いて読むノードの組（`openTables`）。絞り込みの要求を満たすと分からない形で読むか変えるもの。ほかのノードが読むビューでは、読むノードの前提が挙げるので、無い。 -/
 def openInputs (opens : List (String × List String)) (done : List Done) (x : Done) : List String :=
@@ -1982,15 +1990,15 @@ def openPremises (files : List String) (done : List Done) : List (String × Stri
   let opens := openTables files done
   (done.map fun x => (x.raw.name, openInputs opens done x)).filterMap fun p => if p.2.isEmpty then none else some (p.1, GoogleSql.Tree.openInputNote p.2)
 
-theorem open_added {done a b : List Done} {y : Done} {t : Schema.Table} (e : done = a ++ y :: b)
-    (h : (y.sureOf done t && !((a.foldl (addOpen done t) []).any fun v => y.names v && done.any fun e => e.isView && e.raw.name == v)) = false) :
-    y.raw.name ∈ openReaders done t := by
-  have kept : ∀ (l : List Done) (out : List String), y.raw.name ∈ out → y.raw.name ∈ l.foldl (addOpen done t) out := by
+theorem open_added {vs : List (String × Option (List String))} {done a b : List Done} {y : Done} {t : Schema.Table} (e : done = a ++ y :: b)
+    (h : (y.sureOf vs done t && !((a.foldl (addOpen vs done t) []).any fun v => y.names v && done.any fun e => e.isView && e.raw.name == v)) = false) :
+    y.raw.name ∈ openReaders vs done t := by
+  have kept : ∀ (l : List Done) (out : List String), y.raw.name ∈ out → y.raw.name ∈ l.foldl (addOpen vs done t) out := by
     intro l
     induction l with
     | nil => exact fun _ h => h
     | cons z l ih => exact fun out h => ih _ (by unfold addOpen; split; exact h; exact List.mem_append_left _ h)
-  have step : y.raw.name ∈ addOpen done t (a.foldl (addOpen done t) []) y := by
+  have step : y.raw.name ∈ addOpen vs done t (a.foldl (addOpen vs done t) []) y := by
     unfold addOpen at h ⊢
     rw [h]
     exact List.mem_append_right _ List.mem_cons_self
@@ -2001,14 +2009,15 @@ theorem open_added {done a b : List Done} {y : Done} {t : Schema.Table} (e : don
 /-- 題名: 絞り込みの要求を満たすと分からない形で入力テーブルを読むビューを、後のノードが読めば、そのノードも、そのように読むものに数える
 
 変数:
+* `vs` — ビューと、その列のうち、テーブルの列から計算したもの
 * `done` — 読み終えたノード。依存先が先に並ぶ
 * `a` — `y` より前のもの
 * `y` — ビューを読むノード
 * `b` — `y` より後のもの
 * `t` — 入力テーブルの宣言
 * `v` — ビュー -/
-theorem open_through_view {done a b : List Done} {y v : Done} {t : Schema.Table} (e : done = a ++ y :: b) (hv : v ∈ done) (h1 : v.isView = true)
-    (h2 : v.raw.name ∈ a.foldl (addOpen done t) []) (h3 : y.names v.raw.name = true) : y.raw.name ∈ openReaders done t := by
+theorem open_through_view {vs : List (String × Option (List String))} {done a b : List Done} {y v : Done} {t : Schema.Table} (e : done = a ++ y :: b) (hv : v ∈ done) (h1 : v.isView = true)
+    (h2 : v.raw.name ∈ a.foldl (addOpen vs done t) []) (h3 : y.names v.raw.name = true) : y.raw.name ∈ openReaders vs done t := by
   refine open_added e ?_
   rw [Bool.and_eq_false_iff, Bool.not_eq_false']
   exact .inr (List.any_eq_true.2 ⟨_, h2, by rw [h3, Bool.true_and]; exact List.any_eq_true.2 ⟨v, hv, by simp [h1]⟩⟩)
@@ -2022,17 +2031,17 @@ theorem open_through_view {done a b : List Done} {y v : Done} {t : Schema.Table}
 * `t` — パイプラインの作らないテーブルの宣言 -/
 theorem open_inputs_sound {files : List String} {done : List Done} {x : Done} (hx : x ∈ done) {t : Schema.Table} (ht : t ∈ outerTables files done)
     (h : GoogleSql.Tree.current t.table ∉ openInputs (openTables files done) done x) :
-    (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨ x.sureOf done t = true := by
+    (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨ x.sureOf (viewColumns done) done t = true := by
   unfold openInputs at h
   split at h
   · rename_i hv
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 hv
     exact .inl ⟨h1, List.any_eq_true.1 h2⟩
   refine .inr ?_
-  have ho : x.raw.name ∉ openReaders done t := fun hc =>
+  have ho : x.raw.name ∉ openReaders (viewColumns done) done t := fun hc =>
     h (List.mem_eraseDups.2 (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨List.mem_map.2 ⟨t, ht, rfl⟩, List.contains_iff_mem.2 hc⟩, rfl⟩))
   obtain ⟨a, b, e⟩ := List.append_of_mem hx
-  cases hs : x.sureOf done t with
+  cases hs : x.sureOf (viewColumns done) done t with
   | true => rfl
   | false => exact absurd (open_added e (by rw [hs, Bool.false_and])) ho
 
