@@ -958,8 +958,8 @@ formal model. What it rests on and does not establish:
   all of them find one content (`Translate.Delivered.History`, field `one`), because they are parts of one statement: the names of the queries say so (`GoogleSql.Tree.nodes_together`,
   `GoogleSql.Tree.item_closed`). None of the pages found speaks of external tables, of the tables behind a
   wildcard, of a logical view outside the pipeline, or of whether two references of one statement find the same rows of a table into which rows are being streamed. Metadata of BigQuery
-  (`Schema.metadataName`) changes with the run: it is accepted only where one statement reads it (`Translate.checkMetadata`,
-  `Translate.step_metadata_once`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
+  (`Schema.metadataName`) changes with the run: every statement that reads it may find other rows, as with any input (`Translate.step_separate`), no table that a program makes reads it
+  (`Translate.step_metadata_sql`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).

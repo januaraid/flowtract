@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Tree.Rule
 
 `EXECUTE IMMEDIATE e USING …` runs the value of `e`. Two small functions on the pieces of a text (`Lex.lex`) are needed for it.
 
-* `guessText` computes the value of `e` where it is built from string constants, whole numbers, variables whose value is written in the script, `||`, `CONCAT`,
+* `guessText` computes the value of `e` where it is built from string constants, whole numbers, variables whose value is written in the script, `||`, `CONCAT`, `+` and `-` between whole numbers,
   `CAST` of a whole number or a string to STRING, and `FORMAT` with `%s` and `%d`. **It is a guess that no established verification relies on**: `Script.items` writes `ASSERT (e) = '<guess>'` before the statement, so that a wrong guess makes a
   failing run, which the goal of normal execution excludes. A counterexample does rely on it, and so does a postcondition that is proved while normal execution is not. This is why it may be simple, and why it may go wrong where a variable was changed on some paths only.
 * `fill` replaces the parameters `?` and `@name` of the text by the variables that hold the values of USING. Without parameters the text stays as
@@ -70,15 +70,37 @@ def formatted : List Char → List String → Option (List Char)
   | '%' :: _, _ => none
   | c :: r, vs => (formatted r vs).map (c :: ·)
 
+/-- 意味: 整数を 10 進数で書いた文字列なら、その整数。 -/
+def whole? (v : String) : Option Int :=
+  let number (ds : List Char) : Nat := ds.foldl (fun n c => 10 * n + (c.toNat - '0'.toNat)) 0
+  if integral v.toList then some (match v.toList with | '-' :: ds => -(number ds : Int) | ds => number ds) else none
+
 mutual
-/-- 意味: 式の値の推測と、残りの部分。`||` でつないだものの全体を読む。分からなければ「なし」。 -/
+/-- 意味: 式の値の推測と、残りの部分。整数の和と差の全体を読む。分からなければ「なし」。 -/
 def guessSum (known : Texts) : (fuel : Nat) → List Piece → Option (String × List Piece)
+  | 0, _ => none
+  | n + 1, ts => (guessJoined known n ts).bind fun x => guessRest known n x.1 x.2
+/-- `||` binds more tightly than `+` and `-`, and these are read from the left.
+
+意味: 値が `v` の部分の後に、`+` か `-` で続くものを読んだ、値の推測と、残りの部分。 -/
+def guessRest (known : Texts) : (fuel : Nat) → (v : String) → List Piece → Option (String × List Piece)
+  | 0, _, _ => none
+  | n + 1, v, ts =>
+    match ts with
+    | [] => some (v, [])
+    | a :: rest =>
+      if a.is '+' || a.is '-' then
+        (guessJoined known n rest).bind fun y => (whole? v).bind fun i => (whole? y.1).bind fun j =>
+          guessRest known n (toString (if a.is '+' then i + j else i - j)) y.2
+      else some (v, a :: rest)
+/-- 意味: 式の値の推測と、残りの部分。`||` でつないだものの全体を読む。分からなければ「なし」。 -/
+def guessJoined (known : Texts) : (fuel : Nat) → List Piece → Option (String × List Piece)
   | 0, _ => none
   | n + 1, ts => do
     let x ← guessOne known n ts
     match x.2 with
     | a :: b :: rest =>
-      if a.is '|' && b.is '|' then (guessSum known n rest).map fun y => (x.1 ++ y.1, y.2)
+      if a.is '|' && b.is '|' then (guessJoined known n rest).map fun y => (x.1 ++ y.1, y.2)
       else some x
     | _ => some x
 /-- 意味: `||` の無い式 1 つの値の推測と、残りの部分。 -/
@@ -124,6 +146,7 @@ def guessOne (known : Texts) : (fuel : Nat) → List Piece → Option (String ×
           (guessSum known n rest).bind fun x => match x.2 with
             | b :: after => if b.is ')' then some (x.1, after) else none
             | [] => none
+        else if t.is '-' then (guessOne known n rest).bind fun x => (whole? x.1).map fun i => (toString (-i), x.2)
         else none
       | _ => none
 /-- 意味: `,` で区切った式の値の推測と、閉じ括弧の後の部分。 -/
@@ -144,9 +167,33 @@ end
 意味: 文字列を作る式 `e` の値の推測。`known` は、値がスクリプトに書かれている変数。式の全体が、扱う形でなければ「なし」。 -/
 def guessText (known : Texts) (e : String) : Option String :=
   let ts := solid (lex e.toList)
-  match guessSum known (4 * ts.length + 4) ts with
+  match guessSum known (5 * ts.length + 5) ts with
   | some (v, []) => some v
   | _ => none
+
+/-- 意味: `(x, y, …)` と書いた式の、値の並びの推測。1 つでも分からないか、ほかの形なら「なし」。 -/
+def guessRow (known : Texts) (e : String) : Option (List String) :=
+  match solid (lex e.toList) with
+  | t :: ts => if t.is '(' then (match guessList known (5 * ts.length + 5) ts with | some (vs, []) => some vs | _ => none) else none
+  | [] => none
+
+/-- 意味: `SELECT` の後の列の並び `x AS a, y, …` の、値の推測。`FROM` などが続くか、1 つでも分からなければ「なし」。 -/
+def guessColumns (known : Texts) : (fuel : Nat) → List Piece → Option (List String)
+  | 0, _ => none
+  | n + 1, ts => (guessSum known (5 * ts.length + 5) ts).bind fun x =>
+    match (match x.2 with | a :: _ :: rest => if a.upper == "AS" then rest else x.2 | _ => x.2) with
+    | [] => some [x.1]
+    | c :: rest => if c.is ',' then (guessColumns known n rest).map (x.1 :: ·) else none
+
+/-- 意味: テーブルを読まない `SELECT x, y, …` の、ただ 1 つの行の値の推測。 -/
+def guessSelect (known : Texts) (q : List Char) : Option (List String) :=
+  match solid (lex q) with
+  | t :: ts => if t.upper == "SELECT" then guessColumns known (ts.length + 1) ts else none
+  | [] => none
+
+/-- 意味: 式 `e` にある名前のうち、宣言された変数で、値が `known` に無いもの。 -/
+def unknownIn (known : Texts) (declared : List String) (e : String) : List String :=
+  ((solid (lex e.toList)).filterMap variable?).eraseDups.filter fun n => declared.contains n && !known.any (owner ·.1 == n)
 
 /-- 意味: 文字列 `s` を、GoogleSQL の文字列の定数として書いたもの。 -/
 def literal (s : String) : String :=
@@ -359,6 +406,10 @@ example : String.ofList (unnamed (· == "p") [false] false false (lex "SELECT ST
 example : ((counted [("p", "10"), ("q", "3")] false (lex "SELECT p FROM t LIMIT `p` OFFSET q".toList)).1, (counted [("p", "10")] false (lex "LIMIT p".toList)).2) =
     ("SELECT p FROM t LIMIT 10 OFFSET 3".toList, [("p", "10")]) := by decide +kernel
 example : guessText [] "(SELECT s FROM t)" = none := by decide +kernel
+example : guessText [("i", "3")] "'t_' || CAST(10 - i - 2 AS STRING)" = some "t_5" ∧ guessText [("i", "3")] "i + -4" = some "-1" ∧ guessText [] "'a' + 1" = none := by decide +kernel
+example : guessRow [("a", "x")] "(a || 'y', 2)" = some ["xy", "2"] ∧ guessSelect [("p", "5")] "SELECT p AS u, 'v'".toList = some ["5", "v"] ∧
+    guessSelect [] "SELECT 'v' FROM t".toList = none := by decide +kernel
+example : unknownIn [("b", "1")] ["a", "b"] "'a' || A || b || c" = ["a"] := by decide +kernel
 example : guessText [] "CONCAT('t', 7)" = some "t7" ∧ guessText [] "CONCAT('t', 007)" = none := by decide +kernel
 example : dropsTemporary (solid (lex "DROP TABLE IF EXISTS tmp".toList)) = true ∧ dropsTemporary (solid (lex "DROP TABLE `p.d.t`".toList)) = false ∧
     dropsTemporary (solid (lex "DROP TABLE d.t".toList)) = false := by decide +kernel
