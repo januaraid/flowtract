@@ -812,10 +812,10 @@ def lookBehind (made : List String) (p : Project) (pool : Pool) (node : String) 
 /-- 意味: ノードの設定からテーブルを作る文の全体を解析器が拒否したとき（道具の失敗や、上限によるものではないとき）、クエリだけの解析を求める。クエリも断られれば、妨げはクエリのものである。ただし、クエリが知らない関数のために断られれば、文の全体が断られたのは別の理由なので、
 どちらの理由も挙げ、その関数を仮に宣言して調べる（`lookBehind`）。断られなければ、妨げは設定か出力の列の名前に
 あり、`why` をそう述べる。クエリの使うもの、読むテーブル、出力の列は、クエリだけの答えから分かる。 -/
-def queryAlone (made : List String) (p : Project) (pool : Pool) (node : String) (tables : List Schema.Table) (part : Part) (sql : String) (reads : List String) (id : String) (why : List Obstacle) :
+def queryAlone (made : List String) (p : Project) (pool : Pool) (node : String) (tables : List Schema.Table) (part : Part) (sql : String) (reads : List String) (id : String) (why : List Obstacle) (say : String → String) :
     Progress PartReport :=
   let setting := why.map fun o => { o with detail := "the analyzer accepts the query of this node, and refuses the statement that Flowtract writes around it as the tool does (CREATE … AS, with the clauses, the columns and the options from the settings of the node). The reason is in the settings, or in a name of an output column: " ++ o.detail }
-  match answer p pool node id .analyze with
+  match answer p pool node id .analyze say with
   | .error s =>
     let own := ofAnswerStop part s
     match unknownScalar? s with
@@ -845,7 +845,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
   let made := Tokens.made (n.runs.sqls.map (·.2))
   let left := leftBefore done n
   let namesId := requestId Translate.namesId part n.name
-  match answer p pool n.name namesId .extractTableNames with
+  match answer p pool n.name namesId .extractTableNames (Translate.alonePlaces n sql) with
   | .error s => .done (unanalysed made p.contracts part sql [] (ofAnswerStop part s))
   | .ok none =>
     match Translate.encodeRequest p.descriptors namesId .extractTableNames
@@ -877,11 +877,11 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       else
         let id := requestId Translate.analyzeId part n.name
         let sent := if Translate.queryOnly n then n.wholeText sql else sql
-        match answer p pool n.name id .analyze (if sent == sql then fun s => s else Translate.queryPlaces n sql) with
+        match answer p pool n.name id .analyze (if sent == sql then Translate.alonePlaces n sql else Translate.queryPlaces n sql) with
         | .error s =>
           let why := ofAnswerStop part s
           match unknownScalar? s with
-          | none => if sent == sql || !why.any (·.feature == .matter .rejected) then .done (unanalysed made p.contracts part sql reads why) else queryAlone made p pool n.name tables part sql reads (id ++ "/query") why
+          | none => if sent == sql || !why.any (·.feature == .matter .rejected) then .done (unanalysed made p.contracts part sql reads why) else queryAlone made p pool n.name tables part sql reads (id ++ "/query") why (Translate.alonePlaces n sql)
           | some path => lookBehind made p pool n.name tables part sql reads id why Provisional.attempts []
               (Provisional.next [] (some path))
         | .ok (some (m, _)) => .done (analysed (Translate.treeDecls (p.visible tables) p.contracts) part n.name sent reads m)
