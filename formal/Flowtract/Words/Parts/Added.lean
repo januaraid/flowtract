@@ -230,6 +230,8 @@ reading_phrase nwExpiryNotes (c : Tree.RawTable) : "期限の付いた新しい�
 reading_phrase nwWithEach (i : Tree.Scan) (cs : List (Tree.Col × Tree.Expr)) : "{i}の行に、列と式{cs}を 1 つずつ加える走査" := Tree.Scan.withEach i cs
 reading_phrase nwOnDropped (b : Tree.ColId) (i : Tree.Scan) (es : List Tree.Expr) : "{i}の行をすべて落とす条件のもとで、式{es}を計算する問い合わせの並び（使ってよい列の番号：{b}）"
   note "結果は、いつも 0 行。落ちる行の上の式のエラーを、許すためにある。" := Tree.onDropped b i es
+reading_phrase nwBeforeLimit (l : Tree.Limit) (e : Tree.Expr) : "列に書く値の式{e}から、列の制限{l}を当てはめる計算を除いた式" := l.before e
+reading_phrase nwAuthored (t : Tree.Target) (es : List (Option Tree.Expr)) : "{t}の列ごとの新しい値の式{es}から、列の制限を当てはめる計算を除いた並び" := t.authored es
 reading_phrase nwBeside (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}の、新しい値と句の条件を、それを使わない行の上でも計算する問い合わせの並び" := Tree.Target.beside t d
 reading_phrase nwChanged (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}と、その前に置く、値を使わない行の上の計算" := Tree.Target.changed t d
 reading_phrase nwMeasured (n : Nat) (q : Tree.Stmt) : "変換する前の式の列が付いた問い合わせ{q}を、変数{n}個に入れる問い合わせとして受け付けた結果" := q.measured n
