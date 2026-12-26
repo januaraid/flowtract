@@ -8,6 +8,7 @@ import Flowtract.Adapter.DbtMacros
 import Flowtract.Translate.Connected
 import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
+import Flowtract.Translate.Rights
 import Flowtract.Translate.BatchWindow
 import Flowtract.Rejections
 import Flowtract.Catalog
@@ -1091,14 +1092,14 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_taken, ``Flowtract.Translate.taken_sound] },
       { title := "読み飛ばす GRANT と ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶなら、変換は断る",
         description := {
-          summary := "種類は、テーブル、ビュー、マテリアライズドビューである。テーブルへの ALTER VIEW のような文を、BigQuery が受け付けるとは、公式文書に書かれていない。プロジェクトから分かるものと比べられるように、対象の名前は、プロジェクトとデータセットを含む形だけを受け付ける。種類がプロジェクトから分からない対象では、種類が合うことを、その文の前提が挙げる。"
+          summary := "種類は、テーブル、ビュー、マテリアライズドビュー、外部テーブルである。テーブルへの ALTER VIEW のような文を、BigQuery が受け付けるとは、公式文書に書かれていない。プロジェクトから分かるものと比べられるように、対象の名前は、プロジェクトとデータセットを含む形だけを受け付ける。種類がプロジェクトから分からない対象では、種類が合うことを、その文の前提が挙げる。"
           scene := some {
             who := "ノードの種類をビューからテーブルに変えたデータ開発者"
             situation := "説明を付ける ALTER VIEW の文が、前のまま残っている"
             wants := "実行すると失敗する文が残っていることを、正常に実行できると報告される前に知る" }
-          technical := "スクリプトの読み取りは、文に書かれた種類を、変換が終わるまで残す（item_object、Finished）。すべてのノードを読んだ後に、プロジェクトのノードの種類と比べる（kindFault?）。そこで、渡された変換のどのスクリプトの、どの GRANT と ALTER についても言える（step_kinds）。"
+          technical := "スクリプトの読み取りは、文に書かれた種類を、変換が終わるまで残す（item_object、Finished）。すべてのノードを読んだ後に、プロジェクトのノードの種類と比べる（kindFault?）。そこで、渡された変換のどのスクリプトの、どの GRANT と ALTER についても言える（step_kinds）。対象の名前が、文の前に見えるテーブルのものか、プロジェクト、データセット、名前の 3 つを持つものであることは、step_rights が述べる。"
           trust := "ノードの種類が、BigQuery にあるもののとおりであること。" },
-        statements := [``Flowtract.Translate.step_kinds, ``Flowtract.GoogleSql.Tree.item_object, ``Flowtract.Translate.kinds_sound] },
+        statements := [``Flowtract.Translate.step_kinds, ``Flowtract.Translate.step_rights, ``Flowtract.GoogleSql.Tree.item_object, ``Flowtract.GoogleSql.Tree.commands_named, ``Flowtract.Translate.kinds_sound] },
       { title := "契約が答える呼び出しは、依存閉包の文が定義する、本体を読める関数や、手続きのものではない",
         description := {
           summary := "定義が読めるなら、意味は定義から決まり、契約はその代わりにならない。名前は、プロジェクトを省いた形と全部を書いた形も、大文字と小文字の違いも、同じものでありうるとして比べる。どのプロジェクトで実行するかは、成果物から分からないからである。同じ理由で、同じものでありうる 2 つの名前を契約どうしが書いていれば、断る。"
@@ -5351,14 +5352,14 @@ def requirements : List Entry := [
       { title := "読み飛ばした文の成功は正常実行の保証に含まれないことを、正常実行の結果のところで、文とノードを挙げて示す。その文が失敗したスクリプトは、成功した実行に数えない",
         description := {
           summary := "行も列も変えず、後の文もそれに依らない文だけを読み飛ばす。説明や札の設定と、見える行と値を変えないと分かっている役割（roles/bigquery.dataViewer など）を与える GRANT である。後の文か後で読む人に影響しうる文と設定（REVOKE、期限、丸め方、閲覧の制限など）は、理由とともに終了コード 4 で断る。"
-          technical := "読み飛ばした文の後に残る文が無いことと、その文についての前提が加わることは passOver_noted が、どの文についても、その文か、その一部を読み飛ばすことについての前提が、文が言うこと（役割と相手、設定、列）から作られて加わることは commands_passed が、それが文を読み終えた後にも残ることは item_passed が、作成、更新、全件更新のどのスクリプトのどの文が残したものも、変換の前提に載ることは step_passed が、読んだどの文についてもこれらの前提が載り、実行する文を何も残さない文には、関数の定義を除いて、必ず前提があることは step_silent が、スクリプトの文字列のうち、文として取り出さなかった所に、空白と注釈と、構造を書く語しか無いことは cutItems_cover が、報告の中の場所は passed_beside_run が述べる。読み飛ばした文を含めたスクリプトの成功する実行は、それらを除いたスクリプトの成功する実行とちょうど同じである（done_exact）。失敗したスクリプトに残るのは、失敗した文より前の文がしたことだけである（failed_prefix）。列も値も変えない ALTER、CREATE TABLE に書いた説明や札、失敗する実行だけが通るので読まなかった部分も、同じ所に示す。"
+          technical := "読み飛ばした文の後に残る文が無いことと、その文についての前提が加わることは passOver_noted が、どの文についても、その文か、その一部を読み飛ばすことについての前提が、文が言うこと（役割と相手、設定、列）から作られて加わることは commands_passed が、それが文を読み終えた後にも残ることは item_passed が、作成、更新、全件更新のどのスクリプトのどの文が残したものも、変換の前提に載ることは step_passed が、読んだどの文についてもこれらの前提が載り、実行する文を何も残さない文には、関数の定義を除いて、必ず前提があることは step_silent が、スクリプトの文字列のうち、文として取り出さなかった所に、空白と注釈と、構造を書く語しか無いことは cutItems_cover が、報告の中の場所は passed_beside_run が述べる。読み飛ばした文を含めたスクリプトの成功する実行は、それらを除いたスクリプトの成功する実行とちょうど同じである（done_exact）。失敗したスクリプトに残るのは、失敗した文より前の文がしたことだけである（failed_prefix）。渡された変換のどの GRANT も、文書が挙げる種類の対象に、見える行と値を変えないと分かっている役割か、組織かプロジェクトが定義した役割だけを与え、REVOKE は無いことは、step_rights と grantRefusal_allowed が述べる。列も値も変えない ALTER、CREATE TABLE に書いた説明や札、失敗する実行だけが通るので読まなかった部分も、同じ所に示す。"
           limits := "失敗した実行の後のテーブルについては、何も保証しない。先に書いたテーブルは残りうる。トランザクションの中で失敗したときは、その中の変更を BigQuery が取り消すので、failed_prefix の述べることは当てはまらない。読まなかった部分は、あることだけを示し、場所も数も示さない。文が言うことのうち、長い名前と値は縮め、7 つ目からは数だけを示し、既定の値の式と新しい型は示さない。そのときは、省いたことと、スクリプトの中の文の場所を添える（shortly_whole）。SET @@time_zone は、後の文の読み方を変える文として読むので、ここには挙げない。"
           trust := "どの文、どの設定、どの役割が後の文に影響しないかは、BigQuery の公式文書から決めた一覧であり、証明の対象ではない。"
           scene := some {
             who := "正常実行が証明済みという結果を受け取ったデータ開発者"
             situation := "テーブルを作った後に、閲覧の権限を与える文を送っている"
             wants := "権限を与える文の失敗は保証の外にあり、自分で確かめる必要があると、結果を見たその場で知る" } },
-        statements := [``Flowtract.Verify.passed_beside_run, ``Flowtract.GoogleSql.Tree.passOver_noted, ``Flowtract.GoogleSql.Tree.commands_passed, ``Flowtract.GoogleSql.Tree.shortly_whole, ``Flowtract.GoogleSql.Tree.item_passed, ``Flowtract.Translate.step_passed, ``Flowtract.Translate.step_silent, ``Flowtract.GoogleSql.Tree.Script.Passing.done_exact,
+        statements := [``Flowtract.Verify.passed_beside_run, ``Flowtract.GoogleSql.Tree.passOver_noted, ``Flowtract.GoogleSql.Tree.commands_passed, ``Flowtract.GoogleSql.Tree.shortly_whole, ``Flowtract.GoogleSql.Tree.item_passed, ``Flowtract.Translate.step_passed, ``Flowtract.Translate.step_silent, ``Flowtract.Translate.step_rights, ``Flowtract.GoogleSql.Tree.commands_granted, ``Flowtract.GoogleSql.Tree.grantRefusal_allowed, ``Flowtract.GoogleSql.Tree.Script.Passing.done_exact,
           ``Flowtract.GoogleSql.Tree.Script.Passing.failed_prefix] },
       { title := "画面は、契約に頼る証明済みを無条件の証明済みと違う印と言葉で示し、契約の名前を添え、外部で確認する前提を出どころとともに並べる",
         description := {

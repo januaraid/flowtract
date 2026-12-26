@@ -1627,15 +1627,18 @@ theorem functionOf_fits {s : Scope} {f : RawFunction} {x : List Command × Scope
 /-- 意味: IF EXISTS と書いた文が、テーブル `name` を、`s` のもとで在るとは扱わないこと。消してあるか、前の実行のものかもしれない対象である。 -/
 def Scope.lacks (s : Scope) (name : String) : Bool := (s.table? name).isNone && (name == s.target || (s.dropped ++ s.ended).contains name)
 
+/-- 意味: GRANT と ALTER が書く対象の種類のうち、テーブルかビューであるもの。名前は、プロジェクトが作るものと比べられる。 -/
+def tableKinds : List String := ["TABLE", "VIEW", "MATERIALIZED VIEW", "EXTERNAL TABLE"]
+
 /-- **A statement that changes neither rows nor columns** gives no command.
 
 意味: 行も列も変えない、種類が `what` の文を、読み飛ばす。`kind` は、文に書かれた対象の種類。スクリプトが作ったテーブルを、ほかの種類として扱う文は断る。ノードのテーブルの種類は、
 後で確かめる（`Translate.kindFault?`）。文が成功することについての前提 `notes` を、外で確かめることとして残す。無いと分かっているテーブルについての文は、必ず
 失敗するので断る。`quiet` は、対象が無くてもよいこと（IF EXISTS）。 -/
 def Scope.passOver (s : Scope) (what name : String) (notes : List String) (kind : String) (quiet : Bool) : V (List Command × Scope) :=
-  if ["TABLE", "VIEW"].contains kind && !quiet && (s.table? name).isNone && (name == s.target || (s.dropped ++ s.ended).contains name) then
+  if tableKinds.contains kind && !quiet && s.lacks name then
     notCovered what ("the table " ++ name ++ ", which does not exist here") "an object that exists"
-  else if ["TABLE", "VIEW", "MATERIALIZED VIEW"].contains kind && (s.table? name).isNone && !s.lacks name && (Analyzer.nameParts? name).isNone then
+  else if tableKinds.contains kind && (s.table? name).isNone && !s.lacks name && (Analyzer.nameParts? name).isNone then
     notCovered what ("the name " ++ name ++ ", which does not say the project and the dataset") "a name project.dataset.name, which can be compared with what the project makes"
   else if kind != "TABLE" && name != s.target && (s.table? name).isSome then
     notCovered what (kind ++ " " ++ name ++ ", which is a table") "a statement for the kind of object that the name stands for"
