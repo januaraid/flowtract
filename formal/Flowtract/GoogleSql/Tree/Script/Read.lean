@@ -3170,12 +3170,13 @@ theorem environment_unnoted {s : Scope} {sql : String} {m : Msg} (hz : s.zone = 
 題名: DEFAULT の無い DECLARE が何をするかは、解析器の答えの列の名前と型だけで決まり、答えの中の定数にも、ほかの式にも、答えの読み方にもよらない
 
 変数:
+* `env` — 読み取りが木の外に尋ねること
 * `s` — 文の前に見えるもの
 * `it` — 文。例: `DECLARE ts TIMESTAMP`
 * `m`、`m'` — 解析器の答え 2 つ。列の名前と型が同じもの
 * `read`、`read'` — 答えの読み方 2 つ -/
-theorem steps_blank {s : Scope} {it : Script.Item} {m m' : Msg} {read read' : Msg → V (RawStmt × List (Col × String))} (hb : it.kind.blank = true)
-    (h : outputColumns? m = outputColumns? m') : it.steps s m read = it.steps s m' read' := by
+theorem steps_blank {env : Env} {s : Scope} {it : Script.Item} {m m' : Msg} {read read' : Msg → V (RawStmt × List (Col × String))} (hb : it.kind.blank = true)
+    (h : outputColumns? m = outputColumns? m') : it.steps env s m read = it.steps env s m' read' := by
   unfold Script.Item.steps
   cases hk : it.kind with
   | declare names v => cases v with
