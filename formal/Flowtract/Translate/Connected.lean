@@ -34,15 +34,15 @@ def Unzoned (s : Scope) (sql : String) (m : Msg) : Prop :=
   GoogleSql.Tree.makesFunction (s.placed sql m) = false → GoogleSql.Tree.readsZone m = false ∧ GoogleSql.Tree.codeDepends (s.zoned (GoogleSql.Tree.unplaced (s.placed sql m))) = false ∧
     (∀ l ∈ GoogleSql.Tree.literals (s.placed sql m), GoogleSql.Tree.literalDepends sql l = false) ∧ GoogleSql.Tree.structDepends sql (s.placed sql m) = false
 
-/-- 意味: ノード `raw` の SQL に、既定のタイムゾーンによりうるものが無いこと。クエリだけを送るノードでは、そのクエリについて言う。スクリプトを送るノードでは、関数を作る文を除く、どの文についても言う。 -/
+/-- 意味: ノード `raw` の SQL に、既定のタイムゾーンによりうるものが無いこと。クエリだけを送るノードでは、そのクエリについて言う。スクリプトを送るノードでは、関数を作る文と、DEFAULT の無い DECLARE（値は NULL）を除く、どの文についても言う。 -/
 def ZoneFree (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List ContractDecl) (raw : RawNode) : Prop :=
   OfQuery i (fun _ sql m => (∀ c ∈ GoogleSql.Tree.callsOf m, GoogleSql.Tree.callDepends c = false) ∧ (∀ c ∈ GoogleSql.Tree.castsOf m, GoogleSql.Tree.castDepends c = false) ∧
       GoogleSql.Tree.readsZone m = false ∧ (∀ l ∈ GoogleSql.Tree.literals m, GoogleSql.Tree.literalDepends sql l = false) ∧ GoogleSql.Tree.structDepends sql m = false) ds cs raw ∧
-    OfScripts i d (OfStatements fun _ z => Unzoned z.before z.item.sql z.answer) ds cs raw
+    OfScripts i d (OfStatements fun _ z => z.item.kind.blank = false → Unzoned z.before z.item.sql z.answer) ds cs raw
 
 theorem unzoned_of {env : GoogleSql.Tree.Env} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {r : List GoogleSql.Tree.Command × Scope}
-    (h : it.read env s m = .ok r) (h1 : s.zone = none → GoogleSql.Tree.zonePremise ∉ r.2.notes) (h2 : GoogleSql.Tree.zoneAsked ∉ r.2.notes) :
-    Unzoned s it.sql m := fun hf => GoogleSql.Tree.environment_unnoted rfl hf (GoogleSql.Tree.item_unzoned h h1 h2)
+    (h : it.read env s m = .ok r) (hb : it.kind.blank = false) (h1 : s.zone = none → GoogleSql.Tree.zonePremise ∉ r.2.notes) (h2 : GoogleSql.Tree.zoneAsked ∉ r.2.notes) :
+    Unzoned s it.sql m := fun hf => GoogleSql.Tree.environment_unnoted rfl hf (GoogleSql.Tree.item_unzoned h hb h1 h2)
 
 /-- 意味: `viewsNoting` の 1 歩。 -/
 def noting (ps : List String) (vs : List String) (d : Done) : List String :=
@@ -123,7 +123,7 @@ theorem zoneFault?_none {done : List Done} (h : zoneFault? done = none) {e : Don
 
 /-- **No view that depends on the default time zone is computed behind `SET @@time_zone`.**
 
-題名: 渡された変換では、`SET @@time_zone` の後の文が計算するビューの SQL に、既定のタイムゾーンによりうるものは無い。ビューのノード自身の `SET @@time_zone` の後の文にも無い
+題名: 渡された変換では、`SET @@time_zone` の後の文が計算するビューの SQL に、既定のタイムゾーンによりうるものは無い。ビューのノード自身の `SET @@time_zone` の後の文にも、DEFAULT の無い DECLARE（値は NULL）を除いて無い
 
 ビューの問い合わせは、読む側の文の一部として動く。そのとき、読む側のスクリプトが決めたタイムゾーンが使われるかを、公式の文書は述べていない。だから、使われても使われなくても
 値の変わらないビューだけを受け付ける。スクリプトの関数の本体は、テーブルもビューも読まない（読むものは、作る文で断る）。ビューを作るスクリプトの `SET` は、読む側の文には及ばない。
@@ -150,7 +150,7 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
         OfScripts i d (OfStatements fun _ z => z.before.zone.isSome = true →
           (∀ c ∈ GoogleSql.Tree.tablesOf z.answer, ∀ t, GoogleSql.Tree.tableNamed c = some t → ∀ v, Computes d t v →
             ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = v.name ∧ ZoneFree i d ds cs raw) ∧
-          (n.Shown → Unzoned z.before z.item.sql z.answer)) ds cs raw := by
+          (n.Shown → z.item.kind.blank = false → Unzoned z.before z.item.sql z.answer)) ds cs raw := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? viewFault? at hc
@@ -215,20 +215,20 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
     · obtain ⟨tables, r, m, a1, a2, a3, -⟩ := hq.1 hq'
       exact ⟨sql, tables, r, m, (hf.nodes _ hm).2.1, a1, a2, GoogleSql.Tree.unnoted fun h => h1 (a3 h)⟩
     · obtain ⟨tables, hs, ha⟩ := hq.2 hq'
-      refine ⟨tables, hs, fun path before texts hp z hz => ?_⟩
+      refine ⟨tables, hs, fun path before texts hp z hz hb => ?_⟩
       obtain ⟨_, _, hj, hk⟩ := ha path before texts hp
-      exact unzoned_of hz.does (fun _ h => h1 (hk.notes ((hj.noted hz).1 _ h))) (fun h => h2 (hk.notes ((hj.noted hz).1 _ h)))
+      exact unzoned_of hz.does hb (fun _ h => h1 (hk.notes ((hj.noted hz).1 _ h))) (fun h => h2 (hk.notes ((hj.noted hz).1 _ h)))
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
   obtain ⟨e, he, e1, -, e3⟩ := of n hn
   obtain ⟨sql, hm, hq, -⟩ := hd.read e he
   refine ⟨e.raw, (hf.nodes _ hm).1, e1, fun hq' => ?_⟩
   obtain ⟨tables, hs, ha⟩ := hq.2 hq'
-  refine ⟨tables, hs, fun path before texts hp z hz hzone => ⟨fun c hc t ht v hv => ?_, fun hs => ?_⟩⟩
+  refine ⟨tables, hs, fun path before texts hp z hz hzone => ⟨fun c hc t ht v hv => ?_, fun hs hb => ?_⟩⟩
   all_goals obtain ⟨_, _, hj, hk⟩ := ha path before texts hp
   · have h1 := (zoneFault?_none hz' he).2 t (hk.notes ((hj.noted hz).1 _ (GoogleSql.Tree.item_underZone hz.does hzone hc ht)))
     have hv' : v ∈ d.nodes ∧ v.Shown := by cases hv <;> exact ⟨‹_›, ‹_›⟩
     exact free v hv'.1 hv'.2 (up t v hv h1)
-  · exact unzoned_of hz.does (fun e => by rw [e] at hzone; cases hzone) (fun h => (zoneFault?_none hz' he).1 (e3 hs) (hk.notes ((hj.noted hz).1 _ h)))
+  · exact unzoned_of hz.does hb (fun e => by rw [e] at hzone; cases hzone) (fun h => (zoneFault?_none hz' he).1 (e3 hs) (hk.notes ((hj.noted hz).1 _ h)))
 
 /-! ## The compile results -/
 

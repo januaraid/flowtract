@@ -25,7 +25,7 @@ import Flowtract.GoogleSql.Tree.Script.Inner
    column. An array is held there as the only field of a STRUCT (`heldIn`): writing a table makes an empty array of a NULL one, and a
    variable can hold a NULL array. An expression that reads two variables, or a variable beside a subquery, and the conditions of joins and of a MERGE have no
    conversion with such subqueries. There the variable's table is joined to the rows that the expression is computed for
-   (`Scope.joinReads`, `Scope.ownRow`, `stmtFields`); it has exactly one row, so that those rows stay what they are.
+   (`Scope.addReads`, `Scope.ownRow`, `stmtFields`); it has exactly one row, so that those rows stay what they are.
    Where there is no FROM, the variables are added to the one row by a projection each (`addVariables`): a join could drop the row in the model.
 2. **The answer is read by rules** (`rawRule`), as that of a query: every field is read or refused, and what was read can be written
    back (`raw_written`). So nothing is dropped silently.
@@ -347,6 +347,40 @@ def Scope.var? (s : Scope) (n : String) : Option ScopeVar := s.vars.find? fun v 
 /-- 意味: 変数のテーブルの名前。`@` で始まり、テーブルの名前とは重ならない。 -/
 def Scope.varTable (s : Scope) (n : String) : String := "@" ++ toString s.job ++ ":" ++ variableKey n
 
+/-- 題名: 変数のテーブルの名前は、どのノードのものも、変数のテーブルの名前として見分けられる
+
+変数:
+* `s` — 文の前に見えるもの
+* `n` — 変数の名前。`/` も `#` も含まない。例: `k`。含む名前では、変数のテーブルと見分けないことがあり、そのときは、起こりうるエラーを多く数える
+* `node` — ノードと、文の番号。例: `mart.sales@1` -/
+theorem Scope.varTable_isVariable (s : Scope) {n : String} (h1 : '/' ∉ (variableKey n).toList) (h2 : '#' ∉ (variableKey n).toList) (node : String) :
+    Core.isVariable (node ++ "/" ++ s.varTable n) = true := by
+  have hd : ∀ c ∈ (toString s.job).toList, c.isDigit = true := fun c hc =>
+    Nat.isDigit_of_mem_toDigits (b := 10) (by decide) (by decide) (by simpa [toString, Nat.repr] using hc)
+  have hs : ∀ c ∈ '@' :: ((toString s.job).toList ++ ':' :: (variableKey n).toList), (c != '/') = true := by
+    intro c hc
+    rcases List.mem_cons.1 hc with rfl | hc
+    · decide
+    · rcases List.mem_append.1 hc with hc | hc
+      · have := hd c hc
+        simp only [bne_iff_ne]; rintro rfl; exact absurd this (by decide)
+      · rcases List.mem_cons.1 hc with rfl | hc
+        · decide
+        · simp only [bne_iff_ne]; rintro rfl; exact h1 hc
+  have hl : (node ++ "/" ++ s.varTable n).toList = node.toList ++ '/' :: ('@' :: ((toString s.job).toList ++ ':' :: (variableKey n).toList)) := by
+    simp [Scope.varTable, String.toList_append]
+  have key : ((node ++ "/" ++ s.varTable n).toList.reverse.takeWhile (· != '/')).reverse = '@' :: ((toString s.job).toList ++ ':' :: (variableKey n).toList) := by
+    rw [hl, List.reverse_append, List.reverse_cons, List.append_assoc, List.takeWhile_append_of_pos fun c hc => hs c (List.mem_reverse.1 hc)]
+    simp
+  have ht : ((toString s.job).toList ++ ':' :: (variableKey n).toList).takeWhile Char.isDigit = (toString s.job).toList := by
+    rw [List.takeWhile_append_of_pos hd]; simp [show Char.isDigit ':' = false by decide]
+  have hr : ((toString s.job).toList ++ ':' :: (variableKey n).toList).dropWhile Char.isDigit = ':' :: (variableKey n).toList := by
+    rw [List.dropWhile_append_of_pos hd]; simp [show Char.isDigit ':' = false by decide]
+  unfold Core.isVariable
+  rw [key]
+  simp only [ht, hr]
+  simp [h2]
+
 /-- 意味: テーブルが作られた後に見えるもの。 -/
 def Scope.withTable (s : Scope) (t : ScopeTable) : Scope :=
   { s with tables := t :: s.tables.filter (·.name != t.name), dropped := s.dropped.filter (· != t.name) }
@@ -512,19 +546,12 @@ def columnsOf : Nat → Msg → List Val
       | none, .mk _ [(_, [.msg x])] => columnsOf fuel x
       | none, _ => []
 
-/-- 意味: 走査に、変数のテーブルを結合したもの。変数のテーブルはちょうど 1 行を持つので、走査の行は変わらず、変数の列が増えるだけである。 -/
-def withVariables (scan : Msg) : List (ScopeVar × Nat) → Msg
-  | [] => scan
-  | (v, id) :: rest =>
-    withVariables (.mk "googlesql.AnyResolvedScanProto" [("resolved_join_scan_node", [.msg (.mk "googlesql.ResolvedJoinScanProto"
-      [("parent", [.msg (.mk "googlesql.ResolvedScanProto" [("column_list", columnsOf 8 scan ++ [.msg (colRule.write (v.col id))])])]),
-       ("join_type", [.enum "INNER"]), ("left_scan", [.msg scan]), ("right_scan", [.msg (v.scan id)])])])]) rest
+/-- **Several variables beside each other, without a join**: one projection for each, which adds the value of a scalar subquery to every row.
+A join is an operator that can drop rows, also in the plans an engine may choose: a subquery that holds one, or an outer join below it, may then be met as NULL.
+The SQL has no such join: an engine reads a variable as a value.
 
-/-- **Several variables beside each other, without a join**: one projection for each, which adds the value of a scalar subquery to the one row.
-A join is an operator that can drop rows, also in the plans an engine may choose, and a subquery that holds one may then be met as NULL. The SQL
-has no such join: an engine reads a variable as a value. So an expression without a FROM gets its variables in this form.
-
-意味: 1 行だけの走査に、変数の値を 1 つずつ、別の射影で足したもの。結合を使わないので、行が落ちることがない。`n` は、サブクエリの列に使う最初の番号。
+意味: 走査の行に、変数の値を 1 つずつ、別の射影で足したもの。行は変わらず、変数の列が増えるだけである。結合を使わないので、行が落ちることがない。`n` は、サブクエリの列に使う
+最初の番号。
 
 例: `SELECT i < n` の入力は、`i` の値を足した 1 行に、`n` の値を足した 1 行になる。 -/
 def addVariables (scan : Msg) : List (ScopeVar × Nat) → Nat → Msg
@@ -537,7 +564,7 @@ def addVariables (scan : Msg) : List (ScopeVar × Nat) → Nat → Msg
     addVariables (scanMsg "resolved_project_scan_node" "googlesql.ResolvedProjectScanProto" (columnsOf 8 scan ++ [col])
       [("expr_list", [.msg (.mk "googlesql.ResolvedComputedColumnProto" [("column", [col]), ("expr", [.msg value])])]), ("input_scan", [.msg scan])]) rest (n + 1)
 
-/-- 意味: 走査の、行ごとに計算する式の項目と、変数のテーブルを結合する入力の項目。結合の条件では、左に結合する。左の行は減らず、増えないので、
+/-- 意味: 走査の、行ごとに計算する式の項目と、変数の値を足す入力の項目。結合の条件では、左に足す。左の行は減らず、増えないので、
 どの種類の結合でも、条件を満たす組は変わらない。 -/
 def rowFields (scan : String) : Option (List String × String) :=
   if scan = "googlesql.ResolvedFilterScanProto" then some (["filter_expr"], "input_scan")
@@ -552,23 +579,23 @@ def Scope.refsIn (s : Scope) (fields : String × List Val → Bool) (n : Nat) (f
   let ref : Nat → Msg → Option Msg := fun _ m => (s.constant? m).bind fun v => (vars.find? (·.1.table == v.table)).map fun x => x.1.ref x.2
   (fs.map fun x => if fields x then (x.1, (swapV isScan ref x.2 0).1) else x, vars)
 
-/-- 意味: 走査の 1 つの式の組が、変数を 2 つ以上読むか、変数とサブクエリを並べて使うとき、変数のテーブルを入力に結合する。結合の条件では、1 つでも
-結合する。FROM の無い式では、結合せずに、値を 1 つずつ足す（`addVariables`）。同じ変数を 2 か所で読むときも同じである。 -/
-def Scope.joinReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
+/-- 意味: 走査の 1 つの式の組が、変数を 2 つ以上読むか、変数とサブクエリを並べて使うとき、入力の行に変数の値を 1 つずつ足す（`addVariables`）。結合の条件では、1 つでも
+足す。同じ変数を 2 か所で読むときも同じである。 -/
+def Scope.addReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
   match m, rowFields m.type with
   | .mk t fs, some (exprs, input) =>
     let r := s.refsIn (fun x => exprs.contains x.1) n fs
     let many := t == "googlesql.ResolvedJoinScanProto" || 2 ≤ s.load ((fs.filter fun x => exprs.contains x.1).flatMap (·.2))
     match r.2, oneMsg m input with
     | _ :: _, some scan =>
-      if many && (oneMsg scan "resolved_single_row_scan_node").isSome then
+      if many then
         (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (addVariables scan r.2 (n + r.2.length))]) else x), n + 2 * r.2.length)
-      else if many then (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (withVariables scan r.2)]) else x), n + r.2.length) else (m, n)
+      else (m, n)
     | _, _ => (m, n)
   | _, none => (m, n)
 
-/-- 意味: 変数を 2 つ以上読むか、変数とサブクエリを並べて使う式を、`(SELECT 式)` にする。式の値は変わらない。中の走査には、`Scope.joinReads` で
-変数のテーブルを結合できる。`fields` なら、フィールドを並べて書いた STRUCT は、全体でなく、フィールドの式ごとにそうする。 -/
+/-- 意味: 変数を 2 つ以上読むか、変数とサブクエリを並べて使う式を、`(SELECT 式)` にする。式の値は変わらない。中の走査には、`Scope.addReads` で
+変数の値を足せる。`fields` なら、フィールドを並べて書いた STRUCT は、全体でなく、フィールドの式ごとにそうする。 -/
 def Scope.ownRow (s : Scope) (fields : Bool) (n : Nat) (e : Msg) : Option Msg := do
   if e.type ≠ "googlesql.AnyResolvedExprProto" || (fields && (oneMsg e "resolved_make_struct_node").isSome) || (s.readsOf [.msg e]).isEmpty || s.load [.msg e] < 2 then none
   let type ← typeOf 8 e
@@ -587,13 +614,13 @@ def onValues (f : List Val → Nat → List Val × Nat) : (stmt : Msg) → (n : 
     | _ => none
   | _, _ => none
 
-/-- 意味: `SELECT 式, …` と ASSERT の、式ごとの `Scope.ownRow`。変数に入れる値は、入力が 1 行の問い合わせでなければならないので、結合でなく、式の中の
+/-- 意味: `SELECT 式, …` と ASSERT の、式ごとの `Scope.ownRow`。変数に入れる値は、入力が 1 行の問い合わせでなければならないので、式の中の
 サブクエリにする。 -/
 def Scope.ownRows (s : Scope) (fields : Bool) (n : Nat) (stmt : Msg) : Msg × Nat :=
   if stmt.type = "googlesql.ResolvedAssertStmtProto" then swap isScan (s.ownRow fields) stmt n
   else (onValues (swapV isScan (s.ownRow fields)) stmt n).getD (stmt, n)
 
-/-- 意味: 文が、テーブルの行ごと（MERGE では、組ごと）に計算する式。ここで変数を読むと、変数のテーブルをソースに結合する。MERGE の
+/-- 意味: 文が、テーブルの行ごと（MERGE では、組ごと）に計算する式。ここで変数を読むと、変数の値をソースの行に足す。MERGE の
 `NOT MATCHED BY SOURCE` の句は、ソースの行を持たないので、含まない。 -/
 def stmtFields (stmt : Msg) : String × List Val → Bool :=
   if stmt.type = "googlesql.ResolvedMergeStmtProto" then fun x => x.1 == "merge_expr" || x.1 == "when_clause_list"
@@ -606,16 +633,16 @@ def stmtFields (stmt : Msg) : String × List Val → Bool :=
 def noSource (m : Msg) : Bool := isScan m || (m.type == "googlesql.ResolvedMergeWhenProto" && m.get? "match_type" != some [.enum "NOT_MATCHED_BY_TARGET"] &&
   m.get? "match_type" != some [.enum "MATCHED"])
 
-/-- **An answer without variables**, and the tables of variables that the statement's source is joined with.
+/-- **An answer without variables**, and the variables whose values the rows of the statement's source get.
 
 意味: 文の、変数を読む式を、変数のテーブルを読む式に置き換える。1 つだけ読む式では、スカラーのサブクエリにする。2 つ以上読む式では、
-変数のテーブルを、式が読む行に結合する。どちらも、変数のテーブルがちょうど 1 行を持つので、元の文と同じ値になる。文のソースに結合する変数のテーブルと
+変数の値を、式が読む行に足す。どちらも、変数のテーブルがちょうど 1 行を持つので、元の文と同じ値になる。文のソースの行に足す変数のテーブルと
 その列も返す。`apart` なら、FROM の無い `SELECT 式, …` の式は、1 つずつ別に計算する（`layered`）ので、式どうしを並べては数えない。`fields` は、`Scope.ownRow` と同じ。 -/
 def Scope.withoutConstants (s : Scope) (apart fields : Bool) (stmt : Msg) : Msg × List (Col × String) :=
   if s.vars.isEmpty then (stmt, [])
   else
     let own := s.ownRows fields (lastColumn stmt + 1) stmt
-    let x := (if apart then onValues (rebuildV s.joinReads) own.1 own.2 else none).getD (rebuild s.joinReads own.1 own.2)
+    let x := (if apart then onValues (rebuildV s.addReads) own.1 own.2 else none).getD (rebuild s.addReads own.1 own.2)
     match x.1 with
     | .mk t fs =>
       let own := stmtFields x.1
@@ -624,7 +651,7 @@ def Scope.withoutConstants (s : Scope) (apart fields : Bool) (stmt : Msg) : Msg 
       let vars := seen.zipIdx x.2
       let ref : Nat → Msg → Option Msg := fun _ m => (s.constant? m).bind fun v => (vars.find? (·.1.table == v.table)).map fun y => y.1.ref y.2
       let fs' := fs.map fun y => if own y then (y.1, (swapV noSource ref y.2 0).1) else y
-      ((swap (fun _ => false) (fun n m => (s.constant? m).map (·.subquery n)) (.mk t fs') (x.2 + vars.length)).1, vars.map fun y => (y.1.col y.2, y.1.table))
+      ((swap (fun _ => false) (fun n m => (s.constant? m).map (·.subquery n)) (.mk t fs') (x.2 + 2 * vars.length)).1, vars.map fun y => (y.1.col y.2, y.1.table))
 
 /-! ## The rules -/
 
@@ -1172,11 +1199,12 @@ def setsOf (t : Target) (ds : List Default) (items : List (Expr × RawValue)) : 
     | _ => notCovered "UPDATE" "sets a field of a STRUCT" "whole columns") items
   if (sets.map (·.1)).Nodup then .ok sets else refuse (.inconsistent "ResolvedUpdateItemProto" "a column is set twice")
 
-/-- 意味: ソースに、変数のテーブルを結合したもの。変数のテーブルはちょうど 1 行を持つので、ソースの行は変わらない。 -/
-def joinVariables (source : Scan) : List (Col × String) → Scan
+/-- 意味: ソースの行に、変数の値を 1 つずつ、別の射影で足したもの。変数のテーブルはちょうど 1 行を持つので、ソースの行は変わらない。`k` は、変数の数。列の番号に `k` を足したものを、
+サブクエリの列に使う。 -/
+def sourceWith (k : Nat) (source : Scan) : List (Col × String) → Scan
   | [] => source
   | (c, n) :: rest =>
-    joinVariables (.join ⟨source.head.all ++ [c], false, []⟩ "INNER" source (.table ⟨[c], false, []⟩ n "" [0]) none false) rest
+    sourceWith k (.project ⟨source.head.all ++ [c], false, []⟩ [(c, .subquery c.type "SCALAR" [] none (.table ⟨[{ c with id := c.id + k }], false, []⟩ n "" [0]))] source) rest
 
 /-- 意味: MERGE の句を、規則の結果から作る。 -/
 def Scope.clauseOf (t : Target) (ds : List Default) (c : RawClause) : V Clause := do
@@ -1582,8 +1610,9 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let name := pathName path
   let temp ← createTemp scope
   let mode ← createMode mode
-  if temp && (path.length != 1 || name.toList.contains '.') then
-    notCovered "CREATE TEMP TABLE" name "a name of one part, without _SESSION and without a dataset, under which the later statements read the table"
+  -- the tables of variables have names with `@` (`Scope.varTable`); BigQuery allows none in the name of a table
+  if temp && (path.length != 1 || name.toList.contains '.' || name.toList.contains '@') then
+    notCovered "CREATE TEMP TABLE" name "a name of one part, without @, without _SESSION and without a dataset, under which the later statements read the table"
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
   -- BigQuery refuses it: "OPTIONS on temporary tables are not supported" (observed 2026-12-26)
@@ -2227,10 +2256,11 @@ def onDropped (b : ColId) (i : Scan) (es : List Expr) : List Command :=
   if cs.isEmpty then [] else
     [.query true ⟨cs.map fun c => (c.1.name, c.1), Scan.withEach (.filter (Build.hd i.head.all) i Build.no) cs, false⟩]
 
-/-- 意味: どの式も計算しない走査であること。テーブルか 1 行か、それらを条件なしで並べたもの。早く計算されて困るものが、中に無い。 -/
+/-- 意味: どの式も計算しない走査であること。テーブルか 1 行か、それらを条件なしで並べたものか、それに変数の値を足したもの。早く計算されて困るものが、中に無い。 -/
 def Scan.bare : Scan → Bool
   | .singleRow _ | .table .. => true
   | .join _ "INNER" l r none _ => l.bare && r.bare
+  | .project _ [(c, .subquery _ "SCALAR" [] none (.table _ n _ _))] i => c.table = n && Core.isVariable n && i.bare
   | _ => false
 
 /-- 意味: 種類 `side` のどの行にも、条件なしで当てはまる句があること。 -/
@@ -2271,7 +2301,7 @@ def Target.changed (t : Target) (d : Dml) : List Command := t.beside d ++ [.dml 
 
 /-- **The commands of a statement**, and what the next one sees.
 
-意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースに結合する変数のテーブル。`place` は、文の場所。ソースの無い UPDATE と DELETE では、変数の行だけをソースに
+意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースの行に値を足す変数のテーブル。`place` は、文の場所。ソースの無い UPDATE と DELETE では、変数の行だけをソースに
 持つ MERGE にする。ソースはちょうど 1 行なので、条件を満たす行だけが、1 回ずつ変わる。 -/
 def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × String)) : RawStmt → V (List Command × Scope)
   | .query q => .ok ([.query false q], s)
@@ -2284,7 +2314,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
       .ok ([.dml t (.insert [(q, row)])], s.relies x (leftToDefault t cols []))
     | none, _ :: _ => do
       let new ← mapV (Scope.rowOf t x.defaults cols) rows
-      .ok ([.dml t (.insert (new.map fun r => (joinVariables (.singleRow ⟨[], false, []⟩) joined, r)))], s.relies x (leftToDefault t cols rows))
+      .ok ([.dml t (.insert (new.map fun r => (sourceWith joined.length (.singleRow ⟨[], false, []⟩) joined, r)))], s.relies x (leftToDefault t cols rows))
     | _, _ => refuse (.inconsistent "ResolvedInsertStmtProto" "neither rows nor a query, or both")
   | .update t _ cond items source => do
     let (t, x) ← s.targetOf t
@@ -2293,16 +2323,16 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     let single : Option Scan := if joined.isEmpty then none else some (.singleRow ⟨[], false, []⟩)
     match source.or single with
     | none => .ok (t.changed (.update cond (t.cols.map fun c => (sets.find? (·.1 == c)).map (·.2))), s)
-    | some q => .ok (t.changed (.merge (joinVariables q joined) cond [⟨.both, trueExpr, some (newRow t sets fun c => .col c false)⟩]), s)
+    | some q => .ok (t.changed (.merge (sourceWith joined.length q joined) cond [⟨.both, trueExpr, some (newRow t sets fun c => .col c false)⟩]), s)
   | .delete t _ cond => do
     let (t, _) ← s.targetOf t
     if joined.isEmpty then .ok ([.dml t (.delete cond)], s)
-    else .ok ([.dml t (.merge (joinVariables (.singleRow ⟨[], false, []⟩) joined) cond [⟨.both, trueExpr, none⟩])], s)
+    else .ok ([.dml t (.merge (sourceWith joined.length (.singleRow ⟨[], false, []⟩) joined) cond [⟨.both, trueExpr, none⟩])], s)
   | .merge t _ source on clauses => do
     let (t, x) ← s.targetOf t
     let cs ← mapV (Scope.clauseOf t x.defaults) clauses
     let used := clauses.flatMap fun (_, _, action, cols, row, items) => if action = "INSERT" then leftToDefault t cols row.toList else assignedDefault items
-    .ok (t.changed (.merge (joinVariables source joined) on cs), s.relies x used.eraseDups)
+    .ok (t.changed (.merge (sourceWith joined.length source joined) on cs), s.relies x used.eraseDups)
   | .truncate t => do
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
@@ -2430,15 +2460,27 @@ def adaptsFields : List Lit → List (String × Ty) → List (String × Ty) → 
   | _, _, _ => false
 end
 
-/-- 意味: 問い合わせの列 `o` が、型を書かない定数なら、その値。 -/
-def Stmt.constantAt (q : Stmt) (o : Col) : Option Lit := match q.scan with
-  | .project _ cs _ => (cs.find? (·.1 == o)).bind fun c => match c.2 with
-    | .lit _ v false _ => some v
-    | _ => none
-  | _ => none
+mutual
+/-- **What an expression is coerced to.** A STRUCT that is written with its fields, `STRUCT(…)` or `(…, …)`, is coerced field by field, so a constant in it takes the type of its
+field; the STRUCT that a subquery gives is not (both observed). `-(1.6)` is a computed value and no constant, unlike `-1.6`.
 
-/-- 意味: 列 `o` の式を、型 `t` の変数の値として書けること（`SET x = 式`）。値の型が同じか、暗黙に変換されるか、型を書かない定数が合う（`Lit.adapts`）。 -/
-def Stmt.assignable (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || coerces o.type t || (q.constantAt o).any fun v => v.adapts o.type t
+意味: 式 `e` を、型 `t` の変数の値として書けること。値の型が同じか、暗黙に変換されるか、型を書かない定数が合う（`Lit.adapts`）。フィールドを並べて書いた STRUCT では、名前に
+よらず、同じ場所のフィールドのどれもが、そうであること。 -/
+def Expr.assignable : Expr → Ty → Bool
+  | .lit a v false _, t => a == t || coerces a t || v.adapts a t
+  | .makeStruct a es, .struct gs => a == .struct gs || fieldsAssignable es gs
+  | e, t => e.type == t || coerces e.type t
+/-- 意味: 並んだ式を、同じ場所のフィールドの値として書けること。 -/
+def fieldsAssignable : List Expr → List (String × Ty) → Bool
+  | [], [] => true
+  | e :: es, g :: gs => e.assignable g.2 && fieldsAssignable es gs
+  | _, _ => false
+end
+
+/-- 意味: 列 `o` の式を、型 `t` の変数の値として書けること（`SET x = 式`）。値の型が同じか、暗黙に変換されるか、計算した式が合う（`Expr.assignable`）。 -/
+def Stmt.assignable (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || coerces o.type t || match q.scan with
+  | .project _ cs _ => (cs.find? (·.1 == o)).any (·.2.assignable t)
+  | _ => false
 
 /-- 意味: 列 `o` の値を、解析器の変換を待たずに、型 `t` の変数に入れられること。 -/
 def Stmt.takes (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || q.nullAt o || coerces o.type t
@@ -2676,9 +2718,10 @@ def Scope.asksZone (s : Scope) (sql : String) (m : Msg) : Bool := s.zone.isSome 
 意味: 値が既定のタイムゾーンによりうる文が、`SET @@time_zone` の後で動くことの記録。`underZone` の形で、テーブルの名前が無い。 -/
 def zoneAsked : String := underZone ""
 
-/-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録と、文の値がタイムゾーンによりうるなら `zoneAsked`。`SET @@time_zone` の前の文には無い。 -/
-def Scope.underZones (s : Scope) (sql : String) (m : Msg) : List String :=
-  if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone ++ (if s.asksZone sql m then [zoneAsked] else []) else []
+/-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録と、文の値がタイムゾーンによりうるなら `zoneAsked`。`SET @@time_zone` の前の文には無い。`blank` は、DEFAULT の無い
+DECLARE であることで、そのとき値は NULL であり、タイムゾーンによらない。 -/
+def Scope.underZones (s : Scope) (blank : Bool) (sql : String) (m : Msg) : List String :=
+  if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone ++ (if !blank && s.asksZone sql m then [zoneAsked] else []) else []
 
 /-- 意味: `ROLLBACK` で元に戻すテーブル `ts` の、いまの列と、行を控えるテーブル。どれも、文が書いてよいテーブルとして見えなければならない。 -/
 def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
@@ -2941,7 +2984,7 @@ def Scope.shortLived (s : Scope) (m : Msg) : List ReadRefusal :=
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
-既定が UTC であるという前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
+既定が UTC であるという前提は無く、書き入れられない所があれば断る。DEFAULT の無い DECLARE（`ItemKind.blank`）は、NULL を入れるだけなので、タイムゾーンについて何も尋ねない。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
@@ -2951,7 +2994,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
   else if (s.momentsAfter m).any (·.length > 1) then
     refuse (.value "script" "BEGIN TRANSACTION" "statements that use the current time in different ways: in a transaction CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME give the time at which the transaction began, CURRENT_DATETIME the time at which the statement begins, and for a CAST with FORMAT the documents do not say it"
       "one of these ways in a transaction, for example DATETIME(CURRENT_TIMESTAMP()) in place of CURRENT_DATETIME()")
-  else match s.leftOpen? it.sql m p with
+  else match if it.kind.blank then none else s.leftOpen? it.sql m p with
     | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the constant or the call itself (of a function: in its body), or no SET @@time_zone in this script")
     | none => do
       let x ← it.effect env s m
@@ -2964,7 +3007,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           within := after.within.map fun _ => (s.momentsAfter m).getD []
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
-          notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones it.sql m ++
+          notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ env.claims m ++ s.underZones it.kind.blank it.sql m ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
               | made => (made.filter contracted).map (contractedNote ·.name))
@@ -3181,7 +3224,7 @@ theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `it` — 文
 * `m` — 解析器の答え
 * `r` — 読んだ文
-* `joined` — ソースに結合する変数のテーブル -/
+* `joined` — ソースの行に値を足す変数のテーブル -/
 theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : RawStmt} {joined : List (Col × String)}
     (h : it.raw env s m = .ok (r, joined)) : eraseMsg (s.readable it.kind.assigns it.kind.takesFields (unplaced (s.placed it.sql m))).1 = (rawRule env).write r := by
   obtain ⟨r', h1, h2⟩ := map_ok.1 (withReasons_ok.1 h).2
@@ -3189,7 +3232,7 @@ theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Ra
   have := (rawRule env).sound _ _ h1
   rwa [Plain.eq r] at this
 
-/-- 題名: `SET @@time_zone` の後の文として読めたなら、そのタイムゾーンを書き入れた答えには、既定のタイムゾーンによりうる定数も、組み込みの関数の呼び出しも、型の変換も残っておらず、加わる前提は、文字列で書いた DATETIME についてのものだけである
+/-- 題名: DEFAULT の無い DECLARE のほかの文が、`SET @@time_zone` の後の文として読めたなら、そのタイムゾーンを書き入れた答えには、既定のタイムゾーンによりうる定数も、組み込みの関数の呼び出しも、型の変換も残っておらず、加わる前提は、文字列で書いた DATETIME についてのものだけである
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -3199,7 +3242,7 @@ theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Ra
 * `z` — スクリプトが決めたタイムゾーン
 * `r` — 読んだ結果 -/
 theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : ZoneSet} {r : List Command × Scope} (h : it.read env s m = .ok r)
-    (hz : s.zone = some z) (hf : makesFunction (s.placed it.sql m) = false) :
+    (hz : s.zone = some z) (hb : it.kind.blank = false) (hf : makesFunction (s.placed it.sql m) = false) :
     (∀ l ∈ literals (nowOnly (s.placed it.sql m)), literalDepends it.sql l = false) ∧
       (∀ c ∈ callsOf (nowOnly (s.zoned (unplaced (s.placed it.sql m)))), isBuiltIn c = true → callDepends c = false) ∧
       (∀ c ∈ castsOf (nowOnly (s.zoned (unplaced (s.placed it.sql m)))), castStamped c = true → (oneMsg c "time_zone").isSome = true) ∧
@@ -3213,6 +3256,8 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
     · split at h
       · cases h
       · rename_i hl
+        rw [hb] at hl
+        simp only [Bool.false_eq_true, ite_false] at hl
         unfold Scope.leftOpen? at hl
         simp only [hz, Option.isNone_some, Bool.false_eq_true, ite_false, hf, Bool.not_false, Bool.true_and] at hl
         split at hl
@@ -3229,7 +3274,7 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
               obtain ⟨h1, h2⟩ := leftOpen_none (by simpa using ho)
               exact ⟨by simpa using hlit, h1, h2, by simpa using hst, by simp [Scope.environment, hz]⟩
 
-/-- 題名: スクリプトが既定のタイムゾーンをまだ決めていない文として読めて、既定が UTC であるという前提が加わらなければ、その文は `@@time_zone` を読まず、関数の呼び出し、型の変換、定数のどれも、既定のタイムゾーンによりうるものに当たらない
+/-- 題名: DEFAULT の無い DECLARE のほかの文が、スクリプトが既定のタイムゾーンをまだ決めていない文として読めて、既定が UTC であるという前提が加わらなければ、その文は `@@time_zone` を読まず、関数の呼び出し、型の変換、定数のどれも、既定のタイムゾーンによりうるものに当たらない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -3238,7 +3283,7 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
 * `m` — 解析器の答え
 * `r` — 読んだ結果 -/
 theorem read_unnoted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
-    (hz : s.zone = none) (hf : makesFunction (s.placed it.sql m) = false) (hn : zonePremise ∉ r.2.notes) :
+    (hz : s.zone = none) (hb : it.kind.blank = false) (hf : makesFunction (s.placed it.sql m) = false) (hn : zonePremise ∉ r.2.notes) :
     readsZone m = false ∧ codeDepends (s.zoned (unplaced (s.placed it.sql m))) = false ∧
       (∀ l ∈ literals (s.placed it.sql m), literalDepends it.sql l = false) ∧ structDepends it.sql (s.placed it.sql m) = false := by
   unfold Script.Item.read at h
@@ -3253,7 +3298,7 @@ theorem read_unnoted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
         split at h2
         · cases h2
         · cases h2
-          have hn : zonePremise ∉ s.environment it.sql m := fun hm => hn (by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inr hm)))))
+          have hn : zonePremise ∉ s.environment it.sql m := fun hm => hn (by simp only [hb, Bool.false_eq_true, ite_false, List.mem_append]; exact .inl (.inl (.inl (.inl (.inr hm)))))
           have hc : (constantsDepend it.sql (s.placed it.sql m) ||
               (readsZone m || codeDepends (s.zoned (unplaced (s.placed it.sql m))))) = false := by
             refine Bool.eq_false_iff.2 fun hc => hn ?_
@@ -3276,9 +3321,28 @@ theorem environment_unnoted {s : Scope} {sql : String} {m : Msg} (hz : s.zone = 
   simp only [Bool.or_eq_false_iff] at hc
   exact ⟨hc.2.1, hc.2.2, constantsDepend_none hc.1⟩
 
-/-- 補助定理: 読めた文の後の記録には、実行環境について確かめることと、`underZone` の記録が、すべてある。 -/
+/-- **A DECLARE without DEFAULT takes nothing but types from the answer**, so no constant that the analyzer computed gets into it.
+
+題名: DEFAULT の無い DECLARE が何をするかは、解析器の答えの列の名前と型だけで決まり、答えの中の定数にも、ほかの式にも、答えの読み方にもよらない
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文。例: `DECLARE ts TIMESTAMP`
+* `m`、`m'` — 解析器の答え 2 つ。列の名前と型が同じもの
+* `read`、`read'` — 答えの読み方 2 つ -/
+theorem steps_blank {env : Env} {s : Scope} {it : Script.Item} {m m' : Msg} {read read' : Msg → V (RawStmt × List (Col × String))} (hb : it.kind.blank = true)
+    (h : outputColumns? m = outputColumns? m') : it.steps env s m read = it.steps env s m' read' := by
+  unfold Script.Item.steps
+  cases hk : it.kind with
+  | declare names v => cases v with
+    | false => simp only [h]
+    | true => simp [ItemKind.blank, hk] at hb
+  | _ => simp [ItemKind.blank, hk] at hb
+
+/-- 補助定理: 読めた文の後の記録には、DEFAULT の無い DECLARE のほかでは、実行環境について確かめることがすべてあり、どの文でも、`underZone` の記録がすべてある。 -/
 theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
-    s.environment it.sql m ⊆ r.2.notes ∧ s.underZones it.sql m ⊆ r.2.notes := by
+    (it.kind.blank = false → s.environment it.sql m ⊆ r.2.notes) ∧ s.underZones it.kind.blank it.sql m ⊆ r.2.notes := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -3291,8 +3355,8 @@ theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r
   split at h2
   · cases h2
   · cases h2
-    constructor <;> intro t ht <;> simp only [List.mem_append]
-    · exact .inl (.inl (.inl (.inl (.inr ht))))
+    refine ⟨fun hb t ht => ?_, fun t ht => ?_⟩ <;> simp only [List.mem_append]
+    · exact .inl (.inl (.inl (.inl (.inr (by simpa only [hb, Bool.false_eq_true, ite_false] using ht)))))
     · exact .inl (.inr ht)
 
 /-- 題名: `SET @@time_zone` の後の文として読めたなら、文が読むどのテーブルやビューにも、そのタイムゾーンの下で読むという記録が残る
@@ -3312,7 +3376,7 @@ theorem item_underZone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
   rw [ite_eq_left hz]
   exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_filterMap.2 ⟨c, hc, ht⟩))
 
-/-- 題名: 読めた文について、既定が UTC であるという前提も（`SET @@time_zone` の前なら）、`SET @@time_zone` の後でタイムゾーンによりうるという記録も残らなければ、`SET` が無いものとして見た文は、既定のタイムゾーンによりうるものを含まない
+/-- 題名: 読めた文（DEFAULT の無い DECLARE を除く）について、既定が UTC であるという前提も（`SET @@time_zone` の前なら）、`SET @@time_zone` の後でタイムゾーンによりうるという記録も残らなければ、`SET` が無いものとして見た文は、既定のタイムゾーンによりうるものを含まない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -3321,15 +3385,15 @@ theorem item_underZone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
 * `m` — 解析器の答え
 * `r` — 読んだ結果 -/
 theorem item_unzoned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
-    (h1 : s.zone = none → zonePremise ∉ r.2.notes) (h2 : zoneAsked ∉ r.2.notes) : zonePremise ∉ ({ s with zone := none } : Scope).environment it.sql m := by
+    (hb : it.kind.blank = false) (h1 : s.zone = none → zonePremise ∉ r.2.notes) (h2 : zoneAsked ∉ r.2.notes) : zonePremise ∉ ({ s with zone := none } : Scope).environment it.sql m := by
   intro hm
   cases hz : s.zone with
-  | none => exact h1 hz ((item_environment h).1 (by rwa [show ({ s with zone := none } : Scope) = s from by rw [← hz]] at hm))
+  | none => exact h1 hz ((item_environment h).1 hb (by rwa [show ({ s with zone := none } : Scope) = s from by rw [← hz]] at hm))
   | some z =>
     refine h2 ((item_environment h).2 ?_)
     have : s.asksZone it.sql m = true := by unfold Scope.asksZone; rw [hz]; simpa using hm
     unfold Scope.underZones
-    rw [ite_eq_left (by rw [hz]; rfl), this]
+    rw [ite_eq_left (by rw [hz]; rfl), this, hb]
     exact List.mem_append_right _ (List.mem_singleton.2 rfl)
 
 end Flowtract.GoogleSql.Tree

@@ -519,7 +519,7 @@ theorem step_unnoted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
       (∀ l ∈ GoogleSql.Tree.literals m, GoogleSql.Tree.literalDepends sql l = false) ∧ GoogleSql.Tree.structDepends sql m = false) :=
   step_every_query (fun _ _ _ h1 => GoogleSql.Tree.unnoted fun hz => hn (h1 _ hz zone_environment)) h
 
-/-- 題名: 渡された変換に、既定のタイムゾーンが UTC であるという前提が無ければ、どのスクリプトの、`SET @@time_zone` より前の文でも、関数を作る文を除いて、関数の呼び出し、型の変換、定数のどれも、既定のタイムゾーンによりうるものに当たらず、`@@time_zone` も読まない
+/-- 題名: 渡された変換に、既定のタイムゾーンが UTC であるという前提が無ければ、どのスクリプトの、`SET @@time_zone` より前の文でも、関数を作る文と DEFAULT の無い DECLARE を除いて、関数の呼び出し、型の変換、定数のどれも、既定のタイムゾーンによりうるものに当たらず、`@@time_zone` も読まない
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -528,13 +528,13 @@ theorem step_unnoted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 * `d` — 渡された変換 -/
 theorem step_unnoted_scripts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d)
     (hn : GoogleSql.Tree.zonePremise ∉ d.readingPremises) :
-    EveryNode sha i d (OfScripts i d (OfStatements fun _ z => z.before.zone = none → GoogleSql.Tree.makesFunction (z.before.placed z.item.sql z.answer) = false →
+    EveryNode sha i d (OfScripts i d (OfStatements fun _ z => z.before.zone = none → z.item.kind.blank = false → GoogleSql.Tree.makesFunction (z.before.placed z.item.sql z.answer) = false →
       GoogleSql.Tree.readsZone z.answer = false ∧ GoogleSql.Tree.codeDepends (z.before.zoned (GoogleSql.Tree.unplaced (z.before.placed z.item.sql z.answer))) = false ∧
         (∀ l ∈ GoogleSql.Tree.literals (z.before.placed z.item.sql z.answer), GoogleSql.Tree.literalDepends z.item.sql l = false) ∧
         GoogleSql.Tree.structDepends z.item.sql (z.before.placed z.item.sql z.answer) = false)) :=
-  step_every_statement (fun _ _ hr h1 hz hf => GoogleSql.Tree.read_unnoted hr hz hf fun hx => hn (h1 _ hx zone_environment)) h
+  step_every_statement (fun _ _ hr h1 hz hb hf => GoogleSql.Tree.read_unnoted hr hz hb hf fun hx => hn (h1 _ hx zone_environment)) h
 
-/-- 題名: 渡された変換のどのスクリプトでも、`SET @@time_zone` の後の文には、関数を作る文を除いて、そのタイムゾーンを書き入れた後に、既定のタイムゾーンによりうる定数も、組み込みの関数の呼び出しも、型の変換も残っていない
+/-- 題名: 渡された変換のどのスクリプトでも、`SET @@time_zone` の後の文には、関数を作る文と DEFAULT の無い DECLARE を除いて、そのタイムゾーンを書き入れた後に、既定のタイムゾーンによりうる定数も、組み込みの関数の呼び出しも、型の変換も残っていない
 
 加わる前提は、文字列で書いた DATETIME についてのものだけである。
 
@@ -546,7 +546,7 @@ theorem step_unnoted_scripts {format : Cli.Format} {toFile : Bool} {d : Delivere
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_settled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d (OfScripts i d (OfStatements fun _ z => z.before.zone.isSome = true →
+    EveryNode sha i d (OfScripts i d (OfStatements fun _ z => z.before.zone.isSome = true → z.item.kind.blank = false →
       GoogleSql.Tree.makesFunction (z.before.placed z.item.sql z.answer) = false →
       (∀ l ∈ GoogleSql.Tree.literals (GoogleSql.Tree.nowOnly (z.before.placed z.item.sql z.answer)), GoogleSql.Tree.literalDepends z.item.sql l = false) ∧
         (∀ c ∈ GoogleSql.Tree.callsOf (GoogleSql.Tree.nowOnly (z.before.zoned (GoogleSql.Tree.unplaced (z.before.placed z.item.sql z.answer)))),
@@ -554,7 +554,7 @@ theorem step_settled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
         (∀ c ∈ GoogleSql.Tree.castsOf (GoogleSql.Tree.nowOnly (z.before.zoned (GoogleSql.Tree.unplaced (z.before.placed z.item.sql z.answer)))),
           GoogleSql.Tree.castStamped c = true → (GoogleSql.Tree.oneMsg c "time_zone").isSome = true) ∧
         GoogleSql.Tree.structDepends z.item.sql z.answer = false ∧ z.before.environment z.item.sql z.answer = GoogleSql.Tree.datetimeNotes z.item.sql z.answer)) :=
-  step_every_statement (fun _ _ hr _ hz hf => let ⟨_, hz⟩ := Option.isSome_iff_exists.1 hz; GoogleSql.Tree.read_settled hr hz hf) h
+  step_every_statement (fun _ _ hr _ hz hb hf => let ⟨_, hz⟩ := Option.isSome_iff_exists.1 hz; GoogleSql.Tree.read_settled hr hz hb hf) h
 
 /-! ## Tables a program makes, and copies -/
 
@@ -693,7 +693,7 @@ theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 * `z` — 読んだ文の 1 つ
 * `ddl` — テーブルを作るか消す文かどうか
 * `c` — CREATE TABLE の文。例: `CREATE OR REPLACE TABLE p.d.t (…) PARTITION BY d`
-* `joined` — ソースに結合する変数のテーブル
+* `joined` — ソースの行に値を足す変数のテーブル
 * `t` — 文の後の、そのテーブル -/
 theorem step_asked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧

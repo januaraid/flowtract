@@ -251,24 +251,26 @@ private theorem variable_reach_of {V : String} {v : Value} {n : Nat} {q : Rel} {
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
       exact ⟨_, _, .inr rfl, more (ch := ch.kid 1) (s := (s.at 1).at 0) (c := absent n) hx ▸ h1, rfl⟩
 
-/-- 題名: 変数の値を足した行の上で計算する式が出会うのは、元の行か、まだ何も無い行に、変数の値か、NULL か、まだ無い値を付けたものだけである
+/-- 題名: 変数の値を足した行の上で計算する式が出会うのは、元の行か、まだ何も無い行に、変数の値か、まだ無い値を付けたものだけである
+
+上に条件や結合があっても、変数の値の代わりに NULL に出会うことはない。元の SQL では、変数を読む所はサブクエリでない。
 
 変数:
 * `V` — 変数のテーブル
 * `v` — 変数の値
 * `q` — 行を持つ問い合わせ
 * `n` — その列の数
+* `hN` — `V` が変数のテーブルの名前であること。名前が決まっていれば `rfl`
 * `c` — 式が出会う行 -/
-theorem Rel.variable_reach {V : String} {v : Value} {n : Nat} {q : Rel} {out c : Cells} (hV : db V = some [[v]])
+theorem Rel.variable_reach {V : String} {v : Value} {n : Nat} {q : Rel} {out c : Cells} (hV : db V = some [[v]]) (hN : isVariable V = true)
     (hc : c ∈ ((Rel.apply .scalar n (.scan V) q).den w db ch s out).reach) :
-    ∃ (y : Cells) (x : Cell), (y ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach ∨ y = absent n) ∧ (x = some v ∨ x = some none ∨ x = none) ∧ c = y ++ [x] :=
-  variable_reach_of (P := fun x => x = some v ∨ x = some none ∨ x = none) hV (.inl rfl) (.inr (.inr rfl)) (fun ch s' _ c x hx => by
-    unfold subGone at hx
-    split at hx
-    · exact .inr (.inl (List.mem_singleton.1 hx))
-    · cases hx) hc
+    ∃ (y : Cells) (x : Cell), (y ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach ∨ y = absent n) ∧ (x = none ∨ x = some v) ∧ c = y ++ [x] :=
+  variable_reach_of (P := fun x => x = none ∨ x = some v) hV (.inr rfl) (.inl rfl) (fun ch s' _ c x hx => by
+    simp [subGone, Rel.ofVariable, hN] at hx) hc
 
-/-- 題名: 上に行を落とす条件や結合が無ければ、変数の値を足した行の上で計算する式が、変数の値の代わりに NULL に出会うことはない
+/-- 題名: テーブルの名前によらず、上に行を落とす条件や結合が無ければ、変数の値を足した行の上で計算する式が、変数の値の代わりに NULL に出会うことはない
+
+`V` の名前によらず成り立つ。変数のテーブルの名前なら、`hs` も要らない（`Rel.variable_reach`）。
 
 変数:
 * `hs` — 上に、行を落としうる条件や結合が無いこと。計画のいちばん上から射影だけを通って着く所では `rfl`

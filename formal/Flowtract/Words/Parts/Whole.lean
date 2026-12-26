@@ -44,6 +44,12 @@ reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前",
 reading_phrase whListed (k n : Nat) : "{n}回繰り返す FOR の、{k}回目（先頭が 0）の前に読む問い合わせという種類" := Tree.ItemKind.listed k n
 reading_phrase whDeclare (ns : List String) (b : Bool) : "変数{ns}の宣言という種類（DEFAULT があるか：{b}）" := Tree.ItemKind.declare ns b
 reading_phrase whItemKind (it : Tree.Script.Item) : "{it}の種類" := it.kind
+reading_phrase whBlank (k : Tree.ItemKind) : "{k}が、DEFAULT の無い DECLARE であるかどうか" := k.blank
+reading_phrase whOutputTypes (m : Proto.Msg) : "解析器の答え{m}の、出力の列の名前と型の並び（無ければ値なし）" := Tree.outputColumns? m
+reading_phrase whSteps (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) (read : Proto.Msg → Tree.V (Tree.RawStmt × List (Tree.Col × String))) :
+    "文{it}を、解析器の答え{m}から、読み方{read}で読んだ、することの並びと、その後に見えるもの（文の前に見えるもの：{s}、環境：{env}、読めなければ断る理由）" := it.steps env s m read
+reading_names Flowtract.GoogleSql.Tree.steps_blank : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "m'" => "別の答え", "read" => "読み方",
+  "read'" => "別の読み方"
 reading_phrase whRow (x : String) (fs : List (String × Option (Nat × Nat) × Tree.Cell)) (q : Nat × Nat) (k n : Nat) :
     "{n}回繰り返す FOR の{k}回目（先頭が 0）に、変数{x}へ、{fs}の定数を並べた STRUCT を入れる文という形（問い合わせの場所：{q}）" := Tree.Shape.row x fs q k n
 reading_noun whCell : "FOR の行の値" note "書かれた定数の場所か、GENERATE_ARRAY の要素の整数。" := Tree.Cell
@@ -59,7 +65,7 @@ reading_phrase whTextAt (sql : String) (p : Nat × Nat) : "{sql}の、場所{p}�
 reading_names Flowtract.GoogleSql.Tree.row_pieces : "served" => "宣言一覧", "sql" => "スクリプト", "whole" => "書かれた文字列", "st" => "途中の状態", "c" => "切り出すもの", "r" => "書いた文", "name" => "変数の名前",
   "fields" => "項目の場所", "q" => "問い合わせの場所", "k" => "回の番号", "n" => "回数", "p" => "並べて渡す文"
 reading_names Flowtract.GoogleSql.Tree.for_round : "M" => "関数の意味", "T" => "テーブルの内容", "env" => "読み取りの環境", "s" => "見えるもの", "it" => "問い合わせの文", "it'" => "後の文", "m" => "解析器の答え",
-  "m'" => "後の文の答え", "x" => "読んだ結果", "y" => "後の文の結果", "k" => "回の番号", "n" => "回数", "q" => "問い合わせ", "joined" => "結合する変数のテーブル", "rows" => "行の並び", "row" => "その回の行",
+  "m'" => "後の文の答え", "x" => "読んだ結果", "y" => "後の文の結果", "k" => "回の番号", "n" => "回数", "q" => "問い合わせ", "joined" => "足す変数のテーブル", "rows" => "行の並び", "row" => "その回の行",
   "res" => "結果", "K" => "返す行", "o" => "変数の残る文", "ds" => "呼び出しの定義", "a" => "代入の文", "fs" => "項目の並び"
 
 end Flowtract.Words

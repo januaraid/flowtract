@@ -128,7 +128,7 @@ theorem step_passes {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 * `z` — 読んだ文
 * `ddl` — テーブルを作るか消す文かどうか
 * `c` — CREATE TABLE の文。例: `CREATE TABLE p.d.t LIKE p.d.s`
-* `joined` — ソースに結合する変数のテーブル
+* `joined` — ソースの行に値を足す変数のテーブル
 * `source` — 元のテーブルの名前。例: `p.d.s` -/
 theorem step_copied {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
