@@ -1710,12 +1710,29 @@ def foreignProblems (e : Json) : List (String × String) :=
   ((foreignKeys e).filter fun x => x.1.isEmpty || x.1.length != (foreignTarget x.2).2 || !x.1.all fun n => ((contractOf e).map (bareName ·.name)).contains (bareName n)).map fun x =>
     ("a foreign key whose columns are not columns of the contract, or not as many as those it refers to", x.2.render)
 
-/-- The primary key of the contract is in the analysed statement, which has this premise of its own (`GoogleSql.Tree.declaredNotes`).
+/-- dbt sets no default project for the statement, so BigQuery takes the project the job runs in. It is read as the project of the table; if the job runs in another one, the reference is to a
+table of another project, or to none, and the statement fails (`GoogleSql.foreignText` asks to confirm that it does not).
 
-意味: 強制される契約の外部キーについて、外で確認する事実。行がキーを守ることと、参照先のテーブルに主キーがあること。 -/
-def foreignPremises (e : Json) : List (String × String) :=
-  (if (foreignKeys e).isEmpty then [] else [("constraints", "The statement that makes the table declares the foreign keys of the enforced contract. " ++ GoogleSql.keysText)]) ++
-  (foreignKeys e).map fun x => ("constraints", GoogleSql.foreignText ("(" ++ ", ".intercalate x.1 ++ ")") (foreignTarget x.2).1 [])
+意味: 強制される契約の外部キーを、文が加えるキーと同じ規則で確かめられる形にしたもの（`Translate.keyFault?`）。 -/
+def foreignOf (e : Json) : List ForeignKey :=
+  (foreignKeys e).map fun x =>
+    let bare (cs : List Char) : String := String.ofList (cs.filter fun c => c != '`' && !c.isWhitespace)
+    let to := bare (foreignTarget x.2).1.toList
+    { name := (x.2.getStr? "name").getD "", columns := x.1.map (bare ·.toList)
+      to := if (to.splitOn ".").length = 2 then ((e.getStr? "database").getD "") ++ "." ++ to else to
+      refers := match x.2.getStr? "to", ((x.2.get? "to_columns").bind Json.strs?).getD [] with
+        | some t, c :: cs => if t.isEmpty then written x.2 else (c :: cs).map (bare ·.toList)
+        | _, _ => written x.2 }
+where
+  written (x : Json) : List String :=
+    let inner := ((GoogleSql.Lex.lex ((x.getStr? "expression").getD "").toList).dropWhile (!·.is '(')).drop 1
+    ((String.ofList (((inner.takeWhile (!·.is ')')).flatMap (·.chars)).filter fun c => c != '`' && !c.isWhitespace)).splitOn ",")
+
+/-- 意味: 強制される契約の外部キーのうち、同じ名前が 2 度あるもの。BigQuery は、同じ名前の制約を 2 つ宣言する文を断る（2026-12-26 に観測）。列に書かれた制約の名前は、文に書かれないので数えない。 -/
+def twiceNamed (e : Json) : List (String × String) :=
+  if !enforced e || kindOf e == .view then [] else
+    let names := ((constraintsOf "foreign_key" e).filterMap (·.getStr? "name")).map (LetterCase.letterKey ·) |>.filter (!·.isEmpty)
+    if names.eraseDups.length = names.length then [] else [("two constraints of the enforced contract with one name, which BigQuery refuses", ", ".intercalate (names.map String.ofList))]
 
 /-- 意味: 強制される契約のうち、送られる文を決められないもの。ビューでは、dbt は契約をクエリの列と比べるだけで、送る文には書かないので、
 型の無い列だけを挙げる。 -/
@@ -2241,7 +2258,7 @@ def pointerTextProblems (e : Json) : List (String × String) :=
   if ((e.get? "version").getD .null).isNull || leafOk (pointerLeaf e) then [] else
     [("the name of the view for the latest version is no plain name", Json.quote (pointerLeaf e))]
 
-/-- The analysed CREATE statement of the model shows the primary key of its contract, but not the foreign keys (`foreignPremises`), so what a hook does to keys cannot be judged beside those.
+/-- The analysed CREATE statement of the model shows the primary key of its contract, but not the foreign keys (`foreignOf`), so what a hook does to keys cannot be judged beside those.
 
 意味: 強制される契約が外部キーを宣言するモデルの、キーか制約という語か、列を消すか名前か型を変える語のあるフックと、計算した文か手続きを実行するフック。 -/
 def hookKeyProblems (ctx : Context) (e : Json) : List (String × String) :=
@@ -2254,7 +2271,7 @@ def hookKeyProblems (ctx : Context) (e : Json) : List (String × String) :=
 /-- BigQuery refuses a reference to a table without a primary key (observed 2026-12-26). dbt creates such a table with a key only if its contract or a hook says so.
 
 意味: 強制される契約の外部キーのうち、このプロジェクトの、主キーを宣言しないモデルのテーブルか、ビューを参照するもの。主キーの宣言は、強制される契約か、キーという語のあるフックにあるとみなす。ほかの
-テーブルについては、外で確認する事実にする（`foreignPremises`）。 -/
+テーブルについては、外で確認する事実にする（`Translate.keyPremises`）。 -/
 def keylessProblems (ctx : Context) (e : Json) : List (String × String) :=
   ((foreignKeys e).filter fun x =>
     let target := bareName (foreignTarget x.2).1.trimAscii.toString
@@ -2262,6 +2279,14 @@ def keylessProblems (ctx : Context) (e : Json) : List (String × String) :=
       (kindOf t.2 == .table || kindOf t.2 == .incremental) && bareName (relationOf t.2) == target && (keysOf t.2).isEmpty &&
         !(hookSql ctx "pre-hook" t.2 ++ hookSql ctx "post-hook" t.2).any fun s => (statementWords s).contains "KEY").map fun x =>
     ("a foreign key that refers to a view, or to a model without a primary key, which BigQuery refuses; declare a primary key in the enforced contract of that model, which has to make a table", x.2.render)
+
+/-- 意味: 強制される契約の外部キーのうち、このプロジェクトのモデル、シード、`snapshot` が作るテーブルを、依存先に挙げないまま参照するもの。どちらが先に作られるかが決まらない。 -/
+def unorderedProblems (ctx : Context) (e : Json) : List (String × String) :=
+  let own := bareName (relationOf e)
+  let deps := (depsOf ctx e).map bareName
+  ((foreignOf e).filter fun k => bareName k.to != own && !deps.contains (bareName k.to) &&
+    ctx.names.any fun n => ["model.", "seed.", "snapshot."].any (fun p => n.1.startsWith p) && bareName n.2 == bareName k.to).map fun k =>
+      ("a foreign key to a table that the project makes, on which the model does not depend, so that nothing fixes which is made first; write to: ref('model') in the constraint", k.to)
 
 /-- dbt-bigquery 1.12.5 writes the rows to delete as `datetime_trunc(column, day) in unnest(…)` for a DATETIME column and as `(column - MOD(column - start, interval)) in unnest(…)`
 for a range of integers (`PartitionConfig.render_wrapped`). BigQuery was seen to refuse both on a table that requires a filter (2026-12-26, one statement each). Other forms were
@@ -2280,8 +2305,8 @@ def overwriteProblems (e : Json) : List (String × String) :=
 
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割と、BigQuery が拒む更新の文（`overwriteProblems`）。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  (hookKeyProblems ctx e ++ keylessProblems ctx e) ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ overwriteProblems e ++ foreignProblems e ++
+  (hookKeyProblems ctx e ++ keylessProblems ctx e ++ unorderedProblems ctx e) ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ overwriteProblems e ++ foreignProblems e ++ twiceNamed e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
@@ -2297,7 +2322,7 @@ def microbatch (e : Json) : Bool :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    (foreignPremises e ++ grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
+    (grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -2816,6 +2841,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
     keys := if kind = .table ∨ kind = .incremental then keysOf e else []
+    foreign := if kind = .table ∨ kind = .incremental then foreignOf e else []
     compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
     clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView ∨ kind = .view then clausesOf e else ""

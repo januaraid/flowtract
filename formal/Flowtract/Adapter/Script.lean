@@ -295,6 +295,14 @@ structure ContractColumn where
   notNull : Bool
   deriving DecidableEq, Repr
 
+/-- 意味: 強制される契約の外部キー。`name` は制約の名前（無ければ空）、`columns` はキーの列、`to` は参照先のテーブル（`p.mart.t` の形。文にプロジェクトが無ければ、ノードのプロジェクト）、`refers` は、参照先の列。 -/
+structure ForeignKey where
+  name : String
+  columns : List String
+  to : String
+  refers : List String
+  deriving DecidableEq, Repr
+
 /-- 意味: 契約を強制するとき、dbt がクエリを包んだもの。列を契約に書かれた順に選ぶ。契約が無ければ
 クエリのまま。
 

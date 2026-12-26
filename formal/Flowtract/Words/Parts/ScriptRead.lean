@@ -103,7 +103,9 @@ reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List St
 reading_phrase srdScopeKeys (s : Tree.Scope) : "{s}の、主キーと外部キーについて分かっていることの一覧" := s.keys
 reading_noun srKeyFact : "テーブルのキーについて分かること" := Tree.KeyFact
 reading_phrase srKeyFresh : "新しく作られ、キーは無い" := Tree.KeyFact.fresh
-reading_phrase srKeyUnsure : "ほかのテーブルをもとに作られ、キーは分からない" := Tree.KeyFact.unsure
+reading_phrase srKeyUnsure : "前から在ったかもしれず、キーは分からない" := Tree.KeyFact.unsure
+reading_phrase srKeyTook (t : String) : "テーブル{t}をもとに LIKE、COPY、CLONE で作られ、主キーを引き継ぐ" := Tree.KeyFact.took t
+reading_phrase srForeignFault (n t : String) : "テーブル{n}の外部キーが、名前だけを見てテーブル{t}を指せない理由（指せれば値なし）" := Tree.foreignFault? n t
 reading_phrase srKeyKnown (k : Option String) (cs : Option (List String)) : "キー{k}（値なしは主キー）の列：{cs}（値なしは、そのキーが無い）" := Tree.KeyFact.key k cs
 reading_phrase srKeyRefers (t : String) (ps : List Int) (ts : List (Option Core.SqlType)) (cs : Option (List (String × Option Core.SqlType))) : "型が{ts}の列の外部キーが、テーブル{t}（列：{cs}）の番号{ps}の列を指す" := Tree.KeyFact.refers t ps ts cs
 reading_phrase srKeyTouched (c : String) (ks : List (Option String)) : "前の実行のキーが残りうるときに、列{c}を変えた（無いと分かっていたキー：{ks}）" := Tree.KeyFact.touched c ks
