@@ -59,17 +59,15 @@ theorem Items.unique {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t
       cases h3.symm.trans a3
       exact ih a4
 
-theorem Items.keep {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : s.notes ⊆ s'.notes := by
+/-- What reading a statement only adds to, stays to the end. `p` is a part of what a statement sees, such as the notes. -/
+theorem Items.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
+    {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : p s ⊆ p s' := by
   induction h with
   | nil => exact fun _ h => h
-  | cons _ _ h3 _ ih => exact fun x hx => ih (GoogleSql.Tree.item_noted h3 x hx)
+  | cons _ _ h3 _ ih => exact fun x hx => ih (hp h3 hx)
 
-theorem Items.keepKinds {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : s.kinds ⊆ s'.kinds := by
-  induction h with
-  | nil => exact fun _ h => h
-  | cons _ _ h3 _ ih => exact fun x hx => ih (GoogleSql.Tree.item_kinds h3 hx)
-
-theorem Items.noted {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j k s its z) : ∀ {cs s'}, Items t j k s its cs s' → z.does.2.notes ⊆ s'.notes ∧ z.does.2.kinds ⊆ s'.kinds := by
+theorem ItemIn.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
+    {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j k s its z) : ∀ {cs s'}, Items t j k s its cs s' → p z.does.2 ⊆ p s' := by
   induction hz with
   | here h1 h2 h3 =>
     intro _ _ h
@@ -78,7 +76,7 @@ theorem Items.noted {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j 
       cases h1.symm.trans a1
       cases answered_unique h2 a2
       cases h3.symm.trans a3
-      exact ⟨a4.keep, a4.keepKinds⟩
+      exact a4.carry hp
   | later h1 h2 h3 _ ih =>
     intro _ _ h
     cases h with
@@ -88,15 +86,11 @@ theorem Items.noted {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j 
       cases h3.symm.trans a3
       exact ih a4
 
-theorem Jobs.keep {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : s.notes ⊆ s'.notes := by
+theorem Jobs.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
+    (hn : ∀ s, p (GoogleSql.Tree.Scope.nextJob s) = p s) {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : p s ⊆ p s' := by
   induction h with
   | nil => exact fun _ h => h
-  | cons _ _ _ h4 _ ih => exact fun x hx => ih (h4.keep hx)
-
-theorem Jobs.keepKinds {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : s.kinds ⊆ s'.kinds := by
-  induction h with
-  | nil => exact fun _ h => h
-  | cons _ _ _ h4 _ ih => exact fun x hx => ih (h4.keepKinds hx)
+  | cons _ _ _ h4 _ ih => exact fun x hx => ih ((hn _).symm ▸ h4.carry hp hx)
 
 theorem Jobs.unique {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : ∀ {cs2 s2}, Jobs t j s texts cs2 s2 → cs = cs2 ∧ s' = s2 := by
   have items : ∀ {j k s its cs s'}, Items t j k s its cs s' → ∀ {cs2 s2}, Items t j k s its cs2 s2 → cs = cs2 := by
@@ -124,6 +118,28 @@ theorem Jobs.unique {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j
       obtain ⟨e1, e2⟩ := ih a5
       exact ⟨by rw [items h4 a4, e1], e2⟩
 
+theorem JobIn.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
+    (hn : ∀ s, p (GoogleSql.Tree.Scope.nextJob s) = p s) {t : Desk} {j : Nat} {s : Scope} {texts : List String} {z : ReadItem} (hz : JobIn t j s texts z) :
+    ∀ {cs s'}, Jobs t j s texts cs s' → p z.does.2 ⊆ p s' := by
+  induction hz with
+  | here h1 h2 h3 hz =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 a5 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      exact fun x hx => a5.carry hp hn ((hn _).symm ▸ hz.carry hp a4 hx)
+  | later h1 h2 h3 h4 _ ih =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 a5 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      cases h4.unique a4
+      exact ih a5
+
 /-- 題名: 読み終えたスクリプトの最後には、どの文が記録した、外部で確認することも、読み飛ばした文の対象の種類も、すべて残っている
 
 変数:
@@ -135,25 +151,9 @@ theorem Jobs.unique {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j
 * `cs` — 読んだ文の並びがすること
 * `s'` — 最後の文の後に見えるもの -/
 theorem Jobs.noted {t : Desk} {j : Nat} {s : Scope} {texts : List String} {z : ReadItem} (hz : JobIn t j s texts z) :
-    ∀ {cs s'}, Jobs t j s texts cs s' → (∀ x ∈ z.does.2.notes, x ∈ s'.notes) ∧ ∀ x ∈ z.does.2.kinds, x ∈ s'.kinds := by
-  induction hz with
-  | here h1 h2 h3 hz =>
-    intro _ _ h
-    cases h with
-    | cons a1 a2 a3 a4 a5 =>
-      cases h1.symm.trans a1
-      cases answered_unique h2 a2
-      cases h3.symm.trans a3
-      exact ⟨fun x hx => a5.keep ((a4.noted hz).1 hx), fun x hx => a5.keepKinds ((a4.noted hz).2 hx)⟩
-  | later h1 h2 h3 h4 _ ih =>
-    intro _ _ h
-    cases h with
-    | cons a1 a2 a3 a4 a5 =>
-      cases h1.symm.trans a1
-      cases answered_unique h2 a2
-      cases h3.symm.trans a3
-      cases h4.unique a4
-      exact ih a5
+    ∀ {cs s'}, Jobs t j s texts cs s' → (∀ x ∈ z.does.2.notes, x ∈ s'.notes) ∧ ∀ x ∈ z.does.2.kinds, x ∈ s'.kinds := fun h =>
+  ⟨fun _ hx => hz.carry (p := (·.notes)) (fun h _ => GoogleSql.Tree.item_noted h _) (fun _ => rfl) h hx,
+    fun _ hx => hz.carry (p := (·.kinds)) GoogleSql.Tree.item_kinds (fun _ => rfl) h hx⟩
 
 /-! ## The scripts of a node -/
 
@@ -543,7 +543,7 @@ theorem Free.same {names : List String} {ds : Descriptors} {rs : List Response} 
 * `read` — `done` のそれぞれは、成果物のノードを読んだもので、文ごとの前提と、実行環境の全体についての前提が、渡された前提に載っている
 * `free` — スクリプトを送るどのノードでも、ツールと Flowtract の使う名前は、プロジェクトのテーブルの名前や、読むテーブルの列の名前と重ならない -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : ∃ cs, crossFault? f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
+  fits : ∃ cs, crossFault? f.static.drops f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
   taken : takenPremises done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
   same : d.nodes.map (fun n => (n.name, n.kind, n.reads)) = done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads)
@@ -622,7 +622,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         obtain ⟨added, hd, -, hN⟩ := rounds_of (P := fun env x d => Carried f.around.names ds i.responses f.contracts env x d) (I := fun _ => True)
                           (fun _ _ => trivial) (fun _ h => nodeStep_noted h) _ _ _ trivial hfold
                         have hd : p0.done = added := by simpa using hd
-                        refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2, assembled_stages (sha := sha) (i := i) (f := f) hnames⟩, List.subset_append_right _ _, fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_⟩
+                        refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2, assembled_stages (sha := sha) (i := i) (f := f) hnames⟩, fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
                           simp only [List.length_zipWith] at hk
@@ -706,7 +706,7 @@ theorem Finished.scripts {ds : Descriptors} {rs : List Response} {f : Fixed} {d 
 * 手続きの作成など、確認することだけを残す文（`noted`）の前提が、伝えてある -/
 def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : Prop :=
   (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧ (∀ b u, z.item.kind = .transaction b u → told GoogleSql.Tree.transactionNote) ∧
-    (∀ n ps, z.item.kind = .noted n ps → GoogleSql.Tree.toConfirm n = true → told n) ∧
+    (∀ n ps as, z.item.kind = .noted n ps as → GoogleSql.Tree.toConfirm n = true → told n) ∧
       ∀ ddl, z.item.kind = .statement ddl → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes z.before z.item.place, told t) ∧
         (z.does.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes z.before z.item.place ≠ [] ∧ ∀ t ∈ st.silentNotes z.before z.item.place, told t))
 
@@ -755,7 +755,7 @@ theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   have told := (ha path before texts hp).2 z hz
   have hr : z.item.read (d.treeDecls cs).env z.before z.answer = .ok z.does := hz.does
   refine ⟨fun hk => told _ (GoogleSql.Tree.item_unread hr hk) ?_, fun b u hk => told _ (GoogleSql.Tree.item_transaction hr hk) ?_,
-    fun n _ hk => told n (GoogleSql.Tree.item_note hr hk), fun ddl hk => ?_⟩
+    fun n _ _ hk => told n (GoogleSql.Tree.item_note hr hk), fun ddl hk => ?_⟩
   · unfold GoogleSql.Tree.toConfirm; rw [GoogleSql.Tree.skippedNote_isPassed, Bool.true_or]
   · exact GoogleSql.Tree.transaction_toConfirm
   · obtain ⟨st, joined, e, h1, h2⟩ := GoogleSql.Tree.item_silent hr hk

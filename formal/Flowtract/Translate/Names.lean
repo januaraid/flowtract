@@ -53,14 +53,14 @@ def CaseApart (l : List String) : Prop := ∀ a ∈ l, ∀ b ∈ l, a.toLower = 
 
 * `tables` — 文から見えるテーブル（スクリプトが作ったものと、依存先のもの）の名前に、大文字と小文字だけが違う 2 つは無い
 * `functions` — 文から呼べる、スクリプトの関数の名前についても同じ
-* `declared` — その関数のどれについても、同じ関数を指しうる名前（プロジェクトの有無だけが違うものも含む）の契約は無い。本体と契約のどちらに従うかの選択は起こらない
+* `declared` — 文が契約の名前で呼ぶ関数は、その関数のどれとも、同じ関数を指しえない（プロジェクトの有無だけが違う名前も、同じ関数を指しうる）。本体と契約のどちらに従うかの選択は起こらない
 * `written` — 文が挙げるどのテーブルも、答えの述べる名前のとおりに、大文字と小文字まで同じに書かれている
 * `called` — 文が呼ぶ、スクリプトの関数と、契約のある関数のどれも、作られたか宣言された名前のとおりに書かれている
 * `ordered` — 結果の列の順序が決まっていない呼び出しの結果は、列の名前だけで読む -/
 structure NamesClear (t : Desk) (z : ReadItem) : Prop where
   tables : CaseApart (z.before.tables.map (·.name) ++ t.tables.map (·.table))
   functions : CaseApart (z.before.funs.map (·.name))
-  declared : ∀ f ∈ z.before.funs, ∀ c ∈ t.contracts, GoogleSql.mayName c.callee.fn f.name = false
+  declared : ∀ f ∈ z.before.funs, ∀ c ∈ t.contracts, fold c.callee.fn ∈ (Adapter.calledPaths z.item.sql).map fold → GoogleSql.mayName c.callee.fn f.name = false
   written : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.item.sql c
   called : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.callsOf z.answer, GoogleSql.Tree.Named t.env.spelling z.item.sql c
   ordered : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.unplacedCalls t.env.spelling z.answer,
@@ -69,7 +69,8 @@ structure NamesClear (t : Desk) (z : ReadItem) : Prop where
 
 /-- What the request for a statement says of the names that the statement can use. -/
 theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} (h : t.statement j k s it = .ok r) :
-    CaseApart (s.tables.map (·.name) ++ t.tables.map (·.table)) ∧ CaseApart (s.funs.map (·.name)) ∧ ∀ f ∈ s.funs, ∀ c ∈ t.contracts, GoogleSql.mayName c.callee.fn f.name = false := by
+    CaseApart (s.tables.map (·.name) ++ t.tables.map (·.table)) ∧ CaseApart (s.funs.map (·.name)) ∧ 
+      ∀ f ∈ s.funs, ∀ c ∈ t.contracts, fold c.callee.fn ∈ (Adapter.calledPaths it.sql).map fold → GoogleSql.mayName c.callee.fn f.name = false := by
   unfold Desk.statement at h
   split at h
   · cases h
@@ -79,9 +80,10 @@ theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.
     · cases h
     · rename_i h2
       obtain ⟨h2, h3⟩ := Option.or_eq_none_iff.1 h2
-      refine ⟨fun a ha b hb => GoogleSql.Tree.firstOnlyCase?_none h2 a (List.mem_append_left _ ha) b (List.mem_append_left _ hb), GoogleSql.Tree.firstOnlyCase?_none h3, fun f hf c hc => Bool.eq_false_iff.2 fun e => ?_⟩
+      refine ⟨fun a ha b hb => GoogleSql.Tree.firstOnlyCase?_none h2 a (List.mem_append_left _ ha) b (List.mem_append_left _ hb), GoogleSql.Tree.firstOnlyCase?_none h3, fun f hf c hc hu => Bool.eq_false_iff.2 fun e => ?_⟩
       have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf
-      exact this (List.any_eq_true.2 ⟨c, hc, e⟩)
+      have hu := List.contains_iff_mem.2 hu
+      exact this (List.any_eq_true.2 ⟨c, List.mem_filter.2 ⟨hc, by rw [hu]; rfl⟩, by rw [e, hu]; rfl⟩)
 
 theorem ItemIn.asked {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∃ k r, t.statement j k z.before z.item = .ok r := by
   induction h with
@@ -95,9 +97,11 @@ theorem JobIn.asked {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s 
 
 /-- **No name in a script is taken for another.**
 
-題名: 渡された変換のどのスクリプトの、どの文でも、見えるテーブルどうし、呼べる関数どうしに、大文字と小文字だけが違う名前は無く、本体を読んだ関数に契約は無く、テーブルも関数も、大文字と小文字まで名前のとおりに書かれている
+題名: 渡された変換のどのスクリプトの、どの文でも、見えるテーブルどうし、呼べる関数どうしに、大文字と小文字だけが違う名前は無く、本体を読んだ関数の呼び出しを契約が答えることは無く、テーブルも関数も、大文字と小文字まで名前のとおりに書かれている
 
 BigQuery は、テーブルと、利用者の作った関数の名前の大文字と小文字を区別するが、解析器は区別しない。`EXECUTE IMMEDIATE` で実行する文字列の文と、手続きの本体の文も、文の並びに入る。
+
+ほかのノードが定義する関数と契約の名前は、`step_answered` が述べる。
 
 述べていないこと: 列の名前。BigQuery は、列の名前の大文字と小文字を区別しない。ASCII のほかの文字の、大文字と小文字だけの違い。解析器も、それらは区別する。
 

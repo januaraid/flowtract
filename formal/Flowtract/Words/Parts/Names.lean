@@ -16,7 +16,7 @@ reading_phrase nmFirstOnlyCase (l : List String) : "名前の並び{l}の中の�
 reading_phrase nmComputes (it : Tree.Script.Item) : "文{it}が、答えから式か問い合わせを読むものかどうか" note "読み飛ばす文、確認することだけを残す文、トランザクションの始まりと終わりは、そうでない。" := it.computes
 reading_phrase nmCaseApart (l : List String) : "{l}の中に、大文字と小文字だけが違う 2 つの名前は無い" := Translate.CaseApart l
 reading_phrase nmClear (t : Translate.Desk) (z : Translate.ReadItem) : "{z}では、テーブルも関数も名前のとおりに書かれていて、取り違えうる別の名前は無い（読み取りに渡すもの：{t}）"
-  note "見えるテーブルどうし、呼べる関数どうしに、大文字と小文字だけが違う名前は無く、本体を読んだ関数に契約は無い。結果の列の順序が決まっていない呼び出しの結果は、列の名前だけで読む。" := Translate.NamesClear t z
+  note "見えるテーブルどうし、呼べる関数どうしに、大文字と小文字だけが違う名前は無く、本体を読んだ関数の呼び出しを契約が答えることは無い。結果の列の順序が決まっていない呼び出しの結果は、列の名前だけで読む。" := Translate.NamesClear t z
 reading_noun nmClearFn : "名前の取り違えが起こらないという条件" := Translate.NamesClear
 
 reading_names Flowtract.GoogleSql.Tree.firstOnlyCase?_none : "l" => "名前の並び", "a" => "一方の名前", "b" => "他方の名前"

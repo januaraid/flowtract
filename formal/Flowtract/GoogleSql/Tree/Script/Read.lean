@@ -108,10 +108,14 @@ def Default.keptBy : (a b : Default) → Bool
   | .expr a _, .expr b _ => decide (a = b)
   | _, _ => false
 
+/-- 意味: テーブルの分割とクラスタ化。初めは、テーブルを作る文に書かれた分割の式とクラスタ化の列（`unnumbered`）。次は、書かれていないものを引き継いだ、スクリプトの外の
+テーブルの名前で、無ければ「なし」。どちらも同じテーブルは、分割もクラスタ化も同じである。 -/
+abbrev SplitForm := (List Kept × List Kept) × Option String
+
 /-- 意味: 文が書いてよいテーブルの、列と制限と既定の値。`made` は、スクリプトの中で作られたこと。`defaults` に無い列の既定の値は、
 分からない。`even` は、テーブルを作る文に書かれた既定の丸め方（`Limit.even`）。後から加える列が引き継ぐ。
 `filtered` は、パーティションの列で絞らない問い合わせを断る設定で作られたこと、`expires` は、期限を付けて作られたこと。
-`split` は、テーブルを作る文に書かれた分割の式とクラスタ化の列（`unnumbered`）。どちらも空の並びなら、分割もクラスタ化もされていない。「なし」なら、分からない。 -/
+`form` は、分割とクラスタ化（`SplitForm`）。「なし」なら、分からないか、実行ごとに違いうる。 -/
 structure ScopeTable where
   name : String
   cols : List (String × Ty)
@@ -121,7 +125,10 @@ structure ScopeTable where
   even : Option Bool := none
   filtered : Bool := false
   expires : Bool := false
-  split : Option (List Kept × List Kept) := none
+  form : Option SplitForm := none
+
+/-- 意味: テーブルの、分割の式とクラスタ化の列。どちらも空の並びなら、分割もクラスタ化もされていない。スクリプトの外のテーブルから引き継いだものがあれば、分からないので「なし」。 -/
+def ScopeTable.split (t : ScopeTable) : Option (List Kept × List Kept) := t.form.bind fun f => if f.2.isNone then some f.1 else none
 
 /-- 意味: `i` 番目の列の既定の値。 -/
 def ScopeTable.initial (t : ScopeTable) (i : Nat) : Default := (t.defaults[i]?).getD (.unknown "it is not known")
@@ -197,8 +204,9 @@ def nowKinds (m : Msg) : List NowKind :=
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
 * `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
-* `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からない
-* `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前 -/
+* `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からないか、実行ごとに違いうる
+* `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前
+* `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前 -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -217,10 +225,11 @@ structure Scope where
   folded : List String := []
   assumed : List (String × Bool) := []
   kinds : List (String × String) := []
-  replaced : List (String × Option (List Kept × List Kept)) := []
+  replaced : List (String × Option SplitForm) := []
   procedures : List String := []
+  answered : List String := []
 
-/-- 意味: スクリプトが作った、ジョブの後にも残る関数と手続きのうち、Flowtract が本体を読むものの名前。本体を読めない関数は入らない。 -/
+/-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
 def Scope.routines (s : Scope) : List String := (s.funs.map (·.name)).filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
@@ -1313,7 +1322,7 @@ def columnReasons (d : RawColumn) : List ReadRefusal :=
 /-- 意味: LIKE の元のテーブルの名前。LIKE が無ければ「なし」。 -/
 def likeName : Option RawLike → V (Option String)
   | none => .ok none
-  | some (none, _, none) => .ok none
+  | some (none, 0, none) => .ok none
   | some (some a, i, some b) => if a = b ∧ i = 0 then .ok (some a) else refuse (.inconsistent "TableRefProto" "two names, or a number of its own")
   | some _ => refuse (.inconsistent "TableRefProto" "a table without a name")
 
@@ -1326,11 +1335,11 @@ def setsExpiry (os : List RawOption) : Bool := os.any (·.2.1 == "expiration_tim
 
 /-- Every field is named, so that a new one does not compile before it is decided here.
 
-意味: 作った直後のテーブル `t`（列は書かれたものか元のもの、設定は元のもの）に、文に書かれた設定 `os` と、分割とクラスタ化 `split` を合わせたもの。書かれた既定の丸め方は、元のものに
+意味: 作った直後のテーブル `t`（列は書かれたものか元のもの、設定は元のもの）に、文に書かれた設定 `os` と、分割とクラスタ化 `form` を合わせたもの。書かれた既定の丸め方は、元のものに
 優先する。列の制限は、丸め方を含めて変わらない。 -/
-def ScopeTable.optioned : ScopeTable → List RawOption → Option (List Kept × List Kept) → ScopeTable
-  | ⟨name, cols, limits, made, defaults, even, filtered, expires, _⟩, os, split =>
-    ⟨name, cols, limits, made, defaults, (roundingOf "default_rounding_mode" os).or even, (filterWritten os).getD filtered, expires || setsExpiry os, split⟩
+def ScopeTable.optioned : ScopeTable → List RawOption → Option SplitForm → ScopeTable
+  | ⟨name, cols, limits, made, defaults, even, filtered, expires, _⟩, os, form =>
+    ⟨name, cols, limits, made, defaults, (roundingOf "default_rounding_mode" os).or even, (filterWritten os).getD filtered, expires || setsExpiry os, form⟩
 
 /-- The page of LIKE, and those of COPY and CLONE, let the new table take over the options of the source.
 
@@ -1359,7 +1368,7 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
     | none =>
       if source == s.target || (s.dropped ++ s.ended).contains source then notCovered what ("the table " ++ source ++ ", which does not exist here") "a table that exists"
       else if source.toList.contains '*' then notCovered what ("the wildcard table " ++ source) "one table"
-      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, false, false, none⟩, { s with
+      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, false, false, some (([], []), some source)⟩, { s with
         copied := s.copied ++ [source]
         assumed := s.assumed ++ [(source, mode.isSome)] })
 
@@ -1379,12 +1388,18 @@ end
 /-- 意味: CREATE TABLE の文に書かれた、分割の式とクラスタ化の列。 -/
 def splitOf (c : RawTable) : List Kept × List Kept := (c.2.2.1.map fun k => ⟨unnumbered k.msg⟩, c.2.2.2.1.map fun k => ⟨unnumbered k.msg⟩)
 
+/-- BigQuery accepts a variable in the bounds of `RANGE_BUCKET` (observed 2026-12-26), and another value makes another partitioning. A variable is read by a
+subquery here (`Scope.withoutConstants`).
+
+意味: CREATE TABLE の文に書かれた分割とクラスタ化が、変数も現在の時刻も使わず、どの実行でも同じであること。 -/
+def RawTable.steady (c : RawTable) : Bool := (c.2.2.1 ++ c.2.2.2.1).all fun k => queryFree k.msg && (nowKinds k.msg).isEmpty
+
 /-- The page of CREATE TABLE: OR REPLACE cannot replace a table with one of a different kind of partitioning; drop the table first. dbt drops it when
 the clustering differs as well (dbt-bigquery 1.12.5, `is_replaceable`), so both are compared.
 
 意味: `t` は、いまあるテーブルについて分かっていること、`new` は、それを CREATE OR REPLACE で置き換えるテーブルの、分割とクラスタ化。違うか、違わないと分からないとき、断る理由。 -/
-def splitReason (t : ScopeTable) (new : Option (List Kept × List Kept)) : Option String :=
-  if t.split.isSome && decide (t.split = new) then none
+def splitReason (t : ScopeTable) (new : Option SplitForm) : Option String :=
+  if t.split.isSome && decide (t.form = new) then none
   else some (t.name ++ ", which is there with another partitioning or clustering, or with one that is not known: BigQuery refuses to replace such a table")
 
 /-- 意味: CREATE TABLE の文が作るテーブルの名前。 -/
@@ -1399,11 +1414,12 @@ def RawTable.mode (c : RawTable) : String := c.1.1.2.2.2
 def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.1.any (·.1.isSome) || c.2.1.1.isSome || c.2.1.2.isSome
 
 /-- 意味: CREATE TABLE の文が作るテーブルの、分割とクラスタ化。`t` は、LIKE、COPY、CLONE の元について分かっていること。文に書かれた方を使い、書かれていない方は、元のものを引き継ぐ。COPY と CLONE では、書いた文を解析器が拒む（BigQuery も拒む）。
-どちらか決まらなければ「なし」。 -/
-def RawTable.splitAfter (c : RawTable) (t : ScopeTable) : Option (List Kept × List Kept) :=
+実行ごとに違いうるものがあれば「なし」。 -/
+def RawTable.splitAfter (c : RawTable) (t : ScopeTable) : Option SplitForm :=
   let w := splitOf c
-  if c.copies && (w.1.isEmpty || w.2.isEmpty) then t.split.map fun o => (if w.1.isEmpty then o.1 else w.1, if w.2.isEmpty then o.2 else w.2)
-  else some w
+  if !c.steady then none
+  else if c.copies && (w.1.isEmpty || w.2.isEmpty) then t.form.map fun o => ((if w.1.isEmpty then o.1.1 else w.1, if w.2.isEmpty then o.1.2 else w.2), o.2)
+  else some (w, none)
 
 /-- 意味: CREATE TABLE の文が、名前 `name` のテーブルを作り始めるときに見えるもの。設定 `options` が求める前提を加え、前のジョブとともに終わった同じ名前のテーブルは、もう数えない。 -/
 def Scope.began (s : Scope) (name : String) (options : List RawOption) : Scope :=
@@ -1424,24 +1440,16 @@ def createMode : String → V CreateMode
   | "CREATE_IF_NOT_EXISTS" => .ok .keep
   | x => refuse (.value "ResolvedCreateStatementProto" "create_mode" x "CREATE_DEFAULT, CREATE_OR_REPLACE and CREATE_IF_NOT_EXISTS")
 
-/-- The next run finds the table that this one leaves. Where the script replaced a table without knowing its partitioning, a table of that name made anew after
-a DROP cannot be compared with what the statement will ask for then.
+/-- 意味: 置き換えるテーブルの分割とクラスタ化が同じことを求める文（`asks`）で、`name` という名前のテーブルがあるなら、`new` がその分割とクラスタ化と同じであることを確かめる。 -/
+def Scope.replaces (s : Scope) (asks : Bool) (name : String) (new : Option SplitForm) : V Unit :=
+  match asks, (s.table? name).bind (splitReason · new) with
+  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement)"
+  | _, _ => .ok ()
 
-意味: `mode` が CREATE OR REPLACE で、`name` という名前のテーブルがあるなら、`new` がその分割とクラスタ化と同じであることを確かめる。テーブルが無いなら、スクリプトの
-前から在るかもしれないときに、分割とクラスタ化の分からないテーブルで置き換えて、消したものでないことを確かめる。 -/
-def Scope.replaces (s : Scope) (mode : CreateMode) (name : String) (new : Option (List Kept × List Kept)) : V Unit :=
-  match mode, (s.table? name).bind (splitReason · new) with
-  | .replace, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement)"
-  | _, _ =>
-    if (s.table? name).isNone && s.replaced.any (fun r => r.1 == name && r.2.isNone) then
-      notCovered "CREATE TABLE" (name ++ ", which the script replaced before with a table whose partitioning is not known, and dropped: the next run replaces the table that this statement leaves")
-        "DROP TABLE IF EXISTS before the first statement that makes the table"
-    else .ok ()
-
-/-- 意味: CREATE TABLE の文の後で、覚えておくものを加えた範囲。文が CREATE OR REPLACE で、テーブル `name` が、一時テーブルでも、スクリプトが作ったか消したものでもなければ、
-スクリプトの前から在るかもしれない。そのとき BigQuery は、その分割とクラスタ化が `new` と同じことを求める。 -/
-def Scope.replacing (s : Scope) (mode : CreateMode) (temp : Bool) (name : String) (new : Option (List Kept × List Kept)) : Scope :=
-  { s with replaced := s.replaced ++ if decide (mode = .replace) && !temp && (s.table? name).isNone && !s.dropped.contains name then [(name, new)] else [] }
+/-- 意味: CREATE TABLE の文の後で、覚えておくものを加えた範囲。文が、置き換えるテーブルの分割とクラスタ化が同じことを求め（`asks`）、テーブル `name` が、一時テーブルでも、スクリプトが作ったか消したものでもなければ、
+スクリプトの前から在るかもしれない。 -/
+def Scope.replacing (s : Scope) (asks temp : Bool) (name : String) (new : Option SplitForm) : Scope :=
+  { s with replaced := s.replaced ++ if asks && !temp && (s.table? name).isNone && !s.dropped.contains name then [(name, new)] else [] }
 
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/
@@ -1472,9 +1480,11 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     notCovered "CREATE TABLE" ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more; BigQuery refuses a table that has both"
   -- LIKE, COPY and CLONE take over the partitioning and the clustering of their source; LIKE may state its own
   let split := c.splitAfter
-  let agree (t : ScopeTable) : V Unit := s.replaces mode name (split t)
+  -- CREATE OR REPLACE … CLONE replaces a table of any partitioning, COPY does not (observed 2026-12-26)
+  let asks := decide (mode = .replace) && c.2.1.1.isNone
+  let agree (t : ScopeTable) : V Unit := s.replaces asks name (split t)
   let made (s : Scope) (t : ScopeTable) : Scope := if mode = .keep && (s.table? name).isSome then s else
-    (s.replacing mode temp name (split t)).withTable (t.optioned options (split t))
+    (s.replacing asks temp name (split t)).withTable (t.optioned options (split t))
   match c.2.1.1.or c.2.1.2 with
   | some source =>
     let what := if c.2.1.1.isSome then "CREATE TABLE CLONE" else "CREATE TABLE COPY"
@@ -2160,6 +2170,9 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
     | some v => if q.takes x.2.2 v.type then .ok v.type
       else notCovered "SET" ("the variable " ++ x.1 ++ " to a value of type " ++ x.2.2.type.show) "a value of the type of the variable, or of one that is coerced to it")
     (names.zip q.output) : V (List Ty))
+  match types.find? fun t => t.sql?.isNone with
+  | some t => notCovered "a variable" ("a variable of type " ++ t.show ++ ", whose values are not in the formal model") "a variable of another type"
+  | none =>
   if types.any arrayInside then notCovered "a variable" "a FLOAT64, or an array inside a STRUCT" "other types: the sign of a zero, or a NULL array there, would be lost"
   let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.varTable n⟩ : ScopeVar)
   let set := Original.set (assignOf (vars.map (·.table)) names types q)
@@ -2344,7 +2357,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩), false⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
-  | .noted note made => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made })
+  | .noted note made answered => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered })
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with
       | _, none, none => .ok []

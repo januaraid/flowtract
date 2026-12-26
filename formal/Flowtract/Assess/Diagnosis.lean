@@ -908,6 +908,22 @@ def writtenElsewhere (n : RawNode) (o : Obstacle) : Obstacle :=
     else o
   | none => o
 
+/-- 意味: ノード `n` が待つノードが作る関数と手続きの、名前と、作るノードの名前（`Adapter.RawNode.routines`）。 -/
+def madeBefore (p : Project) (n : RawNode) : List (String × String) :=
+  let before := Adapter.waitsFor p.content.nodes p.content.nodes.length n.declaredDeps
+  (p.content.nodes.filter fun d => d.name != n.name && before.contains d.name).flatMap fun d => d.routines.map (·, d.name)
+
+/-- 意味: 契約が無いことによる妨げのうち、呼ぶ手続きを、待っているノードが作るもの（`made`）を、契約では除けないものとして述べ直したもの。変換は、そのような契約を断る
+（`Translate.twofoldFault?`）。 -/
+def procedureElsewhere (made : List (String × String)) (o : Obstacle) : Obstacle :=
+  if o.feature != .matter .missingContract then o else
+  match o.detail.splitOn "effects of outside processing = CALL " with
+  | [_, rest] => match made.find? fun x => GoogleSql.mayName x.1 ((rest.splitOn " in script").headD "") with
+    | some x => { o with feature := .matter .statement, detail := "the statement calls the procedure " ++ x.1 ++ ", which the node " ++ x.2 ++
+        " makes. Flowtract follows a procedure only in the script that makes it, and accepts no contract in its place: make it in the script that calls it" }
+    | none => o
+  | _ => o
+
 /-- 意味: ノード `n` が送る文の、解析器の答えの木。答えの無い文と、読めない答えは除く。 -/
 def statementTrees (ds : Proto.Descriptors) (pool : Pool) (n : String) : List Proto.Msg :=
   ["create", "incremental", "refresh"].flatMap fun path =>
@@ -986,7 +1002,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
                 (unreadJob (desk "incremental") 0 (.start n.name (some own)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
-        let reasons := (refusedStatement D stop found).map (writtenElsewhere n)
+        let reasons := (refusedStatement D stop found).map (procedureElsewhere (madeBefore p n) ∘ writtenElsewhere n)
         .done ((parts.map fun q => { q with
           converted := false
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++ unreadStatements n, reasons)

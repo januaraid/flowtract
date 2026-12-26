@@ -1099,29 +1099,29 @@ def requirements : List Entry := [
           technical := "スクリプトの読み取りは、文に書かれた種類を、変換が終わるまで残す（item_object、Finished）。すべてのノードを読んだ後に、プロジェクトのノードの種類と比べる（kindFault?）。そこで、渡された変換のどのスクリプトの、どの GRANT と ALTER についても言える（step_kinds）。"
           trust := "ノードの種類が、BigQuery にあるもののとおりであること。" },
         statements := [``Flowtract.Translate.step_kinds, ``Flowtract.GoogleSql.Tree.item_object, ``Flowtract.Translate.kinds_sound] },
-      { title := "契約が答える呼び出しは、依存閉包の文が定義し、Flowtract が本体を読む関数や手続きのものではない",
+      { title := "契約が答える呼び出しは、依存閉包の文が定義する、本体を読める関数や、手続きのものではない",
         description := {
           summary := "定義が読めるなら、意味は定義から決まり、契約はその代わりにならない。名前は、プロジェクトを省いた形と全部を書いた形も、大文字と小文字の違いも、同じものでありうるとして比べる。どのプロジェクトで実行するかは、成果物から分からないからである。同じ理由で、同じものでありうる 2 つの名前を契約どうしが書いていれば、断る。"
           scene := some {
             who := "関数を操作で定義しているプロジェクトの、データ開発者"
             situation := "前に書いた契約が、いまの定義と違うことを述べたまま残っている"
             wants := "定義と違う契約から、要件が満たされていると報告されることを防ぐ" }
-          technical := "読み終えたすべてのノードについて、使う契約の名前を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。"
-          limits := "本体を読めない関数（SQL でない言語など）には、契約を使える。依存閉包の外の操作が同じ名前のものを作ることは、警告が挙げる。スクリプトの読み取りが定義の名前を Done.made に残すことは、読み取りの定義のとおりであり、定理では述べない。"
+          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。"
+          limits := "本体を読めない関数（SQL でない言語など）には、契約を使える。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の操作が同じ名前のものを作ることは、CREATE FUNCTION と CREATE PROCEDURE が書かれていれば警告が挙げるが、CREATE TABLE FUNCTION、CREATE AGGREGATE FUNCTION、CREATE MODEL と、文字列の中の定義は、警告も見つけない。スクリプトの読み取りが、定義の名前を Done.made に、効果で置き換えた処理の名前を Done.answered に残すことは、読み取りの定義のとおりであり、定理では述べない。"
           trust := "プロジェクトを省いた関数の名前が、文を実行するプロジェクトのものを指すという、公式文書の記述のとおりであること。" },
-        statements := [``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
+        statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
       { title := "分割とクラスタ化が変わるために必ず失敗すると分かる CREATE OR REPLACE TABLE と ALTER TABLE は、変換が断る",
         description := {
-          summary := "在るテーブルを置き換える文は、分割とクラスタ化が分かっていて、同じときだけ受け付ける。スクリプトが残すテーブルは、次の実行の最初の CREATE OR REPLACE TABLE が置き換えるので、それとも比べ、違えば断る。分割かクラスタ化に使われた列は、消すことも、名前を変えることも、別の型にすることも受け付けない。分割とクラスタ化が分からないテーブルの列を変えるときは、そのような列でないことを、前提に挙げる。"
+          summary := "スクリプトの中で作ったテーブルを置き換える文は、CLONE を除いて、分割とクラスタ化が分かっていて、同じときだけ受け付ける。1 回の実行が残すテーブルは、次の実行で、その前に消さない CREATE OR REPLACE TABLE が置き換えるので、どのノードが残すテーブルも、どのノードの求めるものとも比べ、違えば断る。分割の句が変数か現在の時刻を使うときは、実行ごとに違いうるので、同じとはしない。分割かクラスタ化に使われた列は、消すことも、名前を変えることも、別の型にすることも受け付けない。分割とクラスタ化が分からないテーブルの列を変えるときは、そのような列でないことを、前提に挙げる。"
           scene := some {
             who := "日付で分割したテーブルを操作の SQL で作るデータ開発者"
             situation := "同じスクリプトの後の方で、分割の列を消しているか、分割を書かずに作り直している"
             wants := "必ず失敗する文が、正常に実行できると報告される前に、理由を知る" }
-          technical := "テーブルを作る文に書かれた分割の式とクラスタ化の列を、番号を除いて残し（ScopeTable.split）、置き換えるときに比べる（splitReason）。渡された変換のどの文も、分割とクラスタ化を変えない（step_split）。LIKE、COPY、CLONE は、書かれていない方を元から引き継ぐ（RawTable.splitAfter）。始まるときに在るかもしれないテーブルに文が求めるものは残しておき（Scope.replacing）、すべてのノードを読んだ後に、スクリプトが残すテーブルと比べる（splitFault?）。渡された変換は、この検査を通っている（step_replaced）。"
-          limits := "比べるのは書かれた形なので、同じ分割を別の書き方で書いた文も断る。クラスタ化だけが違う置き換えと、別の型にすることについて、公式文書は述べないので、断る。始まるときに在るテーブルに 1 つの文が求めるものを残すことは first_split が述べ、それがスクリプトの最後まで残ることは、定義のとおりであり、定理では述べない。"
-          trust := "分割の種類の違うテーブルを置き換えられないことと、分割とクラスタ化の列を消せず、名前も変えられないことが、公式文書のとおりであること。" },
+          technical := "テーブルを作る文に書かれた分割の式とクラスタ化の列を、番号を除いて残し（ScopeTable.form）、置き換えるときに比べる（splitReason）。LIKE と COPY は、書かれていない方を元から引き継ぐ（RawTable.splitAfter）。元がスクリプトの外なら、元の名前を残す。始まるときに在るかもしれないテーブルに文が求めるものは、スクリプトの最後まで残り（step_asked）、すべてのノードを読んだ後に、残るテーブルと比べる（splitFault?、step_replaced）。渡された変換のどの文も、分割とクラスタ化を変えない（step_split）。"
+          limits := "BigQuery が受け付ける文も断ることがある。比べるのは書かれた形なので、同じ分割を別の書き方で書いた文も断る。分割の無いテーブルを、分割のあるテーブルの COPY で置き換える文も断る。分割の期限と、絞り込みを求める設定は、違っていても置き換えられるので、比べない。dbt のノードが自分のテーブルを置き換える文は、dbt が先に消すので、比べない。分割を引き継いだ外のテーブルが、実行と実行の間に変わらないことは、確かめない。"
+          trust := "分割かクラスタ化の違うテーブルを、CLONE のほかの文では置き換えられないこと（クラスタ化だけの違いと、分割かクラスタ化を付けるか外すことは、BigQuery での有限回の観察による）と、COPY と CLONE の文に分割とクラスタ化を書けないことが、BigQuery のとおりであること。分割とクラスタ化の列を消せず、名前も変えられないことが、公式文書のとおりであること。dbt が、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと。" },
         statements := [``Flowtract.Translate.step_split, ``Flowtract.GoogleSql.Tree.replaced_split, ``Flowtract.GoogleSql.Tree.altered_split, ``Flowtract.GoogleSql.Tree.first_split,
-          ``Flowtract.Translate.step_replaced] },
+          ``Flowtract.Translate.step_asked, ``Flowtract.Translate.step_replaced] },
       { title := "読み取りの規則に渡る JSON の値は、成果物のファイルの内容と一致する",
         description := {
           summary := "ファイルを読み、JSON として解釈し、規則に渡すまでの間に、内容が変わったり、順序が入れ替わったり、重複したキーの一方が黙って落ちたりしない。"
@@ -1220,7 +1220,23 @@ def requirements : List Entry := [
             "その警告は、テーブルを読む対象の変換に必ず載る（step_input_warned）。ワイルドカードテーブルを通してだけ読むものは、別の警告（wildcard_covers_input）に必ず挙がる（step_covered_input_warned）。"]]
           limits := "無効なビューと、出力を持つ無効な操作は断る。入力として読むテーブルが在ること、ビューでないこと、スキーマと、どの文が読むときにも行が前提を満たすことは、外で確認する。"
           trust := "調べた版の Dataform の、無効なアクションの扱い。" },
-        statements := [``Flowtract.Adapter.Dataform.resting_read, ``Flowtract.Adapter.Dataform.resting_expiry_refused, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned] }],
+        statements := [``Flowtract.Adapter.Dataform.resting_read, ``Flowtract.Adapter.Dataform.resting_expiry_refused, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned] },
+      { title := "dbt の増分モデルと snapshot の更新の文は、dbt が pre-hook の後に読む、対象のテーブルの列で書く。その列の名前が、作成の後のテーブルのものと違うか、copy_partitions の複製の元の列が対象の列と違えば、変換は断る",
+        description := {
+          summary := "dbt は、更新の文に書く列の名前を、成果物からではなく、実行の途中で、対象のテーブルから読む。Flowtract は、作成の後のテーブルの列で書く。pre-hook が列を加えたり消したりして 2 つが違うと、検証する文は、dbt の送る文と違うものになるので、変換は断る。列を変えない pre-hook（すでに在る列への ADD COLUMN IF NOT EXISTS や、説明の変更）は受け付ける。copy_partitions では、dbt は文でなく複製のジョブで分割を置き換え、ジョブは値の型を変換しないので、更新のクエリの結果と対象のテーブルが同じ列を持たなければ、変換は断る。"
+          scene := some {
+            who := "dbt の増分モデルを検証するデータ開発者"
+            situation := "pre-hook で作業用の列を加え、post-hook で消している。dbt は、その列も書く MERGE を送る"
+            wants := "その列の無い MERGE が検証され、実際には失敗する更新が、正常に実行できると報告されることがない" }
+          technical := [.list [
+            "dbt のフックは 1 つずつ別のジョブなので、本体より前のジョブだけを読んだ後に見える対象のテーブルの列を、作成の後のテーブルの列と比べる（Script.readsSame）。渡された変換は、この確認を通っている（step_columns_read）。対象のテーブルが消えているときも断る。",
+            "本体より前のジョブは、書かれたフックだけからなり、送る文字列の並びの初めにある（jobs_earlier）。",
+            "copy_partitions では、中間テーブルを作るジョブの後に、中間テーブルと対象のテーブルの列を、名前、型、制限（NOT NULL、長さ）、順序のすべてについて比べる（Script.copiesAlike）。複製のジョブ（WRITE_TRUNCATE）は、元のテーブルのスキーマを使うからである。どちらかの列が分からないときも断る。",
+            "`snapshot` では、テーブルを作るジョブの直後の列も比べる。post-hook がクエリの列を消すと、dbt は、次の実行で列を加え直し、すべての列を比べる check の方法では、すべての行を変わったものとするからである。",
+            "列を比べる設定（on_schema_change が ignore のほか）では、更新の文のどれも対象の列を変えないことを、型も含めて、別に確かめる（step_update_shape）。Dataform は、何も送らないうちに列を読むので、この確認は無い。"]]
+          limits := "copy_partitions のほかで比べるのは名前だけで、型と順序は比べない。文は列を名前で書き、値を対象の型に変換するからである。違うときに、dbt の送る文を書き直して検証することはせず、断る。"
+          trust := "調べた版の dbt が、pre-hook の後に列を読むこと。複製のジョブが、元のテーブルのスキーマを使うこと。実行の前に在るテーブルが、作成の後と同じ列を持つこと。" },
+        statements := [``Flowtract.Translate.step_columns_read, ``Flowtract.Adapter.jobs_earlier] }],
     theorems := [``Flowtract.versionOk_iff, ``Flowtract.Adapter.find_by_name, ``Flowtract.Examples.Interface.incremental_declaration_required, ``Flowtract.Examples.Interface.extraction_accepted, ``Flowtract.Adapter.problems_eq_nil_iff, ``Flowtract.Adapter.toGraph_edge, ``Flowtract.Adapter.candidates_toGraph, ``Flowtract.Adapter.combinationOutcome_kind, ``Flowtract.Adapter.judgeTarget_kind, ``Flowtract.Adapter.judge_kind, ``Flowtract.Adapter.readAnswer_kind, ``Flowtract.Examples.Interface.cycle_rejected, ``Flowtract.Examples.Interface.read_outcomes, ``Flowtract.Adapter.Dbt.nodeKind_supported, ``Flowtract.Adapter.Dbt.runProblems_ne_nil, ``Flowtract.Adapter.Dbt.flag_dependent_unsupported, ``Flowtract.Adapter.Dbt.changed_rendering_unsupported, ``Flowtract.Adapter.Dbt.changed_config_unsupported, ``Flowtract.Adapter.Dbt.source_of_node_unsupported, ``Flowtract.Adapter.Dbt.runProblems_flag, ``Flowtract.Adapter.Dbt.runProblems_noflag, ``Flowtract.Adapter.Dbt.flag_dependence_warned, ``Flowtract.Adapter.Dbt.function_flag_warned, ``Flowtract.verify_sound] },
   { id := "REQ-07",
     title := "SQL を証明の対象である形式モデルに変換しても、SQL の意味と型が変わらない",
@@ -1407,7 +1423,7 @@ def requirements : List Entry := [
             .list [
               "受け付けた答えは、場所、書き方だけを表す印（GoogleSql.Tree.notationFields）、既定値の項目を除けば、読み取った木から規則が書き戻したものである（read_written）。",
               "同じ木に読まれる 2 つの答えの違いは、文の中での場所、書き方だけを表す印、既定値の項目が書かれているかどうかに限られる（read_determines）。",
-              "前後に実行する文と増分更新の文では、変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを置き換えた答えが、読み取った文から規則が書き戻したものである（raw_written）。渡された変換のどの文も、この規則で読んだものであり（step_reads）、置き換えたのがその所だけであることを確かめてある（step_items_checked）。"]]
+              "前後に実行する文と増分更新の文では、変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを置き換えた答えが、読み取った文から規則が書き戻したものである（raw_written）。渡された変換のどのスクリプトも最後まで読んであり、どの文も、この規則で読んだものであり（step_reads）、置き換えたのがその所だけであることを確かめてある（step_items_checked）。"]]
           limits := "前後に実行する文と増分更新の文について、読み取った文を、実行する処理に直すときに使わない項目（行の置き方など）があること、変数の宣言のうち値を書かないものは型だけを読むことは、この条件に含まれない。"
           outOfScope := "既定値の表（GoogleSql.Tree.defaults）が、記述子の既定値と同じであること。書き方だけを表す印が、問い合わせの意味を変えないこと。どちらも手で確かめたものである。" },
         statements := [``Flowtract.GoogleSql.Tree.read_written, ``Flowtract.GoogleSql.Tree.read_determines, ``Flowtract.GoogleSql.Tree.raw_written, ``Flowtract.Translate.step_reads, ``Flowtract.Translate.step_items_checked] },
@@ -1711,7 +1727,7 @@ def requirements : List Entry := [
       { title := "スクリプトが呼び出す処理のうち、効果を宣言した契約が 1 つも無いものは、効果が無いとみなさずに断る",
         description := {
           summary := "スクリプトが自分では作らない手続きの呼び出しと、スクリプトから計算できない文字列の実行が、何を読み、何を書くかは、SQL からは分からない。契約が効果を宣言していなければ、分からないままに断る。"
-          technical := "契約の効果は、処理の名前か書かれたままの文、読むテーブル、結果の行き先（テーブルか変数）を述べる（Core.OutsideEffect）。同じ処理についての契約の全部が、その処理の効果の全部の宣言になる。契約の無い呼び出しは、文を書き直す処理が断る（undeclared_refused）。渡された変換のどのスクリプトでも、呼び出す処理には契約があり、宣言された効果のどれもが、その呼び出しの所に、文として置いてある（step_effects）。"
+          technical := "契約の効果は、処理の名前か書かれたままの文、読むテーブル、結果の行き先（テーブルか変数）を述べる（Core.OutsideEffect）。同じ処理についての契約の全部が、その処理の効果の全部の宣言になる。契約の無い呼び出しは、文を書き直す処理が断る（undeclared_refused）。渡された変換のどのスクリプトでも、呼び出す処理には契約があり、宣言された効果のどれもが、書かれた引数の値で契約の関数を呼ぶ文に置き換えてあって、結果は、同じ場所の引数に書かれた変数に入る（step_effects）。"
           outOfScope := "宣言された効果が、処理のする事の全部であること。"
           limits := "宣言が 1 つでもあり、ほかの効果が書かれていないことは、見つけられない。"
           scene := some {

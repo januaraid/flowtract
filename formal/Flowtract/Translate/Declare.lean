@@ -287,8 +287,11 @@ def refusal (c : ContractDecl) : List DeclareRefusal :=
 def spelled (a b : String) : List DeclareRefusal :=
   if a = b then [] else if fold a = fold b then [.letterCase a b] else if GoogleSql.mayName a b then [.sameName a b] else []
 
-/-- 意味: 契約が述べる手続きの名前。契約が、スクリプトの呼び出す手続きの効果を述べていなければ「なし」。 -/
-def _root_.Flowtract.Translate.ContractDecl.procedure? (c : ContractDecl) : Option String := (c.effect.map (·.statement)).filter fun s => (routine? s).isSome
+/-- 意味: 効果の `statement` が、手続きの名前でなく、書かれたままの EXECUTE IMMEDIATE の文であること。2 つの語の間には、空白か注釈がある。名前には、空白も `/` も無い。 -/
+def isText (s : String) : Bool := s.toList.any fun c => c.isWhitespace || c = '/'
+
+/-- 意味: 契約が述べる手続きの名前。どの文字を含むかは調べない。契約が効果を述べていないか、書かれたままの文の効果を述べていれば「なし」。 -/
+def _root_.Flowtract.Translate.ContractDecl.procedure? (c : ContractDecl) : Option String := (c.effect.map (·.statement)).filter fun s => !isText s
 
 /-- One contract and the ones after it. -/
 def clash (c c' : ContractDecl) : List DeclareRefusal :=
