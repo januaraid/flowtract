@@ -1064,6 +1064,26 @@ def spanText (sql : String) (p : Nat × Nat) : V String :=
   | some s => .ok s
   | none => refuse (.inconsistent "script" "a place that is not in the text")
 
+/-- 意味: 書かれた型 `t` の中の型の名前（STRUCT の項目の名前は除く）で、BigQuery が `DECLARE` では受け付けない別名。無ければ「なし」。 -/
+def undeclarable? (t : String) : Option Schema.TypeAlias := go (tokensSeen t.toList)
+where
+  /-- A word before another word is the name of a field. -/
+  go : List Token → Option Schema.TypeAlias
+    | .word _ :: .word w :: ts => go (.word w :: ts)
+    | .word w :: ts => (Schema.typeAliases.find? fun a => a.name == w && !a.declares).orElse fun _ => go ts
+    | _ :: ts => go ts
+    | [] => none
+
+#guard ["int", "`INTEGER`", "ARRAY<BIGINT>", "STRUCT<a STRING(3), b ARRAY<STRUCT<c INT>>>"].all (undeclarable? · |>.isSome) &&
+  ["INT64", "DECIMAL(5, 2)", "boolean", "STRUCT<int STRING, `bigint` ARRAY<BOOL>>"].all (undeclarable? · |>.isNone)
+
+/-- 意味: `DECLARE` に書かれた型の文字列。BigQuery がそこでは受け付けない別名があれば断る。 -/
+def declaredType (sql : String) (p : Nat × Nat) : V String := do
+  let t ← spanText sql p
+  match undeclarable? t with
+  | some a => refuse (.value "script" "DECLARE" ("the type " ++ a.name ++ ", which BigQuery does not find in a DECLARE (it does in a CAST or for a column)") a.type.name)
+  | none => .ok t
+
 /-- 意味: FOR の行の値を、SQL として書いたもの。 -/
 def Cell.written (sql : String) : Cell → V String
   | .at_ p => spanText sql p
@@ -1168,7 +1188,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
     else match type, value with
       | none, none => refuse (.inconsistent "ASTVariableDeclarationProto" "neither a type nor a value")
       | some t, v => do
-        let t ← spanText sql t
+        let t ← declaredType sql t
         let e ← match v with
           | some v => spanText sql v
           | none => .ok "NULL"
@@ -1309,7 +1329,7 @@ def Cutting.close (st : Cutting) (names : List String) : Cutting :=
 def textType : Option String → Bool
   | none => true
   | some t => match Lex.solid (Lex.lex t.toList) with
-    | k :: rest => k.upper == "STRING" || (rest.isEmpty && ["INT64", "INT", "SMALLINT", "INTEGER", "BIGINT", "TINYINT", "BYTEINT"].contains k.upper)
+    | k :: rest => k.upper == "STRING" || (rest.isEmpty && (k.upper == "INT64" || Schema.aliased? k.upper == some .int64))
     | [] => false
 
 /-- 意味: 宣言された変数を `known` にしたもの。値の推測は、`textType` の型の変数のものだけを残す。`known` にある名前は、終わった変数から除く。 -/
