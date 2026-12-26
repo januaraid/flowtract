@@ -27,7 +27,7 @@ of the command line and of the JSON package, and what earlier releases called so
 def others : List String :=
   ["_", "myRun", "mySat", "Flowtract.Analyzer", "Flowtract.Resolved", "Flowtract.Sql", "Sql.Row", "_PARTITIONTIME", "_TABLE_SUFFIX",
     "tableNames", "unreadTables", "directiveTexts", "flowtract_nulls_match", "implemented_by", "insert_overwrite", "isPaid", "native_decide", "norm_num", "reading_keep", "reading_names",
-    "reading_noun", "reading_phrase", "run_cmd", "same_run", "top_k", "unique_key", "merge_update_columns", "merge_exclude_columns", "updated_at", "use_brute_force"]
+    "reading_noun", "reading_phrase", "run_cmd", "same_run", "top_k", "unique_key", "merge_update_columns", "incremental_predicates", "merge_exclude_columns", "updated_at", "use_brute_force"]
 
 /-- The namespaces a name is looked up in. -/
 def opened : List Name :=
