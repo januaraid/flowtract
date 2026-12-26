@@ -332,6 +332,9 @@ def fixed : List (String × String) :=
     ("A materialized view is read as the rows of its query on the present contents of the tables, and creating and refreshing it as one more computation of the query, whose errors are errors of the run. That BigQuery answers a query on a materialized view so - also where it combines stored rows with rows computed again, and where it answers another query of the closure from the view - is what its documentation states (materialized views without max_staleness are always fresh; that option changes no answer to a query that does not name the view), and is assumed, not proved. Storing turns a NULL array into an empty one and -0.0 into 0.0; in a column that is a FLOAT64 value or an array, each value read may be the stored or the computed one, and the goals ask for both. Refused, also as the target, are such values inside a STRUCT or an array. Inside a closure a materialized view is refused as well where it may answer with older rows, and where it uses the clock, a function of which only facts are known, or an external call.",
      "マテリアライズドビューは、もとのテーブルのいまの内容での、問い合わせの結果の行として読む。作成と更新は、同じ問い合わせをもう一度計算することとして扱い、その計算の失敗は、実行の失敗である。BigQuery が、マテリアライズドビューの問い合わせにこのとおりに答えること（保存した行と計算し直した行を合わせるときも、依存閉包のほかの問い合わせにこのビューを使うときも）は、文書の述べるところ（max_staleness の無いマテリアライズドビューは、いつも最新である。この設定は、ビューの名前を書かない問い合わせの答えを変えない）によるもので、証明ではなく仮定である。保存すると、NULL の配列は空の配列に、-0.0 は 0.0 になる。列そのものが FLOAT64 か配列なら、読んだ値は、保存した値と計算した値のどちらでもありうるものとし、証明の目標はどちらについても述べる。STRUCT や配列の中にそのような値があれば、対象でも断る。依存閉包の中では、古い行を返してよいものと、時刻、事実だけが分かっている関数、外部の処理の呼び出しを使うものも断る。"),
     -- op.statement
+    (GoogleSql.Tree.unturnedNote,
+     "スクリプトの中に、問い合わせに行が無いので 1 回も繰り返さない FOR が、1 つ以上ある。その中の文は、実行されないので、読んでいない。何も変えない。"),
+    -- op.statement
     (GoogleSql.Tree.skippedNote,
      "スクリプトの中に、エラーで終わる実行だけが通るので読まなかった部分（RAISE で終わる分岐か、ブロックのハンドラー）が、1 つ以上ある。成功する実行では、何も変えない。失敗した実行が表に残すものは、形式モデルの外にある。"),
     -- op.statement

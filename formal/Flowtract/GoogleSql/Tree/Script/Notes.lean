@@ -351,7 +351,7 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     acts
 
 theorem await_ok {s s' : Scope} {k n : Nat} {q : Stmt} (h : s.await k n q = .ok s') :
-    ∃ rs r, q.rounds = some rs ∧ rs.length = n ∧ (rs[k]? = r ∧ (n ≠ 0 → r.isSome = true)) ∧ s' = { s with awaited := r } := by
+    ∃ rs r, q.rounds = some rs ∧ rs.length = n ∧ (rs[k]? = r ∧ (n ≠ 0 → r.isSome = true)) ∧ s' = { s with awaited := r, notes := s.notes ++ if n = 0 then [unturnedNote] else [] } := by
   unfold Scope.await at h
   split at h
   · cases h
@@ -433,7 +433,7 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     obtain ⟨_, _, _, _, _, rfl⟩ := await_ok h1
-    exact .inr ⟨⟨fun _ h => h, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · rename_i hk
     refine .inr ⟨?_, fun hn => absurd hk (hn _ _)⟩
     split at h <;>
@@ -768,6 +768,19 @@ theorem item_unread {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   unfold Script.Item.steps at h1
   simp only [hk] at h1
   cases h1
+  exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
+
+/-- That the statements of a FOR that does not turn were not read is said. -/
+theorem item_unturned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {k : Nat} (h : it.read env s m = .ok r) (hk : it.kind = .listed k 0) :
+    unturnedNote ∈ r.2.notes := by
+  obtain ⟨x, h1, -, h2⟩ := item_steps h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  obtain ⟨_, _, h1⟩ := bind_ok.1 h1
+  obtain ⟨_, _, h1⟩ := bind_ok.1 h1
+  obtain ⟨_, h3, h1⟩ := bind_ok.1 h1
+  cases h1
+  obtain ⟨_, _, _, _, _, rfl⟩ := await_ok h3
   exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
 
 /-- What a statement without an answer of its own asks to confirm is said. -/
