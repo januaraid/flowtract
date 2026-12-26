@@ -660,8 +660,9 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
   cases hr.symm.trans e1
   obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
-  cases hc.symm.trans e2
-  have e : x.2 = s' := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
+  obtain ⟨cs', e2, -⟩ := told_commands e2
+  obtain rfl : s' = b.2 := congrArg Prod.snd (Except.ok.inj (hc.symm.trans e2))
+  have e : x.2 = b.2 := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   exact e ▸ ⟨h2, h3⟩
 
 /-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っているか、対象が、文の前に見えているテーブルで、文に書かれた種類もテーブルである
@@ -685,6 +686,7 @@ theorem item_object {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
   cases hr.symm.trans e1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
+  obtain ⟨cs, e2, -⟩ := told_commands e2
   have hs : st.coded env s.target = st := coded_same fun f e => by subst e; cases hx
   exact (commands_object (hs ▸ e2 : st.commands s it.place joined = _) hx).imp_left fun hx => (item_after h hk hr e2).2 hx
 
@@ -745,6 +747,7 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   simp only [hk] at h1
   obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
+  obtain ⟨cs, e2, -⟩ := told_commands e2
   refine ⟨st, joined, e1, fun t ht => item_passed h hk e1 e2 t (commands_passed e2 t ((coded_notes env s.target st s it.place).1 ▸ ht)), fun h0 => ?_⟩
   clear h1
   obtain ⟨x, h1⟩ := item_steps_silent h h0
@@ -753,9 +756,10 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   obtain ⟨⟨st', joined'⟩, e1', h1⟩ := bind_ok.1 h1
   cases e1.symm.trans e1'
   obtain ⟨⟨cs', s2⟩, e2', h1⟩ := bind_ok.1 h1
+  obtain ⟨cs'', e2', h0'⟩ := told_commands e2'
   cases e2.symm.trans e2'
   obtain ⟨_, -, h1⟩ := bind_ok.1 h1
-  have e : cs = [] := (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).2
+  have e : cs = [] := h0' (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).2
   subst e
   have hs := commands_silent e2
   rw [(coded_notes env s.target st s it.place).2] at hs

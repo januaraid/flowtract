@@ -840,7 +840,11 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 `SELECT k, DIV(10, SUM(x)) FROM t GROUP BY k HAVING SUM(x) <> 0` は、合計が 0 のグループがあるとき、そうなる。**これは、BigQuery がそのグループについて割り算をする、という意味ではない。** 公式の文書は、どちらとも保証していない。
 BigQuery で試した少数の文では、0 による除算は、QUALIFY が除く行と `ORDER BY … LIMIT` が除く行では失敗し、HAVING が除くグループでは失敗しなかった（有限回の観測であり、証明ではない。モデルは、観測に合わせて狭めない）。
 
-避け方は 2 つあり、モデルでの効き目が違う。
+**どこからも読まれないものも計算される。** 書かれた順の評価は、外側の問い合わせが使わない列と、順序が何にも効かない `ORDER BY`（`LIMIT` の無い副問い合わせの中、`INSERT` の問い合わせの中）の式も計算し、そこでの失敗も `.written` で確認される。
+`WITH q AS (SELECT order_id, DIV(1, a) AS z FROM t) SELECT order_id FROM q` は、`a` が 0 の行があるとき、そうなる。**これも、BigQuery が失敗する、という意味ではない。** 公式の文書はどちらとも保証しておらず、BigQuery で試したこの種の少数の文は、どれも失敗しなかった
+（有限回の観測。`ARRAY(SELECT … ORDER BY DIV(1, x))` のように、順序が結果に効く `ORDER BY` では失敗した）。使わない列と `ORDER BY` を消せば、この反例は無くなる。
+
+HAVING、QUALIFY、LIMIT の場合の避け方は 2 つあり、モデルでの効き目が違う。
 
 - 失敗しうる式そのものを守る: `DIV(10, NULLIF(SUM(x), 0))`、`IF(SUM(x) = 0, NULL, DIV(10, SUM(x)))`、`SAFE.DIV(10, SUM(x))`、`SAFE_DIVIDE(10, SUM(x))`。
   **この 0 による除算は、モデルのどの実行でも起こらない。** HAVING などの条件は、そのまま書いてよい。合計そのものの桁あふれは残るので、別に扱う。
@@ -942,7 +946,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
   列は、いつも、値を読んだテーブルの列として `orders.order_id` のように書く。SQL の中での名前ではない。SQL はその場所で、この値を別の名前で呼んでいるかもしれず、同じ名前で別の値を呼んでいるかもしれない
   （FROM の副問い合わせ、ビュー、WITH、SELECT の並び、パイプ演算子は、列に別の名前を付けられる）。`orders.amount_cents (column 8)` のような添え書きは、自己結合などで同じ列が行に 2 つ以上あるときの、その列の位置（先頭が 0）である。テーブルの名前は、モデルのほかのテーブルと見分けられる、終わりの部分だけを書く。名前は表示であり、カーネルが確認した内容には入らない（`namesText`）。
   データが原因を述べていなければ `cause` は `null` で、`causeText` が、箇所は確認されていないと述べる。確認されなかった候補の `cause` は、`confirmedByKernel` が `false` である（作成者が述べただけ）。
-- **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗も含み、`TO_JSON_STRING` の `-0.0` の書き方に頼る反例では、BigQuery で起こるとは限らない（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
+- **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗と、どこからも読まれない列や、効かない `ORDER BY` の式の失敗も含み、それらと、`TO_JSON_STRING` の `-0.0` の書き方に頼る反例では、BigQuery で起こるとは限らない（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
 - **どの場合の実行か**（`content.case`）。`tablesThatKeepTheirContent` に、増分更新のテーブルごとに、実行の前に在るか（`beforeTheRun`: `present` か `absent`）と、全件更新か（`fullRefresh`）が並ぶ。増分更新のテーブルが無ければ `null`。
   実行の前の行は、`content.inputs` に入る。文章の報告では、見出しが `input table` でなく `table before the run` になる。
 - **外部の処理の答え**は、仮定として並ぶ。契約が許すことは確かめてあるが、実際の処理がそう答えることは確かめていない。

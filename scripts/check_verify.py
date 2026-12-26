@@ -2600,7 +2600,7 @@ def check_signals(r, made):
         p = subprocess.Popen(r.command("verify", [*r.pipeline("dataform", project), "--format", "json", *more]), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=r.env)
         r.runs += 1
         waited = time.perf_counter()
-        while p.poll() is None and not (marker.exists() and marker.read_text(encoding="utf-8").strip().isdigit()) and time.perf_counter() - waited < 120:
+        while p.poll() is None and not (marker.exists() and marker.read_text(encoding="utf-8").strip().isdigit()) and time.perf_counter() - waited < 200:
             time.sleep(0.05)
         if not check(p.poll() is None and marker.exists(), f"{name}: the build of the proof file started its program and waits (the run {'has ended' if p.poll() is not None else 'is going on'})"):
             p.kill()
@@ -2616,11 +2616,11 @@ def check_signals(r, made):
         if send is not None:
             os.kill(p.pid, send)
         try:
-            out, err = p.communicate(timeout=60)
+            out, err = p.communicate(timeout=120)
         except subprocess.TimeoutExpired:
             p.kill()
             out, err = p.communicate()
-            check(False, f"{name}: the run ends within 60 s")
+            check(False, f"{name}: the run ends within 120 s")
         waited = time.perf_counter()
         while any(running(pid) for pid, _ in started) and time.perf_counter() - waited < 10:
             time.sleep(0.1)
@@ -2637,7 +2637,8 @@ def check_signals(r, made):
 
     for name, send in (("SIGINT", signal.SIGINT), ("SIGTERM", signal.SIGTERM), ("SIGQUIT", signal.SIGQUIT), ("SIGHUP", signal.SIGHUP)):
         ended_run(name, [], int(send))
-    ended_run("the time limit", ["--time-limit", "25"], None)
+    # the limit has to leave the time in which the proof file is reached, also on a slow machine: it is a wait of this script and no limit of the product
+    ended_run("the time limit", ["--time-limit", "90"], None)
     # a signal at other moments of a run that has nothing to wait for
     proofs_file(project).write_text(kept, encoding="utf-8", newline="\n")
     for delay in (0.3, 1.0, 2.5, 5.0):

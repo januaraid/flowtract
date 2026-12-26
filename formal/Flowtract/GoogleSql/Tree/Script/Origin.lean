@@ -206,6 +206,7 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
     obtain ⟨b, h2, h3⟩ := bind_ok.1 h1
     have hb : x.2 = b.2 := by obtain ⟨_, -, h3⟩ := bind_ok.1 h3; cases h3; rfl
+    obtain ⟨cs, h2, -⟩ := told_commands h2
     rw [hb]
     refine fun y hy => (commands_forms h2 y hy).imp (fun ⟨a, b⟩ => ⟨a, fun _ _ _ _ e => ?_⟩) fun ⟨c, e, hc⟩ => ⟨ddl, c, joined, hk, coded_create e ▸ e1, hc⟩
     cases e1.symm.trans e

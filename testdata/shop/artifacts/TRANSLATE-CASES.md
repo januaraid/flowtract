@@ -123,6 +123,8 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/folded-long-fraction-array.json` | The filter of mart.valid_orders reads an array of DATETIME of which one text has seven digits after the point of the second. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-numeric-exponent.json` | mart.valid_orders outputs a SAFE_CAST to NUMERIC of 5e-10, written as a text. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-numeric-exponent-number.json` | mart.valid_orders outputs a cast to NUMERIC of the number 5e-10. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-casts-of-numbers.json` | mart.valid_orders outputs casts of numbers to BOOL and INT64. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/folded-texts-beside-types.json` | mart.valid_orders outputs a JSON with an address and a date in its texts, and typed constants beside texts that begin like a date or a time. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/folded-values-that-agree.json` | mart.valid_orders outputs constants computed from texts that the model reads as the analyzer does. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/cast-format-time-zone.json` | mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/system-time-as-of.json` | mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time; the project declares no such version. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |

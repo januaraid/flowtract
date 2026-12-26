@@ -257,8 +257,9 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     exact fun _ h => h
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => holdZone_functions).gains
   · refine gains_bind fun a ha => gains_bind fun b hb => ?_
+    obtain ⟨cs, hb, -⟩ := told_commands hb
     have hc : ∀ g ∈ b.2.readables, g ∈ s.readables ∨ ∃ st f joined, it.raw env s m = .ok (st, joined) ∧ st.coded env s.target = .function f ∧ Defines f g := fun g hg =>
-      (commands_functions b hb g hg).imp id fun ⟨f, e, hd⟩ => ⟨a.1, f, a.2, ha, e, hd⟩
+      (commands_functions (cs, b.2) hb g hg).imp id fun ⟨f, e, hd⟩ => ⟨a.1, f, a.2, ha, e, hd⟩
     exact gains_bind fun _ _ r e => by cases e; exact hc
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
