@@ -141,40 +141,54 @@ def keepsConditionsOut : GoogleSql.Core.Rel → Bool
   | _ => true
 
 /-- **The plans of the tables, with every view written once**: the views that get a name (node, name, plan), then the tables. The plan of a
-view that conditions from above would enter is written out where it is read. `known` are views that have a name already: a plan among them keeps it.
+view that conditions from above would enter is written out where it is read. `known` are views that have a name already: a plan among them keeps it, and
+the first component has every node that is this view.
 A text only: Lean compares what is written with the model. -/
-def namedPlans (nodes : GoogleSql.Core.Closure) (known : List (String × String × GoogleSql.Core.Rel) := []) : List (String × String × GoogleSql.Core.Rel) × List (String × GoogleSql.Core.Rel) :=
+def namedPlans (nodes : GoogleSql.Core.Closure) (known : List (String × String × GoogleSql.Core.Rel) := [])
+    (labelled : String → String := id) : List (String × String × GoogleSql.Core.Rel) × List (String × GoogleSql.Core.Rel) :=
   let step := fun (acc : GoogleSql.Core.Views × List (String × String × GoogleSql.Core.Rel) × List (String × GoogleSql.Core.Rel)) (n : String × GoogleSql.Core.Node) =>
     match n.2 with
     | .view q _ =>
       let plan := acc.1.plan q
       if keepsConditionsOut plan then
         match acc.2.1.find? (·.2.2 == plan.push []) with
-        | some v => ((n.1, .scan (placeOf v.2.1)) :: acc.1, acc.2)
+        | some v => ((n.1, .scan (placeOf v.2.1)) :: acc.1, acc.2.1.map fun u => if u.2.1 == v.2.1 then (u.1 ++ "; " ++ labelled n.1, u.2) else u, acc.2.2)
         | none =>
           let name := "view" ++ toString (acc.2.1.length + 1)
-          ((n.1, .scan (placeOf name)) :: acc.1, acc.2.1 ++ [(n.1, name, plan.push [])], acc.2.2)
+          ((n.1, .scan (placeOf name)) :: acc.1, acc.2.1 ++ [(labelled n.1, name, plan.push [])], acc.2.2)
       else ((n.1, plan) :: acc.1, acc.2)
     | .result q _ => (acc.1, acc.2.1, acc.2.2 ++ [(n.1, (acc.1.plan q).push [])])
   (nodes.foldl step ([], known, [])).2
 
+/-- Whether a lemma of the package takes the three tables of a MERGE together: none of them stands under a condition of a script, and no value changes when it is
+stored in what is left to do (`Merge.steps`), or the MERGE compares one key (`Merge.unique_key_stored`, `Merge.unique_key_arrays`). -/
+def takenTogether (x : GoogleSql.Core.Merge.Shape) (three rest : List GoogleSql.Core.Delivery) : Bool :=
+  three.all (·.gate.isNone) &&
+    ((three ++ rest).all (·.types.all GoogleSql.Core.SqlType.storedAsIs) ||
+      x.vars.isEmpty && (List.range x.n).any fun i => (List.range x.m).any fun j => x.onUnique i j)
+
 /-- **The plans of the runs of a pipeline with cases**: the views with a name, and per plan what it is, in the order of the statements. The three
-tables of a MERGE are one entry, the query of its source, because the lemmas about a MERGE leave a statement about that. A plan that an earlier
-case has too is written once. -/
+tables of a MERGE are one entry, the query of its source, where a lemma takes the three together (`takenTogether`) and leaves a statement about that. A plan that an
+earlier case has too is written once. -/
 def casePlans (runs : List (String × GoogleSql.Core.Closure)) : List (String × String × GoogleSql.Core.Rel) × List (List String × GoogleSql.Core.Rel) :=
-  let rec entries : List (String × GoogleSql.Core.Rel) → List (String × GoogleSql.Core.Rel)
-    | (o, q₁) :: (a, q₂) :: (n, q₃) :: rest =>
+  let rec entries (run : String) : List ((String × GoogleSql.Core.Rel) × GoogleSql.Core.Delivery) → List (String × GoogleSql.Core.Rel)
+    | ((o, q₁), d₁) :: ((a, q₂), d₂) :: ((n, q₃), d₃) :: rest =>
       let (x, source) := GoogleSql.Core.Merge.Shape.read q₂ q₃
-      if o.endsWith "#old" && q₂ == x.actsPlan o source && q₃ == x.afterPlan o a then
-        ("the source of the MERGE that makes " ++ n, source) :: entries rest
-      else (o, q₁) :: entries ((a, q₂) :: (n, q₃) :: rest)
-    | plans => plans
+      if o.endsWith "#old" && q₂ == x.actsPlan o source && q₃ == x.afterPlan o a && takenTogether x [d₁, d₂, d₃] (rest.map (·.2)) then
+        ("no table: the source (`SRC`) of the MERGE that makes " ++ n ++ " — " ++ run, source) :: entries run rest
+      else (labelOf run o d₁, q₁) :: entries run (((a, q₂), d₂) :: ((n, q₃), d₃) :: rest)
+    | plans => plans.map fun p => (labelOf run p.1.1 p.2, p.1.2)
   runs.foldl (init := ([], [])) fun acc run =>
-    let (views, plans) := namedPlans run.2 acc.1
-    (views, (entries plans).foldl (init := acc.2) fun done p =>
-      let what := p.1 ++ " — " ++ run.1
-      if done.any (·.2 == p.2) then done.map fun d => if d.2 == p.2 then (d.1 ++ [what], d.2) else d
-      else done ++ [([what], p.2)])
+    let (views, plans) := namedPlans run.2 acc.1 (· ++ " — " ++ run.1)
+    let stored := run.2.filterMap fun n => match n.2 with | .result _ d => some d | .view .. => none
+    (views, (entries run.1 (plans.zip stored)).foldl (init := acc.2) fun done p =>
+      if done.any (·.2 == p.2) then done.map fun d => if d.2 == p.2 then (d.1 ++ [p.1], d.2) else d
+      else done ++ [([p.1], p.2)])
+where
+  labelOf (run n : String) (d : GoogleSql.Core.Delivery) : String :=
+    n ++ " — " ++ run ++ match d.gate with
+      | some g => ", computed only if " ++ g.flag ++ " is TRUE"
+      | none => ""
 
 /-- Whether an operator of a kind occurs in a plan, subqueries included. -/
 partial def occurs (p : GoogleSql.Core.Rel → Bool) (q : GoogleSql.Core.Rel) : Bool :=
@@ -399,7 +413,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     let given := i.model.inputs ++ i.model.states
     let rows := "(fun n =>" ++ String.join (given.map fun t => "\n    if n = \"" ++ t.table ++ "\" then some [" ++ sampleRow t ++ "] else") ++ " none)"
     let filled := "(by unfold AllFilled" ++ (if i.plain then " " ++ ns ++ ".model" else "") ++ "; decide +kernel)"
-    let conform := "  · -- the rows are ones the declared schemas permit: per table `⟨_, rfl, by decide⟩`\n    sorry\n"
+    let conform := "  · -- the rows are ones the declared schemas permit: per table `⟨_, rfl, by decide +kernel⟩`\n    sorry\n"
     let stated := "  · -- every stated assumption holds on them (the rows above are only an example: change them where they violate one)" ++ (if as.isEmpty then " (none is stated)\n    cases ha\n\n" else
       ": see \"How to show that an assumption holds on rows you wrote\"\n    sorry\n\n")
     if measures && i.model.contracts.isEmpty then
@@ -570,12 +584,12 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      else
       ["The goals of this run are statements about `" ++ ns ++ ".program`. No table of this pipeline keeps its content between runs, so there is only one case: `Program.goals_of_one` proves both goals from one `Closure.Goal`, as in the frame below.", ""]) ++
     tableSteps ++
-    ["", if single then planWritten else "The plans of the runs are written out below, as the goal has them: the query with its views in place and its conditions as lists, not the text of the generated module. A view is written once, as `view1`, `view2` and so on (one that only filters, joins or passes rows on stands where it is read). Copy what you need into the module of your proofs, prove a theorem about its name (`theorem … (he : (plan2.den w db ch s (Row.full [])).errs = []) : … (plan2.den w db ch s (Row.full [])).rows …`), and give the name to the step: `refine " ++ stepLemma ++ " plan1 (hp := rfl) fun ch => " ++ (if two then "⟨?_, fun he t h => ?_⟩" else "⟨?_, fun he => ⟨?_, fun t h => ?_⟩⟩") ++ "`. Lean compares it with the model there (`rfl`), so nothing has to be trusted about the copy.", ""] ++
+    ["", if single then planWritten else "The plans of the runs are written out below, as the goal has them: the query with its views in place and its conditions as lists, not the text of the generated module. A view is written once, as `view1`, `view2` and so on (one that only filters, joins or passes rows on stands where it is read). Copy what you need into the module of your proofs, prove a theorem about its name (`theorem … (he : (plan2.den w db ch s (Row.full [])).errs = []) : … (plan2.den w db ch s (Row.full [])).rows …`), and give the name to the step: `refine " ++ stepLemma ++ " plan1 (hp := rfl) fun ch => " ++ (if two then "⟨?_, fun he t h => ?_⟩" else "⟨?_, fun he => ⟨?_, fun t h => ?_⟩⟩") ++ "`. Lean compares it with the model there (`rfl`), so nothing has to be trusted about the copy. An entry \"no table: the source of the MERGE\" is not the plan of a step: it is the `SRC` of the lemmas that take the three tables of a MERGE together (`(SRC := plan2)`), and a theorem about it is what their argument `hsrc` asks for. Where you want to take such tables one by one, or any table without copying its plan, put `_` in the place of the plan (`refine " ++ stepLemma ++ " _ (hp := rfl) …`): Lean finds it.", ""] ++
     (if single then [] else fenced "lean" casePlansText ++ [""]) ++
     (if i.model.nodes.any fun n => match n.2 with | .cached .. => true | _ => false then
       ["**A materialized view** is two nodes of the model, the rows kept when it is created or refreshed (`<view>@kept`, which no node reads) and a view: `Closure.Steps.kept` takes the two together and asks only that its query cannot fail.", ""] else []) ++
     (if keeps then
-      ["**Statements that write the table.** " ++ (if merges then "A MERGE is three tables of the model (`<table>@after#old`, `#acts`, `<table>@after`). Do not take them one by one, unless they are under a condition of the script: " ++ (if asIs then "" else "**The goal here is a `Closure.StoredSteps`, because a table or a variable has an ARRAY or FLOAT64 column.** Where no statement that is left writes such a column, `Closure.Steps.stored` makes a `Closure.Steps` of it, and what follows applies. Where the table itself has a FLOAT64 column, use `Merge.unique_key_stored` in the place of `Merge.unique_key`; for the other lemmas about a MERGE, and for a table with an ARRAY column, there is no such form: take the three tables one by one with `Closure.StoredSteps.table`. ") ++ "`Merge.unique_key` (UPDATE and INSERT on one key, as Dataform with one `uniqueKey` and dbt with `unique_key` as a text write it; it asks nothing of the rows before the run, and `Merge.Upserted` says what the table then has), `Merge.upsert` (UPDATE and INSERT on a key; `Merge.upsert_key` where the UPDATE does not set the key) and `Merge.steps` (any MERGE; then the `Merge.Rules` lemmas) take the three together and leave statements about the rows of the source and of the table before the run. `Merge.upsert` asks that the keys of the rows before the run are not NULL and do not repeat; if no assumption says that, use `Merge.unique_key`, or `Merge.steps` for a key of several columns: that at most one row of the source matches follows from the keys of the source alone. The MERGE of a dbt model whose `unique_key` is one text compares `(flowtract_nulls_match AND both keys are NULL) OR` the keys are equal. Of the lemmas about a key only `Merge.unique_key` fits it: where the keys of the source are not NULL, the first half never decides. `flowtract_nulls_match` is a variable with a random BOOL, because the artifact does not say whether two NULL keys match: the proof has to hold for both values. Its table is a step before the MERGE (`Rel.quiet_risks _ (by decide) _ _ _` for the errors); `Rel.drawn_row` says that it has one row `[v]`, and with that `Rel.variable_risks` and `Rel.variable_rows` take the variable out of the source. `Merge.by_key` is for a MERGE on one key with any clauses, as that of a dbt snapshot (its key is the identifier of a record): what is left is that no identifier occurs twice among the staged rows (`Snapshot.idOf_eval`, `Snapshot.recordId_inj`, `recordsBefore_apart`). A MERGE ON FALSE, which replaces a part of the table (`insert_overwrite`) or only adds rows (dbt without `unique_key`), is `Merge.replace`. " else "") ++ "INSERT is `Merge.append_step`" ++ (if asIs then "." else ", or `Merge.append_stored`."),
+      ["**Statements that write the table.** " ++ (if merges then "A MERGE is three tables of the model (`<table>@after#old`, `#acts`, `<table>@after`). Do not take them one by one, unless they are under a condition of the script: " ++ (if asIs then "" else "**The goal here is a `Closure.StoredSteps`, because a table or a variable has an ARRAY or FLOAT64 column.** Where no statement that is left writes such a column, `Closure.Steps.stored` makes a `Closure.Steps` of it, and what follows applies. Where the table itself has a FLOAT64 column, use `Merge.unique_key_stored` in the place of `Merge.unique_key`, and with an ARRAY column, also inside a STRUCT, `Merge.unique_key_arrays`, which asks besides that the written rows can be stored (no array with a NULL element; a FLOAT64 inside a STRUCT needs this lemma too). `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` in the formal package has an example of each on a plan like those above. `Row.Stored.of_write` with `Row.write_kept` (with an ARRAY: `Row.write_kept_of`) says that a row `Row.kept` is one the table can have, which the next statement about the table asks for. For the other lemmas about a MERGE, among them one whose UPDATE leaves columns as they are, there is no such form: take the three tables one by one with `Closure.StoredSteps.table`. ") ++ "`Merge.unique_key` (UPDATE and INSERT on one key, as Dataform with one `uniqueKey` and dbt with `unique_key` as a text write it; it asks nothing of the rows before the run, and `Merge.Upserted` says what the table then has), `Merge.unique_key_columns` (the same where the UPDATE sets only some of the columns, as dbt with `merge_update_columns` or `merge_exclude_columns`; `Merge.Patched` says what the table then has), `Merge.upsert` (UPDATE and INSERT on a key; `Merge.upsert_key` where the UPDATE does not set the key) and `Merge.steps` (any MERGE; then the `Merge.Rules` lemmas) take the three together and leave statements about the rows of the source and of the table before the run. `Merge.upsert` asks that the keys of the rows before the run are not NULL and do not repeat; if no assumption says that, use `Merge.unique_key`, or `Merge.steps` for a key of several columns: that at most one row of the source matches follows from the keys of the source alone. The MERGE of a dbt model whose `unique_key` is one text compares `(flowtract_nulls_match AND both keys are NULL) OR` the keys are equal. Of the lemmas about a key only `Merge.unique_key` and those named after it fit it: where the keys of the source are not NULL, the first half never decides. `flowtract_nulls_match` is a variable with a random BOOL, because the artifact does not say whether two NULL keys match: the proof has to hold for both values. Its table is a step before the MERGE (`Rel.quiet_risks _ (by decide) _ _ _` for the errors); `Rel.drawn_row` says that it has one row `[v]`, and with that `Rel.variable_risks` and `Rel.variable_rows` take the variable out of the source. `Merge.by_key` is for a MERGE on one key with any clauses, as that of a dbt snapshot (its key is the identifier of a record): what is left is that no identifier occurs twice among the staged rows (`Snapshot.idOf_eval`, `Snapshot.recordId_inj`, `recordsBefore_apart`). A MERGE ON FALSE, which replaces a part of the table (`insert_overwrite`) or only adds rows (dbt without `unique_key`), is `Merge.replace`. " else "") ++ "INSERT is `Merge.append_step`" ++ (if asIs then "." else ", or `Merge.append_stored` (FLOAT64) and `Merge.append_arrays` (ARRAY)."),
         "",
         "**The rows before the run.** What holds of them is known only as far as a stated assumption says it. An assumption about such a table says nothing where the table is not there. `stateSatisfies \"<table>\" <property>` is an assumption of this form (`stateSatisfies_holds` opens it); with it, `Program.after_every_run` says that the property holds after every sequence of runs. It has to be stated by the requirement system like any other assumption: adding it is its owner's decision.",
         "",
@@ -746,7 +760,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "  note := \"what goes wrong, in your words\"\n\n" ++
         "theorem myCounterexample_refutes :\n" ++
         "    " ++ refutesPost ++ all ++ " " ++ firstStatement ++ " " ++ asNames firstStated ++ " myCounterexample :=\n" ++
-        "  " ++ (if i.plain then "" else "⟨by decide, ") ++ "postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel)\n" ++
+        "  " ++ (if i.plain then "" else "⟨by decide +kernel, ") ++ "postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel)\n" ++
         (if i.model.contracts.isEmpty then "    (conforms_nil rfl)   -- nothing external is called\n"
           else "    (by sorry)           -- the answers are permitted: `Counterexample.world_conforms`; for a contract with `same`, `Counterexample.world_conforms_of_base`\n") ++
         (if firstStated.isEmpty then "    nofun                -- no assumption is stated\n"
@@ -757,13 +771,13 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      ["",
       "**How to show that an assumption holds on rows you wrote** (in a counterexample and in a satisfiability theorem with rows). `intro a ha`, then one case per assumption (`simp only [List.mem_cons, List.not_mem_nil, or_false] at ha; rcases ha with rfl | rfl`). `a.holds db` is a function of the fact that its declared tables are there. As a lemma of its own it needs the moment of the run: `theorem holds_a {_ : RunMoment} : a.holds db`. The cases:",
       "",
-      "* one that names the rows, `∃ rows, db \"<table>\" = some rows ∧ …`: `intro _; exact ⟨_, rfl, by decide⟩`;",
-      "* one about every content, `∀ rows, db \"<table>\" = some rows → …`: `intro _ rows h; obtain rfl := Option.some.inj h; decide`;",
-      "* `everyRead`: `refine (everyRead_holds (by decide)).2 fun r hr rows h => ?_`, one case per reading `r` from `hr`, then as before; `stateSatisfies`: `refine stateSatisfies_holds.2 fun rows h => ?_`, then as before.",
+      "* one that names the rows, `∃ rows, db \"<table>\" = some rows ∧ …`: `intro _; exact ⟨_, rfl, by decide +kernel⟩`;",
+      "* one about every content, `∀ rows, db \"<table>\" = some rows → …`: `intro _ rows h; obtain rfl := Option.some.inj h; decide +kernel`;",
+      "* `everyRead`: `refine (everyRead_holds (by decide +kernel)).2 fun r hr rows h => ?_`, one case per reading `r` from `hr`, then as before; `stateSatisfies`: `refine stateSatisfies_holds.2 fun rows h => ?_`, then as before.",
       "",
       "**When a computation is too large.** `by decide` lets Lean unfold the computation before the kernel does it again; for what computes a run, that grows many times faster than the plan (measured: more than 13 GB for a script with 14 IFs in a row, against 1.4 GB; the verification then ends with 5, `memoryLimit`). Write `by decide +kernel`, which leaves it to the kernel alone and proves the same; it needs a proposition without variables. \"deep recursion\" or \"maximum recursion depth\" (long texts, many rows) is another matter: write `set_option maxRecDepth 1000000` above the theorem. If `by decide +kernel` is still too large, use fewer rows and shorter values, or show a statement of the plan by its lemma instead of computing it.",
       "",
-      "`decide` computes a property of the rows written out: no key twice (`Nodup`), a comparison of numbers. A `∀` or `∃` over all numbers it does not compute: take the rows one by one (`List.mem_cons`, `List.mem_singleton`) and name the number.",
+      "`decide +kernel` computes a property of the rows written out: no key twice (`Nodup`), a comparison of numbers. A `∀` or `∃` over all numbers it does not compute: take the rows one by one (`List.mem_cons`, `List.mem_singleton`) and name the number.",
       "",
       "In the evidence list a counterexample is an item with the field `counterexample`; `proof` names the theorem; `used` and `witness` are not written:",
       ""] ++
