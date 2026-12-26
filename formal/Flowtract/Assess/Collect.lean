@@ -23,6 +23,16 @@ def Input.collecting (i : StepInput) : Input :=
     bundle := i.bundle
     descriptor := i.descriptor }
 
+/-- **The answers one translation needs.** A diagnosis asks more than the translation of a target does: of a node with an update it asks
+about the queries as they are written as well, and `Translate.step` refuses an answer to a request it does not make. The choice is
+the one `assess` makes for its own verdict (`targetInput`).
+
+意味: 診断で集めた答えのうち、対象 `t` の依存閉包のノードの変換が使うもの。閉包が決まらなければ空。 -/
+def Session.forTarget {sha : ByteArray → String} (s : Session sha) (t : String) : List Response :=
+  match targetClosure s.base.shared.nodes s.base.shared.order t with
+  | some C => answersFor s.pool C
+  | none => []
+
 /-- 意味: 集めた答え `answers` での `Translate.step` の結果。変換が渡され、その変換の要求が、診断のあいだに解析器へ送った要求（`asked`）と
 バイト列として同じときだけ返す。そうでなければ「なし」で、シェルは答えを使わず、1 段ずつ進める。 -/
 def collected (sha : ByteArray → String) (i : StepInput) (asked : Std.HashMap String String) (answers : List Response) : Option StepOutput :=
