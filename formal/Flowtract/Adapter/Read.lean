@@ -197,14 +197,14 @@ theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p �
 * `r` — 規則が成果物から作ったもの。例: dbt のコンパイル結果の読み取り
 * `w` — 作られるテーブルの名前と、それを作るもの。例: `p.raw.order\x73`
 * `n` — 読み取ったノード
-* `d` — `n` か、`n` が依存すると宣言されたテーブルの名前。例: `p.raw.orders` -/
+* `d` — `n` か、`n` が依存すると宣言されたテーブルか、`n` のスクリプトが書いてよい途中のテーブルの名前。例: `p.raw.orders` -/
 theorem unsure_writer_unsupported (r : Reading) {w : String × String} (hw : w ∈ r.made) (hu : Schema.unsure w.1 = true) {n : RawNode}
-    (hn : n ∈ r.linked.extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps) (hne : d ≠ w.1)
+    (hn : n ∈ r.linked.extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps ∨ d ∈ n.helpers) (hne : d ≠ w.1)
     (h : Schema.mayStandFor (w.1.toList.map Char.toLower) (d.toList.map Char.toLower) = true) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_right _ (List.mem_append_left _
     (List.mem_flatMap.2 ⟨w, List.mem_filter.2 ⟨hw, hu⟩, List.mem_map.2 ⟨d, List.mem_filter.2 ⟨List.mem_eraseDups.2 ?_, ?_⟩, rfl⟩⟩)))))
-  · exact List.mem_cons.2 hd
+  · exact List.mem_cons.2 (hd.imp_right List.mem_append.2)
   · simpa [hne] using h
 
 /-- Recognise the artifact and apply the reading rule of its framework. The framework is
@@ -313,10 +313,10 @@ def standardStatementsAsks : List Ask :=
       ja := "フレームワークは、宣言された設定について Flowtract が書く文で、ちょうどそのとおりに表を作成・更新する。文の内容、順序、ジョブへの分け方が同じで、ノードの問合せの前後の文も含む。"
       more := "The compiled artifacts hold the queries and the declared settings, not these statements. Flowtract verifies what the statements do; that the framework sends them was compared with a finite number of runs of the examined versions, and is not proved."
       moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" },
-    { en := "Dataform: a table of the closure that is there before the run has the partitioning and the clustering that the settings of its node declare, none where they declare none, unless the run only adds to it or changes its rows."
-      ja := "Dataform：依存閉包のテーブルが実行の前からあれば、その分割とクラスタ化は、ノードの設定が宣言するものと同じである（宣言が無ければ、どちらも無い）。実行が行を加えるか変えるだけのテーブルは除く。"
-      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. With dbt this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version 1.12.5). One change it does not notice: from a partitioning by day to one by integer ranges on the same column; after that the table has to be dropped once as well."
-      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt では、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 1.12.5 で読んだこと）。ただし、日ごとの分割を、同じ列の整数の範囲での分割に変えたことには気づかない。そのときは、テーブルを 1 度消す必要がある。" } ]
+    { en := "A table of the closure that is there before the run has the partitioning and the clustering that the settings of its node declare, none where they declare none. This matters where Dataform replaces the table, and where a statement around the query of an incremental run drops, renames or converts one of its columns."
+      ja := "依存閉包のテーブルが実行の前からあれば、その分割とクラスタ化は、ノードの設定が宣言するものと同じである（宣言が無ければ、どちらも無い）。関係するのは、Dataform がテーブルを置き換えるときと、増分の実行の、クエリの前後の文が、そのテーブルの列を消すか、名前を変えるか、別の型にするときである。"
+      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. Where dbt replaces the table, this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version 1.12.5). One change it does not notice: from a partitioning by day to one by integer ranges on the same column; after that the table has to be dropped once as well. An incremental run of either tool leaves the partitioning and the clustering as they are: after a change of the settings without a full refresh, BigQuery refuses to drop, rename or convert a column by which the table is still partitioned or clustered."
+      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt がテーブルを置き換えるときは、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 1.12.5 で読んだこと）。ただし、日ごとの分割を、同じ列の整数の範囲での分割に変えたことには気づかない。そのときは、テーブルを 1 度消す必要がある。どちらのツールでも、増分の実行は、分割とクラスタ化を元のまま残す。設定を変えた後に全体を作り直していなければ、まだ分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを、BigQuery は拒む。" } ]
 
 /-- 意味: `ownMacrosPremise` が、外部で確認するよう求めること。 -/
 def ownMacrosAsks : List Ask :=

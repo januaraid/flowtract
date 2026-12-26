@@ -81,7 +81,9 @@ theorem setOptions_within {s : Scope} {place : Option String} {view : Bool} {nam
   · exact stays_notCovered
   · intro r h
     obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
-    exact fades_within s name _ ▸ passOver_within r h
+    have k := passOver_within r h
+    rw [fades_within] at k
+    exact k
 
 theorem alterOf_within {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
     Stays s.within (s.alterOf place name quiet actions) := by

@@ -641,7 +641,7 @@ def clusterTypes : List String :=
 
 /-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` が挙げる列。 -/
 def clusterColumns (texts : List String) : List LayoutColumn :=
-  (texts.flatMap fun s => (clauseColumns s).getD []).map (⟨·, clusterTypes⟩)
+  (texts.flatMap fun s => (clauseColumns s).getD []).map fun n => { name := n, types := clusterTypes }
 
 /-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` についての報告。列の名前の並びとして読めないものと、BigQuery の上限（4 つ）を
 超える列。`loc` は、書かれた設定の名前。 -/

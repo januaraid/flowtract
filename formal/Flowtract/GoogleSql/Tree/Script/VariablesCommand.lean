@@ -205,6 +205,7 @@ def Original.readsB (τ : VarTypes) (n : Nat) : Original → Original → Bool
   | .other (.drop m q), .other (.drop m' q') => decide (m = m') && decide (q = q')
   | .other (.assert ⟨o, s, false⟩), .other (.assert ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
   | .other (.query false ⟨o, s, false⟩), .other (.query false ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
+  | .other (.gated f (.query false ⟨o, s, false⟩)), .other (.gated f' (.query false ⟨o', s', false⟩)) => decide (f = f') && decide (o = o') && Scan.readsB τ n s s'
   | _, _ => false
 
 theorem Original.readsB_sound {n : Nat} {a b : Original} (h : Original.readsB τ n a b = true) : Original.Reads τ a b.command := by
@@ -240,6 +241,9 @@ theorem Original.readsB_sound {n : Nat} {a b : Original} (h : Original.readsB τ
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨rfl, h5⟩ := h
     exact .query fun V hV => Scan.readsB_sound hV _ h5
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, h5⟩ := h
+    exact .gatedQuery fun V hV => Scan.readsB_sound hV _ h5
   · cases h
 
 /-- 意味: `Command.Made` の検査。 -/

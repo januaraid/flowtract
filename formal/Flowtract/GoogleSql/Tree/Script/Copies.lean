@@ -35,7 +35,9 @@ theorem setOptions_copied {s : Scope} {place : Option String} {view : Bool} {nam
   · exact retains_notCovered
   · refine fun r h => retains_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h
-    exact fades_copied s name _ ▸ passOver_copied r h
+    have k := passOver_copied r h
+    rw [fades_copied] at k
+    exact k
 
 theorem alterOf_copied {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
     LeavesAll Scope.copied s.copied (s.alterOf place name quiet actions) := by
@@ -51,8 +53,9 @@ theorem functionOf_copied {s : Scope} {f : RawFunction} : LeavesAll Scope.copied
   retains
   all_goals exact retains_ok fun _ h => h
 
-theorem made_copied {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} (h : s0.copied ⊆ s.copied) :
-    s0.copied ⊆ (if c then s else (s.replacing asks temp n w).withTable t).copied := by
+theorem made_copied {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} {filter timed : Bool} {laid : SplitForm}
+    (h : s0.copied ⊆ s.copied) :
+    s0.copied ⊆ (if c then s else ((s.needing filter timed laid).replacing asks temp n w).withTable t).copied := by
   split
   · exact h
   · exact h
@@ -68,29 +71,6 @@ theorem inherited_copied {s : Scope} {what name source : String} {cols : List (S
 
 theorem began_copied (s : Scope) (n : String) (os : List RawOption) : (s.began n os).copied = s.copied := by
   unfold Scope.began Scope.fades; dsimp only; split <;> split <;> rfl
-
-/-- 意味: LIKE に書かれた、元のテーブルの名前。LIKE が無ければ「なし」。 -/
-def likeWritten : Option RawLike → Option String
-  | some (some a, _, _) => some a
-  | _ => none
-
-/-- 意味: LIKE、COPY、CLONE の元として、CREATE TABLE の文に書かれたテーブルの名前。どれも無ければ「なし」。 -/
-def RawTable.source? (c : RawTable) : Option String :=
-  match c.2.1.1.or c.2.1.2 with
-  | some (.table _ n _ _) => some n
-  | some _ => none
-  | none => likeWritten c.1.2.2.2.2.1
-
-theorem likeName_written {l : Option RawLike} {o : Option String} (h : likeName l = .ok o) : likeWritten l = o := by
-  unfold likeName at h
-  split at h
-  · cases h; rfl
-  · cases h; rfl
-  · rename_i a i b
-    by_cases e : a = b ∧ i = 0
-    · rw [ite_eq_left e] at h; cases h; rfl
-    · rw [ite_eq_right e] at h; cases h
-  · cases h
 
 theorem copied_grown {s s1 s2 : Scope} {n : String} (h1 : s1.copied = s.copied) (h2 : s2.copied = s1.copied ++ [n]) : s.copied ++ [n] ⊆ s2.copied := by
   rw [h2, h1]; exact fun _ h => h
@@ -175,7 +155,7 @@ theorem steps_copied {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V 
 /-- What is seen after a statement is what its steps leave, as far as the sources of copies go. -/
 theorem item_sources {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.copied = x.2.copied := by
-  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact ⟨z, p.steps, unzoned_copied z.2⟩
 
 theorem item_copied {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : s.copied ⊆ r.2.copied := by

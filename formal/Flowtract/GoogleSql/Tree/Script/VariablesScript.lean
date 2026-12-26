@@ -343,6 +343,7 @@ inductive Original.Reads (τ : VarTypes) : Original → Command → Prop
   | drop {n quiet} : Original.Reads τ (.other (.drop n quiet)) (.drop n quiet)
   | assert {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.assert ⟨out, s, false⟩)) (.assert ⟨out, s', false⟩)
   | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query false ⟨out, s, false⟩)) (.query false ⟨out, s', false⟩)
+  | gatedQuery {f out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.gated f (.query false ⟨out, s, false⟩))) (.gated f (.query false ⟨out, s', false⟩))
 
 /-- 意味: `τ` に見える変数は、どれも `τ'` に、同じ型で見えること。 -/
 def VarTypes.Within (τ τ' : VarTypes) : Prop := ∀ n t, τ n = some t → τ' n = some t
@@ -538,6 +539,18 @@ theorem Original.Step.reads {st : State} {E T w c res} (hP : Helpers M) (h : st.
       cases he with
       | run _ h3 => cases h3 with | query h3 => exact .run trivial (.query (put h1 h3))
       | fail _ h3 => cases h3 with | queryErr h3 => exact .fail trivial (.queryErr (put h1 h3))
+      | there h2 | keep h2 => cases h2
+  | gatedQuery h1 =>
+    left
+    cases he with
+    | other he =>
+      cases he with
+      | run _ h3 => cases h3 with
+        | taken h6 h7 h3 => cases h3 with | query h3 => exact .run trivial (.taken h6 h7 (.query (put h1 h3)))
+        | skipped h6 h7 => exact .run trivial (.skipped h6 h7)
+      | fail _ h3 => cases h3 with
+        | taken h6 h7 h3 => cases h3 with | queryErr h3 => exact .fail trivial (.taken h6 h7 (.queryErr (put h1 h3)))
+        | flagErr h6 => exact .fail trivial (.flagErr h6)
       | there h2 | keep h2 => cases h2
 
 theorem lookup_app {α : Type} {l m : List (String × α)} {n : String} : (l ++ m).lookup n = (l.lookup n).or (m.lookup n) := by

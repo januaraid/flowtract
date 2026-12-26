@@ -82,7 +82,7 @@ def clearEffect : String := "takes the expiration of its partitions away"
 
 /-- 意味: 分割の期限を設定する文についての前提の文の終わり。 -/
 def fadeEnding : String :=
-  " lets the rows of old partitions disappear from then on; the formal model allows for that. Confirm outside that the statement succeeds: the permission is given, and the table is partitioned by time."
+  " lets the rows of old partitions disappear from then on; the formal model allows for that. Confirm outside that the statement succeeds: the permission for it is given."
 
 /-- 意味: 分割の期限を設定する文についての前提の文。引数は、文が言うことと、対象。 -/
 def fadeNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ fadeEnding

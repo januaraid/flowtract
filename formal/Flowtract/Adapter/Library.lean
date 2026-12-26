@@ -245,10 +245,10 @@ another node makes or reads. Only what stands before the first such character is
 /-- 意味: `made` の、テーブルの名前と、それを作るものの組のうち、名前の表すものが分からないもの（`Schema.unsure`）。 -/
 def unsureTables (made : List (String × String)) : List (String × String) := made.filter fun w => Schema.unsure w.1
 
-/-- 意味: 名前の表すものが分からないテーブル `ws` のどれかが、ノード `n` の作るテーブルか、読むと宣言されたテーブルでありうるときの、`n` を断る理由。 -/
+/-- 意味: 名前の表すものが分からないテーブル `ws` のどれかが、ノード `n` の作るテーブル（ツールの途中のテーブルも）か、読むと宣言されたテーブルでありうるときの、`n` を断る理由。 -/
 def unsureReasons (ws : List (String × String)) (n : RawNode) : List (String × String) :=
   let lower (s : String) := s.toList.map Char.toLower
-  ws.flatMap fun w => ((n.name :: n.declaredDeps).eraseDups.filter fun d => d != w.1 && Schema.mayStandFor (lower w.1) (lower d)).map fun d =>
+  ws.flatMap fun w => ((n.name :: n.declaredDeps ++ n.helpers).eraseDups.filter fun d => d != w.1 && Schema.mayStandFor (lower w.1) (lower d)).map fun d =>
     ("the project makes a table under a name that can stand for " ++ d ++ ", which this node makes or reads", "the name " ++ Json.quote w.1 ++ " of " ++ Json.quote w.2 ++
       ", written between backquotes as it is, may denote another name (a backslash begins an escape); give it a name without backquotes, backslashes, control characters, $ and *")
 
