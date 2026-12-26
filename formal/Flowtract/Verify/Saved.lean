@@ -1557,6 +1557,7 @@ Japanese, the build stops here. -/
 #guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
 #guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1 && (ReportJa.pairs (premiseJson (.noInterference []))).length == 1
 #guard (ReportJa.ja (GoogleSql.Tree.templateNote "p.d.f")).isSome
+#guard (ReportJa.ja (GoogleSql.Tree.contractedNote "p.d.f")).isSome
 #guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
 #guard ([GoogleSql.Tree.grantEffect, GoogleSql.Tree.optionEffect, GoogleSql.Tree.alterEffect].map (GoogleSql.Tree.passedNote "GRANT a TO b: c" "p.d.t") ++
     [GoogleSql.Tree.fadeNote "ALTER TABLE SET OPTIONS (partition_expiration_days = 3)" "p.d.t", GoogleSql.Tree.historyNote "p.d.t",
@@ -1572,7 +1573,11 @@ Japanese, the build stops here. -/
 #guard ([some .before, some .after, some .header, some .declaration, some .operation, some .library] : List (Option Adapter.Role)).all fun r =>
   [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa ("line 3, column 1 of " ++ Adapter.placeName r 2 (Adapter.runWords p)) |>.startsWith "行 3、文字 1、"
 #guard (ReportJa.ja (Translate.textCallsNote ["p.d.f", "p.d.g"])).any fun s => (s.splitOn "[p.d.f, p.d.g]").length == 2
+#guard [true, false].all fun even => (ReportJa.ja (GoogleSql.Tree.modeNote "p.d.t" even)).any fun s => (s.splitOn "p.d.t").length == 2
 #guard [true, false].all fun own => (ReportJa.ja (Translate.takenNote "p.d.t" own)).any fun s => (s.splitOn "p.d.t").length == 3
+#guard (ReportJa.ja (Translate.takenColumnsNote ⟨"p.d.t", [{ name := "id", type := .int64 }, { name := "tags", type := .string, mode := .repeated }], .never⟩)).any fun s =>
+  (s.splitOn "id INT64 NULLABLE, tags STRING REPEATED").length == 2
+#guard [true, false].all fun timed => (ReportJa.ja (Translate.splitNote "p.d.t" timed)).any fun s => (s.splitOn "p.d.t").length == 3
 #guard (GoogleSql.Tree.rolesNotes ["projects/p/roles/a", "organizations/1/roles/b"]).all fun n => (ReportJa.ja n).isSome
 #guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++

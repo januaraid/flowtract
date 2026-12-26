@@ -762,6 +762,68 @@ def fault (i : Input) : Option Cli.Outcome :=
       else some (.input (.artifact
         "the declared input tables, the contracts, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
 
+/-- **What ends a run by the requirement system alone**: the branches of `fault` that look at nothing but the system and the shapes of the
+constants it names. The verifier asks it after the first phase of the build, before the SQL is translated and the proofs are built.
+
+意味: `fault` の事情のうち、要件体系と、それが挙げる定数の形だけで決まるもの。正常実行のための識別子の使用、読み取れない要件の文、
+出力の列の問題。無ければ「なし」。 -/
+def systemFault? (consts : List Spec.ConstInfo) (s : Spec.System) : Option Cli.Outcome :=
+  if s.propositions.any (·.id == Spec.normalExecutionId) then some (.input (.artifact (Spec.Problem.describe .reservedProposition)))
+  else if s.requirements.any (·.id == Spec.normalExecutionId) then some (.input (.artifact (Spec.Problem.describe .reservedRequirement)))
+  else if (s.statementFaults consts).isEmpty = false then
+    some (.input (.artifact ("; ".intercalate ((s.statementFaults consts).map Spec.Problem.describe))))
+  else none
+
+/-- 題名: 要件体系だけで決まる終わり方は、検証の全体の終わり方と同じである
+
+**Asked early, the answer is the one of the whole run**: where the checks before it in `fault` find nothing, the run ends in exactly this
+way; in no case does it go on to a report.
+
+変数:
+* `i` — 検証の入力
+* `o` — 要件体系だけで決まった終わり方 -/
+theorem fault_of_systemFault {i : Input} {o : Cli.Outcome} (h : systemFault? i.consts i.system = some o) :
+    (checkFailure i = none → certificateFailure i.certificates = none → deliverable i = true → fault i = some o) ∧ fault i ≠ none := by
+  have key : checkFailure i = none → certificateFailure i.certificates = none → deliverable i = true → fault i = some o := by
+    intro h1 h2 h3
+    unfold systemFault? at h
+    unfold fault
+    simp only [h1, h2, h3]
+    split at h
+    · rename_i a; simpa [a] using h
+    · split at h
+      · rename_i a b; simpa [a, b] using h
+      · split at h
+        · rename_i a b c; simpa [a, b, c] using h
+        · cases h
+  refine ⟨key, fun hn => ?_⟩
+  by_cases h1 : checkFailure i = none
+  · by_cases h2 : certificateFailure i.certificates = none
+    · by_cases h3 : deliverable i = true
+      · rw [key h1 h2 h3] at hn; cases hn
+      · unfold fault at hn; simp [h1, h2, h3] at hn
+    · obtain ⟨d, hd⟩ := Option.ne_none_iff_exists'.1 h2
+      unfold fault at hn; simp [h1, hd] at hn
+  · obtain ⟨d, hd⟩ := Option.ne_none_iff_exists'.1 h1
+    unfold fault at hn; simp [hd] at hn
+
+/-- 題名: 要件体系だけで決まる終わり方は、定数の形だけで決まる
+
+変数:
+* `c`、`c'` — 名前で挙げられた定数の一覧。例: 内容の識別値を求める前のものと、求めた後のもの
+* `s` — 要件体系 -/
+theorem systemFault_shapes {c c' : List Spec.ConstInfo} (s : Spec.System)
+    (h : ∀ n, (Spec.lookup c n).map (·.shape) = (Spec.lookup c' n).map (·.shape)) : systemFault? c s = systemFault? c' s := by
+  have hs : Spec.statedColumns c = Spec.statedColumns c' := by
+    funext n; have := h n; unfold Spec.statedColumns
+    cases h1 : Spec.lookup c n <;> cases h2 : Spec.lookup c' n <;> simp_all
+  have hp : Spec.statementProblem c = Spec.statementProblem c' := by
+    funext n; have := h n; unfold Spec.statementProblem
+    cases h1 : Spec.lookup c n <;> cases h2 : Spec.lookup c' n <;> simp_all
+  have hf : s.statementFaults c = s.statementFaults c' := by
+    unfold Spec.System.statementFaults Spec.System.columnProblems Spec.System.outputColumns; rw [hs, hp]
+  unfold systemFault?; rw [hf]
+
 /-- **The outcome of a verification**, for a library `L`.
 
 意味: 検証の結果。検査そのものが失敗していれば処理の失敗、入力が使えなければ入力の誤り、そうで

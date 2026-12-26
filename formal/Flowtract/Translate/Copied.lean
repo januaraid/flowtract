@@ -28,7 +28,8 @@ structure HandsOverNothing (n : RawNode) (tables : List Schema.Table) (source : 
 /-- What `checkScopes` accepts, one check after the other. -/
 theorem checkScopes_ok {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {scopes : List Scope}
     (h : checkScopes n tables own scopes = .ok ()) {s : Scope} (hs : s ∈ scopes) :
-    (n.kind ≠ .operation → s.fading = []) ∧ copiedLimit n tables s = none ∧ ∀ o t, own = some o → s.table? n.name = some t → o.difference t = none := by
+    (n.kind ≠ .operation → s.fading = []) ∧ copiedLimit n tables s = none ∧ (∀ o t, own = some o → s.table? n.name = some t → o.difference t = none) ∧
+      copiesFit n own scopes = true := by
   unfold checkScopes at h
   split at h
   · cases h
@@ -41,7 +42,10 @@ theorem checkScopes_ok {n : RawNode} {tables : List Schema.Table} {own : Option 
       split at h
       · cases h
       · rename_i hd
-        refine ⟨fun hk => ?_, List.findSome?_eq_none_iff.1 hc s hs, fun o t ho ht => ?_⟩
+        split at h
+        case isFalse => cases h
+        rename_i hp
+        refine ⟨fun hk => ?_, List.findSome?_eq_none_iff.1 hc s hs, fun o t ho ht => ?_, hp⟩
         · refine Classical.byContradiction fun hn => hf ?_
           rw [Bool.and_eq_true]
           exact ⟨by simpa using hk, List.any_eq_true.2 ⟨s, hs, by simpa using hn⟩⟩
@@ -175,11 +179,77 @@ theorem step_defaults {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   obtain ⟨tables, hs, hp⟩ := hp hq
   refine ⟨tables, hs, fun path before texts ht => ?_⟩
   obtain ⟨commands, s, own, hj, ⟨e, extra, scopes, -, hm, hc⟩, hu⟩ := hp path before texts ht
-  obtain ⟨b1, -, b3⟩ := checkScopes_ok hc hm
+  obtain ⟨b1, -, b3, -⟩ := checkScopes_ok hc hm
   refine ⟨commands, s, hj, b1, fun o again ho after ha hcols k hk => difference_none ?_ hcols hk⟩
   obtain ⟨o', e1, e2, e3⟩ := hu o again ho
   have := b3 o' after e1 ha
   unfold GoogleSql.Tree.ScopeTable.difference GoogleSql.Tree.ScopeTable.initial at this ⊢
   rwa [e2, e3] at this
+
+/-- What `copiesFit` says of one of the scripts. -/
+theorem copiesFit_left {n : RawNode} {own : Option GoogleSql.Tree.ScopeTable} {scopes : List Scope} (h : copiesFit n own scopes = true) (hn : n.copySource.isSome = true)
+    {s : Scope} (hs : s ∈ scopes) :
+    ∃ t, s.table? n.name = some t ∧ t.steady = true ∧ t.laid.1.1 ≠ [] ∧ ∀ x ∈ s.replaced, x.1 = n.name → x.2 = some t.laid := by
+  unfold copiesFit at h
+  have hn : n.copySource.isNone = false := by rw [← Option.not_isSome, hn]; rfl
+  rw [hn, Bool.false_or] at h
+  cases own with
+  | none => cases h
+  | some o =>
+  rw [Option.any_some] at h
+  simp only [Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨⟨h1, h2⟩, -⟩, h3⟩ := h
+  obtain ⟨h3, h4⟩ := h3 s hs
+  cases ht : s.table? n.name with
+  | none => rw [ht] at h3; cases h3
+  | some t =>
+    rw [ht] at h3
+    have h3 : t.form = _ := of_decide_eq_true h3
+    simp only [GoogleSql.Tree.ScopeTable.form, h1, ite_true] at h3 h4
+    split at h3
+    · rename_i hy
+      refine ⟨t, rfl, hy, fun e => ?_, fun x hx e => ?_⟩
+      · rw [← Option.some.inj h3, e] at h2; simp at h2
+      · have := h4 x hx
+        simp only [e, bne_self_eq_false, Bool.false_or, decide_eq_true_eq] at this
+        rw [this, h3]
+    · cases h3
+
+/-- **The copy jobs find the partitioning of the settings.**
+
+題名: 渡された変換で、分割を複製のジョブで置き換えるノードのどのスクリプトも、分割されたテーブルを残し、スクリプトの文が、前からあるかもしれないその名前のテーブルを置き換えるときに書いた分割とクラスタ化は、残したものと同じである
+
+dbt は copy_partitions で、中間テーブルの分割を、対象のテーブルの同じ分割へ複製する。ツールの作成の文は、設定の分割とクラスタ化を書く。後のフックがテーブルを作り直して分割を変えると、次の実行の複製は、違う形のテーブルへ書くことになる。
+
+述べていないこと: 実行の前に在るテーブルの分割が、設定のとおりであること。複製のジョブが成功すること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `ds`、`cs`、`raw` — 記述子と、渡された契約の全体と、成果物から読み取ったノード
+* `tables` — 解析のときに宣言した表
+* `path` — 実行の種類。例: `create`
+* `before` — 最初の文の前に見えるもの
+* `texts` — ジョブの文字列
+* `commands`、`s` — 読んだ文の並びと、最後の文の後に見えるもの
+* `after` — スクリプトの後の、ノードのテーブル
+* `x` — 置き換えたテーブルの名前と、文が書いた分割とクラスタ化 -/
+theorem step_copy_split {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → raw.copySource.isSome = true →
+      ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw ∧
+        ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw path before texts →
+          ∃ commands s after, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧ s.table? raw.name = some after ∧
+            after.steady = true ∧ after.laid.1.1 ≠ [] ∧ ∀ x ∈ s.replaced, x.1 = raw.name → x.2 = some after.laid := by
+  obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passes h
+  refine ⟨rep, ds, cs, h1, h2, h3, fun n hn' => ?_⟩
+  obtain ⟨raw, a1, a2, hp⟩ := hn n hn'
+  refine ⟨raw, a1, a2, fun hq hr => ?_⟩
+  obtain ⟨tables, hs, hp⟩ := hp hq
+  refine ⟨tables, hs, fun path before texts ht => ?_⟩
+  obtain ⟨commands, s, own, hj, ⟨e, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
+  obtain ⟨t, k⟩ := copiesFit_left (checkScopes_ok hc hm).2.2.2 hr hm
+  exact ⟨commands, s, t, hj, k⟩
 
 end Flowtract.Translate

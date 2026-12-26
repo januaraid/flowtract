@@ -119,6 +119,7 @@ import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Tree.Script.Replaced
+import Flowtract.GoogleSql.Tree.Script.Origin
 import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.AimShape
 import Flowtract.GoogleSql.Tree.Script.Undone
