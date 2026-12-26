@@ -127,6 +127,15 @@ reading_phrase pcOnlyRead (ws after : List Adapter.Word) : "前の語{ws}と後�
   note "前の語は、名前に近い順に並ぶ。FROM、JOIN、SELECT などと、コンマ、括弧、等号などの後がそうである。DELETE FROM の後は、そうでない。" := Adapter.onlyRead ws after
 reading_phrase pcWriterLayouts (x : Adapter.Writer) (w : String) : "{x}の、テーブル{w}を CREATE OR REPLACE TABLE で作り直す文が書く、分割とクラスタ化の句" := x.layouts w
 reading_phrase pcReadingWriters (r : Adapter.Reading) : "{r}の、成果物の要素のそれぞれが送る SQL" := r.writers
+reading_phrase pcRawOrigin (n : Adapter.RawNode) : "{n}を読み取った、成果物の要素の名前"
+  note "ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。" := n.origin
+reading_phrase pcRawSentFor (n : Adapter.RawNode) : "{n}に前後の文があるビューの名前（ほかのノードでは値なし）" := n.sentFor
+reading_phrase pcRawApart (n : Adapter.RawNode) (ds : List String) : "{n}を、前後の文が書くほかのテーブルがあるビューなら、その文だけを持つノードと、ビュー（宣言された依存先：{ds}）との 2 つにしたもの"
+  note "ほかのノードは、そのまま 1 つである。" := Adapter.RawNode.apart ds n
+reading_phrase pcSentJobs (jobs : List (List Adapter.Piece)) : "ジョブの並び{jobs}のうち、ほかのテーブルを書くジョブと、作る文だけにしたほかのジョブ" := Adapter.sentJobs jobs
+reading_phrase pcViewJobs (jobs : List (List Adapter.Piece)) : "ジョブの並び{jobs}の、ほかのテーブルを書くジョブから、作る文のほかを除いたもの" := Adapter.viewJobs jobs
+reading_phrase pcRunsSent (r : Adapter.Runs) : "{r}のうち、ほかのテーブルを書くジョブと、作る文だけにしたほかのジョブ" := r.each Adapter.sentJobs
+reading_phrase pcRunsView (r : Adapter.Runs) : "{r}の、ほかのテーブルを書くジョブから、作る文のほかを除いたもの" := r.each Adapter.viewJobs
 reading_phrase pcWritersLooked (xs : List Adapter.Writer) (n : Adapter.RawNode) : "{n}の、前後の文が書くほかのテーブルをほかにだれが書くかの記録が、{xs}の文字列を調べたとおりである" := n.Looked xs
 reading_phrase pcReplaceableText (w : String) : "テーブル{w}が前から在れば、置き換えられるものであるという、外部で確認する前提の文" := Translate.replaceableText w
 reading_phrase pcBesideNotes (n : Adapter.RawNode) (s : Tree.Stage) (ss : List Tree.Scope) :
