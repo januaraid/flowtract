@@ -768,7 +768,7 @@ formal model. What it rests on and does not establish:
   script, by the places the analyzer states. Checked before the request, on the written text: a function that stays calls no temporary one that the script made before it (BigQuery
   refuses that order; a temporary function made after it can be called, by BigQuery as well). That the text of a body is the one of a CREATE FUNCTION of the same script is proved
   (`Translate.step_called`). Where such a function has an external contract, the contract is used and the body is not read (`GoogleSql.Tree.contractedNote`). For a function whose parameters all have types none of this is used: its call is replaced by rules of this specification, and compared (`GoogleSql.Tree.item_rewritten`).
-  A script that defines such a function says so among the premises of its node (`GoogleSql.Tree.templateNote`).
+  A node whose statements name such a function says so among its premises (`GoogleSql.Tree.templateNote`).
 * **Scripts.** Where a node sends more than one statement, the analyzer parses the text (`GoogleSql.Analyzer.scriptRequest`) and
   `GoogleSql.Tree.Script.items` cuts it at the places the analyzer states. Proved: the statements stand in the text in their order, and nothing but
   white space, comments, `;` and the words of IF, CASE, loops and blocks stands around them and the conditions (`GoogleSql.Tree.items_cover`; the rounds of a loop
