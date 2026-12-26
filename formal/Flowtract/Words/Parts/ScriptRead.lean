@@ -114,7 +114,7 @@ reading_phrase srKnowsKeys (t : String) (l : List (String × Tree.KeyFact)) : "{
 reading_noun srRawKey : "宣言されたキーの写し" := Tree.RawKey
 reading_phrase srActAddKey (q : Option Bool) (k : Tree.RawKey) (t : Option Tree.RawLike) : "キー{k}の宣言を加える操作（IF NOT EXISTS：{q}、テーブル：{t}）" := Tree.RawAction.addKey q k t
 reading_phrase srActDropKey (q : Option Bool) (n : Option String) : "キー{n}（値なしは主キー）の宣言を消す操作（IF EXISTS：{q}）" := Tree.RawAction.dropKey q n
-reading_phrase srActIsKey (a : Tree.RawAction) : "{a}が、キーの宣言についての操作かどうか" := a.isKey
+reading_phrase srActIsKey (a : Tree.RawAction) : "{a}が、キーの宣言についての操作かどうか" := a.keys
 reading_phrase srActKeyText (b : Bool) (a : Tree.RawAction) : "キーの宣言についての操作{a}を書いたもの（全部を書くか：{b}、ほかの操作では値なし）" := a.keyText b
 reading_phrase srConstraintNotes (n : String) (as : List Tree.RawAction) : "{as}がテーブル{n}に加えるキーについて、外で確かめることの文の一覧" := Tree.constraintNotes n as
 reading_phrase srKeyColumns (k : Tree.RawKey) : "{k}の列の名前" := k.columns

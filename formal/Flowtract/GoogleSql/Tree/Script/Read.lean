@@ -2555,11 +2555,6 @@ def RawAction.reshapes : RawAction → Bool
   | .add .. | .drop .. | .rename .. | .retype .. => true
   | _ => false
 
-/-- 意味: 列を足すか消す操作であること。BigQuery は、`ALTER TABLE IF EXISTS` にこの操作を書いた文を拒む。 -/
-def RawAction.adjusts : RawAction → Bool
-  | .add .. | .drop .. => true
-  | _ => false
-
 /-- 意味: 操作が、列の設定、NOT NULL、既定の値だけを変えること。 -/
 def RawAction.annotates : RawAction → Bool
   | .columnOptions .. | .dropRequired .. | .setDefault .. | .dropDefault .. => true
@@ -2569,6 +2564,14 @@ def RawAction.annotates : RawAction → Bool
 def RawAction.keys : RawAction → Bool
   | .addKey .. | .dropKey .. => true
   | _ => false
+
+/-- 意味: 列の並び、名前、型か、キーの宣言を変える操作であること。BigQuery は、`ALTER TABLE IF EXISTS` にこの操作を書いた文を拒む。 -/
+def RawAction.adjusts (a : RawAction) : Bool := a.reshapes || a.keys
+
+/-- 意味: `ALTER TABLE IF EXISTS` に `RawAction.adjusts` の操作を書いた文を断る理由と、代わりの書き方。 -/
+def quietly : String × String :=
+  ("IF EXISTS of the table with a change of its columns, their names or types, or its keys, which BigQuery refuses in every run",
+    "ALTER TABLE without IF EXISTS (of a column or a key, IF EXISTS and IF NOT EXISTS can be written)")
 
 /-- 意味: 操作が、既定の値を決めるか消すこと。 -/
 def RawAction.givesDefault : RawAction → Bool
@@ -2815,14 +2818,9 @@ where
     else if q.getD false || hasKey? name k ks = some false then .ok ((name, .key k (some cs)) :: ks)
     else notCovered "ALTER TABLE" ("ADD of " ++ what ++ " to " ++ name ++ ", which has one already, or can have that of an earlier run; BigQuery then refuses the statement") kept
 
-/-- 意味: 操作が、主キーか外部キーの宣言についてのものであること。 -/
-def RawAction.isKey : RawAction → Bool
-  | .addKey .. | .dropKey .. => true
-  | _ => false
-
 /-- 意味: テーブル `name`（`view` ならビュー）についての操作の後で、キーについて分かっていること。対象は、見えているテーブルで、ビューでも一時テーブルでもない。IF EXISTS と書かれ、無いと分かっているテーブルについては、何も変わらない。 -/
 def Scope.rekeyed (s : Scope) (view gone : Bool) (name : String) (actions : List RawAction) : V (List (String × KeyFact)) :=
-  if !actions.any (·.isKey) || gone then .ok s.keys
+  if !actions.any (·.keys) || gone then .ok s.keys
   else if view then notCovered "ALTER VIEW" "a key" "a key of a table"
   else match s.table? name with
   | none => outside
@@ -2863,7 +2861,7 @@ def Scope.setOptions (s : Scope) (place : Option String) (view : Bool) (name : S
   let os := actions.flatMap (·.only?.getD [])
   if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
     notCovered kind ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
-  else withReasons ((if combined actions then [] else [.value "script" kind uncombined.1 uncombined.2]) ++ actions.flatMap (·.columnReasons) ++ alterReasons (!view) (os.filter (!expiresPartitions ·)) ++ (os.filter expiresPartitions).filterMap (fun o => valueReason o.2.1 o.2.2.1) ++
+  else withReasons ((if combined actions then [] else [.value "script" kind uncombined.1 uncombined.2]) ++ (if quiet && !view && actions.any (·.adjusts) then [.value "script" kind quietly.1 quietly.2] else []) ++ actions.flatMap (·.columnReasons) ++ alterReasons (!view) (os.filter (!expiresPartitions ·)) ++ (os.filter expiresPartitions).filterMap (fun o => valueReason o.2.1 o.2.2.1) ++
       ((s.table? name).toList.flatMap fun t => expiryReasons kind (os.any expiresPartitions) t.laid)) do
     let keys ← (mapV (fun t => mapV t.hasColumnOf actions) (s.table? name).toList).bind fun _ => s.rekeyed view (quiet && !view && s.lacks name) name actions
     ((Scope.needing { s with keys } false (os.any expiresPartitions) (s.laidOf name)).fades name os).passOver kind name (optionNotes (quiet && !view && s.lacks name) place kind name actions) (if view then "VIEW" else "TABLE") quiet
@@ -3109,7 +3107,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .alter view (path, actions, quiet) =>
     if actions.all (·.only?.isSome) then s.setOptions place view (pathName path) actions (quiet.getD false)
     else if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
-    else if quiet.getD false && actions.any (·.adjusts) then notCovered "ALTER TABLE" "IF EXISTS of the table with ADD COLUMN or DROP COLUMN, which BigQuery refuses in every run" "ALTER TABLE without IF EXISTS (of a column, IF EXISTS and IF NOT EXISTS can be written)"
+    else if quiet.getD false && actions.any (·.adjusts) then notCovered "ALTER TABLE" quietly.1 quietly.2
     else (s.alterOf place (pathName path) (quiet.getD false) actions).map fun r =>
       (r.1, { r.2 with notes := r.2.notes ++ (RawStmt.alter view (path, actions, quiet)).passedNotes s place })
   | .options path os quiet => s.setOptions place false (pathName path) [.options os] (quiet.getD false)
