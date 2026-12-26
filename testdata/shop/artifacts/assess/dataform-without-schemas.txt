@@ -16,6 +16,8 @@ WHAT TO DO NEXT (in the order in which one step can depend on another, not by im
     bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json
   (in PowerShell inside cmd /c "…"; the query can cost money; datasets in different locations need one query each,
   the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>
+  For a table (not a view) with a STRING inside a STRUCT take bq show at once: the query does not give the collation of such a
+  field, and flowtract import-bq-schema, which later makes the declarations in the Lean project from the same file, asks for it.
   Without bq, the user can run the query in the BigQuery console and save the result as a JSON file.
     SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type, collation_name
     FROM `flowtract-fixture.raw.INFORMATION_SCHEMA.COLUMNS`
@@ -46,14 +48,14 @@ Final tables (17 of 21 tables and views):
 Contracts that could be declared (for a table function or a model, the columns that are handed over stand in the compiled SQL):
   flowtract-fixture.mart.jit_event_summary: a program makes this table, not a query. Flowtract does not read the program; declare an external contract of the form table with the callee node:flowtract-fixture.mart.jit_event_summary that says what the rows of the table are
 
-What stands in the way (feature — class — nodes, final tables):
+What stands in the way of a final table (feature — class — nodes, final tables; the obstacles of every other node stand in the list of the nodes below):
   schema of an external input table not given — cannot be determined — 13, 17
       in flowtract-fixture.mart.orders_current, flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.order_events_log, flowtract-fixture.staging.stg_customers, flowtract-fixture.staging.stg_orders, …
   output columns of an upstream node not known — cannot be determined — 11, 11
       in flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.daily_revenue_mv, flowtract-fixture.mart.events_protected, flowtract-fixture.mart.js_defined_table, …
   model or program without an external contract — additional definition needed — 1, 1
       in flowtract-fixture.mart.jit_event_summary
-  part of a statement that was not examined in full — cannot be determined — 12, 12
+  part of a statement that was not examined in full — cannot be determined — 11, 12
       in flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.events_incremental_ops, flowtract-fixture.mart.events_insert_overwrite, flowtract-fixture.mart.events_merge_predicates, …
 
 Used by the SQL (feature — nodes):
@@ -176,12 +178,13 @@ Warnings of the reading (to be confirmed outside Flowtract):
   setting_premise: flowtract-fixture.mart.events_partitioned: bigquery.clusterBy: An existing table of this name has the same clustering as declared here; otherwise replacing it can fail.
   setting_premise: flowtract-fixture.mart.events_partitioned: bigquery.requirePartitionFilter: Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails.
   setting_premise: flowtract-fixture.mart.events_protected: onSchemaChange: The columns of the existing table are those of the query. Otherwise the tool fails (FAIL) or adds and removes columns of the table (EXTEND, SYNCHRONIZE), and the state after the run is another one.
-  disabled_table_is_input: flowtract-fixture.mart.disabled_table: This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, it has the declared schema, and nothing writes it during the run, the actions it depends on included. The processing that makes its rows is no part of what is verified: its query in the compile result is not used and says nothing about them. If the table has a partition expiration (from an earlier run, a default of its dataset or a change by hand), rows go on being deleted by age: state it in the declared schema (expires).
+  disabled_table_is_input: flowtract-fixture.mart.disabled_table: This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, and it has the declared schema. Its rows may change between two statements of a run; what is assumed of them has to hold whenever a statement reads them. The processing that makes its rows is no part of what is verified: its query in the compile result is not used and says nothing about them. If the table has a partition expiration (from an earlier run, a statement of another action, such as an operation or the postOps of another table, a default of its dataset, or a change by hand), rows go on being deleted by age: state it in the declared schema (expires).
 
-To be confirmed outside Flowtract for every table (in short; in full in outsidePremises of --format json):
-  The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run (variables, target, flags).
-  No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure.
-  The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: their texts, their order and their division into jobs, including the statements before and after the query of a node.
+To be confirmed outside Flowtract, for all these tables together (translate and verify name those of one table; in short; in full in outsidePremises of --format json):
+  The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings with which it is run (Dataform: the settings of the project and every override of them, compilation variables among them; dbt: the variables, the target and the flags, except that the result given with --compiled-full-refresh is compiled with the full-refresh flag on purpose).
+  Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces or drops a function that the SQL of the closure calls, directly or through another function.
+  The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: the same texts, order and division into jobs, including the statements before and after the query of a node.
+  When a job of several statements stops part way, it is not sent again: the statements already carried out would be carried out twice (Dataform can repeat the script of a table after an internal error of BigQuery and with --action-retry-limit; dbt can repeat a job with job_retries).
   Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies.
   Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table).
 
@@ -192,6 +195,7 @@ How to read this:
   * The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (part of a statement that was not examined in full) and the table counts as cannot be determined too. Where a statement was not analysed (basis syntaxOnly), from the words of the SQL text only: the statement was not analysed, types and implicit conversions are not known, and what was not found is not excluded.
   * Basis provisional: from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded. It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.
   * A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.
+  * Where an obstacle is "not accepted by" BigQuery or dbt itself (refusedBy in the JSON form), the pipeline cannot run as it is written, whatever Flowtract supports: repair it. Without these words nothing is said about whether BigQuery accepts it; above all, a statement the analyzer rejects is not known to be refused by BigQuery.
   * Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.
   * Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.
   * The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline.

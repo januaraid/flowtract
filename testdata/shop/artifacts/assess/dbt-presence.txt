@@ -10,9 +10,6 @@ features:
   - incomplete or unusable declaration of an incremental update
       class: defective input
       blocking: true
-  - kind of node without a formal meaning
-      class: unsupported feature
-      blocking: true
   - model or program without an external contract
       class: additional definition needed
       blocking: true
@@ -160,9 +157,6 @@ features:
   - type ENUM
       inSql: a keyword as an argument, such as the date part DAY
       blocking: false
-  - function defined by a user
-      class: additional definition needed
-      blocking: true
   - another setting
       class: unsupported feature
       blocking: true
