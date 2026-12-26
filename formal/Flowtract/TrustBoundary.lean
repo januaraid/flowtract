@@ -924,7 +924,7 @@ formal model. What it rests on and does not establish:
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
   listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract
-  and for the primary key that a table made with LIKE, COPY or CLONE takes over (`Translate.keyPremises`). Which types and how many columns a key
+  and for the keys that a table made with LIKE, COPY or CLONE takes over (`Translate.keyPremises`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
   constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
   as needing outside confirmation (owner decision of the thirteenth directive). That the rows do not violate a declared key is shown as a premise of the

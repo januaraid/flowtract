@@ -59,12 +59,16 @@ reading_phrase knColumnReasons (c : Tree.RawColumn) : "新しい列{c}の設定�
 reading_noun knSettledFns : "引数の値が実行の前に決まっていれば値も決まっている関数の、名前の一覧" := Tree.beforehandFns
 reading_phrase knSettled (e : Tree.Expr) : "{e}の値が、実行の前に決まっているかどうか" note "定数、スクリプトの変数と、それらからの簡単な計算。" := e.beforehand
 reading_phrase knAllSettled (es : List Tree.Expr) : "{es}のどれもの値が、実行の前に決まっているかどうか" := Tree.Expr.allBeforehand es
-reading_phrase knTableColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (s : Tree.Scan) : "走査{s}のどの行もテーブルの行から作られるときの、テーブルの列から計算した列の番号（WITH の名前についての同じこと：{ws}、ビューについての同じこと：{vs}）" := Tree.Scan.tableColumns vs ws s
-reading_phrase knSideColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (n : Nat) (is : List (Tree.Scan × List Tree.Col)) : "UNION ALL の{n}個の列のそれぞれが、{is}のどの側でもテーブルの列から計算したものかどうか（WITH の名前についての同じこと：{ws}、ビューについての同じこと：{vs}）" := Tree.Scan.sideColumns vs ws n is
+reading_phrase knFixed (e : Tree.Expr) : "{e}が、NULL でない定数かどうか" := e.fixed
+reading_phrase knVaries (is : List Tree.ColId) (e : Tree.Expr) : "{e}が、番号{is}の列をそのまま渡すか、定数にならないと確かめた形で計算したものかどうか" note "その形は、COALESCE、足し算、掛け算、型の変換で、NULL でない定数と合わせたもの。" := e.varies is
+reading_phrase knAnyVaries (is : List Tree.ColId) (es : List Tree.Expr) : "{es}の少なくとも 1 つが、番号{is}の列をそのまま渡すか、定数にならないと確かめた形で計算したもので、残りが NULL でない定数かどうか" := Tree.Expr.anyVaries is es
+reading_phrase knAggVaries (is : List Tree.ColId) (a : Tree.Agg) : "{a}が、番号{is}の列をそのまま渡すか、定数にならないと確かめた形で計算したものの、最大値かどうか" := a.varies is
+reading_phrase knTableColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (s : Tree.Scan) : "走査{s}のどの行もテーブルの行から作られるときの、テーブルの列をそのまま渡すか、定数にならないと確かめた形で計算した列の番号（WITH の名前についての同じこと：{ws}、ビューについての同じこと：{vs}）" := Tree.Scan.tableColumns vs ws s
+reading_phrase knSideColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (n : Nat) (is : List (Tree.Scan × List Tree.Col)) : "UNION ALL の{n}個の列のそれぞれが、{is}のどの側でもテーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものかどうか（WITH の名前についての同じこと：{ws}、ビューについての同じこと：{vs}）" := Tree.Scan.sideColumns vs ws n is
 reading_phrase knJoined (e : Tree.Expr) : "条件{e}の AND でつないだ条件のうち、列と列が等しいというものの、2 つの列の番号の組" := e.joined
-reading_phrase knTableOutput (vs : List (String × Option (List String))) (s : Tree.Stmt) : "問い合わせ文{s}の出力する列のうち、テーブルの列から計算したものの名前（ビューについての同じこと：{vs}）" := s.tableOutput vs
-reading_phrase knViewColumns (ds : List Translate.Done) : "ノード{ds}のうちのビューの名前と、その列のうち、テーブルの列から計算したものの名前の一覧" := Translate.viewColumns ds
-reading_phrase knEntryColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (es : List (String × Tree.Scan)) : "{ws}に、WITH の問い合わせ{es}の名前と、その列がテーブルの列から計算したものかを加えたもの（ビューについての同じこと：{vs}）" := Tree.Scan.entryColumns vs ws es
+reading_phrase knTableOutput (vs : List (String × Option (List String))) (s : Tree.Stmt) : "問い合わせ文{s}の出力する列のうち、テーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものの名前（ビューについての同じこと：{vs}）" := s.tableOutput vs
+reading_phrase knViewColumns (ds : List Translate.Done) : "ノード{ds}のうちのビューの名前と、その列のうち、テーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものの名前の一覧" := Translate.viewColumns ds
+reading_phrase knEntryColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (es : List (String × Tree.Scan)) : "{ws}に、WITH の問い合わせ{es}の名前と、その列がテーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものかを加えたもの（ビューについての同じこと：{vs}）" := Tree.Scan.entryColumns vs ws es
 reading_phrase knPrunes (e : Tree.Expr) : "条件{e}が、実行の前に決まっている値と比べて絞る列の番号の一覧"
   note "AND でつないだ条件のうち、1 つの列だけを参照するもの。OR でつないだ条件は、どの列も絞らない。" := e.prunes
 reading_phrase knGuarded (t : String) (c : Option String) (ids : List Tree.ColId) (s : Tree.Scan) :
