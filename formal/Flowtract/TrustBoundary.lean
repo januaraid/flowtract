@@ -925,10 +925,11 @@ formal model. What it rests on and does not establish:
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
   listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract
   and for the primary key that a table made with LIKE, COPY or CLONE takes over (`Translate.keyPremises`). Which types and how many columns a key
-  may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. A declared constraint is never
-  taken as a premise automatically, its mere existence adds no item to confirm outside,
-  and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
-  as needing outside confirmation (owner decision of the thirteenth directive). This was
+  may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
+  constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
+  as needing outside confirmation (owner decision of the thirteenth directive). That the rows do not violate a declared key is shown as a premise of the
+  guarantee, because the key can change the results; for data the pipeline makes itself, satisfying the key is to be a proof obligation, told apart from what
+  comes from external inputs (owner decision of 2026-12-26). There is no such obligation yet: today these keys, too, are listed as premises. That such data change the results was
   observed on a BigQuery development project (a finite comparison, research/googlesql-full/bigquery-d18): over tables whose
   data violate a declared primary or foreign key, BigQuery left out joins of whose key table no column is used
   outside the join condition, and the rows, counts and sums it returned differed from those over the same data without the
