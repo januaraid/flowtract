@@ -1032,30 +1032,83 @@ theorem Fn.Meant.known {f : Fn} (h : f.Meant) : hasMeaning f.name = true := by
   · exact hasMeaning_win hD h
   · simp [hasMeaning, h]
 
+/-- The name begins with `GoogleSQL:`, or with `Flowtract:` as the ones the reader adds do (`addedNames`). -/
+private def Own (n : String) : Prop := ∃ q ∈ ["GoogleSQL:", "Flowtract:"], ∃ s, n = q ++ s
+
+private theorem own_made (s : String) : Own ("GoogleSQL:" ++ s) := ⟨_, List.mem_cons_self .., s, rfl⟩
+
+/-- For a name that is written out. Its characters are compared: that the kernel takes a text apart by itself is slow and needs much memory. -/
+private theorem own_text {l : List Char}
+    (h : (['G', 'o', 'o', 'g', 'l', 'e', 'S', 'Q', 'L', ':'].isPrefixOf l || ['F', 'l', 'o', 'w', 't', 'r', 'a', 'c', 't', ':'].isPrefixOf l) = true) : Own (String.ofList l) := by
+  rcases (Bool.or_eq_true _ _).mp h with h | h <;> obtain ⟨s, rfl⟩ := List.isPrefixOf_iff_prefix.1 h
+  · exact ⟨"GoogleSQL:", List.mem_cons_self .., String.ofList s, String.ofList_append⟩
+  · exact ⟨"Flowtract:", List.mem_cons_of_mem _ (List.mem_cons_self ..), String.ofList s, String.ofList_append⟩
+
+private theorem ops_own : ∀ x ∈ ops, Own x.1.1 := by
+  have made {α : Type} (l : List (String × α)) (f : String × α → Op) : ∀ x ∈ l.map (fun y => (("GoogleSQL:" ++ y.1, ([] : List Int)), f y)), Own x.1.1 := by
+    intro x hx
+    obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx
+    exact own_made _
+  have parts (l : List String) (ps : Core.TimePart → Bool) (op : Core.TimePart → Op) : ∀ x ∈ perPart l ps op, Own x.1.1 := by
+    intro x hx
+    obtain ⟨n, -, hx⟩ := List.mem_flatMap.1 hx
+    obtain ⟨p, -, rfl⟩ := List.mem_map.1 hx
+    exact own_made _
+  have h1 : ∀ x ∈ textOps, Own x.1.1 := by
+    unfold textOps
+    repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+    exact List.forall_mem_nil _
+  have h2 : ∀ x ∈ timeOps, Own x.1.1 := by
+    unfold timeOps
+    repeat refine List.forall_mem_append.2 ⟨?_, parts _ _ _⟩
+    refine List.forall_mem_append.2 ⟨?_, made _ _⟩
+    repeat refine List.forall_mem_append.2 ⟨?_, parts _ _ _⟩
+    exact parts _ _ _
+  have h3 : ∀ x ∈ numberOps, Own x.1.1 := by
+    unfold numberOps
+    repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+    exact List.forall_mem_nil _
+  have h4 : ∀ x ∈ arrOps ++ castOps, Own x.1.1 := by
+    unfold arrOps castOps
+    repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+    exact List.forall_mem_nil _
+  have h5 : ∀ x ∈ otherOps, Own x.1.1 := by
+    unfold otherOps
+    refine List.forall_mem_append.2 ⟨made _ _, ?_⟩
+    repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+    exact List.forall_mem_nil _
+  unfold ops
+  rw [List.append_assoc _ arrOps castOps]
+  refine List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2
+    ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨?_, h1⟩, h2⟩, h3⟩, h4⟩, made _ _⟩, h5⟩, made _ _⟩, made _ _⟩, made _ _⟩
+  repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+  exact List.forall_mem_nil _
+
+private theorem lists_own : (∀ n ∈ lazyNames ++ typedAll, Own n) ∧ (∀ x ∈ freshNames, Own x.1) ∧ (∀ x ∈ aggNames, Own x.1) ∧ ∀ x ∈ posNames, Own x.1 := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;>
+    · repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+      exact List.forall_mem_nil _
+
 /-- The names with a meaning are names of GoogleSQL, or ones the reader adds (`addedNames`). -/
 theorem hasMeaning_own {n : String} (h : hasMeaning n = true) : ∃ q ∈ ["GoogleSQL:", "Flowtract:"], ∃ s, n = q ++ s := by
-  have key : ∀ n ∈ lazyNames ++ ops.map (·.1.1) ++ typedAll ++ freshNames.map (·.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ [maxByName, minByName],
-      ∃ q ∈ ["GoogleSQL:", "Flowtract:"], q.toList.isPrefixOf n.toList = true := by decide +kernel
-  have hn : n ∈ lazyNames ++ ops.map (·.1.1) ++ typedAll ++ freshNames.map (·.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ [maxByName, minByName] := by
-    simp only [hasMeaning, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true, beq_iff_eq] at h
-    simp only [List.mem_append]
-    rcases h with (((((h | ⟨x, hx, h⟩) | h) | h) | h) | h) | h
-    · simp [h]
-    · exact .inl (.inl (.inl (.inl (.inl (.inr (List.mem_map.2 ⟨x, hx, h⟩))))))
-    · simp [h]
-    · exact .inl (.inl (.inl (.inr (lookup_mem.1 h))))
-    · exact .inl (.inl (.inr (lookup_mem.1 h)))
-    · exact .inl (.inr (lookup_mem.1 h))
-    · refine .inr ?_
-      unfold byKind at h
-      split at h
-      · simp [*]
-      · split at h
-        · simp [*]
-        · cases h
-  obtain ⟨q, hq, h⟩ := key n hn
-  obtain ⟨s, hs⟩ := List.isPrefixOf_iff_prefix.1 h
-  exact ⟨q, hq, String.ofList s, String.toList_injective (by rw [String.toList_append, String.toList_ofList, hs])⟩
+  obtain ⟨hl, hf, ha, hp⟩ := lists_own
+  have found {β : Type} {l : List (String × β)} (hl : ∀ x ∈ l, Own x.1) (h : (l.lookup n).isSome = true) : Own n := by
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (lookup_mem.1 h)
+    exact hl x hx
+  simp only [hasMeaning, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true, beq_iff_eq] at h
+  rcases h with (((((h | ⟨x, hx, rfl⟩) | h) | h) | h) | h) | h
+  · exact hl n (List.mem_append_left _ h)
+  · exact ops_own x hx
+  · exact hl n (List.mem_append_right _ h)
+  · exact found hf h
+  · exact found ha h
+  · exact found hp h
+  · unfold byKind at h
+    split at h
+    · rename_i e; exact e ▸ own_text (l := "GoogleSQL:max_by".toList) (by simp)
+    · split at h
+      · rename_i e; exact e ▸ own_text rfl
+      · cases h
 
 /-! ## What the reader accepts -/
 

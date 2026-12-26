@@ -116,6 +116,13 @@ theorem Feature.cls_ne_inRange (f : Feature) : f.cls ≠ .inRange := by
   · split <;> decide
   · decide
 
+/-- The published names are in capitals. They are compared character by character (`Flowtract.Ask`, "Telling two texts apart"). -/
+private theorem functionNames_upper : ∀ n ∈ functionNames, Feature.upper n = n := by
+  have capital {l : List Char} (h : l.map Char.toUpper = l) : Feature.upper (String.ofList l) = String.ofList l := by rw [Feature.upper, String.toList_ofList, h]
+  unfold functionNames
+  repeat refine List.forall_mem_cons.2 ⟨capital rfl, ?_⟩
+  exact List.forall_mem_nil _
+
 /-- 題名: 公開されている名前の関数が「追加の定義が必要」に区分されるのは、その名前の契約を宣言できるときだけである
 
 **The class never asks for a contract that would be refused for its name.**
@@ -124,7 +131,7 @@ theorem Feature.cls_ne_inRange (f : Feature) : f.cls ≠ .inRange := by
 * `w` — 関数の名前。例: `ML.PREDICT` -/
 theorem Feature.additional_declarable (w : Word functionNames) (h : (Feature.function w).cls = .additionalDefinition) :
     (Translate.names w.text).isSome = true ∧ contractible w.text = true := by
-  have hu : Feature.upper w.text = w.text := (by decide +kernel : ∀ n ∈ functionNames, Feature.upper n = n) _ w.text_mem
+  have hu : Feature.upper w.text = w.text := functionNames_upper _ w.text_mem
   have h' : (if contractible w.text then Class.additionalDefinition else Class.unsupported) = .additionalDefinition := h
   split at h'
   · rename_i hc
