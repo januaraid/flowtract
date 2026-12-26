@@ -142,6 +142,10 @@ structure Fn where
 /-- The name of the function the reader writes around a key (`Tree.Keys`). No name of the analyzer begins so. -/
 def groupKeyName : String := "Flowtract:$group_key"
 
+/-- The names of the functions the reader writes around an argument of TO_JSON_STRING (`Tree.Signed`). No name of the analyzer begins so. -/
+def signedName : String := "Flowtract:$signed"
+def zeroName : String := "Flowtract:$zero"
+
 /-- The functions the reader writes for the current time in the default value of a column (`Tree.Script.Read`), with the analyzer's names of those that
 are written there. No name of the analyzer begins so.
 
@@ -151,7 +155,7 @@ def writtenNames : List (String × String) :=
     ("GoogleSQL:current_datetime", "Flowtract:$written_datetime"), ("GoogleSQL:current_time", "Flowtract:$written_time")]
 
 /-- 意味: 読み取りが付け加える関数の名前。SQL には書けない。 -/
-def addedNames : List String := groupKeyName :: writtenNames.map (·.2)
+def addedNames : List String := [groupKeyName, signedName, zeroName] ++ writtenNames.map (·.2)
 
 /-- 意味: 型に対応する、値の意味を定めた型。無ければ「なし」。 -/
 def Ty.sql? : Ty → Option SqlType
