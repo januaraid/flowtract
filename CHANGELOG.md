@@ -147,7 +147,12 @@ nothing and prints no steps; the ones here hold all the same.
 - **`CREATE OR REPLACE TABLE`** over a table the script made with other partitioning or clustering is refused (4). For a table that can be there before the run, with
   `CREATE TABLE IF NOT EXISTS` too, you are asked to confirm that both are the same.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
-  have to confirm.
+  have to confirm. Of an input table you are asked to confirm that it does not demand such a filter, unless every statement that reads or changes it has one that
+  is known to count (`docs/translate-guide.md` chapter 5; also which sources of a `MERGE` do).
+- **Constants made from a text or a number** are refused (4) where the value the analyzer computed is not the one Flowtract computes, or cannot be compared: a time with seven or more
+  digits after the point of the second, `NUMERIC '5e-10'`, a number with blanks around it. Write the value in another way, `NUMERIC '0.000000001'` for example.
+- **Primary and foreign keys** a statement or an enforced dbt contract declares are accepted, and prove nothing: you are asked to confirm, or to prove as a requirement, that the
+  rows do not violate them. A key on a column that is not there or has a type no key can have is refused (4).
 - **Rows an access policy hides:** of a table that keeps its rows between runs you are asked to confirm that neither a row access policy nor
   data masking hides rows or values from the account that runs the pipeline.
 - **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`
