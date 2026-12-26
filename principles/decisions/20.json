@@ -2,7 +2,7 @@
  "title": "実装の必要最小性と計算効率の判断原則（2026-12-26 の追加の指示）",
  "range": {
   "base": "47e71acb",
-  "head": "94db6ece"
+  "head": "b66dec74"
  },
  "matters": [
   {
@@ -294,6 +294,162 @@
    "paths": [
     "principles/Principles/Decision/*",
     "principles/scripts/decide.py"
+   ]
+  },
+  {
+   "id": "D20-P4",
+   "title": "計算資源の合理性（F-2）を、証明の構築と検査、ビルドにも当てはめ、条件を 2 つ加えた",
+   "choice": "F-2 の条件 2 は、証明とビルドを含め、作る工程と確かめる工程を別々にやり直せることも求める。条件 3 は、計算で済ませる証明の書き方を、増え方で選ぶことを含む。条件 5（資源の不足の構造的な原因を直す）と条件 6（利用者も負う開発の費用は製品の費用）を加えた。計算機に残る資源の管理は G-3 に残した。",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "原則の一覧の文なので、後から直せる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "製品の方針ではなく、開発の進め方である"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": true,
+     "why": "F-2 の範囲を広げ、条件を 2 つ加えた。これを認めた指示は、まだ計画に記録が無い"
+    },
+    "covered": {
+     "is": false,
+     "why": "内容と形は実装者に委ねられた"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "progress",
+    "checks",
+    "mechanism"
+   ],
+   "covers": [
+    "principle text added: 資源が足りなくなったら、構造的な原因を特定して直し、上限の引き上げや環境の強化だけで解決としない",
+    "principle text added: 開発の費用のうち利用者も負うものは、製品の費用として扱い、開発だけに要るものを利用者に負わせない"
+   ],
+   "paths": []
+  },
+  {
+   "id": "D20-P5",
+   "title": "資源の合理性のうち、機械で確かめる範囲を決めた",
+   "choice": "証明のメモリは、検査の道具が持つ上限を開発のふだんのビルドに付けて見つける。自前の検査、恒久的なテスト、禁止する書き方の一覧は作らない。上限で見つからないものを、F-2 の条件 3 に書いた。値は、重い部品を直した後に、根拠とともに決める。証明とビルドの費用には、計算量の証明を求めない。判定の規則と質問は増やさず、制限の質問（addsLimit・limitGrounded）の文を、資源の不足のために上限を緩めることも問うように広げた。以前の事項では D17-32 がこれに当たり、答え直した。",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "原則の一覧の文なので、後から直せる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "製品の方針ではなく、開発の進め方である"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則の求めを確かめる方法の選択である"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "確かめ方の選択"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "今ある道具の設定と、今ある質問を使う"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "この変更では、上限をまだ付けていない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の道具で、製品の部分ではない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "progress",
+    "checks"
+   ],
+   "covers": [],
+   "paths": [
+    "principles/Principles/Decision/*"
    ]
   }
  ]
