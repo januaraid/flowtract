@@ -1941,8 +1941,9 @@ def otherProject (a b : String) : Bool := match GoogleSql.Analyzer.nameParts? a,
 
 /-- 意味: ノードの文が、外部キーの在ると分かるテーブルから、別のプロジェクトに LIKE、COPY、CLONE でテーブルを作るために、変換を断る理由（ノード、見出し、文）。外部キーは、同じプロジェクトのテーブルしか指せない。無ければ「なし」。 -/
 def strandedKey? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => (d.keys.flatMap GoogleSql.Tree.tookKeys).findSome? fun x =>
-    if otherProject x.1 x.2 && ((done.filter (·.makes x.2)).any fun e => (e.bound x.2).any (·.any (·.1.isSome))) then
+  done.findSome? fun d => ((d.keys.flatMap GoogleSql.Tree.tookForeign) ++
+      (d.keys.flatMap GoogleSql.Tree.tookKeys).filter fun x => (done.filter (·.makes x.2)).any fun e => (e.bound x.2).any (·.any (·.1.isSome))).findSome? fun x =>
+    if otherProject x.1 x.2 then
       some (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", x.1 ++ " takes over a foreign key of " ++ x.2 ++ ", which is in another project; BigQuery has no foreign key to a table of another project. Write CREATE TABLE with a query instead")
     else none
 
