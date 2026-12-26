@@ -293,7 +293,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   dbt の `snapshot` も、更新の文（中間テーブルの作成と `MERGE`）から変換する。証明できることの限界は `docs/settings.md` にある。
   dbt の `microbatch` は、バッチ一つの実行を、どの期間についても変換する（期間の条件は成果物に無いので、本文から組み立てる。できなければ断る）。
   `copy_partitions` は、パーティションをまとめて置き換える 1 つの文として扱う。コピーのジョブが途中で失敗した実行と、実行の間に読む人に見えるものは、検証の対象に含まれない（報告の前提に書く）。知らない方式は断る。設定ごとの扱いは `docs/settings.md` にある。
-- 自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作り、その後に `INSERT`・`UPDATE`・`DELETE`・`MERGE` などで書く操作（`hasOutput: true`）。前の内容を持ち越すテーブルとして、テーブルが無いときと在るときの両方を変換する（`kind` は `operation`、処理は `cases` で、`refresh` は `null`）。
+- 自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作り、その後に `INSERT`・`UPDATE`・`DELETE`・`MERGE` などで書く操作（`hasOutput: true`）。前の内容を持ち越すテーブルとして、テーブルが無いときと在るときの両方を変換する（`kind` は `operation`、処理は `cases` で、`refresh` は `null`）。前からあるテーブルの分割とクラスタ化が、その文に書かれたものと同じことが、外部で確認する前提になる。
 - テーブル、増分更新のテーブル、操作、論理ビュー、マテリアライズドビューからなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルかビューである（テーブルを上流に持つビューについては、下の「ビューについて」）。
 - 値の型: BOOL、INT64、NUMERIC、BIGNUMERIC、FLOAT64、STRING、BYTES、DATE、TIME、DATETIME、TIMESTAMP、INTERVAL、JSON、GEOGRAPHY、RANGE（DATE、DATETIME、TIMESTAMP のもの）と、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、
