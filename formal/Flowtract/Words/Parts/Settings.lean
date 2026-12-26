@@ -226,7 +226,7 @@ reading_phrase suffixedOf (table suffix : String) : "名前{table}の最後の�
 reading_phrase scriptTextOf (texts : List String) : "文の並び{texts}を 1 つのスクリプトにつないだ文字列"
   note "空白だけのものは除き、文の区切りが無いものの後にはセミコロンを置く。" := Adapter.scriptText texts
 reading_phrase creationTextOf (relation : String) (columns : List Adapter.ContractColumn) (clauses : String) (query : String) :
-    "テーブル{relation}を、クエリ{query}の結果で作り直す文（契約の列は{columns}、分割とクラスタ化の句は{clauses}）" := Adapter.creationText relation columns clauses query
+    "テーブル{relation}を、クエリ{query}の結果で作り直す文（契約の列は{columns}、分割とクラスタ化の句と OPTIONS は{clauses}）" := Adapter.creationText relation columns clauses query
 reading_names Flowtract.Adapter.creation_stored : n => "ノード", path => "実行の種類", t => "書き込み先", js => "本体のジョブの一覧", text => "作成の文", q => "クエリ"
 reading_phrase rawNodeMainJobs (n : Adapter.RawNode) (t : Adapter.Destination) (path : Adapter.RunPath) :
     "{path}の実行で{n}のテーブルに書く文の、ジョブごとの一覧（書き込み先は{t}、書けなければ値なし）" := n.mainJobs t path
@@ -300,6 +300,10 @@ reading_phrase settingsOptionInstant : "時刻" := Adapter.OptionKind.instant
 reading_phrase settingsOptionInterval : "時間の長さ" := Adapter.OptionKind.interval
 reading_phrase settingsOptionKey : "暗号鍵の名前" := Adapter.OptionKind.key
 reading_phrase settingsKeyText (s : String) : "文字列{s}が、暗号鍵の名前の形かどうか" := GoogleSql.keyText s
+reading_phrase settingsTagKeyText (s : String) : "文字列{s}が、タグのキーの名前の形かどうか" := GoogleSql.tagKeyText s
+reading_phrase settingsExpiryFits (n : Nat) : "実行の時点の{n}秒後を、テーブルの期限にできるかどうか（実行の時点によるなら、なし）" := GoogleSql.expiryFits n
+reading_phrase settingsHoursFit (v : Adapter.Json) : "{v}時間後の時刻を、テーブルの期限にできるかどうか（実行の時点によるなら、なし）" := Adapter.Dbt.hoursFit v
+reading_phrase settingsPartitionColumn (p : Adapter.PartitionSpec) : "分割の宣言{p}の列の名前（逆引用符を除いたもの）" := Adapter.Dbt.partitionColumn p
 reading_phrase settingsComputedOption (n v : String) : "設定{n}に、BigQuery が計算する値{v}が書かれているときに、外部で確認する事実の文" := GoogleSql.computedOption n v
 reading_noun settingsIntervalBreaks : "時間の長さの部分と、その後に書く文字の表" := Adapter.intervalBreaks
 reading_phrase settingsSplitDigits (d : Bool) (bs s : List Char) : "文字の並び{s}が、数字の並びを文字{bs}で順に区切ったものかどうか（最後に小数点を許すかどうかは{d}）" := Adapter.splitDigits d bs s

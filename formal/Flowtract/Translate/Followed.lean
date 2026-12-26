@@ -39,9 +39,11 @@ def OfTexts (Q : List Served → JobTexts → String → Msg → List GoogleSql.
 /-- 意味: 読んだどの文についても `Q` が成り立つこと。 -/
 def OfStatements (Q : Desk → ReadItem → Prop) (t : Desk) (before : Scope) (texts : List String) : Prop := ∀ z, JobIn t 0 before texts z → Q t z
 
-/-- 意味: ノード `raw` が送るのがクエリだけなら、それ（プログラムが作るテーブルでは、契約から書いた問い合わせ）が解析してあり、文字列 `sql` と答え `m` について `Q` が成り立つこと。 -/
+/-- 意味: ノード `raw` が送るのがクエリだけなら、それ（プログラムが作るテーブルでは、契約から書いた問い合わせ）が、ツールの書くとおりにテーブルを作る文にして（`RawNode.wholeText`）解析してあり、
+その文字列と、答えの中の問い合わせ（`Tree.createdQuery`）について `Q` が成り立つこと。 -/
 def OfQuery (i : StepInput) (Q : RawNode → String → Msg → Prop) (ds : Descriptors) (cs : List ContractDecl) (raw : RawNode) : Prop :=
-  queryOnly raw = true → ∃ sql tables r m, queryOf cs raw = .ok sql ∧ request ds tables cs raw.name sql = .ok r ∧ Answered ds i.responses r m ∧ Q raw sql m
+  queryOnly raw = true → ∃ sql tables r m, queryOf cs raw = .ok sql ∧ request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds i.responses r m ∧
+    Q raw (raw.wholeText sql) (GoogleSql.Tree.createdQuery m)
 
 /-! ## The way from a run to its texts -/
 
@@ -230,7 +232,7 @@ theorem Items.functions {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Item
   | cons h1 h2 h3 _ ih =>
     intro g hg
     rcases ih g hg with h | ⟨z, hz, hm⟩
-    · exact (GoogleSql.Tree.item_functions (readItem_ok h3) g h).imp id fun hm => ⟨_, .here h1 h2 h3, hm⟩
+    · exact (GoogleSql.Tree.item_functions (Desk.reads_ok h3) g h).imp id fun hm => ⟨_, .here h1 h2 h3, hm⟩
     · exact .inr ⟨z, .later h1 h2 h3 hz, hm⟩
 
 theorem ItemIn.functions {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) :
@@ -240,7 +242,7 @@ theorem ItemIn.functions {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn 
   | later h1 h2 h3 _ ih =>
     intro g hg
     rcases ih g hg with h | ⟨z, hz, hm⟩
-    · exact (GoogleSql.Tree.item_functions (readItem_ok h3) g h).imp id fun hm => ⟨_, .here h1 h2 h3, hm⟩
+    · exact (GoogleSql.Tree.item_functions (Desk.reads_ok h3) g h).imp id fun hm => ⟨_, .here h1 h2 h3, hm⟩
     · exact .inr ⟨z, .later h1 h2 h3 hz, hm⟩
 
 theorem JobIn.functions {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) :
@@ -291,7 +293,7 @@ theorem Items.forms {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t 
   | cons h1 h2 h3 _ ih =>
     intro y hy
     rcases ih y hy with h | ⟨z, hz, hm⟩
-    · exact (GoogleSql.Tree.item_forms (readItem_ok h3) y h).imp (·.1) fun hm => ⟨_, .here h1 h2 h3, hm⟩
+    · exact (GoogleSql.Tree.item_forms (Desk.reads_ok h3) y h).imp (·.1) fun hm => ⟨_, .here h1 h2 h3, hm⟩
     · exact .inr ⟨z, .later h1 h2 h3 hz, hm⟩
 
 theorem ItemIn.forms {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) :
@@ -301,7 +303,7 @@ theorem ItemIn.forms {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j 
   | later h1 h2 h3 _ ih =>
     intro y hy
     rcases ih y hy with h | ⟨z, hz, hm⟩
-    · exact (GoogleSql.Tree.item_forms (readItem_ok h3) y h).imp (·.1) fun hm => ⟨_, .here h1 h2 h3, hm⟩
+    · exact (GoogleSql.Tree.item_forms (Desk.reads_ok h3) y h).imp (·.1) fun hm => ⟨_, .here h1 h2 h3, hm⟩
     · exact .inr ⟨z, .later h1 h2 h3 hz, hm⟩
 
 theorem nextJob_forms (s : Scope) : s.nextJob.forms ⊆ s.forms := GoogleSql.Tree.filtered_forms s _
@@ -578,7 +580,7 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun hx => ?_⟩
   obtain ⟨c, hc, b1, b2, -, b3, -⟩ := queryOf_contract hx (hf.nodes (e.raw, sql) hm).2.1
   obtain ⟨tables, r, m, a1, a2, -, a4⟩ := hq.1 b3
-  exact ⟨c, hc, b1, sql, tables, r, m, b2, a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
+  exact ⟨c, hc, b1, sql, tables, r, m, b2, by rwa [Adapter.RawNode.wholeText_external hx] at a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
     (by simp [GoogleSql.Tree.toConfirm, externalTexts_apart t ht, externalTexts_shown t ht])⟩
 
 /-- 題名: 渡された変換では、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが、外部で確認する前提に挙がっているテーブルである。引き継ぐパーティションの条件の要求は、前提に挙がっている

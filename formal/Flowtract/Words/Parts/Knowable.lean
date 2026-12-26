@@ -19,10 +19,23 @@ reading_phrase knLayoutName (c : Adapter.LayoutColumn) : "{c}の名前" := c.nam
 reading_phrase knLayoutTypes (c : Adapter.LayoutColumn) : "{c}に句が受け付ける型の名前の一覧" := c.types
 reading_phrase knLayoutSplits (c : Adapter.LayoutColumn) : "{c}で、日付か時刻で分割するかどうか" note "整数の範囲で分割するなら偽。クラスタ化の句の列なら値なし。" := c.splits
 reading_phrase knLayoutMk (n : String) (ts : List String) (b : Option Bool) : "名前：{n}、受け付ける型：{ts}、日付か時刻での分割：{b}からなる、句が挙げる列" := Adapter.LayoutColumn.mk n ts b
-reading_phrase knClauses (n : Adapter.RawNode) : "{n}のテーブルを作る文の、列の一覧の後に書かれる、分割とクラスタ化の句と既定の丸め方" := n.clauses
-reading_phrase knDbtClauses (e : Adapter.Json) : "dbt のモデル{e}のテーブルを作る文の、分割とクラスタ化の句" := Adapter.Dbt.clausesOf e
-reading_phrase knDataformClauses (t : Adapter.Json) : "Dataform のテーブル{t}を作る文の、分割とクラスタ化の句と、既定の丸め方" := Adapter.Dataform.clausesOf t
-reading_phrase knStoredAs (p : Option String) (c : List String) (r : Option String) : "分割の句{p}、クラスタ化の句に書く文字列{c}、既定の丸め方{r}を、テーブルを作る文に書く形につないだ文字列" := Adapter.storedAs p c r
+reading_phrase knClauses (n : Adapter.RawNode) : "{n}のテーブルを作る文の、列の一覧の後に書かれる、分割とクラスタ化の句と OPTIONS" := n.clauses
+reading_phrase knDbtClauses (e : Adapter.Json) : "dbt のモデル{e}のテーブルかビューを作る文の、分割とクラスタ化の句と OPTIONS" := Adapter.Dbt.clausesOf e
+reading_phrase knDataformClauses (t : Adapter.Json) : "Dataform のテーブル{t}を作る文の、分割とクラスタ化の句と OPTIONS" := Adapter.Dataform.clausesOf t
+reading_phrase knStoredAs (p : Option String) (c : List String) (r : List (String × String)) : "分割の句{p}、クラスタ化の句に書く文字列{c}、OPTIONS の設定の名前と値{r}を、テーブルを作る文に書く形につないだ文字列" := Adapter.storedAs p c r
+reading_phrase knParens (n : Adapter.RawNode) : "{n}のテーブルを作る文が、クエリを括弧で囲むかどうか" := n.wrapped
+reading_phrase knWholeText (n : Adapter.RawNode) (q : String) : "クエリ{q}から{n}のテーブルかビューを作る文"
+  note "ビューも、テーブルを作る文として書く。プログラムがテーブルを作るノードでは、クエリのまま。" := n.wholeText q
+reading_phrase knCreations (n : Adapter.RawNode) : "{n}の作成と全件更新のために、ツールが設定から書く、テーブルを作る文の一覧" := n.creations
+reading_phrase knSent (x : Translate.Mentioned) : "{x}について解析を求める文" := x.sent
+reading_phrase knCreatedQuery (m : Proto.Msg) : "答え{m}がテーブルを作る文のものなら、その中の問い合わせ"
+  note "ほかの答えと、問い合わせのほかの部分がテーブルを読む答えでは、答えのまま。" := GoogleSql.Tree.createdQuery m
+reading_phrase knUndecorated (m : Proto.Msg) : "答え{m}がテーブルを作る文のものなら、既定の丸め方のほかの OPTIONS を除いたもの" := GoogleSql.Tree.undecorated m
+reading_phrase knOwn (t : Translate.Desk) : "{t}で、ツールが設定から書く、テーブルを作る文の一覧" := t.own
+reading_phrase knView (t : Translate.Desk) (it : GoogleSql.Tree.Script.Item) (m : Proto.Msg) : "文{it}の答え{m}のうち、文の意味として読むもの（環境は{t}）"
+  note "ツールが設定から書いた文では、OPTIONS を除いたもの。" := t.view it m
+reading_phrase knReads (t : Translate.Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Script.Item) (m : Proto.Msg) :
+    "文{it}を、答え{m}から読んだ結果（環境は{t}、前に見えるものは{s}）" := t.reads s it m
 reading_phrase knCarries (c : Adapter.LayoutColumn) (d : String × Core.SqlType) : "出力の列{d}が、句が挙げる列{c}と同じ名前で、句の受け付ける型を持つかどうか"
   note "名前は、大文字と小文字を区別しない。" := Translate.carries c d
 reading_noun knClusterTypes : "クラスタ化の句が受け付ける型の名前の一覧" := Adapter.clusterTypes

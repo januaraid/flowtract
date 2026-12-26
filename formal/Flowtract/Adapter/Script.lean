@@ -275,12 +275,12 @@ def PartitionSpec.clause (p : PartitionSpec) : String :=
   | _, _ => "partition by " ++ p.rendered ""
 
 /-- 意味: 設定から、テーブルを作る文の、列の一覧と `as` の間に書く文字列を作ったもの（`RawNode.clauses`）。`partition` は、`partition by` で始まる句、`cluster` は、クラスタ化の句に
-書く文字列の一覧、`rounding` は、既定の丸め方の、SQL の式としての文字列。改行は入れないので、後に続くクエリの行の番号は変わらない。
+書く文字列の一覧、`options` は、`OPTIONS` の設定の名前と、SQL の式としての値の文字列。
 
 例: ` partition by day cluster by customer_id`。 -/
-def storedAs (partition : Option String) (cluster : List String) (rounding : Option String) : String :=
+def storedAs (partition : Option String) (cluster : List String) (options : List (String × String)) : String :=
   ((partition.map (" " ++ ·)).getD "") ++ (if cluster.isEmpty then "" else " cluster by " ++ ", ".intercalate cluster) ++
-    (rounding.map (" options (default_rounding_mode = " ++ · ++ ")")).getD ""
+    if options.isEmpty then "" else " options (" ++ ", ".intercalate (options.map fun o => o.1 ++ " = " ++ o.2) ++ ")"
 
 /-- One column of an enforced dbt contract.
 
