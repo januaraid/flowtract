@@ -407,7 +407,8 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
 実行環境の全体についてのもの（`Tree.environmentPremises`）も含む。`plain` は、1 つの問い合わせのノードで、期限で行が消えることか、マテリアライズドビューの保存した値と計算した値の違いを書き加えた（`rewrites`）とき、書き加える前の
 問い合わせの計画。`fading` は、操作の文が分割の期限を設定したテーブルで、どの行も、いつ消えてもよい。`leaves` は、
 スクリプトの後に見えるテーブルと、その列の制限と既定の値。`assumed` は、LIKE、COPY、CLONE の元のうち、スクリプトから見えないもの（`GoogleSql.Tree.Scope.inherited`）。`replaced` は、
-スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。 -/
+スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。`made` は、文が作る、本体を読める関数と、手続きの名前、
+`unread` は、本体を読めない関数の名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。 -/
 structure Done where
   raw : RawNode
   sql : String
@@ -425,6 +426,7 @@ structure Done where
   replaced : List (String × Option GoogleSql.Tree.SplitForm) := []
   made : List String
   answered : List String
+  unread : List String
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -654,7 +656,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
-                          made := [], answered := []
+                          made := [], answered := [], unread := []
                           notes := GoogleSql.Tree.environmentNotes x.sql m ++ D.env.claims m ++ externalNotes x.node
                           plain := if rewrites x.node tables s then some q else none } cols
           [exchange sha x.request x.payload, exchange sha r payload])
@@ -941,7 +943,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, notes.eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -1235,7 +1237,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
@@ -1645,7 +1647,7 @@ def textCallsNote (made : List String) : String :=
 
 /-- 意味: 契約が、書かれたままの EXECUTE IMMEDIATE の文に答えるノードについての前提（`textCallsNote`）。閉包が関数も手続きも作らなければ無い。 -/
 def textPremises (done : List Done) : List (String × String) :=
-  let made := (done.flatMap (·.made)).eraseDups
+  let made := (done.flatMap fun d => d.made ++ d.unread).eraseDups
   if made.isEmpty then [] else (done.filter (·.answered.any isText)).map fun d => (d.raw.name, textCallsNote made)
 
 /-- **Nothing that a copy takes over is left unsaid.**

@@ -152,6 +152,7 @@ def vectorOptions : List String := ["column_to_search", "query_column_to_search"
 * `callee` — 同じ相手の契約が 2 つある。1 つの関数に 2 つ以上の契約を書くときは、目印（`variant`）で見分ける。
 * `twice` — 1 つの関数の 2 つの契約を、呼び出しから見分けられない。引数の数と型と名前、または入力の列と定数の引数が同じである。
 * `letterCase` — 2 つの契約が、同じ関数かモデルを、大文字と小文字だけが違う名前で書いている。
+* `procedure` — 効果の相手の手続きの名前が、1 つの部分だけからなる。既定のデータセットは、成果物から分からない。例: `load`。
 * `sameName` — 2 つの契約が、既定のプロジェクトによっては同じ関数、モデル、手続きになる 2 つの名前を書いている。例: `mart.f` と `p.mart.f`。
 * `mixed` — 1 つの関数の契約どうしで、形か、モデルの有無か、受け取る表の数が違う。
 * `placements` — 1 つの関数の契約どうしで、新しい列の置き場所が違う。
@@ -174,6 +175,7 @@ inductive DeclareRefusal where
   | callee (fn : String)
   | twice (fn : String)
   | letterCase (a b : String)
+  | procedure (fn name : String)
   | sameName (a b : String)
   | mixed (fn : String)
   | placements (fn : String)
@@ -204,6 +206,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .callee f => "two contracts have the same callee " ++ f ++ ": give each a variant of its own"
   | .twice f => "two contracts are about " ++ f ++ " and nothing in a call tells them apart (letter case is ignored)"
   | .letterCase a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which differ in letter case only and are one name for the analyzer: write one of them everywhere"
+  | .procedure f p => "the contract of " ++ f ++ ": the procedure " ++ p ++ " is named without a dataset, and no artifact states a default dataset, so that a procedure of the pipeline could be meant unseen. Write project.dataset.name in the CALL and in the effect (statement)"
   | .sameName a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which are one name if the project that runs the statements is the one written here, and no artifact states that project: two contracts could contradict each other unseen. Write the name in full everywhere, in the SQL too"
   | .mixed f => "the contracts of " ++ f ++ " differ in their form (rowwise, table, scalar, aggregate or window) or in the number of tables, or only some of them name a model"
   | .placements f => "the contracts of " ++ f ++ " do not state the same place of the new columns (placement); one function has one order: state it in all of them or in none"
@@ -262,9 +265,18 @@ def wellNamed (l : List String) : Bool :=
   let named := l.dropWhile (· = "")
   distinctNames named && !named.contains "" && named.all isIdent
 
+/-- 意味: 効果の `statement` が、手続きの名前でなく、書かれたままの EXECUTE IMMEDIATE の文であること。2 つの語の間には、空白か注釈がある。名前には、空白も `/` も無い。 -/
+def isText (s : String) : Bool := s.toList.any fun c => c.isWhitespace || c = '/'
+
+/-- 意味: 契約が述べる手続きの名前。どの文字を含むかは調べない。契約が効果を述べていないか、書かれたままの文の効果を述べていれば「なし」。 -/
+def _root_.Flowtract.Translate.ContractDecl.procedure? (c : ContractDecl) : Option String := (c.effect.map (·.statement)).filter fun s => !isText s
+
 /-- 意味: 契約 1 つを断る理由。 -/
 def refusal (c : ContractDecl) : List DeclareRefusal :=
   let f := c.callee.fn
+  (match c.procedure? with
+    | some p => if (GoogleSql.routineParts p).length < 2 then [.procedure f p] else []
+    | none => []) ++
   (if f ∈ notCalls then [.syntax f] else if Tree.hasMeaning (ownAnswered f) = true then [.builtin f]
     else if (names f).isNone then [.name f] else []) ++
   (if (c.form.input ++ c.form.output ++ c.consts).all declarable then [] else [.type f]) ++
@@ -286,12 +298,6 @@ def refusal (c : ContractDecl) : List DeclareRefusal :=
 /-- 意味: 契約の書く 2 つの名前が、同じものを指しうるのに（`GoogleSql.mayName`）、書き方が違うとき、その断る理由。 -/
 def spelled (a b : String) : List DeclareRefusal :=
   if a = b then [] else if fold a = fold b then [.letterCase a b] else if GoogleSql.mayName a b then [.sameName a b] else []
-
-/-- 意味: 効果の `statement` が、手続きの名前でなく、書かれたままの EXECUTE IMMEDIATE の文であること。2 つの語の間には、空白か注釈がある。名前には、空白も `/` も無い。 -/
-def isText (s : String) : Bool := s.toList.any fun c => c.isWhitespace || c = '/'
-
-/-- 意味: 契約が述べる手続きの名前。どの文字を含むかは調べない。契約が効果を述べていないか、書かれたままの文の効果を述べていれば「なし」。 -/
-def _root_.Flowtract.Translate.ContractDecl.procedure? (c : ContractDecl) : Option String := (c.effect.map (·.statement)).filter fun s => !isText s
 
 /-- One contract and the ones after it. -/
 def clash (c c' : ContractDecl) : List DeclareRefusal :=
