@@ -1,4 +1,6 @@
 import Flowtract.Adapter.Library
+import Std.Data.HashMap
+import Std.Data.HashSet
 
 /-!
 # Flowtract.Adapter.Logs — tables that a node writes beside its own
@@ -100,15 +102,26 @@ def beforePath : List Word → List Word
 def readingWords : List String :=
   ["from", "join", "using", "like", "copy", "clone", "select", "distinct", "where", "and", "or", "not", "by", "having", "qualify", "case", "when", "as", "set"]
 
-/-- 意味: ここに書いた名前のものは、読まれるだけか、列や変数であると、前の語から分かること。`before` は、前の語を、近い順に並べたもの。`DELETE FROM` の後は、そうでない。 -/
-def onlyRead (before : List Word) : Bool := match beforePath before with
+/-- 意味: 近い順に並べた、名前の前の語から、続く名前が、読むテーブルか、列や変数だと分かること。 -/
+def readingBefore : List Word → Bool
   | .word s :: r => readingWords.contains s.toLower && !(s.toLower == "from" && match r with | w :: _ => w.is "delete" || w == .sign '}' | [] => false)
   | .sign c :: _ => [',', '(', '=', '[', '<', '+', '*', '/'].contains c
   | _ => false
 
+/-- 意味: 名前の前の語 `before`（近い順）と後の語 `after` から、`CREATE TABLE IF NOT EXISTS` の文で、列だけを宣言するもの（どこにも `AS` が無い）だと分かること。もう在るテーブルの行を変えない。 -/
+def makesEmpty (before after : List Word) : Bool := match beforePath before with
+  | e :: n :: i :: t :: _ => e.is "exists" && n.is "not" && i.is "if" && t.is "table" && !(after.takeWhile (· != .sign ';')).any (·.is "as")
+  | _ => false
+
+/-- 意味: ここに書いた名前のものは、読まれるだけか、列や変数であるか、行を変えない文のものであると、前の語と後の語から分かること。`before` は、前の語を、近い順に並べたもの、`after` は後の語。`DELETE FROM` の後は、
+そうでない。後に `.` が続く名前は、列か、もっと長い名前の途中である。権限の文の `ON TABLE` の後と、列だけを宣言する `CREATE TABLE IF NOT EXISTS` の後（`makesEmpty`）は、在るテーブルの行を変えない。 -/
+def onlyRead (before after : List Word) : Bool := after.head? == some (.sign '.') || makesEmpty before after || match beforePath before with
+  | .word t :: .word o :: r => t.toLower == "table" && o.toLower == "on" || readingBefore (.word t :: .word o :: r)
+  | r => readingBefore r
+
 /-- 意味: 語 `w` が、データセット `d` のテーブル `t` の名前の終わりでありえて、読まれるだけとは分からないこと。 -/
-def mayChange (d t : List Char) (before : List Word) (w : Word) : Bool :=
-  w.mayEnd t && (w.hides || (datasetAt before w).all (· == d)) && !onlyRead before
+def mayChange (d t : List Char) (before : List Word) (w : Word) (after : List Word) : Bool :=
+  w.mayEnd t && (w.hides || (datasetAt before w).all (· == d)) && !onlyRead before after
 
 /-- 意味: 語 `w` が `SCHEMA` で、データセット `d` を、中のテーブルごと変える文の一部でありうること。データセットを作る文、設定を変える文、権限を与える文と、CASCADE の無い DROP SCHEMA は、
 中のテーブルを変えない。 -/
@@ -129,7 +142,15 @@ def Writer.writes (x : Writer) (w : String) : Bool :=
   let ps := (Word.name w).parts.reverse
   let t := ps.headD []
   let d := (ps.drop 1).headD []
-  x.texts.any fun text => anyPlace (fun before v after => mayChange d t before v || mayChangeAll d before v after) [] (wordsOf text)
+  x.texts.any fun text => anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text)
+
+/-- 意味: 要素の SQL の文字列のどこかに、列だけを宣言する `CREATE TABLE IF NOT EXISTS`（`makesEmpty`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
+def Writer.fills (x : Writer) (w : String) : Bool :=
+  let t := (Word.name w).parts.getLast?.getD []
+  x.texts.any fun text => anyPlace (fun before v after => v.mayEnd t && makesEmpty before after) [] (wordsOf text)
+
+/-- 意味: 要素の SQL の文字列のどこかに、`DROP` か `RENAME` があること。テーブルの無い間がありうる。 -/
+def Writer.drops (x : Writer) : Bool := x.texts.any fun t => (wordsOf t).any fun w => w.is "drop" || w.is "rename"
 
 /-- 意味: 要素の実行するもののすべては、文字列から分からないこと。成果物に文が無いもの（`hidden`）のほか、手続きを呼びうるもの、実行時に文を作るもの、テーブルの名前を変えるものと、語に分けられないもの。
 `CALL` と `EXECUTE` は、文の初めでなくても数える。 -/
@@ -155,11 +176,12 @@ def Names (w : String) (path : List Word) : Prop :=
 
 /-- **A name of the table in the text is a write, unless what stands before it shows a reading.** No list of the statements that write has to be complete for this.
 
-題名: ほかの要素の SQL のどこかにテーブルの名前が書かれていて、その前の語から、読まれるだけだと分からなければ、その要素は、そのテーブルを書くものに数えられる
+題名: ほかの要素の SQL のどこかにテーブルの名前が書かれていて、前後の語から、読まれるだけだと分からなければ、その要素は、そのテーブルを書くものに数えられる
 
 繰り返しや分岐の中の文でも、手続きの本体の中の文でも、知らない種類の文でも、同じである。
 
-述べていないこと: 名前を書かずに行われる変更が見つかること。語への分け方が BigQuery と同じであること。
+述べていないこと: `onlyRead` の挙げる語の後の名前が、BigQuery で本当に読まれるだけであること。名前を書かずに行われる変更が見つかること。`\\` を含む名前、`-` を含む逆引用符の無い名前、データセットごと変える文
+（`mayChangeAll`）を数えること。閉じていない文字列や注釈のある SQL。語への分け方が BigQuery と同じであること。
 
 変数:
 * `x` — 成果物の要素
@@ -168,16 +190,16 @@ def Names (w : String) (path : List Word) : Prop :=
 * `path` — 名前。例: `` `p.log.audit` ``
 * `w` — テーブル。例: `p.log.audit`。`ha`: 名前の途中からではない -/
 theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.texts) {a path b : List Word} (h : wordsOf text = a ++ path ++ b) {w : String} (hp : Names w path)
-    (ha : a.getLast? ≠ some (.sign '.')) (hr : onlyRead a.reverse = false) : x.writes w = true := by
+    (ha : a.getLast? ≠ some (.sign '.')) (hr : onlyRead a.reverse b = false) : x.writes w = true := by
   obtain ⟨p, d, t, hw, v, hp⟩ := hp
   refine List.any_eq_true.2 ⟨text, ht, ?_⟩
   simp only [hw, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.headD_cons, List.drop_succ_cons, List.drop_zero]
   have key : ∀ pre : List Word, path = pre ++ [v] → (v.parts.getLast? = some t) → (datasetAt (pre.reverse ++ a.reverse) v).all (· == d) = true → beforePath (pre.reverse ++ a.reverse) = beforePath a.reverse →
-      anyPlace (fun before v after => mayChange d t before v || mayChangeAll d before v after) [] (wordsOf text) = true := by
+      anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text) = true := by
     intro pre e h1 h2 h3
     rw [h, e, show a ++ (pre ++ [v]) ++ b = (a ++ pre) ++ v :: b by simp]
     refine anyPlace_at ?_
-    have h4 : onlyRead (pre.reverse ++ a.reverse) = false := by unfold onlyRead at hr ⊢; rw [h3]; exact hr
+    have h4 : onlyRead (pre.reverse ++ a.reverse) b = false := by unfold onlyRead makesEmpty at hr ⊢; rw [h3]; exact hr
     simp [mayChange, Word.mayEnd, h1, h2, h4]
   have skip : ∀ (u : Word) (r : List Word), u.parts ≠ [] → beforePath (.sign '.' :: u :: r) = beforePath r := by
     intro u r hu
@@ -249,9 +271,10 @@ example : let x : Writer := { name := "m", texts := ["LOAD DATA INTO p.l.a FROM 
 example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log` CASCADE", "drop schema log cascade", "UNDROP SCHEMA p.log", "repeat update `p.log.a` set v = -1 where true; until true end repeat",
       "create procedure p.x.f() begin while true do repeat delete p.log.a where true; until true end repeat; end while; end", "set @@dataset_id = 'log'; insert into a (v) values (1)",
       "set @@dataset_project_id = 'p'; merge log.a using p.x.b on true when matched then delete", "delete from `p`.log.`A` where true", "alter table p.log.b rename to a", "delete @{x = 1} from p.log.a where true",
-      "some new statement on my-proj-1.log.a"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") ∧
+      "some new statement on my-proj-1.log.a", "create table if not exists p.log.a as select 1 as v", "create table p.log.a (v int64)", "create row access policy r on p.log.a grant to ('x') filter using (true)"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") ∧
     ["drop schema p.other cascade", "drop schema p.log; select 1 as cascade", "create schema if not exists p.log", "insert into p.log.b select a from p.log.a", "insert into p.other.a (a, b) select x.a, 1 from p.log.a x",
-      "insert into p.other.a (b) select 1 -- p.log.a", "insert into p.x.b (c) values ('p.log.a')", "merge p.x.b using p.log.a on true when matched then update set a = 1"].all
+      "insert into p.other.a (b) select 1 -- p.log.a", "insert into p.x.b (c) values ('p.log.a')", "merge p.x.b using p.log.a on true when matched then update set a = 1", "create table if not exists `p.log.a` (v int64, w string) partition by date(w)", "grant `r` on table p.log.a to 'x'",
+      "update p.x.b set v = 1 where a.v = 2 and x > a.v", "insert into p.a.b (v) values (1)"].all
         fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a" := by
   decide +kernel
 
@@ -263,6 +286,30 @@ example : ["repeat call p.x.f(); until true end repeat", "if true then execute i
 def clearName (taken others : List String) (t : String) : Bool :=
   !taken.any (sameName t) && others.all fun s => !sameName t s || s == t
 
+/-- 意味: 名前から、辺 `m` をたどって着く名前のすべて。`front` は、いま着いたばかりの名前、`seen` は、もう着いた名前、`fuel` は、たどる段数。 -/
+def reached (m : Std.HashMap String (List String)) : Nat → List String → Std.HashSet String → Std.HashSet String
+  | 0, _, seen => seen
+  | fuel + 1, front, seen =>
+    let next := front.foldl (fun acc x => (m.getD x []).foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc) (([] : List String), seen)
+    if next.1.isEmpty then seen else reached m fuel next.1 next.2
+
+/-- 意味: 辺の一覧を、始まりの名前ごとにまとめたもの。 -/
+def edges (es : List (String × String)) : Std.HashMap String (List String) := es.foldl (fun m e => m.insert e.1 (e.2 :: m.getD e.1 [])) {}
+
+/-- How many names of such entries are kept for a reading. One more than are shown (`Translate.shownNames`), so that the text can say that there are others. -/
+def keptWriters : Nat := 6
+
+/-- **Who else writes a table, before a node or perhaps before it.** Left out are the nodes that the node waits for (they are nodes of its closure, and the conversion sees what
+they write), the nodes that wait for it, and what runs after every node: these write later.
+
+意味: テーブル `w` を書く要素 `ws` のうち、ノード `n` のほかのものを、`n` より先に動くものと、先かどうかが分からないものに分けたもの。`nodes` は、プロジェクトのノードの名前、
+`waits` は `n` が、宣言された依存を通して待つもの、`later` は `n` を待つもの。シードはノードではないので、`n` が読むものでも、先かどうかは分からない（`dbt run` は、シードを作り直さない）。 -/
+def writersBeside (nodes waits later : Std.HashSet String) (n w : String) (ws : List Writer) : BesideWriters :=
+  let all := (ws.filter (·.name != n)).map (·.name)
+  let ws := ws.filter fun x => x.name != n && !x.last && x.writes w
+  ⟨w, all.take keptWriters, (ws.filter (·.first)).map (·.name),
+    ((ws.filter fun x => !x.first && !later.contains x.name && !(waits.contains x.name && nodes.contains x.name)).map (·.name)).take keptWriters⟩
+
 /-- **The nodes, with the tables that their statements write beside their own.**
 
 意味: ノードのそれぞれに、前後の文が書くほかのテーブル（`RawNode.beside`）を加えたもの。前の内容が要るものは、依存先にも加える。`files` は、ツールが読み込む
@@ -271,15 +318,36 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
   let written := nodes.map fun n => (n, n.writesBeside)
   if written.all (·.2.isEmpty) then nodes else
   let taken := nodes.flatMap (fun n => n.name :: n.aliases ++ n.helpers) ++ files
-  let others := sources ++ (written.flatMap fun x => x.2.map (·.1)).eraseDups
+  let beside := (written.flatMap fun x => x.2.map (·.1)).eraseDups
+  let others := sources ++ beside
+  let who := beside.map fun w => (w, (writers.filter fun x => x.writes w || x.fills w).eraseDupsBy (·.name == ·.name))
+  let names := Std.HashSet.ofList (nodes.map (·.name))
+  let fuel := nodes.length + 1
+  let up := edges (nodes.flatMap fun n => n.declaredDeps.map (n.name, ·))
+  let down := edges (nodes.flatMap fun n => n.declaredDeps.map (·, n.name))
   written.map fun x =>
     let clear := x.2.filter fun t => clearName taken others t.1
     let rest := writers.filter fun y => y.name != x.1.name
     { x.1 with
       beside := clear.map (·.1), declaredDeps := (x.1.declaredDeps ++ (clear.filter (·.2)).map (·.1)).eraseDups
-      shared := (clear.map (·.1)).filter fun w => rest.any (·.writes w)
+      shared := (clear.map (·.1)).filter fun w => rest.any (·.writes w) || ((writers.filter fun y => y.name == x.1.name).any (·.drops) && rest.any (·.fills w))
+      sharedBy := if clear.isEmpty then [] else
+        let waits := reached up fuel [x.1.name] {}
+        let later := reached down fuel [x.1.name] {}
+        clear.map fun t => writersBeside names waits later x.1.name t.1 ((who.lookup t.1).getD [])
       unlike := (clear.map (·.1)).filter fun w => (writers.filter fun y => y.name == x.1.name).any fun y => rest.any fun z => (y.layouts w).any fun l => (z.layouts w).any (l != ·)
       unseen := if clear.isEmpty then [] else ((rest.filter (·.unclear)).map (·.name)).eraseDups }
+
+/-- Six models with one audit hook, a hook before every model and one after: `m3` waits for `m2` through `v`, `m4` waits for `m3`, `m5` stands apart, the seed is read. -/
+private def audited : List RawNode :=
+  let hook := "insert into p.l.runs (a) values (1)"
+  let node (n : String) (deps : List String) : RawNode :=
+    { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := deps, runs := .always [[.main, .sql .after hook]] }
+  let nodes := [node "p.m.m2" [], { node "p.m.v" ["p.m.m2"] with runs := .always [[.main]] }, node "p.m.m3" ["p.m.v", "p.m.seed"], node "p.m.m4" ["p.m.m3"], node "p.m.m5" []]
+  let writer (n : String) : Writer := { name := n, texts := [hook] }
+  besideNodes [] [] ([{ writer "start" with first := true }, { writer "end" with last := true }] ++ ["p.m.m2", "p.m.m3", "p.m.m4", "p.m.m5", "p.m.seed", "p.m.m5"].map writer) nodes
+
+#guard (audited.filterMap fun n => if n.name == "p.m.m3" then some n.sharedBy else none) = [[⟨"p.l.runs", ["start", "end", "p.m.m2", "p.m.m4", "p.m.m5", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"]⟩]]
 
 /-- 意味: `besideNodes` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/
 def besideSources (sources : List String) (nodes : List RawNode) : List String :=
@@ -348,7 +416,7 @@ theorem besideNodes_looked {files sources : List String} {writers : List Writer}
   · obtain ⟨x, -, rfl⟩ := List.mem_map.1 hn
     intro w hw
     refine ⟨fun hs y hy hne => ?_, fun hs y hy he z hz hne l hl l' hl' => ?_, fun y hy hne hh => ?_⟩
-    · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using hne⟩, e⟩⟩)
+    · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using hne⟩, e⟩))⟩)
     · refine Classical.byContradiction fun e => hs (List.mem_filter.2 ⟨hw, ?_⟩)
       exact List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using he⟩, List.any_eq_true.2 ⟨z, List.mem_filter.2 ⟨hz, by simpa using hne⟩,
         List.any_eq_true.2 ⟨l, hl, List.any_eq_true.2 ⟨l', hl', by simpa using e⟩⟩⟩⟩

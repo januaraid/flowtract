@@ -1500,16 +1500,27 @@ def warnings (j : Json) : List Warning :=
 /-- 意味: 要素のうち、無効にされていないもの。無効なものは、何も送らない。 -/
 def running (es : List Json) : List Json := es.filter fun a => !((a.get? "disabled").getD .null).same (.bool true)
 
-/-- An assertion sends a query of its own only.
+/-- 意味: 要素 `a` の実行するものが、SQL の文字列 `texts` からはすべては分からないこと。文字列が無いか、実行時にコンパイルされるか、キーの表 `fields` に無いキーを持つ。 -/
+def unseenIn (fields : List Field) (texts : List String) (a : Json) : Bool :=
+  !texts.any (!blankText ·) || isJit a || a.fields.any fun kv => (findField fields kv.1).isNone
 
-意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。実行時にコンパイルされるテーブル、ほかの種別のテーブル、ノートブック、データ準備は、何を実行するかが、ここからは
-すべては分からない。無効なものと、問い合わせのほかに何も送らないアサーションは、含まない。 -/
+/-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or is of a kind that changes nothing but what it makes itself.**
+The last are a table, a view and an assertion with a query and no unknown key (their query is a SELECT that the tool puts into its own statement), and a property graph.
+
+意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。実行時にコンパイルされるもの、知らないキーを持つもの、文の無い操作、ほかの種別のテーブル、ノートブック、データ準備は、
+何を実行するかが、ここからはすべては分からない。無効なものと、自分のもののほかに何も書かないアサーションとプロパティグラフは、含まない。 -/
 def writers (j : Json) : List Writer :=
   (running (entries j "tables")).map (fun t =>
-      { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t), hidden := !supportedNodeKind (kindOf t) }) ++
-    (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries" }) ++
+      { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t)
+        hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t }) ++
+    (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a }) ++
+    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a).map (fun a => { name := nameOf a, texts := [], hidden := true }) ++
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
       (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true }
+
+/-- An operation compiled at run time, one with an unknown key and one without statements are not seen; an ordinary one is. -/
+example : (writers (.obj [("operations", .arr ([[("jitCode", .str "x")], [("queries", .arr [.str "select 1"]), ("later", .str "x")], [], [("queries", .arr [.str "select 1"])]].map .obj))])).map (·.hidden) =
+    [true, true, true, false] := by decide +kernel
 
 /-- The reading of a Dataform compile result.
 

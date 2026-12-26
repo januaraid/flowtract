@@ -104,9 +104,11 @@ def modelRowLine (t : Schema.Table) : String :=
 def inputRowLine (d : Translate.Delivered) (t : Schema.Table) : String :=
   let at_ := rowsAt d t.table
   modelRowLine t ++ (if at_.contains .afterWrite then
-    ". An earlier statement of the same run, of the reading node or of one it waits for, has written this table: the rows it wrote are normally there, but others can delete them in between, so the goal is about any rows. Never assume that they are not there" else
+    ". An earlier statement of the same run, of the reading node, of one it waits for or of a hook that runs before every model, has written this table: the rows it wrote are normally there, but others can delete them in between, so the goal is about any rows. Never assume that they are not there" else
     if at_.contains .perhaps then
-    ". Another node of the closure writes this table in the same run, in an order that is not known: the rows it writes may be there or not. Never assume that they are not there" else "")
+    ". Another entry of the project writes this table too, and may have done so before in the same run: the rows it writes may be there or not. Never assume that they are not there" else
+    if at_.contains .version then
+    ". The same run writes this table before, or may have done so: whether the version read has these rows depends on its time. Never assume that they are not there without looking at that time" else "")
 
 /-- A value of a type as Lean source, for an example of a row. -/
 partial def sampleValue : GoogleSql.Core.SqlType → String

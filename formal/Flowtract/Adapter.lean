@@ -218,6 +218,17 @@ structure LayoutColumn where
   splits : Option Bool := none
   deriving DecidableEq, Repr
 
+/-- **Which other entries of the project write a table that a node writes beside its own**, by their turn in a run. It only explains readings; no rule rests on it.
+
+意味: ノードが自分のもののほかに書くテーブル `table` を、同じ実行で書くか、書くのとは区別できない所に名前を書いている、プロジェクトのほかの要素の名前。`names` は、そのすべての、初めのいくつか。`before` は、どのモデルよりも先に動くもの。`perhaps` は、そのノードより先に書くかどうかが、
+宣言された依存からは分からないものの、初めのいくつか。宣言された依存で、そのノードが待つノードと、そのノードを待つノードは、含まない。 -/
+structure BesideWriters where
+  table : String
+  names : List String
+  before : List String
+  perhaps : List String
+  deriving DecidableEq, Repr
+
 /-- What the reading extracts about one node.
 
 意味: フレームワーク（Dataform または dbt）の公式のコンパイル結果から、ノード一つについて
@@ -315,6 +326,8 @@ structure RawNode where
   unlike : List String := []
   /-- 意味: `beside` があるとき、プロジェクトのほかの要素のうち、実行するものが成果物からすべては分からないものの名前。例: Python のモデル。 -/
   unseen : List String := []
+  /-- 意味: `shared` のテーブルごとの、それを書くほかの要素の名前。読み取りの説明に使う（`besideNodes`）。 -/
+  sharedBy : List BesideWriters := []
   deriving DecidableEq, Repr
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
@@ -327,6 +340,10 @@ structure Writer where
   name : String
   texts : List String
   hidden : Bool := false
+  /-- 意味: どのモデルよりも先に動く要素（dbt の `on-run-start` のフック）であること。 -/
+  first : Bool := false
+  /-- 意味: どのモデルよりも後に動く要素（dbt の `on-run-end` のフック）であること。 -/
+  last : Bool := false
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に
