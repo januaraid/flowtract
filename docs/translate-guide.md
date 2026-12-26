@@ -525,6 +525,8 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。
 - `NUMERIC(P, S)`・`BIGNUMERIC(P, S)` の列（強制される dbt の契約が書くものを含む）。書く値は小数点以下 S 桁に丸められ、P 桁に収まらなければ文は失敗する。丸め方は、列の `OPTIONS(rounding_mode = …)`、
   テーブルの `OPTIONS(default_rounding_mode = …)` の順に、書かれたものに従う。どちらにも書かれていない列だけ、テーブルとデータセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、外部で確認する前提になる。桁数のある列に既定の値が入るときも、同じに丸める。桁数を変える `ALTER` は断る（4）。
+- 配列の要素と STRUCT の項目に書いた長さ、桁数、`NOT NULL`（`ARRAY<STRUCT<x STRING(2), y NUMERIC(5, 2) NOT NULL>>` など）。列に値を書くときに、要素ごと、項目ごとに当てはめ、合わなければ文は失敗する。STRUCT そのものが NULL なら、その項目の `NOT NULL` には反しない。
+  項目の `OPTIONS` に書けるのは、数の `rounding_mode` と `description` である。どちらの丸め方も書かれていない所は、列と同じく、外部で確認する前提になる。配列の要素が桁数のある数で、テーブルに `default_rounding_mode = 'ROUND_HALF_EVEN'` と書いたときは、それが要素にも効くかを公式の文書が述べないので断る（4）。`ALTER COLUMN … SET DATA TYPE` では、変更の前か後の型の中に制限があれば断る（4）。
 - 文字列の列を持つテーブルをパイプラインが作るときは（後で消すテーブルでも）、そのデータセットに既定の照合順序（default collation）が無いことが、外部で確認する前提になる。
 - `CREATE TABLE … LIKE`、`COPY`、`CLONE`。`CREATE TEMP TABLE … LIKE` は、一時テーブルを元にするときだけ受け付ける。BigQuery は、ほかのテーブルを元にする文を拒む。`CREATE TEMP TABLE` の `COPY` と `CLONE` は、どれも断る。一時テーブルの `COPY` は BigQuery が受け付けるので、`CREATE TEMP TABLE … AS SELECT * FROM …` と書く。元のテーブルを依存閉包の別のノードが作るときは、その NOT NULL、長さ、桁数、既定の値、既定の丸め方、パーティションの条件を求める設定を変換が調べ、どれかがあれば断り（4）、無ければ何も求めない。元を、同じスクリプトが後の文で作るときも断る（引き継ぐのは、実行の前からあるテーブルのもので、モデルが知らない）。
   元のテーブルがパイプラインの外にあるときは、それらが無いことが、外部で確認する前提になる。宣言したスキーマに NOT NULL、長さ、桁数（STRUCT の項目を含む）があるときは断る（4）。
