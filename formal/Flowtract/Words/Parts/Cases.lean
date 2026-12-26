@@ -103,12 +103,12 @@ reading_phrase pcOfStatements (s : Tree.Stage) : "{s}が、文の並びかどう
 reading_phrase pcSaid (d : Translate.Done) : "{d}の前後の文が書くほかのテーブルについて外で確認することが、その記録にある（操作のほかの、文の並びを送るノードについて言う）" := d.Said
 reading_phrase pcLeavesOpen (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}の新しい内容を、後の文に渡さないかどうか" note "ほかの要素も書くテーブルの行を変える文は、写しだけを変える。" := d.leavesOpen w
 reading_phrase pcExpiringCopies (ws : List String) (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行（{ws}のテーブルの写しにも、同じ期限があるとする）" := Translate.expiringCopies ws ts
-reading_phrase pcScriptShared (w : Translate.Script) : "{w}が行を変えるテーブルのうち、プロジェクトのほかの要素も書くもの" := w.shared
+reading_phrase pcScriptShared (w : Translate.Script) : "{w}が行を変えるテーブルのうち、プロジェクトのほかの要素も書くか、ほかのノードが作りうるもの" := w.shared
 reading_phrase pcCopyName (w : String) : "テーブル{w}の行を変える文 1 つが、代わりに変える写しの名前" := Tree.copyName w
 reading_phrase pcToCopy (w n : String) : "名前{n}（{w}なら、その写しの名前）" := Tree.toCopy w n
 reading_phrase pcCommandTarget (c : Tree.Command) : "文{c}が行を変えるテーブル（無ければ値なし）" := c.target?
 reading_phrase pcOnCopies (ws : List String) (ps cs : List Tree.Command) : "文の並び{cs}の、{ws}のテーブルの行を変える文のそれぞれを、直前に作る写しを変えるものに替えたもの（次の文の一部である計算：{ps}）" := Tree.onCopies ws ps cs
-reading_phrase pcRawShared (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、プロジェクトのほかの要素も書くもの" := n.shared
+reading_phrase pcRawShared (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、プロジェクトのほかの要素も書くか、ほかのノードが作りうるもの" := n.shared
 reading_phrase pcRawUnlike (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、ほかの要素が、違う分割とクラスタ化の句で作り直すもの" := n.unlike
 reading_phrase pcRawUnseen (n : Adapter.RawNode) : "{n}のほかの要素のうち、実行するもののすべては成果物から分からないものの名前" := n.unseen
 reading_phrase pcWriterName (x : Adapter.Writer) : "{x}の名前" := x.name

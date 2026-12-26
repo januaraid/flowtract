@@ -1460,6 +1460,10 @@ def running (es : List Json) : List Json := es.filter fun a => !((a.get? "disabl
 def unseenIn (fields : List Field) (texts : List String) (a : Json) : Bool :=
   !texts.any (!blankText ·) || isJit a || a.fields.any fun kv => (findField fields kv.1).isNone
 
+/-- 意味: アサーションのキーのうち、問い合わせのほかに何かを実行させるものでないと分かっているもの。 -/
+def assertionKeys : List String :=
+  ["target", "canonicalTarget", "query", "dependencyTargets", "disabled", "hermeticity", "fileName", "tags", "actionDescriptor", "parentAction"]
+
 /-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or is of a kind that changes nothing but what it makes itself.**
 The last are a table, a view and an assertion with a query and no unknown key (their query is a SELECT that the tool puts into its own statement), and a property graph.
 
@@ -1470,9 +1474,12 @@ def writers (j : Json) : List Writer :=
       { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t)
         hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t }) ++
     (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a }) ++
-    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a).map (fun a => { name := nameOf a, texts := [], hidden := true }) ++
+    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1).map (fun a => { name := nameOf a, texts := [], hidden := true }) ++
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
       (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true }
+
+/-- An assertion with a query runs nothing else; with a key that is not known, it is named. -/
+example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel
 
 /-- An operation compiled at run time, one with an unknown key and one without statements are not seen; an ordinary one is. -/
 example : (writers (.obj [("operations", .arr ([[("jitCode", .str "x")], [("queries", .arr [.str "select 1"]), ("later", .str "x")], [], [("queries", .arr [.str "select 1"])]].map .obj))])).map (·.hidden) =

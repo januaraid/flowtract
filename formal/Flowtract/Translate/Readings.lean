@@ -184,11 +184,14 @@ def namedReaders (steady inputs : List String) (es : Tree.Stages) (target : Stri
         (views.filter (x.reach.contains ·.1)).filterMap fun v =>
           if long then some (v.1, v.1 ++ "@" ++ Tree.statementOf x.node.name ++ "#" ++ toString x.branch) else (labelOf es target v.2 x).map fun l => (v.1, v.1 ++ "@" ++ l) }
 
-/-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` がビューなら、それを実行の後に読む者の読み取りも並べる。 -/
+/-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` がビューなら、それを実行の後に読む者の読み取りも並べる。
+`steady` の入力には名前を付けないが、その内容（ノード自身が書く前のもの）を、ほかの要素が同じ実行で先に書いたかもしれないことは、`written` に残す。 -/
 def namesOf (around : ReadContext) (steady inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
   let es := es.withReader target
   let all := allReadings es
-  inputs.map fun t => if varies steady inputs t then { inputNames t (nodeReads around es target all t) with others := around.others t } else ⟨t, [t], [], [], [], []⟩
+  inputs.map fun t =>
+    if varies steady inputs t then { inputNames t (nodeReads around es target all t) with others := around.others t } else
+      ⟨t, [t], [], [], if steady.contains t then (inputNames t (nodeReads around es target all t)).written.map fun x => (t, x.2.1, { x.2.2 with own := false }) else [], []⟩
 
 /-- 意味: 変換の入力 `t` を読む文を、ノードごとにまとめたもの。対象がビューなら、それを実行の後に読む者も 1 つに数える。 -/
 def inputReaders (around : ReadContext) (es : Tree.Stages) (target t : String) : List NodeReads :=

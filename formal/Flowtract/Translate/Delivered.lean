@@ -327,7 +327,7 @@ def stateAfterWriteText : String :=
 
 意味: プロジェクトのほかの要素が同じ実行で書くが、読む前に書いているかが分からない読み取りについて、作成者が述べた前提に添える文。 -/
 def statePerhapsWrittenText : String :=
-  "This is an assumption about rows that a statement finds in a table which another entry of the project writes too, or names in a place that Flowtract cannot tell from a write, inside or outside the dependency closure, and Flowtract does not know whether that entry has written it before in the same run: the declared dependencies between the nodes do not say so (an order that goes through an assertion or a test is not looked at, and a seed is not part of every run). The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that entry writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
+  "This is an assumption about rows that a statement finds in a table which another entry of the project writes too, or names in a place that Flowtract cannot tell from a write, or may write without the artifact showing it, because not all that the entry runs can be seen there, inside or outside the dependency closure, and Flowtract does not know whether that entry has written it before in the same run: the declared dependencies between the nodes do not say so (an order that goes through an assertion or a test is not looked at, and a seed is not part of every run). The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that entry writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
 
 /-- What an assumption about the rows of an earlier version of a table is about, where the run writes the table before the reading, or perhaps does.
 
@@ -883,7 +883,7 @@ structure Delivered where
   apart : Option (List CoreNode × List Schema.Table × List (String × List String)) := none
   /-- The tables to which the statements of an operation of the closure give an expiration of partitions: any of their rows may be gone. -/
   fading : List String := []
-  /-- The entries of the project outside the closure that write a table which a node of the closure writes beside its own: the node, and the entries by their turn. -/
+  /-- The other entries of the project that write a table which a node of the closure writes beside its own, or may write it unseen: the node, and the entries by their turn. -/
   sharedBy : List (String × Adapter.BesideWriters) := []
   /-- The inputs that a node of the closure writes and that nobody else may write meanwhile (`relies`): that is an outside premise (`aloneText`). -/
   steady : List String := []
