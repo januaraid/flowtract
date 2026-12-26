@@ -816,7 +816,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 
 - `.written`: SQL を書かれたとおりに評価した実行で起こる。確認されるのは、こちらのほうが強い。書かれた順とは、SQL の解析器の答えの問い合わせの順序である（下の「HAVING、QUALIFY、LIMIT のある SELECT」）。示すエラーと原因は、その実行が結果を持たない原因の 1 つでなければならない（一覧は `Closure.failures`）。
   残った行で割り算が失敗し、WHERE が除く行で桁あふれが起こりうる SQL なら、0 による除算は `.written` で書けるが、桁あふれは `.early` でしか書けない。
-- `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。
+- `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。ただし、MERGE でテーブルの 1 行にソースの複数の行が対応する失敗（`.manyRows`）は、モデルが副問い合わせの失敗として計算するので、書かれた順の実行で起こるものでも `.early` で書く。
   **式の中の副問い合わせか、行ごとの外部の関数の呼び出しが失敗する実行は、いつもこちらで書く**（`DIV(10, x) IN (SELECT …)` の割り算のような、IN の左の式の失敗も同じ）。それらは、囲む IF や OR が必要としない行でも計算されるので、
   書かれたとおりの評価で起こるとは言えず、`.written` と書いた候補は確認されない。それらが失敗しない実行（`SELECT DIV(10, x) … WHERE id IN (SELECT …)` の、残った行の割り算の失敗など）と、出力についての反例には、この制限は無い。
 
@@ -1004,6 +1004,7 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 | 更新の文 | 補題 | 後の内容 |
 |---|---|---|
 | キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
+| `unique_key` が文字列 1 つの、dbt の MERGE | `Merge.steps` と、`Merge.Rules.result_keyed` など。ON が NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）なので、上の補題は当たらない | 補題の結論のとおり |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |

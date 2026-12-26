@@ -69,6 +69,7 @@ def wordsRules : List String :=
      ", ".intercalate (Flowtract.Reading.reservedInNames.map fun w => "`" ++ w ++ "`") ++ " (not `番号と金額` or `番号・金額` but `番号つき金額`). The words of `reading_noun` and `reading_phrase` may not hold: " ++
      ", ".intercalate (Flowtract.Reading.reservedInTemplates.map fun w => "`" ++ w ++ "`") ++ ". Words that say a negation or a quantity are allowed; the quality check lists them in the class `confirm`, and they stay when the definition says so: " ++
      ", ".intercalate (Flowtract.Reading.notable.map fun n => "`" ++ n.word ++ "`") ++ ".",
+   "* A variable whose name (`reading_names`) is also the noun of a type shown in the same place keeps its Lean name, and `quality.json` lists it as unnamed although you named it: choose a longer name (not `行` but `出力行`).",
    "* Choose words that belong to your table. Words that the formal package or another definition of the project already uses for something else are listed as a problem in `quality.json`.",
    "* Nothing here takes part in a check or a verification: `flowtract check --artifact requirement` does not compile this module, so its exit code 0 says nothing about it. An error in it shows when the project is compiled, and `flowtract docs` lists missing and inconsistent words in `quality.json`."]
 
