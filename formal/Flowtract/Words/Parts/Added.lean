@@ -81,10 +81,14 @@ reading_phrase nwAsnSet (r : Tree.Asn) (c : Tree.Col) (v : Value) : "行{r}に�
 reading_phrase nwWithEv (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (vs : List (Tree.Col × Tree.Expr)) (e : Tree.Expr) (res : Except Err Value) :
     "変数{vs}を順に 1 度ずつ計算してから{e}を計算する WITH の式に、{res}が許される結果である（関数の意味：{M}、文脈：{x}、外側の行：{o}、いまの行：{r}）"
   note "変数の計算が失敗すれば、全体が失敗する。" := Tree.With.Ev M x o r vs e res
+reading_phrase nwWithBound (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (vs : List (Tree.Col × Tree.Expr)) (r' : Tree.Asn) :
+    "WITH の変数{vs}を順に 1 度ずつ計算でき、行{r}にそのすべての値を足した行が{r'}である（関数の意味：{M}、文脈：{x}、外側の行：{o}）" := Tree.With.Bound M x o r vs r'
 reading_phrase nwWithTotal (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (vs : List (Tree.Col × Tree.Expr)) :
     "WITH の変数{vs}のどれにも、順に計算していくとき、値かエラーの結果がある（関数の意味：{M}、文脈：{x}、外側の行：{o}、いまの行：{r}）" := Tree.With.Total M x o r vs
 reading_phrase nwExprBack (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (w : Tree.Col × Tree.Expr) (e : Tree.Expr) (res : Except Err Value) :
     "{res}が、変数の式の値を変数に入れて{e}を計算した結果であるか、変数の式が失敗しえて、結果もエラーである（変数とその式：{w}、関数の意味：{M}、文脈：{x}、外側の行：{o}、いまの行：{r}）" := Tree.Expr.Back M x o r w e res
+
+reading_names Flowtract.GoogleSql.Tree.withExpr_arguments : "M" => "関数の意味", "x" => "文脈", "o" => "外側の行", "r" => "いまの行", "t" => "型", "vs" => "変数の並び", "e" => "結果の式", "pre" => "前の変数の並び", "a" => "失敗しうる変数", "post" => "後の変数の並び", "r'" => "変数の値つきの行", "er" => "エラー", "res" => "値かエラー"
 
 /-! ## The default time zone -/
 
@@ -242,6 +246,7 @@ reading_phrase nwSignedWords (ws : List String) : "語の並び{ws}の、負の�
 reading_phrase nwIsInteger (w : String) : "語{w}が整数かどうか" := Adapter.Dataform.isInteger w
 reading_phrase nwIsRange (ws : List String) : "GENERATE_ARRAY の開き括弧の後の語{ws}が、2 つか 3 つの整数と閉じ括弧だけかどうか" := Adapter.Dataform.isRange ws
 reading_phrase nwDfClause (t : Adapter.Json) : "Dataform のテーブル{t}の、分割と並び替えの指定のうち、決まった形で読めないものの一覧" := Adapter.Dataform.clauseProblems t
+reading_phrase nwDfUnpartitioned (t : Adapter.Json) : "Dataform のテーブル{t}が、分割が無いのに、絞り込みの必須化を設定に書いていることの報告（そうでなければ空）" := Adapter.Dataform.unpartitionedFilter t
 reading_phrase nwDfFilter (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みが必須なのに、条件を書かずに MERGE で更新する宣言であることの報告（そうでなければ空）" := Adapter.Dataform.filterProblems t
 reading_noun nwJobLabelLimit : "1 つのジョブに付けられるラベルの数の上限" := Adapter.Dataform.jobLabelLimit
 reading_phrase nwDfLabels (a : Adapter.Json) : "Dataform のアクション{a}のラベルについての報告" note "ジョブに付く数が上限を超えることと、BigQuery が許さないキーか値。無ければ空。" := Adapter.Dataform.labelProblems a

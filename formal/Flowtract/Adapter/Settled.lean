@@ -23,6 +23,11 @@ theorem withReasons_nil {rs : List (String × String)} {n : RawNode} (h : (n.wit
     have := (RawNode.withReasons_unsupported rs n x).2 (.inl hx)
     rw [h] at this; cases this
 
+theorem withReasons_none {rs : List (String × String)} {n : RawNode} (h : (n.withReasons rs).unsupported = []) : rs = [] :=
+  List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+    have := (RawNode.withReasons_unsupported rs n x).2 (.inr hx)
+    rw [h] at this; cases this
+
 theorem behind_behind (r : Runs) (a b : List (List String)) : (r.behind a).behind b = r.behind (b ++ a) := by
   unfold Runs.behind
   cases a <;> cases b <;> simp
@@ -156,6 +161,25 @@ private theorem given_as {i : ReadInput} {want : Bool} {opt e1 : String} {e2 : A
       · cases h
   · cases h; cases hm
 
+theorem recognise_linked {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) : ∃ r0 : Reading, r = r0.linked := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (cases h; exact ⟨_, rfl⟩)
+    | cases h
+
+/-- 意味: ノード `n` の名前と、依存すると宣言されたテーブルの名前のどれも、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表すこと。 -/
+def NamesDenoted (n : RawNode) : Prop := ∀ s ∈ n.name :: n.declaredDeps, (GoogleSql.Lex.lex (backquoted s).toList).map (·.denotes?) = [some s]
+
+theorem settled_names {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes)
+    (hu : n.unsupported = []) : NamesDenoted n := by
+  obtain ⟨r0, rfl⟩ := recognise_linked h
+  obtain ⟨n0, -, rfl⟩ := List.mem_map.1 hn
+  have h0 := withReasons_nil hu
+  have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_none hu)).2).2
+  exact fun s hs => quoted_denotes (quotedReasons_nil h0 h1 s hs)
+
 theorem settled_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes)
     (hu : n.unsupported = []) : EntrySettled i n := by
   unfold recognise at h
@@ -216,7 +240,7 @@ def Dataform.TextsAlone (t : Json) : Prop :=
 theorem Dataform.texts_alone {t : Json} (h : Dataform.valueProblems t = [])
     (ho : ∀ o, (Dataform.bigqueryOf t).get? "additionalOptions" = some o → Dataform.optionProblems o = []) : Dataform.TextsAlone t := by
   simp only [Dataform.valueProblems, Dataform.clauseProblems, clusterProblems, placedProblems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at h
-  obtain ⟨⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩, -, hw⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩, -⟩, -, hw⟩ := h
   refine ⟨fun x hx => by simpa using hw x hx, fun s hs hne => ?_, fun s hs => ?_, fun o h1 k s hk => ?_⟩
   · have := hp s (by simp [hs])
     cases hq : Dataform.partitionColumn s with

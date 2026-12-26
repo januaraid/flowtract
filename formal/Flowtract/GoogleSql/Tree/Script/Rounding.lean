@@ -29,6 +29,43 @@ theorem roundingNotes_iff (name : String) (cs : List (String × Limit)) :
   · rintro ⟨c, hc, hq⟩ h
     exact h c hc hq
 
+/-- 題名: ALTER TABLE が加える列に、桁数の指定があり、丸め方がどこにも書かれていなければ、外で確かめるという文が必ず記録に残る
+
+列を後の文が消しても、記録は残る。
+
+変数:
+* `s` — 文の前に見えるもの
+* `place` — 文の場所
+* `name` — テーブルの名前
+* `quiet` — IF EXISTS と書かれていること
+* `actions` — 文の操作。例: `ADD COLUMN x NUMERIC(5, 2)`
+* `r` — 残る文と、その後に見えるもの
+* `t` — 文の前に在るテーブル
+* `cs` — 文の後の列
+* `c` — その 1 つ
+* `ns` — 列の、名前と制限
+* `n` — 記録に残る文 -/
+theorem altered_rounds {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} {r : List Command × Scope}
+    (h : s.alterOf place name quiet actions = .ok r) {t : ScopeTable} (ht : s.table? name = some t) :
+    ∃ cs : List AlteredColumn, r.2.table? name = some { t with cols := cs.map fun c => (c.name, c.type), limits := cs.map (·.limit), defaults := cs.map (·.initial) } ∧
+      ∀ c ∈ cs, c.source = .fresh → c.limit.digits.isSome = true → c.limit.even = none → ∃ ns, ∃ n ∈ roundingNotes name ns, n ∈ r.2.notes := by
+  unfold Scope.alterOf at h
+  rw [ht] at h
+  dsimp only at h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  split at h
+  · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
+  obtain ⟨x, -, h⟩ := bind_ok.1 h
+  split at h
+  · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
+  cases h
+  have hn : t.name = name := by simpa using List.find?_some ht
+  refine ⟨x.1, by simp [Scope.withTable, Scope.table?, hn], fun c hc h1 h2 h3 => ?_⟩
+  let ns : List (String × Limit) := (x.1.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)
+  have hm : (c.name, c.limit) ∈ ns := List.mem_map.2 ⟨c, List.mem_filter.2 ⟨hc, by simp [h1]⟩, rfl⟩
+  obtain ⟨n, hn⟩ := List.exists_mem_of_ne_nil _ ((roundingNotes_iff name ns).2 ⟨_, hm, h2, h3⟩)
+  exact ⟨_, n, hn, List.mem_append_right _ (List.mem_cons_of_mem _ hn)⟩
+
 open Core (roundDiv)
 open Core.NumberFact (halfEven halfAway)
 

@@ -234,4 +234,40 @@ theorem withExpr_sound {t : Ty} {vs : List (Col × Expr)} {e : Expr} {res : Exce
     · cases h
   · exact withQuery_sound hk ht hn h0 hs hc hv
 
+/-- 意味: 行 `r` の上で変数 `vs` を順に 1 度ずつ計算でき、そのすべての値を足した行が `r'` であること。 -/
+def With.Bound (M : Meaning) (x : Ctx) (o : Asn) : Asn → List (Col × Expr) → Asn → Prop
+  | r, [], r' => r' = r
+  | r, w :: vs, r' => ∃ v, Expr.Ev M x o r w.2 (.ok v) ∧ With.Bound M x o (r.set w.1 v) vs r'
+
+theorem With.Bound.fails {e : Expr} {a : Col × Expr} {er : Err} {r' : Asn} {post : List (Col × Expr)} : ∀ {pre : List (Col × Expr)} {r : Asn},
+    With.Bound M x o r pre r' → Expr.Ev M x o r' a.2 (.error er) → With.Ev M x o r (pre ++ a :: post) e (.error er)
+  | [], _, h, ha => by cases h; exact .err ha
+  | _ :: _, _, ⟨_, h1, h2⟩, ha => .var h1 (h2.fails ha)
+
+theorem With.Bound.gives {e : Expr} {res : Except Err Value} {r' : Asn} : ∀ {vs : List (Col × Expr)} {r : Asn},
+    With.Bound M x o r vs r' → Expr.Ev M x o r' e res → With.Ev M x o r vs e res
+  | [], _, h, he => by cases h; exact .result he
+  | _ :: _, _, ⟨_, h1, h2⟩, he => .var h1 (h2.gives he)
+
+/-- **No failure of an argument is lost, and every argument has one value for all its uses.**
+
+題名: 式の `WITH` では、変数の 1 つの計算が失敗しうるなら、結果の式がその変数を読まなくても、選ばれない分岐だけで読んでも、その失敗が許される結果に入る。変数がどれも計算できるなら、結果の式を、変数ごとに 1 つに決めた値の上で計算したものが、許される結果に入る
+
+変数:
+* `t` — 型
+* `vs` — 変数と、その式
+* `e` — 結果の式
+* `o` — 外側の問い合わせの行
+* `r` — 式の置かれた行 -/
+theorem withExpr_arguments {t : Ty} {vs : List (Col × Expr)} {e : Expr}
+    (hk : AllValued (vs.map (·.1))) (ht : t.sql?.isSome = true) (hn : (vs.map (·.1.id)).Nodup) (h0 : ∀ i ∈ vs.map (·.1.id), r i = none ∧ o i = none)
+    (hs : ∀ c ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)), (readFrom o r c).isSome)
+    (hc : ∀ c ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)),
+      ∀ d ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)), c.1.id = d.1.id → readFrom o r c = readFrom o r d) :
+    (∀ pre a post r' er, vs = pre ++ a :: post → With.Bound M x o r pre r' → Expr.Ev M x o r' a.2 (.error er) →
+      Expr.Ev M x o r (.withExpr t vs e (withBody t vs e)) (.error er)) ∧
+    ∀ r' res, With.Bound M x o r vs r' → Expr.Ev M x o r' e res → Expr.Ev M x o r (.withExpr t vs e (withBody t vs e)) res := by
+  refine ⟨fun pre a post r' er h h1 h2 => withExpr_sound hk ht hn h0 hs hc ?_, fun r' res h1 h2 => withExpr_sound hk ht hn h0 hs hc (h1.gives h2)⟩
+  rw [h]; exact h1.fails h2
+
 end Flowtract.GoogleSql.Tree

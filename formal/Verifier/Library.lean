@@ -124,7 +124,7 @@ def stateLemmas : List Name :=
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
     ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
     -- the variables and the loops of a script
-    ``Rel.checked_risks, ``Rel.checkedRow_risks, ``Rel.next_risks, ``Rel.next_rows, ``Rel.nextRow_risks, ``Rel.nextRow_rows,
+    ``Rel.checked_risks, ``Rel.checkedRow_risks, ``Rel.next_risks, ``Rel.next_rows, ``Rel.nextRow_risks, ``Rel.nextRow_rows, ``Rel.value_risks, ``Rel.value_rows,
     -- a dbt snapshot
     ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.insertIf_absent, ``Snapshot.insertIf_iff, ``Snapshot.endIf_iff, ``Snapshot.noEnd_eval, ``Snapshot.noEndOf_eval, ``Snapshot.idOf_eval, ``Snapshot.recordId_inj, ``Snapshot.new_apart,
     ``Snapshot.one_open, ``Merge.part_sublist, ``eq_alike]

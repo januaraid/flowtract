@@ -15,6 +15,8 @@ writes the next such table. The lemmas say of each of these statements what a pr
   and `Rel.checkedRow e q` check a condition, `Rel.next e q` and `Rel.nextRow e q` are `SET x = e`. The second is the one for two or more places.
 * `Rel.checked_risks`, `Rel.checkedRow_risks`: the check does not fail where the condition is TRUE for the values. `Rel.next_risks`, `Rel.nextRow_risks`:
   SET does not fail; `Rel.next_rows`, `Rel.nextRow_rows`: the new value.
+* `Rel.value_risks`, `Rel.value_rows`: the same for one of several values, as `SET (a, b) = (a + a, b + a)` computes them: each value is added to the row
+  of those before it, and all of them read the variables as they were before the statement.
 * `Rel.variable_rows` — the rows of a statement that reads a variable: each input row with the value beside it.
 
 A query is evaluated on rows that "do not exist yet", so an expression over the variables is also met without some of the values: the cell `none`.
@@ -185,9 +187,18 @@ theorem Rel.checks_risks {D : Decls} {c : Cells} (hs : s.above = false) (hq : �
     rcases cell with rfl | rfl <;> exact Bool.false_ne_true
   exact Nat.le_trans (Nat.le_of_eq (congrArg List.length (e _ _))) (Nat.zero_le _)
 
-/-- 題名: 変数を 2 か所以上で読む式の値を求めることは、`metCells` のどの行についても式が失敗しなければ、失敗しない -/
-theorem Rel.ownRow_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = false) (hq : Rel.Reads db q vs)
-    (h : ∀ o, ∀ x ∈ metCells vs, (e.eval w.env o x).errs = []) : (Rel.ownRow e q).Risks D w db ch s c := by
+/-- 題名: 変数を 2 か所以上で読む式の値を行に足すことは、`metCells` のどの行についても式が失敗しなければ、失敗しない
+
+例: `SET (a, b) = (a + a, b + a)` の計画は、1 行に `a + a` の値を足し、その行に `b + a` の値を足す。
+
+変数:
+* `hs` — 上に、行を落としうる条件や結合が無いこと。ノードの計画そのものについては `rfl`
+* `hq` — 式が読む変数とその値
+* `h` — 式が `metCells` のどの行についても失敗しないこと。具体的な値なら `fun _ => by met_cells`
+* `hb` — 値を足す前の行 `b` の計算が、失敗しないこと -/
+theorem Rel.value_risks {D : Decls} {e : Expr} {n : Nat} {b : Rel} {c : Cells} (hs : s.above = false) (hq : Rel.Reads db q vs)
+    (h : ∀ o, ∀ x ∈ metCells vs, (e.eval w.env o x).errs = []) (hb : b.Risks D w db (ch.kid 0) (s.at 0) c) :
+    (Rel.apply .scalar n (.project [e] q) b).Risks D w db ch s c := by
   have few : ∀ {ch : Choice} {s : Site} {o : Cells}, ((Rel.project [e] q).den w db ch s o).ok = true → ((Rel.project [e] q).den w db ch s o).rows.length ≤ 1 := by
     intro ch s o hk
     obtain ⟨k1, k2⟩ := Den.project_ok (show (Den.project _ _ _).ok = true from hk)
@@ -198,7 +209,12 @@ theorem Rel.ownRow_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = fals
     refine ⟨hq.risks, fun x hx _ c' hc => ?_⟩
     obtain rfl := List.mem_singleton.1 hx
     rw [h _ _ (hq.reach (by simpa using hs) hc)]; exact nofun
-  exact ⟨⟨trivial, risk (by simpa using hs), fun _ _ _ h => few h, fun _ _ _ => ⟨risk (by simpa using hs), fun _ _ h => few h⟩⟩, exprsSafe_static (by decide)⟩
+  exact ⟨hb, risk (by simpa using hs), fun _ _ _ h => few h, fun _ _ _ => ⟨risk (by simpa using hs), fun _ _ h => few h⟩⟩
+
+/-- 題名: 変数を 2 か所以上で読む式の値を求めることは、`metCells` のどの行についても式が失敗しなければ、失敗しない -/
+theorem Rel.ownRow_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = false) (hq : Rel.Reads db q vs)
+    (h : ∀ o, ∀ x ∈ metCells vs, (e.eval w.env o x).errs = []) : (Rel.ownRow e q).Risks D w db ch s c :=
+  ⟨Rel.value_risks (by simpa using hs) hq h trivial, exprsSafe_static (by decide)⟩
 
 private theorem own_val {e : Expr} (hq : Rel.Reads db q vs) {r : Row} (h : (Den.subVal .scalar ((Rel.project [e] q).den w db ch s r.full)).errs = []) :
     (Den.subVal .scalar ((Rel.project [e] q).den w db ch s r.full)).val = (e.eval w.env r.full (Row.full vs)).val := by
@@ -211,14 +227,22 @@ private theorem own_val {e : Expr} (hq : Rel.Reads db q vs) {r : Row} (h : (Den.
     rw [hq.rows_of_ok k1] at k2
     simp only [Den.subVal, hk, k2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.map_nil, rowOf, exprsOf, List.headD_cons]
 
+/-- 題名: 変数を 2 か所以上で読む式の値を行に足すと、どの行にも、変数の値について式が求めた値が付く -/
+theorem Rel.value_rows {e : Expr} {n : Nat} {b : Rel} {o : Row} (hq : Rel.Reads db q vs) (h : ((Rel.apply .scalar n (.project [e] q) b).den w db ch s o.full).errs = []) :
+    (b.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧ ((Rel.apply .scalar n (.project [e] q) b).den w db ch s o.full).rows =
+      (b.den w db (ch.kid 0) (s.at 0) o.full).rows.map fun (r : Row) => r ++ [(e.eval w.env r.full (Row.full vs)).val] := by
+  obtain ⟨h1, h2, r⟩ := Rel.apply_rows h
+  refine ⟨h1, r.trans ?_⟩
+  refine (List.map_congr_left fun x hx => congrArg (fun a => x.1 ++ [a]) (own_val hq (h2 x hx))).trans ?_
+  generalize (b.den w db (ch.kid 0) (s.at 0) o.full).rows = l
+  conv => rhs; rw [← List.zipIdx_map_fst 0 l, List.map_map]
+  rfl
+
 /-- 題名: 変数を 2 か所以上で読む式の値は、結果があれば、変数の値について式が求めた値の 1 行である -/
 theorem Rel.ownRow_rows {e : Expr} (hq : Rel.Reads db q vs) (h : ((Rel.ownRow e q).den w db ch s (Row.full [])).errs = []) :
     ((Rel.ownRow e q).den w db ch s (Row.full [])).rows = [[(e.eval w.env (Row.full []) (Row.full vs)).val]] := by
   obtain ⟨h1, r1⟩ := Rel.project_rows (o := []) h
-  obtain ⟨-, h2, r2⟩ := Rel.apply_rows (o := []) h1
-  have hv := own_val hq (h2 ([], 0) (List.mem_singleton.2 rfl))
-  rw [r1, r2]
-  exact congrArg (fun a => [[a]]) hv
+  exact r1.trans (congrArg _ (Rel.value_rows (o := []) hq h1).2)
 
 /-- `metCells` row by row, for values that are written out: closes `∀ x ∈ metCells vs, …` where every row computes. -/
 macro "met_cells" : tactic => `(tactic| (
