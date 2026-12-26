@@ -3,8 +3,8 @@ import Flowtract.GoogleSql.Core.Stored
 /-!
 # Flowtract.GoogleSql.Core.Signed — a value with or without the signs of its zeros
 
-BigQuery writes a FLOAT64 -0.0 as `-0` or as `0` in TO_JSON_STRING, depending on the way the argument was computed (observed: `-0` for constant expressions and variables, `0` for
-values of rows). So the text is no function of the argument. The reader gives the call an argument that may have lost its signs (`Tree.Signed`), and the text stays a function.
+BigQuery writes a FLOAT64 -0.0 as `-0` or as `0` in TO_JSON_STRING, depending on how the call is evaluated (observed; no page says so).
+So the text is no function of the argument. The reader gives the call an argument that may have lost its signs (`Tree.Signed`), and the text stays a function.
 
 `Datum.unsigned` leaves everything else as it is, also NULL arrays and NULL elements: it is not what a statement does to a value it stores (`Datum.write`).
 -/
