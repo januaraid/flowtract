@@ -760,9 +760,14 @@ formal model. What it rests on and does not establish:
 * **Functions with a parameter of ANY TYPE.** The body of such a function has no types before a call. Flowtract gives its text to the analyzer with every statement that can call it, and
   asks for the analyzer's own rewriter (`REWRITE_INLINE_SQL_FUNCTIONS`; `Translate.asked`). In the answer a call is the expression `WITH(parameter AS argument, …, body)`, with the types of that
   call. **Trusted, and not proved: that this expression means what BigQuery computes for the call**, that the rewriter changes nothing else (compared for a finite number of statements,
-  with and without it), and that it puts in the body it was given. Checked in every answer (`Translate.expansionReasons`): no call of such a function is left, no body of a function that
-  was not handed over is there, and no body reads a table (`Translate.readItem_tables`). Checked before the request, on the written text: a body names no variable of the script, and a function
-  that stays calls no temporary one. For a function whose parameters all have types none of this is used: its call is replaced by rules of this specification, and compared (`GoogleSql.Tree.item_rewritten`).
+  with and without it), that it puts in the body it was given, that the numbers of its columns are new and used once, and that the types it takes for NULL, `[]`, literals and
+  `RETURNS` are those of BigQuery. The body is resolved again at every call, with the time zone, the functions and the names that hold at that place; BigQuery was observed to do the same
+  (a finite number of cases). An argument that fails is a permitted failure also where the body does not read it; BigQuery was not observed to fail there, so a counterexample that
+  rests on it need not be reproducible. Checked in every answer (`Translate.expansionReasons`): no call of such a function is left, no body of a function that
+  was not handed over is there, and no body reads a table (`Translate.readItem_tables`). No body reads a variable of the
+  script, by the places the analyzer states. Checked before the request, on the written text: a function that stays calls no temporary one that the script made before it (BigQuery
+  refuses that order; a temporary function made after it can be called, by BigQuery as well). That the text of a body is the one of a CREATE FUNCTION of the same script is proved
+  (`Translate.step_called`). Where such a function has an external contract, the contract is used and the body is not read (`GoogleSql.Tree.contractedNote`). For a function whose parameters all have types none of this is used: its call is replaced by rules of this specification, and compared (`GoogleSql.Tree.item_rewritten`).
   A script that defines such a function says so among the premises of its node (`GoogleSql.Tree.templateNote`).
 * **Scripts.** Where a node sends more than one statement, the analyzer parses the text (`GoogleSql.Analyzer.scriptRequest`) and
   `GoogleSql.Tree.Script.items` cuts it at the places the analyzer states. Proved: the statements stand in the text in their order, and nothing but
