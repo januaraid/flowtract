@@ -1599,31 +1599,40 @@ def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Convert
 def artifactsOf (r : Adapter.ReadInput) : List (String × String × String) :=
   r.artifacts.flatMap fun a => a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
 
+/-- 意味: ノード `x` のスクリプトが、スクリプトの外のテーブル `t` を、LIKE、COPY、CLONE の元にすること。 -/
+def Done.copies (x : Done) (t : String) : Bool := x.assumed.any fun s => s.1 == t && s.2.2.isEmpty
+
 /-- 意味: `d` のテーブルが要求する絞り込みをしていないノードの一覧 `out` に、次のノード `x` を加えたもの。`x` が、`d` のテーブルを分割の列で絞ってだけ読み、
 `out` のノードを読まなければ、変えない。 -/
 def addUnfiltered (d : Done) (out : List String) (x : Done) : List String :=
   if x.raw.name = d.raw.name ∨
-      ([d.raw.name, GoogleSql.Core.after d.raw.name, GoogleSql.Core.refreshOf d.raw.name].all (x.source.pruned · d.raw.filterOn) ∧
-        out.all (x.source.pruned · none)) then out
+      ([d.raw.name, GoogleSql.Core.after d.raw.name, GoogleSql.Core.refreshOf d.raw.name].all (x.source.pruned · d.raw.filterOn (x.copies d.raw.name)) ∧
+        out.all (x.source.pruned · none false)) then out
   else out ++ [x.raw.name]
 
 /-- 意味: ノード `d` のテーブルが要求する絞り込みを、していると分からないノードの名前。`ds` は、依存先が先に並ぶ、変換したすべてのノード。
 絞らずに読むビューがあれば、そのビューを読むノードも、ここに入る。ビューの外側の条件は、見ない。 -/
 def unfiltered (d : Done) (ds : List Done) : List String := ds.foldl (addUnfiltered d) []
 
+/-- 意味: `d` のテーブルの、分割の列を名指す句。分割の列が分からなければ空。 -/
+def columnText (d : Done) : String := match d.raw.filterOn with
+  | some c => " (partitioning column " ++ c ++ ")"
+  | none => ""
+
 /-- **A demanded partition filter is a premise only where the statements do not show it.**
 
 意味: 読み取りの警告 `w` を、文から分かることに合わせたもの。検証するノードが、要求された絞り込みをしていると分かれば、そのノードについての
-警告は無くなり、要求するテーブルについての警告は、検証しない問い合わせについてだけのものになる。 -/
+警告は無くなり、要求するテーブルについての警告は、検証しない問い合わせについてだけのものになる。残る警告には、分割の列の名前を添える。 -/
 def filterSettled (ds : List Done) (w : Adapter.Warning) : Option Adapter.Warning :=
-  match ds.find? fun d => d.raw.filterOn.isSome && (w == Adapter.filterReader w.node d.raw.name || w.node == d.raw.name && w.confirm == Adapter.filterPremise) with
+  match ds.find? fun d => d.raw.filterOn.isSome && (w == Adapter.filterReader w.node d.raw.name || w.node == d.raw.name && w.code == "setting_premise" && w.confirm == Adapter.filterPremise) with
   | none => some w
   | some d =>
+    let named (w : Adapter.Warning) := { w with subject := w.subject ++ columnText d }
     if w.confirm = Adapter.filterPremise then
-      some (match d.source with
+      some (named (match d.source with
         | .single .. => if unfiltered d ds = [] then { w with confirm := Adapter.filterOutside } else w
-        | _ => w)
-    else if (ds.map (·.raw.name)).contains w.node && !(unfiltered d ds).contains w.node then none else some w
+        | _ => w))
+    else if (ds.map (·.raw.name)).contains w.node && !(unfiltered d ds).contains w.node then none else some (named w)
 
 /-- 題名: 絞り込みについての警告が無くなるのは、そのノードの文が、分割の列で絞っているときだけである
 
@@ -1649,21 +1658,21 @@ theorem filterSettled_none {ds : List Done} {w : Adapter.Warning} (h : filterSet
         exact ⟨d, List.mem_of_find?_eq_some hd, hp.1, hp.2.resolve_right fun q => hw q.2, x, hm, e, hn⟩
       · cases h
 
-/-- 題名: 絞っていないと挙がらないノードは、絞り込みを要求するテーブルを、分割の列で絞ってだけ読む
+/-- 題名: 絞っていないと挙がらないノードは、絞り込みを要求するテーブルを、分割の列で絞ってだけ読むか、LIKE、COPY、CLONE の元にする
 
 変数:
 * `d` — 絞り込みを要求するテーブルのノード。例: `p.mart.events`
 * `ds` — 変換したすべてのノード
 * `x` — その 1 つ。例: `p.mart.daily` -/
 theorem pruned_of_filtered {d : Done} {ds : List Done} {x : Done} (hx : x ∈ ds) (hn : x.raw.name ≠ d.raw.name) (h : x.raw.name ∉ unfiltered d ds) :
-    x.source.pruned d.raw.name d.raw.filterOn = true := by
+    x.source.pruned d.raw.name d.raw.filterOn (x.copies d.raw.name) = true := by
   have mono : ∀ (l : List Done) (out : List String), x.raw.name ∈ out → x.raw.name ∈ l.foldl (addUnfiltered d) out := by
     intro l
     induction l with
     | nil => exact fun _ h => h
     | cons y l ih => exact fun out h => ih _ (by unfold addUnfiltered; split; exact h; exact List.mem_append_left _ h)
   have key : ∀ (l : List Done) (out : List String), x ∈ l → x.raw.name ∉ l.foldl (addUnfiltered d) out →
-      x.source.pruned d.raw.name d.raw.filterOn = true := by
+      x.source.pruned d.raw.name d.raw.filterOn (x.copies d.raw.name) = true := by
     intro l
     induction l with
     | nil => intro _ h; cases h
@@ -1724,18 +1733,31 @@ def Done.makes (e : Done) (s : String) : Bool := e.raw.name == s || e.leaves.any
 def Done.handsOn (e : Done) (s : String) (own : Bool) : Option String :=
   let over (why : String) := why ++ ": the new table takes this over. Write the columns of the new table, or CREATE TABLE with a query, instead"
   if fold e.raw.name == fold s && e.raw.kind.computed then some "which is a view: the documentation asks for a table as the source. Write CREATE TABLE with a query on the view instead"
-  else if fold e.raw.name == fold s && e.raw.filterOn.isSome then some (over "which demands a partition filter")
   else if fold e.raw.name == fold s && e.raw.rounds && !own then some (over "which has a default rounding mode")
   else (e.leaves.filter fun t => fold t.name == fold s).findSome? fun t => match t with
   -- every field is named, so that a new one does not compile before it is decided here
-  | ⟨_name, _cols, _limits, _made, defaults, even, filtered, _expires, _laid, _steady⟩ =>
-    if filtered then some (over "which demands a partition filter")
-    else if even.isSome && !own then some (over "which has a default rounding mode")
+  -- the demand for a partition filter: `demandsFilter`
+  | ⟨_name, _cols, _limits, _made, defaults, even, _filtered, _expires, _laid, _steady⟩ =>
+    if even.isSome && !own then some (over "which has a default rounding mode")
     else if !t.limited.isEmpty then some (over ("whose columns have limits: " ++ ", ".intercalate t.limitTexts))
     else if defaults.any fun d => match d with
       | .none => false
       | _ => true then some (over "whose columns have default values")
     else none
+
+/-- 意味: パイプラインが作るテーブル `s` が、パーティションの条件を要求すること。設定か文に書かれているか、高々 `k` 回の LIKE、COPY、CLONE で引き継いだもの。名前は、大文字と小文字を区別せずに比べる。 -/
+def demandsFilter (done : List Done) : Nat → String → Bool
+  | 0, _ => false
+  | k + 1, s => done.any fun e => fold e.raw.name == fold s && e.raw.filterOn.isSome || e.leaves.any fun t => fold t.name == fold s && (t.filtered || t.laid.2.any (demandsFilter done k))
+
+/-- 意味: ノード `d` のスクリプトの後に残るテーブルのうち、テーブル `s` の分割を引き継いだものの名前。 -/
+def Done.takers (d : Done) (s : String) : List String := (d.leaves.filter (·.laid.2 == some s)).map (·.name)
+
+/-- 意味: 元のテーブル `s` が、パーティションの条件を要求するのに、それを引き継ぐ `d` のテーブルが、スクリプトの後に残っていないために、変換を断る理由。引き継いだテーブルが残っていれば、要求は前提に挙げる（`takenPremises`）。無ければ「なし」。 -/
+def lostFilter? (done : List Done) (d : Done) (s : GoogleSql.Tree.Taken) : Option String :=
+  if s.2.2.isEmpty && demandsFilter done (done.length + 1) s.1 && (d.takers s.1).isEmpty then
+    some "which demands a partition filter: the new table takes this over, and it does not stay after the script, or has a partitioning of its own. Write the columns of the new table, or CREATE TABLE with a query, instead"
+  else none
 
 /-! The partitioning and the clustering can come from a table that took them over itself, made by another node; so the need is followed from table to table. -/
 
@@ -1801,7 +1823,7 @@ def unfitText? (files : List String) (done : List Done) (x : GoogleSql.Tree.Take
 同じノードが後から作る元では、引き継ぐのは実行の前からあるテーブルのもので、後に残るテーブルからは分からない。 -/
 def takenFault? (files : List String) (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => d.assumed.findSome? fun s => ((if d.makes s.1 then some "which the same SQL makes later: the new table takes over what was there before the run, which is not part of the model. Make the source first, or write the columns of the new table" else none).or
-    ((done.findSome? (·.handsOn s.1 s.2.1)).or (unfitText? files done s))).map fun why =>
+    ((done.findSome? (·.handsOn s.1 s.2.1)).or ((unfitText? files done s).or (lostFilter? done d s)))).map fun why =>
     (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", "of " ++ s.1 ++ ", " ++ why)
 
 /-- 意味: ノード `d` が LIKE、COPY、CLONE の元にする、宣言されたテーブルのうち、どのノードも作らず、どの文も行を読まないもの。その列は、入力の一覧（`usedInputs`）に挙がらないので、前提が挙げる（`takenColumnsNote`）。 -/
@@ -1809,13 +1831,14 @@ def unlistedTaken (done : List Done) (d : Done) : List Schema.Table :=
   d.tables.filter fun t => d.assumed.any (fun s => s.1 == t.table && s.2.2.isEmpty) && !done.any (·.makes t.table) && !done.any (·.uses t.table)
 
 /-- 意味: パイプラインのどのノードも作らないテーブルについての前提。ノードの名前との組。LIKE、COPY、CLONE の元に、引き継ぐものが無いこと（`takenNote`）と、行を読まない元の列が宣言のとおりであること（`takenColumnsNote`）と、文が分割を求める設定を付けるとき、
-分割をもともと持つテーブルが分割されていること（`splitNote`）。ALTER が列を変えるために加わったものについては、その ALTER の前提（`GoogleSql.Tree.alterNote`）が言うので、ここには挙げない。 -/
+分割をもともと持つテーブルが分割されていること（`splitNote`）。パイプラインのテーブルが元で、パーティションの条件の要求を引き継ぐときは、新しいテーブルがそれを要求すること（`GoogleSql.Tree.filterNote`）も挙げる。ALTER が列を変えるために加わったものについては、その ALTER の前提（`GoogleSql.Tree.alterNote`）が言うので、ここには挙げない。 -/
 def takenPremises (done : List Done) : List (String × String) :=
   done.flatMap fun d => ((d.assumed.filter fun s => s.2.2.isEmpty && !done.any (·.makes s.1)).map fun s => (d.raw.name, takenNote s.1 s.2.1)) ++
     (unlistedTaken done d).map (fun t => (d.raw.name, takenColumnsNote t)) ++
-    d.assumed.flatMap fun s => (needsOf done s).filterMap fun y => match y.2 with
+    (d.assumed.flatMap fun s => (needsOf done s).filterMap fun y => match y.2 with
       | .split timed => if done.any (·.makes y.1) then none else some (d.raw.name, splitNote y.1 timed)
-      | .free .. => none
+      | .free .. => none) ++
+    (d.assumed.filter fun s => s.2.2.isEmpty && demandsFilter done (done.length + 1) s.1).flatMap fun s => (d.takers s.1).map fun n => (d.raw.name, GoogleSql.Tree.filterNote n)
 
 /-- 意味: 計算できない文字列の EXECUTE IMMEDIATE に契約が答えるノードがあり、パイプラインが関数か手続き `made` を作るときの、外部で確認する前提の文。 -/
 def textCallsNote (made : List String) : String :=
@@ -1836,9 +1859,9 @@ theorem taken_apart {files : List String} {done : List Done} (h : takenFault? fi
 
 /-- **Nothing that a copy takes over is left unsaid**, apart from its partitioning and clustering (`needs_sound`).
 
-題名: LIKE、COPY、CLONE の元のうちスクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も、絞り込みの必須化も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが前提として挙がっているテーブルである
+題名: LIKE、COPY、CLONE の元のうちスクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが前提として挙がっているテーブルである
 
-前提は、パイプラインの外のテーブルについてだけ挙げる。プロジェクトから決まることは、前提にしない。分割とクラスタ化に求めることは、`needs_sound` が述べる。
+前提は、パイプラインの外のテーブルについてだけ挙げる。プロジェクトから決まることは、前提にしない。分割とクラスタ化に求めることは、`needs_sound` が述べる。パーティションの条件の要求を引き継ぐことは、`taken_filter` が述べる。
 
 述べていないこと: ノードの成果物とスクリプトから読んだこと（`Done.leaves`）が、BigQuery のテーブルのとおりであること。元のテーブルが分割の期限を持つこと（別の検査 `copiedLimit` が断る）と、テーブルの期限。
 
@@ -1858,7 +1881,7 @@ theorem taken_sound {files : List String} {done : List Done} (h : takenFault? fi
     exact .inl ⟨e, he, hm, List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 this)).2).1⟩
   | false =>
     exact .inr ⟨fun e he => Bool.eq_false_iff.2 (List.any_eq_false.1 hm e he),
-      List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, by rw [hm, hn]; rfl⟩, rfl⟩))⟩⟩
+      List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, by rw [hm, hn]; rfl⟩, rfl⟩)))⟩⟩
 
 /-- **The declared columns that a copy takes over are shown to the user.**
 
@@ -1885,8 +1908,23 @@ theorem taken_columns {files : List String} {done : List Done} (h : takenFault? 
   | false =>
     have h1 : d.assumed.any (fun s => s.1 == t.table && s.2.2.isEmpty) = true := List.any_eq_true.2 ⟨s, hs, by simp [hk, hn]⟩
     have h2 : done.any (·.makes t.table) = false := by rw [hk, hm]
-    exact .inr (List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_right _
-      (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by rw [h1, h2, hu]; rfl⟩, rfl⟩))⟩)
+    exact .inr (List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by rw [h1, h2, hu]; rfl⟩, rfl⟩)))⟩)
+
+/-- 題名: LIKE、COPY、CLONE の元が、パーティションの条件を要求する、パイプラインのテーブルなら、それを引き継ぐテーブルが残っており、そのどれについても、要求が前提として挙がっている
+
+変数:
+* `files` — ファイルから作るテーブルの名前
+* `done` — 読み終えたノード
+* `d` — その 1 つ。例: `CREATE TABLE t COPY s` を送るノード
+* `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか -/
+theorem taken_filter {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) (hn : s.2.2 = [])
+    (hf : demandsFilter done (done.length + 1) s.1 = true) :
+    d.takers s.1 ≠ [] ∧ ∀ n ∈ d.takers s.1, (d.raw.name, GoogleSql.Tree.filterNote n) ∈ takenPremises done := by
+  have h1 := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).2).2).2
+  refine ⟨fun e => ?_, fun n hm => List.mem_flatMap.2 ⟨d, hd, List.mem_append_right _ (List.mem_flatMap.2
+    ⟨s, List.mem_filter.2 ⟨hs, by rw [hn, hf]; rfl⟩, List.mem_map.2 ⟨n, hm, rfl⟩⟩)⟩⟩
+  simp [lostFilter?, hn, hf, e] at h1
 
 /-- 意味: 必要 `x` から、LIKE、COPY、CLONE の引き継ぎを 0 回以上たどって、必要 `y` に及ぶこと。 -/
 inductive Follows (done : List Done) (x : String × GoogleSql.Tree.Need) : String × GoogleSql.Tree.Need → Prop where
@@ -1922,7 +1960,7 @@ theorem needs_sound {files : List String} {done : List Done} (h : takenFault? fi
     {n : GoogleSql.Tree.Need} (hn : n ∈ s.2.2) {y : String × GoogleSql.Tree.Need} (hy : Follows done (s.1, n) y) :
     filesBreak files y = false ∧ (∀ e ∈ done, e.breaksNeed y = false) ∧
       ∀ timed, y.2 = .split timed → (∀ e ∈ done, e.makes y.1 = false) → (d.raw.name, splitNote y.1 timed) ∈ takenPremises done := by
-  have h1 := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).2).2
+  have h1 := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).2).2).1
   unfold unfitText? at h1
   dsimp only at h1
   split at h1
@@ -1937,7 +1975,7 @@ theorem needs_sound {files : List String} {done : List Done} (h : takenFault? fi
   have key := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) y hm
   rw [Bool.or_eq_true, not_or] at key
   refine ⟨Bool.eq_false_iff.2 key.1, fun e he => Bool.eq_false_iff.2 fun hb => key.2 (List.any_eq_true.2 ⟨e, he, hb⟩), fun timed ht hno => ?_⟩
-  · refine List.mem_flatMap.2 ⟨d, hd, List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, List.mem_filterMap.2 ⟨y, hm, ?_⟩⟩)⟩
+  · refine List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, List.mem_filterMap.2 ⟨y, hm, ?_⟩⟩))⟩
     have hf : done.any (·.makes y.1) = false := List.any_eq_false.2 fun e he => by simp [hno e he]
     simp only [ht, hf]
     rfl
@@ -2625,15 +2663,15 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
   exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
-/-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a read with no condition at all
-above it; where there is one that is not known to be such a condition, the premise stays (`filterSettled`). A view may leave the condition to its reader.
+/-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a read of which this is known
+(`Scan.openReads`); where it is not known, the premise stays (`filterSettled`). A view may leave the condition to its reader.
 
-意味: 絞り込みを要求するテーブルを、上に条件が 1 つも無いまま読むノードと、断る理由。無ければ「なし」。 -/
+意味: 絞り込みを要求するテーブルを、分割の列についての条件なしで読むと分かるノードと、断る理由。無ければ「なし」。 -/
 def openFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => if d.raw.filterOn.isNone then none else
     (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView &&
-      [d.raw.name, GoogleSql.Core.after d.raw.name].any (x.source.readsOpen · (x.raw.name == d.raw.name))).map fun x =>
-        (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition at all, so that BigQuery refuses the query. "
+      [d.raw.name, GoogleSql.Core.after d.raw.name].any (x.source.readsOpen · d.raw.filterOn (x.raw.name == d.raw.name))).map fun x =>
+        (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition on the partitioning column, so that BigQuery refuses the query. "
           ++ "Write a condition on the partitioning column" ++ (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " there")
 
 /-- 意味: 契約に書かれた型の、長さと桁数を除いた名前を、解析器の型の名前にしたもの。表に無い型（ARRAY、STRUCT など）では「なし」。 -/
@@ -2649,9 +2687,9 @@ def otherType (c : Adapter.ContractColumn) (t : GoogleSql.Tree.Ty) : Bool :=
   | some k => t != .simple k
   | none => false
 
-/-- 意味: 契約の列を選ぶ問い合わせに包まれたクエリ（`contractQuery`）の、選ぶ列の型と、クエリが上に渡す列の数。型を変えて書き込む段は、通り抜ける。 -/
+/-- 意味: 契約の列を選ぶ問い合わせに包まれたクエリ（`contractQuery`）の、選ぶ列の型と、クエリが上に渡す列の数（疑似列を除く）。型を変えて書き込む段は、通り抜ける。 -/
 def wrapped? : GoogleSql.Tree.Scan → Option (List GoogleSql.Tree.Ty × Nat)
-  | .project h [] i => some (h.all.map (·.type), i.head.all.length)
+  | .project h [] i => some (h.all.map (·.type), (i.head.all.filter (!Schema.reservedName ·.name)).length)
   | .project _ _ i => wrapped? i
   | _ => none
 

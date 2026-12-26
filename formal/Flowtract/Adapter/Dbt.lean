@@ -1939,10 +1939,14 @@ def contractTextProblems (e : Json) : List (String × String) :=
 /-- dbt compares the names letter by letter, and a column of a query has the name as the query writes it. So a query that takes no names from elsewhere (`*`) and
 nowhere writes the name in the letters of the contract gives no column of that name.
 
-意味: 強制される契約の列の名前のうち、クエリがどの列にも付けないと分かるもの。クエリに `*`、PIVOT、UNPIVOT、`\\` のどれかがあれば、名前はほかから来うるので、何も言わない。 -/
+意味: 強制される契約の列の名前のうち、クエリがどの列にも付けないと分かるもの。クエリに `*`、PIVOT、UNPIVOT、`\\`、パイプの `|>`、`FROM` で始まる問い合わせ、`SELECT AS` のどれかがあれば、名前はほかから
+来うるので、何も言わない。 -/
 def contractNameProblems (e : Json) : List (String × String) :=
   let ps := GoogleSql.Lex.solid (GoogleSql.Lex.lex ((e.getStr? "compiled_code").getD "").toList)
-  if kindOf e == .materializedView || ps.any (fun p => p.chars == ['*'] || p.upper == "PIVOT" || p.upper == "UNPIVOT" || p.chars.contains '\\') then [] else
+  let text (p : GoogleSql.Lex.Piece) := if p.kind == .word then p.upper else String.ofList p.chars
+  let after (as bs : List String) := (ps.zip (ps.drop 1)).any fun x => as.contains (text x.1) && bs.contains (text x.2)
+  if kindOf e == .materializedView || after ["|"] [">"] || after ["("] ["FROM"] || after ["ALL", "DISTINCT"] ["FROM"] || after ["SELECT", "ALL", "DISTINCT"] ["AS"] ||
+      ps.head?.any (·.upper == "FROM") || ps.any (fun p => p.chars == ['*'] || p.upper == "PIVOT" || p.upper == "UNPIVOT" || p.chars.contains '\\') then [] else
     ((contractOf e).filter fun c => let n := c.name.toList.filter (· != '`')
       !ps.any fun p => p.kind == .word && p.chars == n || p.kind == .name && p.body == n).map
         fun c => ("the query has no column with the name of a column of the enforced contract, in upper and lower case as there, so that dbt stops", Json.quote c.name)
