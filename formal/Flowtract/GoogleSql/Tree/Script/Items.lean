@@ -1699,7 +1699,7 @@ def withRounds (sql : String) : Control.Prog Part → Numbers → V (Control.Pro
     let v ← withRounds sql b (numbersAfter sql a inner)
     match roundsOf sql d a b writtenLimit 0 e with
     | none => refuse (.value "script" "a loop" "a number of rounds that cannot be computed from the script, or is too large"
-        ("a condition that compares whole numbers and variables which DECLARE and SET give whole numbers, and at most " ++ toString writtenLimit ++ " rounds"))
+        ("a condition that compares whole numbers and variables; DECLARE and SET, also SET (a, b) = (…, …), give each of them a number, a variable, or the sum or difference of two of these, with no other operator and no brackets; and at most " ++ toString writtenLimit ++ " rounds"))
     | some (k, e') =>
       if k == 0 && !(b matches .done) then refuse (.value "script" "a loop" "statements that are never run" "a loop without them")
       else do
