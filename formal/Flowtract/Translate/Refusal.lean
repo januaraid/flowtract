@@ -646,7 +646,7 @@ theorem refuses_checkScopes (n : RawNode) (ts : List Schema.Table) (own : Option
   all_goals first | exact refuses_unsupported _ _ _ | exact refuses_ok _
 
 theorem refuses_lastingPlan (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (ts : List Schema.Table) (n : RawNode)
-    (start : GoogleSql.Tree.Names) (texts : List String) : Refuses k (lastingPlan sha desk D ts n start texts) := by
+    (start : Start) (texts : List String) : Refuses k (lastingPlan sha desk D ts n start texts) := by
   unfold lastingPlan
   refine refuses_bind (refuses_read _ _ _) fun _ => ?_
   split
@@ -657,7 +657,7 @@ theorem refuses_lastingPlan (sha : ByteArray → String) (desk : String → Desk
   · exact refuses_failed _
 
 theorem refuses_viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table)
-    (x : Mentioned) (start : GoogleSql.Tree.Names) : Refuses k (viewStep sha desk D moved ts x start) := by
+    (x : Mentioned) (start : Start) : Refuses k (viewStep sha desk D moved ts x start) := by
   unfold viewStep
   refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind (refuses_read _ _ _) fun _ => ?_
   split
@@ -688,7 +688,7 @@ theorem refuses_operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls)
     · exact refuses_ok _
 
 theorem refuses_keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table)
-    (x : Mentioned) (start : GoogleSql.Tree.Names) (texts fading : List String) : Refuses k (keptStep sha desk D moved ts x start texts fading) := by
+    (x : Mentioned) (start : Start) (texts fading : List String) : Refuses k (keptStep sha desk D moved ts x start texts fading) := by
   unfold keptStep; dsimp only
   refine refuses_bind (refuses_read _ _ _) fun _ => ?_
   split
@@ -708,7 +708,7 @@ theorem refuses_keptStep (sha : ByteArray → String) (desk : String → Desk) (
       · exact refuses_failed _
 
 theorem refuses_operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around) (ts : List Schema.Table)
-    (x : Mentioned) (start : GoogleSql.Tree.Names) (texts : List String) : Refuses k (operationStep sha desk D moved a ts x start texts) := by
+    (x : Mentioned) (start : Start) (texts : List String) : Refuses k (operationStep sha desk D moved a ts x start texts) := by
   unfold operationStep; dsimp only
   split
   · exact refuses_unsupported _ _ _
@@ -732,8 +732,9 @@ theorem refuses_operationStep (sha : ByteArray → String) (desk : String → De
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs a D moved ts x) := by
   unfold scriptStep; dsimp only
-  refine refuses_bind ?_ fun _ => refuses_bind (refuses_jobsOf _ _ _) fun _ => ?_
+  refine refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind (refuses_jobsOf _ _ _) fun _ => ?_
   · unfold namesFree; refuses
+  · unfold besideFree; refuses
   · split
     · unfold updateStep; dsimp only
       refine refuses_bind (refuses_read _ _ _) fun _ => ?_

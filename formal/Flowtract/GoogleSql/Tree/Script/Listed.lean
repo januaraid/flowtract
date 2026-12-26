@@ -49,7 +49,7 @@ theorem row_pieces {served : List Served} {sql whole : String} {st : Cutting} {c
 
 /-- What reading a statement went through. -/
 theorem read_parts {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ y os, it.steps s m (it.raw env s) = .ok y ∧ it.original env s m = .ok os ∧ Script.Item.follows s os.1 = true ∧
+    ∃ y os, it.steps env s m (it.raw env s) = .ok y ∧ it.original env s m = .ok os ∧ Script.Item.follows s os.1 = true ∧
       x.2.awaited = if it.kind.lists then y.2.awaited else none := by
   obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h8 : z.2.unzoned.awaited = z.2.awaited := by unfold Scope.unzoned; split <;> rfl

@@ -317,6 +317,13 @@ def rowsVisibleText : String := Ask.full rowsVisibleAsks
 def stateBeforeRunText : String :=
   "This is an assumption about rows that are there before the run. It has to hold before every run the result is used for, not only before this one. A proof that uses it says nothing about runs that start from other rows. This report does not determine whether a run leaves rows that satisfy it again: that needs a proved proposition whose statement contains the property (the theorem Flowtract.Verify.Program.after_every_run states what then follows)."
 
+/-- What an assumption about rows a statement finds after the node itself has written them is about. It stands with, not instead of, what an assumption about the rows
+before the run says, so that one text has both.
+
+意味: ノード自身が同じ実行で書いた後の読み取りについて作成者が述べた前提に、`stateBeforeRunText` の代わりに添える文。 -/
+def stateAfterWriteText : String :=
+  "This is an assumption about rows that a statement finds in a table which an earlier statement of the same node has written in the same run (and, where it is about other readings of the table as well, about the rows that are there before the run). The rows that the node has just written are then normally there: an assumption that excludes them is false in practice, and a proof that uses it says nothing about real runs. Flowtract cannot find this out: others write the table too and can delete rows in between, so any rows may be found, and the assumption is not compared with what the node wrote. It has to hold at that moment of every run the result is used for."
+
 /-- What an assumption that names the moment of the run may do.
 
 意味: 実行の時点を名指しする前提に、必ず添える文。前提は入力と時点の両方についてのもので、時点の範囲を狭めることがある。 -/
@@ -430,10 +437,6 @@ def operationAsks : List Ask :=
       ja := "操作が CREATE OR REPLACE TABLE（CLONE を除く）で表を置き換えるところでは、その名前の表が実行の前からあれば、その分割とクラスタ化が、文に書かれたものと同じである。"
       more := "BigQuery refuses to replace a table with one that is partitioned in another way. Inside the script of the operation, and between what the nodes leave and what the next run replaces, Flowtract compares them itself; a table that the script drops before is not concerned."
       moreJa := "BigQuery は、分割の違うテーブルへの置き換えを拒む。操作のスクリプトの中のことと、どれかのノードが残す表を次の実行が置き換えられることは、Flowtract が自分で比べる。スクリプトがその前に消す表は、当たらない。" },
-    { en := "Where the operation makes a table with CREATE TABLE IF NOT EXISTS, a table of that name that is there before the run has the partitioning and the clustering that the statement writes."
-      ja := "操作が CREATE TABLE IF NOT EXISTS で表を作るところでは、その名前の表が実行の前からあれば、その分割とクラスタ化が、文に書かれたものと同じである。"
-      more := "The statement leaves such a table as it is, for example one that an older version of the operation made. The later statements are read with what the statement writes: BigQuery refuses to set partition_expiration_days of a table that is not partitioned by a date or a time, and to drop, rename or convert a column by which the table is partitioned or clustered."
-      moreJa := "この文は、前からある表（操作の以前の版が作ったものなど）を、そのまま残す。後の文は、この文に書かれたとおりの表として読む。BigQuery は、日付か時刻で分割されていない表に partition_expiration_days を設定することと、分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを拒む。" },
     { en := "No view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation."
       ja := "依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せない（操作を待ってから読むものを除く）。"
       more := "Flowtract compares only names and wildcards."
@@ -675,6 +678,15 @@ end
 /-- 意味: ノードの出力を、それを読む文の解析のために宣言した表。増分更新のテーブルでは、実行の前の状態の、期待するスキーマでもある。 -/
 def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table :=
   { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2 } }
+
+/-- 意味: `keptNote` の、テーブルの名前の後の文。 -/
+def keptEnding : String :=
+  " is there before the run, it has the partitioning and the clustering that the CREATE TABLE IF NOT EXISTS of the operation writes. The statement leaves such a table as it is, for example one that an older version of the operation made. The later statements are read with what the statement writes: BigQuery refuses to set partition_expiration_days of a table that is not partitioned by a date or a time, and to drop, rename or convert a column by which the table is partitioned or clustered."
+
+/-- The operation is read as one that keeps the content of its table `t` (`Translate.keptStep`). Everywhere else CREATE TABLE IF NOT EXISTS is accepted only where the statements before it say whether the table is there.
+
+意味: 自分のテーブル `t` を CREATE TABLE IF NOT EXISTS で作り、前の内容を持ち越す操作についての、外部で確認する前提の文。 -/
+def keptNote (t : String) : String := "If the table " ++ t ++ keptEnding
 
 /-- 意味: `takenNote` の、元の名前が最初に出た後から、もう一度出るまでの文。 -/
 def takenMiddle : String := " with LIKE, COPY or CLONE, and the new table takes over the settings of "

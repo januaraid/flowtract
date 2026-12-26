@@ -147,14 +147,14 @@ theorem commands_copied {s : Scope} {place : Option String} {joined : List (Col 
       | exact copied_of (relies_copied s _ _)
       | (dsimp only; split <;> exact retains_ok (copied_of (relies_copied s _ _)))
 
-theorem steps_copied {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.copied s.copied (it.steps s m read) := fun _ h => by
+theorem steps_copied {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.copied s.copied (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h
   · rw [h2]; exact commands_copied y h1
   · exact fun _ hk => h1.copied ▸ hk
 
 /-- What is seen after a statement is what its steps leave, as far as the sources of copies go. -/
 theorem item_sources {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
-    ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.copied = x.2.copied := by
+    ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ r.2.copied = x.2.copied := by
   obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact ⟨(raw, z.2), p.steps, unzoned_copied z.2⟩
 

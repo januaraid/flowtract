@@ -12,7 +12,7 @@ one by hand, and nothing of it is taken from elsewhere.
 
 * `names` — a contract is about a function of BigQuery that Flowtract gives no meaning to (`SEARCH`, `ML.F`, `AI.F`), a
   routine `project.dataset.f` or `dataset.f`, or the program that makes a table of the project (`node:project.dataset.table`,
-  `Flowtract.Translate.StandIn`). Every one of the ways to write such a call is one **registration**
+  `Flowtract.Translate.StandIn`), or a temporary JavaScript function a node defines (`temp:project.dataset.table:f`, `Tree.RawStmt.coded`). Every one of the ways to write such a call is one **registration**
   (`Place`): a routine is found as one quoted name and as a path, a program as one quoted name only.
 * `isOwn` — a function the analyzer has itself needs no declaration. Its contract is found by the name and the types.
 * `refusals` — what cannot be declared, or not without confusing it with something else. A function that has a meaning
@@ -102,17 +102,23 @@ theorem nodeTable_head {fn s : String} (h : nodeTable? fn = some s) : fn.toList.
     exact (congrArg List.head? e).trans rfl
   · cases h
 
+/-- 意味: ノードのスクリプトが作る JavaScript の一時的な関数の、契約の相手としての名前（`Tree.tempCallee`）であること。例: `temp:shop.mart.orders:clean`。 -/
+def isTempFunction (fn : String) : Bool := match fn.splitOn ":" with
+  | ["temp", t, f] => properTable t && isIdent f && fn.toList.head? = some 't'
+  | _ => false
+
 /-- A name of BigQuery, without letter case: written in capital letters. -/
 def isCapital (f : String) : Bool := isIdent f && f.toUpper = f && ':' ∉ f.toList && '.' ∉ f.toList
 
-/-- 意味: 関数の登録の場所。`SEARCH` はカタログの一番上の 1 つ、`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`d.f` は 2 つ、`p.d.f` は 3 つ、テーブルを作るプログラム `node:p.d.t` は 1 つ。どの形でもなければ「なし」。 -/
+/-- 意味: 関数の登録の場所。`SEARCH` はカタログの一番上の 1 つ、`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`d.f` は 2 つ、`p.d.f` は 3 つ、テーブルを作るプログラム `node:p.d.t` と、ノードの一時的な関数
+`temp:p.d.t:f` は 1 つ。どの形でもなければ「なし」。 -/
 def names (fn : String) : Option (List Place) :=
   match fn.splitOn "." with
   | [f] => if isCapital f then some [⟨[], f⟩] else none
   | [ns, f] => if ns ∈ namespaces ∧ isCapital f then some [⟨[ns], f⟩] else routinePlaces fn
   | _ => match nodeTable? fn with
     | some s => if properTable s = true then some [⟨[], fn⟩] else none
-    | none => routinePlaces fn
+    | none => if isTempFunction fn = true then some [⟨[], fn⟩] else routinePlaces fn
 
 /-- 意味: 1 つの関数の別の名前。解析器の答えには、いつも後ろの名前で現れる。 -/
 def aliases : List (String × String) :=
@@ -193,7 +199,7 @@ def DeclareRefusal.beyond : DeclareRefusal → Bool
   | _ => false
 
 def DeclareRefusal.describe : DeclareRefusal → String
-  | .name f => "the contract of " ++ f ++ ": the name is neither that of a function of BigQuery in capital letters (SEARCH, ML.NAME, AI.NAME) nor project.dataset.name nor dataset.name, nor node:project.dataset.table for the program that makes a table"
+  | .name f => "the contract of " ++ f ++ ": the name is neither that of a function of BigQuery in capital letters (SEARCH, ML.NAME, AI.NAME) nor project.dataset.name nor dataset.name, nor node:project.dataset.table for the program that makes a table, nor temp:project.dataset.table:name for the temporary JavaScript function name in the SQL of that table"
   | .builtin f => "the contract of " ++ f ++ ": Flowtract gives this function of GoogleSQL a meaning itself, and a contract cannot replace it; a call the conversion refuses uses it with arguments or options outside the supported range"
   | .syntax f => "the contract of " ++ f ++ ": this is a part of the syntax of GoogleSQL, or it changes more than the value of its result, so that a contract cannot describe it"
   | .model f m => "the contract of " ++ f ++ ": the name of the model, " ++ m ++ ", is not of the form project.dataset.name or dataset.name"
@@ -302,13 +308,15 @@ def refusal (c : ContractDecl) : List DeclareRefusal :=
 def spelled (a b : String) : List DeclareRefusal :=
   if a = b then [] else if fold a = fold b then [.letterCase a b] else if GoogleSql.mayName a b then [.sameName a b] else []
 
-/-- One contract and the ones after it. -/
+/-- One contract and the ones after it. A temporary function is found by its code as well (`Tree.Decls.codeCall`), so that two contracts about one name, with different code,
+are told apart. -/
 def clash (c c' : ContractDecl) : List DeclareRefusal :=
   let same := fold c.callee.fn = fold c'.callee.fn
   let sameModel := c.callee.model.map fold = c'.callee.model.map fold
   (if c.callee = c'.callee then [.callee c.callee.fn] else []) ++
   (if same ∧ sameModel ∧ c.inputs.map fold = c'.inputs.map fold ∧
-      (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold else c.form.input = c'.form.input)
+      (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold else c.form.input = c'.form.input) ∧
+      ¬(isTempFunction c.callee.fn = true ∧ c.callee.variant ≠ c'.callee.variant)
     then [.twice c.callee.fn] else []) ++
   spelled c.callee.fn c'.callee.fn ++
   (if same ∧ (kindOf c.form ≠ kindOf c'.form ∨ c.callee.model.isSome ≠ c'.callee.model.isSome ∨ (tablesOf c.form).length ≠ (tablesOf c'.form).length)
@@ -503,8 +511,8 @@ theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (
     rw [show ownAnswered d.callee.fn = n from h1, hn] at h5
     cases h5
 
-theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' := by
-  have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' := fun h => .inl <| by
+theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' ∨ p.name.toList.head? = some 't' := by
+  have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' ∨ p.name.toList.head? = some 't' := fun h => .inl <| by
     unfold routinePlaces routine? at h
     split at h
     · cases h
@@ -538,9 +546,17 @@ theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' 
   · split at h
     · rename_i s hs
       split at h
-      · obtain rfl := List.mem_singleton.1 h; exact .inr (nodeTable_head hs)
+      · obtain rfl := List.mem_singleton.1 h; exact .inr (.inl (nodeTable_head hs))
       · cases h
-    · exact hr h
+    · split at h
+      · rename_i ht
+        obtain rfl := List.mem_singleton.1 h
+        unfold isTempFunction at ht
+        split at ht
+        · simp only [Bool.and_eq_true, decide_eq_true_eq] at ht
+          exact .inr (.inr ht.2)
+        · cases ht
+      · exact hr h
 
 theorem group_not_builtin (p : Place) (s : String) {q : String} (hq : q ∈ ["GoogleSQL:", "Flowtract:"]) (t : String) : groupOf p ++ ":" ++ s ≠ q ++ t := by
   intro h
@@ -710,6 +726,25 @@ theorem tvf_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.externs
   obtain ⟨⟨⟨rfl, h3, -⟩, h4⟩, h8⟩ := h2
   obtain ⟨d, h5, h6, h7⟩ := answers_call (List.mem_of_find?_eq_some h1) h4
   exact ⟨d, h5, h6, by rw [h6] at h3; exact h3, h8, h7⟩
+
+/-- 題名: JavaScript の一時的な関数の代わりになるのは、そのノードの、その名前の、その本体の関数について、その型で宣言された契約だけである
+
+変数:
+* `tables` — 宣言された表
+* `cs` — 契約の並び
+* `node` — 関数を作るノードの名前
+* `name` — 関数の名前
+* `code` — 関数の本体
+* `ps` — 引数の型
+* `r` — 結果の型
+* `x` — 答えの中での関数の名前と番号 -/
+theorem code_declared {tables : List Schema.Table} {cs : List ContractDecl} {node name code : String} {ps : List Tree.Ty} {r : Tree.Ty} {x : String × Int}
+    (h : (treeDecls tables cs).env.codes node name code ps r = some x) :
+    ∃ d ∈ cs, d.callee = Tree.tempCallee node name code ∧ ∃ is o, d.form = .scalar is o ∧ ps.map Tree.Ty.sql? = is.map some ∧ r.sql? = some o := by
+  obtain ⟨e, he, -, -, h1, is, o, h2, h3⟩ := Tree.codeCall_some h
+  obtain ⟨d, hd, e1⟩ := externs_declared he
+  rw [e1] at h1 h2
+  exact ⟨d, hd, h1, is, o, h2, h3⟩
 
 /-! ## The messages -/
 

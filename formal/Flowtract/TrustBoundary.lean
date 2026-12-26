@@ -264,7 +264,7 @@ External obligations (not established by Lean):
     it creates is looked at (`Translate.operationStep`, `Translate.step_operations`), its own table is one that keeps its content if it
     makes it with CREATE TABLE IF NOT EXISTS (`Translate.keptStep`), and a target is refused when one of the
     statements cannot be read or the order of its readers is not declared. What is not checked of it is a stated
-    premise (`Translate.operationPremise`).
+    premise (`Translate.operationPremise`; `Translate.keptNote`).
     Statements of actions that are not dependencies of a table — another Dataform operation, a
     dbt hook or operation, statements another node runs before or after its query —
     another project, or a manual change can write that table. **That nothing outside the
@@ -851,7 +851,8 @@ formal model. What it rests on and does not establish:
   default is no trust but an outside premise, listed when a statement may depend on it (`GoogleSql.Tree.zonePremise`); which functions do
   not depend on it, and why, is a written list (`GoogleSql.Tree.zoneGrounds`). After `SET @@time_zone` the zone is written into the analyzer's answer
   (`GoogleSql.Tree.inZone`; for `TIMESTAMP_BUCKET` without an origin, the start of 1950-01-01 in that zone); trusted is that a call with the zone as its argument means what the call without it means under that default, and that the
-  setting lasts from the statement to the end of the script, and that the body of a SQL function, temporary or one that stays, uses the setting at its call
+  setting lasts from the statement to the end of the script, that the expression of PARTITION BY in CREATE TABLE goes by UTC in spite of it (documented is that partition boundaries are based on UTC; that the setting
+  changes nothing there was observed in two forms: `GoogleSql.Tree.partitionZone`), and that the body of a SQL function, temporary or one that stays, uses the setting at its call
   (observed in a few calls; not documented).
 * **Declared schemas of the input tables.** The schemas of the external input tables are
   declarations in Lean (`Schema.Table`), read as literals from the user's project by the

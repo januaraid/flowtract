@@ -27,7 +27,7 @@ theorem read_undoing {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} 
 
 theorem original_steps {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} {os : List Original} {ds : List (String × FunDef)}
     (h : it.original env s m = .ok (os, ds)) :
-    (∃ read x, it.steps s m read = .ok x ∧ os = withoutBeside x.1) ∧ ∀ ss, s.undoing = some ss → ∀ o ∈ os, o.undoable ss = true := by
+    (∃ read x, it.steps env s m read = .ok x ∧ os = withoutBeside x.1) ∧ ∀ ss, s.undoing = some ss → ∀ o ∈ os, o.undoable ss = true := by
   unfold Script.Item.original at h
   obtain ⟨x, h1, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h

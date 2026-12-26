@@ -189,7 +189,8 @@ theorem Left.lookup {st : State} {its its' : List (String × Item)} {n : String}
       · obtain ⟨rows', h6, h7⟩ := Left.lookup (its' := its') h3 (fun o ho => h4 o (List.mem_cons_of_mem _ ho)) h5
         exact ⟨rows', by rw [List.cons_append, List.lookup_cons, beq_eq_false_iff_ne.2 e]; exact h6, h7⟩
 
-/-- 意味: 問い合わせかスクリプト `w` と、それを直したノード `ns`。スクリプトは、このノードの名前 `names` のどれも、前のノードが作っていなければ始められる。
+/-- 意味: 問い合わせかスクリプト `w` と、それを直したノード `ns`。スクリプトは、`names`（このノードの名前と、文が書くほかの
+テーブルの名前）のどれも、前のノードが作っていなければ始められる。
 * `script` — 残るテーブルが 1 つのスクリプト。 `script_nodes` が比べるもの。
 * `tables` — いくつものテーブルを残しうるスクリプト。`script_tables` が比べるもの。`outs` は、`others` と `target` のうち、文が書いた最後の版が残っているものの中から選ぶ。 -/
 inductive Turned (T : Tables) (names : List String) : List Node → Work → Prop
@@ -199,9 +200,11 @@ inductive Turned (T : Tables) (names : List String) : List Node → Work → Pro
   | tables {others start target cs ns ms s' outs} : Script.tables others start target cs = .ok (ns, ms, s') → (∀ o ∈ outs, o ∈ s'.kept ((target, target) :: others)) →
       (∀ its : List (String × Item), (∀ n ∈ names, its.lookup n = none) → start.Right T its) → Turned T names ns (.script start outs cs ms)
 
-/-- 意味: パイプラインの 1 つのノードの処理。`names` は、そのノードのものである名前のすべて。 -/
+/-- 意味: パイプラインの 1 つのノードの処理。`names` は、そのノードのものである名前のすべて。`beside` は、文が書くほかのテーブルのうち、前からあるものの名前。その前の
+内容は、外部の入力テーブルなので、どのノードの名前でもない。 -/
 structure NodeWork where
   names : List String
+  beside : List String := []
   nodes : List Node
   work : Work
 
@@ -212,7 +215,7 @@ def Work.outs? : Work → Option (List (String × String))
 
 /-- 意味: ノードの処理が作る名前と、読む名前が、ほかのノードと混ざらないこと。`hidden` は、スクリプトの途中の名前。 -/
 structure NodeWork.Apart (T : Tables) (hidden : String → Bool) (x : NodeWork) : Prop where
-  turned : Turned T x.names x.nodes x.work
+  turned : Turned T (x.names ++ x.beside) x.nodes x.work
   made : ∀ y ∈ x.nodes, y.name ∈ x.names
   outs : ∀ outs, x.work.outs? = some outs → ∀ n ∈ outs.map (·.2), n ∈ x.names
   inside : ∀ outs, x.work.outs? = some outs → ∀ y ∈ x.nodes, y.name ∉ outs.map (·.2) → hidden y.name = true
@@ -247,17 +250,19 @@ theorem Turned.same (hP : ∀ n, Helpers (M n)) {names : List String} {ns : List
 
 /-- One step: the nodes on their state, the statements on theirs. -/
 theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName = false) : ∀ {xs : List NodeWork} {its its' : List (String × Item)}, (∀ x ∈ xs, x.Apart T hidden) →
-    (xs.flatMap (·.names)).Nodup → (∀ n ∈ xs.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → SameReads T (!hidden ·) its its' →
+    (xs.flatMap (·.names)).Nodup → (∀ x ∈ xs, ∀ n ∈ x.beside, n ∉ xs.flatMap (·.names) ∧ n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) →
+    (∀ n ∈ xs.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → SameReads T (!hidden ·) its its' →
     (∀ i, Nodes.Ev T M its (xs.flatMap (·.nodes)) (.ok i) → ∃ i', Works.Ev T M its' (xs.map (·.work)) (.ok i') ∧ SameReads T (!hidden ·) i i') ∧
     (∀ i', Works.Ev T M its' (xs.map (·.work)) (.ok i') → ∃ i, Nodes.Ev T M its (xs.flatMap (·.nodes)) (.ok i) ∧ SameReads T (!hidden ·) i i') ∧
     ((∃ e, Nodes.Ev T M its (xs.flatMap (·.nodes)) (.error e)) ↔ ∃ e, Works.Ev T M its' (xs.map (·.work)) (.error e))
-  | [], its, its', _, _, _, ha => by
+  | [], its, its', _, _, _, _, ha => by
     refine ⟨fun i h => ?_, fun i h => ?_, ⟨fun ⟨e, h⟩ => (by cases h), fun ⟨e, h⟩ => (by cases h)⟩⟩
     · cases h; exact ⟨its', .nil, ha⟩
     · cases h; exact ⟨its, .nil, ha⟩
-  | x :: xs, its, its', hx, hn, hf, ha => by
-    obtain ⟨names, ns, w⟩ := x
+  | x :: xs, its, its', hx, hn, hb, hf, ha => by
+    obtain ⟨names, beside, ns, w⟩ := x
     have hX := hx _ List.mem_cons_self
+    have hbx : ∀ n ∈ beside, n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1) := fun n h => (hb _ List.mem_cons_self n h).2
     rw [List.flatMap_cons] at hn
     obtain ⟨-, hn2, hn3⟩ := List.nodup_append.1 hn
     have hfx : ∀ n ∈ names, n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1) := fun n h => hf n (by rw [List.flatMap_cons]; exact List.mem_append_left _ h)
@@ -272,6 +277,14 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
       obtain ⟨h3, h4⟩ := hf n (by rw [List.flatMap_cons]; exact List.mem_append_right _ h)
       rw [List.map_append, List.map_append, List.mem_append, List.mem_append]
       exact ⟨fun h5 => h5.elim (fun h5 => hn3 n (h1 n h5) n h rfl) h3, fun h5 => h5.elim (fun h5 => hn3 n (h2 n h5) n h rfl) h4⟩
+    -- what the nodes of this step add is none of the tables that later ones write beside their own
+    have cons' : ∀ {i1 i1' : List (String × Item)}, (∃ e, i1 = e ++ its ∧ ∀ n ∈ e.map (·.1), n ∈ names) → (∃ e, i1' = e ++ its' ∧ ∀ n ∈ e.map (·.1), n ∈ names) →
+        ∀ y ∈ xs, ∀ n ∈ y.beside, n ∉ xs.flatMap (·.names) ∧ n ∉ i1.map (·.1) ∧ n ∉ i1'.map (·.1) := by
+      rintro _ _ ⟨e, rfl, h1⟩ ⟨e', rfl, h2⟩ y hy n h
+      obtain ⟨h5, h3, h4⟩ := hb y (List.mem_cons_of_mem _ hy) n h
+      rw [List.flatMap_cons, List.mem_append, not_or] at h5
+      rw [List.map_append, List.map_append, List.mem_append, List.mem_append]
+      exact ⟨h5.2, fun h6 => h6.elim (fun h6 => h5.1 (h1 n h6)) h3, fun h6 => h6.elim (fun h6 => h5.1 (h2 n h6)) h4⟩
     have made : ∀ {e : List (String × Item)}, e.map (·.1) = (ns.map (·.name)).reverse → ∀ n ∈ e.map (·.1), n ∈ names := by
       intro e h n hm
       rw [h, List.mem_reverse] at hm
@@ -281,7 +294,7 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
       fun h n hm => h n (by simp only [hm, Bool.true_or])
     have ih := fun {i1 i1' : List (String × Item)} (h1 : ∃ e, i1 = e ++ its ∧ ∀ n ∈ e.map (·.1), n ∈ names)
       (h2 : ∃ e, i1' = e ++ its' ∧ ∀ n ∈ e.map (·.1), n ∈ names) (h3 : SameReads T (!hidden ·) i1 i1') =>
-        works_nodes_from hP hw (fun y hy => hx y (List.mem_cons_of_mem _ hy)) hn2 (cons h1 h2) h3
+        works_nodes_from hP hw (fun y hy => hx y (List.mem_cons_of_mem _ hy)) hn2 (cons' h1 h2) (cons h1 h2) h3
     simp only [List.flatMap_cons, List.map_cons]
     have hw' : (!hidden Core.workName || names.contains Core.workName) = true := by rw [hw]; rfl
     have forth := fun {res} => SameReads.nodes hw' hq (M := M) (ns := ns) (res := res) hX.reads
@@ -289,7 +302,7 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
     cases w with
     | query ns' =>
       obtain rfl : ns = ns' := by
-        have hT : Turned T names ns (.query ns') := hX.turned
+        have hT : Turned T (names ++ beside) ns (.query ns') := hX.turned
         cases hT; rfl
       refine ⟨fun i h => ?_, fun i' h => ?_, fun ⟨e, h⟩ => ?_, fun ⟨e, h⟩ => ?_⟩
       · rcases nodes_append.1 h with ⟨i1, h1, h2⟩ | ⟨_, _, h2⟩
@@ -314,10 +327,10 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
           exact ⟨e', nodes_append.2 (.inl ⟨_, h3, h6⟩)⟩
         | queryErr h1 => exact ⟨e, nodes_append.2 (.inr ⟨e, (back h1).2 _ rfl, rfl⟩)⟩
     | script start outs cs ms =>
-      have hT : Turned T names ns (.script start outs cs ms) := hX.turned
+      have hT : Turned T (names ++ beside) ns (.script start outs cs ms) := hX.turned
       obtain ⟨s1, s2, s3⟩ := hT.same hP (its := its') fun n hn => by
         rw [List.lookup_eq_none_iff]
-        exact fun p hp => bne_iff_ne.2 fun e => (hfx n hn).2 (by rw [show n = p.1 from e]; exact List.mem_map_of_mem hp)
+        exact fun p hp => bne_iff_ne.2 fun e => ((List.mem_append.1 hn).elim (hfx n) (hbx n)).2 (by rw [show n = p.1 from e]; exact List.mem_map_of_mem hp)
       -- after the script only what it leaves counts
       have after : ∀ {e new : List (String × Item)} {st : State}, e.map (·.1) = (ns.map (·.name)).reverse → SameRows outs st (e ++ its') → Left st outs new →
           SameReads T (fun n => !hidden n || names.contains n) (e ++ its) (e ++ its') → SameReads T (!hidden ·) (e ++ its) (new ++ its') := by
@@ -391,11 +404,12 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
 * `hidden` — スクリプトの途中の名前。再帰の作業テーブルの名前は、含まない
 * `xs` — ノードごとの、問い合わせかスクリプトと、それを直したノード
 * `target` — 対象の名前 -/
-theorem works_nodes (hP : ∀ n, Helpers (M n)) {xs : List NodeWork} (hx : ∀ x ∈ xs, x.Apart T hidden) (hn : (xs.flatMap (·.names)).Nodup) {target : String}
+theorem works_nodes (hP : ∀ n, Helpers (M n)) {xs : List NodeWork} (hx : ∀ x ∈ xs, x.Apart T hidden) (hn : (xs.flatMap (·.names)).Nodup)
+    (hb : ∀ x ∈ xs, ∀ n ∈ x.beside, n ∉ xs.flatMap (·.names)) {target : String}
     (ht : hidden target = false) (hw : hidden Core.workName = false) :
     (∀ rows, Pipeline.Ev T M (xs.flatMap (·.nodes)) target (.ok rows) ↔ Works.Leaves T M (xs.map (·.work)) target (.ok rows)) ∧
     ((∃ e, Pipeline.Ev T M (xs.flatMap (·.nodes)) target (.error e)) ↔ ∃ e, Works.Leaves T M (xs.map (·.work)) target (.error e)) := by
-  obtain ⟨a, b, c⟩ := works_nodes_from hP hw (its := []) (its' := []) hx hn (fun _ _ => ⟨nofun, nofun⟩) (fun _ _ => ⟨fun _ _ => .rfl, fun _ _ => .rfl⟩)
+  obtain ⟨a, b, c⟩ := works_nodes_from hP hw (its := []) (its' := []) hx hn (fun x h n hn => ⟨hb x h n hn, nofun, nofun⟩) (fun _ _ => ⟨nofun, nofun⟩) (fun _ _ => ⟨fun _ _ => .rfl, fun _ _ => .rfl⟩)
   have ht : (!hidden target) = true := by rw [ht]; rfl
   have forth : ∀ {i r}, Nodes.Ev T M [] (xs.flatMap (·.nodes)) (.ok i) → Content T (M target) i target r → Works.Leaves T M (xs.map (·.work)) target r := fun h1 h2 =>
     let ⟨_, h3, h4⟩ := a _ h1

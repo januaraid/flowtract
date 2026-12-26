@@ -93,13 +93,18 @@ def refusedWith (sha : ByteArray → String) (i : StepInput) (asked : Std.HashMa
     | _ => none
 
 /-- 意味: 途中まで集めた答えで、`Translate.step` が対象を対応範囲の外として断るなら、その結果と、使った答え。`rest` は、妨げのあるノードについての答えで、
-`held` はほかのノードについての答え。`held` だけでは断られず、`rest` の答えを求めることを先に確かめるので、断られる理由は、同じ要求への答えから
-来る。上流のノードの列が、集めたときと変換とで違えば、妨げのあるノードの要求が違い、「なし」になる。「なし」なら、シェルは答えを使わず、1 段ずつ進める。 -/
+`held` はほかのノードについての答え。`held` だけでは断られず、`rest` の答えを求めることを先に確かめる。同じ要求への答えであることを確かめるのは
+`rest` だけで、`held` の答えは名前だけで取る。集めるときと変換とで、ノードが見るテーブルの列が同じに決まること（`known`、`Translate.tablesAfter`）は、
+定理にしていない。答えが 1 つも無くても断られるなら（対応しない設定、契約の無い外部のプログラム）、その結果にする。「なし」なら、シェルは答えを
+使わず、1 段ずつ進める。 -/
 def refusedEarly (sha : ByteArray → String) (i : StepInput) (asked : Std.HashMap String String) (held rest : List Response) :
     Option (StepOutput × List Response) :=
   match Translate.step sha { i with responses := held } with
   | .need _ _ => refusedWith sha i asked (rest.length + 1) held rest
-  | _ => none
+  | _ =>
+    match Translate.step sha { i with responses := [] } with
+    | .stopped (.unsupported e) m => some (.stopped (.unsupported e) m, [])
+    | _ => none
 
 /-- 意味: 答え `a` を、`Translate.step` が求め、その要求の識別値が、同じ名前で送ったと書き留めたものと同じであること。 -/
 def AskedSame (sha : ByteArray → String) (i : StepInput) (asked : Std.HashMap String String) (a : Response) : Prop :=
@@ -138,7 +143,8 @@ theorem refusedWith_step {sha : ByteArray → String} {i : StepInput} {asked : S
     · cases h
 
 /-- **A refusal from the answers collected so far is the answer of `Translate.step` to answers that were collected**, and each of those about a node
-with an obstacle was asked for by `Translate.step` with the request that was sent. No translation is ever delivered in this way. -/
+with an obstacle was asked for by `Translate.step` with the request that was sent. About the answers for the other nodes (`held`) it says only that they
+were collected under the names `Translate.step` looks for. No translation is ever delivered in this way. -/
 theorem refusedEarly_step {sha : ByteArray → String} {i : StepInput} {asked : Std.HashMap String String} {held rest used : List Response} {o : StepOutput}
     (h : refusedEarly sha i asked held rest = some (o, used)) :
     Translate.step sha { i with responses := used } = o ∧ (∃ e m, o = .stopped (.unsupported e) m) ∧
@@ -146,6 +152,10 @@ theorem refusedEarly_step {sha : ByteArray → String} {i : StepInput} {asked : 
   unfold refusedEarly at h
   split at h
   · exact refusedWith_step h
-  · cases h
+  · split at h
+    · rename_i e m hs
+      cases h
+      exact ⟨hs, ⟨e, m, rfl⟩, fun a ha => nomatch ha⟩
+    · cases h
 
 end Flowtract.Assess

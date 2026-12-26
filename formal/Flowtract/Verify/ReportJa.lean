@@ -158,6 +158,8 @@ def fixed : List (String × String) :=
      "対象は、パイプラインの表を読む論理ビューか、マテリアライズドビューである。検証するのは、ビュー自身のクエリである。依存閉包の 1 回の実行が、ビューの読むパイプラインの表を作った後に 1 度だけ評価したときに得られる行を、前提を満たすどの入力についても述べる。ビューがそのように読まれることは、外部の前提として挙げる。ビュー自身が読む外部の入力テーブルは、その実行から変わっていてよい。もとの表より古い行を返しうるマテリアライズドビューでは、時点によらず、1 回の答えのもとになったもとの表の内容についての前提になる。読む利用者と時刻は、実行のものと違ってよい。ビューの中の SESSION_USER などの値は、読む側のものである。依存閉包の外の、ビューを読むクエリは、モデルに含まれない。そのような読み手が何を返すかについては、何も述べない。成功の種類の命題は、実行とビュー自身のクエリが失敗しえないことを述べるのであり、ビューの読み手が失敗しえないことは述べない（BigQuery は、ビューの条件が落とす行の上でも、読み手の式を評価することがある。読み手の条件や結合が落とす行の上でも、ビューの式を評価することがある。例えば、LEFT JOIN の相手がある行を、NULL で埋めた行の上で）。表を作り直している間にビューが何を示すかと、マテリアライズドビューの行が最新であることも、検証していない。論理ビューの行は、ほかの文がビューを読んだときに得る値である。NULL の配列は NULL のままで、空の配列にはならない。ビューの行をそのまま返すクエリは、同じ配列を空の配列として示す。"),
     (Translate.stateBeforeRunText,
      "これは、実行の前からある行についての前提である。この結果を使うどの実行の前にも、成り立つ必要がある。今回の実行の前だけではない。この前提を使う証明は、ほかの行から始まる実行について何も述べない。実行が残す行が再びこの前提を満たすかどうかは、この報告からは決まらない。それには、その性質を文に含む、証明済みの命題が要る（そのとき何が言えるかは、定理 Flowtract.Verify.Program.after_every_run が述べる）。"),
+    (Translate.stateAfterWriteText,
+     "これは、同じノードの前の文が、同じ実行の中で書いた後のテーブルに、文が見つける行についての前提である（テーブルのほかの読み取りについても述べるなら、実行の前からある行についての前提でもある）。ノードが書いたばかりの行は、ふつう、そのときそこに在る。それを無いとする前提は、実際には成り立たず、それを使う証明は、実際の実行について何も述べない。Flowtract は、このことを見つけられない。ほかの者も同じテーブルに書き、間に行を消すこともあるので、どんな行が見つかってもよいとし、前提を、ノードが書いた行とは比べない。この結果を使うどの実行の、その時点でも、成り立つ必要がある。"),
     (Translate.momentAssumptionText,
      "この前提は、実行の時点を名指しする。最終テーブルを作る文（ビューなら、それを読む文）を始める時点か、実行のほかの文を始める時点である。ほかの文なら、その名前を並べる。この結果を使うどの実行でも、入力データとその時点の組について成り立つ必要がある。時点そのものの範囲を狭めることがある。この前提を使う証明は、前提の成り立たない時点に始まる実行について何も述べない。この報告が見ているのは、定義に時点が書かれていることであり、どのように時点によるかではない。"),
     (Translate.momentStatementText,
@@ -522,6 +524,11 @@ def absentTemplate : Template where
   en := ["On ", ": ", GoogleSql.Tree.absentEnding]
   ja := ["", " への文 ", " は、この実行が残すものを変えない。IF EXISTS と書かれていて、スクリプトのその所には、表が無いか、前の実行の表があり、それを作り直すより前に、スクリプトの後の文がそれを読むことは無いからである。この文が成功すること（そのための権限があり、前の実行の表があれば、それが文を受け付けること）を、外部で確認する。"]
 
+/-- 意味: 前の内容を持ち越す操作の、前からあるテーブルについての前提（`Translate.keptNote`）。入るのは、テーブル。 -/
+def keptTemplate : Template where
+  en := ["If the table ", Translate.keptEnding]
+  ja := ["表 ", " が実行の前からあれば、その分割とクラスタ化は、操作の CREATE TABLE IF NOT EXISTS の文に書かれたものと同じである。この文は、前からある表（操作の以前の版が作ったものなど）を、そのまま残す。後の文は、この文に書かれたとおりの表として読む。BigQuery は、日付か時刻で分割されていない表に partition_expiration_days を設定することと、分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを拒む。"]
+
 /-- 意味: パイプラインの外のテーブルを LIKE、COPY、CLONE の元にすることについての前提（`Translate.takenNote`）。入るのは、元のテーブル。 -/
 def takenTemplate : Template where
   en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEnding]
@@ -627,7 +634,7 @@ statement that is passed over, and that of a table that demands a partition filt
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
   schemaTemplates ++
-  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, takenTemplate, takenOwnTemplate, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
+  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate, takenOwnTemplate, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
     historyTemplate, filterTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of

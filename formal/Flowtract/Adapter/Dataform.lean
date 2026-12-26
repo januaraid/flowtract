@@ -1453,6 +1453,20 @@ def warnings (j : Json) : List Warning :=
       (((entries j "declarations").flatMap fun d => settingWarnings (nameOf d) (declarationPremises d)) ++
         (filterWarnings j ++ (restingNames j).map restingWarning))))
 
+/-- 意味: 要素のうち、無効にされていないもの。無効なものは、何も送らない。 -/
+def running (es : List Json) : List Json := es.filter fun a => !((a.get? "disabled").getD .null).same (.bool true)
+
+/-- An assertion sends a query of its own only.
+
+意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。実行時にコンパイルされるテーブル、ほかの種別のテーブル、ノートブック、データ準備は、何を実行するかが、ここからは
+すべては分からない。無効なものと、問い合わせのほかに何も送らないアサーションは、含まない。 -/
+def writers (j : Json) : List Writer :=
+  (running (entries j "tables")).map (fun t =>
+      { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t), hidden := !supportedNodeKind (kindOf t) }) ++
+    (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries" }) ++
+    [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
+      (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true }
+
 /-- The reading of a Dataform compile result.
 
 意味: Dataform のコンパイル結果（JSON の値）の読み取り。ノード、ソース、実行先
@@ -1473,7 +1487,8 @@ def read (j : Json) : Reading :=
     sameBranches := []
     notes := notes j
     warnings := warnings j
-    restingTables := restingNames j }
+    restingTables := restingNames j
+    writers := writers j }
 
 /-! ## What the rule guarantees -/
 

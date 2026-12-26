@@ -398,8 +398,8 @@ theorem Scope.unzoned_table (s : Scope) (n : String) {t : ScopeTable} (h : s.tab
 /-- What a statement does is what its reading makes of it (`RawStmt.commands`), and the tables that are seen after it are the ones this leaves. -/
 theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
     (hk : it.kind = .statement ddl) {st : RawStmt} {joined : List (Col × String)} (hr : it.raw env s m = .ok (st, joined)) :
-    ∃ x, st.commands s it.place joined = .ok x ∧ ∀ n t, x.2.table? n = some t → ∃ t', r.2.table? n = some t' ∧ t'.split = t.split := by
-  obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ ∀ n, r.2.table? n = x.2.unzoned.table? n := by
+    ∃ x, (st.coded env s.target).commands s it.place joined = .ok x ∧ ∀ n t, x.2.table? n = some t → ∃ t', r.2.table? n = some t' ∧ t'.split = t.split := by
+  obtain ⟨x, h1, he⟩ : ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ ∀ n, r.2.table? n = x.2.unzoned.table? n := by
     obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
     exact ⟨(raw, z.2), p.steps, fun _ => rfl⟩
   unfold Script.Item.steps at h1
@@ -431,6 +431,7 @@ theorem item_split {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : 
     obtain ⟨u, b1, b2⟩ := ht _ t' a1
     exact ⟨u, new, b1, a2, b2.trans a3, a4⟩
   · subst e
+    rw [coded_same (st := .alter false (path, actions, quiet)) nofun] at hx
     simp only [RawStmt.commands, Bool.false_eq_true, ↓reduceIte] at hx
     split at hx
     · rename_i ho

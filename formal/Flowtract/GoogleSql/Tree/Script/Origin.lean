@@ -195,8 +195,8 @@ theorem commands_forms {s : Scope} {place : Option String} {joined : List (Col �
 theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∀ y ∈ r.2.forms, (y ∈ s.forms ∧ ∀ ddl st joined, it.kind = .statement ddl → it.raw env s m = .ok (st, joined) → Spares st y) ∨
       ∃ ddl c joined, it.kind = .statement ddl ∧ it.raw env s m = .ok (.create c, joined) ∧ MakesForm s c y := by
-  obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.forms = x.2.forms := by
-    obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  obtain ⟨x, h1, he⟩ : ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ r.2.forms = x.2.forms := by
+    obtain ⟨_, _, raw, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
     exact ⟨(raw, z.2), p.steps, unzoned_forms z.2⟩
   rw [he]
   by_cases hk : ∃ ddl, it.kind = .statement ddl
@@ -207,9 +207,10 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     obtain ⟨b, h2, h3⟩ := bind_ok.1 h1
     have hb : x.2 = b.2 := by cases h3; rfl
     rw [hb]
-    refine fun y hy => (commands_forms h2 y hy).imp (fun ⟨a, b⟩ => ⟨a, fun _ _ _ _ e => ?_⟩) fun ⟨c, e, hc⟩ => ⟨ddl, c, joined, hk, e ▸ e1, hc⟩
-    cases e1.symm.trans e; exact b
-  · suffices hf : Forms s.forms (fun _ => False) (it.steps s m (it.raw env s)) from
+    refine fun y hy => (commands_forms h2 y hy).imp (fun ⟨a, b⟩ => ⟨a, fun _ _ _ _ e => ?_⟩) fun ⟨c, e, hc⟩ => ⟨ddl, c, joined, hk, coded_create e ▸ e1, hc⟩
+    cases e1.symm.trans e
+    exact fun c e => b c (by dsimp only; rw [e]; rfl)
+  · suffices hf : Forms s.forms (fun _ => False) (it.steps env s m (it.raw env s)) from
       fun y hy => .inl ⟨(hf x h1 y hy).resolve_right id, fun ddl _ _ e => absurd ⟨ddl, e⟩ hk⟩
     unfold Script.Item.steps
     dsimp only

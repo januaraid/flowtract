@@ -373,7 +373,7 @@ reading_noun nwSettledViewScope : "パイプラインのテーブルを読むビ
 reading_phrase nwMentionedRefs (x : Translate.Mentioned) : "{x}の、宣言された依存と照合する名前の一覧" note "前後に文を実行するノードと更新するノードでは、部分が 1 つだけの名前を除く。" := x.refs
 reading_phrase nwColumnsText (w : Translate.Script) (cs : List Tree.Command) : "作成の問い合わせと、更新のコマンド{cs}で、列が違うことを述べる文（スクリプト：{w}）" := w.columnsText cs
 reading_phrase nwLimitsText (w : Translate.Script) (s : Tree.Scope) : "作成の後と、更新の後に見えるもの{s}で、列の制限が違うことを述べる文（スクリプト：{w}）" := w.limitsText s
-reading_phrase nwViewStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) (start : Tree.Names) :
+reading_phrase nwViewStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) (start : Translate.Start) :
     "クエリの前後に文のある論理ビュー{x}の文を読んだ結果（識別値の計算：{sha}、文ごとの読み取りの材料：{desk}、宣言：{D}、実行の中で作られるテーブル：{moved}、入力テーブルの宣言：{ts}、はじめの名前：{start}）"
   note "クエリのほかに、行か列を変える文や問い合わせがあれば断る。" := Translate.viewStep sha desk D moved ts x start
 
@@ -394,10 +394,14 @@ reading_phrase nwCoverageName (c : RunCoverage) : "範囲{c}の、機械可読�
 reading_phrase nwCoverageText (c : RunCoverage) : "範囲{c}を述べる語句" := Verify.coverageText c
 reading_phrase nwCoverageJson (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を、テーブルが無い実行と在る実行に分けて書いた文書" := Verify.coverageJson c
 reading_phrase nwCoverageLines (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を述べる、報告の行" := Verify.coverageLines c
-reading_phrase nwStateTables (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}が対象とするテーブルのうち、内容を持ち越すものの一覧（入力：{i}）" note "上流のテーブルも入る。" := Verify.stateTables i r
+reading_noun nwStateAfterWrite : "ノード自身が同じ実行で書いた後の読み取りについての前提に添える文" := Translate.stateAfterWriteText
+reading_phrase nwReadAfterWrite (d : Translate.Delivered) (t : String) : "{d}で、名前{t}が、読むノード自身が同じ実行で入力に書いた後の読み取りを指すかどうか" := Verify.readAfterWrite d t
+reading_phrase nwStateText (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}に添える、いつの行についての前提かを述べる文（入力：{i}）" := Verify.stateText i r
+reading_phrase nwStateTables (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}が対象とするテーブルのうち、内容を持ち越すものと、パイプラインの文が書く入力の一覧（入力：{i}）" note "上流のテーブルも入る。" := Verify.stateTables i r
 reading_phrase nwCoveringJson (a : List (String × Digest)) (x : CoveringRow) : "まとめの行{x}の文書（実行の前の行についての前提：{a}）" := Verify.coveringJson a x
 reading_phrase nwRunsCoveredJson (i : Verify.Input) (r : Report) : "文ごとに、テーブルが無い実行と在る実行について確立している命題を並べた文書（入力：{i}、報告：{r}）" := Verify.runsCoveredJson i r
 reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、1 つの文が何度も参照する入力の行がその文の中で変わらないという前提（要らなければ空）" := Verify.inputsUnchangedOf i
+reading_phrase nwWritesInput (d : Translate.Delivered) (t : String) : "{d}のどれかのノードの前後の文が、入力のテーブル{t}を書くかどうか" := Verify.writesInput d t
 reading_phrase nwRowsVisibleOf (d : Translate.Delivered) : "{d}に要る、行と値が隠されていないという前提（要らなければ空）" := Verify.rowsVisibleOf d
 reading_noun nwJaExistingSchema : "前からあるテーブルの期待する列についての、日英の定型文" := Verify.ReportJa.existingSchemaTemplate
 reading_noun nwJaExpiry : "期限の付いたテーブルについての、日英の定型文" := Verify.ReportJa.expiryTemplate

@@ -10,6 +10,7 @@ rewritten before the rules read it:
 * `stated` takes back what the analyzer computed where that is not certain to be right: a TIMESTAMP constant written as one text becomes a call with this text.
   It is used for a text that names a zone without known rules at that time, and, where the zone is not UTC or not known yet, for a text that names none. The time of
   `FOR SYSTEM_TIME AS OF` is always written so, because this clause has a default of its own (`pastZone`);
+* it also writes UTC into the expression of `PARTITION BY` of CREATE TABLE, which goes by UTC whatever the default is (`partitionZone`);
 * `inZone z` writes the zone `z` into every call and every cast that names none and depends on it, and in the place of `@@time_zone`.
 
 What still depends on the default after this (`leftOpen`) is refused: a function for which it is not known how it uses the zone, a cast of a STRUCT with a TIMESTAMP, an array of constants.
@@ -47,13 +48,15 @@ def textMsg (s : String) : Msg :=
 def argumentMsg (t : Msg) : Val :=
   .msg (.mk "googlesql.FunctionArgumentTypeProto" [("kind", [.enum "ARG_KIND_EXPR_FIXED"]), ("type", [.msg t]), ("num_occurrences", [.int 1])])
 
-/-- 意味: 関数 `name` の、型 `ts` の引数 `as` での呼び出し。結果の型は `t`。`safe` なら `SAFE.` が付く。 -/
-def callMsg (name : String) (ts as : List Msg) (t : Msg) (safe : Bool) : Msg :=
+/-- 意味: 関数 `name` の、型 `ts` の引数 `as` での呼び出し。結果の型は `t`。`safe` なら `SAFE.` が付く。`context` は、シグネチャの番号。 -/
+def callMsg (name : String) (ts as : List Msg) (t : Msg) (safe : Bool) (context : Int := 0) : Msg :=
   exprMsg "resolved_function_call_base_node" (.mk "googlesql.AnyResolvedFunctionCallBaseProto" [("resolved_function_call_node",
     [.msg (.mk "googlesql.ResolvedFunctionCallProto" [("parent", [.msg (.mk "googlesql.ResolvedFunctionCallBaseProto"
-      [("parent", [.msg (typedMsg t)]), ("function", [.msg (.mk "googlesql.FunctionRefProto" [("name", [.str name])])]),
-       ("signature", [.msg (.mk "googlesql.FunctionSignatureProto" [("argument", ts.map argumentMsg), ("return_type", [argumentMsg t]), ("context_id", [.int 0])])]),
-       ("argument_list", as.map .msg), ("error_mode", [.enum (if safe then "SAFE_ERROR_MODE" else "DEFAULT_ERROR_MODE")])])])])])])
+      ([("parent", [.msg (typedMsg t)]), ("function", [.msg (.mk "googlesql.FunctionRefProto" [("name", [.str name])])]),
+       ("signature", [.msg (.mk "googlesql.FunctionSignatureProto" ((if ts.isEmpty then [] else [("argument", ts.map argumentMsg)]) ++
+        [("return_type", [argumentMsg t]), ("context_id", [.int context])]))])] ++
+       (if as.isEmpty then [] else [("argument_list", as.map .msg)]) ++
+       [("error_mode", [.enum (if safe then "SAFE_ERROR_MODE" else "DEFAULT_ERROR_MODE")])]))])])])])
 
 mutual
 /-- 意味: メッセージの中のメッセージを、中のものから順に `f` で置き換えたもの。`skip` に当てはまるものは、中も含めてそのまま残す。 -/
@@ -199,14 +202,33 @@ def pastExpr (sql : String) (free : Bool) (e : Msg) : Msg :=
     | _ => e
   if free then e else inZone (textMsg pastZone) (mapUnless (fun _ => false) (statedExpr sql true) e)
 
-/-- 意味: メッセージ 1 つを、書かれたとおりのものにする。テーブルの走査なら時点の式を（`pastExpr`）、式なら定数を（`statedExpr`）。 -/
+/-! ## Partitions -/
+
+/-- **`PARTITION BY` goes by UTC, whatever the default time zone is.** Ground: "Partition boundaries are based on UTC time" (documentation: "Introduction to
+partitioned tables", for the partitions of a column and for those of the time of ingestion). That `SET @@time_zone` does not change this either was observed for
+`DATE(ts)` and `TIMESTAMP_TRUNC(ts, DAY)` in CREATE TABLE (2026-12-26; finite); the page does not speak of the variable. The range is the expression of `PARTITION BY` in
+CREATE TABLE, with or without a query. `DATE(ts)` in a query or a condition of the same statement or script goes by the default as before, also where it stands to
+pick partitions; so does `DATE(_PARTITIONTIME)`. `CLUSTER BY` takes columns only (documentation: "Data definition language"), so no zone enters it.
+
+意味: CREATE TABLE の `PARTITION BY` の式が従うタイムゾーン。 -/
+def partitionZone : String := "UTC"
+
+/-- 意味: CREATE TABLE の文の答えの種類。問い合わせの無いものと、あるもの。 -/
+def createTableTypes : List String := ["googlesql.ResolvedCreateTableStmtProto", "googlesql.ResolvedCreateTableAsSelectStmtBaseProto"]
+
+/-- 意味: CREATE TABLE の文の項目のうち、`PARTITION BY` の式に、`partitionZone` を書き入れたもの。 -/
+def partitionedIn (fs : List (String × List Val)) : List (String × List Val) :=
+  fs.map fun f => if f.1 = "partition_by_list" then (f.1, f.2.map fun | .msg e => .msg (inZone (textMsg partitionZone) e) | v => v) else f
+
+/-- 意味: メッセージ 1 つを、書かれたとおりのものにする。テーブルの走査なら時点の式を（`pastExpr`）、CREATE TABLE の文なら `PARTITION BY` の式を（`partitionedIn`）、
+式なら定数を（`statedExpr`）。 -/
 def statedMsg (sql : String) (free : Bool) (m : Msg) : Msg :=
   match m with
   | .mk "googlesql.ResolvedTableScanProto" fs => .mk "googlesql.ResolvedTableScanProto" (fs.map fun f =>
       if f.1 = "for_system_time_expr" then (f.1, f.2.map fun | .msg e => .msg (pastExpr sql free e) | v => v) else f)
-  | m => statedExpr sql free m
+  | .mk t fs => if createTableTypes.contains t then .mk t (partitionedIn fs) else statedExpr sql free (.mk t fs)
 
-/-- 意味: 文 `sql` の答え `m` の、確かでない定数と、過去の時点を、書かれた文字列の呼び出しにしたもの（`statedMsg`）。テーブルの名前が書かれたとおりでない答えは、
+/-- 意味: 文 `sql` の答え `m` の、確かでない定数と、過去の時点を、書かれた文字列の呼び出しにし、CREATE TABLE の `PARTITION BY` の式に UTC を書き入れたもの（`statedMsg`）。テーブルの名前が書かれたとおりでない答えは、
 変えない。読み取りが、その名前のために断る（`tableReasons`）。`STRUCT(…)` の中の定数のために断る答え（`structReasons`）も、変えない。書かれた文字列に戻すと、STRUCT の型の変換が
 途中で変えた値（日付への切り捨てなど）も、断る理由も、失われるからである。 -/
 def stated (sql : String) (free : Bool) (m : Msg) : Msg :=

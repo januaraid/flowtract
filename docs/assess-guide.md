@@ -200,7 +200,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 - 解析器が断った文は、SQL の誤りか、スキーマが実際と違うのか、この解析器が知らない機能なのかを区別できない。メッセージを読んで判断する。`Function not found` は、「解析器が知らない関数」であり、利用者の関数とは限らない。書き間違いのこともある。`function neither the analyzer nor the public names know` は、名前に `.` の無い関数で、利用者が文の中で定義した関数か、一覧より新しい組み込み関数かを区別できない。
 - `WHERE` も `GROUP BY` も `HAVING` も無い `QUALIFY` を、この解析器は断る。そのような文は「解析器が断った文」として挙がる。BigQuery がどう扱うかについては、何も述べない。
 - **`SAFE.` を付けた外部の関数**（`SAFE. before a function whose meaning only an external contract gives`）。変換は、契約のある関数を `SAFE.` 付きで呼ぶ文を断る。契約を書いても範囲に入らないので、契約を書く前に、`SAFE.` を外せるかどうかを決める。
-- **対応していない種類の文**（`statement of a kind, or on a table, that is not followed`）。`CREATE VIEW`、`CREATE MODEL`、`LOAD DATA` のように文の種類そのものに対応していないか、前後の文が、そのノードのテーブルでも一時テーブルでもないテーブルへ書いている。
+- **対応していない種類の文**（`statement of a kind, or on a table, that is not followed`）。`CREATE VIEW`、`CREATE MODEL`、`LOAD DATA` のように文の種類そのものに対応していないか、前後の文が、ほかのノードのテーブルや、名前が `project.dataset.table` の形でないテーブルへ書いている。どのノードも作らないテーブルへ書く文は、そのスキーマの宣言があれば調べる。
 - **深すぎる文**（`statement nested deeper than the reader follows`）。`a + b + c + …` のような長い式は、項の数だけ深い木になり、100 項を超えるあたりから読めなくなる。SQL の誤りでも、道具の失敗でもなく、Flowtract が読む深さの限界である。`translate` は終了コード 4 で断る。さらに深く、解析器自身のスタックが尽きた文は、道具の失敗として終了コード 5 で終わる（どこでそうなるかは、文の形による）。括弧で部分ごとにまとめるか、前の問い合わせの列に分ける。
 - 解析できなかったノードの下流は、列が分からないので「判定できない」になる。上流の妨げを除くと、下流に別の妨げが見つかることがある。
 - 「最終テーブル」は、ほかのテーブルやビューの SQL から読まれないもののことである（SQL が何を読むか分からないノードでは、宣言された依存先のすべてを読むとみなす）。出力を宣言した Dataform の操作（`hasOutput: true`）は、テーブルとして数える。ほかの操作、ノートブック、データ準備が書くテーブルは、成果物からは分からないので、数えない。業務で最も大切なテーブルとは限らない。

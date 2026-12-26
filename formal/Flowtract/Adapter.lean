@@ -306,6 +306,27 @@ structure RawNode where
   /-- 意味: このノードが作る、ジョブの後にも残る関数のうち、成果物が名前を述べているもの（dbt の節 `functions`）。操作の SQL が定義する関数は、
   ここではなく、その SQL から見つける（`RawNode.defines`）。例: `p.mart.js_len`。 -/
   defined : List String := []
+  /-- 意味: 前後の文が書く、このノードのものでないテーブルのうち、プロジェクトのどのノードも作らず、名前の紛らわしくないもの。変換は、対象のほかに、
+  このテーブルへの書き込みを、ノードの文として読む（`besideNodes`）。例: 監査の記録を書くフックの `p.log.audit`。 -/
+  beside : List String := []
+  /-- 意味: `beside` のうち、プロジェクトのほかの要素の SQL の文字列にも、それを書く文があるもの。変換は、読むたびに、宣言された列を持つ任意の行が在るとする。 -/
+  shared : List String := []
+  /-- 意味: `beside` のうち、このノードの CREATE OR REPLACE TABLE と、プロジェクトのほかの要素のものとで、書かれた分割とクラスタ化の句が違うもの。 -/
+  unlike : List String := []
+  /-- 意味: `beside` があるとき、プロジェクトのほかの要素のうち、実行するものが成果物からすべては分からないものの名前。例: Python のモデル。 -/
+  unseen : List String := []
+  deriving DecidableEq, Repr
+
+/-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
+
+意味: 成果物の要素 1 つが、実行で送ると書いている SQL の文字列。ノードとして読まない要素、対応範囲の外にある要素、プログラムが作るテーブルでも、前後に送るものを持つ。`hidden` は、要素が
+実行するもののすべては、ここから分からないこと。
+
+例: Python のモデル `m2` では、その `pre-hook` の文字列と、`hidden` が真。 -/
+structure Writer where
+  name : String
+  texts : List String
+  hidden : Bool := false
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に

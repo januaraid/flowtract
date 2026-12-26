@@ -146,4 +146,25 @@ theorem right_stored {T : Tables} {its : List (String × Item)} {start : Names} 
     exact this hi hl
   · cases hm
 
+/-- **A script starts well** if every table it may change is either its own, with rows that are stored as they were written, or one beside it, without an
+array column, which no earlier node makes.
+
+題名: 前からあるテーブルを変えるスクリプトは、自分のテーブルの行が書き込んだままの値を持ち、ほかのテーブルに配列の列が無ければ、始められる
+
+ほかのテーブルは、外部の入力テーブルで、同じ名前のノードは無い。配列を含まない行は、書き込んでも変わらないので、その内容についての前提は要らない。
+
+変数:
+* `T` — 外部の入力テーブル
+* `its` — スクリプトより前のノードの内容
+* `start` — スクリプトの前に分かっていること
+* `n` — 対象のテーブル -/
+theorem right_start {T : Tables} {its : List (String × Item)} {start : Names} {n : String}
+    (h : ∀ m ts, start.types.lookup m = some ts → (m = n ∧ start.cur.lookup n = some n ∧ its.lookup n = none ∧ Fits ts (T n)) ∨
+      (start.cur.lookup m = some m ∧ its.lookup m = none ∧ ts.all Core.SqlType.storedAsIs = true)) : start.Right T its := by
+  intro m ts hm
+  rcases h m ts hm with ⟨rfl, hc, hi, hf⟩ | ⟨hc, hi, hs⟩
+  · exact right_stored (start := { start with types := [(m, ts)] }) rfl hc hi hf m ts (by simp)
+  · rw [Names.now_cur hc]
+    exact ⟨fun q => (by rw [hi]; exact nofun), fun _ => fits_plain hs _⟩
+
 end Flowtract.GoogleSql.Tree

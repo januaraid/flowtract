@@ -215,8 +215,10 @@ theorem item_rights {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
   cases hr.symm.trans e1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
-  refine ⟨fun g e => ?_, fun roles object path who e => ?_, fun name kind quiet hx => commands_named e2 hx⟩
-  · subst e; cases (commands_granted e2).1
-  · subst e; exact (commands_granted e2).2
+  dsimp only at e2
+  have same (hs : ∀ f, st ≠ .function f) : st.commands s it.place joined = .ok (cs, s') := coded_same (env := env) (node := s.target) hs ▸ e2
+  refine ⟨fun g e => ?_, fun roles object path who e => ?_, fun name kind quiet hx => commands_named (same fun f e => by subst e; cases hx) hx⟩
+  · subst e; cases (commands_granted (same nofun)).1
+  · subst e; exact (commands_granted (same nofun)).2
 
 end Flowtract.GoogleSql.Tree

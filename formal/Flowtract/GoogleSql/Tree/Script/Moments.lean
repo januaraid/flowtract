@@ -147,8 +147,8 @@ theorem commands_within {s : Scope} {place : Option String} {joined : List (Col 
       | exact relies_within s _ _
       | (dsimp only; split <;> exact stays_ok (relies_within s _ _))
 
-theorem steps_within {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} (hk : ∀ b u, it.kind ≠ .transaction b u) :
-    Stays s.within (it.steps s m read) := fun _ h => by
+theorem steps_within {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} (hk : ∀ b u, it.kind ≠ .transaction b u) :
+    Stays s.within (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨_, h1⟩ := steps_from h
   · rw [h2]; exact commands_within y h1
   · exact h1 hk
@@ -162,7 +162,7 @@ private theorem single {l : List NowKind} (h : l.length ≤ 1) : ∀ a ∈ l, �
 /-- What `Script.Item.read` leaves of the transaction, from what the steps of the statement leave. -/
 private theorem read_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     (s.momentsAfter m).any (·.length > 1) = false ∧
-      ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.within = x.2.within.map fun _ => (s.momentsAfter m).getD [] := by
+      ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ r.2.within = x.2.within.map fun _ => (s.momentsAfter m).getD [] := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h

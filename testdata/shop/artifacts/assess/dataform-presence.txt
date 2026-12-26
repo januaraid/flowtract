@@ -10,9 +10,6 @@ features:
   - model or program without an external contract
       class: additional definition needed
       blocking: true
-  - statement of a kind, or on a table, that is not followed
-      class: unsupported feature
-      blocking: true
   - construct aggregate_function_call
       inSql: an aggregate function
       blocking: false
