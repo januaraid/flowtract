@@ -797,7 +797,7 @@ def Script.copiesText (w : Script) (t : Desk) : String :=
     | .ok (.read _ m _) => (said (m.table? w.before.target), said (w.source.bind m.table?))
     | _ => (said none, said none)
   if w.movedForm t then
-    "with copy_partitions dbt copies partitions into the table, and a statement before the copy jobs leaves it with another partitioning or clustering than its creation, or with one that is not known. Do not make the table anew in a hook"
+    "with copy_partitions dbt copies partitions into the table, and a statement before the copy jobs leaves it with another partitioning or clustering than its creation, or with one that is not known. Do not make the table anew in a hook or in sql_header"
   else "with copy_partitions dbt overwrites the partitions with copy jobs, which convert nothing and take the columns of the intermediate table. When they start, the table has the columns (" ++ target ++
     ") and the intermediate table, made from the query of the update, has (" ++ source ++
     "). Give both queries of the model the same columns, with the same types and in the same order, and do not change the columns in a hook"
@@ -1688,9 +1688,11 @@ def unfitText? (files : List String) (done : List Done) (x : GoogleSql.Tree.Take
   if R.any fun y => (needsOn done y).any fun z => !R.contains z then some "whose partitioning and clustering could not be followed to the statement that writes them"
   else (R.find? fun y => filesBreak files y || done.any (·.breaksNeed y)).map fun y => "whose partitioning and clustering do not fit the statements: " ++ breakText y
 
-/-- 意味: LIKE、COPY、CLONE の元が、パイプラインのノードが作るテーブルで、新しいテーブルに引き継ぐものを持つか、分割とクラスタ化が、文の求めることに反するために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+/-- 意味: LIKE、COPY、CLONE の元が、パイプラインのノードが作るテーブルで、新しいテーブルに引き継ぐものを持つか、分割とクラスタ化が、文の求めることに反するか、元を同じノードが後から作るために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。
+同じノードが後から作る元では、引き継ぐのは実行の前からあるテーブルのもので、後に残るテーブルからは分からない。 -/
 def takenFault? (files : List String) (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => d.assumed.findSome? fun s => ((done.findSome? (·.handsOn s.1 s.2.1)).or (unfitText? files done s)).map fun why =>
+  done.findSome? fun d => d.assumed.findSome? fun s => ((if d.makes s.1 then some "which the same SQL makes later: the new table takes over what was there before the run, which is not part of the model. Make the source first, or write the columns of the new table" else none).or
+    ((done.findSome? (·.handsOn s.1 s.2.1)).or (unfitText? files done s))).map fun why =>
     (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", "of " ++ s.1 ++ ", " ++ why)
 
 /-- 意味: ノード `d` が LIKE、COPY、CLONE の元にする、宣言されたテーブルのうち、どのノードも作らず、どの文も行を読まないもの。その列は、入力の一覧（`usedInputs`）に挙がらないので、前提が挙げる（`takenColumnsNote`）。 -/
@@ -1716,9 +1718,16 @@ def textPremises (done : List Done) : List (String × String) :=
   let made := (done.flatMap fun d => d.made ++ d.unread).eraseDups
   if made.isEmpty then [] else (done.filter (·.answered.any isText)).map fun d => (d.raw.name, textCallsNote made)
 
+theorem taken_apart {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) :
+    d.makes s.1 = false := by
+  have := (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).1
+  cases hm : d.makes s.1 with
+  | false => rfl
+  | true => simp [hm] at this
+
 /-- **Nothing that a copy takes over is left unsaid**, apart from its partitioning and clustering (`needs_sound`).
 
-題名: LIKE、COPY、CLONE の元のうちスクリプトから見えないものは、制限も、既定の値も、既定の丸め方も、絞り込みの必須化も引き継がせないと分かっている、パイプラインのノードのテーブルか、それが前提として挙がっているテーブルである
+題名: LIKE、COPY、CLONE の元のうちスクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も、絞り込みの必須化も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが前提として挙がっているテーブルである
 
 前提は、パイプラインの外のテーブルについてだけ挙げる。プロジェクトから決まることは、前提にしない。分割とクラスタ化に求めることは、`needs_sound` が述べる。
 
@@ -1730,36 +1739,43 @@ def textPremises (done : List Done) : List (String × String) :=
 * `d` — その 1 つ。例: `CREATE TABLE t LIKE s` を送るノード
 * `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか。文が元の分割とクラスタ化に求めることを挙げる組ではないもの -/
 theorem taken_sound {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) (hn : s.2.2 = []) :
-    (∃ e ∈ done, e.makes s.1 = true ∧ ∀ e' ∈ done, e'.handsOn s.1 s.2.1 = none) ∨
-      ((∀ e ∈ done, e.makes s.1 = false) ∧ (d.raw.name, takenNote s.1 s.2.1) ∈ takenPremises done) := by
+    d.makes s.1 = false ∧ ((∃ e ∈ done, e.makes s.1 = true ∧ ∀ e' ∈ done, e'.handsOn s.1 s.2.1 = none) ∨
+      ((∀ e ∈ done, e.makes s.1 = false) ∧ (d.raw.name, takenNote s.1 s.2.1) ∈ takenPremises done)) := by
+  refine ⟨taken_apart h hd hs, ?_⟩
   cases hm : done.any (·.makes s.1) with
   | true =>
     obtain ⟨e, he, hm⟩ := List.any_eq_true.1 hm
     have := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs
-    exact .inl ⟨e, he, hm, List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 this)).1⟩
+    exact .inl ⟨e, he, hm, List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 this)).2).1⟩
   | false =>
     exact .inr ⟨fun e he => Bool.eq_false_iff.2 (List.any_eq_false.1 hm e he),
       List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, by rw [hm, hn]; rfl⟩, rfl⟩))⟩⟩
 
 /-- **The declared columns that a copy takes over are shown to the user.**
 
-題名: LIKE、COPY、CLONE の元のうち、どのノードも作らない宣言されたテーブルは、どれかのノードの文が読むか、宣言された列が前提として挙がっている
+題名: LIKE、COPY、CLONE の元のうち、スクリプトから見えない、宣言されたテーブルは、同じノードが作るものではなく、ほかのノードが作るか、どれかのノードの文が読むか、宣言された列が前提として挙がっている
 
 文が読むテーブルの列は、入力テーブルの一覧に挙がる。
 
 変数:
+* `files` — ファイルから作るテーブルの名前
 * `done` — 読み終えたノード
 * `d` — その 1 つ。例: `CREATE TABLE t LIKE s` を送るノード
 * `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか
 * `t` — 元のテーブルの宣言 -/
-theorem taken_columns {done : List Done} {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) (hn : s.2.2 = [])
-    (hm : ∀ e ∈ done, e.makes s.1 = false) {t : Schema.Table} (ht : t ∈ d.tables) (hk : t.table = s.1) :
-    (∃ e ∈ done, e.uses t.table = true) ∨ (d.raw.name, takenColumnsNote t) ∈ takenPremises done := by
+theorem taken_columns {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) (hn : s.2.2 = [])
+    {t : Schema.Table} (ht : t ∈ d.tables) (hk : t.table = s.1) :
+    d.makes s.1 = false ∧ ((∃ e ∈ done, e.makes s.1 = true) ∨ (∃ e ∈ done, e.uses t.table = true) ∨ (d.raw.name, takenColumnsNote t) ∈ takenPremises done) := by
+  refine ⟨taken_apart h hd hs, ?_⟩
+  cases hm : done.any (·.makes s.1) with
+  | true => exact .inl (List.any_eq_true.1 hm)
+  | false =>
+  refine .inr ?_
   cases hu : done.any (·.uses t.table) with
   | true => exact .inl (List.any_eq_true.1 hu)
   | false =>
     have h1 : d.assumed.any (fun s => s.1 == t.table && s.2.2.isEmpty) = true := List.any_eq_true.2 ⟨s, hs, by simp [hk, hn]⟩
-    have h2 : done.any (·.makes t.table) = false := List.any_eq_false.2 fun e he => by simp [hk, hm e he]
+    have h2 : done.any (·.makes t.table) = false := by rw [hk, hm]
     exact .inr (List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_right _
       (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by rw [h1, h2, hu]; rfl⟩, rfl⟩))⟩)
 
@@ -1797,7 +1813,7 @@ theorem needs_sound {files : List String} {done : List Done} (h : takenFault? fi
     {n : GoogleSql.Tree.Need} (hn : n ∈ s.2.2) {y : String × GoogleSql.Tree.Need} (hy : Follows done (s.1, n) y) :
     filesBreak files y = false ∧ (∀ e ∈ done, e.breaksNeed y = false) ∧
       ∀ timed, y.2 = .split timed → (∀ e ∈ done, e.makes y.1 = false) → (d.raw.name, splitNote y.1 timed) ∈ takenPremises done := by
-  have h1 := (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).2
+  have h1 := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).2).2
   unfold unfitText? at h1
   dsimp only at h1
   split at h1
