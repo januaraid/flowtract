@@ -3,6 +3,7 @@ import Flowtract.Translate.Declare
 import Flowtract.Adapter.Library
 import Flowtract.GoogleSql.Tree.Stages
 import Flowtract.GoogleSql.Tree.Script
+import Flowtract.GoogleSql.Tree.Created
 
 /-!
 # Flowtract.Translate.Scripts — the jobs of a node, read statement by statement
@@ -74,7 +75,8 @@ def jobPlaces (n : Adapter.RawNode) (path : String) : List GoogleSql.Tree.JobTex
 /-- What the replay of a script is given: the descriptors, the answers so far, the tables of the dependencies, the contracts and
 what the reading of a tree asks for outside of it.
 
-意味: スクリプトの読み取りに渡すもの。`tables` は、宣言された依存先のテーブル。`sources` は、ジョブごとの、もとの文字列の並び（`jobPlaces`）で、文の場所を書くためだけに使う。 -/
+意味: スクリプトの読み取りに渡すもの。`tables` は、宣言された依存先のテーブル。`sources` は、ジョブごとの、もとの文字列の並び（`jobPlaces`）で、文の場所を書くためだけに使う。`own` は、ツールが
+設定から書く、テーブルを作る文（`RawNode.creations`）。 -/
 structure Desk where
   ds : Descriptors
   responses : List Response
@@ -84,6 +86,7 @@ structure Desk where
   node : String
   path : String
   sources : List GoogleSql.Tree.JobTexts
+  own : List String
 
 /-- 意味: `j` 番目のジョブの、もとの文字列の並び。 -/
 def Desk.joined (t : Desk) (j : Nat) : GoogleSql.Tree.JobTexts := t.sources.getD j {}
@@ -229,6 +232,40 @@ theorem readItem_tables {env : GoogleSql.Tree.Env} {s : Scope} {it : GoogleSql.T
     rw [ite_eq_left ⟨hn, hu, hw⟩] at h3
     cases h3
 
+/-- What the options of the tool's own statement do is read from the settings (`RawNode.expires`, `RawNode.filterOn`, the premises of the settings), where more is known of them than in
+the text. An author's statement with the same text does the same.
+
+意味: 文 `it` の答え `m` のうち、文の意味として読むもの。ツールが設定から書いた文なら、`OPTIONS` を除いたもの（`Tree.undecorated`）。 -/
+def Desk.view (t : Desk) (it : GoogleSql.Tree.Script.Item) (m : Msg) : Msg := if t.own.contains it.whole then GoogleSql.Tree.undecorated m else m
+
+/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことを確かめる。 -/
+def Desk.reads (t : Desk) (s : Scope) (it : GoogleSql.Tree.Script.Item) (m : Msg) : GoogleSql.Tree.V (List Command × Scope) :=
+  GoogleSql.Tree.withReasons (if t.own.contains it.whole then GoogleSql.Tree.tableReasons it.sql m else []) (readItem t.env s it (t.view it m))
+
+theorem Desk.reads_item {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
+    readItem t.env s it (t.view it m) = .ok x := (GoogleSql.Tree.withReasons_ok.1 h).2
+
+theorem Desk.reads_ok {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
+    (widened s it).read t.env s (t.view it m) = .ok x := readItem_ok (Desk.reads_item h)
+
+/-- 題名: 読めた文の答えに、文に書かれていないテーブルは現れない
+
+ツールが設定から書いた文の、除いた部分についても言う。
+
+変数:
+* `t` — スクリプトの読み取りに渡すもの
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem Desk.reads_tables {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
+    ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed it.sql c := by
+  obtain ⟨h1, h2⟩ := GoogleSql.Tree.withReasons_ok.1 h
+  unfold Desk.view at h2
+  split at h2
+  · rename_i ho; rw [ite_eq_left ho] at h1; exact GoogleSql.Tree.tables_ok h1
+  · exact readItem_tables h2
+
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
   encodeRequest t.ds (parseId t.node t.path j) .parseScript (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings text)
 
@@ -309,7 +346,7 @@ def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scri
     match ← t.answer it r with
     | none => if it.changesScope then .ok (.wait (needed ++ [r])) else t.items j (k + 1) s its (needed ++ [r])
     | some (m, payload) =>
-      match readItem t.env s it m with
+      match t.reads s it m with
       | .error e => stopReasons t.node e
       | .ok (cs, s') =>
         match ← t.items j (k + 1) s' its needed with
@@ -343,7 +380,7 @@ def Answered (ds : Descriptors) (rs : List Response) (r : Request) (m : Msg) : P
 /-- 意味: `cs` が、ジョブの文 `its` を順に、それぞれの要求への答えから読んだものであること。 -/
 inductive Items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Command → Scope → Prop
   | nil {k s} : Items t j k s [] [] s
-  | cons {k s it its r m cs s' cs' s''} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → readItem t.env s it m = .ok (cs, s') →
+  | cons {k s it its r m cs s' cs' s''} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → t.reads s it m = .ok (cs, s') →
       Items t j (k + 1) s' its cs' s'' → Items t j k s (it :: its) (cs ++ cs') s''
 
 /-- **The commands come from the texts.**
@@ -432,7 +469,7 @@ theorem Items.asWritten {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql
   | cons h1 h2 h3 _ ih =>
     intro it hit
     rcases List.mem_cons.1 hit with rfl | hit
-    · exact ⟨_, _, _, _, h1, h2, readItem_tables h3⟩
+    · exact ⟨_, _, _, _, h1, h2, Desk.reads_tables h3⟩
     · exact ih it hit
 
 /-- Every table is written as it is named, in every statement of a script that was read. -/

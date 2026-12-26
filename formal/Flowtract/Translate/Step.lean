@@ -486,15 +486,21 @@ def now (moved : List String) (n : String) : String := if moved.contains n then 
 /-- 意味: 名前の並び `ns` のうち、過去の版の名前（`Tree.Past`）。 -/
 def versionsIn (ns : List String) : List String := (ns.filter fun n => GoogleSql.Tree.current n != n).eraseDups
 
+/-- The statement the tool sends for a node of one query is analysed as a whole (`RawNode.wholeText`): a setting that is no valid SQL fails here as it does in BigQuery.
+
+意味: ノードについて解析を求める文。 -/
+def Mentioned.sent (x : Mentioned) : String := x.node.wholeText x.sql
+
 /-- The request for the analysis of one node. -/
 def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractDecl) (node sql : String) : M Request :=
-  match ask GoogleSql.Analyzer.settings tables cs sql with
+  match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables cs sql with
   | .ok m => encodeRequest ds (analyzeId node) .analyze m
   | .error l => stopAsk node l
 
-/-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。結果は、木、出力の列、実行計画。 -/
+/-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。
+答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。結果は、木、出力の列、実行計画。 -/
 def understood (D : GoogleSql.Tree.Decls) (node sql : String) (m : Msg) : M (GoogleSql.Tree.Stmt × List (String × SqlType) × Rel) :=
-  let m := GoogleSql.Tree.stated sql false m
+  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)
   match GoogleSql.Tree.read D.env sql m with
   | .error r => let x := GoogleSql.Tree.unreadReasons D sql m r; stopReasons node x.1 (nameFault? x.2).toList
   | .ok s =>
@@ -641,14 +647,14 @@ def exchange (sha : ByteArray → String) (r : Request) (payload : ByteArray) : 
 and not read is no part of the request. -/
 def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked :=
-  match request ds tables f.contracts x.node.name x.sql with
+  match request ds tables f.contracts x.node.name x.sent with
   | .error e => .error e
   | .ok r =>
     match answerOf ds responses x.node.name r with
     | .error e => .error e
     | .ok none => .ok (.wait [r])
     | .ok (some (m, payload)) =>
-      match understood D x.node.name x.sql m with
+      match understood D x.node.name x.sent m with
       | .error e => .error e
       | .ok (s, cols, q) =>
         let named := q.tables ++ s.scan.mentions
@@ -658,7 +664,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
                           made := [], answered := [], unread := []
-                          notes := GoogleSql.Tree.environmentNotes x.sql m ++ D.env.claims m ++ externalNotes x.node
+                          notes := GoogleSql.Tree.environmentNotes x.sent (GoogleSql.Tree.createdQuery m) ++ D.env.claims (GoogleSql.Tree.createdQuery m) ++ externalNotes x.node
                           plain := if rewrites x.node tables s then some q else none } cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
@@ -1491,7 +1497,7 @@ def besideFree (tables : List Schema.Table) (n : RawNode) : M Unit :=
 def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
-  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path, jobPlaces n path⟩
+  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path, jobPlaces n path, n.creations⟩
   namesFree a.names (tables.flatMap fun t => t.columns.map (·.name)) n
   besideFree tables n
   let start := startOf n moved tables

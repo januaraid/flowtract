@@ -1268,14 +1268,16 @@ def Scope.clauseOf (t : Target) (ds : List Default) (c : RawClause) : V Clause :
 （`demandsFilter`）。 -/
 def harmlessOptions : List String := describingOptions ++ ["require_partition_filter"]
 
-/-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)`（か `DAY`）を解析した式で、`n` が 1 以上であること。日付の部分の番号は、DAY が 3、
-HOUR が 7。 -/
+/-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)`（か `DAY`）を解析した式で、`n` が 1 以上で、足した時刻がどの実行でも TIMESTAMP の範囲に
+入ること（`expiryFits`）。日付の部分の番号は、DAY が 3、HOUR が 7。 -/
 def hoursFromNow (e : Msg) : Bool :=
   match call? e with
   | some ("GoogleSQL:timestamp_add", [now, n, part]) =>
     (match call? now with | some ("GoogleSQL:current_timestamp", []) => true | _ => false) &&
-    (match literal? n >>= (·.get? "int64_value") with | some [.int i] => decide (1 ≤ i) | _ => false) &&
-    (match literal? part >>= (·.get? "enum_value") with | some [.int 7] | some [.int 3] => true | _ => false)
+    (match literal? n >>= (·.get? "int64_value"), literal? part >>= (·.get? "enum_value") with
+      | some [.int i], some [.int 7] => expiryFits (i.toNat * 3600) == some true
+      | some [.int i], some [.int 3] => expiryFits (i.toNat * 86400) == some true
+      | _, _ => false)
   | _ => false
 where
   call? (m : Msg) : Option (String × List Msg) := do

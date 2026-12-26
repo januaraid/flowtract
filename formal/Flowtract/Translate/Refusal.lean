@@ -81,7 +81,7 @@ def AnalysisReached (sha : ByteArray → String) (i : StepInput) (node : String)
       ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ = .ok p ∧
     ((x.node.declaredDeps.filter (¬ f.external.contains ·)).all fun d => p.tables.any (·.table = d)) = true ∧
     request ds (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap (foundTable p.tables))
-      f.contracts x.node.name x.sql = .ok r ∧ x.node.name = node ∧ queryOnly x.node = true
+      f.contracts x.node.name x.sent = .ok r ∧ x.node.name = node ∧ queryOnly x.node = true
 
 /-! ## Supporting lemmas -/
 

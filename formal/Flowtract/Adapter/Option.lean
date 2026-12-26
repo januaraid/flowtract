@@ -135,11 +135,13 @@ def OptionKind.takes (k : OptionKind) (s : String) : Option Bool :=
     | [] => other
   | .instant =>
     if ws == ["TIMESTAMP", "'"] || ws == ["TIMESTAMP", "(", "'", ")"] then
-      some (written.any fun t => match GoogleSql.Core.readTimestamp t with | .fails => false | _ => true)
+      match written.map GoogleSql.Core.readTimestamp with | some (.value _) => some true | some .unsettled => none | _ => some false
     else match ws with
       | ["TIMESTAMP_ADD", "(", "CURRENT_TIMESTAMP", "(", ")", ",", "INTERVAL", n, u, ")"]
       | ["TIMESTAMP_ADD", "(", "CURRENT_TIMESTAMP", ",", "INTERVAL", n, u, ")"] =>
-        if n.toList.all Char.isDigit then if !countWord n then some false else if ["DAY", "HOUR", "MINUTE", "SECOND"].contains u then some true else none else none
+        match ([("DAY", 86400), ("HOUR", 3600), ("MINUTE", 60), ("SECOND", 1)].lookup u), n.toNat? with
+        | some size, some k => expiryFits (k * size)
+        | _, _ => none
       | _ => other
   | .interval => match ws with
     | ["INTERVAL", n, u] => if n.toList.all Char.isDigit && intervalParts.contains u then some true else other
@@ -173,12 +175,13 @@ def computedPremises (loc name s : String) : List (String × String) :=
   ("max_staleness", "INTERVAL '0-0 0 4:0:0' YEAR TO SECOND"), ("max_staleness", "INTERVAL 15 MINUTE"), ("max_staleness", "INTERVAL 1 WEEK"), ("max_staleness", "INTERVAL '1-2 3 4' YEAR TO HOUR"),
   ("kms_key_name", "'projects/p/locations/l/keyRings/r/cryptoKeys/k'"), ("labels", "[('a', '\\x62'), STRUCT('b', '')]")].all fun x => optionFits x.1 x.2 && (computedPremises "" x.1 x.2).isEmpty
 #guard [("description", "CONCAT('a', 'b')"), ("labels", "[STRUCT('a' AS key, 'b' AS value)]"), ("expiration_timestamp", "TIMESTAMP('2030-01-01', 'UTC')"),
-  ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 24*3 HOUR)"), ("expiration_timestamp", "TIMESTAMP(DATE_ADD(CURRENT_DATE(), INTERVAL 7 DAY))")].all fun x => optionFits x.1 x.2 && !(computedPremises "" x.1 x.2).isEmpty
+  ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 24*3 HOUR)"), ("expiration_timestamp", "TIMESTAMP '2030-01-01 00:00:00 Nowhere/X'"), ("expiration_timestamp", "TIMESTAMP(DATE_ADD(CURRENT_DATE(), INTERVAL 7 DAY))")].all fun x => optionFits x.1 x.2 && !(computedPremises "" x.1 x.2).isEmpty
 #guard ![("description", "orders of the shop"), ("description", "select"), ("description", "true"), ("kms_key_name", "orders"), ("description", "5"), ("description", "b'x'"), ("description", "'a' 'b'"), ("friendly_name", "My table"), ("labels", "5"), ("labels", "[(\"A B\",\"x\")]"),
   ("labels", "[('a', 1)]"), ("labels", "[('a', 'b'),]"), ("enable_change_history", "\"maybe\""), ("enable_change_history", "'true'"), ("kms_key_name", "5"),
   ("expiration_timestamp", "tomorrow"), ("expiration_timestamp", "TIMESTAMP 'tomorrow'"), ("partition_expiration_days", "-1"), ("partition_expiration_days", "0"),
   ("partition_expiration_days", "'30'"), ("max_staleness", "INTERVAL 'x' HOUR TO SECOND"), ("max_staleness", "15"), ("max_staleness", "INTERVAL '4:0:0' YEAR TO MONTH"), ("max_staleness", "INTERVAL '4' SECOND TO YEAR"), ("max_staleness", "INTERVAL '-4:0:0' HOUR TO SECOND"),
-  ("labels", "[('a', 'b'), ('a', 'c')]"), ("labels", "[('a', 'b'), STRUCT('\\x61', 'b')]"), ("max_staleness", "INTERVAL '\\x34' HOUR TO SECOND"), ("description", "'a\\q'"), ("kms_key_name", "'abc'"), ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 0 HOUR)")].any fun x => optionFits x.1 x.2
+  ("labels", "[('a', 'b'), ('a', 'c')]"), ("labels", "[('a', 'b'), STRUCT('\\x61', 'b')]"), ("max_staleness", "INTERVAL '\\x34' HOUR TO SECOND"), ("description", "'a\\q'"), ("kms_key_name", "'abc'"), ("kms_key_name", "'projects/p/cryptoKeys/k'"),
+  ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 0 HOUR)"), ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 100000000 HOUR)")].any fun x => optionFits x.1 x.2
 
 /-- 題名: 設定が受け付ける値として読んだ文字列は、書き入れる場所を終わらせない
 

@@ -181,7 +181,7 @@ theorem WrittenItems.back {t : Desk} {j : Nat} {e : GoogleSql.Tree.Script.Item} 
   | i :: pre, k, s, ws, h => by
     cases h with
     | @cons _ _ _ _ _ _ _ s' os ds gs ws h1 h2 h3 h4 hg h5 =>
-      have hu : s'.undoing = i.undoing s := GoogleSql.Tree.read_undoing (readItem_ok h3)
+      have hu : s'.undoing = i.undoing s := GoogleSql.Tree.read_undoing (Desk.reads_ok h3)
       rcases WrittenItems.back he h5 with ⟨ss, m, ends, r, a1, rfl, a2, a3, a4⟩ | ⟨p, a, q, ts, ss, w0, begins, m, ends, r, rfl, a1, a2, rfl, a3, a4⟩
       · by_cases hp : Plain i
         · refine .inl ⟨ss, gs.map (fun o => (GoogleSql.Tree.typesOf (s.hiding i.hides).types ds, o)) ++ m, ends, r, by rw [← undoing_plain hp, ← hu, a1], by simp only [List.append_assoc], ?_, ?_, a4⟩
