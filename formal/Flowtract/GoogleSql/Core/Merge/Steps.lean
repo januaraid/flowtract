@@ -162,12 +162,16 @@ theorem Shape.rules_width {x : Shape} (ok : x.formed = true) {env : Env} {vs : R
 theorem Rules.Single.perm {M : Rules} {old old' src : Table} (h : M.Single old src) (p : old'.Perm old) : M.Single old' src :=
   fun a ha => h a (p.mem_iff.1 ha)
 
-/-- The common part of `steps` and `steps_fixed`: `risk` says that the query that makes the pairs does not fail on the numbered rows. -/
-private theorem steps_of {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+/-- The common part of `steps`, `steps_fixed` and `steps_checked` (`Core.Merge.Checked`): the second node has a plan `P` that does not fail on the numbered
+rows and gives rows that `Shape.actsPlan` gives (`pairs`). -/
+theorem steps_of {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
     {rest : Closure} {db : Database} {T O A N : String} {old : Table} (x : Shape) (SRC : Rel) (vs : Row) (S : Table → Prop)
     (hT : db T = some old) (wid : ∀ a ∈ old, a.length = x.n)
     (hv : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → x.vars.map db' = vs.map fun v => some [[v]])
-    (risk : ∀ t ch, (∃ ch s, t.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows) → (x.actsPlan O SRC).Risks (D.set O c₁) (E.at A) (db.set O t) ch (.top A) (Row.full []))
+    {P : Rel} (pairs : ∀ t ch, (∃ ch s, ((oldPlan T).den (E.at O) db ch s (Row.full [])).errs = [] ∧ t.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows) →
+      P.Risks (D.set O c₁) (E.at A) (db.set O t) ch (.top A) (Row.full []) ∧
+      ((P.den (E.at A) (db.set O t) ch (.top A) (Row.full [])).errs = [] → ∃ ch' s', ((x.actsPlan O SRC).den (E.at A) (db.set O t) ch' s' (Row.full [])).errs = [] ∧
+        (P.den (E.at A) (db.set O t) ch (.top A) (Row.full [])).rows = ((x.actsPlan O SRC).den (E.at A) (db.set O t) ch' s' (Row.full [])).rows))
     (hsrc : ∀ t ch s, (SRC.den (E.at A) (db.set O t) ch s (Row.full [])).errs = [] →
       (∀ b ∈ (SRC.den (E.at A) (db.set O t) ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) (db.set O t) ch s (Row.full [])).rows)
     (one : ∀ src, S src → (x.rules (E.at A).env vs).Single old src)
@@ -175,21 +179,24 @@ private theorem steps_of {E : RunWorld} {inv : Database → Prop} {D : Decls} {v
       Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
     (ok : x.formed = true := by decide) (hAO : O ≠ A := by decide)
     (h₁ : (views.plan q₁).push [] = oldPlan T := by rfl)
-    (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC := by rfl)
+    (h₂ : (views.plan q₂).push [] = P := by rfl)
     (h₃ : (views.plan q₃).push [] = x.afterPlan O A := by rfl) :
     Closure.Steps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
   refine Closure.Steps.table (oldPlan T) (fun ch => ⟨old_risks, fun he t₁ ht₁ => ?_⟩) h₁
-  have own : ∃ ch s, t₁.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows := ⟨_, _, ht₁.symm⟩
+  have own : ∃ ch s, ((oldPlan T).den (E.at O) db ch s (Row.full [])).errs = [] ∧ t₁.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows := ⟨_, _, he, ht₁.symm⟩
   obtain ⟨L₀, hL₀, hn₀, r₁⟩ := old_rows (o := []) hT he
   rw [r₁] at ht₁
   obtain ⟨L, hL, rfl⟩ := perm_map_inv ht₁ L₀ rfl
   have hp : (L.map (·.1)).Perm old := (hL.map _).trans hL₀
   have hn : (L.map (·.2)).Nodup := (hL.map _).nodup_iff.2 hn₀
   have widL : ∀ y ∈ L, y.1.length = x.n := fun y hy => wid _ (hp.mem_iff.1 (List.mem_map_of_mem hy))
-  refine Closure.Steps.table (x.actsPlan O SRC) (fun ch => ⟨risk _ ch own, fun he t₂ ht₂ => ?_⟩) h₂
-  obtain ⟨ch', s', L', hL', hse, r₂⟩ := acts_rows (vs := vs) ok (by simp [Database.set])
-    (hv _ fun m hm => by simp [Database.set, hm]) widL he fun ch s h => (hsrc _ ch s h).1
-  obtain ⟨-, hS⟩ := hsrc _ _ _ hse
+  refine Closure.Steps.table P (fun ch => ⟨(pairs _ ch own).1, fun he t₂ ht₂ => ?_⟩) h₂
+  obtain ⟨ch₀, s₀, he, r₀⟩ := (pairs _ ch own).2 he
+  rw [r₀] at ht₂
+  obtain ⟨ch', s', L', hL', hse, r₂⟩ := acts_rows (vs := vs) (ch := ch₀) (s := s₀) ok (by simp [Database.set])
+    (hv _ fun m hm => by simp [Database.set, hm]) widL (Rel.den_good _ _ _ _ _ [] he)
+  obtain ⟨wS, hS⟩ := hsrc _ _ _ (hse he)
+  replace r₂ := r₂ wS
   generalize (SRC.den (E.at A) _ ch' s' (Row.full [])).rows = src at hS r₂
   rw [r₂] at ht₂
   obtain ⟨X, hX, rfl⟩ := perm_map_inv ht₂ _ rfl
@@ -230,7 +237,7 @@ theorem steps {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : View
     Closure.Steps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
   simp only [Bool.and_eq_true] at ok
   have same : ∀ (t : Table) m, m ≠ O → db.set O t m = db m := fun t m hm => by simp [Database.set, hm]
-  exact steps_of x SRC vs S hT wid hv (fun t ch _ => acts_risks ok.2 (hv _ (same t)) fun ch s => (hsrc _ (same t) ch s).1)
+  exact steps_of x SRC vs S hT wid hv (fun t ch _ => ⟨acts_risks ok.2 (hv _ (same t)) fun ch s => (hsrc _ (same t) ch s).1, fun he => ⟨ch, _, he, rfl⟩⟩)
     (fun t ch s => (hsrc _ (same t) ch s).2) one next ok.1 hAO h₁ h₂ h₃
 
 /-- 題名: 失敗しうる式が列を読まない MERGE は、その式が失敗しなければ、`Merge.steps` と同じように進める
@@ -264,8 +271,8 @@ theorem steps_fixed {E : RunWorld} {inv : Database → Prop} {D : Decls} {views 
     Closure.Steps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
   simp only [Bool.and_eq_true] at ok
   have same : ∀ (t : Table) m, m ≠ O → db.set O t m = db m := fun t m hm => by simp [Database.set, hm]
-  refine steps_of x SRC vs S hT wid hv (fun t ch ht => ?_) (fun t ch s => (hsrc _ (same t) ch s).2) one next ok.1 hAO h₁ h₂ h₃
-  obtain ⟨ch', s', ht⟩ := ht
+  refine steps_of x SRC vs S hT wid hv (fun t ch ht => ⟨?_, fun he => ⟨ch, _, he, rfl⟩⟩) (fun t ch s => (hsrc _ (same t) ch s).2) one next ok.1 hAO h₁ h₂ h₃
+  obtain ⟨ch', s', -, ht⟩ := ht
   have typed := ((oldPlan T).den_given (hE O) hg g₁ ch' s' (o := Row.full []) trivial).rows
   exact acts_risks_fixed (D := D.set O c₁) (hE A) (hg.set fun r hr => typed r (ht.subset hr)) g₂ ok.2 fixed (hv _ (same t)) fun ch s => (hsrc _ (same t) ch s).1
 
