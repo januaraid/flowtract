@@ -818,15 +818,15 @@ theorem step_alone {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   exact ⟨fun hb => a1 (b1 hb), a2 b2, a3⟩
 
 theorem alone_toConfirm (us : List String) (w : String) : GoogleSql.Tree.toConfirm (aloneText us w) = true := by
-  refine GoogleSql.Tree.first_toConfirm (c := 'W') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  refine GoogleSql.Tree.letter_toConfirm (c := 'W') ?_ rfl
   simp only [aloneText, String.toList_append, List.append_assoc]; rfl
 
 theorem replaceable_toConfirm (w : String) : GoogleSql.Tree.toConfirm (replaceableText w) = true := by
-  refine GoogleSql.Tree.first_toConfirm (c := 'I') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  refine GoogleSql.Tree.letter_toConfirm (c := 'I') ?_ rfl
   simp only [replaceableText, String.toList_append, List.append_assoc]; rfl
 
 theorem conflict_toConfirm (us : List String) (w : String) : GoogleSql.Tree.toConfirm (conflictText us w) = true := by
-  refine GoogleSql.Tree.first_toConfirm (c := 'W') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  refine GoogleSql.Tree.letter_toConfirm (c := 'W') ?_ rfl
   simp only [conflictText, String.toList_append, List.append_assoc]; rfl
 
 /-- **What has to be confirmed about the tables written beside a node is delivered.**
