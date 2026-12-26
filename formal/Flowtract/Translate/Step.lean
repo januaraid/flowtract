@@ -2443,7 +2443,6 @@ def besideFault? (done : List Done) : Option (String × String × String) :=
 /-- 題名: 前後の文が書くほかのテーブルは、パイプラインのどの処理の名前でもなく、それを書かないほかのノードは、読みも作りもしない
 
 変数:
-* `nodes` — プロジェクトのノード
 * `done` — 読み終えたノード
 * `d` — 前後に文を送るノード
 * `w` — その文が書くテーブル。例: `p.log.audit`
