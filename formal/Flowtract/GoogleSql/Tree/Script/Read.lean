@@ -2433,6 +2433,27 @@ def coerces (a t : Ty) : Bool := match a.sql?, t.sql? with
   | some .numeric, some .float64 | some .bignumeric, some .float64 | some .date, some .datetime => true
   | _, _ => false
 
+mutual
+/-- 意味: STRUCT のフィールドの名前を除いた型。中の STRUCT も同じ。配列の要素の型は、そのままにする。 -/
+def Ty.nameless : Ty → Ty
+  | .struct fs => .struct (namelessFields fs)
+  | t => t
+/-- 意味: フィールドの並びから、名前を除いたもの。 -/
+def namelessFields : List (String × Ty) → List (String × Ty)
+  | [] => []
+  | (_, t) :: fs => ("", t.nameless) :: namelessFields fs
+end
+
+/-- A computed STRUCT is put into a variable by the places of its fields: `STRUCT(v, 'x')` is taken for `STRUCT<a INT64, b STRING>`, and a field of another type is refused, also one that
+alone would be coerced (observed for fields without names; that other names are passed over as well is taken from it).
+
+意味: 型 `a` と `t` が、STRUCT のフィールドの名前のほかは、同じ型であること。 -/
+def alike (a t : Ty) : Bool := a.nameless == t.nameless
+
+example : alike (.struct [("", .simple "INT64"), ("b", .simple "STRING")]) (.struct [("a", .simple "INT64"), ("b", .simple "STRING")]) = true ∧
+    alike (.struct [("", .simple "INT64")]) (.struct [("a", .simple "NUMERIC")]) = false ∧
+    alike (.array (.struct [("", .simple "INT64")])) (.array (.struct [("a", .simple "INT64")])) = false := by decide +kernel
+
 /-- 意味: 問い合わせの列 `o` が、型を書かない `NULL` であること。解析器は、これに型 INT64 を与える。 -/
 def Stmt.nullAt (q : Stmt) (o : Col) : Bool := match q.scan with
   | .project _ cs _ => (cs.find? (·.1 == o)).any fun c => match c.2 with
@@ -2462,14 +2483,14 @@ end
 
 mutual
 /-- **What an expression is coerced to.** A STRUCT that is written with its fields, `STRUCT(…)` or `(…, …)`, is coerced field by field, so a constant in it takes the type of its
-field; the STRUCT that a subquery gives is not (both observed). `-(1.6)` is a computed value and no constant, unlike `-1.6`.
+field; the STRUCT that a subquery gives has to have the types of the fields already (both observed). `-(1.6)` is a computed value and no constant, unlike `-1.6`.
 
-意味: 式 `e` を、型 `t` の変数の値として書けること。値の型が同じか、暗黙に変換されるか、型を書かない定数が合う（`Lit.adapts`）。フィールドを並べて書いた STRUCT では、名前に
+意味: 式 `e` を、型 `t` の変数の値として書けること。値の型が、STRUCT のフィールドの名前のほかは同じか、暗黙に変換されるか、型を書かない定数が合う（`Lit.adapts`）。フィールドを並べて書いた STRUCT では、名前に
 よらず、同じ場所のフィールドのどれもが、そうであること。 -/
 def Expr.assignable : Expr → Ty → Bool
   | .lit a v false _, t => a == t || coerces a t || v.adapts a t
   | .makeStruct a es, .struct gs => a == .struct gs || fieldsAssignable es gs
-  | e, t => e.type == t || coerces e.type t
+  | e, t => alike e.type t || coerces e.type t
 /-- 意味: 並んだ式を、同じ場所のフィールドの値として書けること。 -/
 def fieldsAssignable : List Expr → List (String × Ty) → Bool
   | [], [] => true
@@ -2477,8 +2498,8 @@ def fieldsAssignable : List Expr → List (String × Ty) → Bool
   | _, _ => false
 end
 
-/-- 意味: 列 `o` の式を、型 `t` の変数の値として書けること（`SET x = 式`）。値の型が同じか、暗黙に変換されるか、計算した式が合う（`Expr.assignable`）。 -/
-def Stmt.assignable (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || coerces o.type t || match q.scan with
+/-- 意味: 列 `o` の式を、型 `t` の変数の値として書けること（`SET x = 式`）。値の型が、STRUCT のフィールドの名前のほかは同じか（`alike`）、暗黙に変換されるか、計算した式が合う（`Expr.assignable`）。 -/
+def Stmt.assignable (q : Stmt) (o : Col) (t : Ty) : Bool := alike o.type t || coerces o.type t || match q.scan with
   | .project _ cs _ => (cs.find? (·.1 == o)).any (·.2.assignable t)
   | _ => false
 
