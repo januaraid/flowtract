@@ -1685,6 +1685,24 @@ def requirements : List Entry := [
             situation := "一時的な関数 net と、契約を宣言した関数 Net があり、文の中で大文字を書き間違えた"
             wants := "もう片方の関数の計算で検証が成立することは無く、書き間違いに気づく" } },
         statements := [``Flowtract.Translate.step_names_clear, ``Flowtract.GoogleSql.Tree.firstOnlyCase?_none] },
+      { title := "ツールが文に書き込むテーブルの名前は、BigQuery でも、読み取った名前そのものを表し、違う名前のテーブルと取り違えられない。そうでない名前のノードやソースは、対応範囲外になる",
+        description := {
+          summary := "Dataform と dbt は、設定に書かれた名前を、そのまま逆引用符で囲んで文に書く。その中の `\\` は、別の文字を表す書き方の始まりである。`order\\x73` という名前のテーブルを作る文は、実際には orders に書く。そのような名前は受け付けない。"
+          technical := [.list [
+            "逆引用符も `\\` も制御文字も含まない名前は、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す（quoted_denotes）。",
+            "受け付ける部分から作った名前が同じなら、データベース、スキーマ、テーブルの名前がどれも同じである（qualified_inj）。",
+            "Dataform のアクションでは target_denotes が、dbt のモデル、シード、スナップショット、関数、ソースでは relation_denotes が、読み取りの検査を通った名前について述べる。dbt の relation_name は、3 つの部分から作ったものと同じ文字列でなければ、受け付けない。"]]
+          limits := [.list [
+            "列の名前、スキーマの宣言と契約の中の名前、スクリプトの変数の名前も同じ文字の規則で確かめるが、この条件の命題は述べない。",
+            "名前の前後の空白と、同じに見えて Unicode の表し方が違う名前は、受け付けて、別の名前として扱う。BigQuery でも別のテーブルになることを、限られた数の実行で確かめた。",
+            "dbt のメタデータのビューのように、名前に逆引用符を付けずに書かれるソースについては述べない。"]]
+          trust := "GoogleSQL が、逆引用符で囲んだ名前のうち、`\\` を含まないものを、書かれた文字のとおりの名前と読むこと。ツールが、名前を、読み取った文字のまま逆引用符で囲んで書くこと。"
+          scene := some {
+            who := "テーブルの名前を変数やマクロから組み立てているデータ開発者"
+            situation := "組み立てた名前に、`\\` や改行が紛れ込んだ"
+            wants := "別のテーブルに書くパイプラインについて検証が成立することは無く、どの名前がおかしいかが分かる" } },
+        statements := [``Flowtract.Adapter.quoted_denotes, ``Flowtract.Adapter.qualified_inj, ``Flowtract.Adapter.Dataform.target_denotes,
+          ``Flowtract.Adapter.Dbt.relation_denotes] },
       { title := "ツールの途中のテーブルと Flowtract が加える変数の名前は、プロジェクトのテーブルや、読むテーブルの列の名前と重ならない",
         description := {
           summary := "dbt は、更新の途中の行を、対象の名前に __dbt_tmp を付けたテーブルに書く。Flowtract は、バッチの期間のように値の分からないものを、変数として文に加える。プロジェクトに同じ名前のものがあれば、文がどちらを読むかを取り違えるので、断る。"

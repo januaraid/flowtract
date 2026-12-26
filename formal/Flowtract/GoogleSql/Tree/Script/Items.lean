@@ -802,6 +802,10 @@ def valueText (t : Option String) (e : String) : String :=
 /-- 意味: 書かれた型に、長さか桁数の制限があること。 -/
 def limitedType (t : String) : Bool := t.toList.contains '('
 
+/-- A name between back quotes, or a refusal of a name that would end them. -/
+def quotedName (n : String) : V String :=
+  if !n.toList.all Schema.quotedChar then refuse (.value "script" "a name" n "a name without backquotes, backslashes and control characters") else .ok ("`" ++ n ++ "`")
+
 /-- The text at a place, or a refusal. -/
 def spanText (sql : String) (p : Nat × Nat) : V String :=
   match textAt sql p with
@@ -872,7 +876,7 @@ def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) : Shape �
       let t : Option String ← match f.2.1 with
         | some t => (spanText sql t).map some
         | none => .ok none
-      .ok (valueText t (← spanText sql f.2.2) ++ " AS `" ++ f.1 ++ "`")) fields
+      .ok (valueText t (← spanText sql f.2.2) ++ " AS " ++ (← quotedName f.1))) fields
     .ok (.declare [name] true, "SELECT " ++ whenOpen gate ("STRUCT(" ++ ", ".intercalate vs ++ ")") "NULL", ← known.withOwn name none)
   | .other arm => refuse (.node "AnyASTStatementProto" arm)
   | .test .. => refuse (.inconsistent "script" "a condition without a use")
@@ -894,7 +898,7 @@ def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) : Shape �
   | .set name v =>
     match known.lookup (variableKey name) with
     | none => refuse (.value "script" "SET" name "a variable that the script declares")
-    | some t => do .ok (.set name, "SELECT " ++ whenOpen gate (valueText t (← spanText sql v)) ("`" ++ name ++ "`"), known)
+    | some t => do .ok (.set name, "SELECT " ++ whenOpen gate (valueText t (← spanText sql v)) (← quotedName name), known)
   | .fields names v =>
     match names.find? fun n => (known.lookup (variableKey n)).isNone with
     | some n => refuse (.value "script" "SET" n "a variable that the script declares")
@@ -1041,10 +1045,6 @@ def Cutting.again (st : Cutting) (d : Duty) : Cutting :=
 /-- 意味: 文の無い所に置く、何もしない文。 -/
 def idle : Piece := ⟨.passed false, "SELECT 1", []⟩
 
-/-- A name between back quotes, or a refusal of a name that would end them. -/
-def quotedName (n : String) : V String :=
-  if n.toList.any fun c => c == '`' || c == '\\' || c == '\n' then refuse (.value "script" "a name" n "a name without ` and \\") else .ok ("`" ++ n ++ "`")
-
 /-- 意味: 代入先の変数 `n` に、`EXECUTE IMMEDIATE … INTO`、`CALL` の結果を入れられること。`what` は文の種類。 -/
 def Cutting.target (st : Cutting) (what n : String) : V Unit :=
   if !st.sees n then refuse (.value "script" what ("a result for " ++ n) "a variable that the script declares")
@@ -1131,7 +1131,7 @@ def Served.call (s : Served) (what : String) (args : List String) : V String := 
   let select (columns : List String) (values : List (String × String)) (source : Option String) : V String := do
     if columns.isEmpty && values.isEmpty then misfit else
       let cs ← mapV quotedName columns
-      let vs ← mapV (fun (x : String × String) => (quotedName x.2).map ("`" ++ x.1 ++ "` AS " ++ ·)) values
+      let vs ← mapV (fun (x : String × String) => do .ok ((← quotedName x.1) ++ " AS " ++ (← quotedName x.2))) values
       let t ← match source with
         | none => .ok ""
         | some t => (quotedName t).map (" FROM " ++ ·)
@@ -1266,7 +1266,9 @@ def backPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) 
   | (known, texts) :: frames => do
     let outs ← outsOf (← c.pairs sql)
     let before : Cutting := ⟨known, texts, frames, false⟩
-    .ok (idle, outs.map fun o => ⟨.set o.2, "SELECT " ++ whenOpen gate ("`" ++ variableKey o.1.name ++ "`") ("`" ++ variableKey o.2 ++ "`"), before.hides⟩,
+    let sets ← mapV (fun (o : ProcParam × String) => do
+      .ok (⟨.set o.2, "SELECT " ++ whenOpen gate (← quotedName (variableKey o.1.name)) (← quotedName (variableKey o.2)), before.hides⟩ : Piece)) outs
+    .ok (idle, sets,
       before.forget (outs.map (·.2)))
 
 /-! ### All of them -/

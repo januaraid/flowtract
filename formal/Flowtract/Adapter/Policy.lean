@@ -440,15 +440,145 @@ def namesVersion (s : String) : Bool := s.toList.any Char.isDigit
 def firstLine (s : String) : String :=
   String.ofList (s.toList.takeWhile fun c => c != '\n' && c != '\r')
 
-/-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）として、そのまま `.` でつないで
-よい文字列であること。空でなく、`.` も逆引用符も `$` も含まない（BigQuery は、`$` の後をパーティションの指定と読む）。そうでない名前は、つないだときに別の
-名前と区別できなくなるので、受け付けない。 -/
-def partOk (s : String) : Bool :=
-  s != "" && s.toList.all fun c => c != '.' && c != '`' && c != '$'
+/-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）に使える文字であること。逆引用符の間にそのまま書けて（`Schema.quotedChar`）、`.`、`$`、`*` でない。BigQuery は、
+`$` の後をパーティションの指定と、`*` をワイルドカードと読む。 -/
+def partChar (c : Char) : Bool := Schema.quotedChar c && c != '.' && c != '$' && c != '*'
+
+/-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）として、そのまま `.` でつないで逆引用符の間に書いてよい文字列であること。空でなく、使える文字
+（`partChar`）だけからなる。そうでない名前は、別の名前と区別できなくなるので、受け付けない。
+
+例: `orders`、`注文 1` は当たる。`order\x73` は、文の中では `orders` を指すので、当たらない。 -/
+def partOk (s : String) : Bool := s != "" && s.toList.all partChar
+
+/-- 意味: 読むだけのテーブルの名前として書いてよい文字列であること。`partOk` か、最後の 1 文字が `*` で、その前が使える文字だけからなる（ワイルドカードテーブル）。例: `events_*`。 -/
+def readPartOk (s : String) : Bool := partOk s || (s.toList.getLast? == some '*' && s.toList.dropLast.all partChar)
+
+#guard partOk "orders" && partOk " a b" && !["", "a.b", "order\\x73", "a\nb", "t*", "t$1", "a`b"].any partOk && readPartOk "events_*" && !readPartOk "a*b"
+
+theorem partChar_quoted {c : Char} (h : partChar c = true) : Schema.quotedChar c = true ∧ c ≠ '.' := by
+  simp only [partChar, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+  exact ⟨h.1.1.1, h.1.1.2⟩
+
+theorem partOk_chars {s : String} (h : partOk s = true) : ∀ c ∈ s.toList, Schema.quotedChar c = true ∧ c ≠ '.' := fun c hc =>
+  partChar_quoted (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 c hc)
+
+theorem readPartOk_chars {s : String} (h : readPartOk s = true) : ∀ c ∈ s.toList, Schema.quotedChar c = true ∧ c ≠ '.' := by
+  intro c hc
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact partOk_chars h c hc
+  · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+    have hl : s.toList.getLast? = some '*' := by simpa using h1
+    obtain ⟨ys, hy⟩ := List.getLast?_eq_some_iff.1 hl
+    rw [hy] at hc h2
+    rw [List.dropLast_concat] at h2
+    rcases List.mem_append.1 hc with hc | hc
+    · exact partChar_quoted (List.all_eq_true.1 h2 c hc)
+    · rw [List.mem_singleton.1 hc]; decide
 
 /-- 意味: データベース・スキーマ・テーブルの名前から作る、ノードやソースの名前。3 つを `.` で
 つないだもの。例: `flowtract-fixture.mart.valid_orders`。 -/
 def qualified (database schema name : String) : String := database ++ "." ++ schema ++ "." ++ name
+
+/-! ## What a name denotes where a tool writes it -/
+
+theorem closeAt_name {b : List Char} (hb : ∀ c ∈ b, Schema.quotedChar c = true) (r : List Char) : ∀ n : Nat,
+    GoogleSql.Lex.closeAt '`' false n (b ++ '`' :: r) = some (n + b.length + 1) := by
+  induction b with
+  | nil => intro n; rw [List.nil_append, GoogleSql.Lex.closeAt_plain (by decide)]; simp
+  | cons c b ih =>
+    intro n
+    have hc := hb c (List.mem_cons_self ..)
+    have h1 : c ≠ '`' := by rintro rfl; exact absurd hc (by decide)
+    have h2 : c ≠ '\\' := by rintro rfl; exact absurd hc (by decide)
+    have h3 : GoogleSql.Lex.isBreak c = false := by
+      rw [← Bool.not_eq_true]; intro h
+      simp only [GoogleSql.Lex.isBreak, Bool.or_eq_true, beq_iff_eq] at h
+      rcases h with rfl | rfl <;> exact absurd hc (by decide)
+    rw [List.cons_append, GoogleSql.Lex.closeAt_plain h2, ih (fun x hx => hb x (List.mem_cons_of_mem _ hx))]
+    simp [h1, h3]; omega
+
+/-- 意味: 名前 `b` を逆引用符で囲んだものが表す名前は、`b` そのものである。 -/
+theorem name_denotes {b : List Char} (hb : ∀ c ∈ b, Schema.quotedChar c = true) :
+    GoogleSql.Lex.Piece.denotes? ⟨.name, '`' :: (b ++ ['`'])⟩ = some (String.ofList b) := by
+  have hbody : GoogleSql.Lex.Piece.body ⟨.name, '`' :: (b ++ ['`'])⟩ = b := by
+    have e : ('`' :: (b ++ ['`'])).dropWhile GoogleSql.Lex.isNameChar = '`' :: (b ++ ['`']) := by
+      rw [List.dropWhile_cons, ite_eq_right (by decide)]
+    unfold GoogleSql.Lex.Piece.body
+    simp only [e]
+    split
+    · rename_i h
+      obtain ⟨rfl, _⟩ := List.cons.inj h
+      simp
+    · simp
+  have hn : '\\' ∉ b := fun h => absurd (hb _ h) (by decide)
+  simp [GoogleSql.Lex.Piece.denotes?, hbody, hn]
+
+theorem lex_name {b : List Char} (hb : ∀ c ∈ b, Schema.quotedChar c = true) (r : List Char) :
+    GoogleSql.Lex.lex ('`' :: (b ++ '`' :: r)) = ⟨.name, '`' :: (b ++ ['`'])⟩ :: GoogleSql.Lex.lex r := by
+  have hf : GoogleSql.Lex.first ('`' :: (b ++ '`' :: r)) = (.name, b.length + 2) := by
+    have h1 : GoogleSql.Lex.isBlank '`' = false := by decide
+    have h2 : GoogleSql.Lex.isNameChar '`' = false := by decide
+    simp [GoogleSql.Lex.first, h1, h2, closeAt_name hb]; omega
+  rw [GoogleSql.Lex.lex_cons, hf]
+  have e : '`' :: (b ++ '`' :: r) = ('`' :: (b ++ ['`'])) ++ r := by simp
+  have hl : ('`' :: (b ++ ['`'])).length = b.length + 2 := by simp
+  simp only [e]
+  rw [← hl, List.take_left, List.drop_left]
+
+theorem lex_dot (r : List Char) : GoogleSql.Lex.lex ('.' :: r) = ⟨.sign, ['.']⟩ :: GoogleSql.Lex.lex r := by
+  have hf : GoogleSql.Lex.first ('.' :: r) = (.sign, 1) := by
+    have h1 : GoogleSql.Lex.isBlank '.' = false := by decide
+    have h2 : GoogleSql.Lex.isNameChar '.' = false := by decide
+    simp [GoogleSql.Lex.first, h1, h2]
+  rw [GoogleSql.Lex.lex_cons, hf]; simp
+
+/-- 題名: 逆引用符も `\` も制御文字も含まない名前は、そのまま逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す
+
+変数:
+* `s` — 名前。例: `p.mart.orders` -/
+theorem quoted_denotes {s : String} (h : ∀ c ∈ s.toList, Schema.quotedChar c = true) :
+    (GoogleSql.Lex.lex (backquoted s).toList).map (·.denotes?) = [some s] := by
+  have e : (backquoted s).toList = '`' :: (s.toList ++ ['`']) := by simp [backquoted]
+  rw [e, lex_name h []]
+  simp only [List.map_cons, name_denotes h, String.ofList_toList]
+  rfl
+
+theorem dotted_inj {a b x y : List Char} (ha : '.' ∉ a) (hb : '.' ∉ b) (h : a ++ '.' :: x = b ++ '.' :: y) : a = b ∧ x = y := by
+  induction a generalizing b with
+  | nil => cases b with
+    | nil => simpa using h
+    | cons c b => simp only [List.nil_append, List.cons_append, List.cons.injEq] at h; exact absurd (h.1 ▸ List.mem_cons_self ..) hb
+  | cons c a ih => cases b with
+    | nil => simp only [List.nil_append, List.cons_append, List.cons.injEq] at h; exact absurd (h.1 ▸ List.mem_cons_self ..) ha
+    | cons d b =>
+      simp only [List.cons_append, List.cons.injEq] at h
+      obtain ⟨e1, e2⟩ := ih (fun m => ha (List.mem_cons_of_mem _ m)) (fun m => hb (List.mem_cons_of_mem _ m)) h.2
+      exact ⟨by rw [h.1, e1], e2⟩
+
+/-- 題名: 受け付ける部分から作った名前が同じなら、データベース、スキーマ、テーブルの名前がどれも同じである
+
+変数:
+* `d`、`s`、`n` — データベース、スキーマ、テーブルの名前
+* `d'`、`s'`、`n'` — もう 1 つのテーブルの 3 つの名前 -/
+theorem qualified_inj {d s n d' s' n' : String} (hd : partOk d = true) (hs : partOk s = true) (hd' : partOk d' = true) (hs' : partOk s' = true)
+    (h : qualified d s n = qualified d' s' n') : d = d' ∧ s = s' ∧ n = n' := by
+  have no {x : String} (hx : partOk x = true) : '.' ∉ x.toList := fun m => (partOk_chars hx _ m).2 rfl
+  have e := congrArg String.toList h
+  simp only [qualified, String.toList_append, List.append_assoc] at e
+  obtain ⟨e1, e2⟩ := dotted_inj (no hd) (no hd') e
+  obtain ⟨e3, e4⟩ := dotted_inj (no hs) (no hs') e2
+  exact ⟨String.toList_inj.1 e1, String.toList_inj.1 e3, String.toList_inj.1 e4⟩
+
+theorem qualified_chars {d s n : String} (hd : partOk d = true) (hs : partOk s = true) (hn : readPartOk n = true) :
+    ∀ c ∈ (qualified d s n).toList, Schema.quotedChar c = true := by
+  intro c hc
+  simp only [qualified, String.toList_append, List.mem_append] at hc
+  rcases hc with (((hc | hc) | hc) | hc) | hc
+  · exact (partOk_chars hd c hc).1
+  · rw [show c = '.' by simpa using hc]; decide
+  · exact (partOk_chars hs c hc).1
+  · rw [show c = '.' by simpa using hc]; decide
+  · exact (readPartOk_chars hn c hc).1
 
 /-! ## The clauses of the statement that creates a table
 
@@ -474,7 +604,7 @@ def clauseWords (quoted : Bool) (word : List Char) : List Char → Option (List 
       if c == '`' then
         if word.isEmpty then none
         else (clauseWords false [] r).map (String.ofList ('`' :: (word.reverse ++ ['`'])) :: ·)
-      else if c == '\\' || c == '\n' || c == '\r' then none
+      else if !Schema.quotedChar c then none
       else clauseWords true (c :: word) r
     else if c.isAlphanum || c == '_' then clauseWords false (c :: word) r
     else if c.isWhitespace then (clauseWords false [] r).map (withWord word)
@@ -563,9 +693,12 @@ def quotedBody (s : String) : Bool :=
   | [p] => p.kind == .text
   | _ => false
 
+/-- 意味: 部分が、逆引用符で囲んだ名前で、書かれたままの名前を表すこと（`Schema.quotedChar`）。 -/
+def quotedPiece (p : GoogleSql.Lex.Piece) : Bool := p.kind == .name && p.body.all Schema.quotedChar
+
 /-- 意味: 部分の並びが、`.` か `-` でつないだ名前だけであること。 -/
 def namePieces (ps : List GoogleSql.Lex.Piece) : Bool :=
-  !ps.isEmpty && ps.all fun p => p.kind == .word || p.kind == .name || p.is '.' || p.is '-'
+  !ps.isEmpty && ps.all fun p => p.kind == .word || quotedPiece p || p.is '.' || p.is '-'
 
 /-- 意味: 列かテーブルの名前だけの文字列であること。 -/
 def nameText (s : String) : Bool := GoogleSql.Lex.standsAlone s && namePieces (GoogleSql.Lex.lex s.toList)
@@ -585,7 +718,7 @@ def typeRest : Nat → List GoogleSql.Lex.Piece → Bool
   | n, p :: ps =>
     if p.is '<' || p.is '(' then typeRest (n + 1) ps
     else if p.is '>' || p.is ')' then n != 0 && typeRest (n - 1) ps
-    else n != 0 && (p.kind == .word || p.kind == .name || p.is ',') && typeRest n ps
+    else n != 0 && (p.kind == .word || quotedPiece p || p.is ',') && typeRest n ps
 
 /-- 意味: 型一つとして読める文字列であること。書き入れる場所を終わらせず、型の名前と、括弧に入れた長さか要素の型からなる。例: `numeric(10, 2)`。 -/
 def typeText (s : String) : Bool :=

@@ -104,10 +104,10 @@ def targetName (t : Json) : Option String :=
   | some d, some s, some n => some (qualified d s n)
   | _, _, _ => none
 
-/-- 意味: `target` の形のオブジェクトの 3 つの部分のうち、そのままつなげない文字列（空、`.` や
-逆引用符を含む）の一覧。 -/
-def badParts (t : Json) : List String :=
-  (["database", "schema", "name"].filterMap t.getStr?).filter (!partOk ·)
+/-- 意味: `target` の形のオブジェクトの 3 つの部分のうち、そのままつないで逆引用符の間に書けない文字列（空、`.`、逆引用符、`\` など）の一覧。`name` は、テーブルの名前の部分に
+求めること（`partOk` か、読むだけのテーブルでは `readPartOk`）。 -/
+def badParts (name : String → Bool) (t : Json) : List String :=
+  (["database", "schema"].filterMap t.getStr?).filter (!partOk ·) ++ (t.getStr? "name").toList.filter (!name ·)
 
 /-- A target without a project. The tool writes it when the project names no default project; the
 run then uses the project of the credentials, which the artifact does not say.
@@ -762,11 +762,30 @@ def servesOf (t : Json) : Freshness :=
 /-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。依存先が BigQuery のメタデータのビュー（`Schema.metadataNameOk`）なら、部分の中の
 `.` を受け付ける。例: `schema` が `raw.INFORMATION_SCHEMA` の宣言。 -/
 def namePartProblems (a : Json) : List (String × String) :=
-  let own := (a.get? "target").map badParts |>.getD []
+  let own := (a.get? "target").map (badParts partOk) |>.getD []
   let deps := (((a.get? "dependencyTargets").bind Json.items?).getD []).flatMap fun t =>
-    let bad := badParts t
+    let bad := badParts readPartOk t
     if bad.isEmpty || (targetName t).any Flowtract.Schema.metadataNameOk then [] else bad
-  (own ++ deps).map fun p => ("name part that cannot be joined with dots", Json.quote p)
+  (own ++ deps).map fun p => ("name part that cannot be joined with dots and put between backquotes as it is", Json.quote p)
+
+/-- 題名: Dataform のアクションの名前に報告が無ければ、ツールが逆引用符で囲んで文に書いた名前は、読み取った名前そのものを表す
+
+変数:
+* `a` — アクション
+* `t` — その `target`
+* `d`、`s`、`n` — `target` に書かれたデータベース、スキーマ、テーブルの名前 -/
+theorem target_denotes {a t : Json} {d s n : String} (h : namePartProblems a = []) (ht : a.get? "target" = some t)
+    (hd : t.getStr? "database" = some d) (hs : t.getStr? "schema" = some s) (hn : t.getStr? "name" = some n) :
+    (partOk d = true ∧ partOk s = true ∧ partOk n = true) ∧ nameOf a = qualified d s n ∧
+      (GoogleSql.Lex.lex (backquoted (nameOf a)).toList).map (·.denotes?) = [some (nameOf a)] := by
+  have h1 : badParts partOk t = [] := by
+    have := (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 h)).1
+    simpa [ht] using this
+  simp only [badParts, List.filterMap_cons, List.filterMap_nil, hd, hs, hn, Option.toList, List.append_eq_nil_iff, List.filter_eq_nil_iff,
+    List.mem_cons, List.not_mem_nil, or_false, Bool.not_eq_true', Bool.not_eq_false, forall_eq_or_imp, forall_eq] at h1
+  obtain ⟨⟨pd, ps⟩, pn⟩ := h1
+  have e : nameOf a = qualified d s n := by simp [nameOf, ht, targetName, hd, hs, hn]
+  exact ⟨⟨pd, ps, pn⟩, e, by rw [e]; exact quoted_denotes (qualified_chars pd ps (by simp [readPartOk, pn]))⟩
 
 /-- 意味: テーブルを作る文に書かれる分割の期限の日数。`partitionExpirationDays` は、分割の式があるときだけ送られる。書かれていなければ空。 -/
 def expirationDays (t : Json) : List Json :=

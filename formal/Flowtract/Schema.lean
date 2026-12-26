@@ -295,6 +295,19 @@ def Table.covers (t : Table) (name : String) : Bool := t.wildcard && (nameKey t.
 example : Table.covers { table := "p.raw.events_*", columns := [] } "p.raw.events_20240101" = true ∧
     Table.covers { table := "p.raw.events_*", columns := [] } "p.raw.orders" = false := by decide +kernel
 
+/-- Between backquotes GoogleSQL reads a backslash as the start of an escape: `` `order\x73` `` is the name `orders`. Dataform and dbt write a name there as it is.
+
+意味: 名前の中の、逆引用符の間にそのまま書ける文字であること。逆引用符、`\`、制御文字（改行、U+0080 から U+009F も）でない。 -/
+def quotedChar (c : Char) : Bool := c != '`' && c != '\\' && 0x20 ≤ c.toNat && !(0x7f ≤ c.toNat && c.toNat < 0xa0)
+
+/-- 意味: 読むテーブルの、点でつないだ名前として使える文字だけからなること。逆引用符の間にそのまま書けて（`quotedChar`）、`$` を含まず、`*` は最後の 1 文字（ワイルドカードテーブル）だけにある。
+
+例: `p.raw.orders`、`p.raw.events_*` は当たる。`p.raw.order\x73`、`p.raw.t$20240101`、`p.raw.a*b` は当たらない。 -/
+def readableName (name : String) : Bool :=
+  name.toList.all (fun c => quotedChar c && c != '$') && !name.toList.dropLast.contains '*'
+
+#guard readableName "p.raw.events_*" && readableName "p.raw. 注文" && !["p.raw.order\\x73", "p.raw.a\nb", "p.raw.a*b", "p.raw.t$1", "p.raw.`t"].any readableName
+
 /-- 意味: テーブルやジョブについての情報を BigQuery が答える名前（`INFORMATION_SCHEMA` のビュー、`__TABLES__`、`__TABLES_SUMMARY__`）であること。`.` で
 区切った部分のどれかが `INFORMATION_SCHEMA` であるか、`__TABLES` で始まる。英字の大文字と小文字は区別しない。その行は、パイプラインがテーブルを書くと変わる。
 
@@ -308,7 +321,7 @@ def metadataName (name : String) : Bool :=
 ものかが決まらないので、当たらない。 -/
 def metadataNameOk (name : String) : Bool :=
   let ps := name.splitOn "."
-  metadataName name && ps.all (· ≠ "") && !name.toList.contains '`' &&
+  metadataName name && ps.all (· ≠ "") && readableName name && !name.toList.contains '*' &&
     (ps.length == 3 || ps.length == 4 && nameKey (ps.getD 2 "") == "information_schema".toList)
 
 #guard ["p.raw.INFORMATION_SCHEMA.TABLES", "p.region-us.information_schema.JOBS", "p.INFORMATION_SCHEMA.SCHEMATA", "p.raw.__TABLES__"].all metadataNameOk
@@ -316,9 +329,9 @@ def metadataNameOk (name : String) : Bool :=
 
 /-! ## Well-formedness of a declaration -/
 
-/-- No empty name and no two names that differ only in letter case, in letters of any language (`É` and `é`): BigQuery refuses such a table. -/
+/-- No empty name, none that cannot stand between backquotes as it is (`quotedChar`), and no two names that differ only in letter case, in letters of any language (`É` and `é`): BigQuery refuses such a table. -/
 def namesOk (names : List String) : Bool :=
-  names.all (· ≠ "") && decide (names.map nameKey).Nodup && decide (names.map LetterCase.letterKey).Nodup
+  names.all (fun n => n ≠ "" && n.toList.all quotedChar) && decide (names.map nameKey).Nodup && decide (names.map LetterCase.letterKey).Nodup
 
 mutual
 /-- The fields of every STRUCT inside the type have well-formed names. -/
@@ -398,13 +411,16 @@ def Column.markOk (wild : Bool) (c : Column) : Bool :=
   else !reservedName c.name
 
 /-- 意味: テーブルの宣言が形として正しいこと。テーブル名を `.` で区切ったどの部分も、空でも空白
-だけでもなく、列が 1 つ以上あり、列名（STRUCT の項目名も）が空でなく、大文字と小文字の違いだけの
+だけでもなく、名前は逆引用符の間にそのまま書けて（`readableName`）、列が 1 つ以上あり、列名（STRUCT の項目名も）が空でなく、大文字と小文字の違いだけの
 重複が無い。BigQuery が予約している名前の列は、疑似列として宣言され、ほかの列はそうでない（`Column.markOk`）。
 
 例: `order_id` と `ORDER_ID` の 2 列を持つ宣言も、`É` と `é` の 2 列を持つ宣言も正しくない。テーブル名 `p. .t` の宣言は正しくない。 -/
 def Table.wellFormed (t : Table) : Bool :=
-  partsNotBlank t.table.toList false && !t.columns.isEmpty && namesOk (t.columns.map (·.name)) &&
+  (partsNotBlank t.table.toList false && readableName t.table) && !t.columns.isEmpty && namesOk (t.columns.map (·.name)) &&
     t.columns.all (·.type.wellFormed) && t.columns.all (·.markOk t.wildcard)
+
+#guard let ok (table column : String) := Table.wellFormed { table, columns := [{ name := column, type := .int64 }] }
+  ok "p.raw.orders" "id" && ok "p.raw.events_*" "注文 id" && !ok "p.raw.order\\x73" "id" && !ok "p.raw.orders" "i\\x64" && !ok "p.raw.orders" "i\nd"
 
 /-- 意味: 宣言の一覧が形として正しいこと。どのテーブルの宣言も正しく、同じテーブル名の宣言が
 2 つ無い。テーブル名は、ASCII の英字の大文字と小文字を区別しないで比べる（解析器のカタログが
@@ -446,6 +462,6 @@ theorem wellFormed_pseudo {ts : List Table} (h : wellFormed ts = true) : ∀ t �
 
 /-- The text that says what `wellFormed` requires, for a refusal. -/
 def wellFormedRule : String :=
-  "a table name with an empty or blank part, a table without columns, an empty column name, two columns of one table whose names differ at most in letter case (in any language: É and é), two tables whose names differ at most in the case of ASCII letters, or a column whose name and mark as a pseudo column do not agree: a name BigQuery reserves (it begins with _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, _CHANGE_SEQUENCE_NUMBER, _CHANGE_TYPE or _CHANGE_TIMESTAMP) is only possible for the pseudo columns _PARTITIONTIME (TIMESTAMP), _PARTITIONDATE (DATE), _FILE_NAME (STRING) and, in a wildcard table, _TABLE_SUFFIX (STRING), declared with pseudo := true, and no other column may have that mark"
+  "a table name with an empty or blank part, a table or column name with a backquote, a backslash or a control character, a table name with $ or with * before its end, a table without columns, an empty column name, two columns of one table whose names differ at most in letter case (in any language: É and é), two tables whose names differ at most in the case of ASCII letters, or a column whose name and mark as a pseudo column do not agree: a name BigQuery reserves (it begins with _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, _CHANGE_SEQUENCE_NUMBER, _CHANGE_TYPE or _CHANGE_TIMESTAMP) is only possible for the pseudo columns _PARTITIONTIME (TIMESTAMP), _PARTITIONDATE (DATE), _FILE_NAME (STRING) and, in a wildcard table, _TABLE_SUFFIX (STRING), declared with pseudo := true, and no other column may have that mark"
 
 end Flowtract.Schema

@@ -281,6 +281,7 @@ reading_phrase settingsPlaced (texts : List (String × String)) : "{texts}のう
 reading_phrase settingsOptionValue (s : String) : "文字列{s}が、OPTIONS の中で 1 つの値として読めるかどうか"
   note "書き入れる場所を終わらせず、語、文字列、空白と、値を書くための記号だけからなること。" := Adapter.optionValue s
 reading_phrase settingsQuotedOnce (q : Char) (s : String) : "引用符{q}の間にそのまま書いた{s}が、1 つの文字列になるかどうか" := Adapter.quotedOnce q s
+reading_phrase settingsQuotedPiece (p : GoogleSql.Lex.Piece) : "部分{p}が、逆引用符で囲んだ名前で、書かれたままの名前を表すかどうか" := Adapter.quotedPiece p
 reading_phrase settingsNamePieces (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}が、点かハイフンでつないだ名前だけかどうか" := Adapter.namePieces ps
 reading_phrase settingsNameText (s : String) : "文字列{s}が、列かテーブルの名前だけかどうか" := Adapter.nameText s
 reading_phrase settingsReferenceText (s : String) : "文字列{s}が、テーブルの名前と、括弧の中の列の名前の並びかどうか" := Adapter.referenceText s
@@ -327,6 +328,15 @@ reading_phrase dbtLabelText (key : Bool) (s : String) : "文字列{s}が、BigQu
 reading_phrase dbtLabelProblems (e : Adapter.Json) : "dbt の要素{e}のラベルとタグのうち、BigQuery が受け付けないものの理由の一覧" := Adapter.Dbt.labelProblems e
 reading_phrase dbtStatementWords (sql : String) : "{sql}の、注釈と文字列の外にある語の一覧" := Adapter.Dbt.statementWords sql
 reading_phrase dbtTrailTrimmed (s : String) : "{s}から、末尾の空白と ASCII の外の文字を除いたもの" := Adapter.Dbt.trailTrimmed s
+reading_phrase schemaQuotedChar (c : Char) : "文字{c}が、逆引用符の間にそのまま書けるかどうか" := Schema.quotedChar c
+reading_phrase schemaReadableName (n : String) : "{n}が、読むテーブルの名前として使える文字だけからなるかどうか" := Schema.readableName n
+reading_phrase policyPartChar (c : Char) : "文字{c}が、データベース、スキーマ、テーブルの名前に使えるかどうか" := Adapter.partChar c
+reading_phrase policyPartOk (s : String) : "{s}が、名前の部分として、逆引用符の間にそのまま書けるかどうか" := Adapter.partOk s
+reading_phrase policyReadPartOk (s : String) : "{s}が、読むだけのテーブルの名前の部分として、逆引用符の間にそのまま書けるかどうか" note "最後の 1 文字は、ワイルドカードの * でもよい。" := Adapter.readPartOk s
+reading_phrase policyQualified (d s n : String) : "データベース{d}、スキーマ{s}、テーブル{n}を点でつないだ名前" := Adapter.qualified d s n
+reading_phrase dbtRelationParts (leaf : String) (e : Adapter.Json) : "要素{e}に書かれた、データベース、スキーマ、テーブル（キー{leaf}）の名前の組" note "どれかが無ければ「なし」。" := Adapter.Dbt.relationParts leaf e
+reading_phrase dbtRelationOk (leaf : String) (e : Adapter.Json) : "要素{e}の relation_name が、データベース、スキーマ、テーブル（キー{leaf}）の名前から作った文字列と同じで、どの名前もそのまま書けるかどうか" := Adapter.Dbt.relationOk leaf e
+reading_phrase lexDenotes (p : GoogleSql.Lex.Piece) : "逆引用符で囲んだ名前{p}が表す名前" note "名前でないものと、\\ で始まる書き方を含むものでは「なし」。" := GoogleSql.Lex.Piece.denotes? p
 reading_phrase dbtLeafOk (s : String) : "{s}が、どの引用符の間にもそのまま書ける名前の部分であるかどうか" := Adapter.Dbt.leafOk s
 reading_phrase dbtPointerLeaf (e : Adapter.Json) : "dbt のモデル{e}の最新の版のために書かれるビューの、テーブル名の部分" := Adapter.Dbt.pointerLeaf e
 reading_phrase dbtPointerTextProblems (e : Adapter.Json) : "dbt のモデル{e}の最新の版のために書かれるビューの名前についての、対応範囲外の理由の一覧" := Adapter.Dbt.pointerTextProblems e

@@ -640,7 +640,7 @@ theorem step_rounded {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
   obtain ⟨_, s, hj, hs⟩ := h2 path before texts hp
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact rounds_unasked (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hr hn (hs.notes ((hj.noted hz).1 n hm))
+  exact rounds_unasked (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc.1).1).2 he hr hn (hs.notes ((hj.noted hz).1 n hm))
 
 /-- **Every node of the closure was read from an entry that gives no reason to refuse it.** Each rule of the reading that adds a reason
 (`Adapter.Dbt.model_unknown_or_feature_unsupported` and the like) therefore says something about every delivered translation.
