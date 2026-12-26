@@ -737,20 +737,12 @@ def pastReads (x : GoogleSql.Core.Stage) : List String :=
 
 /-! ## What a node writes beside its own table -/
 
-/-- 意味: ノード `n` の処理が、`n` のほかに後のノードへ残すテーブルと、その最後の版の名前。操作のほかには無い。 -/
-def _root_.Flowtract.GoogleSql.Tree.Stage.others (n : String) : GoogleSql.Tree.Stage → List (String × String)
-  | .script _ outs => outs.filter (·.1 != n)
-  | _ => []
-
 /-- 意味: スクリプトが作る版 `v` の、列の名前と型。その版が無ければ空。 -/
 def _root_.Flowtract.GoogleSql.Tree.Stage.columnsOf (v : String) : GoogleSql.Tree.Stage → List (String × SqlType)
   | .script ns _ => match ns.find? (·.name == v) with
     | some n => n.stmt.output.filterMap fun c => c.2.type.sql?.map (c.1, ·)
     | none => []
   | _ => []
-
-/-- 意味: 処理の並び `es` の操作が、自分の名前のほかに後のノードへ残すテーブルの名前。 -/
-def _root_.Flowtract.GoogleSql.Tree.Stages.leaves (es : GoogleSql.Tree.Stages) : List String := es.flatMap fun x => (x.2.others x.1).map (·.1)
 
 /-- 意味: `waiters` の 1 段。`x` は、ノードの名前と、宣言された依存先。 -/
 def waiterStep (acc : List String) (x : String × List String) : List String := if x.2.any acc.contains then acc ++ [x.1] else acc

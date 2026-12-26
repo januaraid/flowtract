@@ -176,9 +176,9 @@ theorem namesOf_plain {lines : String → Nat → String → List String} {input
 
 /-- **No name is taken for a variable of a script.** A read of a variable has fewer possible outcomes than a subquery over an input (`Core.Rel.ofVariable`).
 
-意味: 入力、ノード、読み取り、ビューの写しの名前が、どれも、スクリプトの変数のテーブルの名前でないこと。 -/
+意味: 入力、ノード、操作が後のノードへ残すテーブル、読み取り、ビューの写しの名前が、どれも、スクリプトの変数のテーブルの名前でないこと。 -/
 def noVariables (inputs : List String) (es : Tree.Stages) (rs : Tree.Readers) : Bool :=
-  (inputs ++ es.map (·.1) ++ rs.added.map (·.2)).all fun n => !GoogleSql.Core.isVariable n
+  (inputs ++ es.map (·.1) ++ es.leaves ++ rs.added.map (·.2)).all fun n => !GoogleSql.Core.isVariable n
 
 /-- 意味: 確かめた読み取りの名前。確かめられなければ「なし」。 -/
 def readers? (inputs : List String) (es : Tree.Stages) (target : String) : Option Tree.Readers :=

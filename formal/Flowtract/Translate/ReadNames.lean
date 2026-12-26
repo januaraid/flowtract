@@ -24,6 +24,14 @@ names stay and mean the statement that is now first or second. Nothing notices t
 
 namespace Flowtract.Translate
 
+/-- 意味: ノード `n` の処理が、`n` のほかに後のノードへ残すテーブルと、その最後の版の名前。操作のほかには無い。 -/
+def _root_.Flowtract.GoogleSql.Tree.Stage.others (n : String) : GoogleSql.Tree.Stage → List (String × String)
+  | .script _ outs => outs.filter (·.1 != n)
+  | _ => []
+
+/-- 意味: 処理の並び `es` の操作が、自分の名前のほかに後のノードへ残すテーブルの名前。 -/
+def _root_.Flowtract.GoogleSql.Tree.Stages.leaves (es : GoogleSql.Tree.Stages) : List String := es.flatMap fun x => (x.2.others x.1).map (·.1)
+
 /-! ## The names -/
 
 /-- 意味: 入力を読む文 1 つ。`table` は書くテーブル、`number` は、行を作る文のうち、ノードの SQL の中で何番目か（1 から。対象のビューを実行の後に読む者なら 0）、`line` は文の最初の行（分からなければ空）。 -/
