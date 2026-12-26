@@ -71,7 +71,8 @@ reading_phrase knOpenFault (ds : List Translate.Done) : "ノード{ds}のうち�
 reading_phrase knContractType (s : String) : "契約に書かれた型{s}の、解析器での名前（表に無ければ値なし）" := Translate.contractType? s
 reading_phrase knOtherType (c : Adapter.ContractColumn) (t : Tree.Ty) : "{c}の型が、クエリの列の型{t}と違うと分かるかどうか" := Translate.otherType c t
 reading_phrase knWrapped (s : Tree.Scan) : "契約の列を選ぶ走査{s}の、選ぶ列の型と、包まれたクエリの列の数" := Translate.wrapped? s
-reading_phrase knContractText (n : String) (v : Bool) (cs : List Adapter.ContractColumn) (s : Tree.Stage) : "ノード{n}（ビューかどうか：{v}）の処理{s}の列が、契約の列{cs}と違うと分かるときの、断る理由の文（無ければ値なし）" := Translate.contractText? n v cs s
+reading_phrase knContractText (n : String) (v p : Bool) (cs : List Adapter.ContractColumn) (s : Tree.Stage) : "ノード{n}（ビューかどうか：{v}、パイプ構文かどうか：{p}）の処理{s}の列が、契約の列{cs}と違うと分かるときの、断る理由の文（無ければ値なし）" := Translate.contractText? n v p cs s
+reading_phrase knPiped (s : String) : "SQL {s}に、パイプ構文の記号があるかどうか" := Adapter.Dbt.piped s
 reading_phrase knContractFault (ds : List Translate.Done) : "ノード{ds}のうち、クエリの列が契約と違うと分かるものと、断る理由（無ければ値なし）" := Translate.contractFault? ds
 reading_phrase knCompared (n : Adapter.RawNode) : "{n}を作る前に、ツールがクエリの列と比べる契約の列" := n.compared
 reading_phrase knContractNames (e : Adapter.Json) : "dbt の要素{e}の契約の列の名前のうち、クエリがどの列にも付けないと分かるものと、その理由の一覧" := Adapter.Dbt.contractNameProblems e

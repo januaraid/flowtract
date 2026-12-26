@@ -2687,24 +2687,24 @@ def otherType (c : Adapter.ContractColumn) (t : GoogleSql.Tree.Ty) : Bool :=
   | some k => t != .simple k
   | none => false
 
-/-- 意味: 契約の列を選ぶ問い合わせに包まれたクエリ（`contractQuery`）の、選ぶ列の型と、クエリが上に渡す列の数（疑似列を除く）。型を変えて書き込む段は、通り抜ける。 -/
+/-- 意味: 契約の列を選ぶ問い合わせに包まれたクエリ（`contractQuery`）の、選ぶ列の型と、クエリが上に渡す列の数。型を変えて書き込む段は、通り抜ける。 -/
 def wrapped? : GoogleSql.Tree.Scan → Option (List GoogleSql.Tree.Ty × Nat)
-  | .project h [] i => some (h.all.map (·.type), (i.head.all.filter (!Schema.reservedName ·.name)).length)
+  | .project h [] i => some (h.all.map (·.type), i.head.all.length)
   | .project _ _ i => wrapped? i
   | _ => none
 
 /-- dbt compares the number, the names (upper and lower case included) and the types of the columns before it creates anything, and stops where they differ. For a table the
-names are looked at in the text (`Adapter.Dbt.contractNameProblems`).
+names are looked at in the text (`Adapter.Dbt.contractNameProblems`). `|> DROP` leaves the column in the scan, so that with pipe syntax the number of columns of a table's query is not known here.
 
-意味: 名前 `n` のノード（`view` ならビュー）の、強制される契約 `cs` と、クエリの列が、違うと分かるとき、断る理由。ビューでは、列の名前、数、型を比べる。テーブルでは、テーブルを作る文から、数と型を比べる。 -/
-def contractText? (n : String) (view : Bool) (cs : List Adapter.ContractColumn) (x : GoogleSql.Tree.Stage) : Option String :=
+意味: 名前 `n` のノード（`view` ならビュー）の、強制される契約 `cs` と、クエリの列が、違うと分かるとき、断る理由。ビューでは、列の名前、数、型を比べる。テーブルでは、テーブルを作る文から、数と型を比べる。クエリがパイプ構文（`piped`）なら、テーブルでは、数を比べない。 -/
+def contractText? (n : String) (view piped : Bool) (cs : List Adapter.ContractColumn) (x : GoogleSql.Tree.Stage) : Option String :=
   let plain (n : String) := String.ofList (n.toList.filter (· != '`'))
   let count (n : Nat) := "the query has " ++ toString n ++ " columns and the contract " ++ toString cs.length
   let typed (c : Adapter.ContractColumn) := "the column " ++ plain c.name ++ " has another type in the query than in the contract (" ++ c.dataType ++ ")"
   let built (ns : List GoogleSql.Tree.Scan) :=
     -- the statement that creates the table selects the columns of the contract, in its order, from the query
     let whys := ((ns.filterMap wrapped?).filter (·.1.length == cs.length)).map fun w =>
-      if cs.length < w.2 then some (count w.2) else ((cs.zip w.1).find? fun x => otherType x.1 x.2).map fun x => typed x.1
+      if !piped && cs.length < w.2 then some (count w.2) else ((cs.zip w.1).find? fun x => otherType x.1 x.2).map fun x => typed x.1
     if whys.all (·.isSome) then whys.head?.join else none
   let named (ns : List GoogleSql.Tree.Node) := (ns.filter fun w => w.name == n || w.name == GoogleSql.Core.after n).map (·.stmt.scan)
   if cs.isEmpty then none else match x with
@@ -2718,7 +2718,7 @@ def contractText? (n : String) (view : Bool) (cs : List Adapter.ContractColumn) 
 
 /-- 意味: 強制される契約と、クエリの列が違うと分かるノードと、断る理由。無ければ「なし」。 -/
 def contractFault? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => (contractText? d.raw.name (d.raw.kind == .view) d.raw.compared d.source).map fun why => (d.raw.name, "SQL", why ++ ": dbt compares them before it creates anything, and stops")
+  done.findSome? fun d => (contractText? d.raw.name (d.raw.kind == .view) (d.raw.compiledSql.any Adapter.Dbt.piped || d.raw.incremental.any (·.refresh.any Adapter.Dbt.piped)) d.raw.compared d.source).map fun why => (d.raw.name, "SQL", why ++ ": dbt compares them before it creates anything, and stops")
 
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
