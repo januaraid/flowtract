@@ -100,14 +100,122 @@ def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
 def declaredTwice? (cs : List ContractDecl) (s : Scope) (sql : String) : Option String :=
   let called := (Adapter.calledPaths sql).map fold
   let used := cs.filter fun c => called.contains (fold c.callee.fn) || mentions sql c
-  (s.funs.find? fun f => used.any fun c => GoogleSql.mayName c.callee.fn f.name && (called.contains (fold c.callee.fn) || fold c.callee.fn == fold f.name)).map (·.name)
+  s.callable.find? fun f => used.any fun c => GoogleSql.mayName c.callee.fn f && (called.contains (fold c.callee.fn) || fold c.callee.fn == fold f)
 
 /-- 意味: SQL が、見える関数 `f` を指しうる、`f` と違う名前で呼ぶとき、その書かれた名前と `f` の名前。違いは、大文字と小文字か、プロジェクトの
 有無である。BigQuery は関数の名前の大文字と小文字を区別するが、解析器は区別しない。プロジェクトの無い名前が指すものは、実行するプロジェクトで決まる。一時的な関数は、違えば BigQuery が拒否するだけなので調べない。 -/
 def miswritten? (s : Scope) (sql : String) : Option (String × String) :=
   let called := Adapter.calledPaths sql
-  (s.funs.filter fun f => (GoogleSql.Tree.lastingParts? f.name).isSome).findSome? fun f =>
-    (called.find? fun c => GoogleSql.mayName c f.name && c != f.name).map (·, f.name)
+  (s.callable.filter fun f => (GoogleSql.Tree.lastingParts? f).isSome).findSome? fun f =>
+    (called.find? fun c => GoogleSql.mayName c f && c != f).map (·, f)
+
+/-! ### Calls of functions with a parameter of ANY TYPE -/
+
+/-- 意味: 文 `sql` の後に、関数 `fs` の本体の文字列を 1 つずつ続けたもの。解析器は、展開した本体の中の場所を、この文字列の中の場所として答えるので、定数や名前の
+書き方を、本体についても同じに確かめられる。 -/
+def withBodies (sql : String) (fs : List GoogleSql.Tree.ScopeTemplate) : String := fs.foldl (fun t f => t ++ "\n" ++ f.code) sql
+
+/-- The text of the statement stays at the beginning, so the places in it stay the same. -/
+def usedFrom (fs : List GoogleSql.Tree.ScopeTemplate) (sql : String) : Nat → List GoogleSql.Tree.ScopeTemplate → List GoogleSql.Tree.ScopeTemplate
+  | 0, used => used
+  | n + 1, used =>
+    let called := Adapter.calledPaths (withBodies sql used)
+    let next := fs.filter fun f => called.any (GoogleSql.mayName · f.name)
+    if next.length ≤ used.length then used else usedFrom fs sql n next
+
+/-- 意味: 引数の型が呼び出しで決まる関数のうち、文 `sql` が呼びうるもの。呼ばれる関数の本体が呼ぶものも含む。 -/
+def usedTemplates (s : Scope) (sql : String) : List GoogleSql.Tree.ScopeTemplate :=
+  if s.templates.isEmpty then [] else usedFrom s.templates sql s.templates.length []
+
+/-- 意味: 文 `it` の `sql` を、呼びうる `ScopeTemplate` の本体を後に続けたものにしたもの。答えは、この文字列について読む。そういう関数が無ければ、`it` そのもの。 -/
+def widened (s : Scope) (it : GoogleSql.Tree.Script.Item) : GoogleSql.Tree.Script.Item := { it with sql := withBodies it.sql (usedTemplates s it.sql) }
+
+/-- Only a request for a statement that can call such a function is changed.
+
+意味: 要求 `m` に、`ScopeTemplate` の関数 `used` の宣言と、呼び出しを本体に置き換える指定を加え、解析する文を `sql` にしたもの。`used` が空なら、要求は変わらない。 -/
+def asked (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) (m : Msg) : Msg :=
+  if used.isEmpty then m else
+  -- the analyzer reads a body up to the end of the text it is given, so the text of a function ends with its own body
+  let placed := (used.foldl (fun (x : List (GoogleSql.Tree.ScopeTemplate × String × Nat) × String) f =>
+    let text := x.2 ++ "\n" ++ f.code
+    (x.1 ++ [(f, text, x.2.utf8ByteSize + 1)], text)) ([], sql)).1
+  let declared (cat : Msg) : Msg := placed.foldl (fun c (f, text, start) =>
+    let c := GoogleSql.Tree.catalogWith "custom_function" (f.msg [f.name] text start) [] c
+    match GoogleSql.Tree.lastingParts? f.name with
+    | some (p, d, n) => GoogleSql.Tree.catalogWith "custom_function" (f.msg [p ++ "." ++ d, n] text start) [p, d] c
+    | none => c) cat
+  match m with
+  | .mk t fs => .mk t (fs.map fun (f, vs) =>
+    if f = "simple_catalog" then (f, vs.map fun | .msg c => .msg (declared c) | v => v)
+    else if f = "options" then (f, vs.map fun | .msg (.mk o gs) => .msg (.mk o (gs ++ [("enabled_rewrites", [.enum "REWRITE_INLINE_SQL_FUNCTIONS"])])) | v => v)
+    else if f = "sql_statement" then (f, [.str sql])
+    else (f, vs))
+
+/-- 意味: 本体の文字列の中の語のうち、引数でなく、文から見える変数の名前であるもの。解析器は変数として読みうるが、関数の本体は変数を読めない。 -/
+def capturedVariable? (s : Scope) (used : List GoogleSql.Tree.ScopeTemplate) : Option (String × String) :=
+  used.findSome? fun f =>
+    let words := (GoogleSql.Tree.tokensSeen f.code.toList).filterMap fun | .word w => some w.toLower | _ => none
+    (s.vars.find? fun v => words.contains v.name.toLower && !f.params.any (GoogleSql.Tree.sameName ·.1 v.name)).map (f.name, ·.name)
+
+/-- BigQuery does not allow it; the function would call one that ends with the job (`Scope.shortLived` says so of the calls that stay in the answer).
+
+意味: 残る関数を作る文 `sql` が書く呼び出しのうち、一時的な関数のもの。 -/
+def shortLived? (s : Scope) (sql : String) : Option String :=
+  if (Adapter.definedFunctions sql).isEmpty then none else
+  let called := Adapter.calledPaths sql
+  -- a function whose body the analyzer resolves here is checked by its answer (`Scope.shortLived`)
+  let typed := !(GoogleSql.Tree.tokensSeen sql.toList).contains (.word "ANY")
+  ((if typed then [] else s.funs.map (·.name)) ++ s.templates.map (·.name)).find? fun f =>
+    (GoogleSql.Tree.lastingParts? f).isNone && called.any (GoogleSql.Tree.sameName f)
+
+/-- **The expansion touches only what was asked for.** The tables, constants and names of an expanded body are checked like those of the statement. A call that is still
+there, or a body of a function that was not handed over, is refused.
+
+意味: 答え `m` のうち、`ScopeTemplate` の関数 `used` の展開について断るもの。順に、展開されずに残った呼び出し、渡していない関数の本体、本体の中で読むテーブル、
+`SAFE.` を付けた呼び出し（解析器は `IFERROR` にする）。 -/
+def expansionReasons (used : List GoogleSql.Tree.ScopeTemplate) (sql text : String) (m : Msg) : List GoogleSql.Tree.ReadRefusal :=
+  let count (f : Msg → Bool) : Nat := GoogleSql.Tree.tally (fun _ => false) f m
+  let left : Msg → Bool := fun x => x.type == "googlesql.FunctionRefProto" && match x.get? "name" with
+    | some [.str n] => (GoogleSql.Tree.templateGroup ++ ":").toList.isPrefixOf n.toList
+    | _ => false
+  let foreign : Msg → Bool := fun x => x.type == "googlesql.ResolvedColumnProto" && match x.get? "table_name" with
+    | some [.str n] => GoogleSql.Tree.inlinedPrefix.toList.isPrefixOf n.toList && !used.any fun f =>
+        n == GoogleSql.Tree.inlinedPrefix ++ f.name || (match GoogleSql.Tree.lastingParts? f.name with | some (_, _, l) => n == GoogleSql.Tree.inlinedPrefix ++ l | none => false)
+    | _ => false
+  let safe : Msg → Bool := fun x => x.type == "googlesql.FunctionRefProto" && x.get? "name" == some [.str "GoogleSQL:iferror"]
+  let names := ", ".intercalate (used.map (·.name))
+  (if count left != 0 then [.value "script" "a call" ("a call of a function with a parameter of ANY TYPE (" ++ names ++ ") that the analyzer did not replace by its body") "a call without a hint, as an ordinary function"] else []) ++
+    (if count foreign != 0 then [.value "script" "a name" "a column of a table whose name begins with $inlined_" "another name; the SQL analyzer uses it for the bodies of functions"] else []) ++
+    (if GoogleSql.Tree.tableReasons sql m ≠ [] ∧ (used ≠ [] ∧ GoogleSql.Tree.tableReasons text m = []) then [.value "script" "CREATE FUNCTION" ("a query in the body of a function with a parameter of ANY TYPE (" ++ names ++ ") that reads a table")
+      "a body that reads no table; the query can stand in the statement itself, or its result can be an argument of the function"] else []) ++
+    (if !used.isEmpty && count safe != 0 then [.value "script" "a call" ("SAFE. before a function with a parameter of ANY TYPE (" ++ names ++ "), or IFERROR") "SAFE. before the functions inside the body, for example SAFE_DIVIDE or SAFE.PARSE_DATE"] else [])
+
+/-- 意味: スクリプトの文 1 つを、答え `m` から読む。`ScopeTemplate` の関数を呼びうる文は、その本体を続けた文字列（`widened`）について読む。 -/
+def readItem (env : GoogleSql.Tree.Env) (s : Scope) (it : GoogleSql.Tree.Script.Item) (m : Msg) : GoogleSql.Tree.V (List Command × Scope) :=
+  GoogleSql.Tree.withReasons (expansionReasons (usedTemplates s it.sql) it.sql (widened s it).sql m) ((widened s it).read env s m)
+
+theorem readItem_ok {env : GoogleSql.Tree.Env} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : readItem env s it m = .ok x) :
+    (widened s it).read env s m = .ok x := (GoogleSql.Tree.withReasons_ok.1 h).2
+
+/-- 題名: 引数の型が呼び出しで決まる関数の本体を展開した答えにも、解析した文に無いテーブルは現れない
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem readItem_tables {env : GoogleSql.Tree.Env} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : readItem env s it m = .ok x) :
+    ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed it.sql c := by
+  obtain ⟨h1, h2⟩ := GoogleSql.Tree.withReasons_ok.1 h
+  have hw : GoogleSql.Tree.tableReasons (widened s it).sql m = [] := (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 h2).1).1
+  by_cases hu : usedTemplates s it.sql = []
+  · have e : (widened s it).sql = it.sql := by simp [widened, hu, withBodies]
+    exact GoogleSql.Tree.tables_ok (e ▸ hw)
+  · refine GoogleSql.Tree.tables_ok (Classical.byContradiction fun hn => ?_)
+    have h3 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h1).1).2
+    rw [ite_eq_left ⟨hn, hu, hw⟩] at h3
+    cases h3
 
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
   encodeRequest t.ds (parseId t.node t.path j) .parseScript (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings text)
@@ -115,15 +223,21 @@ def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
 /-- 意味: 文 1 つの解析の要求。スクリプトがそれまでに作ったテーブルは、同じ名前の依存先のテーブルに代わる。見えるテーブルどうしか、スクリプトが
 作った関数どうしに、大文字と小文字だけが違う名前があれば、解析器が区別できないので断る。 -/
 def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Script.Item) : M Request :=
-  match declaredTwice? t.contracts s it.sql, miswritten? s it.sql with
+  let used := usedTemplates s it.sql
+  let text := (widened s it).sql
+  match capturedVariable? (s.hiding it.hides) used, shortLived? s it.sql with
+  | some (f, v), _ => stopUnsupported t.node "SQL" ("the body of the function " ++ f ++ " has the name " ++ v ++ ", and the statement sees a variable of that name, which the body of a function cannot read; give the variable another name")
+  | none, some f => stopUnsupported t.node "CREATE FUNCTION" ("a call of the temporary function " ++ f ++ " in the body of a function that stays, which BigQuery does not allow; let the body call functions that stay")
+  | none, none =>
+  match declaredTwice? t.contracts s text, miswritten? s text with
   | some f, _ => stopUnsupported t.node "SQL" ("the function " ++ f ++ " has a definition that Flowtract reads, in an operation of the project, and an external contract is about that name too, or about the same name without a project; remove the contract, and write the call as the function is defined")
   | none, some (c, f) => stopUnsupported t.node "SQL" ("the statement calls " ++ c ++ ", and the project defines " ++ f ++ ": BigQuery tells the names of functions apart by letter case, and gives a name without a project the project that runs the statement, which the artifact does not state; write the call as the function is defined")
   | none, none =>
   match (GoogleSql.Tree.firstOnlyCase? (s.tables.map (·.name) ++ t.tables.map (·.table) ++
-      (contractEntries t.contracts it.sql).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? (s.funs.map (·.name))) with
+      (contractEntries t.contracts text).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? s.callable) with
   | some (a, b) => stopAsk t.node [.confused a b]
-  | none => match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) (t.tables.filter fun x => (s.table? x.table).isNone) t.contracts it.sql with
-  | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze ((s.hiding it.hides).extend m)
+  | none => match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) (t.tables.filter fun x => (s.table? x.table).isNone) t.contracts text with
+  | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze (asked used it.sql ((s.hiding it.hides).extend m))
   | .error l => stopAsk t.node l
 
 /-! ## The replay -/
@@ -147,7 +261,7 @@ def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scri
     match ← answerOf t.ds t.responses t.node r with
     | none => if it.changesScope then .ok (.wait (needed ++ [r])) else t.items j (k + 1) s its (needed ++ [r])
     | some (m, payload) =>
-      match it.read t.env s m with
+      match readItem t.env s it m with
       | .error e => stopReasons t.node e
       | .ok (cs, s') =>
         match ← t.items j (k + 1) s' its needed with
@@ -181,7 +295,7 @@ def Answered (ds : Descriptors) (rs : List Response) (r : Request) (m : Msg) : P
 /-- 意味: `cs` が、ジョブの文 `its` を順に、それぞれの要求への答えから読んだものであること。 -/
 inductive Items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Command → Scope → Prop
   | nil {k s} : Items t j k s [] [] s
-  | cons {k s it its r m cs s' cs' s''} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok (cs, s') →
+  | cons {k s it its r m cs s' cs' s''} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → readItem t.env s it m = .ok (cs, s') →
       Items t j (k + 1) s' its cs' s'' → Items t j k s (it :: its) (cs ++ cs') s''
 
 /-- **The commands come from the texts.**
@@ -270,7 +384,7 @@ theorem Items.asWritten {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql
   | cons h1 h2 h3 _ ih =>
     intro it hit
     rcases List.mem_cons.1 hit with rfl | hit
-    · exact ⟨_, _, _, _, h1, h2, GoogleSql.Tree.item_tables h3⟩
+    · exact ⟨_, _, _, _, h1, h2, readItem_tables h3⟩
     · exact ih it hit
 
 /-- Every table is written as it is named, in every statement of a script that was read. -/

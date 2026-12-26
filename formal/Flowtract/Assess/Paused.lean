@@ -29,7 +29,7 @@ def stopItems (t : Desk) (j : Nat) (texts : List String) : Nat → Scope → Lis
   | k, s, it :: its =>
     match (t.statement j k s it).bind (answerOf t.ds t.responses t.node) with
     | .ok (some (m, _)) =>
-      match it.read t.env s m with
+      match readItem t.env s it m with
       | .ok (_, s') => stopItems t j texts (k + 1) s' its
       | .error _ => .inl none
     | .ok none =>

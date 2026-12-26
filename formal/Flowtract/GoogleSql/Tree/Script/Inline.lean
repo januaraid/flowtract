@@ -173,6 +173,69 @@ def ScopeFun.msg (f : ScopeFun) (name : String := f.name) (group : String := scr
       ((if f.params.isEmpty then [] else [("argument", f.params.map fun p => .msg (arg p.2))]) ++
         [("return_type", [.msg (arg f.type)]), ("context_id", [.int 0])]))])]
 
+/-! ### Functions with a parameter of ANY TYPE
+
+Such a function has no body before a call gives the types. The analyzer resolves the text of the body once for every call, and its own rewriter (`REWRITE_INLINE_SQL_FUNCTIONS`)
+puts `WITH(x AS argument, …, body)` in the place of the call. Nothing of it is written here again: the function is handed to the analyzer with its text, and the
+answer is read like any other. That the expression means the call is trusted; for a function with typed parameters it is proved (`Script.Kept`), and that way stays. -/
+
+/-- 意味: スクリプトが作った、引数の型が呼び出しで決まる関数（`ANY TYPE`）。`code` は、書かれた本体の文字列。型は、書かれていなければ「なし」。 -/
+structure ScopeTemplate where
+  name : String
+  params : List (String × Option Ty)
+  type : Option Ty
+  code : String
+
+/-- 意味: 引数の型が呼び出しで決まる関数 `name` を使うときに、前提として述べること。 -/
+def templateNote (name : String) : String :=
+  "The function " ++ name ++ " has a parameter of ANY TYPE. Flowtract reads a call of it as the expression that the official SQL analyzer puts in the place of the call, for the types it has there. That BigQuery computes the call as this expression is not proved."
+
+/-- 意味: 解析器が、`ScopeTemplate` の関数を呼ぶ名前の始まり。展開した答えの中には残らない。 -/
+def templateGroup : String := "Templated_SQL_Function"
+
+/-- 意味: 展開した本体が引数を読む列の、テーブルの名前の始まり。関数の名前が続く。 -/
+def inlinedPrefix : String := "$inlined_"
+
+/-- 意味: 解析の要求のカタログに載せる宣言。本体の文字列は、`text` の、`start` バイト目から始まる。 -/
+def ScopeTemplate.msg (f : ScopeTemplate) (path : List String) (text : String) (start : Nat) : Msg :=
+  let arg (t : Option Ty) : Msg := .mk "googlesql.FunctionArgumentTypeProto" (match t with
+    | some t => [("kind", [.enum "ARG_KIND_EXPR_FIXED"]), ("type", [.msg (ty.write t)]), ("num_occurrences", [.int 1])]
+    | none => [("kind", [.enum "ARG_KIND_EXPR_ARBITRARY"]), ("num_occurrences", [.int 1])])
+  .mk "googlesql.FunctionProto" [("name_path", path.map .str), ("group", [.str templateGroup]), ("mode", [.enum "SCALAR"]),
+    ("signature", [.msg (.mk "googlesql.FunctionSignatureProto"
+      [("argument", f.params.map fun p => .msg (arg p.2)), ("return_type", [.msg (arg f.type)]), ("context_id", [.int 0])])]),
+    ("parse_resume_location", [.msg (.mk "googlesql.ParseResumeLocationProto" [("input", [.str text]), ("byte_position", [.int start])])]),
+    ("templated_sql_function_argument_name", f.params.map (.str ·.1))]
+
+/-- 意味: 本体の文字列に、テーブルを読む問い合わせ（`FROM t`、`JOIN t`）が書かれていること。`FROM UNNEST(…)` は当たらない。書き方だけを見るので、見落とした
+テーブルは、呼び出しを読むときに断る。 -/
+def readsTable (code : String) : Bool := go [] none (tokensSeen code.toList)
+where
+  /-- `inQuery`: of every open parenthesis, whether a query begins behind it. -/
+  go (inQuery : List Bool) (before : Option Token) : List Token → Bool
+    | [] => false
+    | .sign '(' :: ts => go ((ts.head? == some (.word "SELECT") || ts.head? == some (.word "WITH")) :: inQuery) (some (.sign '(')) ts
+    | .sign ')' :: ts => go inQuery.tail (some (.sign ')')) ts
+    | .word w :: ts =>
+      ((w == "FROM" || w == "JOIN") && inQuery.head?.getD false && before != some (.word "DISTINCT") &&
+        ts.head? != some (.word "UNNEST") && ts.head? != some (.sign '(')) || go inQuery (some (.word w)) ts
+    | t :: ts => go inQuery (some t) ts
+
+#guard readsTable "(SELECT MAX(v) FROM `p.d.t`)" && readsTable "x + (SELECT 1 FROM UNNEST([1]) a JOIN t USING (a))" &&
+  !readsTable "(SELECT SUM(EXTRACT(YEAR FROM y)) FROM UNNEST(x) AS y WHERE y IS DISTINCT FROM NULL)" && !readsTable "EXTRACT(YEAR FROM x)"
+
+/-- 意味: CREATE FUNCTION の答えが、引数の型が呼び出しで決まる SQL の関数を述べていれば、その関数。型の無い引数が 1 つも無いか、本体がテーブルを読むか、本体の字句が決まらないか、
+引数が `ANY TYPE` のほかの形なら「なし」。 -/
+def template? (name language : String) (names : List String) (signature : Msg) (type : Option Ty) (code : Option String) : Option ScopeTemplate := do
+  let code ← code
+  let types ← ((signature.get? "argument").getD []).mapM fun
+    | .msg a => match a.get? "kind", oneMsg a "type" with
+      | some [.enum "ARG_KIND_EXPR_FIXED"], some t => (ty.parse t).toOption.map some
+      | some [.enum "ARG_KIND_EXPR_ARBITRARY"], none => some none
+      | _, _ => none
+    | _ => none
+  if language = "SQL" && types.contains none && types.length == names.length && (tokens code.toList).isSome && !readsTable code then some ⟨name, names.zip types, type, code⟩ else none
+
 /-- 意味: 式が、関数 `fs` のどれかの呼び出しなら、その関数と引数。 -/
 def callIn? (fs : List ScopeFun) (m : Msg) : Option (ScopeFun × List Msg) :=
   match m with

@@ -67,7 +67,9 @@ where
       (oneMsg call "function").bind (·.get? "name") == some [.str name]
     | _ => false
   /-- A variable of a `WITH` expression: `Expr.direct` may put its expression there. -/
-  readsWith (a : Msg) : Bool := isStill a && tally (fun _ => false) (fun c => c.type == "googlesql.ResolvedColumnProto" && c.get? "table_name" == some [.str "$with_expr"]) a != 0
+  readsWith (a : Msg) : Bool := isStill a && tally (fun _ => false) (fun c => c.type == "googlesql.ResolvedColumnProto" && match c.get? "table_name" with
+    | some [.str t] => t == "$with_expr" || inlinedPrefix.toList.isPrefixOf t.toList
+    | _ => false) a != 0
 
 /-- 意味: 答えの中の、関数 `fs` の呼び出しを、名前の付いた関数の呼び出しとして残したものと、その定義。`once` は `keepCall` に渡すもの。 -/
 def keptCalls (fs : List ScopeFun) (zone : Option ZoneSet) (once : Msg → Msg → Bool) (m : Msg) : Msg × List CallSite :=
