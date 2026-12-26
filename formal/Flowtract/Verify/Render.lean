@@ -1861,7 +1861,7 @@ def differenceShown (a b : String) : String :=
 /-- 意味: プロジェクトに在る証明目標のモジュールが、今回の実行のものかどうかを述べる文。違えば、最初の
 違いと、することを書く。`columnsFirst` は、出力の列も違うので、先に列を直すかどうか。 -/
 def goalsModuleText (columnsFirst : Bool := false) : Option GoalsOnDisk → String
-  | none => "The goals module that flowtract.toml names is not among the sources of the project."
+  | none => "The goals module that flowtract.toml names is not among the sources of the project. flowtract instruct --task prove writes it, with --out naming the directory of the module."
   | some ⟨m, none⟩ => "The goals module `" ++ m ++ "` of the project is the one this run generates."
   | some ⟨m, some (n, a, b)⟩ =>
     "STALE GOALS: the goals module `" ++ m ++ "` of the project is not the one this run generates. First difference, line " ++
