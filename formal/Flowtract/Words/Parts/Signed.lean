@@ -21,7 +21,7 @@ reading_phrase sgAbsName : "ABS の、解析器での名前" := Tree.absName
 reading_phrase sgPlusName : "足し算の、解析器での名前" := Tree.plusName
 reading_phrase sgJsonName : "TO_JSON_STRING の、解析器での名前" := Tree.jsonStringName
 reading_phrase sgSignless (e : Tree.Expr) : "式{e}の形だけから、値が FLOAT64 の -0 を含まないと分かるかどうか"
-  note "-0 でない定数、INT64・NUMERIC・BIGNUMERIC から FLOAT64 への型変換、ABS、0.0 を足す式。" := Tree.Expr.signless e
+  note "-0 でない定数、INT64・NUMERIC・BIGNUMERIC から FLOAT64 への型変換、ABS、0.0 との足し算。" := Tree.Expr.signless e
 reading_phrase sgSigned (e : Tree.Expr) : "式{e}の値か、その中の FLOAT64 の -0 をどれも 0 にした値かの、どちらかになる式" := Tree.signed e
 reading_phrase sgIsSigned (e : Tree.Expr) : "{e}が、-0 を 0 にするかもしれない関数の呼び出しかどうか" := Tree.Expr.isSigned e
 reading_phrase sgJsonArgument (e : Tree.Expr) : "TO_JSON_STRING の引数{e}を、-0 が 0 になりうるように書き換えた式"
