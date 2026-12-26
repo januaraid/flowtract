@@ -277,10 +277,6 @@ def generalOf (find : String → Option Decl) (i : IndexItem) : GeneralItem :=
     commonPremises := i.commonPremises
     missing := i.allStatements.filter fun n => (find n).isNone }
 
-/-- 意味: モジュール `m` が、Lean の配布物のものか。 -/
-def ofDistribution (m : String) : Bool :=
-  ["Init", "Std", "Lean", "Lake"].contains ((m.splitOn ".").headD "")
-
 /-- **The project the catalog is made from**, given what was extracted. -/
 def projectOf (x : Extraction) : Project :=
   let names := nameTable x
