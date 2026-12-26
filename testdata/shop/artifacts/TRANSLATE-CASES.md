@@ -152,6 +152,12 @@ mart.op_customer_snapshot, which creates its table itself.
 | `dataform/create-partitioned-by-date-year.json` | The operation creates a table partitioned by the year of a DATE column. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
 | `dataform/create-partitioned-by-integer-range.json` | The operation creates a table partitioned by a range of an INT64 column. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
 | `dataform/create-partitioned-by-timestamp-minute.json` | The operation creates a table partitioned by the minute, which is no unit of partitions. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-partitioned-by-date-in-utc.json` | The operation creates a table partitioned with a time zone, which BigQuery refuses. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/partition-by-date-in-utc.json` | The same expression in the settings of mart.valid_orders. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/partition-by-date-in-utc-before-statement.json` | The same with a statement before the query. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/create-partitioned-by-timestamp-day-in-utc.json` | The operation creates a table partitioned with a time zone, which BigQuery refuses. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/partition-by-timestamp-day-in-utc.json` | The same expression in the settings of mart.valid_orders. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/partition-by-timestamp-day-in-utc-before-statement.json` | The same with a statement before the query. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/create-not-null-array.json` | The operation creates a table with NOT NULL on an ARRAY column. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
 | `dataform/create-not-null-array-field.json` | The same on an ARRAY field of a STRUCT. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
 | `dataform/create-duplicate-column.json` | The query of the operation has two columns whose names differ in letter case only. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |

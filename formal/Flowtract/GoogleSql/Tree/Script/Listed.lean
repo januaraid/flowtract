@@ -169,28 +169,37 @@ theorem round_fields {a : Assign} {r : RoundRow} (h : (Original.set a).round = s
     · cases h
   · cases h
 
+private theorem cells_names {f : String × Col → Option (Ty × Lit)} : ∀ {out : List (String × Col)} {r : RoundRow},
+    Each (fun o z => (f o).map (variableKey o.1, ·) = some z) out r → r.map (·.1) = out.map fun o => variableKey o.1
+  | [], [], _ => rfl
+  | o :: out, z :: r, h => by
+    obtain ⟨w, _, h4⟩ := Option.map_eq_some_iff.1 h.1
+    simp only [List.map_cons, List.cons.injEq]
+    exact ⟨by rw [← h4], cells_names h.2⟩
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+
+theorem roundsFrom_names {out : List (String × Col)} {hs : List Head} {cs : List (Col × Expr)} {g : Head} {c : Col} {e : Expr} {rs : List RoundRow}
+    (h : roundsFrom out hs cs g c e = some rs) : ∀ r ∈ rs, r.map (·.1) = out.map fun o => variableKey o.1 := by
+  unfold roundsFrom at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  dsimp only at h
+  split at h
+  · intro r hr
+    obtain ⟨l, _, h1⟩ := each_member (each_mapM.1 h) r hr
+    obtain ⟨_, _, h2⟩ := Option.bind_eq_some_iff.1 h1
+    exact cells_names (each_mapM.1 h2)
+  · cases h
+
 theorem rounds_names {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) : ∀ r ∈ rs, r.map (·.1) = q.output.map fun o => variableKey o.1 := by
   unfold Stmt.rounds at h
   split at h
-  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-    dsimp only at h
-    split at h
-    · intro r hr
-      obtain ⟨l, _, h1⟩ := each_member (each_mapM.1 h) r hr
-      obtain ⟨_, _, h2⟩ := Option.bind_eq_some_iff.1 h1
-      have h3 := each_mapM.1 h2
-      clear h h1 h2 hr
-      generalize q.output = out at h3 ⊢
-      induction out generalizing r with
-      | nil => cases r with
-        | nil => rfl
-        | cons => cases h3
-      | cons o out ih => cases r with
-        | nil => cases h3
-        | cons z r =>
-          obtain ⟨w, _, h4⟩ := Option.map_eq_some_iff.1 h3.1
-          simp only [List.map_cons, List.cons.injEq]
-          exact ⟨by rw [← h4], ih r h3.2⟩
+  · exact roundsFrom_names h
+  · split at h
+    · exact roundsFrom_names h
+    · cases h
+  · split at h
+    · exact roundsFrom_names h
     · cases h
   · cases h
 

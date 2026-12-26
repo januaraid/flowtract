@@ -2250,10 +2250,25 @@ def keylessProblems (ctx : Context) (e : Json) : List (String × String) :=
         !(hookSql ctx "pre-hook" t.2 ++ hookSql ctx "post-hook" t.2).any fun s => (statementWords s).contains "KEY").map fun x =>
     ("a foreign key that refers to a view, or to a model without a primary key, which BigQuery refuses; declare a primary key in the enforced contract of that model, which has to make a table", x.2.render)
 
-/-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
+/-- dbt-bigquery 1.12.5 writes the rows to delete as `datetime_trunc(column, day) in unnest(…)` for a DATETIME column and as `(column - MOD(column - start, interval)) in unnest(…)`
+for a range of integers (`PartitionConfig.render_wrapped`). BigQuery was seen to refuse both on a table that requires a filter (2026-12-26, one statement each). Other forms were
+accepted or not tried, and stay with the premise (`filterPremise`).
+
+意味: 絞り込みが必須の増分更新のモデルが、分割の置き換え（`insert_overwrite` か `microbatch`）で送る MERGE を、BigQuery が絞り込みの無い文として拒むこと。`partitions` も `copy_partitions` も無く、
+分割が、DATETIME の列の日ごとのものか、幅が 1 でない整数の範囲であるとき。 -/
+def overwriteProblems (e : Json) : List (String × String) :=
+  if kindOf e == .incremental && ["insert_overwrite", "microbatch"].contains ((strategyOf e).getD "") && (listOf "partitions" e).isEmpty && !copiesPartitions e &&
+      ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then
+    ((partitionOf e).toList.filter fun p => p.dataType == "datetime" && p.granularity == "day" || p.dataType == "int64" && p.range.any (·.2.2 != "1")).map fun p =>
+      ("config.require_partition_filter with a replacement of partitions: BigQuery was seen to refuse the MERGE dbt sends for a DATETIME column partitioned by day and for a range of integers, "
+        ++ "because its condition on the partitioning column is no partition filter. Partition by a DATE or TIMESTAMP column, use the strategy merge, or leave require_partition_filter out",
+        p.wrapped "" ++ " in unnest(dbt_partitions_for_replacement)")
+  else []
+
+/-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割と、BigQuery が拒む更新の文（`overwriteProblems`）。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   (hookKeyProblems ctx e ++ keylessProblems ctx e) ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ foreignProblems e ++
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ overwriteProblems e ++ foreignProblems e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
 /-- 意味: モデルに宣言された設定の一覧。 -/

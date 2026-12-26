@@ -70,7 +70,7 @@ def deliveredMessage (target : String) (nodes inputs contracts : Nat) : String :
 
 意味: `INFORMATION_SCHEMA` のビューと `__TABLES__` を入力とするときに、信頼していることの文。 -/
 def metadataStatement : String :=
-  "Views of INFORMATION_SCHEMA and __TABLES__ change while a run writes its tables. Flowtract knows them by their names (Flowtract.Schema.metadataName) and lets every statement that reads one find other rows, like every external input that several statements read (Flowtract.Translate.step_separate); a table that a program makes, without SQL, may not read one (Flowtract.Translate.checkMetadata). Nothing is assumed of the rows beyond the declared columns and the stated assumptions, not even that a table just written is among them, so a counterexample may show rows that no real run leaves. Assumed, not proved: that one statement sees one state of such a view."
+  "Views of INFORMATION_SCHEMA and __TABLES__ change while a run writes its tables. Flowtract knows them by their names (Flowtract.Schema.metadataName) and lets every statement that reads one find other rows, like every external input that several statements read (Flowtract.Translate.step_separate). Processing known by a contract only may read one too: that its contract holds for one content the view had while it ran is among what is confirmed outside. Nothing is assumed of the rows beyond the declared columns and the stated assumptions, not even that a table just written is among them, so a counterexample may show rows that no real run leaves. Assumed, not proved: that one statement sees one state of such a view."
 
 /-- What a translation rests on and cannot establish; stated in every answer. Each
 statement says what is proved (with the name of the theorem) and what is trusted.

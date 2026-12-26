@@ -911,7 +911,7 @@ theorem settled_value {D : Decls} {w : World} {node : String} {x : Ctx} {o r : A
         · exact Lit.value_none hn h
       · rintro d rfl
         refine Lit.whole_writes (t := t) ?_ h
-        cases l <;> first | exact he | simp [Lit.value?] at h
+        cases l <;> first | exact (Bool.and_eq_true_iff.1 he).1 | simp [Lit.value?] at h
   | call f t as =>
     cases as with
     | cons a as => simp [Expr.settled] at he
@@ -945,20 +945,7 @@ theorem settled_value {D : Decls} {w : World} {node : String} {x : Ctx} {o r : A
       | early h _ _ _ => exact absurd h hz.1
   | _ => simp [Expr.settled] at he
 
-/-- **What is not computed cannot fail**: where `checkDefault` leaves the computation out, it would have succeeded, and the row would have been stored.
-
-題名: 計算を省く既定の値は、計算しても失敗せず、テーブルに書ける値になる
-
-変数:
-* `D`、`w`、`node` — 宣言した契約、世界、ノード
-* `x`、`o`、`r` — 式を計算する所の、外側の問い合わせと行
-* `t`、`d` — 列の型と、既定の値が守らなければならないこと
-* `e` — 既定の値の式。例: `DEFAULT 'a'`
-* `f`、`u` — 式が引数の無い関数の呼び出しなら、その関数と型。契約で答える関数ではないとする
-* `res` — 確かめる計算の結果
-* `v` — その値
-* `ts` — 書き込む列の型の並び -/
-theorem settled_fine {D : Decls} {w : World} {node : String} {x : Ctx} {o r : Asn} {t : Ty} {d : DefaultRule} {e : Expr} {res : Except Err Value}
+theorem settled_ends {D : Decls} {w : World} {node : String} {x : Ctx} {o r : Asn} {t : Ty} {d : DefaultRule} {e : Expr} {res : Except Err Value}
     (hc : d.c = .keep) (he : e.settled d.needed = true) (hf : ∀ f u, e = .call f u [] → scalarCallee D f = none)
     (hx : scalarCallee D (limitsFn (heldType t) d.conv) = none) (ht : typedOf (limitsFn (heldType t) d.conv) = some (.lib (.nested (.convert d.conv))))
     (h : Expr.Ev (meaning D w node) x o r (d.checked t e) res) : ∃ v, res = .ok v ∧ ∀ ts, (Core.Row.write [v] ts).isSome = true := by
@@ -1034,6 +1021,63 @@ theorem settled_fine {D : Decls} {w : World} {node : String} {x : Ctx} {o r : As
   | first h _ => exact absurd h (by simp [limitsFn, columnLimitsName])
   | caseNo h _ | caseWith h _ _ | caseErr h _ => exact absurd h (by simp [limitsFn, columnLimitsName])
   | early h _ _ _ => exact absurd h hz
+
+/-- A settled default value can be computed. -/
+theorem settled_runs {D : Decls} {w : World} {node : String} {x : Ctx} {o r : Asn} {needed : Bool} {e : Expr} (he : e.settled needed = true)
+    (hf : ∀ f t, e = .call f t [] → scalarCallee D f = none) : ∃ v, Expr.Ev (meaning D w node) x o r e (.ok v) := by
+  cases e with
+  | lit t l a b =>
+    have : l = .null ∨ l.value?.isSome = true := by
+      by_cases h : l = .null
+      · exact .inl h
+      · right; cases l <;> simp_all [Expr.settled]
+    obtain ⟨v, hv⟩ : ∃ v, l.value? = some v := by
+      rcases this with rfl | h
+      · exact ⟨none, rfl⟩
+      · exact Option.isSome_iff_exists.1 h
+    exact ⟨v, .lit hv⟩
+  | call f t as =>
+    cases as with
+    | cons a as => simp [Expr.settled] at he
+    | nil =>
+      simp only [Expr.settled, Bool.and_eq_true] at he
+      have hm := he.2
+      simp only [freshDefaults, writtenNames, List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false,
+        decide_eq_true_eq] at hm
+      obtain ⟨g, hg⟩ : ∃ g, freshOf f.name = some g := by
+        rcases hm with e | e | e | e | e | e <;> rw [e] <;> exact ⟨_, rfl⟩
+      refine ⟨g.value none, .call (vs := []) ?_ .nil ?_⟩
+      · rcases hm with e | e | e | e | e | e <;> rw [e] <;> decide
+      · simp only [meaning, hf f t rfl, hg]
+        exact ⟨_, Core.FreshFn.value_allowed g none, rfl⟩
+  | _ => simp [Expr.settled] at he
+
+/-- **What is not computed cannot fail**: where `checkDefault` leaves the computation out, it would have succeeded, and the row would have been stored.
+
+題名: 計算を省く既定の値は、計算でき、どう計算しても失敗せず、テーブルに書ける値になる
+
+変数:
+* `D`、`w`、`node` — 宣言した契約、世界、ノード
+* `x`、`o`、`r` — 式を計算する所の、外側の問い合わせと行
+* `t`、`d` — 列の型と、既定の値が守らなければならないこと
+* `e` — 既定の値の式。例: `DEFAULT 'a'`
+* `f`、`u` — 式が引数の無い関数の呼び出しなら、その関数と型。契約で答える関数ではないとする
+* `v`、`res` — 確かめる計算の値と、どれか 1 つの計算の結果
+* `ts` — 書き込む列の型の並び -/
+theorem settled_fine {D : Decls} {w : World} {node : String} {x : Ctx} {o r : Asn} {t : Ty} {d : DefaultRule} {e : Expr}
+    (hc : d.c = .keep) (he : e.settled d.needed = true) (hf : ∀ f u, e = .call f u [] → scalarCallee D f = none)
+    (hx : scalarCallee D (limitsFn (heldType t) d.conv) = none) (ht : typedOf (limitsFn (heldType t) d.conv) = some (.lib (.nested (.convert d.conv)))) :
+    (∃ v, Expr.Ev (meaning D w node) x o r (d.checked t e) (.ok v)) ∧
+      ∀ res, Expr.Ev (meaning D w node) x o r (d.checked t e) res → ∃ v, res = .ok v ∧ ∀ ts, (Core.Row.write [v] ts).isSome = true := by
+  refine ⟨?_, fun _ h => settled_ends hc he hf hx ht h⟩
+  obtain ⟨v, hv⟩ := settled_runs (w := w) (node := node) (x := x) (o := o) (r := r) he hf
+  have hs : ∃ res, Expr.Ev (meaning D w node) x o r (d.checked t e) res := by
+    refine ⟨Core.strict1 d.conv.run [some (.struct [v])], .call (vs := [some (.struct [v])]) (by change columnLimitsName ∉ lazyNames; decide) (.cons (.makeStruct (.cons hv .nil)) .nil) ?_⟩
+    simp only [meaning, hx, show freshOf (limitsFn (heldType t) d.conv).name = none from (by change freshOf columnLimitsName = none; decide)]
+    exact ⟨_, by unfold calledFor; rw [ht], rfl⟩
+  obtain ⟨res, h⟩ := hs
+  obtain ⟨v, rfl, -⟩ := settled_ends hc he hf hx ht h
+  exact ⟨v, h⟩
 
 /-- **A default value that does not fit its column fails where it is declared**, whether or not a row is written with it.
 
