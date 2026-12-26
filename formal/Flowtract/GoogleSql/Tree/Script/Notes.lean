@@ -86,7 +86,7 @@ theorem inherited_noted {s : Scope} {what name source : String} {cols : List (St
     · split
       · refine retains_ok fun t h => ?_
         simp only [List.mem_append]
-        exact .inl (.inl (.inl (relies_noted s _ _ h)))
+        exact .inl (.inl (.inl (.inl (relies_noted s _ _ h))))
       · exact retains_refuse
     · split
       · exact retains_notCovered

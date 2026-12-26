@@ -202,7 +202,7 @@ inductive Need where
 
 /-- 意味: スクリプトの外のテーブルから LIKE、COPY、CLONE で引き継ぐことについて、すべてのノードを読んだ後に確かめるもの。順に、元のテーブルの名前、文が既定の丸め方を自分で書くか、
 パーティションの条件の要求を FALSE と書いて外すか、元のテーブルの分割とクラスタ化に求めること。 -/
-abbrev Taken := String × (Bool × Bool) × List Need
+abbrev Taken := String × (Bool × Option String) × List Need
 
 /-- **What a statement of a script sees.**
 
@@ -1602,11 +1602,23 @@ def likeName : Option RawLike → V (Option String)
 def filterNote (name : String) : String := "CREATE TABLE " ++ name ++
   " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."
 
+/-- 意味: `openInputNote` の、テーブルの一覧の前の文。 -/
+def openInputStart : String :=
+  "This node reads or changes these tables, which the pipeline does not make, directly or through a view, at a place where Flowtract does not recognise a condition that satisfies a demand for a partition filter: ["
+
+/-- 意味: `openInputNote` の、テーブルの一覧の後の文。 -/
+def openInputEnding : String :=
+  "]. Confirm outside that none of them demands one (require_partition_filter), or that each such place has the condition on the partitioning column: BigQuery refuses a statement without it. If this node is a view, the places are the queries that read it."
+
 /-- The declaration of an input table cannot say that the table demands a partition filter.
 
-意味: パイプラインの作らないテーブル `t` を、その列に関わる条件なしで読むか変える文があるとき、外で確かめること。 -/
-def openInputNote (t : String) : String := "The table " ++ t ++
-  ", which the pipeline does not make, is read or changed at a place without any condition on a column by which it may be partitioned. Confirm outside that it does not demand a partition filter (require_partition_filter): BigQuery would refuse the statement."
+意味: パイプラインの作らないテーブル `ts` を読むか変えるところに、絞り込みの要求を満たすと分かる条件が無いとき、外で確かめること。 -/
+def openInputNote (ts : List String) : String := openInputStart ++ ", ".intercalate ts ++ openInputEnding
+
+/-- 意味: 文が書きもする、宣言されたテーブル `source` を、LIKE、COPY、CLONE の元にするとき、外で確かめること。列と制限は `ScopeTable.thereNotes` が挙げる。`filter` は、パーティションの条件の要求も引き継ぐこと。 -/
+def thereTakenNote (source : String) (filter : Bool) : String :=
+  "A script makes a table from " ++ source ++ " with LIKE, COPY or CLONE, and also writes " ++ source ++ ". The new table takes over its settings. Confirm outside that it has no expiration" ++
+    if filter then " and demands no partition filter." else "."
 
 /-- 意味: 新しいテーブルの設定に、期限があること。 -/
 def setsExpiry (os : List RawOption) : Bool := os.any fun o => o.2.1 == "expiration_timestamp" && !constantNull o.2.2.1.msg
@@ -1629,6 +1641,7 @@ def ScopeTable.optioned : ScopeTable → List RawOption → SplitForm × Bool �
 パイプラインのノードが作るテーブルなら、すべてのノードを読んだ後にそれを確かめ、外のテーブルなら、外で確かめる前提とする（`Translate.takenFault?`、`Translate.takenPremises`）。 -/
 def Scope.inherited (s : Scope) (what name source : String) (cols : List (String × Ty)) (os : List RawOption) : V (ScopeTable × Scope) :=
   let mode := roundingOf "default_rounding_mode" os
+  let heir := if (filterWritten os).isNone then some name else none
   if source == name then notCovered what ("the table " ++ name ++ " itself") "another table"
   else match s.table? source with
     | some t =>
@@ -1637,8 +1650,10 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
         .ok ({ t with name := name, made := true },
           { s with
             copied := s.copied ++ [source]
+            -- a source that took the demand for a partition filter over itself hands it on
+            assumed := s.assumed ++ (if t.filtered.isNone && heir.isSome then t.laid.2.toList else []).map fun first => (first, (true, heir), [])
             fading := s.fading ++ if s.fading.contains source then [name] else []
-            notes := s.notes ++ (if mode.isSome then [] else roundingNotes name ((t.cols.map (·.1)).zip t.limits)) ++ (if (filterWritten os).or t.filtered == some true && !demandsFilter os then [filterNote name] else []) ++ if t.expires then [
+            notes := s.notes ++ (if t.made || source == s.target then [] else [thereTakenNote source heir.isSome]) ++ (if mode.isSome then [] else roundingNotes name ((t.cols.map (·.1)).zip t.limits)) ++ (if (filterWritten os).or t.filtered == some true && !demandsFilter os then [filterNote name] else []) ++ if t.expires then [
               what ++ " " ++ source ++ " makes the table " ++ name ++ ", which takes over the expiry of " ++ source ++
                 ". Confirm outside that the script ends before that time: every later statement finds the table still there."] else [] })
       else refuse (.inconsistent "ResolvedCreateTableStmtProto" ("the columns of " ++ source ++ " are not those that were declared"))
@@ -1647,7 +1662,7 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
       else if source.toList.contains '*' then notCovered what ("the wildcard table " ++ source) "one table"
       else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, none, false, (([], []), some source), true⟩, { s with
         copied := s.copied ++ [source]
-        assumed := s.assumed ++ [(source, (mode.isSome, filterWritten os == some false), [])] })
+        assumed := s.assumed ++ [(source, (mode.isSome, heir), [])] })
 
 mutual
 /-- 意味: 式から、列に付いた番号と、その列のテーブルの名前を除いたもの。同じ列でも、文ごとに違う番号が付く。 -/
@@ -1808,7 +1823,7 @@ def Scope.replacing (s : Scope) (asks temp : Bool) (name : String) (new : Option
 テーブルから分かるなら、加えるものは無い（`splitReasons` と `expiryReasons` が調べる）。 -/
 def Scope.needing (s : Scope) (filter timed : Bool) (laid : SplitForm) : Scope :=
   { s with assumed := s.assumed ++ match laid with
-    | (([], _), some source) => (if filter then [(source, (true, true), [.split false])] else []) ++ if timed then [(source, (true, true), [.split true])] else []
+    | (([], _), some source) => (if filter then [(source, (true, none), [.split false])] else []) ++ if timed then [(source, (true, none), [.split true])] else []
     | _ => [] }
 
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
@@ -2275,7 +2290,7 @@ def ScopeTable.holds (t : ScopeTable) (a : RawAction) : Option String := ((t.tou
 （`Translate.Done.handsOn`）。丸め方は、作る文のところで確かめるので、ここでは問わない。 -/
 def ScopeTable.borrowed (t : ScopeTable) (actions : List RawAction) : List Taken :=
   match t.laid.2, actions.filterMap t.touches with
-  | some source, n :: ns => [(source, (true, true), (n :: ns).map fun x => .free x.1 x.2)]
+  | some source, n :: ns => [(source, (true, none), (n :: ns).map fun x => .free x.1 x.2)]
   | _, _ => []
 
 /-- 意味: 分割かクラスタ化に使われた列を、操作が消さず、名前も型も変えないことの検査。 -/
@@ -3314,14 +3329,24 @@ def Scope.shortLived (s : Scope) (m : Msg) : List ReadRefusal :=
         "a body that calls functions that stay"
   else []
 
-/-- 意味: UPDATE、DELETE、MERGE の文 `c` が、前からある、対象のほかのテーブルを、その列に関わる条件（WHERE、ON、WHEN の句の AND）なしで変えるとき、外で確かめること。`s` は、文の前に見えるもの。 -/
+/-- **A change of rows that is sure to satisfy a demand for a partition filter**, whichever way the target may be partitioned by the column.
+
+意味: テーブル `t` の行を変える文 `d` が、`t` の分割できる 1 つの列を、WHERE か ON の `AND` でつないだ条件で定数と比べ、文の中で `t` を読むほかのところも、その列を同じように絞っていること。
+INSERT と TRUNCATE は、対象についての条件が要らないので、`t` を読むところだけを見る。 -/
+def Dml.sure (t : Target) (d : Dml) : Bool :=
+  let within (key : Option String) (es : List Expr) := Expr.allPruned t.name key es
+  let by_ (c : Col) (e : Expr) (es : List Expr) := e.prunes.contains c.id && within (some c.name) (e :: es)
+  let keys := t.cols.filter (·.type.splits)
+  match d with
+  | .truncate => true
+  | .insert ss => (none :: keys.map (some ·.name)).any fun k => ss.all fun s => s.1.pruned t.name k [] && within k s.2
+  | .update e sets => keys.any fun c => by_ c e (sets.filterMap id)
+  | .delete e => keys.any fun c => by_ c e []
+  | .merge s e cs => keys.any fun c => s.pruned t.name (some c.name) [] && by_ c e (cs.flatMap fun x => x.cond :: x.act.getD [])
+
+/-- 意味: 行を変える文 `c` が、前からある、対象のほかのテーブルについて、絞り込みの要求を満たすと分からないとき（`Dml.sure`）、外で確かめること。`s` は、文の前に見えるもの。 -/
 def Scope.changedOpen (s : Scope) : Command → List String
-  | .dml t d =>
-    let free := match d with
-      | .update cond _ | .delete cond => cond.idle t.ids
-      | .merge _ on cs => on.idle t.ids && cs.all fun c => c.side == .source || c.cond.idle t.ids
-      | .insert _ | .truncate => false
-    if free && t.name != s.target && (s.table? t.name).any (!·.made) then [openInputNote t.name] else []
+  | .dml t d => if d.sure t || t.name == s.target || !(s.table? t.name).any (!·.made) then [] else [openInputNote [t.name]]
   | .gated _ c => s.changedOpen c
   | _ => []
 

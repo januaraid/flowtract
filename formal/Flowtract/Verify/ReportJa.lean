@@ -547,15 +547,17 @@ def keptTemplate : Template where
   en := ["If the table ", Translate.keptEnding]
   ja := ["表 ", " が実行の前からあれば、その分割とクラスタ化は、操作の CREATE TABLE IF NOT EXISTS の文に書かれたものと同じである。この文は、前からある表（操作の以前の版が作ったものなど）を、そのまま残す。後の文は、この文に書かれたとおりの表として読む。BigQuery は、日付か時刻で分割されていない表に partition_expiration_days を設定することと、分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを拒む。"]
 
-/-- 意味: パイプラインの外のテーブルを LIKE、COPY、CLONE の元にすることについての前提（`Translate.takenNote`）。入るのは、元のテーブル。 -/
-def takenTemplate : Template where
-  en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEnding]
-  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無く、列の中の項目と要素にも NOT NULL、長さ、桁数が無いこと、その表に既定の丸め方と期限が無く、パーティションの条件を求める設定も無いことを、外部で確認する。"]
+/-- 意味: パイプラインの外のテーブルを LIKE、COPY、CLONE の元にすることについての前提（`Translate.takenNote`）。入るのは、元のテーブル。`own` は、新しい表を作る文が既定の丸め方を自分で書くこと、
+`filter` は、パーティションの条件の要求を引き継ぐこと。 -/
+def takenTemplate (own filter : Bool) : Template where
+  en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEnding own filter]
+  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無く、列の中の項目と要素にも NOT NULL、長さ、桁数が無いこと、その表に" ++
+    (if own then "" else "既定の丸め方と") ++ "期限が無" ++ (if filter then "く、パーティションの条件を求める設定も無" else "") ++ "いことを、外部で確認する。"]
 
-/-- 意味: `takenTemplate` の、新しい表を作る文が既定の丸め方を自分で書くときのもの。 -/
-def takenOwnTemplate : Template where
-  en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEndingOwn]
-  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無く、列の中の項目と要素にも NOT NULL、長さ、桁数が無いこと、その表に期限が無く、パーティションの条件を求める設定も無いことを、外部で確認する。"]
+/-- 意味: `takenTemplate` の、元の表を、同じスクリプトが書きもするときのもの（`GoogleSql.Tree.thereTakenNote`）。 -/
+def thereTakenTemplate (filter : Bool) : Template where
+  en := ["A script makes a table from ", " with LIKE, COPY or CLONE, and also writes ", ". The new table takes over its settings. Confirm outside that it has no expiration" ++ if filter then " and demands no partition filter." else "."]
+  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作り、元の表 ", " に書きもする。新しい表は、元の表の設定を引き継ぐ。元の表に期限が無" ++ (if filter then "く、パーティションの条件を求める設定も無" else "") ++ "いことを、外部で確認する。"]
 
 /-- 意味: LIKE、COPY、CLONE の元の、宣言された列についての前提（`Translate.takenColumnsNote`）。入るのは、元のテーブルと、列の一覧。 -/
 def takenColumnsTemplate : Template where
@@ -639,10 +641,12 @@ def filterTemplate : Template where
   en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["CREATE TABLE で作る表 ", " は、パーティションの絞り込みを要求する。この表を読むどのクエリも、パーティションの列だけによる条件で絞り込んでいること。そうでないクエリは失敗する。"]
 
-/-- 意味: 入力テーブルが、パーティションの絞り込みを要求しないことについての前提。入るのは、テーブル。 -/
+/-- 意味: 入力テーブルが、パーティションの絞り込みを要求しないことについての前提（`GoogleSql.Tree.openInputNote`）。入るのは、テーブルの一覧。 -/
 def openInputTemplate : Template where
-  en := ["The table ", ", which the pipeline does not make, is read or changed at a place without any condition on a column by which it may be partitioned. Confirm outside that it does not demand a partition filter (require_partition_filter): BigQuery would refuse the statement."]
-  ja := ["パイプラインが作らない表 ", " を、分割の列でありうるどの列にも条件を付けずに、読むか変える所がある。この表が、パーティションの絞り込みを要求しないこと（require_partition_filter）を、外部で確認する。要求するなら、BigQuery はその文を断る。"]
+  en := ["This node reads or changes these tables, which the pipeline does not make, directly or through a view, at a place where Flowtract does not recognise a condition that satisfies a demand for a partition filter: [",
+    "]. Confirm outside that none of them demands one (require_partition_filter), or that each such place has the condition on the partitioning column: BigQuery refuses a statement without it. If this node is a view, the places are the queries that read it."]
+  ja := ["このノードは、パイプラインが作らない次の表を、直接に、またはビューを通して読むか変えるが、パーティションの絞り込みの要求を満たすと Flowtract に分かる条件が無い所がある：[",
+    "]。どの表も絞り込みを要求しないこと（require_partition_filter）か、そのような所のどれにも、分割の列についての条件があることを、外部で確認する。条件が無ければ、BigQuery はその文を断る。このノードがビューなら、その所とは、ビューを読むクエリである。"]
 
 /-- 意味: 要件の文が引く、SQL の読まない、宣言されたテーブルについての文（`Verify.unreadNamesText`）。入る名前は、テーブルの一覧。 -/
 def unreadTemplate : Template where
@@ -670,7 +674,7 @@ statement that is passed over, and that of a table that demands a partition filt
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
   schemaTemplates ++
-  [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate, takenOwnTemplate, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
+  [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
     historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
