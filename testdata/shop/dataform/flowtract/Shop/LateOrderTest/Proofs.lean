@@ -52,14 +52,14 @@ theorem assumed {_ : RunMoment} {cx : Counterexample} {o c : Table} (ho : cx.db 
     exact stateSatisfies_holds.2 fun t h => by cases hc.symm.trans h; exact kc
 
 theorem lateOrder_refutes : Program.postRefutes Goals.program [] everyOrder [ordersKeyed, currentKeyed] lateOrder :=
-  ⟨by decide, postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl)
+  ⟨by decide, postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl)
     (assumed rfl rfl (keyed_of rfl (by decide)) (keyed_of rfl (by decide))) (by same_run) fun h => by
       obtain ⟨r, hr, e⟩ := h _ rfl _ (List.mem_cons_of_mem _ (List.mem_singleton.2 rfl))
       cases List.mem_singleton.1 hr
       cases e⟩
 
 theorem cancelledOrder_refutes : Program.postRefutes Goals.program [] noneCancelled [ordersKeyed, currentKeyed] cancelledOrder :=
-  ⟨by decide, postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl)
+  ⟨by decide, postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl)
     (assumed rfl rfl (keyed_of rfl (by decide)) (keyed_of rfl (by decide))) (by same_run) fun h =>
       h _ (List.mem_singleton.2 rfl) rfl⟩
 
