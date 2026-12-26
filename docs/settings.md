@@ -25,9 +25,9 @@
 
 | 場所 | 受け付ける形 |
 | --- | --- |
-| Dataform の `additionalOptions`、dbt の `max_staleness`、`expiration_timestamp` | 1 つの値（文字列、数、`INTERVAL …`、`[…]` など） |
+| Dataform の `additionalOptions`、dbt の `max_staleness`、`expiration_timestamp` | そのオプションが受け付ける種類の、1 つの値（下の表） |
 | dbt の `hours_to_expiration` | 0 以上の整数 |
-| dbt の `refresh_interval_minutes`、`partition_expiration_days` | 数 |
+| dbt の `refresh_interval_minutes`、`partition_expiration_days` | 0 より大きい数 |
 | dbt の `require_partition_filter`、`enable_change_history`、`enable_refresh` | 真偽値 |
 | dbt の `kms_key_name` | 引用符も `\` も含まない文字列 |
 | 強制される契約の列（ビューも） | 名前 1 つと、型 1 つ |
@@ -37,6 +37,19 @@
 | dbt の Python の関数の `runtime_version`、`entry_point`、`packages` | 引用符も `\` も含まない文字列 |
 | dbt のシードの `column_types` | 型 1 つ |
 | dbt のデータベース、スキーマ、テーブルの名前（最新の版のためのビューの名前も） | `.`、引用符、`$`、`\`、`*`、制御文字（改行など）を含まない文字列。ソースのテーブルの名前は、最後の 1 文字が `*` でもよい（ワイルドカードテーブル） |
+
+ツールは `OPTIONS` の値も書かれたとおりに文に入れるので、文字列の値には、文字列の中にも引用符が要る（`"description": "'orders of the shop'"`）。引用符が無ければ、テーブルを作る文がどの実行でも失敗する。引用符の無い 1 語（`orders`）だけは、BigQuery が `description` で受け付ける。`friendly_name` では確かめていないので、外で確認する前提として挙げる。
+
+| オプション | 受け付ける値 |
+| --- | --- |
+| `description`、`friendly_name`、`kms_key_name`、`default_rounding_mode` | 引用符で囲んだ文字列 1 つ。テーブルの説明は 16,384 文字まで、列の説明は 1,024 文字まで（ほかの場所に書く説明も） |
+| `labels` | `[('team', 'sales'), …]`。64 組まで。キーと値は、BigQuery が許すもの |
+| `enable_change_history`、`require_partition_filter`、`enable_refresh`、`allow_non_incremental_definition` | `true` か `false` |
+| `partition_expiration_days`、`refresh_interval_minutes` | 0 より大きい数。指数の書き方は読まない |
+| `expiration_timestamp` | `TIMESTAMP '…'` か、`TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)` の形 |
+| `max_staleness` | `INTERVAL 4 HOUR` か `INTERVAL '4:0:0' HOUR TO SECOND` の形 |
+
+どのオプションにも `NULL` は書ける（BigQuery は、そのオプションを無視する）。ほかの式（`CONCAT(…)` など）は、正しく動くものでも断る。
 
 dbt が 2 度送るもののために、次のものは断る（4）。
 
@@ -81,7 +94,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | --- | --- | --- | --- |
 | `labels` | 1 | テーブルに付く名札 | |
 | `preserveGovernanceControls` | 1 | コマンドラインのツールは使わない。マネージドのサービスは、同じクエリで新しいテーブルを作って名前を入れ替える | |
-| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。テーブルを作る文のどれかの結果に、その名前の、式が受け付ける型の列が無ければ、`translate` が断る。前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
+| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。整数の範囲は、幅が 0 以下のもの、終わりが始まり以下のもの、分割が 10,000 を超えるものも断る（dbt の `partition_by.range` も）。テーブルを作る文のどれかの結果に、その名前の、式が受け付ける型の列が無ければ、`translate` が断る。前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
 | `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。テーブルを作る文のどれかの結果に、その名前の、クラスタリングできる型の列が無ければ、`translate` が断る。前提: 既存のテーブルのクラスタリングが、宣言と同じである |
 | `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。変換（`translate`）は、文が分割の列を定数と比べて絞っていると分かれば、そのノードの警告を外し、検証しないクエリについての前提だけを残す。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
 | `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。条件の外の行は、更新先と一致しない | 更新の宣言 |
@@ -101,6 +114,8 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `default_rounding_mode` | 2（文書が挙げる 2 つの丸め方を、引用符で囲んだ定数で書いていなければ断る） | 作成の文に入る。後の文が加える、桁数の指定（`NUMERIC(P, S)`）のある列に書く値の丸め方を決める | 作成の文の設定として、形式モデルに入れる。前提: 増分テーブルが前からあれば、その既定の丸め方が同じである（更新の文は、後から書き加えた設定を付けない） |
 | `max_staleness` | 4 | 読む側が、最後の変更より古い行を見ることがある | |
 | そのほか | 4 | 表に無い | |
+
+論理ビュー（`type: view`）で使えるのは、`description`、`friendly_name`、`labels`、`expiration_timestamp` だけである。ほかのオプションは、ツールがビューを作る文に書き、BigQuery がその文を拒むので、断る。マテリアライズドビューのオプションの表は、また別にある。
 
 ### 列とアクションの記述（`columns`、`actionDescriptor`）
 

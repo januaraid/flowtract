@@ -257,16 +257,21 @@ theorem Dataform.texts_alone {t : Json} (h : Dataform.valueProblems t = [])
     cases hq : Dataform.partitionColumn s with
     | some _ => rfl
     | none => simp [hne, hq] at this
-  · have := hc s hs
+  · have := hc.1 s hs
     cases hq : clauseColumns s with
     | some _ => rfl
     | none => simp [hq] at this
   · have := List.filterMap_eq_nil_iff.1 (ho o h1) _ hk
-    cases hv : optionValue s with
-    | true => exact accepted_texts_alone (.inl hv)
-    | false => simp [Json.str?, hv] at this
+    cases hv : optionFits k s with
+    | true => exact option_fits_alone hv
+    | false =>
+      simp only [Json.str?, hv, Bool.false_eq_true, ite_false] at this
+      split at this <;> cases this
 
 theorem Dataform.option_reason {o : Json} {x : String × String} (hx : x ∈ Dataform.optionProblems o) : x.1 ≠ "actionDescriptor.compilationMode" := by
+  have typed : ∀ a b : String, "not " ++ a ++ " (Dataform writes the text into OPTIONS as it is, and BigQuery refuses the statement): bigquery.additionalOptions." ++ b ≠
+      "actionDescriptor.compilationMode" := fun a b e => by
+    have := congrArg (fun s => s.toList.head?) e; simp [String.toList_append] at this
   have apart : ∀ k : String, "not a plain value: bigquery.additionalOptions." ++ k ≠ "actionDescriptor.compilationMode" ∧
       "not a text: bigquery.additionalOptions." ++ k ≠ "actionDescriptor.compilationMode" := fun k =>
     ⟨fun e => by have := congrArg (fun s => s.toList.head?) e; simp [String.toList_append] at this,
@@ -274,8 +279,13 @@ theorem Dataform.option_reason {o : Json} {x : String × String} (hx : x ∈ Dat
   obtain ⟨kv, -, hx⟩ := List.mem_filterMap.1 hx
   split at hx
   · split at hx
-    · cases hx
-    · cases hx; exact (apart _).1
+    · split at hx
+      · simp only [Option.some.injEq] at hx; subst hx
+        exact fun e => by have := congrArg (fun s => s.toList.head?) e; simp [String.toList_append] at this
+      · cases hx
+    · split at hx <;> simp only [Option.some.injEq] at hx <;> subst hx
+      · exact typed _ _
+      · exact (apart _).1
   · cases hx; exact (apart _).2
 
 theorem Dataform.nested_options {t : Json} (h : ∀ x ∈ Dataform.nestedUnsupported t, x.1 = "actionDescriptor.compilationMode") {o : Json}

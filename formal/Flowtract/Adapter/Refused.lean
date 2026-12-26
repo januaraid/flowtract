@@ -66,11 +66,17 @@ def option (key name : String) (kinds : List String) : Never :=
 
 end Never
 
+/-- 意味: テーブルかマテリアライズドビューのオプションのうち、論理ビューには無いもの。 -/
+def viewLacks : List String :=
+  ["enable_change_history", "kms_key_name", "require_partition_filter", "partition_expiration_days", "default_rounding_mode", "max_staleness",
+    "enable_refresh", "refresh_interval_minutes", "allow_non_incremental_definition"]
+
 /-- 意味: 受け付けられない設定の規則の一覧。 -/
 def nevers : List Never :=
   [.mergeColumns, .clusterEmpty, .partitionEmpty, .dateByHour, .batchGranularity, .materializedFilter,
     .viewHistory] ++
-  ["require_partition_filter", "partition_expiration_days", "default_rounding_mode", "enable_change_history"].map fun k =>
-    .option ("bigquery.additionalOptions." ++ k) k ["materialized view"]
+  (["require_partition_filter", "partition_expiration_days", "default_rounding_mode", "enable_change_history"].map fun k =>
+    .option ("bigquery.additionalOptions." ++ k) k ["materialized view"]) ++
+  viewLacks.map fun k => .option ("bigquery.additionalOptions." ++ k) k ["view"]
 
 end Flowtract.Adapter
