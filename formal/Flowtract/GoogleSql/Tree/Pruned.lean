@@ -1,6 +1,5 @@
 import Flowtract.GoogleSql.Tree.Stages
 import Flowtract.GoogleSql.Tree.Mentions
-import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.Script.Local
 
 /-!
@@ -11,12 +10,39 @@ references the partitioning column only (docs: querying-partitioned-tables, "Req
 statement has one is written in the statement, so it is decided here and is no premise.
 
 `Scan.pruned` says yes only for the forms the page names as examples of partition elimination: the column alone, or inside a truncation or a
-conversion to DATE, compared with a constant expression. A truncation counts for DATE_TRUNC of a DATE and TIMESTAMP_TRUNC of a TIMESTAMP only:
+conversion to DATE, compared with a value that is fixed before the query runs (`Expr.beforehand`). A truncation counts for DATE_TRUNC of a DATE and TIMESTAMP_TRUNC of a TIMESTAMP only:
 DATETIME_TRUNC is not among the functions the page names, BigQuery was seen to refuse a filter that consists of it, and the other two do the same
 when they are given a DATETIME. For another form it says no, which means that it is not known.
 -/
 
 namespace Flowtract.GoogleSql.Tree
+
+/-- BigQuery was seen to refuse a filter that compares with `RAND()` or with a scalar subquery, and to accept constants, variables and `CURRENT_DATE()`.
+Another function than these leaves the premise, so a missing name costs one line of a report.
+
+意味: 引数の値が実行の前に決まっていれば、値も決まっている関数の、解析器での名前。日付と時刻の計算と、整数や文字列の簡単な計算である。現在の日付と時刻は、1 つの問い合わせの中で変わらないので入る。 -/
+def beforehandFns : List String :=
+  ["current_date", "current_datetime", "current_timestamp", "date", "datetime", "timestamp", "date_add", "date_sub", "date_trunc", "date_diff", "datetime_add", "datetime_sub",
+    "datetime_trunc", "timestamp_add", "timestamp_sub", "timestamp_trunc", "last_day", "date_from_unix_date", "timestamp_seconds", "timestamp_millis", "timestamp_micros",
+    "parse_date", "parse_datetime", "parse_timestamp", "format_date", "format_datetime", "format_timestamp", "$interval", "$extract", "$extract_date",
+    "$add", "$subtract", "$multiply", "$unary_minus", "div", "mod", "concat", "$concat_op", "if", "ifnull", "coalesce", "least", "greatest"].map ("GoogleSQL:" ++ ·)
+
+mutual
+/-- 意味: 値が、問い合わせを実行する前に決まっている式。定数、スクリプトの変数、それらから `beforehandFns` の関数と、型の変換と、STRUCT の組み立てと取り出しで計算したもの。変数の読み取りは、変数のテーブルを読むサブクエリか、
+条件が 2 つ以上を読むときに入力の行に足した列（`addVariables`、列のテーブルの名前が変数のもの）の形をしている。 -/
+def Expr.beforehand : Expr → Bool
+  | .lit .. => true
+  | .col c false => Core.isVariable c.table
+  | .call f _ as => beforehandFns.contains f.name && Expr.allBeforehand as
+  | .cast _ a _ => a.beforehand
+  | .makeStruct _ as => Expr.allBeforehand as
+  | .getField _ a _ => a.beforehand
+  | .subquery _ "SCALAR" [] none (.table _ n _ _) => Core.isVariable n
+  | _ => false
+def Expr.allBeforehand : List Expr → Bool
+  | [] => true
+  | a :: as => a.beforehand && Expr.allBeforehand as
+end
 
 /-- 意味: 列だけの式か、DATE か TIMESTAMP の列をその型の関数で切り捨てるか、列を DATE に変えるだけの式なら、その列の識別番号。 -/
 def Expr.onlyColumn? : Expr → Option ColId
@@ -24,17 +50,17 @@ def Expr.onlyColumn? : Expr → Option ColId
   | .cast (.simple "DATE") (.col c false) _ => some c.id
   | .call f _ (.col c false :: as) =>
     if (f.name == "GoogleSQL:date" || f.name == "GoogleSQL:date_trunc" && c.type == .simple "DATE" ||
-        f.name == "GoogleSQL:timestamp_trunc" && c.type == .simple "TIMESTAMP") && as.all (·.rowless) then some c.id else none
+        f.name == "GoogleSQL:timestamp_trunc" && c.type == .simple "TIMESTAMP") && as.all (·.beforehand) then some c.id else none
   | _ => none
 
-/-- 意味: 条件が絞る列の識別番号。`AND` でつないだ条件のうち、1 つの列だけを定数と比べるものの、その列。 -/
+/-- 意味: 条件が絞る列の識別番号。`AND` でつないだ条件のうち、1 つの列だけを、実行の前に決まっている値（`Expr.beforehand`）と比べるものの、その列。 -/
 def Expr.prunes : Expr → List ColId
   | .call f _ as =>
     if f.name = "GoogleSQL:$and" then every as
     else if ["$equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in"].any (fun n => f.name == "GoogleSQL:" ++ n) then
       match as with
-      | [a, b] => if b.rowless then a.onlyColumn?.toList else if a.rowless then b.onlyColumn?.toList else []
-      | a :: bs => if bs.all (·.rowless) then a.onlyColumn?.toList else []
+      | [a, b] => if b.beforehand then a.onlyColumn?.toList else if a.beforehand then b.onlyColumn?.toList else []
+      | a :: bs => if bs.all (·.beforehand) then a.onlyColumn?.toList else []
       | [] => []
     else []
   | _ => []
@@ -80,13 +106,13 @@ def TvfArg.allPruned : List TvfArg → Bool
   | .relation s _ :: as => s.pruned [] && TvfArg.allPruned as
   | .model .. :: as => TvfArg.allPruned as
 /-- 意味: 走査の中で、テーブル `t` を読むところが、どれも、`t` の列 `key` を絞る条件の下にあること。`cs` は、外側の `WHERE` の条件が絞っている列の
-識別番号。条件は、内部結合と、外部結合の行を残すほうの側と、`UNNEST` との結合を通り抜けるが、副問い合わせ、集約などは通り抜けない。 -/
+識別番号。条件は、変数の値を足すだけの射影と、内部結合と、外部結合の行を残すほうの側と、`UNNEST` との結合を通り抜けるが、副問い合わせ、集約などは通り抜けない。 -/
 def Scan.pruned : List ColId → Scan → Bool
   | _, .singleRow _ | _, .withRef .. | _, .recursiveRef _ => true
   | _, .recursive _ b st => Scan.sidesPruned b && Scan.sidesPruned st
   | cs, .table h n _ _ => n != t || h.all.any fun c => c.id ∈ cs && some c.name.toLower == key.map (·.toLower)
   | cs, .filter _ i a => i.pruned (a.prunes ++ cs) && a.pruned
-  | _, .project _ cs i => Expr.columnsPruned cs && i.pruned []
+  | cs, .project _ es i => Expr.columnsPruned es && i.pruned (if es.all fun e => Core.isVariable e.1.table then cs else [])
   | cs, .join _ k l r none _ => l.pruned (if k = "INNER" ∨ k = "LEFT" then cs else []) && r.pruned (if k = "INNER" ∨ k = "RIGHT" then cs else [])
   | cs, .join _ k l r (some a) _ => l.pruned (if k = "INNER" ∨ k = "LEFT" then cs else []) && r.pruned (if k = "INNER" ∨ k = "RIGHT" then cs else []) && a.pruned
   | _, .aggregate _ i ks as => i.pruned [] && Expr.columnsPruned ks && Agg.columnsPruned as
@@ -116,6 +142,29 @@ def Scan.sidesPruned : List (Scan × List Col) → Bool
 def Scan.entriesPruned : List (String × Scan) → Bool
   | [] => true
   | (_, s) :: es => s.pruned [] && Scan.entriesPruned es
+end
+
+mutual
+/-- BigQuery was seen to accept a MERGE that inserts, with the filter in ON, where the source reads a table, and to refuse it where the source is a row of constants,
+also when a value of that row is a subquery on a table.
+
+意味: 走査の行が、テーブル（スクリプトの変数のものではない）を FROM で読んだものであること。式の中のサブクエリが読むテーブルは数えない。`UNION` などでは、どの側もそうであること。`ws` は、`WITH` の問い合わせのうち、そうであるものの名前。
+テーブル関数と再帰は、そうであると認めない。 -/
+def Scan.fromTable (ws : List String) : Scan → Bool
+  | .table _ n _ _ => !Core.isVariable n
+  | .withRef _ n => ws.contains n
+  | .withs _ es q => q.fromTable (Scan.entriesFrom ws es)
+  | .join _ _ l r _ _ => l.fromTable ws || r.fromTable ws
+  | .setOp _ _ is => Scan.sidesFrom ws is
+  | .array _ (some i) .. | .filter _ i _ | .project _ _ i | .aggregate _ i _ _ | .grouping _ i .. | .keyed _ _ i | .analytic _ i _ | .pivot _ i .. | .unpivot _ i .. | .sample _ i ..
+  | .orderBy _ i _ | .limit _ i _ _ => i.fromTable ws
+  | .singleRow _ | .array _ none .. | .recursive .. | .recursiveRef _ | .tvf .. => false
+def Scan.sidesFrom (ws : List String) : List (Scan × List Col) → Bool
+  | [] => true
+  | (s, _) :: is => s.fromTable ws && Scan.sidesFrom ws is
+def Scan.entriesFrom (ws : List String) : List (String × Scan) → List String
+  | [] => ws
+  | (n, s) :: es => Scan.entriesFrom (if s.fromTable ws then n :: ws else ws.filter (· != n)) es
 end
 
 /-- 意味: 走査が、`COPY` か `CLONE` の文の、元の読み取りであること（`copyAlias`）。`CREATE TABLE … AS FROM t` の、テーブルの読み取りだけの問い合わせは、これに当たらない。 -/

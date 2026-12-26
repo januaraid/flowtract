@@ -3787,7 +3787,7 @@ constants. A comparison with a column of the source is no filter.
 
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
 MERGE では、`ON` が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
-句があるのは、ソースがテーブルを読むときに限る。 -/
+句があるのは、ソースの行が、FROM で読んだテーブルのものであるとき（`Scan.fromTable`）に限る。 -/
 def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
   let by_ (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && some c.name.toLower == key.map (·.toLower)
   match d with
@@ -3799,7 +3799,7 @@ def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
       | _ => false
     (never || by_ on) && cs.all fun c => match c.side with
       | .both => !never
-      | .source => never || s.mentions.any (!Core.isVariable ·)
+      | .source => never || s.fromTable []
       | .target => by_ c.cond
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/
