@@ -24,6 +24,8 @@ reading_phrase asClassesOf (c : Bool) (os : List Obstacle) : "変換の成否が
   note "妨げが無く変換できたときは「範囲内」だけ。それ以外は、妨げの区分をすべて。" := classesOf c os
 reading_noun asBase (sha : ByteArray → String) : "診断の始まりで決まったもの（識別値の計算は{sha}）"
   note "受け付けたコマンドライン、読み取った成果物、使うスキーマ、診断するノード。" := Base sha
+reading_phrase asBaseSentFor {sha : ByteArray → String} (b : Base sha) (x : String) : "ノード{x}が、ビューの前後の文だけを持つものなら、そのビューの名前（始まりは{b}）" note "ほかのノードでは、値なし。" := b.sentFor x
+reading_phrase asBaseShown {sha : ByteArray → String} (b : Base sha) (x : String) : "ノード{x}について示す名前（始まりは{b}）" note "ビューの前後の文だけを持つノードなら、ビューの名前。" := b.shown x
 reading_phrase asBaseNodes {sha : ByteArray → String} (b : Base sha) : "{b}の診断するノードの一覧" := b.nodes
 reading_phrase asBaseTemplate {sha : ByteArray → String} (b : Base sha) : "{b}の、対象によらない translate への引き渡し" := b.template
 reading_phrase asBaseInv {sha : ByteArray → String} (b : Base sha) : "{b}の受け付けたコマンドライン" := b.inv
@@ -212,6 +214,7 @@ reading_phrase asByName {α : Type} (f : α → String) (xs : List α) : "{xs}�
   note "同じ名前が複数あれば、並びで最初のもの。" := Lookup.byName f xs
 reading_phrase asClosureOk (deps : String → List String) (node ext : String → Bool) (t : String) (c : List String) :
   "{c}が{t}の依存閉包として正しいかどうか（依存先は{deps}、ノードかは{node}、外部の入力かは{ext}）" := Lookup.closureOk deps node ext t c
+reading_phrase asJoinSent (f : String → Option String) (rs : List NodeReport) : "診断の並び{rs}のうち、ビューの前後の文だけのノードのものを、そのビュー（{f}による）の診断にまとめたもの" := joinSent f rs
 reading_phrase asNodeSort (r : NodeReport) : "{r}に書かれた、テーブルかビューかなどの別" := r.sort
 reading_phrase asSortTest : "テストかアサーション" := NodeSort.test
 reading_phrase asNodeClasses (r : NodeReport) : "{r}の、ノードとしての区分の一覧" := r.classes

@@ -291,7 +291,8 @@ External obligations (not established by Lean):
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
     order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
-    names of tables (`hookText_rendered`, `Dbt.hook_names_dependency`). That dbt renders these forms so — the name in
+    names of tables (`hookText_rendered`, `Dbt.hook_names_dependency`), `target` and `model` by what the entries of the artifact show, and `invocation_id` by a variable with
+    any value of the form of a UUID; what a macro of the project may change in them is a stated premise (`Dbt.hookWarnings`). That dbt renders these forms so — the name in
     `relation_name`, a comment to nothing, every other character as written, apart from white space at both ends —, that it
     takes only a macro or package of the project before its own words, and that a disabled Dataform operation sends
     nothing while its dependents wait for what it depends on, was read in the sources of the examined versions and
@@ -662,7 +663,8 @@ formal model. What it rests on and does not establish:
   types of their pages (`Translate.ownFunctions`). The other names of types in the documentation (INTEGER and the like) are declared to it as
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
   The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
-  the answer unchanged (`Tree.createdQuery_keeps`). That BigQuery refuses no other setting than the module and the rules for new tables do was compared
+  the answer unchanged (`Tree.createdQuery_keeps`). For an enforced contract of dbt two options are added to that statement for the comparison of the columns
+  (`Adapter.contractOptions`); that dbt compares the columns as `Tree.dbtDifferences` says was read in the source of dbt-bigquery 1.12.5. That BigQuery refuses no other setting than the module and the rules for new tables do was compared
   with some statements and is assumed.
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
@@ -863,10 +865,11 @@ formal model. What it rests on and does not establish:
   (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
   (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
 * **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits
-  after its point, a NUMERIC with more digits than fit and a negative exponent). A constant that is one text or one number is accepted only with the value the model reads
-  from the same characters; in an array, a STRUCT or a cast of a cast the value is not compared, and only forms are accepted that both are taken to read alike
-  (`GoogleSql.Tree.read_folded`, `GoogleSql.Tree.Folds.alike`). Trusted: that list of forms; that the model reads a text as BigQuery does; and what the analyzer computes from a value that is
-  no text, a FLOAT64 written as a STRING among them.
+  after its point, and, by a defect of the build for 32 bits, every text to NUMERIC with an exponent below -9, which it reads as 0). A constant that is one text or one number under any casts is accepted only with the value the model's
+  casts give; where the model gives none, and in an array or a STRUCT, the value is not compared, and only forms are accepted that both are taken to read alike
+  (`GoogleSql.Tree.read_folded`, `GoogleSql.Tree.readAlike`). Trusted: that list of forms, by which a text that does not begin like a date (`dddd-d`) or a time (`d:d`) is none for
+  either, `20240105` and `2024/01/05` among them; that a constant for which the analyzer gives neither a place nor a written type was made from no text; that the casts of the model are
+  those of BigQuery; and what the analyzer computes where the model settles nothing, a FLOAT64 written as a STRING among them.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
@@ -920,7 +923,8 @@ formal model. What it rests on and does not establish:
   and does not read declared constraints, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
-  listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract (`Adapter.Dbt.foreignPremises`). Which types and how many columns a key
+  listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract
+  and for the primary key that a table made with LIKE, COPY or CLONE takes over (`Translate.keyPremises`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. A declared constraint is never
   taken as a premise automatically, its mere existence adds no item to confirm outside,
   and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported

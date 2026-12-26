@@ -15,7 +15,7 @@ is proved about them is in `Tree.Script.Equiv`.
   the row is written and a clause applies to a second row of the join (`severalActs`, in the branch of an IF that is taken), and
   possible where a clause applies and the row has a second row in the join (`severalRows`, in a branch that is never taken: an engine
   may evaluate a subquery there, `Expr.Ev.early`).
-* A value that does not fit its column makes a scalar subquery with two rows as well (`Scan.limited`).
+* A value that does not fit its column makes a call of `ERROR` fail (`Scan.limited`).
 
 The queries use only forms whose meaning is fixed (IF, CASE, subqueries), and ROW_NUMBER, IS NULL, LENGTH and `>` (`Plain`).
 -/
@@ -65,16 +65,14 @@ def Scan.plus (s : Scan) (cs : List (Col × Expr)) : Scan := .project (hd (s.hea
 /-- 意味: 走査の行をつなげたもの。 -/
 def unionOf (cs : List Col) (is : List (Scan × List Col)) : Scan := .setOp ⟨cs, false, []⟩ "UNION_ALL" is
 
-/-- 意味: 2 行からなる走査。`b` は、使ってよい識別番号。 -/
-def twoRows (b : ColId) : Scan :=
-  let c := new b "two" intT
-  unionOf [c] (List.replicate 2 (.project (hd [c]) [(c, num 1)] (.singleRow (hd [])), [c]))
+/-- 意味: `ERROR` に渡す、列の制限に合わない値についての文。 -/
+def unfit : Expr := .lit (.simple "STRING") (.string "a value does not fit the column it is written to: NULL where NOT NULL is demanded, or a value that is too long") false 0
 
-/-- **A value that fails exactly where `bad` is TRUE**: a scalar subquery with two rows.
+/-- **A value that fails exactly where `bad` is TRUE**: a call of `ERROR`, and no subquery. Such a row is certain to fail, and a failure inside a subquery
+would be one that is only possible.
 
 意味: 列 `bad` が TRUE の行で実行時エラーになり、そのほかの行で NULL になる式。 -/
-def failIf (b : ColId) (bad : Col) : Expr :=
-  .subquery intT "SCALAR" [(bad, false)] none (.filter (hd [new b "two" intT]) (twoRows b) (out bad))
+def failIf (bad : Col) : Expr := ifE intT (at_ bad) (.call (fn "GoogleSQL:error") intT [unfit]) (nullOf (new bad.id "guard" intT))
 
 /-- 意味: 列の値が長さの制限より長ければ TRUE、そうでなければ `rest`。 -/
 def tooLong (c : Col) (rest : Expr) : Option Nat → Expr
@@ -93,7 +91,7 @@ def misfit : List (Col × Limit) → Expr
 def Scan.limited (s : Scan) (b : ColId) (when_ : Expr) (vs : List Col) (ls : List Limit) : Scan :=
   if ls.all (· = {}) then s else
     let bad := new b "bad" boolT
-    (s.plus [(bad, ifE boolT when_ (misfit (vs.zip ls)) no)]).plus [(new (b + 1) "guard" intT, failIf (b + 2) bad)]
+    (s.plus [(bad, ifE boolT when_ (misfit (vs.zip ls)) no)]).plus [(new (b + 1) "guard" intT, failIf bad)]
 
 /-- 意味: 列の並びと同じ名前と型の、新しい列。 -/
 def fresh (b : ColId) (cs : List Col) : List Col := cs.zipIdx.map fun c => new (b + c.2) c.1.name c.1.type

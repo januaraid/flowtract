@@ -177,7 +177,7 @@ SQL_CASES = [
     # (Flowtract.GoogleSql.Tree.PermittedConstant) may reach a translated query.
     ("folded-safe-cast-host-zone.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE SAFE_CAST('2020-01-01 00:00:00 localtime' AS TIMESTAMP) IS NULL"},
      VALID_ORDERS, "The filter of mart.valid_orders asks whether a SAFE_CAST to TIMESTAMP of a text with a host-style time zone name is NULL (the analyzer folds the cast).", UNSUPPORTED),
-    ("folded-cast-chain-to-int64.json", {"valid_orders": f"SELECT order_id, SAFE_CAST(SAFE_CAST(SAFE_CAST('2020-01-01 localtime' AS TIMESTAMP) AS STRING) AS INT64) AS x FROM {ORDERS}"},
+    ("folded-cast-chain-to-int64.json", {"valid_orders": f"SELECT order_id, SAFE_CAST(SAFE_CAST(SAFE_CAST('2020-01-01 00:00:00 localtime' AS TIMESTAMP) AS STRING) AS INT64) AS x FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs an INT64 made by a chain of SAFE_CASTs through TIMESTAMP and STRING, with a host-style time zone name.", UNSUPPORTED),
     ("folded-cast-to-bool.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE CAST('true' AS BOOL)"},
      VALID_ORDERS, "The filter of mart.valid_orders is an explicit cast of a text to BOOL, which the analyzer folds to a literal: one cast of a plain constant, a form that is accepted.", DELIVERED),
@@ -191,6 +191,16 @@ SQL_CASES = [
      VALID_ORDERS, "mart.valid_orders outputs a SAFE_CAST to NUMERIC of 5e-10, written as a text.", UNSUPPORTED),
     ("folded-numeric-exponent-number.json", {"valid_orders": f"SELECT order_id, CAST(5e-10 AS NUMERIC) AS x FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs a cast to NUMERIC of the number 5e-10.", UNSUPPORTED),
+    ("folded-casts-of-numbers.json", {"valid_orders": f"SELECT order_id, CAST(1 AS BOOL) AS b, CAST(1e6 AS INT64) AS m, CAST(-1.5 AS INT64) AS i, CAST(100.0 AS INT64) AS h FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs casts of numbers to BOOL and INT64.", DELIVERED),
+    ("folded-offsets.json", {"valid_orders": f"SELECT order_id, TIMESTAMP '2024-01-05 10:00:00+0900' AS a, SAFE_CAST('2024-01-05 +09' AS TIMESTAMP) AS b, SAFE_CAST('2024-01-05 UTC' AS TIMESTAMP) AS c, SAFE_CAST('2024-01-05 10:00:00 +09:00' AS TIMESTAMP) AS d, CAST('nan' AS FLOAT64) AS n FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs constants of texts with offsets from UTC (BigQuery reads the first two and gives NULL for a zone name directly behind a date and for a blank between a time and an offset), and NaN.", DELIVERED),
+    ("folded-lines.json", {"valid_orders": f"SELECT order_id, '''one\r\ntwo''' AS a, r'''one\r\n\\two''' AS b FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs texts of two lines, written in a file whose lines end with CR LF (the text has LF).", DELIVERED),
+    ("folded-negative-zero.json", {"valid_orders": f"SELECT order_id, CAST(-(0.0) AS STRING) AS a, CAST(-0e0 AS STRING) AS b FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs a negative zero as a text, which BigQuery writes with or without its sign, depending on the form.", UNSUPPORTED),
+    ("folded-texts-beside-types.json", {"valid_orders": f"SELECT order_id, JSON '{{\"url\": \"https://a.b\", \"day\": \"2024-01-05\"}}' AS j, [STRUCT(DATE '2024-01-31' AS d, '2024-Q1' AS q, '10:30 AM' AS t)] AS a, DATE_ADD(DATE '2024-01-31', INTERVAL 7 DAY) AS w, 'delivered' AS s FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs a JSON with an address and a date in its texts, and typed constants beside texts that begin like a date or a time.", DELIVERED),
     ("folded-values-that-agree.json", {"valid_orders": f"SELECT order_id, SAFE_CAST('2024-01-05T10:00:00.123456Z' AS TIMESTAMP) AS t, SAFE_CAST('15e-1' AS NUMERIC) AS n, SAFE_CAST('x' AS INT64) AS i, [DATE '2024-01-31', '2024-02-29'] AS d FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs constants computed from texts that the model reads as the analyzer does.", DELIVERED),
     ("cast-format-time-zone.json", {"valid_orders": f"SELECT order_id, CAST(CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING FORMAT 'HH24' AT TIME ZONE 'Asia/Tokyo') AS INT64) AS x FROM {ORDERS}"},
@@ -414,6 +424,7 @@ def key(*columns, **more):
 NOT_NULL = dict(type="not_null")
 SELECTED = f"SELECT %s, customer_id, amount_cents FROM {ORDERS}"
 STG = P + "staging.stg_orders"
+STG_SELECTED = f"SELECT %s, customer_id, amount_cents, DATE '2026-01-01' AS order_date, TIMESTAMP '2026-01-01 00:00:00+00' AS updated_at FROM {ORDERS}"
 # (directory name, change of the manifest, target, what was changed, outcome); the target reads external inputs only
 DBT_CASES = [
     ("contract", model(), VALID_ORDERS, "The contract of mart.valid_orders is enforced (the control of the cases below).", DELIVERED),
@@ -437,6 +448,24 @@ DBT_CASES = [
     ("view-contract", model(name="stg_orders"), STG, "The contract of the view staging.stg_orders is enforced.", DELIVERED),
     ("view-contract-unknown-type", model(("varchar",), name="stg_orders"), STG, "The contract of the view gives a column the type varchar.", UNSUPPORTED),
     ("view-contract-misspelt-type", model(("int46",), name="stg_orders"), STG, "The contract of the view gives a column the type int46.", UNSUPPORTED),
+    ("contract-length", model(("numeric(10,2)", "string(2)", "int64"), f"SELECT CAST(order_id AS NUMERIC) AS order_id, 'a' AS customer_id, amount_cents FROM {ORDERS}"), VALID_ORDERS,
+     "Two columns of the contract have a precision and a length; the query has a NUMERIC and a STRING. dbt compares neither.", DELIVERED),
+    ("contract-length-of-another-type", model(("numeric(10,2)", "int64", "int64")), VALID_ORDERS, "The contract says NUMERIC(10,2) and the query INT64.", UNSUPPORTED),
+    ("contract-more-columns-in-the-query", model(("numeric(3,1)", "int64", "int64"), SELECTED % "NUMERIC '1.5' AS order_id, order_id AS other"), VALID_ORDERS,
+     "The query has a column more than the contract, one column of which has a precision.", UNSUPPORTED),
+    ("contract-star", model(code=f"SELECT * FROM {ORDERS}"), VALID_ORDERS, "The query is SELECT * of a table with more columns than the contract.", UNSUPPORTED),
+    ("contract-name-in-other-letters", model(code=f"SELECT order_id, customer_id, amount_cents AS Amount_Cents FROM {ORDERS}"), VALID_ORDERS,
+     "A column of the query has the name of the contract in other letters (upper and lower case).", UNSUPPORTED),
+    ("contract-other-order", model(code=f"SELECT amount_cents, order_id, customer_id FROM {ORDERS}"), VALID_ORDERS, "The query has the columns of the contract in another order.", DELIVERED),
+    ("contract-pipe-drop", model(code=f"FROM {ORDERS} |> SELECT order_id, customer_id, amount_cents, order_id AS other |> DROP other"), VALID_ORDERS,
+     "The query drops its fourth column with a pipe operator.", DELIVERED),
+    ("contract-pipe-more-columns", model(code=f"FROM {ORDERS} |> SELECT order_id, customer_id, amount_cents, order_id AS other"), VALID_ORDERS, "The same without the DROP.", UNSUPPORTED),
+    ("view-contract-name-in-other-letters", model(code=STG_SELECTED % "order_id AS Order_Id", name="stg_orders"), STG, "A column of the view has the name of the contract in other letters.", UNSUPPORTED),
+    ("view-contract-array", model(("array<int64>",), STG_SELECTED % "[order_id] AS order_id", name="stg_orders"), STG, "A column of the view and of its contract is an ARRAY<INT64>.", DELIVERED),
+    ("view-contract-array-of-another-type", model(("array<float64>",), STG_SELECTED % "[order_id] AS order_id", name="stg_orders"), STG, "The contract says ARRAY<FLOAT64>, the view has ARRAY<INT64>.", UNSUPPORTED),
+    ("view-contract-struct", model(("struct<b int64, a string(3)>",), STG_SELECTED % "STRUCT('x' AS a, order_id AS b) AS order_id", name="stg_orders"), STG,
+     "The contract has the fields of a STRUCT in another order, one with a length; dbt compares the fields by name.", DELIVERED),
+    ("view-contract-struct-with-another-field", model(("struct<b int64>",), STG_SELECTED % "STRUCT(order_id AS a) AS order_id", name="stg_orders"), STG, "A field of a STRUCT has another name in the contract.", UNSUPPORTED),
     ("description-with-emoji", model(enforced=False, persist_docs={"relation": True}, description="orders \U0001F4E6"), VALID_ORDERS, "The description of mart.valid_orders has an emoji, and persist_docs writes it.", UNSUPPORTED),
     ("description-written", model(enforced=False, persist_docs={"relation": True}, description="orders \u6ce8\u6587"), VALID_ORDERS, "The same with other characters.", DELIVERED),
     ("cluster-by-reserved-word", model(enforced=False, cluster_by=["group"]), VALID_ORDERS, "The model is clustered by `group`, written without backquotes.", UNSUPPORTED),

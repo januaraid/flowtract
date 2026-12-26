@@ -97,7 +97,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
 
 def targetJson (t : TargetReport) : Json :=
   .obj [("name", .str t.name), ("kind", .str t.sort.name), ("final", .bool t.final),
-    ("classes", classesJson t.classes), ("restsOn", (t.rests.map (.obj <| restsFields t.marks ·)).getD .null), ("closure", strs t.closure), ("externalInputs", strs t.sources),
+    ("classes", classesJson t.classes), ("restsOn", (t.rests.map (.obj <| restsFields t.marks ·.shown)).getD .null), ("closure", strs (t.closure.filter (!Adapter.isSentName ·))), ("externalInputs", strs t.sources),
     ("obstacles", .arr (t.own.map (obstacleJson ""))),
     ("obstaclesOfNodes", .arr (((t.below.map (·.1)).eraseDups).map fun n =>
       .obj [("node", .str n), ("features", strs
@@ -164,7 +164,7 @@ def featureText (f : Feature) : String :=
 
 /-- 意味: 「範囲内」の対象の行に続けて書くこと。頼るものが無ければ空。どの印も、その名前で現れる。 -/
 def restsText (t : TargetReport) : List String :=
-  t.marks.map fun m => "      " ++ m.name ++ (match t.rests, m with
+  t.marks.map fun m => "      " ++ m.name ++ (match t.rests.map Rests.shown, m with
     | some r, .contract => " (" ++ toString r.contracts.length ++ "): " ++ oneLine (", ".intercalate (r.contracts.map calleeText))
     | some r, .size k => ": " ++ oneLine (", ".intercalate ((r.premises.filter (·.1 == k)).flatMap (·.2)))
     | some r, .clock => ": " ++ oneLine (", ".intercalate r.clock)
@@ -191,7 +191,7 @@ def ownText (t : TargetReport) : List String :=
 def finalLines (t : TargetReport) : List String :=
   ("  " ++ oneLine t.name ++ " — " ++ headline "below" t ++
     (if t.classes.contains .inRange then "" else
-      " [" ++ countText ((t.below.map (·.1)).eraseDups.length) "node(s) with obstacles, of " ++ toString t.closure.length ++ " in its closure]")) :: restsText t
+      " [" ++ countText ((t.below.map (·.1)).eraseDups.length) "node(s) with obstacles, of " ++ toString (t.closure.filter (!Adapter.isSentName ·)).length ++ " in its closure]")) :: restsText t
 
 /-- 意味: 対象の依存閉包のうち、妨げのある、対象以外のノード。 -/
 def blockedAbove (t : TargetReport) : List String := ((t.below.map (·.1)).eraseDups).filter (· != t.name)
@@ -383,7 +383,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
   · cases hr : t.rests with
     | none => simp [TargetReport.marks, hr] at hm
     | some r =>
-      refine ⟨_, restsFields t.marks r, rfl, ?_, List.mem_cons_self⟩
+      refine ⟨_, restsFields t.marks r.shown, rfl, ?_, List.mem_cons_self⟩
       rw [hr]
       simp only [List.mem_cons, Option.map_some, Option.getD_some, true_or, or_true]
   · by_cases hs : (b.target.isSome || t.final) = true

@@ -406,7 +406,7 @@ end
 
 example : ["DATE '2024-01-31'", "cast('2024-01-31' as date)", "CAST(NULL AS TIMESTAMP)", "[DATE '2024-01-31', '2024-02-01']",
     "TIMESTAMP '2024-01-31 00:00:00+09:00'", "TIMESTAMP '2024-01-31T00:00:00Z'", "DATETIME \"2024-01-31 00:00:00\"",
-    "TIMESTAMP '2024-01-31T12:30:00.45 Etc/UTC'", "TIMESTAMP '2024-01-31 12:30:00 Asia/Tokyo'", "TIMESTAMP '1952-01-01 Asia/Tokyo'",
+    "TIMESTAMP '2024-01-31T12:30:00.45 Etc/UTC'", "TIMESTAMP '2024-01-31 12:30:00 Asia/Tokyo'", "TIMESTAMP '1952-01-01 00:00:00 Asia/Tokyo'",
     "RANGE<DATE> '[2024-01-31, UNBOUNDED)'", "STRUCT(DATE '2024-01-31' AS d, 'Asia/Tokyo' AS zone_name)", "DATE /* first */ '2024-01-31'"].all
       (isWritten true) := by
   decide +kernel
@@ -417,7 +417,7 @@ example : ["CAST(NULL AS STRING)", "SAFE_CAST('x' AS INT64)", "- 5", "1.5e3", "'
   decide +kernel
 
 /-- A named time zone in a year of which the rules are known, and in one of which they are not. -/
-example : ["TIMESTAMP '2024-07-01 00:00:00 America/New_York'", "CAST(CAST('2020-01-01 Europe/Paris' AS TIMESTAMP) AS DATE)", "'2024-01-01T00:00:00 Etc/GMT+9'"].all
+example : ["TIMESTAMP '2024-07-01 00:00:00 America/New_York'", "CAST(CAST('2020-01-01 00:00:00 Europe/Paris' AS TIMESTAMP) AS DATE)", "'2024-01-01T00:00:00 Etc/GMT+9'"].all
       (isWritten true) ∧
     ["TIMESTAMP '1960-07-01 00:00:00 America/New_York'", "TIMESTAMP '2045-07-01 00:00:00 America/New_York'"].all (!isWritten true ·) := by
   decide +kernel
@@ -447,7 +447,7 @@ example :
 
 /-- What may go through a cast of a STRUCT, field by field: the statement names the type in between. -/
 example :
-    ["SELECT CAST(CAST(STRUCT(TIMESTAMP '2045-01-01 Europe/Paris', id) AS STRUCT<a DATETIME, b INT64>) AS STRUCT<a STRING, b INT64>).a FROM t",
+    ["SELECT CAST(CAST(STRUCT(TIMESTAMP '2045-01-01 00:00:00 Europe/Paris', id) AS STRUCT<a DATETIME, b INT64>) AS STRUCT<a STRING, b INT64>).a FROM t",
       "SELECT CAST(CAST(STRUCT('2020-01-01 00:00:00 Factory', id) AS struct <a TIMESTAMP, b INT64>) AS STRUCT<a STRING, b INT64>).a FROM t"].all
       (fun s => namesStruct s.toList && !isWritten false s) = true ∧
     namesStruct "SELECT STRUCT(DATE '2026-01-01' AS d, id), DATETIME(ts) FROM t WHERE id < 3".toList = false := by

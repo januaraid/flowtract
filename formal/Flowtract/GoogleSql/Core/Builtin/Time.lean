@@ -387,6 +387,12 @@ example : of .toTimestamp [.str "2008-12-25 15:30:00+00"] = some (some christmas
     of .timestampAt [.str "2008-12-25 07:30:00", .str "-08:00"] = some (some christmas) ∧
     of .timestampAt [.str "2008-12-25 07:30:00", .str "America/Los_Angeles"] = some (some christmas) ∧
     of .toTimestamp [.str "2008-12-25 07:30:00 America/Los_Angeles"] = some (some christmas) := by decide +kernel
+-- Observed of BigQuery: a zone name directly behind a date is an error, and so is any zone in the text beside a zone given as an argument.
+example : ["2020-01-01 UTC", "2020-01-01 Asia/Tokyo", "2020-01-01 America/New_York", "2020-01-01 00:00 UTC", "2020-01-01 00:00:00 +09:00"].all (fun s =>
+      of .toTimestamp [.str s] = none ∧ fails .toTimestamp [some (.str s)] ∧ of .timestampIn [.str s, .str "Asia/Tokyo"] = none ∧ fails .timestampIn [some (.str s), some (.str "Asia/Tokyo")]) ∧
+    ["2020-01-01 00:00:00 UTC", "2020-01-01 00:00:00+09", "2020-01-01 +09", "2020-01-01 UTC"].all (fun s =>
+      of .timestampAt [.str s, .str "Asia/Tokyo"] = none ∧ fails .timestampAt [some (.str s), some (.str "Asia/Tokyo")]) ∧
+    of .timestampIn [.str "2020-01-01 +0900", .str "UTC"] = some (some (.timestamp 1577804400000000)) := by decide +kernel
 -- A text without a zone is read in the zone given beside it; a zone in the text goes first.
 example : of .timestampIn [.str "2008-12-26 00:30:00", .str "Asia/Tokyo"] = some (some christmas) ∧
     of .timestampIn [.str "2008-12-25 15:30:00+00", .str "Asia/Tokyo"] = some (some christmas) ∧

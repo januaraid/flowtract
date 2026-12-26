@@ -139,7 +139,8 @@ reading_phrase pcRunsView (r : Adapter.Runs) : "{r}の、ほかのテーブル�
 reading_phrase pcReferences (d : Translate.Done) : "{d}の文が外部キーで指す、テーブルの名前、列の番号、キーの列の型、テーブルの列（分からなければ値なし）の一覧" := d.references
 reading_phrase pcPrimaries (e : Translate.Done) (t : String) : "{e}が残すテーブル{t}の主キーについて、実行の種類ごとに分かること"
   note "分からなければ値なし。無いと分かっていれば、内側が値なし。" := e.primaries t
-reading_phrase pcKeyFault (ds : List Translate.Done) : "ノード{ds}のどれかの外部キーが、主キーの無いと分かるテーブルか、数か型の違う列を指すときの、断る理由（無ければ値なし）" := Translate.keyFault? ds
+reading_phrase pcKeyFault (ds : List Translate.Done) : "ノード{ds}のどれかの文か強制される契約が、BigQuery の受け付けないキーを宣言するか、引き継いだ主キーの列を変えるときの、断る理由（無ければ値なし）" := Translate.keyFault? ds
+reading_phrase pcReferencesFault (ds : List Translate.Done) : "ノード{ds}のどれかの文の外部キーが、主キーの無いと分かるテーブルか、数か型の違う列を指すときの、断る理由（無ければ値なし）" := Translate.referenceFault? ds
 reading_phrase pcReferenceFault (t : String) (cs : List (String × Option Core.SqlType)) (ps : List Int) (ts : List (Option Core.SqlType)) (k : Option (Option (List String))) :
     "型が{ts}の列の外部キーが、列が{cs}のテーブル{t}の番号{ps}の列を指せない理由（指せれば値なし、主キーについて分かること：{k}）" := Tree.referenceFault? t cs ps ts k
 reading_phrase pcWritersLooked (xs : List Adapter.Writer) (n : Adapter.RawNode) : "{n}の、前後の文が書くほかのテーブルをほかにだれが書くかの記録が、{xs}の文字列を調べたとおりである" := n.Looked xs

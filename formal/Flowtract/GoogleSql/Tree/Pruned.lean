@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Stages
 import Flowtract.GoogleSql.Tree.Mentions
+import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.Script.Local
 
 /-!
@@ -248,32 +249,39 @@ def Agg.reads : Agg → List ColId
 mutual
 /-- BigQuery was seen (2026-12-26, single statements) to accept a MERGE that inserts, with the filter in ON, where the source is a table, `(SELECT MAX(k) AS k FROM u)`, a
 SELECT DISTINCT, a LEFT JOIN of tables, a UNION ALL of two reads, or a table reduced by ROW_NUMBER (with WHERE or QUALIFY), and to refuse it where the source is a row of constants, also with a subquery on a table as a value or joined with a table. So this is a closed list: tables, their joins, and what WHERE, a
-projection, GROUP BY, a window function, UNION ALL, ORDER BY, LIMIT and WITH make of them.
+projection, GROUP BY, a window function, UNION ALL, ORDER BY, LIMIT and WITH make of them. A view was seen to be looked into: one that selects a constant is refused, one over a table is accepted.
 
-意味: 走査のどの行も、テーブル（スクリプトの変数のものではない）の行から作られるときの、テーブルの列から計算した列の識別番号。定数や `UNNEST` が行を作るところがあるか、一覧に無い処理があれば「なし」。`ws` は、`WITH` の
-名前と、その列ごとに、テーブルの列から計算したものかどうか。 -/
-def Scan.tableColumns (ws : List (String × Option (List Bool))) : Scan → Option (List ColId)
-  | .table h n _ _ => if Core.isVariable n then none else some (h.all.map (·.id))
+意味: 走査のどの行も、テーブル（スクリプトの変数のものではない）の行から作られるときの、テーブルの列から計算した列の識別番号。定数や `UNNEST` が行を作るところがあるか、一覧に無い処理があれば「なし」。`vs` は、パイプラインのビューの
+名前と、テーブルの列から計算した列の名前（小文字）。`INFORMATION_SCHEMA` のビューは、中の問い合わせが分からないので「なし」。`ws` は、`WITH` の名前と、その列ごとに、テーブルの列から計算したものかどうか。 -/
+def Scan.tableColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) : Scan → Option (List ColId)
+  | .table h n _ _ =>
+    if Core.isVariable n || (n.splitOn ".").contains "INFORMATION_SCHEMA" then none else match vs.lookup (current n) with
+    | none => some (h.all.map (·.id))
+    | some cs => cs.map fun cs => (h.all.filter fun c => cs.contains c.name.toLower).map (·.id)
   | .withRef h n => (ws.lookup n).join.map fun bs => ((h.all.zip bs).filter (·.2)).map (·.1.id)
-  | .withs _ es q => q.tableColumns (Scan.entryColumns ws es)
-  | .join _ _ l r _ _ => match l.tableColumns ws, r.tableColumns ws with
+  | .withs _ es q => q.tableColumns vs (Scan.entryColumns vs ws es)
+  | .join _ _ l r _ _ => match l.tableColumns vs ws, r.tableColumns vs ws with
     | some a, some b => some (a ++ b)
     | _, _ => none
-  | .project _ cs i => (i.tableColumns ws).map fun is => is ++ (cs.filter (·.2.reads.any is.contains)).map (·.1.id)
-  | .aggregate _ i ks as => (i.tableColumns ws).map fun is => (ks.filter (·.2.reads.any is.contains)).map (·.1.id) ++ (as.filter (·.2.reads.any is.contains)).map (·.1.id)
-  | .filter _ i _ | .orderBy _ i _ | .limit _ i _ _ | .keyed _ i _ | .analytic _ i _ => i.tableColumns ws
-  | .setOp h "UNION_ALL" is => (Scan.sideColumns ws h.all.length is).map fun bs => ((h.all.zip bs).filter (·.2)).map (·.1.id)
+  | .project _ cs i => (i.tableColumns vs ws).map fun is => is ++ (cs.filter (·.2.reads.any is.contains)).map (·.1.id)
+  | .aggregate _ i ks as => (i.tableColumns vs ws).map fun is => (ks.filter (·.2.reads.any is.contains)).map (·.1.id) ++ (as.filter (·.2.reads.any is.contains)).map (·.1.id)
+  | .filter _ i _ | .orderBy _ i _ | .limit _ i _ _ | .keyed _ i _ | .analytic _ i _ => i.tableColumns vs ws
+  | .setOp h "UNION_ALL" is => (Scan.sideColumns vs ws h.all.length is).map fun bs => ((h.all.zip bs).filter (·.2)).map (·.1.id)
   | _ => none
 /-- 意味: `UNION ALL` の `n` 個の列のそれぞれが、どの側でも、テーブルの列から計算したものかどうか。テーブルの行でない行を持つ側があれば「なし」。 -/
-def Scan.sideColumns (ws : List (String × Option (List Bool))) (n : Nat) : List (Scan × List Col) → Option (List Bool)
+def Scan.sideColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (n : Nat) : List (Scan × List Col) → Option (List Bool)
   | [] => some (List.replicate n true)
-  | (s, cs) :: is => match s.tableColumns ws, Scan.sideColumns ws n is with
+  | (s, cs) :: is => match s.tableColumns vs ws, Scan.sideColumns vs ws n is with
     | some a, some bs => if cs.length = n then some ((cs.zip bs).map fun x => a.contains x.1.id && x.2) else none
     | _, _ => none
-def Scan.entryColumns (ws : List (String × Option (List Bool))) : List (String × Scan) → List (String × Option (List Bool))
+def Scan.entryColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) : List (String × Scan) → List (String × Option (List Bool))
   | [] => ws
-  | (n, s) :: es => Scan.entryColumns ((n, (s.tableColumns ws).map fun is => s.head.all.map (is.contains ·.id)) :: ws) es
+  | (n, s) :: es => Scan.entryColumns vs ((n, (s.tableColumns vs ws).map fun is => s.head.all.map (is.contains ·.id)) :: ws) es
 end
+
+/-- 意味: 問い合わせ文の出力する列のうち、テーブルの列から計算したものの名前（小文字）。行がテーブルの行から作られると分からなければ「なし」（`Scan.tableColumns`）。 -/
+def Stmt.tableOutput (vs : List (String × Option (List String))) (s : Stmt) : Option (List String) :=
+  (s.scan.tableColumns vs []).map fun is => (s.output.filter (is.contains ·.2.id)).map (·.1.toLower)
 
 section
 

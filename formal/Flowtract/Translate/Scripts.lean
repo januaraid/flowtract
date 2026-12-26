@@ -1,4 +1,5 @@
 import Flowtract.Translate.Stops
+import Flowtract.Translate.Places
 import Flowtract.Translate.Declare
 import Flowtract.Adapter.Library
 import Flowtract.GoogleSql.Tree.Stages
@@ -76,7 +77,7 @@ def jobPlaces (n : Adapter.RawNode) (path : String) : List GoogleSql.Tree.JobTex
 what the reading of a tree asks for outside of it.
 
 意味: スクリプトの読み取りに渡すもの。`tables` は、宣言された依存先のテーブル。`sources` は、ジョブごとの、もとの文字列の並び（`jobPlaces`）で、文の場所を書くためだけに使う。`own` は、ツールが
-設定から書く、テーブルを作る文（`RawNode.creations`）。 -/
+設定から書く、テーブルを作る文（`RawNode.creations`）。`queries` は、作者の書いた問い合わせと呼び名（`authored`）で、解析器の文の中の場所を書くためだけに使う。 -/
 structure Desk where
   ds : Descriptors
   responses : List Response
@@ -87,6 +88,7 @@ structure Desk where
   path : String
   sources : List GoogleSql.Tree.JobTexts
   own : List String
+  queries : List (String × String)
 
 /-- 意味: `j` 番目のジョブの、もとの文字列の並び。 -/
 def Desk.joined (t : Desk) (j : Nat) : GoogleSql.Tree.JobTexts := t.sources.getD j {}
@@ -238,9 +240,9 @@ the text. An author's statement with the same text does the same.
 意味: 文 `it` の答え `m` のうち、文の意味として読むもの。ツールが設定から書いた文なら、`OPTIONS` を除いたもの（`Tree.undecorated`）。 -/
 def Desk.view (t : Desk) (it : GoogleSql.Tree.Script.Item) (m : Msg) : Msg := if t.own.contains it.whole then GoogleSql.Tree.undecorated m else m
 
-/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことを確かめる。 -/
+/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことと、クエリの列が、強制される契約の列と同じであること（`Tree.contractReasons`）を確かめる。 -/
 def Desk.reads (t : Desk) (s : Scope) (it : GoogleSql.Tree.Script.Item) (m : Msg) : GoogleSql.Tree.V (List Command × Scope) :=
-  GoogleSql.Tree.withReasons (if t.own.contains it.whole then GoogleSql.Tree.tableReasons it.sql m else []) (readItem t.env s it (t.view it m))
+  GoogleSql.Tree.withReasons (if t.own.contains it.whole then GoogleSql.Tree.tableReasons it.sql m ++ GoogleSql.Tree.contractReasons m else []) (readItem t.env s it (t.view it m))
 
 theorem Desk.reads_item {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
     readItem t.env s it (t.view it m) = .ok x := (GoogleSql.Tree.withReasons_ok.1 h).2
@@ -263,7 +265,7 @@ theorem Desk.reads_tables {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Ite
   obtain ⟨h1, h2⟩ := GoogleSql.Tree.withReasons_ok.1 h
   unfold Desk.view at h2
   split at h2
-  · rename_i ho; rw [ite_eq_left ho] at h1; exact GoogleSql.Tree.tables_ok h1
+  · rename_i ho; rw [ite_eq_left ho] at h1; exact GoogleSql.Tree.tables_ok (List.append_eq_nil_iff.1 h1).1
   · exact readItem_tables h2
 
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
@@ -302,26 +304,39 @@ inductive Replay where
   | wait (requests : List Request)
   | read (commands : List Command) (scope : Scope) (exchanges : List (Request × ByteArray × List (String × String)))
 
+/-- 意味: 「テーブルが見つからない」という解析器のメッセージに書かれた、テーブルの名前（引用符を除く）。ほかのメッセージでは「なし」。 -/
+def tableNotFound? (message : String) : Option String :=
+  match message.splitOn "Table not found: " with
+  | _ :: rest :: _ => some (String.ofList ((rest.toList.takeWhile fun c => c != ' ' && c != ';').filter (· != '`')))
+  | _ => none
+
+/-- An operation that only deletes from its own table and inserts into it says nowhere what the table is. Declaring it as an input is refused, because the operation makes it.
+
+意味: ノード `name` の文が、自分のテーブルを、まだ在ると分からない所で読むか変えることを述べる、断る理由の見出し。 -/
+def ownAbsent (name : String) : String :=
+  "a statement that reads or changes " ++ name ++ ", the table of this node itself, where the statements before it do not say that the table is there. An operation that changes its own table in every run has to begin with CREATE TABLE IF NOT EXISTS and the columns: " ++
+    "Flowtract then reads the statements for a run without the table and for a run with it. To declare the table as an input or a dependency does not help"
+
 /-- The text of `SET s = e` for a variable without a written type begins with an IF of Flowtract (`givenText`), so the message of the analyzer speaks of an IF the script does not have.
 
-意味: 解析器が文 `it` を断ったことの見出し。型を書かずに宣言した変数への代入で、値の型が変数の型に合わないときは、解析器の文が道具の書いた `IF` についてのものなので、
-その代入のことを述べる。
+意味: 解析器がノード `node` の文 `it` を断ったことの見出し。型を書かずに宣言した変数への代入で、値の型が変数の型に合わないときは、解析器の文が道具の書いた `IF` についてのものなので、
+その代入のことを述べる。見つからないテーブルがノード自身のものなら、そのことを述べる（`ownAbsent`）。
 
 例: `DECLARE s DEFAULT 1; SET s = '5';` では、変数 `s` への代入。 -/
-def rejectedItem (it : GoogleSql.Tree.Script.Item) (text : String) : String :=
+def rejectedItem (node : String) (it : GoogleSql.Tree.Script.Item) (text : String) : String :=
   let own := text.startsWith "No matching signature for function IF" && (GoogleSql.Lex.lex it.whole.toList).all (·.upper != "IF")
   let assigned (to : String) : String :=
     "the assignment to " ++ to ++ " of a value whose type does not fit the variable. The DECLARE names no type, so the variable has the type of its DEFAULT; the IF in the message is Flowtract's way to compare the two types, and the SQL has none. An explicit CAST in the SET says which conversion is meant"
   match own, it.kind with
   | true, .set name => assigned ("the variable " ++ name)
   | true, .fields names => assigned ("one of the variables " ++ ", ".intercalate names)
-  | _, _ => rejectedFeature text
+  | _, _ => if tableNotFound? text = some node then ownAbsent node else rejectedFeature text
 
 /-- 意味: 文 `it` の要求への答え。解析器が文を断ったときの見出しのほかは、`answerOf` と同じである。 -/
 def Desk.answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) : M (Option (Msg × ByteArray)) :=
   match (t.responses.find? (·.id == r.id)).map Response.reply with
-  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem it (payloadText payload)) (payloadText payload)
-  | _ => answerOf t.ds t.responses t.node r
+  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node it (payloadText payload)) (itemPlaces t.queries it (payloadText payload))
+  | _ => answerOf t.ds t.responses t.node r (itemPlaces t.queries it)
 
 /-- 題名: 文の要求への答えが読めるのは、答えそのものが同じに読めるときである
 
@@ -336,7 +351,7 @@ theorem Desk.answer_ok {t : Desk} {it : GoogleSql.Tree.Script.Item} {r : Request
   · rename_i h
     obtain ⟨a, h1, h2⟩ := Option.map_eq_some_iff.1 h
     simp [answerOf, h1, h2, stopUnsupported]
-  · exact .rfl
+  · exact answerOf_say
 
 /-- 意味: ジョブの文を、順に読む。答えの無い文があれば、要求を集める。その文が、後の文に見えるものを変えるなら、そこで止まる。 -/
 def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Request → M Replay
@@ -358,7 +373,7 @@ def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
   | _, s, [] => .ok (.read [] s [])
   | j, s, text :: texts => do
     let r ← t.parse j text
-    match ← answerOf t.ds t.responses t.node r with
+    match ← answerOf t.ds t.responses t.node r (jobPlacesIn t.queries (t.joined j) text) with
     | none => .ok (.wait [r])
     | some (m, payload) =>
       match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
@@ -392,8 +407,8 @@ inductive Jobs (t : Desk) : Nat → Scope → List String → List Command → S
       GoogleSql.Tree.Script.items t.served (t.joined j) text m = .ok its → Items t j 0 s its cs s' → Jobs t (j + 1) s'.nextJob texts cs' s'' →
       Jobs t j s (text :: texts) (cs ++ cs') s''
 
-theorem answered_of {ds : Descriptors} {rs : List Response} {n : String} {r : Request} {m : Msg} {payload : ByteArray}
-    (h : answerOf ds rs n r = .ok (some (m, payload))) : Answered ds rs r m :=
+theorem answered_of {ds : Descriptors} {rs : List Response} {n : String} {r : Request} {m : Msg} {payload : ByteArray} {say : String → String}
+    (h : answerOf ds rs n r say = .ok (some (m, payload))) : Answered ds rs r m :=
   let ⟨resp, h1, h2, h3⟩ := answerOf_some h
   ⟨resp, payload, h1, h2, h3⟩
 

@@ -616,7 +616,7 @@ def passedTemplates : List Template :=
     passedOverTemplate GoogleSql.Tree.clearEffect "分割の期限（無くす）", absentTemplate, fadeTemplate, alterTemplate true true, alterTemplate true false, alterTemplate false true, alterTemplate false false]
   ts.map (·.shortened) ++ ts.map (·.shortenedOnly) ++ ts
 
-/-- 意味: 文の場所（`GoogleSql.Tree.linePlace` と `Adapter.placeName`）の形のすべて。入るのは、行、文字の位置、同じ役割の文字列の中の番号。 -/
+/-- 意味: 文の場所（`GoogleSql.Tree.lineSpot` と `Adapter.placeName`）の形のすべて。入るのは、行、文字の位置、同じ役割の文字列の中の番号。 -/
 def placeTemplates : List Template :=
   let roles : List (Option Adapter.Role × String × String) :=
     [(some .before, "成果物がクエリの前に実行する ", " 番目の SQL"), (some .after, "成果物がクエリの後に実行する ", " 番目の SQL"),

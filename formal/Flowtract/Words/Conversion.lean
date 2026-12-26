@@ -115,8 +115,8 @@ reading_phrase treeLiterals (m : Proto.Msg) : "{m}の中の定数の一覧（ど
 reading_phrase treePermitted (sql : String) (l : Proto.Msg) : "{l}は、SQL：{sql}の中で、受け付ける形に書かれた定数である"
   note "SQL の中のその場所の文字が、受け付ける書き方の一覧にある。場所を持たない定数は、日付や時刻を含まないものに限る。型が書かれた定数なら、SQL の全体が受け付ける書き方であることも求める。"
   := Tree.PermittedConstant sql l
-reading_phrase treeValueAgrees (sql : String) (l : Proto.Msg) : "SQL：{sql}の中の{l}の値は、モデルが同じ文字を読んだ値と違わないと分かっている"
-  note "1 つの文字列か数だけから成り、書かれた型が定数の型で、読み方が決まる定数では、値は、モデルが読んだ値（読めない文字列では NULL）である。ほかの定数では、中のどの文字列と数も、解析器と BigQuery が同じに読むと分かっている形をしている。場所の無い、型が書かれた定数では、SQL の全体について、そのことを求める。"
+reading_phrase treeValueAgrees (sql : String) (l : Proto.Msg) : "SQL：{sql}の中の{l}の値は、モデルが同じ書き方から計算した値と違わないと分かっている"
+  note "1 つの文字列か数と、それを包む型の変換だけから成り、モデルの変換で結果が決まる定数では、値は、その結果（失敗する変換では NULL）である。ほかの定数では、中のどの文字列と数も、解析器と BigQuery が同じに読むと分かっている形をしている。場所の無い、型が書かれた定数では、SQL の全体について、そのことを求める。"
   := Tree.ValueAgrees sql l
 reading_phrase treeStructLiterals (m : Proto.Msg) : "{m}の中の、STRUCT(…) を作る式の中にある定数の一覧（どの深さにあるものも含む）" := Tree.structLiterals m
 reading_phrase treeStructConstant (sql : String) (l : Proto.Msg) :
@@ -222,6 +222,7 @@ reading_phrase stepFixed (sha : ByteArray → String) (i : Translate.StepInput) 
 reading_phrase answersOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (env : Tree.Env)
     (tables : List Schema.Table) (node sql : String) (s : Tree.Stmt) :
     "{s}は、ノード{node}の SQL：{sql}をテーブル：{tables}と契約：{cs}のもとで解析する要求への、{rs}にある答えを、{ds}と{env}で読んだものである"
+  note "答えの中のどのテーブルの名前も、その SQL に書かれたとおりである。"
   := Translate.Answers ds rs cs env tables node sql s
 
 

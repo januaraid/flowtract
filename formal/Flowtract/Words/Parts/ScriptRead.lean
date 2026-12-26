@@ -98,12 +98,14 @@ reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.jo
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
 reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (un : Option (List Tree.Saved)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List Tree.Taken) (ks : List (String × String)) (rp : List (String × Option Tree.SplitForm)) (aw : Option Tree.RoundRow) (ps an : List String) (te : List Tree.ScopeTemplate) (kf : List (String × Tree.KeyFact)) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、次の文が変数に入れる FOR の行：{aw}、これまでに作られた手続きの名前：{ps}、契約の効果で置き換えた処理の名前：{an}、解析器が本体を展開する関数：{te}、主キーと外部キーについて分かっていること：{kf}からなる、文から見える範囲"
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、次の文が変数に入れる FOR の行：{aw}、これまでに作られた手続きの名前：{ps}、契約の効果で置き換えた処理の名前：{an}、解析器が本体を展開する関数：{te}、主キーと外部キーについて分かっていること：{kf}からなる、文から見える範囲"
   := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp aw ps an te kf
 reading_phrase srdScopeKeys (s : Tree.Scope) : "{s}の、主キーと外部キーについて分かっていることの一覧" := s.keys
 reading_noun srKeyFact : "テーブルのキーについて分かること" := Tree.KeyFact
 reading_phrase srKeyFresh : "新しく作られ、キーは無い" := Tree.KeyFact.fresh
-reading_phrase srKeyUnsure : "ほかのテーブルをもとに作られ、キーは分からない" := Tree.KeyFact.unsure
+reading_phrase srKeyUnsure : "前から在ったかもしれず、キーは分からない" := Tree.KeyFact.unsure
+reading_phrase srKeyTook (t : String) : "テーブル{t}をもとに LIKE、COPY、CLONE で作られ、主キーを引き継ぐ" := Tree.KeyFact.took t
+reading_phrase srForeignFault (n t : String) : "テーブル{n}の外部キーが、名前だけを見てテーブル{t}を指せない理由（指せれば値なし）" := Tree.foreignFault? n t
 reading_phrase srKeyKnown (k : Option String) (cs : Option (List String)) : "キー{k}（値なしは主キー）の列：{cs}（値なしは、そのキーが無い）" := Tree.KeyFact.key k cs
 reading_phrase srKeyRefers (t : String) (ps : List Int) (ts : List (Option Core.SqlType)) (cs : Option (List (String × Option Core.SqlType))) : "型が{ts}の列の外部キーが、テーブル{t}（列：{cs}）の番号{ps}の列を指す" := Tree.KeyFact.refers t ps ts cs
 reading_phrase srKeyTouched (c : String) (ks : List (Option String)) : "前の実行のキーが残りうるときに、列{c}を変えた（無いと分かっていたキー：{ks}）" := Tree.KeyFact.touched c ks
@@ -282,7 +284,7 @@ reading_phrase srdSetOptions (s : Tree.Scope) (p : Option String) (w : Bool) (n 
 reading_phrase srdColumnLimit (e : Option Bool) (c : Tree.RawColumn) : "{c}の NOT NULL と長さと桁数と丸め方の指定から決まる、列に書ける値の制限（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.columnLimit e c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
   note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c
-reading_phrase srdNamedKinds (s : Tree.Scope) : "{s}のうち、読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた種類の並び" := s.kinds
+reading_phrase srdNamedKinds (s : Tree.Scope) : "{s}のうち、GRANT と ALTER の、対象の名前と、文に書かれた種類の並び" := s.kinds
 reading_phrase srdAssumed (s : Tree.Scope) : "{s}のうち、引き継ぐものがスクリプトから分からない、LIKE、COPY、CLONE の元のテーブル" := s.assumed
 reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) (os : List Tree.RawOption) :
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（文に書かれた設定：{os}、受け付けなければ断る理由）"

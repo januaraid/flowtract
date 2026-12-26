@@ -123,6 +123,11 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/folded-long-fraction-array.json` | The filter of mart.valid_orders reads an array of DATETIME of which one text has seven digits after the point of the second. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-numeric-exponent.json` | mart.valid_orders outputs a SAFE_CAST to NUMERIC of 5e-10, written as a text. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-numeric-exponent-number.json` | mart.valid_orders outputs a cast to NUMERIC of the number 5e-10. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-casts-of-numbers.json` | mart.valid_orders outputs casts of numbers to BOOL and INT64. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/folded-offsets.json` | mart.valid_orders outputs constants of texts with offsets from UTC (BigQuery reads the first two and gives NULL for a zone name directly behind a date and for a blank between a time and an offset), and NaN. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/folded-lines.json` | mart.valid_orders outputs texts of two lines, written in a file whose lines end with CR LF (the text has LF). | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/folded-negative-zero.json` | mart.valid_orders outputs a negative zero as a text, which BigQuery writes with or without its sign, depending on the form. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-texts-beside-types.json` | mart.valid_orders outputs a JSON with an address and a date in its texts, and typed constants beside texts that begin like a date or a time. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/folded-values-that-agree.json` | mart.valid_orders outputs constants computed from texts that the model reads as the analyzer does. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/cast-format-time-zone.json` | mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/system-time-as-of.json` | mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time; the project declares no such version. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
@@ -198,6 +203,19 @@ need no other compile result.
 | `dbt/view-contract/` | The contract of the view staging.stg_orders is enforced. | `flowtract-fixture.staging.stg_orders` | delivered (0) |
 | `dbt/view-contract-unknown-type/` | The contract of the view gives a column the type varchar. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
 | `dbt/view-contract-misspelt-type/` | The contract of the view gives a column the type int46. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
+| `dbt/contract-length/` | Two columns of the contract have a precision and a length; the query has a NUMERIC and a STRING. dbt compares neither. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/contract-length-of-another-type/` | The contract says NUMERIC(10,2) and the query INT64. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-more-columns-in-the-query/` | The query has a column more than the contract, one column of which has a precision. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-star/` | The query is SELECT * of a table with more columns than the contract. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-name-in-other-letters/` | A column of the query has the name of the contract in other letters (upper and lower case). | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/contract-other-order/` | The query has the columns of the contract in another order. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/contract-pipe-drop/` | The query drops its fourth column with a pipe operator. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/contract-pipe-more-columns/` | The same without the DROP. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dbt/view-contract-name-in-other-letters/` | A column of the view has the name of the contract in other letters. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
+| `dbt/view-contract-array/` | A column of the view and of its contract is an ARRAY<INT64>. | `flowtract-fixture.staging.stg_orders` | delivered (0) |
+| `dbt/view-contract-array-of-another-type/` | The contract says ARRAY<FLOAT64>, the view has ARRAY<INT64>. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
+| `dbt/view-contract-struct/` | The contract has the fields of a STRUCT in another order, one with a length; dbt compares the fields by name. | `flowtract-fixture.staging.stg_orders` | delivered (0) |
+| `dbt/view-contract-struct-with-another-field/` | A field of a STRUCT has another name in the contract. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
 | `dbt/description-with-emoji/` | The description of mart.valid_orders has an emoji, and persist_docs writes it. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dbt/description-written/` | The same with other characters. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dbt/cluster-by-reserved-word/` | The model is clustered by `group`, written without backquotes. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |

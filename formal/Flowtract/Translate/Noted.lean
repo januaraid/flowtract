@@ -179,7 +179,7 @@ inductive Sent (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable)
 def Sending (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) : Prop :=
   (∃ before texts, Sent desk there n "create" before texts) ∧ (n.incremental.isSome = true → ∃ before texts, Sent desk there n "incremental" before texts)
 
-/-- 意味: 読み終えたノード `d` が、スクリプトの最後に見えるもの `s` の、記録と、LIKE、COPY、CLONE の見えない元と、テーブルと、始まるときに在るかもしれないまま置き換えるテーブルと、読み飛ばした GRANT と ALTER の対象の種類を、すべて持つこと。 -/
+/-- 意味: 読み終えたノード `d` が、スクリプトの最後に見えるもの `s` の、記録と、LIKE、COPY、CLONE の見えない元と、テーブルと、始まるときに在るかもしれないまま置き換えるテーブルと、GRANT と ALTER の対象の種類を、すべて持つこと。 -/
 structure Kept (s : Scope) (d : Done) : Prop where
   notes : s.notes ⊆ d.notes
   assumed : s.assumed ⊆ d.assumed
@@ -839,12 +839,12 @@ theorem nodeStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {g : 
     rintro ⟨d, cols, ex, rfl, hd⟩
     cases hq : queryOnly x.node with
     | true =>
-      rw [hq] at hl
+      rw [hq, ite_eq_left rfl] at hl
       have e := (queryStep_done hq hl).1
       exact ⟨d, hd, e, e, ⟨fun _ => (queryStep_noted hl).2, fun hq' => by rw [hq] at hq'; cases hq'⟩, fun hq' => (nomatch hq.symm.trans hq'),
         fun _ hs => by rw [(queryStep_noted hl).1] at hs; cases hs⟩
     | false =>
-      rw [hq] at hl
+      rw [hq, ite_eq_right (by decide)] at hl
       have e := (scriptStep_done hq hl).1
       exact ⟨d, hd, e, e, ⟨fun hq' => (nomatch hq.symm.trans hq'), fun _ => ⟨_, scriptStep_noted hl⟩⟩, fun _ => ⟨_, scriptStep_noted hl, scriptStep_free hl, scriptStep_pass hl⟩, scriptStep_said e hl⟩
 

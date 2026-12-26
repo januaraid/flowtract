@@ -57,6 +57,8 @@ inductive ReadRefusal where
   | arguments (name difference : String)
   /-- With its common table expressions put where they are read, the statement is larger than Flowtract follows (`Tree.Stmt.span`). -/
   | tooLarge (size limit : Nat)
+  /-- The columns of the query are not those of an enforced contract of dbt, or cannot be compared with them (`Tree.contractReasons`). -/
+  | enforced (difference : String)
   /-- The tree contradicts itself or the descriptors. -/
   | inconsistent (message detail : String)
   deriving DecidableEq, Repr
@@ -99,7 +101,7 @@ def ReadRefusal.describe : ReadRefusal → String
       " is not written in an accepted form: a constant with a date or a time may name no time zone but UTC, an offset such as +09:00," ++
       " or a name at the end of a time for which its rules are known (Asia/Tokyo from 1952 on, America/New_York from 1970 to 2026, …), and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"
   | .folded t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
-      " has a value the analyzer computed from a text, and BigQuery may compute another one. Write a date, a time or a number in the documented form, with at most six digits after the point of a second" ++
+      " has a value the analyzer computed, and BigQuery may compute another one. Write a date, a time or a number in the documented form, with at most six digits after the point of a second" ++
       " and, for a NUMERIC, without a negative exponent"
   | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
       " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted, nor SAFE. before it)"
@@ -116,6 +118,7 @@ def ReadRefusal.describe : ReadRefusal → String
   | .tooLarge n k => "with every common table expression put where it is read, and the input of grouping sets once per set, this statement has " ++ toString n ++
       " operations and columns; the limit is " ++ toString k ++ " (a limit of Flowtract, not an error of the SQL). A common table expression that is read several times" ++
       " counts once for every place. Make one that many others read a table or a view of its own"
+  | .enforced d => d ++ ": dbt compares them before it creates anything, and stops where they differ"
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
 /-- 意味: 断る理由の、空でない並び（木の順）。「理由なしに断る」ことは型の上であり得ない。 -/

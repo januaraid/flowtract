@@ -16,7 +16,7 @@ The check is no part of the translation: a script for which it fails is translat
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql.Tree (Scope Original ReadStmt ReadJob Spot Part VarTypes Meaning Target Control.Op Tables State Helpers entries stmtsOf typesOf)
+open Flowtract.GoogleSql.Tree (Scope Original ReadStmt ReadJob Stand Part VarTypes Meaning Target Control.Op Tables State Helpers entries stmtsOf typesOf)
 open Flowtract.GoogleSql.Tree.Control (Flow World)
 
 /-! ## Reading once more -/

@@ -287,6 +287,8 @@ structure RawNode where
   contract : List ContractColumn := []
   /-- 意味: 契約の主キーを、このノードのテーブルを作る文に書く形にしたもの（`contractColumns`）。無ければ空。 -/
   keys : List String := []
+  /-- 意味: 契約の外部キー。解析する文には書かれない。すべてのノードを読んだ後に、文が加えるキーと同じ規則で確かめる（`Translate.keyFault?`）。 -/
+  foreign : List ForeignKey := []
   /-- 意味: ツールが、テーブルかビューを作る前にクエリの列と比べる列の一覧（強制される dbt の契約）。比べなければ空。ビューでは、`contract` と違い、作る文には書かれない。 -/
   compared : List ContractColumn := []
   /-- The partition expiration the node gives its table: the rows of a partition that is old enough can disappear at any time.
@@ -308,9 +310,11 @@ structure RawNode where
   is no valid SQL is refused, and what is known of the partitioning, the clustering and the rounding after the creation is what the settings declare, in the same form as what any other
   statement declares. What the other options mean is not read from the text: the demand for a partition filter is `filterOn`, the expiration is `expires`, and the rest are premises.
 
-  意味: テーブルかビューを作る文の、列の一覧と `as` の間の文字列。設定の、分割とクラスタ化の句と、`OPTIONS`。無ければ空。断られる値は書かない。
-  例: ` partition by day cluster by customer_id options (description = 'orders')`。 -/
+  意味: テーブルを作る文の、列の一覧の後に書く、分割とクラスタ化の句。無ければ空。断られる値は書かない。
+  例: ` partition by day cluster by customer_id`。 -/
   clauses : String := ""
+  /-- 意味: テーブルかビューを作る文の `OPTIONS` に書く設定の、名前と、SQL の式としての値の文字列。断られる値は書かない。例: `description` と `'orders'`。 -/
+  options : List (String × String) := []
   /-- 意味: 前後の文が無いテーブルを作る文が、クエリを括弧で囲むこと。dbt のテーブルがそうである。例: 末尾に `;` のあるクエリは、囲むと文にならない。 -/
   wrapped : Bool := false
   /-- 意味: このノードのテーブルが、読む問い合わせに絞り込みを要求するとき、その分割の列。要求しないとき、列が分からないときは「なし」。

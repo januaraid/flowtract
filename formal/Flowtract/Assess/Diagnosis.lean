@@ -290,6 +290,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .types _ => .matter .typeOperation
   | .arguments .. | .ordered _ => .matter .contractMismatch
   | .tooLarge .. => .matter .size
+  | .enforced _ => .matter .outputColumn
   | .inconsistent .. => .matter .toolFailure
 
 /-- 意味: 断った理由が何についてのものか。シグネチャの選択肢についての理由は、その選択肢の名前では優先順位を付けられないので、文 `m` の
@@ -415,6 +416,8 @@ structure NodeReport where
   deps : List String
   /-- The declared dependencies no query of the node reads: they order the execution. -/
   unread : List String := []
+  /-- The tables that statements around the query write and that no query reads. -/
+  beside : List String := []
   parts : List PartReport
   /-- Obstacles that belong to no single query. -/
   own : List Obstacle
@@ -423,7 +426,35 @@ structure NodeReport where
   /-- The declared inputs as they are after the node, where an operation up to and including it makes them (`leftAfter`). -/
   left : List Schema.Table := []
 
+/-- **The statements around a view are told as part of the view.** The node that holds them is Flowtract's own (`Adapter.RawNode.apart`).
+
+意味: ビューの診断に、その前後の文だけのノードの診断 `ss` を加えたもの。 -/
+def NodeReport.withSent (r : NodeReport) (ss : List NodeReport) : NodeReport :=
+  if ss.isEmpty then r else
+  { r with
+    deps := r.deps.filter fun d => !ss.any (·.name == d)
+    beside := r.beside ++ ss.flatMap (·.beside)
+    own := r.own ++ ss.flatMap (·.own)
+    parts := r.parts ++ ss.flatMap fun s => s.parts.filter fun q => q.part == .statements || !q.obstacles.isEmpty }
+
 def NodeReport.obstacles (r : NodeReport) : List Obstacle := r.own ++ r.parts.flatMap (·.obstacles)
+
+theorem withSent_obstacles {r : NodeReport} {ss : List NodeReport} {o : Obstacle} (h : o ∈ r.obstacles ∨ ∃ s ∈ ss, o ∈ s.obstacles) : o ∈ (r.withSent ss).obstacles := by
+  unfold NodeReport.withSent
+  split
+  · rename_i he
+    rcases h with h | ⟨s, hs, -⟩
+    · exact h
+    · rw [List.isEmpty_iff.1 he] at hs; cases hs
+  · simp only [NodeReport.obstacles, List.mem_append, List.mem_flatMap] at h ⊢
+    rcases h with (h | ⟨q, hq, ho⟩) | ⟨s, hs, h | ⟨q, hq, ho⟩⟩
+    · exact .inl (.inl h)
+    · exact .inr ⟨q, .inl hq, ho⟩
+    · exact .inl (.inr ⟨s, hs, h⟩)
+    · refine .inr ⟨q, .inr ⟨s, hs, List.mem_filter.2 ⟨hq, ?_⟩⟩, ho⟩
+      cases e : q.obstacles with
+      | nil => rw [e] at ho; cases ho
+      | cons _ _ => simp
 
 /-- 意味: ノードの文がどれも変換できたか。クエリの無いノードは偽。 -/
 def NodeReport.converted (r : NodeReport) : Bool := !r.parts.isEmpty && r.parts.all (·.converted)
@@ -455,11 +486,11 @@ def NodeReport.underContract (r : NodeReport) : List Feature := (r.parts.flatMap
 /-! ## One query -/
 
 /-- 意味: 要求への答えを、`translate` と同じ規則（`Translate.answerOf`）で読む。 -/
-def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Analyzer.Entry) :
+def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Analyzer.Entry) (say : String → String := fun s => s) :
     M (Option (Proto.Msg × ByteArray)) :=
   match pool[id]? with
   | none => .ok none
-  | some reply => Translate.answerOf p.descriptors [⟨id, reply⟩] node ⟨id, entry, ByteArray.empty⟩
+  | some reply => Translate.answerOf p.descriptors [⟨id, reply⟩] node ⟨id, entry, ByteArray.empty⟩ say
 
 /-- Whether the product has no rule for a feature that was found in the words of a query. The
 answer comes from the rules themselves: a scan and an expression of that kind are given to
@@ -587,13 +618,13 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
       else []
   | s => [ofStop (some part) s]
 
-/-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` のすべてで、ここで加える
+/-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` と `Tree.dbtReasons` のすべてで、ここで加える
 判断は無い。文の全体を調べられなかったときは、それも妨げとする。 -/
-def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (m : Proto.Msg) : List Obstacle :=
-  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)
+def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (whole : Proto.Msg) : List Obstacle :=
+  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery whole)
   let found := (Walk.reasons D sql m).flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some part, basis, e.describe⟩ : Obstacle)
   found ++ (if found.any (·.feature == .matter .safeCall) then [] else safeObstacles part sql) ++
-    (Walk.outputFaults D sql m).map (fun t => ⟨.matter .outputColumn, some part, basis, t⟩) ++
+    (Walk.outputFaults D sql m ++ (GoogleSql.Tree.dbtReasons sql whole).map (·.describe)).map (fun t => ⟨.matter .outputColumn, some part, basis, t⟩) ++
     if Walk.unexamined D sql m then [⟨.matter .notExamined, some part, basis,
       "the statement could not be examined as a whole, only those expressions and subqueries in it that can be read on their own; other obstacles in it are not known"⟩]
     else []
@@ -634,7 +665,7 @@ theorem analysed_reasons {D : GoogleSql.Tree.Decls} {part : Part} {node sql : St
     ∀ x ∈ l, ∃ o ∈ (analysed D part node sql reads m).obstacles, o.detail = x.2.2 := by
   intro x hx
   have hr : ∃ o ∈ refused D part .analysis sql m, o.detail = x.2.2 := by
-    rcases List.mem_append.1 (Walk.understood_listed h x hx) with h1 | h1
+    rcases List.mem_append.1 (List.append_assoc .. ▸ Walk.understood_listed h x hx) with h1 | h1
     · obtain ⟨e, he, hd⟩ := List.mem_map.1 h1
       obtain ⟨f, hf⟩ := List.exists_mem_of_ne_nil _ (featuresOfReason_ne_nil D (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) e)
       exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, List.mem_map_of_mem hf⟩))), hd⟩
@@ -845,7 +876,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       else
         let id := requestId Translate.analyzeId part n.name
         let sent := if Translate.queryOnly n then n.wholeText sql else sql
-        match answer p pool n.name id .analyze with
+        match answer p pool n.name id .analyze (if sent == sql then fun s => s else Translate.queryPlaces n sql) with
         | .error s =>
           let why := ofAnswerStop part s
           match unknownScalar? s with
@@ -893,7 +924,7 @@ def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope →
     Option (Proto.Msg × GoogleSql.Tree.Refusals) ⊕ GoogleSql.Tree.Scope
   | _, s, [] => .inr s
   | k, s, it :: its =>
-    match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node) with
+    match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match t.reads s it m with
       | .error e => .inl (some (t.view it m, e))
@@ -904,7 +935,7 @@ def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope →
 def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List String → Option (Proto.Msg × GoogleSql.Tree.Refusals)
   | _, _, [] => none
   | j, s, text :: texts =>
-    match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node) with
+    match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
       | .error e => some (m, e)
@@ -945,20 +976,15 @@ def writtenTables : (start : Bool) → List GoogleSql.Tree.Token → List String
   | start, t :: ts => (if start then writtenAt (t :: ts) else []) ++
       writtenTables (t = .sign ';' || [.word "BEGIN", .word "THEN", .word "ELSE", .word "DO", .word "LOOP"].contains t) ts
 
-/-- 意味: 「テーブルが見つからない」という解析器のメッセージに書かれた、テーブルの名前（引用符を除く）。ほかのメッセージでは「なし」。 -/
-def tableNotFound? (message : String) : Option String :=
-  match message.splitOn "Table not found: " with
-  | _ :: rest :: _ => some (String.ofList ((rest.toList.takeWhile fun c => c != ' ' && c != ';').filter (· != '`')))
-  | _ => none
-
 /-- 意味: 解析器がテーブルを見つけられないと述べた妨げのうち、ノード `n` の文がそのテーブルへ書くものを、そのとおりに述べ直したもの。SQL の誤りでは
 ない。操作は、宣言されたテーブルにも書けるので、宣言が足りないものとする。ほかのノードの前後の文は、宣言があっても、そのノードのテーブルにしか書けない。 -/
 def writtenElsewhere (n : RawNode) (o : Obstacle) : Obstacle :=
-  match if o.feature == .matter .rejected then tableNotFound? o.detail else none with
+  match if o.feature == .matter .rejected then Translate.tableNotFound? o.detail else none with
   | some t =>
     let sqls := n.runs.sqls.map (·.2) ++ (if n.kind == .operation then n.compiledSql.toList else [])
     if sqls.any fun s => (writtenTables true (GoogleSql.Tree.tokensSeen s.toList)).contains (Feature.upper t) then
-      if n.kind == .operation then { o with feature := .matter .unknownTable, detail := "the operation writes the table " ++ t ++ ", which the project neither makes nor declares: declare it, with its schema" }
+      if t == n.name then { o with feature := .matter .statement, detail := Translate.ownAbsent n.name }
+      else if n.kind == .operation then { o with feature := .matter .unknownTable, detail := "the operation writes the table " ++ t ++ ", which the project neither makes nor declares: declare it, with its schema" }
       else { o with feature := .matter .statement, detail := "a statement sent before or after the query writes the table " ++ t ++ ", which is not the table of this node; Flowtract follows writes to the table of the node, to temporary tables and to a table project.dataset.table that no node makes and whose schema is declared; around a view, a materialized view included, only where the statements do not name the view and have no function, call, computed text, transaction or @@variable" }
     else o
   | none => o
@@ -969,7 +995,7 @@ not found, at a place in a text the author of the calling node did not write. Th
 意味: 解析器がテーブルを見つけられないと述べた妨げのうち、ノード `n` が呼ぶ、プロジェクトの関数の本体がそのテーブルを読むことによるものを、そのとおりに述べ直したもの。
 `contracted` は、契約のある関数の名前。契約があれば、足りないのは依存の宣言だけである。 -/
 def readInFunction (contracted : List String) (n : RawNode) (o : Obstacle) : Obstacle :=
-  match if o.feature == .matter .rejected then tableNotFound? o.detail else none with
+  match if o.feature == .matter .rejected then Translate.tableNotFound? o.detail else none with
   | some t =>
     let reading := (n.runs.sqls.filter (·.1 == .library)).filter fun x => (GoogleSql.Tree.tokensSeen x.2.toList).contains (.word (Feature.upper t))
     match reading.findSome? fun x => (Adapter.definedFunctions x.2).head? with
@@ -1083,7 +1109,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
              underContract := called, keeps := n.kind == .operation && d.source.isUpdate, makes := (d.source.others n.name).map (·.1)
              leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }], wronglyDeclared p n.name d.source)
       | .error stop =>
-        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations⟩
+        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
         let start := GoogleSql.Tree.Scope.start n.name none (Translate.besideTables n tables)
@@ -1103,17 +1129,22 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           converted := false
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++ unreadStatements n, reasons)
 
-/-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
+/-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。前後の文が書くテーブルと、ビューの前後の文だけのノードは、利用者の宣言ではないので含めない。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
 読むテーブルが分からないときは空。プログラムが作るテーブルでは、契約がどの依存先の行も受け取るので、空。 -/
 def unread (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
   let reads := parts.flatMap (·.reads)
   let external := p.externalsOf n
-  if listed parts && n.external.isNone then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d && !external.contains d else []
+  let written := n.beside ++ (n.declaredDeps.filter Adapter.isSentName).flatMap fun d => ((p.look d).map (·.beside)).getD []
+  if listed parts && n.external.isNone then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d && !external.contains d && !written.contains d && !Adapter.isSentName d else []
+
+/-- 意味: ノードの前後の文が書き、前の内容が要るテーブルのうち、どのクエリも読まないもの。読むテーブルが分からないときは空。 -/
+def unreadBeside (n : RawNode) (parts : List PartReport) : List String :=
+  if listed parts then n.beside.filter fun d => n.declaredDeps.contains d && !(parts.flatMap (·.reads)).contains d else []
 
 /-- 意味: 宣言された依存についての妨げ。クエリが読まない外部の入力テーブルにも、変換はスキーマの宣言を求めるので、無ければ挙げる。
 クエリが読むテーブルとの食い違いの判定は、変換が使う検査（`Dependency.nodeOk`）そのもの。 -/
 def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : List Obstacle :=
-  let bare := ((unread p n parts).filter fun d => (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d).map fun d =>
+  let bare := ((unread p n parts ++ unreadBeside n parts).filter fun d => (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d).map fun d =>
     if n.beside.contains d then
       ⟨.matter .missingSchema, some .statements, .artifact, "the schema of the table " ++ d ++ ", which a statement before or after the query writes, is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)"⟩
     else (⟨.matter .missingSchema, none, .artifact, "the schema of the external input table " ++ d ++
@@ -1140,7 +1171,7 @@ def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements :
   let parts := if n.external.isSome then parts.map fun q => { q with used := q.underContract } else parts
   let found := artifactObstacles n ++ externalObstacles p n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
   let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))
-  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, parts
+  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, beside := unreadBeside n parts, parts
     own := found
     table := match derived.filter fun t => Schema.wellFormed [t] with
       | some t => some t
@@ -1192,7 +1223,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   if Translate.queryOnly n then none else
   let tables := statementTables p done n
   let env := (Translate.treeDecls (p.visible tables) p.contracts).env
-  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations⟩
+  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n⟩
   let responses := scriptAnswers pool n.name
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n
