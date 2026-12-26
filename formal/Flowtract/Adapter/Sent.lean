@@ -120,6 +120,22 @@ def RawNode.staging? (n : RawNode) : Option (String × Bool) :=
   | some (.dbt d) => if d.compared then some (n.name ++ "__dbt_tmp", true) else none
   | _ => none
 
+/-- 意味: `main` のあるジョブより前に送るジョブ（dbt では、フックのジョブ）の、スクリプトとしての文字列。空白だけのものは送らない。 -/
+def RawNode.earlier (n : RawNode) (path : RunPath) : List String :=
+  (((n.runs.on path).takeWhile fun job => !job.contains .main).map fun job => scriptText (textsOfPieces job)).filter (!blankText ·)
+
+/-- **When dbt reads the columns of the table.** For an incremental model and for a snapshot it sends the pre-hooks, asks the warehouse for the columns of the
+table, and writes the next statements with the answer. The staging query and the MERGE of a snapshot are written here with the columns that its own
+creating statement makes, so that the table has to have these after its creation too. Dataform reads the tables before it sends anything.
+
+意味: ツールが、対象のテーブルの列を途中で読んで文を書く実行で、対象が決まった列を持たなければならないところまでに送るジョブの数。dbt の増分モデルと `snapshot` の更新では、本体より前の
+ジョブの数。`snapshot` の作成では、テーブルを作るジョブまでの数。ほかでは「なし」。 -/
+def RawNode.asked (n : RawNode) (path : RunPath) : Option Nat :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement), path with
+  | some (.dbt _), .incremental | some (.snapshot _), .incremental => some (n.earlier .incremental).length
+  | some (.snapshot _), .create => some ((n.earlier .create).length + 1)
+  | _, _ => none
+
 /-! The next functions take every declaration apart field by field, without a wildcard over its fields: a field that is added to a declaration does not pass
 unnoticed, and it has to be decided whether its text gets into a statement. A field whose name begins with `_` adds nothing to the list here: it puts no text
 of the author into the statement, or (`_header`) its text is a statement of its own and is listed by `RawNode.updateHeader`. -/
@@ -222,6 +238,39 @@ theorem fill_none {jobs : List (List String)} {job : List Piece} (h : splitMain 
 def Piece.Placed (main : List (List String)) (job : List Piece) (sent : List (List String)) : Prop :=
   splitMain job = none ∧ sent = [textsOfPieces job] ∨
     ∃ before rest, splitMain job = some (before, rest) ∧ sent.flatten = before ++ main.flatten ++ textsOfPieces rest
+
+theorem splitMain_none : ∀ {job : List Piece}, job.contains .main = false → splitMain job = none
+  | [], _ => rfl
+  | .main :: _, h => by simp at h
+  | .sql r s :: ps, h => by
+    have : ps.contains .main = false := by
+      simp only [List.contains_cons, Bool.or_eq_false_iff] at h
+      exact h.2
+    simp only [splitMain, splitMain_none this, Option.map_none]
+
+/-- 題名: 本体のジョブより前のジョブは、書かれたフックなどだけからなり、送る文字列の並びの初めに、そのままの順で並ぶ
+
+変数:
+* `n` — ノード。例: `pre-hook` を 2 つ持つ増分更新のモデル
+* `t` — 更新の文を書くのに要る名前
+* `path` — 実行の種類。例: 増分更新
+* `js` — 送るスクリプト
+* `rest` — 本体のジョブから後のスクリプト -/
+theorem jobs_earlier {n : RawNode} {t : Destination} {path : RunPath} {js : List String} (h : n.jobs t path = some js) :
+    ∃ rest, js = n.earlier path ++ rest := by
+  obtain ⟨main, -, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  have hp : ∀ job ∈ (n.runs.on path).takeWhile (fun job => !job.contains .main), Piece.fill main job = [textsOfPieces job] := fun job hj =>
+    fill_none (splitMain_none (by simpa using List.all_eq_true.1 List.all_takeWhile job hj))
+  refine ⟨((((n.runs.on path).dropWhile fun job => !job.contains .main).flatMap (Piece.fill main)).map scriptText).filter (!blankText ·), ?_⟩
+  conv => lhs; rw [← List.takeWhile_append_dropWhile (p := fun job : List Piece => !job.contains .main) (l := n.runs.on path)]
+  rw [List.flatMap_append, List.map_append, List.filter_append, RawNode.earlier]
+  congr 2
+  generalize (n.runs.on path).takeWhile _ = l at hp
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    rw [List.flatMap_cons, hp a List.mem_cons_self, List.singleton_append, List.map_cons, List.map_cons, ih fun j hj => hp j (List.mem_cons_of_mem _ hj)]
 
 /-- **Every text around the query is in the scripts that are sent, in its place.**
 

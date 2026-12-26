@@ -412,7 +412,6 @@ theorem fields_constant {r : Asn} {e : Expr} {cs : List (Ty × Lit)} {vs : List 
       cases h with
       | makeStruct h => cases (exprs_settled h1 _).1 h; rfl
       | makeErr h => cases (exprs_settled h1 _).1 h
-      | _ => trace_state; sorry
     · rintro rfl; exact .makeStruct ((exprs_settled h1 _).2 rfl)
   · cases h
 

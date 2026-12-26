@@ -617,9 +617,9 @@ theorem steps_kinds {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (
   · refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
     split
     · exact setOf_kinds
-    · exact retains_notCovered
+    · exact retains_refuse
 
-theorem item_rest {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
+theorem item_passes {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ x.2.notes ⊆ r.2.notes ∧ x.2.kinds ⊆ r.2.kinds := by
   obtain ⟨os, ds, z, p, _, _, _, _, hn, rfl⟩ := read_passed h
   refine ⟨z, p.steps, fun t ht => ?_, fun t ht => ?_⟩
@@ -633,18 +633,18 @@ theorem item_rest {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List
 意味: 読めた文 `it` の後に見えるものには、文がすることを読んだとき（`Script.Item.steps`）の記録がすべて残り、その記録には、文の前の記録がすべて残っている。 -/
 theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ s.notes ⊆ x.2.notes ∧ x.2.notes ⊆ r.2.notes :=
-  let ⟨x, h1, h2, _⟩ := item_rest h
+  let ⟨x, h1, h2, _⟩ := item_passes h
   ⟨x, h1, steps_noted x h1, h2⟩
 
 theorem item_kinds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : s.kinds ⊆ r.2.kinds :=
-  let ⟨x, h1, _, h2⟩ := item_rest h
+  let ⟨x, h1, _, h2⟩ := item_passes h
   fun _ ht => h2 (steps_kinds x h1 ht)
 
 /-- What reading the statement `st` itself gave is there after the statement. -/
 theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     {cs : List Command} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined))
     (hc : st.commands s it.place joined = .ok (cs, s')) : s'.notes ⊆ r.2.notes ∧ s'.kinds ⊆ r.2.kinds := by
-  obtain ⟨x, h1, h2, h3⟩ := item_rest h
+  obtain ⟨x, h1, h2, h3⟩ := item_passes h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
@@ -672,7 +672,7 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
 theorem item_object {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined)) {x : String × String} (hx : st.object? = some x) :
     x ∈ r.2.kinds ∨ (s.table? x.1).isSome = true ∧ x.2 = "TABLE" := by
-  obtain ⟨y, h1, -, -⟩ := item_rest h
+  obtain ⟨y, h1, -, -⟩ := item_passes h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1

@@ -395,7 +395,9 @@ External obligations (not established by Lean):
     dbt sends once more, with these statements or with the view for the latest version of a model, and a query that cannot be sent
     without its script are refused where they could change a table or fail (`Dbt.repeatProblems`). That the query of the creation and the query of an update have the same columns,
     as the tool compares them, is checked (`Translate.Script.keepsColumns`); that the table that is really
-    there has them is confirmed outside. With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
+    there has them is confirmed outside. dbt writes the update with the columns it reads after the pre-hooks, and that these are the columns
+    used here is checked (`Translate.Script.readsSame`); that it reads them at this point, and Dataform before it sends anything, is taken
+    from the source code of the examined versions. With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
     sees no variable of the script but the one it is given; an update that reads another one is refused
     (`Translate.Script.leaks`), and that nothing else differs there is taken from the documents. The texts were compared with a finite number of runs of the examined
     versions (`Flowtract.Adapter.Script`);
@@ -896,12 +898,16 @@ formal model. What it rests on and does not establish:
   (`Translate.step_preserved`); and the trees permit a run (`Translate.step_run`). These are statements about **one call** of
   `step`. Trusted: that the shell hands the same answers to every call of one run and that an answer is the analyzer's answer to
   its request (matched by identifier only). That the frameworks and BigQuery run the statements of a closure in this way is assumed.
-* **Checks of the conversion that no theorem describes.** The conversion refuses what it cannot interpret. For the following checks it is no theorem that they refuse every
-  case they are meant for; a gap in one of them would let a wrong meaning be verified. That the statements cut out of a script mean what the script means (`GoogleSql.Tree.cutItems`; proved is that
+* **Checks of the conversion that no theorem describes.** The conversion refuses what it cannot interpret. For some of its checks it is no theorem that they refuse every
+  case they are meant for; a gap in one of them would let a wrong meaning be verified. Known are the following; that there is no other has not been shown. That the statements cut out of a script mean what the script means (`GoogleSql.Tree.cutItems`; proved is that
   its text is covered); that a view is not read under `SET @@time_zone` as if the zone were UTC (`Translate.zoneFault?`); that the statements of a transaction do not use the clock in different ways
   (`GoogleSql.Tree.Scope.momentsAfter`, `Translate.clockFault?`); that compile results of
   dbt or Dataform of another project, state or flag are noticed (`Adapter.Dbt.runProblems` and the like); that the statements of an update are read over the columns the creation leaves
-  (`Translate.madeAs`); that what a copied table inherits is noticed (`Translate.copiedLimit`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
+  (`Translate.madeAs`); that what a copied table inherits is noticed (`Translate.copiedLimit`); that a call which BigQuery resolves to another function than the one read, because of letter case
+  or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that a name written with an escape, which the search in the text would miss, is noticed (`GoogleSql.Tree.ownNames`);
+  that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
+  not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
+  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
   (`Translate.standIn`).
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
   query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an

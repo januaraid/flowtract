@@ -374,12 +374,12 @@ theorem nulls_ev {M : Meaning} {x : Ctx} {o r : Asn} : ∀ {es : List Expr}, (�
   | [], _ => .nil
   | _ :: _, h => .cons (h _ List.mem_cons_self) (nulls_ev fun e he => h e (List.mem_cons_of_mem _ he))
 
-theorem of_nulls {c : ColId} : ∀ {is : List ColId}, c ∈ is → Asn.of is (List.replicate is.length none) c = some none
+theorem of_blanks {c : ColId} : ∀ {is : List ColId}, c ∈ is → Asn.of is (List.replicate is.length none) c = some none
   | i :: is, h => by
     simp only [List.length_cons, List.replicate_succ, Asn.of]
     split
     · rfl
-    · rename_i e; exact of_nulls ((List.mem_cons.1 h).resolve_left e)
+    · rename_i e; exact of_blanks ((List.mem_cons.1 h).resolve_left e)
 
 /-- Columns that are all NULL. -/
 theorem null_project {M : Meaning} {x : Ctx} {o r : Asn} {cs : List (Col × Expr)} {i : Scan} (hi : Scan.Ev M x o i (.ok [r])) (hk : AllKept (cs.map (·.1)))
@@ -390,7 +390,7 @@ theorem null_project {M : Meaning} {x : Ctx} {o r : Asn} {cs : List (Col × Expr
   refine ⟨_, .project hi (.cons (nulls_ev fun e he => ?_) .nil) (.refl _), fun c hc => ?_⟩
   · obtain ⟨c, hc, e⟩ := List.mem_map.1 he; rw [← e]; exact h c hc
   · have hm : c.1.id ∈ cs.map (·.1.id) := List.mem_map_of_mem (f := fun c : Col × Expr => c.1.id) hc
-    have := of_nulls hm
+    have := of_blanks hm
     rw [List.length_map] at this ⊢
     unfold Asn.only Asn.with
     rw [e, ite_eq_left hm, this]; rfl
@@ -459,7 +459,7 @@ theorem lookup_front {n : String} {K : Option (List (List Value))} {st : State} 
   · rfl
 
 /-- 意味: 並びの要素 1 つの結果 `o` に対して、書いた文が同じ結果で終わりうること。成功なら、後の状態の関係も保たれる。 -/
-def Follows (name : Nat → String) (P : String → Bool) (E : String → Option Bool) (S : Meaning → Tables) (q : Place) (s' : State)
+def Matches (name : Nat → String) (P : String → Bool) (E : String → Option Bool) (S : Meaning → Tables) (q : Place) (s' : State)
     (ws : List (Meaning × VarTypes × Original)) : Option (State × Flags) → Prop
   | some (t, f') => ∃ t', Original.Ev E S s' ws (t', none) ∧ q.Now name P E S t t' f'
   | none => ∃ t' e, Original.Ev E S s' ws (t', some e)
@@ -471,7 +471,7 @@ include hP
 theorem run_ok (hR : R.Does E S W) {a : α} {τ : VarTypes} {w : Original} (hi : p.Now name P E S s s' f) (ht : (R.vars a).More τ)
     (hw : ∀ res, Original.Step (R.meaning a) τ E (S (R.meaning a)) s' (R.stmt a) res → Original.Step (R.meaning a) τ E (S (R.meaning a)) s' w res)
     (hg : w.Goes p τ q.vars q.tables) (ha : (R.stmt a).Apart name P p q) (hF : ∀ i, P (name i) = true) {o : Option State} (he : Reach (W.step a s) o) :
-    Follows name P E S q s' [(R.meaning a, τ, w)] (o.map fun s => (s, f)) := by
+    Matches name P E S q s' [(R.meaning a, τ, w)] (o.map fun s => (s, f)) := by
   have hc : ∀ c, R.stmt a = .other c → ∀ n ∈ c.writes ++ c.dropped, P n = false := fun c e => by have := ha.own; rw [e] at this; exact this
   have key := Original.Step.wider (w := R.stmt a) (M := R.meaning a) hi.more hP ht hc
   obtain ⟨x, hx, rfl⟩ := he
@@ -516,7 +516,7 @@ theorem rest_ok {M : Meaning} {τ : VarTypes} {w : Original} {t : State} (hi : p
     (hg : w.Goes p τ q.vars q.tables) (hq : ∀ i ∈ q.flags, i ∈ p.flags) (hm : ∀ n ∈ p.made, n ∈ q.made)
     (hl : ∀ n, t.lookup n = s'.lookup n ∨ ((∀ i, n ≠ name i) ∧ ((s.lookup n = none ∧ P n = true) ∨
       (s.lookup n = none ∧ E n = some true ∧ ∃ rows, t.lookup n = some (some rows) ∧ ∀ M r, S M n r ↔ r = .ok (rows.map store))))) :
-    Follows name P E S q s' [(M, τ, w)] (some (s, f)) := by
+    Matches name P E S q s' [(M, τ, w)] (some (s, f)) := by
   obtain ⟨h5, h6⟩ := hg.keeps hi.settled hi.ready hw
   refine ⟨t, one_step hw, hi.more.put fun n => (hl n).imp_right (·.2), hi.own, fun n hn h => hi.fresh n hn fun h1 => h (hm n h1), fun i hi' => ?_, h5, h6⟩
   rcases hl (name i) with e | ⟨e, _⟩
@@ -531,7 +531,7 @@ theorem test_ok (hR : R.Does E S W) {c : α} {τ : VarTypes} (hi : p.Now name P 
 include hF in
 /-- **One element of the list.** -/
 theorem Control.Op.For.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j → i = j) {op : Control.Op α} {ws : List (Meaning × VarTypes × Original)}
-    (h : Control.Op.For R name P p op ws q) (hi : p.Now name P E S s s' f) {o : Option (State × Flags)} (he : op.Ends W (s, f) o) : Follows name P E S q s' ws o := by
+    (h : Control.Op.For R name P p op ws q) (hi : p.Now name P E S s s' f) {o : Option (State × Flags)} (he : op.Ends W (s, f) o) : Matches name P E S q s' ws o := by
   have shut : ∀ {τ : VarTypes} {g : Nat}, Guards name p τ (some g) → f g = false → s'.values τ (name g) = some (boolTy, some (.bool false)) := fun hg ho => by
     have := hi.flag _ (hg _ rfl).1; rw [ho] at this; exact held_values (hg _ rfl).2 this
   have open' : ∀ {τ : VarTypes} {g : Nat}, Guards name p τ (some g) → f g = true → s'.values τ (name g) = some (boolTy, some (.bool true)) := fun hg ho => by
@@ -666,7 +666,7 @@ theorem Control.Op.For.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j →
     simp only [Aim.Wants, Aim.Needs, hi.gate h4] at key
     -- the two variables, one after the other
     have both : ∀ v : Bool, Original.Step (R.meaning c) τ E (S (R.meaning c)) s' (.set a) (.ok ((name k, some [[some (.bool v)]]) :: s')) →
-        Follows name P E S q s' [(R.meaning c, τ, .set a), (M, τ', .set b)] (some (s, marked f k v (opened f g && !v))) := by
+        Matches name P E S q s' [(R.meaning c, τ, .set a), (M, τ', .set b)] (some (s, marked f k v (opened f g && !v))) := by
       intro v hv
       obtain ⟨h17, h18⟩ := h6.keeps hi.settled hi.ready hv
       have nk : ∀ i ∈ p.flags, name i ≠ name k := fun i hi' e => h13 (hN _ _ e ▸ hi')
@@ -747,7 +747,7 @@ theorem ev_stop {ws us : List (Meaning × VarTypes × Original)} {e : Err} : ∀
 include hF in
 theorem Control.Op.All.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j → i = j) {ops : List (Control.Op α)} {ws : List (Meaning × VarTypes × Original)}
     (h : Control.Op.All R name P p ops ws q) : ∀ {s s' : State} {f : Flags}, p.Now name P E S s s' f → ∀ {o : Option (State × Flags)}, Control.Op.Run W ops (s, f) o →
-      Follows name P E S q s' ws o := by
+      Matches name P E S q s' ws o := by
   induction h with
   | nil => intro s s' f hi o he; cases he; exact ⟨s', .done, hi⟩
   | cons h1 _ ih =>
