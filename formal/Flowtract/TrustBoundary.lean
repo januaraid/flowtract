@@ -924,7 +924,7 @@ formal model. What it rests on and does not establish:
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY or FOREIGN KEY, an enforced dbt contract), that the rows the run writes satisfy it is
   part of normal execution: it is checked after every statement that can break it (`Tree.Scope.keyChecks`). No circle: a run is one of the model
-  up to the first write that breaks a key, because until then every declared key holds and an optimizer that relies on them changes nothing; that write itself is computed
+  up to the first write that breaks a key, because until then every declared key was checked, or its rows are listed for confirmation, and an optimizer that relies on them changes nothing; that write itself is computed
   from tables whose keys hold, so what the check says of its rows is so. That the optimizer relies on nothing but the declared keys is trusted.
   That the rows do not violate a key is listed beside the success of the statement (`Translate.keyPremises`) for the rows of an earlier run, for a foreign key to a table that is no declared dependency of the node,
   and for the keys that a table made with LIKE, COPY or CLONE takes over from a table that the same script does not make. Which types and how many columns a key
