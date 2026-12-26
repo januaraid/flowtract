@@ -1,0 +1,1012 @@
+import Flowtract.GoogleSql.Tree.Script.Followed
+
+/-!
+# Flowtract.GoogleSql.Tree.Script.Checked — that the statements written for a script are those `written_permits` speaks about
+
+`written_permits` asks for `Control.Op.All`: what every statement of the list has to be, given what is known before it. `checkOps` decides it for the statements that were read,
+and `checkOps_ok` says that the answer can be relied on. What is known between two statements (`Spot`) is kept as lists; it starts with what is known before the script, and every
+statement says what is known behind it (`Spot.after`).
+
+An element of the list may have several statements, or none (a CALL of a procedure of the script, an EXECUTE IMMEDIATE, a statement that is passed over). So the script that is
+compared is one whose statements are the statements that were read (`Control.Flow.Fills`), and `flat_fills` says that its list is the one that was checked.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Control (Flow World Out Flags)
+
+deriving instance DecidableEq for Target
+
+/-- 意味: 読んだ文 1 つ。`types` は、読める変数のテーブルの名前と型、`defs` は、呼ぶ関数の定義。 -/
+structure ReadStmt where
+  types : List (String × Ty)
+  defs : List (String × FunDef)
+  stmt : Original
+
+def ReadStmt.vars (e : ReadStmt) : VarTypes := typesOf e.types e.defs
+
+/-- 意味: `Place` を、検査のために並びで持つもの。 -/
+structure Spot where
+  flags : List Nat := []
+  vars : List (String × Ty) := []
+  made : List String := []
+  tables : List Target := []
+
+def Spot.place (p : Spot) : Place := ⟨p.flags, typesOf p.vars, p.made, p.tables⟩
+
+/-- 意味: 並びのために加えた変数の名前。`name` は、条件の変数の名前、`flag` は、名前がその形であること、`declared` は、条件の下で宣言する変数。 -/
+structure Added.Names where
+  name : Nat → String
+  flag : String → Bool
+  declared : List String
+
+def Added.Names.added (N : Added.Names) (n : String) : Bool := N.flag n || N.declared.contains n
+
+/-! ## The checks of one statement -/
+
+def Assign.blankB (a : Assign) : Bool :=
+  a.scan.nulls && a.values.all (fun e => e.isNull || match e with | .col c false => a.scan.blanks.contains c.id | _ => false) &&
+    a.cols.all (·.type.sql?.isSome) && decide (a.values.length = a.cols.length) && decide (a.tables.length = a.cols.length)
+
+def Dml.wholeB (t : Target) : Dml → Bool
+  | .insert src => src.all fun s => decide (s.2.length = t.cols.length)
+  | .update _ sets => decide (sets.length = t.cols.length)
+  | .merge _ _ cs => cs.all fun c => c.act.all fun es => decide (es.length = t.cols.length)
+  | _ => true
+
+def Command.writesB (t : Target) : Command → Bool
+  | .dml u d => decide (u.name = t.name) && decide (u.cols.length = t.cols.length) && decide (u.types = t.types) && d.wholeB u
+  | .create n m _ q => decide (n = t.name) && decide (m ≠ .keep) && decide (q.types = t.types) && decide (q.output.length = t.cols.length)
+  | .empty n m _ _ => decide (n = t.name) && decide (m ≠ .keep)
+  | .gated _ c => c.writesB t
+  | _ => false
+
+def Original.readiesB (before : List Target) (w : Original) (t : Target) : Bool := t.sound && match w with
+  | .set a | .setIf _ a => decide (t ∈ before) && !a.tables.contains t.name
+  | .other c => (decide (t ∈ before) && !c.writes.contains t.name && !c.dropped.contains t.name) || c.writesB t
+
+def Original.holdsB : Original → Bool
+  | .set a | .setIf _ a => a.cols.all (·.type.sql?.isSome)
+  | .other _ => true
+
+/-- 意味: 文 `e` の後に分かっていること。`tables` は、行の型が合うと分かれば役に立つテーブル。文が読む変数に値があると分からなければ「なし」。 -/
+def Spot.after (tables : List Target) (p : Spot) (e : ReadStmt) : Option Spot :=
+  if (e.types.all fun v => decide ((typesOf p.vars) v.1 = some v.2)) && e.stmt.holdsB && e.stmt.knownB (typesOf p.vars) then
+    let gives := match e.stmt with
+      | .set a | .setIf _ a => a.tables.zip (a.cols.map (·.type))
+      | .other _ => []
+    some { p with
+      vars := (gives ++ p.vars.filter fun v => !gives.any (·.1 == v.1)).filter fun v => e.stmt.keeps (typesOf p.vars) v.1 v.2
+      tables := tables.filter (e.stmt.readiesB p.tables) }
+  else none
+
+/-- 意味: 文が、加えた変数のうち、`made` にあるもの以外に触れないこと。 -/
+def Original.apartB (N : Added.Names) (made : List String) : Original → Bool
+  | .set a => a.tables.all fun n => !N.flag n && (!N.declared.contains n || made.contains n)
+  | .setIf .. => false
+  | .other c => (c.writes ++ c.dropped).all fun n => !N.added n
+
+def Original.targets : Original → List String
+  | .set a | .setIf _ a => a.tables
+  | .other _ => []
+
+/-- 意味: 文から、変数 `f` の条件を除いたもの。その条件が付いていなければ「なし」。 -/
+def Original.ungate (f : String) : Original → Option Original
+  | .setIf g a => if g = f then some (.set a) else none
+  | .other (.gated g c) => if g = f then some (.other c) else none
+  | _ => none
+
+def Original.staysB (p : Spot) : Original → Bool
+  | .set a => decide (a.tables.length = a.cols.length)
+  | .other (.dml t _) => decide (t ∈ p.tables)
+  | .other (.assert _) | .other (.query ..) => true
+  | _ => false
+
+/-! ## The checks of one element of the list -/
+
+variable (N : Added.Names) (tables : List Target)
+
+/-- 意味: 条件の無い文の検査。 -/
+def checkPlain (p : Spot) : List ReadStmt → Option Spot
+  | [] => some p
+  | e :: es => do
+    let q ← p.after tables e
+    let q := { q with made := e.stmt.targets ++ p.made }
+    guard (e.stmt.apartB N q.made)
+    checkPlain q es
+
+/-- 意味: 条件の下で宣言する変数に、いつも NULL を入れる文の検査。 -/
+def checkBlank (p : Spot) (e : ReadStmt) : Option Spot := match e.stmt with
+  | .set b => do
+    guard (b.blankB && b.tables.all fun n => N.declared.contains n && !N.flag n && !p.made.contains n)
+    let q ← p.after tables e
+    some { q with made := b.tables ++ p.made }
+  | _ => none
+
+/-- 意味: 条件 `g` の付いた文の検査。 -/
+def checkGated (g : Nat) (p : Spot) (e : ReadStmt) : Option Spot := do
+  let w ← e.stmt.ungate (N.name g)
+  guard (decide (g ∈ p.flags) && w.staysB p)
+  let q ← p.after tables e
+  let q := { q with made := w.targets ++ p.made }
+  guard (w.apartB N q.made)
+  some q
+
+/-- 意味: 2 つの文が、DEFAULT のある DECLARE 1 つのために書いたもの（NULL を入れる文と、条件の付いた、値を入れる文）であること。 -/
+def declares (e e' : ReadStmt) : Bool := match e.stmt, e'.stmt with
+  | .set b, .setIf _ a => decide (a.tables = b.tables)
+  | _, _ => false
+
+/-- 意味: 条件 `g` の下の文の並びの検査。 -/
+def checkUnder (g : Nat) : Spot → List ReadStmt → Option Spot
+  | p, [] => some p
+  | p, [e] => (checkBlank N tables p e).orElse fun _ => checkGated N tables g p e
+  | p, e :: e' :: es =>
+    if declares e e' then do
+      let m ← checkBlank N tables p e
+      let q ← checkGated N tables g m e'
+      checkUnder g q es
+    else do
+      let q ← (checkBlank N tables p e).orElse fun _ => checkGated N tables g p e
+      checkUnder g q (e' :: es)
+
+/-- 意味: 読んだ文から、条件の変数 `g` を除いたもの。`g` が「なし」なら、文のまま。その条件が付いていないか、変数の値が分かっていなければ「なし」。 -/
+def ReadStmt.gate (g : Option Nat) (p : Spot) (e : ReadStmt) : Option Original := match g with
+  | none => some e.stmt
+  | some g => if g ∈ p.flags then e.stmt.ungate (N.name g) else none
+
+/-- 意味: 条件か RAISE のために書いた文の検査。2 つ目は、条件を除いた文と、条件の式。 -/
+def checkAim (g : Option Nat) (a : Aim) (p : Spot) (e : ReadStmt) : Option (Spot × Original × Expr) := do
+  let w ← e.gate N g p
+  let c ← w.aimed a
+  let q ← p.after tables e
+  some (q, w, c)
+
+/-- 意味: 条件の値を変数 `n` に入れる文の検査。2 つ目は、条件を除いた文と、条件の式。 -/
+def checkAssign (g : Option Nat) (n : String) (a : Aim) (p : Spot) (e : ReadStmt) : Option (Spot × Assign × Expr) := do
+  let x ← checkAim N tables g a p e
+  match x.2.1 with
+  | .set b => if b.tables = [n] then some (x.1, b, x.2.2) else none
+  | _ => none
+
+/-- 意味: 変数 `n` に NULL を入れる文の検査。 -/
+def checkNull (n : String) (p : Spot) (e : ReadStmt) : Option Spot := match e.stmt with
+  | .set d => if d.blankB && decide (d.tables = [n]) then p.after tables e else none
+  | _ => none
+
+/-- 意味: 条件 `k` の値を変数に入れる文 2 つの検査。条件の下では、その前に、変数に NULL を入れる。 -/
+def checkPair (k : Nat) (p : Spot) : Option Nat → List ReadStmt → Option Spot
+  | none, [a, b] => do
+    guard (decide (b.vars (N.name k) = some boolTy))
+    let m ← checkAssign N tables none (N.name k) .flag p a
+    let q ← checkAssign N tables none (N.name (k + 1)) (.otherwise (N.name k)) m.1 b
+    some q.1
+  | some g, [d, a, d', b] => do
+    guard (decide (b.vars (N.name k) = some boolTy))
+    let m1 ← checkNull tables (N.name k) p d
+    let m2 ← checkAssign N tables (some g) (N.name k) .flag m1 a
+    let m3 ← checkNull tables (N.name (k + 1)) m2.1 d'
+    let q ← checkAssign N tables (some g) (N.name (k + 1)) (.otherwise (N.name k)) m3 b
+    some q.1
+  | _, _ => none
+
+/-- 意味: 条件 `k` のために書いた文の検査。後では、条件の変数 `k` と `k + 1` の値が分かっている。 -/
+def checkFlag (g : Option Nat) (k : Nat) (p : Spot) (es : List ReadStmt) : Option Spot := do
+  guard (!p.flags.contains k && !p.flags.contains (k + 1))
+  let q ← checkPair N tables k p g es
+  some { q with flags := k :: (k + 1) :: p.flags }
+
+variable {α : Type}
+
+/-- 意味: 並びの要素 1 つと、そのために書いた文を読んだものの検査。 -/
+def checkOp (p : Spot) (es : List ReadStmt) : Control.Op α → Option Spot
+  | .run none _ => checkPlain N tables p es
+  | .run (some g) _ => checkUnder N tables g p es
+  | .skip _ => if es.isEmpty then some p else none
+  | .ask g _ want => match es with
+    | [e] => (checkAim N tables g (.ask want) p e).map (·.1)
+    | _ => none
+  | .raise g _ => match es with
+    | [e] => (checkAim N tables g .raise p e).map (·.1)
+    | _ => none
+  | .flag g k _ => checkFlag N tables g k p es
+
+/-- **The statements of the list are those `written_permits` asks for.**
+
+意味: 並び `ops` と、その要素ごとに読んだ文 `gs` を、分かっていること `p` から順に確かめる。後に分かっていることか、確かめられなければ「なし」。 -/
+def checkOps : Spot → List (Control.Op α) → List (List ReadStmt) → Option Spot
+  | p, [], [] => some p
+  | p, op :: ops, es :: gs => (checkOp N tables p es op).bind fun q => checkOps q ops gs
+  | _, _, _ => none
+
+/-! ## The script that is compared -/
+
+/-- 意味: 書かれた部分 `part` の、読んだ文 1 つか、条件。`on` が偽なら、読まない部分である。`meaning` は使う関数の意味、`vars` は読める変数、`stmt` は文、`cond` は条件の式。 -/
+structure Reading (α : Type) where
+  part : α
+  on : Bool
+  meaning : Meaning
+  vars : VarTypes
+  stmt : Original
+  cond : Expr
+
+/-- 意味: 読んだ部分から作る、スクリプトの部分の読み方。 -/
+def readings (α : Type) : Parts (Reading α) := ⟨fun l => l.on = true, (·.meaning), (·.vars), (·.stmt), (·.cond)⟩
+
+/-- 意味: 読まない部分。 -/
+def Reading.off (M : Meaning) (a : α) : Reading α := ⟨a, false, M, ⟨fun _ => none, []⟩, .other (.drop "" true), .lit boolTy .null false 0⟩
+
+/-- 意味: スクリプトの部分のそれぞれを、`f` で写したもの。 -/
+def Control.Flow.map {β : Type} (f : α → β) : Flow α → Flow β
+  | .done => .done
+  | .stmt a r => .stmt (f a) (r.map f)
+  | .raise a r => .raise (f a) (r.map f)
+  | .ifs c y n yes no r => .ifs (f c) (f y) (f n) (yes.map f) (no.map f) (r.map f)
+  | .guarded b h hd r => .guarded (b.map f) (f h) (hd.map f) (r.map f)
+
+/-- **The script whose statements are the statements that were read.**
+
+意味: `r` が、スクリプト `p` の文のそれぞれを、その文のために読んだ文の並びに、条件を、読んだ式に置き換えたものであること。必ず失敗する分岐とハンドラーの中は、読まない。 -/
+inductive Control.Flow.Fills (M : Meaning) : Flow α → Flow (Reading α) → Prop
+  | done : Control.Flow.Fills M .done .done
+  | stmt {a r} {ls : List (Reading α)} {r'} : (∀ l ∈ ls, l.part = a ∧ l.on = true) → Control.Flow.Fills M r r' → Control.Flow.Fills M (.stmt a r) (ls.foldr .stmt r')
+  | raise {a r} {l : Reading α} {r'} : l.part = a → Control.Flow.Fills M r r' → Control.Flow.Fills M (.raise a r) (.raise l r')
+  | ifs {c y n yes no r} {c' : Reading α} {yes' no' r'} : c'.part = c → c'.on = true → Control.Flow.Fills M yes yes' → Control.Flow.Fills M no no' → Control.Flow.Fills M r r' →
+      Control.Flow.Fills M (.ifs c y n yes no r) (.ifs c' (.off M y) (.off M n) yes' no' r')
+  | failsYes {c y n yes no r} {c' : Reading α} {no' r'} : yes.fails = true → c'.part = c → c'.on = true → Control.Flow.Fills M no no' → Control.Flow.Fills M r r' →
+      Control.Flow.Fills M (.ifs c y n yes no r) (.ifs c' (.off M y) (.off M n) (yes.map (.off M)) no' r')
+  | failsNo {c y n yes no r} {c' : Reading α} {yes' r'} : no.fails = true → c'.part = c → c'.on = true → Control.Flow.Fills M yes yes' → Control.Flow.Fills M r r' →
+      Control.Flow.Fills M (.ifs c y n yes no r) (.ifs c' (.off M y) (.off M n) yes' (no.map (.off M)) r')
+  | guarded {b h hd r b' r'} : hd.fails = true → Control.Flow.Fills M b b' → Control.Flow.Fills M r r' →
+      Control.Flow.Fills M (.guarded b h hd r) (.guarded b' (.off M h) (hd.map (.off M)) r')
+
+/-- 意味: 並びの要素 1 つの文を、読んだ文の並びに置き換えたもの。 -/
+inductive Control.Op.Fills (M : Meaning) : Control.Op α → List (Control.Op (Reading α)) → Prop
+  | run {g a} {ls : List (Reading α)} : (∀ l ∈ ls, l.part = a ∧ l.on = true) → Control.Op.Fills M (.run g a) (ls.map (.run g))
+  | ask {g c want} {l : Reading α} : l.part = c → l.on = true → Control.Op.Fills M (.ask g c want) [.ask g l want]
+  | raise {g a} {l : Reading α} : l.part = a → Control.Op.Fills M (.raise g a) [.raise g l]
+  | flag {g k c} {l : Reading α} : l.part = c → l.on = true → Control.Op.Fills M (.flag g k c) [.flag g k l]
+  | skip {a} : Control.Op.Fills M (.skip a) [.skip (.off M a)]
+
+/-- 意味: 並びの要素のそれぞれの文を、読んだ文の並びに置き換えたもの。 -/
+inductive Control.Op.AllFills (M : Meaning) : List (Control.Op α) → List (Control.Op (Reading α)) → Prop
+  | nil : Control.Op.AllFills M [] []
+  | cons {op ops xs ys} : Control.Op.Fills M op xs → Control.Op.AllFills M ops ys → Control.Op.AllFills M (op :: ops) (xs ++ ys)
+
+theorem Control.Op.AllFills.split {M : Meaning} : ∀ {as bs : List (Control.Op α)} {xs}, Control.Op.AllFills M (as ++ bs) xs →
+    ∃ ys zs, xs = ys ++ zs ∧ Control.Op.AllFills M as ys ∧ Control.Op.AllFills M bs zs
+  | [], _, xs, h => ⟨[], xs, rfl, .nil, h⟩
+  | _ :: as, _, _, h => by
+    cases h with
+    | cons h1 h2 =>
+      obtain ⟨ys, zs, rfl, h3, h4⟩ := h2.split
+      exact ⟨_, zs, (List.append_assoc ..).symm, .cons h1 h3, h4⟩
+
+theorem map_fails {β : Type} (f : α → β) : ∀ p : Flow α, (p.map f).fails = p.fails
+  | .done => rfl
+  | .stmt _ r => map_fails f r
+  | .raise .. => rfl
+  | .ifs _ _ _ yes no r => by simp only [Control.Flow.map, Flow.fails, map_fails f yes, map_fails f no, map_fails f r]
+  | .guarded b _ hd r => by simp only [Control.Flow.map, Flow.fails, map_fails f b, map_fails f hd, map_fails f r]
+
+theorem stmts_fails {β : Type} (r : Flow β) : ∀ ls : List β, (ls.foldr Flow.stmt r).fails = r.fails
+  | [] => rfl
+  | _ :: ls => stmts_fails r ls
+
+theorem Control.Flow.Fills.fails {M : Meaning} {p : Flow α} {r : Flow (Reading α)} (h : p.Fills M r) : r.fails = p.fails := by
+  induction h with
+  | done => rfl
+  | stmt _ _ ih => rw [stmts_fails, ih]; rfl
+  | raise => rfl
+  | ifs _ _ _ _ _ h1 h2 h3 => simp only [Flow.fails, h1, h2, h3]
+  | failsYes _ _ _ _ _ h2 h3 => simp only [Flow.fails, map_fails, h2, h3]
+  | failsNo _ _ _ _ _ h1 h3 => simp only [Flow.fails, map_fails, h1, h3]
+  | guarded _ _ _ h1 h2 => simp only [Flow.fails, map_fails, h1, h2]
+
+theorem stmts_flat {β : Type} {r : Flow β} {g : Option Nat} {k n : Nat} {ops : List (Control.Op β)} (h : r.flat g k = .ok (ops, n)) :
+    ∀ ls : List β, (ls.foldr Flow.stmt r).flat g k = .ok (ls.map (.run g) ++ ops, n)
+  | [] => h
+  | _ :: ls => by simp only [List.foldr_cons, Flow.flat, stmts_flat h ls]; rfl
+
+theorem then_ok {β γ : Type} (a : β) (f : β → V γ) : ((.ok a : V β) >>= f) = f a := rfl
+
+/-- **The list of the statements that were read is the list of a script whose statements they are.**
+
+題名: 並びの文を、読んだ文に置き換えたものは、文を読んだ文に置き換えたスクリプトから作った並びである
+
+変数:
+* `M` — 関数の意味
+* `p` — スクリプト
+* `g` — 部分に付いた条件の変数の番号
+* `k` — 次に使える番号
+* `n` — 並びの後で、次に使える番号
+* `ops` — `p` から作った並び
+* `xs` — 文を、読んだ文に置き換えた並び -/
+theorem flat_fills (M : Meaning) : ∀ {p : Flow α} {g : Option Nat} {k n : Nat} {ops : List (Control.Op α)} {xs : List (Control.Op (Reading α))},
+    p.flat g k = .ok (ops, n) → Control.Op.AllFills M ops xs → ∃ r, p.Fills M r ∧ r.flat g k = .ok (xs, n)
+  | .done, _, _, _, _, _, h, hx => by cases h; cases hx; exact ⟨_, .done, rfl⟩
+  | .stmt a r, g, k, n, ops, xs, h, hx => by
+    simp only [Flow.flat] at h
+    obtain ⟨x, h1, h⟩ := bind_ok.1 h
+    cases h
+    obtain ⟨ys, zs, rfl, h2, h3⟩ := hx.split
+    obtain ⟨r', h4, h5⟩ := flat_fills M h1 h3
+    cases h2 with | cons h2 h6 => cases h6; cases h2 with | run h2 =>
+      exact ⟨_, .stmt h2 h4, by rw [stmts_flat h5, List.append_nil]⟩
+  | .raise a r, g, k, n, ops, xs, h, hx => by
+    simp only [Flow.flat] at h
+    obtain ⟨x, h1, h⟩ := bind_ok.1 h
+    cases h
+    obtain ⟨ys, zs, rfl, h2, h3⟩ := hx.split
+    obtain ⟨r', h4, h5⟩ := flat_fills M h1 h3
+    cases h2 with | cons h2 h6 => cases h6; cases h2 with | raise h2 =>
+      exact ⟨_, .raise h2 h4, by simp only [Flow.flat, h5]; rfl⟩
+  | .ifs c y m yes no r, g, k, n, ops, xs, h, hx => by
+    simp only [Flow.flat] at h
+    split at h
+    · rename_i hy
+      obtain ⟨b, h1, h⟩ := bind_ok.1 h
+      obtain ⟨x, h2, h⟩ := bind_ok.1 h
+      cases h
+      obtain ⟨ys, zs, rfl, h3, h4⟩ := hx.split
+      obtain ⟨r', h5, h6⟩ := flat_fills M h2 h4
+      cases h3 with | cons h3 h7 => cases h3 with | ask h3 h3' => cases h7 with | cons h7 h8 => cases h7 with | skip =>
+        obtain ⟨no', h9, h10⟩ := flat_fills M h1 h8
+        exact ⟨_, .failsYes hy h3 h3' h9 h5, by simp only [Flow.flat, map_fails, hy, ite_true, h10, then_ok, h6]; rfl⟩
+    · rename_i hy
+      rw [Bool.not_eq_true] at hy
+      split at h
+      · rename_i hn
+        obtain ⟨b, h1, h⟩ := bind_ok.1 h
+        obtain ⟨x, h2, h⟩ := bind_ok.1 h
+        cases h
+        obtain ⟨ys, zs, rfl, h3, h4⟩ := hx.split
+        obtain ⟨r', h5, h6⟩ := flat_fills M h2 h4
+        cases h3 with | cons h3 h7 => cases h3 with | ask h3 h3' =>
+          obtain ⟨us, vs, rfl, h13, h8⟩ := Control.Op.AllFills.split (as := b.1) (bs := [Control.Op.skip m]) h7
+          cases h8 with | cons h8 h11 => cases h11; cases h8 with | skip =>
+            obtain ⟨yes', h9, h10⟩ := flat_fills M h1 h13
+            exact ⟨_, .failsNo hn h3 h3' h9 h5, by simp only [Flow.flat, h9.fails, map_fails, hy, hn, Bool.false_eq_true, ite_false, ite_true, h10, then_ok, h6]; rfl⟩
+      · rename_i hn
+        rw [Bool.not_eq_true] at hn
+        obtain ⟨a, h0, h⟩ := bind_ok.1 h
+        obtain ⟨b, h1, h⟩ := bind_ok.1 h
+        obtain ⟨x, h2, h⟩ := bind_ok.1 h
+        cases h
+        obtain ⟨ys, zs, rfl, h3, h4⟩ := hx.split
+        obtain ⟨r', h5, h6⟩ := flat_fills M h2 h4
+        cases h3 with | cons h3 h7 => cases h3 with | flag h3 h3' =>
+          obtain ⟨us, vs, rfl, h7, h8⟩ := h7.split
+          obtain ⟨yes', h9, h10⟩ := flat_fills M h0 h7
+          obtain ⟨no', h11, h12⟩ := flat_fills M h1 h8
+          exact ⟨_, .ifs h3 h3' h9 h11 h5, by simp only [Flow.flat, h9.fails, h11.fails, hy, hn, Bool.false_eq_true, ite_false, h10, then_ok, h12, h6]; rfl⟩
+  | .guarded b h0 hd r, g, k, n, ops, xs, h, hx => by
+    simp only [Flow.flat] at h
+    split at h
+    · rename_i hf
+      obtain ⟨a, h1, h⟩ := bind_ok.1 h
+      obtain ⟨x, h2, h⟩ := bind_ok.1 h
+      cases h
+      obtain ⟨ys, zs, rfl, h3, h4⟩ := hx.split
+      obtain ⟨r', h5, h6⟩ := flat_fills M h2 h4
+      obtain ⟨us, vs, rfl, h7, h8⟩ := h3.split
+      cases h8 with | cons h8 h11 => cases h11; cases h8 with | skip =>
+        obtain ⟨b', h9, h10⟩ := flat_fills M h1 h7
+        exact ⟨_, .guarded hf h9 h5, by simp only [Flow.flat, map_fails, hf, ite_true, h10, then_ok, h6]; rfl⟩
+    · cases h
+
+/-! ## The answer can be relied on -/
+
+theorem guarded {b : Bool} {u : Unit} (h : (guard (b = true) : Option Unit) = some u) : b = true := by
+  by_cases hb : b = true
+  · exact hb
+  · simp [guard, hb] at h
+
+theorem assign_blankB {a : Assign} (h : a.blankB = true) : a.Blank := by
+  simp only [Assign.blankB, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.or_eq_true] at h
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+  refine ⟨h1, fun e he => (h2 e he).imp id fun h => ?_, h3, h4, h5⟩
+  split at h
+  · rename_i c; exact ⟨c, rfl, by simpa using h⟩
+  · cases h
+
+theorem dml_wholeB {t : Target} {d : Dml} (h : d.wholeB t = true) : d.Whole t := by
+  cases d with
+  | insert src => exact fun s hs => of_decide_eq_true (List.all_eq_true.1 h s hs)
+  | update c sets => exact (of_decide_eq_true h : sets.length = t.cols.length)
+  | merge _ _ cs =>
+    intro c hc es he
+    have := List.all_eq_true.1 h c hc
+    rw [he] at this
+    exact of_decide_eq_true this
+  | _ => trivial
+
+theorem command_writesB {t : Target} : ∀ {c : Command}, c.writesB t = true → c.Writes t := by
+  intro c
+  induction c with
+  | gated f c ih => exact ih
+  | dml u d =>
+    intro h
+    simp only [Command.writesB, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨h.1.1.1, h.1.1.2, h.1.2, dml_wholeB h.2⟩
+  | create n m _ q =>
+    intro h
+    simp only [Command.writesB, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+  | empty n m _ _ =>
+    intro h
+    simp only [Command.writesB, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact h
+  | _ => intro h; cases h
+
+theorem original_readiesB {before : List Target} {w : Original} {t : Target} (h : w.readiesB before t = true) : w.Readies before t := by
+  simp only [Original.readiesB, Bool.and_eq_true] at h
+  refine ⟨Target.sound_iff.1 h.1, ?_⟩
+  have h := h.2
+  cases w with
+  | other c =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact h.imp (fun h => ⟨h.1.1, by simpa using h.1.2, by simpa using h.2⟩) command_writesB
+  | _ =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨h.1, by simpa using h.2⟩
+
+theorem original_holdsB {w : Original} (h : w.holdsB = true) : w.Holds := by
+  cases w <;> first | trivial | exact List.all_eq_true.1 h
+
+theorem Spot.after_ok {tables : List Target} {p q : Spot} {e : ReadStmt} (h : p.after tables e = some q) :
+    e.stmt.Goes p.place e.vars q.place.vars q.place.tables ∧ q.flags = p.flags ∧ q.made = p.made := by
+  unfold Spot.after at h
+  split at h
+  · rename_i h1
+    simp only [Bool.and_eq_true] at h1
+    cases h
+    refine ⟨⟨fun n t hn => ?_, original_holdsB h1.1.2, Original.knownB_ok h1.2, Original.keeps_ok (List.all_eq_true.2 fun v hv => (List.mem_filter.1 hv).2),
+      fun t ht => original_readiesB (List.mem_filter.1 ht).2⟩, rfl, rfl⟩
+    exact of_decide_eq_true (List.all_eq_true.1 h1.1.1 _ (typesOf_mem (vs := e.types) hn))
+  · cases h
+
+/-- 意味: 加えた変数の名前が、検査の使うとおりであること。 -/
+structure Added.Names.Fine (N : Added.Names) : Prop where
+  flag : ∀ i, N.flag (N.name i) = true
+  inj : ∀ i j, N.name i = N.name j → i = j
+
+variable {β : Type} {N : Added.Names} {tables : List Target}
+
+theorem Added.Names.Fine.other (hN : N.Fine) {n : String} (h : N.flag n = false) (i : Nat) : n ≠ N.name i := fun e => by
+  rw [e, hN.flag i] at h; cases h
+
+theorem original_apartB {p q : Place} {made : List String} {w : Original} (hN : N.Fine) (h : w.apartB N made = true) (hf : q.flags = p.flags) (hq : q.made = made)
+    (hm : ∀ n ∈ p.made, n ∈ made) : w.Apart N.name N.added p q := by
+  refine ⟨fun i hi => hf ▸ hi, fun n hn => hq ▸ hm n hn, ?_⟩
+  cases w with
+  | set a =>
+    intro n hn
+    have := List.all_eq_true.1 h n hn
+    simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at this
+    refine ⟨hN.other this.1, fun hp => hq ▸ ?_⟩
+    simp only [Added.Names.added, this.1, Bool.false_or] at hp
+    rcases this.2 with h2 | h2
+    · rw [h2] at hp; cases hp
+    · simpa using h2
+  | setIf => cases h
+  | other c => intro n hn; simpa using List.all_eq_true.1 h n hn
+
+theorem original_ungate {f : String} {e w : Original} (h : e.ungate f = some w) : e = w.under f := by
+  unfold Original.ungate at h
+  split at h
+  · split at h <;> cases h; rename_i h; rw [h]; rfl
+  · split at h <;> cases h; rename_i h; rw [h]; rfl
+  · cases h
+
+theorem original_staysB {p : Spot} {w : Original} (h : w.staysB p = true) : w.Stays p.place := by
+  unfold Original.staysB at h
+  unfold Original.Stays
+  split at h
+  · exact of_decide_eq_true h
+  · exact of_decide_eq_true h
+  · trivial
+  · trivial
+  · cases h
+
+/-- 意味: 読んだ文 `e` を、関数の意味 `M` で読む部分。`w` は、条件を除いた文、`c` は、条件の式。 -/
+def ReadStmt.told (e : ReadStmt) (M : Meaning) (a : α) (w : Original) (c : Expr := .lit boolTy .null false 0) : Reading α := ⟨a, true, M, e.vars, w, c⟩
+
+/-- 意味: 読んだ文 `e` を、関数の意味 `M` で読んだもの。 -/
+def ReadStmt.entry (M : Meaning) (e : ReadStmt) : Meaning × VarTypes × Original := (M, e.vars, e.stmt)
+
+/-- 意味: 文の並び `es` のそれぞれの意味 `Ms` を付けたもの。 -/
+def entries (Ms : List Meaning) (es : List ReadStmt) : List (Meaning × VarTypes × Original) := List.zipWith ReadStmt.entry Ms es
+
+abbrev AllOf (N : Added.Names) (α : Type) := Control.Op.All (readings α) N.name N.added
+
+theorem more_refl (τ : VarTypes) : τ.More τ := ⟨fun _ _ h => h, rfl⟩
+
+theorem checkPlain_ok (hN : N.Fine) {a : α} : ∀ {es : List ReadStmt} {Ms : List Meaning} {p q : Spot}, checkPlain N tables p es = some q → Ms.length = es.length →
+    ∃ ls : List (Reading α), (∀ l ∈ ls, l.part = a ∧ l.on = true) ∧ AllOf N α p.place (ls.map (.run none)) (entries Ms es) q.place
+  | [], Ms, p, q, h, _ => by cases h; exact ⟨[], nofun, by cases Ms <;> exact .nil⟩
+  | e :: es, [], _, _, _, hl => by cases hl
+  | e :: es, M :: Ms, p, q, h, hl => by
+    simp only [checkPlain, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨m, h1, _, h2, h3⟩ := h
+    obtain ⟨h4, h5, h6⟩ := Spot.after_ok h1
+    obtain ⟨ls, h7, h8⟩ := checkPlain_ok hN (a := a) h3 (by simpa using hl)
+    refine ⟨e.told M a e.stmt :: ls, fun l hl => (List.mem_cons.1 hl).elim (fun h => h ▸ ⟨rfl, rfl⟩) (h7 l), ?_⟩
+    refine Control.Op.All.cons (m := { m with made := e.stmt.targets ++ p.made : Spot }.place) (ws := [e.entry M]) (.plain (a := e.told M a e.stmt) rfl (more_refl _) h4 ?_) h8
+    exact original_apartB hN (guarded h2) h5 rfl fun n hn => List.mem_append_right _ hn
+
+theorem checkBlank_ok (hN : N.Fine) {e : ReadStmt} {p q : Spot} (h : checkBlank N tables p e = some q) :
+    ∃ b, e.stmt = .set b ∧ Fresh N.added p.place b ∧ (∀ n ∈ b.tables, ∀ i, n ≠ N.name i) ∧ (Original.set b).Goes p.place e.vars q.place.vars q.place.tables ∧
+      q.flags = p.flags ∧ q.made = b.tables ++ p.made := by
+  unfold checkBlank at h
+  split at h
+  · rename_i b hb
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨_, h1, m, h2, h3⟩ := h
+    cases h3
+    have h1 := guarded h1
+    simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h1
+    obtain ⟨h4, h5, h6⟩ := Spot.after_ok h2
+    rw [hb] at h4
+    refine ⟨b, hb, ⟨assign_blankB h1.1, fun n hn => ?_⟩, fun n hn => hN.other (h1.2 n hn).1.2, h4, h5, rfl⟩
+    have := h1.2 n hn
+    exact ⟨by rw [Added.Names.added, this.1.1, Bool.or_true], fun h => by rw [show p.made.contains n = true from List.contains_iff_mem.2 h] at this; cases this.2⟩
+  · cases h
+
+theorem checkGated_ok (hN : N.Fine) {g : Nat} {e : ReadStmt} {p q : Spot} {M : Meaning} {a : α} (h : checkGated N tables g p e = some q) :
+    ∃ l : Reading α, l.part = a ∧ l.on = true ∧ Control.Op.For (readings α) N.name N.added p.place (.run (some g) l) [e.entry M] q.place := by
+  simp only [checkGated, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨w, h1, _, h2, m, h3, _, h4, h5⟩ := h
+  cases h5
+  have h2 := guarded h2
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
+  obtain ⟨h5, h6, h7⟩ := Spot.after_ok h3
+  have e1 := original_ungate h1
+  refine ⟨e.told M a w, rfl, rfl, ?_⟩
+  rw [ReadStmt.entry, e1]
+  rw [e1] at h5
+  exact .gated (R := readings α) (a := e.told M a w) rfl (original_staysB h2.2) h2.1 (more_refl _) h5
+    (original_apartB hN (guarded h4) h6 rfl fun n hn => List.mem_append_right _ hn)
+
+theorem checkNullStmt_ok (hN : N.Fine) {g : Nat} {e : ReadStmt} {p q : Spot} {M : Meaning} {a : α} (h : checkBlank N tables p e = some q) :
+    ∃ l : Reading α, l.part = a ∧ l.on = true ∧ Control.Op.For (readings α) N.name N.added p.place (.run (some g) l) [e.entry M] q.place := by
+  obtain ⟨b, h1, h2, h3, h4, h5, h6⟩ := checkBlank_ok hN h
+  refine ⟨e.told M a (.set b), rfl, rfl, ?_⟩
+  rw [ReadStmt.entry, h1]
+  refine .null (R := readings α) (a := e.told M a (.set b)) rfl rfl h2 (more_refl _) h4 ⟨fun i hi => (show i ∈ p.flags from h5 ▸ hi), fun n hn => ?_, fun n hn => ⟨h3 n hn, fun _ => ?_⟩⟩
+  · show n ∈ q.made
+    rw [h6]; exact List.mem_append_right _ hn
+  · show n ∈ q.made
+    rw [h6]; exact List.mem_append_left _ hn
+
+theorem checkUnder_ok (hN : N.Fine) {g : Nat} {a : α} : ∀ {es : List ReadStmt} {Ms : List Meaning} {p q : Spot}, checkUnder N tables g p es = some q → Ms.length = es.length →
+    ∃ ls : List (Reading α), (∀ l ∈ ls, l.part = a ∧ l.on = true) ∧ AllOf N α p.place (ls.map (.run (some g))) (entries Ms es) q.place
+  | [], Ms, p, q, h, _ => by simp only [checkUnder] at h; cases h; exact ⟨[], nofun, by cases Ms <;> exact .nil⟩
+  | _ :: _, [], _, _, _, hl => by cases hl
+  | _ :: _ :: _, [_], _, _, _, hl => by simp at hl
+  | [e], M :: M' :: _, _, _, _, hl => by simp at hl
+  | [e], [M], p, q, h, hl => by
+    simp only [checkUnder] at h
+    obtain ⟨l, h1, h2, h3⟩ : ∃ l : Reading α, l.part = a ∧ l.on = true ∧ Control.Op.For (readings α) N.name N.added p.place (.run (some g) l) [e.entry M] q.place := by
+      cases h4 : checkBlank N tables p e with
+      | some m => rw [h4] at h; cases h; exact checkNullStmt_ok hN h4
+      | none => rw [h4] at h; exact checkGated_ok hN h
+    exact ⟨[l], fun x hx => List.mem_singleton.1 hx ▸ ⟨h1, h2⟩, .cons (ws := [e.entry M]) h3 .nil⟩
+  | e :: e' :: es, M :: M' :: Ms, p, q, h, hl => by
+    unfold checkUnder at h
+    split at h
+    · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨m, h1, m', h2, h3⟩ := h
+      obtain ⟨ls, h4, h5⟩ := checkUnder_ok hN (a := a) h3 (by simpa using hl)
+      obtain ⟨l, h6, h7, h8⟩ := checkGated_ok hN (M := M') (a := a) h2
+      obtain ⟨b, h9, h10, h11, h12, h13, h14⟩ := checkBlank_ok hN h1
+      refine ⟨l :: ls, fun x hx => (List.mem_cons.1 hx).elim (fun h => h ▸ ⟨h6, h7⟩) (h4 x), .cons (ws := [e.entry M, e'.entry M']) ?_ h5⟩
+      rw [ReadStmt.entry, h9]
+      exact .blank h10 h11 h12 (fun i hi => (show i ∈ p.flags from h13 ▸ hi)) (fun n hn => show n ∈ m.made by rw [h14]; exact List.mem_append_right _ hn) h8
+    · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨m, h1, h3⟩ := h
+      obtain ⟨ls, h4, h5⟩ := checkUnder_ok hN (a := a) (es := e' :: es) (Ms := M' :: Ms) h3 (by simpa using hl)
+      obtain ⟨l, h6, h7, h8⟩ : ∃ l : Reading α, l.part = a ∧ l.on = true ∧ Control.Op.For (readings α) N.name N.added p.place (.run (some g) l) [e.entry M] m.place := by
+        cases h4 : checkBlank N tables p e with
+        | some m => rw [h4] at h1; cases h1; exact checkNullStmt_ok hN h4
+        | none => rw [h4] at h1; exact checkGated_ok hN h1
+      exact ⟨l :: ls, fun x hx => (List.mem_cons.1 hx).elim (fun h => h ▸ ⟨h6, h7⟩) (h4 x), .cons (ws := [e.entry M]) h8 h5⟩
+
+theorem gate_ok {g : Option Nat} {p : Spot} {e : ReadStmt} {w : Original} (h : e.gate N g p = some w) : e.stmt = w.when (g.map N.name) ∧ Guards p.place g := by
+  unfold ReadStmt.gate at h
+  cases g with
+  | none => cases h; exact ⟨rfl, nofun⟩
+  | some g =>
+    dsimp only at h
+    split at h
+    · rename_i hg; exact ⟨original_ungate h, fun i hi => by cases hi; exact hg⟩
+    · cases h
+
+theorem checkAim_ok {g : Option Nat} {a : Aim} {p q : Spot} {e : ReadStmt} {w : Original} {c : Expr} (h : checkAim N tables g a p e = some (q, w, c)) :
+    e.stmt = w.when (g.map N.name) ∧ Guards p.place g ∧ w.aimed a = some c ∧ (w.when (g.map N.name)).Goes p.place e.vars q.place.vars q.place.tables ∧
+      q.flags = p.flags ∧ q.made = p.made := by
+  simp only [checkAim, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨w', h1, c', h2, m, h3, h4⟩ := h
+  cases h4
+  obtain ⟨h4, h5⟩ := gate_ok h1
+  obtain ⟨h6, h7⟩ := Spot.after_ok h3
+  exact ⟨h4, h5, h2, h4 ▸ h6, h7⟩
+
+theorem checkAssign_ok {g : Option Nat} {n : String} {a : Aim} {p q : Spot} {e : ReadStmt} {b : Assign} {c : Expr} (h : checkAssign N tables g n a p e = some (q, b, c)) :
+    b.tables = [n] ∧ e.stmt = (Original.set b).when (g.map N.name) ∧ Guards p.place g ∧ (Original.set b).aimed a = some c ∧
+      ((Original.set b).when (g.map N.name)).Goes p.place e.vars q.place.vars q.place.tables ∧ q.flags = p.flags ∧ q.made = p.made := by
+  simp only [checkAssign, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨⟨q', w, c'⟩, h1, h2⟩ := h
+  dsimp only at h2
+  split at h2
+  · split at h2
+    · rename_i h3; cases h2; exact ⟨h3, checkAim_ok h1⟩
+    · cases h2
+  · cases h2
+
+theorem checkNull_ok {n : String} {p q : Spot} {e : ReadStmt} (h : checkNull tables n p e = some q) :
+    ∃ d, e.stmt = .set d ∧ d.Blank ∧ d.tables = [n] ∧ (Original.set d).Goes p.place e.vars q.place.vars q.place.tables ∧ q.flags = p.flags ∧ q.made = p.made := by
+  unfold checkNull at h
+  split at h
+  · rename_i d hd
+    split at h
+    · rename_i h1
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
+      obtain ⟨h2, h3⟩ := Spot.after_ok h
+      exact ⟨d, hd, assign_blankB h1.1, h1.2, hd ▸ h2, h3⟩
+    · cases h
+  · cases h
+
+theorem checkFlag_ok {g : Option Nat} {k : Nat} {c : α} {p q : Spot} {es : List ReadStmt} {Ms : List Meaning} (h : checkFlag N tables g k p es = some q) (hl : Ms.length = es.length)
+    (hT : ∀ M ∈ Ms, Truths M) : ∃ l : Reading α, l.part = c ∧ l.on = true ∧ Control.Op.For (readings α) N.name N.added p.place (.flag g k l) (entries Ms es) q.place := by
+  simp only [checkFlag, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, h1, m, h2, h3⟩ := h
+  cases h3
+  have h1 := guarded h1
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at h1
+  have marks : ∀ {l : List Nat}, l = p.flags → ∀ i ∈ (k :: (k + 1) :: p.flags), i ∈ p.flags ∨ i = k ∨ i = k + 1 := fun _ i hi => by
+    simp only [List.mem_cons] at hi; rcases hi with h | h | h
+    · exact .inr (.inl h)
+    · exact .inr (.inr h)
+    · exact .inl h
+  unfold checkPair at h2
+  split at h2
+  · rename_i a b
+    match Ms, hl with
+    | [M1, M2], _ =>
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h2
+    obtain ⟨_, h3, ⟨m1, x1, c1⟩, h4, ⟨m2, x2, c2⟩, h5, h6⟩ := h2
+    cases h6
+    obtain ⟨a1, a2, -, a3, a4, a5, a6⟩ := checkAssign_ok h4
+    obtain ⟨b1, b2, -, b3, b4, b5, b6⟩ := checkAssign_ok h5
+    refine ⟨a.told M1 c (.set x1) c1, rfl, rfl, ?_⟩
+    simp only [entries, List.zipWith_cons_cons, List.zipWith_nil_left, ReadStmt.entry, a2, b2]
+    exact .flag (R := readings α) (c := a.told M1 c (.set x1) c1) (m := m1.place) rfl a3 a1 (hT M1 (by simp)) (more_refl _) a4 b3 b1 (hT _ (by simp)) (of_decide_eq_true (guarded h3)) b4 h1.1 h1.2 (marks rfl)
+      fun n hn => show n ∈ m2.made by rw [b6, a6]; exact hn
+  · rename_i g d a d' b
+    match Ms, hl with
+    | [M1, M2, M3, M4], _ =>
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h2
+    obtain ⟨_, h3, m1, h4, ⟨m2, x1, c1⟩, h5, m3, h6, ⟨m4, x2, c2⟩, h7, h8⟩ := h2
+    cases h8
+    obtain ⟨y1, d1, d2, d3, d4, d5, d6⟩ := checkNull_ok h4
+    obtain ⟨a1, a2, a0, a3, a4, a5, a6⟩ := checkAssign_ok h5
+    obtain ⟨y2, e1, e2, e3, e4, e5, e6⟩ := checkNull_ok h6
+    obtain ⟨b1, b2, -, b3, b4, b5, b6⟩ := checkAssign_ok h7
+    refine ⟨a.told M2 c (.set x1) c1, rfl, rfl, ?_⟩
+    simp only [entries, List.zipWith_cons_cons, List.zipWith_nil_left, ReadStmt.entry, a2, b2, d1, e1]
+    exact .flagIf (R := readings α) (c := a.told M2 c (.set x1) c1) (m1 := m1.place) (m2 := m2.place) (m3 := m3.place) rfl (show g ∈ p.flags from d5 ▸ a0 g rfl) d2 d3 d4 a3 a1 (hT M2 (by simp)) (more_refl _) a4
+      e2 e3 e4 b3 b1 (hT _ (by simp)) (of_decide_eq_true (guarded h3)) b4 h1.1 h1.2 (marks rfl) fun n hn => show n ∈ m4.made by rw [b6, e6, a6, d6]; exact hn
+  · cases h2
+
+theorem checkOp_ok (hN : N.Fine) (M0 : Meaning) {op : Control.Op α} {es : List ReadStmt} {Ms : List Meaning} {p q : Spot} (h : checkOp N tables p es op = some q) (hl : Ms.length = es.length)
+    (hT : ∀ M ∈ Ms, Truths M) : ∃ xs, Control.Op.Fills M0 op xs ∧ AllOf N α p.place xs (entries Ms es) q.place := by
+  cases op with
+  | run g a =>
+    cases g with
+    | none => obtain ⟨ls, h1, h2⟩ := checkPlain_ok hN h hl; exact ⟨_, .run h1, h2⟩
+    | some g => obtain ⟨ls, h1, h2⟩ := checkUnder_ok hN h hl; exact ⟨_, .run h1, h2⟩
+  | skip a =>
+    simp only [checkOp] at h
+    split at h
+    · rename_i he
+      cases h; cases List.isEmpty_iff.1 he
+      cases List.length_eq_zero_iff.1 hl
+      exact ⟨_, .skip, .cons (ws := []) .skip .nil⟩
+    · cases h
+  | ask g c want =>
+    simp only [checkOp] at h
+    split at h
+    · rename_i e
+      match Ms, hl with
+      | [M], _ =>
+      obtain ⟨⟨q', w, x⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+      obtain ⟨h2, h3, h4, h5, h6, h7⟩ := checkAim_ok h1
+      refine ⟨_, .ask (l := e.told M c w x) rfl rfl, ?_⟩
+      simp only [entries, List.zipWith_cons_cons, List.zipWith_nil_left, ReadStmt.entry, h2]
+      exact .cons (ws := [(M, e.vars, w.when (g.map N.name))]) (.ask (R := readings α) (c := e.told M c w x) rfl h4 (hT M (by simp)) h3 (more_refl _) h5 (fun i hi => show i ∈ p.flags from h6 ▸ hi) fun n hn => show n ∈ q'.made from h7 ▸ hn) .nil
+    · cases h
+  | raise g a =>
+    simp only [checkOp] at h
+    split at h
+    · rename_i e
+      match Ms, hl with
+      | [M], _ =>
+      obtain ⟨⟨q', w, x⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+      obtain ⟨h2, h3, h4, h5, h6, h7⟩ := checkAim_ok h1
+      refine ⟨_, .raise (l := e.told M a w x) rfl, ?_⟩
+      simp only [entries, List.zipWith_cons_cons, List.zipWith_nil_left, ReadStmt.entry, h2]
+      exact .cons (ws := [(M, e.vars, w.when (g.map N.name))]) (.raise (R := readings α) h4 (hT _ (by simp)) h3 h5 (fun i hi => show i ∈ p.flags from h6 ▸ hi) fun n hn => show n ∈ q'.made from h7 ▸ hn) .nil
+    · cases h
+  | flag g k c =>
+    obtain ⟨l, h1, h2, h3⟩ := checkFlag_ok (c := c) h hl hT
+    refine ⟨_, .flag h1 h2, ?_⟩
+    have := Control.Op.All.cons h3 (.nil (R := readings α))
+    rwa [List.append_nil] at this
+
+theorem all_app {R : Parts β} {name : Nat → String} {P : String → Bool} {p m q : Place} {xs ys : List (Control.Op β)} {ws us : List (Meaning × VarTypes × Original)}
+    (h : Control.Op.All R name P p xs ws m) (h2 : Control.Op.All R name P m ys us q) : Control.Op.All R name P p (xs ++ ys) (ws ++ us) q := by
+  induction h with
+  | nil => exact h2
+  | cons h _ ih => rw [List.append_assoc]; exact .cons h (ih h2)
+
+/-- **The check can be relied on.**
+
+題名: 検査の通った並びには、文を、読んだ文に置き換えた並びがあり、それは `written_permits` の仮定のとおりである
+
+変数:
+* `N` — 並びのために加えた変数の名前
+* `tables` — 行の型が合うと分かれば役に立つテーブル
+* `ops` — 並び
+* `gs` — 並びの要素ごとに、読んだ文
+* `Ms` — 文ごとの、関数の意味
+* `M0` — 読まない部分に付ける、関数の意味
+* `p` — 始まりに分かっていること
+* `q` — 終わりに分かっていること -/
+theorem checkOps_ok (hN : N.Fine) (M0 : Meaning) : ∀ {ops : List (Control.Op α)} {gs : List (List ReadStmt)} {Ms : List Meaning} {p q : Spot}, checkOps N tables p ops gs = some q →
+    Ms.length = gs.flatten.length → (∀ M ∈ Ms, Truths M) → ∃ xs, Control.Op.AllFills M0 ops xs ∧ AllOf N α p.place xs (entries Ms gs.flatten) q.place
+  | [], [], Ms, p, q, h, _, _ => by cases h; exact ⟨[], .nil, by cases Ms <;> exact .nil⟩
+  | [], _ :: _, _, _, _, h, _, _ => by cases h
+  | _ :: _, [], _, _, _, h, _, _ => by cases h
+  | op :: ops, es :: gs, Ms, p, q, h, hl, hT => by
+    obtain ⟨m, h1, h2⟩ := Option.bind_eq_some_iff.1 h
+    rw [List.flatten_cons, List.length_append] at hl
+    have l1 : (Ms.take es.length).length = es.length := by simp; omega
+    obtain ⟨xs, h3, h4⟩ := checkOp_ok hN M0 h1 l1 fun M h => hT M (List.mem_of_mem_take h)
+    obtain ⟨ys, h5, h6⟩ := checkOps_ok hN M0 h2 (Ms := Ms.drop es.length) (by rw [List.length_drop]; omega) fun M h => hT M (List.mem_of_mem_drop h)
+    refine ⟨xs ++ ys, .cons h3 h5, ?_⟩
+    have e : entries Ms (es :: gs).flatten = entries (Ms.take es.length) es ++ entries (Ms.drop es.length) gs.flatten := by
+      conv => lhs; rw [← List.take_append_drop es.length Ms, List.flatten_cons]
+      exact List.zipWith_append l1
+    rw [e]; exact all_app h4 h6
+
+/-! ## The jobs of a script -/
+
+/-- 意味: スクリプトの並び `rs` を、順に実行した結果が、`o` でありうること。失敗すれば、そこで終わる。 -/
+def endsAll {σ : Type} (W : World α σ) : List (Flow α) → σ → Out σ → Prop
+  | [], s => fun o => o = .on s
+  | r :: rs, s => Control.andThen (r.Ends W s) (endsAll W rs)
+
+/-- **What the jobs can do, the statements written for them can do.** `P`: the names that only the list uses. `start`: the tables whose rows are known to fit before the first job.
+
+意味: 文と条件がすること `W` が、読んだものの結果であり、`P` の名前のテーブルが前に無く、`start` のテーブルがあって、行の型が合うなら、スクリプトの並び `rs` が成功して終わる結果は、
+読んだ文の並び `ws` でも許され、`rs` が失敗しうるなら、`ws` も失敗しうること。成功した後の状態の違いは、`State.More` のとおりである。 -/
+def JobsPermit (P : String → Bool) (start : List Target) (rs : List (Flow (Reading α))) (ws : List (Meaning × VarTypes × Original)) : Prop :=
+  ∀ (E : String → Option Bool) (S : Meaning → Tables) (W : World (Reading α) State) (s : State), (readings α).Does E S W → (∀ M n r, P n = true → ¬ S M n r) →
+    (∀ n, P n = true → s.lookup n = none) → (∀ t ∈ start, t.Ready E S s) →
+    (∀ t, endsAll W rs s (.on t) → ∃ t', Original.Ev E S s ws (t', none) ∧ t.More P E S t') ∧
+      ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Ev E S s ws (t', some e)
+
+/-- 意味: ジョブごとの、並びと、その要素ごとに読んだ文。 -/
+abbrev ReadJob (α : Type) := List (Control.Op α) × List (List ReadStmt)
+
+/-- 意味: ジョブを順に確かめる。`names` は、ジョブごとの、加えた変数の名前。ジョブの始まりには、変数も、条件の変数も無い。 -/
+def checkJobs (names : Nat → Added.Names) (tables : List Target) : Nat → Spot → List (ReadJob α) → Bool
+  | _, _, [] => true
+  | j, p, x :: js => (p.made.all fun n => !(names j).flag n) &&
+      match checkOps (names j) tables { p with flags := [], vars := [] } x.1 x.2 with
+      | some q => checkJobs names tables (j + 1) q js
+      | none => false
+
+/-- 意味: 分岐の無いスクリプトの並びであること。条件の付いた文も、条件も、RAISE も無く、実行しない部分のために読んだものも無い。`gs` は、並びの要素ごとに、書いたか、読んだもの。 -/
+def straight {β : Type} : List (Control.Op α) → List (List β) → Bool
+  | [], [] => true
+  | .run none _ :: ops, _ :: gs => straight ops gs
+  | .skip _ :: ops, es :: gs => es.isEmpty && straight ops gs
+  | _, _ => false
+
+/-- 意味: ジョブが読んだ文の全体。 -/
+def stmtsOf (js : List (ReadJob α)) : List ReadStmt := js.flatMap fun x => x.2.flatten
+
+theorem entries_short {fs : List ReadStmt} : ∀ {es : List ReadStmt} {Ms : List Meaning}, Ms.length ≤ es.length → entries Ms (es ++ fs) = entries Ms es
+  | _, [], _ => rfl
+  | [], _ :: _, h => by simp at h
+  | e :: es, M :: Ms, h => by
+    show ReadStmt.entry M e :: entries Ms (es ++ fs) = ReadStmt.entry M e :: entries Ms es
+    rw [entries_short (by simpa using h)]
+
+theorem entries_app {es fs : List ReadStmt} {Ms : List Meaning} : entries Ms (es ++ fs) = entries (Ms.take es.length) es ++ entries (Ms.drop es.length) fs := by
+  by_cases h : es.length ≤ Ms.length
+  · conv => lhs; rw [← List.take_append_drop es.length Ms]
+    exact List.zipWith_append (by simp; omega)
+  · have h : Ms.length ≤ es.length := by omega
+    rw [List.take_of_length_le h, List.drop_eq_nil_of_le h]
+    rw [entries_short h]; exact (List.append_nil _).symm
+
+theorem place_next {name name' : Nat → String} {P : String → Bool} {E : String → Option Bool} {S : Meaning → Tables} {p : Spot} {s s' : State} {f : Flags}
+    (h : p.place.Now name P E S s s' f) (hF : ∀ i, P (name' i) = true) (hm : ∀ i, name' i ∉ p.made) :
+    Place.Now name' P E S { p with flags := [], vars := [] : Spot }.place s s' fun _ => false :=
+  ⟨h.more, fun i => h.fresh _ (hF i) (hm i), h.fresh, nofun, .empty fun _ => rfl, h.ready⟩
+
+theorem checkJobs_ok {names : Nat → Added.Names} (hN : ∀ j, (names j).Fine) {P : String → Bool} (hA : ∀ j, (names j).added = P) (M0 : Meaning) {tables : List Target} :
+    ∀ {js : List (ReadJob α)} {j : Nat} {p : Spot} {ps : List (Flow α)} {Ms : List Meaning}, checkJobs names tables j p js = true →
+      Core.Each (fun p x => ∃ n, p.flat none 0 = .ok (x.1, n)) ps js → Ms.length = (stmtsOf js).length → (∀ M ∈ Ms, Truths M) →
+      ∃ rs, Core.Each (Control.Flow.Fills M0) ps rs ∧
+        ∀ {name : Nat → String} {E : String → Option Bool} {S : Meaning → Tables} {W : World (Reading α) State} {s s' : State} {f : Flags}, (readings α).Does E S W →
+          (∀ M n r, P n = true → ¬ S M n r) → p.place.Now name P E S s s' f →
+          (∀ t, endsAll W rs s (.on t) → ∃ t', Original.Ev E S s' (entries Ms (stmtsOf js)) (t', none) ∧ t.More P E S t') ∧
+            ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Ev E S s' (entries Ms (stmtsOf js)) (t', some e)
+  | [], j, p, ps, Ms, _, hp, _, _ => by
+    cases ps with
+    | cons => exact hp.elim
+    | nil =>
+      refine ⟨[], trivial, fun _ _ hi => ⟨fun t h => ?_, fun t h => nomatch h⟩⟩
+      cases h
+      exact ⟨_, by cases Ms <;> exact .done, hi.more⟩
+  | x :: js, j, p, ps, Ms, h, hp, hl, hT => by
+    cases ps with
+    | nil => exact hp.elim
+    | cons p0 ps =>
+      obtain ⟨⟨n, h0⟩, hp⟩ := hp
+      simp only [checkJobs, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
+      obtain ⟨hm, h⟩ := h
+      split at h
+      · rename_i q hq
+        have e0 : stmtsOf (x :: js) = x.2.flatten ++ stmtsOf js := rfl
+        rw [e0, List.length_append] at hl
+        have l1 : (Ms.take x.2.flatten.length).length = x.2.flatten.length := by rw [List.length_take]; omega
+        obtain ⟨xs, a1, a2⟩ := checkOps_ok (hN j) M0 hq l1 fun M h => hT M (List.mem_of_mem_take h)
+        obtain ⟨r, a3, a4⟩ := flat_fills M0 h0 a1
+        obtain ⟨rs, b1, b2⟩ := checkJobs_ok hN hA M0 h hp (Ms := Ms.drop x.2.flatten.length) (by rw [List.length_drop]; omega) fun M h => hT M (List.mem_of_mem_drop h)
+        have hF : ∀ i, P ((names j).name i) = true := fun i => by rw [← hA j, Added.Names.added, (hN j).flag i]; rfl
+        refine ⟨r :: rs, ⟨a3, b1⟩, fun {name E S W s s' f} hR hP hi => ?_⟩
+        have hi := place_next hi hF fun i hn => by have := hm _ hn; rw [(hN j).flag i] at this; cases this
+        unfold AllOf at a2; rw [hA j] at a2
+        obtain ⟨c1, c2⟩ := Control.flat_ok (W := W) a4 s fun _ => false
+        rw [e0, entries_app]
+        refine ⟨fun t ht => ?_, fun t ht => ?_⟩
+        · obtain ⟨u, h1, h2⟩ := Control.andThen_on ht
+          obtain ⟨f', h1⟩ := (c1 u).2 h1
+          obtain ⟨u', d1, d2⟩ := a2.ok hP hF hR (hN j).inj hi h1
+          obtain ⟨t', d3, d4⟩ := (b2 hR hP d2).1 t h2
+          exact ⟨t', ev_app d1 d3, d4⟩
+        · rcases ht with ⟨u, e, h1⟩ | ⟨u, h1, h2⟩
+          · obtain ⟨t', e, d1⟩ := a2.ok hP hF hR (hN j).inj hi (c2.2 ⟨u, h1⟩)
+            exact ⟨t', e, ev_stop d1⟩
+          · obtain ⟨f', h1⟩ := (c1 u).2 h1
+            obtain ⟨u', d1, d2⟩ := a2.ok hP hF hR (hN j).inj hi h1
+            obtain ⟨t', e, d3⟩ := (b2 hR hP d2).2 t h2
+            exact ⟨t', e, ev_app d1 d3⟩
+      · cases h
+
+/-! ### Without a branch the list is the script -/
+
+/-- 意味: 分岐の無い並びの結果 `o` で、読んだ文が、同じ状態で終わりうること。 -/
+def Same (E : String → Option Bool) (S : Meaning → Tables) (s : State) (ws : List (Meaning × VarTypes × Original)) : Option (State × Flags) → Prop
+  | some (t, _) => Original.Ev E S s ws (t, none)
+  | none => ∃ t e, Original.Ev E S s ws (t, some e)
+
+variable {E : String → Option Bool} {S : Meaning → Tables} {W : World (Reading α) State}
+
+theorem same_app {s : State} {ws us : List (Meaning × VarTypes × Original)} {R : Option (State × Flags) → Prop} {Q : State × Flags → Option (State × Flags) → Prop}
+    (h1 : ∀ o, R o → Same E S s ws o) (h2 : ∀ x o, Q x o → Same E S x.1 us o) {o} (h : Control.follow R Q o) : Same E S s (ws ++ us) o := by
+  rcases h with ⟨rfl, h⟩ | ⟨x, h, h3⟩
+  · obtain ⟨t, e, h⟩ := h1 _ h; exact ⟨t, e, ev_stop h⟩
+  · have h4 := h2 _ _ h3
+    cases o with
+    | none => obtain ⟨t, e, h4⟩ := h4; exact ⟨t, e, ev_app (h1 _ h) h4⟩
+    | some => exact ev_app (h1 _ h) h4
+
+theorem straight_stmts (a : α) (k : List (Control.Op (Reading α))) (us : List (Meaning × VarTypes × Original)) : ∀ (es : List ReadStmt) (Ms : List Meaning), Ms.length = es.length →
+    ∃ ls : List (Reading α), (∀ l ∈ ls, l.part = a ∧ l.on = true) ∧
+      ∀ {E S} {W : World (Reading α) State}, (readings α).Does E S W → (∀ x o, Control.Op.Run W k x o → Same E S x.1 us o) → ∀ x o, Control.Op.Run W (ls.map (.run none) ++ k) x o → Same E S x.1 (entries Ms es ++ us) o
+  | [], Ms, _ => ⟨[], nofun, fun _ hk => by cases Ms <;> exact hk⟩
+  | e :: es, [], hl => by cases hl
+  | e :: es, M :: Ms, hl => by
+    have one : (e.told M a e.stmt : Reading α).on = true := rfl
+    obtain ⟨ls, h1, h2⟩ := straight_stmts a k us es Ms (by simpa using hl)
+    refine ⟨e.told M a e.stmt :: ls, fun l hl => (List.mem_cons.1 hl).elim (fun h => h ▸ ⟨rfl, rfl⟩) (h1 l), fun hR hk x o h => ?_⟩
+    refine same_app (ws := [e.entry M]) (fun o ho => ?_) (h2 hR hk) h
+    simp only [Control.Op.Ends, Control.opened] at ho
+    obtain ⟨t, ⟨y, h3, rfl⟩, rfl⟩ := ho
+    cases y with
+    | on t => exact one_step (hR.on _ _ _ one h3)
+    | fail t => obtain ⟨d, h4⟩ := hR.fail _ _ _ one h3; exact ⟨_, d, .stop h4⟩
+
+theorem straight_ok (M0 : Meaning) : ∀ {ops : List (Control.Op α)} {gs : List (List ReadStmt)} {Ms : List Meaning}, straight ops gs = true → Ms.length = gs.flatten.length →
+    ∃ xs, Control.Op.AllFills M0 ops xs ∧ ∀ {E S} {W : World (Reading α) State}, (readings α).Does E S W → ∀ x o, Control.Op.Run W xs x o → Same E S x.1 (entries Ms gs.flatten) o
+  | [], [], Ms, _, _ => ⟨[], .nil, fun _ x o h => by cases h; cases Ms <;> exact .done⟩
+  | [], _ :: _, _, h, _ => by cases h
+  | .run none a :: ops, es :: gs, Ms, h, hl => by
+    rw [List.flatten_cons, List.length_append] at hl
+    obtain ⟨xs, h1, h2⟩ := straight_ok M0 (ops := ops) (gs := gs) (Ms := Ms.drop es.length) h (by rw [List.length_drop]; omega)
+    obtain ⟨ls, h3, h4⟩ := straight_stmts a xs (entries (Ms.drop es.length) gs.flatten) es (Ms.take es.length) (by rw [List.length_take]; omega)
+    refine ⟨_, .cons (.run h3) h1, fun hR x o h => ?_⟩
+    rw [List.flatten_cons, entries_app]
+    exact h4 hR (h2 hR) x o h
+  | .skip a :: ops, es :: gs, Ms, h, hl => by
+    obtain ⟨h0, h⟩ := Bool.and_eq_true_iff.1 h
+    cases List.isEmpty_iff.1 h0
+    obtain ⟨xs, h1, h2⟩ := straight_ok M0 (ops := ops) (gs := gs) (Ms := Ms) h hl
+    refine ⟨_, .cons .skip h1, fun hR x o h => ?_⟩
+    rcases h with ⟨_, h⟩ | ⟨y, h, h3⟩
+    · cases h
+    · cases h; exact h2 hR _ _ h3
+  | .run none _ :: _, [], _, h, _ => by cases h
+  | .run (some _) _ :: _, _, _, h, _ => by cases h
+  | .skip _ :: _, [], _, h, _ => by cases h
+  | .ask .. :: _, _, _, h, _ => by cases h
+  | .raise .. :: _, _, _, h, _ => by cases h
+  | .flag .. :: _, _, _, h, _ => by cases h
+
+theorem straightJobs_ok (M0 : Meaning) : ∀ {js : List (ReadJob α)} {ps : List (Flow α)} {Ms : List Meaning}, (js.all fun x => straight x.1 x.2) = true →
+    Core.Each (fun p x => ∃ n, p.flat none 0 = .ok (x.1, n)) ps js → Ms.length = (stmtsOf js).length →
+    ∃ rs, Core.Each (Control.Flow.Fills M0) ps rs ∧ ∀ {E S} {W : World (Reading α) State} {s : State}, (readings α).Does E S W →
+      (∀ t, endsAll W rs s (.on t) → Original.Ev E S s (entries Ms (stmtsOf js)) (t, none)) ∧
+        ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Ev E S s (entries Ms (stmtsOf js)) (t', some e)
+  | [], ps, Ms, _, hp, _ => by
+    cases ps with
+    | cons => exact hp.elim
+    | nil => exact ⟨[], trivial, fun _ => ⟨fun t h => (by cases h; cases Ms <;> exact .done), fun t h => nomatch h⟩⟩
+  | x :: js, ps, Ms, h, hp, hl => by
+    cases ps with
+    | nil => exact hp.elim
+    | cons p0 ps =>
+      obtain ⟨⟨n, h0⟩, hp⟩ := hp
+      obtain ⟨h1, h⟩ := Bool.and_eq_true_iff.1 (List.all_cons ▸ h)
+      have e0 : stmtsOf (x :: js) = x.2.flatten ++ stmtsOf js := rfl
+      rw [e0, List.length_append] at hl
+      obtain ⟨xs, a1, a2⟩ := straight_ok M0 h1 (Ms := Ms.take x.2.flatten.length) (by rw [List.length_take]; omega)
+      obtain ⟨r, a3, a4⟩ := flat_fills M0 h0 a1
+      obtain ⟨rs, b1, b2⟩ := straightJobs_ok M0 h hp (Ms := Ms.drop x.2.flatten.length) (by rw [List.length_drop]; omega)
+      refine ⟨r :: rs, ⟨a3, b1⟩, fun {E S W s} hR => ?_⟩
+      obtain ⟨c1, c2⟩ := Control.flat_ok (W := W) a4 s fun _ => false
+      rw [e0, entries_app]
+      refine ⟨fun t ht => ?_, fun t ht => ?_⟩
+      · obtain ⟨u, h1, h2⟩ := Control.andThen_on ht
+        obtain ⟨f', h1⟩ := (c1 u).2 h1
+        exact ev_app (a2 hR _ _ h1) ((b2 hR).1 t h2)
+      · rcases ht with ⟨u, e, h1⟩ | ⟨u, h1, h2⟩
+        · obtain ⟨t', e, d1⟩ := a2 hR _ _ (c2.2 ⟨u, h1⟩)
+          exact ⟨t', e, ev_stop d1⟩
+        · obtain ⟨f', h1⟩ := (c1 u).2 h1
+          obtain ⟨t', e, d3⟩ := (b2 hR).2 t h2
+          exact ⟨t', e, ev_app (a2 hR _ _ h1) d3⟩
+
+/-! ### Both -/
+
+/-- **The check of the jobs can be relied on.**
+
+題名: 分岐が無いか、検査の通ったジョブの並びについては、文を、読んだ文に置き換えたスクリプトに許されることは、読んだ文の並びでも許される
+
+変数:
+* `names` — ジョブごとの、加えた変数の名前
+* `P` — 加えた変数の名前であること
+* `M0` — 読まない部分に付ける、関数の意味
+* `tables` — 行の型が合うと分かれば役に立つテーブル
+* `start` — 最初のジョブの前に、あって、行の型が合うテーブル
+* `js` — ジョブごとの、並びと、読んだ文
+* `ps` — ジョブごとのスクリプト
+* `Ms` — 文ごとの、関数の意味 -/
+theorem jobs_permit {names : Nat → Added.Names} (hN : ∀ j, (names j).Fine) {P : String → Bool} (hA : ∀ j, (names j).added = P) (M0 : Meaning) {tables start : List Target}
+    {js : List (ReadJob α)} {ps : List (Flow α)} {Ms : List Meaning} (h : (js.all fun x => straight x.1 x.2) = true ∨ checkJobs names tables 0 { tables := start } js = true)
+    (hp : Core.Each (fun p x => ∃ n, p.flat none 0 = .ok (x.1, n)) ps js) (hl : Ms.length = (stmtsOf js).length) (hT : ∀ M ∈ Ms, Truths M) :
+    ∃ rs, Core.Each (Control.Flow.Fills M0) ps rs ∧ JobsPermit P start rs (entries Ms (stmtsOf js)) := by
+  rcases h with h | h
+  · obtain ⟨rs, h1, h2⟩ := straightJobs_ok M0 h hp hl
+    exact ⟨rs, h1, fun E S W s hR _ _ _ => ⟨fun t ht => ⟨t, (h2 hR).1 t ht, fun _ => .inl rfl⟩, (h2 hR).2⟩⟩
+  · obtain ⟨rs, h1, h2⟩ := checkJobs_ok hN hA M0 h hp hl hT
+    refine ⟨rs, h1, fun E S W s hR hP hs ht => h2 (name := (names 0).name) (f := fun _ => false) hR hP ⟨fun _ => .inl rfl, fun i => hs _ ?_, fun n hn _ => hs n hn, nofun, .empty fun _ => rfl, ht⟩⟩
+    rw [← hA 0, Added.Names.added, (hN 0).flag i]; rfl
+
+end Flowtract.GoogleSql.Tree

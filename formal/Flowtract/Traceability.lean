@@ -40,6 +40,7 @@ import Flowtract.Schema.Import
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
+import Flowtract.Translate.Branches
 import Flowtract.Translate.Rollback
 import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.Fields
@@ -1926,15 +1927,17 @@ def requirements : List Entry := [
             "分岐のあるスクリプトの全体については、書かれたとおりの道筋で成功して終わる結果が、書いた文の並びでも許され、失敗しうるなら、並びも失敗しうる（written_permits）。違うのは、条件の変数、通らない分岐で宣言した変数（NULL を持つ）、通らない分岐が書くテーブルの、前と同じ行だけである。"]]
           limits := [.list [
             "向きは、求められた結果が許されることだけである。書いた文が、それより多くの結果を許すことはありうる。IF の値を選ぶ前に、選ばれない側の式がエラーになることを、解析木の意味が許すからである。",
-            "written_permits は、読んだ文の並びについての定理である。スクリプトを切り分けて解析に渡すところ（Script.items）が、その仮定のとおりの並びを作ることを述べる定理は無く、信頼する。",
-            "written_permits の仮定：分岐の中で宣言する変数は、それより前に値を持っていない。条件を付けて書いた INSERT、UPDATE、MERGE などの対象のテーブルは、在って、行が列に合う。"]]
+            "渡された変換のスクリプトについては、読んだ文の並びが written_permits の仮定のとおりであることを、計算で確かめる検査（followed）があり、検査が通れば、その並びについて同じことが言える（step_branches）。そこから作ったノードがエラーを許さなければ、分岐をたどって成功した後の対象のテーブルを、ノードも許す（Jobs.branches）。",
+            "検査が通ることは、定理ではない。変換は検査を実行せず、通らないスクリプトも断らず、出力でも知らせない。試した範囲で通らないのは、条件の下に SET @@time_zone があるスクリプトと、条件の下で同じ変数を 2 回宣言するスクリプト（IF の中の FOR と、中で DECLARE する繰り返しを含む）である。そこでは、並びが分岐のとおりであることを信頼する。",
+            "スクリプトの部分のそれぞれに、その部分のために読んだ文を当てて述べる。読んだ文が、書かれた文のすることを表していることは、ここでは述べない。",
+            "仮定として残るもの：条件を付けて書いた INSERT、UPDATE、MERGE などの対象のうち、スクリプトの前から在るテーブルの行が、列の型に合うこと。スクリプトの前に、加えた変数の名前（@ で始まる）のテーブルが無いこと。"]]
           trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
           scene := some {
             who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"
             situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
             wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
         statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.Translate.truths_declared, ``Flowtract.GoogleSql.Tree.when_open, ``Flowtract.GoogleSql.Tree.gated_holds, ``Flowtract.GoogleSql.Tree.set_shut,
-          ``Flowtract.GoogleSql.Tree.written_permits] },
+          ``Flowtract.GoogleSql.Tree.written_permits, ``Flowtract.Translate.step_branches, ``Flowtract.Translate.Jobs.branches] },
       { title := "1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す",
         description := {
           summary := "SET (a, b) = 式 と、EXECUTE IMMEDIATE … INTO a, b は、変数ごとの列や文に書き直して検証する。"

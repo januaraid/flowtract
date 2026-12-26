@@ -57,6 +57,11 @@ can fail. Known to lie outside it, on purpose:
   a partner. No page and nothing in the source says that it derives more than the equality of the columns. In nine shapes of query, with small and larger
   tables on either side, no such failure was seen (a finite observation; that it cannot happen is not shown), while the
   condition as written is evaluated before the join;
+* **the value of a subquery that is computed with the other column of such an equality**: above `a JOIN b ON a.k = b.k`, where `b` has no row, an engine that takes `a.k`
+  for `b.k` in `DIV(1, (SELECT COUNT(*) FROM s WHERE s.k = b.k))` could compute the subquery before it joins `b`, and divide by 0. The model waits until the columns the subquery
+  reads are there as they are written (`Rel.finds`). BigQuery did not fail, in one run each with `a` of 2 and of 200,000 rows, `b` empty and with one other row (a finite observation);
+* a subquery for EXISTS whose select list reads a column of the outer row that nothing else in it reads: `Rel.finds` waits for this column too, although EXISTS does not depend
+  on its select list and an engine could leave it out. BigQuery did not fail there (a finite observation);
 * an early aggregation over a join by an equality that is derived, not written: from `a.k = b.k AND a.k = c.k` an engine might join `b` and `c` by
   `b.k = c.k` first. As for the expression, no page and nothing in the source says so;
 * an expression over no row at all, such as `DIV(1, 0)` in a query over an empty table. The documents say of an expression that it is evaluated for

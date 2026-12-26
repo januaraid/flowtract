@@ -15,12 +15,13 @@ namespace Flowtract.Words
 /-! ## A whole script -/
 
 reading_noun whParts (α : Type) : "{α}ごとの、読んだ文と条件" note "使う関数の意味、読める変数、文、条件の式。" := Tree.Parts α
+reading_phrase whRead {α : Type} (R : Tree.Parts α) (a : α) : "{R}で、{a}を読んである" note "必ず失敗する分岐の中のように、実行しない部分は読まない。" := R.read a
 reading_phrase whMeaning {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、{a}の関数の意味" := R.meaning a
 reading_phrase whVars {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、{a}が読める変数" := R.vars a
 reading_phrase whStmt {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、文{a}を読んだもの" := R.stmt a
 reading_phrase whCond {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、条件{a}の式" := R.cond a
 reading_phrase whDoes {α : Type} (R : Tree.Parts α) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (W : Tree.Control.World α Tree.State) :
-    "{W}のすることは、{R}の文と式に許されることに限る（前からあるか：{E}、前の内容：{S}）" := R.Does E S W
+    "{W}がすることは、{R}で読んだ部分については、その文と式に許されることに限る（前からあるか：{E}、前の内容：{S}）" := R.Does E S W
 reading_noun whPlace : "並びの途中で分かっていること" note "値の入った条件の変数、値を持つ変数、条件の下で宣言する変数のうち、もう値が入っているかもしれないもの、在って行の型が合うテーブル。" := Tree.Place
 reading_phrase whFlags (p : Tree.Place) : "{p}のうち、値の入った条件の変数の番号" := p.flags
 reading_phrase whPlaceVars (p : Tree.Place) : "{p}のうち、値を持つ変数" := p.vars

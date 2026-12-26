@@ -744,6 +744,20 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 この種の反例（5.1 節の `.early`）は、実際の BigQuery で起こるとは限らない。
 形式仕様の例: `Flowtract/Examples/Counterexamples.lean` の `overflow_refutes` と `overflow_only_early`。
 
+**外側の行を読む副問い合わせは、外側の行ごとに計算されるとは限らない。** エンジンは、これを JOIN に直して、外側のどの行も求めない行まで先に計算することがある。
+一意なキーで 1 行を引く `(SELECT u.x FROM u WHERE u.id = t.id)` は、失敗の種を足さない（2 行以上が当たる行が無いことは、キーの一意性の前提から示す）。計算を含むときは、次の 2 つの形に注意する。
+
+- **副問い合わせの中の失敗。** `SELECT (SELECT DIV(1, s.y) FROM s WHERE s.k = a.k) FROM a` は、`y` が 0 の行の `k` が `a` に無くても、0 による割り算で失敗しうる。`SELECT (SELECT SUM(s.y) FROM s WHERE s.k = a.k) FROM a` も、
+  `a` に無い `k` の合計が桁あふれすれば失敗しうる。どちらも、BigQuery が実際に失敗することを観測した（有限回）。
+  直し方は 3 つ: 失敗しうる式そのものを守る（`DIV(1, NULLIF(s.y, 0))`、`IF(s.y <> 0, DIV(1, s.y), NULL)`、`SAFE_DIVIDE(1, s.y)`、`SUM(CAST(s.y AS NUMERIC))`、`SUM(IF(s.y BETWEEN 0 AND 1000, s.y, 0))`）か、
+  `s` の**すべての行**についての前提（`y` は 0 でない、など）を明示するか、上流の SQL から示す。
+  **副問い合わせの WHERE に `AND s.y <> 0` と足すだけでは足りない。** モデルは、WHERE が落とす行の上の失敗も許すからである。
+- **0 行のときの値。** `SELECT o.id FROM o WHERE DIV(10, (SELECT COUNT(*) FROM o AS p WHERE p.k = o.k)) > 0` の件数は、`k` が NULL でない行では必ず 1 以上なのに、モデルの上では 0 による割り算で失敗しうる。
+  副問い合わせの値を使う条件が、その値と同じ問い合わせか外側の問い合わせの WHERE にあると、相手の行を先に落とした後の値（COUNT なら 0、ほかは NULL）でも式が計算されうるとするからである
+  （`SELECT … FROM (SELECT DIV(o.x, (SELECT COUNT(*) …)) AS a FROM o) WHERE id > 0` も同じ）。これは BigQuery で観測したことではなく、公式の文書が除いていないので残してある。**この失敗は、入力についての前提では除けない。**
+  直し方: `NULLIF(…, 0)`、`GREATEST(1, …)`、`SAFE_DIVIDE` で値を守る。外側の WHERE を、件数を求める問い合わせの中に移す。`COUNT(*) OVER (PARTITION BY k)` か、`k` ごとに数えたテーブルとの JOIN で書く。
+  `IF((SELECT COUNT(*) …) > 0, DIV(x, (SELECT COUNT(*) …)), NULL)` は、2 つの副問い合わせの値がそろうとは限らないので、直しにならない。
+
 **正常実行の命題は、明示された前提のすべてを合わせたもののもとで述べる。** その証明には、それらの前提が同時に成り立ちうることの
 定理（`normalExecution.sat`）が要る。したがって、**互いに両立しない前提を、別々の命題に付けた要件体系は、検証が成立しない**（正常実行が証明済みにならない。1）。
 理由: 正常実行は要件体系の全体についての 1 つの命題で、命題ごとに別の前提のもとで述べると、どの入力について実行が成功するのかが定まらない。両立しない前提のもとでの

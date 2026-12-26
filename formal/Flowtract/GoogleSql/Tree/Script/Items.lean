@@ -2299,11 +2299,43 @@ def undoneTransactions (sql : String) : (open? : Option (List String)) → List 
 /-- 意味: 文字の並び `cs`（`pos` バイト目から後ろ）から、文と条件を順に切り出す。ブロックの終わりでは、何も切り出さず、変数の名前を除く。手続きの本体の文は、
 `cs` から切り出すのでなく、`sql` の中のその場所から読む。`loops` は、スクリプトに繰り返しがあること。そのときに限り、既に切り出した所にある文は、繰り返しの 2 回目からの文として、
 同じように読む。 -/
-def cutItems (served : List Served) (w : JobTexts) (sql : String) (loops : Bool) : Cutting → Nat → List Char → List Cut → V (List Script.Item)
+def cutGroups (served : List Served) (w : JobTexts) (sql : String) (loops : Bool) : Cutting → Nat → List Char → List Cut → V (List (List Script.Item))
   | _, _, cs, [] =>
     if silent cs then .ok [] else refuse (.inconsistent "script" "text behind the last statement")
   | st, pos, cs, c :: rest =>
     match c.closes with
+    | some names => (cutGroups served w sql loops (st.close names) pos cs rest).map ([] :: ·)
+    | none =>
+      if c.away || (loops && decide ((c.span.getD (pos, pos)).1 < pos) && decide ((c.span.getD (pos, pos)).2 ≤ pos)) then do
+        let y ← (spanText sql (c.span.getD (0, 0)) >>= fun t => c.pieces served sql t (st.again c.duty))
+        let its ← cutGroups served w sql loops y.2.2 pos cs rest
+        .ok (c.items "" (c.span.bind fun s => linePlace w sql s.1) y.1 y.2.1 :: its)
+      else
+      let span := c.span.getD (pos, pos)
+      if span.1 < pos then refuse (.inconsistent "script" "statements out of order")
+      else match takeBytes (span.1 - pos) cs with
+        | none => refuse (.inconsistent "script" "a place that is not in the text")
+        | some (gap, cs) =>
+          if !silent gap then refuse (.value "script" "text between two statements" (String.ofList gap) "white space, comments and the words of IF, CASE, loops and blocks")
+          else match takeBytes (span.2 - span.1) cs with
+            | none => refuse (.inconsistent "script" "a place that is not in the text")
+            | some (whole, cs) => do
+              let x := closing c.duty cs
+              let y ← c.pieces served sql (String.ofList whole) st
+              let its ← cutGroups served w sql loops y.2.2 (span.2 + x.1.length) x.2 rest
+              .ok (c.items (String.ofList (whole ++ x.1)) (c.span.bind fun s => linePlace w sql s.1) y.1 y.2.1 :: its)
+
+/-- 意味: `cutGroups` の文を、1 つの並びにしたもの。 -/
+def cutItems (served : List Served) (w : JobTexts) (sql : String) (loops : Bool) (st : Cutting) (pos : Nat) (cs : List Char) (ps : List Cut) : V (List Script.Item) :=
+  (cutGroups served w sql loops st pos cs ps).map List.flatten
+
+theorem cutItems_nil {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} {st : Cutting} {pos : Nat} {cs : List Char} :
+    cutItems served w sql loops st pos cs [] = if silent cs then .ok [] else refuse (.inconsistent "script" "text behind the last statement") := by
+  unfold cutItems cutGroups; split <;> rfl
+
+theorem cutItems_cons {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} {st : Cutting} {pos : Nat} {cs : List Char} {c : Cut} {rest : List Cut} :
+    cutItems served w sql loops st pos cs (c :: rest) =
+    (match c.closes with
     | some names => cutItems served w sql loops (st.close names) pos cs rest
     | none =>
       if c.away || (loops && decide ((c.span.getD (pos, pos)).1 < pos) && decide ((c.span.getD (pos, pos)).2 ≤ pos)) then do
@@ -2323,13 +2355,42 @@ def cutItems (served : List Served) (w : JobTexts) (sql : String) (loops : Bool)
               let x := closing c.duty cs
               let y ← c.pieces served sql (String.ofList whole) st
               let its ← cutItems served w sql loops y.2.2 (span.2 + x.1.length) x.2 rest
-              .ok (c.items (String.ofList (whole ++ x.1)) (c.span.bind fun s => linePlace w sql s.1) y.1 y.2.1 ++ its)
+              .ok (c.items (String.ofList (whole ++ x.1)) (c.span.bind fun s => linePlace w sql s.1) y.1 y.2.1 ++ its)) := by
+  have put : ∀ {r : V (List (List Script.Item))} {l : List Script.Item}, (r >>= fun its => (.ok (l :: its) : V _)).map List.flatten =
+      (r.map List.flatten >>= fun its => .ok (l ++ its)) := fun {r _} => by cases r <;> rfl
+  conv => lhs; unfold cutItems cutGroups
+  split
+  · unfold cutItems; cases cutGroups served w sql loops _ pos cs rest <;> rfl
+  · split
+    · cases (spanText sql (c.span.getD (0, 0)) >>= fun t => c.pieces served sql t (st.again c.duty)) with
+      | error => rfl
+      | ok y => exact put
+    · dsimp only
+      split
+      · rfl
+      · split
+        · rfl
+        · split
+          · rfl
+          · split
+            · rfl
+            · rename_i whole cs' _
+              cases c.pieces served sql (String.ofList whole) st with
+              | error => rfl
+              | ok y => exact put
 
-/-- **The statements of a script.** `m` is the answer to `Analyzer.scriptRequest` for the text `sql`. The refusals of all statements are collected before
-the text is cut.
+/-- 意味: 並びを、`ns` の数ずつに分けたもの。 -/
+def chunks {β : Type} : List Nat → List β → List (List β)
+  | [], _ => []
+  | n :: ns, l => l.take n :: chunks ns (l.drop n)
 
-意味: スクリプトの文字列 `sql` と、その構文木 `m` から作る、文の並び。`served` は、契約が宣言した、スクリプトの外の処理の効果。扱わない文があれば、理由をつけて断る。 -/
-def Script.items (served : List Served) (w : JobTexts) (sql : String) (m : Msg) : V (List Script.Item) := do
+theorem chunks_flatten {β : Type} : ∀ {ns : List Nat} {l : List β}, l.length = ns.sum → (chunks ns l).flatten = l
+  | [], _, h => (List.length_eq_zero_iff.1 h).symm ▸ rfl
+  | n :: ns, l, h => by
+    rw [chunks, List.flatten_cons, chunks_flatten (by simp only [List.length_drop, List.sum_cons] at h ⊢; omega), List.take_append_drop]
+
+/-- 意味: スクリプトの文字列 `sql` と、その構文木 `m` から作る、分岐の無い並び（`Control.Op`）と、その要素ごとの、解析器に渡す文。扱わない文があれば、理由をつけて断る。 -/
+def Script.grouped (served : List Served) (w : JobTexts) (sql : String) (m : Msg) : V (List (Control.Op Part) × List (List (List Script.Item))) := do
   let q ← scriptFlow m
   let p ← withRounds sql q []
   let _ ← roundsFit p
@@ -2339,7 +2400,73 @@ def Script.items (served : List Served) (w : JobTexts) (sql : String) (m : Msg) 
   let _ ← transactions sql false cs.flatten
   let _ ← ownNames sql
   let undone ← undoneTransactions sql none cs.flatten
-  cutItems served w sql p.repeats {} 0 sql.toList undone
+  let gs ← cutGroups served w sql p.repeats {} 0 sql.toList undone
+  .ok (x.1, chunks (cs.map (·.length)) gs)
+
+/-- **The statements of a script.** `m` is the answer to `Analyzer.scriptRequest` for the text `sql`. The refusals of all statements are collected before
+the text is cut.
+
+意味: スクリプトの文字列 `sql` と、その構文木 `m` から作る、文の並び。`served` は、契約が宣言した、スクリプトの外の処理の効果。扱わない文があれば、理由をつけて断る。 -/
+def Script.items (served : List Served) (w : JobTexts) (sql : String) (m : Msg) : V (List Script.Item) :=
+  (Script.grouped served w sql m).map fun x => (x.2.map List.flatten).flatten
+
+theorem cutGroups_length {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} : ∀ {ps : List Cut} {st : Cutting} {pos : Nat} {cs : List Char}
+    {gs : List (List Script.Item)}, cutGroups served w sql loops st pos cs ps = .ok gs → gs.length = ps.length
+  | [], _, _, _, gs, h => by
+    unfold cutGroups at h
+    split at h <;> cases h; rfl
+  | c :: ps, st, pos, cs, gs, h => by
+    unfold cutGroups at h
+    split at h
+    · obtain ⟨x, h9, rfl⟩ := map_ok.1 h; simp [cutGroups_length h9]
+    · split at h
+      · obtain ⟨_, _, h⟩ := bind_ok.1 h
+        obtain ⟨_, h1, h⟩ := bind_ok.1 h
+        cases h; simp [cutGroups_length h1]
+      · dsimp only at h
+        split at h
+        · cases h
+        · split at h
+          · cases h
+          · split at h
+            · cases h
+            · split at h
+              · cases h
+              · obtain ⟨_, _, h⟩ := bind_ok.1 h
+                obtain ⟨_, h1, h⟩ := bind_ok.1 h
+                cases h; simp [cutGroups_length h1]
+
+theorem undoneTransactions_length {sql : String} : ∀ {cs : List Cut} {o : Option (List String)} {us : List Cut}, undoneTransactions sql o cs = .ok us → us.length = cs.length
+  | [], _, _, h => by unfold undoneTransactions at h; cases h; rfl
+  | c :: cs, _, _, h => by
+    unfold undoneTransactions at h
+    split at h
+    · obtain ⟨_, _, h⟩ := bind_ok.1 h
+      obtain ⟨x, h9, rfl⟩ := map_ok.1 h; simp [undoneTransactions_length h9]
+    · obtain ⟨x, h9, rfl⟩ := map_ok.1 h; simp [undoneTransactions_length h9]
+    · obtain ⟨x, h9, rfl⟩ := map_ok.1 h; simp [undoneTransactions_length h9]
+
+/-- The statements are those that were cut one after the other. -/
+theorem items_steps {served : List Served} {w : JobTexts} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served w sql m = .ok its) :
+    ∃ q p ops n parts undone gs, scriptFlow m = .ok q ∧ withRounds sql q [] = .ok p ∧ roundsFit p = .ok () ∧ p.unroll.flat none 0 = .ok (ops, n) ∧ mapV cutsOf ops = .ok parts ∧
+      transactions sql false parts.flatten = .ok () ∧ undoneTransactions sql none parts.flatten = .ok undone ∧ cutItems served w sql p.repeats {} 0 sql.toList undone = .ok its ∧
+      Script.grouped served w sql m = .ok (ops, gs) ∧ (gs.map List.flatten).flatten = its := by
+  obtain ⟨x, hg, rfl⟩ := map_ok.1 h
+  have h := hg
+  obtain ⟨q, h1, h⟩ := bind_ok.1 h
+  obtain ⟨p, h2, h⟩ := bind_ok.1 h
+  obtain ⟨_, h3, h⟩ := bind_ok.1 h
+  obtain ⟨y, h4, h⟩ := bind_ok.1 h
+  obtain ⟨cs, h5, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, h6, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨u, h7, h⟩ := bind_ok.1 h
+  obtain ⟨gs, h8, h⟩ := bind_ok.1 h
+  cases h
+  have e : (((chunks (cs.map (·.length)) gs).map List.flatten).flatten) = gs.flatten := by
+    rw [← List.flatten_flatten, chunks_flatten (by rw [cutGroups_length h8, undoneTransactions_length h7, List.length_flatten])]
+  exact ⟨q, p, y.1, y.2, cs, u, _, h1, h2, h3, h4, h5, h6, h7, by unfold cutItems; rw [h8]; exact congrArg _ e.symm, hg, rfl⟩
 
 /-! ## No text is skipped -/
 
@@ -2365,12 +2492,12 @@ theorem blank_items (c : Cut) (place : Option String) (ps : List Piece) : ∀ b 
 theorem cutItems_cover {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} : ∀ {ps : List Cut} {st : Cutting} {pos : Nat} {cs : List Char} {its : List Script.Item},
     cutItems served w sql loops st pos cs ps = .ok its → Covers cs its
   | [], st, pos, cs, its, h => by
-    simp only [cutItems] at h
+    rw [cutItems_nil] at h
     split at h
     · cases h; exact .nil ‹_›
     · cases h
   | c :: ps, st, pos, cs, its, h => by
-    simp only [cutItems] at h
+    simp only [cutItems_cons] at h
     split at h
     · exact cutItems_cover h
     · split at h
@@ -2417,15 +2544,7 @@ theorem cutItems_cover {served : List Served} {w : JobTexts} {sql : String} {loo
 * `m` — その構文木
 * `its` — 取り出した文と条件。1 つの文を、いくつかの文に書き直すときは、書かれたままの文字列は最初のものが持つ -/
 theorem items_cover {served : List Served} {w : JobTexts} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served w sql m = .ok its) : Covers sql.toList its := by
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := items_steps h
   exact cutItems_cover h
 
 /-! ## What is not known is refused -/
@@ -2503,16 +2622,8 @@ structure Script.Made (served : List Served) (w : JobTexts) (sql : String) (m : 
 
 theorem items_made {served : List Served} {w : JobTexts} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served w sql m = .ok its) :
     ∃ p ops cuts, Script.Made served w sql m its p ops cuts := by
-  obtain ⟨q, h1, h⟩ := bind_ok.1 h
-  obtain ⟨p, h2, h⟩ := bind_ok.1 h
-  obtain ⟨_, h3, h⟩ := bind_ok.1 h
-  obtain ⟨x, h4, h⟩ := bind_ok.1 h
-  obtain ⟨cs, h5, h⟩ := bind_ok.1 h
-  obtain ⟨_, -, h⟩ := bind_ok.1 h
-  obtain ⟨_, h6, h⟩ := bind_ok.1 h
-  obtain ⟨_, -, h⟩ := bind_ok.1 h
-  obtain ⟨u, h7, h⟩ := bind_ok.1 h
-  refine ⟨p, x.1, cs.flatten, ⟨q, h1, h2⟩, ?_, ⟨x.2, h4⟩, ⟨cs, h5, rfl⟩, h6, u, h7, h⟩
+  obtain ⟨q, p, ops, n, cs, u, _, h1, h2, h3, h4, h5, h6, h7, h, _⟩ := items_steps h
+  refine ⟨p, ops, cs.flatten, ⟨q, h1, h2⟩, ?_, ⟨n, h4⟩, ⟨cs, h5, rfl⟩, h6, u, h7, h⟩
   unfold roundsFit at h3
   split at h3
   · cases h3
@@ -2549,7 +2660,7 @@ theorem cutItems_pieces {served : List Served} {w : JobTexts} {sql : String} {lo
   | [], _, _, _, _, _, _ => fun _ hc => nomatch hc
   | c :: ps, st, pos, cs, its, hs, h => by
     intro c' hc hn
-    simp only [cutItems] at h
+    simp only [cutItems_cons] at h
     split at h
     · rename_i hcl
       rcases List.mem_cons.1 hc with rfl | hc

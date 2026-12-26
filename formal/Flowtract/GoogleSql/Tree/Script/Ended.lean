@@ -554,12 +554,12 @@ theorem unseen_items {c : Cut} {whole : String} {place : Option String} {p : Pie
 theorem cutItems_unseen {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} (ho : Dynamic.isOwn n = false) : ∀ {cs : List Cut} {st : Cutting} {pos : Nat}
     {xs : List Char} {its : List Script.Item}, cutItems served w sql loops st pos xs cs = .ok its → st.Gone n → Unseen n its
   | [], _, _, _, _, h, _ => by
-    simp only [cutItems] at h
+    rw [cutItems_nil] at h
     split at h
     · cases h; trivial
     · cases h
   | c :: cs, st, pos, xs, its, h, hg => by
-    simp only [cutItems] at h
+    simp only [cutItems_cons] at h
     split at h
     · exact cutItems_unseen ho h (hg.closed _)
     · split at h
@@ -585,14 +585,14 @@ theorem cutItems_split {served : List Served} {w : JobTexts} {sql : String} {loo
     ∀ {pre : List Cut} {st : Cutting} {pos : Nat} {xs : List Char} {its : List Script.Item}, cutItems served w sql loops st pos xs (pre ++ c :: post) = .ok its →
       ∃ its1 its2 st' pos' xs', its = its1 ++ its2 ∧ cutItems served w sql loops (Cutting.close st' names) pos' xs' post = .ok its2
   | [], st, pos, xs, its, h => by
-    simp only [List.nil_append, cutItems, hc] at h
+    simp only [List.nil_append, cutItems_cons, hc] at h
     exact ⟨[], its, st, pos, xs, rfl, h⟩
   | d :: pre, st, pos, xs, its, h => by
     have step : ∀ {st pos xs rest}, cutItems served w sql loops st pos xs (pre ++ c :: post) = .ok rest → ∀ js, ∃ its1 its2 st' pos' xs',
         js ++ rest = its1 ++ its2 ∧ cutItems served w sql loops (Cutting.close st' names) pos' xs' post = .ok its2 := fun h js => by
       obtain ⟨a, b, st', pos', xs', rfl, h2⟩ := cutItems_split hc h
       exact ⟨js ++ a, b, st', pos', xs', by simp, h2⟩
-    simp only [List.cons_append, cutItems] at h
+    simp only [List.cons_append, cutItems_cons] at h
     split at h
     · exact step h []
     · split at h
@@ -685,7 +685,7 @@ theorem call_hidden {served : List Served} {w : JobTexts} {sql : String} {loops 
     (h : cutItems served w sql loops st pos xs (⟨gate, .plain (.back c), span, true⟩ :: cs) = .ok its) (hf : (st.frames.head?.map (·.1)) = some known)
     {n : String} (hn : n ∈ st.known.map (·.1)) (hk : known.lookup n = none) (ho : Dynamic.isOwn n = false) :
     ∃ js rest, its = js ++ rest ∧ Unseen n rest ∧ ∃ st', cutItems served w sql loops st' pos xs cs = .ok rest := by
-  simp only [cutItems, Cut.closes, Bool.true_or, ite_true] at h
+  simp only [cutItems_cons, Cut.closes, Bool.true_or, ite_true] at h
   obtain ⟨y, h1, h⟩ := bind_ok.1 h
   obtain ⟨_, -, h1⟩ := bind_ok.1 h1
   obtain ⟨rest, h2, h⟩ := bind_ok.1 h
