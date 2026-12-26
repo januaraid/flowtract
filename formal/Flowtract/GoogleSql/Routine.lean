@@ -39,12 +39,18 @@ def resolved (project name : String) : List String :=
 def hidden (l : List String) : Bool := l.any fun s => s.toList.any (!Schema.quotedChar ·)
 
 /-- 意味: `l` に `hidden` の部分があるとき、`l` が、部分に分けた名前 `l'` を指しうること。`l` の、その文字より前だけを比べる。その文字は `.` を表すこともある。`l'` にプロジェクトが無ければ、
-指しうるものとする。`l'` が 1 つの部分だけなら、残る関数や手続きの名前ではない。 -/
+`l` のデータセットから後と比べ、`l` のデータセットが分からなければ、指しうるものとする。`l'` が 1 つの部分だけなら、残る関数や手続きの名前ではない。
+
+考えに入れないもの: ドメインの付いたプロジェクト（`example.com:shop`）の `:` を、別の書き方で書いた名前。 -/
 def hiddenParts (l l' : List String) : Bool :=
   let text (x : List String) := (".".intercalate x).toList
   match l' with
   | [] | [_] => false
-  | [_, _] => true
+  | [_, _] =>
+    match l with
+    | [p, d, n] => hidden [p, d] || Schema.mayStandFor (text [d, n]) (text l')
+    | [d, n] => hidden [d] || Schema.mayStandFor (text l) (text l') || Schema.mayStandFor n.toList (text l')
+    | _ => true
   | _ :: rest => Schema.mayStandFor (text l) (text l') || l.length < 3 && Schema.mayStandFor (text l) (text rest)
 
 /-- 意味: 2 つの名前のどちらかの値が分からず（`hidden`）、そのために同じものを指しうること。 -/
@@ -99,6 +105,7 @@ theorem mayName_iff {a b : String} : mayName a b = true ↔
 theorem mayName_self (a : String) : mayName a a = true := mayName_iff.2 (.inr ⟨"", "", rfl⟩)
 
 example : mayName "p.fn.n\\x65t" "p.fn.net" = true ∧ mayName "fn.net" "p.fn.n\\x65t" = true ∧ mayName "fn.n\\x65t" "p.fn.net" = true ∧ mayName "p.fn.n\\x65t" "p.fn.mean" = false ∧
+    mayName "p.fn.n\\x65t" "net.host" = false ∧ mayName "p.fn.n\\x65t" "mart.g" = false ∧ mayName "p.f\\x6e.net" "fn.net" = true ∧ mayName "p.fn\\x2enet" "fn.net" = true ∧
     mayName "p.fn.n\\x65t" "count" = false ∧ mayName "p.log.a\\x75dit" "p.log.audit" = true := by
   decide +kernel
 

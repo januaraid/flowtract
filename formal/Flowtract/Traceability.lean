@@ -1111,7 +1111,7 @@ def requirements : List Entry := [
             who := "関数を操作で定義しているプロジェクトの、データ開発者"
             situation := "前に書いた契約が、いまの定義と違うことを述べたまま残っている"
             wants := "定義と違う契約から、要件が満たされていると報告されることを防ぐ" }
-          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる。"
+          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる（mayStandFor_begins）。ドメインの付いたプロジェクトの `:` を、その書き方で書いた名前は、考えに入れない。"
           limits := "本体を読めない関数（SQL でない言語など）には、契約を使える。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の操作が同じ名前のものを作ることは、CREATE FUNCTION と CREATE PROCEDURE が書かれていれば警告が挙げるが、CREATE TABLE FUNCTION、CREATE AGGREGATE FUNCTION、CREATE MODEL と、文字列の中の定義は、警告も見つけない。スクリプトの読み取りが、定義の名前を Done.made に、効果で置き換えた処理の名前を Done.answered に残すことは、読み取りの定義のとおりであり、定理では述べない。"
           trust := "プロジェクトを省いた関数の名前が、文を実行するプロジェクトのものを指すという、公式文書の記述のとおりであること。" },
         statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
@@ -1695,9 +1695,9 @@ def requirements : List Entry := [
             "受け付ける部分から作った名前が同じなら、データベース、スキーマ、テーブルの名前がどれも同じである（qualified_inj）。",
             "渡された変換では、依存閉包のどのノードと、それが依存するどのテーブル（ソースも）の名前も、この意味でその名前自身を表す（step_names_denote）。",
             "Dataform のアクションでは target_denotes が、dbt のモデル、シード、スナップショット、関数、ソースでは relation_denotes が、読み取りの検査を通った名前について述べる。dbt の relation_name は、3 つの部分から作ったものと同じ文字列でなければ、受け付けない。どちらでも、送る文に書くテーブルの名前は、その文字列である（relation_written）。",
-            "名前の表すものが分からないテーブルを作るノードは、依存閉包の外にあっても、その名前の、確かな始まりの部分が合うどのテーブルも作りうるとみなす。そのようなテーブルを作るか読むノードは断る（unsure_writer_unsupported）。"]]
+            "名前の表すものが分からないテーブルを作るノードは、依存閉包の外にあっても、その名前の、確かな始まりの部分が合うどのテーブルも作りうるとみなす。そのようなテーブルを作るか読むノードは、そのテーブルがツールの途中のテーブルであるときも断る（unsure_writer_unsupported、mayStandFor_begins）。"]]
           limits := [.list [
-            "列の名前、スキーマの宣言と契約の中の名前、スクリプトの変数の名前も同じ文字の規則で確かめるが、この条件の命題は述べない。ツールの途中のテーブル（名前の後に __dbt_tmp などを付けたもの）についても述べない。",
+            "列の名前、スキーマの宣言と契約の中の名前、スクリプトの変数の名前も同じ文字の規則で確かめるが、この条件の命題は述べない。ツールの途中のテーブル（名前の後に __dbt_tmp などを付けたもの）の名前が、その名前自身を表すことも述べない。",
             "依存閉包の外のノードの SQL に書かれたテーブルへの書き込みは、ここでは調べない。",
             "名前の中や前後の空白と、同じに見えて Unicode の表し方が違う名前は、受け付けて、別の名前として扱う。BigQuery でも別のテーブルになることを、限られた数の実行で確かめた。",
             "dbt のメタデータのビューのように、名前に逆引用符を付けずに書かれるソースについては述べない。"]]
@@ -1708,7 +1708,7 @@ def requirements : List Entry := [
             wants := "別のテーブルに書くパイプラインについて検証が成立することは無く、どの名前がおかしいかが分かる" } },
         statements := [``Flowtract.Adapter.quoted_denotes, ``Flowtract.Adapter.qualified_inj, ``Flowtract.Adapter.Dataform.target_denotes,
           ``Flowtract.Adapter.Dbt.relation_denotes, ``Flowtract.Adapter.Dataform.relation_written, ``Flowtract.Adapter.Dbt.relation_written,
-          ``Flowtract.Translate.step_names_denote, ``Flowtract.Adapter.unsure_writer_unsupported] },
+          ``Flowtract.Translate.step_names_denote, ``Flowtract.Adapter.unsure_writer_unsupported, ``Flowtract.Schema.mayStandFor_begins] },
       { title := "ツールの途中のテーブルと Flowtract が加える変数の名前は、プロジェクトのテーブルや、読むテーブルの列の名前と重ならない",
         description := {
           summary := "dbt は、更新の途中の行を、対象の名前に __dbt_tmp を付けたテーブルに書く。Flowtract は、バッチの期間のように値の分からないものを、変数として文に加える。プロジェクトに同じ名前のものがあれば、文がどちらを読むかを取り違えるので、断る。"
