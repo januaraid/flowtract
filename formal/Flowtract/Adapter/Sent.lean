@@ -26,8 +26,8 @@ def scriptText (texts : List String) : String :=
 /-- 意味: クエリ `query` の結果で、テーブル `relation` を作り直す文。`columns` は、文に書かれる列の一覧、`clauses` は、分割とクラスタ化の句と、既定の丸め方。
 
 例: ``create or replace table `p.mart.t` as (…)``。 -/
-def creationText (relation : String) (columns : List ContractColumn) (clauses query : String) : String :=
-  "create or replace table " ++ relation ++ contractColumns columns ++ clauses ++ " as (\n" ++ query ++ "\n)"
+def creationText (relation : String) (columns : List ContractColumn) (keys : List String) (clauses query : String) : String :=
+  "create or replace table " ++ relation ++ contractColumns columns keys ++ clauses ++ " as (\n" ++ query ++ "\n)"
 
 /-- 意味: ツールが、クエリ `q` から、ノードのテーブルかビューを作る文。ビューとマテリアライズドビューも、テーブルを作る文として書く。解析器が調べることは同じである。
 プログラムがテーブルを作るノードでは、`q` のまま。
@@ -41,13 +41,13 @@ theorem RawNode.wholeText_external {n : RawNode} {q : String} (h : n.external.is
 
 /-- 意味: 前後の文を持つノードで、ツールが、作成と全件更新のために設定から書く、テーブルを作る文。 -/
 def RawNode.creations (n : RawNode) : List String :=
-  ((n.compiledSql.toList ++ (n.incremental.bind (·.refresh)).toList).map (creationText n.relation n.contract n.clauses)).eraseDups
+  ((n.compiledSql.toList ++ (n.incremental.bind (·.refresh)).toList).map (creationText n.relation n.contract n.keys n.clauses)).eraseDups
 
 /-- 意味: ノードのテーブルに書く文を、ジョブごとに並べたもの。作成と全件更新では、テーブルを作り直す文 1 つ。増分更新では、更新の宣言から
 書いた文。クエリか、文を書ける宣言が無ければ「なし」。 -/
 def RawNode.mainJobs (n : RawNode) (t : Destination) : RunPath → Option (List (List String))
-  | .create => n.compiledSql.map fun q => [[creationText n.relation n.contract n.clauses q]]
-  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).map fun q => [[creationText n.relation n.contract n.clauses q]]
+  | .create => n.compiledSql.map fun q => [[creationText n.relation n.contract n.keys n.clauses q]]
+  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).map fun q => [[creationText n.relation n.contract n.keys n.clauses q]]
   | .incremental => do
     let inc ← n.incremental
     let jobs := inc.statement.jobs t (← inc.query)
@@ -178,14 +178,14 @@ def DataformUpdate.texts : DataformUpdate → List String
 /-- 意味: dbt の増分モデルの更新の文に書き込まれる、作者の書いた条件や式。`sql_header` は、式ではなく文なので、含まない（`RawNode.updateHeader`）。
 `merge_exclude_columns` の名前は、列を選ぶのに使うだけで、書き込まれない。 -/
 def DbtUpdate.texts : DbtUpdate → List String
-  | ⟨method, predicates, partition, _requireFilter, updateColumns, _excludeColumns, _compared, _header, contract, clusterBy, _declarations, _copied⟩ =>
+  | ⟨method, predicates, partition, _requireFilter, updateColumns, _excludeColumns, _compared, _header, contract, keys, clusterBy, _declarations, _copied⟩ =>
     (match method with
       | .merge .none => []
       | .merge (.columns names) => names
       | .merge (.expression written) => [written]
       | .overwriteDynamic p => p.texts
       | .overwriteStatic p partitions => p.texts ++ partitions) ++ predicates ++ partition.toList.flatMap (·.texts) ++ updateColumns ++
-        (contract.flatMap fun c => [c.name, c.dataType]) ++ clusterBy
+        (contract.flatMap fun c => [c.name, c.dataType]) ++ keys ++ clusterBy
 
 /-- 意味: dbt の `snapshot` の文に書き込まれる、作者の書いた条件や式。 -/
 def SnapshotUpdate.texts : SnapshotUpdate → List String
@@ -279,8 +279,8 @@ theorem splitMain_none : ∀ {job : List Piece}, job.contains .main = false → 
 * `js` — 本体のジョブの、文字列の並び
 * `text` — その 1 つ -/
 theorem creation_stored {n : RawNode} {path : RunPath} (hp : path = .create ∨ path = .refresh) {t : Destination} {js : List (List String)} (h : n.mainJobs t path = some js)
-    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = "create or replace table " ++ n.relation ++ contractColumns n.contract ++ n.clauses ++ " as (\n" ++ q ++ "\n)" := by
-  have key : ∀ {o : Option String}, o.map (fun q => [[creationText n.relation n.contract n.clauses q]]) = some js → ∃ q, text = creationText n.relation n.contract n.clauses q := by
+    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = "create or replace table " ++ n.relation ++ contractColumns n.contract n.keys ++ n.clauses ++ " as (\n" ++ q ++ "\n)" := by
+  have key : ∀ {o : Option String}, o.map (fun q => [[creationText n.relation n.contract n.keys n.clauses q]]) = some js → ∃ q, text = creationText n.relation n.contract n.keys n.clauses q := by
     intro o h
     obtain ⟨q, -, rfl⟩ := Option.map_eq_some_iff.1 h
     exact ⟨q, by simpa using ht⟩

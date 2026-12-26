@@ -848,8 +848,12 @@ def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit :
   if !(responses.map (·.id)).Nodup then stopFailed "two answers to one request"
 
 /-- 意味: 第 A 段で、読むテーブルの名前を尋ねる SQL。操作は、文の並びを送り、1 つの問い合わせではないので、何も読まない問い合わせにする。操作が
-宣言せずに読むテーブルは、文を 1 つずつ解析するときに、解析器の知らないテーブルとして断られる（`scriptStep`）。 -/
-def namesText (x : RawNode × String) : String := if x.1.kind == .operation then "SELECT 1" else x.2
+宣言せずに読むテーブルは、文を 1 つずつ解析するときに、解析器の知らないテーブルとして断られる（`scriptStep`）。dbt の契約を強制するノードでは、dbt が列を比べるために先に送る
+問い合わせ `select cast(null as 型) as 名前, …` を、後ろに並べる。どちらも解析器が読めなければ、断られる。クエリは 2 行目から始まる。 -/
+def namesText (x : RawNode × String) : String :=
+  if x.1.kind == .operation then "SELECT 1"
+  else if x.1.compared.isEmpty then x.2
+  else "select * from (\n" ++ x.2 ++ "\n), (select " ++ ", ".intercalate (x.1.compared.map fun c => "cast(null as " ++ c.dataType ++ ") as " ++ c.name) ++ ")"
 
 /-- **The requests of round A**: for every node of the closure, the request for the table
 names its SQL mentions. A function of the descriptor set and of the nodes with their SQL;

@@ -25,6 +25,7 @@ reading_phrase rawNodeUnanalysed (n : Adapter.RawNode) : "{n}について、読�
 reading_phrase rawNodeRelation (n : Adapter.RawNode) : "{n}のテーブルの SQL 上の名前" := n.relation
 reading_phrase rawNodeContract (n : Adapter.RawNode) : "{n}の契約の列の一覧"
   note "テーブルを作る文に書かれる列。強制される dbt の契約が無ければ空。" := n.contract
+reading_phrase rawNodeKeys (n : Adapter.RawNode) : "{n}の契約の主キーを、テーブルを作る文に書く形にしたもの" := n.keys
 
 /-! ## Flowtract.Adapter.Policy -/
 
@@ -138,8 +139,8 @@ reading_phrase contractColumnType (c : Adapter.ContractColumn) : "{c}の契約�
 reading_phrase contractColumnNotNull (c : Adapter.ContractColumn) : "{c}のNULL禁止の指定" := c.notNull
 reading_phrase contractQueryOf (cs : List Adapter.ContractColumn) (query : String) :
     "クエリ{query}を、契約の列{cs}を選ぶ形に包んだもの（契約の列が無ければそのまま）" := Adapter.contractQuery cs query
-reading_phrase contractColumnsOf (cs : List Adapter.ContractColumn) : "契約の列{cs}を、テーブルを作る文に書く形にした文字列"
-  note "括弧の中に、名前、型、NULL を許さない指定を並べる。契約の列が無ければ空。主キーと外部キーは書かない。" := Adapter.contractColumns cs
+reading_phrase contractColumnsOf (cs : List Adapter.ContractColumn) (ks : List String) : "契約の列{cs}と主キー{ks}を、テーブルを作る文に書く形にした文字列"
+  note "括弧の中に、名前、型、NULL を許さない指定を並べる。契約の列が無ければ空。外部キーは書かない。" := Adapter.contractColumns cs ks
 
 reading_noun dbtKeyWord : "dbtのキーの使い方"
   note "キーなし、一覧で書かれたキー、文字列で書かれたキーのどれか。" := Adapter.DbtKey
@@ -170,6 +171,7 @@ reading_phrase dbtUpdateCompared (d : Adapter.DbtUpdate) : "{d}のon_schema_chan
   note "真のとき、列の違いを確かめてから更新し、クエリの結果を、別のジョブで中間テーブルに置く。" := d.compared
 reading_phrase dbtUpdateHeader (d : Adapter.DbtUpdate) : "{d}のsql_headerの文" := d.header
 reading_phrase dbtUpdateContract (d : Adapter.DbtUpdate) : "{d}の強制される契約の列" := d.contract
+reading_phrase dbtUpdateKeys (d : Adapter.DbtUpdate) : "{d}の強制される契約の主キーを、文に書く形にしたもの" := d.keys
 reading_phrase dbtUpdateCluster (d : Adapter.DbtUpdate) : "{d}の中間テーブルのクラスタ列" := d.clusterBy
 reading_phrase dbtUpdateCopied (d : Adapter.DbtUpdate) : "{d}がパーティションを複製のジョブで置き換えるか" note "設定 copy_partitions。" := d.copied
 reading_phrase dbtCopyable (p : Adapter.PartitionSpec) (temp : String) :
@@ -225,8 +227,8 @@ reading_phrase suffixedOf (table suffix : String) : "名前{table}の最後の�
 
 reading_phrase scriptTextOf (texts : List String) : "文の並び{texts}を 1 つのスクリプトにつないだ文字列"
   note "空白だけのものは除き、文の区切りが無いものの後にはセミコロンを置く。" := Adapter.scriptText texts
-reading_phrase creationTextOf (relation : String) (columns : List Adapter.ContractColumn) (clauses : String) (query : String) :
-    "テーブル{relation}を、クエリ{query}の結果で作り直す文（契約の列は{columns}、分割とクラスタ化の句と OPTIONS は{clauses}）" := Adapter.creationText relation columns clauses query
+reading_phrase creationTextOf (relation : String) (columns : List Adapter.ContractColumn) (keys : List String) (clauses : String) (query : String) :
+    "テーブル{relation}を、クエリ{query}の結果で作り直す文（契約の列は{columns}、主キーは{keys}、分割とクラスタ化の句と OPTIONS は{clauses}）" := Adapter.creationText relation columns keys clauses query
 reading_names Flowtract.Adapter.creation_stored : n => "ノード", path => "実行の種類", t => "書き込み先", js => "本体のジョブの一覧", text => "作成の文", q => "クエリ"
 reading_phrase rawNodeMainJobs (n : Adapter.RawNode) (t : Adapter.Destination) (path : Adapter.RunPath) :
     "{path}の実行で{n}のテーブルに書く文の、ジョブごとの一覧（書き込み先は{t}、書けなければ値なし）" := n.mainJobs t path
@@ -424,6 +426,13 @@ reading_phrase dbtEnforced (e : Adapter.Json) : "dbt のモデル{e}が契約の
 reading_phrase dbtHasConstraint (kind : String) (c : Adapter.Json) : "{c}の制約の一覧に、種類{kind}の制約があるかどうか" := Adapter.Dbt.hasConstraint kind c
 reading_phrase dbtConstraintOk (x : Adapter.Json) : "制約{x}が、契約の意味を変えない形で書かれているかどうか"
   note "式の付かない not_null か、primary_key、foreign_key、unique、check であること。" := Adapter.Dbt.constraintOk x
+reading_phrase dbtConstraintsOf (kind : String) (c : Adapter.Json) : "{c}の制約の一覧のうち、種類が{kind}で、契約の意味を変えない形のもの" := Adapter.Dbt.constraintsOf kind c
+reading_phrase dbtKeysOf (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の主キーを、テーブルを作る文に書く形にしたもの" := Adapter.Dbt.keysOf e
+reading_phrase dbtForeignKeys (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の外部キーの一覧" note "それぞれ、キーの列と制約。" := Adapter.Dbt.foreignKeys e
+reading_phrase dbtForeignTarget (x : Adapter.Json) : "外部キー{x}が参照するテーブルと、名前の挙がっている列の数" := Adapter.Dbt.foreignTarget x
+reading_phrase dbtForeignProblems (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の制約のうち、BigQuery がどの実行でも受け付けないものの一覧" := Adapter.Dbt.foreignProblems e
+reading_phrase dbtForeignPremises (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の外部キーについて、外で確認する事実の一覧" := Adapter.Dbt.foreignPremises e
+reading_phrase dbtBareName (s : String) : "名前{s}を、逆引用符を除いて小文字にしたもの" := Adapter.Dbt.bareName s
 reading_phrase dbtContractProblems (e : Adapter.Json) : "dbt のモデル{e}が強制する契約のうち、送られる文を決められないものの一覧"
   note "列が無い、型が無い、入れ子の列がある、契約の意味を変えうる制約がある、のどれか。強制しなければ空。" := Adapter.Dbt.contractProblems e
 reading_phrase dbtPartitionDeclared (e : Adapter.Json) : "dbt のモデル{e}に、使われる partition_by が書かれているかどうか"

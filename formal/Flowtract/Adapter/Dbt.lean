@@ -1637,8 +1637,8 @@ def contractOf (e : Json) : List ContractColumn :=
         notNull := hasConstraint "not_null" kv.2 }
   else []
 
-/-- dbt writes `not_null`, `primary_key` and `foreign_key` into the statement, `unique` and `check` not at all for BigQuery. The keys are left out of the statement of the model
-(`contractColumns`), so that nothing but names may stand in them.
+/-- dbt writes `not_null`, `primary_key` and `foreign_key` into the statement, `unique` and `check` not at all for BigQuery. The primary key is analysed with the creating
+statement (`keysOf`), a foreign key is not, because that needs the other table (`foreignProblems`). Nothing but names may stand in them.
 
 意味: 制約一つが、契約の意味を変えない形で書かれていること。文に書かれる主キーと外部キーでは、名前、列、参照先のどれも、名前だけからなる。 -/
 def constraintOk (x : Json) : Bool :=
@@ -1653,6 +1653,58 @@ def constraintOk (x : Json) : Bool :=
       else (text "expression").isEmpty || referenceText (text "expression")
   | some t => ["unique", "check"].contains t
   | none => false
+
+/-- 意味: 制約の一覧のうち、種類が `kind` で、契約の意味を変えない形のもの。 -/
+def constraintsOf (kind : String) (c : Json) : List Json :=
+  (((c.get? "constraints").bind Json.items?).getD []).filter fun x => x.getStr? "type" == some kind && constraintOk x
+
+/-- dbt writes the key of a column beside the column and gives it no name there; the key of a model may have one, and BigQuery refuses the statement then, as the analyzer does.
+
+意味: 強制される契約の主キーを、テーブルを作る文に書く形にしたもの。列に書かれたものも、列の一覧の後に置く形で書く。強制しなければ空。
+
+例: `primary key (id) not enforced`。 -/
+def keysOf (e : Json) : List String :=
+  if !enforced e then [] else
+  ((contractOf e).zip (columnEntries e)).flatMap (fun x => (constraintsOf "primary_key" x.2.2).map fun _ => "primary key (" ++ x.1.name ++ ") not enforced") ++
+  (constraintsOf "primary_key" e).map fun x =>
+    (match x.getStr? "name" with | none | some "" => "" | some n => "constraint " ++ n ++ " ") ++
+      "primary key (" ++ ", ".intercalate (((x.get? "columns").bind Json.strs?).getD []) ++ ") not enforced"
+
+/-- 意味: 強制される契約の外部キー。左はキーの列、右は制約。列に書かれたものでは、その列。 -/
+def foreignKeys (e : Json) : List (List String × Json) :=
+  if !enforced e || kindOf e == .view then [] else
+  ((contractOf e).zip (columnEntries e)).flatMap (fun x => (constraintsOf "foreign_key" x.2.2).map ([x.1.name], ·)) ++
+  (constraintsOf "foreign_key" e).map fun x => (((x.get? "columns").bind Json.strs?).getD [], x)
+
+/-- 意味: 外部キーが参照するテーブルと、名前の挙がっている列の数。`REFERENCES` の後に、書かれたまま置かれるものでは、`(` の前と、括弧の中の名前の数。 -/
+def foreignTarget (x : Json) : String × Nat :=
+  let columns := ((x.get? "to_columns").bind Json.strs?).getD []
+  match x.getStr? "to", columns with
+  | some t, _ :: _ => if t.isEmpty then written else (t, columns.length)
+  | _, _ => written
+where
+  written : String × Nat :=
+    let ps := GoogleSql.Lex.lex ((x.getStr? "expression").getD "").toList
+    (String.ofList ((ps.takeWhile (!·.is '(')).flatMap (·.chars)), ((ps.dropWhile (!·.is '(')).filter fun p => p.is ',').length + 1)
+
+/-- 意味: 名前を、逆引用符を除き、大文字と小文字を区別せずに比べる形にしたもの。 -/
+def bareName (s : String) : String := (String.ofList (s.toList.filter (· != '`'))).toLower
+
+/-- BigQuery refuses a reference without a dataset (observed 2026-12-26), and dbt sets no default dataset.
+
+意味: 強制される契約の制約のうち、BigQuery がどの実行でも受け付けないもの。1 つの列に 2 度書かれた NOT NULL、参照先にデータセットの無い外部キー、契約に無い列、列の無い外部キー、
+参照先と数の合わない列。 -/
+def foreignProblems (e : Json) : List (String × String) :=
+  (if !enforced e || kindOf e == .view then [] else
+    ((columnEntries e).filter fun kv => 1 < (constraintsOf "not_null" kv.2).length).map fun kv => ("two not_null constraints of one column, which BigQuery refuses", kv.1)) ++
+  ((foreignKeys e).filter fun x => ((foreignTarget x.2).1.splitOn ".").length < 2).map (fun x => ("a foreign key that refers to a table without its dataset, which BigQuery refuses", x.2.render)) ++
+  ((foreignKeys e).filter fun x => x.1.isEmpty || x.1.length != (foreignTarget x.2).2 || !x.1.all fun n => ((contractOf e).map (bareName ·.name)).contains (bareName n)).map fun x =>
+    ("a foreign key whose columns are not columns of the contract, or not as many as those it refers to", x.2.render)
+
+/-- 意味: 強制される契約の外部キーについて、外で確認する事実。参照先のテーブルに、主キーがあること。 -/
+def foreignPremises (e : Json) : List (String × String) :=
+  (foreignKeys e).map fun x => ("constraints", "The foreign key (" ++ ", ".intercalate x.1 ++ ") refers to the table " ++ (foreignTarget x.2).1 ++
+    ". Confirm outside that at every run this table is there and has a primary key (NOT ENFORCED) on exactly the columns the foreign key names, of the same types; otherwise BigQuery refuses the statement that creates the table. That the values match is not used.")
 
 /-- 意味: 強制される契約のうち、送られる文を決められないもの。ビューでは、dbt は契約をクエリの列と比べるだけで、送る文には書かないので、
 型の無い列だけを挙げる。 -/
@@ -2164,7 +2216,7 @@ def pointerTextProblems (e : Json) : List (String × String) :=
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ foreignProblems e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
@@ -2180,7 +2232,7 @@ def microbatch (e : Json) : Bool :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    (grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
+    (grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ foreignPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -2371,6 +2423,7 @@ def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
         (((configOf e).getStr? "on_schema_change").getD "")
       header := (otherEntry inc (idOf e)).bind headerOf
       contract := contractOf e
+      keys := keysOf e
       clusterBy := clusterOf e
       declarations := batchDeclarations e
       copied := copiesPartitions e }
@@ -2697,6 +2750,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    keys := if kind = .table ∨ kind = .incremental then keysOf e else []
     compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
     clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView ∨ kind = .view then clausesOf e else ""

@@ -182,7 +182,7 @@ reading_noun srdRawAlter : "ALTER の内容の写し" note "対象の名前、�
 reading_noun srdRawGrant : "GRANT か REVOKE の内容の写し" note "権限の一覧、対象の種類、対象の名前、相手の一覧。" := Tree.RawGrant
 reading_noun srdRawParameters : "列の型に添えた数の写し" note "STRING(L) と BYTES(L) の L、NUMERIC(P, S) と BIGNUMERIC(P, S) の P と S。書かれていなければ値なし。" := Tree.RawParameters
 reading_noun srdRawColumn : "新しいテーブルの列の写し" note "列名、型、NOT NULL と長さの指定、列の番号、既定の値。" := Tree.RawColumn
-reading_noun srdRawCreate : "CREATE TABLE の問い合わせ以外の写し" note "テーブルの名前、一時テーブルかどうか、同じ名前のテーブルがあるときの働き、OPTIONS、列、LIKE の元のテーブル。" := Tree.RawCreate
+reading_noun srdRawCreate : "CREATE TABLE の問い合わせ以外の写し" note "テーブルの名前、一時テーブルかどうか、同じ名前のテーブルがあるときの働き、OPTIONS、列、LIKE の元のテーブル、主キー。" := Tree.RawCreate
 reading_noun srdRawTable : "CREATE TABLE の写し" note "テーブルの宣言、CLONE と COPY の元、分割と並び替えの指定、AS の後の問い合わせ（書かれていなければ値なし）。" := Tree.RawTable
 reading_noun srdRawFunction : "CREATE FUNCTION の写し" note "名前、一時関数かどうか、戻り値の型、引数の名前、シグネチャ、言語、本体など。" := Tree.RawFunction
 reading_noun srdRawStmt : "スクリプトの文の写し" note "解析器の答えを読んで、そのまま写した文。文の意味に使わない項目も残す。" := Tree.RawStmt
@@ -279,6 +279,13 @@ reading_phrase srdAsksF (fs : List (String × List Proto.Val)) : "項目の一�
 reading_phrase srdAsksV (vs : List Proto.Val) : "値の一覧{vs}の中に、問い合わせが書かれているかどうか" := Tree.asksV vs
 reading_phrase srdComputedFits (n : String) (v : Tree.Kept) : "式{v}の値が、説明か札の設定{n}の受け付ける型かどうか" := Tree.computedFits n v
 reading_phrase srdValueReason (n : String) (v : Tree.Kept) (c : Bool) : "設定{n}に書かれた値{v}を断る理由（受け付けるなら、なし）、列の設定かどうかは{c}" := Tree.valueReason n v c
+reading_phrase srdLayoutReasons (c : Tree.RawTable) : "新しいテーブル{c}の分割とクラスタ化を、列の型と数から断る理由の一覧" := Tree.layoutReasons c
+reading_phrase srdKeyReasons (c : Tree.RawTable) : "新しいテーブル{c}の主キーを断る理由の一覧" := Tree.keyReasons c
+reading_phrase srdPartitionForm (m : Proto.Msg) : "分割の式{m}が、BigQuery の文書にある形で、列の型もそのとおりであるかどうか" := Tree.partitionForm m
+reading_phrase srdNamedType (m : Proto.Msg) : "式{m}が列の名前一つなら、その列の型（そうでなければ値なし）" := Tree.namedType? m
+reading_phrase srdClusterable (t : Tree.Ty) : "型{t}の列でクラスタ化できるかどうか" := Tree.clusterable t
+reading_phrase srdKeyable (t : Tree.Ty) : "型{t}の列を主キーに使えるかどうか" := Tree.keyable t
+reading_phrase srdRequiredArray (k : Nat) (t : Tree.Ty) (n : Tree.RawNote) : "型{t}に付いた印{n}のどこかで、ARRAY の列か欄に NOT NULL が付いているかどうか（深さ{k}まで）" := Tree.requiredArray k t n
 reading_phrase srdRangeReasons (c : Tree.RawTable) : "新しいテーブル{c}の、分割とクラスタ化の式を断る理由の一覧" := Tree.rangeReasons c
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
 reading_phrase srdColumnOptions : "行にも列の値にも関わらない設定のうち、列に付けられるものの名前の一覧" := Tree.columnOptions

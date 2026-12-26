@@ -972,14 +972,14 @@ def likeRule : Rule Msg RawLike :=
     ((fOpt _ "name").andThen (Rule.opt (vStr "TableRefProto" "name")) ** fNum _ "serialization_id" **
       (fOpt _ "full_name").andThen (Rule.opt (vStr "TableRefProto" "full_name")))
 
-/-- What CREATE TABLE says beside the query. -/
-abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit
+/-- What CREATE TABLE says beside the query; at the end the primary key. A foreign key is not read (`foreign_key_list`). -/
+abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit × Option Kept
 
 def createRule (e : Rule Msg Expr) : Rule Msg RawCreate :=
   message "ResolvedCreateTableStmtBaseProto"
     (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")) **
       fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fIdle _ "is_value_table" (.bool false) **
-      fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto"))
+      fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto") ** fMsg? _ "primary_key" keepAll)
 
 /-- The answer for a CREATE TABLE: the declaration, the sources of CLONE and COPY, partitions, clusters, and the query of AS. -/
 abbrev RawTable := RawCreate × (Option Scan × Option Scan) × List Kept × List Kept × Option (List (String × Col) × Option Unit × Scan)
@@ -1589,8 +1589,24 @@ def alterReasons (table : Bool) (os : List RawOption) : List ReadRefusal :=
     else if !table && ofTablesOnly n then some (.value "ResolvedOptionProto" "name" (n ++ ", which is an option of tables only") (", ".intercalate (describingOptions.filter (!ofTablesOnly ·))))
     else valueReason n v
 
-/-- 意味: 新しい列の設定を断る理由。丸め方は、NUMERIC と BIGNUMERIC の列にだけ書ける。 -/
+/-- BigQuery refuses NOT NULL for a column and for a field of type ARRAY, and accepts `ARRAY<INT64 NOT NULL>` (observed 2026-12-26). The analyzer accepts all of them.
+The depth is that of `insideLimit`, which refuses what is deeper.
+
+意味: 型が `t` の列か、要素か、欄に付いた印のどこかで、ARRAY の列か欄に NOT NULL が付いていること。 -/
+def requiredArray : Nat → Ty → RawNote → Bool
+  | 0, _, _ => false
+  | k + 1, t, (required, _, children, _) =>
+    let below (x : Ty × Kept) : Bool := match noteRule.parse x.2.msg with
+      | .ok n => requiredArray k x.1 n
+      | .error _ => false
+    match t with
+    | .array u => required.getD false || (children.map fun c => (u, c)).any below
+    | .struct fs => ((fs.map (·.2)).zip children).any below
+    | _ => false
+
+/-- 意味: 新しい列の設定と印を断る理由。丸め方は、NUMERIC と BIGNUMERIC の列にだけ書ける。NOT NULL は、ARRAY の列と欄には書けない。 -/
 def columnReasons (d : RawColumn) : List ReadRefusal :=
+  (if d.2.2.1.any (requiredArray shapeDepth d.2.1) then [.value "script" "NOT NULL" ("NOT NULL on an array, in the column " ++ d.1 ++ ", which BigQuery refuses") "no NOT NULL there; an array of a table is never NULL"] else []) ++
   roundableReasons ([Ty.simple "NUMERIC", .simple "BIGNUMERIC"].contains d.2.1) ((d.2.2.1.map (·.2.1)).getD [])
 
 /-- 意味: LIKE の元のテーブルの名前。LIKE が無ければ「なし」。 -/
@@ -1742,6 +1758,62 @@ def boundNumbers? (a : Msg) : Option (Int × Int × Int) :=
     | _ => none
   | _ => none
 
+/-- 意味: 式が列の名前一つなら、その列の型。 -/
+def namedType? (m : Msg) : Option Ty := do
+  ((ty.parse (← oneMsg (← oneMsg (← oneMsg m "resolved_column_ref_node") "column") "type")).toOption)
+
+/-- The description of `partition_expression` in the reference of `CREATE TABLE`, as `Adapter.Dataform.partitionBy?` has it for a text. A unit is a number of
+`DateTimestampPart`: 1 YEAR, 2 MONTH, 3 DAY, 7 HOUR. The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
+
+意味: 分割の式が、BigQuery の文書にある形のどれかで、列の型もそのとおりであること。DATE の列、`DATE(TIMESTAMP か DATETIME の列)`、`DATE_TRUNC(DATE の列, 月か年)`、
+`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。 -/
+def partitionForm (m : Msg) : Bool :=
+  let unit (p : Msg) (us : List Int) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with | some [.int i] => us.contains i | _ => false
+  match namedType? m, hoursFromNow.call? m with
+  | some t, _ => t == .simple "DATE"
+  | _, some ("GoogleSQL:date", [c]) => [some (.simple "TIMESTAMP"), some (.simple "DATETIME")].contains (namedType? c)
+  | _, some ("GoogleSQL:date_trunc", [c, p]) => namedType? c == some (.simple "DATE") && unit p [1, 2]
+  | _, some ("GoogleSQL:datetime_trunc", [c, p]) => namedType? c == some (.simple "DATETIME") && unit p [1, 2, 3, 7]
+  | _, some ("GoogleSQL:timestamp_trunc", [c, p]) => namedType? c == some (.simple "TIMESTAMP") && unit p [1, 2, 3, 7]
+  | _, some ("GoogleSQL:range_bucket", [c, _]) => namedType? c == some (.simple "INT64")
+  | _, _ => false
+
+/-- 意味: `CLUSTER BY` に書ける型（`Adapter.clusterTypes` と同じ、BigQuery の文書の一覧）。 -/
+def clusterable : Ty → Bool
+  | .simple k => ["BIGNUMERIC", "BOOL", "DATE", "DATETIME", "GEOGRAPHY", "INT64", "NUMERIC", "STRING", "TIMESTAMP"].contains k
+  | .range _ => true
+  | _ => false
+
+/-- 意味: 主キーの列に使える型（BigQuery の文書の一覧）。 -/
+def keyable : Ty → Bool
+  | .simple k => ["BIGNUMERIC", "BOOL", "DATE", "DATETIME", "INT64", "NUMERIC", "STRING", "TIMESTAMP"].contains k
+  | _ => false
+
+/-- BigQuery refuses an empty key and one on ARRAY or FLOAT64 (observed 2026-12-26); the analyzer accepts both. At most 16 columns, from the page "Use primary and foreign keys".
+That the values of a key differ is never assumed.
+
+意味: 新しいテーブルの主キーを断る理由。`NOT ENFORCED` の無いもの、列の無いもの、16 を超える列、キーに使えない型の列。 -/
+def keyReasons (c : RawTable) : List ReadRefusal :=
+  match c.1.2.2.2.2.2.2 with
+  | none => []
+  | some k =>
+    let types := ((k.msg.get? "column_offset_list").getD []).map fun | .int i => (c.1.2.2.1[i.toNat]?).map (fun (d : RawColumn) => d.2.1) | _ => none
+    if k.msg.get? "unenforced" != some [.bool true] then [.value "script" "PRIMARY KEY" "a key without NOT ENFORCED, which BigQuery refuses" "PRIMARY KEY … NOT ENFORCED"]
+    else if types.isEmpty || 16 < types.length then [.value "script" "PRIMARY KEY" "no column, or more than 16" "one to 16 columns"]
+    else if types.any fun t => !t.any keyable then
+      [.value "script" "PRIMARY KEY" "a column of a type that BigQuery does not take for a key" "BIGNUMERIC, BOOL, DATE, DATETIME, INT64, NUMERIC, STRING, TIMESTAMP"] else []
+
+/-- 意味: 新しいテーブルの分割とクラスタ化を、列の型と数から断る理由。2 つ以上の分割の式、文書に無い分割の式（`partitionForm`）、4 つを超えるクラスタ化の列、列の名前でないか、
+クラスタ化に使えない型のもの。 -/
+def layoutReasons (c : RawTable) : List ReadRefusal :=
+  (if c.2.2.1.length ≤ 1 && c.2.2.1.all (partitionForm ·.msg) then [] else
+    [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
+      "a DATE column, DATE of a TIMESTAMP or DATETIME column, DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC of a column of that type by a documented unit, RANGE_BUCKET of an INT64 column"]) ++
+  (if c.2.2.2.1.length ≤ 4 then [] else [.value "script" "CLUSTER BY" "more than 4 columns, which BigQuery refuses" "at most 4 columns"]) ++
+  if c.2.2.2.1.all fun k => (namedType? k.msg).any clusterable then [] else
+    [.value "script" "CLUSTER BY" "something else than a column, or a column of a type that BigQuery does not cluster by"
+      "columns of the types BIGNUMERIC, BOOL, DATE, DATETIME, GEOGRAPHY, INT64, NUMERIC, RANGE, STRING, TIMESTAMP"]
+
 /-- 意味: 新しいテーブルの分割とクラスタ化の式を断る理由。2 度挙げたクラスタ化の列と、整数の範囲のうち、境目を `GENERATE_ARRAY` で書いていないものと、BigQuery がどの実行でも受け付けないもの（`rangeProblem`）。 -/
 def rangeReasons (c : RawTable) : List ReadRefusal :=
   (if (splitOf c).2.Nodup then [] else [.value "script" "CLUSTER BY" "a column named twice, which BigQuery refuses" "each column once"]) ++
@@ -1816,7 +1888,7 @@ def Scope.needing (s : Scope) (filter timed : Bool) (laid : SplitForm) : Scope :
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/
 def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), options, written, _, like, _) := c.1
+  let ((_, path, scope, mode), options, written, _, like, _, _) := c.1
   let source? ← likeName like
   -- the definitions of LIKE have the pseudo columns of the source as well
   let defs := if source?.isSome then written.filter fun d => !Schema.reservedName d.1 else written
@@ -1829,7 +1901,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
   -- BigQuery refuses it: "OPTIONS on temporary tables are not supported" (observed 2026-12-26)
-  withReasons (optionReasons options ++ (if temp && !options.isEmpty then [.value "script" "CREATE TEMP TABLE" "OPTIONS" "a temporary table without OPTIONS, which BigQuery refuses there"] else []) ++ rangeReasons c ++
+  withReasons (optionReasons options ++ (if temp && !options.isEmpty then [.value "script" "CREATE TEMP TABLE" "OPTIONS" "a temporary table without OPTIONS, which BigQuery refuses there"] else []) ++ rangeReasons c ++ layoutReasons c ++ keyReasons c ++
     defs.flatMap columnReasons) (.ok ())
   -- a table of this name that ended with an earlier job is not there any more
   let before : List Command := if s.ended.contains name then [.drop name true] else []
