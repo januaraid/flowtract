@@ -334,6 +334,7 @@ reading_phrase schemaUnsure (n : String) : "テーブルの名前{n}に、その
 reading_phrase schemaMayStandFor (a b : List Char) : "書かれた名前{a}が、名前{b}を表しうるかどうか" note "書かれた名前の、別の文字を表しうる最初の文字より後は、何を表してもよいものとして比べる。" := Schema.mayStandFor a b
 reading_phrase readingMade (r : Adapter.Reading) : "{r}の、プロジェクトが作るテーブルとビューの名前と、それを作るものの名前の組の一覧" := Adapter.Reading.made r
 reading_phrase nodeNamesDenoted (n : Adapter.RawNode) : "{n}の名前と、それが依存するどのテーブルの名前も、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す" := Adapter.NamesDenoted n
+reading_phrase dbtEntryNode (c : Adapter.Dbt.Context) (i f : Option Adapter.Json) (e : Adapter.Json) : "文脈{c}、増分更新のマニフェスト{i}、全件更新のマニフェスト{f}のもとで、dbt の nodes の要素{e}から読み取ったノード" := Adapter.Dbt.entryNode c i f e
 reading_phrase dbtQuotedRelation (p : String × String × String) : "3 つの名前{p}を、それぞれ逆引用符で囲んで点でつないだ文字列" := Adapter.Dbt.quotedRelation p
 reading_phrase schemaReadableName (n : String) : "{n}が、読むテーブルの名前として使える文字だけからなるかどうか" := Schema.readableName n
 reading_phrase policyPartChar (c : Char) : "文字{c}が、データベース、スキーマ、テーブルの名前に使えるかどうか" := Adapter.partChar c
