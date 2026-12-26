@@ -351,7 +351,7 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     acts
 
 theorem await_ok {s s' : Scope} {k n : Nat} {q : Stmt} (h : s.await k n q = .ok s') :
-    ∃ rs r, q.rounds = some rs ∧ rs.length = n ∧ rs[k]? = some r ∧ s' = { s with awaited := some r } := by
+    ∃ rs r, q.rounds = some rs ∧ rs.length = n ∧ (rs[k]? = r ∧ (n ≠ 0 → r.isSome = true)) ∧ s' = { s with awaited := r } := by
   unfold Scope.await at h
   split at h
   · cases h
@@ -361,7 +361,12 @@ theorem await_ok {s s' : Scope} {k n : Nat} {q : Stmt} (h : s.await k n q = .ok 
     · rename_i h2
       split at h
       · cases h
-      · rename_i r h3; cases h; exact ⟨rs, r, h1, by simpa using h2, h3, rfl⟩
+      · rename_i h3
+        cases h
+        refine ⟨rs, _, h1, by simpa using h2, ⟨rfl, fun hn => ?_⟩, rfl⟩
+        cases h4 : rs[k]? with
+        | none => exact absurd ⟨hn, h4⟩ h3
+        | some _ => rfl
 
 /-- 意味: `s'` が、`s` から、注意が増えうることと、変数、タイムゾーン、列の既定の値、手続き、待っている行の変わりうることのほかは、変わっていないこと。 -/
 structure Scope.Beside (s s' : Scope) : Prop where
@@ -837,7 +842,12 @@ theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name :
   split at ht
   · cases List.mem_singleton.1 ht; unfold toConfirm; rw [absentNote_isPassed, Bool.true_or]
   simp only [List.mem_append] at ht
-  rcases ht with ((ht | ht) | ht) | ht
+  rcases ht with ((ht | ht) | ht) | ht | ht
+  case inr.inr =>
+    unfold constraintNotes at ht
+    split at ht
+    · cases List.mem_singleton.1 ht; simp only [String.append_assoc]; exact on_toConfirm _
+    · cases ht
   all_goals
     split at ht
     all_goals first
@@ -886,5 +896,42 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
       · obtain rfl := List.mem_singleton.1 (List.mem_ite_nil_right.1 (List.mem_ite_nil_left.1 ht).2).2
         unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _
     · cases ht
+
+/-- 題名: IF NOT EXISTS と書かずにキーを加える文が受け付けられるのは、そのテーブルにそのキーがまだ無いと、同じスクリプトの前の文から分かるときだけである
+
+前の実行から残るテーブルでは、1 回目に成功した文が、2 回目には失敗する。そのような文は断る。
+
+述べていないこと: 文が成功すること。BigQuery が、CREATE OR REPLACE TABLE の後に前のキーを残さないこと。
+
+変数:
+* `name` — テーブルの名前
+* `ks` — 文の前に、キーについて分かっていること
+* `ks'` — 文の後に、キーについて分かっていること
+* `q` — IF NOT EXISTS と書かれているかどうか
+* `k` — 書かれたキー。例: `PRIMARY KEY (order_id) NOT ENFORCED`
+* `t` — 文に書かれたテーブル -/
+theorem key_once {name : String} {ks ks' : List (String × KeyFact)} {q : Option Bool} {k : RawKey} {t : Option RawLike}
+    (h : keyStep name ks (.addKey q k t) = .ok ks') (hq : q ≠ some true) :
+    k.plain = true ∧ (knowsKeys name ks = true ∨ ∃ key, hasKey? name key ks = some false) := by
+  have hq : q.getD false = false := by cases q with | none => rfl | some b => cases b with | false => rfl | true => exact absurd rfl hq
+  have key {ks ks' k a b} (h : keyStep.step name q ks k a b = .ok ks') : hasKey? name k ks = some false := by
+    unfold keyStep.step at h
+    rw [hq, Bool.false_or] at h
+    split at h
+    · rename_i h1; exact of_decide_eq_true h1
+    · cases h
+  unfold keyStep at h
+  dsimp only at h
+  split at h
+  · cases h
+  · rename_i hp
+    refine ⟨by simpa using hp, ?_⟩
+    split at h
+    · split at h
+      · split at h
+        · exact .inl ‹_›
+        · cases h
+      · exact .inr ⟨_, key h⟩
+    · exact .inr ⟨_, key h⟩
 
 end Flowtract.GoogleSql.Tree

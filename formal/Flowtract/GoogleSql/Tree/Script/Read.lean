@@ -82,7 +82,7 @@ A temporary function is replaced by its body before the rules read an answer (`S
 
 Refused: a function that stays after the script, one in another language than SQL, one whose body has a query or whose parameters have
 no type; the use of a default value that is not known, the UPDATE of a field of a STRUCT, nested changes of arrays, THEN RETURN, ON CONFLICT, ASSERT_ROWS_MODIFIED,
-generated columns, constraints, a new column with NOT NULL or a default in ALTER TABLE, the conversions of a column that are not in `widening`,
+generated columns, constraints in CREATE TABLE and all but keys that are not enforced in ALTER TABLE, a new column with NOT NULL or a default in ALTER TABLE, the conversions of a column that are not in `widening`,
 a new type in ALTER TABLE with a limit inside, and `SET (a, b) = e` where `e` can be a NULL STRUCT: the documents do not say what then happens.
 -/
 
@@ -204,6 +204,33 @@ inductive Need where
 パーティションの条件の要求を FALSE と書いて外すか、元のテーブルの分割とクラスタ化に求めること。 -/
 abbrev Taken := String × (Bool × Option String) × List Need
 
+/-- 意味: テーブルの主キーと外部キーについて、文から分かること。
+
+* `fresh` — 文が、テーブルを新しく作った。キーはまだ無い
+* `unsure` — 文が、ほかのテーブルをもとに作ったので、キーがあるかは分からない
+* `key` — 主キー（名前が「なし」）か、その名前の外部キーが、在るか無いか -/
+inductive KeyFact where
+  | fresh
+  | unsure
+  | key (name : Option String) (there : Bool)
+  deriving DecidableEq, Repr
+
+/-- 意味: テーブル `t` に、キー `k`（主キーなら「なし」、外部キーならその名前）が在るかどうか。分からなければ「なし」。 -/
+def hasKey? (t : String) (k : Option String) : List (String × KeyFact) → Option Bool
+  | [] => none
+  | (n, f) :: l => if n ≠ t then hasKey? t k l else match f with
+    | .fresh => some false
+    | .unsure => none
+    | .key k' b => if k' = k then some b else hasKey? t k l
+
+/-- 意味: テーブル `t` のキーが、すべて、スクリプトの文から分かること。スクリプトがそのテーブルを新しく作ったときだけである。 -/
+def knowsKeys (t : String) : List (String × KeyFact) → Bool
+  | [] => false
+  | (n, f) :: l => if n ≠ t then knowsKeys t l else match f with
+    | .fresh => true
+    | .unsure => false
+    | .key .. => knowsKeys t l
+
 /-- **What a statement of a script sees.**
 
 意味: 文の前に見えるもの。
@@ -231,7 +258,8 @@ abbrev Taken := String × (Bool × Option String) × List Need
 * `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からないか、実行ごとに違いうる
 * `awaited` — すぐ前の文が FOR の問い合わせ（`ItemKind.listed`）なら、次の文が変数に入れなければならない行
 * `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前
-* `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前 -/
+* `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前
+* `keys` — テーブルの主キーと外部キーについて分かっていること。新しいものが先（`KeyFact`） -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -255,6 +283,7 @@ structure Scope where
   procedures : List String := []
   answered : List String := []
   templates : List ScopeTemplate := []
+  keys : List (String × KeyFact) := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
 def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templates.map (·.name)
@@ -361,14 +390,17 @@ def Scope.start (target : String) (existing : Option ScopeTable) (others : List 
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
 
-/-- 意味: `CREATE TABLE IF NOT EXISTS` が、前から在るとしたほかのテーブル `name` を、宣言と違う列 `cols` で作ることの記録。名前の大文字と小文字は区別しない。同じ列か、前から在るとしていないテーブルなら、無い。 -/
-def Scope.unlikeNotes (s : Scope) (name : String) (cols : List (String × Ty)) : List String :=
+/-- LIKE, COPY and CLONE write no columns, so those of the table that the statement would make are compared.
+
+意味: `CREATE TABLE IF NOT EXISTS` の文 `c` が、前から在るとしたほかのテーブルを、宣言と違う列で作ることの記録。名前の大文字と小文字は区別しない。列は、文が作るはずのテーブルのもので、`LIKE`、`COPY`、`CLONE` では元のテーブルの列。
+同じ列か、前から在るとしていないテーブルか、ほかの文なら、無い。 -/
+def Scope.unlikeNotes (s : Scope) (c : Command) : List String :=
   let key (cs : List (String × Ty)) := cs.map fun c => (LetterCase.letterKey c.1, c.2)
-  match s.table? name with
-  | some t => if t.made || name == s.target || key t.cols = key cols then [] else
-      ["The declaration of the table " ++ name ++ " and a CREATE TABLE IF NOT EXISTS of this node do not agree. Declared: " ++ columnsText t.cols ++ ". Written in the statement: " ++ columnsText cols ++
-        ". Flowtract takes the declared columns: the table is there, and the statement leaves it as it is. Confirm outside which columns the table has; where it is missing, the statement makes one that is not the declared one. Correct the one that is wrong."]
-  | none => []
+  match c with
+  | .create _ .keep .. | .empty _ .keep .. => c.makes?.toList.flatMap fun x => (s.table? x.1).toList.flatMap fun t => if t.made || x.1 == s.target || key t.cols = key x.2 then [] else
+    ["The declaration of the table " ++ x.1 ++ " and a CREATE TABLE IF NOT EXISTS of this node do not agree. Declared: " ++ columnsText t.cols ++ ". The statement would make: " ++ columnsText x.2 ++
+      ". Flowtract takes the declared columns: the table is there, and the statement leaves it as it is. Confirm outside which columns the table has; where it is missing, the statement makes one that is not the declared one. Correct the one that is wrong."]
+  | _ => []
 
 def Scope.var? (s : Scope) (n : String) : Option ScopeVar := s.vars.find? fun v => variableKey v.name == variableKey n
 
@@ -874,6 +906,50 @@ def columnRule (e : Rule Msg Expr) : Rule Msg RawColumn :=
       fMsg? _ "annotations" noteRule **
       fIdle _ "is_hidden" (.bool false) ** fMsg _ "column" colRule ** fMsg? _ "default_value" (defaultRule e))
 
+/-- The table of LIKE: its name, its number in the catalog, its full name. Without LIKE the answer has an empty message. -/
+abbrev RawLike := Option String × Int × Option String
+
+def likeRule : Rule Msg RawLike :=
+  message "TableRefProto"
+    ((fOpt _ "name").andThen (Rule.opt (vStr "TableRefProto" "name")) ** fNum _ "serialization_id" **
+      (fOpt _ "full_name").andThen (Rule.opt (vStr "TableRefProto" "full_name")))
+
+/-- A key as the statement declares it.
+
+意味: 文が宣言するキー。解析器の答えのまま写したもの。
+
+* `primary` — 主キー。列の番号、設定、NOT ENFORCED の印、列の名前
+* `foreign` — 外部キー。名前、列の番号、参照するテーブル、その列の番号、照合の仕方、更新と削除のときの動作、強制するかどうか、設定、列 -/
+inductive RawKey where
+  | primary (places : List Int) (os : List RawOption) (unenforced : Option Bool) (name : Option String) (columns : List String)
+  | foreign (name : Option String) (places : List Int) (other : RawLike) (others : List Int) (rules : Option String × Option String × Option String) (enforced : Option Bool)
+      (os : List RawOption) (columns : List String)
+
+/-- The integers of a repeated field. -/
+def fInts (t f : String) (nd : defaultOf ("googlesql." ++ t) f = none := by decide) : FRule t (List Int) :=
+  (fMany t f nd).andThen (Rule.list (vInt t f))
+
+def keyTag : RawKey → String
+  | .primary .. => "resolved_primary_key_node"
+  | .foreign .. => "resolved_foreign_key_node"
+
+def keyRule : Rule Msg RawKey :=
+  choice "AnyResolvedConstraintProto"
+    [arm "resolved_primary_key_node"
+      (message "ResolvedPrimaryKeyProto"
+        (fInts _ "column_offset_list" ** fMsgs _ "option_list" optionRule ** (fOpt _ "unenforced").andThen (Rule.opt (vBool "ResolvedPrimaryKeyProto" "unenforced")) **
+          (fOpt _ "constraint_name").andThen (Rule.opt (vStr "ResolvedPrimaryKeyProto" "constraint_name")) ** fTexts _ "column_name_list"))
+      (fun (p, o, u, n, c) => .primary p o u n c) (fun | .primary p o u n c => some (p, o, u, n, c) | _ => none) (fun _ => rfl),
+     arm "resolved_foreign_key_node"
+      (message "ResolvedForeignKeyProto"
+        ((fOpt _ "constraint_name").andThen (Rule.opt (vStr "ResolvedForeignKeyProto" "constraint_name")) ** fInts _ "referencing_column_offset_list" ** fMsg _ "referenced_table" likeRule **
+          fInts _ "referenced_column_offset_list" **
+          ((fOpt _ "match_mode").andThen (Rule.opt (vEnum "ResolvedForeignKeyProto" "match_mode")) ** (fOpt _ "update_action").andThen (Rule.opt (vEnum "ResolvedForeignKeyProto" "update_action")) **
+            (fOpt _ "delete_action").andThen (Rule.opt (vEnum "ResolvedForeignKeyProto" "delete_action"))) **
+          (fOpt _ "enforced").andThen (Rule.opt (vBool "ResolvedForeignKeyProto" "enforced")) ** fMsgs _ "option_list" optionRule ** fTexts _ "referencing_column_list"))
+      (fun (n, p, t, q, r, e, o, c) => .foreign n p t q r e o c) (fun | .foreign n p t q r e o c => some (n, p, t, q, r, e, o, c) | _ => none) (fun _ => rfl)]
+    keyTag (fun _ => [])
+
 /-- What an ALTER does. `quiet` is the IF EXISTS or IF NOT EXISTS of the action.
 
 意味: ALTER の操作 1 つを、解析器の答えのまま写したもの。
@@ -881,7 +957,8 @@ def columnRule (e : Rule Msg Expr) : Rule Msg RawColumn :=
 * `options`、`columnOptions` — テーブル、または列の設定
 * `add`、`drop`、`rename` — 列を加える、消す、名前を変える
 * `retype` — 列の型を変える。`notes` は、型とともに書かれた、NOT NULL の印と長さの写し
-* `dropRequired`、`setDefault`、`dropDefault` — NOT NULL を外す、既定の値を決める、既定の値を消す -/
+* `dropRequired`、`setDefault`、`dropDefault` — NOT NULL を外す、既定の値を決める、既定の値を消す
+* `addKey`、`dropKey` — 主キーか外部キーの宣言を加える、消す。`dropKey` の名前が「なし」なら主キー -/
 inductive RawAction where
   | options (os : List RawOption)
   | columnOptions (quiet : Option Bool) (column : String) (os : List RawOption)
@@ -892,6 +969,8 @@ inductive RawAction where
   | dropRequired (quiet : Option Bool) (column : String)
   | setDefault (quiet : Option Bool) (column : String) (value : RawDefault)
   | dropDefault (quiet : Option Bool) (column : String)
+  | addKey (quiet : Option Bool) (key : RawKey) (table : Option RawLike)
+  | dropKey (quiet : Option Bool) (name : Option String)
 
 /-- The column an ALTER COLUMN is about, with IF EXISTS. -/
 def columnParent : Rule Msg (Option Bool × String) :=
@@ -911,6 +990,9 @@ def actionTag : RawAction → String
   | .add .. => "resolved_add_column_action_node"
   | .drop .. => "resolved_drop_column_action_node"
   | .rename .. => "resolved_rename_column_action_node"
+  | .addKey .. => "resolved_add_constraint_action_node"
+  | .dropKey _ none => "resolved_drop_primary_key_action_node"
+  | .dropKey _ (some _) => "resolved_drop_constraint_action_node"
   | _ => "resolved_alter_column_action_node"
 
 /-- The actions of ALTER COLUMN. -/
@@ -954,6 +1036,17 @@ def actionRule (e : Rule Msg Expr) : Rule Msg RawAction :=
       (message "ResolvedRenameColumnActionProto"
         ((fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedRenameColumnActionProto" "is_if_exists")) ** fStr _ "name" ** fStr _ "new_name"))
       (fun (q, c, n) => .rename q c n) (fun | .rename q c n => some (q, c, n) | _ => none) (fun _ => rfl),
+     arm "resolved_add_constraint_action_node"
+      (message "ResolvedAddConstraintActionProto"
+        ((fOpt _ "is_if_not_exists").andThen (Rule.opt (vBool "ResolvedAddConstraintActionProto" "is_if_not_exists")) ** fMsg _ "constraint" keyRule ** fMsg? _ "table" likeRule))
+      (fun (q, k, t) => .addKey q k t) (fun | .addKey q k t => some (q, k, t) | _ => none) (fun _ => rfl),
+     arm "resolved_drop_primary_key_action_node"
+      (message "ResolvedDropPrimaryKeyActionProto" ((fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedDropPrimaryKeyActionProto" "is_if_exists"))))
+      (fun q => .dropKey q none) (fun | .dropKey q none => some q | _ => none) (fun _ => rfl),
+     arm "resolved_drop_constraint_action_node"
+      (message "ResolvedDropConstraintActionProto"
+        ((fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedDropConstraintActionProto" "is_if_exists")) ** fStr _ "name"))
+      (fun (q, n) => .dropKey q (some n)) (fun | .dropKey q (some n) => some (q, n) | _ => none) (fun _ => rfl),
      ⟨"resolved_alter_column_action_node", columnActionRule e⟩]
     actionTag (fun _ => [])
 
@@ -963,14 +1056,6 @@ abbrev RawAlter := List String × List RawAction × Option Bool
 def alterRule (e : Rule Msg Expr) : Rule Msg RawAlter :=
   message "ResolvedAlterObjectStmtProto" (fTexts _ "name_path" ** fMsgs _ "alter_action_list" (actionRule e) **
     (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterObjectStmtProto" "is_if_exists")))
-
-/-- The table of LIKE: its name, its number in the catalog, its full name. Without LIKE the answer has an empty message. -/
-abbrev RawLike := Option String × Int × Option String
-
-def likeRule : Rule Msg RawLike :=
-  message "TableRefProto"
-    ((fOpt _ "name").andThen (Rule.opt (vStr "TableRefProto" "name")) ** fNum _ "serialization_id" **
-      (fOpt _ "full_name").andThen (Rule.opt (vStr "TableRefProto" "full_name")))
 
 /-- What CREATE TABLE says beside the query. -/
 abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit
@@ -2188,6 +2273,7 @@ def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : Raw
       if c.limit.required then .ok { c with limit := { c.limit with required := false } }
       else notCovered "ALTER COLUMN DROP NOT NULL" ("the column " ++ n ++ ", which accepts NULL already") "a column with NOT NULL").map fun cs => (cs, x.2)
   | .setDefault q n d => (onColumn q n x.1 fun c => .ok { c with initial := d.2 }).map fun cs => (cs, x.2)
+  | .addKey .. | .dropKey .. => notCovered "ALTER TABLE" "a key beside a change of a column" "a statement of its own for each"
   | .dropDefault q n =>
     (onColumn q n x.1 fun c => match c.initial with
       | .none => notCovered "ALTER COLUMN DROP DEFAULT" ("the column " ++ n ++ ", which has no default value") "a column with one"
@@ -2221,11 +2307,22 @@ def ScopeTable.remake (t : ScopeTable) (cs : List AlteredColumn) : Stmt :=
 def RawAction.only? : RawAction → Option (List RawOption)
   | .options os => some os
   | .columnOptions _ _ os => some os
+  | .addKey .. | .dropKey .. => some []
+  | _ => none
+
+/-- 意味: 主キーか外部キーの宣言を加えるか消す操作を書いたもの。ほかの操作では「なし」。 -/
+def RawAction.keyText (all : Bool) : RawAction → Option String
+  | .addKey _ (.primary _ _ _ _ cs) _ => some ("ADD PRIMARY KEY (" ++ ", ".intercalate (cs.map (clipped all 120)) ++ ") NOT ENFORCED")
+  | .addKey q (.foreign n _ t _ _ _ _ cs) _ =>
+    some ("ADD " ++ ((n.filter (· != "")).map fun n => "CONSTRAINT " ++ (if q.getD false then "IF NOT EXISTS " else "") ++ clipped all 120 n ++ " ").getD "" ++ "FOREIGN KEY (" ++ ", ".intercalate (cs.map (clipped all 120)) ++
+      ") REFERENCES " ++ (t.2.2.or t.1).getD "another table" ++ " NOT ENFORCED")
+  | .dropKey q none => some ("DROP PRIMARY KEY" ++ if q.getD false then " IF EXISTS" else "")
+  | .dropKey q (some n) => some ("DROP CONSTRAINT " ++ (if q.getD false then "IF EXISTS " else "") ++ clipped all 120 n)
   | _ => none
 
 /-- 意味: 列を変える操作 1 つを、列の名前とともに書いたもの。設定だけを変える操作では「なし」。 -/
 def RawAction.columnText (all : Bool) : RawAction → Option String
-  | .options _ | .columnOptions .. => none
+  | .options _ | .columnOptions .. | .addKey .. | .dropKey .. => none
   | .add _ c =>
     let os := (c.2.2.1.map (·.2.1)).getD []
     let inner := (innerOptions shapeDepth c.1 c.2.1 ((c.2.2.1.map (·.2.2.1)).getD [])).filter (!·.2.isEmpty)
@@ -2256,6 +2353,15 @@ def limitsNote (place : Option String) (name : String) (actions : List RawAction
 def Scope.idleNote (s : Scope) (place : Option String) (name : String) (actions : List RawAction) : String :=
   if (s.table? name).isNone then absentNote (alterText place actions) name else limitsNote place name actions
 
+/-- **A declared key proves nothing.** BigQuery does not enforce it and may rely on it when it plans a query, so the data have to satisfy it.
+
+意味: 主キーか外部キーの宣言を加える文についての、もう 1 つの前提の文。加えなければ、無い。 -/
+def constraintNotes (name : String) (actions : List RawAction) : List String :=
+  if actions.any (fun | .addKey .. => true | _ => false) then
+    ["On " ++ name ++ ": BigQuery does not check the keys that a statement declares, and may rely on them when it plans a query; by its documentation a query over data that violate them may return incorrect results. Flowtract concludes nothing from them, no uniqueness either. \
+      Confirm outside, or state it as a requirement and prove it, that the rows of the table never violate them: the values of a primary key are unique and not NULL, and those of a foreign key occur in the table it refers to, in columns that are the primary key there."]
+  else []
+
 /-- The documentation: setting a value to NULL clears the value of that option.
 
 意味: 種類が `kind`、対象が `name` の ALTER が付ける設定についての前提の文。分割の期限を付けること、それを NULL で無くすこと、変更の履歴には、それぞれの文がある。
@@ -2263,12 +2369,12 @@ def Scope.idleNote (s : Scope) (place : Option String) (name : String) (actions 
 def optionNotes (gone : Bool) (place : Option String) (kind name : String) (actions : List RawAction) : List String :=
   let fading (all : Bool) := actions.filterMap (·.optionText all fun o => expiresPartitions o && !o.2.2.1.isNull)
   let cleared (all : Bool) := actions.filterMap (·.optionText all fun o => expiresPartitions o && o.2.2.1.isNull)
-  let others (all : Bool) := actions.filterMap (·.optionText all fun o => !expiresPartitions o)
-  if gone then [absentNote (shortly place fun all => kind ++ " " ++ briefly all (actions.filterMap (·.optionText all fun _ => true))) name] else
+  let others (all : Bool) := actions.filterMap fun a => (a.keyText all).or (a.optionText all fun o => !expiresPartitions o)
+  if gone then [absentNote (shortly place fun all => kind ++ " " ++ briefly all (actions.filterMap fun a => (a.keyText all).or (a.optionText all fun _ => true))) name] else
   (if (others false).isEmpty && !((fading false).isEmpty && (cleared false).isEmpty) then [] else
     [passedNote (shortly place fun all => kind ++ " " ++ if (others all).isEmpty then "SET OPTIONS ()" else briefly all (others all)) name optionEffect]) ++
     (if (fading false).isEmpty then [] else [fadeNote (shortly place fun all => kind ++ " " ++ briefly all (fading all)) name]) ++
-    (if (cleared false).isEmpty then [] else [passedNote (shortly place fun all => kind ++ " " ++ briefly all (cleared all)) name clearEffect]) ++ historyNotes name (actions.flatMap (·.only?.getD []))
+    (if (cleared false).isEmpty then [] else [passedNote (shortly place fun all => kind ++ " " ++ briefly all (cleared all)) name clearEffect]) ++ (historyNotes name (actions.flatMap (·.only?.getD [])) ++ constraintNotes name actions)
 
 /-- The pages of DROP COLUMN and RENAME COLUMN exclude the columns a table is partitioned or clustered by. SET DATA TYPE is refused for a partitioning column and accepted for a
 clustering column (observed 2026-12-26).
@@ -2344,6 +2450,53 @@ def ScopeTable.hasColumnOf (t : ScopeTable) : RawAction → V Unit
 /-- 意味: 見えているテーブル `name` の、分割とクラスタ化のうち分かっているもの。見えなければ、どちらも無いとする。 -/
 def Scope.laidOf (s : Scope) (name : String) : SplitForm := ((s.table? name).map (·.laid)).getD (([], []), none)
 
+/-- 意味: 宣言されたキーが、文の成功のほかに何も問わない形であること。強制しないと書かれ、設定も、照合や更新についての指定も無い。 -/
+def RawKey.plain : RawKey → Bool
+  | .primary _ os u n _ => os.isEmpty && u.getD false && n.all (· == "")
+  | .foreign _ _ _ _ (m, u, d) e os _ => os.isEmpty && !e.getD true && m.all (· == "SIMPLE") && u.all (· == "NO_ACTION") && d.all (· == "NO_ACTION")
+
+/-- **A key can be declared once.** On a table that stays from run to run a statement that declares it without looking succeeds in one run and fails in the next.
+
+意味: 操作 1 つが、テーブル `name` のキーについて分かっていること `ks` を、どう変えるか。在ると分かっているか、前の実行が残したかもしれないキーを、IF NOT EXISTS と書かずに加える文と、無いかもしれないキーを、IF EXISTS と書かずに消す文は断る。 -/
+def keyStep (name : String) (ks : List (String × KeyFact)) : RawAction → V (List (String × KeyFact))
+  | .addKey q k _ =>
+    let kept := "a table that the same script makes before; for a table that stays from run to run, DROP PRIMARY KEY IF EXISTS before ADD PRIMARY KEY, and ADD CONSTRAINT IF NOT EXISTS with a name for a foreign key"
+    if !k.plain then notCovered "ALTER TABLE" "a key that is enforced, or has a name (a primary key), options, or a rule for matching, updates or deletes" "a key with NOT ENFORCED and nothing else"
+    else match k with
+      | .foreign n .. =>
+        let n := (n.getD "")
+        if n = "" then if knowsKeys name ks then .ok ks else notCovered "ALTER TABLE" ("ADD FOREIGN KEY without a name on " ++ name ++ ", which can have the key of an earlier run already") kept
+        else step q ks (some (String.ofList (LetterCase.letterKey n))) ("the foreign key " ++ n) kept
+      | .primary .. => step q ks none "a primary key" kept
+  | .dropKey q n =>
+    let k := n.map fun n => String.ofList (LetterCase.letterKey n)
+    if q.getD false || hasKey? name k ks = some true then .ok ((name, .key k false) :: ks)
+    else notCovered "ALTER TABLE" ("DROP of a key of " ++ name ++ " that is not known to be there") "IF EXISTS"
+  | _ => .ok ks
+where
+  step (q : Option Bool) (ks : List (String × KeyFact)) (k : Option String) (what kept : String) : V (List (String × KeyFact)) :=
+    if q.getD false || hasKey? name k ks = some false then .ok ((name, .key k true) :: ks)
+    else notCovered "ALTER TABLE" ("ADD of " ++ what ++ " to " ++ name ++ ", which has one already, or can have that of an earlier run; BigQuery then refuses the statement") kept
+
+/-- 意味: 操作が、主キーか外部キーの宣言についてのものであること。 -/
+def RawAction.isKey : RawAction → Bool
+  | .addKey .. | .dropKey .. => true
+  | _ => false
+
+/-- 意味: テーブル `name`（`view` ならビュー）についての操作の後で、キーについて分かっていること。対象は、見えているテーブルで、ビューでも一時テーブルでもない。IF EXISTS と書かれ、無いと分かっているテーブルについては、何も変わらない。 -/
+def Scope.rekeyed (s : Scope) (view gone : Bool) (name : String) (actions : List RawAction) : V (List (String × KeyFact)) :=
+  if !actions.any (·.isKey) || gone then .ok s.keys
+  else if view then notCovered "ALTER VIEW" "a key" "a key of a table"
+  else if (s.table? name).isNone || (Analyzer.nameParts? name).isNone then notCovered "ALTER TABLE" ("a key of " ++ name) "a key of the table of the node, or of a table project.dataset.table that its statements write"
+  else actions.foldlM (keyStep name) s.keys
+
+/-- 意味: CREATE TABLE の文 `c` の後で、キーについて分かっていること。新しく作ったテーブルには、まだキーが無い。LIKE、COPY、CLONE が作ったものと、前から在ったかもしれないものでは、分からない。 -/
+def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
+  let name := pathName c.1.1.2.1
+  let keep := c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS"
+  if keep && (s.table? name).isSome then s.keys
+  else (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.1.bind (·.1)).isNone && (!keep || s.lacks name) then .fresh else .unsure) :: s.keys
+
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
 
 意味: テーブル `name`（`view` ならビュー）かその列の設定だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。日付か時刻で分割されていないと分かるなら断る（期限を NULL で無くす文も）。分割を引き継いだ元がスクリプトから見えなければ、後で確かめる（`Scope.needing`）。列は、テーブルの列が分かっていれば、
@@ -2355,8 +2508,8 @@ def Scope.setOptions (s : Scope) (place : Option String) (view : Bool) (name : S
     notCovered kind ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
   else withReasons (actions.flatMap (·.columnReasons) ++ alterReasons (!view) (os.filter (!expiresPartitions ·)) ++ (os.filter expiresPartitions).filterMap (fun o => valueReason o.2.1 o.2.2.1) ++
       ((s.table? name).toList.flatMap fun t => expiryReasons kind (os.any expiresPartitions) t.laid)) do
-    let _ ← mapV (fun t => mapV t.hasColumnOf actions) (s.table? name).toList
-    ((s.needing false (os.any expiresPartitions) (s.laidOf name)).fades name os).passOver kind name (optionNotes (quiet && !view && s.lacks name) place kind name actions) (if view then "VIEW" else "TABLE") quiet
+    let keys ← (mapV (fun t => mapV t.hasColumnOf actions) (s.table? name).toList).bind fun _ => s.rekeyed view (quiet && !view && s.lacks name) name actions
+    ((Scope.needing { s with keys } false (os.any expiresPartitions) (s.laidOf name)).fades name os).passOver kind name (optionNotes (quiet && !view && s.lacks name) place kind name actions) (if view then "VIEW" else "TABLE") quiet
 
 /-- 意味: 文の対象の種類（大文字）と名前。 -/
 def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUpper ++ " " ++ pathName g.2.2.1
@@ -2565,8 +2718,9 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .truncate t => do
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
-  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++
-      if c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS" then s.unlikeNotes (pathName c.1.1.2.1) (c.1.2.2.1.map fun d => (d.1, d.2.1)) else [] })
+  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with
+      notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ x.1.flatMap s.unlikeNotes
+      keys := s.madeKeys c })
   | .function f => s.functionOf f
   | .drop object quiet path _ =>
     let name := pathName path
@@ -2981,15 +3135,14 @@ def Script.Item.undoing (s : Scope) (it : Script.Item) : Option (List Saved) := 
   | .transaction .. => none
   | _ => s.undoing
 
-/-- 意味: `n` 回繰り返す FOR の問い合わせ `q` を読んだ後に見えるもの。`k` 回目の行を覚えておく。行がすべて書かれた定数で、ちょうど `n` 行でなければ断る。 -/
+/-- 意味: `n` 回繰り返す FOR の問い合わせ `q` を読んだ後に見えるもの。`k` 回目の行を覚えておく。0 回なら、覚えておく行は無い。行がすべて書かれた定数で、ちょうど `n` 行でなければ断る。 -/
 def Scope.await (s : Scope) (k n : Nat) (q : Stmt) : V Scope :=
   match q.rounds with
   | none => refuse (.value "script" "FOR" "a query whose rows the analyzer does not give as constants" "SELECT * or names FROM UNNEST([…]) AS a over constants, or over STRUCTs of them with names, or FROM UNNEST(GENERATE_ARRAY(…)) AS a over whole numbers")
   | some rs =>
     if rs.length ≠ n then refuse (.inconsistent "script" "a FOR that is written with another number of rounds than its query has rows")
-    else match rs[k]? with
-      | none => refuse (.inconsistent "script" "a round of FOR without a row of its query")
-      | some r => .ok { s with awaited := some r }
+    else if n ≠ 0 ∧ rs[k]? = none then refuse (.inconsistent "script" "a round of FOR without a row of its query")
+    else .ok { s with awaited := rs[k]? }
 
 /-! ## Default values where they are declared -/
 
@@ -3268,18 +3421,19 @@ structure Scope.Holds (s s' : Scope) : Prop where
   folded : s'.folded = s.folded
   within : s'.within = s.within
   undoing : s'.undoing = s.undoing
+  keys : s'.keys = s.keys
 
 /-- 意味: `Scope.Holds` の検査。 -/
 def Scope.holdsB (s s' : Scope) : Bool :=
   sameAll ScopeTable.sameB s'.tables s.tables && decide (s'.target = s.target) && decide (s'.dropped = s.dropped) && decide (s'.ended = s.ended) && decide (s'.funs = s.funs) &&
     decide (s'.templates = s.templates) && decide (s'.functions = s.functions) && decide (s'.procedures = s.procedures) && decide (s'.job = s.job) && decide (s'.copied = s.copied) &&
     decide (s'.fading = s.fading) && decide (s'.replaced = s.replaced) && decide (s'.zone = s.zone) && decide (s'.folded = s.folded) && decide (s'.within = s.within) &&
-    decide (s'.undoing = s.undoing)
+    decide (s'.undoing = s.undoing) && decide (s'.keys = s.keys)
 
 theorem Scope.holdsB_ok {s s' : Scope} (h : s.holdsB s' = true) : s.Holds s' := by
   simp only [Scope.holdsB, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩ := h
-  exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩ := h
+  exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩
 
 /-- 意味: 答え `m` の `LIMIT` か `OFFSET` に、整数の定数でない式が書かれていること。 -/
 def countsComputed (m : Msg) : Bool :=

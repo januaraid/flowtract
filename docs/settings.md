@@ -31,7 +31,7 @@
 | dbt の `require_partition_filter`、`enable_change_history`、`enable_refresh` | 真偽値 |
 | dbt の `kms_key_name` | `projects/…/cryptoKeys/…` の形で、引用符も `\` も含まない文字列 |
 | 強制される契約の列（ビューも） | 名前 1 つと、型 1 つ |
-| 強制される契約の主キーと外部キー | 名前だけ。外部キーの `expression` は `テーブル (列, …)`。主キーの `expression` は空 |
+| 強制される契約の主キーと外部キー | 名前だけ。外部キーの `expression` は `テーブル (列, …)`。主キーの `expression` は空。どちらかがあれば、キーか制約についてのフックは断る（両方に書くと、2 つ目の主キーになりうる） |
 | dbt の関数（契約だけで扱う JavaScript・Python・集約関数でも）の引数と結果 | 名前 1 つと、型 1 つ。引数の型は `ANY TYPE` でもよい |
 | dbt の関数の本体（JavaScript、Python） | `r'''` と `'''` の間に書いて、1 つの文字列になるもの |
 | dbt の Python の関数の `runtime_version`、`entry_point`、`packages` | 引用符も `\` も含まない文字列 |

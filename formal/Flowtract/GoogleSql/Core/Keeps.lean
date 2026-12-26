@@ -149,6 +149,15 @@ def AggFn.quiet : AggFn → Bool
   | .of _ a => a.quiet
   | _ => false
 
+/-- 意味: 窓関数が、どの値の上でも失敗しないこと。行の番号と、行ごとに新しい値を返す `RAND()` と `GENERATE_UUID()` など。 -/
+def WinFn.quiet : WinFn → Bool
+  | .rowNumber | .pos (.fresh _) .. => true
+  | _ => false
+
+theorem WinFn.quiet_safe {D : Decls} {rows : List Row} : ∀ {f : WinFn}, f.quiet = true → f.Safe D rows
+  | .rowNumber, _ => trivial
+  | .pos (.fresh _) .., _ => fun _ _ => rfl
+
 /-- 意味: 失敗について示すことが残らない計画であること。式はどれも失敗せず、1 行を返すサブクエリは、形だけから高々 1 行と分かる。 -/
 def Rel.quiet : Rel → Bool
   | .scan _ | .values .. => true
@@ -158,7 +167,7 @@ def Rel.quiet : Rel → Bool
   | .join _ _ _ on l r => on.static && l.quiet && r.quiet
   | .union l r => l.quiet && r.quiet
   | .agg keys aggs q => (keys ++ aggs.flatMap (·.args)).all (·.static) && aggs.all (·.fn.quiet) && q.quiet
-  | .window part order .rowNumber args q => (part ++ order.map (·.1) ++ args).all (·.static) && q.quiet
+  | .window part order f args q => f.quiet && (part ++ order.map (·.1) ++ args).all (·.static) && q.quiet
   | .apply k _ sub q => q.quiet && sub.quiet && (decide (k = .exists) || sub.single)
   | _ => false
 
@@ -188,9 +197,9 @@ theorem Rel.quiet_risks {D : Decls} {w : World} {db : Database} : ∀ (q : Rel),
     exact ⟨q.quiet_risks h.2 _ _ _, exprsSafe_static h.1.1, fun a ha =>
       have := List.all_eq_true.1 h.1.2 a ha
       ⟨fun _ _ _ => AggFn.quiet_safe this, fun _ _ _ _ => AggFn.quiet_safe this⟩⟩
-  | .window part order .rowNumber args q, h, ch, s, o => by
+  | .window part order f args q, h, ch, s, o => by
     simp only [Rel.quiet, Bool.and_eq_true] at h
-    exact ⟨q.quiet_risks h.2 _ _ _, exprsSafe_static h.1, fun _ _ _ _ _ => trivial, fun _ _ _ _ _ _ => trivial⟩
+    exact ⟨q.quiet_risks h.2 _ _ _, exprsSafe_static h.1.2, fun _ _ _ _ _ => WinFn.quiet_safe h.1.1, fun _ _ _ _ _ _ => WinFn.quiet_safe h.1.1⟩
   | .apply k _ sub q, h, ch, s, o => by
     simp only [Rel.quiet, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
     refine ⟨q.quiet_risks h.1.1 _ _ _, sub.quiet_risks h.1.2 _ _ _, fun hk hs => ?_, fun i c _ => ⟨sub.quiet_risks h.1.2 _ _ _, fun hk hs => ?_⟩⟩ <;>

@@ -49,7 +49,7 @@ theorem silent_conforms : silent.Conforms [replyWriter] := by
   exact ⟨fun _ a _ => permits_missing none ⟨trivial, trivial, trivial⟩ a, nofun⟩
 
 theorem noReply_refutes : postRefutes Contracts.ReviewReplies.Goals.model contracts everyReplyWritten [] noReply := by
-  refine postRefutes_of silent (fun _ => {}) rfl (by decide) ?_ nofun (by same_run)
+  refine postRefutes_of silent (fun _ => {}) rfl (by decide +kernel) ?_ nofun (by same_run)
     (by intro h; exact h _ (List.mem_singleton.2 rfl) rfl)
   refine Counterexample.world_conforms silent_conforms fun x hx c hc _ => ?_
   cases List.mem_singleton.1 hx
@@ -57,7 +57,7 @@ theorem noReply_refutes : postRefutes Contracts.ReviewReplies.Goals.model contra
   exact ⟨rfl, fun _ => permits_missing _ (by decide) _⟩
 
 theorem refused_refutes : runRefutes Contracts.ReviewReplies.Goals.model contracts [] refused := by
-  refine runRefutes_of silent (fun _ => {}) rfl (by decide) ?_ nofun (by same_run)
+  refine runRefutes_of silent (fun _ => {}) rfl (by decide +kernel) ?_ nofun (by same_run)
   refine Counterexample.world_conforms silent_conforms fun x hx c hc _ => ?_
   cases List.mem_singleton.1 hx
   cases List.mem_singleton.1 (show c ∈ [replyWriter] from hc)

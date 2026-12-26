@@ -422,6 +422,7 @@ reading_phrase dbtConstraintOk (x : Adapter.Json) : "制約{x}が、契約の意
   note "式の付かない not_null か、primary_key、foreign_key、unique、check であること。" := Adapter.Dbt.constraintOk x
 reading_phrase dbtContractProblems (e : Adapter.Json) : "dbt のモデル{e}が強制する契約のうち、送られる文を決められないものの一覧"
   note "列が無い、型が無い、入れ子の列がある、契約の意味を変えうる制約がある、のどれか。強制しなければ空。" := Adapter.Dbt.contractProblems e
+reading_phrase dbtHookKeyProblems (x : Adapter.Dbt.Context) (e : Adapter.Json) : "{x}で読む dbt のモデル{e}の、強制される契約が宣言するキーのほかに、キーについて書くフックの一覧" := Adapter.Dbt.hookKeyProblems x e
 reading_phrase dbtPartitionDeclared (e : Adapter.Json) : "dbt のモデル{e}に、使われる partition_by が書かれているかどうか"
   note "ビューでは使われないので、偽になる。" := Adapter.Dbt.partitionDeclared e
 reading_phrase dbtPartitionOf (e : Adapter.Json) : "dbt のモデル{e}から読んだパーティションの宣言（書かれていないか読めなければ値なし）" := Adapter.Dbt.partitionOf e

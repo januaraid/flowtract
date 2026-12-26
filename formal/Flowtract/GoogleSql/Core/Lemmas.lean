@@ -1001,4 +1001,19 @@ theorem Closure.Goal.imp {D : Decls} {required : String → List Nat} {nodes : C
   let g := h E db h1 h2 h3 h4 st h5
   ⟨g.1, hp E db _ g.2⟩
 
+/-- 題名: 示した主張と前提とから導けることは、同じ前提のもとで示せている
+
+`Closure.Goal.imp` that also hands over the premises: `hp` may use what the goal assumes of the input, which a statement about the target often needs
+only at the end (an assumption about the rows before the run, for example).
+
+変数:
+* `h` — 示した主張。前提 `assume` は同じものにする
+* `hp` — 前提と示した主張から、求める主張を導くこと -/
+theorem Closure.Goal.imp_of {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
+    {assume : RunWorld → Database → Prop} {post post' : RunWorld → Database → Table → Prop}
+    (h : Closure.Goal D required nodes target assume post) (hp : ∀ E db t, assume E db → post E db t → post' E db t) :
+    Closure.Goal D required nodes target assume post' := fun E db h1 h2 h3 h4 st h5 =>
+  let g := h E db h1 h2 h3 h4 st h5
+  ⟨g.1, hp E db _ h4 g.2⟩
+
 end Flowtract.GoogleSql.Core

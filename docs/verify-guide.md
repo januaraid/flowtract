@@ -336,7 +336,7 @@ theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
 |---|---|---|
 | 引数だけ | `UPPER`、`REGEXP_EXTRACT` | 1 回の実行の全体と、その後にビューを読むとき |
 | 実行の時点、利用者、鍵、タイムゾーンの規則 | 年を省いた `CAST(… AS DATE FORMAT …)`、`SESSION_USER`、時計の進み方を製品が述べていない年の `DATE(ts, 'America/New_York')`（3.6 節） | 1 つのノードの中 |
-| 桁や書き方を文書が定めていない計算 | `EXP`、`ST_ASTEXT`、FLOAT64、GEOGRAPHY、小数や 19 桁以上の数を含む JSON を文字列にする `TO_JSON_STRING` と `FORMAT` | 1 つのノードの中 |
+| 桁や書き方を文書が定めていない計算 | `EXP`、`ST_ASTEXT`、FLOAT64、GEOGRAPHY、小数や 19 桁以上の数を含む JSON を文字列にする `TO_JSON_STRING` と `FORMAT` | 1 つのノードの中。ただし、`-0.0` でありうる FLOAT64 の `TO_JSON_STRING` は、呼び出しごとに違いうる |
 
 同じ式を 2 つのテーブルで計算し、値が等しいことに頼る要件は、上の表の下の 2 行の関数では証明できない。1 度だけ計算して保存し、次のテーブルでは保存した列を読む。
 
@@ -519,7 +519,7 @@ def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 
 | 1 つのノードの中に複数ある | `raw.orders@ops.load/mart.log` のように、その文が書くテーブルも付ける |
 | そのうち、同じテーブルを書く文が複数ある | `raw.orders@ops.load/mart.log(1/2)` のように、何番目かも付ける |
 
-増分更新のノードの作成、更新、全件更新は、1 回の実行にどれか 1 つである。それぞれが入力を 1 度だけ読むなら、名前は同じである。更新だけが 2 度読むなら、作成は `raw.orders@mart.log/mart.log`、更新は `raw.orders@mart.log/mart.log(1/2)` と `(2/2)` のように、場合によって名前が違う。その場合に起こらない読み取りの行については、何も言えない。反例のデータで、テーブルの名前だけの行が、その実行で起こらない読み取りの行になっていると、反例は確認されず、`the plain name stands for a reading that does not happen in this run; name the reading` という理由が出る。入力を読む文が 1 つも無い場合では、テーブルの名前だけの名前も、宣言に合うどんな内容でもありうる。
+増分更新のノードの作成、更新、全件更新は、1 回の実行にどれか 1 つである。それぞれが入力を 1 度だけ読むなら、名前は同じである。更新だけが 2 度読むなら、作成は `raw.orders@mart.log/mart.log`、更新は `raw.orders@mart.log/mart.log(1/2)` と `(2/2)` のように、場合によって名前が違う。その場合に起こらない読み取りの行については、何も言えない。反例のデータで、テーブルの名前だけの行が、その実行で起こらない読み取りの行になっていると、反例は確認されず、`the plain name of an input stands for a reading that does not happen in this run, or the data do not say enough …` という理由が出る。入力を読む文が 1 つも無い場合では、テーブルの名前だけの名前も、宣言に合うどんな内容でもありうる。
 
 スクリプトの `IF` の分岐にある文の読み取りも、その分岐に入らなかった実行を含めて、いつも 1 つに数える。だから、テーブルの名前だけで書いた要件は、実行されなかった文が読むはずだった内容と比べても、成り立たなければならない。それでは強すぎるときは、比べたい文の読み取りの名前（例えば `raw.orders@mart.sales`）で書く。反例では逆に、実行されなかった文の読み取りは、起こる読み取りに数えない。
 
@@ -850,14 +850,21 @@ BigQuery で試した少数の文では、0 による除算は、QUALIFY が除�
 **定理の示し方。** 実行は計算なので、定理はたいてい計算で示せる。補題 `postRefutes_of`・`runRefutes_of` に、順に次を渡す。
 
 1. データに書いていない部分の世界（`plainWorld`）と、エンジンの選択（`fun _ => {}`: 既定のまま）
-2. `rfl`、`by decide`（データの形: 宣言された入力テーブルをちょうど挙げ、どの行も宣言の型の値か `none` を持つ、など）
+2. `rfl`、`by decide +kernel`（データの形と、書いた行での大きさ: 宣言された入力テーブルをちょうど挙げ、どの行も宣言の型の値か `none` を持つ、など）
 3. 外部の処理の答えが契約に合うこと（呼ばなければ `conforms_nil rfl`。呼ぶなら `Counterexample.world_conforms`。同じ引数に同じ結果を約束する契約（`same`）では、
    並べた答えそのものを返す、契約に従う世界を `plainWorld` の代わりに選び、`Counterexample.world_conforms_of_base` を使う）
 4. 明示された前提が入力で成り立つこと（無ければ `nofun`。書き方は、この節の終わりの「書いた行の上で、前提が成り立つこと」）
 5. `by same_run`（実行が、データの述べるとおりの結果を示すこと）
 6. `postRefutes_of` だけ: 結果のテーブルが文を満たさないこと
 
-`same_run` が通らないときは、`#eval (<Goals>.model.run (<データ>.world plainWorld) <データ>.db fun _ => {})` で、実行の結果を見る（確かめたら消す）。
+**計算が大きすぎるとき。** 2 番目に `by decide` と書かない。Lean が、カーネルの前に自分でも計算を展開するので、実行を計算する命題では、必要なメモリが、SQL の大きさよりずっと速く増える
+（IF が 14 続くスクリプトの測定では、13 GB を超えて止まった。`verify` は 5、理由 `memoryLimit` で終わる）。`by decide +kernel` は、同じ命題を、カーネルだけの計算で示す（同じ例で 5 秒、1.4 GB）。変数の残る命題には使えない。
+モデルの全体や実行を計算するほかの証明（充足可能性の `satShown_of_input`、`satShown_empty`、`satShown_computed`）でも同じである。
+「deep recursion」「maximum recursion depth」と出るのは別のことで、長い文字列や多くの行で起こる。定理の前に `set_option maxRecDepth 1000000` を書く。
+それでも足りなければ、行を減らし、値を短くする。計画の性質は、全体を計算せず、段ごとの補題で示す。
+
+`same_run` が通らないときは、エラーの文が、どれが原因かを述べる: 実行の結果が `shown` と違う、`cause` が原因の 1 つでない、書かれた順の評価では示されない（`.early` なら示される）、
+データに書いていない値に依るので計算できない。`#eval (<Goals>.model.run (<データ>.world plainWorld) <データ>.db fun _ => {})` で、実行の結果を見る（確かめたら消す）。
 `plainWorld` の代わりに `askWorld` を使うと、データに書いていない外部の呼び出しが表示される。
 
 ```lean
@@ -875,7 +882,7 @@ def zeroOrder : Counterexample where
   note := "金額 0 の注文が出力に入る。"
 
 theorem zeroOrder_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] zeroOrder :=
-  postRefutes_of plainWorld (fun _ => {}) rfl (by decide)
+  postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel)
     (conforms_nil rfl)      -- 外部の処理を呼ばない
     nofun                   -- 明示された前提は無い
     (by same_run)           -- 実行は、データの述べる行を示す
@@ -894,7 +901,7 @@ def largestAmount : Counterexample where
       [some (Value.int 1), some (Value.int 10), some (Value.int 9223372036854775807), some (Value.bool false)], .overflow⟩⟩
 
 theorem largestAmount_refutes : runRefutes Shop.Goals.model [] [] largestAmount :=
-  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)
 
 end Shop.Cx
 ```
@@ -960,7 +967,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 
 **反例は、形式モデルの上の反例である。** BigQuery で SQL を実行して再現を確かめたものではない。形式モデルは、文書化された意味論が排除しない結果を広く許す
 （評価の順序を仮定しない）ので、モデルが許す実行が、実際の BigQuery で起こるとは限らない。報告は、この限界を `scope`・`scopeText` で述べる。
-定理は「ある実行文脈で、モデルがこの実行を許す」ことを言い、その実行文脈は報告されない。
+定理は「ある実行文脈で、モデルがこの実行を許す」ことを言い、その実行文脈は、報告には一部（`executionContext`。期限のある表の名前など）しか出ない。
 
 有効な証明と、確認された反例が、同じ命題について同時に受け入れられたら、検査の仕組みの異常であり、終了コード 5 で終わる（健全なカーネルでは起こらない）。
 前提が明示されている命題では、反例は**その命題の目標が置く前提のすべて**（共通の前提と、その命題の個別の前提。正常実行では、明示されたすべての前提）のもとで示す。
@@ -1015,7 +1022,7 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 | 更新の文 | 補題 | 後の内容 |
 |---|---|---|
 | キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
-| `unique_key` が文字列 1 つの、dbt の MERGE | `Merge.steps` と、`Merge.Rules.result_keyed` など。ON が NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）なので、上の補題は当たらない | 補題の結論のとおり |
+| 1 つの列のキーで更新・追加する MERGE（`unique_key` が文字列 1 つの dbt のモデルを含む）で、前からの行のキーについて何も仮定しないとき | `Merge.unique_key`。dbt の ON は NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）だが、ソースのキーが NULL でなければ、結果は変わらない | `Merge.Upserted`: どの行も、前からの行かソースの行。ソースの行はすべて在る。ソースにキーが無い前からの行は残る。前からの行でキーが重複しないなら、後でも重複しない |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
@@ -1029,7 +1036,7 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
 
-`Merge.upsert` と `Merge.upsert_key` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
+`Merge.upsert` と `Merge.upsert_key` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。`Merge.unique_key` は、それをソースにだけ求める。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
 キーの列の型は、`=` が値の一致と同じ意味になるもの（`Value.plain`）に限る。FLOAT64 のキーには使えない。
 
 **3. ソースの行について示す。**
@@ -1096,7 +1103,7 @@ flowtract verify \
 （`schema`、`message`、`established`、`target`、`exit`、`reason`、`detail`、書いたファイルの名前の `files`）。`--out` が無ければ、標準出力が報告の全体である。
 ファイルの内容は、`--out` の無い実行の標準出力と、バイト単位で同じである。
 
-- **1 行目**: `VERIFICATION ESTABLISHED for <対象>` か `VERIFICATION NOT ESTABLISHED for <対象>: <理由>`。JSON では `established`、`exit`、`reason`。
+- **1 行目**: `VERIFICATION ESTABLISHED: every formal proposition of the requirement system of <対象> …` か `VERIFICATION NOT ESTABLISHED for <対象>: <理由>`。JSON では `established`、`exit`、`reason`。
   `--format json` のとき、この 1 行は標準エラーにも出る。
 - **`--format json` では、どの終わり方でも、標準出力は 1 つの JSON 文書である**（7 章）。報告に至らなかった終わり（2・3・4・5）も同じ。
 - **出力の列**: 仕様が述べる列と、SQL の出力の列が一致するか。違えば、1 行目がそれを言い、違う列を位置・仕様の列・SQL の列で並べる。
@@ -1204,6 +1211,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `otherFiles` | プロジェクトとローカルのパッケージの、Lean のソースでないファイル（パスと中身の SHA-256）。`flowtract.toml` を除く |
 | `specification` | 対象の要件体系のうち、証明に影響しうるもの: 要件の識別子と並び、命題のある条件の並び、各条件の命題、命題の文と前提（それが依存する定義を含む）。題名・目的・条件の文・説明と、命題の無い条件は含まない |
 | `schemas` | 外部入力テーブルの宣言スキーマ |
+| `contracts` | プロジェクトが宣言した外部の処理の契約（条項と、それが依存する定義を含む） |
 | `implementation` | 依存閉包のノード、その SQL、定義、依存先 |
 | `proofs` | 証拠と、証明の本体を含む定理 |
 | `projectSemantics`・`toolSemantics` | 意味論のダイジェスト（プロジェクトの側と、ツールの側） |
@@ -1211,7 +1219,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 
 | 状態 | いつ |
 |---|---|
-| `corresponds`（記録された識別が、カタログを作った時点の対象から計算したものとすべて一致） | 9 つすべてが両方にあり、すべて等しい。記録と一致したということであり、検証をやり直したのではない |
+| `corresponds`（記録された識別が、カタログを作った時点の対象から計算したものとすべて一致） | 10 個すべてが両方にあり、すべて等しい。記録と一致したということであり、検証をやり直したのではない |
 | `needsReverification`（再検証が必要） | 1 つでも違う。どれが違うかも入る |
 | `cannotBeConfirmed`（一致を確認できない） | 違いは無いが、比べられないものがある（成果物を指定していない、ソースを編集したあとコンパイルしていない、など）。理由も入る |
 
@@ -1225,7 +1233,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
   同じ対象の結果が 2 つあるもの。大きさの上限は無い（`flowtract` 自身は、ファイルの全体をメモリに読む。必要な量は、1 度の測定で、ファイルの合計の約 8 倍だった。`docs` の時間とメモリの上限は、`flowtract` が起動するプログラムに掛かり、`flowtract` 自身には掛からない）。1 つでもあれば、理由を出して 3 で終わり、カタログを書かない。
 - 成果物を指定するときは、`--framework`・`--dialect`・`--engine`・`--compiled` をすべて、`--results` と一緒に指定する（そうでなければ 2）。
 - **画面での見え方**（`flowtract docs-site` で組み立てたページ。`docs/viewer-spa-design.md` 5 章）: 保存した結果は、照合の状態（「一致」「一致しない（再検証が必要）」「一致するか確認できない」）と、何と何を比べたか（開くと識別ごとの値と結果）と一緒に示す。一致するときだけ、命題・条件・要件の証明状況と目的ツリーの数を、いまの状況として示す。一致しないか確認できないときは、それらを「保存した時点の対象についての記録」として要件詳細にだけ、保存したときの条件の文とともに示し（ほかの要件を変えても失われない）、一覧・横の一覧・目的ツリーには ⚠ の印だけを出す。状況は、識別子・種類・要件・属する条件・文（名前とダイジェスト）・前提がいまの命題と同じ記録にだけ付く。命題の前提には、保存した実行での使われ方（使った・使わなかった・確定できない）を添える。検証結果が無いときも、要件のレビューに使える（状況は示さない）。
-- **置き方の例**: 同じ Git リポジトリの中で、`flowtract/`（要件と証明）の横に `flowtract-results/` を置く（README の「Recommended layout」）。
+- **置き方の例**: 同じ Git リポジトリの中で、`flowtract/`（要件と証明）の横に `flowtract-results/` を置く（[reference.md](reference.md) の「Recommended layout of a user's repository」）。
 
 ### 6.2 外部の前提を、何で確かめるか
 
@@ -1508,7 +1516,7 @@ Linux では、測っている間に上限に達したコンパイラを止め�
 - Lean のカーネルとツールチェーン。コンパイル済みのモジュール（`.olean`）の読み込み。検証器は Lean のランタイムとカーネルを内蔵せず、入っているツールチェーンの
   共有ライブラリのものを使う。版とリビジョンは確かめるが、ライブラリの内容は何とも比べない。
 - **モデルの証明書。** 検証器は、実行のモデルを Lean の項として作る（大きな項。その作り方は**信頼しない**）。同じモデルを、数・文字列・並びだけの木
-  （`Verify.Model.toTree`。木が同じならモデルは同じ、という定理がある）としても書き、(1) モデルの項の木がその木であること、(2) 証拠の定理が、
+  （`Verify.Program.toTree`。木が同じならモデルは同じ、という定理がある）としても書き、(1) モデルの項の木がその木であること、(2) 証拠の定理が、
   その木を持つどのモデルについても目標を証明すること（`certPost_intro` などを通した型検査）を、カーネルに確かめさせる。要件体系と証拠の読み取りも、
   プロジェクトの定数の木と、読み取った値の木が等しいことを、カーネルが確かめる。どれかが確かめられなければ、処理の失敗（5）で終わる。
   信頼しているのは: 木を項として書く短い関数（数値・文字列のリテラルと、並びの構成子だけ）、木を計算する仕様の定義をコンパイルしたコード、

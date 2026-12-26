@@ -465,9 +465,13 @@ def plan (operation : String) (options : List (String × String)) : Except End P
     | .ok _ => pure ()
   pure { mode, inv, shape := sh, target, translateOptions, limits := inv.limits }
 
+/-- What the author can do if a proof of the project took the memory. Which program it was is not known here, so it is said as a condition. -/
+def proofMemoryHint : String :=
+  " (if a proof of the project took it: where a proof computes a run or a property of the whole model, write `by decide +kernel` in the place of `by decide`; docs/verify-guide.md, section 5.1)"
+
 def interruptedEnd (p : Plan) (k : Cli.LimitKind) (seen : Cli.LimitSeen := .stopped) : End :=
   endOf p.shape (.interrupted k)
-    (Cli.limitText p.limits k seen ++
+    (Cli.limitText p.limits k seen ++ (if k == .memory then proofMemoryHint else "") ++
       "; nothing was verified, checked or delivered and no file was written. This is a technical interruption, not a result about the requirements or the SQL.")
 
 /-! ## Documents -/

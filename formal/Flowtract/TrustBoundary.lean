@@ -788,7 +788,7 @@ formal model. What it rests on and does not establish:
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
   the statements, that the kind of a node and the structure of the syntax tree are right, and that BigQuery divides the text in the same way.
   The query of a FOR is given to the analyzer too, before every round: there are as many rounds as it has rows, and a round gives the variable the row at its place, or the script is
-  refused (`GoogleSql.Tree.for_round`; for GENERATE_ARRAY with `Translate.case_generates`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition and for RAISE,
+  refused (`GoogleSql.Tree.for_round`; where it has no row, the statements inside are not read, and the query is read to give none, `GoogleSql.Tree.for_unturned`; for GENERATE_ARRAY and an array that lists its elements with `Translate.case_generates`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition and for RAISE,
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`).
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
@@ -903,7 +903,9 @@ formal model. What it rests on and does not establish:
   optimizer may rely on such declared constraints (for example to leave out a join it
   judges redundant because of a declared key); the formal model has no such optimisation
   and does not read declared constraints, so on data that violate a declared constraint
-  the real result may lie outside what the model permits. A declared constraint is never
+  the real result may lie outside what the model permits. For a key that a statement of the
+  verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
+  listed beside the success of the statement (`Tree.constraintNotes`). A declared constraint is never
   taken as a premise automatically, its mere existence adds no item to confirm outside,
   and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
   as needing outside confirmation (owner decision of the thirteenth directive). This was

@@ -483,7 +483,10 @@ theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {
     rcases item_known h1 hg.unknown with h2 | h2
     · exact .inr (hg.typed after_ended h2)
     · exact .inl ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.2 rfl), h2⟩
-  · rename_i s _ _ _ _ _ _ _ _ _
+  · obtain ⟨_, -, h⟩ := bind_ok.1 h
+    cases h
+    exact ⟨by simp [hh], .inr hg⟩
+  · rename_i s _ _ _ _ _ _ _ _ _ _
     by_cases h1 : (s.sets.any fun n => st.hides.contains (variableKey n)) = true
     · rw [ite_eq_left h1] at h; cases h
     · rw [ite_eq_right h1] at h
