@@ -1276,7 +1276,7 @@ def passedStatements (i : Input) : List (String × String) := i.translation.stat
 def passedJson (p : String × String) : Json := .obj [("table", .str p.1), ("text", .str p.2)]
 
 /-- 意味: 宣言したキーを、文の後で確かめる（`GoogleSql.Tree.isKeyed`）パイプラインのノードの名前。 -/
-def keyedNodes (i : Input) : List String := (i.translation.trees.filter fun x => (x.2.every x.1).any (GoogleSql.Tree.isKeyed ·.name)).map (·.1)
+def keyedNodes (i : Input) : List String := i.translation.keyed
 
 /-- 意味: `keyedText` を、ノードの名前とともに述べる項目。キーを確かめるノードが無ければ、項目も無い。 -/
 def keyedFields (i : Input) : List (String × Json) :=

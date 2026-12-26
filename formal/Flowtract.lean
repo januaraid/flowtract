@@ -117,6 +117,7 @@ import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Keys
+import Flowtract.GoogleSql.Core.Merge.KeysChecked
 import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.Partitions
