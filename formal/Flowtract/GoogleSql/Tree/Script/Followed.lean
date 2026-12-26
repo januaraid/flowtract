@@ -420,12 +420,6 @@ theorem of_blanks {c : ColId} : ∀ {is : List ColId}, c ∈ is → Asn.of is (L
     · rfl
     · rename_i e; exact of_blanks ((List.mem_cons.1 h).resolve_left e)
 
-private theorem delivered_self (h : Head) (l : List Asn) : Delivered h l (l.map (Asn.only h.ids)) := by
-  unfold Delivered
-  split
-  · rfl
-  · exact .refl _
-
 theorem null_ev {M : Meaning} {x : Ctx} {o r : Asn} {e : Expr} (h : e.isNull = true) : Expr.Ev M x o r e (.ok none) := by
   unfold Expr.isNull at h
   split at h

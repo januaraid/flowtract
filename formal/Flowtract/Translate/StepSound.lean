@@ -2007,10 +2007,10 @@ theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes
   have hcn : cl[k].name = raw.name := h1.trans hname.symm
   exact outputFault_layout (hfault cl[k] (List.getElem_mem hl)) (by rw [hcn]; exact hfind) c hc
 
-/-- 題名: 絞り込みを要求するテーブルを読むノードについての警告が、渡された変換に載らないのは、そのノードのどの文も、分割の列で絞ってそのテーブルを読むときだけである
+/-- 題名: 絞り込みを要求するテーブルを読むノードについての警告が、渡された変換に載らないのは、そのノードの文がそのテーブルを読むところが、どれも分割の列で絞っているか、どれも COPY か CLONE の元の読み取りであるときだけである。載る警告は、分割の列を名指す
 
 どの問い合わせを絞っているとするかは、公式文書の「パーティションの列だけを参照する条件が、少なくとも 1 つ要る」という規則のうち、文書が例に挙げる形だけである。
-それ以外の形と、ビューの外側の条件は、絞っていると分からないので、警告が残る。
+それ以外の形と、ビューの外側の条件は、絞っていると分からないので、警告が残る。COPY か CLONE の元の読み取りは、それらの文を読んだときに付ける別名で見分ける（`GoogleSql.Tree.copyAlias`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -2023,7 +2023,9 @@ theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes
 * `n` — 変換したノード
 * `c` — 分割の列。例: `created_at` -/
 theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.filterReader a t ∈ rep.reading.warnings →
-    a ∈ d.nodes.map (·.name) → a ≠ t → Adapter.filterReader a t ∈ d.warnings ∨ ∃ n ∈ d.nodes, n.name = a ∧ ∃ c, n.source.pruned t (some c) = true := by
+    a ∈ d.nodes.map (·.name) → a ≠ t →
+      Adapter.filterReader a t ∈ d.warnings ∨ (∃ c, { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" } ∈ d.warnings) ∨
+        ∃ n ∈ d.nodes, n.name = a ∧ ((∃ c, n.source.pruned t (some c) = true) ∨ n.source.onlyCopies t = true) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
   obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
@@ -2038,18 +2040,29 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
   · exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [Adapter.filterReader, hin, ite_true]⟩)))
   · cases hs : filterSettled p.done (Adapter.filterReader a t) with
     | some w =>
-      have e : w = Adapter.filterReader a t := by
+      have placed : ∀ x, ({ Adapter.filterReader a t with subject := x } : Adapter.Warning).placed f.static.tr.closure = { Adapter.filterReader a t with subject := x } := fun x => by
+        have h : Adapter.flagCodes.contains (Adapter.filterReader a t).code = false := show Adapter.flagCodes.contains "setting_premise" = false by decide +kernel
+        rw [Adapter.Warning.placed, h]; rfl
+      have hu : (usedInputs f p.done).any (·.table == (Adapter.filterReader a t).node) = false := by simpa [Adapter.filterReader] using hin
+      have mem : ∀ x, w = { Adapter.filterReader a t with subject := x } → { Adapter.filterReader a t with subject := x } ∈ (assembled sha i f p cl).warnings := fun x e =>
+        List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [hu, Bool.false_eq_true, ite_false, hs, e, Option.map_some, placed]⟩))
+      have e : w = Adapter.filterReader a t ∨ ∃ c, w = { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" } := by
         unfold filterSettled at hs
         split at hs
-        · exact (Option.some.inj hs).symm
-        · have ht : (Adapter.filterReader a t).confirm ≠ Adapter.filterPremise := by unfold Adapter.filterReader Adapter.filterPremise; dsimp only; decide +kernel
+        · exact .inl (Option.some.inj hs).symm
+        · rename_i y hy
+          have ht : (Adapter.filterReader a t).confirm ≠ Adapter.filterPremise := by unfold Adapter.filterReader Adapter.filterPremise; dsimp only; decide +kernel
           simp only [ht, ite_false] at hs
           split at hs
           · cases hs
-          · exact (Option.some.inj hs).symm
-      exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by
-        have : (usedInputs f p.done).any (·.table == (Adapter.filterReader a t).node) = false := by simpa [Adapter.filterReader] using hin
-        simp only [this, Bool.false_eq_true, ite_false, hs, e, Option.map_some, Adapter.placed_filterReader]⟩)))
+          · have hp := List.find?_some hy
+            simp only [Bool.and_eq_true] at hp
+            obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hp.1
+            refine .inr ⟨c, (Option.some.inj hs).symm.trans ?_⟩
+            simp only [columnText, hc, String.append_assoc]
+      rcases e with e | ⟨c, e⟩
+      · exact .inl (mem _ e)
+      · exact .inr (.inl ⟨c, mem _ e⟩)
     | none =>
       obtain ⟨y, -, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hs
       have eq : t = y.raw.name := by
@@ -2061,7 +2074,7 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
       rw [hcol, ← eq] at hg
       obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
       have hl : k < cl.length := by omega
-      refine .inr ⟨coreNode sha p.done[k] cl[k], List.mem_iff_getElem.2 ⟨k, by simp only [assembled, List.length_zipWith]; omega, by simp only [assembled, List.getElem_zipWith]⟩, hxa, c, hg⟩
+      refine .inr (.inr ⟨coreNode sha p.done[k] cl[k], List.mem_iff_getElem.2 ⟨k, by simp only [assembled, List.length_zipWith]; omega, by simp only [assembled, List.getElem_zipWith]⟩, hxa, hg.imp (⟨c, ·⟩) id⟩)
 
 /-- 題名: 渡された変換のテーブルを作るノードの、どれかの文の結果に文字列の列があれば、データセットに既定の照合順序が無いことが、外部で確認する前提にある
 
@@ -2923,14 +2936,12 @@ theorem step_flag_warned : ∃ rep, i.reading.report = some rep ∧
         unfold filterSettled at hv
         split at hv
         · cases hv; exact ⟨rfl, rfl, .inl rfl⟩
-        · split at hv
-          · rename_i hp
-            split at hv
-            · split at hv <;> cases hv <;> exact ⟨rfl, rfl, .inr hp⟩
-            · cases hv; exact ⟨rfl, rfl, .inl rfl⟩
-          · split at hv
-            · cases hv
-            · cases hv; exact ⟨rfl, rfl, .inl rfl⟩
+        · rename_i y hy
+          have hp := List.find?_some hy
+          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hp
+          have : w.code = "setting_premise" := hp.2.elim (fun e => by rw [e]; rfl) (·.1.2)
+          rw [this] at hc
+          simp [Adapter.flagCodes] at hc
       obtain ⟨p1, p2, p3⟩ := placed v
       exact ⟨_, mem (by rw [ite_eq_right hin, hv]; rfl), p1.trans e.1, p2.trans e.2.1, by rw [p3]; exact e.2.2⟩
 

@@ -347,8 +347,8 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   影響しない文は読み飛ばし、`outsidePremises` に挙げる。
   - `GRANT`: 役割 `roles/bigquery.` の `dataViewer`・`dataEditor`・`dataOwner`・`metadataViewer`。データセットかプロジェクトへの `user`。プロジェクトへの `jobUser`・`readSessionUser`・`connectionUser`・`connectionAdmin`・`resourceViewer`・`resourceEditor`・`resourceAdmin`・`studioUser`。組織かプロジェクトが定義した役割（`projects/…/roles/…`・`organizations/…/roles/…`）。
     定義した役割については、見える行と値を変える権限を持たないことも、外で確認する前提として挙げる。確認する権限の名前は、その前提と、役割を断る理由の中に、すべて書かれている。
-  - 設定: `description`・`friendly_name`・`labels`（列では `description` だけ）と、テーブルの `enable_change_history`。`enable_change_history` を TRUE にする文には、最近ストリーミングで書き込まれた行が無いという前提も加わる。 値は、その設定が受け付ける種類の定数でなければ断る（`description=5` など。`description`・`friendly_name`・`labels` では、同じ型の式も受け付け、値を `…` と書いて前提に挙げる。BigQuery は、どの実行でもその文を拒む）。CREATE TABLE の設定と `partition_expiration_days` も同じ。
-  - 整数の範囲による分割: `PARTITION BY RANGE_BUCKET(列, GENERATE_ARRAY(始まり, 終わり, 幅))`。幅が 0 以下のもの、終わりが始まり以下のもの、10,000 を超える範囲になるものは断る。境目を数で書いていなければ（スクリプトの変数など）、それが正しいことを、外で確認する前提として挙げる。
+  - 設定: `description`・`friendly_name`・`labels`（列では `description` だけ）と、テーブルの `enable_change_history`。`enable_change_history` を TRUE にする文には、最近ストリーミングで書き込まれた行が無いという前提も加わる。 値は、その設定が受け付ける種類の定数でなければ断る（`description=5` など。BigQuery は、どの実行でもその文を拒む）。`description`・`friendly_name`・`labels` では、同じ型の式も受け付け、値を `…` と書いて前提に挙げる。CREATE TABLE の設定と `partition_expiration_days` も同じ。
+  - 整数の範囲による分割: `PARTITION BY RANGE_BUCKET(列, GENERATE_ARRAY(始まり, 終わり, 幅))`。幅が 0 以下のもの、終わりが始まり以下のもの、10,000 を超える範囲になるものは断る。NULL を書いたものも断る。境目を数で書いていなければ（スクリプトの変数など）、それが正しいことを、外で確認する前提として挙げる。
   - 文の成功（対象が在ること、権限、ラベルなどの値を BigQuery が受け付けること）は、検証の正常実行の保証に含まれない。
   - 前提には、文が言うこと（役割と相手、設定の名前と値、列）と対象を添える。長い名前と値は縮め、7 つ目からは数だけを書き、既定の値の式、列の型、定数でない値は `…` と書く。何かを省いたときは、`shortened` と、文の場所を添える。
     場所は、成果物が与える SQL の 1 つ（前処理、後処理、操作の `queries`、dbt の hook など。どれの何番目かを書く。空白だけの SQL は数えない）の中の行と、行の中の文字の位置で、どちらも 1 から数える。dbt の hook では、`{{ this }}` などを名前に置き換えた後の文字列で数える。
@@ -505,6 +505,8 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 **既定の値、ALTER TABLE、LIKE・COPY・CLONE。** スクリプトの文では、次のものも扱う。
 
 - 列の `DEFAULT`。`INSERT` が書かない列と、`DEFAULT` と書いた値には、テーブルを作る文か `ALTER` が決めた既定の値が入る。既定の値の式を扱えないときは、その値を使う文だけを断る（4）。
+  既定の値が列の長さ、桁数、`NOT NULL`（列の中の欄と要素のものも）に合わなければ、行を書かなくても、それを決める `CREATE TABLE` や `SET DEFAULT` が失敗する。そこで、その値の計算も実行の一部とし、失敗しないことが証明の目標に入る。
+  `GENERATE_UUID()` のように値の分からない既定の値では、ありうるどの値も合うことが要る。制限のある列の扱えない既定の値と、`ROUND_HALF_EVEN` で丸める桁数の列の既定の値は断る（4）。
   既定の値の `CURRENT_TIMESTAMP()` など、現在の時刻は、行を書く時に計算される。そこで、NULL ではないその型の値とだけ分かるものとし、同じ文の `CURRENT_TIMESTAMP()` と等しいとはしない。
   実行の前からあるテーブルでは、既定の値が作成の文のとおりであることが、外部で確認する前提になる。更新が既定の値を作成と違うものに変えるノードは断る（4）。
 - `CREATE OR REPLACE TABLE` で、スクリプトがそれまでに作ったテーブルを、分割やクラスタ化の違うテーブルに置き換える文は断る（4）。BigQuery は、分割かクラスタ化が違う置き換えを拒む（付ける、外す、クラスタ化の列だけを変える、も同じ）。同じ分割を別の書き方で書いた文と、分割の無いテーブルを分割のあるテーブルの `COPY` で置き換える文は、BigQuery は受け付けるが、断る。テーブルの名前は、大文字と小文字を区別せずに比べる。先に `DROP TABLE` を書く。
@@ -513,6 +515,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   ノードの設定が宣言する分割とクラスタ化は、ツールの作成の文に書かれたものとして、同じように比べる。前後の文（フック）がそのノードのテーブルを作り直すなら、設定と同じ `PARTITION BY` と `CLUSTER BY` を書く。
   `PARTITION BY` に変数か現在の時刻を書くと、実行ごとに違う分割になりうるので、同じ文でも同じ分割とはしない。定数を書くか、先に `DROP TABLE IF EXISTS` を書く。
   `CREATE OR REPLACE TABLE … CLONE` は、分割の違うテーブルも置き換えられるので、比べない。`partition_expiration_days` と `require_partition_filter` の違いも断らない。分割の無いテーブルを `require_partition_filter` を付けて作る文と、日付か時刻で分割しないテーブルに `partition_expiration_days` を付ける文は断る（4）。BigQuery がそれを拒む。設定に書いたときも同じである。
+  1 つの `OPTIONS` に同じ設定を 2 度書いた文は断る（4）。設定の名前の大文字と小文字は区別しない。
   期限の NULL は、`CREATE TABLE` では分割の無いテーブルにも書けるが、`ALTER TABLE … SET OPTIONS` では、分割の無いテーブルなら断る（4）。BigQuery の振る舞いに合わせている。
   `LIKE` や `COPY` で分割を引き継ぐなら、元のテーブルが分割されていることを変換が調べ、元がパイプラインの外にあるときは、それが外部で確認する前提になる。後の `ALTER TABLE` が分割の期限を設定するときも同じである。dbt の seed は分割されないので、断る。`CREATE TABLE … COPY` と
   `CREATE TABLE … CLONE` に `PARTITION BY` か `CLUSTER BY` を書いた文も断る（4）。新しいテーブルは、元のテーブルのものを引き継ぐ。
@@ -528,8 +531,9 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   テーブルの `OPTIONS(default_rounding_mode = …)` の順に、書かれたものに従う。どちらにも書かれていない列だけ、テーブルとデータセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、外部で確認する前提になる。桁数のある列に既定の値が入るときも、同じに丸める。桁数を変える `ALTER` は断る（4）。
 - 配列の要素と STRUCT の項目に書いた長さ、桁数、`NOT NULL`（`ARRAY<STRUCT<x STRING(2), y NUMERIC(5, 2) NOT NULL>>` など）。列に値を書くときに、要素ごと、項目ごとに当てはめ、合わなければ文は失敗する。STRUCT そのものが NULL なら、その項目の `NOT NULL` には反しない。
   項目の `OPTIONS` に書けるのは、数の `rounding_mode` と `description` である。どちらの丸め方も書かれていない所は、列と同じく、外部で確認する前提になる。テーブルに書いた `default_rounding_mode` は、項目と配列の要素にも効く。要素に効くことは公式の文書に無く、実際の BigQuery での有限回の観測による。`ALTER COLUMN … SET DATA TYPE` では、変更の前か後の型の中に制限があれば断る（4）。
+- 入力テーブルの宣言には、パーティションの条件を求める設定（`require_partition_filter`）を書く所が無い。分割の列でありうるどの列にも条件を付けずに、入力テーブルを読むと分かるとき（ビューも）と、対象のほかの前からあるテーブルを、そのような条件なしの UPDATE、DELETE、MERGE で変えるときは、そのテーブルがこの設定を持たないことが、外部で確認する前提になる。
 - 文字列の列を持つテーブルをパイプラインが作るときは（後で消すテーブルでも）、そのデータセットに既定の照合順序（default collation）が無いことが、外部で確認する前提になる。
-- `CREATE TABLE … LIKE`、`COPY`、`CLONE`。`CREATE TEMP TABLE … LIKE` は、一時テーブルを元にするときだけ受け付ける。BigQuery は、ほかのテーブルを元にする文を拒む。`CREATE TEMP TABLE` の `COPY` と `CLONE` は、どれも断る。一時テーブルの `COPY` は BigQuery が受け付けるので、`CREATE TEMP TABLE … AS SELECT * FROM …` と書く。元のテーブルを依存閉包の別のノードが作るときは、その NOT NULL、長さ、桁数、既定の値、既定の丸め方、パーティションの条件を求める設定を変換が調べ、どれかがあれば断り（4）、無ければ何も求めない。元を、同じスクリプトが後の文で作るときも断る（引き継ぐのは、実行の前からあるテーブルのもので、モデルが知らない）。
+- `CREATE TABLE … LIKE`、`COPY`、`CLONE`。`CREATE TEMP TABLE … LIKE` は、一時テーブルを元にするときだけ受け付ける。BigQuery は、ほかのテーブルを元にする文を拒む。`CREATE TEMP TABLE` の `COPY` と `CLONE` は、どれも断る。一時テーブルの `COPY` は BigQuery が受け付けるので、`CREATE TEMP TABLE … AS SELECT * FROM …` と書く。元のテーブルを依存閉包の別のノードが作るときは、その NOT NULL、長さ、桁数、既定の値、既定の丸め方を変換が調べ、どれかがあれば断り（4）、無ければ何も求めない。パーティションの条件を求める設定は、新しいテーブルがそれを引き継ぐことを、外部で確認する前提に挙げる（文に `OPTIONS(require_partition_filter = FALSE)` を書けば、引き継がない）。元のテーブルを写すノードの警告は、そのノードがほかの形でも元を読むなら、残る。新しいテーブルがスクリプトの後に残らないときと、分割とクラスタ化を両方とも自分で書く `LIKE` では断る（4）。元を、同じスクリプトが後の文で作るときも断る（引き継ぐのは、実行の前からあるテーブルのもので、モデルが知らない）。
   元のテーブルがパイプラインの外にあるときは、それらが無いことが、外部で確認する前提になる。列の中の項目と要素の NOT NULL、長さ、桁数も同じである。宣言したスキーマに、NOT NULL（項目のものを含む）か、列の長さか桁数があるときは断る（4）。
   元のテーブルが分割の期限を持つとき（宣言の `expires`、ノードの設定）も、新しいテーブルがそれを引き継ぐので断る。期限つきで宣言されたテーブルを、同じ操作の前の文が作ったときも断る。同じ操作の前の文が期限を設定したテーブルなら、新しいテーブルの行も消えうるものとして扱う。
   断られたときは、新しいテーブルの列を書く。元のテーブルを同じスクリプトが作るときは、パーティションの条件を求める設定と、テーブルの期限も引き継ぎ、外部で確認する前提として挙げる。元がパイプラインの外にあり、どの文もその行を読まないときは、宣言した列（名前、型、モード、順序）が実際のテーブルと同じことも、外部で確認する前提に挙がる。行を読むテーブルの列は、入力の一覧（`sources`）に挙がる。

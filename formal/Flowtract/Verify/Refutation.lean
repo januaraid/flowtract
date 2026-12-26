@@ -620,7 +620,7 @@ theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx
 
 /-- 題名: 計算で確かめた成功の結果が要件の文の条件を破るなら、事後条件への反例が成り立つ
 
-**A refutation of a postcondition from a computation.** `h` is proved by `by decide`, `hc` by
+**A refutation of a postcondition from a computation.** `h` is proved by `by decide +kernel` (it computes the run; `by decide` takes memory that grows much faster than the plan), `hc` by
 `by same_run`, `hw` by `conforms_nil rfl` where the closure calls nothing external. `hm` is found by itself: where the statement
 names the moment of the run, the data have to give the moment of the target (`times` or `days`). -/
 theorem postRefutes_of (base : RunWorld) (st : Nat → Step) {t : Table} (ht : cx.shown = .success t) (h : cx.Checks m base st)
