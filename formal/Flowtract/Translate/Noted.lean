@@ -791,7 +791,7 @@ theorem Free.same {names : List String} {ds : Descriptors} {rs : List Response} 
 * `read` — `done` のそれぞれは、成果物のノードを読んだもので、文ごとの前提と、実行環境の全体についての前提が、渡された前提に載っている
 * `free` — スクリプトを送るどのノードでも、ツールと Flowtract の使う名前は、プロジェクトのテーブルの名前や、読むテーブルの列の名前と重ならない -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : ∃ cs, crossFault? f.static.drops f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
+  fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
   taken : takenPremises done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
   same : d.nodes.map (fun n => (n.name, n.kind, n.reads)) = done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads)

@@ -250,7 +250,7 @@ reading_phrase nwSignedWords (ws : List String) : "語の並び{ws}の、負の�
 reading_phrase nwIsInteger (w : String) : "語{w}が整数かどうか" := Adapter.Dataform.isInteger w
 reading_phrase nwIsRange (ws : List String) : "GENERATE_ARRAY の開き括弧の後の語{ws}が、2 つか 3 つの整数と閉じ括弧だけかどうか" := Adapter.Dataform.isRange ws
 reading_phrase nwDfClause (t : Adapter.Json) : "Dataform のテーブル{t}の、分割と並び替えの指定のうち、決まった形で読めないものの一覧" := Adapter.Dataform.clauseProblems t
-reading_phrase nwDfUnpartitioned (t : Adapter.Json) : "Dataform のテーブル{t}が、分割が無いのに、絞り込みの必須化を設定に書いていることの報告（そうでなければ空）" := Adapter.Dataform.unpartitionedFilter t
+reading_phrase nwDfUnpartitioned (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みの必須化か分割の期限を、それと合わない分割の設定とともに書いていることの報告（そうでなければ空）" := Adapter.Dataform.unpartitionedOptions t
 reading_phrase nwDfFilter (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みが必須なのに、条件を書かずに MERGE で更新する宣言であることの報告（そうでなければ空）" := Adapter.Dataform.filterProblems t
 reading_noun nwJobLabelLimit : "1 つのジョブに付けられるラベルの数の上限" := Adapter.Dataform.jobLabelLimit
 reading_phrase nwDfLabels (a : Adapter.Json) : "Dataform のアクション{a}のラベルについての報告" note "ジョブに付く数が上限を超えることと、BigQuery が許さないキーか値。無ければ空。" := Adapter.Dataform.labelProblems a
