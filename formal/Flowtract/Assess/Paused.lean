@@ -79,11 +79,11 @@ theorem stopItems_waits {t : Desk} {j : Nat} {texts : List String} : ∀ {its : 
         obtain ⟨hw, hd⟩ := stopItems_waits (t := t) (j := j) (texts := texts) (its := its) (k := k + 1) (s := s')
         refine ⟨fun p rs h => ?_, fun s'' h => ?_⟩
         · simp only [Desk.items]
-          exact bind_ok_iff.2 ⟨r, h1, bind_ok_iff.2 ⟨_, h2, by simp only [hr]; exact bind_ok_iff.2 ⟨_, hw p rs h, rfl⟩⟩⟩
+          exact bind_ok_iff.2 ⟨r, h1, bind_ok_iff.2 ⟨_, Desk.answer_ok.2 h2, by simp only [hr]; exact bind_ok_iff.2 ⟨_, hw p rs h, rfl⟩⟩⟩
         · obtain ⟨cs', ex, h⟩ := hd s'' h
           refine ⟨cs ++ cs', (r, payload, cs.flatMap fun c => c.writes.map (·, firstLine it.whole)) :: ex, ?_⟩
           simp only [Desk.items]
-          exact bind_ok_iff.2 ⟨r, h1, bind_ok_iff.2 ⟨_, h2, by simp only [hr]; exact bind_ok_iff.2 ⟨_, h, rfl⟩⟩⟩
+          exact bind_ok_iff.2 ⟨r, h1, bind_ok_iff.2 ⟨_, Desk.answer_ok.2 h2, by simp only [hr]; exact bind_ok_iff.2 ⟨_, h, rfl⟩⟩⟩
       · exact ⟨nofun, nofun⟩
     · split
       · rename_i rs h

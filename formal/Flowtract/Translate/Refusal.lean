@@ -405,17 +405,17 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
 theorem script_rejection_refused {t : Desk} {j k : Nat} {s s' : GoogleSql.Tree.Scope} {pre post : List GoogleSql.Tree.Script.Item} {cs}
     (h : Items t j k s pre cs s') {it : GoogleSql.Tree.Script.Item} {r : Request} (hr : t.statement j (k + pre.length) s' it = .ok r) {a : Response}
     {payload : ByteArray} (hf : t.responses.find? (·.id == r.id) = some a) (ha : a.reply = .answer 1 payload) (needed : List Request) :
-    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedFeature (payloadText payload)) (payloadText payload) := by
+    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem it (payloadText payload)) (payloadText payload) := by
   induction h with
   | nil =>
     simp only [List.nil_append, Desk.items]
     have hr : t.statement j _ _ it = .ok r := hr
     simp only [List.length_nil, Nat.add_zero] at hr
-    rw [hr, ok_bind, answerOf_rejected hf ha]; rfl
+    rw [hr, ok_bind]; simp only [Desk.answer, hf, ha, Option.map_some]; rfl
   | cons h1 h2 h3 _ ih =>
     have ih := ih (by rw [Nat.add_right_comm, Nat.add_assoc]; exact hr)
     obtain ⟨resp, payload', g1, g2, g3⟩ := h2
-    simp only [List.cons_append, Desk.items, h1, ok_bind, answerOf, g1, g2, g3, h3, ih]; rfl
+    simp only [List.cons_append, Desk.items, h1, ok_bind, Desk.answer, Option.map_some, answerOf, g1, g2, g3, h3, ih]; rfl
 
 /-! ## No refusal looks like a success -/
 
@@ -565,12 +565,18 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
       · exact pass (refuses_understood _ _ _ _) ‹_›
       · dsimp only; refuses
 
+theorem refuses_answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) : Refuses k (t.answer it r) := by
+  unfold Desk.answer
+  split
+  · exact refuses_unsupported _ _ _
+  · exact refuses_answerOf _ _ _ _
+
 theorem refuses_items (t : Desk) (j : Nat) : ∀ (its : List GoogleSql.Tree.Script.Item) (n : Nat) (s : GoogleSql.Tree.Scope) (needed : List Request),
     Refuses k (t.items j n s its needed)
   | [], _, _, _ => refuses_ok _
   | it :: its, n, s, needed => by
     unfold Desk.items
-    refine refuses_bind ?_ fun r => refuses_bind (refuses_answerOf _ _ _ _) fun a => ?_
+    refine refuses_bind ?_ fun r => refuses_bind (refuses_answer _ _ _) fun a => ?_
     · unfold Desk.statement
       dsimp only
       split
