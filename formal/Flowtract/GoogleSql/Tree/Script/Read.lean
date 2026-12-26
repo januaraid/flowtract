@@ -246,15 +246,15 @@ def movedTaken : List (String × KeyFact) → List (String × String × String �
   | (t, .touched c absent) :: l => ((tookFrom? false t l).map fun s => (t, c, s, absent)).toList ++ movedTaken l
   | _ :: l => movedTaken l
 
-/-- 意味: テーブル `t` に、キー `k`（主キーなら「なし」、外部キーならその名前）が在るかどうか。分からなければ「なし」。 -/
+/-- LIKE, COPY and CLONE keep the names of the keys (observed 2026-12-26): `IF NOT EXISTS` with the name of an inherited key adds nothing.
+
+意味: テーブル `t` に、キー `k`（主キーなら「なし」、外部キーならその名前）が在るかどうか。引き継いだキーは、元と同じ名前を持つ。分からなければ「なし」。 -/
 def hasKey? (t : String) (k : Option String) : List (String × KeyFact) → Option Bool
   | [] => none
   | (n, f) :: l => if n ≠ t then hasKey? t k l else match f with
     | .fresh => some false
     | .unsure => none
-    | .took s => match k with
-      | none => (primaryOf? s l).map (·.isSome)
-      | some _ => none
+    | .took s => hasKey? s k l
     | .key k' b => if k' = k then some b.isSome else hasKey? t k l
     | .refers .. | .touched .. => hasKey? t k l
 
@@ -295,6 +295,12 @@ def tookKeys (sure : Bool) : List (String × KeyFact) → List (String × String
   | [] => []
   | (n, .took s) :: l => (if knowsTaken s l && (sure || (keyedBy s [] l).isEmpty) then [] else [(n, (tookFrom? true s l).getD s)]) ++ tookKeys sure l
   | _ :: l => tookKeys sure l
+
+/-- 意味: LIKE、COPY、CLONE で作ったテーブルと、その元のうち、文を送る時に、元に外部キーが在ると、スクリプトの文から分かるもの。元を後で消しても、含む。 -/
+def tookForeign : List (String × KeyFact) → List (String × String)
+  | [] => []
+  | (n, .took s) :: l => (if (keyedBy s [] l).any (·.1.isSome) then [(n, s)] else []) ++ tookForeign l
+  | _ :: l => tookForeign l
 
 /-- 意味: 列の名前が同じであること。大文字と小文字は区別しない。 -/
 def sameColumn (a b : String) : Bool := LetterCase.letterKey a == LetterCase.letterKey b

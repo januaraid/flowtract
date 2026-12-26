@@ -2096,9 +2096,64 @@ theorem step_collation : ∀ n ∈ d.nodes, n.kind ≠ Adapter.kindName .view �
   have hv : ¬(p.done[k]'(by omega)).raw.kind = .view := fun e => hk (by simp only [coreNode, e])
   have ho : (p.done[k]'(by omega)).source.storesText = true :=
     storesText_nodes hx (List.any_eq_true.2 ⟨c, hc, by rw [ht]; exact hs⟩)
-  refine List.mem_append_right _ ?_
+  refine List.mem_append_right _ (List.mem_append_left _ ?_)
   rw [ite_eq_left (List.any_eq_true.2 ⟨p.done[k]'(by omega), List.getElem_mem _, by simpa [hv] using ho⟩)]
   exact List.mem_singleton.2 rfl
+
+/-- 題名: INTERVAL の値が外から入りうる変換では、その値がマイクロ秒の整数倍であることが、外部で確認する前提に必ず挙がる
+
+形式モデルの INTERVAL はマイクロ秒の整数を持ち、BigQuery の INTERVAL はそれより細かい値を持てる。外から入りうるのは、入力テーブルの列、実行の前からあるテーブルの列、
+契約のある外部の処理の結果、文字列からの変換である。STRUCT と配列の中のものも数える。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `t` — 入力テーブル。例: `p.raw.tasks`
+* `c` — テーブルの列か、契約
+* `n` — 変換したノード
+* `ty` — 契約のある処理の結果の型
+* `q` — ノードの問い合わせ -/
+theorem step_intervals :
+    (∀ t ∈ d.inputs, ∀ c ∈ modelColumns t, c.2.hasInterval = true → intervalPremise ∈ d.readingPremises) ∧
+    (∀ c ∈ d.contracts, ∀ ty ∈ c.form.output, ty.hasInterval = true → intervalPremise ∈ d.readingPremises) ∧
+    (∀ n ∈ d.nodes, n.hasState = true → ∀ c ∈ n.columns, c.2.hasInterval = true → intervalPremise ∈ d.readingPremises) ∧
+    (∀ n ∈ d.nodes, ∀ q ∈ Delivered.plansOf n.stage, q.uses GoogleSql.Core.Fn.readsInterval = true → intervalPremise ∈ d.readingPremises) := by
+  obtain ⟨f, p, cl, -, ⟨_, _, rfl⟩, -, -, -, -⟩ := run_assembled (step_done h)
+  have key : intervalsEnter (usedInputs f p.done) (usedContracts f.contracts p.done) cl = true → intervalPremise ∈ (assembled sha i f p cl).readingPremises := fun e => by
+    refine List.mem_append_right _ (List.mem_append_right _ ?_)
+    rw [ite_eq_left e]
+    exact List.mem_singleton.2 rfl
+  have node : ∀ n ∈ (assembled sha i f p cl).nodes, ∃ x ∈ cl, n.stage = x.stage ∧ n.columns = x.cols := by
+    intro n hn
+    simp only [assembled] at hn
+    obtain ⟨k, hl, rfl⟩ := List.mem_iff_getElem.1 hn
+    simp only [List.length_zipWith] at hl
+    rw [List.getElem_zipWith]
+    exact ⟨cl[k]'(by omega), List.getElem_mem _, rfl, rfl⟩
+  refine ⟨fun t ht c hc hi => key ?_, fun c hc ty ht hi => key ?_, fun n hn hs c hc hi => key ?_, fun n hn q hq hu => key ?_⟩
+  · unfold intervalsEnter
+    rw [Bool.or_eq_true, Bool.or_eq_true]
+    exact .inl (.inl (List.any_eq_true.2 ⟨t, ht, List.any_eq_true.2 ⟨c, hc, hi⟩⟩))
+  · unfold intervalsEnter
+    rw [Bool.or_eq_true, Bool.or_eq_true]
+    exact .inl (.inr (List.any_eq_true.2 ⟨c, hc, List.any_eq_true.2 ⟨ty, ht, hi⟩⟩))
+  · obtain ⟨x, hx, h1, h2⟩ := node n hn
+    unfold intervalsEnter
+    rw [Bool.or_eq_true]
+    refine .inr (List.any_eq_true.2 ⟨x, hx, ?_⟩)
+    rw [Bool.or_eq_true, Bool.and_eq_true]
+    refine .inl ⟨?_, List.any_eq_true.2 ⟨c, h2 ▸ hc, hi⟩⟩
+    unfold CoreNode.hasState at hs
+    rw [h1] at hs
+    exact hs
+  · obtain ⟨x, hx, h1, -⟩ := node n hn
+    unfold intervalsEnter
+    rw [Bool.or_eq_true]
+    refine .inr (List.any_eq_true.2 ⟨x, hx, ?_⟩)
+    rw [Bool.or_eq_true]
+    exact .inr (List.any_eq_true.2 ⟨q, h1 ▸ hq, hu⟩)
 
 /-- An external input, a node before the node `n`, or a table that an operation leaves: one before `n`, or `n` itself. -/
 private def isPlaced (d : Delivered) (n t : String) : Prop :=

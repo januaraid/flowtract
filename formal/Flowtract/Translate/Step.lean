@@ -1957,8 +1957,9 @@ def otherProject (a b : String) : Bool := match GoogleSql.Analyzer.nameParts? a,
 
 /-- 意味: ノードの文が、外部キーの在ると分かるテーブルから、別のプロジェクトに LIKE、COPY、CLONE でテーブルを作るために、変換を断る理由（ノード、見出し、文）。外部キーは、同じプロジェクトのテーブルしか指せない。無ければ「なし」。 -/
 def strandedKey? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => (d.keys.flatMap (GoogleSql.Tree.tookKeys false)).findSome? fun x =>
-    if otherProject x.1 x.2 && ((done.filter (·.makes x.2)).any fun e => (e.bound x.2).any (·.any (·.1.isSome))) then
+  done.findSome? fun d => ((d.keys.flatMap GoogleSql.Tree.tookForeign) ++
+      (d.keys.flatMap (GoogleSql.Tree.tookKeys false)).filter fun x => (done.filter (·.makes x.2)).any fun e => (e.bound x.2).any (·.any (·.1.isSome))).findSome? fun x =>
+    if otherProject x.1 x.2 then
       some (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", x.1 ++ " takes over a foreign key of " ++ x.2 ++ ", which is in another project; BigQuery has no foreign key to a table of another project. Write CREATE TABLE with a query instead")
     else none
 
@@ -2312,6 +2313,12 @@ def readInZone (target : String) (done : List Done) : Bool :=
   done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
     (GoogleSql.Tree.environmentPremises.any d.notes.contains || d.reads.any (viewsNoting GoogleSql.Tree.environmentPremises done).contains)
 
+/-- 意味: INTERVAL の値が外から入りうること。入力テーブル `inputs` の、モデルに入る列か、契約 `contracts` の結果か、ノード `cs` の実行の前からあるテーブルの列に INTERVAL があるか、どれかの問い合わせが
+文字列を INTERVAL に変換するときである。文が読まない列も数える。要件と前提は、その列についても述べられるからである。 -/
+def intervalsEnter (inputs : List Schema.Table) (contracts : List ContractDecl) (cs : List GoogleSql.Tree.Converted) : Bool :=
+  inputs.any (fun t => (modelColumns t).any (·.2.hasInterval)) || contracts.any (fun c => c.form.output.any (·.hasInterval)) ||
+    cs.any fun x => x.hasState && x.cols.any (·.2.hasInterval) || (Delivered.plansOf x.stage).any (·.uses GoogleSql.Core.Fn.readsInterval)
+
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
   { framework := i.framework
@@ -2345,7 +2352,8 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
-      if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []
+      ((if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []) ++
+        if intervalsEnter (usedInputs f p.done) (usedContracts f.contracts p.done) cs then [intervalPremise] else [])
     premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
       match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
       | [] => []

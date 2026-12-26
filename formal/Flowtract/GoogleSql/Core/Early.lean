@@ -57,6 +57,12 @@ can fail. Known to lie outside it, on purpose:
   a partner. No page and nothing in the source says that it derives more than the equality of the columns. In nine shapes of query, with small and larger
   tables on either side, no such failure was seen (a finite observation; that it cannot happen is not shown), while the
   condition as written is evaluated before the join;
+* a join or a subquery the engine moves below an inner join by such an equality. In `a JOIN d ON a.k = d.k LEFT JOIN b ON b.k = d.k` it might join `b` to
+  `a` by `b.k = a.k` first, and meet a row of `a` that `d` drops, filled with NULL. **So two queries with the same result are treated differently**: written with
+  `b.k = a.k`, that row is counted (`Early.reorderedLeft`), and `DIV(1, IFNULL(b.v, 0))` can fail; written with `b.k = d.k`, it is not. The same holds of a subquery
+  with `b.k = a.k` or `b.k = d.k` (`Rel.finds`), and with USING the column the analyzer takes for the shared one decides. The ground is that of the
+  derived expression. To count it would ask of a LEFT JOIN over an inner join that its expressions are safe on rows without a partner, also where every row
+  of the result has one. No failure was seen in either form, with constants and with tables of 3 and 200,000 rows, once each (finite as well);
 * an early aggregation over a join by an equality that is derived, not written: from `a.k = b.k AND a.k = c.k` an engine might join `b` and `c` by
   `b.k = c.k` first. As for the expression, no page and nothing in the source says so;
 * an expression over no row at all, such as `DIV(1, 0)` in a query over an empty table. The documents say of an expression that it is evaluated for
@@ -66,6 +72,11 @@ can fail. Known to lie outside it, on purpose:
   row. A subquery with a condition on the outer row was seen not to fail there;
 * two rows of a scalar subquery with an equal key that no outer row asks for, while the outer
   table has rows: the same ground. No failure was seen, on small tables and with 200,000 rows (finite as well);
+* a provisional value of EXISTS or IN. Counted are the value the subquery gives for the outer row (`value`), the one over no row (`gone`) and, of IN, which is an
+  aggregation of comparisons, the one over early rows of its subquery. Not counted is a TRUE of EXISTS because of a row that a condition of
+  the subquery drops, as in `EXISTS(SELECT 1 FROM b WHERE b.k = a.k)` over a row of `b` with another key, nor a TRUE of IN without an equal value. An engine that has not applied the
+  whole condition does not know the value yet, and no page says that it computes with a provisional one. So a goal does not ask that `DIV(1, IF(EXISTS(…), 0, 1))` is
+  safe for a TRUE that no outer row gets. No failure was seen in such queries, on the same tables (finite as well);
 * a condition inside a recursion on the rows a query above it reads: "GoogleSQL only materializes the results of recursive CTEs", so the
   recursion is computed as it stands (`Rel.passes`).
 
