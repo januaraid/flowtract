@@ -196,7 +196,7 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     ∀ y ∈ r.2.forms, (y ∈ s.forms ∧ ∀ ddl st joined, it.kind = .statement ddl → it.raw env s m = .ok (st, joined) → Spares st y) ∨
       ∃ ddl c joined, it.kind = .statement ddl ∧ it.raw env s m = .ok (.create c, joined) ∧ MakesForm s c y := by
   obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.forms = x.2.forms := by
-    obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+    obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
     exact ⟨z, p.steps, unzoned_forms z.2⟩
   rw [he]
   by_cases hk : ∃ ddl, it.kind = .statement ddl
@@ -232,9 +232,9 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
       exact fun _ h => h
     · exact forms_bind fun _ _ => forms_bind fun _ _ => holdZone_forms
     · exact absurd ⟨_, ‹_›⟩ hk
-    · exact forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
-    · exact forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
+    · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
+    · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_ite setOf_forms forms_notCovered
 
 theorem passOver_assumed {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} {r : List Command × Scope}
