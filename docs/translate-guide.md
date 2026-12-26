@@ -514,9 +514,10 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 
 **既定の値、ALTER TABLE、LIKE・COPY・CLONE。** スクリプトの文では、次のものも扱う。
 
-- 列の制限（`NOT NULL`、長さ、桁数）の検査。文が**書く行**だけについて検査し、`WHERE`、結合、`HAVING`、`QUALIFY`、`LIMIT` が落とす行については検査しない。
+- 列の制限（`NOT NULL`、長さ、桁数。配列の要素と STRUCT の項目の制限も）の検査。文が**書く行**だけについて検査し、`WHERE`、結合、`HAVING`、`QUALIFY`、`LIMIT` が落とす行と、`MERGE` や `UPDATE` の句が当てはまらない行については検査しない。
   `SELECT … WHERE order_id IS NOT NULL` が書く `NOT NULL` の列（dbt の、契約を強制したモデルなど）では、入力についての前提は要らない。問い合わせに書いた `CAST` などの式は別で、条件が落とす行の上でも計算されうる。
   問い合わせの行の列が変換に分からないときは、検査も、落とす行の上で起こりうるものとして扱う。
+  桁数と、要素や項目の制限については、`INSERT` や `MERGE` の値を文の中で計算するとき（`VALUES (id, amount * 2)` など。列や定数をそのまま書くときは別）も、値を読む問い合わせが落とす行の上で起こりうるものとして扱う。計算をソースの問い合わせに書けば、そうならない。
 - 列の `DEFAULT`。`INSERT` が書かない列と、`DEFAULT` と書いた値には、テーブルを作る文か `ALTER` が決めた既定の値が入る。書けるのは、公式文書が挙げる形だけで、定数、`CURRENT_DATE`、`CURRENT_DATETIME`、`CURRENT_TIME`、`CURRENT_TIMESTAMP`、`GENERATE_UUID`、`RAND`、`SESSION_USER`、`ST_GEOGPOINT` と、それらの STRUCT と配列である。
   ほかの式（`1 + 2`、`CONCAT(…)` など）と、NULL の配列、NULL の要素を持つ配列は、BigQuery が受け付けないので断る（4）。関数の値に書ける `CAST` は、DATE から DATETIME への変換だけである。ユーザー定義関数も書けない。定数のキャストは定数として扱う。
   既定の値が列の長さ、桁数、`NOT NULL`（列の中の欄と要素のものも）に合わなければ、行を書かなくても、それを決める `CREATE TABLE` や `SET DEFAULT` が失敗する。そこで、その値の計算も実行の一部とし、失敗しないことが証明の目標に入る。

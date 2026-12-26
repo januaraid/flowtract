@@ -1372,6 +1372,30 @@ def Limit.rounded (l : Limit) (t : Ty) (e : Expr) : Expr :=
   | none, some (p, s) =>
     writtenCall typeDigitsName t ((if l.even = some true then roundedToEven t e (s.getD 0) else e) :: typeNumber p :: (s.map typeNumber).toList) false
 
+/-- **What the author wrote, without what the column adds.** Every value that is written to a column has gone through `Limit.rounded`, so its outermost
+call is the one of the column (`before_rounded`). A CAST the author writes stays: it stands below that call.
+
+意味: 列に書く値の式 `e` から、列の制限を当てはめる計算（`Limit.rounded`）を除いた式。それが付いていない式（列、定数の NULL など）は、そのまま。 -/
+def Limit.before (l : Limit) (e : Expr) : Expr :=
+  match l.inside, l.digits, e with
+  | some _, _, .call f _ [a] => if f.name = columnLimitsName then a else e
+  | none, some _, .call f _ (a :: _) =>
+    if f.name = typeDigitsName then
+      match l.even, a with
+      | some true, .call _ _ (x :: _) => x
+      | _, _ => a
+    else e
+  | _, _, _ => e
+
+/-- Nothing but the calls of the column is taken away. -/
+theorem Limit.before_rounded (l : Limit) (t : Ty) (e : Expr) : l.before (l.rounded t e) = e := by
+  obtain ⟨_, _, digits, even, inside, _⟩ := l
+  cases inside with
+  | some c => simp [Limit.before, Limit.rounded, limitsFn]
+  | none => cases digits with
+    | none => simp [Limit.before, Limit.rounded]
+    | some d => rcases even with _ | _ | _ <;> simp [Limit.before, Limit.rounded, writtenCall, roundedToEven]
+
 /-- 意味: 文が変えるテーブルの、列 `c` の制限。 -/
 def Target.limitOf (t : Target) (c : Col) : Limit := ((t.cols.zip t.limits).lookup c).getD {}
 
@@ -2992,15 +3016,22 @@ def Clause.spares (on : Expr) (cs : List Clause) : Bool :=
     | .lit _ (.bool false) .. => true
     | _ => false)
 
-/-- 意味: UPDATE と MERGE の新しい値と、句の条件を、それを使わない行の上でも計算することがある、という問い合わせ。句の値は、句の種類に応じて、
+/-- **A limit of a column is applied to the rows that are written.** The digits of a column and the limits inside of it are computed by the store, not by an
+expression of the statement, so they are not among what an engine may compute early.
+
+意味: 列ごとの新しい値の式の並びから、列の制限を当てはめる計算を除いたもの。文に書かれた式だけが残る。 -/
+def Target.authored (t : Target) (es : List (Option Expr)) : List (Option Expr) :=
+  es.zipIdx.map fun e => e.1.map ((t.limits[e.2]?).getD {}).before
+
+/-- 意味: UPDATE と MERGE の新しい値（列の制限を当てはめる前のもの）と、句の条件を、それを使わない行の上でも計算することがある、という問い合わせ。句の値は、句の種類に応じて、
 対応する組、テーブルの行、ソースの行の上で計算する。文が使わないソースの行がありうるなら、そのような計算が無くても、ソースを、行をすべて落とす条件の
 もとで読む問い合わせを置く。 -/
 def Target.beside (t : Target) (d : Dml) : List Command :=
   let b := above (d.ids t)
   match d with
-  | .update _ sets => onDropped b t.scan (sets.filterMap id)
+  | .update _ sets => onDropped b t.scan ((t.authored sets).filterMap id)
   | .merge s on cs =>
-    let of (side : Side) : List Expr := (cs.filter (·.side = side)).flatMap fun c => c.cond :: c.values
+    let of (side : Side) : List Expr := (cs.filter (·.side = side)).flatMap fun c => c.cond :: (t.authored (c.values.map some)).filterMap id
     let pairs := onDropped b (.join (Build.hd (t.scan.head.all ++ s.head.all)) "INNER" t.scan s (some on) false) (of .both)
     let sources := onDropped b s (of .source)
     -- either of them reads the source below a join or a condition already

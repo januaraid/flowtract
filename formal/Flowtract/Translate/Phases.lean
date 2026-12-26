@@ -1,5 +1,6 @@
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.Declare
+import Flowtract.Translate.Places
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
 
@@ -812,7 +813,7 @@ are asked for. -/
 def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode × String))
     (asked : List Request) : M (List Mentioned) := do
   let namesAnswers ← ((sqls.zip asked).mapM fun ((n, sql), r) => do
-    match ← answerOf ds responses n.name r with
+    match ← answerOf ds responses n.name r (alonePlaces n sql) with
     | none => pure (n, sql, r, none)
     | some (m, payload) =>
       match GoogleSql.Analyzer.tableNames? m with

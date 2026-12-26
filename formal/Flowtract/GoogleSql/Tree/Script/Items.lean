@@ -2023,9 +2023,13 @@ def joinedAt : List (Nat × String) → Nat → Nat → Option (Nat × String)
   | [], _, _ => none
   | t :: ts, start, p => if p < start + t.1 then some (start, t.2) else joinedAt ts (start + t.1) p
 
-/-- 意味: 文字の並び `before` のすぐ後の、行と、行の中の文字の位置。どちらも 1 から数える。 -/
-def lineColumn (before : List Char) : Nat × Nat :=
-  (before.countP (· == '\n') + 1, (before.reverse.takeWhile (· != '\n')).length + 1)
+/-- 意味: 文字の並びの、始めから `p` 文字目の、行と、行の中の文字の位置。どちらも 1 から数える。行は、解析器と同じに、LF、CR、CR と LF の組で終わる。`l` と `c` は、並びの始まりの行と位置。 -/
+def lineColumn (cs : List Char) (p : Nat) (l c : Nat := 1) : Nat × Nat :=
+  match cs, p with
+  | x :: cs, p + 1 => if x == '\n' || x == '\r' && cs.head? != some '\n' then lineColumn cs p (l + 1) 1 else lineColumn cs p l (c + 1)
+  | _, _ => (l, c)
+
+#guard [1, 2, 3, 5].map (lineColumn "\ra\r\nb".toList) == [(2, 1), (2, 2), (2, 3), (3, 2)]
 
 /-- Between the texts of the artifact there is no line to count: a reader does not see that text.
 
@@ -2035,7 +2039,8 @@ def lineSpot (w : JobTexts) (sql : String) (p : Nat) : Option Spot :=
   let last := sql.utf8ByteSize - (w.after.map (·.1)).sum
   match (joinedAt w.before 0 p).orElse fun _ => if p < last then none else joinedAt w.after last p with
   | none => w.between.map (⟨·, none⟩)
-  | some t => (String.fromUTF8? (sql.toUTF8.extract t.1 p)).map fun s => ⟨t.2, some (lineColumn s.toList)⟩
+  | some t => (String.fromUTF8? (sql.toUTF8.extract t.1 p)).map fun s =>
+    ⟨t.2, some (lineColumn (s.toList ++ if sql.toUTF8[p]? == some 10 then ['\n'] else []) s.length)⟩
 
 /-- The texts of the author that these statements hold are a condition, an expression, and the text of an EXECUTE IMMEDIATE, which has another kind.
 
