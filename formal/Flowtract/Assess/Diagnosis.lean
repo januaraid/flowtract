@@ -936,7 +936,7 @@ def writtenElsewhere (n : RawNode) (o : Obstacle) : Obstacle :=
     let sqls := n.runs.sqls.map (·.2) ++ (if n.kind == .operation then n.compiledSql.toList else [])
     if sqls.any fun s => (writtenTables true (GoogleSql.Tree.tokensSeen s.toList)).contains (Feature.upper t) then
       if n.kind == .operation then { o with feature := .matter .unknownTable, detail := "the operation writes the table " ++ t ++ ", which the project neither makes nor declares: declare it, with its schema" }
-      else { o with feature := .matter .statement, detail := "a statement sent before or after the query writes the table " ++ t ++ ", which is not the table of this node; Flowtract follows writes to the table of the node, to temporary tables and to a table project.dataset.table that no node makes and whose schema is declared" }
+      else { o with feature := .matter .statement, detail := "a statement sent before or after the query writes the table " ++ t ++ ", which is not the table of this node; Flowtract follows writes to the table of the node, to temporary tables and to a table project.dataset.table that no node makes and whose schema is declared; around a view, a materialized view included, only where the statements do not name the view and have no function, call, computed text, transaction or @@variable" }
     else o
   | none => o
 

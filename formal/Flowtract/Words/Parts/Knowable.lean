@@ -99,18 +99,29 @@ reading_phrase knUnfiltered (d : Translate.Done) (ds : List Translate.Done) : "�
 reading_phrase knAddUnfiltered (d : Translate.Done) (out : List String) (x : Translate.Done) : "{d}のテーブルが要求する絞り込みをしていないノードの一覧{out}に、ノード{x}を調べて加えた結果" := Translate.addUnfiltered d out x
 reading_phrase knCopies (d : Translate.Done) (t : String) : "{d}が、スクリプトの外のテーブル{t}を LIKE、COPY、CLONE の元にするかどうか" := d.copies t
 reading_phrase knFilters (x d : Translate.Done) (t : String) : "ノード{x}が、テーブル{t}を、{d}の分割の列で絞ってだけ読むか、写す元としてだけ読むかどうか" := x.filters d t
-reading_phrase knReadsFreely (n : String) (s : Tree.Stage) (t : String) (k : Option String) : "ノード{n}の処理{s}が、テーブル{t}を、分割の列（{k}）に関わる条件なしで読むと分かるかどうか" := Translate.readsFreely n s t k
-reading_phrase knOpenInputNote (t : String) : "条件なしで読むか変えるテーブル{t}が、絞り込みを要求しないことについての前提の文" := Tree.openInputNote t
-reading_phrase knChangedOpen (s : Tree.Scope) (c : Tree.Command) : "{s}の後の文{c}が、対象のほかの前からあるテーブルを条件なしで変えるときの、前提の文の一覧" := s.changedOpen c
-reading_phrase knOpenInputs (fs : List String) (ds : List Translate.Done) (x : Translate.Done) : "ノード{x}が条件なしで読む、ノード{ds}もファイル{fs}も作らないテーブルの名前の一覧" := Translate.openInputs fs ds x
-reading_phrase knOpenPremises (fs : List String) (ds : List Translate.Done) : "条件なしで読む入力テーブルについての、ノード{ds}の名前と前提の文の一覧（ファイルから作るテーブル：{fs}）" := Translate.openPremises fs ds
+reading_phrase knSplitColumns (t : Schema.Table) : "宣言{t}のテーブルを分割しているかもしれない列の名前の一覧" := Translate.splitColumns t
+reading_phrase knReadsOf (x : Translate.Done) (t : String) : "ノード{x}の文のうち、テーブル{t}を読むものの走査の一覧（COPY と CLONE の元の読み取りと、そのテーブル自身の行を変える文を除く）" := x.readsOf t
+reading_phrase knSureOf (x : Translate.Done) (t : Schema.Table) : "ノード{x}が、宣言{t}のテーブルを読むどのところでも、分割の列でありうる同じ 1 つの列を絞っているかどうか" note "そのテーブルを読まなければ、真。" := x.sureOf t
+reading_phrase knIsView (x : Translate.Done) : "ノード{x}が論理ビューかどうか" := x.isView
+reading_phrase knAddOpen (vs : List String) (t : Schema.Table) (out : List String) (x : Translate.Done) : "絞っていると分からない形で、宣言{t}のテーブルを読むノードの一覧{out}に、ノード{x}を調べて加えた結果（ビューの名前：{vs}）" := Translate.addOpen vs t out x
+reading_phrase knOpenReaders (ds : List Translate.Done) (t : Schema.Table) : "ノード{ds}のうち、宣言{t}のテーブルを、（ビューを通すものも含めて）絞っていると分からない形で読むものの名前" := Translate.openReaders ds t
+reading_phrase knOuterTables (fs : List String) (ds : List Translate.Done) : "ノード{ds}の読む宣言されたテーブルのうち、どのノードもファイル{fs}も作らないものの一覧" := Translate.outerTables fs ds
+reading_noun knOpenInputStart : "絞り込みを要求しないことについての前提の文のうち、テーブルの一覧より前の部分" := Tree.openInputStart
+reading_noun knOpenInputEnding : "絞り込みを要求しないことについての前提の文のうち、テーブルの一覧より後の部分" := Tree.openInputEnding
+reading_phrase knOpenInputNote (ts : List String) : "絞っていると分からない形で読むか変えるテーブル{ts}が、絞り込みを要求しないことについての前提の文" := Tree.openInputNote ts
+reading_phrase knThereTakenNote (s : String) (w : Bool) : "文が書きもする、LIKE、COPY、CLONE の元{s}に、期限が無いという前提の文（絞り込みの要求も引き継ぐか：{w}）" := Tree.thereTakenNote s w
+reading_phrase knSplits (t : Tree.Ty) : "型{t}の列でテーブルを分割できるかどうか" := t.splits
+reading_phrase knDmlSure (t : Tree.Target) (d : Tree.Dml) : "行を変える文{d}が、絞り込みの要求を満たすと分かる条件で、テーブル{t}を読んで変えるかどうか" := d.sure t
+reading_phrase knChangedOpen (s : Tree.Scope) (c : Tree.Command) : "文{c}が、対象のほかの前からあるテーブルを、絞っていると分からない形で変えるときの、前提の文の一覧（文の前に見えるもの：{s}）" := s.changedOpen c
+reading_phrase knOpenInputs (fs : List String) (ds : List Translate.Done) (x : Translate.Done) : "ノード{x}の前提が挙げる、絞っていると分からない形で読む入力テーブルの名前の一覧（すべてのノード：{ds}、ファイルから作るテーブル：{fs}）" := Translate.openInputs fs ds x
+reading_phrase knOpenPremises (fs : List String) (ds : List Translate.Done) : "絞っていると分からない形で読む入力テーブルについての、ノード{ds}の名前と前提の文の一覧（ファイルから作るテーブル：{fs}）" := Translate.openPremises fs ds
 reading_phrase knColumnText (d : Translate.Done) : "{d}のテーブルの分割の列を名指す句（分からなければ空）" := Translate.columnText d
 reading_phrase knDemandsFilter (ds : List Translate.Done) (k : Nat) (s : String) : "ノード{ds}の作るテーブル{s}が、パーティションの条件を要求するかどうか（引き継ぎは{k}回まで）" := Translate.demandsFilter ds k s
 reading_phrase knTakers (d : Translate.Done) (s : String) : "{d}のスクリプトの後に残るテーブルのうち、テーブル{s}の分割と、パーティションの条件の要求を引き継いだものの名前" := d.takers s
 reading_phrase knLostFilter (ds : List Translate.Done) (d : Translate.Done) (s : Tree.Taken) : "ノード{ds}の作る元のテーブル{s}がパーティションの条件を要求し、それを引き継ぐ{d}のテーブルが残っていないときの、断る理由（無ければ値なし）" := Translate.lostFilter? ds d s
 reading_phrase knFilterSettled (ds : List Translate.Done) (w : Adapter.Warning) : "読み取りの警告{w}を、変換したノード{ds}の文から分かることに合わせたもの" := Translate.filterSettled ds w
 
-reading_phrase knAssumed (d : Translate.Done) : "{d}のスクリプトが読んだ、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものの一覧" note "それぞれに、文が既定の丸め方を自分で書くかと、パーティションの条件を求めない設定を書くかと、元の分割とクラスタ化に求めることが付く。" := d.assumed
+reading_phrase knAssumed (d : Translate.Done) : "{d}のスクリプトが読んだ、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものの一覧" note "それぞれに、文が既定の丸め方を自分で書くかと、パーティションの条件の要求も引き継ぐなら新しいテーブルの名前と、元の分割とクラスタ化に求めることが付く。" := d.assumed
 reading_phrase knReplaced (d : Translate.Done) : "{d}のスクリプトが、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化の一覧" := d.replaced
 reading_phrase knOpens (d : Translate.Done) : "{d}を作る実行で、ツールが自分のテーブルを作る文より前に、何も送らないかどうか" := d.opens
 reading_phrase knStaticFiles (s : Translate.Static) : "{s}のツールがファイルから行を入れるテーブルの名前の一覧" := s.files
@@ -137,10 +148,11 @@ reading_phrase knCopiesFit (n : Adapter.RawNode) (o : Option Tree.ScopeTable) (s
 reading_phrase knUnfitText (fs : List String) (ds : List Translate.Done) (x : Tree.Taken) : "元のテーブル{x}に求めることに、引き継ぎをたどった先の、ノード{ds}か、ファイルから作る{fs}のテーブルが反するときの、断る理由" note "無ければ値なし。たどり切れないときも断る。" := Translate.unfitText? fs ds x
 reading_phrase knFollows (ds : List Translate.Done) (x y : String × Tree.Need) : "テーブルと求めることの組{x}が、ノード{ds}の引き継ぎを 0 回以上たどって{y}に及ぶ" := Translate.Follows ds x y
 reading_phrase knTakenFault (fs : List String) (ds : List Translate.Done) : "ノード{ds}のどれかが、（ファイルから作るテーブル{fs}を含む）引き継ぐもののあるか、分割とクラスタ化が文の求めることに反するか、自分で後から作る、パイプラインのテーブルを、LIKE、COPY、CLONE の元にしているときの、断る理由" note "無ければ値なし。" := Translate.takenFault? fs ds
-reading_phrase knTakenNote (s : String) (w : Bool) : "LIKE、COPY、CLONE の元{s}に、引き継ぐものが無いという前提の文（文が既定の丸め方を自分で書くか：{w}）" := Translate.takenNote s w
+reading_phrase knTakenNote (s : String) (w f : Bool) : "LIKE、COPY、CLONE の元{s}に、引き継ぐものが無いという前提の文（文が既定の丸め方を自分で書くか：{w}、絞り込みの要求も引き継ぐか：{f}）" := Translate.takenNote s w f
 reading_phrase knKeptNote (t : String) : "前からあるテーブル{t}の分割とクラスタ化が、操作の CREATE TABLE IF NOT EXISTS の書くものと同じであるという前提の文" := Translate.keptNote t
 reading_phrase knTakenColumnsNote (t : Schema.Table) : "LIKE、COPY、CLONE の元{t}の列が、宣言のとおりであるという前提の文" := Translate.takenColumnsNote t
 reading_phrase knUnlistedTaken (ds : List Translate.Done) (d : Translate.Done) : "ノード{d}が LIKE、COPY、CLONE の元にする宣言されたテーブルのうち、ノード{ds}のどれも作らず、行も読まないもの" := Translate.unlistedTaken ds d
+reading_names Flowtract.Translate.open_inputs_sound : files => "ファイルのテーブル", done => "変換したノード", x => "読むノード", t => "読むテーブルの宣言", y => "ビューの読み手"
 reading_names Flowtract.Translate.taken_filter : files => "ファイルのテーブル", done => "変換したノード", d => "ノード", s => "引き継ぐ元", n => "新しいテーブルの名前"
 reading_names Flowtract.Translate.taken_columns : files => "ファイルのテーブル", done => "変換したノード", d => "ノード", s => "元のテーブル", t => "元の宣言", e => "読むノード"
 reading_phrase knSplitMiddle (b : Bool) : "分割を引き継ぐ元のテーブルについての前提の文の、中ほど（日付か時刻での分割を求めるか：{b}）" := Translate.splitMiddle b

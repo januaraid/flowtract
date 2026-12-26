@@ -1073,10 +1073,10 @@ theorem Finished.scripts {ds : Descriptors} {rs : List Response} {f : Fixed} {d 
 
 * 読んだ文（`statement`）では、その文か、その一部を読み飛ばすことについての前提（`RawStmt.passedNotes`）が、すべて伝えてある。実行する文を何も残さないなら、関数の定義であるか、
   その文が言うことと対象を挙げる前提（`RawStmt.silentNotes`）が 1 つ以上あり、すべて伝えてある
-* 読まなかった部分、トランザクションの始まりと終わりについての文が、伝えてある
+* 読まなかった部分、1 回も繰り返さない FOR、トランザクションの始まりと終わりについての文が、伝えてある
 * 手続きの作成など、確認することだけを残す文（`noted`）の前提が、伝えてある -/
 def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : Prop :=
-  (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧ (∀ b u, z.item.kind = .transaction b u → told GoogleSql.Tree.transactionNote) ∧
+  (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧ (∀ k, z.item.kind = .listed k 0 → told GoogleSql.Tree.unturnedNote) ∧ (∀ b u, z.item.kind = .transaction b u → told GoogleSql.Tree.transactionNote) ∧
     (∀ n ps as, z.item.kind = .noted n ps as → GoogleSql.Tree.toConfirm n = true → told n) ∧
       ∀ ddl, z.item.kind = .statement ddl → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes z.before z.item.place, told t) ∧
         (z.does.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes z.before z.item.place ≠ [] ∧ ∀ t ∈ st.silentNotes z.before z.item.place, told t))
@@ -1125,9 +1125,10 @@ theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   refine ⟨tables, hs, fun path before texts hp z hz => ?_⟩
   have told := (ha path before texts hp).2 z hz
   have hr : z.item.read (d.treeDecls cs).env z.before z.answer = .ok z.does := hz.does
-  refine ⟨fun hk => told _ (GoogleSql.Tree.item_unread hr hk) ?_, fun b u hk => told _ (GoogleSql.Tree.item_transaction hr hk) ?_,
+  refine ⟨fun hk => told _ (GoogleSql.Tree.item_unread hr hk) ?_, fun k hk => told _ (GoogleSql.Tree.item_unturned hr hk) ?_, fun b u hk => told _ (GoogleSql.Tree.item_transaction hr hk) ?_,
     fun n _ _ hk => told n (GoogleSql.Tree.item_note hr hk), fun ddl hk => ?_⟩
   · unfold GoogleSql.Tree.toConfirm; rw [GoogleSql.Tree.skippedNote_isPassed, Bool.true_or]
+  · unfold GoogleSql.Tree.toConfirm; rw [GoogleSql.Tree.unturnedNote_isPassed, Bool.true_or]
   · exact GoogleSql.Tree.transaction_toConfirm
   · obtain ⟨st, joined, e, h1, h2⟩ := GoogleSql.Tree.item_silent hr hk
     have sure := GoogleSql.Tree.silentNotes_toConfirm (s := z.before) (place := z.item.place) (st := st)

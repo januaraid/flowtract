@@ -335,6 +335,8 @@ structure RawNode where
   unseen : List String := []
   /-- 意味: `beside` のテーブルごとの、それを書くか、無ければ作る要素の名前。このノードも含む。文に名前を挙げるのに使う。 -/
   sharedBy : List (String × List String) := []
+  /-- 意味: このノードが、ビューの前後に送る文だけを持つもの（`besideNodes`）なら、そのビューの名前。ほかのノードでは「なし」。例: `p.mart.v`。 -/
+  sentFor : Option String := none
   deriving DecidableEq, Repr
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
@@ -352,6 +354,9 @@ structure Writer where
   /-- 意味: どのモデルよりも後に動く要素（dbt の `on-run-end` のフック）であること。 -/
   last : Bool := false
   deriving DecidableEq, Repr
+
+/-- 意味: ノードを読み取った要素の名前。ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。 -/
+def RawNode.origin (n : RawNode) : String := n.sentFor.getD n.name
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に
 あるもの（失敗すると、このノードが実行されないもの）を、順序だけの依存として挙げる。 -/

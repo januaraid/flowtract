@@ -151,6 +151,11 @@ def Stage.onlyCopies (s : Stage) : Bool := s.allScans fun x => x.isCopy || !x.me
 
 end
 
+/-- BigQuery partitions a table by a column of one of these types (docs: partitioned-tables).
+
+意味: テーブルを分割できる列の型。 -/
+def Ty.splits (t : Ty) : Bool := [Ty.simple "DATE", .simple "DATETIME", .simple "TIMESTAMP", .simple "INT64"].contains t
+
 /-! ## Reads that certainly have no filter
 
 Between the two lies what is not known: `Scan.pruned` says that a read has the filter, `Scan.openReads` that BigQuery refuses the read. What BigQuery was seen to do

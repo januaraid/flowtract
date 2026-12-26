@@ -2213,9 +2213,17 @@ def pointerTextProblems (e : Json) : List (String × String) :=
   if ((e.get? "version").getD .null).isNull || leafOk (pointerLeaf e) then [] else
     [("the name of the view for the latest version is no plain name", Json.quote (pointerLeaf e))]
 
+/-- The analysed CREATE statement of the model shows the primary key of its contract, but not the foreign keys (`foreignPremises`), so what a hook does to keys cannot be judged beside those.
+
+意味: 強制される契約が外部キーを宣言するモデルの、キーか制約という語のあるフック。 -/
+def hookKeyProblems (ctx : Context) (e : Json) : List (String × String) :=
+  if !enforced e || kindOf e == .view || (foreignKeys e).isEmpty then [] else
+    ((hookSql ctx "pre-hook" e ++ hookSql ctx "post-hook" e).filter fun s => ["KEY", "CONSTRAINT"].any (statementWords s).contains).map fun s =>
+      ("a hook about keys beside a foreign key of the enforced contract; declare them in one of the two places only", Json.quote s)
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
+  hookKeyProblems ctx e ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ foreignProblems e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
@@ -3034,7 +3042,7 @@ def snapshotText (place : String) (v : Json) : Except (String × String) (Option
   | .str s =>
     if s.isEmpty then .ok none
     else if !GoogleSql.Lex.standsAlone s || (GoogleSql.Lex.lex s.toList).any (·.kind == .comment) then
-      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation or bracket, a comment or a semicolon)", Json.quote s)
+      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation or bracket, a comment, a semicolon, or a backslash in a quotation that starts no escape of GoogleSQL)", Json.quote s)
     else .ok (some s)
   | v => .error (place ++ " is not a text", v.render)
 

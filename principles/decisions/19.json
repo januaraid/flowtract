@@ -450,7 +450,7 @@
   {
    "id": "D19-03",
    "title": "文面が弱くなった、要件に結び付く定理",
-   "choice": "以前の版が挙げていた定理のうち、文面が変わったのは 128 件で、59 件は仮定が増えたか、対象が狭くなったか、結論が減った。1 件ずつの理由と影響は、完了報告の別紙に書く。",
+   "choice": "以前の版が挙げていた定理のうち、9a554027 までに文面が変わったのは 128 件で、59 件は仮定が増えたか、対象が狭くなったか、結論が減った。1 件ずつの理由と影響は、完了報告の別紙に書く。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -688,11 +688,12 @@
     "statement changed: REQ-53: Flowtract.Verify.established_satisfiable",
     "statement changed: REQ-53: Flowtract.Verify.goals_iff",
     "statement changed: REQ-53: Flowtract.Viewer.premise_there",
-    "statement changed: REQ-53: Flowtract.Viewer.premise_warned"
+    "statement changed: REQ-53: Flowtract.Viewer.premise_warned",
+    "statement changed: REQ-11: Flowtract.Verify.runRefutes_written"
    ],
    "compared": {
     "who": "実装を担当した AI（書いた AI とは別の作業者だが、独立したレビューではない）",
-    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が反証を試み、見つかった誤りを報告の別紙で直した。直した行は、別の AI がもう一度見た。例の 30 件は、名前と条件だけを見た"
+    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が反証を試み、見つかった誤りを報告の別紙で直した。直した行は、別の AI がもう一度見た。例の 30 件は、名前と条件だけを見た。runRefutes_written は、基準と 0d2f907f の文を比べ、結論に項が 1 つ加わっただけである"
    }
   },
   {
@@ -1788,7 +1789,7 @@
   {
    "id": "D19-15",
    "title": "SQL の書き直しに、証明していないところを残したまま dev.6 を公開する",
-   "choice": "外れれば誤って「成立」になりうるもの: (1) 手続きの CALL を、引数、本体の文、結果を渡す文に書き直すこと（呼び出し側の変数が本体に見えないことは証明した）。(2) 条件、RAISE、条件の下の DECLARE と SET のために書く文を、スクリプト全体の実行につなぐこと（文 1 つずつは、書いたとおりの形に読めたことを確かめ、役目のとおりの結果を許すことを証明した）。(3) FOR の変数のために書く問い合わせと、配列の要素の順。(4) DECLARE と SET を、型を変える問い合わせとして読むこと。(5) EXECUTE IMMEDIATE の文から隠す変数の選び方。(6) 呼び出しに置いた関数の本体の意味が、列の番号を付け替え、時間帯を書き入れても変わらないこと（中の呼び出しの置き換えで結果が失われないことは、確かめて証明した）。(7) EXECUTE IMMEDIATE の複数の変数への INTO で、控えたテーブルに問い合わせの行が入っていること（そのテーブルから値を取る文は、確かめて証明した）。SET (a, b) = … の書き直しは証明したので、除いた。誤った「成立」にならないもの: 変数と呼び出しの置き換えが許す余計な結果、EXECUTE IMMEDIATE の文字列の計算、繰り返しの回数。これらが外れても、起こらない反例を報告しうるだけである（正常実行が証明されていない間は、ほかの要件の証明も誤りうる）。どちらも、確定した信頼境界ではなく、残っている作業とする。",
+   "choice": "外れれば誤って「成立」になりうるもの: (1) 手続きの CALL を、引数、本体の文、結果を渡す文に書き直すこと（呼び出し側の変数が本体に見えないことは証明した）。(2) 条件、RAISE、条件の下の DECLARE と SET のために書く文を、スクリプト全体の実行につなぐこと（文 1 つずつは、書いたとおりの形に読めたことを確かめ、役目のとおりの結果を許すことを証明した）。(3) FOR が配列の要素を順に取ること（どの回の変数の値も、問い合わせのその場所の行であることは、確かめて証明した）。(4) DECLARE と SET を、型を変える問い合わせとして読むこと。(5) EXECUTE IMMEDIATE の文から隠す変数の選び方。(6) 呼び出しに置いた関数の本体の意味が、列の番号を付け替え、時間帯を書き入れても変わらないこと（中の呼び出しの置き換えで結果が失われないことは、確かめて証明した）。(7) EXECUTE IMMEDIATE の複数の変数への INTO で、控えたテーブルに問い合わせの行が入っていること（そのテーブルから値を取る文は、確かめて証明した）。SET (a, b) = … の書き直しは証明したので、除いた。誤った「成立」にならないもの: 変数と呼び出しの置き換えが許す余計な結果、EXECUTE IMMEDIATE の文字列の計算、繰り返しの回数。これらが外れても、起こらない反例を報告しうるだけである（正常実行が証明されていない間は、ほかの要件の証明も誤りうる）。どちらも、確定した信頼境界ではなく、残っている作業とする。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -2947,6 +2948,297 @@
    "paths": [
     "formal/Flowtract/Adapter/Policy.lean",
     "formal/Flowtract/GoogleSql/Lex.lean"
+   ]
+  },
+  {
+   "id": "D19-29",
+   "title": "別の既定のタイムゾーンをプロジェクトが宣言する設定は、いまは加えない",
+   "choice": "外部の前提が、確かめることとして UTC を名指しする。別の既定を使うプロジェクトは、SQL にタイムゾーンを書くか、スクリプトの先頭に SET @@time_zone を書く。必要だと分かってから加えても、いまの要件と証明は変わらない。",
+   "answers": {
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "設定の無い、いまの流れのまま"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "加えないことを選んだ"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限ではない。SQL に書けば検証できる"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "別の既定での検証はできないと書いた"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "後から加えられる設定の時期の選択。UTC を外で確かめる前提にすることは変わらない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "どちらの案でも、実行環境の既定が何であるかは外で確かめる前提として示され、確かめないときの危険は同じである"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "paths": []
+  },
+  {
+   "id": "D19-30",
+   "title": "名前のあるタイムゾーンの時計の進み方を、データとして形式仕様に持つ",
+   "choice": "タイムゾーンのデータベースの 4 つの版で一致する 548 の名前を、1970 年から名前ごとに決めた年まで写す。ほかの年と名前では値を述べない。BigQuery がこのデータと同じ時計を使うことは信頼する。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "述べる値が増えるだけで、これまでの定理は残る。計算された定数を受け入れる条件は、進み方の確かな名前にまで広がる"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "既に信頼している BigQuery のタイムゾーンの動作を、公式の文書が挙げるデータベースのデータで、版の間の違いを除いて入れた。約 8 万 5 千の時点を実際の BigQuery と比べて違いは無かった。有限個の確認で、証明ではない"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "データの表と、それを書き出すスクリプトが増える"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "年の上限は、版の間で一致し、いま分かっている年まで"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "対応する範囲の広げ方の中での、値の持ち方の選択"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "米国や欧州の店舗の売上を現地の日付で集計するデータ開発者。日付が決まらないと、日付の要件を証明できない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/Builtin/Time/*",
+    "scripts/make_time_zones.py"
+   ]
+  },
+  {
+   "id": "D19-31",
+   "title": "SET @@time_zone の後で、公式の文書が述べていない組み合わせは断る",
+   "choice": "手続きの中と、ROLLBACK で終わるトランザクションの中の SET、SET の後の手続きの CALL、既定のタイムゾーンによる論理ビューを SET の後に読むことを断る。理由と書き直し方を示す。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "前は SET @@time_zone を含むスクリプトをすべて断っていた"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": true,
+     "why": "4 つの組み合わせを断る"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "対応範囲の中での、安全側の扱い"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitGrounded": {
+     "is": true,
+     "why": "どのタイムゾーンで計算されるかを公式の文書が述べていないので、値を述べると誤りうる"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Tree/Script/*",
+    "formal/Flowtract/Translate/Step.lean"
+   ]
+  },
+  {
+   "id": "D19-32",
+   "title": "カタログの生成が終わることの確認の例に、例へ届く要件を 1 つ加えた",
+   "choice": "カタログは、要件から届く定義だけに表を作る。research/readback/ReadbackCases/Work.lean の例は、どの要件からも届かないと表にならないので、すべての例を挙げる要件を 1 つ加えた。確かめることと期待する結果は変えない。",
+   "answers": {
+    "dropsCheck": {
+     "is": false,
+     "why": "例も期待する結果も、減らしていない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "前からある確認の例で、恒久的なテストを加えていない"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "確認の例の書き方の選択である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "research/readback/ReadbackCases/Work.lean"
+   ],
+   "covers": [
+    "file changed (checks): research/readback/ReadbackCases/Work.lean"
    ]
   }
  ]
