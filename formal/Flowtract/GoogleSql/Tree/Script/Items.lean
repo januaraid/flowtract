@@ -41,7 +41,7 @@ written that computes the value.
   column named like such a variable would hide it in a value; `Script.Item.read` refuses that (`hidesFlag`). The message of RAISE is not computed: the script
   fails with it or without it.
 * `CASE x WHEN v THEN …` computes `x` once, into the variable `flowtract_case_<n>`, and then `v`, in the order of the clauses, as long as none was equal.
-* **A part that never belongs to a successful run is not read** (a branch or a handler that ends with RAISE): the text is an item without effect, and `skippedNote` says so.
+* **A part that never belongs to a successful run is not read** (a branch or a handler that ends with RAISE): the text is an item without effect, and `skippedNote` says so. For the statements of a FOR that does not turn, `unturnedNote` does.
 * **Loops whose number of rounds is written in the script** are written out round by round (`Control.Prog.unroll`; `Control.unroll_ok`, `Control.loops_ok`): the text of a
   round is given to the analyzer once for every round.
   * `FOR x IN (SELECT … FROM UNNEST([…])) DO`: the elements are constants (`constantRows`). Every round begins with `SELECT STRUCT(v AS n, …)`, the value of `x`. The documents say
@@ -162,7 +162,7 @@ inductive Cell where
 * `test` — IF、ELSEIF、WHEN の条件。`subject` は、`CASE x` の `x` の場所の始まり。`x` が無ければ「なし」
 * `turn` — 繰り返しを続けるか、抜けるかの条件。回数は Flowtract が数えたもの（`withRounds`）なので、条件を確かめる ASSERT は、その数え方を確かめる（`guessed`）
 * `row` — FOR の `rounds` 回のうち、`round` 回目（0 から）の分。変数 `name` に、項目の名前と、書かれた型の場所と、値の並び `fields` の STRUCT を入れる。`query` は、FOR の問い合わせの場所
-* `unturned` — 1 回も繰り返さない FOR。中の文は実行されないので、読まない。`query` は、FOR の問い合わせの場所
+* `unturned` — 変数 `name` の、1 回も繰り返さない FOR。中の文は実行されないので、読まない。`query` は、FOR の問い合わせの場所
 * `close` — ブロックの終わり。`names` は、そこで終わる変数
 * `execute` — `EXECUTE IMMEDIATE`
 * `call` — スクリプトが作った手続きの呼び出しの始まり。`back` は、その終わり
@@ -184,7 +184,7 @@ inductive Shape where
   | test (subject : Option Nat) (value : Nat × Nat)
   | turn (value : Nat × Nat)
   | row (name : String) (fields : List (String × Option (Nat × Nat) × Cell)) (query : Nat × Nat) (round rounds : Nat)
-  | unturned (query : Nat × Nat)
+  | unturned (name : String) (query : Nat × Nat)
   | close (names : List String)
   | execute (x : Execute)
   | call (c : ProcCall)
@@ -693,7 +693,7 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
         (match constantRows q with
         | none => refuse (.value "script" "FOR" "a query whose rows are not written in the script"
             "SELECT * or names FROM UNNEST([…]) AS a over constants of one kind (strings, numbers, TRUE and FALSE, dates and times) and NULL, or over STRUCTs of them with names, or FROM UNNEST(GENERATE_ARRAY(…)) AS a over whole numbers, without anything else")
-        | some [] => do .ok (onePart (.unturned (← spanOf 16 q)) (← spanOf 16 z) away)
+        | some [] => do .ok (onePart (.unturned (← identifier x) (← spanOf 16 q)) (← spanOf 16 z) away)
         | some rows => do
           let name ← identifier x
           let start ← spanOf 16 z
@@ -1224,7 +1224,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
   | .statement ddl => .ok (.statement ddl, whole, known)
   | .change => .ok (.statement false, whole, known)
   | .leave | .close _ => .ok (.passed false, "SELECT 1", known)
-  | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .transaction .. | .unturned _ => refuse (.inconsistent "script" "a statement that is written in another way")
+  | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .transaction .. | .unturned .. => refuse (.inconsistent "script" "a statement that is written in another way")
   | .region => .ok (.passed true, "SELECT 1", known)
   | .zone v => do
     let x := zoneItem (← spanText sql v)
@@ -1895,7 +1895,10 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
     | .plain (.row name fields q k n) => do
       let y ← c.item sql whole st.known
       .ok (⟨.listed k n, ← spanText sql q, st.hides⟩, [⟨y.1, y.2.1, st.hides⟩], (st.after sql c.gate (.row name fields q k n)).typed y.2.2)
-    | .plain (.unturned q) => do .ok (⟨.listed 0 0, ← spanText sql q, st.hides⟩, [], st)
+    | .plain (.unturned name q) => do
+      -- the variable has to be a new one, as for a FOR that turns
+      let _ ← st.known.withOwn name none
+      .ok (⟨.listed 0 0, ← spanText sql q, st.hides⟩, [], st)
     | .plain s => do
       if s.sets.any fun n => st.hides.contains (variableKey n) then
         refuse (.value "script" "SET" "a variable that is not visible here: its block or procedure has ended, or it belongs to the script and this is a procedure" "a variable that is declared for this place")

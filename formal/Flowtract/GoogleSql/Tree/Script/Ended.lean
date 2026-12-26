@@ -484,6 +484,7 @@ theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {
     · exact .inr (hg.typed after_ended h2)
     · exact .inl ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.2 rfl), h2⟩
   · obtain ⟨_, -, h⟩ := bind_ok.1 h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h
     exact ⟨by simp [hh], .inr hg⟩
   · rename_i s _ _ _ _ _ _ _ _ _ _
