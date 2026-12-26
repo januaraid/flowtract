@@ -154,6 +154,51 @@ structure Base (sha : ByteArray → String) where
 /-- 意味: 読み取った内容の全体（欠陥のあるノードも含む）。 -/
 def Base.content {sha : ByteArray → String} (b : Base sha) : Content := b.reading.extraction.content
 
+/-- 意味: 名前 `x` のノードが、ビューの前後の文だけのノードなら、そのビューの名前。 -/
+def Base.sentFor {sha : ByteArray → String} (b : Base sha) (x : String) : Option String := (b.given.look x).bind (·.sentFor)
+
+/-- 意味: 名前 `x` のノードについて示す名前。ビューの前後の文だけのノードなら、ビューの名前。 -/
+def Base.shown {sha : ByteArray → String} (b : Base sha) (x : String) : String := (b.sentFor x).getD x
+
+/-- 意味: ノードの診断の並びのうち、ビューの前後の文だけのノードのものを、そのビューの診断にまとめたもの。ビューの診断が並びに無ければ、そのままにする。 -/
+def joinSent (sentFor : String → Option String) (rs : List NodeReport) : List NodeReport :=
+  let sent := rs.filterMap fun r => (sentFor r.name).map (·, r)
+  if sent.isEmpty then rs else
+  let views := Lookup.setOf ((rs.filter fun r => (sentFor r.name).isNone).map (·.name))
+  (rs.filter fun r => !(sentFor r.name).any views.contains).map fun r =>
+    if (sentFor r.name).isSome then r else r.withSent ((sent.filter (·.1 == r.name)).map (·.2))
+
+/-- 題名: ビューの前後の文だけのノードの診断をビューの診断にまとめても、どのノードの診断も、同じ名前か、そのビューの名前で残り、妨げは 1 つも失われない
+
+変数:
+* `sentFor` — ノードの名前から、そのノードが前後の文だけを持つビューの名前。ほかのノードでは無い
+* `rs` — ノードの診断の並び
+* `r` — その 1 つ -/
+theorem joinSent_keeps {sentFor : String → Option String} {rs : List NodeReport} {r : NodeReport} (h : r ∈ rs) :
+    ∃ x ∈ joinSent sentFor rs, (x.name = r.name ∨ sentFor r.name = some x.name) ∧ ∀ o ∈ r.obstacles, o ∈ x.obstacles := by
+  have hname : ∀ (r : NodeReport) ss, (r.withSent ss).name = r.name := fun r ss => by unfold NodeReport.withSent; split <;> rfl
+  unfold joinSent
+  dsimp only
+  split
+  · exact ⟨r, h, .inl rfl, fun _ h => h⟩
+  cases hs : sentFor r.name with
+  | none =>
+    refine ⟨_, List.mem_map_of_mem (List.mem_filter.2 ⟨h, by rw [hs]; rfl⟩), .inl ?_, fun o ho => ?_⟩
+    · rw [hs]; exact hname _ _
+    · rw [hs]; exact withSent_obstacles (.inl ho)
+  | some v =>
+    by_cases hv : v ∈ (rs.filter fun r => (sentFor r.name).isNone).map (·.name)
+    · obtain ⟨w, hw, rfl⟩ := List.mem_map.1 hv
+      obtain ⟨hw, hn⟩ := List.mem_filter.1 hw
+      have hn : sentFor w.name = none := by simpa using hn
+      refine ⟨_, List.mem_map_of_mem (List.mem_filter.2 ⟨hw, by rw [hn]; rfl⟩), .inr ?_, fun o ho => ?_⟩
+      · rw [hn]; exact congrArg some (hname _ _).symm
+      · rw [hn]
+        exact withSent_obstacles (.inr ⟨r, List.mem_map.2 ⟨(w.name, r), List.mem_filter.2 ⟨List.mem_filterMap.2 ⟨r, h, by rw [hs]; rfl⟩, by simp⟩, rfl⟩, ho⟩)
+    · refine ⟨r, List.mem_map.2 ⟨r, List.mem_filter.2 ⟨h, ?_⟩, by rw [hs]; rfl⟩, .inl rfl, fun _ h => h⟩
+      rw [hs]
+      simpa [Lookup.setOf_contains] using hv
+
 /-- 意味: 成果物に、欠陥のあるノードが無いか。 -/
 def Base.sound {sha : ByteArray → String} (b : Base sha) : Bool := (split b.content).defective.isEmpty
 
@@ -298,7 +343,8 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                   | [] =>
                     Translate.stopInput ("target " ++ t ++ " does not name a node; a target is named by its full name (database.schema.name)")
                   | [x] =>
-                    if given.isNode x then
+                    if ((given.look x).bind (·.sentFor)).isSome then Translate.stopInput (Adapter.sentTarget x)
+                    else if given.isNode x then
                       let inside := Lookup.setOf (reachableNodes given all x)
                       done (order.filter inside.contains) (parts.defective.filter fun d => inside.contains d.1.name) (some x)
                         fun n hn hr =>
@@ -353,12 +399,12 @@ def targetInput {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : S
     read := { b.template.read with options := translateOptions b.inv t }
     responses := answersFor pool C }
 
-/-- 意味: 閉包のノードの妨げ。テストとアサーションに依存していれば、それも閉包のノードなので、挙げる。 -/
-def closureBelow (reports : Std.HashMap String NodeReport) (C : List String) : List (String × Obstacle) :=
+/-- 意味: 閉包のノードの妨げ。テストとアサーションに依存していれば、それも閉包のノードなので、挙げる。`shown` は、ノードについて示す名前。 -/
+def closureBelow (shown : String → String) (reports : Std.HashMap String NodeReport) (C : List String) : List (String × Obstacle) :=
   C.flatMap fun x =>
     match reports[x]? with
-    | some r => r.obstacles.map (x, ·)
-    | none => [(x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed"⟩)]
+    | some r => r.obstacles.map (shown x, ·)
+    | none => [(shown x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed"⟩)]
 
 /-- 意味: 閉包 `C` のノードの妨げ `below` のうち、契約が無いことによるもので、呼ぶ手続きを閉包のノードが作るものについて、契約では除けないことを述べる妨げ（`procedureElsewhere`）。
 呼ぶノードが、作るノードを待たないときに、対象ごとに決まる。 -/
@@ -419,10 +465,10 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Convert
     let C := reachableNodes b.given b.content n.name
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
       sources := (C.flatMap fun x => (((b.given.look x).map (·.declaredDeps)).getD []).filter b.given.external).eraseDups
-      own := artifact ++ closureMade b.given C (closureBelow reports C), below := closureBelow reports C
+      own := artifact ++ closureMade b.given C (closureBelow b.shown reports C), below := closureBelow b.shown reports C
       rests := none }
   | some C =>
-    let below := closureBelow reports C
+    let below := closureBelow b.shown reports C
     let own := artifact ++ closureMade b.shared.nodes C below
     let tried := tryTarget b once asked pool n.name C (!own.isEmpty || !below.isEmpty)
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
@@ -488,7 +534,7 @@ theorem judgeOne_below {sha : ByteArray → String} (b : Base sha) (once : Optio
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) :
     (judgeOne b once asked pool reports final n).below =
-      closureBelow reports (judgeOne b once asked pool reports final n).closure := by
+      closureBelow b.shown reports (judgeOne b once asked pool reports final n).closure := by
   unfold judgeOne
   dsimp only
   split <;> rfl
@@ -498,15 +544,15 @@ theorem below_listed {sha : ByteArray → String} (b : Base sha) (once : Option 
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) (x : String) (hx : x ∈ (judgeOne b once asked pool reports final n).closure)
     (r : NodeReport) (hr : reports[x]? = some r) (o : Obstacle) (ho : o ∈ r.obstacles) :
-    (x, o) ∈ (judgeOne b once asked pool reports final n).below ∧
+    (b.shown x, o) ∈ (judgeOne b once asked pool reports final n).below ∧
       o.cls ∈ (judgeOne b once asked pool reports final n).classes := by
-  have hm : (x, o) ∈ (judgeOne b once asked pool reports final n).below := by
+  have hm : (b.shown x, o) ∈ (judgeOne b once asked pool reports final n).below := by
     rw [judgeOne_below]
     refine List.mem_flatMap.2 ⟨x, hx, ?_⟩
     rw [hr]
     simp [ho]
   exact ⟨hm, obstacle_class_listed _ _ o
-    (List.mem_append_right _ (List.mem_map.2 ⟨(x, o), hm, rfl⟩))⟩
+    (List.mem_append_right _ (List.mem_map.2 ⟨(b.shown x, o), hm, rfl⟩))⟩
 
 /-! ## The whole result -/
 
@@ -533,12 +579,12 @@ def isFinal (reports : Std.HashMap String NodeReport) (nodes : List RawNode) : S
   fun x => !read.contains x
 
 /-- 意味: 診断する対象。対象が指定されていればそのノード、いなければ、テーブルやビューを作るすべての
-ノード（欠陥のあるノードも含む）。答えを集めるだけの実行では、どの対象も診断しない。 -/
+ノード（欠陥のあるノードも含み、ビューの前後の文だけのノードは含まない）。答えを集めるだけの実行では、どの対象も診断しない。 -/
 def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
   if b.project.collecting then [] else
   match b.target with
   | some t => (b.given.look t).toList
-  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter makesTable
+  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n => makesTable n && (b.sentFor n.name).isNone
 
 /-- 意味: 診断したノードの、作成のクエリか、送る文のすべてを、1 回ずつ読んで変換したもの。どの対象の変換にも使う。 -/
 def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted sha b.shared) :=
@@ -551,7 +597,7 @@ def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap Stri
   let final := isFinal s.done b.content.nodes
   -- without a target the statements are not converted
   let once := Thunk.mk fun _ => b.once pool
-  { nodes := s.finished.reverse
+  { nodes := joinSent b.sentFor s.finished.reverse
     targets := (targetsOf b).map fun n => judgeOne b once.get asked pool s.done (final n.name) n }
 
 /-- 題名: 結果の中で「範囲内」とされた対象は、どれも、この実行のスキーマと解析器の答えのもとで変換が渡される。成果物に欠陥のあるノードが無ければ、その変換は `translate` のものである
@@ -714,7 +760,7 @@ private def Covers {sha : ByteArray → String} (b : Base sha) (s : Session sha)
 
 private theorem advance_covers {sha : ByteArray → String} {b : Base sha} {s : Session sha} (h : Covers b s) :
     Covers b s.advance.1 ∧ ∀ r, s.advance.2 = .done r →
-      (∀ n ∈ b.names, n ∈ r.nodes.map (·.name)) ∧ ∃ asked pool st, r = result b asked pool st := by
+      (∀ n ∈ b.names, ∃ x ∈ r.nodes, x.name = n ∨ b.sentFor n = some x.name) ∧ ∃ asked pool st, r = result b asked pool st := by
   have hk : ∀ n ∈ b.names,
       n ∈ (round s.base.project s.pool s.state).1.waiting.map (·.name) ∨
         n ∈ (round s.base.project s.pool s.state).1.finished.map (·.name) := by
@@ -734,15 +780,17 @@ private theorem advance_covers {sha : ByteArray → String} {b : Base sha} {s : 
       refine ⟨fun n hn => ?_, _, _, _, by rw [← h.1]⟩
       rcases hk n hn with hx | hx
       · rw [List.isEmpty_iff.1 hw] at hx; cases hx
-      · simpa [result] using hx
+      · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hx
+        obtain ⟨y, hy, he, -⟩ := joinSent_keeps (sentFor := s.base.sentFor) (List.mem_reverse.2 hq)
+        exact ⟨y, hy, by rw [← h.1]; exact he⟩
     · exact ⟨⟨h.1, hk⟩, fun r hr => by cases hr⟩
   · exact ⟨⟨h.1, hk⟩, fun r hr => by cases hr⟩
 
 private theorem done_covers {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn)
     (h : Reachable b x) (r : Result) (hr : x.2 = .done r) :
-    (∀ n ∈ b.names, n ∈ r.nodes.map (·.name)) ∧ ∃ asked pool st, r = result b asked pool st := by
+    (∀ n ∈ b.names, ∃ x ∈ r.nodes, x.name = n ∨ b.sentFor n = some x.name) ∧ ∃ asked pool st, r = result b asked pool st := by
   have key : Covers b x.1 ∧ ∀ r, x.2 = .done r →
-      (∀ n ∈ b.names, n ∈ r.nodes.map (·.name)) ∧ ∃ asked pool st, r = result b asked pool st := by
+      (∀ n ∈ b.names, ∃ x ∈ r.nodes, x.name = n ∨ b.sentFor n = some x.name) ∧ ∃ asked pool st, r = result b asked pool st := by
     clear hr r
     induction h with
     | start =>
@@ -760,7 +808,7 @@ private theorem done_covers {sha : ByteArray → String} (b : Base sha) (x : Ses
       · exact advance_covers ⟨ih.1.1, ih.1.2⟩
   exact key.2 r hr
 
-/-- 題名: 渡された診断には、診断の対象にしたノードがすべて現れる
+/-- 題名: 渡された診断には、診断の対象にしたノードがすべて現れる。ビューの前後の文だけのノードは、そのビューの診断にまとめられて現れることがある
 
 **No node is lost.** Whatever the analyzer answered, a delivered diagnosis has every node
 that was to be diagnosed, those with a defect in the artifact among them: the whole project, or
@@ -772,10 +820,10 @@ what the named target depends on (`begin`).
 * `r` — 渡された結果 -/
 theorem all_nodes_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn)
     (h : Reachable b x) (r : Result) (hr : x.2 = .done r) :
-    ∀ n ∈ b.names, n ∈ r.nodes.map (·.name) :=
+    ∀ n ∈ b.names, ∃ x ∈ r.nodes, x.name = n ∨ b.sentFor n = some x.name :=
   (done_covers b x h r hr).1
 
-/-- 題名: 成果物のどのノードも、渡された診断に現れる。対象を指定したときは、対象とその依存先のすべてが現れる
+/-- 題名: 成果物のどのノードも、渡された診断に現れる。対象を指定したときは、対象とその依存先のすべてが現れる。ビューの前後の文だけのノードは、そのビューの名前で現れることがある
 
 **Every node of the artifact is reported**: diagnosed, or named with its defect. With a named target,
 every node the target reaches by declared dependencies.
@@ -788,7 +836,7 @@ every node the target reaches by declared dependencies.
 theorem every_node_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn)
     (h : Reachable b x) (r : Result) (hr : x.2 = .done r) (n : RawNode) (hn : n ∈ b.content.nodes)
     (ht : ∀ t, b.target = some t → n.name ∈ reachableNodes b.given b.content t) :
-    n.name ∈ r.nodes.map (·.name) :=
+    ∃ x ∈ r.nodes, x.name = n.name ∨ b.sentFor n.name = some x.name :=
   all_nodes_reported b x h r hr n.name (List.mem_append.2 (b.covers n hn ht))
 
 /-- 題名: プロジェクト全体の診断では、どの対象にも、同じ名前のノードの診断がある -/
@@ -801,11 +849,17 @@ theorem targets_reported {sha : ByteArray → String} (b : Base sha) (x : Sessio
     intro f; unfold judgeOne; dsimp only; split <;> rfl
   simp only [Thunk.get]
   rw [hname]
-  apply hall
+  have key : n.name ∈ b.names → (b.sentFor n.name).isNone = true → n.name ∈ (result b asked pool st).nodes.map (·.name) := fun h1 h2 => by
+    obtain ⟨y, hy, he⟩ := hall _ h1
+    rcases he with he | he
+    · exact List.mem_map.2 ⟨y, hy, he⟩
+    · rw [he] at h2; cases h2
+  suffices h : n.name ∈ b.names ∧ (b.sentFor n.name).isNone = true from key h.1 h.2
   unfold targetsOf at hn
   split at hn
   · cases hn
   rw [hb] at hn
+  refine ⟨?_, (Bool.and_eq_true_iff.1 (List.mem_filter.1 hn).2).2⟩
   rcases List.mem_append.1 (List.mem_filter.1 hn).1 with hn | hn
   · exact List.mem_append_left _ (List.mem_map_of_mem hn)
   · obtain ⟨d, hd, hl⟩ := List.mem_filterMap.1 hn

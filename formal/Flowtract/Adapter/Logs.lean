@@ -91,25 +91,66 @@ def writesTable (job : List Piece) : Bool := job.any fun
 /-- 意味: 別のノードに移すと意味の変わりうる文にある語。同じジョブに一時関数があるビューは作れず、トランザクションは、ビューの作成にもかかる。何を実行するか分からない文も含む。 -/
 def boundWords : List String := ["function", "procedure", "execute", "call", "transaction", "commit", "rollback", "return"]
 
-/-- 意味: ビュー `n` の前後の文のうち、テーブルを書くジョブを、ビューとは別に実行するものとして読めること。ビュー自身を名前で挙げず、同じジョブのビューの作成にかかる文（`boundWords`、システム変数）も無い。 -/
+/-- 意味: 名前の最後の部分である語 `w` の前に書かれた、データセットの名前。書かれていないか、分からなければ「なし」。`before` は、`w` の前の語を、近い順に並べたもの。 -/
+def datasetAt (before : List Word) (w : Word) : Option (List Char) :=
+  match w.parts.reverse with
+  | _ :: d :: _ => some d
+  | _ => match before with
+    | .sign '.' :: d :: _ => if d.hides then none else d.parts.getLast?
+    | _ => none
+
+/-- 意味: 近い順に並べた、名前の前の語から、続く 1 語の名前が、列か変数だと分かること。文が対象として挙げる名前の前には、どれも来ない語である。ここに無い語の後では、分からないとする。 -/
+def valueBefore : List Word → Bool
+  | .word s :: _ => ["select", "distinct", "where", "and", "or", "not", "by", "having", "when", "as"].contains s.toLower
+  | .sign c :: _ => [',', '(', '=', '<', '+', '*', '/'].contains c
+  | _ => false
+
+/-- **The view is named, or it may be.** A dataset that is written has to be that of the view; a name without one is that of a column where only a column can stand.
+
+意味: 近い順に並べた前の語 `before` の後の語 `w` が、ビューの名前 `v` でありうること。 -/
+def mayName (v : String) (before : List Word) (w : Word) : Bool :=
+  let ps := (Word.name v).parts.reverse
+  w.mayEnd (ps.headD []) && (w.hides || match datasetAt before w with
+    | some d => (ps.drop 1).head?.all (· == d)
+    | none => !valueBefore before)
+
+/-- 意味: 語の並びのどれかの語が、その前の語（近い順）と後の語とともに、`f` を満たすこと。 -/
+def anyPlace (f : List Word → Word → List Word → Bool) : List Word → List Word → Bool
+  | _, [] => false
+  | before, w :: ws => f before w ws || anyPlace f (w :: before) ws
+
+/-- 意味: SQL の文字列が、`GRANT`、`REVOKE`、`ALTER VIEW` で始まる文だけからなること。どれも、テーブルの行を読まず、変えない。 -/
+def grantsOnly (text : String) : Bool :=
+  let stmts := ((wordsOf text).splitOnP (· == .sign ';')).filter (!·.isEmpty)
+  !stmts.isEmpty && stmts.all fun
+    | a :: b :: _ => a.is "grant" || a.is "revoke" || (a.is "alter" && b.is "view")
+    | _ => false
+
+/-- 意味: テーブルを書くジョブの部分のうち、ビューとともに残るもの。ビューを作る文と、権限と設定だけの部分（`grantsOnly`）。 -/
+def Piece.stays : Piece → Bool
+  | .main => true
+  | .sql .library _ => false
+  | .sql _ text => grantsOnly text
+
+/-- 意味: ビュー `n` の前後の文のうち、テーブルを書くジョブを、ビューとは別に実行するものとして読めること。同じジョブのビューの作成にかかる文（`boundWords`、システム変数）が無く、ビューから離す部分は、ビュー自身を名前で挙げない。 -/
 def RawNode.sendsApart (n : RawNode) : Bool :=
   [RunPath.create, .refresh, .incremental].all fun path => ((n.runs.on path).filter writesTable).all fun job => job.all fun
-    | .sql _ text => !hasSystem text.toList && (wordsOf text).all fun w => !(boundWords.any (w.is ·) || (n.name :: n.aliases).any fun v => w.mayEnd ((lastPart v).toList.map Char.toLower))
+    | .sql r text => !hasSystem text.toList && (wordsOf text).all (fun w => !boundWords.any (w.is ·)) &&
+        ((Piece.sql r text).stays || !anyPlace (fun before w _ => (n.name :: n.aliases).any (mayName · before w)) [] (wordsOf text))
     | .main => true
 where
   hasSystem : List Char → Bool
     | '@' :: '@' :: _ => true
     | _ :: cs => hasSystem cs
     | [] => false
-  lastPart (s : String) : String := String.ofList ((s.toList.splitOnP (· == '.')).getLast?.getD [])
 
-/-- 意味: ジョブの並びのうち、ビューのノードに残るもの。テーブルを書くジョブでは、ビューを作る文だけが残る。 -/
+/-- 意味: ジョブの並びのうち、ビューのノードに残るもの。テーブルを書くジョブでは、`Piece.stays` の部分だけが残る。 -/
 def viewJobs (jobs : List (List Piece)) : List (List Piece) :=
-  (jobs.map fun j => if writesTable j then j.filter (· == .main) else j).filter (!·.isEmpty)
+  (jobs.map fun j => if writesTable j then j.filter (·.stays) else j).filter (!·.isEmpty)
 
-/-- 意味: ジョブの並びのうち、文だけのノードに移るもの。テーブルを書くジョブと、関数を定義する SQL のジョブは、そのまま、ビューを作るほかのジョブでは、作る文だけがある。 -/
+/-- 意味: ジョブの並びのうち、文だけのノードに移るもの。テーブルを書くジョブからは、ビューとともに残る部分を除く。関数を定義する SQL のジョブは、そのまま。ビューを作るほかのジョブでは、作る文だけがある。 -/
 def sentJobs (jobs : List (List Piece)) : List (List Piece) :=
-  (jobs.map fun j => if writesTable j || j.all (fun | .sql .library _ => true | _ => false) then j else j.filter (· == .main)).filter (!·.isEmpty)
+  (jobs.map fun j => if writesTable j then j.filter fun p => p == .main || !p.stays else if j.all (fun | .sql .library _ => true | _ => false) then j else j.filter (· == .main)).filter (!·.isEmpty)
 
 /-- 意味: ジョブの並びの変え方を、どの実行の種類にも行ったもの。 -/
 def Runs.each (f : List (List Piece) → List (List Piece)) (r : Runs) : Runs := ⟨f r.create, f r.refresh, f r.incremental⟩
@@ -117,10 +158,20 @@ def Runs.each (f : List (List Piece) → List (List Piece)) (r : Runs) : Runs :=
 /-- 意味: ビュー `v` の前後の文だけを持つノードの名前。BigQuery のテーブルの名前には使えない文字を含むので、どのテーブルの名前でもない。 -/
 def sentName (v : String) : String := v ++ " (statements)"
 
-/-- 意味: ノード `n` を、前後の文が書くほかのテーブルがあるビューなら、文だけのノードと、それに依存するビューとの 2 つにしたもの。ほかのノードは、そのまま。
+/-- 意味: 名前が、ビューの前後の文だけを持つノードの名前（`sentName`）の形であること。 -/
+def isSentName (n : String) : Bool := n.endsWith " (statements)"
+
+/-- 意味: ノードの名前の並びを、人に示す形にしたもの。ビューの前後の文だけのノードは、ビューの名前で示し、同じ名前は 1 度だけ挙げる。 -/
+def shownNames (ns : List String) : List String :=
+  (ns.map fun n => if isSentName n then String.ofList (n.toList.take (n.length - " (statements)".length)) else n).eraseDups
+
+/-- 意味: ビューの前後の文だけのノードの名前 `t` を対象に指定したときに、断る文。 -/
+def sentTarget (t : String) : String := "target " ++ t ++ " stands for the statements that are sent before and after a view, and is no table or view: name the view"
+
+/-- 意味: ノード `n` を、前後の文が書くほかのテーブルがあるビューなら、文だけのノードと、それに依存するビューとの 2 つにしたもの。ほかのノードと、対応範囲の外にあるビューは、そのまま。
 `deps` は、ビューの宣言された依存先。 -/
 def RawNode.apart (deps : List String) (n : RawNode) : List RawNode :=
-  if !n.kind.computed || n.beside.isEmpty then [n] else
+  if !n.kind.computed || n.beside.isEmpty || !n.unsupported.isEmpty then [n] else
     [{ name := sentName n.name, kind := .table, aliases := [], declaredDeps := n.declaredDeps, compiledSql := some "SELECT 1 AS sent", relation := "`" ++ sentName n.name ++ "`"
        runs := n.runs.each sentJobs, beside := n.beside, shared := n.shared, unlike := n.unlike, unseen := n.unseen, sharedBy := n.sharedBy.map fun x => (x.1, x.2.filter (· != n.name))
        sentFor := some n.name, declaredUnsupported := n.declaredUnsupported ++ n.updateUnsupported },
@@ -166,14 +217,6 @@ Nothing is looked for that would write. **Every place that can name the table co
 a kind of statement that is not thought of here, or one inside a loop, a branch or the body of a procedure, is then counted and not missed. What a text does without naming the table is another matter
 (`Writer.unclear`). Only the last part of a name and the dataset, where it is written, are compared: a script can set the project and the dataset of the shorter names (`SET @@dataset_id`). -/
 
-/-- 意味: 名前の最後の部分である語 `w` の前に書かれた、データセットの名前。書かれていないか、分からなければ「なし」。`before` は、`w` の前の語を、近い順に並べたもの。 -/
-def datasetAt (before : List Word) (w : Word) : Option (List Char) :=
-  match w.parts.reverse with
-  | _ :: d :: _ => some d
-  | _ => match before with
-    | .sign '.' :: d :: _ => if d.hides then none else d.parts.getLast?
-    | _ => none
-
 /-- 意味: 近い順に並べた語から、名前の前のほうの部分（`p.log.` や、`-` を含むプロジェクトの名前）を除いた残り。 -/
 def beforePath : List Word → List Word
   | .sign '.' :: .word _ :: r | .sign '.' :: .name _ :: r | .sign '-' :: .word _ :: r => beforePath r
@@ -212,11 +255,6 @@ def mayChangeAll (d : List Char) (before : List Word) (w : Word) (after : List W
     match pathAt (after.dropWhile fun v => v.is "if" || v.is "not" || v.is "exists") with
     | some (n, _) => (Word.name n).mayEnd d
     | none => true
-
-/-- 意味: 語の並びのどれかの語が、その前の語（近い順）と後の語とともに、`f` を満たすこと。 -/
-def anyPlace (f : List Word → Word → List Word → Bool) : List Word → List Word → Bool
-  | _, [] => false
-  | before, w :: ws => f before w ws || anyPlace f (w :: before) ws
 
 /-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` の名前でありうるものがあり、そこで読まれるだけとは分からないこと。名前は、大文字と小文字、書かれたプロジェクトを区別しない。データセットを省いた名前も
 数える。そのデータセットを、中のテーブルごと変えうる文も数える。文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
