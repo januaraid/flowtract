@@ -103,6 +103,7 @@ nothing and prints no steps; the ones here hold all the same.
   contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
+  `--summary counts` has the counts at the top of the diagnosis too (`overview`: every table in exactly one of them).
   When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else.
   The next steps and the summary name only the obstacles in the way of a final table; those of other nodes, an operation nothing depends on for example,
   stand in the list of the nodes under `DETAILS`. Final tables whose SQL could not be analysed have a next step of their own (`readObstacles`).
