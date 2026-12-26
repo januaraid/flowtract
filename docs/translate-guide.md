@@ -386,8 +386,7 @@ dbt では、関数を作るのは `dbt build` で、`dbt run` は作らない�
 変数や引数に入れる値は、変数の型か、そこへ BigQuery が暗黙に変換する型でなければ断る（INT64 から NUMERIC はよい。`SET a = '5'` や `SET a = 1.6` は、INT64 の変数には BigQuery でもエラーになる）。
 型を書かない定数は、変数の型に合わせる。文字列は `DATE`・`DATETIME`・`TIME`・`TIMESTAMP` に、小数は `NUMERIC`・`BIGNUMERIC` に、`[]` はどの配列にも、`STRUCT` はフィールドの順に入れられる。式の結果（`1.5 + 1`、`CONCAT(…)`）、空でない配列、文字列の変数には、この変換は無い。`CAST` を書く。
 `DECLARE` は、スクリプトの始めか、`BEGIN … END` の始めにだけ書ける。ほかの文の後ろ、分岐や繰り返しの直下にあれば、BigQuery と同じように断る（4）。
-手続きの引数に渡す値も同じ。DATE の変数に `'2020-01-01'`、NUMERIC の変数に `1.6`、`ARRAY<STRING>` の変数に `[]`、名前の付いたフィールドを持つ STRUCT の変数に `STRUCT(1)` を入れる文は、BigQuery が受け付けるかを確かめていないので断る。
-`DATE '2020-01-01'`、`NUMERIC '1.6'`、`ARRAY<STRING>[]`、`STRUCT(1 AS a)` のように、型の分かる形で書けば扱える。
+手続きの引数に渡す値も同じ。
 ブロックか手続きが終わると、その中で宣言した変数は見えない。終わった変数を読む文は、条件によって実行されないときも断る。
 
 **文字列の実行、手続き、トランザクション。** スクリプトの文では、次のものも扱う。
@@ -401,7 +400,7 @@ dbt では、関数を作るのは `dbt build` で、`dbt run` は作らない�
 - それ以外の手続きの `CALL` と、計算できない文字列の `EXECUTE IMMEDIATE` は、その**効果のすべて**を契約で宣言したときだけ扱う（`docs/external-contracts.md` 2.1 節）。
   宣言が無ければ、欠けている契約として断る（4）。
 
-**スクリプトの `IF` と `CASE`。** 条件しだいで実行されたりされなかったりする分岐には、`DECLARE`、`SET`（`SET (a, b) = …` も）、`INSERT`、`UPDATE`、`MERGE`、`DELETE`、`TRUNCATE`、`RAISE`、結果を使わない `SELECT`、入れ子の `IF` と `CASE` を書ける。
+**スクリプトの `IF` と `CASE`。** 条件しだいで実行されたりされなかったりする分岐には、`SET`（`SET (a, b) = …` も）、`INSERT`、`UPDATE`、`MERGE`、`DELETE`、`TRUNCATE`、`ASSERT`、`RAISE`、結果を使わない `SELECT`、`GRANT` のように行も列も変えない文、分岐の中の `BEGIN … END` の始めの `DECLARE`、入れ子の `IF` と `CASE` を書ける。
 値、条件、`IF EXISTS (…)` の中には、サブクエリも、契約が答える関数の呼び出しも書ける。例: `IF n > 1 THEN SET x = (SELECT MAX(id) FROM t); END IF`。
 分岐を通らなければ、中の文はどの部分も計算されない。サブクエリはどの行も読まず、失敗も起こらず、変数の値とテーブルの行は変わらない。条件が NULL のときも、`ELSE` の側だけを通る。条件の計算が失敗すれば、実行が失敗する。
 だから、`IF n > 0 THEN INSERT … SELECT DIV(k, n) …; END IF` のように、`IF` でエラーを防ぐ書き方のままで、正常実行を証明できる。

@@ -196,8 +196,8 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     ∀ y ∈ r.2.forms, (y ∈ s.forms ∧ ∀ ddl st joined, it.kind = .statement ddl → it.raw env s m = .ok (st, joined) → Spares st y) ∨
       ∃ ddl c joined, it.kind = .statement ddl ∧ it.raw env s m = .ok (.create c, joined) ∧ MakesForm s c y := by
   obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.forms = x.2.forms := by
-    obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
-    exact ⟨z, p.steps, unzoned_forms z.2⟩
+    obtain ⟨_, _, raw, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+    exact ⟨(raw, z.2), p.steps, unzoned_forms z.2⟩
   rw [he]
   by_cases hk : ∃ ddl, it.kind = .statement ddl
   · obtain ⟨ddl, hk⟩ := hk
@@ -205,10 +205,7 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     simp only [hk] at h1
     obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
     obtain ⟨b, h2, h3⟩ := bind_ok.1 h1
-    have hb : x.2 = b.2 := by
-      split at h3
-      · obtain ⟨_, -, h3⟩ := bind_ok.1 h3; cases h3; rfl
-      · cases h3; rfl
+    have hb : x.2 = b.2 := by cases h3; rfl
     rw [hb]
     refine fun y hy => (commands_forms h2 y hy).imp (fun ⟨a, b⟩ => ⟨a, fun _ _ _ _ e => ?_⟩) fun ⟨c, e, hc⟩ => ⟨ddl, c, joined, hk, e ▸ e1, hc⟩
     cases e1.symm.trans e; exact b
