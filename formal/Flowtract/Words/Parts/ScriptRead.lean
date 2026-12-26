@@ -106,6 +106,8 @@ reading_phrase srdScopeCallable (s : Tree.Scope) : "{s}の、本体を読む関�
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) (r : List Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}、前からあって書いてよいほかのテーブル：{r}）" := Tree.Scope.start t o r
 reading_phrase srThereNotes (t : Tree.ScopeTable) : "前からあって文が書いてよいほかのテーブル{t}について、外で確かめることの文の一覧" := t.thereNotes
+reading_phrase srColumnsText (cs : List (String × Tree.Ty)) : "列{cs}の名前と型を並べた文字列" := Tree.columnsText cs
+reading_phrase srUnlikeNotes (s : Tree.Scope) (n : String) (cs : List (String × Tree.Ty)) : "{s}で前から在るとしたテーブル{n}を、宣言と違う列{cs}で作る文についての記録" := s.unlikeNotes n cs
 reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、一時的な関数、一時テーブルは無くなり、ほかのテーブルと関数は残る。" := s.nextJob
 reading_phrase srdTableOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の書き込み可能なテーブル（無ければ値なし）" := s.table? n
 reading_phrase srdVarOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の変数（無ければ値なし）" note "大文字と小文字は区別しない。" := s.var? n
@@ -269,6 +271,11 @@ reading_phrase srdFunctionOf (s : Tree.Scope) (f : Tree.RawFunction) : "{s}の�
   note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ（JavaScript のものは、契約による読み替えの後の形で）、本体に問い合わせの無い一時関数と、名前が project.dataset.name で OR REPLACE の付いた、ジョブの後にも残る関数だけ。残る関数の本体が読めなければ、外部の処理として契約を求める。" := s.functionOf f
 reading_phrase srdDescribingOptions : "ALTER で変えても、行にも列にも後の結果にも関わらない設定の名前の一覧" := Tree.describingOptions
 reading_phrase srdConstantFits (n : String) (v : Proto.Msg) : "式{v}が、設定{n}の受け付ける種類の値を書いた定数かどうか" := Tree.constantFits n v
+reading_phrase srdWrittenType (n : Nat) (m : Proto.Msg) : "解析した式{m}の型（読めなければ、なし、深さは{n}まで）" := Tree.writtenType? n m
+reading_phrase srdAsks (m : Proto.Msg) : "解析した式{m}の中に、問い合わせが書かれているかどうか" := Tree.asks m
+reading_phrase srdAsksF (fs : List (String × List Proto.Val)) : "項目の一覧{fs}の中に、問い合わせが書かれているかどうか" := Tree.asksF fs
+reading_phrase srdAsksV (vs : List Proto.Val) : "値の一覧{vs}の中に、問い合わせが書かれているかどうか" := Tree.asksV vs
+reading_phrase srdComputedFits (n : String) (v : Tree.Kept) : "式{v}の値が、説明か札の設定{n}の受け付ける型かどうか" := Tree.computedFits n v
 reading_phrase srdValueReason (n : String) (v : Tree.Kept) (c : Bool) : "設定{n}に書かれた値{v}を断る理由（受け付けるなら、なし）、列の設定かどうかは{c}" := Tree.valueReason n v c
 reading_phrase srdRangeReasons (c : Tree.RawTable) : "新しいテーブル{c}の、分割とクラスタ化の式を断る理由の一覧" := Tree.rangeReasons c
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant

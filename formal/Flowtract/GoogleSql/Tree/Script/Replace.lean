@@ -133,8 +133,6 @@ theorem Scope.inherited_laid {s : Scope} {what name source : String} {cols : Lis
   split at h
   · rename_i t1 ht
     split at h
-    · cases h
-    split at h
     · cases h; exact .inl ⟨t1, ht, rfl, rfl⟩
     · cases h
   · rename_i ht
