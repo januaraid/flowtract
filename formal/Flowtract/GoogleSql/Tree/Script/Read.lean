@@ -399,7 +399,7 @@ def ScopeTable.msg (t : ScopeTable) (inCatalog : String) : Msg :=
 def ScopeVar.msg (v : ScopeVar) : Msg :=
   .mk "googlesql.SimpleConstantProto" [("name_path", [.str v.name]), ("type", [.msg (ty.write v.type)])]
 
-/-- 意味: カタログに、見えるテーブルと変数と関数を加える。名前が 3 つの部分から成るテーブルと関数は、`Analyzer.catalog` と同じ 2 つの書き方で引ける。 -/
+/-- 意味: カタログに、見えるテーブルと変数と関数を加える。名前が 3 つの部分から成るテーブルと関数は、`Analyzer.catalog` と同じ 2 つの書き方で引ける。関数は、`` `p.d`.f `` の書き方でも引ける。 -/
 def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
   let cat := s.tables.foldl (fun c t =>
     let c := catalogWith "table" (t.msg t.name) [] c
@@ -408,7 +408,7 @@ def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
     | none => c) cat
   let cat := s.funs.foldl (fun c f =>
     match lastingParts? f.name with
-    | some (p, d, n) => catalogWith "custom_function" (f.msg n (routineGroup p d)) [p, d] c
+    | some (p, d, n) => catalogWith "custom_function" (f.msg n (routineGroup p d)) [p ++ "." ++ d] (catalogWith "custom_function" (f.msg n (routineGroup p d)) [p, d] c)
     | none => c) cat
   match cat with
   | .mk t fs => .mk t (addField "custom_function" (s.funs.map fun f => .msg f.msg) (addField "constant" ((s.vars.filter (·.name != zoneVariable)).map fun v => .msg v.msg) fs))
@@ -925,7 +925,7 @@ def createEmpty (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
 
 /-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. -/
 abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Unit × String × Option String ×
-  Option Kept × Option Unit × Option Unit × Option Unit
+  Option Kept × List RawOption × Option Unit × Option Unit × Option Unit
 
 def functionRule : Rule Msg RawFunction :=
   message "ResolvedCreateFunctionStmtProto"
@@ -934,7 +934,7 @@ def functionRule : Rule Msg RawFunction :=
       (fOpt _ "has_explicit_return_type").andThen (Rule.opt (vBool "ResolvedCreateFunctionStmtProto" "has_explicit_return_type")) **
       fMsg _ "return_type" ty ** fTexts _ "argument_name_list" ** fMsg _ "signature" keepAll ** fIdle _ "is_aggregate" (.bool false) **
       fStr _ "language" ** (fOpt _ "code").andThen (Rule.opt (vStr "ResolvedCreateFunctionStmtProto" "code")) **
-      fMsg? _ "function_expression" keepAll ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
+      fMsg? _ "function_expression" keepAll ** fMsgs _ "option_list" optionRule ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
       fIdle _ "determinism_level" (.enum "DETERMINISM_UNSPECIFIED") ** fIdle _ "is_remote" (.bool false))
 
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
@@ -1649,8 +1649,13 @@ external contract, the contract is used and the body is not read (`Script.Item.r
 
 意味: CREATE FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, _) := f
+  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, options, _) := f
   let name := pathName path
+  if language = "SQL" && (code.map readsSystem).getD false then
+    notCovered "CREATE FUNCTION" ("a system variable (@@…) in the body of " ++ name ++ "; BigQuery does not allow it either") "the value as an argument of the function"
+  -- the body of a function in another language is not read, so that a contract answers for its options too
+  if let some o := options.find? (fun o => language == "SQL" && o.2.1 != "description") then
+    notCovered "CREATE FUNCTION" ("the option " ++ o.2.1 ++ " of the function " ++ name) "the option description"
   let lasting := scope != "CREATE_TEMP"
   if lasting && (scope != "CREATE_DEFAULT_SCOPE" || (lastingParts? name).isNone) then
     notCovered "CREATE FUNCTION" ("the function " ++ name) "CREATE TEMP FUNCTION, or a function named project.dataset.name"
@@ -2716,7 +2721,9 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
           notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones it.sql m ++
-            (after.templates.filter fun f => !s.templates.any (·.name == f.name)).map fun f => if contracted f then contractedNote f.name else templateNote f.name
+            (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
+              | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
+              | made => (made.filter contracted).map (contractedNote ·.name))
           templates := after.templates.filter (!contracted ·)
           folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded })
 
