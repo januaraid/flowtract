@@ -81,6 +81,17 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     datetime := T.readingPremises.contains GoogleSql.Tree.datetimePremise
     earlier := T.readingPremises.contains Translate.versionPremise }
 
+/-- 意味: 人に示す形。ビューの前後の文だけのノードは、ビューの名前で挙げる（`Adapter.shownNames`）。 -/
+def Rests.shown (r : Rests) : Rests :=
+  { r with
+    premises := r.premises.map fun p => (p.1, Adapter.shownNames p.2)
+    clock := Adapter.shownNames r.clock
+    moment := Adapter.shownNames r.moment
+    session := Adapter.shownNames r.session
+    unprotected := Adapter.shownNames r.unprotected
+    limits := r.limits.map fun p => (p.1, Adapter.shownNames p.2)
+    statements := Adapter.shownNames r.statements }
+
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
     f ∈ (Rests.of cs T).contracts ↔ ∃ n ∈ T.nodes, f ∈ n.calls := by
   simp [Rests.of, List.mem_eraseDups, List.mem_flatMap]
@@ -151,7 +162,7 @@ def text : Mark → String
     "The SQL of the table, or of a table upstream, reads a table at an earlier point in time (FOR SYSTEM_TIME AS OF). In the model that version is an input table of its own. That the point in time lies inside the time travel window and that the table had the declared columns then is confirmed outside Flowtract."
   | .limit k => k.text
   | .laterRead =>
-    "The table is a logical view over tables of the project, or a materialized view. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. Who reads it, when, and what an external function then answers may differ from the run. What it shows at other times is not part of the model. Of a materialized view that may answer with older rows it holds of the contents one answer rests on, which can be of different moments; that the rows are the latest is not verified."
+    "The table is a logical view over tables of the project, a logical view with statements in its closure that write another table before or after a view is made, or a materialized view. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. Who reads it, when, and what an external function then answers may differ from the run. What it shows at other times is not part of the model. Of a materialized view that may answer with older rows it holds of the contents one answer rests on, which can be of different moments; that the rows are the latest is not verified."
   | .state =>
     "A table of the closure keeps its content between the runs (an incremental table, or an operation that makes its table with CREATE TABLE IF NOT EXISTS and writes it). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
   | .zone =>

@@ -611,7 +611,7 @@ def judge (inv : Cli.Invocation) (r : Reading) : Cli.Outcome × Option TargetRep
         | [] =>
           match inv.get .target with
           | none => (.delivered, none)
-          | some t => judgeTarget r.extraction.content r.sameBranches t
+          | some t => if r.extraction.content.nodes.any (fun n => n.name == t && n.sentFor.isSome) then (.input (.artifact (sentTarget t)), none) else judgeTarget r.extraction.content r.sameBranches t
 
 /-- The report of a reading.
 
@@ -991,7 +991,9 @@ theorem judge_kind (inv : Cli.Invocation) (r : Reading) : readKind (judge inv r)
         · rfl
         · split
           · rfl
-          · exact judgeTarget_kind _ _ _
+          · split
+            · rfl
+            · exact judgeTarget_kind _ _ _
 
 /-- 題名: 操作 read の結果は、答えを届けた・呼び出し方の誤り・入力が使えない・対応範囲外のどれかである
 
@@ -1094,6 +1096,9 @@ theorem judge_delivered (inv : Cli.Invocation) (r : Reading)
           simp only [hu] at h ⊢
           refine ⟨trivial, trivial, (problems_eq_nil_iff _).1 hp, trivial, fun t ht => ?_⟩
           simp only [ht] at h ⊢
+          split at h
+          · cases h
+          rw [ite_eq_right ‹_›]
           unfold judgeTarget at h ⊢
           cases hr : resolveTarget r.extraction.content t with
           | error err => simp [hr] at h
@@ -1307,8 +1312,13 @@ theorem missing_result_judged (inv : Cli.Invocation) (r : Reading) (t x : String
         rcases hk with h | h <;> simp [missingResultKind, h]
       simp [this]
     exact List.ne_nil_of_mem this
-  have hj : judge inv r = judgeTarget r.extraction.content r.sameBranches t := by
+  have hj : (∃ m, (judge inv r).1 = .input (.artifact m)) ∨ judge inv r = judgeTarget r.extraction.content r.sameBranches t := by
     simp only [judge, hm, hc, (problems_eq_nil_iff _).2 hp, hu, ht]
+    split
+    · exact .inl ⟨_, rfl⟩
+    · exact .inr rfl
+  rcases hj with ⟨m, hj⟩ | hj
+  · exact ⟨⟨m, hj⟩, by rw [hj]; rfl⟩
   rw [hj]
   exact missing_result_unusable _ _ t x C hr hC hmiss
 

@@ -1877,19 +1877,78 @@ def Done.primaries (e : Done) (t : String) : List (Option (Option (List String))
   else if e.raw.name == t && (e.keys.isEmpty || e.raw.kind.computed) then [some none]
   else e.keys.map (GoogleSql.Tree.primaryOf? t)
 
-/-- 意味: 外部キーが、パイプラインのほかのノードの、その列の主キーが無いと分かるテーブルか、数か型の違う列を指すために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
-def keyFault? (done : List Done) : Option (String × String × String) :=
+/-- 意味: 契約に書かれた型の、長さと桁数を除いた名前を、解析器の型の名前にしたもの。表に無い型（ARRAY、STRUCT など）では「なし」。 -/
+def contractType? (written : String) : Option String :=
+  [("INT64", "INT64"), ("INT", "INT64"), ("INTEGER", "INT64"), ("BIGINT", "INT64"), ("SMALLINT", "INT64"), ("TINYINT", "INT64"), ("BYTEINT", "INT64"), ("FLOAT64", "DOUBLE"),
+    ("STRING", "STRING"), ("BOOL", "BOOL"), ("BOOLEAN", "BOOL"), ("NUMERIC", "NUMERIC"), ("DECIMAL", "NUMERIC"), ("BIGNUMERIC", "BIGNUMERIC"), ("BIGDECIMAL", "BIGNUMERIC"),
+    ("DATE", "DATE"), ("DATETIME", "DATETIME"), ("TIME", "TIME"), ("TIMESTAMP", "TIMESTAMP"), ("BYTES", "BYTES"), ("JSON", "JSON"), ("GEOGRAPHY", "GEOGRAPHY"), ("INTERVAL", "INTERVAL")].lookup
+      (String.ofList ((written.toList.takeWhile (· != '(')).filter (!·.isWhitespace))).toUpper
+
+/-- 意味: 文が加える外部キーが、パイプラインのほかのノードの、その列の主キーが無いと分かるテーブルか、数か型の違う列を指すために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def referenceFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => d.references.findSome? fun (to, places, types, cols) =>
     ((match cols with
       | none => some ("a foreign key to " ++ to ++ ", whose columns are not known here")
       | some cols => (none :: ((done.filter fun e : Done => e.raw.name != d.raw.name && e.makes to).flatMap fun e : Done => e.primaries to)).findSome? (GoogleSql.Tree.referenceFault? to cols places types)).map fun why =>
         (d.raw.name, "ALTER TABLE", why ++ "; declare the primary key in the node that makes the table, in every run that makes it anew"))
 
-/-- 意味: 外部キーの指すテーブルについての前提。ノードの名前との組。パイプラインのノードが、どの実行でもその主キーを残すと分かるなら無い。 -/
+/-- 意味: ノード `e` が作るテーブル `t` の列の、名前と型。スクリプトが残すものか、強制される契約のもの。どちらも無ければ「なし」。 -/
+def Done.keyColumns? (e : Done) (t : String) : Option (List (String × Option GoogleSql.Core.SqlType)) :=
+  ((e.leaves.find? (·.name == t)).map fun l => l.cols.map fun c => (c.1, c.2.sql?)).or
+    (if e.raw.name == t && !e.raw.contract.isEmpty then
+      some (e.raw.contract.map fun c => (String.ofList (c.name.toList.filter (· != '`')), (contractType? c.dataType).bind fun k => (GoogleSql.Tree.Ty.simple k).sql?))
+    else none)
+
+/-- The statement that is analysed does not show these keys, so that they are judged here, by the rules for a key that a statement adds (`GoogleSql.Tree.keyStep`).
+
+意味: ノード `d` の強制される契約の外部キー `k` を、BigQuery が受け付けないと分かる理由。無ければ「なし」。 -/
+def contractKey? (done : List Done) (d : Done) (k : Adapter.ForeignKey) : Option String :=
+  let cols := (d.keyColumns? d.raw.name).getD []
+  let types := k.columns.map fun c => (cols.find? fun x => GoogleSql.Tree.sameColumn x.1 c).bind (·.2)
+  let bare := "a foreign key to " ++ k.to ++ ", which has no primary key then"
+  (GoogleSql.Tree.foreignFault? d.raw.name k.to).or ((GoogleSql.Tree.keyColumnFault? cols k.columns).or
+    (if k.columns.length ≠ k.refers.length then some ("a foreign key with another number of columns than those of " ++ k.to ++ " it refers to")
+    else (done.filter (·.makes k.to)).findSome? fun e => match e.keyColumns? k.to with
+      | none => if (e.primaries k.to).contains (some none) then some bare else none
+      | some tcols =>
+        let places := k.refers.map fun c => match tcols.findIdx? (fun x => GoogleSql.Tree.sameColumn x.1 c) with
+          | some i => Int.ofNat i
+          | none => -1
+        (none :: e.primaries k.to).findSome? (GoogleSql.Tree.referenceFault? k.to tcols places types)))
+
+/-- 意味: ノードの文が、LIKE、COPY、CLONE で引き継いだと分かる主キーの列を、消すか、名前か型を変えるために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def movedKey? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => (d.keys.flatMap GoogleSql.Tree.movedTaken).findSome? fun (t, c, source) =>
+    if (done.filter (·.makes source)).any fun e => (e.primaries source).any fun p => ((p.bind id).getD []).any (GoogleSql.Tree.sameColumn c) then
+      some (d.raw.name, "ALTER TABLE", "drops, renames or converts the column " ++ c ++ " of " ++ t ++ ", which is a column of the primary key taken over from " ++ source ++ "; write DROP PRIMARY KEY before")
+    else none
+
+/-- 意味: ノードのキーのために、変換を断る理由（ノード、見出し、文）。文が加える外部キー（`referenceFault?`）、強制される契約の外部キー（`contractKey?`）、引き継いだ主キーの列を変える文（`movedKey?`）を調べる。無ければ「なし」。 -/
+def keyFault? (done : List Done) : Option (String × String × String) :=
+  (referenceFault? done).or ((done.findSome? fun d =>
+    (if d.raw.foreign.length > 64 then some "more than 64 foreign keys" else d.raw.foreign.findSome? (contractKey? done d)).map fun why =>
+      (d.raw.name, "constraint in an enforced contract", why)).or (movedKey? done))
+
+/-- 意味: パイプラインのノードが、どの実行でもテーブル `to` に主キーを残すと分かること。 -/
+def keyKept (done : List Done) (to : String) : Bool :=
+  (done.filter (·.makes to)).any fun e => let ps := e.primaries to; !ps.isEmpty && ps.all fun p => (p.bind id).isSome
+
+/-- 意味: パイプラインのノードが作るテーブル `t` に、どの実行でも主キーが無いと分かること。 -/
+def keyless (done : List Done) (t : String) : Bool :=
+  let es := done.filter (·.makes t)
+  !es.isEmpty && es.all fun e => let ps := e.primaries t; !ps.isEmpty && ps.all (· == some none)
+
+/-- The primary key of a contract stands in the analysed statement, which has the premise about the rows itself (`GoogleSql.Tree.declaredNotes`).
+
+意味: キーについての前提。ノードの名前との組。外部キーの指すテーブルについては、パイプラインのノードが、どの実行でもその主キーを残すと分かるなら無い。強制される契約の外部キーについては、行についての前提も挙げる。
+LIKE、COPY、CLONE で作ったテーブルについては、元に主キーが無いと分かるときのほかは、引き継いだキーの前提を挙げる。 -/
 def keyPremises (done : List Done) : List (String × String) :=
-  done.flatMap fun d => d.references.filterMap fun (to, places, _, cols) =>
-    let known := (done.filter (·.makes to)).any fun e => let ps := e.primaries to; !ps.isEmpty && ps.all fun p => (p.bind id).isSome
-    if known then none else some (d.raw.name, GoogleSql.foreignText ("that a statement of " ++ d.raw.name ++ " declares") to (((cols.bind fun cs => GoogleSql.Tree.columnsAt? cs places).getD []).map (·.1)))
+  done.flatMap fun d => (d.references.filterMap fun (to, places, _, cols) =>
+    if keyKept done to then none else some (d.raw.name, GoogleSql.foreignText ("that a statement of " ++ d.raw.name ++ " declares") to (((cols.bind fun cs => GoogleSql.Tree.columnsAt? cs places).getD []).map (·.1)))) ++
+    (if d.raw.foreign.isEmpty || !d.raw.keys.isEmpty then [] else [(d.raw.name, "On " ++ d.raw.name ++ ": " ++ GoogleSql.keysText)]) ++
+    ((d.raw.foreign.filter fun k => !keyKept done k.to).map fun k => (d.raw.name, GoogleSql.foreignText ("(" ++ ", ".intercalate k.columns ++ ")") k.to k.refers)) ++
+    (((d.keys.flatMap GoogleSql.Tree.tookKeys).eraseDups.filter fun x => !keyless done x.2).map fun x =>
+      (d.raw.name, GoogleSql.tookText x.1 x.2 (if keyKept done x.2 then [] else (d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups))
 
 /-- 題名: 渡せるノードの並びでは、外部キーの指すテーブルの列は分かっていて、キーの列と数も型も同じであり、それを作るほかのノードのどれについても、その列の主キーが無いとは分かっていない
 
@@ -1903,7 +1962,7 @@ def keyPremises (done : List Done) : List (String × String) :=
 theorem references_fit {done : List Done} (h : keyFault? done = none) {d : Done} (hd : d ∈ done) {r} (hr : r ∈ d.references) :
     ∃ cols, r.2.2.2 = some cols ∧ GoogleSql.Tree.referenceFault? r.1 cols r.2.1 r.2.2.1 none = none ∧
       ∀ e ∈ done, e.raw.name ≠ d.raw.name → e.makes r.1 = true → ∀ p ∈ e.primaries r.1, GoogleSql.Tree.referenceFault? r.1 cols r.2.1 r.2.2.1 p = none := by
-  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) r hr
+  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).1 d hd) r hr
   obtain ⟨to, places, types, cols⟩ := r
   dsimp only at h1 ⊢
   cases cols with
@@ -2790,15 +2849,20 @@ def Done.expects (drops : Bool) (d : Done) : List (String × Option GoogleSql.Tr
   (d.replaced.filter fun r => !(drops && d.opens && r.1 == d.raw.name)) ++
     if d.source.isUpdate then (d.leaves.filter fun t => t.name == d.raw.name && t.split.isSome).map fun t => (t.name, t.form) else []
 
+/-- A node that only says `CREATE TABLE IF NOT EXISTS` beside its query has the premise that this table is there before the run (`GoogleSql.Tree.ScopeTable.thereNotes`), so it leaves what it finds.
+
+意味: ノード `d` のスクリプトの後に見えるテーブル `t` が、前後の文の書くほかのテーブルで、始まるときに在ったまま、行も作り方も変えていないものであること。 -/
+def Done.passes (d : Done) (t : GoogleSql.Tree.ScopeTable) : Bool := !t.made && d.raw.beside.contains t.name && d.leavesAlone t.name
+
 /-- **The next run finds what this one leaves.** `CREATE OR REPLACE TABLE t … PARTITION BY a; DROP TABLE t; CREATE TABLE t … PARTITION BY b` succeeds once and fails in the
 next run, whose first statement replaces a table partitioned by `b`. The second table may as well be left by another operation. A table with a partitioning that can differ
 from run to run, copied by another node, makes the copy differ too; so such a copy is refused as well.
 
 意味: 1 回の実行が残すテーブルの分割とクラスタ化が、次の実行のどれかの文が求めるものと違うか、実行ごとに違いうるために、変換を断る理由（ノード、見出し、文）。残すのが、求めるノードとは別の
-ノードでもよい。テーブルの名前は、大文字と小文字を区別しないデータセットもあるので、区別せずに比べる。無ければ「なし」。 -/
+ノードでもよい。始まるときに在るテーブルの分割とクラスタ化が、求めるとおりであることを、求めるノードが前提に挙げている（`replaceableText`）なら、見つけたテーブルをそのままにするだけのノード（`Done.passes`）は、残すものに数えない。テーブルの名前は、大文字と小文字を区別しないデータセットもあるので、区別せずに比べる。無ければ「なし」。 -/
 def splitFault? (drops : Bool) (done : List Done) : Option (String × String × String) :=
   let left := done.flatMap (·.leaves)
-  (done.findSome? fun d => ((d.expects drops).find? fun r => left.any fun t => fold t.name == fold r.1 && (r.2.isNone || decide (t.form ≠ r.2))).map fun r =>
+  (done.findSome? fun d => ((d.expects drops).find? fun r => done.any fun e => e.leaves.any fun t => fold t.name == fold r.1 && !(e.passes t && d.notes.contains (replaceableText r.1)) && (r.2.isNone || decide (t.form ≠ r.2))).map fun r =>
     (d.raw.name, "CREATE TABLE", r.1 ++ " with another partitioning or clustering at the end of a run than the statements ask for at the start of the next one, or with one that can differ from run to run " ++
       "(a variable or the current time in the clause): the next run can fail, because BigQuery refuses to replace a table by one with another partitioning or clustering. Write the same PARTITION BY and CLUSTER BY, or DROP TABLE IF EXISTS before the first statement that makes the table")).or
   (done.findSome? fun d => (d.assumed.find? fun x => left.any fun t => fold t.name == fold x.1 && t.form.isNone).map fun x =>
@@ -2806,7 +2870,7 @@ def splitFault? (drops : Bool) (done : List Done) : Option (String × String × 
 
 /-- **What a run leaves is what the next one asks for.**
 
-題名: 1 回の実行がテーブルを残すなら、その分割とクラスタ化は、どのノードの CREATE OR REPLACE TABLE が次の実行の始まりに求めるものとも同じで、実行ごとに違いうるものでもない
+題名: 1 回の実行がテーブルを残すなら、その分割とクラスタ化は、どのノードの CREATE OR REPLACE TABLE が次の実行の始まりに求めるものとも同じで、実行ごとに違いうるものでもない。残すノードが、見つけたテーブルをそのままにしただけなら、求めるノードが、見つけるテーブルの分割とクラスタ化を前提に挙げていてもよい
 
 テーブルの名前は、大文字と小文字を区別せずに比べる。違えば、変換は断る。スクリプトの外のテーブルから引き継いだ分割とクラスタ化は、元が同じテーブルなら、同じとする。
 
@@ -2824,12 +2888,14 @@ def splitFault? (drops : Bool) (done : List Done) : Option (String × String × 
 * `t` — `d'` のスクリプトの後に見える、同じ名前のテーブル -/
 theorem split_sound {drops : Bool} {done : List Done} (h : splitFault? drops done = none) {d d' : Done} (hd : d ∈ done) (hd' : d' ∈ done)
     {r : String × Option GoogleSql.Tree.SplitForm} (hr : r ∈ d.expects drops) {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d'.leaves) (hn : fold t.name = fold r.1) :
-    t.form = r.2 ∧ r.2.isSome = true := by
+    (t.form = r.2 ∧ r.2.isSome = true) ∨ (d'.passes t = true ∧ replaceableText r.1 ∈ d.notes) := by
+  by_cases hq : (d'.passes t && d.notes.contains (replaceableText r.1)) = true
+  · exact .inr ⟨(Bool.and_eq_true_iff.1 hq).1, List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hq).2⟩
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).1 d hd)) r hr
   simp only [List.any_eq_true, not_exists, not_and] at this
-  have := this t (List.mem_flatMap.2 ⟨d', hd', ht⟩)
-  simp only [hn, beq_self_eq_true, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none, not_or, Decidable.not_not] at this
-  exact ⟨this.2, Option.isSome_iff_ne_none.2 this.1⟩
+  have := this d' hd' t ht
+  simp only [hn, beq_self_eq_true, Bool.eq_false_iff.2 hq, Bool.not_false, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none, not_or, Decidable.not_not] at this
+  exact .inl ⟨this.2, Option.isSome_iff_ne_none.2 this.1⟩
 
 /-! ### A contract never stands in the place of a definition -/
 
@@ -2879,13 +2945,6 @@ def openFault? (done : List Done) : Option (String × String × String) :=
       [d.raw.name, GoogleSql.Core.after d.raw.name].any (x.source.readsOpen · d.raw.filterOn (x.raw.name == d.raw.name))).map fun x =>
         (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition on the partitioning column, so that BigQuery refuses the query. "
           ++ "Write a condition on the partitioning column" ++ (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " there")
-
-/-- 意味: 契約に書かれた型の、長さと桁数を除いた名前を、解析器の型の名前にしたもの。表に無い型（ARRAY、STRUCT など）では「なし」。 -/
-def contractType? (written : String) : Option String :=
-  [("INT64", "INT64"), ("INT", "INT64"), ("INTEGER", "INT64"), ("BIGINT", "INT64"), ("SMALLINT", "INT64"), ("TINYINT", "INT64"), ("BYTEINT", "INT64"), ("FLOAT64", "DOUBLE"),
-    ("STRING", "STRING"), ("BOOL", "BOOL"), ("BOOLEAN", "BOOL"), ("NUMERIC", "NUMERIC"), ("DECIMAL", "NUMERIC"), ("BIGNUMERIC", "BIGNUMERIC"), ("BIGDECIMAL", "BIGNUMERIC"),
-    ("DATE", "DATE"), ("DATETIME", "DATETIME"), ("TIME", "TIME"), ("TIMESTAMP", "TIMESTAMP"), ("BYTES", "BYTES"), ("JSON", "JSON"), ("GEOGRAPHY", "GEOGRAPHY"), ("INTERVAL", "INTERVAL")].lookup
-      (String.ofList ((written.toList.takeWhile (· != '(')).filter (!·.isWhitespace))).toUpper
 
 /-- 意味: 契約の列 `c` と、クエリの列の型 `t` が、違うと分かること。 -/
 def otherType (c : Adapter.ContractColumn) (t : GoogleSql.Tree.Ty) : Bool :=

@@ -120,7 +120,7 @@ def judge (inv : Cli.Invocation) (r : Reading) : Cli.Outcome × Option TargetRep
         | [] =>
           match inv.get .target with
           | none => (.delivered, none)
-          | some x => judgeTarget t order r.extraction.content r.sameBranches x
+          | some x => if r.extraction.content.nodes.any (fun n => n.name == x && n.sentFor.isSome) then (.input (.artifact (Adapter.sentTarget x)), none) else judgeTarget t order r.extraction.content r.sameBranches x
 
 end Judge
 

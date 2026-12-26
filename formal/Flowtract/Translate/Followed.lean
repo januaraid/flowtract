@@ -716,34 +716,6 @@ theorem step_needs {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   unfold crossFault? at hc
   exact (needs_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he hx hn hy).imp id (.imp id fun h timed ht hm => hd.taken (h timed ht hm))
 
-/-- 題名: 渡された変換では、どのノードが残すテーブルも、どのノードが次の実行の始まりに求めるもの（`Done.expects`）とも、分割とクラスタ化が同じである。dbt で、ツールが前もって比べて消す自分のテーブルは、求めるものに入らない
-
-`done` のそれぞれは、送るスクリプトの最後に見えるテーブルと、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルの、すべてを持つ（`Finished`、`Kept`）。どの文が
-何を求めるかは `step_asked` が述べる。テーブルの名前は、大文字と小文字を区別せずに比べる。
-
-述べていないこと: dbt のノードで、ツールが自分のテーブルを作る文の前に何も送らないとき、その文が自分のテーブルに求めること。dbt は、分割かクラスタ化の違う自分のテーブルを、作る前に消す。分割とクラスタ化を引き継いだ、外のテーブルが、実行と実行の間に変わらないこと。ほかの誰かが、その間にテーブルを作り直さないこと。
-
-変数:
-* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
-* `i` — シェルが渡したもの全体
-* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
-* `d` — 渡された変換
-* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
-* `ds` — 記述子
-* `done` — 読み終えたノードの並び
-* `e` — 求めるノード。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
-* `e'` — 残すノード。`e` と同じでもよい
-* `r` — 始まるときに在るテーブルと、求める分割とクラスタ化
-* `t` — `e'` のスクリプトの後に見える、同じ名前のテーブル -/
-theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, ∀ e' ∈ done, ∀ r ∈ e.expects f.static.drops, ∀ t ∈ e'.leaves, fold t.name = fold r.1 → t.form = r.2 ∧ r.2.isSome = true := by
-  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  refine ⟨f, ds, done, hf.report, hds, hd, fun e he e' he' r hr t ht hn => ?_⟩
-  obtain ⟨_, hc, -⟩ := hd.fits
-  unfold crossFault? at hc
-  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).2 he he' hr ht hn
-
 /-- 題名: 渡された変換のどのスクリプトでも、始まるときに在るかもしれないテーブルを置き換える CREATE OR REPLACE TABLE が求める分割とクラスタ化は、読み終えたノードが、求めるものとして持つ
 
 そのような文は、CLONE でも一時テーブルでもなく、スクリプトがその前に作っても消してもいないテーブルを置き換えるものである（`Tree.Scope.Meets`）。求めるものは、文が作るテーブルの分割とクラスタ化で
@@ -904,6 +876,36 @@ theorem replaceable_toConfirm (w : String) : GoogleSql.Tree.toConfirm (replaceab
 theorem conflict_toConfirm (us : List String) (w : String) : GoogleSql.Tree.toConfirm (conflictText us w) = true := by
   refine GoogleSql.Tree.letter_toConfirm (c := 'W') ?_ rfl
   simp only [conflictText, String.toList_append, List.append_assoc]; rfl
+
+/-- 題名: 渡された変換では、どのノードが残すテーブルも、どのノードが次の実行の始まりに求めるもの（`Done.expects`）とも、分割とクラスタ化が同じである。dbt で、ツールが前もって比べて消す自分のテーブルは、求めるものに入らない。残すノードが、見つけたテーブルを `CREATE TABLE IF NOT EXISTS` でそのままにしただけなら、求めるノードが見つけるテーブルの分割とクラスタ化を、外部で確認する前提に載せていてもよい
+
+`done` のそれぞれは、送るスクリプトの最後に見えるテーブルと、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルの、すべてを持つ（`Finished`、`Kept`）。どの文が
+何を求めるかは `step_asked` が述べる。テーブルの名前は、大文字と小文字を区別せずに比べる。
+
+述べていないこと: dbt のノードで、ツールが自分のテーブルを作る文の前に何も送らないとき、その文が自分のテーブルに求めること。dbt は、分割かクラスタ化の違う自分のテーブルを、作る前に消す。分割とクラスタ化を引き継いだ、外のテーブルが、実行と実行の間に変わらないこと。ほかの誰かが、その間にテーブルを作り直さないこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 求めるノード。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
+* `e'` — 残すノード。`e` と同じでもよい
+* `r` — 始まるときに在るテーブルと、求める分割とクラスタ化
+* `t` — `e'` のスクリプトの後に見える、同じ名前のテーブル -/
+theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ e' ∈ done, ∀ r ∈ e.expects f.static.drops, ∀ t ∈ e'.leaves, fold t.name = fold r.1 →
+        (t.form = r.2 ∧ r.2.isSome = true) ∨ (e'.passes t = true ∧ (e.raw.name, replaceableText r.1) ∈ d.statementPremises) := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he e' he' r hr t ht hn => ?_⟩
+  obtain ⟨_, hc, -⟩ := hd.fits
+  unfold crossFault? at hc
+  obtain ⟨_, _, _, hp, _⟩ := hd.read e he
+  exact (split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).2 he he' hr ht hn).imp_right fun hq => ⟨hq.1, hp _ hq.2 (replaceable_toConfirm _)⟩
 
 /-- **What has to be confirmed about the tables written beside a node is delivered.**
 

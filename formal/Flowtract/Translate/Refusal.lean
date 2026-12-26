@@ -405,7 +405,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
 theorem script_rejection_refused {t : Desk} {j k : Nat} {s s' : GoogleSql.Tree.Scope} {pre post : List GoogleSql.Tree.Script.Item} {cs}
     (h : Items t j k s pre cs s') {it : GoogleSql.Tree.Script.Item} {r : Request} (hr : t.statement j (k + pre.length) s' it = .ok r) {a : Response}
     {payload : ByteArray} (hf : t.responses.find? (·.id == r.id) = some a) (ha : a.reply = .answer 1 payload) (needed : List Request) :
-    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem it (payloadText payload)) (payloadText payload) := by
+    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem t.node it (payloadText payload)) (payloadText payload) := by
   induction h with
   | nil =>
     simp only [List.nil_append, Desk.items]

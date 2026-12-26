@@ -501,7 +501,7 @@ def dbt_settings(m):
 
 def dbt_hook_jinja(m):
     m["nodes"]["model.shop.valid_orders"]["config"]["post-hook"] = [
-        {"sql": "INSERT INTO `flowtract-fixture`.mart.run_log (event) VALUES ('{{ invocation_id }}')",
+        {"sql": "INSERT INTO `flowtract-fixture`.mart.run_log (event) VALUES ('{{ run_started_at }}')",
          "transaction": True, "index": None}]
 
 
@@ -565,7 +565,7 @@ def dbt_cases():
              "model.shop.valid_orders has tags, labels, `cluster_by`, `persist_docs`, a `sql_header` "
              "and an enforced contract with data types and a NOT NULL column.", dbt_settings)
     dbt_both("hook-rendered-at-run-time",
-             "model.shop.valid_orders has a post-hook with `{{ invocation_id }}`: the text that is "
+             "model.shop.valid_orders has a post-hook with `{{ run_started_at }}`: the text that is "
              "sent is known only when the model runs.", dbt_hook_jinja)
     dbt_both("own-config-key",
              "model.shop.valid_orders has the config key `shop_owner`, which the project invented.",

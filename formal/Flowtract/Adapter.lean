@@ -287,6 +287,8 @@ structure RawNode where
   contract : List ContractColumn := []
   /-- 意味: 契約の主キーを、このノードのテーブルを作る文に書く形にしたもの（`contractColumns`）。無ければ空。 -/
   keys : List String := []
+  /-- 意味: 契約の外部キー。解析する文には書かれない。すべてのノードを読んだ後に、文が加えるキーと同じ規則で確かめる（`Translate.keyFault?`）。 -/
+  foreign : List ForeignKey := []
   /-- 意味: ツールが、テーブルかビューを作る前にクエリの列と比べる列の一覧（強制される dbt の契約）。比べなければ空。ビューでは、`contract` と違い、作る文には書かれない。 -/
   compared : List ContractColumn := []
   /-- The partition expiration the node gives its table: the rows of a partition that is old enough can disappear at any time.

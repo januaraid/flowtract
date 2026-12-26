@@ -119,7 +119,7 @@ def readTables (r : Result) : Std.HashSet String :=
 スキーマを求める。契約が名前を挙げるモデルとルーチンには求めない（クエリがテーブルとして読むと分かっているときは求める）。 -/
 def withoutSchema {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let nodes := r.nodes.filter (·.sort != .test)
-  let needed := Lookup.setOf (nodes.flatMap fun n => n.reads ++ n.unread)
+  let needed := Lookup.setOf (nodes.flatMap fun n => n.reads ++ n.unread ++ n.beside)
   let named := Lookup.setOf (nodes.flatMap fun n => n.parts.flatMap (·.reads))
   (externalInputs b).filter fun s => needed.contains s && !b.project.schemas.contains s &&
     (named.contains s || !Translate.isExternal b.project.contracts s)
