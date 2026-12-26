@@ -91,22 +91,6 @@ theorem alterOf_within {s : Scope} {place : Option String} {name : String} {quie
   · dsimp only
     stays
 
-theorem setOf_within {s : Scope} {declared : Bool} {names : List String} {q : Stmt} : Stays s.within (s.setOf declared names q) := by
-  unfold Scope.setOf
-  dsimp only
-  stays
-
-theorem holdZone_within {s : Scope} {q : Stmt} : Stays s.within (s.holdZone q) := by
-  unfold Scope.holdZone
-  dsimp only
-  split
-  · split
-    · exact stays_notCovered
-    · refine stays_ok ?_
-      unfold Scope.inZone
-      rw [unzoned_within]
-  · exact stays_refuse
-
 theorem begun_within (s : Scope) (n : String) (os : List RawOption) :
     (if demandsFilter os then { s.fades n os with notes := (s.fades n os).notes ++ [filterNote n] } else s.fades n os).within = s.within := by
   split <;> exact fades_within s n os
@@ -162,32 +146,10 @@ theorem commands_within {s : Scope} {place : Option String} {joined : List (Col 
       | (dsimp only; split <;> exact stays_ok (relies_within s _ _))
 
 theorem steps_within {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} (hk : ∀ b u, it.kind ≠ .transaction b u) :
-    Stays s.within (it.steps s m read) := by
-  unfold Script.Item.steps
-  dsimp only
-  split
-  · split
-    · exact setOf_within
-    · exact stays_refuse
-  · refine stays_ok ?_
-    split <;> rfl
-  · exact stays_ok rfl
-  · rename_i h; exact absurd h (hk _ _)
-  · refine stays_ok ?_
-    unfold Scope.inZone
-    rw [unzoned_within]
-  · exact stays_bind fun _ _ => stays_bind fun _ _ => holdZone_within
-  · refine stays_bind fun a _ => stays_bind fun b hb => ?_
-    split
-    · exact stays_bind fun _ _ r e => by cases e; exact commands_within b hb
-    · intro r e; cases e; exact commands_within b hb
-  · exact stays_bind fun _ _ => stays_bind fun _ _ => setOf_within
-  · exact stays_bind fun _ _ => stays_bind fun _ _ => setOf_within
-  · exact stays_bind fun _ _ => stays_bind fun _ _ => stays_bind fun _ _ => setOf_within
-  · refine stays_bind fun _ _ => stays_bind fun _ _ => ?_
-    split
-    · exact setOf_within
-    · exact stays_notCovered
+    Stays s.within (it.steps s m read) := fun _ h => by
+  obtain ⟨_, _, y, h1, h2⟩ | ⟨_, h1⟩ := steps_from h
+  · rw [h2]; exact commands_within y h1
+  · exact h1 hk
 
 private theorem single {l : List NowKind} (h : l.length ≤ 1) : ∀ a ∈ l, ∀ b ∈ l, a = b := by
   match l with
@@ -212,15 +174,8 @@ private theorem read_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} 
   split at h2
   · cases h2
   cases h2
-  obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
-  obtain ⟨os, -, h6⟩ := bind_ok.1 h4
-  dsimp only at h6
-  have e : y.2 = z.2 := by
-    repeat' first
-      | (cases h6; rfl)
-      | (cases h6; done)
-      | split at h6
-  exact ⟨by simpa using hm, z, h3, by rw [← e, ← unzoned_within y.2]⟩
+  obtain ⟨_, _, z, h3, rfl⟩ := effect_passed h1
+  exact ⟨by simpa using hm, z, h3.steps, by dsimp only; rw [← unzoned_within z.2]⟩
 
 /-- 意味: 文の答え `m` が使う、現在の時刻の種類。文から呼ぶ、スクリプトの関数の本体の中のものも入る。 -/
 def Scope.clocks (s : Scope) (m : Msg) : List NowKind := nowKinds (inlined s.funs m)
