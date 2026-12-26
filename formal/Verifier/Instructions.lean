@@ -100,6 +100,11 @@ def modelRowLine (t : Schema.Table) : String :=
     (if kept.isEmpty then "(no column with value semantics)" else ", ".intercalate kept) ++
     (if dropped.isEmpty then "" else "; not in the model (no value semantics): " ++ ", ".intercalate dropped)
 
+/-- The line of an input of the model; for a reading after a write of the same node with what a proof and an assumption must not forget. -/
+def inputRowLine (d : Translate.Delivered) (t : Schema.Table) : String :=
+  modelRowLine t ++ (if readAfterWrite d t.table then
+    ". An earlier statement of the same node has written this table in the same run: the rows it wrote are normally there, but others can delete them in between, so the goal is about any rows. Never assume that they are not there" else "")
+
 /-- A value of a type as Lean source, for an example of a row. -/
 partial def sampleValue : GoogleSql.Core.SqlType → String
   | .bool => "Value.bool false"
@@ -236,7 +241,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "* If the pipeline can fail on an admissible input, this goal is false: do not force a proof (see \"Rules\"). An assumption about the input data that excludes the failure is a change of the requirement system.",
         "* **A WHERE filter does not make a failing select-list expression safe.** " ++ droppedRowLimit ++ " So for a query like `SELECT x + 1 … WHERE x < 100` normal execution is not provable without an assumption that bounds `x` on every row of the input (not only on the rows the filter keeps).",
         "* Rows of the input tables in the model (the columns a proof addresses by position; `inputsConform_iff` gives `h : InputRow t r` for a row `r` of the declared table `t`: `h.stored.typed : r.Typed <the types in this order>`, `h.notNull : i ∈ requiredColumns t → r[i]? ≠ some none`, and `h.modes` is the check of all declared modes, the REQUIRED fields inside a STRUCT included). That a column marked REQUIRED holds no NULL, and that there is no NULL array and no array with a NULL element, is a premise of every goal, generated from the declared schema; it is not listed among the stated assumptions and need not be stated. `Value.int_cases` and `Value.bool_cases` give the value of a typed column. Every other column, and every column of the target and of an intermediate table, may hold NULL:"] ++
-        i.model.inputs.map (fun t => "  " ++ modelRowLine t) ++
+        i.model.inputs.map (fun t => "  " ++ inputRowLine i.translation t) ++
         (if i.model.states.isEmpty then [] else
           ["* Tables that keep their content between runs, with the columns they have where they exist before the run:"] ++
           i.model.states.map (fun t => "  " ++ modelRowLine t)) ++ [""]))
@@ -653,7 +658,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "",
       "The list of assumptions is the one the goal is stated under (see \"What to prove\"), all of it: the common assumptions and the individual ones of this proposition; for normal execution all stated assumptions. An input that violates one of them, or a row the declared schema does not permit, is no counterexample.",
       ""] ++
-     (i.model.inputs.map modelRowLine) ++
+     (i.model.inputs.map (inputRowLine i.translation)) ++
      (if i.model.states.isEmpty then [] else
        ["", "Tables that keep their content between runs. List one in `inputs` with its rows **before** the run if it is there (an empty list of rows: it is there and empty); leave it out if it does not exist yet. `refresh := [\"<table>\"]` makes the run a full refresh of it, where the project permits one:"] ++ i.model.states.map modelRowLine) ++
      ["",

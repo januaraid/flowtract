@@ -407,7 +407,7 @@ theorem holdZone_beside {s : Scope} {q : Stmt} {x : List Original × Scope} (h :
 carried over to every statement of a script by this one theorem, so that a new kind of item is one more case here and nowhere else.
 
 意味: 文がすること（`Script.Item.steps`）を読んだ後に見えるものは、行かテーブルを変える文を読んだ後のものか、`Scope.Beside` のとおり、前とほとんど変わらないものである。 -/
-theorem steps_from {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} {x : List Original × Scope} (h : it.steps s m read = .ok x) :
+theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} {x : List Original × Scope} (h : it.steps env s m read = .ok x) :
     (∃ (r : RawStmt) (joined : List (Col × String)) (y : List Command × Scope), r.commands s it.place joined = .ok y ∧ x.2 = y.2) ∨
       (s.Beside x.2 ∧ ((∀ b u, it.kind ≠ .transaction b u) → x.2.within = s.within)) := by
   have same : s.Beside s := ⟨fun _ h => h, rfl, rfl, rfl⟩
@@ -443,7 +443,7 @@ theorem steps_from {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (R
     exact .inr ((holdZone_beside h).imp_right fun h _ => h)
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
-    exact .inl ⟨r, joined, y, h1, by cases h; rfl⟩
+    exact .inl ⟨_, _, y, h1, by cases h; rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
@@ -463,7 +463,7 @@ theorem steps_from {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (R
     · exact .inr (set h)
     · cases h
 
-theorem steps_noted {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Retains s.notes (it.steps s m read) := fun _ h => by
+theorem steps_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Retains s.notes (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h
   · rw [h2]; exact commands_noted y h1
   · exact h1.notes
@@ -623,13 +623,13 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
     exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
   all_goals cases hx
 
-theorem steps_kinds {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.kinds s.kinds (it.steps s m read) := fun _ h => by
+theorem steps_kinds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.kinds s.kinds (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h
   · rw [h2]; exact commands_kinds y h1
   · exact fun _ hk => h1.kinds ▸ hk
 
 theorem item_passes {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
-    ∃ x, it.steps s m (it.raw env s) = .ok x ∧ x.2.notes ⊆ r.2.notes ∧ x.2.kinds ⊆ r.2.kinds := by
+    ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ x.2.notes ⊆ r.2.notes ∧ x.2.kinds ⊆ r.2.kinds := by
   obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, hn, -, rfl⟩ := read_passed h
   refine ⟨(raw, z.2), p.steps, fun t ht => ?_, fun t ht => ?_⟩
   · exact hn (by rw [unzoned_noted]; exact ht)
@@ -641,7 +641,7 @@ theorem item_passes {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
 
 意味: 読めた文 `it` の後に見えるものには、文がすることを読んだとき（`Script.Item.steps`）の記録がすべて残り、その記録には、文の前の記録がすべて残っている。 -/
 theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
-    ∃ x, it.steps s m (it.raw env s) = .ok x ∧ s.notes ⊆ x.2.notes ∧ x.2.notes ⊆ r.2.notes :=
+    ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ s.notes ⊆ x.2.notes ∧ x.2.notes ⊆ r.2.notes :=
   let ⟨x, h1, h2, _⟩ := item_passes h
   ⟨x, h1, steps_noted x h1, h2⟩
 
@@ -652,7 +652,7 @@ theorem item_kinds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
 /-- What reading the statement `st` itself gave is there after the statement. -/
 theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     {cs : List Command} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined))
-    (hc : st.commands s it.place joined = .ok (cs, s')) : s'.notes ⊆ r.2.notes ∧ s'.kinds ⊆ r.2.kinds := by
+    (hc : (st.coded env s.target).commands s it.place joined = .ok (cs, s')) : s'.notes ⊆ r.2.notes ∧ s'.kinds ⊆ r.2.kinds := by
   obtain ⟨x, h1, h2, h3⟩ := item_passes h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -684,7 +684,8 @@ theorem item_object {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
   cases hr.symm.trans e1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
-  exact (commands_object e2 hx).imp_left fun hx => (item_after h hk hr e2).2 hx
+  have hs : st.coded env s.target = st := coded_same fun f e => by subst e; cases hx
+  exact (commands_object (hs ▸ e2 : st.commands s it.place joined = _) hx).imp_left fun hx => (item_after h hk hr e2).2 hx
 
 /-- 題名: スクリプトの文を 1 つ読んでも、それまでに記録した、外部で確認することは、どれも失われない
 
@@ -714,11 +715,11 @@ theorem item_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
 * `s'` — 直した後に見えるもの -/
 theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     {cs : List Command} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined))
-    (hc : st.commands s it.place joined = .ok (cs, s')) : ∀ t ∈ s'.notes, t ∈ r.2.notes :=
+    (hc : (st.coded env s.target).commands s it.place joined = .ok (cs, s')) : ∀ t ∈ s'.notes, t ∈ r.2.notes :=
   fun _ ht => (item_after h hk hr hc).1 ht
 
 theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (h0 : r.1 = []) :
-    ∃ x, it.steps s m (it.raw env s) = .ok ([], x) := by
+    ∃ x, it.steps env s m (it.raw env s) = .ok ([], x) := by
   obtain ⟨os, ds, raw, ws, ⟨bs, x⟩, p, _, _, _, _, _, hn, -, rfl⟩ := read_passed h
   cases List.map_eq_nil_iff.1 h0
   cases behind_nil p.behind
@@ -743,7 +744,7 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   simp only [hk] at h1
   obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
-  refine ⟨st, joined, e1, fun t ht => item_passed h hk e1 e2 t (commands_passed e2 t ht), fun h0 => ?_⟩
+  refine ⟨st, joined, e1, fun t ht => item_passed h hk e1 e2 t (commands_passed e2 t ((coded_notes env s.target st s it.place).1 ▸ ht)), fun h0 => ?_⟩
   clear h1
   obtain ⟨x, h1⟩ := item_steps_silent h h0
   unfold Script.Item.steps at h1
@@ -754,7 +755,9 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   cases e2.symm.trans e2'
   have e : cs = [] := List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
   subst e
-  exact (commands_silent e2).imp id fun ⟨h1, h2⟩ => ⟨h1, fun t ht => item_passed h hk e1 e2 t (h2 t ht)⟩
+  have hs := commands_silent e2
+  rw [(coded_notes env s.target st s it.place).2] at hs
+  exact (hs.imp_left coded_function).imp id fun ⟨h1, h2⟩ => ⟨h1, fun t ht => item_passed h hk e1 e2 t (h2 t ht)⟩
 
 /-- A part that is not read is said to be there. -/
 theorem item_unread {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hk : it.kind = .passed true) :

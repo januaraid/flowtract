@@ -81,11 +81,13 @@ reading_phrase rwPlaced (s : Tree.Scope) (sql : String) (m : Proto.Msg) : "SQL {
 reading_phrase rwAsking (env : Tree.Env) : "{env}に、変数と、残した呼び出しを加えたもの" := env.withVariables
 reading_phrase rwItemSql (it : Tree.Script.Item) : "{it}の、解析器に渡す SQL" := it.sql
 reading_phrase rwFunctionBody (m : Proto.Msg) : "関数を作る文の答え{m}の中の、本体の式（関数を作る文でなければ値なし）" := Tree.functionBody? m
+reading_phrase rwHandsOver (f : Tree.ScopeFun) : "{f}の本体が、名前の付いた相手 1 つを、すべての引数で、書かれた順に呼び出すだけのものかどうか" := f.handsOver
+reading_phrase rwCodeBody (c : String × Int) (ns : List String) (ts : List Tree.Ty) (r : Tree.Ty) : "名前と番号が{c}の相手を、引数{ns}（型：{ts}）で呼び出す式（結果の型：{r}）" := Tree.codeBody c ns ts r
 reading_phrase rwFollows (env kenv : Tree.Env) (f : Tree.ScopeFun) (b : Proto.Msg) (cs : List Tree.CallSite) :
     "{f}の、中の呼び出し{cs}を呼ばれる関数の本体に置き換えた後の本体に、書かれた本体{b}に許される結果が、どれも許される（読むときに尋ねること：{env}、書かれた本体では：{kenv}）"
   note "呼び出しは、引数を計算してから、その値の上で、呼ばれる関数の本体を計算する。本体が読めない関数については、何も述べない。" := f.Follows env kenv b cs
 
-reading_names Flowtract.GoogleSql.Tree.item_inner : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "f" => "関数", "kept" => "書かれた本体"
+reading_names Flowtract.GoogleSql.Tree.item_inner : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "f" => "関数", "kept" => "書かれた本体", "call" => "契約の相手"
 
 /-! ## The statements written for conditions (`GoogleSql.Tree.Script.Aim`) -/
 

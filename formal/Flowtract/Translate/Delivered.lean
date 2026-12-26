@@ -317,6 +317,13 @@ def rowsVisibleText : String := Ask.full rowsVisibleAsks
 def stateBeforeRunText : String :=
   "This is an assumption about rows that are there before the run. It has to hold before every run the result is used for, not only before this one. A proof that uses it says nothing about runs that start from other rows. This report does not determine whether a run leaves rows that satisfy it again: that needs a proved proposition whose statement contains the property (the theorem Flowtract.Verify.Program.after_every_run states what then follows)."
 
+/-- What an assumption about rows a statement finds after the node itself has written them is about. It stands with, not instead of, what an assumption about the rows
+before the run says, so that one text has both.
+
+意味: ノード自身が同じ実行で書いた後の読み取りについて作成者が述べた前提に、`stateBeforeRunText` の代わりに添える文。 -/
+def stateAfterWriteText : String :=
+  "This is an assumption about rows that a statement finds in a table which an earlier statement of the same node has written in the same run (and, where it is about other readings of the table as well, about the rows that are there before the run). The rows that the node has just written are then normally there: an assumption that excludes them is false in practice, and a proof that uses it says nothing about real runs. Flowtract cannot find this out: others write the table too and can delete rows in between, so any rows may be found, and the assumption is not compared with what the node wrote. It has to hold at that moment of every run the result is used for."
+
 /-- What an assumption that names the moment of the run may do.
 
 意味: 実行の時点を名指しする前提に、必ず添える文。前提は入力と時点の両方についてのもので、時点の範囲を狭めることがある。 -/

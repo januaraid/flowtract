@@ -53,8 +53,8 @@ reading_phrase flMade (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) 
     (ops : List (Tree.Control.Op Tree.Part)) (cs : List Tree.Cut) :
     "スクリプト{sql}（構文木：{m}、もとの文字列：{w}、宣言：{d}）から作った{its}の、途中のものは、回数を書き入れた{p}、書き並べた{ops}、切り出した{cs}である" := Tree.Script.Made d w sql m its p ops cs
 reading_phrase flReads (sql : String) (c : Tree.Cut) (t : String) : "{c}の、スクリプト{sql}に書かれたままの文字列は{t}である" := Tree.Cut.Reads sql c t
-reading_phrase flAround (n : Adapter.RawNode) (p : String) (s : Tree.Scope) (ts : List String) : "{p}の実行で送る文字列{ts}は、{n}のジョブを順に並べ、書かれた SQL を、書かれたとおり、テーブルに書く文の前か後か、別のジョブに置いたものである（最初の文の前に見えるもの：{s}）"
-  note "テーブルに書く文は、ノードの宣言から書いたものである。更新の文は、最初の文の前に見える自分のテーブルの、列の名前で書いてある。空白だけのものは除いてある。" := Translate.SentAround n p s ts
+reading_phrase flAround (o : List Tree.ScopeTable) (n : Adapter.RawNode) (p : String) (s : Tree.Scope) (ts : List String) : "{p}の実行で送る文字列{ts}は、{n}のジョブを順に並べ、書かれた SQL を、書かれたとおり、テーブルに書く文の前か後か、別のジョブに置いたものである（最初の文の前に見えるもの：{s}、そのうち文が書いてよいほかのテーブル：{o}）"
+  note "テーブルに書く文は、ノードの宣言から書いたものである。更新の文は、最初の文の前に見える自分のテーブルの、列の名前で書いてある。空白だけのものは除いてある。" := Translate.SentAround o n p s ts
 reading_phrase flKeepsSplit (s s' : Tree.Scope) (st : Tree.RawStmt) : "{s}の後に{s'}を残す{st}が、在るテーブルの分割とクラスタ化を変えない"
   note "置き換える、CLONE でない CREATE OR REPLACE TABLE では、分割とクラスタ化が分かっていて同じである。ALTER TABLE は、それに使われていると分かる列に触れない。" := Tree.KeepsSplit s s' st
 reading_phrase flTemporary (m : Proto.Msg) : "答え{m}が一時的な関数を作るものかどうか" := Translate.forThisJob m
@@ -126,6 +126,12 @@ reading_names Flowtract.GoogleSql.Tree.item_object : "env" => "読み取りの�
   "st" => "書かれた文", "joined" => "結合の列", "x" => "呼ばれた対象"
 reading_names Flowtract.Translate.step_replaced : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "求めるノード", "e'" => "残すノード", "r" => "求めるもの", "t" => "残るテーブル"
+reading_names Flowtract.Translate.step_alone : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
+  "n" => "変換したノード", "raw" => "読み取ったノード", "w" => "ほかのテーブル", "x" => "要素", "y" => "ほかの要素", "l" => "書かれた句", "l'" => "ほかの要素の句"
+reading_names Flowtract.Translate.step_said : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "e" => "読み終えたノード", "w" => "ほかのテーブル"
+reading_names Flowtract.GoogleSql.Tree.onCopies_untouched : "ws" => "ほかの者も書くテーブル", "cs" => "読んだ文の並び", "part" => "途中の計算", "c" => "替えた後の文", "t" => "変える先のテーブル", "w" => "テーブル"
+reading_names Flowtract.GoogleSql.Tree.Command.copy_ev : "M" => "関数の意味", "w" => "テーブル", "T" => "文の前の内容", "T'" => "写しのある内容", "c" => "文", "res" => "結果", "r" => "内容", "n" => "ほかの名前"
 reading_names Flowtract.Translate.step_asked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "求めるノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "ddl" => "作成か削除の文か", "c" => "作成の文", "joined" => "結合する変数のテーブル", "t" => "新しいテーブル"
 reading_names Flowtract.Translate.step_answered : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード", "e" => "定義するノード", "g" => "定義される名前", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト"
@@ -139,8 +145,8 @@ reading_phrase flFromSource (s : Tree.Scope) (c : Tree.RawTable) (t : Tree.Scope
 reading_phrase flScopeForms (s : Tree.Scope) : "{s}に見えるテーブルの名前と、分かっている分割とクラスタ化の一覧" := s.forms
 reading_phrase flMakesForm (s : Tree.Scope) (c : Tree.RawTable) (x : String × Option Tree.SplitForm) : "{x}が、{s}で作成の文{c}の作るテーブルの、名前と、書かれたか引き継いだ分割とクラスタ化である" := Tree.MakesForm s c x
 reading_phrase flMadeForm (t : Translate.Desk) (z : Translate.ReadItem) (x : String × Option Tree.SplitForm) : "{x}が、読んだ文{z}の作るテーブルの、名前と、分割とクラスタ化である（読み取りの材料：{t}）" := Translate.MadeForm t z x
-reading_phrase flFormStated (d : String → Translate.Desk) (n : Adapter.RawNode) (p : String) (b : Tree.Scope) (ts : List String) (x : String × Option Tree.SplitForm) :
-    "テーブルの名前と分割とクラスタ化の組{x}が、{n}の{p}のスクリプト{ts}か、更新の前のテーブルでは作成のスクリプトの、テーブルを作る文の言うものである（読み取りの材料：{d}、最初の範囲：{b}）" := Translate.FormStated d n p b ts x
+reading_phrase flFormStated (d : String → Translate.Desk) (r : List Tree.ScopeTable) (n : Adapter.RawNode) (p : String) (b : Tree.Scope) (ts : List String) (x : String × Option Tree.SplitForm) :
+    "テーブルの名前と分割とクラスタ化の組{x}が、{n}の{p}のスクリプト{ts}か、更新の前のテーブルでは作成のスクリプトの、テーブルを作る文の言うものであるか、前後の文が書くほかのテーブルについて、分かっていることが無いというものである（読み取りの材料：{d}、前からあって書いてよいほかのテーブル：{r}、最初の範囲：{b}）" := Translate.FormStated d r n p b ts x
 reading_names Flowtract.Translate.step_needs : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "写すノード", "x" => "元のテーブル", "n" => "求める事項", "y" => "たどった先", "e'" => "ほかのノード", "timed" => "日付分割か"
 reading_names Flowtract.Translate.step_forms : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ds" => "記述子", "cs" => "契約の全体", "raw" => "成果物のノード",

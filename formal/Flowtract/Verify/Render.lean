@@ -1284,10 +1284,23 @@ def assumptionScope (i : Input) (row : AssumptionRow) : Option String :=
 def statedBy (i : Input) (name : String) : List String :=
   (i.system.propositions.filter fun p => p.assumptions.any (·.toString == name)).map (·.id)
 
-/-- 意味: 作成者の前提が対象とするテーブルのうち、内容を持ち越すもの。その前提は、これらのテーブルに実行の前からある行について述べる。対象の
-テーブルに限らず、上流のものも入る。 -/
+/-- 意味: 渡された変換の入力 `t`（読み取りの名前なら、その入力）に、どれかのノードの前後の文が書くこと。例: 監査の記録のテーブル。ほかの要素も書くテーブルでは、文は、その写しを変える。 -/
+def writesInput (d : Translate.Delivered) (t : String) : Bool :=
+  let w := Translate.inputNamed d.readings t
+  d.nodes.any fun n => [w, GoogleSql.Tree.copyName w].any fun x => !(Translate.versionsLeft n.name n.source x).isEmpty
+
+/-- 意味: 名前 `t` が、読むノード自身が同じ実行でその入力に書いた後の読み取りを指すこと。どの読み取りかを言わないテーブルの名前なら、そのような読み取りが 1 つでもあること。 -/
+def readAfterWrite (d : Translate.Delivered) (t : String) : Bool :=
+  d.readings.any fun x => x.later.contains t || (x.table == t && !x.later.isEmpty)
+
+/-- 意味: 作成者の前提が対象とするテーブルのうち、内容を持ち越すものと、パイプラインの文が書く入力。その前提は、これらのテーブルに実行の前からある行か、ノード自身が
+書いた後に見つかる行（`readAfterWrite`）について述べる。対象のテーブルに限らず、上流のものも入る。 -/
 def stateTables (i : Input) (row : AssumptionRow) : List String :=
-  if row.origin = some .author then row.declared.filter fun t => i.model.states.any (·.table == t) else []
+  if row.origin = some .author then row.declared.filter fun t => i.model.states.any (·.table == t) || writesInput i.translation t else []
+
+/-- 意味: `stateTables` があるときに、前提に添える文。ノード自身が書いた後の読み取りについての前提なら、そのことを述べるもの。 -/
+def stateText (i : Input) (row : AssumptionRow) : String :=
+  if (stateTables i row).any (readAfterWrite i.translation) then Translate.stateAfterWriteText else Translate.stateBeforeRunText
 
 /-- 意味: まとめに載る命題 1 件。範囲と、使う前提のうち「実行の前の行」についてのもの（`about` に入るもの）の名前。 -/
 def coveringJson (about : List (String × Digest)) (x : CoveringRow) : Json :=
@@ -1310,7 +1323,7 @@ def assumptionJson (i : Input) (row : AssumptionRow) : Json :=
     ("statedForPropositions", strs (statedBy i row.assumption.1)),
     ("tables", strs (askedTables row)), ("about", optStr ((if row.origin = some .inputSchema then some .otherInputs else row.about).map aboutName)),
     ("stateBeforeRun", if (stateTables i row).isEmpty then .null else
-      .obj [("tables", strs (stateTables i row)), ("text", .str Translate.stateBeforeRunText)]),
+      .obj [("tables", strs (stateTables i row)), ("text", .str (stateText i row))]),
     ("momentOfRun", if namesMoment i row.assumption.1 then .str Translate.momentAssumptionText else .null),
     ("momentsOfStatements", .arr ((momentsNamed i row.assumption.1).map .str)),
     ("use", .str (useName row.use))]
@@ -2374,7 +2387,7 @@ def itemLines (i : Input) : ReportItem → List String
       | .needsConfirmation => titled i a.assumption.1 ++ (if (askedTables a).isEmpty then "" else " (tables: " ++ ", ".intercalate (askedTables a) ++ ")") ++
           ((a.origin.map fun o => ": " ++ originText o ++ (if o = .author then "" else " (what to confirm: under the outside premises)")).getD "") ++
           (if (stateTables i a).isEmpty then "" else
-            ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ " before the run: " ++ Translate.stateBeforeRunText) ++
+            ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ (if (stateTables i a).any (readAfterWrite i.translation) then " at the readings meant: " else " before the run: ") ++ stateText i a) ++
           (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText ++ momentsText i a.assumption.1 else "")
       | _ => titled i a.assumption.1)]
   | .node n => if n.support != .supported || !n.declaredUnsupported.isEmpty then

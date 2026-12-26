@@ -232,12 +232,12 @@ theorem nextJob_functions (s : Scope) : s.nextJob.readables ⊆ s.readables := f
 * `r` — 読んだ結果
 * `g` — 関数 -/
 theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
-    ∀ g ∈ r.2.readables, g ∈ s.readables ∨ ∃ f joined, it.raw env s m = .ok (.function f, joined) ∧ Defines f g := by
-  obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.readables ⊆ x.2.readables := by
+    ∀ g ∈ r.2.readables, g ∈ s.readables ∨ ∃ st f joined, it.raw env s m = .ok (st, joined) ∧ st.coded env s.target = .function f ∧ Defines f g := by
+  obtain ⟨x, h1, he⟩ : ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ r.2.readables ⊆ x.2.readables := by
     obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, ht, rfl⟩ := read_passed h
     refine ⟨(raw, z.2), p.steps, unzoned_functions z.2 ▸ fun g hg => ?_⟩
     exact mem_readables.2 ((mem_readables.1 hg).imp id fun ⟨g, hg, e⟩ => ⟨g, ht hg, e⟩)
-  suffices hs : Gains s.readables (fun g => ∃ f joined, it.raw env s m = .ok (.function f, joined) ∧ Defines f g) (it.steps s m (it.raw env s)) from fun g hg => hs x h1 g (he hg)
+  suffices hs : Gains s.readables (fun g => ∃ st f joined, it.raw env s m = .ok (st, joined) ∧ st.coded env s.target = .function f ∧ Defines f g) (it.steps env s m (it.raw env s)) from fun g hg => hs x h1 g (he hg)
   unfold Script.Item.steps
   dsimp only
   split
@@ -257,8 +257,8 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     exact fun _ h => h
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => holdZone_functions).gains
   · refine gains_bind fun a ha => gains_bind fun b hb => ?_
-    have hc : ∀ g ∈ b.2.readables, g ∈ s.readables ∨ ∃ f joined, it.raw env s m = .ok (.function f, joined) ∧ Defines f g := fun g hg =>
-      (commands_functions b hb g hg).imp id fun ⟨f, e, hd⟩ => ⟨f, a.2, by rw [ha, ← e], hd⟩
+    have hc : ∀ g ∈ b.2.readables, g ∈ s.readables ∨ ∃ st f joined, it.raw env s m = .ok (st, joined) ∧ st.coded env s.target = .function f ∧ Defines f g := fun g hg =>
+      (commands_functions b hb g hg).imp id fun ⟨f, e, hd⟩ => ⟨a.1, f, a.2, ha, e, hd⟩
     intro r e; cases e; exact hc
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains

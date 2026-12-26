@@ -771,8 +771,8 @@ query whose tables are all known, those of `Translate.nodeStep`: the declared
 dependencies the SQL reads, in their order.
 
 意味: クエリ 1 つの診断。SQL が挙げるテーブルを解析器に聞き、その列がすべて分かれば解析を求め、分から
-なければ、分からないテーブルのすべてを挙げて、字面から分かることだけを答える。前後に文を実行するノードと更新するノードでは、部分が 1 つだけの
-名前は、前の文が作る一時テーブルなので、読むテーブルに入れず（`Translate.Mentioned.refs` と同じ規則）、クエリは文と一緒に調べる
+なければ、分からないテーブルのすべてを挙げて、字面から分かることだけを答える。同じノードの
+前の文が作るテーブルの名前（`Translate.madeByNode`）は、読むテーブルに入れず（`Translate.Mentioned.refs` と同じ規則）、クエリは文と一緒に調べる
 （`diagnoseStatements`）。 -/
 def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode)
     (self : Option Schema.Table) (part : Part) (sql : String) : Progress PartReport :=
@@ -791,7 +791,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
     | none => .done (unanalysed made p.contracts part sql []
         [⟨.matter .toolFailure, some part, .analysis, "the answer of the analyzer is not a list of table names"⟩])
     | some names =>
-      let made := if Translate.queryOnly n then [] else (names.filter (!·.toList.contains '.')).eraseDups
+      let made := (names.filter (Translate.madeByNode n)).eraseDups
       let reads := ((names.filter (!made.contains ·)).map fun r => (p.graph.resolve r).getD r).eraseDups
       let ordered := n.declaredDeps.eraseDups.filter reads.contains ++
         reads.filter (!n.declaredDeps.contains ·)
@@ -924,7 +924,7 @@ def writtenElsewhere (n : RawNode) (o : Obstacle) : Obstacle :=
     let sqls := n.runs.sqls.map (·.2) ++ (if n.kind == .operation then n.compiledSql.toList else [])
     if sqls.any fun s => (writtenTables true (GoogleSql.Tree.tokensSeen s.toList)).contains (Feature.upper t) then
       if n.kind == .operation then { o with feature := .matter .unknownTable, detail := "the operation writes the table " ++ t ++ ", which the project neither makes nor declares: declare it, with its schema" }
-      else { o with feature := .matter .statement, detail := "a statement sent before or after the query writes the table " ++ t ++ ", which is not the table of this node; Flowtract follows only writes to the table of the node and to temporary tables" }
+      else { o with feature := .matter .statement, detail := "a statement sent before or after the query writes the table " ++ t ++ ", which is not the table of this node; Flowtract follows writes to the table of the node, to temporary tables and to a table project.dataset.table that no node makes and whose schema is declared" }
     else o
   | none => o
 
@@ -1025,16 +1025,16 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
         let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
-        let start := GoogleSql.Tree.Scope.start n.name none
+        let start := GoogleSql.Tree.Scope.start n.name none (Translate.besideTables n tables)
         let creation := texts [] .create
         let found := match (desk "create").jobs 0 start creation with
           | .ok (.read cs s _) =>
             (s.table? n.name).bind fun own =>
               let cols := own.cols.map (·.1)
               if n.kind == .operation then
-                if Translate.keepsOwn n cs then unreadJob (desk "incremental") 0 (.start n.name (some own)) creation else none
+                if Translate.keepsOwn n cs then unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.besideTables n tables)) creation else none
               else
-                (unreadJob (desk "incremental") 0 (.start n.name (some own)) (texts cols .incremental)).or
+                (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.besideTables n tables)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
         let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ writtenElsewhere n)
@@ -1053,7 +1053,9 @@ def unread (p : Project) (n : RawNode) (parts : List PartReport) : List String :
 クエリが読むテーブルとの食い違いの判定は、変換が使う検査（`Dependency.nodeOk`）そのもの。 -/
 def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : List Obstacle :=
   let bare := ((unread p n parts).filter fun d => (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d).map fun d =>
-    (⟨.matter .missingSchema, none, .artifact, "the schema of the external input table " ++ d ++
+    if n.beside.contains d then
+      ⟨.matter .missingSchema, some .statements, .artifact, "the schema of the table " ++ d ++ ", which a statement before or after the query writes, is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)"⟩
+    else (⟨.matter .missingSchema, none, .artifact, "the schema of the external input table " ++ d ++
       ", a declared dependency no query of the node reads, is not known: declare it in the Lean project (--project)" ++
       (if n.runs.sqls.isEmpty then ", give metadata of the table (--metadata), or remove the dependency"
         else " or give metadata of the table (--metadata). The SQL sent before or after the query was not examined and may read this table: do not remove the dependency on the ground of this message")⟩ :
@@ -1134,7 +1136,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n
   let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
-  let start := GoogleSql.Tree.Scope.start n.name none
+  let start := GoogleSql.Tree.Scope.start n.name none (Translate.besideTables n tables)
   let creation := texts [] .create
   let stop (path : String) (s : GoogleSql.Tree.Scope) (texts : List String) : List ((String × Place) × List Translate.Request) :=
     ((stopJobs (desk responses path) 0 s texts).map fun x => ((path, x.1), x.2)).toList
@@ -1146,7 +1148,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
         | none => []
         | some own =>
           let cols := own.cols.map (·.1)
-          let there := GoogleSql.Tree.Scope.start n.name (some own)
+          let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.besideTables n tables)
           if n.kind == .operation then if Translate.keepsOwn n cs then stop "incremental" there creation else []
           else stop "incremental" there (texts cols .incremental) ++
             (if texts cols .refresh = creation then [] else stop "refresh" start (texts cols .refresh))

@@ -90,7 +90,7 @@ reading_phrase srdScopeVarTable (v : Tree.ScopeVar) : "{v}の値を持つテー�
 reading_phrase srdScopeVarMk (n : String) (t : Tree.Ty) (s : String) : "名前：{n}、型：{t}、値を持つテーブル：{s}からなるスクリプトの変数" := Tree.ScopeVar.mk n t s
 reading_noun srdScope : "文から見える範囲" note "スクリプトのある文の前に、書いてよいテーブル、消したテーブル、変数、関数、ジョブの番号と、モデルの外で確認すること。" := Tree.Scope
 reading_phrase srdScopeTarget (s : Tree.Scope) : "{s}の対象テーブルの名前" := s.target
-reading_phrase srdScopeTables (s : Tree.Scope) : "{s}の書き込み可能なテーブルの一覧" note "いまあるものだけ。最初は、対象が既にあるときの対象だけ。" := s.tables
+reading_phrase srdScopeTables (s : Tree.Scope) : "{s}の書き込み可能なテーブルの一覧" note "いまあるものだけ。最初は、対象が既にあるときの対象と、前後の文が書く、前からあるほかのテーブル。" := s.tables
 reading_phrase srdScopeDropped (s : Tree.Scope) : "{s}にある、スクリプトが消したテーブルの名前の一覧" := s.dropped
 reading_phrase srdScopeVars (s : Tree.Scope) : "{s}の変数の一覧" := s.vars
 reading_phrase srdScopeFuns (s : Tree.Scope) : "{s}のスクリプトの関数の一覧" := s.funs
@@ -103,8 +103,9 @@ reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List St
 reading_phrase srdScopeTemplates (s : Tree.Scope) : "{s}の、解析器が本体を展開するスクリプトの関数の一覧" := s.templates
 reading_phrase srdScopeReadables (s : Tree.Scope) : "{s}の、本体を読む関数の一覧" note "呼び出しを仕様の規則で置き換える関数と、解析器が本体を展開する関数。" := s.readables
 reading_phrase srdScopeCallable (s : Tree.Scope) : "{s}の、本体を読む関数の名前の一覧" := s.callable
-reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
-    "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
+reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) (r : List Tree.ScopeTable) :
+    "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}、前からあって書いてよいほかのテーブル：{r}）" := Tree.Scope.start t o r
+reading_phrase srThereNotes (t : Tree.ScopeTable) : "前からあって文が書いてよいほかのテーブル{t}について、外で確かめることの文の一覧" := t.thereNotes
 reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、一時的な関数、一時テーブルは無くなり、ほかのテーブルと関数は残る。" := s.nextJob
 reading_phrase srdTableOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の書き込み可能なテーブル（無ければ値なし）" := s.table? n
 reading_phrase srdVarOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の変数（無ければ値なし）" note "大文字と小文字は区別しない。" := s.var? n
@@ -227,6 +228,8 @@ reading_phrase srdGivenValue (t : Tree.Target) (ds : List Tree.Default) (c : Tre
 reading_phrase srdLeftToDefault (t : Tree.Target) (cs : List Tree.Col) (rs : List (List Tree.RawValue)) :
     "{t}の列{cs}に行{rs}を入れる INSERT が、既定の値を使う列の名前の一覧" := Tree.leftToDefault t cs rs
 reading_phrase srdAssignedDefault (us : List (Tree.Expr × Tree.RawValue)) : "UPDATE の項目{us}のうち、DEFAULT と書かれた列の名前の一覧" := Tree.assignedDefault us
+reading_phrase srdTrusted (s : Tree.Scope) (t : Tree.ScopeTable) (cs : List String) : "既定の値を使う{t}の列{cs}のうち、{s}で前提に挙げるもの"
+  note "対象のほかのテーブルでは、既定の値が無いとした列だけ。" := s.trusted t cs
 reading_phrase srdRelies (s : Tree.Scope) (t : Tree.ScopeTable) (cs : List String) : "{s}に、{t}の列{cs}の既定の値が作成の文のとおりであることを、外部で確認する事項として加えたもの"
   note "スクリプトの中で作られたテーブルか、列が無いときは、何も加えない。" := s.relies t cs
 reading_phrase srdRowOf (t : Tree.Target) (ds : List Tree.Default) (cs : List Tree.Col) (vs : List Tree.RawValue) :
@@ -259,8 +262,13 @@ reading_phrase srdAssumed (s : Tree.Scope) : "{s}のうち、引き継ぐもの�
 reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) (os : List Tree.RawOption) :
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（文に書かれた設定：{os}、受け付けなければ断る理由）"
   note "元のテーブルがスクリプトの外にあるときは、NOT NULL、長さ、既定の値を無いものとして読み、元の名前を残す。無いことは、パイプラインの全体を読んだ後に確かめる。" := s.inherited w n o cs os
+reading_phrase srdIsJavaScript (l : String) : "関数の言語の名前{l}が JavaScript を指すかどうか" := Tree.isJavaScript l
+reading_phrase srdParameterTypes (m : Proto.Msg) : "シグネチャ{m}の引数の型の並び（型の無い引数があれば値なし）" := Tree.parameterTypes? m
+reading_phrase srdCoded (e : Tree.Env) (n : String) (r : Tree.RawStmt) : "ノード{n}の文の写し{r}で、JavaScript の一時的な関数の本体を、{e}にある契約の相手の呼び出しに置き換えたもの"
+  note "契約の無い関数を作る文と、ほかの文は、そのまま残る。" := r.coded e n
+reading_phrase srdRefused (r : Tree.V (List Tree.Command × Tree.Scope)) : "{r}が、受け付けられないこと" := Tree.Refused r
 reading_phrase srdFunctionOf (s : Tree.Scope) (f : Tree.RawFunction) : "{s}のもとで、{f}が作るスクリプトの関数を加えた、次の文から見える範囲（受け付けなければ断る理由）"
-  note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数と、名前が project.dataset.name で OR REPLACE の付いた、ジョブの後にも残る関数だけ。残る関数の本体が読めなければ、外部の処理として契約を求める。" := s.functionOf f
+  note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ（JavaScript のものは、契約による読み替えの後の形で）、本体に問い合わせの無い一時関数と、名前が project.dataset.name で OR REPLACE の付いた、ジョブの後にも残る関数だけ。残る関数の本体が読めなければ、外部の処理として契約を求める。" := s.functionOf f
 reading_phrase srdDescribingOptions : "ALTER で変えても、行にも列にも後の結果にも関わらない設定の名前の一覧" := Tree.describingOptions
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
 reading_phrase srdColumnOptions : "行にも列の値にも関わらない設定のうち、列に付けられるものの名前の一覧" := Tree.columnOptions

@@ -93,14 +93,14 @@ theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Co
       | exact recalled_of (relies_recalled s _ _)
       | (dsimp only; split <;> exact retains_ok (recalled_of (relies_recalled s _ _)))
 
-theorem steps_recalled {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.replaced s.replaced (it.steps s m read) := fun _ h => by
+theorem steps_recalled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.replaced s.replaced (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h
   · rw [h2]; exact commands_recalled y h1
   · exact fun _ hk => h1.replaced ▸ hk
 
 /-- What is seen after a statement is what its steps leave, as far as the tables and what is asked of them go. -/
 theorem item_leaves {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
-    ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.replaced = x.2.replaced ∧
+    ∃ x, it.steps env s m (it.raw env s) = .ok x ∧ r.2.replaced = x.2.replaced ∧
       ∀ n, (r.2.table? n).map (·.form) = (x.2.table? n).map (·.form) := by
   obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact ⟨(raw, z.2), p.steps, unzoned_recalled z.2, unzoned_form z.2⟩

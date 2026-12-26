@@ -53,12 +53,23 @@ theorem linkFunctions_from {nodes : List RawNode} {n : RawNode} (hn : n ∈ link
     · exact ⟨h, rfl, rfl, rfl, rfl, [], rfl⟩
     · exact ⟨withReasons_nil (n := n0) h, rfl, rfl, rfl, rfl, _, rfl⟩
 
+theorem besideNodes_from {files sources : List String} {writers : List Writer} {nodes : List RawNode} {n : RawNode} (hn : n ∈ besideNodes files sources writers nodes) (h : n.unsupported = []) :
+    ∃ n0 ∈ nodes, n0.unsupported = [] ∧ n.SettledBy n0 := by
+  unfold besideNodes at hn
+  dsimp only at hn
+  split at hn
+  · exact ⟨n, hn, h, .self h⟩
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
+    obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hx
+    exact ⟨n0, h0, h, h, rfl, rfl, rfl, rfl, [], rfl⟩
+
 theorem linked_from {r : Reading} {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) (h : n.unsupported = []) :
     ∃ n0 ∈ r.extraction.content.nodes, n.SettledBy n0 := by
   obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
   have h2 := withReasons_nil h
-  obtain ⟨n0, h0, e⟩ := linkFunctions_from h1 h2
-  exact ⟨n0, h0, .trans ⟨h2, rfl, rfl, rfl, rfl, [], rfl⟩ e⟩
+  obtain ⟨n2, h3, h4, e'⟩ := besideNodes_from h1 h2
+  obtain ⟨n0, h0, e⟩ := linkFunctions_from h3 h4
+  exact ⟨n0, h0, .trans (.trans ⟨h2, rfl, rfl, rfl, rfl, [], rfl⟩ e') e⟩
 
 theorem other_unsupported {n : RawNode} {s : String} (h : n.kind = .other s) : n.unsupported ≠ [] := by
   simp [RawNode.unsupported, h, supportedNodeKind]
@@ -376,5 +387,82 @@ theorem settled_texts {i : ReadInput} {n : RawNode} (h : EntrySettled i n) : Tex
   obtain ⟨a, ha, -, ⟨f, hf, j, hj, h⟩ | ⟨m, inc, fr, hm, -, -, h⟩⟩ := h
   · exact .inl ⟨a, ha, f, hf, j, hj, Dataform.entry_texts h⟩
   · exact .inr ⟨a, ha, m, hm, Dbt.entry_texts h⟩
+
+/-! ## Who else writes a table beside a node -/
+
+theorem Dataform.nodes_beside {j : Json} {n : RawNode} (hn : n ∈ Dataform.nodes j) : n.beside = [] := by
+  unfold Dataform.nodes at hn
+  dsimp only at hn
+  rcases List.mem_append.1 hn with hn | hn
+  · rcases List.mem_append.1 hn with hn | hn
+    · rcases List.mem_append.1 hn with hn | hn <;> (obtain ⟨t, -, rfl⟩ := List.mem_map.1 hn; rfl)
+    · obtain ⟨a, -, rfl⟩ := List.mem_map.1 hn; rfl
+  · obtain ⟨s, -, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨a, -, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hn
+    obtain ⟨name, -, rfl⟩ := List.mem_map.1 h0
+    rfl
+
+theorem Dbt.nodes_beside {m : Json} {inc fr : Option Json} {n : RawNode} (hn : n ∈ Dbt.nodes m inc fr) : n.beside = [] := by
+  unfold Dbt.nodes at hn
+  dsimp only at hn
+  rcases List.mem_append.1 hn with hn | hn
+  · obtain ⟨kv, -, rfl⟩ := List.mem_map.1 hn
+    show (Dbt.entryNode _ _ _ _).beside = []
+    unfold Dbt.entryNode Dbt.snapshotNode
+    split
+    · split <;> rfl
+    · rfl
+  · obtain ⟨sec, -, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨kv, -, rfl⟩ := List.mem_map.1 hn
+    unfold Dbt.auxNode
+    dsimp only
+    split <;> rfl
+
+theorem linkFunctions_beside {nodes : List RawNode} (h : ∀ n ∈ nodes, n.beside = []) {n : RawNode} (hn : n ∈ linkFunctions nodes) : n.beside = [] := by
+  unfold linkFunctions at hn
+  dsimp only at hn
+  split at hn
+  · exact h n hn
+  · obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hn
+    have := h n0 h0
+    split <;> split <;> exact this
+
+/-- 題名: 読み取ったどのノードでも、前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに書かれている
+
+ノードとして読まない要素、対応範囲の外にある要素、プログラムが作るテーブルの前後の文も調べる。
+
+述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文）が無いこと。`Reading.writers` が、実行で送る SQL のすべてであること。
+
+変数:
+* `i` — シェルが渡した成果物
+* `wi`、`wf` — 増分更新と全件更新のコンパイル結果を求めるかどうか
+* `r` — 読み取り
+* `n` — そのノード -/
+theorem looked_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.Looked r.writers := by
+  have key : ∀ r0 : Reading, (∀ n ∈ r0.extraction.content.nodes, n.beside = []) → ∀ n ∈ r0.linked.extraction.content.nodes, n.Looked r0.linked.writers := by
+    intro r0 h0 n hn
+    obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r0.linkedNodes from hn)
+    exact fun w hw => besideNodes_looked (fun _ => linkFunctions_beside h0) h1 w hw
+  unfold recognise at h
+  dsimp only at h
+  split at h
+  · cases h
+  split at h
+  · split at h
+    · split at h
+      · cases h
+      · split at h
+        · cases h; exact key _ (fun _ => Dataform.nodes_beside) n hn
+        · cases h
+    · cases h
+  · split at h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · cases h
+        · cases h; exact key _ (fun _ => Dbt.nodes_beside) n hn
+    · cases h
 
 end Flowtract.Adapter
