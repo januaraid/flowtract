@@ -129,16 +129,19 @@ reading_phrase srNoneBreaks (q : Tree.Scan) : "問い合わせ{q}に行が無い
 reading_phrase srColumnsFrom (b : Nat) (cs : List (String × Option Tree.Ty)) : "列{cs}のうち値の意味を持つものの、番号と、番号に{b}を足した識別子の列" := Tree.columnsFrom b cs
 reading_phrase srRefBreaks (t : String) (cs : List (String × Option Tree.Ty)) (ks : List Nat) (p : String) (ds : List (String × Option Tree.Ty)) (ps : List Nat) :
     "列が{cs}のテーブル{t}の行のうち、番号が{ks}の列の値が、列が{ds}のテーブル{p}のどの行の番号{ps}の列にも無いものの問い合わせ" := Tree.refBreaks t cs ks p ds ps
-reading_phrase srRefersBy (t : String) (ns : List String) (l : List (String × Tree.KeyFact)) : "{l}から分かる、テーブル{t}の外部キーの、列、指すテーブル、その列の番号の一覧（もう見た名前：{ns}）" := Tree.refersBy t ns l
 reading_phrase srAlters (c : Tree.Command) : "文{c}が作るか、行を変えるテーブル（無ければ値なし）" := c.alters
 reading_phrase srColumnsSeen (s : Tree.Scope) (n : String) : "{s}から見えるテーブル{n}の列（見えなければ値なし）" := s.columns? n
 reading_phrase srScopeSeen (s : Tree.Scope) : "{s}の、宣言された依存先のテーブルとその列" := s.seen
 reading_phrase srScopeOwed (s : Tree.Scope) : "{s}の、ツールが設定から対象に書く外部キー" := s.owed
 reading_noun srSurroundings : "文が、対象のほかのテーブルについて見るもの" := Tree.Surroundings
-reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × Tree.KeyFact)) :
-    "書いてよい前からあるテーブル：{w}、依存先の列：{s}、ツールが設定から書く外部キー：{o}" := Tree.Surroundings.mk w s o
+reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × Tree.KeyFact)) (k : List (String × TableKey)) :
+    "書いてよい前からあるテーブル：{w}、依存先の列：{s}、ツールが設定から書く外部キー：{o}、前から在るかもしれないキー：{k}" := Tree.Surroundings.mk w s o k
 reading_phrase srSurroundingsWrites (x : Tree.Surroundings) : "{x}の、文が書いてよい前からあるテーブル" := x.writes
 reading_phrase srSurroundingsSeen (x : Tree.Surroundings) : "{x}の、依存先のテーブルとその列" := x.seen
+reading_phrase srSurroundingsKnown (x : Tree.Surroundings) : "{x}の、最初の文の前から在るかもしれないキーとそのテーブル" := x.known
+reading_phrase srScopeKnown (s : Tree.Scope) : "{s}の、最初の文の前から在るかもしれないキーとそのテーブル" := s.known
+reading_phrase srKeysOf (known : List (String × TableKey)) (ends : Bool) (t : String) (gone : List (Option String)) (over : List String) (l : List (String × Tree.KeyFact)) :
+    "{l}から分かる、テーブル{t}に在りうるキー（前からのもの：{known}、消したキー：{gone}、作り直したテーブル：{over}、作り直しで外部キーがなくなるとする：{ends}）" := Tree.keysOf known ends t gone over l
 reading_phrase srSurroundingsOwed (x : Tree.Surroundings) : "{x}の、ツールが設定から書く外部キー" := x.owed
 reading_phrase srKeyBreaks (t : String) (cs : List (String × Option Tree.Ty)) (ks : List Nat) : "列が{cs}のテーブル{t}の、番号が{ks}の列が主キーでないことを示す行の問い合わせ" := Tree.keyBreaks t cs ks
 reading_phrase srBrings (c : Tree.Command) : "文{c}が行を加えるか、行の値を変えうるテーブル（無ければ値なし）" := c.brings

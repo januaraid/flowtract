@@ -336,6 +336,16 @@ def causeErrorText (q : Option Rel) (c : Cause) : String :=
     | _ => "an ERROR the SQL calls"
   | _ => errorText c.err
 
+/-- 意味: 宣言されたキーが破られることの、機械可読の名前。文のエラーではない。 -/
+def brokenKeyCode : String := "declaredKeyBroken"
+
+/-- 意味: 原因の種類の、機械可読の名前。宣言されたキーの確認（`GoogleSql.Tree.isKeyed`）では、エラーの種類でなく、キーが破られること。 -/
+def causeCode (c : NodeCause) : String := if GoogleSql.Tree.isKeyed c.node then brokenKeyCode else errorCode c.at_.err
+
+/-- 意味: 原因を述べる言葉。宣言されたキーの確認では、キーが破られること。 -/
+def causeWords (q : Option Rel) (c : NodeCause) : String :=
+  if GoogleSql.Tree.isKeyed c.node then "rows that break a declared key; no statement fails" else causeErrorText q c.at_
+
 /-- 意味: モデルのテーブルの名前。宣言された入力テーブルと、閉包のノード。 -/
 def Model.tables (m : Model) : List String := m.inputs.map (·.table) ++ m.nodes.map (·.1)
 
@@ -380,6 +390,6 @@ def causeMembers (m : Model) (cols : String → List String) (columns : List Str
    ("row", .arr (c.at_.row.map fun v => match v with
       | some v => .obj [("value", valueJson v)]
       | none => .str "notComputed")),
-   ("error", .obj [("code", .str (errorCode c.at_.err)), ("text", .str (causeErrorText q c.at_))])]
+   ("error", .obj [("code", .str (causeCode c)), ("text", .str (causeWords q c))])]
 
 end Flowtract.Verify

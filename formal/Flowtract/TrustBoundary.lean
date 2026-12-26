@@ -926,8 +926,11 @@ formal model. What it rests on and does not establish:
   part of normal execution: it is checked after every statement that can break it (`Tree.Scope.keyChecks`). No circle: a run is one of the model
   up to the first write that breaks a key, because until then every declared key was checked, or its rows are listed for confirmation, and an optimizer that relies on them changes nothing; that write itself is computed
   from tables whose keys hold, so what the check says of its rows is so. That the optimizer relies on nothing but the declared keys is trusted.
-  That the rows do not violate a key is listed beside the success of the statement (`Translate.keyPremises`) for the rows of an earlier run, for a foreign key to a table that is no declared dependency of the node,
-  and for the keys that a table made with LIKE, COPY or CLONE takes over from a table that the same script does not make. Which types and how many columns a key
+  A key that some entry of the project declares on a table is taken as possibly there when a script begins (`Adapter.RawNode.known`, found in the texts of the statements and in the contracts; where a
+  statement leaves a key that was not found there, its rows are listed). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements, and that they
+  still satisfy a foreign key when another node has changed the table it refers to; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
+  with LIKE, COPY or CLONE takes over from a table whose keys are not known. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
+  do so (a finite observation), its documentation does not say it, and it is listed where it matters (`GoogleSql.endedText`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
   constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
   as needing outside confirmation (owner decision of the thirteenth directive). For data the pipeline makes itself, satisfying the key is a proof

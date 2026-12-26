@@ -420,6 +420,9 @@ def inSqlSuccess : String := "Proved for this run (the same theorem): the resolv
 /-- A run-time error of the evaluation as written (`counterexample_run_failed`). -/
 def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: there the evaluation in the order of the analyzed query has no result, and the error shown is a reason of it. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved."
 
+/-- A run in which rows break a declared key, in the evaluation as written (`counterexample_run_failed`: the check of the key is one of the statements). -/
+def inSqlKey : String := "Proved for this run (the same theorem): the statements made from the SQL, with the checks of the declared keys that Flowtract adds, permit on such complete tables a run in which such a check, or a statement, does not succeed. That it is the check of the key shown is confirmed for the formal model only. A broken key is no error of the SQL: every statement can succeed."
+
 /-- A run that may rest on an earlier evaluation. -/
 def inSqlEarly : String := "The run is one of the formal model. That the resolved statements of the SQL permit it is proved only for a run in the written order, not for one that may rest on an earlier evaluation: the formal model drops no run that they permit, and may permit more."
 
@@ -687,10 +690,10 @@ def realizabilityText : String :=
 （`counterexample_run`、`counterexample_run_failed`）。 -/
 def Counterexample.inSql (cx : Counterexample) : Bool := cx.reference == .written
 
-/-- 意味: 解析木の意味について述べる文。成功した結果、エラー、早い評価に依るものを分ける。 -/
+/-- 意味: 解析木の意味について述べる文。成功した結果、エラー、宣言されたキーが破られること、早い評価に依るものを分ける。 -/
 def Counterexample.inSqlText (cx : Counterexample) : String := match cx.reference, cx.shown with
   | .written, .success _ => inSqlSuccess
-  | .written, .failure _ => inSqlFailure
+  | .written, .failure _ => if cx.cause.any (GoogleSql.Tree.isKeyed ·.node) then inSqlKey else inSqlFailure
   | .early, _ => inSqlEarly
 
 /-- **What a confirmed counterexample says about the execution context.** The data state the day of the run where
@@ -907,7 +910,8 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
       | .failure e => .obj [("kind", .str "failure"),
           ("text", .str (if cx.keyCheck (cx.model i.model) == some true then brokenKeyText
             else "a run-time error of the formal SQL semantics is possible: such a run fails and writes no result")),
-          ("error", .obj [("code", .str (errorCode e)), ("text", .str (errorText e))]),
+          ("error", if cx.keyCheck (cx.model i.model) == some true then .obj [("code", .str brokenKeyCode), ("text", .str brokenKeyText)]
+            else .obj [("code", .str (errorCode e)), ("text", .str (errorText e))]),
           ("cause", match cx.cause with
             | some c => causeJson i confirmed cx c
             | none => .null),
@@ -2080,7 +2084,7 @@ def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleS
      else "          cause stated by the author (NOT confirmed): ") ++
       "node " ++ c.node ++ "; " ++ placeText (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
-      "; error: " ++ causeErrorText ((cx.planOf (cx.model i.model) c.node).bind (·.at c.at_.path)) c.at_]
+      (if GoogleSql.Tree.isKeyed c.node then "; found: " else "; error: ") ++ causeWords ((cx.planOf (cx.model i.model) c.node).bind (·.at c.at_.path)) c]
 
 def tableLines (indent : String) (columns : List String) (t : Table) : List String :=
   [indent ++ "columns: " ++ (if columns.isEmpty then "(by position)" else ", ".intercalate columns)] ++
@@ -2108,7 +2112,8 @@ def counterexampleNotes (i : Input) : List String :=
     note "in the written order" written (referenceText .written) ++
     note "may rest on an early evaluation" (!written ·) (referenceText .early) ++
     note "the SQL, for a successful run in the written order" (fun cx => written cx && !fails cx) inSqlSuccess ++
-    note "the SQL, for a failing run in the written order" (fun cx => written cx && fails cx) inSqlFailure ++
+    note "the SQL, for a failing run in the written order" (fun cx => written cx && fails cx && cx.inSqlText != inSqlKey) inSqlFailure ++
+    note "the SQL, for a run in the written order that breaks a declared key" (fun cx => written cx && fails cx && cx.inSqlText == inSqlKey) inSqlKey ++
     note "the SQL, for a run that may rest on an early evaluation" (!written ·) inSqlEarly ++
     note "a confirmed cause" (·.cause.isSome) (causeScope ++ " " ++ namesScope) ++
     note "no cause" (fun cx => fails cx && cx.cause.isNone) noCauseText ++

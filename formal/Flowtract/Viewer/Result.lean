@@ -222,11 +222,12 @@ def causeView (ct : Json) (early : Bool) : H :=
     [h5 "契約が許す失敗", el .div (el .p (Node.text "仮定した応答です。" :: stepText cause
       ++ [.text " の契約は失敗を許しているため、この入力に対して実行が失敗し得ます。実際の処理が失敗したことを観測したものではありません。"]) :: row)]
   else if J.has cause "confirmedByKernel" then
-    let end' := if early || assumesRun ct then "このエラーになり得ます。" else "このエラーになります。"
+    let keyed := J.s (J.get cause "error") "code" == "declaredKeyBroken"
+    let end' := if keyed then "宣言されたキーを破る行が見つかります。文のエラーではありません。" else if early || assumesRun ct then "このエラーになり得ます。" else "このエラーになります。"
     [h5 "確認された原因", el .div ([el .p (Node.text (if rowMarked ct cause then "印（◀）の行から " else if (J.l cause "row").isEmpty then "処理の途中で、" else "処理の途中の次の行から ")
             :: stepText cause ++ (if J.has place "callText" then
           .text " を計算するとき、" :: code (J.s place "callText") "cxval" :: operandsText cause ++ [.text (" が" ++ end')] else [.text (" を計算するときに、" ++ end')] : H))]
-        ++ row)] ++ when (!early) [el .p [orderNote] "" [.mark .role "order"]]
+        ++ row)] ++ when (!early && !keyed) [el .p [orderNote] "" [.mark .role "order"]]
   else [h5 "確認された違反",
     if J.s out "kind" == "success" then el .p ["この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。"]
     else el .p ["この入力に対して、実行が失敗し得ます。失敗する箇所は特定していません。"]]
