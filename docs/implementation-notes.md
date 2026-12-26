@@ -262,8 +262,18 @@ State (implementer's work at 996a993, not approved); crates/flowtract-cli/src/ar
 **Keys, limits of columns, places in messages** (implementer's work, not approved).
 
 * Keys that BigQuery does not enforce: one set of rules for statements and for enforced dbt contracts (`Tree.referenceFault?`, `Translate.keyFault?`, `Translate.references_fit`). That the rows do not violate a key is a premise in the report (`Tree.constraintNotes`, `Translate.keyPremises`), also for the primary key that LIKE, COPY or CLONE takes over. Nothing is concluded from a key. Not covered: a foreign key that LIKE, COPY or CLONE takes over is not listed. By the owner decision of 2026-12-26 a key of data the pipeline makes is to become a proof obligation; it is not one yet, and the item stays in the report also when a requirement proves it (docs/completion-plan.md §5.15).
-* A value that breaks a limit of its column (NOT NULL, length, precision) fails like a call of `ERROR` (`Tree.failIf`), and so counts for normal execution. The model also asks it of rows that a filter of the query drops, where a failure may be reported that does not happen.
+* A value that breaks a limit of its column (NOT NULL, length, precision) fails like a call of `ERROR` (`Tree.failIf`), and so counts for normal execution. It is asked of the rows a statement writes (`Core.Rel.settled`, above); a value the statement itself converts keeps the early rule.
 * `[at line:column]` in a message of the analyzer is rewritten to the text of the author, or the message says that the place lies in text Flowtract added (Translate/Places.lean). No verdict and no exit code depends on it; that the place is right is not proved.
+
+**What the judging process keeps in memory** (measured on Linux x86_64 on 2026-12-26 with one dbt project of three nodes, one of them incremental, whose proofs load about 1,350 modules; two runs, no measurement elsewhere). The compiled modules are read in these steps (`Verifier.Kernel.loadOwn`):
+
+1. Every module as the runtime maps it. Nothing judged reads it. It takes the addresses the files name, so that the second reading cannot be a mapping, and it says which modules there are. It protects against a program that rewrites a compiled file in place after the reading, which on Linux and macOS would change a mapped declaration.
+2. The modules of the Lean distribution, from the library directory of the toolchain alone, in memory of the process: the base environment. It protects the independence of the kernel's check: what the project's compiled files say is not in it, and is added only through the kernel.
+3. The other modules, in memory of the process, on top of the state of step 2: the project environment, what is judged.
+
+Until 2026-12-26 step 3 read the distribution too and step 2 came last, so the distribution was in memory twice, and the map of declarations of step 1 was kept. Peak of the process before and after: 4,357 MB and 3,451 MB, with the same report byte for byte. Of what is left about 1,320 MB are pages of the mapped files of step 1, which the system can take back at any time but which the limit counts, and about 2,050 MB are memory of the process.
+
+Not done (proposal for after `v0.1.0-dev.6`; the sizes are the measured parts, the savings are not measured): (a) taking the mapping of step 1 back once step 3 is finished (`Environment.freeRegions`), up to 1,320 MB. The function is `unsafe`: every value that comes from the first environment, the names of the modules among them, has to be copied before, and a value that was missed would be read from memory that is gone. (b) Reading into memory without the first mapping, which needs a function the runtime of Lean does not have. (c) Loading only the modules the evidence needs; the lemma library is loaded as a whole because a proof imports `Flowtract.Verify.Cases`.
 
 ## Comparisons with BigQuery
 
