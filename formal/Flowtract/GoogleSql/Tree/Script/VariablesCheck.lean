@@ -160,7 +160,8 @@ theorem heldRead_ok (hV : Typed τ V) {N J f t n b} (hf : f.variable? = some n) 
   | struct _ => exact key b h
   | enum _ _ => exact key b h
 
-/-- 意味: 走査から、結合した変数のテーブルをすべて外したもの。外した変数の列も返す。 -/
+/-- 意味: 走査から、結合した変数のテーブルと、射影で足した変数の値をすべて外したもの。外した変数の列も返す。射影で足した列は、名前に
+変数のテーブルを持つ（`c.table = n`）。元の文が、変数の値をそのまま出力する射影と取り違えないためのもの。 -/
 def Scan.peeled (τ : VarTypes) : Scan → HeldCols × Scan
   | .join h k j r on u =>
     match heldTable? τ r, on with
@@ -169,6 +170,13 @@ def Scan.peeled (τ : VarTypes) : Scan → HeldCols × Scan
         ((c.id, n) :: (Scan.peeled τ j).1, (Scan.peeled τ j).2)
       else ([], .join h k j r on u)
     | _, _ => ([], .join h k j r on u)
+  | .project h [(c, .subquery t "SCALAR" [] none r)] j =>
+    match heldTable? τ r with
+    | some (_, n, u) =>
+      if t = heldIn u ∧ c.table = n ∧ holdsB c u = true ∧ h.ordered = false ∧ h.ids.contains c.id = true ∧ (j.outIds.all fun i => h.ids.contains i) = true then
+        ((c.id, n) :: (Scan.peeled τ j).1, (Scan.peeled τ j).2)
+      else ([], .project h [(c, .subquery t "SCALAR" [] none r)] j)
+    | none => ([], .project h [(c, .subquery t "SCALAR" [] none r)] j)
   | s => ([], s)
 
 theorem Scan.peeled_ok (hV : Typed τ V) : ∀ s : Scan, Tower V (s.peeled τ).1 (s.peeled τ).2 s := by
@@ -184,6 +192,17 @@ theorem Scan.peeled_ok (hV : Typed τ V) : ∀ s : Scan, Tower V (s.peeled τ).1
         obtain ⟨rfl, ht, hh⟩ := heldTable?_ok hr
         obtain ⟨v, hv⟩ := hV.some ht
         exact .join (Scan.peeled_ok hV j) hv hh h2 (by simpa using h3) (by simpa using h4)
+      · exact .base
+    · exact .base
+  · rename_i h c t r j
+    split
+    · rename_i d n u hr
+      split
+      · rename_i hc
+        obtain ⟨rfl, _, h1, h2, h3, h4⟩ := hc
+        obtain ⟨rfl, ht, hh⟩ := heldTable?_ok hr
+        obtain ⟨v, hv⟩ := hV.some ht
+        exact .added (Scan.peeled_ok hV j) hv (holdsB_ok h1) hh h2 (by simpa using h3) (by simpa using h4)
       · exact .base
     · exact .base
   · exact .base

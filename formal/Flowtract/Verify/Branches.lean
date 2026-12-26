@@ -1,4 +1,5 @@
 import Flowtract.Verify.CaseParts
+import Flowtract.Verify.Refutation
 import Flowtract.GoogleSql.Core.Nodes
 
 /-!
@@ -8,7 +9,7 @@ A goal of a program speaks about every case: is the table there before the run, 
 cases, and `Program.goals_by_branch` lets an author treat them one by one, both goals at once; without such a table all cases are the same
 (`Program.goals_of_one`). With several, `Program.goals_by_node` asks for the four branches of each node instead of every combination.
 `Closure.Steps.kept` is the step for a materialized view. `satShown_empty` is the witness for
-assumptions that hold of empty tables, also where a query measures a size (a MERGE numbers rows, so it does).
+assumptions that hold of empty tables, also where a query measures a size (a MERGE numbers rows, so it does); `satShown_computed` is the one with rows there, from one run that Lean computes.
 -/
 
 namespace Flowtract.Verify
@@ -153,5 +154,17 @@ theorem satShown_empty {m : Model} {all : List GoogleSql.Core.Contract} {as : Li
       rfl
     · cases ht
   exact ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, by rw [Model.moment, show E.day = fun _ => .sample from funext fun n => congrArg GoogleSql.Core.Env.toClock (hv n)]; exact hp⟩, by simp [hn], hs _, sample_env hv, named_empty hm he⟩, he⟩
+
+/-- 題名: 大きさを測る問い合わせでも、書いた行で 1 回の実行を計算して、大きさが上限を超えなければ、前提をすべて満たす実行がある
+
+**A witness with rows where a size is measured**: `hs` is one run on the rows of `db`, computed by `by decide +kernel`. For a pipeline that calls nothing
+external. A premise that names the moment of the run has to hold for a run that begins on 2000-01-01.
+
+示すのは、行の順序をエンジンが変えず、どの条件も書かれた位置で評価される 1 回の実行についてである。 -/
+theorem satShown_computed {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef} (db : Database) (hc : m.contracts = [])
+    (hs : ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits plainWorld m.nodes m.target db (fun _ => {}) k)
+    (ha : @Admissible ⟨.sample⟩ m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl)
+    (hm : NamedBy m.among db := by first | exact named_nil rfl | decide) : satShown m all as .filled :=
+  ⟨plainWorld, db, fun _ => {}, ⟨conforms_nil hc, ha, by simp [hn], hs, sample_day rfl, hm⟩, hf⟩
 
 end Flowtract.Verify

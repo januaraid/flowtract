@@ -116,6 +116,8 @@ reading_phrase srdLoad (s : Tree.Scope) (vs : List Proto.Val) : "{vs}の中の�
 reading_phrase srdColumnsOf (n : Nat) (m : Proto.Msg) : "解析器の答えの走査{m}が渡す列を、答えに書かれたまま並べたもの（中をたどる深さの上限：{n}）" note "上限までに列の一覧に着かなければ空。" := Tree.columnsOf n m
 reading_phrase srdWithVariables (m : Proto.Msg) (vs : List (Tree.ScopeVar × Nat)) : "解析器の答えの走査{m}に、変数{vs}の値を持つテーブルを順に結合したもの"
   note "変数のテーブルはちょうど 1 行なので、走査の行は変わらず、列だけが増える。" := Tree.withVariables m vs
+reading_phrase srdAddVariables (m : Proto.Msg) (vs : List (Tree.ScopeVar × Nat)) (n : Nat) : "解析器の答えの、1 行だけの走査{m}に、変数{vs}の値を 1 つずつ、別の射影で足したもの（副問い合わせの列に使う最初の番号：{n}）"
+  note "結合を使わないので、行が落ちることがない。" := Tree.addVariables m vs n
 reading_phrase srdRowFields (t : String) : "解析器での種類が{t}の走査の、行ごとに計算する式の項目の名前と、変数のテーブルを結合する入力の項目の名前（定めていなければ値なし）"
   note "定めてあるのは、絞り込み、射影、集計、結合。結合では、左の入力に結合する。" := Tree.rowFields t
 reading_phrase srdRefsIn (s : Tree.Scope) (f : String × List Proto.Val → Bool) (n : Nat) (fs : List (String × List Proto.Val)) :
