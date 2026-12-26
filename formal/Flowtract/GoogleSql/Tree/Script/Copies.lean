@@ -175,7 +175,7 @@ theorem steps_copied {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V 
 /-- What is seen after a statement is what its steps leave, as far as the sources of copies go. -/
 theorem item_sources {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.copied = x.2.copied := by
-  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact ⟨(raw, z.2), p.steps, unzoned_copied z.2⟩
 
 theorem item_copied {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : s.copied ⊆ r.2.copied := by

@@ -35,17 +35,61 @@ theorem Rel.scan_one {V : String} {r : Row} (h : db V = some [r]) {out : Cells} 
 
 /-- The variable of a script, read by an expression without a FROM.
 
-意味: 1 行だけのテーブル `V` を、FROM の無い SELECT の行に足した問い合わせ。スクリプトの変数を読む式は、この形になる。 -/
-def Rel.withVar (V : String) : Rel := .join .inner 0 1 (.conn false []) (.values [] [[]]) (.scan V)
+意味: 1 行だけのテーブル `V` の値を、FROM の無い SELECT の行に足した問い合わせ。1 つの変数を 2 か所以上で読む式は、この形になる。 -/
+abbrev Rel.withVar (V : String) : Rel := .project [.col 0] (.apply .scalar 0 (.scan V) (.values [] [[]]))
 
-/-- Its row is the value; the expressions above may also meet the row before the value is there. -/
+private theorem added_den {V : String} {v : Value} (h : db V = some [[v]]) {out : Cells} :
+    ∃ l, (Rel.apply .scalar 0 (.scan V) (.values [] [[]])).den w db ch s out = ⟨[[v]], true, [], [], l⟩ ∧ ∀ c ∈ l, c = [some v] ∨ c = [none] ∨ c = [some none] := by
+  have one : (fun (i : Nat) c => (Rel.scan V).den w db (ch.kid (i + 1)) ((s.at 1).at i) c) = fun _ _ => ⟨[[v]], true, [], [], []⟩ :=
+    funext fun _ => funext fun _ => Rel.scan_one h
+  have gone : ∀ (i : Nat) (c : Cells), ∀ x ∈ subGone w .scalar (.scan V) (ch.kid (i + 1)) ((s.at 1).at i) c, x = some none := by
+    intro i c x hx
+    unfold subGone at hx
+    split at hx
+    · exact List.mem_singleton.1 hx
+    · cases hx
+  rw [Rel.den, one, Rel.den]
+  obtain ⟨g, hg⟩ : ∃ g, g = fun (i : Nat) c => subGone w .scalar (.scan V) (ch.kid (i + 1)) ((s.at 1).at i) c := ⟨_, rfl⟩
+  have gone : ∀ (i : Nat) (c : Cells), ∀ x ∈ g i c, x = some none := by subst hg; exact gone
+  rw [← hg]
+  refine ⟨_, by simp only [Den.apply, Den.append, Den.settle, Den.subVal, Den.reach]; rfl, fun c hc => ?_⟩
+  simp only [Den.subMore, Den.reach, absent, Row.full] at hc
+  simp at hc
+  have more : ∀ i, (∃ a, a ∈ g i [] ∧ [a] = c) → c = [some none] := fun i ⟨a, ha, e⟩ => by rw [← e, gone _ _ _ ha]
+  rcases hc with hc | hc | hc | hc | hc | hc | hc
+  all_goals first | exact .inl hc | exact .inr (.inl hc) | exact .inr (.inr (more _ hc))
+
+/-- Its row is the value; the expressions above may also meet the row before the value is there, or NULL. -/
 theorem Rel.withVar_den {V : String} {v : Value} (h : db V = some [[v]]) {out : Cells} :
-    (Rel.withVar V).den w db ch s out = ⟨[[v]], true, [], [], [[some v], [none], [some v]]⟩ := by
-  have hp : ∀ p : Part, p.run ([] : List Cells) = [] := fun p => List.sublist_nil.1 (p.sub _)
-  unfold Rel.withVar
-  rw [Rel.den, Rel.scan_one h]
-  simp [Rel.den, Den.join, Den.settle, Den.pairs, Den.matched, Den.leftRows, Den.onCells, Den.besideL, Den.besideR, Den.reach, errsOn,
-    Expr.eval, Expr.evalList, EDen.conn, Row.full, absent, JoinKind.outerLeft, JoinKind.outerRight, hp, Value.isTrue]
+    ∃ l, (Rel.withVar V).den w db ch s out = ⟨[[v]], true, [], [], l⟩ ∧ ∀ c ∈ l, c = [some v] ∨ c = [none] ∨ c = [some none] := by
+  obtain ⟨l, e, hl⟩ := added_den (w := w) (ch := ch.kid 0) (s := s.at 0) (out := out) h
+  have cells : ∀ c ∈ l, cellsOf (exprsOf w.env out [.col 0]) c = c ∧ errsOn (exprsOf w.env out [.col 0]) [c] = [] := fun c hc => by
+    rcases hl c hc with rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
+  have errs : errsOn (exprsOf w.env out [.col 0]) l = [] := List.flatMap_eq_nil_iff.2 fun c hc => by
+    have := (cells c hc).2; simpa [errsOn] using this
+  have he : errsOn (exprsOf w.env out [.col 0]) (Den.reach ⟨[[v]], true, [], [], l⟩) = [] := errs
+  refine ⟨l, ?_, hl⟩
+  rw [Rel.withVar, Rel.den, e]
+  unfold Den.project
+  rw [he]
+  show Den.mk [[v]] true [] [] (l.map _) = _
+  rw [List.map_congr_left fun c hc => (cells c hc).1, List.map_id']
+
+/-- Where an expression above may be computed. -/
+theorem Rel.withVar_reach {V : String} {v : Value} (h : db V = some [[v]]) {out c : Cells} (hc : c ∈ ((Rel.withVar V).den w db ch s out).reach) :
+    c = [some v] ∨ c = [none] ∨ c = [some none] := by
+  obtain ⟨l, e, hl⟩ := Rel.withVar_den (w := w) (ch := ch) (s := s) (out := out) h
+  rw [e] at hc
+  rcases Den.mem_reach.1 hc with ⟨r, hr, rfl⟩ | h | h
+  · rw [List.mem_singleton.1 hr]; exact .inl rfl
+  · cases h
+  · exact hl _ h
+
+/-- One variable read is a plan that cannot fail. -/
+theorem Rel.withVar_risks {D : Decls} {V : String} {v : Value} (h : db V = some [[v]]) {c : Cells} : (Rel.withVar V).Risks D w db ch s c := by
+  have one : ∀ {ch : Choice} {s : Site} {c : Cells}, ((Rel.scan V).den w db ch s c).rows.length ≤ 1 := by
+    intro ch s c; rw [Rel.scan_one h]; exact Nat.le_refl 1
+  exact ⟨⟨trivial, trivial, fun _ _ _ _ => one, fun _ _ _ => ⟨trivial, fun _ _ _ => one⟩⟩, exprsSafe_static rfl⟩
 
 /-- Where the expressions over a window function may be evaluated: on a row of the input, with one column more. -/
 theorem Rel.window_reach {part : List Expr} {order : List (Expr × Dir)} {f : WinFn} {args : List Expr} {q : Rel} {out c : Cells}
@@ -315,18 +359,20 @@ theorem start_step {D : Decls} {p : TimePart} (hp : p.truncTotal = true) {H : St
       ∃ t, IsStart p t ∧ ((Rel.project [startE p] (Rel.withVar H)).den w db ch s o.full).rows = [[some (.timestamp t)]] := fun ch s o h => by
     obtain ⟨t, ht, e⟩ := startE_eval (env := w.env) (out := o.full) hp hv
     refine ⟨t, ht, ?_⟩
-    rw [(Rel.project_rows h).2, Rel.withVar_den hH]
+    obtain ⟨l, el, -⟩ := Rel.withVar_den (w := w) (ch := ch.kid 0) (s := s.at 0) (out := o.full) hH
+    rw [(Rel.project_rows h).2, el]
     simp [rowOf, exprsOf, Row.full, e, EDen.pure]
-  refine ⟨Rel.assigned_risks (sub := .project [startE p] (Rel.withVar H)) fun ch s => ⟨⟨⟨trivial, trivial, exprsSafe_static rfl⟩, fun e he _ c hc => ?_⟩, fun _ => ?_⟩, fun h => ?_⟩
+  refine ⟨Rel.assigned_risks (sub := .project [startE p] (Rel.withVar H)) fun ch s => ⟨⟨Rel.withVar_risks hH, fun e he _ c hc => ?_⟩, fun _ => ?_⟩, fun h => ?_⟩
   · obtain rfl := List.mem_singleton.1 he
-    rw [Rel.withVar_den hH] at hc
     obtain ⟨t, -, e⟩ := startE_eval (env := w.env) (out := []) hp hv
-    have : c = [some v] ∨ c = [none] := by
-      have := hc; simp [Den.reach, Row.full] at this; rcases this with h | h | h <;> simp [h]
-    rcases this with rfl | rfl
+    obtain ⟨u, -, e'⟩ := startE_eval (env := w.env) (out := []) hp (v := none) nofun
+    rcases Rel.withVar_reach hH hc with rfl | rfl | rfl
     · rw [e]; exact .nil
     · rw [startE_absent]; exact .nil
-  · simp only [Rel.den, Rel.withVar_den hH, Den.project, List.length_map, Den.settle]; split <;> simp
+    · rw [e']; exact .nil
+  · obtain ⟨l, el, -⟩ := Rel.withVar_den (w := w) (ch := ch.kid 0) (s := s.at 0) (out := []) hH
+    show ((Den.project _ _ ((Rel.withVar H).den w db _ _ _)).rows.length ≤ 1)
+    rw [el]; simp only [Den.project, List.length_map, Den.settle]; split <;> simp
   · obtain ⟨ch', s', h1, -, h2⟩ := Rel.assigned_rows (o := []) h
     obtain ⟨t, ht, e⟩ := rows ch' s' [] h1
     refine ⟨t, ht, ?_⟩
@@ -450,7 +496,7 @@ theorem end_step {D : Decls} {p : TimePart} (hp : p ∈ sizes) {B : String} {t :
     (hB : db B = some [[some (.timestamp t)]]) :
     (endPlan p B).Risks D w db ch s (Row.full []) ∧ (((endPlan p B).den w db ch s (Row.full [])).errs = [] →
       ∃ e, (e = t ∨ e = next p t) ∧ ((endPlan p B).den w db ch s (Row.full [])).rows = [[some (.timestamp e)]]) := by
-  have cell : ∀ ch s, ∀ c ∈ ((draw (Rel.withVar B)).den w db ch s []).reach, ∃ a b, c = [a, b] ∧ (a = none ∨ a = some (some (.timestamp t))) ∧
+  have cell : ∀ ch s, ∀ c ∈ ((draw (Rel.withVar B)).den w db ch s []).reach, ∃ a b, c = [a, b] ∧ (a = none ∨ a = some none ∨ a = some (some (.timestamp t))) ∧
       ∀ y, b = some y → y.HasType .float64 := fun ch s c hc => by
     have ty := Rel.den_typed (D := ⟨fun n => if n = B then some [.timestamp] else none, []⟩) (w := w) (db := db) (by intro c hc; cases hc)
       (fun n ts h => by
@@ -459,34 +505,36 @@ theorem end_step {D : Decls} {p : TimePart} (hp : p ∈ sizes) {B : String} {t :
         refine ⟨_, hB, fun r hr => ?_⟩
         obtain rfl := List.mem_singleton.1 hr
         exact (Row.stored_asIs rfl).2 ⟨(next_range hp ht).2.1, trivial⟩) (draw (Rel.withVar B)) (os := []) (ts := [.timestamp, .float64])
-      (by simp [draw, Rel.withVar, Rel.type?, Expr.type?, Row.Typed, Datum.FieldsHaveType, Expr.types?, WinFn.type?]; rfl) ch s (o := []) trivial c hc
+      (by simp [draw, Rel.withVar, Rel.type?, Row.Typed, Datum.FieldsHaveType, Expr.types?, WinFn.type?]; rfl) ch s (o := []) trivial c hc
     obtain ⟨c', hc', x, rfl⟩ := Rel.window_reach hc
-    rw [Rel.withVar_den hB] at hc'
-    have : c' = [some (some (.timestamp t))] ∨ c' = [none] := by
-      simp [Den.reach, Row.full] at hc'; rcases hc' with h | h | h <;> simp [h]
-    rcases this with rfl | rfl
-    · exact ⟨_, _, rfl, .inr rfl, ty.2.1⟩
+    rcases Rel.withVar_reach hB hc' with rfl | rfl | rfl
+    · exact ⟨_, _, rfl, .inr (.inr rfl), ty.2.1⟩
     · exact ⟨_, _, rfl, .inl rfl, ty.2.1⟩
+    · exact ⟨_, _, rfl, .inr (.inl rfl), ty.2.1⟩
   have rows : ∀ (ch s), ((Rel.project [endE p] (draw (Rel.withVar B))).den w db ch s (Row.full [])).errs = [] →
       ∃ e, (e = t ∨ e = next p t) ∧ ((Rel.project [endE p] (draw (Rel.withVar B))).den w db ch s (Row.full [])).rows = [[some (.timestamp e)]] :=
     fun ch s h => by
     obtain ⟨h1, h2⟩ := Rel.project_rows h
     obtain ⟨-, -, h6⟩ := Rel.window_rows h1
+    obtain ⟨l, el, -⟩ := Rel.withVar_den (w := w) (ch := (ch.kid 0).kid 0) (s := (s.at 0).at 0) (out := Row.full []) hB
+    have first : ∀ r ∈ ((draw (Rel.withVar B)).den w db (ch.kid 0) (s.at 0) (Row.full [])).rows, ∃ y, r = [some (.timestamp t), y] := fun r hr => by
+      rw [show ((draw (Rel.withVar B)).den w db (ch.kid 0) (s.at 0) (Row.full [])).rows = _ from h6] at hr
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
+      have := Den.windowOf_perm.mem_iff.1 (List.mem_map_of_mem (f := (·.1)) hx)
+      rw [el] at this
+      exact ⟨_, by rw [List.mem_singleton.1 this]; rfl⟩
     have hl : ((draw (Rel.withVar B)).den w db (ch.kid 0) (s.at 0) (Row.full [])).rows.length = 1 := by
       refine (congrArg List.length h6).trans ?_
-      rw [List.length_map, ← List.length_map (f := Prod.fst), Den.windowOf_perm.length_eq, Rel.withVar_den hB]; rfl
+      rw [List.length_map, ← List.length_map (f := Prod.fst), Den.windowOf_perm.length_eq, el]; rfl
     have cell : ∀ c ∈ ((draw (Rel.withVar B)).den w db (ch.kid 0) (s.at 0) (Row.full [])).reach, _ := cell (ch.kid 0) (s.at 0)
     rw [h2]
-    generalize hr : ((draw (Rel.withVar B)).den w db (ch.kid 0) (s.at 0) (Row.full [])).rows = t' at hl
+    generalize hr : ((draw (Rel.withVar B)).den w db (ch.kid 0) (s.at 0) (Row.full [])).rows = t' at hl first
     match t', hl with
     | [r], _ =>
-      obtain ⟨a, b, e, ha, hb⟩ := cell r.full (Den.mem_reach.2 (.inl ⟨r, by rw [hr]; exact .head _, rfl⟩))
-      match r, e with
-      | [x, y], e =>
+      obtain ⟨y, rfl⟩ := first r (.head _)
+      obtain ⟨a, b, e, -, hb⟩ := cell (Row.full _) (Den.mem_reach.2 (.inl ⟨_, by rw [hr]; exact .head _, rfl⟩))
       simp only [Row.full, List.map_cons, List.map_nil, List.cons.injEq, and_true] at e
       obtain ⟨rfl, rfl⟩ := e
-      simp only [reduceCtorEq, Option.some.injEq, false_or] at ha
-      subst ha
       obtain ⟨d, e1, e2, e3, e4⟩ := lt_eval (env := w.env) (out := Row.full []) (v := some (some (.timestamp t))) hb
       have en := nextE_eval hp (env := w.env) (out := Row.full []) (x := some y) ht
       have : ((endE p).eval w.env (Row.full []) [some (some (.timestamp t)), some y]).val = some (.timestamp t) ∨
@@ -501,14 +549,16 @@ theorem end_step {D : Decls} {p : TimePart} (hp : p ∈ sizes) {B : String} {t :
       rcases this with h | h
       · exact ⟨_, .inl rfl, congrArg (fun v => [[v]]) h⟩
       · exact ⟨_, .inr rfl, congrArg (fun v => [[v]]) h⟩
-  refine ⟨Rel.assigned_risks (sub := .project [endE p] (draw (Rel.withVar B))) fun ch s => ⟨⟨⟨⟨trivial, trivial, exprsSafe_static rfl⟩, exprsSafe_static rfl,
+  refine ⟨Rel.assigned_risks (sub := .project [endE p] (draw (Rel.withVar B))) fun ch s => ⟨⟨⟨Rel.withVar_risks hB, exprsSafe_static rfl,
     fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl⟩, fun e he _ c hc => ?_⟩, fun _ => ?_⟩, fun h => ?_⟩
   · obtain rfl := List.mem_singleton.1 he
     obtain ⟨a, b, rfl, ha, hb⟩ := cell _ _ c hc
     obtain ⟨d, e1, e2, e3, e4⟩ := lt_eval (env := w.env) (out := []) (v := a) hb
-    have ea : ((Expr.col 0).eval w.env [] [a, b]).errs = [] := by rcases ha with rfl | rfl <;> rfl
+    have ea : ((Expr.col 0).eval w.env [] [a, b]).errs = [] := by rcases ha with rfl | rfl | rfl <;> rfl
     have en : ((nextE p).eval w.env [] [a, b]).errs = [] := by
-      rcases ha with rfl | rfl
+      rcases ha with rfl | rfl | rfl
+      · simp only [sizes, List.mem_cons, List.not_mem_nil, or_false] at hp
+        rcases hp with rfl | rfl | rfl | rfl <;> rfl
       · simp only [sizes, List.mem_cons, List.not_mem_nil, or_false] at hp
         rcases hp with rfl | rfl | rfl | rfl <;> rfl
       · rw [nextE_eval hp ht]; rfl
@@ -518,10 +568,13 @@ theorem end_step {D : Decls} {p : TimePart} (hp : p ∈ sizes) {B : String} {t :
       (repeat' split) <;> simp_all
     rw [this]; exact .nil
   · have hl : ((draw (Rel.withVar B)).den w db (ch.kid 0) (s.at 0) []).rows.length ≤ 1 := by
-      simp only [draw, Rel.den, Rel.withVar_den hB, Den.window, List.length_map]
+      obtain ⟨l, el, -⟩ := Rel.withVar_den (w := w) (ch := (ch.kid 0).kid 0) (s := (s.at 0).at 0) (out := []) hB
+      rw [draw, Rel.den, el]
+      simp only [Den.window, List.length_map]
       rw [← List.length_map (f := Prod.fst), Den.windowOf_perm.length_eq]
       unfold Den.settle; split <;> simp
-    simp only [Rel.den, Den.project, List.length_map, Den.settle]; split
+    show (Den.project _ _ ((draw (Rel.withVar B)).den w db _ _ _)).rows.length ≤ 1
+    simp only [Den.project, List.length_map, Den.settle]; split
     · exact hl
     · simp
   · obtain ⟨ch', s', h1, -, h2⟩ := Rel.assigned_rows (o := []) h

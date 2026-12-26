@@ -124,7 +124,7 @@ theorem steps_recalled {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → 
 theorem item_leaves {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.replaced = x.2.replaced ∧
       ∀ n, (r.2.table? n).map (·.form) = (x.2.table? n).map (·.form) := by
-  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact ⟨(raw, z.2), p.steps, unzoned_recalled z.2, unzoned_form z.2⟩
 
 theorem item_kept {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : s.replaced ⊆ r.2.replaced := by

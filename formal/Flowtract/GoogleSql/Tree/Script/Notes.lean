@@ -129,7 +129,9 @@ theorem functionOf_noted {s : Scope} {f : RawFunction} : Retains s.notes (s.func
   unfold Scope.functionOf
   dsimp only
   retains
-  all_goals exact retains_ok (List.subset_append_left _ _)
+  all_goals first
+    | exact retains_ok (List.subset_append_left _ _)
+    | exact retains_ok fun _ h => h
 
 /-- The scope of a CREATE TABLE before its columns are looked at. -/
 theorem began_noted (s : Scope) (n : String) (os : List RawOption) : s.notes ⊆ (s.began n os).notes := by
@@ -444,11 +446,14 @@ theorem steps_from {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (R
     exact .inl ⟨r, joined, y, h1, by cases h; rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
-    exact .inr (set h)
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     exact .inr (set h)
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    exact .inr (set h)
+  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     exact .inr (set h)
@@ -625,7 +630,7 @@ theorem steps_kinds {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (
 
 theorem item_passes {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ x.2.notes ⊆ r.2.notes ∧ x.2.kinds ⊆ r.2.kinds := by
-  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, hn, rfl⟩ := read_passed h
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, hn, -, rfl⟩ := read_passed h
   refine ⟨(raw, z.2), p.steps, fun t ht => ?_, fun t ht => ?_⟩
   · exact hn (by rw [unzoned_noted]; exact ht)
   · dsimp only
@@ -714,7 +719,7 @@ theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {
 
 theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (h0 : r.1 = []) :
     ∃ x, it.steps s m (it.raw env s) = .ok ([], x) := by
-  obtain ⟨os, ds, raw, ws, ⟨bs, x⟩, p, _, _, _, _, hn, rfl⟩ := read_passed h
+  obtain ⟨os, ds, raw, ws, ⟨bs, x⟩, p, _, _, _, _, _, hn, -, rfl⟩ := read_passed h
   cases List.map_eq_nil_iff.1 h0
   cases behind_nil p.behind
   exact ⟨x, p.steps⟩

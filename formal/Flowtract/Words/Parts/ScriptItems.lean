@@ -43,6 +43,9 @@ reading_phrase sxValueOf (n : Nat) (type e : Proto.Msg) (params : List Proto.Val
 /-! ## Script.Inline — temporary functions -/
 
 reading_phrase sxSameName (a b : String) : "名前{a}と{b}が、大文字と小文字の違いを除いて一致するかどうか" := Tree.sameName a b
+reading_noun sxScopeTemplate : "引数の型が呼び出しで決まる関数" note "ANY TYPE の引数を持つ関数。名前、引数の名前と型、結果の型、書かれた本体の文字列を持つ。" := Tree.ScopeTemplate
+reading_phrase sxReadItem (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) : "答え{m}から読んだ文{it}（解析木の外に尋ねること：{env}、文の前に見えるもの：{s}）"
+  note "ANY TYPE の引数を持つ関数を呼びうる文では、展開した本体を、書かれた本体の文字列と照らして確かめる。" := Translate.readItem env s it m
 reading_noun sxScopeFun : "スクリプトが作った関数"
   note "CREATE TEMP FUNCTION か CREATE OR REPLACE FUNCTION で作った関数。名前、引数の名前と型、結果の型、本体の式を持つ。本体の中で呼ぶ、先に作られた関数は、すでに置き換えてある。" := Tree.ScopeFun
 reading_phrase sxScopeFunName (f : Tree.ScopeFun) : "{f}に付けた名前" := f.name

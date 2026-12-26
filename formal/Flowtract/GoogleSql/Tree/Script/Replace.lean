@@ -310,7 +310,7 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
     (hk : it.kind = .statement ddl) {st : RawStmt} {joined : List (Col × String)} (hr : it.raw env s m = .ok (st, joined)) :
     ∃ x, st.commands s it.place joined = .ok x ∧ ∀ n t, x.2.table? n = some t → ∃ t', r.2.table? n = some t' ∧ t'.split = t.split := by
   obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ ∀ n, r.2.table? n = x.2.unzoned.table? n := by
-    obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+    obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
     exact ⟨(raw, z.2), p.steps, fun _ => rfl⟩
   unfold Script.Item.steps at h1
   simp only [hk, hr] at h1

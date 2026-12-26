@@ -35,7 +35,8 @@ reading_phrase flFinished (ds : Proto.Descriptors) (rs : List Translate.Response
 reading_phrase flExternalTexts : "プログラムが作るテーブルについて、外部で確認する文の一覧" := Translate.externalTexts
 
 reading_phrase flReadItemBefore (z : Translate.ReadItem) : "{z}の前に見えるもの" := z.before
-reading_phrase flReadItemItem (z : Translate.ReadItem) : "{z}の、文" := z.item
+reading_phrase flReadItemItem (z : Translate.ReadItem) : "{z}の、解析器に渡した文" note "ANY TYPE の引数を持つ関数を呼びうる文では、書かれた文の後に、その本体の文字列を続けたもの。" := z.item
+reading_phrase flReadItemWritten (z : Translate.ReadItem) : "{z}の、書かれた文" := z.written
 reading_phrase flReadItemAnswer (z : Translate.ReadItem) : "{z}についての解析器の答え" := z.answer
 
 /-! ## Statements of a script (`GoogleSql.Tree.Script.Items`, `Functions`) -/
@@ -63,9 +64,9 @@ reading_phrase flNamesKind (E : Tree.Env) (k : String → Option String) (z : Tr
     "{z}が GRANT か ALTER なら、対象は、文の前に見えているテーブルで、書かれた種類もテーブルであるか、分かる種類（{k}）と、文に書かれた種類が同じである（読み取りの環境：{E}）" := Translate.NamesKind E k z
 reading_phrase flPlaced (m : List (List String)) (job : List Adapter.Piece) (ts : List (List String)) :
     "ジョブ{job}の本体の場所に文{m}を入れると、前と後の SQL の間にそれを置いた{ts}になる" note "本体の文が無いジョブは、書かれた SQL だけの、1 つのジョブのままである。" := Adapter.Piece.Placed m job ts
-reading_phrase flMadeBy (t : Translate.Desk) (z : Translate.ReadItem) (g : Tree.ScopeFun) : "{g}は、{t}で読んだ{z}が作る関数で、名前、引数の名前、結果の型、本体は、その文にあるものである"
+reading_phrase flMadeBy (t : Translate.Desk) (z : Translate.ReadItem) (g : Tree.ScopeFun ⊕ Tree.ScopeTemplate) : "{g}は、{t}で読んだ{z}が作る関数で、名前、引数の名前、結果の型、本体は、その文にあるものである"
   := Translate.MadeBy t z g
-reading_phrase flDefines (f : Tree.RawFunction) (g : Tree.ScopeFun) : "{g}の名前、引数の名前、結果の型、本体の式は、{f}にあるものである" := Tree.Defines f g
+reading_phrase flDefines (f : Tree.RawFunction) (g : Tree.ScopeFun ⊕ Tree.ScopeTemplate) : "{g}の名前、引数の名前、結果の型、本体は、{f}にあるものである" := Tree.Defines f g
 
 reading_phrase flCovers (cs : List Char) (its : List Tree.Script.Item) : "文の並び{its}の書かれたままの文字列は、{cs}を順に覆い、その外にあるのは、空白、注釈、セミコロン、スクリプトの構造を書く語だけである"
   := Tree.Covers cs its

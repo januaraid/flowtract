@@ -1,10 +1,12 @@
 import Flowtract.Translate.Variables
+import Flowtract.GoogleSql.Tree.Script.Aim
 
 /-!
 # Flowtract.Translate.Rollback — every ROLLBACK of a script that was read puts back what the transaction changed
 
 `WrittenItems.rollback` finds, for a ROLLBACK among the statements of a job, the BEGIN before it and the statements between them, as they were read. `Script.rollback` puts
-`Tree.rolled_back` on top of it: in every run that succeeds, the tables are behind the ROLLBACK as they were at the BEGIN.
+`Tree.rolled_back` on top of it: in every run that succeeds, the tables are behind the ROLLBACK as they were at the BEGIN. `Written.job` finds the statements of a job, and that no
+transaction is open before them.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -179,7 +181,7 @@ theorem WrittenItems.back {t : Desk} {j : Nat} {e : GoogleSql.Tree.Script.Item} 
   | i :: pre, k, s, ws, h => by
     cases h with
     | @cons _ _ _ _ _ _ _ s' os ds gs ws h1 h2 h3 h4 hg h5 =>
-      have hu : s'.undoing = i.undoing s := GoogleSql.Tree.read_undoing h3
+      have hu : s'.undoing = i.undoing s := GoogleSql.Tree.read_undoing (readItem_ok h3)
       rcases WrittenItems.back he h5 with ⟨ss, m, ends, r, a1, rfl, a2, a3, a4⟩ | ⟨p, a, q, ts, ss, w0, begins, m, ends, r, rfl, a1, a2, rfl, a3, a4⟩
       · by_cases hp : Plain i
         · refine .inl ⟨ss, gs.map (fun o => (GoogleSql.Tree.typesOf (s.hiding i.hides).types ds, o)) ++ m, ends, r, by rw [← undoing_plain hp, ← hu, a1], by simp only [List.append_assoc], ?_, ?_, a4⟩
@@ -246,5 +248,50 @@ theorem WrittenItems.rollback {t : Desk} {j k : Nat} {s : Scope} {pre rest : Lis
     refine ⟨p, a, q, ts, ss, x0, xb ++ (xm ++ xe), xr, st0, st1, h1, h2, h3, by simp only [List.append_assoc], h5, r1, r3, r4, fun x hx => ?_, h7.2⟩
     obtain ⟨w, hw, h8⟩ := h7.1 x hx
     exact ⟨w, List.mem_append_left _ hw, h8⟩
+
+/-- **No transaction is open where a job begins.** This gives `WrittenItems.rollback` its hypothesis for every job of a script that was read.
+
+題名: 読めたスクリプトのどのジョブの文も、トランザクションの外で始まる
+
+変数:
+* `t` — スクリプトの読み取りに渡すもの
+* `j` — 最初のジョブの番号
+* `s` — 最初の文の前に見えるもの。`Scope.start` では、トランザクションの中でない
+* `texts` — ジョブの文字列
+* `ws` — 変数と関数の呼び出しを残したまま読んだ文
+* `i` — ジョブの、並びの中での番号
+* `text` — そのジョブの文字列 -/
+theorem Written.job {t : Desk} {j : Nat} {s : Scope} {texts : List String} {ws : List (VarTypes × Original)} (h : Written t j s texts ws) (hs : s.undoing = none)
+    {i : Nat} {text : String} (hi : texts[i]? = some text) :
+    ∃ r m its s0 vs before after, t.parse (j + i) text = .ok r ∧ Answered t.ds t.responses r m ∧
+      GoogleSql.Tree.Script.items t.served (t.joined (j + i)) text m = .ok its ∧ WrittenItems t (j + i) 0 s0 its vs ∧ s0.undoing = none ∧ ws = before ++ (vs ++ after) := by
+  induction h generalizing i with
+  | nil => simp at hi
+  | @cons j s text' texts r m its cs s' vs ws h1 h2 h3 h4 h5 _ ih =>
+    cases i with
+    | zero => cases hi; exact ⟨r, m, its, s, vs, [], ws, h1, h2, h3, h5, hs, rfl⟩
+    | succ i =>
+      obtain ⟨r', m', its', s0, vs', b, a, a1, a2, a3, a4, a5, rfl⟩ := ih rfl hi
+      rw [Nat.add_right_comm, Nat.add_assoc] at a1 a3 a4
+      exact ⟨r', m', its', s0, vs', vs ++ b, a, a1, a2, a3, a4, a5, by simp only [List.append_assoc]⟩
+
+/-- 題名: 条件のために書く文が使う `IS TRUE` と `NOT` は、どの契約を宣言していても、GoogleSQL の意味を持つ
+
+変数:
+* `D` — 宣言。外部の処理は、契約 `cs` から作ったものである
+* `cs` — 契約の並び
+* `w` — 世界
+* `n` — ノードの名前 -/
+theorem truths_declared {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.externs = externs cs) {w : GoogleSql.Core.World} {n : String} :
+    GoogleSql.Tree.Truths (GoogleSql.Tree.meaning D w n) := by
+  refine GoogleSql.Tree.truths_meaning fun e he => ?_
+  rw [h] at he
+  refine ⟨fun hn => ?_, fun hn => ?_⟩
+  · have := (externs_not_builtin cs e he "$is_true" hn).2
+    rw [hn] at this
+    exact absurd this (by decide +kernel)
+  · have := (externs_not_builtin cs e he "$not" hn).2
+    rw [hn] at this
+    exact absurd this (by decide +kernel)
 
 end Flowtract.Translate
