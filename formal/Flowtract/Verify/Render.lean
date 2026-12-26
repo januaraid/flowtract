@@ -198,12 +198,15 @@ structure Summary where
   rows : List (String × Bool × Result)
   /-- 意味: 仕様が述べる出力の列と、SQL の出力の列の、食い違い。 -/
   differences : List ColumnDifference
+  /-- 意味: 正常実行に反すると確認された反例が、どれも、スクリプトの文ではなく、Flowtract の読み取りの確認の失敗であるか。 -/
+  misread : Bool := false
 
 /-- 意味: 報告の要約。 -/
-def Summary.of (r : Report) : Summary :=
+def Summary.of (r : Report) (misread : Bool := false) : Summary :=
   { conditions := r.conditions
     rows := r.obligations.map fun row => (row.key.1, isRunKey row.key, row.result)
-    differences := r.columnDifferences }
+    differences := r.columnDifferences
+    misread }
 
 /-- 意味: 要約から読み取る、検証が成立したかどうか。条件がすべて成り立つときに真。 -/
 def Summary.established (s : Summary) : Bool := s.conditions.all (·.2)
@@ -290,7 +293,11 @@ def droppedRowLimit : String :=
 
 /-- 意味: 反例が確認された報告の、最初の行に書く理由。 -/
 def counterexampleHeadline (s : Summary) : String :=
-  "a counterexample in the formal model was confirmed for " ++ ", ".intercalate s.refutedKeys ++
+  let shown := if s.misread then s.refutedKeys.filter (· != Spec.normalExecutionId) else s.refutedKeys
+  (if s.misread then "for an input shown in the report, Flowtract's own reading of the script does not hold, so normal execution is not proved; the run that fails was confirmed in the formal model only, where a check of Flowtract's own fails and not a statement of the script: this does not show that the SQL violates a requirement (see the report)" ++
+    (if shown.isEmpty then "" else ". Besides, ") else "") ++
+  if shown.isEmpty then "" else
+  "a counterexample in the formal model was confirmed for " ++ ", ".intercalate shown ++
     ": an input that satisfies the declared schemas and the stated assumptions, and a run on it that the formal model and the contracts permit, that violates the proposition (see the report; this is not a reproduction on BigQuery)"
 
 /-- What normal execution means, in one sentence; written wherever its result is reported.
@@ -387,9 +394,9 @@ every condition holds; everything else is NOT ESTABLISHED, with what kind of end
 「証明済み」が、並べた前提のもとでの証明であり、実データで確かめたものではないことも述べる。
 
 例: 命題 3 件がすべて証明済みなら `VERIFICATION ESTABLISHED: …`。 -/
-def headline (target : String) (o : Cli.Outcome) : String :=
+def headline (target : String) (o : Cli.Outcome) (misread : Bool := false) : String :=
   match o with
-  | .verified r => verifiedHeadline target (Summary.of r) (contractsHeadline (contractNames r) ++ unformalizedHeadline r.unformalized.length)
+  | .verified r => verifiedHeadline target (Summary.of r misread) (contractsHeadline (contractNames r) ++ unformalizedHeadline r.unformalized.length)
   | .failed d =>
     "VERIFICATION NOT ESTABLISHED for " ++ target ++
       ": the processing of the tool failed and nothing is concluded (" ++ d ++ "). This is not a statement about the requirements or the SQL."
@@ -832,7 +839,7 @@ def answerJson (x : ExternalAnswer) : Json :=
 
 意味: 反例の実行が、条件を早く評価することに頼るかどうかを述べた文。頼る場合は、実際の BigQuery で起こるとは限らない理由になる。 -/
 def referenceText : Reference → String
-  | .written => "The same is shown by the run that evaluates every condition where the analyzed query has it, and nothing earlier than there. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query. That the run computes the select list for a group or row such a condition drops does not say that BigQuery does: the documentation gives no guarantee either way. In the few statements tried on BigQuery, a division by zero in the select list failed for a row that QUALIFY or ORDER BY … LIMIT drops, and did not fail for a group that HAVING drops. For an error, the claim means: that run has no result, and the error shown is a reason of it."
+  | .written => "The same is shown by the run that evaluates every condition where the analyzed query has it, and nothing earlier than there. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query. That the run computes the select list for a group or row such a condition drops does not say that BigQuery does: the documentation gives no guarantee either way. In the few statements tried on BigQuery, a division by zero in the select list failed for a row that QUALIFY or ORDER BY … LIMIT drops, and did not fail for a group that HAVING drops. The run also computes what nothing reads: the columns of a subquery or of a WITH query that the query around it does not use, and the expressions of an ORDER BY whose order has no effect (in a subquery without LIMIT, or in the query of an INSERT). An error there leaves this run without a result, too, and this does not say that BigQuery fails: the documentation gives no guarantee either way, and in the few statements of this kind tried on BigQuery none failed. For an error, the claim means: that run has no result, and the error shown is a reason of it."
   | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, a sum of a part of the rows in an order of adding that the engine chooses (a partial sum can overflow although the whole sum does not), a subquery or an external call inside an IF, CASE, AND or OR that does not need it, or an argument that the body of a called function does not use. The data do not claim that the evaluation in the written order shows the same; where a subquery or an external call inside an expression fails in the run, such a claim is not accepted. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
 
 /-- 意味: 条件の評価の位置についての主張の、機械可読の名前。 -/
@@ -995,6 +1002,13 @@ def titledText (i : Input) (ns : List Lean.Name) : String :=
 def reasonRun : String := "on the input below the formal model permits a run that can meet a run-time error"
 def reasonPost : String := "on the input below the formal model permits a successful run whose table does not satisfy the statement"
 
+/-- 意味: 確認された反例が、Flowtract の読み取りの確認の失敗だと、述べた原因から分かるか。 -/
+def Entry.ownCheck (i : Input) (en : Entry) : Bool :=
+  (en.fact.bind (·.counterexample)).any fun cx => cx.ownCheck (cx.model i.model) == some true
+
+/-- 意味: 正常実行への反例 1 件の理由の文。 -/
+def runReason (i : Input) (en : Entry) : String := if en.ownCheck i then reasonOwnCheck else reasonRun
+
 /-- 意味: 名前 `n` の要件の文が内容を引くテーブルの名前のうちに、定義から読めなかったものがあるか。 -/
 def openNames (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.tablesOpen
 
@@ -1085,7 +1099,7 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
       else expectedPost ++
         ((t.map fun x => ": " ++ titled i x.proposition.statement.toString ++ " (condition: " ++ x.condition ++ ")").getD ""))),
     ("reason", .str (if run || row.key.2 == .success
-      then reasonRun
+      then runReason i en
       else reasonPost)),
     ("confirmed", .obj [("theorem", .str en.evidence.proof.toString),
       ("proves", optStr (en.expected.map fun x => i.goalLean x.proof)),
@@ -1116,6 +1130,13 @@ def confirmedCounterexamples (i : Input) (r : Report) : List (ObligationRow × E
   (r.obligations.filter (·.result == .refuted)).flatMap fun row =>
     ((entries i).filter fun en =>
       (en.evidence.proposition, en.evidence.kind) == row.key && en.refutes).map fun en => (row, en)
+
+/-- 意味: 検証の結果の中で、正常実行に反すると確認された反例があり、そのどれもが、スクリプトの文ではなく、Flowtract の読み取りの確認の失敗であるか。 -/
+def misread (i : Input) (o : Cli.Outcome) : Bool := match o with
+  | .verified r =>
+    let own := (confirmedCounterexamples i r).filter fun x => isRunKey x.1.key
+    !own.isEmpty && own.all (·.2.ownCheck i)
+  | _ => false
 
 /-- 意味: 命題に与えられた証拠が、反例の候補だけで、そのどれも確認されなかったか。 -/
 def onlyCandidates (i : Input) (key : String × ObligationKind) : Bool :=
@@ -1519,9 +1540,9 @@ code is `normalExecutionNotProved`.
 
 意味: 終わり方の、機械可読の理由。作成者の命題がすべて証明済みで、正常実行だけが証明されていない
 ために成立しない報告では、コードは `normalExecutionNotProved`。 -/
-def reasonJson (o : Cli.Outcome) : Json :=
+def reasonJson (o : Cli.Outcome) (misread : Bool := false) : Json :=
   match o with
-  | .verified r => verifiedReason (Summary.of r)
+  | .verified r => verifiedReason (Summary.of r misread)
   | .failed d => .obj [("code", .str "processingFailed"), ("text", .str d)]
   | .interrupted .time => .obj [("code", .str "timeLimit")]
   | .interrupted .memory => .obj [("code", .str "memoryLimit")]
@@ -1773,12 +1794,12 @@ of any proposition.
 def reportJson (i : Input) (g : Origin) (o : Cli.Outcome) : Json :=
   let head : List (String × Json) :=
     [("schema", .str outputFormat),
-     ("message", .str (headline i.translation.target o)),
+     ("message", .str (headline i.translation.target o (misread i o))),
      ("established", .bool (match o with
         | .verified r => r.established
         | _ => false)),
      ("exit", nat (Cli.exitCode o)),
-     ("reason", reasonJson o),
+     ("reason", reasonJson o (misread i o)),
      ("identity", identityJson i g)] ++
     (if viewTarget i.translation then [("targetScope", .str (viewScopeOf i.translation))] else [])
   let body : List (String × Json) :=
@@ -2137,7 +2158,7 @@ def candidateLines (i : Input) (en : Entry) : List String :=
           | none => "the proposition " ++ key.1),
      "        expected: " ++ (if run then expectedRun else expectedPost ++
         ((t.map fun x => ": " ++ titled i x.proposition.statement.toString).getD "")),
-     "        reason: " ++ (if run then reasonRun else reasonPost),
+     "        reason: " ++ (if run then runReason i en else reasonPost),
      "        final table: " ++ i.translation.target ++ "; input tables upstream: " ++
         ", ".intercalate (i.model.inputs.map (·.table)) ++ "; dependency closure: " ++
         ", ".intercalate (i.translation.nodes.map (·.name)),
@@ -2538,7 +2559,7 @@ def reportLines (i : Input) (g : Origin) (o : Cli.Outcome) : List String :=
   let t := i.translation
   let inModule (m : String) := if m.isEmpty then "" else " (module " ++ m ++ ")"
   let head :=
-    [headline t.target o, "",
+    [headline t.target o (misread i o), "",
      "Exit code: " ++ toString (Cli.exitCode o), "",
      "Target: " ++ t.target] ++
     (if viewTarget i.translation then ["Scope of a view target: " ++ viewScopeOf i.translation] else []) ++

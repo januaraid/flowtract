@@ -590,7 +590,7 @@ def RawStmt.object? : RawStmt → Option (String × String)
   | _ => none
 
 theorem commands_object {s s' : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {cs : List Command} (h : st.commands s place joined = .ok (cs, s'))
-    {x : String × String} (hx : st.object? = some x) : x ∈ s'.kinds ∨ (s.table? x.1).isSome = true ∧ x.2 = "TABLE" := by
+    {x : String × String} (hx : st.object? = some x) : x ∈ s'.kinds := by
   unfold RawStmt.commands at h
   split at h
   case h_12 =>
@@ -600,11 +600,11 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
     · cases h
     · split at h
       · cases h
-      · exact .inl (passOver_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+      · exact passOver_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
   case h_13 view path actions quiet =>
     cases hx
     split at h
-    · exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+    · exact setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
     · split at h
       · cases h
       · rename_i hv
@@ -615,13 +615,20 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
         unfold Scope.alterOf at h1
         split at h1
         · split at h1
-          · cases h1; exact .inl (List.mem_append_right _ (List.mem_cons_self ..))
+          · cases h1; exact List.mem_append_right _ (List.mem_cons_self ..)
           · cases h1
-        · rename_i ht
-          exact .inr ⟨by rw [ht]; rfl, rfl⟩
+        · dsimp only at h1
+          obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          split at h1
+          · obtain ⟨_, h1, -⟩ := bind_ok.1 h1; cases h1
+          obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          split at h1
+          · obtain ⟨_, h1, -⟩ := bind_ok.1 h1; cases h1
+          cases h1
+          exact List.mem_append_right _ (List.mem_cons_self ..)
   case h_14 =>
     cases hx
-    exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+    exact setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
   all_goals cases hx
 
 theorem steps_kinds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.kinds s.kinds (it.steps env s m read) := fun _ h => by
@@ -660,11 +667,12 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
   cases hr.symm.trans e1
   obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
-  cases hc.symm.trans e2
-  have e : x.2 = s' := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
+  obtain ⟨cs', e2, -⟩ := told_commands e2
+  obtain rfl : s' = b.2 := congrArg Prod.snd (Except.ok.inj (hc.symm.trans e2))
+  have e : x.2 = b.2 := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   exact e ▸ ⟨h2, h3⟩
 
-/-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っているか、対象が、文の前に見えているテーブルで、文に書かれた種類もテーブルである
+/-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っている
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -678,15 +686,16 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
 * `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW` -/
 theorem item_object {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined)) {x : String × String} (hx : st.object? = some x) :
-    x ∈ r.2.kinds ∨ (s.table? x.1).isSome = true ∧ x.2 = "TABLE" := by
+    x ∈ r.2.kinds := by
   obtain ⟨y, h1, -, -⟩ := item_passes h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
   cases hr.symm.trans e1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
+  obtain ⟨cs, e2, -⟩ := told_commands e2
   have hs : st.coded env s.target = st := coded_same fun f e => by subst e; cases hx
-  exact (commands_object (hs ▸ e2 : st.commands s it.place joined = _) hx).imp_left fun hx => (item_after h hk hr e2).2 hx
+  exact (item_after h hk hr e2).2 (commands_object (hs ▸ e2 : st.commands s it.place joined = _) hx)
 
 /-- 題名: スクリプトの文を 1 つ読んでも、それまでに記録した、外部で確認することは、どれも失われない
 
@@ -745,6 +754,7 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   simp only [hk] at h1
   obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
+  obtain ⟨cs, e2, -⟩ := told_commands e2
   refine ⟨st, joined, e1, fun t ht => item_passed h hk e1 e2 t (commands_passed e2 t ((coded_notes env s.target st s it.place).1 ▸ ht)), fun h0 => ?_⟩
   clear h1
   obtain ⟨x, h1⟩ := item_steps_silent h h0
@@ -753,9 +763,10 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   obtain ⟨⟨st', joined'⟩, e1', h1⟩ := bind_ok.1 h1
   cases e1.symm.trans e1'
   obtain ⟨⟨cs', s2⟩, e2', h1⟩ := bind_ok.1 h1
+  obtain ⟨cs'', e2', h0'⟩ := told_commands e2'
   cases e2.symm.trans e2'
   obtain ⟨_, -, h1⟩ := bind_ok.1 h1
-  have e : cs = [] := (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).2
+  have e : cs = [] := h0' (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).2
   subst e
   have hs := commands_silent e2
   rw [(coded_notes env s.target st s it.place).2] at hs

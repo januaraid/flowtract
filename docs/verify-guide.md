@@ -15,6 +15,8 @@
 - 対応している SQL の範囲は `docs/translate-guide.md` 5 章にある。範囲の外の処理を含む対象は、理由つきで断られる（終了コード 4）。
   中身の分からない処理（BigQuery ML のモデルなど）は、その契約を Lean で宣言すれば扱える（3.1 節）。
 - Flowtract は、BigQuery に接続せず、SQL を実行せず、Dataform も dbt も実行しない。
+- **文書の中の `testdata/shop/` について。** 例として挙げる `testdata/shop/dataform/` と `testdata/shop/dbt/` の Lean のプロジェクトは、配布物の `examples/shop/` にある。それ以外（`contracts/`、`history/`、`readings/` など）は、
+  配布物には無く、https://github.com/januaraid/flowtract/tree/main/testdata/shop にある。使っている版のものを見るには、`main` の代わりに、その版のタグを選ぶ。形式パッケージの例（`Flowtract/Examples/`、`Flowtract/GoogleSql/Core/Cases/`）は、パッケージの中にある。
 - **`lake build` は、プロジェクトの Lean のコードを、呼び出した人の権限で実行しうる**（7 章）。外部の AI が書いた証明のファイルも、ビルドのときにコードを実行しうる。
   信頼できないプロジェクトや証明は、隔離した環境で扱う。
 - **3 つのコマンドは、ビルド領域のロックを取った時点（別の実行が在れば、それが終わったあと）のソースの写しを、プロジェクトの中の Flowtract 自身のビルド領域（`.flowtract`）に取り、その写しをビルドする**（7 章）。
@@ -794,7 +796,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
    前提の並びは、その命題の目標（生成されたモジュール）と同じに書く。前提を 1 つでも満たさない入力は、反例ではない。
 
    モジュールに `program` があるときは、`Flowtract.Verify.Program.postRefutes <Goals>.program …` と `Flowtract.Verify.Program.runRefutes <Goals>.program …` である。残りの引数は同じ。
-   証明は `⟨by decide, postRefutes_of …⟩` の形になる（初めの `by decide` は、`refresh` のテーブルが全件更新を許されていること）。1 つの場合の反例があれば、すべての場合についての目標は成り立たない。
+   証明は `⟨by decide +kernel, postRefutes_of …⟩` の形になる（初めの `by decide +kernel` は、`refresh` のテーブルが全件更新を許されていること）。1 つの場合の反例があれば、すべての場合についての目標は成り立たない。
 
    契約の一覧は、契約を使わないモデルでは `[]` である。
 
@@ -821,6 +823,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
   **例外: `TO_JSON_STRING` の `-0.0`。** `.written` が述べるのは、評価の順序だけである。`-0.0` を `0` と書くか `-0` と書くかは、モデルでは呼び出しごとに決まらず、`.written` の実行も、どちらの書き方も取りうる。
   BigQuery がその呼び出しをその書き方にするとは言えない（`IF(TO_JSON_STRING(x) = TO_JSON_STRING(x), 1, ERROR('differs'))` の失敗は `.written` で確認されうるが、BigQuery で試すと、2 つの書き方は同じだった）。
 - `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。ただし、MERGE でテーブルの 1 行にソースの複数の行が対応する失敗（`.manyRows`）は、モデルが副問い合わせの失敗として計算するので、書かれた順の実行で起こるものでも `.early` で書く。
+  書く値が列の制限に合わない失敗（NOT NULL の列への NULL、長さの上限を超える値）は、これに当たらない。`ERROR` の呼び出しの失敗として、エラーは `.argument`、評価は `.written` で書ける。INSERT で既定の値が NULL のときも、列を宣言して `CREATE TABLE … AS SELECT` で作るときも同じである。
   **式の中の副問い合わせか、行ごとの外部の関数の呼び出しが失敗する実行は、いつもこちらで書く**（`DIV(10, x) IN (SELECT …)` の割り算のような、IN の左の式の失敗も同じ）。それらは、囲む IF や OR が必要としない行でも計算されるので、
   書かれたとおりの評価で起こるとは言えず、`.written` と書いた候補は確認されない。それらが失敗しない実行（`SELECT DIV(10, x) … WHERE id IN (SELECT …)` の、残った行の割り算の失敗など）と、出力についての反例には、この制限は無い。
 
@@ -828,8 +831,8 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
   エラーは `.argument`、原因は `⟨[0], some 1, [2], [some (some (.bool false))], .argument⟩` の形になる。一方、条件や `SET` の値の**計算の途中で、副問い合わせの中が失敗する**実行（`SET x = (SELECT ERROR('…'))` など）は、確かに失敗するものでも `.early` でしか書けない。
 
   **名前が `#guess` で終わるノードの失敗は、いつも `.early` で書く。** Flowtract がスクリプトから計算したこと（`EXECUTE IMMEDIATE` の文字列、`LIMIT` や `OFFSET` の後ろの数、繰り返しの回数）を確かめる所で、作者の文ではない。
-  計算したことがその入力で違っていても、スクリプトそのものは失敗するとは限らないので、`.early` でしか書けない。報告は、Flowtract の読み取りがその入力では成り立たないことを、反例ごとに述べる
-  （JSON では `outcome` の `ownCheck`。原因を述べていない反例では、そうかもしれないことを述べる）。この反例は、SQL が要件に反することを示さない。
+  計算したことがその入力で違っていても、スクリプトそのものは失敗するとは限らないので、`.early` でしか書けない。報告は、Flowtract の読み取りがその入力では成り立たないことを、最初の行と、反例ごとに述べる
+  （JSON では `counterexamples` の `reason` と、`outcome` の `ownCheck`。原因を述べていない反例では、そうかもしれないことを述べる）。この反例は、SQL が要件に反することを示さない。
 
   合計の失敗（桁あふれ）は、同じ集計のほかの式が失敗する入力でも、グループの鍵がどの行でも値を持ち、その合計の引数がそのグループのどの行でも値を持つなら、一覧に入る。鍵が失敗する行があるときの合計と、
   窓関数の引数か並べ替えの式が失敗する行があるときの窓関数の合計は、一覧に入らないので、`.written` では書けない。そのときは、失敗した式のほうを書く。
@@ -838,7 +841,11 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 `SELECT k, DIV(10, SUM(x)) FROM t GROUP BY k HAVING SUM(x) <> 0` は、合計が 0 のグループがあるとき、そうなる。**これは、BigQuery がそのグループについて割り算をする、という意味ではない。** 公式の文書は、どちらとも保証していない。
 BigQuery で試した少数の文では、0 による除算は、QUALIFY が除く行と `ORDER BY … LIMIT` が除く行では失敗し、HAVING が除くグループでは失敗しなかった（有限回の観測であり、証明ではない。モデルは、観測に合わせて狭めない）。
 
-避け方は 2 つあり、モデルでの効き目が違う。
+**どこからも読まれないものも計算される。** 書かれた順の評価は、外側の問い合わせが使わない列と、順序が何にも効かない `ORDER BY`（`LIMIT` の無い副問い合わせの中、`INSERT` の問い合わせの中）の式も計算し、そこでの失敗も `.written` で確認される。
+`WITH q AS (SELECT order_id, DIV(1, a) AS z FROM t) SELECT order_id FROM q` は、`a` が 0 の行があるとき、そうなる。**これも、BigQuery が失敗する、という意味ではない。** 公式の文書はどちらとも保証しておらず、BigQuery で試したこの種の少数の文は、どれも失敗しなかった
+（有限回の観測。`ARRAY(SELECT … ORDER BY DIV(1, x))` のように、順序が結果に効く `ORDER BY` では失敗した）。使わない列と `ORDER BY` を消せば、この反例は無くなる。
+
+HAVING、QUALIFY、LIMIT の場合の避け方は 2 つあり、モデルでの効き目が違う。
 
 - 失敗しうる式そのものを守る: `DIV(10, NULLIF(SUM(x), 0))`、`IF(SUM(x) = 0, NULL, DIV(10, SUM(x)))`、`SAFE.DIV(10, SUM(x))`、`SAFE_DIVIDE(10, SUM(x))`。
   **この 0 による除算は、モデルのどの実行でも起こらない。** HAVING などの条件は、そのまま書いてよい。合計そのものの桁あふれは残るので、別に扱う。
@@ -940,7 +947,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
   列は、いつも、値を読んだテーブルの列として `orders.order_id` のように書く。SQL の中での名前ではない。SQL はその場所で、この値を別の名前で呼んでいるかもしれず、同じ名前で別の値を呼んでいるかもしれない
   （FROM の副問い合わせ、ビュー、WITH、SELECT の並び、パイプ演算子は、列に別の名前を付けられる）。`orders.amount_cents (column 8)` のような添え書きは、自己結合などで同じ列が行に 2 つ以上あるときの、その列の位置（先頭が 0）である。テーブルの名前は、モデルのほかのテーブルと見分けられる、終わりの部分だけを書く。名前は表示であり、カーネルが確認した内容には入らない（`namesText`）。
   データが原因を述べていなければ `cause` は `null` で、`causeText` が、箇所は確認されていないと述べる。確認されなかった候補の `cause` は、`confirmedByKernel` が `false` である（作成者が述べただけ）。
-- **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗も含み、`TO_JSON_STRING` の `-0.0` の書き方に頼る反例では、BigQuery で起こるとは限らない（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
+- **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗と、どこからも読まれない列や、効かない `ORDER BY` の式の失敗も含み、それらと、`TO_JSON_STRING` の `-0.0` の書き方に頼る反例では、BigQuery で起こるとは限らない（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
 - **どの場合の実行か**（`content.case`）。`tablesThatKeepTheirContent` に、増分更新のテーブルごとに、実行の前に在るか（`beforeTheRun`: `present` か `absent`）と、全件更新か（`fullRefresh`）が並ぶ。増分更新のテーブルが無ければ `null`。
   実行の前の行は、`content.inputs` に入る。文章の報告では、見出しが `input table` でなく `table before the run` になる。
 - **外部の処理の答え**は、仮定として並ぶ。契約が許すことは確かめてあるが、実際の処理がそう答えることは確かめていない。
@@ -979,12 +986,12 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 
 | 前提の書き方 | 示し方 |
 | --- | --- |
-| `∃ rows, db "p.raw.orders" = some rows ∧ …` | `intro _; exact ⟨_, rfl, by decide⟩` |
-| `∀ rows, db "p.raw.orders" = some rows → …` | `intro _ rows h; obtain rfl := Option.some.inj h; decide` |
-| `everyRead [読み取り, …] P` | `refine (everyRead_holds (by decide)).2 fun r hr rows h => ?_` のあと、`hr` から読み取りごとに分け、上と同じく `rows` を書いた行にする |
+| `∃ rows, db "p.raw.orders" = some rows ∧ …` | `intro _; exact ⟨_, rfl, by decide +kernel⟩` |
+| `∀ rows, db "p.raw.orders" = some rows → …` | `intro _ rows h; obtain rfl := Option.some.inj h; decide +kernel` |
+| `everyRead [読み取り, …] P` | `refine (everyRead_holds (by decide +kernel)).2 fun r hr rows h => ?_` のあと、`hr` から読み取りごとに分け、上と同じく `rows` を書いた行にする |
 | `stateSatisfies "p.mart.sales" P` | `refine stateSatisfies_holds.2 fun rows h => ?_` のあと、同じ |
 
-`decide` は、書き下した行についての性質（鍵が重ならない `Nodup`、数の比較など）を計算する。すべての数についての `∀`、`∃` は計算しないので、`List.mem_singleton`・`List.mem_cons` で行を 1 つずつ取り出し、数を名指しする。
+`decide +kernel` は、書き下した行についての性質（鍵が重ならない `Nodup`、数の比較など）を計算する。すべての数についての `∀`、`∃` は計算しないので、`List.mem_singleton`・`List.mem_cons` で行を 1 つずつ取り出し、数を名指しする。
 証明が書けないときは、`#eval` で行の値を確かめる。前提を満たさない行を書いているなら、直すのは行である。
 
 ### 5.2 確かめる
@@ -1023,6 +1030,7 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 |---|---|---|
 | キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
 | 1 つの列のキーで更新・追加する MERGE（`unique_key` が文字列 1 つの dbt のモデルを含む）で、前からの行のキーについて何も仮定しないとき | `Merge.unique_key`。dbt の ON は NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）だが、ソースのキーが NULL でなければ、結果は変わらない | `Merge.Upserted`: どの行も、前からの行かソースの行。ソースの行はすべて在る。ソースにキーが無い前からの行は残る。前からの行でキーが重複しないなら、後でも重複しない |
+| 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない。UPDATE がキーを変えず、INSERT がソースのキーを書くことも要る） |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
@@ -1034,9 +1042,10 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 配列の列があるので、場合ごとの証明は `Goal.storedTables` で始める。例は `OverwriteTest/` にある。
 
 **FLOAT64 や配列の列があるテーブル。** 目標は `Closure.StoredSteps` になる（`Closure.Goal.storedTables` で始める）。FLOAT64 の `-0.0` は、保存すると `0.0` になるので、テーブルの行は、問い合わせの行そのものではなく、それを書き込んだもの（`Row.kept`）である。
-FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Merge.unique_key_stored`、`Merge.append_step` の代わりに `Merge.append_stored`、ふつうのテーブルには `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。
+FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Merge.unique_key_stored`、`Merge.append_step` の代わりに `Merge.append_stored`、ふつうのテーブルには `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。`Row.kept` の行が、テーブルに在りうる行（`Row.Stored`）であることは、`Row.Stored.of_write` と `Row.write_kept` で分かる。
+配列の列があるとき（配列か FLOAT64 を中に持つ STRUCT の列も同じ）は、`Merge.unique_key_arrays` と `Merge.append_arrays` を使う。NULL の要素を持つ配列は保存できないので、書く行が保存できることを、加えて示す。NULL の配列は、空の配列になる。書く行が保存できるかは、配列などの列だけで決まる（ほかの列は `Row.write_cons_iff` で飛ばせる）。更新が一部の列だけを書く MERGE には、同じように `Merge.unique_key_columns_stored`（FLOAT64）と `Merge.unique_key_columns_arrays`（配列）を使う。どの補題にも、生成される形の計画での例が、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` にある。
 残りの文がこれらの型の列に書かないなら、`Closure.Steps.stored` で `Closure.Steps` に変えれば、上の補題をそのまま使える（変数だけに配列が入る `insert_overwrite` など）。
-MERGE のほかの補題と、配列の列を持つテーブルには、この形のものが無い。3 つのテーブルを `Closure.StoredSteps.table` で 1 つずつ進める。
+MERGE のほかの補題には、この形のものが無い。3 つのテーブルを `Closure.StoredSteps.table` で 1 つずつ進める。
 
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
@@ -1336,6 +1345,9 @@ Linux では、測っている間に上限に達したコンパイラを止め�
 約 2,000 を超える列を、要件のモジュール（`outputColumns` など）に書くときも、そのモジュールの先頭に同じ 2 行が要る。
 **1 つの文が選ぶ列の数の目安**（Linux の 1 台での測定。保証ではない）: 列を 500 選ぶ文は、既定のメモリの上限（8,192 MB）で検証できた（最大 5.9 GB）。1,000 では上限を超えて 5 で終わる（`--memory-limit` で広げる）。
 2,000 では 13,500 MB でも足りなかった。カーネルが列を 1 つずつ探すので、選ぶ列の数の 2 乗でメモリを使うからである。
+
+**メモリが多く要りうる形**（同じ測定）: 前提が両立することの証明（`Goal.satisfiable_of_run`、例の入力でのパイプラインの計算）は、行数を測る演算の下だけを計算して済ませる。それで決まらないとき（行数などが上限を超えうるとき、
+文字列や配列の長さを式で測るとき、大きさを副問い合わせや再帰の中で測るとき）は、パイプラインの全体を計算するので、メモリが数 GB 増えうる。例の入力の行を減らし、値を短くすると、減る。
 
 上限で止めるとき、`lake` が終わったとき、端末やセッションからのシグナル（SIGINT〔Ctrl-C〕、SIGQUIT〔Ctrl-\\〕、SIGTERM、SIGHUP）を受けたときに、グループの全体を止める
 （シグナルで終わったときの終了コードは、128 にシグナルの番号を足した値である）。

@@ -295,6 +295,14 @@ structure ContractColumn where
   notNull : Bool
   deriving DecidableEq, Repr
 
+/-- 意味: 強制される契約の外部キー。`name` は制約の名前（無ければ空）、`columns` はキーの列、`to` は参照先のテーブル（`p.mart.t` の形。文にプロジェクトが無ければ、ノードのプロジェクト）、`refers` は、参照先の列。 -/
+structure ForeignKey where
+  name : String
+  columns : List String
+  to : String
+  refers : List String
+  deriving DecidableEq, Repr
+
 /-- 意味: 契約を強制するとき、dbt がクエリを包んだもの。列を契約に書かれた順に選ぶ。契約が無ければ
 クエリのまま。
 
@@ -558,8 +566,14 @@ def batchStart : String := "flowtract_batch_start"
 /-- 意味: バッチの期間の終わり（含まない）を表す変数の名前。dbt は、この位置に時刻の文字列を書く。 -/
 def batchEnd : String := "flowtract_batch_end"
 
+/-- 意味: dbt の `invocation_id`（実行ごとに新しい UUID）を表す変数の名前。dbt は、この位置に値を書く。 -/
+def runId : String := "flowtract_invocation_id"
+
+/-- 意味: `runId` の宣言。UUID の形のどの文字列でもありうる。 -/
+def runIdDeclaration : String := "declare " ++ runId ++ " string default (generate_uuid())"
+
 /-- 意味: Flowtract が、値の分からないものを表すために文に加える変数の名前。テーブルの列が同じ名前を持つと、列のほうが読まれる。 -/
-def addedVariables : List String := [nullsFlag, batchHour, batchStart, batchEnd]
+def addedVariables : List String := [nullsFlag, batchHour, batchStart, batchEnd, runId]
 
 /-- The window of one batch of dbt, as variables of the script. Which windows a run has is decided when it runs, so the
 window is any one: the hour is a new value of seven hexadecimal digits (every number below 16 ^ 7 can be drawn,
@@ -1006,7 +1020,7 @@ def hookWords (quote : Option Char) (word : List Char) : List Char → Option (L
         (hookWords none [] r).map fun ws => withHookName word (.mark c :: ws)
       else none
 
-/-- 意味: フックの中で値が決まる名前。`this`（とその部分）、`ref`、`source` の 3 つに限る。
+/-- 意味: フックの中で値が決まる名前。`this`（とその部分）、`ref`、`source`、`target` と `model` の項目、`invocation_id` に限る。
 
 例: `this.schema` は、部分が `schema` の `this`。 -/
 inductive HookName where
@@ -1016,13 +1030,22 @@ inductive HookName where
   | ref (package : Option String) (model : String)
   /-- 意味: ソースの参照。 -/
   | source (source table : String)
+  /-- 意味: 実行先の設定の項目。例: `target.schema`。 -/
+  | target (key : String)
+  /-- 意味: モデル自身の記述の項目。例: `model.name`。 -/
+  | model (key : String)
+  /-- 意味: 実行ごとに違う識別の値（`invocation_id`）。 -/
+  | run
   deriving DecidableEq, Repr
 
-/-- 意味: 語の並びが表す名前。`this`、`this.部分`、`ref('モデル')`、`ref('パッケージ', 'モデル')`、`source('ソース', 'テーブル')` の形に
-ちょうど一致しなければ「なし」。 -/
+/-- 意味: 語の並びが表す名前。`this`、`this.部分`、`ref('モデル')`、`ref('パッケージ', 'モデル')`、`source('ソース', 'テーブル')`、`target.項目`、
+`model.項目`、`invocation_id` の形にちょうど一致しなければ「なし」。 -/
 def hookName : List HookWord → Option HookName
-  | [.name w] => if w == "this" then some (.own none) else none
-  | [.name w, .mark p, .name k] => if w == "this" && p == '.' then some (.own (some k)) else none
+  | [.name w] => if w == "this" then some (.own none) else if w == "invocation_id" then some .run else none
+  | [.name w, .mark p, .name k] =>
+    if p == '.' then
+      if w == "this" then some (.own (some k)) else if w == "target" then some (.target k) else if w == "model" then some (.model k) else none
+    else none
   | [.name w, .mark o, .text a, .mark c] =>
     if w == "ref" && o == '(' && c == ')' then some (.ref none a) else none
   | [.name w, .mark o, .text a, .mark m, .text b, .mark c] =>
@@ -1055,6 +1078,10 @@ structure HookNames where
   refs : List HookTable
   /-- 意味: `source` で指せるソースのテーブル。 -/
   sources : List HookTable
+  /-- 意味: 実行先の設定の項目のうち、成果物から決まるものと、その値。 -/
+  target : List (String × String) := []
+  /-- 意味: モデル自身の記述の項目と、その値。 -/
+  model : List (String × String) := []
   /-- 意味: プロジェクトのマクロかパッケージが同じ名前を持つので、意味が決まらない語。 -/
   shadowed : List String
 
@@ -1077,6 +1104,9 @@ def HookNames.value (n : HookNames) : HookName → Option String
       | some k => n.parts.lookup k
   | .ref g name => if n.shadowed.contains "ref" then none else theTable n.refs g name
   | .source s name => if n.shadowed.contains "source" then none else theTable n.sources (some s) name
+  | .target k => if n.shadowed.contains "target" then none else n.target.lookup k
+  | .model k => if n.shadowed.contains "model" then none else n.model.lookup k
+  | .run => if n.shadowed.contains "invocation_id" then none else some runId
 
 /-- 意味: 文字が、Jinja の空白の扱いを変える印（`-` か `+`）であること。 -/
 def trimMark (c : Option Char) : Bool := c == some '-' || c == some '+'
@@ -1092,17 +1122,51 @@ def sentPieces (n : HookNames) : List HookPiece → Option (List String)
   | [] => some []
   | p :: ps => (p.sent n).bind fun s => (sentPieces n ps).map (s :: ·)
 
+/-- 意味: 部分が `{{ invocation_id }}` であること。 -/
+def HookPiece.isRun : HookPiece → Bool
+  | .value s => (hookWords none [] s).bind hookName == some .run
+  | _ => false
+
+/-- 意味: 文字の並びに、変数の名前 `runId` が、大文字と小文字を区別せずに現れること。 -/
+def namesRunId (cs : List Char) : Bool := ((String.ofList (cs.map Char.toLower)).splitOn runId).length != 1
+
+/-- The value of `invocation_id` is a new UUID in every run, so it stands in no artifact. Where it is a whole string of the SQL, that string is replaced by a
+variable with any value of that form; a hook that puts it anywhere else but in a comment is refused. Statements of one hook see one value, as in dbt. Two hooks have a
+variable each: that dbt gives them the same value is not used (nothing is lost by it but what a proof may rest on).
+
+意味: 文字の並びの中の、ちょうど `runId` だけを引用符で囲んだ文字列を、変数 `runId` に替え、その宣言を先頭に置いたもの。`runId` が、注釈と、そのような文字列のほかの
+所にもあれば「なし」。
+
+例: `insert into log values ('{{ invocation_id }}')` は、`declare flowtract_invocation_id …; insert into log values (flowtract_invocation_id)`。 -/
+def withRunId (cs : List Char) : Option String :=
+  let id := runId.toList
+  let whole (p : GoogleSql.Lex.Piece) : Bool := p.kind == .text && (p.chars == '\'' :: (id ++ ['\'']) || p.chars == '"' :: (id ++ ['"']))
+  let ps := GoogleSql.Lex.lex cs
+  if ps.all fun p => p.kind == .comment || whole p || !namesRunId p.chars then
+    some (runIdDeclaration ++ ";\n" ++ String.ofList (ps.flatMap fun p => if whole p then id else p.chars))
+  else none
+
+#guard withRunId "insert t values ('flowtract_invocation_id', 1)".toList ==
+  some "declare flowtract_invocation_id string default (generate_uuid());\ninsert t values (flowtract_invocation_id, 1)"
+#guard withRunId "select 'run flowtract_invocation_id'".toList == none && withRunId "select flowtract_invocation_id".toList == none
+
+/-- 意味: 部分の並びから送る SQL。部分の代わりに送る文字列をつなぎ、`{{ invocation_id }}` があれば、その値を変数にする（`withRunId`）。書かれた文字列が、その変数の名前を
+すでに含めば「なし」。 -/
+def hookSent (n : HookNames) (raw : List Char) (ps : List HookPiece) : Option String :=
+  ((sentPieces n ps).map String.join).bind fun s =>
+    if ps.any HookPiece.isRun then if namesRunId raw then none else withRunId s.toList else some s
+
 /-- The SQL of a dbt hook after the only substitutions that are made. Rendering also makes every line end a
 line feed; a text where that would change something is refused.
 
 意味: dbt のフックの SQL。成果物には Jinja を展開する前の形で書かれている。Jinja の印が無ければ、書かれたまま。あれば、
-`{{ this }}`、`{{ ref(…) }}`、`{{ source(…) }}` を名前の値に置き換え、注釈を除く。それ以外の Jinja を含むものは、値が実行時に決まるので「なし」。
+`{{ this }}`、`{{ ref(…) }}`、`{{ source(…) }}`、`{{ target.項目 }}`、`{{ model.項目 }}` を値に置き換え、`{{ invocation_id }}` を値の分からない変数にし、注釈を除く。それ以外の Jinja を含むものは、値が実行時に決まるので「なし」。
 
 例: `delete from {{ this }} where d is null` は、`{{ this }}` を `` `p`.`d`.`t` `` に置き換えたもの。 -/
 def hookText (n : HookNames) (raw : String) : Option String :=
   if isRendered raw.toList = false then some raw
   else if raw.toList.contains '\r' then none
-  else ((hookPieces raw.toList.length raw.toList).bind (sentPieces n)).map String.join
+  else (hookPieces raw.toList.length raw.toList).bind (hookSent n raw.toList)
 
 /-! ## The text of a dbt model, once per batch
 
@@ -1116,11 +1180,12 @@ def theEventTime (ts : List HookTable) (group : Option String) (name : String) :
   | [t] => t.eventTime
   | _ => none
 
-/-- 意味: 名前が指すテーブルに宣言された `event_time` の書き方。`this` には、dbt が条件を付けないので「なし」。 -/
+/-- 意味: 名前が指すテーブルに宣言された `event_time` の書き方。`this` には、dbt が条件を付けないので「なし」。テーブルを指さない名前でも「なし」。 -/
 def HookNames.eventTime (n : HookNames) : HookName → Option String
   | .own _ => none
   | .ref g name => theEventTime n.refs g name
   | .source s name => theEventTime n.sources (some s) name
+  | _ => none
 
 /-- What dbt writes in the place of a table with an `event_time`, with the variables of the window in the place of the two times.
 
@@ -1335,7 +1400,7 @@ private theorem sentPieces_each {n : HookNames} : ∀ {ps : List HookPiece} {ts 
     · exact hs
     · exact h2 x hx
 
-/-- 題名: Jinja の印のあるフックから送る SQL は、書かれた文字列を余さず部分に分け、どの部分も値の決まるものに置き換えて、順につないだものである
+/-- 題名: Jinja の印のあるフックから送る SQL は、書かれた文字列を余さず部分に分け、どの部分も値の決まるものに置き換えて、順につないだものである。`invocation_id` の値だけは、変数にする
 
 **Nothing of the text is passed over**: the parts written one after the other are the text of the artifact, and each
 part has a value (`HookPiece.sent`): a character itself, one of the known names, or a comment.
@@ -1347,19 +1412,35 @@ part has a value (`HookPiece.sent`): a character itself, one of the known names,
 * `parts` — 書かれた部分と、その代わりに送る文字列の並び。例: `{{ this }}` と `` `p`.`d`.`t` `` -/
 theorem hookText_rendered (n : HookNames) (raw s : String) (h : isRendered raw.toList = true) (hs : hookText n raw = some s) :
     ∃ parts : List (HookPiece × String), (parts.flatMap fun x => x.1.written) = raw.toList ∧
-      (∀ x ∈ parts, x.1.sent n = some x.2) ∧ s = String.join (parts.map (·.2)) := by
+      (∀ x ∈ parts, x.1.sent n = some x.2) ∧
+      ((∀ x ∈ parts, x.1.isRun = false) → s = String.join (parts.map (·.2))) ∧
+      ((∃ x ∈ parts, x.1.isRun = true) → withRunId (String.join (parts.map (·.2))).toList = some s) := by
   have hn : ¬ isRendered raw.toList = false := by simp [h]
   unfold hookText at hs
   rw [ite_eq_right hn] at hs
   split at hs
   · cases hs
-  · obtain ⟨ts, hts, rfl⟩ := Option.map_eq_some_iff.1 hs
-    obtain ⟨ps, hps, hts⟩ := Option.bind_eq_some_iff.1 hts
+  · obtain ⟨ps, hps, hs⟩ := Option.bind_eq_some_iff.1 hs
+    obtain ⟨u, hu, hs⟩ := Option.bind_eq_some_iff.1 hs
+    obtain ⟨ts, hts, rfl⟩ := Option.map_eq_some_iff.1 hu
     obtain ⟨parts, h1, h2, h3⟩ := sentPieces_each hts
-    refine ⟨parts, ?_, h2, by rw [h3]⟩
     have h4 := hookPieces_written hps
     rw [← h1, List.flatMap_map] at h4
-    exact h4
+    refine ⟨parts, h4, h2, fun hr => ?_, fun ⟨x, hx, hr⟩ => ?_⟩
+    · have ha : ps.any HookPiece.isRun = false := by
+        rw [← h1, List.any_map]
+        exact List.any_eq_false.2 fun x hx => by simp [hr x hx]
+      rw [ha] at hs
+      cases hs
+      rw [h3]
+    · have ha : ps.any HookPiece.isRun = true := by
+        rw [← h1, List.any_map]
+        exact List.any_eq_true.2 ⟨x, hx, hr⟩
+      rw [ha, ite_eq_left rfl] at hs
+      split at hs
+      · cases hs
+      · rw [h3]
+        exact hs
 
 private theorem batchedPieces_each {n : HookNames} : ∀ {ps : List HookPiece} {ts : List (String × String)}, batchedPieces n ps = some ts →
     ∃ parts : List (HookPiece × String × String),

@@ -95,18 +95,6 @@ theorem Scope.began_scope (s : Scope) (n : String) (os : List RawOption) :
     (s.began n os).tables = s.tables ∧ (s.began n os).dropped = s.dropped ∧ (s.began n os).replaced = s.replaced := by
   unfold Scope.began Scope.fades; dsimp only; split <;> split <;> exact ⟨rfl, rfl, rfl⟩
 
-/-- 意味: LIKE に書かれた、元のテーブルの名前。LIKE が無ければ「なし」。 -/
-def likeWritten : Option RawLike → Option String
-  | some (some a, _, _) => some a
-  | _ => none
-
-/-- 意味: LIKE、COPY、CLONE の元として、CREATE TABLE の文に書かれたテーブルの名前。どれも無ければ「なし」。 -/
-def RawTable.source? (c : RawTable) : Option String :=
-  match c.2.1.1.or c.2.1.2 with
-  | some (.table _ n _ _) => some n
-  | some _ => none
-  | none => likeWritten c.1.2.2.2.2.2.1
-
 theorem likeName_written {l : Option RawLike} {o : Option String} (h : likeName l = .ok o) : likeWritten l = o := by
   unfold likeName at h
   split at h
@@ -478,7 +466,8 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
   obtain ⟨⟨st', joined'⟩, e1, h1⟩ := bind_ok.1 h1
   cases e1
   obtain ⟨y, e2, h1⟩ := bind_ok.1 h1
-  refine ⟨y, e2, fun n t ht => ?_⟩
+  obtain ⟨cs, e2, -⟩ := told_commands e2
+  refine ⟨(cs, y.2), e2, fun n t ht => ?_⟩
   have e : x.2 = y.2 := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   rw [he n, e]
   exact y.2.unzoned_table n ht

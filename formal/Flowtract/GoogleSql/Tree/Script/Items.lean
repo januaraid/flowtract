@@ -909,7 +909,7 @@ def guessNote : String := "Flowtract read this script on the ground of this cond
 
 /-- **An ASSERT of Flowtract's own.** Flowtract computes the text of an EXECUTE IMMEDIATE, a number behind LIMIT and the number of turns of a loop from
 the script, and checks each of them by an ASSERT. Where such a check fails, the script itself goes on: the reading does not hold for this input. The description
-tells it from an ASSERT of the author, and from a RAISE; the node that checks it gets a name of its own (`checkName`).
+tells it from another ASSERT written at the same place; that the place is one of Flowtract's own says `Script.Item.guesses`, so an author's ASSERT with these words stays one of the author. The node that checks it gets a name of its own (`checkName`).
 
 意味: Flowtract が、スクリプトから計算したこと（EXECUTE IMMEDIATE の文字列、LIMIT の数、繰り返しの回数）を確かめるために書く ASSERT の終わりに付ける説明。 -/
 def guessed : String := " AS '" ++ guessNote ++ "'"
@@ -1038,7 +1038,8 @@ inductive Aim where
 意味: スクリプトの文か条件 1 つ。`whole` は、書かれたままの文。`sql` は、解析器に渡す文字列。DECLARE と SET では、値を計算する SELECT。条件では、
 変数に値を入れる SELECT か、ASSERT。`hides` は、`sql` から見えない変数の名前（小文字）。文字列として
 実行する文からは、スクリプトの変数が見えず、手続きの本体からは、呼び出し側の変数が見えない。`gate` は、IF や CASE の分岐の中の文なら、実行するかどうかを決める
-変数の名前。その変数が TRUE のときだけ、文を実行する（`Script.Item.behind`）。`aim` は、Flowtract が条件のために書いた文なら、その役目。読んだ文がそのとおりの形でなければ断る。`place` は、ジョブの文字列の中の、文の始まりの場所を書いたもの。 -/
+変数の名前。その変数が TRUE のときだけ、文を実行する（`Script.Item.behind`）。`aim` は、Flowtract が条件のために書いた文なら、その役目。読んだ文がそのとおりの形でなければ断る。`place` は、ジョブの文字列の中の、文の始まりの場所を書いたもの。
+`guesses` は、文が、Flowtract が計算したことを確かめる ASSERT（`guessed`）を書く所のものであること。 -/
 structure Script.Item where
   kind : ItemKind
   whole : String
@@ -1047,6 +1048,7 @@ structure Script.Item where
   gate : Option String
   aim : Option Aim
   place : Option String
+  guesses : Bool
   deriving DecidableEq, Repr
 
 /-- 意味: 文の後に、見えるテーブルか変数が変わりうること。変わらない文が続く間は、同じ `Scope` で、まとめて解析を求めてよい。 -/
@@ -1388,12 +1390,12 @@ def Cutting.runs (st : Cutting) : Option Nat → Option Bool
 def Cutting.decided (st : Cutting) (sql : String) (gate : Option Nat) : Duty → List (Nat × Bool)
   | .flag x v k =>
     let rest := st.gates.filter fun g => g.1 != k && g.1 != k + 1
-    match st.runs gate with
-    | some false => (k, false) :: (k + 1, false) :: rest
-    | some true => (match (if x.isNone then (textAt sql v).bind (Dynamic.guessTruth st.texts) else none) with
-      | some b => (k, b) :: (k + 1, !b) :: rest
-      | none => rest)
-    | none => rest
+    match st.runs gate, if x.isNone then (textAt sql v).bind (Dynamic.guessTruth st.texts) else none with
+    | some false, _ => (k, false) :: (k + 1, false) :: rest
+    | some true, some b => (k, b) :: (k + 1, !b) :: rest
+    -- inside an IF that is not known, one of the two sides is still known not to run
+    | none, some b => (if b then k + 1 else k, false) :: rest
+    | _, none => rest
   | _ => st.gates
 
 /-- 意味: 1 つの文の代わりに書く文 1 つ。`hides` は、`Script.Item` と同じ。 -/
@@ -1545,8 +1547,9 @@ def Cutting.unknown (st : Cutting) (e : String) : String :=
 
 /-- **EXECUTE IMMEDIATE with a text that was computed.** The first statement asserts that the text is `t`, so no established verification rests on how `t` was found.
 
-意味: 実行する文字列の推測が `t` であるときの、`EXECUTE IMMEDIATE` の代わりの文。`e` は、文字列の式。 -/
-def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (Piece × List Piece × Cutting) := do
+意味: 実行する文字列の推測が `t` であるときの、`EXECUTE IMMEDIATE` の代わりの文。`e` は、文字列の式。`gate` は、文に付いた条件。実行されないと推測した文では、`LIMIT` か `OFFSET` の後の値が分からないか、0 以上の整数でなければ 0 と書き、
+そうであることを確かめる ASSERT も、文と同じ条件の下に置く。 -/
+def textPieces (sql : String) (st : Cutting) (gate : Option Nat) (x : Execute) (e t : String) : V (Piece × List Piece × Cutting) := do
   let ts := Dynamic.withoutEnd (Lex.lex t.toList)
   match Dynamic.problem? ts with
   | some why => refuse (.value "script" "EXECUTE IMMEDIATE" why "a text with one statement")
@@ -1560,7 +1563,8 @@ def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (P
       let q := String.ofList (if values.isEmpty then q else Dynamic.unnamed Dynamic.isOwn [false] false false (Lex.lex q))
       -- the text sees none of the variables that were there before its values
       let hides := st.known.map (·.1) ++ st.hides
-      let guesses := values.zipIdx.filterMap fun (v, i) => (guessText st.texts v).map (base ++ toString i, ·)
+      let off := st.runs gate = some false
+      let guesses := values.zipIdx.filterMap fun (v, i) => ((if off then some (((guessText st.texts v).filter fun g => !g.isEmpty && g.toList.all Char.isDigit).getD "0") else guessText st.texts v)).map (base ++ toString i, ·)
       let numbers := Dynamic.counted guesses false (Lex.lex q.toList)
       let q := String.ofList numbers.1
       let open' := (values.zipIdx.filter fun (_, i) => (Dynamic.uncounted false (Lex.lex numbers.1)).contains (base ++ toString i)).map (·.1)
@@ -1575,7 +1579,7 @@ def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (P
           refuse (.value "script" "EXECUTE IMMEDIATE" "INTO with a text that is no query of columns" "a query without AS STRUCT and AS VALUE")
         else intoPieces st hides x.start q x.into
       .ok (⟨.statement false, "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t ++ guessed, st.hides⟩, h.1 ++ (sure ++ body) ++ [⟨.noted (textNote t) [] [], "SELECT 1", []⟩],
-        { st.forget x.into with known := h.2, zoned := st.zoned || zone.isSome })
+        { st.forget (if off then [] else x.into) with known := h.2, zoned := st.zoned || zone.isSome })
 
 /-- 意味: 文字列 `t` を実行する `EXECUTE IMMEDIATE … INTO` の後の、変数の値の推測。文字列が、テーブルを読まない `SELECT` で、どの列の値も分かるときだけ。 -/
 def Execute.gives (sql : String) (st : Cutting) (x : Execute) (t : String) : List (String × String) :=
@@ -1916,7 +1920,7 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
         if (zoneText? t).isSome && (c.away || !st.frames.isEmpty) then
           refuse (.value "script" "SET" "@@time_zone in a procedure" "SET @@time_zone in the script itself; the documents do not say which time zone holds after the CALL")
         else do
-          let y ← textPieces sql st x e t
+          let y ← textPieces sql st c.gate x e t
           -- a time zone has no condition
           if c.gate.isSome && y.2.1.any (·.kind.setsZone) then
             refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "SET @@time_zone without EXECUTE IMMEDIATE")
@@ -1938,7 +1942,9 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
       else callPieces sql st p
     | .plain (.back p) => do
       let y ← backPieces sql st p
-      .ok (y.1, y.2.1, y.2.2.note c.gate (p.gives sql st.texts))
+      -- a CALL that is not run leaves the variables of the caller as they were
+      let after := if st.runs c.gate = some false then { y.2.2 with texts := (st.frames.head?.map (·.2.1)).getD [] } else y.2.2
+      .ok (y.1, y.2.1, after.note c.gate (p.gives sql st.texts))
     | .plain (.defined name) => .ok (⟨.noted (procedureNote name) [name] [], "SELECT 1", []⟩, [], st)
     | .plain (.transaction begins undone) => .ok (⟨.transaction begins undone, "SELECT 1", []⟩, [], st)
     | .plain (.zone v) => do
@@ -2013,10 +2019,19 @@ def linePlace (w : JobTexts) (sql : String) (p : Nat) : Option String :=
   | some t => (String.fromUTF8? (sql.toUTF8.extract t.1 p)).map fun s =>
     "line " ++ toString (s.toList.countP (· == '\n') + 1) ++ ", column " ++ toString ((s.toList.reverse.takeWhile (· != '\n')).length + 1) ++ " of " ++ t.2
 
+/-- The texts of the author that these statements hold are a condition, an expression, and the text of an EXECUTE IMMEDIATE, which has another kind.
+
+意味: 切り出すもの `c` から作った、種類 `k` の文が、Flowtract が計算したことを確かめる ASSERT を書く所のものであること。作者の書いた ASSERT は、`EXECUTE IMMEDIATE` の文字列の中のものも、当たらない。 -/
+def Cut.guesses (c : Cut) (k : ItemKind) : Bool :=
+  match c.duty, k with
+  | .ask _ _ _ counted, _ => counted
+  | .plain (.execute _), .statement false => true
+  | _, _ => false
+
 /-- 意味: 書いた文 `p` 1 つを、スクリプトの文にしたもの。もとの文が条件の下にあれば、同じ条件が付く。既定のタイムゾーンを変える文には付かず、文の中に条件が書いてある。
 呼び出し側の変数の値を取っておく文と、戻す文にも付かない（`Cut.always`）。その値は、呼び出しが行われない経路でも要る。 -/
 def Cut.itemFor (c : Cut) (whole : String) (place : Option String) (p : Piece) : Script.Item :=
-  ⟨p.kind, whole, p.sql, p.hides, if p.kind.setsZone || c.always p.kind then none else c.gate.map openName, c.aim?, place⟩
+  ⟨p.kind, whole, p.sql, p.hides, if p.kind.setsZone || c.always p.kind then none else c.gate.map openName, c.aim?, place, c.guesses p.kind⟩
 
 /-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。どの文の場所も、書かれた文の場所 `place`。 -/
 def Cut.items (c : Cut) (whole : String) (place : Option String) (p : Piece) (ps : List Piece) : List Script.Item :=
@@ -2736,12 +2751,12 @@ def EffectsDeclared (served : List Served) (w : JobTexts) (sql : String) (m : Ms
         effectPieces served st "CALL" name es (fun i => (es[i]?).bind variableOf) none start = .ok y ∧ c.items shown place y.1 y.2.1 <:+: its ∧
         Declares served (c.items shown place y.1 y.2.1) "CALL" name es fun i => (es[i]?).bind variableOf) ∧
       ∀ x, c.duty = .plain (.execute x) → ∃ e first rest, spanText sql x.text = .ok e ∧ first :: rest <:+: its ∧ first.kind = .statement false ∧
-        ((∃ t st y shown place, textPieces sql st x e t = .ok y ∧ first :: rest = c.items shown place y.1 y.2.1 ∧ first.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t ++ guessed) ∨
+        ((∃ t st y shown place, textPieces sql st c.gate x e t = .ok y ∧ first :: rest = c.items shown place y.1 y.2.1 ∧ first.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t ++ guessed) ∨
           ∃ whole, c.Reads sql whole ∧ first.sql = "ASSERT (" ++ e ++ ") IS NOT NULL" ∧ ∃ es st y shown place, mapV (fun u => spanText sql u.1) x.values = .ok es ∧
             effectPieces served st "EXECUTE IMMEDIATE" whole es (x.into[·]?) (some x.into) x.start = .ok y ∧
             first :: rest = c.items shown place ⟨.statement false, "ASSERT (" ++ e ++ ") IS NOT NULL", st.hides⟩ y.2.1 ∧ Declares served rest "EXECUTE IMMEDIATE" whole es (x.into[·]?))
 
-theorem textPieces_asserts {sql : String} {st : Cutting} {x : Execute} {e t : String} {y} (h : textPieces sql st x e t = .ok y) :
+theorem textPieces_asserts {sql : String} {st : Cutting} {gate : Option Nat} {x : Execute} {e t : String} {y} (h : textPieces sql st gate x e t = .ok y) :
     y.1.kind = .statement false ∧ y.1.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t ++ guessed := by
   unfold textPieces at h
   dsimp only at h

@@ -155,7 +155,7 @@ External obligations (not established by Lean):
   the run may also succeed when another operand decides the result or is NULL; an error of an expression on a row
   that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on any combination of rows of the inputs of a join, on one side of a join
   alone, and on a row of a side an outer join keeps, filled with NULL, if it has no partner or a condition or an inner join above the outer join or inside
-  its other side can drop the partner first (alike for a subquery and LEFT JOIN UNNEST); an error of an aggregation or
+  its other side can drop the partner first (alike for LEFT JOIN UNNEST, and for a subquery once the columns it reads of its outer row are there, `GoogleSql.Core.Rel.finds`); an error of an aggregation or
   window computed before rows are dropped, over rows of one side of a join, each once, or over the rows two tables give
   together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
@@ -290,7 +290,8 @@ External obligations (not established by Lean):
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
     order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
-    names of tables (`hookText_rendered`, `Dbt.hook_names_dependency`). That dbt renders these forms so — the name in
+    names of tables (`hookText_rendered`, `Dbt.hook_names_dependency`), `target` and `model` by what the entries of the artifact show, and `invocation_id` by a variable with
+    any value of the form of a UUID; what a macro of the project may change in them is a stated premise (`Dbt.hookWarnings`). That dbt renders these forms so — the name in
     `relation_name`, a comment to nothing, every other character as written, apart from white space at both ends —, that it
     takes only a macro or package of the project before its own words, and that a disabled Dataform operation sends
     nothing while its dependents wait for what it depends on, was read in the sources of the examined versions and
@@ -822,7 +823,7 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Tree.Dynamic.counted`) and checked by an `ASSERT` in the same way, so the same three rest on it. Processing that is known only by contracts
   (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), which also says that the promise holds although a table the processing reads changes while it runs (the model gives all of them the contents of one moment), and processing without such a
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A `DECLARE` or `SET` in which only CAST
-  would convert is refused (`GoogleSql.Tree.Stmt.measured`, `GoogleSql.Tree.measured_assignable`); which constants, and which fields of a STRUCT that lists them, take the type of their variable (`GoogleSql.Tree.Lit.adapts`, `GoogleSql.Tree.Expr.assignable`), and that a computed STRUCT goes by the places of its fields and not by their names (`GoogleSql.Tree.alike`), was observed in finitely many statements, and that no statement BigQuery refuses is accepted is not claimed for other forms. That a variable ends with its block or its procedure is taken from the documentation; that every statement behind it is analysed without it is proved (`GoogleSql.Tree.ended_hidden`, `GoogleSql.Tree.call_hidden`, `GoogleSql.Tree.hidden_unseen`). The body of a procedure that the script makes and no call runs is not read: that BigQuery accepts it is part of the outside premise that the SQL is valid, and the answer says so (`GoogleSql.Tree.procedureNote`). Statements that no later statement depends on
+  would convert is refused (`GoogleSql.Tree.Stmt.measured`, `GoogleSql.Tree.measured_assignable`); which constants, and which fields of a STRUCT that lists them, take the type of their variable (`GoogleSql.Tree.Lit.adapts`, `GoogleSql.Tree.Expr.assignable`), and that a computed STRUCT goes by the places of its fields and not by their names (`GoogleSql.Tree.readAlike`), was observed in finitely many statements, and that no statement BigQuery refuses is accepted is not claimed for other forms. That a variable ends with its block or its procedure is taken from the documentation; that every statement behind it is analysed without it is proved (`GoogleSql.Tree.ended_hidden`, `GoogleSql.Tree.call_hidden`, `GoogleSql.Tree.hidden_unseen`). The body of a procedure that the script makes and no call runs is not read: that BigQuery accepts it is part of the outside premise that the SQL is valid, and the answer says so (`GoogleSql.Tree.procedureNote`). Statements that no later statement depends on
   (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, or of one that the organisation or the project defines, whose permissions are an outside premise, `GoogleSql.Tree.rolesNotes`; `ALTER … SET OPTIONS` of descriptions, labels and the change history) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
   `GoogleSql.Tree.grantRefusal`) and trusted. Their success is no part of normal execution and a stated premise (`Translate.Delivered.statementPremises`).
 * **Built-in functions.** Two kinds. Of some the specification gives the value for every argument (`GoogleSql.Core.Lib`): that BigQuery gives
@@ -858,10 +859,11 @@ formal model. What it rests on and does not establish:
   (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
   (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
 * **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits
-  after its point, a NUMERIC with more digits than fit and a negative exponent). A constant that is one text or one number is accepted only with the value the model reads
-  from the same characters; in an array, a STRUCT or a cast of a cast the value is not compared, and only forms are accepted that both are taken to read alike
-  (`GoogleSql.Tree.read_folded`, `GoogleSql.Tree.Folds.alike`). Trusted: that list of forms; that the model reads a text as BigQuery does; and what the analyzer computes from a value that is
-  no text, a FLOAT64 written as a STRING among them.
+  after its point, and, by a defect of the build for 32 bits, every text to NUMERIC with an exponent below -9, which it reads as 0). A constant that is one text or one number under any casts is accepted only with the value the model's
+  casts give; where the model gives none, and in an array or a STRUCT, the value is not compared, and only forms are accepted that both are taken to read alike
+  (`GoogleSql.Tree.read_folded`, `GoogleSql.Tree.readAlike`). Trusted: that list of forms, by which a text that does not begin like a date (`dddd-d`) or a time (`d:d`) is none for
+  either, `20240105` and `2024/01/05` among them; that a constant for which the analyzer gives neither a place nor a written type was made from no text; that the casts of the model are
+  those of BigQuery; and what the analyzer computes where the model settles nothing, a FLOAT64 written as a STRING among them.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
@@ -915,7 +917,8 @@ formal model. What it rests on and does not establish:
   and does not read declared constraints, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
-  listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract (`Adapter.Dbt.foreignPremises`). Which types and how many columns a key
+  listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract
+  and for the primary key that a table made with LIKE, COPY or CLONE takes over (`Translate.keyPremises`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. A declared constraint is never
   taken as a premise automatically, its mere existence adds no item to confirm outside,
   and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported

@@ -429,7 +429,10 @@ reading_phrase dbtKeysOf (e : Adapter.Json) : "dbt のモデル{e}が強制す�
 reading_phrase dbtForeignKeys (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の外部キーの一覧" note "それぞれ、キーの列と制約。" := Adapter.Dbt.foreignKeys e
 reading_phrase dbtForeignTarget (x : Adapter.Json) : "外部キー{x}が参照するテーブルと、名前の挙がっている列の数" := Adapter.Dbt.foreignTarget x
 reading_phrase dbtForeignProblems (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の制約のうち、BigQuery がどの実行でも受け付けないものの一覧" := Adapter.Dbt.foreignProblems e
-reading_phrase dbtForeignPremises (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の外部キーについて、外で確認する事実の一覧" := Adapter.Dbt.foreignPremises e
+reading_phrase dbtForeignOf (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の外部キーの、列、参照先のテーブルとその列" := Adapter.Dbt.foreignOf e
+reading_phrase dbtTwiceNamed (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の外部キーのうち、同じ名前が 2 度あるもの" := Adapter.Dbt.twiceNamed e
+reading_phrase dbtUnorderedProblems (x : Adapter.Dbt.Context) (e : Adapter.Json) : "{x}で読む dbt のモデル{e}が強制する契約の外部キーのうち、プロジェクトが作るテーブルを、依存先に挙げないまま参照するもの" := Adapter.Dbt.unorderedProblems x e
+reading_phrase rawForeign (n : Adapter.RawNode) : "{n}の強制される契約の外部キーの一覧" := n.foreign
 reading_phrase dbtBareName (s : String) : "名前{s}を、逆引用符を除いて小文字にしたもの" := Adapter.Dbt.bareName s
 reading_phrase dbtContractProblems (e : Adapter.Json) : "dbt のモデル{e}が強制する契約のうち、送られる文を決められないものの一覧"
   note "列が無い、型が無い、入れ子の列がある、契約の意味を変えうる制約がある、のどれか。強制しなければ空。" := Adapter.Dbt.contractProblems e

@@ -331,7 +331,7 @@ the end is about (a link that is refused, a file that has to be changed), writte
 caller would write it: below the project as typed, or below the directory of a package as
 the manifest of the project writes it (`<package NAME>` for an absolute one). -/
 def endDocument (sh : Shape) (o : Cli.Outcome) (detail : String) (message : String)
-    (more : List (String × Adapter.Json) := []) (cause : String := "") (path : String := "") : String :=
+    (more : List (String × Adapter.Json) := []) (cause : String := "") (path : String := "") (misread : Bool := false) : String :=
   Verify.renderDocument (.obj (
     [("schema", .str (match sh.operation with
         | "verify" => Verify.outputFormat
@@ -344,7 +344,7 @@ def endDocument (sh : Shape) (o : Cli.Outcome) (detail : String) (message : Stri
       | "check", _ => [("verification", .str "none")]
       | _, .delivered => [("delivered", .bool true)]
       | _, _ => [("delivered", .bool false)]) ++
-    [("target", .str sh.target), ("exit", nat (Cli.exitCode o)), ("reason", Verify.reasonJson o),
+    [("target", .str sh.target), ("exit", nat (Cli.exitCode o)), ("reason", Verify.reasonJson o misread),
      ("detail", .str detail)] ++ (if cause.isEmpty then [] else [("cause", .str cause)]) ++
      (if path.isEmpty then [] else [("path", .str path)]) ++ more))
 
@@ -361,6 +361,12 @@ def firstLine (message : String) : String := Verify.oneLine message
 them. `files` names what `--out` would write. -/
 def printedOnly (files : String) : String :=
   "note: printed only; no file was written. --out <dir> writes " ++ files ++ ".\n"
+
+/-- The standard output and the standard error of an `instruct` that only prints: the note comes first, before the long text; before JSON it cannot. -/
+def printedEnd (json : Bool) (note message packageText instructions : String) : End :=
+  { exit := Cli.exitCode .delivered
+    stdout := if json then packageText else "> " ++ note ++ "\n" ++ instructions
+    stderr := if json then note ++ message else message }
 
 /-- An end without a report: the first line and one line of detail on the standard error;
 with `--format json` also the document `endDocument` on the standard output. -/
@@ -1039,8 +1045,7 @@ def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : N
                    [("usable", .bool package.usable), ("files", strs [packageFile, instructionsFile])]
                else "" }
   else
-    return { exit := Cli.exitCode .delivered, stderr := message ++ printedOnly "the instructions and the work package"
-             stdout := if p.format == .json then packageText else instructions }
+    return printedEnd (p.format == .json) (printedOnly "the instructions and the work package") message packageText instructions
 
 /-- The goals module of a run as `instruct` writes it. The marker line carries the hash of the
 module text (`Effects.generated`). -/
@@ -1257,7 +1262,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       let content := match p.format with
         | .json => Verify.renderDocument (Verify.reportJson i origin o)
         | _ => Verify.reportText i origin o
-      let headline := firstLine (Verify.headline target o) ++ "\n"
+      let first := Verify.headline target o (Verify.misread i o)
+      let headline := firstLine first ++ "\n"
       -- the result saved for review, if the user named a directory for it
       let saving : Except String (List (String × String)) :=
         if p.savedFiles.isEmpty then .ok [] else
@@ -1278,8 +1284,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       if p.out then
         return { exit := Cli.exitCode o, stderr := headline ++ note, files := [(reportFile p.format, reportContent (fun s => Generator.Sha256.hex s.toUTF8) p.format content)], saved
                  stdout := if p.format == .json then
-                     endDocument p.shape o "the report was written into the output directory" (Verify.headline target o)
-                       [("files", strs [reportFile p.format])]
+                     endDocument p.shape o "the report was written into the output directory" first
+                       [("files", strs [reportFile p.format])] (misread := Verify.misread i o)
                    else "" }
       else
         return { exit := Cli.exitCode o, stdout := content, saved
@@ -1292,7 +1298,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         match d with
         | .notProved _ _ _ .refuted =>
           some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
-            "): CONFIRMED COUNTEREXAMPLE in the formal model; the goal of this run does not hold")
+            "): CONFIRMED COUNTEREXAMPLE in the formal model; the goal of this run does not hold" ++
+            (if (Verify.entries i).all fun en => (en.evidence.proposition, en.evidence.kind) != ev.key || !en.refutes || en.ownCheck i then ": " ++ Verify.reasonOwnCheck else ""))
         | _ => none
       let faulty := found.filterMap fun (ev, d) => match d with
         | .notProved .. => some ev.key
@@ -1390,8 +1397,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
                        [("usable", .bool package.usable), ("files", strs [goalsFile, packageFile, instructionsFile])]
                    else "" }
       else
-        return { exit := Cli.exitCode .delivered, stderr := message ++ printedOnly ("the goals module (" ++ goalsFile ++ "), the instructions and the work package")
-                 stdout := if p.format == .json then packageText else instructions }
+        return printedEnd (p.format == .json) (printedOnly ("the goals module (" ++ goalsFile ++ "), the instructions and the work package")) message packageText instructions
 
 /-- One step. `error`: the document is not what the protocol says. -/
 def runStep (j : Json) : IO (Except String Json) := do

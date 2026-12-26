@@ -279,11 +279,15 @@ theorem addMacro_hookShadowsOf (kv : String × Json) (hkv : ForeignMacro kv) (m 
   rw [addMacro_entries_macros kv m hm]
   simp [hkv.foreign, hkv.apart]
 
-theorem addMacro_contextOf (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) (hm : MacroFree kv.1 m) :
-    contextOf (addMacro kv m) = contextOf m := by
+theorem addMacro_targetValues (kv : String × Json) (m : Json) (r : Option Json) : targetValues (addMacro kv m) r = targetValues m r := by
+  unfold targetValues targetProject targetSchema
+  rw [addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "sources" (by decide), addMacro_metadata]
+
+theorem addMacro_contextOf (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) (hm : MacroFree kv.1 m) (r : Option Json := none) :
+    contextOf (addMacro kv m) r = contextOf m r := by
   unfold contextOf
   rw [addMacro_idMap, addMacro_nodeNames, addMacro_entries kv m "nodes" (by decide),
-    addMacro_entries kv m "sources" (by decide), addMacro_customAllowed, addMacro_hookShadowsOf kv hkv m hm]
+    addMacro_entries kv m "sources" (by decide), addMacro_customAllowed, addMacro_hookShadowsOf kv hkv m hm, addMacro_targetValues]
 
 theorem addMacro_auxNode (kv : String × Json) (ctx : Context) (inc fr : Option Json) (sec : String) (e : Json) :
     auxNode ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) sec e = auxNode ctx inc fr sec e := by
@@ -295,19 +299,19 @@ theorem addMacro_auxNode (kv : String × Json) (ctx : Context) (inc fr : Option 
   rw [h, h]
 
 theorem addMacro_nodes (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) (hm : MacroFree kv.1 m)
-    (inc fr : Option Json) :
-    nodes (addMacro kv m) (inc.map (addMacro kv)) (fr.map (addMacro kv)) = nodes m inc fr := by
+    (inc fr : Option Json) (r : Option Json := none) :
+    nodes (addMacro kv m) (inc.map (addMacro kv)) (fr.map (addMacro kv)) r = nodes m inc fr r := by
   unfold nodes
-  simp only [addMacro_contextOf kv hkv m hm, addMacro_entryNode, addMacro_programAt, addMacro_auxNode, addMacro_entries kv m "nodes" (by decide)]
-  rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m) inc fr sec kv.2]
+  simp only [addMacro_contextOf kv hkv m hm r, addMacro_entryNode, addMacro_programAt, addMacro_auxNode, addMacro_entries kv m "nodes" (by decide)]
+  rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m r) inc fr sec kv.2]
 
-theorem addMacro_writers (kv : String × Json) (hkv : ForeignMacro kv) (ms : List Json) (h : ∀ m ∈ ms, MacroFree kv.1 m) :
-    writers (ms.map (addMacro kv)) = writers ms := by
+theorem addMacro_writers (kv : String × Json) (hkv : ForeignMacro kv) (ms : List Json) (h : ∀ m ∈ ms, MacroFree kv.1 m) (r : Option Json := none) :
+    writers (ms.map (addMacro kv)) r = writers ms r := by
   unfold writers
   induction ms with
   | nil => rfl
   | cons m ms ih =>
-    simp only [List.map_cons, List.flatMap_cons, addMacro_contextOf kv hkv m (h m (by simp)), addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "functions" (by decide)]
+    simp only [List.map_cons, List.flatMap_cons, addMacro_contextOf kv hkv m (h m (by simp)) r, addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "functions" (by decide)]
     rw [ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
 
 theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))
@@ -500,9 +504,9 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
     intro a b
     unfold notes
     rw [hn, hsb, hsr, hver, Option.isNone_map, Option.isNone_map]
-  have hw : writers (addMacro kv m :: ((Option.map (addMacro kv) (i.bind (·.manifest))).toList ++ (Option.map (addMacro kv) (f.bind (·.manifest))).toList)) =
-      writers (m :: ((i.bind (·.manifest)).toList ++ (f.bind (·.manifest)).toList)) := by
-    rw [← addMacro_writers kv hkv (m :: ((i.bind (·.manifest)).toList ++ (f.bind (·.manifest)).toList))]
+  have hw : writers (addMacro kv m :: ((Option.map (addMacro kv) (i.bind (·.manifest))).toList ++ (Option.map (addMacro kv) (f.bind (·.manifest))).toList)) c.runResults =
+      writers (m :: ((i.bind (·.manifest)).toList ++ (f.bind (·.manifest)).toList)) c.runResults := by
+    rw [← addMacro_writers kv hkv (m :: ((i.bind (·.manifest)).toList ++ (f.bind (·.manifest)).toList)) (r := c.runResults)]
     · simp only [List.map_cons, List.map_append]
       cases i.bind (·.manifest) <;> cases f.bind (·.manifest) <;> rfl
     · intro x hx
@@ -513,9 +517,11 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
       · exact hf y hy x hxy
   unfold read
   -- The name of the general statement, for this macro and this manifest.
-  have addMacro_nodes := addMacro_nodes kv hkv m (hc m hm)
+  have addMacro_nodes := fun a b => addMacro_nodes kv hkv m (hc m hm) a b c.runResults
+  have hrr : (c.addMacro kv).runResults = c.runResults := rfl
   rw [hmal, hbind, hbind, hmc, hm]
   simp only [Option.getD_some]
+  rw [hrr] at hptr ⊢
   rw [addMacro_nodes, hw, hsrc, hptr, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
     addMacro_aux kv m fun _ es => es.map fun kv => ({ name := idOf kv.2, id := kv.1, columns := none } : NodeInfo)]
 
