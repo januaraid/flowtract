@@ -903,7 +903,9 @@ formal model. What it rests on and does not establish:
   optimizer may rely on such declared constraints (for example to leave out a join it
   judges redundant because of a declared key); the formal model has no such optimisation
   and does not read declared constraints, so on data that violate a declared constraint
-  the real result may lie outside what the model permits. A declared constraint is never
+  the real result may lie outside what the model permits. For a key that a statement of the
+  verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
+  listed beside the success of the statement (`Tree.constraintNotes`). A declared constraint is never
   taken as a premise automatically, its mere existence adds no item to confirm outside,
   and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
   as needing outside confirmation (owner decision of the thirteenth directive). This was
