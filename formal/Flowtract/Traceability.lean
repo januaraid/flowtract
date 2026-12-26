@@ -46,6 +46,7 @@ import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.Translate.Losses
+import Flowtract.GoogleSql.Tree.SignedMean
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
@@ -1858,6 +1859,16 @@ def requirements : List Entry := [
             situation := "同じ INSERT が、別の列に CURRENT_TIMESTAMP() を書いている"
             wants := "2 つの列がいつも等しいという要件が、誤って証明されない" } },
         statements := [``Flowtract.GoogleSql.Core.FreshFn.written_timestamp, ``Flowtract.GoogleSql.Core.FreshFn.written_differs, ``Flowtract.GoogleSql.Tree.default_written] },
+      { title := "TO_JSON_STRING の引数の中の FLOAT64 の -0.0 は、呼び出しのたびに、そのまま書かれることも 0 として書かれることもあるとされる",
+        description := {
+          summary := "BigQuery は、同じ値でも、定数の式や変数なら -0 と、行の値なら 0 と書く。そのため、2 か所の TO_JSON_STRING の結果は、引数が同じでも違いうる。"
+          technical := "読み取りは、引数を、0 か -0 を返す関数の値で分かれる式に書き換える（jsonArgument）。書き換えた式の値は、元の式の値か、その中の -0 をどれも 0 にした値で、ほかには無い（jsonArgument_ev）。値が -0 にならないと分かる式（-0 でない定数、INT64・NUMERIC・BIGNUMERIC からの型変換、ABS、0.0 を足す式）は書き換えない（signless_ev）。"
+          limits := "jsonArgument_ev は、引数の値がその型の値であることを仮定に置く。1 つの呼び出しの中の -0 は、どれも同じように書かれるとする。テーブルの列の値が -0 にならないことは、使わない。"
+          scene := some {
+            who := "計算した FLOAT64 の値を TO_JSON_STRING で文字列にし、突き合わせのキーに使うデータ開発者"
+            situation := "同じ式を 2 か所で文字列にしていて、値が -0.0 になることがある"
+            wants := "2 つの文字列がいつも等しいという要件が、誤って証明されない" } },
+        statements := [``Flowtract.GoogleSql.Tree.jsonArgument_ev, ``Flowtract.GoogleSql.Tree.signless_ev] },
       { title := "回数を計算して書き並べた繰り返しは、並べた文が失敗しえないなら、その回数を超えて続かず、同じ状態で成功する",
         description := {
           summary := "繰り返しは、スクリプトに書かれた値から計算した回数だけ文を並べて検証する。回数が違っていれば、並べた文が失敗しうるので、正常な実行を証明できず、検証は成立しない。"

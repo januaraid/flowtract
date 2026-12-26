@@ -195,8 +195,17 @@ def callDepends (c : Msg) : Bool :=
 def endsInZone (body : List Char) : Bool :=
   body.head?.any Char.isDigit && ((body.drop 10).any (· ∈ ['+', '-', 'Z', 'z', 'U', 'u']) || (Core.namedText (String.ofList body)).any fun x => Core.isZone x.2)
 
+/-- **A cast that no other type can hide in.** `CAST(TIMESTAMP '…+00' AS TIMESTAMP)` is what Flowtract itself asks for the value of a variable. With these words alone there are only
+texts, TIMESTAMP values and arrays of them, so the default could enter only where a text is read, and every text is looked at by itself. Any other word (DATE, DATETIME, STRING, a
+function) can stand for a value that has lost its zone.
+
+意味: 字句 `ts` にある語が、`TIMESTAMP`、`ARRAY` と、型の変換を書く語だけであること。 -/
+def stampWords (ts : List Token) : Bool := ts.all fun
+  | .word w => ["TIMESTAMP", "ARRAY", "CAST", "SAFE_CAST", "AS"].contains w
+  | _ => true
+
 /-- **May a constant written as `t` depend on the default time zone?** `stamped`: a TIMESTAMP occurs in its type. If it does, every text in
-quotes has to end in a zone, and no cast is written. If it does not, a TIMESTAMP may still have been on the way to the value.
+quotes has to end in a zone, and a cast is written with no other type than TIMESTAMP (`stampWords`). If it does not, a TIMESTAMP may still have been on the way to the value.
 
 意味: `t` と書かれた定数の値が、既定のタイムゾーンによりうること。 -/
 def textDepends (stamped : Bool) (t : String) : Bool :=
@@ -205,7 +214,7 @@ def textDepends (stamped : Bool) (t : String) : Bool :=
   | some ts =>
     if stamped then ts.any fun
       | .quoted b => !endsInZone b
-      | .word w => w == "CAST" || w == "SAFE_CAST"
+      | .word w => (w == "CAST" || w == "SAFE_CAST") && !stampWords ts
       | .sign _ => false
     else ts.contains (.word "TIMESTAMP")
 
@@ -359,5 +368,12 @@ example : ["TIMESTAMP '2024-01-31 America/New_York'", "'2045-01-31 00:00:00 Euro
 
 example : textDepends false "DATE '2024-01-31'" = false ∧ textDepends false "CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS STRING)" = true := by
   decide +kernel
+
+-- the value of a variable is asked for with a CAST
+example : ["CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS TIMESTAMP)", "CAST(CAST('2024-01-31 00:00:00Z' AS TIMESTAMP) AS TIMESTAMP)",
+      "CAST([TIMESTAMP '2024-01-31 00:00:00+00'] AS ARRAY<TIMESTAMP>)"].all (!textDepends true ·) ∧
+    ["CAST(TIMESTAMP '2024-01-31 00:00:00' AS TIMESTAMP)", "CAST(CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS DATE) AS TIMESTAMP)",
+      "CAST(CAST('2024-01-31 00:00:00+00' AS TIMESTAMP) AS DATETIME)", "CAST([TIMESTAMP '2024-01-31 00:00:00+00', '2024-02-01'] AS ARRAY<TIMESTAMP>)"].all
+      (textDepends true) := by decide +kernel
 
 end Flowtract.GoogleSql.Tree

@@ -39,6 +39,7 @@ def posText : Core.PosFn → String
   | .fresh .rand => "RAND" | .fresh .uuid => "GENERATE_UUID"
   | .fresh .writtenTimestamp => "CURRENT_TIMESTAMP in a default value" | .fresh .writtenDate => "CURRENT_DATE in a default value"
   | .fresh .writtenDatetime => "CURRENT_DATETIME in a default value" | .fresh .writtenTime => "CURRENT_TIME in a default value"
+  | .fresh .zero => "the sign of a zero in TO_JSON_STRING"
 
 def winText : Core.WinFn → String
   | .rowNumber => "ROW_NUMBER" | .lag => "LAG" | .lead => "LEAD" | .sumRows => "SUM over ROWS" | .whole a => aggText a ++ " over a partition"

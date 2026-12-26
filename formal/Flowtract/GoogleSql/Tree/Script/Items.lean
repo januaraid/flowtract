@@ -19,7 +19,7 @@ written that computes the value.
 * `DECLARE x T DEFAULT e` and `SET x = e` become `SELECT CAST(e AS T), (e)`. The documents say that the value is coerced to the type of
   the variable. CAST converts more than coercion does, so the last column says which type `e` has by itself (`measuredText`), and a value of a
   type that is not coerced to T is refused (`Stmt.measured`). A constant without a type of its own is coerced to more types: '2020-01-01' to DATE, 1.6 to NUMERIC, [] to every array, the
-  fields of a STRUCT one by one (`Lit.adapts`; observed). BigQuery refuses `SET a = '5'` and `SET a = 1.6` for an INT64 as well, but only when the statement is run
+  fields of a STRUCT one by one (`Lit.adapts`; observed). A computed STRUCT goes by the places of its fields, whatever their names are, and their types have to agree (`alike`). BigQuery refuses `SET a = '5'` and `SET a = 1.6` for an INT64 as well, but only when the statement is run
   (observed), so the validity of the script does not exclude them. Where both convert, they give the same value.
 * A length, a precision or a scale in T limits every value that is assigned: a value that is too long or too large is an error, and decimals are
   rounded. CAST to T does the same. BigQuery takes no such type in a CAST, but the analyzer does, and this SELECT is made for the

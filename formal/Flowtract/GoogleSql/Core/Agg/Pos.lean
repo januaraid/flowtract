@@ -147,10 +147,12 @@ model says of the value only that it is there and has its type: every fact that 
 * `rand` — RAND
 * `uuid` — GENERATE_UUID
 * `writtenTimestamp`、`writtenDate`、`writtenDatetime`、`writtenTime` — 列の既定の値に書かれた CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_DATETIME、
-  CURRENT_TIME。行が書かれる時点の値で、その時点は分からない -/
+  CURRENT_TIME。行が書かれる時点の値で、その時点は分からない
+* `zero` — FLOAT64 の `0` か `-0`。SQL の関数ではない。TO_JSON_STRING の引数に、読み取りが付け加える（`Tree.Signed`） -/
 inductive FreshFn where
   | rand | uuid
   | writtenTimestamp | writtenDate | writtenDatetime | writtenTime
+  | zero
   deriving DecidableEq
 
 /-- A lower-case hexadecimal digit. -/
@@ -176,6 +178,7 @@ def type : FreshFn → SqlType
   | .writtenDate => .date
   | .writtenDatetime => .datetime
   | .writtenTime => .time
+  | .zero => .float64
 
 /-- 意味: 関数の返しうる値。RAND は 0 以上 1 未満の FLOAT64（`mathematical_functions.md`）。GENERATE_UUID は、小文字で書いた UUID の文字列
 （`utility-functions.md`、RFC 4122 の 4.4 節に従う）。行が書かれる時点の値は、その型のどの値でもありうる。どれも NULL ではない。ほかの呼び出しの値と
@@ -187,6 +190,7 @@ def Allows : FreshFn → Value → Bool
   | .writtenDate, some d => decide (d.HasType .date)
   | .writtenDatetime, some d => decide (d.HasType .datetime)
   | .writtenTime, some d => decide (d.HasType .time)
+  | .zero, some (.float x) => x.beq (.ofInt 0)
   | _, _ => false
 
 /-- A value the function may return. -/
@@ -197,6 +201,7 @@ def sample : FreshFn → Value
   | .writtenDate => some (.date 0)
   | .writtenDatetime => some (.datetime 0)
   | .writtenTime => some (.time 0)
+  | .zero => some (.float (.ofInt 0))
 
 /-- 意味: エンジンの選んだ値 `v` が、関数の返しうる値ならそれを、そうでなければ決まった 1 つの値を返す。 -/
 def value (f : FreshFn) (v : Value) : Value := if f.Allows v then v else f.sample
@@ -211,9 +216,7 @@ theorem value_self {f : FreshFn} {v : Value} (h : f.Allows v = true) : f.value v
 
 theorem allowed_typed {f : FreshFn} {v : Value} (h : f.Allows v = true) : v.HasType f.type := by
   unfold Allows at h; split at h
-  · exact hasType_some.2 trivial
-  · exact hasType_some.2 trivial
-  all_goals first | exact hasType_some.2 (of_decide_eq_true h) | cases h
+  all_goals first | exact hasType_some.2 trivial | exact hasType_some.2 (of_decide_eq_true h) | cases h
 
 /-- 題名: 列の既定の値に書かれた CURRENT_TIMESTAMP の値は、NULL ではない、TIMESTAMP の値である。どの時点かは分からない
 
@@ -512,7 +515,7 @@ def code : PosFn → List Nat × List SqlType
   | .shift b => ([6, b.toNat], []) | .first b => ([7, b.toNat], []) | .last b => ([8, b.toNat], []) | .nth b => ([9, b.toNat], [])
   | .percentileCont t b => ([10, b.toNat], [t]) | .percentileDisc b => ([11, b.toNat], [])
   | .fresh .rand => ([12], []) | .fresh .uuid => ([13], []) | .fresh .writtenTimestamp => ([14], []) | .fresh .writtenDate => ([15], [])
-  | .fresh .writtenDatetime => ([16], []) | .fresh .writtenTime => ([17], [])
+  | .fresh .writtenDatetime => ([16], []) | .fresh .writtenTime => ([17], []) | .fresh .zero => ([18], [])
 
 theorem code_inj {f g : PosFn} (h : f.code = g.code) : f = g := by
   have bool : ∀ a b : Bool, a.toNat = b.toNat → a = b := by decide

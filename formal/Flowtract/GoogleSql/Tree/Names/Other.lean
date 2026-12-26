@@ -21,6 +21,6 @@ def otherOps : List ((String × List Int) × Op) :=
     ("net.safe_ip_from_string", .builtin (.other .safeIpFromString)), ("net.ip_to_string", .builtin (.other .ipToString)),
     ("zstd_compress", .builtin (.other .compress)), ("zstd_decompress_to_bytes", .builtin (.other .decompressToBytes)),
     ("zstd_decompress_to_string", .builtin (.other .decompressToString))] : List (String × Core.Fn)).map
-    fun (n, f) => (("GoogleSQL:" ++ n, []), .fn f)) ++ [((groupKeyName, []), .fn (.lib (.other .groupKey)))]
+    fun (n, f) => (("GoogleSQL:" ++ n, []), .fn f)) ++ [((groupKeyName, []), .fn (.lib (.other .groupKey))), ((signedName, []), .fn (.lib (.other .signed)))]
 
 end Flowtract.GoogleSql.Tree

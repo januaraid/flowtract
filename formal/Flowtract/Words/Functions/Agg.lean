@@ -79,6 +79,7 @@ reading_noun freshWrittenTimestamp : "行が書かれる時点（列の既定の
 reading_noun freshWrittenDate : "行が書かれる時点の日付（列の既定の値の CURRENT_DATE）" := FreshFn.writtenDate
 reading_noun freshWrittenDatetime : "行が書かれる時点の日時（列の既定の値の CURRENT_DATETIME）" := FreshFn.writtenDatetime
 reading_noun freshWrittenTime : "行が書かれる時点の時刻（列の既定の値の CURRENT_TIME）" := FreshFn.writtenTime
+reading_noun freshZero : "FLOAT64 の 0 か -0 のどちらか" note "TO_JSON_STRING の引数のために、読み取りが付け加える。SQL には書けない。" := FreshFn.zero
 reading_phrase freshAllows (f : FreshFn) (v : Value) : "{v}が{f}の返しうる値であるかどうか" := f.Allows v
 reading_phrase freshValue (f : FreshFn) (v : Value) : "{f}の値（返しうるなら{v}、そうでなければ決まった値）" := f.value v
 reading_phrase freshSample (f : FreshFn) : "{f}の返しうる値の 1 つ" := f.sample
