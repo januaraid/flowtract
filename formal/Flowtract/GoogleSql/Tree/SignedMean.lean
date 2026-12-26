@@ -204,6 +204,19 @@ private theorem plus_signless {env : Core.Env} {a v : Value} (h : Core.Fn.app en
       exact float_self (Core.add_ne_minus y)
     | _ => cases h
 
+private theorem plus_signless' {env : Core.Env} {a v : Value} (h : Core.Fn.app env (.lib (.number .add)) [some (.float (.ofBits 0)), a] = .ok v) : v.unsigned = v := by
+  cases a with
+  | none => cases h; rfl
+  | some d =>
+    cases d with
+    | float y =>
+      have h : Core.float? (.ofBits 0) y (.ofBits 0 + y) = .ok v := h
+      rw [show Float.Model.ofBits 0 = .ofInt 0 by decide +kernel] at h
+      unfold Core.float? at h
+      split at h <;> cases h
+      exact float_self (Core.zero_add_ne_minus y)
+    | _ => cases h
+
 /-- 題名: 読み取りが何も書き加えない形の式の値には、-0 が無い
 
 変数:
@@ -256,6 +269,28 @@ theorem signless_ev (hD : ∀ f : Fn, f.name = absName ∨ f.name = plusName →
         rcases safe_ok h3 with rfl | h3
         · rfl
         · exact plus_signless h3
+  · rename_i f t t' b i a _
+    obtain ⟨hn, ht⟩ := Bool.and_eq_true_iff.1 hs
+    have hn := of_decide_eq_true hn
+    obtain ⟨vs, op, h1, hp, h2, h3⟩ := number_call (hD f (.inr hn)) (g := timeOr 2 .plus .add) (by rw [hn]; decide) (by rw [hn]; decide +kernel)
+      (by rw [hn]; decide) (by rw [hn]; decide +kernel) (by rw [hn]; decide +kernel) nofun h
+    rw [of_decide_eq_true ht] at h2
+    have hp : partOf a = none := by
+      cases e : partOf a with
+      | none => rfl
+      | some n =>
+        rw [List.filterMap_cons_none (show partOf (.lit t' (.double 0) b i) = none from rfl), List.filterMap_cons_some e] at hp; cases hp
+    rw [show valueArgs [.lit t' (.double 0) b i, a] = [.lit t' (.double 0) b i, a] by simp [valueArgs, hp, show partOf (.lit t' (.double 0) b i) = none from rfl]] at h1
+    cases h1 with | cons h1 h5 => cases h5 with | cons _ h4 =>
+      cases h4
+      cases h1 with | lit h1 =>
+        cases h1
+        have hop : op = castOp f.safe (.lib (.number .add)) := by
+          cases hf : f.safe <;> rw [hf] at h2 <;> cases h2 <;> rfl
+        rw [hop] at h3
+        rcases safe_ok h3 with rfl | h3
+        · rfl
+        · exact plus_signless' h3
   · cases hs
 
 /-- 題名: 読み取りが TO_JSON_STRING の引数を書き換えた後の式の値は、元の式の値か、その中の -0 をどれも 0 にした値であり、どちらもありうる
