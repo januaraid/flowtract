@@ -513,6 +513,24 @@ fn speaks_of_memory(said: &str) -> bool {
     ["out of memory", "bad_alloc", "cannot allocate memory", "memory allocation failed", "insufficient memory"].iter().any(|w| said.contains(w))
 }
 
+/// The length of the longest path of which Lean says `failed to write '<path>': failed to create file`, with the
+/// real path as Lean printed it; a relative one is taken from `dir`, where lake ran.
+fn longest_unwritten(dir: &Path, raw: &str) -> Option<usize> {
+    raw.lines()
+        .filter_map(|line| line.split_once("failed to write '")?.1.split_once("': failed to create file"))
+        .map(|(path, _)| shown(&dir.join(path)).chars().count())
+        .max()
+}
+
+/// What the message of a failed build on Windows adds when Lean could not create a file with a long path. The
+/// limit of Windows is 260 characters; Lean does not say why it failed, so this is a guess.
+fn path_guess(dir: &Path, raw: &str) -> String {
+    match longest_unwritten(dir, raw) {
+        Some(n) if cfg!(windows) && n > 240 => format!(" Observed: Lean could not create a file whose path has {} characters. A guess, from this length alone: the limit of Windows for the length of a path (260 characters) is the cause; if so, move the Lean project to a directory with a shorter path (the real path counts, not a link or a substituted drive).", n),
+        _ => String::new(),
+    }
+}
+
 impl Workspace {
     /// Step 2. `nothing`: what the run did not do, for the messages ("nothing was verified"). `artifacts`:
     /// the options that name the compiled artifacts of the run, if it reads any — they are read under the
@@ -683,18 +701,20 @@ impl Workspace {
             // a compiler that was refused memory makes lake end like a build that failed
             return Err(run.build_over_memory().into());
         }
-        let said = self.named(format!("{}\n{}", stdout.trim(), stderr.trim()).trim());
+        let raw = format!("{}\n{}", stdout.trim(), stderr.trim());
+        let said = self.named(raw.trim());
         let command = format!("lake {}, in the copy of the sources in {}", build.join(" "), self.run_name);
         // lake ended by itself with a status that says that the build failed, or it did not (killed, crashed)
         Err(if matches!(status, Some(1..=255)) {
             Refusal::Input("projectDoesNotBuild", format!(
-                    "the Lean project {} does not build ({}: {}; exit {}): {}.{}{}{}{}",
+                    "the Lean project {} does not build ({}: {}; exit {}): {}.{}{}{}{}{}",
                     shown(&self.typed),
                     phase,
                     command,
                     status.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
                     self.nothing,
                     if speaks_of_memory(&said) { MEMORY_GUESS } else { "" },
+                    path_guess(&self.sources.project, &raw),
                     packages::before_lake_is_followed(&self.dir, &said),
                     BUILD_SAID,
                     said
