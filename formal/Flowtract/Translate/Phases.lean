@@ -390,6 +390,9 @@ def Static.content (st : Static) : Content := st.report.reading.extraction.conte
 意味: ツールが、分割かクラスタ化の違う自分のテーブルを、作り直す前に消すこと。 -/
 def Static.drops (st : Static) : Bool := decide (st.report.reading.extraction.framework = .dbt)
 
+/-- 意味: ツールがファイルから行を入れるテーブル（dbt の seed）の名前。 -/
+def Static.files (st : Static) : List String := st.report.reading.fileTables.map (·.name)
+
 /-- Step 1, second half: the fields of the hand-over that repeat options agree with them. -/
 def checkHandOver (i : StepInput) (inv : Cli.Invocation) : M Unit :=
   let typed (o : Cli.Opt) : String := (inv.get o).getD ""

@@ -44,8 +44,8 @@ reading_noun srdNeed : "元のテーブルの分割とクラスタ化に求め�
 reading_phrase srdNeedFree (c : String) (b : Bool) : "列{c}が、分割にもクラスタ化にも使われていないこと（別の型にするだけなので分割だけを見るか：{b}）" := Tree.Need.free c b
 reading_phrase srdNeedSplit (b : Bool) : "分割されていること（日付か時刻での分割に限るか：{b}）" := Tree.Need.split b
 reading_phrase srdIsRange (k : Tree.Kept) : "分割の式{k}が、整数の範囲で分けるものかどうか" := k.isRange
-reading_phrase srdNeeding (s : Tree.Scope) (os : List Tree.RawOption) (l : Tree.SplitForm) : "{s}に、設定{os}のために、分割とクラスタ化{l}を引き継いだ元のテーブルに求めることを加えたもの" := s.needing os l
-reading_phrase srdExpiryReasons (w : String) (os : List Tree.RawOption) (l : Tree.SplitForm) : "{w}の文の設定{os}が、分割とクラスタ化{l}のテーブルに分割の期限を付けることを断る理由の一覧" := Tree.expiryReasons w os l
+reading_phrase srdNeeding (s : Tree.Scope) (f t : Bool) (l : Tree.SplitForm) : "{s}に、文の付ける設定（絞り込みの必須化：{f}、分割の期限：{t}）のために、分割とクラスタ化{l}を引き継いだ元のテーブルに求めることを加えたもの" := s.needing f t l
+reading_phrase srdExpiryReasons (w : String) (t : Bool) (l : Tree.SplitForm) : "{w}の文が分割の期限を書くとき（書くか：{t}）、分割とクラスタ化{l}のテーブルにそれを付けることを断る理由の一覧" := Tree.expiryReasons w t l
 reading_phrase srdSplitReasons (os : List Tree.RawOption) (l : Tree.SplitForm) : "分割とクラスタ化{l}のテーブルに、パーティションの条件を求める設定か分割の期限{os}を付けることを断る理由の一覧" := Tree.splitReasons os l
 reading_phrase srdUsedIn (w : List Tree.Kept × List Tree.Kept) (n : String) (b : Bool) : "分割とクラスタ化の式{w}に列{n}が使われていて、その列を変えられないかどうか（別の型にするだけなので分割だけを見るか：{b}）" := Tree.usedIn w n b
 reading_phrase srdTouches (t : Tree.ScopeTable) (a : Tree.RawAction) : "操作{a}が、{t}の列を消すか、名前を変えるか、別の型にするとき、その列と、別の型にするだけかどうか" note "ほかの操作では値なし。" := t.touches a
@@ -243,6 +243,9 @@ reading_phrase srdHoursFromNow (m : Proto.Msg) : "式{m}が、現在の時刻に
 reading_phrase srdOptionReasons (os : List Tree.RawOption) : "新しいテーブルの設定{os}を断る理由の一覧"
   note "いまから 1 時間か 1 日以上後の有効期限も受け付ける。" := Tree.optionReasons os
 reading_phrase srdExpiresPartitions (o : Tree.RawOption) : "{o}が、分割の期限の設定かどうか" := Tree.expiresPartitions o
+reading_phrase srdAgesPartitions (os : List Tree.RawOption) : "設定{os}が、NULL でない分割の期限を付けるかどうか" := Tree.agesPartitions os
+reading_phrase srdLaidOf (s : Tree.Scope) (n : String) : "{s}から見える{n}の、分割とクラスタ化のうち分かっているもの" note "見えなければ、どちらも無いとする。" := s.laidOf n
+reading_phrase srdModeNote (n : String) (b : Bool) : "前からあるテーブル{n}の既定の丸め方が、作成の文の書くもの（偶数への丸めか：{b}）と同じであるという前提の文" := Tree.modeNote n b
 reading_phrase srdFades (s : Tree.Scope) (n : String) (os : List Tree.RawOption) : "文が、テーブル{n}に{os}を設定した後の、{s}（分割の期限があれば、それを書き加える）" := s.fades n os
 reading_phrase srdSetOptions (s : Tree.Scope) (p : Option String) (w : Bool) (n : String) (os : List Tree.RawAction) (q : Bool) :
     "{s}のもとで、設定だけを変える操作{os}を持つ、テーブルかビュー{n}の ALTER を読んだ、モデルの文の並びと、次の文から見える範囲（場所：{p}、ビューかどうか：{w}、IF EXISTS の有無：{q}、受け付けなければ断る理由）"

@@ -43,7 +43,9 @@ theorem setOptions_recalled {s : Scope} {place : Option String} {view : Bool} {n
   · exact retains_notCovered
   · refine fun r h => retains_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h
-    exact fades_recalled s name _ ▸ passOver_recalled r h
+    have k := passOver_recalled r h
+    rw [fades_recalled] at k
+    exact k
 
 theorem alterOf_recalled {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
     LeavesAll Scope.replaced s.replaced (s.alterOf place name quiet actions) := by

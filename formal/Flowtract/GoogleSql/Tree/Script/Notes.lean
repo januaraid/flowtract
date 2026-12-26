@@ -109,7 +109,7 @@ theorem setOptions_notes {s s' : Scope} {place : Option String} {view : Bool} {n
   split at h
   · cases h
   · obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
-    rw [(passOver_noted h).2, fades_noted]
+    rw [(passOver_noted h).2, fades_noted]; rfl
 
 theorem setOptions_noted {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
     Retains s.notes (s.setOptions place view name actions quiet) := fun r h => by
@@ -516,7 +516,7 @@ theorem setOptions_kinds {s s' : Scope} {place : Option String} {view : Bool} {n
   split at h
   · cases h
   · obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
-    rw [passOver_kinds h, fades_kinds]
+    rw [passOver_kinds h, fades_kinds]; rfl
 
 theorem setOptions_kept {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
     LeavesAll Scope.kinds s.kinds (s.setOptions place view name actions quiet) := fun r h => by

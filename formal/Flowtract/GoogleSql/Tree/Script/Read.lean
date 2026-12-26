@@ -317,10 +317,17 @@ def roundingNotes (name : String) (cs : List (String × Limit)) : List String :=
   let unwritten := cs.filter fun c => c.2.digits.isSome && c.2.even.isNone
   if unwritten.isEmpty then [] else ["The values written to the columns " ++ ", ".intercalate (unwritten.map (·.1)) ++ roundingTail name]
 
-/-- 意味: 前からあるテーブルの列の制限について、外で確かめること。文が書いた制限より厳しくないこと。制限が無ければ、空。 -/
+/-- No statement of an update sets the default rounding mode of the table again, so one that is written after the table was made is not in it.
+
+意味: 前からあるテーブル `name` の既定の丸め方が、作成の文が書くものと同じであるという前提の文。`even` が真なら ROUND_HALF_EVEN。 -/
+def modeNote (name : String) (even : Bool) : String :=
+  "If the table " ++ name ++ " is there before the run, its default rounding mode is " ++ (if even then "ROUND_HALF_EVEN" else "ROUND_HALF_AWAY_FROM_ZERO") ++
+    ", which the statements creating it write: a column that a later statement adds takes it."
+
+/-- 意味: 前からあるテーブルの、列の制限と既定の丸め方について、外で確かめること。文が書いた制限より厳しくないことと、書いた丸め方であること。どちらも無ければ、空。 -/
 def ScopeTable.limitNotes (t : ScopeTable) : List String :=
   let ls := t.limitTexts
-  if ls.isEmpty then [] else
+  (t.even.map (modeNote t.name)).toList ++ if ls.isEmpty then [] else
     ["If the table " ++ t.name ++ " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: " ++ ", ".intercalate ls ++
       "; the other columns have none."] ++ roundingNotes t.name ((t.cols.map (·.1)).zip t.limits)
 
@@ -1493,18 +1500,21 @@ end
 /-- 意味: 分割の式が、整数の範囲で分けるもの（`RANGE_BUCKET`）であること。ほかの分割の式は、日付か時刻で分ける。 -/
 def Kept.isRange (k : Kept) : Bool := (namesIn k.msg).contains "GoogleSQL:range_bucket"
 
-/-- 意味: 文に書かれた設定 `os` が分割の期限を付けるのに、テーブルが、日付か時刻で分割されていないと分かるとき、断る理由。`what` は文の種類、`laid` は、テーブルの分割とクラスタ化のうち分かっているもの。 -/
-def expiryReasons (what : String) (os : List RawOption) (laid : SplitForm) : List ReadRefusal :=
-  if os.any expiresPartitions && (laid.1.1.isEmpty && laid.2.isNone || laid.1.1.any (·.isRange)) then
+/-- 意味: 設定 `os` が、分割の期限を付けること。NULL は、期限が無いことを言う。 -/
+def agesPartitions (os : List RawOption) : Bool := os.any fun o => expiresPartitions o && !o.2.2.1.isNull
+
+/-- 意味: 文が分割の期限を書き（`timed`）、テーブルが、日付か時刻で分割されていないと分かるとき、断る理由。`what` は文の種類、`laid` は、テーブルの分割とクラスタ化のうち分かっているもの。 -/
+def expiryReasons (what : String) (timed : Bool) (laid : SplitForm) : List ReadRefusal :=
+  if timed && (laid.1.1.isEmpty && laid.2.isNone || laid.1.1.any (·.isRange)) then
     [.value "script" what "partition_expiration_days for a table that is not partitioned by a date or a time, which BigQuery refuses" "PARTITION BY with a date or a time, or no such option"] else []
 
 /-- BigQuery refuses `require_partition_filter` for a table without partitions, and `partition_expiration_days` for one that is not partitioned by a date or a time, also
-where the partitioning comes from the source of a COPY (observed 2026-12-26).
+where the partitioning comes from the source of a COPY. CREATE TABLE takes the expiration NULL there, ALTER TABLE does not (observed 2026-12-26).
 
 意味: 文に書かれた設定 `os` が分割を求めるのに、作るテーブルがそのように分割されていないと分かるとき、断る理由。`laid` は、作るテーブルの分割とクラスタ化のうち分かっているもの。 -/
 def splitReasons (os : List RawOption) (laid : SplitForm) : List ReadRefusal :=
   (if demandsFilter os && laid.1.1.isEmpty && laid.2.isNone then
-    [.value "script" "CREATE TABLE" "require_partition_filter for a table without PARTITION BY, which BigQuery refuses" "PARTITION BY, or no such option"] else []) ++ expiryReasons "CREATE TABLE" os laid
+    [.value "script" "CREATE TABLE" "require_partition_filter for a table without PARTITION BY, which BigQuery refuses" "PARTITION BY, or no such option"] else []) ++ expiryReasons "CREATE TABLE" (agesPartitions os) laid
 
 /-- 意味: CREATE TABLE の文が、名前 `name` のテーブルを作り始めるときに見えるもの。設定 `options` が求める前提を加え、前のジョブとともに終わった同じ名前のテーブルは、もう数えない。 -/
 def Scope.began (s : Scope) (name : String) (options : List RawOption) : Scope :=
@@ -1536,11 +1546,11 @@ def Scope.replaces (s : Scope) (asks : Bool) (name : String) (new : Option Split
 def Scope.replacing (s : Scope) (asks temp : Bool) (name : String) (new : Option SplitForm) : Scope :=
   { s with replaced := s.replaced ++ if asks && !temp && (s.table? name).isNone && !s.dropped.contains name then [(name, new)] else [] }
 
-/-- 意味: 設定 `os` を持つテーブルを、分割とクラスタ化 `laid` で作るとき、引き継いだ元のテーブルが分割されていることを、後で確かめるものに加えた範囲。分割が文に書かれているか、スクリプトの中の
-テーブルから分かるなら、加えるものは無い（`splitReasons` が調べる）。 -/
-def Scope.needing (s : Scope) (os : List RawOption) (laid : SplitForm) : Scope :=
+/-- 意味: 文が、分割とクラスタ化 `laid` のテーブルに、絞り込みの必須化（`filter`）か分割の期限（`timed`）を付けるとき、引き継いだ元のテーブルが分割されていることを、後で確かめるものに加えた範囲。分割が文に書かれているか、スクリプトの中の
+テーブルから分かるなら、加えるものは無い（`splitReasons` と `expiryReasons` が調べる）。 -/
+def Scope.needing (s : Scope) (filter timed : Bool) (laid : SplitForm) : Scope :=
   { s with assumed := s.assumed ++ match laid with
-    | (([], _), some source) => (if demandsFilter os then [(source, true, [.split false])] else []) ++ if os.any expiresPartitions then [(source, true, [.split true])] else []
+    | (([], _), some source) => (if filter then [(source, true, [.split false])] else []) ++ if timed then [(source, true, [.split true])] else []
     | _ => [] }
 
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
@@ -1576,7 +1586,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let asks := decide (mode = .replace) && c.2.1.1.isNone
   let agree (t : ScopeTable) : V Unit := withReasons (splitReasons options (c.laidAfter t).1) (s.replaces asks name (split t))
   let made (s : Scope) (t : ScopeTable) : Scope := if mode = .keep && (s.table? name).isSome then s else
-    ((s.needing options (c.laidAfter t).1).replacing asks temp name (split t)).withTable (t.optioned options (c.laidAfter t))
+    ((s.needing (demandsFilter options) (agesPartitions options) (c.laidAfter t).1).replacing asks temp name (split t)).withTable (t.optioned options (c.laidAfter t))
   match c.2.1.1.or c.2.1.2 with
   | some source =>
     let what := if c.2.1.1.isSome then "CREATE TABLE CLONE" else "CREATE TABLE COPY"
@@ -2007,9 +2017,12 @@ def ScopeTable.hasColumnOf (t : ScopeTable) : RawAction → V Unit
   | .columnOptions q n _ => (onColumn q n t.altered .ok).map fun _ => ()
   | _ => .ok ()
 
+/-- 意味: 見えているテーブル `name` の、分割とクラスタ化のうち分かっているもの。見えなければ、どちらも無いとする。 -/
+def Scope.laidOf (s : Scope) (name : String) : SplitForm := ((s.table? name).map (·.laid)).getD (([], []), none)
+
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
 
-意味: テーブル `name`（`view` ならビュー）かその列の設定だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。日付か時刻で分割されていないと分かるなら断る（期限を NULL で無くす文も）。列は、テーブルの列が分かっていれば、
+意味: テーブル `name`（`view` ならビュー）かその列の設定だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。日付か時刻で分割されていないと分かるなら断る（期限を NULL で無くす文も）。分割を引き継いだ元がスクリプトから見えなければ、後で確かめる（`Scope.needing`）。列は、テーブルの列が分かっていれば、
 在ることを確かめる。 -/
 def Scope.setOptions (s : Scope) (place : Option String) (view : Bool) (name : String) (actions : List RawAction) (quiet : Bool) : V (List Command × Scope) :=
   let kind := if view then "ALTER VIEW" else "ALTER TABLE"
@@ -2017,9 +2030,9 @@ def Scope.setOptions (s : Scope) (place : Option String) (view : Bool) (name : S
   if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
     notCovered kind ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
   else withReasons (actions.flatMap (·.columnReasons) ++ alterReasons (!view) (os.filter fun o => !(expiresPartitions o && o.2.2.1.isConstant)) ++
-      ((s.table? name).toList.flatMap fun t => expiryReasons kind os t.laid)) do
+      ((s.table? name).toList.flatMap fun t => expiryReasons kind (os.any expiresPartitions) t.laid)) do
     let _ ← mapV (fun t => mapV t.hasColumnOf actions) (s.table? name).toList
-    (s.fades name os).passOver kind name (optionNotes (quiet && !view && s.lacks name) place kind name actions) (if view then "VIEW" else "TABLE") quiet
+    ((s.needing false (os.any expiresPartitions) (s.laidOf name)).fades name os).passOver kind name (optionNotes (quiet && !view && s.lacks name) place kind name actions) (if view then "VIEW" else "TABLE") quiet
 
 /-- 意味: 文の対象の種類（大文字）と名前。 -/
 def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUpper ++ " " ++ pathName g.2.2.1

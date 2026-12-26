@@ -237,6 +237,14 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_ite setOf_forms forms_notCovered
 
+theorem passOver_assumed {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} {r : List Command × Scope}
+    (h : s.passOver what name notes kind quiet = .ok r) : r.2.assumed = s.assumed := by
+  unfold Scope.passOver at h
+  repeat' first
+    | (cases h; exact rfl)
+    | (cases h; done)
+    | split at h
+
 /-- **An option that asks for a partitioning is not passed over.**
 
 題名: CREATE TABLE の文が、絞り込みの必須化か分割の期限を書くなら、作るテーブルの分割は、文かスクリプトの中のテーブルから分かっていて、その設定に合うか、元のテーブルに求めることとして、後で確かめるものに加わる
@@ -250,9 +258,9 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
 * `os` — 文に書かれた設定 -/
 theorem created_needs {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r) (hn : s.table? c.name = none ∨ c.mode ≠ "CREATE_IF_NOT_EXISTS") :
     ∃ t, r.2.table? c.name = some t ∧ splitReasons c.1.2.1 t.laid = [] ∧ ∀ source, t.laid.1.1 = [] → t.laid.2 = some source →
-      (demandsFilter c.1.2.1 = true → (source, true, [.split false]) ∈ r.2.assumed) ∧ (c.1.2.1.any expiresPartitions = true → (source, true, [.split true]) ∈ r.2.assumed) := by
+      (demandsFilter c.1.2.1 = true → (source, true, [.split false]) ∈ r.2.assumed) ∧ (agesPartitions c.1.2.1 = true → (source, true, [.split true]) ∈ r.2.assumed) := by
   refine createOf_yields (P := fun r => ∃ t, r.2.table? c.name = some t ∧ splitReasons c.1.2.1 t.laid = [] ∧ ∀ source, t.laid.1.1 = [] → t.laid.2 = some source →
-      (demandsFilter c.1.2.1 = true → (source, true, [.split false]) ∈ r.2.assumed) ∧ (c.1.2.1.any expiresPartitions = true → (source, true, [.split true]) ∈ r.2.assumed)) ?_ ?_ r h
+      (demandsFilter c.1.2.1 = true → (source, true, [.split false]) ∈ r.2.assumed) ∧ (agesPartitions c.1.2.1 = true → (source, true, [.split true]) ∈ r.2.assumed)) ?_ ?_ r h
   · intro cs s1 s' t' temp mode _ ht _ _ _ _ hr _ _
     refine ⟨t'.optioned c.1.2.1 (c.laidAfter t'), ht ▸ Scope.withTable_table? _ (t'.optioned c.1.2.1 (c.laidAfter t')), hr, fun source h1 h2 => ?_⟩
     change (c.laidAfter t').1.1.1 = [] at h1
@@ -268,5 +276,48 @@ theorem created_needs {s : Scope} {c : RawTable} {r : List Command × Scope} (h 
     · refine absurd ?_ hn
       unfold createMode at hk
       split at hk <;> first | assumption | cases hk
+
+/-- **An expiry that ALTER TABLE sets asks for the partitioning too.**
+
+題名: 分割の期限を設定する ALTER TABLE が読めたなら、対象のテーブルの分割は、日付か時刻によると分かっているか、引き継いだ元のテーブルに求めることとして、後で確かめるものに加えてある
+
+NULL で期限を無くす文も同じである。後で確かめるものは、すべてのノードを読んだ後に、分割をもともと持つテーブルと比べる（`Translate.needs_sound`）。
+
+変数:
+* `s` — 文の前に見えるもの
+* `place` — 文の場所
+* `view` — ビューの文かどうか
+* `name` — テーブルの名前
+* `actions` — 文が並べる操作。例: `SET OPTIONS (partition_expiration_days = 30)`
+* `quiet` — IF EXISTS と書かれているかどうか
+* `r` — 残る文と、その後に見えるもの
+* `t` — 対象のテーブル -/
+theorem optioned_needs {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} {r : List Command × Scope}
+    (h : s.setOptions place view name actions quiet = .ok r) (hx : (actions.flatMap (·.only?.getD [])).any expiresPartitions = true) {t : ScopeTable}
+    (ht : s.table? name = some t) :
+    (t.laid.1.1.isEmpty && t.laid.2.isNone || t.laid.1.1.any (·.isRange)) = false ∧
+      ∀ source, t.laid.1.1 = [] → t.laid.2 = some source → (source, true, [.split true]) ∈ r.2.assumed := by
+  unfold Scope.setOptions at h
+  dsimp only at h
+  split at h
+  · cases h
+  obtain ⟨hr, h⟩ := withReasons_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  constructor
+  · have := (List.append_eq_nil_iff.1 hr).2
+    rw [ht, hx] at this
+    unfold expiryReasons at this
+    refine Bool.eq_false_iff.2 fun hc => ?_
+    change (if (true && _) = true then _ else _) ++ [] = [] at this
+    rw [List.append_nil, Bool.true_and, ite_eq_left hc] at this
+    cases this
+  · intro source h1 h2
+    rw [(passOver_assumed h : r.2.assumed = _)]
+    unfold Scope.fades Scope.needing Scope.laidOf
+    rw [ht, hx]
+    generalize hl : t.laid = laid at h1 h2
+    obtain ⟨⟨a, b⟩, o⟩ := laid
+    cases h1; cases h2
+    simp [hl]
 
 end Flowtract.GoogleSql.Tree

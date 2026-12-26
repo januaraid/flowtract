@@ -430,12 +430,13 @@ END IF;
   ノードの設定が宣言する分割とクラスタ化は、ツールの作成の文に書かれたものとして、同じように比べる。前後の文（フック）がそのノードのテーブルを作り直すなら、設定と同じ `PARTITION BY` と `CLUSTER BY` を書く。
   `PARTITION BY` に変数か現在の時刻を書くと、実行ごとに違う分割になりうるので、同じ文でも同じ分割とはしない。定数を書くか、先に `DROP TABLE IF EXISTS` を書く。
   `CREATE OR REPLACE TABLE … CLONE` は、分割の違うテーブルも置き換えられるので、比べない。`partition_expiration_days` と `require_partition_filter` の違いも断らない。分割の無いテーブルを `require_partition_filter` を付けて作る文と、日付か時刻で分割しないテーブルに `partition_expiration_days` を付ける文は断る（4）。BigQuery がそれを拒む。設定に書いたときも同じである。
-  `LIKE` や `COPY` で分割を引き継ぐなら、元のテーブルが分割されていることを変換が調べ、元がパイプラインの外にあるときは、それが外部で確認する前提になる。`CREATE TABLE … COPY` と
+  期限の NULL は、`CREATE TABLE` では分割の無いテーブルにも書けるが、`ALTER TABLE … SET OPTIONS` では断る（4）。BigQuery の振る舞いに合わせている。
+  `LIKE` や `COPY` で分割を引き継ぐなら、元のテーブルが分割されていることを変換が調べ、元がパイプラインの外にあるときは、それが外部で確認する前提になる。後の `ALTER TABLE` が分割の期限を設定するときも同じである。dbt の seed は分割されないので、断る。`CREATE TABLE … COPY` と
   `CREATE TABLE … CLONE` に `PARTITION BY` か `CLUSTER BY` を書いた文も断る（4）。新しいテーブルは、元のテーブルのものを引き継ぐ。
   分割かクラスタ化に使われた列を `ALTER TABLE` で消す文と名前を変える文、分割に使われた列を別の型にする文も断る（4）。クラスタ化の列を別の型にする文は受け付ける。`LIKE`、`COPY`、`CLONE` で引き継いだ分割とクラスタ化でも、元のテーブルをパイプラインのノードが作るなら、引き継ぎを何度重ねていても、同じである。片方だけを書いた `LIKE` では、書いた方についても、元のテーブルの列を消せず、名前も変えられない（BigQuery より厳しい）。
   最初の実行の前からあるテーブルについては、分割とクラスタ化が同じであることが、外部で確認する前提になる。
 - `LIKE`、`COPY`、`CLONE` の文に書いた `default_rounding_mode` は、後から加える列にだけ効き、そこでは元のテーブルの設定に優先する。引き継いだ列の丸め方は、元のテーブルのままである。`CLONE` で `ROUND_HALF_EVEN` を書き、元に、桁数の指定があって丸め方の書かれていない列があれば断る（4）。
-  Dataform のノードの `additionalOptions` に書いた `default_rounding_mode` は、ツールの作成の文に書かれたものとして扱い、後から加える列の丸め方になる。ほかのノードが、そのテーブルを `LIKE`、`COPY`、`CLONE` の元にするときは断る（文が `default_rounding_mode` を自分で書けば受け付ける）。
+  Dataform のノードの `additionalOptions` に書いた `default_rounding_mode` は、ツールの作成の文に書かれたものとして扱い、後から加える列の丸め方になる。増分テーブルでは、前からあるテーブルの既定の丸め方がそれと同じことが、外部で確認する前提になる。ほかのノードが、そのテーブルを `LIKE`、`COPY`、`CLONE` の元にするときは断る（文が `default_rounding_mode` を自分で書けば受け付ける）。
 - 読み飛ばす `GRANT` と `ALTER … SET OPTIONS` が、対象を、プロジェクトの作るものと違う種類で呼ぶなら断る（4）。たとえば、テーブルのノードへの `ALTER VIEW` である。種類が分からない対象では、種類が合うことが前提になる。対象の名前は `project.dataset.name` の形で書く。プロジェクトを省いた名前は、プロジェクトの作るものと比べられないので断る（4）。`DROP TABLE` でも同じである。
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。

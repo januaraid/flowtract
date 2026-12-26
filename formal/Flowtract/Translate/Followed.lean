@@ -568,7 +568,7 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 
 /-- 題名: 渡された変換では、文が、LIKE、COPY、CLONE の元の分割とクラスタ化に求めることに、引き継ぎをどれだけたどった先でも、パイプラインのノードのテーブルは反しない。先が、分割を求められる、パイプラインの外のテーブルなら、それが、外部で確認する前提に挙がっている
 
-求めることは、ALTER が変える列が使われていないことか、分割されていることである（`GoogleSql.Tree.Need`）。どの文が何を求めるかは、`GoogleSql.Tree.altered_taken` と `GoogleSql.Tree.created_needs` が述べる。
+求めることは、ALTER が変える列が使われていないことか、分割されていることである（`GoogleSql.Tree.Need`）。どの文が何を求めるかは、`GoogleSql.Tree.altered_taken`、`GoogleSql.Tree.created_needs`、`GoogleSql.Tree.optioned_needs` が述べる。dbt の seed のテーブルは分割されないので、分割を求められない（`filesBreak`）。
 
 述べていないこと: ノードの成果物とスクリプトから読んだこと（`Done.leaves`、`RawNode.layout`）が、BigQuery のテーブルのとおりであること。たどった先が外のテーブルで、ALTER が列を変えるとき、その列が使われていないこと。
 これは、その ALTER の前提（`GoogleSql.Tree.alterNote`）が言う。
@@ -587,13 +587,13 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `y` — たどった先のテーブルと、そこで求めること -/
 theorem step_needs {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, ∀ x ∈ e.assumed, ∀ n ∈ x.2.2, ∀ y, Follows done (x.1, n) y → (∀ e' ∈ done, e'.breaksNeed y = false) ∧
+      ∀ e ∈ done, ∀ x ∈ e.assumed, ∀ n ∈ x.2.2, ∀ y, Follows done (x.1, n) y → filesBreak f.static.files y = false ∧ (∀ e' ∈ done, e'.breaksNeed y = false) ∧
         ∀ timed, y.2 = .split timed → (∀ e' ∈ done, e'.makes y.1 = false) → (e.raw.name, splitNote y.1 timed) ∈ d.statementPremises := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx n hn y hy => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact (needs_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx hn hy).imp id fun h timed ht hm => hd.taken (h timed ht hm)
+  exact (needs_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx hn hy).imp id (.imp id fun h timed ht hm => hd.taken (h timed ht hm))
 
 /-- 題名: 渡された変換では、どのノードが残すテーブルも、どのノードが次の実行の始まりに求めるもの（`Done.expects`）とも、分割とクラスタ化が同じである。dbt で、ツールが前もって比べて消す自分のテーブルは、求めるものに入らない
 

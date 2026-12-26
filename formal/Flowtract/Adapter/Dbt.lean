@@ -1268,10 +1268,10 @@ def snapshotOwnFields : List Field :=
     { key := "require_partition_filter", cls := .feature [.null, .bool false]
       why := "the statements dbt sends for a snapshot do not filter on the partitioning column: the update fails" },
     { key := "partition_by", cls := .premise [.null]
-        "The table has a column with the name in field and exactly the declared data_type (date when none is written), among the columns of the query or those dbt adds; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract does not compare them."
+        "The table has a column with the name in field and exactly the declared data_type (date when none is written), among the columns of the query or those dbt adds; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract gives the statement that creates the table to the analyzer with this clause, but does not compare the types itself."
       why := "how the rows are laid out; the rows are unchanged" },
     { key := "cluster_by", cls := .premise [.null]
-        "The table has the columns named here, among the columns of the query or those dbt adds, with types BigQuery can cluster by; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract does not compare them."
+        "The table has the columns named here, among the columns of the query or those dbt adds, with types BigQuery can cluster by; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract gives the statement that creates the table to the analyzer with this clause, but does not compare the types itself."
       why := "how the rows are laid out; the rows are unchanged" } ]
 
 /-- Keys of `config` of a snapshot. A key that is in no table is never accepted for a snapshot: the list of the keys that the

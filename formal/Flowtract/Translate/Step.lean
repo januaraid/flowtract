@@ -989,11 +989,20 @@ def unlistedText (f : String) : String :=
 def copiedAges (ages : List Schema.Table) (s : GoogleSql.Tree.Scope) : List Schema.Table :=
   (s.copied.filter fun t => (declaredExpiry ages t).loses).map fun t => { table := t, columns := [], expires := declaredExpiry ages t }
 
+/-- **The copy jobs of the next run write into the table that this run leaves.** The statement of the tool that creates the table has the partitioning of the settings, and
+what it asks of a table that it may replace is recorded (`GoogleSql.Tree.Scope.replaced`). A hook can make the table anew.
+
+意味: 分割を複製のジョブで置き換えるノード（`copySource`）で、どのスクリプト `scopes` も、作成の後のテーブル `own` と同じ分割とクラスタ化のテーブルを残し、それが、ツールの作成の文（`scopes` の初めのスクリプトの中）が
+書くものと同じだと分かっていること。ほかのノードでは真。 -/
+def copiesFit (n : RawNode) (own : Option GoogleSql.Tree.ScopeTable) (scopes : List GoogleSql.Tree.Scope) : Bool :=
+  n.copySource.isNone || own.any fun own => own.steady && !own.laid.1.1.isEmpty && (scopes.head?.any fun s => s.replaced.any (·.1 == n.name)) &&
+    scopes.all fun s => ((s.table? n.name).any fun t => decide (t.form = own.form)) && s.replaced.all fun x => x.1 != n.name || decide (x.2 = own.form)
+
 /-- **What a script leaves is what the next one was told.** `own` is the table after its creation: an update reads it as the table that is there
 before the run, so that no run may leave another default value.
 
 意味: スクリプトの後に見えるもの `scopes` の確認。LIKE、COPY、CLONE の元に、引き継がれる制限と、分割の期限が無いこと。`own`（作成の後のテーブル）で分かっている
-既定の値が、どのスクリプトの後でも同じであること。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。 -/
+既定の値が、どのスクリプトの後でも同じであること。複製のジョブを送るノードでは、分割も同じであること（`copiesFit`）。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。 -/
 def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (scopes : List GoogleSql.Tree.Scope) : M Unit :=
   match scopes.findSome? (unlisted? n) with
   | some f => stopUnsupported n.name "CREATE FUNCTION" (unlistedText f)
@@ -1008,7 +1017,8 @@ def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleS
     match own.bind fun own => scopes.findSome? fun s => (s.table? n.name).bind own.difference with
     | some c => stopUnsupported n.name "update" ("a run leaves another default value of the column " ++ c ++
         " than the creation of the table, so that the next run would not find what was read. Write the same default value in the statements that create the table")
-    | none => .ok ()
+    | none => if copiesFit n own scopes then .ok () else stopUnsupported n.name "update"
+      "with copy_partitions dbt copies partitions into the table, and a statement around the query leaves it with another partitioning or clustering than the settings declare, or with one that is not known. Do not make the table anew in a hook"
 
 /-- 題名: 読み終えたスクリプトが定義した残る関数は、どれも、読み取りがノードの文字列に見つけたものである
 
@@ -1579,8 +1589,8 @@ theorem storesText_nodes {n : String} {b : GoogleSql.Core.Branch} {s : GoogleSql
 The new table gets limits, default values, an expiration and the demand for a partition filter from its source. A source that the script does not make is read as if it
 had none of them (`GoogleSql.Tree.Scope.inherited`, `Done.assumed`). For a table that a node of the pipeline makes, the project says whether that is so. -/
 
-/-- 意味: ノード `e` が、テーブル `s` を作ること。 -/
-def Done.makes (e : Done) (s : String) : Bool := e.raw.name == s || e.leaves.any (·.name == s)
+/-- 意味: ノード `e` が、テーブル `s` を作ること。名前は、大文字と小文字を区別せずに比べる。 -/
+def Done.makes (e : Done) (s : String) : Bool := fold e.raw.name == fold s || e.leaves.any (fold ·.name == fold s)
 
 /-- 意味: ノード `e` が作るテーブル `s` から、LIKE、COPY、CLONE で作るテーブルが引き継ぐもの。無いか、`e` が `s` を作らないなら、「なし」。`own` は、新しいテーブルを作る文が、既定の丸め方を自分で書くこと。
 分割とクラスタ化は、`unfitText?` が見る。名前は、大文字と小文字を区別せずに比べる。期限は、依存閉包のテーブルが実行の終わりまで残るという前提（`Adapter.expirationPremise`）に入るので、ここでは見ない。 -/
@@ -1640,6 +1650,13 @@ def allNeeds (done : List Done) : Nat → List (String × GoogleSql.Tree.Need) �
 /-- 意味: 元のテーブル `x.1` とその必要 `x.2.2` から及ぶ必要のすべて。1 つのノードは、高々 1 回引き継ぐので、ノードの数だけ加えれば足りる。足りなければ `unfitText?` が断る。 -/
 def needsOf (done : List Done) (x : GoogleSql.Tree.Taken) : List (String × GoogleSql.Tree.Need) := allNeeds done done.length (x.2.2.map (x.1, ·))
 
+/-- dbt loads a seed into a table without partitions, whatever its settings say (`Adapter.Dbt.seedConfigFields`).
+
+意味: 必要 `x` が、ファイルから作るテーブル（dbt の seed）`files` のどれかに、分割を求めること。そのようなテーブルは、分割されない。名前は、大文字と小文字を区別せずに比べる。 -/
+def filesBreak (files : List String) (x : String × GoogleSql.Tree.Need) : Bool := match x.2 with
+  | .split _ => files.any (fold · == fold x.1)
+  | .free .. => false
+
 /-- 意味: 必要 `x` に反するテーブルについての、断る理由の文。 -/
 def breakText : String × GoogleSql.Tree.Need → String
   | (s, .free c _) => s ++ " is partitioned or clustered by " ++ c ++ ": the new table takes this over, and a later ALTER TABLE drops, renames or converts that column, which BigQuery refuses. Write both PARTITION BY and CLUSTER BY for the new table, with other columns, or make it with a query"
@@ -1647,15 +1664,15 @@ def breakText : String × GoogleSql.Tree.Need → String
   | (s, .split true) => s ++ " is not partitioned by a date or a time, or how it is stored is not known, and the new table takes this over: BigQuery refuses partition_expiration_days for it. Leave the option out"
 
 /-- 意味: スクリプトが、引き継ぐ元 `x` の分割とクラスタ化に求めることに、それをもともと書いたノードのテーブルが反するために、変換を断る理由。引き継ぎは、ノードからノードへ、最初に書いたものまでたどる。
-たどり切れないときも断る。無ければ「なし」。 -/
-def unfitText? (done : List Done) (x : GoogleSql.Tree.Taken) : Option String :=
+たどり切れないときも断る。無ければ「なし」。`files` は、ファイルから作るテーブルの名前。 -/
+def unfitText? (files : List String) (done : List Done) (x : GoogleSql.Tree.Taken) : Option String :=
   let R := needsOf done x
   if R.any fun y => (needsOn done y).any fun z => !R.contains z then some "whose partitioning and clustering could not be followed to the statement that writes them"
-  else (R.find? fun y => done.any (·.breaksNeed y)).map fun y => "whose partitioning and clustering do not fit the statements: " ++ breakText y
+  else (R.find? fun y => filesBreak files y || done.any (·.breaksNeed y)).map fun y => "whose partitioning and clustering do not fit the statements: " ++ breakText y
 
 /-- 意味: LIKE、COPY、CLONE の元が、パイプラインのノードが作るテーブルで、新しいテーブルに引き継ぐものを持つか、分割とクラスタ化が、文の求めることに反するために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
-def takenFault? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => d.assumed.findSome? fun s => ((done.findSome? (·.handsOn s.1 s.2.1)).or (unfitText? done s)).map fun why =>
+def takenFault? (files : List String) (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => d.assumed.findSome? fun s => ((done.findSome? (·.handsOn s.1 s.2.1)).or (unfitText? files done s)).map fun why =>
     (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", "of " ++ s.1 ++ ", " ++ why)
 
 /-- 意味: パイプラインのどのノードも作らないテーブルについての前提。ノードの名前との組。LIKE、COPY、CLONE の元に、引き継ぐものが無いこと（`takenNote`）と、文が分割を求める設定を付けるとき、
@@ -1685,10 +1702,11 @@ def textPremises (done : List Done) : List (String × String) :=
 述べていないこと: ノードの成果物とスクリプトから読んだこと（`Done.leaves`）が、BigQuery のテーブルのとおりであること。元のテーブルが分割の期限を持つこと（別の検査 `copiedLimit` が断る）と、テーブルの期限。
 
 変数:
+* `files` — ファイルから作るテーブルの名前
 * `done` — 読み終えたノード
 * `d` — その 1 つ。例: `CREATE TABLE t LIKE s` を送るノード
 * `s` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか。文が元の分割とクラスタ化に求めることを挙げる組ではないもの -/
-theorem taken_sound {done : List Done} (h : takenFault? done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) (hn : s.2.2 = []) :
+theorem taken_sound {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed) (hn : s.2.2 = []) :
     (∃ e ∈ done, e.makes s.1 = true ∧ ∀ e' ∈ done, e'.handsOn s.1 s.2.1 = none) ∨
       ((∀ e ∈ done, e.makes s.1 = false) ∧ (d.raw.name, takenNote s.1 s.2.1) ∈ takenPremises done) := by
   cases hm : done.any (·.makes s.1) with
@@ -1724,14 +1742,15 @@ theorem allNeeds_mem {done : List Done} {x : String × GoogleSql.Tree.Need} : �
 これは、その ALTER の前提（`GoogleSql.Tree.alterNote`）が言う。
 
 変数:
+* `files` — ファイルから作るテーブルの名前。例: dbt の seed
 * `done` — 読み終えたノード
 * `d` — その 1 つ。例: `CREATE TABLE t LIKE s; ALTER TABLE t DROP COLUMN a` を送るノード
 * `s` — 元のテーブルと、求めることの一覧
 * `n` — 求めることの 1 つ。例: 列 `a` が使われていないこと
 * `y` — たどった先のテーブルと、そこで求めること -/
-theorem needs_sound {done : List Done} (h : takenFault? done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed)
+theorem needs_sound {files : List String} {done : List Done} (h : takenFault? files done = none) {d : Done} (hd : d ∈ done) {s : GoogleSql.Tree.Taken} (hs : s ∈ d.assumed)
     {n : GoogleSql.Tree.Need} (hn : n ∈ s.2.2) {y : String × GoogleSql.Tree.Need} (hy : Follows done (s.1, n) y) :
-    (∀ e ∈ done, e.breaksNeed y = false) ∧
+    filesBreak files y = false ∧ (∀ e ∈ done, e.breaksNeed y = false) ∧
       ∀ timed, y.2 = .split timed → (∀ e ∈ done, e.makes y.1 = false) → (d.raw.name, splitNote y.1 timed) ∈ takenPremises done := by
   have h1 := (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) s hs))).2
   unfold unfitText? at h1
@@ -1745,9 +1764,9 @@ theorem needs_sound {done : List Done} (h : takenFault? done = none) {d : Done} 
     | @next y z _ hz ih =>
       refine Classical.byContradiction fun hz' => hc (List.any_eq_true.2 ⟨y, ih, List.any_eq_true.2 ⟨z, hz, ?_⟩⟩)
       simpa using hz'
-  refine ⟨fun e he => ?_, fun timed ht hno => ?_⟩
-  · have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) y hm
-    exact Bool.eq_false_iff.2 fun hb => this (List.any_eq_true.2 ⟨e, he, hb⟩)
+  have key := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) y hm
+  rw [Bool.or_eq_true, not_or] at key
+  refine ⟨Bool.eq_false_iff.2 key.1, fun e he => Bool.eq_false_iff.2 fun hb => key.2 (List.any_eq_true.2 ⟨e, he, hb⟩), fun timed ht hno => ?_⟩
   · refine List.mem_flatMap.2 ⟨d, hd, List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, List.mem_filterMap.2 ⟨y, hm, ?_⟩⟩)⟩
     have hf : done.any (·.makes y.1) = false := List.any_eq_false.2 fun e he => by simp [hno e he]
     simp only [ht, hf]
@@ -2289,10 +2308,10 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
   exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
-/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
+/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
-def crossFault? (drops : Bool) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)
+def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  ((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)
 
 /-! ### Readings of an input at different moments
 
@@ -2373,7 +2392,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.drops f.static.content.nodes f.contracts p.done cs) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts p.done cs) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

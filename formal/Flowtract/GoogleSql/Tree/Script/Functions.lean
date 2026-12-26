@@ -83,7 +83,9 @@ theorem setOptions_functions {s : Scope} {place : Option String} {view : Bool} {
   · exact draws_notCovered
   · refine draws_withReasons (draws_bind fun _ _ => ?_)
     intro r h
-    exact fades_functions s name _ ▸ passOver_functions r h
+    have k := passOver_functions r h
+    rw [fades_functions] at k
+    exact k
 
 theorem alterOf_functions {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} : Draws s.funs (s.alterOf place name quiet actions) := by
   unfold Scope.alterOf

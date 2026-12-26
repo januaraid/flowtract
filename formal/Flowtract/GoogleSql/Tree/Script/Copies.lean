@@ -35,7 +35,9 @@ theorem setOptions_copied {s : Scope} {place : Option String} {view : Bool} {nam
   · exact retains_notCovered
   · refine fun r h => retains_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h
-    exact fades_copied s name _ ▸ passOver_copied r h
+    have k := passOver_copied r h
+    rw [fades_copied] at k
+    exact k
 
 theorem alterOf_copied {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
     LeavesAll Scope.copied s.copied (s.alterOf place name quiet actions) := by
@@ -51,9 +53,9 @@ theorem functionOf_copied {s : Scope} {f : RawFunction} : LeavesAll Scope.copied
   retains
   all_goals exact retains_ok fun _ h => h
 
-theorem made_copied {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} {os : List RawOption} {laid : SplitForm}
+theorem made_copied {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} {filter timed : Bool} {laid : SplitForm}
     (h : s0.copied ⊆ s.copied) :
-    s0.copied ⊆ (if c then s else ((s.needing os laid).replacing asks temp n w).withTable t).copied := by
+    s0.copied ⊆ (if c then s else ((s.needing filter timed laid).replacing asks temp n w).withTable t).copied := by
   split
   · exact h
   · exact h

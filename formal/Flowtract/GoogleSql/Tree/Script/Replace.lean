@@ -151,7 +151,7 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
       createMode c.mode = .ok mode →
       (s1.tables = s.tables ∧ s1.dropped = s.dropped ∧ s1.replaced = s.replaced) → (s'.tables = s.tables ∧ s'.dropped = s.dropped ∧ s'.replaced = s.replaced) →
       splitReasons c.1.2.1 (c.laidAfter t').1 = [] → s1.replaces (decide (mode = .replace) && c.2.1.1.isNone) c.name (c.splitAfter t') = .ok u → FromSource s c t' →
-      P (cs, ((s'.needing c.1.2.1 (c.laidAfter t').1).replacing (decide (mode = .replace) && c.2.1.1.isNone) temp c.name (c.splitAfter t')).withTable (t'.optioned c.1.2.1 (c.laidAfter t'))))
+      P (cs, ((s'.needing (demandsFilter c.1.2.1) (agesPartitions c.1.2.1) (c.laidAfter t').1).replacing (decide (mode = .replace) && c.2.1.1.isNone) temp c.name (c.splitAfter t')).withTable (t'.optioned c.1.2.1 (c.laidAfter t'))))
     (hK : ∀ (cs : List Command) (s' : Scope), createMode c.mode = .ok .keep → s'.tables = s.tables ∧ s'.dropped = s.dropped ∧ s'.replaced = s.replaced → (s.table? c.name).isSome = true → P (cs, s')) :
     Yields P (s.createOf c) := by
   obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
@@ -171,7 +171,7 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
       withReasons (splitReasons options (laid y.1).1) (s1.replaces (decide (mode' = .replace) && clone.isNone) (pathName path) (split y.1)) = .ok u →
       FromSource s (((x0, path, scope, mode), options, written, x1, like, x2), (clone, copy), part, clus, query) y.1 →
       P (cs, if mode' = .keep && (y.2.table? (pathName path)).isSome then y.2 else
-        ((y.2.needing options (laid y.1).1).replacing (decide (mode' = .replace) && clone.isNone) temp (pathName path) (split y.1)).withTable (y.1.optioned options (laid y.1))) := by
+        ((y.2.needing (demandsFilter options) (agesPartitions options) (laid y.1).1).replacing (decide (mode' = .replace) && clone.isNone) temp (pathName path) (split y.1)).withTable (y.1.optioned options (laid y.1))) := by
     intro cs y u hn h2 ha hf
     obtain ⟨ha1, ha2⟩ := withReasons_ok.1 ha
     split
@@ -234,7 +234,7 @@ theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : Raw
   · rw [hm] at hmode
     cases hmode
     rw [hc] at ha ⊢
-    exact hP cs s1 (s'.needing _ _) t' _ temp u hn ht h1 h2 ha
+    exact hP cs s1 (s'.needing _ _ _) t' _ temp u hn ht h1 h2 ha
   · rw [hm] at hk; cases hk
 
 theorem Scope.table?_tables {s s' : Scope} (h : s'.tables = s.tables) (n : String) : s'.table? n = s.table? n := by unfold Scope.table?; rw [h]

@@ -55,6 +55,7 @@ reading_phrase knFilterSettled (ds : List Translate.Done) (w : Adapter.Warning) 
 reading_phrase knAssumed (d : Translate.Done) : "{d}のスクリプトが読んだ、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものの一覧" note "それぞれに、文が既定の丸め方を自分で書くかと、元の分割とクラスタ化に求めることが付く。" := d.assumed
 reading_phrase knReplaced (d : Translate.Done) : "{d}のスクリプトが、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化の一覧" := d.replaced
 reading_phrase knOpens (d : Translate.Done) : "{d}を作る実行で、ツールが自分のテーブルを作る文より前に、何も送らないかどうか" := d.opens
+reading_phrase knStaticFiles (s : Translate.Static) : "{s}のツールがファイルから行を入れるテーブルの名前の一覧" := s.files
 reading_phrase knDrops (s : Translate.Static) : "{s}のツールが、分割かクラスタ化の違う自分のテーブルを、作り直す前に消すかどうか" note "dbt は消し、Dataform は消さない。" := s.drops
 reading_phrase knExpects (b : Bool) (d : Translate.Done) : "{d}のスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化の一覧（分割の違う自分のテーブルを、ツールが先に消すか：{b}）" note "前の内容を持ち越すノードでは、自分のテーブルのものも入る。ツールが先に消し、その前に何も送らないなら、自分のテーブルを置き換える文のものは入らない。" := d.expects b
 reading_phrase knSplitFault (b : Bool) (ds : List Translate.Done) : "ノード{ds}のどれかが、どれかのノードが次の実行の始まりに求めるものと違うか、実行ごとに違いうる、分割かクラスタ化のテーブルを残すときの、断る理由（分割の違う自分のテーブルを、ツールが先に消すか：{b}）" note "無ければ値なし。" := Translate.splitFault? b ds
@@ -73,17 +74,21 @@ reading_phrase knNeedsOn (ds : List Translate.Done) (x : String × Tree.Need) : 
 reading_phrase knAllNeeds (ds : List Translate.Done) (k : Nat) (l : List (String × Tree.Need)) : "求めることの一覧{l}に、ノード{ds}の引き継ぎをたどって及ぶものを、高々{k}回加えたもの" := Translate.allNeeds ds k l
 reading_phrase knNeedsOf (ds : List Translate.Done) (x : Tree.Taken) : "元のテーブル{x}に求めることから、ノード{ds}の引き継ぎをたどって及ぶもののすべて" := Translate.needsOf ds x
 reading_phrase knBreakText (x : String × Tree.Need) : "テーブルと求めることの組{x}に反するテーブルについての、断る理由の文" := Translate.breakText x
-reading_phrase knUnfitText (ds : List Translate.Done) (x : Tree.Taken) : "元のテーブル{x}に求めることに、引き継ぎをたどった先のノード{ds}のテーブルが反するときの、断る理由" note "無ければ値なし。たどり切れないときも断る。" := Translate.unfitText? ds x
+reading_phrase knFilesBreak (fs : List String) (x : String × Tree.Need) : "テーブルと求めることの組{x}が、ファイルから作る、分割の無いテーブル{fs}のどれかに、分割を求めるかどうか" := Translate.filesBreak fs x
+reading_phrase knCopiesFit (n : Adapter.RawNode) (o : Option Tree.ScopeTable) (ss : List Tree.Scope) : "分割を複製のジョブで置き換えるノード{n}の、どのスクリプト（後に見えるもの：{ss}）も、作成の後のテーブル（{o}）と同じ、設定どおりの分割とクラスタ化のテーブルを残すと分かっているかどうか" note "複製のジョブを使わないノードでは真。" := Translate.copiesFit n o ss
+reading_phrase knUnfitText (fs : List String) (ds : List Translate.Done) (x : Tree.Taken) : "元のテーブル{x}に求めることに、引き継ぎをたどった先の、ノード{ds}か、ファイルから作る{fs}のテーブルが反するときの、断る理由" note "無ければ値なし。たどり切れないときも断る。" := Translate.unfitText? fs ds x
 reading_phrase knFollows (ds : List Translate.Done) (x y : String × Tree.Need) : "テーブルと求めることの組{x}が、ノード{ds}の引き継ぎを 0 回以上たどって{y}に及ぶ" := Translate.Follows ds x y
-reading_phrase knTakenFault (ds : List Translate.Done) : "ノード{ds}のどれかが、引き継ぐもののあるか、分割とクラスタ化が文の求めることに反する、パイプラインのテーブルを、LIKE、COPY、CLONE の元にしているときの、断る理由" note "無ければ値なし。" := Translate.takenFault? ds
+reading_phrase knTakenFault (fs : List String) (ds : List Translate.Done) : "ノード{ds}のどれかが、（ファイルから作るテーブル{fs}を含む）引き継ぐもののあるか、分割とクラスタ化が文の求めることに反する、パイプラインのテーブルを、LIKE、COPY、CLONE の元にしているときの、断る理由" note "無ければ値なし。" := Translate.takenFault? fs ds
 reading_phrase knTakenNote (s : String) (w : Bool) : "LIKE、COPY、CLONE の元{s}に、引き継ぐものが無いという前提の文（文が既定の丸め方を自分で書くか：{w}）" := Translate.takenNote s w
 reading_phrase knSplitMiddle (b : Bool) : "分割を引き継ぐ元のテーブルについての前提の文の、中ほど（日付か時刻での分割を求めるか：{b}）" := Translate.splitMiddle b
 reading_phrase knSplitNote (s : String) (b : Bool) : "分割を引き継ぐ元{s}が分割されているという前提の文（日付か時刻での分割を求めるか：{b}）" := Translate.splitNote s b
 reading_phrase knTakenPremises (ds : List Translate.Done) : "ノード{ds}の LIKE、COPY、CLONE の元のうち、どのノードも作らないものについての、ノードの名前と前提の文の一覧" := Translate.takenPremises ds
-reading_names Flowtract.Translate.needs_sound : done => "変換したノード", d => "ノード", s => "元のテーブル", n => "求める事項", y => "たどった先", e => "ほかのノード", timed => "日付分割か"
-reading_names Flowtract.Translate.taken_sound : done => "変換したノード", d => "ノード", s => "元のテーブル", e => "作るノード", "e'" => "ノード"
+reading_names Flowtract.Translate.needs_sound : files => "ファイルのテーブル", done => "変換したノード", d => "ノード", s => "元のテーブル", n => "求める事項", y => "たどった先", e => "ほかのノード", timed => "日付分割か"
+reading_names Flowtract.Translate.taken_sound : files => "ファイルのテーブル", done => "変換したノード", d => "ノード", s => "元のテーブル", e => "作るノード", "e'" => "ノード"
 reading_names Flowtract.GoogleSql.Tree.altered_rounds : s => "文の前の範囲", place => "文の場所", name => "テーブルの名前", quiet => "IF_EXISTSの有無", actions => "文の操作", r => "文の結果", t => "テーブル", cs => "変更後の列", c => "列", ns => "列の並び", n => "確認の文"
 reading_names Flowtract.GoogleSql.Tree.altered_taken : s => "文の前の範囲", place => "文の場所", name => "テーブルの名前", quiet => "IF_EXISTSの有無", actions => "文の操作", r => "文の結果", t => "テーブル", source => "引き継いだ元", a => "操作", n => "変える列", x => "後の確認事項"
+reading_names Flowtract.Translate.step_copy_split : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", d => "渡した変換", ds => "記述子", cs => "契約", raw => "ノード", tables => "宣言した表", path => "実行の種類", before => "文の前の範囲", texts => "ジョブの文字列", commands => "読んだ文", s => "文の後の範囲", after => "残るテーブル", x => "置き換えた対象"
+reading_names Flowtract.GoogleSql.Tree.optioned_needs : s => "文の前の範囲", place => "文の場所", view => "ビューの文か", name => "テーブルの名前", actions => "文の操作", quiet => "IF_EXISTSの有無", r => "文の結果", t => "テーブル", source => "引き継いだ元"
 reading_names Flowtract.GoogleSql.Tree.replaced_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "前のテーブル", "t'" => "新しいテーブル", new => "分割方法"
 reading_names Flowtract.GoogleSql.Tree.altered_split : s => "文の前の範囲", place => "文の場所", name => "テーブルの名前", quiet => "IF_EXISTSの有無", actions => "文の操作", r => "文の結果", t => "テーブル", a => "操作"
 reading_names Flowtract.GoogleSql.Tree.first_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "新しいテーブル"
