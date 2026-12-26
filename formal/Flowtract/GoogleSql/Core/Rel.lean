@@ -971,10 +971,19 @@ def Rel.hollow (w : World) : Rel → Choice → Site → Cells → List Cells
   | .limit _ m q, ch, s, out => m.cut (q.hollow w (ch.kid 0) (s.at 0) out)
   | _, _, _, _ => []
 
-/-- **The table of a variable of a script** is named `@…` behind the node it belongs to. No table of BigQuery can have such a name.
+/-- **The table of a variable of a script** is named `@<job>:<variable>` behind the node it belongs to (`Tree.Scope.varTable`). Every other name is refused here, also
+one that begins with `@`: an input that `SET @@time_zone` reads has a reading `raw.cfg@<node>/@@time_zone`, and a copy of a view can be named after the variable whose
+statement reads it, `v@<node>@1/@0:k#0`. That no input, no reading and no view of a translation has such a name is checked (`Translate.readers?`).
 
-意味: 名前 `n` が、スクリプトの変数の値を持つテーブルのものであること。最後の `/` の後ろが `@` で始まる。 -/
-def isVariable (n : String) : Bool := (n.toList.reverse.takeWhile (· != '/')).getLast? == some '@'
+意味: 名前 `n` が、スクリプトの変数の値を持つテーブルのものであること。最後の `/` の後ろが、`@`、数字の並び、`:` で始まり、その後に `#` が無い。
+
+例: `mart.sales@1/@0:k`。`raw.cfg@mart.sales/@@time_zone` は、入力の読み取りの名前で、変数のものではない。 -/
+def isVariable (n : String) : Bool :=
+  match (n.toList.reverse.takeWhile (· != '/')).reverse with
+  | '@' :: cs => !(cs.takeWhile Char.isDigit).isEmpty && match cs.dropWhile Char.isDigit with
+    | ':' :: r => !r.contains '#'
+    | _ => false
+  | _ => false
 
 /-- 意味: 問い合わせが、スクリプトの変数のテーブルを読むだけのものであること。 -/
 def Rel.ofVariable : Rel → Bool

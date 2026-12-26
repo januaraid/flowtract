@@ -109,6 +109,33 @@ theorem readings_legitimate {T : Delivered} (h : step sha si = .done format toFi
   rw [ite_eq_right (by simp), ← e]
   exact inputs_legitimate h u hu
 
+/-- 題名: 渡された変換では、目標の入力テーブルの名前も、文の読み取りの名前も、ノードの名前も、スクリプトの変数のテーブルの名前ではない
+
+変数のテーブルを読むときは、SQL の副問い合わせより、起こりうる値が少ない。入力の読み取りが変数と取り違えられて、起こりうるエラーが目標から消えることは無い。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換
+* `cs` — 渡された契約の全体 -/
+theorem inputs_not_variables {T : Delivered} (h : step sha si = .done format toFile T) {cs : List ContractDecl} (hc : contractsOf sha si = .ok cs) :
+    (∀ t ∈ T.goal.inputs, GoogleSql.Core.isVariable t.table = false) ∧ (∀ n ∈ T.readers.added.map (·.2), GoogleSql.Core.isVariable n = false) ∧
+      ∀ n ∈ T.trees.map (·.1), GoogleSql.Core.isVariable n = false := by
+  have hs := step_separate h hc
+  have key : ∀ n ∈ T.inputs.map (·.table) ++ T.trees.map (·.1) ++ T.readers.added.map (·.2), GoogleSql.Core.isVariable n = false := fun n hn => by
+    simpa using List.all_eq_true.1 hs.noVariables n hn
+  refine ⟨fun t ht => ?_, fun n hn => key n (List.mem_append_right _ hn), fun n hn => key n (List.mem_append_left _ (List.mem_append_right _ hn))⟩
+  have own : ∀ u ∈ T.inputs, GoogleSql.Core.isVariable u.table = false := fun u hu =>
+    key _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem hu)))
+  rcases hs.goal with ⟨-, e⟩ | ⟨-, -, e, -⟩
+  · rw [e] at ht; exact own t ht
+  · rw [e] at ht
+    obtain ⟨u, hu, ht⟩ := List.mem_flatMap.1 ht
+    rcases List.mem_cons.1 ht with rfl | ht
+    · exact own _ hu
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ht
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hx)
+      exact key _ (List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.1 ha).1))
+
 /-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
 
 **No run of a delivered model meets a fault of the plan** (an unknown column or table, values of the wrong types), for input tables of

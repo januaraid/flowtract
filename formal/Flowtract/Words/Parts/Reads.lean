@@ -53,6 +53,10 @@ reading_phrase rdInputOf (c : Checkers) (o : PremiseOrigin) (ts : List String) (
   note "読み取りの名前は、その入力テーブルを指す。作成者の前提の宣言の中に、どの読み取りかが決まらない名前があれば、値は無い。" := c.inputOf o ts n
 reading_phrase rdInputNamed (xs : List Translate.InputNames) (n : String) : "読み取りの名前{xs}のもとで、名前{n}が指す入力テーブル" := Translate.inputNamed xs n
 reading_phrase rdNamed (d : Translate.Delivered) : "{d}の証明目標の入力テーブルの名前が、どれも、渡された入力テーブルを指すかどうか" := d.named
+reading_phrase rdIsVariable (n : String) : "{n}が、スクリプトの変数の値を持つテーブルの名前かどうか"
+  note "最後の / の後ろが、@、ジョブの番号、: で始まり、その後に # が無い名前。" := Core.isVariable n
+reading_names Flowtract.Verify.inputs_not_variables : "T" => "変換", "cs" => "契約の一覧", "t" => "入力テーブル", "n" => "名前", "sha" => "SHA256の関数", "si" => "渡されたもの"
+reading_names Flowtract.GoogleSql.Tree.Scope.varTable_isVariable : "s" => "スコープ", "n" => "変数の名前", "node" => "文の場所"
 reading_names Flowtract.Verify.readings_legitimate : "T" => "変換", "cs" => "契約の一覧", "t" => "入力テーブル", "sha" => "SHA256の関数", "si" => "渡されたもの"
 reading_phrase rdNamedInput (xs : List Translate.InputNames) (ts : List String) (o : PremiseOrigin) (n : String) : "読み取りの名前{xs}のもとで、出どころ{o}の前提の宣言{ts}の中の名前{n}が指す入力テーブル（作成者の前提で、名前に誤りがあれば値なし）" := Verify.inputOf xs o ts n
 reading_phrase rdNameFaults (i : Verify.Input) : "{i}の要件体系の前提のうち、宣言する名前に誤りのあるものと、その誤りの一覧" := Verify.nameFaults i

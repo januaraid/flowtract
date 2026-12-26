@@ -138,23 +138,29 @@ theorem namesOf_plain {lines : String → Nat → String → List String} {input
     exact ⟨rfl, plain_no_reading h⟩
   · rename_i ht; exact absurd hv ht
 
+/-- **No name is taken for a variable of a script.** A read of a variable has fewer possible outcomes than a subquery over an input (`Core.Rel.ofVariable`).
+
+意味: 入力、ノード、読み取り、ビューの写しの名前が、どれも、スクリプトの変数のテーブルの名前でないこと。 -/
+def noVariables (inputs : List String) (es : Tree.Stages) (rs : Tree.Readers) : Bool :=
+  (inputs ++ es.map (·.1) ++ rs.added.map (·.2)).all fun n => !GoogleSql.Core.isVariable n
+
 /-- 意味: 確かめた読み取りの名前。確かめられなければ「なし」。 -/
 def readers? (inputs : List String) (es : Tree.Stages) (target : String) : Option Tree.Readers :=
   let short := namedReaders inputs (es.withReader target) target false
-  if short.ok (varies inputs) (es.withReader target) && es.settled short target then some short
+  if short.ok (varies inputs) (es.withReader target) && es.settled short target && noVariables inputs es short then some short
   else
     let long := namedReaders inputs (es.withReader target) target true
-    if long.ok (varies inputs) (es.withReader target) && es.settled long target then some long else none
+    if long.ok (varies inputs) (es.withReader target) && es.settled long target && noVariables inputs es long then some long else none
 
 /-- 題名: 渡された読み取りの名前は、確かめたものである -/
 theorem readers?_good {inputs : List String} {es : Tree.Stages} {target : String} {rs : Tree.Readers} (h : readers? inputs es target = some rs) :
-    rs.Good (varies inputs) (es.withReader target) ∧ es.settled rs target = true := by
+    rs.Good (varies inputs) (es.withReader target) ∧ es.settled rs target = true ∧ noVariables inputs es rs = true := by
   unfold readers? at h
   dsimp only at h
   split at h
-  · rename_i h1; cases h; rw [Bool.and_eq_true] at h1; exact ⟨GoogleSql.Tree.Readers.ok_good h1.1, h1.2⟩
+  · rename_i h1; cases h; rw [Bool.and_eq_true, Bool.and_eq_true] at h1; exact ⟨GoogleSql.Tree.Readers.ok_good h1.1.1, h1.1.2, h1.2⟩
   · split at h
-    · rename_i h1; cases h; rw [Bool.and_eq_true] at h1; exact ⟨GoogleSql.Tree.Readers.ok_good h1.1, h1.2⟩
+    · rename_i h1; cases h; rw [Bool.and_eq_true, Bool.and_eq_true] at h1; exact ⟨GoogleSql.Tree.Readers.ok_good h1.1.1, h1.1.2, h1.2⟩
     · cases h
 
 end Flowtract.Translate

@@ -340,6 +340,40 @@ def Scope.var? (s : Scope) (n : String) : Option ScopeVar := s.vars.find? fun v 
 /-- 意味: 変数のテーブルの名前。`@` で始まり、テーブルの名前とは重ならない。 -/
 def Scope.varTable (s : Scope) (n : String) : String := "@" ++ toString s.job ++ ":" ++ variableKey n
 
+/-- 題名: 変数のテーブルの名前は、どのノードのものも、変数のテーブルの名前として見分けられる
+
+変数:
+* `s` — 文の前に見えるもの
+* `n` — 変数の名前。`/` も `#` も含まない。例: `k`。含む名前では、変数のテーブルと見分けないことがあり、そのときは、起こりうるエラーを多く数える
+* `node` — ノードと、文の番号。例: `mart.sales@1` -/
+theorem Scope.varTable_isVariable (s : Scope) {n : String} (h1 : '/' ∉ (variableKey n).toList) (h2 : '#' ∉ (variableKey n).toList) (node : String) :
+    Core.isVariable (node ++ "/" ++ s.varTable n) = true := by
+  have hd : ∀ c ∈ (toString s.job).toList, c.isDigit = true := fun c hc =>
+    Nat.isDigit_of_mem_toDigits (b := 10) (by decide) (by decide) (by simpa [toString, Nat.repr] using hc)
+  have hs : ∀ c ∈ '@' :: ((toString s.job).toList ++ ':' :: (variableKey n).toList), (c != '/') = true := by
+    intro c hc
+    rcases List.mem_cons.1 hc with rfl | hc
+    · decide
+    · rcases List.mem_append.1 hc with hc | hc
+      · have := hd c hc
+        simp only [bne_iff_ne]; rintro rfl; exact absurd this (by decide)
+      · rcases List.mem_cons.1 hc with rfl | hc
+        · decide
+        · simp only [bne_iff_ne]; rintro rfl; exact h1 hc
+  have hl : (node ++ "/" ++ s.varTable n).toList = node.toList ++ '/' :: ('@' :: ((toString s.job).toList ++ ':' :: (variableKey n).toList)) := by
+    simp [Scope.varTable, String.toList_append]
+  have key : ((node ++ "/" ++ s.varTable n).toList.reverse.takeWhile (· != '/')).reverse = '@' :: ((toString s.job).toList ++ ':' :: (variableKey n).toList) := by
+    rw [hl, List.reverse_append, List.reverse_cons, List.append_assoc, List.takeWhile_append_of_pos fun c hc => hs c (List.mem_reverse.1 hc)]
+    simp
+  have ht : ((toString s.job).toList ++ ':' :: (variableKey n).toList).takeWhile Char.isDigit = (toString s.job).toList := by
+    rw [List.takeWhile_append_of_pos hd]; simp [show Char.isDigit ':' = false by decide]
+  have hr : ((toString s.job).toList ++ ':' :: (variableKey n).toList).dropWhile Char.isDigit = ':' :: (variableKey n).toList := by
+    rw [List.dropWhile_append_of_pos hd]; simp [show Char.isDigit ':' = false by decide]
+  unfold Core.isVariable
+  rw [key]
+  simp only [ht, hr]
+  simp [h2]
+
 /-- 意味: テーブルが作られた後に見えるもの。 -/
 def Scope.withTable (s : Scope) (t : ScopeTable) : Scope :=
   { s with tables := t :: s.tables.filter (·.name != t.name), dropped := s.dropped.filter (· != t.name) }
@@ -1559,8 +1593,9 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let name := pathName path
   let temp ← createTemp scope
   let mode ← createMode mode
-  if temp && (path.length != 1 || name.toList.contains '.') then
-    notCovered "CREATE TEMP TABLE" name "a name of one part, without _SESSION and without a dataset, under which the later statements read the table"
+  -- the tables of variables have names with `@` (`Scope.varTable`); BigQuery allows none in the name of a table
+  if temp && (path.length != 1 || name.toList.contains '.' || name.toList.contains '@') then
+    notCovered "CREATE TEMP TABLE" name "a name of one part, without @, without _SESSION and without a dataset, under which the later statements read the table"
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
   -- BigQuery refuses it: "OPTIONS on temporary tables are not supported" (observed 2026-12-26)
@@ -2079,7 +2114,7 @@ def onDropped (b : ColId) (i : Scan) (es : List Expr) : List Command :=
 def Scan.bare : Scan → Bool
   | .singleRow _ | .table .. => true
   | .join _ "INNER" l r none _ => l.bare && r.bare
-  | .project _ [(c, .subquery _ "SCALAR" [] none (.table _ n _ _))] i => c.table = n && n.toList.head? == some '@' && i.bare
+  | .project _ [(c, .subquery _ "SCALAR" [] none (.table _ n _ _))] i => c.table = n && Core.isVariable n && i.bare
   | _ => false
 
 /-- 意味: 種類 `side` のどの行にも、条件なしで当てはまる句があること。 -/
