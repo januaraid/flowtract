@@ -51,7 +51,7 @@ def generate(exe, out, env):
     started = time.perf_counter()
     done = subprocess.run(
         [exe, "--lib", os.path.join(project, ".lake", "build", "lib", "lean"), "--path", formal,
-         "--src", project, "--out", out, "--root", MODULE],
+         "--src", project, "--out", out, "--root", MODULE, "--index", MODULE + ".requirements=requirements"],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=SECONDS,
         cwd=project, env=env)
     if done.returncode != 0:
