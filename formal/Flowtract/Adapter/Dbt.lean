@@ -1936,6 +1936,17 @@ def contractTextProblems (e : Json) : List (String × String) :=
   ((contractOf e).filter (!nameText ·.name)).map (fun c => ("the name of a column of an enforced contract is not a name", Json.quote c.name)) ++
   ((contractOf e).filter (!typeText ·.dataType)).map fun c => ("the data_type of a column of an enforced contract is not one type: columns." ++ c.name, Json.quote c.dataType)
 
+/-- dbt compares the names letter by letter, and a column of a query has the name as the query writes it. So a query that takes no names from elsewhere (`*`) and
+nowhere writes the name in the letters of the contract gives no column of that name.
+
+意味: 強制される契約の列の名前のうち、クエリがどの列にも付けないと分かるもの。クエリに `*`、PIVOT、UNPIVOT、`\\` のどれかがあれば、名前はほかから来うるので、何も言わない。 -/
+def contractNameProblems (e : Json) : List (String × String) :=
+  let ps := GoogleSql.Lex.solid (GoogleSql.Lex.lex ((e.getStr? "compiled_code").getD "").toList)
+  if kindOf e == .materializedView || ps.any (fun p => p.chars == ['*'] || p.upper == "PIVOT" || p.upper == "UNPIVOT" || p.chars.contains '\\') then [] else
+    ((contractOf e).filter fun c => let n := c.name.toList.filter (· != '`')
+      !ps.any fun p => p.kind == .word && p.chars == n || p.kind == .name && p.body == n).map
+        fun c => ("the query has no column with the name of a column of the enforced contract, in upper and lower case as there, so that dbt stops", Json.quote c.name)
+
 /-- 意味: `partition_expiration_days` の値のうち、0 より大きい数でも、それだけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
 書き足す文字列でありうる。日付か時刻で分割しないテーブルに書かれた期限も挙げる。BigQuery は、テーブルを作るその文を拒む（2026-12-26 に観察した）。ビューでは、どちらの種類でも送られない。 -/
 def expiryProblems (e : Json) : List (String × String) :=
@@ -2086,7 +2097,7 @@ def pointerTextProblems (e : Json) : List (String × String) :=
 
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
+  hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
@@ -2620,6 +2631,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
     clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then clausesOf e else ""
     filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map (·.field) else none

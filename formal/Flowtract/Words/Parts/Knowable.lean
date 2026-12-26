@@ -45,6 +45,25 @@ reading_phrase knGuarded (t : String) (c : Option String) (ids : List Tree.ColId
     "走査{s}の中で、テーブル{t}を読むところが、どれも列{c}を絞っているかどうか（外側の条件が絞っている列の番号：{ids}）" := Tree.Scan.pruned t c ids s
 reading_phrase knStageGuarded (t : String) (c : Option String) (s : Tree.Stage) :
     "処理{s}のどの文でも、テーブル{t}を読むところが、どれも列{c}を絞っているかどうか" := Tree.Stage.pruned t c s
+reading_noun knOpenRead : "条件の無い読み取り" note "上に条件が 1 つも無いまま、テーブルか WITH の名前を読むところ。" := Tree.OpenRead
+reading_phrase knOpenWithin (r : Tree.OpenRead) : "{r}が、WITH の中の名前を読むものかどうか" := r.within
+reading_phrase knOpenNested (r : Tree.OpenRead) : "{r}が、式の中の副問い合わせの読み取りかどうか" := r.nested
+reading_phrase knOpenName (r : Tree.OpenRead) : "{r}の読む名前" := r.name
+reading_phrase knOpenMk (w n : Bool) (t : String) : "WITH の名前かどうか：{w}、副問い合わせの中かどうか：{n}、名前：{t}からなる、条件の無い読み取り" := Tree.OpenRead.mk w n t
+reading_phrase knIsTruthLit (e : Tree.Expr) : "式{e}が、TRUE か FALSE の定数かどうか" := e.isTruthLit
+reading_phrase knIsZeroCount (e : Option Tree.Expr) : "行数の指定{e}が、0 かどうか" := Tree.isZeroCount e
+reading_phrase knUnfoldOpen (es : List (String × List Tree.OpenRead)) (rs : List Tree.OpenRead) : "読み取り{rs}のうち WITH の名前を読むものを、その中の問い合わせの読み取り{es}に置き換えたもの" := Tree.unfoldOpen es rs
+reading_phrase knExprOpen (e : Tree.Expr) : "式{e}の中の副問い合わせの、条件の無い読み取りの一覧" := e.openReads
+reading_phrase knScanOpen (s : Tree.Scan) : "走査{s}の、条件の無い読み取りの一覧" := s.openReads
+reading_phrase knStageOpen (t : String) (o : Bool) (s : Tree.Stage) : "処理{s}のどの実行でも送られる文が、テーブル{t}を、上に条件の無いまま読むかどうか（ノード自身のテーブルかどうか：{o}）" := Tree.Stage.readsOpen t o s
+reading_phrase knOpenFault (ds : List Translate.Done) : "ノード{ds}のうち、絞り込みを要求するテーブルを条件なしで読むものと、断る理由（無ければ値なし）" := Translate.openFault? ds
+reading_phrase knContractType (s : String) : "契約に書かれた型{s}の、解析器での名前（表に無ければ値なし）" := Translate.contractType? s
+reading_phrase knOtherType (c : Adapter.ContractColumn) (t : Tree.Ty) : "{c}の型が、クエリの列の型{t}と違うと分かるかどうか" := Translate.otherType c t
+reading_phrase knWrapped (s : Tree.Scan) : "契約の列を選ぶ走査{s}の、選ぶ列の型と、包まれたクエリの列の数" := Translate.wrapped? s
+reading_phrase knContractText (n : String) (v : Bool) (cs : List Adapter.ContractColumn) (s : Tree.Stage) : "ノード{n}（ビューかどうか：{v}）の処理{s}の列が、契約の列{cs}と違うと分かるときの、断る理由の文（無ければ値なし）" := Translate.contractText? n v cs s
+reading_phrase knContractFault (ds : List Translate.Done) : "ノード{ds}のうち、クエリの列が契約と違うと分かるものと、断る理由（無ければ値なし）" := Translate.contractFault? ds
+reading_phrase knCompared (n : Adapter.RawNode) : "{n}を作る前に、ツールがクエリの列と比べる契約の列" := n.compared
+reading_phrase knContractNames (e : Adapter.Json) : "dbt の要素{e}の契約の列の名前のうち、クエリがどの列にも付けないと分かるものと、その理由の一覧" := Adapter.Dbt.contractNameProblems e
 reading_phrase knFilterReader (a t : String) : "ノード{a}が、絞り込みを要求するテーブル{t}を読むことについての警告" := Adapter.filterReader a t
 reading_phrase knFilterOn (n : Adapter.RawNode) : "{n}のテーブルが読む問い合わせに絞り込みを要求するときの、分割の列" note "要求しなければ値なし。" := n.filterOn
 reading_noun knFilterOutside : "検証しない問い合わせにも絞り込みが要るという前提の文" := Adapter.filterOutside
@@ -132,6 +151,7 @@ reading_names Flowtract.Translate.Script.Ends.laid : cs => "スクリプトの�
 reading_names Flowtract.Translate.step_flag_warned : sha => "SHA-256の計算", format => "出力の形式", toFile => "ファイルへ書くかどうか", rep => "読み取りの報告", w => "警告", x => "変換の警告"
 reading_names Flowtract.Translate.step_filter : sha => "SHA-256の計算", format => "出力の形式", toFile => "ファイルへ書くかどうか", rep => "読み取りの報告", a => "読むノードの名前", t => "絞り込み必須のテーブルの名前", n => "変換したノード", c => "分割の列"
 reading_names Flowtract.GoogleSql.Tree.Scan.pruned_filter : t => "テーブルの名前", p => "分割の列", h => "条件の後の列", g => "テーブルの列", a => "別名", is => "列の位置", e => "条件", c => "絞られる列"
+reading_names Flowtract.GoogleSql.Tree.Scan.openReads_filter : h => "条件の後の列", g => "テーブルの列", t => "テーブルの名前", a => "別名", is => "列の位置", e => "条件"
 reading_names Flowtract.GoogleSql.Tree.Expr.prunes_or : f => "関数", ty => "型", as => "引数"
 
 end Flowtract.Words

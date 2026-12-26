@@ -609,7 +609,7 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx hn => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  have hf := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2
+  have hf := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2
   exact (taken_sound hf he hx hn).imp id fun h => h.imp id fun ⟨a, b⟩ => ⟨a, hd.taken b, fun _ ht hk =>
     (taken_columns hf he hx hn ht hk).2.elim (fun ⟨e', h1, h2⟩ => absurd h2 (by simp [a e' h1])) fun h => h.imp id fun h => hd.taken h⟩
 
@@ -640,7 +640,7 @@ theorem step_needs {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx n hn y hy => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact (needs_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hx hn hy).imp id (.imp id fun h timed ht hm => hd.taken (h timed ht hm))
+  exact (needs_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he hx hn hy).imp id (.imp id fun h timed ht hm => hd.taken (h timed ht hm))
 
 /-- 題名: 渡された変換では、どのノードが残すテーブルも、どのノードが次の実行の始まりに求めるもの（`Done.expects`）とも、分割とクラスタ化が同じである。dbt で、ツールが前もって比べて消す自分のテーブルは、求めるものに入らない
 
@@ -668,7 +668,7 @@ theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he e' he' r hr t ht hn => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he he' hr ht hn
+  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).2 he he' hr ht hn
 
 /-- 題名: 渡された変換のどのスクリプトでも、始まるときに在るかもしれないテーブルを置き換える CREATE OR REPLACE TABLE が求める分割とクラスタ化は、読み終えたノードが、求めるものとして持つ
 
@@ -749,7 +749,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine (GoogleSql.Tree.item_object hz.does hk hr hx).symm.imp_right fun hx k hk => ?_
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk
+  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk
 
 /-! ## The texts of settings -/
 
@@ -923,6 +923,6 @@ theorem step_answered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he g hg p q => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact contract_apart (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hg p q
+  exact contract_apart (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hg p q
 
 end Flowtract.Translate
