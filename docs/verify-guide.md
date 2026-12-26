@@ -857,7 +857,8 @@ BigQuery で試した少数の文では、0 による除算は、QUALIFY が除�
 5. `by same_run`（実行が、データの述べるとおりの結果を示すこと）
 6. `postRefutes_of` だけ: 結果のテーブルが文を満たさないこと
 
-`same_run` が通らないときは、`#eval (<Goals>.model.run (<データ>.world plainWorld) <データ>.db fun _ => {})` で、実行の結果を見る（確かめたら消す）。
+`same_run` が通らないときは、エラーの文が、どれが原因かを述べる: 実行の結果が `shown` と違う、`cause` が原因の 1 つでない、書かれた順の評価では示されない（`.early` なら示される）、
+データに書いていない値に依るので計算できない。`#eval (<Goals>.model.run (<データ>.world plainWorld) <データ>.db fun _ => {})` で、実行の結果を見る（確かめたら消す）。
 `plainWorld` の代わりに `askWorld` を使うと、データに書いていない外部の呼び出しが表示される。
 
 ```lean
@@ -1015,7 +1016,7 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 | 更新の文 | 補題 | 後の内容 |
 |---|---|---|
 | キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
-| `unique_key` が文字列 1 つの、dbt の MERGE | `Merge.steps` と、`Merge.Rules.result_keyed` など。ON が NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）なので、上の補題は当たらない | 補題の結論のとおり |
+| 1 つの列のキーで更新・追加する MERGE（`unique_key` が文字列 1 つの dbt のモデルを含む）で、前からの行のキーについて何も仮定しないとき | `Merge.unique_key`。dbt の ON は NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）だが、ソースのキーが NULL でなければ、結果は変わらない | `Merge.Upserted`: どの行も、前からの行かソースの行。ソースの行はすべて在る。ソースにキーが無い前からの行は残る。前からの行でキーが重複しないなら、後でも重複しない |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
@@ -1029,7 +1030,7 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
 
-`Merge.upsert` と `Merge.upsert_key` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
+`Merge.upsert` と `Merge.upsert_key` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。`Merge.unique_key` は、それをソースにだけ求める。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
 キーの列の型は、`=` が値の一致と同じ意味になるもの（`Value.plain`）に限る。FLOAT64 のキーには使えない。
 
 **3. ソースの行について示す。**
