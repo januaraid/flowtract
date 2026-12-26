@@ -24,6 +24,9 @@ def parts : List Part :=
     { id := "area", paths := ["crates/flowtract-cli/src/area.rs", "crates/flowtract-cli/src/claim.rs", "crates/flowtract-cli/src/output.rs",
         "crates/flowtract-cli/src/packages.rs", "crates/flowtract-cli/src/places.rs", "crates/flowtract-cli/src/stamp.rs",
         "crates/flowtract-cli/src/workspace.rs", "formal/Verifier/Project.lean"] },
+    -- the files the list `ALLOWED` of packages.rs names; the crates it names are in `shell`
+    { id := "lake-texts", paths := ["formal/Verifier/Instructions.lean", "formal/Verifier/Authoring.lean", "formal/Flowtract/Verify/Render.lean",
+        "formal/Flowtract/Verify/ReportJa.lean", "formal/Flowtract/Traceability.lean"] },
     { id := "processes", paths := ["crates/flowtract-cli/src/bounded.rs", "crates/flowtract-cli/src/toolchain.rs"] },
     -- what every shell program and every Lean program beside it hands its data through
     { id := "transport", paths := ["crates/flowtract-core/src/value.rs", "crates/flowtract-core/src/sha256.rs", "crates/flowtract-cli/src/main.rs",
@@ -88,6 +91,9 @@ def checks : List Check :=
     { id := "rust", kind := .contract, contract := "Rust の各部品が、その部品だけの約束を守る（厳密な JSON、SHA-256、置き場所の比較、解析器の呼び出し、時間の上限）"
       reads := ["shell"], stages := [.work, .phase], systems := .each
       command := "cargo test --release --locked", counted := "test result: ok\\. (\\d+) passed", ended := "test result: ok[^\\n]*\\s*$" },
+    { id := "lake-texts", kind := .contract, contract := "lake の使い方を言う文が、Rust の側の一覧のとおりである。一覧にある文が、Lean の側で変わったり消えたりしていない"
+      reads := ["lake-texts"], stages := [.work, .phase]
+      command := "cargo test --locked -p flowtract-cli --lib no_other_text_sends_the_user_to_lake", counted := "test result: ok\\. (\\d+) passed", ended := "test result: ok[^\\n]*\\s*$" },
     { id := "embedding", kind := .contract, contract := "埋め込んだ解析器の機械語が、同じ設定で作ったものでなければ断る。そのために、実行時にコンパイラを使う試験を、製品の外で動かす"
       reads := ["embedding", "linked"], stages := [.phase]
       command := "cargo test --release --locked --manifest-path crates/flowtract-analyzer-compile-tests/Cargo.toml --target-dir target/compile-tests"

@@ -48,4 +48,7 @@ def ownCheckText : Bool → String
   | true => "Flowtract's reading of the script does not hold for this input; the script itself need not fail. Flowtract computes from the script the text that an EXECUTE IMMEDIATE runs, a number behind LIMIT or OFFSET, and how often a loop is run, and checks each of them in the model. What fails in this run is such a check, not a statement of the script. For this input the model does not describe what the script does, so this counterexample does not show that the SQL violates the requirement. To prove normal execution, state the assumption on the input under which the computed text, number or count is right, or write the script without it."
   | false => "What fails in this run may be a check of Flowtract's own, not a statement of the script: Flowtract computes from the script the text that an EXECUTE IMMEDIATE runs, a number behind LIMIT or OFFSET, and how often a loop is run, and checks each of them in the model. Where such a check fails, the script itself need not fail. State the cause in the data (the field `cause` of Flowtract.Verify.Counterexample) to have it confirmed which it is: the node of such a check ends with #guess."
 
+/-- 意味: Flowtract の読み取りの確認の失敗だと分かっている反例に、理由として書く文。 -/
+def reasonOwnCheck : String := "on the input below a check of Flowtract's own reading of the script fails in the formal model, not a statement of the script: this does not show that the SQL violates the requirement"
+
 end Flowtract.Verify

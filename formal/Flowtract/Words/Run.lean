@@ -106,8 +106,9 @@ reading_noun vrUnformalizedCondition : "言葉だけの条件の記載" := Verif
 reading_phrase vrUnformalizedConditionMk (l r t w : String) : "名前{l}、要件{r}、文{t}、形式化していない理由{w}からなる、報告に書く条件" := Verify.UnformalizedCondition.mk l r t w
 reading_phrase vrFlatText (t : Describe.Text) : "説明の文{t}を 1 つにつないだ文" := Verify.flatText t
 reading_phrase vrReportJson (i : Verify.Input) (g : Verify.Origin) (o : Cli.Outcome) : "{i}の検証が結果{o}で終わったときの JSON の報告（出どころ{g}）" := Verify.reportJson i g o
-reading_phrase vrReasonJson (o : Cli.Outcome) : "結果{o}の機械可読の理由" := Verify.reasonJson o
-reading_phrase vrHeadline (t : String) (o : Cli.Outcome) : "対象{t}の検証が結果{o}で終わったときの見出し" := Verify.headline t o
+reading_phrase vrReasonJson (o : Cli.Outcome) (m : Bool) : "結果{o}の機械可読の理由（反例が Flowtract の読み取りの確認の失敗だけか：{m}）" := Verify.reasonJson o m
+reading_phrase vrHeadline (t : String) (o : Cli.Outcome) (m : Bool) : "対象{t}の検証が結果{o}で終わったときの見出し（反例が Flowtract の読み取りの確認の失敗だけか：{m}）" := Verify.headline t o m
+reading_phrase vrMisread (i : Verify.Input) (o : Cli.Outcome) : "{i}の検証の結果{o}で、正常実行への反例が Flowtract の読み取りの確認の失敗だけであること" := Verify.misread i o
 reading_noun vrOrigin : "出どころの記録" := Verify.Origin
 
 /-! ## The items both reports print -/

@@ -56,9 +56,10 @@ reading_phrase knColumnReasons (c : Tree.RawColumn) : "新しい列{c}の設定�
 reading_noun knSettledFns : "引数の値が実行の前に決まっていれば値も決まっている関数の、名前の一覧" := Tree.beforehandFns
 reading_phrase knSettled (e : Tree.Expr) : "{e}の値が、実行の前に決まっているかどうか" note "定数、スクリプトの変数と、それらからの簡単な計算。" := e.beforehand
 reading_phrase knAllSettled (es : List Tree.Expr) : "{es}のどれもの値が、実行の前に決まっているかどうか" := Tree.Expr.allBeforehand es
-reading_phrase knFromTable (ws : List String) (s : Tree.Scan) : "走査{s}の行が、テーブルを FROM で読んだものかどうか（そうである WITH の名前：{ws}）" := Tree.Scan.fromTable ws s
-reading_phrase knSidesFrom (ws : List String) (is : List (Tree.Scan × List Tree.Col)) : "{is}のどの側の行も、テーブルを FROM で読んだものかどうか（そうである WITH の名前：{ws}）" := Tree.Scan.sidesFrom ws is
-reading_phrase knEntriesFrom (ws : List String) (es : List (String × Tree.Scan)) : "WITH の問い合わせ{es}のうち、行がテーブルを FROM で読んだものの名前と、外側の{ws}" := Tree.Scan.entriesFrom ws es
+reading_phrase knTableColumns (ws : List (String × Option (List Bool))) (s : Tree.Scan) : "走査{s}のどの行もテーブルの行から作られるときの、テーブルの列から計算した列の番号（WITH の名前についての同じこと：{ws}）" := Tree.Scan.tableColumns ws s
+reading_phrase knSideColumns (ws : List (String × Option (List Bool))) (n : Nat) (is : List (Tree.Scan × List Tree.Col)) : "UNION ALL の{n}個の列のそれぞれが、{is}のどの側でもテーブルの列から計算したものかどうか（WITH の名前についての同じこと：{ws}）" := Tree.Scan.sideColumns ws n is
+reading_phrase knJoined (e : Tree.Expr) : "条件{e}の AND でつないだ条件のうち、列と列が等しいというものの、2 つの列の番号の組" := e.joined
+reading_phrase knEntryColumns (ws : List (String × Option (List Bool))) (es : List (String × Tree.Scan)) : "{ws}に、WITH の問い合わせ{es}の名前と、その列がテーブルの列から計算したものかを加えたもの" := Tree.Scan.entryColumns ws es
 reading_phrase knPrunes (e : Tree.Expr) : "条件{e}が、実行の前に決まっている値と比べて絞る列の番号の一覧"
   note "AND でつないだ条件のうち、1 つの列だけを参照するもの。OR でつないだ条件は、どの列も絞らない。" := e.prunes
 reading_phrase knGuarded (t : String) (c : Option String) (ids : List Tree.ColId) (s : Tree.Scan) :

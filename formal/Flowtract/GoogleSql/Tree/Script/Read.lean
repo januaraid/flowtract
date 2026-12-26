@@ -2209,6 +2209,13 @@ def RawStmt.coded (env : Env) (node : String) : RawStmt → RawStmt
     | _, _ => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
   | st => st
 
+/-- **The words of an ASSERT say nothing about who wrote it.** Behind this only a statement of Flowtract's own has a description.
+
+意味: スクリプトの文。`own` でなければ、ASSERT の説明を除いたもの。説明は、文のすることを変えない。 -/
+def RawStmt.told (own : Bool) : RawStmt → RawStmt
+  | .assert e d => .assert e (if own then d else none)
+  | st => st
+
 /-- 意味: 関数を定義する文が、本体を読めない理由。無ければ「なし」。 -/
 def opaqueFunction? (language : String) (names : List String) (code : Option String) (signature : Msg) (body : Option Kept) : Option (String × String) :=
   if language ≠ "SQL" then some ("the language " ++ language, "SQL")
@@ -3051,6 +3058,13 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
       (r.1, { r.2 with notes := r.2.notes ++ (RawStmt.alter view (path, actions, quiet)).passedNotes s place })
   | .options path os quiet => s.setOptions place false (pathName path) [.options os] (quiet.getD false)
 
+/-- Without its description an ASSERT leaves the same behind it, and every other statement is the same. -/
+theorem told_commands {own : Bool} {st : RawStmt} {s : Scope} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope}
+    (h : (st.told own).commands s place joined = .ok x) : ∃ cs, st.commands s place joined = .ok (cs, x.2) ∧ (x.1 = [] → cs = []) := by
+  cases st with
+  | assert e d => cases h; exact ⟨_, rfl, fun h => by cases h⟩
+  | _ => exact ⟨x.1, h, id⟩
+
 /-! ## Variables -/
 
 /-- One row for every input: no FROM, an aggregation without GROUP BY, or one of these joined with tables of variables. -/
@@ -3600,7 +3614,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
   | .zone none => do s.holdZone (← (← read m).1.asQuery)
   | .statement _ => do
     let (r, joined) ← read m
-    let x ← (r.coded env s.target).commands s it.place joined
+    let x ← ((r.coded env s.target).told it.guesses).commands s it.place joined
     let cs ← (r.coded env s.target).checks s
     .ok ((cs ++ x.1).map .other, x.2)
   | .declare names true => do s.setOf true names (← (← (← read m).1.asQuery).measured names.length)
@@ -3835,12 +3849,13 @@ def Dml.pruned (n : String) (key : Option String) : Dml → Bool
   | .merge s e cs => s.pruned n key [] && Expr.allPruned n key (e :: cs.flatMap fun c => c.cond :: c.act.getD [])
 
 /-- **Which changes of a table BigQuery accepts where the table demands a filter.** A closed list (observed 2026-12-26, a finite number of statements). A filter in ON does not
-cover `WHEN NOT MATCHED BY SOURCE`, which needs one of its own. Beside `WHEN NOT MATCHED [BY TARGET]` it was enough where the source reads a table and not where the source was made of
-constants. A comparison with a column of the source is no filter.
+cover `WHEN NOT MATCHED BY SOURCE`, which needs one of its own. Beside `WHEN NOT MATCHED [BY TARGET]` it was enough where the rows and the join
+key of the source come from tables, and not where constants supply them. A comparison with a column of the source is no filter.
 
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
 MERGE では、`ON` が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
-句があるのは、ソースの行が、FROM で読んだテーブルのものであるとき（`Scan.fromTable`）に限る。 -/
+句があるのは、ソースの行がどれもテーブルの行から作られ、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
+`ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。 -/
 def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
   let by_ (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && some c.name.toLower == key.map (·.toLower)
   match d with
@@ -3850,9 +3865,11 @@ def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
     let never := match on with
       | .lit _ (.bool false) .. => true
       | _ => false
+    let keys := ((on.around.map (·.1)).filter fun c => !Core.isVariable c.table && !t.cols.any (·.id == c.id)).map (·.id)
+    let meets (a b : ColId) := t.cols.any (·.id == a) && keys.contains b
     (never || by_ on) && cs.all fun c => match c.side with
       | .both => !never
-      | .source => never || s.fromTable []
+      | .source => never || (s.tableColumns []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
       | .target => by_ c.cond
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/

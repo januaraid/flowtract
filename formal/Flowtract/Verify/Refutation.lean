@@ -98,6 +98,8 @@ fails is always `early` (`Counterexample.WrittenShows`): the model does not tell
 モデルの決まりに頼っていることがある。式の中の副問い合わせか外部の処理の呼び出し（`IN` の左の式も）が失敗する実行は、いつも `early` と
 書く。それらは、囲む IF や CASE が必要としない行でも計算されるので、書かれた順の評価でも起こるとは言えない。
 
+`written` の実行は、どこからも読まれない列と、順序が何にも効かない ORDER BY の式も計算する。BigQuery がそこで失敗するとは限らない。
+
 例: WHERE が除く行の上で割り算が失敗する実行は、割り算が WHERE より外側にあれば `early` である。 -/
 inductive Reference where
   | written

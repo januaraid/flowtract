@@ -466,7 +466,8 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
   obtain ⟨⟨st', joined'⟩, e1, h1⟩ := bind_ok.1 h1
   cases e1
   obtain ⟨y, e2, h1⟩ := bind_ok.1 h1
-  refine ⟨y, e2, fun n t ht => ?_⟩
+  obtain ⟨cs, e2, -⟩ := told_commands e2
+  refine ⟨(cs, y.2), e2, fun n t ht => ?_⟩
   have e : x.2 = y.2 := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   rw [he n, e]
   exact y.2.unzoned_table n ht
