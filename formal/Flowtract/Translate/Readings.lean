@@ -126,11 +126,12 @@ def changesTable (n : String) (s : Tree.Stage) (t : String) : Bool := (s.every n
 /-- **What a pipeline is told about a run besides its statements.** It only explains readings.
 
 意味: 読み取りを説明するのに使う、文の並びのほかの事実。`waits` は、ノードが待つ、閉包のほかのノード。`lines` は、ノードと場合とテーブルについての、そのテーブルを書く文の最初の行の並び。
-`outside` は、ノードとテーブルについての、閉包の外の要素で、そのテーブルを書くもののうち、ノードより先に動くものと、先かどうかが分からないもの。`others` は、閉包のノードが書くテーブルを、ほかに書くか、書くのとは区別できない所で名指しする要素。 -/
+`outside` は、ノードとテーブルについての、閉包の外の要素で、そのテーブルを書くもののうち、ノードより先に動くものと、先かどうかが分からないもの。`unseen` は、実行するもののすべては成果物から分からず、先に書いたかもしれないもの。`others` は、閉包のノードが書くテーブルを、ほかに書くか、書くのとは区別できない所で名指しする要素。 -/
 structure ReadContext where
   waits : String → List String := fun _ => []
   lines : String → Nat → String → List String := fun _ _ _ => []
   outside : String → String → List String × List String := fun _ _ => ([], [])
+  unseen : String → String → List String := fun _ _ => []
   others : String → List String := fun _ => []
 
 /-- 意味: ノード `n` が `t` を読むとき、同じ実行で、その前に `t` に書いているほかのノードと、それより先かどうかが分からないまま書くもの。`around` にある、閉包の外の要素も数える。対象のビューを実行の後に
@@ -146,13 +147,14 @@ def writtenByOthers (around : ReadContext) (es : Tree.Stages) (n t : String) : L
 def nodeReads (around : ReadContext) (es : Tree.Stages) (target : String) (all : List Reading) (t : String) : List NodeReads :=
   es.filterMap fun e =>
     let others := writtenByOthers around es e.1 t
+    let unseen := if e.1 == GoogleSql.Tree.readerName then [] else around.unseen e.1 (GoogleSql.Tree.current t)
     let r : NodeReads := ⟨wordOf es target e.1, (e.2.branches e.1).map fun b => (caseWord b.1, ((all.filter fun x => x.stage == e.1 && x.branch == b.1 && x.reach.contains t).map fun x =>
-      if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, "", ⟨false, others.1, others.2⟩⟩ else
+      if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, "", ⟨false, others.1, others.2, []⟩⟩ else
       let w := copiedFrom (writtenTable e.1 x.node)
       let placesOf (w : String) := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && copiedFrom (writtenTable e.1 y.node) == w).map (·.place)).eraseDups
       let places := placesOf w
       let ls := around.lines e.1 b.1 w
-      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", ⟨(placesOf (GoogleSql.Tree.current t)).any (· < x.place), others.1, others.2⟩⟩).eraseDups)⟩
+      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", ⟨(placesOf (GoogleSql.Tree.current t)).any (· < x.place), others.1, others.2, unseen⟩⟩).eraseDups)⟩
     if r.reads then some r else none
 
 /-- **What may be another content for every statement**: an input, unless it is a version of a table at one fixed moment.

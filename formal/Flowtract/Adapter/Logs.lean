@@ -13,7 +13,7 @@ the statements make the table anew before anything else writes it (`CREATE OR RE
 
 **What is found here in the text.** The conversion refuses a statement that writes any other table, and it refuses a table that another
 node of the closure reads (`Translate.besideFault?`). So a name overlooked in a node of the closure leads to a refusal. **Who else writes the table** is looked for in the
-texts of every entry of the artifact (`Writer`), of the closure or not, read as a node or not. If somebody does, or another node has a statement that makes the table where there is none (`RawNode.shared`), every reading of the table finds any rows
+texts of every entry of the artifact (`Writer`), of the closure or not, read as a node or not. If somebody does (`RawNode.shared`), every reading of the table finds any rows
 of the declared columns (`GoogleSql.Tree.onCopies`). If nobody is found, the node finds what it left itself, and that nobody else writes is a premise to confirm outside, which
 names the entries that cannot be seen completely (`RawNode.unseen`).
 -/
@@ -305,7 +305,7 @@ def namesOnce (ws : List Writer) : List String :=
 what runs after every node: these write later. An entry that cannot be seen completely counts as one that may write the table, whatever its text says; a node of the closure too, if it
 sends more than its statements.
 
-意味: `closure` にある、読んだノード `nodes` のそれぞれと、その `beside` のテーブルごとに、プロジェクトのほかの要素で、そのノードより先に書くものと、先に書くかもしれないもの。`writers` は、成果物のすべての要素が
+意味: `closure` にある、読んだノード `nodes` のそれぞれと、その `beside` のテーブルごとに、プロジェクトのほかの要素で、そのノードより先に書くものと、先に書くかもしれないもの（名前が文に見えるものと、実行するもののすべては見えないもの）。`writers` は、成果物のすべての要素が
 送る SQL。シードはノードではないので、ノードが読むものでも、先かどうかは分からない（`dbt run` は、シードを作り直さない）。例は `audited`。 -/
 def writersBeside (writers : List Writer) (nodes : List RawNode) (closure : List String) : List (String × BesideWriters) :=
   let mine := nodes.filter fun n => closure.contains n.name && !n.beside.isEmpty
@@ -320,8 +320,10 @@ def writersBeside (writers : List Writer) (nodes : List RawNode) (closure : List
     n.beside.map fun w =>
       let ws := (who.lookup w).getD []
       let before := namesOnce (ws.filter (·.first))
-      (n.name, ⟨w, if n.shared.contains w then ((n.sharedBy.lookup w).getD []).filter (· != n.name) else [], before,
-        (namesOnce ((ws.filter fun x => !x.first && !seen.contains x.name) ++ unclear)).filter fun x => x != n.name && !later.contains x && !before.contains x⟩)
+      let perhaps (xs : List Writer) := (namesOnce xs).filter fun x => x != n.name && !later.contains x && !before.contains x
+      let known := perhaps (ws.filter fun x => !x.first && !seen.contains x.name)
+      (n.name, ⟨w, if n.shared.contains w then ((n.sharedBy.lookup w).getD []).filter (· != n.name) else [], before, known,
+        (perhaps unclear).filter (!known.contains ·)⟩)
 
 /-- **The nodes, with the tables that their statements write beside their own.**
 
@@ -340,8 +342,7 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
     let rest := writers.filter fun y => y.name != x.1.name
     { x.1 with
       beside := clear.map (·.1), declaredDeps := (x.1.declaredDeps ++ (clear.filter (·.2)).map (·.1)).eraseDups
-      shared := (clear.map (·.1)).filter fun w => rest.any (·.writes w) || ((writers.filter fun y => y.name == x.1.name).any (·.drops) && rest.any (·.fills w)) ||
-        written.any fun y => y.1.name != x.1.name && y.2.any (·.1 == w)
+      shared := (clear.map (·.1)).filter fun w => rest.any (·.writes w) || ((writers.filter fun y => y.name == x.1.name).any (·.drops) && rest.any (·.fills w))
       sharedBy := clear.map fun t => (t.1, (who.lookup t.1).getD [])
       unlike := (clear.map (·.1)).filter fun w => (writers.filter fun y => y.name == x.1.name).any fun y => rest.any fun z => (y.layouts w).any fun l => (z.layouts w).any (l != ·)
       unseen := if clear.isEmpty then [] else unseen.filter (· != x.1.name) }
@@ -359,15 +360,15 @@ private def audited : List RawNode :=
     [node "p.m.m2" [], { node "p.m.v" ["p.m.m2"] with runs := .always [[.main]] }, node "p.m.m3" ["p.m.v", "p.m.seed"], node "p.m.m4" ["p.m.m3"], node "p.m.m5" []]
 
 #guard writersBeside auditWriters audited ["p.m.m2", "p.m.v", "p.m.m3"] =
-  [("p.m.m2", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m3", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed", "p.m.py"]⟩),
-    ("p.m.m3", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m2", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed", "p.m.py"]⟩)]
+  [("p.m.m2", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m3", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"], ["p.m.py"]⟩),
+    ("p.m.m3", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m2", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"], ["p.m.py"]⟩)]
 
-/-- One node makes the table where there is none, another one fills it: both share it. A hook before every model that does the first leaves the other node alone with it. -/
+/-- One node makes the table where there is none, another one fills it: only the second one writes, and it does not share the table. A hook before every model that does the first is no other case. -/
 example :
     let create := "create table if not exists p.l.runs (a int64)"
     let insert := "insert into p.l.runs (a) values (1)"
     let node (n hook : String) : RawNode := { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := [], runs := .always [[.main, .sql .after hook]] }
-    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false⟩, ⟨"p.m.b", [insert], false, false, false⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], ["p.l.runs"]] ∧
+    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false⟩, ⟨"p.m.b", [insert], false, false, false⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
       (besideNodes [] [] [⟨"start", [create], false, true, false⟩, ⟨"p.m.b", [insert], false, false, false⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
   decide +kernel
 
@@ -438,7 +439,7 @@ theorem besideNodes_looked {files sources : List String} {writers : List Writer}
   · obtain ⟨x, -, rfl⟩ := List.mem_map.1 hn
     intro w hw
     refine ⟨fun hs y hy hne => ?_, fun hs y hy he z hz hne l hl l' hl' => ?_, fun y hy hne hh => ?_⟩
-    · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, Bool.or_eq_true_iff.2 (.inl (Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using hne⟩, e⟩))))⟩)
+    · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using hne⟩, e⟩))⟩)
     · refine Classical.byContradiction fun e => hs (List.mem_filter.2 ⟨hw, ?_⟩)
       exact List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using he⟩, List.any_eq_true.2 ⟨z, List.mem_filter.2 ⟨hz, by simpa using hne⟩,
         List.any_eq_true.2 ⟨l, hl, List.any_eq_true.2 ⟨l', hl', by simpa using e⟩⟩⟩⟩

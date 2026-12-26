@@ -1023,7 +1023,7 @@ def aloneText (unseen : List String) (w : String) : String :=
 
 /-- 意味: 前後の文が CREATE OR REPLACE TABLE で作り直すほかのテーブル `w` が、前から在れば、置き換えられるものであるという、外部で確認する前提の文。 -/
 def replaceableText (w : String) : String :=
-  "If there is something under the name " ++ w ++ " before the run, it is a table, and no view, with the partitioning and the clustering that the first statement replacing it writes. " ++
+  "If there is something under the name " ++ w ++ " when this node starts, whether it was there before the run or an earlier entry of the run made it, it is a table, and no view, with the partitioning and the clustering that the first statement replacing it writes. " ++
     "BigQuery refuses to replace a table with one that is partitioned or clustered in another way, and the run fails."
 
 /-- 意味: 前後の文が行を変えるほかのテーブル `w` について、同時の変更のために失敗しないという、外部で確認する前提の文。`unseen` は、プロジェクトのほかの要素のうち、
@@ -2393,13 +2393,22 @@ theorem kinds_sound {nodes : List RawNode} {done : List Done} (h : kindFault? no
 A statement around the query of a node can write a table that no node makes (`Adapter.RawNode.beside`), a log for example. The statements of that node see
 what it wrote, if no other entry of the project writes the table. If one does (`Adapter.RawNode.shared`), every statement that changes the table works on a copy of the rows found at that moment
 (`GoogleSql.Tree.onCopies`), and every reading of the table finds any rows of the declared columns. No other node may read the table without writing it, and several nodes of the closure
-may write it only if none leaves a content of its own to the statements after it: a statement that makes the table does. -/
+may write it only if none leaves a content of its own to the statements after it: a statement that makes the table does. One that does nothing but create the table where it is missing, and does not read it,
+stands beside every other one: the table is there before the run, by the premise about its schema. -/
 
 /-- 意味: ノード `d` のどの場合のどの文も、テーブル `w` に行を加えるだけか、`w` を読まないこと。 -/
 def Done.onlyAppends (d : Done) (w : String) : Bool := addsOnly d.raw.name d.source w
 
 /-- 意味: ノード `d` のどの場合のどの文も、テーブル `w` の新しい内容を、後の文に渡さないこと。`w` の行を変える文は、写しだけを変える。 -/
 def Done.leavesOpen (d : Done) (w : String) : Bool := (versionsLeft d.raw.name d.source w).isEmpty
+
+/-- 意味: ノードの文が、テーブル `w` も、その写しも変えず、`w` を読まないこと。前後の文が `w` を名指しするなら、残るのは、在るテーブルをそのままにする `CREATE TABLE IF NOT EXISTS` だけである。 -/
+def CoreNode.leavesAlone (n : CoreNode) (w : String) : Bool :=
+  (versionsLeft n.name n.source w).isEmpty && (versionsLeft n.name n.source (GoogleSql.Tree.copyName w)).isEmpty && !n.uses w
+
+/-- 意味: ノード `d` の文が、テーブル `w` も、その写しも変えず、`w` を読まないこと（`CoreNode.leavesAlone`）。 -/
+def Done.leavesAlone (d : Done) (w : String) : Bool :=
+  (versionsLeft d.raw.name d.source w).isEmpty && (versionsLeft d.raw.name d.source (GoogleSql.Tree.copyName w)).isEmpty && !d.uses w
 
 /-- 意味: ノード `d` のどのスクリプトの後にも、テーブル `t` が、宣言された列と制限のまま残り、列に既定の値が付いていないこと。 -/
 def Done.keepsBeside (d : Done) (t : GoogleSql.Tree.ScopeTable) : Bool :=
@@ -2420,8 +2429,8 @@ def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
   match (all.flatMap fun e => e.tables.filter fun t => e.reads.contains t.table).find? (·.covers w) with
   | some t => some ("whose name matches the wildcard table " ++ t.table ++ ", which the pipeline reads")
   | none =>
-  match others.find? fun e => e.raw.beside.contains w && !(e.leavesOpen w && d.leavesOpen w) with
-  | some e => some ("which " ++ e.raw.name ++ " writes too; that is supported for INSERT, UPDATE, DELETE and MERGE, not where one of the nodes gives the table a new content (CREATE OR REPLACE TABLE, or a TRUNCATE TABLE that its later statements rely on). Make it once, outside these nodes, and declare it")
+  match others.find? fun e => e.raw.beside.contains w && !(e.leavesOpen w && d.leavesOpen w || d.leavesAlone w || e.leavesAlone w) with
+  | some e => some ("which " ++ e.raw.name ++ " writes or creates too. That is supported where both nodes only change its rows (INSERT, UPDATE, DELETE, MERGE), or where one of them does nothing with it but create it if it is missing (CREATE TABLE IF NOT EXISTS) and does not read it; it is not supported where one of them gives the table a new content (CREATE OR REPLACE TABLE, or a TRUNCATE TABLE that its later statements rely on). Make it once, outside these nodes, and declare it")
   | none =>
   if relies d.raw.name d.source w && d.raw.shared.contains w then
     some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while other entries of the project write it too, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
@@ -2470,16 +2479,18 @@ theorem besideFault_none {done : List Done} (h : besideFault? done = none) {d : 
         simp only [hb, Bool.not_false, Bool.and_true, Bool.not_eq_true] at h2 h3
         exact ⟨h3, h2⟩
 
-/-- **Of several nodes that write one table beside their own, none hands a content of it on.** Each statement that changes it works on a copy of its own.
+/-- **Of two nodes that name one table beside their own in what they write, none hands a content of it on, or one of them neither changes nor reads it.** In the first case each statement
+that changes it works on a copy of its own.
 
-題名: いくつものノードが同じほかのテーブルを書くときは、どのノードのどの文も、そのテーブルの新しい内容を、後の文に渡さない
+題名: 2 つのノードが同じほかのテーブルを書くか作るときは、どちらのどの文も、そのテーブルの新しい内容を後の文に渡さないか、どちらかは、それを変えも読みもしない
 
 変数:
 * `done` — 読み終えたノード
 * `d`、`e` — 同じテーブルを書く 2 つのノード
 * `w` — そのテーブル。例: `p.log.runs` -/
 theorem besideFault_open {done : List Done} (h : besideFault? done = none) {d e : Done} (hd : d ∈ done) (he : e ∈ done) (hne : e.raw.name ≠ d.raw.name)
-    {w : String} (hw : w ∈ d.raw.beside) (hw' : w ∈ e.raw.beside) : d.leavesOpen w = true ∧ e.leavesOpen w = true := by
+    {w : String} (hw : w ∈ d.raw.beside) (hw' : w ∈ e.raw.beside) :
+    (d.leavesOpen w = true ∧ e.leavesOpen w = true) ∨ d.leavesAlone w = true ∨ e.leavesAlone w = true := by
   have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) w hw
   rw [Option.map_eq_none_iff] at h1
   unfold besideText? at h1
@@ -2496,8 +2507,8 @@ theorem besideFault_open {done : List Done} (h : besideFault? done = none) {d e 
   · cases h1
   · rename_i h2
     have h2 := List.find?_eq_none.1 h2 e (List.mem_filter.2 ⟨he, by simpa using hne⟩)
-    simp only [List.contains_iff_mem.2 hw', Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at h2
-    exact ⟨h2.2, h2.1⟩
+    simp only [List.contains_iff_mem.2 hw', Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, Bool.or_eq_true] at h2
+    exact h2.elim (·.imp And.symm .inl) fun h => .inr (.inr h)
 
 /-- **A node that finds what it wrote beside its own table is the only entry of the project that writes it**, as far as the texts of the artifact show
 (`Adapter.looked_entries`). And no other entry replaces a table of this node with another layout.
@@ -2681,6 +2692,7 @@ def Delivered.waits (d : Delivered) (n : String) : List String :=
 def Delivered.around (d : Delivered) : ReadContext :=
   { waits := d.waits, lines := d.lines
     outside := fun n w => let xs := (d.sharedBy.filter fun x => x.1 == n && x.2.table == w).map (·.2); (xs.flatMap (·.before), xs.flatMap (·.perhaps))
+    unseen := fun n w => (d.sharedBy.filter fun x => x.1 == n && x.2.table == w).flatMap (·.2.unseen)
     others := fun w => ((d.sharedBy.filter (·.2.table == w)).flatMap (·.2.names)).eraseDups }
 
 /-- 意味: 証明目標に置く入力テーブルの名前が、どれも、渡された変換の入力テーブルを指すこと。 -/
