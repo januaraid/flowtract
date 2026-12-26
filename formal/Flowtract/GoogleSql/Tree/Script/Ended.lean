@@ -113,7 +113,7 @@ theorem itemOf_known {sql whole : String} {known : Declared} {gate : Option Nat}
         exact (lookup_names hk).imp id named
   · split at h
     · cases h
-    · obtain ⟨_, -, h⟩ := bind_ok.1 h; cases h; exact .inl hk
+    · obtain ⟨_, -, h⟩ := bind_ok.1 h; obtain ⟨_, -, h⟩ := bind_ok.1 h; cases h; exact .inl hk
   · split at h
     · cases h
     · split at h
@@ -327,11 +327,15 @@ theorem backPieces_gone {sql : String} {st : Cutting} {gate : Option Nat} {c : P
   · cases h
   · obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
+    obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     refine ⟨fun p hp => ?_, .inr ⟨List.mem_append_right _ hg.ended, Declared.lookup_without hg.ended⟩⟩
     rcases List.mem_cons.1 hp with rfl | hp
     · exact .inl rfl
-    · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp
+    · obtain ⟨_, _, h⟩ := mapV_from h1 p hp
+      obtain ⟨_, -, h⟩ := bind_ok.1 h
+      obtain ⟨_, -, h⟩ := bind_ok.1 h
+      cases h
       exact .inr (List.mem_filter.2 ⟨List.mem_append_right _ hg.ended, by simp [ho]⟩)
 
 theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {c : Cut} {y} (h : c.pieces served sql whole st = .ok y) (hg : st.Gone n)
@@ -529,6 +533,7 @@ theorem call_ends {sql : String} {st : Cutting} {gate : Option Nat} {c : ProcCal
   · rename_i known' texts frames e
     rw [e] at hf
     cases hf
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h
