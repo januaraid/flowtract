@@ -36,7 +36,7 @@ theorem Row.write_always : ∀ {ts : List SqlType}, ts.all SqlType.alwaysStored 
 /-- 意味: 文が、どのデータでも失敗しないことが、式の形だけから分かること。ビューは、読むテーブルの文の中で調べる。 -/
 def Node.quiet (vs : Views) : Node → Bool
   | .view .. => true
-  | .result q cols => ((vs.plan q).push []).quiet && cols.types.all SqlType.alwaysStored
+  | .result q cols => ((vs.plan q).push []).quiet && cols.gate.isNone && cols.types.all SqlType.alwaysStored
 
 /-! ## Cutting a list of statements -/
 
@@ -91,7 +91,7 @@ theorem StoredSteps.keep : ∀ {ns : Closure} {D : Decls} {vs : Views} {db : Dat
   | (n, .result q cols) :: ns, D, vs, db, hE, hf, ht, hn, h => fun ch => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
     refine ⟨(h ch).1, fun he => ⟨((h ch).2 he).1, fun t hp => ?_⟩⟩
-    have hs : ∀ r ∈ t, r.Delivered cols := fun r hr => Rel.answer_delivered (hE n) hf ht.1 r (hp.mem_iff.2 hr)
+    have hs : ∀ r ∈ t, r.Delivered cols := fun r hr => Rel.answer_delivered (hE n) hf (Delivery.pick_type ht.1.1 ht.1.2 db) r (hp.mem_iff.2 hr)
     obtain ⟨hn1, hn2⟩ := List.nodup_cons.1 hn
     refine (StoredSteps.keep (D := D.left n cols) (by rwa [Decls.left_contracts]) (fits_left hf fun hd r hr => (hs r hr).stored hd) ht.2 hn2
       (((h ch).2 he).2 t hp)).mono fun db' ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, fun m hm => ?_, fun m q' d hm => ?_⟩
@@ -121,7 +121,8 @@ theorem StoredSteps.quiet : ∀ {ns : Closure} {D : Decls} {vs : Views} {db : Da
   | (_, .view ..) :: _, _, _, _, h => by unfold StoredSteps; exact StoredSteps.quiet h
   | (_, .result ..) :: _, _, _, _, h => fun ch => by
     simp only [Closure.quiet, Node.quiet, Bool.and_eq_true] at h
-    exact ⟨Rel.quiet_risks _ h.1.1 _ _ _, fun _ => ⟨fun r _ e => Row.write_always h.1.2 r (Row.give_none.1 e), fun t _ => StoredSteps.quiet h.2⟩⟩
+    exact ⟨Delivery.picked (P := fun p => (p.push []).Risks _ _ _ ch _ _) (Rel.quiet_risks _ h.1.1.1 _ _ _)
+      fun g e => (by simp [e] at h), fun _ => ⟨fun r _ e => Row.write_always h.1.2 r (Row.give_none.1 e), fun t _ => StoredSteps.quiet h.2⟩⟩
 
 end
 end Closure
@@ -133,7 +134,7 @@ end Closure
 def Stage.made (n : String) : Stage → List (String × Delivery)
   | .result _ cols => [(n, cols)]
   | .view .. | .cached .. => []
-  | .script _ outs => outs.map fun o => (o.version, ⟨o.cols, false⟩)
+  | .script _ outs => outs.map fun o => (o.version, ⟨o.cols, false, none⟩)
   | .update u => [(after n, u.cols)]
 
 /-- 意味: ノードの後で参照できるビュー。どの場合にも同じである。 -/
@@ -200,20 +201,21 @@ variable {p : String → Branch}
 
 theorem closure_append (es fs : Stages) : closure (es ++ fs) p = closure es p ++ closure fs p := by simp [closure]
 
-/-- Every table a node makes for the later ones is made by a statement, in every case. -/
+/-- Every table a node makes for the later ones is made by a statement, in every case. The statement may have a condition of its own
+(`Gate`), which says nothing about the rows. -/
 theorem made_mem : ∀ {es : Stages} {D : Decls} {vs : Views}, typed D vs es = true → ∀ x ∈ es, ∀ b, ∀ o ∈ x.2.made x.1,
-    ∃ q, (o.1, Node.result q o.2) ∈ x.2.closure x.1 b
+    ∃ q g, (o.1, Node.result q { o.2 with gate := g }) ∈ x.2.closure x.1 b
   | [], _, _, _, _, hx, _, _, _ => nomatch hx
   | (n, x) :: rest, D, vs, h, y, hy, b, o, ho => by
     have seg : ∀ {s : Segment} {D₁ : Decls} {outs : List (String × List SqlType)}, s.ok D₁ vs outs = true → ∀ o ∈ outs,
-        ∃ q, (o.1, Node.result q o.2) ∈ s.closure := fun hs o ho => by
+        ∃ q g, (o.1, Node.result q ⟨o.2, false, g⟩) ∈ s.closure := fun hs o ho => by
       obtain ⟨z, hz, e⟩ := List.mem_map.1 ((Segment.ok_iff.1 hs).2 o ho)
       cases e
-      exact ⟨z.2.rel, List.mem_map.2 ⟨z, hz, rfl⟩⟩
+      exact ⟨z.2.rel, z.2.gate, List.mem_map.2 ⟨z, hz, rfl⟩⟩
     rcases List.mem_cons.1 hy with rfl | hr
     · cases x with
       | view | cached => cases ho
-      | result q cols => obtain rfl := List.mem_singleton.1 ho; exact ⟨q, List.mem_singleton.2 rfl⟩
+      | result q cols => obtain rfl := List.mem_singleton.1 ho; exact ⟨q, cols.gate, List.mem_singleton.2 rfl⟩
       | script s outs =>
         simp only [typed, Bool.and_eq_true] at h
         obtain ⟨o', ho', rfl⟩ := List.mem_map.1 ho
@@ -249,8 +251,8 @@ private theorem go_append {hand : List String} : ∀ {pre post : Stages} {vs : V
     exact go_append (pre := pre) h.2
 
 private theorem made_names {x : String × Stage} {b : Branch} {o : String × Delivery}
-    (h : ∃ q, (o.1, Node.result q o.2) ∈ x.2.closure x.1 b) : o.1 ∈ x.2.names x.1 :=
-  let ⟨_, h⟩ := h
+    (h : ∃ q g, (o.1, Node.result q { o.2 with gate := g }) ∈ x.2.closure x.1 b) : o.1 ∈ x.2.names x.1 :=
+  let ⟨_, _, h⟩ := h
   (Stage.closure_names x.1 b x.2 _ (List.mem_map.2 ⟨_, h, rfl⟩)).1
 
 private theorem mem_of_lookup {β : Type} : ∀ {l : List (String × β)} {n : String} {v : β}, l.lookup n = some v → (n, v) ∈ l
@@ -347,9 +349,9 @@ theorem steps {E : RunWorld} {D : Decls} {hand : List String} {Good : String →
           have m2 := (Stage.closure_names x.1 (p x.1) x.2 _ hm).1
           exact hn3 _ (List.mem_flatMap.2 ⟨y, hy, m1⟩) _ (List.mem_append_left _ m2) rfl
         · obtain rfl := List.mem_singleton.1 hy
-          obtain ⟨q, hq'⟩ := made_mem hw.types y (he ▸ List.mem_append_right _ List.mem_cons_self) (p y.1) o ho
-          obtain ⟨t, ht, hr⟩ := h4 o.1 q o.2 hq'
-          refine ⟨t, ht, hr, fun hh => ?_⟩
+          obtain ⟨q, g, hq'⟩ := made_mem hw.types y (he ▸ List.mem_append_right _ List.mem_cons_self) (p y.1) o ho
+          obtain ⟨t, ht, hr⟩ := h4 o.1 q _ hq'
+          refine ⟨t, ht, fun r h => (hr r h).ungated, fun hh => ?_⟩
           obtain ⟨t', ht', hg⟩ := h1 hh o ho
           cases ht.symm.trans ht'
           exact hg
@@ -379,7 +381,7 @@ theorem split_unique {n : String} : ∀ {es pre pre' post post' : Stages} {x x' 
 theorem hasTable_of_made {es : Stages} {D : Decls} (h : typed D [] es = true) {n m : String} {cols : Delivery}
     (hm : es.madeBy n m = some cols) : Closure.hasTable (es.closure p) m = true := by
   obtain ⟨x, hx, ho⟩ := Option.bind_eq_some_iff.1 hm
-  obtain ⟨q, hq⟩ := made_mem h (n, x) (mem_of_lookup hx) (p n) (m, cols) (mem_of_lookup ho)
+  obtain ⟨q, g, hq⟩ := made_mem h (n, x) (mem_of_lookup hx) (p n) (m, cols) (mem_of_lookup ho)
   exact List.any_eq_true.2 ⟨_, List.mem_flatMap.2 ⟨(n, x), mem_of_lookup hx, hq⟩, by simp [Node.isView]⟩
 
 end Stages

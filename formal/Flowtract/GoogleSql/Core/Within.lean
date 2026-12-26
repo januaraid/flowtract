@@ -137,6 +137,11 @@ theorem Rel.type_within {D D' : Decls} (h : D.Within D') : ∀ {q : Rel} {os ts 
     simp only [Rel.type?, Rel.type_within h hb]
     exact ite_eq_left ⟨Rel.type_within (h.set workName ts) hs, hd⟩
 
+theorem Delivery.typed_within {D D' : Decls} (h : D.Within D') {d : Delivery} (ht : d.typed D = true) : d.typed D' = true :=
+  Delivery.typed_iff.2 fun g hg =>
+    let ⟨h1, h2⟩ := Delivery.typed_iff.1 ht g hg
+    ⟨h.tables _ _ h1, fun b hb => h.tables _ _ (h2 b hb)⟩
+
 theorem Closure.typed_within : ∀ (nodes : Closure) {D D' : Decls} {vs : Views}, D.Within D' → Closure.typed D vs nodes = true →
     Closure.typed D' vs nodes = true
   | [], _, _, _, _, _ => rfl
@@ -145,6 +150,6 @@ theorem Closure.typed_within : ∀ (nodes : Closure) {D D' : Decls} {vs : Views}
     exact ⟨Rel.type_within h e.1, typed_within rest h e.2⟩
   | (n, .result q cols) :: rest, _, _, _, h, e => by
     simp only [Closure.typed, Bool.and_eq_true, decide_eq_true_eq] at e ⊢
-    exact ⟨Rel.type_within h e.1, typed_within rest (h.left n cols) e.2⟩
+    exact ⟨⟨Rel.type_within h e.1.1, Delivery.typed_within h e.1.2⟩, typed_within rest (h.left n cols) e.2⟩
 
 end Flowtract.GoogleSql.Core

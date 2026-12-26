@@ -258,6 +258,7 @@ def dataformStatement (strategy : Option String) (key : DeclaredKey) (partitionB
 意味: dbt の宣言から、更新の文を書くもとになる宣言を作る。`rest` は方法のほかの宣言、`partitions` は
 書かれた `partitions`（無ければ空）。`insert_overwrite` と `microbatch` では、分割の宣言が無ければ、書けない
 理由を持つ（dbt も実行時に失敗する）。`microbatch` のバッチ一つの文は、`insert_overwrite` の文と同じである。
+`copy_partitions` は、`partitions` を書かず、分割の列が整数でないときだけ書ける。
 
 例: 方式の宣言なし・`unique_key: ["id"]` は、キー `id` の `MERGE`。 -/
 def dbtStatement (strategy : Option String) (key : DeclaredKey) (partitions : List String)
@@ -269,11 +270,43 @@ def dbtStatement (strategy : Option String) (key : DeclaredKey) (partitions : Li
       match rest.partition with
       | none => .unknown (strategy.getD "" ++ " without partition_by")
       | some p =>
-        .dbt { rest with method := if partitions.isEmpty then .overwriteDynamic p else .overwriteStatic p partitions }
+        if rest.copied ∧ ¬ partitions.isEmpty then
+          .unknown "copy_partitions together with partitions: the rows of the query outside the listed partitions are not written"
+        else if rest.copied ∧ p.dataType = "int64" then
+          .unknown "copy_partitions with an int64 column: which partition a number names is not established"
+        else .dbt { rest with method := if partitions.isEmpty then .overwriteDynamic p else .overwriteStatic p partitions }
+    else if rest.copied then .unknown "copy_partitions with a strategy other than insert_overwrite and microbatch: dbt stops"
     else .dbt { rest with method := .merge (match key with
       | .columns (k :: ks) => .columns (k :: ks)
       | .text s => if s.isEmpty then .none else .expression s
       | _ => .none) }
+
+/-- 題名: パーティションを複製で置き換えるモデルの更新の文を書くのは、クエリの行の属するパーティションを置き換え、分割の列が整数でないときだけである
+
+変数:
+* `strategy`、`key`、`partitions`、`rest` — 成果物に書かれた宣言
+* `d` — 更新の文を書くもとになる宣言
+* `h` — その宣言から、文を書けること -/
+theorem dbtStatement_copied {strategy : Option String} {key : DeclaredKey} {partitions : List String} {rest d : DbtUpdate}
+    (h : dbtStatement strategy key partitions rest = .dbt d) (hc : rest.copied = true) :
+    (strategy = some "insert_overwrite" ∨ strategy = some "microbatch") ∧ partitions = [] ∧
+      ∃ p, rest.partition = some p ∧ p.dataType ≠ "int64" ∧ d = { rest with method := .overwriteDynamic p } := by
+  unfold dbtStatement at h
+  split at h
+  · cases h
+  · split at h
+    · rename_i hs
+      split at h
+      · cases h
+      · rename_i p hp
+        by_cases he : partitions.isEmpty
+        · by_cases hi : p.dataType = "int64"
+          · simp [hc, he, hi] at h
+          · rw [ite_eq_right (fun x => x.2 he), ite_eq_right (fun x => hi x.2), ite_eq_left he] at h
+            exact ⟨hs, by simpa using he, p, hp, hi, (UpdateStatement.dbt.inj h).symm⟩
+        · rw [ite_eq_left ⟨hc, he⟩] at h
+          cases h
+    · simp at h
 
 /-- 意味: 更新の宣言に、方法とキーのほかに文を変えるものが無いこと（行や更新先を絞る条件、更新する列の
 限定、列の違いの確認、`sql_header` のどれも無い）。 -/

@@ -130,10 +130,11 @@ reading_phrase stStageTable (q : Rel) (ts : List SqlType) : "{q}の結果（列�
 reading_phrase stStageView (q : Rel) (ts : List SqlType) : "{q}を定義とする、パイプラインの論理ビュー（列の型は{ts}）" := Core.Stage.view q ts
 reading_phrase stStageScript (s : Core.Segment) (outs : List Core.Output) : "文の並び{s}を順に実行する処理（後のノードが読めるテーブル：{outs}）"
   note "自分のテーブルの、実行の前の内容は読まない。後のノードが読めるテーブルが無ければ、文が成功することだけに意味がある。" := Core.Stage.script s outs
-reading_noun stMade : "スクリプトの文が作るテーブル" note "問い合わせと、結果の列の型の並び。" := Core.Made
+reading_noun stMade : "スクリプトの文が作るテーブル" note "問い合わせ、結果の列の型の並びと、あれば、文を実行する条件。" := Core.Made
 reading_phrase stMadeRel (m : Core.Made) : "{m}の問い合わせ" := m.rel
 reading_phrase stMadeCols (m : Core.Made) : "{m}の列の型" := m.cols
-reading_phrase stMadeMk (q : Rel) (ts : List SqlType) : "{q}の結果を行とする、スクリプトの文が作るテーブル（列の型は{ts}）" := Core.Made.mk q ts
+reading_phrase stMadeMk (q : Rel) (ts : List SqlType) (g : Option Core.Gate) :
+    "{q}の結果を行とする、スクリプトの文が作るテーブル（列の型は{ts}、文を実行する条件は{g}）" := Core.Made.mk q ts g
 reading_phrase stMadeNode (m : Core.Made) : "{m}を、閉包のノードとして書いたもの" := m.node
 reading_noun stOutput : "スクリプトの後に読めるテーブル" note "プロジェクトの中での名前、最後の内容が閉包の中で持つ名前、列の型の組。" := Core.Output
 reading_phrase stOutputTable (o : Core.Output) : "{o}の、プロジェクトの中での名前" := o.table

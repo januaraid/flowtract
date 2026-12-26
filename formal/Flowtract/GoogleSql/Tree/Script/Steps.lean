@@ -32,7 +32,7 @@ variable {T : Tables} {M : String → Meaning} {its : List (String × Item)}
 theorem put_written {m : Meaning} {q : Stmt} {res} (hq : q.asRead = false) : Written T m its q res ↔ Put q.types (Stmt.Ev m (seen T m its) q) res := by
   obtain ⟨o, s, _⟩ := q; cases hq; exact .rfl
 
-theorem nodes_table {n : String} {q : Stmt} {rest : List Node} {res} (hq : q.asRead = false) : Nodes.Ev T M its (⟨n, false, q⟩ :: rest) res ↔
+theorem nodes_table {n : String} {q : Stmt} {rest : List Node} {res} (hq : q.asRead = false) : Nodes.Ev T M its (⟨n, false, q, none⟩ :: rest) res ↔
     (∃ rows, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) ∧ Nodes.Ev T M ((n, .table rows) :: its) rest res) ∨
     ∃ e, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.error e) ∧ res = .error e := by
   constructor
@@ -120,8 +120,8 @@ theorem carries_one {n : String} {q : Stmt} {vers : List String} {E : Except Err
     (h1 : ∀ rows, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) → E (.ok (f rows)) ∧ (vers = [n] → f rows = [rows]))
     (h2 : ∀ rs, E (.ok rs) → ∃ rows, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) ∧ (vers = [n] → rs = [rows]))
     (h3 : (∃ e, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.error e)) ↔ ∃ e, E (.error e)) :
-    Carries T M its [⟨n, false, q⟩] vers E := by
-  have hx : ∀ {rows rs}, (vers = [n] → rs = [rows]) → Extra ([(⟨n, false, q⟩ : Node)].map (·.name)) vers rs [(n, .table rows)] := by
+    Carries T M its [⟨n, false, q, none⟩] vers E := by
+  have hx : ∀ {rows rs}, (vers = [n] → rs = [rows]) → Extra ([(⟨n, false, q, none⟩ : Node)].map (·.name)) vers rs [(n, .table rows)] := by
     intro rows rs h
     refine ⟨fun e he => ?_, fun v hv' => ?_⟩
     · cases List.mem_singleton.1 he; exact ⟨by simp, _, rfl⟩
@@ -175,7 +175,7 @@ theorem dml_put {m : Meaning} {T : Tables} {t : Target} {d : Dml} {q : Stmt} (hq
 
 theorem carries_put {n : String} {q : Stmt} {t : Target} {d : Dml} (hq : q.asRead = false)
     (h : Alike (Put q.types (Stmt.Ev (M n) (seen T (M n) its) q)) (Dml.Put (M n) (.mk (seen T (M n) its) []) t d)) :
-    Carries T M its [⟨n, false, q⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.dml t d)) := by
+    Carries T M its [⟨n, false, q, none⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.dml t d)) := by
   refine carries_one hq (.inl rfl) (fun rows => [rows]) (fun rows h1 => ⟨.dml ((h.1 _).1 h1), fun _ => rfl⟩) (fun rs h1 => ?_) ?_
   · cases h1 with | dml h1 => exact ⟨_, (h.1 _).2 h1, fun _ => rfl⟩
   · rw [h.2]
@@ -343,18 +343,18 @@ theorem put_single {m : Meaning} {T : Tables} {q : Stmt} (hs : q.scan.single = t
 variable {n : String} {q : Stmt}
 
 theorem create_carries {name : String} {md : CreateMode} {p : Bool} (hk : q.kept = true) :
-    Carries T M its [⟨n, false, q⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.create name md p q)) := by
+    Carries T M its [⟨n, false, q, none⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.create name md p q)) := by
   refine carries_one (Stmt.kept_stored hk) (.inl rfl) (fun rows => [rows]) (fun rows h1 => ⟨.create h1, fun _ => rfl⟩) (fun rs h1 => ?_) ?_
   · cases h1 with | create h1 => exact ⟨_, h1, fun _ => rfl⟩
   · exact exists_congr fun e => ⟨.createErr, fun h1 => by cases h1; assumption⟩
 
-theorem query_carries (hk : q.kept = true) : Carries T M its [⟨n, false, q⟩] [] (Command.Ev (M n) (seen T (M n) its) (.query q)) := by
+theorem query_carries {b : Bool} (hk : q.kept = true) : Carries T M its [⟨n, false, q, none⟩] [] (Command.Ev (M n) (seen T (M n) its) (.query b q)) := by
   refine carries_one (Stmt.kept_stored hk) (.inr rfl) (fun _ => []) (fun rows h1 => ⟨.query h1, fun h => by cases h⟩) (fun rs h1 => ?_) ?_
   · cases h1 with | query h1 => exact ⟨_, h1, fun h => by cases h⟩
   · exact exists_congr fun e => ⟨.queryErr, fun h1 => by cases h1; assumption⟩
 
 theorem empty_carries {name : String} {md : CreateMode} {p : Bool} {cs : List Col} :
-    Carries T M its [⟨n, false, stmtOf cs (noRows cs)⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.empty name md p cs)) := by
+    Carries T M its [⟨n, false, stmtOf cs (noRows cs), none⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.empty name md p cs)) := by
   have h := (truncate_agree (M := M n) (T := seen T (M n) its) (t := ⟨name, cs, []⟩)).put (ts := (stmtOf cs (noRows cs)).types)
   have h1 : ∀ rows, Put (stmtOf cs (noRows cs)).types (Dml.Ev (M n) (.mk (seen T (M n) its) []) ⟨name, cs, []⟩ .truncate) (.ok rows) ↔ rows = [] := by
     intro rows
@@ -374,7 +374,7 @@ theorem empty_carries {name : String} {md : CreateMode} {p : Bool} {cs : List Co
     exact ⟨fun h3 => absurd h3 h2, fun ⟨e, h3⟩ => by cases h3⟩
 
 theorem set_carries_one {name : String} (hk : q.kept = true) (hs : q.scan.single = true) (hl : q.output.length = 1) :
-    Carries T M its [⟨n, false, q⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.set [name] q)) := by
+    Carries T M its [⟨n, false, q, none⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.set [name] q)) := by
   have key : ∀ {rows}, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) → ∃ a, rows = [[a]] := by
     intro rows h
     obtain ⟨v, rfl, h1, _⟩ := put_single hs h
@@ -496,7 +496,7 @@ theorem kept_types {q : Stmt} (h : q.kept = true) : q.types.length = q.output.le
 
 theorem set_carries {h : String} {vers names : List String} (hk : q.kept = true) (hs : q.scan.single = true) (hl : q.output.length = names.length)
     (hv : vers.length = names.length) (hn : (h :: vers).Nodup) :
-    Carries T M its (⟨h, false, q⟩ :: (vers.zip q.output).zipIdx.map (nth h)) vers (Command.Ev (M h) (seen T (M h) its) (.set names q)) := by
+    Carries T M its (⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h)) vers (Command.Ev (M h) (seen T (M h) its) (.set names q)) := by
   obtain ⟨hh, hvn⟩ := List.nodup_cons.1 hn
   have hty := kept_types hk
   let ps := (vers.zip q.output).zipIdx
@@ -522,7 +522,7 @@ theorem set_carries {h : String} {vers names : List String} (hk : q.kept = true)
       have h6 : vs[p.2]? = some (vs[p.2]'(by rw [h1]; exact hlt)) := List.getElem?_eq_getElem _
       exact ⟨fun he => hh (he ▸ List.mem_of_getElem? h3), _, _, h6, ht.trans h5, write_at h2 h6 h5⟩
   have hx : ∀ {vs : Row}, vs.length = q.output.length →
-      Extra ((⟨h, false, q⟩ :: ps.map (nth h) : List Node).map (·.name)) vers (vs.map fun v => [[v]]) (ex vs ++ [(h, .table [vs])]) := by
+      Extra ((⟨h, false, q, none⟩ :: ps.map (nth h) : List Node).map (·.name)) vers (vs.map fun v => [[v]]) (ex vs ++ [(h, .table [vs])]) := by
     intro vs h1
     have hnames : (ps.map (nth h)).map (·.name) = vers := by rw [List.map_map]; exact hp1
     refine ⟨fun e he => ?_, fun v hv' => ?_⟩
@@ -568,137 +568,225 @@ theorem set_carries {h : String} {vers names : List String} (hk : q.kept = true)
 
 /-! ## ASSERT -/
 
-theorem assert_carries (hs : q.scan.single = true) (hl : q.output.length = 1) :
-    Carries T M its [⟨n, false, assertStmt q⟩] [] (Command.Ev (M n) (seen T (M n) its) (.assert q)) := by
-  obtain ⟨⟨nm, v⟩, hq⟩ := List.length_eq_one_iff.1 hl
-  let b := above (v.id :: q.scan.head.all.map (·.id))
-  let bad := new b "bad" boolT
-  let guard := new (b + 1) "guard" intT
-  let ck := ifE boolT (at_ v) no yes
-  let s1 := q.scan.plus [(bad, ck)]
-  have hst : assertStmt q = stmtOf [guard] (s1.plus [(guard, failIf (b + 2) bad)]) := by
-    unfold assertStmt; rw [hq]; rfl
-  let x : Ctx := .mk (seen T (M n) its) []
-  have hout : ∀ {r : Asn} {w}, r v.id = some w → [r].mapM (Asn.vals · (q.output.map (·.2.id))) = some [[w]] := by
-    intro r w h; simp [hq, List.mapM_cons, Asn.vals, h]
-  have hv : ∀ {w}, Stmt.Ev (M n) (seen T (M n) its) q (.ok [[w]]) ↔ ∃ r, Scan.Ev (M n) x .empty q.scan (.ok [r]) ∧ r v.id = some w := by
-    intro w
-    constructor
-    · intro h
-      cases h with
-      | @rows l vs _ h1 h2 h3 =>
-        obtain ⟨r, rfl⟩ := List.length_eq_one_iff.1 (single_length hs h1)
-        refine ⟨r, h1, ?_⟩
-        cases h4 : r v.id with
-        | none => simp [hq, List.mapM_cons, Asn.vals, h4] at h2
-        | some u => rw [hout h4] at h2; cases h2; have := List.perm_singleton.1 h3; simp_all
-    · rintro ⟨r, h1, h2⟩; exact .rows h1 (hout h2) (.refl _)
-  have hck : ∀ {r : Asn} {w}, r v.id = some w → ∀ {res}, Expr.Ev (M n) x .empty r ck res ↔
-      res = .ok (some (.bool (!decide (w = some (.bool true))))) ∨ (w.isBoolish = false ∧ res = .error .typeMismatch) := by
-    intro r w h res
-    rw [if_known (is_at h)]
-    have : ¬ EarlyErr (M n) x .empty r [at_ v, no, yes] res := quiet_early quiet_bools
-    by_cases hw : w = some (.bool true)
-    · simp only [hw, ite_true, is_no res, this, or_false]; simp
-    · simp only [hw, ite_false, is_yes res, this, or_false]; simp
-  have known : ∀ {r : Asn} {res}, Expr.Ev (M n) x .empty r ck res → ∃ w, r v.id = some w := by
-    intro r res h
-    have hc : ∀ {res}, Expr.Ev (M n) x .empty r (at_ v) res → ∃ w, r v.id = some w := fun h => by cases h; exact ⟨_, by assumption⟩
-    rcases if_iff.1 h with h | ⟨_, h, _⟩ | ⟨_, h, _⟩ | ⟨_, h, _⟩ | h
-    · exact hc h.1
-    · exact hc h
-    · exact hc h
-    · exact hc h
-    · exact absurd h (quiet_early quiet_bools)
-  have hbad : bad.id ∈ (hd (q.scan.head.all ++ [bad])).ids := mem_ids.2 ⟨bad, by simp, rfl, rfl⟩
-  have hguard : guard.id ∈ (hd (s1.head.all ++ [guard])).ids := mem_ids.2 ⟨guard, by simp, rfl, rfl⟩
-  let r1 := fun (r : Asn) (u : Value) => (r.with (.of [bad.id] [u])).only (hd (q.scan.head.all ++ [bad])).ids
-  have hr1 : ∀ r u, r1 r u bad.id = some u := fun r u => by
-    show Asn.only _ _ _ = _
-    rw [only_of hbad]; simp [Asn.with, Asn.of]
-  have s1ok : ∀ {l'}, Scan.Ev (M n) x .empty s1 (.ok l') ↔ ∃ r u, Scan.Ev (M n) x .empty q.scan (.ok [r]) ∧ Expr.Ev (M n) x .empty r ck (.ok u) ∧ l' = [r1 r u] := by
-    intro l'
-    rw [plus_ok]
-    constructor
-    · rintro ⟨l, h1, qs, rfl, h2, rfl⟩
-      obtain ⟨p, rfl⟩ := List.length_eq_one_iff.1 ((List.length_map ..).symm.trans (single_length hs h1))
-      exact ⟨p.1, p.2, h1, h2 p (by simp), rfl⟩
-    · rintro ⟨r, u, h1, h2, rfl⟩
-      exact ⟨_, h1, [(r, u)], rfl, by simpa using h2, rfl⟩
-  have hg : ∀ {r u res}, Expr.Ev (M n) x .empty (r1 r u) (failIf (b + 2) bad) res ↔ res = if u = some (.bool true) then .error .manyRows else .ok none :=
-    fun {r u} => failIf_ev (hr1 r u)
-  have hg1 : ∀ r u, ((r1 r u).with (.of [guard.id] [none])).only (hd (s1.head.all ++ [guard])).ids guard.id = some none := fun r u => by
+/-- The one row of a helper table. -/
+theorem helper_row {m : Meaning} {T : Tables} {h : String} {a : Value} (hT : ∀ r, T h r ↔ r = .ok [store [a]]) {c : Col} {ty : SqlType} (hty : c.type.sql? = some ty) {res} :
+    Scan.Ev m (.mk T []) .empty (.table ⟨[c], false, []⟩ h "" [0]) res ↔ res = .ok [Asn.of [c.id] [a]] := by
+  have hc : kept [c] = [c] := AllKept.kept (by simpa [AllKept] using (by simp [hty] : c.type.sql?.isSome = true))
+  have hh : Head.ids ⟨[c], false, []⟩ = [c.id] := by simp only [Head.ids, Head.cols, hc, List.map_cons, List.map_nil]
+  have hat : (Head.mk [c] false []).at [0] = [0] := by simp [Head.at, hty]
+  have hst : store [a] 0 = some a := rfl
+  constructor
+  · intro h1
+    cases h1 with
+    | table h4 h5 h6 =>
+      cases (hT _).1 h4
+      rw [hat] at h5
+      simp only [List.mapM_cons, List.mapM_nil, hst, Option.pure_def, Option.bind_eq_bind, Option.bind_some, Option.some.injEq] at h5
+      subst h5
+      rw [hh] at h6
+      cases List.perm_singleton.1 h6; rfl
+    | tableErr h4 => cases (hT _).1 h4
+    | input h4 _ => simp [Scan.inputs] at h4
+  · rintro rfl
+    refine .table ((hT _).2 rfl) (rows := [[a]]) ?_ ?_
+    · rw [hat]; simp [List.mapM_cons, hst]
+    · rw [hh]; exact .refl _
+
+/-- The check of a settled value: no error exactly where it is TRUE. -/
+theorem check_ev {m : Meaning} {T : Tables} (hP : Helpers m) {h : String} {a : Value} (hT : ∀ r, T h r ↔ r = .ok [store [a]]) {c : String × Col} {ty : SqlType}
+    (hty : c.2.type.sql? = some ty) :
+    (∀ rows, Put (checkStmt h c.2).types (Stmt.Ev m T (checkStmt h c.2)) (.ok rows) ↔ rows = [[none]] ∧ a = some (.bool true)) ∧
+      ((∃ e, Put (checkStmt h c.2).types (Stmt.Ev m T (checkStmt h c.2)) (.error e)) ↔ a ≠ some (.bool true)) := by
+  obtain ⟨nm, c⟩ := c
+  let guard := new (c.id + 1) guardColumn intT
+  let r := Asn.of [c.id] [a]
+  have hs : ∀ {res}, Scan.Ev m (.mk T []) .empty (.table ⟨[c], false, []⟩ h "" [0]) res ↔ res = .ok [r] := helper_row hT hty
+  have hr : r c.id = some a := by simp [r, Asn.of]
+  have hf : ∀ {res}, Expr.Ev m (.mk T []) .empty r (.call (fn "GoogleSQL:error") intT [untrue]) res ↔ res = .error .argument := by
+    intro res
+    have hu : Is m (.mk T []) .empty r untrue (some (.str "the condition is not TRUE")) := is_lit rfl
+    rw [call_is (by decide) (fun _ _ _ => hP.form _ _ _ _ (by simp)) (fun x hx => by cases List.mem_singleton.1 hx; rfl) (each_one hu), hP.error]
+  have quiet : ∀ x ∈ [at_ c, nullOf guard, .call (fn "GoogleSQL:error") intT [untrue]], Calm m x := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    exact ⟨quiet_col, quiet_lit, quiet_call (hP.apart _ (by simp)) fun x hx => by cases List.mem_singleton.1 hx; exact quiet_lit⟩
+  have hv : ∀ {res}, Expr.Ev m (.mk T []) .empty r (ifE intT (at_ c) (nullOf guard) (.call (fn "GoogleSQL:error") intT [untrue])) res ↔
+      (a = some (.bool true) ∧ res = .ok none) ∨ (a ≠ some (.bool true) ∧ (res = .error .argument ∨ a.isBoolish = false ∧ res = .error .typeMismatch)) := by
+    intro res
+    rw [if_known (is_at hr)]
+    have : ¬ EarlyErr m (.mk T []) .empty r [at_ c, nullOf guard, .call (fn "GoogleSQL:error") intT [untrue]] res := quiet_early quiet
+    by_cases ha : a = some (.bool true)
+    · subst ha; simp [is_null guard res, this, Core.Value.isBoolish]
+    · simp [ha, hf, this]
+  have hst : checkStmt h c = stmtOf [guard] (Scan.plus (.table ⟨[c], false, []⟩ h "" [0]) [(guard, ifE intT (at_ c) (nullOf guard) (.call (fn "GoogleSQL:error") intT [untrue]))]) := rfl
+  have hguard : guard.id ∈ (hd (Head.all ⟨[c], false, []⟩ ++ [guard])).ids := mem_ids.2 ⟨guard, by simp, rfl, rfl⟩
+  have hg : ∀ v, ((r.with (.of [guard.id] [v])).only (hd (Head.all ⟨[c], false, []⟩ ++ [guard])).ids) guard.id = some v := fun v => by
     rw [only_of hguard]; simp [Asn.with, Asn.of]
-  have hg2 : ∀ r u, [((r1 r u).with (.of [guard.id] [none])).only (hd (s1.head.all ++ [guard])).ids].mapM (Asn.vals · ([guard].map (·.id))) = some [[none]] :=
-    fun r u => by simp [List.mapM_cons, Asn.vals, hg1]
-  have ok : ∀ rows, Stmt.Ev (M n) (seen T (M n) its) (assertStmt q) (.ok rows) ↔
-      rows = [[none]] ∧ Stmt.Ev (M n) (seen T (M n) its) q (.ok [[some (.bool true)]]) := by
+  have h9 : [((r.with (.of [guard.id] [none])).only (hd (Head.all ⟨[c], false, []⟩ ++ [guard])).ids)].mapM (Asn.vals · ([guard].map (·.id))) = some [[none]] := by
+    simp only [List.mapM_cons, List.mapM_nil, List.map_cons, List.map_nil, Asn.vals, hg]; rfl
+  have ok : ∀ rows, Stmt.Ev m T (checkStmt h c) (.ok rows) ↔ rows = [[none]] ∧ a = some (.bool true) := by
     intro rows
-    rw [hst, stmt_ok, hv]
+    rw [hst, stmt_ok]
     constructor
     · rintro ⟨us, ⟨l, h1, h2⟩, h3⟩
       obtain ⟨l1, h4, qs, h5, h6, rfl⟩ := plus_ok.1 h1
-      obtain ⟨r, u, h7, h8, rfl⟩ := s1ok.1 h4
+      cases hs.1 h4
       obtain ⟨p, rfl⟩ := List.length_eq_one_iff.1 ((List.length_map ..).symm.trans (congrArg List.length h5))
       obtain ⟨p1, p2⟩ := p
-      cases h5
-      have h9 := hg.1 (h6 _ List.mem_cons_self)
-      split at h9
-      · cases h9
-      · rename_i hu
-        cases h9
-        obtain ⟨w, h10⟩ := known h8
-        rcases (hck h10).1 h8 with h11 | ⟨_, h11⟩
-        · cases h11
-          have hw : w = some (.bool true) := by simpa using hu
-          rw [hw] at h10
-          cases (hg2 r _).symm.trans h2
-          exact ⟨List.perm_singleton.1 h3, r, h7, h10⟩
-        · cases h11
-    · rintro ⟨rfl, r, h1, h2⟩
-      refine ⟨[[none]], ⟨_, plus_ok.2 ⟨_, s1ok.2 ⟨r, _, h1, (hck h2).2 (.inl rfl), rfl⟩, [(r1 r _, none)], rfl, ?_, rfl⟩, ?_⟩, .refl _⟩
-      · intro p hp; cases List.mem_singleton.1 hp; exact hg.2 (by simp)
-      · simp [List.mapM_cons, Asn.vals, hg1]
-  have err : (∃ e, Stmt.Ev (M n) (seen T (M n) its) (assertStmt q) (.error e)) ↔ ∃ e, Command.Ev (M n) (seen T (M n) its) (.assert q) (.error e) := by
-    rw [hst]
-    simp only [stmt_err]
+      have h5 : p1 = r := by simpa using h5
+      subst h5
+      rcases hv.1 (h6 _ List.mem_cons_self) with ⟨h7, h8⟩ | ⟨_, h8 | ⟨_, h8⟩⟩ <;> cases h8
+      cases h9.symm.trans h2
+      exact ⟨List.perm_singleton.1 h3, h7⟩
+    · rintro ⟨rfl, h1⟩
+      refine ⟨[[none]], ⟨_, plus_ok.2 ⟨_, hs.2 rfl, [(r, none)], rfl, ?_, rfl⟩, ?_⟩, .refl _⟩
+      · intro p hp; cases List.mem_singleton.1 hp; exact hv.2 (.inl ⟨h1, rfl⟩)
+      · exact h9
+  have hw : writeAll (checkStmt h c).types [[none]] = some [[none]] := rfl
+  refine ⟨fun rows => ?_, ?_⟩
+  · rw [put_ok]
+    constructor
+    · rintro ⟨_, h1, h2⟩
+      obtain ⟨rfl, h3⟩ := (ok _).1 h1
+      rw [hw] at h2; cases h2
+      exact ⟨rfl, h3⟩
+    · rintro ⟨rfl, h1⟩; exact ⟨_, (ok _).2 ⟨rfl, h1⟩, hw⟩
+  · rw [put_err]
+    constructor
+    · rintro (⟨e, h1⟩ | ⟨_, h1, h2⟩)
+      · rw [hst, stmt_err] at h1
+        rcases plus_err.1 h1 with h1 | ⟨l, h1, x, h2, h3⟩
+        · cases hs.1 h1
+        · cases hs.1 h1
+          cases List.mem_singleton.1 h2
+          rcases hv.1 h3 with ⟨_, h4⟩ | ⟨h4, _⟩
+          · cases h4
+          · exact h4
+      · rw [((ok _).1 h1).1, hw] at h2; cases h2
+    · intro h1
+      refine .inl ⟨.argument, ?_⟩
+      rw [hst, stmt_err]
+      exact plus_err.2 (.inr ⟨_, hs.2 rfl, r, List.mem_singleton.2 rfl, hv.2 (.inr ⟨h1, .inl rfl⟩)⟩)
+
+/-- Writing a value neither makes nor loses the value TRUE. -/
+theorem datum_write_true {d d' : Core.Datum} {t : SqlType} (h : d.write t = some d') : d' = .bool true ↔ d = .bool true := by
+  unfold Core.Datum.write at h
+  split at h
+  · cases h; simp
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; simp
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; simp
+  · cases h; rfl
+
+/-- Writing a value into a table neither makes nor loses the value TRUE. -/
+theorem write_true {w a : Value} {ts : List SqlType} (h : Row.write [w] ts = some [a]) : a = some (.bool true) ↔ w = some (.bool true) := by
+  cases ts with
+  | nil => simp only [Row.write, Core.Datum.writeFields, Option.some.injEq, List.cons.injEq, and_true] at h; rw [h]
+  | cons t ts =>
+    cases w with
+    | none =>
+      simp only [Row.write, Core.Datum.writeFields, Option.map_some, Option.some.injEq, List.cons.injEq, and_true] at h
+      subst h
+      unfold Core.SqlType.writtenNull; split <;> simp
+    | some d =>
+      simp only [Row.write, Core.Datum.writeFields] at h
+      split at h
+      · rename_i d' xs' h1 h2
+        cases h2; cases h
+        simpa using datum_write_true h1
+      · cases h
+
+/-- Its value has a table of its own, so the check sees the value and nothing else. -/
+theorem assert_carries (hP : ∀ n, Helpers (M n)) (hk : q.kept = true) (hs : q.scan.single = true) (hl : q.output.length = 1) :
+    Carries T M its [⟨n, false, q, none⟩, checkNode n (q.output.headD ("", new 0 "" boolT))] [] (Command.Ev (M n) (seen T (M n) its) (.assert q)) := by
+  obtain ⟨c, hq⟩ := List.length_eq_one_iff.1 hl
+  have hr := Stmt.kept_stored hk
+  obtain ⟨ty, hty⟩ : ∃ ty, c.2.type.sql? = some ty := by
+    simp only [Stmt.kept, Bool.and_eq_true, List.all_eq_true] at hk
+    exact Option.isSome_iff_exists.1 (hk.2 c (by simp [hq]))
+  have ht : q.types = [ty] := by simp [Stmt.types, hq, hty]
+  rw [hq, List.headD_cons]
+  have one : ∀ {rows}, Put q.types (Stmt.Ev (M n) (seen T (M n) its) q) (.ok rows) → ∃ a w, rows = [[a]] ∧ Row.write [a] [ty] = some [a] ∧
+      Stmt.Ev (M n) (seen T (M n) its) q (.ok [[w]]) ∧ (a = some (.bool true) ↔ w = some (.bool true)) := by
+    intro rows h
+    obtain ⟨res, h1, h2⟩ := put_ok.1 h
+    obtain ⟨v, rfl, h3⟩ := stmt_single hs h1
+    obtain ⟨w, rfl⟩ := List.length_eq_one_iff.1 (h3.trans hl)
+    simp only [writeAll, List.mapM_cons, List.mapM_nil, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff] at h2
+    obtain ⟨r, h4, _, h5, h6⟩ := h2
+    cases h5; cases h6
+    obtain ⟨a, rfl⟩ := List.length_eq_one_iff.1 (written_len h4)
+    exact ⟨a, w, rfl, ht ▸ Core.Row.write_again h4, h1, write_true h4⟩
+  have chk : ∀ {a : Value} {res}, Nodes.Ev T M ((n, .table [[a]]) :: its) [checkNode n c] (.ok res) ↔
+      a = some (.bool true) ∧ res = [(checkName n c.1, .table [[none]]), (n, .table [[a]])] ++ its := by
+    intro a res
+    have h1 := (check_ev (T := seen T (M (checkName n c.1)) ((n, .table [[a]]) :: its)) (hP (checkName n c.1)) (h := n) (c := c) (fun r => seen_table (rows := [[a]]) (by simp [List.lookup])) hty).1
+    refine (nodes_table rfl).trans ⟨?_, ?_⟩
+    · rintro (⟨rows, h2, h3⟩ | ⟨_, _, h3⟩)
+      · obtain ⟨rfl, h4⟩ := (h1 _).1 h2
+        cases nodes_nil.1 h3
+        exact ⟨h4, rfl⟩
+      · cases h3
+    · rintro ⟨h2, rfl⟩
+      exact .inl ⟨_, (h1 _).2 ⟨rfl, h2⟩, .nil⟩
+  have bad : ∀ {a : Value}, (∃ e, Nodes.Ev T M ((n, .table [[a]]) :: its) [checkNode n c] (.error e)) ↔ a ≠ some (.bool true) := by
+    intro a
+    have h1 := (check_ev (T := seen T (M (checkName n c.1)) ((n, .table [[a]]) :: its)) (hP (checkName n c.1)) (h := n) (c := c) (fun r => seen_table (rows := [[a]]) (by simp [List.lookup])) hty).2
+    rw [← h1]
     constructor
     · rintro ⟨e, h⟩
-      rcases plus_err.1 h with h | ⟨l, h1, r', h2, h3⟩
-      · rcases plus_err.1 h with h | ⟨l, h1, r, h2, h3⟩
-        · exact ⟨e, .assertErr (.err h)⟩
-        · obtain ⟨r0, rfl⟩ := List.length_eq_one_iff.1 (single_length hs h1)
-          cases List.mem_singleton.1 h2
-          obtain ⟨w, h4⟩ := known h3
-          rcases (hck h4).1 h3 with h5 | ⟨h5, _⟩
-          · cases h5
-          · exact ⟨_, .assertFails (hv.2 ⟨r, h1, h4⟩) (by rintro rfl; cases h5)⟩
-      · obtain ⟨r, u, h4, h5, rfl⟩ := s1ok.1 h1
-        cases List.mem_singleton.1 h2
-        have h6 := hg.1 h3
-        split at h6
-        · rename_i hu
-          subst hu
-          obtain ⟨w, h7⟩ := known h5
-          rcases (hck h7).1 h5 with h8 | ⟨_, h8⟩
-          · refine ⟨_, .assertFails (hv.2 ⟨r, h4, h7⟩) ?_⟩
-            rintro rfl; simp at h8
-          · cases h8
-        · cases h6
-    · rintro ⟨e, h⟩
-      cases h with
-      | assertFails h1 h2 =>
-        obtain ⟨r, h3, h4⟩ := hv.1 h1
-        exact ⟨_, plus_err.2 (.inr ⟨_, s1ok.2 ⟨r, _, h3, (hck h4).2 (.inl rfl), rfl⟩, _, List.mem_singleton.2 rfl, hg.2 (by simp [h2]; rfl)⟩)⟩
-      | assertErr h1 => exact ⟨e, plus_err.2 (.inl (plus_err.2 (.inl (stmt_err.1 h1))))⟩
-  have hw : writeAll (assertStmt q).types [[none]] = some [[none]] := by rw [hst]; rfl
-  refine carries_one rfl (.inr rfl) (fun _ => []) (fun rows h1 => ⟨?_, fun h => by cases h⟩) (fun rs h1 => ?_) ?_
-  · obtain ⟨_, h2, _⟩ := put_ok.1 h1; exact .assert ((ok _).1 h2).2
-  · cases h1 with | assert h1 => exact ⟨_, put_ok.2 ⟨_, (ok _).2 ⟨rfl, h1⟩, hw⟩, fun h => by cases h⟩
-  · rw [put_err, err]
-    refine or_iff_left_iff_imp.2 ?_
-    rintro ⟨_, h1, h2⟩
-    rw [((ok _).1 h1).1, hw] at h2; cases h2
+      rcases (nodes_table rfl).1 h with ⟨_, _, h3⟩ | ⟨e, h2, _⟩
+      · cases nodes_nil.1 h3
+      · exact ⟨e, h2⟩
+    · rintro ⟨e, h⟩; exact ⟨e, (nodes_table rfl).2 (.inr ⟨e, h, rfl⟩)⟩
+  constructor
+  · intro its' h1
+    rcases (nodes_table hr).1 h1 with ⟨rows, h2, h3⟩ | ⟨_, _, h3⟩
+    · obtain ⟨a, w, rfl, h4, h5, h6⟩ := one h2
+      obtain ⟨h7, rfl⟩ := chk.1 h3
+      refine ⟨[], _, .assert (h6.1 h7 ▸ h5), rfl, ⟨fun e he => ?_, fun v hv => by cases hv⟩⟩
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl <;> exact ⟨by simp [checkNode, checkName], _, rfl⟩
+    · cases h3
+  · intro rs h1
+    cases h1 with
+    | assert h1 =>
+      have hw : Row.write [some (.bool true)] [ty] = some [some (.bool true)] := by
+        simp only [Row.write, Core.Datum.writeFields, Core.Datum.write]
+      refine ⟨[(checkName n c.1, .table [[none]]), (n, .table [[some (.bool true)]])],
+        (nodes_table hr).2 (.inl ⟨_, put_ok.2 ⟨_, h1, by simp [writeAll, ht, hw]⟩, chk.2 ⟨rfl, rfl⟩⟩), ⟨fun e he => ?_, fun v hv => by cases hv⟩⟩
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl <;> exact ⟨by simp [checkNode, checkName], _, rfl⟩
+  · constructor
+    · rintro ⟨e, h1⟩
+      rcases (nodes_table hr).1 h1 with ⟨rows, h2, h3⟩ | ⟨e, h2, _⟩
+      · obtain ⟨a, w, rfl, h4, h5, h6⟩ := one h2
+        exact ⟨_, .assertFails h5 fun h => bad.1 ⟨e, h3⟩ (h6.2 h)⟩
+      · rcases put_err.1 ⟨e, h2⟩ with ⟨e, h2⟩ | ⟨res, h2, h3⟩
+        · exact ⟨e, .assertErr h2⟩
+        · obtain ⟨v, rfl, h4⟩ := stmt_single hs h2
+          obtain ⟨w, rfl⟩ := List.length_eq_one_iff.1 (h4.trans hl)
+          refine ⟨_, .assertFails h2 ?_⟩
+          rintro rfl
+          have hw : Row.write [some (.bool true)] [ty] = some [some (.bool true)] := by
+            simp only [Row.write, Core.Datum.writeFields, Core.Datum.write]
+          simp [writeAll, ht, hw] at h3
+    · rintro ⟨e, h1⟩
+      cases h1 with
+      | @assertFails _ v h2 h3 =>
+        cases h4 : writeAll q.types [[v]] with
+        | none =>
+          obtain ⟨e, h5⟩ := put_err.2 (.inr ⟨_, h2, h4⟩)
+          exact ⟨e, (nodes_table hr).2 (.inr ⟨e, h5, rfl⟩)⟩
+        | some rows =>
+          have h5 := put_ok.2 ⟨_, h2, h4⟩
+          obtain ⟨a, w, rfl, h6, _, _⟩ := one h5
+          simp only [writeAll, ht, List.mapM_cons, List.mapM_nil, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff] at h4
+          obtain ⟨r, h7, _, h8, h9⟩ := h4
+          cases h8; cases h9
+          obtain ⟨e, h8⟩ := bad.2 fun h => h3 ((write_true h7).1 h)
+          exact ⟨e, (nodes_table hr).2 (.inl ⟨_, h5, h8⟩)⟩
+      | assertErr h2 =>
+        obtain ⟨e, h3⟩ := put_err.2 (.inl ⟨e, h2⟩)
+        exact ⟨e, (nodes_table hr).2 (.inr ⟨e, h3, rfl⟩)⟩
 
 /-! ## Every statement -/
 
@@ -706,14 +794,14 @@ theorem assert_carries (hs : q.scan.single = true) (hl : q.output.length = 1) :
 def Fits (ts : List SqlType) (C : Except Err (List Stored) → Prop) : Prop :=
   ∀ l, C (.ok l) → ∀ r ∈ l, ∀ vs : Row, vs.length = ts.length → (∀ i < ts.length, r i = vs[i]?) → Row.write vs ts = some vs
 
-/-- 題名: 文のノードには、その文に許される結果がちょうど許される
+/-- 題名: 条件の付いていない文のノードには、その文に許される結果がちょうど許される
 
 変数:
 * `c` — 文
 * `vers` — 書くテーブルの新しい版の名前
 * `h` — 補助のノードの名前
 * `its` — それまでに実行したノードの内容 -/
-theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List String} {h : String} (hc : c.sound = true) (hd : ∀ n q, c ≠ .drop n q)
+theorem plain_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List String} {h : String} (hc : c.sound = true) (hd : ∀ n q, c ≠ .drop n q) (hu : ∀ f d, c ≠ .gated f d)
     (hv : vers.length = c.writes.length) (hnd : ((c.nodes vers h).1.map (·.name)).Nodup)
     (hon : c.only (fun n => !((c.nodes vers h).1.map (·.name)).contains n) = true)
     (hw : Core.workName ∉ (c.nodes vers h).1.map (·.name))
@@ -730,14 +818,15 @@ theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List S
   | create _ _ _ q => obtain ⟨v, rfl⟩ := one rfl; exact create_carries hc
   | empty _ _ _ cs => obtain ⟨v, rfl⟩ := one rfl; exact empty_carries
   | drop n q => exact absurd rfl (hd n q)
-  | query q => cases List.length_eq_zero_iff.1 hv; exact query_carries hc
+  | gated f d => exact absurd rfl (hu f d)
+  | query _ q => cases List.length_eq_zero_iff.1 hv; exact query_carries hc
   | assert q =>
     cases List.length_eq_zero_iff.1 hv
     simp only [Command.sound, Bool.and_eq_true, beq_iff_eq] at hc
-    exact assert_carries hc.1 hc.2
+    exact assert_carries hP hc.1.1 hc.1.2 hc.2
   | set ns q =>
     simp only [Command.sound, Bool.and_eq_true, beq_iff_eq] at hc
-    have many : (Command.nodes vers h (.set ns q)) = (⟨h, false, q⟩ :: (vers.zip q.output).zipIdx.map (nth h), h) →
+    have many : (Command.nodes vers h (.set ns q)) = (⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h), h) →
         Carries T M its (Command.nodes vers h (.set ns q)).1 vers
           (Command.Ev (M (Command.nodes vers h (.set ns q)).2) (seen T (M (Command.nodes vers h (.set ns q)).2) its) (.set ns q)) := by
       intro he
@@ -747,7 +836,7 @@ theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List S
         have h3 : (fun p : (String × (String × Col)) × Nat => p.1.1) = Prod.fst ∘ Prod.fst := rfl
         have h4 : vers.length = ns.length := hv
         rw [h3, ← List.map_map, List.zipIdx_map_fst, List.map_fst_zip (by omega)]
-      have h5 : ((⟨h, false, q⟩ :: (vers.zip q.output).zipIdx.map (nth h) : List Node).map (·.name)) = h :: vers := by
+      have h5 : ((⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h) : List Node).map (·.name)) = h :: vers := by
         rw [List.map_cons, List.map_map]; exact congrArg (h :: ·) h2
       rwa [h5] at hnd
     match ns, many, hv, hc with
@@ -778,12 +867,72 @@ theorem mapM_get {α β : Type} {f : α → Option β} {a : α} : ∀ {l : List 
       rw [List.getElem?_cons_succ] at hi ⊢
       exact mapM_get h2 hi
 
+theorem unmoved_typed {m : Meaning} {T : Tables} : ∀ {ts : List Target} {rs : List (List (List Value))} {names : List String}, Unmoved m T ts (.ok rs) → names.length = ts.length →
+    ∃ ks : List (String × List SqlType × List (List Value)), ks.map (·.1) = names ∧ ks.map (·.2.1) = ts.map (·.types) ∧ ks.map (·.2.2) = rs ∧
+      ∀ k ∈ ks, ∀ r ∈ k.2.2, Row.write r k.2.1 = some r
+  | [], _, _, h, hn => by cases h; cases List.length_eq_zero_iff.1 hn; exact ⟨[], rfl, rfl, rfl, nofun⟩
+  | _ :: _, _, [], _, hn => by cases hn
+  | t :: ts, _, n :: names, h, hn => by
+    cases h with
+    | cons h1 h2 =>
+      obtain ⟨ks, rfl, k2, rfl, k4⟩ := unmoved_typed h2 (Nat.succ.inj hn)
+      refine ⟨(n, t.types, _) :: ks, rfl, by simp [k2], rfl, fun k hk r hr => ?_⟩
+      rcases List.mem_cons.1 hk with rfl | hk
+      · obtain ⟨res, _, h3⟩ := put_ok.1 h1
+        obtain ⟨a, _, h4⟩ := mapM_from h3 hr
+        exact Core.Row.write_again h4
+      · exact k4 k hk r hr
+
+/-- What stays as it is are the tables that the statement would write, with their types. -/
+theorem Command.kept_ok {c : Command} {ts : List Target} (hc : c.sound = true) (h : c.kept = some ts) :
+    ts.length = c.writes.length ∧ ts.map (·.types) = c.types ∧ ∀ t ∈ ts, t.Sound := by
+  cases c with
+  | dml t d => cases h; exact ⟨rfl, rfl, fun u hu => by cases List.mem_singleton.1 hu; exact Target.sound_iff.1 (Bool.and_eq_true_iff.1 hc).1⟩
+  | query | assert => cases h; exact ⟨rfl, rfl, nofun⟩
+  | set ns q =>
+    cases h
+    simp only [Command.sound, Bool.and_eq_true, beq_iff_eq] at hc
+    have hk : ∀ c ∈ q.output, c.2.type.sql?.isSome = true := by
+      have := hc.1.1; simp only [Stmt.kept, Bool.and_eq_true, List.all_eq_true] at this; exact this.2
+    refine ⟨by simp [Command.writes, hc.2], ?_, fun t ht => ?_⟩
+    · have key : ∀ {l : List (String × Col)} {ns : List String}, (∀ c ∈ l, c.2.type.sql?.isSome = true) → l.length = ns.length →
+          ((ns.zip l).map fun p => (⟨p.1, [p.2.2], []⟩ : Target)).map (·.types) = (l.filterMap (·.2.type.sql?)).map ([·]) := by
+        intro l
+        induction l with
+        | nil => intro ns _ h; cases List.length_eq_zero_iff.1 h.symm; rfl
+        | cons c l ih =>
+          intro ns hk hl
+          cases ns with
+          | nil => cases hl
+          | cons n ns =>
+            obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 (hk c List.mem_cons_self)
+            rw [List.zip_cons_cons, List.map_cons, List.map_cons, ih (fun c hc => hk c (List.mem_cons_of_mem _ hc)) (Nat.succ.inj hl)]
+            simp [Target.types, hu]
+      exact key hk hc.2
+    · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 ht
+      exact ⟨fun c hc => by cases List.mem_singleton.1 hc; exact hk _ (List.of_mem_zip hp).2, by simp [Target.ids], nofun⟩
+  | _ => cases h
+
 /-- **What a statement writes has the types of its table.**
 
 意味: 文が書いた内容 1 つずつの、名前（`names`）と、列の型と、行。 -/
 theorem command_typed {m : Meaning} {T : Tables} {c : Command} (hc : c.sound = true) {rs} (h : Command.Ev m T c (.ok rs)) {names : List String}
     (hn : names.length = c.writes.length) : ∃ ks : List (String × List SqlType × List (List Value)), ks.map (·.1) = names ∧ ks.map (·.2.1) = c.types ∧ ks.map (·.2.2) = rs ∧
       ∀ k ∈ ks, ∀ r ∈ k.2.2, Row.write r k.2.1 = some r := by
+  induction c generalizing names with
+  | gated f c ih =>
+    simp only [Command.sound, Bool.and_eq_true] at hc
+    cases h with
+    | taken _ _ h1 => exact ih hc.1 h1 hn
+    | shut _ _ h1 h2 =>
+      obtain ⟨k1, k2, _⟩ := Command.kept_ok hc.1 h1
+      have := unmoved_typed h2 (hn.trans k1.symm)
+      rw [k2] at this; exact this
+  | _ => exact plain (fun _ _ => nofun) hc h hn
+where
+ plain {m : Meaning} {T : Tables} {c : Command} {rs : List (List (List Value))} {names : List String} (hu : ∀ f d, c ≠ .gated f d) (hc : c.sound = true)
+    (h : Command.Ev m T c (.ok rs)) (hn : names.length = c.writes.length) :
+    ∃ ks : List (String × List SqlType × List (List Value)), ks.map (·.1) = names ∧ ks.map (·.2.1) = c.types ∧ ks.map (·.2.2) = rs ∧ ∀ k ∈ ks, ∀ r ∈ k.2.2, Row.write r k.2.1 = some r := by
   have put : ∀ {ts E} {rows : List (List Value)}, Put ts E (.ok rows) → ∀ r ∈ rows, Row.write r ts = some r := by
     intro ts E rows h r hr
     obtain ⟨res, _, h1⟩ := put_ok.1 h
@@ -794,6 +943,7 @@ theorem command_typed {m : Meaning} {T : Tables} {c : Command} (hc : c.sound = t
     intro n ts rows h k hk
     cases List.mem_singleton.1 hk; exact h
   cases h with
+  | taken | shut => exact absurd rfl (hu _ _)
   | dml h1 => obtain ⟨_, rfl⟩ := List.length_eq_one_iff.1 hn; exact ⟨[(_, _, _)], rfl, rfl, rfl, typed (put h1)⟩
   | create h1 => obtain ⟨_, rfl⟩ := List.length_eq_one_iff.1 hn; exact ⟨[(_, _, _)], rfl, rfl, rfl, typed (put h1)⟩
   | empty => obtain ⟨_, rfl⟩ := List.length_eq_one_iff.1 hn; exact ⟨[(_, _, _)], rfl, rfl, rfl, by simp⟩
@@ -846,5 +996,480 @@ theorem settled_of {m : Meaning} {T : Tables} {t : Target} (ht : t.Sound) (h : F
     rw [h9]
     refine h _ h2 s h6 vs (h8.trans hlen.symm) fun i hi => mapM_get h7 ?_
     rw [List.getElem?_range (by omega)]
+
+/-! ## Statements under a flag -/
+
+theorem table_at {cs : List Col} (hk : AllKept cs) : Head.at ⟨cs, false, []⟩ (List.range cs.length) = List.range cs.length := by
+  simp only [Head.at]
+  rw [List.filter_eq_self.2 fun p hp => hk _ (List.of_mem_zip hp).1, List.map_snd_zip (by simp)]
+
+theorem mapM_back {α β : Type} {f : β → Option α} {g : α → β} : ∀ {l : List α}, (∀ a ∈ l, f (g a) = some a) → (l.map g).mapM f = some l
+  | [], _ => rfl
+  | a :: l, h => by
+    rw [List.map_cons, List.mapM_cons, h a List.mem_cons_self, mapM_back fun b hb => h b (List.mem_cons_of_mem _ hb)]; rfl
+
+/-- 意味: 列が `cs` のテーブル `n` のすべての行を、そのまま渡す文。 -/
+abbrev whole_scan (cs : List Col) (n : String) : Stmt := stmtOf cs (.table ⟨cs, false, []⟩ n "" (List.range cs.length))
+
+/-- **Every row, as it is.** Nothing but the number of the columns matters.
+
+題名: テーブルをそのまま読む文の結果は、テーブルの行の、どれかの並びである
+
+変数:
+* `cs` — 列
+* `n` — テーブルの名前
+* `rows` — 結果の行 -/
+theorem whole_ok {m : Meaning} {T : Tables} {cs : List Col} {n : String} {rows} (hk : AllKept cs) (hn : (cs.map (·.id)).Nodup) : Stmt.Ev m T (whole_scan cs n) (.ok rows) ↔
+    ∃ t vs, T n (.ok t) ∧ t.mapM (fun r => (List.range cs.length).mapM r) = some vs ∧ rows.Perm vs := by
+  have hids : Head.ids ⟨cs, false, []⟩ = cs.map (·.id) := hk.ids
+  have back : ∀ {t : List Stored} {vs : List (List Value)}, t.mapM (fun r => (List.range cs.length).mapM r) = some vs →
+      (vs.map (Asn.of (cs.map (·.id)))).mapM (Asn.vals · (cs.map (·.id))) = some vs := fun h => mapM_back fun v hv => by
+    obtain ⟨s, _, h1⟩ := mapM_from h hv
+    exact vals_of hn (by have := mapM_len h1; simp at this ⊢; exact this.symm)
+  rw [stmt_ok]
+  constructor
+  · rintro ⟨us, ⟨l, h1, h2⟩, h3⟩
+    cases h1 with
+    | @table _ _ _ _ _ _ t _ vs h4 h5 h6 =>
+      rw [table_at hk] at h5
+      rw [hids] at h6
+      obtain ⟨us', h7, h8⟩ := mapM_shuffle h6 h2
+      rw [back h5] at h7; cases h7
+      exact ⟨t, vs, h4, h5, h3.trans h8⟩
+  · rintro ⟨t, vs, h1, h2, h3⟩
+    exact ⟨vs, ⟨_, .table h1 (by rw [table_at hk]; exact h2) (by rw [hids]), back h2⟩, h3⟩
+
+theorem whole_err {m : Meaning} {T : Tables} {cs : List Col} {n : String} {e} : Stmt.Ev m T (whole_scan cs n) (.error e) ↔ T n (.error e) := by
+  rw [stmt_err]
+  constructor
+  · intro h
+    cases h with
+    | tableErr h => exact h
+    | input h _ => simp [stmtOf, Scan.inputs] at h
+  · exact fun h => .tableErr h
+
+/-- Two statements that read all of a table under other names of columns have the same results. -/
+theorem whole_same {m m' : Meaning} {T T' : Tables} {cs cs' : List Col} {n : String} (hk : AllKept cs) (hn : (cs.map (·.id)).Nodup) (hk' : AllKept cs')
+    (hn' : (cs'.map (·.id)).Nodup) (hl : cs'.length = cs.length) (hT : ∀ r, T n r ↔ T' n r) {res} : Stmt.Ev m T (whole_scan cs n) res ↔ Stmt.Ev m' T' (whole_scan cs' n) res := by
+  cases res with
+  | error e => rw [whole_err, whole_err, hT]
+  | ok rows => rw [whole_ok hk hn, whole_ok hk' hn', hl]; simp only [hT]
+
+/-- 意味: 文 `s` の列が、テーブル `t` の列と、順に同じ型を持つこと。 -/
+def Stmt.Over (s : Stmt) (t : Target) : Prop := s.asRead = false ∧ s.output.map (·.2.type) = t.cols.map (·.type)
+
+theorem Stmt.Over.keeps {s : Stmt} {t : Target} (h : s.Over t) (ht : t.Sound) {m m' : Meaning} {T T' : Tables} (hT : ∀ r, T t.name r ↔ T' t.name r) {res} :
+    Put (s.keeps t.name).types (Stmt.Ev m T (s.keeps t.name)) res ↔ Put t.types (Stmt.Ev m' T' t.all) res := by
+  let cs : List Col := s.output.zipIdx.map fun (c, k) => ⟨k, "$before", c.1, c.2.type⟩
+  have hs : s.keeps t.name = whole_scan cs t.name := by unfold Stmt.keeps; rw [h.1]; rfl
+  have hty : cs.map (·.type) = t.cols.map (·.type) := by
+    rw [← h.2]
+    show (s.output.zipIdx.map _).map _ = _
+    rw [List.map_map]
+    exact (List.map_map (l := s.output.zipIdx) (f := Prod.fst) (g := fun c : String × Col => c.2.type)).symm.trans (by rw [List.zipIdx_map_fst])
+  have hid : cs.map (·.id) = List.range s.output.length := by
+    show (s.output.zipIdx.map _).map _ = _
+    rw [List.map_map]
+    exact (List.zipIdx_map_snd 0 s.output).trans (List.range_eq_range' ..).symm
+  have hk : AllKept cs := fun c hc => by
+    have : c.type ∈ t.cols.map (·.type) := hty ▸ List.mem_map_of_mem hc
+    obtain ⟨d, h1, h2⟩ := List.mem_map.1 this
+    rw [← h2]; exact ht.types d h1
+  have h1 : (whole_scan cs t.name).types = t.types := by
+    rw [stmtOf_types]
+    exact (List.filterMap_map ..).symm.trans ((congrArg (List.filterMap Ty.sql?) hty).trans (List.filterMap_map ..))
+  rw [hs, h1]
+  exact exists_congr fun r => and_congr_left fun _ => whole_same hk (hid ▸ List.nodup_range) ht.types ht.nodup (by simpa using (congrArg List.length hty).symm) hT
+
+/-- The last node of a statement that changes rows gives the version after it; the nodes before it only help. -/
+theorem Dml.nodes_last {next : String} {t : Target} {d : Dml} : ∃ init s, d.nodes next t = init ++ [⟨next, false, s, none⟩] ∧ s.Over t ∧
+    ∀ x ∈ init, x.isView = false ∧ x.gate = none := by
+  have h0 : ∀ {s}, (stmtOf t.cols s).Over t := ⟨rfl, by simp [stmtOf, Function.comp_def]⟩
+  cases d with
+  | update c sets =>
+    refine ⟨[], _, rfl, ⟨rfl, ?_⟩, nofun⟩
+    have : ∀ {b : ColId}, (fresh b t.cols).map (·.type) = t.cols.map (·.type) := by
+      intro b
+      unfold fresh
+      rw [List.map_map]
+      exact (List.map_map (l := t.cols.zipIdx) (f := Prod.fst) (g := fun c : Col => c.type)).symm.trans (by rw [List.zipIdx_map_fst])
+    dsimp only
+    rw [List.map_map]
+    exact (List.map_map (f := Prod.snd) (g := fun c : Col => c.type)).symm.trans (by rw [List.map_snd_zip (by simp [fresh]), this])
+  | merge => exact ⟨[_, _], _, rfl, h0, by simp⟩
+  | insert | delete | truncate => exact ⟨[], _, rfl, h0, nofun⟩
+
+theorem nodes_cons {n : String} {q : Stmt} {g : Option Core.Gate} {rest : List Node} {res} : Nodes.Ev T M its (⟨n, false, q, g⟩ :: rest) res ↔
+    (∃ rows, Ran T (M n) its g q (.ok rows) ∧ Nodes.Ev T M ((n, .table rows) :: its) rest res) ∨ ∃ e, Ran T (M n) its g q (.error e) ∧ res = .error e := by
+  constructor
+  · intro h
+    cases h with
+    | table h1 h2 => exact .inl ⟨_, h1, h2⟩
+    | fail h1 => exact .inr ⟨_, h1, rfl⟩
+  · rintro (⟨rows, h1, h2⟩ | ⟨e, h, rfl⟩)
+    · exact .table h1 h2
+    · exact .fail h
+
+section Flag
+variable {f : String} {rows0 : List (List Value)}
+
+/-- What a node under a flag computes, where the flag is one table for every node. -/
+theorem ran_flag {m : Meaning} (hf : its.lookup f = some (.table rows0)) {b : Option String} {q : Stmt} {res} : Ran T m its (some ⟨f, b⟩) q res ↔
+    (Opened (rows0.map store) ∧ Written T m its q res) ∨ ¬ Opened (rows0.map store) ∧ match b with
+      | some b => Written T m its (q.keeps b) res
+      | none => res = .ok [] := by
+  constructor
+  · rintro ⟨r, h1, h2⟩; cases (seen_table hf).1 h1; exact h2
+  · exact fun h => ⟨_, (seen_table hf).2 rfl, h⟩
+
+theorem lookup_next {n : String} {rows : List (List Value)} (hf : its.lookup f = some (.table rows0)) (h : n ≠ f) : ((n, .table rows) :: its).lookup f = some (.table rows0) := by
+  rw [List.lookup_cons, beq_eq_false_iff_ne.2 h.symm]; exact hf
+
+theorem lookup_past {α : Type} {n : String} {m : List (String × α)} : ∀ {l : List (String × α)}, (∀ e ∈ l, e.1 ≠ n) → (l ++ m).lookup n = m.lookup n
+  | [], _ => rfl
+  | (k, v) :: l, h => by
+    rw [List.cons_append, List.lookup_cons, beq_eq_false_iff_ne.2 (h _ List.mem_cons_self).symm]
+    exact lookup_past fun e he => h e (List.mem_cons_of_mem _ he)
+
+theorem under_open (ho : Opened (rows0.map store)) {b : List (String × String)} : ∀ {ns : List Node} {its : List (String × Item)} {res},
+    its.lookup f = some (.table rows0) → f ∉ ns.map (·.name) → (∀ x ∈ ns, x.isView = false ∧ x.gate = none) →
+    (Nodes.Ev T M its (ns.map (Node.under f b)) res ↔ Nodes.Ev T M its ns res)
+  | [], _, _, _, _, _ => .rfl
+  | ⟨n, v, q, g⟩ :: ns, its, res, hf, hn, hx => by
+    obtain ⟨rfl, rfl⟩ : v = false ∧ g = none := hx _ List.mem_cons_self
+    simp only [List.map_cons, List.mem_cons, not_or] at hn
+    show Nodes.Ev T M its (⟨n, false, q, some _⟩ :: _) res ↔ _
+    rw [nodes_cons, nodes_cons]
+    have h1 : ∀ r, Ran T (M n) its (some ⟨f, b.lookup n⟩) q r ↔ Ran T (M n) its none q r := fun r => by
+      rw [ran_flag hf]; exact ⟨fun h => h.elim (·.2) fun h => absurd ho h.1, fun h => .inl ⟨ho, h⟩⟩
+    simp only [h1]
+    refine or_congr (exists_congr fun rows => and_congr_right fun _ => ?_) .rfl
+    exact under_open ho (lookup_next hf (Ne.symm hn.1)) hn.2 fun x h => hx x (List.mem_cons_of_mem _ h)
+
+/-- The nodes that only help have no rows where the flag is not TRUE. -/
+theorem under_shut (ho : ¬ Opened (rows0.map store)) {b : List (String × String)} : ∀ {ns : List Node} {its : List (String × Item)} {res},
+    its.lookup f = some (.table rows0) → f ∉ ns.map (·.name) → (∀ x ∈ ns, x.isView = false ∧ b.lookup x.name = none) →
+    (Nodes.Ev T M its (ns.map (Node.under f b)) res ↔ res = .ok ((ns.map fun x => (x.name, .table [])).reverse ++ its))
+  | [], _, _, _, _, _ => nodes_nil
+  | ⟨n, v, q, g⟩ :: ns, its, res, hf, hn, hx => by
+    obtain ⟨rfl, h2⟩ : v = false ∧ b.lookup n = none := hx _ List.mem_cons_self
+    simp only [List.map_cons, List.mem_cons, not_or] at hn
+    show Nodes.Ev T M its (⟨n, false, q, some ⟨f, b.lookup n⟩⟩ :: _) res ↔ _
+    rw [nodes_cons]
+    have h1 : ∀ r, Ran T (M n) its (some ⟨f, b.lookup n⟩) q r ↔ r = .ok [] := fun r => by
+      rw [ran_flag hf, h2]; exact ⟨fun h => h.elim (fun h => absurd h.1 ho) (·.2), fun h => .inr ⟨ho, h⟩⟩
+    simp only [h1]
+    have h3 := under_shut ho (b := b) (res := res) (lookup_next (rows := []) hf (Ne.symm hn.1)) hn.2 fun x h => hx x (List.mem_cons_of_mem _ h)
+    simp only [List.map_cons, List.reverse_cons, List.append_assoc, List.singleton_append]
+    constructor
+    · rintro (⟨_, h, h4⟩ | ⟨_, h, _⟩) <;> cases h
+      exact h3.1 h4
+    · exact fun h => .inl ⟨_, rfl, h3.2 h⟩
+
+/-- What stays as it is does not depend on the functions, and only on the tables themselves. -/
+theorem unmoved_same {m m' : Meaning} {T T' : Tables} : ∀ {ts : List Target} {res}, (∀ t ∈ ts, t.Sound ∧ ∀ r, T t.name r ↔ T' t.name r) → (Unmoved m T ts res ↔ Unmoved m' T' ts res) := by
+  have one : ∀ {m m' : Meaning} {T T' : Tables} {t : Target} {r}, t.Sound → (∀ r, T t.name r ↔ T' t.name r) → Put t.types (Stmt.Ev m T t.all) r → Put t.types (Stmt.Ev m' T' t.all) r :=
+    fun ht hT ⟨r, h1, h2⟩ => ⟨r, (whole_same ht.types ht.nodup ht.types ht.nodup rfl hT).1 h1, h2⟩
+  have half : ∀ {m m' : Meaning} {T T' : Tables} {ts : List Target} {res}, (∀ t ∈ ts, t.Sound ∧ ∀ r, T t.name r ↔ T' t.name r) → Unmoved m T ts res → Unmoved m' T' ts res := by
+    intro m m' T T' ts res ht h
+    induction h with
+    | nil => exact .nil
+    | cons h1 _ ih => exact .cons (one (ht _ (.head _)).1 (ht _ (.head _)).2 h1) (ih fun t h => ht t (.tail _ h))
+    | err h1 => exact .err (one (ht _ (.head _)).1 (ht _ (.head _)).2 h1)
+    | later h1 _ ih => exact .later (one (ht _ (.head _)).1 (ht _ (.head _)).2 h1) (ih fun t h => ht t (.tail _ h))
+  intro ts res ht
+  exact ⟨half ht, half fun t h => ⟨(ht t h).1, fun r => ((ht t h).2 r).symm⟩⟩
+
+/-- 意味: 文の後の版を作るノード 1 つ。名前と、文と、文を行わないときに残すテーブル。 -/
+abbrev Last := String × Stmt × Target
+
+/-- The nodes that give the versions after the statement have the versions before it where the flag is not TRUE. -/
+theorem last_shut (ho : ¬ Opened (rows0.map store)) {m : Meaning} : ∀ {ls : List Last} {its : List (String × Item)} {res},
+    its.lookup f = some (.table rows0) → f ∉ ls.map (·.1) → (∀ l ∈ ls, l.2.1.Over l.2.2 ∧ l.2.2.Sound ∧ (∀ s, its.lookup l.2.2.name ≠ some (.view s)) ∧ ∀ v ∈ ls.map (·.1), v ≠ l.2.2.name) →
+    (Nodes.Ev T M its (ls.map fun l => ⟨l.1, false, l.2.1, some ⟨f, some l.2.2.name⟩⟩) res ↔
+      (∃ rs, Unmoved m (seen T m its) (ls.map (·.2.2)) (.ok rs) ∧ res = .ok (((ls.map (·.1)).zip (rs.map Item.table)).reverse ++ its)) ∨
+        ∃ e, Unmoved m (seen T m its) (ls.map (·.2.2)) (.error e) ∧ res = .error e)
+  | [], its, res, _, _, _ => by
+    rw [List.map_nil, nodes_nil]
+    constructor
+    · exact fun h => .inl ⟨[], .nil, h⟩
+    · rintro (⟨_, h, e⟩ | ⟨_, h, _⟩) <;> cases h
+      exact e
+  | (v, s, t) :: ls, its, res, hf, hn, hl => by
+    obtain ⟨h1, h2, h3, h4⟩ := hl _ List.mem_cons_self
+    simp only [List.map_cons, List.mem_cons, not_or] at hn h4
+    have h5 : ∀ r, Ran T (M v) its (some ⟨f, some t.name⟩) s r ↔ Put t.types (Stmt.Ev m (seen T m its) t.all) r := fun r => by
+      rw [ran_flag hf]
+      have h6 : Written T (M v) its (s.keeps t.name) r ↔ _ := (put_written (by exact h1.1)).trans (h1.keeps h2 (T' := seen T m its) (m' := m) fun r => seen_any h3)
+      exact ⟨fun h => h.elim (fun h => absurd h.1 ho) fun h => h6.1 h.2, fun h => .inr ⟨ho, h6.2 h⟩⟩
+    have ne : ∀ {l}, l ∈ ls → v ≠ l.2.2.name := fun h => (hl _ (List.mem_cons_of_mem _ h)).2.2.2 v (by simp)
+    have ih := fun rows res => last_shut ho (m := m) (ls := ls) (its := (v, .table rows) :: its) (res := res) (lookup_next hf (Ne.symm hn.1)) hn.2 fun l h => by
+      obtain ⟨a1, a2, a3, a4⟩ := hl l (List.mem_cons_of_mem _ h)
+      exact ⟨a1, a2, fun q => by rw [List.lookup_cons, beq_eq_false_iff_ne.2 (ne h).symm]; exact a3 q, fun u hu => a4 u (List.mem_cons_of_mem _ hu)⟩
+    have back : ∀ rows res, Unmoved m (seen T m ((v, .table rows) :: its)) (ls.map (·.2.2)) res ↔ Unmoved m (seen T m its) (ls.map (·.2.2)) res := fun rows res => by
+      refine unmoved_same fun u hu => ?_
+      obtain ⟨l, h, rfl⟩ := List.mem_map.1 hu
+      exact ⟨(hl l (List.mem_cons_of_mem _ h)).2.1, fun r => seen_extra (extra := [(v, .table rows)]) fun e he => by cases List.mem_singleton.1 he; exact ne h⟩
+    rw [List.map_cons, nodes_cons]
+    simp only [h5, ih, back, List.map_cons]
+    constructor
+    · rintro (⟨rows, a1, ⟨rs, a2, rfl⟩ | ⟨e, a2, rfl⟩⟩ | ⟨e, a1, rfl⟩)
+      · exact .inl ⟨rows :: rs, .cons a1 a2, by simp⟩
+      · exact .inr ⟨e, .later a1 a2, rfl⟩
+      · exact .inr ⟨e, .err a1, rfl⟩
+    · rintro (⟨_, a1, rfl⟩ | ⟨e, a1, rfl⟩)
+      · cases a1 with | cons a1 a2 => exact .inl ⟨_, a1, .inl ⟨_, a2, by simp⟩⟩
+      · cases a1 with
+        | err a1 => exact .inr ⟨e, a1, rfl⟩
+        | later a1 a2 => exact .inl ⟨_, a1, .inr ⟨e, a2, rfl⟩⟩
+
+end Flag
+
+section Gated
+variable {m : Meaning} {T : Tables} {f : String} {l : List Stored} {c : Command} {res}
+
+theorem gated_open (hf : ∀ r, T f r ↔ r = .ok l) (ho : Opened l) : Command.Ev m T (.gated f c) res ↔ Command.Ev m T c res := by
+  constructor
+  · intro h
+    cases h with
+    | taken _ _ h => exact h
+    | shut h1 h2 => cases (hf _).1 h1; exact absurd ho h2
+    | flagErr h => cases (hf _).1 h
+  · exact .taken ((hf _).2 rfl) ho
+
+theorem gated_shut (hf : ∀ r, T f r ↔ r = .ok l) (ho : ¬ Opened l) {ts : List Target} (hk : c.kept = some ts) : Command.Ev m T (.gated f c) res ↔ Unmoved m T ts res := by
+  constructor
+  · intro h
+    cases h with
+    | taken h1 h2 => cases (hf _).1 h1; exact absurd h2 ho
+    | shut _ _ h1 h2 => rw [hk] at h1; cases h1; exact h2
+    | flagErr h => cases (hf _).1 h
+  · exact .shut ((hf _).2 rfl) ho hk
+
+end Gated
+
+theorem Command.nodes_plain {c : Command} {vers : List String} {h : String} (hu : ∀ f d, c ≠ .gated f d) : ∀ x ∈ (c.nodes vers h).1, x.isView = false ∧ x.gate = none := by
+  cases c with
+  | gated f d => exact absurd rfl (hu f d)
+  | dml t d =>
+    obtain ⟨init, s, h1, _, h2⟩ := Dml.nodes_last (next := vers.headD h) (t := t) (d := d)
+    intro x hx
+    simp only [Command.nodes, h1, List.mem_append, List.mem_singleton] at hx
+    rcases hx with hx | rfl
+    · exact h2 x hx
+    · exact ⟨rfl, rfl⟩
+  | drop => nofun
+  | create | empty | query => intro x hx; cases List.mem_singleton.1 hx; exact ⟨rfl, rfl⟩
+  | assert =>
+    intro x hx
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨rfl, rfl⟩
+    · cases List.mem_singleton.1 hx; exact ⟨rfl, rfl⟩
+  | set ns q =>
+    have many : ∀ x ∈ (⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h) : List Node), x.isView = false ∧ x.gate = none := by
+      intro x hx
+      rcases List.mem_cons.1 hx with rfl | hx
+      · exact ⟨rfl, rfl⟩
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hx; exact ⟨rfl, rfl⟩
+    match ns with
+    | [_] => intro x hx; cases List.mem_singleton.1 hx; exact ⟨rfl, rfl⟩
+    | [] | _ :: _ :: _ => exact many
+
+/-- The nodes of a statement that can stand under a flag: those that only help, and one for each table it writes. -/
+theorem Command.nodes_split {c : Command} {vers : List String} {h : String} {ts : List Target} (hc : c.sound = true) (hk : c.kept = some ts) (hv : vers.length = ts.length) :
+    ∃ init, ∃ ls : List Last, (c.nodes vers h).1 = init ++ ls.map (fun l => ⟨l.1, false, l.2.1, none⟩) ∧ ls.map (·.1) = vers ∧ ls.map (·.2.2) = ts ∧ ∀ l ∈ ls, l.2.1.Over l.2.2 := by
+  cases c with
+  | dml t d =>
+    cases hk
+    obtain ⟨v, rfl⟩ := List.length_eq_one_iff.1 hv
+    obtain ⟨init, s, h1, h2, _⟩ := Dml.nodes_last (next := v) (t := t) (d := d)
+    exact ⟨init, [(v, s, t)], h1, rfl, rfl, fun l hl => by cases List.mem_singleton.1 hl; exact h2⟩
+  | query => cases hk; cases List.length_eq_zero_iff.1 hv; exact ⟨[_], [], rfl, rfl, rfl, nofun⟩
+  | assert => cases hk; cases List.length_eq_zero_iff.1 hv; exact ⟨[_, _], [], rfl, rfl, rfl, nofun⟩
+  | set ns q =>
+    cases hk
+    simp only [Command.sound, Bool.and_eq_true, beq_iff_eq] at hc
+    have hq : q.asRead = false := by have := hc.1.1; simp only [Stmt.kept, Bool.and_eq_true, Bool.not_eq_true'] at this; exact this.1
+    have hl : vers.length = ns.length := hv.trans (by simp [hc.2])
+    have many : (Command.nodes vers h (.set ns q)).1 = ⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h) →
+        ∃ init, ∃ ls : List Last, (Command.nodes vers h (.set ns q)).1 = init ++ ls.map (fun l => ⟨l.1, false, l.2.1, none⟩) ∧ ls.map (·.1) = vers ∧
+          ls.map (·.2.2) = (ns.zip q.output).map (fun p => ⟨p.1, [p.2.2], []⟩) ∧ ∀ l ∈ ls, l.2.1.Over l.2.2 := by
+      intro he
+      rw [he]
+      have e1 : ((ns.zip (vers.zip q.output).zipIdx).map fun p => (p.2.1.1, ((nth h p.2).stmt, (⟨p.1, [p.2.1.2.2], []⟩ : Target)))).map
+          (fun l : Last => (⟨l.1, false, l.2.1, none⟩ : Node)) = (vers.zip q.output).zipIdx.map (nth h) := by
+        rw [List.map_map]
+        exact (List.map_map (f := Prod.snd) (g := nth h)).symm.trans (by rw [List.map_snd_zip (by simp only [List.length_zipIdx, List.length_zip]; omega)])
+      refine ⟨[_], _, by rw [List.singleton_append, e1], ?_, ?_, ?_⟩
+      · rw [List.map_map]
+        refine (List.map_map (f := Prod.snd) (g := fun p : (String × String × Col) × Nat => p.1.1)).symm.trans ?_
+        rw [List.map_snd_zip (by simp only [List.length_zipIdx, List.length_zip]; omega)]
+        refine (List.map_map (f := Prod.fst) (g := Prod.fst)).symm.trans ?_
+        rw [List.zipIdx_map_fst, List.map_fst_zip (by omega)]
+      · rw [List.map_map]
+        refine List.ext_getElem (by simp only [List.length_map, List.length_zipIdx, List.length_zip]; omega) fun i a1 a2 => ?_
+        simp
+      · intro l hl
+        obtain ⟨p, _, rfl⟩ := List.mem_map.1 hl
+        exact ⟨rfl, rfl⟩
+    match ns, many, hl, hc with
+    | [n], _, hl, hc =>
+      obtain ⟨v, rfl⟩ := List.length_eq_one_iff.1 hl
+      obtain ⟨c, hco⟩ := List.length_eq_one_iff.1 hc.2
+      refine ⟨[], [(v, q, ⟨n, [c.2], []⟩)], rfl, rfl, by simp [hco], fun l hl => ?_⟩
+      cases List.mem_singleton.1 hl; exact ⟨hq, by simp [hco]⟩
+    | [], many, _, _ => exact many rfl
+    | _ :: _ :: _, many, _, _ => exact many rfl
+  | _ => cases hk
+
+/-- **Every statement, one under a flag included.** The flag is one table for all nodes of the statement.
+
+題名: 文のノードには、その文に許される結果がちょうど許される。条件の付いた文でも同じである
+
+変数:
+* `c` — 文
+* `vers` — 書くテーブルの新しい版の名前
+* `h` — 補助のノードの名前
+* `its` — それまでに実行したノードの内容 -/
+theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List String} {h : String} (hc : c.sound = true) (hd : ∀ n q, c ≠ .drop n q)
+    (hv : vers.length = c.writes.length) (hnd : ((c.nodes vers h).1.map (·.name)).Nodup)
+    (hon : c.only (fun n => !((c.nodes vers h).1.map (·.name)).contains n) = true)
+    (hw : Core.workName ∉ (c.nodes vers h).1.map (·.name)) (hfl : ∀ f d, c = .gated f d → ∃ rows, its.lookup f = some (.table rows))
+    (hkt : ∀ f d, c = .gated f d → ∀ t ∈ d.kept.getD [], ∀ s, its.lookup t.name ≠ some (.view s))
+    (ht : ∀ t d, (c = .dml t d ∨ ∃ f, c = .gated f (.dml t d)) →
+      (∀ s, its.lookup t.name ≠ some (.view s)) ∧ t.Settled (M (c.nodes vers h).2) (.mk (seen T (M (c.nodes vers h).2) its) [])) :
+    Carries T M its (c.nodes vers h).1 vers (Command.Ev (M (c.nodes vers h).2) (seen T (M (c.nodes vers h).2) its) c) := by
+  by_cases hu : ∀ f d, c ≠ .gated f d
+  · exact plain_carries hP hc hd hu hv hnd hon hw fun t d h => ht t d (.inl h)
+  simp only [ne_eq, Classical.not_forall, Classical.not_not] at hu
+  obtain ⟨f, d, rfl⟩ := hu
+  obtain ⟨rows0, hf⟩ := hfl f d rfl
+  simp only [Command.sound, Bool.and_eq_true] at hc
+  obtain ⟨ts, hk⟩ := Option.isSome_iff_exists.1 hc.2
+  have hkt := hkt f d rfl
+  let b : List (String × String) := vers.zip (ts.map (·.name))
+  have hns : (Command.gated f d).nodes vers h = ((d.nodes vers h).1.map (Node.under f b), (d.nodes vers h).2) := by
+    simp only [Command.nodes, hk, Option.getD_some]; rfl
+  have hnames : ((d.nodes vers h).1.map (Node.under f b)).map (·.name) = (d.nodes vers h).1.map (·.name) := by
+    rw [List.map_map]; rfl
+  simp only [hns, hnames] at hnd hon hw ⊢
+  rw [hk, Option.getD_some] at hkt
+  simp only [Command.only, hk, Option.getD_some, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not, List.all_eq_true] at hon
+  have hu : ∀ g e, d ≠ .gated g e := by rintro g e rfl; cases hk
+  have hdr : ∀ n q, d ≠ .drop n q := by rintro g e rfl; cases hk
+  have hfs : ∀ m r, seen T m its f r ↔ r = .ok (rows0.map store) := fun m r => seen_table hf
+  have hx := Command.nodes_plain (vers := vers) (h := h) hu
+  by_cases ho : Opened (rows0.map store)
+  · have key := plain_carries hP hc.1 hdr hu hv hnd (by simpa using hon.1.2) hw fun t e h => ht t e (.inr ⟨f, by rw [h]⟩)
+    have hE : ∀ {res}, Command.Ev (M (d.nodes vers h).2) (seen T (M (d.nodes vers h).2) its) (.gated f d) res ↔ _ := gated_open (hfs _) ho
+    have hN : ∀ {res}, Nodes.Ev T M its ((d.nodes vers h).1.map (Node.under f b)) res ↔ _ := under_open ho hf hon.1.1 hx
+    constructor
+    · intro its' h1
+      obtain ⟨rs, extra, h2, h3, h4⟩ := key.back _ (hN.1 h1)
+      exact ⟨rs, extra, hE.2 h2, h3, hnames ▸ h4⟩
+    · intro rs h1
+      obtain ⟨extra, h2, h3⟩ := key.forth _ (hE.1 h1)
+      exact ⟨extra, hN.2 h2, hnames ▸ h3⟩
+    · simp only [hN, hE]; exact key.err
+  · obtain ⟨k1, _, k3⟩ := Command.kept_ok hc.1 hk
+    have hvl : vers.length = ts.length := hv.trans k1.symm
+    obtain ⟨init, ls, h1, h2, h3, h4⟩ := Command.nodes_split (h := h) hc.1 hk hvl
+    have hln : (ls.map fun l => (⟨l.1, false, l.2.1, none⟩ : Node)).map (·.name) = vers := by rw [← h2, List.map_map]; rfl
+    rw [h1] at hx
+    rw [h1, List.map_append, hln] at hnd hon
+    rw [h1, List.map_append]
+    simp only [List.nodup_append, List.mem_append, not_or] at hnd hon
+    have hmem : ∀ l ∈ ls, l.1 ∈ vers ∧ l.2.2 ∈ ts := fun l hl => ⟨h2 ▸ List.mem_map_of_mem hl, h3 ▸ List.mem_map_of_mem (f := fun l : Last => l.2.2) hl⟩
+    -- the version before of every version after
+    have hb : b = ls.map fun l => (l.1, l.2.2.name) := by
+      show vers.zip (ts.map (·.name)) = _
+      rw [← h2, ← h3, List.map_map, List.zip_map']; rfl
+    have hbl : ∀ l ∈ ls, b.lookup l.1 = some l.2.2.name := by
+      rw [hb]
+      have hnl : (ls.map (·.1)).Nodup := h2 ▸ hnd.2.1
+      clear hb h1 h2 h3 h4 hln hx hmem
+      induction ls with
+      | nil => nofun
+      | cons a ls ih =>
+        intro l hl
+        rw [List.map_cons, List.nodup_cons] at hnl
+        rw [List.map_cons, List.lookup_cons]
+        rcases List.mem_cons.1 hl with rfl | hl
+        · simp
+        · rw [beq_eq_false_iff_ne.2 fun e => hnl.1 (List.mem_map.2 ⟨l, hl, e⟩)]; exact ih hnl.2 l hl
+    let ex : List (String × Item) := (init.map fun x => (x.name, .table [])).reverse
+    have hex : ∀ {n}, n ∉ init.map (·.name) → ∀ e ∈ ex, e.1 ≠ n := by
+      intro n hn e he
+      obtain ⟨x, h4, rfl⟩ := List.mem_map.1 (List.mem_reverse.1 he)
+      rintro rfl; exact hn (List.mem_map_of_mem h4)
+    have hin : ∀ {res}, Nodes.Ev T M its (init.map (Node.under f b)) res ↔ res = .ok (ex ++ its) :=
+      under_shut ho hf hon.1.1.1 fun x h => ⟨(hx x (List.mem_append_left _ h)).1, by
+        rw [hb, List.lookup_eq_none_iff]
+        intro p hp
+        obtain ⟨l, hl, rfl⟩ := List.mem_map.1 hp
+        exact bne_iff_ne.2 fun e => hnd.2.2 _ (List.mem_map_of_mem h) _ (hmem l hl).1 e⟩
+    have hf' : (ex ++ its).lookup f = some (.table rows0) := by rw [lookup_past (hex hon.1.1.1)]; exact hf
+    have htn : ∀ t ∈ ts, t.name ∉ init.map (·.name) ∧ t.name ∉ vers := fun t h => by
+      have := hon.2 t h
+      simpa [not_or] using this
+    let m := M (d.nodes vers h).2
+    have hls : (ls.map fun l => (⟨l.1, false, l.2.1, none⟩ : Node)).map (Node.under f b) = ls.map fun l => ⟨l.1, false, l.2.1, some ⟨f, some l.2.2.name⟩⟩ := by
+      rw [List.map_map]; exact List.map_congr_left fun l hl => by simp [Node.under, hbl l hl]
+    have hlast := fun res => last_shut (T := T) (M := M) ho (m := m) (ls := ls) (its := ex ++ its) (res := res) hf' (h2 ▸ hon.1.1.2) fun l hl =>
+      ⟨h4 l hl, k3 _ (hmem l hl).2, fun s => by rw [lookup_past (hex (htn _ (hmem l hl).2).1)]; exact hkt _ (hmem l hl).2 s, fun v hv e => (htn _ (hmem l hl).2).2 (e ▸ h2 ▸ hv)⟩
+    have hun : ∀ res, Unmoved m (seen T m (ex ++ its)) (ls.map (·.2.2)) res ↔ Unmoved m (seen T m its) ts res := fun res => by
+      rw [h3]; exact unmoved_same fun t h => ⟨k3 t h, fun r => seen_extra (hex (htn t h).1)⟩
+    have hE : ∀ {res}, Command.Ev m (seen T m its) (.gated f d) res ↔ Unmoved m (seen T m its) ts res := gated_shut (hfs _) ho hk
+    have hN : ∀ {res}, Nodes.Ev T M its (init.map (Node.under f b) ++ (ls.map fun l => (⟨l.1, false, l.2.1, none⟩ : Node)).map (Node.under f b)) res ↔
+        (∃ rs, Unmoved m (seen T m its) ts (.ok rs) ∧ res = .ok (((vers.zip (rs.map Item.table)).reverse ++ ex) ++ its)) ∨ ∃ e, Unmoved m (seen T m its) ts (.error e) ∧ res = .error e := by
+      intro res
+      rw [nodes_append]
+      simp only [hin, hls]
+      constructor
+      · rintro (⟨_, h7, h6⟩ | ⟨_, h7, _⟩) <;> cases h7
+        rw [hlast] at h6
+        simpa only [hun, h2, List.append_assoc] using h6
+      · intro h6
+        refine .inl ⟨_, rfl, (hlast res).2 ?_⟩
+        simpa only [hun, h2, List.append_assoc] using h6
+    have hlen : ∀ {rs}, Unmoved m (seen T m its) ts (.ok rs) → rs.length = vers.length := fun h => by
+      obtain ⟨ks, a1, _, a2, _⟩ := unmoved_typed h (names := vers) hvl
+      rw [← a2, ← a1]; simp
+    have hex' : ∀ {rs}, rs.length = vers.length →
+        Extra (init.map (·.name) ++ vers) vers rs ((vers.zip (rs.map Item.table)).reverse ++ ex) := by
+      intro rs hl
+      refine ⟨fun e he => ?_, fun p hp => ?_⟩
+      · rcases List.mem_append.1 he with he | he
+        · have := List.of_mem_zip (List.mem_reverse.1 he)
+          obtain ⟨rows, _, e2⟩ := List.mem_map.1 this.2
+          exact ⟨List.mem_append_right _ this.1, rows, e2.symm⟩
+        · obtain ⟨x, h4, rfl⟩ := List.mem_map.1 (List.mem_reverse.1 he)
+          exact ⟨List.mem_append_left _ (List.mem_map_of_mem h4), _, rfl⟩
+      · have h7 : (p.1, Item.table p.2) ∈ vers.zip (rs.map Item.table) := by
+          rw [List.zip_map_right]; exact List.mem_map.2 ⟨p, hp, rfl⟩
+        have h8 : (vers.zip (rs.map Item.table)).reverse.lookup p.1 = some (.table p.2) := by
+          have nd : ((vers.zip (rs.map Item.table)).reverse.map (·.1)).Nodup := by
+            rw [List.map_reverse, List.map_fst_zip (by simp [hl])]
+            exact List.pairwise_reverse.2 (hnd.2.1.imp Ne.symm)
+          exact lookup_nodup nd (List.mem_reverse.2 h7)
+        rw [List.lookup_append, h8]; rfl
+    show Carries T M its _ vers (Command.Ev m (seen T m its) (.gated f d))
+    have hnn : ((init.map (Node.under f b) ++ (ls.map fun l => (⟨l.1, false, l.2.1, none⟩ : Node)).map (Node.under f b)).map (·.name)) = init.map (·.name) ++ vers := by
+      rw [List.map_append]
+      congr 1
+      · rw [List.map_map]; rfl
+      · rw [← hln, List.map_map]; rfl
+    constructor
+    · intro its' h4
+      rcases hN.1 h4 with ⟨rs, h5, h6⟩ | ⟨_, _, h6⟩ <;> cases h6
+      exact ⟨rs, _, hE.2 h5, rfl, hnn ▸ hex' (hlen h5)⟩
+    · intro rs h4
+      have h5 := hE.1 h4
+      exact ⟨_, hN.2 (.inl ⟨rs, h5, rfl⟩), hnn ▸ hex' (hlen h5)⟩
+    · refine exists_congr fun e => ?_
+      rw [hE]
+      refine hN.trans ⟨?_, fun h => .inr ⟨e, h, rfl⟩⟩
+      rintro (⟨_, _, h⟩ | ⟨_, h7, h⟩) <;> cases h
+      exact h7
 
 end Flowtract.GoogleSql.Tree

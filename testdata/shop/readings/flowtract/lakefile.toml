@@ -1,0 +1,14 @@
+name = "shop-readings"
+version = "0.1.0"
+defaultTargets = ["ShopReadings"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# The requirement system of a table whose input two statements read.
+[[lean_lib]]
+name = "ShopReadings"
+
+# The formal package. In this repository it is the sibling directory; a real project names the
+# released package instead.
+[[require]]
+name = "flowtract-formal"
+path = "../../../../formal"

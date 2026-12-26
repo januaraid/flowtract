@@ -183,7 +183,7 @@ reading_phrase tgDeskStatement (t : Translate.Desk) (j k : Nat) (s : Tree.Scope)
     "{t}から作る、{j}番目のジョブの{k}番目の文{it}の解析を求める要求（文の前に見えるもの：{s}、作れなければ止まる理由）" note "番号は 0 から数える。" := t.statement j k s it
 reading_noun tgReplayWord : "スクリプトの読み取りの結果" note "まだ要る要求の一覧か、読み終えた文の一覧。" := Translate.Replay
 reading_phrase tgReplayWait (rs : List Translate.Request) : "スクリプトを読み終えるには、要求{rs}への答えがまだ要るという結果" := Translate.Replay.wait rs
-reading_phrase tgReplayRead (cs : List Tree.Command) (s : Tree.Scope) (ex : List (Translate.Request × ByteArray)) :
+reading_phrase tgReplayRead (cs : List Tree.Command) (s : Tree.Scope) (ex : List (Translate.Request × ByteArray × List (String × String))) :
     "スクリプトを読み終えた結果（読んだ文：{cs}、最後の文の後に見えるもの：{s}、使った要求と答え：{ex}）" := Translate.Replay.read cs s ex
 reading_phrase tgDeskJobs (t : Translate.Desk) (j : Nat) (s : Tree.Scope) (texts : List String) :
     "{t}によって、{j}番目からのジョブの文字列{texts}を順に読んだ結果（最初の文の前に見えるもの：{s}、読めなければ止まる理由）" note "番号は 0 から数える。" := t.jobs j s texts

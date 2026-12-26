@@ -20,9 +20,13 @@
 - **3 つのコマンドは、ビルド領域のロックを取った時点（別の実行が在れば、それが終わったあと）のソースの写しを、プロジェクトの中の Flowtract 自身のビルド領域（`.flowtract`）に取り、その写しをビルドする**（7 章）。
   利用者のビルドの出力（`.lake/build`）は、読まず、書かず、消さない。実行の途中でソースを編集しても、その実行は、開始時点の内容を検証する。
   `.flowtract` は、Git の管理から外す（`.gitignore` に `.flowtract/` と書く）。
+  Windows では、プロジェクトを短いパスに置く。ビルド領域の中のパスが約 253 文字になったとき、Lean が `.olean` のファイルについて `failed to create file` と述べて止まり、終了コードが 3 になった。11 文字短い場所では通った。Windows のパスの長さの制限によると推測している（確かめてはいない）。
 - 配布物は、開発版（プレリリース）の圧縮ファイルである（GitHub Releases。入手と最初の実行の手順は、`README.md` の「Installation and a first run」と、圧縮ファイルの中の `README.txt`。英語）。安定版ではない。ソースからビルドして使うこともできる。報告は、保存すればカタログで見られる（6.1 節）。以前の開発版からの移行の手順は `CHANGELOG.md`（英語）にある。
 - **反例の検査**: SQL が要件を満たさないとき、または実行時エラーになりうるとき、その具体例（反例）を Lean で書けば、`verify` がそれを検査して報告する（5.1 節）。
   反例を自動で探す機能は無い。反例は、形式モデルの上の反例であり、BigQuery での再現を確かめたものではない。
+
+**コマンド自身の説明。** `flowtract describe [--format human|json]` は、操作とオプション、終了コード、資源の上限の既定値、作業の種類ごとの規則の文、
+作業の手順、Flowtract が判断しないこと、対応している関数と、受け付ける引数と結果の型の表（`--format json` の `functions`）、この版が実装しているオプションの組み合わせ（`builtForms`。それ以外の組み合わせは 4 か 2）を出す（形式 `flowtract-describe-output/1`）。何も読まず、書かず、検証しない。外部の AI は最初にこれを読む。
 
 ## 1. 全体の流れ（8 つの手順）
 
@@ -45,7 +49,7 @@
 1. **コンパイル成果物。** `flowtract read`・`translate` と同じもの（`docs/translate-guide.md` 1 章）。
 2. **Lean のプロジェクト**（Lake のプロジェクト）。`flowtract.toml` を置く。推奨の場所は、Dataform・dbt のリポジトリの中の `flowtract/` である。
    新しいプロジェクトは `flowtract init --out <dir> [--name <モジュールの名前>]` が作る（既にあるファイルは置き換えず、1 つでもあれば、また `lakefile.lean` か `lake-manifest.json` があれば、何も書かずに 3 で終わる。ネットワークには接続しないので、そのあと `lake update flowtract-formal` と `lake build` を実行する）。既存のプロジェクトを使っている `flowtract` のリリースに合わせるのは `flowtract upgrade --project <dir>` で、既定は変更の一覧と仕様の移行の手順の報告だけ、`--apply yes` を付けたときだけ、`lakefile.toml` の形式パッケージの `rev`・`subDir` の行と `lean-toolchain` を書き換える（ほかの依存と行は変えない。要求に `rev` の行が無ければ、その要求は変えずに報告する。ツールチェーンを変えるときは、ほかの依存の版が新しいツールチェーンに合うかを利用者が確かめる。一時ファイル `<名前>.flowtract-upgrade` が既にあれば、何も書かずに 3）。
-   Flowtract の形式パッケージ（`formal/`）に依存させる。配布物を使うときは、プロジェクトの `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "lean-v<版>"` と書く（形式パッケージだけを持つタグ。`flowtract --version` が、その実行ファイルのリリースの書き方を表示する）。`lake update` が書く `lake-manifest.json` が、コミットを固定する。タグは、使っている `flowtract` のリリースのものにする（違うと、意味論ダイジェストが一致せず、検証は成立しない）。タグを変えたあとは、`lake update flowtract-formal`（形式パッケージだけを動かし、ほかのパッケージはマニフェストが固定した版のまま）と `lake build` を、7 章「`lake` を動かす前に」に従って実行する。このリポジトリの中のフィクスチャは、`formal/` へのパスで指している。
+   Flowtract の形式パッケージ（`formal/`）に依存させる。配布物を使うときは、プロジェクトの `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "lean-v<版>"` と書く（形式パッケージだけを持つタグ。`flowtract --version` が、その実行ファイルのリリースの書き方を表示する）。`lake update` が書く `lake-manifest.json` が、コミットを固定する。タグは、使っている `flowtract` のリリースのものにする（違うと、意味論ダイジェストが一致せず、検証は成立しない）。別のリリースに移る手順は、`flowtract upgrade` が順に表示する。このリポジトリの中のフィクスチャは、`formal/` へのパスで指している。
 3. **Lean のツールチェーン。** `flowtract setup` を 1 回実行して用意する（あれば何もしない。`--plan yes` で、取得元と書き込み先だけを見られる）。
    ほかの操作は取得しない。無ければ、`flowtract setup` を案内して、終了コード 5 で終わる。
    **プロジェクトのツールチェーンは、検証器がビルドされたものと同じでなければならない**（いまは Lean 4.36.0。7 章）。違えば検証は成立しない（終了コード 5。`setup` が自分の場所に入れたツールチェーンを使うときは、ビルドの前に分かり、3）。
@@ -124,6 +128,8 @@ def amountsPositive : Flowtract.ReqDef :=
   値は、NULL なら `none`。テーブルは、行のリストで、順序に意味は無く、重複（多重度）には意味がある。
 - **FLOAT64 の `0.0` と `-0.0` を区別する要件を書かない。** Lean の `=` では違う値だが、SQL では等しく、BigQuery のテーブルには `0.0` しか入らない。
   モデルも、テーブルに書く `-0.0` を `0.0` に変える。対象が論理ビューのときは、何も書かないので、`-0.0` のままである。
+  計算で生じた `-0.0` を `TO_JSON_STRING` で文字列にした結果は、`0` のことも `-0` のこともあり、同じ引数でも、呼び出しごとに違いうる。`x + 0.0` は `-0.0` にならない。
+  2 つの呼び出しの結果が違うことに頼る反例は、`.written`（`asWritten`）でも、BigQuery で起こるとは限らない（5.1 節）。
   「出力の列は入力の列と等しい」という結論は、`=` で書いてよい。出力の列についての「等しくない」「重複が無い」という結論、`0` との比較、`=` を条件の側に置いた命題では、
   SQL と同じ比べ方を使う（`Float.Model` の `beq`・`lt`・`le`、NULL でない値なら `Flowtract.GoogleSql.Core.eqD`。値や行の `==` は、Lean の `=` と同じである）。前提と契約でも同じである。
 - **対象が論理ビューなら、行の値は、ほかの SQL がそのビューを読んだときの値である。** `CAST(NULL AS ARRAY<INT64>)` の列は NULL で、空の配列ではない。
@@ -221,7 +227,7 @@ def churnPrediction : Flowtract.GoogleSql.Core.Contract where
   form := .rowwise [.int64] [("score", .float64)]   -- 1 行ごとに呼ぶ。入力の列の型と、足される列
   inputs := ["customer_id"]                         -- 契約が述べる列だけ。渡す表がほかの列を持っていてもよい
   rows := { min := 1, max := some 1 }               -- 入力の 1 行に、ちょうど 1 行を返す
-  allows := Clause.eachRow (Clause.floatBetween 0 0 1)
+  allows := Clause.eachRow (Clause.floatBetween 0 (.ofInt 0) (.ofInt 1))
   fails := Clause.never                             -- 書かなければ、いつでも失敗しうる
 
 def contracts : List Flowtract.GoogleSql.Core.Contract := [churnPrediction]
@@ -262,7 +268,7 @@ SELECT customer_id, `my-project.tools.grade`(customer_id) AS grade FROM `my-proj
 SELECT customer_id, grade, `my-project.tools.grade`(customer_id) AS grade_now FROM `my-project.mart.grades`
 ```
 
-1. 契約を書き、`flowtract.toml` の `[catalog]` に `contracts = "Shop.contracts"` と書く。
+1. 契約を書き、`flowtract.toml` の `[catalog]` に `contracts = "Shop.contracts"` と書く。契約を新しいモジュールに書いたら、そのモジュールを、`[verify]` の `specification` に挙げたモジュール（`Shop.Requirements` など）で `import` する。ほかのモジュールは、契約とスキーマを読むときにビルドされない。
 
 ```lean
 import Flowtract.Verify
@@ -294,18 +300,18 @@ def gradesAgree : ReqDef :=
 ```
 
 3. `flowtract translate` で、契約が SQL の呼び出しに使われること（答えの `contracts`）と、外部で確かめる前提を見る。あとは 4 章と 5 章のとおりに進める。
-   証明の中で契約を使うところは、次の形になる。`E` は 1 回の実行、`n` と `m` は 2 つの呼び出しのノード、`p` と `q` はノードの中での場所である（`model` は、生成されたモジュールの定義。証明のモジュールでは、
+   証明の中で契約を使うところは、次の形になる。`E` は 1 回の実行、`s` と `s'` は 2 つの呼び出しの場所（ノードと、その中での位置）である（`model` は、生成されたモジュールの定義。証明のモジュールでは、
    `Flowtract`、`Flowtract.Verify`、`Flowtract.GoogleSql.Core` と、生成されたモジュールの名前空間を開いておく）。
 
 ```lean
 /-- 題名: 契約の `same` により、どのノードのどの呼び出しでも、同じ顧客番号の格付けは等しい -/
 theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
-    {n m : String} {p q : List Nat} {a v u : Value} (ha : Row.Typed [a] [.int64])
-    (h1 : E.ext ⟨n, p⟩ grade.callee ⟨[], [[a]]⟩ = .ok [[v]])
-    (h2 : E.ext ⟨m, q⟩ grade.callee ⟨[], [[a]]⟩ = .ok [[u]]) : v = u := by
+    {s s' : Site} {a v u : Value} (ha : Row.Typed [a] [.int64])
+    (h1 : E.ext s grade.callee ⟨[], [[a]]⟩ = .ok [[v]])
+    (h2 : E.ext s' grade.callee ⟨[], [[a]]⟩ = .ok [[u]]) : v = u := by
   have typed : grade.TypedArgs ⟨[], [[a]]⟩ :=
     ⟨trivial, fun _ hr => List.mem_singleton.1 hr ▸ ha, fun _ => rfl⟩
-  have := (hE n grade List.mem_cons_self).same _ rfl ⟨n, p⟩ ⟨m, q⟩ _ _ _ _
+  have := (hE s.node grade List.mem_cons_self).same _ rfl s s' _ _ _ _
     trivial typed typed (grade.alike_refl _ _) h1 h2
   simpa using List.perm_singleton.1 this
 ```
@@ -315,10 +321,12 @@ theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
 | 外すもの | 証明できなくなること |
 |---|---|
 | `same` | 要件 `gradesAgree`。2 回の呼び出しが、違う値を返しうる |
-| `.run` を `.statement` に弱める | 要件 `gradesAgree`。2 つの値は、別々の文が計算する |
+| `.run` を `.statement` に弱める | 要件 `gradesAgree`。2 つの値は、別々のテーブルを作る文が計算する |
 | `fails` | 正常実行。どの呼び出しも失敗しうる |
 
-契約には、値が NULL でないとは書いていない。だから、「`grade` は NULL でない」という要件は、証明できない。関数の定義を読んで確かめたなら、`allows := Clause.eachRow fun r => Clause.notNull 0 r` を加える。
+どの行でも、反例を書いて確認できる。契約が許す答えを反例の `answers` に書くと、`verify` は反例を報告し、1 で終わる（反例の書き方は 5.1 節）。
+
+契約には、値が NULL でないとは書いていない。だから、「`grade` は NULL でない」という要件は、証明できない（これも反例になる）。関数の定義を読んで確かめたなら、`allows := Clause.eachRow fun r => Clause.notNull 0 r` を加える。
 証明まで揃った例は `testdata/shop/contracts/flowtract/Contracts/ChurnScores/`、関数の形ごとの契約の例は `Contracts/Examples.lean` にある。
 
 **組み込み関数の値で、文書が定めていないもの。** 契約の要らない組み込み関数にも、値の一部しか分からないものがある（ASCII でない文字列の `UPPER`、FLOAT64 を書いた文字列など）。Flowtract は、分かっていることだけを使い、残りは、どの値もありうるとして扱う。
@@ -327,7 +335,7 @@ theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
 | 結果が依るもの | 例 | 同じ引数なら同じ値と言える範囲 |
 |---|---|---|
 | 引数だけ | `UPPER`、`REGEXP_EXTRACT` | 1 回の実行の全体と、その後にビューを読むとき |
-| 実行の時点、利用者、鍵、タイムゾーンの規則 | 年を省いた `CAST(… AS DATE FORMAT …)`、`SESSION_USER`、`DATE(ts, 'America/New_York')` | 1 つのノードの中 |
+| 実行の時点、利用者、鍵、タイムゾーンの規則 | 年を省いた `CAST(… AS DATE FORMAT …)`、`SESSION_USER`、時計の進み方を製品が述べていない年の `DATE(ts, 'America/New_York')`（3.6 節） | 1 つのノードの中 |
 | 桁や書き方を文書が定めていない計算 | `EXP`、`ST_ASTEXT`、FLOAT64、GEOGRAPHY、小数や 19 桁以上の数を含む JSON を文字列にする `TO_JSON_STRING` と `FORMAT` | 1 つのノードの中 |
 
 同じ式を 2 つのテーブルで計算し、値が等しいことに頼る要件は、上の表の下の 2 行の関数では証明できない。1 度だけ計算して保存し、次のテーブルでは保存した列を読む。
@@ -378,17 +386,17 @@ def amountsPositiveAfter : ReqDef :=
 
 どれも、外部で確かめる。Flowtract は、この定理を自動では使わない。
 
-**コマンド自身の説明。** `flowtract describe [--format human|json]` は、操作とオプション、終了コード、資源の上限の既定値、作業の種類ごとの規則の文、
-作業の手順、Flowtract が判断しないこと、対応している関数と、受け付ける引数と結果の型の表（`--format json` の `functions`）、この版が実装しているオプションの組み合わせ（`builtForms`。それ以外の組み合わせは 4 か 2）を出す（形式 `flowtract-describe-output/1`）。何も読まず、書かず、検証しない。外部の AI は最初にこれを読む。
-
 ### 3.3 実行の時点を使う要件と前提
 
 「直近 7 日の注文は、どれも出力に在る」のような要件は、実行の時点を基準にする。要件の文（`post`）と前提（`pred`）の中では、次の 2 つを使える。
 
-- `RunMoment.now`: 実行の時点。1970-01-01 00:00:00 UTC からのマイクロ秒で、`Value.timestamp` と同じ数え方である。
-- `RunMoment.today`: その時点の、UTC での日付。1970-01-01 からの日数で、`Value.date` と同じ数え方である。
+- `RunMoment.now`: 実行の時点。1970-01-01 00:00:00 UTC からのマイクロ秒で、`Datum.timestamp` と同じ数え方である。
+- `RunMoment.today`: その時点の、UTC での日付。1970-01-01 からの日数で、`Datum.date` と同じ数え方である。
 
-指すのは、**最終テーブルを作る文を始める時点**である。ビューなら、それを読む文を始める時点になる。ほかの文の時点は名指しできない。使わない要件と前提では、何も書かなくてよい。
+指すのは、**最終テーブルを作る文を始める時点**である。ビューなら、それを読む文を始める時点になる。使わない要件と前提では、何も書かなくてよい。
+
+実行の**ほかの文**の時点は、`RunMoment.nowOf "<文の名前>"` と `RunMoment.todayOf "<文の名前>"` で名指しする。文の名前は、`Goals.lean` のモデルの `clocks` に並ぶ名前である。ほかの名前を書くと、検証は、書ける名前を挙げて終了コード 3 で終わる。
+どの文も 2000 年から 2099 年の間に始まり、先の文は後の文より後には始まらない。これは、どの証明目標にも仮定として入っている（`MomentsFit`）。作成者が前提に書く必要は無い。
 
 ```lean
 /-- 題名: 直近 7 日の注文は、どれも出力に在る -/
@@ -409,7 +417,60 @@ def noOrderAfterTheRun : AssumptionDef :=
 - 条件を別の定義に分けて書き、その中で `RunMoment.now` か `RunMoment.today` を使うなら、その定義の引数に `[RunMoment]` を加える。
 - **時点を名指しする前提は、時点の範囲を狭めることがある。** たとえば、古い注文が在ると、上の前提は、それより前に始まる実行を除く。報告は、そうした前提のそれぞれに、そのことを添える（6 章）。
 - どの要件の文にも使える補題を自分で書いているなら、その仮定の `s.post db t` は、どの時点についても述べる形（`∀ {_ : RunMoment} db t, …`）にする。前提が成り立つこと（`a.holds db`）を述べる自分の補題には、引数 `{_ : RunMoment}` を加える。どちらも `[RunMoment]` とは書かない。そう書くと、補題を使う所で、時点が見つからずに失敗する。
-- 時点を名指しする文への反例には、対象を作る文の時点を `days` か `times` に書く（5.1 節）。
+- 時点を名指しする文への反例には、名指しした文の時点を `days` か `times` に書く（5.1 節）。
+
+**dbt の snapshot。** 記録の識別子 `dbt_scd_id` は、鍵と更新の時刻の MD5 である。新しい記録の識別子が、終わらせる記録の識別子と同じだと、MERGE は 1 つの行に 2 つの行を対応させ、失敗する。
+
+| 設定 | 更新の時刻 | 正常に終わることの証明に要る前提 |
+|---|---|---|
+| `strategy='timestamp'`、または `updated_at` のある `strategy='check'` | データの列 | 識別子のもとの文字列で MD5 が衝突しないこと。`check` では、値が変われば `updated_at` も変わること |
+| `updated_at` の無い `strategy='check'` | 差分を求める文を始めた時点 | MD5 が衝突しないこと。**実行の前の記録が、どれもその時点より前のものであること** |
+
+2 行目の前提は、差分を求める文の時点を名指しする。最終テーブルの時点より前だと述べるだけでは足りない。
+
+```lean
+/-- 題名: 実行の前の記録は、どれも、この実行が差分を求め始める時点より前のものである -/
+def recordsAreOlder : AssumptionDef := recordsBefore "my-project.mart.plans" (time := 3)
+```
+
+`recordsBefore` には `import Flowtract.Verify.Records` が、下の `intChars` には `import Flowtract.GoogleSql.Core.Lib.Cast.Write` が要る。
+
+残りの 2 つの前提、「前からの行が履歴の表であること」と「MD5 が衝突しないこと」は、次のように書ける。鍵が INT64 で、列が `member_id`、`plan_code`、`dbt_scd_id`、`dbt_updated_at`、`dbt_valid_from`、`dbt_valid_to` のときの例である。INT64 の鍵を文字列にしたものは `String.ofList (intChars n)`、STRING の鍵なら、その文字列である。
+
+```lean
+open Snapshot (recordId idText)
+
+/-- 題名: 識別子は鍵と時刻から作られ、重複せず、1 つの鍵の有効な記録は 1 つまでである -/
+def historyKept : AssumptionDef :=
+  stateSatisfies "my-project.mart.plans" fun rows =>
+    (∀ r ∈ rows, ∃ n u, r[0]? = some (Value.int n) ∧ r[3]? = some (some (.timestamp u)) ∧
+      r[2]? = some (some (.str (recordId (String.ofList (intChars n)) u)))) ∧
+    (rows.map (·[2]?)).Nodup ∧ ((rows.filter fun r => decide (r[5]? = some none)).map (·[0]?)).Nodup
+
+/-- 意味: 行の鍵（列 0）と時刻 `u` から作る識別子の、もとの文字列。どちらかが無ければ、なし。 -/
+def keyText (u : Row → Option Int) (r : Row) : Option (List UInt8) :=
+  match r[(0 : Nat)]?, u r with
+  | some (some (.int n)), some u => some (idText (String.ofList (intChars n)) u)
+  | _, _ => none
+
+/-- 意味: 記録の時刻（列 3）。 -/
+def timeOf (r : Row) : Option Int := match r[(3 : Nat)]? with | some (some (.timestamp u)) => some u | _ => none
+
+/-- 題名: 識別子のもとになる文字列のうち、実際に現れるものの中では、MD5 が衝突しない -/
+def idsApart : AssumptionDef :=
+  { tables := ["my-project.raw.members", "my-project.mart.plans"]
+    pred := fun db => Hash.NoCollision Hash.md5
+      (((db "my-project.raw.members").getD []).filterMap (keyText fun _ => some (RunMoment.nowOf (stagingOf "my-project.mart.plans"))) ++
+        ((db "my-project.mart.plans").getD []).filterMap (keyText timeOf)) }
+```
+
+ほかに、snapshot の問い合わせの行で、鍵が重複しないことも前提に要る（`membersUnique` のように、入力テーブルについて述べる）。`idsApart` は、snapshot のテーブルがまだ無い実行については何も述べない。その実行が正常に終わることには、要らない。
+
+`time` は、記録の時刻の列（`dbt_updated_at`）の番号で、先頭が 0 である。1 行目の設定では、この前提は要らず、時点の問題になる文が無ければ書いても終了コード 3 になる。`unique_key` が一覧で書かれているか、`dbt_valid_to_current` がある snapshot では、差分を求める文の名前の `@after@0` が `@after@1` になることがある（Flowtract が、NULL の鍵の扱いを表す変数の文を前に加えるため）。そのときは `(staging := "…")` を加える。名前は、終了コード 3 の診断に並ぶ。
+
+識別子が違うことは `recordsBefore_apart`（`updated_at` があるときは `Snapshot.recordId_inj`）から、dbt の式が `Snapshot.recordId` を求めることは `Snapshot.idOf_eval` から出る。`strategy='timestamp'` では、終わっていない記録の `dbt_valid_from` が `dbt_updated_at` と同じであることも、前提に述べる。
+
+「1 つの鍵の有効な記録は多くても 1 つ」は、どちらの方法でも `Snapshot.one_open` から出る。証明の順は、差分を求める文の行について、識別子と、新しく入れる行の鍵がそれぞれ重複しないことを示し、`Merge.by_key` で MERGE が失敗しないことを、`Snapshot.one_open` でその後の表を示す、である。snapshot を読むテーブルが対象のときは、そのまま次の文へ進む。どれも `Flowtract.Verify.Toolbox` から使える。
 
 ### 3.4 行が期限で消えるテーブル
 
@@ -435,13 +496,112 @@ def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 
 
 `RunMoment` は最終テーブルを作る文の時点なので、途中のテーブルの行については `stays_before` で移す。文の順は、目標の前提の `ordered` にある。
 
-### 3.5 実行中に変わる入力
+### 3.5 実行の間にも書かれる入力
 
-<!-- inputs over time: written with that part of the product -->
+外部の入力テーブルは、パイプラインの実行の間にも書かれうる。複数の文が同じ入力を読むなら、読んだ内容は、文ごとに違うことがある。Flowtract は、同じだとは仮定しない。
+
+要件を書くときに考えるのは、内容が同じかどうかではなく、**その要件にとって、どの文が読んだかの区別が要るか**である。`mart.customers` と `mart.sales` の 2 つが `raw.orders` を読むとき、次のようになる。
+
+| 要件 | 書き方 | 理由 |
+| --- | --- | --- |
+| 出力の注文番号は NULL でなく、金額は正の数である | 入力を引かない | 出力だけについて述べている |
+| 出力のうち番号が 1000 より小さい注文は、注文のテーブルに、同じ金額で在る。その注文は、もう加わらず、変わらない（前提 `fixedRows`） | `raw.orders` と書く | どの文が読んだ内容と比べても成り立つ |
+| 売上の合計は、注文の金額の合計に等しい | `raw.orders@mart.sales` と書く | どちらの文が読んだ注文と比べるかで、結果が変わる |
+
+これらと、前提のもとでテーブルの名前だけを使う要件（移した注文は、もう変わらない）を書いた例は `testdata/shop/readings/` にある。
+
+**読み取りの名前。** データベース `db` から入力を引くときの名前である。どれも、プロジェクトからの完全な名前で書く。
+
+| 入力を読む文 | 名前 |
+| --- | --- |
+| 対象の依存閉包の中で、どの実行でも 1 つまで | `raw.orders`（テーブルの名前だけ） |
+| 複数のノードが読む | `raw.orders@mart.sales` のように、読むノードを付ける。最後に読む文も同じ |
+| 1 つのノードの中に複数ある | `raw.orders@ops.load/mart.log` のように、その文が書くテーブルも付ける |
+| そのうち、同じテーブルを書く文が複数ある | `raw.orders@ops.load/mart.log(1/2)` のように、何番目かも付ける |
+
+増分更新のノードの作成、更新、全件更新は、1 回の実行にどれか 1 つである。それぞれが入力を 1 度だけ読むなら、名前は同じである。更新だけが 2 度読むなら、作成は `raw.orders@mart.log/mart.log`、更新は `raw.orders@mart.log/mart.log(1/2)` と `(2/2)` のように、場合によって名前が違う。その場合に起こらない読み取りの行については、何も言えない。反例のデータで、テーブルの名前だけの行が、その実行で起こらない読み取りの行になっていると、反例は確認されず、`the plain name stands for a reading that does not happen in this run; name the reading` という理由が出る。入力を読む文が 1 つも無い場合では、テーブルの名前だけの名前も、宣言に合うどんな内容でもありうる。
+
+スクリプトの `IF` の分岐にある文の読み取りも、その分岐に入らなかった実行を含めて、いつも 1 つに数える。だから、テーブルの名前だけで書いた要件は、実行されなかった文が読むはずだった内容と比べても、成り立たなければならない。それでは強すぎるときは、比べたい文の読み取りの名前（例えば `raw.orders@mart.sales`）で書く。反例では逆に、実行されなかった文の読み取りは、起こる読み取りに数えない。
+
+1 つの SQL の文は、入力を 1 度だけ読むものと数える。`MERGE` の条件や値の副問い合わせが同じ入力を引いていても、読み取りは 1 つである。`FOR SYSTEM_TIME AS OF` で決まった過去の時点を読む文は、現在の内容の読み取りには数えない。
+
+名前の一覧は、対象について `flowtract translate` を実行すると、答えの `readings` にある。そこに無い入力は、テーブルの名前のままである。
+
+名前は、対象ごとに決まる。同じ読み取りが、ある対象では `raw.orders`、別の対象では `raw.orders@mart.sales` になりうる。複数の対象で共有する定義は、名前を引数にし（`def uniqueOrders (r : String) : AssumptionDef := everyRead [r] …`）、対象ごとに定数を 1 つ書く。
+
+- 複数の文が読む入力では、テーブルの名前だけの `raw.orders` は、その場合（作成、更新、全件更新）に起こる読み取りのどれか 1 つの内容を指し、どれであるかは決まっていない。だから、この名前を使った要件は、どの読み取りと読んでも成り立つときにだけ、証明できる。`everyRead` で読み取りのすべてについて述べた前提は、この名前にも効く。既定で最後の読み取りになることは無い。
+- 後から、同じ入力を読む文を加えると、`raw.orders` だけで書いていた要件は、証明できなくなることがある。黙って別の読み取りを指すようになることは無い。
+- `(1/2)` のように順番で見分ける文は、**順番を入れ替えると、名前の指す文も入れ替わり、Flowtract はそれに気づけない。** 作業パッケージ、`check`、報告は、名前の横に、それが指す文の位置と最初の行を示すので、見比べる。
+
+**読み取りの間の関係が要るとき。** 要件に要る、いちばん弱い前提を選ぶ。どれも、実際の運用で成り立つことを、外部で確かめる。`rs` は、読み取りの名前の一覧である。どれも、型 `AssumptionDef` の定数として書き、要件体系の前提に挙げる。
+
+```lean
+import Flowtract.Verify.Reads
+
+def uniqueOrders : AssumptionDef :=
+  Flowtract.Verify.everyRead ["raw.orders@mart.customers", "raw.orders@mart.sales"] fun rows => (rows.map (·[0]?)).Nodup
+```
+
+| 前提（`Flowtract.Verify.Reads` を import する） | 述べること | 例 |
+| --- | --- | --- |
+| `everyRead rs P` | どの読み取りの内容も `P` を満たす | 注文番号は、いつ読んでも重複しない |
+| `fixedRows rs f` | `f` が真の行は、どの読み取りでも同じ | 30 日より前の注文は、もう変わらない |
+| `rowsOnlyAdded rs` | 一覧の順に、行が加わるだけである | 書き足すだけの、出来事の記録 |
+| `unchanged t rs` | どの読み取りも同じで、`t` がその内容を指す | 夜間に 1 度だけ書かれるテーブル |
+
+`rowsOnlyAdded` の `rs` は、実際に読まれる順に書く。順序が実際と合うことも、前提の一部である。
+
+前提が、複数の文の読む入力を、テーブルの名前だけで挙げていると、終了コード 3 で断り、読み取りの名前を示す。例外は、`unchanged` のように、読み取りのすべても挙げている前提である。読み取りでない `raw.orders@…` を挙げたときも、3 で断る。読む文が 1 つに減ったときは、テーブルの名前だけでよいことを示す。どの文も読まないテーブルや、名前を書き誤ったテーブルを挙げたときも 3 である。`instruct --task prove`、`check --artifact proof`、`verify` は、どれも同じに断る。
+
+対象がビューのときは、実行の後に対象を読む問い合わせも、入力を読む文の 1 つに数える。その読み取りの名前は `raw.orders@mart.view` である。例えば、`mart.view` と、その上流の `mart.customers` がどちらも `raw.orders` を読むなら、読み取りは `raw.orders@mart.customers` と `raw.orders@mart.view` の 2 つになる。マテリアライズドビューでは、それを計算する文の読み取りがもう 1 つあり、`raw.orders@mart.view/refresh` である。
+
+要件の文が引く名前は、次のどれかである。ほかの名前は、終了コード 3 で断り、使える名前を示す。
+
+- 入力と、その読み取り。
+- 実行の前から在る、増分更新のテーブルの内容。
+- 宣言してあるのに、SQL のどの文も読まないテーブル。例えば「返金済みの注文は出力に無い」という要件が `raw.refunds` を引き、SQL が結合を忘れているときである。このテーブルも証明目標の入力になる。要件は、どんな行があっても成り立つときにだけ証明できる。反例は、このテーブルの行も `inputs` に書く。報告は、要件の横に `unreadTables`（文の報告では `table not read`）を付け、結合の書き忘れを疑うよう述べる。作成者の前提は、このようなテーブルについて述べられない（3）。前に使えていた前提がこの理由で断られたら、SQL から結合が消えていないかを確かめる。要件がこのようなテーブルを新しく引くと、モデルの入力が増えるので、対象のどの証明目標も変わる。
+
+断られる名前には、途中で作るテーブル（`mart.customers`）が含まれる。それについての要件は、元になる入力について書く。対象そのものの行は、データベースからは引かず、文の引数の出力で述べる。
+
+名前を定義から読めないことがある。一覧や項目から取った名前、式を埋め込んだ文字列（`s!"…"`）などである。そのときは断らず、要件の横に `tableNames`（文の報告では `names of tables`）を付ける。名前が入力のものかを確かめていない、という印である。確認された反例にも付く。その反例は、名前の書き誤りだけから生じていることがある。1 つのテーブルにつき 1 回ずつ、名前を文字列か `++` でつないだ文字列で書けば、確かめられる。
+
+反例の `inputs` には、読み取りの名前のそれぞれと、テーブルの名前だけのものの、どの内容も書く。テーブルの名前だけのものの行は、読み取りのどれか 1 つと同じにする。報告は、反例の表の横に、その名前が指す文を示す（`inputsReadBy`、`read by`）。前提の充足可能性の証拠も同じである。
+
+どの読み取りについての要件か、業務の言葉から決まらないときは、選ばずに、業務の担当者に尋ねる。外部の AI への規則は `nameTheReading` である。
 
 ### 3.6 タイムゾーン
 
-<!-- time zones: written with that part of the product -->
+TIMESTAMP の値は 1 つの瞬間であり、それが何日かは、時間帯によって変わる。「注文の日」がどの時間帯の日かは要件の一部なので、要件と SQL の両方に書く。
+
+| SQL の書き方 | 時間帯 | 加わる前提 |
+|---|---|---|
+| `DATE(ts, 'Asia/Tokyo')`、`CURRENT_DATE('Asia/Tokyo')`、`TIMESTAMP '2026-01-01 00:00:00+09:00'` | 書いた時間帯 | 無し |
+| 同じスクリプトの前の方に `SET @@time_zone = 'Asia/Tokyo'` があり、文には書いていない | `SET` の時間帯 | 無し。ただし、`SET` より前に `@@time_zone` を読む文があれば、次の行の前提が加わる（`IF` や `WHILE` の中の `SET` も、読むものとして扱う） |
+| どちらも無い `DATE(ts)`、`CURRENT_DATE()`、`CAST(ts AS STRING)` | BigQuery の既定の UTC | プロジェクト、組織、ジョブが、別の既定を設定していないこと。対象がビューなら、ビューを読む側もそうであること |
+| DATETIME を文字列で書くか、文字列から変換する（`DATETIME '2026-01-01 09:00:00'`、`PARSE_DATETIME`） | 書いた日時のまま | プロジェクトと組織が、別の既定を設定していないこと。公式文書が、既定の設定に影響される書き方として挙げているため。前に `SET @@time_zone` があっても加わる |
+| 時間帯の要らない計算（TIMESTAMP の比較、`TIMESTAMP_ADD`、`TIMESTAMP_DIFF` など） | ― | 無し |
+
+- **上の 3 行目の前提を無くすには、時間帯を SQL に書く。** ビューでも同じである。別の既定を設定しているプロジェクトでは、必ず書く。書かなければ、前提が成り立たず、検証の結果を使えない。
+- UTC からの時差（`+09:00`）、`UTC`、`Asia/Tokyo` では、これから先の年も含めて値が決まる（`Asia/Tokyo` は、1888 年より前と、日本に夏時間のあった 1948 年から 1951 年の大部分を除く）。
+- 夏時間のある時間帯（`America/New_York` など）で値が決まるのは、製品が時計の進み方を述べている年までである（遅くとも 2026 年。`docs/translate-guide.md` の「時間帯について」）。規則は、国が変えることがある。
+  それより後の日付については、UTC の日付と 1 日より多くは違わないことと、1 つのノードの中では同じ瞬間が同じ日付になることだけを使える。日付そのものを述べる要件は、証明できない。
+
+要件の文では、`Datum.timestamp` は 1970-01-01 00:00:00 UTC からのマイクロ秒、`Datum.date` は 1970-01-01 からの日数である。日本の日付は、9 時間を足してから 1 日のマイクロ秒で割ると求まる。
+
+```lean
+/-- 意味: 時刻 `t` の、日本での日付。 -/
+def tokyoDay (t : Int) : Int := (t + 32400000000) / 86400000000
+
+/-- 題名: 注文の日は、注文の時刻の日本での日付である -/
+def orderDayIsTokyoDay : ReqDef :=
+  { target := "my-project.mart.order_days"
+    columns := [⟨"ordered_at", .timestamp⟩, ⟨"order_day", .date⟩]
+    post := fun _ output => ∀ row ∈ output, ∀ t : Int,
+      row[0]? = some (some (.timestamp t)) → row[1]? = some (some (.date (tokyoDay t))) }
+```
+
+- SQL の `DATE(ts, 'Asia/Tokyo')` がこの値になることは、定理 `Flowtract.GoogleSql.Core.TimeFact.dateAt_tokyo` が述べる。1952 年からの時刻について使えるので、古い時刻がありうるなら、入力についての前提か SQL の条件で除く。
+- 実行の日を日本の日付で述べるには、`tokyoDay RunMoment.now` と書く。`RunMoment.today` は UTC の日付であり、日本の 0 時から 9 時までは前の日を指す。
 
 ## 4. 証明目標と作業パッケージを作る（手順 5）
 
@@ -460,7 +620,7 @@ flowtract instruct --task prove \
 | ファイル | 内容 |
 |---|---|
 | `<goals の最後の部分>.lean`（例: `Goals.lean`） | **生成された Lean のモジュール。** 今回の SQL の形式モデル（`model`。増分更新のテーブルや、複数の文で作るテーブルがあれば `program`）と、命題ごとの証明目標の定義（`«R-01.amounts-positive».post`）、その前提が同時に成り立ちうることの目標（`….post.sat`）。1 行目は、生成物の印である。**編集しない。** プロジェクトのソースの中の、`goals` の名前のモジュールになる場所に置く |
-| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/4`）。出力の列と SQL との違い（`outputColumns`）、増分更新のテーブルとその列（`model` の `tablesThatKeepTheirContent`）、目標、要件の文と前提の本文、使える定義と補題、対応している関数と型の組の表（`functions`）、規則、識別情報 |
+| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/4`）。出力の列と SQL との違い（`outputColumns`）、増分更新のテーブルとその列（`model` の `tablesThatKeepTheirContent`）、目標、要件の文と前提の本文、使える定義と補題、対応している関数と型の組の表（`functions`）、読み取りが外での確認を求めること（`warnings`）、規則、識別情報 |
 | `FLOWTRACT-INSTRUCTIONS.md` | Lean 4 は知っていて Flowtract は知らない外部の AI が読む文章。最初に、行番号の付いた目次がある。第 1 部が作業に要るもの、第 2 部が引くための参照。目標、形式モデル、プロジェクトの文、形式パッケージの定義、補題、規則、確かめ方 |
 
 **説明の文章に入っているもの、入っていないもの。**
@@ -551,6 +711,7 @@ theorem run_proof : Shop.Goals.normalExecution := by
 
 **書き方の 1 つ。** `goals_iff` は、正常実行と事後条件を 1 つの命題 `Closure.Goal` にまとめる。`Closure.Goal.tables`（配列か FLOAT64 の列があれば `Closure.Goal.storedTables`）が、それを
 テーブルごとの段に分ける。1 つの段で示すことは 2 つである: エラーが起こりえないこと（`Rel.Risks`。式が列の参照や比較だけなら `exprsSafe_static (by decide)`）と、テーブルの行（`Rel.project_rows` などの補題）。
+結合の結果に届く行は `Rel.join_reach`、`LEFT JOIN` のどの行にも相手があることは `Rel.left_join_paired` が述べる。
 実行計画を書き出した骨組みは、`instruct` が作る説明の文章にある。証明の例は `testdata/shop/dataform/flowtract/Shop/Proofs.lean` と、形式パッケージの `Flowtract/Examples/TwoTables.lean` である。
 
 - **モジュールに `program` があるとき**（場合のある証明）。目標は、すべての場合 `p` についての命題で、`program.at p` がその場合のモデルである。
@@ -573,6 +734,7 @@ COUNT の結果が INT64 に収まることのように、実行環境から来�
 **WHERE の条件は、SELECT の式の実行時エラーを、モデルの上では除かない（モデルの限界）。** 形式意味論は、条件と SELECT の式の
 評価の順序を仮定せず、**WHERE が落とす行の上でも、SELECT の式の失敗を許す**。たとえば `SELECT x + 1 FROM t WHERE x < 100` は、
 `x` が INT64 の最大値の行を条件が落とすのに、モデルの上では桁あふれで失敗しうる。そのままでは正常実行を証明できない。
+JOIN も同じで、両側の列を使う式は、ON の条件に合わない行の組の上でも計算されうる。桁あふれを除く前提は、キーの等しい組だけでなく、すべての組について書く。
 方法は 3 つ: 入力についての前提（すべての行について値の範囲を限るもの）を Lean に明示するか、IF や CASE で計算そのものを避けるか、関数の `SAFE.` の形を使う。
 **ただし IF、CASE、COALESCE、AND、OR は、その中の副問い合わせと外部の関数の呼び出しを守らない。** `IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u))` は、`x = 0` の行でも 0 による割り算で失敗しうる。
 公式の文書はこれを除いておらず、`IN`・`EXISTS`・`ARRAY` の副問い合わせでは、BigQuery が実際にそう失敗することを観測した（有限回）。スカラー副問い合わせのように失敗を観測しなかった形についても、モデルは失敗を許す。
@@ -580,14 +742,14 @@ COUNT の結果が INT64 に収まることのように、実行環境から来�
 この種の反例（5.1 節の `.early`）は、実際の BigQuery で起こるとは限らない。
 形式仕様の例: `Flowtract/Examples/Counterexamples.lean` の `overflow_refutes` と `overflow_only_early`。
 
-**正常実行の命題は、明示された前提のすべてを合わせたもののもとで述べる（対応範囲を狭めた点。R7 の指摘 m-2）。** その証明には、それらの前提が同時に成り立ちうることの
+**正常実行の命題は、明示された前提のすべてを合わせたもののもとで述べる。** その証明には、それらの前提が同時に成り立ちうることの
 定理（`normalExecution.sat`）が要る。したがって、**互いに両立しない前提を、別々の命題に付けた要件体系は、検証が成立しない**（正常実行が証明済みにならない。1）。
 理由: 正常実行は要件体系の全体についての 1 つの命題で、命題ごとに別の前提のもとで述べると、どの入力について実行が成功するのかが定まらない。両立しない前提のもとでの
 証明は、中身の無い証明でありうる。そのような要件体系は、前提を両立するものに改めるか、要件体系を分ける。
 
 - 証明の方法は自由である。検査されるのは、最後の定理だけである。
 - 許される公理は `propext`、`Classical.choice`、`Quot.sound` だけ。`sorry`（公理 `sorryAx`）、プロジェクトが宣言した `axiom`、
-  `native_decide`（公理 `Lean.ofReduceBool`）に依存する定理は、受け入れられない（1）。
+  `native_decide` に依存する定理は、受け入れられない（1）。
 - `witness`（前提が同時に成り立ちうることの定理）が無い証明は、前提が矛盾していて中身の無い証明かもしれないので、受け入れられない。
 - 命題に明示された前提より少ない前提で証明してよい。そのときは、証拠の `used` に、使う前提を目標の順に並べる。
   **要件体系が明示していない前提を `used` に書いた証拠は、その定理がその前提のもとの目標を本当に証明していても、受け入れられない（1）。**
@@ -596,23 +758,23 @@ COUNT の結果が INT64 に収まることのように、実行環境から来�
 ### 5.1 目標が偽のとき: 反例を書く
 
 「証明が書けない」ことと「実装が要件に反している」ことは、別のことである。後者を示すのが**反例**で、Flowtract は、書かれた反例の候補を検査する。
-反例を探すのは、外部の AI か人である（Flowtract は探さない）。この節の書式（証拠の欄 `counterexample`、型 `Flowtract.Verify.Counterexample`）は実装者の設計で、承認されていない。
+反例を探すのは、外部の AI か人である（Flowtract は探さない）。
 
 反例は 2 つからなる。
 
 1. **データ**: 型 `Flowtract.Verify.Counterexample` の定数。欄は次のとおり。
    - `inputs`: 宣言した外部入力テーブルごとの行。行は、値のモデルの列の値を、宣言の順に、**過不足なく**並べたものである。
-     `Value.int 7`、`Value.int (-3)`、`Value.bool true`、`Value.str "a"`、NULL は `none` と書く。
+     `Value.int 7`、`Value.int (-3)`、`Value.bool true`、`Value.str "a"`、NULL は `none` と書く。ほかの型は、`some (.date 0)`、`some (.float (.ofBits 0))`（64 ビットの並びを数で）、`some (.bytes [1, 2])` のように書く。列ごとの見本は、作業パッケージにある。
      内容を保つテーブル（増分更新）が実行の前から在る場合は、**その前の内容も `inputs` に書く**（行が無くても `("mart.sales", [])` と書く）。書かなければ、そのテーブルがまだ無い、初回の作成の反例になる。
    - `refresh`: 全件更新を求めるノードの名前。プロジェクトが全件更新を許しているノードだけを書ける。
    - `shown`: 実行が示すもの。成功なら `.success [行…]` で対象テーブルの行、実行時エラーなら `.failure <エラーの種類>`。
    - `answers`: 外部の処理（契約のある呼び出し）が返す答え。呼び出しごとに、ノード、クエリの中の位置、関数とモデル、定数の引数、行、答え（失敗なら `none`）を書く。
      **契約が許す答えでなければならない。** 実際の処理がそう答えるとは限らず、報告もそう述べる。
    - `days`: ノードごとの実行日（その日の 0 時 UTC に始まる実行とみなす）。日付か時刻を読むクエリだけ。
-     `days`、`times`、`answers`、`cause` のノードは、モデルの中での名前で書く。増分更新のテーブルの結果は `<テーブル>@after`、途中の文は生成されたモジュールにある名前である。違う名前では、反例は確認されない。
+     `days`、`times`、`answers`、`builtins`、`cause` のノードは、モデルの中での名前で書く。増分更新のテーブルの結果は `<テーブル>@after`、途中の文は生成されたモジュールにある名前である。違う名前では、反例は確認されない。
    - `times`: 0 時でない時刻が要るとき、`days` の代わりに書く。1970-01-01 00:00:00 UTC からのマイクロ秒。
    - `builtins`: Flowtract が値を定めきっていない組み込み関数（ASCII でない文字列の `UPPER` など）の値として仮定するもの。分かっていることに合う値だけを書ける。
-     **結果が引数のほかのものに依る関数**（3.1 節の最後の表の、下の 2 行）では、`node` に、その値を返すノードの名前も書く（ノードごとに違う値でよい）。書かなければ、その値は使われない。結果が引数だけで決まる関数では書かない。
+     **結果が引数のほかのものに依る関数**（3.1 節の最後の表の、下の 2 行）では、`node` に、その値を返すノードの名前も書く（ノードごとに違う値でよい）。書かなければ、データの形が整っていないものとして、反例は確認されない。結果が引数だけで決まる関数に書いたときも同じである。
      どちらであるかは、引数によっても変わる。`#eval BuiltinFn.lasting <関数> <引数の値の並び>` が `false` なら、`node` を書く。
      実際の関数がその値を返すとは限らず、報告もそう述べる。
    - `cause`: 実行時エラーの原因（省略可。下）。
@@ -641,7 +803,7 @@ COUNT の結果が INT64 に収まることのように、実行環境から来�
 - 演算の位置は、実行計画の根から、何番目の入力へ進むかの並び（0 から数える。根なら `[]`）。
 - 式は、その演算の式の番号（`some 0` が先頭）。合計や外部の処理のように、演算そのものがエラーになるなら `none`。
 - 式の中の位置は、式の全体から、エラーを起こす関数の呼び出しまで、何番目のオペランドへ進むかの並び（全体なら `[]`）。
-- 行は、その式を評価した行の値（まだ計算されていない列は `none`）。
+- 行は、その式を評価した行の値。どの値も `some` で包む: `[some (Value.int 0), some none]`（`some none` は NULL、`none` はまだ計算されていない列）。`some` を省いても Lean は通すが、データとして読み取れず、その候補は確認されない。
 
 原因の候補は計算で並べられる。`.written` なら `Closure.failures (<データ>.world plainWorld) <Goals>.model.nodes <Goals>.model.target (fun _ => {}) <データ>.db`、`.early` なら同じ引数の `Closure.causes`。`program` のあるモジュールでは、`<Goals>.model` の代わりに `(<データ>.model <Goals>.program)` と書く（`same_run` が通らないときの `#eval` も同じ）。
 2 つの一覧は、別の実行計画（条件を書かれた位置に置いたものと、評価される場所に移したもの）の中の位置を述べるので、取り違えない。
@@ -656,9 +818,18 @@ COUNT の結果が INT64 に収まることのように、実行環境から来�
 
 - `.written`: SQL を書かれたとおりに評価した実行で起こる。確認されるのは、こちらのほうが強い。書かれた順とは、SQL の解析器の答えの問い合わせの順序である（下の「HAVING、QUALIFY、LIMIT のある SELECT」）。示すエラーと原因は、その実行が結果を持たない原因の 1 つでなければならない（一覧は `Closure.failures`）。
   残った行で割り算が失敗し、WHERE が除く行で桁あふれが起こりうる SQL なら、0 による除算は `.written` で書けるが、桁あふれは `.early` でしか書けない。
-- `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。
+  **例外: `TO_JSON_STRING` の `-0.0`。** `.written` が述べるのは、評価の順序だけである。`-0.0` を `0` と書くか `-0` と書くかは、モデルでは呼び出しごとに決まらず、`.written` の実行も、どちらの書き方も取りうる。
+  BigQuery がその呼び出しをその書き方にするとは言えない（`IF(TO_JSON_STRING(x) = TO_JSON_STRING(x), 1, ERROR('differs'))` の失敗は `.written` で確認されうるが、BigQuery で試すと、2 つの書き方は同じだった）。
+- `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。ただし、MERGE でテーブルの 1 行にソースの複数の行が対応する失敗（`.manyRows`）は、モデルが副問い合わせの失敗として計算するので、書かれた順の実行で起こるものでも `.early` で書く。
   **式の中の副問い合わせか、行ごとの外部の関数の呼び出しが失敗する実行は、いつもこちらで書く**（`DIV(10, x) IN (SELECT …)` の割り算のような、IN の左の式の失敗も同じ）。それらは、囲む IF や OR が必要としない行でも計算されるので、
   書かれたとおりの評価で起こるとは言えず、`.written` と書いた候補は確認されない。それらが失敗しない実行（`SELECT DIV(10, x) … WHERE id IN (SELECT …)` の、残った行の割り算の失敗など）と、出力についての反例には、この制限は無い。
+
+  **スクリプトの `ASSERT` か、条件の下の `RAISE` による失敗は、条件に副問い合わせがあっても `.written` で書ける。** 条件の値は、先に 1 つのノードで計算し終えるからである。失敗するのは、名前の終わりが `#check` のノードで、
+  エラーは `.argument`、原因は `⟨[0], some 1, [2], [some (some (.bool false))], .argument⟩` の形になる。一方、条件や `SET` の値の**計算の途中で、副問い合わせの中が失敗する**実行（`SET x = (SELECT ERROR('…'))` など）は、確かに失敗するものでも `.early` でしか書けない。
+
+  **名前が `#guess` で終わるノードの失敗は、いつも `.early` で書く。** Flowtract がスクリプトから計算したこと（`EXECUTE IMMEDIATE` の文字列、`LIMIT` や `OFFSET` の後ろの数、繰り返しの回数）を確かめる所で、作者の文ではない。
+  計算したことがその入力で違っていても、スクリプトそのものは失敗するとは限らないので、`.early` でしか書けない。報告は、Flowtract の読み取りがその入力では成り立たないことを、反例ごとに述べる
+  （JSON では `outcome` の `ownCheck`。原因を述べていない反例では、そうかもしれないことを述べる）。この反例は、SQL が要件に反することを示さない。
 
   合計の失敗（桁あふれ）は、同じ集計のほかの式が失敗する入力でも、グループの鍵がどの行でも値を持ち、その合計の引数がそのグループのどの行でも値を持つなら、一覧に入る。鍵が失敗する行があるときの合計と、
   窓関数の引数か並べ替えの式が失敗する行があるときの窓関数の合計は、一覧に入らないので、`.written` では書けない。そのときは、失敗した式のほうを書く。
@@ -682,7 +853,7 @@ BigQuery で試した少数の文では、0 による除算は、QUALIFY が除�
 2. `rfl`、`by decide`（データの形: 宣言された入力テーブルをちょうど挙げ、どの行も宣言の型の値か `none` を持つ、など）
 3. 外部の処理の答えが契約に合うこと（呼ばなければ `conforms_nil rfl`。呼ぶなら `Counterexample.world_conforms`。同じ引数に同じ結果を約束する契約（`same`）では、
    並べた答えそのものを返す、契約に従う世界を `plainWorld` の代わりに選び、`Counterexample.world_conforms_of_base` を使う）
-4. 明示された前提が入力で成り立つこと（無ければ `nofun`）
+4. 明示された前提が入力で成り立つこと（無ければ `nofun`。書き方は、この節の終わりの「書いた行の上で、前提が成り立つこと」）
 5. `by same_run`（実行が、データの述べるとおりの結果を示すこと）
 6. `postRefutes_of` だけ: 結果のテーブルが文を満たさないこと
 
@@ -754,12 +925,15 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 
 - **この実行で変わった行**（`content.outcome.change`）。最終テーブルが実行の前から在り、実行が成功する反例では、現れた行（`added`）、無くなった行（`removed`）、残った行の数（`keptRows`）が並ぶ。
   データから計算したもので、書く必要は無い。行が同じとは、どの値も同じことである（全件更新で同じ値に書き直した行は、残った行に数える）。**どの行が要件に反したかは述べない**（要件の文は、テーブル全体について述べるため）。それ以外の反例では `null` である。
+- **スクリプトのどの分岐を通ったか**（`content.branches`）。`IF` と `CASE` の分岐の中に行を変える文があるときだけ並ぶ。条件ごとに、ノード（`node`）、条件の番号（`condition`。文を実行するかどうかを決める
+  `IF`、`ELSEIF`、`WHEN` を、書かれた順に 1 から数える。繰り返しと手続きの中の条件は、回ごと、呼び出しごとに新しい番号になり、作成と更新のスクリプトは、それぞれを 1 から数える）、`ELSE` の側か（`otherSide`）、その側の文を実行したか（`taken`。実行がそこまで進まなければ `null`）を書く。
+  Flowtract がデータから計算したもので、カーネルが確かめた事実ではない（`confirmedByKernel` は `false`）。エンジンが自分では何も選ばない実行が、示したとおりに終わらないときは、`conditions` が `null` である。
 - **実行時エラーの原因**（`content.outcome.cause`）は、データが述べた原因で、反例が確認されたとき `confirmedByKernel` が `true` である。ノード、演算、式、式の中の位置（`subexpression`）、
   呼び出した関数（`function`。`callText` は、呼び出しを列名で書いたもの。例: `+(orders.amount_cents, 1)`）、引数とその値（`operands`: `[{"text": <式>, "value": <型と値>}, …]`。値が 1 つに決まらなければ `null`）、行、エラーの種類を持つ。`text` は、原因の 1 つであって唯一の原因ではないことを述べる。
   列は、いつも、値を読んだテーブルの列として `orders.order_id` のように書く。SQL の中での名前ではない。SQL はその場所で、この値を別の名前で呼んでいるかもしれず、同じ名前で別の値を呼んでいるかもしれない
   （FROM の副問い合わせ、ビュー、WITH、SELECT の並び、パイプ演算子は、列に別の名前を付けられる）。`orders.amount_cents (column 8)` のような添え書きは、自己結合などで同じ列が行に 2 つ以上あるときの、その列の位置（先頭が 0）である。テーブルの名前は、モデルのほかのテーブルと見分けられる、終わりの部分だけを書く。名前は表示であり、カーネルが確認した内容には入らない（`namesText`）。
   データが原因を述べていなければ `cause` は `null` で、`causeText` が、箇所は確認されていないと述べる。確認されなかった候補の `cause` は、`confirmedByKernel` が `false` である（作成者が述べただけ）。
-- **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗も含む（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
+- **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗も含み、`TO_JSON_STRING` の `-0.0` の書き方に頼る反例では、BigQuery で起こるとは限らない（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
 - **どの場合の実行か**（`content.case`）。`tablesThatKeepTheirContent` に、増分更新のテーブルごとに、実行の前に在るか（`beforeTheRun`: `present` か `absent`）と、全件更新か（`fullRefresh`）が並ぶ。増分更新のテーブルが無ければ `null`。
   実行の前の行は、`content.inputs` に入る。文章の報告では、見出しが `input table` でなく `table before the run` になる。
 - **外部の処理の答え**は、仮定として並ぶ。契約が許すことは確かめてあるが、実際の処理がそう答えることは確かめていない。
@@ -773,9 +947,9 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
   `inFormalModel` は `theorem`）。**実際の環境にそのようなデータが在りうるかどうかは、確認されていない**（`inRealEnvironment` は `notConfirmed`）: 値のモデルに入らない列の中身は、
   モデルの上では抽象的で（その型の値を作っていない。値のモデルに入らない REQUIRED の列については、マスの中身がその抽象的な値であることしか述べない）、
   実際のテーブルのほかの制約は、Lean で前提として述べないかぎり、モデルの前提ではない。
-  **入力が REQUIRED の列に NULL を持つ候補は、確認されない。** そのときは、候補の `problems`（文章では `problem:` の行）がその列を挙げ、`nullInRequiredColumns` にも並ぶ
-  （確認された反例の `realizability.nullInRequiredColumns` は、常に空である）。確認された反例をまとめて述べた定理は `Flowtract.Verify.confirmed_counterexample_realizable` である。
-  **違反する実行を、形式モデルだけでなく SQL の解決済みの文も許すこと**（`runOfTheSql`）は、書かれたとおりの評価の反例について、同じ定理が述べる（`proved` が `true`）。出力を示す反例では、その出力を許すことを、
+  **宣言されたテーブルが持てない値のある候補は、確認されない**（型の違う値、REQUIRED の場所の NULL、NULL の配列、NULL の要素を持つ配列、FLOAT64 の -0.0）。その列は、`realizability.unfitColumns` と、文章の報告に並ぶ
+  （確認された反例では、常に空である）。
+  **違反する実行を、形式モデルだけでなく SQL の解決済みの文も許すこと**（`runOfTheSql`）は、書かれたとおりの評価の反例について、この定理が述べる（`proved` が `true`）。出力を示す反例では、その出力を許すことを、
   実行時エラーの反例では、エラーになる実行を許すことを述べる。文が許すエラーの種類と場所が、示したものと同じことまでは述べない（モデルが記録するエラーには、条件が除く行の上の評価のものも入る）。
   `.early` の反例については証明していない（`false`）。形式モデルは、解決済みの文が許す実行を落とさないが、それより多くを許すことがある。
   `reproducedOnBigQuery` は、常に `false` である（Flowtract は BigQuery に接続しない）。
@@ -791,6 +965,20 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 有効な証明と、確認された反例が、同じ命題について同時に受け入れられたら、検査の仕組みの異常であり、終了コード 5 で終わる（健全なカーネルでは起こらない）。
 前提が明示されている命題では、反例は**その命題の目標が置く前提のすべて**（共通の前提と、その命題の個別の前提。正常実行では、明示されたすべての前提）のもとで示す。
 証明のように、一部の前提だけを選ぶことはできない。
+
+**書いた行の上で、前提が成り立つこと。** 反例の 4 番目の引数と、行のある充足可能性の証人（`satShown_of_input`、`satShown_computed`）で、同じことを示す。
+`intro a ha` のあと、前提ごとに場合を分ける（`simp only [List.mem_cons, List.not_mem_nil, or_false] at ha; rcases ha with rfl | rfl`）。
+`a.holds db` は、「前提の宣言するテーブルがどれも在る」という事実を受け取る関数なので、初めに `intro _` と書く。
+
+| 前提の書き方 | 示し方 |
+| --- | --- |
+| `∃ rows, db "p.raw.orders" = some rows ∧ …` | `intro _; exact ⟨_, rfl, by decide⟩` |
+| `∀ rows, db "p.raw.orders" = some rows → …` | `intro _ rows h; obtain rfl := Option.some.inj h; decide` |
+| `everyRead [読み取り, …] P` | `refine (everyRead_holds (by decide)).2 fun r hr rows h => ?_` のあと、`hr` から読み取りごとに分け、上と同じく `rows` を書いた行にする |
+| `stateSatisfies "p.mart.sales" P` | `refine stateSatisfies_holds.2 fun rows h => ?_` のあと、同じ |
+
+`decide` は、書き下した行についての性質（鍵が重ならない `Nodup`、数の比較など）を計算する。すべての数についての `∀`、`∃` は計算しないので、`List.mem_singleton`・`List.mem_cons` で行を 1 つずつ取り出し、数を名指しする。
+証明が書けないときは、`#eval` で行の値を確かめる。前提を満たさない行を書いているなら、直すのは行である。
 
 ### 5.2 確かめる
 
@@ -827,13 +1015,14 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 | 更新の文 | 補題 | 後の内容 |
 |---|---|---|
 | キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
+| `unique_key` が文字列 1 つの、dbt の MERGE | `Merge.steps` と、`Merge.Rules.result_keyed` など。ON が NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）なので、上の補題は当たらない | 補題の結論のとおり |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
 | ほかの MERGE | `Merge.steps` と、`Merge.Rules` の `insertOnly_rows`・`updateOnly_rows` | 補題の結論のとおり |
 
 ON FALSE の MERGE になるのは、パーティションを入れ替える `insert_overwrite` と、`unique_key` の無い dbt の増分更新（行を足すだけで、DELETE は無い）である。
-`insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は `Rel.setTo_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。
+`insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は、Dataform なら `Rel.setTo_rows`、STRUCT から取り出す dbt なら `Rel.setToField_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。`copy_partitions` では、分割の値が NULL か 1000 年より前の行が無いことを確かめる ASSERT が、その前に加わる。この ASSERT は、条件の値のノードと、それを確かめるノードの 2 つになる。条件のノードは `Rel.askedNone_risks` と、中間テーブルにそのような行が無いことを使う `Rel.askedNone_rows`（値が TRUE になる）で、確かめるノードは `Rel.holds_risks` で進む（`Flowtract.GoogleSql.Core.Merge.Asserts`）。
 BigQuery は NULL の要素を持つ配列を書き込めないので、一覧に NULL が無いことを示す（`Rel.arrayAgg_ignoreNulls`、`Rel.arrayAgg_rows`）。変数を読む文が失敗しないことは `Rel.reads_variable` で分かる。
 配列の列があるので、場合ごとの証明は `Goal.storedTables` で始める。例は `OverwriteTest/` にある。
 
@@ -851,11 +1040,34 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 
 **4. キーが重複しないこと。** 追加では `keyed_append`、入れ替えでは `Merge.overwrite_keyed`、どの形の MERGE でも `Merge.Rules.result_keyed` が使える。
 
-**5. 前提が両立すること。** MERGE を含むモデルでは、行に番号を振る処理の大きさが前提に入るので、`satShown_of_input` は使えない。`satShown_empty` は、空のテーブルで両立することを示す。
-報告は、行のある入力では示されていないと補足する。
+**5. 前提が両立すること。** MERGE を含むモデルや、COUNT、行番号、文字列の長さを使うモデルでは、測る大きさが前提に入るので、`satShown_of_input` は使えない。
+代わりに `satShown_computed` を使う。書いた行での 1 回の実行を計算し（`by decide +kernel`）、行のあるテーブルで両立することを示す。
+外部の処理を呼ぶ SQL では使えない。計算に時間がかかりすぎるときや、契約があるときは、`satShown_empty` で空のテーブルについて示す。報告は、行のある入力では示されていないと補足する。
 
 **目標が偽のとき。** 作成では成り立つが、更新で壊れる要件がある。反例の `inputs` に、テーブルの実行の前の行も書くと、更新の反例になる。例は `LateOrderTest/` にある。
 遅れて届いた注文（更新時刻が、テーブルの最も新しい行より古いもの）は読まれないので、「元データのどの注文も最終テーブルに在る」は、更新の後には成り立たない。
+
+### 5.4 スクリプトの条件の付いた文を証明する
+
+`IF` や `WHILE` の中で行を変える文は、条件が成り立つ実行でだけ計算される。失敗しうる計算を条件で避けた SQL は、そのまま証明できる。
+
+```sql
+DECLARE n INT64 DEFAULT (SELECT COUNT(*) FROM raw.days);
+IF n > 0 THEN
+  INSERT INTO mart.log SELECT id, DIV(k, n) FROM raw.u;
+END IF;
+```
+
+`instruct` の骨組みでは、変数と条件が、それぞれ 1 行のテーブルになり、条件の付いた文は `Closure.Steps.gated`（配列か FLOAT64 の列があれば `Closure.StoredSteps.gated`）で進む。示すことは次のとおり。
+
+1. **変数の値。** `Rel.assigned_risks`・`Rel.assigned_rows` と、`COUNT(*)` なら `Rel.count_rows` から、`n` は行の数である。
+2. **条件の値。** 条件の文が失敗しないことは `Rel.reads_variable`、その 1 行は `Rel.variable_select` で分かる。
+3. **条件が成り立つときだけ、文が失敗しないこと。** `Closure.Steps.gated` は、条件のテーブルが TRUE の 1 行であること（`ho`）を仮定として渡す。ここから `0 < n` を取り出す。割り算が出会う行は `Rel.variable_reach` が述べ、
+   正の数による `DIV` が失敗しないことは `Expr.div_errs` で示せる。
+4. **文の後の行。** 仮定は 2 つに分かれる: 条件が成り立ち、文の問い合わせの行になるか、成り立たず、文の直前の行のまま残るか。要件は、両方で示す。
+
+条件を付けなければ、`raw.days` が空のときに 0 で割るので、正常実行は成り立たない（反例は、`raw.days` を空にし、`raw.u` に 1 行を置いたもの）。
+「条件が付いている」ことだけでは、何も証明されない。条件が、失敗を実際に除いていることを示す。
 
 ## 6. 検証する（手順 7・8）と、報告の読み方
 
@@ -908,14 +1120,16 @@ flowtract verify \
   外部入力テーブルの宣言スキーマも、前提として並ぶ（`schema:<テーブル>`）。増分更新のテーブルが在るなら SQL の作る列を持つことも並ぶ（`state:schema:<テーブル>`）。
   行を次の実行に持ち越すテーブルが在るなら、行アクセスポリシーやデータマスキングが、実行するアカウントからその行と値を隠していないことも並ぶ（`rowsVisible`）。モデルでのテーブルの内容は、**実行するアカウントに見えるもの**である。外部の入力テーブルについて前提を確かめるときも、そのアカウントで見る。1 つの入力を複数のアカウントが読むときは、どのアカウントにも同じ行と値が見えることも、入力についての前提に含まれる。
   対象のテーブルの実行の前の内容について作成者が述べた前提は、JSON の `about` が `stateBeforeUpdate` である。この前提に頼る「証明済み」は、過去のすべての実行についての証明ではない（3.2 節）。
-  対象が増分更新のテーブルなら、証明された命題ごとに、証明がどの実行に及ぶかを、テーブルがまだ無い実行と在る実行に分けて述べる（JSON の `coverage` の `tableAbsent`・`tablePresent`）。要件の文ごとのまとめは `assumptions.runsCovered` にあり、証明が使う、実行の前の行についての前提も挙げる。上流の増分更新のテーブルについての前提には、`stateBeforeRun` が付く。
-  実行の時点を名指しする前提と文には、JSON の `momentOfRun` が付く。その前提は、入力データだけでなく時点の範囲を狭めることがあるので、報告がそのことを添える（3.3 節）。
+  対象が増分更新のテーブルなら、証明された命題ごとに、証明がどの実行に及ぶかを、テーブルがまだ無い実行と在る実行に分けて述べる（JSON の `coverage` の `tableAbsent`・`tablePresent`）。要件の文ごとのまとめは `assumptions.runsCovered` にあり、証明が使う、実行の前の行についての前提も挙げる。上流の増分更新のテーブルについての前提には、`stateBeforeRun` が付く。前後の文が書くほかのテーブル（ログなど）についての前提にも付く。この項目の名前は `stateBeforeRun` だが、入る文は、その読み取りの時点のものである。実行の前の行、同じ実行のより前の文が書いた後の行、もう書かれているかが分からない行、過去の版（`FOR SYSTEM_TIME AS OF`）の行の 4 種類があり、書いたばかりの行が在りうるなら、そのことを述べる。書くのは、読むノード自身、それが待つほかのノード、どのモデルよりも先に動くフック（`on-run-start`）、順序の分からないほかの要素（閉包の外のモデル、シードなど）である。1 つの読み取りの名前が、作成と更新で違う時点を指すなら、`名前 [query 2 of mart.m (update)]` のように、どの場合のことかを付けて、それぞれの文を並べる。Flowtract は、前提を、実行が書いた行とは比べない。
+  実行の時点を名指しする前提と文には、JSON の `momentOfRun` が付く。最終テーブルを作る文のほかの文の時点を名指しするなら、その文の名前が `momentsOfStatements` に並ぶ。その前提は、入力データだけでなく時点の範囲を狭めることがあるので、報告がそのことを添える（3.3 節）。
 - **外部の前提**: 実際の環境のテーブルが宣言スキーマのとおりであること（どのテーブルのどの列が何であるかが、具体的に並ぶ。実際のテーブルは読んでいない）、
   増分更新のテーブルが在るなら、報告に並ぶとおりの列を持つこと（SQL から導いたもので、これも実際のテーブルは読んでいない）、
   成果物が公式 CLI の出力そのままであること、閉包の外から書き込まれないこと、フレームワークが標準の文でテーブルを作り、更新すること、など。
-  対象がテーブルを読む論理ビューなら、テーブルができた後に読むこと、読むときに上流のテーブルがその実行の結果のままで、ビューが直接読む外部入力テーブルの行もその実行のときと同じであることも並ぶ。読む時刻と読む人は、実行のときと違ってよい（ビューの中の `SESSION_USER` は、読む人のもの）。
+  対象がテーブルを読む論理ビューなら、テーブルができた後に読むこと、読むときに上流のテーブルがその実行の結果のままであることも並ぶ。ビューが直接読む外部入力テーブルの行は、その実行のときと違ってよい（読み取りの 1 つとして扱う。3.5 節）。読む時刻と読む人は、実行のときと違ってよい（ビューの中の `SESSION_USER` は、読む人のもの）。
   **コンパイル済みの SQL が BigQuery で有効であること（外部の前提）は、データに依る実行時エラーが無いことを含まない。** それは前提ではなく、
-  正常実行の命題として証明する（報告の `sqlValidityScope`）。割り当て、資源の上限、権限、フレームワークやジョブの失敗は、形式意味論に無く、対象外である。
+  正常実行の命題として証明する。割り当て、資源の上限、権限、フレームワークやジョブの失敗は、形式意味論に無く、対象外である（正常実行の節が、そう述べる）。
+  それぞれを何で確かめるかは、6.2 節の表にある。
+  対象がビューのとき検証していないことは、前提ではないので、前提には並ばない。1 行目の近くの `Scope of a view target` にある（JSON では `targetScope`）。
 - **信頼境界**: この検証が拠っていて、証明していないこと（解析器、形式意味論が BigQuery の意味であること、Lean のカーネルとツールチェーン、ほか）。
 - **どの命題にも当たらない証拠**（あれば、検証は成立しない）、読み取りの警告、解析しなかったノード。
 
@@ -1013,6 +1227,38 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 - **画面での見え方**（`flowtract docs-site` で組み立てたページ。`docs/viewer-spa-design.md` 5 章）: 保存した結果は、照合の状態（「一致」「一致しない（再検証が必要）」「一致するか確認できない」）と、何と何を比べたか（開くと識別ごとの値と結果）と一緒に示す。一致するときだけ、命題・条件・要件の証明状況と目的ツリーの数を、いまの状況として示す。一致しないか確認できないときは、それらを「保存した時点の対象についての記録」として要件詳細にだけ、保存したときの条件の文とともに示し（ほかの要件を変えても失われない）、一覧・横の一覧・目的ツリーには ⚠ の印だけを出す。状況は、識別子・種類・要件・属する条件・文（名前とダイジェスト）・前提がいまの命題と同じ記録にだけ付く。命題の前提には、保存した実行での使われ方（使った・使わなかった・確定できない）を添える。検証結果が無いときも、要件のレビューに使える（状況は示さない）。
 - **置き方の例**: 同じ Git リポジトリの中で、`flowtract/`（要件と証明）の横に `flowtract-results/` を置く（README の「Recommended layout」）。
 
+### 6.2 外部の前提を、何で確かめるか
+
+文の報告は、確認することだけを、同じことは 1 度だけ書く。その項目の名前（かっこの中は、カタログでの名前）から引く。並ぶのは、このパイプラインに当たるものだけである。理由などの説明を含む全文は、JSON の `outsidePremises` にある。確かめるのは Flowtract の外で、Flowtract は結果を受け取らない。
+「個別」は、このパイプラインのテーブルや設定を見るもの。「共通」は、実行のしかたを一度決めれば、どのパイプラインでも同じもの。
+
+| 項目 | 確かめること | 確かめ方 | |
+|---|---|---|---|
+| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない。`REQUIRED` の列が、実行するアカウントに NULL と見えない。**入力がビューなら**、配列が NULL でも NULL の要素を持つものでもなく、`FLOAT64` に -0.0 が無い | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト。`type` が `VIEW` なら、ビューの SQL を見る（配列は `IFNULL(列, [])` と `ARRAY_AGG(… IGNORE NULLS)`、-0.0 は `列 + 0.0` で除ける）。`REQUIRED` の列の `policyTags` に、NULL に見せるマスキングが無いことを見る | 個別 |
+| `Existing tables`（既にあるテーブルのスキーマ） | 増分更新のテーブルが、報告に並ぶ列を持ち、作成の文に無い制限を持たない | 同じ `bq show`。最後に作り直した後で、SQL の列や設定を変えていないかを、Git の履歴で見る | 個別 |
+| `Contracts`（外部の処理の契約） | モデルや関数が、契約の条項を守る | 契約に書いた根拠（公式文書の箇所など）を見直す。根拠が文書に無い条項は、そのモデルや関数の管理者に聞く | 個別 |
+| 作成者が明示した前提 | 前提の文のとおり | dbt のテスト、Dataform のアサーション、または 1 回の集計クエリ。データで分からないものは、元のシステムの担当者に聞く | 個別 |
+| `Expiration`（テーブルと行の期限） | 期限の前に読む。宣言に無い分割の期限が無い | `bq show --format=prettyjson` で、テーブルの `expirationTime` と `timePartitioning.expirationMs`、データセットの `defaultTableExpirationMs` と `defaultPartitionExpirationMs` を見る | 個別 |
+| `Default collation`（既定の照合順序） | テーブルを作るデータセットに、既定の照合順序が無い | `bq show --format=prettyjson <データセット>` に `defaultCollation` が無いこと | 個別 |
+| `Default time zone`（既定のタイムゾーン） | 文を実行する環境の既定が UTC。対象がビューなら、読む側も | パイプラインと同じプロジェクトと設定で `SELECT @@time_zone` を実行する。ビューを読む側は、読む人に聞く。SQL に `'Asia/Tokyo'` などと書けば、この項目は無くなる | 個別 |
+| `Hidden rows and values`（行と値を隠す設定） | 実行するアカウントに、すべての行が本当の値で見える | `bq ls --row_access_policies <テーブル>` と、`bq show --format=prettyjson` の列の `policyTags`。分からなければ、データの管理者に聞く | 個別 |
+| `Inputs that one statement reads several times`（1 つの文が何度も参照する入力） | 並ぶ入力が、文の途中で変わらない | `bq show` の `type` が `TABLE` なら、それでよい。`EXTERNAL` や `VIEW` なら、もとのファイルや関数を見る | 個別 |
+| `Contents at an earlier point in time`（過去の時点の内容） | 時点がタイムトラベルの期間の中にあり、そのとき、宣言した列を持つテーブルだった | データセットの `maxTimeTravelHours`、テーブルの作成日時と変更の履歴 | 個別 |
+| `Reading the view`（ビューを読む時点） | もとのテーブルが、最後まで終わった 1 回の実行の結果のとき読む。マテリアライズドビューでは、もとのテーブルを、ビューの後に作り直していない | 読む時刻と実行の時刻を比べる。マテリアライズドビューは、一度読んでみて、断られないこと | 個別 |
+| `Contents behind the rows of the view`（ビューが返す行の時点） | 古い内容や、時点の違う内容でも、明示した前提が成り立つ | 前提を 1 つずつ見て、1 行ごとのものか、複数の行やテーブルにわたるものかを分ける。わたるものがあれば、`max_staleness` を外す | 個別 |
+| `Statements of single nodes`（ノードが送る文の条件） | 報告に文ごとに並ぶこと | 並ぶ文に従う。丸め方の既定は `bq show` の `defaultRoundingMode` で分かる | 個別 |
+| `Full-refresh flag`（フルリフレッシュの指定。dbt） | 並ぶモデルの SQL が、`--full-refresh` の有無で変わらない | モデルとマクロを `FULL_REFRESH` で検索する | 個別 |
+| `Jobs sent again`（ジョブの送り直し） | 並ぶノードで、途中で止まったジョブを、自動で送り直さない | Dataform は `--action-retry-limit` を付けない。BigQuery の内部エラーの後には、Dataform が自分で送り直すことがあるので、実行の記録で、1 度だけ送られたことを見る。dbt は、接続の設定の `job_retries` を 0 にする。止まったときは、全件更新でやり直すか、書かれた行を見てから続ける | 共通 |
+| `Moment of the run`（実行の時点） | 文が、実行の順に始まる。日時が 2000 年から 2099 年まで | 実行の順序を変えて動かさない | 共通 |
+| `Capacity of the environment`（実行環境の容量） | 件数や長さが INT64 に収まる | 桁の見当で足りる（9,223,372,036,854,775,807 まで） | 共通 |
+| `Compiled artifacts`（成果物） | 検証した成果物が、実行するプロジェクトを、実行と同じ設定でコンパイルしたもの | 実行と同じコミット、同じ変数と対象で、公式 CLI がコンパイルしたものを渡す。報告のファイルの SHA-256 で、どれを検証したかが分かる | 共通 |
+| `Compile results of dbt`（コンパイル時の状態） | 結果を、申告した状態で作った。SQL が、時刻や環境やコンパイル中のクエリの結果で変わらない | `docs/assess-guide.md` 1 章の「dbt の 3 つの結果」の手順で作る。モデルとマクロを `run_query`・`env_var`・`run_started_at`・`target` で検索する | 共通 |
+| `Tool version`（ツールのバージョン） | 調べていない版でも、形式と送る文が同じ | 報告の警告に出る版の変更履歴を見るか、調べた版を使う | 共通 |
+| `Other writers`（ほかの処理からの書き込み） | 検証したテーブルに、ほかの何も書き込まない | 報告が挙げる、閉包の外のノードの SQL を見る。ほかのプロジェクトや手作業は、テーブルに書ける人とサービスアカウントの一覧と、ジョブの履歴（`INFORMATION_SCHEMA.JOBS` の `destination_table`）で見る | 共通 |
+| `The run`（ノードの実行） | SQL が BigQuery で有効で、全部のノードが、依存の順に成功する。並ぶ `GRANT` などの文も成功する | 前もってなら、ドライラン（`dataform run --dry-run`、`bq query --dry_run`）。後なら、実行の記録 | 共通 |
+| `Statements of the framework`（作成・更新の処理） | フレームワークが送る文が、Flowtract の書いた文と同じ | 信頼するもの。疑うときだけ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 共通 |
+| `Macros of the project`（プロジェクトのマクロ。dbt） | 警告 `macro_may_replace_builtin` が挙げるマクロが、dbt の送る文を変えない | 挙がったマクロの本体を読み、組み込みのものと比べる。分からなければ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 個別 |
+
 ## 7. 終了コードと、断られる場合
 
 | コード | 意味 | 例 |
@@ -1020,9 +1266,16 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | 0 | `verify`: 検証成立。`check`: 問題なし（検証ではない）。`instruct`: 作業パッケージを出した（検証ではない） | |
 | 1 | `verify`: 証明されていない命題がある、反例が確認された（5.1 節）、SQL の出力の列の名前が仕様と違う、または検証するものが無い。`check`: 問題がある | 証拠が無い。定理の型が今回の目標でない（SQL が変わった、生成されたモジュールが古い・書き換えられた、別の命題の定理）。`sorry` や余分な公理。命題が 1 つも無く、証拠も無い。**正常実行の命題（Flowtract が生成する。5 章）が証明されていない** |
 | 2 | コマンドラインの誤り | 必要なオプションが無い。`check` に `--out` |
-| 3 | 入力が使えない | `[verify]` が無い。**プロジェクトがビルドできない**（`lake build` の出力を添える）。`systems`・`evidence` の定数が無い、リテラルでない。対象の要件体系が無い、複数ある。命題が 1 つも無いのに証拠がある。成果物の不足・不整合（`read` と同じ。dbt の増分更新のモデルに要るコンパイル結果を渡していないことを含む）。宣言スキーマが無い。書き込みが許されない。**プロジェクトのモジュールの出どころが、決まりに合わない**（下の「断られるプロジェクトの構成」）。**仕様のコンパイル済みのファイルが、証明のビルドの間に変わった**。**ソースを写せない、または、ソースや成果物が、実行の初めに読んでいる間に変わり続けた** |
-| 4 | 対応範囲外 | 対応していない SQL と更新の方式（`translate` と同じ）。`prove` 以外の `--task`。`--requirements`。**プロジェクトの構成が `lakefile.lean` で書かれている** |
+| 3 | 入力が使えない | `[verify]` が無い。**プロジェクトがビルドできない**（`lake build` の出力を添える）。`systems`・`evidence` の定数が無い、リテラルでない。対象の要件体系が無い、複数ある。命題が 1 つも無いのに証拠がある。要件の文が、入力でも宣言されたテーブルでもない名前を引く。前提が、どの読み取りかを言わずに、または無い読み取りの名前で、入力を挙げる（3.5）。成果物の不足・不整合（`read` と同じ。dbt の増分更新のモデルに要るコンパイル結果を渡していないことを含む）。宣言スキーマが無い。書き込みが許されない。**プロジェクトのモジュールの出どころが、決まりに合わない**（下の「断られるプロジェクトの構成」）。**仕様のコンパイル済みのファイルが、証明のビルドの間に変わった**。**ソースを写せない、または、ソースや成果物が、実行の初めに読んでいる間に変わり続けた** |
+| 4 | 対応範囲外 | 対応していない SQL と更新の方式（`translate` と同じ）。`instruct --task repair --artifact proof`。`instruct`・`check`・`verify` の `--requirements`。**プロジェクトの構成が `lakefile.lean` で書かれている** |
 | 5 | ツールの失敗、資源の上限 | `lake` が起動できない（ツールチェーンが無い。Windows では、ビルド領域の中の実行のディレクトリのパスが 258 文字を超える場合も: メッセージが、何文字短い場所に移せばよいかを言う）。**モデルの項、要件体系の読み取り、証拠の読み取り、契約の読み取り、外部入力テーブルの宣言の読み取りのどれかを、カーネルが確かめなかった（モデルの証明書。8 章）。** **プロジェクトの Lean のツールチェーンが、検証器がビルドされたものと違う。** ビルド領域を作れない、ロックできない、消せない、写しの lakefile やマニフェストを書けない。`lake` が、終了コードを返さずに終わった（強制終了など）。`lake env` が失敗し、`lake --version` も動かない。時間・メモリの上限で止まった。検査を行えなかった（カーネルの資源切れなど）。コンパイル済みのモジュールを読めない。解析器の異常 |
+
+**要件体系そのものの欠陥は、証明をビルドする前に断る。** 対象の要件体系が無い、要件の文を読み取れない、要件の文が `columns` に無い出力の列を引く、などの、
+仕様の定数だけで決まる誤りでは、`verify` と `instruct` は、証明のビルドも SQL の変換も待たずに 3 で終わる。このとき出すのは終わりの理由だけで、
+対象の識別や依存閉包を載せた報告は出さない。
+
+標準エラーに `NOTE: the answers of the SQL analyzer are asked for in rounds, …` と出ることがある。解析器への問い合わせを、1 つの会話にまとめられず、
+1 段ずつ別のプロセスで行ったことと、その理由を述べる。結果は同じで、時間が長くかかるだけである。保存した結果には入らない。
 
 - **検査を行えなかったことは、「証明されていない」ではなく、ツールの失敗（5）である。** 失敗（5）は、SQL や証明についての言明ではない。
 - 0 でない終了では、「成立」と書いた報告は出ない。上限で止まった実行は、報告を書かない。
@@ -1040,20 +1293,14 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 - **ツールチェーンの照合。** 検証器は、読み込んだ Lean の配布物のモジュール（`Init` など）のヘッダ（Lean の版とリビジョン）が、検証器がビルドされたときのものと
   同じであることを確かめる。違えば 5 で、SQL や証明についての言明ではない。報告の「Tools」に、検証器がビルドされた Lean の版とリビジョンが出る。
   比べるのはヘッダだけで、配布物のモジュールの内容は比べない（信頼境界。8 章）。
-- **ビルドできないときの終了コード**（オーナーの決定: 原因が入力に在れば 3、Flowtract 自身の処理の失敗なら 5）。`lake build` が失敗の終了コード
-  （1〜255）で終われば 3（`projectDoesNotBuild`。原因は、ソース、lakefile、依存パッケージに在る）。ただし、資源の上限への到達が原因と特定できたときは、どの OS でも 5（下の「上限」）。`lake` が終了コードを返さずに終わったとき
+- **ビルドできないときの終了コード**（原因が入力に在れば 3、Flowtract 自身の処理の失敗なら 5）。`lake build` が失敗の終了コード
+  （1〜255）で終われば 3（`projectDoesNotBuild`。原因は、ソース、lakefile、依存パッケージに在る）。ただし、資源の上限への到達が原因と特定できたとき（Flowtract が生成した証明目標のモジュールを、Lean が上限のために読めなかったときを含む）は、どの OS でも 5（下の「上限」）。`lake` が終了コードを返さずに終わったとき
   （強制終了など）は 5。`lake env` が失敗したときは、`lake --version` が動けば 3（プロジェクトの設定を `lake` が読めない）、動かなければ 5
-  （ツールチェーンの問題）。`lake` を起動できないときは 5。どちらとも決められない場合の振り分けは、実装者の判断である。
-- 「プロジェクトがビルドできない」が 3 であること、`lake` が無いことが 5 であること、ツールチェーンが違うことが 5 であること
-  （「必要なツールチェーンが無いのは実行環境の問題で 5」という既存の決定に倣った）、`[verify]` のモジュールを、ビルド領域でない場所から
-  読ませる構成が 3 であること、`lakefile.lean` のプロジェクトが 4 であること、`sorry` を含むファイルがビルドは通って 1 になること
-  （Lean は `sorry` を警告にする。プロジェクトが警告をエラーにしていれば 3 になる）、下の「断られるプロジェクトの構成」がどれも 3 であること、
-  **仕様のコンパイル済みのファイルが実行の途中で変わったことが 3 であること**（5 ではない。ツールは正しく動いていて、与えられたもの——自分のビルドが
-  自分の仕様のコンパイル結果を書き換えるプロジェクト、またはほかのプログラムが書き換えているファイル——が使えない、という判断。
-  「この実行がコンパイルしていないモジュール」が 3 であることに合わせた）は、実装者の判断である。
+  （ツールチェーンの問題）。`lake` を起動できないときは 5。
+- **`sorry` を含むファイルは、ビルドは通り、1 になる**（Lean は `sorry` を警告にする。プロジェクトが警告をエラーにしていれば 3 になる）。
 - SQL を変えたあとは、生成されたモジュールが古くなる。古いモジュールに対する証明が、そのままビルドできれば 1、できなければ 3 になる。
   ただし、SQL の変更が今回の目標を変えないとき（たとえば、注釈や空白だけを変えたとき）は、古いままでも成立する。出力の列の名前だけを変えたときは、目標は変わらないが、仕様の述べる列と違うので成立しない。
-  列の数・型・並びが変わったときは、仕様の文が対象のテーブルの列に合わないので、`verify` は 3（`types`）で終わる。
+  列の数か、型の並びが変わったときは、仕様の文が対象のテーブルの列に合わないので、`verify` は 3（`types`）で終わる。同じ型の列が入れ替わっただけなら、列の名前の違いであり、1（`outputColumns`）で終わる。
   `instruct` で作り直す。
 
 **資源の上限。** `--time-limit`（秒。実行の全体。既定 3,600）と `--memory-limit`（MB。起動したプログラム 1 つごと。既定 8,192）。
@@ -1065,17 +1312,20 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 特定できることは OS によって違う。Windows では、コンパイラが上限に達したことが OS の記録から分かる（それがビルドの失敗の原因であることは推定で、診断もそう書く）。
 Linux では、測っている間に上限に達したコンパイラを止めたときに分かる。macOS では、メモリについては分からない。出力にメモリ不足を思わせる文があるだけのときは 3 のままで、診断に推定として書く。
 `lake` が起動したプログラムは、`lake` とともに終わる: Windows ではジョブオブジェクトによる。Linux と macOS では、`lake` を独自のプロセスグループで起動し、
+
+**大きいモデルと、Lean の上限。** 列が数百、分岐や定数が数百から数千、依存が 200 近いテーブルでは、Lean の既定の上限（再帰の深さと、1 つの定義の計算時間）で、証明目標のモジュールが
+読めない。そのため `instruct` は、大きいモジュールの先頭に `set_option maxRecDepth 1000000` と `set_option maxHeartbeats 0` を書く（`import-bq-schema` が書くスキーマのモジュールも同じ）。
+定義の内容も、カーネルの検査も変わらない。小さいモジュールには書かない。**この設定は import した側には届かない**ので、証明のモジュールにも同じ 2 行を書く（作業パッケージの骨組みに入っている）。
+それでも Lean が証明目標のモジュールを読み切れなければ、`verify` は 5 で終わり、モジュールの名前、上限の種類、大きさを示す（モジュールが今回のものと同じときだけ。違えば `STALE GOALS`、3）。
+`instruct` はモジュールをコンパイルしないので、これは `verify` で分かる。証明のモジュールの失敗は、上限によるものでも 3 である（作者が設定できる）。
+約 2,000 を超える列を、要件のモジュール（`outputColumns` など）に書くときも、そのモジュールの先頭に同じ 2 行が要る。
+**1 つの文が選ぶ列の数の目安**（Linux の 1 台での測定。保証ではない）: 列を 500 選ぶ文は、既定のメモリの上限（8,192 MB）で検証できた（最大 5.9 GB）。1,000 では上限を超えて 5 で終わる（`--memory-limit` で広げる）。
+2,000 では 13,500 MB でも足りなかった。カーネルが列を 1 つずつ探すので、選ぶ列の数の 2 乗でメモリを使うからである。
+
 上限で止めるとき、`lake` が終わったとき、端末やセッションからのシグナル（SIGINT〔Ctrl-C〕、SIGQUIT〔Ctrl-\\〕、SIGTERM、SIGHUP）を受けたときに、グループの全体を止める
 （シグナルで終わったときの終了コードは、128 にシグナルの番号を足した値である）。
-グループを止めるのは、`lake` の終了状態を受け取る（wait する）前である（Linux と macOS では、`lake` が終わったことを、終了状態を受け取らずに確かめてから止める。
-終了状態を受け取るまで、グループの番号がほかのプロセスに使われることは無い）。それ以外の Unix 系の OS と、その確かめ方が失敗したときは、終了状態を受け取った直後に止める。
-そのとき、グループにプログラムが残っていなければ、そのわずかな間に同じ番号で新しく作られたグループを止めてしまう可能性が、理屈の上では残る。
-プログラムを起動している最中に届いたシグナルは、覚えておいて、起動が済んだところでグループを止めて終わる。
-**この Linux と macOS のコードは、Windows の開発機で書かれ、あとで、Linux（WSL2）と macOS arm64 の上でコンパイルして動かした（有限回の実行）。
-シグナルを受けたときの経路は、`scripts/check_verify.py` の節 `signals` が動かす**: ビルドの途中の `verify` に SIGINT・SIGTERM・SIGQUIT・SIGHUP を送る場合と、時間の上限に達する場合について、
-終了コード（128 にシグナルの番号を足した値。時間の上限は 5）と、実行が起動したプログラム（`lake`、Lean のコンパイラ、証明のファイルが起動してグループに残るプログラム）が
-あとに 1 つも残っていないことを確かめる（SIGTERM は、起動からの時間を変えて 4 回）。Linux（WSL2 の x86_64）では、この節の 39 の検査が通った（1 回の実行。有限回の実行であって、証明ではない）。
-macOS で動かした結果は、`docs/completion-plan.md` に書く。動かしていないのは、「それ以外の Unix 系の OS」の経路と、プログラムを起動しているちょうどその最中にシグナルが届く場合を狙った検査である。 `flowtract` 自身が強制終了（SIGKILL）されたときと、グループを離れたプログラムは、止められない（コンパイラが残りうる）。
+`flowtract` 自身が強制終了（SIGKILL）されたときと、グループを離れたプログラムは、止められない（コンパイラが残りうる）。
+止めるのは、ふつう、`lake` の終了状態を受け取る前である。それができないとき（Linux と macOS 以外の Unix 系の OS など）は、直後に止めるので、そのわずかな間に同じ番号で作られた別のグループを止める可能性が、理屈の上では残る。
 残ったコンパイラが書くのは、その実行のディレクトリで、あとの実行は、それを読まない（7 章）。
 
 **断られるプロジェクトの構成（`lakefileNotToml` は 4、ほかは 3。`--format json` の `cause` の語）。**
@@ -1087,7 +1337,7 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 
 | `cause` | 何が断られるか |
 |---|---|
-| `lakefileNotToml` | プロジェクトのディレクトリに `lakefile.lean` が在る（`lake` は、それを `lakefile.toml` より優先する）。Flowtract は、ソースの写しの lakefile から出力先のキーを取り除き、取得済みのパッケージの場所を書くので、機械的に読み書きできる `lakefile.toml` のプロジェクトだけに対応する（対応範囲外、4）。**ローカルのパスで要求したパッケージ（写してコンパイルし直すもの）に `lakefile.lean` が在る場合も、同じく 4 で断る**（`verify`・`check`・`instruct`・`translate` のどれも。以前は、出力先を写しの外に向けた `lakefile.lean` だけを、モジュールを読み込む段で断っていて、`translate` は断っていなかった）。**`lake-manifest.json` が、ローカルのパスで要求したパッケージの設定ファイル（`configFile`）として `lakefile.toml` 以外を挙げている場合も、4 で断る**（`lake` は、マニフェストが挙げる設定ファイルを読む。Flowtract が出力先のキーを取り除くのは `lakefile.toml` だけなので、別の名前の設定ファイルは扱わない。マニフェストを手で書き換えた場合に起こる）。対処: そのディレクトリで `lake translate-config toml` を実行すると、`lakefile.lean` から `lakefile.toml` を作れる（Lean で計算している設定は失われるので、見比べる）。`lakefile.lean` を消し、`lake build` で確かめ、プロジェクトで `lake update` を実行してマニフェストを書き直させる。外部 AI に任せられる作業である。リビジョンを固定したパッケージ（Mathlib など）の lakefile は、どちらの形でもよい |
+| `lakefileNotToml` | プロジェクトのディレクトリに `lakefile.lean` が在る（`lake` は、それを `lakefile.toml` より優先する）。Flowtract は、ソースの写しの lakefile から出力先のキーを取り除き、取得済みのパッケージの場所を書くので、機械的に読み書きできる `lakefile.toml` のプロジェクトだけに対応する（対応範囲外、4）。**ローカルのパスで要求したパッケージ（写してコンパイルし直すもの）に `lakefile.lean` が在る場合も、同じく 4 で断る**（`verify`・`check`・`instruct`・`translate` のどれも）。**`lake-manifest.json` が、ローカルのパスで要求したパッケージの設定ファイル（`configFile`）として `lakefile.toml` 以外を挙げている場合も、4 で断る**（`lake` は、マニフェストが挙げる設定ファイルを読む。Flowtract が出力先のキーを取り除くのは `lakefile.toml` だけなので、別の名前の設定ファイルは扱わない。マニフェストを手で書き換えた場合に起こる）。対処: そのディレクトリで `lake translate-config toml` を実行すると、`lakefile.lean` から `lakefile.toml` を作れる（Lean で計算している設定は失われるので、見比べる）。`lakefile.lean` を消し、`lake build` で確かめ、プロジェクトで `lake update` を実行してマニフェストを書き直させる。外部 AI に任せられる作業である。リビジョンを固定したパッケージ（Mathlib など）の lakefile は、どちらの形でもよい |
 | `manifestMissing` | プロジェクトに `lake-manifest.json` が無い。`lake` は、無ければ、依存パッケージを解決し直して、このファイルをプロジェクトに書く。Flowtract は、ビルド領域の外のプロジェクトに何も書かせず、パッケージの版も選ばない。**プロジェクトのディレクトリで `lake update` を 1 回実行して作り、プロジェクトと一緒に管理する**（依存パッケージが無いプロジェクトでも要る）。パッケージのディレクトリが既に在れば、**先に消す**（この章の「`lake` を動かす前に」） |
 | `buildAreaNotOwn` | `.flowtract`、`.flowtract/build` または `.flowtract/lock` が、プロジェクトの中の本物のディレクトリ（ファイル）でない（リンク、ジャンクション、別の場所に解決されるパス）。何も消さず、何もビルドしない。対処: その場所に在るものを確かめて、よそへ移す（領域は、次の実行が自分で作る） |
 | `sourcesNotCopied` | ソースの写しを取れない: 読めないファイル、**ファイルまたはディレクトリを指すリンク（シンボリックリンク、ジャンクション）が、プロジェクトのディレクトリか、ローカルのパスで要求されたパッケージのディレクトリの中に在る**（写しは、リンクをたどらない。対処: リンクの代わりに、ファイルやディレクトリそのものを置く。共有する定義のディレクトリなら、ローカルのパスのパッケージとして要求する。どこも指していないリンクは、飛ばすだけで、断らない）、ローカルのパスで要求されたパッケージに `lakefile.toml` が無い（または、出力先のキーを取り除けるところまで TOML として読めない）、リビジョンを固定したパッケージの名前がディレクトリの名前にならない、Unicode でない名前、`lake-manifest.json` が読めない、マニフェストがローカルのパスで指すパッケージのディレクトリが無い、マニフェストが同じディレクトリを 2 つのパッケージとして（またはプロジェクト自身のディレクトリをパッケージとして）指している、名前が `.lake`・`.flowtract`・`.git` と大文字・小文字だけが違うファイルやディレクトリが在る（それが写さないディレクトリかどうかは、ファイルシステムによって変わるので、推測しない。名前を変える）、マニフェストに、この版が知らない種類のパッケージが在る |
@@ -1110,7 +1360,7 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 
 | パッケージ | 扱い |
 |---|---|
-| **ローカルのパスで要求されたもの**（マニフェストの `type` が `path`。別のパッケージを通して要求されたものを含む） | **プロジェクト自身と同じく、実行のたびに、ソースの写しを取って、コンパイルし直す。ディレクトリがどこに在っても同じである**（プロジェクトの外、プロジェクトの中、`.lake` の下、取得済みのパッケージのディレクトリ〔`.lake/packages` や `packagesDir` で指定した場所〕の中。扱いを決めるのは、マニフェストの `type` だけである。以前の版は、取得済みのパッケージのディレクトリの中に在るものを「在るままを使う」としていて、古いコンパイル結果のまま「成立」と報告しえた。独立レビューで見つかり、直した）。`lakefile.toml` で構成する（`lakefile.lean` が在れば 4）。 前の実行や、利用者の `lake build` がコンパイルしたものは、使わない。パッケージのモジュールが処理の途中で読むファイル（`include_str` など）だけが変わっても、次の実行は、いまの内容で判定する（以前は、古いコンパイル結果のまま「成立」と報告しえた。レビュー R9 の N-1） |
+| **ローカルのパスで要求されたもの**（マニフェストの `type` が `path`。別のパッケージを通して要求されたものを含む） | **プロジェクト自身と同じく、実行のたびに、ソースの写しを取って、コンパイルし直す。ディレクトリがどこに在っても同じである**（プロジェクトの外、プロジェクトの中、`.lake` の下、取得済みのパッケージのディレクトリ〔`.lake/packages` や `packagesDir` で指定した場所〕の中。扱いを決めるのは、マニフェストの `type` だけである）。`lakefile.toml` で構成する（`lakefile.lean` が在れば 4）。 前の実行や、利用者の `lake build` がコンパイルしたものは、使わない。パッケージのモジュールが処理の途中で読むファイル（`include_str` など）だけが変わっても、次の実行は、いまの内容で判定する |
 | **リビジョンを固定したもの**（`type` が `git`。Mathlib など。`lake` が、プロジェクトのパッケージのディレクトリ〔ふつう `.lake/packages`〕に取得したもの） | **在るままを使う**（信頼境界。8 章）。それ自身のリポジトリとして、マニフェストのリビジョンに在ることを、`lake` の起動の前に確かめる（違えば 3、`packageNotAsPinned`。手元の変更は、探さない）。コンパイル済みのモジュールは、`lake` が古いと判断したものだけを作り直す |
 | **Flowtract の形式パッケージ**（名前 `flowtract-formal`。ローカルのパスで要求していても） | **在るままを使う**（写さない）。ただし、**名前では識別しない**: プロジェクトが読み込む、形式パッケージのモジュールの名前を持つモジュールの 1 つ 1 つが、**どこから読まれたものでも**、このツールがビルドされたときの形式パッケージのモジュールと、大きさと 64 ビットのハッシュで一致し、そのパッケージからほかのモジュールを読み込まず、そのパッケージの `lakefile.toml` が出力先を指定していないときだけである。そうでなければ 3（`formalPackageNotOfThisTool`）。だから、名前だけが同じ別のパッケージや、書き換えてコンパイルし直した形式パッケージが、コンパイルし直しの規則を免れることは無い（残る限界は 8 章）。形式パッケージを毎回コンパイルし直すと、開発機で 約 35 秒・約 158 MB が、実行のたびに掛かる（測定 1 回）ので、こうしている。この扱い（形式パッケージだけを、コンパイルし直しの例外にして、照合に替えること）は、実装者の判断である |
 
@@ -1137,19 +1387,18 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 - **写しが覆わないもの**: lakefile がソースとして指す、またはソースが処理の途中で読む、プロジェクトとパッケージのディレクトリの外のファイル（絶対パスや、`..` でパッケージの外に出るパス）は、
   その場所から、ビルドが読む時点の内容で読まれる。プロジェクトの `.lake/package-overrides.json` は、写さないので、使われない（マニフェストのとおりに解決される。写しに在る同じ名前のファイルは、Flowtract がマニフェストから作る）。
   ローカルのパスで要求されたパッケージが大きいと、その写しとコンパイルの時間が、実行のたびに掛かる。
-- **資源の目安**（開発機の Windows、1 回ずつの測定。`testdata/shop/mathlib-example`。目安であって、保証ではない）。検証器は、プロジェクトが import する
-  モジュールのすべてを、自分のメモリに読み込む（下の「ビルドは 2 段に分け…」の 4）ので、**メモリは、import するパッケージのモジュールの量に比例して要る。**
-  Mathlib の一部（`Mathlib.Algebra.Order.BigOperators.Group.List` など）だけを import する例: 何も変えない再実行と、証明のファイルを変えたあとの実行は、
-  どちらも 約 26〜27 秒（毎回、プロジェクトのモジュールをコンパイルし直す。Mathlib はコンパイルし直さない）。Mathlib のコンパイル済みのファイルを OS がまだ読み込んでいない状態の最初の実行は、以前の測定で
-  約 56 秒であった。ほかの処理が同時に動いている機械では、50〜123 秒になったことがある。ビルド領域は 約 3.8 MiB。検証器のメモリの最大は、以前の測定で
-  約 5.5 GiB（確保量）であった。**証明のファイルが Mathlib の全体を import する（`import Mathlib`）と、既定の
-  メモリの上限（8,192 MB）で止まる（5）。** `--memory-limit 28000` を付けると成立し、再実行は 約 65 秒、検証器のメモリの最大は 約 17.5 GiB であった（以前の測定）。
+- **外部のパッケージを使わないプロジェクトの目安**（Linux、4 コア、メモリ 16 GB の機械での測定。目安であって、保証ではない）。`instruct` も `verify` も、最終テーブル 1 つにつき 約 40〜60 秒、
+  起動したプログラムを合わせたメモリの最大は 約 3.3〜4.3 GB であった（30 ノード程度の Dataform と dbt のプロジェクトの `instruct` と、契約の見本などの `verify`）。
+- **Mathlib を使うときの目安**（Windows での測定。`testdata/shop/mathlib-example`。目安であって、保証ではない）。検証器は、プロジェクトが import する
+  モジュールのすべてを、自分のメモリに読み込むので、**メモリは、import するパッケージのモジュールの量に比例して要る。**
+  Mathlib の一部（`Mathlib.Algebra.Order.BigOperators.Group.List` など）だけを import する例では、1 回の検証が 約 30 秒（Mathlib をまだ読み込んでいない最初の実行は 約 1 分）、検証器のメモリの最大は 約 5.5 GiB である。
+  **証明のファイルが Mathlib の全体を import する（`import Mathlib`）と、既定のメモリの上限（8,192 MB）で止まる（5）。** `--memory-limit 28000` を付けると成立し、約 65 秒、約 17.5 GiB であった。
   必要なモジュールだけを import するか、`--memory-limit` を上げる。Mathlib 自体のディスクの量は、コンパイル済みのものを含めて 約 6.8 GiB であった。
-- Mathlib を要求するだけで、どこからも import しないプロジェクトは、Mathlib が無いときと同じ識別値で成立する（確かめた。約 16 秒）。
+- Mathlib を要求するだけで、どこからも import しないプロジェクトは、Mathlib が無いときと同じ識別値で成立する。
 
 **実行されるもの（隔離はしない）。** `lake build` は、プロジェクトの lakefile と Lean のファイルの処理を実行する。Lean のファイルは、処理の途中で任意のコードを、
 呼び出した人の権限で実行できる（`#eval`、マクロ、エラボレータ、`initialize` など）。**証明のファイルも同じである。** Flowtract は、これを制限しない。プロジェクトが別のツールチェーンを求め、`PATH` の `lake` が elan のものなら、elan がそれを取得しようとする
-（Flowtract 自身は、どこにも接続しない。依存パッケージの取得は、させない。例外は、上の「止めないもの」）。パッケージの lakefile などのコードが、自分で `git` を動かしたり通信したりすることは、防がない。検証器は、コンパイル済みのモジュールをデータとして読み、プロジェクトのコードを評価しない。
+（Flowtract 自身は、どこにも接続しない。依存パッケージの取得は、させない）。パッケージの lakefile などのコードが、自分で `git` を動かしたり通信したりすることは、防がない。検証器は、コンパイル済みのモジュールをデータとして読み、プロジェクトのコードを評価しない。
 ビルドの出力は、プロジェクトの中のビルド領域（`.flowtract`）に書かれる。
 
 **ビルド領域（`<project>/.flowtract`）。** `verify`・`check`・`instruct`・`translate` は、利用者のビルドの出力（`.lake/build`）を、読まず、書かず、消さない。
@@ -1162,48 +1411,21 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 | `build/r…/packages/p0/` … | ローカルのパスで要求されたパッケージの、ディレクトリごとの写し（番号は、マニフェストでの順番。プロジェクトのディレクトリの中の、プロジェクトと一緒に写される場所に在るパッケージは、プロジェクトの写しの中に在る） |
 | `lock` | 実行の間、OS の排他ロックを掛けるファイル。**同じプロジェクトへの 2 つめの実行は、1 つめが終わるまで待つ**（待っていることを、標準エラーに 1 行書く。待つ時間も、時間の上限に数える。`lake` 自身にはロックが無い）。ロックは、実行が強制終了されても、プロセスとともに外れる |
 
-- **検証されるのは、一時点の、ひとまとまりの内容である（ソースと、コンパイル済みの成果物の両方）。** 実行は、まずビルド領域のロックを取り（同じプロジェクトの別の実行が終わるまで待つ）、そのあとで、ソースを領域に写し、同じ 2 回の読み取りの中で、コンパイル済みの成果物（`--compiled…` が指すもの。プロジェクトの外に在ってもよい）を読む。判定に使う入力を、ロックを待つ前に読むことは無い（確認レビューが見つけた以前の版の欠陥: 成果物だけをロックの前に読んでいたので、待っている間に成果物と証明の両方が 1 回ずつ置き換えられると、待っていた実行は、古い成果物と新しい証明という、存在したことの無い組み合わせで「成立」と報告した）。写すのは、プロジェクトのディレクトリと、ローカルのパスで要求された
-  パッケージのディレクトリの、すべてのファイルで、名前が `.lake`・`.flowtract`・`.git` のディレクトリの中は除く。**リンク（シンボリックリンク、ジャンクション）は、たどらない**: ファイルやディレクトリを指すリンクが在れば、
-  3、`sourcesNotCopied` で断る（リンクの指す先は、写すディレクトリに何の跡も残さずに差し替えられるので、リンク越しの写しは、一時点の内容とは限らない。差し替え続けられるリンクでは、2 つの状態が混ざりうる）。どこも指していないリンク〔エディタのロックファイルなど〕は、飛ばす。Git が無視するファイルも写す。
+- **検証されるのは、一時点の、ひとまとまりの内容である（ソースと、コンパイル済みの成果物の両方）。** 実行は、まずビルド領域のロックを取り、そのあとで、プロジェクトのディレクトリと、ローカルのパスで要求された
+  パッケージのディレクトリの、すべてのファイルを領域に写し、同じときに成果物（`--compiled…` が指すもの。写さない）を読む。名前が `.lake`・`.flowtract`・`.git` のディレクトリの中は除き、Git が無視するファイルは写す。
+  **そのあとにソースを編集・保存しても、その実行は、写した内容をビルドし、検証する。** 古い内容と新しい内容が混ざったものが、検証成立と報告されることは無い。何を検証したかは、報告の識別値（仕様、文、証明、成果物のファイルごとの SHA-256）で分かる。
   写しの大きさに上限は無く、ファイルは 1 つずつ全体をメモリに読む。写しは、そのプロジェクトの次の実行が消すまで、ディスクに残る。
-  **写しが一時点の内容であることの確かめ方**: すべてのファイルを写したあと、元のファイルをもう一度読んで、バイト列を比べる。それだけでは、2 回の読み取りの間に
-  「変えて、戻した」ファイルを見つけられない。そこで、**1 回目の読み取りの前と、2 回目の読み取りの後に、ファイルシステムがそのファイルについて言うこと
-  （どのファイルか〔Unix ではデバイスと inode の番号、Windows ではボリュームの番号とファイルの番号〕、大きさ、最終書き込みの時刻と最終変更の時刻）を取り、
-  これも一致することを求める**。ディレクトリについても、名前の一覧を読む前と後に、同じものを取る。置き換えられた（別名で書いて名前を移した）ファイルは
-  別のファイルになり、ふつうの書き込みで書き直されたファイルは時刻が変わり、ファイルが足された・消されたディレクトリは時刻が変わる。時刻が写しの時間に近すぎて
-  区別できないとき（50 ミリ秒以内。秒単位の時刻なら 2.5 秒以内）は、1 回目の読み取りの前なら待ち、2 回目の後なら「違い」として扱う。
-  どれかが違えば、写しを取り直す（3 回まで。変わり続ければ 3、`sourcesChanging`）。
-  **これが示すこと**: どのファイルも、2 回の読み取りでバイト列が同じで、同じファイルであり、大きさと時刻が同じで、1 回目の読み取りはすべて 2 回目の読み取りより前である。
-  **示さないこと**: その間に書き込んだプログラムが無かったこと。ふつうの書き込みと置き換えは上の情報に跡を残すので、それらについては、写しは 2 つの読み取りの間の一時点の内容である。
-  **見つけられないもの**（信頼境界。通常の開発操作で起こる意図しない不整合は防ぐが、外部のプログラムが検証の間に意図的に差し替えて元に戻すことへの完全な防御は、対象外とする——オーナーの決定。そのためだけの隔離・監視・ロックは設けない）: **メモリマップ越しの書き込み**（Windows〔NTFS〕では、マップを開いている間、書き込んでもファイルの時刻はどちらも変わらない。
-  Linux では、変えたページが書き戻されるときにだけ時刻が変わる。読み取りの間に、マップ越しに「変えて、戻す」プログラムは、時刻からは見えない。これを塞ぐ可搬な手段は無く、
-  すべてのファイルを書き込み禁止で開いたままにする方法は Windows でしか効かず、エディタの保存を失敗させるので、採っていない）。ファイルをその場で書き換えたうえで、時刻を元に戻すプログラム（Unix では、最終変更の時刻〔ctime〕は、時計を戻すか
-  デバイスに直接書かない限り戻せない。Windows では、そのための API で戻せる。意図的な改ざんである）。これらの情報を持たない、または時刻が上の幅より粗い
-  ファイルシステム。この機械と時計がずれているファイルサーバー。指定されたパスの途中に在る、リンクでないディレクトリが、名前の付け替え（rename）で別のディレクトリと入れ替えられ、読み取りに合わせて元に戻されること（下の「指定されたパスの途中のリンク」）。また、ほかのプログラムが、ファイルをその場で切り詰めてから書く途中で、長いあいだ止まっていれば、
-  その書きかけの内容が「その時点の内容」になる（その時点のファイルの内容そのものである。ふつうはコンパイルできずに 3 で終わる）。**そのあとにソースを編集・保存しても、その実行は、写した内容をビルドし、検証する**
-  （失敗もしない。次の実行が、新しい内容を検証する）。古い内容と新しい内容が混ざったものが、検証成立と報告されることは無い。
-  **何を検証したかは、報告の識別値で分かる**: 仕様の識別値（`Specification`）、文ごと・証明ごとの識別値は、写しをコンパイルしたものから検証器が計算し、成果物は、ファイルごとの SHA-256 が報告に出る。
-  写しの `lakefile.toml` は、出力先のキー（`buildDir`・`leanLibDir`・`nativeLibDir`・`binDir`・`irDir`）を取り除き、プロジェクトのものには、取得済みのパッケージの場所（`packagesDir`）を
-  元のプロジェクトの場所に向けて書く。写しの `lake-manifest.json` は、写したパッケージを写しの場所で、リビジョンを固定したパッケージを取得済みの場所で指す（どちらも `type` は `path`）。ほかは、変えない。
-  `flowtract.toml`、lakefile、マニフェストも、写しのものを読む。**コンパイル済みの成果物（Dataform・dbt）は、写さない**が、ソースと同じ 2 回の読み取りの中で読む（1 回目はソースの 1 回目のあと、2 回目はソースの 2 回目のあと。ファイルとディレクトリについて、
-  ソースと同じ情報〔どのファイルか、大きさ、時刻〕を取って比べる。`--compiled…` のパスの解決は、下の「指定されたパスの途中のリンク」のとおり）。
-  **指定されたパスの途中のリンクは、たどる。そのたどり方は、実行を通じて 1 つでなければならない。** 利用者が指定するパス（`--project`、`--compiled…` のそれぞれ）と、
-  マニフェストがローカルのパスで指すパッケージのディレクトリは、それ自身がリンクでも、リンクの下に在ってもよい（リリースを指す `current` のリンク、リンクの上のホームディレクトリ、macOS の `/tmp` など。
-  写すディレクトリの**中**のリンクをたどらないのとは、別の話である）。判定に使うものは、ロックを取る前には解決しない: ロックを取ったあと、読み取りの前に、**これらのパスをすべて 1 つの手順で解決し**、
-  それぞれについて、ルートからそのパスまでの途中の項目を記録する（リンクなら、どの項目か・時刻・指す先の文字列。リンクでなければ、どの項目か）。`--project` のパスが、実行の初め（ビルド領域の場所を決めたとき）と
-  別のディレクトリを指していれば、3、`sourcesChanging` で終わる（ロックを待っている間にリンクが付け替えられた場合。古い場所でも新しい場所でも、続けない）。すべての読み取りは、ここで解決した場所の下で行い、
-  2 回目の読み取りのあとに、もう一度すべてのパスを 1 つの手順で解決して、途中の項目が同じであることを求める（違えば読み直し、変わり続ければ 3、`sourcesChanging`）。
-  リンクを別のリンクに置き換えれば、別の項目になる。リンクの指す先をその場で書き換えると（Windows のジャンクション）、リンクの最終変更の時刻が変わるが、**すぐに変わるとは限らない**
-  （間を置かずに書き換えて戻すと、時刻が元のままのことが多い。時刻は、数百ミリ秒まで遅れて付く）。
-  **Flowtract が自分でたどれないリンクが途中に在るパスは、3、`namedPathNotFollowed` で断る**（リンクの指す先の文字列から、システムがたどる先と同じ場所に行き着けない場合。たどり方を見張れないので、
-  見張らずに読むことはしない。ボリューム名で書かれたジャンクション〔マウントされたフォルダーの形〕は、たどれる）。相対的な指す先は、リンクの在る本当のディレクトリから解決する。
-  **たどるリンクは、続けて 40 個まで**である（システムがもっと長い列をたどれる場合でも、3、`namedPathNotFollowed`）。時刻が未来のリンク（時計が直された、展開した書庫のものなど）は、ファイルと同じに扱う:
-  未来の時刻であることだけでは断らず、2 回の記録が同じであることと、その時刻が読み取りの間に現在にならなかったことを求める。
-  **見つけられないもの**: 途中のリンクが、2 回の記録の間に、間を置かずに付け替えられて元に戻されること（上の時刻の遅れのため）。途中の、リンクでないディレクトリが、rename で別のディレクトリと入れ替えられ、2 回の記録の間に元に戻されること
-  （記録するのは「どの項目か」だけである。プロジェクトより上のディレクトリの時刻は、ほかのファイルの作成で絶えず変わるので、比べない）。
-  ロックを取る前に見るもの（`flowtract.toml` に `[verify]` が在るか、`lakefile.toml` とマニフェストが在るか、ビルド領域の場所）は、実行を早く断るためだけに使い、判定には、写しのものを読み直す。
-  成果物のディレクトリの中のリンクは、たどらない。コンパイルの途中の、古いファイルと新しいファイルが混ざった成果物を、1 つのコンパイル結果として読まないためであり、
-  ソースと成果物が別々の時点のものにならないためである。`flowtract read` も、成果物を同じ方法で 2 回読み、指定されたパスを同じ方法で解決する（変わり続ければ 3。`read` は、ロックを取らず、ソースを読まない）。`sourcesChanging` のメッセージは、違いを見つけたファイル（成果物なら、どのオプションの、どのファイルか）または、途中の項目が変わったパスを挙げる。
+  - **確かめ方**: どのファイルも 2 回読み、バイト列と、ファイルシステムの情報（どのファイルか、大きさ、最終書き込みと最終変更の時刻）が同じことを求める。違えば読み直し、3 回とも違えば 3、`sourcesChanging` で終わる。
+    メッセージは、違いを見つけたファイル、または途中の項目が変わったパスを挙げる。
+  - **見つけられないもの**（信頼境界。通常の開発操作で起こる意図しない不整合は防ぐが、外部のプログラムが検証の間に意図的に差し替えて元に戻すことへの完全な防御は、対象外である）: メモリマップ越しに変えて、戻す書き込み。
+    ファイルを書き換えたうえで、時刻を元に戻すプログラム。上の情報を持たない、または時刻が粗いファイルシステムと、この機械と時計がずれているファイルサーバー。途中のリンクが、間を置かずに付け替えられて元に戻されること。
+    途中のディレクトリが、名前の付け替えで別のものと入れ替えられ、元に戻されること。また、ほかのプログラムが書く途中で長いあいだ止まっているファイルは、書きかけの内容が「その時点の内容」になる（ふつうはコンパイルできずに 3 で終わる）。
+  - **写すディレクトリと成果物のディレクトリの中のリンクは、たどらない。** ファイルやディレクトリを指すリンク（シンボリックリンク、ジャンクション）がソースに在れば、3、`sourcesNotCopied` で断る。どこも指していないリンク（エディタのロックファイルなど）は、飛ばす。
+  - **指定されたパスの途中のリンクは、たどる。** `--project`、`--compiled…` のそれぞれと、ローカルのパスで指すパッケージのディレクトリは、それ自身がリンクでも、リンクの下に在ってもよい（リリースを指す `current` のリンク、macOS の `/tmp` など）。
+    ロックを取ったあとに解決し、読み終えたあとにもう一度解決して、途中の項目が同じであることを求める（違えば読み直し、3 回とも違えば `sourcesChanging`。ロックを待つ間に `--project` のリンクが付け替えられた場合は、読み直さずに 3）。
+    Flowtract が自分でたどれないリンクと、続けて 40 個を超えるリンクは、3、`namedPathNotFollowed` で断る。
+  - 写しの `lakefile.toml` からは、出力先のキー（`buildDir`・`leanLibDir`・`nativeLibDir`・`binDir`・`irDir`）を取り除き、`packagesDir` と `lake-manifest.json` のパッケージの場所を、写しと取得済みの場所に向ける。ほかは変えない。
+  - `flowtract read` も、成果物を同じ方法で読む（ロックは取らず、ソースを読まない）。
 - `lake` が出力するメッセージの中の、写しの場所は、コマンドラインに書かれたプロジェクトの場所（パッケージは、マニフェストが指す場所）に置き換える。行番号は、ソースのものと同じである
   （プロジェクトの `lakefile.toml` だけは、写しの先頭に 1 行足しているので、1 行ずれる）。
 - **前の実行がコンパイルした、プロジェクト自身のモジュールは、使わない。どの実行も、`.flowtract/build` を消して、プロジェクトのモジュールを、いまのソースから
@@ -1213,9 +1435,6 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
   Flowtract は毎回コンパイルし直すので、どちらも関わらない。ローカルのパスで要求されたパッケージも、同じ扱いである。
   リビジョンを固定したパッケージ（Mathlib など）と形式パッケージのコンパイル済みのモジュールは、在るままを使う（8 章）。
 - **証明の結果も、引き継がない。** どの実行でも、証明目標は今回の入力から作り直され、証拠の定理は、1 つ残らず、カーネルに検査され直す。
-- **実行のディレクトリの名前が実行ごとに違う理由**: 強制終了された実行が、コンパイラを残すことがある（Linux と macOS で、`flowtract` 自身が強制終了されたとき）。
-  残ったコンパイラは、あとから、自分の実行のディレクトリに出力を書く。次の実行は、`build/` を消して、別の名前のディレクトリにビルドするので、
-  残ったコンパイラが何を書いても（消されたディレクトリを作り直しても）、あとの実行が読む場所ではない。その次の実行が、それも消す。
 - **消すのは `.flowtract/build` だけ**で、それも、`.flowtract` と `.flowtract/build` が、プロジェクトの中の本物のディレクトリであるときに限る
   （リンクやジャンクションなら、何も消さずに 3、`buildAreaNotOwn`）。ソース、`flowtract.toml`、`.lake` には触れない。**`lake-manifest.json` も書かない**
   （無ければ、`lake` を起動する前に 3、`manifestMissing` で終わる）。
@@ -1240,15 +1459,8 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 - **時間。** 毎回コンパイルし直すので、何を変えたかによる差は無い。小さなプロジェクトでは、解析器と検証器の時間が大半である。プロジェクト自身のモジュールや、
   ローカルのパスで要求されたパッケージのモジュールが多い、またはコンパイルに時間が掛かるプロジェクトでは、その時間が、実行のたびに掛かる。
   リビジョンを固定したパッケージと形式パッケージは、コンパイルし直さない。
-- **Lake の成果物のキャッシュは、使われない。** `lake` には、この実行が領域の中に作った空のディレクトリを、キャッシュの場所（`LAKE_CACHE_DIR`）として渡し、
-  `LAKE_ARTIFACT_CACHE=false`・`LAKE_RESTORE_ARTIFACTS=false` を渡す。lakefile の `enableArtifactCache`・`restoreAllArtifacts` は、自分のパッケージについて
-  これらに優先するが、キャッシュの場所は変えられないので、コンパイル済みのモジュールが、実行の前から在ったキャッシュから復元されることは無い
-  （Lake 4.36 の設定の読み方に拠る）。呼び出し側の `LEAN_PATH`・`LEAN_SRC_PATH`・`LEAN_GITHASH` と、遠隔のキャッシュの設定（`LAKE_CACHE_KEY`・
-  `LAKE_CACHE_ARTIFACT_ENDPOINT`・`LAKE_CACHE_REVISION_ENDPOINT`・`LAKE_CACHE_SERVICE`）は、`lake` に渡さない。ツールチェーンを選ぶ変数（`PATH`、`ELAN_*`、
-  `LEAN_SYSROOT` など）と `LAKE_CONFIG` は、呼び出し側のまま渡す。
-  `lake` がビルドのキャッシュからパッケージのコンパイル結果を取得しないように、`LAKE_NO_CACHE` は `true` にし、`GIT_CEILING_DIRECTORIES` にパッケージのディレクトリを加え（その中の `git` は、上のリポジトリに届かない）、`CURL` に、在りもしないプログラムの名前を渡し（`lake` は何もダウンロードできない）、
-  リポジトリの場所を指す `GIT_DIR` などは渡さない。
-  キャッシュのディレクトリは、`.flowtract/build` の中に在り、次の実行が消す（システムの一時ディレクトリには、何も作らない）。`lake` には、`--old` も `--update` も渡さない。
+- **Lake の成果物のキャッシュは、使われない。** コンパイル済みのモジュールが、実行の前から在ったキャッシュから復元されることも、`lake` がダウンロードすることも無い（Lake 4.36 の設定の読み方に拠る）。
+  呼び出し側の `LEAN_PATH`・`LEAN_SRC_PATH`・`LEAN_GITHASH`、キャッシュの設定、リポジトリの場所を指す `GIT_DIR` などは、`lake` に渡さない。ツールチェーンを選ぶ変数（`PATH`、`ELAN_*`、`LEAN_SYSROOT` など）と `LAKE_CONFIG` は、そのまま渡す。
 - 閉じていないこと（8 章）: 実行がロックを持っている間に、ほかのプログラムが実行のディレクトリに書くこと（ロックは、Flowtract の実行どうしの間のものである）。
   リビジョンを固定したパッケージと形式パッケージのコンパイル済みのモジュールは、在るままを使う。写しの外のファイルを、ビルドが読むこと。
 
@@ -1279,6 +1491,8 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 
 ## 8. この結果が意味しないこと、信頼していること
 
+文の報告は、信頼していることを題名だけで挙げる。全文は、JSON の `trustBoundary` に、同じ順にある。次は、その要点である。
+
 証明が保証するのは、「形式仕様が定めた形式モデルについて、Lean の文が成り立つ」ことである。次は、どれも保証されない。
 
 - **要件が正しい要件であること、Lean の文が言葉の条件のとおりであること。** 人が判断する。独立した AI のレビューは助けになるが、忠実さの数学的な保証ではない。
@@ -1289,7 +1503,7 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 - **検証した成果物が、本番で動くものであること。** コンパイルの条件が網羅されていること。閉包の外から書き込まれないこと。
 - 実データでの確認、リリースの可否。
 
-**検証器（`flowtract-verify`）について、証明されておらず、信頼していること**（実装者の記述。レビューを受けていない）:
+**検証器（`flowtract-verify`）について、証明されておらず、信頼していること**:
 
 - Lean のカーネルとツールチェーン。コンパイル済みのモジュール（`.olean`）の読み込み。検証器は Lean のランタイムとカーネルを内蔵せず、入っているツールチェーンの
   共有ライブラリのものを使う。版とリビジョンは確かめるが、ライブラリの内容は何とも比べない。
@@ -1311,7 +1525,7 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
   （どれもシェルのコード。証明は無い。ロックは、Flowtract の実行どうしの間のもので、ほかのプログラムは止めない）である。
 - **ビルドのときに動くコード（隔離は無い）**: lakefile、仕様のモジュール、証明のモジュールは、ビルドのときに、呼び出した人の権限でコードを実行できる。
   2 段のビルドと、検証器の中での識別値の照合（7 章）は、判定を「第 1 段が与えた仕様」に結び付ける。**第 1 段が与えたものが、ソースのコンパイル結果であることは、示さない。**
-  **Flowtract は、通常の開発環境で使われることを前提にする**（オーナーの決定）。悪意のある外部のプロセスによる書き換え（検証の間に差し替えて元に戻すことを含む）、侵害された検証環境、
+  **Flowtract は、通常の開発環境で使われることを前提にする。**悪意のある外部のプロセスによる書き換え（検証の間に差し替えて元に戻すことを含む）、侵害された検証環境、
   あらかじめ書き換えられた Flowtract・形式パッケージ・ツールチェーン、プロジェクトや依存パッケージに含まれる悪意のあるコードは、信頼境界である。
   **閉じていないこと**（どれも、ソースが支持しない「成立」を報告させうる）:
   (a) 実行が始まる前から動いているプログラム（以前の実行、以前のビルド——以前の実行の証明のファイルを含む——、そのほかが残したもの）が、第 1 段のビルドや識別の間に
@@ -1321,7 +1535,7 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
   識別値の計算、自分のメモリへの読み込み、照合は、検証器のプログラムで、証明は無い。証明のファイルがコンパイル済みのファイルを遅れて差し替える場合は、Windows では 3 か 1、macOS では 3 で終わり、Linux では失敗の 5 で終わる（検証器が、シグナル 11 で終わる。対応づけているファイルが、その場で上書きされるためと、実装者は解釈している）。0 で終わった実行は無い。Windows では、実行が起動したプログラムは、実行の終わりに終わる（ジョブオブジェクト）。
   Linux と macOS では、`lake` をプロセスグループごと止める（7 章。そのコードのうち、どこまでを Unix 系の OS でコンパイルして動かしたかも、そこに書いてある）。グループを離れたプログラム、
   `flowtract` 自身が強制終了されたときのプログラムは、ビルドや実行のあとに残りうる（次の実行にとっての (a) になる。残ったコンパイラがその実行のディレクトリに書くことは、関わらない）。
-  信頼できないコードは、利用者が用意する隔離した環境で扱い、実行は、以前の実行やビルドのプログラムが残っていない状態から始める（必須の隔離は設けないという、オーナーの決定）。
+  信頼できないコードは、利用者が用意する隔離した環境で扱い、実行は、以前の実行やビルドのプログラムが残っていない状態から始める（隔離は、必須ではない）。
 - **リビジョンを固定したパッケージ（Mathlib など）と、形式パッケージのコンパイル済みのモジュールは、在るままを使う**（ローカルのパスで要求されたほかのパッケージは、
   写してコンパイルし直すので、ここには入らない。7 章）。
   `lake` がプロジェクトのために解決した場所のファイルで、`lake` が古いと判断すれば、そのパッケージのディレクトリでビルドし直される。
@@ -1342,14 +1556,14 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
   同じことは、パッケージの設計としても起こる: 仕様が import するパッケージの記法・インスタンス・タクティクは、要件のソースの意味に関わる。
   識別され、判定されるのは、コンパイルされた宣言である。
   在るままを使うパッケージのディレクトリは、信頼できる状態に保つこと（`.lake/packages` と、形式パッケージの `.lake/build`）。
-  パッケージの取得、ビルド、実行環境は、信頼境界である（オーナーの決定）。
+  パッケージの取得、ビルド、実行環境は、信頼境界である。
 - **`.olean` の改ざんへの備え**: 証拠の定理と、それが依存する宣言のうち、Lean のツールチェーンに付属するモジュール（`Init` など）以外のものを、
   付属のモジュールだけを読み込んだ新しい環境で、カーネルに検査させ直す。プロジェクトと形式パッケージの `.olean` に、カーネルが受け入れない定理が
   書き込まれていても、ここで落ちる。ツールチェーンに付属するモジュールの `.olean` そのものは、信頼する。
 - 意味論のダイジェスト: ツールの値は、検証器をビルドしたときに、コンパイルされた形式仕様から計算して埋め込んだものである。プロジェクトの値は、
   実行のたびに、プロジェクトがビルドした形式パッケージから、同じ計算で求める。2 つが異なれば、成立しない。計算のコードとハッシュ関数は、信頼する。
 - Rust のシェル: ファイルの読み取り、`lake` と検証器の起動、文書の受け渡し、ファイルの書き込み、上限の適用。判定は行わない。
-- 解析器と、その答えの受け渡し（`translate` と同じ）。解析器のモジュールは、起動のたびにコンパイルせず、実行ファイルをビルドするときに機械語にコンパイルして埋め込んである（E4.5 から）。
+- 解析器と、その答えの受け渡し（`translate` と同じ）。解析器のモジュールは、起動のたびにコンパイルせず、実行ファイルをビルドするときに機械語にコンパイルして埋め込んである。
   その機械語がモジュールの正しいコンパイル結果であること、報告されるモジュールの SHA-256 が、コンパイルしたモジュールのものであることは、ビルドに拠り、実行時には確かめない。
   実行時に確かめるのは、機械語の中のコンパイラの記録（ランタイムのメジャーバージョン、NaN の正規化、アーキテクチャの設定がすべて無効であること）と、ランタイム自身の検査までである
   （報告の信頼境界の文と、`docs/translate-guide.md`）。

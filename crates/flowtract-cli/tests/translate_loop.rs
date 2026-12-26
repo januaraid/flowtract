@@ -156,7 +156,7 @@ fn converse(mode: &str) -> i32 {
         hang();
     }
     if !["ok", "broken"].contains(&mode) {
-        say("{\"schema\":\"flowtract-translate-step/1\",\"kind\":\"rounds\"}");
+        say("{\"schema\":\"flowtract-translate-step/1\",\"kind\":\"rounds\",\"why\":\"the stand-in knows no conversation in this mode\"}");
         return 0;
     }
     let mut answers: Vec<String> = Vec::new();
@@ -164,7 +164,8 @@ fn converse(mode: &str) -> i32 {
         let doc = parse(&format!("{}{}]}}", head, answers.join(","))).expect("the hand-over is JSON without a repeated key");
         let step = ok_step(&doc);
         if !step.contains("\"kind\":\"need\"") {
-            say(&step);
+            // the end of a conversation names the answers it was made from
+            say(&format!("{},\"used\":[\"q1\",\"q2\",\"q3\"]}}", step.strip_suffix('}').unwrap()));
             return 0;
         }
         // a step `need` of the conversation has the schema of `assess` and no number of rounds

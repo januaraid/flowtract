@@ -40,6 +40,7 @@ theorem SameTables.forth {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n,
         simp only [Tables.working, ite_eq_right fun e => hn (hw n hp e)]
         exact (h.tables n hp r).1 hr
   refine .mk (fun _ => .mk T' []) (fun r hr => h.stays ▸ (h.tables _ h.work r).1 hr) (fun b _ n _ _ hp _ _ _ _ hr => ?_)
+    (fun _ _ _ _ _ _ h => h) (fun _ _ _ => .none)
     (fun _ _ _ _ h => by simp at h) (fun _ _ _ _ h => by simp at h)
   cases hr with
   | table h1 h2 h3 => exact .table (ht b n _ hp h1) h2 h3
@@ -385,15 +386,5 @@ theorem Dml.ev_rename {T T' : Tables} (hT : SameTables p σ T T') (hb : ∀ n, p
   rw [Dml.rename_back hb hn] at h1
   have : (t.rename σ).rename τ = t := by simp only [Target.rename, hb _ ht]
   rwa [this] at h1
-
-/-- 意味: 文が読むテーブルの内容が同じなら、文に許される結果も同じである。 -/
-theorem Dml.ev_same {T T' : Tables} (hT : SameTables p id T T') {t : Target} {d : Dml} (ht : p t.name = true)
-    (hn : d.only p = true) {res} : Dml.Ev M (.mk T []) t d res ↔ Dml.Ev M (.mk T' []) t d res := by
-  have h := Dml.ev_rename (M := M) (τ := id) hT (fun _ _ => rfl) ht hn (res := res)
-  have h1 : d.rename (id : String → String) = d := by
-    have hc : ∀ c : Clause, c.rename (id : String → String) = c := fun c => by cases c with | mk a b d => cases d <;> simp [Clause.rename, Expr.rename_id, Expr.renames_id]
-    have he : ∀ e : Option Expr, e.map (Expr.rename (id : String → String)) = e := fun e => by cases e <;> simp [Expr.rename_id]
-    cases d <;> simp [Dml.rename, Scan.rename_id, Expr.rename_id, Expr.renames_id, hc, he]
-  rwa [h1] at h
 
 end Flowtract.GoogleSql.Tree

@@ -142,6 +142,8 @@ def rules : List Rule := words.filterMap fun (id, cat, s) =>
   | some t => (t.wordProblem false).isNone && t.names.all kinds.contains
   | none => false
 #guard decide (phraseId :: rules.map (·.id)).Nodup
+-- `／` between branches only: what keeps the search over a long case distinction short (`Reading.splits`)
+#guard rules.all Rule.apart
 #guard (rules.filter (·.cat == .line)).map (·.id) |>.all fun i => lineRoles.any (·.1 == i)
 #guard lineRoles.all fun l => rules.any fun r => r.id == l.1 && r.cat == .line
 

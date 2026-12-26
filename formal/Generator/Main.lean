@@ -246,22 +246,41 @@ def descriptionProblemJ (p : Describe.Check.Problem) : String :=
   obj [("kind", q p.kind), ("subject", strs p.subject), ("fault", q p.fault.key),
     ("about", q p.fault.subject), ("text", q p.fault.describe)]
 
-def declJ (printedOf readingOf viewsOf : Std.HashMap String String) (v : DeclView) : String :=
-  let c := v.decl
+def linesJ (c : Decl) : String := opt (fun (a, b) => arr [toString a, toString b]) c.lines
+
+/-- What a person wrote about a declaration, and where. -/
+def textsJ (c : Decl) : List (String × String) :=
   let e := c.entry
-  obj ([
-    ("pp", printedOf[e.name]?.getD "null"), ("reading", readingOf[e.name]?.getD "null"), ("views", viewsOf[e.name]?.getD "null"),
-    ("name", q e.name), ("kind", kindJ e.kind), ("digest", q c.digest), ("module", q c.module),
-    ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
-    ("external", bool c.external), ("parent", opt q c.parent), ("axioms", strs c.axioms),
-    ("source", opt q e.source), ("doc", opt q e.doc), ("title", opt q e.title), ("about", aboutJ e.doc),
-    ("attributes", pairs e.attributes),
-    ("members", strs e.members),
-    ("typeForm", toksJ v.typeForm), ("valueForm", opt toksJ v.valueForm),
-    ("references", arr (v.references.map fun (n, d) => arr [q n, bool d.isSome])),
-    ("dependenciesAvailable", bool v.dependencies.isSome),
-    ("usedBy", strs v.usedBy), ("generated", strs v.generated)] ++
-    describedJ ((e.doc.map Describe.Doc.others).getD []))
+  [("name", q e.name), ("kind", kindJ e.kind), ("module", q c.module), ("lines", linesJ c),
+    ("external", bool c.external), ("parent", opt q c.parent),
+    ("source", opt q e.source), ("doc", opt q e.doc), ("title", opt q e.title), ("about", aboutJ e.doc)] ++
+    describedJ ((e.doc.map Describe.Doc.others).getD [])
+
+/-- A declaration as the display model shows it (`Shown`): `shown` says which of the three it is. -/
+def declJ (printedOf readingOf viewsOf : Std.HashMap String String) : Shown → String
+  | .named c why =>
+    let (form, source) := match why with
+      | .apart owner => ("", owner)
+      | .readOff f o => (f.key, o)
+    obj [("shown", q "name"), ("name", q c.entry.name), ("kind", kindJ c.entry.kind), ("module", q c.module),
+      ("lines", linesJ c), ("external", bool c.external), ("parent", opt q c.parent), ("form", q form), ("from", q source),
+      ("pp", printedOf[c.entry.name]?.getD "null")]
+  | .texts c generated => obj (("shown", q "texts") :: textsJ c ++ [("generated", strs generated)])
+  | .content v =>
+    let c := v.decl
+    let e := c.entry
+    obj ([("shown", q "content"),
+      ("pp", printedOf[e.name]?.getD "null"), ("reading", readingOf[e.name]?.getD "null"), ("views", viewsOf[e.name]?.getD "null")] ++
+      textsJ c ++
+      [("digest", q c.digest), ("axioms", strs c.axioms),
+      ("attributes", pairs e.attributes),
+      ("members", strs e.members),
+      ("typeForm", toksJ v.typeForm), ("valueForm", opt toksJ v.valueForm),
+      ("references", arr (v.references.map fun (n, d) => arr [q n, bool d.isSome])),
+      ("through", opt (fun t => arr (t.map fun (n, d) => arr [q n, bool d.isSome])) v.through),
+      ("compiled", strs c.compiled),
+      ("dependenciesAvailable", bool v.dependencies.isSome),
+      ("usedBy", strs v.usedBy), ("generated", strs v.generated)])
 
 def diagnosticJ : Diagnostic → String
   | .reported p => obj [("kind", q "reported"), ("what", q p.kind), ("subject", q p.subject),
@@ -393,14 +412,12 @@ def declChangeJ : DeclChange → String
   | .members => q "members" | .title => q "title"
 
 /-- A statement of a requirement. What is shown of it is the declaration with this
-content identity, which is written once, with its module; here: the identity, the name
-of that declaration, and the transitive dependencies in the order they were reached,
-each by the name of the declaration that has that identity. -/
+content identity, which is written once, with its module; here: the identity and the name
+of that declaration. -/
 def statementJ (names : Std.HashMap String String) (s : StatementView) : String :=
   obj [("digest", q s.digest),
     ("name", opt q names[s.digest]?),
-    ("available", bool s.available),
-    ("closure", opt (fun cl => strs (cl.map fun e => names[e.1]?.getD e.1)) s.closure)]
+    ("available", bool s.available)]
 
 /-! ## Paths of references
 
@@ -670,7 +687,7 @@ def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Com
   -- content identity → name of the first declaration that has it (as `Extraction.byDigest`)
   let names : Std.HashMap String String :=
     x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
-  h.putStr ("{\"format\":\"flowtract-display-5\"," ++ ",".intercalate
+  h.putStr ("{\"format\":\"flowtract-display-6\"," ++ ",".intercalate
     (header.map fun (k, v) => q k ++ ":" ++ v) ++ ",\"modules\":[")
   let mut first := true
   for m in d.modules do
@@ -743,7 +760,7 @@ def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Com
 /-! ## The quality check of the readings -/
 
 /-- The input of the quality check (`Flowtract.Reading.Quality`): every declaration of the
-catalog that was written by a person, with its title and what its reading found; the places
+catalog that was written by a person, however much the catalog shows of it, with its title and what its reading found; the places
 of the listed requirements (each condition's statements, then the supporting ones); the
 findings of the vocabulary about declarations of the project itself (not of a package it requires).
 
@@ -752,7 +769,7 @@ nowhere is a place too. A proposition a requirement names counts wherever it is 
 `titleOf` gives the title (`none`: there is no such declaration; then the check lists it as not
 found). The requirement Flowtract itself adds (normal execution) is left out: its words are
 Flowtract's, and the author of the project could not change them. -/
-def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : String → Option (Option String)) :
+def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (notReached : Nat) (titleOf : String → Option (Option String)) :
     Flowtract.Reading.Quality.Input :=
   let general := d.catalog.general.filter (!·.item.common)
   let kindText : DeclKind → String
@@ -782,7 +799,7 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : S
          reading := some { extent := "none", made := false, why := "declared in a package the project requires" } } :
         Flowtract.Reading.Quality.Decl)
   { decls := decls ++ required, places, conditions, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
-    unusedPhrases := rd.unusedPhrases.filter own.contains }
+    unusedPhrases := rd.unusedPhrases.filter own.contains, notReached }
 
 structure Args where
   roots : List Name := []
@@ -1030,30 +1047,35 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
   let paths ← schemaPaths a
   let basePaths ← schemaPaths { a with paths := a.baselinePaths }
+  let lists (s c : Option Name) (env : Environment) : List Name := (s.toList ++ c.toList).filter env.contains
   let baseline ← match a.baselineLib, a.baselineSrc with
     | some bl, some bs => do
       let env ← try load sysroot bl (a.roots ++ a.imports) basePaths catch e => IO.eprintln s!"baseline: {e}"; return 3
       -- a constant the older set does not have yet is no targets and no goals
       let has := fun (c : Option Name) => c.filter env.contains
+      let contracts ← declaredContracts env sysroot a.baselineInputContracts
       -- an exception here (e.g. an unreadable source file) is reported as input, see above
       let extracted ← try
           runExtract env { roots := a.roots, indexes := a.indexes, targets := has a.targets,
                            goals := has a.goals, project := has a.project, schemas := declaredSchemas env a.baselineInputSchemas,
-                           systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl }
+                           contracts, constants := lists a.baselineInputSchemas a.baselineInputContracts env,
+                           systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl, packageLibs := basePaths }
         catch e => IO.eprintln s!"baseline: {e}"; return 3
       match extracted with
-      | (.ok x, names) => pure (some (env, { ← withColumns env x with contracts := ← declaredContracts env sysroot a.baselineInputContracts }, names))
+      | (.ok x, names) => pure (some (env, ← withColumns env x, names))
       | (.error e, _) => IO.eprintln s!"baseline: {e}"; return 3
     | _, _ => pure none
   let env ← try load sysroot lib (a.roots ++ a.imports) paths catch e => IO.eprintln s!"{e}"; return 3
   let t1 ← IO.monoMsNow
+  let contracts ← declaredContracts env sysroot a.inputContracts
   let extracted ← try
       runExtract env { roots := a.roots, indexes := a.indexes, targets := a.targets,
                        goals := a.goals, project := a.project, schemas := declaredSchemas env a.inputSchemas,
-                       systemsOf := Structured.systemsOf env, srcRoot := src, libRoot := lib }
+                       contracts, constants := lists a.inputSchemas a.inputContracts env,
+                       systemsOf := Structured.systemsOf env, srcRoot := src, libRoot := lib, packageLibs := paths }
     catch e => IO.eprintln s!"{e}"; return 3
   let (x, names) ← match extracted with
-    | (.ok x, names) => pure ({ ← withColumns env x with contracts := ← declaredContracts env sysroot a.inputContracts }, names)
+    | (.ok x, names) => pure (← withColumns env x, names)
     | (.error e, _) => IO.eprintln e; return 3
   let t2 ← IO.monoMsNow
   let d := display a.limit x (baseline.map (·.2.1))
@@ -1061,33 +1083,58 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let t3 ← IO.monoMsNow
   -- the concise notation, by Lean's pretty printer with the tables of the distribution
   let core ← try coreEnvironment catch e => IO.eprintln s!"Lean distribution: {e}"; return 5
-  let printedOf ← printAll (graft core env) (written x names fun _ => true)
+  -- what is shown with its content: notation, views and readings are made of it alone
+  let content : List DeclView := (d.modules.flatMap (·.decls) ++ d.unplaced).filterMap fun
+    | .content v => some v
+    | _ => none
+  let isContent : Std.HashSet String := Std.HashSet.ofList (content.map (·.decl.entry.name))
+  let shownWhole := written x names isContent.contains
+  -- what no source text says: made by Lean, from an instance it derives on; its body is printed (the modules of the
+  -- Lean distribution are the language itself and are named with their type)
+  let unsaid := content.filterMap fun v =>
+    let c := v.decl
+    if c.external && ofDistribution c.module then none else do
+      let n ← names[c.entry.name]?
+      match rangeOf env n, c.entry.source with
+      -- the text at the place of a field or a constructor is its name; the definition it stands in says the rest
+      | some p, some s =>
+        if c.parent.isNone && (c.form.isSome || saysItself p s) then none else some (c.entry.name, n)
+      | _, _ => some (c.entry.name, n)
+  let isUnsaid := Std.HashSet.ofList (unsaid.map (·.1))
+  -- the cases that Lean set apart stand in its type; the source text need not show them (a macro can hide them)
+  let cases := (d.modules.flatMap (·.decls) ++ d.unplaced).filterMap fun
+    | .named c (.readOff .branches _) => names[c.entry.name]?.map (c.entry.name, ·)
+    | _ => none
+  let printedOf ← printAll (graft core env) (shownWhole.filter (!isUnsaid.contains ·.1) ++ unsaid ++ cases) isUnsaid.contains
+    (Std.HashSet.ofList ((content.filter (·.decl.external)).map (·.decl.entry.name))).contains
+    (Std.HashSet.ofList (cases.map (·.1))).contains
   let tv0 ← IO.monoMsNow
   -- the views: condition structure, tables, data structure
   let expected : Std.HashMap String String :=
-    (d.modules.flatMap (·.decls)).foldl (fun m v =>
-      if v.decl.parent.isSome then m
+    content.foldl (fun m v =>
+      if v.decl.parent.isSome || v.decl.external then m
       else m.insert v.decl.entry.name (Views.outline v.signature)) {}
-  let viewsOf ← Views.all (graft core env) (written x names fun _ => true) expected
+  let viewsOf ← Views.all (graft core env) shownWhole expected
   let tv ← IO.monoMsNow
   -- the readings in words, each compared with its proposition; without them the catalog is whole
   let shown := a.indexes.map (·.1) ++ a.targets.toList ++ a.goals.toList ++ a.project.toList
   let systems := (x.index.filter (·.attributes.contains addedByFlowtract)).filterMap fun i =>
     (i.premises.mapM (names[·]?)).map (i.target, ·)
-  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown systems
+  -- the vocabulary is checked for everything a person wrote; a reading is made for what is shown with its content
+  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown systems isContent.contains
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
   let titles ← (x.index.flatMap fun i => i.parts.flatMap (·.statements) ++ i.statements).eraseDups.filterMapM fun n => do
     if (env.find? n.toName).isNone then return none
     return some (n, (← findDocString? env n.toName).bind Flowtract.Describe.Doc.title?)
-  let quality := qualityInput x d rd fun n => (titles.find? (·.1 == n)).map (·.2)
+  let quality := qualityInput x d rd rd.notReached fun n => (titles.find? (·.1 == n)).map (·.2)
   let tr ← IO.monoMsNow
   let cmp ← match baseline with
     | some (benv, bx, bnames) => do
       let dc := d.declChanges.getD ⟨[], [], []⟩
       let want : Std.HashSet String := Std.HashSet.ofList
         (dc.changed ++ dc.removed ++ d.textChanges.map (·.name))
-      let p ← printAll (graft core benv) (written bx bnames want.contains)
+      let p ← printAll (graft core benv) (written bx bnames want.contains) (fun _ => false) (fun _ => false)
       -- also declarations the old set has that changed in wording or content, without notation
       let p := want.fold (fun m k => if m.contains k then m else m.insert k "null") p
       let schemas := match d.schemas with

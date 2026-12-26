@@ -1,0 +1,111 @@
+{
+    "tables": [
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
+                "name": "customers",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT DISTINCT customer_id\nFROM `flowtract-fixture.raw.orders`\nWHERE NOT is_cancelled AND 0 < amount_cents\n",
+            "disabled": false,
+            "fileName": "definitions/mart/customers.sqlx",
+            "actionDescriptor": {
+                "description": "The customers who have a valid order. The first statement that reads raw.orders."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "raw",
+                    "name": "orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "customers",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE"
+        },
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
+                "name": "sales",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT\n  order_id,\n  amount_cents,\n  customer_id IN (SELECT customer_id FROM `flowtract-fixture.mart.customers`) AS is_listed\nFROM `flowtract-fixture.raw.orders`\nWHERE NOT is_cancelled AND 0 < amount_cents\n",
+            "disabled": false,
+            "fileName": "definitions/mart/sales.sqlx",
+            "actionDescriptor": {
+                "description": "The valid orders, each with whether its customer is in mart.customers. The second statement that reads raw.orders."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "mart",
+                    "name": "customers",
+                    "database": "flowtract-fixture"
+                },
+                {
+                    "schema": "raw",
+                    "name": "orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "sales",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE"
+        }
+    ],
+    "projectConfig": {
+        "warehouse": "bigquery",
+        "defaultSchema": "staging",
+        "assertionSchema": "assertions",
+        "defaultDatabase": "flowtract-fixture",
+        "defaultLocation": "US"
+    },
+    "graphErrors": {},
+    "declarations": [
+        {
+            "target": {
+                "schema": "raw",
+                "name": "orders",
+                "database": "flowtract-fixture"
+            },
+            "actionDescriptor": {
+                "description": "External input: one row per order (fictional). It is written while the pipeline runs."
+            },
+            "fileName": "definitions/sources/raw_orders.sqlx",
+            "canonicalTarget": {
+                "schema": "raw",
+                "name": "orders",
+                "database": "flowtract-fixture"
+            }
+        }
+    ],
+    "dataformCoreVersion": "3.2.1",
+    "targets": [
+        {
+            "schema": "mart",
+            "name": "customers",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "sales",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "raw",
+            "name": "orders",
+            "database": "flowtract-fixture"
+        }
+    ],
+    "jitData": {}
+}
+

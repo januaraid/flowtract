@@ -1,4 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.VariablesDml
+import Flowtract.GoogleSql.Tree.Script.VariablesWith
+import Flowtract.GoogleSql.Tree.Equal
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.VariablesCheck — the check that a statement was rewritten as the theorems say
@@ -14,59 +16,7 @@ open Core (Value Err)
 
 variable {τ : VarTypes} {V : Values}
 
-theorem Typed.some (h : Typed τ V) {n t} (ht : τ n = .some t) : ∃ v, V n = .some (t, v) := by
-  rw [h n] at ht
-  cases hv : V n with
-  | none => simp [hv] at ht
-  | some x => simp only [hv, Option.map_some, Option.some.injEq] at ht; exact ⟨x.2, by rw [← ht]⟩
-
-theorem Typed.none (h : Typed τ V) {n} (ht : τ n = .none) : V n = .none := by
-  rw [h n] at ht; simpa using ht
-
 /-! ## Constants -/
-
-mutual
-/-- 意味: 2 つの定数が同じ書き方であることの検査。 -/
-def Lit.same : Nat → Lit → Lit → Bool
-  | 0, _, _ => false
-  | _ + 1, .null, .null => true
-  | _ + 1, .bool a, .bool b => a = b
-  | _ + 1, .int a, .int b => a = b
-  | _ + 1, .double a, .double b => a = b
-  | _ + 1, .string a, .string b => a = b
-  | _ + 1, .date a, .date b => a = b
-  | _ + 1, .json a, .json b => a = b
-  | _ + 1, .enum a, .enum b => a = b
-  | _ + 1, .encoded a, .encoded b => a = b
-  | n + 1, .range a b, .range c d => Lit.same n a c && Lit.same n b d
-  | n + 1, .array as, .array bs => Lit.sameAll n as bs
-  | n + 1, .struct as, .struct bs => Lit.sameAll n as bs
-  | _ + 1, _, _ => false
-
-def Lit.sameAll : Nat → List Lit → List Lit → Bool
-  | 0, _, _ => false
-  | _ + 1, [], [] => true
-  | n + 1, a :: as, b :: bs => Lit.same n a b && Lit.sameAll n as bs
-  | _ + 1, _, _ => false
-end
-
-mutual
-theorem Lit.same_eq : ∀ (n : Nat) (a b : Lit), Lit.same n a b = true → a = b
-  | 0, _, _, h => by simp [Lit.same] at h
-  | n + 1, a, b, h => by
-    unfold Lit.same at h
-    split at h <;> try (first | contradiction | rfl | (rw [Lit.sameAll_eq _ _ _ h]) | (rw [decide_eq_true_eq] at h; subst h; rfl))
-    rw [Bool.and_eq_true] at h
-    rw [Lit.same_eq _ _ _ h.1, Lit.same_eq _ _ _ h.2]
-
-theorem Lit.sameAll_eq : ∀ (n : Nat) (a b : List Lit), Lit.sameAll n a b = true → a = b
-  | 0, _, _, h => by simp [Lit.sameAll] at h
-  | n + 1, a, b, h => by
-    unfold Lit.sameAll at h
-    split at h <;> simp only [Bool.and_eq_true, Bool.false_eq_true] at h
-    · rfl
-    · rw [Lit.same_eq _ _ _ h.1, Lit.sameAll_eq _ _ _ h.2]
-end
 
 /-- 意味: 2 つの式が、同じ定数であることの検査。 -/
 def Expr.sameLit (n : Nat) : Expr → Expr → Bool
@@ -124,12 +74,6 @@ theorem sameFrame_eq {n : Nat} {a b : Option (String × Bound × Bound)} (h : sa
   · cases h
 
 /-! ## The tables of the variables -/
-
-/-- 意味: 列が、型 `t` の変数のテーブルの列であることの検査。 -/
-def holdsB (c : Col) (t : Ty) : Bool := c.type = heldIn t && (heldIn t).sql?.isSome
-
-theorem holdsB_ok {c t} (h : holdsB c t = true) : Holds c t := by
-  simp only [holdsB, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
 
 /-- 意味: 走査が、変数のテーブル 1 つの走査なら、その列と、変数と、変数の型。 -/
 def heldTable? (τ : VarTypes) : Scan → Option (Col × String × Ty)
@@ -216,7 +160,8 @@ theorem heldRead_ok (hV : Typed τ V) {N J f t n b} (hf : f.variable? = some n) 
   | struct _ => exact key b h
   | enum _ _ => exact key b h
 
-/-- 意味: 走査から、結合した変数のテーブルをすべて外したもの。外した変数の列も返す。 -/
+/-- 意味: 走査から、結合した変数のテーブルと、射影で足した変数の値をすべて外したもの。外した変数の列も返す。射影で足した列は、名前に
+変数のテーブルを持つ（`c.table = n`）。元の文が、変数の値をそのまま出力する射影と取り違えないためのもの。 -/
 def Scan.peeled (τ : VarTypes) : Scan → HeldCols × Scan
   | .join h k j r on u =>
     match heldTable? τ r, on with
@@ -225,6 +170,13 @@ def Scan.peeled (τ : VarTypes) : Scan → HeldCols × Scan
         ((c.id, n) :: (Scan.peeled τ j).1, (Scan.peeled τ j).2)
       else ([], .join h k j r on u)
     | _, _ => ([], .join h k j r on u)
+  | .project h [(c, .subquery t "SCALAR" [] none r)] j =>
+    match heldTable? τ r with
+    | some (_, n, u) =>
+      if t = heldIn u ∧ c.table = n ∧ holdsB c u = true ∧ h.ordered = false ∧ h.ids.contains c.id = true ∧ (j.outIds.all fun i => h.ids.contains i) = true then
+        ((c.id, n) :: (Scan.peeled τ j).1, (Scan.peeled τ j).2)
+      else ([], .project h [(c, .subquery t "SCALAR" [] none r)] j)
+    | none => ([], .project h [(c, .subquery t "SCALAR" [] none r)] j)
   | s => ([], s)
 
 theorem Scan.peeled_ok (hV : Typed τ V) : ∀ s : Scan, Tower V (s.peeled τ).1 (s.peeled τ).2 s := by
@@ -240,6 +192,17 @@ theorem Scan.peeled_ok (hV : Typed τ V) : ∀ s : Scan, Tower V (s.peeled τ).1
         obtain ⟨rfl, ht, hh⟩ := heldTable?_ok hr
         obtain ⟨v, hv⟩ := hV.some ht
         exact .join (Scan.peeled_ok hV j) hv hh h2 (by simpa using h3) (by simpa using h4)
+      · exact .base
+    · exact .base
+  · rename_i h c t r j
+    split
+    · rename_i d n u hr
+      split
+      · rename_i hc
+        obtain ⟨rfl, _, h1, h2, h3, h4⟩ := hc
+        obtain ⟨rfl, ht, hh⟩ := heldTable?_ok hr
+        obtain ⟨v, hv⟩ := hV.some ht
+        exact .added (Scan.peeled_ok hV j) hv (holdsB_ok h1) hh h2 (by simpa using h3) (by simpa using h4)
       · exact .base
     · exact .base
   · exact .base
@@ -260,6 +223,57 @@ theorem passedB_ok {N J ps} (h : passedB N J ps = true) : Passed N J ps := by
   simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, Option.isNone_iff_eq_none] at this
   exact ⟨this.1, fun h2 => this.2.resolve_left (by simp [h2])⟩
 
+/-! ## The calls of the functions of the script -/
+
+/-- 意味: 列 `ps` を受け取る副問い合わせの中の列を、その外での形に戻したもの。 -/
+def Expr.outward (ps : List (Col × Bool)) : Expr → Expr
+  | .col c true => .col c ((ps.find? (·.1 = c)).any (·.2))
+  | e => e
+
+mutual
+/-- 意味: 関数の本体の、列 `c` を読む最初の所に、書き直した後の式が持つ部分。正しさは `takesB` が後から確かめる。 -/
+def Expr.found (c : Col) : Expr → Expr → Option Expr
+  | .col d _, b => if d = c then some b else none
+  | .call _ _ as, .call _ _ bs => Exprs.found c as bs
+  | .cast _ a _, .cast _ b _ => Expr.found c a b
+  | .makeStruct _ as, .makeStruct _ bs => Exprs.found c as bs
+  | .getField _ a _, .getField _ b _ => Expr.found c a b
+  | .withExpr _ _ _ a, .withExpr _ _ _ b => Expr.found c a b
+  | .subquery _ _ _ none s, .subquery _ _ qs none q => (Scan.found c s q).map (·.outward qs)
+  | _, _ => none
+def Exprs.found (c : Col) : List Expr → List Expr → Option Expr
+  | a :: as, b :: bs => (Expr.found c a b).orElse fun _ => Exprs.found c as bs
+  | _, _ => none
+def Columns.found (c : Col) : List (Col × Expr) → List (Col × Expr) → Option Expr
+  | (_, a) :: as, (_, b) :: bs => (Expr.found c a b).orElse fun _ => Columns.found c as bs
+  | _, _ => none
+def Scan.found (c : Col) : Scan → Scan → Option Expr
+  | .project _ as s, .project _ bs q => (Columns.found c as bs).orElse fun _ => Scan.found c s q
+  | _, _ => none
+end
+
+/-- 意味: 本体が読まない引数を書き直したもの。変数なら、そのテーブルを読む式。 -/
+def Expr.spare (a : Expr) : Expr := match a with
+  | .call f t [] => match f.variable? with
+    | some n => takenFrom t (.subquery (heldIn t) "SCALAR" [] none (heldScan ⟨0, "", "", heldIn t⟩ n))
+    | none => a
+  | _ => a
+
+/-- 意味: 関数 `d` を引数 `as` で呼ぶ所が `b` に代わっているときの、引数を書き直したもの。 -/
+def FunDef.placed (d : FunDef) (as : List Expr) (b : Expr) : List Expr :=
+  (d.params.zip as).map fun w => (Expr.found w.1 d.body b).getD w.2.spare
+
+/-- 意味: `FunDef.Takes` の検査。 -/
+def FunDef.takesB (ds : List (String × FunDef)) (d : FunDef) (as cs : List Expr) : Bool :=
+  d.body.type = d.type && (partOf d.body).isNone && decide (d.params.map (·.id)).Nodup && as.length = d.params.length && as.all (fun a => (partOf a).isNone) &&
+    (d.params.zip cs).all (fun w => w.2.type = w.1.type && (partOf w.2).isNone) &&
+    (d.params.zip as).all fun w => w.2.quiet ds || d.body.needs w.1
+
+theorem FunDef.takesB_ok {ds : List (String × FunDef)} {d : FunDef} {as cs : List Expr} (h : d.takesB ds as cs = true) : d.Takes ds as cs := by
+  simp only [FunDef.takesB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Option.isNone_iff_eq_none, Bool.or_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+
 /-! ## The check -/
 
 mutual
@@ -269,15 +283,20 @@ def Expr.readsB (τ : VarTypes) : Nat → HeldCols → Bool → Expr → Expr �
   | 0, _, _, _, _ => false
   | n + 1, N, J, .call f t as, b => match f.variable? with
     | some x => as.isEmpty && τ x = some t && heldRead τ N t x b
-    | none => match b with
-      | .call g u bs => f = g && t = u && Exprs.readsB τ n N J as bs
-      | _ => false
+    | none => match definition τ.defs f with
+      | some d => d.type = t && d.takesB τ.defs as (d.placed as b) && Exprs.readsB τ n N J as (d.placed as b) &&
+          Expr.becomes (n + 1) (.of (d.params.zip (d.placed as b))) d.body b
+      | none => match b with
+        | .call g u bs => f = g && t = u && Exprs.readsB τ n N J as bs
+        | _ => false
   | n + 1, _, _, .lit t l e i, b => Expr.sameLit n (.lit t l e i) b
   | _ + 1, N, J, .col c r, .col d q => !J && c = d && r = q && (r || (N.lookup c.id).isNone)
   | n + 1, N, J, .cast t a s, .cast u b q => t = u && s = q && Expr.readsB τ n N J a b
   | n + 1, N, J, .makeStruct t as, .makeStruct u bs => t = u && Exprs.readsB τ n N J as bs
   | n + 1, N, J, .getField t a i, .getField u b k => t = u && i = k && Expr.readsB τ n N J a b
-  | n + 1, N, J, .withExpr t _ _ a, .withExpr u _ _ b => t = u && Expr.readsB τ n N J a b
+  | n + 1, N, J, .withExpr t _ _ a, .withExpr u _ _ b => t = u && (Expr.readsB τ n N J a b || match a with
+    | .subquery _ _ ps none _ => b.joinedB τ N ps && Expr.readsB τ n N J a (b.unjoined N ps)
+    | _ => false)
   | n + 1, N, J, .subquery t k ps none s, .subquery u l qs none q => t = u && k = l && ps = qs && passedB N J ps && Scan.readsB τ n s q
   | n + 1, N, J, .subquery t k ps (some a) s, .subquery u l qs (some b) q =>
     t = u && k = l && ps = qs && passedB N J ps && Expr.readsB τ n N J a b && Scan.readsB τ n s q
@@ -410,10 +429,16 @@ theorem Expr.readsB_sound (hV : Typed τ V) : ∀ (n : Nat) {N J a b}, Expr.read
         exact heldRead_ok hV hf h2 h3
       · rename_i hf
         split at h
-        · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-          obtain ⟨⟨rfl, rfl⟩, h3⟩ := h
-          exact .call hf (Exprs.readsB_sound hV _ h3)
-        · cases h
+        · rename_i hd
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+          obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+          exact .fn (hV.2 ▸ hd) h1 (Exprs.readsB_sound hV _ h3) (hV.2 ▸ FunDef.takesB_ok h2) h4
+        · rename_i hd
+          split at h
+          · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+            obtain ⟨⟨rfl, rfl⟩, h3⟩ := h
+            exact .call hf (hV.2 ▸ hd) (Exprs.readsB_sound hV _ h3)
+          · cases h
     · rw [← Expr.sameLit_eq h]; exact .lit
     · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.or_eq_true, Option.isNone_iff_eq_none] at h
       obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, h4⟩ := h
@@ -425,7 +450,13 @@ theorem Expr.readsB_sound (hV : Typed τ V) : ∀ (n : Nat) {N J a b}, Expr.read
     · obtain ⟨⟨rfl, rfl⟩, h3⟩ := h; exact .cast (Expr.readsB_sound hV _ h3)
     · obtain ⟨rfl, h3⟩ := h; exact .makeStruct (Exprs.readsB_sound hV _ h3)
     · obtain ⟨⟨rfl, rfl⟩, h3⟩ := h; exact .getField (Expr.readsB_sound hV _ h3)
-    · obtain ⟨rfl, h3⟩ := h; exact .withExpr (Expr.readsB_sound hV _ h3)
+    · obtain ⟨rfl, h3⟩ := h
+      rw [Bool.or_eq_true] at h3
+      rcases h3 with h3 | h3
+      · exact .withExpr (Expr.readsB_sound hV _ h3) .refl
+      · split at h3
+        · rw [Bool.and_eq_true] at h3; exact .withExpr (Expr.readsB_sound hV _ h3.2) (unjoined_into hV h3.1)
+        · cases h3
     · obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, h4⟩, h5⟩ := h; exact .subquery (passedB_ok h4) (Scan.readsB_sound hV _ h5)
     · obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, h4⟩, h5⟩, h6⟩ := h; exact .operand (passedB_ok h4) (Expr.readsB_sound hV _ h5) (Scan.readsB_sound hV _ h6)
     · cases h

@@ -238,6 +238,8 @@ reading_phrase warningSubject (w : Adapter.Warning) : "{w}の対象の名前" :=
 reading_phrase readingWarnings (r : Adapter.Reading) : "{r}の警告の一覧" := r.warnings
 reading_phrase readingFileTables (r : Adapter.Reading) : "{r}の、ファイルから読み込まれるテーブルの一覧" := r.fileTables
 reading_phrase readingRestingTables (r : Adapter.Reading) : "{r}の、無効にされていて実行が書き込まないテーブルの名前の一覧" := r.restingTables
+reading_phrase readingPointers (r : Adapter.Reading) : "{r}の、ノードのほかにツールが書くビューの名前と、もとのノードの名前の一覧" := r.pointers
+reading_phrase readingLinked (r : Adapter.Reading) : "{r}のノードに、関数の定義と、名前の重なりによる理由を加えたもの" := r.linked
 reading_phrase readingProjectInputs (r : Adapter.Reading) : "{r}の、入力として読む dbt のシードと Dataform の無効なテーブルの名前の一覧" := r.projectInputs
 reading_phrase dataformIsResting (j t : Adapter.Json) : "成果物{j}のテーブル{t}を、ノードではなく入力テーブルとして読むかどうか"
   note "無効にされたテーブルか増分テーブルで、キーと名前についてほかに対応範囲外の理由が無く、名前が文書に一度だけ現れるもの。実行しても何も書き込まれない。" := Adapter.Dataform.isResting j t

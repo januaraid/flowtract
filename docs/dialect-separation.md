@@ -44,6 +44,7 @@
 | `Flowtract.Core.Outcome` | 実行の結果（成功、失敗、発散）と契約。方言に依らない。 |
 | `Flowtract.Proto.*` | protobuf の符号の読み書き。記述子から読むので、どのメッセージ型も知らない。方言に依らない。 |
 | `Flowtract.Schema*` | 外部入力テーブルの宣言（列名、型、順序、モード、入れ子）。内容は BigQuery の型とモードで、方言・エンジンに固有である。それでも領域に入れなかった理由は 2.3 節。 |
+| `Flowtract.Ask` | 外部で確認してもらう文の組み立て（短い文と全文を 1 つの一覧から作る）。SQL を知らず、方言に依らない。 |
 | `Flowtract.Pipeline` | 依存閉包の合成（テーブルと論理ビュー、増分更新の方式）。フレームワークの軸の意味で、ノードの意味は引数（`sem`）で受け取る。ただしデータベースと行は GoogleSQL の型を使い、MERGE の衝突（`mergeConflict`）は BigQuery の振る舞いである（8.1 節）。 |
 | `Flowtract.Translate` | 操作 `translate` と `verify` が実行する変換の 1 段 `step`。対応している組合せが 1 つなので、いまは GoogleSQL の経路そのものを組み立てる。閉包への持ち上げの定理（`Translate.Sound`）も GoogleSQL の文についてのものである。2 つ目の方言の前端（解析器を使うかどうかを含む）の形が分からないいま分けると、仮の方言のための抽象になるので、分けていない。分けるのは 2 つ目の方言に対応するときである。 |
 | 要件、証明目標、検証、報告、カタログ、読み下し、成果物の読み取り、コマンドライン | 方言に依らないことを意図した部分で、重複して持たない。ただし、いまは GoogleSQL の型を直接使い（3 節）、検証には BigQuery に固有の前提も入っている（8.1 節）。 |
@@ -58,7 +59,7 @@
 
 ## 3. 境界の検査
 
-`formal/scripts/DialectBoundary.lean`（`verify.sh commit` の段階 `dialect-boundary`）は、コンパイルされた環境に Lean が記録した読み込みの関係から、領域のモジュールが直接・間接に読み込むのが、領域のモジュール、`Flowtract.Proto.*`、`Flowtract.Schema*`、`Flowtract.Adapter.Json`（宣言が読まれる JSON の値）、Lean 自身のモジュールだけであることを確かめる。例外は無い（E5-C3 の時点に在った 2 つの例外、`DmlEquiv` と `Resolved.Examples` は、モジュールごと無くなった）。
+`formal/scripts/DialectBoundary.lean`（`verify.sh commit` の段階 `dialect-boundary`）は、コンパイルされた環境に Lean が記録した読み込みの関係から、領域のモジュールが直接・間接に読み込むのが、領域のモジュール、`Flowtract.Proto.*`、`Flowtract.Schema*`、`Flowtract.LetterCase*`（宣言の名前の大文字と小文字）、`Flowtract.Adapter.Json`（宣言が読まれる JSON の値）、`Flowtract.Ask`（外部で確認してもらう文の組み立て）、Lean 自身のモジュールだけであることを確かめる。例外は無い（E5-C3 の時点に在った 2 つの例外、`DmlEquiv` と `Resolved.Examples` は、モジュールごと無くなった）。
 
 検査そのものは形式的に検証されていないので、同じ段階が毎回、許す相手から `Flowtract.Proto` を除いた写しを実行し、それが失敗し、`Flowtract.Proto` の読み込みが違反として報告されることを確かめる（監査の自己検査 audit-selftest と同じ考え方）。これはモジュールの構造の検査であり、定義の意味については何も言わない。モジュールが何を読み込むかは Lean の命題として述べられないので、形式命題は無い。
 

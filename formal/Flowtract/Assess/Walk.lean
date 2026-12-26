@@ -75,10 +75,10 @@ def ofCalled (D : Decls) (name : String) : Feature :=
   -- a reason can add words behind the name
   let name := String.ofList (name.toList.takeWhile (· != ' '))
   match D.externs.find? (·.name = name) with
-  | some e => Feature.ofSqlFunction (Feature.upper e.contract.callee.fn)
+  | some e => Feature.ofSqlFunction e.contract.callee.fn
   | none =>
     if (Feature.after? "GoogleSQL:" name).isSome then Feature.ofAnalyzerFunction name
-    else Feature.ofSqlFunction (Feature.upper name)
+    else Feature.ofSqlFunction name
 
 /-- 意味: 1 つのメッセージが述べる、使われているもの。ノードの種類、関数、型。 -/
 def featuresOf (D : Decls) (m : Msg) : List Feature :=
@@ -126,7 +126,7 @@ def underContract (D : Decls) (m : Msg) : List Feature :=
   foldMsg (fun acc x =>
     if x.type = "googlesql.FunctionRefProto" ∨ x.type = "googlesql.TableValuedFunctionRefProto" then
       match (strOf x "name").bind fun n => D.externs.find? (·.name = n) with
-      | some e => addNew acc [Feature.ofSqlFunction (Feature.upper e.contract.callee.fn)]
+      | some e => addNew acc [Feature.ofSqlFunction e.contract.callee.fn]
       | none => acc
     else acc) m []
 
@@ -284,17 +284,18 @@ def examinable (P : Parts) : Msg → Option Msg
     else none
 
 /-- 意味: 式か走査のメッセージを、それだけで変換して、断る理由。読めなければ、理由は無い（読めないことは `partFindings` が述べる）。
-集約関数と窓関数の呼び出しは、1 行を渡すだけの走査の上で変換する。 -/
+集約関数と窓関数の呼び出しは、1 行を渡すだけの走査の上で変換する。文の変換（`Tree.Stmt.conv`）と同じく、先に、変換が持つ走査だけで書き直す
+（`Tree.Scan.plain`）。INTERSECT、EXCEPT、PIVOT などは、書き直せば変換できる。 -/
 def partObstacles (D : Decls) (P : Parts) (m : Msg) : List ReadRefusal :=
   let one (t : GoogleSql.Tree.Ty) : GoogleSql.Tree.Col := ⟨0, "", "", t⟩
   if m.type = anyExpr then
     match GoogleSql.Tree.nonScalarArm? m with
     | some "resolved_aggregate_function_call_node" =>
-      ((P.agg.parse m).toOption.map fun a => GoogleSql.Tree.Aggs.obstacles D nothing.head nothing [(one a.type, a)]).getD []
+      ((P.agg.parse m).toOption.map fun a => GoogleSql.Tree.Aggs.obstacles D nothing.head nothing (GoogleSql.Tree.Aggs.plain D.externs [(one a.type, a)])).getD []
     | some "resolved_analytic_function_call_node" =>
-      ((P.win.parse m).toOption.map fun w => GoogleSql.Tree.Wins.obstacles D nothing.head nothing none none [(one w.type, w)]).getD []
-    | _ => ((P.expr.parse m).toOption.map fun x => if (GoogleSql.Tree.partOf x).isSome then [] else x.obstacles D).getD []
-  else ((P.scan.parse m).toOption.map (·.obstacles D)).getD []
+      ((P.win.parse m).toOption.map fun w => GoogleSql.Tree.Wins.obstacles D nothing.head nothing none none (GoogleSql.Tree.Wins.plain D.externs [(one w.type, w)])).getD []
+    | _ => ((P.expr.parse m).toOption.map fun x => if (GoogleSql.Tree.partOf x).isSome then [] else (x.plain D.externs).obstacles D).getD []
+  else ((P.scan.parse m).toOption.map fun s => (s.plain D.externs).obstacles D).getD []
 
 /-- 意味: 式か走査の種類の名前。種類は何重にも包まれていることがある。 -/
 def kindsOf : (fuel : Nat) → Msg → List String
@@ -343,7 +344,7 @@ def partReasons (D : Decls) (known : List String) (m : Msg) : Findings :=
   let P := Parts.of D
   let parts := partFindings D P (GoogleSql.Tree.unplaced m)
   let rest := rest? P m
-  { reasons := (((rest.map (·.scan.obstacles D)).getD []) ++ parts.reasons).filter fun r =>
+  { reasons := (((rest.map fun s => (s.plain D.externs).scan.obstacles D).getD []) ++ parts.reasons).filter fun r =>
       r.kind == .unsupported && !(r.about?.map (known.contains ·)).getD false
     missed := rest.isNone || parts.missed }
 

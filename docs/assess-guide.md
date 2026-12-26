@@ -13,7 +13,7 @@
 ## 1. 用意するもの
 
 1. **`assess` を含む Flowtract**（`v0.1.0-dev.5` 以降）。`README.md` の「Installation and a first run」のとおりにインストールし、`flowtract setup` を 1 回実行する（Lean のツールチェーンが無ければ取得する。`flowtract setup --plan yes` で、行うことだけを先に見られる）。
-   ここまでと、次の依存の導入・コンパイルは、ネットワークを使う。診断そのものは使わない。`flowtract assess --help` が、この文書の 1 章から 4 章に当たる手順とオプションを表示する。
+   ここまでと、次の依存の導入・コンパイルは、ネットワークを使う。診断そのものは使わない。`flowtract assess --help` は、成果物を取ってから結果を報告するまでの手順、オプション、最終テーブルの区分を表示する。結果の細かい読み方（3 章）と、うまくいかないときのことは、この文書だけにある。
 2. **コンパイル成果物。** `flowtract read` と同じものである。
    - どちらも、**リポジトリの外に作ったプロジェクトの写しの中でコンパイルする**（`flowtract assess --help` の手順 2 から 6）。依存の導入とコンパイルは、`node_modules`・`dbt_packages`・`target`・`logs` を書くからである。
    - Dataform: `dataform compile --json` の出力をそのまま保存する。`workflow_settings.yaml` に `dataformCoreVersion` があるプロジェクトでは、何も導入しない（`dataform install` は断られ、`package.json`・`package-lock.json`・`node_modules` があるとコンパイルが失敗する）。コンパイルのたびに、その版の `@dataform/core` を npm から取得する。`package.json` のあるプロジェクトでは、先に `npm ci` か `dataform install` を実行する。PowerShell では `cmd /c "dataform compile --json > compiled.json"` とする（PowerShell 5.1 の `>` は UTF-16 で書き、成果物としては断られる）。
@@ -72,7 +72,7 @@ FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
   - PowerShell が書いた UTF-16 のファイルも読む。
 - `--project <ディレクトリ>`: スキーマを宣言した Lean のプロジェクト（`docs/translate-guide.md` 2 章）。外部の処理（`ML.PREDICT`、利用者の関数など）の契約を宣言していれば（`flowtract.toml` の `[catalog]` の `contracts`。`docs/external-contracts.md`）、診断はそれも使う。契約が名前を挙げるモデルやルーチンには、スキーマは要らない（JSON の `externalInputs` では `schemaFrom` が `contract` になり、入力テーブルの数には入らない）。契約はメタデータのファイルでは渡せない。契約の無い外部の処理は、「追加の定義が必要」として挙がる。
 
-メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。`docs/translate-guide.md` 3 章）。
+メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。ただし、STRUCT の中に STRING があるテーブルは、問い合わせの結果では照合順序が分からないので断られる。初めから `bq show` の形で取得する。ビューのように `bq show` の形でも断られるものは、手で宣言する。`docs/translate-guide.md` 3 章）。
 
 ## 2. 実行する
 
@@ -112,11 +112,11 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
    | `missingInformation` | 外部の入力テーブルのスキーマ、SQL が読むテーブルの宣言、dbt のコンパイル結果のどれかが足りない | 足りないものを渡して、もう一度診断する |
    | `undetermined` | 文を解析できなかったか、全体を調べられなかった。足りない情報は見つかっていない | 解析器のメッセージを読む |
    | `outside` | 対応していない機能がある | どの機能かを見て、知らせる |
-   | `defectiveInput` | コンパイル成果物に欠陥がある | プロジェクトを直す |
-2. **`WHAT TO DO NEXT`**: 次にできること。スキーマの分からない外部入力テーブルがあれば、そのすべての名前と、列の情報を取り出す問い合わせの文が出る（英数字と `_` と `-` 以外の文字を含む名前は、問い合わせには入らない）。Flowtract は、その問い合わせを実行しない。並ぶ順は、大切さの順ではない。
+   | `defectiveInput` | コンパイル成果物に欠陥があるか、宣言した列が、操作の作るテーブルの列と違う | プロジェクトか、宣言を直す |
+2. **`WHAT TO DO NEXT`**: 次にできること。スキーマの分からない外部入力テーブルがあれば、そのすべての名前と、列の情報を取り出す問い合わせの文が出る（英数字と `_` と `-` 以外の文字を含む名前は、問い合わせには入らない）。Flowtract は、その問い合わせを実行しない。プロジェクトの操作が自分で作るテーブルは、まだ存在しないことがあるので、問い合わせには入れず、作る文を見て列を宣言するテーブルとして分けて並べる（JSON の `nextSteps` では `declareMadeTables`）。未対応の機能（`reportUnsupported`）には、最終テーブルか、その依存閉包のノードだけを挙げる。どの最終テーブルも依存しない操作や `on-run-start` などの妨げは、`DETAILS` のノードの一覧にすべて載る。並ぶ順は、大切さの順ではない。
 3. **`DETAILS`**: 対象、妨げ、ノードごとの詳しい一覧。
 
-**契約の候補。** `DETAILS` の `Contracts that could be declared` と、JSON の `contractsNeeded` に、見つかった妨げのうち、契約があれば除けるはずのものがすべて並ぶ。1 つにつき、ノード（`node`）、クエリ（`query`）、理由の文（`detail`）、ノードにほかの妨げもあるか（`nodeHasOtherObstacles`）が付く。呼び出しごとに分かったことは、`calls` か `forms` のどちらかに入る。
+**契約の候補。** `DETAILS` の `Contracts that could be declared` と、JSON の `contractsNeeded` に、見つかった妨げのうち、契約があれば除けるはずのものがすべて並ぶ。1 つにつき、ノード（`node`）、クエリ（`query`）、理由の文（`detail`）、ノードに、契約では除けない妨げもあるか（`nodeHasOtherObstacles`。契約が無いために調べられなかっただけのものは数えない）が付く。呼び出しごとに分かったことは、`calls` か `forms` のどちらかに入る。
 
 `calls`: 解析器が知らず、名前がデータセットから書かれている関数を、診断のために仮に宣言できたとき。
 
@@ -153,7 +153,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `within the range` | 変換が実際に渡された。**無条件に証明できるという意味ではない**（下の「何に頼るか」） | 要件を書き始められる |
 | `additional definition needed` | 利用者が定義した関数、Flowtract が意味を与えていない BigQuery の関数（`ML.PREDICT`、`AI.GENERATE`、`SEARCH` など）、契約の無いモデル、契約と合わない呼び出しがある。その意味を外部契約で与える必要がある | 処理に何を期待するかを整理し、契約を書く（`docs/external-contracts.md`） |
 | `unsupported feature` | Flowtract がまだ意味を与えていない機能がある | どの機能かを見る。SQL を変えるか、対応を待つ。報告は、公開の [Issue](https://github.com/januaraid/flowtract/issues/new?template=feature_request.yml) に、機能の名前と作り物の例だけで書く。SQL、テーブルやプロジェクトの名前、診断の中身など、機密は書かない（`docs/feedback-guide.md`） |
-| `defective input` | コンパイル成果物の、そのノードに欠陥がある（SQL が空、宣言に無い依存先、名前の重複、依存の循環など）か、そのようなノードに依存している | プロジェクトを直し、コンパイルし直す。対応範囲の問題ではない |
+| `defective input` | コンパイル成果物の、そのノードに欠陥がある（SQL が空、宣言に無い依存先、名前の重複、依存の循環など）か、そのようなノードに依存している。または、宣言された入力テーブルを、プロジェクトの操作が、宣言と違う列で作る | プロジェクトを直し、コンパイルし直す。宣言が違うときは、操作の詳細に並ぶ 2 つの列の一覧を見て、宣言を直す。対応範囲の問題ではない |
 | `cannot be determined` | 情報が足りないか、解析できなかった | 足りないもの（スキーマ、コンパイル結果）を補い、もう一度診断する |
 
 **何に頼るか。** 「範囲内」の対象には、証明が何に頼ることになるかが印として付く。文字の出力では、対象の行に `not unconditional: see below` と書かれ、続く行に中身が並ぶ（最終テーブルは初めの一覧、途中のテーブルはノードの一覧 `Nodes`）。JSON では `restsOn` である（変換されなかった対象では `null`）。どれも、その対象についての変換の結果から取り出したものである。どの対象にも当てはまる前提（外部入力テーブルが宣言のとおりであること、読み取りの前提。JSON の `outsidePremises` と `warnings`）には、印が付かない。前提の文の全体は、`translate` と `verify` が述べる。
@@ -168,11 +168,20 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `a table that is there before the run has the columns its SQL makes` | 閉包に、実行の前の内容を持ち越すテーブル（増分更新のテーブルか、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作ってから書く操作）がある。在るなら、その SQL が作る列と型をちょうど持つことが、目標の前提になる。実際のテーブルがそうであることは、外で確かめる。テーブルの名前も並ぶ |
 | `a cast with FORMAT may take the year or the month from the moment of the run` | 書式を指定した `CAST` に、文字列に無い年（の上の桁）や月を、実行した時点から補うものがある（`CAST('03' AS DATE FORMAT 'DD')` など）。モデルは、ノードごとにも、後の読み取りでも、違う値を許すので、同じ値であることを使う要件は証明できない |
 | `a result depends on who runs the statement (SESSION_USER)` | `SESSION_USER` は、文を実行した利用者である。モデルは、ノードごとにも、ビューを後で読むときにも、違う利用者を許す。結果が引数のほかに依るもののうち、印が付くのは、実行の時点、利用者、既定の時間帯だけである。印が無くても、名前で書いた時間帯の規則、鍵、BigQuery の版に依る関数があるかもしれない |
-| `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。同じスクリプトの前の方に `SET @@time_zone` も無い。モデルは、公式文書の既定である UTC で計算する。プロジェクト、組織、ジョブが別の既定を設定していないことは、外で確かめる。対象がビューなら、ビューを読む側の既定も UTC であること |
+| `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。同じスクリプトの前の方に `SET @@time_zone` も無い。モデルは、公式文書の既定である UTC で計算する。プロジェクト、組織、ジョブが別の既定を設定していないことは、外で確かめる。対象がビューなら、ビューを読む側の既定も UTC であること。JSON では `defaultTimeZoneUtc` |
+| `a DATETIME written as text does not follow the option default_time_zone` | DATETIME を文字列で書いた文がある。公式文書は、プロジェクトか組織のオプション `default_time_zone` の影響を受けると述べ、どう受けるかは述べない。`SET @@time_zone` が影響を消すとも述べないので、`SET` の後の文にも出る。このオプションを設定していないか、設定していても値が変わらないことを、外で確かめる。JSON では `writesDatetimeAsText` |
 | `something to confirm outside about single statements` | 読み飛ばした `GRANT` が成功することなど、個々の文について外で確かめることがある。ノードの名前も並ぶ。文は、`translate` の `outsidePremises` にある |
 | `a table read at an earlier point in time` | 対象か、その上流のどこかが、テーブルを過去の時点の内容で読む（`FOR SYSTEM_TIME AS OF`）。過去の版は、Lean プロジェクトで別の入力テーブルとして宣言する（`docs/translate-guide.md` の 3 章）。時点がタイムトラベルの期間の中にあり、その時点のテーブルが宣言した列を持っていたことは、外で確かめる。宣言が無ければ印ではなく `unsupported feature` になり、足す名前が示される |
 
 **ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。`nodes` の `queries` には、クエリごとの項目のほかに、更新の文とクエリの前後の文をまとめた `statements` の項目が並ぶことがある。前後の文を変換できなかったときは、その字面だけから使っている機能を挙げ（`syntaxOnly`）、宣言された依存先のすべてを読むとみなす。
+
+**BigQuery か dbt 自身が受け付けないもの。** 妨げのうち、Flowtract の対応を待っても動かないと規則で分かっているものには、文字の出力では `not accepted by BigQuery itself:` か `not accepted by dbt itself:` に続けて根拠が付く。JSON では、`refusedBy`（`BigQuery` か `dbt`）と `ground` である。プロジェクトの側を直す。区分は `unsupported feature` のままである。付くのは次のものだけである。
+
+- 設定: `merge_update_columns` と `merge_exclude_columns` の両方、列の無い `cluster_by`、空の `partition_by`、DATE の列の時間ごとの分割、`batch_size` と違う粒度の microbatch、ビューには無いオプション。
+- 作成のクエリの、テーブルの列にできない名前か型（名前の無い列、同じ名前の 2 つの列など）。
+- `INTERSECT ALL` と `EXCEPT ALL`。
+
+付いていないことは、BigQuery が受け付けるという意味ではない。解析器が断った文についても、BigQuery が断るかどうかは分からない。
 
 妨げごとに、分かった根拠（basis）が付く。
 
@@ -189,7 +198,8 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 - **論理ビュー。** テーブルを読むビューも対象にできる。何を前提とするかは、上の表の `a logical or materialized view that is read after its tables were built` の行にある。クエリが失敗しうることは、妨げではない。
 - **SQL が読まない依存先**（文の出力の `declared and not read by the SQL`、JSON の `unreadDependencies`）。宣言したが SQL がテーブルとして読まないもので、それ自体は妨げではない。依存閉包には含まれるので、そのノードの妨げは対象の妨げになる。外部の入力テーブルなら、スキーマが要る。モデルやルーチンなら、それを名指しする外部契約が要る。契約が名前を挙げるものは、SQL が呼ばなくても、この一覧には出ない（`translate` と `verify` は挙げる）。クエリが読むテーブルを決められないノードでは、一覧は空になる。Dataform のアサーションへの依存は、妨げではない。
 - 解析器が断った文は、SQL の誤りか、スキーマが実際と違うのか、この解析器が知らない機能なのかを区別できない。メッセージを読んで判断する。`Function not found` は、「解析器が知らない関数」であり、利用者の関数とは限らない。書き間違いのこともある。`function neither the analyzer nor the public names know` は、名前に `.` の無い関数で、利用者が文の中で定義した関数か、一覧より新しい組み込み関数かを区別できない。
-- `WHERE` も `GROUP BY` も `HAVING` も無い `QUALIFY` を、この解析器は断る。そのような文は「解析器が断った文」として挙がる。BigQuery がどう扱うかについては、何も述べない。
+- **`SAFE.` を付けた外部の関数**（`SAFE. before a function whose meaning only an external contract gives`）。変換は、契約のある関数を `SAFE.` 付きで呼ぶ文を断る。契約を書いても範囲に入らないので、契約を書く前に、`SAFE.` を外せるかどうかを決める。
+- **対応していない種類の文**（`statement of a kind, or on a table, that is not followed`）。`CREATE VIEW`、`CREATE MODEL`、`LOAD DATA` のように文の種類そのものに対応していないか、前後の文が、ほかのノードのテーブルや、名前が `project.dataset.table` の形でないテーブルへ書いている。どのノードも作らないテーブルへ書く文は、そのスキーマの宣言があれば調べる。
 - **深すぎる文**（`statement nested deeper than the reader follows`）。`a + b + c + …` のような長い式は、項の数だけ深い木になり、100 項を超えるあたりから読めなくなる。SQL の誤りでも、道具の失敗でもなく、Flowtract が読む深さの限界である。`translate` は終了コード 4 で断る。さらに深く、解析器自身のスタックが尽きた文は、道具の失敗として終了コード 5 で終わる（どこでそうなるかは、文の形による）。括弧で部分ごとにまとめるか、前の問い合わせの列に分ける。
 - 解析できなかったノードの下流は、列が分からないので「判定できない」になる。上流の妨げを除くと、下流に別の妨げが見つかることがある。
 - 「最終テーブル」は、ほかのテーブルやビューの SQL から読まれないもののことである（SQL が何を読むか分からないノードでは、宣言された依存先のすべてを読むとみなす）。出力を宣言した Dataform の操作（`hasOutput: true`）は、テーブルとして数える。ほかの操作、ノートブック、データ準備が書くテーブルは、成果物からは分からないので、数えない。業務で最も大切なテーブルとは限らない。
@@ -210,7 +220,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 5. まずメタデータ無しで動かす。`WHAT TO DO NEXT` に、スキーマの要るテーブルの名前と、列の情報を取り出す問い合わせが並ぶ（JSON では `missingSchemas` と `metadataQuery`）。
 6. それらのデータセットのメタデータを取り、`--metadata` を付けて `diagnosis.txt` と `diagnosis.json`（`--format json`）を作る。**この 2 つは組織の中に留める。**
 7. `diagnosis.txt` の `Metadata that was not used` が空に近く、`WHAT TO DO NEXT` にスキーマの足りないテーブルがほとんど残っていないことを確かめる。多く残ると、件数は「判定できない」に偏り、優先順位を決める材料にならない。
-8. 同じオプションに `--summary counts --format json` を加えて `summary.json` を作る。件数を出したくなければ、`presence` にする。
+8. 同じオプションに `--summary counts --format json` を加えて `summary.json` を作る。件数を出したくなければ、`presence` にする。ファイルに入れるのは標準出力だけにする。失敗したときの標準エラーのメッセージには、テーブルの名前やパスが入りうる。
 9. `summary.json` を開いて、全体を読む。5 章の内容しか無いことを、自分の目で確かめる。
 10. 組織の規則に従って、`summary.json` を外に出してよいかを決める。
 
@@ -246,6 +256,7 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 - 出力を宣言した Dataform の操作（`hasOutput: true`）を、テーブルに数える。`tables` の合計が増え、最終テーブルも入れ替わりうる。
 - `nodesUsingFromSyntaxOnly` は、同じノードの別のクエリの解析で見つかった機能を数えない。
 - 「何に頼るか」の印が増えた。新しい印は、前の版が述べていなかったことを述べる。印が増えただけでは、保証が弱くなったことを意味しない。
+- `nodesBlocked` は、最終テーブルか、その依存閉包のノードだけを数える（成果物の欠陥は、どのノードのものも数える）。どの最終テーブルも依存しないノードの妨げは、詳しい診断だけに載る。
 - 機能の一覧から `logical view over a table` が無くなり、前後の文についての項目が加わった。
 
 情報か契約が足りない最終テーブルの数は、どちらの版の `--summary counts` からも、`blockingSets` で数えられる。`features` に `schema of an external input table not given`、`table that is neither a node nor a declared source`、`compile result not given` のどれかを含む組の `finalTables` を足すと、情報の足りないものの数になる。`features` に契約の要る機能（`function defined by a user`、`ML.PREDICT` などの関数、`model without an external contract`、`call that differs from its external contract` など、`features` の一覧で区分が `additional definition needed` のもの）を含む組についても、同じである。

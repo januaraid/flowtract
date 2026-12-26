@@ -77,8 +77,10 @@ def anyDatabase (facts : List Fact) (db : Expr) : MetaM Bool := do
 
 /-- Whether a proposition says anywhere that one database is another: in a premise, inside a
 conjunction, after its use. Which database is then a computed one is not followed; no column of the
-statement is shown by its name. An equation written table by table (`∀ n, d n = …`) is not seen. -/
+statement is shown by its name. An equation written table by table (`∀ n, d n = …`) is not seen. A project that does not
+import the model of databases has none. -/
 def equatesDatabases (e : Expr) : MetaM Bool := do
+  if !(← getEnv).contains ``Flowtract.GoogleSql.Core.Database then return false
   let types ← IO.mkRef (#[] : Array Expr)
   e.forEach fun s => do
     if s.isAppOfArity ``Eq 3 && !(s.getArg! 0).hasLooseBVars then types.modify fun ts => if ts.contains (s.getArg! 0) then ts else ts.push (s.getArg! 0)

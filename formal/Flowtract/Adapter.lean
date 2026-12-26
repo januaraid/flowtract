@@ -206,7 +206,7 @@ structure Definition where
 
 /-- A column named by the `PARTITION BY` or `CLUSTER BY` of a statement that creates a table.
 
-意味: 分割かクラスタ化の句が挙げる列。`types` は、その句が受け付ける型の名前。`RANGE` は、要素の型によらない。
+意味: 分割かクラスタ化の句が挙げる列。`types` は、その句が受け付ける型の名前。`RANGE` は、要素の型によらない。`splits` は、分割の句の列であるときの、日付か時刻で分けること。
 
 例: 句 `DATE(created_at)` の列は、名前が `created_at`、型が `DATETIME` と `TIMESTAMP`。 -/
 structure LayoutColumn where
@@ -214,6 +214,19 @@ structure LayoutColumn where
   name : String
   /-- 意味: 句が受け付ける型の名前。例: `TIMESTAMP`。 -/
   types : List String
+  /-- 意味: 分割の句の列なら、日付か時刻で分ける分割かどうか（整数の範囲で分けるなら「いいえ」）。クラスタ化の句の列なら「なし」。 -/
+  splits : Option Bool := none
+  deriving DecidableEq, Repr
+
+/-- **Which other entries of the project write a table that a node writes beside its own**, by their turn in a run. It only explains readings; no rule rests on it.
+
+意味: ノードが自分のもののほかに書くテーブル `table` を、同じ実行で書くか、書くのとは区別できない所に名前を書いている、プロジェクトのほかの要素の名前。`names` は、そのすべての、初めのいくつか。`before` は、どのモデルよりも先に動くもの。`perhaps` は、そのノードより先に書くかどうかが、
+宣言された依存からは分からないものの、初めのいくつか。宣言された依存で、そのノードが待つノードと、そのノードを待つノードは、含まない。 -/
+structure BesideWriters where
+  table : String
+  names : List String
+  before : List String
+  perhaps : List String
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -286,11 +299,51 @@ structure RawNode where
   /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列。Dataform のテーブルと、dbt のテーブル、増分更新のモデル、マテリアライズドビューが持つ。クエリが
   その列を、書ける型で出力しなければ、作成は毎回失敗する。例: `created_at`、`DATE`。 -/
   layout : List LayoutColumn := []
+  /-- **How the settings say that the table is stored, as the text of the creating statement says it.** The analyzer reads it there (`creationText`), so that what is known of the
+  table after its creation is what the settings declare, in the same form as what any other statement declares. The demand for a partition filter is `filterOn` and the expiration
+  is `expires`; neither is in this text, because each has a premise of its own.
+
+  意味: テーブルを作る文の、列の一覧と `as` の間の文字列。設定の分割とクラスタ化の句と、既定の丸め方。無ければ空。
+  例: ` partition by day cluster by customer_id`。 -/
+  clauses : String := ""
   /-- 意味: このノードのテーブルが、読む問い合わせに絞り込みを要求するとき、その分割の列。要求しないとき、列が分からないときは「なし」。
   例: `created_at`。 -/
   filterOn : Option String := none
+  /-- 意味: このノードのテーブルに、設定（Dataform の `additionalOptions` の `default_rounding_mode`）が既定の丸め方を付けること。作成の文には `clauses` として載る。
+  文を読まないノード（1 つの問い合わせだけのもの）のテーブルを、LIKE や COPY の元にするときに使う。 -/
+  rounds : Bool := false
   /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。ほかの種別では、いつも `current`。 -/
   serves : Freshness := .current
+  /-- 意味: このノードが作る、ジョブの後にも残る関数のうち、成果物が名前を述べているもの（dbt の節 `functions`）。操作の SQL が定義する関数は、
+  ここではなく、その SQL から見つける（`RawNode.defines`）。例: `p.mart.js_len`。 -/
+  defined : List String := []
+  /-- 意味: 前後の文が書く、このノードのものでないテーブルのうち、プロジェクトのどのノードも作らず、名前の紛らわしくないもの。変換は、対象のほかに、
+  このテーブルへの書き込みを、ノードの文として読む（`besideNodes`）。例: 監査の記録を書くフックの `p.log.audit`。 -/
+  beside : List String := []
+  /-- 意味: `beside` のうち、プロジェクトのほかの要素の SQL の文字列にも、読まれるだけとは分からない所に名前のあるもの（`Writer.writes`）。変換は、読むたびに、宣言された列を持つ任意の行が在るとする。 -/
+  shared : List String := []
+  /-- 意味: `beside` のうち、このノードの CREATE OR REPLACE TABLE と、プロジェクトのほかの要素のものとで、書かれた分割とクラスタ化の句が違うもの。 -/
+  unlike : List String := []
+  /-- 意味: `beside` があるとき、プロジェクトのほかの要素のうち、実行するものが成果物からすべては分からないものの名前。例: Python のモデル。 -/
+  unseen : List String := []
+  /-- 意味: `shared` のテーブルごとの、それを書くほかの要素の名前。読み取りの説明に使う（`besideNodes`）。 -/
+  sharedBy : List BesideWriters := []
+  deriving DecidableEq, Repr
+
+/-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
+
+意味: 成果物の要素 1 つが、実行で送ると書いている SQL の文字列。ノードとして読まない要素、対応範囲の外にある要素、プログラムが作るテーブルでも、前後に送るものを持つ。`hidden` は、要素が
+実行するもののすべては、ここから分からないこと。
+
+例: Python のモデル `m2` では、その `pre-hook` の文字列と、`hidden` が真。 -/
+structure Writer where
+  name : String
+  texts : List String
+  hidden : Bool := false
+  /-- 意味: どのモデルよりも先に動く要素（dbt の `on-run-start` のフック）であること。 -/
+  first : Bool := false
+  /-- 意味: どのモデルよりも後に動く要素（dbt の `on-run-end` のフック）であること。 -/
+  last : Bool := false
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に
@@ -1394,8 +1447,8 @@ the report names the node and the feature: `Flowtract.declared_unsupported_locat
 * `store` — コンパイル結果の置き場（識別値から読み取り結果を引く）。例: プロジェクトのコンパイル結果から読み取ったものを収めた置き場
 * `r` — 検証の依頼。例: 対象テーブル `sales_daily`、実装の版 v12 の検証の依頼
 * `e` — 置き場にある、依頼が指すコンパイル結果の読み取り結果。例: dbt のコンパイル結果から読み取ったもの
-* `n` — 読み取ったノードのうち、意味を定めていない機能が宣言されているもの。例: `copy_partitions` を宣言した `mart.sales`
-* `f` — その機能の名前と内容。例: （`copy_partitions`、`true`） -/
+* `n` — 読み取ったノードのうち、意味を定めていない機能が宣言されているもの。例: `max_staleness` を宣言した `mart.sales`
+* `f` — その機能の名前と内容。例: （`max_staleness`、`INTERVAL 4 HOUR`） -/
 theorem declared_unsupported_rejected (c : Checkers) (refs : String → List String)
     (h : Definition → Digest)
     (store : Digest → Option Extraction) (r : Request) (e : Extraction)

@@ -77,6 +77,8 @@ structure Input where
   declared : Option (String × Json × String)
   contracts : Option (String × Json × String) := none
   metadata : Option (Except String Json)
+  /-- `Project.collecting`. -/
+  collects : Bool := false
   bundle : Translate.Bundle
   descriptor : ByteArray
 
@@ -277,6 +279,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     versions := tables.filter fun t => GoogleSql.Tree.current t.table != t.table
                     contracts
                     nodeMetadata
+                    collecting := i.collects
                     graph := { nodes := content.nodes.map (Adapter.RawNode.toNode (fun _ => []) fun _ => "")
                                sources := content.sources } }
                 let done (names : List String) (defective : List (RawNode × Defect × List Defect))
@@ -357,6 +360,15 @@ def closureBelow (reports : Std.HashMap String NodeReport) (C : List String) : L
     | some r => r.obstacles.map (x, ·)
     | none => [(x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed"⟩)]
 
+/-- 意味: 閉包 `C` のノードの妨げ `below` のうち、契約が無いことによるもので、呼ぶ手続きを閉包のノードが作るものについて、契約では除けないことを述べる妨げ（`procedureElsewhere`）。
+呼ぶノードが、作るノードを待たないときに、対象ごとに決まる。 -/
+def closureMade (nodes : Nodes) (C : List String) (below : List (String × Obstacle)) : List Obstacle :=
+  match below.filter fun x => (calledProcedure? x.2).isSome with
+  | [] => []
+  | xs =>
+    let made := C.filterMap nodes.look
+    xs.filterMap fun x => let o := procedureElsewhere made x.2; if o = x.2 then none else some { o with part := none, detail := x.1 ++ ": " ++ o.detail }
+
 /-- 意味: 対象 `x` の閉包のノード。対象かその依存先に欠陥があって閉包が定まらなければ、依存をたどって
 着けるノード。 -/
 def closureRawNodes {sha : ByteArray → String} (b : Base sha) (x : String) : List RawNode :=
@@ -407,11 +419,11 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Convert
     let C := reachableNodes b.given b.content n.name
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
       sources := (C.flatMap fun x => (((b.given.look x).map (·.declaredDeps)).getD []).filter b.given.external).eraseDups
-      own := artifact, below := closureBelow reports C
+      own := artifact ++ closureMade b.given C (closureBelow reports C), below := closureBelow reports C
       rests := none }
   | some C =>
-    let own := artifact
     let below := closureBelow reports C
+    let own := artifact ++ closureMade b.shared.nodes C below
     let tried := tryTarget b once asked pool n.name C (!own.isEmpty || !below.isEmpty)
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
       sources := closureSources b.shared.nodes C, own := own ++ tried.2, below, rests := tried.1 }
@@ -521,8 +533,9 @@ def isFinal (reports : Std.HashMap String NodeReport) (nodes : List RawNode) : S
   fun x => !read.contains x
 
 /-- 意味: 診断する対象。対象が指定されていればそのノード、いなければ、テーブルやビューを作るすべての
-ノード（欠陥のあるノードも含む）。 -/
+ノード（欠陥のあるノードも含む）。答えを集めるだけの実行では、どの対象も診断しない。 -/
 def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
+  if b.project.collecting then [] else
   match b.target with
   | some t => (b.given.look t).toList
   | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter makesTable
@@ -536,9 +549,10 @@ def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option
 def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
     (s : State) : Result :=
   let final := isFinal s.done b.content.nodes
-  let once := b.once pool
+  -- without a target the statements are not converted
+  let once := Thunk.mk fun _ => b.once pool
   { nodes := s.finished.reverse
-    targets := (targetsOf b).map fun n => judgeOne b once asked pool s.done (final n.name) n }
+    targets := (targetsOf b).map fun n => judgeOne b once.get asked pool s.done (final n.name) n }
 
 /-- 題名: 結果の中で「範囲内」とされた対象は、どれも、この実行のスキーマと解析器の答えのもとで変換が渡される。成果物に欠陥のあるノードが無ければ、その変換は `translate` のものである
 
@@ -561,6 +575,7 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
         ∀ cs, Translate.contractsOf sha (targetInput b pool t.name t.closure) = .ok cs →
           ∀ p, GoogleSql.Tree.Pipeline.conv (T.caseDecls cs p) (T.trees.nodes p) (T.trees.final T.target) = .ok (T.stages.closure p)) := by
   obtain ⟨n, _, rfl⟩ := List.mem_map.1 ht
+  simp only [Thunk.get] at h ⊢
   obtain ⟨C, f, tf, T, hC, hT, hs, hr, he⟩ := inRange_translates b (b.once pool) asked pool s.done _ n h
   have hname : ∀ f, (judgeOne b (b.once pool) asked pool s.done f n).name = n.name ∧
       (judgeOne b (b.once pool) asked pool s.done f n).closure = C := by
@@ -601,11 +616,12 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
       (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
+      (GoogleSql.Tree.datetimePremise ∈ T.readingPremises → .datetime ∈ t.marks) ∧
       (∀ q ∈ T.statementPremises, .statements ∈ t.marks) ∧
       (Translate.versionPremise ∈ T.readingPremises → .earlier ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
   refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun x hx q hq => ?_, fun n hn hu => ?_, fun n hn k hk => ?_, fun p hp hv => ?_,
-    fun u hu => ?_, fun hz => ?_, fun q hq => ?_, fun he => ?_⟩
+    fun u hu => ?_, fun hz => ?_, fun hd => ?_, fun q hq => ?_, fun he => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
@@ -616,6 +632,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
   · rw [TargetReport.marks, hr]; exact Rests.laterRead_marked hp hv
   · rw [TargetReport.marks, hr]; exact Rests.state_marked hu
   · rw [TargetReport.marks, hr]; exact Rests.zone_marked hz
+  · rw [TargetReport.marks, hr]; exact Rests.datetime_marked hd
   · rw [TargetReport.marks, hr]; exact Rests.statements_marked hq
   · rw [TargetReport.marks, hr]; exact Rests.earlier_marked he
 
@@ -639,8 +656,24 @@ inductive Turn where
   | done (r : Result)
   | failed (message : String)
 
+/-- 意味: 要求を送ったことを書き留める。名前には、最初に送った要求の識別値が残る。同じ名前で別の要求を送っても、前の答えがその要求への答えに見えることはない。 -/
 def Session.ask {sha : ByteArray → String} (s : Session sha) (rs : List Translate.Request) : Session sha :=
-  { s with asked := rs.foldl (fun h r => h.insert r.id (sha r.payload)) s.asked }
+  { s with asked := rs.foldl (fun h r => h.insertIfNew r.id (sha r.payload)) s.asked }
+
+/-- **A name keeps the digest of the request it was first asked with.** `Session.next` takes one answer per name, so the digest and the answer
+belong together as long as the shell answers every request of a step. -/
+theorem Session.ask_first {sha : ByteArray → String} {s : Session sha} {x d : String} (h : s.asked[x]? = some d) :
+    ∀ rs : List Translate.Request, (s.ask rs).asked[x]? = some d := by
+  intro rs
+  unfold Session.ask
+  dsimp only
+  generalize s.asked = m at h
+  induction rs generalizing m with
+  | nil => exact h
+  | cons r rs ih =>
+    refine ih _ ?_
+    have hm : x ∈ m := Std.HashMap.mem_iff_isSome_getElem?.2 (by rw [h]; rfl)
+    rw [Std.HashMap.getElem?_insertIfNew, ite_eq_right (fun e => e.2 (by rw [show r.id = x by simpa using e.1]; exact hm)), h]
 
 /-- 意味: いまある答えで進めるだけ進め、次の要求か結果を返す。 -/
 def Session.advance {sha : ByteArray → String} (s : Session sha) : Session sha × Turn :=
@@ -766,9 +799,12 @@ theorem targets_reported {sha : ByteArray → String} (b : Base sha) (x : Sessio
   obtain ⟨n, hn, rfl⟩ := List.mem_map.1 ht
   have hname : ∀ f, (judgeOne b (b.once pool) asked pool st.done f n).name = n.name := by
     intro f; unfold judgeOne; dsimp only; split <;> rfl
+  simp only [Thunk.get]
   rw [hname]
   apply hall
   unfold targetsOf at hn
+  split at hn
+  · cases hn
   rw [hb] at hn
   rcases List.mem_append.1 (List.mem_filter.1 hn).1 with hn | hn
   · exact List.mem_append_left _ (List.mem_map_of_mem hn)

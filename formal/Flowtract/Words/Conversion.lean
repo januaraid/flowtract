@@ -98,7 +98,14 @@ reading_phrase treeStmtOutput (s : Tree.Stmt) : "{s}が出力する列の並び"
 reading_noun treeEnvWord : "解析木の読み取りの設定"
   note "受け付ける関数とシグネチャ、受け付ける型、契約の相手の名前の書き方。" := Tree.Env
 reading_phrase treeEnvSpelling (e : Tree.Env) : "{e}にある、契約の相手の名前の書き方" := e.spelling
+reading_phrase treeEnvOutside (e : Tree.Env) (n : String) (g : Tree.Sig) : "{e}のもとで、名前{n}、シグネチャ{g}の関数の呼び出しに契約が答えるかどうか" := e.outside n g
+reading_phrase treeEnvContracted (e : Tree.Env) (n : String) : "{e}のもとで、名前{n}が指しうる関数に、契約が宣言されているかどうか" := e.contracted n
 reading_phrase treeEnvClaims (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}の中の呼び出しについて、契約に無い列のために外部で確認する前提の文" := e.claims m
+reading_phrase treeEnvCodes (e : Tree.Env) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
+    "{e}のもとで、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := e.codes n f c ps r
+reading_phrase treeCodeCall (d : Tree.Decls) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
+    "{d}のうち、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := d.codeCall n f c ps r
+reading_phrase treeTempCallee (n f c : String) : "ノード{n}が作る、本体が{c}の JavaScript の一時的な関数{f}の、契約の相手" := Tree.tempCallee n f c
 reading_phrase treeRead (e : Tree.Env) (sql : String) (m : Proto.Msg) :
     "{e}のもとで、SQL：{sql}についての解析器の答え{m}を読んだ結果（解析木か、断る理由）" := Tree.read e sql m
 reading_phrase treeEraseMsg (m : Proto.Msg) : "{m}から、既定値と同じ値の項目を除いたもの" := Tree.eraseMsg m
@@ -118,6 +125,7 @@ reading_phrase treeCasts (m : Proto.Msg) : "{m}の中の型の変換の一覧（
 reading_phrase treeKeyPremise : "`SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのための前提の文" := Tree.keyPremise
 reading_phrase treeKeyNotes (m : Proto.Msg) : "解析器の答え{m}のために、Cloud KMS の鍵について確認する前提の文" := Tree.keyNotes m
 reading_phrase treeZonePremise : "既定のタイムゾーンが UTC であるという前提の文" := Tree.zonePremise
+reading_phrase treeDatetimePremise : "文字列で書いた DATETIME についての前提の文" := Tree.datetimePremise
 reading_phrase treeEnvironmentPremises : "実行環境の全体について 1 回だけ述べる前提の文の一覧" := Tree.environmentPremises
 reading_phrase treeEnvironmentNotes (sql : String) (m : Proto.Msg) :
     "SQL：{sql}についての解析器の答え{m}のために、実行環境について確認する前提の文" := Tree.environmentNotes sql m
@@ -252,6 +260,8 @@ reading_phrase sameRows (os : List (String × String)) (st : Tree.State) (its : 
 
 /-! ## Names of columns, and the points of the judgement -/
 
+reading_phrase columnNameOf (s : String) : "{s}が、BigQuery の列の名前に使える文字だけの、300 文字までの名前かどうか"
+  note "使えるのは、どの言語の文字と数字、空白、_ - & % = + : ' < > # |。ASCII の外の記号は、よく使うものだけを一覧で断る。" := Schema.columnName s
 reading_phrase isIdentOf (s : String) : "{s}が、英字か _ で始まり英数字と _ だけの名前かどうか" := Translate.isIdent s
 reading_phrase foldOf (s : String) : "{s}の大文字を小文字にそろえたもの" := Translate.fold s
 reading_phrase conversionSchemasRead (sha : ByteArray → String) (i : Translate.StepInput) (r : Adapter.ReadReport) (t : Adapter.TargetReport)
@@ -264,7 +274,7 @@ reading_phrase conversionSchemasRead (sha : ByteArray → String) (i : Translate
 reading_names Flowtract.GoogleSql.Core.Rel.fault_permitted : "db" => "入力データ", "ch" => "エンジンの選択", "out" => "外側の行", "ch'" => "結果の同じ別の選択", "ch" => "実行の選択", "ch'" => "別の実行の選択"
 reading_names Flowtract.GoogleSql.Core.Expr.eval_typed : "os" => "外側の行の列の型", "ts" => "列の型の並び", "os" => "外側の列の型", "ts" => "行の列の型", "o" => "外側の列", "c" => "行の列", "t" => "式の型"
 reading_names Flowtract.GoogleSql.Core.Rel.answer_typed : "D" => "型の宣言", "cols" => "出力の列の型", "node" => "ノードの名前"
-reading_names Flowtract.Translate.Delivered.Checked.wellTyped : "all" => "契約の定数"
+reading_names Flowtract.Translate.Delivered.Fit.wellTyped : "all" => "契約の定数"
 reading_names Flowtract.GoogleSql.Tree.read_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.read_struct_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.read_written : "sql" => "解析したSQL", "m" => "解析器の答え"
@@ -285,6 +295,7 @@ reading_names Flowtract.Translate.cachedFault?_sound : "inputs" => "外部の入
 reading_names Flowtract.Translate.cachedFault?_stale : "inputs" => "外部の入力テーブルの名前", "done" => "読み終えたノード", "cs" => "変換の結果", "d" => "対象のノード", "b" => "土台のテーブルのノード", "t" => "土台のテーブルの名前"
 reading_names Flowtract.GoogleSql.Core.Stages.kept_never_fails : "E" => "実行の環境", "vs" => "前のビューの一覧", "n" => "マテリアライズドビュー", "q" => "その問い合わせ", "cols" => "列の型", "rest" => "後のノード", "db" => "入力", "inv" => "実行後の性質", "ch" => "選択"
 reading_names Flowtract.Translate.step_update_shape : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "c" => "作成の文の並び", "u" => "更新の文の並び", "refresh" => "全件更新の文の並び", "tables" => "解析用のテーブル宣言", "start" => "前もって分かっている名前", "own" => "作成の後のテーブル", "creation" => "作成のジョブ", "fading" => "期限の設定先のテーブル", "texts" => "更新のジョブ", "again" => "全件更新のジョブ", "s1" => "作成後の見える範囲", "s2" => "更新後の見える範囲", "s3" => "全件更新後の見える範囲", "after" => "更新の後のテーブル", "rebuilt" => "全件更新の後のテーブル", "r" => "全件更新の並び", "t" => "途中のテーブルの名前", "types" => "型も比べるか", "commands" => "更新時の送信文", "x" => "送る文", "cols" => "途中のテーブルの列", "m" => "作られるテーブル"
+reading_names Flowtract.Translate.step_columns_read : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "c" => "作成の文の並び", "u" => "更新の文の並び", "refresh" => "全件更新の文の並び", "k" => "本体より前のジョブの数", "tables" => "解析用のテーブル宣言", "own" => "作成の後のテーブル", "creation" => "作成のジョブ", "texts" => "更新のジョブ", "before" => "列の読み取り前の文", "seen" => "読み取り時の見える範囲", "t" => "読み取り時のテーブル", "source" => "複製の元の名前", "f" => "複製の元のテーブル", "j" => "作成側のジョブの数"
 reading_names Flowtract.Translate.fixed_responses : "sha" => "SHA-256の計算", "rs" => "差し替えた答えの一覧"
 reading_names Flowtract.Translate.refused_reading_never_translated : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_columns : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"

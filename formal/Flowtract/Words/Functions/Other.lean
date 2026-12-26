@@ -13,6 +13,7 @@ reading_noun fnIpv4ToInt : "IPv4 の住所から整数への変換（NET.IPV4_TO
 reading_noun fnPi : "円周率に最も近い FLOAT64 の値（PI）" := OtherFn.pi
 reading_noun fnAllDistinct : "配列に同じ要素が 2 つ以上無いこと（ARRAY_IS_DISTINCT）" := OtherFn.allDistinct
 reading_noun fnGroupKey : "値の入る組を表す文字列を求める関数" note "GROUP BY のキーのために、読み取りが付け加える。SQL には書けない。" := OtherFn.groupKey
+reading_noun fnSigned : "値を、そのままか、中の FLOAT64 の -0 をどれも 0 にして返す関数" note "2 つ目の引数が 0 なら -0 を 0 にし、-0 ならそのまま返す。TO_JSON_STRING の引数のために、読み取りが付け加える。SQL には書けない。" := OtherFn.signed
 reading_phrase fnRaised (i : Nat) : "必ずエラーになる呼び出し（ERROR）を、番号 {i} の型の場所に置くための変換" := OtherFn.raised i
 reading_noun fnRaise : "必ずエラーになる関数（ERROR）" := OtherFact.raise
 reading_noun fnSessionUser : "実行した利用者（SESSION_USER）" := OtherFact.sessionUser

@@ -1,6 +1,8 @@
 import Lean
 import Flowtract.Spec
 import Flowtract.Verify.Counterexample
+import Flowtract.Verify.Records
+import Flowtract.Verify.Reads
 import Generator.Describe
 import Generator.Schemas
 import Generator.Types
@@ -38,7 +40,7 @@ What the verifier reads from the compiled modules of the user's project, and how
   constant whose type is `Flowtract.ReqDef`, written as a structure instance whose
   `target` and `columns` are literals, is a statement; a constant of type
   `Flowtract.AssumptionDef` whose `tables` is a literal, or which is written
-  `Flowtract.Verify.stateSatisfies "<table>" <property>` with the name as a literal, is an assumption;
+  with one of the definitions `assumptionForms` and the names as literals, is an assumption;
   everything else is `other`.
 * **The data of a counterexample** (`Flowtract.Verify.Counterexample`) are read the same
   way (`counterexample`): the tables, rows and values written out — `none`, `Value.int n`,
@@ -205,14 +207,14 @@ def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=
 /-- The value of a constant whose type is `List T`, written as such, as the list of its elements. -/
 def listConstant (env : Environment) (constant element : Name) : Except String (List Expr) := do
   let c := constant.toString
-  if let some t := shapeFault? env then
-    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
   let some ci := env.find? constant
     | throw s!"{c}: no such constant in the compiled project"
   let typeOk := match peel ci.type with
     | .app (.const ``List _) (.const t _) => t == element
     | _ => false
   if !typeOk then throw s!"{c}: the type of the constant is not List {element}"
+  if let some t := shapeFault? env then
+    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
   let some value := ci.value? | throw s!"{c}: the constant has no value"
   list c value
 
@@ -320,6 +322,12 @@ def err (what : String) (e : Expr) : Except String Err :=
     | _ => notLiteral (what ++ ": a kind of size") k
   | _ => notLiteral (what ++ ": a kind of error") e
 
+/-- A cell of the row of a stated cause. Without `some` Lean lifts `Value.int 0` into the outer `Option`, and the constant holds no literal. -/
+def cell (what : String) (e : Expr) : Except String (Option Value) :=
+  match ctorApp e with
+  | some (``Bind.bind, _) => .error (what ++ ": a value in the row of the stated cause is written without `some`. What to do: write `some (Value.int 0)` for a value, `some none` for a NULL, and `none` for a column that is not computed yet")
+  | _ => option (what ++ ": a value of the row of the stated cause (`some (Value.int 0)`, `some none` for a NULL, `none` for a column that is not computed yet)") (value what) e
+
 /-- The stated cause of a failure, written as a structure instance of literals. -/
 def cause (what : String) (e : Expr) : Except String NodeCause :=
   match ctorApp e with
@@ -330,7 +338,7 @@ def cause (what : String) (e : Expr) : Except String NodeCause :=
                at_ := { path := ← (← list what p).mapM (number (what ++ ": a position in the plan"))
                         expr := ← option (what ++ ": the number of an expression") (number what) x
                         sub := ← (← list what s).mapM (number (what ++ ": a position in the expression"))
-                        row := ← (← list what r).mapM (option (what ++ ": a value of the row, or none for a column that does not exist yet") (value what))
+                        row := ← (← list what r).mapM (cell what)
                         err := ← err what er } }
     | _ => notLiteral (what ++ ": a stated cause") c
   | _ => notLiteral (what ++ ": a stated cause") e
@@ -442,7 +450,7 @@ def externalAnswer (what : String) (e : Expr) : Except String Verify.ExternalAns
 def counterexample (env : Environment) (constant : Name) : Except String Verify.Counterexample := do
   let c := constant.toString
   if let some t := shapeFault? env then
-    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads"
+    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package; `flowtract upgrade` names the one of this program)"
   let some ci := env.find? constant | throw s!"{c}: no such constant in the compiled project"
   let typeOk := match peel ci.type with
     | .const t _ => t == ``Verify.Counterexample
@@ -505,15 +513,23 @@ def texts (e : Expr) : Option (List String) :=
   | .ok xs => xs.mapM fun x => (text "" x).toOption
   | .error _ => none
 
-/-- The value `e` of a constant; an application of `Flowtract.Verify.stateSatisfies` is replaced by the body of that definition, as the
-loaded formal package has it. It is the form in which the work package asks for an assumption on the content before the run. -/
+/-- The definitions of the formal package that write an assumption: about the content before the run, and about the readings of an input. -/
+def assumptionForms : List Name :=
+  [``Flowtract.Verify.stateSatisfies, ``Flowtract.Verify.everyRead, ``Flowtract.Verify.fixedRows, ``Flowtract.Verify.rowsOnlyAdded,
+    ``Flowtract.Verify.unchanged, ``Flowtract.Verify.recordsBefore]
+
+/-- The value `e` of a constant; an application of one of the `assumptionForms` is replaced by the body of that definition, as the
+loaded formal package has it. They are the forms in which the work package asks for these assumptions. -/
 def stateOpened (env : Environment) (e : Expr) : Expr :=
   let v := peel e
-  if v.getAppFn.isConstOf ``Flowtract.Verify.stateSatisfies then
-    match (env.find? ``Flowtract.Verify.stateSatisfies).bind (·.value?) with
-    | some body => (peel body).beta v.getAppArgs
-    | none => e
-  else e
+  match v.getAppFn with
+  | .const f _ =>
+    if assumptionForms.contains f then
+      match (env.find? f).bind (·.value?) with
+      | some body => (peel body).beta v.getAppArgs
+      | none => e
+    else e
+  | _ => e
 
 /-- **Whether the condition of a statement or an assumption mentions the moment of the run** (`Flowtract.RunMoment`): the last field of the
 structure is a function of the instance, and its body mentions it. Where the field is written in another way, the answer is yes: the report
@@ -528,6 +544,94 @@ def namesMoment (env : Environment) (n : Name) : Bool := (do
   match peel (← args.back?) with
   | .lam _ _ b .instImplicit => return b.hasLooseBVar 0
   | _ => return true : Option Bool).getD false
+
+/-- A closed term that is a text: a literal, a definition that is one, or texts put together. -/
+partial def textValue (env : Environment) (e : Expr) (fuel : Nat := 64) : Option String :=
+  match fuel with
+  | 0 => none
+  | fuel + 1 =>
+    let e := (peel e).headBeta
+    match e with
+    | .lit (.strVal s) => some s
+    | .letE _ _ v b _ => textValue env (b.instantiate1 v) fuel
+    | _ =>
+      match e.getAppFn, e.getAppArgs with
+      | .const ``HAppend.hAppend _, #[_, _, _, _, a, b] | .const ``String.append _, #[a, b] =>
+        return (← textValue env a fuel) ++ (← textValue env b fuel)
+      | .const f us, args =>
+        match env.find? f with
+        | some (.defnInfo d) => textValue env ((d.value.instantiateLevelParams d.levelParams us).beta args) fuel
+        | _ => none
+      | _, _ => none
+
+/-- What a walk through a condition found: the names, whether some name could not be read, and the terms already seen. -/
+structure LookedUp where
+  names : List String := []
+  isOpen : Bool := false
+  seen : Std.HashSet Expr := {}
+
+/-- Walks `e`, in which the free variable `db` stands for the database, or for the moments of the run: a statement is named as an argument of either
+(`RunMoment.begins`), and the moment of the final table (`RunMoment.clock`) has no name. Where the database is handed to a definition, the walk goes on in the
+body of that definition; so a condition two statements share, with the name of the table as an argument, is read for each of them. Where the
+database goes somewhere the walk cannot follow, some name could not be read (`isOpen`). -/
+partial def walkNames (env : Environment) (db : FVarId) (e : Expr) : StateM LookedUp Unit := do
+  let e := e.headBeta
+  if !e.hasAnyFVar (· == db) || (← get).seen.contains e then return
+  if (← get).seen.size > 20000 then
+    modify fun s => { s with isOpen := true }
+    return
+  modify fun s => { s with seen := s.seen.insert e }
+  match e with
+  | .fvar _ => modify fun s => { s with isOpen := true }
+  | .mdata _ b | .proj _ _ b => walkNames env db b
+  | .lam _ t b _ | .forallE _ t b _ => walkNames env db t; walkNames env db b
+  | .letE _ _ v b _ => walkNames env db (b.instantiate1 v)
+  | .app .. =>
+    let args := e.getAppArgs
+    let isDb (x : Expr) : Bool := x.consumeMData.eta == .fvar db
+    match e.getAppFn.consumeMData with
+    | .fvar f =>
+      if f == db then
+        match args[0]?.bind (textValue env ·) with
+        | some n => modify fun s => if s.names.contains n then s else { s with names := s.names ++ [n] }
+        | none => modify fun s => { s with isOpen := true }
+      args.forM (walkNames env db)
+    | .const f us =>
+      if f == ``RunMoment.clock && args.any isDb then return
+      if f == ``RunMoment.begins && args[0]?.any isDb then
+        match args[1]?.bind (textValue env ·) with
+        | some n => modify fun s => if s.names.contains n then s else { s with names := s.names ++ [n] }
+        | none => modify fun s => { s with isOpen := true }
+        (args.extract 1 args.size).forM (walkNames env db)
+        return
+      match env.find? f, args.any isDb with
+      | some (.defnInfo d), true => walkNames env db ((d.value.instantiateLevelParams d.levelParams us).beta args)
+      | _, _ => args.forM (walkNames env db)
+    | f => walkNames env db f; args.forM (walkNames env db)
+  | _ => return
+
+/-- **The names under which the condition of a statement looks up the database** (`Spec.ConstInfo.tables`), and whether some name could not
+be read. For a constant that is no statement: none. -/
+def lookedUp (env : Environment) (n : Name) : List String × Bool := (do
+  let ci ← env.find? n
+  let .const ``ReqDef _ := peel ci.type | none
+  let (_, args) ← ci.value?.bind fun v => ctorApp (peel v)
+  let post ← args.back?
+  let db : FVarId := ⟨`database⟩
+  let ((), s) := (walkNames env db (mkAppN post #[.fvar ⟨`moment⟩, .fvar db, .fvar ⟨`output⟩])).run {}
+  return (s.names, s.isOpen) : Option (List String × Bool)).getD ([], false)
+
+/-- **The statements of the run whose moments the condition of a statement or an assumption names** (`Spec.ConstInfo.moments`), and whether some
+name could not be read. -/
+def momentsNamed (env : Environment) (n : Name) : List String × Bool := (do
+  let ci ← env.find? n
+  let .const t _ := peel ci.type | none
+  if t != ``ReqDef && t != ``AssumptionDef then none
+  let (_, args) ← ci.value?.bind fun v => ctorApp (stateOpened env v)
+  let m : FVarId := ⟨`moment⟩
+  let others : Array Expr := if t == ``ReqDef then #[.fvar ⟨`database⟩, .fvar ⟨`output⟩] else #[.fvar ⟨`database⟩]
+  let ((), s) := (walkNames env m (mkAppN (← args.back?) (#[.fvar m] ++ others))).run {}
+  return (s.names, s.isOpen) : Option (List String × Bool)).getD ([], false)
 
 /-- **What a named constant is** (`Flowtract.Spec.ConstShape`), read from its type and from
 its value as written (`stateOpened`). `none`: no constant of that name. -/

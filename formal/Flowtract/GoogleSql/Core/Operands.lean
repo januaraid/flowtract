@@ -366,7 +366,8 @@ namespace Closure
 /-- **The query of a node with the views it reads in place**, every condition where the query has it. The places of an
 error of the run as written are places of it (`Closure.failures`).
 
-意味: 閉包のノードの問い合わせに、読むビューの問い合わせを埋め込んだもの。条件は、書かれた位置のままである。 -/
+意味: 閉包のノードの問い合わせに、読むビューの問い合わせを埋め込んだもの。条件は、書かれた位置のままである。文を実行する条件（`Gate`）の付いた
+ノードでも、書かれた問い合わせである。条件が成り立たない実行では、どの式も計算しないので、この中の式が原因に挙がることはない。 -/
 def writtenPlan (nodes : Closure) (node : String) : Option Rel :=
   go [] nodes
 where
@@ -438,6 +439,21 @@ theorem answerCauses_placed {cols : Delivery} {db : Database} {ch : Choice} {nod
   · exact Rel.causes_places _ _ _ _ _ x hx
   · exact ownCauses_places x hx
 
+/-- What a statement that is not run leaves is computed by no expression, so no place of an expression is named for it. -/
+theorem idleCauses_placed {cols : Delivery} {db : Database} {ch : Choice} {node : String} {g : Gate} {ts : List SqlType} (p : Rel) :
+    ∀ c ∈ (g.idle ts).answerCauses cols (E.at node) db ch node, c.node = node ∧ PlacedAt E db p c := by
+  intro c hc
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+  refine ⟨rfl, ?_⟩
+  rcases List.mem_append.1 hx with hx | hx
+  · obtain ⟨f, _ | b⟩ := g <;> exact ownCauses_places x hx
+  · exact ownCauses_places x hx
+
+theorem pickCauses_placed {cols : Delivery} {db : Database} {ch : Choice} {node : String} {q : Rel} :
+    ∀ c ∈ (cols.pick db q).answerCauses cols (E.at node) db ch node, c.node = node ∧ PlacedAt E db (q.push []) c :=
+  Delivery.picked (P := fun p => ∀ c ∈ p.answerCauses cols (E.at node) db ch node, c.node = node ∧ PlacedAt E db (q.push []) c)
+    answerCauses_placed fun _ _ => idleCauses_placed _
+
 theorem nodeCauses_placed : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), (nodes.map (·.1)).Nodup →
     ∀ c ∈ nodeCauses E vs nodes st db, c.node ∈ nodes.map (·.1) ∧ ∃ p db', writtenPlan.go c.node vs nodes = some p ∧
       PlacedAt E db' (p.push []) c ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n
@@ -453,7 +469,7 @@ theorem nodeCauses_placed : ∀ (nodes : Closure) (vs : Views) (st : Nat → Ste
     unfold nodeCauses at hc
     simp only at hc
     rcases List.mem_append.1 hc with hc | hc
-    · obtain ⟨e, h⟩ := answerCauses_placed c hc
+    · obtain ⟨e, h⟩ := pickCauses_placed c hc
       exact ⟨by simp [e], _, db, by unfold writtenPlan.go; rw [ite_eq_left e.symm], h, fun _ _ => rfl⟩
     · split at hc
       · obtain ⟨hm, p, db', h1, h2, h3⟩ := nodeCauses_placed rest _ _ _ hd c hc

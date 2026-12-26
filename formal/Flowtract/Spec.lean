@@ -417,6 +417,22 @@ structure ConstInfo where
 
   例: 「どの注文の日時も、実行の時点より後ではない」なら真。 -/
   moment : Bool := false
+  /-- The table names under which the condition of a statement looks up the database, where the definitions say them.
+
+  意味: 要件の文の条件が、テーブルの内容を引くために使う名前。定義をたどって文字列として読めたもの。
+
+  例: `db "p.raw.orders"` と書いた条件なら、`p.raw.orders`。 -/
+  tables : List String := []
+  /-- 意味: 条件が内容を引く名前のうちに、定義から文字列として読めなかったものがあるか。 -/
+  tablesOpen : Bool := false
+  /-- The statements of the run whose moments the condition of a statement or an assumption names (`RunMoment.nowOf`, `RunMoment.todayOf`).
+
+  意味: 要件の文か前提の条件が時点を名指しする、実行の文の名前。最終テーブルを作る文の時点（`RunMoment.now`）は、含まない。定義をたどって文字列として読めたもの。
+
+  例: `RunMoment.nowOf "p.mart.staged"` と書いた条件なら、`p.mart.staged`。 -/
+  moments : List String := []
+  /-- 意味: 時点を名指しする文の名前のうちに、定義から文字列として読めなかったものがあるか。 -/
+  momentsOpen : Bool := false
   deriving DecidableEq, Repr
 
 /-- 意味: 名前から、読み取った定数の項目を引く。無ければ「なし」。 -/

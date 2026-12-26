@@ -1,5 +1,7 @@
+import Flowtract.GoogleSql.Tree.Script.Flag
 import Flowtract.Schema.Import
 import Flowtract.Translate.Contracts
+import Flowtract.Translate.Declare
 
 /-!
 # Flowtract.Translate.Render — how a translation is written
@@ -29,12 +31,13 @@ open Flowtract.GoogleSql.Core (Rel Expr SqlType Value Datum Row Fn DatePart Dir 
 /-! ## A tree of named parts -/
 
 /-- 意味: 書き出すための木。`node` は構成子とその名前つきの引数、`tuple` は名前つきの項目を持つ構造体、`line` は、Lean のソースで改行してから
-書く部分。 -/
+書く部分、`absent` は、値が無く、JSON では項目ごと書かない部分。 -/
 inductive Syn where
   | node (kind : String) (args : List (String × Syn))
   | tuple (fields : List (String × Syn))
   | list (xs : List Syn)
   | none
+  | absent
   | some (x : Syn)
   | str (s : String)
   | nat (n : Nat)
@@ -47,7 +50,7 @@ def Syn.json : Syn → Json
   | .node k args => .obj (("kind", .str k) :: Syn.jsonFields args)
   | .tuple fs => .obj (Syn.jsonFields fs)
   | .list xs => .arr (Syn.jsonAll xs)
-  | .none => .null
+  | .none | .absent => .null
   | .some x | .line x => x.json
   | .str s => .str s
   | .nat n => .num (toString n)
@@ -55,6 +58,7 @@ def Syn.json : Syn → Json
   | .bool b => .bool b
 def Syn.jsonFields : List (String × Syn) → List (String × Json)
   | [] => []
+  | (_, .absent) :: xs => Syn.jsonFields xs
   | (n, x) :: xs => (n, x.json) :: Syn.jsonFields xs
 def Syn.jsonAll : List Syn → List Json
   | [] => []
@@ -68,7 +72,7 @@ def Syn.lean (ind : String) : Syn → String
   | .node k args => "(." ++ k ++ Syn.leanArgs ind args ++ ")"
   | .tuple fs => "⟨" ++ ", ".intercalate (Syn.leanFields ind fs) ++ "⟩"
   | .list xs => "[" ++ ", ".intercalate (Syn.leanAll ind xs) ++ "]"
-  | .none => "none"
+  | .none | .absent => "none"
   | .some x => "(some " ++ x.lean ind ++ ")"
   | .str s => leanStr s
   | .nat n => toString n
@@ -227,6 +231,11 @@ def bndSyn : Bnd → Syn
 
 def frameSyn (f : Frame) : Syn := .tuple [("range", .bool f.range), ("start", bndSyn f.lo), ("end", bndSyn f.hi)]
 
+/-- The name of the constructor. -/
+def freshName : GoogleSql.Core.FreshFn → String
+  | .rand => "rand" | .uuid => "uuid" | .writtenTimestamp => "writtenTimestamp" | .writtenDate => "writtenDate"
+  | .writtenDatetime => "writtenDatetime" | .writtenTime => "writtenTime" | .zero => "zero"
+
 def posFnSyn : PosFn → Syn
   | .rowNumber => .node "rowNumber" [] | .rank => .node "rank" [] | .denseRank => .node "denseRank" [] | .percentRank => .node "percentRank" []
   | .cumeDist => .node "cumeDist" [] | .ntile => .node "ntile" []
@@ -236,7 +245,7 @@ def posFnSyn : PosFn → Syn
   | .nth b => .node "nth" [("ignoreNulls", .bool b)]
   | .percentileCont t b => .node "percentileCont" [("type", typeSyn t), ("respectNulls", .bool b)]
   | .percentileDisc b => .node "percentileDisc" [("respectNulls", .bool b)]
-  | .fresh f => .node "fresh" [("function", .node (match f with | .rand => "rand" | .uuid => "uuid") [])]
+  | .fresh f => .node "fresh" [("function", .node (freshName f) [])]
 
 def winFnSyn : WinFn → Syn
   | .frame a n fr ds => .node "frame" [("aggregate", aggFnSyn a), ("arguments", .nat n), ("frame", frameSyn fr), ("order", .list (ds.map dirSyn))]
@@ -279,43 +288,89 @@ def sizeName : SizeKind → String
   | .rowNumber => "rowNumber"
   | .length => "length"
 
-def sizeStatement : SizeKind → String
-  | .count => "Every number of rows that a COUNT gives in this run is within INT64."
-  | .rowNumber => "Every number that ROW_NUMBER gives in this run is within INT64."
-  | .length => "Every length of a string or an array that this run measures or builds is within INT64."
+/-- 意味: 実行環境の容量についての前提が、確認するよう求めること。 -/
+def sizeAsk : SizeKind → Ask
+  | .count => { en := "Every number of rows that a COUNT gives in this run is within INT64."
+                ja := "この実行で COUNT が返すどの行数も、INT64 に収まる。" }
+  | .rowNumber => { en := "Every number that ROW_NUMBER, RANK, DENSE_RANK or NTILE gives in this run is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE."
+                    ja := "この実行で ROW_NUMBER、RANK、DENSE_RANK、NTILE が返すどの番号も、INT64 に収まる。MERGE のような文の前後で行を対応させるために、形式モデルが表の行に付ける番号も同じである。" }
+  | .length => { en := "Every length of a string or an array that this run measures or builds is within INT64."
+                 ja := "この実行で測る、または作る文字列や配列のどの長さも、INT64 に収まる。" }
+
+/-- 意味: 実行環境の容量についての前提の文。 -/
+def sizeStatement (k : SizeKind) : String := Ask.full [sizeAsk k]
+
+/-- 意味: `clockStatement` が、外部で確認するよう求めること。 -/
+def clockAsks : List Ask :=
+  [
+    { en := "Every statement of this run that uses the current date or time, and the statement that makes the target, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC)."
+      ja := "この実行で現在の日付や時刻を使うどの文も、対象を作る文も、2000-01-01 00:00:00 以後、2100-01-01 00:00:00 より前（UTC）に始まる。" },
+    { en := "These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others."
+      ja := "これらの文は、実行の順に始まる。どの文も、同じノードの前の文や、そのノードが直接または間接に読むノードの文より前には始まらない。" } ]
 
 /-- 意味: Flowtract が生成する、実行の時点についての前提の文。 -/
-def clockStatement : String :=
-  "Every statement of this run that uses the current date or time, and the statement that makes the target, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC). These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others."
+def clockStatement : String := Ask.full clockAsks
 
-/-- 意味: 行ごとの表関数の契約について、外部で確認することを述べる文。結果の列の順序、入力の列の写し、1 行あたりの行数。 -/
-def rowwiseStatement (p : Option GoogleSql.Core.Placement) : String :=
-  " It is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns of the contract, " ++
-    (match p with
-      | some .before => "which come before the columns of the table. "
-      | some .after => "which come after the columns of the table. "
-      | none => "in an order the contract leaves open; the SQL reads them by their names, so that no result depends on it. ") ++
-    "It gives as many rows for one row of the table as the contract states. Confirm this too: the documentation of BigQuery states no order of the columns, and one result row per input row for ML.PREDICT only. The clauses of the contract speak only about the columns it names."
+/-- 意味: 契約 1 つについて確認すること。`callee` は外部の処理の名前、`index` と `constant` は、契約の一覧の中の位置とその定数。 -/
+def contractAsk (callee index constant : String) : Ask :=
+  { en := "The external processing " ++ callee ++ " behaves as its contract says (entry " ++ index ++ " of " ++ constant ++ ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may."
+    ja := "外部の処理 " ++ callee ++ " は、その契約（0 から数えて " ++ index ++ " 番目の項目。一覧の定数は " ++ constant ++ "）のとおりに振る舞う。実行の中のどの呼び出しでも、結果は宣言された型と行数を持ち、契約の条項を満たし、失敗するのは契約が許す場合だけである。"
+    more := "The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed."
+    moreJa := "契約はプロジェクトの宣言である。実際の処理については何も調べておらず、契約が述べていないことは何も仮定していない。" }
 
-/-- 意味: 対象が、実行の後に読むビュー `reader` であるときに、契約について加えて述べる文。 -/
-def readingStatement (reader : Option String) (s : Option GoogleSql.Core.Same) : String :=
-  if reader.isNone then "" else
-    " The target is a view that is read after the run, and the calls of that reading behave so, too." ++
-      if s.any (·.scope == .run) then
-        " The contract promises equal results for equal arguments in a whole run. The goals use this promise within the run and within that reading, not between them: the view may show another result than the one a table of the run holds."
-      else ""
+/-- 意味: 行ごとの表関数の契約について、加えて確認すること。結果の列の順序、入力の列の写し、1 行あたりの行数。 -/
+def rowwiseAsk (p : Option GoogleSql.Core.Placement) : Ask :=
+  { en := "This processing is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns of the contract, " ++
+      (match p with
+        | some .before => "which come before the columns of the table"
+        | some .after => "which come after the columns of the table"
+        | none => "in an order the contract leaves open (the SQL reads them by their names, so that no result depends on it)") ++
+      ". It gives as many rows for one row of the table as the contract states."
+    ja := "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなる。" ++
+      (match p with
+        | some .before => "新しい列は、表の列の前に来る。"
+        | some .after => "新しい列は、表の列の後に来る。"
+        | none => "新しい列と表の列の順序は、契約が述べていない。SQL は列を名前で読むので、結果は順序に依らない。") ++
+      "表の 1 行に返る行の数は、契約が述べるとおりである。"
+    more := "The documentation of BigQuery states no order of the columns, and one result row per input row for ML.PREDICT only. The clauses of the contract speak only about the columns it names."
+    moreJa := "BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。契約の条項は、契約が名指した列についてだけ述べる。" }
 
-/-- 意味: 契約 1 つについての、外部で確認する前提の文。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
-def contractStatement (constant : String) (reader : Option String) (c : ContractDecl) : String :=
-  "The external processing " ++ c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
-    (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")") ++ " behaves as its contract says (entry " ++ toString c.index ++ " of " ++ constant ++ ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed." ++
-    (match c.form, c.placement with | .rowwise .., p => rowwiseStatement p | _, _ => "") ++ readingStatement reader c.same
+/-- 意味: 対象が、実行の後に読むビューであるときに、契約について加えて確認すること。`run` は、契約が、1 回の実行の全体で、同じ引数に同じ結果を約束しているか。 -/
+def readingAsk (run : Bool) : Ask :=
+  { en := "The target is a view that is read after the run, and the calls of that reading behave so, too."
+    ja := "対象は、実行の後に読むビューであり、それを読むときの呼び出しも、同じように振る舞う。"
+    more := if run then "The contract promises equal results for equal arguments in a whole run. The goals use this promise within the run and within that reading, not between them: the view may show another result than the one a table of the run holds." else ""
+    moreJa := if run then "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。" else "" }
+
+/-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
+def projectAsk : Ask :=
+  { en := "The contract writes a name without a project. It is about the function, model or procedure of that name in the project that runs the statements, which no artifact states. Confirm which one that is, or write the name with its project in the contract and in the SQL."
+    ja := "契約は、プロジェクトの無い名前を書いている。契約が述べるのは、文を実行するプロジェクトにある、その名前の関数、モデル、手続きである。どのプロジェクトで実行するかは、成果物からは分からない。それがどれであるかを確認するか、契約と SQL の両方に、プロジェクトを含む名前を書く。" }
+
+/-- 意味: 契約の書く名前に、データセットから始まり、プロジェクトの無いものがあること。 -/
+def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
+  (c.callee.fn :: c.callee.model.toList).any (fun n => (routine? n).any (·.1.length == 1)) || c.procedure?.any fun n => (GoogleSql.routineParts n).length == 2
+
+/-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
+def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=
+  contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
+      (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant ::
+    ((match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++ (if c.shortNamed then [projectAsk] else []) ++
+      if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
+
+/-- 意味: 契約 1 つについての、外部で確認する前提の文。 -/
+def contractStatement (constant : String) (reader : Option String) (c : ContractDecl) : String := Ask.full (contractAsks constant reader c)
 
 /-! ## The processing of a node -/
 
-/-- 意味: 順に実行する文の並びを書いたもの。文ごとに、結果の名前、問い合わせ、列の型。 -/
+/-- 意味: 文を実行する条件を書いたもの。条件の変数を持つテーブルと、文の直前の、書くテーブルの内容の名前。 -/
+def gateSyn : Option GoogleSql.Core.Gate → Syn
+  | none => .absent
+  | some g => .some (.tuple [("runsOnlyIfTrue", .str g.flag), ("otherwiseKeeps", optSyn .str g.before)])
+
+/-- 意味: 順に実行する文の並びを書いたもの。文ごとに、結果の名前、問い合わせ、列の型と、あれば、文を実行する条件。 -/
 def segmentSyn (s : Segment) : Syn :=
-  .list (s.map fun x => .line (.tuple [("name", .str x.1), ("query", relSyn x.2.rel), ("types", .list (x.2.cols.map typeSyn))]))
+  .list (s.map fun x => .line (.tuple [("name", .str x.1), ("query", relSyn x.2.rel), ("types", .list (x.2.cols.map typeSyn)), ("condition", gateSyn x.2.gate)]))
 
 /-- 意味: スクリプトの後に読めるテーブルを書いたもの。テーブルの名前、最後の内容の名前、列の型。 -/
 def outputSyn (o : GoogleSql.Core.Output) : Syn :=
@@ -330,6 +385,7 @@ def updateSyn (u : GoogleSql.Core.Update) : Syn :=
 def stageSyn : Stage → Syn
   | .table q cols => .node "table" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .reading q cols => .node "reading" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
+  | .result q d => .node "result" [("query", .line (relSyn q)), ("rows", .line (.tuple [("types", .list (d.types.map typeSyn)), ("asRead", .bool d.asRead), ("condition", gateSyn d.gate)]))]
   | .view q cols => .node "view" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .cached q cols => .node "cached" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .script s outs => .node "script" [("statements", segmentSyn s), ("outputs", .line (.list (outs.map outputSyn)))]
@@ -340,15 +396,61 @@ def stageSyn : Stage → Syn
 def stageFields : Stage → List (String × Json)
   | .table q _ | .view q _ | .cached q _ => [("query", (relSyn q).json)]
   | .reading q _ => [("query", (relSyn q).json), ("rowsAsRead", .bool true)]
+  | .result q d => [("query", (relSyn q).json), ("rowsAsRead", .bool d.asRead), ("condition", (gateSyn d.gate).json)]
   | .script s outs => [("statements", (segmentSyn s).json), ("outputs", .arr (outs.map fun o => (outputSyn o).json))]
   | .update u => [("cases", (updateSyn u).json)]
 
+/-! ## The conditions of a script, in words -/
+
+/-- 意味: スクリプトの、文を実行するかどうかを決める条件 1 つを、人に分かる言葉で指すもの。`number` は、IF と CASE の条件のうち、文を実行するかどうかを決めるものを、
+書かれた順に 1 から数えた番号（CASE の WHEN と ELSEIF も、1 つずつ数える）。繰り返しと手続きの中の条件は、回ごと、呼び出しごとに新しい番号になる。作成と更新でスクリプトが
+分かれるノードでは、それぞれを 1 から数える。`other` なら、その条件が成り立たないときの側（ELSE）。 -/
+structure ScriptCondition where
+  number : Nat
+  other : Bool
+  deriving DecidableEq
+
+/-- 意味: 条件の値を持つテーブル `flag` が、スクリプトのどの条件のものか。条件のテーブルの名前でなければ「なし」。 -/
+def scriptCondition? (flag : String) : Option ScriptCondition :=
+  ((String.ofList (flag.toList.reverse.takeWhile Char.isDigit).reverse).toNat?.filter fun k => flag.endsWith (":" ++ GoogleSql.Tree.openName k)).map
+    fun k => ⟨k / 2 + 1, k % 2 == 1⟩
+
+/-- 意味: 条件のテーブル `flag` を、報告と作業パッケージで指す言葉。 -/
+def conditionName (flag : String) : String :=
+  match scriptCondition? flag with
+  | some c => (if c.other then "the ELSE side of condition " else "condition ") ++ toString c.number ++ " of the script"
+  | none => "a condition of the script"
+
+/-- 意味: 文の並び `s` の、文を実行する条件。 -/
+def segmentGates (s : Segment) : List GoogleSql.Core.Gate := s.filterMap (·.2.gate)
+
+/-- 意味: ノードの文を実行する条件のテーブル。同じものは 1 つにする。 -/
+def stageConditions : Stage → List String
+  | .result _ d => d.gate.toList.map (·.flag)
+  | .view .. | .cached .. => []
+  | .script s _ => ((segmentGates s).map (·.flag)).eraseDups
+  | .update u => ((segmentGates u.every).map (·.flag)).eraseDups
+
+/-- 意味: 条件の番号の数え方と、条件が成り立たないときの文の扱いについての説明。 -/
+def conditionsText : String :=
+  "The conditions of a script that are numbered are those of IF, ELSEIF and WHEN that decide whether a statement is run, counted from 1 in the order of the text. A condition inside a loop or a procedure gets a new number in every round and in every call. Where a table has one script for its creation and one for its update, each is counted by itself. A statement is run if its condition is TRUE. If it is FALSE or NULL, or if an enclosing branch is not taken, the statement is not run: nothing of it is computed, it cannot fail, and the table it writes keeps its content."
+
+/-- 意味: ノード `n` の条件を、名前ごとに言葉で述べた行。 -/
+def conditionLines (n : String × Stage) : List String :=
+  (stageConditions n.2).map fun f => "`" ++ f ++ "` holds whether the statements under " ++ conditionName f ++ " of " ++ n.1 ++ " are run"
+
 /-! ## JSON -/
+
+/-- 意味: 答えの中での、ノードの条件の項目。条件の付いた文が無ければ、項目も無い。 -/
+def conditionFields (x : Stage) : List (String × Json) :=
+  match stageConditions x with
+  | [] => []
+  | fs => [("conditions", .arr (fs.map fun f => .obj [("table", .str f), ("text", .str (conditionName f))])), ("conditionsText", .str conditionsText)]
 
 def nodeJson (n : CoreNode) : Json :=
   .obj <| [("name", .str n.name), ("kind", .str n.kind), ("definitionDigest", .str n.definitionDigest),
     ("columns", .arr (n.columns.map fun c => .obj [("name", .str c.1), ("type", .str c.2.text)])),
-    ("dependencies", strs n.dependencies), ("reads", strs n.reads), ("unread", strs n.unread), ("calls", .arr (n.calls.map fun c => (calleeSyn c).json))] ++ stageFields n.stage
+    ("dependencies", strs n.dependencies), ("reads", strs n.reads), ("unread", strs n.unread), ("calls", .arr (n.calls.map fun c => (calleeSyn c).json))] ++ stageFields n.stage ++ conditionFields n.stage
 
 /-- The columns of a declared table: those of the model with their positions, and those left out. -/
 def sourceJson (t : Schema.Table) : Json :=
@@ -357,6 +459,11 @@ def sourceJson (t : Schema.Table) : Json :=
       .obj [("position", nat x.2), ("name", .str x.1.1.name), ("type", .str x.1.2.text), ("mode", .str x.1.1.mode.name)])),
     ("dropped", .arr ((leftOut t).map fun c =>
       .obj [("name", .str c.name), ("type", .str c.type.name), ("reason", .str (droppedReason c))]))]
+
+/-- 意味: 入力の読み取りの名前と、それが指す文の JSON。 -/
+def readingJson (x : InputNames) : Json :=
+  .obj [("table", .str x.table), ("text", .str x.sentence),
+    ("names", .arr (x.standsFor.map fun y => .obj [("name", .str y.1), ("statement", .str y.2)]))]
 
 def Delivered.message (d : Delivered) : String := deliveredMessage d.target d.nodes.length d.inputs.length d.contracts.length
 
@@ -381,6 +488,7 @@ def Delivered.toJson (d : Delivered) : Json :=
     ("generatedPremises", .arr <| (d.premises.map fun p =>
       .obj [("kind", .str (sizeName p.1)), ("nodes", strs p.2), ("text", .str (sizeStatement p.1))]) ++
       if d.clockNodes.isEmpty then [] else [.obj [("kind", .str "currentTime"), ("nodes", strs d.clockNodes), ("text", .str clockStatement)]]),
+    ("readings", .arr ((d.readings.filter (·.apart)).map readingJson)),
     ("ordering", .arr (d.ordering.map fun o => .obj [("node", .str o.node), ("assertion", .str o.assertion)])),
     ("identity", .obj
       [("analyzer", .obj
@@ -398,7 +506,7 @@ def Delivered.toJson (d : Delivered) : Json :=
          .obj [("id", .str x.id), ("entry", .str x.entry), ("requestSha256", .str x.requestSha256),
            ("responseSha256", .str x.responseSha256)]))]),
     ("outsidePremises", .arr
-      (d.readingPremises.map (fun p => .obj [("kind", .str "statement"), ("text", .str p)]) ++
+      (d.readingPremises.map (fun p => .obj ([("kind", .str "statement"), ("text", .str p)] ++ nodesMember (d.concerning p))) ++
         d.statementPremises.map (fun p => .obj [("kind", .str "statementSuccess"), ("table", .str p.1), ("text", .str p.2)]) ++
         [.obj [("kind", .str "sqlValidity"), ("text", .str sqlValidityStatement)]] ++
         d.inputs.map (fun s =>
@@ -412,8 +520,7 @@ def Delivered.toJson (d : Delivered) : Json :=
         d.contracts.map fun c =>
           .obj [("kind", .str "contract"), ("callee", (calleeSyn c.callee).json), ("text", .str (contractStatement d.contractsConstant d.reader c))])),
     ("trustBoundary", strs trustStatements),
-    ("warnings", .arr (d.warnings.map fun w =>
-      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
+    ("warnings", .arr (d.warnings.map warningJson)),
     ("notAnalysed", .arr (d.notAnalysed.map fun f =>
       .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
 
@@ -425,6 +532,12 @@ def commentSafe (s : String) : String :=
 
 /-- A list of a definition, one element per line. -/
 def leanLines (xs : List String) : String := "[" ++ (if xs.isEmpty then "" else "\n  " ++ ",\n  ".intercalate xs) ++ " ]\n\n"
+
+/-- 意味: 変換した SQL と成果物が、外で確認するよう求めることの一覧。成果物の読み取りの前提、文が成功するという前提、SQL の有効性、読み取りの警告。
+JSON の答えでは `outsidePremises` と `warnings` にある。スキーマと契約についての文は、別に書く。 -/
+def Delivered.toConfirm (d : Delivered) : List String :=
+  d.readingPremises.map (fun p => (if (d.concerning p).isEmpty then "" else ", ".intercalate (d.concerning p) ++ ": ") ++ p) ++ d.statementPremises.map (fun p => p.1 ++ ": " ++ p.2) ++ [sqlValidityStatement] ++
+    d.warnings.map fun w => w.about ++ ": " ++ w.confirm
 
 /-- 意味: 成功した変換の結果を、形式パッケージを読み込む Lean のモジュールのソースとして書いたもの。対象の名前、外部入力テーブルの宣言、依存の順に
 並べたノードとその実行計画、出力の列の名前、呼び出す外部の処理、変換に関わったものの識別を、名前空間 `Translated` の定義として書く。冒頭の注記は、
@@ -443,6 +556,11 @@ def Delivered.render (d : Delivered) : String :=
   String.join ((trustStatements ++ d.contracts.map (contractStatement d.contractsConstant d.reader) ++
       ["The schemas of the external input tables are the ones declared in Lean (`inputs`); that the real tables have them is an outside premise."]).map
     fun x => "* " ++ commentSafe x ++ "\n") ++
+  (match d.stages.flatMap conditionLines with
+    | [] => ""
+    | ls => "\nStatements that a script runs on a condition. " ++ conditionsText ++ "\n\n" ++ String.join (ls.map fun x => "* " ++ commentSafe x ++ "\n")) ++
+  "\nTo be confirmed outside Flowtract:\n\n" ++
+  String.join (d.toConfirm.map fun x => "* " ++ commentSafe x ++ "\n") ++
   "-/\n\n" ++
   "namespace Translated\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
   "/-- The target of the translation. -/\ndef target : String := " ++ leanStr d.target ++ "\n\n" ++
@@ -484,5 +602,25 @@ def Delivered.render (d : Delivered) : String :=
   "    requests := [" ++ ", ".intercalate (d.exchanges.map fun x =>
     "(" ++ leanStr x.id ++ ", " ++ leanStr x.entry ++ ", " ++ leanStr x.requestSha256 ++ ", " ++
       leanStr x.responseSha256 ++ ")") ++ "] }\n\nend Translated\n"
+
+/-- 題名: 変換の結果を書いた Lean のモジュールにも、読み取りの警告がどれも、対象の名前とともに、外で確認することとして載る
+
+変数:
+* `d` — 成功した変換の結果
+* `w` — 読み取りの警告 -/
+theorem render_warns (d : Delivered) (w : Adapter.Warning) (h : w ∈ d.warnings) :
+    ∃ before after, d.render = before ++ ("* " ++ commentSafe (w.about ++ ": " ++ w.confirm) ++ "\n") ++ after := by
+  have hj : ∀ (l : List String) (x : String), x ∈ l → ∃ a b, String.join l = a ++ x ++ b := by
+    intro l x hx
+    obtain ⟨u, v, rfl⟩ := List.append_of_mem hx
+    exact ⟨String.join u, String.join v, by simp [String.join_append, String.join_cons, String.append_assoc]⟩
+  have left : ∀ (x u t : String), (∃ a b, t = a ++ x ++ b) → ∃ a b, u ++ t = a ++ x ++ b := by
+    rintro x u t ⟨a, b, rfl⟩; exact ⟨u ++ a, b, by simp only [String.append_assoc]⟩
+  have right : ∀ (x u t : String), (∃ a b, t = a ++ x ++ b) → ∃ a b, t ++ u = a ++ x ++ b := by
+    rintro x u t ⟨a, b, rfl⟩; exact ⟨a, b ++ u, by simp only [String.append_assoc]⟩
+  have here := hj (d.toConfirm.map fun x => "* " ++ commentSafe x ++ "\n") _
+    (List.mem_map_of_mem (List.mem_append_right _ (List.mem_map_of_mem (f := fun w : Adapter.Warning => w.about ++ ": " ++ w.confirm) h)))
+  unfold Delivered.render
+  repeat (first | with_reducible exact left _ _ _ here | apply right)
 
 end Flowtract.Translate

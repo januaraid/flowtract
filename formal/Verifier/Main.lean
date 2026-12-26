@@ -5,6 +5,7 @@ import Verifier.Facts
 import Verifier.Instructions
 import Flowtract.SelfDescription
 import Verifier.Authoring
+import Verifier.TextNames
 import Verifier.SavedResults
 import Generator.Formal
 import Generator.Contracts
@@ -40,9 +41,9 @@ judgement:
 
 * the operations it serves: `verify`; `check --artifact requirement` (structure only: no
   compiled artifact is read and no proof is looked at); `check --artifact proof`;
-  `instruct --task prove` for a pipeline. Another task of `instruct`, `instruct` without a
-  project or a pipeline, and the option `--requirements` (a specification outside the
-  project) end as outside the supported range (4);
+  `instruct --task prove` for a pipeline; `instruct --task formalize`, `amend` and
+  `repair --artifact requirement` for a project. `repair --artifact proof` and the option
+  `--requirements` (a specification outside the project) end as outside the supported range (4);
 * a project whose compiled modules cannot be loaded: failure of the tool (5); a constant
   of the requirement systems or of the evidence that is missing or not a literal: unusable
   input (3); no requirement system, or more than one, for the target: unusable input (3);
@@ -356,6 +357,11 @@ in the text report (`Verify.oneLine`), each such character is written as the two
 Inside a JSON document the message is a string and is left as it is. -/
 def firstLine (message : String) : String := Verify.oneLine message
 
+/-- What `instruct` adds to its message where it only prints: that no file was written, and how to get
+them. `files` names what `--out` would write. -/
+def printedOnly (files : String) : String :=
+  "note: printed only; no file was written. --out <dir> writes " ++ files ++ ".\n"
+
 /-- An end without a report: the first line and one line of detail on the standard error;
 with `--format json` also the document `endDocument` on the standard output. -/
 def endOf (sh : Shape) (o : Cli.Outcome) (detail : String) (cause : String := "")
@@ -557,6 +563,8 @@ structure StepDoc where
   translate : Option Json
   /-- The build of the proofs failed: the step is `goalsStep`, and nothing is judged. -/
   proofsDoNotBuild : Bool := false
+  /-- What that build printed. -/
+  buildSaid : String := ""
 
 def strList (j : Json) (k : String) : Except String (List String) := do
   (← Reader.arrField j k).mapM fun
@@ -564,7 +572,7 @@ def strList (j : Json) (k : String) : Except String (List String) := do
     | _ => throw ("input document: key " ++ k ++ " is not an array of strings")
 
 def stepDoc (j : Json) : Except String StepDoc := do
-  Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "specificationFiles", "specificationIdentity", "translate", "proofsDoNotBuild"] j
+  Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "specificationFiles", "specificationIdentity", "translate", "proofsDoNotBuild", "buildSaid"] j
   let schema ← Reader.strField j "schema"
   if schema != "flowtract-verify-input/2" then throw ("input document: unknown schema " ++ schema)
   let t ← Reader.field j "tool"
@@ -593,7 +601,10 @@ def stepDoc (j : Json) : Except String StepDoc := do
            | none => pure none
            | some _ => do pure (some (← Reader.strField j "specificationIdentity"))
          translate := (j.getObjVal? "translate").toOption
-         proofsDoNotBuild := (j.getObjVal? "proofsDoNotBuild").toOption == some (.bool true) }
+         proofsDoNotBuild := (j.getObjVal? "proofsDoNotBuild").toOption == some (.bool true)
+         buildSaid := ← match (j.getObjVal? "buildSaid").toOption with
+           | none => pure ""
+           | some _ => Reader.strField j "buildSaid" }
 
 /-! ## The run -/
 
@@ -876,6 +887,21 @@ def identityOf (project : Project) (systemsConst : Name) (contracts schemas : Op
   try Facts.identity project.loaded systemsConst contracts (schemas.filter project.loaded.env.contains) (identityRoots project systems)
   catch _ => pure none
 
+/-- **What the requirement system alone decides about a run of a pipeline**, told as soon as the specification is built: there is no
+requirement system for the target, or `Verify.systemFault?` ends the run (`Verify.fault_of_systemFault`: the whole run would end
+in the same way). Constants that are not of this run or not of the specification are left to the step that judges, which says so. -/
+def systemEnd? (p : Plan) (cfg : ProjectIn) (project : Project) (systems : List Spec.System) : Option End := do
+  let own (c : Name) := (Kernel.moduleOf project.loaded.env c).any project.built.contains
+  if !p.pipeline || !own cfg.systems.toName then none
+  match Verify.systemFor p.target systems cfg.systems with
+  | .error e => some (unusable p.shape e)
+  | .ok s =>
+    if !(Facts.namedConstants s []).all own then none
+    let o ← Verify.systemFault? (Facts.shapes project.loaded s) s
+    some (endOf p.shape o (match o with
+      | .input (.artifact d) => d
+      | _ => ""))
+
 /-- The mode `--specification-files`: after the first phase of the build (the
 specification without the proofs), the compiled files that are read as the specification
 and the identification of what is read as the specification (`identity`; the empty text if
@@ -895,7 +921,9 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
     let systemsConst := doc.project.systems.toName
     let identity ← match Project.readSystems project.loaded.env systemsConst with
       | .error _ => pure ""
-      | .ok systems => do pure (((← identityOf project systemsConst doc.project.contractsConst doc.project.schemasConst systems).map (·.value)).getD "")
+      | .ok systems => do
+        if let some e := systemEnd? p doc.project project systems then return .ok (finalJ e)
+        pure (((← identityOf project systemsConst doc.project.contractsConst doc.project.schemasConst systems).map (·.value)).getD "")
     return .ok (Json.mkObj
       [ ("schema", .str stepSchema), ("kind", "files"), ("identity", .str identity),
         ("files", .arr (project.specificationFiles.map fun f =>
@@ -1007,7 +1035,7 @@ def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : N
                    [("usable", .bool package.usable), ("files", strs [packageFile, instructionsFile])]
                else "" }
   else
-    return { exit := Cli.exitCode .delivered, stderr := message
+    return { exit := Cli.exitCode .delivered, stderr := message ++ printedOnly "the instructions and the work package"
              stdout := if p.format == .json then packageText else instructions }
 
 /-- The goals module of a run as `instruct` writes it. The marker line carries the hash of the
@@ -1032,8 +1060,9 @@ def goalsOnDisk (cfg : ProjectIn) (i : Verify.Input) : IO (Option Verify.GoalsOn
                   else Verify.firstDifference 1 here run.tail }
 
 /-- **The step after a build of the proofs that failed** (member `proofsDoNotBuild` of the
-document): only whether the goals module of the project is the one of this run, as a sentence.
-It judges nothing; where it cannot be told, the text is empty. -/
+document): whether the goals module of the project is the one of this run, as a sentence; where it
+cannot be told, the text is empty. Where it is the one of this run and the build says that Lean reached a limit
+in that very module (`Verify.goalsLimit?`), the cause is a resource limit and not the input: the run ends with 5. -/
 def goalsStep (p : Plan) (doc : StepDoc) (t : Delivered) : IO Json := do
   let cfg := doc.project
   let answer (s : String) : Json :=
@@ -1045,7 +1074,12 @@ def goalsStep (p : Plan) (doc : StepDoc) (t : Delivered) : IO Json := do
     { translation := t, dialect := "", engine := "", declared := t.inputs, system := s, evidence := [], consts := []
       specDigest := "", facts := [], certificates := ⟨.no, .no, .no, .no, .no⟩
       projectSemantics := "", toolSemantics := "", toolVersions := [] }
-  return answer (firstLine (Verify.goalsModuleText false (← goalsOnDisk cfg i)))
+  let disk ← goalsOnDisk cfg i
+  match disk, Verify.goalsLimit? cfg.goals doc.buildSaid with
+  | some ⟨_, none⟩, some limit =>
+    let e := failed p.shape (Verify.goalsTooLargeText i cfg.goals (goalsSource cfg i) limit)
+    return Json.mkObj (([("schema", .str stepSchema), ("kind", "goalsTooLarge")] : List (String × Json)) ++ endMembers e)
+  | _, _ => return answer (firstLine (Verify.goalsModuleText false disk))
 
 /-- The run after the translation (if any): everything read from the project. -/
 def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
@@ -1170,10 +1204,11 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
     if Generator.Sha256.hex ((Schema.toJson declared).render ++ "\n").toUTF8 != t.constants.schemasSha256 then
       return unusable p.shape ("the declared schemas that this run loaded for its judgement (the constant " ++ cfg.schemas ++ ") are not the ones the SQL was converted with: they were changed in between. Nothing was verified") "specificationChanged"
     -- every constant of the goal terms of this run is inside that identification
-    let terms := Facts.termsOf (Verify.modelOf t) cfg.contractsConst
+    let r ← Facts.read l systemsConst s evidence identity.read
+    let unread := Verify.unreadOf t declared (Verify.lookedNames s r.consts)
+    let terms := Facts.termsOf (Verify.modelOf t unread) cfg.contractsConst
     if let some c := Facts.uncovered l identity terms then
       return failed p.shape ("the constant " ++ c.toString ++ ", which the proof goals of this run refer to, is not inside the identification of the specification; nothing was verified")
-    let r ← Facts.read l systemsConst s evidence identity.read
     let allNamed := (s.statements ++ s.assumptions).all l.env.contains
     let specDigest ← match r.specDigest with
       | some d => pure d
@@ -1201,6 +1236,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         dialect := (p.inv.get .dialect).getD ""
         engine := (p.inv.get .engine).getD ""
         declared
+        unread
         system := s
         evidence
         consts := r.consts
@@ -1210,7 +1246,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         projectSemantics := r.projectSemantics.getD "unavailable"
         toolSemantics := Digest.toolSemantics
         toolVersions }
-    let i := { i with aids := { goals := ← goalsOnDisk cfg i, states := if p.proofs then Facts.states l evidence else [], elsewhere := stated.length - evidence.length } }
+    let i := { i with aids := { goals := ← goalsOnDisk cfg i, states := if p.proofs then Facts.states l evidence else [], elsewhere := stated.length - evidence.length, titles := ← Facts.titles l (Facts.namedConstants s evidence) } }
     match mode with
     | .verify =>
       let o := Verify.outcome i
@@ -1283,7 +1319,9 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         | .otherColumns ds => some ds
         | _ => none).head?
       let notes := Verify.goalsNotes i ++ (differences.map fun ds =>
-        Verify.columnsHeadline ds ++ ". This difference is no defect of a proof: correct the SQL, or the stated columns if they are wrong").toList
+        Verify.columnsHeadline ds ++ ". This difference is no defect of a proof: correct the SQL, or the stated columns if they are wrong").toList ++
+        ((i.translation.readings.filter (·.apart)).map fun x => x.sentence ++ " " ++ "; ".intercalate x.lines) ++
+        Verify.unreadNotes i
       let problems := match o with
         | .checked _ => problems
         | .failed d => [d]
@@ -1333,7 +1371,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       let instructions := Instructions.text i package info moduleSource
       let message := firstLine ("WORK PACKAGE DELIVERED for " ++ target ++
         "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++
-        (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: " ++ "; ".intercalate (unavailableLines (some texts) package) ++ ".")) ++ "\n"
+        (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: " ++ "; ".intercalate (unavailableLines (some texts) package) ++ ".")) ++ "\n" ++
+        String.join ((Verify.plainNotes i).map fun x => firstLine ("note: " ++ x) ++ "\n")
       if p.out then
         -- as files, the work package and the instruction text carry the marker line of generated
         -- files too (`Effects.generatedAs`), so that the next run replaces all three while nobody has
@@ -1347,7 +1386,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
                        [("usable", .bool package.usable), ("files", strs [goalsFile, packageFile, instructionsFile])]
                    else "" }
       else
-        return { exit := Cli.exitCode .delivered, stderr := message
+        return { exit := Cli.exitCode .delivered, stderr := message ++ printedOnly ("the goals module (" ++ goalsFile ++ "), the instructions and the work package")
                  stdout := if p.format == .json then packageText else instructions }
 
 /-- One step. `error`: the document is not what the protocol says. -/

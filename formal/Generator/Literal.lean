@@ -39,10 +39,15 @@ def text (what : String) (e : Expr) : Except String String :=
   | .lit (.strVal s) => .ok s
   | e => notLiteral (what ++ ": a text") e
 
+/-- A number: a numeral as an author writes it (`OfNat.ofNat Nat 3 _`), or the bare literal inside one, which is what a numeral of
+another type (`UInt64`, `UInt8`, `Int`) is taken apart into. -/
 def number (what : String) (e : Expr) : Except String Nat :=
-  match (peel e).nat? with
-  | some n => .ok n
-  | none => notLiteral (what ++ ": a number") e
+  match peel e with
+  | .lit (.natVal n) => .ok n
+  | e =>
+    match e.nat? with
+    | some n => .ok n
+    | none => notLiteral (what ++ ": a number") e
 
 /-- A list literal; the element type argument is not looked at. -/
 partial def list (what : String) (e : Expr) : Except String (List Expr) :=

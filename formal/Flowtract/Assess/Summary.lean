@@ -22,7 +22,7 @@ open Flowtract.Adapter (Json)
 /-! ## What is counted -/
 
 /-- 意味: 1 つの機能についての件数。使っているノード、そのうち字面だけから分かったもの、妨げになって
-いるノード、その妨げを依存閉包に含む最終テーブル、使っているノードのうち、外部契約が意味を与えているもの。ノードの件数に、テストとアサーションは入れない。ただし、成果物の
+いるノード、その妨げを依存閉包に含む最終テーブル、使っているノードのうち、外部契約が意味を与えているもの。妨げになっているノードは、最終テーブルか、その依存閉包にあるものだけを数える（`NodeReport.blocking`）。ノードの件数に、テストとアサーションは入れない。ただし、成果物の
 欠陥については入れる。 -/
 structure FeatureCount where
   feature : Feature
@@ -94,6 +94,16 @@ def classCounts (ts : List TargetReport) : List (List Class × Nat) :=
 def summarised {sha : ByteArray → String} (b : Base sha) (r : Result) : List TargetReport :=
   if b.target.isSome then r.targets else r.targets.filter (·.final)
 
+/-- 意味: 集計する対象と、その依存閉包のノードの名前。ここに無いノード（どの最終テーブルも依存しない操作、dbt の `on-run-start` と `on-run-end`、
+使う側のクエリに書き込まれた ephemeral モデル、テスト）の妨げは、どの最終テーブルの妨げにもならない。 -/
+def underFinals {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  (summarised b r).flatMap fun t => t.name :: t.closure
+
+/-- 意味: ノード `n` の妨げのうち、最終テーブルの検証を妨げるもの。`under` は `underFinals` の名前の集まり。成果物の欠陥は、どのノードのものも、成果物の全体を
+断らせるので、必ず入る。 -/
+def NodeReport.blocking (under : Std.HashSet String) (n : NodeReport) : List Obstacle :=
+  if under.contains n.name then n.counted else n.counted.filter (·.cls == .defectiveInput)
+
 /-- 意味: 診断の対象の、外部の入力テーブル。全体の診断では、宣言されたソースのすべて。対象が指定されて
 いれば、対象とその依存先が依存するもの。 -/
 def externalInputs {sha : ByteArray → String} (b : Base sha) : List String :=
@@ -133,7 +143,8 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
   let syn := tally (nodes.flatMap fun n =>
     let found := (n.parts.filter (·.basis != .syntaxOnly)).flatMap (·.used)
     ((n.parts.filter (·.basis == .syntaxOnly)).flatMap (·.used)).eraseDups.filter (!found.contains ·))
-  let blocked := tally (r.nodes.flatMap fun n => (n.counted.map (·.feature)).eraseDups)
+  let under := Lookup.setOf (underFinals b r)
+  let blocked := tally (r.nodes.flatMap fun n => ((n.blocking under).map (·.feature)).eraseDups)
   let sets := finals.map fun t => (t.obstacles.map (·.feature)).eraseDups
   let blockedFinals := tally sets.flatten
   let inputs := inputTables b r
@@ -243,7 +254,7 @@ def Label.text : Label → String
   | .noObstacle => "noObstacle"
   | .counted => "counted"
   | .countedText =>
-    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
+    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
   | .defectiveNodes => "defectiveNodes"
   | .defects => "defects"
   | .defectsText =>

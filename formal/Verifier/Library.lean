@@ -1,14 +1,5 @@
 import Lean
-import Flowtract.Verify
-import Flowtract.GoogleSql.Core.Several
-import Flowtract.GoogleSql.Core.OneRow
-import Flowtract.GoogleSql.Core.Recur
-import Flowtract.Verify.Counterexample
-import Flowtract.Verify.Branches
-import Flowtract.GoogleSql.Core.Merge.Newest
-import Flowtract.GoogleSql.Core.Merge.Variable
-import Flowtract.GoogleSql.Core.Merge.Partitions
-import Flowtract.GoogleSql.Core.Merge.Snapshot
+import Flowtract.Verify.Toolbox
 import Flowtract.Spec
 import Verifier.Closure
 
@@ -39,7 +30,7 @@ with, and are part of the executable:
   the namespaces `Flowtract`, `Flowtract.Verify` and `Flowtract.GoogleSql.Core` open) — not as
   written, and never with a part of its proof.
 
-The instruction text prints less than these lists where a reader does not need it (`Item.isFunction`, `Item.isState`, `Item.isClock`); the
+The instruction text prints less than these lists where a reader does not need it (`Item.isFunction`, `Item.isCase`, `Item.isScript`, `Item.isState`, `Item.isClock`); the
 machine-readable work package has all of them.
 
 The selection is for the reader; it is not a definition of what a proof may use (a proof
@@ -87,7 +78,7 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 def goalRoots : List Name :=
   [``postGoal, ``successGoal, ``runGoal, ``satGoal, ``satShown, ``postRefutes, ``runRefutes,
     ``Program.postGoal, ``Program.successGoal, ``Program.runGoal, ``Program.satGoal, ``Program.satShown, ``Program.postRefutes, ``Program.runRefutes,
-    ``stateSatisfies]
+    ``stateSatisfies, ``everyRead, ``fixedRows, ``rowsOnlyAdded, ``unchanged, ``recordsBefore]
 
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/
@@ -100,11 +91,16 @@ def goalLemmas : List Name :=
     ``Runs.mono, ``postGoal_mono, ``runGoal_mono, ``satGoal_mono,
     -- a pipeline with cases
     ``Program.postGoal_parts, ``Program.runGoal_parts, ``stateSatisfies_holds, ``Program.after_every_run, ``Program.after_every_run_parts,
+    -- an input that several statements read
+    ``everyRead_holds, ``fixedRows_holds, ``rowsOnlyAdded_holds, ``unchanged_holds, ``unchanged_same, ``unchanged_added, ``unchanged_fixed, ``recordsBefore_holds, ``recordsBefore_apart,
     -- the premises can hold together
-    ``satShown_of_input, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
+    ``satShown_of_input, ``satShown_empty, ``satShown_computed, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
+    -- the parts of a query that `Lemmas` does not have
+    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.agg_mem, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.each_true, ``Expr.col_cell, ``Rel.den_typed,
+    ``Datum.optHasType_iff, ``Row.write_asIs, ``Fn.dateAt_ok,
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
-    ``Rel.rowwise_once, ``Rel.rowwise_once_map,
+    ``Rel.rowwise_once, ``Rel.rowwise_once_map, ``Rel.table_rows, ``Closure.Steps.fits, ``Decls.Fits.typed,
     -- recursions
     ``Rel.recur_all, ``Rel.recur_mem, ``Rel.recur_base, ``Rel.recur_step, ``Rel.recur_level, ``Rel.recur_ends, ``Rel.recur_risks,
 -- no failure, and what a query keeps of the rows it reads
@@ -118,29 +114,43 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
   [``Program.goals_by_branch, ``Program.goals_of_one, ``Closure.Steps.kept, ``Program.goals_by_node, ``Program.NodeShown, ``Program.Given, ``Stages.NodeSteps, ``Stages.Before, ``Closure.Steps.stored,
-    ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
+    ``restrictTo_eq, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
     ``Merge.Rules.upsert_rows,
-    ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
+    ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.Shape.result_length, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
-    -- a dbt microbatch, and partitions that are replaced
+    -- statements under a condition of a script, variables, a dbt microbatch, and partitions that are replaced
+    ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Rel.single_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach, ``Rel.variable_select, ``Rel.count_rows, ``Expr.div_errs,
     ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.inWindow_some, ``Partitions.declared_step,
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
-    ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
+    ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
+    -- the variables and the loops of a script
+    ``Rel.holds_risks, ``Rel.asked_risks, ``Rel.asked_rows, ``Rel.next_risks, ``Rel.next_rows, ``Rel.nextRow_risks, ``Rel.nextRow_rows, ``Rel.value_risks, ``Rel.value_rows, ``Rel.ownRow_risks, ``Rel.ownRow_rows,
     -- a dbt snapshot
-    ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.noEnd_eval,
-    ``Merge.part_sublist, ``eq_alike]
+    ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.insertIf_absent, ``Snapshot.insertIf_iff, ``Snapshot.endIf_iff, ``Snapshot.noEnd_eval, ``Snapshot.noEndOf_eval, ``Snapshot.idOf_eval, ``Snapshot.recordId_inj, ``Snapshot.new_apart,
+    ``Snapshot.one_open, ``Merge.part_sublist, ``eq_alike]
 
 open Flowtract.GoogleSql.Core in
 /-- The lemmas about the current date and time, shown where a statement uses them. -/
 def clockLemmas : List Name :=
-  [``Clock.InService.today, ``Clock.InService.near, ``Clock.InService.sub, ``Clock.InService.add, ``Clock.InService.dateAt]
+  [``Clock.InService.today, ``Clock.InService.near, ``Clock.InService.sub, ``Clock.InService.add, ``Clock.InService.subDays, ``Clock.InService.addDays, ``Clock.InService.dateAt, ``MomentsFit.before]
 
 /-- Said of statements that use the current date or time only. -/
 def Item.isClock (x : Item) : Bool := clockLemmas.any (·.toString == x.name)
 
+/-- Said of every pipeline with cases, also of one in which no table keeps its content. -/
+def Item.isCase (x : Item) : Bool := ["Flowtract.Verify.Program.goals_of_one", "Flowtract.Verify.Closure.Steps.kept"].contains x.name
+
+/-- Said of the variables, conditions and loops of a script only. -/
+def Item.isScript (x : Item) : Bool :=
+  ["Variable", "Loop", "Asserts"].any (x.modul == "Flowtract.GoogleSql.Core.Merge." ++ ·) || x.name.endsWith "Steps.gated" ||
+    ["withVar", "alone", "fieldOf", "assigned", "assigned_risks", "assigned_rows", "single_rows"].any (x.name == "Flowtract.GoogleSql.Core.Rel." ++ ·)
+
 /-- Said of tables that keep their content only. -/
 def Item.isState (x : Item) : Bool :=
-  x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." || x.modul == "Flowtract.Verify.Branches" || stateLemmas.any (·.toString == x.name)
+  !x.isCase && !x.isScript &&
+    (x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." && x.modul != "Flowtract.GoogleSql.Core.Merge.Rows" ||
+      (x.modul == "Flowtract.Verify.Branches" && !["Flowtract.Verify.satShown_empty", "Flowtract.Verify.satShown_computed"].contains x.name) ||
+      stateLemmas.any (·.toString == x.name))
 
 /-- The module of the supporting lemmas. -/
 def lemmasModule : Name := `Flowtract.GoogleSql.Core.Lemmas
@@ -174,7 +184,8 @@ open Flowtract in
 requirement system, the statement of a requirement and of an assumption, the columns of the
 final table, the declared schema of an input table, the evidence, and a contract with the usual clauses. -/
 def authorRoots : List Name :=
-  [``Spec.System, ``ReqDef, ``AssumptionDef, ``Verify.stateSatisfies, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
+  [``Spec.System, ``ReqDef, ``AssumptionDef, ``Verify.stateSatisfies, ``Verify.everyRead, ``Verify.fixedRows,
+    ``Verify.rowsOnlyAdded, ``Verify.unchanged, ``Verify.recordsBefore, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
     ``GoogleSql.Core.Clause.eachRow, ``GoogleSql.Core.Clause.notNull, ``GoogleSql.Core.Clause.floatBetween,
     ``GoogleSql.Core.Clause.intBetween, ``GoogleSql.Core.Clause.never, ``GoogleSql.Core.Clause.anyNull,
     ``GoogleSql.Core.Clause.noNullElement]

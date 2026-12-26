@@ -17,11 +17,56 @@ open Core (Value Err SqlType Each Row)
 section
 variable {M : Meaning} {T T' : Tables} {p q : String → Bool} {σ τ : String → String}
 
-theorem Command.ev_rename (hT : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) {c : Command} (hc : c.only p = true) {res} :
-    Command.Ev M T c res ↔ Command.Ev M T' (c.rename σ) res := by
+theorem Command.rename_kept {c : Command} : (c.rename σ).kept = c.kept.map (·.map (·.rename σ)) := by
+  cases c with
+  | set ns q =>
+    simp only [Command.rename, Command.kept, Option.map_some, List.map_map]
+    show some (((ns.map σ).zip q.output).map _) = _
+    rw [List.zip_map_left, List.map_map]; rfl
+  | _ => rfl
+
+theorem Command.ev_rename (hT : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) : ∀ {c : Command}, c.only p = true → ∀ {res},
+    (Command.Ev M T c res ↔ Command.Ev M T' (c.rename σ) res) := by
   have put : ∀ {ts E F r}, (∀ res, E res ↔ F res) → (Put ts E r ↔ Put ts F r) := fun h => exists_congr fun _ => and_congr_left fun _ => h _
   have hq : ∀ {q : Stmt}, q.scan.only p = true → ∀ res, Stmt.Ev M T q res ↔ Stmt.Ev M T' (q.rename σ) res := fun h _ => Stmt.ev_rename hT hb h
-  cases c with
+  intro c hc res
+  induction c generalizing res with
+  | gated f c ih =>
+    simp only [Command.only, Bool.and_eq_true, List.all_eq_true] at hc
+    have hf := hT.1 f hc.1.1
+    have half : ∀ {T T' : Tables} {ρ : String → String} {ts : List Target} {r}, (∀ t ∈ ts, ∀ r, Put t.types (Stmt.Ev M T t.all) r → Put t.types (Stmt.Ev M T' (t.rename ρ).all) r) →
+        Unmoved M T ts r → Unmoved M T' (ts.map (·.rename ρ)) r := by
+      intro T T' ρ ts r ht h
+      induction h with
+      | nil => exact .nil
+      | cons h1 _ ih => exact .cons (ht _ (.head _) _ h1) (ih fun t h => ht t (.tail _ h))
+      | err h1 => exact .err (ht _ (.head _) _ h1)
+      | later h1 _ ih => exact .later (ht _ (.head _) _ h1) (ih fun t h => ht t (.tail _ h))
+    have back : ∀ {ts : List Target} {r}, (∀ t ∈ ts, ∀ r, Put t.types (Stmt.Ev M T' (t.rename σ).all) r → Put t.types (Stmt.Ev M T t.all) r) →
+        Unmoved M T' (ts.map (·.rename σ)) r → Unmoved M T ts r := by
+      intro ts
+      induction ts with
+      | nil => intro r _ h; cases h; exact .nil
+      | cons t ts ih =>
+        intro r ht h
+        cases h with
+        | cons h1 h2 => exact .cons (ht _ (.head _) _ h1) (ih (fun t h => ht t (.tail _ h)) h2)
+        | err h1 => exact .err (ht _ (.head _) _ h1)
+        | later h1 h2 => exact .later (ht _ (.head _) _ h1) (ih (fun t h => ht t (.tail _ h)) h2)
+    have all : ∀ {ts}, c.kept = some ts → ∀ t ∈ ts, ∀ r, Put t.types (Stmt.Ev M T t.all) r ↔ Put t.types (Stmt.Ev M T' (t.rename σ).all) r := fun hk t ht r =>
+      put (hq (q := t.all) (by simpa only [Target.all, Target.scan, Scan.only] using hc.2 t (by rw [hk]; exact ht)))
+    constructor <;> intro h1
+    · cases h1 with
+      | taken h1 h2 h3 => exact .taken ((hf _).1 h1) h2 ((ih hc.1.2).1 h3)
+      | shut h1 h2 h3 h4 => exact .shut ((hf _).1 h1) h2 (Command.rename_kept.trans (by rw [h3]; rfl)) (half (fun t h r => (all h3 t h r).1) h4)
+      | flagErr h1 => exact .flagErr ((hf _).1 h1)
+    · cases h1 with
+      | taken h1 h2 h3 => exact .taken ((hf _).2 h1) h2 ((ih hc.1.2).2 h3)
+      | shut h1 h2 h3 h4 =>
+        rw [Command.rename_kept] at h3
+        obtain ⟨ts, h5, rfl⟩ := Option.map_eq_some_iff.1 h3
+        exact .shut ((hf _).2 h1) h2 h5 (back (fun t h r => (all h5 t h r).2) h4)
+      | flagErr h1 => exact .flagErr ((hf _).2 h1)
   | dml t d =>
     simp only [Command.only, Bool.and_eq_true] at hc
     have h : ∀ {r}, Dml.Put M (.mk T []) t d r ↔ Dml.Put M (.mk T' []) (t.rename σ) (d.rename σ) r := put fun _ => Dml.ev_rename hT hb hc.1 hc.2
@@ -38,7 +83,7 @@ theorem Command.ev_rename (hT : SameTables p σ T T') (hb : ∀ n, p n = true �
     constructor <;> intro h1 <;> cases h1 with
     | set h1 => first | exact .set (h.1 h1) | exact .set (h.2 h1)
     | setErr h1 => first | exact .setErr (h.1 h1) | exact .setErr (h.2 h1)
-  | query q =>
+  | query _ q =>
     have h := fun {r} => put (ts := q.types) (r := r) (hq hc)
     constructor <;> intro h1 <;> cases h1 with
     | query h1 => first | exact .query (h.1 h1) | exact .query (h.2 h1)
@@ -52,7 +97,21 @@ theorem Command.ev_rename (hT : SameTables p σ T T') (hb : ∀ n, p n = true �
   | empty | drop => constructor <;> intro h1 <;> cases h1 <;> constructor
 
 theorem Command.rename_only (hq : ∀ n, p n = true → q (σ n) = true) {c : Command} (hc : c.only p = true) : (c.rename σ).only q = true := by
-  cases c with
+  induction c with
+  | gated f c ih =>
+    simp only [Command.only, Bool.and_eq_true] at hc
+    simp only [Command.rename, Command.only, Bool.and_eq_true]
+    refine ⟨⟨hq _ hc.1.1, ih hc.1.2⟩, ?_⟩
+    have h := hc.2
+    rw [List.all_eq_true] at h ⊢
+    intro t ht
+    rw [Command.rename_kept] at ht
+    cases hk : c.kept with
+    | none => rw [hk] at ht; cases ht
+    | some ts =>
+      rw [hk] at ht h
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
+      exact hq _ (h u hu)
   | dml t d =>
     simp only [Command.only, Bool.and_eq_true] at hc
     simp only [Command.rename, Command.only, Bool.and_eq_true]
@@ -60,8 +119,15 @@ theorem Command.rename_only (hq : ∀ n, p n = true → q (σ n) = true) {c : Co
   | create | set | assert | query => exact Scan.rename_only hq _ hc
   | empty | drop => rfl
 
-theorem Command.rename_writes {c : Command} : (c.rename σ).writes.length = c.writes.length := by cases c <;> rfl
-theorem Command.rename_types {c : Command} : (c.rename σ).types = c.types := by cases c <;> rfl
+theorem Command.rename_writes {c : Command} : (c.rename σ).writes.length = c.writes.length := by
+  induction c with
+  | gated _ _ ih => exact ih
+  | set => exact List.length_map ..
+  | _ => rfl
+theorem Command.rename_types {c : Command} : (c.rename σ).types = c.types := by
+  induction c with
+  | gated _ _ ih => exact ih
+  | _ => rfl
 
 end
 
@@ -78,6 +144,7 @@ structure Keeps (T : Tables) (its0 : List (String × Item)) (start s : Names) (s
   has : ∀ n c, st.lookup n = some c → s.has.lookup n = some c.isSome
   typed : ∀ n ts, s.types.lookup n = some ts → (s.cur.lookup n).isSome = true ∧ (∀ q, its.lookup (s.now n) ≠ some (.view q)) ∧
     ∀ m, Fits ts (seen T m its (s.now n))
+  made : ∀ n ∈ s.made, ∃ m rows, s.cur.lookup n = some m ∧ its.lookup m = some (.table rows)
   used : ∀ c ∈ s.cur, c.2 ∈ s.used
   nodup : (s.cur.map (·.2)).Nodup
 
@@ -275,6 +342,15 @@ theorem Keeps.write (h : Keeps T its0 start s st its) {c : Command} {version : S
       have h10 := h.now_new hf (.inl h6)
       rw [h9, c2, hk, hlow h10]
       exact ⟨h6, h7, fun m l h11 => h8 m l ((hseen h10).1 h11)⟩
+  · intro n hn
+    cases hk : ks.find? (fun k => k.1 = n) with
+    | some k => exact ⟨version k.1, k.2.2, by rw [c2, hk], hrow k (List.mem_of_find?_eq_some hk)⟩
+    | none =>
+      have h5 : n ∉ c.writes := fun h5 => by
+        obtain ⟨k, h6, h7⟩ := List.mem_map.1 (h1 ▸ h5)
+        simpa [h7] using List.find?_eq_none.1 hk k h6
+      obtain ⟨m, rows, h6, h7⟩ := h.made n ((List.mem_append.1 hn).resolve_left h5)
+      exact ⟨m, rows, by rw [c2, hk]; exact h6, by rw [hlow fun h8 => hf _ h8 (h.used _ (lookup_in h6))]; exact h7⟩
   · intro a ha
     simp only [Names.after] at ha ⊢
     rcases List.mem_append.1 ha with ha | ha
@@ -338,22 +414,58 @@ theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : St
     exact fun h3 => h2 (List.mem_append_right _ h3)
   have hev : ∀ {res}, Command.Ev (M m) (st.tables (before T its0 start (M m))) c res ↔ Command.Ev (M m) (seen T (M m) its) c' res :=
     Command.ev_rename (p := s.reads new) (τ := s.back) ⟨fun n hn r => hk.same n (hr hn).2 (M m) r, wr, wn⟩ (fun n hn => hk.back hn) w3
-  have hdml : ∀ t d, c' = .dml t d → (∀ q, its.lookup t.name ≠ some (.view q)) ∧ t.Settled (M m) (.mk (seen T (M m) its) []) := by
-    intro t d he
-    change c.rename s.now = _ at he
-    cases c with
-    | dml t0 d0 =>
-      injection he with he1 he2
-      subst he1; subst he2
+  have hdml : ∀ t d, (c' = .dml t d ∨ ∃ f, c' = .gated f (.dml t d)) → (∀ q, its.lookup t.name ≠ some (.view q)) ∧ t.Settled (M m) (.mk (seen T (M m) its) []) := by
+    have one : ∀ {t0 d0}, (Command.dml t0 d0).fits s = true → ((Command.dml t0 d0).rename s.now).sound = true →
+        (∀ q, its.lookup (s.now t0.name) ≠ some (.view q)) ∧ (t0.rename s.now).Settled (M m) (.mk (seen T (M m) its) []) := by
+      intro t0 d0 w1 w2
       obtain ⟨_, h2, h3⟩ := hk.typed t0.name t0.types (by simpa [Command.fits] using w1)
       simp only [Command.rename, Command.sound, Bool.and_eq_true] at w2
       exact ⟨h2, settled_of (Target.sound_iff.1 w2.1) (h3 _)⟩
+    rintro t d (he | ⟨f, he⟩) <;> change c.rename s.now = _ at he
+    · cases c with
+      | dml t0 d0 => cases he; exact one w1 w2
+      | _ => cases he
+    · cases c with
+      | gated f0 c0 =>
+        cases c0 with
+        | dml t0 d0 =>
+          cases he
+          simp only [Command.fits, Bool.and_eq_true] at w1
+          change (Command.gated _ _).sound = true at w2
+          simp only [Command.sound, Bool.and_eq_true] at w2
+          exact one (by simpa [Command.fits] using w1.1.2) w2.1
+        | _ => cases he
+      | _ => cases he
+  have hflag : ∀ f d, c' = .gated f d → ∃ rows, its.lookup f = some (.table rows) := by
+    intro f d he
+    change c.rename s.now = _ at he
+    cases c with
+    | gated f0 c0 =>
+      cases he
+      simp only [Command.fits, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at w1
+      obtain ⟨m, rows, h1, h2⟩ := hk.made f0 w1.1.1.1
+      exact ⟨rows, by rw [Names.now_cur h1]; exact h2⟩
+    | _ => cases he
+  have hkt : ∀ f d, c' = .gated f d → ∀ t ∈ d.kept.getD [], ∀ q, its.lookup t.name ≠ some (.view q) := by
+    intro f d he t ht
+    change c.rename s.now = _ at he
+    cases c with
+    | gated f0 c0 =>
+      cases he
+      simp only [Command.fits, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at w1
+      rw [Command.rename_kept] at ht
+      cases h1 : c0.kept with
+      | none => rw [h1] at ht; cases ht
+      | some ts =>
+        rw [h1] at ht w1
+        obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
+        exact (hk.typed u.name u.types (w1.2 u hu)).2.1
     | _ => cases he
   have hcar := command_carries (its := its) (T := T) hP (c := c') (vers := vers) (h := h) w2 (fun n q he => by
       change c.rename s.now = _ at he
       cases c <;> first | exact hd _ _ rfl | cases he)
     (by rw [Command.rename_writes]; exact List.length_map ..) w4
-    (Command.rename_only (p := s.reads new) (fun n hn => by have := (hr hn).1; simpa [new, c', vers] using this) w3) (by have := (hr wr).1; rwa [wn] at this) hdml
+    (Command.rename_only (p := s.reads new) (fun n hn => by have := (hr hn).1; simpa [new, c', vers] using this) w3) (by have := (hr wr).1; rwa [wn] at this) hflag hkt hdml
   have hrun : c.runs (start.has.lookup ·) st := (runs_iff hd).2 fun n md p h1 => (hc n md p h1).imp id fun h2 h3 => (by rw [hk.there, h2] at h3; cases h3)
   have keep : ∀ {rs extra}, Command.Ev (M m) (seen T (M m) its) c' (.ok rs) → Extra new vers rs extra →
       Keeps T its0 start (s.after c vers new) (c.writes.zip (rs.map some) ++ st) (extra ++ its) := by
@@ -387,7 +499,7 @@ theorem Keeps.drop (h : Keeps T its0 start s st its) (n : String) : Keeps T its0
   have hne : ∀ {α : Type} {a : α} {l : List (String × α)} {k : String}, k ≠ n → ((n, a) :: l).lookup k = l.lookup k := by
     intro α a l k hk; rw [List.lookup_cons, beq_eq_false_iff_ne.2 hk]
   have heq : ∀ {α : Type} {a : α} {l : List (String × α)}, ((n, a) :: l).lookup n = some a := by intro α a l; simp [List.lookup]
-  refine ⟨fun k hr m r => ?_, fun k rows h1 => ?_, fun k h1 => ?_, fun k c h1 => ?_, h.typed, h.used, h.nodup⟩
+  refine ⟨fun k hr m r => ?_, fun k rows h1 => ?_, fun k h1 => ?_, fun k c h1 => ?_, h.typed, h.made, h.used, h.nodup⟩
   · by_cases hk : k = n
     · subst hk; simp [Names.reads, heq] at hr
     · have h1 := h.same k (by simpa only [Names.reads, hne hk] using hr) m r
@@ -542,20 +654,20 @@ theorem script_nodes (hP : ∀ n, Helpers (M n)) {helpers : List String} {target
     ((∃ e, Nodes.Ev T M its ns (.error e)) ↔ ∃ st e, Run (st, some e)) := by
   intro Run
   have hspec : ∃ s', Script.steps (target :: helpers) [] target final 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
-      (∀ c ∈ start.cur, c.2 ∈ start.used ∧ c.2 ≠ final) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ s'.cur.lookup target = some final ∧
+      (∀ c ∈ start.cur, c.2 ∈ start.used ∧ c.2 ≠ final) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧ s'.cur.lookup target = some final ∧
       s'.has.lookup target ≠ some false := by
     unfold Script.nodes at h
     simp only [bind, Except.bind, noScript, refuse] at h
     repeat' split at h
     all_goals first | (cases h; done) | skip
-    rename_i h1 _ v h2 h3 h4
+    rename_i h1 _ v h2 h3 h4 _
     cases h
-    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem, bne_iff_ne] at h1
-    exact ⟨_, h2, h1.1.1, h1.1.2, h1.2, Classical.not_not.1 h3, h4⟩
-  obtain ⟨s', h1, h2, h3, h4, h5, h6⟩ := hspec
+    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem, bne_iff_ne, List.isEmpty_iff] at h1
+    exact ⟨_, h2, h1.1.1.1, h1.1.1.2, h1.1.2, h1.2, Classical.not_not.1 h3, h4⟩
+  obtain ⟨s', h1, h2, h3, h4, hm, h5, h6⟩ := hspec
   have hk : Keeps T its start start [] its :=
     ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
-      fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, fun c hc => (h3 c hc).1, h2⟩
+      fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, fun c hc => (h3 c hc).1, h2⟩
   have hfin : ∀ {st its'}, Keeps T its start s' st its' → ∃ rows, st.lookup target = some (some rows) ∧ its'.lookup final = some (.table rows) := by
     intro st its' hk
     cases h7 : st.lookup target with
@@ -610,7 +722,7 @@ theorem script_tables (hP : ∀ n, Helpers (M n)) {others : List (String × Stri
     ((∃ e, Nodes.Ev T M its ns (.error e)) ↔ ∃ st e, Run (st, some e)) := by
   intro Run outs
   have hspec : Script.steps (target :: others.map (·.1)) others target target 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
-      (∀ c ∈ start.cur, c.2 ∈ start.used) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧
+      (∀ c ∈ start.cur, c.2 ∈ start.used) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧
       ∀ o ∈ (target, target) :: others, start.cur.lookup o.1 = none := by
     unfold Script.tables at h
     simp only [bind, Except.bind, noScript, refuse] at h
@@ -618,12 +730,16 @@ theorem script_tables (hP : ∀ n, Helpers (M n)) {others : List (String × Stri
     · cases h
     · rename_i h1
       simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem,
-        Option.isNone_iff_eq_none] at h1
-      exact ⟨h, h1.1.1.1, h1.1.1.2, h1.1.2, h1.2⟩
-  obtain ⟨h1, h2, h3, h4, h5⟩ := hspec
+        Option.isNone_iff_eq_none, List.isEmpty_iff] at h1
+      split at h
+      · cases h
+      rename_i v h2
+      split at h <;> cases h
+      exact ⟨h2, h1.1.1.1.1, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2⟩
+  obtain ⟨h1, h2, h3, h4, hm, h5⟩ := hspec
   have hk : Keeps T its start start [] its :=
     ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
-      fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, h3, h2⟩
+      fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, h3, h2⟩
   have hfin : ∀ {st its'}, Keeps T its start s' st its' → SameRows outs st its' := by
     intro st its' hk o ho
     obtain ⟨h6, h7⟩ := List.mem_filter.1 ho

@@ -161,34 +161,6 @@ theorem call_settled {f : Fn} {t : Ty} {as : List Expr} {vs : List Value} {op : 
     simp only [meaning, h1, h2]
     exact ⟨op, by simp only [calledFor, h3]; exact h4, hv.symm⟩
 
-/-- 意味: IF の条件の値が 1 つに決まるとき、IF に許される結果は、選ばれた側に許される結果と同じである。 -/
-private theorem if_ev {M : Meaning} {f : Fn} {t : Ty} {c a b : Expr} {v : Value} (hf : f.name = "GoogleSQL:if") (ha : ∀ {p}, ¬ Apart M c p) (ha' : ∀ {p}, ¬ Apart M a p)
-    (hb' : ∀ {p}, ¬ Apart M b p) (hc : Settled M x o r c v) (hb : v.isBoolish = true) {res : Except Err Value} :
-    Expr.Ev M x o r (.call f t [c, a, b]) res ↔ Expr.Ev M x o r (if v = some (.bool true) then a else b) res := by
-  constructor
-  · intro h
-    cases h with
-    | call h _ _ | callErr h _ | callForm h _ _ => rw [hf] at h; exact absurd (by decide) h
-    | conn h _ _ => rcases h with ⟨h, -⟩ | ⟨h, -⟩ <;> (first | unfold isAnd at h | unfold isOr at h) <;> rw [hf] at h <;> exact absurd h (by decide)
-    | connBad h _ _ _ => rcases h with h | h <;> (first | unfold isAnd at h | unfold isOr at h) <;> rw [hf] at h <;> exact absurd h (by decide)
-    | ifTrue _ h1 h2 => cases (hc _).1 h1; simpa using h2
-    | ifElse _ h1 h2 h3 => cases (hc _).1 h1; rwa [ite_eq_right h2]
-    | ifErr _ h1 => cases (hc _).1 h1
-    | ifBad _ h1 h2 => cases (hc _).1 h1; rw [hb] at h2; cases h2
-    | caseNo h _ | caseWith h _ _ | caseErr h _ => rw [hf] at h; exact absurd h (by decide)
-    | first h _ => rcases h with h | h <;> rw [hf] at h <;> exact absurd h (by decide)
-    | early _ h1 h2 _ =>
-      have := (List.mem_filter.1 h1).1
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at this
-      rcases this with rfl | rfl | rfl
-      · exact (ha h2).elim
-      · exact (ha' h2).elim
-      · exact (hb' h2).elim
-  · intro h
-    split at h
-    · rename_i hv; subst hv; exact .ifTrue hf ((hc _).2 rfl) h
-    · rename_i hv; exact .ifElse hf ((hc _).2 rfl) hv h
-
 /-! ## What the expression says -/
 
 section
@@ -435,17 +407,17 @@ theorem cond_ev (h : Free D) {a : Aging} (ha : a.fits = true) {c : Col} {b : Boo
   have i3 := still_when (still_lt h (still_reached h (a := a)) (still_start h (a := a) (c := c))) st sc
   have i2 := still_when (still_le h s1 (b := .lit dTy (.date lastDay) false 0) nofun) i3 sc
   have htrue : ∀ {res}, Expr.Ev (meaning D w node) x o r (boolLit b) res ↔ res = .ok (some (.bool b)) := (lit_settled rfl _)
-  rw [cond, when, if_ev rfl (still_le h (a := .lit dTy (.date firstDay) false 0) nofun s1 _) (i2 _) (sc _) c1 (boolish _)]
+  rw [cond, when, if_ev_settled rfl (still_le h (a := .lit dTy (.date firstDay) false 0) nofun s1 _) (i2 _) (sc _) c1 (boolish _)]
   unfold stays
   cases hm : moment v with
   | none => simp [hcoin]
   | some t =>
     simp only [Option.map_some, Option.bind_some]
     by_cases h1 : firstDay ≤ t / Core.dayMicros
-    · rw [ite_eq_left (by simp [h1]), when, if_ev rfl (still_le h s1 (b := .lit dTy (.date lastDay) false 0) nofun _) (i3 _) (sc _) c2 (boolish _)]
+    · rw [ite_eq_left (by simp [h1]), when, if_ev_settled rfl (still_le h s1 (b := .lit dTy (.date lastDay) false 0) nofun _) (i3 _) (sc _) c2 (boolish _)]
       by_cases h2 : t / Core.dayMicros ≤ lastDay
       · simp only [hm, Option.map_some, Option.bind_some]
-        rw [ite_eq_left (by simp [h2]), when, if_ev rfl (still_lt h (still_reached h) (still_start h) _) (st _) (sc _) c3 (boolish _)]
+        rw [ite_eq_left (by simp [h2]), when, if_ev_settled rfl (still_lt h (still_reached h) (still_start h) _) (st _) (sc _) c3 (boolish _)]
         have h1' : firstDay * Core.dayMicros ≤ t := by simp only [Core.dayMicros] at *; omega
         have h2' : t < (lastDay + 1) * Core.dayMicros := by simp only [Core.dayMicros] at *; omega
         by_cases h3 : Core.timestampMin ≤ w.env.now + (slack - a.kept) ∧ w.env.now + (slack - a.kept) ≤ Core.timestampMax

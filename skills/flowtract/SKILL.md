@@ -48,7 +48,7 @@ For this no Lean project, no requirement and no proof is needed. `flowtract asse
 steps from the project to the report with every option; `flowtract describe` prints them too. If this
 file disagrees with them, they win.
 
-**Install** (skip it if `flowtract --version` answers and `flowtract --help` works):
+**Install** (skip it if `flowtract describe` answers; `--version` and `--help` answer before `flowtract setup`, too):
 
 1. Find the system: Windows x86_64, Linux x86_64 or macOS arm64. Others have no build; say so.
 2. Tell the user what will be installed and where, and that the Lean toolchain takes about 3 GB. Then use
@@ -69,7 +69,7 @@ file disagrees with them, they win.
 5. dbt: in the copy, with the environment variable DBT_SEND_ANONYMOUS_USAGE_STATS=False (otherwise dbt sends usage statistics and may write a file beside profiles.yml), dbt compile (it connects to the warehouse; no selection, no --empty; if profiles.yml lies in the user's project, name its directory with --profiles-dir and do not copy it), then copy the directory target to \<dir>/creation. Macros such as run_query, statement and dbt_utils.get_column_values run queries that read rows of tables while dbt compiles: look for them in the models, the macros and the packages first, and ask the user about them by name.
 6. dbt with incremental models (materialized incremental): instead of the one result, three are needed, compiled with the same options: of the creation (the incremental tables do not exist), of an update (they exist) and of a full refresh. Never drop a table or run the pipeline to get them. With the user's consent, add to the copy, in a directory of macro-paths, a file ft_state.sql with this one line: `{% macro is_incremental() %}{{ return(execute and model.config.materialized == 'incremental' and not should_full_refresh() and env_var('FT_STATE') == 'exists') }}{% endmacro %}` Then compile three times and copy the directory target after each: with FT_STATE=absent to \<dir>/creation, with FT_STATE=exists to \<dir>/incremental, with FT_STATE=exists and --full-refresh to \<dir>/full-refresh. Give them as --compiled, --compiled-incremental and --compiled-full-refresh. The answer then names the added macro in the warning macro_may_replace_builtin, as it should. A model that finds out in another way whether its table exists (dbt.is_incremental, adapter.get_relation, load_relation) still follows the warehouse: search for these and report them. Without the three results, give the first one only: the incremental models cannot be determined, the rest is diagnosed.
 7. Run flowtract assess without metadata. It needs no Lean project, no requirement and no connection, and lists the external input tables whose columns it has to know.
-8. Get the columns of those tables, and only these, as one JSON file. The diagnosis prints a query for INFORMATION_SCHEMA.COLUMNS (metadataQuery in the JSON form); bq show --format=json \<project>:\<dataset>.\<table> works too, several outputs as one JSON array. Never write a schema from memory or by guessing from the SQL.
+8. Get the columns of those tables, and only these, as one JSON file. The diagnosis prints a query for INFORMATION_SCHEMA.COLUMNS (metadataQuery in the JSON form); bq show --format=json \<project>:\<dataset>.\<table> works too, several outputs as one JSON array, and is the form to take at once for a table with a STRING inside a STRUCT: the query does not say the collation of such a STRING, and flowtract import-bq-schema, which makes the Lean declarations from the same file later, asks for it. Never write a schema from memory or by guessing from the SQL.
 9. Run the same command with --metadata \<file>, once as text and once with --format json. Repeat the two steps while a table is still listed as missing.
 10. Report: how many final tables are within the range, outside it and undetermined; for each obstacle the feature and the tables; what information is missing. Say that "within the range" means the SQL can be converted, not that anything is proved. Which table matters most is the user's decision.
 11. If something is to leave the organisation, make it with --summary counts or --summary presence: fixed words and numbers, no name and no SQL. The user reads it and decides.
@@ -87,11 +87,11 @@ file disagrees with them, they win.
   `flowtract import-bq-schema <Constant> < metadata.json` (the whole table resource, not the column
   list of `bq show --schema`; with the constant `<Module>.inputs` the output can replace the
   `Inputs.lean` of `flowtract init`), or put the output into another module of the project, name the constant under `schemas` in `[catalog]`, delete the metadata file. Never
-  transcribe a schema by hand.
+  transcribe a schema by hand, except for a table both forms are refused for (the message says so), and then have the user check it.
 - **Declare contracts of external functions and models** (`ML.PREDICT`, `ML.GENERATE_TEXT`, a user-defined
   function, …): only when the SQL calls processing that Flowtract gives no meaning. Write what its
   documentation says, by the rule `contractSaysWhatIsKnown` (`describe` prints it), and name the list under
-  `contracts` in `[catalog]`. A contract is a premise about processing outside the SQL: never write a
+  `contracts` in `[catalog]`; a module of its own has to be imported by one named under `specification` in `[verify]`. A contract is a premise about processing outside the SQL: never write a
   requirement, or the property a proof is missing, as a contract. Tell the user every contract and how to
   confirm it.
 - **Compile**: run `dataform compile --json` or `dbt compile` yourself. `dbt compile` connects to
@@ -112,7 +112,8 @@ file disagrees with them, they win.
   yourself where you need more (`instruct` takes none for this task). Ask the people
   who own the table what they need; the present SQL shows what the table does, not what it must do. The usual case is NULL (a row the
   `WHERE` drops because a column is NULL): ask what they want, and until then write it as a condition
-  without a proposition. Every condition gets a
+  without a proposition. Where several statements of a run
+  read one input, follow the rule `nameTheReading` (`describe` prints it). Every condition gets a
   usage scene (rule `describeByRole`). Then `flowtract check --artifact requirement --project <dir>
   --target <name>`, and `flowtract instruct --task repair --artifact requirement ...` if it reports
   problems.
@@ -138,8 +139,8 @@ file disagrees with them, they win.
   violation; `check --artifact proof` and `verify` check it. Say in `reference` whether it needs an early
   evaluation. Tell the user whether the SQL or the
   requirement looks wrong; they decide.
-- **Re-verify after a change of SQL**: compile again and run `flowtract verify`. Proofs that no
-  longer fit are reported; fix the proofs, never the requirement, unless its owner changes it.
+- **Re-verify after a change of SQL**: compile again, make the goals again (`flowtract instruct --task prove`
+  with the same `--out`), then run `flowtract verify`. Proofs that no longer fit are reported; fix the proofs, never the requirement, unless its owner changes it.
 - **Save and review**: `flowtract verify ... --save-result <directory outside the project>`, then
   `lake build` in the Lean project, `flowtract docs --requirements <the Lean project> --results <dir
   of saved results> <the pipeline options of

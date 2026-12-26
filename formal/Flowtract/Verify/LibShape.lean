@@ -62,6 +62,8 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
 @[simp] theorem Checkers.withLib_decls (c : Checkers) (L : ReqLib) : (c.withLib L).decls = c.decls := rfl
 @[simp] theorem Checkers.withLib_catalog (c : Checkers) (L : ReqLib) : (c.withLib L).catalog = c.catalog := rfl
 @[simp] theorem Checkers.withLib_graph (c : Checkers) (L : ReqLib) : (c.withLib L).graph = c.graph := rfl
+@[simp] theorem Checkers.withLib_inputOf (c : Checkers) (L : ReqLib) : (c.withLib L).inputOf = c.inputOf := rfl
+@[simp] theorem Checkers.withLib_unread (c : Checkers) (L : ReqLib) : (c.withLib L).unread = c.unread := rfl
 @[simp] theorem Checkers.withLib_outputColumns (c : Checkers) (L : ReqLib) : (c.withLib L).outputColumns = c.outputColumns := rfl
 @[simp] theorem Checkers.withLib_config (c : Checkers) (L : ReqLib) : (c.withLib L).config = c.config := rfl
 @[simp] theorem Checkers.withLib_semantics (c : Checkers) (L : ReqLib) : (c.withLib L).semantics = c.semantics := rfl
@@ -314,6 +316,10 @@ library.**
     assumptionRow (c.withLib c.lib.shape) = assumptionRow c := by
   funext x1 x2; unfold assumptionRow; simp
   cases c.lib.assume x2 <;> simp
+
+@[simp] theorem assumptionRowsOf_libShape (c : Checkers) :
+    assumptionRowsOf (c.withLib c.lib.shape) = assumptionRowsOf c := by
+  funext x1; simp only [assumptionRowsOf_eq, assumptionRow_libShape]
 
 @[simp] theorem closureExpectedTables_libShape (c : Checkers) :
     closureExpectedTables (c.withLib c.lib.shape) = closureExpectedTables c := by

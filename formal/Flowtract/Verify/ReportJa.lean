@@ -1,9 +1,12 @@
 import Flowtract.Adapter.Json
+import Flowtract.Adapter.Script
 import Flowtract.Translate.Render
 import Flowtract.GoogleSql.Tree.Zone
+import Flowtract.GoogleSql.Tree.Script.Inline
 import Flowtract.GoogleSql.Tree.Script.Items
 import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.Verify.ReadingJa
+import Flowtract.Verify.Asks
 
 /-!
 # Flowtract.Verify.ReportJa — Japanese for the fixed English texts of a saved report
@@ -43,8 +46,8 @@ def fixed : List (String × String) :=
     ("The analyzer is a WebAssembly module that the Flowtract project builds from the published GoogleSQL source (identity.analyzer); it is not a product or a guarantee of the authors of GoogleSQL. That it resolves a statement as BigQuery does is assumed, not proved. An answer is matched with its request by the identifier of the request only: the answer repeats neither the SQL text nor the catalog. What is checked of its content: the tables the converted statement reads are among the tables the other entry point of the analyzer listed for the node, and every column it uses was introduced where the statement can see it, with the same type. That the shell sent the bytes of each request and returned the bytes of the module's answer, the WebAssembly runtime and the operating system are trusted.",
      "解析器は、Flowtract プロジェクトが公開された GoogleSQL のソースからビルドする WebAssembly モジュールである（identity.analyzer）。GoogleSQL の作者の製品でも保証でもない。解析器が文を BigQuery と同じように解決することは仮定であり、証明していない。回答は、要求の識別子だけによって要求に対応付ける。回答は SQL の文面もカタログも繰り返さない。回答の内容について検査するのは次のことである。変換した文が読む表は、解析器のもう 1 つの入口がそのノードについて挙げた表の中にある。文が使うどの列も、その文から見える場所で、同じ型で導入されている。シェルが各要求のバイト列を送り、モジュールの回答のバイト列を返したこと、WebAssembly の実行環境、オペレーティングシステムは信頼する。"),
     -- trust
-    ("The answer of the analyzer is decoded with the descriptor set of that build (Flowtract.Proto.decode) and read by rules that can be written back (Flowtract.GoogleSql.Tree.read). Proved: the bytes are an encoding of the decoded message, and two inputs decoded to the same message carry the same content (Flowtract.Proto.decode_faithful); an accepted answer is what the rules write back from the tree they read, up to fields that hold their default, places in the text and two marks that say only how something was written, preserve_in_literal_remover and field_expr_is_positional (Flowtract.GoogleSql.Tree.read_written, read_determines); every constant for which the answer states a place is written there in the text of the SQL in one of the permitted forms, and a constant without a place is accepted only if its type holds no date or time and it is either marked as having no written type or the whole text of the SQL has a permitted form (read_constants); every call of a declared external function writes the declared name (read_names); every table is written, in every statement, with the name the answer gives it, letter case included (read_tables, item_tables). Trusted: that the answer states the right place of a name in the text, that the specification of the encoding is the protocol-buffer encoding, that the descriptor set describes the messages of the module, the table of defaults, that the two marks do not change the meaning of a statement, and that the value the analyzer gives to a permitted constant, one without a place included, is the value BigQuery gives to it.",
-     "解析器の回答は、そのビルドの記述子集合で復号し（Flowtract.Proto.decode）、書き戻すことのできる規則で読む（Flowtract.GoogleSql.Tree.read）。証明していること：バイト列は復号したメッセージの符号化であり、同じメッセージに復号される 2 つの入力は同じ内容を持つ（Flowtract.Proto.decode_faithful）。受理する回答は、規則が、読み取った木から書き戻すものと同じである。違いうるのは、既定の値を持つフィールド、文面の中の位置、書き方だけを表す 2 つの印（preserve_in_literal_remover、field_expr_is_positional）だけである（Flowtract.GoogleSql.Tree.read_written、read_determines）。回答が位置を述べる定数は、どれも、SQL の文面のその位置に、許された形のどれかで書かれている。位置の無い定数は、型に日付も時刻も入らず、かつ、型が書かれたという印が無いか、SQL の文面の全体が許された形であるときだけ受理する（read_constants）。宣言された外部の関数のどの呼び出しも、宣言された名前を書いている（read_names）。どの文でも、テーブルは、回答が述べる名前で、大文字と小文字まで同じに書かれている（read_tables、item_tables）。信頼すること：回答が、文面の中の名前の位置を正しく述べること、符号化の仕様が protocol buffer の符号化であること、記述子集合がモジュールのメッセージを記述していること、既定の値の表、2 つの印が文の意味を変えないこと、許された定数（位置の無いものを含む）に解析器が与える値が、BigQuery の与える値であること。"),
+    ("The answer of the analyzer is decoded with the descriptor set of that build (Flowtract.Proto.decode) and read by rules that can be written back (Flowtract.GoogleSql.Tree.read). Proved: the bytes are an encoding of the decoded message, and two inputs decoded to the same message carry the same content (Flowtract.Proto.decode_faithful); an accepted answer is what the rules write back from the tree they read, up to fields that hold their default, places in the text and two marks that say only how something was written, preserve_in_literal_remover and field_expr_is_positional (Flowtract.GoogleSql.Tree.read_written, read_determines); every constant for which the answer states a place is written there in the text of the SQL in one of the permitted forms, and a constant without a place is accepted only if it is a NULL without the mark of a written type, or its type holds no date or time and either it has no such mark or the whole text of the SQL has a permitted form (read_constants); every call of a declared external function writes the declared name (read_names); every table is written, in every statement, with the name the answer gives it, letter case included (read_tables, item_tables). Trusted: that the answer states the right place of a name in the text, that the specification of the encoding is the protocol-buffer encoding, that the descriptor set describes the messages of the module, the table of defaults, that the two marks do not change the meaning of a statement, and that the value the analyzer gives to a permitted constant, one without a place included, is the value BigQuery gives to it.",
+     "解析器の回答は、そのビルドの記述子集合で復号し（Flowtract.Proto.decode）、書き戻すことのできる規則で読む（Flowtract.GoogleSql.Tree.read）。証明していること：バイト列は復号したメッセージの符号化であり、同じメッセージに復号される 2 つの入力は同じ内容を持つ（Flowtract.Proto.decode_faithful）。受理する回答は、規則が、読み取った木から書き戻すものと同じである。違いうるのは、既定の値を持つフィールド、文面の中の位置、書き方だけを表す 2 つの印（preserve_in_literal_remover、field_expr_is_positional）だけである（Flowtract.GoogleSql.Tree.read_written、read_determines）。回答が位置を述べる定数は、どれも、SQL の文面のその位置に、許された形のどれかで書かれている。位置の無い定数は、型が書かれたという印の無い NULL であるか、型に日付も時刻も入らず、かつ、その印が無いか SQL の文面の全体が許された形であるときだけ受理する（read_constants）。宣言された外部の関数のどの呼び出しも、宣言された名前を書いている（read_names）。どの文でも、テーブルは、回答が述べる名前で、大文字と小文字まで同じに書かれている（read_tables、item_tables）。信頼すること：回答が、文面の中の名前の位置を正しく述べること、符号化の仕様が protocol buffer の符号化であること、記述子集合がモジュールのメッセージを記述していること、既定の値の表、2 つの印が文の意味を変えないこと、許された定数（位置の無いものを含む）に解析器が与える値が、BigQuery の与える値であること。"),
     -- trust
     ("The conversion of the resolved statements into the plans of the formal model keeps the meaning: what is established of the delivered closure, under the contracts of the project, holds of every run that the resolved statements of this call permit, on input tables with all their declared columns, and none of these runs fails (Flowtract.Translate.step_preserved). The meaning of the resolved statements is the one the specification gives to them (Flowtract.GoogleSql.Tree.Sem). That this meaning is the meaning of GoogleSQL and of BigQuery is assumed, not proved, and so is that a function name and signature number of the analyzer mean the function of the model they are read as.",
      "解決済みの文を形式モデルの実行計画へ変換することは、意味を保つ。渡した依存閉包について、プロジェクトの契約のもとで確立したことは、宣言されたすべての列を持つ入力テーブルの上で、この呼び出しの解決済みの文が許すどの実行についても成り立ち、それらの実行はどれも失敗しない（Flowtract.Translate.step_preserved）。解決済みの文の意味は、仕様が与えるものである（Flowtract.GoogleSql.Tree.Sem）。この意味が GoogleSQL と BigQuery の意味であることは仮定であり、証明していない。解析器の関数名とシグネチャ番号が、それとして読んだモデルの関数を意味することも、同じである。"),
@@ -61,26 +64,26 @@ def fixed : List (String × String) :=
     ("A program makes this table (a materialization of the project is one too, whatever SQL the model has), and Flowtract does not read the program. That the rows it leaves in the table satisfy the external contract node:<this table>, for every content of the declared dependencies and on every path of a run (first creation, a later run, a full refresh), and that it ends without an error wherever the contract permits no failure, is confirmed outside.",
      "この表を作るのはプログラムである（プロジェクトの定めた実体化の方法も、モデルの SQL によらず、これに当たる）。Flowtract はプログラムを読まない。プログラムがテーブルに残す行が、宣言された依存先のどの内容に対しても、実行のどの経路（初回作成、2 回目以降の実行、全件更新）でも、外部契約 node:<この表> を満たすこと、契約が失敗を許していない入力ではエラーなく終わることは、外部で確認する。"),
     -- external program
-    ("The program reads nothing but the declared dependencies and values that do not change, or the contract permits every result that anything else it reads can cause (the time, a table that is not declared, the rows this table had before the run, a service, a random number). A dependency that is read more than once has the same content each time. A column the program reads and the contract does not name, or names with another type than the table has, is not visible to the contract as it is: the contract then permits every result its values can cause and does not state that the same input gives the same result.",
-     "プログラムは、宣言された依存先と、変わらない値のほかには何も読まない。ほかのもの（時刻、宣言されていないテーブル、実行の前にこのテーブルにあった行、サービス、乱数）を読むなら、それによって起こりうるどの結果も契約が許している。2 回以上読む依存先は、毎回同じ内容である。プログラムが読むのに契約が挙げていない列と、テーブルと違う型で挙げた列は、契約からは、そのままの形では見えない。そのときの契約は、その列の値によって起こりうるどの結果も許し、同じ入力から同じ結果になるとは述べない。"),
+    ("The program reads nothing but the declared dependencies and values that do not change, or the contract permits every result that anything else it reads can cause (the time, a table that is not declared, the rows this table had before the run, a service, a random number). A dependency can change while the program runs, and the model gives each one content: the table then still satisfies the contract for one content the dependency had during that time. A column the program reads and the contract does not name, or names with another type than the table has, is not visible to the contract as it is: the contract then permits every result its values can cause and does not state that the same input gives the same result.",
+     "プログラムは、宣言された依存先と、変わらない値のほかには何も読まない。ほかのもの（時刻、宣言されていないテーブル、実行の前にこのテーブルにあった行、サービス、乱数）を読むなら、それによって起こりうるどの結果も契約が許している。依存先は、プログラムの間に変わりうるが、モデルは、そのどれにも 1 つの内容だけを与える。変わったときにも、できたテーブルは、依存先がその間に持った内容のどれか 1 つについて、契約を満たす。プログラムが読むのに契約が挙げていない列と、テーブルと違う型で挙げた列は、契約からは、そのままの形では見えない。そのときの契約は、その列の値によって起こりうるどの結果も許し、同じ入力から同じ結果になるとは述べない。"),
     -- external program
     ("The program, and whatever it starts, changes no table, view, model or function that the closure of the target reads or writes, except the table of this node. The artifact does not say what a program writes.",
      "プログラムと、それが起動するものは、このノードのテーブルのほかには、対象の閉包が読むか書くテーブル、ビュー、モデル、関数のどれも変えない。成果物は、プログラムが何に書くかを述べない。"),
     -- external program
-    ("When the tool counts the node as successful, the program has ended and the table was replaced as a whole by the result. The table then has exactly the output columns of the contract, in this order and with these types, also where a table with other columns was there before.",
-     "ツールがノードを成功と数えたとき、プログラムは終わっており、テーブルの全体が結果に置き換わっている。そのテーブルの列は、契約の出力の列と、名前も順も型もちょうど同じである。前に別の列のテーブルがあったときも同じである。"),
+    ("When the tool counts the node as successful, the program has ended normally (of a job on a Dataproc cluster dbt takes only the state ERROR for a failure, not a cancelled one) and the table was replaced as a whole by the result. The table then has exactly the output columns of the contract, in this order and with these types, also where a table with other columns was there before.",
+     "ツールがノードを成功と数えたとき、プログラムは正常に終わっており（Dataproc のクラスタのジョブでは、dbt が失敗とみなすのは状態 ERROR だけで、取り消されたジョブは含まない）、テーブルの全体が結果に置き換わっている。そのテーブルの列は、契約の出力の列と、名前も順も型もちょうど同じである。前に別の列のテーブルがあったときも同じである。"),
     -- external program
-    ("The program that runs is the one in the artifact, with the same parameters: dbt uploads the code to a place that other runs can write to, and Dataform runs jitCode with the jitData and the project configuration of the compile result. The libraries, the runtime and the services it uses behave as the contract says. Of a materialization of the project neither its macro nor what this macro calls is part of the identification of the implementation: after a change of them the contract is to be confirmed again.",
-     "実行されるプログラムは、成果物にあるものであり、渡される値も同じである。dbt は、ほかの実行も書き込める場所にコードを置く。Dataform は、コンパイル結果の jitData とプロジェクトの設定を渡して jitCode を実行する。プログラムが使うライブラリ、実行環境、サービスは、契約が述べるとおりに振る舞う。プロジェクトの定めた実体化の方法では、そのマクロも、マクロが呼ぶものも、実装の識別に入らない。それらを変えたら、契約を満たすことを確かめ直す。"),
+    ("The program that runs is the one in the artifact, with the same parameters: dbt uploads the code to <dataset>/<table>.py in a bucket, a name without the project, so that another run or another project can replace it before it is run, and Dataform runs jitCode with the jitData and the project configuration of the compile result. The libraries, the runtime and the services it uses behave as the contract says. Of a materialization of the project neither its macro nor what this macro calls is part of the identification of the implementation: after a change of them the contract is to be confirmed again.",
+     "実行されるプログラムは、成果物にあるものであり、渡される値も同じである。dbt は、コードをバケットの <データセット>/<表>.py に置く。名前にプロジェクトが入らないので、ほかの実行や、ほかのプロジェクトの実行が、実行の前に置き換えることがありうる。Dataform は、コンパイル結果の jitData とプロジェクトの設定を渡して jitCode を実行する。プログラムが使うライブラリ、実行環境、サービスは、契約が述べるとおりに振る舞う。プロジェクトの定めた実体化の方法では、そのマクロも、マクロが呼ぶものも、実装の識別に入らない。それらを変えたら、契約を満たすことを確かめ直す。"),
     -- trust
     ("What an external function, model or service does is described by its contract (contracts), which the project declares. That the real processing satisfies its contract is an outside premise. A contract says nothing about processing it does not name, and what it leaves open is treated as possible, a different result for every call and a failure included.",
      "外部の関数、モデル、サービスが何をするかは、プロジェクトが宣言する契約（contracts）が述べる。実際の処理が契約を満たすことは、外部の前提である。契約は、名指していない処理については何も述べない。契約が決めていないことは、起こりうるものとして扱う。呼び出しごとに違う結果も、失敗も含む。"),
     -- trust
-    ("A statement whose result holds an array with a NULL element fails, and a NULL array is stored as an empty array. These two rules rest on the documentation and on a finite number of observations. A table cannot hold a FLOAT64 -0.0: the documentation says so, and BigQuery was seen to store 0.0 and not to fail (CREATE TABLE AS SELECT, INSERT, UPDATE and MERGE; a finite number of observations). The model does the same with every row that a table node delivers, and takes no row of an external input or of an existing table to hold -0.0. Three things have to be looked at by a person. First, a target that is a logical view: nothing is stored, and its rows are the values another statement reads from it, a NULL array and a -0.0 included. A query that returns the rows of the view directly shows a NULL array as an empty one, and fails for an array with a NULL element, which the model takes for a possible failure of every reading. Second, an external input that is a view: its zeros are taken to be 0.0, and that has to be confirmed. Third, a requirement, an assumption or a contract that tells 0.0 and -0.0 apart: they are different values in Lean and equal in SQL. Within a statement a computed zero keeps its sign, and no value that depends on the sign of a zero is settled (IEEE_DIVIDE by a zero, ATAN2 of two zeros, a zero written as text or JSON). An input with -0.0 is never confirmed as a counterexample.",
-     "結果に NULL の要素を持つ配列がある文は失敗し、NULL の配列は空の配列として保存される。この 2 つの規則は、文書と、有限回の観測に基づく。表は、FLOAT64 の -0.0 を持てない。文書がそう述べており、BigQuery は、失敗せずに 0.0 を保存した（CREATE TABLE AS SELECT、INSERT、UPDATE、MERGE で観測した。回数は有限）。モデルも、テーブルのノードが渡すどの行でも 0.0 に変える。外部の入力と、前からあるテーブルの行には、-0.0 が無いものとする。次の 3 つは、人が確かめる必要がある。1 つ目は、対象が論理ビューの場合である。何も保存されないので、その行は、ほかの文がビューを読んだときに得る値のままで、NULL の配列も -0.0 もありうる。ビューの行をそのまま返すクエリは、NULL の配列を空の配列として示し、NULL の要素を持つ配列があれば失敗する。この失敗は、どの読み方でも起こりうるものとして扱う。2 つ目は、外部の入力がビューの場合である。その 0 は 0.0 とみなすので、そうであることの確認が要る。3 つ目は、0.0 と -0.0 を区別する要件、前提、契約である（2 つは、Lean では違う値で、SQL では等しい）。文の中で計算した 0 は符号を保ち、0 の符号で変わる値は定めない（0 で割る IEEE_DIVIDE、2 つの 0 の ATAN2、文字列や JSON に書いた 0）。-0.0 を含む入力は、反例として確認されない。"),
+    ("A statement whose result holds an array with a NULL element fails, and a NULL array is stored as an empty array. These two rules rest on the documentation and on a finite number of observations. A table cannot hold a FLOAT64 -0.0: the documentation says so, and BigQuery was seen to store 0.0 and not to fail (CREATE TABLE AS SELECT, INSERT, UPDATE and MERGE; a finite number of observations). The model does the same with every row that a table node delivers, and takes no row of an external input or of an existing table to hold -0.0. A variable of a script keeps the sign of a zero in BigQuery (observed); therefore a variable that holds a FLOAT64 is refused. Three things have to be looked at by a person. First, a target that is a logical view: nothing is stored, and its rows are the values another statement reads from it, a NULL array and a -0.0 included. A query that returns the rows of the view directly shows a NULL array as an empty one, and fails for an array with a NULL element, which the model takes for a possible failure of every reading. Second, an external input that is a view: its zeros are taken to be 0.0, and that has to be confirmed. Third, a requirement, an assumption or a contract that tells 0.0 and -0.0 apart: they are different values in Lean and equal in SQL. Within a statement a computed zero keeps its sign, and no value that depends on the sign of a zero is settled (IEEE_DIVIDE by a zero, ATAN2 of two zeros, a zero written as text or JSON). An input with -0.0 is never confirmed as a counterexample.",
+     "結果に NULL の要素を持つ配列がある文は失敗し、NULL の配列は空の配列として保存される。この 2 つの規則は、文書と、有限回の観測に基づく。表は、FLOAT64 の -0.0 を持てない。文書がそう述べており、BigQuery は、失敗せずに 0.0 を保存した（CREATE TABLE AS SELECT、INSERT、UPDATE、MERGE で観測した。回数は有限）。モデルも、テーブルのノードが渡すどの行でも 0.0 に変える。外部の入力と、前からあるテーブルの行には、-0.0 が無いものとする。BigQuery は、スクリプトの変数では 0 の符号を残す（観察による）。そのため、FLOAT64 の値を持つ変数は断る。次の 3 つは、人が確かめる必要がある。1 つ目は、対象が論理ビューの場合である。何も保存されないので、その行は、ほかの文がビューを読んだときに得る値のままで、NULL の配列も -0.0 もありうる。ビューの行をそのまま返すクエリは、NULL の配列を空の配列として示し、NULL の要素を持つ配列があれば失敗する。この失敗は、どの読み方でも起こりうるものとして扱う。2 つ目は、外部の入力がビューの場合である。その 0 は 0.0 とみなすので、そうであることの確認が要る。3 つ目は、0.0 と -0.0 を区別する要件、前提、契約である（2 つは、Lean では違う値で、SQL では等しい）。文の中で計算した 0 は符号を保ち、0 の符号で変わる値は定めない（0 で割る IEEE_DIVIDE、2 つの 0 の ATAN2、文字列や JSON に書いた 0）。-0.0 を含む入力は、反例として確認されない。"),
     -- trust
-    ("Four rules of the model stand where the documentation of BigQuery says nothing. The mean of NUMERIC and BIGNUMERIC values is rounded half away from zero in the last digit (AVG; from the published source of GoogleSQL and a few observations). The name of a table on the optional side of an outer join, used as a value, is a STRUCT of NULLs and not NULL in a row without a partner (one observation). Where equal values of a group are not the same, as INTERVAL 30 DAY and INTERVAL 1 MONTH, the value shown is one of the values of the group (GROUP BY, DISTINCT; observations). A temporary SQL function computes each argument once for a call, so that a RAND() given to it has one value in the whole body (one observation, with RAND and GENERATE_UUID).",
-     "モデルの規則のうち、次の 4 つについては、BigQuery の文書に何も書かれていない。NUMERIC と BIGNUMERIC の平均は、最後の桁で四捨五入する（0 から遠い方へ丸める。AVG。根拠は、公開されている GoogleSQL のソースと、数回の観測）。外部結合で、相手の行が無いことのある側の表の名前を値として使うと、相手の無い行では、NULL ではなく、すべての項目が NULL の STRUCT になる（1 回の観測）。INTERVAL 30 DAY と INTERVAL 1 MONTH のように、等しくても同じではない値の組では、示される値は、その組の値のどれかである（GROUP BY、DISTINCT。観測）。一時 SQL 関数は、1 回の呼び出しで、どの引数も 1 度だけ計算する。渡した RAND() は、本体のどこでも同じ値になる（RAND と GENERATE_UUID での 1 回の観測）。"),
+    ("Five rules of the model stand where the documentation of BigQuery says nothing. The mean of NUMERIC and BIGNUMERIC values is rounded half away from zero in the last digit (AVG; from the published source of GoogleSQL and a few observations). The name of a table on the optional side of an outer join, used as a value, is a STRUCT of NULLs and not NULL in a row without a partner (one observation). Where equal values of a group are not the same, as INTERVAL 30 DAY and INTERVAL 1 MONTH, the value shown is one of the values of the group (GROUP BY, DISTINCT; observations). A temporary SQL function computes each argument once for a call, so that a RAND() given to it has one value in the whole body (one observation with RAND and GENERATE_UUID, and one with RAND given to a function that another function calls, both of temporary functions; of a function that stays after its script it is assumed in the same way, without an observation). A SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call, also where SET @@time_zone stands behind its definition (a few observations).",
+     "モデルの規則のうち、次の 5 つについては、BigQuery の文書に何も書かれていない。NUMERIC と BIGNUMERIC の平均は、最後の桁で四捨五入する（0 から遠い方へ丸める。AVG。根拠は、公開されている GoogleSQL のソースと、数回の観測）。外部結合で、相手の行が無いことのある側の表の名前を値として使うと、相手の無い行では、NULL ではなく、すべての項目が NULL の STRUCT になる（1 回の観測）。INTERVAL 30 DAY と INTERVAL 1 MONTH のように、等しくても同じではない値の組では、示される値は、その組の値のどれかである（GROUP BY、DISTINCT。観測）。一時 SQL 関数は、1 回の呼び出しで、どの引数も 1 度だけ計算する。渡した RAND() は、本体のどこでも同じ値になる（RAND と GENERATE_UUID での 1 回の観測と、ほかの関数が呼ぶ関数に渡した RAND での 1 回の観測。どちらも一時関数。スクリプトの後にも残る関数については、観測が無く、同じだと仮定している）。タイムゾーンを書いていない SQL の関数は、一時的な関数も残る関数も、呼び出しのときの既定のタイムゾーンを使う。関数を定義した後に SET @@time_zone があっても同じである（数回の観測）。"),
     -- trust
     ("Of a dbt model with the strategy microbatch one batch was translated, for every time span of the length batch_size, aligned in UTC, that starts before 9999-01-01. The filter on event_time that dbt adds in every batch, and which batches a run has, are in no compiled artifact: Flowtract writes the filter as dbt 1.12 does, and that dbt adds exactly this is trusted. A result says nothing about which batches ran.",
      "方式が microbatch の dbt のモデルでは、バッチ一つを翻訳した。期間は、UTC で切りそろえた、長さが batch_size の、9999-01-01 より前に始まるどの期間でもよい。dbt がバッチごとに加える event_time の条件と、どのバッチを実行するかは、どのコンパイル済み成果物にも無い。条件は、dbt 1.12 が書くとおりに Flowtract が書いたもので、dbt がちょうどこれを加えることは信頼している。結果は、どのバッチが実行されたかについて何も述べない。"),
@@ -94,8 +97,8 @@ def fixed : List (String × String) :=
     ("Every delivered resolved statement is the reading of the answer handed over for its request (Flowtract.Translate.step_origin). The request was built from an SQL text, the tables that statement can read and the contracts of the project. For a node that sends only its query, the text is the compiled SQL of the node. For a node that sends other statements beside it or updates its table, the texts are those of its jobs, which Flowtract writes from the artifact as the framework would (Flowtract.Adapter.RawNode.jobs), and the tables include those that earlier statements made. The delivered closure is the conversion of exactly these statements (Flowtract.Translate.step_converts). These are statements about one call of the translation step; that the shell hands the same answers to every call of one run is trusted. That the framework and BigQuery run the statements of a closure in dependency order is assumed, not proved.",
      "渡したどの解決済みの文も、その要求について手渡された回答の読みである（Flowtract.Translate.step_origin）。要求は、SQL の文字列、その文が読める表、プロジェクトの契約から組み立てた。クエリだけを送るノードでは、その文字列はノードのコンパイル済みの SQL である。クエリのほかの文も送るノードと、表を更新するノードでは、ノードのジョブの文であり、フレームワークが送るとおりに、Flowtract が成果物から書く（Flowtract.Adapter.RawNode.jobs）。その文が読める表には、前の文が作った表も含まれる。渡した依存閉包は、ちょうどこれらの文の変換である（Flowtract.Translate.step_converts）。これらは翻訳ステップの 1 回の呼び出しについて述べている。シェルが 1 回の実行のすべての呼び出しに同じ回答を渡すことは信頼する。フレームワークと BigQuery が依存閉包の文を依存の順に実行することは仮定であり、証明していない。"),
     -- trust
-    ("Where a node sends a script, Flowtract cuts its text at the places that the parser of the analyzer states. Proved: nothing is left out between the statements and conditions but white space, comments, semicolons and the words BEGIN, END, IF, THEN, ELSE, CASE, EXCEPTION, WHEN, ERROR, LOOP, WHILE, DO, REPEAT, FOR (Flowtract.GoogleSql.Tree.items_cover; the rounds of a loop behind the first one have no text of their own); a script with IF, CASE, RAISE or a handler that ends with RAISE is written as a list of statements that succeeds in the same states and fails in the same cases (Flowtract.GoogleSql.Tree.Control.flat_ok); a loop is written out for a number of rounds computed from the script, with its condition asked in every round, and if the statements written so cannot fail, then no loop goes on for longer, the script cannot fail, and it succeeds in the same states (Flowtract.GoogleSql.Tree.Control.loops_ok); and the statements, run one after the other, can leave exactly the rows in the table of the node that the resolved queries they are rewritten into can give, and can fail exactly when one of these queries can (Flowtract.GoogleSql.Tree.script_nodes; for the tables that an operation leaves, Flowtract.GoogleSql.Tree.script_tables); these queries are converted like every other query. That theorem does not say which error occurs, nor what a script that stopped leaves in the tables. For a delivered translation as a whole the same is proved of all its nodes together, provided that the input tables and the tables that are there before the run have the declared and the expected columns (Flowtract.Translate.step_statements). Each statement is given to the analyzer by itself; DECLARE and SET are given to it as a query with a CAST to the type of the variable, a condition as an ASSERT or as the value of a variable, a DECLARE, SET or DELETE that is run on some paths only with an IF around its value or condition, RAISE as an ASSERT that fails, the variable of a FOR as a query that gives a STRUCT of the constants of its row, and a call of a temporary function is replaced by its body. An EXECUTE IMMEDIATE whose text Flowtract can compute from the script is given to it as an ASSERT that the text is the computed one, the values of USING as variables, and that text; a CALL of a procedure that the script itself makes as declarations of the parameters, the statements of the body and assignments to the OUT and INOUT arguments; BEGIN and COMMIT TRANSACTION as nothing, and ROLLBACK TRANSACTION as statements that put back the rows which every table named as a target since BEGIN had then. That the computed text is right is no ground of an established verification, but one of a counterexample, and of a postcondition that is proved while normal execution is not. A CALL or an EXECUTE IMMEDIATE that only contracts of the project describe is given to it as writes of what the contracts declare: that they declare every effect is an outside premise, which nothing here checks; without such a contract the statement is refused. Trusted: that this keeps the meaning (of tables put in the place of variables it is proved that the statements permit what the script permits, or can fail. Excepted are errors that a subquery or an external call in the values and conditions of an UPDATE, a DELETE or a MERGE can have on some row, whether the table has that row or not, and a query added by the rewriting for which no result is permitted: Flowtract.Translate.Jobs.reads), that these places are the ends of the statements and their kinds and the structure of the script, with the statements a loop repeats, are right, that the computed number of rounds is right, on which an established verification does not rest, but a counterexample of a script with such a loop does, and so does a postcondition that is proved while normal execution is not, that FOR takes the elements of an array in their order, that BigQuery divides the text in the same way, that the framework sends these texts, and that each statement changes the tables of BigQuery as the specification says (Flowtract.GoogleSql.Tree.Script.Ev).",
-     "ノードがスクリプトを送るとき、Flowtract は、解析器の構文解析が述べた場所で文字列を切り分ける。証明していること：文と条件の間で落とすのは、空白、コメント、セミコロンと、BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR の語だけである（Flowtract.GoogleSql.Tree.items_cover。繰り返しの 2 回目からの文は、文字列を持たない）。IF、CASE、RAISE と、RAISE で終わるハンドラーのあるスクリプトは、同じ状態で成功し、同じ場合に失敗する文の並びに書き換える（Flowtract.GoogleSql.Tree.Control.flat_ok）。繰り返しは、スクリプトから計算した回数だけ並べて書き、その条件を毎回確かめる。並べて書いた文が失敗しえないなら、どの繰り返しもその回数を超えて続かず、スクリプトは失敗せず、同じ状態で成功する（Flowtract.GoogleSql.Tree.Control.loops_ok）。また、文を順に実行して成功したときにノードの表に入りうる行は、文を書き換えた先の解決済みのクエリが与えうる行と、ちょうど一致し、文が失敗しうるのは、それらのクエリのどれかが失敗しうるとき、かつそのときに限る（Flowtract.GoogleSql.Tree.script_nodes。操作が残す表については Flowtract.GoogleSql.Tree.script_tables）。これらのクエリは、ほかのクエリと同じように変換する。この定理は、どのエラーが起こるかと、途中で止まったスクリプトが表に何を残すかは述べない。渡した変換の全体についても、入力の表と、実行の前からある表が、宣言した列と期待する列を持つなら、すべてのノードを合わせて同じことを証明している（Flowtract.Translate.step_statements）。文は 1 つずつ解析器に渡す。DECLARE と SET は、変数の型への CAST を付けたクエリとして渡す。条件は、ASSERT か、変数の値として渡す。一部の道でだけ実行される DECLARE、SET、DELETE は、値か条件を IF で囲んで渡す。RAISE は、失敗する ASSERT として渡す。FOR の変数は、その行の定数の STRUCT を返すクエリとして渡す。一時関数の呼び出しは、関数の本体で置き換える。スクリプトから文字列を計算できる EXECUTE IMMEDIATE は、文字列が計算したとおりであるという ASSERT と、USING の値を入れる変数と、その文字列として渡す。スクリプト自身が作る手続きの CALL は、引数の宣言と、本体の文と、OUT と INOUT の引数への代入として渡す。BEGIN TRANSACTION と COMMIT TRANSACTION は、何もしない文とし、ROLLBACK TRANSACTION は、BEGIN からそこまでの文が書き込み先とするテーブルの行を、BEGIN の時のものに戻す文とする。検証の成立は、計算した文字列が正しいことに依らないが、反例と、正常な実行が未証明のまま証明された事後条件は、それに依る。プロジェクトの契約だけが述べる CALL と EXECUTE IMMEDIATE は、契約が宣言したものの書き込みとして渡す。契約が効果のすべてを宣言していることは、外部で確認する前提であり、ここでは何も調べない。そのような契約が無ければ、文を断る。信頼すること：これらが意味を変えないこと（変数をテーブルに置き換えることについては、スクリプトに許される結果が、置き換えた文にも許されるか、置き換えた文が失敗しうることを証明している。除くのは、UPDATE、DELETE、MERGE の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるエラーと、書き直しが加えた問い合わせに許される結果が 1 つも無い場合である：Flowtract.Translate.Jobs.reads）、その場所が文の終わりであり、文の種類とスクリプトの構造（繰り返しがどの文を繰り返すかを含む）が正しいこと、計算した回数が正しいこと（検証の成立はこの回数に依らない。このような繰り返しのあるスクリプトの反例と、正常な実行が未証明のまま証明された事後条件は、この回数に依る）、FOR が配列の要素をその順に取ること、BigQuery が文字列を同じように切り分けること、フレームワークがこれらの文を送ること、どの文も、仕様が述べるとおりに BigQuery の表を変えること（Flowtract.GoogleSql.Tree.Script.Ev）。"),
+    ("Where a node sends a script, Flowtract cuts its text at the places that the parser of the analyzer states. Proved: nothing is left out between the statements and conditions but white space, comments, semicolons and the words BEGIN, END, IF, THEN, ELSE, CASE, EXCEPTION, WHEN, ERROR, LOOP, WHILE, DO, REPEAT, FOR (Flowtract.GoogleSql.Tree.items_cover; the rounds of a loop behind the first one have no text of their own); a script with IF, CASE, RAISE or a handler that ends with RAISE is written as a list of statements that succeeds in the same states and fails in the same cases (Flowtract.GoogleSql.Tree.Control.flat_ok); a statement written for a condition, for RAISE or for INTO is refused unless it was read in the form it was written in, and in this form it permits what it stands for (Flowtract.GoogleSql.Tree.item_aimed, Flowtract.GoogleSql.Tree.Aim.permits, Flowtract.GoogleSql.Tree.item_into, Flowtract.GoogleSql.Tree.held_permits), and the list of these statements, as they were read, permits what the script with its branches permits (Flowtract.GoogleSql.Tree.written_permits; no theorem says that the list made from the text is one of these lists); every round of a FOR gives the variable the row that the query of the FOR has at this place (Flowtract.GoogleSql.Tree.for_round); behind a ROLLBACK TRANSACTION, in a run that succeeds, every table is as it was at BEGIN (Flowtract.Translate.WrittenItems.rollback); a loop is written out for a number of rounds computed from the script, with its condition asked in every round, and if the statements written so cannot fail, then no loop goes on for longer, the script cannot fail, and it succeeds in the same states (Flowtract.GoogleSql.Tree.Control.loops_ok); and the statements, run one after the other, can leave exactly the rows in the table of the node that the resolved queries they are rewritten into can give, and can fail exactly when one of these queries can (Flowtract.GoogleSql.Tree.script_nodes; for the tables that an operation leaves, Flowtract.GoogleSql.Tree.script_tables); these queries are converted like every other query. That theorem does not say which error occurs, nor what a script that stopped leaves in the tables. For a delivered translation as a whole the same is proved of all its nodes together, provided that the input tables and the tables that are there before the run have the declared and the expected columns (Flowtract.Translate.step_statements). Each statement is given to the analyzer by itself; DECLARE and SET are given to it as a query with a CAST to the type of the variable, a condition as an ASSERT or as the value of a variable, a statement that is run on some paths only as it is written, its condition being put into what was read (a variable declared with a value there is NULL first; proved is, of the statement whose variables were replaced, that it permits exactly what it permits by itself where the condition is met, and that where it is not met no part of it is computed, a subquery in it included, so that it cannot fail and the tables and variables keep their content: Flowtract.GoogleSql.Tree.gated_open, Flowtract.GoogleSql.Tree.gated_shut), RAISE as an ASSERT that fails, the variable of a FOR as a query that gives a STRUCT of the constants of its row, and a call of a function that the script, or an operation before it, defines in SQL is replaced by its body. An EXECUTE IMMEDIATE whose text Flowtract can compute from the script is given to it as an ASSERT that the text is the computed one, the values of USING as variables, and that text; a CALL of a procedure that the script itself makes as declarations of the parameters, the statements of the body and assignments to the OUT and INOUT arguments; BEGIN and COMMIT TRANSACTION as nothing, and ROLLBACK TRANSACTION as statements that put back the rows which every table named as a target since BEGIN had then. That the computed text is right is no ground of an established verification, but one of a counterexample, and of a postcondition that is proved while normal execution is not. A CALL or an EXECUTE IMMEDIATE that only contracts of the project describe is given to it as writes of what the contracts declare: that they declare every effect is an outside premise, which nothing here checks; without such a contract the statement is refused. Trusted: that this keeps the meaning (of tables put in the place of variables, and of bodies in the place of calls, it is proved that the statements permit what the script permits, or can fail. Excepted are errors that a subquery or an external call in the values and conditions of an UPDATE, a DELETE or a MERGE can have on some row, whether the table has that row or not, and a query added by the rewriting for which no result is permitted: Flowtract.Translate.Jobs.reads), that the body put in the place of a call means what the script wrote, although it has new column numbers and the default time zone in force at the call written in (that BigQuery uses this zone was observed in a few calls and is not documented; that the calls inside the body were replaced without losing a result it permits is checked where the function is made, Flowtract.GoogleSql.Tree.item_inner), that these places are the ends of the statements and their kinds and the structure of the script, with the statements a loop repeats, are right, that the computed number of rounds is right, on which an established verification does not rest, but a counterexample of a script with such a loop does, and so does a postcondition that is proved while normal execution is not, that FOR takes the elements of an array in their order, that the table kept for the INTO of several variables holds the rows of its query, that BigQuery divides the text in the same way, that the framework sends these texts, and that each statement changes the tables of BigQuery as the specification says (Flowtract.GoogleSql.Tree.Script.Ev).",
+     "ノードがスクリプトを送るとき、Flowtract は、解析器の構文解析が述べた場所で文字列を切り分ける。証明していること：文と条件の間で落とすのは、空白、コメント、セミコロンと、BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR の語だけである（Flowtract.GoogleSql.Tree.items_cover。繰り返しの 2 回目からの文は、文字列を持たない）。IF、CASE、RAISE と、RAISE で終わるハンドラーのあるスクリプトは、同じ状態で成功し、同じ場合に失敗する文の並びに書き換える（Flowtract.GoogleSql.Tree.Control.flat_ok）。条件、RAISE、INTO のために書いた文は、書いたとおりの形に読めなければ断り、この形の文は、それが表すことをどれも許す（Flowtract.GoogleSql.Tree.item_aimed、Flowtract.GoogleSql.Tree.Aim.permits、Flowtract.GoogleSql.Tree.item_into、Flowtract.GoogleSql.Tree.held_permits）。読んだこれらの文の並びは、分岐のあるスクリプトに許されることをどれも許す（Flowtract.GoogleSql.Tree.written_permits。文字列から作った並びが、この定理の言う並びであることを述べる定理は無い）。FOR の各回は、FOR の問い合わせのその場所の行を変数に入れる（Flowtract.GoogleSql.Tree.for_round）。成功する実行では、ROLLBACK TRANSACTION の後のどの表も、BEGIN の時のとおりである（Flowtract.Translate.WrittenItems.rollback）。繰り返しは、スクリプトから計算した回数だけ並べて書き、その条件を毎回確かめる。並べて書いた文が失敗しえないなら、どの繰り返しもその回数を超えて続かず、スクリプトは失敗せず、同じ状態で成功する（Flowtract.GoogleSql.Tree.Control.loops_ok）。また、文を順に実行して成功したときにノードの表に入りうる行は、文を書き換えた先の解決済みのクエリが与えうる行と、ちょうど一致し、文が失敗しうるのは、それらのクエリのどれかが失敗しうるとき、かつそのときに限る（Flowtract.GoogleSql.Tree.script_nodes。操作が残す表については Flowtract.GoogleSql.Tree.script_tables）。これらのクエリは、ほかのクエリと同じように変換する。この定理は、どのエラーが起こるかと、途中で止まったスクリプトが表に何を残すかは述べない。渡した変換の全体についても、入力の表と、実行の前からある表が、宣言した列と期待する列を持つなら、すべてのノードを合わせて同じことを証明している（Flowtract.Translate.step_statements）。文は 1 つずつ解析器に渡す。DECLARE と SET は、変数の型への CAST を付けたクエリとして渡す。条件は、ASSERT か、変数の値として渡す。一部の道でだけ実行される文は、書かれたまま渡し、条件は、読んだものに付ける（そこで値を付けて宣言する変数は、先に NULL にする。証明しているのは、変数を置き換えた後の文について、条件が満たされれば、文が単独で許す結果とちょうど同じ結果を許すことと、満たされなければ、中のサブクエリも含めて文のどの部分も計算しないので、失敗せず、表と変数の内容が残ることである：Flowtract.GoogleSql.Tree.gated_open、Flowtract.GoogleSql.Tree.gated_shut）。RAISE は、失敗する ASSERT として渡す。FOR の変数は、その行の定数の STRUCT を返すクエリとして渡す。スクリプトか、その前の操作が SQL で定義した関数の呼び出しは、関数の本体で置き換える。スクリプトから文字列を計算できる EXECUTE IMMEDIATE は、文字列が計算したとおりであるという ASSERT と、USING の値を入れる変数と、その文字列として渡す。スクリプト自身が作る手続きの CALL は、引数の宣言と、本体の文と、OUT と INOUT の引数への代入として渡す。BEGIN TRANSACTION と COMMIT TRANSACTION は、何もしない文とし、ROLLBACK TRANSACTION は、BEGIN からそこまでの文が書き込み先とするテーブルの行を、BEGIN の時のものに戻す文とする。検証の成立は、計算した文字列が正しいことに依らないが、反例と、正常な実行が未証明のまま証明された事後条件は、それに依る。プロジェクトの契約だけが述べる CALL と EXECUTE IMMEDIATE は、契約が宣言したものの書き込みとして渡す。契約が効果のすべてを宣言していることは、外部で確認する前提であり、ここでは何も調べない。そのような契約が無ければ、文を断る。信頼すること：これらが意味を変えないこと（変数をテーブルに、関数の呼び出しを関数の本体に置き換えることについては、スクリプトに許される結果が、置き換えた文にも許されるか、置き換えた文が失敗しうることを証明している。除くのは、UPDATE、DELETE、MERGE の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるエラーと、書き直しが加えた問い合わせに、許される結果が 1 つも無い場合である：Flowtract.Translate.Jobs.reads）、呼び出しの所に置く本体の意味が、列の番号を新しくし、呼び出しのときの既定のタイムゾーンを書き入れても、スクリプトの書いた本体と同じであること（BigQuery がこのタイムゾーンを使うことは、数回の呼び出しで観測しただけで、文書には書かれていない。中の呼び出しを置き換えても、本体に許される結果が失われないことは、関数を作る所で確かめる：Flowtract.GoogleSql.Tree.item_inner）、その場所が文の終わりであり、文の種類とスクリプトの構造（繰り返しがどの文を繰り返すかを含む）が正しいこと、計算した回数が正しいこと（検証の成立はこの回数に依らない。このような繰り返しのあるスクリプトの反例と、正常な実行が未証明のまま証明された事後条件は、この回数に依る）、FOR が配列の要素をその順に取ること、複数の変数の INTO のために控えたテーブルに、その問い合わせの行が入っていること、BigQuery が文字列を同じように切り分けること、フレームワークがこれらの文を送ること、どの文も、仕様が述べるとおりに BigQuery の表を変えること（Flowtract.GoogleSql.Tree.Script.Ev）。"),
     -- trust
     ("For many built-in functions the specification does not give the value for every argument, but only facts (Flowtract.GoogleSql.Core.Entry): for example UPPER of a text that is not ASCII, a regular expression, a hash. The facts are the types, the value or the error for some arguments, whether NULL gives NULL, whether the function can fail or give NULL, and a property of the result. A function that is no aggregate also gives the same value for the same arguments within one node of a run, and in every node if its result rests on its arguments alone (Flowtract.GoogleSql.Core.BuiltinFn.lasting); " ++ GoogleSql.Core.Rest.differs ++ "; an aggregate function of this kind (an approximate one, a sum of FLOAT64) may give another value at every evaluation. What is proved holds for every function that has these facts (Flowtract.GoogleSql.Core.Fns, Flowtract.GoogleSql.Core.OpenAgg). Where GROUP BY, DISTINCT or PIVOT puts values into one group that are equal and not the same (the FLOAT64 values 0.0 and -0.0, the INTERVAL values of 1 month and of 30 days), the model shows any one of the values of the group. That BigQuery shows one of them, and no other value equal to them, is not in the documentation; it rests on a finite number of observations. That the functions of BigQuery have them, and that the functions with a complete meaning give the values of the specification, was taken from the documentation. It is assumed, not proved, and a proof can rest on it. That a function does not fail beyond the cases the specification names is trusted on reasonable grounds, recorded per function (Flowtract.GoogleSql.Core.Fn.grounds, Flowtract.GoogleSql.Core.AggFn.grounds, Flowtract.GoogleSql.Core.PosFn.grounds): a page of the documentation that names cases of failure or says there is none, the published source of GoogleSQL, or a result seen from BigQuery. None of these is a proof: a page need not name every case, and BigQuery need not agree with the published source. A function without a ground may fail for all arguments. That a function gives NULL for a NULL argument, and that it gives no NULL otherwise, is recorded in the same way (Flowtract.GoogleSql.Core.BuiltinFn.strictGrounds, Flowtract.GoogleSql.Core.BuiltinFn.nonNullGrounds) and is claimed of no function without a ground.",
      "多くの組み込み関数について、仕様は、すべての引数での値を定めておらず、分かっている事実だけを述べている（Flowtract.GoogleSql.Core.Entry）。例えば、ASCII でない文字列の UPPER、正規表現、ハッシュである。事実とは、型、一部の引数での値かエラー、引数が NULL なら結果も NULL になるか、失敗したり NULL を返したりすることがあるか、結果の性質である。集約でない関数では、1 つのノードの実行の中で同じ引数に同じ値が返ることも、事実に含める。結果が引数だけで決まる関数（Flowtract.GoogleSql.Core.BuiltinFn.lasting）では、どのノードでも同じ値が返る。" ++ GoogleSql.Core.Rest.differsJa ++ "。この種類の集約関数（近似の集約や FLOAT64 の合計など）は、評価のたびに違う値を返してもよいものとして扱う。証明したことは、これらの事実を満たすどの関数についても成り立つ（Flowtract.GoogleSql.Core.Fns、Flowtract.GoogleSql.Core.OpenAgg）。GROUP BY、DISTINCT、PIVOT が、等しいが同じでない値（FLOAT64 の 0.0 と -0.0、INTERVAL の 1 か月と 30 日）を 1 つの組に入れるとき、モデルは、組の中のどれか 1 つの値を示す。BigQuery が示す値も組の中の値の 1 つであり、それらと等しい別の値ではないことは、文書には書かれておらず、有限回の観測に基づく。BigQuery の関数がこれらの事実を満たすこと、また、値をすべて定めた関数が仕様のとおりの値を返すことは、公式の文書から取った。仮定であり、証明していない。証明がこれに依ることがある。仕様が挙げた場合のほかに関数が失敗しないことは、合理的な根拠に基づいて信頼するものであり、根拠を関数ごとに記録している（Flowtract.GoogleSql.Core.Fn.grounds、Flowtract.GoogleSql.Core.AggFn.grounds、Flowtract.GoogleSql.Core.PosFn.grounds）。根拠は、失敗する場合を挙げるか、失敗しないと述べる公式文書のページ、公開されている GoogleSQL のソース、BigQuery が結果を返した観測のどれかである。どれも証明ではない。ページがすべての場合を挙げているとは限らず、BigQuery が公開ソースと一致するとも限らない。根拠の無い関数は、どの引数でも失敗しうるものとして扱う。関数が NULL の引数に NULL を返すことと、NULL でない引数に NULL を返さないことの根拠も、同じように記録し（Flowtract.GoogleSql.Core.BuiltinFn.strictGrounds、Flowtract.GoogleSql.Core.BuiltinFn.nonNullGrounds）、根拠の無い関数については述べない。"),
@@ -152,27 +155,21 @@ def fixed : List (String × String) :=
      "対象は論理ビューである。検証するのは、ビュー自身のクエリである。参照した時点で前提を満たすどの入力データベースについても、そのとき得られる行について述べる。依存閉包の外の、ビューを読むクエリは、モデルに含まれない。そのような読み手が何を返すかについては、何も述べない。成功の種類の命題は、ビュー自身のクエリが失敗しえないことを述べるのであり、ビューの読み手が失敗しえないことは述べない（BigQuery は、ビューの条件が落とす行の上でも、読み手の式を評価することがある）。論理ビューの行は、ほかの文がビューを読んだときに得る値である。NULL の配列は NULL のままで、空の配列にはならない。ビューの行をそのまま返すクエリは、同じ配列を空の配列として示す。"),
     -- a view over tables of the pipeline
     (Translate.settledViewScope,
-     "対象は、パイプラインの表を読む論理ビューか、マテリアライズドビューである。検証するのは、ビュー自身のクエリである。依存閉包の 1 回の実行が、ビューの読むパイプラインの表を作った後に 1 度だけ評価したときに得られる行を、前提を満たすどの入力についても述べる。ビューがそのように読まれ、ビュー自身が読む外部の入力テーブルがその実行から変わっていないことは、外部の前提として挙げる。もとの表より古い行を返しうるマテリアライズドビューでは、時点によらず、1 回の答えのもとになったもとの表の内容についての前提になる。読む利用者と時刻は、実行のものと違ってよい。ビューの中の SESSION_USER などの値は、読む側のものである。依存閉包の外の、ビューを読むクエリは、モデルに含まれない。そのような読み手が何を返すかについては、何も述べない。成功の種類の命題は、実行とビュー自身のクエリが失敗しえないことを述べるのであり、ビューの読み手が失敗しえないことは述べない（BigQuery は、ビューの条件が落とす行の上でも、読み手の式を評価することがある）。論理ビューの行は、ほかの文がビューを読んだときに得る値である。NULL の配列は NULL のままで、空の配列にはならない。ビューの行をそのまま返すクエリは、同じ配列を空の配列として示す。"),
-    (Translate.versionPremise,
-     "SQL が、テーブルを、過去のある時点の内容で読む（FOR SYSTEM_TIME AS OF）。モデルでは、そのような版を、別の入力テーブルとする。名前は、テーブルの名前に @past を付けたもので、時点が、モデルが計算できる定数で書かれていれば、1970-01-01 00:00:00 UTC からのマイクロ秒も付く。時点は、BigQuery が計算するものである。この句では、タイムゾーンの無い文字列は、スクリプトのその前に SET @@time_zone が無ければ、UTC ではなく America/Los_Angeles の時刻になる。外部で確認すること：時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、版について宣言した列を持っていたこと。版の行と、実行の間のテーブルの行との関係は、モデルは何も述べない。テーブルについての前提は、その版の前提にはならない。@past だけが付いた版の行は、それを読むただ 1 つの文を実行する時点のものである。"),
-    (Translate.viewReadingPremise,
-     "対象は論理ビューであり、依存する表が作られた後に読まれる。読まれるとき、それらの表は依存閉包の 1 回の実行が残した内容を持ち、ビュー自身が読む外部の入力テーブルは、その実行の間に持っていた行を持つ。INFORMATION_SCHEMA のビューと __TABLES__ は、読むのがこのビューだけなので、ビューの 1 回の評価の中で同じ行が見えることだけが要る。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。ただし、既定のタイムゾーンは別で、ビューがそれを使うときは、別の前提が UTC と定める。表を作り直している間や、そうした入力が変わってから次の実行までの間に、ビューが何を示すかは、モデルに含まれない。実行時エラーが起こらないことは、自分の条件や結合の無い問い合わせが、ビューをそのまま読むときについて証明する。ビューを絞り込む問い合わせや、ほかの表と結合する問い合わせは、自分が落とす行の上でも、ビューの式を計算することがある（たとえば、LEFT JOIN の相手がある行を、NULL で埋めた行の上で）。それが失敗しうるかどうかは、検証しない。"),
-    (Translate.defaultCollationPremise,
-     "パイプラインが表を作るデータセットのどれにも、既定の照合順序（default collation）が無い。あると、新しい表は、照合順序の書かれていない STRING の列のすべてにそれを引き継ぎ、その列の比較、結合、グループ化、並べ替えは、大文字と小文字を区別しなくなる。形式モデルは、区別する。照合順序のある列は、クラスタ化にも使えない。"),
-    -- an operation of the closure
-    (Translate.operationPremise,
-     "この操作の SQL は、モデルに含まれる。操作について、次の 5 つは調べていない。1 つ目：フレームワークが、成果物にある SQL を、そのまま 1 つのジョブとして送ること。2 つ目：途中で止まった実行の後に、このジョブが送り直されないこと。そのときには、文の一部がすでに実行されていることがある。3 つ目：操作が作るか消す表の名前に、論理ビューや、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないほかのものが無いこと。4 つ目：依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せないこと（操作を待ってから読むものを除く）。Flowtract が比べるのは、名前とワイルドカードだけである。5 つ目：操作がテーブルの期限（expiration_timestamp）を付けて残す表が、それに依存する閉包の最後のノードが読むときまで残っていること。文が設定する分割の期限は、この前提に入らない。モデルでは、その表のどの行も、読むどの場所でも、消えていてよい。操作が自分の名前のほかに残す、宣言された表については、実行の前のことを何も仮定しない。モデルの入力ではなく、宣言した列は、操作が作る列と、名前・型・順序を比べてある。前にあった内容を読むノードは、閉包に無い。"),
-    -- the inputs during a run, the rows before a run
-    (Translate.inputsUnchangedText,
-     "ここに挙げた外部の入力テーブルは、どれも、1 回の実行の中で最初にそれを読む文から最後に読む文まで、同じ行を持つ。パイプラインの表の上のビューや、読むたびに行が変わるものは、2 つの文が読むなら、これを満たさない。実行の 1 つの文だけが読む入力（INFORMATION_SCHEMA のビューと __TABLES__ は、必ずそうである。パイプラインの論理ビューを通して読む文も、それぞれ 1 つと数える）については、その文の中で読むときにだけ、これが要る。モデルは、どの入力にも、実行の全体で 1 つの内容だけを持つ。フレームワークは文を順に送る。途中で入力が変わると、パイプラインの 2 つの表が違う行から作られることがある。モデルにそのような実行は無く、この報告のどの結果も、そのような実行については述べない。行と値は、文を実行するアカウントに見えるもののことである。1 つの入力を読むどの文も、その入力を読むビューが対象なら、ビューを読む人も、同じ行と値を見る。つまり、同じアカウントで実行するか、行アクセスポリシーもデータマスキングも、見えるものを違えない。このアカウントに見えるものは、宣言にも合う。マスキングが、REQUIRED と宣言した列を NULL にすることは無い。"),
-    (Translate.rowsVisibleText,
-     "パイプラインを実行するアカウントに、ここに挙げたどのテーブルも、すべての行が、本当の値で見える。行アクセスポリシーがこのアカウントから行を隠すことも、データマスキングが値を変えることも無い。ここに挙げたテーブルは、行を次の実行に持ち越すので、そのような規則が付いていることがある（作り直されるテーブルからは、行アクセスポリシーが外れる）。作り直されるテーブルに、プロジェクトの外で列のポリシーかマスキングを設定していて、それが残るなら、それも含む。規則があると、テーブルを後から読む文は、エラーにならずに、パイプラインが書いたものより少ない行や、違う値の上で働く。外部の入力テーブルの、モデルでの内容は、このアカウントに見えるものである。どの文にも同じものが見えることは、入力についての前提が述べる。権限の少ない利用者が対象のテーブルを読んだときに何が見えるかは、この報告の対象ではない。"),
+     "対象は、パイプラインの表を読む論理ビューか、マテリアライズドビューである。検証するのは、ビュー自身のクエリである。依存閉包の 1 回の実行が、ビューの読むパイプラインの表を作った後に 1 度だけ評価したときに得られる行を、前提を満たすどの入力についても述べる。ビューがそのように読まれることは、外部の前提として挙げる。ビュー自身が読む外部の入力テーブルは、その実行から変わっていてよい。もとの表より古い行を返しうるマテリアライズドビューでは、時点によらず、1 回の答えのもとになったもとの表の内容についての前提になる。読む利用者と時刻は、実行のものと違ってよい。ビューの中の SESSION_USER などの値は、読む側のものである。依存閉包の外の、ビューを読むクエリは、モデルに含まれない。そのような読み手が何を返すかについては、何も述べない。成功の種類の命題は、実行とビュー自身のクエリが失敗しえないことを述べるのであり、ビューの読み手が失敗しえないことは述べない（BigQuery は、ビューの条件が落とす行の上でも、読み手の式を評価することがある。読み手の条件や結合が落とす行の上でも、ビューの式を評価することがある。例えば、LEFT JOIN の相手がある行を、NULL で埋めた行の上で）。表を作り直している間にビューが何を示すかと、マテリアライズドビューの行が最新であることも、検証していない。論理ビューの行は、ほかの文がビューを読んだときに得る値である。NULL の配列は NULL のままで、空の配列にはならない。ビューの行をそのまま返すクエリは、同じ配列を空の配列として示す。"),
     (Translate.stateBeforeRunText,
      "これは、実行の前からある行についての前提である。この結果を使うどの実行の前にも、成り立つ必要がある。今回の実行の前だけではない。この前提を使う証明は、ほかの行から始まる実行について何も述べない。実行が残す行が再びこの前提を満たすかどうかは、この報告からは決まらない。それには、その性質を文に含む、証明済みの命題が要る（そのとき何が言えるかは、定理 Flowtract.Verify.Program.after_every_run が述べる）。"),
+    (Translate.stateAfterWriteText,
+     "これは、SQL から分かるかぎり、同じ実行のより前の文が書いた後のテーブルに、文が見つける行についての前提である。書いたのは、同じノードの文か、このノードが待つほかのノードの文か、どのモデルよりも先に動くフックである。書かれたばかりの行は、ふつう、そのときそこに在る。それを無いとする前提は、実際には成り立たず、それを使う証明は、実際の実行について何も述べない。Flowtract は、このことを見つけられない。ほかの者も同じテーブルに書き、間に行を消すこともあるので、どんな行が見つかってもよいとし、前提を、実行が書いた行とは比べない。この結果を使うどの実行の、その時点でも、成り立つ必要がある。"),
+    (Translate.statePerhapsWrittenText,
+     "これは、プロジェクトのほかの要素も書くか、書くのとは区別できない所で名指しするテーブルに、文が見つける行についての前提である。その要素は、依存閉包の中のものも、外のものもある。同じ実行で、その要素がもう書いた後かどうかは、Flowtract には分からない。ノードの間の宣言された依存からは、決まらない（アサーションやテストを通る順序は見ていない。シードは、どの実行にも含まれるわけではない）。前提は、どちらの場合にも、この結果を使うどの実行でも、成り立つ必要がある。その要素が書く行を無いとする前提は、その要素が先に動く実行では成り立たず、それを使う証明は、そのような実行について何も述べない。Flowtract は、前提を、実行が書いた行とは比べない。"),
+    (Translate.statePastVersionText,
+     "これは、実行の中で計算する時点で選ぶ、テーブルの過去の版（FOR SYSTEM_TIME AS OF）の行についての前提である。同じ実行のより前の文が、そのテーブルに書いているか、書いているかもしれない。書かれたばかりの行がその版に在るかどうかは、その時点による。CURRENT_TIMESTAMP() なら、ふつうは在り、実行より前の時点なら、無い。Flowtract は、これを決めない。版に在る行を無いとする前提は、実際には成り立たず、それを使う証明は、実際の実行について何も述べない。この結果を使うどの実行の、その版についても、成り立つ必要がある。"),
     (Translate.momentAssumptionText,
-     "この前提は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。この結果を使うどの実行でも、入力データとその時点の組について成り立つ必要がある。時点そのものの範囲を狭めることがある。この前提を使う証明は、前提の成り立たない時点に始まる実行について何も述べない。この報告が見ているのは、定義に時点が書かれていることであり、どのように時点によるかではない。"),
+     "この前提は、実行の時点を名指しする。最終テーブルを作る文（ビューなら、それを読む文）を始める時点か、実行のほかの文を始める時点である。ほかの文なら、その名前を並べる。この結果を使うどの実行でも、入力データとその時点の組について成り立つ必要がある。時点そのものの範囲を狭めることがある。この前提を使う証明は、前提の成り立たない時点に始まる実行について何も述べない。この報告が見ているのは、定義に時点が書かれていることであり、どのように時点によるかではない。"),
     (Translate.momentStatementText,
-     "この文は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。文が述べるのは、実行ごとのその時点を基準とする内容である。その後に時間が経ったときのことは述べない。"),
+     "この文は、実行の時点を名指しする。最終テーブルを作る文（ビューなら、それを読む文）を始める時点か、実行のほかの文を始める時点である。ほかの文なら、その名前を並べる。文が述べるのは、実行ごとのその時点を基準とする内容である。その後に時間が経ったときのことは述べない。"),
+    ("The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write one lookup per table, with the name as a text or texts joined with ++ (not a name taken from a list, a field or an interpolated text).",
+     "この文がテーブルの内容を引く名前のうちに、Flowtract が定義から読めないものがある。だから、その名前が入力のものかを確かめていない。入力でない名前についての条件は、パイプラインについて何も述べず、その条件への反例は、名前だけから生じうる。1 つのテーブルにつき 1 回ずつ引き、名前は、文字列か、文字列を ++ でつないだもので書く（一覧や項目から取った名前、式を埋め込んだ文字列は読めない）。"),
     (Translate.runsCoveredText,
      "実行の間で内容を保つ対象についての文ごとに、表が無い実行について証明した命題（tableAbsent）と、表が在る実行について証明した命題（tablePresent）を、受理された証明が及ぶ範囲と、その証明が使う、実行の前の行（対象のものと、内容を保つ上流の表のもの）についての前提とともに挙げる。両方に項目があっても、実行を繰り返した後に文が成り立つとは言えない。それには、1 回の実行が残す行が、次の実行の前提を満たす必要がある（Flowtract.Verify.Program.after_every_run）。"),
     -- causeScope
@@ -187,11 +184,15 @@ def fixed : List (String × String) :=
     -- noCauseText
     ("The data of this counterexample state no cause. Confirmed is that the formal model permits a run on the input that can meet an error of the stated kind; which node, which place in its query and which row is NOT part of what the kernel confirmed. To have it confirmed, state it in the data (the field `cause` of Flowtract.Verify.Counterexample).",
      "この反例のデータは、原因を述べていない。確認されているのは、述べられた種類のエラーが起こりうる実行を、形式モデルがこの入力の上で許すことである。どのノードの、クエリのどの場所の、どの行かは、カーネルが確認したことに含まれない。確認するには、データに述べる（Flowtract.Verify.Counterexample の欄 `cause`）。"),
+    (ownCheckText true,
+     "Flowtract によるスクリプトの読み取りが、この入力では成り立たない。スクリプトそのものは、失敗するとは限らない。Flowtract は、EXECUTE IMMEDIATE が実行する文字列、LIMIT や OFFSET の後ろの数、繰り返しの回数を、スクリプトから計算し、そのどれもモデルの中で確かめる。この実行で失敗するのは、その確認であって、スクリプトの文ではない。この入力について、モデルはスクリプトのすることを表していないので、この反例は、SQL が要件に反することを示さない。正常に実行されることを証明するには、計算した文字列、数、回数が正しくなるような、入力についての前提を書くか、それを使わないスクリプトにする。"),
+    (ownCheckText false,
+     "この実行で失敗するのは、スクリプトの文ではなく、Flowtract 自身の確認かもしれない。Flowtract は、EXECUTE IMMEDIATE が実行する文字列、LIMIT や OFFSET の後ろの数、繰り返しの回数を、スクリプトから計算し、そのどれもモデルの中で確かめる。その確認が失敗しても、スクリプトそのものは、失敗するとは限らない。どちらかを確認するには、データに原因を述べる（Flowtract.Verify.Counterexample の欄 `cause`）。その確認のノードの名前は、#guess で終わる。"),
     -- referenceText
     ("The same is shown by the run that evaluates every condition where the analyzed query has it, and nothing earlier than there. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query. That the run computes the select list for a group or row such a condition drops does not say that BigQuery does: the documentation gives no guarantee either way. In the few statements tried on BigQuery, a division by zero in the select list failed for a row that QUALIFY or ORDER BY … LIMIT drops, and did not fail for a group that HAVING drops. For an error, the claim means: that run has no result, and the error shown is a reason of it.",
      "どの条件も、解析器の答えの問い合わせの中の位置で評価し、それより早くは何も評価しない実行も、同じことを示す。順序は、解析器の答えの問い合わせのものであり、文の順序と同じとは限らない。HAVING、QUALIFY、LIMIT のある SELECT では、SELECT の並びは、その条件より前に計算されるので、条件が除くグループや行についても計算される（HAVING では、並びの中のウィンドウ関数と、その値を使う計算を除く。これらは HAVING より後に計算される。ただし、ウィンドウ関数の引数の中の集約は、HAVING より前に計算される）。外側の問い合わせの SELECT の並びの式は、それが読む副問い合わせの条件と、その外側の問い合わせの WHERE より後に計算される。この実行が、そのような条件の除くグループや行について SELECT の並びを計算することは、BigQuery もそうすることを意味しない。公式の文書は、どちらとも保証していない。BigQuery で試した少数の文では、SELECT の並びの 0 による除算は、QUALIFY や ORDER BY … LIMIT が除く行では失敗し、HAVING が除くグループでは失敗しなかった。エラーについての主張は、その実行が結果を持たず、示したエラーがその原因の 1 つである、という意味である。"),
-    ("The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, a sum of a part of the rows in an order of adding that the engine chooses (a partial sum can overflow although the whole sum does not), or a subquery or an external call inside an IF, CASE, AND or OR that does not need it. The data do not claim that the evaluation in the written order shows the same; where a subquery or an external call inside an expression fails in the run, such a claim is not accepted. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known.",
-     "この実行は、BigQuery が条件や式を、問い合わせに書かれた位置より早く評価しうるという、形式モデルの決まりに頼っていることがある。例えば、条件が除く行の上での式の評価、エンジンが選ぶ足し順での一部の行の合計（全体の合計は収まっても、途中の合計が桁あふれしうる）、囲む IF、CASE、AND、OR が必要としない副問い合わせや外部の呼び出しの計算である。書かれた順の評価が同じことを示すとは、データは主張していない。式の中の副問い合わせか外部の呼び出しがその実行で失敗するとき、その主張は、受け付けない。BigQuery の文書は、そのような評価を除いていない。この SQL でそれが起こるかどうかは、分かっていない。"),
+    ("The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, a sum of a part of the rows in an order of adding that the engine chooses (a partial sum can overflow although the whole sum does not), a subquery or an external call inside an IF, CASE, AND or OR that does not need it, or an argument that the body of a called function does not use. The data do not claim that the evaluation in the written order shows the same; where a subquery or an external call inside an expression fails in the run, such a claim is not accepted. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known.",
+     "この実行は、BigQuery が条件や式を、問い合わせに書かれた位置より早く評価しうるという、形式モデルの決まりに頼っていることがある。例えば、条件が除く行の上での式の評価、エンジンが選ぶ足し順での一部の行の合計（全体の合計は収まっても、途中の合計が桁あふれしうる）、囲む IF、CASE、AND、OR が必要としない副問い合わせや外部の呼び出しの計算、呼び出す関数の本体が使わない引数の計算である。書かれた順の評価が同じことを示すとは、データは主張していない。式の中の副問い合わせか外部の呼び出しがその実行で失敗するとき、その主張は、受け付けない。BigQuery の文書は、そのような評価を除いていない。この SQL でそれが起こるかどうかは、分かっていない。"),
     -- inSqlText
     ("Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved.",
      "この実行について証明されていること（同じ定理）：そのような完全な入力テーブルの上で、形式モデルだけでなく、SQL の解決済みの文も、示した結果を許す。スクリプトを送るノードでは、これはスクリプトから作った文のことである。作った文が、書かれたスクリプトより多くを許さないことは、証明していない。"),
@@ -202,6 +203,11 @@ def fixed : List (String × String) :=
     -- realizabilityText
     ("Realizable in the formal model (a theorem of the specification, Flowtract.Verify.confirmed_counterexample_realizable, not a check of this run): for the input printed here complete input tables of the formal model exist — every declared input table with every declared column, also the columns the value model leaves out — that conform to the declared schemas, whose view through the value model is exactly this input, and that satisfy the stated assumptions. This is a statement about the formal model only. Whether such data exist or can exist in a real environment is NOT confirmed: the cells of the columns outside the value model are abstract in the model (no value of their types is constructed), and every constraint of the real tables other than the declared columns, types and modes is a premise only where it is stated as an assumption in Lean.",
      "形式モデルの中で実現できる（仕様の定理 Flowtract.Verify.confirmed_counterexample_realizable であり、この実行での検査ではない）。ここに印刷した入力について、形式モデルの完全な入力テーブルが存在する。宣言されたどの入力テーブルも、値のモデルが省く列を含む、宣言されたすべての列を持ち、宣言されたスキーマに合い、値のモデルを通して見ると、ちょうどこの入力であり、明示された前提を満たす。これは形式モデルについての文でしかない。そのようなデータが実際の環境に在ること、在りうることは確認していない。値のモデルの外の列の中身は、モデルの中では抽象的である（その型の値は作っていない）。宣言された列、型、モード以外の、実際のテーブルの制約は、Lean で前提として述べられているときにだけ、前提である。"),
+    -- branchesText
+    ("Which statements the run of this counterexample took. Computed by Flowtract from the data, for the run in which the engine makes no choice of its own and which ends as shown; the Lean kernel did not confirm it. The conditions of a script that are numbered are those of IF, ELSEIF and WHEN that decide whether a statement is run, counted from 1 in the order of the text. A condition inside a loop or a procedure gets a new number in every round and in every call. Where a table has one script for its creation and one for its update, each is counted by itself. A statement is run if its condition is TRUE. If it is FALSE or NULL, or if an enclosing branch is not taken, the statement is not run: nothing of it is computed, it cannot fail, and the table it writes keeps its content.",
+     "この反例の実行で、どの文が実行されたか。エンジンが自分では何も選ばず、示されたとおりに終わる実行について、Flowtract がデータから計算したもので、Lean のカーネルは確認していない。番号は、スクリプトの IF、ELSEIF、WHEN の条件のうち、文を実行するかどうかを決めるものを、書かれた順に 1 から数えたものである。繰り返しと手続きの中の条件は、回ごと、呼び出しごとに新しい番号になる。テーブルの作成と更新でスクリプトが分かれるときは、それぞれを 1 から数える。文は、条件が TRUE なら実行する。条件が FALSE か NULL であるか、囲む分岐が選ばれなければ、文は実行しない。文の中の何も計算せず、文は失敗せず、文が書くテーブルは内容を保つ。"),
+    ("Which statements the run of this counterexample took is not known: the run in which the engine makes no choice of its own does not end as shown. The conditions of a script that are numbered are those of IF, ELSEIF and WHEN that decide whether a statement is run, counted from 1 in the order of the text. A condition inside a loop or a procedure gets a new number in every round and in every call. Where a table has one script for its creation and one for its update, each is counted by itself. A statement is run if its condition is TRUE. If it is FALSE or NULL, or if an enclosing branch is not taken, the statement is not run: nothing of it is computed, it cannot fail, and the table it writes keeps its content.",
+     "この反例の実行で、どの文が実行されたかは分からない。エンジンが自分では何も選ばない実行は、示されたとおりには終わらない。番号は、スクリプトの IF、ELSEIF、WHEN の条件のうち、文を実行するかどうかを決めるものを、書かれた順に 1 から数えたものである。繰り返しと手続きの中の条件は、回ごと、呼び出しごとに新しい番号になる。テーブルの作成と更新でスクリプトが分かれるときは、それぞれを 1 から数える。文は、条件が TRUE なら実行する。条件が FALSE か NULL であるか、囲む分岐が選ばれなければ、文は実行しない。文の中の何も計算せず、文は失敗せず、文が書くテーブルは内容を保つ。"),
     -- executionContextText
     ("Execution context: the result shown depends on no day of the run and on no answer of external processing other than those listed with the data; this is part of what the kernel confirmed. The choices of the engine that lead to it (the order in which rows are seen, the rows computed before a condition drops them) are choices the formal model permits; they are in the proof and are not printed here.",
      executionContextJa),
@@ -229,12 +235,6 @@ def fixed : List (String × String) :=
     -- unreadText
     ("These declared dependencies are neither read nor called by the SQL of the node; they order the execution. They stay in the closure: a table is translated and its run belongs to normal execution, a logical view is translated and evaluated only where a node reads it, an external input table is no input of the verification and no premise is stated about it, and what only an external contract names is listed here and nowhere else. Such a dependency alone establishes nothing about the content of what it names.",
      "これらの宣言された依存先を、ノードの SQL は読みも呼びもしない。実行の順序を決めるだけである。依存閉包には含まれる。テーブルなら、変換され、その実行は正常実行の対象である。論理ビューなら、変換され、評価されるのは、ノードが読むところだけである。外部の入力テーブルなら、検証の入力に入らず、それについての前提も置かない。外部契約だけが名前を挙げるものは、ここにだけ挙げる。このような依存だけからは、依存先の内容について何も言えない。"),
-    -- noInterference
-    ("Nothing outside the dependency closure writes the tables of the closure during the run.",
-     "依存閉包の外のものが、実行の間に、依存閉包のテーブルに書き込むことは無い。"),
-    -- standardUpdate
-    ("The framework replaces the table of each node as a whole by the result of its query, updates a table that keeps its content by the statements shown for its case, and creates a logical or materialized view with the query of its node.",
-     "フレームワークは、各ノードのテーブルの全体をクエリの結果で置き換え、実行の間で内容を保つテーブルを、その場合について示した文で更新し、論理ビューとマテリアライズドビューをそのノードのクエリで作る。"),
     -- witness
     ("the assumptions are proved to hold together; whether they can when the input tables have rows is not confirmed, because the theorem does not say it",
      "前提が両立することは証明されている。入力テーブルに行があるときにも両立するかは、定理が述べていないので、確認されていない"),
@@ -247,18 +247,6 @@ def fixed : List (String × String) :=
     -- witness
     ("the assumptions are proved to hold together also for input in which every input table has rows",
      "すべての入力テーブルに行がある入力についても、前提が両立することが証明されている"),
-    -- size
-    ("Every number of rows that a COUNT gives in this run is within INT64.",
-     "この実行で COUNT が返すどの行数も、INT64 に収まる。"),
-    -- size
-    ("Every number that ROW_NUMBER gives in this run is within INT64.",
-     "この実行で ROW_NUMBER が返すどの番号も、INT64 に収まる。"),
-    -- size
-    ("Every length of a string or an array that this run measures or builds is within INT64.",
-     "この実行で測る、または作る文字列や配列のどの長さも、INT64 に収まる。"),
-    -- clock
-    ("Every statement of this run that uses the current date or time, and the statement that makes the target, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC). These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others.",
-     "この実行で現在の日付や時刻を使うどの文も、対象を作る文も、2000-01-01 00:00:00 以後、2100-01-01 00:00:00 より前（UTC）に始まる。これらの文は、実行の順に始まる。どの文も、同じノードの前の文や、そのノードが直接または間接に読むノードの文より前には始まらない。"),
     -- cx.premisesThatHold.text
     ("the input satisfies the declared schemas (every row is one the declared table can hold) and ALL the assumptions the requirement system states (the common ones and the individual ones of every proposition): the set the goal of normal execution is stated under",
      "入力は、宣言されたスキーマ（どの行も、宣言されたテーブルが持ちうるもの）と、要件体系が述べるすべての前提（共通の前提と、すべての命題の個別の前提）を満たす。正常実行の目標に付く前提の集まりである"),
@@ -278,8 +266,8 @@ def fixed : List (String × String) :=
     ("an array position outside the array",
      "配列の範囲の外の位置"),
     -- cx.content.outcome.error.text
-    ("a scalar subquery with more than one row",
-     "2 行以上を返したスカラーサブクエリ"),
+    ("a scalar subquery with more than one row, or a MERGE in which several rows of the source match one row of the table",
+     "2 行以上を返したスカラーサブクエリか、テーブルの 1 行にソースの複数の行が対応する MERGE"),
     -- cx.content.outcome.error.text
     ("an array with a NULL element in the result of a statement",
      "文の結果にある、NULL の要素を持つ配列"),
@@ -326,8 +314,8 @@ def fixed : List (String × String) :=
     ("Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
      "要件が正しい要件であるかどうか、そしてその Lean の言明が意図したことを述べているかどうかは、どの証明によっても確立されない。それは人が判断する。"),
     -- trust
-    ("The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, that nothing outside the dependency closure writes the tables, that the external input tables keep their rows during a run, and that the framework sends exactly the statements Flowtract writes is not established.",
-     "検証される対象は、与えられたコンパイル済み成果物の形式モデルである。これらの成果物が本番で実行されるものであること、コンパイル条件が網羅的であること、コンパイルされた SQL が実際の BigQuery 環境で有効であること、依存閉包の外の何物もその表に書き込まないこと、外部の入力テーブルの行が実行の間に変わらないこと、そしてフレームワークが送る文が、Flowtract が書く文とちょうど同じであることは、確立されていない。"),
+    ("The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, that nothing outside the dependency closure writes the tables, that an external input keeps its rows while one statement reads it (a MERGE and its subqueries are one statement), and that the framework sends exactly the statements Flowtract writes is not established.",
+     "検証される対象は、与えられたコンパイル済み成果物の形式モデルである。これらの成果物が本番で実行されるものであること、コンパイル条件が網羅的であること、コンパイルされた SQL が実際の BigQuery 環境で有効であること、依存閉包の外の何物もその表に書き込まないこと、1 つの文が外部の入力テーブルを読む間に、その行が変わらないこと（MERGE とその中の副問い合わせは 1 つの文である）、そしてフレームワークが送る文が、Flowtract が書く文とちょうど同じであることは、確立されていない。"),
     -- trust
     ("The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, the reading of the Lean environment it is computed from, and the hash function, are trusted.",
      "意味論ダイジェストは、目標が述べられている形式的な意味論を識別する。ツールに組み込まれた値がツールにコンパイルされた定義のダイジェストであること、それを計算するもととなる Lean 環境の読み取り、そしてハッシュ関数は信頼する。"),
@@ -337,60 +325,18 @@ def fixed : List (String × String) :=
     -- trust
     ("A file in the output directory is replaced without --overwrite only when it is a file Flowtract generated and nobody has changed since: the first line of the generated goals module, of the work package, of the instruction text and of a saved verification result carries the SHA-256 of all the rest of the file, and a file whose first line is not that line for its present content is left as it is. So a change you make to a generated file is not overwritten unless you ask for it (or write the hash of the changed text into the first line yourself).",
      "出力ディレクトリのファイルが --overwrite なしで置き換えられるのは、それが Flowtract の生成したファイルで、その後だれも変更していない場合だけである。生成された目標のモジュール、作業パッケージ、指示のテキスト、保存された検証結果の 1 行目には、ファイルの残りすべての SHA-256 が書かれており、1 行目が現在の内容に対するその行ではないファイルはそのまま残される。したがって、生成されたファイルに対して行った変更は、求めない限り（あるいは変更したテキストのハッシュを自分で 1 行目に書かない限り）上書きされない。"),
-    -- op.noInterference
-    ("Nothing outside the dependency closure (other actions, hooks, other projects, manual changes) writes these tables between the statements of the run.",
-     "依存閉包の外の何物も（ほかのアクション、フック、ほかのプロジェクト、手作業の変更）、実行の文と文の間にこれらの表に書き込まない。"),
-    -- op.standardUpdate
-    ("The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, a table that keeps its content is updated by the statements shown for its case, and a logical or materialized view is created with the query of its node.",
-     "フレームワークは各表をその標準の文で作成・更新する。ノードの表はその問合せの結果で全体が置き換えられ、実行の間で内容を保つ表は、その場合について示した文で更新され、論理ビューとマテリアライズドビューはそのノードの問合せで作られる。"),
     -- assumedValuesText
     ("Assumed, not observed: values of built-in functions of which Flowtract knows only some facts. Confirmed is only that they fit these facts and that the result does not depend on any such value that is not listed. The real function need not give them. What the counterexample shows is that the proposition does not follow from the known facts.",
      "仮定したものであり、観測したものではない：Flowtract が事実の一部だけを知っている組み込み関数の値。確認したのは、これらの値がその事実に合うことと、挙げていない値には結果が依らないことだけである。実際の関数がこの値を返すとは限らない。この反例が示すのは、命題が、分かっている事実からは従わないことである。"),
     -- Translate.trustStatements, materialized views
-    ("A materialized view is read as the rows of its query on the present contents of the tables, and creating and refreshing it as one more computation of the query, whose errors are errors of the run. That BigQuery answers a query on a materialized view so - also where it combines stored rows with rows computed again, and where it answers another query of the closure from the view - is what its documentation states (materialized views without max_staleness are always fresh; that option changes no answer to a query that does not name the view), and is assumed, not proved. Inside a closure a materialized view is refused where it may answer with older rows, and where stored and computed rows can differ by the formal model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are known, an external call. A target that is a materialized view is refused for such a column too.",
-     "マテリアライズドビューは、もとのテーブルのいまの内容での、問い合わせの結果の行として読む。作成と更新は、同じ問い合わせをもう一度計算することとして扱い、その計算の失敗は、実行の失敗である。BigQuery が、マテリアライズドビューの問い合わせにこのとおりに答えること（保存した行と計算し直した行を合わせるときも、依存閉包のほかの問い合わせにこのビューを使うときも）は、文書の述べるところ（max_staleness の無いマテリアライズドビューは、いつも最新である。この設定は、ビューの名前を書かない問い合わせの答えを変えない）によるもので、証明ではなく仮定である。依存閉包の中では、古い行を返してよいマテリアライズドビューと、保存した行と計算した行が形式モデルで違いうるマテリアライズドビューを断る。違いうるのは、配列か FLOAT64 の値を含む列、時刻、事実だけが分かっている関数、外部の処理の呼び出しである。対象のマテリアライズドビューも、そのような列があれば断る。"),
-    (Translate.zoneReadingPremise,
-     "対象はビューであり、その値は、既定のタイムゾーンによるか、よりうる。その既定は、ビューを作った文のものではなく、ビューを読む文のものである。ビューを読むどのクエリも、マテリアライズドビューのどの更新も、既定のタイムゾーンが UTC の環境で実行すること。つまり、それを実行するプロジェクトにも組織にも別の既定（オプション default_time_zone）が無く、そのジョブ、セッション、スクリプトでも、別の既定を設定しないこと（SET @@time_zone）。別の既定で読む人については、何も証明していない。SQL がタイムゾーンを書いているビューには、この前提は要らない。"),
-    (Translate.materializedReadingPremise,
-     "対象はマテリアライズドビューである。検証するのは、実行の後に読んだときの、問い合わせの結果の行である。そのとき、このビューが依存するパイプラインの表は、依存閉包の 1 回の実行が残した内容を持ち、このビューが直接読む外部の入力の表は、その実行の間に持っていた行を持つ。読む時刻、読む利用者、外部の関数の結果は、実行のときと違ってよい。表を作り直している間や、入力の表が変わってから次の実行までの間にビューが示す内容は、モデルに含まれない。"),
-    (Translate.staleReadingPremise,
-     "このマテリアライズドビューは、もとの表より古い行を返すことがある。BigQuery の文書によれば、答えは、更新が保存した行か、それに後の変更を合わせたもので、どちらも、宣言した期間の範囲で、もとの表より遅れることがある。ある 1 つの時点のもとの表を示すとは限らない。もとの表が複数あれば表ごとに、ビューが分割されていればパーティションごとに、違う時点の内容から作られることがあり、ストリーミングで書き込まれた行が欠けることがある。検証するのは、1 回の答えのもとになった内容が何であれ、その内容での問い合わせの結果の行である。それが最新であることは、検証していない。読む時刻、読む利用者、外部の関数の結果は、実行のときと違ってよい。確認すること：その内容が、違う時点のものを含んでいても、ストリーミングの行が欠けていても、宣言したスキーマと明示した前提を満たすこと。ビューがパイプラインの表を読むなら、その内容は、明示した前提を満たす入力での、いまの SQL の、最後まで終わった 1 回の実行が残したものであること（SQL を変えた後は、それより前の内容にもとづく答えがもう無くなってからのこと）。3 日を超えて更新されていないビューでは、問い合わせが失敗することがある。"),
-    -- op.statement
-    ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.",
-     "ツールのバージョンは、調べたものではない。成果物の形式と、実行される文が、調べたバージョンと合うことは、仮定であり、確認していない。"),
-    -- op.sqlValidity
-    ("The compiled SQL of every node of the closure is valid in the BigQuery environment in which the pipeline runs (it parses and is analysed without error there). Flowtract ran nothing on BigQuery; that the analyzer module accepted the SQL is not that confirmation. Errors that depend on the input data are not part of this premise: they are part of the formal model.",
-     "依存閉包のすべてのノードのコンパイルされた SQL は、パイプラインが実行される BigQuery 環境で有効である（そこでエラーなく構文解析され、解析される）。Flowtract は BigQuery で何も実行していない。解析器のモジュールが SQL を受け入れたことは、その確認ではない。入力データに依存するエラーはこの前提の一部ではない。それらは形式モデルの一部である。"),
-    -- op.sqlValidityScope
-    ("That the compiled SQL is valid in BigQuery does not include that it runs without an error that depends on the input data (an overflow, a failing function call): that is not a premise but the proposition of normal execution, which is proved or reported as not proved in this report, under the stated assumptions and within the formal SQL semantics. Not covered by that proposition and not confirmed by Flowtract: failures the formal semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job).",
-     "コンパイルされた SQL が BigQuery で有効であることは、それが入力データに依存するエラー（オーバーフロー、失敗する関数呼び出し）なしに実行されることを含まない。それは前提ではなく正常実行の命題であり、この報告で、明示された前提のもとで、形式的な SQL 意味論の範囲内で、証明されるか、証明されていないと報告される。その命題が覆わず、Flowtract が確認しないもの：形式的な意味論に無い失敗（クォータ、資源の制限、権限、フレームワークやジョブの失敗）。"),
-    -- op.statement
-    ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
-     "コンパイル済み成果物は、実行されるプロジェクトについての公式 CLI の無改変の出力であり、実行の設定でコンパイルされている。"),
-    -- op.statement
-    (Adapter.noInterferencePremise,
-     "検証される表の依存閉包の外からの干渉が無いこと。依存閉包の外のアクション、フック、操作、ほかのプロジェクト、手作業の変更のいずれも、依存閉包の表に書き込んだり、それを変えたりしない（そのようなノードがプロジェクトに在ることは、対象を断る理由にはならない。そのどれかがこれらの表に書き込むかどうかは、調べていない）。これらの表のどれかに、プロジェクトの外で設定した列のマスキングも、そのような変更に当たる。後の文が、書かれたものと違う値を読むからである。"),
-    -- op.statement
-    (Adapter.standardStatementsPremise,
-     "フレームワークは、宣言された設定について Flowtract が書く文で、ちょうどそのとおりに表を作成・更新する。文の内容、順序、ジョブへの分け方が同じで、ノードの問合せの前後の文も含む。複数の文からなるジョブが途中で止まったとき、同じジョブを送り直すことは無い。途中までの文がすでに実行されていて、二度実行されることになるからである（Dataform は、BigQuery の内部エラーの後と --action-retry-limit で、表のスクリプトを送り直すことがある。dbt は、job_retries でジョブを送り直すことがある）。コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。"),
-    -- op.statement
-    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
-     "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に、コンパイル結果と同じ変数、target、フラグで実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
-    -- op.statement
-    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table, neither an input nor one that the pipeline makes, has a partition expiration that is not declared, neither of its own nor from the default partition expiration of its dataset, which every new partitioned table takes. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.",
-     "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。宣言に無いパーティションの期限は、入力の表にも、パイプラインが作る表にも無い。表そのものの設定にも無く、新しいパーティション分割テーブルのすべてに付くデータセットの既定の期限にも無い。こうした設定は、コンパイル済み成果物には無い。宣言された期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。"),
-    -- op.statement
-    (GoogleSql.Tree.zonePremise,
-     "SQL の外で、UTC のほかの既定のタイムゾーンが設定されていない。プロジェクトにも組織にも別の既定（オプション default_time_zone）は無く、文を送るツールも、ジョブやセッションに設定していない。SQL には、タイムゾーンを書かずに TIMESTAMP か今の日付や時刻を使うところがあり、同じスクリプトのその前に SET @@time_zone は無い。そこでは、形式モデルも、解析のときに計算された定数も、UTC を使っている。"),
-    -- op.statement
-    (GoogleSql.Tree.keyPremise,
-     "SQL は、暗号の関数を、`SAFE.` を付けて、Cloud KMS の鍵で呼んでいる。`SAFE.` が NULL に変えるのは、引数の値によるエラーだけである。文の実行中、その鍵がどれも存在して有効であり、Cloud KMS が応答し、文を実行する利用者がその鍵を使えること。そうでなければ文は失敗することがあり、形式モデルはそれを表していない。"),
+    ("A materialized view is read as the rows of its query on the present contents of the tables, and creating and refreshing it as one more computation of the query, whose errors are errors of the run. That BigQuery answers a query on a materialized view so - also where it combines stored rows with rows computed again, and where it answers another query of the closure from the view - is what its documentation states (materialized views without max_staleness are always fresh; that option changes no answer to a query that does not name the view), and is assumed, not proved. Storing turns a NULL array into an empty one and -0.0 into 0.0; in a column that is a FLOAT64 value or an array, each value read may be the stored or the computed one, and the goals ask for both. Refused, also as the target, are such values inside a STRUCT or an array. Inside a closure a materialized view is refused as well where it may answer with older rows, and where it uses the clock, a function of which only facts are known, or an external call.",
+     "マテリアライズドビューは、もとのテーブルのいまの内容での、問い合わせの結果の行として読む。作成と更新は、同じ問い合わせをもう一度計算することとして扱い、その計算の失敗は、実行の失敗である。BigQuery が、マテリアライズドビューの問い合わせにこのとおりに答えること（保存した行と計算し直した行を合わせるときも、依存閉包のほかの問い合わせにこのビューを使うときも）は、文書の述べるところ（max_staleness の無いマテリアライズドビューは、いつも最新である。この設定は、ビューの名前を書かない問い合わせの答えを変えない）によるもので、証明ではなく仮定である。保存すると、NULL の配列は空の配列に、-0.0 は 0.0 になる。列そのものが FLOAT64 か配列なら、読んだ値は、保存した値と計算した値のどちらでもありうるものとし、証明の目標はどちらについても述べる。STRUCT や配列の中にそのような値があれば、対象でも断る。依存閉包の中では、古い行を返してよいものと、時刻、事実だけが分かっている関数、外部の処理の呼び出しを使うものも断る。"),
     -- op.statement
     (GoogleSql.Tree.skippedNote,
-     "スクリプトの中の、エラーで終わる実行だけが通る部分（RAISE で終わる分岐か、ブロックのハンドラー）は読んでいない。成功する実行では、何も変えないためである。失敗した実行が表に残すものは、形式モデルの外にある。"),
+     "スクリプトの中に、エラーで終わる実行だけが通るので読まなかった部分（RAISE で終わる分岐か、ブロックのハンドラー）が、1 つ以上ある。成功する実行では、何も変えない。失敗した実行が表に残すものは、形式モデルの外にある。"),
     -- op.statement
     (GoogleSql.Tree.transactionNote,
-     "スクリプトの一部は、トランザクションの中で実行される。形式モデルは、その文を、ほかの文と同じように順に実行する。トランザクションが中断される実行（例えば、ほかの処理との競合による）は失敗であり、形式モデルの外にある。"),
+     "スクリプトの一部は、トランザクションの中で実行される。形式モデルは、その文を、ほかの文と同じように順に実行する。トランザクションが中断される実行（例えば、ほかの処理との競合による）は失敗であり、形式モデルの外にある。文が現在の時刻を使うとき、CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME が表すのはトランザクションの始まりの時点であり、CURRENT_DATETIME が表すのは文の始まりの時点である。"),
     -- ne.requirementTitle
     ("normal execution: on every input that satisfies the stated assumptions, the pipeline runs successfully in the formal model",
      "明示された前提を満たすすべての入力について、形式モデル上でパイプラインが正常に実行される"),
@@ -406,12 +352,6 @@ def fixed : List (String × String) :=
     -- prop.scope
     ("This is a statement about the runs that succeed in the formal model: whenever such a run succeeds on admissible inputs, the resulting table satisfies the statement. By itself it does not say that a run succeeds. Nor does it say, where a run-time error is possible, what the SQL gives when it does not fail (the real engine may succeed where the model has only the failing run, for example when nothing reads the failing column): beside a possible error the resolved statements may permit a result that the model does not list. Both follow together with normal execution, the proposition that no run meets an error under the stated assumptions, which Flowtract generates and reports apart; a verification is established only when that proposition is proved too.",
      "これは、形式モデルで成功する実行についての文である。許される入力の上で、そのような実行が成功したときは、できあがったテーブルは文を満たす。この文だけでは、実行が成功することは言えない。実行時エラーが起こりうるときは、エラーにならなかった SQL の結果（失敗する列を何も読まないときなど、モデルには失敗しか無いのに、実際のエンジンが成功することがある）についても、この文だけでは言えない。起こりうるエラーのそばに、モデルが挙げない結果を、解決済みの文が許すことがあるからである。どちらも、明示された前提のもとでどの実行もエラーに出会わないという命題（正常実行）と合わせて言える。その命題は Flowtract が生成し、別に報告する。検証が成立するのは、その命題も証明されたときだけである。"),
-    -- op.statement
-    ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
-     "dbt：各コンパイル結果は、オプションが名指す状態でコンパイルされている（--compiled：増分の表は存在しない。--compiled-incremental：それらは存在する。--compiled-full-refresh：全件再作成のフラグ付き）。そして SQL は、コンパイルと実行の間で異なるほかの何物（変数、target、環境、時刻、レンダリング中の問合せの結果）にも依存しない。"),
-    -- op.statement
-    ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).",
-     "dbt：どの表、どのビュー、決して作り直さないと宣言されたどのモデル（full_refresh: false）の SQL も、実行の全件再作成の要求に依存しない（flags.FULL_REFRESH はすべてのモデルの本体に届く。形式モデルは、表やビューについては 1 つの問合せを持ち、決して作り直されないモデルについては全件再作成の実行を持たない）。--compiled-full-refresh が無ければ、何も比べられていない。それがあれば、フラグのもとでの 1 つのレンダリングが比べられた。関係するモデルは警告（flag_dependence_not_checked、flag_dependence_one_rendering）で名指される。"),
     -- reason of a proposition that is not proved
     ("no evidence was given for this proposition",
      "この命題には証拠が与えられていない"),
@@ -443,12 +383,17 @@ def fixed : List (String × String) :=
     ("a proof was accepted, but the proposition is not shown as proved: the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)",
      "証明は受理されたが、証明済みと示さない。SQL の出力の列が、仕様の述べる最終テーブルの出力の列と一致しない（名前・型・順序。大文字と小文字の違いも区別する）") ]
 
+/-- 意味: 名前の入らない前提の文（`knownAsks`）と、その日本語。どちらも、確認することの同じ一覧から組み立てる。 -/
+def askTexts : List (String × String) := knownAsks.map fun as => (Ask.full as, Ask.fullJa as)
+
 /-- 意味: 名前などが入る場所のある、定型の文 1 つ。`en` と `ja` は、入る場所で区切った文の部分で、入るものは両方で同じ順に並ぶ。
 
 例: `["The table ", " has …"]` と `["表 ", " は…"]` は、間にテーブルの名前が入る。 -/
 structure Template where
   en : List String
   ja : List String
+  /-- 意味: 最後に入るものが、文の場所であること。日本語には、その日本語を入れる（`placeJa`）。 -/
+  placed : Bool := false
 
 /-- 意味: 区切った文の部分の間に、値を順に入れた文。 -/
 def fill : List String → List String → String
@@ -465,96 +410,39 @@ def holes : List String → String → List String
     | v :: _ => v :: holes (q :: ps) (rest.drop v.length).toString
     | [] => []
 
-/-- 意味: `Translate.requiredText` の日本語。 -/
-def requiredJa : String :=
-  "宣言のモード REQUIRED から来る前提で、Flowtract がこのモデルから生成するどの証明目標にも入る。実際の表の列のモードが REQUIRED であることを確認する（REQUIRED は BigQuery が強制する制約である。PRIMARY KEY のような、強制されない制約は、この前提にならない）。"
+/-- 意味: 文の中で、名前などが入る場所の印。どの定型文にも現れない文字である。 -/
+def hole : String := "\x01"
 
-/-- 意味: `Translate.nestedRequiredText` の日本語。 -/
-def nestedRequiredJa : String :=
-  "点を含む名前は、STRUCT の中の項目であり、それを囲む列と項目の名前の後に書いている。その項目は、存在するどの STRUCT でも NULL を持たない。配列の要素の STRUCT でも同じである。STRUCT そのものが NULL の場合、その項目については何も求めない。実際の表のその項目のモードが REQUIRED であることも確認する。"
+/-- 意味: 書き出しと、確認することの一覧から作る、定型の文。名前などが入る場所には `hole` を書いておく。全文と同じ関数で組み立てるので、文を別に書き写さない。 -/
+def ofAsks (en ja : String) (as : List Ask) : Template where
+  en := (en ++ Ask.full as).splitOn hole
+  ja := (ja ++ Ask.fullJa as).splitOn hole
 
-/-- 意味: 文の途中に、文 `m` を差し込む。`m` の部分の境目が、名前の入る場所になる。 -/
-def insertParts (p : List String) (pre : String) (m : List String) (post : String) : List String :=
-  match m with
-  | [] => p ++ [pre ++ post]
-  | [x] => p ++ [pre ++ x ++ post]
-  | x :: xs => p ++ [pre ++ x] ++ xs.dropLast ++ [xs.getLastD "" ++ post]
+/-- 意味: それぞれの場所で候補の 1 つを選んでつないだもののすべて。 -/
+def choices : List (List (List Ask)) → List (List Ask)
+  | [] => [[]]
+  | c :: cs => c.flatMap fun as => (choices cs).map (as ++ ·)
 
-/-- 意味: `Translate.structText` の日本語。 -/
-def structJa : String :=
-  "STRUCT の中の項目は、どの深さでも、その STRUCT とともに挙げた項目とちょうど同じで、順序、型、モードも挙げたとおりである。STRUCT の中の項目は、どれも照合順序を持たない。既定によって付くことも無い。宣言には、そこに照合順序を書く場所が無く、モデルはその文字列を文字のとおりに比べるからである。"
-
-/-- 意味: 入力テーブルのスキーマについての前提の文。`more` は、STRUCT の列があるときの文とその日本語（無ければ空）。`en`、`ja` は、途中に入る、
-REQUIRED の列についての文とその日本語。 -/
-def schemaTemplate (more : String × String) (en ja : List String) : Template where
-  en := insertParts ["The table "] (Translate.schemaListedText ++ Translate.noCollationText ++ more.1) en Translate.schemaEndText
-  ja := insertParts ["パイプラインが実行される環境の表 "] (" は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" ++ more.2) ja
-    "実際の表が BigQuery の強制しない制約（PRIMARY KEY、FOREIGN KEY）を宣言している場合、そのデータはそれらに違反しない。BigQuery の文書によれば、それらに違反するデータに対する問合せは誤った結果を返し得るが、それは形式モデルの外である。Flowtract は実際の表を読んでいない。スキーマは Lean で宣言されたものである。"
-
-/-- 意味: 疑似列についての文。 -/
-def pseudoEn : String :=
-  " The columns marked as pseudo columns are the exception: BigQuery itself gives them to the table, SELECT * leaves them out, and the schema of the real table does not list them. Confirm that the table has them, and that one with the mode REQUIRED here is never NULL, which is always so for _TABLE_SUFFIX of a wildcard table. Nothing else is assumed of their values beyond the type."
-
-/-- 意味: `pseudoEn` の日本語。 -/
-def pseudoJa : String :=
-  "疑似列と書いた列は、その例外である。BigQuery 自身が表に与える列で、SELECT * には現れず、実際の表のスキーマにも載っていない。その表がそれらの列を持つことと、ここでモードが REQUIRED のものが NULL にならないことを確認する（ワイルドカードテーブルの _TABLE_SUFFIX は、常に NULL にならない）。その値については、型のほかに何も仮定していない。"
-
-/-- 意味: ワイルドカードテーブルについての文。 -/
-def wildcardEn : String :=
-  " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that every column, and every field inside a STRUCT, of the mode REQUIRED here is in all of them with that mode. Confirm as well that a column has the same type in every one of these tables that has it, that every REPEATED column listed here is in all of them (the model has no NULL array in the rows of an input), that no view has such a name, and that the tables may be read together with their partitioning and clustering. BigQuery reads all of them for this, also those that a condition on _TABLE_SUFFIX leaves out, and otherwise the query can fail or give NULL for an array."
-
-/-- 意味: `wildcardEn` の日本語。 -/
-def wildcardJa : String :=
-  "名前が * で終わるので、この表は、問い合わせが読む時点で、* の前の部分で名前が始まるすべての表を表す。行はそのすべての表の行であり、ある表に無い列は、その表の行では NULL である。_TABLE_SUFFIX は、行のある表の名前の残りの部分である。BigQuery は、列をそのうち最も新しい表から取る。ここに挙げた列をその表で確認し、ここでモードが REQUIRED の列と、STRUCT の中の REQUIRED の項目が、すべての表に同じモードで有ることも確認する。さらに、列の型が、その列を持つどの表でも同じであること、ここに挙げた REPEATED の列がすべての表に有ること（モデルでは、入力の行に NULL の配列は無い）、そのような名前のビューが無いこと、表の分割とクラスタリングが、一緒に読めるものであることも確認する。BigQuery は、_TABLE_SUFFIX の条件で外れる表も含めて、これを見る。そうでなければ、問い合わせが失敗したり、配列が NULL になったりすることがある。"
-
-/-- 意味: 行が期限で消えるテーブルについての文。 -/
-def expiryEn : String :=
-  " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read."
-
-/-- 意味: `expiryEn` の日本語。 -/
-def expiryJa : String :=
-  "この表の行は、期限で消える。BigQuery は、古いパーティションの行を、名前が * で終わるなら名前の合う古い表も、いつとは分からない時点で消す。形式モデルは、表のどの行が消えていることも許し、消えている行は、表を読む場所ごとに違ってよい。日数については何も仮定していない。名前が * で終わるなら、どの読み取りの時点にも、名前の合う表が少なくとも 1 つ有ることを確認する。"
-
-/-- 意味: 分割の列と期限の分かっているテーブルについての文。入るのは、分割の列、単位、期限のミリ秒の数。 -/
-def agingEn : List String :=
-  [" The table loses rows by age: BigQuery deletes the rows of old partitions, at a time that is not known. Declared is that the table is partitioned by the column ", " by ",
-    ", in UTC, and that a partition expires ", " milliseconds after its start, the earlier of the two readings of the documentation. The formal model allows that the rows whose partition can have reached that age are gone, also the rows without a value in that column and those outside the years 1960 to 2159, for every place that reads the table different ones; if the declared column is no DATE, DATETIME or TIMESTAMP column of the table, any rows. Confirm that the table has this partitioning, and that its expiration is and was never shorter."]
-
-/-- 意味: `agingEn` の日本語。 -/
-def agingJa : List String :=
-  ["この表の行は、期限で消える。BigQuery は、古いパーティションの行を、いつとは分からない時点で消す。宣言によれば、この表は、列 ", " の値を UTC の ",
-    " で区切って分割され、パーティションの期限は、その始まりから ", " ミリ秒である（公式の文書の 2 通りの読み方のうち、早いほう）。形式モデルは、パーティションがその古さに達しうる行と、その列に値の無い行と、1960 年から 2159 年までの外の行が消えていることを許し、消えている行は、表を読む場所ごとに違ってよい。宣言した列が、この表の DATE、DATETIME、TIMESTAMP の列でなければ、どの行が消えていることも許す。表がこのとおりに分割されていて、期限が、これまでも今も、これより短くないことを確認する。"]
-
-/-- 意味: 部分の並びの先頭に、文 `s` をつないだもの。 -/
-def glue (s : String) : List String → List String
-  | [] => [s]
-  | x :: xs => (s ++ x) :: xs
-
-/-- 意味: 入力テーブルのスキーマについての前提の文。STRUCT の列の有無と、REQUIRED の列や項目が無い、1 つ、2 つ以上の別による。`en`、`ja` は、後に続く
-文とその日本語。 -/
-def schemaTemplates (en ja : List String) : List Template :=
-  let some' (more : String × String) (verb e j : String) : Template :=
-    schemaTemplate more (" That " :: glue (verb ++ Translate.requiredText ++ e) en) ("" :: glue ("に NULL が無いことは、" ++ requiredJa ++ j) ja)
-  let st := (Translate.structText, structJa)
-  [ schemaTemplate ("", "") en ja,
-    some' ("", "") " holds no NULL" "" "", some' ("", "") " hold no NULL" "" "",
-    schemaTemplate st en ja,
-    some' st " holds no NULL" "" "", some' st " hold no NULL" "" "",
-    some' st " holds no NULL" Translate.nestedRequiredText nestedRequiredJa, some' st " hold no NULL" Translate.nestedRequiredText nestedRequiredJa ]
-
-/-- 意味: `Translate.existingRowsText` の日本語。 -/
-def existingRowsJa : String :=
-  "モデルは、実行の前からある行について、配列でないどの列にも NULL を、文字列と BYTES の値にはどんな長さも許す。表に書き込む文が NOT NULL や長さを求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
+/-- 意味: 入力テーブルのスキーマについての前提の文のすべて（`Translate.schemaAsks`）。 -/
+def schemaTemplates : List Template :=
+  (choices [[Translate.columnsAsks], [[], [Translate.structAsk]],
+    [[], [Translate.requiredAsk hole], [Translate.requiredAsk hole, Translate.nestedRequiredAsk]], [[], [Translate.viewInputAsk]],
+    [[], [Translate.pseudoAsk]], [[], Translate.wildcardAsks], [[], [Translate.anyRowAsk], [Translate.agingAsk hole hole hole hole]],
+    [[Translate.unenforcedAsk]]]).map (ofAsks (Translate.schemaLead hole) (Translate.schemaLeadJa hole))
 
 /-- 意味: 前からあるテーブルの、期待する列についての前提（`Verify.existingSchemaText`）。入る名前は、テーブルと、列の一覧。 -/
-def existingSchemaTemplate : Template where
-  en := ["Where the table ", " exists before the run, it is a table with exactly these columns in this order: ", ". " ++ Translate.existingColumnsText]
-  ja := ["表 ", " が実行の前に在るなら、ちょうど次の列を、この順序で持つ表である：", "。これは、ノードの SQL が作る列である。実際の表は見ていない。どの列も NULL を許し（NULLABLE）、配列の列は REPEATED である。長さ、精度、位取りの制限を持つ列は無い。照合順序（collation）を持つ列も、STRUCT の中の項目も無い。表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。ただし、表を作る文が書く制限は除く。それがあれば、この報告の別の前提が挙げる。" ++ existingRowsJa]
+def existingSchemaTemplate : Template :=
+  ofAsks (Translate.existingLead hole hole) (Translate.existingLeadJa hole hole) Translate.existingAsks
 
 /-- 意味: スクリプトが作る、期限の付いたテーブルについての前提（`GoogleSql.Tree.expiryNotes`）。入る名前は、テーブルと、期限までの時間。 -/
 def expiryTemplate : Template where
-  en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table still there."]
-  ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、表がまだ在ること）を、外部で確認する。"]
+  en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement, and every reader of the table, finds the table still there."]
+  ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、ほかの誰が表を読むときにも、表がまだ在ること）を、外部で確認する。"]
+
+/-- 意味: 境目を数で書いていない整数の範囲で分割するテーブルについての前提（`GoogleSql.Tree.rangeNotes`）。入る名前は、テーブル。 -/
+def rangeTemplate : Template where
+  en := ["The table ", " is partitioned by ranges whose bounds are not written as numbers. Confirm outside that at every run the start, the end and the interval are not NULL, the interval is greater than 0, the end is greater than the start, and there are at most 10,000 ranges; otherwise BigQuery refuses the statement."]
+  ja := ["表 ", " は、境目を数で書いていない整数の範囲で分割される。どの実行でも、始まり・終わり・幅が NULL でなく、幅が 0 より大きく、終わりが始まりより大きく、範囲が 10,000 以下であることを、外部で確認する。そうでなければ、BigQuery は文を拒む。"]
 
 /-- 意味: 行が期限で消えるテーブルがあるときの、反例の実行時の文脈（`Verify.Input.contextText`）。入る名前は、テーブルの一覧。 -/
 def expiredRowsTemplate : Template where
@@ -566,6 +454,11 @@ def limitTemplate : Template where
   en := ["If the table ", " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: ", "; the other columns have none."]
   ja := ["表 ", " が実行の前に在るなら、その列の制限は、表を作る文が書くもの（", "）より厳しくない。桁数の指定は、書かれたものと同じである。ほかの列には、制限が無い。"]
 
+/-- 意味: 前からあるテーブルの既定の丸め方についての前提（`GoogleSql.Tree.modeNote`）。入る名前は、テーブルと、丸め方。 -/
+def modeTemplate : Template where
+  en := ["If the table ", " is there before the run, its default rounding mode is ", ", which the statements creating it write: a column that a later statement adds takes it."]
+  ja := ["表 ", " が実行の前に在るなら、その既定の丸め方は、表を作る文が書く ", " である。後の文が加える列は、それを引き継ぐ。"]
+
 /-- 意味: NUMERIC(P, S) の列についての前提。入る名前は、列の一覧と、テーブル。 -/
 def roundingTemplate : Template where
   en := ["The values written to the columns ", " of ", " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN, and that these columns do not have it themselves, if the table is there already."]
@@ -573,7 +466,7 @@ def roundingTemplate : Template where
 
 /-- 意味: パーティションの条件を求めるテーブルについての前提。入る名前は、テーブル。 -/
 def partitionFilterTemplate : Template where
-  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."]
+  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["表 ", " は、パーティションの条件を求める設定で作られる。この表を読むどの問合せも、パーティションの列だけについての条件を持つこと。条件の無い問合せは失敗する。"]
 
 /-- 意味: 元のテーブルの期限を引き継ぐテーブルについての前提。入る名前は、文の種類、元のテーブル、作るテーブル、元のテーブル。 -/
@@ -588,19 +481,36 @@ def textTemplate : Template where
     " BigQuery looks at this text only when it runs it, so compiling the script does not show that it is valid. Confirm outside that it is."]
   ja := ["EXECUTE IMMEDIATE が実行する文字列を、Flowtract がスクリプトから計算した：", " BigQuery がこの文字列を調べるのは実行するときなので、スクリプトをコンパイルできても、文字列が正しい文だとは言えない。正しい文であることを、外部で確認する。"]
 
+/-- 意味: 解析器が本体を展開する関数についての前提（`GoogleSql.Tree.templateNote`）。入る名前は、関数。 -/
+def templateFunctionTemplate : Template where
+  en := (GoogleSql.Tree.templateNote hole).splitOn hole
+  ja := ["関数 ", " には、ANY TYPE の引数か、本体の中の問い合わせがある。Flowtract は、この関数の呼び出しを、公式の SQL 解析器が、その場所の型で呼び出しの代わりに置く式として読む。BigQuery の計算がこの式のとおりであることは、証明していない。"]
+
+/-- 意味: 解析器が本体を展開する関数に契約があるときの前提（`GoogleSql.Tree.contractedNote`）。入る名前は、関数。 -/
+def contractedFunctionTemplate : Template where
+  en := (GoogleSql.Tree.contractedNote hole).splitOn hole
+  ja := ["関数 ", " には、ANY TYPE の引数か、本体の中の問い合わせがあり、契約もある。Flowtract は、スクリプトが定義する本体を読まずに、契約を使う。本体が契約を守ることと、CREATE FUNCTION が成功することを、外部で確認する。契約が無ければ、Flowtract は、読める限り本体を読む。"]
+
 /-- 意味: スクリプトの作る手続きについての前提（`GoogleSql.Tree.procedureNote`）。入る名前は、手続き。 -/
 def procedureTemplate : Template where
   en := ["The script creates or replaces the procedure ",
     ", which stays after the run. The calls in this script were read with the body written here. Confirm outside that no other processing changes the procedure during the run."]
   ja := ["スクリプトは、手続き ", " を作るか置き換え、それは実行の後も残る。このスクリプトの中の呼び出しは、ここに書かれた本体で読んだ。実行の間に、ほかの処理がこの手続きを変えないことを、外部で確認する。"]
 
+/-- 意味: 計算できない文字列の EXECUTE IMMEDIATE に契約が答えるときの前提（`Translate.textCallsNote`）。入るのは、パイプラインが作る関数と手続きの一覧。 -/
+def textCallsTemplate : Template where
+  en := ["The text of an EXECUTE IMMEDIATE that this node runs is not known, and a contract states what it does. The pipeline makes these functions and procedures itself: [",
+    "]. Confirm outside that the text calls none of them, or that the contract is right although it does."]
+  ja := ["このノードが実行する EXECUTE IMMEDIATE の文字列は分からず、することは契約が述べている。パイプラインは、次の関数と手続きを自分で作る：[",
+    "]。この文字列がそのどれも呼ばないこと、または、呼んでも契約のとおりであることを、外部で確認する。"]
+
 /-- 意味: 契約が宣言した、スクリプトの外の処理の効果についての前提（`GoogleSql.Tree.effectNote`）。入る名前は、処理、書かれるテーブル、値を受け取る変数。 -/
 def effectTemplate : Template where
   en := ["The outside processing ", " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it writes the tables [",
     "] and gives the variables [",
-    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls and no other variable of the script, and a table it writes has the declared columns in the declared order afterwards, without NOT NULL, lengths or default values."]
+    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls and no other variable of the script, and a table it writes has the declared columns in the declared order afterwards, without NOT NULL, lengths or default values. A table that it reads can change while it runs, and the model gives each such table one content: confirm that what the contracts promise also holds then, for one content the table had during that time."]
   ja := ["外部の処理 ", " の効果は、プロジェクトの契約が宣言したもの（それぞれに、プロジェクトの関数の名前を付けてある）だけである。書くテーブル：[", "]、新しい値を受け取る変数：[",
-    "]。この一覧が全部であることを、外部で確認する。つまり、この処理が、パイプラインの読むもの、呼び出すもの、スクリプトの変数を、ほかに何も変えないことと、書いたテーブルが、処理の後に、宣言した列を宣言した順序で持ち、NOT NULL、長さ、既定の値を持たないことである。"]
+    "]。この一覧が全部であることを、外部で確認する。つまり、この処理が、パイプラインの読むもの、呼び出すもの、スクリプトの変数を、ほかに何も変えないことと、書いたテーブルが、処理の後に、宣言した列を宣言した順序で持ち、NOT NULL、長さ、既定の値を持たないことである。この処理が読むテーブルは、処理の間に変わりうるが、モデルは、そのどれにも 1 つの内容だけを与える。変わったときにも、そのテーブルがその間に持った内容のどれか 1 つについて、契約の約束が成り立つことも確認する。"]
 
 /-- 意味: 同じ引数に同じ結果を約束する契約が、渡される列の一部を名指ししていないことについての前提（`GoogleSql.Tree.unnamedNote`）。入るのは、相手と、列の一覧。 -/
 def unnamedTemplate : Template where
@@ -609,36 +519,138 @@ def unnamedTemplate : Template where
   ja := ["プロジェクトの契約（相手は ", "）は、同じ引数には同じ結果を返すと約束している（same）。SQL は、契約が名指ししていない列も渡している：[",
     "]。そのため、この約束は、結果がこれらの列に依らないことも述べている。そのことを外部で確認する。どれかの列に依るなら、契約の inputs にその列を書くか、約束を外す。"]
 
-/-- 意味: 行ごとに呼ぶ表関数の契約について、外部で確認する 3 つのことの日本語。`side` は、新しい列の置き場所についての文。 -/
-def rowwiseJa (side : String) : String :=
-  "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなる。" ++ side ++
-    "表の 1 行に返る行の数は、契約が述べるとおりである。これも確認する。BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。契約の条項は、契約が名指した列についてだけ述べる。"
-
-/-- 意味: 外部の処理の契約についての前提の文。`en`、`ja` は、続きの文（行ごとに呼ぶ表関数のとき）とその日本語。 -/
-def contractTemplate (en ja : String) : Template where
-  en := ["The external processing ", " behaves as its contract says (entry ", " of ", ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed." ++ en]
-  ja := ["外部の処理 ", " は、その契約（0 から数えて ", " 番目の項目。一覧の定数は ", "）のとおりに振る舞う。実行の中のどの呼び出しでも、結果は宣言された型と行数を持ち、契約の条項を満たし、失敗するのは契約が許す場合だけである。契約はプロジェクトの宣言である。実際の処理については何も調べておらず、契約が述べていないことは何も仮定していない。" ++ ja]
-
-/-- 意味: 外部の処理の契約についての前提の文のすべて。行ごとに呼ぶ表関数かどうかと、対象が、実行の後に読むビューかどうかの、組合せごとに 1 つ。 -/
+/-- 意味: 外部の処理の契約についての前提の文のすべて（`Translate.contractAsks`）。 -/
 def contractTemplates : List Template :=
-  [("", ""), (Translate.rowwiseStatement (some .before), rowwiseJa "新しい列は、表の列の前に来る。"),
-    (Translate.rowwiseStatement (some .after), rowwiseJa "新しい列は、表の列の後に来る。"),
-    (Translate.rowwiseStatement none, rowwiseJa "新しい列と表の列の順序は、契約が述べていない。SQL は列を名前で読むので、結果は順序に依らない。")].flatMap fun f =>
-  let later := "対象は、実行の後に読むビューであり、それを読むときの呼び出しも、同じように振る舞う。"
-  [("", ""), (Translate.readingStatement (some "") none, later),
-    (Translate.readingStatement (some "") (some ⟨.run, none⟩), later ++ "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。")].map fun r =>
-  contractTemplate (f.1 ++ r.1) (f.2 ++ r.2)
+  (choices [[[Translate.contractAsk hole hole hole]],
+    [] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p]),
+    [[], [Translate.projectAsk]],
+    [[], [Translate.readingAsk false], [Translate.readingAsk true]]]).map (ofAsks "" "")
 
-/-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入る名前は、文の種類と、
-対象。`en`、`ja` は、その文が変えるもの。 -/
+/-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入るのは、対象と、
+文が言うこと。`en`、`ja` は、その文が変えるもの。 -/
 def passedOverTemplate (en ja : String) : Template where
-  en := ["", " on ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."]
-  ja := ["", " の文（対象は ", "）が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、IF EXISTS と書いていなければ対象が在り、ラベルや利用者の名前などの値を BigQuery が受け付けること）を、外部で確認する。"]
+  en := ["On ", ": ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object is of the kind that the statement names and exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."]
+  ja := ["", " への文 ", " が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、対象が、文に書かれた種類のもので、IF EXISTS と書いていなければ在り、ラベルや利用者の名前などの値を BigQuery が受け付けること）を、外部で確認する。"]
+
+/-- 意味: 対象が無く、何もしない文についての前提（`GoogleSql.Tree.absentNote`）。入るのは、対象と、文が言うこと。 -/
+def absentTemplate : Template where
+  en := ["On ", ": ", GoogleSql.Tree.absentEnding]
+  ja := ["", " への文 ", " は、この実行が残すものを変えない。IF EXISTS と書かれていて、スクリプトのその所には、表が無いか、前の実行の表があり、それを作り直すより前に、スクリプトの後の文がそれを読むことは無いからである。この文が成功すること（そのための権限があり、前の実行の表があれば、それが文を受け付けること）を、外部で確認する。"]
+
+/-- 意味: 前の内容を持ち越す操作の、前からあるテーブルについての前提（`Translate.keptNote`）。入るのは、テーブル。 -/
+def keptTemplate : Template where
+  en := ["If the table ", Translate.keptEnding]
+  ja := ["表 ", " が実行の前からあれば、その分割とクラスタ化は、操作の CREATE TABLE IF NOT EXISTS の文に書かれたものと同じである。この文は、前からある表（操作の以前の版が作ったものなど）を、そのまま残す。後の文は、この文に書かれたとおりの表として読む。BigQuery は、日付か時刻で分割されていない表に partition_expiration_days を設定することと、分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを拒む。"]
+
+/-- 意味: パイプラインの外のテーブルを LIKE、COPY、CLONE の元にすることについての前提（`Translate.takenNote`）。入るのは、元のテーブル。 -/
+def takenTemplate : Template where
+  en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEnding]
+  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無いこと、その表に既定の丸め方と期限が無く、パーティションの条件を求める設定も無いことを、外部で確認する。"]
+
+/-- 意味: `takenTemplate` の、新しい表を作る文が既定の丸め方を自分で書くときのもの。 -/
+def takenOwnTemplate : Template where
+  en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEndingOwn]
+  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無いこと、その表に期限が無く、パーティションの条件を求める設定も無いことを、外部で確認する。"]
+
+/-- 意味: LIKE、COPY、CLONE の元の、宣言された列についての前提（`Translate.takenColumnsNote`）。入るのは、元のテーブルと、列の一覧。 -/
+def takenColumnsTemplate : Template where
+  en := ["A script makes a table from ", Translate.takenColumnsMiddle, Translate.takenColumnsEnding]
+  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表の列を引き継ぐ。その列は、宣言から取った。宣言された列（この順）：", "。実際の表の列が、名前、型、モード、順序まで、ちょうどこのとおりであることを、外部で確認する。"]
+
+/-- 意味: パイプラインの外のテーブルから引き継いだ分割に、絞り込みの必須化を付けることについての前提（`Translate.splitNote`）。入るのは、元のテーブル。 -/
+def splitTemplate : Template where
+  en := ["A script makes a table that takes over the partitioning of ", Translate.splitMiddle false, " is partitioned."]
+  ja := ["スクリプトが、表 ", " の分割を引き継ぐ表を作り、require_partition_filter を付ける。BigQuery がそれを受け付けるのは、分割された表だけである。元の表 ", " が分割されていることを、外部で確認する。"]
+
+/-- 意味: `splitTemplate` の、分割の期限を付けるときのもの。 -/
+def splitTimedTemplate : Template where
+  en := ["A script makes a table that takes over the partitioning of ", Translate.splitMiddle true, " is partitioned by a date or a time."]
+  ja := ["スクリプトが、表 ", " の分割を引き継ぐ表を作り、partition_expiration_days を付ける。BigQuery がそれを受け付けるのは、日付か時刻で分割された表だけである。元の表 ", " が日付か時刻で分割されていることを、外部で確認する。"]
+
+/-- 意味: 分割の期限を設定する文についての前提（`GoogleSql.Tree.fadeNote`）。入るのは、対象と、文が言うこと。 -/
+def fadeTemplate : Template where
+  en := ["On ", ": ", GoogleSql.Tree.fadeEnding]
+  ja := ["", " への文 ", " の後では、古い分割の行が消えうる。形式モデルは、それを許している。この文が成功すること（必要な権限があること）を、外部で確認する。"]
+
+/-- 意味: 変更の履歴を残すテーブルについての前提（`GoogleSql.Tree.historyNote`）。入るのは、対象。 -/
+def historyTemplate : Template where
+  en := ["On ", ((GoogleSql.Tree.historyNote "").drop 3).toString]
+  ja := ["表 ", " では enable_change_history が TRUE なので、BigQuery は、最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE を断る。実行の文がこの表をそのように変える直前に、ストリーミングで書き込まれた行が無いことを、外部で確認する。"]
+
+/-- 意味: 列を変える ALTER TABLE についての前提（`GoogleSql.Tree.alterNote`）。入るのは、対象と、文が言うこと。`cast` は、列の型を変えること。`known` は、分割とクラスタ化が分かっていること。 -/
+def alterTemplate (cast known : Bool) : Template where
+  en := ["On ", ": ", ((GoogleSql.Tree.alterNote "" "" cast known).drop 5).toString]
+  ja := ["", " への文 ", " は、列を変える。この文が成功すること（権限があり、消す列、名前を変える列、型を変える列が、" ++ (if known then "キー" else "分割、クラスタ化、キー") ++ "の列でなく、ポリシーで守られてもいないこと）を、外部で確認する。" ++
+    if cast then "型を変えた列の値は、CAST が渡す値である。" else ""]
+
+/-- 意味: 文が言うことの何かを省いた前提（`GoogleSql.Tree.shortly`）の形。`t` は省かない前提の形で、その 2 つ目の穴が、文が言うこと。加わる穴に入るのは、文の場所（`placeTemplates`）。 -/
+def Template.shortened (t : Template) : Template where
+  en := t.en.take 2 ++ [" (shortened; the statement is at ", ")" ++ ((t.en.drop 2).head?.getD "")]
+  ja := t.ja.take 2 ++ ["（一部を省いた。文の場所は ", "）" ++ ((t.ja.drop 2).head?.getD "")]
+  placed := true
+
+/-- 意味: `Template.shortened` の、文の場所が分からないときのもの。 -/
+def Template.shortenedOnly (t : Template) : Template where
+  en := t.en.take 2 ++ [GoogleSql.Tree.shortenedAt none ++ ((t.en.drop 2).head?.getD "")]
+  ja := t.ja.take 2 ++ ["（一部を省いた）" ++ ((t.ja.drop 2).head?.getD "")]
+
+/-- 意味: 読み飛ばす文についての前提の形のすべて。何かを省いたものを、先に置く。 -/
+def passedTemplates : List Template :=
+  let ts := [passedOverTemplate GoogleSql.Tree.grantEffect "使える人", passedOverTemplate GoogleSql.Tree.optionEffect "付けた説明と、別に残す記録",
+    passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
+    passedOverTemplate GoogleSql.Tree.clearEffect "分割の期限（無くす）", absentTemplate, fadeTemplate, alterTemplate true true, alterTemplate true false, alterTemplate false true, alterTemplate false false]
+  ts.map (·.shortened) ++ ts.map (·.shortenedOnly) ++ ts
+
+/-- 意味: 文の場所（`GoogleSql.Tree.linePlace` と `Adapter.placeName`）の形のすべて。入るのは、行、文字の位置、同じ役割の文字列の中の番号。 -/
+def placeTemplates : List Template :=
+  let roles : List (Option Adapter.Role × String × String) :=
+    [(some .before, "成果物がクエリの前に実行する ", " 番目の SQL"), (some .after, "成果物がクエリの後に実行する ", " 番目の SQL"),
+      (some .header, "成果物がクエリの始めに置く ", " 番目の SQL"), (some .declaration, "ツールが加える ", " 番目の宣言"),
+      (some .operation, "成果物の、操作の ", " 番目の SQL"), (some .library, "成果物の、呼び出す関数を作る操作の ", " 番目の SQL")]
+  let runs : List (Adapter.RunPath × String) := [(.create, ""), (.refresh, "（全件更新）"), (.incremental, "（増分更新）")]
+  (runs.map fun x => { en := [(Adapter.placeWords none).1, (Adapter.placeWords none).2 ++ Adapter.runWords x.1]
+                       ja := ["Flowtract がクエリのために書く文（`sql_header` があれば、それを含む）の、", " 番目のジョブ" ++ x.2] }) ++
+  roles.flatMap fun r => runs.map fun x =>
+    { en := ["line ", ", column ", " of " ++ (Adapter.placeWords r.1).1, (Adapter.placeWords r.1).2 ++ Adapter.runWords x.1]
+      ja := ["行 ", "、文字 ", "、" ++ r.2.1, r.2.2 ++ x.2] }
+
+/-- 意味: 文の場所なら、その日本語。ほかの文字列は、そのまま。 -/
+def placeJa (s : String) : String :=
+  ((placeTemplates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja (holes t.en s)).getD s
+
+/-- 意味: 日本語の文に入れる値。`t` の最後に入るのが文の場所なら、それだけを、その日本語にする。 -/
+def Template.values (t : Template) (vs : List String) : List String :=
+  if t.placed then vs.dropLast ++ (vs.getLast?.map placeJa).toList else vs
+
+/-- 意味: 組織かプロジェクトが定義した役割を与えることについての前提（`GoogleSql.Tree.rolesNotes`）。入るのは、役割の一覧。 -/
+def rolesTemplate : Template where
+  en := ["On the roles [", "]: the organisation or the project defines them itself. Confirm outside that none of them holds one of the permissions " ++
+    ", ".intercalate GoogleSql.Tree.sightPermissions ++ ": with one of them a reader can get other rows or values."]
+  ja := ["役割 [", "] は、組織かプロジェクトが自分で定義したものである。どの役割も、権限 " ++ "、".intercalate GoogleSql.Tree.sightPermissions ++
+    " のどれも持たないことを、外部で確認する。どれかを持つと、表を読む人に見える行や値が変わりうる。"]
 
 /-- 意味: スクリプトが作るテーブルが、パーティションの絞り込みを要求するときの前提の文。入る名前は、テーブル。 -/
 def filterTemplate : Template where
-  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."]
+  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["CREATE TABLE で作る表 ", " は、パーティションの絞り込みを要求する。この表を読むどのクエリも、パーティションの列だけによる条件で絞り込んでいること。そうでないクエリは失敗する。"]
+
+/-- 意味: 要件の文が引く、SQL の読まない、宣言されたテーブルについての文（`Verify.unreadNamesText`）。入る名前は、テーブルの一覧。 -/
+def unreadTemplate : Template where
+  en := ["", ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows."]
+  ja := ["", "：宣言されているが、依存閉包のどの文も読まない。SQL に結合の書き忘れがないか。この要件は、このテーブルにどんな行があっても成り立つときにだけ、証明できる。反例は、このテーブルの行も挙げる。"]
+
+/-- 意味: `xs` から、順を変えずにいくつかを選ぶ選び方のすべて。 -/
+def picks {α : Type} : List α → List (List α)
+  | [] => [[]]
+  | x :: xs => (picks xs).map (x :: ·) ++ picks xs
+
+/-- 意味: いくつかの時点の行について述べる前提に添える文（`Verify.statesText`）の形のすべて。入る名前は、時点ごとの、テーブルの一覧。短い形は長い文にも合うので、長いものを先に置く。 -/
+def statesTemplates : List Template :=
+  let k (t : String) : String × String := (t, ((fixed.find? (·.1 == t)).map (·.2)).getD t)
+  let texts := [Translate.stateBeforeRunText, Translate.stateAfterWriteText, Translate.statePerhapsWrittenText, Translate.statePastVersionText].map k
+  (([4, 3, 2].flatMap fun n => (picks texts).filter (·.length == n))).map fun xs =>
+    { en := "About " :: (xs.dropLast.map fun x => ": " ++ x.1 ++ " About ") ++ (xs.getLast?.map fun x => ": " ++ x.1).toList
+      ja := "" :: (xs.dropLast.map fun x => " について：" ++ x.2 ++ " ") ++ (xs.getLast?.map fun x => " について：" ++ x.2).toList }
 
 /-- **The texts with places for names**: the outside premise of the schema of an input table, that of a contract, that of a
 statement that is passed over, and that of a table that demands a partition filter.
@@ -647,26 +659,19 @@ statement that is passed over, and that of a table that demands a partition filt
 （処理の名前、契約の一覧の中の位置、一覧の定数の名前）、変換しなかった文が成功するという前提（文の種類と対象）、パーティションの
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
-  schemaTemplates [""] [""] ++ schemaTemplates [pseudoEn] [pseudoJa] ++ schemaTemplates [wildcardEn] [wildcardJa] ++
-    schemaTemplates [pseudoEn ++ wildcardEn] [pseudoJa ++ wildcardJa] ++
-    schemaTemplates [expiryEn] [expiryJa] ++ schemaTemplates [pseudoEn ++ expiryEn] [pseudoJa ++ expiryJa] ++
-    schemaTemplates [wildcardEn ++ expiryEn] [wildcardJa ++ expiryJa] ++
-    schemaTemplates [pseudoEn ++ wildcardEn ++ expiryEn] [pseudoJa ++ wildcardJa ++ expiryJa] ++
-    schemaTemplates agingEn agingJa ++ schemaTemplates (glue pseudoEn agingEn) (glue pseudoJa agingJa) ++
-  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
-        passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
-        passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
-    filterTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate ] ++ contractTemplates
+  schemaTemplates ++
+  [ existingSchemaTemplate, expiryTemplate, rangeTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate, takenOwnTemplate, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
+    historyTemplate, filterTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
-/-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed` or of
+/-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.
 
-意味: 定型の英語の文の日本語。`fixed` か `readingTexts` のどれかと完全に等しい文、または `templates` のどれかに値を入れた文と完全に等しい文だけに
+意味: 定型の英語の文の日本語。`fixed` か `askTexts` か `readingTexts` のどれかと完全に等しい文、または `templates` のどれかに値を入れた文と完全に等しい文だけに
 訳がある。 -/
 def ja (s : String) : Option String :=
-  match (fixed ++ readingTexts).find? (·.1 == s) with
+  match (fixed ++ askTexts ++ readingTexts).find? (·.1 == s) with
   | some p => some p.2
-  | none => (templates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja (holes t.en s)
+  | none => (templates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja (t.values (holes t.en s))
 
 mutual
 /-- 意味: JSON の値に含まれる文字列すべて（深さ優先、現れる順）。 -/
@@ -711,10 +716,10 @@ theorem pairs_ja (c : Json) (e j : String) (h : (e, j) ∈ pairs c) : ja e = som
   | none => simp [hj] at hs
   | some j' => simp [hj] at hs; obtain ⟨rfl, rfl⟩ := hs; exact hj
 
-/-- 題名: 訳のある英語の文は、定型文のどれかと完全に等しいか、名前の入る定型文のどれかに値を入れたものと完全に等しく、訳には同じ値が入る
+/-- 題名: 訳のある英語の文は、定型文のどれかと完全に等しいか、名前の入る定型文のどれかに値を入れたものと完全に等しく、訳には同じ値が、文の場所はその日本語で入る
 
 **A text has a Japanese only when it is exactly a fixed text, or exactly a template with values in its
-places**; the Japanese then has the same values.
+places**; the Japanese then has the same values, only the place of a statement in Japanese (`Template.values`).
 
 変数:
 * `s` — 英語の文
@@ -722,7 +727,7 @@ places**; the Japanese then has the same values.
 * `t` — 名前の入る定型文。例: 入力テーブルのスキーマの前提
 * `vs` — 入る値の並び。例: `raw.orders` -/
 theorem ja_exact (s j : String) (h : ja s = some j) :
-    (s, j) ∈ fixed ++ readingTexts ∨ ∃ t ∈ templates, ∃ vs, fill t.en vs = s ∧ j = fill t.ja vs := by
+    (s, j) ∈ fixed ++ askTexts ++ readingTexts ∨ ∃ t ∈ templates, ∃ vs, fill t.en vs = s ∧ j = fill t.ja (t.values vs) := by
   unfold ja at h
   split at h
   · rename_i p hp
@@ -733,6 +738,6 @@ theorem ja_exact (s j : String) (h : ja s = some j) :
     subst h; left; rw [← he]; exact hm
   · right
     obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 h
-    exact ⟨t, List.mem_of_find?_eq_some ht, _, by simpa using List.find?_some ht, rfl⟩
+    exact ⟨t, List.mem_of_find?_eq_some ht, holes t.en s, by simpa using List.find?_some ht, rfl⟩
 
 end Flowtract.Verify.ReportJa

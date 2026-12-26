@@ -57,6 +57,11 @@ reading_phrase suIsFormalRequire (ls : List String) (h : Nat) : "行{ls}の位�
 
 end
 
+reading_noun suMigration : "移行の手順"
+  note "以前のリリースのプロジェクトを、このリリースに移すための手順の一つ。" := Setup.Migration
+reading_noun suMigrations : "移行の手順の一覧" := Setup.migrations
+reading_phrase suMigrationLast (m : Setup.Migration) : "{m}が要る最後の開発ビルドの番号（どの更新にも要るなら値なし）" := m.last
+reading_phrase suStepsFrom (build : Option Nat) : "開発ビルド{build}のプロジェクトに示す手順の一覧" := Setup.stepsFrom build
 reading_noun suUpgradeFiles : "upgrade が書き換えてよいファイル（lakefile.toml と lean-toolchain）" := Effects.upgradeFiles
 reading_phrase suAmendProject (project name : String) : "ディレクトリ{project}の Lean プロジェクトのファイル{name}を、更新した内容で置き換えること" :=
   Effects.Effect.amendProject project name
@@ -77,6 +82,7 @@ reading_names Flowtract.Setup.upgrade_without_apply_writes_nothing : inv => "呼
 reading_names Flowtract.Setup.upgrade_files_named : inv => "呼び出し", "p" => "見つけたプロジェクトのファイル", "f" => "ファイル", text => "設定ファイルの内容", tag => "リリースのタグ"
 reading_names Flowtract.Setup.upgrade_edits_named : tag => "リリースのタグ", ls => "設定ファイルの行", "e" => "行の変更", hd => "見出しの位置", "l" => "変える行"
 reading_names Flowtract.Setup.upgrade_lakefile_keeps : es => "行の変更の一覧", ls => "設定ファイルの行"
+reading_names Flowtract.Setup.upgrade_steps_complete : build => "プロジェクトの使う開発ビルドの番号", "m" => "手順", last => "手順の要る最後の開発ビルド", "n" => "番号"
 reading_names Flowtract.Setup.textOf_linesOf : "s" => "文字列"
 reading_names Flowtract.Effects.amend_only_upgrade_apply : project => "プロジェクトのディレクトリ", name => "ファイル名"
 

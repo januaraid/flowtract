@@ -281,7 +281,7 @@ def errorText : Err → String
   | .divByZero => "division by zero"
   | .outOfRange => "an array position outside the array"
   | .argument => "an argument the function has no result for (such as a text that is no date)"
-  | .manyRows => "a scalar subquery with more than one row"
+  | .manyRows => "a scalar subquery with more than one row, or a MERGE in which several rows of the source match one row of the table"
   | .nullElement => "an array with a NULL element in the result of a statement"
   | .external => "the failure of an external call"
   | .iterations => "a recursive query (WITH RECURSIVE) that has not ended within 500 iterations"

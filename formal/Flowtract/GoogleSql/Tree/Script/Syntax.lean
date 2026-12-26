@@ -91,7 +91,9 @@ inductive CreateMode where
 * `set` — 変数に値を入れる。DECLARE も同じ。`query` は、変数の数だけの列を持つ 1 行を返す問い合わせ。変数は、1 行 1 列の
   テーブルとして持ち、変数を読む式は、そのテーブルを読むサブクエリである。
 * `assert` — `query` は、条件の値だけの 1 行を返す問い合わせ。TRUE でなければエラー。
-* `query` — 結果を誰も読まない問い合わせ。エラーにはなりうる。 -/
+* `query` — 結果を誰も読まない問い合わせ。エラーにはなりうる。`beside` なら、書かれた文ではなく、次の文の一部である計算（`Target.beside`）。次の文と同じ時点の内容を読む。
+* `gated` — 変数 `flag` が TRUE のときだけ行う文。スクリプトの `IF` と `CASE` の分岐の中の文である。行を変える文、変数に値を入れる文、ASSERT、結果を誰も読まない
+  問い合わせだけが、この形になる。 -/
 inductive Command where
   | dml (target : Target) (change : Dml)
   | create (name : String) (mode : CreateMode) (temp : Bool) (query : Stmt)
@@ -99,18 +101,36 @@ inductive Command where
   | drop (name : String) (quiet : Bool)
   | set (names : List String) (query : Stmt)
   | assert (query : Stmt)
-  | query (query : Stmt)
+  | query (beside : Bool) (query : Stmt)
+  | gated (flag : String) (c : Command)
 
 /-- 意味: 文が内容を書くテーブルと変数の名前。 -/
 def Command.writes : Command → List String
   | .dml t _ => [t.name]
   | .create n .. | .empty n .. => [n]
   | .set ns _ => ns
-  | .drop .. | .assert _ | .query _ => []
+  | .gated _ c => c.writes
+  | .drop .. | .assert _ | .query .. => []
+
+/-- **What stays as it is where the statement is not run.** No case for the rest: a new kind of statement has to say here whether it can stand under a condition.
+
+意味: 条件の付いた文を行わないときに、いまの内容のまま残すテーブルと変数。`Command.writes` と同じ順。変数は、1 列のテーブルとして書く。条件を付けられない文では「なし」。 -/
+def Command.kept : Command → Option (List Target)
+  | .dml t _ => some [t]
+  | .set ns q => some ((ns.zip q.output).map fun p => ⟨p.1, [p.2.2], []⟩)
+  | .assert _ | .query .. => some []
+  | .create .. | .empty .. | .drop .. | .gated .. => none
+
+/-- 意味: 書かれた文ではなく、次の文の一部であること。 -/
+def Command.isBeside : Command → Bool
+  | .query b _ => b
+  | .gated _ c => c.isBeside
+  | .dml .. | .create .. | .empty .. | .drop .. | .set .. | .assert _ => false
 
 /-- 意味: 文が消すテーブルの名前。DROP のほかの文では、空。 -/
 def Command.dropped : Command → List String
   | .drop n .. => [n]
-  | _ => []
+  | .gated _ c => c.dropped
+  | .dml .. | .create .. | .empty .. | .set .. | .assert _ | .query .. => []
 
 end Flowtract.GoogleSql.Tree

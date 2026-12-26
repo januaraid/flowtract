@@ -17,7 +17,7 @@ open Build
 
 /-- 意味: スクリプトの翻訳が、自分で書き加える関数の名前。 -/
 def helperNames : List String :=
-  ["GoogleSQL:row_number", "GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:if", "GoogleSQL:$case_with_value"]
+  ["GoogleSQL:row_number", "GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:if", "GoogleSQL:$case_with_value", "GoogleSQL:error"]
 
 /-- 題名: スクリプトの翻訳が使う関数は、外部の処理として宣言されていなければ、GoogleSQL の意味を持つ
 
@@ -39,7 +39,8 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
     simp only [meaning, callee hm]
     rw [show (fn m).name = m from rfl, hf]
     simp only [show ∀ t k, calledFor (fn m) [] t k = some op from fun t k => (show _ = calledOp m [] false t k from rfl).trans (ho t k), Option.some.injEq, exists_eq_left']
-  refine ⟨fun s res hs => ?_, ?_, fun t v res => ?_, fun t a b res => ?_, fun t b res => ?_, fun t v res => ?_, ?_, ?_⟩
+  have error : opOf "GoogleSQL:error" [] = some (.fn (.builtin (.other .raise))) := by decide +kernel
+  refine ⟨fun s res hs => ?_, ?_, fun t v res => ?_, fun t a b res => ?_, fun t b res => ?_, fun t v res => ?_, fun t v res => ?_, ?_, ?_⟩
   · have h0 : ∀ v, (Core.PosFn.rowNumber.run v s).Out res ↔
         if Core.InInt64 (s.row + 1 : Nat) then res = .ok (some (.int (s.row + 1 : Nat))) else res = .error (.size .rowNumber) := fun v => by
       rw [Core.PosFn.run, hs, ite_eq_left (show Core.PosFn.rowNumber.fits [] = true from rfl)]
@@ -59,17 +60,20 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
   · exact (scalar (m := "GoogleSQL:$greater") (op := .greater true) (by decide) rfl (fun _ _ => rfl) t _ res).trans Iff.rfl
   · exact (scalar (m := "GoogleSQL:$greater") (op := .greater true) (by decide) rfl (fun _ _ => rfl) t _ res).trans Iff.rfl
   · exact (scalar (m := "GoogleSQL:length") (op := .fn .length) (by decide) rfl (fun _ _ => rfl) t _ res).trans (by rw [show (Op.fn .length).value w.env [v] = lengthOf v by cases v with | none => rfl | some d => cases d <;> rfl])
+  · exact (scalar (m := "GoogleSQL:error") (op := .fn (.builtin (.other .raise))) (by decide) rfl (fun _ _ => by rw [calledOp, error]; rfl) t _ res).trans
+      (by cases v <;> exact Iff.rfl)
   · rintro m ps rs res hm ⟨-, -, -, op, ho, he⟩
     obtain ⟨o, h1, h2⟩ := Option.bind_eq_some_iff.1 ho
     cases h2
     have hp : ps ∈ partsOf m := mem_partsOf.2 (by rw [show opOf m ps = some op from h1]; rfl)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl | rfl
+    rcases hm with rfl | rfl | rfl | rfl
     · rw [show partsOf "GoogleSQL:$is_null" = [[]] by decide +kernel, List.mem_singleton] at hp; subst hp; cases h1; exact he
     · rw [show partsOf "GoogleSQL:$greater" = [[]] by decide +kernel, List.mem_singleton] at hp; subst hp; cases h1; exact he
     · rw [show partsOf "GoogleSQL:length" = [[]] by decide +kernel, List.mem_singleton] at hp; subst hp; cases h1; exact he
+    · rw [show partsOf "GoogleSQL:error" = [[]] by decide +kernel, List.mem_singleton] at hp; subst hp; cases error.symm.trans h1; exact he
   · rintro m hm ⟨-, h⟩
-    rw [callee (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hm; simp only [helperNames, List.mem_cons]; rcases hm with h | h | h | h | h <;> simp [h])] at h
+    rw [callee (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hm; simp only [helperNames, List.mem_cons]; rcases hm with h | h | h | h | h | h <;> simp [h])] at h
     cases h
 
 /-! ## The start of a script -/
@@ -145,5 +149,26 @@ theorem right_stored {T : Tables} {its : List (String × Item)} {start : Names} 
           exact ih h1 h2
     exact this hi hl
   · cases hm
+
+/-- **A script starts well** if every table it may change is either its own, with rows that are stored as they were written, or one beside it, without an
+array column, which no earlier node makes.
+
+題名: 前からあるテーブルを変えるスクリプトは、自分のテーブルの行が書き込んだままの値を持ち、ほかのテーブルに配列の列が無ければ、始められる
+
+ほかのテーブルは、外部の入力テーブルで、同じ名前のノードは無い。配列を含まない行は、書き込んでも変わらないので、その内容についての前提は要らない。
+
+変数:
+* `T` — 外部の入力テーブル
+* `its` — スクリプトより前のノードの内容
+* `start` — スクリプトの前に分かっていること
+* `n` — 対象のテーブル -/
+theorem right_start {T : Tables} {its : List (String × Item)} {start : Names} {n : String}
+    (h : ∀ m ts, start.types.lookup m = some ts → (m = n ∧ start.cur.lookup n = some n ∧ its.lookup n = none ∧ Fits ts (T n)) ∨
+      (start.cur.lookup m = some m ∧ its.lookup m = none ∧ ts.all Core.SqlType.storedAsIs = true)) : start.Right T its := by
+  intro m ts hm
+  rcases h m ts hm with ⟨rfl, hc, hi, hf⟩ | ⟨hc, hi, hs⟩
+  · exact right_stored (start := { start with types := [(m, ts)] }) rfl hc hi hf m ts (by simp)
+  · rw [Names.now_cur hc]
+    exact ⟨fun q => (by rw [hi]; exact nofun), fun _ => fits_plain hs _⟩
 
 end Flowtract.GoogleSql.Tree

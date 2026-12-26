@@ -25,7 +25,7 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
      libuv and CaDiCaL (scripts/check_lean_programs.py);
   6. no text file contains something that looks like a credential (a private key, a token of GitHub, of a
      cloud provider or of a chat service, a line that assigns a password or secret), and outside licenses/
-     no text file contains an e-mail address (addresses in the domains reserved for examples are not counted);
+     no text file contains an e-mail address (addresses in the domains reserved for examples are not counted, nor names of readings like raw.orders@mart.sales);
   7. the sample projects require the Flowtract Lean package by the tag lean-v<version> of the release (the tag
      that holds the Lean package only, made by scripts/lean_package_tag.py; no subDir), from the public
      repository unless --allow-git names another address, and bring no lake-manifest.json and no build output.
@@ -87,6 +87,8 @@ CREDENTIALS = [
 EMAIL = re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 # addresses in the domains reserved for examples (RFC 2606) name nobody: the fictional fixture has some
 RESERVED = re.compile(rb"@(([A-Za-z0-9-]+\.)*example\.(com|org|net)|[A-Za-z0-9.-]+\.(example|invalid|test))$", re.I)
+# the name of one reading of an input, `<table>@<statement that reads it>`, over the fictional datasets of the documents
+READING = re.compile(rb"(flowtract-fixture\.)?raw\.\w+@(flowtract-fixture\.)?(mart|ops)\.\w+")
 
 
 def sha256(path):
@@ -311,7 +313,7 @@ def check(archive, allow_git, listing, facts):
                         line = data.count(b"\n", 0, found.start()) + 1
                         problems.append(f"{r}: line {line} looks like {what}")
                 if not r.startswith("licenses/"):
-                    found = next((m for m in EMAIL.finditer(data) if not RESERVED.search(m.group(0))), None)
+                    found = next((m for m in EMAIL.finditer(data) if not RESERVED.search(m.group(0)) and not READING.fullmatch(m.group(0))), None)
                     if found:
                         line = data.count(b"\n", 0, found.start()) + 1
                         problems.append(f"{r}: line {line} has an e-mail address")

@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Routine
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Tree.Table
 import Flowtract.GoogleSql.Tree.Sem
@@ -542,6 +543,14 @@ abbrev Withs := List (String × Plan)
 /-- The condition that is always TRUE. -/
 abbrev yesExpr : Core.Expr := .lit .bool (Value.bool true)
 
+/-- What stands in the way of a condition that has to be computed at its place, and what to write instead. `other` names the subqueries and external calls.
+
+意味: 条件より先に行う計算 `hs` があるために条件を断るときの、理由と、代わりに書けるもの。TO_JSON_STRING の引数の `-0.0` のための計算があれば、それを挙げる。 -/
+def heldBack (hs : List Hoist) (other : String) : String × String :=
+  if hs.any fun | .fresh .zero => true | _ => false then
+    ("TO_JSON_STRING of a value with a FLOAT64 inside, which BigQuery writes as 0 or as -0 if it is -0.0", "an expression without one (for a FLOAT64 x, write x + 0.0, which is never -0.0)")
+  else (other, "an expression without one")
+
 /-- The join of two plans. A condition with a subquery or an external call becomes the filter over all pairs of rows; for an outer join it is
 refused. `hs` has to be evaluated before the condition `c`. -/
 def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKind × Plan × Plan) (c : Core.Expr) (hs : List Hoist) : V Plan :=
@@ -551,14 +560,14 @@ def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKi
   | [] => do checked D o (← pick (slots cols) h.cols (pairs c))
   | _ :: _ => do
     if kind ≠ "INNER" then
-      refuse (.value "ResolvedJoinScan" "expression" ("a subquery or an external call in the condition of an outer join (a WITH expression, or a call of a temporary " ++
+      let p := heldBack hs ("a subquery or an external call in the condition of an outer join (a WITH expression, or a call of a temporary " ++
         "function with a computed argument, counts as a subquery if a variable or parameter is read more than once or only inside IF, CASE, AND and the like)")
-        "an expression without one")
+      refuse (.value "ResolvedJoinScan" "expression" p.1 p.2)
     let q ← checked D o (← pick (slots cols) cols (pairs yesExpr))
     checked D o (← pick (slots q.cols ++ hs.map fun _ => none) h.cols (.filter c (hoist hs q.cols.length q.rel)))
 
 abbrev noHoist (n : Nat) (hs : List Hoist) (where_ : String) : V Unit :=
-  if n = 0 ∧ hs.isEmpty then .ok () else refuse (.value where_ "expression" "a subquery or an external call" "an expression without one")
+  if n = 0 ∧ hs.isEmpty then .ok () else refuse (.value where_ "expression" (heldBack hs "a subquery or an external call").1 (heldBack hs "").2)
 
 /-- One window function after the other; every one appends its column. -/
 def winsConv (D : Decls) (o : Outer) : List (List (Col × Bool) × List OrderItem × Col × Win) → List (List Core.Expr) →
@@ -571,6 +580,9 @@ def winsConv (D : Decls) (o : Outer) : List (List (Col × Bool) × List OrderIte
     winsConv D o ws ass (cur ++ [some c]) (.window part order fn args q)
   | [], [], cur, q => .ok (cur, q)
   | _, _, _, _ => bad "window functions" "lengths differ"
+
+/-- 意味: 変換が読む集合演算を述べた文。 -/
+def setOperationsRead : String := "UNION ALL, UNION DISTINCT, INTERSECT DISTINCT and EXCEPT DISTINCT, of columns with value semantics"
 
 /-- The union of the inputs, in their order. -/
 def unionAll : List Rel → V Rel
@@ -820,7 +832,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let q ← unionAll (← Inputs.conv D W o is)
     if kind = "UNION_ALL" then checked D o ⟨q, h.cols⟩
     else if kind = "UNION_DISTINCT" then checked D o ⟨.distinct q, h.cols⟩
-    else refuse (.value "ResolvedSetOperationScan" "op_type" kind "UNION ALL, UNION DISTINCT, INTERSECT DISTINCT and EXCEPT DISTINCT, of columns with value semantics")
+    else refuse (.value "ResolvedSetOperationScan" "op_type" kind setOperationsRead)
   | .array h input arrays elems off on outer => do
     let q ← Input.conv D W o input
     match arrays, elems with
@@ -1020,32 +1032,111 @@ theorem Fn.Meant.known {f : Fn} (h : f.Meant) : hasMeaning f.name = true := by
   · exact hasMeaning_win hD h
   · simp [hasMeaning, h]
 
-/-- The names with a meaning are names of GoogleSQL, or the one the reader writes around a key (`groupKeyName`). -/
+/-- The name begins with `GoogleSQL:`, or with `Flowtract:` as the ones the reader adds do (`addedNames`). -/
+private def Own (n : String) : Prop := ∃ q ∈ ["GoogleSQL:", "Flowtract:"], ∃ s, n = q ++ s
+
+private theorem own_made (s : String) : Own ("GoogleSQL:" ++ s) := ⟨_, List.mem_cons_self .., s, rfl⟩
+
+/-- For a name that is written out. Its characters are compared: that the kernel takes a text apart by itself is slow and needs much memory. -/
+private theorem own_text {l : List Char}
+    (h : (['G', 'o', 'o', 'g', 'l', 'e', 'S', 'Q', 'L', ':'].isPrefixOf l || ['F', 'l', 'o', 'w', 't', 'r', 'a', 'c', 't', ':'].isPrefixOf l) = true) : Own (String.ofList l) := by
+  rcases (Bool.or_eq_true _ _).mp h with h | h <;> obtain ⟨s, rfl⟩ := List.isPrefixOf_iff_prefix.1 h
+  · exact ⟨"GoogleSQL:", List.mem_cons_self .., String.ofList s, String.ofList_append⟩
+  · exact ⟨"Flowtract:", List.mem_cons_of_mem _ (List.mem_cons_self ..), String.ofList s, String.ofList_append⟩
+
+private theorem ops_own : ∀ x ∈ ops, Own x.1.1 := by
+  have made {α : Type} (l : List (String × α)) (f : String × α → Op) : ∀ x ∈ l.map (fun y => (("GoogleSQL:" ++ y.1, ([] : List Int)), f y)), Own x.1.1 := by
+    intro x hx
+    obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx
+    exact own_made _
+  have parts (l : List String) (ps : Core.TimePart → Bool) (op : Core.TimePart → Op) : ∀ x ∈ perPart l ps op, Own x.1.1 := by
+    intro x hx
+    obtain ⟨n, -, hx⟩ := List.mem_flatMap.1 hx
+    obtain ⟨p, -, rfl⟩ := List.mem_map.1 hx
+    exact own_made _
+  have h1 : ∀ x ∈ textOps, Own x.1.1 := by
+    unfold textOps
+    repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+    exact List.forall_mem_nil _
+  have h2 : ∀ x ∈ timeOps, Own x.1.1 := by
+    unfold timeOps
+    repeat refine List.forall_mem_append.2 ⟨?_, parts _ _ _⟩
+    refine List.forall_mem_append.2 ⟨?_, made _ _⟩
+    repeat refine List.forall_mem_append.2 ⟨?_, parts _ _ _⟩
+    exact parts _ _ _
+  have h3 : ∀ x ∈ numberOps, Own x.1.1 := by
+    unfold numberOps
+    repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+    exact List.forall_mem_nil _
+  have h4 : ∀ x ∈ arrOps ++ castOps, Own x.1.1 := by
+    unfold arrOps castOps
+    repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+    exact List.forall_mem_nil _
+  have h5 : ∀ x ∈ otherOps, Own x.1.1 := by
+    unfold otherOps
+    refine List.forall_mem_append.2 ⟨made _ _, ?_⟩
+    repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+    exact List.forall_mem_nil _
+  unfold ops
+  rw [List.append_assoc _ arrOps castOps]
+  refine List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2
+    ⟨List.forall_mem_append.2 ⟨List.forall_mem_append.2 ⟨?_, h1⟩, h2⟩, h3⟩, h4⟩, made _ _⟩, h5⟩, made _ _⟩, made _ _⟩, made _ _⟩
+  repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+  exact List.forall_mem_nil _
+
+private theorem lists_own : (∀ n ∈ lazyNames ++ typedAll, Own n) ∧ (∀ x ∈ freshNames, Own x.1) ∧ (∀ x ∈ aggNames, Own x.1) ∧ ∀ x ∈ posNames, Own x.1 := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;>
+    · repeat refine List.forall_mem_cons.2 ⟨own_text rfl, ?_⟩
+      exact List.forall_mem_nil _
+
+/-- The names with a meaning are names of GoogleSQL, or ones the reader adds (`addedNames`). -/
 theorem hasMeaning_own {n : String} (h : hasMeaning n = true) : ∃ q ∈ ["GoogleSQL:", "Flowtract:"], ∃ s, n = q ++ s := by
-  have key : ∀ n ∈ lazyNames ++ ops.map (·.1.1) ++ typedAll ++ freshNames.map (·.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ [maxByName, minByName],
-      ∃ q ∈ ["GoogleSQL:", "Flowtract:"], q.toList.isPrefixOf n.toList = true := by decide +kernel
-  have hn : n ∈ lazyNames ++ ops.map (·.1.1) ++ typedAll ++ freshNames.map (·.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ [maxByName, minByName] := by
-    simp only [hasMeaning, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true, beq_iff_eq] at h
-    simp only [List.mem_append]
-    rcases h with (((((h | ⟨x, hx, h⟩) | h) | h) | h) | h) | h
-    · simp [h]
-    · exact .inl (.inl (.inl (.inl (.inl (.inr (List.mem_map.2 ⟨x, hx, h⟩))))))
-    · simp [h]
-    · exact .inl (.inl (.inl (.inr (lookup_mem.1 h))))
-    · exact .inl (.inl (.inr (lookup_mem.1 h)))
-    · exact .inl (.inr (lookup_mem.1 h))
-    · refine .inr ?_
-      unfold byKind at h
-      split at h
-      · simp [*]
-      · split at h
-        · simp [*]
-        · cases h
-  obtain ⟨q, hq, h⟩ := key n hn
-  obtain ⟨s, hs⟩ := List.isPrefixOf_iff_prefix.1 h
-  exact ⟨q, hq, String.ofList s, String.toList_injective (by rw [String.toList_append, String.toList_ofList, hs])⟩
+  obtain ⟨hl, hf, ha, hp⟩ := lists_own
+  have found {β : Type} {l : List (String × β)} (hl : ∀ x ∈ l, Own x.1) (h : (l.lookup n).isSome = true) : Own n := by
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (lookup_mem.1 h)
+    exact hl x hx
+  simp only [hasMeaning, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true, beq_iff_eq] at h
+  rcases h with (((((h | ⟨x, hx, rfl⟩) | h) | h) | h) | h) | h
+  · exact hl n (List.mem_append_left _ h)
+  · exact ops_own x hx
+  · exact hl n (List.mem_append_right _ h)
+  · exact found hf h
+  · exact found ha h
+  · exact found hp h
+  · unfold byKind at h
+    split at h
+    · rename_i e; exact e ▸ own_text (l := "GoogleSQL:max_by".toList) (by simp)
+    · split at h
+      · rename_i e; exact e ▸ own_text rfl
+      · cases h
 
 /-! ## What the reader accepts -/
+
+/-- 意味: ノード `node` のスクリプトが作る、本体が `code` の JavaScript の一時的な関数 `name` の、契約の相手としての名前。本体は、目印（`variant`）にそのまま書く。本体が変われば、
+別の相手になる。例: `temp:shop.mart.orders:clean`。 -/
+def tempCallee (node name code : String) : Callee := { fn := "temp:" ++ node ++ ":" ++ name, variant := code }
+
+/-- **A temporary function in JavaScript stands for a call of what its contract is about.** The contract names the node, the function and the code.
+
+意味: ノード `node` の、本体が `code` で、引数が型 `ps`、結果が型 `r` の、JavaScript の一時的な関数 `name` についての契約の、解析器の答えの中での関数の名前と番号。名前、本体、型の
+どれかが違えば「なし」。 -/
+def Decls.codeCall (D : Decls) (node name code : String) (ps : List Ty) (r : Ty) : Option (String × Int) :=
+  (D.externs.find? fun e => decide (e.contract.callee = tempCallee node name code) &&
+    match e.contract.form with
+    | .scalar is o => decide (ps.map Ty.sql? = is.map some ∧ r.sql? = some o)
+    | _ => false).bind fun e => e.context.map (e.name, ·)
+
+theorem codeCall_some {D : Decls} {node name code : String} {ps : List Ty} {r : Ty} {x : String × Int} (h : D.codeCall node name code ps r = some x) :
+    ∃ e ∈ D.externs, e.name = x.1 ∧ e.context = some x.2 ∧ e.contract.callee = tempCallee node name code ∧
+      ∃ is o, e.contract.form = .scalar is o ∧ ps.map Ty.sql? = is.map some ∧ r.sql? = some o := by
+  obtain ⟨e, h1, h2⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨c, h3, rfl⟩ := Option.map_eq_some_iff.1 h2
+  have h4 := List.find?_some h1
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
+  refine ⟨e, List.mem_of_find?_eq_some h1, rfl, h3, h4.1, ?_⟩
+  cases hf : e.contract.form with
+  | scalar is o => have h5 := h4.2; rw [hf] at h5; exact ⟨is, o, rfl, of_decide_eq_true h5⟩
+  | _ => have h5 := h4.2; rw [hf] at h5; cases h5
 
 /-- 意味: 読み取りの段階で分かる、関数を断る理由。変換と同じ表を使う。日付の部分の組み合わせなど、引数を見ないと
 分からないものは、変換が断る。 -/
@@ -1095,8 +1186,11 @@ def Decls.env (D : Decls) : Env where
   type t := t.sql?.isSome || match t with
     | .enum _ _ => true  -- a part of a date; it is no value, and the conversion accepts it only as such
     | _ => false
+  outside n g := (D.extern? n g).isSome
   spelling := D.spellings
   claims := unnamedNotes D.externs D.spellings
+  codes := D.codeCall
+  contracted n := D.externs.any fun e => GoogleSql.mayName e.contract.callee.fn n
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
 def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

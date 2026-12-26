@@ -356,10 +356,10 @@ def Decls.set (D : Decls) (n : String) (cols : List SqlType) : Decls :=
 /-- 意味: 結果が `d` のとおりに渡されたテーブル `n` の後の、問い合わせが読んでよい表。保存されたテーブルだけが加わる。読まれるだけの結果は、後のノードからは
 読めない。 -/
 def Decls.left (D : Decls) (n : String) : Delivery → Decls
-  | ⟨ts, false⟩ => D.set n ts
-  | ⟨_, true⟩ => { D with tables := fun m => @ite _ (m = n) (nameEq m n) none (D.tables m) }
+  | ⟨ts, false, _⟩ => D.set n ts
+  | ⟨_, true, _⟩ => { D with tables := fun m => @ite _ (m = n) (nameEq m n) none (D.tables m) }
 
-@[simp] theorem Decls.left_stored {D : Decls} {n : String} {ts : List SqlType} : D.left n ⟨ts, false⟩ = D.set n ts := rfl
+@[simp] theorem Decls.left_stored {D : Decls} {n : String} {ts : List SqlType} {g : Option Gate} : D.left n ⟨ts, false, g⟩ = D.set n ts := rfl
 
 theorem Decls.left_tables {D : Decls} {n m : String} {d : Delivery} :
     (D.left n d).tables m = if m = n then (if d.asRead then none else some d.types) else D.tables m := by

@@ -90,15 +90,8 @@ reading_noun runsWord : "実行別の送信ジョブ"
 reading_phrase runsAlways (jobs : List (List Adapter.Piece)) : "どの種類の実行でも同じ、送信ジョブの並び{jobs}" := Adapter.Runs.always jobs
 reading_phrase runsOnlyMain (r : Adapter.Runs) : "{r}が、どの種類の実行でも本体の文だけかどうか" := r.onlyMain
 
-reading_noun lexWord : "SQL内の現在位置"
-  note "SQL の文字列を先頭から見ていくときに、注釈や引用符の中にいるかどうか。" := Adapter.Lex
-reading_phrase lexCode : "注釈と引用符の外" := Adapter.Lex.code
-reading_phrase lexLine : "行末までの注釈の中" := Adapter.Lex.line
-reading_phrase lexBlock : "/* から */ までの注釈の中" := Adapter.Lex.block
-reading_phrase lexQuote (q : Char) (triple : Bool) : "引用符{q}の中（三重の引用符か：{triple}）" := Adapter.Lex.quote q triple
-reading_phrase lastCodeOf (st : Adapter.Lex) (last : Option Char) (cs : List Char) :
-    "文字の並び{cs}の、注釈と空白を除いた最後の文字（始まりは{st}、それまでに見た最後の文字は{last}）"
-  note "引用符か /* が閉じないまま終わるときは値なし。閉じてはいるが注釈と空白のほかに文字が無いときは、最後の文字が無いという値になる。" := Adapter.lastCode st last cs
+reading_phrase lastCodeOf (cs : List Char) : "文字の並び{cs}の、注釈と空白を除いた最後の文字"
+  note "引用符か /* が閉じないまま終わるときは値なし。閉じてはいるが注釈と空白のほかに文字が無いときは、最後の文字が無いという値になる。" := Adapter.lastCode cs
 reading_phrase wholeTextOf (s : String) : "{s}の注釈と引用符がどれも閉じているかどうか"
   note "閉じていない SQL は、後ろに続く SQL を飲み込む。行末までの注釈は、閉じているものとして数える。" := Adapter.wholeText s
 reading_phrase endsStatementOf (s : String) : "{s}の後ろに別の文を続けても、文の区切りが変わらないかどうか"
@@ -178,6 +171,13 @@ reading_phrase dbtUpdateCompared (d : Adapter.DbtUpdate) : "{d}のon_schema_chan
 reading_phrase dbtUpdateHeader (d : Adapter.DbtUpdate) : "{d}のsql_headerの文" := d.header
 reading_phrase dbtUpdateContract (d : Adapter.DbtUpdate) : "{d}の強制される契約の列" := d.contract
 reading_phrase dbtUpdateCluster (d : Adapter.DbtUpdate) : "{d}の中間テーブルのクラスタ列" := d.clusterBy
+reading_phrase dbtUpdateCopied (d : Adapter.DbtUpdate) : "{d}がパーティションを複製のジョブで置き換えるか" note "設定 copy_partitions。" := d.copied
+reading_phrase dbtCopyable (p : Adapter.PartitionSpec) (temp : String) :
+    "中間テーブル{temp}に、複製のジョブを書けない行が無いことを確かめる文（分割は{p}）" note "分割の値が NULL の行と、1000 年より前の行。" := Adapter.copyable p temp
+reading_phrase copiesOne {α β : Type} [DecidableEq β] (part : α → β) (new old : List α) (p : β) :
+    "既存の行{old}のパーティション{p}を、中間テーブルの行{new}の同じパーティションで置き換えた行（パーティションの決め方：{part}）" := Adapter.copyOne part new old p
+reading_phrase copiesAll {α β : Type} [DecidableEq β] (part : α → β) (new old : List α) (ps : List β) :
+    "既存の行{old}のパーティション{ps}を、順に、中間テーブルの行{new}の同じパーティションで置き換えた行（パーティションの決め方：{part}）" := Adapter.copyAll part new old ps
 
 reading_noun updateStatementWord : "更新の文の宣言"
   note "既存のテーブルを更新する文を書くもとになる宣言。Dataform のもの、dbt のもの、正確に書けないもののどれか。" := Adapter.UpdateStatement
@@ -225,8 +225,9 @@ reading_phrase suffixedOf (table suffix : String) : "名前{table}の最後の�
 
 reading_phrase scriptTextOf (texts : List String) : "文の並び{texts}を 1 つのスクリプトにつないだ文字列"
   note "空白だけのものは除き、文の区切りが無いものの後にはセミコロンを置く。" := Adapter.scriptText texts
-reading_phrase creationTextOf (relation : String) (columns : List Adapter.ContractColumn) (query : String) :
-    "テーブル{relation}を、クエリ{query}の結果で作り直す文（契約の列は{columns}）" := Adapter.creationText relation columns query
+reading_phrase creationTextOf (relation : String) (columns : List Adapter.ContractColumn) (clauses : String) (query : String) :
+    "テーブル{relation}を、クエリ{query}の結果で作り直す文（契約の列は{columns}、分割とクラスタ化の句は{clauses}）" := Adapter.creationText relation columns clauses query
+reading_names Flowtract.Adapter.creation_stored : n => "ノード", path => "実行の種類", t => "書き込み先", js => "本体のジョブの一覧", text => "作成の文", q => "クエリ"
 reading_phrase rawNodeMainJobs (n : Adapter.RawNode) (t : Adapter.Destination) (path : Adapter.RunPath) :
     "{path}の実行で{n}のテーブルに書く文の、ジョブごとの一覧（書き込み先は{t}、書けなければ値なし）" := n.mainJobs t path
 reading_phrase splitMainOf (ps : List Adapter.Piece) : "ジョブの部分の並び{ps}を、本体の文より前の SQL と後の部分に分けた組（本体の文が無ければ値なし）" := Adapter.splitMain ps
@@ -239,8 +240,16 @@ reading_phrase rawNodeIntermediate (n : Adapter.RawNode) : "{n}の更新の途�
   note "1 つ目は SQL に書く形。2 つ目はデータセットの中に作られる場合の完全な名前で、ジョブの中だけの一時テーブルなら値なし。実際の名前は実行ごとに決まるので、Flowtract が決めた名前を使う。" := n.intermediate
 reading_phrase rawNodeDestination (n : Adapter.RawNode) (columns : List String) : "{n}の更新の文の書き込み先（既存のテーブルの列は{columns}）" := n.destination columns
 reading_phrase rawNodeHelpers (n : Adapter.RawNode) : "{n}のスクリプトが、対象のほかに書いてよいテーブルの一覧" := n.helpers
+reading_phrase rawNodeEarlier (n : Adapter.RawNode) (path : Adapter.RunPath) : "{n}について{path}の実行で、本体のジョブより前に送るジョブの文字列の一覧"
+  note "dbt では、pre-hook のジョブ。空白だけのものは送らない。" := n.earlier path
+reading_phrase rawNodeAsked (n : Adapter.RawNode) (path : Adapter.RunPath) : "{n}について{path}の実行で、ツールが対象の列を途中で読むまでに送るジョブの数（途中で読まなければ値なし）"
+  note "dbt の増分モデルと snapshot の更新では、本体より前のジョブの数。snapshot の作成では、テーブルを作るジョブまでの数。Dataform は、実行の前に読む。" := n.asked path
+reading_phrase rawNodeCopySource (n : Adapter.RawNode) : "{n}で、分割を複製のジョブで置き換えるときの、複製の元になる途中のテーブルの名前（置き換えなければ値なし）"
+  note "dbt の copy_partitions のとき。" := n.copySource
 reading_phrase rawNodeStaging (n : Adapter.RawNode) : "{n}の更新の前に、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べない設定なら値なし）"
   note "Dataform は名前だけ、dbt は名前と型を比べる。" := n.staging?
+reading_phrase rawNodeWritten (n : Adapter.RawNode) : "{n}の作者が書いた、問い合わせと、更新の文に書き込まれる条件や式"
+  note "前後の処理の SQL は含まない。" := n.written
 reading_phrase rawNodeTaken (n : Adapter.RawNode) : "{n}の SQL に現れる、ツールか Flowtract が文に書き加える名前（無ければ値なし）"
   note "現れれば取り違えるので、断る理由になる。大文字と小文字は区別しない。" := n.taken?
 
@@ -259,13 +268,59 @@ reading_phrase jobsJsonOf (jobs : List (List Adapter.Piece)) : "ジョブの並�
 
 /-! ## Flowtract.Adapter.Dataform -/
 
-reading_noun dataformOptionFields : "additionalOptions に書けるテーブルのオプションの表" := Adapter.Dataform.optionFields
+reading_phrase dataformOptionFields (k : Bool) : "additionalOptions に書けるテーブルのオプションの表（実行をまたいで行を保つテーブルか：{k}）" := Adapter.Dataform.optionFields k
+reading_noun dataformViewOptionFields : "additionalOptions に書ける論理ビューのオプションの表" := Adapter.Dataform.viewOptionFields
 reading_phrase dataformBigqueryFields (partitioned : Bool) : "Dataform の bigquery のキーの表（パーティションの式があるか：{partitioned}）"
   note "パーティションの有効期限と絞り込みの必須化は、式があるときだけ送られるので、扱いが変わる。" := Adapter.Dataform.bigqueryFields partitioned
 reading_phrase dataformPartitioned (a : Adapter.Json) : "Dataform のアクション{a}にパーティションの式が書かれているかどうか" := Adapter.Dataform.partitioned a
-reading_phrase dataformEnclosed (q : Option Char) (depth : Nat) (cs : List Char) :
-    "文字の並び{cs}が、オプションの値の場所から出ないかどうか（いまいる引用符は{q}、開いている括弧の数は{depth}）"
-  note "引用符と括弧が値の中で閉じ、引用符の外は英数字、空白と、値を書くための記号だけで、注釈を含まないこと。値はそのまま SQL に書き込まれるので調べる。" := Adapter.Dataform.enclosed q depth cs
+reading_phrase settingsStandsAlone (s : String) : "文字列{s}が、文の途中にそのまま書かれても、その場所を終わらせないかどうか"
+  note "引用符、注釈、括弧が中で閉じ、; が無いこと。" := GoogleSql.Lex.standsAlone s
+reading_phrase settingsSealed (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}が、後に続く文字を引用符や注釈の中に入れないかどうか" := GoogleSql.Lex.isSealed ps
+reading_phrase settingsDepth (n : Nat) (ps : List GoogleSql.Lex.Piece) : "{n}個の括弧が開いているところに部分の並び{ps}を続けた後で、開いている括弧の数"
+  note "開いていない括弧を閉じるか、; があれば「なし」。" := GoogleSql.Lex.depth n ps
+reading_phrase settingsEndsBefore (p : GoogleSql.Lex.Piece) (d : Char) : "部分{p}が、直後に文字{d}が続いてもそこで終わるかどうか" := GoogleSql.Lex.Piece.endsBefore p d
+reading_phrase settingsPlaced (texts : List (String × String)) : "{texts}のうち、書き入れる場所を終わらせうるものの一覧" := Adapter.placedProblems texts
+reading_phrase settingsOptionValue (s : String) : "文字列{s}が、OPTIONS の中で 1 つの値として読めるかどうか"
+  note "書き入れる場所を終わらせず、語、文字列、空白と、値を書くための記号だけからなること。" := Adapter.optionValue s
+reading_noun settingsOptionKind : "OPTIONS の設定が受け付ける値の種類" := Adapter.OptionKind
+reading_phrase settingsOptionText : "引用符で囲んだ文字列" := Adapter.OptionKind.text
+reading_phrase settingsOptionTruth : "真偽値" := Adapter.OptionKind.truth
+reading_phrase settingsOptionPositive : "0 より大きい数" := Adapter.OptionKind.positive
+reading_phrase settingsOptionLabels : "キーと値の組の一覧" := Adapter.OptionKind.labels
+reading_phrase settingsOptionInstant : "時刻" := Adapter.OptionKind.instant
+reading_phrase settingsOptionInterval : "時間の長さ" := Adapter.OptionKind.interval
+reading_phrase settingsOptionTakes (k : Adapter.OptionKind) (s : String) : "文字列{s}が、{k}を表す書き方かどうか"
+  note "NULL は、どの種類でもよい。BigQuery は、NULL を書いた設定を無視する。" := Adapter.OptionKind.takes k s
+reading_noun settingsOptionKinds : "OPTIONS の設定の名前と、それが受け付ける値の種類の表" := Adapter.optionKinds
+reading_noun settingsReservedWords : "GoogleSQL の予約語の一覧" := Adapter.reservedWords
+reading_phrase settingsBareName (s : String) : "文字列{s}が、引用符の無い 1 つの名前だけかどうか" := Adapter.bareName s
+reading_noun settingsBareNamed : "引用符の無い名前を書いてよい設定の一覧" := Adapter.bareNamed
+reading_phrase settingsBareNamePremise (s : String) : "friendly_name に引用符の無い名前{s}を書いたときに、外部で確認する事実の文" := Adapter.bareNamePremise s
+reading_phrase settingsTooLong (c : Bool) (s : String) : "説明の文{s}が、BigQuery の許す長さを超えるかどうか（列の説明かどうかは{c}）" := GoogleSql.descriptionTooLong c s
+reading_phrase dataformDescriptionProblems (a : Adapter.Json) : "Dataform のアクション{a}の説明のうち、長すぎるものの理由の一覧" := Adapter.Dataform.descriptionProblems a
+reading_phrase settingsOptionFits (n s : String) : "文字列{s}が、OPTIONS の設定{n}の受け付ける値かどうか"
+  note "一つの値として読めて、設定の表にある名前なら、その種類の値であること。" := Adapter.optionFits n s
+reading_phrase settingsRangeProblem (a b i : Int) : "始まり{a}、終わり{b}、幅{i}の整数の範囲による分割を、BigQuery がどの実行でも受け付けない理由（受け付けうるならなし）" := GoogleSql.rangeProblem a b i
+reading_phrase settingsRangeTextProblem (a b i : String) : "文字列{a}、{b}、{i}を始まり、終わり、幅とする整数の範囲を、BigQuery がどの実行でも受け付けない理由（受け付けうるならなし）" := Adapter.rangeTextProblem a b i
+reading_phrase settingsQuotedOnce (q : Char) (s : String) : "引用符{q}の間にそのまま書いた{s}が、1 つの文字列になるかどうか" := Adapter.quotedOnce q s
+reading_phrase settingsQuotedPiece (p : GoogleSql.Lex.Piece) : "部分{p}が、逆引用符で囲んだ名前で、書かれたままの名前を表すかどうか" := Adapter.quotedPiece p
+reading_phrase settingsNamePieces (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}が、点かハイフンでつないだ名前だけかどうか" := Adapter.namePieces ps
+reading_phrase settingsNameText (s : String) : "文字列{s}が、列かテーブルの名前だけかどうか" := Adapter.nameText s
+reading_phrase settingsReferenceText (s : String) : "文字列{s}が、テーブルの名前と、括弧の中の列の名前の並びかどうか" := Adapter.referenceText s
+reading_phrase dataformWrittenTexts (t : Adapter.Json) : "Dataform の増分テーブル{t}の宣言のうち、更新の文にそのまま書き入れる文字列の一覧" := Adapter.Dataform.writtenTexts t
+reading_phrase dataformPlainProblems (t : Adapter.Json) : "Dataform のテーブル{t}の、パーティションの期限と絞り込みの必須化のうち、数や真偽値でないものの一覧" := Adapter.Dataform.plainProblems t
+reading_phrase dbtIsWhole (v : Adapter.Json) : "値{v}が、0 以上の整数か、それだけを書いた文字列かどうか" := Adapter.Dbt.isWhole v
+reading_phrase dbtIsPositive (v : Adapter.Json) : "値{v}が、0 より大きい数か、それだけを書いた文字列かどうか" := Adapter.Dbt.isPositive v
+reading_phrase dbtIsTruth (v : Adapter.Json) : "値{v}が、真偽値か、それだけを書いた文字列かどうか" := Adapter.Dbt.isTruth v
+reading_phrase settingsTypeRest (n : Nat) (ps : List GoogleSql.Lex.Piece) : "開いている{n}個の括弧の後に、部分の並び{ps}が型の残りとして続くかどうか" := Adapter.typeRest n ps
+reading_phrase settingsTypeText (s : String) : "文字列{s}が、1 つの型として読めるかどうか" := Adapter.typeText s
+reading_phrase dbtContractTextProblems (e : Adapter.Json) : "dbt のモデル{e}の、強制される契約の列のうち、名前か型が決まった形でないものの一覧" := Adapter.Dbt.contractTextProblems e
+reading_noun dbtKeysReadElsewhere : "ほかの種類のノードで dbt が読むキーの一覧" := Adapter.Dbt.keysReadElsewhere
+reading_noun dbtElsewhereKeyPremise : "ほかの種類のノードで読まれるキーについて確認を求める文" := Adapter.Dbt.elsewhereKeyPremise
+reading_phrase dbtUnknownKeyPremise (k : String) : "表に無いキー{k}について確認を求める文" := Adapter.Dbt.unknownKeyPremise k
+reading_noun dbtOptionShapes : "dbt が OPTIONS の中にそのまま書く設定と、その形の表" := Adapter.Dbt.optionShapes
+reading_phrase dbtOptionProblems (e : Adapter.Json) : "dbt の要素{e}の、OPTIONS の中にそのまま書かれる設定のうち、決まった形でないものの一覧" := Adapter.Dbt.optionProblems e
+reading_phrase dbtWrittenTexts (e : Adapter.Json) : "dbt のモデル{e}の宣言のうち、文にそのまま書き入れる文字列の一覧" := Adapter.Dbt.writtenTexts e
 reading_phrase dataformOptionProblems (options : Adapter.Json) : "additionalOptions の内容{options}のうち、1 つの値として読めないものの一覧" := Adapter.Dataform.optionProblems options
 reading_noun dataformPlainFields : "Dataform の増分更新をしないテーブルとビューのキーの表" := Adapter.Dataform.plainFields
 reading_noun dataformOperationFields : "Dataform の操作のキーの表" := Adapter.Dataform.operationFields
@@ -280,6 +335,49 @@ reading_phrase dataformSettingsOf (j : Adapter.Json) (name : String) : "Dataform
 
 /-! ## Flowtract.Adapter.Dbt -/
 
+reading_phrase dbtContextNames (c : Adapter.Dbt.Context) : "{c}での、識別名から名前への対応表" := c.names
+reading_phrase dbtContextEphemeral (c : Adapter.Dbt.Context) : "{c}での、一時的なモデルの識別名とその依存先の一覧" := c.ephemeral
+reading_phrase dbtHeaderWrites (words : List String) : "語の並び{words}に、テーブルを変えうる文の語があるかどうか" := Adapter.Dbt.headerWrites words
+reading_phrase dbtHeaderReads (words : List String) : "語の並び{words}に、テーブルを読む句の語 FROM があるかどうか" := Adapter.Dbt.headerReads words
+reading_phrase dbtHeaderDefines (words : List String) : "語の並び{words}に、一時的な関数を作る文があるかどうか" := Adapter.Dbt.headerDefines words
+reading_phrase labelRuleText : "使えないラベルについての報告が述べる、ラベルの決まりの文" := GoogleSql.labelRule
+reading_noun dbtToolVariables : "dbt がクエリと同じジョブの中で宣言する変数の名前の一覧" := Adapter.Dbt.toolVariables
+reading_phrase dbtRepeatProblems (what : String) (e : Adapter.Json) :
+    "dbt のモデル{e}について、dbt がテーブルを書くジョブとは別にもう一度送るもののための、対応範囲外の理由の一覧（報告に添えるコンパイル結果の説明は{what}）" := Adapter.Dbt.repeatProblems what e
+reading_phrase dbtSwitchedOn (key : String) (c : Adapter.Json) : "{c}に、設定{key}が、空でも偽でもない値で書かれているかどうか" := Adapter.Dbt.switchedOn key c
+reading_phrase dbtDocProblems (e : Adapter.Json) : "dbt の要素{e}の説明のうち、テーブルを作る文に dbt が正しく書けない文字を含むための理由の一覧" := Adapter.Dbt.docProblems e
+reading_phrase dbtLabelText (key : Bool) (s : String) : "文字列{s}が、BigQuery がラベルに許すものかどうか（キーかどうかは{key}）" := GoogleSql.labelText key s
+reading_phrase dbtLabelProblems (e : Adapter.Json) : "dbt の要素{e}のラベルとタグのうち、BigQuery が受け付けないものの理由の一覧" := Adapter.Dbt.labelProblems e
+reading_phrase dbtStatementWords (sql : String) : "{sql}の、注釈と文字列の外にある語の一覧" := Adapter.Dbt.statementWords sql
+reading_phrase dbtTrailTrimmed (s : String) : "{s}から、末尾の空白と ASCII の外の文字を除いたもの" := Adapter.Dbt.trailTrimmed s
+reading_phrase schemaQuotedChar (c : Char) : "文字{c}が、逆引用符の間にそのまま書けるかどうか" := Schema.quotedChar c
+reading_phrase schemaPlainChar (c : Char) : "文字{c}が、テーブルの名前の中で、その文字だけを表すかどうか" := Schema.plainChar c
+reading_phrase schemaUnsure (n : String) : "テーブルの名前{n}に、その文字だけを表すのでない文字があるかどうか" := Schema.unsure n
+reading_phrase schemaMayStandFor (a b : List Char) : "書かれた名前{a}が、名前{b}を表しうるかどうか" note "書かれた名前の、別の文字を表しうる最初の文字より後は、何を表してもよいものとして比べる。" := Schema.mayStandFor a b
+reading_phrase readingMade (r : Adapter.Reading) : "{r}の、プロジェクトが作るテーブルとビューの名前と、それを作るものの名前の組の一覧" := Adapter.Reading.made r
+reading_phrase nodeNamesDenoted (n : Adapter.RawNode) : "{n}の名前と、それが依存するどのテーブルの名前も、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す" := Adapter.NamesDenoted n
+reading_phrase dbtEntryNode (c : Adapter.Dbt.Context) (i f : Option Adapter.Json) (e : Adapter.Json) : "文脈{c}、増分更新のマニフェスト{i}、全件更新のマニフェスト{f}のもとで、dbt の nodes の要素{e}から読み取ったノード" := Adapter.Dbt.entryNode c i f e
+reading_phrase dbtQuotedRelation (p : String × String × String) : "3 つの名前{p}を、それぞれ逆引用符で囲んで点でつないだ文字列" := Adapter.Dbt.quotedRelation p
+reading_phrase schemaReadableName (n : String) : "{n}が、読むテーブルの名前として使える文字だけからなるかどうか" := Schema.readableName n
+reading_phrase policyPartChar (c : Char) : "文字{c}が、データベース、スキーマ、テーブルの名前に使えるかどうか" := Adapter.partChar c
+reading_phrase policyPartOk (s : String) : "{s}が、名前の部分として、逆引用符の間にそのまま書けるかどうか" := Adapter.partOk s
+reading_phrase policyReadPartOk (s : String) : "{s}が、読むだけのテーブルの名前の部分として、逆引用符の間にそのまま書けるかどうか" note "最後の 1 文字は、ワイルドカードの * でもよい。" := Adapter.readPartOk s
+reading_phrase policyQualified (d s n : String) : "データベース{d}、スキーマ{s}、テーブル{n}を点でつないだ名前" := Adapter.qualified d s n
+reading_phrase dbtRelationParts (leaf : String) (e : Adapter.Json) : "要素{e}に書かれた、データベース、スキーマ、テーブル（キー{leaf}）の名前の組" note "どれかが無ければ「なし」。" := Adapter.Dbt.relationParts leaf e
+reading_phrase dbtRelationOk (leaf : String) (e : Adapter.Json) : "要素{e}の relation_name が、データベース、スキーマ、テーブル（キー{leaf}）の名前から作った文字列と同じで、どの名前もそのまま書けるかどうか" := Adapter.Dbt.relationOk leaf e
+reading_phrase lexDenotes (p : GoogleSql.Lex.Piece) : "逆引用符で囲んだ名前{p}が表す名前" note "名前でないものと、\\ で始まる書き方を含むものでは「なし」。" := GoogleSql.Lex.Piece.denotes? p
+reading_phrase dbtLeafOk (s : String) : "{s}が、どの引用符の間にもそのまま書ける名前の部分であるかどうか" := Adapter.Dbt.leafOk s
+reading_phrase dbtPointerLeaf (e : Adapter.Json) : "dbt のモデル{e}の最新の版のために書かれるビューの、テーブル名の部分" := Adapter.Dbt.pointerLeaf e
+reading_phrase dbtPointerTextProblems (e : Adapter.Json) : "dbt のモデル{e}の最新の版のために書かれるビューの名前についての、対応範囲外の理由の一覧" := Adapter.Dbt.pointerTextProblems e
+reading_phrase dbtSeedTypeProblems (e : Adapter.Json) : "dbt のシード{e}の設定 column_types のうち、型一つと読めないものの一覧" := Adapter.Dbt.seedTypeProblems e
+reading_phrase settingsQuotedBody (s : String) : "三重の引用符の間に dbt が書く形にした本体{s}が、1 つの文字列になるかどうか" := Adapter.quotedBody s
+reading_phrase settingsArgumentType (s : String) : "{s}が、関数の引数の型として読めるかどうか" := Adapter.argumentType s
+reading_phrase dbtFunctionArguments (e : Adapter.Json) : "dbt の関数の要素{e}の引数の一覧" := Adapter.Dbt.functionArguments e
+reading_phrase dbtWrittenValue (v : Adapter.Json) : "設定の値{v}を、文に書く形にした文字列" := Adapter.Dbt.writtenValue v
+reading_phrase dbtFunctionBodyProblems (e : Adapter.Json) : "dbt の関数の要素{e}の、本体と設定のうち、書き入れる場所を終わらせうるものの一覧" := Adapter.Dbt.functionBodyProblems e
+reading_phrase dbtFunctionTextProblems (e : Adapter.Json) : "dbt の関数の要素{e}の文字列のうち、書き入れる場所を終わらせうるものの一覧" := Adapter.Dbt.functionTextProblems e
+reading_phrase dbtFunctionProblems (e : Adapter.Json) : "dbt の関数の要素{e}を、関数を定義するだけのものとは扱えない理由の一覧（フックと、標準でない作り方）" := Adapter.Dbt.functionProblems e
+reading_phrase dbtBehindEphemeral (l : List (String × List String)) (id x : String) : "一時的なモデルの一覧{l}で、識別名{id}から一時的なモデルだけを通って、一時的なモデルでない{x}にたどり着く" := Adapter.Dbt.BehindEphemeral l id x
 reading_phrase dbtDependsOn (e : Adapter.Json) : "dbt の要素{e}の depends_on に書かれたノードの識別名の一覧" := Adapter.Dbt.dependsOn e
 reading_phrase dbtThroughEphemeral (ephemeral : List (String × List String)) (n : Nat) (id : String) :
     "識別名{id}を、ephemeral のモデルならその依存先に置き換えた一覧（ephemeral のモデルと依存先は{ephemeral}、置き換えは{n}回まで）"
@@ -307,9 +405,10 @@ reading_phrase dbtContractProblems (e : Adapter.Json) : "dbt のモデル{e}が�
 reading_phrase dbtPartitionDeclared (e : Adapter.Json) : "dbt のモデル{e}に、使われる partition_by が書かれているかどうか"
   note "ビューでは使われないので、偽になる。" := Adapter.Dbt.partitionDeclared e
 reading_phrase dbtPartitionOf (e : Adapter.Json) : "dbt のモデル{e}から読んだパーティションの宣言（書かれていないか読めなければ値なし）" := Adapter.Dbt.partitionOf e
+reading_phrase dbtPartitionTypeProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_by の項目のうち、dbt が受け付けない型の値を持つものの一覧" := Adapter.Dbt.partitionTypeProblems e
 reading_phrase dbtPartitionProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_by が読めない理由の一覧" := Adapter.Dbt.partitionProblems e
 reading_phrase dbtListOf (k : String) (e : Adapter.Json) : "dbt のモデル{e}の設定{k}に書かれた文字列の一覧（文字列の一覧が書かれていなければ空）" := Adapter.Dbt.listOf k e
-reading_phrase dbtListProblems (e : Adapter.Json) : "増分更新のモデル{e}の設定のうち、文字列の一覧として読めないものと、同時に書けないものの一覧"
+reading_phrase dbtListProblems (e : Adapter.Json) : "増分更新のモデル{e}の設定のうち、文字列の一覧として読めないもの、同時に書けないもの、on_schema_change の dbt の知らない値の一覧"
   note "同時に書けないのは、merge_update_columns と merge_exclude_columns。増分更新のモデルでなければ空。" := Adapter.Dbt.listProblems e
 reading_phrase dbtClusterOf (e : Adapter.Json) : "dbt のモデル{e}の cluster_by の列の一覧" := Adapter.Dbt.clusterOf e
 reading_phrase dbtModelSettings (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}に宣言された設定の一覧（規則が知らないキーを受け入れるか：{custom}）" := Adapter.Dbt.modelSettings custom e

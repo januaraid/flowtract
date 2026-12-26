@@ -1,12 +1,12 @@
 /-!
-# Flowtract.Translate.OwnNames — the documented functions the pinned analyzer has itself
+# Flowtract.GoogleSql.Analyzer.OwnNames — the documented functions the pinned analyzer has itself
 
 A contract about one of them needs no declaration, and a declaration of the same name is not possible. Found by
 declaring the documented names one by one (finite). A name that is missing here makes the module refuse the
 whole request; a name too many leaves the call unresolved. Neither gives a call another meaning.
 -/
 
-namespace Flowtract.Translate
+namespace Flowtract.GoogleSql.Analyzer
 
 /-- 意味: 解析器が GoogleSQL の関数として既に持っている名前（表関数を除く）。`AI.IF` と `VECTOR_SEARCH` は、名前付きの引数や出力の形が BigQuery と違うので
 含めず、契約があるときは解析器の側の関数を外して（`excluded`）、契約から宣言する。 -/
@@ -97,4 +97,4 @@ def excluded (fn : String) : List String :=
      "FN_HYBRID_SINGLE_VECTOR_SEARCH_TVF_STRING_WITH_PROTO_OPTIONS", "FN_HYBRID_SINGLE_VECTOR_SEARCH_TVF_STRING_WITH_JSON_OPTIONS"]
   else []
 
-end Flowtract.Translate
+end Flowtract.GoogleSql.Analyzer

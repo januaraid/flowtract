@@ -1,7 +1,10 @@
 import Flowtract.GoogleSql.Tree.Script.Equiv
 import Flowtract.GoogleSql.Tree.Script.Read
+import Flowtract.GoogleSql.Tree.Script.Ended
+import Flowtract.GoogleSql.Tree.Script.Notes
 import Flowtract.GoogleSql.Tree.Script.Alter
 import Flowtract.GoogleSql.Tree.Script.Rounding
+import Flowtract.GoogleSql.Tree.Script.Replace
 import Flowtract.GoogleSql.Tree.Script.Fit
 import Flowtract.GoogleSql.Tree.Script.Updates
 import Flowtract.GoogleSql.Tree.Script.Keyed
@@ -21,6 +24,9 @@ import Flowtract.GoogleSql.Tree.Script.Apart
 * `Script.Loops` — loops whose rounds are counted before the script runs, written out round by round (`Control.loops_ok`)
 * `Script.Dynamic` — the pieces of a text of SQL, for EXECUTE IMMEDIATE
 * `Script.Items` — the statements of a script text, one by one (`Script.items`); CALL, EXECUTE IMMEDIATE and transactions
+* `Command.gated`, `Node.under` — a statement that is run on some paths only: where its flag is not TRUE nothing of it is computed, and the table keeps its
+  rows (`Command.Ev`, `command_carries`)
+* `Script.Ended` — a variable that ended with its block or procedure is not seen until its name is declared again (`ended_hidden`)
 * `Script.Inline` — a call of a temporary function is replaced by the function's body
 * `Script.Variables`, `Script.VariablesDml`, `Script.VariablesScript` — a script whose variables are values, and the same over the tables of
   the variables: the second permits what the first permits (`Original.Ev.reads`)

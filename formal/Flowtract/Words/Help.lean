@@ -52,11 +52,15 @@ reading_noun ovMissingCompileResult : "dbt のコンパイル結果が足りな�
 reading_noun ovUnknownTable : "宣言されていないテーブルを読むこと" := Matter.unknownTable
 reading_noun ovNextStep : "次にできること" := NextStep
 reading_phrase ovRepair (ns : List String) : "欠陥のあるノード{ns}を直すこと" := NextStep.repair ns
+reading_phrase ovCorrectDeclaration (ns : List String) : "操作{ns}が作るテーブルの宣言を直すこと" := NextStep.correctDeclaration ns
 reading_phrase ovCompileResults (ns : List String) : "{ns}のために、足りないコンパイル結果を渡すこと" := NextStep.compileResults ns
 reading_phrase ovMetadata (ts : List String) : "外部の入力テーブル{ts}の列の情報を渡すこと" := NextStep.metadata ts
-reading_phrase ovDeclareSource (ns : List String) : "{ns}が読む、宣言の無いテーブルについて確かめること" := NextStep.declareSource ns
+reading_phrase ovDeclareMade (ts : List String) : "プロジェクトの操作が作るテーブル{ts}の列を、作る文から宣言すること" := NextStep.declareMade ts
+reading_phrase ovDeclareSource (ns : List String) : "{ns}が読むか書く、宣言の無いテーブルについて確かめること" := NextStep.declareSource ns
 reading_phrase ovContract (ns : List String) : "{ns}が呼び出す処理について、契約を宣言すること" := NextStep.contract ns
 reading_phrase ovReport (ns : List String) : "{ns}が使う、未対応の機能を報告すること" := NextStep.unsupported ns
+reading_phrase ovExamine (ts : List String) : "解析できなかったか全体を調べられなかった{ts}について、妨げの文を読むこと" := NextStep.examine ts
+reading_phrase ovToReport {sha : ByteArray → String} (b : Base sha) (r : _root_.Flowtract.Assess.Result) : "{b}と{r}の中で、未対応の機能を報告するとよいノードの一覧" := toReport b r
 reading_phrase ovFormalize (ts : List String) : "{ts}の要件を書き始めること" := NextStep.formalize ts
 reading_phrase ovStepNames (x : NextStep) : "{x}が挙げる名前の一覧" := x.names
 reading_phrase ovNodesWhere (r : _root_.Flowtract.Assess.Result) (p : Obstacle → Bool) : "{r}の中で、条件{p}に当てはまる妨げを持つノードの一覧" := nodesWhere r p
@@ -65,6 +69,10 @@ reading_phrase ovReportable (o : Obstacle) : "{o}が、未対応の機能とし�
 reading_phrase ovNextSteps {sha : ByteArray → String} (b : Base sha) (r : _root_.Flowtract.Assess.Result) : "{b}と{r}から決まる、次にできることの一覧" := nextSteps b r
 reading_phrase ovWithoutSchema {sha : ByteArray → String} (b : Base sha) (r : _root_.Flowtract.Assess.Result) :
     "{b}と{r}で、スキーマが要るのに分からない外部の入力テーブルの一覧" := withoutSchema b r
+reading_phrase ovMakes (r : _root_.Flowtract.Assess.Result) (s : String) : "{r}の中の操作が、自分のテーブルのほかに{s}を作るかどうか" := r.makes s
+reading_phrase ovToFetch {sha : ByteArray → String} (b : Base sha) (r : _root_.Flowtract.Assess.Result) :
+    "{b}と{r}で、スキーマが要るのに分からず、プロジェクトの操作が作るのでもない外部の入力テーブルの一覧" := toFetch b r
+reading_phrase ovBeyondContract (n : NodeReport) : "{n}に、契約では除けない妨げがあるかどうか" := n.beyondContract
 reading_phrase ovExternalInputs {sha : ByteArray → String} (b : Base sha) : "{b}の、外部の入力テーブルの一覧" := externalInputs b
 reading_phrase ovSetOf (xs : List String) : "{xs}の集まり" := Lookup.setOf xs
 reading_phrase ovReads (r : NodeReport) : "{r}のクエリが読むテーブルの一覧" := r.reads
@@ -109,6 +117,7 @@ reading_names Flowtract.Assess.standingCount_total : ts => "対象の一覧"
 reading_names Flowtract.Assess.withoutSchema : sha => "識別値の計算", nodes => "テスト以外のノードの診断", needed => "要るテーブルの集まり", named => "クエリの入力テーブルの集まり"
 reading_names Flowtract.Assess.nextSteps : sha => "識別値の計算", matter => "種類の判定", ms => "種類の一覧", unsupported => "未対応のノード"
 reading_names Flowtract.Assess.missing_schema_asked : sha => "識別値の計算", ts => "手順のテーブル"
+reading_names Flowtract.Assess.beyondContract_counted : t => "対象の診断", n => "ノードの診断"
 reading_names Flowtract.Assess.missing_schema_shown : sha => "識別値の計算", fields => "JSONの項目"
 reading_names Flowtract.Assess.json : sha => "識別値の計算", read => "読まれるテーブル", contracted => "契約の対象名"
 

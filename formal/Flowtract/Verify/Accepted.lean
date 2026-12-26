@@ -65,13 +65,13 @@ theorem delivered_accepted (i : Input) (L : Project) {sha : ByteArray → String
     rw [find hn] at hr
     simp only [premisesOk, Bool.and_eq_true, decide_eq_true_eq] at hp
     have hall : (i.translation.nodes.map fun n => (n.name, n.definitionDigest)).mapM
-        (fun nd => (resolveOf i.closure i.model nd.2).map fun q => (nd.1, q)) = some (i.translation.nodes.map fun n => (n.name, n.stage)) := hp.2
+        (fun nd => (resolveOf i.closure i.stages nd.2).map fun q => (nd.1, q)) = some (i.translation.nodes.map fun n => (n.name, n.stage)) := hp.2
     rw [List.mapM_map] at hall
     obtain ⟨y, he, hy⟩ := Option.map_eq_some_iff.1 (of_mapM _ (fun n : CoreNode => (n.name, n.stage)) _ hall n hn)
-    have hs : resolveOf i.closure i.model n.definitionDigest = some n.stage := he.trans (congrArg some (Prod.mk.inj hy).2)
+    have hs : resolveOf i.closure i.stages n.definitionDigest = some n.stage := he.trans (congrArg some (Prod.mk.inj hy).2)
     unfold readsDeclared
     rw [find hn]
-    show (match resolveOf i.closure i.model n.definitionDigest with | some x => _ | none => _) = true
+    show (match resolveOf i.closure i.stages n.definitionDigest with | some x => _ | none => _) = true
     rw [hs]; exact hr
 
 end Flowtract.Verify

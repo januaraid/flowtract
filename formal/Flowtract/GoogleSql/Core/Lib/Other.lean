@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.GroupKey
+import Flowtract.GoogleSql.Core.Signed
 import Flowtract.GoogleSql.Core.Lib.Number
 
 /-!
@@ -11,6 +12,7 @@ import Flowtract.GoogleSql.Core.Lib.Number
 * `PI` and `ARRAY_IS_DISTINCT` are in the documentation of GoogleSQL (Mathematical functions, Array functions), not in that of BigQuery.
 * `groupKey`: no function of GoogleSQL. The reader writes it around the columns that GROUP BY, DISTINCT and PARTITION BY compare otherwise than
   value by value (`Core.GroupKey`).
+* `signed`: no function of GoogleSQL either. The reader writes it around an argument of TO_JSON_STRING (`Tree.Signed`).
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -31,6 +33,8 @@ inductive OtherFn where
   | allDistinct
   /-- The text that the values of one group share. -/
   | groupKey
+  /-- The first argument; without the signs of its zeros if the second is `0`. -/
+  | signed
   deriving DecidableEq, Repr
 
 /-- 意味: 2 つの値が、`GROUP BY` で同じ組に入ること。`=` と違い、NULL と NULL、NaN と NaN も同じとみなす。 -/
@@ -74,6 +78,7 @@ def sig : OtherFn → List SqlType → Option SqlType
   | .pi, [] => some .float64
   | .allDistinct, [.array t] => if t.comparable = true then some .bool else none
   | .groupKey, [t] => if t.canGroup = true then some .string else none
+  | .signed, [t, .float64] => if t.holdsFloat = true then some t else none
   | _, _ => none
 
 /-- 意味: 関数の値。住所の長さが 4 バイトでも 16 バイトでもないとき、残すビットの数が 0 から全体の長さまでに無いときは、エラー。 -/
@@ -102,7 +107,8 @@ def app : OtherFn → List Value → Except Err Value
     | .arr xs => .ok (some (.bool (noneAlike xs)))
     | _ => .error .typeMismatch) vs
   | .groupKey, [v] => .ok v.groupText
-  | .distinct _, _ | .groupKey, _ => .error .typeMismatch
+  | .signed, [v, z] => .ok (if z = some (.float (.ofInt 0)) then v.unsigned else v)
+  | .distinct _, _ | .groupKey, _ | .signed, _ => .error .typeMismatch
 
 def text : OtherFn → String
   | .distinct same => if same then "IS NOT DISTINCT FROM" else "IS DISTINCT FROM"
@@ -114,9 +120,10 @@ def text : OtherFn → String
   | .pi => "PI"
   | .allDistinct => "ARRAY_IS_DISTINCT"
   | .groupKey => "the key of the group of a value"
+  | .signed => "a value with or without the signs of its zeros"
 
 def total : OtherFn → Bool
-  | .distinct _ | .pi | .allDistinct | .groupKey => true
+  | .distinct _ | .pi | .allDistinct | .groupKey | .signed => true
   | _ => false
 
 def forms : OtherFn → List (List SqlType)
@@ -128,6 +135,7 @@ def forms : OtherFn → List (List SqlType)
   | .pi => [[]]
   | .allDistinct => (listedTypes.filter fun | .array t => t.comparable | _ => false).map ([·])
   | .groupKey => (listedTypes.filter (·.canGroup)).map fun t => [t]
+  | .signed => (listedTypes.filter (·.holdsFloat)).map fun t => [t, .float64]
 
 theorem alike_some {t : SqlType} {a b : Value} (ht : t.comparable = true) (ha : a.HasType t) (hb : b.HasType t) : ∃ r, alike a b = some r := by
   rcases ha.cases with rfl | ⟨x, rfl, hx⟩ <;> rcases hb.cases with rfl | ⟨y, rfl, hy⟩
@@ -202,6 +210,15 @@ theorem judged {f : OtherFn} {ts : List SqlType} {u : SqlType} {vs : List Value}
     obtain ⟨_, rfl⟩ := hs
     obtain ⟨a, rfl, ha⟩ := typed_one ht
     exact groupText_typed a
+  · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hs
+    obtain ⟨-, rfl⟩ := hs
+    obtain ⟨a, b, rfl, ha, -⟩ := typed_two ht
+    simp only [app]
+    split
+    · rcases ha.cases with rfl | ⟨x, rfl, hx⟩
+      · exact Value.null_hasType _
+      · exact hasType_some.2 (Datum.unsigned_typed x _ hx)
+    · exact ha
   · cases hs
 
 theorem size {f : OtherFn} {vs : List Value} {k : SizeKind} : f.app vs ≠ .error (.size k) := by
@@ -235,6 +252,8 @@ theorem value {f : OtherFn} {ts : List SqlType} {u : SqlType} {vs : List Value} 
   · match ts, hs with
     | [_], _ => obtain ⟨a, rfl, _⟩ := typed_one ht; exact ⟨_, rfl⟩
     | [], hs | _ :: _ :: _, hs => simp [sig] at hs
+  · match ts, hs with
+    | [_, .float64], _ => obtain ⟨a, b, rfl, _, _⟩ := typed_two ht; exact ⟨_, rfl⟩
 
 def code : OtherFn → List Nat
   | .distinct same => [0, if same then 1 else 0]
@@ -246,6 +265,7 @@ def code : OtherFn → List Nat
   | .pi => [6]
   | .allDistinct => [7]
   | .groupKey => [8]
+  | .signed => [9]
 
 end OtherFn
 
@@ -266,6 +286,7 @@ instance : Family OtherFn where
     | .pi => .mk "pi" []
     | .allDistinct => .mk "allDistinct" []
     | .groupKey => .mk "groupKey" []
+    | .signed => .mk "signed" []
   forms_all hs h := by
     unfold OtherFn.sig at hs
     split at hs <;> try cases hs

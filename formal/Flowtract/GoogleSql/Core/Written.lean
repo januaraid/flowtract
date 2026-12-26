@@ -113,7 +113,7 @@ def writtenNodes (E : RunWorld) : Views → Closure → (Nat → Step) → Datab
   | _, [], _, db => ⟨db, true, []⟩
   | vs, (n, .view q _) :: rest, st, db => writtenNodes E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
   | vs, (n, .result q cols) :: rest, st, db =>
-    let d := (vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n
+    let d := (cols.pick db (vs.plan q)).writtenAnswer cols (E.at n) db (st 0).choice n
     if d.ok then
       let r := writtenNodes E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows))
       ⟨r.db, r.ok, d.errs ++ r.errs⟩
@@ -144,8 +144,8 @@ def partsDoneNodes (E : RunWorld) : Views → Closure → (Nat → Step) → Dat
   | _, [], _, _ => true
   | vs, (n, .view q _) :: rest, st, db => partsDoneNodes E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
   | vs, (n, .result q cols) :: rest, st, db =>
-    (!(vs.plan q).apart || (vs.plan q).partsDone (E.at n) db (st 0).choice (.top n) []) &&
-      let d := (vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n
+    (!(cols.pick db (vs.plan q)).apart || (cols.pick db (vs.plan q)).partsDone (E.at n) db (st 0).choice (.top n) []) &&
+      let d := (cols.pick db (vs.plan q)).writtenAnswer cols (E.at n) db (st 0).choice n
       if d.ok then partsDoneNodes E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows)) else true
 
 /-- **Does no part computed beside its expression fail in this run as written?** If the run fails nevertheless, it
@@ -170,7 +170,9 @@ theorem partsDoneNodes_of : ∀ {nodes : Closure} {E : RunWorld} {vs : Views} {s
   | (n, .result q cols) :: rest, E, vs, st, db, hv, h => by
     simp only [Closure.apart, List.any_cons, Bool.or_eq_false_iff] at h
     unfold partsDoneNodes
-    simp only [show (vs.plan q).apart = false from Rel.inline_apart hv h.1, Bool.not_false, Bool.true_or, Bool.true_and]
+    have hp : (cols.pick db (vs.plan q)).apart = false :=
+      Delivery.picked (P := fun p => p.apart = false) (Rel.inline_apart hv h.1) fun g _ => by obtain ⟨f, _ | b⟩ := g <;> rfl
+    simp only [hp, Bool.not_false, Bool.true_or, Bool.true_and]
     split
     · exact partsDoneNodes_of hv h.2
     · rfl

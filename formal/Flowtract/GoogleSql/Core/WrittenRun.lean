@@ -47,27 +47,27 @@ theorem writtenNodes_clean : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db 
     exact ⟨stepCons (st 0) st', h1, h2⟩
   | (n, .result q cols) :: rest, D, vs, db, hE, hf, ht, he, st => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
-    have hh : ∀ s : Step, ((vs.plan q).answer cols (E.at n) db s.choice n).errs = [] ∧
-        (((vs.plan q).answer cols (E.at n) db s.choice n).ok = true → ∀ st, (runNodes E vs rest st
-          (db.set n (s.stored.run ((vs.plan q).answer cols (E.at n) db s.choice n).rows))).errs = []) := by
+    have hh : ∀ s : Step, ((cols.pick db (vs.plan q)).answer cols (E.at n) db s.choice n).errs = [] ∧
+        (((cols.pick db (vs.plan q)).answer cols (E.at n) db s.choice n).ok = true → ∀ st, (runNodes E vs rest st
+          (db.set n (s.stored.run ((cols.pick db (vs.plan q)).answer cols (E.at n) db s.choice n).rows))).errs = []) := by
       intro s
       have h1 := fun st => he (stepCons s st)
       unfold runNodes at h1
       simp only [stepCons] at h1
-      cases hok : ((vs.plan q).answer cols (E.at n) db s.choice n).ok with
+      cases hok : ((cols.pick db (vs.plan q)).answer cols (E.at n) db s.choice n).ok with
       | false => exact ⟨by simpa [hok] using h1 st, nofun⟩
       | true =>
         simp only [hok, ↓reduceIte, List.append_eq_nil_iff] at h1
         exact ⟨(h1 st).1, fun _ st => (h1 st).2⟩
-    obtain ⟨ch', h1, h2⟩ := Rel.writtenAnswer_clean (hE n) hf ht.1 (fun ch => (hh ⟨ch, (st 0).stored⟩).1) (st 0).choice
+    obtain ⟨ch', h1, h2⟩ := Rel.writtenAnswer_clean (hE n) hf (Delivery.pick_type ht.1.1 ht.1.2 db) (fun ch => (hh ⟨ch, (st 0).stored⟩).1) (st 0).choice
     unfold writtenNodes
     simp only [h1, h2]
-    cases hok : ((vs.plan q).answer cols (E.at n) db ch' n).ok with
+    cases hok : ((cols.pick db (vs.plan q)).answer cols (E.at n) db ch' n).ok with
     | false =>
       refine ⟨stepCons ⟨ch', (st 0).stored⟩ st, ?_, ?_⟩ <;> (unfold runNodes; simp [stepCons, hok])
     | true =>
-      have hs : ∀ r ∈ (st 0).stored.run ((vs.plan q).answer cols (E.at n) db ch' n).rows, r.Delivered cols := fun r hr =>
-        Rel.answer_delivered (hE n) hf ht.1 r (((st 0).stored.perm _).mem_iff.1 hr)
+      have hs : ∀ r ∈ (st 0).stored.run ((cols.pick db (vs.plan q)).answer cols (E.at n) db ch' n).rows, r.Delivered cols := fun r hr =>
+        Rel.answer_delivered (hE n) hf (Delivery.pick_type ht.1.1 ht.1.2 db) r (((st 0).stored.perm _).mem_iff.1 hr)
       obtain ⟨st', h3, h4⟩ := writtenNodes_clean rest (D := D.left n cols) (by rwa [Decls.left_contracts]) (fits_left hf fun hd r hr => (hs r hr).stored hd) ht.2
         ((hh ⟨ch', (st 0).stored⟩).2 hok) fun i => st (i + 1)
       refine ⟨stepCons ⟨ch', (st 0).stored⟩ st', ?_, ?_⟩ <;> (unfold runNodes; simp [stepCons, hok, h3, h4])

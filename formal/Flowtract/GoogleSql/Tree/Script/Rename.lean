@@ -8,24 +8,36 @@ own name, and writes these names into the later queries. `Scan.rename` does that
 names, where every new name holds what the old one held, has the same outcomes.
 
 The same walk through a query puts any scan in the place of a scan of a table (`Swap`), not only one of another name: `Script.Lossy`
-writes with it that a scan can lack rows. The theorem that outcomes stay is about any such replacement.
+writes with it that a scan can lack rows, and `Script.Gate` that a scan gives no row where a statement is not run. The theorem that outcomes
+stay is about any such replacement.
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
 open Core (Value Err)
 
-/-- 意味: テーブルを読む走査のそれぞれの代わりに置く走査。渡す列は変わらない。名前を付け替えるだけのものは `Swap.names`。 -/
+/-- 意味: 走査の置き換え方。渡す列は変わらない。名前を付け替えるだけのものは `Swap.names`。
+
+* `scan` — テーブルを読む走査のそれぞれの代わりに置く走査
+* `over` — テーブルを読まずに行を作る走査（FROM の無い SELECT の 1 行と、集約）の代わりに置く走査。中の走査は、先に置き換えてある
+* `lone` — 入力の無い UNNEST に与える入力。無ければ、入力の無いまま -/
 structure Swap where
   scan : Head → String → String → List Nat → Scan
   head : ∀ h n a is, (scan h n a is).head = h
+  over : Scan → Scan := fun s => s
+  over_head : ∀ s, (over s).head = s.head := by intro; rfl
+  lone : Option Scan := none
 
 /-- 意味: テーブルの名前 `n` を `σ n` に付け替えて読むもの。 -/
-def Swap.names (σ : String → String) : Swap := ⟨fun h n a is => .table h (σ n) a is, fun _ _ _ _ => rfl⟩
+def Swap.names (σ : String → String) : Swap := { scan := fun h n a is => .table h (σ n) a is, head := fun _ _ _ _ => rfl }
 
 instance : Coe (String → String) Swap := ⟨Swap.names⟩
 
 theorem Swap.names_scan (σ : String → String) (h : Head) (n a : String) (is : List Nat) : (Swap.names σ).scan h n a is = .table h (σ n) a is := rfl
+
+theorem Swap.names_over (σ : String → String) (s : Scan) : (Swap.names σ).over s = s := rfl
+
+theorem Swap.names_lone (σ : String → String) : (Swap.names σ).lone = none := rfl
 
 variable (σ : Swap)
 
@@ -65,21 +77,21 @@ def TvfArg.renames : List TvfArg → List TvfArg
   | .scalar e :: as => .scalar e.rename :: TvfArg.renames as
   | .relation s cs :: as => .relation s.rename cs :: TvfArg.renames as
   | .model n i :: as => .model n i :: TvfArg.renames as
-/-- 意味: テーブルを読む走査を、`σ` で置き換えたもの。WITH の名前を読む走査は変えない。 -/
+/-- 意味: 走査を `σ` で置き換えたもの。WITH の名前を読む走査は変えない。 -/
 def Scan.rename : Scan → Scan
-  | .singleRow h => .singleRow h
+  | .singleRow h => σ.over (.singleRow h)
   | .table h n a is => σ.scan h n a is
   | .filter h i p => .filter h i.rename p.rename
   | .project h cs i => .project h (Expr.columns cs) i.rename
   | .join h k l r none u => .join h k l.rename r.rename none u
   | .join h k l r (some p) u => .join h k l.rename r.rename (some p.rename) u
-  | .aggregate h i ks as => .aggregate h i.rename (Expr.columns ks) (Agg.columns as)
+  | .aggregate h i ks as => σ.over (.aggregate h i.rename (Expr.columns ks) (Agg.columns as))
   | .grouping h i ks as gs cs b => .grouping h i.rename (Expr.columns ks) (Agg.columns as) gs cs b.rename
   | .keyed h s b => .keyed h s.rename b.rename
   | .analytic h i gs => .analytic h i.rename (WinGroup.renames gs)
   | .setOp h k is => .setOp h k (Scan.sides is)
-  | .array h none as es off none out => .array h none (Expr.renames as) es off none out
-  | .array h none as es off (some p) out => .array h none (Expr.renames as) es off (some p.rename) out
+  | .array h none as es off none out => .array h σ.lone (Expr.renames as) es off none out
+  | .array h none as es off (some p) out => .array h σ.lone (Expr.renames as) es off (some p.rename) out
   | .array h (some i) as es off none out => .array h (some i.rename) (Expr.renames as) es off none out
   | .array h (some i) as es off (some p) out => .array h (some i.rename) (Expr.renames as) es off (some p.rename) out
   | .withs h es q => .withs h (Scan.entries es) q.rename
@@ -142,6 +154,7 @@ theorem head_rename (s : Scan) : (s.rename σ).head = s.head := by
   | join h k l r on u => cases on <;> simp only [Scan.rename, Scan.head]
   | array h i as es off on out => cases i <;> cases on <;> simp only [Scan.rename, Scan.head]
   | table h n a is => simp only [Scan.rename]; exact σ.head ..
+  | singleRow | aggregate => simp only [Scan.rename]; exact σ.over_head _
   | _ => simp only [Scan.rename, Scan.head]
 
 theorem renames_length (as : List Expr) : (Expr.renames σ as).length = as.length := by rw [Expr.renames_eq, List.length_map]
@@ -204,14 +217,23 @@ theorem lits_rename (ls : List Expr) : (Expr.renames σ ls).mapM litOf? = ls.map
 theorem passedOn_rename (i : Scan) (ps : List (Col × Expr)) : (passedOn i ps).rename σ = passedOn (i.rename σ) (Expr.columns σ ps) := by
   simp only [passedOn, Scan.rename, columns_cols, head_rename]
 
-theorem mem_inputs {s i : Scan} (h : i ∈ s.inputs) : i.rename σ ∈ (s.rename σ).inputs := by
-  have e : (s.rename σ).inputs = s.inputs.map (Scan.rename σ) := by
-    cases s with
-    | table => cases h
-    | join hd k l r on u => cases on <;> simp only [Scan.inputs, Scan.rename, List.map_cons, List.map_nil]
-    | array hd j as es off on out => cases j <;> cases on <;> simp only [Scan.inputs, Scan.rename, List.map_cons, List.map_nil]
-    | _ => simp only [Scan.inputs, Scan.rename, List.map_cons, List.map_nil]
-  exact e ▸ List.mem_map_of_mem h
+theorem mem_inputs {s i : Scan} (h : i ∈ s.inputs) (ha : ∀ hd j ks as, s ≠ .aggregate hd j ks as) : i.rename σ ∈ (s.rename σ).inputs := by
+  cases s with
+  | table | singleRow => cases h
+  | aggregate hd j ks as => exact absurd rfl (ha hd j ks as)
+  | join hd k l r on u =>
+    have e : ((Scan.join hd k l r on u).rename σ).inputs = (Scan.join hd k l r on u).inputs.map (Scan.rename σ) := by
+      cases on <;> simp only [Scan.inputs, Scan.rename, List.map_cons, List.map_nil]
+    exact e ▸ List.mem_map_of_mem h
+  | array hd j as es off on out =>
+    cases j with
+    | none => cases h
+    | some j =>
+      have e : ((Scan.array hd (some j) as es off on out).rename σ).inputs = (Scan.array hd (some j) as es off on out).inputs.map (Scan.rename σ) := by
+        cases on <;> simp only [Scan.inputs, Scan.rename, List.map_cons, List.map_nil]
+      exact e ▸ List.mem_map_of_mem h
+  | _ =>
+    simp only [Scan.inputs, List.mem_singleton, List.not_mem_nil] at h <;> simp only [Scan.rename, Scan.inputs, List.mem_singleton, h]
 
 /-! ## Which tables a query reads -/
 
@@ -376,6 +398,20 @@ variable {p : String → Bool}
 
 variable {M : Meaning}
 
+/-- 意味: 走査 `s` の結果の行が、`s` の渡す列のほかの列に値を持たないこと。 -/
+def Tidy (s : Scan) (res : Except Err (List Asn)) : Prop := ∀ l, res = .ok l → ∀ r ∈ l, r.only s.head.ids = r
+
+theorem only_twice (r : Asn) (is : List ColId) : (r.only is).only is = r.only is := by funext i; simp only [Asn.only]; split <;> rfl
+
+theorem Delivered.tidy {h : Head} {k l' : List Asn} (hd : Delivered h k l') : ∀ r ∈ l', r.only h.ids = r := by
+  have : ∀ r ∈ k.map (Asn.only h.ids), r.only h.ids = r := fun r hr => by obtain ⟨q, _, rfl⟩ := List.mem_map.1 hr; exact only_twice q _
+  unfold Delivered at hd
+  split at hd
+  · exact hd ▸ this
+  · exact fun r hr => this r (hd.mem_iff.1 hr)
+
+theorem tidy_err {s : Scan} {e : Err} : Tidy s (.error e) := fun _ h => nomatch h
+
 /-- 意味: `rows` が在れば、`T` に、再帰の作業テーブルの内容として `rows` を加えたもの。無ければ `T` のまま。 -/
 def Tables.working (T : Tables) : Option (List (List Value)) → Tables
   | none => T
@@ -394,39 +430,49 @@ theorem Tables.working_twice (T : Tables) (rows : List (List Value)) (b : Option
 
 意味: 1 つ目の場所でテーブル `n` を読む走査に許される結果が、どれも、2 つ目の場所で、代わりに置いた走査に許されること。`p` を満たす名前についてだけ求める。
 再帰の中で、どちらの場所にも同じ作業テーブルが見えているときも、同じことを求める。作業テーブルの内容は、2 つ目の場所にも在る。WITH で見えている問い合わせも、
-同じように対応する。 -/
+同じように対応する。2 つ目の場所では、`σ.over` が走査の結果を変えず、`σ.lone` が列の無い 1 行を渡す。 -/
 inductive Ctx.Renamed (M : Meaning) (p : String → Bool) (σ : Swap) : Ctx → Ctx → Prop
   | mk {T T' w w'} (f : String → Ctx) : (∀ r, T Core.workName r → T' Core.workName r) →
       (∀ b h n a is, p n = true → ∀ v v' o r, Scan.Ev M (.mk (T.working b) v) o (.table h n a is) r →
         Scan.Ev M (.mk (T'.working b) v') o (σ.scan h n a is) r) →
+      (∀ b v o s r, Tidy s r → Scan.Ev M (.mk (T'.working b) v) o s r → Scan.Ev M (.mk (T'.working b) v) o (σ.over s) r) →
+      (∀ b v o, InputOf.Ev M (.mk (T'.working b) v) o σ.lone (.ok [.empty])) →
       (∀ n s o c, w.lookup n = some (s, o, c) → s.only p = true ∧ w'.lookup n = some (Scan.rename σ s, o, f n)) →
       (∀ n s o c, w.lookup n = some (s, o, c) → Ctx.Renamed M p σ c (f n)) → Ctx.Renamed M p σ (.mk T w) (.mk T' w')
 
 theorem Ctx.Renamed.scan {x y : Ctx} (h : Ctx.Renamed M p σ x y) {hd : Head} {n a : String} {is : List Nat} {o r} (hp : p n = true)
     (hr : Scan.Ev M x o (.table hd n a is) r) : Scan.Ev M y o (σ.scan hd n a is) r := by
-  obtain ⟨_, _, h, _, _⟩ := h; exact h none _ _ _ _ hp _ _ _ _ hr
+  obtain ⟨_, _, h, _, _, _, _⟩ := h; exact h none _ _ _ _ hp _ _ _ _ hr
 
 theorem Ctx.Renamed.work {x y : Ctx} (h : Ctx.Renamed M p σ x y) {r} (hr : x.tables Core.workName r) : y.tables Core.workName r := by
-  obtain ⟨_, h, _, _, _⟩ := h; exact h _ hr
+  obtain ⟨_, h, _, _, _, _, _⟩ := h; exact h _ hr
+
+theorem Ctx.Renamed.over {x y : Ctx} (h : Ctx.Renamed M p σ x y) {o s r} (ht : Tidy s r) (hr : Scan.Ev M y o s r) : Scan.Ev M y o (σ.over s) r := by
+  obtain ⟨_, _, _, h, _, _, _⟩ := h; exact h none _ _ _ _ ht hr
+
+theorem Ctx.Renamed.lone {x y : Ctx} (h : Ctx.Renamed M p σ x y) {o} : InputOf.Ev M y o σ.lone (.ok [.empty]) := by
+  obtain ⟨_, _, _, _, h, _, _⟩ := h; exact h none _ _
 
 /-- Inside a recursion both places see the same working table. -/
 theorem Ctx.Renamed.bind {x y : Ctx} (h : Ctx.Renamed M p σ x y) (rows : List (List Value)) : Ctx.Renamed M p σ (x.bind rows) (y.bind rows) := by
-  obtain ⟨f, _, h1, h2, h3⟩ := h
+  obtain ⟨f, _, h1, ho, hl, h2, h3⟩ := h
   rename_i T T' _ _ _
-  refine .mk (T := T.working (some rows)) (T' := T'.working (some rows)) f (fun r hr => ?_) (fun b => ?_) h2 h3
+  refine .mk (T := T.working (some rows)) (T' := T'.working (some rows)) f (fun r hr => ?_) (fun b => ?_) (fun b => ?_) (fun b => ?_) h2 h3
   · simpa only [Tables.working, ite_true] using hr
   · rw [Tables.working_twice, Tables.working_twice]; exact h1 _
+  · rw [Tables.working_twice]; exact ho _
+  · rw [Tables.working_twice]; exact hl _
 
 theorem Ctx.Renamed.withs {x y : Ctx} (h : Ctx.Renamed M p σ x y) {n : String} {s o c} (hr : x.withs.lookup n = some (s, o, c)) :
     s.only p = true ∧ ∃ c', y.withs.lookup n = some (Scan.rename σ s, o, c') ∧ Ctx.Renamed M p σ c c' := by
-  obtain ⟨f, _, _, h, h'⟩ := h; exact ⟨(h _ _ _ _ hr).1, f n, (h _ _ _ _ hr).2, h' _ _ _ _ hr⟩
+  obtain ⟨f, _, _, _, _, h, h'⟩ := h; exact ⟨(h _ _ _ _ hr).1, f n, (h _ _ _ _ hr).2, h' _ _ _ _ hr⟩
 
 theorem Ctx.Renamed.add {x y : Ctx} (h : Ctx.Renamed M p σ x y) (n : String) (s : Scan) (hs : s.only p = true) (o : Asn) :
     Ctx.Renamed M p σ (x.add n s o) (y.add n (s.rename σ) o) := by
   have h' := h
-  obtain ⟨f, hw, h1, h2, h3⟩ := h
+  obtain ⟨f, hw, h1, ho, hl, h2, h3⟩ := h
   rename_i T T' w w'
-  refine .mk (fun m => if m = n then .mk T' w' else f m) hw h1 (fun m t p c hc => ?_) fun m t p c hc => ?_ <;>
+  refine .mk (fun m => if m = n then .mk T' w' else f m) hw h1 ho hl (fun m t p c hc => ?_) fun m t p c hc => ?_ <;>
     simp only [Ctx.withs, List.lookup_cons] at hc ⊢ <;> by_cases hm : m = n
   · subst hm; simp only [BEq.rfl, Option.some.injEq, Prod.mk.injEq] at hc ⊢; obtain ⟨rfl, rfl, rfl⟩ := hc; simp [hs]
   · simp only [beq_eq_false_iff_ne.2 hm, hm, ite_false] at hc ⊢; exact h2 _ _ _ _ hc
@@ -698,7 +744,7 @@ names put back (`Scan.rename_back`). It holds for any replacement of the scans o
 theorem Scan.Ev.rename {x y : Ctx} {o s res} (h : Scan.Ev M x o s res) (hc : Ctx.Renamed M p σ x y)
     (hn : s.only p = true) : Scan.Ev M y o (s.rename σ) res := by
   match h with
-  | .singleRow => simp only [Scan.rename]; exact .singleRow
+  | .singleRow => simp only [Scan.rename]; exact hc.over (fun _ h r hr => by cases h; rw [List.mem_singleton.1 hr]; funext i; simp [Asn.only, Asn.empty]) .singleRow
   | .table h1 h2 h3 => simp only [Scan.rename]; exact hc.scan (by simpa only [Scan.only] using hn) (.table h1 h2 h3)
   | .tableErr h1 => simp only [Scan.rename]; exact hc.scan (by simpa only [Scan.only] using hn) (.tableErr h1)
   | .filter h1 h2 h3 => simp only [Scan.rename]; exact .filter (h1.rename hc (by part hn)) (h2.rename hc (by part hn)) h3
@@ -717,11 +763,15 @@ theorem Scan.Ev.rename {x y : Ctx} {o s res} (h : Scan.Ev M x o s res) (hc : Ctx
     simp only [Scan.rename]; exact .joinErr (h1.rename hc (by part hn)) (h2.rename hc (by part hn)) (by rw [head_rename]; exact h3.rename hc (by part hn))
   | .aggregate (keys := keys) h1 h2 h3 h4 h5 =>
     simp only [Scan.rename]
+    refine hc.over (fun _ h => by cases h; exact h5.tidy) ?_
     exact .aggregate (h1.rename hc (by part hn)) (by rw [columns_exprs]; exact h2.rename hc (by part hn)) (by simpa only [columns_nil] using h3)
       (by rw [columns_ids]; exact h4.rename hc (by part hn)) h5
-  | .keyErr h1 h2 => simp only [Scan.rename]; exact .keyErr (h1.rename hc (by part hn)) (by rw [columns_exprs]; exact h2.rename hc (by part hn))
+  | .keyErr h1 h2 =>
+    simp only [Scan.rename]
+    exact hc.over tidy_err (.keyErr (h1.rename hc (by part hn)) (by rw [columns_exprs]; exact h2.rename hc (by part hn)))
   | .aggErr h1 h2 h3 h4 =>
     simp only [Scan.rename]
+    refine hc.over tidy_err ?_
     exact .aggErr (h1.rename hc (by part hn)) (by rw [columns_exprs]; exact h2.rename hc (by part hn)) (by simpa only [columns_nil] using h3)
       (by rw [columns_ids]; exact h4.rename hc (by part hn))
   | .analytic h1 h2 h3 => simp only [Scan.rename]; exact .analytic (h1.rename hc (by part hn)) (by rw [groups_flat]; exact h2.rename hc (WinGroup.onlys_iff.1 (by part hn))) h3
@@ -737,12 +787,28 @@ theorem Scan.Ev.rename {x y : Ctx} {o s res} (h : Scan.Ev M x o s res) (hc : Ctx
     have h4 := (h2 j i' vs hi' hv).rename hc (by simp only [Scan.sidesOnly, Scan.sidesOnly_iff.1 hn _ (List.mem_of_getElem? hi'), Bool.and_self])
     simpa only [Scan.sides] using h4
   | .unionErr h1 => simp only [Scan.rename]; exact .unionErr (h1.rename hc (by part hn))
-  | .array (i := none) (on := none) h1 h2 h3 => simp only [Scan.rename, Expr.renames]; exact .array (h1.rename hc (by part hn)) (h2.rename hc (by part hn)) h3
-  | .array (i := none) (on := some _) h1 h2 h3 => simp only [Scan.rename, Expr.renames]; exact .array (h1.rename hc (by part hn)) (h2.rename hc (by part hn)) h3
+  | .array (i := none) (on := none) h1 h2 h3 =>
+    simp only [Scan.rename, Expr.renames]
+    have h4 := h2.rename hc (by part hn)
+    cases h1
+    exact .array hc.lone h4 h3
+  | .array (i := none) (on := some _) h1 h2 h3 =>
+    simp only [Scan.rename, Expr.renames]
+    have h4 := h2.rename hc (by part hn)
+    cases h1
+    exact .array hc.lone h4 h3
   | .array (i := some _) (on := none) h1 h2 h3 => simp only [Scan.rename, Expr.renames]; exact .array (h1.rename hc (by part hn)) (h2.rename hc (by part hn)) h3
   | .array (i := some _) (on := some _) h1 h2 h3 => simp only [Scan.rename, Expr.renames]; exact .array (h1.rename hc (by part hn)) (h2.rename hc (by part hn)) h3
-  | .arrayErr (i := none) (on := none) h1 h2 => simp only [Scan.rename, Expr.renames]; exact .arrayErr (h1.rename hc (by part hn)) (h2.rename hc (by part hn))
-  | .arrayErr (i := none) (on := some _) h1 h2 => simp only [Scan.rename, Expr.renames]; exact .arrayErr (h1.rename hc (by part hn)) (h2.rename hc (by part hn))
+  | .arrayErr (i := none) (on := none) h1 h2 =>
+    simp only [Scan.rename, Expr.renames]
+    have h4 := h2.rename hc (by part hn)
+    cases h1
+    exact .arrayErr hc.lone h4
+  | .arrayErr (i := none) (on := some _) h1 h2 =>
+    simp only [Scan.rename, Expr.renames]
+    have h4 := h2.rename hc (by part hn)
+    cases h1
+    exact .arrayErr hc.lone h4
   | .arrayErr (i := some _) (on := none) h1 h2 => simp only [Scan.rename, Expr.renames]; exact .arrayErr (h1.rename hc (by part hn)) (h2.rename hc (by part hn))
   | .arrayErr (i := some _) (on := some _) h1 h2 => simp only [Scan.rename, Expr.renames]; exact .arrayErr (h1.rename hc (by part hn)) (h2.rename hc (by part hn))
   | .withs h1 h2 => simp only [Scan.rename]; exact .withs (h1.rename (hc.addAll _ _ (by part hn)) (by part hn)) h2
@@ -773,9 +839,9 @@ theorem Scan.Ev.rename {x y : Ctx} {o s res} (h : Scan.Ev M x o s res) (hc : Ctx
   | .pivot h1 h2 =>
     have hn' := hn
     simp only [Scan.only, Bool.and_eq_true] at hn'
-    have h3 := h2.rename hc (by
-      simp only [Scan.only, Bool.and_eq_true]; exact ⟨hn'.1.1.1, pivotAggs_only hn'.1.1.2 hn'.1.2 hn'.2 h1⟩)
-    simp only [Scan.rename] at h3 ⊢
+    have h3 := h2.aggregated hc (by
+      simp only [Scan.only, Bool.and_eq_true]; exact ⟨hn'.1.1.1, pivotAggs_only hn'.1.1.2 hn'.1.2 hn'.2 h1⟩) rfl
+    simp only [Scan.rename]
     exact .pivot (by rw [pivotAggs_rename, h1]; rfl) h3
   | .unpivot h1 h2 h3 h4 h5 h6 =>
     have hn' := hn
@@ -793,7 +859,41 @@ theorem Scan.Ev.rename {x y : Ctx} {o s res} (h : Scan.Ev M x o s res) (hc : Ctx
     exact .unpivotErr h7
   | .sample h1 h2 h3 => simp only [Scan.rename]; exact .sample (h1.rename hc (by part hn)) h2 h3
   | .sampleErr h1 => simp only [Scan.rename]; exact .sampleErr (h1.rename hc (by part hn))
-  | .input hm h1 => exact .input (mem_inputs hm) (h1.rename hc (inputs_only hn hm))
+  | .input (s := s) hm h1 =>
+    have h2 := h1.rename hc (inputs_only hn hm)
+    by_cases ha : ∃ hd j ks as, s = .aggregate hd j ks as
+    · obtain ⟨hd, j, ks, as, rfl⟩ := ha
+      simp only [Scan.inputs, List.mem_singleton] at hm
+      subst hm
+      simp only [Scan.rename]
+      exact hc.over tidy_err (.input (by simp only [Scan.inputs, List.mem_singleton]) h2)
+    · exact .input (mem_inputs hm fun hd j ks as e => ha ⟨hd, j, ks, as, e⟩) h2
+
+/-- The aggregation itself, without what stands in its place. -/
+theorem Scan.Ev.aggregated {x y : Ctx} {o s res} (h : Scan.Ev M x o s res) (hc : Ctx.Renamed M p σ x y) (hn : s.only p = true) :
+    ∀ {hd i ks as}, s = .aggregate hd i ks as → Scan.Ev M y o (.aggregate hd (i.rename σ) (Expr.columns σ ks) (Agg.columns σ as)) res := by
+  match h with
+  | .aggregate h1 h2 h3 h4 h5 =>
+    have h6 := Scan.Ev.aggregate (h1.rename hc (by part hn)) (by rw [columns_exprs]; exact h2.rename hc (by part hn)) (by simpa only [columns_nil] using h3)
+      (by rw [columns_ids]; exact h4.rename hc (by part hn)) h5
+    intro _ _ _ _ hs; cases hs; exact h6
+  | .keyErr h1 h2 =>
+    have h3 := fun h as => Scan.Ev.keyErr (h := h) (as := as) (h1.rename hc (by part hn)) (by rw [columns_exprs]; exact h2.rename hc (by part hn))
+    intro _ _ _ _ hs; cases hs; exact h3 _ _
+  | .aggErr h1 h2 h3 h4 =>
+    have h6 := fun h => Scan.Ev.aggErr (h := h) (h1.rename hc (by part hn)) (by rw [columns_exprs]; exact h2.rename hc (by part hn)) (by simpa only [columns_nil] using h3)
+      (by rw [columns_ids]; exact h4.rename hc (by part hn))
+    intro _ _ _ _ hs; cases hs; exact h6 _
+  | .input hm h1 =>
+    have h2 := h1.rename hc (inputs_only hn hm)
+    intro _ _ _ _ hs; cases hs
+    simp only [Scan.inputs, List.mem_singleton] at hm
+    subst hm
+    exact .input (by simp only [Scan.inputs, List.mem_singleton]) h2
+  | .singleRow | .table .. | .tableErr _ | .filter .. | .filterErr .. | .project .. | .projectErr .. | .join .. | .joinErr .. | .analytic .. | .analyticErr ..
+  | .unionAll .. | .unionDistinct .. | .setRows .. | .unionErr _ | .array .. | .arrayErr .. | .withs .. | .withsErr _ | .grouping .. | .groupingErr _ | .keyed ..
+  | .keyedErr _ | .withRef .. | .withErr .. | .recursive .. | .recursiveBaseErr _ | .recursiveErr .. | .recursiveRef _ | .tvf .. | .tvfErr .. | .tvfArgErr _
+  | .pivot .. | .unpivot .. | .unpivotErr _ | .sample .. | .sampleErr _ | .orderBy .. | .limit .. => intro _ _ _ _ hs; cases hs
 
 theorem Rounds.Ev.rename {x y : Ctx} {o st f seen new res} (h : Rounds.Ev M x o st f seen new res) (hc : Ctx.Renamed M p σ x y)
     (hn : Scan.sidesOnly p st = true) :
@@ -819,7 +919,8 @@ section Twice
 set_option linter.unusedSectionVars false
 
 variable {σ τ ρ : Swap} (hb : ∀ h n a is, p n = true → (σ.scan h n a is).rename τ = ρ.scan h n a is)
-include hb
+  (ho : ∀ s, σ.over s = s) (hl : σ.lone = none) (ho' : τ.over = ρ.over) (hl' : τ.lone = ρ.lone)
+include hb ho hl ho' hl'
 
 mutual
 theorem Expr.rename_twice : ∀ a : Expr, Expr.only p a = true → (a.rename σ).rename τ = a.rename ρ
@@ -865,7 +966,8 @@ theorem TvfArg.renames_twice : ∀ as : List TvfArg, TvfArg.onlys p as = true �
     simp only [TvfArg.renames, Scan.rename_twice a (by grind), TvfArg.renames_twice as (by grind)]
   | .model .. :: as, h => by simp only [TvfArg.onlys] at h; simp only [TvfArg.renames, TvfArg.renames_twice as (by grind)]
 theorem Scan.rename_twice : ∀ s : Scan, Scan.only p s = true → (s.rename σ).rename τ = s.rename ρ
-  | .singleRow _, _ | .withRef .., _ | .recursiveRef _, _ => by simp only [Scan.rename]
+  | .singleRow _, _ => by simp only [Scan.rename, ho, ho']
+  | .withRef .., _ | .recursiveRef _, _ => by simp only [Scan.rename]
   | .recursive _ b st, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.sides_twice b (by grind), Scan.sides_twice st (by grind)]
@@ -882,7 +984,7 @@ theorem Scan.rename_twice : ∀ s : Scan, Scan.only p s = true → (s.rename σ)
     simp only [Scan.rename, Scan.rename_twice l (by grind), Scan.rename_twice r (by grind), Expr.rename_twice p (by grind)]
   | .aggregate _ i ks as, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
-    simp only [Scan.rename, Scan.rename_twice i (by grind), Expr.columns_twice ks (by grind), Agg.columns_twice as (by grind)]
+    simp only [Scan.rename, Scan.rename_twice i (by grind), Expr.columns_twice ks (by grind), Agg.columns_twice as (by grind), ho, ho']
   | .grouping _ i ks as _ _ b, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.rename_twice i (by grind), Expr.columns_twice ks (by grind), Agg.columns_twice as (by grind), Scan.rename_twice b (by grind)]
@@ -893,10 +995,10 @@ theorem Scan.rename_twice : ∀ s : Scan, Scan.only p s = true → (s.rename σ)
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.rename_twice i (by grind), WinGroup.renames_twice gs (by grind)]
   | .setOp _ _ is, h => by simp only [Scan.only] at h; simp only [Scan.rename, Scan.sides_twice is (by grind)]
-  | .array _ none as _ _ none _, h => by simp only [Scan.only] at h; simp only [Scan.rename, Expr.renames_twice as (by grind)]
+  | .array _ none as _ _ none _, h => by simp only [Scan.only] at h; simp only [Scan.rename, hl, hl', Expr.renames_twice as (by grind)]
   | .array _ none as _ _ (some p) _, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
-    simp only [Scan.rename, Expr.renames_twice as (by grind), Expr.rename_twice p (by grind)]
+    simp only [Scan.rename, hl, hl', Expr.renames_twice as (by grind), Expr.rename_twice p (by grind)]
   | .array _ (some i) as _ _ none _, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.rename_twice i (by grind), Expr.renames_twice as (by grind)]
@@ -979,7 +1081,8 @@ theorem TvfArg.renames_id : ∀ as : List TvfArg, TvfArg.renames (id : String �
     simp only [TvfArg.renames, Scan.rename_id a, TvfArg.renames_id as]
   | .model .. :: as => by simp only [TvfArg.renames, TvfArg.renames_id as]
 theorem Scan.rename_id : ∀ s : Scan, s.rename (id : String → String) = s
-  | .singleRow _ | .withRef .. | .recursiveRef _ => by simp only [Scan.rename]
+  | .singleRow _ => by simp only [Scan.rename, Swap.names_over]
+  | .withRef .. | .recursiveRef _ => by simp only [Scan.rename]
   | .recursive _ b st => by simp only [Scan.rename, Scan.sides_id b, Scan.sides_id st]
   | .table .. => by simp only [Scan.rename, Swap.names_scan, id_eq]
   | .filter _ i p => by simp only [Scan.rename, Scan.rename_id i, Expr.rename_id p]
@@ -990,7 +1093,7 @@ theorem Scan.rename_id : ∀ s : Scan, s.rename (id : String → String) = s
   | .join _ _ l r (some p) _ => by
     simp only [Scan.rename, Scan.rename_id l, Scan.rename_id r, Expr.rename_id p]
   | .aggregate _ i ks as => by
-    simp only [Scan.rename, Scan.rename_id i, Expr.columns_id ks, Agg.columns_id as]
+    simp only [Scan.rename, Scan.rename_id i, Expr.columns_id ks, Agg.columns_id as, Swap.names_over]
   | .grouping _ i ks as _ _ b => by
     simp only [Scan.rename, Scan.rename_id i, Expr.columns_id ks, Agg.columns_id as, Scan.rename_id b]
   | .keyed _ s b => by
@@ -998,9 +1101,9 @@ theorem Scan.rename_id : ∀ s : Scan, s.rename (id : String → String) = s
   | .analytic _ i gs => by
     simp only [Scan.rename, Scan.rename_id i, WinGroup.renames_id gs]
   | .setOp _ _ is => by simp only [Scan.rename, Scan.sides_id is]
-  | .array _ none as _ _ none _ => by simp only [Scan.rename, Expr.renames_id as]
+  | .array _ none as _ _ none _ => by simp only [Scan.rename, Swap.names_lone, Expr.renames_id as]
   | .array _ none as _ _ (some p) _ => by
-    simp only [Scan.rename, Expr.renames_id as, Expr.rename_id p]
+    simp only [Scan.rename, Swap.names_lone, Expr.renames_id as, Expr.rename_id p]
   | .array _ (some i) as _ _ none _ => by
     simp only [Scan.rename, Scan.rename_id i, Expr.renames_id as]
   | .array _ (some i) as _ _ (some p) _ => by
@@ -1042,12 +1145,12 @@ private theorem back_scan (h : Head) (n a : String) (is : List Nat) (hn : p n = 
     ((Swap.names σ).scan h n a is).rename τ = (Swap.names id).scan h n a is := by
   simp only [Swap.names_scan, Scan.rename, hb n hn, id_eq]
 
-theorem Expr.rename_back (a : Expr) (h : a.only p = true) : (a.rename σ).rename τ = a := (Expr.rename_twice (back_scan hb) a h).trans (Expr.rename_id a)
+theorem Expr.rename_back (a : Expr) (h : a.only p = true) : (a.rename σ).rename τ = a := (Expr.rename_twice (back_scan hb) (Swap.names_over σ) (Swap.names_lone σ) rfl rfl a h).trans (Expr.rename_id a)
 
 theorem Expr.renames_back (as : List Expr) (h : Expr.onlys p as = true) : Expr.renames τ (Expr.renames σ as) = as :=
-  (Expr.renames_twice (back_scan hb) as h).trans (Expr.renames_id as)
+  (Expr.renames_twice (back_scan hb) (Swap.names_over σ) (Swap.names_lone σ) rfl rfl as h).trans (Expr.renames_id as)
 
-theorem Scan.rename_back (s : Scan) (h : s.only p = true) : (s.rename σ).rename τ = s := (Scan.rename_twice (back_scan hb) s h).trans (Scan.rename_id s)
+theorem Scan.rename_back (s : Scan) (h : s.only p = true) : (s.rename σ).rename τ = s := (Scan.rename_twice (back_scan hb) (Swap.names_over σ) (Swap.names_lone σ) rfl rfl s h).trans (Scan.rename_id s)
 
 end Back
 
@@ -1122,7 +1225,8 @@ theorem TvfArg.renames_only : ∀ as : List TvfArg, TvfArg.onlys p as = true →
     simp only [TvfArg.onlys] at h
     simp only [TvfArg.renames, TvfArg.onlys, TvfArg.renames_only as (by grind)]
 theorem Scan.rename_only : ∀ s : Scan, Scan.only p s = true → Scan.only q (s.rename σ) = true
-  | .singleRow _, _ | .withRef .., _ | .recursiveRef _, _ => by simp only [Scan.rename, Scan.only]
+  | .singleRow _, _ => by simp only [Scan.rename, Swap.names_over, Scan.only]
+  | .withRef .., _ | .recursiveRef _, _ => by simp only [Scan.rename, Scan.only]
   | .recursive _ b st, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.only, Bool.and_eq_true, Scan.sides_only b (by grind), Scan.sides_only st (by grind), and_self]
@@ -1141,7 +1245,7 @@ theorem Scan.rename_only : ∀ s : Scan, Scan.only p s = true → Scan.only q (s
     simp only [Scan.rename, Scan.only, Bool.and_eq_true, Scan.rename_only l (by grind), Scan.rename_only r (by grind), Expr.rename_only p (by grind), and_self]
   | .aggregate _ i ks as, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
-    simp only [Scan.rename, Scan.only, Bool.and_eq_true, Scan.rename_only i (by grind), Expr.columns_only ks (by grind), Agg.columns_only as (by grind), and_self]
+    simp only [Scan.rename, Swap.names_over, Scan.only, Bool.and_eq_true, Scan.rename_only i (by grind), Expr.columns_only ks (by grind), Agg.columns_only as (by grind), and_self]
   | .grouping _ i ks as _ _ b, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.only, Bool.and_eq_true, Scan.rename_only i (by grind), Expr.columns_only ks (by grind), Agg.columns_only as (by grind),
@@ -1157,10 +1261,10 @@ theorem Scan.rename_only : ∀ s : Scan, Scan.only p s = true → Scan.only q (s
     simp only [Scan.rename, Scan.only, Scan.sides_only is (by grind)]
   | .array _ none as _ _ none _, h => by
     simp only [Scan.only] at h
-    simp only [Scan.rename, Scan.only, Expr.renames_only as (by grind)]
+    simp only [Scan.rename, Swap.names_lone, Scan.only, Expr.renames_only as (by grind)]
   | .array _ none as _ _ (some p) _, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
-    simp only [Scan.rename, Scan.only, Bool.and_eq_true, Expr.renames_only as (by grind), Expr.rename_only p (by grind), and_self]
+    simp only [Scan.rename, Swap.names_lone, Scan.only, Bool.and_eq_true, Expr.renames_only as (by grind), Expr.rename_only p (by grind), and_self]
   | .array _ (some i) as _ _ none _, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.only, Bool.and_eq_true, Scan.rename_only i (by grind), Expr.renames_only as (by grind), and_self]

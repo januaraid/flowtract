@@ -17,6 +17,7 @@ offline, without any warehouse (see "Offline artifacts and the later comparison"
     contracts/           three tables that call BigQuery ML, as Dataform and dbt projects, with
                          external contracts  -> contracts/README.md
     history/             a microbatch model and a snapshot of dbt, with proofs  -> history/README.md
+    readings/            two statements that read the same input, which changes in between  -> readings/README.md
     views/               a logical view as the final table: a NULL array stays NULL, with proofs  -> views/README.md
     storage/             metadata views, a table at an earlier time and partitions that expire, as a
                          Dataform project, with proofs  -> storage/README.md
@@ -268,7 +269,7 @@ compiles the modules of the project again from their sources, and a project need
 module carries the SHA-256 of the rest of the file (so do the work package and the
 instructions `instruct --out` writes): `instruct` replaces such a file without
 `--overwrite yes` only while nobody has changed it. Because `.lake` is left alone, the
-check scripts no longer build the fixture projects again at their end.
+check scripts do not build the fixture projects again at their end.
 
 ### The Mathlib example
 

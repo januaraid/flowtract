@@ -14,6 +14,8 @@ import Flowtract.GoogleSql.Tree.Convert
   only: the division is the error of the evaluation as written, the overflow is not.
 * `null_score_refutes` — a prediction under a contract that permits a NULL score: the counterexample
   names the answer it assumes of the function.
+* `renamed_refutes` — a requirement that `UPPER` breaks: the counterexample states the values of two functions Flowtract does
+  not fix, one that rests on its arguments and one that belongs to a node.
 -/
 
 namespace Flowtract.Examples.Counterexamples
@@ -143,5 +145,33 @@ theorem null_score_refutes : postRefutes scores [weak] everyScore [] noScore := 
     cases List.mem_singleton.1 hx
     cases List.mem_singleton.1 (show c ∈ [weak] from hc)
     exact ⟨rfl, fun _ => ok _⟩
+
+/-! ## Values of functions Flowtract does not fix -/
+
+/-- `SELECT UPPER(name), SESSION_USER() FROM raw.t` -/
+def users : Model where
+  target := "mart.t"
+  inputs := [⟨"raw.t", [⟨"name", .string, .required, [], none, false⟩], .never⟩]
+  nodes := [("mart.t", .table (.project [.call (.builtin (.text .upper)) [.col 0], .call (.builtin (.other .sessionUser)) []] (.scan "raw.t"))
+    [.string, .string])]
+
+/-- どの名前も、入力に在るとおりに出力される。 -/
+def sameNames : ReqDef := ⟨"mart.t", [⟨"name", .string⟩, ⟨"made_by", .string⟩], fun db t => ∀ r ∈ t, ∃ rows, db "raw.t" = some rows ∧ ∃ s ∈ rows, r[0]? = s[0]?⟩
+
+/-- The name `é` becomes `É`. `UPPER` rests on its argument alone; the user of the run belongs to the node. -/
+def renamed : Counterexample where
+  inputs := [("raw.t", [[Value.str "é"]])]
+  builtins := [⟨.text .upper, [Value.str "é"], .ok (Value.str "É"), none⟩,
+               ⟨.other .sessionUser, [], .ok (Value.str "batch@example.com"), some "mart.t"⟩]
+  shown := .success [[Value.str "É", Value.str "batch@example.com"]]
+  note := "a name is written in capital letters"
+
+theorem renamed_refutes : postRefutes users [] sameNames [] renamed := by
+  refine postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run) ?_
+  intro h
+  obtain ⟨_, e, s, hs, q⟩ := h _ (List.mem_singleton.2 rfl)
+  cases e
+  cases List.mem_singleton.1 hs
+  exact absurd q (by decide)
 
 end Flowtract.Examples.Counterexamples

@@ -136,10 +136,14 @@ reading_noun outputColumn : "最終テーブルの列" note "最終テーブル�
 reading_phrase outputColumnName (c : OutputColumn) : "{c}に付いた名前" := c.name
 reading_phrase outputColumnType (c : OutputColumn) : "{c}の型" := c.type
 reading_phrase reqSchema (d : ReqDef) : "{d}の列の型" := d.schema
-reading_noun runMoment : "最終テーブルを作る文を始める時点" note "ビューなら、それを読む文を始める時点。要件の文と作成者の前提が名指しできる。" := RunMoment
+reading_noun runMoment : "実行の時点" note "最終テーブルを作る文（ビューなら、それを読む文）を始める時点と、実行のほかの文を始める時点。要件の文と作成者の前提が名指しできる。" := RunMoment
 reading_phrase runMomentNow [RunMoment] : "最終テーブルを作る文を始める時点" note "1970-01-01 00:00:00 UTC からのマイクロ秒で、TIMESTAMP の値と同じ数え方。ビューなら、それを読む文を始める時点。" := RunMoment.now
 reading_phrase runMomentToday [RunMoment] : "最終テーブルを作る文を始める時点の、UTC での日付" note "1970-01-01 からの日数で、DATE の値と同じ数え方。ビューなら、それを読む文を始める時点。" := RunMoment.today
-reading_phrase runMomentMk (c : GoogleSql.Core.Clock) : "時点{c}" := RunMoment.mk c
+reading_phrase runMomentNowOf [RunMoment] (n : String) : "文{n}を始める時点" note "1970-01-01 00:00:00 UTC からのマイクロ秒で、TIMESTAMP の値と同じ数え方。" := RunMoment.nowOf n
+reading_phrase runMomentTodayOf [RunMoment] (n : String) : "文{n}を始める時点の、UTC での日付" note "1970-01-01 からの日数で、DATE の値と同じ数え方。" := RunMoment.todayOf n
+reading_phrase runMomentBegins (m : RunMoment) : "文の名前から、{m}での、その文を始める時点" := m.begins
+reading_phrase runMomentMk (c : GoogleSql.Core.Clock) (b : String → GoogleSql.Core.Clock) : "最終テーブルを作る文を始める時点{c}と、文ごとの始める時点{b}" := RunMoment.mk c b
+reading_phrase runMomentAll (c : GoogleSql.Core.Clock) : "どの文も始まる時点{c}" := RunMoment.all c
 reading_phrase reqCondition (d : ReqDef) (m : RunMoment) : "{m}を実行の時点とする、{d}の条件" := @ReqDef.post d m
 reading_phrase reqPost (d : ReqDef) (m : RunMoment) (db : Database) (t : Table) : "{d}の条件は、{m}を実行の時点として、{db}と{t}の組について成り立つ" := @ReqDef.post d m db t
 reading_noun assumptionSet : "前提の参照一覧" note "前提を、名前と識別値の組で指したもののリスト。" := AssumptionSet

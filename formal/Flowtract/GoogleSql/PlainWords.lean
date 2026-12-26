@@ -40,6 +40,7 @@ def plainWords : List (String × String) :=
     ("resolved_get_json_field_node", "a field of a JSON value"),
     ("resolved_aggregate_function_call_node", "an aggregate function"),
     ("resolved_analytic_function_call_node", "a window function (OVER)"),
+    ("generic_argument_list", "a function written as an argument, e -> ..., or another argument that is no value"),
     -- functions
     ("GoogleSQL:$add", "+"),
     ("GoogleSQL:$and", "AND"),

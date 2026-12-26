@@ -82,9 +82,10 @@ def zoneOf (z : String) : Option Zone :=
 /-- The instants at which Asia/Tokyo is certainly 9 hours ahead of UTC. The tz database has local mean time (9:18:59) until the end of
 1887 and summer times from 1948 to 1951; for the years with one and for all before 1888 nothing is said.
 
-意味: 東京の時刻が UTC より 9 時間進んでいることが確かな時刻。1888 年から 1947 年までと、1952 年以後。 -/
+意味: 東京の時刻が UTC より 9 時間進んでいることが確かな時刻。1888 年から 1947 年までと、1949 年 11 月半ばから 1950 年 3 月半ばまで（夏時間の間の冬で、`TIMESTAMP_BUCKET` の
+起点を含む）と、1952 年以後。 -/
 def tokyoSure (t : Int) : Bool :=
-  decide (-29950 * dayMicros ≤ t ∧ t < -8036 * dayMicros) || decide (-6575 * dayMicros ≤ t)
+  decide (-29950 * dayMicros ≤ t ∧ t < -8036 * dayMicros) || decide (-7350 * dayMicros ≤ t ∧ t < -7230 * dayMicros) || decide (-6575 * dayMicros ≤ t)
 
 /-- 意味: 時刻 `t`（UTC）での、UTC との差（分）。分からなければ「なし」。 -/
 def Zone.minutes : Zone → Int → Option Int
@@ -120,10 +121,50 @@ def isZoneName (z : String) : Bool := isZone z && (offsetMinutes z.toList).isNon
 意味: 時刻が範囲の端から離れていて、どのタイムゾーンでの日付、時刻、切り捨ての結果も範囲を出ないこと。 -/
 def inner (t : Int) : Bool := decide (timestampMin + 400 * dayMicros ≤ t ∧ t ≤ timestampMax - dayMicros)
 
-set_option maxRecDepth 4000 in
+/-! The table is checked in a form that costs the kernel little for each row. A check with `decide` on the definitions themselves needed more than 4 GB: for every
+name the kernel took the text apart from its bytes, and it compared the changes as `Int`. So the names are compared as lists of characters, and the changes as natural
+numbers, for which the kernel has operations of its own. -/
+
+/-- The changes in `n` after the minute `p`: each at least two days after the one before, and each offset at most 15 hours. -/
+private def codeOk : (fuel p n : Nat) → Bool
+  | 0, _, _ => true
+  | k + 1, p, n => n.beq 0 || ((p + 2880).ble (n % 2 ^ 28) && Nat.ble 1148 (n / 2 ^ 28 % 2 ^ 12) && (n / 2 ^ 28 % 2 ^ 12).ble 2948 && codeOk k (n % 2 ^ 28) (n / 2 ^ 40))
+
+private theorem codeOk_spaced : ∀ (k p n : Nat) (m : Int), codeOk k p n = true → -900 ≤ m ∧ m ≤ 900 → ClockRules.spaced p m (decodeChanges k n) = true
+  | 0, _, _, _, _, hm => by simpa [decodeChanges, ClockRules.spaced] using hm
+  | k + 1, p, n, m, h, hm => by
+    unfold decodeChanges
+    split
+    · simpa [ClockRules.spaced] using hm
+    · rename_i hn
+      simp only [codeOk, Bool.or_eq_true, Nat.beq_eq, hn, false_or, Bool.and_eq_true, Nat.ble_eq] at h
+      obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+      simp only [ClockRules.spaced, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨⟨hm.1, hm.2, by omega⟩, codeOk_spaced k _ _ _ h4 (by omega)⟩
+
+/-- The years of a row begin in 1970 or later, so its first minute is a natural number. -/
+private def rowOk (r : ZoneRow) : Bool :=
+  decide (0 ≤ yearMinutes r.start) && decide (-900 ≤ r.first ∧ r.first ≤ 900) && codeOk 400 (yearMinutes r.start).toNat r.code
+
+private theorem rowOk_spaced {r : ZoneRow} (h : rowOk r = true) : ClockRules.spaced r.rules.start r.rules.first r.rules.changes = true := by
+  simp only [rowOk, Bool.and_eq_true, decide_eq_true_eq] at h
+  have := codeOk_spaced _ _ _ _ h.2 h.1.2
+  rwa [Int.toNat_of_nonneg h.1.1] at this
+
+private theorem named {l : List Char} {n : Nat} {ns : List (String × Nat)} (h : (n == l.foldl (fun n c => n * 256 + c.toNat) 0) = true)
+    (hs : (ns.all fun x => x.2 == zoneCode x.1) = true) : (((String.ofList l, n) :: ns).all fun x => x.2 == zoneCode x.1) = true := by
+  rw [List.all_cons, hs, Bool.and_true, zoneCode, String.toList_ofList]; exact h
+
+private theorem rows_changes : ∀ r ∈ zoneRows, rowOk r = true := List.all_eq_true.1 (by decide +kernel)
+
+private theorem rows_names : ∀ r ∈ zoneRows, (r.names.all fun x => x.2 == zoneCode x.1) = true := by
+  unfold zoneRows
+  repeat refine List.forall_mem_cons.2 ⟨by (repeat refine named (by exact rfl) ?_); exact rfl, ?_⟩
+  exact List.forall_mem_nil _
+
 /-- 題名: 表のどの行でも、差は 15 時間以内で、変わり目は 2 日より近くには並ばず、名前を表す数は、その名前のものである -/
-theorem zoneRows_ok : zoneRows.all (fun r => ClockRules.spaced r.rules.start r.rules.first r.rules.changes && r.names.all fun x => x.2 == zoneCode x.1) = true := by
-  decide +kernel
+theorem zoneRows_ok : zoneRows.all (fun r => ClockRules.spaced r.rules.start r.rules.first r.rules.changes && r.names.all fun x => x.2 == zoneCode x.1) = true :=
+  List.all_eq_true.2 fun r hr => by rw [rowOk_spaced (rows_changes r hr), rows_names r hr]; rfl
 
 theorem zoneOf_spaced {z : String} {r : ClockRules} (h : zoneOf z = some (.ruled r)) : ClockRules.spaced r.start r.first r.changes = true := by
   unfold zoneOf at h

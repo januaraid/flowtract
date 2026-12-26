@@ -11,7 +11,7 @@ expire. For four of them there is a requirement system with proofs. Everything i
 | --- | --- | --- | --- |
 | `mart.base_tables` | `ShopStorage/Tables` | every row is the name and the creation time of a table that `INFORMATION_SCHEMA.TABLES` lists | the declared columns of the view |
 | `mart.orders_yesterday` | `ShopStorage/Yesterday` | the output is the orders of the earlier time, row by row | the declared columns of `raw.orders@past`, which are those of `raw.orders` |
-| `mart.recent_order_ids` | `ShopStorage/Recent` | every order of the last 30 days is in the output, although `mart.orders_30d` on the way loses its days after 30 days | the declared columns |
+| `mart.recent_order_ids` | `ShopStorage/Recent` | every order of the day of the run, of the 28 days before it (29 days) and of later days up to 2159-12-31 is in the output, although `mart.orders_30d` on the way loses its days after 30 days | the declared columns |
 | `mart.order_log` | `ShopStorage/Log` | after every run (creation, update, full refresh) the orders of the day of the run and of the day before are in the log, which reads `mart.orders_30d` | the declared columns |
 
 Not shown: which orders older than that are still there (nobody knows when BigQuery deletes an expired partition), and that an order is in the

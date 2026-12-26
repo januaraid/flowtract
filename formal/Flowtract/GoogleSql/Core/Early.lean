@@ -23,7 +23,7 @@ with its conditions in place (`Rel.push`):
   before the join is made. That is a condition or an inner join anywhere above in the statement, views included (`Site.above`, `Rel.Within.above`),
   or one inside the other side (`Rel.drops`). An engine that applies such a condition early has the row without its partner; with nothing of that kind
   no plan has a reason to. The rule is one for everything an engine may turn into an outer join: LEFT, RIGHT and FULL JOIN, LEFT JOIN UNNEST, and a
-  subquery for a value or EXISTS, whose value is then the one over no row (`Rel.hollow`);
+  subquery for a value or EXISTS, whose value is then the one over no row (`Rel.hollow`). The read of a variable of a script is a value and no subquery of the SQL;
 * `Rel.Fault` — **something the engine computes meets an error**: any expression of an operator on any combination of rows its inputs can
   deliver, an aggregate, window function or external call on kept rows or on an early table, more
   than one row of a scalar subquery, or anything of this inside a subquery; the subquery is
@@ -348,9 +348,9 @@ inductive Rel.Meets : Rel → Choice → Site → Cells → Cells → Prop
   /-- LEFT JOIN UNNEST is an outer join too: with a condition above, a row may be met filled with NULL although its array has elements. -/
   | emptied {e q ch s out c} : s.above = true → Meets q (ch.kid 0) (s.at 0) out c → Meets (.unnest e true q) ch s out (c ++ [some none, some none])
   /-- So is a subquery, once an engine makes it a join: where something above or inside can drop its rows, a row is met with what the subquery gives
-  over no row (`Rel.hollow`), which is NULL, FALSE for EXISTS, 0 for COUNT. -/
+  over no row (`Rel.hollow`), which is NULL, FALSE for EXISTS, 0 for COUNT. A variable of a script is no subquery of the SQL (`Rel.ofVariable`). -/
   | gone {k m sub q ch s out c i} : Meets q (ch.kid 0) (s.at 0) out c → (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
-      (s.above = true ∨ sub.dropsIn = true) →
+      (s.above = true ∨ sub.dropsIn = true) → sub.ofVariable = false →
       Meets (.apply k m sub q) ch s out (c ++ [match k, sub.hollow w (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c with
         | .exists, rows => some (some (.bool !rows.isEmpty))
         | .scalar, [] => some none
@@ -1286,12 +1286,12 @@ theorem Rel.meets_reach {q : Rel} {ch : Choice} {s : Site} {out c : Cells} (h : 
     refine ⟨ch', hs, Den.lone_reach ?_⟩
     simp only [Rel.den, Den.unnest, ha, Bool.and_self, ↓reduceIte, List.mem_append]
     exact .inr (List.mem_map_of_mem (f := (· ++ (nulls 2).full)) (Den.settle_reach (hc ▸ hl)))
-  | @gone k m sub q ch s out x i _ hi hg ih =>
+  | @gone k m sub q ch s out x i _ hi hg hv ih =>
     obtain ⟨c, h, hl⟩ := ih
     rw [← q.kept_same h] at hi
     refine ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
       Choice.early_same (Choice.setKid_same h), Den.apply_reach (Den.append_lone hl hi (List.mem_cons_of_mem _ (List.mem_append_right _ ?_)))⟩
-    have hg : (((s.at 1).at (i + 1)).above || sub.dropsIn) = true := by simpa using hg
+    have hg : ((((s.at 1).at (i + 1)).above || sub.dropsIn) && !sub.ofVariable) = true := by simpa [hv] using hg
     simp only [subGone, hg, ↓reduceIte, List.mem_singleton]
     simp only [Choice.early, Choice.kid, Choice.setKid, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ↓reduceIte]
     generalize sub.hollow w _ _ _ = rows

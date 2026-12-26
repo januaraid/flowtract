@@ -50,7 +50,7 @@ theorem undelivered {d : Core.Den} {cols : Core.Delivery} (h : (d.deliver cols).
 theorem written_fail {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables) (hw' : Regular D ⟨w.env, x'⟩) (hc : C.width = D.core.width)
     (hT : TablesReal D T (C.runsOver ⟨w.env, x'⟩ node vs db)) (hR : TablesRun D T) (hF : TablesFail D T (C.failsOver ⟨w.env, x'⟩ node vs db))
     (hw : w.Conforms C.contracts) (hx : Near C w x') (hf : C.Fits db) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
-    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).ok = false) :
+    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead, none⟩ w db ch node).ok = false) :
     ∃ res e, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s res ∧ .error e = res >>= s.written := by
   have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
   rcases undelivered hok with h1 | ⟨h1, ρ, hρ, h2⟩
@@ -165,33 +165,50 @@ theorem Nodes.fails (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hE : E.Confo
     nodesConv D C vs nodes = .ok cl → (Closure.writtenNodes E vs cl st db).ok = false →
     ∃ e, Nodes.Ev T (fun n => meaning D0 ⟨(E.at n).env, x'⟩ n) its nodes (.error e)
   | [], _, _, _, _, _, _, _, _, _, _, _, _, h, hok => by cases h; cases hok
-  | ⟨n, v, st⟩ :: rest, D, C, its, vs, db, cl, ch, hA, hs, hs', hS, hc, h, hok => by
-    obtain ⟨h1, cols, r, cl', h2, h3, h4, h⟩ := nodesConv_cons h
+  | ⟨n, v, st, g⟩ :: rest, D, C, its, vs, db, cl, ch, hA, hs, hs', hS, hc, h, hok => by
+    obtain ⟨h1, cols, r, cl', h2, h3, h4, hg, h⟩ := nodesConv_cons h
     have hwd := widths_same hA hc
     have hreg := regular_same hA hc
     rcases h with ⟨hv, h5, rfl⟩ | ⟨hv, h5, rfl⟩ <;> dsimp only at hv <;> subst hv
-    · obtain ⟨e, h6⟩ := Nodes.fails hT hR hE hx hw rest (hA.view hT h2 h1 h4) (hA.shows_view hs hT hR (hreg _ (hw n)).known hwd h2)
+    · obtain rfl := Node.gated_view hg
+      obtain ⟨e, h6⟩ := Nodes.fails hT hR hE hx hw rest (hA.view hT h2 h1 h4) (hA.shows_view hs hT hR (hreg _ (hw n)).known hwd h2)
         (hA.fails_view hs' hs hT hR hS hreg hwd h2) (hS.view hA.externs hreg h2) hc h5 hok
       exact ⟨e, .view h6⟩
     · have hx' : Near C (E.at n) x' := fun c hm => hx n c (hA.contracts ▸ hm)
       have hTr := hA.tables_real hs hT hR ⟨(E.at n).env, x'⟩ n
       unfold Closure.writtenNodes at hok
-      cases hd : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), st.asRead⟩ (E.at n) db (ch 0).choice n).ok with
+      dsimp only at hok
+      have hb := hA.readable hs hT hR (w := ⟨(E.at n).env, x'⟩) (node := n) hg
+      cases hd : ((Core.Delivery.pick ⟨cols.map (·.2), st.asRead, g⟩ db (vs.plan r)).writtenAnswer ⟨cols.map (·.2), st.asRead, g⟩ (E.at n) db (ch 0).choice n).ok with
       | false =>
         have hSr := hS ⟨(E.at n).env, x'⟩ n (hw n)
         have hF := hA.tables_fail (node := n) hs' (hw n)
         rw [← meaning_externs hA.externs] at hTr hSr hF
-        obtain ⟨res, e, h6, h7⟩ := written_fail hA.unread (hreg _ (hw n)) hwd hTr hSr hF (hA.contracts ▸ hE n) hx' hA.fits h2 h3 hd
-        rw [meaning_externs hA.externs] at h6
-        exact ⟨e, .fail ⟨res, h6, h7⟩⟩
+        rcases hA.ran hT h2 h3 hg with ⟨s', cols', r', k1, k2, k3, k4, k5, k6⟩ | ⟨k5, k6⟩
+        · rw [k5, written_gate, ← k2, ← k3] at hd
+          obtain ⟨res, e, h6, h7⟩ := written_fail hA.unread (hreg _ (hw n)) hwd hTr hSr hF (hA.contracts ▸ hE n) hx' hA.fits k1 (k2 ▸ k4) hd
+          rw [meaning_externs hA.externs] at h6
+          exact ⟨e, .fail ((k6 _ _ _).2 hb ⟨res, h6, h7⟩)⟩
+        · rw [k5, written_gate] at hd
+          cases hs : st.asRead <;> rw [hs] at hd <;> cases hd
       | true =>
         simp only [hd, ↓reduceIte] at hok
         rw [← meaning_externs hA.externs] at hTr
-        obtain ⟨⟨t, h6, h7⟩, h8⟩ := written_real_near hA.unread (hreg _ (hw n)).known hwd hTr (hA.contracts ▸ hE n) hx' hA.fits h2 h3 hd ((ch 0).stored.perm _)
-        rw [meaning_externs hA.externs] at h6
+        have ⟨h6, h8⟩ : Ran T (meaning D0 ⟨(E.at n).env, x'⟩ n) its g st (.ok ((ch 0).stored.run ((Core.Delivery.pick ⟨cols.map (·.2), st.asRead, g⟩ db (vs.plan r)).writtenAnswer ⟨cols.map (·.2), st.asRead, g⟩ (E.at n) db (ch 0).choice n).rows)) ∧
+            ∀ ρ ∈ (ch 0).stored.run ((Core.Delivery.pick ⟨cols.map (·.2), st.asRead, g⟩ db (vs.plan r)).writtenAnswer ⟨cols.map (·.2), st.asRead, g⟩ (E.at n) db (ch 0).choice n).rows, Core.Row.Delivered ρ ⟨cols.map (·.2), st.asRead, g⟩ := by
+          have hp := (ch 0).stored.perm ((Core.Delivery.pick ⟨cols.map (·.2), st.asRead, g⟩ db (vs.plan r)).writtenAnswer ⟨cols.map (·.2), st.asRead, g⟩ (E.at n) db (ch 0).choice n).rows
+          generalize (ch 0).stored.run _ = rows at hp ⊢
+          rcases hA.ran hT h2 h3 hg with ⟨s', cols', r', k1, k2, k3, k4, k5, k6⟩ | ⟨k5, k6⟩
+          · rw [k5, written_gate, ← k2, ← k3] at hd hp
+            obtain ⟨⟨t, h6, h7⟩, h8⟩ := written_real_near hA.unread (hreg _ (hw n)).known hwd hTr (hA.contracts ▸ hE n) hx' hA.fits k1 (k2 ▸ k4) hd hp
+            rw [meaning_externs hA.externs] at h6
+            exact ⟨(k6 _ _ _).2 hb ⟨_, h6, h7.symm⟩, fun ρ hρ => k2 ▸ k3 ▸ delivered_gate.1 (h8 ρ hρ)⟩
+          · rw [k5] at hp
+            obtain rfl := List.perm_nil.1 hp
+            exact ⟨(k6 _ _ _).2 hb rfl, nofun⟩
         obtain ⟨e, h9⟩ := Nodes.fails hT hR hE hx hw rest (hA.table (ns := cols.map (·.1)) h1 h8) (hA.shows_table hs h1 h8) (hA.fails_table hs' h1)
           (hS.table h8) hc h5 hok
-        exact ⟨e, .table ⟨_, h6, h7.symm⟩ h9⟩
+        exact ⟨e, .table h6 h9⟩
 
 /-- Views alone: nothing runs, and what they show and where they fail is what their trees say. -/
 theorem Nodes.views_fail (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hk : D0.Known) (M : String → Meaning) :
@@ -201,8 +218,8 @@ theorem Nodes.views_fail (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hk : D0
     ∃ its', Nodes.Ev T M its nodes (.ok its') ∧ ShowsFail D0 C T its' (Closure.views vs cl) db ∧
       ∃ D', Shows D0 C T its' (Closure.views vs cl) db D'
   | [], _, _, _, _, _, _, _, hs, hs', _, _, h => by cases h; exact ⟨_, .nil, hs', _, hs⟩
-  | ⟨n, v, st⟩ :: rest, D, C, its, vs, cl, hv, hA, hs, hs', hS, hc, h => by
-    obtain ⟨h1, cols, r, cl', h2, h3, h4, h⟩ := nodesConv_cons h
+  | ⟨n, v, st, g⟩ :: rest, D, C, its, vs, cl, hv, hA, hs, hs', hS, hc, h => by
+    obtain ⟨h1, cols, r, cl', h2, h3, h4, hg, h⟩ := nodesConv_cons h
     have hwd := widths_same hA hc
     have hreg := regular_same hA hc
     have hk' : D.Known := by
@@ -212,7 +229,8 @@ theorem Nodes.views_fail (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hk : D0
       cases hc; exact hk
     have := hv _ (.head _)
     rcases h with ⟨hv', h5, rfl⟩ | ⟨hv', h5, rfl⟩ <;> dsimp only at hv' this <;> subst hv'
-    · obtain ⟨its', h6, h7⟩ := Nodes.views_fail hT hR hk M rest (fun x hx => hv x (.tail _ hx)) (hA.view hT h2 h1 h4) (hA.shows_view hs hT hR hk' hwd h2)
+    · obtain rfl := Node.gated_view hg
+      obtain ⟨its', h6, h7⟩ := Nodes.views_fail hT hR hk M rest (fun x hx => hv x (.tail _ hx)) (hA.view hT h2 h1 h4) (hA.shows_view hs hT hR hk' hwd h2)
         (hA.fails_view hs' hs hT hR hS hreg hwd h2) (hS.view hA.externs hreg h2) hc h5
       exact ⟨its', .view h6, h7⟩
     · cases this

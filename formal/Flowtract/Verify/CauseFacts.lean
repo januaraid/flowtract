@@ -51,6 +51,25 @@ def Counterexample.sourceOf (m : Model) (cx : Counterexample) (c : NodeCause) : 
     ((Closure.placeIn (cx.planOf m c.node) c.at_).bind (·.1.source)).filter (decide <| · ∉ m.nodes.map (·.1))
   else none
 
+/-- 意味: 閉包のノードを実行する条件のテーブル。同じものは 1 つにする。 -/
+def gateFlags (nodes : Closure) : List String :=
+  (nodes.filterMap fun n => match n.2 with
+    | .result _ d => d.gate.map (·.flag)
+    | .view .. => none).eraseDups
+
+/-- **Which branches were taken**, in the run with the data that takes no choice of the engine and leaves the statements in their order. `none` where
+that run does not show what the data say.
+
+意味: 条件のテーブルごとに、条件の付いた文が実行されたか。反例のデータのとおりで、エンジンが何も選ばない実行を計算して求める。実行がそこまで進まなければ、
+その条件について「なし」。この実行が、データの示すとおりの結果や失敗にならなければ、全体が「なし」。カーネルが確かめた事実ではない。 -/
+def Counterexample.branches (m : Model) (cx : Counterexample) : Option (List (String × Option Bool)) :=
+  let E := cx.world plainWorld
+  let st : Nat → Step := fun _ => {}
+  if cx.shown.Of (m.run E cx.db st) ∧ cx.CauseHolds m E st then
+    let s := Closure.runNodes E [] m.nodes st cx.db
+    some ((gateFlags m.nodes).map fun f => (f, (s.db f).map fun _ => Gate.open ⟨f, none⟩ s.db))
+  else none
+
 section
 variable {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld}
   {st : Nat → Step} {c : NodeCause}
@@ -76,7 +95,7 @@ theorem Counterexample.Presents.place (hp : cx.Presents m all as base st) (hd : 
     obtain ⟨st', hw⟩ := hp.written hr
     have h1 := hw other
     simp only [Counterexample.WrittenShows, ((hp.shows other).2 c hc).1] at h1
-    obtain ⟨op, e, db', h2, h3, -, -, h4, h5⟩ := Closure.failures_place _ _ _ _ _ hd c (h1.2.2 c hc) hx
+    obtain ⟨op, e, db', h2, h3, -, -, h4, h5⟩ := Closure.failures_place _ _ _ _ _ hd c (h1.2.2.1 c hc) hx
     exact ⟨op, e, db', h2, h3, h4, h5⟩
 
 /-- 題名: 確認された反例が示す失敗する呼び出しは、書いていない実行日や答えが何であっても、示した値のオペランドで呼ばれ、示した種類のエラーになる

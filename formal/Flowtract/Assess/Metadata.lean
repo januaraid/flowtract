@@ -224,7 +224,7 @@ def declare (j : Json) : Except String (List Table) :=
   match r.refused, r.collationUnknown with
   | (t, e) :: _, _ => .error ((if t = "" then "" else t ++ ": ") ++ e)
   | [], t :: ts => .error ("the rows of INFORMATION_SCHEMA.COLUMNS do not say the collation of every STRING in these tables: " ++
-      ", ".intercalate (t :: ts) ++ " (the member collation_name is missing, or the STRING stands inside a STRUCT, of which that member says nothing); a declaration would say that there is none. Give these tables as the output of `bq show --format=json <project>:<dataset>.<table>` instead of their rows; both forms can stand in one JSON array")
+      ", ".intercalate (t :: ts) ++ " (the member collation_name is missing, or the STRING stands inside a STRUCT, of which that member says nothing); a declaration would say that there is none. Give these tables as the output of `bq show --format=json <project>:<dataset>.<table>` instead of their rows; both forms can stand in one JSON array. Where that form is refused as well (a view, a type parameter inside a STRUCT), write the declaration of the table by hand (docs/translate-guide.md, chapter 2), once it is confirmed that no STRING in it has a collation")
   | [], [] => .ok r.tables
 
 /-- 題名: 宣言が作られるのは、メタデータに読めないものも照合順序の分からないテーブルも無いときに限り、その宣言は、診断が同じメタデータから読むテーブルと同じである

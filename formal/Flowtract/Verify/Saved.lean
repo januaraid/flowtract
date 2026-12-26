@@ -1,3 +1,4 @@
+import Flowtract.Verify.Named
 import Flowtract.Verify.Render
 import Flowtract.Adapter.Read
 import Flowtract.GoogleSql.Analyzer.Pinned
@@ -201,23 +202,6 @@ def compare : Option String → Option String → Comparison
   | some a, some b =>
     if a = "" ∨ b = "" then .missing else if a = b then .equal else .different
   | _, _ => .missing
-
-/-- **What a saved result has to do with the present object.**
-
-意味: 保存した検証結果と、現在の対象との対応。検証の結果（証明済みかどうか）とは別の情報である。 -/
-inductive Correspondence where
-  /-- 意味: 比べる識別が、すべて両方にあり、すべて等しい。 -/
-  | corresponds
-  /-- 意味: 両方にある識別のうち、違うものがある。再検証が要る。 -/
-  | needsReverification
-  /-- 意味: 違うものは無いが、どちらかに無い識別がある。一致を確認できない。 -/
-  | cannotBeConfirmed
-  deriving DecidableEq, Repr
-
-def Correspondence.name : Correspondence → String
-  | .corresponds => "corresponds"
-  | .needsReverification => "needsReverification"
-  | .cannotBeConfirmed => "cannotBeConfirmed"
 
 /-- 意味: 対応の判定。両方にある識別に 1 つでも違うものがあれば「再検証が必要」。違うものは無いが、
 どちらかに無い識別があれば「一致を確認できない」。すべて両方にあり、すべて等しいときだけ「一致する」。
@@ -1010,7 +994,7 @@ def members : List (String × Shape) :=
    ("conditions", .list), ("propositions", .list), ("normalExecution", .objectOrNull),
    ("counterexamples", .list), ("unformalizedConditions", .list), ("assumptions", .object),
    ("closure", .object), ("unmatchedEvidence", .list),
-   ("outsidePremises", .list), ("contracts", .object), ("ordering", .object), ("trustBoundary", .list), ("warnings", .list),
+   ("readings", .list), ("outsidePremises", .list), ("contracts", .object), ("ordering", .object), ("trustBoundary", .list), ("warnings", .list),
    ("notAnalysed", .list)]
 
 /-- **What is saved has exactly the members the reading expects, in that order.**
@@ -1555,15 +1539,37 @@ def leftOutJson (content : Json) : Json :=
 /-! The English texts below stand in two places, where they are printed and in `ReportJa`. If one of them is changed without its
 Japanese, the build stops here. -/
 #guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
-#guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1
+#guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1 && (ReportJa.pairs (premiseJson (.noInterference []))).length == 1
+#guard (ReportJa.ja (GoogleSql.Tree.templateNote "p.d.f")).isSome
+#guard [RowsAt.beforeRun, .afterWrite, .perhaps, .version].all fun k => (ReportJa.ja k.text).isSome
+#guard ((ReportJa.picks [RowsAt.beforeRun, .afterWrite, .perhaps, .version]).filter (2 ≤ ·.length)).all fun ks =>
+  (ReportJa.ja (statesText (ks.map fun k => (["p.d.a", "p.d.b"], k)))).any fun s => (s.splitOn "p.d.a, p.d.b について：これは").length == ks.length + 1
+#guard (ReportJa.ja (GoogleSql.Tree.contractedNote "p.d.f")).isSome
 #guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
-#guard ["changes who may use it", "changes what is written about it", GoogleSql.Tree.alterEffect].all fun s =>
-  match GoogleSql.Tree.Scope.passOver { target := "" } "GRANT" "p.d.t" s false true with
-  | .ok (_, after) => !after.notes.isEmpty && after.notes.all fun n => (ReportJa.ja n).isSome
-  | .error _ => false
+#guard ([GoogleSql.Tree.grantEffect, GoogleSql.Tree.optionEffect, GoogleSql.Tree.alterEffect].map (GoogleSql.Tree.passedNote "GRANT a TO b: c" "p.d.t") ++
+    [GoogleSql.Tree.fadeNote "ALTER TABLE SET OPTIONS (partition_expiration_days = 3)" "p.d.t", GoogleSql.Tree.historyNote "p.d.t",
+      GoogleSql.Tree.passedNote "ALTER TABLE SET OPTIONS (partition_expiration_days = NULL)" "p.d.t" GoogleSql.Tree.clearEffect,
+      GoogleSql.Tree.absentNote "ALTER TABLE DROP COLUMN x" "p.d.t",
+      GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" true true, GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" true false,
+      GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" false true, GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" false false]).all fun n =>
+  (ReportJa.ja n).isSome
+#guard (ReportJa.ja (GoogleSql.Tree.fadeNote (GoogleSql.Tree.shortly (some "line 3, column 1 of SQL text 2 the artifact gives to run before the query, incremental run")
+    fun all => "ALTER TABLE x " ++ GoogleSql.Tree.unsaid all) "p.d.t")).any fun s => (s.splitOn "（一部を省いた。文の場所は 行 3、文字 1、成果物がクエリの前に実行する 2 番目の SQL（増分更新））").length == 2
+#guard (ReportJa.ja (GoogleSql.Tree.absentNote (GoogleSql.Tree.shortly none fun all => "ALTER TABLE x " ++ GoogleSql.Tree.unsaid all) "p.d.t")).isSome
+#guard [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa (Adapter.placeName none 2 (Adapter.runWords p)) |>.startsWith "Flowtract がクエリのために"
+#guard ([some .before, some .after, some .header, some .declaration, some .operation, some .library] : List (Option Adapter.Role)).all fun r =>
+  [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa ("line 3, column 1 of " ++ Adapter.placeName r 2 (Adapter.runWords p)) |>.startsWith "行 3、文字 1、"
+#guard (ReportJa.ja (Translate.textCallsNote ["p.d.f", "p.d.g"])).any fun s => (s.splitOn "[p.d.f, p.d.g]").length == 2
+#guard [true, false].all fun even => (ReportJa.ja (GoogleSql.Tree.modeNote "p.d.t" even)).any fun s => (s.splitOn "p.d.t").length == 2
+#guard (ReportJa.ja (Translate.keptNote "p.d.t")).any fun s => (s.splitOn "p.d.t").length == 2
+#guard [true, false].all fun own => (ReportJa.ja (Translate.takenNote "p.d.t" own)).any fun s => (s.splitOn "p.d.t").length == 3
+#guard (ReportJa.ja (Translate.takenColumnsNote ⟨"p.d.t", [{ name := "id", type := .int64 }, { name := "tags", type := .string, mode := .repeated }], .never⟩)).any fun s =>
+  (s.splitOn "id INT64 NULLABLE, tags STRING REPEATED").length == 2
+#guard [true, false].all fun timed => (ReportJa.ja (Translate.splitNote "p.d.t" timed)).any fun s => (s.splitOn "p.d.t").length == 3
+#guard (GoogleSql.Tree.rolesNotes ["projects/p/roles/a", "organizations/1/roles/b"]).all fun n => (ReportJa.ja n).isSome
 #guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
-  " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails.")).isSome
+  " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails.")).isSome
 
 /-- **A saved result as the catalog carries it**: the state and every comparison beside the
 document, so that no result is given without what it was matched to.

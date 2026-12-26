@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Json
+import Flowtract.GoogleSql.Lex
 
 /-!
 # Flowtract.Adapter.Script — what a run of a node sends to the engine
@@ -20,7 +21,9 @@ writes the update statement as the tool does (`UpdateStatement.jobs`).
   the statements inside its script without the comparison and without `EXECUTE IMMEDIATE`. A
   statement sent through it sees no variable of the script but those it is given: an update that
   reads another one is refused (`RawNode.dynamicSource`, `Translate.Script.leaks`).
-* **Names of intermediate tables** contain a random or time dependent part; the caller gives one.
+* **Names of intermediate tables** contain a random or time dependent part; the caller gives one. dbt writes the time of day to the microsecond
+  into the name, and the table expires after twelve hours, so that a run never replaces the intermediate table an earlier run left behind,
+  which could have another partitioning.
 * **Snapshots of dbt** (`SnapshotUpdate`): the query of the creation and the two jobs of the update. The columns are those of
   the table the creation makes. Not in the texts: the statement that drops the intermediate table afterwards, and the statements
   by which dbt asks for columns. That the existing table has these columns is a premise the reading states.
@@ -31,9 +34,10 @@ writes the update statement as the tool does (`UpdateStatement.jobs`).
   name and `AS` of a creation, and `OPTIONS(...)`: with the script itself where the text is the
   whole script, otherwise as parts that occur in it in this order. That is a finite comparison
   and no proof (docs/implementation-notes.md, "Reading compiled artifacts"). Not in the texts,
-  and seen in that comparison: the statements by which dbt asks for the columns of a contract
-  (they return no row), its `GRANT` statements, and the view it writes under the unversioned name of the
-  latest version of a versioned model.
+  and seen in that comparison: the statements by which dbt asks for the columns of a contract, its `GRANT` statements, and the view it
+  writes under the unversioned name of the latest version of a versioned model. The first and the last contain the `sql_header` of the
+  model once more, and the first its query without the variables dbt declares. They can fail, and a header can change a table; a model
+  where that is possible is refused (`Dbt.repeatProblems`).
 -/
 
 namespace Flowtract.Adapter
@@ -71,6 +75,8 @@ inductive Role where
   | declaration
   /-- 意味: 操作のノードの SQL。 -/
   | operation
+  /-- 意味: ノードが呼ぶ、残る関数を定義する、別の操作の SQL。ノードが送るものではなく、読むために前に置く（`Adapter.Library`）。 -/
+  | library
   deriving DecidableEq, Repr
 
 /-- 意味: 役割を、報告のために文字にしたもの。 -/
@@ -80,6 +86,7 @@ def Role.name : Role → String
   | .header => "header"
   | .declaration => "declaration"
   | .operation => "operation"
+  | .library => "library"
 
 /-- One text sent to the engine.
 
@@ -130,59 +137,47 @@ def Runs.sqls (r : Runs) : List (Role × String) :=
     | .main => none
     | .sql role text => some (role, text)
 
+/-! ## Names of the texts, for a reader -/
+
+/-- 意味: もとの文字列の呼び名の、番号の前と後。役割の無いものは、Flowtract が書いた文のジョブ。 -/
+def placeWords : Option Role → String × String
+  | some .before => ("SQL text ", " the artifact gives to run before the query")
+  | some .after => ("SQL text ", " the artifact gives to run after the query")
+  | some .header => ("SQL header ", " the artifact gives for the query")
+  | some .declaration => ("declaration ", " the tool adds")
+  | some .operation => ("SQL text ", " of the operation in the artifact")
+  | some .library => ("SQL text ", " of the operations in the artifact that make the functions it calls")
+  | none => ("job ", " of the statements Flowtract writes for the query, which contain its sql_header, if it has one")
+
+/-- 意味: 実行の種類を、呼び名の終わりに付ける形で書いたもの。 -/
+def runWords : RunPath → String
+  | .create => ""
+  | .refresh => ", full refresh"
+  | .incremental => ", incremental run"
+
+/-- 意味: もとの文字列の呼び名。`k` は、同じ役割の中の番号。 -/
+def placeName (r : Option Role) (k : Nat) (run : String) : String := (placeWords r).1 ++ toString k ++ (placeWords r).2 ++ run
+
 /-! ## The end of a text -/
 
-/-- 意味: SQL の文字列を先頭から見ていくときの、いまいる場所。 -/
-inductive Lex where
-  /-- 意味: 注釈と引用符の外。 -/
-  | code
-  /-- 意味: 行末までの注釈の中。 -/
-  | line
-  /-- 意味: `/*` から `*/` までの注釈の中。 -/
-  | block
-  /-- 意味: 引用符 `q` の中。`triple` は三重の引用符。 -/
-  | quote (q : Char) (triple : Bool)
-  deriving DecidableEq, Repr
-
-/-- 意味: SQL の文字列の、注釈と空白を除いた最後の文字。`last` はそれまでに見た最後の文字。引用符か
-`/*` が閉じないまま終わる文字列では「なし」。注釈と空白だけの文字列では「最後の文字が無い」。
+/-- 意味: SQL の文字列の、注釈と空白を除いた最後の文字。引用符か `/*` が閉じないまま終わる文字列では「なし」。注釈と空白だけの
+文字列では「最後の文字が無い」。
 
 例: `SELECT 1; -- end` では `;`。`SELECT 'a` では「なし」。 -/
-def lastCode : Lex → Option Char → List Char → Option (Option Char)
-  | .code, last, [] => some last
-  | .line, last, [] => some last
-  | .block, _, [] => none
-  | .quote _ _, _, [] => none
-  | .line, last, c :: r => lastCode (if c == '\n' || c == '\r' then .code else .line) last r
-  | .block, last, '*' :: '/' :: r => lastCode .code last r
-  | .block, last, _ :: r => lastCode .block last r
-  | .quote _ _, _, '\\' :: [] => none
-  | .quote q t, last, '\\' :: _ :: r => lastCode (.quote q t) last r
-  | .quote q true, last, a :: b :: c :: r =>
-    if a == q && b == q && c == q then lastCode .code (some q) r
-    else lastCode (.quote q true) last (b :: c :: r)
-  | .quote q true, last, _ :: r => lastCode (.quote q true) last r
-  | .quote q false, last, c :: r =>
-    if c == q then lastCode .code (some q) r else lastCode (.quote q false) last r
-  | .code, last, '-' :: '-' :: r => lastCode .line last r
-  | .code, last, '#' :: r => lastCode .line last r
-  | .code, last, '/' :: '*' :: r => lastCode .block last r
-  | .code, last, '\'' :: '\'' :: '\'' :: r => lastCode (.quote '\'' true) last r
-  | .code, last, '"' :: '"' :: '"' :: r => lastCode (.quote '"' true) last r
-  | .code, last, c :: r =>
-    if c == '\'' || c == '"' || c == '`' then lastCode (.quote c false) last r
-    else lastCode .code (if c.isWhitespace then last else some c) r
+def lastCode (cs : List Char) : Option (Option Char) :=
+  let ps := GoogleSql.Lex.lex cs
+  if GoogleSql.Lex.isOpen ps then none else some ((GoogleSql.Lex.solid ps).getLast?.bind (·.chars.getLast?))
 
 /-- 意味: 文字列が、注釈・引用符・引用された名前の途中で終わっていないこと。途中で終わる文字列は、
 後ろに続く SQL を飲み込むので、部分に分けて扱えない。 -/
-def wholeText (s : String) : Bool := (lastCode .code none s.toList).isSome
+def wholeText (s : String) : Bool := (lastCode s.toList).isSome
 
 /-- 意味: 文字列の後ろにそのまま別の文を続けても、文の区切りが変わらないこと。すなわち、最後の文字が
 `;` であるか、注釈と空白だけである。
 
 例: `create temp function f() as (1);` は真。最後の `;` が無ければ偽。 -/
 def endsStatement (s : String) : Bool :=
-  match lastCode .code none s.toList with
+  match lastCode s.toList with
   | some none => true
   | some (some c) => c == ';'
   | none => false
@@ -279,6 +274,14 @@ def PartitionSpec.clause (p : PartitionSpec) : String :=
       interval ++ "))"
   | _, _ => "partition by " ++ p.rendered ""
 
+/-- 意味: 設定から、テーブルを作る文の、列の一覧と `as` の間に書く文字列を作ったもの（`RawNode.clauses`）。`partition` は、`partition by` で始まる句、`cluster` は、クラスタ化の句に
+書く文字列の一覧、`rounding` は、既定の丸め方の、SQL の式としての文字列。改行は入れないので、後に続くクエリの行の番号は変わらない。
+
+例: ` partition by day cluster by customer_id`。 -/
+def storedAs (partition : Option String) (cluster : List String) (rounding : Option String) : String :=
+  ((partition.map (" " ++ ·)).getD "") ++ (if cluster.isEmpty then "" else " cluster by " ++ ", ".intercalate cluster) ++
+    (rounding.map (" options (default_rounding_mode = " ++ · ++ ")")).getD ""
+
 /-- One column of an enforced dbt contract.
 
 意味: dbt の契約（`contract.enforced`）に書かれた列。`name` は引用の指定に従って書いた名前。
@@ -362,6 +365,8 @@ structure DbtUpdate where
   clusterBy : List String := []
   /-- 意味: クエリを使うジョブの先頭に Flowtract が置く変数の宣言（`windowDeclarations`）。dbt が送る文には無い。`microbatch` でなければ空。 -/
   declarations : List String := []
+  /-- 意味: パーティションを、文ではなく、1 つずつ複製のジョブで置き換えるか（`copy_partitions`）。 -/
+  copied : Bool := false
   deriving DecidableEq, Repr
 
 /-- How a dbt snapshot tells that a row has changed.
@@ -594,12 +599,30 @@ def DbtUpdate.matching (d : DbtUpdate) (key : DbtKey) (nullsMatch : Option Bool)
     | some false => ["(" ++ source ++ " = " ++ dest ++ ")"]
     | none => ["((" ++ nullsFlag ++ " and " ++ source ++ " is null and " ++ dest ++ " is null) or (" ++ source ++ " = " ++ dest ++ "))"]
 
-/-- 意味: dbt が `MERGE` で更新する列（書く形のまま）。 -/
+/-- dbt compares with `lower` of Python. Outside ASCII only the Kelvin sign becomes an ASCII letter; a name in
+`merge_exclude_columns` with a letter outside ASCII that has two forms, or into which such a letter is turned, is refused (`Dbt.listProblems`).
+
+意味: 列の名前を、dbt が除く列と比べるときの形にしたもの。例: `Order_ID` は `order_id`。 -/
+def loweredName (s : String) : List Char :=
+  s.toList.flatMap fun c => if c = '\u212a' then ['k'] else [c.toLower]
+
+/-- 意味: dbt が `MERGE` で更新する列（書く形のまま）。`merge_exclude_columns` に、テーブルに無い列の名前があっても、dbt は誤りにせず、読み飛ばす。 -/
 def DbtUpdate.updated (d : DbtUpdate) (columns : List String) : List String :=
   if !d.updateColumns.isEmpty then d.updateColumns
   else
-    let excluded := d.excludeColumns.map String.toLower
-    (columns.filter fun c => !excluded.contains c.toLower).map backquoted
+    let excluded := d.excludeColumns.map loweredName
+    (columns.filter fun c => !excluded.contains (loweredName c)).map backquoted
+
+/-- The rows for which the copy jobs of `copy_partitions` cannot be written. dbt sends no such statement. It reads the partitions of the
+temporary table and writes the name of each with `strftime`: for a NULL partition the run stops, and a year before 1000 gets a
+name with fewer digits. Without such rows, copying each partition of the temporary table over that of the same name leaves the
+rows the statement of `insert_overwrite` leaves.
+
+意味: `copy_partitions` で、dbt が複製のジョブを書けない行が、中間テーブル `temp` に無いことを確かめる文。Flowtract が加える文で、dbt は送らない。
+分割の値が NULL の行があると dbt は止まり、1000 年より前の行ではパーティションの名前が正しく書けない。どちらも、検証では実行時エラーになる。 -/
+def copyable (p : PartitionSpec) (temp : String) : String :=
+  let first := if p.dataType == "timestamp" then "timestamp '1000-01-01 00:00:00+00'" else p.dataType ++ " '1000-01-01'"
+  "assert not exists (\n  select 1 from " ++ temp ++ " where " ++ p.field ++ " is null or " ++ p.field ++ " < " ++ first ++ "\n)"
 
 /-- The jobs by which dbt changes the existing table, each a list of statements in order.
 
@@ -633,8 +656,10 @@ def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (Li
         | _ => "\nwhen matched then update set\n  " ++
           ", ".intercalate ((d.updated t.columns).map fun c => c ++ " = DBT_INTERNAL_SOURCE." ++ c)) ++ inserted]]
   | .overwriteDynamic p =>
-    before ++ [["declare dbt_partitions_for_replacement array<" ++ p.dataType ++ ">"] ++
-      (if d.compared then [] else createTemp) ++
+    -- with `copy_partitions` the query is a job of its own as well
+    let apart := d.compared || d.copied
+    (if apart then [createTemp] else []) ++ [["declare dbt_partitions_for_replacement array<" ++ p.dataType ++ ">"] ++
+      (if apart then [] else createTemp) ++ (if d.copied then [copyable p t.temp] else []) ++
       ["set (dbt_partitions_for_replacement) = (\n  select as struct\n    array_agg(distinct " ++ p.wrapped "" ++
           " IGNORE NULLS)\n  from " ++ t.temp ++ "\n)",
         replaced fromTemp (p.wrapped "DBT_INTERNAL_DEST." ++ " in unnest(dbt_partitions_for_replacement)"),
@@ -1210,7 +1235,7 @@ theorem UpdateStatement.jobs_nonempty (u : UpdateStatement) (t : Destination) (q
   | dbt d =>
     simp only [UpdateStatement.jobs]
     unfold DbtUpdate.jobs
-    cases d.method <;> cases d.compared <;> simp
+    cases d.method <;> cases d.compared <;> cases d.copied <;> simp
   | snapshot d =>
     simp only [UpdateStatement.jobs]
     unfold SnapshotUpdate.jobs

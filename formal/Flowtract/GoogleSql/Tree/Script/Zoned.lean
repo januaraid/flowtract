@@ -10,12 +10,13 @@ rewritten before the rules read it:
 * `stated` takes back what the analyzer computed where that is not certain to be right: a TIMESTAMP constant written as one text becomes a call with this text.
   It is used for a text that names a zone without known rules at that time, and, where the zone is not UTC or not known yet, for a text that names none. The time of
   `FOR SYSTEM_TIME AS OF` is always written so, because this clause has a default of its own (`pastZone`);
+* it also writes UTC into the expression of `PARTITION BY` of CREATE TABLE, which goes by UTC whatever the default is (`partitionZone`);
 * `inZone z` writes the zone `z` into every call and every cast that names none and depends on it, and in the place of `@@time_zone`.
 
-What still depends on the default after this (`leftOpen`) is refused: a TIMESTAMP inside FORMAT, a cast of a STRUCT with a TIMESTAMP, an array of constants.
+What still depends on the default after this (`leftOpen`) is refused: a function for which it is not known how it uses the zone, a cast of a STRUCT with a TIMESTAMP, an array of constants.
 With no `SET` before it a statement keeps the short forms, which the model reads in UTC, and the premise `zonePremise` is shown.
 
-A temporary function uses the zone at its call and not the one at its definition (observed; the documents do not say it), so its body is stored without a zone and
+A function, temporary or one that stays, uses the zone at its call and not the one at its definition (observed for both; the documents do not say it), so its body is stored without a zone and
 the zone is written in where the body replaces the call. The places of the constants are those of the request, so `stated` comes first.
 
 Trusted: that the calls written here mean what the short forms mean in this zone. It is the documentation of each function: "if no time zone is
@@ -47,13 +48,15 @@ def textMsg (s : String) : Msg :=
 def argumentMsg (t : Msg) : Val :=
   .msg (.mk "googlesql.FunctionArgumentTypeProto" [("kind", [.enum "ARG_KIND_EXPR_FIXED"]), ("type", [.msg t]), ("num_occurrences", [.int 1])])
 
-/-- 意味: 関数 `name` の、型 `ts` の引数 `as` での呼び出し。結果の型は `t`。`safe` なら `SAFE.` が付く。 -/
-def callMsg (name : String) (ts as : List Msg) (t : Msg) (safe : Bool) : Msg :=
+/-- 意味: 関数 `name` の、型 `ts` の引数 `as` での呼び出し。結果の型は `t`。`safe` なら `SAFE.` が付く。`context` は、シグネチャの番号。 -/
+def callMsg (name : String) (ts as : List Msg) (t : Msg) (safe : Bool) (context : Int := 0) : Msg :=
   exprMsg "resolved_function_call_base_node" (.mk "googlesql.AnyResolvedFunctionCallBaseProto" [("resolved_function_call_node",
     [.msg (.mk "googlesql.ResolvedFunctionCallProto" [("parent", [.msg (.mk "googlesql.ResolvedFunctionCallBaseProto"
-      [("parent", [.msg (typedMsg t)]), ("function", [.msg (.mk "googlesql.FunctionRefProto" [("name", [.str name])])]),
-       ("signature", [.msg (.mk "googlesql.FunctionSignatureProto" [("argument", ts.map argumentMsg), ("return_type", [argumentMsg t]), ("context_id", [.int 0])])]),
-       ("argument_list", as.map .msg), ("error_mode", [.enum (if safe then "SAFE_ERROR_MODE" else "DEFAULT_ERROR_MODE")])])])])])])
+      ([("parent", [.msg (typedMsg t)]), ("function", [.msg (.mk "googlesql.FunctionRefProto" [("name", [.str name])])]),
+       ("signature", [.msg (.mk "googlesql.FunctionSignatureProto" ((if ts.isEmpty then [] else [("argument", ts.map argumentMsg)]) ++
+        [("return_type", [argumentMsg t]), ("context_id", [.int context])]))])] ++
+       (if as.isEmpty then [] else [("argument_list", as.map .msg)]) ++
+       [("error_mode", [.enum (if safe then "SAFE_ERROR_MODE" else "DEFAULT_ERROR_MODE")])]))])])])])
 
 mutual
 /-- 意味: メッセージの中のメッセージを、中のものから順に `f` で置き換えたもの。`skip` に当てはまるものは、中も含めてそのまま残す。 -/
@@ -116,19 +119,24 @@ def kindOf (t : Option Msg) : String := match t.map enumsIn with
   | some [k] => k
   | _ => ""
 
-/-- 意味: 組み込みの関数の呼び出し `c` に、最後の引数としてタイムゾーン `z` を加えたもの。知らない項目があれば、そのまま。 -/
+/-- 意味: タイムゾーン `z` での 1950-01-01 の始まり。`TIMESTAMP_BUCKET` が、起点を省いたときに使う時点である。 -/
+def originIn (z : Msg) : Msg :=
+  callMsg zonedText [simpleMsg "STRING", simpleMsg "STRING"] [textMsg "1950-01-01 00:00:00", z] (simpleMsg "TIMESTAMP") false
+
+/-- 意味: 組み込みの関数の呼び出し `c` に、最後の引数としてタイムゾーン `z` を加えたもの。起点を省いた `TIMESTAMP_BUCKET` には、`z` での起点（`originIn`）を加える。
+知らない項目があれば、そのまま。 -/
 def callIn (z : Msg) (c : Msg) : Msg :=
   match c, calledName c with
   | .mk t fs, some (n, _) =>
-    if (zoneForms.lookup n).isSome && callDepends c && fs.all (fun x => ["parent", "function", "signature", "argument_list", "error_mode"].contains x.1) then
+    if ((zoneForms.lookup n).isSome || n == bucketName) && callDepends c && fs.all (fun x => ["parent", "function", "signature", "argument_list", "error_mode"].contains x.1) then
       let text := n == "GoogleSQL:timestamp" && (argumentTypes c).map enumsIn == [["TYPE_STRING"]]
       let field (f : String) : List (String × List Val) := (c.get? f).toList.map (f, ·)
       let sig : List (String × List Val) := match oneMsg c "signature" with
-        | some (.mk u gs) => [("signature", [.msg (.mk u (("argument", (((Msg.mk u gs).get? "argument").getD []) ++ [argumentMsg (simpleMsg "STRING")]) ::
+        | some (.mk u gs) => [("signature", [.msg (.mk u (("argument", (((Msg.mk u gs).get? "argument").getD []) ++ [argumentMsg (simpleMsg (if n = bucketName then "TIMESTAMP" else "STRING"))]) ::
             gs.filter (·.1 != "argument")))])]
         | none => []
       .mk t (field "parent" ++ (if text then [("function", [.msg (.mk "googlesql.FunctionRefProto" [("name", [.str zonedText])])])] else field "function") ++ sig ++
-        [("argument_list", ((c.get? "argument_list").getD []) ++ [.msg z])] ++ field "error_mode")
+        [("argument_list", ((c.get? "argument_list").getD []) ++ [.msg (if n = bucketName then originIn z else z)])] ++ field "error_mode")
     else c
   | _, none => c
 
@@ -194,17 +202,37 @@ def pastExpr (sql : String) (free : Bool) (e : Msg) : Msg :=
     | _ => e
   if free then e else inZone (textMsg pastZone) (mapUnless (fun _ => false) (statedExpr sql true) e)
 
-/-- 意味: メッセージ 1 つを、書かれたとおりのものにする。テーブルの走査なら時点の式を（`pastExpr`）、式なら定数を（`statedExpr`）。 -/
+/-! ## Partitions -/
+
+/-- **`PARTITION BY` goes by UTC, whatever the default time zone is.** Ground: "Partition boundaries are based on UTC time" (documentation: "Introduction to
+partitioned tables", for the partitions of a column and for those of the time of ingestion). That `SET @@time_zone` does not change this either was observed for
+`DATE(ts)` and `TIMESTAMP_TRUNC(ts, DAY)` in CREATE TABLE (2026-12-26; finite); the page does not speak of the variable. The range is the expression of `PARTITION BY` in
+CREATE TABLE, with or without a query. `DATE(ts)` in a query or a condition of the same statement or script goes by the default as before, also where it stands to
+pick partitions; so does `DATE(_PARTITIONTIME)`. `CLUSTER BY` takes columns only (documentation: "Data definition language"), so no zone enters it.
+
+意味: CREATE TABLE の `PARTITION BY` の式が従うタイムゾーン。 -/
+def partitionZone : String := "UTC"
+
+/-- 意味: CREATE TABLE の文の答えの種類。問い合わせの無いものと、あるもの。 -/
+def createTableTypes : List String := ["googlesql.ResolvedCreateTableStmtProto", "googlesql.ResolvedCreateTableAsSelectStmtBaseProto"]
+
+/-- 意味: CREATE TABLE の文の項目のうち、`PARTITION BY` の式に、`partitionZone` を書き入れたもの。 -/
+def partitionedIn (fs : List (String × List Val)) : List (String × List Val) :=
+  fs.map fun f => if f.1 = "partition_by_list" then (f.1, f.2.map fun | .msg e => .msg (inZone (textMsg partitionZone) e) | v => v) else f
+
+/-- 意味: メッセージ 1 つを、書かれたとおりのものにする。テーブルの走査なら時点の式を（`pastExpr`）、CREATE TABLE の文なら `PARTITION BY` の式を（`partitionedIn`）、
+式なら定数を（`statedExpr`）。 -/
 def statedMsg (sql : String) (free : Bool) (m : Msg) : Msg :=
   match m with
   | .mk "googlesql.ResolvedTableScanProto" fs => .mk "googlesql.ResolvedTableScanProto" (fs.map fun f =>
       if f.1 = "for_system_time_expr" then (f.1, f.2.map fun | .msg e => .msg (pastExpr sql free e) | v => v) else f)
-  | m => statedExpr sql free m
+  | .mk t fs => if createTableTypes.contains t then .mk t (partitionedIn fs) else statedExpr sql free (.mk t fs)
 
-/-- 意味: 文 `sql` の答え `m` の、確かでない定数と、過去の時点を、書かれた文字列の呼び出しにしたもの（`statedMsg`）。テーブルの名前が書かれたとおりでない答えは、
-変えない。読み取りが、その名前のために断る（`tableReasons`）。 -/
+/-- 意味: 文 `sql` の答え `m` の、確かでない定数と、過去の時点を、書かれた文字列の呼び出しにし、CREATE TABLE の `PARTITION BY` の式に UTC を書き入れたもの（`statedMsg`）。テーブルの名前が書かれたとおりでない答えは、
+変えない。読み取りが、その名前のために断る（`tableReasons`）。`STRUCT(…)` の中の定数のために断る答え（`structReasons`）も、変えない。書かれた文字列に戻すと、STRUCT の型の変換が
+途中で変えた値（日付への切り捨てなど）も、断る理由も、失われるからである。 -/
 def stated (sql : String) (free : Bool) (m : Msg) : Msg :=
-  if tableReasons sql m = [] then mapUnless (fun _ => false) (statedMsg sql free) m else m
+  if tableReasons sql m = [] ∧ structReasons sql m = [] then mapUnless (fun _ => false) (statedMsg sql free) m else m
 
 /-- 題名: 定数と時点を書き直した答えに、テーブルの名前のために断る理由が無ければ、解析器の答えそのものにも無い
 
@@ -216,7 +244,21 @@ theorem stated_tables {sql : String} {free : Bool} {m : Msg} (h : ∀ c ∈ tabl
     ∀ c ∈ tablesOf m, TableNamed sql c := by
   unfold stated at h
   split at h
-  · exact tables_ok ‹_›
+  · rename_i hr
+    exact tables_ok hr.1
+  · exact h
+
+/-- 題名: 定数と時点を書き直した答えに、`STRUCT(…)` の中の定数のために断る理由が無ければ、解析器の答えそのものにも無い
+
+変数:
+* `sql` — 解析した文
+* `free` — 既定のタイムゾーンが UTC と限らないか
+* `m` — 解析器の答え -/
+theorem stated_structs {sql : String} {free : Bool} {m : Msg} (h : structReasons sql (stated sql free m) = []) : structReasons sql m = [] := by
+  unfold stated at h
+  split at h
+  · rename_i hr
+    exact hr.2
   · exact h
 
 /-! ## What does not change -/
@@ -299,24 +341,27 @@ end
 * `m` — 解析器の答え
 * `z` — 書き入れるタイムゾーンの式 -/
 theorem inZone_unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes sql m) (z : Msg) :
-    inZone z m = m ∧ ∀ l ∈ literals m, literalDepends sql l = false := by
+    inZone z m = m ∧ (∀ l ∈ literals m, literalDepends sql l = false) ∧ structDepends sql m = false := by
   obtain ⟨h1, h2, h3, h4⟩ := unnoted h
   refine ⟨mapUnless_same (fun _ => exprIn_same) m ?_, h4⟩
   unfold codeDepends
   simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true]
   exact ⟨⟨h1, h2⟩, h3⟩
 
-/-- 題名: タイムゾーンを書き入れた関数の呼び出しでは、それが最後の引数になり、ほかの引数は変わらない
+/-- 題名: タイムゾーンを書き入れた関数の呼び出しでは、それか、それでの 1950-01-01 の始まりが最後の引数になり、ほかの引数は変わらない
 
 変数:
 * `z` — 書き入れるタイムゾーンの式
 * `c` — 関数の呼び出し -/
-theorem callIn_last (z c : Msg) : callIn z c = c ∨ (callIn z c).get? "argument_list" = some (((c.get? "argument_list").getD []) ++ [.msg z]) := by
+theorem callIn_last (z c : Msg) : callIn z c = c ∨ ∃ x, (x = z ∨ x = originIn z) ∧ (callIn z c).get? "argument_list" = some (((c.get? "argument_list").getD []) ++ [.msg x]) := by
   unfold callIn
   split
-  · dsimp only
+  · rename_i t fs n _ _
+    dsimp only
     split
     · right
+      refine ⟨if n = bucketName then originIn z else z, by split <;> simp, ?_⟩
+      generalize (if n = bucketName then originIn z else z) = x
       cases Msg.get? _ "parent" <;> cases Msg.get? _ "error_mode" <;> cases Msg.get? _ "function" <;> (repeat' split) <;>
         simp_all [Msg.get?, Msg.fields, List.lookup_cons]
     · exact .inl rfl

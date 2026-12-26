@@ -448,6 +448,10 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
       if e.own then
         for w in Flowtract.Reading.notableIn e.text.toList do
           v := { v with problems := v.problems.push (bad s!"the template has the word {w}, which a reader could take for a part of the logic; reword it if the meaning allows (`対象外` instead of `対象でない`), or keep it when the definition really says so" true) }
+        -- one such template is enough: `Grammar.apart` speaks about all rules together
+        if !e.rule.apart then
+          v := { v with problems := v.problems.push ⟨(privateToUserName e.name).toString,
+            "the template has a `／` outside of brackets, or a quotation mark; one such template makes reading back the long case distinctions of the whole catalog slow, and long ones are then shown without a reading (the limit of the work). Reword it, or put the part with `／` in brackets", true, false⟩ }
       entries := entries.push e
   -- the more specific first; of the same size those that ask for a written number
   let sorted := entries.qsort fun a b => a.size > b.size || (a.size == b.size &&

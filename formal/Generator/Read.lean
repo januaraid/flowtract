@@ -322,6 +322,10 @@ structure Target where
   origin : String
   /-- Whether the axioms of a theorem are collected (`Decl.axioms`). The content identity does not hold them. -/
   axioms : Bool := true
+  /-- Whether the body of a declaration from outside is read too (`Entry.value`). Its content identity does not hold it. -/
+  bodies : Bool := false
+  /-- Declaration set apart by Lean → the definitions that refer to it (`compiledOf`). -/
+  compiled : Std.HashMap Name (Array Name) := {}
 
 def moduleOf (env : Environment) (n : Name) : Option Name :=
   (env.getModuleIdxFor? n).map fun i => env.header.moduleNames[i.toNat]!
@@ -335,12 +339,83 @@ partial def parentOf (hasRange : Name → Bool) (env : Environment) : Name → O
       else if env.contains p && hasRange p then some p else parentOf hasRange env p
   | .anonymous => none
 
+/-- The place of a declaration as the environment records it: line and column of its first and last character. -/
+def rangeOf (env : Environment) (x : Name) : Option (Nat × Nat × Nat × Nat) :=
+  ((declRangeExt.find? (level := .exported) env x).orElse fun _ => declRangeExt.find? (level := .server) env x).map fun r =>
+    (r.range.pos.line, r.range.pos.column, r.range.endPos.line, r.range.endPos.column)
+
+/-- The nearest declaration with a recorded place that a name is a part of. -/
+def ownerOf (env : Environment) (n : Name) : Option Name :=
+  (parentOf (fun x => (rangeOf env x).isSome) env n).orElse fun _ =>
+    (privateToUserName? n).bind fun u => parentOf (fun x => (rangeOf env x).isSome) env u
+
+/-- Whether the text at the place of a declaration is the declaration itself, not the name of a class after `deriving`
+(an instance Lean derives has that place). `lines`: the lines its place lies in. -/
+def saysItself (place : Nat × Nat × Nat × Nat) (lines : String) : Bool :=
+  let (a, b, c, d) := place
+  a != c || ((lines.toList.take d).drop b).any (·.isWhitespace)
+
+/-- The rule by which Lean makes a declaration from another one, with that one (`Flowtract.Catalog.Form`). Constructors
+and recursors are of a kind of their own, and a projection has the body of one; everything else is known by the name Lean
+gives to what it makes, which counts only where the declaration has no place of its own in the source (`readOff`).
+`none` for everything else. (The tables of Lean's own extensions are not loaded with the modules.) -/
+def formOf (env : Environment) (ci : ConstantInfo) : Option (Flowtract.Catalog.Form × Name) :=
+  let either (f : Name → Option Name) (x : Name) : Option Name := (f x).orElse fun _ => (privateToUserName? x).bind f
+  let type := either fun x => match env.find? x with | some (.inductInfo _) => some x | _ => none
+  let ofCtor := either fun x => match env.find? x with | some (.ctorInfo v) => some v.induct | _ => none
+  let owner := ownerOf env ci.name
+  let numbered (s : String) (names : List String) := names.any fun x =>
+    s.startsWith (x ++ "_") && s.length > x.length + 1 && (s.drop (x.length + 1)).all Char.isDigit
+  let maybeNumbered (s : String) (names : List String) := names.contains s || numbered s names
+  let rec last : Expr → Expr | .lam _ _ b _ => last b | .mdata _ b => last b | b => b
+  -- what takes the cases of a definition apart gives back a value of the type it is given (the motive), whatever its name
+  let rec givesMotive : Expr → Bool | .forallE _ _ b _ => givesMotive b | .mdata _ b => givesMotive b | b => b.getAppFn.isBVar
+  -- the last part of the name alone: what Lean makes below such a declaration (its equations, an induction rule) says
+  -- something else, and so do a proof set apart, the tactic of a default argument and the compiled body of a recursion
+  let named : Name → Option (Flowtract.Catalog.Form × Name)
+    | .num .. | .anonymous => none
+    | .str p s =>
+      if numbered s ["match", "_sparseCasesOn"] && givesMotive ci.type then owner.map (.branches, ·)
+      else if s == "match_on_same_ctor" || maybeNumbered s ["rec", "casesOn", "recOn", "brecOn", "below", "binductionOn", "ibelow", "ctorElim", "ctorElimType"] then
+        (type p).map (.cases, ·)
+      else if s == "ctorIdx" || s == "toCtorIdx" then (type p).map (.index, ·)
+      else if s == "noConfusionType" || s == "noConfusion" then ((type p).orElse fun _ => ofCtor p).map (.distinct, ·)
+      else if s == "elim" then (ofCtor p).map (.cases, ·)
+      else if s == "inj" || s == "injEq" then (ofCtor p).map (.injective, ·)
+      else if s == "sizeOf_spec" then (ofCtor p).map (.size, ·)
+      else if s == "_sizeOf_inst" || numbered s ["_sizeOf"] then (type p).map (.size, ·)
+      else none
+  match ci with
+  | .ctorInfo v => some (.constructor, v.induct)
+  | .recInfo v => some (.cases, (match ci.name with | .str p _ => type p | _ => none).getD v.getMajorInduct)
+  | _ =>
+    match (ci.value? (allowOpaque := true)).map last with
+    | some (.proj t _ (.bvar 0)) => if type ci.name.getPrefix == some t then some (.projection, t) else none
+    | _ => match declFromEqLikeName env ci.name with
+      | some (d, _) => some (.equation, d)
+      | none => named ci.name
+
+/-- What Lean set apart among the declarations given, each with the definitions that refer to it: a definition or an
+inductive type without a place in the source and of no form (`formOf`). The body Lean compiles a recursion to is one, by
+whatever name; functions defined together share it. -/
+def compiledOf (env : Environment) (cs : Array ConstantInfo) : Std.HashMap Name (Array Name) := Id.run do
+  let mut apart : Std.HashSet Name := {}
+  for ci in cs do
+    if (ci matches .defnInfo _ | .inductInfo _) && (rangeOf env ci.name).isNone && (formOf env ci).isNone then
+      apart := apart.insert ci.name
+  let mut m := {}
+  for ci in cs do
+    if let .defnInfo v := ci then
+      for r in v.value.getUsedConstants do
+        if r != ci.name && apart.contains r then m := m.insert r ((m.getD r #[]).push ci.name)
+  return m
+
 def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option Decl) := do
   let env := t.env
   let n := ci.name
   let name ← nameStr n
   let some type ← convChecked name "type" ci.type | return none
-  let value ← if external then pure none else
+  let value ← if external && !t.bodies then pure none else
     match ci with
     | .defnInfo v => do
       -- a proof that Lean keeps as a definition (the step of a structural recursion, `recOn` of a
@@ -353,21 +428,22 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
     | .inductInfo v => v.ctors.mapM nameStr
     | _ => pure []
   let ranges ← findDeclarationRanges? n
-  let lines := ranges.map fun r => (r.range.pos.line, r.range.endPos.line)
+  let written := ranges.map fun r => (r.range.pos.line, r.range.endPos.line)
   let m := (moduleOf env n).getD .anonymous
-  let source := if external then none else
-    lines.bind fun (a, b) => t.source.slice m a b
+  let source := written.bind fun (a, b) => t.source.slice m a b
   -- Generated for another declaration: no position of its own, or the position of a
   -- declaration whose name is a prefix of its name.
-  let rangeOf := fun (x : Name) =>
-    ((declRangeExt.find? (level := .exported) env x).orElse fun _ =>
-      declRangeExt.find? (level := .server) env x).map fun r =>
-        (r.range.pos.line, r.range.pos.column, r.range.endPos.line, r.range.endPos.column)
-  let own := rangeOf n
-  let candidate := (parentOf (fun x => (rangeOf x).isSome) env n).orElse fun _ =>
-    (privateToUserName? n).bind fun u => parentOf (fun x => (rangeOf x).isSome) env u
-  let parent ← match candidate with
-    | some p => if own.isNone || own == rangeOf p then pure (some (← nameStr p)) else pure none
+  let own := rangeOf env n
+  let parent ← match ownerOf env n with
+    | some p => if own.isNone || own == rangeOf env p then pure (some (← nameStr p)) else pure none
+    | none => pure none
+  let lines := written.orElse fun _ => ((ownerOf env n).bind (rangeOf env)).map fun p => (p.1, p.2.2.1)
+  -- a form counts only where the text at the place of the other declaration is that declaration
+  let form ← match formOf env ci with
+    | some (f, o) =>
+      let place := rangeOf env o
+      let text := place.bind fun p => t.source.slice ((moduleOf env o).getD .anonymous) p.1 p.2.2.1
+      if (place.bind fun p => text.map (saysItself p)).getD false then pure (some (f, ← nameStr o)) else pure none
     | none => pure none
   let axioms ← if external || !t.axioms then pure [] else
     match ci with
@@ -379,8 +455,9 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
     { name, kind := kindOf env ci, source, doc := ← findDocString? env n, type, value, members
       attributes := attributesOf env ci }
   return some
-    { entry, digest := digestOf entry (if external then some t.origin else none)
-      module := m.toString, lines, external, parent, axioms }
+    { entry, digest := if external then digestOf { entry with value := none } (some t.origin) else digestOf entry none
+      module := m.toString, lines, external, parent, axioms, form
+      compiled := ← ((t.compiled[n]?).getD #[]).toList.mapM nameStr }
 
 /-! ## Modules -/
 
@@ -654,6 +731,19 @@ def readSource (srcRoot libRoot : System.FilePath) (m : Name) :
   if (recorded.splitOn s!"\"{h}\"").length > 1 then return (some lines, none)
   return (some lines, unconfirmed "the build record does not name the hash of this file")
 
+/-- The source of a module of a required package: beside the compiled module, where lake builds a package by default
+(`<package>/.lake/build/lib/lean`), and only if the build record names its hash. `none`: not there or not confirmed; the
+declaration is then shown without its source. -/
+def packageSource (libs : List System.FilePath) (m : Name) : IO (Option (Array String)) := do
+  for lib in libs do
+    if !(← (modToFilePath lib m "olean").pathExists) then continue
+    if lib.components.reverse.take 4 != ["lean", "lib", "build", ".lake"] then return none
+    let some root := (((lib.parent.bind (·.parent)).bind (·.parent)).bind (·.parent)) | return none
+    match ← try readSource root lib m catch _ => pure (none, none) with
+    | (some ls, none) => return some ls
+    | _ => return none
+  return none
+
 /-! ## Declarations outside the modules of the catalog
 
 They are leaves: what is below them is not shown. Their content identity covers what is below them
@@ -711,11 +801,17 @@ structure Request where
   project : Option Name := none
   /-- The declared schemas of the external input tables. -/
   schemas : Flowtract.Schema.Declared := .none
+  /-- The declared contracts of external processing. -/
+  contracts : Flowtract.DeclaredContracts.Declared := .none
+  /-- The constants that list these schemas and contracts. -/
+  constants : List Name := []
   /-- The requirement systems a constant holds; `none` for a constant of another type. -/
   systemsOf : Name → Option (Except String (List Flowtract.Spec.System × List Unread)) :=
     fun _ => none
   srcRoot : System.FilePath
   libRoot : System.FilePath
+  /-- The directories of the compiled modules of the packages the project requires. -/
+  packageLibs : List System.FilePath := []
 
 def underRoot (roots : List Name) (m : Name) : Bool := roots.any fun r => r.isPrefixOf m
 
@@ -736,6 +832,7 @@ def extract (env : Environment) (req : Request) :
     if let some m := moduleOf env n then
       if target.modules.contains m then own := own.push ci
   let sorted := own.qsort fun a b => a.name.toString < b.name.toString
+  let target := { target with bodies := true, compiled := compiledOf env sorted }
   let mut decls : Array Decl := #[]
   let mut seen : Std.HashSet String := {}
   for ci in sorted do
@@ -765,16 +862,17 @@ def extract (env : Environment) (req : Request) :
       unread := unread ++ us
     | .error e => return .error e
   -- declarations outside the modules of the catalog: leaves. Those the modules refer to, and every
-  -- statement and assumption the index names, wherever its module lies
+  -- starting point (`Extraction.starts`), wherever its module lies
   let mut wanted : Std.HashSet String := {}
   for d in decls do
     for r in d.entry.refs do
       if !seen.contains r then wanted := wanted.insert r
-  let indexNames : Std.HashMap String Name := (named ++ index.flatMap fun i => i.allStatements.map (·.toName)).foldl
-    (fun m n => m.insertIfNew n.toString n) {}
-  for i in index do
-    for r in i.allStatements do
-      if !seen.contains r then wanted := wanted.insert r
+  let given := req.contracts.list.map (·.name)
+  let indexNames : Std.HashMap String Name :=
+    (named ++ (index.flatMap fun i => i.allStatements.map (·.toName)) ++ given.map (·.toName) ++ req.constants).foldl
+      (fun m n => m.insertIfNew n.toString n) {}
+  for r in (index.flatMap (·.allStatements)) ++ given ++ req.constants.map (·.toString) do
+    if !seen.contains r then wanted := wanted.insert r
   -- the goal of normal execution, which the common requirement of every requirement system states
   -- (`Flowtract.Describe.Check.shownStatement`), whether or not the project names it itself
   let goal := Flowtract.Spec.normalExecutionGoal
@@ -782,6 +880,7 @@ def extract (env : Environment) (req : Request) :
     wanted := wanted.insert goal.toString
   let names := (← get).names
   let mut contents : Contents := {}
+  let mut packages : Source := {}
   for r in wanted.toArray.qsort (· < ·) do
     let some n := (names[r]?.orElse fun _ => indexNames[r]?).orElse
       fun _ => if r == goal.toString then some goal else none | continue
@@ -796,7 +895,11 @@ def extract (env : Environment) (req : Request) :
         -- without an identity it is not listed: what refers to it is "not confirmed", never unchanged
         problem "below-unread" r s!"the declaration {m}, which it depends on, could not be read"
         continue
-    if let some d ← readDecl { target with origin := target.origin ++ below } ci true then decls := decls.push d
+    -- its body is not followed; what is written in the package is shown
+    if !ofDistribution module && !packages.files.contains module.toName then
+      if let some ls ← packageSource req.packageLibs module.toName then
+        packages := { files := packages.files.insert module.toName ls }
+    if let some d ← readDecl { target with origin := target.origin ++ below, source := packages } ci true then decls := decls.push d
   let modules := (mods.qsort fun a b => a.toString < b.toString).toList.map
     (readModule target)
   let targets ← match req.targets with
@@ -826,6 +929,6 @@ def extract (env : Environment) (req : Request) :
   let targets := targets ++ systemTargets.filter fun t => !targets.any (·.name == t.name)
   return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList
                targets, goals, overview, unread
-               schemas := req.schemas }
+               schemas := req.schemas, contracts := req.contracts, constants := req.constants.map (·.toString) }
 
 end Generator

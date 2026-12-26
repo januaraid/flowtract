@@ -497,11 +497,19 @@ theorem relTree_inj (a : Rel) : ∀ b : Rel, relTree a = relTree b ↔ a = b := 
 
 /-! ## The nodes of a pipeline -/
 
-/-- 意味: スクリプトの文 1 つが作るテーブルの木。問い合わせと、列の型。 -/
-def madeTree (m : Made) : Tree := .node [relTree m.rel, Tree.ofList sqlTypeTree m.cols]
+/-- 意味: 文の条件の木の並び。条件の無い文では空なので、その文の木は、条件を持たない。 -/
+def gateTrees : Option GoogleSql.Core.Gate → List Tree
+  | none => []
+  | some g => [.node [.str g.flag, Tree.ofOption Tree.str g.before]]
+
+theorem gateTrees_inj (a b : Option GoogleSql.Core.Gate) : gateTrees a = gateTrees b ↔ a = b := by
+  rcases a with _ | ⟨f, b1⟩ <;> rcases b with _ | ⟨g, b2⟩ <;> simp [gateTrees, Tree.ofOption_inj (f := Tree.str) (by simp)]
+
+/-- 意味: スクリプトの文 1 つが作るテーブルの木。問い合わせと、列の型。条件があれば、続ける。 -/
+def madeTree (m : Made) : Tree := .node (relTree m.rel :: Tree.ofList sqlTypeTree m.cols :: gateTrees m.gate)
 
 theorem madeTree_inj (a b : Made) : madeTree a = madeTree b ↔ a = b := by
-  cases a; cases b; simp [madeTree, relTree_inj, Tree.ofList_inj sqlTypeTree_inj]
+  cases a; cases b; simp [madeTree, relTree_inj, Tree.ofList_inj sqlTypeTree_inj, gateTrees_inj]
 
 /-- 意味: 1 つのノードの中で順に実行する文の並びの木。文ごとに、名前と、作るテーブル。 -/
 def segmentTree : Segment → Tree := Tree.ofList (pairTree Tree.str madeTree)
@@ -515,11 +523,11 @@ def outputTree (o : GoogleSql.Core.Output) : Tree := .node [.str o.table, .str o
 theorem outputTree_inj (a b : GoogleSql.Core.Output) : outputTree a = outputTree b ↔ a = b := by
   cases a; cases b; simp [outputTree, Tree.ofList_inj sqlTypeTree_inj]
 
-/-- 意味: 結果の行の渡し方の木。列の型と、値を変えずに渡すか。 -/
-def deliveryTree (d : GoogleSql.Core.Delivery) : Tree := .node [Tree.ofList sqlTypeTree d.types, .nat (if d.asRead then 1 else 0)]
+/-- 意味: 結果の行の渡し方の木。列の型と、値を変えずに渡すか。文に条件があれば、続ける。 -/
+def deliveryTree (d : GoogleSql.Core.Delivery) : Tree := .node (Tree.ofList sqlTypeTree d.types :: .nat (if d.asRead then 1 else 0) :: gateTrees d.gate)
 
 theorem deliveryTree_inj (a b : GoogleSql.Core.Delivery) : deliveryTree a = deliveryTree b ↔ a = b := by
-  obtain ⟨ts, _ | _⟩ := a <;> obtain ⟨us, _ | _⟩ := b <;> simp [deliveryTree, Tree.ofList_inj sqlTypeTree_inj]
+  obtain ⟨ts, _ | _, g⟩ := a <;> obtain ⟨us, _ | _, k⟩ := b <;> simp [deliveryTree, Tree.ofList_inj sqlTypeTree_inj, gateTrees_inj]
 
 /-- 意味: パイプラインのノードの木。1 つの問い合わせのテーブルは 0、論理ビューは 1、複数の文は 2、実行の前の状態に応じて処理が変わるノードは 3、
 マテリアライズドビューは 4 に、問い合わせと列の型を続ける。複数の文には、文の並びと、後に読めるテーブルを続ける。 -/
@@ -732,10 +740,10 @@ field of everything a program contains is in the tree.
 閉包が呼ぶ契約のデータ、依存閉包のノード（どの場合の、どの問い合わせも含む）を、数・文字列・並びだけで書いたもの。どの項目も、木に入る。
 
 例: 対象 `mart.valid_orders`、入力 `raw.orders`、ノード 1 つのパイプラインなら、
-`node [str "mart.valid_orders", node [‹raw.orders の木›], node [], node [], node [‹ノードの木›]]`。 -/
+`node [str "mart.valid_orders", node [‹raw.orders の木›], node [], node [], node [‹ノードの木›], node []]`。 -/
 def Program.toTree (P : Program) : Tree :=
   .node [.str P.target, Tree.ofList tableTree P.inputs, Tree.ofList tableTree P.states, Tree.ofList contractTree P.contracts,
-    Tree.ofList namedStageTree P.nodes]
+    Tree.ofList namedStageTree P.nodes, Tree.ofList (pairTree Tree.str (Tree.ofList Tree.str)) P.among]
 
 /-- 題名: 検査で使う木が同じ 2 つの形式モデルは、同じモデルである
 
@@ -748,7 +756,8 @@ def Program.toTree (P : Program) : Tree :=
 * `Q` — 木が同じ、もう 1 つの形式モデル。例: 検査のプログラムが項として組み立てたモデル -/
 theorem Program.toTree_injective {P Q : Program} (h : P.toTree = Q.toTree) : P = Q := by
   cases P; cases Q
-  simpa [Program.toTree, Tree.ofList_inj tableTree_inj, Tree.ofList_inj contractTree_inj, Tree.ofList_inj namedStageTree_inj, and_assoc] using h
+  simpa [Program.toTree, Tree.ofList_inj tableTree_inj, Tree.ofList_inj contractTree_inj, Tree.ofList_inj namedStageTree_inj,
+    Tree.ofList_inj (pairTree_inj (f := Tree.str) (g := Tree.ofList Tree.str) (by simp) (fun a b => Tree.ofList_inj (by simp))), and_assoc] using h
 
 /-! ## The certified goals
 
@@ -937,12 +946,13 @@ theorem plainNodes_spec : ∀ {es : Stages} {ns : Closure}, plainNodes es = some
 
 /-- 意味: パイプラインが、1 つの問い合わせで作り直すテーブルと論理ビューだけからなるときの、その形式モデル。ほかのノードがあれば「なし」。 -/
 def Program.plain? (P : Program) : Option Model :=
-  if P.states = [] then (plainNodes P.nodes).map fun ns => { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns, clocks := P.clocks, order := P.order }
+  if P.states = [] then (plainNodes P.nodes).map fun ns =>
+    { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns, clocks := P.clocks, order := P.order, among := P.among }
   else none
 
 /-- 題名: 1 つの問い合わせのノードだけからなるパイプラインの形式モデルは、もとのパイプラインと同じものを表す -/
 theorem Program.plain_program {P : Program} {m : Model} (h : P.plain? = some m) : m.program = P ∧ m.Alone := by
-  obtain ⟨target, inputs, states, contracts, nodes⟩ := P
+  obtain ⟨target, inputs, states, contracts, nodes, among⟩ := P
   simp only [Program.plain?, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
   obtain ⟨rfl, ns, hn, rfl⟩ := h
   exact ⟨by simp only [Model.program, plainNodes_spec hn], rfl, by simp only [Model.program, plainNodes_spec hn], by simp only [Model.program, plainNodes_spec hn]⟩

@@ -119,23 +119,33 @@ def explicitAt (e : Expr) (p : Pos) (done : Std.HashSet Pos) : Option Pos := Id.
     p := p.pop
   return none
 
+/-- What the search for the part that cannot be read back keeps: the parts already looked at (an entry of the table
+carries its own proof, so what an earlier part or an earlier attempt found serves as well), and the work done. -/
+structure Search (G : Grammar) where
+  tab : Flowtract.Reading.Tab G := {}
+  work : Nat := 0
+
+/-- One part looked at, with the table of the search: whether it has one structure, and the work it took. What was
+found by a look that ended at `workLimit` is not kept: it says nothing about the parts. -/
+def lookAt (cat : Catalog) (scope : List Txt) (c : Flowtract.Reading.Cat) (text : Txt) :
+    StateM (Search cat.grammar) (Bool × Nat) := do
+  let s ← get
+  let (found, tab) := Flowtract.Reading.parse cat.index (text.length + 1) scope c text { s.tab with work := 0 }
+  set { tab := if tab.work > Flowtract.Reading.workLimit then s.tab else tab, work := s.work + tab.work : Search cat.grammar }
+  return (found.1 matches .one _, tab.work)
+
 /-- The smallest part of a line whose text is not read back to one structure, for the report
-of why a reading failed. `scope`: every name of the reading. The state is the work done for this
-search; beyond `workLimit` it ends (`none`), however many parts are left. -/
-partial def culprit (cat : Catalog) (scope : List Txt) (a : A) : StateM Nat (Option A) := do
+of why a reading failed. `scope`: every name of the reading. Beyond `workLimit` the search
+ends (`none`), however many parts are left. -/
+partial def culprit (cat : Catalog) (scope : List Txt) (a : A) : StateM (Search cat.grammar) (Option A) := do
   match a with
   | .tok .. => return none
   | .node r _ _ ks =>
     for k in ks do
       if let some c ← culprit cat scope k then return some c
-      if (← get) > Flowtract.Reading.workLimit then return none
-    let text := a.tree.text
-    let (found, tab) := Flowtract.Reading.parse cat.index (text.length + 1) scope r.cat text {}
-    modify (· + tab.work)
-    match found with
-    | ⟨.one _, _⟩ => return none
-    | ⟨.none, _⟩ => return some a
-    | ⟨.unsure, _⟩ => return some a
+      if (← get).work > Flowtract.Reading.workLimit then return none
+    let (one, _) ← lookAt cat scope r.cat a.tree.text
+    return if one then none else some a
 
 partial def lineTrees (bs : Array ABlock) : Array A :=
   bs.flatMap fun | .mk _ h ks => #[h] ++ lineTrees ks
@@ -165,26 +175,28 @@ inductive Outcome where
   | tooLong
 
 /-- Steps 1 to 3 for the blocks of a front end. -/
-def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : MetaM (Outcome × Option Logic × Txt) := do
+def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State)
+    (search : IO.Ref (Flowtract.Reading.Tab cat.grammar)) : MetaM (Outcome × Option Logic × Txt) := do
   let bs := blocksOf blocks.toList
   let text := bs.text
   let some made := bs.logic | return (.failed "the lines do not make a statement", none, text)
   let some l := Flowtract.Reading.understand cat.index text
     | let scope := st.binders.toList.map (·.name.toList)
       -- a line that needs more work than a reading may take: its parts are not looked at one by one
-      let heavy := (lineTrees blocks).any fun a =>
-        let t := a.tree.text
-        (Flowtract.Reading.parse cat.index (t.length + 1) scope .line t {}).2.work > Flowtract.Reading.workLimit
+      let (heavy, s) := ((lineTrees blocks).anyM fun a =>
+        return (← lookAt cat scope .line a.tree.text).2 > Flowtract.Reading.workLimit : StateM (Search cat.grammar) Bool).run
+          { tab := ← search.get }
       if heavy then return (.tooLong, none, text)
-      let (at_, work) := (do
+      let (at_, s) := (do
         for a in lineTrees blocks do
           if let some c ← culprit cat scope a then return some c
-          if (← get) > Flowtract.Reading.workLimit then return none
-        return none : StateM Nat (Option A)).run 0
+          if (← get).work > Flowtract.Reading.workLimit then return none
+        return none : StateM (Search cat.grammar) (Option A)).run { s with work := 0 }
+      search.set s.tab
       match at_ with
       | some a => return (.unclear a, none, text)
       | none =>
-        if work > Flowtract.Reading.workLimit then return (.tooLong, none, text)
+        if s.work > Flowtract.Reading.workLimit then return (.tooLong, none, text)
         return (.failed "the text cannot be read back to one structure", none, text)
   if l != made then return (.failed "the text is read back to another structure", none, text)
   try
@@ -250,11 +262,23 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
   let front (cfg : Config) : MetaM (Array ABlock × State) := do
     let act : M (Array ABlock) := if isDef then definition e #[] #[] else stmt e #[]
     (act.run cfg).run {}
+  let search ← IO.mkRef {}
+  -- an attempt can change nothing in the text (the part that differs cannot be written otherwise). The answer depends on the
+  -- text, the structure it was written from and the proposition alone, so that such a text is checked once
+  let checked ← IO.mkRef ({} : Std.HashMap String (Option Logic × Outcome × Option Logic × Txt))
+  let checkOnce (blocks : Array ABlock) (st : State) : MetaM (Outcome × Option Logic × Txt) := do
+    let bs := blocksOf blocks.toList
+    let key := String.ofList bs.text
+    if let some (made, r) := (← checked.get)[key]? then
+      if made == bs.logic then return r
+    let r ← roundTrip cat e blocks st search
+    -- (which part cannot be read back is asked of the parts of this attempt)
+    unless r.1 matches .unclear _ do checked.modify (·.insert key (bs.logic, r))
+    return r
   let next (cfg : Config) : Config := { cfg with level := cfg.level + 1, explicit := {}, unread := {}, bracket := {} }
   let mut cfg : Config := { vocabulary := cat.vocabulary, declaration, avoid }
   let mut reasons : Array String := #[]
   let mut n := 0
-  let mut exhausted := 0
   while n < attemptLimit do
     n := n + 1
     -- one attempt: the front end writes the reading, the round trip checks it
@@ -269,15 +293,14 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
         catch ex => pure (.error (← ex.toMessageData.toString))
       match made with
       | .error m => return Except.error m
-      | .ok (blocks, st) => return .ok (blocks, st, ← roundTrip cat e blocks st)
+      | .ok (blocks, st) => return .ok (blocks, st, ← checkOnce blocks st)
     match tried.bind id with
     | .error m =>
       reasons := reasons.push m
-      -- an attempt that used up its budget: one more, and no third
+      -- an attempt that used up its budget is the last. Of the 7,390 declarations read for the whole specification
+      -- none came to a reading after one
       if tried matches .error _ then
-        exhausted := exhausted + 1
-        if exhausted ≥ 2 then
-          return { reasons := reasons.push overLimit, attempts := n, extent := .none, limited := true }
+        return { reasons := reasons.push overLimit, attempts := n, extent := .none, limited := true }
       if cfg.level ≥ 3 then break
       cfg := next cfg
     | .ok (blocks, st, (o, l, text)) =>

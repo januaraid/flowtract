@@ -231,7 +231,7 @@ private theorem run_eq (label : String) (b : Bool) (m rr : Json) (v : String) :
 private theorem text_eq (label : String) (m : Json) (v : String) (ts) :
     textProblems label (withVersion m v) ts = textProblems label m ts := by
   unfold textProblems
-  rw [withVersion_entries m v "nodes" (by decide)]
+  rw [withVersion_entries m v "nodes" (by decide), withVersion_entries m v "functions" (by decide)]
 
 private theorem order_eq (what : String) (c i : Json) (v : String) :
     orderProblems what (withVersion c v) (withVersion i v) = orderProblems what c i := by
@@ -346,6 +346,16 @@ private theorem program_eq (ctx : Context) (inc fr : Option Json) (v : String) (
     programAt ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e n = programAt ctx inc fr e n := by
   unfold programAt programReasons
   rw [other_eq, other_eq]
+
+private theorem aux_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (v sec : String) (e : Json) :
+    auxNode { ctx with custom := b } (inc.map (withVersion · v)) (fr.map (withVersion · v)) sec e = auxNode ctx inc fr sec e := by
+  have h (o : Option Json) : functionVaries (o.map (withVersion · v)) e = functionVaries o e := by
+    cases o with
+    | none => rfl
+    | some m => simp only [functionVaries, Option.map_some, Option.any_some, withVersion_entries m v "functions" (by decide)]
+  unfold auxNode
+  rw [h, h]
+  rfl
 
 /-- For a model made by a program a key the rules do not know is refused for every version. -/
 private theorem program_custom (ctx : Context) (b : Bool) (inc fr : Option Json) (e : Json) (n : RawNode) :
@@ -646,7 +656,7 @@ theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : Strin
       refine congr (congrArg (fun a b : List RawNode => a ++ b) ?_) ?_
       · refine List.map_congr_left fun kv hkv => ?_
         rw [program_eq, program_custom (contextOf m), entry_eq (contextOf m) _ _ _ v kv.2 (hk kv (List.mem_filter.1 hkv).1)]
-      · exact flatMap_congr fun sec hs => by rw [ha sec hs]; rfl
+      · exact flatMap_congr fun sec hs => by rw [ha sec hs]; exact List.map_congr_left fun kv _ => aux_eq ..
     rw [hn]
     simp only [sources, names_eq, withVersion_entries m v "sources" (by decide), withVersion_entries m v "nodes" (by decide)]
 

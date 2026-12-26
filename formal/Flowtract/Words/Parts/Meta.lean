@@ -60,12 +60,13 @@ reading_phrase pcVersionsOf (ts : List Schema.Table) (ss cl : List String) :
     "宣言{ts}のうち、外部入力テーブル{ss}と閉包のテーブル{cl}の、過去の版の宣言" := Translate.versionsOf ts ss cl
 reading_phrase pcRunsOf (x : Core.Stage) : "{x}の 1 回の実行で送りうる、問い合わせの並びの一覧" := Translate.runsOf x
 reading_phrase pcPastReads (x : Core.Stage) : "{x}の問い合わせに書かれた、過去の版の名前の一覧" := Translate.pastReads x
+reading_phrase pcNamedRuns (x : Core.Stage) : "{x}の 1 回の実行で送りうる、問い合わせとノードの名前の組の並びの一覧" := Translate.namedRuns x
 reading_phrase pcReaders (r : Core.Rel → List String) (n : String) (x : Core.Stage) :
-    "{x}の 1 回の実行で{n}を読む問い合わせの数の最大（問い合わせが読むテーブル：{r}）" := Translate.readers r n x
-reading_phrase pcWrittenIn (n : String) (es : Core.Stages) : "{es}のうち、{n}が書かれている問い合わせの数" := Translate.writtenIn n es
+    "{x}の 1 回の実行で{n}を読む文の数の最大（問い合わせが読むテーブル：{r}）" := Translate.readers r n x
+reading_phrase pcWrittenIn (n : String) (es : Core.Stages) : "{es}のうち、{n}が書かれている文の数" := Translate.writtenIn n es
 reading_phrase pcReadIn (n : String) (vs : Core.Views) (es : Core.Stages) : "{es}の 1 回の実行で{n}を読む文の数（それまでのビュー：{vs}）" := Translate.readIn n vs es
 reading_phrase pcOneMoment (es : Core.Stages) (n : String) : "過去の版の名前{n}が、{es}の 1 回の実行の中で、ただ 1 つの時点を指すかどうか"
-  note "時点が名前に入っているか、書かれている問い合わせも、それを読む文も、1 つだけのとき。" := Translate.oneMoment es n
+  note "時点が名前に入っているか、書かれている文も、それを読む文も、1 つだけのとき。" := Translate.oneMoment es n
 reading_phrase pcVersionColumns (ts : List Schema.Table) (n : String) :
     "宣言{ts}で、過去の版{n}の列の名前、型、順序が、もとのテーブルと同じかどうか" := Translate.versionColumns ts n
 reading_phrase pcVersionOfView (es : Core.Stages) (n : String) : "過去の版{n}が、{es}の中の論理ビューかマテリアライズドビューの版かどうか" := Translate.versionOfView es n
@@ -105,7 +106,7 @@ reading_phrase pcViewsAfter (vs : Core.Views) (es : Core.Stages) : "{vs}と、�
 reading_phrase pcMomentsOf (names : List String) (vs : Core.Views) (q : Rel) : "問い合わせ{q}が、ビュー{vs}を通して 2 つ以上の時点で読むテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsOf names vs q
 reading_phrase pcMomentsIn (names : List String) (vs : Core.Views) (es : Core.Stages) : "処理の並び{es}のうち、ビュー（{vs}から始める）を通して、同じテーブルを 2 つ以上の時点で読む最初のノードと、そのテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsIn names vs es
 
-reading_phrase pcLastingPlan (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (ts : List Schema.Table) (n : Adapter.RawNode) (s : Tree.Names) (texts : List String) :
+reading_phrase pcLastingPlan (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (ts : List Schema.Table) (n : Adapter.RawNode) (s : Translate.Start) (texts : List String) :
     "ビュー{n}の送るジョブ{texts}を、どのテーブルにも期限が無いものとして読んだ、問い合わせの計画か、まだ要る要求（読めなければ止まる理由、識別値の計算：{sha}、読み取りの材料：{desk}、宣言：{D}、依存先のテーブル：{ts}、前もって分かっている名前：{s}）" := Translate.lastingPlan sha desk D ts n s texts
 
 /-! ## Script.Lossy — tables that lose rows by age -/
@@ -135,7 +136,7 @@ reading_phrase sxCoin : "評価するたびに TRUE か FALSE のどちらにも
 reading_phrase pcScriptExpires (w : Translate.Script) : "{w}の対象の、期限で消えうる行" := w.expires
 reading_phrase pcScriptThere (w : Translate.Script) : "{w}の最初の文の前の対象とその列（前に在ると分かっていなければ値なし）" := w.there
 reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (cs : List Tree.Command) : "文の並び{cs}に、{w}の対象と、{t}の依存先のテーブルの行が期限で消えることを書き加えたもの"
-  note "期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限が無ければ、文の並びのまま。" := w.commands t cs
+  note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限が無ければ、文の並びのまま。" := w.commands t cs
 reading_phrase pcTableOf (n : Adapter.RawNode) (cs : List (String × Tree.Ty)) : "{n}のテーブル（列：{cs}）" := Translate.tableOf n cs
 reading_phrase pcExpiring (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行" := Translate.expiring ts
 reading_phrase pcLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
@@ -162,7 +163,14 @@ reading_phrase rawNodeExpires (n : Adapter.RawNode) : "{n}が、自分のテー�
 reading_phrase definitionExpires (d : Adapter.Definition) : "{d}が設定する期限で、どの行が消えうるか" := d.expires
 reading_phrase tableExpiryPremiseText : "テーブルの期限について、外で確認する事実の文" := Adapter.tableExpiryPremise
 reading_phrase partitionExpiryPremiseText : "分割の期限について、外で確認する事実の文" := Adapter.partitionExpiryPremise
-reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、数でないもの" := Adapter.Dbt.expiryProblems e
+reading_phrase dbtGrantPremises (e : Adapter.Json) : "dbt の要素{e}の grants のために dbt が送る GRANT について、外で確認する事実（役割、相手、対象を挙げる）" := Adapter.Dbt.grantPremises e
+reading_phrase dbtGranteePlain (s : String) : "grants の相手の文字列{s}に、引用符も逆斜線も制御文字も無いかどうか" := Adapter.Dbt.granteePlain s
+reading_phrase dbtGranteesOf (v : Adapter.Json) : "grants の 1 つの役割に書かれた値{v}が挙げる相手の一覧（読めなければ値なし）" := Adapter.Dbt.granteesOf v
+reading_phrase dbtGrantsOf (e : Adapter.Json) : "dbt の要素{e}の grants の、役割と値の組の一覧" := Adapter.Dbt.grantsOf e
+reading_phrase dbtGrantKind (e : Adapter.Json) : "dbt の要素{e}の grants のために送る GRANT の、対象の種類" := Adapter.Dbt.grantKind e
+reading_phrase dbtColumnDocsPremises (e : Adapter.Json) : "dbt が要素{e}の列の説明とポリシータグを書き込むことについて、外で確認する事実" := Adapter.Dbt.columnDocsPremises e
+reading_phrase dbtGrantProblems (e : Adapter.Json) : "dbt の要素{e}の grants のうち、断るもの（読めない値、受け付けない役割、文書が挙げない対象の種類）" := Adapter.Dbt.grantProblems e
+reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、断るもの（0 より大きい数でないものと、日付か時刻で分割しないテーブルのもの）" := Adapter.Dbt.expiryProblems e
 reading_phrase dataformExpirationDays (t : Adapter.Json) : "Dataform のテーブル{t}を作る文に書かれる、分割の期限の日数の並び" := Adapter.Dataform.expirationDays t
 reading_phrase dataformExpiryOf (t : Adapter.Json) : "Dataform のテーブル{t}を作る文が設定する期限で、どの行が消えうるか" := Adapter.Dataform.expiryOf t
 reading_phrase dataformPartitionBy (s : String) : "分割の式{s}が分割に使う列の名前と、時刻の単位（決まった形で読めなければ値なし）" := Adapter.Dataform.partitionBy? s
@@ -215,6 +223,9 @@ reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List 
 reading_names Flowtract.Translate.step_metadata_once : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "t" => "情報の入力テーブル", "n" => "一つ目のノード", "m" => "もう一つのノード"
 reading_names Flowtract.Adapter.Dbt.expiry_carried : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "識別名つきの要素", "n" => "読み取ったノード", "s" => "対応外の種別の名前"
 reading_names Flowtract.Adapter.Dataform.expiry_carried : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード"
+reading_names Flowtract.Translate.aged_lost : "ages" => "期限のある宣言", "t" => "入力テーブル", "cols" => "列の並び", "now" => "文の始まり", "rows" => "行の並び", "left" => "残った行"
+reading_names Flowtract.Translate.step_inputs_declared : "sha" => "ハッシュの計算", "i" => "渡された入力", "format" => "出力の形式", "toFile" => "ファイル出力", "d" => "渡された変換", "declared" => "宣言の一覧", "t" => "入力テーブル"
+reading_names Flowtract.Adapter.Dataform.resting_expiry_refused : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード", "x" => "理由"
 reading_names Flowtract.Translate.step_ages : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "メッセージの型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "snap" => "読んだ結果の写し取り", "tables" => "依存先テーブル", "moved" => "更新されたノードの一覧", "t" => "依存先テーブルの一つ"
 reading_names Flowtract.Translate.step_moments : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "pre" => "前の処理の並び", "post" => "後の処理の並び", "x" => "ノードの処理", "q" => "文の問い合わせ", "a" => "過去の版の名前", "b" => "内容の名前"
 reading_names Flowtract.Translate.step_versions : "sha" => "ハッシュ関数", "format" => "出力の形式", "toFile" => "ファイル出力の指定", "v" => "過去の版の名前"

@@ -63,6 +63,10 @@ open Flowtract
 def namedConstants (s : Spec.System) (es : List Spec.Evidence) : List Name :=
   (s.statements ++ s.assumptions ++ es.flatMap (·.used)).eraseDups
 
+/-- The titles the author gave these constants (`題名:` of the documentation comment), for the report; one that is not of that form is left out. -/
+def titles (l : Kernel.Loaded) (ns : List Name) : IO (List (String × String)) :=
+  ns.filterMapM fun n => return ((← findDocString? l.env n).bind Describe.Doc.title?).map (n.toString, ·)
+
 /-- The theorems the evidence names. -/
 def theoremNames (es : List Spec.Evidence) : List Name :=
   (es.flatMap fun e =>
@@ -89,12 +93,20 @@ def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List 
   let consts := named.filterMap fun n => do
     let digest ← tables.digest [n.toString]
     let shape ← Project.shapeOfConst l.env n
-    pure { name := n, digest, shape, moment := Project.namesMoment l.env n }
+    let (tables, tablesOpen) := Project.lookedUp l.env n
+    let (moments, momentsOpen) := Project.momentsNamed l.env n
+    pure { name := n, digest, shape, moment := Project.namesMoment l.env n, tables, tablesOpen, moments, momentsOpen }
   let present (ns : List Name) := ns.filter l.env.contains
   let specDigest := tables.digest (SemanticsDigest.specRoots systemsConst (present s.statements) (present s.assumptions))
   return { consts, specDigest
            projectSemantics := tables.digest SemanticsDigest.rootNames
            extraction := x, tables, same := rfl }
+
+/-- The constants a requirement system names, with their shapes and without their identification: what `Verify.systemFault?` is asked
+about before anything is identified (`Verify.systemFault_shapes`: it depends on nothing else). -/
+def shapes (l : Kernel.Loaded) (s : Spec.System) : List Spec.ConstInfo :=
+  ((namedConstants s []).filter l.env.contains).filterMap fun n => do
+    pure { name := n, digest := "", shape := ← Project.shapeOfConst l.env n }
 
 /-- **The identification of what is read as the specification**, computed from the
 declarations this process has loaded: `value` is the digest of the closure
@@ -337,12 +349,13 @@ def facts (l : Kernel.Loaded) (base : Environment) (x : Digest.Tables) (t : Kern
           theorem is asked about with the tree literal of what was read. Data that cannot
           be read: the question is put with the tree of the model in the place of the tree
           of the data, which is the tree of no data, so the answer is no. -/
-          let cx := (Project.counterexample l.env c).toOption
+          let read := Project.counterexample l.env c
+          let cx := read.toOption
           let proof ← theoremFact l x t e.proof want.proof (cx.map fun d => quoteTree d.toTree)
           let none' : Verify.TheoremFact :=
             { name := e.witness, present := false, digest := "", goal := want.witness
               typeMatches := .no, replayed := .no, axioms := [] }
-          return some { proof, witness := none', usedWitness := none, counterexample := cx }
+          return some { proof, witness := none', usedWitness := none, counterexample := cx, unread := match read with | .ok _ => "" | .error m => m }
         let proof ← theoremFact l x t e.proof want.proof
         let (witness, witnessRows) ← witnessFact l x t e.witness want.witness
         let usedWitness ← match e.usedWitness, want.usedWitness with

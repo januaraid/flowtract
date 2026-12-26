@@ -94,6 +94,7 @@ reading_phrase contractsOfJsonWords (j : Adapter.Json) : "受け渡しの文書{
 reading_phrase exampleContractsWords : "例に使う契約の並び" := Translate.exampleContracts
 reading_phrase deliveredConstants (d : Translate.Delivered) : "{d}の使うプロジェクトの定数" := d.constants
 reading_phrase deliveredStatements (d : Translate.Delivered) : "{d}の文について、モデルの外で確かめる前提" := d.statementPremises
+reading_phrase deliveredFading (d : Translate.Delivered) : "{d}の閉包の操作の文が、分割の期限を設定したテーブル" := d.fading
 reading_phrase deliveredReading (d : Translate.Delivered) : "{d}の読み取りの前提" := d.readingPremises
 reading_phrase constantsContracts (c : Translate.ProjectConstants) : "{c}の契約の定数の名前" := c.contracts
 reading_noun placeWord : "関数の登録の場所" note "名前空間の並びと、その中での名前。" := Translate.Place
@@ -104,6 +105,7 @@ reading_phrase registrationPlace (r : Translate.Registration) : "{r}の登録先
 reading_phrase registrationDecls (r : Translate.Registration) : "{r}の契約の宣言" := r.decls
 reading_phrase namesWords (n : String) : "{n}という相手を登録する場所の一覧（登録できない名前なら値なし）" := Translate.names n
 reading_phrase nodeTableWords (n : String) : "{n}という相手が指す、プログラムが作るテーブルの名前（その形でなければ値なし）" := Translate.nodeTable? n
+reading_phrase tempFunctionWords (n : String) : "相手{n}が、ノードの作る JavaScript の一時的な関数を指す形の名前かどうか" := Translate.isTempFunction n
 reading_phrase properTableWords (n : String) : "{n}が、プロジェクト、データセット、テーブルの 3 つの普通の名前を点でつないだものかどうか" := Translate.properTable n
 reading_phrase routinePlacesWords (n : String) : "ルーチン{n}を登録する場所の一覧（形が違えば値なし）" := Translate.routinePlaces n
 reading_phrase namespacesWords : "契約を宣言できる名前空間の一覧" := Translate.namespaces
@@ -123,7 +125,6 @@ reading_phrase inputContractsTerm (i : Verify.Input) : "{i}の、契約を指す
 reading_phrase inputElab (i : Verify.Input) (L : Verify.Project) : "{i}の識別値を、モデルと{L}の定義で読む解釈" := i.elab L
 reading_phrase contractRefWords (c : Translate.ContractDecl) : "{c}の前提を指す参照" := Verify.contractRef c
 reading_phrase originNameWords (o : PremiseOrigin) : "{o}の機械可読の名前" := Verify.originName o
-reading_phrase runErrorsWords : "SQL の有効性の前提に含まれないことを述べる文" := Verify.runErrorsStatement
 reading_phrase checksWords (m : Verify.Model) (c : Verify.Counterexample) (b : RunWorld) (st : Nat → Step) : "{b}と選択{st}のもとで、{c}について計算で確かめることが{m}で成り立つ" := c.Checks m b st
 reading_phrase counterexampleWellFormed (m : Verify.Model) (c : Verify.Counterexample) : "{c}のデータの形は、{m}に合い整っている" note "同じテーブル、同じノードの実行日、同じ呼び出しを 2 回書いていない。示すエラーは、実行計画の不備を表す種類ではない。" := c.WellFormed m
 reading_phrase showsBWords (m : Verify.Model) (c : Verify.Counterexample) (st : Nat → Step) (w : RunWorld) : "{w}と選択{st}での{m}の実行が{c}のとおりかどうか" := c.showsB m st w
@@ -139,13 +140,12 @@ reading_phrase printedToJson (p : Verify.PrintedPremise) : "前提{p}を書い�
 reading_phrase printedContract (s : String) (r : Option String) (c : Translate.ContractDecl) : "{c}についての前提（一覧の定数は{s}、実行の後に読むビューは{r}）" := Verify.PrintedPremise.contract s r c
 reading_phrase printedEnvironment (k : SizeKind) (ns : List String) : "ノード{ns}での{k}についての前提" := Verify.PrintedPremise.environment k ns
 reading_phrase printedPremiseWords (p : OutsidePremise) : "検証の報告の前提{p}" := Verify.PrintedPremise.premise p
-reading_phrase printedInputs (ts : List String) : "入力テーブル{ts}の行が 1 回の実行の間に変わらないという前提" := Verify.PrintedPremise.inputsUnchanged ts
+reading_phrase printedInputs (ts : List String) : "1 つの文が何度も参照する入力{ts}の行が、その文の中で変わらないという前提" := Verify.PrintedPremise.inputsUnchanged ts
 reading_phrase printedVisible (ts : List String) : "テーブル{ts}の行と値が、実行するアカウントから隠されていないという前提" := Verify.PrintedPremise.rowsVisible ts
 reading_phrase buildsTablesOf (d : Translate.Delivered) : "{d}の閉包が、テーブルを作るか" := Verify.buildsTables d
-reading_phrase printedReading (s : String) : "成果物の読み取りについての前提{s}" := Verify.PrintedPremise.reading s
+reading_phrase printedReading (s : String) (ns : List String) : "成果物の読み取りについての前提{s}（当たるノード：{ns}）" := Verify.PrintedPremise.reading s ns
 reading_phrase printedStatement (n s : String) : "ノード{n}が送る文についての前提{s}" := Verify.PrintedPremise.statementSuccess n s
 reading_phrase printedValidity : "SQL が BigQuery で有効であるという前提" := Verify.PrintedPremise.sqlValidity
-reading_phrase printedValidityScope : "SQL の有効性の前提に含まれないことの断り" := Verify.PrintedPremise.sqlValidityScope
 reading_phrase savedKindContracts : "契約の全体という比較の項目" := Verify.Saved.Kind.contracts
 
 /-! ## The examples of a verification -/

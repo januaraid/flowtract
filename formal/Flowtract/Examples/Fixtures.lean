@@ -52,7 +52,7 @@ def E₀ : Elab where
   sem w _ _ := some (P₀.outcomes w)
   resolve := res₀
   lib := lib₀
-  moment w := ⟨w.day "mart.sales"⟩
+  moment w := ⟨w.day "mart.sales", w.day⟩
   full _ := True
 
 open Dependency in

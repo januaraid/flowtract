@@ -498,14 +498,14 @@ theorem Found.working {now : Int} (h : Found p base es now T T') (b : Option (Li
 
 /-- 意味: `losses es` を、名前 `n` の場所が `base n` のテーブルを読むものとして使うもの。 -/
 def lossesOf (es : List Fading) (base : String → String) : Swap :=
-  ⟨fun h n a is => (losses es).scan h (base n) a is, fun h n a is => (losses es).head h (base n) a is⟩
+  { scan := fun h n a is => (losses es).scan h (base n) a is, head := fun h n a is => (losses es).head h (base n) a is }
 
 theorem losses_twice (h : Head) (n a : String) (is : List Nat) : ((Swap.names base).scan h n a is).rename (losses es) = (lossesOf es base).scan h n a is := by
   simp only [Swap.names_scan, Scan.rename, lossesOf]
 
 theorem found_renamed (hD : Aging.Free D) (h : Found p base es w.env.now T T') :
     Ctx.Renamed (meaning D w node) p (lossesOf es base) (.mk T' []) (.mk T []) := by
-  refine .mk (fun _ => .mk T []) h.work (fun b hd n a is hn v v' o r hE => ?_) (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)
+  refine .mk (fun _ => .mk T []) h.work (fun b hd n a is hn v v' o r hE => ?_) (fun _ _ _ _ _ _ h => h) (fun _ _ _ => .none) (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)
   have hf := (h.working b).tables n hn
   show Scan.Ev _ _ _ (match es.find? (·.table = base n) with | some f => f.scan hd (base n) a is | none => .table hd (base n) a is) r
   cases r with
@@ -544,18 +544,18 @@ theorem found_renamed (hD : Aging.Free D) (h : Found p base es w.env.now T T') :
 * `res` — 結果 -/
 theorem Stmt.losses_ev (hD : Aging.Free D) (hT : Found p base es w.env.now T T') {s : Stmt} (hs : s.scan.only p = true) {res}
     (h : Stmt.Ev (meaning D w node) T' s res) : Stmt.Ev (meaning D w node) T ((s.rename base).rename (losses es)) res := by
-  have e : ((s.rename base).rename (losses es)).scan = s.scan.rename (lossesOf es base) := Scan.rename_twice (fun h n a is _ => losses_twice h n a is) s.scan hs
+  have e : ((s.rename base).rename (losses es)).scan = s.scan.rename (lossesOf es base) := Scan.rename_twice (fun h n a is _ => losses_twice h n a is) (Swap.names_over base) (Swap.names_lone base) rfl rfl s.scan hs
   cases h with
   | rows h1 h2 h3 => exact .rows (e ▸ h1.rename (found_renamed hD hT) hs) h2 h3
   | err h1 => exact .err (e ▸ h1.rename (found_renamed hD hT) hs)
 
 theorem Dml.rename_twice {d : Dml} (hs : d.only p = true) : (d.rename base).rename (losses es) = d.rename (lossesOf es base) := by
   have he : ∀ {e : Expr}, e.only p = true → (e.rename base).rename (losses es) = e.rename (lossesOf es base) := fun {e} h =>
-    Expr.rename_twice (fun h n a is _ => losses_twice h n a is) e h
+    Expr.rename_twice (fun h n a is _ => losses_twice h n a is) (Swap.names_over base) (Swap.names_lone base) rfl rfl e h
   have hl : ∀ {l : List Expr}, Expr.onlys p l = true → Expr.renames (losses es) (Expr.renames base l) = Expr.renames (lossesOf es base) l := fun {l} h =>
-    Expr.renames_twice (fun h n a is _ => losses_twice h n a is) l h
+    Expr.renames_twice (fun h n a is _ => losses_twice h n a is) (Swap.names_over base) (Swap.names_lone base) rfl rfl l h
   have ht : ∀ {s : Scan}, s.only p = true → (s.rename base).rename (losses es) = s.rename (lossesOf es base) := fun {s} h =>
-    Scan.rename_twice (fun h n a is _ => losses_twice h n a is) s h
+    Scan.rename_twice (fun h n a is _ => losses_twice h n a is) (Swap.names_over base) (Swap.names_lone base) rfl rfl s h
   cases d with
   | insert src =>
     simp only [Dml.only, List.all_eq_true, Bool.and_eq_true] at hs

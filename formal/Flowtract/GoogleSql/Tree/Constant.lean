@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Lex
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Core.Builtin.Time.Format
 
@@ -18,7 +19,10 @@ So the text a constant is written with is looked at. The request asks for the pl
   of those of which the rules were taken because they agree (`Core.zoneRows`).
 
 `constants_ok`: if there is no reason to refuse, every constant of the answer, at any depth, is written so (or has no text
-and a type without dates and times).
+and either a type without dates and times, or no type written and the value NULL).
+
+The analyzer adds a NULL without a place where a CASE has no ELSE. No date was computed for it. A NULL that a failed SAFE_CAST left always has an explicit type,
+which every later conversion keeps (`resolver_expr.cc`, `function_resolver.cc`: `ConvertLiteralToType`), so it stays refused.
 
 A constant that a set operation widens is written twice into the answer: the converted one with the place, the first one without. Where a place
 is missing, the whole statement is looked at instead.
@@ -29,7 +33,7 @@ STRUCT<a STRING, b INT64>)` holds a STRING with the place of `'2026-01-01 Factor
 statement names a STRUCT type, the whole statement is looked at for the constants with an explicit type inside `STRUCT(…)` (`struct_constants_ok`).
 
 Trusted: that the place the analyzer states is the place of the constant, and that its text shows every conversion but those of a STRUCT around it; that
-a conversion of a constant that is not to be seen in its type nor in its text names a STRUCT type in the statement; that a constant without a place and with an explicit type comes from a
+a conversion of a constant that is not to be seen in its type nor in its text names a STRUCT type in the statement; that a NULL without an explicit type is no result of a cast; that a constant without a place and with an explicit type comes from a
 text of the statement; that a string that does not begin with a digit, a sign, a bracket or a blank is no date and no time in any cast; that a string that
 begins with digits is a time with a zone only if they are four or five and a hyphen follows; that the place of a constant computed from a cast covers the cast. A cast with
 FORMAT may fill in the year and the month of the moment at which the analyzer runs. The analyzer does not compute one (`function_resolver.cc`: a cast is computed only without a
@@ -50,52 +54,50 @@ inductive Token where
   | sign (c : Char)
   deriving DecidableEq, Repr
 
-/-- What stands before the closing quotes `close`, and what follows them. A backslash takes the next character with it,
-also in a raw string. -/
-def upTo (close : List Char) (lines : Bool) : List Char → Option (List Char × List Char)
-  | [] => none
-  | c :: s =>
-    if close.isPrefixOf (c :: s) then some ([], (c :: s).drop close.length)
-    else if c = '\\' then match s with
-      | [] => none
-      | d :: s => (upTo close lines s).map fun x => (c :: d :: x.1, x.2)
-    else if c = '\n' && !lines then none
-    else (upTo close lines s).map fun x => (c :: x.1, x.2)
+/-- 意味: 部分（`Lex.lex`）1 つを、定数の字句として見たもの。空白、注釈、閉じていない部分では「なし」。 -/
+def token? (p : Lex.Piece) : Option Token :=
+  match p.kind with
+  | .text => some (.quoted p.body)
+  | .name => some (.word (String.ofList (p.body.map Char.toUpper)))
+  | .word => some (.word (String.ofList (p.chars.map Char.toUpper)))
+  | .sign => p.chars.head?.map .sign
+  | .blank | .comment | .broken => none
 
-/-- A string from its first quote on. -/
-def stringAt (s : List Char) : Option (List Char × List Char) := match s with
-  | q :: r =>
-    if q = '\'' || q = '"' then
-      if [q, q].isPrefixOf r then upTo [q, q, q] true (r.drop 2) else upTo [q] false r
-    else none
-  | [] => none
+/-- 意味: 文字列にある字句の並び。閉じていない引用符か注釈から後ろは、入らない。 -/
+def tokensSeen (s : List Char) : List Token := (Lex.lex s).filterMap token?
 
-def isIdChar (c : Char) : Bool := c.isAlphanum || c = '_'
+/-- 意味: 文字列を区切ったもの。引用符か注釈が閉じていないか、逆引用符の中に `\` があれば「なし」。 -/
+def tokens (s : List Char) : Option (List Token) :=
+  let ps := Lex.lex s
+  if ps.any fun p => p.kind == .broken || p.kind == .name && p.chars.contains '\\' then none else some (ps.filterMap token?)
 
-/-- 意味: 文字列を区切る。引用符が閉じていない、逆引用符の中に `\` がある、などで区切れなければ「なし」。`fuel` は残りの歩数。 -/
-def tokens : (fuel : Nat) → List Char → Option (List Token)
-  | _, [] => some []
-  | 0, _ => none
-  | fuel + 1, c :: s =>
-    if c.isWhitespace then tokens fuel s
-    else if c = '#' || ['-', '-'].isPrefixOf (c :: s) then tokens fuel (s.dropWhile (· ≠ '\n'))
-    else if ['/', '*'].isPrefixOf (c :: s) then do
-      let x ← upTo ['*', '/'] true (s.drop 1)
-      tokens fuel x.2
-    else if c = '`' then do
-      let x ← upTo ['`'] false s
-      if '\\' ∈ x.1 then none else (tokens fuel x.2).map (.word (String.ofList (x.1.map Char.toUpper)) :: ·)
-    else if c = '\'' || c = '"' then do
-      let x ← stringAt (c :: s)
-      (tokens fuel x.2).map (.quoted x.1 :: ·)
-    else if isIdChar c then
-      let w := String.ofList (((c :: s).takeWhile isIdChar).map Char.toUpper)
-      let r := (c :: s).dropWhile isIdChar
-      if w ∈ ["R", "B", "RB", "BR"] && (r.head? = some '\'' || r.head? = some '"') then do
-        let x ← stringAt r
-        (tokens fuel x.2).map (.quoted x.1 :: ·)
-      else (tokens fuel r).map (.word w :: ·)
-    else (tokens fuel s).map (.sign c :: ·)
+/-- 題名: 空白と注釈のほかには、区切った文字列のどの部分も、検査から漏れない
+
+変数:
+* `s` — 文字列
+* `ts` — 検査が見る字句の並び
+* `p` — 文字列の部分 -/
+theorem tokens_all {s : List Char} {ts : List Token} (h : tokens s = some ts) :
+    ∀ p ∈ Lex.lex s, p.isGap = true ∨ ∃ t ∈ ts, token? p = some t := by
+  intro p hp
+  unfold tokens at h
+  dsimp only at h
+  split at h
+  · cases h
+  · rename_i hn
+    cases h
+    have hb : p.kind ≠ .broken := fun e => hn (List.any_eq_true.2 ⟨p, hp, by simp [e]⟩)
+    have hs : p.kind = .sign → ∃ c, p.chars = [c] := fun e => by
+      have := (Lex.lex_cut s).reads p hp
+      rw [e] at this
+      obtain ⟨_, c, hc, _⟩ := this
+      exact ⟨c, hc⟩
+    cases ht : token? p with
+    | some t => exact .inr ⟨t, List.mem_filterMap.2 ⟨p, hp, ht⟩, rfl⟩
+    | none =>
+      left
+      unfold token? at ht
+      split at ht <;> simp_all [Lex.Piece.isGap]
 
 /-- 意味: 続けて書かれた引用符の中身を、つないで 1 つにする。GoogleSQL では、続けて書いた文字列は 1 つの文字列である。
 
@@ -107,7 +109,7 @@ def joinedQuotes : List Token → List Token
     | t, rest => t :: rest
 
 /-- 意味: 文字列を区切ったもの。続けて書いた引用符は、つないで 1 つとみる。 -/
-def textTokens (s : List Char) : Option (List Token) := (tokens s.length s).map joinedQuotes
+def textTokens (s : List Char) : Option (List Token) := (tokens s).map joinedQuotes
 
 /-! ## What is accepted -/
 
@@ -238,19 +240,27 @@ def undatedLiteral (l : Msg) : Bool := match (oneMsg l "value").bind (oneMsg · 
   | some t => undated t
   | none => false
 
+/-- 意味: 定数（`ResolvedLiteralProto`）の値が NULL であること。答えでは、値の入る項目が一つも無い。 -/
+def nullLiteral (l : Msg) : Bool := match (oneMsg l "value").bind (oneMsg · "value") with
+  | some (.mk _ fs) => fs.isEmpty
+  | none => false
+
 /-- **What is accepted of one constant.**
 
-意味: 定数 `l` が、文 `sql` の中で受け入れる書き方をしていること。場所を持たない定数は、日付も時刻も入らない型のときだけ受け入れる。それは、解析器が自分で補った、型の
+意味: 定数 `l` が、文 `sql` の中で受け入れる書き方をしていること。場所を持たない定数は、型の書かれていない NULL か、日付も時刻も入らない型の定数のときだけ受け入れる。型の書かれていない NULL は、
+ELSE の無い CASE に解析器が補ったものか、書かれた NULL で、日時の計算を経ていない（失敗した SAFE_CAST の NULL には、型が書かれている）。日付も時刻も入らない型の定数は、解析器が自分で補った、型の
 書かれていないものか、型を書いた定数を解析器が別の型に変えたときに残った、元の定数である。元の定数はこの文のどこかに書かれているので、文の全体が、定数に求める書き方をしていることを求める。 -/
 inductive PermittedConstant (sql : String) (l : Msg) : Prop
   | written {p t} : placeOf l = some p → textAt sql p = some t → ConstantText (!undatedLiteral l) t.toList → PermittedConstant sql l
   | supplied : placeOf l = none → undatedLiteral l = true →
       (l.get? "has_explicit_type" ≠ some [.bool true] ∨ ConstantText false sql.toList) → PermittedConstant sql l
+  | null : placeOf l = none → nullLiteral l = true → l.get? "has_explicit_type" ≠ some [.bool true] → PermittedConstant sql l
 
 /-- 意味: 1 つの定数を断る理由。受け入れるなら「なし」。 -/
 def constantReason (sql : String) (l : Msg) : List ReadRefusal :=
   match placeOf l with
-  | none => if undatedLiteral l = true ∧ (l.get? "has_explicit_type" ≠ some [.bool true] ∨ isWritten false sql = true) then [] else [.constant ""]
+  | none => if undatedLiteral l = true ∧ (l.get? "has_explicit_type" ≠ some [.bool true] ∨ isWritten false sql = true) ∨
+      nullLiteral l = true ∧ l.get? "has_explicit_type" ≠ some [.bool true] then [] else [.constant ""]
   | some p => match textAt sql p with
     | none => [.constant ""]
     | some t => if isWritten (!undatedLiteral l) t then [] else [.constant t]
@@ -318,7 +328,10 @@ theorem constants_ok {sql : String} {m : Msg} (h : constantReasons sql m = []) :
   unfold constantReason at h
   split at h
   · split at h
-    · rename_i h1 h2; exact .supplied h1 h2.1 (h2.2.imp id isWritten_sound)
+    · rename_i h1 h2
+      rcases h2 with h2 | h2
+      · exact .supplied h1 h2.1 (h2.2.imp id isWritten_sound)
+      · exact .null h1 h2.1 h2.2
     · cases h
   · split at h
     · cases h
@@ -415,13 +428,21 @@ example : ["[('2024-01-01', '1st campaign'), ('2024-02-01', '10%')]", "('2024-01
   decide +kernel
 
 /-- What stands in several strings, or behind an escape. -/
-example : ["TIMESTAMP '2045-01-01 00:00:00 ' 'America/New_York'", "TIMESTAMP '1950-01-0' -- first\n '1 00:00:00 Asia/Tokyo'", "'2\\x3020-01-01 Factory'",
+example : ["TIMESTAMP '2045-01-01 00:00:00 ' 'America/New_York'", "TIMESTAMP '1950-07-0' -- first\n '1 00:00:00 Asia/Tokyo'", "'2\\x3020-01-01 Factory'",
     "'2020\\x2d01-01 Factory'"].all (!isWritten true ·) := by
   decide +kernel
 
 /-- A whole statement, for a constant without a place. -/
 example : isWritten false "SELECT amount FROM t WHERE note = '1/2 Europe/Paris' UNION ALL SELECT CAST(0 AS INT64)" = true ∧
     isWritten false "SELECT 1.5 UNION ALL SELECT CAST(CAST(CAST('2045-01-01 00:00:00 Europe/Paris' AS TIMESTAMP) AS STRING) AS INT64)" = false := by
+  decide +kernel
+
+/-- A constant of type TIMESTAMP without a place: the NULL that stands for a missing ELSE, the NULL of a cast, and a value. -/
+example :
+    let l (value explicit : List (String × List Val)) : Msg := .mk "googlesql.ResolvedLiteralProto" ([("value", [.msg (.mk "googlesql.ValueWithTypeProto"
+      [("type", [.msg (.mk "googlesql.TypeProto" [("type_kind", [.enum "TYPE_TIMESTAMP"])])]), ("value", [.msg (.mk "googlesql.ValueProto" value)])])])] ++ explicit)
+    constantReason "" (l [] []) = [] ∧ constantReason "" (l [] [("has_explicit_type", [.bool true])]) ≠ [] ∧
+      constantReason "" (l [("timestamp_value", [.msg (.mk "google.protobuf.Timestamp" [])])] []) ≠ [] := by
   decide +kernel
 
 /-- What may go through a cast of a STRUCT, field by field: the statement names the type in between. -/

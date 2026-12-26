@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Tree.Limits
 import Flowtract.Translate.Declare
 import Flowtract.Effects
 import Flowtract.GoogleSql.Tree.Script.Passed
+import Flowtract.Verify.Topics
 
 /-!
 # Flowtract.Verify.Render — what `verify` and `instruct` print and write
@@ -126,7 +127,7 @@ def conditionText : VerifyCondition → String
   | .implementation => "the dependency closure does not check against the compiled artifacts"
   | .environment => "the execution environment is outside the supported range (the semantics digest of the project is not the one of this tool, or the dialect, the engine or a node kind is not supported). When the two semantics digests of the identification differ, the Flowtract Lean package the project is built against is not the one of this tool: make the revision the project requires (the entry flowtract-formal of its lakefile.toml) the release this tool comes from, which `flowtract --version` names. " ++ renewPackages
   | .support => "the dependency closure is outside the supported range"
-  | .types => "a statement does not fit the target and its columns, an assumption is not defined, or an assumption is about a table that is not a legitimate input"
+  | .types => "a statement does not fit the target and its columns, an assumption is not defined, or an assumption is about a table that is not a legitimate input. Is it a declared table that no statement of the SQL reads? Then a join may be missing in the SQL"
   | .outputColumns => "the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)"
   | .nonempty => "the requirement system has no proposition: there is nothing to verify"
   | .obligations => "a proposition is not proved"
@@ -420,26 +421,48 @@ the statements of the translation (`Translate.trustStatements`).
 
 意味: 検証が拠って立ち、検証自身では確かめられないこと（信頼境界）。変換の信頼境界の文に続けて、
 どの報告にも書く。 -/
-def trustStatements : List String :=
-  [ "A proposition is reported as proved when the Lean kernel accepted a theorem of the project as a proof of the goal generated in this run from the model of the given compiled artifacts, and the theorem depends on no axiom other than propext, Classical.choice and Quot.sound. The goal is built by the verifier from the translation of this run, never read from a generated file: a proof made for another model, another statement or other assumptions is not accepted. What the kernel is asked is stated over a certificate of the model: the verifier writes the model of this run, with all its cases (each table that keeps its content between runs is there or not before the run, a full refresh is asked for or not), a second time as a tree of numbers, texts and lists (Flowtract.Verify.Program.toTree, a definition of the specification that is proved to determine the model, Program.toTree_injective), the kernel must accept that the model term the verifier built has exactly this tree, and for every theorem the kernel must accept that it proves the goal for every model with this tree (Flowtract.Verify.certPost and its siblings; equivalent to the goal of the model by the theorem certPost_iff). So the correctness of the large model term the verifier builds is not trusted: a wrong term is either rejected by the kernel, which ends the run as a failure, or cannot make the kernel accept a proof for another model. In the same way the kernel must find the requirement systems and the evidence, as the constants of the project define them, equal to what the verifier read from them (Flowtract.Spec.systemsTree, evidenceTree; for the requirement systems equal up to the texts written for people — titles, purposes, the words of conditions, descriptions —, which the verifier does not certify and which change no verdict and no exit code: Flowtract.Verify.outcome_of_systemTree; a title, purpose or condition text is shown in this report only where it is written as a text literal), and the data it read of the contracts of external processing equal to those of the constant the goals refer to, with no two contracts for one callee and with every query of the closure well typed under them (Flowtract.Verify.certDeclared), and the declarations of the external input tables, as the constant of schemas of the project defines them, equal to what the verifier read from it (Flowtract.Verify.schemasTree), of which every input table in the goals must be the one declaration of that table (Flowtract.Verify.verified_schemas); otherwise the run ends as a failure. Trusted: the Lean kernel and toolchain and the loading of the compiled modules of the project; the compiled code of the verifier that computes the tree of the model of this run and writes it as a literal (numerals, string literals and list constructors only); that naming a constant of the project by its name (the statements, the assumptions, the theorems, the constants of the systems and of the evidence) refers to that constant; and the code of the verifier that puts these questions to the kernel and records the answers (the second check of every theorem and of what it depends on, the collection of axioms).",
-    "The requirement system, the statements, the assumptions, the evidence and the proofs are read from the compiled modules of the Lean project. In every run Flowtract takes the lock of its build area (waiting while another run of the project is going on), then takes a copy of the sources as they are at that time and has lake build that copy, in its own build area inside the project (the directory .flowtract/build; the build directory .lake/build of the user is neither read nor changed). Copied are the files of the project directory and of the directory of every package that the manifest of the project (lake-manifest.json) names by a local path, directly or through another package, without their directories .lake, .flowtract and .git; a package named by a local path is copied wherever its directory lies, also inside the packages directory of the project. Inside these directories no link is followed: a symbolic link or a junction there that leads to a file or a directory ends the run as unusable input, and a link that leads nowhere is left out. Links at or above the paths the caller names (the project directory, every path of a compiled artifact) and above the directory of a package named by a local path are followed: after the run has the lock all these paths are resolved in one step, before anything is read, and for each the entries on the way to it are taken (of a link: which entry it is, its times and its target; of any other entry: which entry it is); they are taken again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began, or a way through a link that Flowtract cannot take itself, ends the run as unusable input. The compiled Dataform or dbt artifacts of the run are read in the same two passes as the sources. Every file, of the sources and of the artifacts, is read a second time after all were read once, and at both readings Flowtract takes what the file system says about the file and about its directory (which file it is, its size, the times of its last change); the run ends as unusable input unless the bytes and these facts agree between the two readings. Shown by this, when it succeeds: every file had the same bytes at two readings, was the same file with the same size and the same times of its last change at both, and all first readings came before all second readings. Not shown: that no program wrote in between. In particular a write through a memory mapping is not seen (on Windows it changes neither time of the file while the mapping is open; on Linux the times are set only when the changed pages are written back): a program that changes a file through a mapping and changes it back between the two readings can make the run take a content that did not exist at one moment. With that limit, what is verified is one consistent content of the sources and of the artifacts together, the one of a moment after the run took the lock: a source that is edited while the run goes on changes nothing of that run, and the identification of the specification in this report is computed from what was compiled of the copy. The copy is built in two phases: first the modules of the specification (the modules flowtract.toml names under [verify] specification, with the modules they import), without the proofs; then the modules of the proofs. Nothing an earlier run compiled of the modules of the project itself or of a package named by a local path is used again: at the start of every run, under a lock that one run holds at a time, the build directory of the area is removed, and these modules are compiled from the copy of their sources in a directory of the run that is new and empty, so that a change of a source, or of a file inside the project or inside such a package that a source reads while it is compiled, is judged by the run that follows it. In every run the goals are generated anew and the kernel is asked about every theorem. The lake processes of the run are given a directory that is new and empty as their artifact cache. Not copied and used as lake finds them: the packages the manifest names at a fixed revision of a repository (Mathlib for example), each in its own directory of the packages directory of the project, and the formal package of Flowtract; lake builds a module of them again only when it finds it out of date. Every loaded module that has the name of a module of the formal package must be, wherever it was read from, the compiled module this tool was built with (compared by the size and a 64-bit hash of the file), and a package that the project names by a local path under the name of the formal package must hold no other module and must not name an output directory of its own; otherwise the run ends as unusable input. The modules flowtract.toml names and the modules that define the requirement systems, the statements, the assumptions and the evidence must be read from the build of the copy of the project, and every other module that is not of the Lean distribution from the directory of the run or from one of the places that are used as found; a run in which a module is read from elsewhere ends as unusable input before anything is judged.",
-    "The requirement system, the statements and the assumptions are read only from modules of the first phase: a run ends as unusable input if one of them is defined in a module that was built with the proofs, or if the specification imports a module of the proofs or the generated goals module. What is judged is bound to the first phase by content, inside the program that judges. After the first phase, before any module of the proofs is compiled, the verifier loads the compiled specification and computes an identification (SHA-256) of the declarations it has loaded: the constant of the requirement systems, every statement and assumption the systems name, the definitions of the proof goals and of the semantics, and every declaration of the project, of the formal package and of any other package the project requires that these refer to through types, bodies of definitions and constructors, so that a change of a definition the specification depends on changes the identification (a declaration of the Lean distribution enters with its name, kind and type, not its body). After the proofs were built, the verifier that judges loads the modules into memory of its own, which is not shared with the files (it checks that the Lean runtime says so), computes the same identification from what it has loaded, and ends the run as unusable input unless it is the one of the first phase. The goal terms, the comparison of types, the second check by the kernel and the collection of axioms read that same loaded content, and the run ends as a failure if a constant of the goal terms is outside the identification. So a compiled file of the specification that is changed after the first phase, whether it is left changed or put back, either changes the declarations the judging program has loaded, which ends the run, or does not, and then takes no part. In addition the SHA-256 of every compiled file read as the specification is recorded after the first phase and compared after the proofs were built and after the verifier has answered; this sees a file that is left changed early and is not what the statement above rests on. The evidence only names theorems, and a theorem is checked again by the kernel wherever it is defined. A proof file does not supply or replace the statement it is checked against by what it defines or by changing compiled files of the specification while it is built, except by the means stated next.",
-    "Building a Lean project runs code of the project with the rights of the caller: its lakefile, and macros, elaborators and commands such as #eval in its source files, also in a proof file. Flowtract does not restrict what that code does (there is no sandbox; an isolated environment for Lean code that is not trusted is the responsibility of the user). Flowtract presupposes a normal development environment; deliberate tampering by another program, a tampered tool, package or toolchain and malicious code of the project or of a package it requires are a trust boundary. Not excluded, and each able to make a run report a verification that the sources do not support: a program that is already running when the run begins (left by an earlier run, by an earlier build of the project or by anything else) and changes compiled files while the first phase is built or identified, since the identification then describes the changed specification; code of the lakefile or of the specification modules themselves, which runs in the first phase; code that changes the executables of Flowtract, the Lean toolchain with its compiled modules, lake, or the memory of a running program of the run. The identification binds the judgement to what the first phase gave; it does not show that the first phase gave the compilation of the sources.",
-    "Trusted in addition: the build tool lake and the Lean compiler, that is, that the compiled files of the first phase are the compilation of source files, and of the source files the reader takes for the sources of the project; for the compiled modules of a package at a fixed revision, which is used as found, also that lake builds a module again when its source or what it imports has changed (lake does not see a file that a source of such a package reads while it is compiled). Trusted as program code that is proved nowhere: the copying of the sources and the comparison that shows the copy to be the content of one moment (not seen: a file that is changed and changed back between the two readings through a memory mapping, or by a program that also sets the times of the file back; a link on the way to a named path that is pointed elsewhere and pointed back in quick succession between the two times the way is looked at (on Windows the change time of a junction follows such a change with a lag); a directory on the way to a named path that is no link and is exchanged by renames for another one and exchanged back between the two times the way is looked at; a change on a file system that does not keep which file a file is and when it was changed, or whose clock differs from the clock of this machine), the manifest written for the copy, and the lock. Which files lake compiles is what the lakefile of the project, and of a package it requires, says; in the lakefile.toml of the copy of the project and of a copied package Flowtract takes out the keys of the output directories (buildDir, leanLibDir, nativeLibDir, binDir, irDir) and sets, for the project, the directory of the fetched packages, and changes nothing else. Not covered by the copy: a file outside the project directory and outside the directories of the copied packages that a lakefile names as a source or that a source reads while it is compiled by an absolute path or by a path that leaves its package; such a file is read where it is, at the moment the build reads it. A package named by a local path that is configured by a lakefile written in Lean, or for which the manifest names another configuration file than lakefile.toml, is outside the supported range: the run ends before anything is built.",
-    "The compiled modules of the packages that are used as found — the packages the manifest of the project names at a fixed revision of a repository, Mathlib for example, and the formal package of Flowtract, which is part of the tool and which a project names by a local path — are the files lake resolves for the project: before lake is started, Flowtract reads from the files of the repository of a package at a fixed revision that it is a repository of its own at the revision the manifest names, and asks git, where git can be started, whether the repository it works on there is that one and none above it (local changes in a checkout are not looked for), lake is told where they are and fetches and checks out none (nor does it download the compiled release of a package whose own lakefile asks for one), lake builds their modules in their own directories when it finds them out of date, the run does not build them from nothing, and the bytes of the modules of a package at a fixed revision are compared with nothing. Of the formal package, when the project names it by a local path, every compiled module the project loads must have the size and the 64-bit hash (the hash function of the Lean runtime, which is not a cryptographic hash) of the compiled module this tool was built with, and a module the tool does not have is refused: the name of the package identifies nothing, and a formal package that was changed and compiled again is not used. That comparison is program code of the verifier; it reads the file again after the module was loaded, it does not withstand a file constructed to have the same size and hash, and it is not made for a formal package that a project obtains as a package at a fixed revision. How a package was fetched and built is outside Flowtract. Checked of them: the declarations that the semantics digest covers are compared with the ones of this tool; every declaration a theorem or a goal refers to is checked again by the kernel (which shows that it is well typed, not that it is the compilation of its source), and every axiom a theorem reaches, in whatever package, is collected, so that a proof resting on an axiom other than the permitted three is not accepted; and those of their declarations that the specification and the proof goals refer to are part of the identification described above and of the identification of the requirement system, so that a change of a definition the specification depends on changes them, and a change during the run, after the first phase, ends the run. Not detected: a compiled module of a package at a fixed revision that was altered before the run, unless its declarations covered by these identifications differ. Such a module can change what the source files of the project mean when they are compiled — an added macro, notation, elaborator, instance or coercion can make the compiled requirement another one than its source text says — and it can give a declaration that the identifications do not cover another content than its source.",
-    "The Lean distribution is the one the toolchain selection of the project names; the version and the source revision written in its compiled files must be those of the Lean this tool was built with, and its content is not compared with anything.",
-    "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.verified_run; Flowtract.Verify.verified_core states the same of the formal model alone): for every day of the run and every external processing that satisfies the contracts, on all input tables that have the declared columns and conform to the declared schemas, from every state before the run (each table that keeps its content between runs is absent, or holds any rows of the columns the SQL gives it), whether or not a full refresh is asked for where the project permits one, as long as the input tables and that state satisfy all the stated assumptions, and provided that the measured sizes fit INT64 and that the moments at which the SQL asks for the current time are from the year 2000 to the year 2099 and follow the order of the run, where that is a listed premise, the formal model has a run that succeeds and none that can fail; every run that the resolved statements read from the analyzer's answers permit succeeds; and what it leaves in the target satisfies the statement of every postcondition proposition. That the resolved statements permit such a run at all is a theorem, too (Flowtract.Verify.verified_run_exists). The only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above. Normal execution is a statement about the formal SQL semantics: failures that semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job) are not excluded by it.",
-    "A contract of external processing is a declaration of the project, never a fact Flowtract looked at. A result that rests on a contract holds for every behaviour the contract permits, and for the real processing only if that satisfies the contract. What a contract does not say is assumed nowhere: not that the same input gives the same answer, not the absence of NULL, not a number of rows, not the absence of failure. That one external processing can satisfy the contracts, together with all other premises, is part of the satisfiability theorem of the evidence; that the real one does is confirmed outside Flowtract.",
-    "The premises of a proof have six origins, and the report names the one of each: the author of the requirements, the declared schema of an input table, the columns the SQL gives a table that keeps its content between runs, the capacity of the execution environment, the moment of the run, and a contract. The two about the execution environment are generated by Flowtract, from a closed list, and only where the SQL needs them: where it measures the size in question, that a number of rows, a row number or a length is within INT64 (Flowtract.GoogleSql.Core.SizeKind); where a statement uses the current date or time, that such statements and the one that makes the target begin from 2000-01-01 on and before 2100-01-01 (UTC), and in the order of the run: a statement not before an earlier one of its node, nor before one of a node its node reads (Flowtract.GoogleSql.Core.MomentsFit). The second says nothing about dates and times in the input data. Flowtract never generates that a division by zero, an overflow of a sum or another error does not occur.",
-    "A dependency on a Dataform assertion decides the order of the run only. That an assertion holds is no premise and no conclusion of a proof. When an assertion fails, Dataform does not run the nodes that depend on it, and their tables stay as they were; normal execution does not say that this does not happen.",
-    "What the satisfiability theorem shows about the rows of the input tables is reported per proposition as far as the theorem states it (Flowtract.Verify.satShown). It decides nothing: assumptions that only empty tables satisfy are accepted, and a proof under them says nothing about tables with rows.",
-    "A proposition is reported as counterexample only when the Lean kernel accepted a theorem of the project as a proof that the data of a constant of the project are a counterexample for the model of this run (Flowtract.Verify.postRefutes, runRefutes): the data name declared input tables, and tables of the closure that keep their content between runs, only; the input, with the rows before the run, is one that these tables can hold (Flowtract.Verify.InputRow, the same schema premises as those of the proof goals) and satisfies the stated assumptions the goal of the proposition is stated under (the common assumptions and the individual assumptions of the proposition; for normal execution all stated assumptions); the contracts permit the answers of external processing that the data assume; the formal model permits a run on them that shows what the data say, whatever the answers and days are that the data do not list; and that run violates the statement or can meet the stated error; allowed axioms only. The question is put over the tree of the model of this run and over the tree of the data the verifier read from the constant, which the kernel must find equal to the tree of the constant itself (Flowtract.Verify.certPostRefutes and certRunRefutes, equivalent to the refutation by certPostRefutes_iff and certRunRefutes_iff), so the data printed in a report are the data the theorem is about. A candidate for which any of this is not confirmed is reported as not confirmed and is not a counterexample. A counterexample is one in the formal model: nothing was run on BigQuery, the model permits every behaviour the documented semantics and the contracts do not exclude, and a run it permits need not occur on a real system; the choices of the engine in the presented run (the order in which rows are seen, the rows computed early) are part of the proof and are not reported. Where the data of a failing run state a cause (the node, the place in its query, the row, the kind of the error), that cause is part of the proposition the kernel confirmed (Flowtract.Verify.Counterexample.CauseHolds) and is reported as confirmed: it is one cause that exists in the formal model, never shown to be the only one. Where the data state no cause, the kind of the error is confirmed and no place is. That complete input tables of the formal model exist for the input of a confirmed counterexample — every declared table with every declared column — is a theorem of the specification (Flowtract.Verify.confirmed_counterexample_realizable). What is known of the resolved statements depends on the run. A result, conditions evaluated where the query has them: " ++ inSqlSuccess ++ " A run-time error, conditions evaluated where the query has them: " ++ inSqlFailure ++ " Any other run: " ++ inSqlEarly ++ " The theorem says nothing about a real environment, and the contents of the columns outside the value model are abstract in the model. Proofs and counterexamples speak about the same contents of the declared input tables (Flowtract.Verify.admissible_data). In machine-readable documents every INT64 value is a text of decimal digits with its type beside it, never a JSON number. " ++ droppedRowLimit ++ " Trusted as for a proof: the kernel, the loading of the compiled modules, and the code of the verifier that reads the data, writes their tree as a literal, puts the question and records the answer.",
-    "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
-    "The stated assumptions, the declared schemas of the external input tables, and the columns the SQL gives a table that keeps its content between runs are premises of the proofs. Of such a table the premise is only that its rows, if it is there before the run, have these columns with these types, that an array in them is not NULL and has no NULL element, and that they hold no FLOAT64 -0.0; no NOT NULL and no length is assumed of them. Of a declared schema the premises are: the columns of the value model with their types; that a column with the mode REQUIRED holds no NULL, and neither does a REQUIRED field of a STRUCT that is there; and that there is no NULL array, no array with a NULL element and no FLOAT64 -0.0. The last three rest on what BigQuery documents about stored tables: writing a NULL array stores an empty one, writing an array with a NULL element fails, and -0.0 cannot be stored. They are premises about the external input tables and about the rows that a table which keeps its content has before the run, and about nothing else. The results of upstream nodes, logical views and intermediate values get no such premise. If an external input is in fact a view, its arrays may be NULL or have NULL elements and its FLOAT64 values may be -0.0, and that this is not so has to be confirmed. Flowtract generates them from the declaration, and the author states nothing twice. For a REQUIRED column outside the value model (a type without value semantics, a collation) no such premise is stated, and none is needed, because no converted statement reads it. A constraint that BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY) is never a premise unless it is stated as an assumption. The columns of intermediate tables and of the target are never taken as REQUIRED. That they hold in a real environment is confirmed outside Flowtract (they are listed in the report as outside premises and as assumptions needing outside confirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
-    "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, that nothing outside the dependency closure writes the tables, that the external input tables keep their rows during a run, and that the framework sends exactly the statements Flowtract writes is not established.",
-    "The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, the reading of the Lean environment it is computed from, and the hash function, are trusted.",
-    "The identification of the specification, of statements, assumptions and proofs is computed from the compiled project by the verifier; it identifies what was checked and manages no versions. The report is computed from the target, the columns and the declared tables of the named statements and assumptions; their propositional content is read by the Lean kernel only.",
-    "A file in the output directory is replaced without --overwrite only when it is a file Flowtract generated and nobody has changed since: the first line of the generated goals module, of the work package, of the instruction text and of a saved verification result carries the SHA-256 of all the rest of the file, and a file whose first line is not that line for its present content is left as it is. So a change you make to a generated file is not overwritten unless you ask for it (or write the hash of the changed text into the first line yourself)." ]
+def trustTitled : List (String × String) :=
+  [ ("The Lean kernel, and the three axioms a proof may use",
+      "A proposition is reported as proved when the Lean kernel accepted a theorem of the project as a proof of the goal generated in this run from the model of the given compiled artifacts, and the theorem depends on no axiom other than propext, Classical.choice and Quot.sound. The goal is built by the verifier from the translation of this run, never read from a generated file: a proof made for another model, another statement or other assumptions is not accepted. What the kernel is asked is stated over a certificate of the model: the verifier writes the model of this run, with all its cases (each table that keeps its content between runs is there or not before the run, a full refresh is asked for or not), a second time as a tree of numbers, texts and lists (Flowtract.Verify.Program.toTree, a definition of the specification that is proved to determine the model, Program.toTree_injective), the kernel must accept that the model term the verifier built has exactly this tree, and for every theorem the kernel must accept that it proves the goal for every model with this tree (Flowtract.Verify.certPost and its siblings; equivalent to the goal of the model by the theorem certPost_iff). So the correctness of the large model term the verifier builds is not trusted: a wrong term is either rejected by the kernel, which ends the run as a failure, or cannot make the kernel accept a proof for another model. In the same way the kernel must find the requirement systems and the evidence, as the constants of the project define them, equal to what the verifier read from them (Flowtract.Spec.systemsTree, evidenceTree; for the requirement systems equal up to the texts written for people — titles, purposes, the words of conditions, descriptions —, which the verifier does not certify and which change no verdict and no exit code: Flowtract.Verify.outcome_of_systemTree; a title, purpose or condition text is shown in this report only where it is written as a text literal), and the data it read of the contracts of external processing equal to those of the constant the goals refer to, with no two contracts for one callee and with every query of the closure well typed under them (Flowtract.Verify.certDeclared), and the declarations of the external input tables, as the constant of schemas of the project defines them, equal to what the verifier read from it (Flowtract.Verify.schemasTree), of which every input table in the goals must be the one declaration of that table (Flowtract.Verify.verified_schemas); otherwise the run ends as a failure. Trusted: the Lean kernel and toolchain and the loading of the compiled modules of the project; the compiled code of the verifier that computes the tree of the model of this run and writes it as a literal (numerals, string literals and list constructors only); that naming a constant of the project by its name (the statements, the assumptions, the theorems, the constants of the systems and of the evidence) refers to that constant; and the code of the verifier that puts these questions to the kernel and records the answers (the second check of every theorem and of what it depends on, the collection of axioms)."),
+    ("That the reading and copying of the Lean project yields its sources as they were at one moment",
+      "The requirement system, the statements, the assumptions, the evidence and the proofs are read from the compiled modules of the Lean project. In every run Flowtract takes the lock of its build area (waiting while another run of the project is going on), then takes a copy of the sources as they are at that time and has lake build that copy, in its own build area inside the project (the directory .flowtract/build; the build directory .lake/build of the user is neither read nor changed). Copied are the files of the project directory and of the directory of every package that the manifest of the project (lake-manifest.json) names by a local path, directly or through another package, without their directories .lake, .flowtract and .git; a package named by a local path is copied wherever its directory lies, also inside the packages directory of the project. Inside these directories no link is followed: a symbolic link or a junction there that leads to a file or a directory ends the run as unusable input, and a link that leads nowhere is left out. Links at or above the paths the caller names (the project directory, every path of a compiled artifact) and above the directory of a package named by a local path are followed: after the run has the lock all these paths are resolved in one step, before anything is read, and for each the entries on the way to it are taken (of a link: which entry it is, its times and its target; of any other entry: which entry it is); they are taken again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began, or a way through a link that Flowtract cannot take itself, ends the run as unusable input. The compiled Dataform or dbt artifacts of the run are read in the same two passes as the sources. Every file, of the sources and of the artifacts, is read a second time after all were read once, and at both readings Flowtract takes what the file system says about the file and about its directory (which file it is, its size, the times of its last change); the run ends as unusable input unless the bytes and these facts agree between the two readings. Shown by this, when it succeeds: every file had the same bytes at two readings, was the same file with the same size and the same times of its last change at both, and all first readings came before all second readings. Not shown: that no program wrote in between. In particular a write through a memory mapping is not seen (on Windows it changes neither time of the file while the mapping is open; on Linux the times are set only when the changed pages are written back): a program that changes a file through a mapping and changes it back between the two readings can make the run take a content that did not exist at one moment. With that limit, what is verified is one consistent content of the sources and of the artifacts together, the one of a moment after the run took the lock: a source that is edited while the run goes on changes nothing of that run, and the identification of the specification in this report is computed from what was compiled of the copy. The copy is built in two phases: first the modules of the specification (the modules flowtract.toml names under [verify] specification, with the modules they import), without the proofs; then the modules of the proofs. Nothing an earlier run compiled of the modules of the project itself or of a package named by a local path is used again: at the start of every run, under a lock that one run holds at a time, the build directory of the area is removed, and these modules are compiled from the copy of their sources in a directory of the run that is new and empty, so that a change of a source, or of a file inside the project or inside such a package that a source reads while it is compiled, is judged by the run that follows it. In every run the goals are generated anew and the kernel is asked about every theorem. The lake processes of the run are given a directory that is new and empty as their artifact cache. Not copied and used as lake finds them: the packages the manifest names at a fixed revision of a repository (Mathlib for example), each in its own directory of the packages directory of the project, and the formal package of Flowtract; lake builds a module of them again only when it finds it out of date. Every loaded module that has the name of a module of the formal package must be, wherever it was read from, the compiled module this tool was built with (compared by the size and a 64-bit hash of the file), and a package that the project names by a local path under the name of the formal package must hold no other module and must not name an output directory of its own; otherwise the run ends as unusable input. The modules flowtract.toml names and the modules that define the requirement systems, the statements, the assumptions and the evidence must be read from the build of the copy of the project, and every other module that is not of the Lean distribution from the directory of the run or from one of the places that are used as found; a run in which a module is read from elsewhere ends as unusable input before anything is judged."),
+    ("That the program which judges reads the specification that was built before the proofs",
+      "The requirement system, the statements and the assumptions are read only from modules of the first phase: a run ends as unusable input if one of them is defined in a module that was built with the proofs, or if the specification imports a module of the proofs or the generated goals module. What is judged is bound to the first phase by content, inside the program that judges. After the first phase, before any module of the proofs is compiled, the verifier loads the compiled specification and computes an identification (SHA-256) of the declarations it has loaded: the constant of the requirement systems, every statement and assumption the systems name, the definitions of the proof goals and of the semantics, and every declaration of the project, of the formal package and of any other package the project requires that these refer to through types, bodies of definitions and constructors, so that a change of a definition the specification depends on changes the identification (a declaration of the Lean distribution enters with its name, kind and type, not its body). After the proofs were built, the verifier that judges loads the modules into memory of its own, which is not shared with the files (it checks that the Lean runtime says so), computes the same identification from what it has loaded, and ends the run as unusable input unless it is the one of the first phase. The goal terms, the comparison of types, the second check by the kernel and the collection of axioms read that same loaded content, and the run ends as a failure if a constant of the goal terms is outside the identification. So a compiled file of the specification that is changed after the first phase, whether it is left changed or put back, either changes the declarations the judging program has loaded, which ends the run, or does not, and then takes no part. In addition the SHA-256 of every compiled file read as the specification is recorded after the first phase and compared after the proofs were built and after the verifier has answered; this sees a file that is left changed early and is not what the statement above rests on. The evidence only names theorems, and a theorem is checked again by the kernel wherever it is defined. A proof file does not supply or replace the statement it is checked against by what it defines or by changing compiled files of the specification while it is built, except by the means stated next."),
+    ("The code of the project and of its packages, which runs without a sandbox, and the programs of this machine",
+      "Building a Lean project runs code of the project with the rights of the caller: its lakefile, and macros, elaborators and commands such as #eval in its source files, also in a proof file. Flowtract does not restrict what that code does (there is no sandbox; an isolated environment for Lean code that is not trusted is the responsibility of the user). Flowtract presupposes a normal development environment; deliberate tampering by another program, a tampered tool, package or toolchain and malicious code of the project or of a package it requires are a trust boundary. Not excluded, and each able to make a run report a verification that the sources do not support: a program that is already running when the run begins (left by an earlier run, by an earlier build of the project or by anything else) and changes compiled files while the first phase is built or identified, since the identification then describes the changed specification; code of the lakefile or of the specification modules themselves, which runs in the first phase; code that changes the executables of Flowtract, the Lean toolchain with its compiled modules, lake, or the memory of a running program of the run. The identification binds the judgement to what the first phase gave; it does not show that the first phase gave the compilation of the sources."),
+    ("The build tool lake, the Lean compiler, and the program code that copies and compares the sources",
+      "Trusted in addition: the build tool lake and the Lean compiler, that is, that the compiled files of the first phase are the compilation of source files, and of the source files the reader takes for the sources of the project; for the compiled modules of a package at a fixed revision, which is used as found, also that lake builds a module again when its source or what it imports has changed (lake does not see a file that a source of such a package reads while it is compiled). Trusted as program code that is proved nowhere: the copying of the sources and the comparison that shows the copy to be the content of one moment (not seen: a file that is changed and changed back between the two readings through a memory mapping, or by a program that also sets the times of the file back; a link on the way to a named path that is pointed elsewhere and pointed back in quick succession between the two times the way is looked at (on Windows the change time of a junction follows such a change with a lag); a directory on the way to a named path that is no link and is exchanged by renames for another one and exchanged back between the two times the way is looked at; a change on a file system that does not keep which file a file is and when it was changed, or whose clock differs from the clock of this machine), the manifest written for the copy, and the lock. Which files lake compiles is what the lakefile of the project, and of a package it requires, says; in the lakefile.toml of the copy of the project and of a copied package Flowtract takes out the keys of the output directories (buildDir, leanLibDir, nativeLibDir, binDir, irDir) and sets, for the project, the directory of the fetched packages, and changes nothing else. Not covered by the copy: a file outside the project directory and outside the directories of the copied packages that a lakefile names as a source or that a source reads while it is compiled by an absolute path or by a path that leaves its package; such a file is read where it is, at the moment the build reads it. A package named by a local path that is configured by a lakefile written in Lean, or for which the manifest names another configuration file than lakefile.toml, is outside the supported range: the run ends before anything is built."),
+    ("The compiled modules of packages at a fixed revision, which are used as found",
+      "The compiled modules of the packages that are used as found — the packages the manifest of the project names at a fixed revision of a repository, Mathlib for example, and the formal package of Flowtract, which is part of the tool and which a project names by a local path — are the files lake resolves for the project: before lake is started, Flowtract reads from the files of the repository of a package at a fixed revision that it is a repository of its own at the revision the manifest names, and asks git, where git can be started, whether the repository it works on there is that one and none above it (local changes in a checkout are not looked for), lake is told where they are and fetches and checks out none (nor does it download the compiled release of a package whose own lakefile asks for one), lake builds their modules in their own directories when it finds them out of date, the run does not build them from nothing, and the bytes of the modules of a package at a fixed revision are compared with nothing. Of the formal package, when the project names it by a local path, every compiled module the project loads must have the size and the 64-bit hash (the hash function of the Lean runtime, which is not a cryptographic hash) of the compiled module this tool was built with, and a module the tool does not have is refused: the name of the package identifies nothing, and a formal package that was changed and compiled again is not used. That comparison is program code of the verifier; it reads the file again after the module was loaded, it does not withstand a file constructed to have the same size and hash, and it is not made for a formal package that a project obtains as a package at a fixed revision. How a package was fetched and built is outside Flowtract. Checked of them: the declarations that the semantics digest covers are compared with the ones of this tool; every declaration a theorem or a goal refers to is checked again by the kernel (which shows that it is well typed, not that it is the compilation of its source), and every axiom a theorem reaches, in whatever package, is collected, so that a proof resting on an axiom other than the permitted three is not accepted; and those of their declarations that the specification and the proof goals refer to are part of the identification described above and of the identification of the requirement system, so that a change of a definition the specification depends on changes them, and a change during the run, after the first phase, ends the run. Not detected: a compiled module of a package at a fixed revision that was altered before the run, unless its declarations covered by these identifications differ. Such a module can change what the source files of the project mean when they are compiled — an added macro, notation, elaborator, instance or coercion can make the compiled requirement another one than its source text says — and it can give a declaration that the identifications do not cover another content than its source."),
+    ("The Lean distribution, whose content is compared with nothing",
+      "The Lean distribution is the one the toolchain selection of the project names; the version and the source revision written in its compiled files must be those of the Lean this tool was built with, and its content is not compared with anything."),
+    ("What a proved goal says of the SQL of this run, and which failures it does not speak about (quotas, permissions and the like)",
+      "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.verified_run; Flowtract.Verify.verified_core states the same of the formal model alone): for every day of the run and every external processing that satisfies the contracts, on all input tables that have the declared columns and conform to the declared schemas, from every state before the run (each table that keeps its content between runs is absent, or holds any rows of the columns the SQL gives it), whether or not a full refresh is asked for where the project permits one, as long as the input tables and that state satisfy all the stated assumptions, and provided that the measured sizes fit INT64 and that the moments at which the SQL asks for the current time are from the year 2000 to the year 2099 and follow the order of the run, where that is a listed premise, the formal model has a run that succeeds and none that can fail; every run that the resolved statements read from the analyzer's answers permit succeeds; and what it leaves in the target satisfies the statement of every postcondition proposition. That the resolved statements permit such a run at all is a theorem, too (Flowtract.Verify.verified_run_exists). The only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above. Normal execution is a statement about the formal SQL semantics: failures that semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job) are not excluded by it."),
+    ("What a contract leaves open is assumed nowhere, and the real processing is confirmed outside",
+      "A contract of external processing is a declaration of the project, never a fact Flowtract looked at. A result that rests on a contract holds for every behaviour the contract permits, and for the real processing only if that satisfies the contract. What a contract does not say is assumed nowhere: not that the same input gives the same answer, not the absence of NULL, not a number of rows, not the absence of failure. That one external processing can satisfy the contracts, together with all other premises, is part of the satisfiability theorem of the evidence; that the real one does is confirmed outside Flowtract."),
+    ("The premises of a proof that its author did not write: they come from the schemas, the SQL, the contracts, the environment and the moment of the run",
+      "The premises of a proof have six origins, and the report names the one of each: the author of the requirements, the declared schema of an input table, the columns the SQL gives a table that keeps its content between runs, the capacity of the execution environment, the moment of the run, and a contract. The two about the execution environment are generated by Flowtract, from a closed list, and only where the SQL needs them: where it measures the size in question, that a number of rows, a row number or a length is within INT64 (Flowtract.GoogleSql.Core.SizeKind); where a statement uses the current date or time, that such statements and the one that makes the target begin from 2000-01-01 on and before 2100-01-01 (UTC), and in the order of the run: a statement not before an earlier one of its node, nor before one of a node its node reads (Flowtract.GoogleSql.Core.MomentsFit). The second says nothing about dates and times in the input data. Flowtract never generates that a division by zero, an overflow of a sum or another error does not occur."),
+    ("That Dataform runs no node that depends on a failed assertion; that an assertion holds is assumed nowhere",
+      "A dependency on a Dataform assertion decides the order of the run only. That an assertion holds is no premise and no conclusion of a proof. When an assertion fails, Dataform does not run the nodes that depend on it, and their tables stay as they were; normal execution does not say that this does not happen."),
+    ("That the assumptions can hold together also for input tables with rows, where the report does not say so",
+      "What the satisfiability theorem shows about the rows of the input tables is reported per proposition as far as the theorem states it (Flowtract.Verify.satShown). It decides nothing: assumptions that only empty tables satisfy are accepted, and a proof under them says nothing about tables with rows."),
+    ("That a confirmed counterexample also happens on BigQuery: it is a run of the formal model",
+      "A proposition is reported as counterexample only when the Lean kernel accepted a theorem of the project as a proof that the data of a constant of the project are a counterexample for the model of this run (Flowtract.Verify.postRefutes, runRefutes): the data name declared input tables, and tables of the closure that keep their content between runs, only; the input, with the rows before the run, is one that these tables can hold (Flowtract.Verify.InputRow, the same schema premises as those of the proof goals) and satisfies the stated assumptions the goal of the proposition is stated under (the common assumptions and the individual assumptions of the proposition; for normal execution all stated assumptions); the contracts permit the answers of external processing that the data assume; the formal model permits a run on them that shows what the data say, whatever the answers and days are that the data do not list; and that run violates the statement or can meet the stated error; allowed axioms only. The question is put over the tree of the model of this run and over the tree of the data the verifier read from the constant, which the kernel must find equal to the tree of the constant itself (Flowtract.Verify.certPostRefutes and certRunRefutes, equivalent to the refutation by certPostRefutes_iff and certRunRefutes_iff), so the data printed in a report are the data the theorem is about. A candidate for which any of this is not confirmed is reported as not confirmed and is not a counterexample. A counterexample is one in the formal model: nothing was run on BigQuery, the model permits every behaviour the documented semantics and the contracts do not exclude, and a run it permits need not occur on a real system; the choices of the engine in the presented run (the order in which rows are seen, the rows computed early) are part of the proof and are not reported. Where the data of a failing run state a cause (the node, the place in its query, the row, the kind of the error), that cause is part of the proposition the kernel confirmed (Flowtract.Verify.Counterexample.CauseHolds) and is reported as confirmed: it is one cause that exists in the formal model, never shown to be the only one. Where the data state no cause, the kind of the error is confirmed and no place is. That complete input tables of the formal model exist for the input of a confirmed counterexample — every declared table with every declared column — is a theorem of the specification (Flowtract.Verify.confirmed_counterexample_realizable). What is known of the resolved statements depends on the run. A result, conditions evaluated where the query has them: " ++ inSqlSuccess ++ " A run-time error, conditions evaluated where the query has them: " ++ inSqlFailure ++ " Any other run: " ++ inSqlEarly ++ " The theorem says nothing about a real environment, and the contents of the columns outside the value model are abstract in the model. Proofs and counterexamples speak about the same contents of the declared input tables (Flowtract.Verify.admissible_data). In machine-readable documents every INT64 value is a text of decimal digits with its type beside it, never a JSON number. " ++ droppedRowLimit ++ " Trusted as for a proof: the kernel, the loading of the compiled modules, and the code of the verifier that reads the data, writes their tree as a literal, puts the question and records the answer."),
+    ("That the requirements are the right ones, and that their Lean statements say what was intended: people judge it",
+      "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it."),
+    ("That the real input tables and existing tables are as declared or derived, views among the inputs included",
+      "The stated assumptions, the declared schemas of the external input tables, and the columns the SQL gives a table that keeps its content between runs are premises of the proofs. Of such a table the premise is only that its rows, if it is there before the run, have these columns with these types, that an array in them is not NULL and has no NULL element, and that they hold no FLOAT64 -0.0; no NOT NULL and no length is assumed of them. Of a declared schema the premises are: the columns of the value model with their types; that a column with the mode REQUIRED holds no NULL, and neither does a REQUIRED field of a STRUCT that is there; and that there is no NULL array, no array with a NULL element and no FLOAT64 -0.0. The last three rest on what BigQuery documents about stored tables: writing a NULL array stores an empty one, writing an array with a NULL element fails, and -0.0 cannot be stored. They are premises about the external input tables and about the rows that a table which keeps its content has before the run, and about nothing else. The results of upstream nodes, logical views and intermediate values get no such premise. If an external input is in fact a view, its arrays may be NULL or have NULL elements and its FLOAT64 values may be -0.0, and that this is not so has to be confirmed. Flowtract generates them from the declaration, and the author states nothing twice. For a REQUIRED column outside the value model (a type without value semantics, a collation) no such premise is stated, and none is needed, because no converted statement reads it. A constraint that BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY) is never a premise unless it is stated as an assumption. The columns of intermediate tables and of the target are never taken as REQUIRED. That they hold in a real environment is confirmed outside Flowtract (they are listed in the report as outside premises and as assumptions needing outside confirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it."),
+    ("That the compiled artifacts are what production runs, and the other facts about production that are not established",
+      "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, that nothing outside the dependency closure writes the tables, that an external input keeps its rows while one statement reads it (a MERGE and its subqueries are one statement), and that the framework sends exactly the statements Flowtract writes is not established."),
+    ("That the digest which identifies the formal semantics is computed correctly",
+      "The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, the reading of the Lean environment it is computed from, and the hash function, are trusted."),
+    ("That the identifications of specification, statements, assumptions and proofs are computed correctly",
+      "The identification of the specification, of statements, assumptions and proofs is computed from the compiled project by the verifier; it identifies what was checked and manages no versions. The report is computed from the target, the columns and the declared tables of the named statements and assumptions; their propositional content is read by the Lean kernel only."),
+    ("That a generated file whose first line fits its content was not changed by you",
+      "A file in the output directory is replaced without --overwrite only when it is a file Flowtract generated and nobody has changed since: the first line of the generated goals module, of the work package, of the instruction text and of a saved verification result carries the SHA-256 of all the rest of the file, and a file whose first line is not that line for its present content is left as it is. So a change you make to a generated file is not overwritten unless you ask for it (or write the hash of the changed text into the first line yourself).") ]
+
+/-- 意味: 検証の信頼境界の文の全文。 -/
+def trustStatements : List String := trustTitled.map (·.2)
 
 /-- What a proved postcondition does not say; written next to every proposition of the
 kind `post` that is reported as proved.
@@ -605,14 +628,14 @@ def keptTypes (t : Schema.Table) : List String := (modelColumns t).map (·.2.tex
 
 /-- 意味: ノードの出力の列の名前（変換が導出したもの）。ノードが無ければ空。 -/
 def nodeColumns (i : Input) (node : String) : List String :=
-  match i.translation.nodes.find? (·.name == node) with
+  match i.translation.goal.nodes.find? (·.name == node) with
   | some n => n.columns.map (·.1)
   | none => []
 
 /-- 意味: 場合 `p` に実行する文のうち、`node` という名前のテーブルを作る文の、出力の列の名前と型の名前。いくつもの文からなるノードの、途中の
 テーブルにも使える。無ければ空。 -/
 def statementColumns (i : Input) (p : Case) (node : String) : List String × List String :=
-  match (i.translation.trees.nodes p).find? (·.name == node) with
+  match (i.translation.goal.trees.nodes p).find? (·.name == node) with
   | some y => (y.stmt.output.map (·.1), y.stmt.output.map fun c =>
       match GoogleSql.Tree.sqlType c.2.type with | .ok t => t.text | .error _ => "")
   | none => ([], [])
@@ -672,17 +695,17 @@ it matters, and every answer of external processing the run uses; what they do n
 def executionContextText : String :=
   "Execution context: the result shown depends on no day of the run and on no answer of external processing other than those listed with the data; this is part of what the kernel confirmed. The choices of the engine that lead to it (the order in which rows are seen, the rows computed before a condition drops them) are choices the formal model permits; they are in the proof and are not printed here."
 
-/-- The setting of a node is known by its warning (`Adapter.Dbt.expiry_carried`, `Adapter.Dataform.expiry_carried`), a declared table by its declaration. An
-expiration that only a statement of an operation sets is not listed here; the model allows the loss all the same.
+/-- The setting of a node is known by its warning (`Adapter.Dbt.expiry_carried`, `Adapter.Dataform.expiry_carried`), a declared table by its declaration, and an
+expiration that a statement of an operation sets by the translation (`Translate.assembled_fading`).
 
-意味: 閉包が読むか作るテーブルのうち、行が期限で消えると宣言されているものの名前。入力テーブル、期限つきで宣言されていて閉包の文が作るテーブル、期限の設定を持つノードの順。
-行を保存しないビューは含まない。操作の文だけが設定した期限は、ここには挙がらない（モデルは、その行も消えうるとしている）。 -/
+意味: 閉包が読むか作るテーブルのうち、行が期限で消えうるものの名前。入力テーブル、期限つきで宣言されていて閉包の文が作るテーブル、期限の設定を持つノード、
+操作の文が期限を設定したテーブルの順。行を保存しないビューは含まない。 -/
 def expiringTables (i : Input) : List String :=
   let nodes := i.translation.nodes
   let made := nodes.flatMap fun n => n.name :: (n.source.others n.name).map (·.1)
   let set := (i.translation.warnings.filter (·.confirm == Adapter.partitionExpiryPremise)).map (·.node)
   (((i.model.inputs ++ i.declared.filter fun t => made.contains t.table).filter (·.expires.loses)).map (·.table) ++
-    (nodes.filter fun n => set.contains n.name && n.kind != Adapter.kindName .view).map (·.name)).eraseDups
+    (nodes.filter fun n => set.contains n.name && n.kind != Adapter.kindName .view).map (·.name) ++ i.translation.fading).eraseDups
 
 /-- 意味: 行が期限で消えるテーブルがあるとき、反例の実行時の文脈に加える文の前半。後に、テーブルの名前が続く。 -/
 def expiredRowsText : String :=
@@ -740,6 +763,52 @@ def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSq
     [("text", .str (if confirmed then causeScope
       else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact.")), ("namesText", .str namesScope)])
 
+/-- 意味: 反例の実行で、スクリプトの条件の付いた文が実行されたかについての説明。`none` は、分からなかったとき。 -/
+def branchesText (known : Bool) : String :=
+  (if known then "Which statements the run of this counterexample took. Computed by Flowtract from the data, for the run in which the engine makes no choice of its own and which ends as shown; the Lean kernel did not confirm it. "
+    else "Which statements the run of this counterexample took is not known: the run in which the engine makes no choice of its own does not end as shown. ") ++
+    Translate.conditionsText
+
+/-- 意味: 条件のテーブル `flag` で文を行うかどうかを決める、パイプラインのノードの名前。反例の場合の、ノードの文から求める。 -/
+def branchNode (i : Input) (cx : Counterexample) (flag : String) : Option String :=
+  (i.model.nodes.find? fun x => (gateFlags (x.2.closure x.1 (cx.case x.1))).contains flag).map (·.1)
+
+/-- 意味: 条件 1 つについて、反例の実行でどうなったかを述べる言葉。 -/
+def branchLine (i : Input) (cx : Counterexample) (x : String × Option Bool) : String :=
+  (match branchNode i cx x.1 with
+    | some n => n ++ ": "
+    | none => "") ++ match Translate.scriptCondition? x.1, x.2 with
+    | some c, some b => Translate.conditionName x.1 ++ (if b then " was taken: its statements were run" else " was not taken: its statements were not run") ++
+        match c.other, b with
+        | false, true => " (the condition was TRUE)"
+        | false, false => " (the condition was FALSE or NULL, or an enclosing branch was not taken)"
+        | true, true => " (the condition was FALSE or NULL)"
+        | true, false => " (the condition was TRUE, or an enclosing branch was not taken)"
+    | none, some b => Translate.conditionName x.1 ++ (if b then " was TRUE: its statements were run" else " was not TRUE: its statements were not run")
+    | _, none => Translate.conditionName x.1 ++ " was not reached: the run failed before it"
+
+/-- 意味: 反例の実行で、スクリプトの条件の付いた文が実行されたかを述べる項目。条件の付いた文が無ければ、項目も無い。 -/
+def branchFields (i : Input) (cx : Counterexample) : List (String × Json) :=
+  let m := cx.model i.model
+  if (gateFlags m.nodes).isEmpty then [] else
+    let known := cx.branches m
+    [("branches", .obj [("confirmedByKernel", .bool false),
+      ("conditions", match known with
+        | none => .null
+        | some l => .arr (l.map fun x => .obj [("node", optStr (branchNode i cx x.1)),
+            ("condition", ((Translate.scriptCondition? x.1).map fun c => nat c.number).getD .null),
+            ("otherSide", ((Translate.scriptCondition? x.1).map fun c => .bool c.other).getD .null),
+            ("taken", (x.2.map .bool).getD .null), ("text", .str (branchLine i cx x))])),
+      ("text", .str (branchesText known.isSome))])]
+
+/-- 意味: 文の報告での、反例の実行で実行された文の行。 -/
+def branchLines (i : Input) (cx : Counterexample) : List String :=
+  let m := cx.model i.model
+  if (gateFlags m.nodes).isEmpty then [] else
+    match cx.branches m with
+    | none => ["        " ++ branchesText false]
+    | some l => ["        " ++ branchesText true] ++ l.map fun x => "          " ++ branchLine i cx x
+
 def builtinValueLine (x : GoogleSql.Core.BuiltinValue) : String :=
   (match x.node with
     | some n => "in node " ++ n ++ ": "
@@ -764,7 +833,7 @@ def answerJson (x : ExternalAnswer) : Json :=
 意味: 反例の実行が、条件を早く評価することに頼るかどうかを述べた文。頼る場合は、実際の BigQuery で起こるとは限らない理由になる。 -/
 def referenceText : Reference → String
   | .written => "The same is shown by the run that evaluates every condition where the analyzed query has it, and nothing earlier than there. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query. That the run computes the select list for a group or row such a condition drops does not say that BigQuery does: the documentation gives no guarantee either way. In the few statements tried on BigQuery, a division by zero in the select list failed for a row that QUALIFY or ORDER BY … LIMIT drops, and did not fail for a group that HAVING drops. For an error, the claim means: that run has no result, and the error shown is a reason of it."
-  | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, a sum of a part of the rows in an order of adding that the engine chooses (a partial sum can overflow although the whole sum does not), or a subquery or an external call inside an IF, CASE, AND or OR that does not need it. The data do not claim that the evaluation in the written order shows the same; where a subquery or an external call inside an expression fails in the run, such a claim is not accepted. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
+  | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, a sum of a part of the rows in an order of adding that the engine chooses (a partial sum can overflow although the whole sum does not), a subquery or an external call inside an IF, CASE, AND or OR that does not need it, or an argument that the body of a called function does not use. The data do not claim that the evaluation in the written order shows the same; where a subquery or an external call inside an expression fails in the run, such a claim is not accepted. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
 
 /-- 意味: 条件の評価の位置についての主張の、機械可読の名前。 -/
 def referenceCode : Reference → String
@@ -785,6 +854,13 @@ def changeJson (i : Input) (cx : Counterexample) : Json :=
   | some c => .obj [("keptRows", nat c.kept.length), ("added", rowsJson c.added), ("removed", rowsJson c.removed), ("text", .str changeText)]
   | none => .null
 
+/-- 意味: 反例の失敗が、Flowtract がスクリプトから計算したことの確認（`isGuess`）の失敗であるか。`some true` は、述べた原因がそれであること、`some false` は、データが原因を
+述べておらず、モデルにそうしたノードがあるので、そうかもしれないこと。値なしは、そうでないこと。 -/
+def Counterexample.ownCheck (cx : Counterexample) (m : Model) : Option Bool := match cx.shown, cx.reference, cx.cause with
+  | .failure _, .early, some c => if GoogleSql.Core.isGuess c.node then some true else none
+  | .failure _, .early, none => if m.nodes.any (GoogleSql.Core.isGuess ·.1) then some false else none
+  | _, _, _ => none
+
 /-- **The data of a counterexample as a document**: per declared input table the names of
 the columns of the value model and the rows; the days of the run and the answers of external processing it assumes;
 the presented outcome (the output table with the column names of the target, or the error with its place, if stated);
@@ -794,7 +870,7 @@ the note of the author, marked as not checked.
 （対象の列の名前つきの出力のテーブル、またはエラーと、述べていればその場所）。作成者の覚え書き（Flowtract が
 確かめていないことを明記する）。 -/
 def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) : Json :=
-  .obj [("case", if i.model.states.isEmpty then .null else .obj
+  .obj <| [("case", if i.model.states.isEmpty then .null else .obj
       [("tablesThatKeepTheirContent", .arr (i.model.states.map fun t =>
         .obj [("table", .str t.table), ("beforeTheRun", .str (if (cx.case t.table).present then "present" else "absent")),
           ("fullRefresh", .bool (cx.case t.table).refresh)])),
@@ -822,11 +898,14 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
             | none => .null),
           ("causeText", match cx.cause with
             | some _ => .null
-            | none => .str noCauseText)]),
+            | none => .str noCauseText),
+          ("ownCheck", match cx.ownCheck (cx.model i.model) with
+            | some b => .obj [("certain", .bool b), ("text", .str (ownCheckText b))]
+            | none => .null)]),
     ("evaluation", .obj [("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
       ("text", .str (referenceText cx.reference))]),
     ("authorNote", .obj [("text", .str cx.note),
-      ("checkedByFlowtract", .bool false)])]
+      ("checkedByFlowtract", .bool false)])] ++ branchFields i cx
 
 /-- What the fact table says is wrong with a counterexample candidate, in words; empty when
 the counterexample is confirmed. A candidate with a problem is **not** a counterexample,
@@ -841,7 +920,9 @@ def candidateProblems (i : Input) (en : Entry) : List String :=
   | some c, some f =>
     let name := "`" ++ f.proof.name.toString ++ "`"
     (if f.counterexample.isSome then [] else
-      ["the data constant `" ++ c.toString ++ "` is not in the compiled project, is not of type Flowtract.Verify.Counterexample, or is not written as a literal (tables, rows, answers and values written out)"]) ++
+      -- the reason the reader gives, where it gives one; else what it can be
+      [if f.unread.isEmpty then "the data constant `" ++ c.toString ++ "` is not in the compiled project, is not of type Flowtract.Verify.Counterexample, or is not written as a literal (tables, rows, answers and values written out)"
+        else "the data of the counterexample could not be read: " ++ f.unread]) ++
     (match f.counterexample.map (unfitColumns i.model) with
       | some (x :: xs) => [unfitText ++ " Columns: " ++
           ", ".intercalate ((x :: xs).map fun y => y.1 ++ "." ++ y.2)]
@@ -902,8 +983,65 @@ def entryJson (i : Input) (en : Entry) : Json :=
 報告で同じ文を使う）。 -/
 def expectedRun : String := "no run of the formal model on an admissible input, with any answers the contracts permit, can meet an error"
 def expectedPost : String := "the table of every successful run on an admissible input satisfies the statement"
+
+/-- 意味: 名前 `n` の要件の文か前提を、人に示す書き方。作成者の題名があれば、題名に続けて、括弧の中に名前。無ければ、名前だけ。 -/
+def titled (i : Input) (n : String) : String := match i.aids.titles.lookup n with
+  | some t => t ++ " (" ++ n ++ ")"
+  | none => n
+
+/-- 意味: 要件の文か前提の一覧を、題名つきで並べた文。 -/
+def titledText (i : Input) (ns : List Lean.Name) : String :=
+  if ns.isEmpty then "(none)" else "; ".intercalate (ns.map fun n => titled i n.toString)
 def reasonRun : String := "on the input below the formal model permits a run that can meet a run-time error"
 def reasonPost : String := "on the input below the formal model permits a successful run whose table does not satisfy the statement"
+
+/-- 意味: 名前 `n` の要件の文が内容を引くテーブルの名前のうちに、定義から読めなかったものがあるか。 -/
+def openNames (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.tablesOpen
+
+/-- 意味: 内容を引くテーブルの名前を、すべては読めなかった要件の文に添える文。 -/
+def openNamesText : String :=
+  "The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write one lookup per table, with the name as a text or texts joined with ++ (not a name taken from a list, a field or an interpolated text)."
+
+/-- 意味: 名前 `n` の要件の文が内容を引くのに、SQL のどの文も読まない、宣言されたテーブル。 -/
+def unreadNames (i : Input) (n : String) : List String :=
+  (i.unread.map (·.table)).filter fun t => i.consts.any fun c => c.name.toString == n && c.tables.contains t
+
+/-- 意味: 読まれないテーブルを引く要件の文に添える文。 -/
+def unreadNamesText (ts : List String) : String :=
+  ", ".intercalate ts ++ ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows."
+
+/-- 意味: 文 `n` に添える、`unreadNamesText` の文。無ければ値なし。 -/
+def unreadNote (i : Input) (n : Option String) : Option String :=
+  let ts := n.elim [] (unreadNames i)
+  if ts.isEmpty then none else some (unreadNamesText ts)
+
+/-- 意味: 要件の文が、SQL の読まないテーブルを引く命題ごとの、`unreadNamesText` の文。`check` が添える。 -/
+def unreadNotes (i : Input) : List String :=
+  i.system.propositions.filterMap fun p => (unreadNote i (some p.statement.toString)).map ("table not read, " ++ p.id ++ ": " ++ ·)
+
+/-- 意味: 要件の文が、複数の読み取りがある入力を、テーブルの名前だけで引く命題ごとの、そのことを述べる文。`instruct` が添える。 -/
+def plainNotes (i : Input) : List String :=
+  let several := i.translation.readings.filter fun x => x.apart && x.several
+  i.system.propositions.filterMap fun p =>
+    let used := several.filter fun x => i.consts.any fun c => c.name == p.statement && c.tables.contains x.table
+    if used.isEmpty then none else
+      some (p.id ++ " looks up " ++ "; ".intercalate (used.map fun x => x.table ++ ", which has several readings (" ++ ", ".intercalate x.names ++ ")") ++
+        ": it can be proved only if it holds whichever reading is meant. If one reading is meant, write its name in the statement.")
+
+/-- 意味: 名前 `n` で書いた入力の内容が、どの文が読んだものか。文ごとに読み取りの名前を分けた入力についてだけ、値がある。`c` は、反例の場合。その場合に、その名前で読む文が無ければ、そう述べる。 -/
+def readBy (i : Input) (c : Case) (n : String) : Option String :=
+  let branch (m : String) : Nat := match i.model.nodes.lookup m with
+    | some (.update u) => if (c m).refresh && u.refresh.isSome then 2 else if (c m).present then 1 else 0
+    | _ => 0
+  (i.translation.readings.filter (·.apart)).findSome? fun x =>
+    if x.table = n && x.several then
+      let happen := ((i.model.amongAt c).lookup n).getD x.names |>.filter fun r => (x.statement branch r).isSome
+      some (if happen.isEmpty then "the plain name; no statement of this case reads the table, so a requirement with this name has to hold for any rows that fit the declaration"
+        else "the plain name; its rows are those of a reading whose statement this run carries out (a statement in a branch that is not taken is none; if none of them is carried out, the rows of any of the readings). The readings of this case: " ++ ", ".intercalate happen)
+    else if x.names.contains n then some ((x.statement branch n).getD "no statement of this case reads the table under this name, so its rows have no influence on the run") else none
+
+/-- 意味: 前提の行に書くテーブル。入力のスキーマの前提は、その入力だけを書く。複数の文が読む入力では、名前の定めがほかのテーブルにもよるが、確認することではない。 -/
+def askedTables (a : AssumptionRow) : List String := if a.origin = some .inputSchema then a.declared.take 1 else a.declared
 
 /-- **A confirmed counterexample in the report**: what is violated (requirement, condition,
 formal proposition), the final table and the tables upstream, the concrete input, the
@@ -924,6 +1062,9 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
     ("conditionLabel", if run then .str runConditionLabel else optStr (t.map (·.label))),
     ("condition", if run then .str runScope else optStr (t.map (·.condition))),
     ("statement", if run then .null else optStr (t.map (·.proposition.statement.toString))),
+    ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
+    ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
+    ("inputsReadBy", .arr (i.model.inputs.filterMap fun x => ((en.fact.bind (·.counterexample)).bind fun cx => readBy i cx.case x.table).map fun y => .obj [("name", .str x.table), ("statement", .str y)])),
     ("refutedGoal", optStr (en.expected.map fun x => match x.proof with
       | .postRefutes s as _ => i.goalLean (.post s as)
       | .runRefutes as _ => i.goalLean (.run as)
@@ -942,7 +1083,7 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
     ("expected", .str (if run || row.key.2 == .success
       then expectedRun
       else expectedPost ++
-        ((t.map fun x => " " ++ x.proposition.statement.toString ++ " (condition: " ++ x.condition ++ ")").getD ""))),
+        ((t.map fun x => ": " ++ titled i x.proposition.statement.toString ++ " (condition: " ++ x.condition ++ ")").getD ""))),
     ("reason", .str (if run || row.key.2 == .success
       then reasonRun
       else reasonPost)),
@@ -1036,8 +1177,22 @@ def coverageLines : Option PreStateCoverage → List String
   | some c => ["      runs covered: where the target is not there before the run, " ++ coverageText c.initial ++
       "; where it is there, " ++ coverageText c.update ++ " (this alone says nothing about what holds after repeated runs)"]
 
+/-- 意味: 閉包に `microbatch` のモデルがあるとき、報告の言う「実行」が何を指すかを述べる行。無ければ空。 -/
+def batchLines (i : Input) : List String :=
+  match Adapter.batchNodes i.translation.warnings with
+  | [] => []
+  | ns => ["      one batch: for " ++ ", ".intercalate ns ++ " a \"run\" in this report is one batch of the dbt strategy microbatch, not one invocation of dbt. One invocation can send several batches, and every batch starts from the rows the batch before it left; what is assumed about the rows before a run has to hold before every batch."]
+
 /-- 意味: 名前 `n` の要件の文か前提の条件が、実行の時点を名指しするか。 -/
 def namesMoment (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.moment
+
+/-- 意味: 名前 `n` の要件の文か前提の条件が時点を名指しする、最終テーブルを作る文のほかの、実行の文の名前。 -/
+def momentsNamed (i : Input) (n : String) : List String := (i.consts.find? (·.name.toString == n)).elim [] (·.moments)
+
+/-- 意味: 報告の行のうち、要件の文か前提 `n` が、どの文の時点を名指しするかを述べるもの。無ければ空。 -/
+def momentsText (i : Input) (n : String) : String :=
+  (if (momentsNamed i n).isEmpty then "" else " Statements of the run whose moments it names: " ++ ", ".intercalate (momentsNamed i n) ++ ".") ++
+    if i.consts.any fun c => c.name.toString == n && c.momentsOpen then " Some moment it names could not be read from its definition." else ""
 
 def obligationJson (i : Input) (row : ObligationRow) : Json :=
   let t := findText i.system row.key
@@ -1048,6 +1203,9 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
     ("statement", optStr (t.map (·.proposition.statement.toString))),
     ("statementDigest", .str row.statement),
     ("momentOfRun", if (t.map (·.proposition.statement.toString)).any (namesMoment i) then .str Translate.momentStatementText else .null),
+    ("momentsOfStatements", .arr (((t.map (·.proposition.statement.toString)).elim [] (momentsNamed i)).map .str)),
+    ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
+    ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
     ("coverage", coverageJson row.coverage),
     ("statedAssumptions", .arr (row.assumptions.map refJson)),
     ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
@@ -1136,10 +1294,66 @@ def assumptionScope (i : Input) (row : AssumptionRow) : Option String :=
 def statedBy (i : Input) (name : String) : List String :=
   (i.system.propositions.filter fun p => p.assumptions.any (·.toString == name)).map (·.id)
 
-/-- 意味: 作成者の前提が対象とするテーブルのうち、内容を持ち越すもの。その前提は、これらのテーブルに実行の前からある行について述べる。対象の
-テーブルに限らず、上流のものも入る。 -/
+/-- 意味: 渡された変換の入力 `t`（読み取りの名前なら、その入力。動く時点の過去の版なら、もとのテーブル）に、どれかのノードの前後の文が書くこと。例: 監査の記録のテーブル。ほかの要素も書くテーブルでは、文は、その写しを
+変える。決まった時点の過去の版は、書いても変わらないので、含まない。 -/
+def writesInput (d : Translate.Delivered) (t : String) : Bool :=
+  let v := Translate.inputNamed d.readings t
+  let w := GoogleSql.Tree.current v
+  (v == w || v == w ++ String.ofList GoogleSql.Tree.pastMark) && d.nodes.any fun n => [w, GoogleSql.Tree.copyName w].any fun x => !(Translate.versionsLeft n.name n.source x).isEmpty
+
+/-- **The moments an assumption about a table can be about.**
+
+意味: 行についての前提が述べうる時点。`beforeRun` は、実行の文がまだ書いていない時点（実行の前からある行）、`afterWrite` は、同じ実行のより前の文が書いた後、`perhaps` は、プロジェクトのほかの要素が
+書いた後か前かが分からない時点、`version` は、書いた後か、そうかもしれない時点に、過去の版を読むこと。 -/
+inductive RowsAt where
+  | beforeRun
+  | afterWrite
+  | perhaps
+  | version
+  deriving DecidableEq, Repr
+
+/-- 意味: 渡された変換で、名前 `t` の指しうる読み取りの、時点と、文の場所（`Translate.readerText`）。`t` が読み取りの名前でも、入力でもなければ、実行の前だけで、場所は空。 -/
+def readsAt (d : Translate.Delivered) (t : String) : List (RowsAt × String) :=
+  let v := Translate.inputNamed d.readings t
+  match Translate.writtenBefore d.readings t with
+  | [] => [(.beforeRun, "")]
+  | ws => (ws.map fun w =>
+      (if w.2.before || w.2.open? then if GoogleSql.Tree.current v != v then .version else if w.2.before then .afterWrite else .perhaps else .beforeRun, w.1)).eraseDups
+
+/-- 意味: `readsAt` の時点だけ。 -/
+def rowsAt (d : Translate.Delivered) (t : String) : List RowsAt := ((readsAt d t).map (·.1)).eraseDups
+
+/-- **The name of a table in the text for one moment.** One name can stand for a reading before a write and one after it, for example in the creation and in the update of a node: then the
+readings that are meant are named.
+
+意味: 時点 `k` についての文で、`t` を呼ぶ名前。`t` の読み取りの時点が 1 つなら、名前だけ。いくつかあれば、その時点の読み取りの場所を添える。例: `p.log.runs [query 2 of p.mart.m (update)]`。 -/
+def nameAt (d : Translate.Delivered) (k : RowsAt) (t : String) : String :=
+  if (rowsAt d t).length ≤ 1 then t else t ++ " [" ++ ", ".intercalate (((readsAt d t).filter (·.1 == k)).map (·.2)) ++ "]"
+
+/-- 意味: 時点ごとの、前提に添える文。 -/
+def RowsAt.text : RowsAt → String
+  | .beforeRun => Translate.stateBeforeRunText
+  | .afterWrite => Translate.stateAfterWriteText
+  | .perhaps => Translate.statePerhapsWrittenText
+  | .version => Translate.statePastVersionText
+
+/-- 意味: 前提の述べる時点 `xs` と、時点ごとのテーブルから、添える文を作ったもの。時点が 1 つなら、その文だけ。いくつかあれば、文ごとに、それがどのテーブルについてのものかを先に言う。 -/
+def statesText : List (List String × RowsAt) → String
+  | [x] => x.2.text
+  | xs => " ".intercalate (xs.map fun x => "About " ++ ", ".intercalate x.1 ++ ": " ++ x.2.text)
+
+/-- 意味: 作成者の前提が対象とするテーブルのうち、内容を持ち越すものと、パイプラインの文が書く入力。その前提は、これらのテーブルに実行の前からある行か、同じ実行の文が
+書いた後に見つかる行（`rowsAt`）について述べる。対象のテーブルに限らず、上流のものも入る。 -/
 def stateTables (i : Input) (row : AssumptionRow) : List String :=
-  if row.origin = some .author then row.declared.filter fun t => i.model.states.any (·.table == t) else []
+  if row.origin = some .author then row.declared.filter fun t => i.model.states.any (·.table == t) || writesInput i.translation t else []
+
+/-- 意味: `stateTables` のテーブルを、前提の述べうる時点ごとに分けたもの。時点がいくつかありうるテーブルは、そのどれにも、文の場所を添えて入る（`nameAt`）。 -/
+def stateGroups (i : Input) (row : AssumptionRow) : List (List String × RowsAt) :=
+  ([RowsAt.beforeRun, .afterWrite, .perhaps, .version].map fun k =>
+    (((stateTables i row).filter fun t => (rowsAt i.translation t).contains k).map (nameAt i.translation k), k)).filter fun x => !x.1.isEmpty
+
+/-- 意味: `stateTables` があるときに、前提に添える文。どの時点の行についての前提かを、時点ごとに、テーブルを挙げて述べる。 -/
+def stateText (i : Input) (row : AssumptionRow) : String := statesText (stateGroups i row)
 
 /-- 意味: まとめに載る命題 1 件。範囲と、使う前提のうち「実行の前の行」についてのもの（`about` に入るもの）の名前。 -/
 def coveringJson (about : List (String × Digest)) (x : CoveringRow) : Json :=
@@ -1160,10 +1374,11 @@ def assumptionJson (i : Input) (row : AssumptionRow) : Json :=
   .obj [("name", .str row.assumption.1), ("digest", .str row.assumption.2),
     ("origin", optStr (row.origin.map originName)), ("scope", optStr (assumptionScope i row)),
     ("statedForPropositions", strs (statedBy i row.assumption.1)),
-    ("tables", strs row.declared), ("about", optStr (row.about.map aboutName)),
+    ("tables", strs (askedTables row)), ("about", optStr ((if row.origin = some .inputSchema then some .otherInputs else row.about).map aboutName)),
     ("stateBeforeRun", if (stateTables i row).isEmpty then .null else
-      .obj [("tables", strs (stateTables i row)), ("text", .str Translate.stateBeforeRunText)]),
+      .obj [("tables", strs (stateTables i row)), ("text", .str (stateText i row))]),
     ("momentOfRun", if namesMoment i row.assumption.1 then .str Translate.momentAssumptionText else .null),
+    ("momentsOfStatements", .arr ((momentsNamed i row.assumption.1).map .str)),
     ("use", .str (useName row.use))]
 
 /-- The two kinds of stated assumptions; written in the report and in the work package.
@@ -1174,17 +1389,15 @@ def statedKindsText : String :=
 
 /-- 意味: 内容を持ち越すテーブルの、期待するスキーマを述べる文。実際のテーブルのスキーマは読んでいない。 -/
 def existingSchemaText (e : Pipeline.ExpectedTable) : String :=
-  "Where the table " ++ e.table ++ " exists before the run, it is a table with exactly these columns in this order: " ++
-    ", ".intercalate (e.columns.map fun c => c.name.getD "(unnamed)" ++ " " ++ c.type.text) ++
-    ". " ++ Translate.existingColumnsText
+  Translate.existingLead e.table (", ".intercalate (e.columns.map fun c => c.name.getD "(unnamed)" ++ " " ++ c.type.text)) ++ Ask.full Translate.existingAsks
 
 def premiseJson : OutsidePremise → Json
   | .noInterference tables =>
     .obj [("kind", .str "noInterference"), ("tables", strs tables),
-      ("text", .str "Nothing outside the dependency closure (other actions, hooks, other projects, manual changes) writes these tables between the statements of the run.")]
+      ("text", .str Adapter.noInterferencePremise)]
   | .standardUpdate =>
     .obj [("kind", .str "standardUpdate"),
-      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, a table that keeps its content is updated by the statements shown for its case, and a logical or materialized view is created with the query of its node.")]
+      ("text", .str Adapter.standardStatementsPremise)]
   | .existingSchema e =>
     .obj [("kind", .str "existingSchema"), ("table", .str e.table),
       ("columns", .arr (e.columns.map fun c => .obj [("name", optStr c.name), ("type", .str c.type.text)])),
@@ -1194,25 +1407,16 @@ def premiseJson : OutsidePremise → Json
       ("columns", .arr (t.columns.map Schema.Column.toJson)),
       ("text", .str (Translate.inputSchemaStatement t))]
 
-/-- What the premise about the validity of the SQL does not contain; written after it.
-
-意味: SQL の有効性の前提に含まれないこと。その前提の直後に書く文。入力データに依存する実行時エラーが
-起こらないことは、外部の前提ではなく、正常実行の命題として証明する対象である。形式意味論が持たない
-失敗は、その証明の範囲外である。 -/
-def runErrorsStatement : String :=
-  "That the compiled SQL is valid in BigQuery does not include that it runs without an error that depends on the input data (an overflow, a failing function call): that is not a premise but the proposition of normal execution, which is proved or reported as not proved in this report, under the stated assumptions and within the formal SQL semantics. Not covered by that proposition and not confirmed by Flowtract: failures the formal semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job)."
-
-/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、入力テーブルの行が実行の間に変わらないこと、SQL が BigQuery で有効で
-あること、その有効性に含まれないこと、閉包が呼ぶ外部の処理の契約、Flowtract が生成した実行環境の容量と実行の時点の前提とそのもとになったノード、
+/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、1 つの文が何度も参照する入力テーブルの行がその文の間は変わらないこと、SQL が BigQuery で有効で
+あること、閉包が呼ぶ外部の処理の契約、Flowtract が生成した実行環境の容量と実行の時点の前提とそのもとになったノード、
 読み取りの前提の文。 -/
 inductive PrintedPremise where
   | premise (p : OutsidePremise)
   | sqlValidity
-  | sqlValidityScope
   | contract (constant : String) (reader : Option String) (c : ContractDecl)
   | environment (k : SizeKind) (nodes : List String)
   | clock (nodes : List String)
-  | reading (text : String)
+  | reading (text : String) (nodes : List String)
   | statementSuccess (node text : String)
   | inputsUnchanged (tables : List String)
   | rowsVisible (tables : List String)
@@ -1221,41 +1425,45 @@ inductive PrintedPremise where
 def generatedPremises (T : Translate.Delivered) : List PrintedPremise :=
   T.premises.map (fun p => .environment p.1 p.2) ++ if T.clockNodes.isEmpty then [] else [.clock T.clockNodes]
 
-/-- That the external inputs keep their rows during a run: a premise where a run sends more than one statement over them, that is, where
-it builds a table. A closure of views is evaluated by one statement.
+/-- That an input keeps its rows during a statement: a premise only of the inputs that one statement refers to more than once.
 
-意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという前提。閉包がテーブルを作り、外部の入力テーブルを持つときだけある。
-閉包の操作が残すテーブルは、入力ではないので、挙げない。 -/
+意味: 1 つの文が 2 度以上参照する入力の行が、その文の中で同じであるという前提。そのような入力が無ければ、無い。文と文の間に入力が変わることは、モデルに含まれる。 -/
 def inputsUnchangedOf (i : Input) : List PrintedPremise :=
-  if buildsTables i.translation && !i.translation.inputs.isEmpty then [.inputsUnchanged (i.translation.inputs.map (·.table))] else []
+  if i.translation.repeated.isEmpty then [] else [.inputsUnchanged i.translation.repeated]
 
 /-- 意味: 行を次の実行に持ち越すテーブルの行と値が、実行するアカウントから隠されていないという前提。そのようなテーブルが閉包にあるときだけある。 -/
 def rowsVisibleOf (d : Translate.Delivered) : List PrintedPremise :=
   if d.states.isEmpty then [] else [.rowsVisible (d.states.map (·.table))]
 
+/-- 意味: 報告が、種類を付けて挙げる前提の文。読み取りも同じ文を挙げるので、その文は、種類の付いた 1 件だけを書く。 -/
+def saidByKind (r : Report) : List String :=
+  r.outsidePremises.filterMap fun
+    | .noInterference _ => some Adapter.noInterferencePremise
+    | .standardUpdate => some Adapter.standardStatementsPremise
+    | _ => none
+
 /-- The outside premises of a run: those of the report, the concrete schema of every
-declared input table (which column of which table is expected to be what), that these tables hold still during the run, the contracts of the external
+declared input table (which column of which table is expected to be what), that an input referred to twice by one statement holds still during it, the contracts of the external
 processing the closure calls, the premises on the execution environment, and the premises of the reading. The text report and the JSON report print this list.
 
 意味: 実行の外部の前提の一覧。報告の前提、宣言された外部入力テーブルごとの具体的なスキーマ（どのテーブルの
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
-  (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
-    [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
-    generatedPremises i.translation ++ i.translation.readingPremises.map PrintedPremise.reading ++
+  (r.outsidePremises ++ (i.translation.inputs ++ i.unread).map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
+    [.sqlValidity] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
+    generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map (fun t => PrintedPremise.reading t (i.translation.concerning t)) ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
 def PrintedPremise.toJson : PrintedPremise → Json
   | .premise p => premiseJson p
   | .sqlValidity => .obj [("kind", .str "sqlValidity"), ("text", .str Translate.sqlValidityStatement)]
-  | .sqlValidityScope => .obj [("kind", .str "sqlValidityScope"), ("text", .str runErrorsStatement)]
   | .contract constant reader c => .obj [("kind", .str "contract"), ("origin", .str (originName .contract)), ("name", .str (contractRef c).1),
       ("callee", (calleeSyn c.callee).json), ("constant", .str constant), ("position", nat c.index), ("digest", .str c.digest),
       ("text", .str (contractStatement constant reader c))]
   | .environment k nodes => .obj [("kind", .str "executionEnvironment"), ("origin", .str (originName .environment)), ("size", .str (Translate.sizeName k)),
       ("nodes", strs nodes), ("text", .str (sizeStatement k))]
   | .clock nodes => .obj [("kind", .str "currentTime"), ("origin", .str (originName .clock)), ("nodes", strs nodes), ("text", .str Translate.clockStatement)]
-  | .reading p => .obj [("kind", .str "statement"), ("text", .str p)]
+  | .reading p ns => .obj ([("kind", .str "statement"), ("text", .str p)] ++ Translate.nodesMember ns)
   | .statementSuccess node p => .obj [("kind", .str "statementSuccess"), ("table", .str node), ("text", .str p)]
   | .inputsUnchanged ts => .obj [("kind", .str "inputsUnchanged"), ("tables", strs ts), ("text", .str Translate.inputsUnchangedText)]
   | .rowsVisible ts => .obj [("kind", .str "rowsVisible"), ("tables", strs ts), ("text", .str Translate.rowsVisibleText)]
@@ -1366,9 +1574,11 @@ inductive ItemKind where
   | nodes
   | unmatchedEvidence
   | outsidePremises
+  | readingWarnings
   | unusedContracts
   | ordering
   | unreadDependencies
+  | readings
   deriving DecidableEq, Repr
 
 /-- 意味: 報告に並ぶ項目 1 件。 -/
@@ -1380,9 +1590,11 @@ inductive ReportItem where
   | node (n : NodeRow)
   | unmatched (u : UnmatchedEvidence)
   | premise (p : PrintedPremise)
+  | warning (w : Adapter.Warning)
   | unusedContract (c : ContractDecl)
   | ordering (o : OrderingDependency)
   | unread (node dependency : String)
+  | reading (x : Translate.InputNames)
 
 /-- **The items of a report**, per kind and in order. The text report and the JSON report
 print these and nothing else of their kinds (`reports_same_items`).
@@ -1398,9 +1610,11 @@ def reportItems (i : Input) (r : Report) : ItemKind → List ReportItem
   | .nodes => r.nodes.map .node
   | .unmatchedEvidence => r.unmatched.map .unmatched
   | .outsidePremises => (printedPremises i r).map .premise
+  | .readingWarnings => i.translation.warnings.map .warning
   | .unusedContracts => i.translation.unusedContracts.map .unusedContract
   | .ordering => i.translation.ordering.map .ordering
   | .unreadDependencies => i.translation.unread.map fun x => .unread x.1 x.2
+  | .readings => (i.translation.readings.filter (·.apart)).map .reading
 
 /-- 題名: 宣言されていて、ノードの問い合わせが読みも呼びもしない依存先は、どれも報告の項目になる
 
@@ -1433,9 +1647,11 @@ def itemJson (i : Input) : ReportItem → Json
   | .unmatched u => .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
       ("reason", .str "the requirement system has no such proposition")]
   | .premise p => p.toJson
+  | .warning w => Translate.warningJson w
   | .unusedContract c => .obj [("name", .str (contractRef c).1), ("position", nat c.index), ("digest", .str c.digest)]
   | .ordering o => .obj [("node", .str o.node), ("assertion", .str o.assertion)]
   | .unread n d => .obj [("node", .str n), ("dependency", .str d)]
+  | .reading x => Translate.readingJson x
 
 def itemsJson (i : Input) (r : Report) (k : ItemKind) : Json :=
   .arr ((reportItems i r k).map (itemJson i))
@@ -1514,6 +1730,7 @@ def resultMembers (i : Input) (r : Report) : List (String × Json) :=
        ("runsCovered", runsCoveredJson i r)]),
    ("closure", .obj [("status", .str (closureName r.closure)), ("nodes", itemsJson i r .nodes)]),
    ("unmatchedEvidence", itemsJson i r .unmatchedEvidence),
+   ("readings", itemsJson i r .readings),
    ("outsidePremises", itemsJson i r .outsidePremises),
    ("contracts", .obj [("used", strs (contractNames r)), ("text", if (contractNames r).isEmpty then .null else .str contractsText),
       ("notCalled", itemsJson i r .unusedContracts)]),
@@ -1528,8 +1745,7 @@ the reading, the nodes outside the closure that were not analysed.
 意味: 報告のうち、信頼境界、読み取りの警告、解析していない閉包の外のノードの項目。 -/
 def basisMembers (i : Input) : List (String × Json) :=
   [("trustBoundary", strs (Translate.trustStatements ++ trustStatements)),
-   ("warnings", .arr (i.translation.warnings.map fun w =>
-      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
+   ("warnings", .arr (i.translation.warnings.map fun w => itemJson i (.warning w))),
    ("notAnalysed", .arr (i.translation.notAnalysed.map fun f =>
       .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
 
@@ -1698,7 +1914,7 @@ def differenceShown (a b : String) : String :=
 /-- 意味: プロジェクトに在る証明目標のモジュールが、今回の実行のものかどうかを述べる文。違えば、最初の
 違いと、することを書く。`columnsFirst` は、出力の列も違うので、先に列を直すかどうか。 -/
 def goalsModuleText (columnsFirst : Bool := false) : Option GoalsOnDisk → String
-  | none => "The goals module that flowtract.toml names is not among the sources of the project."
+  | none => "The goals module that flowtract.toml names is not among the sources of the project. flowtract instruct --task prove writes it, with --out naming the directory of the module."
   | some ⟨m, none⟩ => "The goals module `" ++ m ++ "` of the project is the one this run generates."
   | some ⟨m, some (n, a, b)⟩ =>
     "STALE GOALS: the goals module `" ++ m ++ "` of the project is not the one this run generates. First difference, line " ++
@@ -1706,6 +1922,28 @@ def goalsModuleText (columnsFirst : Bool := false) : Option GoalsOnDisk → Stri
       ". The compiled SQL, the requirement system, the declared schemas or the version of Flowtract changed since it was generated, or it was edited. " ++
       (if columnsFirst then "First correct the output columns, which differ too (the SQL, or the stated columns if they are wrong). Then run" else "Run") ++
       " `flowtract instruct --task prove` with the pipeline options of this run and `--out <the directory of that module>`, then adapt the proofs whose goals changed"
+
+/-- The limit of Lean the goals module of this run met, read from what the build printed.
+
+意味: ビルドの出力 `said` が、証明目標のモジュール `module` そのものについて、Lean の上限で終わったと述べているとき、その上限の名前。モジュールのファイルの
+エラーの行に、再帰の深さか計算時間の上限の文があるとき、または、できなかったものの一覧にそのモジュールがあり、スタックがあふれたと書かれているとき。
+どちらも無ければ「なし」。証明のモジュールのエラーは、作者が直すものなので、ここには入らない。 -/
+def goalsLimit? (module said : String) : Option String :=
+  let lines := (said.replace "\\" "/").splitOn "\n"
+  let file := module.replace "." "/" ++ ".lean:"
+  let has (l w : String) : Bool := (l.splitOn w).length > 1
+  let onGoals := lines.filter fun l => l.startsWith "error: " && has l file
+  if onGoals.any (has · "maximum recursion depth") then some "the depth of recursion (maxRecDepth)"
+  else if onGoals.any (has · "(deterministic) timeout") then some "the time for one definition (maxHeartbeats)"
+  else if lines.any (·.trimAscii.copy == "- " ++ module) && lines.any (has · "Stack overflow detected") then some "the size of the stack"
+  else none
+
+/-- 意味: 今回の証明目標のモジュールを Lean が読み切れなかったことを、大きさとともに述べる文。上限の名前と、モジュールの文字数、モデルのノードの数を書く。 -/
+def goalsTooLargeText (i : Input) (module source limit : String) : String :=
+  "the goals module `" ++ module ++ "`, which Flowtract generated for this run, is too large for Lean: Lean reached a limit, " ++ limit ++
+  ", while it read the module (" ++ toString source.length ++ " characters; the model has " ++ toString ((i.model.plain?.map (·.nodes.length)).getD i.model.nodes.length) ++
+  " tables and views). Nothing was verified. This says nothing about the SQL, the requirements or the proofs, and no change of the proofs helps. " ++
+  "What can help: a final table with a smaller dependency closure, or statements with fewer columns, branches or constants"
 
 /-- 意味: 比べた結果、プロジェクトの証明目標のモジュールが今回のものと違うか。 -/
 def staleGoals (i : Input) : Bool := (i.aids.goals.bind (·.difference)).isSome
@@ -1800,13 +2038,41 @@ def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleS
      else "          cause stated by the author (NOT confirmed): ") ++
       "node " ++ c.node ++ "; " ++ placeText (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
-      "; error: " ++ errorText c.at_.err] ++
-  (if confirmed then ["          " ++ causeScope] else []) ++ ["          " ++ namesScope]
+      "; error: " ++ errorText c.at_.err]
 
 def tableLines (indent : String) (columns : List String) (t : Table) : List String :=
   [indent ++ "columns: " ++ (if columns.isEmpty then "(by position)" else ", ".intercalate columns)] ++
   (if t.isEmpty then [indent ++ "(no rows)"] else
     t.map fun r => indent ++ "row: " ++ ", ".intercalate (r.map valueText))
+
+/-- 意味: 条件の評価の位置についての主張を、短く言ったもの。意味は、報告の反例についての注意（`counterexampleNotes`）にある。 -/
+def referenceWord : Reference → String
+  | .written => "in the written order"
+  | .early => "may rest on an early evaluation"
+
+/-- **What holds of every counterexample of the report, said once**: each text only if a counterexample of this report calls for it.
+
+意味: 報告の反例に共通する注意。反例ごとには繰り返さず、1 度だけ書く。当てはまる反例があるものだけを書く。 -/
+def counterexampleNotes (i : Input) : List String :=
+  let cxs := (entries i).filterMap fun en => if en.refutes then en.fact.bind (·.counterexample) else none
+  let note (head : String) (p : Counterexample → Bool) (text : String) : List String := if cxs.any p then ["  - " ++ head ++ ": " ++ text] else []
+  let fails (cx : Counterexample) : Bool := match cx.shown with | .failure _ => true | .success _ => false
+  let written (cx : Counterexample) : Bool := cx.reference == .written
+  if cxs.isEmpty then [] else
+  ["", "About the counterexamples of this report (said once; \"below\" and \"here\" mean the data printed with a counterexample):"] ++
+    note "what it is" (fun _ => true) counterexampleScope ++
+    note "its input" (fun _ => true) realizabilityText ++
+    note "its run" (fun _ => true) i.contextText ++
+    note "in the written order" written (referenceText .written) ++
+    note "may rest on an early evaluation" (!written ·) (referenceText .early) ++
+    note "the SQL, for a successful run in the written order" (fun cx => written cx && !fails cx) inSqlSuccess ++
+    note "the SQL, for a failing run in the written order" (fun cx => written cx && fails cx) inSqlFailure ++
+    note "the SQL, for a run that may rest on an early evaluation" (!written ·) inSqlEarly ++
+    note "a confirmed cause" (·.cause.isSome) (causeScope ++ " " ++ namesScope) ++
+    note "no cause" (fun cx => fails cx && cx.cause.isNone) noCauseText ++
+    note "rows that appeared or are gone" (fun cx => (cx.change i.model).isSome) changeText ++
+    note "values of functions" (!·.builtins.isEmpty) assumedValuesText ++
+    note "answers of external processing" (!·.answers.isEmpty) assumedAnswersText
 
 /-- The lines of the data of a counterexample in the text report.
 
@@ -1817,12 +2083,13 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
       (if (cx.case t.table).refresh then ", full refresh" else ""))]) ++
   cx.inputs.flatMap (fun x =>
     ["        " ++ (if i.model.states.any (·.table == x.1) then "table before the run " else "input table ") ++ x.1 ++ " (the columns of the value model, in declared order):"] ++
+      ((readBy i cx.case x.1).map ("          read by: " ++ ·)).toList ++
       tableLines "          " (((i.before x.1).map keptNames).getD []) x.2) ++
   cx.days.map (fun d => "        day of the run of " ++ d.1 ++ ": " ++ dateText d.2) ++
   cx.times.map (fun d => "        beginning of the run of " ++ d.1 ++ ": " ++ timestampText d.2) ++
-  (if cx.builtins.isEmpty then [] else ["        values of functions. " ++ assumedValuesText]) ++
+  (if cx.builtins.isEmpty then [] else ["        values of functions (assumed, not observed):"]) ++
   cx.builtins.map (fun x => "          " ++ builtinValueLine x) ++
-  (if cx.answers.isEmpty then [] else ["        answers of external processing. " ++ assumedAnswersText]) ++
+  (if cx.answers.isEmpty then [] else ["        answers of external processing (assumed, not observed):"]) ++
   cx.answers.flatMap (fun x =>
     ["          " ++ calleeName x.callee ++ " in node " ++ x.node ++
         (if x.consts.isEmpty then "" else ", with the constants (" ++ ", ".intercalate (x.consts.map valueText) ++ ")") ++ ", for the rows"] ++
@@ -1837,14 +2104,16 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
         (match cx.change i.model with
           | some c =>
             ["        rows that appeared in this run (" ++ toString c.kept.length ++ " rows stayed):"] ++ tableLines "          " (targetColumns i) c.added ++
-              ["        rows that are gone after this run:"] ++ tableLines "          " (targetColumns i) c.removed ++ ["        " ++ changeText]
+              ["        rows that are gone after this run:"] ++ tableLines "          " (targetColumns i) c.removed
           | none => [])
     | .failure e =>
       ["        result of the run in the formal model: FAILURE is possible, by " ++ errorText e ++ " (a failing run writes no result)"] ++
         (match cx.cause with
           | some c => causeLines i confirmed cx c
-          | none => ["          " ++ noCauseText])) ++
-  [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceText cx.reference] ++
+          | none => ["          (the data state no cause, so none is confirmed)"]) ++
+        ((cx.ownCheck (cx.model i.model)).map fun b => "          NOTE: " ++ ownCheckText b).toList) ++
+  branchLines i cx ++
+  [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference] ++
   (if cx.note.isEmpty then [] else
     ["        note of the author (an explanation, NOT checked by Flowtract): " ++ cx.note])
 
@@ -1860,14 +2129,14 @@ def candidateLines (i : Input) (en : Entry) : List String :=
   let run := isRunKey key || en.evidence.kind == .success
   let t := findText i.system key
   if en.refutes then
-    ["      counterexample CONFIRMED: data `" ++ data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`",
+    ["      counterexample CONFIRMED in the formal model (not a reproduction on BigQuery): data `" ++ data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`",
      "        violated: " ++ (if isRunKey key then "requirement " ++ Spec.normalExecutionId ++ " (" ++ runTitle ++ "), which Flowtract adds"
         else match t with
           | some x => "requirement " ++ x.requirement ++ " (" ++ x.title ++ "); condition: " ++ x.condition ++
-              "; statement: " ++ x.proposition.statement.toString
+""
           | none => "the proposition " ++ key.1),
      "        expected: " ++ (if run then expectedRun else expectedPost ++
-        ((t.map fun x => " " ++ x.proposition.statement.toString).getD "")),
+        ((t.map fun x => ": " ++ titled i x.proposition.statement.toString).getD "")),
      "        reason: " ++ (if run then reasonRun else reasonPost),
      "        final table: " ++ i.translation.target ++ "; input tables upstream: " ++
         ", ".intercalate (i.model.inputs.map (·.table)) ++ "; dependency closure: " ++
@@ -1881,16 +2150,14 @@ def candidateLines (i : Input) (en : Entry) : List String :=
         (if isRunKey key then "all the requirement system states" else "the common ones and the individual ones of this proposition") ++ "): " ++
         (match en.expected.map (·.proof) with
           | some (.postRefutes _ as _) | some (.runRefutes as _) =>
-            if as.isEmpty then "(none stated)" else ", ".intercalate (as.map (·.toString))
+            if as.isEmpty then "(none stated)" else titledText i as
           | _ => "")] ++
+    (if (t.map (·.proposition.statement.toString)).any (openNames i) then ["        names of tables: " ++ openNamesText] else []) ++
+    ((unreadNote i (t.map (·.proposition.statement.toString))).map ("        table not read: " ++ ·)).toList ++
     (match en.fact.bind (·.counterexample) with
       | some cx =>
         dataLines i true cx
-      | none => []) ++
-    ["        " ++ counterexampleScope,
-     "        " ++ realizabilityText] ++
-    ((en.fact.bind (·.counterexample)).map fun cx => "        " ++ cx.inSqlText).toList ++
-    ["        " ++ i.contextText]
+      | none => [])
   else
     ["      counterexample candidate NOT CONFIRMED (it is not a counterexample; nothing follows from it about the requirement or the SQL): data `" ++
         data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`"] ++
@@ -1962,14 +2229,16 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
         | .notProved => "NOT PROVED" ++ onlyColumnsNote row
         | .refuted => "COUNTEREXAMPLE (in the formal model: the requirement is violated; see the confirmed counterexample below)"),
    "      condition " ++ ((t.map (·.label)).getD "") ++ ": " ++ ((t.map (·.condition)).getD "(not found in the requirement system)"),
-   "      statement: " ++ ((t.map (·.proposition.statement.toString)).getD row.statement),
+   "      statement: " ++ ((t.map fun x => titled i x.proposition.statement.toString).getD row.statement),
    "      stated assumptions: common: " ++ namesText i.system.commonAssumptions ++ "; individual: " ++
       namesText ((t.map (·.proposition.assumptions)).getD [])] ++
-  (if (t.map (·.proposition.statement.toString)).any (namesMoment i) then ["      moment of the run: " ++ Translate.momentStatementText] else []) ++
+  (if (t.map (·.proposition.statement.toString)).any (namesMoment i) then ["      moment of the run: " ++ Translate.momentStatementText ++ (t.map (·.proposition.statement.toString)).elim "" (momentsText i)] else []) ++
+  (if (t.map (·.proposition.statement.toString)).any (openNames i) then ["      names of tables: " ++ openNamesText] else []) ++
+  ((unreadNote i (t.map (·.proposition.statement.toString))).map ("      table not read: " ++ ·)).toList ++
   (match row.result, row.key.2 with
     | .proved, .post => ["      scope: " ++ postScope]
     | _, _ => []) ++
-  coverageLines row.coverage ++
+  coverageLines row.coverage ++ batchLines i ++
   row.reasons.map (fun x => "      reason: " ++ rowReasonText i row x) ++
   own.flatMap (entryLines i) ++
   (if row.used.isEmpty then [] else
@@ -1993,7 +2262,7 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
       "; individual (of every proposition): " ++ namesText i.system.runAssumptions,
    "      " ++ runAssumptionsText] ++
   (passedStatements i).map (fun p => "      not covered: " ++ p.1 ++ ": " ++ p.2) ++
-  coverageLines row.coverage ++
+  coverageLines row.coverage ++ batchLines i ++
   (match row.result with
     | .proved => []
     | .refuted => []
@@ -2015,24 +2284,150 @@ def inWords (s : String) : String :=
     " (outsidePremises)" " (listed under the outside premises)"
 
 def premiseText : OutsidePremise → String
-  | .noInterference _ =>
-    "Nothing outside the dependency closure writes the tables of the closure during the run."
-  | .standardUpdate =>
-    "The framework replaces the table of each node as a whole by the result of its query, updates a table that keeps its content by the statements shown for its case, and creates a logical or materialized view with the query of its node."
+  | .noInterference _ => Adapter.noInterferencePremise
+  | .standardUpdate => Adapter.standardStatementsPremise
   | .existingSchema e => existingSchemaText e
-  | .inputSchema t => Translate.inputSchemaText t
+  | .inputSchema t => Translate.inputSchemaStatement t
 
-def PrintedPremise.text : PrintedPremise → String
-  | .premise p => premiseText p
-  | .sqlValidity => Translate.sqlValidityStatement
-  | .sqlValidityScope => runErrorsStatement
-  | .contract constant reader c => contractStatement constant reader c ++ " Digest of the contract: " ++ c.digest ++ "."
-  | .environment k nodes => sizeStatement k ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
-  | .clock nodes => Translate.clockStatement ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
-  | .reading p => inWords p
-  | .statementSuccess node p => node ++ ": " ++ p
-  | .inputsUnchanged ts => ", ".intercalate ts ++ ": " ++ Translate.inputsUnchangedText
-  | .rowsVisible ts => ", ".intercalate ts ++ ": " ++ Translate.rowsVisibleText
+/-- 意味: 文の報告で、信頼境界の題名の前に書く行。 -/
+def trustHead : String :=
+  "What this verification rests on and cannot establish, by title. In full: trustBoundary of --format json, by these numbers. In outline: docs/verify-guide.md, chapter 8."
+
+/-- 意味: 信頼していることのうち、プロジェクトの人が確かめたり、決めたりできることの題名。文の報告では、これらを先に書く。 -/
+def trustOfProject : List String :=
+  [ "That the real external functions, models and services satisfy their contracts",
+    "That a program that makes a table (Python, own materialization, compiled at run time) satisfies the contract of that table",
+    "That BigQuery stores no NULL array, no array with a NULL element and no -0.0 in a table (a view can show them), and that no requirement needs 0.0 and -0.0 told apart",
+    "That the framework sends the statements that were translated, which no compiled artifact holds",
+    "That dbt adds the filter of a microbatch as Flowtract writes it; which batches ran is not known",
+    "The code of the project and of its packages, which runs without a sandbox, and the programs of this machine",
+    "That the assumptions can hold together also for input tables with rows, where the report does not say so",
+    "That the requirements are the right ones, and that their Lean statements say what was intended: people judge it",
+    "That the real input tables and existing tables are as declared or derived, views among the inputs included",
+    "That the compiled artifacts are what production runs, and the other facts about production that are not established" ]
+
+#guard trustOfProject.all ((Translate.trustTitled ++ trustTitled).map (·.1)).contains
+
+/-- 意味: 文の報告での、信頼境界の 1 つの部分。見出しと、番号の付いた題名。番号は、JSON の報告が全文を挙げる順である。 -/
+def trustPart (head : String) (ofProject : Bool) : List String :=
+  head :: (((Translate.trustTitled ++ trustTitled).zipIdx.filter fun x => trustOfProject.contains x.1.1 == ofProject).map fun x =>
+    "    " ++ toString (x.2 + 1) ++ ". " ++ x.1.1)
+
+/-- 意味: 文の報告での、信頼境界の行。人が確かめたり決めたりできることを先に、残りを後に書く。 -/
+def trustLines : List String :=
+  trustPart "  What people of the project can look at or decide:" true ++ trustPart "  Flowtract, its tools, and BigQuery itself:" false
+
+/-- 意味: 前提 1 件が述べる事実。カタログと同じ規則で、JSON の値から決める。 -/
+def PrintedPremise.topic (p : PrintedPremise) : ModelConditions.Topic := ModelConditions.topicOf (ModelConditions.entryOf p.toJson)
+
+/-- 意味: 外部の前提を、事実ごとにまとめたもの。 -/
+def premiseGroups (ps : List PrintedPremise) : List (ModelConditions.Topic × List PrintedPremise) := ModelConditions.grouped (·.topic) ps
+
+/-- 意味: 前提が、名前を挙げて述べるテーブル。列や文と並べて挙げるもの（`PrintedPremise.lines`）は、ここには無い。 -/
+def PrintedPremise.tables : PrintedPremise → List String
+  | .premise (.noInterference ts) => ts
+  | .clock ts | .reading _ ts | .inputsUnchanged ts | .rowsVisible ts => ts
+  | _ => []
+
+/-- **What a premise asks people to confirm.** The text of the premise in the JSON report is `lead` and then these asks with their explanations
+(`PrintedPremise.text_json`); the text report prints the asks without the explanations.
+
+`lead` asks for nothing: it names the table (and the columns of an existing one), which the text report prints before the asks (`own`).
+
+意味: 前提 1 件が、確認するよう求めることの一覧。JSON の報告の文も、文の報告の行も、これから作る。 -/
+def PrintedPremise.asks : PrintedPremise → List Ask
+  | .premise (.noInterference _) => Adapter.noInterferenceAsks
+  | .premise .standardUpdate => Adapter.standardStatementsAsks
+  | .premise (.existingSchema _) => Translate.existingAsks
+  | .premise (.inputSchema t) => Translate.schemaAsks t
+  | .sqlValidity => Translate.sqlValidityAsks
+  | .contract constant reader c => Translate.contractAsks constant reader c
+  | .environment k _ => [Translate.sizeAsk k]
+  | .clock _ => Translate.clockAsks
+  | .reading p _ | .statementSuccess _ p => asksOf p
+  | .inputsUnchanged _ => Translate.inputsUnchangedAsks
+  | .rowsVisible _ => Translate.rowsVisibleAsks
+
+/-- 意味: JSON の報告の文の、確認することより前に書く部分。スキーマの前提だけにあり、何についての前提か（テーブルと列）だけを述べる。文の報告では、同じことを
+`own` が書く。 -/
+def PrintedPremise.lead : PrintedPremise → String
+  | .premise (.existingSchema e) => Translate.existingLead e.table (", ".intercalate (e.columns.map fun c => c.name.getD "(unnamed)" ++ " " ++ c.type.text))
+  | .premise (.inputSchema t) => Translate.schemaLead t.table
+  | _ => ""
+
+/-- 題名: JSON の報告に載る外部の前提の文は、確認することの一覧から組み立てた全文である
+
+**One list of asks.** So a condition added to a premise is an ask, and the text report prints every ask (`reports_same_premises`).
+
+変数:
+* `p` — 報告に書く前提 1 件 -/
+theorem PrintedPremise.text_json (p : PrintedPremise) : p.toJson.getStr? "text" = some (p.lead ++ Ask.full p.asks) := by
+  cases p with
+  | premise p => cases p <;> (simp only [asks, lead, String.empty_append]; rfl)
+  | reading t ns => simp only [asks, asksOf_full, lead, String.empty_append]; rfl
+  | statementSuccess n t => simp only [asks, asksOf_full, lead, String.empty_append]; rfl
+  | _ => simp only [asks, lead, String.empty_append]; rfl
+
+/-- No premise is without an ask. -/
+theorem PrintedPremise.asks_ne (p : PrintedPremise) : p.asks ≠ [] := by
+  cases p with
+  | premise p => cases p <;> first | exact List.cons_ne_nil _ _ | (simp [asks, Translate.schemaAsks, Translate.columnsAsks])
+  | reading t _ => exact asksOf_ne t
+  | statementSuccess _ t => exact asksOf_ne t
+  | _ => exact List.cons_ne_nil _ _
+
+/-- 意味: 前提 1 件の、確認することより前に書く行。スキーマの前提では、テーブルの列。契約の前提では、契約のダイジェスト。 -/
+def PrintedPremise.own : PrintedPremise → List String
+  | .premise (.inputSchema t) => [t.table ++ ": " ++ ", ".intercalate (t.columns.map (·.text)) ++ "."]
+  | .premise (.existingSchema e) => [e.table ++ ": " ++ ", ".intercalate (e.columns.map fun c => c.name.getD "(unnamed)" ++ " " ++ c.type.text) ++ "."]
+  | .contract _ _ c => [(contractRef c).1 ++ " (digest " ++ c.digest ++ ")."]
+  | _ => []
+
+/-- 意味: 確認すること 1 つの、文の報告での行。ノードの送る文についてなら前にノードの名前を、容量についてなら後ろに、もとになったノードを書く。 -/
+def PrintedPremise.askLine (p : PrintedPremise) (a : Ask) : String :=
+  match p with
+  | .statementSuccess node _ => node ++ ": " ++ a.en
+  | .environment _ nodes => a.en ++ " (Because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
+  | _ => a.en
+
+/-- 意味: 前提 1 件の、文の報告での行。 -/
+def PrintedPremise.lines (p : PrintedPremise) : List String := p.own ++ p.asks.map p.askLine
+
+/-- 意味: 1 つの事実の、文の報告での見出し。呼び名と、関わるテーブル。 -/
+def groupHead (g : ModelConditions.Topic × List PrintedPremise) : String :=
+  let ts := (g.2.flatMap (·.tables)).eraseDups
+  "  - " ++ g.1.nameEn ++ (if ts.isEmpty then "" else " (" ++ ", ".intercalate ts ++ ")") ++ ":"
+
+/-- 意味: 1 つの事実についての前提の、文の報告での行。確認することが 1 つなら見出しの行に続け、2 つ以上なら 1 つずつ行にする。同じことは 1 度だけ書く。 -/
+def groupLines (g : ModelConditions.Topic × List PrintedPremise) : List String :=
+  match (g.2.flatMap (·.lines)).eraseDups with
+  | [l] => [groupHead g ++ " " ++ l]
+  | ls => groupHead g :: ls.map ("      - " ++ ·)
+
+/-- 意味: 前提が、このパイプラインの何かを名指しているか。 -/
+def PrintedPremise.names : PrintedPremise → Bool
+  | .statementSuccess .. | .environment .. => true
+  | p => !p.tables.isEmpty
+
+/-- 意味: 事実を挙げる場所。何かを名指す事実は、このパイプラインのところに挙げる。 -/
+def groupPlace (g : ModelConditions.Topic × List PrintedPremise) : ModelConditions.Place :=
+  if g.2.any (·.names) then .pipeline else g.1.place
+
+/-- 意味: 文の報告で、外部の前提を分ける見出し。 -/
+def premiseHeads : List (ModelConditions.Place × String) :=
+  [(.pipeline, "  Of this pipeline:"), (.everyRun, "  Of every run:"), (.trusted, "  Trusted, and not to be confirmed run by run:")]
+
+/-- 意味: 1 つの見出しと、その下に書く事実の行。事実が無ければ、見出しも書かない。 -/
+def placeLines (ps : List PrintedPremise) (h : ModelConditions.Place × String) : List String :=
+  match (premiseGroups ps).filter (groupPlace · = h.1) with
+  | [] => []
+  | g :: gs => h.2 :: (g :: gs).flatMap groupLines
+
+/-- **The outside premises in the text report**: every fact once, first what differs from pipeline to pipeline.
+
+意味: 文の報告の、外部の前提の行。同じ事実は 1 度だけ書く。説明を含む全文は、JSON の報告にある。 -/
+def premiseLines (ps : List PrintedPremise) : List String :=
+  premiseHeads.flatMap (placeLines ps)
 
 /-- 意味: 報告の項目 1 件を、文の報告の行にしたもの。対応範囲内で、宣言された未対応の機能も無いノードは、
 行を持たない。 -/
@@ -2043,20 +2438,22 @@ def itemLines (i : Input) : ReportItem → List String
       "      " ++ (if x.reason = "" then "why it is not formalized: not stated by the author" else
         "why it is not formalized (the author's words): " ++ x.reason)]
   | .assumption a => ["  - " ++ (match a.use with
-      | .needsConfirmation => a.assumption.1 ++ (if a.declared.isEmpty then "" else " (tables: " ++ ", ".intercalate a.declared ++ ")") ++
-          ((a.origin.map fun o => ": " ++ originText o).getD "") ++
+      | .needsConfirmation => titled i a.assumption.1 ++ (if (askedTables a).isEmpty then "" else " (tables: " ++ ", ".intercalate (askedTables a) ++ ")") ++
+          ((a.origin.map fun o => ": " ++ originText o ++ (if o = .author then "" else " (what to confirm: under the outside premises)")).getD "") ++
           (if (stateTables i a).isEmpty then "" else
-            ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ " before the run: " ++ Translate.stateBeforeRunText) ++
-          (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText else "")
-      | _ => a.assumption.1)]
+            ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ (if (stateGroups i a).all (·.2 == .beforeRun) then " before the run: " else " at the readings meant: ") ++ stateText i a) ++
+          (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText ++ momentsText i a.assumption.1 else "")
+      | _ => titled i a.assumption.1)]
   | .node n => if n.support != .supported || !n.declaredUnsupported.isEmpty then
       ["  - " ++ (n.name ++ ": " ++ supportName n.support)] else []
   | .unmatched u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++
       "]: the requirement system has no such proposition")]
-  | .premise p => ["  - " ++ p.text]
+  | .premise p => p.lines
+  | .warning w => ["  - " ++ w.about ++ ": " ++ inWords w.confirm]
   | .unusedContract c => ["  - " ++ (contractRef c).1]
   | .ordering o => ["  - " ++ o.node ++ " after " ++ o.assertion]
   | .unread n d => ["  - " ++ n ++ " after " ++ d]
+  | .reading x => ("  - " ++ x.sentence) :: x.lines.map ("      " ++ ·)
 
 /-- One section of the text report: its heading, the kinds of items printed under it, other
 lines, and what stands there when there is nothing. -/
@@ -2100,10 +2497,11 @@ def textSections (i : Input) (r : Report) : List TextSection :=
      empty := if r.obligations.isEmpty then ["  (none: there is nothing to verify)"] else [] },
    { head := ["Normal execution (the requirement " ++ Spec.normalExecutionId ++ ", which Flowtract adds to every requirement system; its author did not write it):"]
      kinds := [.normalExecution]
+     other := counterexampleNotes i
      empty := ["  (none: a requirement system without a proposition has nothing to verify)"] },
    { head := ["Conditions written in words without a formal proposition (nothing is claimed for them):"]
      kinds := [.unformalized] },
-   { head := ["Stated assumptions: " ++ statedKindsText,
+   { head := ["Stated assumptions (what the two kinds mean: docs/verify-guide.md, chapter 3):",
        "  common (the whole requirement system): " ++ namesText i.system.commonAssumptions,
        "  individual: " ++ (if i.system.runAssumptions.isEmpty then "(none)" else
           "; ".intercalate (i.system.runAssumptions.map fun a =>
@@ -2118,8 +2516,11 @@ def textSections (i : Input) (r : Report) : List TextSection :=
    { head := ["Nodes outside the dependency closure that were not analysed (information, not a rejection):"]
      other := i.translation.notAnalysed.map fun f => "  - " ++ (f.1 ++ ": " ++ f.2.1 ++ " " ++ f.2.2) },
    { head := ["Evidence that matches no proposition of the requirement system:"], kinds := [.unmatchedEvidence] },
-   { head := ["Outside premises (not confirmed by Flowtract; no real environment was read):"]
-     kinds := [.outsidePremises] },
+   { head := ["Outside premises (not confirmed by Flowtract; no real environment was read). In full: outsidePremises of --format json. How to confirm each: docs/verify-guide.md, chapter 6.2."]
+     other := premiseLines (printedPremises i r) },
+   { head := ["Input tables with several readings:"], kinds := [.readings] },
+   { head := ["To be confirmed outside Flowtract as well, because of what the compiled artifacts contain (settings, macros, hooks, seeds, snapshots, batches, versions):"]
+     kinds := [.readingWarnings] },
    { head := ["Contracts of external processing the results rest on: " ++ (if (contractNames r).isEmpty then "(none)" else
         ", ".intercalate (contractNames r) ++ ". " ++ contractsText)]
      empty := [] },
@@ -2161,9 +2562,9 @@ def reportLines (i : Input) (g : Origin) (o : Cli.Outcome) : List String :=
   let body :=
     match o with
     | .verified r => (textSections i r).flatMap (·.lines i r)
+    | .input (.artifact d) => ["No proposition was judged.", "Reason: " ++ d, ""]
     | _ => ["No proposition was judged.", ""]
-  (head ++ body ++ (["What this verification rests on and cannot establish:"] ++
-    bullet ((Translate.trustStatements ++ trustStatements).map inWords))).map oneLine
+  (head ++ body ++ (trustHead :: trustLines)).map oneLine
 
 /-- 意味: 検証の報告を、人が読む文にしたもの。 -/
 def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String := lines (reportLines i g o)
@@ -2212,6 +2613,10 @@ def contractLean (c : ContractDecl) : String :=
       | some e => ",\n      effect := some ⟨" ++ leanStr e.statement ++ ", " ++ (match e.reads with | [] => "[]" | ts => "[" ++ ", ".intercalate (ts.map leanStr) ++ "]") ++ ", " ++
           (match e.gives with | .table t => ".table " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ "⟩") ++ " }"
 
+/-- 意味: 複数の文が読む入力の名前と、その読み取りの名前の一覧を、Lean のソースにしたもの。無ければ空文字列。 -/
+def amongLean (ms : List (String × List String)) : String :=
+  if ms.isEmpty then "" else "\n    among := [" ++ ", ".intercalate (ms.map fun x => "(" ++ leanStr x.1 ++ ", [" ++ ", ".intercalate (x.2.map leanStr) ++ "])") ++ "]"
+
 /-- The model of a run as Lean source.
 
 意味: 実行のモデルを Lean のソースにしたもの。ノードは、テーブルかビューかと、実行計画と、出力の列の型で書く。 -/
@@ -2220,14 +2625,15 @@ def Model.lean (m : Model) : String :=
   "{ target := " ++ leanStr m.target ++ "\n    inputs := " ++ block (m.inputs.map Schema.Table.lean) ++
   (if m.contracts.isEmpty then "" else "\n    contracts := " ++ block (m.contracts.map contractLean)) ++
   "\n    nodes := " ++ block (m.nodes.map fun n =>
-    let (kind, q, cols) := match n.2 with
-      | .view q cols => (".view", q, cols)
-      | .table q cols => (".table", q, cols)
-      | .reading q cols => (".reading", q, cols)
-    "  (" ++ leanStr n.1 ++ ", " ++ kind ++ "\n      " ++ (relSyn q).lean "      " ++ "\n      [" ++
-      ", ".intercalate (cols.map fun t => (typeSyn t).lean "") ++ "])") ++
+    let types (cols : List GoogleSql.Core.SqlType) := "[" ++ ", ".intercalate (cols.map fun t => (typeSyn t).lean "") ++ "]"
+    let (kind, q, rows) := match n.2 with
+      | .view q cols => (".view", q, types cols)
+      | .table q cols => (".table", q, types cols)
+      | .reading q cols => (".reading", q, types cols)
+      | .result q d => (".result", q, "⟨" ++ types d.types ++ ", " ++ toString d.asRead ++ ", " ++ (Translate.gateSyn d.gate).lean "" ++ "⟩")
+    "  (" ++ leanStr n.1 ++ ", " ++ kind ++ "\n      " ++ (relSyn q).lean "      " ++ "\n      " ++ rows ++ ")") ++
   (if m.clocks.isEmpty then "" else "\n    clocks := [" ++ ", ".intercalate (m.clocks.map leanStr) ++ "]") ++
-  (if m.order.isEmpty then "" else "\n    order := [" ++ ", ".intercalate (m.order.map fun x => "(" ++ leanStr x.1 ++ ", " ++ leanStr x.2 ++ ")") ++ "]") ++ " }"
+  (if m.order.isEmpty then "" else "\n    order := [" ++ ", ".intercalate (m.order.map fun x => "(" ++ leanStr x.1 ++ ", " ++ leanStr x.2 ++ ")") ++ "]") ++ amongLean m.among ++ " }"
 
 /-- A text inside a Lean comment, as written wherever that is safe: only the two pairs of
 characters that open or close a comment (a slash next to a hyphen, in either order) are
@@ -2262,7 +2668,17 @@ def programLean (P : Program) : String :=
   "{ target := " ++ leanStr P.target ++ "\n    inputs := " ++ block (P.inputs.map Schema.Table.lean) ++
   "\n    states := " ++ block (P.states.map Schema.Table.lean) ++
   (if P.contracts.isEmpty then "" else "\n    contracts := " ++ block (P.contracts.map contractLean)) ++
-  "\n    nodes := " ++ block (P.nodes.map fun n => "  (" ++ leanStr n.1 ++ ", " ++ (stageSyn n.2).lean "      " ++ ")") ++ " }"
+  "\n    nodes := " ++ block (P.nodes.map fun n => "  (" ++ leanStr n.1 ++ ", " ++ (stageSyn n.2).lean "      " ++ ")") ++ amongLean P.among ++ " }"
+
+/-- 意味: 証明目標のモジュールの中で、モデルを書いた部分。モデルの大きさが、モジュールの大きさを決める。 -/
+def modelSource (i : Input) : String :=
+  match i.model.plain? with
+  | some m => m.lean
+  | none => programLean i.model
+
+/-- 意味: 今回のモデルが、Lean の既定の上限を超えうる大きさか（`Schema.largeSource`）。このとき、証明目標のモジュールは上限の設定で始まり、作業パッケージは
+証明のモジュールにも同じ設定を勧める。 -/
+def largeModel (i : Input) : Bool := Schema.largeSource (modelSource i)
 
 /-- **The generated Lean module**: the model of the run and, for every proposition of the
 requirement system, the goal under the assumptions stated for it and the goal of their
@@ -2300,10 +2716,14 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   (if i.model.contracts.isEmpty then "" else ", that external processing satisfies its contracts") ++
   (if i.translation.premises.isEmpty then "" else ", that the sizes the SQL measures fit INT64") ++
   (if i.model.clocks.isEmpty then "" else ", that the statements that\nuse the current time, and the one that makes the target, begin from 2000-01-01 on and before 2100-01-01 (UTC), in the order of the run") ++ ".\n" ++
+  (if i.model.among.isEmpty then "" else "Several statements read an input that `among` lists. Each reading has a name of its own; the plain name of the input\nstands for one of them, and it is not said which.\n") ++
   (if made.isEmpty then "" else "NOT VERIFIED is the processing that makes the rows of these input tables (a dbt seed, or a Dataform table\ndeclared disabled): " ++
     ", ".intercalate (made.map inComment) ++ ".\nWhat a proof needs of their rows has to be a stated assumption.\n") ++
+  (match i.model.nodes.flatMap Translate.conditionLines with
+    | [] => ""
+    | ls => "Statements that a script runs on a condition. " ++ Translate.conditionsText ++ "\n" ++ String.join (ls.map fun x => "* " ++ inComment x ++ "\n")) ++
   "A verification is established only if the goal of normal execution (`normalExecution`) is\nproved as well.\n-/\n\n" ++
-  "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
+  "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++ Schema.largeOptions (modelSource i) ++
   (match i.model.plain? with
     | some m => "/-- The formal model of this run. -/\ndef model : Flowtract.Verify.Model :=\n  " ++ m.lean
     | none => "/-- The formal model of this run, with every case: which tables that keep their content exist before the run, and which are\nfully refreshed. `program.at p` is the model of the case `p`. -/\n" ++
@@ -2369,10 +2789,10 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     text := fun d => (text d).or (ownPremiseText i d)
     deps := fun d => if (ownPremiseText i d).isSome then some ((deps d).getD []) else deps d
     limit := limit
-    lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
+    lowered := fun d => (i.translation.goal.nodes.find? (·.definitionDigest == d)).map fun n =>
       match n.stage with
-        | .result q _ | .view q _ => (relSyn q).lean ""
-        | x => (stageSyn x).lean ""
+        | .result q ⟨_, _, none⟩ | .view q _ => (relSyn q).lean ""
+        | x => String.join ((Translate.conditionLines (n.name, x)).map fun l => "-- " ++ inComment l ++ "\n") ++ (stageSyn x).lean ""
     goalText := fun g => (i.spec.propositions.zip i.system.allPropositions).findSome? fun (ps, p) =>
       if genGoal i.spec i.impl.version ps (i.spec.statedFor ps) = g then
         some (
@@ -2514,15 +2934,18 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("model", .obj [("target", .str i.model.target),
       ("inputs", .arr (i.model.inputs.map Translate.sourceJson)),
       ("tablesThatKeepTheirContent", .arr (i.model.states.map Translate.sourceJson)),
-      ("nodes", .arr (i.translation.nodes.map Translate.nodeJson)),
+      ("nodes", .arr (i.translation.goal.nodes.map Translate.nodeJson)),
       ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm i.translation.reader))),
+      ("readings", .arr ((i.translation.readings.filter (·.apart)).map Translate.readingJson)),
       ("generatedPremises", .arr ((generatedPremises i.translation).map PrintedPremise.toJson))]),
+    ("warnings", .arr (i.translation.warnings.map fun w => itemJson i (.warning w))),
     ("propositions", .arr ((propositionTexts i.system).map fun t =>
       let stated := i.system.commonAssumptions ++ t.proposition.assumptions
       .obj [("id", .str t.proposition.id), ("kind", .str (kindName t.proposition.kind)),
         ("requirement", .str t.requirement), ("title", .str t.title),
         ("conditionLabel", .str t.label), ("condition", .str t.condition),
         ("statement", .str t.proposition.statement.toString),
+        ("unreadTables", optStr (unreadNote i (some t.proposition.statement.toString))),
         ("statedAssumptions", strs (stated.map (·.toString))),
         ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
         ("individualAssumptions", strs (t.proposition.assumptions.map (·.toString))),

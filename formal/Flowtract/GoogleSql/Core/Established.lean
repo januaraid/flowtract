@@ -79,11 +79,15 @@ namespace Closure
 
 /-! ## Types -/
 
-/-- 意味: どのノードの問い合わせにも型が付き、それがノードに書かれた列の型であること。 -/
+/-- 意味: ノードの条件に型が付くこと。条件のテーブルは、真偽値の 1 列を持ち、文の直前の版は、ノードと同じ列を持つ。条件の無いノードでは、いつも成り立つ。 -/
+def _root_.Flowtract.GoogleSql.Core.Delivery.typed (D : Decls) (d : Delivery) : Bool := d.gate.all fun g =>
+  decide (D.tables g.flag = some [.bool]) && g.before.all fun b => decide (D.tables b = some d.types)
+
+/-- 意味: どのノードの問い合わせにも型が付き、それがノードに書かれた列の型であること。ノードの条件にも型が付くこと。 -/
 def typed (D : Decls) : Views → Closure → Bool
   | _, [] => true
   | vs, (n, .view q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed D ((n, vs.plan q) :: vs) rest
-  | vs, (n, .result q cols) :: rest => decide ((vs.plan q).type? D [] = some cols.types) && typed (D.left n cols) vs rest
+  | vs, (n, .result q cols) :: rest => decide ((vs.plan q).type? D [] = some cols.types) && cols.typed D && typed (D.left n cols) vs rest
 
 /-- 意味: 閉包の形が整っていること。
 * `names` — ノードの名前が互いに異なる。
@@ -151,6 +155,35 @@ theorem _root_.Flowtract.GoogleSql.Core.Rel.type_tables {D : Decls} (q : Rel) : 
       first | exact ih h1 m hm | (rename_i h2; exact ih h2 m hm)
     · cases h
 
+theorem _root_.Flowtract.GoogleSql.Core.Delivery.typed_iff {D : Decls} {d : Delivery} : d.typed D = true ↔ ∀ g, d.gate = some g →
+    D.tables g.flag = some [.bool] ∧ ∀ b, g.before = some b → D.tables b = some d.types := by
+  unfold Delivery.typed
+  cases d.gate with
+  | none => simp
+  | some g => cases h : g.before <;> simp [h]
+
+/-- What is computed where a condition does not hold has the types of the node. -/
+theorem _root_.Flowtract.GoogleSql.Core.Delivery.pick_type {D : Decls} {d : Delivery} {q : Rel} (hq : q.type? D [] = some d.types)
+    (h : d.typed D = true) (db : Database) : (d.pick db q).type? D [] = some d.types :=
+  Delivery.picked (P := fun p => p.type? D [] = some d.types) hq fun g hg => by
+    have h2 := (Delivery.typed_iff.1 h g hg).2
+    unfold Gate.idle
+    split
+    · rename_i b hb; exact h2 b hb
+    · rfl
+
+theorem _root_.Flowtract.GoogleSql.Core.Delivery.typed_reads {D : Decls} {d : Delivery} (h : d.typed D = true) :
+    ∀ n ∈ d.reads, (D.tables n).isSome := by
+  intro n hn
+  unfold Delivery.reads at hn
+  split at hn
+  · cases hn
+  · rename_i g hg
+    obtain ⟨h1, h2⟩ := Delivery.typed_iff.1 h g hg
+    rcases List.mem_cons.1 hn with rfl | hn
+    · simp [h1]
+    · simp [h2 n (by simpa using hn)]
+
 theorem typed_reads : ∀ (nodes : Closure) {D : Decls} {S : String → Prop} {vs : Views}, (∀ n, (D.tables n).isSome → S n) →
     typed D vs nodes = true → Reads S vs nodes
   | [], _, _, _, _, _ => trivial
@@ -159,7 +192,7 @@ theorem typed_reads : ∀ (nodes : Closure) {D : Decls} {S : String → Prop} {v
     exact ⟨fun m hm => hS m (Rel.type_tables _ h.1 m hm), typed_reads rest hS h.2⟩
   | (n, .result q cols) :: rest, D, S, vs, hS, h => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at h
-    refine ⟨fun m hm => hS m (Rel.type_tables _ h.1 m hm), typed_reads rest (fun m hm => ?_) h.2⟩
+    refine ⟨fun m hm => (List.mem_append.1 hm).elim (fun hm => hS m (Rel.type_tables _ h.1.1 m hm)) fun hm => hS m (Delivery.typed_reads h.1.2 m hm), typed_reads rest (fun m hm => ?_) h.2⟩
     by_cases he : m = n
     · exact .inr he
     · exact .inl (hS m (by simpa [Decls.left_tables, he] using hm))
@@ -259,7 +292,7 @@ theorem runNodes_stored : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step)
       simp only [hok, ↓reduceIte]
       rcases List.mem_cons.1 h with h | h
       · cases h
-        refine ⟨(st 0).stored.run ((vs.plan p).answer cs (E.at m) db (st 0).choice m).rows,
+        refine ⟨(st 0).stored.run ((cs.pick db (vs.plan p)).answer cs (E.at m) db (st 0).choice m).rows,
           (runNodes_other rest _ _ _ h1).trans (by simp [Database.set]), fun r hr => ?_⟩
         exact Rel.answer_stored r (((st 0).stored.perm _).mem_iff.1 hr)
       · exact runNodes_stored rest _ _ _ h2 ok n q cols h
@@ -310,7 +343,7 @@ theorem run_stored {nodes : Closure} (hn : (nodes.map (·.1)).Nodup) {st : Nat �
 
 /-- The closure without its column types. -/
 def erase (nodes : Closure) : Closure := nodes.map fun x => (x.1, match x.2 with
-  | .result q _ => .table q []
+  | .result q d => .result q ⟨[], false, d.gate⟩
   | .view q _ => .view q [])
 
 /-- 意味: どのノードにも、配列か FLOAT64 を含む列が無いこと。 -/
@@ -324,9 +357,19 @@ theorem runNodes_erase : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) 
     exact runNodes_erase rest _ _ _ h.2
   | (n, .result q cols) :: rest, vs, st, db, h => by
     simp only [asIs, List.all_cons, Bool.and_eq_true] at h
-    change runNodes E vs ((n, .table q []) :: erase rest) st db = _
+    change runNodes E vs ((n, .result q ⟨[], false, cols.gate⟩) :: erase rest) st db = _
+    have hp : ((Delivery.pick ⟨[], false, cols.gate⟩ db (vs.plan q)).run (E.at n) db (st 0).choice n) =
+        ((cols.pick db (vs.plan q)).run (E.at n) db (st 0).choice n) := by
+      unfold Delivery.pick
+      cases cols.gate with
+      | none => rfl
+      | some g =>
+        simp only
+        split
+        · rfl
+        · obtain ⟨f, _ | b⟩ := g <;> rfl
     unfold runNodes
-    simp only [Rel.answer_asIs (cols := ⟨[], false⟩) rfl, Rel.answer_asIs (cols := cols) h.1, runNodes_erase rest _ _ _ h.2]
+    simp only [Rel.answer_asIs (cols := ⟨[], false, cols.gate⟩) rfl, Rel.answer_asIs (cols := cols) h.1, hp, runNodes_erase rest _ _ _ h.2]
 
 theorem erase_isView (nodes : Closure) : nodes.erase.all (·.2.isView) = nodes.all (·.2.isView) := by
   simp only [erase, List.all_map]
@@ -392,8 +435,8 @@ def Faultless (E : RunWorld) : Views → Closure → Database → Prop
   | _, [], _ => True
   | vs, (n, .view q _) :: rest, db => Faultless E ((n, vs.plan q) :: vs) rest db
   | vs, (n, .result q cols) :: rest, db => ∀ ch,
-    ¬ ((vs.plan q).push []).Fault (E.at n) db ch (.top n) [] ∧
-      ∀ t, ((vs.plan q).answer cols (E.at n) db ch n).rows.Perm t → Faultless E vs rest (db.set n t)
+    ¬ ((cols.pick db (vs.plan q)).push []).Fault (E.at n) db ch (.top n) [] ∧
+      ∀ t, ((cols.pick db (vs.plan q)).answer cols (E.at n) db ch n).rows.Perm t → Faultless E vs rest (db.set n t)
 
 theorem Good.faultless {inv : Database → Prop} : ∀ (nodes : Closure) {vs : Views} {db : Database}, Good E vs nodes db inv →
     Faultless E vs nodes db

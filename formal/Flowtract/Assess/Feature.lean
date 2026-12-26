@@ -122,6 +122,8 @@ inductive Matter where
   | dependencyCycle
   /-- The node depends on a node with a defect in the artifact. -/
   | defectiveDependency
+  /-- An operation makes a declared input table with other columns than are declared. -/
+  | wrongDeclaration
   /-- The SQL reads a table that is not among the declared dependencies, or its own table. -/
   | dependencies
   /-- The kind of the node has no meaning in the model. -/
@@ -160,6 +162,12 @@ inductive Matter where
   | nesting
   /-- A statement larger than Flowtract follows once its common table expressions are in place. -/
   | size
+  /-- A statement of a kind, or on a table, that Flowtract does not follow. -/
+  | statement
+  /-- `SAFE.` before a function whose meaning only a contract can give. -/
+  | safeCall
+  /-- A part of a dbt microbatch model that no artifact shows or no rule covers. -/
+  | microbatch
   /-- A part of an analysed statement whose inside was not examined for every obstacle. -/
   | notExamined
   /-- Flowtract itself could not do its work on this part. -/
@@ -170,10 +178,10 @@ namespace Matter
 
 def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
-    .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency,
+    .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency, .wrongDeclaration,
     .dependencies, .nodeKind, .incrementalUpdate, .surroundingSql, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
     .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
-    .typeOperation, .outputColumn, .nesting, .size, .notExamined, .toolFailure]
+    .typeOperation, .outputColumn, .nesting, .size, .statement, .safeCall, .microbatch, .notExamined, .toolFailure]
 
 def name : Matter → String
   | .missingSchema => "schema of an external input table not given"
@@ -188,6 +196,7 @@ def name : Matter → String
   | .updateDeclaration => "incomplete or unusable declaration of an incremental update"
   | .dependencyCycle => "dependency cycle"
   | .defectiveDependency => "dependency on a node with a defect"
+  | .wrongDeclaration => "declared columns that differ from those an operation makes"
   | .dependencies => "table read without a declared dependency"
   | .nodeKind => "kind of node without a formal meaning"
   | .incrementalUpdate => "incremental update"
@@ -207,6 +216,9 @@ def name : Matter → String
   | .outputColumn => "output column that cannot be stored under its name or type"
   | .nesting => "statement nested deeper than the reader follows"
   | .size => "statement too large with its common table expressions in place"
+  | .statement => "statement of a kind, or on a table, that is not followed"
+  | .safeCall => "SAFE. before a function whose meaning only an external contract gives"
+  | .microbatch => "part of a dbt microbatch model that is not known or not supported"
   | .notExamined => "part of a statement that was not examined in full"
   | .toolFailure => "failure of the tool"
 
@@ -233,7 +245,9 @@ def settingNames : List String :=
     featureKeys "" Adapter.Dbt.nodeFields ++
     featureKeys "config." (Adapter.Dbt.configFields .incremental) ++
     featureKeys "config." (Adapter.Dbt.configFields .table) ++
-    featureKeys "config." (Adapter.Dbt.configFields .materializedView)).eraseDups
+    featureKeys "config." (Adapter.Dbt.configFields .materializedView) ++
+    featureKeys "bigquery." (Adapter.Dataform.bigqueryFields true) ++ featureKeys "bigquery." (Adapter.Dataform.bigqueryFields false) ++
+    featureKeys "config.partition_by." Adapter.Dbt.partitionFields ++ featureKeys "config.contract." Adapter.Dbt.contractFields).eraseDups
 
 /-- 意味: 数える構文の名前の全体。 -/
 def allConstructNames : List String := constructNames ++ extraConstructNames
@@ -298,7 +312,7 @@ def words : Feature → Option String
     | "having_modifier" => some "HAVING MAX or HAVING MIN in an aggregate"
     | "null_handling_modifier" => some "IGNORE NULLS or RESPECT NULLS"
     | "recursive" => some "WITH RECURSIVE"
-    | "lambda" => some "a function written as an argument, e -> ..."
+    | "lambda" => some "a function written as an argument, e -> ..., or another argument that is no value"
     | "format" => some "CAST with FORMAT"
     | "is_value_table" => some "SELECT AS STRUCT or SELECT AS VALUE"
     | _ => GoogleSql.plainWords.lookup ("resolved_" ++ w.text ++ "_node")
@@ -358,17 +372,18 @@ def ofType (kind : String) : Feature :=
   | some w => .type w
   | none => .otherType
 
-/-- 意味: 関数の名前（大文字にしたもの）を、`SAFE.` を除いて一覧で引く。 -/
+/-- 意味: 関数の名前を、`SAFE.` を除いて一覧で引く。大文字と小文字は区別しない。 -/
 def function? (name : String) : Option Feature :=
+  let name := upper name
   (Word.find? functionNames ((after? "SAFE." name).getD name)).map .function
 
-/-- 意味: SQL に書かれた関数の名前（大文字にしたもの）から。一覧は、解析器が知る関数の名前をすべて
+/-- 意味: SQL に書かれた関数の名前から。大文字と小文字は区別しない。一覧は、解析器が知る関数の名前をすべて
 含む。一覧に無く、`.` を含む名前は、利用者が定義した関数とみなす。`.` を含まない名前は、利用者が定義した
 関数か、一覧より新しい関数であり、どちらかは分からない。 -/
 def ofSqlFunction (name : String) : Feature :=
   match function? name with
   | some f => f
-  | none => if ((after? "SAFE." name).getD name).toList.contains '.' then .userFunction else .unknownFunction
+  | none => if ((after? "SAFE." (upper name)).getD name).toList.contains '.' then .userFunction else .unknownFunction
 
 /-- 意味: 解析器の答えの関数の名前（`GoogleSQL:` で始まる組み込みの関数、`$` で始まる演算子）から。
 組み込みの関数でなければ、利用者が定義した関数とする。 -/
@@ -378,7 +393,7 @@ def ofAnalyzerFunction (name : String) : Feature :=
     match Word.find? operatorNames op with
     | some w => .operator w
     | none => .otherFunction
-  | none, some fn => (function? (upper fn)).getD .otherFunction
+  | none, some fn => (function? fn).getD .otherFunction
   | none, none => .userFunction
 
 /-- 意味: シグネチャの選択肢の名前から。 -/
@@ -393,7 +408,7 @@ def ofSetting (name : String) : Feature :=
   else if name = "update method" then .matter .updateMethod
   else match Word.find? settingNames name with
     | some w => .setting w
-    | none => .otherSetting
+    | none => if (name.splitOn "microbatch").length > 1 then .matter .microbatch else .otherSetting
 
 end Feature
 

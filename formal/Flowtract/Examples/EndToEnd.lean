@@ -181,7 +181,7 @@ def E : Elab where
   sem w v target := (pipelineNodes resolveE v.closure).map fun _ => semOf w target
   resolve := resolveE
   lib := lib
-  moment w := ⟨w.day "mart.sales"⟩
+  moment w := ⟨w.day "mart.sales", w.day⟩
 
 def closureE : List (String × Digest) := [("stg.orders", "sql:stg"), ("mart.sales", "sql:mart")]
 

@@ -231,6 +231,46 @@ def paired (cs : Txt) : Bool := depth 0 cs == some 0
 
 def Rule.paired (r : Rule) : Bool := Flowtract.Reading.paired (r.head ++ r.holes.flatMap (·.2))
 
+/-! ### The sign between the branches
+
+`／` stands between two branches of a case distinction and nowhere else, except inside a quoted text, a
+part in Lean's notation or a pair of brackets, if the words of the rules keep to that (`Rule.apart`). Then
+a branch ends at the first `／` outside of these, and the search need not try the later ones
+(`Flowtract.Reading.splits`). -/
+
+/-- Where a character stands: outside of quotation marks, inside, behind a backslash inside, or in a part
+in Lean's notation. -/
+inductive Place where
+  | out | str | esc | lean
+  deriving DecidableEq, Repr
+
+/-- One character further. The number: how many brackets are open. Nothing if a bracket is closed that was
+not opened, or at a `／` outside of everything. -/
+def step : Nat × Place → Char → Option (Nat × Place)
+  | (d, .out), c =>
+    if c = '"' then some (d, .str) else if c = '‹' then some (d, .lean)
+    else if opensPair c then some (d + 1, .out)
+    else if closesPair c then (match d with | 0 => none | d + 1 => some (d, .out))
+    else if c = '／' ∧ d = 0 then none else some (d, .out)
+  | (d, .str), c => if c = '"' then some (d, .out) else if c = '\\' then some (d, .esc) else some (d, .str)
+  | (d, .esc), _ => some (d, .str)
+  | (d, .lean), c => if c = '›' then some (d, .out) else some (d, .lean)
+
+def walk : Nat × Place → Txt → Option (Nat × Place)
+  | s, [] => some s
+  | s, c :: cs => (step s c).bind (walk · cs)
+
+/-- `walk` over the fixed words of the places. Every place stands outside of quotation marks, and several
+branches stand in brackets. -/
+def walkHoles : Nat × Place → List (Cat × Txt) → Option (Nat × Place)
+  | s, [] => some s
+  | s, (c, a) :: hs => if s.2 = .out ∧ (c = .branches → 0 < s.1) then (walk s a).bind (walkHoles · hs) else none
+
+/-- Whether the fixed words of a rule have `／` between branches only. -/
+def Rule.apart (r : Rule) : Bool :=
+  let d := if r.cat = .branches then 1 else 0
+  (walk (d, .out) r.head).bind (walkHoles · r.holes) == some (d, .out)
+
 /-- The fixed words of a rule hold only visible characters, so no line break: a tree is one
 line. -/
 def Rule.drawn (r : Rule) : Bool :=
@@ -252,6 +292,10 @@ structure Grammar where
   own : phrases.all (fun r => r.id == phraseId && (r.cat == .clause || r.cat == .phrase)) = true
   drawn : (language ++ phrases).all Rule.drawn = true
   paired : (language ++ phrases).all Rule.paired = true
+  /-- 枝を区切る `／` を、どの規則も枝の間にだけ使うかどうか。1 つでも
+  ほかに使う規則があれば、文法にはなるが、長い場合分けを読み戻す探索が遅くなり、仕事の量の上限（`workLimit`）に達して
+  読み下しを示せなくなることがある。読み下しが間違うことはない。 -/
+  apart : { b : Bool // b = true → (language ++ phrases).all Rule.apart = true }
 
 /-- The grammar of a catalog, if the rules are as a grammar requires. -/
 def Grammar.make (language phrases : List Rule) (isConst isField : Txt → Bool) : Option Grammar :=
@@ -259,7 +303,7 @@ def Grammar.make (language phrases : List Rule) (isConst isField : Txt → Bool)
     if own : phrases.all (fun r => r.id == phraseId && (r.cat == .clause || r.cat == .phrase)) = true then
       if drawn : (language ++ phrases).all Rule.drawn = true then
         if paired : (language ++ phrases).all Rule.paired = true then
-          some { language, phrases, isConst, isField, ids, own, drawn, paired }
+          some { language, phrases, isConst, isField, ids, own, drawn, paired, apart := ⟨_, id⟩ }
         else none
       else none
     else none
@@ -273,7 +317,7 @@ def Grammar.tokOk (G : Grammar) (scope : List Txt) (k : Tok) (cs : Txt) : Bool :
   Flowtract.Reading.paired cs && kindOk k cs
 where
   kindOk : Tok → Txt → Bool
-    | .var, cs => scope.contains cs && !cs.contains '\n'
+    | .var, cs => scope.contains cs && nameOk cs
     | .name, cs => nameOk cs
     -- a name that was introduced hides a definition of the same name, as in Lean
     | .const, cs => G.isConst cs && nameOk cs && !scope.contains cs

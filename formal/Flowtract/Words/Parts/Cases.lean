@@ -19,7 +19,7 @@ namespace Flowtract.Words
 /-! ## Where the statements of a node come from (`Translate.Step`, `Translate.StepSound`) -/
 
 reading_phrase pcNameFault (ns : List String) : "出力の列の名前{ns}を断る理由（断らなければ値なし）"
-  note "断るのは、名前の無い列、解析器が付けた名前（$ で始まる）、英字か _ で始まり英数字と _ が続く形でない名前、BigQuery が予約している語で始まる名前、重複（大文字と小文字は区別しない）。" := Translate.nameFault? ns
+  note "断るのは、名前の無い列、解析器が付けた名前（$ で始まる）、BigQuery が列の名前に使わせない文字を含むか 300 文字を超える名前、BigQuery が予約している語で始まる名前、重複（大文字と小文字は区別しない。É と é のような、ASCII の外の文字も含む）。" := Translate.nameFault? ns
 reading_phrase pcColumnFault (cs : List (String × SqlType)) : "名前と型の並び{cs}を、出力の列として断る理由（断らなければ値なし）"
   note "名前の決まりに反する列と、BigQuery のテーブルに保存できない型の列を断る。" := Translate.columnFault? cs
 reading_noun pcScript : "変換するスクリプト"
@@ -34,14 +34,23 @@ reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が E
 reading_phrase pcScriptOwn (w : Translate.Script) : "{w}の、作成の後のテーブル（作成そのもののスクリプトなら値なし）" := w.own
 reading_phrase pcScriptStaged (w : Translate.Script) : "{w}で、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べなければ値なし）" := w.staged
 reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : Tree.Names) (hs : List String) (f : String) (e : Schema.Expiry) (l : Option Tree.Target) (d : Option String)
-    (own : Option Tree.ScopeTable) (st : Option (String × Bool)) (lay : List Adapter.LayoutColumn) :
-    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、対象の期限で消えうる行：{e}、最初の文の前の対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}、分割とクラスタ化の句が挙げる列：{lay}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f e l d own st lay
+    (own : Option Tree.ScopeTable) (st : Option (String × Bool)) (lay : List Adapter.LayoutColumn) (k : Option Nat) (src : Option String) :
+    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、対象の期限で消えうる行：{e}、最初の文の前の対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}、分割とクラスタ化の句が挙げる列：{lay}、対象の列を読むまでのジョブの数：{k}、複製の元になる途中のテーブル：{src}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f e l d own st lay k src
 reading_phrase pcScriptLeaks (w : Translate.Script) (c : Tree.Command) : "{w}の文{c}が、EXECUTE IMMEDIATE の中から見えない変数を読むかどうか" := w.leaks c
 reading_phrase pcScriptKeepsColumns (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}が作る途中のテーブルの列が、作成の後のテーブルの列と同じかどうか"
   note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことを確かめる。" := w.keepsColumns cs
-reading_phrase pcScriptKeepsLimits (w : Translate.Script) (s : Tree.Scope) : "{w}の最後の文の後に見える範囲{s}で、対象の列の制限が、作成の後と同じかどうか"
+reading_phrase pcScriptKeepsLimits (w : Translate.Script) (s : Tree.Scope) : "{w}の最後の文の後に見える範囲{s}で、対象の列の制限と既定の丸め方が、作成の後と同じかどうか"
   note "NOT NULL と長さ。作成の後のテーブルを渡されていなければ、真。対象が無ければ、偽。" := w.keepsLimits s
 reading_phrase pcScriptLayout (w : Translate.Script) : "{w}の対象を作る文の、分割とクラスタ化の句が挙げる列" := w.layout
+reading_phrase pcScriptAsked (w : Translate.Script) : "{w}で、ツールが対象の列を途中で読むまでに送るジョブの数（途中で読まなければ値なし）" := w.asked
+reading_phrase pcScriptReadsSame (w : Translate.Script) (t : Translate.Desk) (s : Tree.Scope) : "{w}で、ツールが対象の列を読むときに、対象が、文を書くのに使った列を持つかどうか（読み取りの材料は{t}、最後の文の後に見える範囲は{s}）"
+  note "名前だけを、大文字と小文字を区別して比べる。順序は比べない。途中で読まないスクリプトでは真。dbt は、pre-hook の後に列を読む。" := w.readsSame t s
+reading_phrase pcScriptReadText (w : Translate.Script) (t : Translate.Desk) (s : Tree.Scope) : "ツールが途中で読む列が、文を書くのに使った列と違うことを述べる文（スクリプト：{w}、読み取りの材料：{t}、最後の文の後に見える範囲：{s}）" := w.readText t s
+reading_phrase pcScriptSource (w : Translate.Script) : "{w}で、分割を複製のジョブで置き換えるときの、複製の元になる途中のテーブル（置き換えなければ値なし）" := w.source
+reading_phrase pcScriptCopiesAlike (w : Translate.Script) (t : Translate.Desk) : "{w}で、複製の元になる途中のテーブルが、対象と同じ列を持ち、対象の分割とクラスタ化が作成の後と同じかどうか（読み取りの材料は{t}）"
+  note "途中のテーブルを作るジョブの後で比べる。同じ列を、同じ型と制限（NOT NULL、長さ）で、同じ順に持つこと。どちらかが無ければ偽。複製のジョブを使わないスクリプトでは真。" := w.copiesAlike t
+reading_phrase pcScriptCopiesText (w : Translate.Script) (t : Translate.Desk) : "複製の元の列が対象の列と違うか、対象の分割が作成の後と違うことを述べる文（スクリプト：{w}、読み取りの材料：{t}）" := w.copiesText t
+reading_phrase pcScriptMovedForm (w : Translate.Script) (t : Translate.Desk) : "スクリプト{w}の、要求のある文を読むときの、対象の分割とクラスタ化が、作成の後と違うかどうか（問い合わせ：{t}）" := w.movedForm t
 reading_phrase pcScriptUnlaid (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}のうち、対象を作るもののどれかが作らない、句が挙げる最初の列（どの文も作るなら値なし）"
   note "句が受け付ける型の列だけを、作る列に数える。" := w.unlaid? cs
 reading_phrase pcScriptEnds (w : Translate.Script) (desk : String → Translate.Desk) (ns : List Tree.Node) (s : Tree.Scope) :
@@ -52,23 +61,85 @@ reading_phrase pcScriptGives (w : Translate.Script) (desk : String → Translate
   note "EXECUTE IMMEDIATE の文が見えない変数を読まないことと、作成の後と比べて列の制限が、ツールが列を比べるなら列も、変わらないことと、対象を作るどの文も、分割とクラスタ化の句が挙げる列を作ることを含む。" := w.Gives desk ns
 reading_phrase pcJobsOf (n : Adapter.RawNode) (cs : List String) (p : Adapter.RunPath) :
     "実行の種類が{p}のときに{n}が送る、ジョブの文字列の一覧（既存のテーブルの列：{cs}、書けなければ止まる理由）" := Translate.jobsOf n cs p
-reading_phrase pcTableScript (n : Adapter.RawNode) (s : Tree.Names) (ts : List String) :
+reading_phrase pcTableScript (n : Adapter.RawNode) (s : Translate.Start) (ts : List String) :
     "{n}のテーブルを、実行の前の状態によらずに作り直すスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.tableScript n s ts
-reading_phrase pcCreateScript (n : Adapter.RawNode) (s : Tree.Names) (ts : List String) :
+reading_phrase pcCreateScript (n : Adapter.RawNode) (s : Translate.Start) (ts : List String) :
     "前の内容を持ち越すノード{n}のテーブルがまだ無いときに、それを作るスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.createScript n s ts
-reading_phrase pcUpdateScript (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (ts : List String) :
+reading_phrase pcUpdateScript (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (ts : List String) :
     "前の内容を持ち越すノード{n}のテーブルが既にあるときに、それを更新するスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、ジョブの文字列：{ts}）" := Translate.updateScript n s own ts
-reading_phrase pcRefreshScript (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (created ts : List String) :
+reading_phrase pcRefreshScript (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (created ts : List String) :
     "増分更新のノード{n}の、全件更新のスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、全件更新のジョブの文字列：{ts}）"
   note "テーブルが実行の前にあるかどうかは、分かっていないものとして扱う。2 つの文字列が同じなら、作成のときの解析の答えをそのまま使う。" := Translate.refreshScript n s own created ts
+reading_noun pcStart : "スクリプトの前に分かっていること" note "依存先の名前と、文が書いてよい、対象のほかの、前からあるテーブル。" := Translate.Start
+reading_phrase pcStartNamesOf (s : Translate.Start) : "{s}のうちの名前" := s.names
+reading_phrase pcStartThere (s : Translate.Start) : "{s}のうちの、文が書いてよい、前からあるほかのテーブル" := s.there
+reading_phrase pcStartOf (n : Adapter.RawNode) (moved : List String) (ts : List Schema.Table) :
+    "{n}のスクリプトの前に分かっていること（増分更新で内容の変わったノード：{moved}、依存先のテーブル：{ts}）" := Translate.startOf n moved ts
+reading_phrase pcBesideTables (n : Adapter.RawNode) (ts : List Schema.Table) :
+    "{n}の前後の文が書くほかのテーブルのうち、宣言{ts}にあって、前からあるもの" := Translate.besideTables n ts
+reading_phrase pcBesideNames (o : List Tree.ScopeTable) (s : Tree.Names) : "{s}に、文が書いてよい、前からあるテーブル{o}を加えたもの" := Translate.besideNames o s
+reading_phrase pcWritable (t : Schema.Table) : "宣言{t}のテーブルを文が書けるときの、文から見えるもの（書けない列があれば値なし）"
+  note "どの列も、値の意味を持ち、配列を含まない型で、疑似列でも、NOT NULL の項目を持つ STRUCT でもないこと。" := Translate.writable? t
+reading_phrase pcBesideFree (ts : List Schema.Table) (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルの宣言（{ts}にあるもの）を、どれも文から書けることの確認（書けなければ止まる理由）" := Translate.besideFree ts n
+reading_phrase pcAppends (own : List String) (x : Tree.Node) : "{x}が、{own}のどれかに、それを読まずに求めた行を加えるだけの文かどうか" := Translate.appends own x
+reading_phrase pcOnlyAppends (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := d.onlyAppends w
+reading_phrase pcKeepsBeside (d : Translate.Done) (t : Tree.ScopeTable) : "{d}のどのスクリプトの後にも、{t}が、宣言された列と制限のまま残り、既定の値も付いていないかどうか" := d.keepsBeside t
+reading_phrase pcVersionsLeft (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}の文が残す、テーブル{w}の版の名前の一覧" := Translate.versionsLeft n s w
+reading_phrase pcAddsOnly (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := Translate.addsOnly n s w
+reading_phrase pcReadsBack (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどれかの文が、同じノードの文が書いた後のテーブル{w}を読むかどうか"
+  note "読んだ行によらない行を加えるだけの文は、数えない。" := Translate.readsBack n s w
+reading_phrase pcRelies (n : String) (s : GoogleSql.Tree.Stage) (w : String) : "ノード{n}の処理{s}の翻訳が、テーブル{w}をほかの誰も書かないことによるかどうか"
+  note "書いた後の内容を後の文が読むか、条件の付いた文が、ほかの文の読んだ内容を残すとき、そうである。" := Translate.relies n s w
+reading_phrase pcAloneText (us : List String) (w : String) : "実行の間にほかの誰もテーブル{w}を書かず、行と値が実行するアカウントから隠されていないという、外部で確認する前提の文（実行するもののすべては成果物から分からない要素：{us}）" := Translate.aloneText us w
+reading_phrase pcConflictText (us : List String) (w : String) : "テーブル{w}の行を変える文が、同時の変更のために失敗しないという、外部で確認する前提の文（実行するもののすべては成果物から分からない要素：{us}）" := Translate.conflictText us w
+reading_phrase pcChangesRows (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の前からある行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesRows n s w
+reading_phrase pcMadeByNode (n : Adapter.RawNode) (t : String) : "{n}のクエリの挙げる名前{t}が、同じノードの前の文が作るテーブルかどうか" := Translate.madeByNode n t
+reading_phrase pcCopiedFrom (w : String) : "名前{w}が写しなら、もとのテーブルの名前（ほかの名前なら、そのもの）" := Translate.copiedFrom w
+reading_phrase pcMakesCopy (n : String) (x : Tree.Node) : "ノード{n}の文{x}が、次の文のために行を写し取るだけのものかどうか" := Translate.makesCopy n x
+reading_phrase pcWriterUnclear (x : Adapter.Writer) : "{x}の実行するもののすべては、文字列から分からないかどうか"
+  note "成果物に文が無いもののほか、手続きを呼ぶもの、実行時に文を作るもの、テーブルの名前を変えるもの。" := x.unclear
+reading_phrase pcChangesCopy (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の写しの行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesCopy n s w
+reading_phrase pcOfStatements (s : Tree.Stage) : "{s}が、文の並びかどうか" := Translate.ofStatements s
+reading_phrase pcSaid (d : Translate.Done) : "{d}の前後の文が書くほかのテーブルについて外で確認することが、その記録にある（操作のほかの、文の並びを送るノードについて言う）" := d.Said
+reading_phrase pcLeavesOpen (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}の新しい内容を、後の文に渡さないかどうか" note "ほかの要素も書くテーブルの行を変える文は、写しだけを変える。" := d.leavesOpen w
+reading_phrase pcExpiringCopies (ws : List String) (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行（{ws}のテーブルの写しにも、同じ期限があるとする）" := Translate.expiringCopies ws ts
+reading_phrase pcScriptShared (w : Translate.Script) : "{w}が行を変えるテーブルのうち、プロジェクトのほかの要素も書くもの" := w.shared
+reading_phrase pcCopyName (w : String) : "テーブル{w}の行を変える文 1 つが、代わりに変える写しの名前" := Tree.copyName w
+reading_phrase pcToCopy (w n : String) : "名前{n}（{w}なら、その写しの名前）" := Tree.toCopy w n
+reading_phrase pcCommandTarget (c : Tree.Command) : "文{c}が行を変えるテーブル（無ければ値なし）" := c.target?
+reading_phrase pcOnCopies (ws : List String) (ps cs : List Tree.Command) : "文の並び{cs}の、{ws}のテーブルの行を変える文のそれぞれを、直前に作る写しを変えるものに替えたもの（次の文の一部である計算：{ps}）" := Tree.onCopies ws ps cs
+reading_phrase pcRawShared (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、プロジェクトのほかの要素も書くもの" := n.shared
+reading_phrase pcRawUnlike (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、ほかの要素が、違う分割とクラスタ化の句で作り直すもの" := n.unlike
+reading_phrase pcRawUnseen (n : Adapter.RawNode) : "{n}のほかの要素のうち、実行するもののすべては成果物から分からないものの名前" := n.unseen
+reading_phrase pcWriterName (x : Adapter.Writer) : "{x}の名前" := x.name
+reading_phrase pcWriterHidden (x : Adapter.Writer) : "{x}の実行するもののすべては、成果物から分からないかどうか" := x.hidden
+reading_phrase pcWriterWrites (x : Adapter.Writer) (w : String) : "{x}の SQL の文字列に、テーブル{w}の名前でありうるものが、読まれるだけとは分からない所にあるかどうか"
+  note "成果物の要素のどれについても見る。文の種類は問わない。名前は、大文字と小文字、プロジェクトを区別せず、データセットを省いたものも数える。文字列から見つけられない書き込みは、含まない。" := x.writes w
+reading_noun pcWord : "SQL の語" := Adapter.Word
+reading_phrase pcWordSign (c : Char) : "記号{c}" := Adapter.Word.sign c
+reading_phrase pcWordsOf (s : String) : "文字列{s}の語の並び" note "注釈は除く。" := Adapter.wordsOf s
+reading_phrase pcWriterTexts (x : Adapter.Writer) : "{x}が送る SQL の文字列の並び" := x.texts
+reading_phrase pcNames (w : String) (ws : List Adapter.Word) : "語の並び{ws}が、テーブル{w}の名前を書いたものである"
+  note "テーブルだけ、データセットから、プロジェクトからのどれでもよい。大文字と小文字、逆引用符の付け方、プロジェクトは問わない。" := Adapter.Names w ws
+reading_phrase pcOnlyRead (ws after : List Adapter.Word) : "前の語{ws}と後の語{after}の間の名前が、読まれるだけか、列や変数か、行を変えない文のものだと分かるかどうか"
+  note "前の語は、名前に近い順に並ぶ。FROM、JOIN、SELECT などと、コンマ、括弧、等号などの後がそうである。DELETE FROM の後は、そうでない。" := Adapter.onlyRead ws after
+reading_phrase pcWriterLayouts (x : Adapter.Writer) (w : String) : "{x}の、テーブル{w}を CREATE OR REPLACE TABLE で作り直す文が書く、分割とクラスタ化の句" := x.layouts w
+reading_phrase pcReadingWriters (r : Adapter.Reading) : "{r}の、成果物の要素のそれぞれが送る SQL" := r.writers
+reading_phrase pcWritersLooked (xs : List Adapter.Writer) (n : Adapter.RawNode) : "{n}の、前後の文が書くほかのテーブルをほかにだれが書くかの記録が、{xs}の文字列を調べたとおりである" := n.Looked xs
+reading_phrase pcReplaceableText (w : String) : "テーブル{w}が前から在れば、置き換えられるものであるという、外部で確認する前提の文" := Translate.replaceableText w
+reading_phrase pcBesideNotes (n : Adapter.RawNode) (s : Tree.Stage) (ss : List Tree.Scope) :
+    "{n}の前後の文が書くほかのテーブルについて、外部で確認する前提の文の一覧（処理：{s}、スクリプトの後に見えるもの：{ss}）" := Translate.besideNotes n s ss
+reading_phrase pcBesideText (ds : List Translate.Done) (d : Translate.Done) (w : String) : "{d}の前後の文が書くほかのテーブル{w}のために、変換を断る理由の文（読み終えたノード：{ds}、無ければ値なし）" := Translate.besideText? ds d w
+reading_phrase pcBesideFault (ds : List Translate.Done) : "ノード{ds}の前後の文が書くほかのテーブルのために、変換を断る理由（無ければ値なし）" := Translate.besideFault? ds
+reading_phrase pcRawBeside (n : Adapter.RawNode) : "{n}の前後の文が書く、プロジェクトのどのノードも作らないテーブルの名前" := n.beside
 reading_phrase pcStartNames (moved deps : List String) :
     "依存先{deps}について、スクリプトの前に分かっている名前（増分更新で内容の変わったノード：{moved}）"
   note "増分更新で内容の変わった依存先は、その実行の後の内容を読む。" := Translate.startNames moved deps
 reading_phrase pcReading (moved : List String) (q : Rel) (s : Tree.Stmt) :
     "解析木{s}の中で、増分更新で内容の変わったノード{moved}を読む名前を、実行の後の内容の名前に替えたもの（その実行計画：{q}）"
   note "実行計画がそのどのノードも読まなければ、もとの解析木のまま。" := Translate.reading moved q s
-reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : String) :
-    "実行の種類ごとの、ノード{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
+reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : Adapter.RawNode) :
+    "実行の種類ごとの、{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
   := Translate.deskOf ds rs cs e ts n
 reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ages ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
     "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、期限つきの宣言：{ages}、増分更新で内容の変わったノード：{moved}、論理ビューかマテリアライズドビューを読んだ時点のテーブルとして扱うか：{snap}）"
@@ -95,14 +166,14 @@ reading_phrase pcConvertedAll (n : String) (D : Tree.Decls) (ns : List Tree.Node
     "ノード{n}の文の並び{ns}を、宣言{D}のもとで順に変換した、文ごとの出力の列と実行計画の一覧（断る文があれば止まる理由）"
   note "後の文からは、前の文が作ったテーブルも見える。" := Translate.convertedAll n D ns
 reading_phrase pcScripted (sha : ByteArray → String) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) (s : Tree.Stage)
-    (parts : List (Tree.Decls × List Tree.Node)) (notes : List String) (ex : List Translate.Exchange) :
-    "スクリプトを読み終えたノード{x}の文を変換して得る、ノードを見た結果か、止まる理由（処理：{s}、実行の種類ごとの宣言と文の並び：{parts}、外部で確認すること：{notes}、やり取りの記録：{ex}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、識別値の計算：{sha}）"
-  note "出力の列は、作成の文のうち、ノードのテーブルを作るもので決まる。" := Translate.scripted sha moved ts x s parts notes ex
+    (parts : List (Tree.Decls × List Tree.Node)) (notes : List String) (ex : List Translate.Exchange) (pl : Option Rel) (fd : List String) (sc : List Tree.Scope) :
+    "スクリプトを読み終えたノード{x}の文を変換して得る、ノードを見た結果か、止まる理由（処理：{s}、実行の種類ごとの宣言と文の並び：{parts}、外部で確認すること：{notes}、やり取りの記録：{ex}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、書き加える前の問い合わせ：{pl}、分割の期限を設定したテーブル：{fd}、それぞれのスクリプトの後に見えるもの：{sc}、識別値の計算：{sha}）"
+  note "出力の列は、作成の文のうち、ノードのテーブルを作るもので決まる。" := Translate.scripted sha moved ts x s parts notes ex pl fd sc
 reading_phrase pcWaiting {α : Type} (l : List (List Translate.Request ⊕ α)) : "スクリプトの読み取りの結果{l}のうち、まだ要る要求をすべて並べたもの" := Translate.waiting l
-reading_phrase pcRefreshScripts (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (created cs : List String) (inc : Adapter.RawIncremental) :
+reading_phrase pcRefreshScripts (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (created cs : List String) (inc : Adapter.RawIncremental) :
     "{n}の増分更新の宣言{inc}が全件更新を許すときの、全件更新のスクリプト（許さなければ空の一覧、ジョブを書けなければ止まる理由、前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、テーブルの列：{cs}）"
   := Translate.refreshScripts n s own created cs inc
-reading_phrase pcUpdateStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (x : Translate.Mentioned) (s : Tree.Names)
+reading_phrase pcUpdateStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (x : Translate.Mentioned) (s : Translate.Start)
     (created : List String) (inc : Adapter.RawIncremental) :
     "増分更新のノード{x}を見た結果か、止まる理由（増分更新の宣言：{inc}、作成のときのジョブの文字列：{created}、前もって分かっていること：{s}、読み取りの材料：{desk}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、識別値の計算：{sha}）"
   note "作成のスクリプトを先に読み、できたテーブルの列を使って、更新と、許されていれば全件更新のスクリプトを読む。" := Translate.updateStep sha desk D moved x s created inc
@@ -181,7 +252,23 @@ reading_phrase pcStateSatisfies (n : String) (inv : Table → Prop) : "テーブ
 
 /-! ## The premises a run states itself (`Flowtract.Verify.Bridge`) -/
 
-reading_phrase pcSchemaPremise (t : Schema.Table) : "外部の入力テーブルがあり、どの行も宣言{t}に合うという前提" := Verify.schemaPremise t
+reading_phrase pcSchemaPremise (P : Verify.Program) (t : Schema.Table) :
+    "{P}の外部の入力テーブルがあり、どの行も宣言{t}に合うという前提"
+  note "複数の文が読む入力の、テーブル名だけの名前は、どれかの場合に起こる読み取りの内容を指す。" := Verify.schemaPremise P t
+reading_phrase pcSeverally (P : Verify.Program) (t : String) : "{t}が、{P}の複数の文が読む入力かどうか" := P.severally t
+reading_phrase pcReadingsIn (reads rs : List String) : "読み取りの名前{rs}のうち{reads}にあるもの（1 つも無ければ全部）" := Verify.readingsIn reads rs
+reading_phrase pcAmongAt (P : Verify.Program) (p : Verify.Case) : "{P}の、複数の文が読む入力と、場合{p}に起こる読み取りの名前の一覧" := P.amongAt p
+reading_phrase pcInCase (P : Verify.Program) (p : Verify.Case) (db : Database) : "{db}は、{P}の場合{p}のものである"
+  note "実行の前の状態を持つテーブルの有無が、その場合のとおりで、複数の文が読む入力の、テーブル名だけの名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。" := P.InCase p db
+reading_phrase pcClosureAside (W : String → Prop) (vs : Core.Views) (c : Core.Closure) :
+    "{c}の、{W}に当たるテーブルを作らないどの処理も、それを読まない（ビュー{vs}を通して）" := Core.Closure.Aside W vs c
+reading_phrase pcClosureReads (t : String) (vs : Core.Views) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビュー{vs}と対象{t}を通して）" := Core.Closure.reads t vs c
+reading_phrase pcClosureSources (t : String) (ms : Core.ViewBases) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビューのもとのテーブル{ms}と対象{t}を通して見る）" := Core.Closure.sources t ms c
+reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、複数の文が読む入力（{m}）のテーブル名だけの名前は、読み取りのどれか 1 つの内容を指す" := Verify.NamedBy m db
+reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、複数の文が読む入力も、その読み取りも、宣言された入力であるかどうか" := m.amongDeclared
+reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、複数の文が読む入力と、その読み取りの名前の一覧" := m.among
+reading_phrase pcProgramAmong (P : Verify.Program) : "{P}の、複数の文が読む入力と、その読み取りの名前の一覧" := P.among
+reading_phrase pcDeliveredAmong (d : Translate.Delivered) : "{d}の、複数の文が読む入力と、その読み取りの名前の一覧" := d.among
 reading_phrase pcStatePremise (t : Schema.Table) : "実行の前にテーブルがあれば、どの行も期待するスキーマ{t}に合うという前提"
   note "行の形だけを述べる。どの行があるか、重複があるか、値がどの範囲にあるかは述べない。" := Verify.statePremise t
 reading_phrase pcContractPremise (all : List Core.Contract) (c : Translate.ContractDecl) : "外部の処理が、契約の定数{all}の中の{c}に従うという前提" := Verify.contractPremise all c
@@ -201,8 +288,8 @@ reading_phrase pcAllRefs (P : Verify.Program) (ref : Schema.Table → String × 
     "{P}について Flowtract が置く前提を指す参照に、作成者の前提の参照{u}を続けた一覧（スキーマの参照は{ref}で求める）" := P.allRefs ref u
 reading_phrase pcOutcomes (P : Verify.Program) (E : RunWorld) : "{E}での、{P}の実行の意味"
   note "入力ごとに、テーブルの有無がそのとおりであるどの実行の結果も許す。成功しうるなら結果の行、起こりうるエラーがあるなら失敗。測る大きさが INT64 に収まる実行だけを数える。" := P.outcomes E
-reading_phrase pcProgramElab (P : Verify.Program) (c : List (String × Digest)) (ref : Schema.Table → String × Digest) (L : Verify.Project) :
-    "{P}の 1 回の検証で、識別値が何を指すかの対応（依存閉包の識別：{c}、スキーマの参照は{ref}で求め、プロジェクトの定義は{L}）" := P.elab c ref L
+reading_phrase pcProgramElab (P : Verify.Program) (c : Digest → Option Core.Stage) (ref : Schema.Table → String × Digest) (L : Verify.Project) :
+    "{P}の 1 回の検証で、識別値が何を指すかの対応（ノードの識別値は{c}で引き、スキーマの参照は{ref}で求め、プロジェクトの定義は{L}）" := P.elab c ref L
 reading_phrase pcProgramMoment (P : Verify.Program) (E : RunWorld) : "世界{E}で{P}の対象を作る文を始める時点" note "ビューなら、それを読む文を始める時点。" := P.moment E
 reading_phrase pcProgramAdmissible (m : RunMoment) (P : Verify.Program) (as : List AssumptionDef) (db : Database) :
     "{db}は、{P}の入力テーブルの宣言と、実行の前にあるテーブルの期待するスキーマに合い、{m}を実行の時点として、前提{as}をすべて満たす" := @Verify.Program.Admissible m P as db
@@ -211,12 +298,12 @@ reading_phrase pcCaseOf (db : Database) : "テーブルの有無を{db}のとお
 /-! ## The SQL of a run (`Flowtract.Verify.EndToEnd`) -/
 
 reading_phrase pcSqlRun {U : Type} (sha : ByteArray → String) (si : Translate.StepInput) (T : Translate.Delivered) (p : Verify.Case) (E : RunWorld)
-    (F : Translate.FullTables U) (r : Except Core.Err Table) :
-    "場合{p}と{E}のもとで、{F}に対して{T}の SQL を実行した後の対象について、{r}が許される（契約は{si}から{sha}を使って読む）"
+    (F : String → Translate.FullTables U) (r : Except Core.Err Table) :
+    "場合{p}と{E}のもとで、どの文も{F}の定める内容のテーブルを見つけるとき、{T}の SQL を実行した後の対象について、{r}が許される（契約は{si}から{sha}を使って読む）"
   note "各ノードの SQL の解析木の意味だけで述べ、形式モデルを使わない。結果は、対象の行かエラー。" := Verify.SqlRun sha si T p E F r
-reading_phrase pcSetting {U : Type} (T : Translate.Delivered) (all : List Core.Contract) (p : Verify.Case) (E : RunWorld) (F : Translate.FullTables U) :
-    "場合{p}、{E}、{F}による{T}の実行は、契約{all}のもとで、Flowtract が置く前提をすべて満たす"
-  note "テーブルの有無が場合のとおりで、行が宣言に合い、外部の処理が契約に従い、件数などがどの実行でも INT64 に収まること。作成者の前提は含まない。" := Verify.Setting T all p E F
+reading_phrase pcSetting {U : Type} (T : Translate.Delivered) (ts : List Schema.Table) (all : List Core.Contract) (p : Verify.Case) (E : RunWorld) (F : Translate.FullTables U) :
+    "場合{p}、{E}、{F}による{T}の実行（要件の文だけが引くテーブルは{ts}）は、契約{all}のもとで、Flowtract が置く前提をすべて満たす"
+  note "テーブルの有無が場合のとおりで、行が宣言に合い、外部の処理が契約に従い、件数などがどの実行でも INT64 に収まること。作成者の前提は含まない。" := Verify.Setting T ts all p E F
 reading_phrase pcSqlColumns (T : Translate.Delivered) (n : String) (cs : List OutputColumn) :
     "{T}の SQL のうち、ノード{n}のテーブルを作る文の出力の列は、どの場合でも、名前、型、順序とも{cs}のとおりである" := Verify.SqlColumns T n cs
 

@@ -282,9 +282,10 @@ def reportJ (input : ReadInput) (rep : ReadReport) : Lean.Json :=
               ("sameBranches", strs t.sameBranches) ]
         | none => .null),
       ("verification", .str verificationState),
-      ("warnings", .arr (r.warnings.map fun w => Lean.Json.mkObj
-        [("code", .str w.code), ("node", .str w.node), ("subject", .str w.subject), ("confirm", .str w.confirm)]).toArray),
-      ("outsidePremises", strs (outsidePremises r)),
+      ("warnings", .arr (rep.warningsShown.map fun w => Lean.Json.mkObj
+        ([("code", .str w.code), ("node", .str w.node), ("subject", .str w.subject), ("confirm", .str w.confirm)] ++
+          (w.inClosure.map fun c => ("inClosure", Lean.Json.bool c)).toList)).toArray),
+      ("outsidePremises", strs rep.premises),
       ("notes", strs rep.notes) ]
 
 /-- One line for a usage error. -/
@@ -326,10 +327,8 @@ def message (a : Answer) : String :=
     "outside the supported range: " ++ toString items.length ++ " declared item(s) without formal meaning; first: " ++
       (match items with
         | (n, f, d) :: _ => (if n == "" then "" else n ++ ": ") ++ f ++ " = " ++ d ++
-          (if f == "node kind" && d == "assertion" then
-            (if ((a.report.bind (·.target)).map (·.name)) == some n then
-              ". The target itself is an assertion: name a table or a view as the target"
-            else ". " ++ Flowtract.Cli.assertionDependency)
+          (if f == "node kind" && d == "assertion" && ((a.report.bind (·.target)).map (·.name)) == some n then
+            ". The target itself is an assertion: name a table or a view as the target"
           else "")
         | [] => "")
   | _ => "unexpected outcome"

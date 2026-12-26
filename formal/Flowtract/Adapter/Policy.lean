@@ -1,4 +1,5 @@
 import Flowtract.Adapter
+import Flowtract.GoogleSql.Settings
 
 /-!
 # Flowtract.Adapter.Policy — how the keys of an artifact are classified
@@ -440,15 +441,145 @@ def namesVersion (s : String) : Bool := s.toList.any Char.isDigit
 def firstLine (s : String) : String :=
   String.ofList (s.toList.takeWhile fun c => c != '\n' && c != '\r')
 
-/-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）として、そのまま `.` でつないで
-よい文字列であること。空でなく、`.` も逆引用符も含まない。そうでない名前は、つないだときに別の
-名前と区別できなくなるので、受け付けない。 -/
-def partOk (s : String) : Bool :=
-  s != "" && s.toList.all fun c => c != '.' && c != '`'
+/-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）に使える文字であること。逆引用符の間にそのまま書けて（`Schema.quotedChar`）、`.`、`$`、`*` でない。BigQuery は、
+`$` の後をパーティションの指定と、`*` をワイルドカードと読む。 -/
+def partChar (c : Char) : Bool := Schema.plainChar c && c != '.'
+
+/-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）として、そのまま `.` でつないで逆引用符の間に書いてよい文字列であること。空でなく、使える文字
+（`partChar`）だけからなる。そうでない名前は、別の名前と区別できなくなるので、受け付けない。
+
+例: `orders`、`注文 1` は当たる。`order\x73` は、文の中では `orders` を指すので、当たらない。 -/
+def partOk (s : String) : Bool := s != "" && s.toList.all partChar
+
+/-- 意味: 読むだけのテーブルの名前として書いてよい文字列であること。`partOk` か、最後の 1 文字が `*` で、その前が使える文字だけからなる（ワイルドカードテーブル）。例: `events_*`。 -/
+def readPartOk (s : String) : Bool := partOk s || (s.toList.getLast? == some '*' && s.toList.dropLast.all partChar)
+
+#guard partOk "orders" && partOk " a b" && !["", "a.b", "order\\x73", "a\nb", "t*", "t$1", "a`b"].any partOk && readPartOk "events_*" && !readPartOk "a*b"
+
+theorem partChar_quoted {c : Char} (h : partChar c = true) : Schema.quotedChar c = true ∧ c ≠ '.' := by
+  simp only [partChar, Schema.plainChar, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+  exact ⟨h.1.1.1, h.2⟩
+
+theorem partOk_chars {s : String} (h : partOk s = true) : ∀ c ∈ s.toList, Schema.quotedChar c = true ∧ c ≠ '.' := fun c hc =>
+  partChar_quoted (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 c hc)
+
+theorem readPartOk_chars {s : String} (h : readPartOk s = true) : ∀ c ∈ s.toList, Schema.quotedChar c = true ∧ c ≠ '.' := by
+  intro c hc
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact partOk_chars h c hc
+  · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+    have hl : s.toList.getLast? = some '*' := by simpa using h1
+    obtain ⟨ys, hy⟩ := List.getLast?_eq_some_iff.1 hl
+    rw [hy] at hc h2
+    rw [List.dropLast_concat] at h2
+    rcases List.mem_append.1 hc with hc | hc
+    · exact partChar_quoted (List.all_eq_true.1 h2 c hc)
+    · rw [List.mem_singleton.1 hc]; decide
 
 /-- 意味: データベース・スキーマ・テーブルの名前から作る、ノードやソースの名前。3 つを `.` で
 つないだもの。例: `flowtract-fixture.mart.valid_orders`。 -/
 def qualified (database schema name : String) : String := database ++ "." ++ schema ++ "." ++ name
+
+/-! ## What a name denotes where a tool writes it -/
+
+theorem closeAt_name {b : List Char} (hb : ∀ c ∈ b, Schema.quotedChar c = true) (r : List Char) : ∀ n : Nat,
+    GoogleSql.Lex.closeAt '`' false n (b ++ '`' :: r) = some (n + b.length + 1) := by
+  induction b with
+  | nil => intro n; rw [List.nil_append, GoogleSql.Lex.closeAt_plain (by decide)]; simp
+  | cons c b ih =>
+    intro n
+    have hc := hb c (List.mem_cons_self ..)
+    have h1 : c ≠ '`' := by rintro rfl; exact absurd hc (by decide)
+    have h2 : c ≠ '\\' := by rintro rfl; exact absurd hc (by decide)
+    have h3 : GoogleSql.Lex.isBreak c = false := by
+      rw [← Bool.not_eq_true]; intro h
+      simp only [GoogleSql.Lex.isBreak, Bool.or_eq_true, beq_iff_eq] at h
+      rcases h with rfl | rfl <;> exact absurd hc (by decide)
+    rw [List.cons_append, GoogleSql.Lex.closeAt_plain h2, ih (fun x hx => hb x (List.mem_cons_of_mem _ hx))]
+    simp [h1, h3]; omega
+
+/-- 意味: 名前 `b` を逆引用符で囲んだものが表す名前は、`b` そのものである。 -/
+theorem name_denotes {b : List Char} (hb : ∀ c ∈ b, Schema.quotedChar c = true) :
+    GoogleSql.Lex.Piece.denotes? ⟨.name, '`' :: (b ++ ['`'])⟩ = some (String.ofList b) := by
+  have hbody : GoogleSql.Lex.Piece.body ⟨.name, '`' :: (b ++ ['`'])⟩ = b := by
+    have e : ('`' :: (b ++ ['`'])).dropWhile GoogleSql.Lex.isNameChar = '`' :: (b ++ ['`']) := by
+      rw [List.dropWhile_cons, ite_eq_right (by decide)]
+    unfold GoogleSql.Lex.Piece.body
+    simp only [e]
+    split
+    · rename_i h
+      obtain ⟨rfl, _⟩ := List.cons.inj h
+      simp
+    · simp
+  have hn : '\\' ∉ b := fun h => absurd (hb _ h) (by decide)
+  simp [GoogleSql.Lex.Piece.denotes?, hbody, hn]
+
+theorem lex_name {b : List Char} (hb : ∀ c ∈ b, Schema.quotedChar c = true) (r : List Char) :
+    GoogleSql.Lex.lex ('`' :: (b ++ '`' :: r)) = ⟨.name, '`' :: (b ++ ['`'])⟩ :: GoogleSql.Lex.lex r := by
+  have hf : GoogleSql.Lex.first ('`' :: (b ++ '`' :: r)) = (.name, b.length + 2) := by
+    have h1 : GoogleSql.Lex.isBlank '`' = false := by decide
+    have h2 : GoogleSql.Lex.isNameChar '`' = false := by decide
+    simp [GoogleSql.Lex.first, h1, h2, closeAt_name hb]; omega
+  rw [GoogleSql.Lex.lex_cons, hf]
+  have e : '`' :: (b ++ '`' :: r) = ('`' :: (b ++ ['`'])) ++ r := by simp
+  have hl : ('`' :: (b ++ ['`'])).length = b.length + 2 := by simp
+  simp only [e]
+  rw [← hl, List.take_left, List.drop_left]
+
+theorem lex_dot (r : List Char) : GoogleSql.Lex.lex ('.' :: r) = ⟨.sign, ['.']⟩ :: GoogleSql.Lex.lex r := by
+  have hf : GoogleSql.Lex.first ('.' :: r) = (.sign, 1) := by
+    have h1 : GoogleSql.Lex.isBlank '.' = false := by decide
+    have h2 : GoogleSql.Lex.isNameChar '.' = false := by decide
+    simp [GoogleSql.Lex.first, h1, h2]
+  rw [GoogleSql.Lex.lex_cons, hf]; simp
+
+/-- 題名: 逆引用符も `\` も制御文字も含まない名前は、そのまま逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す
+
+変数:
+* `s` — 名前。例: `p.mart.orders` -/
+theorem quoted_denotes {s : String} (h : ∀ c ∈ s.toList, Schema.quotedChar c = true) :
+    (GoogleSql.Lex.lex (backquoted s).toList).map (·.denotes?) = [some s] := by
+  have e : (backquoted s).toList = '`' :: (s.toList ++ ['`']) := by simp [backquoted]
+  rw [e, lex_name h []]
+  simp only [List.map_cons, name_denotes h, String.ofList_toList]
+  rfl
+
+theorem dotted_inj {a b x y : List Char} (ha : '.' ∉ a) (hb : '.' ∉ b) (h : a ++ '.' :: x = b ++ '.' :: y) : a = b ∧ x = y := by
+  induction a generalizing b with
+  | nil => cases b with
+    | nil => simpa using h
+    | cons c b => simp only [List.nil_append, List.cons_append, List.cons.injEq] at h; exact absurd (h.1 ▸ List.mem_cons_self ..) hb
+  | cons c a ih => cases b with
+    | nil => simp only [List.nil_append, List.cons_append, List.cons.injEq] at h; exact absurd (h.1 ▸ List.mem_cons_self ..) ha
+    | cons d b =>
+      simp only [List.cons_append, List.cons.injEq] at h
+      obtain ⟨e1, e2⟩ := ih (fun m => ha (List.mem_cons_of_mem _ m)) (fun m => hb (List.mem_cons_of_mem _ m)) h.2
+      exact ⟨by rw [h.1, e1], e2⟩
+
+/-- 題名: 受け付ける部分から作った名前が同じなら、データベース、スキーマ、テーブルの名前がどれも同じである
+
+変数:
+* `d`、`s`、`n` — データベース、スキーマ、テーブルの名前
+* `d'`、`s'`、`n'` — もう 1 つのテーブルの 3 つの名前 -/
+theorem qualified_inj {d s n d' s' n' : String} (hd : partOk d = true) (hs : partOk s = true) (hd' : partOk d' = true) (hs' : partOk s' = true)
+    (h : qualified d s n = qualified d' s' n') : d = d' ∧ s = s' ∧ n = n' := by
+  have no {x : String} (hx : partOk x = true) : '.' ∉ x.toList := fun m => (partOk_chars hx _ m).2 rfl
+  have e := congrArg String.toList h
+  simp only [qualified, String.toList_append, List.append_assoc] at e
+  obtain ⟨e1, e2⟩ := dotted_inj (no hd) (no hd') e
+  obtain ⟨e3, e4⟩ := dotted_inj (no hs) (no hs') e2
+  exact ⟨String.toList_inj.1 e1, String.toList_inj.1 e3, String.toList_inj.1 e4⟩
+
+theorem qualified_chars {d s n : String} (hd : partOk d = true) (hs : partOk s = true) (hn : readPartOk n = true) :
+    ∀ c ∈ (qualified d s n).toList, Schema.quotedChar c = true := by
+  intro c hc
+  simp only [qualified, String.toList_append, List.mem_append] at hc
+  rcases hc with (((hc | hc) | hc) | hc) | hc
+  · exact (partOk_chars hd c hc).1
+  · rw [show c = '.' by simpa using hc]; decide
+  · exact (partOk_chars hs c hc).1
+  · rw [show c = '.' by simpa using hc]; decide
+  · exact (readPartOk_chars hn c hc).1
 
 /-! ## The clauses of the statement that creates a table
 
@@ -474,7 +605,7 @@ def clauseWords (quoted : Bool) (word : List Char) : List Char → Option (List 
       if c == '`' then
         if word.isEmpty then none
         else (clauseWords false [] r).map (String.ofList ('`' :: (word.reverse ++ ['`'])) :: ·)
-      else if c == '\\' || c == '\n' || c == '\r' then none
+      else if !Schema.quotedChar c then none
       else clauseWords true (c :: word) r
     else if c.isAlphanum || c == '_' then clauseWords false (c :: word) r
     else if c.isWhitespace then (clauseWords false [] r).map (withWord word)
@@ -511,14 +642,141 @@ def clusterTypes : List String :=
 
 /-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` が挙げる列。 -/
 def clusterColumns (texts : List String) : List LayoutColumn :=
-  (texts.flatMap fun s => (clauseColumns s).getD []).map (⟨·, clusterTypes⟩)
+  (texts.flatMap fun s => (clauseColumns s).getD []).map fun n => { name := n, types := clusterTypes }
 
 /-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` についての報告。列の名前の並びとして読めないものと、BigQuery の上限（4 つ）を
-超える列。`loc` は、書かれた設定の名前。 -/
+超える列と、2 度挙げた列。`loc` は、書かれた設定の名前。 -/
 def clusterProblems (loc : String) (texts : List String) : List (String × String) :=
   (texts.filter fun s => (clauseColumns s).isNone).map ((loc ++ " is not a list of column names", Json.quote ·)) ++
   (if (texts.flatMap fun s => (clauseColumns s).getD []).length ≤ 4 then [] else
-    [(loc ++ " names more than the 4 columns BigQuery allows", ", ".intercalate texts)])
+    [(loc ++ " names more than the 4 columns BigQuery allows", ", ".intercalate texts)]) ++
+  (if ((texts.flatMap fun s => (clauseColumns s).getD []).map String.toLower).Nodup then [] else
+    [(loc ++ " names a column twice, which BigQuery refuses", ", ".intercalate texts)])
+
+/-! ## Texts that the tool writes into its statements as they are
+
+Two questions, asked apart. Can the text end the place it stands in? `Lex.standsAlone` decides that for every place alike (`Lex.stands_alone`). Is it what belongs there: a
+name, a value? That is asked where the model does not have the text, because the place is left out of its statements (options, constraints). -/
+
+/-- 意味: ツールが文にそのまま書き入れる文字列の一覧 `texts`（書かれた設定の名前と、文字列）のうち、書き入れる場所を終わらせうるもの（`Lex.standsAlone` でないもの）。 -/
+def placedProblems (texts : List (String × String)) : List (String × String) :=
+  (texts.filter (!GoogleSql.Lex.standsAlone ·.2)).map fun x =>
+    ("a text that can end the place in the statement it is written into (it is empty, holds a semicolon, a bracket without its partner, an open quotation, or a comment without the line break that ends it): " ++ x.1,
+      Json.quote x.2)
+
+/-- 意味: `OPTIONS` の `名前=` の後に書ける、一つの値として読めること。書き入れる場所を終わらせず、語、文字列、空白と、値を書くための記号だけからなる。 -/
+def optionValue (s : String) : Bool :=
+  GoogleSql.Lex.standsAlone s && (GoogleSql.Lex.lex s.toList).all fun p => match p.kind with
+    | .blank | .word | .text => true
+    | .sign => p.chars.all "_.,+-:()[]".toList.contains
+    | _ => false
+
+/-- 意味: 引用符 `q` の間にそのまま書かれたとき、一つの文字列になること。 -/
+def quotedOnce (q : Char) (s : String) : Bool :=
+  match GoogleSql.Lex.lex (q :: s.toList ++ [q]) with
+  | [p] => p.kind == .text
+  | _ => false
+
+/-- 意味: dbt が関数の本体を書く形（`r'''` と `'''` の間、前後に改行）に書かれたとき、一つの文字列になること。 -/
+def quotedBody (s : String) : Bool :=
+  match GoogleSql.Lex.lex ("r'''\n" ++ s ++ "\n    '''").toList with
+  | [p] => p.kind == .text
+  | _ => false
+
+/-- 意味: 部分が、逆引用符で囲んだ名前で、書かれたままの名前を表すこと（`Schema.quotedChar`）。 -/
+def quotedPiece (p : GoogleSql.Lex.Piece) : Bool := p.kind == .name && p.body.all Schema.quotedChar
+
+/-- 意味: 部分の並びが、`.` か `-` でつないだ名前だけであること。 -/
+def namePieces (ps : List GoogleSql.Lex.Piece) : Bool :=
+  !ps.isEmpty && ps.all fun p => p.kind == .word || quotedPiece p || p.is '.' || p.is '-'
+
+/-- 意味: 列かテーブルの名前だけの文字列であること。 -/
+def nameText (s : String) : Bool := GoogleSql.Lex.standsAlone s && namePieces (GoogleSql.Lex.lex s.toList)
+
+/-- 意味: `REFERENCES` の後に書ける、テーブルの名前と、括弧の中の列の名前の並びであること。例: `` `p.d.t` (id) ``。 -/
+def referenceText (s : String) : Bool :=
+  let ps := GoogleSql.Lex.lex s.toList
+  let table := ((ps.takeWhile (!·.is '(')).reverse.dropWhile (·.kind == .blank)).reverse
+  GoogleSql.Lex.standsAlone s && match ((ps.dropWhile (!·.is '(')).filter (·.kind != .blank)).reverse with
+  | last :: columns => namePieces table && last.is ')' && 1 < columns.length &&
+      columns.dropLast.all fun p => p.kind == .word || p.kind == .name || p.is ','
+  | [] => false
+
+/-- 意味: 開いている括弧が `n` 個のところから、型の名前の後に書ける部分だけが続き、括弧がすべて閉じること。括弧の外には、名前も `,` も書けない。 -/
+def typeRest : Nat → List GoogleSql.Lex.Piece → Bool
+  | n, [] => n == 0
+  | n, p :: ps =>
+    if p.is '<' || p.is '(' then typeRest (n + 1) ps
+    else if p.is '>' || p.is ')' then n != 0 && typeRest (n - 1) ps
+    else n != 0 && (p.kind == .word || quotedPiece p || p.is ',') && typeRest n ps
+
+/-- 意味: 型一つとして読める文字列であること。書き入れる場所を終わらせず、型の名前と、括弧に入れた長さか要素の型からなる。例: `numeric(10, 2)`。 -/
+def typeText (s : String) : Bool :=
+  GoogleSql.Lex.standsAlone s && match (GoogleSql.Lex.lex s.toList).filter (·.kind != .blank) with
+  | p :: ps => p.kind == .word && typeRest 0 ps
+  | [] => false
+
+/-- 意味: 関数の引数の型として読める文字列であること。型一つか、`ANY TYPE`。集約関数の引数では、後に `NOT AGGREGATE` があってもよい。 -/
+def argumentType (s : String) : Bool :=
+  typeText s || GoogleSql.Lex.standsAlone s && match (GoogleSql.Lex.lex s.toList).filter (·.kind != .blank) with
+    | [a, b] => a.upper == "ANY" && b.upper == "TYPE"
+    | ps => match ps.reverse with
+      | b :: a :: p :: rest => b.upper == "AGGREGATE" && a.upper == "NOT" &&
+          match (p :: rest).reverse with
+          | q :: qs => q.kind == .word && typeRest 0 qs
+          | [] => false
+      | _ => false
+
+#guard ["int64", "any type", "array<int64> not aggregate"].all argumentType && !["any type options()", "int64 options()", "int64 not aggregate) returns int64 as (1", "not aggregate"].any argumentType
+#guard ["return 1;", "a\\'''b", "''"].all quotedBody && !["'''", "a\n''';\ndelete from t where true;\nselect r'''"].any quotedBody
+#guard ["int64", " STRING (10) ", "numeric(10, 2)", "array<struct<a int64, `b` string>>"].all typeText &&
+  !["", "int64)", "int64 as x", "int64, b int64", "int64) as a) ; delete from t where true; select * from (select cast(null as int64", "int64 -- x\n", "array<int64", "a.b"].any typeText
+/-- 題名: OPTIONS の値、型、名前、外部キーの参照先として受け付けた文字列は、どれも、書き入れる場所を終わらせない（`stands_alone` が当てはまる）
+
+変数:
+* `s` — 受け付けた文字列。例: `numeric(10, 2)` -/
+theorem accepted_texts_alone {s : String} (h : optionValue s = true ∨ typeText s = true ∨ nameText s = true ∨ referenceText s = true) :
+    GoogleSql.Lex.standsAlone s = true := by
+  rcases h with h | h | h | h
+  · unfold optionValue at h; exact (Bool.and_eq_true_iff.1 h).1
+  · unfold typeText at h; exact (Bool.and_eq_true_iff.1 h).1
+  · unfold nameText at h; exact (Bool.and_eq_true_iff.1 h).1
+  · unfold referenceText at h; exact (Bool.and_eq_true_iff.1 h).1
+
+/-- 題名: 引用符の間に書いてよいとした文字列は、前後の引用符と合わせて、ちょうど 1 つの文字列になる
+
+変数:
+* `q` — 引用符。例: `'`
+* `s` — 受け付けた文字列。例: 暗号鍵の名前 -/
+theorem quoted_once {q : Char} {s : String} (h : quotedOnce q s = true) :
+    ∃ p, GoogleSql.Lex.lex (q :: s.toList ++ [q]) = [p] ∧ p.kind = .text := by
+  unfold quotedOnce at h
+  split at h
+  · rename_i p hp; exact ⟨p, hp, by simpa using h⟩
+  · cases h
+
+/-- 題名: 関数の本体として受け付けた文字列は、dbt が前後に書く引用符と合わせて、ちょうど 1 つの文字列になる
+
+変数:
+* `s` — 受け付けた文字列。例: `return 1;` -/
+theorem quoted_body {s : String} (h : quotedBody s = true) :
+    ∃ p, GoogleSql.Lex.lex ("r'''\n" ++ s ++ "\n    '''").toList = [p] ∧ p.kind = .text := by
+  unfold quotedBody at h
+  split at h
+  · rename_i p hp; exact ⟨p, hp, by simpa using h⟩
+  · cases h
+
+/-- 意味: 関数の引数の型として受け付けた文字列は、書き入れる場所を終わらせない。 -/
+theorem argumentType_alone {s : String} (h : argumentType s = true) : GoogleSql.Lex.standsAlone s = true := by
+  unfold argumentType at h
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact accepted_texts_alone (.inr (.inl h))
+  · exact (Bool.and_eq_true_iff.1 h).1
+
+#guard optionValue "\"a) -- b\"" && optionValue "[('k', '''v''')]" && optionValue "INTERVAL '0-0 0 4:0:0' YEAR TO SECOND"
+#guard !["", "1, x = 2", "1)", "1 -- a\n", "\"\"\"a\"b\"\"\") as select 2 as id union all --\""].any optionValue
+#guard quotedOnce '\'' "projects/p/keys/k" && !["a'b", "a\\", "x\ny", "', b='"].any (quotedOnce '\'')
+#guard referenceText "`p.d.t` (id, `k`)" && nameText "my-p.d.t" && !["t(id) not null", "t", "t()", "t(id", "a b(id)", "t(id) -- x"].any referenceText
 
 /-! ## What a reader delivers -/
 
@@ -557,11 +815,26 @@ structure Warning where
   confirm : String
   /-- 意味: 一つのノードだけについての警告なら、そのノードの名前。成果物の全体についての警告では空。 -/
   node : String := ""
+  /-- 意味: 警告が一つのノードの SQL についてのもので、対象が決まっているときの、そのノードが対象の依存閉包にあるかどうか。そのほかの警告では、値なし。 -/
+  inClosure : Option Bool := none
   deriving DecidableEq, Repr
+
+/-- 意味: 警告の対象の名前。対象の依存閉包にあるかどうかが分かっていれば、それを書き添える。人が読む文に使う。 -/
+def Warning.about (w : Warning) : String :=
+  w.subject ++ match w.inClosure with
+    | none => ""
+    | some true => " (in the dependency closure of the target)"
+    | some false => " (outside the dependency closure of the target)"
+
+/-- The documentation of the function CHANGES: with this option set to TRUE, data manipulation statements over rows that were streamed recently fail.
+
+意味: 変更の履歴を残し、実行をまたいで行を保つテーブルについての前提の文。 -/
+def historyPremise : String :=
+  "No rows were streamed into the table shortly before the run changes it: with enable_change_history, BigQuery refuses UPDATE, DELETE and MERGE over rows that were streamed recently."
 
 /-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
 def filterPremise : String :=
-  "Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
+  "Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
 
 /-- 意味: 絞り込みを要求するテーブルについて、検証するノードがどれも絞っていると分かったときに、残る事実。 -/
 def filterOutside : String :=
@@ -570,8 +843,25 @@ def filterOutside : String :=
 /-- 意味: ノード `a` が、絞り込みを要求するテーブル `d` を読むことについての警告。 -/
 def filterReader (a d : String) : Warning :=
   { code := "setting_premise", subject := a ++ ": reads " ++ d
-    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
+    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
     node := a }
+
+/-- What no artifact says of a model that is run in batches, and what the verification of one batch needs in order to say something
+about a run of dbt.
+
+意味: `microbatch` のモデルについて、成果物に書かれていないことと、外で確認する事実。 -/
+def Dbt.batchPremise : String :=
+  "The artifact contains neither the filter on event_time that dbt puts around the tables a batch reads nor which batches a run has (that depends on begin, lookback, the clock, --event-time-start, --event-time-end and dbt retry). " ++
+  "Verified is one batch, for every time span of the length batch_size that is aligned in UTC and starts before 9999-01-01, with the filter as dbt 1.12 writes it. To be confirmed outside Flowtract: " ++
+  "(1) the project has no macro get_incremental_microbatch_sql of its own, and dbt puts this filter around every ref and source whose table declares event_time and changes nothing else in the SQL from batch to batch; " ++
+  "(2) every batch of the run succeeded (dbt goes on after a failed batch and reports a partial success); " ++
+  "(3) batches that run at the same time leave the table as if they had run one after another. The external inputs the model reads may change between two batches; what is proved of an input and this table then relates one batch to what this batch read, and not the whole table to one content of the input; " ++
+  "(4) what the specification assumes about this table before a run holds before every batch, that is, also of the content the previous batch left. " ++
+  "Not verified: that the batches that ran cover all the data (a row whose event_time is NULL is in no batch)."
+
+/-- 意味: 1 つのバッチだけを検証したと述べる警告（`Dbt.batchPremise`）が挙げるノード。`microbatch` のモデルである。 -/
+def batchNodes (ws : List Warning) : List String :=
+  ((ws.filter (·.confirm == Dbt.batchPremise)).map (·.node)).eraseDups
 
 /-- 意味: ノードの設定が伴う、外で確認する事実を、警告にしたもの。
 
@@ -632,6 +922,11 @@ structure Reading where
   fileTables : List FileTable := []
   /-- 意味: 無効にされていて、どの実行も書き込まないテーブルの名前（Dataform の `disabled`）。どれも、宣言されたソースの一覧にもある。 -/
   restingTables : List String := []
+  /-- 意味: ノードのテーブルのほかに、ツールが書くビューの名前と、もとのノードの名前（dbt の `latest_version_pointer`）。どのノードの名前でもないので、
+  これを読むノードの依存先には現れない。例: `p.mart.orders` と `p.mart.orders_v2`。 -/
+  pointers : List (String × String) := []
+  /-- 意味: 成果物のすべての要素が送る SQL の文字列（`Writer`）。前後の文が書くほかのテーブルを、ほかにだれが書くかを調べるのに使う。 -/
+  writers : List Writer
   deriving Repr
 
 /-- 意味: プロジェクトの要素でありながら、入力テーブルとして読むものの名前。dbt のシードと、Dataform の無効なテーブル。 -/

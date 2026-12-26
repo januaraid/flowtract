@@ -1,5 +1,5 @@
 import Flowtract.Translate.Delivered
-import Flowtract.Translate.OwnNames
+import Flowtract.GoogleSql.Analyzer.OwnNames
 import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.Analyzer.Request
 
@@ -12,7 +12,7 @@ one by hand, and nothing of it is taken from elsewhere.
 
 * `names` — a contract is about a function of BigQuery that Flowtract gives no meaning to (`SEARCH`, `ML.F`, `AI.F`), a
   routine `project.dataset.f` or `dataset.f`, or the program that makes a table of the project (`node:project.dataset.table`,
-  `Flowtract.Translate.StandIn`). Every one of the ways to write such a call is one **registration**
+  `Flowtract.Translate.StandIn`), or a temporary JavaScript function a node defines (`temp:project.dataset.table:f`, `Tree.RawStmt.coded`). Every one of the ways to write such a call is one **registration**
   (`Place`): a routine is found as one quoted name and as a path, a program as one quoted name only.
 * `isOwn` — a function the analyzer has itself needs no declaration. Its contract is found by the name and the types.
 * `refusals` — what cannot be declared, or not without confusing it with something else. A function that has a meaning
@@ -77,8 +77,11 @@ def routine? (s : String) : Option (List String × String) :=
   | [d, f] => if isIdent d ∧ isIdent f ∧ ':' ∉ f.toList ∧ fold d ∉ namespaces.map fold then some ([d], f) else none
   | _ => none
 
-/-- The two places of a routine, a model: as one quoted name, and as a path. -/
-def routinePlaces (s : String) : Option (List Place) := (routine? s).map fun (path, f) => [⟨[], s⟩, ⟨path, f⟩]
+/-- The places of a routine, a model: as one quoted name, as a path, and with the project and the dataset between one pair of backquotes. -/
+def routinePlaces (s : String) : Option (List Place) := (routine? s).map fun (path, f) =>
+  [⟨[], s⟩, ⟨path, f⟩] ++ match path with
+    | [p, d] => [⟨[p ++ "." ++ d], f⟩]
+    | _ => []
 
 /-- 意味: `project.dataset.table` の形で、どの部分も、引用符の中にそのまま書ける文字だけからなること。 -/
 def properTable (s : String) : Bool := match Analyzer.nameParts? s with
@@ -99,17 +102,23 @@ theorem nodeTable_head {fn s : String} (h : nodeTable? fn = some s) : fn.toList.
     exact (congrArg List.head? e).trans rfl
   · cases h
 
+/-- 意味: ノードのスクリプトが作る JavaScript の一時的な関数の、契約の相手としての名前（`Tree.tempCallee`）であること。例: `temp:shop.mart.orders:clean`。 -/
+def isTempFunction (fn : String) : Bool := match fn.splitOn ":" with
+  | ["temp", t, f] => properTable t && isIdent f && fn.toList.head? = some 't'
+  | _ => false
+
 /-- A name of BigQuery, without letter case: written in capital letters. -/
 def isCapital (f : String) : Bool := isIdent f && f.toUpper = f && ':' ∉ f.toList && '.' ∉ f.toList
 
-/-- 意味: 関数の登録の場所。`SEARCH` はカタログの一番上の 1 つ、`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`p.d.f` と `d.f` は 2 つ、テーブルを作るプログラム `node:p.d.t` は 1 つ。どの形でもなければ「なし」。 -/
+/-- 意味: 関数の登録の場所。`SEARCH` はカタログの一番上の 1 つ、`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`d.f` は 2 つ、`p.d.f` は 3 つ、テーブルを作るプログラム `node:p.d.t` と、ノードの一時的な関数
+`temp:p.d.t:f` は 1 つ。どの形でもなければ「なし」。 -/
 def names (fn : String) : Option (List Place) :=
   match fn.splitOn "." with
   | [f] => if isCapital f then some [⟨[], f⟩] else none
   | [ns, f] => if ns ∈ namespaces ∧ isCapital f then some [⟨[ns], f⟩] else routinePlaces fn
   | _ => match nodeTable? fn with
     | some s => if properTable s = true then some [⟨[], fn⟩] else none
-    | none => routinePlaces fn
+    | none => if isTempFunction fn = true then some [⟨[], fn⟩] else routinePlaces fn
 
 /-- 意味: 1 つの関数の別の名前。解析器の答えには、いつも後ろの名前で現れる。 -/
 def aliases : List (String × String) :=
@@ -120,7 +129,7 @@ def aliases : List (String × String) :=
 def ownAnswered (fn : String) : String := "GoogleSQL:" ++ (aliases.lookup fn).getD (fold fn)
 
 /-- 意味: 解析器が既に持っていて、Flowtract が意味を与えていない関数。宣言は要らない。 -/
-def isOwn (fn : String) : Bool := decide (fn ∈ ownNames ∧ Tree.hasMeaning (ownAnswered fn) = false)
+def isOwn (fn : String) : Bool := decide (fn ∈ Analyzer.ownNames ∧ Tree.hasMeaning (ownAnswered fn) = false)
 
 /-- 意味: 呼び出しではなく構文である名前と、結果の値のほかに文の意味を変える関数の名前。契約の相手にならない。 -/
 def notCalls : List String :=
@@ -152,6 +161,8 @@ def vectorOptions : List String := ["column_to_search", "query_column_to_search"
 * `callee` — 同じ相手の契約が 2 つある。1 つの関数に 2 つ以上の契約を書くときは、目印（`variant`）で見分ける。
 * `twice` — 1 つの関数の 2 つの契約を、呼び出しから見分けられない。引数の数と型と名前、または入力の列と定数の引数が同じである。
 * `letterCase` — 2 つの契約が、同じ関数かモデルを、大文字と小文字だけが違う名前で書いている。
+* `procedure` — 効果の相手の手続きの名前が、1 つの部分だけからなる。既定のデータセットは、成果物から分からない。例: `load`。
+* `sameName` — 2 つの契約が、既定のプロジェクトによっては同じ関数、モデル、手続きになる 2 つの名前を書いている。例: `mart.f` と `p.mart.f`。
 * `mixed` — 1 つの関数の契約どうしで、形か、モデルの有無か、受け取る表の数が違う。
 * `placements` — 1 つの関数の契約どうしで、新しい列の置き場所が違う。
 * `placementOfOther` — 行ごとの表関数でないのに、新しい列の置き場所を述べている。効果が無いので、書いた人の思い違いである。
@@ -173,6 +184,8 @@ inductive DeclareRefusal where
   | callee (fn : String)
   | twice (fn : String)
   | letterCase (a b : String)
+  | procedure (fn name : String)
+  | sameName (a b : String)
   | mixed (fn : String)
   | placements (fn : String)
   | placementOfOther (fn : String)
@@ -186,7 +199,7 @@ def DeclareRefusal.beyond : DeclareRefusal → Bool
   | _ => false
 
 def DeclareRefusal.describe : DeclareRefusal → String
-  | .name f => "the contract of " ++ f ++ ": the name is neither that of a function of BigQuery in capital letters (SEARCH, ML.NAME, AI.NAME) nor project.dataset.name nor dataset.name, nor node:project.dataset.table for the program that makes a table"
+  | .name f => "the contract of " ++ f ++ ": the name is neither that of a function of BigQuery in capital letters (SEARCH, ML.NAME, AI.NAME) nor project.dataset.name nor dataset.name, nor node:project.dataset.table for the program that makes a table, nor temp:project.dataset.table:name for the temporary JavaScript function name in the SQL of that table"
   | .builtin f => "the contract of " ++ f ++ ": Flowtract gives this function of GoogleSQL a meaning itself, and a contract cannot replace it; a call the conversion refuses uses it with arguments or options outside the supported range"
   | .syntax f => "the contract of " ++ f ++ ": this is a part of the syntax of GoogleSQL, or it changes more than the value of its result, so that a contract cannot describe it"
   | .model f m => "the contract of " ++ f ++ ": the name of the model, " ++ m ++ ", is not of the form project.dataset.name or dataset.name"
@@ -202,6 +215,8 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .callee f => "two contracts have the same callee " ++ f ++ ": give each a variant of its own"
   | .twice f => "two contracts are about " ++ f ++ " and nothing in a call tells them apart (letter case is ignored)"
   | .letterCase a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which differ in letter case only and are one name for the analyzer: write one of them everywhere"
+  | .procedure f p => "the contract of " ++ f ++ ": the procedure " ++ p ++ " is named without a dataset, and no artifact states a default dataset, so that a procedure of the pipeline could be meant unseen. Write project.dataset.name in the CALL and in the effect (statement)"
+  | .sameName a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which are one name if the project that runs the statements is the one written here, and no artifact states that project: two contracts could contradict each other unseen. Write the name in full everywhere, in the SQL too"
   | .mixed f => "the contracts of " ++ f ++ " differ in their form (rowwise, table, scalar, aggregate or window) or in the number of tables, or only some of them name a model"
   | .placements f => "the contracts of " ++ f ++ " do not state the same place of the new columns (placement); one function has one order: state it in all of them or in none"
   | .placementOfOther f => "the contract of " ++ f ++ ": only a table function that works row by row (rowwise) keeps the columns of its input, so that it has a place of the new ones (placement); in any other form the statement has no effect"
@@ -259,9 +274,18 @@ def wellNamed (l : List String) : Bool :=
   let named := l.dropWhile (· = "")
   distinctNames named && !named.contains "" && named.all isIdent
 
+/-- 意味: 効果の `statement` が、手続きの名前でなく、書かれたままの EXECUTE IMMEDIATE の文であること。2 つの語の間には、空白か注釈がある。名前には、空白も `/` も無い。 -/
+def isText (s : String) : Bool := s.toList.any fun c => c.isWhitespace || c = '/'
+
+/-- 意味: 契約が述べる手続きの名前。どの文字を含むかは調べない。契約が効果を述べていないか、書かれたままの文の効果を述べていれば「なし」。 -/
+def _root_.Flowtract.Translate.ContractDecl.procedure? (c : ContractDecl) : Option String := (c.effect.map (·.statement)).filter fun s => !isText s
+
 /-- 意味: 契約 1 つを断る理由。 -/
 def refusal (c : ContractDecl) : List DeclareRefusal :=
   let f := c.callee.fn
+  (match c.procedure? with
+    | some p => if (GoogleSql.routineParts p).length < 2 then [.procedure f p] else []
+    | none => []) ++
   (if f ∈ notCalls then [.syntax f] else if Tree.hasMeaning (ownAnswered f) = true then [.builtin f]
     else if (names f).isNone then [.name f] else []) ++
   (if (c.form.input ++ c.form.output ++ c.consts).all declarable then [] else [.type f]) ++
@@ -280,26 +304,67 @@ def refusal (c : ContractDecl) : List DeclareRefusal :=
     (if c.inputs = [] ∨ (c.inputs.length = c.form.input.length ∧ wellNamed c.inputs) then [] else [.paramNames f]) ++
     (if c.callee.model.isSome then [.modelOfScalar f] else []) ++ (if c.consts = [] ∧ c.options = [] then [] else [.constsOfScalar f])
 
-/-- One contract and the ones after it. -/
+/-- 意味: 契約の書く 2 つの名前が、同じものを指しうるのに（`GoogleSql.mayName`）、書き方が違うとき、その断る理由。 -/
+def spelled (a b : String) : List DeclareRefusal :=
+  if a = b then [] else if fold a = fold b then [.letterCase a b] else if GoogleSql.mayName a b then [.sameName a b] else []
+
+/-- One contract and the ones after it. A temporary function is found by its code as well (`Tree.Decls.codeCall`), so that two contracts about one name, with different code,
+are told apart. -/
 def clash (c c' : ContractDecl) : List DeclareRefusal :=
   let same := fold c.callee.fn = fold c'.callee.fn
   let sameModel := c.callee.model.map fold = c'.callee.model.map fold
   (if c.callee = c'.callee then [.callee c.callee.fn] else []) ++
   (if same ∧ sameModel ∧ c.inputs.map fold = c'.inputs.map fold ∧
-      (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold else c.form.input = c'.form.input)
+      (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold else c.form.input = c'.form.input) ∧
+      ¬(isTempFunction c.callee.fn = true ∧ c.callee.variant ≠ c'.callee.variant)
     then [.twice c.callee.fn] else []) ++
-  (if same ∧ c.callee.fn ≠ c'.callee.fn then [.letterCase c.callee.fn c'.callee.fn] else []) ++
+  spelled c.callee.fn c'.callee.fn ++
   (if same ∧ (kindOf c.form ≠ kindOf c'.form ∨ c.callee.model.isSome ≠ c'.callee.model.isSome ∨ (tablesOf c.form).length ≠ (tablesOf c'.form).length)
     then [.mixed c.callee.fn] else []) ++
   (if same ∧ c.placement ≠ c'.placement then [.placements c.callee.fn] else []) ++
   (match c.callee.model, c'.callee.model with
-    | some m, some m' => if fold m = fold m' ∧ m ≠ m' then [.letterCase m m'] else []
+    | some m, some m' => spelled m m'
+    | _, _ => []) ++
+  (match c.procedure?, c'.procedure? with
+    | some p, some p' => spelled p p'
     | _, _ => [])
 
 /-- The reasons of the contracts one by one and in pairs. -/
 def pairRefusals : List ContractDecl → List DeclareRefusal
   | [] => []
   | c :: cs => refusal c ++ cs.flatMap (clash c) ++ pairRefusals cs
+
+theorem spelled_none {a b : String} (h : spelled a b = []) (hm : GoogleSql.mayName a b = true) : a = b := by
+  unfold spelled at h
+  split at h
+  · assumption
+  · split at h
+    · cases h
+    · cases h
+
+/-- **Two contracts are about one function only if they write one name.** So the contracts of a function are all found by its name, and their promises are held
+together: contradictory ones have no run that satisfies both.
+
+題名: 受け付けた契約の並びでは、既定のプロジェクトが何であっても同じ関数、モデル、手続きになりうる 2 つの名前は、同じに書かれている
+
+変数:
+* `cs` — プロジェクトの契約の並び
+* `c`、`c'` — 違う場所にある 2 つの契約。例: 関数 `mart.f` の契約と、関数 `p.mart.f` の契約 -/
+theorem one_spelling : ∀ {cs : List ContractDecl}, pairRefusals cs = [] → cs.Pairwise fun c c' =>
+    (GoogleSql.mayName c.callee.fn c'.callee.fn = true → c.callee.fn = c'.callee.fn) ∧
+    (∀ m ∈ c.callee.model, ∀ m' ∈ c'.callee.model, GoogleSql.mayName m m' = true → m = m') ∧
+    ∀ p ∈ c.procedure?, ∀ p' ∈ c'.procedure?, GoogleSql.mayName p p' = true → p = p'
+  | [], _ => .nil
+  | c :: cs, h => by
+    simp only [pairRefusals, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h
+    refine .cons (fun c' hc' => ?_) (one_spelling h.2)
+    have := h.1.2 c' hc'
+    simp only [clash, List.append_eq_nil_iff] at this
+    refine ⟨spelled_none (by simp_all), fun m hm m' hm' => spelled_none ?_, fun p hp p' hp' => spelled_none ?_⟩
+    · have h1 := this.1.2
+      rw [Option.mem_def.1 hm, Option.mem_def.1 hm'] at h1; exact h1
+    · have h1 := this.2
+      rw [Option.mem_def.1 hp, Option.mem_def.1 hp'] at h1; exact h1
 
 /-- The functions the contracts are about, in the order of their first contract. -/
 def functions (cs : List ContractDecl) : List String := (cs.map (·.callee.fn)).eraseDups
@@ -446,8 +511,8 @@ theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (
     rw [show ownAnswered d.callee.fn = n from h1, hn] at h5
     cases h5
 
-theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' := by
-  have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' := fun h => .inl <| by
+theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' ∨ p.name.toList.head? = some 't' := by
+  have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' ∨ p.name.toList.head? = some 't' := fun h => .inl <| by
     unfold routinePlaces routine? at h
     split at h
     · cases h
@@ -457,7 +522,9 @@ theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' 
         · rename_i h2
           rcases List.mem_cons.1 h with rfl | h
           · exact h0
-          · obtain rfl := List.mem_singleton.1 h; exact h2.2.2.2.1
+          · rcases List.mem_cons.1 h with rfl | h
+            · exact h2.2.2.2.1
+            · obtain rfl := List.mem_singleton.1 h; exact h2.2.2.2.1
         · cases h
       · split at h
         · rename_i h2
@@ -479,9 +546,17 @@ theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' 
   · split at h
     · rename_i s hs
       split at h
-      · obtain rfl := List.mem_singleton.1 h; exact .inr (nodeTable_head hs)
+      · obtain rfl := List.mem_singleton.1 h; exact .inr (.inl (nodeTable_head hs))
       · cases h
-    · exact hr h
+    · split at h
+      · rename_i ht
+        obtain rfl := List.mem_singleton.1 h
+        unfold isTempFunction at ht
+        split at ht
+        · simp only [Bool.and_eq_true, decide_eq_true_eq] at ht
+          exact .inr (.inr ht.2)
+        · cases ht
+      · exact hr h
 
 theorem group_not_builtin (p : Place) (s : String) {q : String} (hq : q ∈ ["GoogleSQL:", "Flowtract:"]) (t : String) : groupOf p ++ ":" ++ s ≠ q ++ t := by
   intro h
@@ -551,6 +626,22 @@ theorem externs_not_builtin (cs : List ContractDecl) :
     simp only [isOwn, decide_eq_true_eq] at this
     exact ⟨rfl, this.2⟩
 
+/-- No contract answers a function whose name has a meaning. -/
+theorem known_no_contract (tables : List Schema.Table) (cs : List ContractDecl) {f : Tree.Fn} (hk : Tree.hasMeaning f.name = true) :
+    (treeDecls tables cs).extern? f.name f.sig = none := by
+  unfold Tree.Decls.extern?
+  refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he h' => ?_)
+  have h1 : e.name = f.name := (of_decide_eq_true (Bool.and_eq_true_iff.1 h').1).1
+  rw [← h1] at hk
+  rcases List.mem_append.1 he with he | he
+  · obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
+    obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
+    obtain ⟨q, hq, s, hs⟩ := Tree.hasMeaning_own hk
+    exact answered_not_builtin hr hq s hs
+  · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
+    have := (of_decide_eq_true (List.mem_filter.1 hc).2).2
+    exact absurd (hk.symm.trans this) nofun
+
 /-- 題名: 変換が契約なしで意味を与える呼び出しに、契約が結び付くことは無い
 
 **No contract takes the place of a meaning Flowtract has**: if the conversion gives a call a meaning when no contract answers it (as an expression, an aggregate
@@ -561,19 +652,7 @@ or a window function, or read as another call), no contract of a project answers
 * `cs` — 契約の並び
 * `f` — 解析器の答えの中の、呼び出された関数。例: `GoogleSQL:typeof` -/
 theorem meant_no_contract (tables : List Schema.Table) (cs : List ContractDecl) {f : Tree.Fn} (h : f.Meant) :
-    (treeDecls tables cs).extern? f.name f.sig = none := by
-  unfold Tree.Decls.extern?
-  refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he h' => ?_)
-  have h1 : e.name = f.name := (of_decide_eq_true (Bool.and_eq_true_iff.1 h').1).1
-  have hk := h1 ▸ h.known
-  rcases List.mem_append.1 he with he | he
-  · obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
-    obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
-    obtain ⟨q, hq, s, hs⟩ := Tree.hasMeaning_own hk
-    exact answered_not_builtin hr hq s hs
-  · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
-    have := (of_decide_eq_true (List.mem_filter.1 hc).2).2
-    exact absurd (hk.symm.trans this) nofun
+    (treeDecls tables cs).extern? f.name f.sig = none := known_no_contract tables cs h.known
 
 /-- Every contract of the list the conversion uses is a declared one. -/
 theorem externs_declared {cs : List ContractDecl} {e : Tree.Extern} (h : e ∈ externs cs) : ∃ d ∈ cs, e.contract = d.contract := by
@@ -647,6 +726,25 @@ theorem tvf_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.externs
   obtain ⟨⟨⟨rfl, h3, -⟩, h4⟩, h8⟩ := h2
   obtain ⟨d, h5, h6, h7⟩ := answers_call (List.mem_of_find?_eq_some h1) h4
   exact ⟨d, h5, h6, by rw [h6] at h3; exact h3, h8, h7⟩
+
+/-- 題名: JavaScript の一時的な関数の代わりになるのは、そのノードの、その名前の、その本体の関数について、その型で宣言された契約だけである
+
+変数:
+* `tables` — 宣言された表
+* `cs` — 契約の並び
+* `node` — 関数を作るノードの名前
+* `name` — 関数の名前
+* `code` — 関数の本体
+* `ps` — 引数の型
+* `r` — 結果の型
+* `x` — 答えの中での関数の名前と番号 -/
+theorem code_declared {tables : List Schema.Table} {cs : List ContractDecl} {node name code : String} {ps : List Tree.Ty} {r : Tree.Ty} {x : String × Int}
+    (h : (treeDecls tables cs).env.codes node name code ps r = some x) :
+    ∃ d ∈ cs, d.callee = Tree.tempCallee node name code ∧ ∃ is o, d.form = .scalar is o ∧ ps.map Tree.Ty.sql? = is.map some ∧ r.sql? = some o := by
+  obtain ⟨e, he, -, -, h1, is, o, h2, h3⟩ := Tree.codeCall_some h
+  obtain ⟨d, hd, e1⟩ := externs_declared he
+  rw [e1] at h1 h2
+  exact ⟨d, hd, h1, is, o, h2, h3⟩
 
 /-! ## The messages -/
 
@@ -852,6 +950,24 @@ def catalogMsg : (depth : Nat) → (name : String) → (extra : List (String × 
     .mk "googlesql.SimpleCatalogProto"
       ([("name", [.str name])] ++ fieldsAt es ++ (if subs.isEmpty then [] else [("catalog", subs)]) ++ extra)
 
+theorem fieldsAt_named (es : List Entry) : (fieldsAt es).lookup "named_type" = none := by
+  rw [List.lookup_eq_none_iff]
+  intro p hp
+  obtain ⟨f, hf, h⟩ := List.mem_filterMap.1 hp
+  split at h
+  · cases h
+  · cases h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl <;> simp
+
+/-- The types with a name that are given for the root catalog are what it holds under `named_type`. -/
+theorem catalogMsg_named (n : Nat) (b : List Val) (types : List Val) (es : List Entry) :
+    (catalogMsg (n + 1) "root" [("builtin_function_options", b), ("named_type", types)] es).get? "named_type" = some types := by
+  unfold catalogMsg Msg.get?
+  dsimp only [Msg.fields]
+  rw [List.lookup_append, List.lookup_append, List.lookup_append, fieldsAt_named]
+  split <;> simp [List.lookup]
+
 /-- 意味: 大文字と小文字だけが違う、カタログの中の名前の組。解析器はこれらを区別できない。同じ場所の同じ名前も含む。 -/
 def confused : List Entry → List (String × String)
   | [] => []
@@ -871,6 +987,8 @@ inductive AskRefusal where
   | confused (a b : String)
   /-- Two columns of one table with the same name, letter case ignored. -/
   | columns (table : String)
+  /-- A function the analyzer cannot resolve without its contract is called, and no contract is about it. -/
+  | uncontracted (fn : String)
   deriving DecidableEq, Repr
 
 def AskRefusal.describe : AskRefusal → String
@@ -878,6 +996,26 @@ def AskRefusal.describe : AskRefusal → String
   | .contract r => r.describe
   | .confused a b => "the names " ++ a ++ " and " ++ b ++ " are the same for the analyzer, which ignores letter case"
   | .columns t => "table " ++ t ++ ": two columns have the same name (letter case is ignored)"
+  | .uncontracted fn => "the function " ++ fn ++ " has no external contract in the Lean project, and its meaning can only be given by one"
+
+/-- 意味: 語の並びの中に、名前が `fn`（大文字）の関数の呼び出しがあること。`before` は、読んだ語（後ろから）。 -/
+def callsFn (fn : String) : List Tree.Token → List Tree.Token → Bool
+  | _, [] => false
+  | before, .sign '(' :: ts => Tree.nameBefore before = fn || callsFn fn (.sign '(' :: before) ts
+  | before, t :: ts => callsFn fn (t :: before) ts
+
+/-- 意味: 文が呼ぶのに契約の無い関数のうち、解析器に聞く前に断るもの。解析器は、自分の持つ `VECTOR_SEARCH` を、省いた引数があると解決できず、
+内部の失敗で終わる。Flowtract はこの関数に意味を与えないので、契約が無ければ、どのみち断る。 -/
+def uncontracted (cs : List ContractDecl) (sql : String) : List AskRefusal :=
+  if callsFn vectorSearch [] (Tree.tokensSeen sql.toList) && !cs.any (·.callee.fn = vectorSearch) then
+    [.uncontracted vectorSearch] else []
+
+/-- A type of the root catalog is looked up only where a type is written, whatever the letter case, and after the names the analyzer has itself; tables, columns, functions and variables
+of the same name are kept apart from it (`SimpleCatalog::GetType`).
+
+意味: 解析器に渡すカタログの、型の別名。どれも、その型そのものを指す（`Schema.typeAliases`）。 -/
+def namedTypes : List Msg := Schema.typeAliases.filterMap fun x =>
+  (Analyzer.typeProto? x.type).map fun t => .mk "googlesql.SimpleCatalogProto.NamedTypeProto" [("name", [.str x.name]), ("type", [.msg t])]
 
 /-- 意味: 1 つの文を解析する要求。文が参照しうるテーブルと、契約から作った宣言を、カタログに載せる。どの節がどこに書かれて
 いるかも答えさせる（定数の書き方と、呼び出しの名前の書き方を確かめるため）。 -/
@@ -889,10 +1027,12 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     (tables.filter fun t => !distinctNames (t.columns.map (·.name))).map (.columns ·.table) ++
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad
+  if uncontracted cs sql ≠ [] then .error (uncontracted cs sql)
   let lang := Analyzer.languageOptions s
   let cat := catalogMsg 3 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     ([("language_options", [.msg lang])] ++
-      (match (functions cs).flatMap excluded with | [] => [] | l => [("exclude_function_ids", l.map .enum)])))])] es
+      (match (functions cs).flatMap Analyzer.excluded with | [] => [] | l => [("exclude_function_ids", l.map .enum)])))]),
+    ("named_type", namedTypes.map .msg)] es
   .ok (.mk "googlesql.local_service.AnalyzeRequest"
     [("options", [.msg (.mk "googlesql.AnalyzerOptionsProto"
       [("language_options", [.msg lang]), ("error_message_mode", [.enum s.errorMessageMode]),
@@ -900,5 +1040,39 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
        ("preserve_column_aliases", [.bool s.preserveColumnAliases]), Analyzer.systemVariables,
        ("parse_location_record_type", [.enum "PARSE_LOCATION_RECORD_FULL_NODE_SCOPE"])])]),
      ("simple_catalog", [.msg cat]), ("sql_statement", [.str sql])])
+
+/-- What the analyzer does with the names is trusted.
+
+題名: どの要求も、型の別名のすべてを、その型として解析器に渡す
+
+変数:
+* `s` — 解析器の設定
+* `tables` — 文が参照しうるテーブル
+* `cs` — 外部契約の宣言
+* `sql` — 文
+* `m` — 要求
+* `x` — 別名と、その型。例: `INTEGER` と INT64 -/
+theorem ask_aliases {s : Analyzer.Settings} {tables : List Schema.Table} {cs : List ContractDecl} {sql : String} {m : Msg} (h : ask s tables cs sql = .ok m) :
+    ∃ cat types, m.get? "simple_catalog" = some [.msg cat] ∧ cat.get? "named_type" = some types ∧
+      ∀ x ∈ Schema.typeAliases, ∃ t, Analyzer.typeProto? x.type = some t ∧
+        .msg (.mk "googlesql.SimpleCatalogProto.NamedTypeProto" [("name", [.str x.name]), ("type", [.msg t])]) ∈ types := by
+  have all : ∀ x ∈ Schema.typeAliases, ∃ t, Analyzer.typeProto? x.type = some t ∧
+      Val.msg (.mk "googlesql.SimpleCatalogProto.NamedTypeProto" [("name", [.str x.name]), ("type", [.msg t])]) ∈ namedTypes.map Val.msg := by
+    intro x hx
+    have hs : (Analyzer.typeProto? x.type).isSome = true := by
+      revert x; simp [Schema.typeAliases, Analyzer.typeProto?]
+    obtain ⟨t, ht⟩ := Option.isSome_iff_exists.1 hs
+    exact ⟨t, ht, List.mem_map_of_mem (List.mem_filterMap.2 ⟨x, hx, by simp [ht]⟩)⟩
+  unfold ask at h
+  simp only [bind, Except.bind] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  cases h
+  refine ⟨_, namedTypes.map .msg, rfl, ?_, all⟩
+  exact catalogMsg_named _ _ _ _
 
 end Flowtract.Translate

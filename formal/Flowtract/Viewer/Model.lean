@@ -1,6 +1,6 @@
 import Flowtract.Viewer.Dom
 import Flowtract.Viewer.Bytes
-import Flowtract.Verify.Status
+import Flowtract.Verify.Named
 import Std.Data.HashMap
 
 /-!

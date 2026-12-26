@@ -44,4 +44,18 @@ def long : Bool → List Bool
   | true => []
   | false => List.replicate 20000 true
 
+/-! The catalog makes tables only for what a requirement leads to, so one requirement names all of them. -/
+
+structure Requirement where
+  id : String
+  title : String
+  statements : List Lean.Name
+
+/-- Mentions every case above; its proof evaluates none of them. -/
+theorem leads : say = say ∧ sayMaybe = sayMaybe ∧ small = small ∧ slow = slow ∧ slowly = slowly ∧ long = long :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+def requirements : List Requirement :=
+  [{ id := "W-01", title := "The cases of this module are shown with their content", statements := [``leads] }]
+
 end ReadbackCases.Work

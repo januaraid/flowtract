@@ -144,7 +144,7 @@
   function hasText(e, t) { return !!e && e.textContent.replace(/[\s`]+/g, '').indexOf(String(t).replace(/[\s`]+/g, '')) >= 0; }
   function textOf(x) { return typeof x === 'string' ? x : x && (x.text || x.name || x.id) || JSON.stringify(x); }
   // the kinds of premises that are put together per fact; the others have rows of their own (viewer_facts.py)
-  var MODEL = ['noInterference', 'standardUpdate', 'sqlValidity', 'sqlValidityScope', 'statement', 'statementSuccess', 'inputsUnchanged'];
+  var MODEL = ['noInterference', 'standardUpdate', 'sqlValidity', 'statement', 'statementSuccess', 'inputsUnchanged'];
   function checkModel(P, ov, where, bad, res) {
     P.results.forEach(function (sr, k) {
       var ts = P.byTarget[sr.target], box = $('#mc' + k, ov), ms = ts.modelConditions;

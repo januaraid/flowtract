@@ -41,7 +41,8 @@ namespace Flowtract.GoogleSql.Core
 /-- 意味: 外部呼び出しの相手。関数の名前と、モデルを引数に取る関数ではそのモデルの名前。
 
 1 つの関数に、引数の型や名前の違う契約を 2 つ以上書くときは、契約ごとに別の `variant` を付けて見分ける。`variant` は書いた人が決める
-目印で、関数の名前ではない。別の目印の契約どうしの間には、同じ引数なら同じ結果という約束も及ばない。
+目印で、関数の名前ではない。別の目印の契約どうしの間には、同じ引数なら同じ結果という約束も及ばない。ノードのスクリプトが作る
+JavaScript の一時的な関数（`temp:p.d.t:f`）では、目印は、関数のコードそのものである（`Tree.tempCallee`）。
 
 例: `ML.PREDICT` をモデル `ml.churn` で呼ぶなら `{ fn := "ML.PREDICT", model := some "ml.churn" }`。 -/
 structure Callee where

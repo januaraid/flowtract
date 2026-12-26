@@ -261,14 +261,35 @@ def refusedColumns (text : String) : Bool :=
   text.startsWith "Invalid table-valued function " &&
     [": two columns named ", ": a column without a name"].any fun s => decide (1 < (text.splitOn s).length)
 
-/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。解析器の
+/-- The words of a name that puts words with a capital together: `CreateView` is `Create`, `View`. -/
+def camelWords : List Char → List (List Char)
+  | [] => []
+  | c :: cs => match camelWords cs with
+    | [] => [[c]]
+    | w :: ws => if w.head?.any Char.isUpper then [c] :: w :: ws else (c :: w) :: ws
+
+/-- 意味: 「この種類の文には対応していない」という解析器の答えが述べる、文の種類を、SQL の言葉にしたもの。ほかの答えでは「なし」。
+
+例: `Statement not supported: CreateViewStatement [at 1:1]` では `CREATE VIEW`、`AuxLoadDataStatement` では `LOAD DATA`。 -/
+def statementKind? (text : String) : Option String :=
+  let start := "Statement not supported: ".toList
+  if start.isPrefixOf text.toList then
+    let ws := ((camelWords ((text.toList.drop start.length).takeWhile Char.isAlpha)).map String.ofList).filter fun w => w != "Statement" && w != "Aux"
+    if ws.isEmpty then none else some (" ".intercalate (ws.map String.toUpper))
+  else none
+
+/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。テーブルが見つからないときは、ありうる理由を挙げる。解析器の
 答えからは、そのどちらであるかは分からない。 -/
 def rejectedFeature (text : String) : String :=
-  if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
-    "a function or a model that is not known here (external processing needs a contract in the Lean project; otherwise the name is unknown to this analyzer)"
+  if let some k := statementKind? text then "the statement " ++ k ++ ", a kind of statement outside the supported range"
+  else if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
+    "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL or whose body reads a table; otherwise the name is unknown to this analyzer)"
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
-  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
+  else if text.startsWith "Table not found: " then
+    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: then declare the table as a dependency of this node too, and write an external contract for the function, because Flowtract reads no body that reads a table)"
+  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
+      "; in the message, Templated_SQL_Function:f is the function f of the script, and a line behind the end of the statement is in the body of a function, which Flowtract puts there" else "") ++ ")"
 
 /-- 意味: 解析器の答えの木が、読み取りの上限（`Proto.maxDepth`）より深いことの見出しと、その説明。SQL は正しくてよく、道具の失敗でもない。
 Flowtract が読む深さの限界である。
@@ -287,8 +308,24 @@ def unprintable (text : String) : Bool :=
 
 def unprintableFeature : String := "FORMAT with %t or %T of a type that this analyzer cannot write (GEOGRAPHY and the like; a limit of Flowtract, not an error of the SQL: write the value with a function of its type, for example ST_ASTEXT)"
 
+/-- 意味: 解析器の失敗の文が、SQL で書いた関数の呼び出しを本体に置き換えられないことを述べていること。原因は SQL の書き方で、道具の失敗ではない。
+
+例: 呼び出しに付けたヒント、本体の `LIMIT` に書いた引数、本体の `WITH RECURSIVE`（`UNIMPLEMENTED: Recursive CTEs inside inlined SQL functions are not supported`）。 -/
+def unexpandedCall (text : String) : Bool :=
+  (text.splitOn "SQL defined function").length > 1 || (text.splitOn "inlined SQL functions").length > 1 || text.startsWith "INTERNAL: Resolved AST validation failed: " && (text.splitOn "$inlined_").length > 1
+
+def unexpandedFeature : String :=
+  "statement rejected by the analyzer: it cannot put the body of a function written in SQL in the place of a call (a limit of Flowtract, not an error of the SQL: a call with a hint, or a parameter of the function in LIMIT, OFFSET or a WITH query of its body, or WITH RECURSIVE in its body)"
+
+/-- 意味: 解析器の失敗のうち、対応範囲外として断るものの見出し。 -/
+def failureFeature (text : String) : String := if unexpandedCall text then unexpandedFeature else unprintableFeature
+
+/-- 意味: 解析器の失敗のうち、対応範囲外として断るものの説明。展開の失敗では、解析器の内部の木を除く。 -/
+def failureText (text : String) : String :=
+  if unexpandedCall text then (if text.startsWith "INTERNAL: " then "a parameter stands where the analyzer allows no column" else (text.splitOn "\n").headD "") else text
+
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
-文を拒否したら対応範囲外（解析器の文をそのまま添える）、`%t` で書けない型の値の FORMAT による失敗も対応範囲外、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
+文を拒否したら対応範囲外（解析器の文をそのまま添える）、`%t` で書けない型の値の FORMAT による失敗と、関数の本体を展開できない失敗も対応範囲外、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
 失敗・トラップ・読めない答えは道具の失敗。ただし、深すぎて読めない答えは対応範囲外。 -/
 def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
     M (Option (Msg × ByteArray)) :=
@@ -312,7 +349,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
       else stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
         payloadText payload)
     | .answer 3 payload =>
-      if unprintable (payloadText payload) then stopUnsupported node unprintableFeature (payloadText payload)
+      if unprintable (payloadText payload) || unexpandedCall (payloadText payload) then stopUnsupported node (failureFeature (payloadText payload)) (failureText (payloadText payload))
       else stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ payloadText payload)
     | .answer s _ =>
       stopFailed ("request " ++ r.id ++ ": unknown status " ++ toString s)
@@ -364,6 +401,14 @@ structure Static where
   sqls : List (RawNode × String)
 
 def Static.content (st : Static) : Content := st.report.reading.extraction.content
+
+/-- dbt-bigquery compares the two itself (`is_replaceable`, `Adapter.standardStatementsAsks`); Dataform does not.
+
+意味: ツールが、分割かクラスタ化の違う自分のテーブルを、作り直す前に消すこと。 -/
+def Static.drops (st : Static) : Bool := decide (st.report.reading.extraction.framework = .dbt)
+
+/-- 意味: ツールがファイルから行を入れるテーブル（dbt の seed）の名前。 -/
+def Static.files (st : Static) : List String := st.report.reading.fileTables.map (·.name)
 
 /-- Step 1, second half: the fields of the hand-over that repeat options agree with them. -/
 def checkHandOver (i : StepInput) (inv : Cli.Invocation) : M Unit :=
@@ -500,6 +545,31 @@ def declaredSchemas (sha : ByteArray → String) (i : StepInput) (content : Cont
             "and declare the other tables under names that do not match the node")
         | none => .ok (declared, schemasDigest)
 
+/-- The declarations that are accepted are those of the document, each table once. -/
+theorem declaredSchemas_once {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
+    (h : declaredSchemas sha i content = .ok (declared, digest)) : Schema.ofJson i.schemas = .ok declared ∧ (declared.map (·.table)).Nodup := by
+  unfold declaredSchemas at h
+  split at h
+  · split at h <;> cases h
+  · rename_i ts hts
+    simp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · rename_i hw
+        have hn : (ts.map fun t => Schema.nameKey t.table).Nodup := by
+          have := Bool.not_eq_false _ ▸ (Bool.not_eq_true' _ ▸ hw)
+          simp only [Schema.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at this
+          exact this.2
+        have ho : (ts.map (·.table)).Nodup := by
+          rw [show (ts.map fun t => Schema.nameKey t.table) = (ts.map (·.table)).map Schema.nameKey by rw [List.map_map]; rfl] at hn
+          exact List.Pairwise.of_map Schema.nameKey (fun _ _ hne e => hne (congrArg _ e)) hn
+        split at h
+        · cases h
+        · split at h <;> cases h
+          exact ⟨hts, ho⟩
+
 /-- 題名: 受け付けた宣言では、行が期限で消えると宣言されたテーブルは、プロジェクトのノードのテーブルではなく、ワイルドカードテーブルとしてそれを含むことも、それに含まれることも無い
 
 変数:
@@ -626,21 +696,23 @@ theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract =
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
 
 /-- Step 5: a logical or materialized view that is declared like a table that is written is outside the supported range. Whether the SQL sent before and
-after its query can be passed over is judged when the statements are read (`viewStep`). -/
+after its query can be passed over is judged when the statements are read (`viewStep`). A function that stays and that two nodes define is refused too. -/
 def checkKinds (nodes : List RawNode) : M Unit :=
   match nodes.find? fun n => n.kind.computed && !plainView n with
   | some n =>
     stopUnsupported n.name "declaration on a view"
       "the artifact declares an update, or a column that is NOT NULL, for a view or a materialized view, into which no rows are written; this is not supported"
-  | none => .ok ()
+  | none =>
+    match Adapter.functionClash? nodes with
+    | some (f, a, b) =>
+      stopUnsupported b "CREATE FUNCTION" ("the function " ++ f ++ " is defined by " ++ a ++ " and by " ++ b ++ " (letter case ignored): which definition a call finds depends on the order of the run; define it in one place")
+    | none => .ok ()
 
 /-! ### Metadata as an input
 
-The model has one content per external input for the whole run. That is right for an input nobody writes during the run (a stated premise,
-`inputsUnchangedText`). It is not right for the metadata of BigQuery (`Schema.metadataName`), whose rows change with every table the run
-makes. Of such an input nothing is known and nothing is assumed: its rows are free. If exactly one statement of the run reads it, there is
-one moment of reading and one content, and the model is exact. With two statements it would say that both see the same rows, so that is
-refused. -/
+The rows of an external input may be other ones for every statement, and the readings then have names of their own (`Translate.Readings`). The metadata of
+BigQuery (`Schema.metadataName`) changes with every table the run makes, and nothing is assumed of its rows. It is accepted only where exactly one statement of
+the run reads it; more readers are still refused. -/
 
 /-- The nodes whose statements read one of the names `held`, a logical view being read by its readers.
 
@@ -705,8 +777,8 @@ def readsOnce (n : RawNode) : Bool :=
 def oneReading (target : String) (nodes : List RawNode) (t : Schema.Table) : Bool :=
   decide ((readersOf target [t.table] nodes).length ≤ 1) && (readersOf target [t.table] nodes).all readsOnce
 
-/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、2 つ以上の文が読むなら断る。その行は、パイプラインの実行によって変わる。モデルは、
-入力の内容を実行につき 1 つしか持たないので、2 つの文が同じ行を見ると言ってしまうからである。 -/
+/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、2 つ以上の文が読むなら断る。その行は、パイプラインの実行によって変わる。
+2 つ以上の文が読む場合は、まだ扱っていない。 -/
 def checkMetadata (target : String) (sources : List Schema.Table) (nodes : List RawNode) : M Unit :=
   match sources.find? fun t => Schema.metadataName t.table && !oneReading target nodes t with
   | some t =>
@@ -766,15 +838,6 @@ theorem oneReading_unique {target : String} {nodes : List RawNode} {t : Schema.T
   | [x], _, h1, h2 => rw [List.mem_singleton.1 h1, List.mem_singleton.1 h2]
   | _ :: _ :: _, hl, _, _ => exact absurd hl (by simp only [List.length_cons]; omega)
 
-/-- `Schema.typeOfName`, with the other names GoogleSQL has for INT64, NUMERIC and BIGNUMERIC, which people write in a dbt project.
-
-意味: 大文字で書かれた型の名前から、宣言の型。INT64、NUMERIC、BIGNUMERIC の別名も読む。 -/
-def aliasedType (t : String) : Schema.ColType :=
-  if ["INT", "SMALLINT", "BIGINT", "TINYINT", "BYTEINT"].contains t then .int64
-  else if t = "DECIMAL" then .numeric
-  else if t = "BIGDECIMAL" then .bignumeric
-  else Schema.typeOfName t
-
 /-- 意味: 型の引数から、書かなくても同じである位取り 0 を除く。例: 10、0 は、10 だけにする。 -/
 def withoutZeroScale : List Nat → List Nat
   | [p, 0] => [p]
@@ -788,8 +851,8 @@ distinguish letter case.
 例: `string` は STRING、`bigint` は INT64、`numeric(10, 2)` は NUMERIC と引数 10、2。 -/
 def seedType (s : String) : Schema.ColType × List Nat :=
   match (s.toUpper.replace " " "").splitOn "(" with
-  | [t, ps] => (aliasedType t, withoutZeroScale (((ps.replace ")" "").splitOn ",").filterMap Schema.natOfText?))
-  | _ => (aliasedType (s.toUpper.replace " " ""), [])
+  | [t, ps] => (Schema.typeOfName t, withoutZeroScale (((ps.replace ")" "").splitOn ",").filterMap Schema.natOfText?))
+  | _ => (Schema.typeOfName (s.toUpper.replace " " ""), [])
 
 /-- Where the declared schema of a table that is loaded from a file contradicts the artifact. dbt loads a seed with every
 column NULLABLE, into a table without partitions, from a CSV file, which holds neither an array nor a STRUCT.
@@ -837,10 +900,12 @@ structure Mentioned where
   names : List String
   payload : ByteArray
 
-/-- 意味: 宣言された依存と照合する名前。前後に文を実行するノードと更新するノードでは、部分が 1 つだけの名前を除く。その名前のテーブルは、
-スクリプトの前の文が作る一時テーブルでしかありえず、作っていなければ、文を読むときに解析器が拒否する（`scriptStep`）。 -/
-def Mentioned.refs (x : Mentioned) : List String :=
-  if queryOnly x.node then x.names else x.names.filter (·.toList.contains '.')
+/-- 意味: 前後に文を実行するノードか更新するノードで、クエリの挙げる名前 `t` が、同じノードの前の文が作るテーブルであること。部分が 1 つだけの名前の一時テーブルと、
+どの実行の種類でも前後の文が作り直してから書くほかのテーブル（`RawNode.beside` にあって、依存先に無いもの）である。作っていなければ、文を読むときに解析器が拒否する（`scriptStep`）。 -/
+def madeByNode (n : RawNode) (t : String) : Bool := !queryOnly n && (!t.toList.contains '.' || (n.beside.contains t && !n.declaredDeps.contains t))
+
+/-- 意味: 宣言された依存と照合する名前。同じノードの前の文が作るテーブル（`madeByNode`）を除く。 -/
+def Mentioned.refs (x : Mentioned) : List String := x.names.filter (!madeByNode x.node ·)
 
 /-- Answers must belong to requests of this run. -/
 def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit := do
@@ -884,7 +949,7 @@ def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode 
 /-- The dependency graph of the project with, for the nodes of the closure, the table
 names the analyzer listed (looked up by the name of the node; a node outside the closure
 was not asked for and has none: the check reads only the closure). A temporary table that the statements
-of a node make is no name of the graph (`Mentioned.refs`). -/
+of a node make, or a table they make anew beside the node's own, is no name of the graph (`Mentioned.refs`). -/
 def graphOf (sha : ByteArray → String) (content : Content) (mentioned : List Mentioned) :
     Dependency.Graph :=
   let refsOf (node : String) : String → List String := fun _ =>
@@ -977,7 +1042,6 @@ theorem targetReading_ok {i : StepInput} {rep : ReadReport} {tr : TargetReport}
 /-- 題名: 変換が扱う論理ビューとマテリアライズドビューには、どれも、更新の宣言も、NULL を許さない列の宣言も無い
 
 変数:
-* `target` — 対象
 * `nodes` — 依存閉包のノード
 * `n` — そのうちの 1 つ -/
 theorem checkKinds_ok {nodes : List RawNode}
@@ -988,6 +1052,20 @@ theorem checkKinds_ok {nodes : List RawNode}
   · rename_i hf
     intro n hn hv
     simpa [hv] using List.find?_eq_none.1 hf n hn
+
+/-- 題名: 変換する依存閉包では、残る関数のそれぞれを定義するノードは、多くても 1 つである
+
+変数:
+* `nodes` — 依存閉包のノード -/
+theorem checkKinds_functions {nodes : List RawNode} (h : checkKinds nodes = .ok ()) :
+    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, GoogleSql.mayName f g = false := by
+  unfold checkKinds at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hf
+      exact Adapter.functionClash_none hf
 
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}

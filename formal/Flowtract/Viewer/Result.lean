@@ -149,6 +149,20 @@ def caseWord (s : Json) : String :=
   | "absent" => (if refresh then "全件更新で作り直す" else "初回の作成") ++ "（実行の前に、このテーブルは無い）"
   | _ => (if refresh then "全件更新で作り直す" else "") ++ "（実行の前にこのテーブルが在ったかどうかの記録が無い）"
 
+/-- Whether the statements of a script that stand under a condition were run, where the result records it. -/
+def branchView (ct : Json) : H :=
+  let bs := J.l (J.get ct "branches") "conditions"
+  let word (b : Json) : String :=
+    let other := J.has b "otherSide"
+    "　スクリプトの条件 " ++ toString (J.n b "condition") ++ (if other then " の ELSE の側：" else "：") ++
+      if J.null? b "taken" then "実行がここまで進まなかった"
+      else if J.has b "taken" then (if other then "文を実行した（条件は FALSE か NULL）" else "文を実行した（条件は TRUE）")
+      else if other then "文を実行しなかった（条件が TRUE か、囲む分岐が選ばれなかった）" else "文を実行しなかった（条件が FALSE か NULL か、囲む分岐が選ばれなかった）"
+  when (J.some? (J.get ct "branches")) (h5 "スクリプトの分岐"
+    :: (if bs.isEmpty then [el .p ["どの分岐が選ばれたかは分かりません。"]] else
+      [el .p ["Flowtract がデータから計算したもので、カーネルが確認した事実ではありません。条件は、文を実行するかどうかを決める IF、ELSEIF、WHEN を、書かれた順に数えます。"] "meta",
+        el .ul (bs.map fun b => el .li [code (J.s b "node"), .text (word b)]) "plain"]))
+
 /-- The case of the run, and the moments and values of functions a counterexample assumes. -/
 def caseView (ct : Json) : H :=
   let times := J.l ct "times"
@@ -157,6 +171,7 @@ def caseView (ct : Json) : H :=
     ++ when (!times.isEmpty) [h5 "仮定した実行の開始時刻", el .ul (times.map fun d => el .li [code (J.s d "node"), .text (" " ++ J.s d "time")]) "plain"]
     ++ when (!values.isEmpty) [h5 "仮定した関数の値", el .p ["観測した値ではありません。Flowtract が値を定めていない関数について、分かっていることに合う値を仮定したものです。"],
       el .ul (values.map fun d => el .li [code (J.s d "text")]) "plain"]
+    ++ branchView ct
 
 /-- What the run did to the rows of the final table, where the result records it. -/
 def changeView (sr out : Json) : H :=
@@ -269,7 +284,8 @@ def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat)
         else [h5 "実行時エラー", el .p [if known && J.some? error then jaInline sr (J.s error "text")
           else if kind == "failure" then "許される実行の 1 つが失敗し、その実行の結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
     ++ causeView ct early
-    ++ when early [el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]]
+    ++ when early (el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]
+      :: when (J.some? (J.get out "ownCheck")) (jaText sr (J.s (J.get out "ownCheck") "text")))
     ++ c.sqlView k sr (if known then J.s cause "node" else "")
     ++ [c.fold (k ++ "/why") ["この入力が許される理由（スキーマと前提）"] (fun _ =>
         (J.l ct "inputs").flatMap (fun t =>
@@ -306,7 +322,7 @@ def Ctx.propResult (c : Ctx) (k : String) (condition : Node) (sr : Json) (id : S
     let rs := J.l q "reasons"
     let ps := J.l q "passedOver"
     when (J.has q "momentOfRun") [el .p [jaInline sr (J.s q "momentOfRun")] "meta"]
-      ++ when (!ps.isEmpty) [c.fold (k ++ "/passed") [.text s!"この結果が成功を保証しない文（{ps.length} 件）"] (fun _ =>
+      ++ when (!ps.isEmpty) [c.fold (k ++ "/passed") [.text "この結果が成功を保証しない文"] (fun _ =>
         [el .ul (ps.map fun p => el .li [code (J.s p "table"), ": ", jaInline sr (J.s p "text")])]) "sm"]
       ++ when (!rs.isEmpty) [el .div ["証明されていない理由", el .ul (rs.map fun t => el .li [jaInline sr (textOf t)])]]
       ++ (counterexamples sr fun y => J.s y "proposition" == id).map fun (y, i) => c.cxView s!"{k}/cx{i}" condition y sr i) "pres"
@@ -480,7 +496,8 @@ once, with everything it is said of. -/
 def readingRows (sr : Json) : List PremiseRow :=
   let ws := J.l (resOf sr) "warnings"
   (ws.map (J.s · "confirm")).eraseDups.map fun t =>
-    { places := (ws.filter (J.s · "confirm" == t)).map fun w => (if J.s w "subject" = "" then "特定できない" else J.s w "subject", [none' "—"])
+    { places := (ws.filter (J.s · "confirm" == t)).map fun w => (if J.s w "subject" = "" then "特定できない" else J.s w "subject", [match J.get w "inClosure" with
+        | .bool true => "検証対象の依存閉包にある" | .bool false => "検証対象の依存閉包の外にある" | _ => none' "—"])
       what := [jaInline sr t], target := J.s sr "target", origin := "reading" }
 
 /-- What the report says beside an assumption: that it is about rows before the run, or about the moment of the run. -/

@@ -28,8 +28,8 @@ reading_phrase sxTallyF (stop f : Proto.Msg → Bool) (fs : List (String × List
     "フィールドの並び{fs}の中にある、条件{f}に合うメッセージの数（中を数えないメッセージの条件：{stop}）" := Tree.tallyF stop f fs
 reading_phrase sxTallyV (stop f : Proto.Msg → Bool) (vs : List Proto.Val) :
     "値の並び{vs}の中にある、条件{f}に合うメッセージの数（中を数えないメッセージの条件：{stop}）" := Tree.tallyV stop f vs
-reading_phrase sxRebuild (f : Nat → Proto.Msg → Proto.Msg × Nat) (m : Proto.Msg) (n : Nat) :
-    "{m}の中のメッセージを、内側から順に{f}で書き換えたものと、次に使う列番号（最初の列番号：{n}）" := Tree.rebuild f m n
+reading_phrase sxRebuild (σ : Type) (f : σ → Proto.Msg → Proto.Msg × σ) (m : Proto.Msg) (n : σ) :
+    "{m}の中のメッセージを、内側から順に{f}で書き換えたものと、その関数が最後に渡したもの（最初に渡すもの：{n}、その型：{σ}）" := Tree.rebuild f m n
 reading_phrase sxIsScan (m : Proto.Msg) : "{m}が、解析器の答えの中の走査かどうか" := Tree.isScan m
 reading_phrase sxIsScanFn : "解析器の答えの中の走査かどうかを判定する関数" := Tree.isScan
 reading_phrase sxTypeOf (n : Nat) (m : Proto.Msg) : "解析器の答えに書かれた、式{m}の型（たどる深さの上限：{n}、見つからなければ値なし）" := Tree.typeOf n m
@@ -43,8 +43,11 @@ reading_phrase sxValueOf (n : Nat) (type e : Proto.Msg) (params : List Proto.Val
 /-! ## Script.Inline — temporary functions -/
 
 reading_phrase sxSameName (a b : String) : "名前{a}と{b}が、大文字と小文字の違いを除いて一致するかどうか" := Tree.sameName a b
+reading_noun sxScopeTemplate : "解析器が本体を展開する関数" note "ANY TYPE の引数を持つか、本体に問い合わせのある関数。名前、引数の名前と型、結果の型、書かれた本体の文字列を持つ。" := Tree.ScopeTemplate
+reading_phrase sxReadItem (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) : "答え{m}から読んだ文{it}（解析木の外に尋ねること：{env}、文の前に見えるもの：{s}）"
+  note "解析器が本体を展開する関数を呼びうる文では、展開した本体を、書かれた本体の文字列と照らして確かめる。" := Translate.readItem env s it m
 reading_noun sxScopeFun : "スクリプトが作った関数"
-  note "CREATE TEMP FUNCTION で作った関数。名前、引数の名前と型、結果の型、本体の式を持つ。本体の中で呼ぶ、先に作られた関数は、すでに置き換えてある。" := Tree.ScopeFun
+  note "CREATE TEMP FUNCTION か CREATE OR REPLACE FUNCTION で作った関数。名前、引数の名前と型、結果の型、本体の式を持つ。本体の中で呼ぶ、先に作られた関数は、すでに置き換えてある。" := Tree.ScopeFun
 reading_phrase sxScopeFunName (f : Tree.ScopeFun) : "{f}に付けた名前" := f.name
 reading_phrase sxScopeFunParams (f : Tree.ScopeFun) : "{f}の引数の名前と型の並び" := f.params
 reading_phrase sxScopeFunType (f : Tree.ScopeFun) : "{f}が返す値の型" := f.type
@@ -52,6 +55,7 @@ reading_phrase sxScopeFunBody (f : Tree.ScopeFun) : "{f}の本体の式" := f.bo
 reading_phrase sxScopeFunMk (n : String) (ps : List (String × Tree.Ty)) (t : Tree.Ty) (b : Proto.Msg) :
     "名前：{n}、引数：{ps}、結果の型：{t}、本体：{b}からなる、スクリプトが作った関数" := Tree.ScopeFun.mk n ps t b
 reading_phrase sxScriptGroup : "スクリプトが作った関数を解析器に登録するときのグループ名" := Tree.scriptGroup
+reading_phrase sxLastingParts (n : String) : "関数の名前{n}の、プロジェクトとデータセットと名前の 3 つの部分（ジョブとともに無くなる関数の名前では値なし）" := Tree.lastingParts? n
 reading_phrase sxCallIn (fs : List Tree.ScopeFun) (m : Proto.Msg) : "式{m}が、{fs}のどれかを呼び出す、置き換えのできる形の式であるときの、その関数と引数（そうでなければ値なし）"
   note "SAFE. やヒントの付いた呼び出しと、引数の数か型が関数と合わない呼び出しでは、値なしになる。" := Tree.callIn? fs m
 reading_phrase sxIsStill (m : Proto.Msg) : "式{m}が、列、定数、変数、関数の引数のどれか 1 つを読むだけのものかどうか"
@@ -95,17 +99,14 @@ reading_phrase sxScriptFlow (m : Proto.Msg) : "スクリプトの構文木{m}の
 reading_phrase sxCutsOf (o : Tree.Control.Op Tree.Part) : "並びの文{o}のために切り出すものの並び（作れなければ断る理由）" := Tree.cutsOf o
 reading_noun sxCut : "切り出すもの" note "スクリプトの文字列から切り出す場所、そこから作る文の種類、その文を実行するかどうかを決めるフラグ。" := Tree.Cut
 reading_phrase sxCutAllowed (c : Tree.Cut) : "{c}が、その場所で扱える文かどうかを確かめた結果（扱えなければ断る理由）" := c.allowed
-reading_phrase sxCutItem (sql whole : String) (known : Tree.Declared) (span : Nat × Nat) (c : Tree.Cut) :
-    "スクリプト{sql}の{c}から作る文の種類、解析器に渡す文字列、文の後に宣言されている変数の組（書かれた文：{whole}、場所：{span}、文の前に宣言されている変数：{known}、扱わない文なら断る理由）" := c.item sql whole known span
+reading_phrase sxCutItem (sql whole : String) (known : Tree.Declared) (c : Tree.Cut) :
+    "スクリプト{sql}の{c}から作る文の種類、解析器に渡す文字列、文の後に宣言されている変数の組（書かれた文：{whole}、文の前に宣言されている変数：{known}、扱わない文なら断る理由）" := c.item sql whole known
 reading_phrase sxStructureWords : "スクリプトの構造を書く語のうち、どの文にも条件にも含まれないものの一覧" note "BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR。" := Tree.structureWords
 reading_phrase sxSilent (cs : List Char) : "文字の並び{cs}が、空白、注釈、セミコロン、構造を書く語だけから成るかどうか" := Tree.silent cs
-reading_phrase sxWhenOpen (g : Option Nat) (x y : String) : "フラグ{g}が立っているときだけ{x}を計算し、立っていなければ{y}になる SQL の式（フラグが値なしなら、元の式のまま）" := Tree.whenOpen g x y
 reading_phrase sxOpenName (k : Nat) : "番号{k}のフラグの値を持つ変数の名前" := Tree.openName k
 reading_phrase sxCaseName (n : Nat) : "場所{n}から始まる CASE の式の値を持つ変数の名前" := Tree.caseName n
 reading_phrase sxSkippedNote : "失敗する実行だけが通る部分を読まなかったことを述べる文" := Tree.skippedNote
-reading_phrase sxUnprotected (m : Proto.Msg) : "解析器の答え{m}の中に、問い合わせを含む式か、組み込みでない関数の呼び出しがあるかどうか"
-  note "このような式は、IF の選ばれない側にあっても失敗しうる。" := Tree.unprotected m
-reading_phrase sxHidesFlag (m : Proto.Msg) : "解析器の答え{m}の中に、条件の値を持つ変数と紛れる名前の列があるかどうか" := Tree.hidesFlag m
+reading_phrase sxHidesFlag (m : Proto.Msg) : "解析器の答え{m}の中に、条件の値を持つ変数と紛れる名前の列か、STRUCT のフィールドがあるかどうか" := Tree.hidesFlag m
 reading_phrase sxConditionText (sql : String) (x : Option Nat) (v : Nat × Nat) :
     "スクリプト{sql}の場所{v}に書かれた条件の SQL の式（比べる CASE の式の始まりの場所：{x}、場所が文字列の外なら断る理由）"
   note "比べる CASE の式があれば、その値を持つ変数と、書かれた式を = で比べる。" := Tree.conditionText sql x v
@@ -133,22 +134,16 @@ reading_phrase ctRun {α σ : Type} (W : Tree.Control.World α σ) (ops : List (
     "{W}のもとで、フラグの付いた文の並び{ops}を、状態とフラグの組{x}から実行した結果が{o}でありうる"
   note "結果の値なしは、失敗を表す。" := Tree.Control.Op.Run W ops x o
 reading_phrase sxTakeBytes (n : Nat) (cs : List Char) : "文字の並び{cs}を、先頭の{n}バイトと残りに分けた組（長さが足りないか、文字の途中になれば値なし）" := Tree.takeBytes n cs
-reading_noun sxGapMode : "注釈の読み取りの状態" note "文の間の文字列を読むときに、注釈の外か、どの種類の注釈の中かを表す。" := Tree.GapMode
-reading_phrase sxGapCode : "注釈の外" := Tree.GapMode.code
-reading_phrase sxGapLine : "行末で終わる注釈の中" note "-- か # で始まる注釈。" := Tree.GapMode.line
-reading_phrase sxGapBlock : "*/ で終わる注釈の中" := Tree.GapMode.block
-reading_phrase sxWithoutComments (g : Tree.GapMode) (cs : List Char) : "文字の並び{cs}を、{g}から読み始めて、注釈を除いたもの"
-  note "注釈が終わる所には、空白を 1 つ置く。" := Tree.withoutComments g cs
 reading_phrase sxChangesScope (it : Tree.Script.Item) : "スクリプトの文{it}の後に、見えるテーブル、変数、関数のどれかが変わりうるかどうか"
   note "CREATE、DROP、ALTER などの DDL の文と、DECLARE で真になる。" := it.changesScope
 reading_phrase sxVariableKey (n : String) : "変数の名前{n}を小文字にそろえたもの" note "変数の名前は、大文字と小文字を区別しない。" := Tree.variableKey n
 reading_phrase sxVariableKeyFn : "変数の名前を小文字にそろえる関数" := Tree.variableKey
 reading_phrase sxValueText (t : Option String) (e : String) : "変数に入れる値を計算する、式{e}を型{t}に CAST する SQL の文字列（型が値なしなら、式を括弧で囲むだけ）" := Tree.valueText t e
-reading_phrase sxItemOf (sql whole : String) (known : Tree.Declared) (g : Option Nat) (span : Nat × Nat) (s : Tree.Shape) :
-    "スクリプト{sql}の文{whole}（構文木での種類：{s}、場所：{span}）の、種類、解析器に渡す文字列、文の後に宣言されている変数の組（文の前に宣言されている変数：{known}、文を実行するかどうかを決めるフラグ：{g}、扱わない文なら断る理由）" := Tree.itemOf sql whole known g span s
-reading_phrase sxCutItems (d : List Tree.Served) (sql : String) (l : Bool) (st : Tree.Cutting) (pos : Nat) (cs : List Char) (ps : List Tree.Cut) :
-    "スクリプト{sql}の先頭{pos}バイトより後ろの部分{cs}から、並び{ps}のとおりに切り出した文と条件の並び（途中の状態：{st}、契約が宣言した効果：{d}、繰り返しがあるか：{l}、切り出せなければ断る理由）"
-  note "その前後と間に、空白、注釈、セミコロン、構造を書く語（BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR）のほかの文字があれば、断る。" := Tree.cutItems d sql l st pos cs ps
+reading_phrase sxItemOf (sql whole : String) (known : Tree.Declared) (s : Tree.Shape) :
+    "スクリプト{sql}の文{whole}（構文木での種類：{s}）の、種類、解析器に渡す文字列、文の後に宣言されている変数の組（文の前に宣言されている変数：{known}、扱わない文なら断る理由）" := Tree.itemOf sql whole known s
+reading_phrase sxCutItems (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) (l : Bool) (st : Tree.Cutting) (pos : Nat) (cs : List Char) (ps : List Tree.Cut) :
+    "スクリプト{sql}（もとの文字列：{w}）の先頭{pos}バイトより後ろの部分{cs}から、並び{ps}のとおりに切り出した文と条件の並び（途中の状態：{st}、契約が宣言した効果：{d}、繰り返しがあるか：{l}、切り出せなければ断る理由）"
+  note "その前後と間に、空白、注釈、セミコロン、構造を書く語（BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR）のほかの文字があれば、断る。" := Tree.cutItems d w sql l st pos cs ps
 
 /-! ## Script.Limits — the functions the translation of a script adds -/
 
@@ -179,7 +174,14 @@ reading_phrase sxDmlRename (f : Tree.Swap) (d : Tree.Dml) : "行を変える文{
 
 reading_phrase sxCommandRename (f : String → String) (c : Tree.Command) : "スクリプトの文{c}が読むテーブルの名前を、{f}で付け替えたもの"
   note "INSERT、UPDATE、DELETE、MERGE、TRUNCATE では、行を変えるテーブルの名前も付け替える。CREATE で作るテーブルと変数の名前は変えない。" := Tree.Command.rename f c
-reading_phrase sxAssertStmt (q : Tree.Stmt) : "{q}の値が TRUE でなければエラーになる問い合わせ文" note "ASSERT の文を、パイプラインのノードにするときに使う。FALSE でも NULL でもエラーになる。" := Tree.assertStmt q
+reading_noun sxGuessed : "Flowtract がスクリプトから計算したことを確かめる ASSERT に付ける説明" := Tree.guessed
+reading_noun sxGuessNote : "Flowtract がスクリプトから計算したことを確かめる ASSERT の、説明の文" := Tree.guessNote
+reading_noun sxGuessColumn : "Flowtract がスクリプトから計算したことを確かめる条件の値の、列の名前" := Tree.guessColumn
+reading_phrase sxCheckName (h c : String) : "ノード{h}の列{c}の条件の値を確かめるノードの名前" := Tree.checkName h c
+reading_noun sxUntrue : "TRUE でない条件のエラーに添える文字列の定数" := Tree.untrue
+reading_phrase sxCheckStmt (h : String) (c : Tree.Col) : "1 行のテーブル{h}の列{c}が TRUE でなければエラーになる問い合わせ文"
+  note "ASSERT の文を、パイプラインのノードにするときに使う。条件の値は、先にテーブル{h}に入れてある。FALSE でも NULL でもエラーになる。" := Tree.checkStmt h c
+reading_phrase sxCheckNode (h : String) (c : String × Tree.Col) : "ノード{h}に入れた条件の値を、その列{c}で確かめるノード" note "TRUE でなければエラーになる。" := Tree.checkNode h c
 reading_phrase sxNth (h : String) (p : (String × String × Tree.Col) × Nat) : "テーブル{h}から、{p}が示す 1 列を取り出すノード"
   note "組は、ノードの名前、出力の列名、列、テーブルでの列の位置（0 から数える）。複数の変数に一度に値を入れる文で、変数ごとに 1 つ作る。" := Tree.nth h p
 reading_phrase sxNoScript {α : Type} (what found expected : String) : "スクリプトの{what}を断るという答え（見つかったもの：{found}、受け付けるもの：{expected}）" := (Tree.noScript what found expected : Tree.V α)

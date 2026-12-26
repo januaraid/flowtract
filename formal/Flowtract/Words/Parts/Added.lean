@@ -10,9 +10,13 @@ import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Funcs
 import Flowtract.Words.Parts.Fix1
+import Flowtract.Words.Parts.Answered
+import Flowtract.Words.Parts.Reads
+import Flowtract.Words.Parts.Moments
 import Flowtract.Words.Parts.Grounds
 import Flowtract.GoogleSql.Tree.WithQuery
 import Flowtract.Words.Parts.Zone
+import Flowtract.Words.Parts.Signed
 import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.Forms
 import Flowtract.GoogleSql.Tree.Zone
@@ -78,17 +82,22 @@ reading_phrase nwAsnSet (r : Tree.Asn) (c : Tree.Col) (v : Value) : "行{r}に�
 reading_phrase nwWithEv (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (vs : List (Tree.Col × Tree.Expr)) (e : Tree.Expr) (res : Except Err Value) :
     "変数{vs}を順に 1 度ずつ計算してから{e}を計算する WITH の式に、{res}が許される結果である（関数の意味：{M}、文脈：{x}、外側の行：{o}、いまの行：{r}）"
   note "変数の計算が失敗すれば、全体が失敗する。" := Tree.With.Ev M x o r vs e res
+reading_phrase nwWithBound (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (vs : List (Tree.Col × Tree.Expr)) (r' : Tree.Asn) :
+    "WITH の変数{vs}を順に 1 度ずつ計算でき、行{r}にそのすべての値を足した行が{r'}である（関数の意味：{M}、文脈：{x}、外側の行：{o}）" := Tree.With.Bound M x o r vs r'
 reading_phrase nwWithTotal (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (vs : List (Tree.Col × Tree.Expr)) :
     "WITH の変数{vs}のどれにも、順に計算していくとき、値かエラーの結果がある（関数の意味：{M}、文脈：{x}、外側の行：{o}、いまの行：{r}）" := Tree.With.Total M x o r vs
 reading_phrase nwExprBack (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (w : Tree.Col × Tree.Expr) (e : Tree.Expr) (res : Except Err Value) :
     "{res}が、変数の式の値を変数に入れて{e}を計算した結果であるか、変数の式が失敗しえて、結果もエラーである（変数とその式：{w}、関数の意味：{M}、文脈：{x}、外側の行：{o}、いまの行：{r}）" := Tree.Expr.Back M x o r w e res
+
+reading_names Flowtract.GoogleSql.Tree.withExpr_arguments : "M" => "関数の意味", "x" => "文脈", "o" => "外側の行", "r" => "いまの行", "t" => "型", "vs" => "変数の並び", "e" => "結果の式", "pre" => "前の変数の並び", "a" => "失敗しうる変数", "post" => "後の変数の並び", "r'" => "変数の値つきの行", "er" => "エラー", "res" => "値かエラー"
 
 /-! ## The default time zone -/
 
 reading_phrase nwCastsOfF (fs : List (String × List Proto.Val)) : "メッセージの項目の並び{fs}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOfF fs
 reading_phrase nwCastsOfV (vs : List Proto.Val) : "メッセージの項目の値の並び{vs}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOfV vs
 reading_phrase nwHasTimestamp (m : Proto.Msg) : "解析器の答えの一部{m}のどこかの型に、TIMESTAMP があるかどうか" := Tree.hasTimestamp m
-reading_noun nwZoneFree : "TIMESTAMP を扱うがタイムゾーンによらない関数の一覧" := Tree.zoneFree
+reading_noun nwZoneGrounds : "TIMESTAMP を扱うが既定のタイムゾーンによらない関数と、その理由の一覧" := Tree.zoneGrounds
+reading_phrase nwZoneFree (n : String) (k : Nat) : "引数が{k}個の関数{n}の呼び出しに、既定のタイムゾーンによらない理由が述べてあるかどうか" := Tree.zoneFree n k
 reading_noun nwZonedNow : "今の日付や時刻をタイムゾーンに従って返す関数の一覧" := Tree.zonedNow
 reading_noun nwZoneForms : "タイムゾーンを最後の引数に取れる関数の一覧" note "それぞれに、タイムゾーンがあるときの引数の数を添える。" := Tree.zoneForms
 reading_phrase nwIsGiven (a : Proto.Msg) : "シグネチャの引数{a}が、呼び出しに実際に書かれているかどうか" := Tree.isGiven a
@@ -98,6 +107,8 @@ reading_phrase nwCallDepends (c : Proto.Msg) : "呼び出し{c}の結果が、�
 reading_phrase nwEndsInZone (cs : List Char) : "日付で始まる文字の並び{cs}が、日付の後ろで UTC との差か、タイムゾーンの名前を書いているかどうか" := Tree.endsInZone cs
 reading_phrase nwTextDepends (b : Bool) (t : String) : "{t}と書かれた定数の値が、既定のタイムゾーンによりうるかどうか（TIMESTAMP の定数か：{b}）" := Tree.textDepends b t
 reading_phrase nwLiteralDepends (sql : String) (l : Proto.Msg) : "SQL：{sql}についての解析器の答えの中の定数{l}の値が、既定のタイムゾーンによりうるかどうか" := Tree.literalDepends sql l
+reading_phrase nwStructDepends (sql : String) (m : Proto.Msg) : "SQL：{sql}についての解析器の答え{m}に、STRUCT(…) の中の、既定のタイムゾーンによりうる定数があるかどうか"
+  note "型の書かれた定数が STRUCT(…) の中にあって、SQL に STRUCT の型と TIMESTAMP の語が書かれていれば、よりうるものとする。" := Tree.structDepends sql m
 reading_noun nwZoneNames : "UTC との差の規則は述べないが、タイムゾーンの名前であることは確かなものの一覧" := Core.zoneNames
 reading_phrase nwJoinedQuotes (ts : List Tree.Token) : "字句の並び{ts}の、続けて書かれた文字列を 1 つにつないだもの" := Tree.joinedQuotes ts
 reading_phrase nwTextTokens (s : List Char) : "文字の並び{s}を、続けて書かれた文字列を 1 つとみて、字句に区切ったもの（区切れなければ値なし）" := Tree.textTokens s
@@ -212,17 +223,22 @@ reading_phrase nwHeldIn (t : Tree.Ty) : "型{t}の変数の値を、変数のテ
 reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式" := Tree.heldValue t e
 reading_phrase nwVarTaken (v : Tree.ScopeVar) (m : Proto.Msg) : "{v}のテーブルの値{m}から、変数の値を取り出す式" := v.taken m
 reading_phrase nwDemandsFilter (os : List Tree.RawOption) : "新しいテーブルのオプション{os}が、パーティションの列で絞らない問い合わせを断るようにするかどうか" := Tree.demandsFilter os
+reading_phrase nwRangeNotes (c : Tree.RawTable) : "新しいテーブル{c}の分割の境目が数で書かれていないとき、外部で確認する前提の文の一覧（数で書かれていれば空）" := Tree.rangeNotes c
 reading_phrase nwExpiryNotes (c : Tree.RawTable) : "期限の付いた新しいテーブル{c}について、外部で確認する前提の文の一覧（期限が無ければ空）" := Tree.expiryNotes c
 reading_phrase nwWithEach (i : Tree.Scan) (cs : List (Tree.Col × Tree.Expr)) : "{i}の行に、列と式{cs}を 1 つずつ加える走査" := Tree.Scan.withEach i cs
 reading_phrase nwOnDropped (b : Tree.ColId) (i : Tree.Scan) (es : List Tree.Expr) : "{i}の行をすべて落とす条件のもとで、式{es}を計算する問い合わせの並び（使ってよい列の番号：{b}）"
   note "結果は、いつも 0 行。落ちる行の上の式のエラーを、許すためにある。" := Tree.onDropped b i es
 reading_phrase nwBeside (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}の、新しい値と句の条件を、それを使わない行の上でも計算する問い合わせの並び" := Tree.Target.beside t d
 reading_phrase nwChanged (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}と、その前に置く、値を使わない行の上の計算" := Tree.Target.changed t d
+reading_phrase nwMeasured (n : Nat) (q : Tree.Stmt) : "変換する前の式の列が付いた問い合わせ{q}を、変数{n}個に入れる問い合わせとして受け付けた結果" := q.measured n
+reading_phrase nwAssignable (q : Tree.Stmt) (o : Tree.Col) (t : Tree.Ty) : "問い合わせ{q}の列{o}の式を、型{t}の変数の値として書けるかどうか"
+  note "値の型が、STRUCT のフィールドの名前のほかは同じか、暗黙に変換されるか、型を書かない定数が合うとき。" := q.assignable o t
+reading_names Flowtract.GoogleSql.Tree.measured_assignable : "n" => "変数の数", "q" => "値の問い合わせ", "q'" => "受け付けた問い合わせ", "x" => "式の列", "y" => "入れる値の列"
 reading_phrase nwCoerces (a t : Tree.Ty) : "型{a}の値を型{t}の変数に入れるときに、暗黙に行われる変換があるかどうか" := Tree.coerces a t
 reading_phrase nwNullAt (q : Tree.Stmt) (o : Tree.Col) : "{q}の列{o}が、型を書かない NULL かどうか" := q.nullAt o
 reading_phrase nwStmtTakes (q : Tree.Stmt) (o : Tree.Col) (t : Tree.Ty) : "{q}の列{o}の値を、型{t}の変数に入れられるかどうか" := q.takes o t
 reading_phrase nwStmtGiven (q : Tree.Stmt) (o : Tree.Col) (t : Tree.Ty) : "{q}の列{o}の値を、型{t}にした式" := q.given o t
-reading_phrase nwArrayInside (t : Tree.Ty) : "型{t}で、配列が、STRUCT の欄か配列の要素の中にあるかどうか" := Tree.arrayInside t
+reading_phrase nwArrayInside (t : Tree.Ty) : "型{t}の値が、変数のテーブルに入れると変わりうるかどうか（FLOAT64 を含むか、配列が、STRUCT の欄か配列の要素の中にあるか）" := Tree.arrayInside t
 reading_phrase nwItemEffect (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) :
     "スクリプトの文{it}がすることと、次の文の前に見えるもの（設定：{env}、文の前に見えるもの：{s}、解析器の答え：{m}、読めなければ断る理由）"
   note "実行環境について確認することは、まだ加えていない。" := Tree.Script.Item.effect env s it m
@@ -236,9 +252,10 @@ reading_phrase nwSignedWords (ws : List String) : "語の並び{ws}の、負の�
 reading_phrase nwIsInteger (w : String) : "語{w}が整数かどうか" := Adapter.Dataform.isInteger w
 reading_phrase nwIsRange (ws : List String) : "GENERATE_ARRAY の開き括弧の後の語{ws}が、2 つか 3 つの整数と閉じ括弧だけかどうか" := Adapter.Dataform.isRange ws
 reading_phrase nwDfClause (t : Adapter.Json) : "Dataform のテーブル{t}の、分割と並び替えの指定のうち、決まった形で読めないものの一覧" := Adapter.Dataform.clauseProblems t
+reading_phrase nwDfUnpartitioned (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みの必須化か分割の期限を、それと合わない分割の設定とともに書いていることの報告（そうでなければ空）" := Adapter.Dataform.unpartitionedOptions t
 reading_phrase nwDfFilter (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みが必須なのに、条件を書かずに MERGE で更新する宣言であることの報告（そうでなければ空）" := Adapter.Dataform.filterProblems t
 reading_noun nwJobLabelLimit : "1 つのジョブに付けられるラベルの数の上限" := Adapter.Dataform.jobLabelLimit
-reading_phrase nwDfLabels (a : Adapter.Json) : "Dataform のアクション{a}のジョブに付くラベルが、上限を超えることの報告（超えなければ空）" := Adapter.Dataform.labelProblems a
+reading_phrase nwDfLabels (a : Adapter.Json) : "Dataform のアクション{a}のラベルについての報告" note "ジョブに付く数が上限を超えることと、BigQuery が許さないキーか値。無ければ空。" := Adapter.Dataform.labelProblems a
 reading_phrase nwDfValues (t : Adapter.Json) : "Dataform のテーブル{t}に書かれた値から、送られる文かジョブが、宣言と違うことをするか失敗すると分かるものの一覧" := Adapter.Dataform.valueProblems t
 reading_phrase nwDisabledStep (a : Adapter.Json) : "Dataform の操作{a}が、無効にされていて、ほかに対応範囲の外にある理由を持たないかどうか" := Adapter.Dataform.disabledStep a
 reading_phrase nwAllNames (j : Adapter.Json) : "Dataform のコンパイル結果{j}の、すべてのアクションと宣言の名前の一覧" note "同じ名前が 2 度あれば、2 度現れる。" := Adapter.Dataform.allNames j
@@ -257,7 +274,7 @@ reading_phrase nwHookSources (c : Adapter.Dbt.Context) : "{c}での、フック�
 reading_phrase nwHookShadows (c : Adapter.Dbt.Context) : "{c}での、組み込みでないマクロがフックの中で取って代わる語の一覧" := c.hookShadows
 reading_phrase nwCustomField (k : String) : "規則の知らないキー{k}を、外部で確認する事実を付けて受け入れる定義" := Adapter.Dbt.customField k
 reading_phrase nwDbtClause (e : Adapter.Json) : "dbt のモデル{e}の、分割と並び替えの指定のうち、列の名前か時間の単位として読めないものの一覧" := Adapter.Dbt.clauseProblems e
-reading_phrase nwUncommented (l : Adapter.Lex) (out cs : List Char) : "SQL の文字の並び{cs}から、注釈と文字列の中身を除いたもの（読んでいる場所：{l}、残した文字の逆順：{out}）" note "逆引用符で囲んだ名前は残す。" := Adapter.Dbt.uncommented l out cs
+reading_phrase nwUncommented (cs : List Char) : "SQL の文字の並び{cs}から、注釈と文字列を除いたもの" note "逆引用符で囲んだ名前は残す。除いた所には空白を置く。" := Adapter.Dbt.uncommented cs
 reading_phrase nwHookTableOf (l g : String) (e : Adapter.Json) : "dbt の要素{e}を、フックが指せるテーブルとして見たもの（名前の部分のキー：{l}、グループのキー：{g}、名前が無ければ値なし）" := Adapter.Dbt.hookTable l g e
 reading_phrase nwHookShadowsOf (m : Adapter.Json) : "マニフェスト{m}の、組み込みでないマクロがフックの中で取って代わる語の一覧" := Adapter.Dbt.hookShadowsOf m
 reading_noun nwDerivedSections : "dbt のコンパイル結果どうしの間で、内容を比べない節の一覧" := Adapter.Dbt.derivedSections
@@ -268,6 +285,7 @@ reading_phrase nwClauseWords (q : Bool) (w cs : List Char) : "句の文字の並
 reading_phrase nwClauseColumn (w : String) : "句の語{w}が列の名前なら、その名前（ほかは値なし）" note "取り込みの時刻の疑似列は、列の名前とみない。" := Adapter.clauseColumn w
 reading_phrase nwNamesInWords (ws : List String) : "句の語{ws}が、列の名前をカンマで区切ったものなら、その名前の一覧（ほかは値なし）" := Adapter.namesInWords ws
 reading_phrase nwClusterProblems (l : String) (ts : List String) : "設定{l}に書かれた CLUSTER BY の文字列{ts}の、列の名前として読めないものと、4 つを超える列の報告" := Adapter.clusterProblems l ts
+reading_noun nwOwnMacros : "dbt のマクロが、フレームワークの送る文を変えないという前提の文" := Adapter.ownMacrosPremise
 reading_noun nwStandardStatements : "フレームワークが、Flowtract の書いた文をそのまま送るという、外部で確認する前提" := Adapter.standardStatementsPremise
 reading_noun nwDataformStaging : "Dataform の更新の途中のテーブルに、Flowtract が付ける名前" := Adapter.dataformStaging
 reading_noun nwDataformPassed : "Dataform が分割の置き換えの文に渡す変数の名前" := Adapter.dataformPassed
@@ -329,18 +347,27 @@ reading_phrase nwInputTables {sha : ByteArray → String} (b : Assess.Base sha) 
 
 /-! ## The delivered translation -/
 
-reading_noun nwRequiredText : "REQUIRED の列が NULL を持たないという前提の、共通の文" := Translate.requiredText
-reading_noun nwNestedRequiredText : "STRUCT の中の REQUIRED の項目を挙げたときに加える文" := Translate.nestedRequiredText
-reading_noun nwNoCollationText : "照合順序を宣言していない列には照合順序が無いという、前提の文" := Translate.noCollationText
-reading_noun nwStructText : "STRUCT の中の項目についての、前提の文" := Translate.structText
+reading_noun nwAsk : "確認するよう求めること" := Ask
+reading_phrase nwAskEn (a : Ask) : "{a}の文（英語）" := a.en
+reading_phrase nwAskJa (a : Ask) : "{a}の文（日本語）" := a.ja
+reading_phrase nwAskMore (a : Ask) : "{a}に添える説明（英語）" := a.more
+reading_phrase nwAskMoreJa (a : Ask) : "{a}に添える説明（日本語）" := a.moreJa
+reading_phrase nwAskText (a : Ask) : "{a}の文に、説明を続けたもの" := a.text
+reading_phrase nwAskFull (as : List Ask) : "確認するよう求めること{as}を、説明とともに並べた全文" := Ask.full as
+reading_noun nwColumnsAsks : "どの入力テーブルについても確認すること（列と照合順序）" := Translate.columnsAsks
+reading_phrase nwSchemaAsks (t : Schema.Table) : "{t}について外部で確認すること" := Translate.schemaAsks t
+reading_phrase nwSpecialAsks (t : Schema.Table) : "{t}の疑似列、名前の * 、行の期限について確認すること" := Translate.specialAsks t
+reading_phrase nwSchemaLead (s : String) : "表{s}のスキーマの前提の書き出し" := Translate.schemaLead s
+reading_phrase nwExistingLead (s c : String) : "前からある表{s}（列は{c}）についての前提の書き出し" := Translate.existingLead s c
+reading_noun nwExistingAsks : "前からあるテーブルの列について確認すること" := Translate.existingAsks
 reading_phrase nwHasStruct (t : Schema.Table) : "{t}に、STRUCT かその配列の列があるかどうか" := Translate.hasStruct t
-reading_noun nwSchemaEndText : "BigQuery が強制しない制約についての文と、実際のテーブルを読んでいないという文" := Translate.schemaEndText
-reading_phrase nwSchemaRest (t : Schema.Table) : "{t}について、列の一覧のほかに外部で確認することの文" := Translate.schemaRest t
-reading_noun nwSchemaListedText : "列を別の項目に並べるときの、入力テーブルの前提の文の続き" := Translate.schemaListedText
-reading_phrase nwInputSchemaText (t : Schema.Table) : "{t}について外部で確認する前提を、列を書き出して述べた文" := Translate.inputSchemaText t
+reading_phrase nwViewDiffers (t : SqlType) : "{t}が、配列か FLOAT64 を含むかどうか" := t.viewDiffers
 reading_noun nwExistingRowsText : "実行の前からある行についてモデルが何を許すかを述べる文" := Translate.existingRowsText
-reading_noun nwExistingColumnsText : "前からあるテーブルの列について、名前と型のほかに確認することの文" := Translate.existingColumnsText
-reading_noun nwInputsUnchangedText : "外部の入力テーブルの行が 1 回の実行の間に変わらないという、前提の文" := Translate.inputsUnchangedText
+reading_phrase nwContractAsks (h : String) (r : Option String) (c : Translate.ContractDecl) : "{c}について外部で確認すること（一覧の定数は{h}、実行の後に読むビューは{r}）" := Translate.contractAsks h r c
+reading_phrase nwSizeAsk (k : SizeKind) : "{k}について確認すること" := Translate.sizeAsk k
+reading_phrase nwAsksOf (t : String) : "前提の文{t}が確認するよう求めること" := Verify.asksOf t
+reading_noun nwKnownAsks : "名前の入らない前提の文のそれぞれについて、確認することの一覧" := Verify.knownAsks
+reading_noun nwInputsUnchangedText : "1 つの文が何度も参照する入力の行が、その文の中で変わらないという、前提の文" := Translate.inputsUnchangedText
 reading_noun nwRowsVisibleText : "行を持ち越すテーブルの行と値が、実行するアカウントから隠されていないという、前提の文" := Translate.rowsVisibleText
 reading_noun nwStateBeforeRunText : "実行の前からある行についての前提に添える文" := Translate.stateBeforeRunText
 reading_noun nwRunsCoveredText : "証明がどの実行に及ぶかのまとめの、読み方の文" := Translate.runsCoveredText
@@ -348,7 +375,7 @@ reading_noun nwSettledViewScope : "パイプラインのテーブルを読むビ
 reading_phrase nwMentionedRefs (x : Translate.Mentioned) : "{x}の、宣言された依存と照合する名前の一覧" note "前後に文を実行するノードと更新するノードでは、部分が 1 つだけの名前を除く。" := x.refs
 reading_phrase nwColumnsText (w : Translate.Script) (cs : List Tree.Command) : "作成の問い合わせと、更新のコマンド{cs}で、列が違うことを述べる文（スクリプト：{w}）" := w.columnsText cs
 reading_phrase nwLimitsText (w : Translate.Script) (s : Tree.Scope) : "作成の後と、更新の後に見えるもの{s}で、列の制限が違うことを述べる文（スクリプト：{w}）" := w.limitsText s
-reading_phrase nwViewStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) (start : Tree.Names) :
+reading_phrase nwViewStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) (start : Translate.Start) :
     "クエリの前後に文のある論理ビュー{x}の文を読んだ結果（識別値の計算：{sha}、文ごとの読み取りの材料：{desk}、宣言：{D}、実行の中で作られるテーブル：{moved}、入力テーブルの宣言：{ts}、はじめの名前：{start}）"
   note "クエリのほかに、行か列を変える文や問い合わせがあれば断る。" := Translate.viewStep sha desk D moved ts x start
 
@@ -361,6 +388,7 @@ reading_noun nwTopicTimeZone : "既定のタイムゾーンについての確認
 reading_noun nwTopicVisible : "行と値を隠す設定についての確認事項" := Verify.ModelConditions.Topic.visible
 reading_noun nwTopicInputs : "実行中の入力テーブルについての確認事項" := Verify.ModelConditions.Topic.inputs
 reading_noun nwTopicViewReading : "ビューを読む時点についての確認事項" := Verify.ModelConditions.Topic.viewReading
+reading_noun nwTopicCollation : "既定の照合順序についての確認事項" := Verify.ModelConditions.Topic.collation
 reading_phrase nwViewScopeOf (d : Translate.Delivered) : "対象がビューである変換{d}の報告に添える、いつの行について述べるかの文" := Verify.viewScopeOf d
 reading_noun nwChangeText : "反例の実行が加えた行と除いた行の表示に添える文" := Verify.changeText
 reading_phrase nwChangeJson (i : Verify.Input) (c : Verify.Counterexample) : "{c}の実行が最終テーブルの行に何をしたかの文書（入力：{i}、テーブルが前に無いか、実行が失敗するなら空）" := Verify.changeJson i c
@@ -368,20 +396,27 @@ reading_phrase nwCoverageName (c : RunCoverage) : "範囲{c}の、機械可読�
 reading_phrase nwCoverageText (c : RunCoverage) : "範囲{c}を述べる語句" := Verify.coverageText c
 reading_phrase nwCoverageJson (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を、テーブルが無い実行と在る実行に分けて書いた文書" := Verify.coverageJson c
 reading_phrase nwCoverageLines (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を述べる、報告の行" := Verify.coverageLines c
-reading_phrase nwStateTables (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}が対象とするテーブルのうち、内容を持ち越すものの一覧（入力：{i}）" note "上流のテーブルも入る。" := Verify.stateTables i r
+reading_noun nwStateAfterWrite : "同じ実行のより前の文が書いた後の読み取りについての前提に添える文" := Translate.stateAfterWriteText
+reading_noun nwStatePerhaps : "プロジェクトのほかの要素が先に書いたかどうかが分からない読み取りについての前提に添える文" := Translate.statePerhapsWrittenText
+reading_noun nwStatePastVersion : "同じ実行の文が書くテーブルの過去の版の読み取りについての前提に添える文" := Translate.statePastVersionText
+reading_phrase nwRowsAt (d : Translate.Delivered) (t : String) : "{d}で、名前{t}の指しうる読み取りの時点（実行の文が書く前か、書いた後か、分からないか、過去の版か）の一覧" := Verify.rowsAt d t
+reading_phrase nwReadsAt (d : Translate.Delivered) (t : String) : "{d}で、名前{t}の指しうる読み取りの、時点と、文の場所の一覧" := Verify.readsAt d t
+reading_phrase nwNameAt (d : Translate.Delivered) (k : Verify.RowsAt) (t : String) : "時点{k}についての文で、{d}のテーブル{t}を呼ぶ名前" := Verify.nameAt d k t
+reading_phrase nwStateGroups (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}の対象のうち、実行をまたぐか、実行の文が書くものを、いつの行かで分けた一覧（入力：{i}）" := Verify.stateGroups i r
+reading_phrase nwStateText (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}に添える、いつの行についての前提かを述べる文（入力：{i}）" := Verify.stateText i r
+reading_phrase nwStateTables (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}が対象とするテーブルのうち、内容を持ち越すものと、パイプラインの文が書く入力の一覧（入力：{i}）" note "上流のテーブルも入る。" := Verify.stateTables i r
 reading_phrase nwCoveringJson (a : List (String × Digest)) (x : CoveringRow) : "まとめの行{x}の文書（実行の前の行についての前提：{a}）" := Verify.coveringJson a x
 reading_phrase nwRunsCoveredJson (i : Verify.Input) (r : Report) : "文ごとに、テーブルが無い実行と在る実行について確立している命題を並べた文書（入力：{i}、報告：{r}）" := Verify.runsCoveredJson i r
-reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、外部の入力テーブルの行が実行の間に変わらないという前提（要らなければ空）" := Verify.inputsUnchangedOf i
+reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、1 つの文が何度も参照する入力の行がその文の中で変わらないという前提（要らなければ空）" := Verify.inputsUnchangedOf i
+reading_phrase nwWritesInput (d : Translate.Delivered) (t : String) : "{d}のどれかのノードの前後の文が、入力のテーブル{t}を書くかどうか" := Verify.writesInput d t
 reading_phrase nwRowsVisibleOf (d : Translate.Delivered) : "{d}に要る、行と値が隠されていないという前提（要らなければ空）" := Verify.rowsVisibleOf d
-reading_noun nwJaNestedRequired : "STRUCT の中の REQUIRED の項目についての文の日本語" := Verify.ReportJa.nestedRequiredJa
-reading_noun nwJaStruct : "STRUCT の中の項目についての前提の文の日本語" := Verify.ReportJa.structJa
-reading_noun nwJaExistingRows : "実行の前からある行についての文の日本語" := Verify.ReportJa.existingRowsJa
 reading_noun nwJaExistingSchema : "前からあるテーブルの期待する列についての、日英の定型文" := Verify.ReportJa.existingSchemaTemplate
+reading_noun nwJaRange : "境目を数で書いていない範囲で分割するテーブルについての、日英の定型文" := Verify.ReportJa.rangeTemplate
 reading_noun nwJaExpiry : "期限の付いたテーブルについての、日英の定型文" := Verify.ReportJa.expiryTemplate
 reading_noun nwJaExpiredRows : "期限で消える行がある実行の文脈についての、日英の定型文" := Verify.ReportJa.expiredRowsTemplate
 reading_noun nwJaExecutionContext : "反例の実行時の文脈の文の日本語" := Verify.ReportJa.executionContextJa
 reading_noun nwExpiredRowsText : "期限で消える行について、反例の実行時の文脈に加える文" := Verify.expiredRowsText
-reading_phrase nwExpiringTables (i : Verify.Input) : "{i}の閉包が読むか作るテーブルのうち、行が期限で消えると宣言されているものの名前" := Verify.expiringTables i
+reading_phrase nwExpiringTables (i : Verify.Input) : "{i}の閉包が読むか作るテーブルのうち、行が期限で消えうるものの名前" := Verify.expiringTables i
 reading_phrase nwContextText (i : Verify.Input) : "{i}の反例に付ける、実行時の文脈の文" := Verify.Input.contextText i
 reading_noun nwJaLimit : "前からあるテーブルの列の制限についての、日英の定型文" := Verify.ReportJa.limitTemplate
 reading_noun nwJaPartitionFilter : "パーティションの条件を求めるテーブルについての、日英の定型文" := Verify.ReportJa.partitionFilterTemplate

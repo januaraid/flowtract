@@ -81,15 +81,19 @@ def Stmt.lossy (s : Stmt) : Stmt := if es.isEmpty then s else s.rename (losses e
 /-- 意味: `Stmt.lossy` を、行を変える文の式と走査に行ったもの。 -/
 def Dml.lossy (d : Dml) : Dml := if es.isEmpty then d else d.rename (losses es)
 
-/-- 意味: `Stmt.lossy` を、スクリプトの文に行ったもの。文が書くテーブルと、行を変える文の対象は、替えない。 -/
+/-- No case for the rest: a new kind of statement has to say here what it reads, in `Command.leaves` what it leaves, and in `Command.outside` what it
+writes outside the script.
+
+意味: `Stmt.lossy` を、スクリプトの文に行ったもの。条件の付いた文では、条件を付けた元の文に行う。文が書くテーブルと、行を変える文の対象は、替えない。 -/
 def Command.lossy : Command → Command
   | .dml t d => .dml t (d.lossy es)
   | .create n m p q => .create n m p (q.lossy es)
   | .set ns q => .set ns (q.lossy es)
   | .assert q => .assert (q.lossy es)
-  | .query q => .query (q.lossy es)
+  | .query b q => .query b (q.lossy es)
   | .empty n m p cs => .empty n m p cs
   | .drop n q => .drop n q
+  | .gated f c => .gated f c.lossy
 end
 
 /-- 意味: 走査の結果から、消えうる行が欠けていてもよいもの。`cols` は、テーブルの列を順に持つ、結果の列。 -/
@@ -117,16 +121,17 @@ def Command.leaves (n : String) (before : Option Target) : Command → Option Ta
     if m = n then (if mode = .keep && before.isSome then before else some ⟨n, fresh 1 (q.output.map fun c => { c.2 with name := c.1 }), []⟩) else before
   | .empty m mode _ cs => if m = n then (if mode = .keep && before.isSome then before else some ⟨n, fresh 1 cs, []⟩) else before
   | .drop m _ => if m = n then none else before
-  | .set .. | .assert _ | .query _ => before
+  | .set .. | .assert _ | .query .. => before
+  | .gated _ c => c.leaves n before
 
 /-- 意味: テーブル `now` が在り、期限 `e` で行が消えうるなら、消えうる行のどれを消してもよい DELETE の文。 -/
 def lossNow (e : Schema.Expiry) (now : Option Target) : List Command := (now.bind fun t => (t.fading e).map t.loseRows).toList
 
 /-- 意味: 文の並びに、期限で行が消えることを書き加えたもの。`es` のテーブルと、期限 `e` のあるテーブル `n` を読む走査は、消えうる行が欠けていてもよいものに
-替え、`n` が在る文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。`now` は、最初の文の前の `n`。 -/
+替え、`n` が在る文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。`now` は、最初の文の前の `n`。1 つの文の中では、行は消えないので、次の文の一部である計算（`Command.isBeside`）の後には挟まない。 -/
 def withLoss (es : List Fading) (e : Schema.Expiry) (n : String) (now : Option Target) : List Command → List Command
   | [] => []
-  | c :: cs => c.lossy ((now.bind (Target.fading e)).toList ++ es) :: (lossNow e (c.leaves n now) ++ withLoss es e n (c.leaves n now) cs)
+  | c :: cs => c.lossy ((now.bind (Target.fading e)).toList ++ es) :: ((if c.isBeside then [] else lossNow e (c.leaves n now)) ++ withLoss es e n (c.leaves n now) cs)
 
 /-! ## What the parts mean -/
 
@@ -136,7 +141,10 @@ def withLoss (es : List Fading) (e : Schema.Expiry) (n : String) (now : Option T
 * `s` — 問い合わせ文 -/
 theorem Stmt.lossy_nil (s : Stmt) : s.lossy [] = s := rfl
 
-theorem Command.lossy_nil (c : Command) : c.lossy [] = c := by cases c <;> rfl
+theorem Command.lossy_nil (c : Command) : c.lossy [] = c := by
+  induction c with
+  | gated f c ih => exact congrArg (Command.gated f) ih
+  | _ => rfl
 
 theorem lossNow_never (now : Option Target) : lossNow .never now = [] := by cases now <;> rfl
 
@@ -150,7 +158,7 @@ theorem withLoss_same (n : String) : ∀ (cs : List Command) (now : Option Targe
   | [], _ => rfl
   | c :: cs, now => by
     have h : (now.bind (Target.fading .never)).toList = [] := by cases now <;> rfl
-    rw [withLoss, h, List.append_nil, c.lossy_nil, lossNow_never, List.nil_append, withLoss_same n cs]
+    rw [withLoss, h, List.append_nil, c.lossy_nil, lossNow_never, ite_self, List.nil_append, withLoss_same n cs]
 
 theorem Lost.tagged {α : Type} {may : α → Prop} {t t' : List α} (h : Lost may t t') :
     ∃ u : List (α × Bool), t = u.map (·.1) ∧ ((u.filter (·.2)).map (·.1)).Perm t' ∧ ∀ p ∈ u, p.2 = false → may p.1 := by
