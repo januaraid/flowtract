@@ -528,8 +528,8 @@ private theorem names_eq (m : Json) (v : String) : nodeNames (withVersion m v) =
   unfold nodeNames
   rw [withVersion_entries m v "nodes" (by decide)]
 
-private theorem context_eq (m : Json) (v : String) :
-    contextOf (withVersion m v) = { contextOf m with custom := customAllowed (withVersion m v) } := by
+private theorem context_eq (m : Json) (v : String) (r : Option Json) :
+    contextOf (withVersion m v) r = { contextOf m r with custom := customAllowed (withVersion m v) } := by
   have ha : ∀ sec ∈ auxSections, entries (withVersion m v) sec = entries m sec := by
     intro sec hs
     refine withVersion_entries m v sec ?_
@@ -542,8 +542,12 @@ private theorem context_eq (m : Json) (v : String) :
   have hsh : hookShadowsOf (withVersion m v) = hookShadowsOf m := by
     unfold hookShadowsOf
     rw [withVersion_entries m v "macros" (by decide)]
+  have ht : targetValues (withVersion m v) r = targetValues m r := by
+    unfold targetValues targetProject targetSchema
+    rw [withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide), withVersion_metadata,
+      set_getStr _ _ _ (by decide)]
   unfold contextOf
-  rw [hid, names_eq, withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide), hsh]
+  rw [ht, hid, names_eq, withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide), hsh]
 
 /-- 題名: dbt の版の値を変えて、モデルの読み取りで変わるのは、規則の知らないキーを挙げる理由があるかどうかだけである
 
@@ -557,16 +561,17 @@ value. No condition is put on the keys of the entry (`version_alone_accepted` ha
 * `fr` — 全件更新のマニフェスト（あれば）。例: 無し
 * `v` — 別の版の値。例: `1.13.0`
 * `e` — `nodes` の要素。例: 設定 `my_key` を持つモデル
-* `x` — 版を変えて読み取ったときの、対応範囲の外にある理由。例: `unknown key: config.my_key` -/
-theorem version_changes_only_unknown_keys (m : Json) (inc fr : Option Json) (v : String) (e : Json) :
-    { modelNode (contextOf (withVersion m v)) (inc.map (withVersion · v)) (fr.map (withVersion · v)) e with
+* `x` — 版を変えて読み取ったときの、対応範囲の外にある理由。例: `unknown key: config.my_key`
+* `r` — 作成の状態の `run_results.json`（あれば）。例: 無し -/
+theorem version_changes_only_unknown_keys (m : Json) (inc fr : Option Json) (v : String) (e : Json) (r : Option Json := none) :
+    { modelNode (contextOf (withVersion m v) r) (inc.map (withVersion · v)) (fr.map (withVersion · v)) e with
         declaredUnsupported := [] } =
-      { modelNode (contextOf m) inc fr e with declaredUnsupported := [] } ∧
-    ∀ x ∈ (modelNode (contextOf (withVersion m v)) (inc.map (withVersion · v))
+      { modelNode (contextOf m r) inc fr e with declaredUnsupported := [] } ∧
+    ∀ x ∈ (modelNode (contextOf (withVersion m v) r) (inc.map (withVersion · v))
         (fr.map (withVersion · v)) e).declaredUnsupported,
-      x ∈ (modelNode (contextOf m) inc fr e).declaredUnsupported ∨ UnknownKeyReason e x := by
+      x ∈ (modelNode (contextOf m r) inc fr e).declaredUnsupported ∨ UnknownKeyReason e x := by
   rw [node_eq, context_eq]
-  generalize contextOf m = ctx
+  generalize contextOf m r = ctx
   generalize customAllowed (withVersion m v) = b
   exact ⟨rfl, fun x hx => custom_only_unknown ctx b inc fr e x hx⟩
 
@@ -638,7 +643,8 @@ theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : Strin
     intro x; cases x <;> rfl
   refine ⟨malformed_ok c i f v hv h, ?_, ?_⟩
   · simp only [read, hm, unsupported, withVersion_classify, withVersion_metadata, metadata_classify]
-  · simp only [read, hm, hman]
+  · have hrr : (c.withVersion v).runResults = c.runResults := rfl
+    simp only [read, hm, hman, hrr]
     revert hk
     generalize c.manifest.getD (.obj []) = m
     intro hk
@@ -648,14 +654,14 @@ theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : Strin
       rintro rfl
       exact absurd hs (by decide)
     have hn : (nodes (withVersion m v) ((i.bind (·.manifest)).map (withVersion · v))
-        ((f.bind (·.manifest)).map (withVersion · v))) =
-        nodes m (i.bind (·.manifest)) (f.bind (·.manifest)) := by
+        ((f.bind (·.manifest)).map (withVersion · v)) c.runResults) =
+        nodes m (i.bind (·.manifest)) (f.bind (·.manifest)) c.runResults := by
       unfold nodes
       rw [context_eq, withVersion_entries m v "nodes" (by decide)]
       dsimp only
       refine congr (congrArg (fun a b : List RawNode => a ++ b) ?_) ?_
       · refine List.map_congr_left fun kv hkv => ?_
-        rw [program_eq, program_custom (contextOf m), entry_eq (contextOf m) _ _ _ v kv.2 (hk kv (List.mem_filter.1 hkv).1)]
+        rw [program_eq, program_custom (contextOf m c.runResults), entry_eq (contextOf m c.runResults) _ _ _ v kv.2 (hk kv (List.mem_filter.1 hkv).1)]
       · exact flatMap_congr fun sec hs => by rw [ha sec hs]; exact List.map_congr_left fun kv _ => aux_eq ..
     rw [hn]
     simp only [sources, names_eq, withVersion_entries m v "sources" (by decide), withVersion_entries m v "nodes" (by decide)]

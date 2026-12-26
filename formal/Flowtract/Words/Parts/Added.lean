@@ -307,7 +307,7 @@ reading_phrase nwHookWordText (s : String) : "二重の波括弧の中の文字�
 reading_phrase nwHookWordMark (c : Char) : "二重の波括弧の中の記号{c}" := Adapter.HookWord.mark c
 reading_phrase nwWithHookName (w : List Char) (r : List Adapter.HookWord) : "二重の波括弧の中の語の並び{r}の先頭に、読みかけの名前を加えたもの（読みかけの名前の逆順：{w}）" := Adapter.withHookName w r
 reading_phrase nwHookWords (q : Option Char) (w cs : List Char) : "二重の波括弧の中身{cs}を語に分けたもの（文字列を囲む引用符：{q}、読みかけの語の逆順：{w}、読めなければ値なし）" := Adapter.hookWords q w cs
-reading_phrase nwHookNameOf (ws : List Adapter.HookWord) : "語の並び{ws}が表す、フックの中の名前（this、ref、source の形でなければ値なし）" := Adapter.hookName ws
+reading_phrase nwHookNameOf (ws : List Adapter.HookWord) : "語の並び{ws}が表す、フックの中の名前（this、ref、source、target、model、invocation_id の形でなければ値なし）" := Adapter.hookName ws
 reading_noun nwHookTable : "フックが名前で指せるテーブル" := Adapter.HookTable
 reading_phrase nwHookTableGroup (t : Adapter.HookTable) : "{t}のパッケージかソースの名前" := t.group
 reading_phrase nwHookTableName (t : Adapter.HookTable) : "{t}を指すときの名前" := t.name
@@ -318,8 +318,8 @@ reading_phrase nwHookNamesParts (n : Adapter.HookNames) : "{n}のうち、自分
 reading_phrase nwHookNamesRefs (n : Adapter.HookNames) : "{n}のうち、ref で指せるテーブルの一覧" := n.refs
 reading_phrase nwHookNamesSources (n : Adapter.HookNames) : "{n}のうち、source で指せるテーブルの一覧" := n.sources
 reading_phrase nwHookNamesShadowed (n : Adapter.HookNames) : "{n}のうち、プロジェクトのマクロが取って代わる語の一覧" := n.shadowed
-reading_phrase nwHookNamesMk (o : String) (ps : List (String × String)) (rs ss : List Adapter.HookTable) (sh : List String) :
-    "自分のテーブル：{o}、その名前の部分：{ps}、ref のテーブル：{rs}、source のテーブル：{ss}、マクロが取って代わる語：{sh}からなる、フックの中で使える名前" := Adapter.HookNames.mk o ps rs ss sh
+reading_phrase nwHookNamesMk (o : String) (ps : List (String × String)) (rs ss : List Adapter.HookTable) (tg md : List (String × String)) (sh : List String) :
+    "自分のテーブル：{o}、その名前の部分：{ps}、ref のテーブル：{rs}、source のテーブル：{ss}、target の項目の値：{tg}、model の項目の値：{md}、マクロが取って代わる語：{sh}からなる、フックの中で使える名前" := Adapter.HookNames.mk o ps rs ss tg md sh
 reading_phrase nwHookTableNamed (g : Option String) (n : String) (t : Adapter.HookTable) : "{t}が、名前{n}と、書かれていればグループの指定{g}に合うかどうか" := Adapter.HookTable.named g n t
 reading_phrase nwTheTable (ts : List Adapter.HookTable) (g : Option String) (n : String) : "{ts}のうち、名前{n}とグループの指定{g}に合うテーブルがちょうど 1 つのときの、その書き方（ほかは値なし）" := Adapter.theTable ts g n
 reading_phrase nwTrimMark (c : Option Char) : "文字{c}が、Jinja の空白の扱いを変える印かどうか" := Adapter.trimMark c

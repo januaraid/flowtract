@@ -65,7 +65,7 @@ reading_phrase dbtModelPremises (custom : Bool) (e : Adapter.Json) : "dbt のモ
 reading_noun dbtCustomKeyPremise : "規則の知らないキーについて確認を求める文" := Adapter.Dbt.customKeyPremise
 reading_phrase dbtCustomAllowed (m : Adapter.Json) : "マニフェスト{m}で、規則が知らない設定を受け入れてよいか" := Adapter.Dbt.customAllowed m
 reading_phrase dbtContextCustom (c : Adapter.Dbt.Context) : "{c}で、規則が知らない設定を受け入れてよいか" := c.custom
-reading_phrase dbtContextOf (m : Adapter.Json) : "マニフェスト{m}から作った、ノードを読むときの文脈" := Adapter.Dbt.contextOf m
+reading_phrase dbtContextOf (m : Adapter.Json) (r : Option Adapter.Json) : "マニフェスト{m}から作った、ノードを読むときの文脈（作成の状態の実行結果は{r}）" := Adapter.Dbt.contextOf m r
 reading_phrase warningNode (w : Adapter.Warning) : "{w}が関わるノードの名前" := w.node
 reading_phrase warningConfirm (w : Adapter.Warning) : "{w}が確認を求める文" := w.confirm
 reading_phrase dataformTextsOf (t : Adapter.Json) (k : String) : "{t}のキー{k}に書かれた文字列の一覧" := Adapter.Dataform.textsOf t k
@@ -106,6 +106,11 @@ reading_phrase hookNamesValue (n : Adapter.HookNames) (x : Adapter.HookName) : "
 reading_noun hookNameWord : "フックの中の名前" := Adapter.HookName
 reading_phrase hookNameThis (part : Option String) : "自分のテーブル（部分の指定は{part}）" := Adapter.HookName.own part
 reading_phrase hookNameRef (g : Option String) (name : String) : "モデル{name}への ref（パッケージの指定は{g}）" := Adapter.HookName.ref g name
+reading_phrase hookNameTarget (k : String) : "実行先の設定の項目{k}" := Adapter.HookName.target k
+reading_phrase hookNameModel (k : String) : "モデル自身の記述の項目{k}" := Adapter.HookName.model k
+reading_phrase hookNameRun : "実行ごとに違う識別の値（invocation_id）" := Adapter.HookName.run
+reading_phrase hookPieceIsRun (p : Adapter.HookPiece) : "部分{p}が invocation_id の値かどうか" := p.isRun
+reading_phrase withRunIdOf (cs : List Char) : "文字の並び{cs}の、invocation_id の値を変数に替えた SQL（替えられなければ値なし）" := Adapter.withRunId cs
 reading_phrase hookNameSource (g name : String) : "ソース{g}のテーブル{name}への source" := Adapter.HookName.source g name
 reading_phrase isRenderedWords (cs : List Char) : "文字の並び{cs}に、Jinja の始まりか終わりの印があるかどうか" := Adapter.isRendered cs
 reading_noun hookPieceWord : "フックの SQL の部分" note "そのまま送る 1 文字、二重の波括弧の中身、注釈の中身のどれか。" := Adapter.HookPiece

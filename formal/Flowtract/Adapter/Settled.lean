@@ -137,19 +137,19 @@ theorem Dataform.EntryOf.mono {j : Json} {name : String} {P Q : RawNode → Prop
 def Dataform.EntrySettled (j : Json) (n : RawNode) : Prop := Dataform.EntryOf j n.origin n.SettledBy
 
 /-- 意味: dbt のマニフェスト `m` の `nodes` か `functions` に、名前 `name` の要素があり、対応範囲外の理由が 1 つも無いか、要素から作ったノードについて `P` が成り立つこと。 -/
-def Dbt.EntryOf (m : Json) (inc fr : Option Json) (name : String) (P : RawNode → Prop) : Prop :=
+def Dbt.EntryOf (m : Json) (inc fr r : Option Json) (name : String) (P : RawNode → Prop) : Prop :=
   (∃ kv ∈ Dbt.entries m "nodes", Dbt.nameOf "alias" kv.2 = name ∧
-    ((Dbt.isProgramTable kv.2 = true ∧ Dbt.programReasons (Dbt.contextOf m) inc fr kv.2 = []) ∨
-      (Dbt.isProgramTable kv.2 = false ∧ P (Dbt.entryNode (Dbt.contextOf m) inc fr kv.2)))) ∨
+    ((Dbt.isProgramTable kv.2 = true ∧ Dbt.programReasons (Dbt.contextOf m r) inc fr kv.2 = []) ∨
+      (Dbt.isProgramTable kv.2 = false ∧ P (Dbt.entryNode (Dbt.contextOf m r) inc fr kv.2)))) ∨
   ∃ kv ∈ Dbt.entries m "functions", Dbt.idOf kv.2 = name ∧ Dbt.functionProblems kv.2 = []
 
-theorem Dbt.EntryOf.mono {j : Json} {inc fr : Option Json} {name : String} {P Q : RawNode → Prop} (h : ∀ m, P m → Q m) : Dbt.EntryOf j inc fr name P → Dbt.EntryOf j inc fr name Q
+theorem Dbt.EntryOf.mono {j : Json} {inc fr r : Option Json} {name : String} {P Q : RawNode → Prop} (h : ∀ m, P m → Q m) : Dbt.EntryOf j inc fr r name P → Dbt.EntryOf j inc fr r name Q
   | .inl ⟨t, h1, h2, h3⟩ => .inl ⟨t, h1, h2, h3.imp id fun x => ⟨x.1, h _ x.2⟩⟩
   | .inr h => .inr h
 
-/-- 意味: dbt のマニフェスト `m` の `nodes` か `functions` の要素から、ノード `n` を読み取ってあり、その要素に、対応範囲外の理由が 1 つも無いこと。`inc` と `fr` は、増分更新と全件更新のマニフェスト。
+/-- 意味: dbt のマニフェスト `m` の `nodes` か `functions` の要素から、ノード `n` を読み取ってあり、その要素に、対応範囲外の理由が 1 つも無いこと。`inc` と `fr` は、増分更新と全件更新のマニフェスト、`r` は、作成の状態の `run_results.json`。
 理由とは、ノードを作る規則（`entryNode`、プログラムが作るテーブルでは `programReasons`、関数では `functionProblems`）が挙げるものである。 -/
-def Dbt.EntrySettled (m : Json) (inc fr : Option Json) (n : RawNode) : Prop := Dbt.EntryOf m inc fr n.origin n.SettledBy
+def Dbt.EntrySettled (m : Json) (inc fr r : Option Json) (n : RawNode) : Prop := Dbt.EntryOf m inc fr r n.origin n.SettledBy
 
 /-- 意味: `x` が、引数 `opt` で渡された dbt のコンパイル結果のマニフェストであること。`x` が「なし」なら、何も述べない。 -/
 def GivenAs (i : ReadInput) (opt : String) (x : Option Json) : Prop :=
@@ -159,7 +159,7 @@ def GivenAs (i : ReadInput) (opt : String) (x : Option Json) : Prop :=
 def EntrySettled (i : ReadInput) (n : RawNode) : Prop :=
   ∃ a ∈ i.artifacts, a.option = "compiled" ∧
     ((∃ f ∈ a.files, ∃ j, f.json = some j ∧ Dataform.EntrySettled j n) ∨
-      ∃ m inc fr, (compiledOf a).manifest = some m ∧ GivenAs i "compiled-incremental" inc ∧ GivenAs i "compiled-full-refresh" fr ∧ Dbt.EntrySettled m inc fr n)
+      ∃ m inc fr, (compiledOf a).manifest = some m ∧ GivenAs i "compiled-incremental" inc ∧ GivenAs i "compiled-full-refresh" fr ∧ Dbt.EntrySettled m inc fr (compiledOf a).runResults n)
 
 theorem Dataform.jit_settled {j t : Json} {n : RawNode} (hj : Dataform.isJitTable t = true) (hu : (Dataform.atRun j t n).unsupported = []) :
     Dataform.jitReasons t = [] := List.eq_nil_iff_forall_not_mem.2 fun x hx => by
@@ -190,8 +190,8 @@ theorem Dataform.node_entry {j : Json} {n : RawNode} (hn : n ∈ Dataform.nodes 
     obtain ⟨name, -, rfl⟩ := List.mem_map.1 h0
     exact absurd hu (other_unsupported rfl)
 
-theorem Dbt.node_entry {m : Json} {inc fr : Option Json} {n : RawNode} (hn : n ∈ Dbt.nodes m inc fr) (hu : n.unsupported = []) :
-    Dbt.EntryOf m inc fr n.name fun m => m.unsupported = [] ∧ n.SameAs m := by
+theorem Dbt.node_entry {m : Json} {inc fr r : Option Json} {n : RawNode} (hn : n ∈ Dbt.nodes m inc fr r) (hu : n.unsupported = []) :
+    Dbt.EntryOf m inc fr r n.name fun m => m.unsupported = [] ∧ n.SameAs m := by
   unfold Dbt.nodes at hn
   dsimp only at hn
   rcases List.mem_append.1 hn with hn | hn
@@ -205,7 +205,7 @@ theorem Dbt.node_entry {m : Json} {inc fr : Option Json} {n : RawNode} (hn : n �
     cases hp : Dbt.isProgramTable kv.2 with
     | true =>
       refine .inl ⟨rfl, List.eq_nil_iff_forall_not_mem.2 fun x hx => ?_⟩
-      have := Dbt.programAt_reasons (Dbt.contextOf m) inc fr kv.2 (Dbt.entryNode (Dbt.contextOf m) inc fr kv.2) hp x hx
+      have := Dbt.programAt_reasons (Dbt.contextOf m r) inc fr kv.2 (Dbt.entryNode (Dbt.contextOf m r) inc fr kv.2) hp x hx
       rw [hu] at this; cases this
     | false =>
       rw [Dbt.programAt_other _ _ _ _ _ hp] at hu ⊢
@@ -233,7 +233,7 @@ theorem Dataform.nodes_plain {j : Json} {n : RawNode} (hn : n ∈ Dataform.nodes
     obtain ⟨name, -, rfl⟩ := List.mem_map.1 h0
     exact ⟨rfl, rfl⟩
 
-theorem Dbt.nodes_plain {m : Json} {inc fr : Option Json} {n : RawNode} (hn : n ∈ Dbt.nodes m inc fr) : n.beside = [] ∧ n.sentFor = none := by
+theorem Dbt.nodes_plain {m : Json} {inc fr r : Option Json} {n : RawNode} (hn : n ∈ Dbt.nodes m inc fr r) : n.beside = [] ∧ n.sentFor = none := by
   unfold Dbt.nodes at hn
   dsimp only at hn
   rcases List.mem_append.1 hn with hn | hn
@@ -441,7 +441,7 @@ def Dbt.FunctionTextsAlone (e : Json) : Prop :=
     if e.getStr? "language" = some "sql" then GoogleSql.Lex.standsAlone ((e.getStr? "compiled_code").getD "" ++ "\n") = true
     else ∃ p, GoogleSql.Lex.lex ("r'''\n" ++ (e.getStr? "compiled_code").getD "" ++ "\n    '''").toList = [p] ∧ p.kind = .text
 
-theorem Dbt.entry_texts {m : Json} {inc fr : Option Json} {n : RawNode} (h : Dbt.EntrySettled m inc fr n) :
+theorem Dbt.entry_texts {m : Json} {inc fr r : Option Json} {n : RawNode} (h : Dbt.EntrySettled m inc fr r n) :
     (∃ kv ∈ Dbt.entries m "nodes", Dbt.nameOf "alias" kv.2 = n.origin ∧ Dbt.TextsAlone kv.2) ∨
       ∃ kv ∈ Dbt.entries m "functions", Dbt.idOf kv.2 = n.origin ∧ Dbt.FunctionTextsAlone kv.2 := by
   rcases h with ⟨kv, hkv, hn, h⟩ | ⟨kv, hkv, hn, hf⟩
@@ -456,7 +456,7 @@ theorem Dbt.entry_texts {m : Json} {inc fr : Option Json} {n : RawNode} (h : Dbt
       refine ⟨fun x hx => ?_, fun c hc => ?_, Dbt.options_shaped (by simp only [hr])⟩
       · simp [Dbt.writtenTexts, hk] at hx
       · simp [Dbt.contractOf, he] at hc
-    · refine Dbt.texts_alone (ctx := Dbt.contextOf m) ?_
+    · refine Dbt.texts_alone (ctx := Dbt.contextOf m r) ?_
       unfold Dbt.entryNode at hu
       split at hu
       · unfold Dbt.snapshotNode at hu
