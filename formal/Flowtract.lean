@@ -122,7 +122,6 @@ import Flowtract.GoogleSql.Tree.Script.Replaced
 import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.AimShape
 import Flowtract.GoogleSql.Tree.Script.Undone
-import Flowtract.GoogleSql.Tree.Script.Settle
 import Flowtract.GoogleSql.Tree.Script.Wider
 import Flowtract.GoogleSql.Tree.Script.WiderStep
 import Flowtract.GoogleSql.Tree.Script.Followed

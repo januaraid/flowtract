@@ -174,8 +174,8 @@ private theorem read_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} 
   split at h2
   · cases h2
   cases h2
-  obtain ⟨_, _, z, h3, rfl⟩ := effect_passed h1
-  exact ⟨by simpa using hm, z, h3.steps, by dsimp only; rw [← unzoned_within z.2]⟩
+  obtain ⟨_, _, raw, _, z, h3, rfl⟩ := effect_passed h1
+  exact ⟨by simpa using hm, (raw, z.2), h3.steps, by dsimp only; rw [← unzoned_within z.2]⟩
 
 /-- 意味: 文の答え `m` が使う、現在の時刻の種類。文から呼ぶ、スクリプトの関数の本体の中のものも入る。 -/
 def Scope.clocks (s : Scope) (m : Msg) : List NowKind := nowKinds (inlined s.funs m)

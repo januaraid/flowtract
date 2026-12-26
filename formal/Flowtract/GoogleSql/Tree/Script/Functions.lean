@@ -215,8 +215,8 @@ theorem commands_functions {s : Scope} {place : Option String} {joined : List (C
 theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∀ g ∈ r.2.funs, g ∈ s.funs ∨ ∃ f joined, it.raw env s m = .ok (.function f, joined) ∧ Defines f g := by
   obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.funs = x.2.funs := by
-    obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
-    exact ⟨z, p.steps, unzoned_functions z.2⟩
+    obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+    exact ⟨(raw, z.2), p.steps, unzoned_functions z.2⟩
   rw [he]
   suffices hs : Gains s.funs (fun g => ∃ f joined, it.raw env s m = .ok (.function f, joined) ∧ Defines f g) (it.steps s m (it.raw env s)) from hs x h1
   unfold Script.Item.steps
@@ -240,9 +240,7 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
   · refine gains_bind fun a ha => gains_bind fun b hb => ?_
     have hc : ∀ g ∈ b.2.funs, g ∈ s.funs ∨ ∃ f joined, it.raw env s m = .ok (.function f, joined) ∧ Defines f g := fun g hg =>
       (commands_functions b hb g hg).imp id fun ⟨f, e, hd⟩ => ⟨f, a.2, by rw [ha, ← e], hd⟩
-    split
-    · exact gains_bind fun _ _ r e => by cases e; exact hc
-    · intro r e; cases e; exact hc
+    intro r e; cases e; exact hc
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains

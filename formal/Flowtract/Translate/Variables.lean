@@ -15,11 +15,11 @@ namespace Flowtract.Translate
 open Flowtract.GoogleSql.Tree (Command Scope Meaning Tables State Original VarTypes Helpers typesOf)
 
 /-- 意味: `ws` が、ジョブの文 `its` を順に、変数と関数の呼び出しを残したまま読んだものであること。文ごとに、見える変数の型と、呼ぶ関数の定義を持つ。
-手続きの本体の文には、呼び出し側の変数は見えない。 -/
+分岐の中の文には、その条件が付く（`Script.Item.behind`）。手続きの本体の文には、呼び出し側の変数は見えない。 -/
 inductive WrittenItems (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List (VarTypes × Original) → Prop
   | nil {k s} : WrittenItems t j k s [] []
-  | cons {k s it its r m cs s' os ds ws} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok (cs, s') →
-      it.original t.env s m = .ok (os, ds) → WrittenItems t j (k + 1) s' its ws → WrittenItems t j k s (it :: its) (os.map (fun o => (typesOf (s.hiding it.hides).types ds, o)) ++ ws)
+  | cons {k s it its r m cs s' os ds gs ws} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok (cs, s') →
+      it.original t.env s m = .ok (os, ds) → it.behind s os = .ok gs → WrittenItems t j (k + 1) s' its ws → WrittenItems t j k s (it :: its) (gs.map (fun o => (typesOf (s.hiding it.hides).types ds, o)) ++ ws)
 
 /-- **The statements of the jobs, with their variables.**
 
@@ -39,7 +39,7 @@ theorem Items.reads {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql.Tre
   | nil => intro ms ws ds hl _ hr; rw [List.length_eq_zero_iff.1 hl]; exact ⟨[], .nil, nofun, hr⟩
   | @cons k s it its r m cs s' cs' s'' h1 h2 h3 h4 ih =>
     intro ms ws ds hl hP hr
-    obtain ⟨os, fs, bs, h5, h6, h7⟩ := GoogleSql.Tree.item_rewritten h3
+    obtain ⟨os, fs, gs, bs, h5, hg, h6, h7⟩ := GoogleSql.Tree.item_rewritten h3
     dsimp only at h6 h7
     subst h7
     simp only [Scope.rewritten, Bool.and_eq_true, Option.isNone_iff_eq_none] at h6
@@ -51,7 +51,7 @@ theorem Items.reads {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql.Tre
     obtain ⟨xs, a1, a2, a3⟩ := ih hl2 (fun M h => hP M (List.mem_of_mem_drop h)) hr
     obtain ⟨ys, b1, b2, b3⟩ := GoogleSql.Tree.Originals.readsB_sound h6 hv h7 h8 hl1 (fun M h => hP M (List.mem_of_mem_take h)) a3
     refine ⟨ys ++ xs, ?_, ?_, ?_⟩
-    · rw [List.map_append, b1]; exact .cons h1 h2 h3 h5 a1
+    · rw [List.map_append, b1]; exact .cons h1 h2 h3 h5 hg a1
     · intro x hx
       rcases List.mem_append.1 hx with hx | hx
       · exact List.mem_of_mem_take (b2 x hx)

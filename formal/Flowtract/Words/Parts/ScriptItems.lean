@@ -100,7 +100,6 @@ reading_phrase sxCutItem (sql whole : String) (known : Tree.Declared) (c : Tree.
     "スクリプト{sql}の{c}から作る文の種類、解析器に渡す文字列、文の後に宣言されている変数の組（書かれた文：{whole}、文の前に宣言されている変数：{known}、扱わない文なら断る理由）" := c.item sql whole known
 reading_phrase sxStructureWords : "スクリプトの構造を書く語のうち、どの文にも条件にも含まれないものの一覧" note "BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR。" := Tree.structureWords
 reading_phrase sxSilent (cs : List Char) : "文字の並び{cs}が、空白、注釈、セミコロン、構造を書く語だけから成るかどうか" := Tree.silent cs
-reading_phrase sxWhenOpen (g : Option Nat) (x y : String) : "フラグ{g}が立っているときだけ{x}を計算し、立っていなければ{y}になる SQL の式（フラグが値なしなら、元の式のまま）" := Tree.whenOpen g x y
 reading_phrase sxOpenName (k : Nat) : "番号{k}のフラグの値を持つ変数の名前" := Tree.openName k
 reading_phrase sxCaseName (n : Nat) : "場所{n}から始まる CASE の式の値を持つ変数の名前" := Tree.caseName n
 reading_phrase sxSkippedNote : "失敗する実行だけが通る部分を読まなかったことを述べる文" := Tree.skippedNote
@@ -137,8 +136,8 @@ reading_phrase sxChangesScope (it : Tree.Script.Item) : "スクリプトの文{i
 reading_phrase sxVariableKey (n : String) : "変数の名前{n}を小文字にそろえたもの" note "変数の名前は、大文字と小文字を区別しない。" := Tree.variableKey n
 reading_phrase sxVariableKeyFn : "変数の名前を小文字にそろえる関数" := Tree.variableKey
 reading_phrase sxValueText (t : Option String) (e : String) : "変数に入れる値を計算する、式{e}を型{t}に CAST する SQL の文字列（型が値なしなら、式を括弧で囲むだけ）" := Tree.valueText t e
-reading_phrase sxItemOf (sql whole : String) (known : Tree.Declared) (g : Option Nat) (s : Tree.Shape) :
-    "スクリプト{sql}の文{whole}（構文木での種類：{s}）の、種類、解析器に渡す文字列、文の後に宣言されている変数の組（文の前に宣言されている変数：{known}、文を実行するかどうかを決めるフラグ：{g}、扱わない文なら断る理由）" := Tree.itemOf sql whole known g s
+reading_phrase sxItemOf (sql whole : String) (known : Tree.Declared) (s : Tree.Shape) :
+    "スクリプト{sql}の文{whole}（構文木での種類：{s}）の、種類、解析器に渡す文字列、文の後に宣言されている変数の組（文の前に宣言されている変数：{known}、扱わない文なら断る理由）" := Tree.itemOf sql whole known s
 reading_phrase sxCutItems (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) (l : Bool) (st : Tree.Cutting) (pos : Nat) (cs : List Char) (ps : List Tree.Cut) :
     "スクリプト{sql}（もとの文字列：{w}）の先頭{pos}バイトより後ろの部分{cs}から、並び{ps}のとおりに切り出した文と条件の並び（途中の状態：{st}、契約が宣言した効果：{d}、繰り返しがあるか：{l}、切り出せなければ断る理由）"
   note "その前後と間に、空白、注釈、セミコロン、構造を書く語（BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR）のほかの文字があれば、断る。" := Tree.cutItems d w sql l st pos cs ps

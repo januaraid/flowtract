@@ -124,8 +124,8 @@ theorem steps_recalled {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → 
 theorem item_leaves {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.replaced = x.2.replaced ∧
       ∀ n, (r.2.table? n).map (·.form) = (x.2.table? n).map (·.form) := by
-  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
-  exact ⟨z, p.steps, unzoned_recalled z.2, unzoned_form z.2⟩
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  exact ⟨(raw, z.2), p.steps, unzoned_recalled z.2, unzoned_form z.2⟩
 
 theorem item_kept {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : s.replaced ⊆ r.2.replaced := by
   obtain ⟨x, h1, h2, -⟩ := item_leaves h
@@ -154,9 +154,6 @@ theorem item_asked {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
   obtain ⟨y, h4, h5⟩ := bind_ok.1 h1
   obtain ⟨z, h6, rfl⟩ := map_ok.1 h4
   have hz := first_split h6 hc.1 hc.2.1 hc.2.2.1 hc.2.2.2.1 hc.2.2.2.2
-  split at h5
-  · obtain ⟨_, -, h7⟩ := bind_ok.1 h5
-    cases h7; exact hz
-  · cases h5; exact hz
+  cases h5; exact hz
 
 end Flowtract.GoogleSql.Tree

@@ -185,15 +185,6 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
     retains
   all_goals retains
 
-/-- The condition of a branch is written into the commands; what follows sees the same. -/
-theorem retains_gate {s s' : Scope} {gate : Option String} {cs : List Command} (hn : l ⊆ p s') :
-    LeavesAll p l (match gate with
-      | some n => do .ok ((← s.branch n cs).map Original.other, s')
-      | none => .ok (cs.map Original.other, s') : V (List Original × Scope)) := by
-  split
-  · exact retains_bind fun _ _ => retains_ok hn
-  · exact retains_ok hn
-
 /-! ## A statement without a command is named -/
 
 /-- 意味: `x` が読めたなら、実行する文が 1 つはあること。 -/
@@ -450,11 +441,7 @@ theorem steps_from {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (R
     exact .inr ((holdZone_beside h).imp_right fun h _ => h)
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
-    refine .inl ⟨r, joined, y, h1, ?_⟩
-    split at h
-    · obtain ⟨_, _, h⟩ := bind_ok.1 h
-      cases h; rfl
-    · cases h; rfl
+    exact .inl ⟨r, joined, y, h1, by cases h; rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     exact .inr (set h)
@@ -638,8 +625,8 @@ theorem steps_kinds {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (
 
 theorem item_passes {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ x.2.notes ⊆ r.2.notes ∧ x.2.kinds ⊆ r.2.kinds := by
-  obtain ⟨os, ds, z, p, _, _, _, _, hn, rfl⟩ := read_passed h
-  refine ⟨z, p.steps, fun t ht => ?_, fun t ht => ?_⟩
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, hn, rfl⟩ := read_passed h
+  refine ⟨(raw, z.2), p.steps, fun t ht => ?_, fun t ht => ?_⟩
   · exact hn (by rw [unzoned_noted]; exact ht)
   · dsimp only
     rw [unzoned_kinds]
@@ -668,10 +655,7 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
   cases hr.symm.trans e1
   obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
   cases hc.symm.trans e2
-  have e : x.2 = s' := by
-    split at h1
-    · obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
-    · cases h1; rfl
+  have e : x.2 = s' := by cases h1; rfl
   exact e ▸ ⟨h2, h3⟩
 
 /-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っているか、対象が、文の前に見えているテーブルで、文に書かれた種類もテーブルである
@@ -730,8 +714,9 @@ theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {
 
 theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (h0 : r.1 = []) :
     ∃ x, it.steps s m (it.raw env s) = .ok ([], x) := by
-  obtain ⟨os, ds, ⟨bs, x⟩, p, _, _, _, _, hn, rfl⟩ := read_passed h
+  obtain ⟨os, ds, raw, ws, ⟨bs, x⟩, p, _, _, _, _, hn, rfl⟩ := read_passed h
   cases List.map_eq_nil_iff.1 h0
+  cases behind_nil p.behind
   exact ⟨x, p.steps⟩
 
 /-- **A statement of a script that gives no command defines a function, or is named among what has to be confirmed outside.**
@@ -762,19 +747,7 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   cases e1.symm.trans e1'
   obtain ⟨⟨cs', s2⟩, e2', h1⟩ := bind_ok.1 h1
   cases e2.symm.trans e2'
-  have e : cs = [] := by
-    split at h1
-    · obtain ⟨os, hb, h1⟩ := bind_ok.1 h1
-      cases List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
-      unfold Scope.branch at hb
-      split at hb
-      · split at hb
-        · cases hb
-        · split at hb
-          · exact List.map_eq_nil_iff.1 (Except.ok.inj hb)
-          · cases hb
-      · cases hb
-    · exact List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
+  have e : cs = [] := List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
   subst e
   exact (commands_silent e2).imp id fun ⟨h1, h2⟩ => ⟨h1, fun t ht => item_passed h hk e1 e2 t (h2 t ht)⟩
 
