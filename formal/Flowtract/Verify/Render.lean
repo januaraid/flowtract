@@ -1289,18 +1289,44 @@ def writesInput (d : Translate.Delivered) (t : String) : Bool :=
   let w := Translate.inputNamed d.readings t
   d.nodes.any fun n => [w, GoogleSql.Tree.copyName w].any fun x => !(Translate.versionsLeft n.name n.source x).isEmpty
 
-/-- 意味: 名前 `t` が、読むノード自身が同じ実行でその入力に書いた後の読み取りを指すこと。どの読み取りかを言わないテーブルの名前なら、そのような読み取りが 1 つでもあること。 -/
-def readAfterWrite (d : Translate.Delivered) (t : String) : Bool :=
-  d.readings.any fun x => x.later.contains t || (x.table == t && !x.later.isEmpty)
+/-- **The moments an assumption about a table can be about.**
 
-/-- 意味: 作成者の前提が対象とするテーブルのうち、内容を持ち越すものと、パイプラインの文が書く入力。その前提は、これらのテーブルに実行の前からある行か、ノード自身が
-書いた後に見つかる行（`readAfterWrite`）について述べる。対象のテーブルに限らず、上流のものも入る。 -/
+意味: 行についての前提が述べうる時点。`beforeRun` は、実行の文がまだ書いていない時点（実行の前からある行）、`afterWrite` は、同じ実行のより前の文が書いた後、`perhaps` は、閉包のほかのノードが
+書いた後か前かが分からない時点。 -/
+inductive RowsAt where
+  | beforeRun
+  | afterWrite
+  | perhaps
+  deriving DecidableEq, Repr
+
+/-- 意味: 渡された変換で、名前 `t` の指しうる読み取りの時点。`t` が読み取りの名前でも、入力でもなければ、実行の前だけ。 -/
+def rowsAt (d : Translate.Delivered) (t : String) : List RowsAt :=
+  match Translate.writtenBefore d.readings t with
+  | [] => [.beforeRun]
+  | ws => (ws.map fun w => if w.before then .afterWrite else if w.open? then .perhaps else .beforeRun).eraseDups
+
+/-- 意味: 時点ごとの、前提に添える文。 -/
+def RowsAt.text : RowsAt → String
+  | .beforeRun => Translate.stateBeforeRunText
+  | .afterWrite => Translate.stateAfterWriteText
+  | .perhaps => Translate.statePerhapsWrittenText
+
+/-- 意味: 前提の述べる時点 `xs` と、時点ごとのテーブルから、添える文を作ったもの。時点が 1 つなら、その文だけ。いくつかあれば、文ごとに、それがどのテーブルについてのものかを先に言う。 -/
+def statesText : List (List String × RowsAt) → String
+  | [x] => x.2.text
+  | xs => " ".intercalate (xs.map fun x => "About " ++ ", ".intercalate x.1 ++ ": " ++ x.2.text)
+
+/-- 意味: 作成者の前提が対象とするテーブルのうち、内容を持ち越すものと、パイプラインの文が書く入力。その前提は、これらのテーブルに実行の前からある行か、同じ実行の文が
+書いた後に見つかる行（`rowsAt`）について述べる。対象のテーブルに限らず、上流のものも入る。 -/
 def stateTables (i : Input) (row : AssumptionRow) : List String :=
   if row.origin = some .author then row.declared.filter fun t => i.model.states.any (·.table == t) || writesInput i.translation t else []
 
-/-- 意味: `stateTables` があるときに、前提に添える文。ノード自身が書いた後の読み取りについての前提なら、そのことを述べるもの。 -/
-def stateText (i : Input) (row : AssumptionRow) : String :=
-  if (stateTables i row).any (readAfterWrite i.translation) then Translate.stateAfterWriteText else Translate.stateBeforeRunText
+/-- 意味: `stateTables` のテーブルを、前提の述べうる時点ごとに分けたもの。時点がいくつかありうるテーブルは、そのどれにも入る。 -/
+def stateGroups (i : Input) (row : AssumptionRow) : List (List String × RowsAt) :=
+  ([RowsAt.beforeRun, .afterWrite, .perhaps].map fun k => ((stateTables i row).filter fun t => (rowsAt i.translation t).contains k, k)).filter fun x => !x.1.isEmpty
+
+/-- 意味: `stateTables` があるときに、前提に添える文。どの時点の行についての前提かを、時点ごとに、テーブルを挙げて述べる。 -/
+def stateText (i : Input) (row : AssumptionRow) : String := statesText (stateGroups i row)
 
 /-- 意味: まとめに載る命題 1 件。範囲と、使う前提のうち「実行の前の行」についてのもの（`about` に入るもの）の名前。 -/
 def coveringJson (about : List (String × Digest)) (x : CoveringRow) : Json :=
@@ -2387,7 +2413,7 @@ def itemLines (i : Input) : ReportItem → List String
       | .needsConfirmation => titled i a.assumption.1 ++ (if (askedTables a).isEmpty then "" else " (tables: " ++ ", ".intercalate (askedTables a) ++ ")") ++
           ((a.origin.map fun o => ": " ++ originText o ++ (if o = .author then "" else " (what to confirm: under the outside premises)")).getD "") ++
           (if (stateTables i a).isEmpty then "" else
-            ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ (if (stateTables i a).any (readAfterWrite i.translation) then " at the readings meant: " else " before the run: ") ++ stateText i a) ++
+            ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ (if (stateGroups i a).all (·.2 == .beforeRun) then " before the run: " else " at the readings meant: ") ++ stateText i a) ++
           (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText ++ momentsText i a.assumption.1 else "")
       | _ => titled i a.assumption.1)]
   | .node n => if n.support != .supported || !n.declaredUnsupported.isEmpty then

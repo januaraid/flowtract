@@ -2669,6 +2669,11 @@ def Delivered.lines (d : Delivered) (n : String) (branch : Nat) (w : String) : L
     | _ => if (of "refresh").isEmpty then of "create" else of "refresh"
   (ws.filter (·.1 == w)).map (·.2)
 
+/-- 意味: ノード `n` が、宣言された依存を通して待つ、閉包のほかのノード。直接のものも、間接のものも。依存先のノードは、前後の文も含めて、`n` が始まる前に終わっている。 -/
+def Delivered.waits (d : Delivered) (n : String) : List String :=
+  ((d.nodes.foldl (fun (acc : List (String × List String)) x =>
+    (x.name, ((x.dependencies.flatMap fun y => y :: (acc.lookup y).getD []).filter (· != x.name)).eraseDups) :: acc) []).lookup n).getD []
+
 /-- 意味: 証明目標に置く入力テーブルの名前が、どれも、渡された変換の入力テーブルを指すこと。 -/
 def Delivered.named (d : Delivered) : Bool := d.goal.inputs.all fun t => (d.inputs.map (·.table)).contains (inputNamed d.readings t.table)
 
@@ -2681,13 +2686,13 @@ def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
   | none => stopUnsupported d.target "SQL" readingsUnclear
   | some rs =>
     if rs.added.isEmpty then
-      let d' := { d with readings := namesOf d.lines names d.trees d.target }
+      let d' := { d with readings := namesOf d.waits d.lines names d.trees d.target }
       if d'.named then .ok d' else stopFailed "a name of a reading stands for no input"
     else
       match (d.trees.splitFor rs d.target).conv (({ d with inputs := d.goalInputs rs } : Delivered).treeDecls cs) d.target with
       | .error r => stopReasons d.target r
       | .ok L =>
-        let d' := { d with readings := namesOf d.lines names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs, d.goalAmong rs) }
+        let d' := { d with readings := namesOf d.waits d.lines names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs, d.goalAmong rs) }
         if d'.named ∧ d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup ∧ d'.goal.states = d.states ∧ ∀ a ∈ rs.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
               (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies names a.1 = true) then .ok d'
         else stopFailed "the pipeline with the names of the readings does not pass its own checks"

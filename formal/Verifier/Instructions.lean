@@ -100,10 +100,13 @@ def modelRowLine (t : Schema.Table) : String :=
     (if kept.isEmpty then "(no column with value semantics)" else ", ".intercalate kept) ++
     (if dropped.isEmpty then "" else "; not in the model (no value semantics): " ++ ", ".intercalate dropped)
 
-/-- The line of an input of the model; for a reading after a write of the same node with what a proof and an assumption must not forget. -/
+/-- The line of an input of the model; for a reading after a write of the same run with what a proof and an assumption must not forget. -/
 def inputRowLine (d : Translate.Delivered) (t : Schema.Table) : String :=
-  modelRowLine t ++ (if readAfterWrite d t.table then
-    ". An earlier statement of the same node has written this table in the same run: the rows it wrote are normally there, but others can delete them in between, so the goal is about any rows. Never assume that they are not there" else "")
+  let at_ := rowsAt d t.table
+  modelRowLine t ++ (if at_.contains .afterWrite then
+    ". An earlier statement of the same run, of the reading node or of one it waits for, has written this table: the rows it wrote are normally there, but others can delete them in between, so the goal is about any rows. Never assume that they are not there" else
+    if at_.contains .perhaps then
+    ". Another node of the closure writes this table in the same run, in an order that is not known: the rows it writes may be there or not. Never assume that they are not there" else "")
 
 /-- A value of a type as Lean source, for an example of a row. -/
 partial def sampleValue : GoogleSql.Core.SqlType → String

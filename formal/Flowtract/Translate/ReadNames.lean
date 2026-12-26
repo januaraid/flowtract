@@ -26,13 +26,35 @@ namespace Flowtract.Translate
 
 /-! ## The names -/
 
+/-- **What the same run may have done to a table before a statement reads it.**
+
+意味: ある文が入力を読む前に、同じ実行の文が、その入力に書いていること。`own` は、同じノードの、それより前の文が書くこと。`earlier` は、読むノードが待つ、ほかのノードのうち、書くもの。
+`perhaps` は、書くノードのうち、読むノードとの順序が分からないもの。どれも、ほかの要素も書くテーブルでだけ起きる。書く文に条件があっても、書くものに数える。 -/
+structure WrittenInRun where
+  own : Bool := false
+  earlier : List String := []
+  perhaps : List String := []
+  deriving DecidableEq, Repr
+
+/-- 意味: 読む前に、同じ実行の文が書いていること。 -/
+def WrittenInRun.before (w : WrittenInRun) : Bool := w.own || !w.earlier.isEmpty
+
+/-- 意味: 読む前に書いているかが、順序からは分からないこと。 -/
+def WrittenInRun.open? (w : WrittenInRun) : Bool := !w.before && !w.perhaps.isEmpty
+
+/-- 意味: 読み取りの説明に添える印。何も書いていなければ空。 -/
+def WrittenInRun.mark (w : WrittenInRun) : String :=
+  let ns := ", ".intercalate
+  String.join ((if w.own then [" [an earlier statement of this node has written the table in the same run]"] else []) ++
+    (if w.earlier.isEmpty then [] else [" [in the same run, before this node: written by " ++ ns w.earlier ++ "]"]) ++
+    (if w.perhaps.isEmpty then [] else [" [in the same run, in an order that is not known: written by " ++ ns w.perhaps ++ "]"]))
+
 /-- 意味: 入力を読む文 1 つ。`table` は書くテーブル、`number` は、行を作る文のうち、ノードの SQL の中で何番目か（1 から。対象のビューを実行の後に読む者なら 0）、`line` は文の最初の行（分からなければ空）。 -/
 structure ReadBy where
   table : String
   number : Nat
   line : String
-  /-- 意味: 同じノードの、それより前の文が、同じ実行で、読む入力に書いていること。ほかの要素も書くテーブルでだけ起きる。 -/
-  later : Bool := false
+  written : WrittenInRun := {}
   deriving DecidableEq, Repr
 
 /-- 意味: ノード 1 つが、ある入力を読む文。`cases` は、実行の場合の呼び名（作成、更新、全件更新）と、その場合に入力を読む文の並び。
@@ -156,8 +178,8 @@ structure InputNames where
   standsFor : List (String × String) := []
   /-- 意味: `standsFor` の行ごとの、文のノードと、実行の場合の番号（0 は作成、1 は更新、2 は全件更新）。 -/
   places : List (String × Nat) := []
-  /-- 意味: 名前のうち、どれかの場合に、ノード自身がその入力に書いた後の読み取りを指すもの。 -/
-  later : List String := []
+  /-- 意味: 名前と、それが指すどれかの読み取りについて、同じ実行の文がその前に書いていること。 -/
+  written : List (String × WrittenInRun) := []
   deriving DecidableEq, Repr
 
 /-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。 -/
@@ -170,12 +192,16 @@ def readPlaceText (rs : List NodeReads) (p : ReadPlace) : String :=
   let case := if (r.map (·.cases.length)).getD 0 ≤ 1 then "" else ((r.bind (·.cases[p.case]?)).map fun x => " (" ++ x.1 ++ ")").getD ""
   "query " ++ toString p.statement.number ++ " of " ++ p.node ++ case ++ ", which writes " ++ p.statement.table ++
     (if p.statement.line.isEmpty then "" else ": " ++ p.statement.line) ++
-    (if p.statement.later then " [an earlier statement of this node has written the table in the same run]" else "")
+    p.statement.written.mark
 
 /-- 意味: 入力 `t` の、読み取りの名前と、それが指す文。 -/
 def inputNames (t : String) (rs : List NodeReads) : InputNames :=
   ⟨t, readNames t rs, (namedReadings t rs).map fun x => (x.1, readPlaceText rs x.2), (namedReadings t rs).map fun x => (x.2.node, x.2.case),
-    (((namedReadings t rs).filter (·.2.statement.later)).map (·.1)).eraseDups⟩
+    ((namedReadings t rs).map fun x => (x.1, x.2.statement.written)).eraseDups⟩
+
+/-- 意味: 名前 `n` の指しうる読み取りについて、同じ実行の文がその前に書いていること。入力のテーブルの名前だけなら、その入力のどの読み取りも指しうる。 -/
+def writtenBefore (inputs : List InputNames) (n : String) : List WrittenInRun :=
+  (inputs.flatMap fun x => if x.table == n then x.written.map (·.2) else (x.written.filter (·.1 == n)).map (·.2)).eraseDups
 
 /-- 題名: どの読み取りの名前にも、それが指す文が添えられる
 
@@ -210,9 +236,9 @@ def InputNames.lines (x : InputNames) : List String := x.standsFor.map fun y => 
 /-! ## Examples -/
 
 /-- `raw.orders` read by one node (created or updated), by two, and three times in one node. -/
-private def sales : NodeReads := ⟨"mart.sales", [("creation", [⟨"mart.sales", 1, "SELECT", false⟩]), ("update", [⟨"mart.sales", 1, "SELECT", false⟩])]⟩
-private def customers : NodeReads := ⟨"mart.customers", [("creation", [⟨"mart.customers", 1, "SELECT", false⟩])]⟩
-private def load : NodeReads := ⟨"ops.load", [("creation", [⟨"ops.load", 1, "CREATE", false⟩, ⟨"tmp", 2, "INSERT a", false⟩, ⟨"tmp", 4, "INSERT b", false⟩])]⟩
+private def sales : NodeReads := ⟨"mart.sales", [("creation", [⟨"mart.sales", 1, "SELECT", {}⟩]), ("update", [⟨"mart.sales", 1, "SELECT", {}⟩])]⟩
+private def customers : NodeReads := ⟨"mart.customers", [("creation", [⟨"mart.customers", 1, "SELECT", {}⟩])]⟩
+private def load : NodeReads := ⟨"ops.load", [("creation", [⟨"ops.load", 1, "CREATE", {}⟩, ⟨"tmp", 2, "INSERT a", {}⟩, ⟨"tmp", 4, "INSERT b", {}⟩])]⟩
 
 example : readNames "raw.orders" [sales] = ["raw.orders"] := by decide +kernel
 example : readNames "raw.orders" [sales, customers] = ["raw.orders@mart.sales", "raw.orders@mart.customers"] := by decide +kernel

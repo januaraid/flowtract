@@ -106,17 +106,27 @@ def wordOf (es : Tree.Stages) (target n : String) : String :=
   if n == GoogleSql.Tree.readerName then target
   else if n == target && es.any (·.1 == GoogleSql.Tree.readerName) then target ++ "/refresh" else n
 
+/-- 意味: ノード `n` の処理 `s` のどれかの文が、テーブル `t` か、その写しを変えること。 -/
+def changesTable (n : String) (s : Tree.Stage) (t : String) : Bool := (s.every n).any fun x => copiedFrom (writtenTable n x) == t
+
+/-- 意味: ノード `n` が `t` を読むとき、同じ実行で、その前に `t` に書いているほかのノードと、順序が分からないまま書くノード。`waits` は、ノードが待つほかのノード。対象のビューを実行の後に
+読む者は、すべてのノードを待つ。 -/
+def writtenByOthers (waits : String → List String) (es : Tree.Stages) (n t : String) : List String × List String :=
+  let ws := (es.filter fun e => e.1 != n && changesTable e.1 e.2 t).map (·.1)
+  if n == GoogleSql.Tree.readerName then (ws, []) else (ws.filter (waits n).contains, ws.filter fun w => !(waits n).contains w && !(waits w).contains n)
+
 /-- 意味: テーブルかビュー `t` を読む文を、ノードごとにまとめたもの。対象 `target` を実行の後に読む者も、1 つのノードに数える。その読み取りは、ノードの SQL の文ではないので、番号は 0。`lines` は、ノードと場合とテーブルについての、そのテーブルを書く文の最初の行の並び。数が合わなければ
-使わない。1 つの SQL の文がいくつかの問い合わせになっていても、読み取りは 1 つである。 -/
-def nodeReads (lines : String → Nat → String → List String) (es : Tree.Stages) (target : String) (all : List Reading) (t : String) : List NodeReads :=
+使わない。`waits` は、ノードが待つほかのノード。1 つの SQL の文がいくつかの問い合わせになっていても、読み取りは 1 つである。 -/
+def nodeReads (waits : String → List String) (lines : String → Nat → String → List String) (es : Tree.Stages) (target : String) (all : List Reading) (t : String) : List NodeReads :=
   es.filterMap fun e =>
+    let others := writtenByOthers waits es e.1 t
     let r : NodeReads := ⟨wordOf es target e.1, (e.2.branches e.1).map fun b => (caseWord b.1, ((all.filter fun x => x.stage == e.1 && x.branch == b.1 && x.reach.contains t).map fun x =>
-      if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, "", false⟩ else
+      if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, "", ⟨false, others.1, others.2⟩⟩ else
       let w := copiedFrom (writtenTable e.1 x.node)
       let placesOf (w : String) := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && copiedFrom (writtenTable e.1 y.node) == w).map (·.place)).eraseDups
       let places := placesOf w
       let ls := lines e.1 b.1 w
-      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", (placesOf t).any (· < x.place)⟩).eraseDups)⟩
+      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", ⟨(placesOf t).any (· < x.place), others.1, others.2⟩⟩).eraseDups)⟩
     if r.reads then some r else none
 
 /-- **What may be another content for every statement**: an input, unless it is a version of a table at one fixed moment.
@@ -138,9 +148,9 @@ def namedReaders (inputs : List String) (es : Tree.Stages) (target : String) (lo
   let all := allReadings es
   let vs := viewReach es
   let several := ((all.flatMap (·.reach)).eraseDups.filter (varies inputs)).filterMap fun t =>
-    let rs := nodeReads (fun _ _ _ => []) es target all t
+    let rs := nodeReads (fun _ => []) (fun _ _ _ => []) es target all t
     if single rs then none else some (t, rs)
-  let views := vs.filterMap fun v => if v.2.any fun m => several.any (·.1 == m) then some (v.1, nodeReads (fun _ _ _ => []) es target all v.1) else none
+  let views := vs.filterMap fun v => if v.2.any fun m => several.any (·.1 == m) then some (v.1, nodeReads (fun _ => []) (fun _ _ _ => []) es target all v.1) else none
   all.map fun x =>
     { stage := x.stage, branch := x.branch, stmt := x.node.name, reach := (GoogleSql.Core.workName :: x.reach).eraseDups
       names := ((several.filter (x.reach.contains ·.1)).filterMap fun t => (labelOf es target t.2 x).map fun l => (t.1, t.1 ++ "@" ++ l)) ++
@@ -148,25 +158,26 @@ def namedReaders (inputs : List String) (es : Tree.Stages) (target : String) (lo
           if long then some (v.1, v.1 ++ "@" ++ Tree.statementOf x.node.name ++ "#" ++ toString x.branch) else (labelOf es target v.2 x).map fun l => (v.1, v.1 ++ "@" ++ l) }
 
 /-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` がビューなら、それを実行の後に読む者の読み取りも並べる。 -/
-def namesOf (lines : String → Nat → String → List String) (inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
+def namesOf (waits : String → List String) (lines : String → Nat → String → List String) (inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
   let es := es.withReader target
   let all := allReadings es
-  inputs.map fun t => if varies inputs t then inputNames t (nodeReads lines es target all t) else ⟨t, [t], [], [], []⟩
+  inputs.map fun t => if varies inputs t then inputNames t (nodeReads waits lines es target all t) else ⟨t, [t], [], [], []⟩
 
 /-- 意味: 変換の入力 `t` を読む文を、ノードごとにまとめたもの。対象がビューなら、それを実行の後に読む者も 1 つに数える。 -/
-def inputReaders (lines : String → Nat → String → List String) (es : Tree.Stages) (target t : String) : List NodeReads :=
-  nodeReads lines (es.withReader target) target (allReadings (es.withReader target)) t
+def inputReaders (waits : String → List String) (lines : String → Nat → String → List String) (es : Tree.Stages) (target t : String) : List NodeReads :=
+  nodeReads waits lines (es.withReader target) target (allReadings (es.withReader target)) t
 
 /-- 題名: 渡される読み取りの名前の一覧では、複数の文が読む入力のテーブル名だけの名前は、どの読み取りの名前でもない。対象のビューを実行の後に読む者の読み取りも、文の読み取りに数える
 
 変数:
+* `waits` — ノードが待つほかのノード
 * `lines` — 文の最初の行
 * `inputs` — 外部の入力テーブルの名前
 * `es`、`target` — パイプラインと対象
 * `x` — 一覧の 1 つの入力。`hv`: 文ごとに内容が違いうる入力。`h`: 読む文が 1 つでない -/
-theorem namesOf_plain {lines : String → Nat → String → List String} {inputs : List String} {es : Tree.Stages} {target : String} {x : InputNames}
-    (hx : x ∈ namesOf lines inputs es target) (hv : varies inputs x.table = true) (h : single (inputReaders lines es target x.table) = false) :
-    x.names = readNames x.table (inputReaders lines es target x.table) ∧ x.table ∉ x.names := by
+theorem namesOf_plain {waits : String → List String} {lines : String → Nat → String → List String} {inputs : List String} {es : Tree.Stages} {target : String} {x : InputNames}
+    (hx : x ∈ namesOf waits lines inputs es target) (hv : varies inputs x.table = true) (h : single (inputReaders waits lines es target x.table) = false) :
+    x.names = readNames x.table (inputReaders waits lines es target x.table) ∧ x.table ∉ x.names := by
   obtain ⟨t, -, rfl⟩ := List.mem_map.1 hx
   split at hv
   · rename_i ht
