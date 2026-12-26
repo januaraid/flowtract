@@ -157,32 +157,6 @@ theorem Rel.reads_variable {D : Decls} {V : String} {v : Value} {n : Nat} {es₁
   exact ⟨⟨⟨q.quiet_risks h.2 _ _ _, trivial, fun _ _ _ _ => one, fun _ _ _ => ⟨trivial, fun _ _ _ => one⟩⟩, exprsSafe_static h.1.2⟩,
     exprsSafe_static h.1.1⟩
 
-/-- 題名: 変数の値を行に足すことは、変数の行が 1 つなら失敗しない
-
-変数:
-* `V` — 変数のテーブル
-* `q` — 行を持つ問い合わせ -/
-theorem Rel.variable_risks {D : Decls} {V : String} {v : Value} {n : Nat} {q : Rel} {c : Cells} (hV : db V = some [[v]])
-    (h : q.Risks D w db (ch.kid 0) (s.at 0) c) : (Rel.apply .scalar n (.scan V) q).Risks D w db ch s c := by
-  have one : ∀ {ch : Choice} {s : Site} {c : Cells}, ((Rel.scan V).den w db ch s c).rows.length ≤ 1 := by
-    intro ch s c; rw [(Rel.scan_rows hV).length_eq]; exact Nat.le_refl 1
-  exact ⟨h, trivial, fun _ _ _ _ => one, fun _ _ _ => ⟨trivial, fun _ _ _ => one⟩⟩
-
-/-- 題名: 変数の値を足した行は、元の行の末尾に変数の値を付けたものである
-
-変数:
-* `V` — 変数のテーブル
-* `v` — 変数の値
-* `q` — 行を持つ問い合わせ -/
-theorem Rel.variable_rows {V : String} {v : Value} {n : Nat} {q : Rel} (hV : db V = some [[v]])
-    (h : ((Rel.apply .scalar n (.scan V) q).den w db ch s o.full).errs = []) : (q.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧
-      ((Rel.apply .scalar n (.scan V) q).den w db ch s o.full).rows = (q.den w db (ch.kid 0) (s.at 0) o.full).rows.map (· ++ [v]) := by
-  obtain ⟨h1, -, h2⟩ := Rel.apply_rows h
-  refine ⟨h1, h2.trans ?_⟩
-  simp only [Rel.scan_one hV]
-  generalize (q.den w db (ch.kid 0) (s.at 0) o.full).rows = rows
-  rw [show (fun x : Row × Nat => x.1 ++ [(Den.subVal .scalar ⟨[[v]], true, [], [], []⟩).val]) = (· ++ [v]) ∘ Prod.fst from rfl, ← List.map_map, List.zipIdx_map_fst]
-
 /-- 題名: 計算した列を足した行の上で計算する式が出会うのは、元の行に、その列の値か、まだ無い値を付けたものだけである -/
 theorem Den.append_reach {one : Nat → Cells → EDen} {more : Nat → Cells → List Cell} {part : Nat → Part} {place : Nat → Nat} {d : Den} {c : Cells} {P : Cell → Prop}
     (h1 : ∀ i x, P (one i x).cell) (h2 : ∀ i x, ∀ v ∈ more i x, P v) (h0 : P none)
