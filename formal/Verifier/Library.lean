@@ -96,7 +96,7 @@ def goalLemmas : List Name :=
     -- the premises can hold together
     ``satShown_of_input, ``satShown_empty, ``satShown_computed, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- the parts of a query that `Lemmas` does not have
-    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.agg_mem, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell, ``Rel.den_typed,
+    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.agg_mem, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.each_true, ``Expr.col_cell, ``Rel.den_typed,
     ``Datum.optHasType_iff, ``Row.write_asIs, ``Fn.dateAt_ok,
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,

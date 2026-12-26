@@ -62,6 +62,36 @@ theorem Rel.filter_rows {p : Expr} {q : Rel} (h : ((Rel.filter p q).den w db ch 
     (fun f hf r => by rw [List.mem_singleton.1 hf]; exact p.eval_good w.env o r) h.1 h.2
   exact ⟨h.1, by simp only [Den.settle_rows, hr, ↓reduceIte]⟩
 
+/-- 題名: 条件が TRUE になる行では、AND で並べた条件のどれもが TRUE である
+
+変数:
+* `ps` — 計画の `.conn false […]` に並ぶ条件
+* `o` — 外側の問い合わせの行
+* `c` — 条件を計算する行
+
+`Rel.filter_rows` が残す行から、条件を 1 つずつ取り出すのに使う。 -/
+theorem Expr.each_true {ps : List Expr} {env : Env} {o c : Cells} (h : ((Expr.conn false ps).eval env o c).val.isTrue = true) :
+    ∀ p ∈ ps, (p.eval env o c).val = some (.bool true) := by
+  intro p hp
+  have hm : p.eval env o c ∈ Expr.evalList env o c ps := by rw [Expr.evalList_eq]; exact List.mem_map_of_mem hp
+  rw [Expr.eval] at h
+  generalize p.eval env o c = d at hm ⊢
+  generalize Expr.evalList env o c ps = ds at h hm
+  unfold EDen.conn at h
+  simp only [Bool.not_false] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · rename_i ha
+    have := List.all_eq_true.1 ha d hm
+    simp only [EDen.is, Bool.and_eq_true, decide_eq_true_eq] at this
+    exact this.2
+  · cases h
+
 theorem Rel.project_rows {es : List Expr} {q : Rel} (h : ((Rel.project es q).den w db ch s o.full).errs = []) :
     (q.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧ ((Rel.project es q).den w db ch s o.full).rows =
       (q.den w db (ch.kid 0) (s.at 0) o.full).rows.map (rowOf (exprsOf w.env o.full es)) := by
