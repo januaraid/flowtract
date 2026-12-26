@@ -59,6 +59,13 @@ def RawNode.writesBeside (n : RawNode) : List (String × Bool) :=
   let runs := [RunPath.create, .refresh, .incremental].map n.writesOn
   (runs.flatten.map (·.1)).eraseDups.map fun t => (t, runs.any fun ws => (ws.find? (·.1 == t)).any (!·.2))
 
+/-- 意味: ノードの SQL の文字列に、テーブル `w` を書く文があること。どの種別のノードでも、どの実行の種類の、どの SQL も見る。名前は、プロジェクトを省いたものと、大文字と小文字の
+違うものも、同じとみなす。 -/
+def RawNode.writesTo (n : RawNode) (w : String) : Bool :=
+  [RunPath.create, .refresh, .incremental].any fun p => (n.runs.on p).flatten.any fun
+    | .sql _ text => (writtenIn true (wordsOf text)).any fun x => GoogleSql.mayName x.1.toLower w.toLower
+    | .main => false
+
 /-- 意味: 書くテーブル `t` の名前が、紛らわしくないこと。`taken` は、プロジェクトのノードと、ツールの途中のテーブルと、ツールが読み込むファイルのテーブルの名前、`others` は、
 宣言されたソースと、ほかのノードの書くテーブルの名前。`others` にある名前と同じなら、大文字と小文字まで同じであること。 -/
 def clearName (taken others : List String) (t : String) : Bool :=

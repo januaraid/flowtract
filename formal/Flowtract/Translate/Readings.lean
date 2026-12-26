@@ -1,6 +1,7 @@
 import Flowtract.Translate.ReadNames
 import Flowtract.GoogleSql.Tree.Readers
 import Flowtract.GoogleSql.Tree.Past
+import Flowtract.GoogleSql.Tree.Script.Apart
 
 /-!
 # Flowtract.Translate.Readings — the readers of a pipeline, and the names of their readings
@@ -43,6 +44,25 @@ def writtenTable (n : String) (x : Tree.Node) : String :=
   else match k.splitOn "/" with
     | _ :: t :: ts => let t := "/".intercalate (t :: ts); if t.startsWith "@" then ":".intercalate ((t.splitOn ":").drop 1) else t
     | _ => n
+
+/-- 意味: 文 `x` が、テーブル `w` に行を加えるだけのもので、加える行を求めるのに `w` を読まないこと。`own` は、`w` とその版の名前。INSERT の翻訳の形で見る。 -/
+def appends (own : List String) (x : Tree.Node) : Bool :=
+  match x.stmt.scan with
+  | .setOp _ "UNION_ALL" [(.table _ t _ _, _), (rows, _)] => own.contains t && !rows.mentions.any own.contains && (x.gate.all fun g => !own.contains g.flag)
+  | _ => false
+
+/-- 意味: ノード `n` の処理 `s` の文が残す、テーブル `w` の版の名前。 -/
+def versionsLeft (n : String) (s : Tree.Stage) (w : String) : List String := ((s.every n).filter fun x => writtenTable n x == w).map (·.name)
+
+/-- 意味: ノード `n` の処理 `s` の、どの場合のどの文も、テーブル `w` に、`w` から計算しない行を加えるだけか、`w` を読まないこと。 -/
+def addsOnly (n : String) (s : Tree.Stage) (w : String) : Bool :=
+  let own := w :: versionsLeft n s w
+  (s.every n).all fun x => if writtenTable n x == w then appends own x else !(namedIn x).any own.contains
+
+/-- 意味: ノード `n` の処理 `s` のどれかの文が、テーブル `w` を、同じノードの文が書いた後に読むこと。読んだ行によらない行を加えるだけの文は、数えない。 -/
+def readsBack (n : String) (s : Tree.Stage) (w : String) : Bool :=
+  let after := versionsLeft n s w
+  (s.every n).any fun x => !(writtenTable n x == w && appends (w :: after) x) && (namedIn x).any after.contains
 
 /-- 意味: 文 1 つと、その読む名前。文に条件があれば、条件の値と、文の直前の版の名前も含む。 -/
 structure Reading where

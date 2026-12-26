@@ -1283,10 +1283,13 @@ def assumptionScope (i : Input) (row : AssumptionRow) : Option String :=
 def statedBy (i : Input) (name : String) : List String :=
   (i.system.propositions.filter fun p => p.assumptions.any (·.toString == name)).map (·.id)
 
-/-- 意味: 作成者の前提が対象とするテーブルのうち、内容を持ち越すもの。その前提は、これらのテーブルに実行の前からある行について述べる。対象の
+/-- 意味: 渡された変換の入力 `t` に、どれかのノードの前後の文が書くこと。例: 監査の記録のテーブル。 -/
+def writesInput (d : Translate.Delivered) (t : String) : Bool := d.nodes.any fun n => !(Translate.versionsLeft n.name n.source t).isEmpty
+
+/-- 意味: 作成者の前提が対象とするテーブルのうち、内容を持ち越すものと、パイプラインの文が書く入力。その前提は、これらのテーブルに実行の前からある行について述べる。対象の
 テーブルに限らず、上流のものも入る。 -/
 def stateTables (i : Input) (row : AssumptionRow) : List String :=
-  if row.origin = some .author then row.declared.filter fun t => i.model.states.any (·.table == t) else []
+  if row.origin = some .author then row.declared.filter fun t => i.model.states.any (·.table == t) || writesInput i.translation t else []
 
 /-- 意味: まとめに載る命題 1 件。範囲と、使う前提のうち「実行の前の行」についてのもの（`about` に入るもの）の名前。 -/
 def coveringJson (about : List (String × Digest)) (x : CoveringRow) : Json :=

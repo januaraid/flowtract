@@ -1066,12 +1066,15 @@ def assignedDefault (items : List (Expr × RawValue)) : List String := items.fil
   | (.col c _, .inl _) => some c.name
   | _ => none
 
-/-- 意味: 前からあるテーブルの列 `cols` の既定の値を使ったとき、それが作成の文の書いたものであることを、外で確かめることに加える。スクリプトの
-中で作られたテーブルでは、何も加えない。 -/
+/-- 意味: 前からあるテーブルの列 `cols` の既定の値を使ったとき、それが作成の文の書いたものであることを、外で確かめることに加える。対象のほかの、宣言された
+テーブルでは、既定の値が無いことを加える。スクリプトの中で作られたテーブルでは、何も加えない。 -/
 def Scope.relies (s : Scope) (x : ScopeTable) (cols : List String) : Scope :=
   if x.made || cols.isEmpty then s
-  else { s with notes := s.notes ++ ["If the table " ++ x.name ++ " is there before the run, the default values of its columns " ++ ", ".intercalate cols ++
-    " are those that the statements creating it write, and there is none where they write none."] }
+  else { s with notes := s.notes ++ [if x.name ≠ s.target then
+      "No default value is set for these columns of the table " ++ x.name ++ ", to which a statement around the query gives no value: " ++ ", ".intercalate cols ++
+        ". Flowtract takes it that NULL is written there; the declaration of a table does not say whether a column has a default value."
+    else "If the table " ++ x.name ++ " is there before the run, the default values of its columns " ++ ", ".intercalate cols ++
+      " are those that the statements creating it write, and there is none where they write none."] }
 
 /-- 意味: 新しい行に値を与える列の並びを確かめる。同じ列が 2 度なく、どれもテーブルの列で、値の型が列の型と同じであること。書かれていない列と、
 DEFAULT と書かれた列には、既定の値を置く。それが分からなければ断る。 -/

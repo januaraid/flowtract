@@ -74,9 +74,19 @@ reading_phrase pcWritable (t : Schema.Table) : "宣言{t}のテーブルを文�
 reading_phrase pcBesideFree (ts : List Schema.Table) (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルの宣言（{ts}にあるもの）を、どれも文から書けることの確認（書けなければ止まる理由）" := Translate.besideFree ts n
 reading_phrase pcAppends (own : List String) (x : Tree.Node) : "{x}が、{own}のどれかに、それを読まずに求めた行を加えるだけの文かどうか" := Translate.appends own x
 reading_phrase pcOnlyAppends (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := d.onlyAppends w
-reading_phrase pcKeepsBeside (d : Translate.Done) (t : Tree.ScopeTable) : "{d}のどのスクリプトの後にも、{t}が、宣言された列と制限のまま残るかどうか" := d.keepsBeside t
-reading_phrase pcBesideText (ds : List Translate.Done) (d : Translate.Done) (w : String) : "{d}の前後の文が書くほかのテーブル{w}のために、変換を断る理由の文（読み終えたノード：{ds}、無ければ値なし）" := Translate.besideText? ds d w
-reading_phrase pcBesideFault (ds : List Translate.Done) : "ノード{ds}の前後の文が書くほかのテーブルのために、変換を断る理由（無ければ値なし）" := Translate.besideFault? ds
+reading_phrase pcKeepsBeside (d : Translate.Done) (t : Tree.ScopeTable) : "{d}のどのスクリプトの後にも、{t}が、宣言された列と制限のまま残り、既定の値も付いていないかどうか" := d.keepsBeside t
+reading_phrase pcVersionsLeft (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}の文が残す、テーブル{w}の版の名前の一覧" := Translate.versionsLeft n s w
+reading_phrase pcAddsOnly (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := Translate.addsOnly n s w
+reading_phrase pcReadsBack (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどれかの文が、同じノードの文が書いた後のテーブル{w}を読むかどうか"
+  note "読んだ行によらない行を加えるだけの文は、数えない。" := Translate.readsBack n s w
+reading_phrase pcWritesTo (n : Adapter.RawNode) (w : String) : "{n}の SQL の文字列に、テーブル{w}を書く文があるかどうか"
+  note "ノードの種別と実行の種類を問わず、どの SQL も見る。文字列から見つけられない書き込みは、含まない。" := n.writesTo w
+reading_phrase pcAloneText (w : String) : "実行の間にほかの誰もテーブル{w}を書かず、行と値が実行するアカウントから隠されていないという、外部で確認する前提の文" := Translate.aloneText w
+reading_phrase pcReplaceableText (w : String) : "テーブル{w}が前から在れば、置き換えられるものであるという、外部で確認する前提の文" := Translate.replaceableText w
+reading_phrase pcBesideNotes (n : Adapter.RawNode) (s : Tree.Stage) (ss : List Tree.Scope) :
+    "{n}の前後の文が書くほかのテーブルについて、外部で確認する前提の文の一覧（処理：{s}、スクリプトの後に見えるもの：{ss}）" := Translate.besideNotes n s ss
+reading_phrase pcBesideText (ns : List Adapter.RawNode) (ds : List Translate.Done) (d : Translate.Done) (w : String) : "{d}の前後の文が書くほかのテーブル{w}のために、変換を断る理由の文（プロジェクトのノード：{ns}、読み終えたノード：{ds}、無ければ値なし）" := Translate.besideText? ns ds d w
+reading_phrase pcBesideFault (ns : List Adapter.RawNode) (ds : List Translate.Done) : "ノード{ds}の前後の文が書くほかのテーブルのために、変換を断る理由（プロジェクトのノード：{ns}、無ければ値なし）" := Translate.besideFault? ns ds
 reading_phrase pcRawBeside (n : Adapter.RawNode) : "{n}の前後の文が書く、プロジェクトのどのノードも作らないテーブルの名前" := n.beside
 reading_phrase pcStartNames (moved deps : List String) :
     "依存先{deps}について、スクリプトの前に分かっている名前（増分更新で内容の変わったノード：{moved}）"

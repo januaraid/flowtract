@@ -296,13 +296,15 @@ def spelled (a b : String) : List DeclareRefusal :=
 /-- 意味: 契約が述べる手続きの名前。契約が、スクリプトの呼び出す手続きの効果を述べていなければ「なし」。 -/
 def _root_.Flowtract.Translate.ContractDecl.procedure? (c : ContractDecl) : Option String := (c.effect.map (·.statement)).filter fun s => (routine? s).isSome
 
-/-- One contract and the ones after it. -/
+/-- One contract and the ones after it. A temporary function is found by its code as well (`Tree.Decls.codeCall`), so that two contracts about one name, with different code,
+are told apart. -/
 def clash (c c' : ContractDecl) : List DeclareRefusal :=
   let same := fold c.callee.fn = fold c'.callee.fn
   let sameModel := c.callee.model.map fold = c'.callee.model.map fold
   (if c.callee = c'.callee then [.callee c.callee.fn] else []) ++
   (if same ∧ sameModel ∧ c.inputs.map fold = c'.inputs.map fold ∧
-      (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold else c.form.input = c'.form.input)
+      (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold else c.form.input = c'.form.input) ∧
+      ¬(isTempFunction c.callee.fn = true ∧ c.callee.variant ≠ c'.callee.variant)
     then [.twice c.callee.fn] else []) ++
   spelled c.callee.fn c'.callee.fn ++
   (if same ∧ (kindOf c.form ≠ kindOf c'.form ∨ c.callee.model.isSome ≠ c'.callee.model.isSome ∨ (tablesOf c.form).length ≠ (tablesOf c'.form).length)
