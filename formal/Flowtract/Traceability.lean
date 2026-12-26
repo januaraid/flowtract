@@ -1046,7 +1046,7 @@ def requirements : List Entry := [
           technical := [
             "この条件が求めるのは、空でなく、`;` が無く、引用符、注釈、括弧が文字列の中で閉じていることである（Lex.standsAlone）。そのとき、文全体の部分（語、文字列、記号など）は、前の部分、文字列の部分、後の部分をこの順につないだものになる（stands_alone）。前後の文字が、文字列の端の部分とつながって一つの部分にならないことを仮定する。",
             "モデルの文にも同じ文字列が入る場所（更新の条件、キーなど）では、これだけを求める。括弧に囲まれていない場所では、`x when matched then delete` のように、書き込まれた場所より先まで効く文字列もありうるが、モデルの文も同じ文字列を持つ。モデルの文に入れない場所（`OPTIONS`、契約、権限）では、一つの値、型、名前、参照先であることも求める。",
-            .heading "Dataform", "uniqueKey、where、updatePartitionFilter、incrementalPredicates、partitionBy、clusterBy、additionalOptions。where と updatePartitionFilter は、ツールが直後に書く改行と合わせて調べるので、末尾に注釈があってもよい。",
+            .heading "Dataform", "uniqueKey、where、updatePartitionFilter、incrementalPredicates、partitionBy、clusterBy、additionalOptions。where と updatePartitionFilter は、ツールが直後に書く改行と合わせて調べるので、末尾に注釈があってもよい。additionalOptions では、そのオプションが受け付ける種類の値であることも求める（optionFits）。",
             .heading "dbt", "unique_key、predicates、incremental_predicates、partitions、merge_update_columns、OPTIONS に書かれる 8 つの設定、強制される契約の列の名前と型と制約、grants の役割と相手、関数の引数の名前と型・結果の型・本体・Python の関数の設定（契約だけで扱う関数でも）。契約の名前と型は、ビューでも調べる。dbt が、確認の問い合わせに書くからである。"]
           limits := [.list [
             "渡された変換の、依存閉包のノードについての命題（step_texts）が述べるのは、Dataform の uniqueKey から additionalOptions までと、dbt の更新の宣言、強制される契約の列の名前と型、OPTIONS に書かれる設定、関数である。制約と grants については、要素ごとの命題だけが述べる。",

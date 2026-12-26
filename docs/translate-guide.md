@@ -348,7 +348,8 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   影響しない文は読み飛ばし、`outsidePremises` に挙げる。
   - `GRANT`: 役割 `roles/bigquery.` の `dataViewer`・`dataEditor`・`dataOwner`・`metadataViewer`。データセットかプロジェクトへの `user`。プロジェクトへの `jobUser`・`readSessionUser`・`connectionUser`・`connectionAdmin`・`resourceViewer`・`resourceEditor`・`resourceAdmin`・`studioUser`。組織かプロジェクトが定義した役割（`projects/…/roles/…`・`organizations/…/roles/…`）。
     定義した役割については、見える行と値を変える権限を持たないことも、外で確認する前提として挙げる。確認する権限の名前は、その前提と、役割を断る理由の中に、すべて書かれている。
-  - 設定: `description`・`friendly_name`・`labels`（列では `description` だけ）と、テーブルの `enable_change_history`。`enable_change_history` を TRUE にする文には、最近ストリーミングで書き込まれた行が無いという前提も加わる。
+  - 設定: `description`・`friendly_name`・`labels`（列では `description` だけ）と、テーブルの `enable_change_history`。`enable_change_history` を TRUE にする文には、最近ストリーミングで書き込まれた行が無いという前提も加わる。 値は、その設定が受け付ける種類の定数でなければ断る（`description=5` など。BigQuery は、どの実行でもその文を拒む）。CREATE TABLE の設定と `partition_expiration_days` も同じ。
+  - 整数の範囲による分割: `PARTITION BY RANGE_BUCKET(列, GENERATE_ARRAY(始まり, 終わり, 幅))`。幅が 0 以下のもの、終わりが始まり以下のもの、10,000 を超える範囲になるものは断る。境目を数で書いていなければ（スクリプトの変数など）、それが正しいことを、外で確認する前提として挙げる。
   - 文の成功（対象が在ること、権限、ラベルなどの値を BigQuery が受け付けること）は、検証の正常実行の保証に含まれない。
   - 前提には、文が言うこと（役割と相手、設定の名前と値、列）と対象を添える。長い名前と値は縮め、7 つ目からは数だけを書き、既定の値の式、列の型、定数でない値は `…` と書く。何かを省いたときは、`shortened` と、文の場所を添える。
     場所は、成果物が与える SQL の 1 つ（前処理、後処理、操作の `queries`、dbt の hook など。どれの何番目かを書く。空白だけの SQL は数えない）の中の行と、行の中の文字の位置で、どちらも 1 から数える。dbt の hook では、`{{ this }}` などを名前に置き換えた後の文字列で数える。

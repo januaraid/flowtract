@@ -165,7 +165,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
   case h_7 =>
     intro r h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht))
+    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht)))
   case h_8 => exact functionOf_noted
   case h_11 => exact retains_notCovered
   case h_12 =>

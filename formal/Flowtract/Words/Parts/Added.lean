@@ -223,6 +223,7 @@ reading_phrase nwHeldIn (t : Tree.Ty) : "型{t}の変数の値を、変数のテ
 reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式" := Tree.heldValue t e
 reading_phrase nwVarTaken (v : Tree.ScopeVar) (m : Proto.Msg) : "{v}のテーブルの値{m}から、変数の値を取り出す式" := v.taken m
 reading_phrase nwDemandsFilter (os : List Tree.RawOption) : "新しいテーブルのオプション{os}が、パーティションの列で絞らない問い合わせを断るようにするかどうか" := Tree.demandsFilter os
+reading_phrase nwRangeNotes (c : Tree.RawTable) : "新しいテーブル{c}の分割の境目が数で書かれていないとき、外部で確認する前提の文の一覧（数で書かれていれば空）" := Tree.rangeNotes c
 reading_phrase nwExpiryNotes (c : Tree.RawTable) : "期限の付いた新しいテーブル{c}について、外部で確認する前提の文の一覧（期限が無ければ空）" := Tree.expiryNotes c
 reading_phrase nwWithEach (i : Tree.Scan) (cs : List (Tree.Col × Tree.Expr)) : "{i}の行に、列と式{cs}を 1 つずつ加える走査" := Tree.Scan.withEach i cs
 reading_phrase nwOnDropped (b : Tree.ColId) (i : Tree.Scan) (es : List Tree.Expr) : "{i}の行をすべて落とす条件のもとで、式{es}を計算する問い合わせの並び（使ってよい列の番号：{b}）"
@@ -407,6 +408,7 @@ reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、1 つの
 reading_phrase nwWritesInput (d : Translate.Delivered) (t : String) : "{d}のどれかのノードの前後の文が、入力のテーブル{t}を書くかどうか" := Verify.writesInput d t
 reading_phrase nwRowsVisibleOf (d : Translate.Delivered) : "{d}に要る、行と値が隠されていないという前提（要らなければ空）" := Verify.rowsVisibleOf d
 reading_noun nwJaExistingSchema : "前からあるテーブルの期待する列についての、日英の定型文" := Verify.ReportJa.existingSchemaTemplate
+reading_noun nwJaRange : "境目を数で書いていない範囲で分割するテーブルについての、日英の定型文" := Verify.ReportJa.rangeTemplate
 reading_noun nwJaExpiry : "期限の付いたテーブルについての、日英の定型文" := Verify.ReportJa.expiryTemplate
 reading_noun nwJaExpiredRows : "期限で消える行がある実行の文脈についての、日英の定型文" := Verify.ReportJa.expiredRowsTemplate
 reading_noun nwJaExecutionContext : "反例の実行時の文脈の文の日本語" := Verify.ReportJa.executionContextJa
