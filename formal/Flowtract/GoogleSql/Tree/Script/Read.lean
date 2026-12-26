@@ -1957,12 +1957,10 @@ def namedType? (m : Msg) : Option Ty := do
 `DateTimestampPart`: 1 YEAR, 2 MONTH, 3 DAY, 7 HOUR. The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
 
 意味: 分割の式が、BigQuery の文書にある形のどれかで、列の型もそのとおりであること。DATE の列、`DATE(TIMESTAMP か DATETIME の列)`、`DATE_TRUNC(DATE の列, 月か年)`、
-`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。書き入れたタイムゾーン（`partitionZone`）は除いて見る。 -/
+`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。解析器の答えのままの式について言う（`partitionReasons`）。 -/
 def partitionForm (m : Msg) : Bool :=
   let unit (p : Msg) (us : List Int) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with | some [.int i] => us.contains i | _ => false
-  -- the zone of partitions, which is written in as the last argument (`partitionZone`)
-  let call := (hoursFromNow.call? m).map fun (f, xs) => (f, if xs.getLast? = some (textMsg partitionZone) then xs.dropLast else xs)
-  match namedType? m, call with
+  match namedType? m, hoursFromNow.call? m with
   | some t, _ => t == .simple "DATE"
   | _, some ("GoogleSQL:date", [c]) => [some (.simple "TIMESTAMP"), some (.simple "DATETIME")].contains (namedType? c)
   | _, some ("GoogleSQL:date_trunc", [c, p]) => namedType? c == some (.simple "DATE") && unit p [1, 2]
@@ -1985,12 +1983,10 @@ def keyReasons (c : RawTable) : List ReadRefusal :=
     (if unenforced.getD false && os.isEmpty then [] else [.value "script" "PRIMARY KEY" "a key without NOT ENFORCED, which BigQuery refuses, or with options" "PRIMARY KEY … NOT ENFORCED"]) ++
       ((keyColumnFault? (c.1.2.2.1.map fun (d : RawColumn) => (d.1, d.2.1.sql?)) names).toList.map fun why => .value "script" "PRIMARY KEY" why keyUsable)
 
-/-- 意味: 新しいテーブルの分割とクラスタ化を、列の型と数から断る理由。2 つ以上の分割の式、文書に無い分割の式（`partitionForm`）、4 つを超えるクラスタ化の列、列の名前でないか、
+/-- 意味: 新しいテーブルの分割とクラスタ化を、列の型と数から断る理由。2 つ以上の分割の式、4 つを超えるクラスタ化の列、列の名前でないか、
 クラスタ化に使えない型のもの。 -/
 def layoutReasons (c : RawTable) : List ReadRefusal :=
-  (if c.2.2.1.length ≤ 1 && c.2.2.1.all (partitionForm ·.msg) then [] else
-    [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
-      "a DATE column, DATE of a TIMESTAMP or DATETIME column, DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC of a column of that type by a documented unit, RANGE_BUCKET of an INT64 column"]) ++
+  (if c.2.2.1.length ≤ 1 then [] else [.value "script" "PARTITION BY" "more than one expression, which BigQuery refuses" "one expression"]) ++
   (if c.2.2.2.1.length ≤ 4 then [] else [.value "script" "CLUSTER BY" "more than 4 columns, which BigQuery refuses" "at most 4 columns"]) ++
   if c.2.2.2.1.all fun k => (namedType? k.msg).any clusterable then [] else
     [.value "script" "CLUSTER BY" "something else than a column, or a column of a type that BigQuery does not cluster by"
@@ -3271,7 +3267,7 @@ def Env.withVariables (env : Env) : Env :=
 /-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。 -/
 def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
   let p := s.placed it.sql m
-  withReasons (constantReasons it.sql p ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
+  withReasons ((constantReasons it.sql p ++ foldedReasons it.sql p) ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
     (((rawRule env).parse (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).1).map (·, (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).2))
 
 /-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made. A field of a STRUCT gets the name of the variable that is
@@ -3791,7 +3787,7 @@ constants. A comparison with a column of the source is no filter.
 
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
 MERGE では、`ON` が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
-句があるのは、ソースがテーブルを読むときに限る。 -/
+句があるのは、ソースの行が、FROM で読んだテーブルのものであるとき（`Scan.fromTable`）に限る。 -/
 def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
   let by_ (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && some c.name.toLower == key.map (·.toLower)
   match d with
@@ -3803,7 +3799,7 @@ def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
       | _ => false
     (never || by_ on) && cs.all fun c => match c.side with
       | .both => !never
-      | .source => never || s.mentions.any (!Core.isVariable ·)
+      | .source => never || s.fromTable []
       | .target => by_ c.cond
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/
@@ -3859,6 +3855,15 @@ def undeclarableReasons (m : Msg) : List ReadRefusal :=
   if tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedColumnDefaultValueProto" && tally (fun _ => false) own x != 0) m == 0 then [] else
     [.value "script" "the default value" "of a column, with a function that is not built in: BigQuery refuses it at every run" "a constant or one of the functions that a default value can have"]
 
+/-- The zone of partitions is written into the expression before it is read (`partitionZone`), so that only the answer as it came shows whether the author wrote one. BigQuery refuses
+`DATE(ts, 'UTC')` and `TIMESTAMP_TRUNC(ts, DAY, 'UTC')` in `PARTITION BY` (observed 2026-12-26).
+
+意味: 解析した文 `m` がテーブルを作り、その分割の式が BigQuery の文書にある形（`partitionForm`）でなければ、断る理由。 -/
+def partitionReasons (m : Msg) : List ReadRefusal :=
+  if tally (fun _ => false) (fun x => createTableTypes.contains x.type && !(msgsOf "partition_by_list" x).all partitionForm) m == 0 then [] else
+    [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
+      "a DATE column, DATE of a TIMESTAMP or DATETIME column, DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC of a column of that type by a documented unit, RANGE_BUCKET of an INT64 column; without a time zone"]
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
@@ -3867,7 +3872,7 @@ def undeclarableReasons (m : Msg) : List ReadRefusal :=
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ undeclarableReasons m)))) <| if hidesFlag m then
+  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ (undeclarableReasons m ++ partitionReasons m))))) <| if hidesFlag m then
     refuse (.value "script" "a name" "a column with a name that Flowtract uses itself: a column of a table whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_, or a column or a field of a STRUCT that is a parameter of EXECUTE IMMEDIATE and has no name of its own"
       "another name for the column of the table; a name for the parameter, as in SELECT @p AS q")
   else if (s.momentsAfter m).any (·.length > 1) then

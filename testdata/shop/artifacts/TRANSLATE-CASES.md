@@ -119,6 +119,11 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/folded-safe-cast-host-zone.json` | The filter of mart.valid_orders asks whether a SAFE_CAST to TIMESTAMP of a text with a host-style time zone name is NULL (the analyzer folds the cast). | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-cast-chain-to-int64.json` | mart.valid_orders outputs an INT64 made by a chain of SAFE_CASTs through TIMESTAMP and STRING, with a host-style time zone name. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-cast-to-bool.json` | The filter of mart.valid_orders is an explicit cast of a text to BOOL, which the analyzer folds to a literal: one cast of a plain constant, a form that is accepted. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/folded-long-fraction.json` | mart.valid_orders outputs a SAFE_CAST to TIMESTAMP of a text with nine digits after the point of the second. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-long-fraction-array.json` | The filter of mart.valid_orders reads an array of DATETIME of which one text has seven digits after the point of the second. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-numeric-exponent.json` | mart.valid_orders outputs a SAFE_CAST to NUMERIC of 5e-10, written as a text. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-numeric-exponent-number.json` | mart.valid_orders outputs a cast to NUMERIC of the number 5e-10. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-values-that-agree.json` | mart.valid_orders outputs constants computed from texts that the model reads as the analyzer does. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/cast-format-time-zone.json` | mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/system-time-as-of.json` | mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time; the project declares no such version. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/timestamp-literal-factory-zone.json` | The filter of mart.valid_orders asks whether a TIMESTAMP literal with the zone name Factory is NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
@@ -152,6 +157,12 @@ mart.op_customer_snapshot, which creates its table itself.
 | `dataform/create-partitioned-by-date-year.json` | The operation creates a table partitioned by the year of a DATE column. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
 | `dataform/create-partitioned-by-integer-range.json` | The operation creates a table partitioned by a range of an INT64 column. | `flowtract-fixture.mart.op_customer_snapshot` | delivered (0) |
 | `dataform/create-partitioned-by-timestamp-minute.json` | The operation creates a table partitioned by the minute, which is no unit of partitions. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/create-partitioned-by-date-in-utc.json` | The operation creates a table partitioned with a time zone, which BigQuery refuses. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/partition-by-date-in-utc.json` | The same expression in the settings of mart.valid_orders. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/partition-by-date-in-utc-before-statement.json` | The same with a statement before the query. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/create-partitioned-by-timestamp-day-in-utc.json` | The operation creates a table partitioned with a time zone, which BigQuery refuses. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/partition-by-timestamp-day-in-utc.json` | The same expression in the settings of mart.valid_orders. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/partition-by-timestamp-day-in-utc-before-statement.json` | The same with a statement before the query. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/create-not-null-array.json` | The operation creates a table with NOT NULL on an ARRAY column. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
 | `dataform/create-not-null-array-field.json` | The same on an ARRAY field of a STRUCT. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
 | `dataform/create-duplicate-column.json` | The query of the operation has two columns whose names differ in letter case only. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |

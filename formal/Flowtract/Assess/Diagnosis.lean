@@ -285,7 +285,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   -- a contract is there and does not help: the conversion takes no call with `SAFE.` under a contract
   | .call n form => if D.externs.any (·.name = n) && (form.splitOn "written with SAFE.").length > 1 then .matter .safeCall else Walk.ofCalled D n
   | .external form n => if form = "model" then .matter .missingContract else Walk.ofCalled D n
-  | .constant _ => .matter .constantForm
+  | .constant _ | .folded _ => .matter .constantForm
   | .spelled .. | .written .. => .matter .spelling
   | .types _ => .matter .typeOperation
   | .arguments .. | .ordered _ => .matter .contractMismatch
@@ -786,19 +786,19 @@ inductive Progress (α : Type) where
 
 /-- 意味: 解析器が知らない行ごとの関数があるとき、それを仮に宣言してもう一度解析を求め、文のほかの所に
 ある妨げを調べる（`Provisional`）。`id` は元の要求の識別名、`why` は元の拒否。解析できなければ、字面から
-分かることだけを答える。 -/
+分かることだけを答える。設定からテーブルを作る文ではなく、クエリ `sql` だけを調べる。設定の誤りが、クエリの妨げを隠さないためである。 -/
 def lookBehind (made : List String) (p : Project) (pool : Pool) (node : String) (tables : List Schema.Table) (part : Part)
-    (sql sent : String) (reads : List String) (id : String) (why : List Obstacle) :
+    (sql : String) (reads : List String) (id : String) (why : List Obstacle) :
     (fuel : Nat) → List Provisional.Declared → Option (List Provisional.Declared) → Progress PartReport
   | fuel + 1, _, some ds =>
     let id' := id ++ "/provisional/" ++ toString fuel
     let giveUp := unanalysed made p.contracts part sql reads
       (why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail))
     match answer p pool node id' .analyze with
-    | .ok (some (m, _)) => .done (lookedBehind (Translate.treeDecls (p.visible tables) p.contracts) part sent reads why ds m)
-    | .error s => lookBehind made p pool node tables part sql sent reads id why fuel ds (Provisional.next ds (unknownScalar? s))
+    | .ok (some (m, _)) => .done (lookedBehind (Translate.treeDecls (p.visible tables) p.contracts) part sql reads why ds m)
+    | .error s => lookBehind made p pool node tables part sql reads id why fuel ds (Provisional.next ds (unknownScalar? s))
     | .ok none =>
-      match Provisional.request tables p.contracts sent ds with
+      match Provisional.request tables p.contracts sql ds with
       | .error _ => .done giveUp
       | .ok m =>
         match Translate.encodeRequest p.descriptors id' .analyze m with
@@ -807,13 +807,18 @@ def lookBehind (made : List String) (p : Project) (pool : Pool) (node : String) 
   | _, tried, _ => .done (unanalysed made p.contracts part sql reads
       (why ++ (tried.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)))
 
-/-- 意味: ノードの設定からテーブルを作る文の全体が断られたとき、クエリだけの解析を求める。クエリも断られれば、妨げはクエリのものである。断られなければ、妨げは設定か出力の列の名前に
+/-- 意味: ノードの設定からテーブルを作る文の全体を解析器が拒否したとき（道具の失敗や、上限によるものではないとき）、クエリだけの解析を求める。クエリも断られれば、妨げはクエリのものである。ただし、クエリが知らない関数のために断られれば、文の全体が断られたのは別の理由なので、
+どちらの理由も挙げ、その関数を仮に宣言して調べる（`lookBehind`）。断られなければ、妨げは設定か出力の列の名前に
 あり、`why` をそう述べる。クエリの使うもの、読むテーブル、出力の列は、クエリだけの答えから分かる。 -/
 def queryAlone (made : List String) (p : Project) (pool : Pool) (node : String) (tables : List Schema.Table) (part : Part) (sql : String) (reads : List String) (id : String) (why : List Obstacle) :
     Progress PartReport :=
   let setting := why.map fun o => { o with detail := "the analyzer accepts the query of this node, and refuses the statement that Flowtract writes around it as the tool does (CREATE … AS, with the clauses, the columns and the options from the settings of the node). The reason is in the settings, or in a name of an output column: " ++ o.detail }
   match answer p pool node id .analyze with
-  | .error s => .done (unanalysed made p.contracts part sql reads (ofAnswerStop part s))
+  | .error s =>
+    let own := ofAnswerStop part s
+    match unknownScalar? s with
+    | some path => lookBehind made p pool node tables part sql reads id (why ++ own) Provisional.attempts [] (Provisional.next [] (some path))
+    | none => .done (unanalysed made p.contracts part sql reads (if own.any (·.feature == .matter .rejected) then own else why ++ own))
   | .ok (some (m, _)) =>
     let r := analysed (Translate.treeDecls (p.visible tables) p.contracts) part node sql reads m
     .done { r with converted := false, obstacles := setting ++ r.obstacles }
@@ -874,8 +879,8 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
         | .error s =>
           let why := ofAnswerStop part s
           match unknownScalar? s with
-          | none => if sent == sql then .done (unanalysed made p.contracts part sql reads why) else queryAlone made p pool n.name tables part sql reads (id ++ "/query") why
-          | some path => lookBehind made p pool n.name tables part sql sent reads id why Provisional.attempts []
+          | none => if sent == sql || !why.any (·.feature == .matter .rejected) then .done (unanalysed made p.contracts part sql reads why) else queryAlone made p pool n.name tables part sql reads (id ++ "/query") why
+          | some path => lookBehind made p pool n.name tables part sql reads id why Provisional.attempts []
               (Provisional.next [] (some path))
         | .ok (some (m, _)) => .done (analysed (Translate.treeDecls (p.visible tables) p.contracts) part n.name sent reads m)
         | .ok none =>

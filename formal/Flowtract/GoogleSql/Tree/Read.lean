@@ -1,7 +1,7 @@
 import Flowtract.GoogleSql.Tree.ArrayOn
 import Flowtract.GoogleSql.Tree.Grouping
 import Flowtract.GoogleSql.Tree.WithExpr
-import Flowtract.GoogleSql.Tree.Constant
+import Flowtract.GoogleSql.Tree.Folded
 import Flowtract.GoogleSql.Tree.Named
 import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.Signed
@@ -1310,7 +1310,7 @@ theorem completed_ok {env : Env} {m : Msg} {x : V Stmt} {s : Stmt} : completed e
 
 /-- 意味: 解析器の答えを読む。読めなければ、断る理由のすべて。 -/
 def read (env : Env) (sql : String) (m : Msg) : V Stmt :=
-  withReasons (constantReasons sql m ++ (nameReasons env.spelling sql m ++ (timeReasons sql m ++ tableReasons sql m))) (completed env (unplaced m) ((answerRule env).parse (unplaced m)))
+  withReasons ((constantReasons sql m ++ foldedReasons sql m) ++ (nameReasons env.spelling sql m ++ (timeReasons sql m ++ tableReasons sql m))) (completed env (unplaced m) ((answerRule env).parse (unplaced m)))
 
 /-! ## What a statement delivers, also when it cannot be read -/
 
@@ -1343,7 +1343,7 @@ variable {env : Env} {sql sql' : String} {m m' : Msg} {s : Stmt}
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
 theorem read_constants (h : read env sql m = .ok s) : ∀ l ∈ literals m, PermittedConstant sql l :=
-  constants_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
+  constants_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1).1
 
 /-- 題名: 読めた答えの中の `STRUCT(…)` の中の定数は、型が書かれていて、文に STRUCT の型も書かれているなら、文の全体が受け入れる書き方をしている
 
@@ -1353,7 +1353,17 @@ theorem read_constants (h : read env sql m = .ok s) : ∀ l ∈ literals m, Perm
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
 theorem read_struct_constants (h : read env sql m = .ok s) : ∀ l ∈ structLiterals m, StructConstant sql l :=
-  struct_constants_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
+  struct_constants_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1).1
+
+/-- 題名: 読めた答えの中のどの定数の値も、モデルが同じ文字を読んだ値と違わないと分かっている
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_folded (h : read env sql m = .ok s) : ∀ l ∈ literals m, ValueAgrees sql l :=
+  folded_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1).2
 
 /-- 題名: 読めた答えの中の、宣言した外部の関数の呼び出しは、どれも宣言したとおりの名前で書かれている
 
