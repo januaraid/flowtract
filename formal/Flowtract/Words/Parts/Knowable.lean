@@ -80,6 +80,9 @@ reading_phrase knUnfitText (fs : List String) (ds : List Translate.Done) (x : Tr
 reading_phrase knFollows (ds : List Translate.Done) (x y : String × Tree.Need) : "テーブルと求めることの組{x}が、ノード{ds}の引き継ぎを 0 回以上たどって{y}に及ぶ" := Translate.Follows ds x y
 reading_phrase knTakenFault (fs : List String) (ds : List Translate.Done) : "ノード{ds}のどれかが、（ファイルから作るテーブル{fs}を含む）引き継ぐもののあるか、分割とクラスタ化が文の求めることに反する、パイプラインのテーブルを、LIKE、COPY、CLONE の元にしているときの、断る理由" note "無ければ値なし。" := Translate.takenFault? fs ds
 reading_phrase knTakenNote (s : String) (w : Bool) : "LIKE、COPY、CLONE の元{s}に、引き継ぐものが無いという前提の文（文が既定の丸め方を自分で書くか：{w}）" := Translate.takenNote s w
+reading_phrase knTakenColumnsNote (t : Schema.Table) : "LIKE、COPY、CLONE の元{t}の列が、宣言のとおりであるという前提の文" := Translate.takenColumnsNote t
+reading_phrase knUnlistedTaken (ds : List Translate.Done) (d : Translate.Done) : "ノード{d}が LIKE、COPY、CLONE の元にする宣言されたテーブルのうち、ノード{ds}のどれも作らず、行も読まないもの" := Translate.unlistedTaken ds d
+reading_names Flowtract.Translate.taken_columns : done => "変換したノード", d => "ノード", s => "元のテーブル", t => "元の宣言", e => "読むノード"
 reading_phrase knSplitMiddle (b : Bool) : "分割を引き継ぐ元のテーブルについての前提の文の、中ほど（日付か時刻での分割を求めるか：{b}）" := Translate.splitMiddle b
 reading_phrase knSplitNote (s : String) (b : Bool) : "分割を引き継ぐ元{s}が分割されているという前提の文（日付か時刻での分割を求めるか：{b}）" := Translate.splitNote s b
 reading_phrase knTakenPremises (ds : List Translate.Done) : "ノード{ds}の LIKE、COPY、CLONE の元のうち、どのノードも作らないものについての、ノードの名前と前提の文の一覧" := Translate.takenPremises ds

@@ -542,6 +542,8 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 
 /-- 題名: 渡された変換では、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものは、制限も、既定の値も、既定の丸め方も、絞り込みの必須化も引き継がせないと分かっている、パイプラインのノードのテーブルか、それが、外部で確認する前提に挙がっているテーブルである
 
+外の元の列は、どれかの文が読むテーブルとして入力の一覧に挙がるか、宣言のとおりであることが前提に挙がる。
+
 `done` は、変換を作った、読み終えたノードの並びである。それぞれが、送るスクリプトの最後に見える、見えない元とテーブルのすべてを持つ（`Finished`、`Kept`）。分割とクラスタ化に求めることは、`step_needs` が述べる。
 
 述べていないこと: ノードの成果物とスクリプトから読んだこと（`Done.leaves`）が、BigQuery のテーブルのとおりであること。
@@ -555,16 +557,19 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 * `ds` — 記述子
 * `done` — 読み終えたノードの並び
 * `e` — その 1 つ。例: `CREATE TABLE t LIKE s` を送るノード
-* `x` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか。文が元の分割とクラスタ化に求めることを挙げる組ではないもの -/
+* `x` — 元のテーブルと、新しいテーブルを作る文が既定の丸め方を自分で書くか。文が元の分割とクラスタ化に求めることを挙げる組ではないもの
+* `t` — 元のテーブルの宣言 -/
 theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ e ∈ done, ∀ x ∈ e.assumed, x.2.2 = [] → (∃ e' ∈ done, e'.makes x.1 = true ∧ ∀ e' ∈ done, e'.handsOn x.1 x.2.1 = none) ∨
-        ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (e.raw.name, takenNote x.1 x.2.1) ∈ d.statementPremises) := by
+        ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (e.raw.name, takenNote x.1 x.2.1) ∈ d.statementPremises ∧
+          ∀ t ∈ e.tables, t.table = x.1 → (∃ e' ∈ done, e'.uses t.table = true) ∨ (e.raw.name, takenColumnsNote t) ∈ d.statementPremises) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx hn => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx hn).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
+  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx hn).imp id fun ⟨a, b⟩ =>
+    ⟨a, hd.taken b, fun _ ht hk => (taken_columns he hx hn a ht hk).imp id fun h => hd.taken h⟩
 
 /-- 題名: 渡された変換では、文が、LIKE、COPY、CLONE の元の分割とクラスタ化に求めることに、引き継ぎをどれだけたどった先でも、パイプラインのノードのテーブルは反しない。先が、分割を求められる、パイプラインの外のテーブルなら、それが、外部で確認する前提に挙がっている
 

@@ -247,7 +247,7 @@ theorem passOver_assumed {s : Scope} {what name : String} {notes : List String} 
 
 /-- **An option that asks for a partitioning is not passed over.**
 
-題名: CREATE TABLE の文が、絞り込みの必須化か分割の期限を書くなら、作るテーブルの分割は、文かスクリプトの中のテーブルから分かっていて、その設定に合うか、元のテーブルに求めることとして、後で確かめるものに加わる
+題名: CREATE TABLE の文が、絞り込みの必須化か、NULL でない分割の期限を書くなら、作るテーブルの分割は、文かスクリプトの中のテーブルから分かっていて、その設定に合うか、元のテーブルに求めることとして、後で確かめるものに加わる
 
 後で確かめるものは、すべてのノードを読んだ後に、分割をもともと持つテーブルと比べる（`Translate.needs_sound`）。
 
