@@ -1,6 +1,6 @@
 import Flowtract.Schema.Nested
 import Flowtract.Obligation
-import Flowtract.Translate.Delivered
+import Flowtract.Translate.Interface
 import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.WrittenRun
 import Flowtract.GoogleSql.Core.ViewReads

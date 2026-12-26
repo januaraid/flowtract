@@ -88,6 +88,8 @@ reading_phrase pcVersionsLeft (n : String) (s : Tree.Stage) (w : String) : "ノ�
 reading_phrase pcAddsOnly (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := Translate.addsOnly n s w
 reading_phrase pcReadsBack (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどれかの文が、同じノードの文が書いた後のテーブル{w}を読むかどうか"
   note "読んだ行によらない行を加えるだけの文は、数えない。" := Translate.readsBack n s w
+reading_phrase pcRelies (n : String) (s : GoogleSql.Tree.Stage) (w : String) : "ノード{n}の処理{s}の翻訳が、テーブル{w}をほかの誰も書かないことによるかどうか"
+  note "書いた後の内容を後の文が読むか、条件の付いた文が、ほかの文の読んだ内容を残すとき、そうである。" := Translate.relies n s w
 reading_phrase pcAloneText (us : List String) (w : String) : "実行の間にほかの誰もテーブル{w}を書かず、行と値が実行するアカウントから隠されていないという、外部で確認する前提の文（実行するもののすべては成果物から分からない要素：{us}）" := Translate.aloneText us w
 reading_phrase pcConflictText (us : List String) (w : String) : "テーブル{w}の行を変える文が、同時の変更のために失敗しないという、外部で確認する前提の文（実行するもののすべては成果物から分からない要素：{us}）" := Translate.conflictText us w
 reading_phrase pcChangesRows (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の前からある行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesRows n s w
@@ -101,12 +103,12 @@ reading_phrase pcOfStatements (s : Tree.Stage) : "{s}が、文の並びかどう
 reading_phrase pcSaid (d : Translate.Done) : "{d}の前後の文が書くほかのテーブルについて外で確認することが、その記録にある（操作のほかの、文の並びを送るノードについて言う）" := d.Said
 reading_phrase pcLeavesOpen (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}の新しい内容を、後の文に渡さないかどうか" note "ほかの要素も書くテーブルの行を変える文は、写しだけを変える。" := d.leavesOpen w
 reading_phrase pcExpiringCopies (ws : List String) (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行（{ws}のテーブルの写しにも、同じ期限があるとする）" := Translate.expiringCopies ws ts
-reading_phrase pcScriptShared (w : Translate.Script) : "{w}が行を変えるテーブルのうち、プロジェクトのほかの要素も書くもの" := w.shared
+reading_phrase pcScriptShared (w : Translate.Script) : "{w}が行を変えるテーブルのうち、プロジェクトのほかの要素も書くか、ほかのノードが作りうるもの" := w.shared
 reading_phrase pcCopyName (w : String) : "テーブル{w}の行を変える文 1 つが、代わりに変える写しの名前" := Tree.copyName w
 reading_phrase pcToCopy (w n : String) : "名前{n}（{w}なら、その写しの名前）" := Tree.toCopy w n
 reading_phrase pcCommandTarget (c : Tree.Command) : "文{c}が行を変えるテーブル（無ければ値なし）" := c.target?
 reading_phrase pcOnCopies (ws : List String) (ps cs : List Tree.Command) : "文の並び{cs}の、{ws}のテーブルの行を変える文のそれぞれを、直前に作る写しを変えるものに替えたもの（次の文の一部である計算：{ps}）" := Tree.onCopies ws ps cs
-reading_phrase pcRawShared (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、プロジェクトのほかの要素も書くもの" := n.shared
+reading_phrase pcRawShared (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、プロジェクトのほかの要素も書くか、ほかのノードが作りうるもの" := n.shared
 reading_phrase pcRawUnlike (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、ほかの要素が、違う分割とクラスタ化の句で作り直すもの" := n.unlike
 reading_phrase pcRawUnseen (n : Adapter.RawNode) : "{n}のほかの要素のうち、実行するもののすべては成果物から分からないものの名前" := n.unseen
 reading_phrase pcWriterName (x : Adapter.Writer) : "{x}の名前" := x.name
@@ -119,8 +121,8 @@ reading_phrase pcWordsOf (s : String) : "文字列{s}の語の並び" note "注�
 reading_phrase pcWriterTexts (x : Adapter.Writer) : "{x}が送る SQL の文字列の並び" := x.texts
 reading_phrase pcNames (w : String) (ws : List Adapter.Word) : "語の並び{ws}が、テーブル{w}の名前を書いたものである"
   note "テーブルだけ、データセットから、プロジェクトからのどれでもよい。大文字と小文字、逆引用符の付け方、プロジェクトは問わない。" := Adapter.Names w ws
-reading_phrase pcOnlyRead (ws : List Adapter.Word) : "続く名前が、読むテーブルか、列や変数だと、前の語{ws}から分かるかどうか"
-  note "語は、名前に近い順に並ぶ。FROM、JOIN、SELECT などと、コンマ、括弧、等号などの後がそうである。DELETE FROM の後は、そうでない。" := Adapter.onlyRead ws
+reading_phrase pcOnlyRead (ws after : List Adapter.Word) : "前の語{ws}と後の語{after}の間の名前が、読まれるだけか、列や変数か、行を変えない文のものだと分かるかどうか"
+  note "前の語は、名前に近い順に並ぶ。FROM、JOIN、SELECT などと、コンマ、括弧、等号などの後がそうである。DELETE FROM の後は、そうでない。" := Adapter.onlyRead ws after
 reading_phrase pcWriterLayouts (x : Adapter.Writer) (w : String) : "{x}の、テーブル{w}を CREATE OR REPLACE TABLE で作り直す文が書く、分割とクラスタ化の句" := x.layouts w
 reading_phrase pcReadingWriters (r : Adapter.Reading) : "{r}の、成果物の要素のそれぞれが送る SQL" := r.writers
 reading_phrase pcWritersLooked (xs : List Adapter.Writer) (n : Adapter.RawNode) : "{n}の、前後の文が書くほかのテーブルをほかにだれが書くかの記録が、{xs}の文字列を調べたとおりである" := n.Looked xs

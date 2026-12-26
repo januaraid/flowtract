@@ -854,6 +854,13 @@ def changeJson (i : Input) (cx : Counterexample) : Json :=
   | some c => .obj [("keptRows", nat c.kept.length), ("added", rowsJson c.added), ("removed", rowsJson c.removed), ("text", .str changeText)]
   | none => .null
 
+/-- 意味: 反例の失敗が、Flowtract がスクリプトから計算したことの確認（`isGuess`）の失敗であるか。`some true` は、述べた原因がそれであること、`some false` は、データが原因を
+述べておらず、モデルにそうしたノードがあるので、そうかもしれないこと。値なしは、そうでないこと。 -/
+def Counterexample.ownCheck (cx : Counterexample) (m : Model) : Option Bool := match cx.shown, cx.reference, cx.cause with
+  | .failure _, .early, some c => if GoogleSql.Core.isGuess c.node then some true else none
+  | .failure _, .early, none => if m.nodes.any (GoogleSql.Core.isGuess ·.1) then some false else none
+  | _, _, _ => none
+
 /-- **The data of a counterexample as a document**: per declared input table the names of
 the columns of the value model and the rows; the days of the run and the answers of external processing it assumes;
 the presented outcome (the output table with the column names of the target, or the error with its place, if stated);
@@ -891,7 +898,10 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
             | none => .null),
           ("causeText", match cx.cause with
             | some _ => .null
-            | none => .str noCauseText)]),
+            | none => .str noCauseText),
+          ("ownCheck", match cx.ownCheck (cx.model i.model) with
+            | some b => .obj [("certain", .bool b), ("text", .str (ownCheckText b))]
+            | none => .null)]),
     ("evaluation", .obj [("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
       ("text", .str (referenceText cx.reference))]),
     ("authorNote", .obj [("text", .str cx.note),
@@ -1284,32 +1294,48 @@ def assumptionScope (i : Input) (row : AssumptionRow) : Option String :=
 def statedBy (i : Input) (name : String) : List String :=
   (i.system.propositions.filter fun p => p.assumptions.any (·.toString == name)).map (·.id)
 
-/-- 意味: 渡された変換の入力 `t`（読み取りの名前なら、その入力）に、どれかのノードの前後の文が書くこと。例: 監査の記録のテーブル。ほかの要素も書くテーブルでは、文は、その写しを変える。 -/
+/-- 意味: 渡された変換の入力 `t`（読み取りの名前なら、その入力。動く時点の過去の版なら、もとのテーブル）に、どれかのノードの前後の文が書くこと。例: 監査の記録のテーブル。ほかの要素も書くテーブルでは、文は、その写しを
+変える。決まった時点の過去の版は、書いても変わらないので、含まない。 -/
 def writesInput (d : Translate.Delivered) (t : String) : Bool :=
-  let w := Translate.inputNamed d.readings t
-  d.nodes.any fun n => [w, GoogleSql.Tree.copyName w].any fun x => !(Translate.versionsLeft n.name n.source x).isEmpty
+  let v := Translate.inputNamed d.readings t
+  let w := GoogleSql.Tree.current v
+  (v == w || v == w ++ String.ofList GoogleSql.Tree.pastMark) && d.nodes.any fun n => [w, GoogleSql.Tree.copyName w].any fun x => !(Translate.versionsLeft n.name n.source x).isEmpty
 
 /-- **The moments an assumption about a table can be about.**
 
-意味: 行についての前提が述べうる時点。`beforeRun` は、実行の文がまだ書いていない時点（実行の前からある行）、`afterWrite` は、同じ実行のより前の文が書いた後、`perhaps` は、閉包のほかのノードが
-書いた後か前かが分からない時点。 -/
+意味: 行についての前提が述べうる時点。`beforeRun` は、実行の文がまだ書いていない時点（実行の前からある行）、`afterWrite` は、同じ実行のより前の文が書いた後、`perhaps` は、プロジェクトのほかの要素が
+書いた後か前かが分からない時点、`version` は、書いた後か、そうかもしれない時点に、過去の版を読むこと。 -/
 inductive RowsAt where
   | beforeRun
   | afterWrite
   | perhaps
+  | version
   deriving DecidableEq, Repr
 
-/-- 意味: 渡された変換で、名前 `t` の指しうる読み取りの時点。`t` が読み取りの名前でも、入力でもなければ、実行の前だけ。 -/
-def rowsAt (d : Translate.Delivered) (t : String) : List RowsAt :=
+/-- 意味: 渡された変換で、名前 `t` の指しうる読み取りの、時点と、文の場所（`Translate.readerText`）。`t` が読み取りの名前でも、入力でもなければ、実行の前だけで、場所は空。 -/
+def readsAt (d : Translate.Delivered) (t : String) : List (RowsAt × String) :=
+  let v := Translate.inputNamed d.readings t
   match Translate.writtenBefore d.readings t with
-  | [] => [.beforeRun]
-  | ws => (ws.map fun w => if w.before then .afterWrite else if w.open? then .perhaps else .beforeRun).eraseDups
+  | [] => [(.beforeRun, "")]
+  | ws => (ws.map fun w =>
+      (if w.2.before || w.2.open? then if GoogleSql.Tree.current v != v then .version else if w.2.before then .afterWrite else .perhaps else .beforeRun, w.1)).eraseDups
+
+/-- 意味: `readsAt` の時点だけ。 -/
+def rowsAt (d : Translate.Delivered) (t : String) : List RowsAt := ((readsAt d t).map (·.1)).eraseDups
+
+/-- **The name of a table in the text for one moment.** One name can stand for a reading before a write and one after it, for example in the creation and in the update of a node: then the
+readings that are meant are named.
+
+意味: 時点 `k` についての文で、`t` を呼ぶ名前。`t` の読み取りの時点が 1 つなら、名前だけ。いくつかあれば、その時点の読み取りの場所を添える。例: `p.log.runs [query 2 of p.mart.m (update)]`。 -/
+def nameAt (d : Translate.Delivered) (k : RowsAt) (t : String) : String :=
+  if (rowsAt d t).length ≤ 1 then t else t ++ " [" ++ ", ".intercalate (((readsAt d t).filter (·.1 == k)).map (·.2)) ++ "]"
 
 /-- 意味: 時点ごとの、前提に添える文。 -/
 def RowsAt.text : RowsAt → String
   | .beforeRun => Translate.stateBeforeRunText
   | .afterWrite => Translate.stateAfterWriteText
   | .perhaps => Translate.statePerhapsWrittenText
+  | .version => Translate.statePastVersionText
 
 /-- 意味: 前提の述べる時点 `xs` と、時点ごとのテーブルから、添える文を作ったもの。時点が 1 つなら、その文だけ。いくつかあれば、文ごとに、それがどのテーブルについてのものかを先に言う。 -/
 def statesText : List (List String × RowsAt) → String
@@ -1321,9 +1347,10 @@ def statesText : List (List String × RowsAt) → String
 def stateTables (i : Input) (row : AssumptionRow) : List String :=
   if row.origin = some .author then row.declared.filter fun t => i.model.states.any (·.table == t) || writesInput i.translation t else []
 
-/-- 意味: `stateTables` のテーブルを、前提の述べうる時点ごとに分けたもの。時点がいくつかありうるテーブルは、そのどれにも入る。 -/
+/-- 意味: `stateTables` のテーブルを、前提の述べうる時点ごとに分けたもの。時点がいくつかありうるテーブルは、そのどれにも、文の場所を添えて入る（`nameAt`）。 -/
 def stateGroups (i : Input) (row : AssumptionRow) : List (List String × RowsAt) :=
-  ([RowsAt.beforeRun, .afterWrite, .perhaps].map fun k => ((stateTables i row).filter fun t => (rowsAt i.translation t).contains k, k)).filter fun x => !x.1.isEmpty
+  ([RowsAt.beforeRun, .afterWrite, .perhaps, .version].map fun k =>
+    (((stateTables i row).filter fun t => (rowsAt i.translation t).contains k).map (nameAt i.translation k), k)).filter fun x => !x.1.isEmpty
 
 /-- 意味: `stateTables` があるときに、前提に添える文。どの時点の行についての前提かを、時点ごとに、テーブルを挙げて述べる。 -/
 def stateText (i : Input) (row : AssumptionRow) : String := statesText (stateGroups i row)
@@ -2083,7 +2110,8 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
       ["        result of the run in the formal model: FAILURE is possible, by " ++ errorText e ++ " (a failing run writes no result)"] ++
         (match cx.cause with
           | some c => causeLines i confirmed cx c
-          | none => ["          (the data state no cause, so none is confirmed)"])) ++
+          | none => ["          (the data state no cause, so none is confirmed)"]) ++
+        ((cx.ownCheck (cx.model i.model)).map fun b => "          NOTE: " ++ ownCheckText b).toList) ++
   branchLines i cx ++
   [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference] ++
   (if cx.note.isEmpty then [] else

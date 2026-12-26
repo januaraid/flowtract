@@ -7,7 +7,7 @@ A microbatch model runs once per batch, and which batch a run treats is not fixe
 the start of the batch it lies in, and its end, which is the start of the next batch or the start itself (a batch without rows) —, and every table
 the model reads is cut to the rows whose time lies between start and end.
 
-`Batch.window_steps` settles the three tables at once, for every batch size; `Batch.source_rows` says which rows the model then reads.
+`Batch.window_steps` settles the three tables at once, for every batch size; `Batch.source_rows` says which rows the model then reads. `Batch.select_risks` says that this cannot fail.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -32,6 +32,32 @@ variable {w : World} {db : Database} {ch : Choice} {s : Site}
 theorem Rel.scan_one {V : String} {r : Row} (h : db V = some [r]) {out : Cells} : (Rel.scan V).den w db ch s out = ⟨[r], true, [], [], []⟩ := by
   obtain ⟨t, ht, e⟩ := Rel.scan_den (w := w) (ch := ch) (s := s) (out := out) h
   rw [e, List.perm_singleton.1 ht]
+
+/-- 題名: 変数の値を行に足すことは、変数の行が 1 つなら失敗しない
+
+変数:
+* `V` — 変数のテーブル
+* `q` — 行を持つ問い合わせ -/
+theorem Rel.variable_risks {D : Decls} {V : String} {v : Value} {n : Nat} {q : Rel} {c : Cells} (hV : db V = some [[v]])
+    (h : q.Risks D w db (ch.kid 0) (s.at 0) c) : (Rel.apply .scalar n (.scan V) q).Risks D w db ch s c := by
+  have one : ∀ {ch : Choice} {s : Site} {c : Cells}, ((Rel.scan V).den w db ch s c).rows.length ≤ 1 := by
+    intro ch s c; rw [(Rel.scan_rows hV).length_eq]; exact Nat.le_refl 1
+  exact ⟨h, trivial, fun _ _ _ _ => one, fun _ _ _ => ⟨trivial, fun _ _ _ => one⟩⟩
+
+/-- 題名: 変数の値を足した行は、元の行の末尾に変数の値を付けたものである
+
+変数:
+* `V` — 変数のテーブル
+* `v` — 変数の値
+* `q` — 行を持つ問い合わせ -/
+theorem Rel.variable_rows {V : String} {v : Value} {n : Nat} {q : Rel} {o : Row} (hV : db V = some [[v]])
+    (h : ((Rel.apply .scalar n (.scan V) q).den w db ch s o.full).errs = []) : (q.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧
+      ((Rel.apply .scalar n (.scan V) q).den w db ch s o.full).rows = (q.den w db (ch.kid 0) (s.at 0) o.full).rows.map (· ++ [v]) := by
+  obtain ⟨h1, -, h2⟩ := Rel.apply_rows h
+  refine ⟨h1, h2.trans ?_⟩
+  simp only [Rel.scan_one hV]
+  generalize (q.den w db (ch.kid 0) (s.at 0) o.full).rows = rows
+  rw [show (fun x : Row × Nat => x.1 ++ [(Den.subVal .scalar ⟨[[v]], true, [], [], []⟩).val]) = (· ++ [v]) ∘ Prod.fst from rfl, ← List.map_map, List.zipIdx_map_fst]
 
 /-- The variable of a script, read by an expression without a FROM.
 
@@ -597,54 +623,25 @@ theorem inWindow_some {s e : Int} {v : Value} (h : inWindow s e v = true) : ∃ 
   · cases h
 
 /-- 意味: 元データ `src` の行のうち、時刻 `T` がバッチの中にある行を読む問い合わせ。dbt は `ref` や `source` を、この条件を付けた副問い合わせに
-置き換える。`n` は元データの列の数、`N` と `B` は、バッチの終わりと始まりのテーブル。結果の行は、元データの列に、終わりと始まりを足したもの。 -/
+置き換える。`n` は元データの列の数、`N` と `B` は、バッチの終わりと始まりの変数のテーブル。結果の行は、元データの列に、終わりと始まりを足したもの。 -/
 def sourcePlan (n : Nat) (T : Expr) (src N B : String) : Rel :=
-  .join .inner (n + 1) 1 (.conn false [.call .le [.col (n + 1), T]])
-    (.join .inner n 1 (.conn false [.call .lt [T, .col n]]) (.scan src) (.scan N)) (.scan B)
+  .filter (.conn false [.call .le [.col (n + 1), T], .call .lt [T, .col n]])
+    (.project (Merge.cols (n + 2)) (.apply .scalar (n + 1) (.scan B) (.project (Merge.cols (n + 1)) (.apply .scalar n (.scan N) (.scan src)))))
 
-/-- The two conditions of the window, on a row of the source with the end (and the start) beside it. -/
-theorem before_end {env : Env} {o c : Cells} {T : Expr} {k : Nat} {v : Value} {e : Int} (hT : T.eval env o c = .pure v) (hv : v.HasType .timestamp)
-    (hk : c[k]? = some (some (some (.timestamp e)))) :
-    ((Expr.conn false [.call .lt [T, .col k]]).eval env o c).val.isTrue = match v with | some (.timestamp u) => decide (u < e) | _ => false := by
-  have hc : cellAt c k = .pure (some (.timestamp e)) := by simp [cellAt, hk]
-  simp only [Expr.eval, Expr.evalList, hT, hc]
+/-- The condition of the window, on a row of the source with the end and the start beside it. -/
+theorem window_isTrue {env : Env} {o c : Cells} {T : Expr} {n : Nat} {v : Value} {b e : Int} (hT : T.eval env o c = .pure v) (hv : v.HasType .timestamp)
+    (hn : c[n]? = some (some (some (.timestamp e)))) (hb : c[n + 1]? = some (some (some (.timestamp b)))) :
+    ((Expr.conn false [.call .le [.col (n + 1), T], .call .lt [T, .col n]]).eval env o c).val.isTrue = inWindow b e v := by
+  have h1 : cellAt c n = .pure (some (.timestamp e)) := by simp [cellAt, hn]
+  have h2 : cellAt c (n + 1) = .pure (some (.timestamp b)) := by simp [cellAt, hb]
+  simp only [Expr.eval, Expr.evalList, hT, h1, h2]
   rcases v with _ | v
   · rfl
   · have hv := hasType_some.1 hv
     cases v <;> simp only [Datum.HasType] at hv
     rename_i u _
-    show (EDen.conn false [.pure (some (.bool (decide (u < e))))]).val.isTrue = decide (u < e)
-    cases decide (u < e) <;> rfl
-
-/-- The condition on the start of the batch, as the query writes it, is the comparison of the two times. -/
-theorem from_start {env : Env} {o c : Cells} {T : Expr} {k : Nat} {v : Value} {b : Int} (hT : T.eval env o c = .pure v) (hv : v.HasType .timestamp)
-    (hk : c[k]? = some (some (some (.timestamp b)))) :
-    ((Expr.conn false [.call .le [.col k, T]]).eval env o c).val.isTrue = match v with | some (.timestamp u) => decide (b ≤ u) | _ => false := by
-  have hc : cellAt c k = .pure (some (.timestamp b)) := by simp [cellAt, hk]
-  simp only [Expr.eval, Expr.evalList, hT, hc]
-  rcases v with _ | v
-  · rfl
-  · have hv := hasType_some.1 hv
-    cases v <;> simp only [Datum.HasType] at hv
-    rename_i u _
-    show (EDen.conn false [.pure (some (.bool (decide (b ≤ u))))]).val.isTrue = decide (b ≤ u)
-    cases decide (b ≤ u) <;> rfl
-
-/-- A join with a table of one row keeps the rows on which the condition is TRUE. -/
-theorem _root_.Flowtract.GoogleSql.Core.Rel.join_one {wl wr : Nat} {on : Expr} {l : Rel} {V : String} {x : Row} (hV : db V = some [x])
-    (h : ((Rel.join .inner wl wr on l (.scan V)).den w db ch s (Row.full [])).errs = []) :
-    (l.den w db (ch.kid 0) (s.left .inner) (Row.full [])).errs = [] ∧ ((Rel.join .inner wl wr on l (.scan V)).den w db ch s (Row.full [])).rows =
-      ((l.den w db (ch.kid 0) (s.left .inner) (Row.full [])).rows.filter fun a => (on.eval w.env [] (a ++ x).full).val.isTrue).map (· ++ x) := by
-  obtain ⟨h1, -, h3⟩ := Rel.join_rows h
-  refine ⟨h1, h3.trans ?_⟩
-  rw [Rel.scan_one hV]
-  generalize (l.den w db (ch.kid 0) (s.left .inner) (Row.full [])).rows = rows
-  induction rows with
-  | nil => rfl
-  | cons a rows ih =>
-    rw [List.flatMap_cons, ih, List.filter_cons]
-    simp only [Den.matched, List.filter_cons, List.filter_nil, show Row.full [] = [] from rfl]
-    split <;> simp
+    show (EDen.conn false [.pure (some (.bool (decide (b ≤ u)))), .pure (some (.bool (decide (u < e))))]).val.isTrue = (decide (b ≤ u) && decide (u < e))
+    cases decide (b ≤ u) <;> cases decide (u < e) <;> rfl
 
 /-- 題名: バッチの問い合わせが読む行は、元データの行のうち、時刻がバッチの中にあるもの、ちょうどである
 
@@ -658,27 +655,38 @@ theorem source_rows {n : Nat} {T : Expr} {src N B : String} {events : Table} {b 
     (h : ((sourcePlan n T src N B).den w db ch s (Row.full [])).errs = []) :
     ((sourcePlan n T src N B).den w db ch s (Row.full [])).rows.Perm
       ((events.filter fun r => inWindow b e (T.eval w.env [] r.full).val).map (· ++ [some (.timestamp e), some (.timestamp b)])) := by
-  obtain ⟨h1, h2⟩ := Rel.join_one hB h
-  obtain ⟨-, h3⟩ := Rel.join_one hN h1
-  have sc := Rel.scan_rows (w := w) (ch := (ch.kid 0).kid 0) (s := (s.left .inner).left .inner) (out := Row.full []) hs
-  rw [show (sourcePlan n T src N B) = .join .. from rfl, h2, h3]
-  refine (((sc.filter _).map _).filter _).map _ |>.trans (.of_eq ?_)
-  rw [List.filter_map, List.map_map, List.filter_filter]
-  have key : ∀ r ∈ events, ∀ r' : Row, T.eval w.env [] (r ++ r').full = T.eval w.env [] r.full := fun r hr r' => by
-    rw [show (r ++ r').full = r.full ++ r'.full from List.map_append]
-    exact Expr.eval_left _ _ _ _ _ (by rw [show r.full.length = n by simp [Row.full, wid r hr]]; exact hT)
-  rw [List.filter_congr (q := fun r => inWindow b e (T.eval w.env [] r.full).val) fun r hr => ?_]
-  · exact List.map_congr_left fun r _ => by simp
+  obtain ⟨h0, r0⟩ := Rel.filter_rows h
+  have all : ∀ (x y : Value), ((events.map (· ++ [x])).map (rowOf (exprsOf w.env [] (Merge.cols (n + 1))))).map (· ++ [y]) = events.map (· ++ [x, y]) := fun x y => by
+    rw [List.map_map, List.map_map]
+    refine List.map_congr_left fun r hr => ?_
+    have l : (r ++ [x]).length = n + 1 := by simp [wid r hr]
+    simp only [Function.comp]
+    rw [Merge.rowOf_cols_take (Nat.le_of_eq l.symm), List.take_of_length_le (Nat.le_of_eq l), List.append_assoc]
+    rfl
+  have rows := Rel.project_perm (xs := events.map (· ++ [some (.timestamp e), some (.timestamp b)])) h0 fun h1 => by
+    obtain ⟨h2, r2⟩ := Rel.variable_rows hB h1
+    rw [r2]
+    refine ((Rel.project_perm h2 fun h3 => ?_).map (· ++ [some (.timestamp b)])).trans (.of_eq (all (some (.timestamp e)) _))
+    rw [(Rel.variable_rows hN h3).2]
+    exact (Rel.scan_rows hs).map _
+  rw [show (sourcePlan n T src N B) = .filter _ _ from rfl, r0]
+  refine (rows.filter _).trans (.of_eq ?_)
+  have same : (events.map (· ++ [some (.timestamp e), some (.timestamp b)])).map (rowOf (exprsOf w.env [] (Merge.cols (n + 2)))) =
+      events.map (· ++ [some (.timestamp e), some (.timestamp b)]) := by
+    rw [List.map_map]
+    refine List.map_congr_left fun r hr => ?_
+    have l : (r ++ [some (Datum.timestamp e), some (.timestamp b)]).length = n + 2 := by simp [wid r hr]
+    simp only [Function.comp]
+    rw [Merge.rowOf_cols_take (Nat.le_of_eq l.symm), List.take_of_length_le (Nat.le_of_eq l)]
+  rw [show (Row.full [] : Cells) = [] from rfl, same, List.filter_map]
+  refine congrArg (List.map _) (List.filter_congr fun r hr => ?_)
   obtain ⟨v, e1, e2⟩ := ht r hr
-  have k1 := key r hr [some (.timestamp e)]
-  have k2 := key r hr ([some (.timestamp e)] ++ [some (.timestamp b)])
-  rw [e1] at k1 k2
-  rw [← List.append_assoc] at k2
   have l := wid r hr
-  simp only [Function.comp, before_end (k := n) (e := e) k1 e2 (by simp [Row.full, ← l]), from_start (k := n + 1) (b := b) k2 e2 (by simp [Row.full, ← l]), e1]
-  rcases v with _ | v
-  · rfl
-  · cases v <;> first | rfl | exact Bool.and_comm ..
+  have key : T.eval w.env [] (Row.full (r ++ [some (Datum.timestamp e), some (.timestamp b)])) = .pure v := by
+    rw [show Row.full (r ++ [some (Datum.timestamp e), some (.timestamp b)]) = Row.full r ++ Row.full [some (.timestamp e), some (.timestamp b)] from List.map_append, ← e1]
+    exact Expr.eval_left _ _ _ _ _ (by rw [show (Row.full r).length = n by simp [Row.full, l]]; exact hT)
+  rw [Function.comp, window_isTrue (b := b) (e := e) key e2 (by simp [Row.full, ← l]) (by simp [Row.full, ← l]), e1]
+  rfl
 
 /-- 題名: バッチの行から選んだ列は、時刻がバッチの中にある元データの行の、その列である
 
@@ -700,6 +708,20 @@ theorem select_rows {n : Nat} {T : Expr} {src N B : String} {events : Table} {b 
   by_cases hi : i < r.length
   · simp [hi, Expr.eval, cellAt, Row.full, List.getElem?_append_left]; rfl
   · simp [hi]
+
+/-- 題名: バッチの行から列を選ぶ問い合わせは、失敗しない
+
+The start and the end of the batch are variables of one row each, so reading them cannot fail.
+
+変数:
+* `T` — 時刻の列、または時刻を計算する式。失敗しない
+* `es` — 選ぶ列。どれも失敗しない -/
+theorem select_risks {D : Decls} {n : Nat} {T : Expr} {src N B : String} {b e : Value} {es : List Expr} {c : Cells}
+    (hN : db N = some [[e]]) (hB : db B = some [[b]]) (h : (T.static && es.all (·.static)) = true := by decide) :
+    (Rel.project es (.project (Merge.cols n) (sourcePlan n T src N B))).Risks D w db ch s c := by
+  obtain ⟨hT, he⟩ := Bool.and_eq_true_iff.1 h
+  exact ⟨⟨⟨⟨Rel.variable_risks hB ⟨Rel.variable_risks hN trivial, exprsSafe_static Merge.cols_static⟩, exprsSafe_static Merge.cols_static⟩,
+    exprsSafe_static (by simp only [List.all_cons, List.all_nil, Expr.static, Expr.staticAll, hT]; rfl)⟩, exprsSafe_static Merge.cols_static⟩, exprsSafe_static he⟩
 
 /-- 題名: バッチを決める 3 つのテーブルは失敗せず、残りのノードについては、どのバッチが選ばれた場合についても示せばよい
 

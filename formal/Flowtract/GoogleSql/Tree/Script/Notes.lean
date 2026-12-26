@@ -165,7 +165,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
   case h_7 =>
     intro r h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht))
+    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht)))
   case h_8 => exact functionOf_noted
   case h_11 => exact retains_notCovered
   case h_12 =>
@@ -812,11 +812,26 @@ theorem first_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (h
   rw [e1, e2]
   exact Bool.or_true _
 
-theorem on_toConfirm (t : String) : toConfirm ("On " ++ t) = true :=
-  first_toConfirm (c := 'O') (by rw [String.toList_append]; rfl) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
+/-- `first_toConfirm` with the first letters of the other texts filled in. -/
+theorem letter_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (hc : (c != 'N' && c != 'r') = true) : toConfirm t = true := by
+  have hz : zonePremise.toList.head? = some 'N' := Ask.full_head
+  have hd : datetimePremise.toList.head? = some 'N' := Ask.full_head
+  have hm : underZoneMark.toList.head? = some 'r' := head_text
+  simp only [Bool.and_eq_true, bne_iff_ne] at hc
+  refine first_toConfirm h ?_ ?_ ?_
+  · rw [hz]; exact fun e => hc.1 (Option.some.inj e).symm
+  · rw [hd]; exact fun e => hc.1 (Option.some.inj e).symm
+  · rw [hm]; simpa using fun e : 'r' = c => hc.2 e.symm
 
+theorem on_toConfirm (t : String) : toConfirm ("On " ++ t) = true :=
+  letter_toConfirm (c := 'O') (by rw [String.toList_append]; rfl) rfl
+
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
 theorem transaction_toConfirm : toConfirm transactionNote = true :=
-  first_toConfirm (c := 'A') (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  letter_toConfirm (c := 'A') head_text rfl
 
 theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name : String} {actions : List RawAction} : ∀ t ∈ optionNotes gone place kind name actions, toConfirm t = true := by
   intro t ht

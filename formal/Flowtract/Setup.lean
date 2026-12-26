@@ -542,8 +542,8 @@ def migrations : List Migration :=
       what := "A run written out (`RunWorld`) has two more parts, the values of the built-in functions that the documentation leaves open: those that are the same in the whole run, and those that may differ from node to node. The callee of an assumed answer has the form it has in the contract. A run whose SQL uses the current date begins from 2000 to 2099. Every reading of an input has rows of its own."
       how := "Write `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩` where it was `⟨fun _ => ⟨0, by decide⟩, answers⟩`, `callee := { fn := …, model := … }` in `answers`, and in `days` a day from 2000 on if the SQL reads the date. Give rows for every reading and for the plain name; those of the plain name equal the rows of one reading that happens in the case. Give none for `<table>@after`." },
     { last := none
-      what := "Proofs are checked against the goals of this release."
-      how := "Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target." },
+      what := "Proofs are checked against the goals of this release. The plan of a query can have another form although its SQL is unchanged; a proof that writes a plan out does not fit then, and is refused."
+      how := "Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target. Take a plan that a proof writes out from the new goals module, or use the name the library has for it, such as `Batch.sourcePlan` for the rows of a dbt microbatch: the library moves such a name together with the conversion." },
     { last := none
       what := "A saved verification result belongs to the release that wrote it; one of another format is listed as unusable, one made under another semantics asks for a new verification."
       how := "If you keep saved results, write them again with `flowtract verify … --save-result <dir>`." },

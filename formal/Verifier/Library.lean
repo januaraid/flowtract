@@ -120,11 +120,11 @@ def stateLemmas : List Name :=
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
     -- statements under a condition of a script, variables, a dbt microbatch, and partitions that are replaced
     ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Rel.single_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach, ``Rel.variable_select, ``Rel.count_rows, ``Expr.div_errs,
-    ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.inWindow_some, ``Partitions.declared_step,
+    ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.select_risks, ``Batch.inWindow_some, ``Partitions.declared_step,
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
     ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
     -- the variables and the loops of a script
-    ``Rel.checked_risks, ``Rel.checkedRow_risks, ``Rel.next_risks, ``Rel.next_rows, ``Rel.nextRow_risks, ``Rel.nextRow_rows, ``Rel.value_risks, ``Rel.value_rows, ``Rel.ownRow_risks, ``Rel.ownRow_rows,
+    ``Rel.holds_risks, ``Rel.asked_risks, ``Rel.asked_rows, ``Rel.next_risks, ``Rel.next_rows, ``Rel.nextRow_risks, ``Rel.nextRow_rows, ``Rel.value_risks, ``Rel.value_rows, ``Rel.ownRow_risks, ``Rel.ownRow_rows,
     -- a dbt snapshot
     ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.insertIf_absent, ``Snapshot.insertIf_iff, ``Snapshot.endIf_iff, ``Snapshot.noEnd_eval, ``Snapshot.noEndOf_eval, ``Snapshot.idOf_eval, ``Snapshot.recordId_inj, ``Snapshot.new_apart,
     ``Snapshot.one_open, ``Merge.part_sublist, ``eq_alike]

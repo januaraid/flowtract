@@ -101,13 +101,14 @@ theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → Go
   have he : e ∈ externs cs := he
   have key : ∀ s, GoogleSql.Tree.hasMeaning ("GoogleSQL:" ++ s) ≠ false → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => absurd (hs ▸ (externs_not_builtin cs e he s hs).2) hu
   simp only [GoogleSql.Tree.helperNames, List.mem_cons, List.not_mem_nil, or_false] at hm
-  rcases hm with h | h | h | h | h | h
+  rcases hm with h | h | h | h | h | h | h
   · exact key "row_number" (by decide +kernel) h
   · exact key "$is_null" (by decide +kernel) h
   · exact key "$greater" (by decide +kernel) h
   · exact key "length" (by decide +kernel) h
   · exact key "if" (by decide +kernel) h
   · exact key "$case_with_value" (by decide +kernel) h
+  · exact key "error" (by decide +kernel) h
 
 theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
 

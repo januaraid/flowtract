@@ -151,6 +151,8 @@ import Flowtract.Adapter.Json
 import Flowtract.Adapter.Update
 import Flowtract.Adapter
 import Flowtract.Adapter.Policy
+import Flowtract.Adapter.Option
+import Flowtract.GoogleSql.Settings
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion

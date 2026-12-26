@@ -86,6 +86,13 @@ Things to know:
   almost always. The line with `$env:GIT_CONFIG_COUNT` above allows long paths for the
   current PowerShell session and changes nothing permanently; `git config --global
   core.longpaths true` changes the setting of Git for your account instead.
+- **Windows: keep the Lean project in a directory with a short path.** Flowtract builds a copy of
+  the project in `.flowtract` inside it, so the paths there are longer than your own. In a
+  project whose paths there reached about 253 characters, Lean ended with `failed to create file` for an
+  `.olean` file, and `instruct` and `check` ended with exit code 3; in a directory
+  11 characters shorter everything passed. The likely cause is the limit of Windows for the length of a path
+  (260 characters); this is inferred from the lengths, not shown. If you see this message, move
+  the project closer to the root of the drive. The setting of Git above does not change it.
 - Before `flowtract setup`, without the Lean toolchain, these work: `flowtract --help`, `flowtract <operation>
   --help`, `flowtract --version`, `flowtract setup`, `docs-site` and `build-record`. Every other operation starts a Lean program:
   it ends with exit code 5, names `flowtract setup` and fetches nothing.

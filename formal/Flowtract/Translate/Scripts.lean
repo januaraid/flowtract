@@ -265,12 +265,48 @@ inductive Replay where
   | wait (requests : List Request)
   | read (commands : List Command) (scope : Scope) (exchanges : List (Request × ByteArray × List (String × String)))
 
+/-- The text of `SET s = e` for a variable without a written type begins with an IF of Flowtract (`givenText`), so the message of the analyzer speaks of an IF the script does not have.
+
+意味: 解析器が文 `it` を断ったことの見出し。型を書かずに宣言した変数への代入で、値の型が変数の型に合わないときは、解析器の文が道具の書いた `IF` についてのものなので、
+その代入のことを述べる。
+
+例: `DECLARE s DEFAULT 1; SET s = '5';` では、変数 `s` への代入。 -/
+def rejectedItem (it : GoogleSql.Tree.Script.Item) (text : String) : String :=
+  let own := text.startsWith "No matching signature for function IF" && (GoogleSql.Lex.lex it.whole.toList).all (·.upper != "IF")
+  let assigned (to : String) : String :=
+    "the assignment to " ++ to ++ " of a value whose type does not fit the variable. The DECLARE names no type, so the variable has the type of its DEFAULT; the IF in the message is Flowtract's way to compare the two types, and the SQL has none. An explicit CAST in the SET says which conversion is meant"
+  match own, it.kind with
+  | true, .set name => assigned ("the variable " ++ name)
+  | true, .fields names => assigned ("one of the variables " ++ ", ".intercalate names)
+  | _, _ => rejectedFeature text
+
+/-- 意味: 文 `it` の要求への答え。解析器が文を断ったときの見出しのほかは、`answerOf` と同じである。 -/
+def Desk.answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) : M (Option (Msg × ByteArray)) :=
+  match (t.responses.find? (·.id == r.id)).map Response.reply with
+  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem it (payloadText payload)) (payloadText payload)
+  | _ => answerOf t.ds t.responses t.node r
+
+/-- 題名: 文の要求への答えが読めるのは、答えそのものが同じに読めるときである
+
+変数:
+* `t` — スクリプトの読み取りに渡すもの
+* `it`、`r` — 文と、その要求
+* `x` — 読めた答え -/
+theorem Desk.answer_ok {t : Desk} {it : GoogleSql.Tree.Script.Item} {r : Request} {x : Option (Msg × ByteArray)} :
+    t.answer it r = .ok x ↔ answerOf t.ds t.responses t.node r = .ok x := by
+  unfold Desk.answer
+  split
+  · rename_i h
+    obtain ⟨a, h1, h2⟩ := Option.map_eq_some_iff.1 h
+    simp [answerOf, h1, h2, stopUnsupported]
+  · exact .rfl
+
 /-- 意味: ジョブの文を、順に読む。答えの無い文があれば、要求を集める。その文が、後の文に見えるものを変えるなら、そこで止まる。 -/
 def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Request → M Replay
   | _, s, [], needed => .ok (if needed.isEmpty then .read [] s [] else .wait needed)
   | k, s, it :: its, needed => do
     let r ← t.statement j k s it
-    match ← answerOf t.ds t.responses t.node r with
+    match ← t.answer it r with
     | none => if it.changesScope then .ok (.wait (needed ++ [r])) else t.items j (k + 1) s its (needed ++ [r])
     | some (m, payload) =>
       match readItem t.env s it m with
@@ -347,7 +383,7 @@ theorem Desk.items_ok {t : Desk} {j : Nat} : ∀ {its : List GoogleSql.Tree.Scri
         · cases h
         · cases h
           obtain ⟨h5, h6⟩ := Desk.items_ok h4
-          exact ⟨h5, .cons h1 (answered_of h2) h3 h6⟩
+          exact ⟨h5, .cons h1 (answered_of (Desk.answer_ok.1 h2)) h3 h6⟩
 
 /-- 題名: 読み終えたスクリプトの文は、どれも、ジョブの文字列から切り出した文についての、解析器への要求の答えを読んだものである
 

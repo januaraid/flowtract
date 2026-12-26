@@ -277,7 +277,11 @@ External obligations (not established by Lean):
     query, and the SQL of the operations (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
     analysed, not what writes, and it is not complete as a list of writers: statements
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
-    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The SQL that is
+    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. For a table that a node writes beside its own, the SQL of every
+    other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
+    time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
+    listed in `onlyRead` show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
+    BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. The SQL that is
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
     order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
@@ -649,7 +653,8 @@ formal model. What it rests on and does not establish:
   made, which is not a proof. The module is identified by the SHA-256 of its bytes
   (`GoogleSql.Analyzer.pinned`); a different module ends every run with a failure (5).
   Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
-  types of their pages (`Translate.ownFunctions`).
+  types of their pages (`Translate.ownFunctions`). The other names of types in the documentation (INTEGER and the like) are declared to it as
+  names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
   applied, `Translate.step` compares the report). That the runtime executes the module
@@ -801,7 +806,10 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Tree.call_restores`; that nothing between them changes the kept value rests on its name), that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back what the tables held at `BEGIN` and does nothing else (proved: the
   statements written for it do this in every run that succeeds, `Translate.WrittenItems.rollback`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
-  (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample, and a postcondition proved while normal execution is not, rest on it, and there it is trusted. Where a parameter stands in that text is (`GoogleSql.Lex.lex`), and that a column or a field of a STRUCT which is
+  (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample in which such an `ASSERT` fails says so and is
+  never one of the evaluation as written (`GoogleSql.Core.isGuess`, `Verify.Counterexample.ownCheck`). A counterexample in which it holds, and a postcondition proved while normal execution is not, rest on the text computed, and there it is trusted.
+  An `ASSERT`, a `RAISE` under a condition and a loop decide on the settled value of the condition, the one that is left when its query has been computed: what the query meets on rows it drops is no
+  value of the condition (`GoogleSql.Tree.checkStmt`). That BigQuery does so is trusted (one statement observed: an `ASSERT` on a `COUNT(*)` over no row passes on a table that has another row). Where a parameter stands in that text is (`GoogleSql.Lex.lex`), and that a column or a field of a STRUCT which is
   a parameter by itself has no name in BigQuery (`GoogleSql.Tree.Dynamic.unnamed`; observed in finitely many statements). A parameter behind LIMIT or OFFSET is written as the number that was computed for it
   (`GoogleSql.Tree.Dynamic.counted`) and checked by an `ASSERT` in the same way, so the same three rest on it. Processing that is known only by contracts
   (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), which also says that the promise holds although a table the processing reads changes while it runs (the model gives it one content), and processing without such a
@@ -1098,7 +1106,9 @@ formal model. What it rests on and does not establish:
   subquery or an external call inside them, nor the operand of `IN (SELECT …)`: the model computes these beside the row and permits
   their failure. The documentation does not exclude it; on BigQuery, IN, EXISTS and ARRAY subqueries failed so in a finite number of
   trials, while others (scalar subqueries) did not, which narrows nothing. A run in which such a subquery, call or operand fails
-  is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). The report says so in place
+  is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). Neither is a run in which a check of
+  Flowtract's own fails (`GoogleSql.Core.isGuess`: of the computed text of an EXECUTE IMMEDIATE, a number behind LIMIT, the number of turns of a loop):
+  there the script itself need not fail. The report says both in place
   (`Verify.droppedRowLimit`). The plain name of an input that several statements read has, in a counterexample, the rows of a reading whose statement
   that run carries out, never of one in a branch that is not taken (`Verify.refutes_names`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,

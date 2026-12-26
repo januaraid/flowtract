@@ -14,6 +14,7 @@ import Flowtract.GoogleSql.Tree.Script.Undone
 import Flowtract.GoogleSql.Tree.Script.AimShape
 import Flowtract.GoogleSql.Tree.Script.Rounds
 import Flowtract.GoogleSql.Tree.Script.Inner
+import Flowtract.GoogleSql.Settings
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -1255,6 +1256,77 @@ def filterWritten (os : List RawOption) : Option Bool :=
 /-- Whether a value is written as a constant. -/
 def Kept.isConstant (k : Kept) : Bool := (oneMsg k.msg "resolved_literal_node").isSome
 
+/-- 意味: ARRAY の値の要素が、どれも、2 つの文字列からなる STRUCT で、BigQuery が許すラベルのキーと値で、同じキーが 2 度無いこと。 -/
+def labelValues (vs : List Val) : Bool :=
+  decide (vs.length ≤ 64) && decide (vs.map fun
+    | .msg (.mk _ [("struct_value", [.msg (.mk _ [("field", k :: _)])])]) => k
+    | v => v).Nodup && vs.all fun
+    | .msg (.mk _ [("struct_value", [.msg (.mk _ [("field", [.msg (.mk _ [("string_value", [.str k])]), .msg (.mk _ [("string_value", [.str v])])])])])]) => labelText true k && labelText false v
+    | _ => false
+
+/-- The analyzer does not compare the value of an option with the type the option takes; BigQuery does, and refuses the statement at every run.
+
+意味: 定数で書いた値 `v` が、設定 `n` の受け付ける種類の値であること。NULL は、どの設定でもよい。種類を決めていない設定では、どの値でもよいとする。 -/
+def constantFits (n : String) (v : Msg) : Bool :=
+  match hoursFromNow.literal? v with
+  | some (.mk _ []) => true
+  | some (.mk _ [(k, [x])]) =>
+    if ["description", "friendly_name"].contains n then k == "string_value"
+    else if ["enable_change_history", "require_partition_filter"].contains n then k == "bool_value"
+    else if n == "labels" then k == "array_value" && match x with
+      | .msg (.mk _ []) => true
+      | .msg (.mk _ [("element", vs)]) => labelValues vs
+      | _ => false
+    else if n == "partition_expiration_days" then match x with
+      | .int i => k == "int64_value" && decide (0 < i)
+      | .double b => k == "double_value" && decide (0 < Float.ofBits b)
+      | _ => false
+    else true
+  | _ => false
+
+/-- 意味: 解析した式の型。式の種類によらず、入れ子の先頭にある `type` を読む。 -/
+def writtenType? : Nat → Msg → Option Ty
+  | 0, _ => none
+  | n + 1, m => match m.get? "type", m.get? "parent", m.fields with
+    | some [.msg t], _, _ => (ty.parse t).toOption
+    | _, some [.msg p], _ => writtenType? n p
+    | _, _, [(_, [.msg x])] => writtenType? n x
+    | _, _, _ => none
+
+mutual
+/-- 意味: 式の中に、問い合わせが書かれていること。 -/
+def asks : Msg → Bool
+  | .mk _ fs => asksF fs
+def asksF : List (String × List Val) → Bool
+  | [] => false
+  | (f, vs) :: rest => f == "resolved_subquery_expr_node" || asksV vs || asksF rest
+def asksV : List Val → Bool
+  | [] => false
+  | .msg m :: vs => asks m || asksV vs
+  | _ :: vs => asksV vs
+end
+
+/-- BigQuery computes such a value when the statement runs (observed 2026-12-26 for `description = CONCAT('a', 'b')` and labels made with STRUCT). That it ends without
+an error is part of the premise that every passed-over text or label has (`passedNote`).
+
+意味: 式 `v` の値が、説明か札の設定 `n` の受け付ける型で、式に問い合わせが書かれていないこと。 -/
+def computedFits (n : String) (v : Kept) : Bool :=
+  !asks v.msg &&
+  match writtenType? 16 v.msg with
+  | some (.simple "STRING") => ["description", "friendly_name"].contains n
+  | some (.array (.struct [(_, .simple "STRING"), (_, .simple "STRING")])) => n == "labels"
+  | _ => false
+
+/-- 意味: 設定 `n` に書かれた値を断る理由。受け付ける型の式（`computedFits`）でも定数でもないものと、設定が受け付ける種類の値でないもの。 -/
+def valueReason (n : String) (v : Kept) (column : Bool := false) : Option ReadRefusal :=
+  if !v.isConstant then if computedFits n v then none else some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant, or for description, friendly_name and labels an expression of their type without a query")
+  else if constantFits n v.msg then
+    if n == "description" && (match hoursFromNow.literal? v.msg >>= (·.get? "string_value") with | some [.str s] => descriptionTooLong column s | _ => false) then
+      some (.value "ResolvedOptionProto" "value" "a description longer than BigQuery allows" "at most 16,384 characters for a table and 1,024 for a column")
+    else none
+  else some (.value "ResolvedOptionProto" "value" ("a value that " ++ n ++ " does not take, so that BigQuery refuses the statement")
+    ("NULL, or: a text (description, friendly_name), TRUE or FALSE (enable_change_history, require_partition_filter), a number greater than 0 (partition_expiration_days), a list of pairs of texts, no key twice (labels: " ++ labelRule ++ ")"))
+
 /-- 意味: 設定に定数で書かれた丸め方が、ROUND_HALF_EVEN かどうか。公式文書が挙げる 2 つのどちらでもなければ「なし」。 -/
 def roundingWritten (value : Msg) : Option Bool :=
   match hoursFromNow.literal? value >>= (·.get? "string_value") with
@@ -1271,12 +1343,11 @@ def roundingOf (name : String) (os : List RawOption) : Option Bool :=
 意味: 分割の期限の設定であること。 -/
 def expiresPartitions (o : RawOption) : Bool := o.2.1 == "partition_expiration_days"
 
-/-- 意味: 新しいテーブルの設定を断る理由。式で書いた値は、計算が失敗しうるので断る（期限の `hoursFromNow` を除く）。 -/
+/-- 意味: 新しいテーブルの設定を断る理由。式で書いた値は、説明と札のほかでは断る（期限の `hoursFromNow` を除く）。 -/
 def optionReasons (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (q, n, v, x) =>
     if (n == "default_rounding_mode" && (roundingWritten v.msg).isSome) || (n == "expiration_timestamp" && hoursFromNow v.msg) then none
-    else if harmlessOptions.contains n || expiresPartitions (q, n, v, x) then
-      if v.isConstant then none else some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
+    else if harmlessOptions.contains n || expiresPartitions (q, n, v, x) then valueReason n v
     else some (.value "ResolvedOptionProto" "name" n
       (acceptedInstead (harmlessOptions ++ ["default_rounding_mode", "partition_expiration_days", "expiration_timestamp as a number of hours from now"]) n))
 
@@ -1409,16 +1480,14 @@ def alterReasons (table : Bool) (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
     if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (acceptedInstead describingOptions n))
     else if !table && ofTablesOnly n then some (.value "ResolvedOptionProto" "name" (n ++ ", which is an option of tables only") (", ".intercalate (describingOptions.filter (!ofTablesOnly ·))))
-    else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
-    else none
+    else valueReason n v
 
 /-- 意味: 列に付ける設定を断る理由。受け付けるのは、定数で書いた `columnOptions` だけ。 -/
 def columnOptionReasons (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
     if !columnOptions.contains n then some (.value "ResolvedOptionProto" "name" (n ++ " of a column")
       (if describingOptions.contains n then ", ".intercalate columnOptions ++ " (" ++ n ++ " is no option of a column)" else acceptedInstead columnOptions n))
-    else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
-    else none
+    else valueReason n v true
 
 /-- 意味: 新しい列の設定を断る理由。丸め方は、NUMERIC と BIGNUMERIC の列にだけ書ける。 -/
 def columnReasons (d : RawColumn) : List ReadRefusal :=
@@ -1547,6 +1616,44 @@ end
 /-- 意味: 分割の式が、整数の範囲で分けるもの（`RANGE_BUCKET`）であること。ほかの分割の式は、日付か時刻で分ける。 -/
 def Kept.isRange (k : Kept) : Bool := (namesIn k.msg).contains "GoogleSQL:range_bucket"
 
+/-- 意味: 整数の範囲で分ける式 `RANGE_BUCKET(列, 境目)` の、境目の式。ほかの式では「なし」。 -/
+def Kept.bounds? (k : Kept) : Option Msg :=
+  match hoursFromNow.call? k.msg with
+  | some ("GoogleSQL:range_bucket", [_, a]) => some a
+  | _ => none
+
+/-- 意味: 式が整数の定数なら、その値。 -/
+def writtenNumber? (m : Msg) : Option Int := match hoursFromNow.literal? m >>= (·.get? "int64_value") with | some [.int i] => some i | _ => none
+
+/-- 意味: 境目の式 `GENERATE_ARRAY(start, end, interval)` のうち、数で書かれていないものの名前。 -/
+def unseenBounds (a : Msg) : List String :=
+  ((["start", "end", "interval"].zip (((hoursFromNow.call? a).map (·.2)).getD [])).filter fun x => (writtenNumber? x.2).isNone).map (·.1)
+
+/-- 意味: 境目の式 `GENERATE_ARRAY(始まり, 終わり, 幅)` に数で書かれた、始まり、終わり、幅（書かれていなければ 1）。数で書かれていなければ「なし」。 -/
+def boundNumbers? (a : Msg) : Option (Int × Int × Int) :=
+  match hoursFromNow.call? a with
+  | some ("GoogleSQL:generate_array", args) => match args.map writtenNumber? with
+    | [some x, some y] => some (x, y, 1)
+    | [some x, some y, some i] => some (x, y, i)
+    | _ => none
+  | _ => none
+
+/-- 意味: 新しいテーブルの分割とクラスタ化の式を断る理由。2 度挙げたクラスタ化の列と、整数の範囲のうち、境目を `GENERATE_ARRAY` で書いていないものと、BigQuery がどの実行でも受け付けないもの（`rangeProblem`）。 -/
+def rangeReasons (c : RawTable) : List ReadRefusal :=
+  (if (splitOf c).2.Nodup then [] else [.value "script" "CLUSTER BY" "a column named twice, which BigQuery refuses" "each column once"]) ++
+  (c.2.2.1.filterMap (·.bounds?)).filterMap fun a =>
+    if !(hoursFromNow.call? a).any (·.1 == "GoogleSQL:generate_array") then
+      some (.value "script" "PARTITION BY RANGE_BUCKET" "bounds that are not written with GENERATE_ARRAY" "GENERATE_ARRAY(start, end, interval)")
+    else (boundNumbers? a).bind fun (x, y, i) => (rangeProblem x y i).map fun why =>
+      .value "script" "PARTITION BY RANGE_BUCKET" (why ++ ": BigQuery refuses the statement") "an interval greater than 0, an end greater than the start, at most 10,000 ranges"
+
+/-- 意味: 新しいテーブルの分割の境目が、数で書かれていないとき（スクリプトの変数など）、外で確認する前提の文。どれが数で書かれていないかを挙げる。 -/
+def rangeNotes (c : RawTable) : List String :=
+  match (c.2.2.1.filterMap (·.bounds?)).filter fun a => (boundNumbers? a).isNone with
+  | [] => []
+  | as => ["The table " ++ pathName c.1.1.2.1 ++ " is partitioned by the ranges GENERATE_ARRAY(start, end, interval), in which these are not written as numbers: " ++
+      ", ".intercalate (as.flatMap unseenBounds) ++ ". Confirm outside that at every run the start, the end and the interval are not NULL, the interval is greater than 0, the end is greater than the start, and there are at most 10,000 ranges; otherwise BigQuery refuses the statement."]
+
 /-- 意味: 設定 `os` が、分割の期限を付けること。NULL は、期限が無いことを言う。 -/
 def agesPartitions (os : List RawOption) : Bool := os.any fun o => expiresPartitions o && !o.2.2.1.isNull
 
@@ -1616,7 +1723,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
   -- BigQuery refuses it: "OPTIONS on temporary tables are not supported" (observed 2026-12-26)
-  withReasons (optionReasons options ++ (if temp && !options.isEmpty then [.value "script" "CREATE TEMP TABLE" "OPTIONS" "a temporary table without OPTIONS, which BigQuery refuses there"] else []) ++
+  withReasons (optionReasons options ++ (if temp && !options.isEmpty then [.value "script" "CREATE TEMP TABLE" "OPTIONS" "a temporary table without OPTIONS, which BigQuery refuses there"] else []) ++ rangeReasons c ++
     defs.flatMap columnReasons) (.ok ())
   -- a table of this name that ended with an earlier job is not there any more
   let before : List Command := if s.ended.contains name then [.drop name true] else []
@@ -2124,7 +2231,7 @@ def Scope.setOptions (s : Scope) (place : Option String) (view : Bool) (name : S
   let os := actions.flatMap (·.only?.getD [])
   if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
     notCovered kind ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
-  else withReasons (actions.flatMap (·.columnReasons) ++ alterReasons (!view) (os.filter fun o => !(expiresPartitions o && o.2.2.1.isConstant)) ++
+  else withReasons (actions.flatMap (·.columnReasons) ++ alterReasons (!view) (os.filter (!expiresPartitions ·)) ++ (os.filter expiresPartitions).filterMap (fun o => valueReason o.2.1 o.2.2.1) ++
       ((s.table? name).toList.flatMap fun t => expiryReasons kind (os.any expiresPartitions) t.laid)) do
     let _ ← mapV (fun t => mapV t.hasColumnOf actions) (s.table? name).toList
     ((s.needing false (os.any expiresPartitions) (s.laidOf name)).fades name os).passOver kind name (optionNotes (quiet && !view && s.lacks name) place kind name actions) (if view then "VIEW" else "TABLE") quiet
@@ -2336,7 +2443,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .truncate t => do
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
-  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with notes := x.2.notes ++ expiryNotes c ++ describedNotes place c })
+  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c })
   | .function f => s.functionOf f
   | .drop object quiet path _ =>
     let name := pathName path
@@ -2347,9 +2454,10 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
       -- a table of this name that ended with an earlier job is not there any more
       let before : List Command := if s.ended.contains name then [.drop name true] else []
       .ok (before ++ [.drop name (quiet.getD false)], { s.without name with ended := s.ended.filter (· != name) })
-  | .assert e _ =>
-    let c : Col := ⟨0, "$query", "holds", e.type⟩
-    .ok ([.assert ⟨[("holds", c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩), false⟩], s)
+  | .assert e d =>
+    let n := if d = some guessNote then guessColumn else holdsColumn
+    let c : Col := ⟨0, "$query", n, e.type⟩
+    .ok ([.assert ⟨[(n, c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩), false⟩], s)
   | .access true _ => notCovered "REVOKE" revokeReason "GRANT"
   | .access false (roles, object, path, who) =>
     let what := "GRANT"

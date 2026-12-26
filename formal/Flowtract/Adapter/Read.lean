@@ -1369,8 +1369,11 @@ theorem placed_filterReader (closure : List String) (a t : String) : (filterRead
 theorem expiration_listed (r : Reading) : expirationPremise ∈ outsidePremises r := by
   simp only [outsidePremises, List.mem_append, List.mem_cons, true_or, or_true]
 
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
 theorem expiration_general : expirationPremise ∉ nodePremises := by
-  unfold nodePremises expirationPremise retryPremise compileStatePremise fullRefreshPremise; decide +kernel
+  simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false, not_or]
+  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
 
 theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p : String} (hn : n ∈ nodes) (hp : p ∈ outsidePremises r)
     (h : n.concerned p = true) : ∃ x ∈ concernedNodes r nodes, x.1 = p ∧ n.name ∈ x.2 := by
@@ -1380,12 +1383,15 @@ theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p
   unfold concernedNodes
   exact ⟨_, List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hp⟩, rfl⟩, rfl, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, h⟩, rfl⟩⟩
 
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
 theorem noInterference_kept (r : Reading) (nodes : List RawNode) (declared : Bool) :
     noInterferencePremise ∈ closurePremises r nodes declared := by
   rcases closurePremises_spec r nodes declared noInterferencePremise (noInterference_listed r) with h | ⟨h, -⟩ | ⟨h, -⟩
   · exact h
-  · exact absurd h (by decide +kernel)
-  · exact absurd h (by decide +kernel)
+  · simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with h | h | h <;> exact absurd h (Ask.full_ne rfl)
+  · exact absurd h (Ask.full_ne rfl)
 
 /-- 題名: 操作 read が答えを届けたときの文は、どの報告でも、読み取りだけが成功し検証は行われていないことを述べる文で始まる
 

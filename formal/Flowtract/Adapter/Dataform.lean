@@ -1,4 +1,4 @@
-import Flowtract.Adapter.Policy
+import Flowtract.Adapter.Option
 import Flowtract.Adapter.Refused
 
 /-!
@@ -233,6 +233,18 @@ def materializedOptionFields : List Field :=
     { key := "default_rounding_mode", cls := .feature [], why := "no option of a materialized view: the statement fails" },
     { key := "enable_change_history", cls := .feature [], why := "no option of a materialized view: the statement fails" } ]
 
+/-- Options of `bigquery.additionalOptions` of a logical view, which has a list of its own in BigQuery ("view_option_list"). The tool writes the options into
+`create or replace view` as well.
+
+意味: 論理ビューの `bigquery.additionalOptions` に書ける、オプションの表。テーブルのオプションでも、ビューに無いものは、ビューを作る文を失敗させる。 -/
+def viewOptionFields : List Field :=
+  [ { key := "description", cls := .noEffect, why := "a text attached to the view" },
+    { key := "friendly_name", cls := .noEffect, why := "a text attached to the view" },
+    { key := "labels", cls := .noEffect, why := "labels attached to the view" },
+    { key := "expiration_timestamp", cls := .premise [] tableExpiryPremise
+      why := "what the view shows is unchanged until it is deleted as a whole" } ] ++
+  viewLacks.map fun k => { key := k, cls := .feature [], why := "no option of a logical view: the statement fails" }
+
 /-- Keys of `bigquery`, for a table with (`partitioned`) or without `partitionBy`.
 
 意味: `bigquery` のキーの表。`partitioned` は `partitionBy` があるかどうかで、パーティションの有効期限と
@@ -276,11 +288,17 @@ def bigqueryOf (a : Json) : Json := (a.get? "bigquery").getD (.obj [])
 /-- 意味: パーティションの式が書かれていること。 -/
 def partitioned (a : Json) : Bool := ((bigqueryOf a).getStr? "partitionBy").any (· ≠ "")
 
-/-- 意味: `bigquery.additionalOptions` の値のうち、一つの値として読めないもの。 -/
+/-- 意味: `bigquery.additionalOptions` の値のうち、一つの値として読めないものと、そのオプションが受け付ける種類の値でないもの（`optionFits`）。ツールは、書かれた文字列をそのまま文に
+書くので、引用符の無い `orders of the shop` は、文字列にならない。 -/
 def optionProblems (options : Json) : List (String × String) :=
   options.fields.filterMap fun kv =>
     match kv.2.str? with
-    | some s => if optionValue s then none
+    | some s => if optionFits kv.1 s then
+          if kv.1 == "description" && (GoogleSql.Lex.lex s.toList).any (fun p => p.kind == .text && !p.body.contains '\\' && GoogleSql.descriptionTooLong false (String.ofList p.body)) then
+            some ("longer than the 16,384 characters BigQuery allows for a description: bigquery.additionalOptions." ++ kv.1, kv.2.render)
+          else none
+        else if optionValue s then some ("not " ++ ((optionKinds.lookup kv.1).map (·.form)).getD "a value of the option" ++
+          " (Dataform writes the text into OPTIONS as it is; this value is refused by BigQuery, or its form is not read here): bigquery.additionalOptions." ++ kv.1, kv.2.render)
         else some ("not a plain value: bigquery.additionalOptions." ++ kv.1, kv.2.render)
     | none => some ("not a text: bigquery.additionalOptions." ++ kv.1, kv.2.render)
 
@@ -292,8 +310,9 @@ def isMaterializedView (t : Json) : Bool :=
   | some (.bool true) => true
   | _ => false
 
-/-- 意味: アクションの `bigquery.additionalOptions` に使うオプションの表。マテリアライズドビューでは、テーブルとは別の表。 -/
-def optionsOf (a : Json) : List Field := if isMaterializedView a then materializedOptionFields else optionFields (a.get? "type" matches some (.str "incremental"))
+/-- 意味: アクションの `bigquery.additionalOptions` に使うオプションの表。マテリアライズドビューと論理ビューでは、テーブルとは別の表。 -/
+def optionsOf (a : Json) : List Field := if isMaterializedView a then materializedOptionFields else
+  if a.get? "type" matches some (.str "view") then viewOptionFields else optionFields (a.get? "type" matches some (.str "incremental"))
 
 /-- What the objects inside an action declare that is refused: unknown keys and refused settings of
 `target`, `canonicalTarget`, the entries of `dependencyTargets`, `actionDescriptor`, the entries
@@ -464,7 +483,7 @@ def declarationFields : List Field :=
 
 /-- 意味: Dataform の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
-  [targetFields, columnFields, descriptorFields, optionFields true, optionFields false, materializedOptionFields, bigqueryFields true, bigqueryFields false,
+  [targetFields, columnFields, descriptorFields, optionFields true, optionFields false, materializedOptionFields, viewOptionFields, bigqueryFields true, bigqueryFields false,
     plainFields, materializedFields, incrementalFields, jitFields, operationFields, topFields, projectFields, declarationFields]
 
 /-- 題名: Dataform のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
@@ -640,6 +659,17 @@ def partitionBy? (text : String) : Option (String × Option Schema.PartitionUnit
     if f.toLower == "range_bucket" && g.toLower == "generate_array" && isRange rest then (clauseColumn c).map (·, none) else none
   | _ => none
 
+/-- 意味: `partitionBy` の文字列が、整数の範囲で分ける式なら、書かれた始まり、終わり、幅（書かれていなければ 1）。そうでなければ「なし」。 -/
+def rangeWritten? (text : String) : Option (String × String × String) :=
+  match clauseWords false [] text.toList with
+  | some (_ :: "(" :: _ :: "," :: _ :: "(" :: rest) =>
+    if !isRange rest then none else
+    match signedWords rest with
+    | [a, ",", b, ")", ")"] => some (a, b, "1")
+    | [a, ",", b, ",", i, ")", ")"] => some (a, b, i)
+    | _ => none
+  | _ => none
+
 /-- The types a partition expression takes, from the description of `partition_expression` in the reference of `CREATE TABLE`.
 
 意味: `partitionColumn` が読む分割の式が、列に受け付ける型。 -/
@@ -709,19 +739,29 @@ def filterProblems (t : Json) : List (String × String) :=
     | _ => []
   else []
 
-/-- 意味: 一つのジョブに付けられる名札の数の上限（BigQuery）。 -/
+/-- 意味: 一つのジョブか、一つのテーブルに付けられる名札の数の上限（BigQuery）。 -/
 def jobLabelLimit : Nat := 64
+
+/-- 意味: アクションのテーブルと列の説明のうち、BigQuery が許す長さを超えるもの。ツールは、作成の後に API で付け、付けられなければアクションは失敗になる。 -/
+def descriptionProblems (a : Json) : List (String × String) :=
+  let d := (a.get? "actionDescriptor").getD (.obj [])
+  let long (column : Bool) (loc limit : String) (e : Json) := ((e.getStr? "description").toList.filter (GoogleSql.descriptionTooLong column)).map fun s =>
+    ("a description longer than the " ++ limit ++ " characters BigQuery allows: " ++ loc, toString s.length)
+  long false "actionDescriptor.description" "16,384" d ++
+    (((d.get? "columns").bind Json.items?).getD []).flatMap (long true "actionDescriptor.columns" "1,024")
 
 /-- 意味: アクションのジョブに付く名札が上限を超えることと、`bigqueryLabels` のうち、キーか値が BigQuery の許さないもの（`labelText`）。ツールは、`jobLabels` が
 空なら `bigqueryLabels` をどのジョブにも付け、テーブルには API でいつも付ける。どちらかが失敗すれば、アクションは失敗になる。上限を超えるアクションが
 あれば実行を始めない。`jobLabels` の文字は、ツールがコンパイルのときに調べる。 -/
 def labelProblems (a : Json) : List (String × String) :=
+  descriptionProblems a ++
   let labels (key : String) := (((a.get? "actionDescriptor").bind (·.get? key)).getD (.obj [])).fields
-  let sent := if (labels "jobLabels").isEmpty then labels "bigqueryLabels" else labels "jobLabels"
-  (if sent.length ≤ jobLabelLimit then []
-  else [("more labels on a job than the 64 BigQuery allows (actionDescriptor)", toString sent.length)]) ++
-  ((labels "bigqueryLabels").filter fun kv => !(labelText true kv.1 && kv.2.str?.any (labelText false))).map fun kv =>
-    ("a label (bigquery.labels) that BigQuery does not allow, so that the action fails: " ++ labelRule ++ ": " ++ kv.1, kv.2.render)
+  (if (labels "bigqueryLabels").length ≤ jobLabelLimit then []
+  else [("more labels on a table, or on a job, than the 64 BigQuery allows (actionDescriptor.bigqueryLabels)", toString (labels "bigqueryLabels").length)]) ++
+  (if (labels "jobLabels").length ≤ jobLabelLimit then []
+  else [("more labels on a job than the 64 BigQuery allows (actionDescriptor.jobLabels)", toString (labels "jobLabels").length)]) ++
+  ((labels "bigqueryLabels").filter fun kv => !(GoogleSql.labelText true kv.1 && kv.2.str?.any (GoogleSql.labelText false))).map fun kv =>
+    ("a label (bigquery.labels) that BigQuery does not allow, so that the action fails: " ++ GoogleSql.labelRule ++ ": " ++ kv.1, kv.2.render)
 
 /-- 意味: 意味の分かっている `onSchemaChange` の値。 -/
 def schemaPolicies : List String := ["IGNORE", "FAIL", "EXTEND", "SYNCHRONIZE"]
@@ -749,11 +789,15 @@ def writtenTexts (t : Json) : List (String × String) :=
     ((textsOf (bigqueryOf t) "incrementalPredicates").filter (!blankText ·)).map ("bigquery.incrementalPredicates", ·)
   else []
 
-/-- 意味: テーブルを作る文の `OPTIONS` に書かれる `partitionExpirationDays` と `requirePartitionFilter` のうち、数でないものと、真偽値でないもの。 -/
+/-- 意味: テーブルを作る文の `OPTIONS` に書かれる `partitionExpirationDays` と `requirePartitionFilter` のうち、数でないものと、負の数と、真偽値でないもの。`partitionBy` に書かれた整数の
+範囲のうち、BigQuery がどの実行でも受け付けないもの（`rangeProblem`）。 -/
 def plainProblems (t : Json) : List (String × String) :=
+  (((bigqueryOf t).getStr? "partitionBy").toList.filterMap fun s => (rangeWritten? s).bind fun (a, b, i) => (rangeTextProblem a b i).map fun why =>
+    ("bigquery.partitionBy with a range that BigQuery refuses (" ++ why ++ ")", Json.quote s)) ++
   (bigqueryOf t).fields.filterMap fun kv =>
     match kv.1, kv.2 with
-    | "partitionExpirationDays", .num _ | "requirePartitionFilter", .bool _ => none
+    | "partitionExpirationDays", .num d => if d.startsWith "-" && partitioned t then some ("bigquery.partitionExpirationDays is negative: BigQuery refuses the statement that creates the table", d) else none
+    | "requirePartitionFilter", .bool _ => none
     | "partitionExpirationDays", v => some ("bigquery.partitionExpirationDays is not a number", v.render)
     | "requirePartitionFilter", v => some ("bigquery.requirePartitionFilter is neither true nor false", v.render)
     | _, _ => none
@@ -1309,7 +1353,8 @@ def materializedPremises (t : Json) : List (String × String) :=
   else []
 
 /-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
-def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t ++ materializedPremises t
+def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t ++ materializedPremises t ++
+  (((bigqueryOf t).get? "additionalOptions").getD (.obj [])).fields.flatMap fun kv => (kv.2.str?).toList.flatMap (computedPremises ("bigquery.additionalOptions." ++ kv.1) kv.1)
 
 /-- 意味: 操作一つの設定が伴う、外で確認する事実の一覧。 -/
 def operationPremises (a : Json) : List (String × String) := actionPremises operationFields a
@@ -1456,16 +1501,34 @@ def warnings (j : Json) : List Warning :=
 /-- 意味: 要素のうち、無効にされていないもの。無効なものは、何も送らない。 -/
 def running (es : List Json) : List Json := es.filter fun a => !((a.get? "disabled").getD .null).same (.bool true)
 
-/-- An assertion sends a query of its own only.
+/-- 意味: 要素 `a` の実行するものが、SQL の文字列 `texts` からはすべては分からないこと。文字列が無いか、実行時にコンパイルされるか、キーの表 `fields` に無いキーを持つ。 -/
+def unseenIn (fields : List Field) (texts : List String) (a : Json) : Bool :=
+  !texts.any (!blankText ·) || isJit a || a.fields.any fun kv => (findField fields kv.1).isNone
 
-意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。実行時にコンパイルされるテーブル、ほかの種別のテーブル、ノートブック、データ準備は、何を実行するかが、ここからは
-すべては分からない。無効なものと、問い合わせのほかに何も送らないアサーションは、含まない。 -/
+/-- 意味: アサーションのキーのうち、問い合わせのほかに何かを実行させるものでないと分かっているもの。 -/
+def assertionKeys : List String :=
+  ["target", "canonicalTarget", "query", "dependencyTargets", "disabled", "hermeticity", "fileName", "tags", "actionDescriptor", "parentAction"]
+
+/-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or is of a kind that changes nothing but what it makes itself.**
+The last are a table, a view and an assertion with a query and no unknown key (their query is a SELECT that the tool puts into its own statement), and a property graph.
+
+意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。実行時にコンパイルされるもの、知らないキーを持つもの、文の無い操作、ほかの種別のテーブル、ノートブック、データ準備は、
+何を実行するかが、ここからはすべては分からない。無効なものと、自分のもののほかに何も書かないアサーションとプロパティグラフは、含まない。 -/
 def writers (j : Json) : List Writer :=
   (running (entries j "tables")).map (fun t =>
-      { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t), hidden := !supportedNodeKind (kindOf t) }) ++
-    (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries" }) ++
+      { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t)
+        hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t }) ++
+    (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a }) ++
+    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1).map (fun a => { name := nameOf a, texts := [], hidden := true }) ++
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
       (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true }
+
+/-- An assertion with a query runs nothing else; with a key that is not known, it is named. -/
+example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel
+
+/-- An operation compiled at run time, one with an unknown key and one without statements are not seen; an ordinary one is. -/
+example : (writers (.obj [("operations", .arr ([[("jitCode", .str "x")], [("queries", .arr [.str "select 1"]), ("later", .str "x")], [], [("queries", .arr [.str "select 1"])]].map .obj))])).map (·.hidden) =
+    [true, true, true, false] := by decide +kernel
 
 /-- The reading of a Dataform compile result.
 
@@ -1832,9 +1895,11 @@ theorem clause_text_unsupported (t : Json) (s : String)
   obtain ⟨⟨⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hnil
   rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2⟩
   · exact hp s (by simp [h1]) (by simp [h2, h3])
-  · exact hc s h1 (by simp [h2])
+  · exact hc.1 s h1 (by simp [h2])
 
-/-- 題名: `additionalOptions` に、1 つの値として読めない文字列を持つ Dataform のテーブルは、対応範囲外の理由を持つ
+/-- 題名: `additionalOptions` に、そのオプションが受け付けない値を持つ Dataform のテーブルは、対応範囲外の理由を持つ
+
+1 つの値として読めない文字列（`optionValue`）も、この中に入る。
 
 変数:
 * `t` — `tables` の要素
@@ -1842,12 +1907,13 @@ theorem clause_text_unsupported (t : Json) (s : String)
 * `k` — オプションの名前。例: `friendly_name`
 * `s` — 書かれた文字列。例: `1) as select 2 --` -/
 theorem option_text_unsupported (t o : Json) (k s : String) (ho : (bigqueryOf t).get? "additionalOptions" = some o) (hk : (k, .str s) ∈ o.fields)
-    (hs : optionValue s = false) : (tableNode t).unsupported ≠ [] := by
+    (hs : optionFits k s = false) : (tableNode t).unsupported ≠ [] := by
   refine table_nested_unsupported t fun hnil => ?_
   have hp : optionProblems o ≠ [] := by
     intro h
     have := List.filterMap_eq_nil_iff.1 h _ hk
-    simp [Json.str?, hs] at this
+    simp only [Json.str?, hs, Bool.false_eq_true, ite_false] at this
+    split at this <;> cases this
   unfold nestedUnsupported at hnil
   have h1 := (List.append_eq_nil_iff.1 hnil).2
   rw [ho] at h1

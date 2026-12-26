@@ -40,7 +40,7 @@ def caseWord : Nat → String
 意味: ノード `n` の文 `x` の書くテーブルか変数の、人の知る名前。ASSERT では `assert`。 -/
 def writtenTable (n : String) (x : Tree.Node) : String :=
   let k := Tree.statementOf x.name
-  if x.stmt.output.map (·.1) == ["guard"] then "assert"
+  if x.asserts then "assert"
   else if !k.startsWith (n ++ "@") then k
   else match k.splitOn "/" with
     | _ :: t :: ts => let t := "/".intercalate (t :: ts); if t.startsWith "@" then ":".intercalate ((t.splitOn ":").drop 1) else t
@@ -77,6 +77,20 @@ def readsBack (n : String) (s : Tree.Stage) (w : String) : Bool :=
   let after := versionsLeft n s w
   (s.every n).any fun x => !(writtenTable n x == w && appends (w :: after) x) && (namedIn x).any after.contains
 
+/-- 意味: ノード `n` の処理 `s` に、条件が成り立たなければテーブル `w` の前の内容を残す文と、`w` を読むほかの SQL の文があること。例: `IF NOT EXISTS (SELECT … FROM w) THEN INSERT INTO w … END IF`。 -/
+def keepsAsRead (n : String) (s : Tree.Stage) (w : String) : Bool :=
+  (s.branches n).any fun b => b.2.any fun x => (x.gate.any fun g => g.reads.contains w) && b.2.any fun y => Tree.statementOf y.name != Tree.statementOf x.name && (namedIn y).contains w
+
+/-- **Where a node relies on nobody else writing a table meanwhile.** Its statements are then taken to find one and the same content before the first write, and what the node left after it.
+
+意味: ノード `n` の処理 `s` の翻訳が、テーブル `w` を実行の間にほかの誰も書かないことによること。書いた後の内容を読む（`readsBack`）か、条件の付いた文が、ほかの文の読んだ内容を残す（`keepsAsRead`）。 -/
+def relies (n : String) (s : Tree.Stage) (w : String) : Bool := readsBack n s w || keepsAsRead n s w
+
+/-- 意味: 処理が、文の並びであること。作成、更新、全件更新で違う並びでもよい。 -/
+def ofStatements : GoogleSql.Tree.Stage → Bool
+  | .script .. | .update .. => true
+  | .single .. | .cached .. => false
+
 /-- 意味: 文 1 つと、その読む名前。文に条件があれば、条件の値と、文の直前の版の名前も含む。 -/
 structure Reading where
   stage : String
@@ -106,34 +120,47 @@ def wordOf (es : Tree.Stages) (target n : String) : String :=
   if n == GoogleSql.Tree.readerName then target
   else if n == target && es.any (·.1 == GoogleSql.Tree.readerName) then target ++ "/refresh" else n
 
-/-- 意味: ノード `n` の処理 `s` のどれかの文が、テーブル `t` か、その写しを変えること。 -/
-def changesTable (n : String) (s : Tree.Stage) (t : String) : Bool := (s.every n).any fun x => copiedFrom (writtenTable n x) == t
+/-- 意味: ノード `n` の処理 `s` のどれかの文が、テーブル `t` か、その写しを変えること。`t` が過去の版の名前なら、もとのテーブルについて言う。 -/
+def changesTable (n : String) (s : Tree.Stage) (t : String) : Bool := (s.every n).any fun x => copiedFrom (writtenTable n x) == GoogleSql.Tree.current t
 
-/-- 意味: ノード `n` が `t` を読むとき、同じ実行で、その前に `t` に書いているほかのノードと、順序が分からないまま書くノード。`waits` は、ノードが待つほかのノード。対象のビューを実行の後に
+/-- **What a pipeline is told about a run besides its statements.** It only explains readings.
+
+意味: 読み取りを説明するのに使う、文の並びのほかの事実。`waits` は、ノードが待つ、閉包のほかのノード。`lines` は、ノードと場合とテーブルについての、そのテーブルを書く文の最初の行の並び。
+`outside` は、ノードとテーブルについての、閉包の外の要素で、そのテーブルを書くもののうち、ノードより先に動くものと、先かどうかが分からないもの。`others` は、閉包のノードが書くテーブルを、ほかに書くか、書くのとは区別できない所で名指しする要素。 -/
+structure ReadContext where
+  waits : String → List String := fun _ => []
+  lines : String → Nat → String → List String := fun _ _ _ => []
+  outside : String → String → List String × List String := fun _ _ => ([], [])
+  others : String → List String := fun _ => []
+
+/-- 意味: ノード `n` が `t` を読むとき、同じ実行で、その前に `t` に書いているほかのノードと、それより先かどうかが分からないまま書くもの。`around` にある、閉包の外の要素も数える。対象のビューを実行の後に
 読む者は、すべてのノードを待つ。 -/
-def writtenByOthers (waits : String → List String) (es : Tree.Stages) (n t : String) : List String × List String :=
+def writtenByOthers (around : ReadContext) (es : Tree.Stages) (n t : String) : List String × List String :=
   let ws := (es.filter fun e => e.1 != n && changesTable e.1 e.2 t).map (·.1)
-  if n == GoogleSql.Tree.readerName then (ws, []) else (ws.filter (waits n).contains, ws.filter fun w => !(waits n).contains w && !(waits w).contains n)
+  if n == GoogleSql.Tree.readerName then (ws, []) else
+    let out := around.outside n (GoogleSql.Tree.current t)
+    ((ws.filter (around.waits n).contains ++ out.1).eraseDups, ((ws.filter fun w => !(around.waits n).contains w && !(around.waits w).contains n) ++ out.2).eraseDups)
 
-/-- 意味: テーブルかビュー `t` を読む文を、ノードごとにまとめたもの。対象 `target` を実行の後に読む者も、1 つのノードに数える。その読み取りは、ノードの SQL の文ではないので、番号は 0。`lines` は、ノードと場合とテーブルについての、そのテーブルを書く文の最初の行の並び。数が合わなければ
-使わない。`waits` は、ノードが待つほかのノード。1 つの SQL の文がいくつかの問い合わせになっていても、読み取りは 1 つである。 -/
-def nodeReads (waits : String → List String) (lines : String → Nat → String → List String) (es : Tree.Stages) (target : String) (all : List Reading) (t : String) : List NodeReads :=
+/-- 意味: テーブルかビュー `t` を読む文を、ノードごとにまとめたもの。対象 `target` を実行の後に読む者も、1 つのノードに数える。その読み取りは、ノードの SQL の文ではないので、番号は 0。`around` にある、テーブルを書く文の最初の行の並びは、数が合わなければ
+使わない。1 つの SQL の文がいくつかの問い合わせになっていても、読み取りは 1 つである。 -/
+def nodeReads (around : ReadContext) (es : Tree.Stages) (target : String) (all : List Reading) (t : String) : List NodeReads :=
   es.filterMap fun e =>
-    let others := writtenByOthers waits es e.1 t
+    let others := writtenByOthers around es e.1 t
     let r : NodeReads := ⟨wordOf es target e.1, (e.2.branches e.1).map fun b => (caseWord b.1, ((all.filter fun x => x.stage == e.1 && x.branch == b.1 && x.reach.contains t).map fun x =>
       if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, "", ⟨false, others.1, others.2⟩⟩ else
       let w := copiedFrom (writtenTable e.1 x.node)
       let placesOf (w : String) := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && copiedFrom (writtenTable e.1 y.node) == w).map (·.place)).eraseDups
       let places := placesOf w
-      let ls := lines e.1 b.1 w
-      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", ⟨(placesOf t).any (· < x.place), others.1, others.2⟩⟩).eraseDups)⟩
+      let ls := around.lines e.1 b.1 w
+      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", ⟨(placesOf (GoogleSql.Tree.current t)).any (· < x.place), others.1, others.2⟩⟩).eraseDups)⟩
     if r.reads then some r else none
 
 /-- **What may be another content for every statement**: an input, unless it is a version of a table at one fixed moment.
 
-意味: 入力 `inputs` のうち、文ごとに内容が違いうるもの。1 つに決まった過去の時点の版（`t@past:<n>`）の内容は、どの文にも同じである。 -/
-def varies (inputs : List String) (m : String) : Bool :=
-  inputs.contains m && !((m.splitOn "@past:").length > 1)
+意味: 入力 `inputs` のうち、文ごとに内容が違いうるもの。1 つに決まった過去の時点の版（`t@past:<n>`）の内容は、どの文にも同じである。`steady` のテーブルも、そうである。実行の間に、書いたノードのほかに誰も書かないことが、
+外部で確認する前提になっている（`relies`、`aloneText`）。 -/
+def varies (steady inputs : List String) (m : String) : Bool :=
+  !steady.contains m && inputs.contains m && !((m.splitOn "@past:").length > 1)
 
 /-- 意味: 文 `x` の、`t` の読み取りの名前の、`@` の後の部分。 -/
 def labelOf (es : Tree.Stages) (target : String) (rs : List NodeReads) (x : Reading) : Option String :=
@@ -144,40 +171,43 @@ def labelOf (es : Tree.Stages) (target : String) (rs : List NodeReads) (x : Read
 
 意味: パイプラインの文ごとの、読むものと、その新しい名前。1 つの文しか読まない入力の名前は変えない。新しい名前で読む入力を通るビューは、写しを読む。対象のビューを
 実行の後に読む文（`Tree.readerName`）の読み取りにも、名前を付ける。 -/
-def namedReaders (inputs : List String) (es : Tree.Stages) (target : String) (long : Bool) : Tree.Readers :=
+def namedReaders (steady inputs : List String) (es : Tree.Stages) (target : String) (long : Bool) : Tree.Readers :=
   let all := allReadings es
   let vs := viewReach es
-  let several := ((all.flatMap (·.reach)).eraseDups.filter (varies inputs)).filterMap fun t =>
-    let rs := nodeReads (fun _ => []) (fun _ _ _ => []) es target all t
+  let several := ((all.flatMap (·.reach)).eraseDups.filter (varies steady inputs)).filterMap fun t =>
+    let rs := nodeReads {} es target all t
     if single rs then none else some (t, rs)
-  let views := vs.filterMap fun v => if v.2.any fun m => several.any (·.1 == m) then some (v.1, nodeReads (fun _ => []) (fun _ _ _ => []) es target all v.1) else none
+  let views := vs.filterMap fun v => if v.2.any fun m => several.any (·.1 == m) then some (v.1, nodeReads {} es target all v.1) else none
   all.map fun x =>
     { stage := x.stage, branch := x.branch, stmt := x.node.name, reach := (GoogleSql.Core.workName :: x.reach).eraseDups
       names := ((several.filter (x.reach.contains ·.1)).filterMap fun t => (labelOf es target t.2 x).map fun l => (t.1, t.1 ++ "@" ++ l)) ++
         (views.filter (x.reach.contains ·.1)).filterMap fun v =>
           if long then some (v.1, v.1 ++ "@" ++ Tree.statementOf x.node.name ++ "#" ++ toString x.branch) else (labelOf es target v.2 x).map fun l => (v.1, v.1 ++ "@" ++ l) }
 
-/-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` がビューなら、それを実行の後に読む者の読み取りも並べる。 -/
-def namesOf (waits : String → List String) (lines : String → Nat → String → List String) (inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
+/-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` がビューなら、それを実行の後に読む者の読み取りも並べる。
+`steady` の入力には名前を付けないが、その内容（ノード自身が書く前のもの）を、ほかの要素が同じ実行で先に書いたかもしれないことは、`written` に残す。 -/
+def namesOf (around : ReadContext) (steady inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
   let es := es.withReader target
   let all := allReadings es
-  inputs.map fun t => if varies inputs t then inputNames t (nodeReads waits lines es target all t) else ⟨t, [t], [], [], []⟩
+  inputs.map fun t =>
+    if varies steady inputs t then { inputNames t (nodeReads around es target all t) with others := around.others t } else
+      ⟨t, [t], [], [], if steady.contains t then (inputNames t (nodeReads around es target all t)).written.map fun x => (t, x.2.1, { x.2.2 with own := false }) else [], []⟩
 
 /-- 意味: 変換の入力 `t` を読む文を、ノードごとにまとめたもの。対象がビューなら、それを実行の後に読む者も 1 つに数える。 -/
-def inputReaders (waits : String → List String) (lines : String → Nat → String → List String) (es : Tree.Stages) (target t : String) : List NodeReads :=
-  nodeReads waits lines (es.withReader target) target (allReadings (es.withReader target)) t
+def inputReaders (around : ReadContext) (es : Tree.Stages) (target t : String) : List NodeReads :=
+  nodeReads around (es.withReader target) target (allReadings (es.withReader target)) t
 
 /-- 題名: 渡される読み取りの名前の一覧では、複数の文が読む入力のテーブル名だけの名前は、どの読み取りの名前でもない。対象のビューを実行の後に読む者の読み取りも、文の読み取りに数える
 
 変数:
-* `waits` — ノードが待つほかのノード
-* `lines` — 文の最初の行
+* `around` — 読み取りを説明するのに使う、文の並びのほかの事実
+* `steady` — 書いたノードのほかに誰も書かないことが前提になっているテーブル
 * `inputs` — 外部の入力テーブルの名前
 * `es`、`target` — パイプラインと対象
 * `x` — 一覧の 1 つの入力。`hv`: 文ごとに内容が違いうる入力。`h`: 読む文が 1 つでない -/
-theorem namesOf_plain {waits : String → List String} {lines : String → Nat → String → List String} {inputs : List String} {es : Tree.Stages} {target : String} {x : InputNames}
-    (hx : x ∈ namesOf waits lines inputs es target) (hv : varies inputs x.table = true) (h : single (inputReaders waits lines es target x.table) = false) :
-    x.names = readNames x.table (inputReaders waits lines es target x.table) ∧ x.table ∉ x.names := by
+theorem namesOf_plain {around : ReadContext} {steady inputs : List String} {es : Tree.Stages} {target : String} {x : InputNames}
+    (hx : x ∈ namesOf around steady inputs es target) (hv : varies steady inputs x.table = true) (h : single (inputReaders around es target x.table) = false) :
+    x.names = readNames x.table (inputReaders around es target x.table) ∧ x.table ∉ x.names := by
   obtain ⟨t, -, rfl⟩ := List.mem_map.1 hx
   split at hv
   · rename_i ht
@@ -192,16 +222,16 @@ def noVariables (inputs : List String) (es : Tree.Stages) (rs : Tree.Readers) : 
   (inputs ++ es.map (·.1) ++ es.leaves ++ rs.added.map (·.2)).all fun n => !GoogleSql.Core.isVariable n
 
 /-- 意味: 確かめた読み取りの名前。確かめられなければ「なし」。 -/
-def readers? (inputs : List String) (es : Tree.Stages) (target : String) : Option Tree.Readers :=
-  let short := namedReaders inputs (es.withReader target) target false
-  if short.ok (varies inputs) (es.withReader target) && es.settled short target && noVariables inputs es short then some short
+def readers? (steady inputs : List String) (es : Tree.Stages) (target : String) : Option Tree.Readers :=
+  let short := namedReaders steady inputs (es.withReader target) target false
+  if short.ok (varies steady inputs) (es.withReader target) && es.settled short target && noVariables inputs es short then some short
   else
-    let long := namedReaders inputs (es.withReader target) target true
-    if long.ok (varies inputs) (es.withReader target) && es.settled long target && noVariables inputs es long then some long else none
+    let long := namedReaders steady inputs (es.withReader target) target true
+    if long.ok (varies steady inputs) (es.withReader target) && es.settled long target && noVariables inputs es long then some long else none
 
 /-- 題名: 渡された読み取りの名前は、確かめたものである -/
-theorem readers?_good {inputs : List String} {es : Tree.Stages} {target : String} {rs : Tree.Readers} (h : readers? inputs es target = some rs) :
-    rs.Good (varies inputs) (es.withReader target) ∧ es.settled rs target = true ∧ noVariables inputs es rs = true := by
+theorem readers?_good {steady inputs : List String} {es : Tree.Stages} {target : String} {rs : Tree.Readers} (h : readers? steady inputs es target = some rs) :
+    rs.Good (varies steady inputs) (es.withReader target) ∧ es.settled rs target = true ∧ noVariables inputs es rs = true := by
   unfold readers? at h
   dsimp only at h
   split at h

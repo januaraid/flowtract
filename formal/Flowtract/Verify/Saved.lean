@@ -1,3 +1,4 @@
+import Flowtract.Verify.Named
 import Flowtract.Verify.Render
 import Flowtract.Adapter.Read
 import Flowtract.GoogleSql.Analyzer.Pinned
@@ -201,23 +202,6 @@ def compare : Option String → Option String → Comparison
   | some a, some b =>
     if a = "" ∨ b = "" then .missing else if a = b then .equal else .different
   | _, _ => .missing
-
-/-- **What a saved result has to do with the present object.**
-
-意味: 保存した検証結果と、現在の対象との対応。検証の結果（証明済みかどうか）とは別の情報である。 -/
-inductive Correspondence where
-  /-- 意味: 比べる識別が、すべて両方にあり、すべて等しい。 -/
-  | corresponds
-  /-- 意味: 両方にある識別のうち、違うものがある。再検証が要る。 -/
-  | needsReverification
-  /-- 意味: 違うものは無いが、どちらかに無い識別がある。一致を確認できない。 -/
-  | cannotBeConfirmed
-  deriving DecidableEq, Repr
-
-def Correspondence.name : Correspondence → String
-  | .corresponds => "corresponds"
-  | .needsReverification => "needsReverification"
-  | .cannotBeConfirmed => "cannotBeConfirmed"
 
 /-- 意味: 対応の判定。両方にある識別に 1 つでも違うものがあれば「再検証が必要」。違うものは無いが、
 どちらかに無い識別があれば「一致を確認できない」。すべて両方にあり、すべて等しいときだけ「一致する」。
@@ -1557,7 +1541,8 @@ Japanese, the build stops here. -/
 #guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
 #guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1 && (ReportJa.pairs (premiseJson (.noInterference []))).length == 1
 #guard (ReportJa.ja (GoogleSql.Tree.templateNote "p.d.f")).isSome
-#guard [[RowsAt.beforeRun, .afterWrite], [.beforeRun, .perhaps], [.afterWrite, .perhaps], [.beforeRun, .afterWrite, .perhaps]].all fun ks =>
+#guard [RowsAt.beforeRun, .afterWrite, .perhaps, .version].all fun k => (ReportJa.ja k.text).isSome
+#guard ((ReportJa.picks [RowsAt.beforeRun, .afterWrite, .perhaps, .version]).filter (2 ≤ ·.length)).all fun ks =>
   (ReportJa.ja (statesText (ks.map fun k => (["p.d.a", "p.d.b"], k)))).any fun s => (s.splitOn "p.d.a, p.d.b について：これは").length == ks.length + 1
 #guard (ReportJa.ja (GoogleSql.Tree.contractedNote "p.d.f")).isSome
 #guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
