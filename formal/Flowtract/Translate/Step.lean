@@ -1940,14 +1940,16 @@ def keyless (done : List Done) (t : String) : Bool :=
   let es := done.filter (·.makes t)
   !es.isEmpty && es.all fun e => let ps := e.primaries t; !ps.isEmpty && ps.all (· == some none)
 
-/-- The primary key of a contract stands in the analysed statement, which has the premise about the rows itself (`GoogleSql.Tree.declaredNotes`).
+/-- That the rows a run writes satisfy a primary key is checked in the model (`GoogleSql.Tree.Scope.keyChecks`). A table that keeps its rows can have the key of an earlier run, which
+the statements of a run do not show, so that this is asked here.
 
-意味: キーについての前提。ノードの名前との組。外部キーの指すテーブルについては、パイプラインのノードが、どの実行でもその主キーを残すと分かるなら無い。強制される契約の外部キーについては、行についての前提も挙げる。
+意味: キーについての前提。ノードの名前との組。実行の前の内容を持ち越すテーブルに、どれかの実行が主キーを残すなら、行についての前提を挙げる。外部キーの指すテーブルについては、パイプラインのノードが、どの実行でもその主キーを残すと分かるなら無い。強制される契約の外部キーについては、行についての前提も挙げる。
 LIKE、COPY、CLONE で作ったテーブルについては、元に主キーが無いと分かるときのほかは、引き継いだキーの前提を挙げる。 -/
 def keyPremises (done : List Done) : List (String × String) :=
   done.flatMap fun d => (d.references.filterMap fun (to, places, _, cols) =>
     if keyKept done to then none else some (d.raw.name, GoogleSql.foreignText ("that a statement of " ++ d.raw.name ++ " declares") to (((cols.bind fun cs => GoogleSql.Tree.columnsAt? cs places).getD []).map (·.1)))) ++
-    (if d.raw.foreign.isEmpty || !d.raw.keys.isEmpty then [] else [(d.raw.name, "On " ++ d.raw.name ++ ": " ++ GoogleSql.keysText)]) ++
+    (let own := "On " ++ d.raw.name ++ ": " ++ GoogleSql.keysText
+      if (!d.raw.foreign.isEmpty || d.source.isUpdate && d.keys.any fun ks => ((GoogleSql.Tree.primaryOf? d.raw.name ks).bind id).isSome) && !d.notes.contains own then [(d.raw.name, own)] else []) ++
     ((d.raw.foreign.filter fun k => !keyKept done k.to).map fun k => (d.raw.name, GoogleSql.foreignText ("(" ++ ", ".intercalate k.columns ++ ")") k.to k.refers)) ++
     (((d.keys.flatMap GoogleSql.Tree.tookKeys).eraseDups.filter fun x => !keyless done x.2).map fun x =>
       (d.raw.name, GoogleSql.tookText x.1 x.2 (if keyKept done x.2 then [] else (d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups))

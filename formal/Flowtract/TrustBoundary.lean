@@ -917,8 +917,11 @@ formal model. What it rests on and does not establish:
   judges redundant because of a declared key); the formal model has no such optimisation
   and does not read declared constraints, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
-  verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
-  listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract
+  verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows the run writes satisfy it is
+  part of normal execution: it is checked after every statement that can break it (`Tree.Scope.keyChecks`). No circle: a run is one of the model
+  up to the first write that breaks a key, because until then every declared key holds and an optimizer that relies on them changes nothing; that write itself is computed
+  from tables whose keys hold, so what the check says of its rows is so. That the optimizer relies on nothing but the declared keys is trusted.
+  For a foreign key and for the rows of an earlier run, that they do not violate it is listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract
   and for the primary key that a table made with LIKE, COPY or CLONE takes over (`Translate.keyPremises`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. A declared constraint is never
   taken as a premise automatically, its mere existence adds no item to confirm outside,

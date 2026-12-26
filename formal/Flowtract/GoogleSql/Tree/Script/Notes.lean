@@ -766,7 +766,7 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   obtain ⟨cs'', e2', h0'⟩ := told_commands e2'
   cases e2.symm.trans e2'
   obtain ⟨_, -, h1⟩ := bind_ok.1 h1
-  have e : cs = [] := h0' (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).2
+  have e : cs = [] := h0' (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).1).2
   subst e
   have hs := commands_silent e2
   rw [(coded_notes env s.target st s it.place).2] at hs

@@ -868,6 +868,13 @@ def Counterexample.ownCheck (cx : Counterexample) (m : Model) : Option Bool := m
   | .failure _, .early, none => if m.nodes.any (GoogleSql.Core.isGuess ·.1) then some false else none
   | _, _, _ => none
 
+/-- 意味: 反例の失敗が、宣言されたキーの確認（`GoogleSql.Tree.isKeyed`）の失敗であるか。`some true` は、述べた原因がそれであること、`some false` は、データが原因を述べておらず、モデルにそうした
+ノードがあるので、そうかもしれないこと。値なしは、そうでないこと。 -/
+def Counterexample.keyCheck (cx : Counterexample) (m : Model) : Option Bool := match cx.shown, cx.cause with
+  | .failure _, some c => if GoogleSql.Tree.isKeyed c.node then some true else none
+  | .failure _, none => if m.nodes.any (GoogleSql.Tree.isKeyed ·.1) then some false else none
+  | _, _ => none
+
 /-- **The data of a counterexample as a document**: per declared input table the names of
 the columns of the value model and the rows; the days of the run and the answers of external processing it assumes;
 the presented outcome (the output table with the column names of the target, or the error with its place, if stated);
@@ -898,7 +905,8 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
           ("columns", strs (targetColumns i)), ("columnTypes", strs (targetTypes i)),
           ("rows", rowsJson t), ("change", changeJson i cx)]
       | .failure e => .obj [("kind", .str "failure"),
-          ("text", .str "a run-time error of the formal SQL semantics is possible: such a run fails and writes no result"),
+          ("text", .str (if cx.keyCheck (cx.model i.model) == some true then brokenKeyText
+            else "a run-time error of the formal SQL semantics is possible: such a run fails and writes no result")),
           ("error", .obj [("code", .str (errorCode e)), ("text", .str (errorText e))]),
           ("cause", match cx.cause with
             | some c => causeJson i confirmed cx c
@@ -908,6 +916,9 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
             | none => .str noCauseText),
           ("ownCheck", match cx.ownCheck (cx.model i.model) with
             | some b => .obj [("certain", .bool b), ("text", .str (ownCheckText b))]
+            | none => .null),
+          ("keyCheck", match cx.keyCheck (cx.model i.model) with
+            | some b => .obj [("certain", .bool b), ("text", .str (keyCheckText b))]
             | none => .null)]),
     ("evaluation", .obj [("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
       ("text", .str (referenceText cx.reference))]),
@@ -1007,7 +1018,10 @@ def Entry.ownCheck (i : Input) (en : Entry) : Bool :=
   (en.fact.bind (·.counterexample)).any fun cx => cx.ownCheck (cx.model i.model) == some true
 
 /-- 意味: 正常実行への反例 1 件の理由の文。 -/
-def runReason (i : Input) (en : Entry) : String := if en.ownCheck i then reasonOwnCheck else reasonRun
+def runReason (i : Input) (en : Entry) : String :=
+  if en.ownCheck i then reasonOwnCheck
+  else if (en.fact.bind (·.counterexample)).any fun cx => cx.keyCheck (cx.model i.model) == some true then reasonKeyCheck
+  else reasonRun
 
 /-- 意味: 名前 `n` の要件の文が内容を引くテーブルの名前のうちに、定義から読めなかったものがあるか。 -/
 def openNames (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.tablesOpen
@@ -1257,6 +1271,13 @@ def passedStatements (i : Input) : List (String × String) := i.translation.stat
 /-- 意味: 読み飛ばした文 1 つの JSON。 -/
 def passedJson (p : String × String) : Json := .obj [("table", .str p.1), ("text", .str p.2)]
 
+/-- 意味: 宣言した主キーを、文の後で確かめる（`GoogleSql.Tree.isKeyed`）パイプラインのノードの名前。 -/
+def keyedNodes (i : Input) : List String := (i.translation.trees.filter fun x => (x.2.every x.1).any (GoogleSql.Tree.isKeyed ·.name)).map (·.1)
+
+/-- 意味: `keyedText` を、ノードの名前とともに述べる項目。主キーを確かめるノードが無ければ、項目も無い。 -/
+def keyedFields (i : Input) : List (String × Json) :=
+  if (keyedNodes i).isEmpty then [] else [("declaredKeys", .obj [("nodes", strs (keyedNodes i)), ("text", .str keyedText)])]
+
 /-- **The result of normal execution in the report**, apart from the propositions of the
 author: what it is, its goal, the assumptions it is stated under (all the assumptions the
 requirement system states), the result with its reasons, the assumptions the accepted
@@ -1267,7 +1288,7 @@ proof has among its hypotheses, and the facts about the theorems the evidence na
 明示された前提（要件体系が明示した前提のすべて）、結果と理由、受理された証明が仮定に持つ前提、証拠が
 挙げた定理についての事実。 -/
 def normalExecutionJson (i : Input) (row : ObligationRow) : Json :=
-  .obj [("id", .str row.key.1), ("kind", .str (kindName row.key.2)),
+  .obj ([("id", .str row.key.1), ("kind", .str (kindName row.key.2)),
     ("generatedByFlowtract", .bool true),
     ("requirement", .str Spec.normalExecutionId),
     ("requirementTitle", .str runTitle),
@@ -1287,7 +1308,7 @@ def normalExecutionJson (i : Input) (row : ObligationRow) : Json :=
       .obj [("name", .str u.assumption.1), ("digest", .str u.assumption.2), ("origin", optStr (u.origin.map originName)),
         ("about", optStr (u.about.map aboutName))])),
     ("evidence", .arr (((entries i).filter fun en =>
-      (en.evidence.proposition, en.evidence.kind) == row.key).map (entryJson i)))]
+      (en.evidence.proposition, en.evidence.kind) == row.key).map (entryJson i)))] ++ keyedFields i)
 
 /-- **The assumption rows of a report, each once.** An individual assumption is among the
 stated assumptions of its proposition and of normal execution, so the rows of the report
@@ -2128,11 +2149,13 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
               ["        rows that are gone after this run:"] ++ tableLines "          " (targetColumns i) c.removed
           | none => [])
     | .failure e =>
-      ["        result of the run in the formal model: FAILURE is possible, by " ++ errorText e ++ " (a failing run writes no result)"] ++
+      ["        result of the run in the formal model: " ++ if cx.keyCheck (cx.model i.model) == some true then brokenKeyText
+          else "FAILURE is possible, by " ++ errorText e ++ " (a failing run writes no result)"] ++
         (match cx.cause with
           | some c => causeLines i confirmed cx c
           | none => ["          (the data state no cause, so none is confirmed)"]) ++
         ((cx.ownCheck (cx.model i.model)).map fun b => "          NOTE: " ++ ownCheckText b).toList) ++
+        ((cx.keyCheck (cx.model i.model)).map fun b => "          NOTE: " ++ keyCheckText b).toList ++
   branchLines i cx ++
   [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference] ++
   (if cx.note.isEmpty then [] else
@@ -2278,8 +2301,9 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
         | .notProved => "NOT PROVED" ++ onlyColumnsNote row
         | .refuted => "COUNTEREXAMPLE (in the formal model: a run that is not a success is permitted; see the confirmed counterexample below)"),
    "      what it says: " ++ runScope,
-   "      goal: " ++ i.goalLean (.run (runStated i.system)),
-   "      stated assumptions (all): common: " ++ namesText i.system.commonAssumptions ++
+   "      goal: " ++ i.goalLean (.run (runStated i.system))] ++
+  (if (keyedNodes i).isEmpty then [] else ["      declared keys (" ++ ", ".intercalate (keyedNodes i) ++ "): " ++ keyedText]) ++
+  ["      stated assumptions (all): common: " ++ namesText i.system.commonAssumptions ++
       "; individual (of every proposition): " ++ namesText i.system.runAssumptions,
    "      " ++ runAssumptionsText] ++
   (passedStatements i).map (fun p => "      not covered: " ++ p.1 ++ ": " ++ p.2) ++
@@ -2979,7 +3003,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
         ("satisfiabilityGoalLean", .str (i.goalLean (.sat stated)))])),
     ("normalExecution",
       if i.system.propositions.isEmpty then .null else
-        .obj [("id", .str Spec.normalExecutionId), ("kind", .str (kindName .success)),
+        .obj ([("id", .str Spec.normalExecutionId), ("kind", .str (kindName .success)),
           ("generatedByFlowtract", .bool true),
           ("requirement", .str Spec.normalExecutionId),
           ("requirementTitle", .str runTitle),
@@ -2996,7 +3020,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
           ("satisfiabilityGoal", .str (namespaceName.toString ++ "." ++ runGoalName ++ ".sat")),
           ("satisfiabilityGoalLean", .str (i.goalLean (.sat (runStated i.system)))),
           ("evidenceItem", .str ("{ proposition := \"" ++ Spec.normalExecutionId ++
-            "\", kind := .success, proof := ``<theorem of the goal>, witness := ``<theorem of the satisfiability goal> }"))]),
+            "\", kind := .success, proof := ``<theorem of the goal>, witness := ``<theorem of the satisfiability goal> }"))] ++ keyedFields i)),
     ("assumptionKinds", .str statedKindsText),
     ("unformalizedConditions", strs i.system.unformalized),
     ("goals", .arr (p.goals.map fun g =>

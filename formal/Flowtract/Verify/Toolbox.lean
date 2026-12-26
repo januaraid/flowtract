@@ -12,6 +12,7 @@ import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.Recur
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
+import Flowtract.GoogleSql.Core.Merge.Keys
 import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot

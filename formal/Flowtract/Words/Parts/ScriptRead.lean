@@ -123,6 +123,12 @@ reading_phrase srKeyStep (n : String) (cs : List (String × Option Core.SqlType)
     "操作{a}の後で、テーブル{n}（列：{cs}）のキーについて分かっていること（前：{l}、見えるテーブルの列：{f}）" := Tree.keyStep n cs f l a
 reading_phrase srKeyColumnFault (cs : List (String × Option Core.SqlType)) (ks : List String) : "列が{cs}のテーブルで、列の並び{ks}をキーにできない理由（できれば値なし）" := Tree.keyColumnFault? cs ks
 reading_phrase srRekeyed (s : Tree.Scope) (v g : Bool) (n : String) (as : List Tree.RawAction) : "{s}のもとで、操作{as}の後に、{n}のキーについて分かっていること（ビューか：{v}、無いと分かっているか：{g}）" := s.rekeyed v g n as
+reading_noun srKeyMark : "宣言されたキーを確かめるノードの名前の終わり" := Tree.keyMark
+reading_noun srKeyColumnName : "宣言されたキーを確かめる条件の値の、列の名前" := Tree.keyColumn
+reading_phrase srNoneBreaks (q : Tree.Scan) : "問い合わせ{q}に行が無いことを確かめる文" := Tree.noneBreaks q
+reading_phrase srKeyBreaks (t : String) (cs : List (String × Tree.Ty)) (ks : List Nat) : "列が{cs}のテーブル{t}の、番号が{ks}の列が主キーでないことを示す行の問い合わせ" := Tree.keyBreaks t cs ks
+reading_phrase srBrings (c : Tree.Command) : "文{c}が行を加えるか、行の値を変えうるテーブル（無ければ値なし）" := c.brings
+reading_phrase srKeyChecks (s s' : Tree.Scope) (cs : List Tree.Command) : "{s}から{s'}への文{cs}の後に、宣言された主キーを確かめる文の一覧" := s.keyChecks s' cs
 reading_phrase srMadeKeys (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、CREATE TABLE の文{c}の後に、キーについて分かっていること" := s.madeKeys c
 reading_phrase srdScopeTemplates (s : Tree.Scope) : "{s}の、解析器が本体を展開するスクリプトの関数の一覧" := s.templates
 reading_phrase srdScopeReadables (s : Tree.Scope) : "{s}の、本体を読む関数の一覧" note "呼び出しを仕様の規則で置き換える関数と、解析器が本体を展開する関数。" := s.readables
@@ -305,7 +311,7 @@ reading_phrase srdAsksV (vs : List Proto.Val) : "値の一覧{vs}の中に、問
 reading_phrase srdComputedFits (n : String) (v : Tree.Kept) : "式{v}の値が、説明か札の設定{n}の受け付ける型かどうか" := Tree.computedFits n v
 reading_phrase srdValueReason (n : String) (v : Tree.Kept) (c : Bool) : "設定{n}に書かれた値{v}を断る理由（受け付けるなら、なし）、列の設定かどうかは{c}" := Tree.valueReason n v c
 reading_phrase srdLayoutReasons (c : Tree.RawTable) : "新しいテーブル{c}の分割とクラスタ化を、列の型と数から断る理由の一覧" := Tree.layoutReasons c
-reading_phrase srdDeclaredNotes (c : Tree.RawTable) : "CREATE TABLE の文{c}が主キーを宣言するときの前提の文（なければ空）" := Tree.declaredNotes c
+reading_phrase srdDeclaredNotes (ks : List (String × Tree.KeyFact)) (c : Tree.RawTable) : "CREATE TABLE の文{c}の宣言する主キーが在るかどうかが、{ks}からは分からないときの前提の文（分かれば空）" := Tree.declaredNotes ks c
 reading_noun srdRawPrimary : "主キーの写し" note "列の番号、設定、NOT ENFORCED の印、名前、列の名前。" := Tree.RawPrimary
 reading_phrase srdKeyReasons (c : Tree.RawTable) : "新しいテーブル{c}の主キーを断る理由の一覧" := Tree.keyReasons c
 reading_phrase srdPartitionForm (m : Proto.Msg) : "分割の式{m}が、BigQuery の文書にある形で、列の型もそのとおりであるかどうか" := Tree.partitionForm m

@@ -51,4 +51,19 @@ def ownCheckText : Bool → String
 /-- 意味: Flowtract の読み取りの確認の失敗だと分かっている反例に、理由として書く文。 -/
 def reasonOwnCheck : String := "on the input below a check of Flowtract's own reading of the script fails in the formal model, not a statement of the script: this does not show that the SQL violates the requirement"
 
+/-- 意味: 反例で破られるのが、パイプラインの宣言したキーであるとき（真）と、そうかもしれないとき（偽）に、反例に添える文。 -/
+def keyCheckText : Bool → String
+  | true => "In this run the rows of a table break a primary key that the pipeline declares for it: two rows have the same key, or a column of the key is NULL. No statement fails because of that. BigQuery does not check a declared key and does not notice this, but by its documentation it may rely on the key when it plans a query, and can then return other rows from a query that reads the table. The other propositions speak only of runs in which the declared keys hold, so they say nothing about this one. Flowtract checks the key after every statement that adds rows to the table or changes them while the key is declared, and after the statement that declares it, because later statements, and others who read the table at that time, may rely on it. If a later statement removes the rows that break the key, declare the key after that statement, or clean the rows before they are written. Otherwise correct the SQL, do not declare the key, or state the assumption on the input under which the key holds."
+  | false => "What fails in this run may be the check of a primary key that the pipeline declares, not a statement: BigQuery does not check such a key, so that no statement fails there, but it may rely on it and return other rows. State the cause in the data (the field `cause` of Flowtract.Verify.Counterexample) to have it confirmed which it is: the node of such a check ends with #keyed."
+
+/-- What such a run is called in place of a failure. The formal model gives it no result, so that every proposition speaks only of runs in which the keys hold. -/
+def brokenKeyText : String := "the rows of a table break a primary key that the pipeline declares: no statement fails, but the formal model gives such a run no result"
+
+/-- What normal execution says more where a node declares a primary key. -/
+def keyedText : String :=
+  "It says besides that the rows these nodes write satisfy the primary keys that the nodes declare: unique, and without a NULL in a column of the key. BigQuery does not check a declared key, but may rely on it and then return other rows, so that no other proposition holds of a run in which one is broken. The key is asked after every statement that adds rows to the table or changes them while the key is declared, and after the statement that declares it: later statements, and others who read the table at that time, may rely on it."
+
+/-- 意味: 宣言されたキーが破られると分かっている反例に、理由として書く文。 -/
+def reasonKeyCheck : String := "on the input below the formal model permits a run whose rows break a primary key that the pipeline declares: BigQuery does not notice it, and may return other rows from queries that read the table"
+
 end Flowtract.Verify

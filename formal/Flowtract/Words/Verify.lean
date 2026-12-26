@@ -53,6 +53,8 @@ reading_phrase vvCxWrittenShows (m : Verify.Model) (cx : Verify.Counterexample) 
   note "成功を示すデータでは、結果の行も同じであること。失敗を示すデータでは、書かれた位置のままの評価が結果を持たず、示したエラーと、述べた原因が、どちらもその理由の 1 つであること。それに加えて、式の中の副問い合わせや行ごとの外部の処理（IN の左の式も）が、どれも失敗しないこと。それらは、囲む IF などが必要としない行でも計算するためである。さらに、失敗の原因が、Flowtract がスクリプトから計算したことの確認の失敗でないこと。" := cx.WrittenShows m E st
 reading_phrase vvIsGuess (n : String) : "ノード{n}が、Flowtract がスクリプトから計算したことを確かめるものであるかどうか"
   note "計算するのは、EXECUTE IMMEDIATE の文字列、LIMIT や OFFSET の数、繰り返しの回数である。確かめることが失敗しても、スクリプトそのものは、失敗するとは限らない。" := isGuess n
+reading_phrase vvIsKeyed (n : String) : "ノード{n}が、宣言されたキーを行が守ることを確かめるものであるかどうか"
+  note "BigQuery は、宣言されたキーを確かめない。確かめることが失敗しても、失敗する文は無いが、BigQuery は、キーに頼って、違う行を返しうる。" := GoogleSql.Tree.isKeyed n
 reading_phrase vvShownFails (o : Verify.Shown) : "{o}が失敗かどうか" := o.fails
 reading_phrase vvShownOfSql (o : Verify.Shown) : "{o}が、実行計画の不備を表す種類のエラーでないかどうか" := o.ofSql
 reading_phrase vvCxCauseHolds (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :

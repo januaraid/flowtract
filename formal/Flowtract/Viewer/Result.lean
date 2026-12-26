@@ -281,8 +281,10 @@ def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat)
           [h5 "出力データ", el .div [code (J.s out "table")] "meta"]
           ++ when (!ds.isEmpty) [el .p ["列の名前は仕様のものです。SQL の出力の列は、次の位置で仕様と違います。"], columnDifferences ds "仕様" "SQL"]
           ++ [rowsTable (J.l out "columns") (J.l out "columnTypes") (J.l out "rows") none] ++ changeView sr out
+        else if J.some? (J.get out "keyCheck") && known then h5 "宣言されたキーを破る行" :: jaText sr (J.s (J.get out "keyCheck") "text")
         else [h5 "実行時エラー", el .p [if known && J.some? error then jaInline sr (J.s error "text")
-          else if kind == "failure" then "許される実行の 1 つが失敗し、その実行の結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
+          else if kind == "failure" then "許される実行の 1 つが失敗し、その実行の結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]]
+          ++ when (J.some? (J.get out "keyCheck")) (jaText sr (J.s (J.get out "keyCheck") "text")))
     ++ causeView ct early
     ++ when early (el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]
       :: when (J.some? (J.get out "ownCheck")) (jaText sr (J.s (J.get out "ownCheck") "text")))

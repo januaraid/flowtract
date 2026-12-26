@@ -534,6 +534,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       | some b => "the rows of `" ++ b ++ "`"
       | none => "no row")) ++
     [""]
+  let keysText : List String := if !shape.nodes.any (GoogleSql.Tree.isKeyed ·.1) then [] else
+    ["**A declared primary key.** A node whose name ends with `#keyed`, with the condition before it, checks that the rows of a table satisfy the primary key declared for it. No statement of the script fails there: BigQuery does not notice a broken key, but may rely on it. Take the two nodes together with `Closure.Steps.primaryKey \"<table>\" n ks hT hn h fun _ => …`: `n` is the number of columns, `ks` the positions of the columns of the key, `hT : db \"<table>\" = some t` (`by simp [Database.set]`), `hn : ∀ r ∈ t, r.length = n`, and `h : KeyHolds ks t`, that the key columns are not NULL and the keys are distinct. So keep, from the step that writes the table, what its rows are. For `KeyHolds`: `Rel.agg_nodup` (GROUP BY makes its keys distinct) with `nodup_range` for keys at the first positions, `KeyedAt.holds` from the lemmas on MERGE for a key of one column. A property of the input that the key rests on is an assumption of the requirement system. If the key does not hold after an INSERT and a later DELETE removes the repeated rows, no proof exists: the script has to declare the key after the DELETE, or clean the rows before it writes them. A counterexample shows `.failure .argument`, with the cause `⟨\"<node>#keyed\", ⟨[0], some 1, [2], [some (Value.bool false)], .argument⟩⟩`, so that the report says that a key is broken and not a statement fails.", ""]
   -- a variable that is set again: a script that counts, or a loop
   let setAgain := variables.any fun v => shape.nodes.countP (variableOf ·.1 == some v) ≥ 2
   let variablesText : List String := if variables.isEmpty && !gates then [] else
@@ -598,7 +600,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "",
         "**One theorem per path.** `Program.postGoal_parts \"<table>\"` and `Program.runGoal_parts \"<table>\"` take the goal apart into creation, update and full refresh of one table; `Program.after_every_run_parts` does it for the property. Where the full refresh has the result of the creation, `Program.goals_without_refresh` (in `Flowtract.Verify.CaseParts`) saves its proof. If several statements read an input and the statements of the full refresh are not those of the creation, it also asks (`hn`) that the plain name of the input stands for a reading of the creation: `.inr (.inr (Program.refresh_named \"<table>\"))` proves it where the refresh and the creation of this table read the input under the same names; other tables that keep their content do not matter.",
         ""] else []) ++
-    gatesText ++ variablesText ++ whereText ++
+    gatesText ++ keysText ++ variablesText ++ whereText ++
      largeNote ++
      ["The frame of the theorems, for the first proposition:",
       ""] ++
