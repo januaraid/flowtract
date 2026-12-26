@@ -660,6 +660,9 @@ formal model. What it rests on and does not establish:
   Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
   types of their pages (`Translate.ownFunctions`). The other names of types in the documentation (INTEGER and the like) are declared to it as
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
+  The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
+  the answer unchanged (`Tree.createdQuery_keeps`). That BigQuery refuses no other setting than the module and the rules for new tables do was compared
+  with some statements and is assumed.
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
   applied, `Translate.step` compares the report). That the runtime executes the module
@@ -907,7 +910,7 @@ formal model. What it rests on and does not establish:
   and does not read declared constraints, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
-  listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the keys of an enforced dbt contract (`Adapter.Dbt.contractKeyPremises`). Which types and how many columns a key
+  listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract (`Adapter.Dbt.foreignPremises`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. A declared constraint is never
   taken as a premise automatically, its mere existence adds no item to confirm outside,
   and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported

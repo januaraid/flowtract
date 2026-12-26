@@ -434,6 +434,7 @@ reading_phrase dbtBareName (s : String) : "名前{s}を、逆引用符を除い�
 reading_phrase dbtContractProblems (e : Adapter.Json) : "dbt のモデル{e}が強制する契約のうち、送られる文を決められないものの一覧"
   note "列が無い、型が無い、入れ子の列がある、契約の意味を変えうる制約がある、のどれか。強制しなければ空。" := Adapter.Dbt.contractProblems e
 reading_phrase dbtHookKeyProblems (x : Adapter.Dbt.Context) (e : Adapter.Json) : "{x}で読む dbt のモデル{e}の、強制される契約の外部キーのそばに置けないフックの一覧" := Adapter.Dbt.hookKeyProblems x e
+reading_phrase dbtKeylessProblems (x : Adapter.Dbt.Context) (e : Adapter.Json) : "{x}で読む dbt のモデル{e}が強制する契約の外部キーのうち、主キーを宣言しない、このプロジェクトのモデルを参照するものの一覧" := Adapter.Dbt.keylessProblems x e
 reading_phrase dbtPartitionDeclared (e : Adapter.Json) : "dbt のモデル{e}に、使われる partition_by が書かれているかどうか"
   note "ビューでは使われないので、偽になる。" := Adapter.Dbt.partitionDeclared e
 reading_phrase dbtPartitionOf (e : Adapter.Json) : "dbt のモデル{e}から読んだパーティションの宣言（書かれていないか読めなければ値なし）" := Adapter.Dbt.partitionOf e
