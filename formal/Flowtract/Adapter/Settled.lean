@@ -216,7 +216,7 @@ def Dataform.TextsAlone (t : Json) : Prop :=
 theorem Dataform.texts_alone {t : Json} (h : Dataform.valueProblems t = [])
     (ho : ∀ o, (Dataform.bigqueryOf t).get? "additionalOptions" = some o → Dataform.optionProblems o = []) : Dataform.TextsAlone t := by
   simp only [Dataform.valueProblems, Dataform.clauseProblems, clusterProblems, placedProblems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at h
-  obtain ⟨⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩, -, hw⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩, -⟩, -, hw⟩ := h
   refine ⟨fun x hx => by simpa using hw x hx, fun s hs hne => ?_, fun s hs => ?_, fun o h1 k s hk => ?_⟩
   · have := hp s (by simp [hs])
     cases hq : Dataform.partitionColumn s with

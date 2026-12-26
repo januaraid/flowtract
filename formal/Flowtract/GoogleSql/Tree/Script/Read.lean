@@ -115,7 +115,7 @@ abbrev SplitForm := (List Kept × List Kept) × Option String
 /-- 意味: 文が書いてよいテーブルの、列と制限と既定の値。`made` は、スクリプトの中で作られたこと。`defaults` に無い列の既定の値は、
 分からない。`even` は、テーブルを作る文に書かれた既定の丸め方（`Limit.even`）。後から加える列が引き継ぐ。
 `filtered` は、パーティションの列で絞らない問い合わせを断る設定で作られたこと、`expires` は、期限を付けて作られたこと。
-`form` は、分割とクラスタ化（`SplitForm`）。「なし」なら、分からないか、実行ごとに違いうる。 -/
+`laid` は、分割とクラスタ化のうち分かっているもの（`SplitForm`）で、句が実行ごとに違う値を使うものも入る。`steady` は、それがどの実行でも同じであること。 -/
 structure ScopeTable where
   name : String
   cols : List (String × Ty)
@@ -125,7 +125,11 @@ structure ScopeTable where
   even : Option Bool := none
   filtered : Bool := false
   expires : Bool := false
-  form : Option SplitForm := none
+  laid : SplitForm := (([], []), none)
+  steady : Bool := false
+
+/-- 意味: テーブルの、分割とクラスタ化。分からないか、実行ごとに違いうるなら「なし」。 -/
+def ScopeTable.form (t : ScopeTable) : Option SplitForm := if t.steady then some t.laid else none
 
 /-- 意味: テーブルの、分割の式とクラスタ化の列。どちらも空の並びなら、分割もクラスタ化もされていない。スクリプトの外のテーブルから引き継いだものがあれば、分からないので「なし」。 -/
 def ScopeTable.split (t : ScopeTable) : Option (List Kept × List Kept) := t.form.bind fun f => if f.2.isNone then some f.1 else none
@@ -182,6 +186,10 @@ def nowKinds (m : Msg) : List NowKind :=
       | some [.str n] => nowKind? n == some k
       | _ => false) m != 0
 
+/-- 意味: スクリプトの外のテーブルから LIKE、COPY、CLONE で引き継ぐことについて、すべてのノードを読んだ後に確かめるもの。順に、元のテーブルの名前、文が既定の丸め方を自分で書くか、新しいテーブルで
+ALTER が消すか、名前を変えるか、別の型にする列。 -/
+abbrev Taken := String × Bool × List String
+
 /-- **What a statement of a script sees.**
 
 意味: 文の前に見えるもの。
@@ -195,6 +203,7 @@ def nowKinds (m : Msg) : List NowKind :=
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
+* `assumed` — LIKE、COPY、CLONE の元のうち、スクリプトから見えないもの（`Taken`）。そこから作ったテーブルの列を ALTER が変えるときにも、その列とともに加わる
 * `copied` — LIKE、COPY、CLONE の元のテーブル。スクリプトの外のものについては、NOT NULL、長さ、既定の値が無いことを前提にしている。元のテーブルが
   分割の期限を持つなら、新しいテーブルも持つので、変換が断る（`Translate.checkScopes`）
 * `fading` — 文が分割の期限を設定したテーブルと、そこから LIKE、COPY、CLONE で作ったテーブル。どの行も、いつ消えてもよいものとして扱う。消して作り直しても、
@@ -206,7 +215,8 @@ def nowKinds (m : Msg) : List NowKind :=
 * `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
 * `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からないか、実行ごとに違いうる
 * `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前
-* `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前 -/
+* `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前
+* `makes` — 対象のテーブルを、CREATE TABLE の文が作った回数。始まるときに在るテーブルは、1 と数える -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -223,18 +233,19 @@ structure Scope where
   fading : List String := []
   zone : Option ZoneSet := none
   folded : List String := []
-  assumed : List (String × Bool) := []
+  assumed : List Taken := []
   kinds : List (String × String) := []
   replaced : List (String × Option SplitForm) := []
   procedures : List String := []
   answered : List String := []
+  makes : Nat := 0
 
 /-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
 def Scope.routines (s : Scope) : List String := (s.funs.map (·.name)).filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
-  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList }
+  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList, makes := existing.toList.length }
 
 /-- 意味: 次のジョブの前に見えるもの。変数と一時的な関数と一時テーブルはジョブとともに終わり、ほかのテーブルと関数は残る。一時テーブルは、名前の部分が
 1 つだけのテーブルである（`Scope.createOf`）。 -/
@@ -273,14 +284,17 @@ theorem columnsWithin_iff {types : Bool} {a b : List (String × Ty)} :
     columnsWithin types a b = true ↔ ∀ c ∈ a, ∃ d ∈ b, c.1 = d.1 ∧ (types = true → c.2 = d.2) := by
   cases types <;> simp [columnsWithin]
 
+/-- 意味: 丸め方がどこにも書かれていない、テーブル `name` の列について、外で確かめることの文（`roundingNotes`）の、列の名前の後。 -/
+def roundingTail (name : String) : String := " of " ++ name ++
+  " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN, and that these columns do not have it themselves, if the table is there already."
+
 /-- **Only a rounding mode that is written nowhere is asked for.** A column takes the mode written for it, else the default of its
 table, else that of the dataset, else halves away from zero.
 
 意味: テーブル `name` に作る列 `cs` のうち、桁数の指定があり、丸め方がどこにも書かれていないものについて、外で確かめること。 -/
 def roundingNotes (name : String) (cs : List (String × Limit)) : List String :=
   let unwritten := cs.filter fun c => c.2.digits.isSome && c.2.even.isNone
-  if unwritten.isEmpty then [] else ["The values written to the columns " ++ ", ".intercalate (unwritten.map (·.1)) ++ " of " ++ name ++
-    " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN, and that these columns do not have it themselves, if the table is there already."]
+  if unwritten.isEmpty then [] else ["The values written to the columns " ++ ", ".intercalate (unwritten.map (·.1)) ++ roundingTail name]
 
 /-- 意味: 前からあるテーブルの列の制限について、外で確かめること。文が書いた制限より厳しくないこと。制限が無ければ、空。 -/
 def ScopeTable.limitNotes (t : ScopeTable) : List String :=
@@ -1335,18 +1349,18 @@ def setsExpiry (os : List RawOption) : Bool := os.any (·.2.1 == "expiration_tim
 
 /-- Every field is named, so that a new one does not compile before it is decided here.
 
-意味: 作った直後のテーブル `t`（列は書かれたものか元のもの、設定は元のもの）に、文に書かれた設定 `os` と、分割とクラスタ化 `form` を合わせたもの。書かれた既定の丸め方は、元のものに
+意味: 作った直後のテーブル `t`（列は書かれたものか元のもの、設定は元のもの）に、文に書かれた設定 `os` と、分割とクラスタ化 `form`（どの実行でも同じかの印とともに）を合わせたもの。書かれた既定の丸め方は、元のものに
 優先する。列の制限は、丸め方を含めて変わらない。 -/
-def ScopeTable.optioned : ScopeTable → List RawOption → Option SplitForm → ScopeTable
-  | ⟨name, cols, limits, made, defaults, even, filtered, expires, _⟩, os, form =>
-    ⟨name, cols, limits, made, defaults, (roundingOf "default_rounding_mode" os).or even, (filterWritten os).getD filtered, expires || setsExpiry os, form⟩
+def ScopeTable.optioned : ScopeTable → List RawOption → SplitForm × Bool → ScopeTable
+  | ⟨name, cols, limits, made, defaults, even, filtered, expires, _, _⟩, os, form =>
+    ⟨name, cols, limits, made, defaults, (roundingOf "default_rounding_mode" os).or even, (filterWritten os).getD filtered, expires || setsExpiry os, form.1, form.2⟩
 
 /-- The page of LIKE, and those of COPY and CLONE, let the new table take over the options of the source.
 
 意味: LIKE、COPY、CLONE で作るテーブル `name` について分かっていること。`cols` は、答えにある元の列。元のテーブルがスクリプトから見えるなら、
 その制限、既定の値、パーティションの条件を求める設定、テーブルの期限と、分割の期限を引き継ぐ。見えないなら、どれも無いものとして読み、元の名前と、文が既定の丸め方を書くかどうかを、`assumed` に残す。
 `os` は、文に書かれた設定で、元の設定に優先する（`ScopeTable.optioned`）。いまある列の丸め方は、変えない。LIKE と COPY の公式文書は、
-文の設定が ALTER TABLE SET OPTIONS と同じに働くと述べ、その設定の説明は、いまある列に及ばないと述べる。CLONE の文書は述べない。そこで CLONE では、丸め方がどこにも書かれていない列があるのに、新しいテーブルを ROUND_HALF_EVEN にする文を断る。
+文の設定が ALTER TABLE SET OPTIONS と同じに働くと述べ、その設定の説明は、いまある列に及ばないと述べる（LIKE では、BigQuery でもそうなることを 1 度観察した）。CLONE の文書は述べない。そこで CLONE では、丸め方がどこにも書かれていない列があるのに、新しいテーブルを ROUND_HALF_EVEN にする文を断る。
 パイプラインのノードが作るテーブルなら、すべてのノードを読んだ後にそれを確かめ、外のテーブルなら、外で確かめる前提とする（`Translate.takenFault?`、`Translate.takenPremises`）。 -/
 def Scope.inherited (s : Scope) (what name source : String) (cols : List (String × Ty)) (os : List RawOption) : V (ScopeTable × Scope) :=
   let mode := roundingOf "default_rounding_mode" os
@@ -1368,9 +1382,9 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
     | none =>
       if source == s.target || (s.dropped ++ s.ended).contains source then notCovered what ("the table " ++ source ++ ", which does not exist here") "a table that exists"
       else if source.toList.contains '*' then notCovered what ("the wildcard table " ++ source) "one table"
-      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, false, false, some (([], []), some source)⟩, { s with
+      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, false, false, (([], []), some source), true⟩, { s with
         copied := s.copied ++ [source]
-        assumed := s.assumed ++ [(source, mode.isSome)] })
+        assumed := s.assumed ++ [(source, mode.isSome, [])] })
 
 mutual
 /-- 意味: 式から、列に付いた番号と、その列のテーブルの名前を除いたもの。同じ列でも、文ごとに違う番号が付く。 -/
@@ -1400,7 +1414,7 @@ the clustering differs as well (dbt-bigquery 1.12.5, `is_replaceable`), so both 
 意味: `t` は、いまあるテーブルについて分かっていること、`new` は、それを CREATE OR REPLACE で置き換えるテーブルの、分割とクラスタ化。違うか、違わないと分からないとき、断る理由。 -/
 def splitReason (t : ScopeTable) (new : Option SplitForm) : Option String :=
   if t.split.isSome && decide (t.form = new) then none
-  else some (t.name ++ ", which is there with another partitioning or clustering, or with one that is not known: BigQuery refuses to replace such a table")
+  else some (t.name ++ ", which is there with another partitioning or clustering, or with one that is not known: BigQuery refuses to replace a table by one with another partitioning or clustering, except in some cases of COPY, which Flowtract does not tell apart")
 
 /-- 意味: CREATE TABLE の文が作るテーブルの名前。 -/
 def RawTable.name (c : RawTable) : String := pathName c.1.1.2.1
@@ -1414,12 +1428,22 @@ def RawTable.mode (c : RawTable) : String := c.1.1.2.2.2
 def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.1.any (·.1.isSome) || c.2.1.1.isSome || c.2.1.2.isSome
 
 /-- 意味: CREATE TABLE の文が作るテーブルの、分割とクラスタ化。`t` は、LIKE、COPY、CLONE の元について分かっていること。文に書かれた方を使い、書かれていない方は、元のものを引き継ぐ。COPY と CLONE では、書いた文を解析器が拒む（BigQuery も拒む）。
-実行ごとに違いうるものがあれば「なし」。 -/
-def RawTable.splitAfter (c : RawTable) (t : ScopeTable) : Option SplitForm :=
+右は、どの実行でも同じこと。 -/
+def RawTable.laidAfter (c : RawTable) (t : ScopeTable) : SplitForm × Bool :=
   let w := splitOf c
-  if !c.steady then none
-  else if c.copies && (w.1.isEmpty || w.2.isEmpty) then t.form.map fun o => ((if w.1.isEmpty then o.1.1 else w.1, if w.2.isEmpty then o.1.2 else w.2), o.2)
-  else some (w, none)
+  if c.copies && (w.1.isEmpty || w.2.isEmpty) then
+    (((if w.1.isEmpty then t.laid.1.1 else w.1, if w.2.isEmpty then t.laid.1.2 else w.2), t.laid.2), c.steady && t.steady)
+  else ((w, none), c.steady)
+
+/-- 意味: CREATE TABLE の文が作るテーブルの、分割とクラスタ化（`RawTable.laidAfter`）。実行ごとに違いうるなら「なし」。 -/
+def RawTable.splitAfter (c : RawTable) (t : ScopeTable) : Option SplitForm := if (c.laidAfter t).2 then some (c.laidAfter t).1 else none
+
+/-- BigQuery refuses the option for a table without partitions (observed 2026-12-26 for CREATE TABLE with a list of columns).
+
+意味: パーティションの条件を求める設定 `os` が文に書かれているのに、作るテーブルが分割されていないと分かるとき、断る理由。`laid` は、作るテーブルの分割とクラスタ化のうち分かっているもの。 -/
+def filterReasons (os : List RawOption) (laid : SplitForm) : List ReadRefusal :=
+  if demandsFilter os && laid.1.1.isEmpty && laid.2.isNone then
+    [.value "script" "CREATE TABLE" "require_partition_filter for a table without PARTITION BY, which BigQuery refuses" "PARTITION BY, or no such option"] else []
 
 /-- 意味: CREATE TABLE の文が、名前 `name` のテーブルを作り始めるときに見えるもの。設定 `options` が求める前提を加え、前のジョブとともに終わった同じ名前のテーブルは、もう数えない。 -/
 def Scope.began (s : Scope) (name : String) (options : List RawOption) : Scope :=
@@ -1449,7 +1473,8 @@ def Scope.replaces (s : Scope) (asks : Bool) (name : String) (new : Option Split
 /-- 意味: CREATE TABLE の文の後で、覚えておくものを加えた範囲。文が、置き換えるテーブルの分割とクラスタ化が同じことを求め（`asks`）、テーブル `name` が、一時テーブルでも、スクリプトが作ったか消したものでもなければ、
 スクリプトの前から在るかもしれない。 -/
 def Scope.replacing (s : Scope) (asks temp : Bool) (name : String) (new : Option SplitForm) : Scope :=
-  { s with replaced := s.replaced ++ if asks && !temp && (s.table? name).isNone && !s.dropped.contains name then [(name, new)] else [] }
+  { s with replaced := s.replaced ++ if asks && !temp && (s.table? name).isNone && !s.dropped.contains name then [(name, new)] else []
+           makes := s.makes + if name == s.target then 1 else 0 }
 
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/
@@ -1482,9 +1507,9 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let split := c.splitAfter
   -- CREATE OR REPLACE … CLONE replaces a table of any partitioning, COPY does not (observed 2026-12-26)
   let asks := decide (mode = .replace) && c.2.1.1.isNone
-  let agree (t : ScopeTable) : V Unit := s.replaces asks name (split t)
+  let agree (t : ScopeTable) : V Unit := withReasons (filterReasons options (c.laidAfter t).1) (s.replaces asks name (split t))
   let made (s : Scope) (t : ScopeTable) : Scope := if mode = .keep && (s.table? name).isSome then s else
-    (s.replacing asks temp name (split t)).withTable (t.optioned options (split t))
+    (s.replacing asks temp name (split t)).withTable (t.optioned options (c.laidAfter t))
   match c.2.1.1.or c.2.1.2 with
   | some source =>
     let what := if c.2.1.1.isSome then "CREATE TABLE CLONE" else "CREATE TABLE COPY"
@@ -1504,7 +1529,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       | some source =>
         if written.any (· ≠ {}) || defs.any fun d => d.2.2.2.2.2.isSome then refuse (.inconsistent "ResolvedCreateTableStmtBaseProto" "LIKE with limits of its own")
         else s.inherited "CREATE TABLE LIKE" name source shape options
-      | none => .ok (⟨name, shape, written, true, (defs.zip written).map fun (d, l) => l.initial ((d.2.2.2.2.2.map (·.2)).getD .none), even, false, false, none⟩,
+      | none => .ok (⟨name, shape, written, true, (defs.zip written).map fun (d, l) => l.initial ((d.2.2.2.2.2.map (·.2)).getD .none), even, false, false, (([], []), none), false⟩,
           { s with notes := s.notes ++ roundingNotes name ((shape.map (·.1)).zip written) }) : V (ScopeTable × Scope))
     let _ ← agree t
     let limits := t.limits
@@ -1851,13 +1876,25 @@ end
 
 /-- The page of DROP COLUMN and that of RENAME COLUMN exclude the columns a table is partitioned or clustered by. The page of SET DATA TYPE says nothing of them.
 
-意味: 操作が消すか、名前を変えるか、別の型にする列で、テーブル `t` の分割かクラスタ化に使われていると分かるもの。無ければ「なし」。 -/
-def ScopeTable.holds (t : ScopeTable) (a : RawAction) : Option String :=
-  let used (n : String) : Bool := t.split.any fun w => (w.1 ++ w.2).any fun k => (namesIn k.msg).any (sameName · n)
+意味: 分割とクラスタ化の式 `w` のどれかに、列 `n` が使われていること。 -/
+def usedIn (w : List Kept × List Kept) (n : String) : Bool := (w.1 ++ w.2).any fun k => (namesIn k.msg).any (sameName · n)
+
+/-- 意味: 操作が、テーブル `t` の列を消すか、名前を変えるか、別の型にするとき、その列。ほかの操作では「なし」。 -/
+def ScopeTable.touches (t : ScopeTable) (a : RawAction) : Option String :=
   match a with
-  | .drop _ n | .rename _ n _ => if used n then some n else none
-  | .retype _ n ty _ _ => if used n && !t.cols.any (fun c => sameName c.1 n && c.2 == ty) then some n else none
+  | .drop _ n | .rename _ n _ => some n
+  | .retype _ n ty _ _ => if t.cols.any (fun c => sameName c.1 n && c.2 == ty) then none else some n
   | _ => none
+
+/-- 意味: 操作が消すか、名前を変えるか、別の型にする列で、テーブル `t` の分割かクラスタ化に使われていると分かるもの。無ければ「なし」。分割とクラスタ化の一方だけが分かるときは、それを調べる。 -/
+def ScopeTable.holds (t : ScopeTable) (a : RawAction) : Option String := (t.touches a).filter (usedIn t.laid.1)
+
+/-- 意味: テーブル `t` が、分割かクラスタ化をスクリプトの外のテーブルから引き継いでいて、操作 `actions` が列を消すか、名前を変えるか、別の型にするとき、すべてのノードを読んだ後に確かめるもの
+（`Translate.Done.handsOn`）。丸め方は、作る文のところで確かめるので、ここでは問わない。 -/
+def ScopeTable.borrowed (t : ScopeTable) (actions : List RawAction) : List Taken :=
+  match t.laid.2, actions.filterMap t.touches with
+  | some source, n :: ns => [(source, true, n :: ns)]
+  | _, _ => []
 
 /-- 意味: 分割かクラスタ化に使われた列を、操作が消さず、名前も型も変えないことの検査。 -/
 def ScopeTable.keepsSplit (t : ScopeTable) (actions : List RawAction) : V Unit :=
@@ -1894,6 +1931,7 @@ def Scope.alterOf (s : Scope) (place : Option String) (name : String) (quiet : B
       | _ => false
     let temp := name != s.target && (Analyzer.nameParts? name).isNone
     .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with
+      assumed := s.assumed ++ t.borrowed actions
       notes := s.notes ++ (if same then s.idleNote place name actions else alterNote (alterText place actions) name cast t.split.isSome) :: roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) })
 
 /-- 意味: 操作が列に付ける設定を断る理由。列の設定を変えない操作には無い。 -/
