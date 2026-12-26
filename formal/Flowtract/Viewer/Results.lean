@@ -1,4 +1,5 @@
 import Flowtract.Viewer.Contents
+import Flowtract.Verify.Status
 import Flowtract.Verify.DataText
 
 /-!

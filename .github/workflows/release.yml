@@ -188,7 +188,7 @@ jobs:
             target: macos-arm64
             archive: tar.gz
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 150
+    timeout-minutes: 320
     # the package commit every system computed (the same on each: the computation is deterministic, and the
     # publish job compares it with the public tag again)
     outputs:
@@ -199,6 +199,8 @@ jobs:
     env:
       PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
       EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      # the build of the package did not end in two hours on the hosted macOS machine (7 GB of memory); fewer modules at a time need less of it
+      LEAN_NUM_THREADS: ${{ startsWith(matrix.os, 'macos') && '2' || '' }}
       TAG: ${{ needs.setup.outputs.tag }}
       COMMIT: ${{ needs.setup.outputs.commit }}
       PUBLISH: ${{ needs.setup.outputs.publish }}

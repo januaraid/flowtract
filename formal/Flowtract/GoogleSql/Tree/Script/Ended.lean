@@ -120,7 +120,11 @@ theorem itemOf_known {sql whole : String} {known : Declared} {s : Shape} {x : It
       · cases h
       · obtain ⟨_, -, h⟩ := bind_ok.1 h
         obtain ⟨_, -, h⟩ := bind_ok.1 h
-        split at h <;> (cases h; exact .inl hk)
+        split at h
+        · cases h; exact .inl hk
+        · split at h
+          · obtain ⟨_, -, h⟩ := bind_ok.1 h; cases h; exact .inl hk
+          · cases h; exact .inl hk
 
 theorem item_known {sql whole : String} {known : Declared} {c : Cut} {x : ItemKind × String × Declared} (h : c.item sql whole known = .ok x)
     (hk : known.lookup n = none) : x.2.2.lookup n = none ∨ x.1.declares n = true := by

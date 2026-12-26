@@ -42,7 +42,7 @@ theorem items_more {t : Desk} {rs' : List Response} (h : More t.responses rs') {
     · split at he
       · cases he
       · have := (Desk.items_ok he).1; simp at this
-    · refine bind_ok_iff.2 ⟨r, h1, bind_ok_iff.2 ⟨_, answerOf_more h h2, ?_⟩⟩
+    · refine bind_ok_iff.2 ⟨r, h1, bind_ok_iff.2 ⟨_, Desk.answer_ok.2 (answerOf_more h (Desk.answer_ok.1 h2)), ?_⟩⟩
       split at he
       · exact absurd he stopReasons_ne
       · rename_i h3
