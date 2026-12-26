@@ -275,12 +275,17 @@ def PartitionSpec.clause (p : PartitionSpec) : String :=
   | _, _ => "partition by " ++ p.rendered ""
 
 /-- 意味: 設定から、テーブルを作る文の、列の一覧と `as` の間に書く文字列を作ったもの（`RawNode.clauses`）。`partition` は、`partition by` で始まる句、`cluster` は、クラスタ化の句に
-書く文字列の一覧、`options` は、`OPTIONS` の設定の名前と、SQL の式としての値の文字列。
+書く文字列の一覧。
 
 例: ` partition by day cluster by customer_id`。 -/
-def storedAs (partition : Option String) (cluster : List String) (options : List (String × String)) : String :=
-  ((partition.map (" " ++ ·)).getD "") ++ (if cluster.isEmpty then "" else " cluster by " ++ ", ".intercalate cluster) ++
-    if options.isEmpty then "" else " options (" ++ ", ".intercalate (options.map fun o => o.1 ++ " = " ++ o.2) ++ ")"
+def storedAs (partition : Option String) (cluster : List String) : String :=
+  ((partition.map (" " ++ ·)).getD "") ++ if cluster.isEmpty then "" else " cluster by " ++ ", ".intercalate cluster
+
+/-- 意味: テーブルを作る文の `OPTIONS` の句。`options` は、設定の名前と、SQL の式としての値の文字列。設定が無ければ空。
+
+例: ` options (description = 'orders')`。 -/
+def optionsText (options : List (String × String)) : String :=
+  if options.isEmpty then "" else " options (" ++ ", ".intercalate (options.map fun o => o.1 ++ " = " ++ o.2) ++ ")"
 
 /-- One column of an enforced dbt contract.
 
@@ -295,13 +300,54 @@ structure ContractColumn where
   notNull : Bool
   deriving DecidableEq, Repr
 
+/-- 意味: 契約を強制するとき、dbt が、テーブルのクエリの前に書く文字列。 -/
+def contractBefore (columns : List ContractColumn) : String := "select " ++ ", ".intercalate (columns.map (·.name)) ++ "\nfrom (\n"
+
+/-- 意味: 契約を強制するとき、dbt が、テーブルのクエリの後に書く文字列。 -/
+def contractAfter : String := "\n) as model_subq"
+
+/-- 意味: 契約の列の名前と型を持つ、値がどれも NULL の STRUCT の式。
+
+例: `struct(cast(null as int64) as id)`。 -/
+def contractTypes (columns : List ContractColumn) : String :=
+  "struct(" ++ ", ".intercalate (columns.map fun c => "cast(null as " ++ c.dataType ++ ") as " ++ c.name) ++ ")"
+
 /-- 意味: 契約を強制するとき、dbt がクエリを包んだもの。列を契約に書かれた順に選ぶ。契約が無ければ
 クエリのまま。
 
 例: `select v, k from (…) as model_subq`。 -/
 def contractQuery (columns : List ContractColumn) (query : String) : String :=
-  if columns.isEmpty then query
-  else "select " ++ ", ".intercalate (columns.map (·.name)) ++ "\nfrom (\n" ++ query ++ "\n) as model_subq"
+  if columns.isEmpty then query else contractBefore columns ++ query ++ contractAfter
+
+/-- 意味: `contractQuery` で包んだもの `sent` から、包む前のクエリを取り出したもの。 -/
+def contractInner (columns : List ContractColumn) (sent : String) : String :=
+  if columns.isEmpty then sent
+  else String.ofList ((sent.toList.drop (contractBefore columns).toList.length).take
+    (sent.toList.length - (contractBefore columns).toList.length - contractAfter.toList.length))
+
+/-- 題名: 契約の列を選ぶ形に包んだものから、包む前のクエリが、そのまま取り出せる
+
+変数:
+* `cs` — 契約の列
+* `q` — 包む前のクエリ -/
+theorem contractInner_query (cs : List ContractColumn) (q : String) : contractInner cs (contractQuery cs q) = q := by
+  unfold contractInner contractQuery
+  split
+  · rfl
+  · have h : (contractBefore cs ++ q ++ contractAfter).toList = (contractBefore cs).toList ++ (q.toList ++ contractAfter.toList) := by simp [String.toList_append]
+    rw [h, List.drop_left, List.length_append, List.length_append, Nat.add_sub_cancel_left, Nat.add_sub_cancel, List.take_left, String.ofList_toList]
+
+/-- **The columns dbt compares.** Before it creates the table or the view, dbt sends the query of the model, without rows, and `select cast(null as <data_type>) as <name>, …`, and compares the
+columns of the two answers. The answers are not used otherwise. The analyzer says these columns, too: the two stand in the analysed statement as two more options, which no tool sends and which
+are taken out before the statement is read (`Tree.undecorated`). What is compared is `Tree.contractReasons`.
+
+意味: 強制される契約の列 `columns` を、クエリの列と比べるために、解析する文の `OPTIONS` に書き足す設定の、名前と値。`dbt_contract` は、契約の列を持つ STRUCT。`dbt_query` は、クエリ `query` の列を持つ
+STRUCT で、契約の列を選ぶ形にクエリを包むテーブルにだけ書く。どちらも、dbt が作る文には無い。契約の列が無ければ空。
+
+例: `dbt_contract = struct(cast(null as int64) as id)`、`dbt_query = (select as struct * from (select 1 as id))`。 -/
+def contractOptions (columns : List ContractColumn) (query : Option String) : List (String × String) :=
+  if columns.isEmpty then [] else
+    ("dbt_contract", contractTypes columns) :: (query.map fun q => ("dbt_query", "(select as struct * from (" ++ q ++ "\n))")).toList
 
 /-- A foreign key is not written: the analyzer would need the other table. What it says is checked in the settings (`Dbt.constraintOk`).
 
@@ -629,19 +675,25 @@ def copyable (p : PartitionSpec) (temp : String) : String :=
   let first := if p.dataType == "timestamp" then "timestamp '1000-01-01 00:00:00+00'" else p.dataType ++ " '1000-01-01'"
   "assert not exists (\n  select 1 from " ++ temp ++ " where " ++ p.field ++ " is null or " ++ p.field ++ " < " ++ first ++ "\n)"
 
+/-- 意味: 途中のテーブル `temp` を作る文。契約を強制するとき、dbt はここでも列を比べる（`contractOptions`）。 -/
+def DbtUpdate.temporary (d : DbtUpdate) (temp query : String) : String :=
+  "create or replace table " ++ temp ++ contractColumns d.contract d.keys ++
+    ((d.partition.map fun p => "\n" ++ p.clause).getD "") ++
+    (if d.clusterBy.isEmpty then "" else "\ncluster by " ++ ", ".intercalate d.clusterBy) ++ optionsText (contractOptions d.contract (some query)) ++
+    "\nas (\n" ++ contractQuery d.contract query ++ "\n)"
+
+/-- 意味: 途中のテーブルを作るジョブの文の並び。変数の宣言と `sql_header` が、前に付く。 -/
+def DbtUpdate.createTemp (d : DbtUpdate) (t : Destination) (query : String) : List String :=
+  (maxPartition d.partition t.table query).toList ++ (d.declarations ++ d.header.toList) ++ [d.temporary t.temp query]
+
 /-- The jobs by which dbt changes the existing table, each a list of statements in order.
 
 意味: dbt が、既存のテーブルを変えるために送るジョブの並び。各ジョブは文の並び。`sql_header` は、
 ツールが書く位置に、書かれたまま置く。 -/
 def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (List String) :=
+  let createTemp := d.createTemp t query
   let header := d.declarations ++ d.header.toList
   let cols := columnList t.columns
-  let createTemp : List String :=
-    (maxPartition d.partition t.table query).toList ++ header ++
-      ["create or replace table " ++ t.temp ++ contractColumns d.contract d.keys ++
-        ((d.partition.map fun p => "\n" ++ p.clause).getD "") ++
-        (if d.clusterBy.isEmpty then "" else "\ncluster by " ++ ", ".intercalate d.clusterBy) ++
-        "\nas (\n" ++ contractQuery d.contract query ++ "\n)"]
   let fromTemp := "(\nselect * from " ++ t.temp ++ "\n)"
   let source := if d.compared then fromTemp else "(\n" ++ query ++ "\n)"
   let inserted := "\nwhen not matched then insert\n  (" ++ cols ++ ")\nvalues\n  (" ++ cols ++ ")"
@@ -1240,7 +1292,7 @@ theorem UpdateStatement.jobs_nonempty (u : UpdateStatement) (t : Destination) (q
   | dbt d =>
     simp only [UpdateStatement.jobs]
     unfold DbtUpdate.jobs
-    cases d.method <;> cases d.compared <;> cases d.copied <;> simp
+    cases d.method <;> cases d.compared <;> cases d.copied <;> simp [DbtUpdate.createTemp]
   | snapshot d =>
     simp only [UpdateStatement.jobs]
     unfold SnapshotUpdate.jobs

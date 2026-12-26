@@ -238,9 +238,9 @@ the text. An author's statement with the same text does the same.
 意味: 文 `it` の答え `m` のうち、文の意味として読むもの。ツールが設定から書いた文なら、`OPTIONS` を除いたもの（`Tree.undecorated`）。 -/
 def Desk.view (t : Desk) (it : GoogleSql.Tree.Script.Item) (m : Msg) : Msg := if t.own.contains it.whole then GoogleSql.Tree.undecorated m else m
 
-/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことを確かめる。 -/
+/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことと、クエリの列が、強制される契約の列と同じであること（`Tree.contractReasons`）を確かめる。 -/
 def Desk.reads (t : Desk) (s : Scope) (it : GoogleSql.Tree.Script.Item) (m : Msg) : GoogleSql.Tree.V (List Command × Scope) :=
-  GoogleSql.Tree.withReasons (if t.own.contains it.whole then GoogleSql.Tree.tableReasons it.sql m else []) (readItem t.env s it (t.view it m))
+  GoogleSql.Tree.withReasons (if t.own.contains it.whole then GoogleSql.Tree.tableReasons it.sql m ++ GoogleSql.Tree.contractReasons m else []) (readItem t.env s it (t.view it m))
 
 theorem Desk.reads_item {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
     readItem t.env s it (t.view it m) = .ok x := (GoogleSql.Tree.withReasons_ok.1 h).2
@@ -263,7 +263,7 @@ theorem Desk.reads_tables {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Ite
   obtain ⟨h1, h2⟩ := GoogleSql.Tree.withReasons_ok.1 h
   unfold Desk.view at h2
   split at h2
-  · rename_i ho; rw [ite_eq_left ho] at h1; exact GoogleSql.Tree.tables_ok h1
+  · rename_i ho; rw [ite_eq_left ho] at h1; exact GoogleSql.Tree.tables_ok (List.append_eq_nil_iff.1 h1).1
   · exact readItem_tables h2
 
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=

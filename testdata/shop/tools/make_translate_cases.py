@@ -414,6 +414,7 @@ def key(*columns, **more):
 NOT_NULL = dict(type="not_null")
 SELECTED = f"SELECT %s, customer_id, amount_cents FROM {ORDERS}"
 STG = P + "staging.stg_orders"
+STG_SELECTED = f"SELECT %s, customer_id, amount_cents, DATE '2026-01-01' AS order_date, TIMESTAMP '2026-01-01 00:00:00+00' AS updated_at FROM {ORDERS}"
 # (directory name, change of the manifest, target, what was changed, outcome); the target reads external inputs only
 DBT_CASES = [
     ("contract", model(), VALID_ORDERS, "The contract of mart.valid_orders is enforced (the control of the cases below).", DELIVERED),
@@ -437,6 +438,24 @@ DBT_CASES = [
     ("view-contract", model(name="stg_orders"), STG, "The contract of the view staging.stg_orders is enforced.", DELIVERED),
     ("view-contract-unknown-type", model(("varchar",), name="stg_orders"), STG, "The contract of the view gives a column the type varchar.", UNSUPPORTED),
     ("view-contract-misspelt-type", model(("int46",), name="stg_orders"), STG, "The contract of the view gives a column the type int46.", UNSUPPORTED),
+    ("contract-length", model(("numeric(10,2)", "string(2)", "int64"), f"SELECT CAST(order_id AS NUMERIC) AS order_id, 'a' AS customer_id, amount_cents FROM {ORDERS}"), VALID_ORDERS,
+     "Two columns of the contract have a precision and a length; the query has a NUMERIC and a STRING. dbt compares neither.", DELIVERED),
+    ("contract-length-of-another-type", model(("numeric(10,2)", "int64", "int64")), VALID_ORDERS, "The contract says NUMERIC(10,2) and the query INT64.", UNSUPPORTED),
+    ("contract-more-columns-in-the-query", model(("numeric(3,1)", "int64", "int64"), SELECTED % "NUMERIC '1.5' AS order_id, order_id AS other"), VALID_ORDERS,
+     "The query has a column more than the contract, one column of which has a precision.", UNSUPPORTED),
+    ("contract-star", model(code=f"SELECT * FROM {ORDERS}"), VALID_ORDERS, "The query is SELECT * of a table with more columns than the contract.", UNSUPPORTED),
+    ("contract-name-in-other-letters", model(code=f"SELECT order_id, customer_id, amount_cents AS Amount_Cents FROM {ORDERS}"), VALID_ORDERS,
+     "A column of the query has the name of the contract in other letters (upper and lower case).", UNSUPPORTED),
+    ("contract-other-order", model(code=f"SELECT amount_cents, order_id, customer_id FROM {ORDERS}"), VALID_ORDERS, "The query has the columns of the contract in another order.", DELIVERED),
+    ("contract-pipe-drop", model(code=f"FROM {ORDERS} |> SELECT order_id, customer_id, amount_cents, order_id AS other |> DROP other"), VALID_ORDERS,
+     "The query drops its fourth column with a pipe operator.", DELIVERED),
+    ("contract-pipe-more-columns", model(code=f"FROM {ORDERS} |> SELECT order_id, customer_id, amount_cents, order_id AS other"), VALID_ORDERS, "The same without the DROP.", UNSUPPORTED),
+    ("view-contract-name-in-other-letters", model(code=STG_SELECTED % "order_id AS Order_Id", name="stg_orders"), STG, "A column of the view has the name of the contract in other letters.", UNSUPPORTED),
+    ("view-contract-array", model(("array<int64>",), STG_SELECTED % "[order_id] AS order_id", name="stg_orders"), STG, "A column of the view and of its contract is an ARRAY<INT64>.", DELIVERED),
+    ("view-contract-array-of-another-type", model(("array<float64>",), STG_SELECTED % "[order_id] AS order_id", name="stg_orders"), STG, "The contract says ARRAY<FLOAT64>, the view has ARRAY<INT64>.", UNSUPPORTED),
+    ("view-contract-struct", model(("struct<b int64, a string(3)>",), STG_SELECTED % "STRUCT('x' AS a, order_id AS b) AS order_id", name="stg_orders"), STG,
+     "The contract has the fields of a STRUCT in another order, one with a length; dbt compares the fields by name.", DELIVERED),
+    ("view-contract-struct-with-another-field", model(("struct<b int64>",), STG_SELECTED % "STRUCT(order_id AS a) AS order_id", name="stg_orders"), STG, "A field of a STRUCT has another name in the contract.", UNSUPPORTED),
     ("description-with-emoji", model(enforced=False, persist_docs={"relation": True}, description="orders \U0001F4E6"), VALID_ORDERS, "The description of mart.valid_orders has an emoji, and persist_docs writes it.", UNSUPPORTED),
     ("description-written", model(enforced=False, persist_docs={"relation": True}, description="orders \u6ce8\u6587"), VALID_ORDERS, "The same with other characters.", DELIVERED),
     ("cluster-by-reserved-word", model(enforced=False, cluster_by=["group"]), VALID_ORDERS, "The model is clustered by `group`, written without backquotes.", UNSUPPORTED),

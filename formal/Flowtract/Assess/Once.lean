@@ -16,7 +16,8 @@ one run nothing about it differs: the SQL, the answer of the analyzer, the contr
 A node with an update or with SQL beside its query is read once too (`OnceStep`): what `Translate.scriptStep` gives for it stays the same with
 more answers and more declarations (`scriptStep_keeps`). An operation is the exception: which tables it may write depends on the closure of the
 target, so its statements are read again for every target. Converted again for every target whose closure has them, in `finished` only, are the
-statements of such a node and a query that reads a table with a state before the run, whose tables get other names there.
+statements of such a node, a query that reads a table with a state before the run, whose tables get other names there, and a materialized view. A
+query that reads or makes a table whose rows expire is converted once more with these rows written in (`Written`).
 -/
 
 namespace Flowtract.Assess
@@ -27,6 +28,7 @@ open Flowtract.GoogleSql.Core (SqlType Rel Callee Views Closure)
 open Flowtract.Translate (M ContractDecl Response Done Mentioned Exchange Fixed StepInput)
 
 deriving instance DecidableEq for Layout
+deriving instance DecidableEq for GoogleSql.Tree.Fading
 
 def tableOf (l : List (String × Layout)) (n : String) : Option Layout := l.lookup n
 
@@ -53,29 +55,42 @@ theorem declared_contract (cs : List ContractDecl) (tables : String → Option L
       · simp [hu, ← h, hc]
     · cases hu : uses c.callee <;> simp [hu, hc, h] <;> simpa using ih
 
-/-- What the statement of one node became in this run.
-
-意味: この実行で、ノード 1 つの文が何になったか。解析器の答え、その木、変換の結果（列と計画）と、変換が読んだテーブルの列。`cs` は契約、
-`ds` は記述子集合、`sql` は文。最後の 2 つは、`translate` の関数が同じ結果を返すことの証明。 -/
-structure Once (ds : Proto.Descriptors) (cs : List ContractDecl) where
-  sql : String
-  payload : ByteArray
-  tree : Proto.Msg
+/-- 意味: 文 `stmt` を 1 回変換した結果。列と計画と、変換が読んだテーブルの列。`cs` は契約。最後の 1 つは、`translate` の関数が同じ結果を返すことの証明。 -/
+structure Turned (cs : List ContractDecl) where
   stmt : Stmt
   columns : List (String × SqlType)
   plan : Rel
   layouts : List (String × Layout)
+  converted : stmt.conv (declared cs (tableOf layouts) plan.callees.contains) = .ok (columns, plan)
+
+/-- The rows that an expiration can take away are written into the query before `finished` converts it (`Translate.losing`).
+
+意味: 文 `s` に、期限で消えうる行を書き加えたものを、1 回変換した結果。`fades` は、行が消えるテーブル、`own` は、ノードが自分のテーブルに設定する期限。 -/
+structure Written (cs : List ContractDecl) (s : Stmt) where
+  fades : List GoogleSql.Tree.Fading
+  own : Schema.Expiry
+  turned : Turned cs
+  same : turned.stmt = (s.lossy fades).loseRows own
+
+/-- What the statement of one node became in this run.
+
+意味: この実行で、ノード 1 つの文が何になったか。解析器の答え、その木、変換の結果（列と計画）と、変換が読んだテーブルの列。`cs` は契約、
+`ds` は記述子集合、`sql` は文、`written` は、期限で消えうる行を書き加えた文の変換（あれば）。`noted`、`decoded`、`understood` は、`translate` の関数が同じ結果を返すことの証明。 -/
+structure Once (ds : Proto.Descriptors) (cs : List ContractDecl) extends Turned cs where
+  sql : String
+  payload : ByteArray
+  tree : Proto.Msg
   notes : List String
   noted : notes = notesOf cs sql tree
   decoded : Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok tree
   understood : ∀ node, Translate.understood (declared cs (tableOf layouts) plan.callees.contains) node sql tree = .ok (stmt, columns, plan)
-  converted : stmt.conv (declared cs (tableOf layouts) plan.callees.contains) = .ok (columns, plan)
+  written : Option (Written cs stmt) := none
 
-namespace Once
-variable {ds : Proto.Descriptors} {cs : List ContractDecl}
+namespace Turned
+variable {cs : List ContractDecl}
 
 /-- 意味: 宣言が、変換が読んだテーブルの列と、呼んだ契約を、同じ内容で述べているか。 -/
-def fits (o : Once ds cs) (tables : String → Option Layout) (uses : Callee → Bool) : Bool :=
+def fits (o : Turned cs) (tables : String → Option Layout) (uses : Callee → Bool) : Bool :=
   o.layouts.all (fun x => decide (tables x.1 = some x.2)) && o.plan.callees.all uses
 
 theorem within_of {tables tables' : String → Option Layout} {uses uses' : Callee → Bool} (ht : ∀ n l, tables n = some l → tables' n = some l)
@@ -94,13 +109,28 @@ theorem tableOf_mem {n : String} {l : Layout} : ∀ {xs : List (String × Layout
     · subst e; simp only [List.lookup_cons, beq_self_eq_true, Option.some.injEq] at h; subst h; exact List.mem_cons_self
     · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at h; exact List.mem_cons_of_mem _ (tableOf_mem h)
 
-theorem within {o : Once ds cs} {tables : String → Option Layout} {uses : Callee → Bool} (h : o.fits tables uses = true) :
+theorem within {o : Turned cs} {tables : String → Option Layout} {uses : Callee → Bool} (h : o.fits tables uses = true) :
     (declared cs (tableOf o.layouts) o.plan.callees.contains).Within (declared cs tables uses) := by
   simp only [fits, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
   exact within_of (fun n l hl => h.1 (n, l) (tableOf_mem hl)) fun f hf => h.2 f (List.contains_iff_mem.1 hf)
 
-theorem conv_eq {o : Once ds cs} {tables : String → Option Layout} {uses : Callee → Bool} (h : o.fits tables uses = true) :
+theorem conv_eq {o : Turned cs} {tables : String → Option Layout} {uses : Callee → Bool} (h : o.fits tables uses = true) :
     o.stmt.conv (declared cs tables uses) = .ok (o.columns, o.plan) := GoogleSql.Tree.Stmt.conv_within (within h) _ _ o.converted
+
+/-- 意味: 文 `s` を変換した結果。`tables` は、文が読んでよいテーブルとその列。断られれば「なし」。 -/
+def of (cs : List ContractDecl) (s : Stmt) (tables : List (String × Layout)) : Option { t : Turned cs // t.stmt = s } :=
+  match hu : s.conv (declared cs (tableOf tables) fun _ => true) with
+  | .error _ => none
+  | .ok (cols, q) =>
+    match hc : s.conv (declared cs (tableOf tables) q.callees.contains) with
+    | .error _ => none
+    | .ok x => some ⟨⟨s, cols, q, tables, by
+        rw [hc, ← GoogleSql.Tree.Stmt.conv_within (within_of (fun _ _ h => h) fun _ _ => rfl) s x hc, hu]⟩, rfl⟩
+
+end Turned
+
+namespace Once
+variable {ds : Proto.Descriptors} {cs : List ContractDecl}
 
 /-- `Translate.understood` reads the declarations in the conversion only. -/
 theorem understood_of {D D' : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {x : Stmt × List (String × SqlType) × Rel}
@@ -119,13 +149,16 @@ theorem understood_of {D D' : GoogleSql.Tree.Decls} {node sql : String} {m : Pro
       split at h
       · cases h
       · rename_i hf
-        cases h
-        dsimp only at hc ⊢
-        rw [hc]; dsimp only; rw [hf]
+        split at h
+        · rename_i hr
+          cases h
+          dsimp only at hc ⊢
+          rw [hc]; dsimp only; rw [hf]
+        · unfold Translate.stopReasons at h; dsimp only at h; split at h <;> cases h
 
 theorem understood_eq {o : Once ds cs} {tables : String → Option Layout} {uses : Callee → Bool} (h : o.fits tables uses = true) (node : String) :
     Translate.understood (declared cs tables uses) node o.sql o.tree = .ok (o.stmt, o.columns, o.plan) :=
-  understood_of (D := declared cs (tableOf o.layouts) o.plan.callees.contains) (D' := declared cs tables uses) rfl (o.understood "") (conv_eq h) node
+  understood_of (D := declared cs (tableOf o.layouts) o.plan.callees.contains) (D' := declared cs tables uses) rfl (o.understood "") (Turned.conv_eq h) node
 
 theorem converted_of {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {x : Stmt × List (String × SqlType) × Rel}
     (h : Translate.understood D node sql m = .ok x) : x.1.conv D = .ok x.2 := by
@@ -138,12 +171,16 @@ theorem converted_of {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.M
     · rename_i hq
       split at h
       · cases h
-      · cases h
-        exact hq
+      · split at h
+        · cases h
+          exact hq
+        · unfold Translate.stopReasons at h; dsimp only at h; split at h <;> cases h
 
 /-- 意味: ノード 1 つの文を読んで変換した結果。`payload` は解析器の答え、`tables` は、文が読んでよいテーブルとその列。どこかで
-断られれば「なし」。 -/
-def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload : ByteArray) (tables : List (String × Layout)) : Option (Once ds cs) :=
+断られれば「なし」。
+`fading` は、変換した文と計画から、行が消えるテーブルと、ノードが設定する期限を求めるもの。どの行も消えないなら「なし」を返す。 -/
+def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload : ByteArray) (tables : List (String × Layout))
+    (fading : Stmt → Rel → Option (List GoogleSql.Tree.Fading × Schema.Expiry)) : Option (Once ds cs) :=
   match hd : Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload with
   | .error _ => none
   | .ok m =>
@@ -154,13 +191,14 @@ def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload
       | .error _ => none
       | .ok x =>
         have hx : x = (cols, q) := by
-          have := GoogleSql.Tree.Stmt.conv_within (within_of (fun _ _ h => h) fun _ _ => rfl) s x hc
+          have := GoogleSql.Tree.Stmt.conv_within (Turned.within_of (fun _ _ h => h) fun _ _ => rfl) s x hc
           rw [converted_of hu] at this
           cases this; rfl
         some { sql, payload, tree := m, stmt := s, columns := cols, plan := q, layouts := tables
                notes := notesOf cs sql m
                noted := rfl, decoded := hd
-               understood := understood_of (D := declared cs (tableOf tables) fun _ => true) rfl hu (hx ▸ hc), converted := hx ▸ hc }
+               understood := understood_of (D := declared cs (tableOf tables) fun _ => true) rfl hu (hx ▸ hc), converted := hx ▸ hc
+               written := (fading s q).bind fun (fades, own) => (Turned.of cs ((s.lossy fades).loseRows own) tables).map fun t => ⟨fades, own, t.1, t.2⟩ }
 
 end Once
 
@@ -248,7 +286,7 @@ theorem step_eq {o : OnceStep sha ds cs} {look : String → Option Response} {re
     have hi : r.id = id := by simpa using List.find?_some hf
     subst hi
     exact (hl r.id).symm.trans (sameResponse_eq (List.all_eq_true.1 h5 r (List.mem_of_find?_eq_some hf)))
-  · exact Once.within_of (fun n l hn => of_decide_eq_true (List.all_eq_true.1 h3 (n, l) (Once.tableOf_mem hn))) fun _ hf => hf
+  · exact Turned.within_of (fun n l hn => of_decide_eq_true (List.all_eq_true.1 h3 (n, l) (Turned.tableOf_mem hn))) fun _ hf => hf
   · exact Option.isNone_iff_eq_none.1 h6
   · intro t ht
     obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
@@ -264,7 +302,7 @@ variable {ds : Proto.Descriptors} {cs : List ContractDecl}
 /-- 意味: 変換を終えたノードと、そのために使った、1 回だけ行った変換（あれば）。 -/
 structure Ready (ds : Proto.Descriptors) (cs : List ContractDecl) where
   done : Done
-  once : Option (Once ds cs)
+  once : Option (Turned cs)
   same : ∀ o ∈ once, (∃ v k, done.source = .single v { o.stmt with asRead := k }) ∨ done.source = .cached o.stmt
 
 /-- `Translate.Progress` with what was converted once. -/
@@ -451,29 +489,65 @@ theorem next_plain (p : Partial ds cs) (l : Seen ds cs) : (p.next l).plain = p.p
       Translate.Progress.mk.injEq, and_true]
     exact seen_declared _ _ _
 
-/-- 意味: 使った変換が、名前を替えず、何も書き加えていない木のものなら、それを残す。 -/
-def Answered.kept (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) : Option (Once ds cs) :=
-  if a.plan.tables.any moved.contains then none else if Translate.rewrites n tables a.stmt then none else a.once
+/-- 意味: 使った変換が、`translate` が最後に変換する木（`Translate.reading`、`Translate.losing`）のものなら、それを残す。期限で消えうる行を書き加える文では、
+同じ行について書き加えて 1 回変換したもの（`Written`）を残す。 -/
+def Answered.kept (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) : Option (Turned cs) :=
+  if a.plan.tables.any moved.contains then none
+  else if Translate.rewrites n tables a.stmt then
+    match a.once with
+    | some o => match o.written with
+      | some w => if w.fades = Translate.expiring tables ∧ w.own = n.expires ∧ n.kind ≠ .materializedView then some w.turned else none
+      | none => none
+    | none => none
+  else a.once.map (·.toTurned)
 
-theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) :
-    ∀ o ∈ a.kept n tables moved, (∃ v r, Translate.queryStage n.kind (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) =
-        .single v { o.stmt with asRead := r }) ∨
-      Translate.queryStage n.kind (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) = .cached o.stmt := by
+theorem Answered.kept_stmt (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) :
+    ∀ o ∈ a.kept n tables moved, Translate.reading moved a.plan (Translate.losing n tables a.stmt) = o.stmt ∧
+      (n.kind = .materializedView → o.stmt.answered = o.stmt) := by
   intro o ho
   unfold Answered.kept at ho
   split at ho
   · cases ho
   · rename_i h
+    unfold Translate.reading
+    rw [ite_eq_right h]
     split at ho
-    · cases ho
+    · split at ho
+      · rename_i u hu
+        split at ho
+        · rename_i w _
+          split at ho
+          · rename_i hk
+            cases ho
+            exact ⟨by rw [w.same, hk.1, hk.2.1, a.same u hu]; rfl, fun h => absurd h hk.2.2⟩
+          · cases ho
+        · cases ho
+      · cases ho
     · rename_i hl
+      obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.1 ho
       obtain ⟨hl, hk⟩ := Bool.or_eq_false_iff.1 (Bool.eq_false_iff.2 hl)
-      have e : Translate.reading moved a.plan (Translate.losing n tables a.stmt) = o.stmt := by
-        rw [a.same o ho, Translate.losing_same hl]; unfold Translate.reading; rw [ite_eq_right h]
-      rw [e]
-      have ha : n.kind = .materializedView → o.stmt.answered = o.stmt := fun h => GoogleSql.Tree.Stmt.answered_same (by
-        rw [a.same o ho]; simpa [h] using hk)
-      cases h : n.kind <;> first | exact .inl ⟨_, o.stmt.asRead, rfl⟩ | exact .inr (congrArg GoogleSql.Tree.Stage.cached (ha h))
+      exact ⟨by rw [a.same u hu, Translate.losing_same hl], fun h => GoogleSql.Tree.Stmt.answered_same (by rw [a.same u hu]; simpa [h] using hk)⟩
+
+/-- 意味: ノードの処理。`o` は、残した変換（あれば）。そのときは、書き加えた文を作り直さない。 -/
+def Answered.stage (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) (o : Option (Turned cs)) : GoogleSql.Tree.Stage :=
+  match o with
+  | some o => Translate.queryStage n.kind o.stmt
+  | none => Translate.queryStage n.kind (Translate.reading moved a.plan (Translate.losing n tables a.stmt))
+
+theorem Answered.stage_eq (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) :
+    a.stage n tables moved (a.kept n tables moved) = Translate.queryStage n.kind (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) := by
+  unfold Answered.stage
+  split
+  · rename_i o ho; rw [(a.kept_stmt n tables moved o ho).1]
+  · rfl
+
+theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) :
+    ∀ o ∈ a.kept n tables moved, (∃ v r, a.stage n tables moved (a.kept n tables moved) = .single v { o.stmt with asRead := r }) ∨
+      a.stage n tables moved (a.kept n tables moved) = .cached o.stmt := by
+  intro o ho
+  obtain ⟨e, ha⟩ := a.kept_stmt n tables moved o ho
+  rw [a.stage_eq, e]
+  cases h : n.kind <;> first | exact .inl ⟨_, o.stmt.asRead, rfl⟩ | exact .inr (congrArg GoogleSql.Tree.Stage.cached (ha h))
 
 /-- `Translate.queryStep`, with the statements that were converted once. -/
 def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
@@ -492,7 +566,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done
             { done := { raw := x.node, sql := x.sql, tables
-                        source := Translate.queryStage x.node.kind (Translate.reading p.moved a.plan (Translate.losing x.node tables a.stmt))
+                        source := a.stage x.node tables p.moved (a.kept x.node tables p.moved)
                         calls := a.plan.callees.eraseDups, reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node
                         made := [], answered := [], unread := [], keys := []
                         visits := a.stmt.scan.mentions.eraseDups.map (·, .query false a.stmt)
@@ -526,7 +600,9 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
       | some a =>
         rintro ⟨m, h, h', hn⟩
         rw [h]; dsimp only; rw [h']; dsimp only; rw [hn]
-        split <;> rfl
+        split
+        · rfl
+        · simp only [Except.map, Seen.plain, a.stage_eq]; rfl
 
 /-- `Translate.scriptStep`, with the scripts that were read once. -/
 def scriptStep {sha : ByteArray → String} (steps : String → Option (OnceStep sha ds cs)) (look : String → Option Response)
@@ -669,7 +745,7 @@ theorem readyConv_eq (uses : Callee → Bool) (visible : String → Option Layou
     · rename_i h
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
       rcases y.same o ho with ⟨v, k, e⟩ | e
-      · rw [e, stageConv_single (s := { o.stmt with asRead := k }) (Once.conv_eq h.1)]; rfl
+      · rw [e, stageConv_single (s := { o.stmt with asRead := k }) (Turned.conv_eq h.1)]; rfl
       · rw [e] at h; cases h.2
     · rfl
   · rfl
@@ -891,17 +967,22 @@ def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : Li
   (nodes.foldl (fun (layouts, tables, acc) n =>
     let found := n.declaredDeps.filterMap fun d => (tables[d]?).filter (!·.columns.isEmpty)
     let see := fun (deps : List String) => deps.filterMap fun d => (layouts[d]?).map (d, ·)
-    let keep := fun (sql : String) (reply : ByteArray) =>
+    let keep := fun (sql sent : String) (reply : ByteArray) =>
       match names n.name with
-      | some (.answer 0 answer) => Kept.of sha ds cs n.name sql answer reply found
+      | some (.answer 0 answer) => Kept.of sha ds cs n.name sql sent answer reply found
       | _ => none
     let layout := fun (cols : List (String × SqlType)) => (⟨cols.map (·.1), cols.map (·.2), (List.range cols.length).map some⟩ : Layout)
     if Translate.queryOnly n then
       match Translate.queryOf cs n, replies n.name with
       | .ok sql, some (.answer 0 payload) =>
-        match Once.of ds cs (n.wholeText sql) payload (see n.declaredDeps) with
+        -- the tables of `Translate.nodeStep` are those the statement mentions; where the two differ, `Answered.kept` keeps nothing
+        let fading := fun (s : Stmt) (q : Rel) =>
+          let named := (q.tables ++ s.scan.mentions).map GoogleSql.Tree.current
+          let read := found.filter fun t => named.contains t.table
+          if Translate.loses n read then some (Translate.expiring read, n.expires) else none
+        match Once.of ds cs (n.wholeText sql) payload (see n.declaredDeps) fading with
         | some o =>
-          let kept := match keep sql payload with
+          let kept := match keep (Translate.namesText (n, sql)) (n.wholeText sql) payload with
             | some k => acc.kept.insert n.name k
             | none => acc.kept
           (layouts.insert n.name (layout o.columns), tables.insert n.name (Translate.nodeTable n o.columns),
@@ -910,7 +991,7 @@ def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : Li
       | _, _ => (layouts, tables, acc)
     else
       -- of `k` only the part of round A is used: `translate` asks nothing about the compiled query of such a node alone
-      match n.compiledSql.bind fun sql => (keep (Translate.namesText (n, sql)) ByteArray.empty).map (sql, ·) with
+      match n.compiledSql.bind fun sql => (keep (Translate.namesText (n, sql)) (Translate.namesText (n, sql)) ByteArray.empty).map (sql, ·) with
       | none => (layouts, tables, acc)
       | some (sql, k) =>
         let moved := n.declaredDeps.filter fun d => layouts.contains (GoogleSql.Core.after d)

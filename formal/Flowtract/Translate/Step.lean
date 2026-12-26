@@ -499,9 +499,9 @@ def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractD
   | .error l => stopAsk node l
 
 /-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。
-答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。結果は、木、出力の列、実行計画。 -/
-def understood (D : GoogleSql.Tree.Decls) (node sql : String) (m : Msg) : M (GoogleSql.Tree.Stmt × List (String × SqlType) × Rel) :=
-  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)
+答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。最後に、クエリの列を、強制される契約の列と比べる（`Tree.dbtReasons`）。結果は、木、出力の列、実行計画。 -/
+def understood (D : GoogleSql.Tree.Decls) (node sql : String) (whole : Msg) : M (GoogleSql.Tree.Stmt × List (String × SqlType) × Rel) :=
+  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery whole)
   match GoogleSql.Tree.read D.env sql m with
   | .error r => let x := GoogleSql.Tree.unreadReasons D sql m r; stopReasons node x.1 (nameFault? x.2).toList
   | .ok s =>
@@ -510,7 +510,9 @@ def understood (D : GoogleSql.Tree.Decls) (node sql : String) (m : Msg) : M (Goo
     | .ok (cols, q) =>
       match columnFault? cols with
       | some f => stopUnsupported node "SQL" f
-      | none => .ok (s, cols, q)
+      | none => match GoogleSql.Tree.dbtReasons sql whole with
+        | [] => .ok (s, cols, q)
+        | r :: rs => stopReasons node ⟨r, rs⟩
 
 /-- 意味: 文が、実行の前の状態を持つノードを読むなら、その後の内容を読むように名前を替えたもの。 -/
 def reading (moved : List String) (q : Rel) (s : GoogleSql.Tree.Stmt) : GoogleSql.Tree.Stmt :=
@@ -2871,56 +2873,10 @@ def openFault? (done : List Done) : Option (String × String × String) :=
         (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition on the partitioning column, so that BigQuery refuses the query. "
           ++ "Write a condition on the partitioning column" ++ (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " there")
 
-/-- 意味: 契約に書かれた型の、長さと桁数を除いた名前を、解析器の型の名前にしたもの。表に無い型（ARRAY、STRUCT など）では「なし」。 -/
-def contractType? (written : String) : Option String :=
-  [("INT64", "INT64"), ("INT", "INT64"), ("INTEGER", "INT64"), ("BIGINT", "INT64"), ("SMALLINT", "INT64"), ("TINYINT", "INT64"), ("BYTEINT", "INT64"), ("FLOAT64", "DOUBLE"),
-    ("STRING", "STRING"), ("BOOL", "BOOL"), ("BOOLEAN", "BOOL"), ("NUMERIC", "NUMERIC"), ("DECIMAL", "NUMERIC"), ("BIGNUMERIC", "BIGNUMERIC"), ("BIGDECIMAL", "BIGNUMERIC"),
-    ("DATE", "DATE"), ("DATETIME", "DATETIME"), ("TIME", "TIME"), ("TIMESTAMP", "TIMESTAMP"), ("BYTES", "BYTES"), ("JSON", "JSON"), ("GEOGRAPHY", "GEOGRAPHY"), ("INTERVAL", "INTERVAL")].lookup
-      (String.ofList ((written.toList.takeWhile (· != '(')).filter (!·.isWhitespace))).toUpper
-
-/-- 意味: 契約の列 `c` と、クエリの列の型 `t` が、違うと分かること。 -/
-def otherType (c : Adapter.ContractColumn) (t : GoogleSql.Tree.Ty) : Bool :=
-  match contractType? c.dataType with
-  | some k => t != .simple k
-  | none => false
-
-/-- 意味: 契約の列を選ぶ問い合わせに包まれたクエリ（`contractQuery`）の、選ぶ列の型と、クエリが上に渡す列の数。型を変えて書き込む段は、通り抜ける。 -/
-def wrapped? : GoogleSql.Tree.Scan → Option (List GoogleSql.Tree.Ty × Nat)
-  | .project h [] i => some (h.all.map (·.type), i.head.all.length)
-  | .project _ _ i => wrapped? i
-  | _ => none
-
-/-- dbt compares the number, the names (upper and lower case included) and the types of the columns before it creates anything, and stops where they differ. For a table the
-names are looked at in the text (`Adapter.Dbt.contractNameProblems`). `|> DROP` leaves the column in the scan, so that with pipe syntax the number of columns of a table's query is not known here.
-
-意味: 名前 `n` のノード（`view` ならビュー）の、強制される契約 `cs` と、クエリの列が、違うと分かるとき、断る理由。ビューでは、列の名前、数、型を比べる。テーブルでは、テーブルを作る文から、数と型を比べる。クエリがパイプ構文（`piped`）なら、テーブルでは、数を比べない。 -/
-def contractText? (n : String) (view piped : Bool) (cs : List Adapter.ContractColumn) (x : GoogleSql.Tree.Stage) : Option String :=
-  let plain (n : String) := String.ofList (n.toList.filter (· != '`'))
-  let count (n : Nat) := "the query has " ++ toString n ++ " columns and the contract " ++ toString cs.length
-  let typed (c : Adapter.ContractColumn) := "the column " ++ plain c.name ++ " has another type in the query than in the contract (" ++ c.dataType ++ ")"
-  let built (ns : List GoogleSql.Tree.Scan) :=
-    -- the statement that creates the table selects the columns of the contract, in its order, from the query
-    let whys := ((ns.filterMap wrapped?).filter (·.1.length == cs.length)).map fun w =>
-      if !piped && cs.length < w.2 then some (count w.2) else ((cs.zip w.1).find? fun x => otherType x.1 x.2).map fun x => typed x.1
-    if whys.all (·.isSome) then whys.head?.join else none
-  let named (ns : List GoogleSql.Tree.Node) := (ns.filter fun w => w.name == n || w.name == GoogleSql.Core.after n).map (·.stmt.scan)
-  if cs.isEmpty then none else match x with
-  | .single _ s =>
-    if !view then built [s.scan] else
-    if s.output.length != cs.length then some (count s.output.length) else cs.findSome? fun c => match s.output.lookup (plain c.name) with
-      | none => some ("the query has no column with the name " ++ plain c.name ++ " (upper and lower case count)")
-      | some o => if otherType c o.type then some (typed c) else none
-  | .script ns _ | .update ns _ _ => built (named ns)
-  | .cached _ => none
-
-/-- 意味: 強制される契約と、クエリの列が違うと分かるノードと、断る理由。無ければ「なし」。 -/
-def contractFault? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => (contractText? d.raw.name (d.raw.kind == .view) (d.raw.compiledSql.any Adapter.Dbt.piped || d.raw.incremental.any (·.refresh.any Adapter.Dbt.piped)) d.raw.compared d.source).map fun why => (d.raw.name, "SQL", why ++ ": dbt compares them before it creates anything, and stops")
-
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((contractFault? done).or (keyFault? done)))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (keyFault? done))
 
 /-! ### Readings of an input at different moments
 

@@ -839,12 +839,12 @@ theorem nodeStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {g : 
     rintro ⟨d, cols, ex, rfl, hd⟩
     cases hq : queryOnly x.node with
     | true =>
-      rw [hq] at hl
+      rw [hq, ite_eq_left rfl] at hl
       have e := (queryStep_done hq hl).1
       exact ⟨d, hd, e, e, ⟨fun _ => (queryStep_noted hl).2, fun hq' => by rw [hq] at hq'; cases hq'⟩, fun hq' => (nomatch hq.symm.trans hq'),
         fun _ hs => by rw [(queryStep_noted hl).1] at hs; cases hs⟩
     | false =>
-      rw [hq] at hl
+      rw [hq, ite_eq_right (by decide)] at hl
       have e := (scriptStep_done hq hl).1
       exact ⟨d, hd, e, e, ⟨fun hq' => (nomatch hq.symm.trans hq'), fun _ => ⟨_, scriptStep_noted hl⟩⟩, fun _ => ⟨_, scriptStep_noted hl, scriptStep_free hl, scriptStep_pass hl⟩, scriptStep_said e hl⟩
 

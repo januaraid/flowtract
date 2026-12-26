@@ -222,6 +222,7 @@ reading_phrase stepFixed (sha : ByteArray → String) (i : Translate.StepInput) 
 reading_phrase answersOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (env : Tree.Env)
     (tables : List Schema.Table) (node sql : String) (s : Tree.Stmt) :
     "{s}は、ノード{node}の SQL：{sql}をテーブル：{tables}と契約：{cs}のもとで解析する要求への、{rs}にある答えを、{ds}と{env}で読んだものである"
+  note "答えの中のどのテーブルの名前も、その SQL に書かれたとおりである。"
   := Translate.Answers ds rs cs env tables node sql s
 
 
