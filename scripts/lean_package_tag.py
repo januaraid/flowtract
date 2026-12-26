@@ -134,14 +134,15 @@ def one_file(repo, commit, path):
 def cut_lakefile(text):
     """The header of formal/lakefile.toml (everything before its first table) and its `Flowtract` library.
 
-    The memory limit of our own builds (`weakLeanArgs`) is left out: it is no property of the package.
+    The memory limit of our own builds (`weakLeanArgs`) and what our own programs export (`moreLeancArgs`) are left out: they
+    are no property of the package.
     Fails closed: the header must name the package `flowtract-formal` and set no other key than that one and the four the
     package needs, and the library must be the plain one (`name = "Flowtract"` and nothing else)."""
     lines = text.split("\n")
     first = next((i for i, l in enumerate(lines) if l.startswith("[")), None)
     if first is None:
         fail("formal/lakefile.toml has no table")
-    header = [l for l in lines[:first] if not l.startswith("weakLeanArgs =")]
+    header = [l for l in lines[:first] if not l.startswith(("weakLeanArgs =", "moreLeancArgs ="))]
     while header and (header[-1].strip() == "" or header[-1].startswith("#")):
         header.pop()
     keys = [l.split("=", 1)[0].strip() for l in header if l.strip() and not l.startswith("#")]

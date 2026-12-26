@@ -11,7 +11,8 @@ import Flowtract.GoogleSql.Tree.Script.Undone
 resolved tree, and `Original.round` the row of the statement that was written for the round. `Script.Item.effect` compares the two.
 
 What passing means: the rows are exactly those of the query (`rounds_ev`), and the statement of the round gives the variable the STRUCT of its row and nothing else (`round_ev`). The documents say
-that the order of a FOR is defined for a top-level UNNEST; the semantics leaves the order of the rows of such a query open, so that it is the order of the array is trusted.
+that the order of a FOR is defined for a top-level UNNEST; the semantics leaves the order of the rows of such a query open, so that it is the order of the array is trusted. With
+`WITH OFFSET o ORDER BY o` the query itself gives this order (`rounds_order`); trusted is then only that a FOR takes the rows in the order its query gives them.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -79,14 +80,29 @@ def Expr.listed : Expr → Option (Ty × List Lit)
     else if f.name = makeArrayName ∧ f.safe = false then (as.mapM (Expr.element t)).map fun ls => (t, ls) else none
   | _ => none
 
-/-- 意味: 問い合わせが、`Expr.listed` の配列の UNNEST から、要素かそのフィールドを選ぶだけのものなら、行の並び。配列の順。 -/
+/-- 意味: 配列の式 `e` の UNNEST の、要素の列 `c` から、`cs` を計算して、`out` の列を渡す問い合わせの、行の並び。配列の順。`g` は UNNEST の、`hs` はその後の走査の、渡す列。
+要素かそのフィールドを選ぶだけのものでなければ「なし」。 -/
+def roundsFrom (out : List (String × Col)) (hs : List Head) (cs : List (Col × Expr)) (g : Head) (c : Col) (e : Expr) : Option (List RoundRow) :=
+  e.listed.bind fun (t, ls) =>
+    if c.id ∈ g.ids ∧ (∀ h ∈ hs, ∀ o ∈ out, o.2.id ∈ h.ids) ∧ (Lit.value?.all ls).isSome = true then
+      ls.mapM fun l => (cs.mapM fun (x : Col × Expr) => x.2.fieldAt c t l).bind fun _ =>
+        out.mapM fun o => (cellAt c cs t l o.2).map (variableKey o.1, ·)
+    else none
+
+/-- 意味: 並べ替えの項目が、列 `f` の昇順であること。 -/
+def OrderItem.up (i : OrderItem) (f : Col) : Prop := i.col.id = f.id ∧ i.correlated = false ∧ i.descending = false
+
+instance (i : OrderItem) (f : Col) : Decidable (i.up f) := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- 意味: 問い合わせが、`Expr.listed` の配列の UNNEST から、要素かそのフィールドを選ぶだけのものなら、行の並び。配列の順。`WITH OFFSET` の列は、その昇順の
+`ORDER BY` にだけ使える。 -/
 def Stmt.rounds (q : Stmt) : Option (List RoundRow) :=
   match q.scan with
-  | .project h cs (.array g none [e] [c] none none false) => e.listed.bind fun (t, ls) =>
-    if c.id ∈ g.ids ∧ (∀ o ∈ q.output, o.2.id ∈ h.ids) ∧ (Lit.value?.all ls).isSome = true then
-      ls.mapM fun l => (cs.mapM fun (x : Col × Expr) => x.2.fieldAt c t l).bind fun _ =>
-        q.output.mapM fun o => (cellAt c cs t l o.2).map (variableKey o.1, ·)
-    else none
+  | .project h cs (.array g none [e] [c] none none false) => roundsFrom q.output [h] cs g c e
+  | .orderBy h (.array g none [e] [c] (some f) none false) [i] =>
+    if h.ordered = true ∧ i.up f ∧ f.id ∈ g.ids ∧ f.id ≠ c.id then roundsFrom q.output [h] [] g c e else none
+  | .orderBy h (.project k cs (.array g none [e] [c] (some f) none false)) [i] =>
+    if h.ordered = true ∧ i.up f ∧ f.id ∈ g.ids ∧ f.id ≠ c.id ∧ f.id ∈ k.ids ∧ f.id ∉ cs.map (·.1.id) then roundsFrom q.output [k, h] cs g c e else none
   | _ => none
 
 /-- 意味: 変数 1 つに、定数の STRUCT を入れるだけの文なら、その行。 -/
@@ -160,6 +176,13 @@ theorem fieldAt_ok {c : Col} {t t' : Ty} {l l' : Lit} {e : Expr} {v : Value} (h 
     · cases h
   · cases h
 
+private theorem of_none {i : ColId} : ∀ {cs : List ColId} {vs : List Value}, i ∉ cs → Asn.of cs vs i = none
+  | [], _, _ => rfl
+  | _ :: _, [], _ => rfl
+  | c :: cs, v :: vs, h => by
+    simp only [Asn.of, List.ne_of_not_mem_cons h, ite_false]
+    exact of_none (List.not_mem_of_not_mem_cons h)
+
 theorem lookup_of {f : Expr → Value} {i : ColId} : ∀ {cs : List (Col × Expr)}, Asn.of (cs.map (·.1.id)) (cs.map fun y => f y.2) i = ((cs.map fun y => (y.1.id, y.2)).lookup i).map f
   | [] => rfl
   | y :: cs => by
@@ -199,15 +222,15 @@ theorem picked_settled {c : Col} {t : Ty} {l : Lit} {v : Value} (hv : l.value? =
   | [], [], _ => trivial
   | _ :: _, z :: _, h => ⟨(fieldAt_ok (t' := z.1) (l' := z.2) h.1 hv).2 a ha, picked_settled hv ha h.2⟩
 
-theorem out_vals {c : Col} {cs : List (Col × Expr)} {t : Ty} {l : Lit} {v : Value} {hd : Head} {a : Asn} (ha : a c.id = some v) : ∀ {out : List (String × Col)} {r : RoundRow},
-    (∀ o ∈ out, o.2.id ∈ hd.ids) → Each (fun p z => (cellAt c cs t l p.2).map (variableKey p.1, ·) = some z) out r →
-    Each (fun i w => ((a.with (.of (cs.map (·.1.id)) (cs.map fun y => y.2.fieldIn v))).only hd.ids) i = some w) (out.map (·.2.id)) (outOf cs out v)
+theorem out_vals {c : Col} {cs : List (Col × Expr)} {t : Ty} {l : Lit} {v : Value} {a r : Asn} (ha : a c.id = some v) : ∀ {out : List (String × Col)} {z : RoundRow},
+    (∀ o ∈ out, r o.2.id = (a.with (.of (cs.map (·.1.id)) (cs.map fun y => y.2.fieldIn v))) o.2.id) →
+    Each (fun p z => (cellAt c cs t l p.2).map (variableKey p.1, ·) = some z) out z → Each (fun i w => r i = some w) (out.map (·.2.id)) (outOf cs out v)
   | [], [], _, _ => trivial
-  | p :: out, z :: r, hh, h => by
+  | p :: out, z :: zs, hh, h => by
     refine ⟨?_, out_vals ha (fun o ho => hh o (List.mem_cons_of_mem _ ho)) h.2⟩
     obtain ⟨w, h1, _⟩ := Option.map_eq_some_iff.1 h.1
-    have h2 : p.2.id ∈ hd.ids := hh p List.mem_cons_self
-    simp only [Asn.only, h2, ite_true, Asn.with, lookup_of (f := Expr.fieldIn v)]
+    rw [hh p List.mem_cons_self]
+    simp only [Asn.with, lookup_of (f := Expr.fieldIn v)]
     unfold cellAt at h1
     split at h1
     · rename_i e he; rw [he]; rfl
@@ -241,10 +264,84 @@ theorem each_map2 {α β γ δ : Type} {R : α → β → Prop} {S : γ → δ �
   | [], [], _, _ => trivial
   | _ :: _, _ :: _, h, i => ⟨i _ List.mem_cons_self _ h.1, each_map2 h.2 fun a ha => i a (List.mem_cons_of_mem _ ha)⟩
 
-theorem elements_at {c : Col} {ids : List ColId} (hc : c.id ∈ ids) : ∀ (us : List Value) (k : Nat), Each (fun (v : Value) (a : Asn) => a c.id = some v) us
-    (((us.zipIdx k).map fun e => Asn.empty.with (.of [c.id] [e.1, Value.int e.2])).map (Asn.only ids))
+/-- 意味: 要素の並び `us` の UNNEST の行の並び。`c` は要素の、`off` は `WITH OFFSET` の列。 -/
+def unnested (g : Head) (c : Col) (off : Option Col) (us : List Value) (k : Nat) : List Asn :=
+  ((us.zipIdx k).map fun e => Asn.empty.with (.of (c.id :: (off.map (·.id)).toList) [e.1, Value.int e.2])).map (Asn.only g.ids)
+
+theorem elements_at {g : Head} {c : Col} {off : Option Col} (hc : c.id ∈ g.ids) : ∀ (us : List Value) (k : Nat),
+    Each (fun (v : Value) (a : Asn) => a c.id = some v) us (unnested g c off us k)
   | [], _ => trivial
   | _ :: us, k => ⟨by simp [Asn.only, hc, Asn.with, Asn.of], elements_at hc us (k + 1)⟩
+
+/-- 意味: 並びの `j` 番目の行の列 `f` の値が `j` であること。 -/
+def Numbered (f : Col) (A : List Asn) : Prop := ∀ (j : Nat) (a : Asn), A[j]? = some a → a f.id = some (Value.int j)
+
+theorem unnested_numbered {g : Head} {c f : Col} (hf : f.id ∈ g.ids) (hn : f.id ≠ c.id) (us : List Value) : Numbered f (unnested g c (some f) us 0) := by
+  intro j a h
+  simp only [unnested, List.getElem?_map, List.getElem?_zipIdx, Option.map_map, Option.map_eq_some_iff] at h
+  obtain ⟨v, _, rfl⟩ := h
+  simp [Asn.only, hf, Asn.with, Asn.of, hn]
+
+theorem Numbered.map {f : Col} {A : List Asn} (h : Numbered f A) {G : Asn → Asn} (hG : ∀ a, G a f.id = a f.id) : Numbered f (A.map G) := by
+  intro j a ha
+  rw [List.getElem?_map] at ha
+  obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.1 ha
+  rw [hG]; exact h j b hb
+
+theorem int_le {a b : Nat} : Core.Value.le (Value.int a) (Value.int b) = true ↔ a ≤ b := by
+  change (decide (2 < 2) || (decide (2 = 2) && (decide ((a : Int) < b) || (decide ((a : Int) = b) && decide ("" ≤ ""))))) = true ↔ _
+  simp only [Nat.lt_irrefl, decide_false, Bool.false_or, decide_true, Bool.true_and, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+  have : ("" : String) ≤ "" := Std.le_refl _
+  simp only [this, and_true]
+  omega
+
+theorem before_numbered {i : OrderItem} {f : Col} (hi : i.up f) {a b : Asn} {m n : Nat} (ha : a f.id = some (Value.int m)) (hb : b f.id = some (Value.int n)) :
+    Before o [i] a b ↔ m < n := by
+  obtain ⟨h1, h2, h3⟩ := hi
+  have e : ∀ m n : Nat, i.before (Value.int m) (Value.int n) = decide (m < n) := fun m n => by
+    have h := int_le (a := n) (b := m)
+    have : i.before (Value.int m) (Value.int n) = !Core.Value.le (Value.int n) (Value.int m) := by simp [OrderItem.before, Value.int, h3]
+    rw [this]
+    by_cases hc : n ≤ m
+    · rw [h.2 hc]; simp [hc]
+    · rw [Bool.eq_false_iff.2 fun hx => hc (h.1 hx)]; simp; omega
+  simp only [Before, Before.get, h2, h1, Bool.false_eq_true, ite_false, ha, hb, Option.some.injEq, and_false, or_false]
+  constructor
+  · rintro ⟨_, _, rfl, rfl, h⟩; rw [e] at h; exact of_decide_eq_true h
+  · intro h; exact ⟨_, _, rfl, rfl, by rw [e]; exact decide_eq_true h⟩
+
+/-- 番号の付いた行を番号の昇順に並べたものは、元の並びだけであること。 -/
+theorem numbered_arranged {i : OrderItem} {f : Col} (hi : i.up f) {A l k : List Asn} (hA : Numbered f A) (hl : l.Perm A) : Arranged o [i] l k ↔ k = A := by
+  have num : ∀ a ∈ A, ∃ m : Nat, a f.id = some (Value.int m) := fun a ha => by
+    obtain ⟨j, h⟩ := List.mem_iff_getElem?.1 ha; exact ⟨j, hA j a h⟩
+  have sorted : A.Pairwise (Before o [i]) := by
+    rw [List.pairwise_iff_getElem]
+    intro m n hm hn hmn
+    exact (before_numbered hi (hA m _ (List.getElem?_eq_getElem hm)) (hA n _ (List.getElem?_eq_getElem hn))).2 hmn
+  constructor
+  · rintro ⟨h1, h2⟩
+    have hp := h1.trans hl
+    have h3 : A.Pairwise fun a b => ¬ Before o [i] b a := by
+      rw [List.pairwise_iff_getElem] at sorted ⊢
+      intro m n hm hn hmn h
+      have := (before_numbered hi (hA n _ (List.getElem?_eq_getElem hn)) (hA m _ (List.getElem?_eq_getElem hm))).1 h
+      omega
+    refine hp.eq_of_pairwise (le := fun a b => ¬ Before o [i] b a) ?_ h2 h3
+    intro a b ha hb hab hba
+    have hb' := hb
+    obtain ⟨m, hm⟩ := List.mem_iff_getElem?.1 (hp.subset ha)
+    obtain ⟨n, hn⟩ := List.mem_iff_getElem?.1 hb'
+    rw [before_numbered hi (hA n _ hn) (hA m _ hm)] at hab
+    rw [before_numbered hi (hA m _ hm) (hA n _ hn)] at hba
+    have : m = n := by omega
+    subst this
+    exact Option.some.inj (hm.symm.trans hn)
+  · rintro rfl
+    refine ⟨hl.symm, ?_⟩
+    rw [List.pairwise_iff_getElem]
+    intro m n hm hn hmn h
+    have := (before_numbered hi (hA n _ (List.getElem?_eq_getElem hn)) (hA m _ (List.getElem?_eq_getElem hm))).1 h
+    omega
 
 theorem wholes_value : ∀ {as : List Expr} {ds : List Int}, as.mapM Expr.whole? = some ds →
     (∀ a ∈ as, partOf a = none) ∧ ∀ r : Asn, Each (Settled M x o r) as (ds.map fun i => some (.int i))
@@ -396,6 +493,195 @@ theorem listed_settled (hM : Generates M) {e : Expr} {t : Ty} {ls : List Lit} {u
       · cases h
   · cases h
 
+/-- 意味: 走査が、失敗せず、行の並び `A` を並べ替えたものだけを返し、`A` そのものも返しうること。 -/
+def GivesAll (M : Meaning) (x : Ctx) (o : Asn) (s : Scan) (A : List Asn) : Prop :=
+  (∀ res, Scan.Ev M x o s res → ∃ l, res = .ok l ∧ l.Perm A) ∧ Scan.Ev M x o s (.ok A)
+
+private theorem delivered_perm {h : Head} {l l' : List Asn} (hd : Delivered h l l') : l'.Perm (l.map (Asn.only h.ids)) := by
+  unfold Delivered at hd
+  split at hd
+  · rw [hd]
+  · exact hd
+
+private theorem delivered_self (h : Head) (l : List Asn) : Delivered h l (l.map (Asn.only h.ids)) := by
+  unfold Delivered
+  split
+  · rfl
+  · exact .refl _
+
+theorem array_gives (hM : Generates M) {g : Head} {e : Expr} {c : Col} {off : Option Col} {t : Ty} {ls : List Lit} {us : List Value} (h0 : e.listed = some (t, ls))
+    (h4 : Lit.value?.all ls = some us) : GivesAll M x o (.array g none [e] [c] off none false) (unnested g c off us 0) := by
+  constructor
+  · intro res hs
+    have hv : ∀ {r res}, Expr.Ev M x o r e res → res = .ok (some (.arr us)) := fun h => (listed_settled hM h0 h4 _ _).1 h
+    cases hs with
+    | array h7 h8 h9 =>
+      cases h7
+      cases h8 with
+      | cons h10 h11 h12 =>
+        cases hv h10; cases h11; cases h12
+        refine ⟨_, rfl, ?_⟩
+        have h9 := delivered_perm h9
+        simp only [Bool.and_false, Bool.false_eq_true, ite_false, List.append_nil] at h9
+        exact h9
+    | arrayErr h7 h8 =>
+      cases h7
+      cases h8 with
+      | err _ h10 => cases hv h10
+      | onErr _ _ h11 => cases h11
+    | input h7 _ => simp [Scan.inputs] at h7
+  · refine .array .none (.cons (v := some (.arr us)) ((listed_settled hM h0 h4 _ _).2 rfl) .all .nil) ?_
+    simp only [Bool.and_false, Bool.false_eq_true, ite_false, List.append_nil]
+    exact delivered_self _ _
+
+theorem project_gives {i : Scan} {A : List Asn} {h : Head} {cs : List (Col × Expr)} {F : Asn → List Value} (hi : GivesAll M x o i A)
+    (hF : ∀ a ∈ A, Each (Settled M x o a) (cs.map (·.2)) (F a)) :
+    GivesAll M x o (.project h cs i) (A.map fun a => (a.with (.of (cs.map (·.1.id)) (F a))).only h.ids) := by
+  have hc : ∀ l : List Asn, l.Perm A → ∀ res, Computed.Ev M x o cs l res ↔ res = .ok (l.map fun a => a.with (.of (cs.map (·.1.id)) (F a))) := fun l hl =>
+    computed_settled fun a ha => exprs_settled (hF a (hl.subset ha))
+  constructor
+  · intro res hs
+    cases hs with
+    | project h1 h2 h3 =>
+      obtain ⟨l, e, h4⟩ := hi.1 _ h1
+      cases e
+      cases (hc _ h4 _).1 h2
+      refine ⟨_, rfl, (delivered_perm h3).trans ?_⟩
+      rw [List.map_map]
+      exact h4.map _
+    | projectErr h1 h2 =>
+      obtain ⟨l, e, h4⟩ := hi.1 _ h1
+      cases e
+      cases (hc _ h4 _).1 h2
+    | input h1 h2 =>
+      simp only [Scan.inputs, List.mem_singleton] at h1
+      subst h1
+      obtain ⟨_, e, _⟩ := hi.1 _ h2
+      cases e
+  · refine .project hi.2 ((hc A (.refl _) _).2 rfl) ?_
+    have := delivered_self h (A.map fun a => a.with (.of (cs.map (·.1.id)) (F a)))
+    rwa [List.map_map] at this
+
+/-- `WITH OFFSET` の列の昇順の `ORDER BY` が返すのは、配列の順の並びだけであること。 -/
+theorem order_gives {i : Scan} {A : List Asn} {h : Head} {it : OrderItem} {f : Col} (ho : h.ordered = true) (hi : GivesAll M x o i A) (hu : it.up f) (hA : Numbered f A)
+    (res : Except Err (List Asn)) : Scan.Ev M x o (.orderBy h i [it]) res ↔ res = .ok (A.map (Asn.only h.ids)) := by
+  constructor
+  · intro hs
+    cases hs with
+    | orderBy h1 h2 h3 =>
+      obtain ⟨l, e, h4⟩ := hi.1 _ h1
+      cases e
+      cases (numbered_arranged hu hA h4).1 h2
+      unfold Delivered at h3
+      rw [ho] at h3
+      exact congrArg _ h3
+    | input h1 h2 =>
+      simp only [Scan.inputs, List.mem_singleton] at h1
+      subst h1
+      obtain ⟨_, e, _⟩ := hi.1 _ h2
+      cases e
+  · rintro rfl
+    exact .orderBy hi.2 ((numbered_arranged hu hA (.refl _)).2 rfl) (delivered_self _ _)
+
+theorem stmt_gives {T : Tables} {q : Stmt} {A : List Asn} {vs : List (List Value)} (hi : GivesAll M (.mk T []) .empty q.scan A)
+    (hv : A.mapM (Asn.vals · (q.output.map (·.2.id))) = some vs) (res : Except Err (List (List Value))) :
+    Stmt.Ev M T q res ↔ ∃ K, res = .ok K ∧ K.Perm vs := by
+  constructor
+  · intro hs
+    cases hs with
+    | rows h1 h2 h3 =>
+      obtain ⟨l, e, h4⟩ := hi.1 _ h1
+      cases e
+      obtain ⟨W, h5, h6⟩ := Each.perm h4.symm (each_mapM.1 hv)
+      cases Option.some.inj (h2.symm.trans (each_mapM.2 h6))
+      exact ⟨_, rfl, h3.trans h5.symm⟩
+    | err h1 => obtain ⟨_, e, _⟩ := hi.1 _ h1; cases e
+  · rintro ⟨K, rfl, hK⟩
+    exact .rows hi.2 hv hK
+
+/-- 意味: 行から、`cs` が計算する値。 -/
+def fieldsOf (c : Col) (cs : List (Col × Expr)) (a : Asn) : List Value := cs.map fun y => y.2.fieldIn ((a c.id).getD none)
+
+theorem roundsFrom_values (M : Meaning) (x : Ctx) (o : Asn) {out : List (String × Col)} {hs : List Head} {cs : List (Col × Expr)} {g : Head} {c : Col} {e : Expr} {rs : List RoundRow}
+    (h : roundsFrom out hs cs g c e = some rs) : ∃ t ls us vs, e.listed = some (t, ls) ∧ Lit.value?.all ls = some us ∧ rs.mapM RoundRow.values = some vs ∧ c.id ∈ g.ids ∧
+      (∀ h ∈ hs, ∀ o ∈ out, o.2.id ∈ h.ids) ∧ ∀ l : List Asn, Each (fun (v : Value) (a : Asn) => a c.id = some v) us l →
+        (∀ a ∈ l, Each (Settled M x o a) (cs.map (·.2)) (fieldsOf c cs a)) ∧
+        ∀ G : Asn → Asn, (∀ a, ∀ o ∈ out, G a o.2.id = (a.with (.of (cs.map (·.1.id)) (fieldsOf c cs a))) o.2.id) →
+          (l.map G).mapM (Asn.vals · (out.map (·.2.id))) = some vs := by
+  unfold roundsFrom at h
+  obtain ⟨⟨t, ls⟩, h0, h⟩ := Option.bind_eq_some_iff.1 h
+  dsimp only at h
+  split at h
+  · rename_i hg
+    obtain ⟨h1, h2, h3⟩ := hg
+    obtain ⟨us, h4⟩ := Option.isSome_iff_exists.1 h3
+    have h5 := all_value.1 h4
+    have h6 := each_mapM.1 h
+    have rowOf : ∀ v ∈ us, ∃ (l : Lit) (tls : List (Ty × Lit)) (r : RoundRow), l.value? = some v ∧ Each (fun y z => y.2.fieldAt c t l = some z) cs tls ∧
+        Each (fun p z => (cellAt c cs t l p.2).map (variableKey p.1, ·) = some z) out r := by
+      intro v hv
+      obtain ⟨r, _, l, h7, h8⟩ := each_member (each_flip (each_via h5 h6)) v hv
+      obtain ⟨tls, h9, h10⟩ := Option.bind_eq_some_iff.1 h8
+      exact ⟨l, tls, r, h7, each_mapM.1 h9, each_mapM.1 h10⟩
+    refine ⟨t, ls, us, us.map (outOf cs out), h0, h4, ?_, h1, h2, fun l hl => ⟨fun a ha => ?_, fun G hG => ?_⟩⟩
+    · rw [each_mapM, ← List.map_id rs]
+      refine each_map2 (each_flip (each_via h5 h6)) ?_
+      rintro r _ v ⟨l, h7, h8⟩
+      obtain ⟨tls, _, h10⟩ := Option.bind_eq_some_iff.1 h8
+      exact out_values M x h7 (each_mapM.1 h10)
+    · obtain ⟨v, hv, hav⟩ := each_member hl a ha
+      obtain ⟨l', tls, r, h7, h8, _⟩ := rowOf v hv
+      simp only [fieldsOf, hav, Option.getD_some]
+      exact picked_settled h7 hav h8
+    · rw [each_mapM]
+      refine each_flip (each_map2 hl ?_)
+      intro v hv a hav
+      obtain ⟨l', tls, r, h7, _, h9⟩ := rowOf v hv
+      unfold Asn.vals
+      rw [each_mapM]
+      refine out_vals hav (fun o ho => ?_) h9
+      simpa only [fieldsOf, hav, Option.getD_some] using hG a o ho
+  · cases h
+
+/-- 意味: `rs` が、走査 `s` の返す行の並びであること。`ORDER BY` があれば、その順も含めて 1 つに決まる。 -/
+def ReadsAs (M : Meaning) (x : Ctx) (o : Asn) (s : Scan) (out : List (String × Col)) (vs : List (List Value)) : Prop :=
+  ∃ A, GivesAll M x o s A ∧ A.mapM (Asn.vals · (out.map (·.2.id))) = some vs ∧ ((∃ h i is, s = .orderBy h i is) → ∀ res, Scan.Ev M x o s res → res = .ok A)
+
+theorem rounds_read (hM : Generates M) {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) :
+    ∃ vs, rs.mapM RoundRow.values = some vs ∧ ReadsAs M x o q.scan q.output vs := by
+  obtain ⟨out, scan, ar⟩ := q
+  unfold Stmt.rounds at h
+  dsimp only at h ⊢
+  split at h
+  · rename_i hd cs g e c
+    obtain ⟨t, ls, us, vs, h0, h1, h2, h3, h4, h5⟩ := roundsFrom_values M x o h
+    obtain ⟨h6, h7⟩ := h5 _ (elements_at (off := none) h3 us 0)
+    refine ⟨vs, h2, _, project_gives (array_gives hM h0 h1) h6, h7 _ fun a o ho => ?_, fun ⟨_, _, _, e⟩ => nomatch e⟩
+    simp only [Asn.only, h4 hd (List.mem_singleton.2 rfl) o ho, ite_true]
+  · rename_i hd g e c f i
+    split at h
+    · rename_i hc
+      obtain ⟨c1, c2, c3, c4⟩ := hc
+      obtain ⟨t, ls, us, vs, h0, h1, h2, h3, h4, h5⟩ := roundsFrom_values M x o h
+      obtain ⟨_, h7⟩ := h5 _ (elements_at (off := some f) h3 us 0)
+      have h8 := order_gives (M := M) (x := x) (o := o) c1 (array_gives hM h0 h1) c2 (unnested_numbered c3 c4 us)
+      refine ⟨vs, h2, _, ⟨fun res hr => ⟨_, (h8 res).1 hr, .refl _⟩, (h8 _).2 rfl⟩, h7 _ fun a o ho => ?_, fun _ res hr => (h8 res).1 hr⟩
+      simp [Asn.only, h4 hd (List.mem_singleton.2 rfl) o ho, Asn.with, Asn.of, Asn.empty]
+    · cases h
+  · rename_i hd k cs g e c f i
+    split at h
+    · rename_i hc
+      obtain ⟨c1, c2, c3, c4, c5, c6⟩ := hc
+      obtain ⟨t, ls, us, vs, h0, h1, h2, h3, h4, h5⟩ := roundsFrom_values M x o h
+      obtain ⟨h6, h7⟩ := h5 _ (elements_at (off := some f) h3 us 0)
+      have h8 := order_gives (M := M) (x := x) (o := o) (h := hd) c1 (project_gives (h := k) (array_gives hM h0 h1) h6) c2
+        ((unnested_numbered c3 c4 us).map fun a => by simp only [Asn.only, c5, ite_true, Asn.with, of_none c6, Option.none_or])
+      rw [List.map_map] at h8
+      refine ⟨vs, h2, _, ⟨fun res hr => ⟨_, (h8 res).1 hr, .refl _⟩, (h8 _).2 rfl⟩, h7 _ fun a o ho => ?_, fun _ res hr => (h8 res).1 hr⟩
+      simp only [Function.comp, Asn.only, h4 hd (by simp) o ho, h4 k (by simp) o ho, ite_true]
+    · cases h
+  · cases h
+
 /-- 題名: FOR の問い合わせが返す行は、解析の結果から読んだ定数の行の並びと、行の順序を除いて同じで、失敗することは無い
 
 変数:
@@ -405,126 +691,22 @@ theorem listed_settled (hM : Generates M) {e : Expr} {t : Ty} {ls : List Lit} {u
 * `rs` — 読んだ行の並び -/
 theorem rounds_ev (hM : Generates M) {T : Tables} {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) :
     ∃ vs, rs.mapM RoundRow.values = some vs ∧ ∀ res, Stmt.Ev M T q res ↔ ∃ K, res = .ok K ∧ K.Perm vs := by
-  obtain ⟨out, scan, ar⟩ := q
-  unfold Stmt.rounds at h
-  split at h
-  · rename_i hd cs g e c hq
-    dsimp only at hq
-    subst hq
-    obtain ⟨⟨t, ls⟩, h0, h⟩ := Option.bind_eq_some_iff.1 h
-    dsimp only at h
-    split at h
-    · rename_i hg
-      obtain ⟨h1, h2, h3⟩ := hg
-      obtain ⟨us, h4⟩ := Option.isSome_iff_exists.1 h3
-      have h5 := all_value.1 h4
-      have h6 := each_mapM.1 h
-      have rowOf : ∀ v ∈ us, ∃ (l : Lit) (tls : List (Ty × Lit)) (r : RoundRow), l.value? = some v ∧ Each (fun y z => y.2.fieldAt c t l = some z) cs tls ∧
-          Each (fun p z => (cellAt c cs t l p.2).map (variableKey p.1, ·) = some z) out r := by
-        intro v hv
-        obtain ⟨r, _, l, h7, h8⟩ := each_member (each_flip (each_via h5 h6)) v hv
-        obtain ⟨tls, h9, h10⟩ := Option.bind_eq_some_iff.1 h8
-        exact ⟨l, tls, r, h7, each_mapM.1 h9, each_mapM.1 h10⟩
-      refine ⟨us.map (outOf cs out), ?_, fun res => ?_⟩
-      · rw [each_mapM, ← List.map_id rs]
-        refine each_map2 (each_flip (each_via h5 h6)) ?_
-        rintro r _ v ⟨l, h7, h8⟩
-        obtain ⟨tls, _, h10⟩ := Option.bind_eq_some_iff.1 h8
-        exact out_values M (.mk T []) h7 (each_mapM.1 h10)
-      · let A : List Asn := (us.zipIdx.map fun e => Asn.empty.with (.of [c.id] [e.1, Value.int e.2])).map (Asn.only g.ids)
-        have hA : Each (fun (v : Value) (a : Asn) => a c.id = some v) us A := elements_at h1 us 0
-        let F : Asn → List Value := fun a => cs.map fun y => y.2.fieldIn ((a c.id).getD none)
-        let G : Asn → Asn := fun a => (a.with (.of (cs.map (·.1.id)) (F a))).only hd.ids
-        have hF : ∀ (l : List Asn) (ws : List Value), (∀ v ∈ ws, v ∈ us) → Each (fun (v : Value) (a : Asn) => a c.id = some v) ws l →
-            (∀ res, Computed.Ev M (.mk T []) .empty cs l res ↔ res = .ok (l.map fun a => a.with (.of (cs.map (·.1.id)) (F a)))) ∧
-              Each (fun (a : Asn) v => a.vals (out.map (·.2.id)) = some v) (l.map G) (ws.map (outOf cs out)) := by
-          intro l ws hw he
-          constructor
-          · refine computed_settled fun a ha => ?_
-            obtain ⟨v, hv, hav⟩ := each_member he a ha
-            obtain ⟨l', tls, r, h7, h8, _⟩ := rowOf v (hw v hv)
-            simp only [F, hav, Option.getD_some]
-            exact exprs_settled (picked_settled h7 hav h8)
-          · refine each_flip (each_map2 he ?_)
-            intro v hv a hav
-            obtain ⟨l', tls, r, h7, _, h9⟩ := rowOf v (hw v hv)
-            unfold Asn.vals
-            rw [each_mapM]
-            simp only [G, F, hav, Option.getD_some]
-            exact out_vals hav h2 h9
-        have harr : ∀ res, Scan.Ev M (.mk T []) .empty (.array g none [e] [c] none none false) res → ∃ l, res = .ok l ∧ l.Perm A := by
-          intro res hs
-          have hv : ∀ {r res}, Expr.Ev M (.mk T []) .empty r e res → res = .ok (some (.arr us)) := fun h => (listed_settled hM h0 h4 _ _).1 h
-          cases hs with
-          | array h7 h8 h9 =>
-            cases h7
-            cases h8 with
-            | cons h10 h11 h12 =>
-              cases hv h10; cases h11; cases h12
-              refine ⟨_, rfl, ?_⟩
-              unfold Delivered at h9
-              simp only [Bool.and_false, Bool.false_eq_true, ite_false, List.append_nil] at h9
-              split at h9
-              · rw [h9]; exact .refl _
-              · exact h9
-          | arrayErr h7 h8 =>
-            cases h7
-            cases h8 with
-            | err _ h10 => cases hv h10
-            | onErr _ _ h11 => cases h11
-          | input h7 _ => simp [Scan.inputs] at h7
-        have harr' : Scan.Ev M (.mk T []) .empty (.array g none [e] [c] none none false) (.ok A) := by
-          refine .array .none (.cons (v := some (.arr us)) ((listed_settled hM h0 h4 _ _).2 rfl) .all .nil) ?_
-          unfold Delivered
-          simp only [Bool.and_false, Bool.false_eq_true, ite_false, List.append_nil]
-          split
-          · rfl
-          · exact .refl _
-        constructor
-        · intro hs
-          cases hs with
-          | @rows l W K h7 h8 h9 =>
-            refine ⟨K, rfl, h9.trans ?_⟩
-            cases h7 with
-            | project h10 h11 h12 =>
-              obtain ⟨l1, e, h13⟩ := harr _ h10
-              obtain rfl := (Except.ok.inj e).symm
-              obtain ⟨ws, h14, h15⟩ := Each.perm h13.symm (each_flip hA)
-              have h15 := each_flip h15
-              obtain ⟨h16, h17⟩ := hF l1 ws (fun v hv => h14.symm.subset hv) h15
-              cases (h16 _).1 h11
-              have h18 : l.Perm (l1.map G) := by
-                unfold Delivered at h12
-                rw [List.map_map, show Asn.only hd.ids ∘ (fun a : Asn => a.with (.of (cs.map (·.1.id)) (F a))) = G from rfl] at h12
-                split at h12
-                · rw [h12]
-                · exact h12
-              obtain ⟨W', h20, h21⟩ := Each.perm h18.symm h17
-              have : W = W' := Option.some.inj (h8.symm.trans (each_mapM.2 h21))
-              subst this
-              exact h20.symm.trans (h14.symm.map _)
-          | err h7 =>
-            cases h7 with
-            | projectErr h10 h11 =>
-              obtain ⟨l1, e, h13⟩ := harr _ h10
-              obtain rfl := (Except.ok.inj e).symm
-              obtain ⟨ws, h14, h15⟩ := Each.perm h13.symm (each_flip hA)
-              cases ((hF l1 ws (fun v hv => h14.symm.subset hv) (each_flip h15)).1 _).1 h11
-            | input h7 h8 =>
-              simp only [Scan.inputs, List.mem_singleton] at h7
-              subst h7
-              obtain ⟨_, e, _⟩ := harr _ h8
-              cases e
-        · rintro ⟨K, rfl, hK⟩
-          obtain ⟨h7, h8⟩ := hF A us (fun _ h => h) hA
-          refine .rows (l := A.map G) (.project harr' ((h7 _).2 rfl) ?_) (each_mapM.2 h8) hK
-          unfold Delivered
-          rw [List.map_map (l := A), show Asn.only hd.ids ∘ (fun a : Asn => a.with (.of (cs.map (·.1.id)) (F a))) = G from rfl]
-          split
-          · rfl
-          · exact .refl _
-    · cases h
-  · cases h
+  obtain ⟨vs, h1, A, h2, h3, _⟩ := rounds_read (x := .mk T []) (o := .empty) hM h
+  exact ⟨vs, h1, stmt_gives h2 h3⟩
+
+/-- 題名: `WITH OFFSET` の列の順に並べた FOR の問い合わせは、読んだ定数の行の並びを、その順のとおりに返す
+
+変数:
+* `M` — 関数の意味
+* `x` — 読むテーブル
+* `q` — FOR の問い合わせ
+* `rs` — 読んだ行の並び
+* `l` — 問い合わせの走査が渡す行の並び -/
+theorem rounds_order (hM : Generates M) {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) {hd : Head} {i : Scan} {is : List OrderItem} (hq : q.scan = .orderBy hd i is)
+    {l : List Asn} (hl : Scan.Ev M x .empty q.scan (.ok l)) : ∃ vs, rs.mapM RoundRow.values = some vs ∧ l.mapM (Asn.vals · (q.output.map (·.2.id))) = some vs := by
+  obtain ⟨vs, h1, A, _, h3, h4⟩ := rounds_read (x := x) (o := .empty) hM h
+  cases h4 ⟨hd, i, is, hq⟩ _ hl
+  exact ⟨vs, h1, h3⟩
 
 /-! ## The statement of a round -/
 

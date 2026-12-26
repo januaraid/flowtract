@@ -33,6 +33,86 @@ theorem Row.write_always : ∀ {ts : List SqlType}, ts.all SqlType.alwaysStored 
         rw [e]; exact nofun
       · cases h1
 
+/-! ## What a table keeps of a row -/
+
+/-- 意味: 列の型が `ts` のテーブルに書き込んだ後の行。FLOAT64 の `-0` は `0` になり、ほかの値は変わらない。書き込みに失敗しうる型（配列）が無いとき（`Row.write_kept`）に使う。 -/
+def Row.kept (ts : List SqlType) (r : Row) : Row := (r.write ts).getD r
+
+theorem Row.write_kept {ts : List SqlType} (h : ts.all SqlType.alwaysStored = true) (r : Row) : r.write ts = some (r.kept ts) := by
+  obtain ⟨r', e⟩ := Option.ne_none_iff_exists'.1 (Row.write_always h r)
+  rw [Row.kept, e]; rfl
+
+/-- **A column that is stored as it is keeps its value.** With it, `rfl` reads such a column of `Row.kept` where the columns before it are of this kind. -/
+theorem Row.kept_cons {v : Value} {t : SqlType} {ts : List SqlType} {r : Row} (ht : t.storedAsIs = true)
+    (h : ts.all SqlType.alwaysStored = true) : Row.kept (t :: ts) (v :: r) = v :: r.kept ts := by
+  rw [Row.kept, Row.write_cons_asIs ht (Row.write_kept h r)]; rfl
+
+/-- **Only the columns of type FLOAT64 can change**, whatever the row: the others hold what the query gave them. -/
+theorem Row.kept_get : ∀ {ts : List SqlType} {i : Nat} {t : SqlType} {r : Row}, ts.all SqlType.alwaysStored = true → ts[i]? = some t →
+    t.storedAsIs = true → (r.kept ts)[i]? = r[i]?
+  | [], _, _, _, _, h, _ => by simp at h
+  | _ :: _, _, _, [], _, _, _ => by simp [Row.kept, Row.write, Datum.writeFields]
+  | u :: ts, i, t, v :: r, h, hi, ht => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    cases i with
+    | zero => simp at hi; subst hi; rw [Row.kept_cons ht h.2]; rfl
+    | succ i =>
+      have ih := Row.kept_get (r := r) h.2 (by simpa using hi) ht
+      have h1 := h.1
+      unfold SqlType.alwaysStored at h1
+      rcases Bool.or_eq_true_iff.1 h1 with h1 | h1
+      · rw [Row.kept_cons h1 h.2]; simpa using ih
+      · split at h1
+        · obtain ⟨v', e⟩ := Row.write_cons_float (v := v) (Row.write_kept h.2 r)
+          rw [Row.kept, e]; simpa using ih
+        · cases h1
+
+theorem Row.kept_typed {ts : List SqlType} {r : Row} (h : ts.all SqlType.alwaysStored = true) (ht : r.Typed ts) : (r.kept ts).Typed ts :=
+  Row.write_typed ht (Row.write_kept h r)
+
+theorem Row.kept_length {ts : List SqlType} {r : Row} (h : ts.all SqlType.alwaysStored = true) : (r.kept ts).length = r.length := by
+  induction ts generalizing r with
+  | nil => cases r <;> simp [Row.kept, Row.write, Datum.writeFields]
+  | cons t ts ih =>
+    cases r with
+    | nil => simp [Row.kept, Row.write, Datum.writeFields]
+    | cons v r =>
+      simp only [List.all_cons, Bool.and_eq_true] at h
+      have h1 := h.1
+      unfold SqlType.alwaysStored at h1
+      rcases Bool.or_eq_true_iff.1 h1 with h1 | h1
+      · rw [Row.kept_cons h1 h.2]; simp [ih h.2]
+      · split at h1
+        · obtain ⟨v', e⟩ := Row.write_cons_float (v := v) (Row.write_kept h.2 r)
+          rw [Row.kept, e]; simp [ih h.2]
+        · cases h1
+
+/-- The rows a table holds, where every row can be stored. -/
+theorem Row.kept_rows {ts : List SqlType} (h : ts.all SqlType.alwaysStored = true) (l : Table) : l.filterMap (·.write ts) = l.map (Row.kept ts) := by
+  rw [show (fun r : Row => r.write ts) = some ∘ Row.kept ts from funext (Row.write_kept h), List.filterMap_eq_map]
+
+theorem Row.kept_asIs {ts : List SqlType} {r : Row} (h : r.write ts = some r) : r.kept ts = r := by rw [Row.kept, h]; rfl
+
+/-- 題名: 配列の列が無いテーブルは、計算に失敗しなければ、問い合わせの行を書き込んだものを持つ
+
+**`Closure.StoredSteps.table` for a table without an ARRAY column**: that every row can be stored needs no proof, and the table has the rows of the
+query, each as `Row.kept` (a FLOAT64 -0.0 has become 0.0; `Row.kept_get` for the other columns).
+
+変数:
+* `plan` — 問い合わせ
+* `h` — 問い合わせが失敗しないこと（`Rel.Risks`）と、失敗しないときの行について、残りのノードで示すこと。`t` は、できるテーブルの行 -/
+theorem Closure.StoredSteps.floats {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {n : String} {q : Rel} {cols : List SqlType}
+    {rest : Closure} {db : Database} (plan : Rel)
+    (h : ∀ ch, plan.Risks D (E.at n) db ch (.top n) (Row.full []) ∧
+      ((plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
+        ∀ t, ((plan.den (E.at n) db ch (.top n) (Row.full [])).rows.map (Row.kept cols)).Perm t →
+          StoredSteps E inv (D.set n cols) vs rest (db.set n t)))
+    (hc : cols.all SqlType.alwaysStored = true := by decide)
+    (hp : (vs.plan q).push [] = plan := by rfl) : StoredSteps E inv D vs ((n, .table q cols) :: rest) db :=
+  StoredSteps.table plan (fun ch => ⟨(h ch).1, fun he => ⟨fun r _ => Row.write_always hc r, fun t ht => ((h ch).2 he) t (Row.kept_rows hc _ ▸ ht)⟩⟩) hp
+
+/-! ## Statements that cannot fail -/
+
 /-- 意味: 文が、どのデータでも失敗しないことが、式の形だけから分かること。ビューは、読むテーブルの文の中で調べる。 -/
 def Node.quiet (vs : Views) : Node → Bool
   | .view .. => true

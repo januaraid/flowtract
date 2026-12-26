@@ -50,7 +50,18 @@ def nodeCallee (n : String) : Callee := { fn := "node:" ++ n }
 /-- 意味: 依存先のテーブルの列を指すときの、名前の前の部分。`<テーブル>__` と `<データセット>__<テーブル>__` の 2 通り。 -/
 def prefixesOf (t : String) : List String := match Analyzer.nameParts? t with
   | some (_, d, n) => [n ++ "__", d ++ "__" ++ n ++ "__"]
-  | none => []
+  | none => match t.splitOn "." with
+    | [_, d, _, n] => [n ++ "__", d ++ "__" ++ n ++ "__"]
+    | _ => []
+
+/-- 意味: 依存先のテーブルの名前を、引用符の中にそのまま書けること。`project.dataset.table` の形か、`project.dataset.INFORMATION_SCHEMA.view` の形に限る。 -/
+def plainSource (t : String) : Bool :=
+  properTable t || (match t.splitOn "." with
+    | [p, d, i, v] => isProject p && (isIdent d || isProject d) && Schema.nameKey i == "information_schema".toList && isIdent v
+    | _ => false)
+
+#guard ["p.raw.orders", "p.raw.INFORMATION_SCHEMA.TABLES", "p.region-us.information_schema.JOBS"].all plainSource &&
+  !["INFORMATION_SCHEMA.TABLES", "p.raw.x.TABLES", "p.raw.INFORMATION_SCHEMA.a`b"].any plainSource
 
 /-- 意味: 文字列から、前の部分 `p` を除いた残り。`p` で始まらなければ「なし」。 -/
 def afterPrefix? (p c : String) : Option String :=
@@ -99,7 +110,7 @@ def standIn (c : ContractDecl) (deps : List String) (n : String) : Except String
   let fault (m : String) : Except String String := .error ("the contract of node:" ++ n ++ ": " ++ m)
   match c.form with
   | .table input _ =>
-    if properTable n = true ∧ deps.all properTable = true then
+    if properTable n = true ∧ deps.all plainSource = true then
       if c.consts = [] ∧ c.inputs.length = input.length then
         match c.inputs.zip input with
         | ("source", .string) :: cols =>
@@ -110,7 +121,7 @@ def standIn (c : ContractDecl) (deps : List String) (n : String) : Except String
             .ok ("select * from `node:" ++ n ++ "`((" ++ " union all ".intercalate parts ++ "))")
         | _ => fault "the first input column is source, of type STRING: the name of the table the row comes from"
       else fault "it has constant arguments, or as many names as types are missing for the input columns (inputs)"
-    else fault "the name of the table or of a declared dependency is not of the form project.dataset.table with letters, digits and _"
+    else fault "the name of the table or of a declared dependency is not of the form project.dataset.table (or, for a dependency, project.dataset.INFORMATION_SCHEMA.view) with letters, digits and _"
   | _ => fault "the program that makes a table takes the rows of the dependencies as one table: write the form table"
 
 /-- 意味: プログラムが作るテーブルに契約が無いことの、断る理由の名前。診断（`Flowtract.Assess`）は、この名前で、契約を書けばよい場合を見分ける。 -/

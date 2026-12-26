@@ -1627,15 +1627,6 @@ def columnEntries (e : Json) : List (String × Json) := ((e.get? "columns").getD
 def hasConstraint (kind : String) (c : Json) : Bool :=
   (((c.get? "constraints").bind Json.items?).getD []).any fun x => x.getStr? "type" == some kind
 
-/-- 意味: モデルの強制される契約が、主キーか外部キーを宣言すること。dbt は、テーブルを作る文にそれを書く。 -/
-def contractKeys (e : Json) : Bool :=
-  let declares (c : Json) := hasConstraint "primary_key" c || hasConstraint "foreign_key" c
-  enforced e && kindOf e != .view && (declares e || (columnEntries e).any (declares ·.2))
-
-/-- 意味: 強制される契約の主キーと外部キーについて、外で確認する事実。 -/
-def contractKeyPremises (e : Json) : List (String × String) :=
-  if contractKeys e then [("contract.constraints", "The statement that makes the table declares the primary key and the foreign keys of the enforced contract. " ++ GoogleSql.keysText)] else []
-
 /-- 意味: 強制される契約の列の一覧（書かれた順）。契約を強制しなければ空。 -/
 def contractOf (e : Json) : List ContractColumn :=
   if enforced e then
@@ -1646,8 +1637,8 @@ def contractOf (e : Json) : List ContractColumn :=
         notNull := hasConstraint "not_null" kv.2 }
   else []
 
-/-- dbt writes `not_null`, `primary_key` and `foreign_key` into the statement, `unique` and `check` not at all for BigQuery. The keys are left out of the statement of the model
-(`contractColumns`), so that nothing but names may stand in them.
+/-- dbt writes `not_null`, `primary_key` and `foreign_key` into the statement, `unique` and `check` not at all for BigQuery. The primary key is analysed with the creating
+statement (`keysOf`), a foreign key is not, because that needs the other table (`foreignProblems`). Nothing but names may stand in them.
 
 意味: 制約一つが、契約の意味を変えない形で書かれていること。文に書かれる主キーと外部キーでは、名前、列、参照先のどれも、名前だけからなる。 -/
 def constraintOk (x : Json) : Bool :=
@@ -1662,6 +1653,60 @@ def constraintOk (x : Json) : Bool :=
       else (text "expression").isEmpty || referenceText (text "expression")
   | some t => ["unique", "check"].contains t
   | none => false
+
+/-- 意味: 制約の一覧のうち、種類が `kind` で、契約の意味を変えない形のもの。 -/
+def constraintsOf (kind : String) (c : Json) : List Json :=
+  (((c.get? "constraints").bind Json.items?).getD []).filter fun x => x.getStr? "type" == some kind && constraintOk x
+
+/-- dbt writes the key of a column beside the column and gives it no name there; the key of a model may have one, and BigQuery refuses the statement then, as the analyzer does.
+
+意味: 強制される契約の主キーを、テーブルを作る文に書く形にしたもの。列に書かれたものも、列の一覧の後に置く形で書く。強制しなければ空。
+
+例: `primary key (id) not enforced`。 -/
+def keysOf (e : Json) : List String :=
+  if !enforced e then [] else
+  ((contractOf e).zip (columnEntries e)).flatMap (fun x => (constraintsOf "primary_key" x.2.2).map fun _ => "primary key (" ++ x.1.name ++ ") not enforced") ++
+  (constraintsOf "primary_key" e).map fun x =>
+    (match x.getStr? "name" with | none | some "" => "" | some n => "constraint " ++ n ++ " ") ++
+      "primary key (" ++ ", ".intercalate (((x.get? "columns").bind Json.strs?).getD []) ++ ") not enforced"
+
+/-- 意味: 強制される契約の外部キー。左はキーの列、右は制約。列に書かれたものでは、その列。 -/
+def foreignKeys (e : Json) : List (List String × Json) :=
+  if !enforced e || kindOf e == .view then [] else
+  ((contractOf e).zip (columnEntries e)).flatMap (fun x => (constraintsOf "foreign_key" x.2.2).map ([x.1.name], ·)) ++
+  (constraintsOf "foreign_key" e).map fun x => (((x.get? "columns").bind Json.strs?).getD [], x)
+
+/-- 意味: 外部キーが参照するテーブルと、名前の挙がっている列の数。`REFERENCES` の後に、書かれたまま置かれるものでは、`(` の前と、括弧の中の名前の数。 -/
+def foreignTarget (x : Json) : String × Nat :=
+  let columns := ((x.get? "to_columns").bind Json.strs?).getD []
+  match x.getStr? "to", columns with
+  | some t, _ :: _ => if t.isEmpty then written else (t, columns.length)
+  | _, _ => written
+where
+  written : String × Nat :=
+    let ps := GoogleSql.Lex.lex ((x.getStr? "expression").getD "").toList
+    (String.ofList ((ps.takeWhile (!·.is '(')).flatMap (·.chars)), ((ps.dropWhile (!·.is '(')).filter fun p => p.is ',').length + 1)
+
+/-- 意味: 名前を、逆引用符を除き、大文字と小文字を区別せずに比べる形にしたもの。 -/
+def bareName (s : String) : String := (String.ofList (s.toList.filter (· != '`'))).toLower
+
+/-- BigQuery refuses a reference without a dataset (observed 2026-12-26), and dbt sets no default dataset.
+
+意味: 強制される契約の制約のうち、BigQuery がどの実行でも受け付けないもの。1 つの列に 2 度書かれた NOT NULL、参照先にデータセットの無い外部キー、契約に無い列、列の無い外部キー、
+参照先と数の合わない列。 -/
+def foreignProblems (e : Json) : List (String × String) :=
+  (if !enforced e || kindOf e == .view then [] else
+    ((columnEntries e).filter fun kv => 1 < (constraintsOf "not_null" kv.2).length).map fun kv => ("two not_null constraints of one column, which BigQuery refuses", kv.1)) ++
+  ((foreignKeys e).filter fun x => ((foreignTarget x.2).1.splitOn ".").length < 2).map (fun x => ("a foreign key that refers to a table without its dataset, which BigQuery refuses", x.2.render)) ++
+  ((foreignKeys e).filter fun x => x.1.isEmpty || x.1.length != (foreignTarget x.2).2 || !x.1.all fun n => ((contractOf e).map (bareName ·.name)).contains (bareName n)).map fun x =>
+    ("a foreign key whose columns are not columns of the contract, or not as many as those it refers to", x.2.render)
+
+/-- The primary key of the contract is in the analysed statement, which has this premise of its own (`GoogleSql.Tree.declaredNotes`).
+
+意味: 強制される契約の外部キーについて、外で確認する事実。行がキーを守ることと、参照先のテーブルに主キーがあること。 -/
+def foreignPremises (e : Json) : List (String × String) :=
+  (if (foreignKeys e).isEmpty then [] else [("constraints", "The statement that makes the table declares the foreign keys of the enforced contract. " ++ GoogleSql.keysText)]) ++
+  (foreignKeys e).map fun x => ("constraints", GoogleSql.foreignText ("(" ++ ", ".intercalate x.1 ++ ")") (foreignTarget x.2).1 [])
 
 /-- 意味: 強制される契約のうち、送られる文を決められないもの。ビューでは、dbt は契約をクエリの列と比べるだけで、送る文には書かないので、
 型の無い列だけを挙げる。 -/
@@ -1916,13 +1961,17 @@ def jsonEscaped (s : String) : String :=
 
 #guard jsonEscaped "a\"b\\\n注😀" == "a\\\"b\\\\\\n\\u6ce8\\ud83d\\ude00"
 
-/-- 意味: `persist_docs` が書き込む説明のうち、BigQuery が許す長さを超えるもの。列の説明は API で付く。 -/
+/-- The analyzer refuses the halves of a surrogate pair too; the rule stands here so that the reason names the setting and the way out.
+
+意味: `persist_docs` が書き込む説明のうち、BigQuery が許す長さを超えるものと、dbt が GoogleSQL の文字列として書けない文字（U+FFFF より後ろの文字。絵文字など）のあるもの。列の説明は API で付くので、どの文字でもよい。 -/
 def docProblems (e : Json) : List (String × String) :=
   let columns := if ((configOf e).get? "persist_docs").any (switchedOn "columns") then (columnEntries e).filterMap (·.2.getStr? "description") else []
   (((writtenDescription e).toList.filter (GoogleSql.descriptionTooLong false)).map fun s =>
       ("the description is longer than the 16,384 characters BigQuery allows for a table, and persist_docs writes it", toString s.length)) ++
   ((columns.filter (GoogleSql.descriptionTooLong true)).map fun s =>
-      ("the description of a column is longer than the 1,024 characters BigQuery allows, and persist_docs.columns writes it", toString s.length))
+      ("the description of a column is longer than the 1,024 characters BigQuery allows, and persist_docs.columns writes it", toString s.length)) ++
+  ((writtenDescription e).toList.filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
+    ("the description has a character above U+FFFF (an emoji, a rare character) and persist_docs.relation is on: dbt writes it as an escape that BigQuery refuses, and the statement that creates the table fails; leave the character out, or switch persist_docs.relation off", Json.quote s)
 
 /-- 意味: モデルに付けるラベル。書かれた設定の名前（`labels` か、`labels_from_meta` があれば `meta` も）と、キーと値。同じキーなら `labels` が優先する。 -/
 def labelsOf (e : Json) : List (String × String × Json) :=
@@ -2008,6 +2057,18 @@ def expiryProblems (e : Json) : List (String × String) :=
       if (partitionOf e).any (·.dataType != "int64") then [] else
         [("config.partition_expiration_days for a table that config.partition_by does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)]
 
+/-- Before it creates the table or the view, dbt sends `select cast(null as <data_type>) as <name>, …` and compares the columns; for a view the types stand in no other statement.
+BigQuery refuses an unknown type there. The answer to this query is not used, so its columns stand in the analysed statement as one more option, which no tool sends.
+
+意味: 強制される契約の列を比べるために dbt が先に送る問い合わせの列を、解析のために、`OPTIONS` の設定 `dbt_contract` の値として書いたもの。どの種類のツールの文にも無い。列が無ければ空。名前か型が
+決まった形でないもの（`contractTextProblems`）は除く。
+
+例: `struct(cast(null as int64) as id)`。 -/
+def comparison (e : Json) : List (String × String) :=
+  match if kindOf e == .materializedView then [] else (contractOf e).filter fun c => nameText c.name && typeText c.dataType with
+  | [] => []
+  | cs => [("dbt_contract", "struct(" ++ ", ".intercalate (cs.map fun c => "cast(null as " ++ c.dataType ++ ") as " ++ c.name) ++ ")")]
+
 /-- The expiration of a materialized view with `hours_to_expiration` is a time that dbt computes itself; it is not in this text (`hoursFit` is its rule).
 
 意味: dbt が、テーブルかビューを作る文の `OPTIONS` に書く設定の、名前と値の文字列。断られる値のもの（`optionProblems`、`labelProblems`、`expiryProblems`）は除く。 -/
@@ -2019,13 +2080,14 @@ def optionsOf (e : Json) : List (String × String) :=
   let tags := (((configOf e).get? "resource_tags").getD .null).fields
   let as (name : String) (v : Option String) : List (String × String) := v.toList.map (name, ·)
   (if kindOf e == .materializedView then [] else as "expiration_timestamp" ((shaped "hours_to_expiration").map ("TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ · ++ " hour)"))) ++
-    as "description" ((writtenDescription e).map ("\"\"\"" ++ jsonEscaped · ++ "\"\"\"")) ++
+    as "description" ((if (docProblems e).isEmpty then writtenDescription e else none).map ("\"\"\"" ++ jsonEscaped · ++ "\"\"\"")) ++
     (if (labelProblems e).isEmpty then
       (if (labelsOf e).isEmpty then [] else [("labels", pairs ((labelsOf e).map (·.2)))]) ++ if tags.isEmpty then [] else [("tags", pairs tags)] else []) ++
     as "kms_key_name" ((shaped "kms_key_name").map ("'" ++ · ++ "'")) ++
     (if (expiryProblems e).isEmpty && kindOf e != .view && kindOf e != .materializedView then
       as "partition_expiration_days" ((((configOf e).get? "partition_expiration_days").filter (!·.isNull)).map text) else []) ++
-    ["require_partition_filter", "enable_change_history", "enable_refresh", "refresh_interval_minutes", "max_staleness", "expiration_timestamp"].flatMap fun k => as k (shaped k)
+    (["require_partition_filter", "enable_change_history", "enable_refresh", "refresh_interval_minutes", "max_staleness", "expiration_timestamp"].flatMap fun k => as k (shaped k)) ++
+    comparison e
 
 /-- 意味: モデルか `snapshot` のテーブルかビューを作る文の、分割とクラスタ化の句と `OPTIONS`。断られる句（`partitionProblems`、`clusterProblems`）は除く。ビューに書かれるのは `OPTIONS` だけである。 -/
 def clausesOf (e : Json) : String :=
@@ -2170,20 +2232,35 @@ def pointerTextProblems (e : Json) : List (String × String) :=
   if ((e.get? "version").getD .null).isNull || leafOk (pointerLeaf e) then [] else
     [("the name of the view for the latest version is no plain name", Json.quote (pointerLeaf e))]
 
-/-- The CREATE statement of the model does not show the keys of its contract (`constraintOk`), so what a hook does to keys cannot be judged beside them: a second primary key fails.
+/-- The analysed CREATE statement of the model shows the primary key of its contract, but not the foreign keys (`foreignPremises`), so what a hook does to keys cannot be judged beside those.
 
-意味: 強制される契約が主キーか外部キーを宣言するモデルの、キーか制約という語か、列を消すか名前か型を変える語のあるフックと、計算した文か手続きを実行するフック。 -/
+意味: 強制される契約が外部キーを宣言するモデルの、キーか制約という語か、列を消すか名前か型を変える語のあるフックと、計算した文か手続きを実行するフック。 -/
 def hookKeyProblems (ctx : Context) (e : Json) : List (String × String) :=
-  if !contractKeys e then [] else
+  if (foreignKeys e).isEmpty then [] else
     ((hookSql ctx "pre-hook" e ++ hookSql ctx "post-hook" e).filter fun s =>
       let has := (statementWords s).contains
       ["KEY", "CONSTRAINT", "EXECUTE", "CALL"].any has || (has "COLUMN" && ["DROP", "RENAME", "DATA"].any has)).map fun s =>
-      ("a hook about keys or about the name, the type or the presence of a column, or one that runs a computed text or a procedure, beside the keys of the enforced contract; declare the keys in the hooks only, or leave these statements out", Json.quote s)
+      ("a hook about keys or about the name, the type or the presence of a column, or one that runs a computed text or a procedure, beside a foreign key of the enforced contract; declare the keys in the hooks only, or leave these statements out", Json.quote s)
 
-/-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
+/-- dbt-bigquery 1.12.5 writes the rows to delete as `datetime_trunc(column, day) in unnest(…)` for a DATETIME column and as `(column - MOD(column - start, interval)) in unnest(…)`
+for a range of integers (`PartitionConfig.render_wrapped`). BigQuery was seen to refuse both on a table that requires a filter (2026-12-26, one statement each). Other forms were
+accepted or not tried, and stay with the premise (`filterPremise`).
+
+意味: 絞り込みが必須の増分更新のモデルが、分割の置き換え（`insert_overwrite` か `microbatch`）で送る MERGE を、BigQuery が絞り込みの無い文として拒むこと。`partitions` も `copy_partitions` も無く、
+分割が、DATETIME の列の日ごとのものか、幅が 1 でない整数の範囲であるとき。 -/
+def overwriteProblems (e : Json) : List (String × String) :=
+  if kindOf e == .incremental && ["insert_overwrite", "microbatch"].contains ((strategyOf e).getD "") && (listOf "partitions" e).isEmpty && !copiesPartitions e &&
+      ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then
+    ((partitionOf e).toList.filter fun p => p.dataType == "datetime" && p.granularity == "day" || p.dataType == "int64" && p.range.any (·.2.2 != "1")).map fun p =>
+      ("config.require_partition_filter with a replacement of partitions: BigQuery was seen to refuse the MERGE dbt sends for a DATETIME column partitioned by day and for a range of integers, "
+        ++ "because its condition on the partitioning column is no partition filter. Partition by a DATE or TIMESTAMP column, use the strategy merge, or leave require_partition_filter out",
+        p.wrapped "" ++ " in unnest(dbt_partitions_for_replacement)")
+  else []
+
+/-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割と、BigQuery が拒む更新の文（`overwriteProblems`）。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookKeyProblems ctx e ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ overwriteProblems e ++ foreignProblems e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
@@ -2199,7 +2276,7 @@ def microbatch (e : Json) : Bool :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    (contractKeyPremises e ++ grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
+    (foreignPremises e ++ grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -2390,6 +2467,7 @@ def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
         (((configOf e).getStr? "on_schema_change").getD "")
       header := (otherEntry inc (idOf e)).bind headerOf
       contract := contractOf e
+      keys := keysOf e
       clusterBy := clusterOf e
       declarations := batchDeclarations e
       copied := copiesPartitions e }
@@ -2716,11 +2794,11 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
-    declaresKeys := contractKeys e
+    keys := if kind = .table ∨ kind = .incremental then keysOf e else []
     compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
     clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView ∨ kind = .view then clausesOf e else ""
-    wrapped := kind = .table
+    wrapped := kind = .table ∨ kind = .incremental
     filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map partitionColumn else none
     expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
@@ -2781,9 +2859,10 @@ def programReasons (ctx : Context) (inc fr : Option Json) (e : Json) : List (Str
     ("a key of a model made by a program is missing or has an unexpected form", ·) ++
   ephemeralProblems ctx e
 
-/-- The node of a model made by a program: a table without SQL, with the program in its place. Another node is left as it is.
+/-- The node of a model made by a program: a table without SQL, with the program in its place. Another node is left as it is. For a model in Python dbt sends no
+statement with the clauses: it gives the names of the columns to the program that writes the table.
 
-意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、設定にある分割の期限と、対応範囲の外にある理由を加えたもの。ほかの要素では、
+意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、設定にある分割とクラスタ化、分割の期限と、対応範囲の外にある理由を加えたもの。ほかの要素では、
 何も変えない。 -/
 def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : RawNode :=
   { n with
@@ -2792,6 +2871,8 @@ def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : 
     external := if isProgramTable e then some (programText e) else n.external
     runs := if isProgramTable e then Runs.always [[.main]] else n.runs
     expires := if isProgramTable e then expiryOf e else n.expires
+    layout := if isProgramTable e then layoutOf e else n.layout
+    clauses := if isProgramTable e then (if e.getStr? "language" == some "python" then "" else clausesOf e) else n.clauses
     declaredUnsupported := if isProgramTable e then programReasons ctx inc fr e ++ n.declaredUnsupported else n.declaredUnsupported }
 
 /-- 意味: 要素を読み取ったノードの種別。プログラムが作るテーブルのモデルはテーブル、ほかは `nodeKind`。 -/

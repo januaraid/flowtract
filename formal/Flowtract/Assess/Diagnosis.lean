@@ -777,6 +777,24 @@ def lookBehind (made : List String) (p : Project) (pool : Pool) (node : String) 
   | _, tried, _ => .done (unanalysed made p.contracts part sql reads
       (why ++ (tried.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)))
 
+/-- 意味: ノードの設定からテーブルを作る文の全体が断られたとき、クエリだけの解析を求める。クエリも断られれば、妨げはクエリのものである。断られなければ、妨げは設定か出力の列の名前に
+あり、`why` をそう述べる。クエリの使うもの、読むテーブル、出力の列は、クエリだけの答えから分かる。 -/
+def queryAlone (made : List String) (p : Project) (pool : Pool) (node : String) (tables : List Schema.Table) (part : Part) (sql : String) (reads : List String) (id : String) (why : List Obstacle) :
+    Progress PartReport :=
+  let setting := why.map fun o => { o with detail := "the analyzer accepts the query of this node, and refuses the statement that Flowtract writes around it as the tool does (CREATE … AS, with the clauses, the columns and the options from the settings of the node). The reason is in the settings, or in a name of an output column: " ++ o.detail }
+  match answer p pool node id .analyze with
+  | .error s => .done (unanalysed made p.contracts part sql reads (ofAnswerStop part s))
+  | .ok (some (m, _)) =>
+    let r := analysed (Translate.treeDecls (p.visible tables) p.contracts) part node sql reads m
+    .done { r with converted := false, obstacles := setting ++ r.obstacles }
+  | .ok none =>
+    match Translate.ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables p.contracts sql with
+    | .error l => .done (unanalysed made p.contracts part sql reads (l.map (ofAskRefusal part)))
+    | .ok q =>
+      match Translate.encodeRequest p.descriptors id .analyze q with
+      | .ok r => .need [r]
+      | .error s => .done (unanalysed made p.contracts part sql reads [ofStop (some part) s])
+
 /-- **The diagnosis of one query.** The tables handed to the analyzer are, for a creation
 query whose tables are all known, those of `Translate.nodeStep`: the declared
 dependencies the SQL reads, in their order.
@@ -826,7 +844,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
         | .error s =>
           let why := ofAnswerStop part s
           match unknownScalar? s with
-          | none => .done (unanalysed made p.contracts part sql reads why)
+          | none => if sent == sql then .done (unanalysed made p.contracts part sql reads why) else queryAlone made p pool n.name tables part sql reads (id ++ "/query") why
           | some path => lookBehind made p pool n.name tables part sql sent reads id why Provisional.attempts []
               (Provisional.next [] (some path))
         | .ok (some (m, _)) => .done (analysed (Translate.treeDecls (p.visible tables) p.contracts) part n.name sent reads m)

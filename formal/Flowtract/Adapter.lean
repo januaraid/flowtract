@@ -285,6 +285,8 @@ structure RawNode where
   /-- 意味: このノードのテーブルを作る文に書かれる列の一覧（強制される dbt の契約）。書かれなければ空。NULL を許さない
   列に NULL を書き込む実行は失敗する。例: `order_id int64 not null`。 -/
   contract : List ContractColumn := []
+  /-- 意味: 契約の主キーを、このノードのテーブルを作る文に書く形にしたもの（`contractColumns`）。無ければ空。 -/
+  keys : List String := []
   /-- 意味: ツールが、テーブルかビューを作る前にクエリの列と比べる列の一覧（強制される dbt の契約）。比べなければ空。ビューでは、`contract` と違い、作る文には書かれない。 -/
   compared : List ContractColumn := []
   /-- The partition expiration the node gives its table: the rows of a partition that is old enough can disappear at any time.
@@ -335,8 +337,6 @@ structure RawNode where
   sharedBy : List (String × List String) := []
   /-- 意味: このノードが、ビューの前後に送る文だけを持つもの（`besideNodes`）なら、そのビューの名前。ほかのノードでは「なし」。例: `p.mart.v`。 -/
   sentFor : Option String := none
-  /-- 意味: テーブルを作る文に、モデルに載らないキーの宣言があること（dbt の強制される契約の、主キーか外部キー）。 -/
-  declaresKeys : Bool := false
   deriving DecidableEq, Repr
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
