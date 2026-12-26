@@ -1574,6 +1574,7 @@ Japanese, the build stops here. -/
   [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa ("line 3, column 1 of " ++ Adapter.placeName r 2 (Adapter.runWords p)) |>.startsWith "行 3、文字 1、"
 #guard (ReportJa.ja (Translate.textCallsNote ["p.d.f", "p.d.g"])).any fun s => (s.splitOn "[p.d.f, p.d.g]").length == 2
 #guard [true, false].all fun even => (ReportJa.ja (GoogleSql.Tree.modeNote "p.d.t" even)).any fun s => (s.splitOn "p.d.t").length == 2
+#guard (ReportJa.ja (Translate.keptNote "p.d.t")).any fun s => (s.splitOn "p.d.t").length == 2
 #guard [true, false].all fun own => (ReportJa.ja (Translate.takenNote "p.d.t" own)).any fun s => (s.splitOn "p.d.t").length == 3
 #guard (ReportJa.ja (Translate.takenColumnsNote ⟨"p.d.t", [{ name := "id", type := .int64 }, { name := "tags", type := .string, mode := .repeated }], .never⟩)).any fun s =>
   (s.splitOn "id INT64 NULLABLE, tags STRING REPEATED").length == 2

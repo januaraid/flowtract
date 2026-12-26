@@ -522,6 +522,11 @@ def absentTemplate : Template where
   en := ["On ", ": ", GoogleSql.Tree.absentEnding]
   ja := ["", " への文 ", " は、この実行が残すものを変えない。IF EXISTS と書かれていて、スクリプトのその所には、表が無いか、前の実行の表があり、それを作り直すより前に、スクリプトの後の文がそれを読むことは無いからである。この文が成功すること（そのための権限があり、前の実行の表があれば、それが文を受け付けること）を、外部で確認する。"]
 
+/-- 意味: 前の内容を持ち越す操作の、前からあるテーブルについての前提（`Translate.keptNote`）。入るのは、テーブル。 -/
+def keptTemplate : Template where
+  en := ["If the table ", Translate.keptEnding]
+  ja := ["表 ", " が実行の前からあれば、その分割とクラスタ化は、操作の CREATE TABLE IF NOT EXISTS の文に書かれたものと同じである。この文は、前からある表（操作の以前の版が作ったものなど）を、そのまま残す。後の文は、この文に書かれたとおりの表として読む。BigQuery は、日付か時刻で分割されていない表に partition_expiration_days を設定することと、分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを拒む。"]
+
 /-- 意味: パイプラインの外のテーブルを LIKE、COPY、CLONE の元にすることについての前提（`Translate.takenNote`）。入るのは、元のテーブル。 -/
 def takenTemplate : Template where
   en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEnding]
@@ -627,7 +632,7 @@ statement that is passed over, and that of a table that demands a partition filt
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
   schemaTemplates ++
-  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, takenTemplate, takenOwnTemplate, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
+  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate, takenOwnTemplate, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
     historyTemplate, filterTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
