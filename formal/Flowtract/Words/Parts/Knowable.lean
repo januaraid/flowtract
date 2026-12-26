@@ -137,6 +137,8 @@ reading_phrase knWarningAbout (w : Adapter.Warning) : "{w}の対象の名前（�
 reading_phrase knWarningJson (w : Adapter.Warning) : "{w}の種類、対象、確認する文、依存閉包の中か外かの JSON の値" := Translate.warningJson w
 reading_noun knFullRefreshText : "SQL が全件更新の指定に依存しないという前提の文" := Adapter.fullRefreshPremise
 reading_noun knRetryText : "途中で止まったジョブが送り直されないという前提の文" := Adapter.retryPremise
+reading_noun knEmptyText : "Dataform が列を比べるために一時的に作る空のテーブルを、ほかの何も使わないという前提の文" := Adapter.emptyTablePremise
+reading_phrase knMakesEmpty (n : Adapter.RawNode) : "{n}が、Dataform が更新の前に空のテーブルを作って列を比べるノードであるかどうか" := n.makesEmpty
 reading_noun knCompileStateText : "コンパイル結果が申告した状態のものであるという前提の文" := Adapter.compileStatePremise
 reading_noun knCompileSameText : "SQL がコンパイルと実行の間で変わらないという前提の文" := Adapter.compileSamePremise
 reading_noun knNodePremises : "一部のノードにだけ当たる前提の文の一覧" := Adapter.nodePremises

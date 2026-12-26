@@ -3,8 +3,8 @@
 
 Where a comment, a quoted name or a string ends is decided here. The readers of SQL text in this specification take the pieces of `lex` and look at them only.
 
-Some readers do not cut the text, each with a reason of its own: two count the words of comments and strings too, because one word too many is on their safe side
-(`Translate.mentions`, `Translate.readsNoTable`); some accept a closed small grammar and refuse every other text, a comment included (the clauses of a policy, a key of
+Some readers do not cut the text, each with a reason of its own: one counts the words of comments and strings too, because one word too many is on its safe side
+(`Translate.mentions`); some accept a closed small grammar and refuse every other text, a comment included (the clauses of a policy, a key of
 Dataform, the time expression of a snapshot, the spelling of a name in `Tree.Named`); some only shorten a text for display.
 
 **Texts written into a statement.** A setting of a project that a tool writes into its statement as it is must pass `standsAlone`. By `stands_alone` the pieces of the statement are then those

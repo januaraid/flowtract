@@ -47,7 +47,8 @@ nothing and prints no steps; the ones here hold all the same.
   creation, an update and, where it is allowed, a full refresh. The report says per requirement which of them are proved.
 - **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF` (with INSERT,
   UPDATE, MERGE, TRUNCATE, DELETE, SET and `EXECUTE IMMEDIATE` of such a statement in its branches), loops whose rounds can be counted, temporary functions,
-  `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
+  `EXECUTE IMMEDIATE` of a text that can be computed (from constants and variables whose value the script alone determines, also through whole-number `+` and `-`,
+  `INTO` and `OUT`; a refusal names the variables whose value it does not), procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
   `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
   A statement in a branch that is not taken is not run: nothing of it is computed, and it cannot fail. The report of a counterexample says which
   branches its run took, by the number of the condition in the script.
@@ -84,8 +85,8 @@ nothing and prints no steps; the ones here hold all the same.
   final table), `RunMoment.nowOf "<statement>"` and `RunMoment.todayOf "<statement>"` (another statement of the run, by its name in `clocks` of the generated model;
   an unknown name ends the verification with 3). The report lists the statements that are named (`momentsOfStatements`).
   For a dbt snapshot with the strategy `check` and no `updated_at` the premise is ready-made: `recordsBefore` (`docs/verify-guide.md` 3.3).
-- **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
-  of a run (`docs/translate-guide.md` chapter 3).
+- **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables. Every statement that
+  reads one may find other rows (`docs/translate-guide.md` chapter 3).
 - **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
   `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. A constant without a time zone is a time of
   America/Los_Angeles there, or of the zone the script set. All that a proof knows of its rows is what you state.

@@ -349,6 +349,11 @@ theorem relation_denotes {leaf : String} {e : Json} (h : relationOk leaf e = tru
 /-- 意味: 要素の設定（`config`）。無ければ空のオブジェクト。 -/
 def configOf (e : Json) : Json := (e.get? "config").getD (.obj [])
 
+/-- dbt-bigquery 1.12.5 reads the setting as `config.get("incremental_strategy") or 'merge'`, so an empty text is no strategy.
+
+意味: 増分更新のモデルに書かれた、更新の方式の名前。書かれていないか、空の文字列なら「なし」で、dbt は `merge` を使う。 -/
+def strategyOf (e : Json) : Option String := ((configOf e).getStr? "incremental_strategy").filter (· ≠ "")
+
 
 /-- An incremental model that dbt replaces at every run from one query. `full_refresh: true` alone does
 not say so: the strategy `microbatch` runs one job per time span whatever this setting says, and for a strategy
@@ -359,8 +364,8 @@ it does not know dbt stops before it writes.
 
 例: `full_refresh: true` で方式が `merge` のモデルは真、`microbatch` のモデルは偽。 -/
 def alwaysRebuilt (e : Json) : Bool :=
-  ((configOf e).get? "full_refresh").bind Json.bool? == some true && (configOf e).getStr? "incremental_strategy" != some "microbatch" &&
-    match dbtUpdate ((configOf e).getStr? "incremental_strategy") .absent with
+  ((configOf e).get? "full_refresh").bind Json.bool? == some true && strategyOf e != some "microbatch" &&
+    match dbtUpdate (strategyOf e) .absent with
     | .other _ => false
     | _ => true
 
@@ -397,7 +402,7 @@ def kindOf (e : Json) : NodeKind :=
 * `e` — `nodes` の要素。例: 方式が `microbatch` で `full_refresh: true` のモデル
 * `name` — その方式の名前。例: `microbatch` -/
 theorem other_strategy_not_table (e : Json) (name : String) (hi : (configOf e).getStr? "materialized" = some "incremental")
-    (hs : (configOf e).getStr? "incremental_strategy" = some name) (hm : name ≠ "merge") (ho : name ≠ "insert_overwrite") :
+    (hs : strategyOf e = some name) (hm : name ≠ "merge") (ho : name ≠ "insert_overwrite") :
     kindOf e ≠ .table := by
   have hr : alwaysRebuilt e = false := by
     by_cases hb : name = "microbatch"
@@ -1733,7 +1738,7 @@ def listProblems (e : Json) : List (String × String) :=
       fun k => match (configOf e).get? k with
         | none | some .null => none
         | some v => if isStrs v then none else some ("not a list of texts: config." ++ k, v.render)) ++
-    if !["merge"].contains (((configOf e).getStr? "incremental_strategy").getD "merge") then [] else
+    if !["merge"].contains ((strategyOf e).getD "merge") then [] else
     (if (listOf "merge_update_columns" e).isEmpty || (listOf "merge_exclude_columns" e).isEmpty then [] else [Never.mergeColumns.on "dbt fails"]) ++
     ((listOf "merge_exclude_columns" e).filter (·.toList.any LetterCase.cased)).map fun c =>
       ("a name in config.merge_exclude_columns with a letter outside ASCII that has capital and small forms: which columns dbt leaves is not known", Json.quote c)
@@ -2108,7 +2113,7 @@ def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
 
 /-- 意味: 増分更新のモデルが、期間ごとに分けて実行されること（方式が `microbatch`）。 -/
 def microbatch (e : Json) : Bool :=
-  (configOf e).getStr? "incremental_strategy" == some "microbatch" && kindOf e == .incremental
+  strategyOf e == some "microbatch" && kindOf e == .incremental
 
 /-- 意味: モデルの設定が伴う、外で確認する事実の一覧。 -/
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
@@ -2293,7 +2298,7 @@ def batchedQuery (ctx : Context) (e : Json) (code : String) : String :=
 もの、ほかは作成の状態のものを読む。 -/
 def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
   let first := listOf "predicates" e
-  dbtStatement ((configOf e).getStr? "incremental_strategy") (DeclaredKey.ofJson ((configOf e).get? "unique_key"))
+  dbtStatement (strategyOf e) (DeclaredKey.ofJson ((configOf e).get? "unique_key"))
     (listOf "partitions" e)
     { method := .merge .none
       predicates := if first.isEmpty then listOf "incremental_predicates" e else first
@@ -2316,7 +2321,7 @@ def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
 バッチの期間の条件を付ける（`batchedQuery`）。 -/
 def incrementalOf (ctx : Context) (inc fr : Option Json) (e : Json) : RawIncremental :=
   let cfg := configOf e
-  let strategy := cfg.getStr? "incremental_strategy"
+  let strategy := strategyOf e
   let key := DeclaredKey.ofJson (cfg.get? "unique_key")
   { query := (incrementalCode inc (idOf e)).map (batchedQuery ctx e), strategy := strategy, uniqueKey := key
     update := (dbtUpdate strategy key).settled (statementOf inc e)
@@ -4001,7 +4006,7 @@ def writerOf (ctx : Context) (e : Json) : Writer :=
     texts := hooks.map (fun h => h.2.getD h.1) ++ (headerOf e).toList ++ if run then (code.or (e.getStr? "raw_code")).toList else []
     hidden := runsWhileRendered e || hooks.any (·.2.isNone) || (run && code.isNone) || (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) &&
       (configOf e).getStr? "materialized" != some "ephemeral") || (kindOf e == .incremental &&
-      match dbtUpdate ((configOf e).getStr? "incremental_strategy") (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false) }
+      match dbtUpdate (strategyOf e) (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false) }
 
 /-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードも含む。テスト、関数、知らない種類の要素は、書き出すときに SQL を実行しうるか、種類が分からないときだけ、実行するものの分からない要素として含む。分析は実行されず、
 テストと関数の文は、自分のもののほかに何も書かない。 -/
@@ -4284,7 +4289,7 @@ theorem node_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.mani
         inc.query = (incrementalCode (i.bind (·.manifest)) (idOf e)).map (batchedQuery (contextOf m) e) ∧
         inc.refresh = (if neverRebuilt e then none
           else ((incrementalCode (f.bind (·.manifest)) (idOf e)).map (batchedQuery (contextOf m) e)).map (contractQuery (contractOf e))) ∧
-        inc.strategy = (configOf e).getStr? "incremental_strategy" ∧
+        inc.strategy = strategyOf e ∧
         inc.uniqueKey = DeclaredKey.ofJson ((configOf e).get? "unique_key") ∧
         inc.update = (dbtUpdate inc.strategy inc.uniqueKey).settled inc.statement ∧
         inc.statement = statementOf (i.bind (·.manifest)) e ∧
