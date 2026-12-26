@@ -303,12 +303,15 @@ def contractQuery (columns : List ContractColumn) (query : String) : String :=
   if columns.isEmpty then query
   else "select " ++ ", ".intercalate (columns.map (·.name)) ++ "\nfrom (\n" ++ query ++ "\n) as model_subq"
 
-/-- 意味: 契約を強制するとき、テーブルを作る文に書く列の一覧。主キーと外部キーは、BigQuery が強制
-しないので書かない。 -/
-def contractColumns (columns : List ContractColumn) : String :=
+/-- A foreign key is not written: the analyzer would need the other table. What it says is checked in the settings (`Dbt.constraintOk`).
+
+意味: 契約を強制するとき、テーブルを作る文に書く、列と主キーの一覧。`keys` は、主キーの指定の文字列。外部キーは書かない。
+
+例: ` (id int64 not null, primary key (id) not enforced)`。 -/
+def contractColumns (columns : List ContractColumn) (keys : List String) : String :=
   if columns.isEmpty then ""
-  else " (" ++ ", ".intercalate (columns.map fun c =>
-    c.name ++ " " ++ c.dataType ++ if c.notNull then " not null" else "") ++ ")"
+  else " (" ++ ", ".intercalate ((columns.map fun c =>
+    c.name ++ " " ++ c.dataType ++ if c.notNull then " not null" else "") ++ keys) ++ ")"
 
 /-- The unique key of a dbt model, as the MERGE uses it.
 
@@ -361,6 +364,8 @@ structure DbtUpdate where
   header : Option String := none
   /-- 意味: 契約の列。契約を強制していなければ空。 -/
   contract : List ContractColumn := []
+  /-- 意味: 契約の主キーを、文に書く形にしたもの（`contractColumns`）。 -/
+  keys : List String := []
   /-- 意味: 中間テーブルの `cluster by` の列（書かれたまま）。 -/
   clusterBy : List String := []
   /-- 意味: クエリを使うジョブの先頭に Flowtract が置く変数の宣言（`windowDeclarations`）。dbt が送る文には無い。`microbatch` でなければ空。 -/
@@ -633,7 +638,7 @@ def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (Li
   let cols := columnList t.columns
   let createTemp : List String :=
     (maxPartition d.partition t.table query).toList ++ header ++
-      ["create or replace table " ++ t.temp ++ contractColumns d.contract ++
+      ["create or replace table " ++ t.temp ++ contractColumns d.contract d.keys ++
         ((d.partition.map fun p => "\n" ++ p.clause).getD "") ++
         (if d.clusterBy.isEmpty then "" else "\ncluster by " ++ ", ".intercalate d.clusterBy) ++
         "\nas (\n" ++ contractQuery d.contract query ++ "\n)"]

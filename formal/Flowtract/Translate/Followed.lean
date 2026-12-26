@@ -571,7 +571,7 @@ theorem step_settled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 * `d` — 渡された変換 -/
 theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => raw.external.isSome = true → ∃ c ∈ cs, c.callee = nodeCallee raw.name ∧
-      ∃ sql tables r m, standIn c raw.declaredDeps raw.name = .ok sql ∧ request ds tables cs raw.name sql = .ok r ∧ Answered ds i.responses r m ∧
+      ∃ sql tables r m, standIn c raw.declaredDeps raw.name = .ok sql ∧ request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds i.responses r m ∧
         ∀ t ∈ externalTexts, (raw.name, t) ∈ d.statementPremises := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
@@ -580,7 +580,7 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun hx => ?_⟩
   obtain ⟨c, hc, b1, b2, -, b3, -⟩ := queryOf_contract hx (hf.nodes (e.raw, sql) hm).2.1
   obtain ⟨tables, r, m, a1, a2, -, a4⟩ := hq.1 b3
-  exact ⟨c, hc, b1, sql, tables, r, m, b2, by rwa [Adapter.RawNode.wholeText_external hx] at a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
+  exact ⟨c, hc, b1, sql, tables, r, m, b2, a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
     (by simp [GoogleSql.Tree.toConfirm, externalTexts_apart t ht, externalTexts_shown t ht])⟩
 
 /-- 題名: 渡された変換では、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが、外部で確認する前提に挙がっているテーブルである。引き継ぐパーティションの条件の要求は、前提に挙がっている
