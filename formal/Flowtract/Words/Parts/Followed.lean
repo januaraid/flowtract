@@ -89,7 +89,7 @@ reading_phrase flHooksSent (c : Adapter.Dbt.Context) (key : String) (e : Adapter
 /-! ## The entries of the artifact -/
 
 reading_phrase flEntry (i : Adapter.ReadInput) (n : Adapter.RawNode) : "{n}を読み取った要素が、{i}の成果物にあり、その要素に、読み取りの規則が挙げる、対応範囲外の理由は 1 つも無い"
-  note "名前、種別、SQL、宣言された更新と送るジョブは、その要素から作ったものである。送るジョブの前に、呼ぶ関数を定義するほかのノードの SQL を加えることがある。" := Adapter.EntrySettled i n
+  note "名前、種別、SQL、宣言された更新と送るジョブは、その要素から作ったものである。送るジョブの前に、呼ぶ関数を定義するほかのノードの SQL を加えることがある。前後の文がほかのテーブルを書くビューでは、ビューと、その文だけを持つノードとの、どちらか一方である。" := Adapter.EntrySettled i n
 reading_phrase flDataformAlone (t : Adapter.Json) : "Dataform のテーブル{t}の設定のうち、ツールが文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない"
   note "更新の宣言の文字列、分割の式、クラスタ化の列、additionalOptions の値について言う。" := Adapter.Dataform.TextsAlone t
 reading_phrase flDbtAlone (e : Adapter.Json) : "dbt の要素{e}の設定のうち、dbt が文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない"
