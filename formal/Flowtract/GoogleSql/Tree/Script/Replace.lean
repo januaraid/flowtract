@@ -133,8 +133,6 @@ theorem Scope.inherited_laid {s : Scope} {what name source : String} {cols : Lis
   split at h
   · rename_i t1 ht
     split at h
-    · cases h
-    split at h
     · cases h; exact .inl ⟨t1, ht, rfl, rfl⟩
     · cases h
   · rename_i ht
@@ -398,7 +396,7 @@ theorem altered_taken {s : Scope} {place : Option String} {name : String} {quiet
     (h : s.alterOf place name quiet actions = .ok r) {t : ScopeTable} (ht : s.table? name = some t) {source : String} (hs : t.laid.2 = some source)
     {a : RawAction} (ha : a ∈ actions) {n : String × Bool} (hn : t.touches a = some n) : ∃ x ∈ r.2.assumed, x.1 = source ∧ .free n.1 n.2 ∈ x.2.2 := by
   have hm : n ∈ actions.filterMap t.touches := List.mem_filterMap.2 ⟨a, ha, hn⟩
-  have hb : t.borrowed actions = [(source, true, (actions.filterMap t.touches).map fun x => .free x.1 x.2)] := by
+  have hb : t.borrowed actions = [(source, (true, true), (actions.filterMap t.touches).map fun x => .free x.1 x.2)] := by
     unfold ScopeTable.borrowed
     rw [hs]
     cases e : actions.filterMap t.touches with
@@ -442,7 +440,7 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
   cases e1
   obtain ⟨y, e2, h1⟩ := bind_ok.1 h1
   refine ⟨y, e2, fun n t ht => ?_⟩
-  have e : x.2 = y.2 := by cases h1; rfl
+  have e : x.2 = y.2 := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   rw [he n, e]
   exact y.2.unzoned_table n ht
 

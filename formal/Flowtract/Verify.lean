@@ -421,7 +421,7 @@ theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀
 始まる実行を示す。 -/
 theorem satShown_at (c : Clock) (hv : c.InService) (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible (.all c) m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl)
-    (hm : NamedBy m.among db := by first | exact named_nil rfl | decide) :
+    (hm : NamedBy m.among db := by first | exact named_nil rfl | decide +kernel) :
     satShown m all as .filled :=
   let ⟨E, he, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => c) .plain
   ⟨E, db, fun _ => {}, ⟨hE, by rw [Model.moment, he]; exact ha, by simp [hn], by simp [Model.Fits, hs], day_fits hv he, hm⟩, hf⟩
@@ -432,20 +432,20 @@ theorem satShown_at (c : Clock) (hv : c.InService) (hd : ((m.contractsOf all).ma
 行があるデータベースなら、前提が、行のあるテーブルでも両立することの証明になる。 -/
 theorem satShown_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible (.all .sample) m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl)
-    (hm : NamedBy m.among db := by first | exact named_nil rfl | decide) :
+    (hm : NamedBy m.among db := by first | exact named_nil rfl | decide +kernel) :
     satShown m all as .filled :=
   satShown_at .sample Clock.sample_inService hd hc hs db ha hf hn hm
 
 theorem satGoal_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible (.all .sample) m as db) (hn : m.absent = [] := by rfl)
-    (hm : NamedBy m.among db := by first | exact named_nil rfl | decide) : satGoal m all as :=
+    (hm : NamedBy m.among db := by first | exact named_nil rfl | decide +kernel) : satGoal m all as :=
   let ⟨E, hv, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => .sample) .plain
   ⟨E, db, fun _ => {}, hE, by rw [Model.moment, hv]; exact ha, by simp [hn], by simp [Model.Fits, hs], sample_day hv, hm⟩
 
 /-- 題名: 失敗しない形のパイプラインでは、正常実行の証明目標は、作成者の前提が無くても成り立つ
 
 **For a plan that cannot fail normal execution is a theorem of the form**, whatever the assumptions `as` are; `as := []` is the
-strongest case. Both hypotheses are computed: `by decide` proves them for a concrete model.
+strongest case. Both hypotheses are computed: `by decide +kernel` proves them for a concrete model.
 
 述べていないこと: この形でない SQL が失敗すること。
 

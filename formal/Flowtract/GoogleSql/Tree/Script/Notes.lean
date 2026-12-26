@@ -84,12 +84,10 @@ theorem inherited_noted {s : Scope} {what name source : String} {cols : List (St
   · exact retains_notCovered
   · split
     · split
-      · exact retains_notCovered
-      · split
-        · refine retains_ok fun t h => ?_
-          simp only [List.mem_append]
-          exact .inl (.inl (.inl (relies_noted s _ _ h)))
-        · exact retains_refuse
+      · refine retains_ok fun t h => ?_
+        simp only [List.mem_append]
+        exact .inl (.inl (.inl (relies_noted s _ _ h)))
+      · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
@@ -443,7 +441,7 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     exact .inr ((holdZone_beside h).imp_right fun h _ => h)
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
-    exact .inl ⟨_, _, y, h1, by cases h; rfl⟩
+    exact .inl ⟨_, _, y, h1, by obtain ⟨_, -, h⟩ := bind_ok.1 h; cases h; rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
@@ -483,10 +481,8 @@ theorem inherited_kinds {s : Scope} {what name source : String} {cols : List (St
   · exact retains_notCovered
   · split
     · split
-      · exact retains_notCovered
-      · split
-        · exact retains_ok (relies_kinds s _ _)
-        · exact retains_refuse
+      · exact retains_ok (relies_kinds s _ _)
+      · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
@@ -660,7 +656,7 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
   cases hr.symm.trans e1
   obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
   cases hc.symm.trans e2
-  have e : x.2 = s' := by cases h1; rfl
+  have e : x.2 = s' := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   exact e ▸ ⟨h2, h3⟩
 
 /-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っているか、対象が、文の前に見えているテーブルで、文に書かれた種類もテーブルである
@@ -753,7 +749,8 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   cases e1.symm.trans e1'
   obtain ⟨⟨cs', s2⟩, e2', h1⟩ := bind_ok.1 h1
   cases e2.symm.trans e2'
-  have e : cs = [] := List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
+  obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+  have e : cs = [] := (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).2
   subst e
   have hs := commands_silent e2
   rw [(coded_notes env s.target st s it.place).2] at hs

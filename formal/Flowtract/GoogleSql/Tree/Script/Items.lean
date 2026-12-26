@@ -1096,11 +1096,11 @@ where
 #guard ["int", "`INTEGER`", "ARRAY<BIGINT>", "STRUCT<a STRING(3), b ARRAY<STRUCT<c INT>>>"].all (undeclarable? · |>.isSome) &&
   ["INT64", "DECIMAL(5, 2)", "boolean", "STRUCT<int STRING, `bigint` ARRAY<BOOL>>"].all (undeclarable? · |>.isNone)
 
-/-- 意味: `DECLARE` か、手続きの引数に書かれた型の文字列。BigQuery がそこでは受け付けない別名があれば断る。 -/
-def declaredType (sql : String) (p : Nat × Nat) : V String := do
+/-- 意味: `DECLARE` か、手続きの引数に書かれた型の文字列。BigQuery がそこでは受け付けない別名があれば断る。`what` は、断る理由に書く、文の種類。 -/
+def declaredType (what sql : String) (p : Nat × Nat) : V String := do
   let t ← spanText sql p
   match undeclarable? t with
-  | some a => refuse (.value "script" "DECLARE" ("the type " ++ a.name ++ ", which BigQuery does not find in a DECLARE or for a parameter of a procedure (it does in a CAST or for a column)") a.type.name)
+  | some a => refuse (.value "script" what ("the type " ++ a.name ++ ", which BigQuery does not find in a DECLARE or for a parameter of a procedure (it does in a CAST or for a column)") a.type.name)
   | none => .ok t
 
 /-- 意味: FOR の行の値を、SQL として書いたもの。 -/
@@ -1232,7 +1232,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
     else match type, value with
       | none, none => refuse (.inconsistent "ASTVariableDeclarationProto" "neither a type nor a value")
       | some t, v => do
-        let t ← declaredType sql t
+        let t ← declaredType "DECLARE" sql t
         let e ← match v with
           | some v => spanText sql v
           | none => .ok "NULL"
@@ -1387,11 +1387,24 @@ def Cutting.value (st : Cutting) (sql : String) (gate : Option Nat) (names : Lis
   | none, some e => st.learn names e
   | _, _ => st.forget names
 
+/-- The variables have to be forgotten before.
+
+意味: 変数の値の推測 `vs` を加えたもの。値の推測を使えない型の変数（`textType`）のものは、加えない。条件 `gate` によって実行されたりされなかったりする代入の後では、何も加えない。2 度書かれた変数は、どの値が残るかを決めないので、加えない。 -/
+def Cutting.note (st : Cutting) (gate : Option Nat) (vs : List (String × String)) : Cutting :=
+  { st with texts := ((if gate.isSome then [] else vs).filter fun x => (st.known.lookup (variableKey x.1)).any textType && (vs.filter fun y => variableKey y.1 == variableKey x.1).length == 1).map (fun x => (variableKey x.1, x.2)) ++ st.texts }
+
+/-- 意味: 場所 `v` の値の組が、変数 `names` に入った後の、値の推測。どの値も、代入の前の値で計算する。 -/
+def Cutting.row (st : Cutting) (sql : String) (gate : Option Nat) (names : List String) (v : Nat × Nat) : Cutting :=
+  (st.forget names).note gate (match (textAt sql v).bind (Dynamic.guessRow st.texts) with
+    | some vs => if vs.length = names.length then names.zip vs else []
+    | none => [])
+
 /-- 意味: 書かれた文の後の、値の推測。 -/
 def Cutting.after (st : Cutting) (sql : String) (gate : Option Nat) : Shape → Cutting
   | .declare names _ (some v) => st.value sql gate names v
   | .set name v => st.value sql gate [name] v
-  | .declare names _ none | .fields names _ => st.forget names
+  | .fields names v => st.row sql gate names v
+  | .declare names _ none => st.forget names
   | .row name fields .. =>
     let st' := st.forget [name]
     { st' with texts := (fields.filterMap fun f => ((f.2.2.written sql).toOption.bind (guessText [])).map fun v => (variableKey name ++ "." ++ variableKey f.1, v)) ++ st'.texts }
@@ -1482,6 +1495,14 @@ def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (P
       .ok (⟨.statement false, "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t ++ guessed, st.hides⟩, h.1 ++ (sure ++ body) ++ [⟨.noted (textNote t) [] [], "SELECT 1", []⟩],
         { st.forget x.into with known := h.2, zoned := st.zoned || zone.isSome })
 
+/-- 意味: 文字列 `t` を実行する `EXECUTE IMMEDIATE … INTO` の後の、変数の値の推測。文字列が、テーブルを読まない `SELECT` で、どの列の値も分かるときだけ。 -/
+def Execute.gives (sql : String) (st : Cutting) (x : Execute) (t : String) : List (String × String) :=
+  let name (i : Nat) : String := "flowtract_using_" ++ toString i
+  let known : Dynamic.Texts := x.values.zipIdx.filterMap fun (u, i) => ((textAt sql u.1).bind (guessText st.texts)).map (name i, ·)
+  match (Dynamic.fill (x.values.zipIdx.map fun (u, i) => (u.2.map variableKey, name i)) .plain 0 (Dynamic.withoutEnd (Lex.lex t.toList))).bind (Dynamic.guessSelect known) with
+  | some vs => if vs.length = x.into.length then x.into.zip vs else []
+  | none => []
+
 /-! ### Processing that is known by a contract -/
 
 /-- 意味: 宣言された効果について、外で確かめること。`tables` と `variables` は、書かれるテーブルと値を受け取る変数。それぞれに、契約の関数の名前を付ける。 -/
@@ -1537,6 +1558,10 @@ def writtenPieces (what : String) (args hides : List String) : (written : List S
     let r ← writtenPieces what args hides (t :: written) rest
     .ok (⟨.statement true, "CREATE OR REPLACE TABLE " ++ name ++ " AS SELECT * FROM " ++ q, hides⟩ :: r)
 
+/-- 意味: 本体の分からない処理を受け付けるために要ること。 -/
+def effectsRule : String :=
+  "a text or a procedure that the script itself determines, or contracts whose effect names exactly this statement and that together declare everything it does; for a procedure that a node of the pipeline makes no contract is accepted"
+
 /-- **Processing that Flowtract does not know**: refused, or replaced by what the contracts of the project say of it.
 
 意味: 本体の分からない処理 `what`（契約での名前は `statement`）の代わりの文。`args` は、引数の式。`variable?` は、`i` 番目の結果が入る変数。
@@ -1546,7 +1571,7 @@ def effectPieces (served : List Served) (st : Cutting) (what statement : String)
   match served.filter (·.effect.statement == statement) with
   | [] =>
     refuse (.value "script" "effects of outside processing" (if what.toList.isPrefixOf statement.toList then statement else what ++ " " ++ statement)
-      "a text or a procedure that the script itself determines, or contracts whose effect names exactly this statement and that together declare everything it does; for a procedure that a node of the pipeline makes no contract is accepted")
+      effectsRule)
   | m :: ms => do
     let mine := m :: ms
     let base := "flowtract_arg_" ++ toString start ++ "_"
@@ -1597,7 +1622,7 @@ def paramPieces (sql : String) (kept : List String) (d : Nat) (hides : List Stri
     let key := variableKey p.name
     if (known.lookup key).isSome then
       refuse (.value "script" "CALL" ("a procedure whose parameter " ++ p.name ++ " has the name of an earlier parameter") "another name")
-    let t ← declaredType sql p.type
+    let t ← declaredType "CREATE PROCEDURE" sql p.type
     let value := if p.mode = .out then "CAST(NULL AS " ++ t ++ ")" else valueText (some t) e ++ measuredText e
     let again := kept.contains key
     let r ← paramPieces sql kept d (if again then hides else key :: hides) ((key, some t) :: known) rest
@@ -1775,6 +1800,18 @@ theorem call_restores {sql : String} {st st' : Cutting} {c : ProcCall} {r r' : P
   cases h'
   exact ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨_, hz, rfl⟩)), rfl, rfl⟩
 
+/-- 意味: 手続き `c` の終わりに、呼び出し側の変数に入る値の推測。`texts` は、本体の終わりでの推測。 -/
+def ProcCall.gives (sql : String) (texts : Dynamic.Texts) (c : ProcCall) : List (String × String) :=
+  (c.params.zip c.args).filterMap fun x =>
+    if x.1.mode = .given then none
+    else ((textAt sql x.2).bind variableOf).bind fun v => (texts.lookup (variableKey x.1.name)).map (v, ·)
+
+/-- 意味: 実行する文字列の式 `e` の値が、スクリプトだけからは分からないことの、理由になる変数を挙げる文。そのような変数が無ければ、空。 -/
+def Cutting.unknown (st : Cutting) (e : String) : String :=
+  match Dynamic.unknownIn st.texts ((st.known.map (·.1)).filter fun n => !st.hides.contains n && !Dynamic.isOwn n) e with
+  | [] => ""
+  | ns => " (the script alone does not determine the value here of: " ++ ", ".intercalate ns ++ ")"
+
 /-! ### All of them -/
 
 /-- 意味: 手続きを作る文について、外で確かめること。 -/
@@ -1807,10 +1844,12 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
           -- a time zone has no condition
           if c.gate.isSome && y.2.1.any (·.kind.setsZone) then
             refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "SET @@time_zone without EXECUTE IMMEDIATE")
-          .ok y
+          .ok (y.1, y.2.1, y.2.2.note c.gate (x.gives sql st t))
       | none => do
-        if c.gate.isSome then
-          refuse (.value "script" "IF or CASE" "EXECUTE IMMEDIATE that is run on some paths only, with a text whose value Flowtract cannot compute" statementsBehind)
+        if c.gate.isSome || !(served.any (·.effect.statement == whole)) && st.unknown e != "" then
+          refuse (if c.gate.isSome then
+              .value "script" "IF or CASE" ("EXECUTE IMMEDIATE that is run on some paths only, with a text whose value Flowtract cannot compute" ++ st.unknown e) statementsBehind
+            else .value "script" "effects of outside processing" (whole ++ st.unknown e) effectsRule)
         let es ← mapV (fun u => spanText sql u.1) x.values
         let y ← effectPieces served st "EXECUTE IMMEDIATE" whole es (x.into[·]?) (some x.into) x.start
         -- the text itself is computed in every run: this can fail, and a NULL is no statement
@@ -1821,7 +1860,9 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
     | .plain (.call p) =>
       if st.zoned then refuse (.value "script" "CALL" (p.name ++ ", behind SET @@time_zone") "the CALL before the SET; the documents do not say which time zone holds in the procedure")
       else callPieces sql st p
-    | .plain (.back p) => backPieces sql st p
+    | .plain (.back p) => do
+      let y ← backPieces sql st p
+      .ok (y.1, y.2.1, y.2.2.note c.gate (p.gives sql st.texts))
     | .plain (.defined name) => .ok (⟨.noted (procedureNote name) [name] [], "SELECT 1", []⟩, [], st)
     | .plain (.transaction begins undone) => .ok (⟨.transaction begins undone, "SELECT 1", []⟩, [], st)
     | .plain (.zone v) => do
@@ -2659,12 +2700,12 @@ theorem items_effects {served : List Served} {w : JobTexts} {sql : String} {m : 
     · rename_i t _
       split at h1
       · cases h1
-      · obtain ⟨_, h1, h5⟩ := bind_ok.1 h1
+      · obtain ⟨z, h3, h5⟩ := bind_ok.1 h1
         split at h5
         · cases h5
         cases h5
-        obtain ⟨k1, k2⟩ := textPieces_asserts h1
-        exact ⟨e, _, _, he, h2, k1, .inl ⟨t, _, y, _, _, h1, rfl, k2⟩⟩
+        obtain ⟨k1, k2⟩ := textPieces_asserts h3
+        exact ⟨e, _, _, he, h2, k1, .inl ⟨t, _, z, _, _, h3, rfl, k2⟩⟩
     · split at h1
       · cases h1
       obtain ⟨es, hes, h1⟩ := bind_ok.1 h1
