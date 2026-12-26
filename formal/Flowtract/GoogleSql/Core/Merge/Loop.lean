@@ -250,14 +250,12 @@ macro "met_cells" : tactic => `(tactic| (
   repeat' apply And.intro
   all_goals first | exact rfl | exact .inl rfl | exact .inr rfl | exact nofun))
 
-/-- 題名: 変数を 1 か所で読むループの条件を確かめる文は、変数の値について条件が TRUE なら失敗しない
+/-- 題名: 変数を 1 か所で読むループの条件を確かめる文は、条件の値が TRUE か、まだ無いかなら失敗しない
 
 変数:
 * `hs` — 上に、行を落としうる条件や結合が無いこと。ノードの計画そのものについては `rfl`
-* `h1` — 変数の値について、条件が TRUE であること。具体的な値なら `rfl`
 * `h0` — `metCells` のどの行（値がある行と、まだ無い行）についても、条件の計算が失敗せず、値が TRUE か、まだ無いこと。具体的な値なら `by met_cells` -/
 theorem Rel.checked_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = false) (hV : db V = some [[v]])
-    (h1 : (e.eval w.env c [some v]).cell = some (some (.bool true)))
     (h0 : ∀ x ∈ metCells [v], (e.eval w.env c x).errs = [] ∧ ((e.eval w.env c x).cell = some (some (.bool true)) ∨ (e.eval w.env c x).cell = none)) :
     (Rel.checked e V).Risks D w db ch s c := by
   refine Rel.checks_risks hs (fun hs => ⟨(Rel.Reads.one hV).risks, fun x hx _ c' hc => ?_⟩) fun hs x hx => ?_
