@@ -1627,6 +1627,15 @@ def columnEntries (e : Json) : List (String × Json) := ((e.get? "columns").getD
 def hasConstraint (kind : String) (c : Json) : Bool :=
   (((c.get? "constraints").bind Json.items?).getD []).any fun x => x.getStr? "type" == some kind
 
+/-- 意味: モデルの強制される契約が、主キーか外部キーを宣言すること。dbt は、テーブルを作る文にそれを書く。 -/
+def contractKeys (e : Json) : Bool :=
+  let declares (c : Json) := hasConstraint "primary_key" c || hasConstraint "foreign_key" c
+  enforced e && kindOf e != .view && (declares e || (columnEntries e).any (declares ·.2))
+
+/-- 意味: 強制される契約の主キーと外部キーについて、外で確認する事実。 -/
+def contractKeyPremises (e : Json) : List (String × String) :=
+  if contractKeys e then [("contract.constraints", "The statement that makes the table declares the primary key and the foreign keys of the enforced contract. " ++ GoogleSql.keysText)] else []
+
 /-- 意味: 強制される契約の列の一覧（書かれた順）。契約を強制しなければ空。 -/
 def contractOf (e : Json) : List ContractColumn :=
   if enforced e then
@@ -2111,12 +2120,13 @@ def pointerTextProblems (e : Json) : List (String × String) :=
 
 /-- The CREATE statement of the model does not show the keys of its contract (`constraintOk`), so what a hook does to keys cannot be judged beside them: a second primary key fails.
 
-意味: 強制される契約が主キーか外部キーを宣言するモデルの、キーか制約という語のあるフック。 -/
+意味: 強制される契約が主キーか外部キーを宣言するモデルの、キーか制約という語か、列を消すか名前か型を変える語のあるフックと、計算した文か手続きを実行するフック。 -/
 def hookKeyProblems (ctx : Context) (e : Json) : List (String × String) :=
-  let declares (c : Json) := hasConstraint "primary_key" c || hasConstraint "foreign_key" c
-  if !enforced e || kindOf e == .view || !(declares e || (columnEntries e).any (declares ·.2)) then [] else
-    ((hookSql ctx "pre-hook" e ++ hookSql ctx "post-hook" e).filter fun s => ["KEY", "CONSTRAINT"].any (statementWords s).contains).map fun s =>
-      ("a hook about keys beside those of the enforced contract; declare them in one of the two places only", Json.quote s)
+  if !contractKeys e then [] else
+    ((hookSql ctx "pre-hook" e ++ hookSql ctx "post-hook" e).filter fun s =>
+      let has := (statementWords s).contains
+      ["KEY", "CONSTRAINT", "EXECUTE", "CALL"].any has || (has "COLUMN" && ["DROP", "RENAME", "DATA"].any has)).map fun s =>
+      ("a hook about keys or about the name, the type or the presence of a column, or one that runs a computed text or a procedure, beside the keys of the enforced contract; declare the keys in the hooks only, or leave these statements out", Json.quote s)
 
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
@@ -2137,7 +2147,7 @@ def microbatch (e : Json) : Bool :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    (grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
+    (contractKeyPremises e ++ grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -2654,6 +2664,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    declaresKeys := contractKeys e
     compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
     clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then clausesOf e else ""

@@ -26,6 +26,11 @@ def keyText (s : String) : Bool :=
   let parts := s.splitOn "/"
   parts.head? == some "projects" && ((parts.dropWhile (· != "cryptoKeys")).drop 1).head?.any (· != "") && parts.all (· != "")
 
+/-- 意味: 主キーか外部キーの宣言を加えることについての、外部で確認する前提の文。 -/
+def keysText : String :=
+  "BigQuery does not check the keys that a statement declares, and may rely on them when it plans a query; by its documentation a query over data that violate them may return incorrect results. Flowtract concludes nothing from them, no uniqueness either. \
+      Confirm outside, or state it as a requirement and prove it, that the rows of the table never violate them: the values of a primary key are unique and not NULL, and those of a foreign key occur in the table it refers to, in columns that are the primary key there."
+
 /-- 意味: 設定 `name` に、Flowtract が計算しない値 `value` が書かれているとき、外で確認する事実の文。 -/
 def computedOption (name value : String) : String :=
   "The value of the option " ++ name ++ " is " ++ value ++ ", which BigQuery computes when the statement runs. Confirm outside that this ends without an error and gives a value that the option takes; otherwise the statement fails."

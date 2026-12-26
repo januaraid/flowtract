@@ -845,9 +845,14 @@ theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name :
   rcases ht with ((ht | ht) | ht) | ht | ht
   case inr.inr =>
     unfold constraintNotes at ht
-    split at ht
-    · cases List.mem_singleton.1 ht; simp only [String.append_assoc]; exact on_toConfirm _
-    · cases ht
+    rcases List.mem_append.1 ht with ht | ht
+    · split at ht
+      · cases List.mem_singleton.1 ht; simp only [String.append_assoc]; exact on_toConfirm _
+      · cases ht
+    · obtain ⟨a, -, ht⟩ := List.mem_filterMap.1 ht
+      split at ht
+      · cases ht; refine letter_toConfirm (c := 'A') ?_ rfl; simp only [String.toList_append, List.append_assoc]; rfl
+      · cases ht
   all_goals
     split at ht
     all_goals first
@@ -897,7 +902,7 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
         unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _
     · cases ht
 
-/-- 題名: IF NOT EXISTS と書かずにキーを加える文が受け付けられるのは、そのテーブルにそのキーがまだ無いと、同じスクリプトの前の文から分かるときだけである
+/-- 題名: キーを加える文が受け付けられるのは、キーの列が、どれもテーブルに 1 度だけある、キーにできる型の列のときだけで、IF NOT EXISTS と書かれていなければ、さらに、そのキーがまだ無いと同じスクリプトの前の文から分かるときだけである
 
 前の実行から残るテーブルでは、1 回目に成功した文が、2 回目には失敗する。そのような文は断る。
 
@@ -905,21 +910,25 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
 
 変数:
 * `name` — テーブルの名前
+* `cols` — テーブルの列の、名前と型。例: `order_id` INT64
+* `known` — 文から見えるテーブルの列
 * `ks` — 文の前に、キーについて分かっていること
 * `ks'` — 文の後に、キーについて分かっていること
 * `q` — IF NOT EXISTS と書かれているかどうか
 * `k` — 書かれたキー。例: `PRIMARY KEY (order_id) NOT ENFORCED`
 * `t` — 文に書かれたテーブル -/
-theorem key_once {name : String} {ks ks' : List (String × KeyFact)} {q : Option Bool} {k : RawKey} {t : Option RawLike}
-    (h : keyStep name ks (.addKey q k t) = .ok ks') (hq : q ≠ some true) :
-    k.plain = true ∧ (knowsKeys name ks = true ∨ ∃ key, hasKey? name key ks = some false) := by
-  have hq : q.getD false = false := by cases q with | none => rfl | some b => cases b with | false => rfl | true => exact absurd rfl hq
-  have key {ks ks' k a b} (h : keyStep.step name q ks k a b = .ok ks') : hasKey? name k ks = some false := by
+theorem key_once {name : String} {cols : List (String × Option Core.SqlType)} {known : String → Option (List (String × Option Core.SqlType))} {ks ks' : List (String × KeyFact)} {q : Option Bool}
+    {k : RawKey} {t : Option RawLike} (h : keyStep name cols known ks (.addKey q k t) = .ok ks') :
+    k.plain = true ∧ keyColumnFault? cols k.columns = none ∧ (q ≠ some true → knowsKeys name ks = true ∨ ∃ key, hasKey? name key ks = some false) := by
+  have key {ks ks' k a b} (hq : q ≠ some true) (h : keyStep.step name q ks k a b = .ok ks') : hasKey? name k ks = some false := by
+    have hq : q.getD false = false := by cases q with | none => rfl | some b => cases b with | false => rfl | true => exact absurd rfl hq
     unfold keyStep.step at h
-    rw [hq, Bool.false_or] at h
+    rw [hq, Bool.false_and, Bool.false_or] at h
     split at h
-    · rename_i h1; exact of_decide_eq_true h1
-    · cases h
+    · rename_i h1; cases h1
+    · split at h
+      · rename_i h1; exact of_decide_eq_true h1
+      · cases h
   unfold keyStep at h
   dsimp only at h
   split at h
@@ -928,10 +937,17 @@ theorem key_once {name : String} {ks ks' : List (String × KeyFact)} {q : Option
     refine ⟨by simpa using hp, ?_⟩
     split at h
     · split at h
-      · split at h
-        · exact .inl ‹_›
-        · cases h
-      · exact .inr ⟨_, key h⟩
-    · exact .inr ⟨_, key h⟩
+      · cases h
+      · exact ⟨‹_›, fun hq => .inr ⟨_, key hq h⟩⟩
+    · split at h
+      · cases h
+      · rename_i hf
+        refine ⟨(Option.or_eq_none_iff.1 hf).1, fun hq => ?_⟩
+        split at h
+        · split at h
+          · exact .inl ‹_›
+          · obtain ⟨x, hx, -⟩ := bind_ok.1 h; cases hx
+        · obtain ⟨x, hx, -⟩ := bind_ok.1 h
+          exact .inr ⟨_, key hq hx⟩
 
 end Flowtract.GoogleSql.Tree

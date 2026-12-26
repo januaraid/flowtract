@@ -333,6 +333,8 @@ structure RawNode where
   sharedBy : List (String × List String) := []
   /-- 意味: このノードが、ビューの前後に送る文だけを持つもの（`besideNodes`）なら、そのビューの名前。ほかのノードでは「なし」。例: `p.mart.v`。 -/
   sentFor : Option String := none
+  /-- 意味: テーブルを作る文に、モデルに載らないキーの宣言があること（dbt の強制される契約の、主キーか外部キー）。 -/
+  declaresKeys : Bool := false
   deriving DecidableEq, Repr
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
