@@ -22,7 +22,9 @@ private def computedFalse (p : Expr) : MetaM Bool := do
 
 open Lean Meta Elab Tactic in
 /-- What a run shows differently from the data, if the goal is that of `postRefutes_of` and `runRefutes_of`. -/
-private def whyOther (a : Expr) : MetaM MessageData := do
+private def whyOther (a : Expr) (refused : MessageData) : MetaM MessageData := do
+  if ((← refused.toString).splitOn "deep recursion").length > 1 then
+    return m!"The run is computed deeper than Lean's limit allows (a long text, many rows). Write `set_option maxRecDepth 1000000` above the theorem, or use shorter values."
   let hint := m!"To see the run: `#eval (<Goals>.model.run (<data>.world plainWorld) <data>.db fun _ => \{})`."
   unless a.isAppOfArity ``Counterexample.showsB 4 do return m!"The kernel does not compute the two sides to the same value."
   let #[m, cx, st, E] := a.getAppArgs | return hint
@@ -50,10 +52,10 @@ elab "same_run" : tactic => do
     let p ← mkEqRefl a
     if t.hasExprMVar then g.assign p
     else
-      let known ← try some <$> withOptions (Elab.async.set · false) (mkAuxTheorem t p) catch _ => pure none
+      let known ← try Except.ok <$> withOptions (Elab.async.set · false) (mkAuxTheorem t p) catch e => pure (.error e.toMessageData)
       match known with
-      | some q => g.assign q
-      | none => throwError "same_run: {← whyOther a}"
+      | .ok q => g.assign q
+      | .error e => throwError "same_run: {← whyOther a e}"
   replaceMainGoal []
 
 end Flowtract.Verify

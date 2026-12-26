@@ -371,7 +371,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "  · -- every contract can be met: Contract.realizable_of_fails, Contract.realizable_of_row or Contract.realizable_of_output\n    sorry\n"
     let given := i.model.inputs ++ i.model.states
     let rows := "(fun n =>" ++ String.join (given.map fun t => "\n    if n = \"" ++ t.table ++ "\" then some [" ++ sampleRow t ++ "] else") ++ " none)"
-    let filled := "(by unfold AllFilled" ++ (if i.plain then " " ++ ns ++ ".model" else "") ++ "; decide)"
+    let filled := "(by unfold AllFilled" ++ (if i.plain then " " ++ ns ++ ".model" else "") ++ "; decide +kernel)"
     let conform := "  · -- the rows are ones the declared schemas permit: per table `⟨_, rfl, by decide⟩`\n    sorry\n"
     let stated := "  · -- every stated assumption holds on them (the rows above are only an example: change them where they violate one)" ++ (if as.isEmpty then " (none is stated)\n    cases ha\n\n" else
       ": see \"How to show that an assumption holds on rows you wrote\"\n    sorry\n\n")
@@ -384,7 +384,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "-- The premises can hold together. The SQL measures a size (a COUNT, a row number, the length of a text), so `satShown_of_input` does not apply;\n" ++
       "-- `satShown_empty` shows it for tables without rows.\n" ++
       head "empty" ++
-      "  refine satShown_empty (by decide) ?_ (by decide) " ++ (if as.isEmpty then "nofun" else "fun a ha db empty => ?_") ++ "\n" ++
+      "  refine satShown_empty (by decide +kernel) ?_ (by decide +kernel) " ++ (if as.isEmpty then "nofun" else "fun a ha db empty => ?_") ++ "\n" ++
       contracts ++
       (if as.isEmpty then "\n" else
         "  · -- every stated assumption holds of tables without rows: `empty _ rows h : rows = []` for `h : db \"<table>\" = some rows`\n    sorry\n\n")
@@ -395,7 +395,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     else
       "-- The premises can hold together, for tables with rows.\n" ++
       head "filled" ++
-      "  refine satShown_of_input (by decide) " ++ (if i.model.contracts.isEmpty then "nofun" else "?_") ++ " (by decide) " ++ rows ++
+      "  refine satShown_of_input (by decide +kernel) " ++ (if i.model.contracts.isEmpty then "nofun" else "?_") ++ " (by decide +kernel) " ++ rows ++
         "\n    ⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩ " ++ filled ++ "\n" ++ contracts ++ conform ++ stated
   let evidenceName := info.evidenceConst.toName
   let evidenceNs := evidenceName.getPrefix
@@ -692,7 +692,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "",
       "* `reference` (`.written` by default): which evaluation shows the violation. `.written` says that the run follows the SQL as it is written, every operator after the one it reads from (the SELECT list before HAVING, QUALIFY and LIMIT, as in the plan) and every branch only when it is taken; an error shown has to be a reason why that run has no result. `.early` says that it needs the freedom the documentation leaves to the engine (an expression computed for a row a condition drops, an operand of AND computed although another one decides). Try `.written` first; only a run in which a subquery inside an expression or an external call per row fails is always `.early`, and so is a MERGE that fails because several rows of the source match one row of the table (`.manyRows`; the model computes this check as such a subquery). Always `.early` is a run that fails at a node whose name ends with `#guess`, too: there Flowtract checks what it computed from the script (the text of an EXECUTE IMMEDIATE, a number behind LIMIT, the number of turns of a loop). The script itself need not fail then, and the report says so: such a counterexample does not show that the SQL is wrong. The report tells the two apart, and `.early` is the weaker finding.",
       "",
-      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide` for the well-formedness of the data, and `by same_run` for what the run shows. Where several statements read an input, give its plain name the rows of a reading whose statement this run carries out; a reading in a branch that is not taken is refused, with that reason. If `same_run` is refused, its message says whether the run has another result, the `cause` is not one of its reasons, or only `reference := .early` fits; the run does not show what the data say (or the failure is one of a statement in a branch of a script that this run does not take, which is no counterexample): `#eval (" ++ mdl ++ ".run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and a statement that names the moment of the run (`RunMoment`) needs the moment of the target, or of the statement it names, in `days` or `times`, because the violation has to follow from the data alone; and `askWorld` in the place of `plainWorld` prints the external calls that are not listed. The places to state as `cause` are printed by `#eval` of `(Closure.failures (myCounterexample.world plainWorld) " ++ mdl ++ ".nodes " ++ mdl ++ ".target (fun _ => {}) myCounterexample.db).map fun c => (c.node, c.at_.path, c.at_.expr, c.at_.sub, c.at_.row, c.at_.err)` for `.written`, and of the same with `Closure.causes` for `.early`; the two lists count places in different plans and are not exchanged.",
+      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide +kernel` for the well-formedness of the data (it computes the run, so not `by decide`: \"When a computation is too large\" below), and `by same_run` for what the run shows. Where several statements read an input, give its plain name the rows of a reading whose statement this run carries out; a reading in a branch that is not taken is refused, with that reason. If `same_run` is refused, its message says whether the run has another result, the `cause` is not one of its reasons, or only `reference := .early` fits; the run does not show what the data say (or the failure is one of a statement in a branch of a script that this run does not take, which is no counterexample): `#eval (" ++ mdl ++ ".run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and a statement that names the moment of the run (`RunMoment`) needs the moment of the target, or of the statement it names, in `days` or `times`, because the violation has to follow from the data alone; and `askWorld` in the place of `plainWorld` prints the external calls that are not listed. The places to state as `cause` are printed by `#eval` of `(Closure.failures (myCounterexample.world plainWorld) " ++ mdl ++ ".nodes " ++ mdl ++ ".target (fun _ => {}) myCounterexample.db).map fun c => (c.node, c.at_.path, c.at_.expr, c.at_.sub, c.at_.row, c.at_.err)` for `.written`, and of the same with `Closure.causes` for `.early`; the two lists count places in different plans and are not exchanged.",
       "",
       "**An error on a row a condition drops.** " ++ droppedRowLimit ++ "",
       "",
@@ -711,7 +711,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "  note := \"what goes wrong, in your words\"\n\n" ++
         "theorem myCounterexample_refutes :\n" ++
         "    " ++ refutesPost ++ all ++ " " ++ firstStatement ++ " " ++ asNames firstStated ++ " myCounterexample :=\n" ++
-        "  " ++ (if i.plain then "" else "⟨by decide, ") ++ "postRefutes_of plainWorld (fun _ => {}) rfl (by decide)\n" ++
+        "  " ++ (if i.plain then "" else "⟨by decide, ") ++ "postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel)\n" ++
         (if i.model.contracts.isEmpty then "    (conforms_nil rfl)   -- nothing external is called\n"
           else "    (by sorry)           -- the answers are permitted: `Counterexample.world_conforms`; for a contract with `same`, `Counterexample.world_conforms_of_base`\n") ++
         (if firstStated.isEmpty then "    nofun                -- no assumption is stated\n"
@@ -725,6 +725,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "* one that names the rows, `∃ rows, db \"<table>\" = some rows ∧ …`: `intro _; exact ⟨_, rfl, by decide⟩`;",
       "* one about every content, `∀ rows, db \"<table>\" = some rows → …`: `intro _ rows h; obtain rfl := Option.some.inj h; decide`;",
       "* `everyRead`: `refine (everyRead_holds (by decide)).2 fun r hr rows h => ?_`, one case per reading `r` from `hr`, then as before; `stateSatisfies`: `refine stateSatisfies_holds.2 fun rows h => ?_`, then as before.",
+      "",
+      "**When a computation is too large.** `by decide` lets Lean unfold the computation before the kernel does it again; for what computes a run, that grows many times faster than the plan (measured: more than 13 GB for a script with 14 IFs in a row, against 1.4 GB; the verification then ends with 5, `memoryLimit`). Write `by decide +kernel`, which leaves it to the kernel alone and proves the same; it needs a proposition without variables. \"deep recursion\" or \"maximum recursion depth\" (long texts, many rows) is another matter: write `set_option maxRecDepth 1000000` above the theorem. If `by decide +kernel` is still too large, use fewer rows and shorter values, or show a statement of the plan by its lemma instead of computing it.",
       "",
       "`decide` computes a property of the rows written out: no key twice (`Nodup`), a comparison of numbers. A `∀` or `∃` over all numbers it does not compute: take the rows one by one (`List.mem_cons`, `List.mem_singleton`) and name the number.",
       "",

@@ -850,12 +850,18 @@ BigQuery で試した少数の文では、0 による除算は、QUALIFY が除�
 **定理の示し方。** 実行は計算なので、定理はたいてい計算で示せる。補題 `postRefutes_of`・`runRefutes_of` に、順に次を渡す。
 
 1. データに書いていない部分の世界（`plainWorld`）と、エンジンの選択（`fun _ => {}`: 既定のまま）
-2. `rfl`、`by decide`（データの形: 宣言された入力テーブルをちょうど挙げ、どの行も宣言の型の値か `none` を持つ、など）
+2. `rfl`、`by decide +kernel`（データの形と、書いた行での大きさ: 宣言された入力テーブルをちょうど挙げ、どの行も宣言の型の値か `none` を持つ、など）
 3. 外部の処理の答えが契約に合うこと（呼ばなければ `conforms_nil rfl`。呼ぶなら `Counterexample.world_conforms`。同じ引数に同じ結果を約束する契約（`same`）では、
    並べた答えそのものを返す、契約に従う世界を `plainWorld` の代わりに選び、`Counterexample.world_conforms_of_base` を使う）
 4. 明示された前提が入力で成り立つこと（無ければ `nofun`。書き方は、この節の終わりの「書いた行の上で、前提が成り立つこと」）
 5. `by same_run`（実行が、データの述べるとおりの結果を示すこと）
 6. `postRefutes_of` だけ: 結果のテーブルが文を満たさないこと
+
+**計算が大きすぎるとき。** 2 番目に `by decide` と書かない。Lean が、カーネルの前に自分でも計算を展開するので、実行を計算する命題では、必要なメモリが、SQL の大きさよりずっと速く増える
+（IF が 14 続くスクリプトの測定では、13 GB を超えて止まった。`verify` は 5、理由 `memoryLimit` で終わる）。`by decide +kernel` は、同じ命題を、カーネルだけの計算で示す（同じ例で 5 秒、1.4 GB）。変数の残る命題には使えない。
+モデルの全体や実行を計算するほかの証明（充足可能性の `satShown_of_input`、`satShown_empty`、`satShown_computed`）でも同じである。
+「deep recursion」「maximum recursion depth」と出るのは別のことで、長い文字列や多くの行で起こる。定理の前に `set_option maxRecDepth 1000000` を書く。
+それでも足りなければ、行を減らし、値を短くする。計画の性質は、全体を計算せず、段ごとの補題で示す。
 
 `same_run` が通らないときは、エラーの文が、どれが原因かを述べる: 実行の結果が `shown` と違う、`cause` が原因の 1 つでない、書かれた順の評価では示されない（`.early` なら示される）、
 データに書いていない値に依るので計算できない。`#eval (<Goals>.model.run (<データ>.world plainWorld) <データ>.db fun _ => {})` で、実行の結果を見る（確かめたら消す）。
@@ -876,7 +882,7 @@ def zeroOrder : Counterexample where
   note := "金額 0 の注文が出力に入る。"
 
 theorem zeroOrder_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] zeroOrder :=
-  postRefutes_of plainWorld (fun _ => {}) rfl (by decide)
+  postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel)
     (conforms_nil rfl)      -- 外部の処理を呼ばない
     nofun                   -- 明示された前提は無い
     (by same_run)           -- 実行は、データの述べる行を示す
@@ -895,7 +901,7 @@ def largestAmount : Counterexample where
       [some (Value.int 1), some (Value.int 10), some (Value.int 9223372036854775807), some (Value.bool false)], .overflow⟩⟩
 
 theorem largestAmount_refutes : runRefutes Shop.Goals.model [] [] largestAmount :=
-  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)
 
 end Shop.Cx
 ```
