@@ -273,8 +273,12 @@ theorem Rel.variable_reach {V : String} {v : Value} {n : Nat} {q : Rel} {out c :
 `V` の名前によらず成り立つ。変数のテーブルの名前なら、`hs` も要らない（`Rel.variable_reach`）。
 
 変数:
+* `V` — 値 1 つのテーブル
+* `v` — その値
+* `q` — 行を持つ問い合わせ
+* `n` — その列の数
 * `hs` — 上に、行を落としうる条件や結合が無いこと。計画のいちばん上から射影だけを通って着く所では `rfl`
-* ほかは `Rel.variable_reach` と同じ -/
+* `c` — 式が出会う行 -/
 theorem Rel.variable_quiet_reach {V : String} {v : Value} {n : Nat} {q : Rel} {out c : Cells} (hV : db V = some [[v]]) (hs : s.above = false)
     (hc : c ∈ ((Rel.apply .scalar n (.scan V) q).den w db ch s out).reach) :
     ∃ (y : Cells) (x : Cell), (y ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach ∨ y = absent n) ∧ (x = none ∨ x = some v) ∧ c = y ++ [x] :=

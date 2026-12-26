@@ -298,6 +298,7 @@ def Script.steps (may : List String) (others : List (String × String)) (target 
 
 意味: スクリプトを、パイプラインのノードにしたもの。
 
+変数:
 * `helpers` — 対象のほかに、スクリプトが書いてよいテーブル
 * `start` — スクリプトの前に分かっていること（前の内容を持つテーブルの名前、テーブルがあるかどうか、列の型）
 * `target` — 対象のテーブル
@@ -350,6 +351,7 @@ def Names.kept (s : Names) (outs : List (String × String)) : List (String × St
 
 意味: いくつものテーブルを書くスクリプトを、パイプラインのノードにしたもの。どのテーブルも、スクリプトの前の内容を読めない。
 
+変数:
 * `others` — `target` のほかに書いてよいテーブルと、その最後の版の名前
 * `start` — スクリプトの前に分かっていること
 * `target` — 途中の版の名前の頭に付ける名前。この名前のテーブルを書いてもよく、書かなくてもよい
