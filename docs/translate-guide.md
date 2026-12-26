@@ -416,10 +416,19 @@ END IF;
 
 分岐の中の文を `INSERT … SELECT … WHERE 条件` に書き換えると、同じにはならない。`WHERE` が落とす行の上のエラーは、起こりうるものとして扱う。
 
+**変更した行の数。** `@@row_count` は断る（4）。BigQuery では正しい SQL だが、その意味がまだ無い。数は、行を変える文の前に、同じ条件で数えられる。
+
+```sql
+SET n = (SELECT COUNT(*) FROM `my-project.mart.orders` WHERE status = 'void');
+DELETE FROM `my-project.mart.orders` WHERE status = 'void';
+```
+
+`INSERT` なら `INSERT` の問い合わせの行を、`UPDATE` なら `WHERE` に当てはまる行を数える。`RAND()` のように、計算のたびに値が変わりうるものが条件か問い合わせに在ると、2 つの数が同じとは限らない。
+
 **スクリプトの繰り返し。** 回数がスクリプトに書かれている繰り返しを扱う。1 回ごとに文を並べて書くので、中にはどの文も書ける。
 
 - `FOR x IN (SELECT … FROM UNNEST([…]) AS a) DO`。要素は、同じ種類の定数（文字列、整数、真偽値、日付と時刻）か、それを項目に持つ、名前の付いた STRUCT。`SELECT` には `*` か列の名前だけを書く。`WHERE`、`ORDER BY`、`WITH OFFSET`、`TABLESAMPLE`、`PIVOT` などは書けない。
-- `WHILE`、`REPEAT`、それに、直下に `IF 条件 THEN BREAK; END IF;` が 1 つだけある `LOOP`。条件は整数の比較で、回数が、`DECLARE` と `SET` の書く整数から計算できるもの。
+- `WHILE`、`REPEAT`、それに、直下に `IF 条件 THEN BREAK; END IF;` が 1 つだけある `LOOP`。条件は整数の比較で、回数が、`DECLARE` と `SET` の書く整数から計算できるもの。`SET (a, b) = (a + b, b + 1)` のように、いくつかの変数を 1 度に変えてもよい。
   条件は毎回確かめるので、検証の成立は計算した回数に依らない。回数が違えば、正常な実行を証明できない。
 
 並べて書いた文と条件は、合わせて 500 まで。次のものは断る（4）: 回数がデータで決まる繰り返し、表やサブクエリを読む `FOR`、上のほかの `BREAK`、`CONTINUE`、ラベル、繰り返しの中の `RETURN`、
