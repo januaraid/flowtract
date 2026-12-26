@@ -10,8 +10,14 @@ A length, a precision or NOT NULL can be written for a field or an element insid
 expression of the value that is written (`Limit.rounded`), so a statement that forgets it writes a value BigQuery would refuse or round. Two steps:
 
 * what `Conv.run` lets through has every limit of the `Conv` (`Conv.run_holds`), and so has the value of an expression it was applied to (`applied_held`);
-* every expression that a statement read by `RawStmt.commands` writes to a column with such a limit is NULL or has it applied (`commands_limited`), and a
-  CREATE TABLE that is one command, without the rows written by a second one, makes a table without any limit (`createOf_unlimited`).
+* every expression that INSERT, UPDATE or MERGE, as read by `RawStmt.commands`, writes to a column with such a limit is NULL or has it applied
+  (`commands_applied`), and a CREATE TABLE that is one command, without the rows written by a second one, makes a table without any limit (`createOf_unlimited`);
+* a default value is computed where it is declared, with the limits of its column (`checks_held`).
+
+**What these theorems do not say.** That the limits a table of the scope carries are ones that were read for its columns (`Limit.Fits`, a hypothesis of
+`applied_held`) is not proved of a whole script. `commands_applied` asks nothing of a `create` command: the rows that ALTER TABLE, COPY and CLONE write are outside it.
+They come from a table that has the same limits; nothing is checked on them again. Nothing is proved of the rounding mode: that a value
+is rounded by the mode that is written is the definition of `Limit.rounded` and `insideLimit`.
 -/
 
 namespace Flowtract.GoogleSql.Core.Conv
@@ -599,7 +605,7 @@ theorem setOptions_nil {s : Scope} {place : Option String} {view : Bool} {name :
 
 /-- **Every statement applies the limits inside a column to what it writes there.**
 
-題名: スクリプトの文が行に書く値の式は、列の中に書かれた長さ、桁数、NOT NULL のある列では、NULL か、その制限を当てはめたものである
+題名: スクリプトの文が行に書く値の式は、列の中に書かれた長さ、桁数、NOT NULL のある列では、NULL か、その制限を当てはめたものである（UPDATE と MERGE が値を変えない列では、前の値のままでもよい）
 
 変数:
 * `s` — 文の前に見えるもの
@@ -784,5 +790,52 @@ theorem createOf_unlimited {s : Scope} {c : RawTable} {r : List Command × Scope
       rcases List.mem_append.1 hx with hx | hx
       · exact absurd hx (before _ _)
       · simp at hx
+
+/-! ## Default values where they are declared -/
+
+theorem ofDefault_only {l : Limit} {t : Ty} (h : l.Fits t) : (l.ofDefault t).c.limitsOnly = true := by
+  unfold Limit.ofDefault
+  dsimp only
+  split
+  · rename_i hc; exact (h _ hc).1
+  all_goals rfl
+
+theorem conv_only {r : DefaultRule} (h : r.c.limitsOnly = true) : r.conv.limitsOnly = true := by
+  unfold DefaultRule.conv
+  split <;> simp only [Core.Conv.limitsOnly, h, Bool.and_self]
+
+/-- **A default value that does not fit its column fails where it is declared**, whether or not a row is written with it.
+
+題名: 既定の値を決める文は、失敗しないと分かる値のほかは、その値を計算し、成功するのは、NOT NULL、長さ、桁数のすべてに合うときだけである
+
+変数:
+* `D`、`w`、`node` — 宣言した契約、世界、ノード
+* `x`、`o`、`r` — 式を計算する所の、外側の問い合わせと行
+* `name`、`t`、`l` — 列の名前、型、制限。例: `STRING(2) NOT NULL`
+* `k`、`e` — 既定の値の、書かれた式の写しと、読んだ式
+* `cs` — 文がその場で計算するもの
+* `v` — 計算した値を、欄 1 つの STRUCT に入れたもの -/
+theorem checks_held {D : Decls} {w : World} {node : String} {x : Ctx} {o r : Asn} {name : String} {t : Ty} {l : Limit} {k : Kept} {e : Expr} {cs : List Command}
+    (hl : l.Fits t) (hx : scalarCallee D (limitsFn (heldType t) (l.ofDefault t).conv) = none) (h : checkDefault name t l (.expr k e) = .ok cs) :
+    ((l.ofDefault t).c = .keep ∧ e.settled (l.ofDefault t).needed = true ∧ cs = []) ∨
+      (cs = [tried ((l.ofDefault t).checked t e)] ∧
+        ∀ v, Expr.Ev (meaning D w node) x o r ((l.ofDefault t).checked t e) (.ok v) → (l.ofDefault t).conv.Holds v) := by
+  unfold checkDefault at h
+  dsimp only at h
+  split at h
+  · cases h
+  split at h
+  · rename_i hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
+    cases h
+    exact .inl ⟨hs.1, hs.2, rfl⟩
+  split at h
+  · cases h
+  split at h
+  · rename_i ht
+    cases h
+    refine .inr ⟨rfl, fun v hv => ?_⟩
+    exact applied_held (l := { inside := some (l.ofDefault t).conv }) (fun c hc => by cases hc; exact ⟨conv_only (ofDefault_only hl), ht⟩) rfl hx (rounded_applied _ _ _) hv
+  · cases h
 
 end Flowtract.GoogleSql.Tree

@@ -1179,8 +1179,7 @@ def defaultAt (t : Target) (ds : List Default) (c : Col) : Default := ((t.cols.z
 
 /-- The documentation does not say when the default value of a column with a precision is rounded: when the default is set or when it is written.
 The value stored is the same: the column holds only values with `S` digits, so the value is rounded by the one mode of the column. Where it does not fit into
-`P` digits, the statement that sets the default may already fail; the model has the error at the statement that writes it, which is
-an error that has to be excluded as well.
+`P` digits, the statement that sets the default already fails (`RawStmt.checks`); the model has the error at the statement that writes it as well.
 
 意味: 値を与えられない列に書く式。既定の値が無ければ NULL、分からなければ断る。既定の値にも、書かれた値と同じに、列の制限を当てはめる（`Limit.rounded`）。 -/
 def defaultValue (t : Target) (ds : List Default) (c : Col) : V Expr :=
@@ -2967,6 +2966,99 @@ def Scope.await (s : Scope) (k n : Nat) (q : Stmt) : V Scope :=
       | none => refuse (.inconsistent "script" "a round of FOR without a row of its query")
       | some r => .ok { s with awaited := some r }
 
+/-! ## Default values where they are declared -/
+
+/-- 意味: 既定の値について、それを決める文が確かめること。`c` は、列に書いてよい値への変換、`needed` は、NULL を許さないこと。 -/
+structure DefaultRule where
+  c : Core.Conv
+  needed : Bool
+  deriving DecidableEq
+
+/-- 意味: 型が `t` で制限が `l` の列の既定の値が、守らなければならないこと。NOT NULL の列と配列の列では、NULL であってはならない。 -/
+def Limit.ofDefault (l : Limit) (t : Ty) : DefaultRule :=
+  ⟨match l.inside, l.digits, l.length with
+    | some c, _, _ => c
+    | none, some (p, s), _ => .limited (.digits (t == .simple "BIGNUMERIC")) (l.even == some true) p.toNat (s.getD 0).toNat
+    | none, none, some n => .limited (if t == .simple "BYTES" then .octets else .chars) false n 0
+    | none, none, none => .keep,
+   l.required || match t with
+    | .array _ => true
+    | _ => false⟩
+
+/-- A call without arguments (CURRENT_TIMESTAMP(), GENERATE_UUID(), SESSION_USER()) does not fail; it can still be too long for the column.
+
+意味: 式 `e` が、制限の無い列の既定の値として、計算するまでもなく失敗しないこと。定数か、引数の無い関数の呼び出しである。`needed` なら、NULL でない定数だけ。 -/
+def Expr.settled (needed : Bool) : Expr → Bool
+  | .lit _ .null _ _ => !needed
+  | .lit .. => true
+  | .call _ _ [] => !needed
+  | _ => false
+
+/-- 意味: 既定の値を、名前が `value` の欄 1 つの STRUCT に入れて確かめるときの、その型。 -/
+def heldType (t : Ty) : Ty := .struct [("value", t)]
+
+/-- 意味: 既定の値を入れた STRUCT に当てはめる制限。 -/
+def DefaultRule.conv (r : DefaultRule) : Core.Conv := .struct (if r.needed then .needed "value" r.c .empty else .field "value" r.c .empty)
+
+/-- 意味: 既定の値の式 `e` が、守らなければならないことを満たさなければ失敗する式。 -/
+def DefaultRule.checked (r : DefaultRule) (t : Ty) (e : Expr) : Expr :=
+  ({ inside := some r.conv } : Limit).rounded (heldType t) (.makeStruct (heldType t) [e])
+
+/-- 意味: 制限が、数をちょうど中間なら偶数の側へ丸めるところを持つこと。 -/
+def roundsEven : Core.Conv → Bool
+  | .limited (.digits _) even _ _ => even
+  | .elems c | .full c | .struct c => roundsEven c
+  | .field _ c rest | .needed _ c rest => roundsEven c || roundsEven rest
+  | _ => false
+
+/-- 意味: 式 `e` を 1 回計算し、結果を捨てる問い合わせ。 -/
+def tried (e : Expr) : Command :=
+  let c : Col := ⟨1, "$query", "value", e.type⟩
+  .query false ⟨[(c.name, c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩), false⟩
+
+/-- **BigQuery computes a default value where it is declared** and refuses the statement if the value does not fit the column: the page on default
+values says so of a length, a precision and a NULL for a column with NOT NULL, and of a NULL array. The failure is part of the run. The value of a function is another one
+at every call, so it is asked of every value the function can have. The analyzer casts the default to the type of the column, NUMERIC(5, 2) for example, and such a cast rounds
+halves away from zero; whether that or the ROUND_HALF_EVEN of the column decides what is stored is not documented, so a default there is refused.
+
+意味: 型が `t` で制限が `l` の列 `name` の既定の値を決める文が、行を書かなくても計算すること。確かめるものが無ければ、何も無い。制限のある列の、読めない既定の値は断る。 -/
+def checkDefault (name : String) (t : Ty) (l : Limit) : Default → V (List Command)
+  | .none => .ok []
+  | .unknown why =>
+    if l.ofDefault t = ⟨.keep, false⟩ then .ok []
+    else notCovered "the default value" ("of " ++ name ++ ", which has to fit the column where it is declared: " ++ why) "a default value written as a supported expression, or a column without NOT NULL, a length or a precision"
+  | .expr _ v =>
+    let r := l.ofDefault t
+    if v.type != t then notCovered "the default value" ("of " ++ name ++ ": it has another type than the column") "a default value of the type of the column"
+    else if r.c = .keep && v.settled r.needed then .ok []
+    else if roundsEven r.c then notCovered "the default value" ("of " ++ name ++ ", which has a precision with ROUND_HALF_EVEN: the documents do not say how the default is rounded") "the value written in every INSERT, or another rounding mode"
+    else if typedOf (limitsFn (heldType t) r.conv) = some (.lib (.nested (.convert r.conv))) then .ok [tried (r.checked t v)]
+    else notCovered "the default value" ("of " ++ name ++ ", of the type " ++ t.show ++ ", which is computed where it is declared") "a constant, or a type with a meaning"
+
+/-- 意味: 列の制限のうち、名前が `n` の列のもの。型と制限の組。 -/
+def ScopeTable.limitsNamed (t : ScopeTable) (n : String) : List (Ty × Limit) :=
+  (t.cols.zip t.limits).filterMap fun x => if sameName x.1.1 n then some (x.1.2, x.2) else none
+
+/-- An ALTER TABLE can change the limits of the column in the same statement, and the documents do not say which of them the default has to fit: it has to fit those before
+and those after.
+
+意味: 文が決める既定の値と、その列の名前、型、制限。`before` は文の前に、`after` は後に見えるもの。型を変える文では、後の型だけ。 -/
+def RawStmt.defaults (before after : Scope) : RawStmt → V (List (String × Ty × Limit × Default))
+  | .create c => mapV (fun d => (columnLimit (roundingOf "default_rounding_mode" c.1.2.1) d).map fun l => (d.1, d.2.1, l, (d.2.2.2.2.2.map (·.2)).getD .none))
+      (c.1.2.2.1.filter fun d => d.2.2.2.2.2.isSome)
+  | .alter _ (path, actions, _) => .ok (actions.flatMap fun
+    | .setDefault _ n d =>
+      let new := ((after.table? (pathName path)).map (·.limitsNamed n)).getD []
+      let old := (((before.table? (pathName path)).map (·.limitsNamed n)).getD []).filter fun x => new.any (·.1 == x.1)
+      (new ++ old).eraseDups.map fun x => (n, x.1, x.2, d.2)
+    | _ => [])
+  | _ => .ok []
+
+/-- 意味: 文が決める既定の値を、文がその場で計算すること。`before` は文の前に、`after` は後に見えるもの。 -/
+def RawStmt.checks (before after : Scope) (r : RawStmt) : V (List Command) := do
+  let css ← mapV (fun x => checkDefault x.1 x.2.1 x.2.2.1 x.2.2.2) (← r.defaults before after)
+  .ok css.flatten
+
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。文に付く条件（`Script.Item.gate`）は、まだ付いていない（`Script.Item.behind`）。 -/
 def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V (RawStmt × List (Col × String))) : V (List Original × Scope) :=
@@ -2992,7 +3084,8 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
   | .statement _ => do
     let (r, joined) ← read m
     let x ← (r.coded env s.target).commands s it.place joined
-    .ok (x.1.map .other, x.2)
+    let cs ← (r.coded env s.target).checks s x.2
+    .ok ((cs ++ x.1).map .other, x.2)
   | .declare names true => do s.setOf true names (← (← (← read m).1.asQuery).measured names.length)
   | .set name => do s.setOf false [name] (← (← (← read m).1.asQuery).measured 1)
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← (← read m).1.asQuery).measured 1))
