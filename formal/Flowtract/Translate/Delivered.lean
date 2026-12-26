@@ -319,16 +319,21 @@ def stateBeforeRunText : String :=
 
 /-- What an assumption about rows a statement finds after an earlier statement of the run has written the table is about.
 
-意味: 同じ実行のより前の文が書いた後の読み取りについて作成者が述べた前提に添える文。書いたのは、読むノード自身か、それが待つほかのノードである。 -/
+意味: 同じ実行のより前の文が書いた後の読み取りについて作成者が述べた前提に添える文。書いたのは、読むノード自身か、それが待つほかのノードか、どのモデルよりも先に動くフックである。 -/
 def stateAfterWriteText : String :=
-  "This is an assumption about rows that a statement finds in a table which an earlier statement of the same run has written: one of the same node, or one of another node that this node waits for. The rows just written are then normally there: an assumption that excludes them is false in practice, and a proof that uses it says nothing about real runs. Flowtract cannot find this out: others write the table too and can delete rows in between, so any rows may be found, and the assumption is not compared with what the run wrote. It has to hold at that moment of every run the result is used for."
+  "This is an assumption about rows that a statement finds in a table which an earlier statement of the same run has written, as far as the SQL shows: one of the same node, one of another node that this node waits for, or a hook that runs before every model. The rows just written are then normally there: an assumption that excludes them is false in practice, and a proof that uses it says nothing about real runs. Flowtract cannot find this out: others write the table too and can delete rows in between, so any rows may be found, and the assumption is not compared with what the run wrote. It has to hold at that moment of every run the result is used for."
 
-/-- What an assumption about rows is about, where another node of the closure writes the table and no order between the two is seen.
+/-- What an assumption about rows is about, where another entry of the project writes the table and may have done so before.
 
-意味: 閉包のほかのノードが同じ実行で書くが、読むノードとの順序が分からない読み取りについて、作成者が述べた前提に添える文。 -/
+意味: プロジェクトのほかの要素が同じ実行で書くが、読む前に書いているかが分からない読み取りについて、作成者が述べた前提に添える文。 -/
 def statePerhapsWrittenText : String :=
-  "This is an assumption about rows that a statement finds in a table which another node of the dependency closure writes in the same run, and no declared dependency puts the two in an order: that node may already have written the table, or not yet. The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that node writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
+  "This is an assumption about rows that a statement finds in a table which another entry of the project writes too, or names in a place that Flowtract cannot tell from a write, inside or outside the dependency closure, and Flowtract does not know whether that entry has written it before in the same run: the declared dependencies between the nodes do not say so (an order that goes through an assertion or a test is not looked at, and a seed is not part of every run). The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that entry writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
 
+/-- What an assumption about the rows of an earlier version of a table is about, where the run writes the table before the reading, or perhaps does.
+
+意味: 同じ実行の文が書くテーブルの過去の版（FOR SYSTEM_TIME AS OF）の読み取りについて、作成者が述べた前提に添える文。版の時点が動く、`t@past` の名前のものである。 -/
+def statePastVersionText : String :=
+  "This is an assumption about the rows of a version of a table (FOR SYSTEM_TIME AS OF) that is chosen by a time computed in the run, and an earlier statement of the same run has written the table, or may have. Whether the version has the rows just written depends on that time: with CURRENT_TIMESTAMP() they are normally there, with a time before the run they are not. Flowtract does not determine it. An assumption that excludes rows the version has is false in practice, and a proof that uses it says nothing about real runs. It has to hold of that version in every run the result is used for."
 
 /-- What an assumption that names the moment of the run may do.
 
@@ -878,6 +883,10 @@ structure Delivered where
   apart : Option (List CoreNode × List Schema.Table × List (String × List String)) := none
   /-- The tables to which the statements of an operation of the closure give an expiration of partitions: any of their rows may be gone. -/
   fading : List String := []
+  /-- The entries of the project outside the closure that write a table which a node of the closure writes beside its own: the node, and the entries by their turn. -/
+  sharedBy : List (String × Adapter.BesideWriters) := []
+  /-- The inputs that a node of the closure writes and that nobody else may write meanwhile (`relies`): that is an outside premise (`aloneText`). -/
+  steady : List String := []
 
 /-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental`、`materialized view`、`operation` 以外は
 「その他」（対応する種類として扱われない）。 -/

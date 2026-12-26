@@ -801,7 +801,7 @@ looked at: those outside the closure, Python models, custom materializations and
 * `x` — 成果物の要素の 1 つ -/
 theorem step_alone {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ w ∈ raw.beside,
-      (readsBack n.name n.source w = true → ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.writes w = false) ∧
+      (relies n.name n.source w = true → ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.writes w = false) ∧
       (∀ x ∈ rep.reading.writers, x.name = n.name → ∀ y ∈ rep.reading.writers, y.name ≠ n.name → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
       ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.unclear = true → x.name ∈ raw.unseen := by
   obtain ⟨hd, rep, hr, -, -, -⟩ := step_closure h
@@ -856,6 +856,27 @@ theorem step_said {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he => ⟨hd.said e he, fun w => ?_⟩⟩
   obtain ⟨_, _, _, hp, _⟩ := hd.read e he
   exact ⟨fun h => hp _ h (alone_toConfirm _ w), fun h => hp _ h (replaceable_toConfirm w), fun h => hp _ h (conflict_toConfirm _ w)⟩
+
+/-- **Where all statements of a run are taken to find one content of a table that a node writes, the report says what that rests on.**
+
+題名: 渡された変換が、前後の文の書くテーブルについて、どの文も、ノードの前の同じ内容か、そのノードの書いたものを見つけるとするなら、ほかの誰もそのテーブルを書かないことが、ノードの名前とともに、外部で確認する前提に載っている
+
+ほかの入力テーブルは、読む文ごとに違う内容でありうるとする（`varies`）。
+
+述べていないこと: その前提が成り立つこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `w` — そのテーブル。例: `p.log.audit` -/
+theorem step_steady {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) {w : String} (hw : w ∈ d.steady) :
+    ∃ n us, (n, aloneText us w) ∈ d.statementPremises := by
+  obtain ⟨f, ds, done, -, -, hd⟩ := run_noted (step_done h)
+  obtain ⟨e, he, h1, h2, h3, h4⟩ := hd.steady w hw
+  obtain ⟨_, _, _, hp, _⟩ := hd.read e he
+  exact ⟨_, _, hp _ ((hd.said e he h2 h3 w h1).1 h4) (alone_toConfirm _ w)⟩
 
 /-- 題名: 渡された変換では、依存閉包のどのノードも、成果物の要素から読み取ったもので、その設定のうち、ツールが文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない
 

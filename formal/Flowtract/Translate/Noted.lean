@@ -212,18 +212,13 @@ theorem scripted_holds {moved : List String} {tables : List Schema.Table} {x : M
   · cases h
     exact ⟨fun _ ht => List.mem_eraseDups.2 (List.mem_append_left _ ht), fun s hs => ⟨fun _ ht => List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨s, hs, ht⟩), fun _ ht => List.mem_flatMap.2 ⟨s, hs, ht⟩, fun _ ht => List.mem_flatMap.2 ⟨s, hs, ht⟩, fun _ ht => List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨s, hs, ht⟩)⟩⟩
 
-/-- 意味: 処理が、文の並びであること。作成、更新、全件更新で違う並びでもよい。 -/
-def ofStatements : GoogleSql.Tree.Stage → Bool
-  | .script .. | .update .. => true
-  | .single .. | .cached .. => false
-
 /-- 意味: 読み終えたノード `d` が、前後の文が書くほかのテーブルについて、外部で確認することを、記録に持つこと。操作のほかの、文の並びを送るノードについて言う。
 
-* 1 つ目 — 書いた後の内容を後の文が読むテーブルでは、ほかの誰も書かないこと（`aloneText`）。成果物から実行するもののすべては分からない要素の名前も挙げる
+* 1 つ目 — 自分だけが書くことによるテーブル（`relies`）では、ほかの誰も書かないこと（`aloneText`）。成果物から実行するもののすべては分からない要素の名前も挙げる
 * 2 つ目 — 前から在るかもしれないまま CREATE OR REPLACE TABLE で作り直すテーブルでは、置き換えられるものであること（`replaceableText`）
 * 3 つ目 — 文の前からある行を、加えるのとは違うしかたで変えるなら、同時の変更のために失敗しないこと（`conflictText`）。実行するもののすべては分からない要素の名前も挙げる -/
 def Done.Said (d : Done) : Prop := d.raw.kind ≠ .operation → ofStatements d.source = true →
-  ∀ w ∈ d.raw.beside, (readsBack d.raw.name d.source w = true → aloneText d.raw.unseen w ∈ d.notes) ∧
+  ∀ w ∈ d.raw.beside, (relies d.raw.name d.source w = true → aloneText d.raw.unseen w ∈ d.notes) ∧
     (d.replaced.any (·.1 == w) = true → replaceableText w ∈ d.notes) ∧
     (changesRows d.raw.name d.source w = true → conflictText d.raw.unseen w ∈ d.notes)
 
@@ -919,6 +914,7 @@ structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Deli
     ∀ t ∈ e.notes, t ∈ GoogleSql.Tree.environmentPremises → t ∈ d.readingPremises
   free : ∀ e ∈ done, Free f.around.names ds rs f.contracts (d.treeDecls f.contracts).env e.raw e
   said : ∀ e ∈ done, e.Said
+  steady : ∀ w ∈ d.steady, ∃ e ∈ done, w ∈ e.raw.beside ∧ e.raw.kind ≠ .operation ∧ ofStatements e.source = true ∧ relies e.raw.name e.source w = true
 
 /-- The delivered nodes have the names, the kinds and the readings of the finished ones, in their order. -/
 theorem assembled_same {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.length = p.done.length) :
@@ -991,7 +987,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           (fun _ _ => trivial) (fun _ h => nodeStep_noted h) _ _ _ trivial hfold
                         have hd : p0.done = added := by simpa using hd
                         refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2, assembled_stages (sha := sha) (i := i) (f := f) hnames⟩, fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_,
-                          fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.2.2.2) he⟩
+                          fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.2.2.2) he, fun w hw => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
                           simp only [List.length_zipWith] at hk
@@ -1007,6 +1003,10 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           obtain ⟨x, -, e5, hc⟩ := hN d (hd ▸ hd')
                           rw [e1.trans e5]
                           exact hc.2.1.same e2 e3 e4 e6 e7
+                        · obtain ⟨e, he, hw⟩ := List.mem_flatMap.1 hw
+                          obtain ⟨h1, h2⟩ := List.mem_filter.1 hw
+                          simp only [Bool.and_eq_true, bne_iff_ne] at h2
+                          exact ⟨e, he, h1, h2.1, h2.2.1, h2.2.2⟩
 
 /-- **The premise of every statement that was passed over is delivered.**
 

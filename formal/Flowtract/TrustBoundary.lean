@@ -277,7 +277,11 @@ External obligations (not established by Lean):
     query, and the SQL of the operations (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
     analysed, not what writes, and it is not complete as a list of writers: statements
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
-    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The SQL that is
+    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. For a table that a node writes beside its own, the SQL of every
+    other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
+    time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
+    listed in `onlyRead` show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
+    BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. The SQL that is
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
     order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
