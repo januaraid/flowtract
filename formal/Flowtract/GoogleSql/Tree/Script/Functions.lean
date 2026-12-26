@@ -133,7 +133,7 @@ theorem createOf_functions {s : Scope} {c : RawTable} : Draws s.readables (s.cre
     | split
 
 /-- 意味: スクリプトの関数 `g` が、CREATE FUNCTION の文の写し `f` の言うとおりのものであること。名前、引数の名前の並び、結果の型、本体が、文にあるものである。本体は、解析器が型を決めた
-関数では式で、引数の型が呼び出しで決まる関数では、答えの述べる文字列である。後者の結果の型は、書かれているときだけある。 -/
+関数では式で、解析器が本体を展開する関数では、答えの述べる文字列である。後者の結果の型は、書かれているときだけある。 -/
 def Defines (f : RawFunction) (g : ScopeFun ⊕ ScopeTemplate) : Prop :=
   let ((_, path, _), stated, type, names, _, _, _, code, body, _) := f
   match g with

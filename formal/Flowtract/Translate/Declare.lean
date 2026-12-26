@@ -77,8 +77,11 @@ def routine? (s : String) : Option (List String × String) :=
   | [d, f] => if isIdent d ∧ isIdent f ∧ ':' ∉ f.toList ∧ fold d ∉ namespaces.map fold then some ([d], f) else none
   | _ => none
 
-/-- The two places of a routine, a model: as one quoted name, and as a path. -/
-def routinePlaces (s : String) : Option (List Place) := (routine? s).map fun (path, f) => [⟨[], s⟩, ⟨path, f⟩]
+/-- The places of a routine, a model: as one quoted name, as a path, and with the project and the dataset between one pair of backquotes. -/
+def routinePlaces (s : String) : Option (List Place) := (routine? s).map fun (path, f) =>
+  [⟨[], s⟩, ⟨path, f⟩] ++ match path with
+    | [p, d] => [⟨[p ++ "." ++ d], f⟩]
+    | _ => []
 
 /-- 意味: `project.dataset.table` の形で、どの部分も、引用符の中にそのまま書ける文字だけからなること。 -/
 def properTable (s : String) : Bool := match Analyzer.nameParts? s with
@@ -102,7 +105,7 @@ theorem nodeTable_head {fn s : String} (h : nodeTable? fn = some s) : fn.toList.
 /-- A name of BigQuery, without letter case: written in capital letters. -/
 def isCapital (f : String) : Bool := isIdent f && f.toUpper = f && ':' ∉ f.toList && '.' ∉ f.toList
 
-/-- 意味: 関数の登録の場所。`SEARCH` はカタログの一番上の 1 つ、`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`p.d.f` と `d.f` は 2 つ、テーブルを作るプログラム `node:p.d.t` は 1 つ。どの形でもなければ「なし」。 -/
+/-- 意味: 関数の登録の場所。`SEARCH` はカタログの一番上の 1 つ、`ML.PREDICT` は名前空間 `ML` の中の 1 つ、`d.f` は 2 つ、`p.d.f` は 3 つ、テーブルを作るプログラム `node:p.d.t` は 1 つ。どの形でもなければ「なし」。 -/
 def names (fn : String) : Option (List Place) :=
   match fn.splitOn "." with
   | [f] => if isCapital f then some [⟨[], f⟩] else none
@@ -511,7 +514,9 @@ theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' 
         · rename_i h2
           rcases List.mem_cons.1 h with rfl | h
           · exact h0
-          · obtain rfl := List.mem_singleton.1 h; exact h2.2.2.2.1
+          · rcases List.mem_cons.1 h with rfl | h
+            · exact h2.2.2.2.1
+            · obtain rfl := List.mem_singleton.1 h; exact h2.2.2.2.1
         · cases h
       · split at h
         · rename_i h2
