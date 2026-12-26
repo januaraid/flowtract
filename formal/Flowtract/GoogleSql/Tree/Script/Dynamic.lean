@@ -6,11 +6,11 @@ import Flowtract.GoogleSql.Tree.Rule
 
 `EXECUTE IMMEDIATE e USING …` runs the value of `e`. Two small functions on the pieces of a text (`Lex.lex`) are needed for it.
 
-* `guessText` computes the value of `e` where it is built from string constants, whole numbers, variables whose value is written in the script, `||`, `CONCAT` and
-  `FORMAT` with `%s`. **It is a guess that no established verification relies on**: `Script.items` writes `ASSERT (e) = '<guess>'` before the statement, so that a wrong guess makes a
+* `guessText` computes the value of `e` where it is built from string constants, whole numbers, variables whose value is written in the script, `||`, `CONCAT`,
+  `CAST` of a whole number or a string to STRING, and `FORMAT` with `%s` and `%d`. **It is a guess that no established verification relies on**: `Script.items` writes `ASSERT (e) = '<guess>'` before the statement, so that a wrong guess makes a
   failing run, which the goal of normal execution excludes. A counterexample does rely on it, and so does a postcondition that is proved while normal execution is not. This is why it may be simple, and why it may go wrong where a variable was changed on some paths only.
 * `fill` replaces the parameters `?` and `@name` of the text by the variables that hold the values of USING. Without parameters the text stays as
-  it is (`fill_nil`).
+  it is (`fill_nil`). `unnamed` and `counted` then change where such a variable stands: alone as a column or a field of a STRUCT, and behind LIMIT or OFFSET.
 
 Where strings and comments end (`Lex.lex`) decides whether a `?` is a parameter or a character of a string.
 -/
@@ -225,23 +225,23 @@ def endsItem (t : Option Piece) : Bool := t.all fun t =>
 
 /-- **A column without a name.** A parameter that is a column by itself, as in `SELECT ?`, gives the column no name. The variable in its place would give the column its own name, and
 a query around it that has the same parameter would then read the column. A call of COALESCE with one argument has the value of the argument and no name.
+The same holds for a field of `STRUCT(?)` (observed). `STRUCT<…>(?)` takes its names from the type.
 
-意味: パラメーターを変数で置き換えた後の文字列の部分の並びのうち、`own` の名前が、それだけで `SELECT` の列になっている所を、`COALESCE(名前)` にした文字の並び。`selects` は、
-開いている括弧ごとに、`SELECT` の列の並びの中であること。`fresh` は、列の始まりであること。 -/
-def unnamed (own : String → Bool) : (selects : List Bool) → (fresh : Bool) → List Piece → List Char
-  | _, _, [] => []
-  | selects, fresh, t :: ts =>
-    let one := t.chars ++ unnamed own selects fresh ts
-    if t.isGap then one
-    else if t.is '(' then t.chars ++ unnamed own (false :: selects) false ts
-    else if t.is ')' then t.chars ++ unnamed own (selects.drop 1) false ts
-    else if t.upper == "SELECT" then t.chars ++ unnamed own (true :: selects.drop 1) true ts
-    else if t.upper == "FROM" then t.chars ++ unnamed own (false :: selects.drop 1) false ts
+意味: パラメーターを変数で置き換えた後の文字列の部分の並びのうち、`own` の名前が、それだけで `SELECT` の列か、`STRUCT( )` のフィールドになっている所を、`COALESCE(名前)` にした文字の並び。`selects` は、
+開いている括弧ごとに、`SELECT` の列か `STRUCT( )` のフィールドの並びの中であること。`fresh` は、列の始まりであること。`fields` は、すぐ前が `STRUCT` であること。 -/
+def unnamed (own : String → Bool) : (selects : List Bool) → (fresh fields : Bool) → List Piece → List Char
+  | _, _, _, [] => []
+  | selects, fresh, fields, t :: ts =>
+    if t.isGap then t.chars ++ unnamed own selects fresh fields ts
+    else if t.is '(' then t.chars ++ unnamed own (fields :: selects) fields false ts
+    else if t.is ')' then t.chars ++ unnamed own (selects.drop 1) false false ts
+    else if t.upper == "SELECT" then t.chars ++ unnamed own (true :: selects.drop 1) true false ts
+    else if t.upper == "FROM" then t.chars ++ unnamed own (false :: selects.drop 1) false false ts
     else
       let inside := selects.headD false
       if inside && fresh && (variable? t).any own && endsItem (ts.dropWhile (·.isGap)).head? then
-        "COALESCE(".toList ++ t.chars ++ ')' :: unnamed own selects false ts
-      else t.chars ++ unnamed own selects (inside && (t.is ',' || (fresh && ["ALL", "DISTINCT", "AS", "STRUCT"].contains t.upper))) ts
+        "COALESCE(".toList ++ t.chars ++ ')' :: unnamed own selects false false ts
+      else t.chars ++ unnamed own selects (inside && (t.is ',' || (fresh && ["ALL", "DISTINCT", "AS", "STRUCT"].contains t.upper))) (t.upper == "STRUCT") ts
 
 /-- **A parameter behind LIMIT or OFFSET.** There a number has to stand. `values` are the variables with a guess of their value. The statement that is written then rests on the guess, so
 `Script.items` writes an ASSERT that the variable has this value before it.
@@ -352,8 +352,10 @@ example : guessText [("t", "p.d.orders")] "'SELECT * FROM `' || t || \"` WHERE a
 example : guessText [("t", "orders")] "FORMAT('DELETE FROM %s WHERE n %% 2 = ?', CONCAT('p.', T))" = some "DELETE FROM p.orders WHERE n % 2 = ?" := by decide +kernel
 example : guessText [("r.t", "a")] "FORMAT('x_%s_%d', R.t, 3)" = some "x_a_3" := by decide +kernel
 example : guessText [("i", "3")] "'t_' || CAST(i AS STRING)" = some "t_3" := by decide +kernel
-example : String.ofList (unnamed (· == "p") [false] false (lex "SELECT p , (SELECT DISTINCT p), f(p, p), p AS a, p b, p+1, p FROM t".toList)) =
+example : String.ofList (unnamed (· == "p") [false] false false (lex "SELECT p , (SELECT DISTINCT p), f(p, p), p AS a, p b, p+1, p FROM t".toList)) =
     "SELECT COALESCE(p) , (SELECT DISTINCT COALESCE(p)), f(p, p), p AS a, p b, p+1, COALESCE(p) FROM t" := by decide +kernel
+example : String.ofList (unnamed (· == "p") [false] false false (lex "SELECT STRUCT(p, p AS b, f(p)), struct (p), (p, 1)".toList)) =
+    "SELECT STRUCT(COALESCE(p), p AS b, f(p)), struct (COALESCE(p)), (p, 1)" := by decide +kernel
 example : ((counted [("p", "10"), ("q", "3")] false (lex "SELECT p FROM t LIMIT `p` OFFSET q".toList)).1, (counted [("p", "10")] false (lex "LIMIT p".toList)).2) =
     ("SELECT p FROM t LIMIT 10 OFFSET 3".toList, [("p", "10")]) := by decide +kernel
 example : guessText [] "(SELECT s FROM t)" = none := by decide +kernel

@@ -2423,13 +2423,15 @@ def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (Ra
   withReasons (constantReasons it.sql p ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
     (((rawRule env).parse (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).1).map (·, (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).2))
 
-/-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made.
+/-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made. A field of a STRUCT gets the name of the variable that is
+written alone in it, and BigQuery gives a parameter there no name (observed), so what shows names (TO_JSON_STRING) would show another one.
 
-意味: 答えの中に、Flowtract が作った変数（`openName` など、`Dynamic.isOwn` の名前）と紛れる名前の列があること。 -/
+意味: 答えの中に、Flowtract が作った変数（`openName` など、`Dynamic.isOwn` の名前）と紛れる名前の列か、STRUCT のフィールドがあること。 -/
 def hidesFlag (m : Msg) : Bool :=
-  tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedColumnProto" && match x.get? "name" with
+  let own : Option (List Val) → Bool
     | some [.str n] => Dynamic.isOwn (variableKey n)
-    | _ => false) m != 0
+    | _ => false
+  tally (fun _ => false) (fun x => (x.type == "googlesql.ResolvedColumnProto" && own (x.get? "name")) || (x.type == "googlesql.StructFieldProto" && own (x.get? "field_name"))) m != 0
 
 /-- The value of a column's default is computed by the statement that uses it, in the zone that holds there.
 
@@ -2663,7 +2665,75 @@ def Script.Item.follows (s : Scope) (os : List Original) : Bool :=
 def Scope.innerB (env : Env) (s s' : Scope) (m : Msg) : Bool :=
   s'.funs.all fun f => decide (f ∈ s.funs) || (functionBody? (s.withCalls env m).1).any fun b => f.innerB env env.withVariables checkDepth b (s.withCalls env m).2
 
-/-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。一部の道でだけ実行する文には、条件が付く（`Script.Item.behind`）。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
+/-! ## What a statement that may not run can change -/
+
+deriving instance DecidableEq for ScopeTemplate, Target, Saved
+
+/-- 意味: 2 つの列の既定の値について分かっていることが同じであることの検査。 -/
+def Default.sameB : (a b : Default) → Bool
+  | .none, .none => true
+  | .expr k e, .expr l f => decide (k = l) && Expr.same checkDepth e f
+  | .unknown v, .unknown w => v == w
+  | _, _ => false
+
+theorem Default.sameB_eq (a b : Default) (h : a.sameB b = true) : a = b := by
+  unfold Default.sameB at h
+  split at h
+  · rfl
+  · rw [Bool.and_eq_true, decide_eq_true_eq] at h
+    rw [h.1, Expr.same_eq _ _ _ h.2]
+  · rw [beq_iff_eq.1 h]
+  · cases h
+
+/-- 意味: 2 つのテーブルについて分かっていることが、すべて同じであることの検査。 -/
+def ScopeTable.sameB (a b : ScopeTable) : Bool :=
+  sameAll Default.sameB a.defaults b.defaults && decide ((a.name, a.cols, a.limits, a.made, a.even) = (b.name, b.cols, b.limits, b.made, b.even)) &&
+    decide ((a.filtered, a.expires, a.laid, a.steady) = (b.filtered, b.expires, b.laid, b.steady))
+
+theorem ScopeTable.sameB_eq (a b : ScopeTable) (h : a.sameB b = true) : a = b := by
+  cases a; cases b
+  simp only [ScopeTable.sameB, Bool.and_eq_true, decide_eq_true_eq, Prod.mk.injEq] at h
+  obtain ⟨⟨h1, h2, h3, h4, h5, h6⟩, h7, h8, h9, h10⟩ := h
+  cases sameAll_eq Default.sameB_eq h1
+  subst h2 h3 h4 h5 h6 h7 h8 h9 h10
+  rfl
+
+/-- **What a statement that may not run leaves as it is.** In a run that takes another path the statement does nothing, so nothing that the reading of later statements rests on may
+change with it: a later statement would be read as if it had run on every path. Only what is added to what has to be confirmed, the variables, and the notes on passed-over statements can differ.
+
+意味: 文の前に見えるもの `s` と、後に見えるもの `s'` で、テーブル（列、制限、既定の値、分割）、消したテーブル、関数、手続き、既定のタイムゾーンなど、後の文の読み方を決めるものが同じであること。
+違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`）、FOR の次の行（`awaited`）だけである。 -/
+structure Scope.Holds (s s' : Scope) : Prop where
+  target : s'.target = s.target
+  tables : s'.tables = s.tables
+  dropped : s'.dropped = s.dropped
+  ended : s'.ended = s.ended
+  funs : s'.funs = s.funs
+  templates : s'.templates = s.templates
+  functions : s'.functions = s.functions
+  procedures : s'.procedures = s.procedures
+  job : s'.job = s.job
+  copied : s'.copied = s.copied
+  fading : s'.fading = s.fading
+  replaced : s'.replaced = s.replaced
+  zone : s'.zone = s.zone
+  folded : s'.folded = s.folded
+  within : s'.within = s.within
+  undoing : s'.undoing = s.undoing
+
+/-- 意味: `Scope.Holds` の検査。 -/
+def Scope.holdsB (s s' : Scope) : Bool :=
+  sameAll ScopeTable.sameB s'.tables s.tables && decide (s'.target = s.target) && decide (s'.dropped = s.dropped) && decide (s'.ended = s.ended) && decide (s'.funs = s.funs) &&
+    decide (s'.templates = s.templates) && decide (s'.functions = s.functions) && decide (s'.procedures = s.procedures) && decide (s'.job = s.job) && decide (s'.copied = s.copied) &&
+    decide (s'.fading = s.fading) && decide (s'.replaced = s.replaced) && decide (s'.zone = s.zone) && decide (s'.folded = s.folded) && decide (s'.within = s.within) &&
+    decide (s'.undoing = s.undoing)
+
+theorem Scope.holdsB_ok {s s' : Scope} (h : s.holdsB s' = true) : s.Holds s' := by
+  simp only [Scope.holdsB, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩ := h
+  exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩
+
+/-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。一部の道でだけ実行する文には、条件が付く（`Script.Item.behind`）。そのような文が、後の文の読み方を決めるもの（`Scope.Holds`）を変えるなら断る。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
   let x ← it.steps s m (it.raw env s)
@@ -2680,6 +2750,8 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
     notCovered "CREATE FUNCTION" "a body in which Flowtract cannot confirm that it replaced the calls of other functions correctly" "a body without these calls, or with every argument that can fail used once"
   if Script.Item.follows s os.1 = false then
     refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
+  if (it.gate.all fun _ => s.holdsB x.2) = false then
+    refuse (.value "script" "IF or CASE" "a statement that is run on some paths only and changes a column, a default value, NOT NULL, a length or an expiration of a table, or a function, for the statements behind it: ALTER TABLE" statementsBehind)
   .ok (cs, x.2)
 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
@@ -2706,7 +2778,7 @@ def Scope.shortLived (s : Scope) (m : Msg) : List ReadRefusal :=
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
   withReasons (tableReasons it.sql m ++ s.shortLived m) <| if hidesFlag m then
-    refuse (.value "script" "a name" "a column with a name that Flowtract uses itself: a column of a table whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_, or a column that is a parameter of EXECUTE IMMEDIATE and has no name of its own"
+    refuse (.value "script" "a name" "a column with a name that Flowtract uses itself: a column of a table whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_, or a column or a field of a STRUCT that is a parameter of EXECUTE IMMEDIATE and has no name of its own"
       "another name for the column of the table; a name for the parameter, as in SELECT @p AS q")
   else if (s.momentsAfter m).any (·.length > 1) then
     refuse (.value "script" "BEGIN TRANSACTION" "statements that use the current time in different ways: in a transaction CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME give the time at which the transaction began, CURRENT_DATETIME the time at which the statement begins, and for a CAST with FORMAT the documents do not say it"
@@ -2753,6 +2825,7 @@ structure Script.Item.Passed (env : Env) (s : Scope) (it : Script.Item) (m : Msg
   aimed : it.aimed s os = true
   inner : s.innerB env z.2 (unplaced (s.placed it.sql m)) = true
   follows : Script.Item.follows s os = true
+  holds : it.gate ≠ none → s.Holds z.2
 
 /-- A condition leaves a statement that does nothing as it is, and takes no statement away. -/
 theorem behind_nil {s : Scope} {it : Script.Item} {os : List Original} (h : it.behind s os = .ok []) : os = [] := by
@@ -2787,8 +2860,11 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
   obtain ⟨c4, h⟩ := refuse_passed h
   obtain ⟨c5, h⟩ := refuse_passed h
   obtain ⟨c6, h⟩ := refuse_passed h
+  obtain ⟨c7, h⟩ := refuse_passed h
   exact ⟨os, ds, raw, ws, (bs, s'), ⟨h1, h2, h3, h4, Bool.not_eq_false _ ▸ c2, Bool.not_eq_false _ ▸ c3, Bool.not_eq_false _ ▸ c4, Bool.not_eq_false _ ▸ c5,
-    Bool.not_eq_false _ ▸ c6⟩, (Except.ok.inj h).symm⟩
+    Bool.not_eq_false _ ▸ c6, fun hg => by
+      obtain ⟨g, hg⟩ := Option.ne_none_iff_exists'.1 hg
+      exact Scope.holdsB_ok (by simpa [hg] using c7)⟩, (Except.ok.inj h).symm⟩
 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
@@ -2824,6 +2900,30 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
   have h1 := p.rewritten
   unfold Scope.rewritten Scope.types at h1 ⊢
   rwa [← Scope.unzoned_vars z.2] at h1
+
+/-- 題名: 一部の道でだけ実行する文を読んでも、後の文の読み方を決めるものは変わらない
+
+変わらないのは、テーブルの列、NOT NULL、長さ、既定の値、分割と期限、作ったか消したテーブル、関数、手続き、既定のタイムゾーンである。変わってよいのは、変数と、外で確かめることの一覧である。後の文は、その文が実行されなかった
+道でも正しい読み方で読まれる。
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem gated_holds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) (hg : it.gate ≠ none) :
+    x.2.target = s.target ∧ x.2.tables = s.unzoned.tables ∧ x.2.dropped = s.dropped ∧ x.2.ended = s.ended ∧ x.2.funs = s.funs ∧ x.2.templates ⊆ s.templates ∧
+      x.2.functions = s.functions ∧ x.2.procedures = s.procedures ∧ x.2.fading = s.fading ∧ x.2.replaced = s.replaced ∧ x.2.zone = s.zone := by
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, ht, rfl⟩ := read_passed h
+  have q := p.holds hg
+  have hz : z.2.unzoned = { z.2 with tables := s.unzoned.tables } := by
+    have e : z.2 = { z.2 with tables := s.tables } := by rw [← q.tables]
+    cases hn : s.zone with
+    | none => rw [show s.unzoned = s by simp [Scope.unzoned, hn], show z.2.unzoned = z.2 by simp [Scope.unzoned, q.zone.trans hn]]; exact e
+    | some _ => simp only [Scope.unzoned, q.zone, hn, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, q.tables]
+  rw [hz] at ht ⊢
+  exact ⟨q.target, rfl, q.dropped, q.ended, q.funs, q.templates ▸ ht, q.functions, q.procedures, q.fading, q.replaced, q.zone⟩
 
 /-- 題名: 読めた文が作った関数の本体は、書かれた本体の中の呼び出しだけを置き換えたものだと確かめてある。書かれたとおりの本体に許される結果は、どれも、置き換えた本体に許される
 

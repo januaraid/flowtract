@@ -85,6 +85,7 @@ reading_phrase rwFollows (env kenv : Tree.Env) (f : Tree.ScopeFun) (b : Proto.Ms
     "{f}の、中の呼び出し{cs}を呼ばれる関数の本体に置き換えた後の本体に、書かれた本体{b}に許される結果が、どれも許される（読むときに尋ねること：{env}、書かれた本体では：{kenv}）"
   note "呼び出しは、引数を計算してから、その値の上で、呼ばれる関数の本体を計算する。本体が読めない関数については、何も述べない。" := f.Follows env kenv b cs
 
+reading_names Flowtract.GoogleSql.Tree.gated_holds : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果"
 reading_names Flowtract.GoogleSql.Tree.item_inner : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "f" => "関数", "kept" => "書かれた本体"
 
 /-! ## The statements written for conditions (`GoogleSql.Tree.Script.Aim`) -/

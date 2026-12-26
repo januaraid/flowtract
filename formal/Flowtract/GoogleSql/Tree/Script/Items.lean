@@ -58,7 +58,7 @@ written that computes the value.
   USING; and T itself, given to the analyzer like a statement that is written there. The assertion stands beside T always. So the run that goes on is one in which `e` has this value,
   and a wrong guess of Flowtract makes a proof of normal execution impossible. A counterexample, and a postcondition that is proved while normal execution is not, rest on the guess. T sees no variable of the script but those values (`Script.Item.hides`), as in BigQuery. With INTO,
   `SET x = (T)`; for several variables a temporary table takes the result of T first, which is read once for every variable. No row gives NULL and a second row is
-  an error in both. A value of USING that is a column by itself is written so that the column has no name (`Dynamic.unnamed`), and one behind LIMIT or OFFSET as its number, with an ASSERT
+  an error in both. A value of USING that is a column or a field of a STRUCT by itself is written so that the column has no name (`Dynamic.unnamed`), and one behind LIMIT or OFFSET as its number, with an ASSERT
   that it is this number (`Dynamic.counted`). BigQuery looks at T only when it runs it, so its validity is said again as a premise (`textNote`).
 * **CREATE OR REPLACE PROCEDURE and CALL in one script.** The parser gives the statements of the body with their places in the text. A CALL becomes a DECLARE for every parameter
   (OUT: without a value), the statements of the body as they are written in the procedure, a SET of every OUT and INOUT argument to the parameter, and the end of
@@ -1200,7 +1200,7 @@ def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (P
     match Dynamic.fill (x.values.zipIdx.map fun (u, i) => (u.2.map variableKey, base ++ toString i)) .plain 0 ts with
     | none => refuse (.value "script" "EXECUTE IMMEDIATE" "parameters of the text and values of USING that do not fit" "one value for every ?, or a name for every @name")
     | some q => do
-      let q := String.ofList (if values.isEmpty then q else Dynamic.unnamed Dynamic.isOwn [false] false (Lex.lex q))
+      let q := String.ofList (if values.isEmpty then q else Dynamic.unnamed Dynamic.isOwn [false] false false (Lex.lex q))
       -- the text sees none of the variables that were there before its values
       let hides := st.known.map (·.1) ++ st.hides
       let guesses := values.zipIdx.filterMap fun (v, i) => (guessText st.texts v).map (base ++ toString i, ·)
