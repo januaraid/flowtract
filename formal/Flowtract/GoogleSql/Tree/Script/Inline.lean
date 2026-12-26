@@ -190,6 +190,11 @@ structure ScopeTemplate where
 def templateNote (name : String) : String :=
   "The function " ++ name ++ " has a parameter of ANY TYPE. Flowtract reads a call of it as the expression that the official SQL analyzer puts in the place of the call, for the types it has there. That BigQuery computes the call as this expression is not proved."
 
+/-- 意味: 関数 `fs` のうち、文 `sql` に名前の書かれたもの。呼び出しより広く、同じ名前の列も当たる。 -/
+def namedIn (fs : List ScopeTemplate) (sql : String) : List ScopeTemplate :=
+  let ts := tokensSeen sql.toList
+  fs.filter fun f => [f.name, (lastingParts? f.name).elim f.name (·.2.2)].any fun n => ts.contains (.word n.toUpper)
+
 /-- 意味: 引数の型が呼び出しで決まる関数 `name` に契約があるときに、前提として述べること。 -/
 def contractedNote (name : String) : String :=
   "The function " ++ name ++ " has a parameter of ANY TYPE, and an external contract is about it. Flowtract uses the contract and does not read the body that the script defines. Confirm outside that the body keeps the contract and that CREATE FUNCTION succeeds. Without the contract Flowtract reads the body, where it can."
@@ -265,6 +270,18 @@ where
 #guard ["(SELECT SUM(EXTRACT(YEAR FROM y)), 1 FROM UNNEST(x) AS y, UNNEST(z) WHERE y IS DISTINCT FROM NULL AND y IN (1, 2) ORDER BY 1, 2)", "EXTRACT(YEAR FROM x)",
   "(SELECT a, b FROM (SELECT 1 AS a, 2 AS b FROM UNNEST(x) u JOIN UNNEST(x) v USING (u, v)))", "(FROM UNNEST(x) y |> AGGREGATE MAX(y), MIN(y))",
   "(WITH q AS (SELECT e FROM UNNEST([1, 2]) e), r AS (SELECT e FROM q) SELECT SUM(e) FROM r, q)"].all (!readsTable ·)
+
+/-- BigQuery refuses it in every form of function (observed, 2026-12-26: "Invalid reference to system variable @@time_zone").
+
+意味: 本体の文字列が、システム変数（`@@…`）を読むこと。 -/
+def readsSystem (code : String) : Bool := go (tokensSeen code.toList)
+where
+  go : List Token → Bool
+    | .sign '@' :: .sign '@' :: _ => true
+    | _ :: ts => go ts
+    | [] => false
+
+#guard readsSystem "x || @@time_zone" && !readsSystem "CONCAT(x, '@@time_zone') -- @@time_zone"
 
 /-- 意味: 引数の型が呼び出しで決まる関数の本体 `code` を、解析器が展開できない理由と、代わりの書き方。無ければ「なし」。`params` は引数の名前。 -/
 def unexpanded? (params : List String) (code : String) : Option (String × String) :=

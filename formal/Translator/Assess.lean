@@ -90,7 +90,7 @@ def assess (inp out err : IO.FS.Stream) : IO UInt32 := do
 requests and the answers go as above, and the last line is the step `final` of `translate` or, where the collected answers give no
 translation (`Assess.collected`), `{"schema":"flowtract-translate-step/1","kind":"rounds","why":"…"}`: the shell then goes on in rounds and
 says why. `--collect` says `collected` in the place of `final`: the verifier makes the translation again from the answers. The member `used` names
-the answers the translation was made from (its `exchanges`), or, for a refusal (`Assess.refusedEarly`), those there were; the shell hands on these alone. -/
+the answers the translation was made from (its `exchanges`), or, for a refusal (`Assess.refusedEarly`), those it rests on; the shell hands on these alone. -/
 
 def roundsJ (why : String) : Lean.Json :=
   .mkObj [("schema", "flowtract-translate-step/1"), ("kind", "rounds"), ("why", .str why)]
@@ -101,10 +101,12 @@ partial def converseLoop (sha : ByteArray → String) (inp out err : IO.FS.Strea
   let target := s.base.target.getD i.target
   let ended (o : StepOutput) (used : List String) : Lean.Json :=
     (if whole then stepJ o else .mkObj [("schema", "flowtract-translate-step/1"), ("kind", "collected")]).setObjVal! "used" (.arr (used.map .str).toArray)
-  if let r :: _ := s.obstructed target then
-    let answers := s.forTarget target
-    if let some o := Assess.refusedEarly sha i answers then
-      say (ended o (answers.map (·.id)))
+  let obstructed := s.obstructed target
+  if let r :: _ := obstructed then
+    let ids := (Assess.answersFor s.pool (obstructed.map (·.name))).map (·.id)
+    let (rest, held) := (s.forTarget target).partition fun a => ids.contains a.id
+    if let some (o, used) := Assess.refusedEarly sha i s.asked held rest then
+      say (ended o (used.map (·.id)))
       return 0
     say (roundsJ ("the node " ++ r.name ++ " has an obstacle" ++ (match r.obstacles with | o :: _ => ": " ++ o.detail | [] => "")))
     return 0

@@ -1,5 +1,4 @@
 import Flowtract.GoogleSql.Tree.Script.VariablesScript
-import Flowtract.GoogleSql.Tree.Script.Number
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Undone — what ROLLBACK puts back
@@ -56,7 +55,7 @@ theorem Saved.fineB_ok {ss : List Saved} (h : Saved.fineB ss = true) : Saved.Fin
 
 /-- 意味: 文が書くか消すテーブル。変数に値を入れる文では、変数のテーブル。 -/
 def Original.touches : Original → List String
-  | .set a => a.tables
+  | .set a | .setIf _ a => a.tables
   | .other c => c.writes ++ c.dropped
 
 /-- 意味: `ss` を元に戻すトランザクションの中で、受け入れる文であること。書くか消すのは、元に戻すテーブルか、変数のテーブルだけである。 -/
@@ -66,40 +65,6 @@ def Original.undoable (ss : List Saved) (w : Original) : Bool := w.touches.all f
 def Target.Holds (T : Tables) (t : Target) (K : List (List Value)) : Prop := ∃ M : Meaning, Put t.types (Stmt.Ev M T t.all) (.ok K)
 
 variable {M : Meaning} {T : Tables} {t : Target}
-
-theorem all_types : t.all.types = t.types := by
-  unfold Stmt.types Target.all Target.types; simp [List.filterMap_map, Function.comp_def]
-
-/-- Reading a whole table looks at nothing but this table, and asks for no function. -/
-theorem all_same {M' : Meaning} {T' : Tables} (h : ∀ r, T t.name r ↔ T' t.name r) {res} (he : Stmt.Ev M T t.all res) : Stmt.Ev M' T' t.all res := by
-  have key : ∀ {res}, Scan.Ev M (.mk T []) .empty t.scan res → Scan.Ev M' (.mk T' []) .empty t.scan res := by
-    intro res h1
-    cases h1 with
-    | table h2 h3 h4 => exact .table ((h _).1 h2) h3 h4
-    | tableErr h2 => exact .tableErr ((h _).1 h2)
-    | input hm _ => simp [Target.scan, Scan.inputs] at hm
-  cases he with
-  | rows h1 h2 h3 => exact .rows (key h1) h2 h3
-  | err h1 => exact .err (key h1)
-
-/-- Rows that were written are read as they are. -/
-theorem all_of {K : List (List Value)} (ha : AllKept t.cols) (hi : t.ids.Nodup) (hT : ∀ r, T t.name r ↔ r = .ok (K.map store))
-    (hK : ∀ r ∈ K, r.length = t.cols.length ∧ Core.Row.write r t.types = some r) : Put t.types (Stmt.Ev M T t.all) (.ok K) := by
-  have h1 : ∀ r ∈ K, (Head.at ⟨t.cols, false, []⟩ (List.range t.cols.length)).mapM (store r) = some (id r) := fun r hr => by
-    rw [at_all ha, ← (hK r hr).1]; exact store_range
-  have h2 : (⟨t.cols, false, []⟩ : Head).ids = t.ids := by
-    unfold Head.ids Head.cols kept Target.ids; rw [List.filter_eq_self.2 ha]
-  refine ⟨.ok K, .rows (l := K.map fun r => .of t.ids r) ?_ ?_ (.refl _), ?_⟩
-  · have := (stored_ok (M := M) (x := .mk T []) (o := .empty) (h := ⟨t.cols, false, []⟩) (a := "") (is := List.range t.cols.length) hT h1
-      (l := K.map fun r => .of t.ids r)).2 (by rw [h2]; exact .refl _)
-    exact this
-  · rw [List.mapM_map]
-    refine mapM_id fun r hr => ?_
-    simp only [Function.comp, Target.all, List.map_map]
-    exact vals_of hi (by simpa [Target.ids] using (hK r hr).1.symm)
-  · show _ = stored _ _
-    unfold stored writeAll
-    rw [mapM_id fun r hr => (hK r hr).2]
 
 /-- What was read of a table can be read again. -/
 theorem holds_written {K : List (List Value)} (h : t.Holds T K) :
@@ -176,7 +141,8 @@ theorem step_untouched {E : String → Option Bool} {τ : VarTypes} {st st' : St
     refine lookup_past fun e he hx => h ?_
     rw [← hx]; exact (List.of_mem_zip he).1
   cases h with
-  | set => exact key hn
+  | set | setShut => exact key hn
+  | setOpen _ _ h => cases h with | set => exact key hn
   | other h =>
     simp only [Original.touches, List.mem_append, not_or] at hn
     cases h with

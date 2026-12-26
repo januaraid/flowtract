@@ -14,7 +14,6 @@ import Flowtract.GoogleSql.Tree.Script.Undone
 import Flowtract.GoogleSql.Tree.Script.AimShape
 import Flowtract.GoogleSql.Tree.Script.Rounds
 import Flowtract.GoogleSql.Tree.Script.Inner
-import Flowtract.GoogleSql.Tree.Script.Branches
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -399,7 +398,7 @@ def ScopeTable.msg (t : ScopeTable) (inCatalog : String) : Msg :=
 def ScopeVar.msg (v : ScopeVar) : Msg :=
   .mk "googlesql.SimpleConstantProto" [("name_path", [.str v.name]), ("type", [.msg (ty.write v.type)])]
 
-/-- 意味: カタログに、見えるテーブルと変数と関数を加える。名前が 3 つの部分から成るテーブルと関数は、`Analyzer.catalog` と同じ 2 つの書き方で引ける。 -/
+/-- 意味: カタログに、見えるテーブルと変数と関数を加える。名前が 3 つの部分から成るテーブルと関数は、`Analyzer.catalog` と同じ 2 つの書き方で引ける。関数は、`` `p.d`.f `` の書き方でも引ける。 -/
 def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
   let cat := s.tables.foldl (fun c t =>
     let c := catalogWith "table" (t.msg t.name) [] c
@@ -408,7 +407,7 @@ def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
     | none => c) cat
   let cat := s.funs.foldl (fun c f =>
     match lastingParts? f.name with
-    | some (p, d, n) => catalogWith "custom_function" (f.msg n (routineGroup p d)) [p, d] c
+    | some (p, d, n) => catalogWith "custom_function" (f.msg n (routineGroup p d)) [p ++ "." ++ d] (catalogWith "custom_function" (f.msg n (routineGroup p d)) [p, d] c)
     | none => c) cat
   match cat with
   | .mk t fs => .mk t (addField "custom_function" (s.funs.map fun f => .msg f.msg) (addField "constant" ((s.vars.filter (·.name != zoneVariable)).map fun v => .msg v.msg) fs))
@@ -925,7 +924,7 @@ def createEmpty (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
 
 /-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. -/
 abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Unit × String × Option String ×
-  Option Kept × Option Unit × Option Unit × Option Unit
+  Option Kept × List RawOption × Option Unit × Option Unit × Option Unit
 
 def functionRule : Rule Msg RawFunction :=
   message "ResolvedCreateFunctionStmtProto"
@@ -934,7 +933,7 @@ def functionRule : Rule Msg RawFunction :=
       (fOpt _ "has_explicit_return_type").andThen (Rule.opt (vBool "ResolvedCreateFunctionStmtProto" "has_explicit_return_type")) **
       fMsg _ "return_type" ty ** fTexts _ "argument_name_list" ** fMsg _ "signature" keepAll ** fIdle _ "is_aggregate" (.bool false) **
       fStr _ "language" ** (fOpt _ "code").andThen (Rule.opt (vStr "ResolvedCreateFunctionStmtProto" "code")) **
-      fMsg? _ "function_expression" keepAll ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
+      fMsg? _ "function_expression" keepAll ** fMsgs _ "option_list" optionRule ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
       fIdle _ "determinism_level" (.enum "DETERMINISM_UNSPECIFIED") ** fIdle _ "is_remote" (.bool false))
 
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
@@ -1649,8 +1648,13 @@ external contract, the contract is used and the body is not read (`Script.Item.r
 
 意味: CREATE FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, _) := f
+  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, options, _) := f
   let name := pathName path
+  if language = "SQL" && (code.map readsSystem).getD false then
+    notCovered "CREATE FUNCTION" ("a system variable (@@…) in the body of " ++ name ++ "; BigQuery does not allow it either") "the value as an argument of the function"
+  -- the body of a function in another language is not read, so that a contract answers for its options too
+  if let some o := options.find? (fun o => language == "SQL" && o.2.1 != "description") then
+    notCovered "CREATE FUNCTION" ("the option " ++ o.2.1 ++ " of the function " ++ name) "the option description"
   let lasting := scope != "CREATE_TEMP"
   if lasting && (scope != "CREATE_DEFAULT_SCOPE" || (lastingParts? name).isNone) then
     notCovered "CREATE FUNCTION" ("the function " ++ name) "CREATE TEMP FUNCTION, or a function named project.dataset.name"
@@ -2424,15 +2428,6 @@ def hidesFlag (m : Msg) : Bool :=
     | some [.str n] => Dynamic.isOwn (variableKey n)
     | _ => false) m != 0
 
-/-- 意味: 文の並び `cs` を、変数 `n` が TRUE のときだけ行うようにしたもの。行を変える文と、その前に置いた問い合わせだけが、この形になる。 -/
-def Scope.branch (s : Scope) (n : String) (cs : List Command) : V (List Command) :=
-  match s.var? n with
-  | some v =>
-    if v.type ≠ Build.boolT then refuse (.inconsistent "script" "a condition that is no BOOL")
-    else if cs.all (fun | .dml .. | .query .. => true | _ => false) then .ok (cs.map (.gated v.table))
-    else refuse (.inconsistent "script" "a condition of a statement that changes no rows")
-  | none => refuse (.inconsistent "script" "a condition without a value")
-
 /-- The value of a column's default is computed by the statement that uses it, in the zone that holds there.
 
 意味: 分かっている既定の値のうち、既定のタイムゾーンによりうるものを、分からないものにする。 -/
@@ -2547,7 +2542,7 @@ def Scope.await (s : Scope) (k n : Nat) (q : Stmt) : V Scope :=
       | some r => .ok { s with awaited := some r }
 
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
-テーブルを返す。 -/
+テーブルを返す。文に付く条件（`Script.Item.gate`）は、まだ付いていない（`Script.Item.behind`）。 -/
 def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V (RawStmt × List (Col × String))) : V (List Original × Scope) :=
   match it.kind with
   | .declare names false =>
@@ -2571,9 +2566,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
   | .statement _ => do
     let (r, joined) ← read m
     let x ← r.commands s it.place joined
-    match it.gate with
-    | some n => .ok ((← s.branch n x.1).map .other, x.2)
-    | none => .ok (x.1.map .other, x.2)
+    .ok (x.1.map .other, x.2)
   | .declare names true => do s.setOf true names (← (← (← read m).1.asQuery).measured names.length)
   | .set name => do s.setOf false [name] (← (← (← read m).1.asQuery).measured 1)
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← (← read m).1.asQuery).measured 1))
@@ -2582,14 +2575,38 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
     if q.picks place then s.setOf false [name] q else
       notCovered "EXECUTE IMMEDIATE" "INTO with a value of a type without values in the formal model, or a query that was read in another form than the one that was written" "a query whose columns have other types"
 
+/-- 意味: 代入 `a` の変数のどれにも NULL を入れる代入。 -/
+def Assign.blank (a : Assign) : Assign := ⟨a.tables, a.cols, a.cols.map (nullOf ·.type), .singleRow ⟨[], false, []⟩⟩
+
+/-- **What a statement in a branch does.** Its condition stands in a variable. Where the variable is not TRUE, no part of the statement is computed and nothing is changed, so a
+subquery reads no row there and nothing can fail.
+
+意味: 文 `it` を読んだ、条件の付いていない並び `os` に、条件を付けたもの。条件の変数が TRUE でない実行では、どの部分も計算しない。条件の下で宣言する変数は、まず NULL になり、条件が
+TRUE のときだけ、書かれた値になる。行わないことにできない文は断る。 -/
+def Script.Item.behind (s : Scope) (it : Script.Item) (os : List Original) : V (List Original) :=
+  match it.gate with
+  | none => .ok os
+  | some n => match s.var? n with
+    | none => refuse (.inconsistent "script" "a condition without a value")
+    | some v =>
+      if v.type ≠ Build.boolT then refuse (.inconsistent "script" "a condition that is no BOOL")
+      else if os.all (·.gates) = false then
+        refuse (.value "script" "IF or CASE" "a statement that is run on some paths only and does more than change rows, set variables or check a condition" statementsBehind)
+      else match it.kind with
+        | .declare _ false => .ok os
+        | .declare _ true => .ok (os.flatMap fun
+          | .set a => [.set a.blank, .setIf v.table a]
+          | o => [o.under v.table])
+        | _ => .ok (os.map (·.under v.table))
+
 /-- 意味: 文の並びから、行を変える文の前に置いた、落とす行の上の計算（`Target.beside`）を除いたもの。 -/
 def withoutBeside (os : List Original) : List Original :=
-  if os.any (fun | .other (.dml ..) | .other (.gated _ (.dml ..)) => true | _ => false) then os.filter (!·.made) else os
+  if os.any (fun | .other (.dml ..) => true | _ => false) then os.filter (!·.made) else os
 
 /-- **The statement as it is written, with its variables.**
 
-意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。
-`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。 -/
+意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。文に付く条件
+は、まだ付いていない。`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。 -/
 def Script.Item.original (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
   let x ← it.steps s m fun m => ((rawRule env.withVariables).parse (s.withCalls env (unplaced (s.placed it.sql m))).1).map (·, [])
   let ds ← mapV (·.definition env) (s.withCalls env (unplaced (s.placed it.sql m))).2
@@ -2630,45 +2647,35 @@ def Scope.rewritten (s s' : Scope) (hides : List String) (ds : List (String × F
 /-- 意味: 文 `it` が、Flowtract が条件のために書いたものなら、変数を残したまま読んだ文の並び `os` が、その役目のとおりの形の 1 文であること。 -/
 def Script.Item.aimed (s : Scope) (it : Script.Item) (os : List Original) : Bool :=
   it.aim.all fun a => (a.named fun n => (s.var? n).map (·.table)).any fun a => match os with
-    | [o] => a.fits (typesOf s.types) o
+    | [o] => (o.aimed a).isSome
     | _ => false
 
-/-- 意味: すぐ前の文が FOR の問い合わせなら、変数を残したまま読んだ文の並び `os` が、その回の行の定数を変数に入れるだけの 1 文であること。条件の下の FOR では、条件の付いた部分を除いて比べる。 -/
-def Script.Item.follows (s : Scope) (it : Script.Item) (os : List Original) : Bool :=
+/-- 意味: すぐ前の文が FOR の問い合わせなら、変数を残したまま読んだ文の並び `os` が、その回の行の定数を変数に入れるだけの 1 文であること。 -/
+def Script.Item.follows (s : Scope) (os : List Original) : Bool :=
   s.awaited.all fun r => match os with
-    | [o] =>
-      let bare : Option Original := match it.aim.bind (fun a => a.named fun n => (s.var? n).map (·.table)) with
-        | some (.value g none) => o.unguarded g none
-        | _ => some o
-      (bare.bind Original.round).any (·.same checkDepth r)
+    | [o] => o.round.any (·.same checkDepth r)
     | _ => false
 
 /-- 意味: 文の答え `m` が作った関数が、どれも、書かれた本体の中の呼び出しを、呼ばれる関数の本体に置き換えただけのものであることの検査。`s` は文の前に、`s'` は後に見えるもの。 -/
 def Scope.innerB (env : Env) (s s' : Scope) (m : Msg) : Bool :=
   s'.funs.all fun f => decide (f ∈ s.funs) || (functionBody? (s.withCalls env m).1).any fun b => f.innerB env env.withVariables checkDepth b (s.withCalls env m).2
 
-/-- 意味: 一部の道でだけ実行する文 `it` が、実行しない道でも失敗しうること。`os` は、変数と関数の呼び出しを残したままの文、`ds` は、呼ぶ関数の定義。文ごと行わないことにする文
-（`Script.Item.gate`）は、実行しない道では何も計算しないので、当たらない。 -/
-def Script.Item.exposed (env : Env) (it : Script.Item) (os : List Original) (ds : List (String × FunDef)) : Bool :=
-  it.guarded && it.gate.isNone && !(os.all (·.whole env.outside) && ds.all (·.2.body.whole env.outside))
-
-/-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。一部の道でだけ値の要る文は、選ばれない側に失敗しうる部分があれば断る（`Script.Item.exposed`）。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
+/-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。一部の道でだけ実行する文には、条件が付く（`Script.Item.behind`）。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
   let x ← it.steps s m (it.raw env s)
   let os ← it.original env s m
-  if it.exposed env os.1 os.2 then
-    refuse (.value "script" "IF or CASE" "a subquery, a call of a function that a contract answers, or a computed argument of a temporary function or computed variable of WITH that is read more than once or only inside IF, CASE, AND and the like, in the value of a DECLARE or SET or in a condition that is run on some paths only"
-      "an expression without them; a computed argument or variable of WITH can get a SET of its own before it, also in the same branch (SET t = k + 1; SET v = f(t)); a subquery or a call that a contract answers can be computed into a variable before the IF, where it can be computed on every path")
-  if s.rewritten x.2 it.hides os.2 os.1 x.1 = false then
+  let bs ← it.behind s x.1
+  let ws ← it.behind s os.1
+  if s.rewritten x.2 it.hides os.2 ws bs = false then
     notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly" "values computed into variables of their own before the statement"
-  let cs := x.1.map Original.command
+  let cs := bs.map Original.command
   -- no part of this statement is taken for a part of the next one
   if Script.closed cs = false then refuse (.inconsistent "script" "a query that stands beside no statement")
   if it.aimed s os.1 = false then refuse (.inconsistent "script" "a statement written for a condition")
   if s.innerB env x.2 (unplaced (s.placed it.sql m)) = false then
     notCovered "CREATE FUNCTION" "a body in which Flowtract cannot confirm that it replaced the calls of other functions correctly" "a body without these calls, or with every argument that can fail used once"
-  if it.follows s os.1 = false then
+  if Script.Item.follows s os.1 = false then
     refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
   .ok (cs, x.2)
 
@@ -2691,8 +2698,7 @@ def Scope.shortLived (s : Scope) (m : Msg) : List ReadRefusal :=
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
-既定が UTC であるという前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。式の一部を変数の値によって計算したり
-しなかったりする文は、`Script.Item.exposed` なら断る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
+既定が UTC であるという前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
@@ -2716,7 +2722,9 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
           notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones it.sql m ++
-            (after.templates.filter fun f => !s.templates.any (·.name == f.name)).map fun f => if contracted f then contractedNote f.name else templateNote f.name
+            (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
+              | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
+              | made => (made.filter contracted).map (contractedNote ·.name))
           templates := after.templates.filter (!contracted ·)
           folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded })
 
@@ -2730,34 +2738,58 @@ theorem refuse_passed {c : Prop} [Decidable c] {α β : Type} {r : ReadRefusal} 
 
 /-- Everything that a statement which was read has passed.
 
-意味: 読めた文 `it` について確かめてあること。`os` は、変数と関数の呼び出しを残したままの文、`ds` は、呼ぶ関数の定義、`z` は、文がすることと、次の文の前に見えるもの。 -/
-structure Script.Item.Passed (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (os : List Original) (ds : List (String × FunDef)) (z : List Original × Scope) : Prop where
-  steps : it.steps s m (it.raw env s) = .ok z
+意味: 読めた文 `it` について確かめてあること。`os` は、変数と関数の呼び出しを残し、条件をまだ付けていない文、`ds` は、呼ぶ関数の定義、`raw` は、書き直した文で、条件をまだ付けて
+いないもの、`ws` は、`os` に条件を付けたもの、`z` は、文がすることと、次の文の前に見えるもの。 -/
+structure Script.Item.Passed (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (os : List Original) (ds : List (String × FunDef)) (raw ws : List Original) (z : List Original × Scope) : Prop where
+  steps : it.steps s m (it.raw env s) = .ok (raw, z.2)
   original : it.original env s m = .ok (os, ds)
-  covered : it.exposed env os ds = false
-  rewritten : s.rewritten z.2 it.hides ds os z.1 = true
+  behind : it.behind s raw = .ok z.1
+  gated : it.behind s os = .ok ws
+  rewritten : s.rewritten z.2 it.hides ds ws z.1 = true
   closed : Script.closed (z.1.map Original.command) = true
   aimed : it.aimed s os = true
   inner : s.innerB env z.2 (unplaced (s.placed it.sql m)) = true
-  follows : it.follows s os = true
+  follows : Script.Item.follows s os = true
+
+/-- A condition leaves a statement that does nothing as it is, and takes no statement away. -/
+theorem behind_nil {s : Scope} {it : Script.Item} {os : List Original} (h : it.behind s os = .ok []) : os = [] := by
+  unfold Script.Item.behind at h
+  split at h
+  · cases h; rfl
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h; rfl
+  · cases os with
+    | nil => rfl
+    | cons o os =>
+      have h := Except.ok.inj h
+      rw [List.flatMap_cons, List.append_eq_nil_iff] at h
+      cases o <;> cases h.1
+  · exact List.map_eq_nil_iff.1 (Except.ok.inj h)
 
 theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : List Command × Scope} (h : it.effect env s m = .ok y) :
-    ∃ os ds z, it.Passed env s m os ds z ∧ y = (z.1.map Original.command, z.2) := by
+    ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ y = (z.1.map Original.command, z.2) := by
   unfold Script.Item.effect at h
-  obtain ⟨z, h1, h⟩ := bind_ok.1 h
+  obtain ⟨⟨raw, s'⟩, h1, h⟩ := bind_ok.1 h
   obtain ⟨⟨os, ds⟩, h2, h⟩ := bind_ok.1 h
-  obtain ⟨c1, h⟩ := refuse_passed h
+  obtain ⟨bs, h3, h⟩ := bind_ok.1 h
+  obtain ⟨ws, h4, h⟩ := bind_ok.1 h
   obtain ⟨c2, h⟩ := refuse_passed h
   obtain ⟨c3, h⟩ := refuse_passed h
   obtain ⟨c4, h⟩ := refuse_passed h
   obtain ⟨c5, h⟩ := refuse_passed h
   obtain ⟨c6, h⟩ := refuse_passed h
-  exact ⟨os, ds, z, ⟨h1, h2, Bool.eq_false_iff.2 c1, Bool.not_eq_false _ ▸ c2, Bool.not_eq_false _ ▸ c3, Bool.not_eq_false _ ▸ c4, Bool.not_eq_false _ ▸ c5,
+  exact ⟨os, ds, raw, ws, (bs, s'), ⟨h1, h2, h3, h4, Bool.not_eq_false _ ▸ c2, Bool.not_eq_false _ ▸ c3, Bool.not_eq_false _ ▸ c4, Bool.not_eq_false _ ▸ c5,
     Bool.not_eq_false _ ▸ c6⟩, (Except.ok.inj h).symm⟩
 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ os ds z, it.Passed env s m os ds z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
+    ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
       within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
@@ -2768,13 +2800,13 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
   split at h
   · cases h
   obtain ⟨y, h1, h2⟩ := bind_ok.1 h
-  obtain ⟨os, ds, z, h3, rfl⟩ := effect_passed h1
+  obtain ⟨os, ds, raw, ws, z, h3, rfl⟩ := effect_passed h1
   split at h2
   · cases h2
   cases h2
-  exact ⟨os, ds, z, h3, _, _, _, _, _, fun t ht => by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inl ht)))), fun _ h => (List.mem_filter.1 h).1, rfl⟩
+  exact ⟨os, ds, raw, ws, z, h3, _, _, _, _, _, fun t ht => by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inl ht)))), fun _ h => (List.mem_filter.1 h).1, rfl⟩
 
-/-- 題名: 読めた文は、変数と関数の呼び出しを残したままの文の、変数を読む所と呼び出しだけを書き直したものだと確かめてある。手続きの本体の文は、呼び出し側の変数を読んでいない
+/-- 題名: 読めた文は、変数と関数の呼び出しを残したままの文に、IF や CASE の分岐の中なら条件を付けたものの、変数を読む所と呼び出しだけを書き直したものだと確かめてある。手続きの本体の文は、呼び出し側の変数を読んでいない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -2783,9 +2815,9 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ os ds bs, it.original env s m = .ok (os, ds) ∧ s.rewritten x.2 it.hides ds os bs = true ∧ x.1 = bs.map Original.command := by
-  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
-  refine ⟨os, ds, z.1, p.original, ?_, rfl⟩
+    ∃ os ds ws bs, it.original env s m = .ok (os, ds) ∧ it.behind s os = .ok ws ∧ s.rewritten x.2 it.hides ds ws bs = true ∧ x.1 = bs.map Original.command := by
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  refine ⟨os, ds, ws, z.1, p.original, p.gated, ?_, rfl⟩
   have h1 := p.rewritten
   unfold Scope.rewritten Scope.types at h1 ⊢
   rwa [← Scope.unzoned_vars z.2] at h1
@@ -2803,7 +2835,7 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
 theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {f : ScopeFun} (h : it.read env s m = .ok x) (hf : f ∈ x.2.funs) (hn : f ∉ s.funs) :
     ∃ kept, functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept ∧
       f.Follows env env.withVariables kept (s.withCalls env (unplaced (s.placed it.sql m))).2 := by
-  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h7 := p.inner
   have e : z.2.unzoned.funs = z.2.funs := by simp only [Scope.unzoned]; split <;> rfl
   have h8 := List.all_eq_true.1 h7 f (e ▸ hf)
@@ -2818,7 +2850,7 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
     rw [h9] at h8
     exact ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
 
-/-- 題名: 条件か RAISE のために Flowtract が書いた文と、条件の下で変数に値を入れる文は、読めたなら、その役目のとおりの形の 1 つの文だと確かめてある
+/-- 題名: 条件か RAISE のために Flowtract が書いた文は、読めたなら、その役目のとおりの形の 1 つの文だと確かめてある
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -2828,8 +2860,8 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
 * `x` — 文がすることと、次の文の前に見えるもの
 * `a` — 文の役目 -/
 theorem item_aimed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {a : Aim} (h : it.read env s m = .ok x) (ha : it.aim = some a) :
-    ∃ o ds b, it.original env s m = .ok ([o], ds) ∧ a.named (fun n => (s.var? n).map (·.table)) = some b ∧ b.fits (typesOf s.types) o = true := by
-  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+    ∃ o ds b, it.original env s m = .ok ([o], ds) ∧ a.named (fun n => (s.var? n).map (·.table)) = some b ∧ (o.aimed b).isSome = true := by
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h5 := p.original
   have h7 := p.aimed
   simp only [Script.Item.aimed, ha, Option.all_some] at h7
@@ -2853,35 +2885,8 @@ theorem item_aimed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) : Script.closed x.1 = true := by
-  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact p.closed
-
-/-- **What the check of a statement in a branch gives.** `M`: any meaning of the functions in which only calls that `env.outside` names are external.
-
-題名: IF や CASE の分岐の中の、変数に値を入れる文と、条件を確かめる文を、分岐を通らない実行でも計算するとき、選ばれない側は、エラーも値も加えない。許される結果は、分岐の変数の値が選ぶ側だけを計算した結果とちょうど同じである
-
-述べていないこと:
-* 変数を変数のテーブルの読み取りに書き直した文が、書き直す前の文より多くの結果を許さないこと。この定理は、変数を残したままの文についてのものである。
-* 条件が変数でない IF のこと。
-* 選ばれない側に書かれた値が、文を実行しなかったときの値（SET では変数の前の値、DECLARE では NULL、条件では TRUE か FALSE）であること。分岐の中の RAISE（`ASSERT NOT` 変数）のこと。
-* 呼ばれる関数の本体のこと。本体も同じ規則で確かめて、当たれば断るが、この定理には現れない。
-
-変数:
-* `env` — 読み取りが木の外に尋ねること
-* `s` — 文の前に見えるもの
-* `it` — 文。例: `IF k > 0 THEN SET q = DIV(10, k); END IF` の中の SET
-* `m` — 解析器の答え
-* `x` — 文がすることと、次の文の前に見えるもの -/
-theorem item_branches {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x)
-    (hg : it.guarded = true) (hn : it.gate = none) :
-    ∃ os ds, it.original env s m = .ok (os, ds) ∧ ∀ w ∈ os, ∃ es, w.values? = some es ∧ ∀ e ∈ es, ∀ (M : Meaning) (V : Values),
-      (∀ f, M.apart f → env.outside f.name f.sig = true) → e.Chosen M V := by
-  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
-  have h7 := p.covered
-  simp only [Script.Item.exposed, hg, hn, Option.isNone_none, Bool.true_and, Bool.not_eq_false', Bool.and_eq_true, List.all_eq_true] at h7
-  refine ⟨os, ds, p.original, fun w hw => ?_⟩
-  obtain ⟨es, h8, h9⟩ := Original.whole_values (h7.1 w hw)
-  exact ⟨es, h8, fun e he M V hM => Expr.whole_chosen hM (h9 e he)⟩
 
 /-- 題名: スクリプトの読めた文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
 
