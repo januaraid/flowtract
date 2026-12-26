@@ -423,7 +423,8 @@ structure Done where
   assumed : List (String × Bool) := []
   kinds : List (String × String) := []
   replaced : List (String × Option GoogleSql.Tree.SplitForm) := []
-  made : List String := []
+  made : List String
+  answered : List String
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -653,6 +654,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
+                          made := [], answered := []
                           notes := GoogleSql.Tree.environmentNotes x.sql m ++ D.env.claims m ++ externalNotes x.node
                           plain := if rewrites x.node tables s then some q else none } cols
           [exchange sha x.request x.payload, exchange sha r payload])
@@ -939,7 +941,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, notes.eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -1203,7 +1205,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
@@ -1598,6 +1600,16 @@ def takenFault? (done : List Done) : Option (String × String × String) :=
 def takenPremises (done : List Done) : List (String × String) :=
   done.flatMap fun d => (d.assumed.filter fun s => !done.any (·.makes s.1)).map fun s => (d.raw.name, takenNote s.1 s.2)
 
+/-- 意味: 計算できない文字列の EXECUTE IMMEDIATE に契約が答えるノードがあり、パイプラインが関数か手続き `made` を作るときの、外部で確認する前提の文。 -/
+def textCallsNote (made : List String) : String :=
+  "The text of an EXECUTE IMMEDIATE that this node runs is not known, and a contract states what it does. The pipeline makes these functions and procedures itself: [" ++
+    ", ".intercalate made ++ "]. Confirm outside that the text calls none of them, or that the contract is right although it does."
+
+/-- 意味: 契約が、書かれたままの EXECUTE IMMEDIATE の文に答えるノードについての前提（`textCallsNote`）。閉包が関数も手続きも作らなければ無い。 -/
+def textPremises (done : List Done) : List (String × String) :=
+  let made := (done.flatMap (·.made)).eraseDups
+  if made.isEmpty then [] else (done.filter (·.answered.any isText)).map fun d => (d.raw.name, textCallsNote made)
+
 /-- **Nothing that a copy takes over is left unsaid.**
 
 題名: LIKE、COPY、CLONE の元のうちスクリプトから見えないものは、引き継ぐものが無いと分かっている、パイプラインのノードのテーブルか、それが前提として挙がっているテーブルである
@@ -1658,7 +1670,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ takenPremises p.done
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ textPremises p.done)
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
@@ -2137,41 +2149,41 @@ theorem split_sound {drops : Bool} {done : List Done} (h : splitFault? drops don
 
 /-! ### A contract never stands in the place of a definition -/
 
-/-- 意味: 契約が述べる名前。関数と、効果を述べるなら、その手続き。 -/
-def ContractDecl.about (c : ContractDecl) : List String := c.callee.fn :: c.procedure?.toList
+/-- 意味: 閉包で、契約が答えたものの名前。呼び出しを契約が受けた関数と、契約の述べる効果で置き換えた処理（`Done.answered`）。 -/
+def answeredBy (cs : List ContractDecl) (done : List Done) : List String :=
+  (usedContracts cs done).map (·.callee.fn) ++ done.flatMap (·.answered)
 
-/-- 意味: 閉包の呼ぶ契約の述べるものが、閉包のどれかのノードが定義し、Flowtract が本体を読む関数か手続きでありうるために、変換を断る理由（ノード、見出し、文）。
+/-- 意味: 契約が答えたものが、閉包のどれかのノードが定義するもの（`Done.made`）でありうるために、変換を断る理由（ノード、見出し、文）。
 無ければ「なし」。`cs` は、プロジェクトの契約。 -/
 def twofoldFault? (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
-  (usedContracts cs done).findSome? fun c => done.findSome? fun d => (d.made.find? fun f => c.about.any (GoogleSql.mayName · f)).map fun f =>
-    (d.raw.name, "external contract", "of " ++ ", ".intercalate c.about ++ ": the statements of this node define " ++ f ++
-      ", and Flowtract reads the definition, so that a contract cannot stand in its place. For a function, remove the contract and write its full name in the call. For a procedure, make it in the script that calls it, under the name of the call")
+  (answeredBy cs done).findSome? fun n => done.findSome? fun d => (d.made.find? fun f => GoogleSql.mayName n f).map fun f =>
+    (d.raw.name, "external contract", "of " ++ n ++ ": the statements of this node define " ++ f ++
+      ", so that a contract cannot stand in its place. For a function, remove the contract, write its full name in the call, and put its definition in an operation that does nothing but define functions; a definition in a hook or beside other statements is not known to other nodes. For a procedure, make it in the script that calls it, under the name of the call")
 
-/-- **A call that a contract answers is of a function that no statement of the closure defines.** The names are compared for every default project, because
-no artifact says which project runs the statements.
+/-- **What a contract answers is made by no statement of the closure.** The names are compared for every default project, because no artifact says which
+project runs the statements. Nothing is asked of the form of a name: `answered` has the names as the contracts are looked up by (`Tree.effectPieces_declared`).
 
-題名: 契約が答える呼び出しの関数と、契約が効果を述べる手続きは、既定のプロジェクトが何であっても、閉包のどの文が定義するもの（Flowtract が本体を読むもの）とも違う
+題名: 契約が答えた関数の呼び出しと、契約の効果で置き換えた手続きの呼び出しは、既定のプロジェクトが何であっても、閉包のどの文が定義するもの（本体を読める関数と、手続き）とも違う
 
 述べていないこと: 本体を読めない関数（SQL でない言語、本体の中の問い合わせ）と同じ関数の契約があること。その定義が契約を満たすことは、契約の前提として、
-外部で確認する。閉包の外の操作が、同じ名前の関数を作ること。それは警告が挙げる（`Adapter.strayWarnings`）。
+外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`Adapter.strayWarnings`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
+呼ぶこと（`textPremises`）。
 
 変数:
 * `cs` — プロジェクトの契約
 * `done` — 読み終えたノードのすべて
-* `e` — 契約の関数を呼ぶノード
-* `c` — その契約
-* `n` — 契約の述べる名前。例: `mart.f`
 * `d` — 関数か手続きを定義するノード
 * `f` — その名前。例: `p.mart.f`
 * `p`、`q` — それぞれの文を実行するプロジェクト -/
-theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldFault? cs done = none) {e : Done} (he : e ∈ done) {c : ContractDecl}
-    (hc : c ∈ cs) (hu : c.callee ∈ e.calls) {n : String} (hn : n ∈ c.about) {d : Done} (hd : d ∈ done) {f : String} (hf : f ∈ d.made) (p q : String) :
-    GoogleSql.resolved p n ≠ GoogleSql.resolved q f := by
-  intro he'
-  have hm : c ∈ usedContracts cs done := List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩
-  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h c hm) d hd
-  have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf
-  exact h2 (List.any_eq_true.2 ⟨n, hn, GoogleSql.mayName_iff.2 ⟨p, q, he'⟩⟩)
+theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldFault? cs done = none) {d : Done} (hd : d ∈ done) {f : String} (hf : f ∈ d.made)
+    (p q : String) :
+    (∀ c ∈ cs, ∀ e ∈ done, c.callee ∈ e.calls → GoogleSql.resolved p c.callee.fn ≠ GoogleSql.resolved q f) ∧
+    ∀ e ∈ done, ∀ n ∈ e.answered, GoogleSql.resolved p n ≠ GoogleSql.resolved q f := by
+  have key : ∀ n ∈ answeredBy cs done, GoogleSql.resolved p n ≠ GoogleSql.resolved q f := fun n hn he => by
+    have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h n hn) d hd
+    exact List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf (GoogleSql.mayName_iff.2 ⟨p, q, he⟩)
+  exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
+    fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/

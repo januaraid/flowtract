@@ -11,9 +11,16 @@ because every use of this comparison is a refusal or a warning, never an accepta
 
 namespace Flowtract.GoogleSql
 
-/-- 意味: 名前を `.` で分けた部分。小文字にする。例: `` p.Mart.f `` では `p`、`mart`、`f`。 -/
+/-- 意味: プロジェクト、データセット、名前に分けたもの。プロジェクトの名前は `.` を含みうる（ドメインの付いたプロジェクト `example.com:shop`）ので、
+後ろの 2 つより前のすべてを、プロジェクトとする。 -/
+def grouped (l : List String) : List String := match l.reverse with
+  | n :: d :: p :: ps => [".".intercalate (p :: ps).reverse, d, n]
+  | _ => l
+
+/-- 意味: 名前を、プロジェクト、データセット、名前に分けた部分。小文字にする。どの文字を含むかは調べない。
+例: `` p.Mart.f `` では `p`、`mart`、`f`。`` example.com:shop.mart.2_load `` では `example.com:shop`、`mart`、`2_load`。 -/
 def routineParts (name : String) : List String :=
-  ((name.toList.map Char.toLower).foldr (fun c l => if c = '.' then [] :: l else match l with
+  grouped <| ((name.toList.map Char.toLower).foldr (fun c l => if c = '.' then [] :: l else match l with
     | [] => [[c]]
     | w :: ws => (c :: w) :: ws) [[]]).map String.ofList
 
@@ -65,7 +72,8 @@ theorem mayName_iff {a b : String} : mayName a b = true ↔ ∃ p q, resolved p 
 
 theorem mayName_self (a : String) : mayName a a = true := mayName_iff.2 ⟨"", "", rfl⟩
 
-example : mayName "mart.F" "p.mart.f" = true ∧ mayName "q.mart.f" "p.mart.f" = false ∧ mayName "mart.g" "p.mart.f" = false ∧ mayName "f" "p.mart.f" = false := by
+example : mayName "mart.F" "p.mart.f" = true ∧ mayName "q.mart.f" "p.mart.f" = false ∧ mayName "mart.g" "p.mart.f" = false ∧ mayName "f" "p.mart.f" = false ∧
+    mayName "mart.2_load" "example.com:shop.mart.2_load" = true ∧ mayName "com:shop.mart.load" "example.com:shop.mart.load" = false := by
   decide +kernel
 
 end Flowtract.GoogleSql
