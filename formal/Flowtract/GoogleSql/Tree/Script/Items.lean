@@ -448,6 +448,11 @@ def armNode (t arm : String) (m : Msg) : Option Msg :=
   | .ok (a, x) => if a = arm then some x else none
   | .error _ => none
 
+/-- 意味: 式の節 `e` が、`NULL` とだけ書いた定数であること。 -/
+def isNull (e : Msg) : Bool :=
+  (((armNode "AnyASTExpressionProto" "ast_leaf_node" e).bind (armNode "AnyASTLeafProto" "ast_printable_leaf_node")).bind
+    (armNode "AnyASTPrintableLeafProto" "ast_null_literal_node")).isSome
+
 /-- 意味: 節 `m` の項目 `field` に書かれた別名。 -/
 def aliasIn (m : Msg) (field : String) : Option String :=
   (oneMsg m field).bind fun a => (oneMsg a "identifier").bind fun i => (identifier i).toOption
@@ -750,6 +755,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         | some v, some e => do
           let name ← pathText (oneMsg v "path")
           if name.map Char.toLower ≠ "time_zone" then refuse (.value "script" "SET" ("the system variable @@" ++ name) "@@time_zone")
+          else if isNull e then refuse (.value "script" "SET" "@@time_zone = NULL, which fails in BigQuery whenever it is run (Invalid timezone: NULL)" "the name of a time zone")
           else .ok (onePart (.zone (← spanIn 8 e)) p w.away)
         | _, _ => refuse (.inconsistent x.type "no variable or no expression")
       else if (procedureNode x).isSome then
@@ -972,8 +978,13 @@ def valueText (t : Option String) (e : String) : String :=
 /-- **The type before the CAST.** A CAST converts more than BigQuery does by itself for an assignment (`'5'` or 1.6 to INT64). So the expression stands a second time,
 without the CAST, as the last column. This column is read for its type only and then taken away (`Stmt.measured`).
 
+The analyzer gives `@@time_zone` as a constant, which would be coerced like one that is written. In a call it is no constant any more; its type is STRING either way.
+
 意味: 式 `e` を、型に変換せずに計算する、最後の列の文字列。 -/
-def measuredText (e : String) : String := ", (" ++ e ++ ")"
+def measuredText (e : String) : String :=
+  if ((Lex.solid (Lex.lex e.toList)).filter fun p => !(p.is '(' || p.is ')')).map (fun p => String.ofList (p.chars.map Char.toUpper)) = ["@", "@", "TIME_ZONE"] then ", CONCAT(" ++ e ++ ")" else ", (" ++ e ++ ")"
+
+#guard measuredText "(@@time_zone)" = ", CONCAT((@@time_zone))" && measuredText "'@@time_zone'" = ", ('@@time_zone')"
 
 /-- 意味: 書かれた型に、長さか桁数の制限があること。 -/
 def limitedType (t : String) : Bool := t.toList.contains '('

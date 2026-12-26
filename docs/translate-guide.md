@@ -408,6 +408,8 @@ def clean : GoogleSql.Core.Contract where
 - 同じ引数に同じ結果を返すこと、NULL にならないこと、失敗しないことは、書かなければ使えない。
 - `DETERMINISTIC`・`NOT DETERMINISTIC`、`OPTIONS (library = …)` を書いた関数と、JavaScript のほかの言語の一時的な関数は断る。
 
+型を書いた引数に渡す定数のうち、BigQuery が受け付けないのに、解析器が受け付けて、変換が渡るものがある。`ARRAY<DATE>` への `['2020-01-01']`、`ARRAY<FLOAT64>` への `[1, 2]`、`BYTES` への `'ab'` である（BigQuery では `No matching signature` のエラーになった）。BigQuery では動かない SQL なので、コンパイル結果が BigQuery で受け付けられるという前提が、これを引き受ける。
+
 **残る関数の呼び出し。** プロジェクトの中で定義する関数の呼び出しも、同じように本体で置き換える。条件は次のとおり。
 
 - 定義が、Dataform の操作（`type: "operations"`）か、dbt の `functions` にある、SQL で書いた、行ごとの値を返す関数である。
@@ -424,6 +426,7 @@ def clean : GoogleSql.Core.Contract where
 | 本体でスクリプトの変数を読むもの（BigQuery も受け付けない） | 値を引数で渡す |
 | 本体の `WITH` の問い合わせの中で、引数を読むもの | `WITH` の代わりに、`FROM` の中のサブクエリにする |
 | 本体の `LIMIT` か `OFFSET` に引数を書いたものと、ヒント（`@{…}`）を付けた呼び出し | 解析器が展開できない。`LIMIT` の代わりに、行の番号の条件にする。ヒントは外す |
+| 本体に `WITH RECURSIVE` を書いたもの（呼び出しがあるとき） | 解析器が展開できない。`WITH RECURSIVE` を文の側に書き、結果を引数に渡す |
 | 本体でシステム変数（`@@time_zone` など）を読むもの（どの関数でも断る。BigQuery も受け付けない） | 値を引数で渡す |
 | スクリプトで先に作った一時的な関数を、後で作る残る関数の本体で呼ぶもの（BigQuery も受け付けない） | 残る関数を呼ぶ |
 

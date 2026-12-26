@@ -2666,7 +2666,7 @@ def Scope.holdZone (s : Scope) (q : Stmt) : V (List Original × Scope) :=
   let text : Ty := .simple "STRING"
   match q.output with
   | [(_, c)] =>
-    if c.type ≠ text then notCovered "SET" ("@@time_zone to a value of type " ++ c.type.show) "a STRING"
+    if c.type ≠ text then notCovered "SET" ("@@time_zone to " ++ (if c.type.show = "INT64" then "NULL or to a value of type INT64" else "a value of type " ++ c.type.show)) "a STRING"
     else
       let v : ScopeVar := ⟨zoneVariable, text, s.varTable zoneVariable⟩
       let a := assignOf [v.table] [zoneVariable] [text] q
