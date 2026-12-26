@@ -22,7 +22,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 /-- 意味: `zs` が、文の並びを順に読んだものであること。 -/
 inductive InOrder (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List ReadItem → Prop
   | nil {k s} : InOrder t j k s [] []
-  | cons {k s it its r m x zs} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok x → InOrder t j (k + 1) x.2 its zs →
+  | cons {k s it its r m x zs} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → readItem t.env s it m = .ok x → InOrder t j (k + 1) x.2 its zs →
       InOrder t j k s (it :: its) (⟨s, it, m, x⟩ :: zs)
 
 /-- 意味: `zs` が、送るジョブの 1 つの文を、すべて順に読んだものであること。引数は、最初のジョブの番号、最初の文の前に見えるもの、ジョブの文字列の並び。 -/
@@ -106,7 +106,7 @@ private theorem InOrder.same {t : Desk} {j : Nat} : ∀ (within : List ReadItem)
     intro k s its after l h hw _ hk
     cases h with
     | cons _ _ h3 h4 =>
-      obtain ⟨l', e, hs', hl⟩ := (GoogleSql.Tree.item_moments h3 hw).2 (hk _ List.mem_cons_self)
+      obtain ⟨l', e, hs', hl⟩ := (GoogleSql.Tree.item_moments (readItem_ok h3) hw).2 (hk _ List.mem_cons_self)
       obtain ⟨c, hc⟩ := ih h4 e hs' fun z hz => hk z (List.mem_cons_of_mem _ hz)
       refine ⟨c, fun a h => ?_⟩
       rcases h with h | ⟨z, hz, h⟩
@@ -122,7 +122,7 @@ theorem InOrder.oneClock {t : Desk} {j k : Nat} {s : Scope} {its zs} (h : InOrde
     rintro begins within after rfl hb hk z hz z' hz' a ha b hb'
     cases h with
     | cons _ _ h3 h4 =>
-      obtain ⟨l, hl, hs⟩ := GoogleSql.Tree.item_begins h3 hb.choose_spec
+      obtain ⟨l, hl, hs⟩ := GoogleSql.Tree.item_begins (readItem_ok h3) hb.choose_spec
       obtain ⟨c, hc⟩ := InOrder.same within h4 hl hs hk
       exact (hc a (.inr ⟨z, hz, ha⟩)).trans (hc b (.inr ⟨z', hz', hb'⟩)).symm
   | cons y before ih =>
