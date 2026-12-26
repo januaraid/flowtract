@@ -220,6 +220,8 @@ reading_phrase srdGivenValue (t : Tree.Target) (ds : List Tree.Default) (c : Tre
 reading_phrase srdLeftToDefault (t : Tree.Target) (cs : List Tree.Col) (rs : List (List Tree.RawValue)) :
     "{t}の列{cs}に行{rs}を入れる INSERT が、既定の値を使う列の名前の一覧" := Tree.leftToDefault t cs rs
 reading_phrase srdAssignedDefault (us : List (Tree.Expr × Tree.RawValue)) : "UPDATE の項目{us}のうち、DEFAULT と書かれた列の名前の一覧" := Tree.assignedDefault us
+reading_phrase srdTrusted (s : Tree.Scope) (t : Tree.ScopeTable) (cs : List String) : "既定の値を使う{t}の列{cs}のうち、{s}で前提に挙げるもの"
+  note "対象のほかのテーブルでは、既定の値が無いとした列だけ。" := s.trusted t cs
 reading_phrase srdRelies (s : Tree.Scope) (t : Tree.ScopeTable) (cs : List String) : "{s}に、{t}の列{cs}の既定の値が作成の文のとおりであることを、外部で確認する事項として加えたもの"
   note "スクリプトの中で作られたテーブルか、列が無いときは、何も加えない。" := s.relies t cs
 reading_phrase srdRowOf (t : Tree.Target) (ds : List Tree.Default) (cs : List Tree.Col) (vs : List Tree.RawValue) :

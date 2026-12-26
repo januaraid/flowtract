@@ -668,6 +668,83 @@ theorem step_entries {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
   cases hr.symm.trans hr'
   exact ⟨rep, hr, fun raw hraw hn => Adapter.settled_entries hrec hraw (hu raw hraw hn).1⟩
 
+/-- **A node that finds what it wrote beside its own table is the only entry of the artifact in which such a statement is found.** All entries were
+looked at: those outside the closure, Python models, custom materializations and the hooks of the project included.
+
+題名: 渡された変換で、ノードが自分の書いたほかのテーブルの内容を後の文で読むなら、成果物のほかのどの要素の SQL の文字列にも、そのテーブルを書く文は無い。ノードとほかの要素の CREATE OR REPLACE TABLE は、同じ分割とクラスタ化の句を書く。成果物から実行するもののすべては分からない要素の名前は、ノードに挙がっている
+
+ほかの要素も書くテーブルでは、ノードは、書いた内容を後の文で読まない。読むたびに、宣言した列を持つ任意の行が在るとする（`Tree.onCopies`）。
+
+述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文、プログラムの中の文）が無いこと。成果物の要素のすべてが、送る SQL とともに `writers` にあること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `w` — その前後の文が書くほかのテーブル。例: `p.log.runs`
+* `x` — 成果物の要素の 1 つ -/
+theorem step_alone {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ w ∈ raw.beside,
+      (readsBack n.name n.source w = true → ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.writes w = false) ∧
+      (∀ x ∈ rep.reading.writers, x.name = n.name → ∀ y ∈ rep.reading.writers, y.name ≠ n.name → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
+      ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.hidden = true → x.name ∈ raw.unseen := by
+  obtain ⟨hd, rep, hr, -, -, -⟩ := step_closure h
+  obtain ⟨inv, rep', -, -, hr', hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hd)
+  cases hr.symm.trans hr'
+  obtain ⟨rep', hr', hb⟩ := step_beside h
+  cases hr.symm.trans hr'
+  refine ⟨rep, hr, fun n hn => ?_⟩
+  obtain ⟨raw, h1, h2, h3⟩ := hb n hn
+  refine ⟨raw, h1, h2, fun w hw => ?_⟩
+  obtain ⟨a1, a2, a3⟩ := Adapter.looked_entries hrec h1 w hw
+  obtain ⟨-, b1, b2, -⟩ := h3 w hw
+  rw [h2] at a1 a2 a3
+  exact ⟨fun hb => a1 (b1 hb), a2 b2, a3⟩
+
+theorem alone_toConfirm (us : List String) (w : String) : GoogleSql.Tree.toConfirm (aloneText us w) = true := by
+  refine GoogleSql.Tree.first_toConfirm (c := 'W') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  simp only [aloneText, String.toList_append, List.append_assoc]; rfl
+
+theorem replaceable_toConfirm (w : String) : GoogleSql.Tree.toConfirm (replaceableText w) = true := by
+  refine GoogleSql.Tree.first_toConfirm (c := 'I') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  simp only [replaceableText, String.toList_append, List.append_assoc]; rfl
+
+theorem conflict_toConfirm (w : String) : GoogleSql.Tree.toConfirm (conflictText w) = true := by
+  refine GoogleSql.Tree.first_toConfirm (c := 'W') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  simp only [conflictText, String.toList_append, List.append_assoc]; rfl
+
+/-- **What has to be confirmed about the tables written beside a node is delivered.**
+
+題名: 渡された変換では、前後の文が書くほかのテーブルについて外で確認することが、ノードの名前とともに、外部で確認する前提に載っている
+
+どのことを確認するかは `Done.Said` が述べる。書いた内容を後の文が読むテーブルをほかの誰も書かないこと、前から在れば置き換えられるものであること、ほかの要素も書くテーブルの変更が、同時の変更のために失敗しないことである。
+
+述べていないこと: 操作のノードについては、何も述べない。前後の文が書くほかのテーブルを持つのは、テーブルを作るノードだけである（`Adapter.RawNode.writesBeside`）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — その 1 つ -/
+theorem step_said {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, e.Said ∧ ∀ w,
+        (aloneText e.raw.unseen w ∈ e.notes → (e.raw.name, aloneText e.raw.unseen w) ∈ d.statementPremises) ∧
+        (replaceableText w ∈ e.notes → (e.raw.name, replaceableText w) ∈ d.statementPremises) ∧
+        (conflictText w ∈ e.notes → (e.raw.name, conflictText w) ∈ d.statementPremises) := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he => ⟨hd.said e he, fun w => ?_⟩⟩
+  obtain ⟨_, _, _, hp, _⟩ := hd.read e he
+  exact ⟨fun h => hp _ h (alone_toConfirm _ w), fun h => hp _ h (replaceable_toConfirm w), fun h => hp _ h (conflict_toConfirm w)⟩
+
 /-- 題名: 渡された変換では、依存閉包のどのノードも、成果物の要素から読み取ったもので、その設定のうち、ツールが文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない
 
 そのとき、文全体の部分は、前の部分、文字列の部分、後の部分をこの順につないだものになる（`GoogleSql.Lex.stands_alone`）。どの設定について言うかは、Dataform では `Adapter.Dataform.TextsAlone`、

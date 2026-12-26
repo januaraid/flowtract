@@ -9,8 +9,11 @@ made known to the conversion as one that the statements of the node may write (`
 added to the dependencies of the node and to the external inputs, and its columns come from the declaration in the Lean project. Where
 the statements make the table anew before anything else writes it (`CREATE OR REPLACE TABLE`), nothing before the run counts and nothing is added.
 
-**What is found here in the text is never relied on alone.** The conversion refuses a statement that writes any other table, and it refuses a table that another
-node of the closure reads (`Translate.besideFault?`). A name overlooked here leads to a refusal.
+**What is found here in the text.** The conversion refuses a statement that writes any other table, and it refuses a table that another
+node of the closure reads (`Translate.besideFault?`). So a name overlooked in a node of the closure leads to a refusal. **Who else writes the table** is looked for in the
+texts of every entry of the artifact (`Writer`), of the closure or not, read as a node or not. If somebody does (`RawNode.shared`), every reading of the table finds any rows
+of the declared columns (`GoogleSql.Tree.onCopies`). If nobody is found, the node finds what it left itself, and that nobody else writes is a premise to confirm outside, which
+names the entries that cannot be seen completely (`RawNode.unseen`).
 -/
 
 namespace Flowtract.Adapter
@@ -59,12 +62,41 @@ def RawNode.writesBeside (n : RawNode) : List (String × Bool) :=
   let runs := [RunPath.create, .refresh, .incremental].map n.writesOn
   (runs.flatten.map (·.1)).eraseDups.map fun t => (t, runs.any fun ws => (ws.find? (·.1 == t)).any (!·.2))
 
-/-- 意味: ノードの SQL の文字列に、テーブル `w` を書く文があること。どの種別のノードでも、どの実行の種類の、どの SQL も見る。名前は、プロジェクトを省いたものと、大文字と小文字の
-違うものも、同じとみなす。 -/
-def RawNode.writesTo (n : RawNode) (w : String) : Bool :=
-  [RunPath.create, .refresh, .incremental].any fun p => (n.runs.on p).flatten.any fun
-    | .sql _ text => (writtenIn true (wordsOf text)).any fun x => GoogleSql.mayName x.1.toLower w.toLower
-    | .main => false
+/-- 意味: 要素の SQL の文字列に、テーブル `w` を書く文があること。名前は、プロジェクトを省いたものと、大文字と小文字の違うものも、同じとみなす。 -/
+def Writer.writes (x : Writer) (w : String) : Bool :=
+  x.texts.any fun t => (writtenIn true (wordsOf t)).any fun y => GoogleSql.mayName y.1.toLower w.toLower
+
+/-- 意味: `CREATE OR REPLACE TABLE` の名前の後の語から、列の一覧を除いて、`OPTIONS`、`AS`、文の終わりまでの部分。分割とクラスタ化の句か、LIKE、COPY、CLONE の句である。小文字にそろえる。 -/
+def layoutWords (ws : List Word) : List String :=
+  let start := ws.dropWhile fun w => !["partition", "cluster", "like", "copy", "clone", "options", "as"].any (w.is ·) && w != .sign ';'
+  let rec upTo : Nat → List Word → List Word
+    | _, [] => []
+    | d, w :: ws =>
+      if d = 0 && (w == .sign ';' || w.is "options" || w.is "as") then []
+      else w :: upTo (if w == .sign '(' then d + 1 else if w == .sign ')' then d - 1 else d) ws
+  (upTo 0 (match ws with
+    | .sign '(' :: _ => (dropGroup 0 ws).dropWhile fun w => !(["partition", "cluster", "options", "as"].any (w.is ·)) && w != .sign ';'
+    | _ => start)).map fun
+    | .word s | .name s => s.toLower
+    | .sign c => c.toString
+    | .other => "''"
+where
+  /-- 意味: 語の並びの先頭の、括弧で囲んだ部分の後。 -/
+  dropGroup : Nat → List Word → List Word
+  | _, [] => []
+  | d, w :: ws =>
+    if w == .sign '(' then dropGroup (d + 1) ws
+    else if w == .sign ')' then (if d ≤ 1 then ws else dropGroup (d - 1) ws)
+    else dropGroup d ws
+
+/-- 意味: 要素の SQL の文字列の、`CREATE OR REPLACE TABLE` でテーブル `w` を作り直す文が書く、分割とクラスタ化の句（`layoutWords`）。書かれた順。 -/
+def Writer.layouts (x : Writer) (w : String) : List (List String) :=
+  x.texts.flatMap fun t => (suffixes (wordsOf t)).filterMap fun ws =>
+    (((afterWords ["create", "or", "replace", "table"] ws).bind pathAt).filter fun p => GoogleSql.mayName p.1.toLower w.toLower).map fun p => layoutWords p.2
+
+example : let x : Writer := { name := "m", texts := ["create or replace table p.l.a (x int64, d date) Partition by DATE_TRUNC(d, MONTH) options (labels = []) as select 1", "CREATE OR REPLACE TABLE `p.l.a` AS SELECT 1 AS x"] }
+    x.layouts "p.l.a" = [["partition", "by", "date_trunc", "(", "d", ",", "month", ")"], []] ∧ x.writes "p.l.a" = true ∧ x.writes "p.l.b" = false := by
+  decide +kernel
 
 /-- 意味: 書くテーブル `t` の名前が、紛らわしくないこと。`taken` は、プロジェクトのノードと、ツールの途中のテーブルと、ツールが読み込むファイルのテーブルの名前、`others` は、
 宣言されたソースと、ほかのノードの書くテーブルの名前。`others` にある名前と同じなら、大文字と小文字まで同じであること。 -/
@@ -74,22 +106,27 @@ def clearName (taken others : List String) (t : String) : Bool :=
 /-- **The nodes, with the tables that their statements write beside their own.**
 
 意味: ノードのそれぞれに、前後の文が書くほかのテーブル（`RawNode.beside`）を加えたもの。前の内容が要るものは、依存先にも加える。`files` は、ツールが読み込む
-ファイルのテーブル、`sources` は、宣言されたソース。名前が紛らわしいものは加えないので、変換が断る。 -/
-def besideNodes (files sources : List String) (nodes : List RawNode) : List RawNode :=
+ファイルのテーブル、`sources` は、宣言されたソース、`writers` は、成果物のすべての要素が送る SQL。名前が紛らわしいものは加えないので、変換が断る。 -/
+def besideNodes (files sources : List String) (writers : List Writer) (nodes : List RawNode) : List RawNode :=
   let written := nodes.map fun n => (n, n.writesBeside)
   if written.all (·.2.isEmpty) then nodes else
   let taken := nodes.flatMap (fun n => n.name :: n.aliases ++ n.helpers) ++ files
   let others := sources ++ (written.flatMap fun x => x.2.map (·.1)).eraseDups
   written.map fun x =>
     let clear := x.2.filter fun t => clearName taken others t.1
-    { x.1 with beside := clear.map (·.1), declaredDeps := (x.1.declaredDeps ++ (clear.filter (·.2)).map (·.1)).eraseDups }
+    let rest := writers.filter fun y => y.name != x.1.name
+    { x.1 with
+      beside := clear.map (·.1), declaredDeps := (x.1.declaredDeps ++ (clear.filter (·.2)).map (·.1)).eraseDups
+      shared := (clear.map (·.1)).filter fun w => rest.any (·.writes w)
+      unlike := (clear.map (·.1)).filter fun w => (writers.filter fun y => y.name == x.1.name).any fun y => rest.any fun z => (y.layouts w).any fun l => (z.layouts w).any (l != ·)
+      unseen := if clear.isEmpty then [] else ((rest.filter (·.hidden)).map (·.name)).eraseDups }
 
 /-- 意味: `besideNodes` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/
 def besideSources (sources : List String) (nodes : List RawNode) : List String :=
   (sources ++ nodes.flatMap fun n => n.beside.filter n.declaredDeps.contains).eraseDups
 
 /-- 題名: 前後の文がほかのテーブルを書かないプロジェクトでは、どのノードも変わらない -/
-theorem besideNodes_none {files sources : List String} {nodes : List RawNode} (h : ∀ n ∈ nodes, n.writesBeside = []) : besideNodes files sources nodes = nodes := by
+theorem besideNodes_none {files sources : List String} {writers : List Writer} {nodes : List RawNode} (h : ∀ n ∈ nodes, n.writesBeside = []) : besideNodes files sources writers nodes = nodes := by
   unfold besideNodes
   dsimp only
   rw [ite_eq_left (List.all_eq_true.2 fun x hx => ?_)]
@@ -101,11 +138,12 @@ theorem besideNodes_none {files sources : List String} {nodes : List RawNode} (h
 変数:
 * `files` — ツールが読み込むファイルのテーブル
 * `sources` — 宣言されたソース
+* `writers` — 成果物の要素が送る SQL
 * `nodes` — プロジェクトのノード。どの `beside` も、まだ空である
 * `n` — 読んだノード
 * `t` — 前後の文が書くほかのテーブル。例: `p.log.audit`
 * `m` — プロジェクトのノード -/
-theorem beside_no_node {files sources : List String} {nodes : List RawNode} (h : ∀ n ∈ nodes, n.beside = []) {n : RawNode} (hn : n ∈ besideNodes files sources nodes)
+theorem beside_no_node {files sources : List String} {writers : List Writer} {nodes : List RawNode} (h : ∀ n ∈ nodes, n.beside = []) {n : RawNode} (hn : n ∈ besideNodes files sources writers nodes)
     {t : String} (ht : t ∈ n.beside) {m : RawNode} (hm : m ∈ nodes) : t.toLower ≠ m.name.toLower := by
   unfold besideNodes at hn
   dsimp only at hn
@@ -118,5 +156,44 @@ theorem beside_no_node {files sources : List String} {nodes : List RawNode} (h :
     refine absurd h1 ?_
     rw [Bool.not_eq_true, Bool.not_eq_false']
     exact List.any_eq_true.2 ⟨m.name, List.mem_append_left _ (List.mem_flatMap.2 ⟨m, hm, by simp⟩), beq_iff_eq.2 e⟩
+
+/-- 意味: `n` の、前後の文が書くほかのテーブルについて、成果物のすべての要素が送る SQL `writers` から分かることが、`n` に書かれているとおりであること。
+
+* 1 つ目 — `shared` に無いテーブルを書く文は、ほかのどの要素の SQL の文字列にも無い
+* 2 つ目 — `unlike` に無いテーブルでは、このノードの CREATE OR REPLACE TABLE と、ほかの要素のものが、同じ分割とクラスタ化の句を書く
+* 3 つ目 — 実行するもののすべては成果物から分からない、ほかの要素は、どれも `unseen` にある -/
+def RawNode.Looked (writers : List Writer) (n : RawNode) : Prop :=
+  ∀ w ∈ n.beside,
+    (w ∉ n.shared → ∀ x ∈ writers, x.name ≠ n.name → x.writes w = false) ∧
+    (w ∉ n.unlike → ∀ x ∈ writers, x.name = n.name → ∀ y ∈ writers, y.name ≠ n.name → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
+    ∀ x ∈ writers, x.name ≠ n.name → x.hidden = true → x.name ∈ n.unseen
+
+/-- **Every entry of the artifact was looked at**, also those of which no node is read.
+
+題名: 前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに、ノードに書かれている
+
+述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文）が無いこと。成果物の要素のすべてが `writers` にあること。
+
+変数:
+* `files`、`sources` — ツールが読み込むファイルのテーブルと、宣言されたソース
+* `writers` — 成果物の要素が送る SQL
+* `nodes` — プロジェクトのノード。どの `beside` も、まだ空である
+* `n` — 読んだノード -/
+theorem besideNodes_looked {files sources : List String} {writers : List Writer} {nodes : List RawNode} (h : ∀ n ∈ nodes, n.beside = []) {n : RawNode}
+    (hn : n ∈ besideNodes files sources writers nodes) : n.Looked writers := by
+  unfold besideNodes at hn
+  dsimp only at hn
+  split at hn
+  · intro w hw; rw [h n hn] at hw; cases hw
+  · obtain ⟨x, -, rfl⟩ := List.mem_map.1 hn
+    intro w hw
+    refine ⟨fun hs y hy hne => ?_, fun hs y hy he z hz hne l hl l' hl' => ?_, fun y hy hne hh => ?_⟩
+    · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using hne⟩, e⟩⟩)
+    · refine Classical.byContradiction fun e => hs (List.mem_filter.2 ⟨hw, ?_⟩)
+      exact List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using he⟩, List.any_eq_true.2 ⟨z, List.mem_filter.2 ⟨hz, by simpa using hne⟩,
+        List.any_eq_true.2 ⟨l, hl, List.any_eq_true.2 ⟨l', hl', by simpa using e⟩⟩⟩⟩
+    · dsimp only at hw ⊢
+      rw [ite_eq_right (fun e => by rw [List.isEmpty_iff.1 e] at hw; cases hw)]
+      exact List.mem_eraseDups.2 (List.mem_map.2 ⟨y, List.mem_filter.2 ⟨List.mem_filter.2 ⟨hy, by simpa using hne⟩, hh⟩, rfl⟩)
 
 end Flowtract.Adapter

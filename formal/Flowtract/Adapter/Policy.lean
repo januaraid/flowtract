@@ -802,6 +802,8 @@ structure Reading where
   /-- 意味: ノードのテーブルのほかに、ツールが書くビューの名前と、もとのノードの名前（dbt の `latest_version_pointer`）。どのノードの名前でもないので、
   これを読むノードの依存先には現れない。例: `p.mart.orders` と `p.mart.orders_v2`。 -/
   pointers : List (String × String) := []
+  /-- 意味: 成果物のすべての要素が送る SQL の文字列（`Writer`）。前後の文が書くほかのテーブルを、ほかにだれが書くかを調べるのに使う。 -/
+  writers : List Writer
   deriving Repr
 
 /-- 意味: プロジェクトの要素でありながら、入力テーブルとして読むものの名前。dbt のシードと、Dataform の無効なテーブル。 -/

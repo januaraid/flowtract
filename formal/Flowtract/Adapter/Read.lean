@@ -158,7 +158,7 @@ def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
 
 /-- 意味: `Reading.linked` のノード。 -/
 def Reading.linkedNodes (r : Reading) : List RawNode :=
-  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources (linkFunctions r.extraction.content.nodes)).map fun n =>
+  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun n =>
     n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n)
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての

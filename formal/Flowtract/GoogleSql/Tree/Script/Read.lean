@@ -1115,14 +1115,21 @@ def assignedDefault (items : List (Expr × RawValue)) : List String := items.fil
   | (.col c _, .inl _) => some c.name
   | _ => none
 
+/-- 意味: 既定の値を使う列 `cols` のうち、前提に挙げるもの。スクリプトの中で作られたテーブルでは、無い。対象のほかのテーブルでは、既定の値が無いとした列だけである。
+スクリプトの文が既定の値を決めた列では、その値を書くので、挙げない。 -/
+def Scope.trusted (s : Scope) (x : ScopeTable) (cols : List String) : List String :=
+  if x.made then [] else if x.name = s.target then cols else cols.filter fun c => match ((x.cols.map (·.1)).zip x.defaults).lookup c with
+    | some .none => true
+    | _ => false
+
 /-- 意味: 前からあるテーブルの列 `cols` の既定の値を使ったとき、それが作成の文の書いたものであることを、外で確かめることに加える。対象のほかの、宣言された
-テーブルでは、既定の値が無いことを加える。スクリプトの中で作られたテーブルでは、何も加えない。 -/
+テーブルでは、既定の値が無いことを加える（`Scope.trusted`）。スクリプトの中で作られたテーブルでは、何も加えない。 -/
 def Scope.relies (s : Scope) (x : ScopeTable) (cols : List String) : Scope :=
-  if x.made || cols.isEmpty then s
+  if (s.trusted x cols).isEmpty then s
   else { s with notes := s.notes ++ [if x.name ≠ s.target then
-      "No default value is set for these columns of the table " ++ x.name ++ ", to which a statement around the query gives no value: " ++ ", ".intercalate cols ++
+      "No default value is set for these columns of the table " ++ x.name ++ ", to which a statement around the query gives no value: " ++ ", ".intercalate (s.trusted x cols) ++
         ". Flowtract takes it that NULL is written there; the declaration of a table does not say whether a column has a default value."
-    else "If the table " ++ x.name ++ " is there before the run, the default values of its columns " ++ ", ".intercalate cols ++
+    else "If the table " ++ x.name ++ " is there before the run, the default values of its columns " ++ ", ".intercalate (s.trusted x cols) ++
       " are those that the statements creating it write, and there is none where they write none."] }
 
 /-- 意味: 新しい行に値を与える列の並びを確かめる。同じ列が 2 度なく、どれもテーブルの列で、値の型が列の型と同じであること。書かれていない列と、
@@ -2637,9 +2644,18 @@ def Script.Item.follows (s : Scope) (it : Script.Item) (os : List Original) : Bo
       (bare.bind Original.round).any (·.same checkDepth r)
     | _ => false
 
-/-- 意味: 文の答え `m` が作った関数が、どれも、書かれた本体の中の呼び出しを、呼ばれる関数の本体に置き換えただけのものであることの検査。`s` は文の前に、`s'` は後に見えるもの。 -/
+/-- 意味: 関数 `f` の本体が、名前の付いた相手 1 つを、関数のすべての引数で、書かれた順に呼び出すだけのものであること。JavaScript の関数を、契約の相手の呼び出しとして読んだ形（`codeBody`）である。 -/
+def ScopeFun.handsOver (f : ScopeFun) : Bool :=
+  (callsOf f.body).any fun c => (calledName c).any fun call => decide (f.body = codeBody call (f.params.map (·.1)) (f.params.map (·.2)) f.type)
+
+/-- A function in JavaScript has no body in the answer: its body is the call that `RawStmt.coded` wrote for the contract (`coded_accepted`), and nothing in it was replaced.
+
+意味: 文の答え `m` が作った関数が、どれも、書かれた本体の中の呼び出しを、呼ばれる関数の本体に置き換えただけのものであることの検査。答えに本体が無い関数では、契約の相手を呼び出すだけの
+ものであること（`ScopeFun.handsOver`）。`s` は文の前に、`s'` は後に見えるもの。 -/
 def Scope.innerB (env : Env) (s s' : Scope) (m : Msg) : Bool :=
-  s'.funs.all fun f => decide (f ∈ s.funs) || (functionBody? (s.withCalls env m).1).any fun b => f.innerB env env.withVariables checkDepth b (s.withCalls env m).2
+  s'.funs.all fun f => decide (f ∈ s.funs) || match functionBody? (s.withCalls env m).1 with
+    | some b => f.innerB env env.withVariables checkDepth b (s.withCalls env m).2
+    | none => f.handsOver
 
 /-- 意味: 一部の道でだけ実行する文 `it` が、実行しない道でも失敗しうること。`os` は、変数と関数の呼び出しを残したままの文、`ds` は、呼ぶ関数の定義。文ごと行わないことにする文
 （`Script.Item.gate`）は、実行しない道では何も計算しないので、当たらない。 -/
@@ -2781,7 +2797,7 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
   unfold Scope.rewritten Scope.types at h1 ⊢
   rwa [← Scope.unzoned_vars z.2] at h1
 
-/-- 題名: 読めた文が作った関数の本体は、書かれた本体の中の呼び出しだけを置き換えたものだと確かめてある。書かれたとおりの本体に許される結果は、どれも、置き換えた本体に許される
+/-- 題名: 読めた文が作った関数の本体は、書かれた本体の中の呼び出しだけを置き換えたものだと確かめてある。書かれたとおりの本体に許される結果は、どれも、置き換えた本体に許される。本体が SQL でない関数は、契約の相手を、すべての引数で呼び出すだけである
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -2790,10 +2806,13 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの
 * `f` — 関数
-* `kept` — 書かれた本体。中の呼び出しは、呼び出しのまま残る -/
+* `kept` — 書かれた本体。中の呼び出しは、呼び出しのまま残る
+* `call` — 契約の相手の名前と番号 -/
 theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {f : ScopeFun} (h : it.read env s m = .ok x) (hf : f ∈ x.2.funs) (hn : f ∉ s.funs) :
-    ∃ kept, functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept ∧
-      f.Follows env env.withVariables kept (s.withCalls env (unplaced (s.placed it.sql m))).2 := by
+    (∃ kept, functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept ∧
+      f.Follows env env.withVariables kept (s.withCalls env (unplaced (s.placed it.sql m))).2) ∨
+    (functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = none ∧
+      ∃ call, f.body = codeBody call (f.params.map (·.1)) (f.params.map (·.2)) f.type) := by
   obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
   have h7 := p.inner
   have e : z.2.unzoned.funs = z.2.funs := by simp only [Scope.unzoned]; split <;> rfl
@@ -2802,12 +2821,12 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
   cases h9 : functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 with
   | none =>
     rw [h9] at h8
-    rcases h8 with h8 | h8
-    · exact (hn h8).elim
-    · cases h8
+    obtain ⟨c, -, h8⟩ := List.any_eq_true.1 (h8.resolve_left hn)
+    obtain ⟨call, -, h8⟩ := (Option.any_eq_true _ _).1 h8
+    exact .inr ⟨rfl, call, of_decide_eq_true h8⟩
   | some b =>
     rw [h9] at h8
-    exact ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
+    exact .inl ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
 
 /-- 題名: 条件か RAISE のために Flowtract が書いた文と、条件の下で変数に値を入れる文は、読めたなら、その役目のとおりの形の 1 つの文だと確かめてある
 

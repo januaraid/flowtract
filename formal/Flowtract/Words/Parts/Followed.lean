@@ -125,6 +125,12 @@ reading_names Flowtract.GoogleSql.Tree.item_object : "env" => "読み取りの�
   "st" => "書かれた文", "joined" => "結合の列", "x" => "呼ばれた対象"
 reading_names Flowtract.Translate.step_replaced : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "求めるノード", "e'" => "残すノード", "r" => "求めるもの", "t" => "残るテーブル"
+reading_names Flowtract.Translate.step_alone : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
+  "n" => "変換したノード", "raw" => "読み取ったノード", "w" => "ほかのテーブル", "x" => "要素", "y" => "ほかの要素", "l" => "書かれた句", "l'" => "ほかの要素の句"
+reading_names Flowtract.Translate.step_said : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "e" => "読み終えたノード", "w" => "ほかのテーブル"
+reading_names Flowtract.GoogleSql.Tree.onCopies_untouched : "ws" => "ほかの者も書くテーブル", "cs" => "読んだ文の並び", "part" => "途中の計算", "c" => "替えた後の文", "t" => "変える先のテーブル", "w" => "テーブル"
+reading_names Flowtract.GoogleSql.Tree.Command.copy_ev : "M" => "関数の意味", "w" => "テーブル", "T" => "文の前の内容", "T'" => "写しのある内容", "c" => "文", "res" => "結果", "r" => "内容", "n" => "ほかの名前"
 reading_names Flowtract.Translate.step_asked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "求めるノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "ddl" => "作成か削除の文か", "c" => "作成の文", "joined" => "結合する変数のテーブル", "t" => "新しいテーブル"
 reading_names Flowtract.Translate.step_answered : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード", "e" => "定義するノード", "g" => "定義される名前", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト"

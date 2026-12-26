@@ -1229,8 +1229,8 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
         (e.raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
         (e.raw.kind = .operation → f.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
         (e.tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
-        (∀ w ∈ e.raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → ∀ o ∈ f.static.content.nodes, o.name ≠ n.name → o.writesTo w = false) ∧ ∀ m ∈ d.nodes, m.name ≠ n.name →
-          ((∃ y ∈ mentioned, y.node.name = m.name ∧ w ∈ y.node.beside) ∧ addsOnly n.name n.source w = true ∧ addsOnly m.name m.source w = true) ∨ m.uses w = false) := by
+        (∀ w ∈ e.raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → w ∉ e.raw.shared) ∧ w ∉ e.raw.unlike ∧ ∀ m ∈ d.nodes, m.name ≠ n.name →
+          ((∃ y ∈ mentioned, y.node.name = m.name ∧ w ∈ y.node.beside) ∧ versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ m.uses w = false) := by
   unfold run at h
   split at h
   · cases h
@@ -1266,7 +1266,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                   split at hfin
                   · cases hfin
                   rename_i hcross
-                  have hbeside : besideFault? f.static.content.nodes p.done = none := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hcross).2).2
+                  have hbeside : besideFault? p.done = none := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hcross).2).2
                   dsimp only at hfin
                   split at hfin
                   · rename_i hck
@@ -1334,7 +1334,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         fun h1 h2 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1, h2]⟩))),
                         fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp only [h1, Bool.or_true, Bool.true_or]⟩))),
                         fun w hw => ⟨by rw [h2]; exact (besideFault_none hbeside (List.getElem_mem hk) hw).1,
-                          fun hr o ho hne => besideFault_alone hbeside (List.getElem_mem hk) hw hr ho hne, fun m hm' hne => ?_⟩⟩
+                          (besideFault_alone hbeside (List.getElem_mem hk) hw).1, (besideFault_alone hbeside (List.getElem_mem hk) hw).2, fun m hm' hne => ?_⟩⟩
                       rotate_left
                       · simp only [assembled] at hm'
                         obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.1 hm'
@@ -1348,7 +1348,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           · rw [e, p0.done[j].atReading_facts.1]; exact hY.raw
                         rw [List.getElem_zipWith] at hne ⊢
                         by_cases hb : w ∈ y.node.beside
-                        · exact .inl ⟨⟨y, hy, by rw [← hr]; rfl, hb⟩, besideFault_appends hbeside (List.getElem_mem hk) (List.getElem_mem hj) hne hw (hr ▸ hb)⟩
+                        · exact .inl ⟨⟨y, hy, by rw [← hr]; rfl, hb⟩, (besideFault_open hbeside (List.getElem_mem hk) (List.getElem_mem hj) hne hw (hr ▸ hb)).imp List.isEmpty_iff.1 List.isEmpty_iff.1⟩
                         · exact .inr ((besideFault_none hbeside (List.getElem_mem hk) hw).2 _ (List.getElem_mem hj) hne (hr ▸ hb)).1
                       have hout : outputFault? f cs[k] = none := by
                         simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 cs[k] (List.getElem_mem _)
@@ -2127,9 +2127,9 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
           (raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
           (raw.kind = .operation → i.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
           (tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
-          (∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → ∀ o ∈ rep.reading.extraction.content.nodes, o.name ≠ n.name → o.writesTo w = false) ∧
+          (∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
             ∀ m ∈ d.nodes, m.name ≠ n.name → ((∃ raw' ∈ rep.reading.extraction.content.nodes, raw'.name = m.name ∧ w ∈ raw'.beside) ∧
-              addsOnly n.name n.source w = true ∧ addsOnly m.name m.source w = true) ∨ m.uses w = false) := by
+              versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ m.uses w = false) := by
   obtain ⟨f, ds, me, hf, hds, hm, hc, h1, h2, h3, hck, -, hn⟩ := run_facts (step_done h)
   have deps : ∀ n ∈ d.nodes, f.static.content.depsOf n.name = n.dependencies := by
     intro n hn'
@@ -2185,7 +2185,7 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
         obtain ⟨u, hu, rfl⟩ := List.mem_map.1 this
         exact .inl (List.mem_map_of_mem ((h2.2 u hu).2 ⟨(hr.resolve_right fun h => h hp.1).imp fun _ h => ⟨h.1, usesTable_reads h.2⟩, hl⟩))
   refine ⟨x.node, m1, snap, hN.raw ▸ hsnap, hname.symm, by rw [e2, hN.raw], by rw [e3, hN.raw], m3, by rw [e8, hN.raw], x.sql, e.tables, moved, m2, ?_, fun t ht => ?_, fun t ht => ?_, fun t ht => ⟨fun he => ?_, ?_⟩, fun a ha u hu hau => ?_,
-    hN.raw ▸ p1, hN.raw ▸ p2, by rw [← hN.raw, ← hf.ages.1]; exact p3, p4, fun w hw => ⟨(p5 w (hN.raw ▸ hw)).1, (p5 w (hN.raw ▸ hw)).2.1, fun m hm' hne => ((p5 w (hN.raw ▸ hw)).2.2 m hm' hne).imp_left fun ⟨⟨y, hy, h4, h5⟩, h6⟩ => ⟨⟨y.node, (hf.nodes (y.node, y.sql) (hm ▸ List.mem_map.2 ⟨y, hy, rfl⟩)).1, h4, h5⟩, h6⟩⟩⟩
+    hN.raw ▸ p1, hN.raw ▸ p2, by rw [← hN.raw, ← hf.ages.1]; exact p3, p4, fun w hw => ⟨(p5 w (hN.raw ▸ hw)).1, hN.raw ▸ (p5 w (hN.raw ▸ hw)).2.1, hN.raw ▸ (p5 w (hN.raw ▸ hw)).2.2.1, fun m hm' hne => ((p5 w (hN.raw ▸ hw)).2.2.2 m hm' hne).imp_left fun ⟨⟨y, hy, h4, h5⟩, h6⟩ => ⟨⟨y.node, (hf.nodes (y.node, y.sql) (hm ▸ List.mem_map.2 ⟨y, hy, rfl⟩)).1, h4, h5⟩, h6⟩⟩⟩
   · rw [e4]; rw [hN.raw, hN.sql, hf.ages.1] at ho; exact ho
   · obtain ⟨h1, h2⟩ := hN.tables t (hN.reads t (e5 ▸ ht))
     exact ⟨h1, placed t h1 h2 (.inl ⟨n, hn', ht⟩)⟩
@@ -2230,11 +2230,11 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
         rw [e, h3] at hexp
         exact .inr (hexp.elim id id)
 
-/-- **A table that is written beside the pipeline is read by no node but those that write it.**
+/-- **What a node writes beside its own table reaches no other node.**
 
-題名: 渡された変換では、前後の文が書くほかのテーブルは、どの処理の名前でもない。ほかのノードは、それを使わないか、書いたノードとともに、そこから計算しない行を加えるだけである。書いたノードが後でそれを読むなら、プロジェクトのほかのどのノードの文字列にも、それを書く文は無い
+題名: 渡された変換では、前後の文が書くほかのテーブルは、どの処理の名前でもない。ほかのノードは、それを使わないか、それを書き、そのときは、どちらのノードも、テーブルの新しい内容をどの文にも渡さない。書いた後の内容を後の文が読むノードがあれば、そのテーブルは、プロジェクトのほかの要素も書くもの（`shared`）には入っていない
 
-だから、書いた後の内容は、書いたノード自身の後の文のほかには、モデルの中のどこにも渡らない。対象の行がそのテーブルの前の内容によらないことは、
+だから、書いた後の内容は、書いたノード自身の後の文のほかには、モデルの中のどこにも渡らない。`shared` が何を言うかは `step_alone` が述べる。対象の行がそのテーブルの前の内容によらないことは、
 書いたノードの後の文も読まないときに、`Closure.run_aside` が述べる。
 
 述べていないこと: パイプラインの外で、そのテーブルをだれが読むか。成果物の文字列から、読み取りが見つけなかった書き込み（閉包の中なら、変換が断る。外なら、書いたノードが後で読むときに、
@@ -2246,9 +2246,9 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_beside : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
-    ∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → ∀ o ∈ rep.reading.extraction.content.nodes, o.name ≠ n.name → o.writesTo w = false) ∧
+    ∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
       ∀ m ∈ d.nodes, m.name ≠ n.name → ((∃ raw' ∈ rep.reading.extraction.content.nodes, raw'.name = m.name ∧ w ∈ raw'.beside) ∧
-        addsOnly n.name n.source w = true ∧ addsOnly m.name m.source w = true) ∨ m.uses w = false := by
+        versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ m.uses w = false := by
   obtain ⟨rep, ds, cs, -, h2, -, -, hn⟩ := node_facts h
   refine ⟨rep, h2, fun n hn' => ?_⟩
   obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, -, -, -, -, -, -, -, -, -, -, a6⟩ := hn n hn'

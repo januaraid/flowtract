@@ -87,14 +87,33 @@ reading_phrase pcVersionsLeft (n : String) (s : Tree.Stage) (w : String) : "ノ�
 reading_phrase pcAddsOnly (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := Translate.addsOnly n s w
 reading_phrase pcReadsBack (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどれかの文が、同じノードの文が書いた後のテーブル{w}を読むかどうか"
   note "読んだ行によらない行を加えるだけの文は、数えない。" := Translate.readsBack n s w
-reading_phrase pcWritesTo (n : Adapter.RawNode) (w : String) : "{n}の SQL の文字列に、テーブル{w}を書く文があるかどうか"
-  note "ノードの種別と実行の種類を問わず、どの SQL も見る。文字列から見つけられない書き込みは、含まない。" := n.writesTo w
-reading_phrase pcAloneText (w : String) : "実行の間にほかの誰もテーブル{w}を書かず、行と値が実行するアカウントから隠されていないという、外部で確認する前提の文" := Translate.aloneText w
+reading_phrase pcAloneText (us : List String) (w : String) : "実行の間にほかの誰もテーブル{w}を書かず、行と値が実行するアカウントから隠されていないという、外部で確認する前提の文（実行するもののすべては成果物から分からない要素：{us}）" := Translate.aloneText us w
+reading_phrase pcConflictText (w : String) : "ほかの要素も書くテーブル{w}の行を変える文が、同時の変更のために失敗しないという、外部で確認する前提の文" := Translate.conflictText w
+reading_phrase pcChangesCopy (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の写しの行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesCopy n s w
+reading_phrase pcOfStatements (s : Tree.Stage) : "{s}が、文の並びかどうか" := Translate.ofStatements s
+reading_phrase pcSaid (d : Translate.Done) : "{d}の前後の文が書くほかのテーブルについて外で確認することが、その記録にある（操作のほかの、文の並びを送るノードについて言う）" := d.Said
+reading_phrase pcLeavesOpen (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}の新しい内容を、後の文に渡さないかどうか" note "ほかの要素も書くテーブルの行を変える文は、写しだけを変える。" := d.leavesOpen w
+reading_phrase pcExpiringCopies (ws : List String) (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行（{ws}のテーブルの写しにも、同じ期限があるとする）" := Translate.expiringCopies ws ts
+reading_phrase pcScriptShared (w : Translate.Script) : "{w}が行を変えるテーブルのうち、プロジェクトのほかの要素も書くもの" := w.shared
+reading_phrase pcCopyName (w : String) : "テーブル{w}の行を変える文 1 つが、代わりに変える写しの名前" := Tree.copyName w
+reading_phrase pcToCopy (w n : String) : "名前{n}（{w}なら、その写しの名前）" := Tree.toCopy w n
+reading_phrase pcCommandTarget (c : Tree.Command) : "文{c}が行を変えるテーブル（無ければ値なし）" := c.target?
+reading_phrase pcOnCopies (ws : List String) (ps cs : List Tree.Command) : "文の並び{cs}の、{ws}のテーブルの行を変える文のそれぞれを、直前に作る写しを変えるものに替えたもの（次の文の一部である計算：{ps}）" := Tree.onCopies ws ps cs
+reading_phrase pcRawShared (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、プロジェクトのほかの要素も書くもの" := n.shared
+reading_phrase pcRawUnlike (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルのうち、ほかの要素が、違う分割とクラスタ化の句で作り直すもの" := n.unlike
+reading_phrase pcRawUnseen (n : Adapter.RawNode) : "{n}のほかの要素のうち、実行するもののすべては成果物から分からないものの名前" := n.unseen
+reading_phrase pcWriterName (x : Adapter.Writer) : "{x}の名前" := x.name
+reading_phrase pcWriterHidden (x : Adapter.Writer) : "{x}の実行するもののすべては、成果物から分からないかどうか" := x.hidden
+reading_phrase pcWriterWrites (x : Adapter.Writer) (w : String) : "{x}の SQL の文字列に、テーブル{w}を書く文があるかどうか"
+  note "成果物の要素のどれについても見る。名前は、大文字と小文字を区別しない。文字列から見つけられない書き込みは、含まない。" := x.writes w
+reading_phrase pcWriterLayouts (x : Adapter.Writer) (w : String) : "{x}の、テーブル{w}を CREATE OR REPLACE TABLE で作り直す文が書く、分割とクラスタ化の句" := x.layouts w
+reading_phrase pcReadingWriters (r : Adapter.Reading) : "{r}の、成果物の要素のそれぞれが送る SQL" := r.writers
+reading_phrase pcWritersLooked (xs : List Adapter.Writer) (n : Adapter.RawNode) : "{n}の、前後の文が書くほかのテーブルをほかにだれが書くかの記録が、{xs}の文字列を調べたとおりである" := n.Looked xs
 reading_phrase pcReplaceableText (w : String) : "テーブル{w}が前から在れば、置き換えられるものであるという、外部で確認する前提の文" := Translate.replaceableText w
 reading_phrase pcBesideNotes (n : Adapter.RawNode) (s : Tree.Stage) (ss : List Tree.Scope) :
     "{n}の前後の文が書くほかのテーブルについて、外部で確認する前提の文の一覧（処理：{s}、スクリプトの後に見えるもの：{ss}）" := Translate.besideNotes n s ss
-reading_phrase pcBesideText (ns : List Adapter.RawNode) (ds : List Translate.Done) (d : Translate.Done) (w : String) : "{d}の前後の文が書くほかのテーブル{w}のために、変換を断る理由の文（プロジェクトのノード：{ns}、読み終えたノード：{ds}、無ければ値なし）" := Translate.besideText? ns ds d w
-reading_phrase pcBesideFault (ns : List Adapter.RawNode) (ds : List Translate.Done) : "ノード{ds}の前後の文が書くほかのテーブルのために、変換を断る理由（プロジェクトのノード：{ns}、無ければ値なし）" := Translate.besideFault? ns ds
+reading_phrase pcBesideText (ds : List Translate.Done) (d : Translate.Done) (w : String) : "{d}の前後の文が書くほかのテーブル{w}のために、変換を断る理由の文（読み終えたノード：{ds}、無ければ値なし）" := Translate.besideText? ds d w
+reading_phrase pcBesideFault (ds : List Translate.Done) : "ノード{ds}の前後の文が書くほかのテーブルのために、変換を断る理由（無ければ値なし）" := Translate.besideFault? ds
 reading_phrase pcRawBeside (n : Adapter.RawNode) : "{n}の前後の文が書く、プロジェクトのどのノードも作らないテーブルの名前" := n.beside
 reading_phrase pcStartNames (moved deps : List String) :
     "依存先{deps}について、スクリプトの前に分かっている名前（増分更新で内容の変わったノード：{moved}）"

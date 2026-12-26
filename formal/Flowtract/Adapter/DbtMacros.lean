@@ -301,6 +301,15 @@ theorem addMacro_nodes (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) 
   simp only [addMacro_contextOf kv hkv m hm, addMacro_entryNode, addMacro_programAt, addMacro_auxNode, addMacro_entries kv m "nodes" (by decide)]
   rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m) inc fr sec kv.2]
 
+theorem addMacro_writers (kv : String × Json) (hkv : ForeignMacro kv) (ms : List Json) (h : ∀ m ∈ ms, MacroFree kv.1 m) :
+    writers (ms.map (addMacro kv)) = writers ms := by
+  unfold writers
+  induction ms with
+  | nil => rfl
+  | cons m ms ih =>
+    simp only [List.map_cons, List.flatMap_cons, addMacro_contextOf kv hkv m (h m (by simp)), addMacro_entries kv m "nodes" (by decide)]
+    rw [ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
+
 theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))
     (h : x.1 ∉ a.map (·.1)) : Json.sameFields a (x :: b) = Json.sameFields a b := by
   induction a with
@@ -491,12 +500,23 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
     intro a b
     unfold notes
     rw [hn, hsb, hsr, hver, Option.isNone_map, Option.isNone_map]
+  have hw : writers (addMacro kv m :: ((Option.map (addMacro kv) (i.bind (·.manifest))).toList ++ (Option.map (addMacro kv) (f.bind (·.manifest))).toList)) =
+      writers (m :: ((i.bind (·.manifest)).toList ++ (f.bind (·.manifest)).toList)) := by
+    rw [← addMacro_writers kv hkv (m :: ((i.bind (·.manifest)).toList ++ (f.bind (·.manifest)).toList))]
+    · simp only [List.map_cons, List.map_append]
+      cases i.bind (·.manifest) <;> cases f.bind (·.manifest) <;> rfl
+    · intro x hx
+      simp only [List.mem_cons, List.mem_append, Option.mem_toList, Option.bind_eq_some_iff] at hx
+      rcases hx with rfl | ⟨y, hy, hxy⟩ | ⟨y, hy, hxy⟩
+      · exact hc _ hm
+      · exact hi y hy x hxy
+      · exact hf y hy x hxy
   unfold read
   -- The name of the general statement, for this macro and this manifest.
   have addMacro_nodes := addMacro_nodes kv hkv m (hc m hm)
   rw [hmal, hbind, hbind, hmc, hm]
   simp only [Option.getD_some]
-  rw [addMacro_nodes, hsrc, hptr, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
+  rw [addMacro_nodes, hw, hsrc, hptr, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
     addMacro_aux kv m fun _ es => es.map fun kv => ({ name := idOf kv.2, id := kv.1, columns := none } : NodeInfo)]
 
 /-- 題名: 組み込み以外のパッケージのマクロを足しても、成果物の読み取りの判定は、どの呼び出しでも変わらない
