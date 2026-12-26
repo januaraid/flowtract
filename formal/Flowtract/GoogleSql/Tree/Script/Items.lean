@@ -1528,12 +1528,30 @@ def transactions (sql : String) : (inside : Bool) → List Cut → V Unit
         refuse (.value "script" "BEGIN TRANSACTION" ((c.outsideOnly? sql).getD "" ++ " between it and COMMIT") "queries, statements that change rows, variables, and CREATE and DROP of temporary tables")
       else transactions sql inside cs
 
-/-- 意味: スクリプトのどこにも、Flowtract が作る名前（`Dynamic.maybeOwn`）が書かれていないことを確かめる。テーブルの名前では、その名前の一時テーブルと取り違えないためのもの。 -/
+/-- 意味: 文字列を、名前と数はまとめて、記号は 1 文字ずつ、分けたもの。空白と注釈は除く。 -/
+def wordsIn (cs : List Char) : List String := (Lex.solid (Lex.lex cs)).map (String.ofList ·.chars)
+
+/-- 意味: 語の並びが `@@row_count` を読むこと。大文字と小文字は区別しない。 -/
+def readsRowCount : List String → Bool
+  | "@" :: "@" :: w :: ws => w.map Char.toLower = "row_count" || readsRowCount ws
+  | _ :: ws => readsRowCount ws
+  | [] => false
+
+/-- The analyzer does not know the name and calls the statement invalid. It is valid; what is missing is its meaning here (docs/row-count-design.md).
+
+意味: スクリプトが `@@row_count` を読まないことを確かめる。 -/
+def noRowCount (sql : String) : V Unit :=
+  if readsRowCount (wordsIn sql.toList) then
+    refuse (.value "script" "a system variable" "@@row_count, the number of rows the statement before it changed"
+      "a variable that is set before that statement, for example SET n = (SELECT COUNT(*) FROM t WHERE c) before DELETE FROM t WHERE c")
+  else .ok ()
+
+/-- 意味: スクリプトのどこにも、Flowtract が作る名前（`Dynamic.maybeOwn`）と `@@row_count` が書かれていないことを確かめる。テーブルの名前では、その名前の一時テーブルと取り違えないためのもの。 -/
 def ownNames (sql : String) : V Unit :=
   if (Lex.lex sql.toList).any Dynamic.maybeOwn then
     refuse (.value "script" "a name" "a name in backquotes with an escape, or a name that contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_ or flowtract_saved_"
       "a name without an escape, and another name; Flowtract uses these names for conditions and for values it hands on")
-  else .ok ()
+  else noRowCount sql
 
 /-! ## How many rounds a loop takes
 
@@ -1545,9 +1563,6 @@ abbrev Numbers := List (String × Int)
 
 /-- 意味: 変数 `ns` の値を、分からないものにする。 -/
 def Numbers.forget (e : Numbers) (ns : List String) : Numbers := e.filter fun x => !ns.any fun n => variableKey n == x.1
-
-/-- 意味: 文字列を、名前と数はまとめて、記号は 1 文字ずつ、分けたもの。空白と注釈は除く。 -/
-def wordsIn (cs : List Char) : List String := (Lex.solid (Lex.lex cs)).map (String.ofList ·.chars)
 
 def Numbers.word (e : Numbers) (w : String) : Option Int :=
   match w.toNat? with
@@ -1605,12 +1620,35 @@ def assignedBy (sql : String) : Control.Prog Part → List String
   | .each _ b r => assignedBy sql b ++ assignedBy sql r
   | .loop _ _ a b r => assignedBy sql a ++ (assignedBy sql b ++ assignedBy sql r)
 
+/-- 意味: 語の並びを、括弧の外の `,` で分けたもの。`depth` は、いま中にいる括弧の数、`cur` は、いまの部分の語（逆順）。 -/
+def splitCommas : (depth : Nat) → (cur : List String) → List String → List (List String)
+  | _, cur, [] => [cur.reverse]
+  | 0, cur, "," :: ws => cur.reverse :: splitCommas 0 [] ws
+  | d, cur, w :: ws =>
+    splitCommas (if ["(", "[", "{"].contains w then d + 1 else if [")", "]", "}"].contains w then d - 1 else d) (w :: cur) ws
+
+/-- 意味: `(e, …)` か `STRUCT(e, …)` と書かれた値の、式ごとの語の並び。ほかの書き方では「なし」。 -/
+def rowParts (ws : List String) : Option (List (List String)) :=
+  let ws := match ws with
+    | w :: "(" :: r => if w.map Char.toUpper = "STRUCT" then "(" :: r else ws
+    | ws => ws
+  match ws with
+  | "(" :: r => if r.getLast? = some ")" then some (splitCommas 0 [] r.dropLast) else none
+  | _ => none
+
+/-- 意味: `SET (n, …) = v` の後に、値の分かる変数。どの式も、代入の前の値 `e` で計算する。式の数が変数の数と違えば、どれも分からない。 -/
+def Numbers.fields (e : Numbers) (names ws : List String) : Numbers :=
+  match rowParts ws with
+  | some ps => if ps.length = names.length then (names.zip ps).filterMap fun x => (e.amount x.2).map fun v => (variableKey x.1, v) else []
+  | none => []
+
 /-- 意味: 文 1 つの後の、変数の値。 -/
 def Numbers.after (sql : String) (e : Numbers) (s : Shape) : Numbers :=
   let rest := e.forget (s.assigns sql)
   match s with
   | .declare names _ (some v) => ((e.amount (wordsAt sql v)).map fun x => (names.map fun n => (variableKey n, x)) ++ rest).getD rest
   | .set name v => ((e.amount (wordsAt sql v)).map fun x => (variableKey name, x) :: rest).getD rest
+  | .fields names v => e.fields names (wordsAt sql v) ++ rest
   | _ => rest
 
 /-- 意味: 条件の値。`CASE x` の条件と、整数の比較でない条件では「なし」。 -/
