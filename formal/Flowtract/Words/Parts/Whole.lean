@@ -44,8 +44,14 @@ reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前",
 reading_phrase whListed (k n : Nat) : "{n}回繰り返す FOR の、{k}回目（先頭が 0）の前に読む問い合わせという種類" := Tree.ItemKind.listed k n
 reading_phrase whDeclare (ns : List String) (b : Bool) : "変数{ns}の宣言という種類（DEFAULT があるか：{b}）" := Tree.ItemKind.declare ns b
 reading_phrase whItemKind (it : Tree.Script.Item) : "{it}の種類" := it.kind
-reading_phrase whRow (x : String) (fs : List (String × Option (Nat × Nat) × (Nat × Nat))) (q : Nat × Nat) (k n : Nat) :
-    "{n}回繰り返す FOR の{k}回目（先頭が 0）に、変数{x}へ、場所{fs}の定数を並べた STRUCT を入れる文という形（問い合わせの場所：{q}）" := Tree.Shape.row x fs q k n
+reading_phrase whRow (x : String) (fs : List (String × Option (Nat × Nat) × Tree.Cell)) (q : Nat × Nat) (k n : Nat) :
+    "{n}回繰り返す FOR の{k}回目（先頭が 0）に、変数{x}へ、{fs}の定数を並べた STRUCT を入れる文という形（問い合わせの場所：{q}）" := Tree.Shape.row x fs q k n
+reading_noun whCell : "FOR の行の値" note "書かれた定数の場所か、GENERATE_ARRAY の要素の整数。" := Tree.Cell
+reading_phrase whCellAt (p : Nat × Nat) : "場所{p}に書かれた定数" := Tree.Cell.at_ p
+reading_phrase whCellNumber (i : Int) : "GENERATE_ARRAY の要素の整数{i}" := Tree.Cell.number i
+reading_phrase whGenerates (M : Tree.Meaning) : "{M}で、GENERATE_ARRAY が、整数の引数について GoogleSQL の意味を持つこと" := Tree.Generates M
+reading_phrase whGenerateName : "GENERATE_ARRAY の、解析器での名前" := Tree.generateName
+reading_names Flowtract.GoogleSql.Tree.generates_meaning : "D" => "宣言", "w" => "世界", "n" => "ノードの名前", "e" => "外部の処理"
 reading_phrase whPieces (d : List Tree.Served) (sql w : String) (st : Tree.Cutting) (c : Tree.Cut) :
     "スクリプト{sql}から切り出す{c}の、解析器に渡す文と、並べて渡す文と、後の{st}（宣言：{d}、文字列：{w}、書けなければ断る理由）" := c.pieces d sql w st
 reading_phrase whTextAt (sql : String) (p : Nat × Nat) : "{sql}の、場所{p}の文字列（場所が正しくなければ値なし）" := Tree.textAt sql p

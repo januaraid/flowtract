@@ -156,4 +156,6 @@ reading_names Flowtract.GoogleSql.Tree.item_forms : "env" => "読み取りの環
 reading_names Flowtract.Translate.step_entries : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
 reading_names Flowtract.Translate.step_texts : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
 
+reading_names Flowtract.Translate.case_generates : "d" => "変換", "cs" => "契約一覧", "p" => "テーブルの場合分け", "E" => "実行の環境", "n" => "ノードの名前"
+
 end Flowtract.Words

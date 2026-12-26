@@ -45,10 +45,25 @@ def cellAt (c : Col) (cs : List (Col × Expr)) (t : Ty) (l : Lit) (o : Col) : Op
   | some e => e.fieldAt c t l
   | none => if o.id = c.id then some (t, l) else none
 
-/-- 意味: 問い合わせが、定数の配列の UNNEST から、要素かそのフィールドを選ぶだけのものなら、行の並び。配列の順。 -/
+/-- 意味: `GENERATE_ARRAY` の、解析器での名前。 -/
+def generateName : String := "GoogleSQL:generate_array"
+
+/-- 意味: 式が整数の定数なら、その値。 -/
+def Expr.whole? : Expr → Option Int
+  | .lit _ (.int i) _ _ => some i
+  | _ => none
+
+/-- 意味: 式が、定数の配列か、整数の定数についての `GENERATE_ARRAY` なら、要素の型と、要素の定数の並び。 -/
+def Expr.listed : Expr → Option (Ty × List Lit)
+  | .lit (.array t) (.array ls) _ _ => some (t, ls)
+  | .call f (.array t) as =>
+    if f.name = generateName ∧ f.safe = false then ((as.mapM Expr.whole?).bind generatedBy).map fun ds => (t, ds.map Lit.int) else none
+  | _ => none
+
+/-- 意味: 問い合わせが、`Expr.listed` の配列の UNNEST から、要素かそのフィールドを選ぶだけのものなら、行の並び。配列の順。 -/
 def Stmt.rounds (q : Stmt) : Option (List RoundRow) :=
   match q.scan with
-  | .project h cs (.array g none [.lit (.array t) (.array ls) _ _] [c] none none false) =>
+  | .project h cs (.array g none [e] [c] none none false) => e.listed.bind fun (t, ls) =>
     if c.id ∈ g.ids ∧ (∀ o ∈ q.output, o.2.id ∈ h.ids) ∧ (Lit.value?.all ls).isSome = true then
       ls.mapM fun l => (cs.mapM fun (x : Col × Expr) => x.2.fieldAt c t l).bind fun _ =>
         q.output.mapM fun o => (cellAt c cs t l o.2).map (variableKey o.1, ·)
@@ -73,6 +88,14 @@ def Original.round : Original → Option RoundRow
 variable {M : Meaning} {x : Ctx} {o : Asn}
 
 /-! ## The rows of the query -/
+
+/-- **GENERATE_ARRAY means what it means in GoogleSQL**, for whole numbers.
+
+意味: 関数の意味 `M` で、`GENERATE_ARRAY` を整数で呼び出すと、`generatedBy` の要素を順に並べた配列だけが返ること。 -/
+structure Generates (M : Meaning) : Prop where
+  value : ∀ f t ds l res, f.name = generateName → f.safe = false → generatedBy ds = some l →
+    (M.scalar f [] t (ds.map fun i => some (.int i)) res ↔ res = .ok (some (.arr (l.map fun i => some (.int i)))))
+  form : ∀ f ps rs res, f.name = generateName → ¬ M.form f ps rs res
 
 theorem all_value {ls : List Lit} {vs : List Value} : Lit.value?.all ls = some vs ↔ Each (fun l v => l.value? = some v) ls vs := by
   induction ls generalizing vs with
@@ -209,6 +232,60 @@ theorem elements_at {c : Col} {ids : List ColId} (hc : c.id ∈ ids) : ∀ (us :
   | [], _ => trivial
   | _ :: us, k => ⟨by simp [Asn.only, hc, Asn.with, Asn.of], elements_at hc us (k + 1)⟩
 
+theorem wholes_value : ∀ {as : List Expr} {ds : List Int}, as.mapM Expr.whole? = some ds →
+    (∀ a ∈ as, partOf a = none) ∧ ∀ r : Asn, Each (Settled M x o r) as (ds.map fun i => some (.int i))
+  | [], ds, h => by cases h; exact ⟨fun _ h => (nomatch h), fun _ => trivial⟩
+  | a :: as, ds, h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨d, h1, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨es, h2, h⟩ := Option.bind_eq_some_iff.1 h
+    cases h
+    obtain ⟨h3, h4⟩ := wholes_value h2
+    unfold Expr.whole? at h1
+    split at h1 <;> cases h1
+    exact ⟨List.forall_mem_cons.2 ⟨rfl, h3⟩, fun r => ⟨lit_settled rfl, h4 r⟩⟩
+
+theorem ints_value : ∀ (ds : List Int), Lit.value?.all (ds.map Lit.int) = some (ds.map fun i => some (.int i))
+  | [] => rfl
+  | d :: ds => by simp [Lit.value?.all, Lit.value?, ints_value ds]
+
+theorem listed_settled (hM : Generates M) {e : Expr} {t : Ty} {ls : List Lit} {us : List Value} (h : e.listed = some (t, ls)) (hv : Lit.value?.all ls = some us)
+    (r : Asn) : Settled M x o r e (some (.arr us)) := by
+  unfold Expr.listed at h
+  split at h
+  · cases h; exact lit_settled (by simp [Lit.value?, hv])
+  · rename_i f t' as
+    split at h
+    · rename_i hf
+      obtain ⟨l, h1, h2⟩ := Option.map_eq_some_iff.1 h
+      cases h2
+      obtain ⟨ds, h3, h4⟩ := Option.bind_eq_some_iff.1 h1
+      rw [ints_value] at hv
+      cases hv
+      obtain ⟨h5, h6⟩ := wholes_value (M := M) (x := x) (o := o) h3
+      have hs := exprs_settled (h6 r)
+      have hn : f.name ∉ lazyNames := by rw [hf.1]; decide
+      have hn' : ∀ m ∈ lazyNames, f.name ≠ m := fun m hm e => hn (e ▸ hm)
+      simp only [lazyNames, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hn'
+      have h7 : valueArgs as = as := List.filter_eq_self.2 fun a h => by simp [h5 a h]
+      have h8 : as.filterMap partOf = [] := List.filterMap_eq_nil_iff.2 h5
+      intro res
+      constructor
+      · intro h
+        cases h with
+        | call _ h9 h10 => rw [h7] at h9; cases (hs _).1 h9; rw [h8] at h10; exact (hM.value _ _ _ _ _ hf.1 hf.2 h4).1 h10
+        | callErr _ h9 => rw [h7] at h9; cases (hs _).1 h9
+        | callForm _ _ h9 => exact absurd h9 (hM.form _ _ _ _ hf.1)
+        | conn h9 => simp [isAnd, isOr, hn'] at h9
+        | connBad h9 => simp [isAnd, isOr, hn'] at h9
+        | first h9 => simp [hn'] at h9
+        | caseNo h9 | caseWith h9 | caseErr h9 | ifTrue h9 | ifElse h9 | ifErr h9 | ifBad h9 => simp [hn'] at h9
+        | early h9 => exact absurd h9 hn
+      · rintro rfl
+        exact .call hn (by rw [h7]; exact (hs _).2 rfl) (by rw [h8]; exact (hM.value _ _ _ _ _ hf.1 hf.2 h4).2 rfl)
+    · cases h
+  · cases h
+
 /-- 題名: FOR の問い合わせが返す行は、解析の結果から読んだ定数の行の並びと、行の順序を除いて同じで、失敗することは無い
 
 変数:
@@ -216,18 +293,19 @@ theorem elements_at {c : Col} {ids : List ColId} (hc : c.id ∈ ids) : ∀ (us :
 * `T` — テーブルの内容
 * `q` — FOR の問い合わせ
 * `rs` — 読んだ行の並び -/
-theorem rounds_ev {T : Tables} {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) :
+theorem rounds_ev (hM : Generates M) {T : Tables} {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) :
     ∃ vs, rs.mapM RoundRow.values = some vs ∧ ∀ res, Stmt.Ev M T q res ↔ ∃ K, res = .ok K ∧ K.Perm vs := by
   obtain ⟨out, scan, ar⟩ := q
   unfold Stmt.rounds at h
   split at h
-  · rename_i hd cs g t ls ex fl c hq
+  · rename_i hd cs g e c hq
     dsimp only at hq
     subst hq
+    obtain ⟨⟨t, ls⟩, h0, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
     split at h
     · rename_i hg
       obtain ⟨h1, h2, h3⟩ := hg
-      dsimp only at h2 h
       obtain ⟨us, h4⟩ := Option.isSome_iff_exists.1 h3
       have h5 := all_value.1 h4
       have h6 := each_mapM.1 h
@@ -264,10 +342,9 @@ theorem rounds_ev {T : Tables} {q : Stmt} {rs : List RoundRow} (h : q.rounds = s
             rw [each_mapM]
             simp only [G, F, hav, Option.getD_some]
             exact out_vals hav h2 h9
-        have harr : ∀ res, Scan.Ev M (.mk T []) .empty (.array g none [.lit (.array t) (.array ls) ex fl] [c] none none false) res → ∃ l, res = .ok l ∧ l.Perm A := by
+        have harr : ∀ res, Scan.Ev M (.mk T []) .empty (.array g none [e] [c] none none false) res → ∃ l, res = .ok l ∧ l.Perm A := by
           intro res hs
-          have hv : ∀ {r res}, Expr.Ev M (.mk T []) .empty r (.lit (.array t) (.array ls) ex fl) res → res = .ok (some (.arr us)) := fun h =>
-            (lit_settled (by simp [Lit.value?, h4]) _).1 h
+          have hv : ∀ {r res}, Expr.Ev M (.mk T []) .empty r e res → res = .ok (some (.arr us)) := fun h => (listed_settled hM h0 h4 _ _).1 h
           cases hs with
           | array h7 h8 h9 =>
             cases h7
@@ -286,8 +363,8 @@ theorem rounds_ev {T : Tables} {q : Stmt} {rs : List RoundRow} (h : q.rounds = s
             | err _ h10 => cases hv h10
             | onErr _ _ h11 => cases h11
           | input h7 _ => simp [Scan.inputs] at h7
-        have harr' : Scan.Ev M (.mk T []) .empty (.array g none [.lit (.array t) (.array ls) ex fl] [c] none none false) (.ok A) := by
-          refine .array .none (.cons (v := some (.arr us)) (.lit (by simp [Lit.value?, h4])) .all .nil) ?_
+        have harr' : Scan.Ev M (.mk T []) .empty (.array g none [e] [c] none none false) (.ok A) := by
+          refine .array .none (.cons (v := some (.arr us)) ((listed_settled hM h0 h4 _ _).2 rfl) .all .nil) ?_
           unfold Delivered
           simp only [Bool.and_false, Bool.false_eq_true, ite_false, List.append_nil]
           split

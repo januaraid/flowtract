@@ -2495,10 +2495,24 @@ def assignOf (tables names : List String) (types : List Ty) (q : Stmt) : Assign 
       | .project h cs (.singleRow g) => if h.all = cs.map (·.1) then layered (.singleRow g) cs else .project h cs (.singleRow g)
       | x => x }
 
-/-- 意味: 変数のテーブルに入れると値が変わりうる型であること。FLOAT64（`-0` が `0` になる。変数で符号が残るかどうかは、確かめていない）を含む型と、
-STRUCT のフィールドか配列の要素の中に配列がある型（その中の NULL の配列を、変数のテーブルは持てない）。 -/
+mutual
+/-- 意味: 配列も、配列のあるフィールドを持つ STRUCT も含まない型。 -/
+def _root_.Flowtract.GoogleSql.Core.SqlType.arrayFree : Core.SqlType → Bool
+  | .array _ => false
+  | .struct fs => Core.SqlType.allArrayFree fs
+  | _ => true
+/-- 意味: どのフィールドの型も `arrayFree` であること。 -/
+def _root_.Flowtract.GoogleSql.Core.SqlType.allArrayFree : List (String × Core.SqlType) → Bool
+  | [] => true
+  | (_, t) :: fs => t.arrayFree && Core.SqlType.allArrayFree fs
+end
+
+/-- The table of a variable holds what a table can hold (`Core.Row.write`). What this changes in a value, but for an array inside, is the sign of a zero: a FLOAT64 -0.0 becomes 0.0.
+No value of a function that depends on this sign by more than the sign of a zero is settled (`Core/Stored.lean`), and the two zeros are equal and are stored alike.
+
+意味: STRUCT のフィールドか配列の要素の中に配列がある型。その中の NULL の配列を、変数のテーブルは持てない。 -/
 def arrayInside (t : Ty) : Bool :=
-  let plain (e : Ty) : Bool := e.sql?.all (·.storedAsIs)
+  let plain (e : Ty) : Bool := e.sql?.all (·.arrayFree)
   match t with
   | .array e => !plain e
   | _ => !plain t
@@ -2514,7 +2528,7 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
   match types.find? fun t => t.sql?.isNone with
   | some t => notCovered "a variable" ("a variable of type " ++ t.show ++ ", whose values are not in the formal model") "a variable of another type"
   | none =>
-  if types.any arrayInside then notCovered "a variable" "a FLOAT64, or an array inside a STRUCT" "other types: the sign of a zero, or a NULL array there, would be lost"
+  if types.any arrayInside then notCovered "a variable" "an array inside a STRUCT" "other types: a NULL array there would be lost"
   let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.varTable n⟩ : ScopeVar)
   let set := Original.set (assignOf (vars.map (·.table)) names types q)
   .ok ([set], if declared then { s with vars := vars ++ s.vars.filter fun v => !vars.any fun w => variableKey w.name == variableKey v.name } else s)
@@ -2684,7 +2698,7 @@ def Script.Item.undoing (s : Scope) (it : Script.Item) : Option (List Saved) := 
 /-- 意味: `n` 回繰り返す FOR の問い合わせ `q` を読んだ後に見えるもの。`k` 回目の行を覚えておく。行がすべて書かれた定数で、ちょうど `n` 行でなければ断る。 -/
 def Scope.await (s : Scope) (k n : Nat) (q : Stmt) : V Scope :=
   match q.rounds with
-  | none => refuse (.value "script" "FOR" "a query whose rows the analyzer does not give as constants" "SELECT * or names FROM UNNEST([…]) AS a over constants, or over STRUCTs of them with names")
+  | none => refuse (.value "script" "FOR" "a query whose rows the analyzer does not give as constants" "SELECT * or names FROM UNNEST([…]) AS a over constants, or over STRUCTs of them with names, or FROM UNNEST(GENERATE_ARRAY(…)) AS a over whole numbers")
   | some rs =>
     if rs.length ≠ n then refuse (.inconsistent "script" "a FOR that is written with another number of rounds than its query has rows")
     else match rs[k]? with
