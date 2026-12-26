@@ -760,17 +760,24 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Tree.Control.flat_ok`, for any statements and conditions); a loop is written out for a number of rounds computed from the script, and if what is written cannot
   fail, no loop goes on for longer, the script cannot fail, and both succeed in the same states (`GoogleSql.Tree.Control.loops_ok`). No established verification rests on the number, because it needs the
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
-  the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
-  that the query written for the variable of a FOR means what it stands for (`GoogleSql.Tree.Cut.item`). Of the statements written for a condition, for RAISE, and for a DECLARE or SET under a condition,
+  the statements, that the kind of a node and the structure of the syntax tree are right, and that BigQuery divides the text in the same way.
+  The query of a FOR is given to the analyzer too, before every round: there are as many rounds as it has rows, and a round gives the variable the row at its place, or the script is
+  refused (`GoogleSql.Tree.for_round`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition, for RAISE, and for a DECLARE or SET under a condition,
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`,
-  `GoogleSql.Tree.guarded_open`, `GoogleSql.Tree.guarded_shut`); that the tree of the condition in it is the one BigQuery gives the condition, and that these statements together do what `flat_ok` says of a list, is trusted.
+  `GoogleSql.Tree.guarded_open`, `GoogleSql.Tree.guarded_stays`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
+  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that the list `GoogleSql.Tree.Script.items` makes is one of which `written_permits` speaks.
+  The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
+  (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
+  read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does, and that the tree of the
+  query or the expression in the text Flowtract wrote is the one BigQuery gives it.
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable: that this means the same is trusted. A variable is read from a table of one row, and a call of a function
   that the script, or an operation before it, defines in SQL is replaced by its body. Proved: what a script permits whose variables are values and whose calls compute the arguments first
   and then the body on their values (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its exceptions); a statement of a
   branch that changes rows stands under its flag (`GoogleSql.Tree.Command.gated`), and nothing of it is computed where that is not TRUE, which these theorems contain; every statement is
-  checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that BigQuery means this by a call, that the body stated for a call (`GoogleSql.Tree.CallSite`) is the one the script
-  wrote, with the calls inside it replaced, new column numbers and the default time zone in force at the call written in (observed in a few calls; not documented), that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
+  checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that BigQuery means this by a call, that the body stated for a call (`GoogleSql.Tree.CallSite`) means what the script
+  wrote although it has new column numbers and the default time zone in force at the call written in (observed in a few calls; not documented; that replacing the calls inside the body loses nothing it
+  permits is checked when the function is made, `GoogleSql.Tree.item_inner`), that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back what the tables held at `BEGIN` and does nothing else (proved: the
   statements written for it do this in every run that succeeds, `Translate.WrittenItems.rollback`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
@@ -889,6 +896,13 @@ formal model. What it rests on and does not establish:
   (`Translate.step_preserved`); and the trees permit a run (`Translate.step_run`). These are statements about **one call** of
   `step`. Trusted: that the shell hands the same answers to every call of one run and that an answer is the analyzer's answer to
   its request (matched by identifier only). That the frameworks and BigQuery run the statements of a closure in this way is assumed.
+* **Checks of the conversion that no theorem describes.** The conversion refuses what it cannot interpret. For the following checks it is no theorem that they refuse every
+  case they are meant for; a gap in one of them would let a wrong meaning be verified. That the statements cut out of a script mean what the script means (`GoogleSql.Tree.cutItems`; proved is that
+  its text is covered); that a view is not read under `SET @@time_zone` as if the zone were UTC (`Translate.zoneFault?`); that the statements of a transaction do not use the clock in different ways
+  (`GoogleSql.Tree.Scope.momentsAfter`, `Translate.clockFault?`); that compile results of
+  dbt or Dataform of another project, state or flag are noticed (`Adapter.Dbt.runProblems` and the like); that the statements of an update are read over the columns the creation leaves
+  (`Translate.madeAs`); that what a copied table inherits is noticed (`Translate.copiedLimit`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
+  (`Translate.standIn`).
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
   query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an
   expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That

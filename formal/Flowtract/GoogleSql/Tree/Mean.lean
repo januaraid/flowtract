@@ -110,4 +110,12 @@ where
     | .model n i :: as => (Given D as).bind fun x => if x.2.1.isSome then none else (D.model? n i).map fun m => (x.1, some m, x.2.2)
     | .relation rows :: as => (Given D as).map fun x => (x.1, x.2.1, rows :: x.2.2)
 
+/-- What is computed apart from an expression in this meaning is a call that a contract answers (`Env.outside` of `Decls.env`). -/
+theorem apart_outside {D : Decls} {w : World} {node : String} {f : Fn} (h : (meaning D w node).apart f) : (D.extern? f.name f.sig).isSome = true := by
+  have h := h.2
+  unfold scalarCallee at h
+  cases he : D.extern? f.name f.sig with
+  | none => rw [he] at h; exact absurd h (by simp)
+  | some => rfl
+
 end Flowtract.GoogleSql.Tree

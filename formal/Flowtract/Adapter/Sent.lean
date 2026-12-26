@@ -120,12 +120,57 @@ def RawNode.staging? (n : RawNode) : Option (String × Bool) :=
   | some (.dbt d) => if d.compared then some (n.name ++ "__dbt_tmp", true) else none
   | _ => none
 
-/-- 意味: 更新の文に書き込まれる、作者の書いた条件や式。Dataform の条件と、dbt の `snapshot` のキー、更新の時刻、開いている記録の終わりの式。 -/
+/-! The next functions take every declaration apart field by field, without a wildcard over its fields: a field that is added to a declaration does not pass
+unnoticed, and it has to be decided whether its text gets into a statement. A field whose name begins with `_` adds nothing to the list here: it puts no text
+of the author into the statement, or (`_header`) its text is a statement of its own and is listed by `RawNode.updateHeader`. -/
+
+/-- 意味: パーティションの宣言のうち、文に書き込まれるもの。 -/
+def PartitionSpec.texts : PartitionSpec → List String
+  | ⟨field, dataType, granularity, range⟩ => [field, dataType, granularity] ++ range.toList.flatMap fun r => [r.1, r.2.1, r.2.2]
+
+/-- 意味: Dataform の更新の文に書き込まれる、作者の書いた条件や式。 -/
+def DataformUpdate.texts : DataformUpdate → List String
+  | ⟨method, condition, partitionFilter, predicates, _compared⟩ =>
+    (match method with
+      | .insert => []
+      | .merge keys => keys
+      | .overwrite partitionBy => [partitionBy]) ++ condition.toList ++ partitionFilter.toList ++ predicates
+
+/-- 意味: dbt の増分モデルの更新の文に書き込まれる、作者の書いた条件や式。`sql_header` は、式ではなく文なので、含まない（`RawNode.updateHeader`）。
+`merge_exclude_columns` の名前は、列を選ぶのに使うだけで、書き込まれない。 -/
+def DbtUpdate.texts : DbtUpdate → List String
+  | ⟨method, predicates, partition, _requireFilter, updateColumns, _excludeColumns, _compared, _header, contract, clusterBy, _declarations, _copied⟩ =>
+    (match method with
+      | .merge .none => []
+      | .merge (.columns names) => names
+      | .merge (.expression written) => [written]
+      | .overwriteDynamic p => p.texts
+      | .overwriteStatic p partitions => p.texts ++ partitions) ++ predicates ++ partition.toList.flatMap (·.texts) ++ updateColumns ++
+        (contract.flatMap fun c => [c.name, c.dataType]) ++ clusterBy
+
+/-- 意味: dbt の `snapshot` の文に書き込まれる、作者の書いた条件や式。 -/
+def SnapshotUpdate.texts : SnapshotUpdate → List String
+  | ⟨strategy, key, _hardDeletes, validToCurrent, names, partition, clusterBy⟩ =>
+    (match strategy with
+      | .timestamp updatedAt => [updatedAt]
+      | .check columns updatedAt => (columns.getD []) ++ updatedAt.toList) ++ key.expressions ++ validToCurrent.toList ++
+      (match names with
+        | ⟨validFrom, validTo, scdId, updatedAt, isDeleted⟩ => [validFrom, validTo, scdId, updatedAt, isDeleted]) ++
+      partition.toList.flatMap (·.texts) ++ clusterBy
+
+/-- 意味: 更新の文に書き込まれる、作者の書いた条件や式。キー、行や更新先を絞る条件、パーティションの宣言と値、書き込む列の名前など。 -/
 def RawNode.conditions (n : RawNode) : List String :=
   match (n.incremental.map (·.statement) : Option UpdateStatement) with
-  | some (.dataform d) => d.partitionFilter.toList ++ d.predicates
-  | some (.snapshot u) => u.strategy.updated :: (u.key.expressions ++ u.validToCurrent.toList)
-  | _ => []
+  | some (.dataform d) => d.texts
+  | some (.dbt d) => d.texts
+  | some (.snapshot u) => u.texts
+  | some (.unknown _) | none => []
+
+/-- 意味: 更新の文と同じジョブで送る、dbt の `sql_header`（増分のコンパイル結果のもの）。`RawNode.runs` には現れない。 -/
+def RawNode.updateHeader (n : RawNode) : List String :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.dbt d) => d.header.toList
+  | some (.dataform _) | some (.snapshot _) | some (.unknown _) | none => []
 
 /-- 意味: dbt の `snapshot` の更新の文を、作られるテーブルの列が `columns` であるときに、正確に書けない理由。ほかのノードと、
 更新でない実行では「なし」。 -/
@@ -140,16 +185,16 @@ def RawNode.written (n : RawNode) : List String :=
 
 /-- 意味: 作者の書いた SQL の中にある、ツールか Flowtract が文に書き加える名前。あれば、取り違えるので断る。大文字と小文字は区別しない。 -/
 def RawNode.taken? (n : RawNode) : Option String :=
-  let texts := n.written ++ n.runs.sqls.map (·.2)
+  let texts := n.written ++ n.runs.sqls.map (·.2) ++ n.updateHeader
   (["__dbt_tmp", dataformStaging, nullsFlag] ++ dataformDeclared).find? fun t => texts.any fun s => (s.toLower.splitOn t.toLower).length > 1
 
 /-! ## What the texts keep -/
 
-theorem attach_flatten (before after : List String) : ∀ {jobs : List (List String)}, jobs ≠ [] →
+theorem attach_flatten (before after : List String) : ∀ {jobs : List (List String)},
     (Piece.fill.attach before after jobs).flatten = before ++ jobs.flatten ++ after
-  | [], h => absurd rfl h
-  | [j], _ => by simp [Piece.fill.attach]
-  | j :: k :: js, _ => by simp [Piece.fill.attach, attach_flatten [] after (jobs := k :: js) (by simp)]
+  | [] => by simp [Piece.fill.attach]
+  | [j] => by simp [Piece.fill.attach]
+  | j :: k :: js => by simp [Piece.fill.attach, attach_flatten [] after (jobs := k :: js)]
 
 /-- 題名: ジョブの文字列は、書かれた前の SQL、テーブルに書く文、後の SQL の順に、過不足なく並ぶ
 
@@ -158,9 +203,9 @@ theorem attach_flatten (before after : List String) : ∀ {jobs : List (List Str
 * `job` — ジョブの部分の並び。例: 前処理 1 つと本体
 * `before` — 本体の前の SQL
 * `rest` — 本体の後の部分 -/
-theorem fill_flatten {jobs : List (List String)} (hj : jobs ≠ []) {job : List Piece} {before : List String} {rest : List Piece}
+theorem fill_flatten {jobs : List (List String)} {job : List Piece} {before : List String} {rest : List Piece}
     (h : splitMain job = some (before, rest)) : (Piece.fill jobs job).flatten = before ++ jobs.flatten ++ textsOfPieces rest := by
-  simp only [Piece.fill, h, attach_flatten _ _ hj]
+  simp only [Piece.fill, h, attach_flatten]
 
 /-- 題名: 本体の無いジョブ（フックのジョブなど）は、書かれた SQL だけを送る
 
@@ -171,54 +216,34 @@ theorem fill_none {jobs : List (List String)} {job : List Piece} (h : splitMain 
     Piece.fill jobs job = [textsOfPieces job] := by
   simp only [Piece.fill, h]
 
-theorem splitMain_texts : ∀ {job : List Piece} {before : List String} {rest : List Piece}, splitMain job = some (before, rest) →
-    textsOfPieces job = before ++ textsOfPieces rest
-  | [], _, _, h => by cases h
-  | .main :: ps, _, _, h => by cases h; rfl
-  | .sql r s :: ps, before, rest, h => by
-    obtain ⟨x, hx, he⟩ := Option.map_eq_some_iff.1 h
-    cases he
-    have := splitMain_texts (before := x.1) (rest := x.2) hx
-    simp only [textsOfPieces, List.filterMap_cons] at this ⊢
-    rw [this, List.cons_append]
+/-- 意味: ノードの 1 つのジョブ `job` が、テーブルに書く文 `main` を入れて、ジョブ `sent` になること。
+* 本体の文の無いジョブ（フックのジョブなど）は、書かれた SQL だけの、1 つのジョブのままである
+* 本体の文のあるジョブは、書かれた前の SQL、`main` の文、書かれた後の SQL を、この順に、過不足なく並べたものである。`main` が複数のジョブなら、複数のジョブに分かれる -/
+def Piece.Placed (main : List (List String)) (job : List Piece) (sent : List (List String)) : Prop :=
+  splitMain job = none ∧ sent = [textsOfPieces job] ∨
+    ∃ before rest, splitMain job = some (before, rest) ∧ sent.flatten = before ++ main.flatten ++ textsOfPieces rest
 
-theorem attach_sublist (before after : List String) : ∀ jobs : List (List String), (before ++ after).Sublist (Piece.fill.attach before after jobs).flatten
-  | [] => by simp [Piece.fill.attach]
-  | [j] => by
-    simp only [Piece.fill.attach, List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc]
-    exact (List.Sublist.refl before).append (List.sublist_append_right j after)
-  | j :: k :: js => by
-    simp only [Piece.fill.attach, List.flatten_cons, List.append_assoc]
-    exact (List.Sublist.refl before).append ((attach_sublist [] after (k :: js)).trans (List.sublist_append_right j _))
+/-- **Every text around the query is in the scripts that are sent, in its place.**
 
-/-- **Every text around the query is in the scripts that are sent.**
+題名: 送るスクリプトは、ノードのジョブを順に並べ、本体の文の無いジョブは書かれた SQL だけのジョブとして、本体のあるジョブは、書かれた前の SQL、テーブルに書く文、書かれた後の SQL をこの順に置いて作ったものである
 
-題名: 書かれた前後の SQL は、どれも、書かれた順のまま、送るスクリプトのどれかに入っている
-
-スクリプトは、文字列の組のそれぞれを、空白だけのものを除いてつないだもので、空白だけになったスクリプトは送らない。
+スクリプトは、1 つのジョブの文字列を、空白だけのものを除いてつないだもので、空白だけになったスクリプトは送らない。
 
 変数:
 * `n` — ノード。例: `pre-hook` を 2 つ持つ増分更新のモデル
 * `t` — 更新の文を書くのに要る名前
 * `path` — 実行の種類。例: 増分更新
 * `js` — 送るスクリプト
-* `groups` — スクリプトごとの、つなぐ文字列 -/
+* `main` — テーブルに書く文の、ジョブごとの並び
+* `job` — ノードのジョブの 1 つ。例: フック 1 つ -/
 theorem jobs_texts {n : RawNode} {t : Destination} {path : RunPath} {js : List String} (h : n.jobs t path = some js) :
-    ∃ groups : List (List String), js = (groups.map scriptText).filter (!blankText ·) ∧ (textsOfPieces (n.runs.on path).flatten).Sublist groups.flatten := by
-  obtain ⟨main, -, h⟩ := Option.bind_eq_some_iff.1 h
+    ∃ main, n.mainJobs t path = some main ∧ js = (((n.runs.on path).flatMap (Piece.fill main)).map scriptText).filter (!blankText ·) ∧
+      ∀ job ∈ n.runs.on path, Piece.Placed main job (Piece.fill main job) := by
+  obtain ⟨main, hm, h⟩ := Option.bind_eq_some_iff.1 h
   cases h
-  refine ⟨_, rfl, ?_⟩
-  induction n.runs.on path with
-  | nil => exact .slnil
-  | cons job jobs ih =>
-    simp only [List.flatMap_cons, List.flatten_cons, List.flatten_append, textsOfPieces, List.filterMap_append] at ih ⊢
-    refine List.Sublist.append ?_ ih
-    change (textsOfPieces job).Sublist _
-    unfold Piece.fill
-    split
-    · simp
-    · rename_i before rest hs
-      rw [splitMain_texts hs]
-      exact attach_sublist _ _ _
+  refine ⟨main, hm, rfl, fun job _ => ?_⟩
+  cases hs : splitMain job with
+  | none => exact .inl ⟨hs, fill_none hs⟩
+  | some x => exact .inr ⟨x.1, x.2, hs, fill_flatten hs⟩
 
 end Flowtract.Adapter

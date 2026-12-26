@@ -80,9 +80,9 @@ reading_phrase srdScopeFuns (s : Tree.Scope) : "{s}のスクリプトの関数�
 reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.job
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
-reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (un : Option (List Tree.Saved)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List (String × Bool)) (ks : List (String × String)) (rp : List (String × Option (List Tree.Kept × List Tree.Kept))) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}からなる、文から見える範囲"
-  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp
+reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (un : Option (List Tree.Saved)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List (String × Bool)) (ks : List (String × String)) (rp : List (String × Option (List Tree.Kept × List Tree.Kept))) (aw : Option Tree.RoundRow) (ps : List String) :
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、次の文が変数に入れる FOR の行：{aw}、これまでに作られた手続きの名前：{ps}からなる、文から見える範囲"
+  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp aw ps
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
 reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、一時的な関数、一時テーブルは無くなり、ほかのテーブルと関数は残る。" := s.nextJob
@@ -129,10 +129,10 @@ reading_phrase srdStmtFields (m : Proto.Msg) : "文{m}の項目が、テーブ�
   note "MERGE では、テーブルとソースの行の組ごとの条件と句。INSERT では、VALUES の行。そのほかの種類の文には、当たる項目が無い。" := Tree.stmtFields m
 reading_phrase srdStmtFieldsAt (m : Proto.Msg) (x : String × List Proto.Val) : "文{m}の項目{x}が、テーブルの行ごとに計算する式の項目かどうか" := Tree.stmtFields m x
 reading_phrase srdNoSource (m : Proto.Msg) : "解析器の答えの{m}が、走査か、ソースの行を持たない MERGE の句（NOT MATCHED BY SOURCE）かどうか" := Tree.noSource m
-reading_phrase srdWithoutConstants (s : Tree.Scope) (m : Proto.Msg) :
-    "文{m}の、{s}の変数を読む式を、変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前" note "どの変数のテーブルもちょうど 1 行なので、式の値は変わらない。" := s.withoutConstants m
-reading_phrase srdReadable (s : Tree.Scope) (m : Proto.Msg) :
-    "解析器の答え{m}の、{s}のスクリプトの関数の呼び出しを関数の本体に、変数を読む式を変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前" := s.readable m
+reading_phrase srdWithoutConstants (s : Tree.Scope) (b : Bool) (m : Proto.Msg) :
+    "文{m}の、{s}の変数を読む式を、変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前（項目を 1 つずつ書き直すか：{b}）" note "どの変数のテーブルもちょうど 1 行なので、式の値は変わらない。" := s.withoutConstants b m
+reading_phrase srdReadable (s : Tree.Scope) (b : Bool) (m : Proto.Msg) :
+    "解析器の答え{m}の、{s}のスクリプトの関数の呼び出しを関数の本体に、変数を読む式を変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前（項目を 1 つずつ書き直すか：{b}）" := s.readable b m
 
 /-! ### An answer as it was read -/
 

@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.Read
+import Flowtract.GoogleSql.Tree.Script.Notes
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Listed — a round of FOR has the row of its query
@@ -47,51 +47,13 @@ theorem row_pieces {served : List Served} {sql whole : String} {st : Cutting} {c
     obtain ⟨_, _, h1⟩ := bind_ok.1 h1
     cases h1; rfl
 
-theorem await_ok {s s' : Scope} {k n : Nat} {q : Stmt} (h : s.await k n q = .ok s') :
-    ∃ rs r, q.rounds = some rs ∧ rs.length = n ∧ rs[k]? = some r ∧ s'.awaited = some r := by
-  unfold Scope.await at h
-  split at h
-  · cases h
-  · rename_i rs h1
-    split at h
-    · cases h
-    · rename_i h2
-      split at h
-      · cases h
-      · rename_i r h3; cases h; exact ⟨rs, r, h1, by simpa using h2, h3, rfl⟩
-
 /-- What reading a statement went through. -/
 theorem read_parts {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     ∃ y os, it.steps s m (it.raw env s) = .ok y ∧ it.original env s m = .ok os ∧ it.follows s os.1 = true ∧
       x.2.awaited = if it.kind.lists then y.2.awaited else none := by
-  have h := (withReasons_ok.1 h).2
-  split at h
-  · cases h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
-  split at h2
-  · cases h2
-  cases h2
-  obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
-  obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
-  dsimp only at h6
-  split at h6
-  · cases h6
-  split at h6
-  · cases h6
-  split at h6
-  · cases h6
-  split at h6
-  · cases h6
-  rename_i h7
-  cases h6
+  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
   have h8 : z.2.unzoned.awaited = z.2.awaited := by unfold Scope.unzoned; split <;> rfl
-  exact ⟨z, os, h3, h5, by simpa using h7, by simp only [h8]⟩
+  exact ⟨z, (os, ds), p.steps, p.original, p.follows, by simp only [h8]⟩
 
 theorem listed_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {k n : Nat} (h : it.read env s m = .ok x) (hk : it.kind = .listed k n) :
     ∃ q joined rs r, it.raw env s m = .ok (.query q, joined) ∧ q.rounds = some rs ∧ rs.length = n ∧ rs[k]? = some r ∧ x.2.awaited = some r := by
@@ -102,9 +64,9 @@ theorem listed_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List
   obtain ⟨q, h4, h1⟩ := bind_ok.1 h1
   obtain ⟨s', h5, h1⟩ := bind_ok.1 h1
   cases h1
-  obtain ⟨rs, r, h6, h7, h8, h9⟩ := await_ok h5
+  obtain ⟨rs, r, h6, h7, h8, rfl⟩ := await_ok h5
   cases w <;> cases h4
-  exact ⟨_, joined, rs, r, h3, h6, h7, h8, by rw [h2, hk]; exact h9⟩
+  exact ⟨_, joined, rs, r, h3, h6, h7, h8, by rw [h2, hk]; rfl⟩
 
 theorem follows_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {r : RoundRow} (h : it.read env s m = .ok x) (hs : s.awaited = some r) :
     ∃ o ds a, it.original env s m = .ok ([o], ds) ∧ (o = .set a ∨ ∃ g, o.unguarded g none = some (.set a)) ∧ (Original.set a).round = some r := by

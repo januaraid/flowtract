@@ -2,6 +2,7 @@ import Flowtract.Words.Parts.ScriptVariables
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Translate.Rollback
 import Flowtract.GoogleSql.Tree.Script.Aim
+import Flowtract.GoogleSql.Tree.Script.Fields
 
 /-!
 # Flowtract.Words.Parts.Rewrites — words for what a script becomes when its statements are written as other ones
@@ -42,6 +43,22 @@ reading_phrase rwIsOwn (n : String) : "{n}が、Flowtract が作る変数か一�
 reading_names Flowtract.GoogleSql.Tree.visible_seen : "s" => "見えるもの", "names" => "隠した名前", "n" => "テーブル名", "t" => "型", "v" => "変数"
 reading_names Flowtract.GoogleSql.Tree.call_hides : "sql" => "スクリプト", "st" => "呼び出しの前の状態", "gate" => "条件", "c" => "呼び出し", "r" => "書き直した結果", "n" => "変数の名前"
 
+/-! ## The body of a function that calls others (`GoogleSql.Tree.Script.Inner`) -/
+
+reading_noun rwCallSite : "残した呼び出しと、呼ばれる関数の本体" := Tree.CallSite
+reading_phrase rwFuns (s : Tree.Scope) : "{s}から呼べる、スクリプトの関数" := s.funs
+reading_phrase rwWithCalls (env : Tree.Env) (s : Tree.Scope) (m : Proto.Msg) : "解析器の答え{m}の、{s}の関数の呼び出しと変数の読み取りを、呼び出しのまま残したものと、残した呼び出しの本体（読むときに尋ねること：{env}）" :=
+  s.withCalls env m
+reading_phrase rwPlaced (s : Tree.Scope) (sql : String) (m : Proto.Msg) : "SQL {sql}の解析器の答え{m}の、タイムゾーンによりうる定数を、書かれた文字列に直したもの（文の前に見えるもの：{s}）" := s.placed sql m
+reading_phrase rwAsking (env : Tree.Env) : "{env}に、変数と、残した呼び出しを加えたもの" := env.withVariables
+reading_phrase rwItemSql (it : Tree.Script.Item) : "{it}の、解析器に渡す SQL" := it.sql
+reading_phrase rwFunctionBody (m : Proto.Msg) : "関数を作る文の答え{m}の中の、本体の式（関数を作る文でなければ値なし）" := Tree.functionBody? m
+reading_phrase rwFollows (env kenv : Tree.Env) (f : Tree.ScopeFun) (b : Proto.Msg) (cs : List Tree.CallSite) :
+    "{f}の、中の呼び出し{cs}を呼ばれる関数の本体に置き換えた後の本体に、書かれた本体{b}に許される結果が、どれも許される（読むときに尋ねること：{env}、書かれた本体では：{kenv}）"
+  note "呼び出しは、引数を計算してから、その値の上で、呼ばれる関数の本体を計算する。本体が読めない関数については、何も述べない。" := f.Follows env kenv b cs
+
+reading_names Flowtract.GoogleSql.Tree.item_inner : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "f" => "関数", "kept" => "書かれた本体"
+
 /-! ## The statements written for conditions (`GoogleSql.Tree.Script.Aim`) -/
 
 reading_noun rwAim : "Flowtract が書いた文の役目" note "条件を確かめる ASSERT、RAISE のための失敗、条件の値か、その否定を変数に入れる文、条件の下で変数に値を入れる文のどれか。" := Tree.Aim
@@ -70,5 +87,23 @@ reading_names Flowtract.GoogleSql.Tree.guarded_open : "M" => "関数の意味", 
   "w" => "条件の付いた文", "w'" => "条件の無い文", "res" => "結果"
 reading_names Flowtract.GoogleSql.Tree.guarded_shut : "M" => "関数の意味", "τ" => "変数の型", "E" => "前からあるか", "T" => "前の内容", "st" => "文の前の状態", "g" => "条件の変数", "n" => "代入先の変数",
   "w" => "条件の付いた文", "w'" => "条件の無い文", "t" => "型", "v" => "前の値"
+
+/-! ## Several variables at once (`GoogleSql.Tree.Script.Fields`) -/
+
+reading_noun rwHeld : "控えたテーブルの場所" note "問い合わせの結果を控えたテーブルの、1 つの列。" := Tree.Held
+reading_phrase rwHeldTable (p : Tree.Held) : "{p}のテーブル" := p.table
+reading_phrase rwHeldPlace (p : Tree.Held) : "{p}の列の番号（先頭が 0）" := p.k
+reading_phrase rwHeldWidth (p : Tree.Held) : "{p}のテーブルの列の数" := p.width
+reading_phrase rwInto (n : String) (p : Option Tree.Held) : "問い合わせのただ 1 つの行の値を変数{n}に入れる文という種類（読む場所：{p}、値なしなら元の問い合わせ）" := Tree.ItemKind.into n p
+reading_phrase rwInside (q : Tree.Stmt) : "{q}が、かっこの中の問い合わせのただ 1 つの行の値を返すだけのものなら、かっこの中の走査（違う形なら値なし）" := q.inside?
+reading_phrase rwPicks (q : Tree.Stmt) (p : Option Tree.Held) : "{q}が、かっこの中の問い合わせのただ 1 つの行の値を返すだけのもので、場所{p}があればそこだけを読むかどうか" := q.picks p
+
+reading_names Flowtract.GoogleSql.Tree.fields_permits : "s" => "見えるもの", "q" => "元の問い合わせ", "p" => "直した問い合わせ", "M" => "関数の意味", "T" => "テーブルの中身", "vs" => "フィールドの値", "e" => "エラー"
+reading_names Flowtract.GoogleSql.Tree.layered_permits : "cs" => "列の式", "g" => "元の走査の列", "M" => "関数の意味", "x" => "テーブルの中身", "o" => "外側の行", "vs" => "値の並び", "a" => "行", "e" => "エラー",
+  "e'" => "分けた後のエラー", "c" => "列の組", "res" => "結果"
+reading_names Flowtract.GoogleSql.Tree.item_into : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "r" => "読んだ結果", "n" => "変数の名前", "p" => "読む場所", "q" => "読んだ問い合わせ",
+  "joined" => "結合する変数"
+reading_names Flowtract.GoogleSql.Tree.picks_permits : "q" => "書いた文", "s" => "元の問い合わせの走査", "M" => "関数の意味", "T" => "テーブルの中身", "a" => "行", "b" => "後の行", "l" => "残りの行", "v" => "値", "e" => "エラー"
+reading_names Flowtract.GoogleSql.Tree.held_permits : "q" => "書いた文", "p" => "読む場所", "rows" => "控えたテーブルの行", "M" => "関数の意味", "T" => "テーブルの中身", "r" => "行", "v" => "値", "j" => "列の番号"
 
 end Flowtract.Words

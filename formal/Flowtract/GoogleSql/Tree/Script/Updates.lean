@@ -457,7 +457,7 @@ theorem put_rows {ts : List SqlType} {E : Except Err (List (List Value)) → Pro
 def Command.rewrites (target : String) : Command → Prop
   | .dml t _ => t.name = target
   | .create n m _ _ => n = target ∧ m = .replace
-  | _ => False
+  | .empty .. | .drop .. | .set .. | .assert _ | .query .. | .gated .. => False
 
 theorem rewrites_step {target : String} {c : Command} (hc : c.rewrites target) {E : String → Option Bool} {T : Tables} {st' : State} :
     Step.Ev M E T [] c (.ok st') ↔ ∃ rows, Command.Ev M T c (.ok [rows]) ∧ st' = [(target, some rows)] := by
