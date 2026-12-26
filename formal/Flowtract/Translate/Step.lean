@@ -2650,16 +2650,17 @@ def kindOf? (nodes : List RawNode) (done : List Done) (name : String) : Option S
   | some k => some k
   | none => if done.any fun d => d.leaves.any (·.name == name) then some "TABLE" else none
 
-/-- 意味: 読み飛ばした GRANT か ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+/-- 意味: GRANT か ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def kindFault? (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => d.kinds.findSome? fun x => ((kindOf? nodes done x.1).filter (· != x.2)).map fun k =>
     (d.raw.name, "GRANT or ALTER", x.2 ++ " " ++ x.1 ++ ": the project makes it a " ++ k ++
       ", and the documentation does not say that BigQuery accepts the statement for another kind of object. Write the statement for a " ++ k ++
+      (if k = "VIEW" then " (its options can be set; to change its columns, defaults or keys is for tables only)" else "") ++
       (if k = "MATERIALIZED VIEW" then ", which is not supported here, or set this in the settings of the node or outside the pipeline" else ""))
 
 /-- **A statement that is passed over names the kind of its object rightly, as far as the project tells it.**
 
-題名: 読み飛ばした GRANT と ALTER の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
+題名: GRANT と ALTER の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
 
 分からないもの（宣言された外部のテーブルなど）では、種類が合うことを、その文の前提が挙げる。
 

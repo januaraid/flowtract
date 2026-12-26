@@ -50,6 +50,11 @@ theorem Cutting.Gone.again {st : Cutting} (h : st.Gone n) (d : Duty) : (st.again
 
 theorem Cutting.Gone.note {st : Cutting} (h : st.Gone n) (gate : Option Nat) (vs : List (String × String)) : (st.note gate vs).Gone n := ⟨h.ended, h.unknown⟩
 
+theorem Cutting.Gone.known {st : Cutting} (h : st.Gone n) (p : Prop) [Decidable p] (ts : Dynamic.Texts) : (if p then { st with texts := ts } else st).Gone n := by
+  split
+  · exact ⟨h.ended, h.unknown⟩
+  · exact h
+
 theorem after_ended {st : Cutting} {sql : String} {gate : Option Nat} {s : Shape} : (st.after sql gate s).ended = st.ended := by
   have value : ∀ {names v}, (st.value sql gate names v).ended = st.ended := by
     intro names v
@@ -293,7 +298,7 @@ theorem written_hides {what : String} {args hides : List String} : ∀ {ts : Lis
     · rfl
     · exact written_hides h1 p hp
 
-theorem textPieces_gone {sql : String} {st : Cutting} {x : Execute} {e t : String} {y} (h : textPieces sql st x e t = .ok y) (hg : st.Gone n)
+theorem textPieces_gone {sql : String} {st : Cutting} {gate : Option Nat} {x : Execute} {e t : String} {y} (h : textPieces sql st gate x e t = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
   have hh := hg.hidden ho
   unfold textPieces at h
@@ -522,7 +527,7 @@ theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     have k := backPieces_gone h1 hg ho
-    exact ⟨k.hidden, k.after.imp id fun h => h.note _ _⟩
+    exact ⟨k.hidden, k.after.imp id fun h => (h.known _ _).note _ _⟩
   · exact (pieces_stay (fun p e => hb ⟨p, e⟩) h hg ho).ends
 
 theorem unseen_items {c : Cut} {whole : String} {place : Option String} {p : Piece} {ps : List Piece} {st : Cutting} (h : EndsGone n (p :: ps) st)
@@ -699,6 +704,6 @@ theorem call_hidden {served : List Served} {w : JobTexts} {sql : String} {loops 
   obtain ⟨_, -, h1⟩ := bind_ok.1 h1
   obtain ⟨_, h3, h1⟩ := bind_ok.1 h1
   cases h1
-  exact ⟨_, rest, rfl, cutItems_unseen ho h2 ((call_ends h3 hf hn hk).note _ _), _, h2⟩
+  exact ⟨_, rest, rfl, cutItems_unseen ho h2 (((call_ends h3 hf hn hk).known _ _).note _ _), _, h2⟩
 
 end Flowtract.GoogleSql.Tree

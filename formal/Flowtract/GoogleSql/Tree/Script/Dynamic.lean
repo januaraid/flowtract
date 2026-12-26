@@ -465,6 +465,9 @@ example : guessRow [("a", "x")] "(a || 'y', 2)" = some ["xy", "2"] ∧ guessSele
 example : guessTruth [] "FALSE" = some false ∧ guessTruth [("n", "2")] "(n > 1) AND NOT (n = 3 OR n <> 2)" = some true ∧ guessTruth [("s", "10")] "s < '9'" = none ∧
     guessTruth [("m", "a")] "m = 'a'" = some true ∧ guessTruth [("n", "2")] "n BETWEEN 1 AND 3" = none ∧ guessTruth [] "RAND() < 1" = none := by decide +kernel
 #guard guessText [("d", "2024-01-02")] "REPLACE(d, '-', '')" = some "20240102" && guessText [] "REPLACE('a', '', 'b')" = some "a"
+-- as observed on BigQuery
+#guard guessText [("x", "ab")] "REPLACE(x, '', 'z')" = some "ab" && guessText [] "REPLACE('aaa', 'aa', 'b')" = some "ba"
+#guard guessText [] "FORMAT('%03d', -5)" = some "-05" && guessText [] "FORMAT('%03d', -1234)" = some "-1234"
 example : guessText [] "FORMAT('t_%02d_%03d', 7, -5)" = some "t_07_-05" ∧ guessText [] "FORMAT('%03d', 12345)" = some "12345" := by decide +kernel
 example : guessText [] "(SELECT 4)" = some "4" ∧ guessText [] "(SELECT 4 FROM t)" = none ∧ uncounted false (lex "LIMIT 2 OFFSET `q`".toList) = ["q"] := by decide +kernel
 example : unknownIn [("b", "1")] ["a", "b"] "'a' || A || b || c" = ["a"] := by decide +kernel

@@ -537,7 +537,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   最初の実行の前からあるテーブルについては、分割とクラスタ化が同じであることが、外部で確認する前提になる。
 - `LIKE`、`COPY`、`CLONE` の文に書いた `default_rounding_mode` は、後から加える列にだけ効き、そこでは元のテーブルの設定に優先する。引き継いだ列と、その中の項目と要素の丸め方は、元のテーブルのままである。`CLONE` でそうなることは公式の文書に無く、実際の BigQuery での有限回の観測による。
   Dataform のノードの `additionalOptions` に書いた `default_rounding_mode` は、ツールの作成の文に書かれたものとして扱い、後から加える列の丸め方になる。増分テーブルでは、前からあるテーブルの既定の丸め方がそれと同じことが、外部で確認する前提になる。ほかのノードが、そのテーブルを `LIKE`、`COPY`、`CLONE` の元にするときは断る（文が `default_rounding_mode` を自分で書けば受け付ける）。実行の間に、`OPTIONS` に同じ `default_rounding_mode` を書かずにテーブルを作り直す文があれば断る（4）。
-- 読み飛ばす `GRANT` と `ALTER … SET OPTIONS` が、対象を、プロジェクトの作るものと違う種類で呼ぶなら断る（4）。たとえば、テーブルのノードへの `ALTER VIEW` である。種類が分からない対象では、種類が合うことが前提になる。対象の名前は `project.dataset.name` の形で書く。プロジェクトを省いた名前は、プロジェクトの作るものと比べられないので断る（4）。`DROP TABLE` でも同じである。
+- `GRANT` と `ALTER` が、対象を、プロジェクトの作るものと違う種類で呼ぶなら断る（4）。たとえば、テーブルのノードへの `ALTER VIEW` と、ビューのノードへの `ALTER TABLE … ALTER COLUMN … SET DEFAULT`（列とキーを変える文は、テーブルにだけ使え、BigQuery は実行のたびに断る。`IF EXISTS` を書いても同じ）である。種類が分からない対象では、種類が合うことが前提になる。対象の名前は `project.dataset.name` の形で書く。プロジェクトを省いた名前は、プロジェクトの作るものと比べられないので断る（4）。`DROP TABLE` でも同じである。
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。

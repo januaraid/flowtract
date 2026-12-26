@@ -365,6 +365,14 @@ def readOneof (b : ByteArray) (r : Nat × Nat) : Except String String := do
   checkKnown what [1, 2] fs
   name! b what fs
 
+/-- The fields that are declared `string` and that the analyzer fills with bytes. The parse tree has the value of a BYTES literal as it is, and `b'\xff'` is no UTF-8.
+A string and bytes are written the same way, so such a field is read as bytes, and nothing of it is lost. -/
+def bytesInText : List (String × String) := [("googlesql.ASTBytesLiteralProto", "bytes_value")]
+
+/-- The field `f` of the message `message`, as bytes if it is one of `bytesInText`. -/
+def RawField.asWritten (message : String) (f : RawField) : RawField :=
+  if f.type = 9 && bytesInText.contains (message, f.name) then { f with type := 12 } else f
+
 /-- Reads one `DescriptorProto` and the messages nested in it into `raw`. `edition`: the
 file has an edition; its messages must not declare a field or an extension. -/
 def readMsg (b : ByteArray) (proto3 edition : Bool) :
@@ -378,7 +386,7 @@ def readMsg (b : ByteArray) (proto3 edition : Bool) :
     let name := qualify scope (← name! b what fs)
     if edition && !((all fs 2).isEmpty && (all fs 6).isEmpty) then
       .error s!"{what} {name}: a field or an extension in a file with an edition is not supported"
-    let fields ← (← spans what fs 2).mapM (readField b)
+    let fields := (← (← spans what fs 2).mapM (readField b)).map (RawField.asWritten name)
     let oneofs ← (← spans what fs 8).mapM (readOneof b)
     let ranges ← (← spans what fs 5).mapM (readRange b)
     let (mapEntry, messageSet) ←

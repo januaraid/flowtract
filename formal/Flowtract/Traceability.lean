@@ -1096,9 +1096,9 @@ def requirements : List Entry := [
           trust := "引き継がれるものの一覧が、公式文書のとおりであること。" },
         statements := [``Flowtract.Translate.step_taken, ``Flowtract.Translate.step_needs, ``Flowtract.Translate.step_copied, ``Flowtract.GoogleSql.Tree.item_source, ``Flowtract.Translate.taken_sound, ``Flowtract.Translate.taken_columns, ``Flowtract.Translate.taken_filter, ``Flowtract.Translate.needs_sound,
           ``Flowtract.GoogleSql.Tree.altered_taken, ``Flowtract.GoogleSql.Tree.created_needs, ``Flowtract.GoogleSql.Tree.optioned_needs] },
-      { title := "読み飛ばす GRANT と ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶなら、変換は断る",
+      { title := "GRANT と ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶなら、変換は断る",
         description := {
-          summary := "種類は、テーブル、ビュー、マテリアライズドビュー、外部テーブルである。テーブルへの ALTER VIEW のような文を、BigQuery が受け付けるとは、公式文書に書かれていない。プロジェクトから分かるものと比べられるように、対象の名前は、プロジェクトとデータセットを含む形だけを受け付ける。種類がプロジェクトから分からない対象では、種類が合うことを、その文の前提が挙げる。"
+          summary := "種類は、テーブル、ビュー、マテリアライズドビュー、外部テーブルである。テーブルへの ALTER VIEW のような文を、BigQuery が受け付けるとは、公式文書に書かれていない。列を変える ALTER TABLE（列を足す、消す、名前か型を変える、既定の値を付けるか外す、NOT NULL を外す）と、キーを変えるものは、テーブルにだけ使え、ビューを名指しすれば、IF EXISTS を書いても、実行のたびに失敗する。プロジェクトから分かるものと比べられるように、対象の名前は、プロジェクトとデータセットを含む形だけを受け付ける。種類がプロジェクトから分からない対象では、種類が合うことを、その文の前提が挙げる。"
           scene := some {
             who := "ノードの種類をビューからテーブルに変えたデータ開発者"
             situation := "説明を付ける ALTER VIEW の文が、前のまま残っている"

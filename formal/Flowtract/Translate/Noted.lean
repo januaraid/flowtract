@@ -179,7 +179,7 @@ inductive Sent (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable)
 def Sending (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) : Prop :=
   (∃ before texts, Sent desk there n "create" before texts) ∧ (n.incremental.isSome = true → ∃ before texts, Sent desk there n "incremental" before texts)
 
-/-- 意味: 読み終えたノード `d` が、スクリプトの最後に見えるもの `s` の、記録と、LIKE、COPY、CLONE の見えない元と、テーブルと、始まるときに在るかもしれないまま置き換えるテーブルと、読み飛ばした GRANT と ALTER の対象の種類を、すべて持つこと。 -/
+/-- 意味: 読み終えたノード `d` が、スクリプトの最後に見えるもの `s` の、記録と、LIKE、COPY、CLONE の見えない元と、テーブルと、始まるときに在るかもしれないまま置き換えるテーブルと、GRANT と ALTER の対象の種類を、すべて持つこと。 -/
 structure Kept (s : Scope) (d : Done) : Prop where
   notes : s.notes ⊆ d.notes
   assumed : s.assumed ⊆ d.assumed
