@@ -841,21 +841,24 @@ theorem rowNumber_cond {env : Env} {out : Cells} {r : Row} {i : Int} :
 `q`. Which of several first rows is kept is not determined.
 
 **`QUALIFY ROW_NUMBER() OVER (PARTITION BY … ORDER BY …) = 1` は、区画ごとに 1 行だけを残す。残る行は、その区画の行の
-うち、並べる順で他のどの行にも後れない行である。同順位の行が複数あるとき、どれが残るかは決まらない。** -/
+うち、並べる順で他のどの行にも後れない行である。同順位の行が複数あるとき、どれが残るかは決まらない。**
+
+`one` is the number 1 as the plan writes it. -/
 theorem Rel.first_rows {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row} {part : List Expr}
-    {order : List (Expr × Dir)} {q : Rel} {n : Nat}
-    (h : ((Rel.filter (.conn false [.call .eq [.col n, .lit .int64 (Value.int 1)]])
+    {order : List (Expr × Dir)} {q : Rel} {n : Nat} {one : Value}
+    (h : ((Rel.filter (.conn false [.call .eq [.col n, .lit .int64 one]])
       (.window part order .rowNumber [] q)).den w db ch s o.full).errs = [])
-    (hn : ∀ r ∈ (q.den w db ((ch.kid 0).kid 0) ((s.under true).at 0) o.full).rows, r.length = n) :
+    (hn : ∀ r ∈ (q.den w db ((ch.kid 0).kid 0) ((s.under true).at 0) o.full).rows, r.length = n) (h1 : one = some (.int 1) := by rfl) :
     let rows := (q.den w db ((ch.kid 0).kid 0) ((s.under true).at 0) o.full).rows
     let key := rowOf (exprsOf w.env o.full part)
     (q.den w db ((ch.kid 0).kid 0) ((s.under true).at 0) o.full).errs = [] ∧
-    ∃ kept : Table, ((Rel.filter (.conn false [.call .eq [.col n, .lit .int64 (Value.int 1)]])
+    ∃ kept : Table, ((Rel.filter (.conn false [.call .eq [.col n, .lit .int64 one]])
         (.window part order .rowNumber [] q)).den w db ch s o.full).rows = kept.map (· ++ [some (.int 1)]) ∧
       (kept.map key).Nodup ∧ (∀ r ∈ rows, ∃ k ∈ kept, key k = key r) ∧
       ∀ k ∈ kept, k ∈ rows ∧ ∀ r ∈ rows, key r = key k →
         keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) k)
           (rowOf (exprsOf w.env o.full (order.map (·.1))) r) = true := by
+  subst h1
   intro rows key
   obtain ⟨h1, h2⟩ := Rel.filter_rows h
   obtain ⟨h3, h4, h5⟩ := Rel.window_rows h1

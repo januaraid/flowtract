@@ -16,6 +16,7 @@ import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Merge.UniqueKey
+import Flowtract.GoogleSql.Core.Merge.UniqueStored
 import Flowtract.GoogleSql.Core.Merge.Variable
 
 /-!
