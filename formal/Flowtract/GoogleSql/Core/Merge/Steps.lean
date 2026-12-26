@@ -233,13 +233,28 @@ theorem steps {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : View
   exact steps_of x SRC vs S hT wid hv (fun t ch _ => acts_risks ok.2 (hv _ (same t)) fun ch s => (hsrc _ (same t) ch s).1)
     (fun t ch s => (hsrc _ (same t) ch s).2) one next ok.1 hAO h₁ h₂ h₃
 
+/-- `acts_risks_fixed` on the numbered rows of the table, whose types follow from those of the table. -/
+theorem acts_risks_typed {E : RunWorld} {D : Decls} {c₁ c₂ : List SqlType} {db : Database} {T O A : String} {t : Table} {ch : Choice} {s : Site} (x : Shape) (SRC : Rel)
+    (vs : Row) (hE : E.Conforms D.contracts) (hg : D.Given db) (fixed : ∀ k ∈ x.fixed, (k.eval (E.at A).env [] []).errs = []) (ok : x.mild = true)
+    (g₁ : (oldPlan T).type? D [] = some c₁) (g₂ : (x.actsPlan O SRC).type? (D.set O c₁) [] = some c₂)
+    (hv : x.vars.map (db.set O t) = vs.map fun v => some [[v]]) (hs : ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) (db.set O t) ch s (Row.full []))
+    (own : ∃ ch s, t.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows) :
+    (x.actsPlan O SRC).Risks (D.set O c₁) (E.at A) (db.set O t) ch s (Row.full []) := by
+  obtain ⟨ch', s', ht⟩ := own
+  have typed := ((oldPlan T).den_given (hE O) hg g₁ ch' s' (o := Row.full []) trivial).rows
+  exact acts_risks_fixed (D := D.set O c₁) (hE A) (hg.set fun r hr => typed r (ht.subset hr)) g₂ ok fixed hv hs
+
 /-- 題名: 失敗しうる式が列を読まない MERGE は、その式が失敗しなければ、`Merge.steps` と同じように進める
 
 **`Merge.steps` for a MERGE with an expression that can fail and reads no column**, the usual case being Dataform's
 `updatePartitionFilter: "d >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)"` and dbt's `incremental_predicates`. That the rest of the condition cannot fail (the
-comparison of the keys, for example) follows from the types of the rows, so nothing is left to show about it.
+comparison of the keys, for example) follows from the types of the rows. As for `Merge.steps`, the source, that a row has one partner at most, and the nodes that
+follow are left to show; a source with the same date in its WHERE does not fail by `exprsSafe_fixed`.
 
-述べていないこと: 列を読む式が失敗しうる MERGE（例: `T.a / S.b`）。`Shape.mild` が偽になる。3 つのテーブルを `Closure.Steps.table` で 1 つずつ進める。
+述べていないこと:
+* 前からの行のうち条件の外にあるものは、どのソースの行とも対応しない。同じキーのソースの行は、置き換えではなく、もう 1 行として追加される。キーが重複しないことは、この補題からは出ない（`Cases/MergeFiltered.lean` の `once`）。
+* 列を読む式が失敗しうる MERGE（例: `T.a / S.b`）。`Shape.mild` が偽になる。3 つのテーブルを `Closure.Steps.table` で 1 つずつ進める。
+* FLOAT64 か配列の列があるテーブル。`Merge.steps_fixed_stored` を使う。
 
 変数: `Merge.steps` と同じ。違うのは次のとおり。
 * `hE`、`hg` — 実行の環境が宣言した契約に従うこと、テーブルの行が型を持つこと。目標の仮定から分かる（`D.Fits db` なら `.given`）
@@ -264,10 +279,8 @@ theorem steps_fixed {E : RunWorld} {inv : Database → Prop} {D : Decls} {views 
     Closure.Steps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
   simp only [Bool.and_eq_true] at ok
   have same : ∀ (t : Table) m, m ≠ O → db.set O t m = db m := fun t m hm => by simp [Database.set, hm]
-  refine steps_of x SRC vs S hT wid hv (fun t ch ht => ?_) (fun t ch s => (hsrc _ (same t) ch s).2) one next ok.1 hAO h₁ h₂ h₃
-  obtain ⟨ch', s', ht⟩ := ht
-  have typed := ((oldPlan T).den_given (hE O) hg g₁ ch' s' (o := Row.full []) trivial).rows
-  exact acts_risks_fixed (D := D.set O c₁) (hE A) (hg.set fun r hr => typed r (ht.subset hr)) g₂ ok.2 fixed (hv _ (same t)) fun ch s => (hsrc _ (same t) ch s).1
+  exact steps_of x SRC vs S hT wid hv (fun t ch own => acts_risks_typed x SRC vs hE hg fixed ok.2 g₁ g₂ (hv _ (same t)) (fun ch s => (hsrc _ (same t) ch s).1) own)
+    (fun t ch s => (hsrc _ (same t) ch s).2) one next ok.1 hAO h₁ h₂ h₃
 
 /-! ## Rows of a known width -/
 
