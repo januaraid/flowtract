@@ -423,6 +423,7 @@ reading_phrase nwContextText (i : Verify.Input) : "{i}の反例に付ける、�
 reading_noun nwJaLimit : "前からあるテーブルの列の制限についての、日英の定型文" := Verify.ReportJa.limitTemplate
 reading_noun nwJaPartitionFilter : "パーティションの条件を求めるテーブルについての、日英の定型文" := Verify.ReportJa.partitionFilterTemplate
 reading_phrase nwJaPassedOver (en ja : String) : "行も列も変えない文が成功するという前提の、日英の定型文（その文が変えるもの、英語：{en}、日本語：{ja}）" := Verify.ReportJa.passedOverTemplate en ja
+reading_noun nwJaOpenInput : "条件なしで読むか変える入力テーブルが、絞り込みを要求しないという前提の、日英の定型文" := Verify.ReportJa.openInputTemplate
 reading_noun nwJaFilter : "スクリプトの作るテーブルが絞り込みを要求するという前提の、日英の定型文" := Verify.ReportJa.filterTemplate
 
 /-! ## Variables of the theorems on updates by key -/

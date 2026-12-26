@@ -396,7 +396,7 @@ theorem altered_taken {s : Scope} {place : Option String} {name : String} {quiet
     (h : s.alterOf place name quiet actions = .ok r) {t : ScopeTable} (ht : s.table? name = some t) {source : String} (hs : t.laid.2 = some source)
     {a : RawAction} (ha : a ∈ actions) {n : String × Bool} (hn : t.touches a = some n) : ∃ x ∈ r.2.assumed, x.1 = source ∧ .free n.1 n.2 ∈ x.2.2 := by
   have hm : n ∈ actions.filterMap t.touches := List.mem_filterMap.2 ⟨a, ha, hn⟩
-  have hb : t.borrowed actions = [(source, true, (actions.filterMap t.touches).map fun x => .free x.1 x.2)] := by
+  have hb : t.borrowed actions = [(source, (true, true), (actions.filterMap t.touches).map fun x => .free x.1 x.2)] := by
     unfold ScopeTable.borrowed
     rw [hs]
     cases e : actions.filterMap t.touches with
