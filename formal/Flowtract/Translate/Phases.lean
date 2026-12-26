@@ -288,7 +288,8 @@ def rejectedFeature (text : String) : String :=
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else if text.startsWith "Table not found: " then
     "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: Flowtract reads a function only if its body is an expression of the parameters, without a query)"
-  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
+  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
+      "; in the message, Templated_SQL_Function:f is the function f of the script, and a line behind the end of the statement is in the body of a function, which Flowtract puts there" else "") ++ ")"
 
 /-- 意味: 解析器の答えの木が、読み取りの上限（`Proto.maxDepth`）より深いことの見出しと、その説明。SQL は正しくてよく、道具の失敗でもない。
 Flowtract が読む深さの限界である。
@@ -307,8 +308,24 @@ def unprintable (text : String) : Bool :=
 
 def unprintableFeature : String := "FORMAT with %t or %T of a type that this analyzer cannot write (GEOGRAPHY and the like; a limit of Flowtract, not an error of the SQL: write the value with a function of its type, for example ST_ASTEXT)"
 
+/-- 意味: 解析器の失敗の文が、SQL で書いた関数の呼び出しを本体に置き換えられないことを述べていること。原因は SQL の書き方で、道具の失敗ではない。
+
+例: 呼び出しに付けたヒント、本体の `LIMIT` に書いた引数。 -/
+def unexpandedCall (text : String) : Bool :=
+  (text.splitOn "SQL defined function").length > 1 || text.startsWith "INTERNAL: Resolved AST validation failed: " && (text.splitOn "$inlined_").length > 1
+
+def unexpandedFeature : String :=
+  "statement rejected by the analyzer: it cannot put the body of a function written in SQL in the place of a call (a limit of Flowtract, not an error of the SQL: a call with a hint, or a parameter of the function in LIMIT, OFFSET or a WITH query of its body)"
+
+/-- 意味: 解析器の失敗のうち、対応範囲外として断るものの見出し。 -/
+def failureFeature (text : String) : String := if unexpandedCall text then unexpandedFeature else unprintableFeature
+
+/-- 意味: 解析器の失敗のうち、対応範囲外として断るものの説明。展開の失敗では、解析器の内部の木を除く。 -/
+def failureText (text : String) : String :=
+  if unexpandedCall text then (if text.startsWith "INTERNAL: " then "a parameter stands where the analyzer allows no column" else (text.splitOn "\n").headD "") else text
+
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
-文を拒否したら対応範囲外（解析器の文をそのまま添える）、`%t` で書けない型の値の FORMAT による失敗も対応範囲外、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
+文を拒否したら対応範囲外（解析器の文をそのまま添える）、`%t` で書けない型の値の FORMAT による失敗と、関数の本体を展開できない失敗も対応範囲外、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
 失敗・トラップ・読めない答えは道具の失敗。ただし、深すぎて読めない答えは対応範囲外。 -/
 def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
     M (Option (Msg × ByteArray)) :=
@@ -332,7 +349,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
       else stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
         payloadText payload)
     | .answer 3 payload =>
-      if unprintable (payloadText payload) then stopUnsupported node unprintableFeature (payloadText payload)
+      if unprintable (payloadText payload) || unexpandedCall (payloadText payload) then stopUnsupported node (failureFeature (payloadText payload)) (failureText (payloadText payload))
       else stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ payloadText payload)
     | .answer s _ =>
       stopFailed ("request " ++ r.id ++ ": unknown status " ++ toString s)
@@ -389,6 +406,9 @@ def Static.content (st : Static) : Content := st.report.reading.extraction.conte
 
 意味: ツールが、分割かクラスタ化の違う自分のテーブルを、作り直す前に消すこと。 -/
 def Static.drops (st : Static) : Bool := decide (st.report.reading.extraction.framework = .dbt)
+
+/-- 意味: ツールがファイルから行を入れるテーブル（dbt の seed）の名前。 -/
+def Static.files (st : Static) : List String := st.report.reading.fileTables.map (·.name)
 
 /-- Step 1, second half: the fields of the hand-over that repeat options agree with them. -/
 def checkHandOver (i : StepInput) (inv : Cli.Invocation) : M Unit :=

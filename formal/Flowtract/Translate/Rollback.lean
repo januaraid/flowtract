@@ -198,7 +198,9 @@ theorem WrittenItems.rollback {t : Desk} {j k : Nat} {s : Scope} {pre rest : Lis
 
 /-- **No transaction is open where a job begins.** This gives `WrittenItems.rollback` its hypothesis for every job of a script that was read.
 
-題名: 読めたスクリプトのどのジョブの文も、トランザクションの外で始まる
+題名: 読めたスクリプトのどのジョブの文も、ROLLBACK で終わるトランザクションの外で始まる
+
+COMMIT で終わるトランザクションがジョブをまたがないことは、この定理でなく、スクリプトごとの検査（`transactions`、`step_transactions`）が確かめる。
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの

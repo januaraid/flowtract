@@ -882,6 +882,21 @@ def identityOf (project : Project) (systemsConst : Name) (contracts schemas : Op
   try Facts.identity project.loaded systemsConst contracts (schemas.filter project.loaded.env.contains) (identityRoots project systems)
   catch _ => pure none
 
+/-- **What the requirement system alone decides about a run of a pipeline**, told as soon as the specification is built: there is no
+requirement system for the target, or `Verify.systemFault?` ends the run (`Verify.fault_of_systemFault`: the whole run would end
+in the same way). Constants that are not of this run or not of the specification are left to the step that judges, which says so. -/
+def systemEnd? (p : Plan) (cfg : ProjectIn) (project : Project) (systems : List Spec.System) : Option End := do
+  let own (c : Name) := (Kernel.moduleOf project.loaded.env c).any project.built.contains
+  if !p.pipeline || !own cfg.systems.toName then none
+  match Verify.systemFor p.target systems cfg.systems with
+  | .error e => some (unusable p.shape e)
+  | .ok s =>
+    if !(Facts.namedConstants s []).all own then none
+    let o ← Verify.systemFault? (Facts.shapes project.loaded s) s
+    some (endOf p.shape o (match o with
+      | .input (.artifact d) => d
+      | _ => ""))
+
 /-- The mode `--specification-files`: after the first phase of the build (the
 specification without the proofs), the compiled files that are read as the specification
 and the identification of what is read as the specification (`identity`; the empty text if
@@ -901,7 +916,9 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
     let systemsConst := doc.project.systems.toName
     let identity ← match Project.readSystems project.loaded.env systemsConst with
       | .error _ => pure ""
-      | .ok systems => do pure (((← identityOf project systemsConst doc.project.contractsConst doc.project.schemasConst systems).map (·.value)).getD "")
+      | .ok systems => do
+        if let some e := systemEnd? p doc.project project systems then return .ok (finalJ e)
+        pure (((← identityOf project systemsConst doc.project.contractsConst doc.project.schemasConst systems).map (·.value)).getD "")
     return .ok (Json.mkObj
       [ ("schema", .str stepSchema), ("kind", "files"), ("identity", .str identity),
         ("files", .arr (project.specificationFiles.map fun f =>

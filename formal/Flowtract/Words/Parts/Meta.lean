@@ -170,7 +170,7 @@ reading_phrase dbtGrantsOf (e : Adapter.Json) : "dbt の要素{e}の grants の�
 reading_phrase dbtGrantKind (e : Adapter.Json) : "dbt の要素{e}の grants のために送る GRANT の、対象の種類" := Adapter.Dbt.grantKind e
 reading_phrase dbtColumnDocsPremises (e : Adapter.Json) : "dbt が要素{e}の列の説明とポリシータグを書き込むことについて、外で確認する事実" := Adapter.Dbt.columnDocsPremises e
 reading_phrase dbtGrantProblems (e : Adapter.Json) : "dbt の要素{e}の grants のうち、断るもの（読めない値、受け付けない役割、文書が挙げない対象の種類）" := Adapter.Dbt.grantProblems e
-reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、数でないもの" := Adapter.Dbt.expiryProblems e
+reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、断るもの（数でないものと、日付か時刻で分割しないテーブルのもの）" := Adapter.Dbt.expiryProblems e
 reading_phrase dataformExpirationDays (t : Adapter.Json) : "Dataform のテーブル{t}を作る文に書かれる、分割の期限の日数の並び" := Adapter.Dataform.expirationDays t
 reading_phrase dataformExpiryOf (t : Adapter.Json) : "Dataform のテーブル{t}を作る文が設定する期限で、どの行が消えうるか" := Adapter.Dataform.expiryOf t
 reading_phrase dataformPartitionBy (s : String) : "分割の式{s}が分割に使う列の名前と、時刻の単位（決まった形で読めなければ値なし）" := Adapter.Dataform.partitionBy? s

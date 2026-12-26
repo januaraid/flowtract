@@ -228,6 +228,10 @@ reading_phrase nwOnDropped (b : Tree.ColId) (i : Tree.Scan) (es : List Tree.Expr
   note "結果は、いつも 0 行。落ちる行の上の式のエラーを、許すためにある。" := Tree.onDropped b i es
 reading_phrase nwBeside (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}の、新しい値と句の条件を、それを使わない行の上でも計算する問い合わせの並び" := Tree.Target.beside t d
 reading_phrase nwChanged (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}と、その前に置く、値を使わない行の上の計算" := Tree.Target.changed t d
+reading_phrase nwMeasured (n : Nat) (q : Tree.Stmt) : "変換する前の式の列が付いた問い合わせ{q}を、変数{n}個に入れる問い合わせとして受け付けた結果" := q.measured n
+reading_phrase nwAssignable (q : Tree.Stmt) (o : Tree.Col) (t : Tree.Ty) : "問い合わせ{q}の列{o}の式を、型{t}の変数の値として書けるかどうか"
+  note "値の型が同じか、暗黙に変換されるか、型を書かない定数が合うとき。" := q.assignable o t
+reading_names Flowtract.GoogleSql.Tree.measured_assignable : "n" => "変数の数", "q" => "値の問い合わせ", "q'" => "受け付けた問い合わせ", "x" => "式の列", "y" => "入れる値の列"
 reading_phrase nwCoerces (a t : Tree.Ty) : "型{a}の値を型{t}の変数に入れるときに、暗黙に行われる変換があるかどうか" := Tree.coerces a t
 reading_phrase nwNullAt (q : Tree.Stmt) (o : Tree.Col) : "{q}の列{o}が、型を書かない NULL かどうか" := q.nullAt o
 reading_phrase nwStmtTakes (q : Tree.Stmt) (o : Tree.Col) (t : Tree.Ty) : "{q}の列{o}の値を、型{t}の変数に入れられるかどうか" := q.takes o t
@@ -246,7 +250,7 @@ reading_phrase nwSignedWords (ws : List String) : "語の並び{ws}の、負の�
 reading_phrase nwIsInteger (w : String) : "語{w}が整数かどうか" := Adapter.Dataform.isInteger w
 reading_phrase nwIsRange (ws : List String) : "GENERATE_ARRAY の開き括弧の後の語{ws}が、2 つか 3 つの整数と閉じ括弧だけかどうか" := Adapter.Dataform.isRange ws
 reading_phrase nwDfClause (t : Adapter.Json) : "Dataform のテーブル{t}の、分割と並び替えの指定のうち、決まった形で読めないものの一覧" := Adapter.Dataform.clauseProblems t
-reading_phrase nwDfUnpartitioned (t : Adapter.Json) : "Dataform のテーブル{t}が、分割が無いのに、絞り込みの必須化を設定に書いていることの報告（そうでなければ空）" := Adapter.Dataform.unpartitionedFilter t
+reading_phrase nwDfUnpartitioned (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みの必須化か分割の期限を、それと合わない分割の設定とともに書いていることの報告（そうでなければ空）" := Adapter.Dataform.unpartitionedOptions t
 reading_phrase nwDfFilter (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みが必須なのに、条件を書かずに MERGE で更新する宣言であることの報告（そうでなければ空）" := Adapter.Dataform.filterProblems t
 reading_noun nwJobLabelLimit : "1 つのジョブに付けられるラベルの数の上限" := Adapter.Dataform.jobLabelLimit
 reading_phrase nwDfLabels (a : Adapter.Json) : "Dataform のアクション{a}のラベルについての報告" note "ジョブに付く数が上限を超えることと、BigQuery が許さないキーか値。無ければ空。" := Adapter.Dataform.labelProblems a

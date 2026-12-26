@@ -553,9 +553,9 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
 theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns :=
   ⟨s, Script.read_ends h⟩
 
-/-- 意味: 作成の後のテーブル `own` を渡して読んだスクリプトは、対象のテーブルを、同じ列に同じ制限がある形で残す。 -/
+/-- 意味: 作成の後のテーブル `own` を渡して読んだスクリプトは、対象のテーブルを、同じ列に同じ制限と、同じ既定の丸め方がある形で残す。 -/
 theorem Script.Ends.limits {w : Script} {desk : String → Desk} {ns s own} (h : w.Ends desk ns s) (ho : w.own = some own) :
-    ∃ t, s.table? w.before.target = some t ∧ t.limited = own.limited := by
+    ∃ t, s.table? w.before.target = some t ∧ t.limited = own.limited ∧ t.even = own.even := by
   obtain ⟨cs, ms, -, -, -, -, hk, -⟩ := h
   unfold Script.keepsLimits at hk
   rw [ho] at hk
@@ -631,18 +631,19 @@ theorem Script.Ends.read {w : Script} {desk : String → Desk} {ns s own k} (h :
     | some t => rw [ht] at h; exact ⟨cs, m, t, Desk.jobs_ok hj, ht, h⟩
   · cases h
 
-/-- 意味: 分割を複製のジョブで置き換えるスクリプトでは、中間テーブルを作るジョブまで（`k + 1` 個）の後に、対象のテーブル `t` と、複製の元の中間テーブル `f` が在り、同じ列を、同じ型と制限で、同じ順に持つ。 -/
-theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) :
+/-- 意味: 分割を複製のジョブで置き換えるスクリプトでは、中間テーブルを作るジョブまで（`k + 1` 個）の後に、対象のテーブル `t` と、複製の元の中間テーブル `f` が在り、同じ列を、同じ型と制限で、同じ順に持つ。対象の分割とクラスタ化は、作成の後のテーブル `own` と同じである。 -/
+theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source own} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) (ho : w.own = some own) :
     ∃ cs m t f, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ m.table? w.before.target = some t ∧ m.table? source = some f ∧
-      t.cols = f.cols ∧ t.limited = f.limited := by
+      t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form := by
   obtain ⟨-, -, -, -, -, -, -, -, -, h⟩ := h
-  simp only [Script.copiesAlike, hk, hs, Option.all_some, Option.getD_some] at h
+  simp only [Script.copiesAlike, hk, hs, ho, Option.all_some, Option.getD_some] at h
   split at h
   · rename_i cs m ex hj
     obtain ⟨t, ht, h⟩ := (Option.any_eq_true _ _).1 h
+    obtain ⟨h, h2⟩ := Bool.and_eq_true_iff.1 h
     obtain ⟨f, hf, h⟩ := (Option.any_eq_true _ _).1 h
     rw [Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff] at h
-    exact ⟨cs, m, t, f, Desk.jobs_ok hj, ht, hf, h.1, h.2⟩
+    exact ⟨cs, m, t, f, Desk.jobs_ok hj, ht, hf, h.1, h.2, of_decide_eq_true h2⟩
   · cases h
 
 theorem scripted_done {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex plain fading scopes d cols ex'}
@@ -2418,7 +2419,7 @@ theorem step_view_rows : ∃ rep, i.reading.report = some rep ∧
 
 /-- **The shape a run leaves is the shape the next run finds.**
 
-題名: 渡された変換にある、前の内容を持ち越すノード（増分更新のノードと、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作って書く操作）では、更新も全件更新も、テーブルの NOT NULL と長さの制限を、作成の後と同じままにし、ツールが列を比べる設定では、増分クエリの列が作成の後のテーブルの列と同じである
+題名: 渡された変換にある、前の内容を持ち越すノード（増分更新のノードと、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作って書く操作）では、更新も全件更新も、テーブルの NOT NULL と長さの制限と、既定の丸め方を、作成の後と同じままにし、ツールが列を比べる設定では、増分クエリの列が作成の後のテーブルの列と同じである
 
 更新の文は、作成の後のテーブルを、実行の前のテーブルとして読む。更新が制限を変えれば、次の実行の前のテーブルは、もうそれではない。列を比べる設定は、
 `onSchemaChange` の `IGNORE` 以外と、`on_schema_change` の `ignore` 以外である。違いがあれば、ツールは実行のたびに失敗するか、テーブルの列を
@@ -2460,10 +2461,10 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
         jobsOf raw [] .create = .ok creation ∧ (jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts ∨ raw.kind = .operation ∧ texts = creation) ∧
         (createScript (fadingNode fading raw) start creation).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) c s1 ∧ s1.table? raw.name = some own ∧
         (updateScript (fadingNode fading raw) start own texts).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) u s2 ∧
-        (∃ after, s2.table? raw.name = some after ∧ after.limited = own.limited) ∧
+        (∃ after, s2.table? raw.name = some after ∧ after.limited = own.limited ∧ after.even = own.even) ∧
         (∀ r, refresh = some r → ∃ again s3, jobsOf raw (own.cols.map (·.1)) .refresh = .ok again ∧
           (refreshScript raw start own creation again).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) r s3 ∧
-          ∃ rebuilt, s3.table? raw.name = some rebuilt ∧ rebuilt.limited = own.limited) ∧
+          ∃ rebuilt, s3.table? raw.name = some rebuilt ∧ rebuilt.limited = own.limited ∧ rebuilt.even = own.even) ∧
         ∀ t types, raw.staging? = some (t, types) → ∃ commands,
           Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (updateScript raw start own texts).before texts commands s2 ∧
           (∃ x ∈ commands, ∃ cols, x.makes? = some (t, cols)) ∧
@@ -2495,7 +2496,7 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
 
 /-- **The statement that is verified is written with the columns that dbt reads.**
 
-題名: 渡された変換で、dbt の増分モデルと snapshot の更新の文は、pre-hook の後に対象のテーブルが持つ列の名前で書いたもので、copy_partitions の複製の元は、対象と同じ列を持つ
+題名: 渡された変換で、dbt の増分モデルと snapshot の更新の文は、pre-hook の後に対象のテーブルが持つ列の名前で書いたもので、copy_partitions の複製の元は、対象と同じ列を持つ。そのときの対象は、作成の後と同じ分割とクラスタ化を持つ
 
 dbt は、pre-hook を送った後に、対象のテーブルの列を読み、その名前で `MERGE` などの文を書く。更新のスクリプトでは、本体より前の `k` 個のジョブの後に対象のテーブルが在り、文を書くのに使った、作成の後の
 テーブル `own` と同じ名前の列を持つ。`snapshot` では、テーブルを作るジョブの直後にも、同じ名前の列を持つ。違えば、変換は断る。
@@ -2530,7 +2531,7 @@ theorem step_columns_read : ∃ rep ds cs, i.reading.report = some rep ∧
           seen.table? raw.name = some t ∧ GoogleSql.Tree.sameColumns false own.cols t.cols = true) ∧
         (∀ source, raw.copySource = some source → ∃ before seen t f,
           Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own)) (texts.take (k + 1)) before seen ∧
-          seen.table? raw.name = some t ∧ seen.table? source = some f ∧ t.cols = f.cols ∧ t.limited = f.limited) ∧
+          seen.table? raw.name = some t ∧ seen.table? source = some f ∧ t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form) ∧
         ∀ j, raw.asked .create = some j → ∃ before seen t,
           Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none) (creation.take j) before seen ∧
           seen.table? raw.name = some t ∧ GoogleSql.Tree.sameColumns false own.cols t.cols = true := by
@@ -2547,7 +2548,7 @@ theorem step_columns_read : ∃ rep ds cs, i.reading.report = some rep ∧
     cases hs
     subst hcols
     obtain ⟨s2, hu⟩ := hu
-    exact ⟨tables, _, _, _, hj, ht, hu.read hk rfl, fun source hs => hu.copied hk hs, fun j hj => hc.read hj ho⟩
+    exact ⟨tables, _, _, _, hj, ht, hu.read hk rfl, fun source hs => hu.copied hk hs rfl, fun j hj => hc.read hj ho⟩
   | keeps _ _ hi => simp [Adapter.RawNode.asked, hi] at hk
 
 /-- 題名: 渡された変換が読む過去の版は、どれも、もとのテーブルと同じ列を持つと宣言されていて、1 回の実行の中でただ 1 つの時点を指し、パイプラインの論理ビューの版でも、マテリアライズドビューの版でもない
