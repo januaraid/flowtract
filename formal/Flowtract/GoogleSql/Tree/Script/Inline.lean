@@ -243,13 +243,19 @@ where
     | _, _ => []
 
 /-- 意味: 本体の文字列に、テーブルを読む問い合わせ（`FROM t`、`JOIN t`、`FROM …, t`）が書かれていること。`UNNEST(…)` と、本体の `WITH` の名前は当たらない。
+`FROM UNNEST(x) AS e, e.b` の `e.b` は、本体の別名 `e` の列の配列なので当たらない。
 書き方だけを見るので、見落としたテーブルは、呼び出しを読むときに断る。 -/
 def readsTable (code : String) : Bool := go [] none (tokensSeen code.toList)
 where
   named : List String := (namedQueries (tokensSeen code.toList)).map (·.1)
+  /-- The words that can be an alias: behind AS or a closing parenthesis. -/
+  aliases : List Token → List String
+    | .word "AS" :: .word a :: ts | .sign ')' :: .word a :: ts => (if a == "AS" then [] else [a]) ++ aliases (.word a :: ts)
+    | _ :: ts => aliases ts
+    | [] => []
   /-- Whether what follows FROM, JOIN or a comma of FROM is a table. -/
   table (ts : List Token) : Bool := match ts with
-    | .word w :: rest => w != "UNNEST" && (rest.head? == some (.sign '.') || !named.contains w)
+    | .word w :: rest => w != "UNNEST" && !(if rest.head? == some (.sign '.') then (aliases (tokensSeen code.toList)).contains w else named.contains w)
     | .sign '(' :: _ => false
     | _ => true
   /-- `within`: of every open parenthesis 1 if a query begins behind it, 2 inside the FROM of that query, 0 for any other. -/
@@ -272,10 +278,12 @@ where
     | t :: ts => go within (some t) ts
 
 #guard ["(SELECT MAX(v) FROM `p.d.t`)", "x + (SELECT 1 FROM UNNEST([1]) a JOIN t USING (a))", "(SELECT 1 FROM UNNEST([1, 2]) a, t)", "(SELECT 1 FROM (t JOIN UNNEST(x) y))",
-  "(FROM t |> AGGREGATE MAX(v))", "(FROM UNNEST(x) y |> JOIN t USING (a))", "(WITH q AS (SELECT 1 FROM t) SELECT 1 FROM q)", "(WITH q AS (SELECT 1) SELECT 1 FROM q.t)"].all readsTable
+  "(FROM t |> AGGREGATE MAX(v))", "(FROM UNNEST(x) y |> JOIN t USING (a))", "(WITH q AS (SELECT 1 FROM t) SELECT 1 FROM q)", "(WITH q AS (SELECT 1) SELECT 1 FROM q.t)",
+  "(SELECT SUM(g) FROM UNNEST(x) AS e, d.b AS g)"].all readsTable
 #guard ["(SELECT SUM(EXTRACT(YEAR FROM y)), 1 FROM UNNEST(x) AS y, UNNEST(z) WHERE y IS DISTINCT FROM NULL AND y IN (1, 2) ORDER BY 1, 2)", "EXTRACT(YEAR FROM x)",
   "(SELECT a, b FROM (SELECT 1 AS a, 2 AS b FROM UNNEST(x) u JOIN UNNEST(x) v USING (u, v)))", "(FROM UNNEST(x) y |> AGGREGATE MAX(y), MIN(y))",
-  "(WITH q AS (SELECT e FROM UNNEST([1, 2]) e), r AS (SELECT e FROM q) SELECT SUM(e) FROM r, q)"].all (!readsTable ·)
+  "(WITH q AS (SELECT e FROM UNNEST([1, 2]) e), r AS (SELECT e FROM q) SELECT SUM(e) FROM r, q)",
+  "(SELECT SUM(g) FROM UNNEST(x) AS e, e.b AS g)", "(SELECT SUM(g) FROM UNNEST(x) e JOIN e.b g)", "(SELECT SUM((SELECT MAX(g) FROM e.b g)) FROM UNNEST(x) AS e)"].all (!readsTable ·)
 
 /-- BigQuery refuses it in every form of function (observed, 2026-12-26: "Invalid reference to system variable @@time_zone").
 
