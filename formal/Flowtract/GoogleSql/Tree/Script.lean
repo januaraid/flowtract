@@ -4,6 +4,7 @@ import Flowtract.GoogleSql.Tree.Script.Ended
 import Flowtract.GoogleSql.Tree.Script.Notes
 import Flowtract.GoogleSql.Tree.Script.Alter
 import Flowtract.GoogleSql.Tree.Script.Rounding
+import Flowtract.GoogleSql.Tree.Script.Inside
 import Flowtract.GoogleSql.Tree.Script.Replace
 import Flowtract.GoogleSql.Tree.Script.Fit
 import Flowtract.GoogleSql.Tree.Script.Updates
@@ -34,6 +35,7 @@ import Flowtract.GoogleSql.Tree.Script.Apart
 * `Script.Zoned` — the time zone that `SET @@time_zone` chose is written into the statements after it
 * `Script.Read` — what the analyzer's answer for one of them says (`Script.Item.read`)
 * `Script.Alter` — default values that a row gets, and what ALTER TABLE does to rows and columns
+* `Script.Inside` — every value written to a column has the lengths, precisions and NOT NULL written inside the column (`commands_applied`, `applied_held`)
 * `Script.Fit` — when a script may start as the pipeline starts it
 * `Script.Runs` — a whole pipeline of queries and scripts, and its nodes (`works_nodes`)
 * `Script.Apart` — no statement reads what belongs to the inside of another node (`Stages.apart`)
