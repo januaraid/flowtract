@@ -20,6 +20,9 @@ script sets itself with `SET @@time_zone` (`Script.Zoned`). The premise is shown
 The test may answer "depends" where nothing does: a function for which `zoneGrounds` states no reason counts as dependent. That the reasons are right is a
 matter of review, not of proof.
 
+The expression of `PARTITION BY` in CREATE TABLE asks for no premise: partitions go by UTC whatever the default is, and `Script.Zoned` writes that zone in before anything is asked
+(`partitionZone`, with the ground).
+
 A DATETIME has no time zone. The page on the default configuration nevertheless names queries with a DATETIME written as text, and `PARSE_DATETIME`, as affected by the
 option of a project or an organization, without saying how. `SET @@time_zone` was observed to change nothing there. So the option has a premise of its own
 (`datetimePremise`), and a `SET` needs nothing.
