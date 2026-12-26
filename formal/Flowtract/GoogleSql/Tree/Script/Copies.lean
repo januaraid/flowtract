@@ -188,6 +188,7 @@ theorem item_source {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   obtain ⟨y, h4, h5⟩ := bind_ok.1 h1
   obtain ⟨z, h6, rfl⟩ := map_ok.1 h4
   have hz := createOf_copied z h6 (List.mem_append_right _ (by rw [hn]; exact List.mem_singleton.2 rfl))
+  obtain ⟨_, -, h5⟩ := bind_ok.1 h5
   cases h5; exact hz
 
 end Flowtract.GoogleSql.Tree
