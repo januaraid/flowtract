@@ -2936,7 +2936,7 @@ def snapshotText (place : String) (v : Json) : Except (String × String) (Option
   | .str s =>
     if s.isEmpty then .ok none
     else if !GoogleSql.Lex.standsAlone s || (GoogleSql.Lex.lex s.toList).any (·.kind == .comment) then
-      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation or bracket, a comment or a semicolon)", Json.quote s)
+      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation or bracket, a comment, a semicolon, or a backslash in a quotation that starts no escape of GoogleSQL)", Json.quote s)
     else .ok (some s)
   | v => .error (place ++ " is not a text", v.render)
 
