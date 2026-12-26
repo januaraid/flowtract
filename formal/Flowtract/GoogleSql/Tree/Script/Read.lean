@@ -2168,6 +2168,13 @@ def RawStmt.coded (env : Env) (node : String) : RawStmt → RawStmt
     | _, _ => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
   | st => st
 
+/-- **The words of an ASSERT say nothing about who wrote it.** Behind this only a statement of Flowtract's own has a description.
+
+意味: スクリプトの文。`own` でなければ、ASSERT の説明を除いたもの。説明は、文のすることを変えない。 -/
+def RawStmt.told (own : Bool) : RawStmt → RawStmt
+  | .assert e d => .assert e (if own then d else none)
+  | st => st
+
 /-- 意味: 関数を定義する文が、本体を読めない理由。無ければ「なし」。 -/
 def opaqueFunction? (language : String) (names : List String) (code : Option String) (signature : Msg) (body : Option Kept) : Option (String × String) :=
   if language ≠ "SQL" then some ("the language " ++ language, "SQL")
@@ -2998,6 +3005,13 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
       (r.1, { r.2 with notes := r.2.notes ++ (RawStmt.alter view (path, actions, quiet)).passedNotes s place })
   | .options path os quiet => s.setOptions place false (pathName path) [.options os] (quiet.getD false)
 
+/-- Without its description an ASSERT leaves the same behind it, and every other statement is the same. -/
+theorem told_commands {own : Bool} {st : RawStmt} {s : Scope} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope}
+    (h : (st.told own).commands s place joined = .ok x) : ∃ cs, st.commands s place joined = .ok (cs, x.2) ∧ (x.1 = [] → cs = []) := by
+  cases st with
+  | assert e d => cases h; exact ⟨_, rfl, fun h => by cases h⟩
+  | _ => exact ⟨x.1, h, id⟩
+
 /-! ## Variables -/
 
 /-- One row for every input: no FROM, an aggregation without GROUP BY, or one of these joined with tables of variables. -/
@@ -3547,7 +3561,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
   | .zone none => do s.holdZone (← (← read m).1.asQuery)
   | .statement _ => do
     let (r, joined) ← read m
-    let x ← (r.coded env s.target).commands s it.place joined
+    let x ← ((r.coded env s.target).told it.guesses).commands s it.place joined
     let cs ← (r.coded env s.target).checks s
     .ok ((cs ++ x.1).map .other, x.2)
   | .declare names true => do s.setOf true names (← (← (← read m).1.asQuery).measured names.length)
