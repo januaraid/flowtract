@@ -197,14 +197,14 @@ theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p �
 * `r` — 規則が成果物から作ったもの。例: dbt のコンパイル結果の読み取り
 * `w` — 作られるテーブルの名前と、それを作るもの。例: `p.raw.order\x73`
 * `n` — 読み取ったノード
-* `d` — `n` か、`n` が依存すると宣言されたテーブルの名前。例: `p.raw.orders` -/
+* `d` — `n` か、`n` が依存すると宣言されたテーブルか、`n` のスクリプトが書いてよい途中のテーブルの名前。例: `p.raw.orders` -/
 theorem unsure_writer_unsupported (r : Reading) {w : String × String} (hw : w ∈ r.made) (hu : Schema.unsure w.1 = true) {n : RawNode}
-    (hn : n ∈ r.linked.extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps) (hne : d ≠ w.1)
+    (hn : n ∈ r.linked.extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps ∨ d ∈ n.helpers) (hne : d ≠ w.1)
     (h : Schema.mayStandFor (w.1.toList.map Char.toLower) (d.toList.map Char.toLower) = true) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_right _ (List.mem_append_left _
     (List.mem_flatMap.2 ⟨w, List.mem_filter.2 ⟨hw, hu⟩, List.mem_map.2 ⟨d, List.mem_filter.2 ⟨List.mem_eraseDups.2 ?_, ?_⟩, rfl⟩⟩)))))
-  · exact List.mem_cons.2 hd
+  · exact List.mem_cons.2 (hd.imp_right List.mem_append.2)
   · simpa [hne] using h
 
 /-- Recognise the artifact and apply the reading rule of its framework. The framework is

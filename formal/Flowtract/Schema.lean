@@ -314,6 +314,20 @@ def mayStandFor : (written name : List Char) → Bool
   | c :: _, [] => !plainChar c
   | c :: r, d :: s => !plainChar c || d == '*' || c == d && mayStandFor r s
 
+/-- **Whatever stands for the rest, a name that begins like the written one is not excluded.** The name a text denotes begins with the characters before the first one that is not plain; `rest` is
+arbitrary, so nothing is supposed about how the rest is read.
+
+題名: `plainChar` でない文字より前が同じ名前は、その文字から後が何を表すとしても、書かれた名前が表しうるものとされる
+
+変数:
+* `before` — その文字より前の部分。例: `p.raw.order`
+* `c` — 初めての、その文字だけを表すのでない文字。例: `\`
+* `after` — 書かれた名前の、残りの部分。例: `x73`
+* `rest` — 名前の、残りの部分。例: `s` -/
+theorem mayStandFor_begins {c : Char} (h : plainChar c = false) (after rest : List Char) : ∀ before : List Char, mayStandFor (before ++ c :: after) (before ++ rest) = true
+  | [] => by cases rest <;> simp [mayStandFor, h]
+  | x :: before => by simp [mayStandFor, mayStandFor_begins h after rest before]
+
 /-- 意味: 名前に、その文字だけを表すのでない文字（`plainChar` でないもの）があること。 -/
 def unsure (name : String) : Bool := name.toList.any (!plainChar ·)
 
