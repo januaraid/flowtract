@@ -989,6 +989,10 @@ formal model. What it rests on and does not establish:
   only may read it too, under the outside premise that the contract holds for contents that all it reads had together at one moment while the processing ran (`Translate.externalTexts`, `GoogleSql.Tree.effectNote`). What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes.
+* **INTERVAL values finer than a microsecond.** BigQuery keeps nine digits after the point of a second, also in a stored table (observed), where the documentation names six; the model holds
+  whole microseconds (`GoogleSql.Core.Datum.interval`). A constant with a finer value is refused. That none comes in from an input table, from a table as it was before the run, from
+  external processing or from a text converted to INTERVAL is an outside premise, listed when one can (`Translate.intervalPremise`, `Translate.step_intervals`). Trusted: that from whole
+  microseconds the operations of the supported range compute whole microseconds (observed for the division and for AVG, which cut finer digits off; each a few times).
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
   and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).

@@ -1269,6 +1269,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | 作成者が明示した前提 | 前提の文のとおり | dbt のテスト、Dataform のアサーション、または 1 回の集計クエリ。データで分からないものは、元のシステムの担当者に聞く | 個別 |
 | `Expiration`（テーブルと行の期限） | 期限の前に読む。宣言に無い分割の期限が無い | `bq show --format=prettyjson` で、テーブルの `expirationTime` と `timePartitioning.expirationMs`、データセットの `defaultTableExpirationMs` と `defaultPartitionExpirationMs` を見る | 個別 |
 | `Default collation`（既定の照合順序） | テーブルを作るデータセットに、既定の照合順序が無い | `bq show --format=prettyjson <データセット>` に `defaultCollation` が無いこと | 個別 |
+| `INTERVAL values`（INTERVAL の値の細かさ） | 外から入る INTERVAL の値に、マイクロ秒より細かいものが無い | `SELECT COUNTIF(REGEXP_CONTAINS(CAST(列 AS STRING), r'\.\d{7,}$')) FROM <テーブル>` が 0。`CAST(文字列 AS INTERVAL)` の元の文字列なら、`CAST(SAFE_CAST(列 AS INTERVAL) AS STRING)` で同じに見る | 個別 |
 | `Default time zone`（既定のタイムゾーン） | 文を実行する環境の既定が UTC。対象がビューなら、読む側も | パイプラインと同じプロジェクトと設定で `SELECT @@time_zone` を実行する。ビューを読む側は、読む人に聞く。SQL に `'Asia/Tokyo'` などと書けば、この項目は無くなる | 個別 |
 | `Hidden rows and values`（行と値を隠す設定） | 実行するアカウントに、すべての行が本当の値で見える | `bq ls --row_access_policies <テーブル>` と、`bq show --format=prettyjson` の列の `policyTags`。分からなければ、データの管理者に聞く | 個別 |
 | `Inputs that one statement reads several times`（1 つの文が何度も参照する入力） | 並ぶ入力が、文の途中で変わらない | `bq show` の `type` が `TABLE` なら、それでよい。`EXTERNAL` や `VIEW` なら、もとのファイルや関数を見る | 個別 |
