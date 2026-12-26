@@ -52,7 +52,7 @@
 ## 2. 外部入力テーブルのスキーマを Lean で宣言する
 
 パイプラインが読むが作らないテーブル（Dataform の declaration と、`disabled: true` のテーブル、dbt の source と seed）のスキーマは、Lean で宣言する。Lean が正本であり、JSON などの別の管理の
-仕組みは無い。プロジェクトに、`List Flowtract.Schema.Table` 型の定数を 1 つ書く。`testdata/shop/dataform/flowtract/Shop/Inputs.lean` の例（抜粋）:
+仕組みは無い。プロジェクトに、`List Flowtract.Schema.Table` 型の定数を 1 つ書く。`testdata/shop/dataform/flowtract/Shop/Inputs.lean`（配布物では `examples/shop/dataform/flowtract/Shop/Inputs.lean`）の例（抜粋）:
 
 ```lean
 import Flowtract.Schema
@@ -545,7 +545,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   項目の `OPTIONS` に書けるのは、数の `rounding_mode` と `description` である。どちらの丸め方も書かれていない所は、列と同じく、外部で確認する前提になる。テーブルに書いた `default_rounding_mode` は、項目と配列の要素にも効く。要素に効くことは公式の文書に無く、実際の BigQuery での有限回の観測による。`ALTER COLUMN … SET DATA TYPE` では、変更の前か後の型の中に制限があれば断る（4）。
 - 入力テーブルの宣言には、パーティションの条件を求める設定（`require_partition_filter`）を書く所が無い。そのため、ノードの文のうち入力テーブルを読むところと、入力テーブルの行を変える UPDATE、DELETE、MERGE のどれもが、この要求を満たすと分かる条件を持つときのほかは、そのテーブルがこの設定を持たないことが、外部で確認する前提になる。前提はノードごとに 1 つで、テーブルを並べる。
   満たすと分かるのは、`WHERE` か `ON` の `AND` でつないだ条件が、DATE、DATETIME、TIMESTAMP の列を、実行の前に決まっている値と比べるときで、文やその中の読むところが複数あれば、どこでも同じ列を絞っているときである。宣言に分割の期限の列があれば、その列に限り、取り込みの時刻の疑似列（`_PARTITIONTIME`、`_PARTITIONDATE`）があれば、疑似列に限る。決まっている値とは、定数、スクリプトの変数、`CURRENT_DATE()` などの現在の時刻と、それらからの日付や時刻、整数、文字列の簡単な計算（`DATE_SUB(CURRENT_DATE(), INTERVAL 3 DAY)` など）である。`RAND()` を含む式とサブクエリの値は、BigQuery が拒む。スクリプトが行を変えた後の読み取り、作り直す前の読み取り、`FOR SYSTEM_TIME` の読み取りも数える。
-  `MERGE` では、`ON` の条件が絞っていれば足りる。ただし、`WHEN NOT MATCHED BY SOURCE` の句には、その句の条件にも絞り込みが要る。`WHEN NOT MATCHED` の `INSERT` があるときは、ソースが `FROM` でテーブルを読むことも要る。定数だけのソースは、値の 1 つがテーブルを読むサブクエリでも、足りると認めない。`ON FALSE` なら、`INSERT` には条件が要らない。ソースの列との比較（`t.d = s.d`）は、絞り込みに数えない。これらの形を BigQuery が受け付けることと拒むことは、2026-12-26 に観察した（有限の確認で、証明ではない）。
+  `MERGE` では、`ON` の条件が絞っていれば足りる。ただし、`WHEN NOT MATCHED BY SOURCE` の句には、その句の条件にも絞り込みが要る。`WHEN NOT MATCHED` の `INSERT` があるときは、ソースの行と、`ON` が読むソースの列が、どれもテーブルから来て、`ON` の `AND` でつないだ条件に、変えるテーブルの列とソースの列が等しいというもの（`t.k = s.k`。計算や型の変換を挟まない）があることも要る。認めるソースは、テーブル、テーブルどうしの結合と、それらに `WHERE`、列の計算、`GROUP BY`、`DISTINCT`、窓関数（`ROW_NUMBER` と `QUALIFY` による重複の除去など）、`UNION ALL`、`ORDER BY`、`LIMIT`、`WITH` を使ったものである。定数や `UNNEST` が行を作るソース（テーブルと結合したものも）、`UNION DISTINCT`、`PIVOT` などのソースでは、前提が残る。`ON FALSE` なら、`INSERT` には条件が要らない。ソースの列との比較（`t.d = s.d`）は、絞り込みに数えない。これらの形を BigQuery が受け付けることと拒むことは、2026-12-26 に観察した（有限の確認で、証明ではない）。
   絞られた列が実際の分割の列かどうかは調べないので、別の日付の列だけを絞っているときは、前提が出ない。疑似列を宣言していない取り込みの時刻の分割のテーブルを、ふつうの日付の列で絞っているときも同じである。INT64 の列だけの条件では、前提が残る。整数の範囲で分割したテーブルを絞っているなら、その前提は確かめるだけでよい。ほかの形（`OR` を含む条件、列の計算、上に挙げていない関数の値との比較など）は、BigQuery が受け付けるものでも、前提が残る。
   ビューは要求を読み手に残すので、前提は、ビューを読むノードに付く。読み手がビューに付けた条件は見ない。対象のビューのように、読むノードが無いビューには、それを読むクエリについての前提として付く。
 - 文字列の列を持つテーブルをパイプラインが作るときは（後で消すテーブルでも）、そのデータセットに既定の照合順序（default collation）が無いことが、外部で確認する前提になる。

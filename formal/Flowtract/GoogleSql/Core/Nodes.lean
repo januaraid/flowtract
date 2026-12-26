@@ -35,12 +35,51 @@ theorem Row.write_always : ∀ {ts : List SqlType}, ts.all SqlType.alwaysStored 
 
 /-! ## What a table keeps of a row -/
 
-/-- 意味: 列の型が `ts` のテーブルに書き込んだ後の行。FLOAT64 の `-0` は `0` になり、ほかの値は変わらない。書き込みに失敗しうる型（配列）が無いとき（`Row.write_kept`）に使う。 -/
+/-- 意味: 列の型が `ts` のテーブルに書き込んだ後の行。FLOAT64 の `-0` は `0` に、NULL の配列は空の配列になり、ほかの値は変わらない。書き込める行（`Row.write_kept_of`。配列の列が無ければ、どの行も: `Row.write_kept`）について使う。 -/
 def Row.kept (ts : List SqlType) (r : Row) : Row := (r.write ts).getD r
 
-theorem Row.write_kept {ts : List SqlType} (h : ts.all SqlType.alwaysStored = true) (r : Row) : r.write ts = some (r.kept ts) := by
-  obtain ⟨r', e⟩ := Option.ne_none_iff_exists'.1 (Row.write_always h r)
+theorem Row.write_kept_of {ts : List SqlType} {r : Row} (h : r.write ts ≠ none) : r.write ts = some (r.kept ts) := by
+  obtain ⟨r', e⟩ := Option.ne_none_iff_exists'.1 h
   rw [Row.kept, e]; rfl
+
+theorem Row.write_length : ∀ {ts : List SqlType} {r r' : Row}, r.write ts = some r' → r'.length = r.length
+  | _, [], _, h | [], _ :: _, _, h => by simp [Row.write, Datum.writeFields] at h; simp [← h]
+  | t :: ts, none :: r, _, h => by
+    unfold Row.write Datum.writeFields at h
+    obtain ⟨r₁, h₁, rfl⟩ := Option.map_eq_some_iff.1 h
+    simp [Row.write_length (ts := ts) h₁]
+  | t :: ts, some d :: r, _, h => by
+    unfold Row.write Datum.writeFields at h
+    split at h
+    · rename_i h₂; cases h; simp [Row.write_length (ts := ts) h₂]
+    · cases h
+
+/-- **A column whose type is stored as it is keeps its value**, whatever the types of the other columns. -/
+theorem Row.write_get : ∀ {ts : List SqlType} {i : Nat} {t : SqlType} {r r' : Row}, ts[i]? = some t → t.storedAsIs = true → r.write ts = some r' →
+    r'[i]? = r[i]?
+  | [], _, _, _, _, h, _, _ => by simp at h
+  | _ :: _, _, _, [], _, _, _, h => by simp [Row.write, Datum.writeFields] at h; simp [← h]
+  | u :: ts, 0, t, v :: r, r', hi, ht, h => by
+    obtain rfl : u = t := by simpa using hi
+    have h' := h
+    unfold Row.write at h'
+    have : Row.write r ts ≠ none := by
+      intro e; unfold Row.write at e
+      cases v <;> simp [Datum.writeFields, e] at h'
+    rw [Row.write_cons_asIs ht (Row.write_kept_of this)] at h
+    cases h; rfl
+  | u :: ts, i + 1, t, none :: r, _, hi, ht, h => by
+    unfold Row.write Datum.writeFields at h
+    obtain ⟨r₁, h₁, rfl⟩ := Option.map_eq_some_iff.1 h
+    simpa using Row.write_get (ts := ts) (by simpa using hi) ht h₁
+  | u :: ts, i + 1, t, some d :: r, _, hi, ht, h => by
+    unfold Row.write Datum.writeFields at h
+    split at h
+    · rename_i h₂; cases h; simpa using Row.write_get (ts := ts) (by simpa using hi) ht h₂
+    · cases h
+
+theorem Row.write_kept {ts : List SqlType} (h : ts.all SqlType.alwaysStored = true) (r : Row) : r.write ts = some (r.kept ts) :=
+  Row.write_kept_of (Row.write_always h r)
 
 /-- **A column that is stored as it is keeps its value.** With it, `rfl` reads such a column of `Row.kept` where the columns before it are of this kind. -/
 theorem Row.kept_cons {v : Value} {t : SqlType} {ts : List SqlType} {r : Row} (ht : t.storedAsIs = true)
@@ -48,44 +87,14 @@ theorem Row.kept_cons {v : Value} {t : SqlType} {ts : List SqlType} {r : Row} (h
   rw [Row.kept, Row.write_cons_asIs ht (Row.write_kept h r)]; rfl
 
 /-- **Only the columns of type FLOAT64 can change**, whatever the row: the others hold what the query gave them. -/
-theorem Row.kept_get : ∀ {ts : List SqlType} {i : Nat} {t : SqlType} {r : Row}, ts.all SqlType.alwaysStored = true → ts[i]? = some t →
-    t.storedAsIs = true → (r.kept ts)[i]? = r[i]?
-  | [], _, _, _, _, h, _ => by simp at h
-  | _ :: _, _, _, [], _, _, _ => by simp [Row.kept, Row.write, Datum.writeFields]
-  | u :: ts, i, t, v :: r, h, hi, ht => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    cases i with
-    | zero => simp at hi; subst hi; rw [Row.kept_cons ht h.2]; rfl
-    | succ i =>
-      have ih := Row.kept_get (r := r) h.2 (by simpa using hi) ht
-      have h1 := h.1
-      unfold SqlType.alwaysStored at h1
-      rcases Bool.or_eq_true_iff.1 h1 with h1 | h1
-      · rw [Row.kept_cons h1 h.2]; simpa using ih
-      · split at h1
-        · obtain ⟨v', e⟩ := Row.write_cons_float (v := v) (Row.write_kept h.2 r)
-          rw [Row.kept, e]; simpa using ih
-        · cases h1
+theorem Row.kept_get {ts : List SqlType} {i : Nat} {t : SqlType} {r : Row} (h : ts.all SqlType.alwaysStored = true) (hi : ts[i]? = some t)
+    (ht : t.storedAsIs = true) : (r.kept ts)[i]? = r[i]? := Row.write_get hi ht (Row.write_kept h r)
 
 theorem Row.kept_typed {ts : List SqlType} {r : Row} (h : ts.all SqlType.alwaysStored = true) (ht : r.Typed ts) : (r.kept ts).Typed ts :=
   Row.write_typed ht (Row.write_kept h r)
 
-theorem Row.kept_length {ts : List SqlType} {r : Row} (h : ts.all SqlType.alwaysStored = true) : (r.kept ts).length = r.length := by
-  induction ts generalizing r with
-  | nil => cases r <;> simp [Row.kept, Row.write, Datum.writeFields]
-  | cons t ts ih =>
-    cases r with
-    | nil => simp [Row.kept, Row.write, Datum.writeFields]
-    | cons v r =>
-      simp only [List.all_cons, Bool.and_eq_true] at h
-      have h1 := h.1
-      unfold SqlType.alwaysStored at h1
-      rcases Bool.or_eq_true_iff.1 h1 with h1 | h1
-      · rw [Row.kept_cons h1 h.2]; simp [ih h.2]
-      · split at h1
-        · obtain ⟨v', e⟩ := Row.write_cons_float (v := v) (Row.write_kept h.2 r)
-          rw [Row.kept, e]; simp [ih h.2]
-        · cases h1
+theorem Row.kept_length {ts : List SqlType} {r : Row} (h : ts.all SqlType.alwaysStored = true) : (r.kept ts).length = r.length :=
+  Row.write_length (Row.write_kept h r)
 
 /-- The rows a table holds, where every row can be stored. -/
 theorem Row.kept_rows {ts : List SqlType} (h : ts.all SqlType.alwaysStored = true) (l : Table) : l.filterMap (·.write ts) = l.map (Row.kept ts) := by

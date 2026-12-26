@@ -251,6 +251,132 @@ theorem unique_key {E : RunWorld} {inv : Database → Prop} {D : Decls} {views :
   exact next src t t₁ t₂ hS (Rules.upserted (hon src hS) (ks src hS).2 (fun a ha b hb h => (cells b (hl b hb)).2.2 a (wid a ha) h)
     (fun a ha => free a (wid a ha)) (fun b hb => (cells b (hl b hb)).1) (fun b hb => (cells b (hl b hb)).2.1) w0 w1 w2 ht)
 
+/-! ## An UPDATE that sets some of the columns -/
+
+/-- 意味: キーで対応づける、更新と追加の MERGE の後のテーブル `t` の行の、ちょうどすべて。`upd a b` は、前からの行 `a` に、キーの等しいソースの行 `b` から
+一部の列を書いた行、`sel b` は、ソースの行 `b` から追加する行。
+
+* ソースに同じキーの行 `b` が在る、前からの行 `a` は、`upd a b` になる。
+* ソースに同じキーの行が無い、前からの行は、そのまま残る。
+* 前からの行に同じキーの行が無い、ソースの行 `b` からは、`sel b` が加わる。 -/
+def Patched (i j : Nat) (upd : Row → Row → Row) (sel : Row → Row) (old src t : Table) : Prop :=
+  t.Perm ((old.map fun a => ((src.find? fun b => decide (a[i]? = b[j]?)).map (upd a)).getD a) ++
+    (src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?)).map sel)
+
+/-- 題名: 一部の列を更新する MERGE の後のどの行も、残った行、更新した行、追加した行のどれかである -/
+theorem Patched.mem {i j : Nat} {upd : Row → Row → Row} {sel : Row → Row} {old src t : Table} (h : Patched i j upd sel old src t) :
+    ∀ r ∈ t, (r ∈ old ∧ ∀ b ∈ src, r[i]? ≠ b[j]?) ∨ (∃ a ∈ old, ∃ b ∈ src, a[i]? = b[j]? ∧ r = upd a b) ∨
+      ∃ b ∈ src, (∀ a ∈ old, a[i]? ≠ b[j]?) ∧ r = sel b := by
+  intro r hr
+  rcases List.mem_append.1 (h.mem_iff.1 hr) with hr | hr
+  · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr
+    cases e : src.find? fun b => decide (a[i]? = b[j]?) with
+    | none => exact .inl ⟨ha, fun b hb => by simpa using List.find?_eq_none.1 e b hb⟩
+    | some b => exact .inr (.inl ⟨a, ha, b, List.mem_of_find?_eq_some e, by simpa using List.find?_some e, rfl⟩)
+  · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hr
+    obtain ⟨hb, no⟩ := List.mem_filter.1 hb
+    exact .inr (.inr ⟨b, hb, fun a ha => by simpa using List.all_eq_true.1 no a ha, rfl⟩)
+
+/-- 題名: 一部の列を更新する MERGE は、前からの行でキーが重複しないなら、キーを重複させない -/
+theorem Patched.keyed {i j : Nat} {upd : Row → Row → Row} {sel : Row → Row} {old src t : Table} (h : Patched i j upd sel old src t)
+    (hu : ∀ a ∈ old, ∀ b ∈ src, a[i]? = b[j]? → (upd a b)[i]? = a[i]?) (hs : ∀ b ∈ src, (sel b)[i]? = b[j]?)
+    (ks : (src.map (·[j]?)).Nodup) (ko : (old.map (·[i]?)).Nodup) : (t.map (·[i]?)).Nodup := by
+  have e₁ : (old.map fun a => ((src.find? fun b => decide (a[i]? = b[j]?)).map (upd a)).getD a).map (·[i]?) = old.map (·[i]?) := by
+    rw [List.map_map]
+    refine List.map_congr_left fun a ha => ?_
+    show (((src.find? fun b => decide (a[i]? = b[j]?)).map (upd a)).getD a)[i]? = a[i]?
+    cases e : src.find? fun b => decide (a[i]? = b[j]?) with
+    | none => rfl
+    | some b => exact hu a ha b (List.mem_of_find?_eq_some e) (by simpa using List.find?_some e)
+  have e₂ : ((src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?)).map sel).map (·[i]?) =
+      (src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?)).map (·[j]?) := by
+    rw [List.map_map]
+    exact List.map_congr_left fun b hb => hs b (List.mem_filter.1 hb).1
+  refine (h.map _).nodup_iff.2 ?_
+  rw [List.map_append, e₁, e₂]
+  refine List.nodup_append.2 ⟨ko, (List.filter_sublist.map _).nodup ks, fun u hu v hv e => ?_⟩
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hu
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hv
+  have := List.all_eq_true.1 (List.mem_filter.1 hb).2 a ha
+  simp [e] at this
+
+private theorem flatMap_single {f : Row → List Row} {g : Row → Row} : ∀ {l : Table}, (∀ a ∈ l, f a = [g a]) → l.flatMap f = l.map g
+  | [], _ => rfl
+  | a :: l, h => by
+    rw [List.flatMap_cons, h a List.mem_cons_self, flatMap_single fun x hx => h x (List.mem_cons_of_mem _ hx)]; rfl
+
+/-- 題名: 一部の列だけを更新する、1 つの列のキーの MERGE も、ソースのキーが NULL でなく重複しなければ失敗しない
+
+**`Merge.unique_key` for an UPDATE that leaves columns as they are**: dbt with `merge_update_columns` or `merge_exclude_columns`. The row that is written over a row
+`a` of the table is `upd a b`; `Merge.Patched` says exactly which rows the table then has, `Patched.mem` and `Patched.keyed` what is asked most.
+
+変数: `Merge.unique_key` と同じ。違うのは次のとおり。
+* `upd` — 前からの行とソースの行から、更新した行を作る関数。例: 3 列のうち 2 番目だけを更新するなら `fun a b => a.take 1 ++ (b.drop 1).take 1 ++ a.drop 2`
+* `next` — `t` は MERGE の後のテーブルの行で、`Merge.Patched` が成り立つ -/
+theorem unique_key_columns {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+    {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
+    (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (i j : Nat) (upd : Row → Row → Row) (sel : Row → Row)
+    (S : Table → Prop) (ts : List SqlType) (hT : db T = some old) (typed : ∀ a ∈ old, a.Typed ts)
+    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
+      ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
+        (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
+    (ks : ∀ src, S src → KeyedAt j src)
+    (cells : ∀ b : Row, b.length = x.m → (x.rules (E.at A).env).source b = (2, sel b) ∧
+      ∀ a : Row, a.length = x.n → (x.rules (E.at A).env).both a b = (1, upd a b))
+    (free : ∀ a : Row, a.length = x.n → ((x.rules (E.at A).env).target a).1 = 0)
+    (next : ∀ src t t₁ t₂, S src → Patched i j upd sel old src t →
+      Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
+    (ok : (x.formed && x.calm && x.onUnique i j && x.vars.isEmpty && x.ws.contains 1 && x.ws.contains 2 && ts.length == x.n &&
+      (ts[i]?).any SqlType.plain) = true := by decide)
+    (hAO : O ≠ A := by decide)
+    (h₁ : (views.plan q₁).push [] = oldPlan T := by rfl)
+    (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC := by rfl)
+    (h₃ : (views.plan q₃).push [] = x.afterPlan O A := by rfl) :
+    Closure.Steps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
+  simp only [Bool.and_eq_true, beq_iff_eq] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨ok1, ok2⟩, ok3⟩, ok4⟩, w1⟩, w2⟩, hn⟩, hp⟩ := ok
+  have w0 : x.ws.contains 0 = false := by
+    simp only [Shape.formed, Bool.and_eq_true] at ok1
+    simpa using ok1.1.1.1.1.2
+  have wid : ∀ a ∈ old, a.length = x.n := fun a ha => (typed a ha).length.trans hn
+  obtain ⟨k, hk, hp⟩ : ∃ k, ts[i]? = some k ∧ k.plain = true := by
+    cases hk : ts[i]? with
+    | none => simp [hk] at hp
+    | some k => exact ⟨k, rfl, by simpa [hk] using hp⟩
+  have hon : ∀ src, S src → ∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ a[i]? = b[j]? := fun src hS a ha b hb =>
+    on_unique ok3 (wid a ha) (let ⟨v, hv, ht⟩ := (typed a ha).get hk; ⟨v, hv, Value.plain_of_type hp ht⟩) ((ks src hS).1 b hb)
+  have one := fun src (hS : S src) => Rules.one_of_key (M := x.rules (E.at A).env) (old := old) (k := (·[i]?)) (k' := (·[j]?)) (ks src hS).2
+    fun a ha b hb h => (hon src hS a ha b hb).1 h
+  refine steps x SRC [] (fun src => (∀ b ∈ src, b.length = x.m) ∧ S src) hT wid (fun _ _ => by simp [List.isEmpty_iff.1 ok4])
+    (fun db' h ch s => ⟨(hsrc db' h ch s).1, fun he => ⟨((hsrc db' h ch s).2 he).1, (hsrc db' h ch s).2 he⟩⟩)
+    (fun src hS a ha => .inl (one src hS.2 a ha))
+    (fun src t t₁ t₂ hS ht => ?_) (by simp [ok1, ok2]) hAO h₁ h₂ h₃
+  obtain ⟨hl, hS⟩ := hS
+  refine next src t t₁ t₂ hS (ht.trans (.of_eq ?_))
+  have same : ∀ a ∈ old, src.filter ((x.rules (E.at A).env).on a) = src.filter fun b => decide (a[i]? = b[j]?) := fun a ha =>
+    List.filter_congr fun b hb => by rw [Bool.eq_iff_iff, hon src hS a ha b hb, decide_eq_true_eq]
+  unfold Rules.result
+  congr 1
+  · refine flatMap_single fun a ha => ?_
+    have h1 := one src hS a ha
+    rw [← List.head?_filter, ← same a ha]
+    match e : src.filter ((x.rules (E.at A).env).on a), h1 with
+    | [], _ => exact Rules.fate_free e (free a (wid a ha)) w0
+    | [b], _ =>
+      have hb := (List.mem_filter.1 (e ▸ List.mem_singleton.2 rfl : b ∈ src.filter ((x.rules (E.at A).env).on a))).1
+      have h2 := (cells b (hl b hb)).2 a (wid a ha)
+      rw [Rules.fate_one e (by rw [h2]; exact Int.one_ne_zero) (by rw [h2]; exact w1), h2]; rfl
+    | _ :: _ :: _, h => exact absurd h (by simp)
+  · have e : (x.rules (E.at A).env).unmatched old src = src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?) := by
+      refine List.filter_congr fun b hb => ?_
+      rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+      exact forall₂_congr fun a ha => by rw [Bool.not_eq_true', Bool.not_eq_true', Bool.eq_false_iff, Bool.eq_false_iff, Ne, Ne, hon src hS a ha b hb, decide_eq_true_eq]
+    rw [e]
+    refine flatMap_single fun b hb => ?_
+    have h := (cells b (hl b (List.mem_filter.1 hb).1)).1
+    have w2 : (x.rules (E.at A).env).writes 2 = true := w2
+    simp [Rules.born, Rules.written, h, w2]
+
 end Merge
 
 /-! ## A variable with a new value -/
