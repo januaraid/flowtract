@@ -532,6 +532,9 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
     rename_i hr
     split at h
     · cases h
+    rename_i hy
+    split at h
+    · cases h
     · rename_i hl
       split at h
       · cases h
@@ -545,7 +548,7 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
             split at h
             · exact absurd h stopReasons_ne
             · rename_i h2; cases h
-              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr⟩
+              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy⟩
 
 theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns :=
   ⟨s, Script.read_ends h⟩
@@ -619,13 +622,27 @@ theorem Script.Ends.columns {w : Script} {desk : String → Desk} {ns s own t ty
 theorem Script.Ends.read {w : Script} {desk : String → Desk} {ns s own k} (h : w.Ends desk ns s) (hk : w.asked = some k)
     (ho : w.own.or (s.table? w.before.target) = some own) :
     ∃ cs m t, Jobs (desk w.path) 0 w.before (w.texts.take k) cs m ∧ m.table? w.before.target = some t ∧ GoogleSql.Tree.sameColumns false own.cols t.cols = true := by
-  obtain ⟨-, -, -, -, -, -, -, -, h⟩ := h
+  obtain ⟨-, -, -, -, -, -, -, -, h, -⟩ := h
   simp only [Script.readsSame, hk, ho, Option.all_some] at h
   split at h
   · rename_i cs m ex hj
     cases ht : m.table? w.before.target with
     | none => rw [ht] at h; cases h
     | some t => rw [ht] at h; exact ⟨cs, m, t, Desk.jobs_ok hj, ht, h⟩
+  · cases h
+
+/-- 意味: 分割を複製のジョブで置き換えるスクリプトでは、中間テーブルを作るジョブまで（`k + 1` 個）の後に、対象のテーブル `t` と、複製の元の中間テーブル `f` が在り、同じ列を、同じ型と制限で、同じ順に持つ。 -/
+theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) :
+    ∃ cs m t f, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ m.table? w.before.target = some t ∧ m.table? source = some f ∧
+      t.cols = f.cols ∧ t.limited = f.limited := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, h⟩ := h
+  simp only [Script.copiesAlike, hk, hs, Option.all_some, Option.getD_some] at h
+  split at h
+  · rename_i cs m ex hj
+    obtain ⟨t, ht, h⟩ := (Option.any_eq_true _ _).1 h
+    obtain ⟨f, hf, h⟩ := (Option.any_eq_true _ _).1 h
+    rw [Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff] at h
+    exact ⟨cs, m, t, f, Desk.jobs_ok hj, ht, hf, h.1, h.2⟩
   · cases h
 
 theorem scripted_done {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex plain fading scopes d cols ex'}
@@ -2478,12 +2495,14 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
 
 /-- **The statement that is verified is written with the columns that dbt reads.**
 
-題名: 渡された変換で、dbt の増分モデルと snapshot の更新の文は、pre-hook の後に対象のテーブルが持つ列の名前で書いたものである
+題名: 渡された変換で、dbt の増分モデルと snapshot の更新の文は、pre-hook の後に対象のテーブルが持つ列の名前で書いたもので、copy_partitions の複製の元は、対象と同じ列を持つ
 
 dbt は、pre-hook を送った後に、対象のテーブルの列を読み、その名前で `MERGE` などの文を書く。更新のスクリプトでは、本体より前の `k` 個のジョブの後に対象のテーブルが在り、文を書くのに使った、作成の後の
 テーブル `own` と同じ名前の列を持つ。`snapshot` では、テーブルを作るジョブの直後にも、同じ名前の列を持つ。違えば、変換は断る。
 
-述べていないこと: dbt が列を読むのが、本体より前のジョブの後であること。列の型と順序が同じこと。実際に在るテーブルが `own` の列を持つこと。
+`copy_partitions` では、分割を複製のジョブで置き換える。複製は値を変換せず、元のテーブルの列を使うので、次のジョブの後に、対象のテーブルと、複製の元の中間テーブルが、同じ列を、同じ型と制限で、同じ順に持つことも確かめる。
+
+述べていないこと: dbt が列を読むのが、本体より前のジョブの後であること。`j` 個のジョブの最後が、テーブルを作るジョブであることと、`k` 個の次のジョブが、中間テーブルを作るジョブであること。`copy_partitions` のほかで、列の型と順序が同じこと。実際に在るテーブルが `own` の列を持つこと。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -2501,6 +2520,7 @@ dbt は、pre-hook を送った後に、対象のテーブルの列を読み、�
 * `own` — 作成の後のテーブル
 * `creation`、`texts` — 作成と更新で送るジョブの文字列
 * `before`、`seen`、`t` — 列を読むまでの文、その後に見えるもの、そのときの対象のテーブル
+* `source`、`f` — 複製の元の中間テーブルの名前と、そのテーブル
 * `j` — `snapshot` の作成で、テーブルを作るジョブまでの数 -/
 theorem step_columns_read : ∃ rep ds cs, i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
@@ -2508,6 +2528,9 @@ theorem step_columns_read : ∃ rep ds cs, i.reading.report = some rep ∧
       ∃ tables own creation texts, jobsOf raw [] .create = .ok creation ∧ jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts ∧
         (∃ before seen t, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own)) (texts.take k) before seen ∧
           seen.table? raw.name = some t ∧ GoogleSql.Tree.sameColumns false own.cols t.cols = true) ∧
+        (∀ source, raw.copySource = some source → ∃ before seen t f,
+          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own)) (texts.take (k + 1)) before seen ∧
+          seen.table? raw.name = some t ∧ seen.table? source = some f ∧ t.cols = f.cols ∧ t.limited = f.limited) ∧
         ∀ j, raw.asked .create = some j → ∃ before seen t,
           Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none) (creation.take j) before seen ∧
           seen.table? raw.name = some t ∧ GoogleSql.Tree.sameColumns false own.cols t.cols = true := by
@@ -2524,7 +2547,7 @@ theorem step_columns_read : ∃ rep ds cs, i.reading.report = some rep ∧
     cases hs
     subst hcols
     obtain ⟨s2, hu⟩ := hu
-    exact ⟨tables, _, _, _, hj, ht, hu.read hk rfl, fun j hj => hc.read hj ho⟩
+    exact ⟨tables, _, _, _, hj, ht, hu.read hk rfl, fun source hs => hu.copied hk hs, fun j hj => hc.read hj ho⟩
   | keeps _ _ hi => simp [Adapter.RawNode.asked, hi] at hk
 
 /-- 題名: 渡された変換が読む過去の版は、どれも、もとのテーブルと同じ列を持つと宣言されていて、1 回の実行の中でただ 1 つの時点を指し、パイプラインの論理ビューの版でも、マテリアライズドビューの版でもない
