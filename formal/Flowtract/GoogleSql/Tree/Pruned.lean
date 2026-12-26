@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Stages
+import Flowtract.GoogleSql.Tree.Mentions
 import Flowtract.GoogleSql.Tree.Script.Local
 
 /-!
@@ -129,18 +130,24 @@ def Scan.entriesPruned : List (String × Scan) → Bool
   | (_, s) :: es => s.pruned [] && Scan.entriesPruned es
 end
 
-/-- 意味: 走査が、テーブルの読み取りだけであること。`COPY` と `CLONE` の文がこの形になる。 -/
-def Scan.isTable : Scan → Bool
-  | .table .. => true
+/-- 意味: 走査が、`COPY` か `CLONE` の文の、元の読み取りであること（`copyAlias`）。`CREATE TABLE … AS FROM t` の、テーブルの読み取りだけの問い合わせは、これに当たらない。 -/
+def Scan.isCopy : Scan → Bool
+  | .table _ _ a _ => a == copyAlias
   | _ => false
+
+/-- 意味: ノードの処理の、どの場合に実行するどの文の走査についても、`p` が成り立つこと。 -/
+def Stage.allScans (p : Scan → Bool) : Stage → Bool
+  | .single _ s | .cached s => p s.scan
+  | .script s _ => s.all (p ·.stmt.scan)
+  | .update c u r => (everyCase c u r).all (p ·.stmt.scan)
+
+/-- 意味: ノードの処理の、どの文でも、テーブル `t` を読むところが、列 `key` を絞っていること。 -/
+def Stage.pruned (s : Stage) : Bool := s.allScans (·.pruned t key [])
 
 /-- BigQuery accepts COPY and CLONE of a table that demands a filter (observed 2026-12-26).
 
-意味: ノードの処理の、どの文でも、テーブル `t` を読むところが、列 `key` を絞っていること。`copied` は、ノードが `t` を `COPY` か `CLONE` の元にすること。そのときは、`t` の読み取りだけの文があってもよい。 -/
-def Stage.pruned (copied : Bool) : Stage → Bool
-  | .single _ s | .cached s => s.scan.pruned t key []
-  | .script s _ => s.all fun n => copied && n.stmt.scan.isTable || n.stmt.scan.pruned t key []
-  | .update c u r => (everyCase c u r).all (·.stmt.scan.pruned t key [])
+意味: ノードの処理がテーブル `t` を読むところが、どれも、`COPY` か `CLONE` の元の読み取りであること。`t` を読まなければ成り立つ。 -/
+def Stage.onlyCopies (s : Stage) : Bool := s.allScans fun x => x.isCopy || !x.mentions.contains t
 
 end
 
@@ -272,10 +279,10 @@ def Scan.entriesOpen (ws : List (String × List Col × List OpenRead)) : List (S
 end
 
 /-- 意味: ノードの処理の、条件なしでどの実行でも送られる文のうち、名前 `t` のテーブルを、列 `key` で絞らずに読むと分かるものがあること。`own` なら、テーブルはノード自身のもので、式の中の副問い合わせだけを見る。
-更新の文を問い合わせに変えたものは、自分のテーブルを、文に書かれていないところでも読むからである。ビューは、絞り込みを読み手に任せられるので、見ない。テーブルの読み取りだけの文は、`COPY` か `CLONE` でありうる。
-BigQuery はそれを受け付けるので（2026-12-26 に観察した）、見ない。 -/
+更新の文を問い合わせに変えたものは、自分のテーブルを、文に書かれていないところでも読むからである。ビューは、絞り込みを読み手に任せられるので、見ない。`COPY` と `CLONE` の元の読み取りも、
+BigQuery が絞り込みなしで受け付けるので（2026-12-26 に観察した）、見ない。 -/
 def Stage.readsOpen (own : Bool) (x : Stage) : Bool :=
-  let statement (n : Node) := !n.isView && n.gate.isNone && !n.stmt.scan.isTable && (n.stmt.scan.openReads t key []).any fun r => r.nested || !own
+  let statement (n : Node) := !n.isView && n.gate.isNone && !n.stmt.scan.isCopy && (n.stmt.scan.openReads t key []).any fun r => r.nested || !own
   match x with
   | .single true _ | .cached _ => false
   | .single false s => statement ⟨"", false, s, none⟩

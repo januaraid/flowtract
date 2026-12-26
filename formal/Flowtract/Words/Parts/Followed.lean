@@ -122,6 +122,8 @@ reading_names Flowtract.Translate.step_external : "sha" => "SHA-256の計算", "
   "c" => "このテーブルの契約", "sql" => "書いた問い合わせ", "tables" => "宣言した表", "r" => "要求", "m" => "解析器の答え", "t" => "前提の文"
 reading_names Flowtract.Translate.step_taken : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "写すノード", "x" => "元のテーブル", "e'" => "ほかのノード", "t" => "元の宣言", "n" => "新しいテーブルの名前"
+reading_names Flowtract.Translate.step_open_inputs : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "x" => "読むノード", "t" => "読むテーブルの名前"
 reading_names Flowtract.GoogleSql.Tree.item_object : "env" => "読み取りの環境", "s" => "文の前の範囲", "it" => "スクリプトの文", "ddl" => "定義の文かどうか", "m" => "解析器の答え", "r" => "読んだ結果",
   "st" => "書かれた文", "joined" => "結合の列", "x" => "呼ばれた対象"
 reading_names Flowtract.Translate.step_replaced : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
