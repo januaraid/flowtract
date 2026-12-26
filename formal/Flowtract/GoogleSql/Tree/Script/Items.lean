@@ -2065,7 +2065,8 @@ theorem effectPieces_declared {served : List Served} {st : Cutting} {what statem
 * スクリプトの作らない手続きの呼び出しのどれについても、書き直す規則（`effectPieces`）がその呼び出しから作った文の全部 `c.items …` が、順に、文の並びの中に続いてある。
   それは、その手続きの代わりに、書かれた引数 `es` で、宣言された効果を置いたもので、結果は、同じ場所の引数に書かれた変数に入る（`Declares`）
 * `EXECUTE IMMEDIATE` のどれについても、文の並びの中の続いた一部 `own` が、その代わりのものである。`own` は、実行する文字列の式 `e` が、計算した文字列 `t` と同じであることを確かめる ASSERT に始まり、
-  残りは `t` から書いた文（`textPieces`）である。そうでなければ、`e` が NULL でないことを確かめる ASSERT に始まり、書かれた文の宣言された効果が続く -/
+  残りは `t` から書いた文（`textPieces`）である。そうでなければ、`e` が NULL でないことを確かめる ASSERT に始まり、書かれた文 `whole` の宣言された効果を、
+  書き直す規則（`effectPieces`）が作った順に、その全部だけ置いたものが続く -/
 def EffectsDeclared (served : List Served) (w : JobTexts) (sql : String) (m : Msg) (its : List Script.Item) : Prop :=
   ∃ p ops cuts, Script.Made served w sql m its p ops cuts ∧ ∀ c ∈ cuts,
     (∀ name args start, c.duty = .plain (.outside name args start) → ∃ es st y shown place, mapV (spanText sql) args = .ok es ∧
@@ -2073,8 +2074,9 @@ def EffectsDeclared (served : List Served) (w : JobTexts) (sql : String) (m : Ms
         Declares served (c.items shown place y.1 y.2.1) "CALL" name es fun i => (es[i]?).bind variableOf) ∧
       ∀ x, c.duty = .plain (.execute x) → ∃ e first rest, spanText sql x.text = .ok e ∧ first :: rest <:+: its ∧ first.kind = .statement false ∧
         ((∃ t st y shown place, textPieces sql st x e t = .ok y ∧ first :: rest = c.items shown place y.1 y.2.1 ∧ first.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t) ∨
-          ∃ whole, c.Reads sql whole ∧ first.sql = "ASSERT (" ++ e ++ ") IS NOT NULL" ∧ ∃ es, mapV (fun u => spanText sql u.1) x.values = .ok es ∧
-            Declares served rest "EXECUTE IMMEDIATE" whole es (x.into[·]?))
+          ∃ whole, c.Reads sql whole ∧ first.sql = "ASSERT (" ++ e ++ ") IS NOT NULL" ∧ ∃ es st y shown place, mapV (fun u => spanText sql u.1) x.values = .ok es ∧
+            effectPieces served st "EXECUTE IMMEDIATE" whole es (x.into[·]?) (some x.into) x.start = .ok y ∧
+            first :: rest = c.items shown place ⟨.statement false, "ASSERT (" ++ e ++ ") IS NOT NULL", st.hides⟩ y.2.1 ∧ Declares served rest "EXECUTE IMMEDIATE" whole es (x.into[·]?))
 
 theorem textPieces_asserts {sql : String} {st : Cutting} {x : Execute} {e t : String} {y} (h : textPieces sql st x e t = .ok y) :
     y.1.kind = .statement false ∧ y.1.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t := by
@@ -2121,6 +2123,6 @@ theorem items_effects {served : List Served} {w : JobTexts} {sql : String} {m : 
     · obtain ⟨es, hes, h1⟩ := bind_ok.1 h1
       obtain ⟨z, h3, h1⟩ := bind_ok.1 h1
       cases h1
-      exact ⟨e, _, _, he, h2, rfl, .inr ⟨whole, hr, rfl, es, hes, effectPieces_declared h3 same⟩⟩
+      exact ⟨e, _, _, he, h2, rfl, .inr ⟨whole, hr, rfl, es, st, z, shown, place, hes, h3, rfl, effectPieces_declared h3 same⟩⟩
 
 end Flowtract.GoogleSql.Tree

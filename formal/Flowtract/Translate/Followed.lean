@@ -152,14 +152,14 @@ def pathNamed : Adapter.RunPath → String
   | .incremental => "incremental"
 
 /-- 意味: ジョブの文字列 `texts` が、ノード `n` の、実行の種類 `path` のジョブから作ったものであること。ジョブは順に並び、テーブルに書く文 `main` が本体の場所に入り、書かれた SQL は、書かれたとおりに
-その前か後か、別のジョブにある（`Piece.Placed`）。`main` は、ノードの宣言から書いた文（`mainJobs`）である。ただし、中身を計算して読む種類のノードでは、契約の列を書かないものでもよい。空白だけのものは除いてある。 -/
-def SentAs (n : RawNode) (path : Adapter.RunPath) (texts : List String) : Prop :=
-  ∃ sent columns main, (sent = n ∨ n.kind.computed = true ∧ sent = { n with contract := [] }) ∧ sent.mainJobs (sent.destination columns) path = some main ∧
+その前か後か、別のジョブにある（`Piece.Placed`）。`main` は、ノードの宣言から書いた文（`mainJobs`）で、更新の文は、対象のテーブルの列の名前を `columns` として書く（作成と全件更新の文は、それを使わない）。ただし、中身を計算して読む種類のノードでは、契約の列を書かないものでもよい。空白だけのものは除いてある。 -/
+def SentAs (n : RawNode) (columns : List String) (path : Adapter.RunPath) (texts : List String) : Prop :=
+  ∃ sent main, (sent = n ∨ n.kind.computed = true ∧ sent = { n with contract := [] }) ∧ sent.mainJobs (sent.destination columns) path = some main ∧
     texts = (((n.runs.on path).flatMap (Adapter.Piece.fill main)).map Adapter.scriptText).filter (!Adapter.blankText ·) ∧
     ∀ job ∈ n.runs.on path, Adapter.Piece.Placed main job (Adapter.Piece.fill main job)
 
 theorem jobsOf_sent {n : RawNode} {columns : List String} {path : Adapter.RunPath} {texts : List String} (h : jobsOf n columns path = .ok texts) :
-    SentAs n path texts := by
+    SentAs n columns path texts := by
   unfold jobsOf at h
   split at h
   · exact absurd h (by unfold stopUnsupported; exact nofun)
@@ -167,35 +167,38 @@ theorem jobsOf_sent {n : RawNode} {columns : List String} {path : Adapter.RunPat
     · rename_i hj
       cases h
       obtain ⟨main, h0, h1, h2⟩ := Adapter.jobs_texts hj
-      exact ⟨n, columns, main, .inl rfl, h0, h1, h2⟩
+      exact ⟨n, main, .inl rfl, h0, h1, h2⟩
     · exact absurd h (by unfold stopUnsupported; exact nofun)
 
-theorem creationOf_sent {n : RawNode} {texts : List String} (h : creationOf n = .ok texts) : SentAs n .create texts := by
+theorem creationOf_sent {n : RawNode} {texts : List String} (h : creationOf n = .ok texts) : SentAs n [] .create texts := by
   unfold creationOf at h
   split at h
   · rename_i hk
-    obtain ⟨sent, columns, main, hs, h0, h1, h2⟩ := jobsOf_sent h
-    exact ⟨{ n with contract := [] }, columns, main, .inr ⟨(Bool.and_eq_true_iff.1 hk).2, rfl⟩, by rcases hs with rfl | ⟨-, rfl⟩ <;> exact h0, h1, h2⟩
+    obtain ⟨sent, main, hs, h0, h1, h2⟩ := jobsOf_sent h
+    exact ⟨{ n with contract := [] }, main, .inr ⟨(Bool.and_eq_true_iff.1 hk).2, rfl⟩, by rcases hs with rfl | ⟨-, rfl⟩ <;> exact h0, h1, h2⟩
   · exact jobsOf_sent h
 
 /-- 意味: 名前が `path` の実行で送る文字列 `texts` が、ノード `n` に書かれた SQL を、書かれた所に置いたものであること（`SentAs`）。増分更新のノードの更新では、増分更新のジョブによる。増分更新のノードでなければ、
-どの実行でも、作成のジョブによる。 -/
-def SentAround (n : RawNode) (path : String) (texts : List String) : Prop :=
-  (∃ p, path = pathNamed p ∧ SentAs n p texts) ∨ n.incremental = none ∧ SentAs n .create texts
+どの実行でも、作成のジョブによる。増分更新のジョブの、テーブルに書く文は、最初の文の前に見えるもの `before` にある、自分のテーブル `own` の列の名前で書いてある。 -/
+def SentAround (n : RawNode) (path : String) (before : Scope) (texts : List String) : Prop :=
+  (∃ p columns, path = pathNamed p ∧ (p = .incremental → ∃ own, before = .start n.name (some own) ∧ columns = own.cols.map (·.1)) ∧ SentAs n columns p texts) ∨
+    n.incremental = none ∧ SentAs n [] .create texts
 
-theorem Sent.around {desk : String → Desk} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk n path before texts) : SentAround n path texts := by
+theorem Sent.around {desk : String → Desk} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk n path before texts) : SentAround n path before texts := by
   cases h with
-  | create h => exact .inl ⟨.create, rfl, creationOf_sent h⟩
+  | create h => exact .inl ⟨.create, [], rfl, nofun, creationOf_sent h⟩
   | update h1 _ _ h4 =>
     rcases h4 with ⟨-, h4⟩ | ⟨hi, -, -, rfl⟩
-    · exact .inl ⟨.incremental, rfl, jobsOf_sent h4⟩
+    · exact .inl ⟨.incremental, _, rfl, fun _ => ⟨_, rfl, rfl⟩, jobsOf_sent h4⟩
     · exact .inr ⟨hi, creationOf_sent h1⟩
   | refresh h1 _ _ _ _ h6 =>
     split
-    · rename_i e; exact .inl ⟨.create, rfl, e ▸ creationOf_sent h1⟩
-    · exact .inl ⟨.refresh, rfl, jobsOf_sent h6⟩
+    · rename_i e; exact .inl ⟨.create, [], rfl, nofun, e ▸ creationOf_sent h1⟩
+    · exact .inl ⟨.refresh, _, rfl, nofun, jobsOf_sent h6⟩
 
 /-- 題名: 渡された変換が読んだどのスクリプトも、成果物のノードのジョブを順に並べ、本体の文の無いジョブは書かれた SQL だけのジョブとして、本体のあるジョブは、書かれた前の SQL、ノードの宣言から書いた、テーブルに書く文、書かれた後の SQL をこの順に置いて作ったものである
+
+更新の、テーブルに書く文は、作成が残し、更新の最初の文の前に見えるテーブルの、列の名前で書いてある。本体より前のジョブの後も、対象のテーブルが同じ名前の列を持つことは、dbt について `step_columns_read` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -204,7 +207,7 @@ theorem Sent.around {desk : String → Desk} {n : RawNode} {path : String} {befo
 * `d` — 渡された変換 -/
 theorem step_around {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw ∧
-      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw path before texts → SentAround raw path texts ∧
+      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw path before texts → SentAround raw path before texts ∧
         ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s := by
   obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_passed h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn => ?_⟩
