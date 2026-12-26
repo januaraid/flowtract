@@ -362,8 +362,12 @@ jobs:
           if [ "$PUBLISH" = true ]; then
             $PY scripts/release_smoke.py "dist/flowtract-${TAG#v}-${{ matrix.target }}.${{ matrix.archive }}" --work "$work"
           else
-            # the package commit from this checkout (a path Git clones from, with forward slashes in the lakefile)
-            here="$GITHUB_WORKSPACE"; if command -v cygpath > /dev/null; then here="$(cygpath -m "$here")"; fi
+            # the package commit in a repository of its own: a clone of the whole checkout took up to 25 minutes, three times,
+            # and no user makes it (a path Git clones from, with forward slashes in the lakefile)
+            here="$RUNNER_TEMP/flowtract-package.git"; rm -rf "$here"; git init -q --bare "$here"
+            git push -q "$here" "$PACKAGE_COMMIT:refs/heads/package"
+            git -C "$here" symbolic-ref HEAD refs/heads/package
+            if command -v cygpath > /dev/null; then here="$(cygpath -m "$here")"; fi
             $PY scripts/release_smoke.py "dist/flowtract-${TAG#v}-${{ matrix.target }}.${{ matrix.archive }}" --work "$work" \
               --override-git "$here" --override-rev "$PACKAGE_COMMIT"
           fi
