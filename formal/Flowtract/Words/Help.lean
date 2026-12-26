@@ -52,6 +52,7 @@ reading_noun ovMissingCompileResult : "dbt のコンパイル結果が足りな�
 reading_noun ovUnknownTable : "宣言されていないテーブルを読むこと" := Matter.unknownTable
 reading_noun ovNextStep : "次にできること" := NextStep
 reading_phrase ovRepair (ns : List String) : "欠陥のあるノード{ns}を直すこと" := NextStep.repair ns
+reading_phrase ovCorrectDeclaration (ns : List String) : "操作{ns}が作るテーブルの宣言を直すこと" := NextStep.correctDeclaration ns
 reading_phrase ovCompileResults (ns : List String) : "{ns}のために、足りないコンパイル結果を渡すこと" := NextStep.compileResults ns
 reading_phrase ovMetadata (ts : List String) : "外部の入力テーブル{ts}の列の情報を渡すこと" := NextStep.metadata ts
 reading_phrase ovDeclareMade (ts : List String) : "プロジェクトの操作が作るテーブル{ts}の列を、作る文から宣言すること" := NextStep.declareMade ts

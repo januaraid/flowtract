@@ -244,6 +244,8 @@ def metadataQuery (tables : List String) : List String :=
 inductive NextStep where
   /-- Nodes of the compiled project have a defect. -/
   | repair (nodes : List String)
+  /-- These operations make a declared input table with other columns than are declared. -/
+  | correctDeclaration (nodes : List String)
   /-- Compile results of incremental models are missing. -/
   | compileResults (nodes : List String)
   /-- The columns of these external input tables are not known. -/
@@ -260,6 +262,7 @@ inductive NextStep where
 
 def NextStep.word : NextStep → String
   | .repair _ => "repairProject"
+  | .correctDeclaration _ => "correctDeclaration"
   | .compileResults _ => "addCompileResults"
   | .metadata _ => "getMetadata"
   | .declareMade _ => "declareMadeTables"
@@ -270,7 +273,7 @@ def NextStep.word : NextStep → String
   | .formalize _ => "canFormalize"
 
 def NextStep.names : NextStep → List String
-  | .repair ns | .compileResults ns | .metadata ns | .declareMade ns | .declareSource ns | .contract ns | .unsupported ns | .examine ns | .formalize ns => ns
+  | .repair ns | .correctDeclaration ns | .compileResults ns | .metadata ns | .declareMade ns | .declareSource ns | .contract ns | .unsupported ns | .examine ns | .formalize ns => ns
 
 /-- 意味: 未対応の機能を報告する先と、そこに書いてはならないこと。送るのは利用者であり、許しなく送らないことは `Applicability.Permission.sendOut` が述べる。 -/
 def reportPlace : String :=
@@ -278,6 +281,7 @@ def reportPlace : String :=
 
 def NextStep.text : NextStep → String
   | .repair _ => "The compiled project has nodes with a defect. Show them to the user; after the repair, compile again. Until then translate and verify refuse the whole project."
+  | .correctDeclaration _ => "These operations make a table whose declared columns differ from those the statements give it. The details of the node show both. Correct the declaration in the Lean project (or the metadata), or show the user the SQL if the declaration is what is meant. Until then translate and verify refuse every table that depends on the operation."
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
   | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported."
   | .declareMade _ => "The columns of these external input tables are not known either, but an operation of the project itself makes the tables, so they need not exist yet and metadata of them can be missing or old. Take the columns from the statement that makes the table (the details of the node that reads it name the operation) and declare them in the Lean project; flowtract translate compares the declaration with that statement."
@@ -314,7 +318,8 @@ def toFetch {sha : ByteArray → String} (b : Base sha) (r : Result) : List Stri
 def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List NextStep :=
   let matter (ms : List Matter) (o : Obstacle) : Bool := ms.any fun m => o.feature == .matter m
   let unsupported := nodesWhere r (·.cls == .unsupported)
-  [NextStep.repair (nodesWhere r fun o => o.cls == .defectiveInput && !matter [.defectiveDependency] o),
+  [NextStep.repair (nodesWhere r fun o => o.cls == .defectiveInput && !matter [.defectiveDependency, .wrongDeclaration] o),
+    .correctDeclaration (nodesWhere r (matter [.wrongDeclaration])),
     .compileResults (nodesWhere r (matter [.missingCompileResult])),
     .metadata (toFetch b r),
     .declareMade ((withoutSchema b r).filter r.makes),
