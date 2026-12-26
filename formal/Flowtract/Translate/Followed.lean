@@ -229,7 +229,7 @@ theorem Items.functions {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Item
   | cons h1 h2 h3 _ ih =>
     intro g hg
     rcases ih g hg with h | ⟨z, hz, hm⟩
-    · exact (GoogleSql.Tree.item_functions h3 g h).imp id fun hm => ⟨_, .here h1 h2 h3, hm⟩
+    · exact (GoogleSql.Tree.item_functions (readItem_ok h3) g h).imp id fun hm => ⟨_, .here h1 h2 h3, hm⟩
     · exact .inr ⟨z, .later h1 h2 h3 hz, hm⟩
 
 theorem ItemIn.functions {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) :
@@ -239,7 +239,7 @@ theorem ItemIn.functions {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn 
   | later h1 h2 h3 _ ih =>
     intro g hg
     rcases ih g hg with h | ⟨z, hz, hm⟩
-    · exact (GoogleSql.Tree.item_functions h3 g h).imp id fun hm => ⟨_, .here h1 h2 h3, hm⟩
+    · exact (GoogleSql.Tree.item_functions (readItem_ok h3) g h).imp id fun hm => ⟨_, .here h1 h2 h3, hm⟩
     · exact .inr ⟨z, .later h1 h2 h3 hz, hm⟩
 
 theorem JobIn.functions {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) :

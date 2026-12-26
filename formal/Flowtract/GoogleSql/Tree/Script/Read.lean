@@ -202,6 +202,7 @@ abbrev Taken := String × Bool × List String
 * `dropped` — スクリプトが消したテーブル
 * `vars` — いまのジョブの変数
 * `funs` — スクリプトが作った関数のうち、いま使えるもの。一時的な関数は、作ったジョブの中だけ
+* `templates` — スクリプトが作った、引数の型が呼び出しで決まる関数（`ANY TYPE`）のうち、いま使えるもの。`funs` には入らない
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
@@ -243,12 +244,16 @@ structure Scope where
   procedures : List String := []
   answered : List String := []
   makes : Nat := 0
+  templates : List ScopeTemplate := []
+
+/-- 意味: いま使える、本体を読む関数の名前。 -/
+def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templates.map (·.name)
 
 /-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
-def Scope.routines (s : Scope) : List String := (s.funs.map (·.name)).filter (fun f => (lastingParts? f).isSome) ++ s.procedures
+def Scope.routines (s : Scope) : List String := s.callable.filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
 /-- 意味: スクリプトが作った、ジョブの後にも残る関数のうち、本体を読めないものの名前。 -/
-def Scope.unread (s : Scope) : List String := s.functions.filter fun f => (lastingParts? f).isSome && !s.funs.any (sameName ·.name f)
+def Scope.unread (s : Scope) : List String := s.functions.filter fun f => (lastingParts? f).isSome && !s.callable.any (sameName · f)
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
@@ -258,7 +263,7 @@ def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
 1 つだけのテーブルである（`Scope.createOf`）。 -/
 def Scope.nextJob (s : Scope) : Scope :=
   let stays (t : ScopeTable) : Bool := t.name == s.target || (Analyzer.nameParts? t.name).isSome
-  { s with vars := [], funs := s.funs.filter fun f => (lastingParts? f.name).isSome, zone := none, undoing := none,
+  { s with vars := [], funs := s.funs.filter (fun f => (lastingParts? f.name).isSome), templates := s.templates.filter (fun f => (lastingParts? f.name).isSome), zone := none, undoing := none,
              folded := s.folded.filter fun f => (lastingParts? f).isSome, job := s.job + 1, tables := s.tables.filter stays,
            ended := s.ended ++ (s.tables.filter fun t => !stays t).map (·.name) }
 
@@ -1575,7 +1580,7 @@ def opaqueFunction? (language : String) (signature : Msg) (body : Option Kept) :
     | .msg a => match a.get? "kind", oneMsg a "type" with
       | some [.enum "ARG_KIND_EXPR_FIXED"], some _ => true
       | _, _ => false
-    | _ => false) then some ("a parameter without a type", "parameters with a type")
+    | _ => false) then some ("a parameter without a type, and a body that reads a table or is not in the answer", "parameters with a type, or a body that reads no table")
   else match body with
     | none => some ("no resolved body", "a body whose type is known")
     | some e => if queryFree e.msg then none else some ("a query or a variable in the body", "an expression of the parameters")
@@ -1583,12 +1588,13 @@ def opaqueFunction? (language : String) (signature : Msg) (body : Option Kept) :
 /-- **CREATE FUNCTION.** A temporary function lives as long as the job. A function that stays (`CREATE OR REPLACE FUNCTION p.d.f`) is seen by the later jobs too, and by other
 nodes, before whose statements this one is put (`Adapter.linkFunctions`). If the body of such a function cannot be read, the statement is passed over, because it changes no
 row: a call then needs an external contract. A temporary function has none, so its statement is refused.
+A function with a parameter of `ANY TYPE` is kept with the text of its body (`ScopeTemplate`), which the analyzer resolves at every call.
 
 `CREATE FUNCTION` without `OR REPLACE` fails when the function is there, so at every run but the first; with `IF NOT EXISTS` the function may be an older one.
 
 意味: CREATE FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), _, type, names, signature, _, language, _, body, _) := f
+  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, _) := f
   let name := pathName path
   let lasting := scope != "CREATE_TEMP"
   if lasting && (scope != "CREATE_DEFAULT_SCOPE" || (lastingParts? name).isNone) then
@@ -1601,15 +1607,18 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   if !lasting && mode != "CREATE_DEFAULT" then
     notCovered "CREATE FUNCTION" "OR REPLACE (documented, but BigQuery refused it for a temporary function when observed) or IF NOT EXISTS" "CREATE TEMP FUNCTION, once for each name"
   if !lasting then
-    if let some g := s.funs.find? fun g => sameName g.name name then
-      notCovered "CREATE FUNCTION" (if g.name = name then "a second temporary function " ++ name ++ "; BigQuery refused the same name again when observed"
-        else "the temporary functions " ++ g.name ++ " and " ++ name ++ "; BigQuery tells the two names apart, but the catalog of the SQL analyzer cannot hold both") "names that differ in more than letter case"
+    if let some g := s.callable.find? (sameName · name) then
+      notCovered "CREATE FUNCTION" (if g = name then "a second temporary function " ++ name ++ "; BigQuery refused the same name again when observed"
+        else "the temporary functions " ++ g ++ " and " ++ name ++ "; BigQuery tells the two names apart, but the catalog of the SQL analyzer cannot hold both") "names that differ in more than letter case"
     -- the analyzer could not take the name into its catalog for the statements that follow
     if Analyzer.ownNames.any (sameName · name) then
       notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which the SQL analyzer has as a function of its own, so that it cannot take yours; BigQuery itself refuses the names of its own built-in functions") "a name that the analyzer does not have"
   -- A function read before may call the one that is replaced; its body was put together with the old one.
   if lasting && s.functions.any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
+  if let some t := template? name language names signature.msg (if stated = some true then some type else none) code then
+    return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
+                         templates := t :: s.templates.filter (fun g => !sameName g.name name), notes := s.notes ++ [templateNote name] })
   if let (true, some why) := (lasting, opaqueFunction? language signature.msg body) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
                          notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
@@ -1618,7 +1627,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   let types ← mapV (fun
     | .msg a => match a.get? "kind", oneMsg a "type" with
       | some [.enum "ARG_KIND_EXPR_FIXED"], some t => ty.parse t
-      | _, _ => notCovered "CREATE FUNCTION" ("a parameter of " ++ name ++ " without a type") "parameters with a type"
+      | _, _ => notCovered "CREATE FUNCTION" ("a parameter of " ++ name ++ " without a type, and a body that reads a table or is not in the answer") "parameters with a type, or a body that reads no table"
     | _ => refuse (.inconsistent "FunctionSignatureProto" "an argument that is no message")) ((signature.msg.get? "argument").getD [])
   if types.length ≠ names.length then refuse (.inconsistent "ResolvedCreateFunctionStmtProto" "not one type for every parameter")
   match body with

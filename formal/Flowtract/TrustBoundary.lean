@@ -755,7 +755,15 @@ formal model. What it rests on and does not establish:
   subquery that computes them in order (`GoogleSql.Tree.withBody`). Proved: the first form permits every result of computing the variables in order
   (`GoogleSql.Tree.withExpr_direct`), and so does the second where the types have values, every variable has a column number of its own that no column
   around the expression has, and the columns read from around it have one value each (`GoogleSql.Tree.withExpr_sound`). That the analyzer numbers the
-  columns so is trusted and not checked.
+  columns so is trusted and not checked. A variable that fails is a permitted failure of the whole, also where the result does not read it or reads it only in a
+  branch that is not taken, and every variable has one value for all its uses (`GoogleSql.Tree.withExpr_arguments`).
+* **Functions with a parameter of ANY TYPE.** The body of such a function has no types before a call. Flowtract gives its text to the analyzer with every statement that can call it, and
+  asks for the analyzer's own rewriter (`REWRITE_INLINE_SQL_FUNCTIONS`; `Translate.asked`). In the answer a call is the expression `WITH(parameter AS argument, …, body)`, with the types of that
+  call. **Trusted, and not proved: that this expression means what BigQuery computes for the call**, that the rewriter changes nothing else (compared for a finite number of statements,
+  with and without it), and that it puts in the body it was given. Checked in every answer (`Translate.expansionReasons`): no call of such a function is left, no body of a function that
+  was not handed over is there, and no body reads a table (`Translate.readItem_tables`). Checked before the request, on the written text: a body names no variable of the script, and a function
+  that stays calls no temporary one. For a function whose parameters all have types none of this is used: its call is replaced by rules of this specification, and compared (`GoogleSql.Tree.item_rewritten`).
+  A script that defines such a function says so among the premises of its node (`GoogleSql.Tree.templateNote`).
 * **Scripts.** Where a node sends more than one statement, the analyzer parses the text (`GoogleSql.Analyzer.scriptRequest`) and
   `GoogleSql.Tree.Script.items` cuts it at the places the analyzer states. Proved: the statements stand in the text in their order, and nothing but
   white space, comments, `;` and the words of IF, CASE, loops and blocks stands around them and the conditions (`GoogleSql.Tree.items_cover`; the rounds of a loop
