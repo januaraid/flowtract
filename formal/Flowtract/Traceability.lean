@@ -9,6 +9,7 @@ import Flowtract.Translate.Connected
 import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
 import Flowtract.Translate.Rights
+import Flowtract.Translate.Copied
 import Flowtract.Translate.BatchWindow
 import Flowtract.Rejections
 import Flowtract.Catalog
@@ -1086,10 +1087,10 @@ def requirements : List Entry := [
             who := "ほかのノードのテーブルと同じ列のテーブルを、LIKE で作るデータ開発者"
             situation := "元のテーブルは、同じプロジェクトの別のノードが作る"
             wants := "プロジェクトから分かることを、実際の環境で確かめさせられずに済む" }
-          technical := "スクリプトの読み取りは、元が見えないとき、引き継ぐものが無いとして読み、元の名前を残す（Scope.inherited、Done.assumed）。すべてのノードを読んだ後に、作るノードの設定と、そのスクリプトが残したテーブル（Done.leaves）とを調べ、引き継ぐものがあれば断る（takenFault?）。渡された変換は、この検査を通っており、パイプラインの外の元についての前提は、すべて載っている（step_taken）。外の入力テーブルの宣言に NOT NULL、長さ、桁数、分割の期限があれば、先に断る（checkScopes）。"
-          limits := "見えない元の名前を、文の読み取りが残すこと（Scope.inherited）は、定義のとおりであり、定理では述べない。残した名前がすべて調べられることは、step_taken が述べる。テーブルの期限は、依存閉包のテーブルが実行の終わりまで残るという、別の前提に入る。"
+          technical := "スクリプトの読み取りは、元が見えないとき、引き継ぐものが無いとして読み、元の名前を残す（Scope.inherited、Done.assumed）。すべてのノードを読んだ後に、作るノードの設定と、そのスクリプトが残したテーブル（Done.leaves）とを調べ、引き継ぐものがあれば断る（takenFault?）。渡された変換は、この検査を通っており、パイプラインの外の元についての前提は、すべて載っている（step_taken）。外の入力テーブルの宣言に NOT NULL、長さ、桁数、分割の期限があれば、先に断る（checkScopes）。文に書かれた元は、文を読んだ後に、調べるテーブルに入り（item_source）、スクリプトの最後まで残るので、渡された変換のどの文の元も、そのような宣言を持たない（step_copied）。"
+          limits := "文に書かれた元が調べられることは、宣言については step_copied が述べる。スクリプトから見えない元の名前を、ノードどうしの検査のために残すこと（Scope.assumed）は、読み取りの定義のとおりであり、定理では述べない。残した名前がすべて調べられることは、step_taken が述べる。テーブルの期限は、依存閉包のテーブルが実行の終わりまで残るという、別の前提に入る。"
           trust := "引き継がれるものの一覧が、公式文書のとおりであること。" },
-        statements := [``Flowtract.Translate.step_taken, ``Flowtract.Translate.taken_sound] },
+        statements := [``Flowtract.Translate.step_taken, ``Flowtract.Translate.step_copied, ``Flowtract.GoogleSql.Tree.item_source, ``Flowtract.Translate.taken_sound] },
       { title := "読み飛ばす GRANT と ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶなら、変換は断る",
         description := {
           summary := "種類は、テーブル、ビュー、マテリアライズドビュー、外部テーブルである。テーブルへの ALTER VIEW のような文を、BigQuery が受け付けるとは、公式文書に書かれていない。プロジェクトから分かるものと比べられるように、対象の名前は、プロジェクトとデータセットを含む形だけを受け付ける。種類がプロジェクトから分からない対象では、種類が合うことを、その文の前提が挙げる。"
@@ -3974,8 +3975,8 @@ def requirements : List Entry := [
           confirm := [
             { what := "既にあるテーブルの列が、期待する列と、名前・型・順序まで同じであること"
               how := "報告が示す期待するスキーマと、実際のテーブルのスキーマを見比べる" }]
-          technical := "どの場合についても、テーブルを作る文の出力の列が、ノードの列と、名前・型・順序まで同じであることを述べる（step_outputs）。制限と、列の違いを調べる設定での増分クエリの列は、step_update_shape が述べる。検証の成立が比べる出力の列は、この列である（verified_output_columns）。" },
-        statements := [``Flowtract.Translate.step_outputs, ``Flowtract.Translate.step_update_shape, ``Flowtract.Verify.verified_output_columns] },
+          technical := "どの場合についても、テーブルを作る文の出力の列が、ノードの列と、名前・型・順序まで同じであることを述べる（step_outputs）。制限と、列の違いを調べる設定での増分クエリの列は、step_update_shape が述べる。更新の文を読むときに在るとしたテーブルについては、列の既定の値が、どのスクリプトの後でも同じことを step_defaults が述べる。検証の成立が比べる出力の列は、この列である（verified_output_columns）。" },
+        statements := [``Flowtract.Translate.step_outputs, ``Flowtract.Translate.step_update_shape, ``Flowtract.Translate.step_defaults, ``Flowtract.Verify.verified_output_columns] },
       { title := "結果が 1 つに決まらない処理を、許される結果の関係として表す",
         description := {
           summary := "クエリやパイプラインの意味は、入力から 1 つの結果への関数ではなく、入力と、許される結果の間の関係である。証明目標は、許されるすべての結果について述べる。"

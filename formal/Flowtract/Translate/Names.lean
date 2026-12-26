@@ -153,7 +153,7 @@ theorem step_helpers_apart {format : Cli.Format} {toFile : Bool} {d : Delivered}
   obtain ⟨e, hed, he⟩ := hd.named n hn
   obtain ⟨sql, hm, -⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun hq => ?_⟩
-  obtain ⟨tables, ha, hn⟩ := hd.free e hed hq
+  obtain ⟨tables, ha, hn, -⟩ := hd.free e hed hq
   obtain ⟨h1, h2⟩ := namesFree_ok hn
   exact ⟨tables, ha.1, namesFree_taken hn, h1, fun t ht c hc => h2 _ (List.mem_flatMap.2 ⟨t, ht, List.mem_map_of_mem hc⟩)⟩
 
