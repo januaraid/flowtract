@@ -4,9 +4,12 @@
     python testdata/shop/tools/make_translate_cases.py <out dir> [--formal <formal dir>] [--bundle <analyzer bundle dir>]
     python testdata/shop/tools/make_translate_cases.py --list
 
-Reads  testdata/shop/artifacts/real/dataform/compile.json   (exact CLI output; never modified here)
+Reads  testdata/shop/artifacts/real/dataform/compile.json and real/dbt/creation/   (exact CLI output; never modified here)
 Writes <out dir>/dataform/<case>.json     Dataform compile results in which the compiled SQL of one or two
                                           tables was replaced (given as --compiled)
+                                          or a setting or an operation was replaced (the settings cases)
+       <out dir>/dbt/<case>/              dbt compile results (creation state) in which the settings, the contract
+                                          or the compiled SQL of one model was replaced (given as --compiled)
        <out dir>/lean/                    the source of one small Lean project with the schema declarations
                                           of the project cases (needs --formal: the lakefile names that
                                           directory); it is built by the caller (`lake build`), which also
@@ -274,6 +277,148 @@ COMBINED_CASES = [
      "The three other columns are not used; every type has a value semantics, so all five columns are in the model and none is left out.", DELIVERED),
 ]
 
+# The statement that creates the table: settings, contracts and CREATE statements that BigQuery refuses at every run, beside the
+# nearest ones that it accepts. The analyzer refuses some of them, a rule of the reading the others; both are 4.
+SNAPSHOT = P + "mart.op_customer_snapshot"
+CUSTOMERS = "`flowtract-fixture.staging.stg_customers`"
+TIMES = "customer_id, TIMESTAMP '2024-01-01 00:00:00+00' AS ts, DATETIME '2024-01-01 00:00:00' AS dt, DATE '2024-01-01' AS d"
+
+
+def bigquery(**settings):
+    """The `bigquery` block of the Dataform table mart.valid_orders, with other compiled SQL if given."""
+    def change(graph):
+        for t in graph["tables"]:
+            if t["target"]["name"] == "valid_orders":
+                t["query"] = settings.pop("query", t["query"])
+                t["preOps"] = settings.pop("preOps", [])
+                if settings:
+                    t["bigquery"] = settings
+    return change
+
+
+def create(columns, clauses, query):
+    """The operation mart.op_customer_snapshot, whose own statement creates its table."""
+    def change(graph):
+        for o in graph["operations"]:
+            if o["target"]["name"] == "op_customer_snapshot":
+                o["queries"] = [f"CREATE OR REPLACE TABLE `flowtract-fixture.mart.op_customer_snapshot` {columns} {clauses} AS {query}"]
+    return change
+
+
+FOUR = "customer_id, country, customer_id AS c3, country AS c4"
+# (file name, change of the compile result, target, what was changed, outcome)
+SETTING_CASES = [
+    ("cluster-by-reserved-word.json", bigquery(query=f"SELECT order_id AS `group` FROM {ORDERS}", clusterBy=["group"]),
+     VALID_ORDERS, "mart.valid_orders is clustered by `group`, written without backquotes.", UNSUPPORTED),
+    ("cluster-by-reserved-word-quoted.json", bigquery(query=f"SELECT order_id AS `group` FROM {ORDERS}", clusterBy=["`group`"]),
+     VALID_ORDERS, "The same with backquotes in the setting.", DELIVERED),
+    ("partition-by-select-word.json", bigquery(query=f"SELECT ordered_at AS `select` FROM {ORDERS}", partitionBy="DATE(select)"),
+     VALID_ORDERS, "mart.valid_orders is partitioned by a reserved word without backquotes.", UNSUPPORTED),
+    ("semicolon-with-pre-operation.json", bigquery(query=f"SELECT order_id FROM {ORDERS};\n", preOps=["DECLARE cutoff INT64 DEFAULT 0;"]),
+     VALID_ORDERS, "The query of mart.valid_orders ends with a semicolon, and a statement is sent before it.", DELIVERED),
+    ("semicolon-alone.json", bigquery(query=f"SELECT order_id FROM {ORDERS};\n"),
+     VALID_ORDERS, "The same query without another statement.", DELIVERED),
+    ("create-five-clustering-columns.json", create("", "CLUSTER BY customer_id, country, c3, c4, c5", f"SELECT {FOUR}, customer_id AS c5 FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table with five clustering columns.", UNSUPPORTED),
+    ("create-four-clustering-columns.json", create("", "CLUSTER BY customer_id, country, c3, c4", f"SELECT {FOUR} FROM {CUSTOMERS}"),
+     SNAPSHOT, "The same with four, the most BigQuery allows.", DELIVERED),
+    ("create-clustered-by-array.json", create("", "CLUSTER BY ids", f"SELECT [customer_id] AS ids FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table clustered by an ARRAY column.", UNSUPPORTED),
+    ("create-partitioned-by-string.json", create("", "PARTITION BY country", f"SELECT country FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table partitioned by a STRING column.", UNSUPPORTED),
+    ("create-partitioned-by-date-of-timestamp.json", create("", "PARTITION BY DATE(ts)", f"SELECT {TIMES} FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table partitioned by the day of a TIMESTAMP column.", DELIVERED),
+    ("create-partitioned-by-timestamp-month.json", create("", "PARTITION BY TIMESTAMP_TRUNC(ts, MONTH)", f"SELECT {TIMES} FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table partitioned by the month of a TIMESTAMP column.", DELIVERED),
+    ("create-partitioned-by-datetime-hour.json", create("", "PARTITION BY DATETIME_TRUNC(dt, HOUR)", f"SELECT {TIMES} FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table partitioned by the hour of a DATETIME column.", DELIVERED),
+    ("create-partitioned-by-date-year.json", create("", "PARTITION BY DATE_TRUNC(d, YEAR)", f"SELECT {TIMES} FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table partitioned by the year of a DATE column.", DELIVERED),
+    ("create-partitioned-by-integer-range.json", create("", "PARTITION BY RANGE_BUCKET(customer_id, GENERATE_ARRAY(0, 100, 10))", f"SELECT {TIMES} FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table partitioned by a range of an INT64 column.", DELIVERED),
+    ("create-partitioned-by-timestamp-minute.json", create("", "PARTITION BY TIMESTAMP_TRUNC(ts, MINUTE)", f"SELECT {TIMES} FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table partitioned by the minute, which is no unit of partitions.", UNSUPPORTED),
+    ("create-not-null-array.json", create("(ids ARRAY<INT64> NOT NULL)", "", f"SELECT [customer_id] AS ids FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table with NOT NULL on an ARRAY column.", UNSUPPORTED),
+    ("create-not-null-array-field.json", create("(s STRUCT<ids ARRAY<INT64> NOT NULL>)", "", f"SELECT STRUCT([customer_id] AS ids) AS s FROM {CUSTOMERS}"),
+     SNAPSHOT, "The same on an ARRAY field of a STRUCT.", UNSUPPORTED),
+    ("create-duplicate-column.json", create("", "", f"SELECT customer_id, country AS CUSTOMER_ID FROM {CUSTOMERS}"),
+     SNAPSHOT, "The query of the operation has two columns whose names differ in letter case only.", UNSUPPORTED),
+    ("create-unnamed-column.json", create("", "", f"SELECT customer_id + 1 FROM {CUSTOMERS}"),
+     SNAPSHOT, "The query of the operation has a column without a name.", UNSUPPORTED),
+    ("create-key-on-array.json", create("(ids ARRAY<INT64>, PRIMARY KEY (ids) NOT ENFORCED)", "", f"SELECT [customer_id] AS ids FROM {CUSTOMERS}"),
+     SNAPSHOT, "The operation creates a table whose primary key is an ARRAY column.", UNSUPPORTED),
+]
+
+
+VIEW_COLUMNS = {"order_id": "int64", "customer_id": "int64", "amount_cents": "int64", "order_date": "date", "updated_at": "timestamp"}
+
+
+def model(types=("int64", "int64", "int64"), code=None, keys=(), column=(), name="valid_orders", enforced=True, description=None, **config):
+    """A dbt model with an enforced contract: the types of its columns, the constraints of the model and of its first column, more settings."""
+    def change(manifest, compiled):
+        n = manifest["nodes"]["model.shop." + name]
+        n["config"].update(config)
+        if enforced:
+            n["config"]["contract"]["enforced"] = n["contract"]["enforced"] = True
+            if not n["columns"]:
+                like = next(iter(manifest["nodes"]["model.shop.valid_orders"]["columns"].values()))
+                n["columns"] = {c: {**like, "name": c, "data_type": t} for c, t in VIEW_COLUMNS.items()}
+            for c, t in zip(n["columns"].values(), types):
+                c["data_type"] = t
+        n["constraints"] = [constraint(**k) for k in keys]
+        if column:
+            next(iter(n["columns"].values()))["constraints"] = [constraint(**k) for k in column]
+        if description is not None:
+            n["description"] = description
+        if code is not None:
+            n["compiled_code"] = code
+            for f in compiled.rglob(name + ".sql"):
+                f.write_text(code, encoding="utf-8", newline="\n")
+    return change
+
+
+def constraint(type, columns=None, name=None, to=None, to_columns=()):
+    k = {"type": type, "name": name, "expression": None, "warn_unenforced": True, "warn_unsupported": True, "to": to, "to_columns": list(to_columns)}
+    return k if columns is None else {**k, "columns": columns}
+
+
+def key(*columns, **more):
+    return dict(type="primary_key", columns=list(columns), **more)
+
+
+NOT_NULL = dict(type="not_null")
+SELECTED = f"SELECT %s, customer_id, amount_cents FROM {ORDERS}"
+STG = P + "staging.stg_orders"
+# (directory name, change of the manifest, target, what was changed, outcome); the target reads external inputs only
+DBT_CASES = [
+    ("contract", model(), VALID_ORDERS, "The contract of mart.valid_orders is enforced (the control of the cases below).", DELIVERED),
+    ("contract-primary-key", model(keys=[key("order_id")]), VALID_ORDERS, "The contract declares a primary key.", DELIVERED),
+    ("contract-named-primary-key", model(keys=[key("order_id", name="pk")]), VALID_ORDERS, "The primary key has a name, which dbt writes before it.", UNSUPPORTED),
+    ("contract-two-primary-keys", model(keys=[key("order_id"), key("customer_id")]), VALID_ORDERS, "The contract declares two primary keys.", UNSUPPORTED),
+    ("contract-primary-key-of-model-and-column", model(keys=[key("customer_id")], column=[dict(type="primary_key")]), VALID_ORDERS, "One primary key stands at the model and one at a column.", UNSUPPORTED),
+    ("contract-key-without-columns", model(keys=[key()]), VALID_ORDERS, "The primary key names no column.", UNSUPPORTED),
+    ("contract-key-of-unknown-column", model(keys=[key("nothing")]), VALID_ORDERS, "The primary key names a column the table does not have.", UNSUPPORTED),
+    ("contract-key-names-a-column-twice", model(keys=[key("order_id", "order_id")]), VALID_ORDERS, "The primary key names a column twice.", UNSUPPORTED),
+    ("contract-key-on-float64", model(("float64", "int64", "int64"), SELECTED % "CAST(order_id AS FLOAT64) AS order_id", keys=[key("order_id")]), VALID_ORDERS, "The primary key is a FLOAT64 column.", UNSUPPORTED),
+    ("contract-key-on-array", model(("array<int64>", "int64", "int64"), SELECTED % "[order_id] AS order_id", keys=[key("order_id")]), VALID_ORDERS, "The primary key is an ARRAY column.", UNSUPPORTED),
+    ("contract-array", model(("array<int64>", "int64", "int64"), SELECTED % "[order_id] AS order_id"), VALID_ORDERS, "A column of the contract is an ARRAY.", DELIVERED),
+    ("contract-not-null", model(column=[NOT_NULL]), VALID_ORDERS, "A column of the contract is NOT NULL.", DELIVERED),
+    ("contract-not-null-twice", model(column=[NOT_NULL, NOT_NULL]), VALID_ORDERS, "The constraint not_null stands twice at one column.", UNSUPPORTED),
+    ("contract-not-null-array", model(("array<int64>", "int64", "int64"), SELECTED % "[order_id] AS order_id", column=[NOT_NULL]), VALID_ORDERS, "An ARRAY column of the contract is NOT NULL.", UNSUPPORTED),
+    ("contract-reference-without-dataset", model(keys=[dict(type="foreign_key", columns=["order_id"], to="r2", to_columns=["order_id"])]), VALID_ORDERS, "A foreign key references a table without a dataset.", UNSUPPORTED),
+    ("contract-reference-to-view", model(keys=[dict(type="foreign_key", columns=["order_id"], to="`flowtract-fixture`.`staging`.`stg_orders`", to_columns=["order_id"])]), VALID_ORDERS, "A foreign key references a view of the project.", UNSUPPORTED),
+    ("contract-reference-to-table-without-key", model(keys=[dict(type="foreign_key", columns=["order_id"], to="`flowtract-fixture`.`mart`.`customer_revenue`", to_columns=["customer_id"])]), VALID_ORDERS, "A foreign key references a table of the project that declares no primary key.", UNSUPPORTED),
+    ("contract-reference-to-outside-table", model(keys=[dict(type="foreign_key", columns=["order_id"], to="`flowtract-fixture`.`raw`.`orders`", to_columns=["order_id"])]), VALID_ORDERS, "A foreign key references an external table: that it has a primary key is a premise to confirm.", DELIVERED),
+    ("view-contract", model(name="stg_orders"), STG, "The contract of the view staging.stg_orders is enforced.", DELIVERED),
+    ("view-contract-unknown-type", model(("varchar",), name="stg_orders"), STG, "The contract of the view gives a column the type varchar.", UNSUPPORTED),
+    ("view-contract-misspelt-type", model(("int46",), name="stg_orders"), STG, "The contract of the view gives a column the type int46.", UNSUPPORTED),
+    ("description-with-emoji", model(enforced=False, persist_docs={"relation": True}, description="orders \U0001F4E6"), VALID_ORDERS, "The description of mart.valid_orders has an emoji, and persist_docs writes it.", UNSUPPORTED),
+    ("description-written", model(enforced=False, persist_docs={"relation": True}, description="orders \u6ce8\u6587"), VALID_ORDERS, "The same with other characters.", DELIVERED),
+    ("cluster-by-reserved-word", model(enforced=False, cluster_by=["group"]), VALID_ORDERS, "The model is clustered by `group`, written without backquotes.", UNSUPPORTED),
+    ("partition-field-in-backquotes", model(enforced=False, code=f"SELECT DATE(ordered_at) AS day, order_id FROM {ORDERS}", partition_by={"field": "`day`", "data_type": "date"}), VALID_ORDERS, "The field of partition_by is written in backquotes.", DELIVERED),
+]
+
 # Contract cases: (directory name, Lean constant of the contracts, compiled SQL of mart.valid_orders, what, outcome).
 # The declaration of raw.orders is the one of the fixture. The functions exist in BigQuery ML; the models are fictional.
 CONTRACTS = """open Flowtract.GoogleSql.Core in
@@ -369,6 +514,16 @@ def write_cases(out, formal, bundle):
     (out / "dataform").mkdir(parents=True)
     for name, queries, _, _, _ in SQL_CASES:
         write_artifact(out / "dataform" / name, graph_text, queries)
+    for name, change, _, _, _ in SETTING_CASES:
+        graph = json.loads(graph_text)
+        change(graph)
+        (out / "dataform" / name).write_text(json.dumps(graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    for name, change, _, _, _ in DBT_CASES:
+        d = out / "dbt" / name
+        shutil.copytree(REAL / "dbt" / "creation", d)
+        manifest = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        change(manifest, d / "compiled")
+        (d / "manifest.json").write_text(json.dumps(manifest) + "\n", encoding="utf-8", newline="\n")
     if formal is not None:
         lean = out / "lean"
         lean.mkdir()
@@ -429,6 +584,17 @@ def write_list():
              "output of Dataform.** Read with the fixture project `dataform/flowtract`.", "",
              "| Case | What was changed | Target | Outcome |", "| --- | --- | --- | --- |"]
     rows += [f"| `dataform/{n}` | {w} | `{t}` | {o} |" for n, _, t, w, o in SQL_CASES]
+    rows += ["", "## Dataform compile results with other settings or operations", "",
+             "As above; what was replaced is a setting of mart.valid_orders or the statement of the operation",
+             "mart.op_customer_snapshot, which creates its table itself.", "",
+             "| Case | What was changed | Target | Outcome |", "| --- | --- | --- | --- |"]
+    rows += [f"| `dataform/{n}` | {w} | `{t}` | {o} |" for n, _, t, w, o in SETTING_CASES]
+    rows += ["", "## dbt compile results with other settings", "",
+             "Derived from `artifacts/real/dbt/creation/` by replacing the contract, the settings or the compiled SQL of one",
+             "model. **None of these is the output of dbt.** Read with the fixture project `dbt/flowtract`; the targets",
+             "need no other compile result.", "",
+             "| Case | What was changed | Target | Outcome |", "| --- | --- | --- | --- |"]
+    rows += [f"| `dbt/{n}/` | {w} | `{t}` | {o} |" for n, _, t, w, o in DBT_CASES]
     rows += ["", "## Projects with other schema declarations", "",
              "The real Dataform artifact, read with a generated Lean project whose `flowtract.toml` names another",
              "schema constant. Fictional declarations written by the script.", "",

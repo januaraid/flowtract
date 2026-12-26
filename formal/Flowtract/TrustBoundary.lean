@@ -660,6 +660,9 @@ formal model. What it rests on and does not establish:
   Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
   types of their pages (`Translate.ownFunctions`). The other names of types in the documentation (INTEGER and the like) are declared to it as
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
+  The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
+  the answer unchanged (`Tree.createdQuery_keeps`). That BigQuery refuses no other setting than the module and the rules for new tables do was compared
+  with some statements and is assumed.
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
   applied, `Translate.step` compares the report). That the runtime executes the module

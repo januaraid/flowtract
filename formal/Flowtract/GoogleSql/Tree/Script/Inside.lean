@@ -543,7 +543,7 @@ theorem created_applied {name : String} {cols : List Col} {limits : List Limit} 
         · exact ih h.2 hp
 
 theorem createOf_applied {s : Scope} {c : RawTable} : Yields (fun r => ∀ x ∈ r.1, x.Applied) (s.createOf c) := by
-  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
+  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
   unfold Scope.createOf
   dsimp only
   have before : ∀ (b : Prop) [Decidable b] (n : String), ∀ x ∈ (if b then [Command.drop n true] else []), x.Applied := by
@@ -736,7 +736,7 @@ theorem createOf_unlimited {s : Scope} {c : RawTable} {r : List Command × Scope
   revert r
   change Yields (fun r => ∀ {n : String} {m : CreateMode} {temp : Bool} {q : Stmt}, .create n m temp q ∈ r.1 → ∀ {t : ScopeTable}, r.2.table? n = some t →
     (m = .keep ∧ (s.table? n).isSome = true) ∨ ∀ l ∈ t.limits, l = {}) (s.createOf c)
-  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
+  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
   dsimp only at hc
   unfold Scope.createOf
   dsimp only

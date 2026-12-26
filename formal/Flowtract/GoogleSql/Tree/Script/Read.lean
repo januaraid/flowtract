@@ -1065,14 +1065,14 @@ def alterRule (e : Rule Msg Expr) : Rule Msg RawAlter :=
   message "ResolvedAlterObjectStmtProto" (fTexts _ "name_path" ** fMsgs _ "alter_action_list" (actionRule e) **
     (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterObjectStmtProto" "is_if_exists")))
 
-/-- What CREATE TABLE says beside the query; at the end the primary key. A foreign key is not read (`foreign_key_list`). -/
-abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit × Option RawPrimary
+/-- What CREATE TABLE says beside the query; after the columns the primary key. A foreign key is not read (`foreign_key_list`). -/
+abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option RawPrimary × Option Unit × Option RawLike × Option Unit
 
 def createRule (e : Rule Msg Expr) : Rule Msg RawCreate :=
   message "ResolvedCreateTableStmtBaseProto"
     (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")) **
-      fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fIdle _ "is_value_table" (.bool false) **
-      fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto") ** fMsg? _ "primary_key" primaryRule)
+      fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fMsg? _ "primary_key" primaryRule ** fIdle _ "is_value_table" (.bool false) **
+      fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto"))
 
 /-- The answer for a CREATE TABLE: the declaration, the sources of CLONE and COPY, partitions, clusters, and the query of AS. -/
 abbrev RawTable := RawCreate × (Option Scan × Option Scan) × List Kept × List Kept × Option (List (String × Col) × Option Unit × Scan)
@@ -1832,7 +1832,7 @@ def RawTable.mode (c : RawTable) : String := c.1.1.2.2.2
 /-- Without LIKE the answer has a table reference without a name (`RawLike`).
 
 意味: CREATE TABLE の文に、LIKE、COPY、CLONE の元が書かれていること。 -/
-def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.1.any (·.1.isSome) || c.2.1.1.isSome || c.2.1.2.isSome
+def RawTable.copies (c : RawTable) : Bool := c.1.2.2.2.2.2.1.any (·.1.isSome) || c.2.1.1.isSome || c.2.1.2.isSome
 
 /-- 意味: CREATE TABLE の文が作るテーブルの、分割とクラスタ化。`t` は、LIKE、COPY、CLONE の元について分かっていること。文に書かれた方を使い、書かれていない方は、元のものを引き継ぐ。COPY と CLONE では、書いた文を解析器が拒む（BigQuery も拒む）。
 右は、どの実行でも同じこと。 -/
@@ -1892,10 +1892,12 @@ def namedType? (m : Msg) : Option Ty := do
 `DateTimestampPart`: 1 YEAR, 2 MONTH, 3 DAY, 7 HOUR. The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
 
 意味: 分割の式が、BigQuery の文書にある形のどれかで、列の型もそのとおりであること。DATE の列、`DATE(TIMESTAMP か DATETIME の列)`、`DATE_TRUNC(DATE の列, 月か年)`、
-`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。 -/
+`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。書き入れたタイムゾーン（`partitionZone`）は除いて見る。 -/
 def partitionForm (m : Msg) : Bool :=
   let unit (p : Msg) (us : List Int) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with | some [.int i] => us.contains i | _ => false
-  match namedType? m, hoursFromNow.call? m with
+  -- the zone of partitions, which is written in as the last argument (`partitionZone`)
+  let call := (hoursFromNow.call? m).map fun (f, xs) => (f, if xs.getLast? = some (textMsg partitionZone) then xs.dropLast else xs)
+  match namedType? m, call with
   | some t, _ => t == .simple "DATE"
   | _, some ("GoogleSQL:date", [c]) => [some (.simple "TIMESTAMP"), some (.simple "DATETIME")].contains (namedType? c)
   | _, some ("GoogleSQL:date_trunc", [c, p]) => namedType? c == some (.simple "DATE") && unit p [1, 2]
@@ -1926,7 +1928,7 @@ def primaryReasons (cols : List (String × Ty)) (names : List String) : List Rea
 
 /-- 意味: CREATE TABLE に書かれた主キーを断る理由。`NOT ENFORCED` の無いもの、設定のあるもの、列の合わないもの（`primaryReasons`）。 -/
 def keyReasons (c : RawTable) : List ReadRefusal :=
-  match c.1.2.2.2.2.2.2 with
+  match c.1.2.2.2.1 with
   | none => []
   | some (_, os, unenforced, _, names) =>
     (if unenforced.getD false && os.isEmpty then [] else [.value "script" "PRIMARY KEY" "a key without NOT ENFORCED, which BigQuery refuses, or with options" "PRIMARY KEY … NOT ENFORCED"]) ++
@@ -2017,7 +2019,7 @@ def Scope.needing (s : Scope) (filter timed : Bool) (laid : SplitForm) : Scope :
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/
 def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), options, written, _, like, _, _) := c.1
+  let ((_, path, scope, mode), options, written, _, _, like, _) := c.1
   let source? ← likeName like
   -- the definitions of LIKE have the pseudo columns of the source as well
   let defs := if source?.isSome then written.filter fun d => !Schema.reservedName d.1 else written
@@ -2501,7 +2503,7 @@ def constraintNotes (name : String) (actions : List RawAction) : List String :=
 
 /-- 意味: CREATE TABLE の文が主キーを宣言するとき、ALTER TABLE と同じ前提の文（`constraintNotes`）。 -/
 def declaredNotes (c : RawTable) : List String :=
-  match c.1.2.2.2.2.2.2 with
+  match c.1.2.2.2.1 with
   | none => []
   | some (p, o, u, n, cs) => constraintNotes (pathName c.1.1.2.1) [.addKey none (.primary p o u n cs) none]
 
@@ -2634,7 +2636,7 @@ def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
   let name := pathName c.1.1.2.1
   let keep := c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS"
   if keep && (s.table? name).isSome then s.keys
-  else (if c.1.2.2.2.2.2.2.isSome then [(name, .key none true)] else []) ++ (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.1.bind (·.1)).isNone && (!keep || s.lacks name) then .fresh else .unsure) :: s.keys
+  else (if c.1.2.2.2.1.isSome then [(name, .key none true)] else []) ++ (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.2.1.bind (·.1)).isNone && (!keep || s.lacks name) then .fresh else .unsure) :: s.keys
 
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
 

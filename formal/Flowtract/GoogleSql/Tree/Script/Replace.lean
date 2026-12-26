@@ -105,7 +105,7 @@ def RawTable.source? (c : RawTable) : Option String :=
   match c.2.1.1.or c.2.1.2 with
   | some (.table _ n _ _) => some n
   | some _ => none
-  | none => likeWritten c.1.2.2.2.2.1
+  | none => likeWritten c.1.2.2.2.2.2.1
 
 theorem likeName_written {l : Option RawLike} {o : Option String} (h : likeName l = .ok o) : likeWritten l = o := by
   unfold likeName at h
@@ -152,7 +152,7 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
       P (cs, ((s'.needing (demandsFilter c.1.2.1) (agesPartitions c.1.2.1) (c.laidAfter t').1).replacing (decide (mode = .replace) && c.2.1.1.isNone) temp c.name (c.splitAfter t')).withTable (t'.optioned c.1.2.1 (c.laidAfter t'))))
     (hK : ∀ (cs : List Command) (s' : Scope), createMode c.mode = .ok .keep → s'.tables = s.tables ∧ s'.dropped = s.dropped ∧ s'.replaced = s.replaced → (s.table? c.name).isSome = true → P (cs, s')) :
     Yields P (s.createOf c) := by
-  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
+  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
   dsimp only [RawTable.mode, RawTable.name] at hP hK
   unfold Scope.createOf
   dsimp only
@@ -167,7 +167,7 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
   have key : ∀ (cs : List Command) (y : ScopeTable × Scope) (u : Unit), y.1.name = pathName path →
       (y.2.tables = s.tables ∧ y.2.dropped = s.dropped ∧ y.2.replaced = s.replaced) →
       withReasons (splitReasons options (laid y.1).1) (s1.replaces (decide (mode' = .replace) && clone.isNone) (pathName path) (split y.1)) = .ok u →
-      FromSource s (((x0, path, scope, mode), options, written, x1, like, x2), (clone, copy), part, clus, query) y.1 →
+      FromSource s (((x0, path, scope, mode), options, written, x3, x1, like, x2), (clone, copy), part, clus, query) y.1 →
       P (cs, if mode' = .keep && (y.2.table? (pathName path)).isSome then y.2 else
         ((y.2.needing (demandsFilter options) (agesPartitions options) (laid y.1).1).replacing (decide (mode' = .replace) && clone.isNone) temp (pathName path) (split y.1)).withTable (y.1.optioned options (laid y.1))) := by
     intro cs y u hn h2 ha hf
@@ -207,7 +207,7 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
       · exact ⟨Scope.inherited_named (refused_else (refused_else hy)), Scope.inherited_scope (refused_else (refused_else hy))⟩
       · cases hy; exact ⟨rfl, rfl, rfl, rfl⟩
     have h2 : y.2.tables = s.tables ∧ y.2.dropped = s.dropped ∧ y.2.replaced = s.replaced := ⟨hn.2.1.trans h1.1, hn.2.2.1.trans h1.2.1, hn.2.2.2.trans h1.2.2⟩
-    have hf : FromSource s (((x0, path, scope, mode), options, written, x1, like, x2), (clone, copy), part, clus, query) y.1 := by
+    have hf : FromSource s (((x0, path, scope, mode), options, written, x3, x1, like, x2), (clone, copy), part, clus, query) y.1 := by
       intro source hs
       simp only [RawTable.source?, hcl] at hs
       cases (likeName_written hsrc).symm.trans hs
