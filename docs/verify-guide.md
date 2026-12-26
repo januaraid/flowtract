@@ -823,6 +823,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
   **例外: `TO_JSON_STRING` の `-0.0`。** `.written` が述べるのは、評価の順序だけである。`-0.0` を `0` と書くか `-0` と書くかは、モデルでは呼び出しごとに決まらず、`.written` の実行も、どちらの書き方も取りうる。
   BigQuery がその呼び出しをその書き方にするとは言えない（`IF(TO_JSON_STRING(x) = TO_JSON_STRING(x), 1, ERROR('differs'))` の失敗は `.written` で確認されうるが、BigQuery で試すと、2 つの書き方は同じだった）。
 - `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。ただし、MERGE でテーブルの 1 行にソースの複数の行が対応する失敗（`.manyRows`）は、モデルが副問い合わせの失敗として計算するので、書かれた順の実行で起こるものでも `.early` で書く。
+  書く値が列の制限に合わない失敗（NOT NULL の列への NULL、長さの上限を超える値）は、これに当たらない。`ERROR` の呼び出しの失敗として、エラーは `.argument`、評価は `.written` で書ける。INSERT で既定の値が NULL のときも、列を宣言して `CREATE TABLE … AS SELECT` で作るときも同じである。
   **式の中の副問い合わせか、行ごとの外部の関数の呼び出しが失敗する実行は、いつもこちらで書く**（`DIV(10, x) IN (SELECT …)` の割り算のような、IN の左の式の失敗も同じ）。それらは、囲む IF や OR が必要としない行でも計算されるので、
   書かれたとおりの評価で起こるとは言えず、`.written` と書いた候補は確認されない。それらが失敗しない実行（`SELECT DIV(10, x) … WHERE id IN (SELECT …)` の、残った行の割り算の失敗など）と、出力についての反例には、この制限は無い。
 
@@ -1029,7 +1030,7 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 |---|---|---|
 | キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
 | 1 つの列のキーで更新・追加する MERGE（`unique_key` が文字列 1 つの dbt のモデルを含む）で、前からの行のキーについて何も仮定しないとき | `Merge.unique_key`。dbt の ON は NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）だが、ソースのキーが NULL でなければ、結果は変わらない | `Merge.Upserted`: どの行も、前からの行かソースの行。ソースの行はすべて在る。ソースにキーが無い前からの行は残る。前からの行でキーが重複しないなら、後でも重複しない |
-| 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない） |
+| 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない。UPDATE がキーを変えず、INSERT がソースのキーを書くことも要る） |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
@@ -1042,9 +1043,9 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 
 **FLOAT64 や配列の列があるテーブル。** 目標は `Closure.StoredSteps` になる（`Closure.Goal.storedTables` で始める）。FLOAT64 の `-0.0` は、保存すると `0.0` になるので、テーブルの行は、問い合わせの行そのものではなく、それを書き込んだもの（`Row.kept`）である。
 FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Merge.unique_key_stored`、`Merge.append_step` の代わりに `Merge.append_stored`、ふつうのテーブルには `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。`Row.kept` の行が、テーブルに在りうる行（`Row.Stored`）であることは、`Row.Stored.of_write` と `Row.write_kept` で分かる。
-配列の列があるとき（配列か FLOAT64 を中に持つ STRUCT の列も同じ）は、`Merge.unique_key_arrays` と `Merge.append_arrays` を使う。NULL の要素を持つ配列は保存できないので、書く行が保存できることを、加えて示す。NULL の配列は、空の配列になる。どの補題にも、生成される形の計画での例が、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` にある。
+配列の列があるとき（配列か FLOAT64 を中に持つ STRUCT の列も同じ）は、`Merge.unique_key_arrays` と `Merge.append_arrays` を使う。NULL の要素を持つ配列は保存できないので、書く行が保存できることを、加えて示す。NULL の配列は、空の配列になる。書く行が保存できるかは、配列などの列だけで決まる（ほかの列は `Row.write_cons_iff` で飛ばせる）。更新が一部の列だけを書く MERGE には、同じように `Merge.unique_key_columns_stored`（FLOAT64）と `Merge.unique_key_columns_arrays`（配列）を使う。どの補題にも、生成される形の計画での例が、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` にある。
 残りの文がこれらの型の列に書かないなら、`Closure.Steps.stored` で `Closure.Steps` に変えれば、上の補題をそのまま使える（変数だけに配列が入る `insert_overwrite` など）。
-MERGE のほかの補題（一部の列だけを更新する `Merge.unique_key_columns` も）には、この形のものが無い。3 つのテーブルを `Closure.StoredSteps.table` で 1 つずつ進める。
+MERGE のほかの補題には、この形のものが無い。3 つのテーブルを `Closure.StoredSteps.table` で 1 つずつ進める。
 
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
@@ -1344,6 +1345,9 @@ Linux では、測っている間に上限に達したコンパイラを止め�
 約 2,000 を超える列を、要件のモジュール（`outputColumns` など）に書くときも、そのモジュールの先頭に同じ 2 行が要る。
 **1 つの文が選ぶ列の数の目安**（Linux の 1 台での測定。保証ではない）: 列を 500 選ぶ文は、既定のメモリの上限（8,192 MB）で検証できた（最大 5.9 GB）。1,000 では上限を超えて 5 で終わる（`--memory-limit` で広げる）。
 2,000 では 13,500 MB でも足りなかった。カーネルが列を 1 つずつ探すので、選ぶ列の数の 2 乗でメモリを使うからである。
+
+**メモリが多く要りうる形**（同じ測定）: 前提が両立することの証明（`Goal.satisfiable_of_run`、例の入力でのパイプラインの計算）は、行数を測る演算の下だけを計算して済ませる。それで決まらないとき（行数などが上限を超えうるとき、
+文字列や配列の長さを式で測るとき、大きさを副問い合わせや再帰の中で測るとき）は、パイプラインの全体を計算するので、メモリが数 GB 増えうる。例の入力の行を減らし、値を短くすると、減る。
 
 上限で止めるとき、`lake` が終わったとき、端末やセッションからのシグナル（SIGINT〔Ctrl-C〕、SIGQUIT〔Ctrl-\\〕、SIGTERM、SIGHUP）を受けたときに、グループの全体を止める
 （シグナルで終わったときの終了コードは、128 にシグナルの番号を足した値である）。

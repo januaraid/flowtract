@@ -370,7 +370,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `undoing` — `ROLLBACK` で終わるトランザクションの中なら、元に戻すテーブル
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
-* `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
+* `kinds` — GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
 * `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からないか、実行ごとに違いうる
 * `awaited` — すぐ前の文が FOR の問い合わせ（`ItemKind.listed`）なら、次の文が変数に入れなければならない行
 * `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前
@@ -2718,6 +2718,7 @@ def Scope.alterOf (s : Scope) (place : Option String) (name : String) (quiet : B
     .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with
       keys := keys
       assumed := s.assumed ++ t.borrowed actions
+      kinds := s.kinds ++ [(name, "TABLE")]
       notes := s.notes ++ (if same then s.idleNote place name actions else alterNote (alterText place actions) name cast t.split.isSome) :: roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) })
 
 /-- 意味: 操作が列に付ける設定を断る理由。列の設定を変えない操作には無い。 -/
@@ -3867,8 +3868,9 @@ key of the source come from tables, and not where constants supply them. A compa
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
 MERGE では、`ON` が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
 句があるのは、ソースの行がどれもテーブルの行から作られ、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
-`ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。 -/
-def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
+`ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。
+`vs` は、パイプラインのビューと、その列のうち、テーブルの列から計算したもの。 -/
+def Dml.filters (vs : List (String × Option (List String))) (t : Target) (key : Option String) (d : Dml) : Bool :=
   let by_ (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && some c.name.toLower == key.map (·.toLower)
   match d with
   | .insert _ | .truncate => true
@@ -3881,7 +3883,7 @@ def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
     let meets (a b : ColId) := t.cols.any (·.id == a) && keys.contains b
     (never || by_ on) && cs.all fun c => match c.side with
       | .both => !never
-      | .source => never || (s.tableColumns []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
+      | .source => never || (s.tableColumns vs []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
       | .target => by_ c.cond
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/
@@ -3900,11 +3902,11 @@ def Command.mentions : Command → List String
   | .empty .. | .drop .. => []
 
 /-- 意味: 文が、名前 `n` のテーブルを読むか変えるどのところでも、`n` が列 `key` で分割されているときの絞り込みの要求を、満たすと分かること。`key` が無ければ、条件が要らないと分かること。
-`COPY` と `CLONE` の元の読み取りには、条件が要らない。 -/
-def Command.sure (n : String) (key : Option String) : Command → Bool
-  | .dml t d => d.pruned n key && (t.name != n || d.filters t key)
+`COPY` と `CLONE` の元の読み取りには、条件が要らない。`vs` は、`Dml.filters` のもの。 -/
+def Command.sure (vs : List (String × Option (List String))) (n : String) (key : Option String) : Command → Bool
+  | .dml t d => d.pruned n key && (t.name != n || d.filters vs t key)
   | .create _ _ _ q | .set _ q | .assert q | .query _ q => q.scan.isCopy || q.scan.pruned n key []
-  | .gated _ c => c.sure n key
+  | .gated _ c => c.sure vs n key
   | .empty .. | .drop .. => true
 
 /-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの名前と、`c` の組。次の文の一部である計算は、次の文が同じ式を持つので、除く。`s` は、文の前に見えるもの。 -/

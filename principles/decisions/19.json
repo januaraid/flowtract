@@ -693,7 +693,7 @@
    ],
    "compared": {
     "who": "実装を担当した AI（書いた AI とは別の作業者だが、独立したレビューではない）",
-    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が反証を試み、見つかった誤りを報告の別紙で直した。直した行は、別の AI がもう一度見た。例の 30 件は、名前と条件だけを見た。runRefutes_written は、基準と 0d2f907f の文を比べ、結論に項が 1 つ加わっただけである"
+    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が反証を試み、見つかった誤りを報告の別紙で直した。直した行は、別の AI がもう一度見た。例の 30 件は、名前と条件だけを見た。runRefutes_written は、基準と 0d2f907f の文を比べ、結論に項が 1 つ加わっただけである。FullTables.ok、understood_listed、unexamined_undetermined は、67c94489 と 73e705e6 の文も比べた。後の 2 つは、作る文の中の問い合わせを読む形に変わった。FullTables.ok の文は同じで、機械の取り出しが、同じ名前の別の定義を拾った"
    }
   },
   {
@@ -1789,7 +1789,7 @@
   {
    "id": "D19-15",
    "title": "SQL の書き直しに、証明していないところを残したまま dev.6 を公開する",
-   "choice": "外れれば誤って「成立」になりうるもの: (1) 手続きの CALL を、引数、本体の文、結果を渡す文に書き直すこと（呼び出し側の変数が本体に見えないことは証明した）。(2) 条件、RAISE、条件の下の DECLARE と SET のために書く文を、スクリプト全体の実行につなぐこと（文 1 つずつは、書いたとおりの形に読めたことを確かめ、役目のとおりの結果を許すことを証明した）。(3) FOR が配列の要素を順に取ること（どの回の変数の値も、問い合わせのその場所の行であることは、確かめて証明した）。(4) DECLARE と SET を、型を変える問い合わせとして読むこと。(5) EXECUTE IMMEDIATE の文から隠す変数の選び方。(6) 呼び出しに置いた関数の本体の意味が、列の番号を付け替え、時間帯を書き入れても変わらないこと（中の呼び出しの置き換えで結果が失われないことは、確かめて証明した）。(7) EXECUTE IMMEDIATE の複数の変数への INTO で、控えたテーブルに問い合わせの行が入っていること（そのテーブルから値を取る文は、確かめて証明した）。SET (a, b) = … の書き直しは証明したので、除いた。誤った「成立」にならないもの: 変数と呼び出しの置き換えが許す余計な結果、EXECUTE IMMEDIATE の文字列の計算、繰り返しの回数。これらが外れても、起こらない反例を報告しうるだけである（正常実行が証明されていない間は、ほかの要件の証明も誤りうる）。どちらも、確定した信頼境界ではなく、残っている作業とする。",
+   "choice": "外れれば誤って「成立」になりうるもの: (1) 手続きの CALL を、引数、本体の文、結果を渡す文に書き直すこと（呼び出し側の変数が本体に見えないことは証明した）。(2) 条件、RAISE、条件の下の DECLARE と SET のために書く文を、スクリプト全体の実行につなぐこと（文 1 つずつは、書いたとおりの形に読めたことを確かめ、役目のとおりの結果を許すことを証明した）。(3) ORDER BY の無い FOR が、配列の要素を順に取ること（WITH OFFSET の列の順に並べる FOR では、問い合わせがその順に行を返すことを証明した。どの回の変数の値も、問い合わせのその場所の行であることは、確かめて証明した）。(4) DECLARE と SET を、型を変える問い合わせとして読むこと。(5) EXECUTE IMMEDIATE の文から隠す変数の選び方。(6) 呼び出しに置いた関数の本体の意味が、列の番号を付け替え、時間帯を書き入れても変わらないこと（中の呼び出しの置き換えで結果が失われないことは、確かめて証明した）。(7) EXECUTE IMMEDIATE の複数の変数への INTO で、控えたテーブルに問い合わせの行が入っていること（そのテーブルから値を取る文は、確かめて証明した）。SET (a, b) = … の書き直しは証明したので、除いた。誤った「成立」にならないもの: 変数と呼び出しの置き換えが許す余計な結果、EXECUTE IMMEDIATE の文字列の計算、繰り返しの回数。これらが外れても、起こらない反例を報告しうるだけである（正常実行が証明されていない間は、ほかの要件の証明も誤りうる）。どちらも、確定した信頼境界ではなく、残っている作業とする。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -3240,6 +3240,740 @@
    "covers": [
     "file changed (checks): research/readback/ReadbackCases/Work.lean"
    ]
+  },
+  {
+   "id": "D19-33",
+   "title": "Windows の実行ファイルが外に見せる名前を、名前で探されるものだけにする",
+   "choice": "Lean で書いた 4 つのプログラムは、自分のシンボルを公開しない。例外は、名前で探されるライブラリ（SHA-256）だけである。Windows の 1 つの実行ファイルが公開できる名前は 65,535 個までで、flowtract-model は 65,472 個を使っていた。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "プログラムの中身と結果は変わらない"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "読み込む共有ライブラリは変わらない"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "コマンドも出力も変わらない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "大きさと個数は、1 台の Windows で 1 回数えたものだと書いた"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "作り方の選択である。使う共有ライブラリも変わらない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/lakefile.toml"
+   ]
+  },
+  {
+   "id": "D19-34",
+   "title": "分割の条件を求める設定を、テーブルごとに確かめる",
+   "choice": "分割の条件（require_partition_filter）を満たすかを、テーブルごとに、それを読むか変えるすべての文について調べる。満たすと認めるのは、閉じた一覧にある形だけである。WHERE か ON の AND でつないだ、DATE・DATETIME・TIMESTAMP の列と、文の前に決まる値との比較とする。MERGE では、WHEN NOT MATCHED BY SOURCE にはその句の条件にも求め、INSERT のある WHEN NOT MATCHED には、行と結合の列がテーブルから来るソースと、変えるテーブルの列との等式を求める。ほかの形は、断るか、条件が足りることを外で確認する前提として残す。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "narrowsRange": {
+     "is": true,
+     "why": "以前は述べていなかった設定についての前提を、報告に加える"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "条件が無いと分かる文は断る"
+    },
+    "madeOutside": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsStated": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsReported": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "asksKnowable": {
+     "is": false,
+     "why": "SQL から分かるときは、前提にせずに決める。入力のテーブルの設定は、成果物にも宣言にも無い"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "一覧の形を BigQuery が受け付けることは、公式文書が形ごとには述べない。有限個の観察（q130〜q148）で補った。外れれば、実行が失敗するのに、前提が示されない。入力のテーブルで、絞った日付の列が実際の分割の列でないときも、前提は示されない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "有限個の観察だと書いた"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "補わない案では、どの文についても前提を残す"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "外れたときは、BigQuery がその文を拒む。誤った行は書かれない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "sharedEnvironment": {
+     "is": true,
+     "why": "テーブルの設定についてのもので、業務の内容についてではない"
+    },
+    "premiseGrounded": {
+     "is": true,
+     "why": "条件の無い問い合わせが失敗することは、公式文書が述べる"
+    },
+    "premiseWeakest": {
+     "is": true,
+     "why": "満たすと分からない文があるテーブルだけを挙げる"
+    },
+    "premiseWhereUsed": {
+     "is": true,
+     "why": "その文がある場合だけ挙げる"
+    },
+    "premiseShown": {
+     "is": false,
+     "why": "報告に外で確認する事項として挙げるが、証明目標の仮定としては現れない"
+    }
+   },
+   "untouched": [
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Tree/Script/*",
+    "formal/Flowtract/TrustBoundary.lean"
+   ],
+   "records": [
+    {
+     "for": "narrowsRange",
+     "file": "docs/completion-plan.md",
+     "quote": "デプロイや実行環境の設定。"
+    }
+   ]
+  },
+  {
+   "id": "D19-35",
+   "title": "強制されないキーの宣言からは、何も結論しない",
+   "choice": "主キーと外部キーの宣言から、一意性も参照の一致も結論しない。証明には使えない。検証するノード自身がキーを宣言する文か、強制される dbt の契約のキーがあれば、行がキーに反しないことを、外で確認するか、要件として証明するものとして挙げる。参照先に主キーがあると分からなければ、それも挙げる。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "narrowsRange": {
+     "is": true,
+     "why": "以前はこの文を断っていた。受け付ける代わりに、前提が 1 つ増える"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "行がキーに反すれば誤った結果になりうることを、前提の文が述べる"
+    },
+    "madeOutside": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsStated": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsReported": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "asksKnowable": {
+     "is": false,
+     "why": "行がキーに反しないかは、多くは入力のデータによる。SQL と前提から言えるときは、要件として証明できると、前提の文が述べる。ただし、証明しても、この項目は報告に残る"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "一意性を示したとは述べない"
+    },
+    "againstDecision": {
+     "is": true,
+     "why": "宣言があるという理由だけで個別の確認事項を増やさない、という 13 回目の指示の決定の例外になる。決定は、反するデータの危険を信頼境界に書くものとしている"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "決定のとおりにする案では、報告に項目を加えず、信頼境界にだけ書く"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "sharedEnvironment": {
+     "is": false,
+     "why": "パイプラインの行についてのものである"
+    },
+    "premiseGrounded": {
+     "is": true,
+     "why": "反するデータでは誤った結果を返しうると、公式文書が述べる"
+    },
+    "premiseWeakest": {
+     "is": true,
+     "why": "宣言したキーだけについて述べる"
+    },
+    "premiseWhereUsed": {
+     "is": true,
+     "why": "キーを宣言する文がある場合だけ挙げる"
+    },
+    "premiseShown": {
+     "is": false,
+     "why": "報告に外で確認する事項として挙げるが、証明目標の仮定としては現れない"
+    }
+   },
+   "untouched": [
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Settings.lean"
+   ]
+  },
+  {
+   "id": "D19-36",
+   "title": "解析器が計算した定数を、モデルの計算と一致するときだけ受け付ける",
+   "choice": "文字列や数から作った定数は、解析器の計算した値が、モデルの型変換の値と同じときだけ受け付ける。配列と STRUCT の中では、どちらも同じに読むと分かっている書き方だけを受け付ける。ほかは断る（4）。自分で作った 32 ビットの解析器のモジュールは、指数が -9 より小さい NUMERIC の文字列を 0 と読む。いまは断り、モジュールの訂正は dev.6 の後に行う。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "誤った値で成立しえた形を塞ぐ"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "以前は、解析器の計算した値をそのまま信頼していた。いまは、書き方の一覧とモデルの型変換だけを信頼する"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "断るのは、値を確かめられない書き方だけである"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": true,
+     "why": "秒の小数点の後が 7 桁以上の日時、NUMERIC の負の指数、前後に空白のある数などの定数が、断られうる。書き方を変えればよい"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "一覧が正しいことは信頼だと、信頼境界に書いた"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "誤った値を受け付けないための訂正と、その時期の選択である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "配布版の番号が変わり、使える書き方を translate-guide に書いた"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Tree/Folded.lean"
+   ]
+  },
+  {
+   "id": "D19-37",
+   "title": "相関サブクエリの代わりの値を、読む外側の列がそろう前には認めない",
+   "choice": "行が除かれたときにサブクエリが取りうる値（NULL、COUNT の 0 など）は、サブクエリが読む外側の行の列がそろっているときだけ、起こりうるものとする。理由は、読む行が無ければ、そのサブクエリに値が無いことである。外側の行を読まないサブクエリは、先に計算されうるままとする。内側のテーブルの行の上の失敗（どの外側の行にも合わないキーの行での 0 による除算や、SUM のあふれ）も、起こりうるままとする。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "モデルが許す失敗が 1 種類減る。この失敗は、この作業の途中で加えたもので、公開した版のモデルには無かった"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "この形の失敗が起こらないことを、証明せずに信頼する。公式文書は述べていない。外れれば、正常実行が誤って成立しうる"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "観察（q149）は有限個で、根拠は意味からの推論だと書く"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "観察だけを根拠に狭めたのではない。観察で失敗した形は、許したままにした"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "認める案では、入力が空でも失敗しうることになり、関数の本体がサブクエリの条件を、正常に終わると証明できない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/Rel.lean",
+    "formal/Flowtract/TrustBoundary.lean"
+   ]
+  },
+  {
+   "id": "D19-38",
+   "title": "列の制約を、書く行についてだけ確かめる",
+   "choice": "列の NOT NULL、長さ、桁数に合わないことによる失敗は、テーブルに書く行についてだけ起こりうるものとする。WHERE、結合、HAVING、QUALIFY、MERGE の条件、LIMIT が除く行については、数えない。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "書く行の失敗は、これまでどおり数える"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "除かれる行では確かめられないことを信頼する。公式文書は制約をテーブルの行について述べるだけで、確かめる時点は述べていない。有限個の観察（q150）で補った。外れれば、正常実行が誤って成立しうる"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "有限個の観察だと書く。この判断の実装は、73e705e6 にはまだ無い"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "列の制約は書く行についてのものだという読みが根拠で、観察だけが根拠ではない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "採らない案では、WHERE で NULL を除いてから書くモデルの正常実行を証明できないことがある"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": []
+  },
+  {
+   "id": "D19-39",
+   "title": "ビューの前後で記録を書く文を、ビューの隣のノードにする",
+   "choice": "ビューとマテリアライズドビューの前後の文が、どのノードも作らないテーブルを書くとき、その文を、ビューの隣の 1 つのノードとする。ビューは問い合わせのままとし、このノードに依存させる。文の失敗は、そのビューを含むどの対象でも、正常実行に含まれる。ビューの名前を書く文、関数や手続きを作るか呼ぶ文、EXECUTE、トランザクション、RETURN、@@ の変数は断る。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "以前は断っていた。文の失敗を、保証の中に入れた"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "保証を変えずに、モデルへ入れる形の選択である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Adapter/*",
+    "formal/Flowtract/Translate/*"
+   ]
+  },
+  {
+   "id": "D19-40",
+   "title": "lake の使い方を言う文の確認を、文が変わったときに求める",
+   "choice": "利用者に lake を使わせる文が、決めた一覧のとおりであることの確認を、検査の表に 1 行加えた。Lean の側の 5 つのファイルのどれかが変わったときだけ求める。",
+   "answers": {
+    "dropsCheck": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "前からある確認で、変更したときにだけ動かす"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "いつ動かすかの選択である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "principles/Principles/Checks/Table.lean"
+   ],
+   "covers": [
+    "file changed (checks, policy): principles/Principles/Checks/Table.lean"
+   ]
+  },
+  {
+   "id": "D19-41",
+   "title": "検証報告の理由に、Flowtract 自身の確かめが外れたことを述べる",
+   "choice": "反例が、SQL ではなく、Flowtract が挿んだ確かめの失敗についてのものなら、報告の最初の行と理由が、それを述べる。そのために、reportJson_exit の文に、読み違いかどうかの引数が加わった。終了コードは変わらない。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "終了コードについての結論は同じで、理由と見出しの内容が詳しくなった"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "報告の文の選択である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Verify/Render.lean"
+   ],
+   "covers": [
+    "statement changed: REQ-17: Flowtract.Verify.reportJson_exit",
+    "statement changed: REQ-28: Flowtract.Verify.reportJson_exit"
+   ],
+   "compared": {
+    "who": "この記録を書いた AI（実装した AI とは別の作業者だが、独立したレビューではない）",
+    "how": "基準と 73e705e6 の文を機械で取り出して比べた。終了コードの項は同じで、理由と見出しの項に引数 misread i o が加わっただけである"
+   }
   }
  ]
 }

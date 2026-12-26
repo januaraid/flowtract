@@ -124,6 +124,9 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/folded-numeric-exponent.json` | mart.valid_orders outputs a SAFE_CAST to NUMERIC of 5e-10, written as a text. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-numeric-exponent-number.json` | mart.valid_orders outputs a cast to NUMERIC of the number 5e-10. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-casts-of-numbers.json` | mart.valid_orders outputs casts of numbers to BOOL and INT64. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/folded-offsets.json` | mart.valid_orders outputs constants of texts with offsets from UTC (BigQuery reads the first two and gives NULL for a zone name directly behind a date and for a blank between a time and an offset), and NaN. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/folded-lines.json` | mart.valid_orders outputs texts of two lines, written in a file whose lines end with CR LF (the text has LF). | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/folded-negative-zero.json` | mart.valid_orders outputs a negative zero as a text, which BigQuery writes with or without its sign, depending on the form. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-texts-beside-types.json` | mart.valid_orders outputs a JSON with an address and a date in its texts, and typed constants beside texts that begin like a date or a time. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/folded-values-that-agree.json` | mart.valid_orders outputs constants computed from texts that the model reads as the analyzer does. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/cast-format-time-zone.json` | mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone. | `flowtract-fixture.mart.valid_orders` | delivered (0) |

@@ -185,6 +185,20 @@ theorem Row.write_cons_asIs {v : Value} {t : SqlType} {r r' : Row} {ts : List Sq
   | none => unfold Datum.writeFields; rw [h]; cases t <;> first | rfl | cases ht
   | some d => unfold Datum.writeFields; rw [Datum.write_asIs d t ht, h]
 
+/-- **A first column that is stored as it is does not decide whether the row can be stored**: the other columns do. -/
+theorem Row.write_cons_iff {v : Value} {t : SqlType} {r : Row} {ts : List SqlType} (ht : t.storedAsIs = true) :
+    Row.write (v :: r) (t :: ts) ≠ none ↔ Row.write r ts ≠ none := by
+  constructor
+  · intro h e
+    refine h ?_
+    unfold Row.write at e ⊢
+    cases v with
+    | none => unfold Datum.writeFields; rw [e]; rfl
+    | some d => unfold Datum.writeFields; rw [e]; cases d.write t <;> rfl
+  · intro h
+    obtain ⟨r', e⟩ := Option.ne_none_iff_exists'.1 h
+    rw [Row.write_cons_asIs ht e]; exact Option.some_ne_none _
+
 /-- A first column of type FLOAT64 can be stored, whatever its value is. -/
 theorem Row.write_cons_float {v : Value} {r r' : Row} {ts : List SqlType} (h : Row.write r ts = some r') :
     ∃ v', Row.write (v :: r) (.float64 :: ts) = some (v' :: r') := by

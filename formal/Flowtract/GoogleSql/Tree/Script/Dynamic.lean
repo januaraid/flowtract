@@ -21,9 +21,9 @@ open Lex (Piece lex solid lex_text)
 
 /-! ## Pieces of a text -/
 
-/-- 意味: 文字列の部分の値。値を求めない書き方（`b` が付くもの、CR を含むもの）と、文字列でない部分では「なし」。 -/
+/-- 意味: 文字列の部分の値。値を求めない書き方（`b` が付くもの）と、文字列でない部分では「なし」。 -/
 def value? (t : Piece) : Option (List Char) :=
-  if t.kind != .text || (t.before.map Char.toUpper).contains 'B' || t.body.contains '\r' then none else t.value?
+  if t.kind != .text || (t.before.map Char.toUpper).contains 'B' then none else t.value?
 
 /-- 意味: 変数の名前を書いた部分なら、小文字にした名前。 -/
 def variable? (t : Piece) : Option String :=
@@ -465,6 +465,9 @@ example : guessRow [("a", "x")] "(a || 'y', 2)" = some ["xy", "2"] ∧ guessSele
 example : guessTruth [] "FALSE" = some false ∧ guessTruth [("n", "2")] "(n > 1) AND NOT (n = 3 OR n <> 2)" = some true ∧ guessTruth [("s", "10")] "s < '9'" = none ∧
     guessTruth [("m", "a")] "m = 'a'" = some true ∧ guessTruth [("n", "2")] "n BETWEEN 1 AND 3" = none ∧ guessTruth [] "RAND() < 1" = none := by decide +kernel
 #guard guessText [("d", "2024-01-02")] "REPLACE(d, '-', '')" = some "20240102" && guessText [] "REPLACE('a', '', 'b')" = some "a"
+-- as observed on BigQuery
+#guard guessText [("x", "ab")] "REPLACE(x, '', 'z')" = some "ab" && guessText [] "REPLACE('aaa', 'aa', 'b')" = some "ba"
+#guard guessText [] "FORMAT('%03d', -5)" = some "-05" && guessText [] "FORMAT('%03d', -1234)" = some "-1234"
 example : guessText [] "FORMAT('t_%02d_%03d', 7, -5)" = some "t_07_-05" ∧ guessText [] "FORMAT('%03d', 12345)" = some "12345" := by decide +kernel
 example : guessText [] "(SELECT 4)" = some "4" ∧ guessText [] "(SELECT 4 FROM t)" = none ∧ uncounted false (lex "LIMIT 2 OFFSET `q`".toList) = ["q"] := by decide +kernel
 example : unknownIn [("b", "1")] ["a", "b"] "'a' || A || b || c" = ["a"] := by decide +kernel

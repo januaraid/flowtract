@@ -256,14 +256,15 @@ def readDatetime (cs : List Char) : TextRead :=
       | .fails => .fails
       | .unsettled => .unsettled
 
-/-- 意味: 時刻の後に書いた、UTC との差。マイクロ秒。何も無いもの、`Z`、` UTC` は 0、`+HH` や `-HH:MM` は書いてあるとおりの差（14 時間まで）。
-ほかの書き方（時間帯の名前など）は「なし」。 -/
-def offsetOf? (cs : List Char) : Option Int :=
+/-- 意味: 符号の後に `H[H]`、`H[H]:MM`、`HHMM` の形で書いた、UTC との差。マイクロ秒。14 時間まで。ほかの書き方は「なし」。 -/
+def signedOffset? (cs : List Char) : Option Int :=
   match cs with
-  | [] | ['Z'] | ['z'] | [' ', 'U', 'T', 'C'] => some 0
   | c :: ds =>
     if c = '+' ∨ c = '-' then
       let parts : Option (Nat × Nat) := match splitChars ':' ds with
+        | [[a, b, c, d]] => match natIn? 2 2 [a, b], natIn? 2 2 [c, d] with
+          | some h, some m => some (h, m)
+          | _, _ => none
         | [h] => (natIn? 1 2 h).map (·, 0)
         | [h, m] => match natIn? 1 2 h, natIn? 2 2 m with
           | some h, some m => some (h, m)
@@ -273,27 +274,49 @@ def offsetOf? (cs : List Char) : Option Int :=
       | some (h, m) => if m < 60 ∧ h * 60 + m ≤ 840 then some (applySign (c = '-') ((h * 60 + m) * 60000000)) else none
       | none => none
     else none
+  | [] => none
+
+/-- 意味: 時刻の後に書いた、UTC との差。マイクロ秒。何も無いもの、`Z`、` UTC` は 0、`+HH`、`+HHMM`、`-HH:MM` は書いてあるとおりの差（`signedOffset?`）。
+` UTC` の後に差を続けた ` UTC+9` も、その差。ほかの書き方（時間帯の名前など）は「なし」。 -/
+def offsetOf? (cs : List Char) : Option Int :=
+  match cs with
+  | [] | ['Z'] | ['z'] | [' ', 'U', 'T', 'C'] => some 0
+  | ' ' :: 'U' :: 'T' :: 'C' :: cs => signedOffset? cs
+  | cs => signedOffset? cs
 
 def isClockChar (c : Char) : Bool := c.isDigit || c = ':' || c = '.'
 
-/-- 意味: 文字列を TIMESTAMP として読むこと。DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。時間帯の名前などを続けたものと、
-年が 5 桁のもの、日付が 0000-12-31 のもの（UTC との差によっては、TIMESTAMP の範囲に入る）は、決まっていないものとする。 -/
+def stampRead (t : Int) : TextRead := .ofOption (if timestampMin ≤ t ∧ t ≤ timestampMax then some (.timestamp t) else none)
+
+/-- The rules are those of `ParseStringToTimestampParts` in the source of GoogleSQL (`date_time_util.cc`): behind the date and one separator there is a
+time with its seconds, or an offset with its sign, and nothing else; a name of a time zone needs a time before it; and no blank stands between a time
+and an offset. BigQuery gave the same for each of these forms (observed 2026-12-26; finitely many texts).
+
+意味: 文字列を TIMESTAMP として読むこと。DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。日付だけの後には、空白を 1 つ置いて、
+符号の付いた差だけを続けられる。日付だけや、秒の無い時刻に時間帯の名前を続けたもの、時刻と差の間に空白があるものは、失敗する。時刻に時間帯の名前などを続けたものと、
+年が 5 桁のもの、日付が 0000-12-31 のもの（UTC との差によっては、TIMESTAMP の範囲に入る）、ほかの書き方の差は、決まっていないものとする。 -/
 def readTimestamp (cs : List Char) : TextRead :=
   let (day, rest) := cutDate cs
   match dateOf? day with
   | none => if (cutChars (· = '-') day).1.length = 5 ∨ day = "0000-12-31".toList then .unsettled else .fails
   | some z => match rest with
     | [] => .value (.timestamp (z * dayMicros))
-    | _ :: tail =>
-      let (clock, zone) := cutChars (fun c => !isClockChar c) tail
-      match readClock clock with
-      | .micros us => match offsetOf? zone with
-        | some o =>
-          let t := z * dayMicros + us - o
-          .ofOption (if timestampMin ≤ t ∧ t ≤ timestampMax then some (.timestamp t) else none)
-        | none => .unsettled
-      | .fails => if clock = [] then .unsettled else .fails
-      | .unsettled => .unsettled
+    | [_] => .fails
+    | sep :: c :: tail =>
+      if c = '+' ∨ c = '-' then match sep, signedOffset? (c :: tail) with
+        | ' ', some o => stampRead (z * dayMicros - o)
+        | _, _ => .unsettled
+      else if !c.isDigit then .fails
+      else
+        let (clock, zone) := cutChars (fun c => !isClockChar c) (c :: tail)
+        match readClock clock with
+        | .micros us => match offsetOf? zone with
+          | some o => stampRead (z * dayMicros + us - o)
+          | none => match zone with
+            | ' ' :: '+' :: _ | ' ' :: '-' :: _ => .fails
+            | _ => .unsettled
+        | .fails => .fails
+        | .unsettled => .unsettled
 
 /-! ## Intervals and ranges -/
 
@@ -398,6 +421,18 @@ example : shows (readTimestamp "2020-06-02 17:00:53.110+00:00".toList) (some (.t
     opens (readTimestamp "2008-12-25 15:30:00 America/Los_Angeles".toList) ∧
     opens (readTimestamp "0000-12-31 23:00:00-02".toList) ∧ shows (readTimestamp "0000-00-00 00:00:00".toList) none ∧
     shows (readTimestamp "2020-06-02 17:00:53.1234567".toList) none := by decide +kernel
+/-- Observed of BigQuery 2026-12-26: the texts that are no TIMESTAMP, and those that are the same instant. -/
+example : ["2020-01-01 UTC", "2020-01-01 Asia/Tokyo", "2020-01-01 00:00 UTC", "2020-01-01+09", "2020-01-01Z", "2020-01-01 00:00:00 +09:00",
+      "2020-01-01 00:00:00 +0900", "2020-01-01 "].all (fun s => shows (readTimestamp s.toList) none) ∧
+    ["2020-01-01 +09", "2020-01-01 +0900", "2020-01-01 +09:00", "2020-01-01 00:00:00+0900", "2020-01-01 00:00:00+9", "2020-01-01 00:00:00 UTC+9"].all
+      (fun s => shows (readTimestamp s.toList) (some (.timestamp 1577804400000000))) ∧
+    shows (readTimestamp "2020-01-01 00:00:00-0930".toList) (some (.timestamp 1577871000000000)) ∧
+    shows (readTimestamp "2020-01-01 00:00:00 UTC".toList) (some (.timestamp 1577836800000000)) ∧
+    ["2020-01-01 00:00:00+900", "2020-01-01 00:00:00+1500", "2020-01-01 00:00:00+0960", "2020-01-01 00:00:60"].all (fun s => opens (readTimestamp s.toList)) := by
+  decide +kernel
+example : ["2020-01-01 UTC", "2020-01-01 +09", "2020-01-01 00:00:00+0900", "2020-01-01 00:00:00 UTC", "2020-01-01 "].all
+    (fun s => shows (readDatetime s.toList) none && (dateOf? s.toList).isNone) ∧
+    opens (readRange .timestamp "[2020-01-01 UTC, 2020-01-02 UTC)".toList) := by decide +kernel
 example : shows (readInterval "1-2 3 10:20:30.456".toList) (some (.interval 14 3 37230456000)) ∧
     shows (readInterval "-1-0 -3 -4:5:6".toList) (some (.interval (-12) (-3) (-14706000000))) ∧ opens (readInterval "P1Y".toList) := by decide +kernel
 example : shows (readRange .date "[2020-01-01, 2020-01-02)".toList) (some (.range (some 18262) (some 18263))) ∧

@@ -61,7 +61,7 @@ reading_phrase flTemporary (m : Proto.Msg) : "答え{m}が一時的な関数を�
 reading_phrase flChecked (E : Tree.Env) (z : Translate.ReadItem) : "{z}は、変換が文ごとに行う検査を通っている（読み取りの環境：{E}）"
   note "変数を読む所と関数の呼び出しだけを書き直したこと、次の文の一部で終わらないこと、Flowtract が自分で使う名前と紛れる列が無いこと、残る関数の本体が一時的な関数を呼ばないこと。" := Translate.CheckedItem E z
 reading_phrase flNamesKind (E : Tree.Env) (k : String → Option String) (z : Translate.ReadItem) :
-    "{z}が GRANT か ALTER なら、対象は、文の前に見えているテーブルで、書かれた種類もテーブルであるか、分かる種類（{k}）と、文に書かれた種類が同じである（読み取りの環境：{E}）" := Translate.NamesKind E k z
+    "{z}が GRANT か ALTER なら、対象の分かる種類（{k}）と、文に書かれた種類が同じである（読み取りの環境：{E}）" := Translate.NamesKind E k z
 reading_phrase flPlaced (m : List (List String)) (job : List Adapter.Piece) (ts : List (List String)) :
     "ジョブ{job}の本体の場所に文{m}を入れると、前と後の SQL の間にそれを置いた{ts}になる" note "本体の文が無いジョブは、書かれた SQL だけの、1 つのジョブのままである。" := Adapter.Piece.Placed m job ts
 reading_phrase flMadeBy (t : Translate.Desk) (z : Translate.ReadItem) (g : Tree.ScopeFun ⊕ Tree.ScopeTemplate) : "{g}は、{t}で読んだ{z}が作る関数で、名前、引数の名前、結果の型、本体は、その文にあるものである"

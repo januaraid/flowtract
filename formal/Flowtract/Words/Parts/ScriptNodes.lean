@@ -217,9 +217,9 @@ reading_phrase buildCase (t : Tree.Ty) (x : Tree.Expr) (ws : List (Tree.Expr × 
   note "WHEN が 1 つも無ければ、ELSE の式そのもの。" := Tree.Build.caseE t x ws d
 reading_phrase scriptScanPlus (s : Tree.Scan) (cs : List (Tree.Col × Tree.Expr)) : "{s}の行に、計算した列{cs}を足す走査" := s.plus cs
 reading_phrase scriptUnionOf (cs : List Tree.Col) (ss : List (Tree.Scan × List Tree.Col)) : "{ss}の行をつなげて列{cs}で渡す走査（UNION ALL）" := Tree.unionOf cs ss
-reading_phrase scriptTwoRows (b : Tree.ColId) : "列番号{b}の列を持つ、2 行の走査" := Tree.twoRows b
-reading_phrase scriptFailIf (b : Tree.ColId) (c : Tree.Col) : "外側の行の{c}が TRUE ならエラーになり、そのほかでは NULL になる式（使ってよい列番号：{b}）"
-  note "値を 1 つ返すはずの副問い合わせが、TRUE のときだけ 2 行を返す。" := Tree.failIf b c
+reading_phrase scriptUnfit : "値が列の制限に合わないことを述べる文字列" := Tree.unfit
+reading_phrase scriptFailIf (c : Tree.Col) : "{c}が TRUE の行でエラーになり、そのほかの行では NULL になる式"
+  note "`ERROR` の呼び出しで、エラーにする。" := Tree.failIf c
 reading_phrase scriptTooLong (c : Tree.Col) (r : Tree.Expr) (n : Option Nat) : "{c}の値が長さの上限{n}を超えれば TRUE、そのほかでは{r}になる式" note "上限が無ければ、後の式そのもの。" := Tree.tooLong c r n
 reading_phrase scriptMisfit (cs : List (Tree.Col × Tree.Limit)) : "列と制限の組{cs}のどれかで、値が制限に反すれば TRUE になる式" := Tree.misfit cs
 reading_phrase scriptScanLimited (s : Tree.Scan) (b : Tree.ColId) (w : Tree.Expr) (vs : List Tree.Col) (ls : List Tree.Limit) :

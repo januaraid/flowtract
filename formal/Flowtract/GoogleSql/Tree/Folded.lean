@@ -240,22 +240,34 @@ def writtenTypes (d : Nat) : List Atom → List SqlType
   | .sign '>' :: r => writtenTypes (d - 1) r
   | _ :: r => writtenTypes d r
 
+/-- 意味: 数を書いた文字の並びの、指数より前が、0 であること。符号と空白があってもよい。 -/
+def isZero (s : List Char) : Bool := s.contains '0' &&
+  (s.takeWhile fun c => c != 'e' && c != 'E').all fun c => c == '0' || c == '.' || c == '-' || Core.isBlank c
+
 /-- 意味: 字句の並びの中のどの文字列と数も、`ts` のどの型と、すぐ前に書かれた型でも、解析器と BigQuery が同じに読むと分かっている形であること。引用符の無い数は、NUMERIC と
-BIGNUMERIC としてだけ見る。ただし、STRING もあれば、負の 0 は、FLOAT64 になる文字列も含めて受け入れない（BigQuery は、場所によって `0` とも `-0` とも書く）。`before` は、すぐ前の字句。 -/
+BIGNUMERIC としてだけ見る。ただし、STRING もあれば、FLOAT64 になる文字列の負の 0 は受け入れない（BigQuery は、場所によって `0` とも `-0` とも書く）。`before` は、すぐ前の字句。 -/
 def eachAlike (ts : List SqlType) (before : Option Atom) : List Atom → Bool
   | [] => true
   | a :: r => (match a with
-      | .text s => ts.all (readAlike · s) && !(ts.contains .string && ts.contains .float64 && isMinusZero s) && match before with
+      | .text s => ts.all (readAlike · s) && !(ts.contains .string && ts.contains .float64 && s.contains '-' && isZero s) && match before with
         | some (.word w) => (typeOfWord? w).all (readAlike · s)
         | _ => true
-      | .number s => (ts.filter fun t => t = .numeric || t = .bignumeric).all (readAlike · s) && !(before = some (.sign '-') && ts.contains .string && isMinusZero ('-' :: s) && s.contains '.')
+      | .number s => (ts.filter fun t => t = .numeric || t = .bignumeric).all (readAlike · s)
       | _ => true) && eachAlike ts (some a) r
-where
-  isMinusZero (s : List Char) : Bool := s.contains '-' && s.contains '0' &&
-    (s.takeWhile fun c => c != 'e' && c != 'E').all fun c => c == '0' || c == '.' || c == '-' || Core.isBlank c
 
-/-- 意味: 字句の並びの中のどの文字列と数も、読まれうるどの型でも、解析器と BigQuery が同じに読むと分かっている形であること。`own` は、定数の型の中の型。 -/
-def allAlike (own : List SqlType) (ts : List Atom) : Bool := eachAlike (own ++ writtenTypes 0 ts) none ts
+/-- 意味: 字句の並びの中に、負の 0 になりうる、`-` の後の 0 があること。`-` と 0 の間には、`(`、`+`、`CAST`、`SAFE_CAST` だけがあってよい。数えるのは、`.` か指数のある数と、`float`（FLOAT64 への
+変換がある）なら、整数と文字列も。`minus` は、前に `-` があること。 -/
+def negatedZero (float : Bool) : (minus : Bool) → List Atom → Bool
+  | _, [] => false
+  | m, .number s :: r => (m && isZero s && (float || s.any (· ∈ ['.', 'e', 'E']))) || negatedZero float false r
+  | m, .text s :: r => (m && isZero s && float) || negatedZero float false r
+  | m, .word w :: r => negatedZero float (m && (w = "CAST" || w = "SAFE_CAST")) r
+  | m, .sign c :: r => negatedZero float (c = '-' || m && (c = '(' || c = '+')) r
+
+/-- 意味: 字句の並びの中のどの文字列と数も、読まれうるどの型でも、解析器と BigQuery が同じに読むと分かっている形であること。STRING が型の中にあれば、`-` の付いた 0（`negatedZero`）も受け入れない。`own` は、定数の型の中の型。 -/
+def allAlike (own : List SqlType) (ts : List Atom) : Bool :=
+  let types := own ++ writtenTypes 0 ts
+  eachAlike types none ts && !(types.contains .string && negatedZero (types.contains .float64) false ts)
 
 /-! ## The value of a constant -/
 
@@ -401,6 +413,10 @@ example : let int (i : Int) := lit "TYPE_INT64" "int64_value" (.int i); let bool
     ok (int 100) "CAST(100.0 AS INT64)" ∧ !ok (int 1) "CAST(1.5 AS INT64)" ∧ ok (int 31) "0x1F" ∧ ok (bool true) "CAST(1 AS BOOL)" ∧ ok (bool false) "CAST(0 AS BOOL)" ∧
     !ok (int 2) "CAST('1.5' AS INT64)" := by decide +kernel
 
+/-- Not a number, in any case of its letters. -/
+example : let double (b : UInt64) := lit "TYPE_DOUBLE" "double_value" (.double b); ok (double 0x7FF8000000000000) "CAST('nan' AS FLOAT64)" ∧
+    ok (double 0x7FF8000000000000) "CAST('NaN' AS FLOAT64)" ∧ !ok (double 0) "CAST('nan' AS FLOAT64)" ∧ !ok (null "TYPE_DOUBLE") "SAFE_CAST('nan' AS FLOAT64)" := by decide +kernel
+
 /-- A JSON: what a text in it says is no number. -/
 example : ["{\"a\": 1.5, \"id\": \"1e5-12345678901234567890\", \"b\": [true, -20]}", "{\"url\": \"https://a.b\", \"day\": \"2024-01-05\"}", "a.b"].all
       (readAlike .json ·.toList) ∧
@@ -415,7 +431,8 @@ example : let whole (s : String) := (atoms s).any (allAlike []);
     whole "SELECT SUM(x) OVER (ORDER BY y RANGE BETWEEN 1 PRECEDING AND CURRENT ROW), '[a-z]+', 1e-3, a < b, numeric, '5e-10'" ∧
     whole "SELECT CAST(0 AS INT64) FROM t WHERE note = '1/2 Europe/Paris' OR REGEXP_CONTAINS(note, r'^\\d+$')" ∧
     !whole "[TIMESTAMP '2024-01-05 10:00:00.0000000+00']" ∧ !whole "[CAST(CAST(5e-10 AS FLOAT64) AS NUMERIC)]" ∧
-    !whole "[CAST(-0.0 AS STRING)]" ∧ whole "[CAST(0.0 AS STRING), CAST(-1.5 AS STRING)]" ∧ !whole "CAST(STRUCT('12345678901e-10' AS int64) AS STRUCT<x NUMERIC>)" ∧
+    ["[CAST(-0.0 AS STRING)]", "CAST(-0e0 AS STRING)", "CAST(-(0.0) AS STRING)", "CAST(- (CAST(0 AS FLOAT64)) AS STRING)", "CAST(-CAST('0' AS FLOAT64) AS STRING)"].all (!whole ·) ∧
+    ["[CAST(-0 AS STRING)]", "SELECT a - b > 0.0, CAST(c AS STRING)"].all (whole ·) ∧ whole "[CAST(0.0 AS STRING), CAST(-1.5 AS STRING)]" ∧ !whole "CAST(STRUCT('12345678901e-10' AS int64) AS STRUCT<x NUMERIC>)" ∧
     whole "[STRUCT(1 AS a, NUMERIC '0.5' AS r), (2, 1e-3)]" ∧ !whole "ARRAY<DATETIME>['2024-01-05 10:00:00.\\x30000000']" ∧ !whole "ARRAY<STRUCT<a NUMERIC>>[STRUCT('5e-10')]" := by decide +kernel
 end
 
