@@ -41,6 +41,8 @@ theorem checkScopes_ok {n : RawNode} {tables : List Schema.Table} {own : Option 
     · rename_i hc
       split at h
       · cases h
+      split at h
+      · cases h
       · rename_i hd
         split at h
         case isFalse => cases h

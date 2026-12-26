@@ -104,7 +104,9 @@ reading_phrase srdScopeKeys (s : Tree.Scope) : "{s}の、主キーと外部キ�
 reading_noun srKeyFact : "テーブルのキーについて分かること" := Tree.KeyFact
 reading_phrase srKeyFresh : "新しく作られ、キーは無い" := Tree.KeyFact.fresh
 reading_phrase srKeyUnsure : "ほかのテーブルをもとに作られ、キーは分からない" := Tree.KeyFact.unsure
-reading_phrase srKeyKnown (k : Option String) (b : Bool) : "キー{k}（値なしは主キー）が在るか：{b}" := Tree.KeyFact.key k b
+reading_phrase srKeyKnown (k : Option String) (cs : Option (List String)) : "キー{k}（値なしは主キー）の列：{cs}（値なしは、そのキーが無い）" := Tree.KeyFact.key k cs
+reading_phrase srKeyRefers (t : String) (ps : List Int) (ts : List (Option Core.SqlType)) (cs : Option (List (String × Option Core.SqlType))) : "型が{ts}の列の外部キーが、テーブル{t}（列：{cs}）の番号{ps}の列を指す" := Tree.KeyFact.refers t ps ts cs
+reading_phrase srKeyTouched (c : String) (ks : List (Option String)) : "前の実行のキーが残りうるときに、列{c}を変えた（無いと分かっていたキー：{ks}）" := Tree.KeyFact.touched c ks
 reading_phrase srHasKey (t : String) (k : Option String) (l : List (String × Tree.KeyFact)) : "{l}から分かる、テーブル{t}にキー{k}（値なしは主キー）が在るかどうか（分からなければ値なし）" := Tree.hasKey? t k l
 reading_phrase srKnowsKeys (t : String) (l : List (String × Tree.KeyFact)) : "{l}から、テーブル{t}のキーがすべて分かるかどうか" := Tree.knowsKeys t l
 reading_noun srRawKey : "宣言されたキーの写し" := Tree.RawKey
@@ -113,8 +115,11 @@ reading_phrase srActDropKey (q : Option Bool) (n : Option String) : "キー{n}�
 reading_phrase srActIsKey (a : Tree.RawAction) : "{a}が、キーの宣言についての操作かどうか" := a.isKey
 reading_phrase srActKeyText (b : Bool) (a : Tree.RawAction) : "キーの宣言についての操作{a}を書いたもの（全部を書くか：{b}、ほかの操作では値なし）" := a.keyText b
 reading_phrase srConstraintNotes (n : String) (as : List Tree.RawAction) : "{as}がテーブル{n}に加えるキーについて、外で確かめることの文の一覧" := Tree.constraintNotes n as
+reading_phrase srKeyColumns (k : Tree.RawKey) : "{k}の列の名前" := k.columns
 reading_phrase srKeyPlain (k : Tree.RawKey) : "{k}が、強制しないと書かれただけのキーかどうか" := k.plain
-reading_phrase srKeyStep (n : String) (l : List (String × Tree.KeyFact)) (a : Tree.RawAction) : "操作{a}の後で、テーブル{n}のキーについて分かっていること（前：{l}）" := Tree.keyStep n l a
+reading_phrase srKeyStep (n : String) (cs : List (String × Option Core.SqlType)) (f : String → Option (List (String × Option Core.SqlType))) (l : List (String × Tree.KeyFact)) (a : Tree.RawAction) :
+    "操作{a}の後で、テーブル{n}（列：{cs}）のキーについて分かっていること（前：{l}、見えるテーブルの列：{f}）" := Tree.keyStep n cs f l a
+reading_phrase srKeyColumnFault (cs : List (String × Option Core.SqlType)) (ks : List String) : "列が{cs}のテーブルで、列の並び{ks}をキーにできない理由（できれば値なし）" := Tree.keyColumnFault? cs ks
 reading_phrase srRekeyed (s : Tree.Scope) (v g : Bool) (n : String) (as : List Tree.RawAction) : "{s}のもとで、操作{as}の後に、{n}のキーについて分かっていること（ビューか：{v}、無いと分かっているか：{g}）" := s.rekeyed v g n as
 reading_phrase srMadeKeys (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、CREATE TABLE の文{c}の後に、キーについて分かっていること" := s.madeKeys c
 reading_phrase srdScopeTemplates (s : Tree.Scope) : "{s}の、解析器が本体を展開するスクリプトの関数の一覧" := s.templates
@@ -297,14 +302,13 @@ reading_phrase srdAsksV (vs : List Proto.Val) : "値の一覧{vs}の中に、問
 reading_phrase srdComputedFits (n : String) (v : Tree.Kept) : "式{v}の値が、説明か札の設定{n}の受け付ける型かどうか" := Tree.computedFits n v
 reading_phrase srdValueReason (n : String) (v : Tree.Kept) (c : Bool) : "設定{n}に書かれた値{v}を断る理由（受け付けるなら、なし）、列の設定かどうかは{c}" := Tree.valueReason n v c
 reading_phrase srdLayoutReasons (c : Tree.RawTable) : "新しいテーブル{c}の分割とクラスタ化を、列の型と数から断る理由の一覧" := Tree.layoutReasons c
-reading_phrase srdPrimaryReasons (cs : List (String × Tree.Ty)) (ns : List String) : "列{cs}を持つテーブルの主キーが{ns}の列からなるとき、断る理由の一覧" := Tree.primaryReasons cs ns
 reading_phrase srdDeclaredNotes (c : Tree.RawTable) : "CREATE TABLE の文{c}が主キーを宣言するときの前提の文（なければ空）" := Tree.declaredNotes c
 reading_noun srdRawPrimary : "主キーの写し" note "列の番号、設定、NOT ENFORCED の印、名前、列の名前。" := Tree.RawPrimary
 reading_phrase srdKeyReasons (c : Tree.RawTable) : "新しいテーブル{c}の主キーを断る理由の一覧" := Tree.keyReasons c
 reading_phrase srdPartitionForm (m : Proto.Msg) : "分割の式{m}が、BigQuery の文書にある形で、列の型もそのとおりであるかどうか" := Tree.partitionForm m
 reading_phrase srdNamedType (m : Proto.Msg) : "式{m}が列の名前一つなら、その列の型（そうでなければ値なし）" := Tree.namedType? m
 reading_phrase srdClusterable (t : Tree.Ty) : "型{t}の列でクラスタ化できるかどうか" := Tree.clusterable t
-reading_phrase srdKeyable (t : Tree.Ty) : "型{t}の列を主キーに使えるかどうか" := Tree.keyable t
+reading_phrase srdKeyUsable : "キーの列に使えるものを言う文" := Tree.keyUsable
 reading_phrase srdRequiredArray (k : Nat) (t : Tree.Ty) (n : Tree.RawNote) : "型{t}に付いた印{n}のどこかで、ARRAY の列か欄に NOT NULL が付いているかどうか（深さ{k}まで）" := Tree.requiredArray k t n
 reading_phrase srdRangeReasons (c : Tree.RawTable) : "新しいテーブル{c}の、分割とクラスタ化の式を断る理由の一覧" := Tree.rangeReasons c
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
