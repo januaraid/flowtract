@@ -178,6 +178,18 @@ SQL_CASES = [
      VALID_ORDERS, "mart.valid_orders outputs an INT64 made by a chain of SAFE_CASTs through TIMESTAMP and STRING, with a host-style time zone name.", UNSUPPORTED),
     ("folded-cast-to-bool.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE CAST('true' AS BOOL)"},
      VALID_ORDERS, "The filter of mart.valid_orders is an explicit cast of a text to BOOL, which the analyzer folds to a literal: one cast of a plain constant, a form that is accepted.", DELIVERED),
+    # Constants the analyzer computes from a text (Flowtract.GoogleSql.Tree.ValueAgrees): BigQuery gives NULL, or an error, for a second with more than six digits
+    # after the point, and 0.000000001 for 5e-10 as a NUMERIC (observed); the module gives a time and 0.
+    ("folded-long-fraction.json", {"valid_orders": f"SELECT order_id, SAFE_CAST('2024-01-05T10:00:00.123456000Z' AS TIMESTAMP) AS x FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs a SAFE_CAST to TIMESTAMP of a text with nine digits after the point of the second.", UNSUPPORTED),
+    ("folded-long-fraction-array.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE DATETIME '2024-01-05 10:00:00' IN UNNEST([DATETIME '2024-01-05 10:00:00', '2024-01-05 10:00:00.0000000'])"},
+     VALID_ORDERS, "The filter of mart.valid_orders reads an array of DATETIME of which one text has seven digits after the point of the second.", UNSUPPORTED),
+    ("folded-numeric-exponent.json", {"valid_orders": f"SELECT order_id, SAFE_CAST('5e-10' AS NUMERIC) AS x FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs a SAFE_CAST to NUMERIC of 5e-10, written as a text.", UNSUPPORTED),
+    ("folded-numeric-exponent-number.json", {"valid_orders": f"SELECT order_id, CAST(5e-10 AS NUMERIC) AS x FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs a cast to NUMERIC of the number 5e-10.", UNSUPPORTED),
+    ("folded-values-that-agree.json", {"valid_orders": f"SELECT order_id, SAFE_CAST('2024-01-05T10:00:00.123456Z' AS TIMESTAMP) AS t, SAFE_CAST('15e-1' AS NUMERIC) AS n, SAFE_CAST('x' AS INT64) AS i, [DATE '2024-01-31', '2024-02-29'] AS d FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs constants computed from texts that the model reads as the analyzer does.", DELIVERED),
     ("cast-format-time-zone.json", {"valid_orders": f"SELECT order_id, CAST(CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING FORMAT 'HH24' AT TIME ZONE 'Asia/Tokyo') AS INT64) AS x FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone.", DELIVERED),
     ("system-time-as-of.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"},

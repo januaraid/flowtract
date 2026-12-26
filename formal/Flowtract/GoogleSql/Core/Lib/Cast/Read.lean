@@ -155,10 +155,14 @@ def Decimal.scaled (d : Decimal) (scale : Nat) : Int :=
   let n := applySign d.neg d.digits
   if 0 ≤ e then n * (10 ^ e.toNat : Nat) else roundHalfAway n (10 ^ (-e).toNat)
 
-/-- 意味: 文字列を、小数点の後ろが `scale` 桁の数として読むこと。`make` は、10 の `scale` 乗倍した整数を値にする関数で、範囲を外れれば「なし」。 -/
+/-- `.5e-9` is no NUMERIC in BigQuery, `.5e-10` and `0.5e-9` are (observed). Which of these forms fail is documented nowhere.
+
+意味: 文字列を、小数点の後ろが `scale` 桁の数として読むこと。`make` は、10 の `scale` 乗倍した整数を値にする関数で、範囲を外れれば「なし」。小数点の前に数字が無く、
+指数が負のものは、決まっていないものとする。 -/
 def readScaled (scale : Nat) (make : Int → Option Datum) (cs : List Char) : TextRead :=
   match readDecimal cs with
-  | .number d => .ofOption (make (d.scaled scale))
+  | .number d => if (signOf cs).2.head? = some '.' ∧ (cutChars (fun c => c = 'e' || c = 'E') (signOf cs).2).2.contains '-' = true then .unsettled
+    else .ofOption (make (d.scaled scale))
   | .fails => .fails
   | .unsettled => .unsettled
 
@@ -378,7 +382,8 @@ example : shows (readScaled 9 numericDatum? "1.0123456789".toList) (some (.numer
     shows (readScaled 9 numericDatum? "-.5".toList) (some (.numeric (-500000000))) ∧
     shows (readScaled 9 numericDatum? "123.45e-1".toList) (some (.numeric 12345000000)) ∧
     shows (readScaled 9 numericDatum? "$12.34".toList) none ∧ shows (readScaled 9 numericDatum? "1e30".toList) none ∧
-    shows (readScaled 9 numericDatum? ".".toList) none ∧ shows (readScaled 9 numericDatum? "e1".toList) none := by decide +kernel
+    opens (readScaled 9 numericDatum? "-.5e-9".toList) ∧ shows (readScaled 9 numericDatum? "0.5e-9".toList) (some (.numeric 1)) ∧
+    shows (readScaled 9 numericDatum? ".25e1".toList) (some (.numeric 2500000000)) ∧ shows (readScaled 9 numericDatum? ".".toList) none ∧ shows (readScaled 9 numericDatum? "e1".toList) none := by decide +kernel
 example : shows (readFloat "-1.5e3".toList) (some (.float (.ofInt (-1500)))) ∧ shows (readFloat "-INF".toList) (some (.float Float.Model.inf.neg)) ∧
     shows (readFloat "0.1".toList) (some (.float (.ofBits 0x3FB999999999999A))) ∧ shows (readFloat "N/A".toList) none ∧
     shows (readFloat "2.2250738585072011e-308".toList) (some (.float (.ofBits 0x000FFFFFFFFFFFFF))) ∧
