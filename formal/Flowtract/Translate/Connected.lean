@@ -154,7 +154,7 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? viewFault? at hc
-  have hz' := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).1
+  have hz' := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).1).1
   have hnames : d.nodes.map (·.name) = done.map (·.raw.name) := by simpa [Function.comp_def] using congrArg (List.map (·.1)) hd.same
   have hnd : (done.map (·.raw.name)).Nodup := hnames ▸ (List.nodup_append.1 (step_names_apart h)).1
   -- the finished node of a delivered one

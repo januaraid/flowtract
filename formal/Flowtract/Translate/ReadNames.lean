@@ -37,18 +37,19 @@ def _root_.Flowtract.GoogleSql.Tree.Stages.leaves (es : GoogleSql.Tree.Stages) :
 /-- **What the same run may have done to a table before a statement reads it.**
 
 意味: ある文が入力を読む前に、同じ実行の文が、その入力に書いていること。`own` は、同じノードの、それより前の文が書くこと。`earlier` は、書くもののうち、読むノードが待つほかのノードと、どのモデルよりも先に動く
-フック。`perhaps` は、書くもののうち、読むノードより先に書いているかが分からないもの。閉包の外の要素（`Adapter.RawNode.sharedBy`）も入る。どれも、ほかの要素も書くテーブルでだけ起きる。書く文に条件があっても、書くものに数える。 -/
+フック。`perhaps` は、書くもののうち、読むノードより先に書いているかが分からないもの。閉包の外の要素（`Adapter.writersBeside`）も入る。`unseen` は、実行するもののすべては成果物から分からず、先に書いたかもしれない要素。どれも、ほかの要素も書くテーブルでだけ起きる。書く文に条件があっても、書くものに数える。 -/
 structure WrittenInRun where
   own : Bool := false
   earlier : List String := []
   perhaps : List String := []
+  unseen : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: 読む前に、同じ実行の文が書いていること。 -/
 def WrittenInRun.before (w : WrittenInRun) : Bool := w.own || !w.earlier.isEmpty
 
 /-- 意味: 読む前に書いているかが、順序からは分からないこと。 -/
-def WrittenInRun.open? (w : WrittenInRun) : Bool := !w.before && !w.perhaps.isEmpty
+def WrittenInRun.open? (w : WrittenInRun) : Bool := !w.before && !(w.perhaps.isEmpty && w.unseen.isEmpty)
 
 /-- 意味: 名前を並べた文字列。多ければ、初めの 5 つと、残りの数。 -/
 def shownNames (ns : List String) : String := if ns.length ≤ 5 then ", ".intercalate ns else ", ".intercalate (ns.take 5) ++ " and " ++ toString (ns.length - 5) ++ " more"
@@ -57,7 +58,8 @@ def shownNames (ns : List String) : String := if ns.length ≤ 5 then ", ".inter
 def WrittenInRun.mark (w : WrittenInRun) : String :=
   String.join ((if w.own then [" [an earlier statement of this node has written the table in the same run]"] else []) ++
     (if w.earlier.isEmpty then [] else [" [in the same run, before this node: written by " ++ shownNames w.earlier ++ ", as far as the SQL shows]"]) ++
-    (if w.perhaps.isEmpty then [] else [" [perhaps written before in the same run, by " ++ shownNames w.perhaps ++ "]"]))
+    (if w.perhaps.isEmpty then [] else [" [perhaps written before in the same run, by " ++ shownNames w.perhaps ++ "]"]) ++
+    (if w.unseen.isEmpty then [] else [" [not all that these entries run can be seen in the artifact, so one of them may have written it before in the same run: " ++ shownNames w.unseen ++ "]"]))
 
 /-- 意味: 入力を読む文 1 つ。`table` は書くテーブル、`number` は、行を作る文のうち、ノードの SQL の中で何番目か（1 から。対象のビューを実行の後に読む者なら 0）、`line` は文の最初の行（分からなければ空）。 -/
 structure ReadBy where

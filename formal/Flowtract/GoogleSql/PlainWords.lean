@@ -100,6 +100,7 @@ def plainWords : List (String × String) :=
     ("GoogleSQL:$cast_format", "CAST(… AS … FORMAT …)"),
     ("GoogleSQL:$type_length", "CAST(… AS STRING(L) or BYTES(L))"),
     ("GoogleSQL:$type_digits", "CAST(… AS NUMERIC(P, S) or BIGNUMERIC(P, S))"),
+    ("GoogleSQL:$column_limits", "a value written to a column with limits inside an ARRAY or STRUCT"),
     ("GoogleSQL:$json_field", "json.field"),
     ("GoogleSQL:$timestamp_in", "a text taken for a TIMESTAMP"),
     ("GoogleSQL:$zone_name", "SET @@time_zone") ]

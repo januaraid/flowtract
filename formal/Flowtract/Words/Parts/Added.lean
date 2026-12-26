@@ -223,6 +223,8 @@ reading_phrase nwHeldIn (t : Tree.Ty) : "型{t}の変数の値を、変数のテ
 reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式" := Tree.heldValue t e
 reading_phrase nwVarTaken (v : Tree.ScopeVar) (m : Proto.Msg) : "{v}のテーブルの値{m}から、変数の値を取り出す式" := v.taken m
 reading_phrase nwDemandsFilter (os : List Tree.RawOption) : "新しいテーブルのオプション{os}が、パーティションの列で絞らない問い合わせを断るようにするかどうか" := Tree.demandsFilter os
+reading_phrase nwWrittenNumber (m : Proto.Msg) : "式{m}が整数の定数なら、その値（ほかは値なし）" := Tree.writtenNumber? m
+reading_phrase nwUnseenBounds (m : Proto.Msg) : "GENERATE_ARRAY の式{m}の引数のうち、数で書かれていないものの名前" := Tree.unseenBounds m
 reading_phrase nwRangeNotes (c : Tree.RawTable) : "新しいテーブル{c}の分割の境目が数で書かれていないとき、外部で確認する前提の文の一覧（数で書かれていれば空）" := Tree.rangeNotes c
 reading_phrase nwExpiryNotes (c : Tree.RawTable) : "期限の付いた新しいテーブル{c}について、外部で確認する前提の文の一覧（期限が無ければ空）" := Tree.expiryNotes c
 reading_phrase nwWithEach (i : Tree.Scan) (cs : List (Tree.Col × Tree.Expr)) : "{i}の行に、列と式{cs}を 1 つずつ加える走査" := Tree.Scan.withEach i cs

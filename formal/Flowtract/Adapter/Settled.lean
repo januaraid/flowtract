@@ -269,7 +269,7 @@ theorem Dataform.texts_alone {t : Json} (h : Dataform.valueProblems t = [])
       split at this <;> cases this
 
 theorem Dataform.option_reason {o : Json} {x : String × String} (hx : x ∈ Dataform.optionProblems o) : x.1 ≠ "actionDescriptor.compilationMode" := by
-  have typed : ∀ a b : String, "not " ++ a ++ " (Dataform writes the text into OPTIONS as it is, and BigQuery refuses the statement): bigquery.additionalOptions." ++ b ≠
+  have typed : ∀ a b : String, "not " ++ a ++ " (Dataform writes the text into OPTIONS as it is; this value is refused by BigQuery, or its form is not read here): bigquery.additionalOptions." ++ b ≠
       "actionDescriptor.compilationMode" := fun a b e => by
     have := congrArg (fun s => s.toList.head?) e; simp [String.toList_append] at this
   have apart : ∀ k : String, "not a plain value: bigquery.additionalOptions." ++ k ≠ "actionDescriptor.compilationMode" ∧
@@ -317,14 +317,14 @@ theorem Dataform.entry_texts {j : Json} {n : RawNode} (h : Dataform.EntrySettled
 /-! ## dbt -/
 
 /-- 意味: dbt の `nodes` の要素 `e` に書かれた設定のうち、dbt が文にそのまま書き入れるものが、どれも、書き入れる場所を終わらせないこと。更新の宣言の文字列、強制する契約の列の名前と型、
-`OPTIONS` に書かれる設定（`optionShapes`）について言う。`OPTIONS` では、決まった形であることである。 -/
+その種類のものが送る `OPTIONS` の設定（`optionShapes`）について言う。`OPTIONS` では、決まった形であることである。 -/
 def Dbt.TextsAlone (e : Json) : Prop :=
   (∀ x ∈ Dbt.writtenTexts e, GoogleSql.Lex.standsAlone x.2 = true) ∧
     (∀ c ∈ Dbt.contractOf e, GoogleSql.Lex.standsAlone c.name = true ∧ GoogleSql.Lex.standsAlone c.dataType = true) ∧
-    ∀ x ∈ Dbt.optionShapes, ∀ v, (Dbt.configOf e).get? x.1 = some v → v ≠ .null → x.2.1 v = true
+    ∀ x ∈ Dbt.optionShapes e, ∀ v, (Dbt.configOf e).get? x.1 = some v → v ≠ .null → x.2.1 v = true
 
 theorem Dbt.options_shaped {e : Json} (h : Dbt.optionProblems e = []) :
-    ∀ x ∈ Dbt.optionShapes, ∀ v, (Dbt.configOf e).get? x.1 = some v → v ≠ .null → x.2.1 v = true := by
+    ∀ x ∈ Dbt.optionShapes e, ∀ v, (Dbt.configOf e).get? x.1 = some v → v ≠ .null → x.2.1 v = true := by
   intro x hx v hv hn
   have h2 := List.filterMap_eq_nil_iff.1 h x hx
   rw [hv] at h2

@@ -84,12 +84,10 @@ theorem inherited_noted {s : Scope} {what name source : String} {cols : List (St
   · exact retains_notCovered
   · split
     · split
-      · exact retains_notCovered
-      · split
-        · refine retains_ok fun t h => ?_
-          simp only [List.mem_append]
-          exact .inl (.inl (.inl (relies_noted s _ _ h)))
-        · exact retains_refuse
+      · refine retains_ok fun t h => ?_
+        simp only [List.mem_append]
+        exact .inl (.inl (.inl (relies_noted s _ _ h)))
+      · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
@@ -165,7 +163,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
   case h_7 =>
     intro r h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht)))
+    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht))))
   case h_8 => exact functionOf_noted
   case h_11 => exact retains_notCovered
   case h_12 =>
@@ -269,7 +267,7 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
   case h_7 =>
     obtain ⟨b, -, h2⟩ := map_ok.1 h
     cases h2
-    exact List.mem_append_right _ ht
+    exact List.mem_append_left _ (List.mem_append_right _ ht)
   case h_12 =>
     dsimp only at h
     split at h
@@ -483,10 +481,8 @@ theorem inherited_kinds {s : Scope} {what name source : String} {cols : List (St
   · exact retains_notCovered
   · split
     · split
-      · exact retains_notCovered
-      · split
-        · exact retains_ok (relies_kinds s _ _)
-        · exact retains_refuse
+      · exact retains_ok (relies_kinds s _ _)
+      · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
