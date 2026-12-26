@@ -25,7 +25,8 @@ def beforehandFns : List String :=
   ["current_date", "current_datetime", "current_timestamp", "date", "datetime", "timestamp", "date_add", "date_sub", "date_trunc", "date_diff", "datetime_add", "datetime_sub",
     "datetime_trunc", "timestamp_add", "timestamp_sub", "timestamp_trunc", "last_day", "date_from_unix_date", "timestamp_seconds", "timestamp_millis", "timestamp_micros",
     "parse_date", "parse_datetime", "parse_timestamp", "format_date", "format_datetime", "format_timestamp", "$interval", "$extract", "$extract_date",
-    "$add", "$subtract", "$multiply", "$unary_minus", "div", "mod", "concat", "$concat_op", "if", "ifnull", "coalesce", "least", "greatest"].map ("GoogleSQL:" ++ ·)
+    "$add", "$subtract", "$multiply", "$unary_minus", "div", "mod", "concat", "$concat_op", "if", "ifnull", "coalesce", "least", "greatest",
+    "$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal"].map ("GoogleSQL:" ++ ·)
 
 mutual
 /-- 意味: 値が、問い合わせを実行する前に決まっている式。定数、スクリプトの変数、それらから `beforehandFns` の関数と、型の変換と、STRUCT の組み立てと取り出しで計算したもの。変数の読み取りは、変数のテーブルを読むサブクエリか、
@@ -112,7 +113,7 @@ def Scan.pruned : List ColId → Scan → Bool
   | _, .recursive _ b st => Scan.sidesPruned b && Scan.sidesPruned st
   | cs, .table h n _ _ => n != t || h.all.any fun c => c.id ∈ cs && some c.name.toLower == key.map (·.toLower)
   | cs, .filter _ i a => i.pruned (a.prunes ++ cs) && a.pruned
-  | cs, .project _ es i => Expr.columnsPruned es && i.pruned (if es.all fun e => Core.isVariable e.1.table then cs else [])
+  | cs, .project _ es i => Expr.columnsPruned es && i.pruned (if !es.isEmpty && es.all fun e => Core.isVariable e.1.table then cs else [])
   | cs, .join _ k l r none _ => l.pruned (if k = "INNER" ∨ k = "LEFT" then cs else []) && r.pruned (if k = "INNER" ∨ k = "RIGHT" then cs else [])
   | cs, .join _ k l r (some a) _ => l.pruned (if k = "INNER" ∨ k = "LEFT" then cs else []) && r.pruned (if k = "INNER" ∨ k = "RIGHT" then cs else []) && a.pruned
   | _, .aggregate _ i ks as => i.pruned [] && Expr.columnsPruned ks && Agg.columnsPruned as
@@ -142,29 +143,6 @@ def Scan.sidesPruned : List (Scan × List Col) → Bool
 def Scan.entriesPruned : List (String × Scan) → Bool
   | [] => true
   | (_, s) :: es => s.pruned [] && Scan.entriesPruned es
-end
-
-mutual
-/-- BigQuery was seen to accept a MERGE that inserts, with the filter in ON, where the source reads a table, and to refuse it where the source is a row of constants,
-also when a value of that row is a subquery on a table.
-
-意味: 走査の行が、テーブル（スクリプトの変数のものではない）を FROM で読んだものであること。式の中のサブクエリが読むテーブルは数えない。`UNION` などでは、どの側もそうであること。`ws` は、`WITH` の問い合わせのうち、そうであるものの名前。
-テーブル関数と再帰は、そうであると認めない。 -/
-def Scan.fromTable (ws : List String) : Scan → Bool
-  | .table _ n _ _ => !Core.isVariable n
-  | .withRef _ n => ws.contains n
-  | .withs _ es q => q.fromTable (Scan.entriesFrom ws es)
-  | .join _ _ l r _ _ => l.fromTable ws || r.fromTable ws
-  | .setOp _ _ is => Scan.sidesFrom ws is
-  | .array _ (some i) .. | .filter _ i _ | .project _ _ i | .aggregate _ i _ _ | .grouping _ i .. | .keyed _ _ i | .analytic _ i _ | .pivot _ i .. | .unpivot _ i .. | .sample _ i ..
-  | .orderBy _ i _ | .limit _ i _ _ => i.fromTable ws
-  | .singleRow _ | .array _ none .. | .recursive .. | .recursiveRef _ | .tvf .. => false
-def Scan.sidesFrom (ws : List String) : List (Scan × List Col) → Bool
-  | [] => true
-  | (s, _) :: is => s.fromTable ws && Scan.sidesFrom ws is
-def Scan.entriesFrom (ws : List String) : List (String × Scan) → List String
-  | [] => ws
-  | (n, s) :: es => Scan.entriesFrom (if s.fromTable ws then n :: ws else ws.filter (· != n)) es
 end
 
 /-- 意味: 走査が、`COPY` か `CLONE` の文の、元の読み取りであること（`copyAlias`）。`CREATE TABLE … AS FROM t` の、テーブルの読み取りだけの問い合わせは、これに当たらない。 -/
@@ -253,6 +231,29 @@ def WinGroup.sources : WinGroup → List (ColId × List ColId)
 /-- 意味: 集約が使う列。 -/
 def Agg.reads : Agg → List ColId
   | .mk _ _ as _ _ _ os _ => Expr.readsAll as ++ os.map (·.col.id)
+
+mutual
+/-- BigQuery was seen (2026-12-26, single statements) to accept a MERGE that inserts, with the filter in ON, where the source is a table or `(SELECT MAX(k) AS k FROM u)`, and to refuse it
+where the source is a row of constants, also with a subquery on a table as a value or joined with a table. So this is a closed list: tables, their joins, and what WHERE, a
+projection, GROUP BY, ORDER BY, LIMIT and WITH make of them.
+
+意味: 走査のどの行も、テーブル（スクリプトの変数のものではない）の行から作られるときの、テーブルの列から計算した列の識別番号。定数や `UNNEST` が行を作るところがあるか、一覧に無い処理があれば「なし」。`ws` は、`WITH` の
+名前と、その列ごとに、テーブルの列から計算したものかどうか。 -/
+def Scan.tableColumns (ws : List (String × Option (List Bool))) : Scan → Option (List ColId)
+  | .table h n _ _ => if Core.isVariable n then none else some (h.all.map (·.id))
+  | .withRef h n => (ws.lookup n).join.map fun bs => ((h.all.zip bs).filter (·.2)).map (·.1.id)
+  | .withs _ es q => q.tableColumns (Scan.entryColumns ws es)
+  | .join _ _ l r _ _ => match l.tableColumns ws, r.tableColumns ws with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+  | .project _ cs i => (i.tableColumns ws).map fun is => is ++ (cs.filter (·.2.reads.any is.contains)).map (·.1.id)
+  | .aggregate _ i ks as => (i.tableColumns ws).map fun is => (ks.filter (·.2.reads.any is.contains)).map (·.1.id) ++ (as.filter (·.2.reads.any is.contains)).map (·.1.id)
+  | .filter _ i _ | .orderBy _ i _ | .limit _ i _ _ | .keyed _ i _ => i.tableColumns ws
+  | _ => none
+def Scan.entryColumns (ws : List (String × Option (List Bool))) : List (String × Scan) → List (String × Option (List Bool))
+  | [] => ws
+  | (n, s) :: es => Scan.entryColumns ((n, (s.tableColumns ws).map fun is => s.head.all.map (is.contains ·.id)) :: ws) es
+end
 
 section
 
