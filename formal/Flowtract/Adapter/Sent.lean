@@ -136,6 +136,15 @@ def RawNode.asked (n : RawNode) (path : RunPath) : Option Nat :=
   | some (.snapshot _), .create => some ((n.earlier .create).length + 1)
   | _, _ => none
 
+/-- **A copy job takes the columns of its source.** With `copy_partitions` dbt overwrites every partition with a copy job (`WRITE_TRUNCATE`), and such a job
+uses the schema of the source table, whereas the MERGE that is written here names the columns of the target and converts the values.
+
+意味: 分割を複製のジョブで置き換えるとき（`copy_partitions`）の、複製の元になる中間テーブルの名前。ほかでは「なし」。 -/
+def RawNode.copySource (n : RawNode) : Option String :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.dbt d) => if d.copied then some (n.name ++ "__dbt_tmp") else none
+  | _ => none
+
 /-! The next functions take every declaration apart field by field, without a wildcard over its fields: a field that is added to a declaration does not pass
 unnoticed, and it has to be decided whether its text gets into a statement. A field whose name begins with `_` adds nothing to the list here: it puts no text
 of the author into the statement, or (`_header`) its text is a statement of its own and is listed by `RawNode.updateHeader`. -/

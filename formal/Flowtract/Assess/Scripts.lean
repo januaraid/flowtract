@@ -100,6 +100,21 @@ theorem readsSame_more {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h : M
       exact he
     · cases he
 
+/-- 補助定理: 複製の元の列の確認は、答えが増えても変わらない。 -/
+theorem copiesAlike_more {w : Script} {t : Desk} (h : More t.responses rs') (he : w.copiesAlike t = true) :
+    w.copiesAlike { t with responses := rs' } = true := by
+  unfold Script.copiesAlike at he ⊢
+  cases hs : w.source with
+  | none => rfl
+  | some source =>
+    rw [hs] at he
+    simp only [Option.all_some] at he ⊢
+    split at he
+    · rename_i hj
+      rw [jobs_more h hj]
+      exact he
+    · cases he
+
 theorem read_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : Desks desk desk' rs') : w.read desk' sha = .ok (.inr z) := by
   unfold Script.read at he ⊢
   rw [h.same]
@@ -109,10 +124,14 @@ theorem read_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : De
   · split at he
     · cases he
     · rename_i hr
-      refine bind_ok_iff.2 ⟨_, jobs_more (h.more _) h1, ?_⟩
-      have := readsSame_more (h.more _) (by simpa using hr)
-      simp only [this, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      exact he
+      split at he
+      · cases he
+      · rename_i hy
+        refine bind_ok_iff.2 ⟨_, jobs_more (h.more _) h1, ?_⟩
+        have h2 := readsSame_more (h.more _) (by simpa using hr)
+        have h3 := copiesAlike_more (h.more _) (by simpa using hy)
+        simp only [h2, h3, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact he
 
 theorem reads_more (h : Desks desk desk' rs') : ∀ {ws : List Script} {read}, ws.mapM (·.read desk sha) = .ok read →
     (∀ z ∈ read, ∃ y, z = .inr y) → ws.mapM (·.read desk' sha) = .ok read

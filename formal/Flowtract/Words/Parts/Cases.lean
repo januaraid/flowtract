@@ -34,8 +34,8 @@ reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が E
 reading_phrase pcScriptOwn (w : Translate.Script) : "{w}の、作成の後のテーブル（作成そのもののスクリプトなら値なし）" := w.own
 reading_phrase pcScriptStaged (w : Translate.Script) : "{w}で、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べなければ値なし）" := w.staged
 reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : Tree.Names) (hs : List String) (f : String) (e : Schema.Expiry) (l : Option Tree.Target) (d : Option String)
-    (own : Option Tree.ScopeTable) (st : Option (String × Bool)) (lay : List Adapter.LayoutColumn) (k : Option Nat) :
-    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、対象の期限で消えうる行：{e}、最初の文の前の対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}、分割とクラスタ化の句が挙げる列：{lay}、対象の列を読むまでのジョブの数：{k}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f e l d own st lay k
+    (own : Option Tree.ScopeTable) (st : Option (String × Bool)) (lay : List Adapter.LayoutColumn) (k : Option Nat) (src : Option String) :
+    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、対象の期限で消えうる行：{e}、最初の文の前の対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}、分割とクラスタ化の句が挙げる列：{lay}、対象の列を読むまでのジョブの数：{k}、複製の元になる途中のテーブル：{src}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f e l d own st lay k src
 reading_phrase pcScriptLeaks (w : Translate.Script) (c : Tree.Command) : "{w}の文{c}が、EXECUTE IMMEDIATE の中から見えない変数を読むかどうか" := w.leaks c
 reading_phrase pcScriptKeepsColumns (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}が作る途中のテーブルの列が、作成の後のテーブルの列と同じかどうか"
   note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことを確かめる。" := w.keepsColumns cs
@@ -46,6 +46,10 @@ reading_phrase pcScriptAsked (w : Translate.Script) : "{w}で、ツールが対�
 reading_phrase pcScriptReadsSame (w : Translate.Script) (t : Translate.Desk) (s : Tree.Scope) : "{w}で、ツールが対象の列を読むときに、対象が、文を書くのに使った列を持つかどうか（読み取りの材料は{t}、最後の文の後に見える範囲は{s}）"
   note "名前だけを、大文字と小文字を区別して比べる。順序は比べない。途中で読まないスクリプトでは真。dbt は、pre-hook の後に列を読む。" := w.readsSame t s
 reading_phrase pcScriptReadText (w : Translate.Script) (t : Translate.Desk) (s : Tree.Scope) : "ツールが途中で読む列が、文を書くのに使った列と違うことを述べる文（スクリプト：{w}、読み取りの材料：{t}、最後の文の後に見える範囲：{s}）" := w.readText t s
+reading_phrase pcScriptSource (w : Translate.Script) : "{w}で、分割を複製のジョブで置き換えるときの、複製の元になる途中のテーブル（置き換えなければ値なし）" := w.source
+reading_phrase pcScriptCopiesAlike (w : Translate.Script) (t : Translate.Desk) : "{w}で、複製の元になる途中のテーブルが、対象と同じ列を持つかどうか（読み取りの材料は{t}）"
+  note "途中のテーブルを作るジョブの後で比べる。同じ列を、同じ型と制限（NOT NULL、長さ）で、同じ順に持つこと。どちらかが無ければ偽。複製のジョブを使わないスクリプトでは真。" := w.copiesAlike t
+reading_phrase pcScriptCopiesText (w : Translate.Script) (t : Translate.Desk) : "複製の元の列が、対象の列と違うことを述べる文（スクリプト：{w}、読み取りの材料：{t}）" := w.copiesText t
 reading_phrase pcScriptUnlaid (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}のうち、対象を作るもののどれかが作らない、句が挙げる最初の列（どの文も作るなら値なし）"
   note "句が受け付ける型の列だけを、作る列に数える。" := w.unlaid? cs
 reading_phrase pcScriptEnds (w : Translate.Script) (desk : String → Translate.Desk) (ns : List Tree.Node) (s : Tree.Scope) :
