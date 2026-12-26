@@ -12,28 +12,30 @@ namespace Flowtract.GoogleSql.Tree
 open Core (Value Err Each)
 open Proto
 
-/-- 題名: GENERATE_ARRAY は、外部の処理として宣言されていなければ、整数の引数で、GoogleSQL の意味を持つ
+/-- 題名: GENERATE_ARRAY と、要素を並べた配列は、外部の処理として宣言されていなければ、GoogleSQL の意味を持つ（GENERATE_ARRAY は、整数の引数で）
 
 変数:
 * `D` — 宣言
 * `w` — 世界
 * `n` — ノードの名前 -/
-theorem generates_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e ∈ D.externs, e.name ≠ generateName) : Generates (meaning D w n) := by
-  have callee : ∀ {f : Fn}, f.name = generateName → scalarCallee D f = none := fun {f} hf => by
+theorem generates_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e ∈ D.externs, e.name ≠ generateName ∧ e.name ≠ makeArrayName) : Generates (meaning D w n) := by
+  have callee : ∀ {f : Fn}, f.name = generateName ∨ f.name = makeArrayName → scalarCallee D f = none := fun {f} hf => by
     rw [scalarCallee, show D.extern? f.name f.sig = none from ?_]
     · rfl
     · rw [Decls.extern?, Option.map_eq_none_iff, List.find?_eq_none]
       intro e he h
-      exact hD e he ((of_decide_eq_true (Bool.and_eq_true_iff.1 h).1).1.trans hf)
-  have plain : ∀ {f : Fn}, f.name = generateName → typedOf f = none := fun {f} hf => by
+      have h1 := (of_decide_eq_true (Bool.and_eq_true_iff.1 h).1).1
+      exact hf.elim (fun hf => (hD e he).1 (h1.trans hf)) fun hf => (hD e he).2 (h1.trans hf)
+  have plain : ∀ {f : Fn}, f.name = generateName ∨ f.name = makeArrayName → typedOf f = none := fun {f} hf => by
     cases h : typedOf f with
     | none => rfl
-    | some g => exact absurd (hf ▸ typedOf_name h) (by decide +kernel)
+    | some g => exact hf.elim (fun hf => absurd (hf ▸ typedOf_name h) (by decide +kernel)) fun hf => absurd (hf ▸ typedOf_name h) (by decide +kernel)
   have op : opOf generateName [] = some (.fn (.builtin (.arr .generateArray))) := by decide +kernel
-  refine ⟨fun f t ds l res hf hs hl => ?_, fun f ps rs res hf h => ?_⟩
-  · simp only [meaning, callee hf]
+  have op' : opOf makeArrayName [] = some (.fn (.lib (.arr .make))) := by decide +kernel
+  refine ⟨fun f t ds l res hf hs hl => ?_, fun f t vs res hf hs => ?_, fun f ps rs res hf h => ?_⟩
+  · simp only [meaning, callee (.inl hf)]
     rw [hf, show freshOf generateName = none by decide +kernel]
-    simp only [calledFor, plain hf, calledOp, hf, hs, op, Option.bind_some, Op.withSafe, Op.at, Option.some.injEq, exists_eq_left', Op.value]
+    simp only [calledFor, plain (.inl hf), calledOp, hf, hs, op, Option.bind_some, Op.withSafe, Op.at, Option.some.injEq, exists_eq_left', Op.value]
     have : (Core.Fn.builtin (.arr .generateArray)).app w.env (ds.map fun i => some (.int i)) = .ok (some (.arr (l.map fun i => some (.int i)))) := by
       have known : ∀ r, (Core.BuiltinFn.arr .generateArray).entry.known (ds.map fun i => some (.int i)) = some r →
           (Core.Fn.builtin (.arr .generateArray)).app w.env (ds.map fun i => some (.int i)) = r := fun r h => by
@@ -43,15 +45,27 @@ theorem generates_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e 
       unfold generatedBy at hl
       split at hl <;> first | (cases hl; done) | simp [Core.BuiltinFn.entry, Core.Partly.entry, Core.ArrFact.spec, Core.Spec.entry, Core.ArrFact.val, Core.ArrFact.generated, hl]
     rw [this]
-  · obtain ⟨_, _, _, op', h1, h2⟩ := h
+  · simp only [meaning, callee (.inr hf)]
+    rw [hf, show freshOf makeArrayName = none by decide +kernel]
+    simp only [calledFor, plain (.inr hf), calledOp, hf, hs, op', Option.bind_some, Op.withSafe, Op.at, Option.some.injEq, exists_eq_left', Op.value]
+    rfl
+  · obtain ⟨_, _, _, op1, h1, h2⟩ := h
     obtain ⟨o, h3, h4⟩ := Option.bind_eq_some_iff.1 h1
-    rw [hf] at h3
-    have hp : ps ∈ partsOf generateName := mem_partsOf.2 (by rw [h3]; rfl)
-    rw [show partsOf generateName = [[]] by decide +kernel, List.mem_singleton] at hp
-    subst hp
-    rw [op] at h3
-    cases h3
-    cases hs : f.safe <;> rw [hs] at h4 <;> cases h4 <;> exact h2
+    rcases hf with hf | hf
+    · rw [hf] at h3
+      have hp : ps ∈ partsOf generateName := mem_partsOf.2 (by rw [h3]; rfl)
+      rw [show partsOf generateName = [[]] by decide +kernel, List.mem_singleton] at hp
+      subst hp
+      rw [op] at h3
+      cases h3
+      cases hs : f.safe <;> rw [hs] at h4 <;> cases h4 <;> exact h2
+    · rw [hf] at h3
+      have hp : ps ∈ partsOf makeArrayName := mem_partsOf.2 (by rw [h3]; rfl)
+      rw [show partsOf makeArrayName = [[]] by decide +kernel, List.mem_singleton] at hp
+      subst hp
+      rw [op'] at h3
+      cases h3
+      cases hs : f.safe <;> rw [hs] at h4 <;> cases h4 <;> exact h2
 
 /-- 題名: FOR の 1 回分は、その問い合わせと、すぐ後に続く、変数に値を入れる文の 2 つに書き直される
 
@@ -97,7 +111,7 @@ theorem read_parts {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
   exact ⟨(raw, z.2), (os, ds), p.steps, p.original, p.follows, by simp only [h8]⟩
 
 theorem listed_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {k n : Nat} (h : it.read env s m = .ok x) (hk : it.kind = .listed k n) :
-    ∃ q joined rs r, it.raw env s m = .ok (.query q, joined) ∧ q.rounds = some rs ∧ rs.length = n ∧ rs[k]? = some r ∧ x.2.awaited = some r := by
+    ∃ q joined rs, it.raw env s m = .ok (.query q, joined) ∧ q.rounds = some rs ∧ rs.length = n ∧ (n ≠ 0 → ∃ r, rs[k]? = some r ∧ x.2.awaited = some r) := by
   obtain ⟨y, _, h1, _, _, h2⟩ := read_parts h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -107,7 +121,9 @@ theorem listed_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List
   cases h1
   obtain ⟨rs, r, h6, h7, h8, rfl⟩ := await_ok h5
   cases w <;> cases h4
-  exact ⟨_, joined, rs, r, h3, h6, h7, h8, by rw [h2, hk]; rfl⟩
+  refine ⟨_, joined, rs, h3, h6, h7, fun hn => ?_⟩
+  obtain ⟨r', rfl⟩ := Option.isSome_iff_exists.1 (h8.2 hn)
+  exact ⟨r', h8.1, by rw [h2, hk]; rfl⟩
 
 theorem follows_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {r : RoundRow} (h : it.read env s m = .ok x) (hs : s.awaited = some r) :
     ∃ o ds a, it.original env s m = .ok ([o], ds) ∧ o = .set a ∧ (Original.set a).round = some r := by
@@ -195,14 +211,15 @@ theorem rounds_names {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) : 
 * `x` — 問い合わせを読んだ結果
 * `y` — 変数に値を入れる文を読んだ結果
 * `k` — 何回目か（0 から）
-* `n` — 書き出した回数 -/
+* `n` — 書き出した回数。0 でない -/
 theorem for_round {M : Meaning} (hM : Generates M) {T : Tables} {env : Env} {s : Scope} {it it' : Script.Item} {m m' : Msg} {x y : List Command × Scope} {k n : Nat}
-    (h : it.read env s m = .ok x) (hk : it.kind = .listed k n) (h' : it'.read env x.2 m' = .ok y) :
+    (h : it.read env s m = .ok x) (hk : it.kind = .listed k n) (hn : n ≠ 0) (h' : it'.read env x.2 m' = .ok y) :
     ∃ q joined rows row, it.raw env s m = .ok (.query q, joined) ∧ (∀ res, Stmt.Ev M T q res ↔ ∃ K, res = .ok K ∧ K.Perm rows) ∧ rows.length = n ∧ rows[k]? = some row ∧
       ∃ o ds a fs, it'.original env x.2 m' = .ok ([o], ds) ∧ o = .set a ∧
         (∀ res, Stmt.Ev M T a.query res ↔ res = .ok [[some (.struct row)]]) ∧
         a.cols.map (·.type) = [.struct fs] ∧ (fs.map fun f => variableKey f.1) = q.output.map fun o => variableKey o.1 := by
-  obtain ⟨q, joined, rs, r, h1, h2, h3, h4, h5⟩ := listed_ok h hk
+  obtain ⟨q, joined, rs, h1, h2, h3, h45⟩ := listed_ok h hk
+  obtain ⟨r, h4, h5⟩ := h45 hn
   obtain ⟨o, ds, a, h6, h7, h8⟩ := follows_ok h' h5
   obtain ⟨rows, h9, h10⟩ := rounds_ev hM (T := T) h2
   have h11 := each_mapM.1 h9
@@ -213,5 +230,51 @@ theorem for_round {M : Meaning} (hM : Generates M) {T : Tables} {env : Env} {s :
   have h16 := congrArg (List.map Prod.fst) h15
   rw [List.map_map, List.map_map] at h16
   exact h16
+
+/-- 題名: 1 回も繰り返さない FOR は、その問い合わせだけに書き直す
+
+変数:
+* `served` — 契約が宣言した、スクリプトの外の処理の効果
+* `sql` — スクリプト
+* `whole` — 書かれたままの文
+* `st` — ここまでに覚えたこと
+* `c` — FOR の全体
+* `r` — 書き直した結果
+* `q` — 問い合わせの場所 -/
+theorem unturned_pieces {served : List Served} {sql whole : String} {st : Cutting} {c : Cut} {r : Piece × List Piece × Cutting} {q : Nat × Nat}
+    (h : c.pieces served sql whole st = .ok r) (hc : c.duty = .plain (.unturned q)) :
+    r.1.kind = .listed 0 0 ∧ textAt sql q = some r.1.sql ∧ r.2.1 = [] ∧ r.2.2 = st := by
+  unfold Cut.pieces at h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  simp only [hc] at h
+  obtain ⟨t, h2, h⟩ := bind_ok.1 h
+  cases h
+  refine ⟨rfl, ?_, rfl, rfl⟩
+  unfold spanText at h2
+  split at h2
+  · rename_i e; cases h2; exact e
+  · cases h2
+
+/-- 題名: 1 回も繰り返さないと読んだ FOR の問い合わせは、行を返さず、失敗することも無い
+
+変数:
+* `M` — 関数の意味
+* `T` — テーブルの内容
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 問い合わせの前に見えるもの
+* `it` — FOR の問い合わせ
+* `m` — 問い合わせへの、解析器の答え
+* `x` — 問い合わせを読んだ結果
+* `k` — 回の番号 -/
+theorem for_unturned {M : Meaning} (hM : Generates M) {T : Tables} {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {k : Nat}
+    (h : it.read env s m = .ok x) (hk : it.kind = .listed k 0) :
+    ∃ q joined, it.raw env s m = .ok (.query q, joined) ∧ ∀ res, Stmt.Ev M T q res ↔ res = .ok [] := by
+  obtain ⟨q, joined, rs, h1, h2, h3, -⟩ := listed_ok h hk
+  obtain ⟨rows, h4, h5⟩ := rounds_ev hM (T := T) h2
+  cases List.length_eq_zero_iff.1 h3
+  cases h4
+  refine ⟨q, joined, h1, fun res => (h5 res).trans ⟨?_, ?_⟩⟩
+  · rintro ⟨K, rfl, h⟩; rw [List.perm_nil.1 h]
+  · rintro rfl; exact ⟨[], rfl, .refl _⟩
 
 end Flowtract.GoogleSql.Tree

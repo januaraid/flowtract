@@ -494,7 +494,8 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 
 **スクリプトの繰り返し。** 回数がスクリプトに書かれている繰り返しを扱う。1 回ごとに文を並べて書くので、中にはどの文も書ける。
 
-- `FOR x IN (SELECT … FROM UNNEST([…]) AS a) DO`。要素は、同じ種類の定数（文字列、整数、真偽値、日付と時刻）か、それを項目に持つ、名前の付いた STRUCT（`ARRAY<STRUCT<a INT64, b STRING>>[(1, 'x'), …]` のように、名前を型に書いてもよい）。小数は、`ARRAY<NUMERIC>[0.5, 1.5]` のように、配列の型に NUMERIC と書いたときだけ扱う（`[0.5]` は FLOAT64 になる）。`UNNEST(GENERATE_ARRAY(1, 12)) AS a` も書ける。引数は整数の定数だけで、変数は使えない。`SELECT` には `*` か列の名前だけを書く。`WHERE`、`ORDER BY`、`WITH OFFSET`、`TABLESAMPLE`、`PIVOT` などは書けない。
+- `FOR x IN (SELECT … FROM UNNEST([…]) AS a) DO`。要素は、同じ種類の定数（文字列、整数、小数、真偽値、日付と時刻）と NULL か、それを項目に持つ、名前の付いた STRUCT（`ARRAY<STRUCT<a INT64, b STRING>>[(1, 'x'), …]` のように、名前を型に書いてもよい）。`[0.5]` の要素は FLOAT64 になり、FLOAT64 の変数は断る（4）。NUMERIC なら、`ARRAY<NUMERIC>[0.5, 1.5]` のように、配列に型を書く。`[NUMERIC '0.5']` とも書ける。要素の全体が NULL の STRUCT は断る（4）。`UNNEST(GENERATE_ARRAY(1, 12)) AS a` も書ける。引数は整数の定数だけで、変数と小数は使えない（小数の刻みは、`ARRAY<NUMERIC>[0, 0.5, 1]` のように並べて書く）。`SELECT` には `*` か列の名前だけを書く。`WHERE`、`ORDER BY`、`WITH OFFSET`、`TABLESAMPLE`、`PIVOT` などは書けない。
+  配列に要素が無ければ（`GENERATE_ARRAY(3, 1)`、`ARRAY<INT64>[]`）、1 回も繰り返さない。中の文は実行されないので、読まない。`WHILE` と、条件が先に成り立つ `LOOP` が 1 回も実行しない文を持つときは断る（4）。
 - `WHILE`、`REPEAT`、それに、直下に `IF 条件 THEN BREAK; END IF;` が 1 つだけある `LOOP`。条件は整数の比較で、回数が、`DECLARE` と `SET` の書く整数から計算できるもの。どの値も、数か変数、その符号を変えたもの、その 2 つの和か差で書く（`k * 2`、`a + b + 1`、括弧、サブクエリは断る）。`SET (a, b) = (a + b, b + 1)` のように、いくつかの変数を 1 度に変えてもよい。
   条件は毎回確かめるので、検証の成立は計算した回数に依らない。回数が違えば、正常な実行を証明できない。
 
@@ -534,6 +535,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 **早い評価と失敗について。** BigQuery は、`WHERE` が落とす行の上で、`SELECT` の式を先に評価することがある。そのとき起こりうる失敗を、形式モデルは許される結果に含めている。ビューを読む問い合わせでも同じである。
 したがって「必ず成功する」ことを証明するには、条件が落とす行の上でも式が失敗しないことが要る。`IF` や `SAFE_DIVIDE` のように、式そのものを安全に書けばよい。
 ただし `IF`・`CASE`・`COALESCE`・`AND`・`OR` は、その中の副問い合わせと外部の関数の呼び出しを守らない（`IN (SELECT …)` の左の式も守らない）。条件は、`IF(x = 0, NULL, DIV(10, x)) IN (SELECT …)` のように左の式の中か、副問い合わせの中に書く。
+値を 1 つ返す副問い合わせを囲む式も同じで、中の `WHERE` が落とす行の値で計算されうるものとする（`SET n = DIV(6, (SELECT a FROM t WHERE id = 1))` では、`id` が 1 でない行の `a` が 0 でも、失敗が起こりうる）。スクリプトでは、`SET a = (SELECT …); SET n = DIV(6, a);` と 2 つの文に分ければ、決まった値だけで計算する。
 
 **結合とエラー。** 結合の相手が無いことを `IF(r.rate IS NULL, ERROR('no rate'), a.amount * r.rate)` のように確かめる式は、`LEFT JOIN` のすぐ上にあり、「どの注文にも、対応する行がある」と前提か上流の証明から言えれば、失敗しないと証明できる。
 次のときは言えない。式は、条件や結合が後で落とす行の上でも計算されうるからである。

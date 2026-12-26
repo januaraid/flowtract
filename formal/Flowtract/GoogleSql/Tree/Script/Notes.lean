@@ -353,7 +353,7 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     acts
 
 theorem await_ok {s s' : Scope} {k n : Nat} {q : Stmt} (h : s.await k n q = .ok s') :
-    ∃ rs r, q.rounds = some rs ∧ rs.length = n ∧ rs[k]? = some r ∧ s' = { s with awaited := some r } := by
+    ∃ rs r, q.rounds = some rs ∧ rs.length = n ∧ (rs[k]? = r ∧ (n ≠ 0 → r.isSome = true)) ∧ s' = { s with awaited := r } := by
   unfold Scope.await at h
   split at h
   · cases h
@@ -363,7 +363,12 @@ theorem await_ok {s s' : Scope} {k n : Nat} {q : Stmt} (h : s.await k n q = .ok 
     · rename_i h2
       split at h
       · cases h
-      · rename_i r h3; cases h; exact ⟨rs, r, h1, by simpa using h2, h3, rfl⟩
+      · rename_i h3
+        cases h
+        refine ⟨rs, _, h1, by simpa using h2, ⟨rfl, fun hn => ?_⟩, rfl⟩
+        cases h4 : rs[k]? with
+        | none => exact absurd ⟨hn, h4⟩ h3
+        | some _ => rfl
 
 /-- 意味: `s'` が、`s` から、注意が増えうることと、変数、タイムゾーン、列の既定の値、手続き、待っている行の変わりうることのほかは、変わっていないこと。 -/
 structure Scope.Beside (s s' : Scope) : Prop where

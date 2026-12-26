@@ -147,10 +147,11 @@ structure ProcCall where
 /-- 意味: 手続きの引数と、本体が宣言する変数の名前。 -/
 def ProcCall.names (c : ProcCall) : List String := c.params.map (·.name) ++ c.locals
 
-/-- 意味: FOR の行の値 1 つ。`at_` は、書かれた定数の場所。`number` は、`GENERATE_ARRAY` の要素で、書かれていない整数。 -/
+/-- 意味: FOR の行の値 1 つ。`at_` は、書かれた定数の場所。`number` は、`GENERATE_ARRAY` の要素で、書かれていない整数。`null` は、型の書かれていない配列にある NULL で、`type` は、同じ項目のほかの値の型。 -/
 inductive Cell where
   | at_ (place : Nat × Nat)
   | number (i : Int)
+  | null (type : String)
 
 /-- 意味: 文の種類。`declare` の `type` は書かれた型の場所、`value` は DEFAULT の式の場所。`fields` は `SET (a, b) = e`。
 
@@ -161,6 +162,7 @@ inductive Cell where
 * `test` — IF、ELSEIF、WHEN の条件。`subject` は、`CASE x` の `x` の場所の始まり。`x` が無ければ「なし」
 * `turn` — 繰り返しを続けるか、抜けるかの条件。回数は Flowtract が数えたもの（`withRounds`）なので、条件を確かめる ASSERT は、その数え方を確かめる（`guessed`）
 * `row` — FOR の `rounds` 回のうち、`round` 回目（0 から）の分。変数 `name` に、項目の名前と、書かれた型の場所と、値の並び `fields` の STRUCT を入れる。`query` は、FOR の問い合わせの場所
+* `unturned` — 1 回も繰り返さない FOR。中の文は実行されないので、読まない。`query` は、FOR の問い合わせの場所
 * `close` — ブロックの終わり。`names` は、そこで終わる変数
 * `execute` — `EXECUTE IMMEDIATE`
 * `call` — スクリプトが作った手続きの呼び出しの始まり。`back` は、その終わり
@@ -182,6 +184,7 @@ inductive Shape where
   | test (subject : Option Nat) (value : Nat × Nat)
   | turn (value : Nat × Nat)
   | row (name : String) (fields : List (String × Option (Nat × Nat) × Cell)) (query : Nat × Nat) (round rounds : Nat)
+  | unturned (query : Nat × Nat)
   | close (names : List String)
   | execute (x : Execute)
   | call (c : ProcCall)
@@ -472,13 +475,15 @@ def unsignedKind (e : Msg) : Option String :=
     | _ => none)
   | none => (armNode "AnyASTExpressionProto" "ast_leaf_node" e).bind fun l =>
     if (armNode "AnyASTLeafProto" "ast_string_literal_node" l).isSome then some "STRING"
+    else if (armNode "AnyASTLeafProto" "ast_numeric_literal_node" l).isSome then some "NUMERIC"
+    else if (armNode "AnyASTLeafProto" "ast_bignumeric_literal_node" l).isSome then some "BIGNUMERIC"
     else (armNode "AnyASTLeafProto" "ast_printable_leaf_node" l).bind fun p =>
       if (armNode "AnyASTPrintableLeafProto" "ast_int_literal_node" p).isSome then some "INT64"
       else if (armNode "AnyASTPrintableLeafProto" "ast_boolean_literal_node" p).isSome then some "BOOL"
       else if (armNode "AnyASTPrintableLeafProto" "ast_float_literal_node" p).isSome then some "FLOAT64"
       else none
 
-/-- 意味: FOR の行の値に書ける定数の種類。文字列、整数と小数（負の数を含む）、真偽値、日付と時刻の定数。 -/
+/-- 意味: FOR の行の値に書ける定数の種類。文字列、整数と小数（負の数を含む）、`NUMERIC '…'`、真偽値、日付と時刻の定数。 -/
 def constantKind (e : Msg) : Option String :=
   match armNode "AnyASTExpressionProto" "ast_unary_expression_node" e with
   | some u => (match u.get? "op", (oneMsg u "operand").bind unsignedKind with
@@ -542,9 +547,9 @@ def wholeOf (e : Msg) : Option Int := do
   | some u => (digitsOf (← oneMsg u "operand")).map fun n => -(n : Int)
   | none => (digitsOf e).map fun n => (n : Int)
 
-/-- **GENERATE_ARRAY over whole numbers.** What is computed here is compared with what the analyzer's answer says (`Stmt.rounds`). Without an element there is no round, and nothing would be compared.
+/-- **GENERATE_ARRAY over whole numbers.** What is computed here is compared with what the analyzer's answer says (`Stmt.rounds`), also that there is no element.
 
-意味: 式が、整数の定数についての `GENERATE_ARRAY` で、要素が 1 個以上 `writtenLimit` 個までなら、要素の並び。 -/
+意味: 式が、整数の定数についての `GENERATE_ARRAY` で、要素が `writtenLimit` 個までなら、要素の並び。 -/
 def generatedCells (e : Msg) : Option (List Int) := do
   let c ← armNode "AnyASTExpressionProto" "ast_function_call_node" e
   let p ← oneMsg c "function"
@@ -552,8 +557,17 @@ def generatedCells (e : Msg) : Option (List Int) := do
   guard (ns.map (·.map Char.toUpper) == ["GENERATE_ARRAY"])
   let ds ← (← nodesIn c "arguments").mapM wholeOf
   let l ← generatedBy ds
-  guard (!l.isEmpty && decide (l.length ≤ writtenLimit))
+  guard (decide (l.length ≤ writtenLimit))
   some l
+
+/-- A NULL takes the type of the other values, and INT64 if there is none.
+
+意味: 要素の並びの `i` 番目の項目にある、NULL でない最初の定数の種類。無ければ、BigQuery が NULL に与える `INT64`。 -/
+def kindAt (cells : List (Bool × List (Option String × Msg))) (i : Nat) : String :=
+  (cells.findSome? fun c => (c.2[i]?).bind fun v => constantKind v.2).getD "INT64"
+
+/-- 意味: 日付と時刻の定数の種類では、前に付く `TYPE_` を除いた、型の名前。 -/
+def kindType (k : String) : String := if "TYPE_".toList.isPrefixOf k.toList then String.ofList (k.toList.drop 5) else k
 
 /-- 意味: 式が列の名前だけなら、その名前の並び。 -/
 def columnPath (e : Msg) : Option (List String) := do
@@ -605,17 +619,16 @@ def constantRows (q : Msg) : Option (List (List (String × Option (Nat × Nat) �
       let a ← armNode "AnyASTExpressionProto" "ast_array_constructor_node" e
       let type ← elementType a
       let cells ← (← nodesIn a "elements").mapM rowCells
-      let first ← cells.head?
-      guard (type.all fun y => y.1 == first.1 && y.2.length == first.2.length)
-      guard (cells.all fun c => c.1 == first.1 && c.2.length == first.2.length && (c.2.zip first.2).all fun y =>
-        (y.1.1.isNone || y.1.1 == y.2.1) && (constantKind y.1.2).isSome && (type.isSome || constantKind y.1.2 == constantKind y.2.2))
-      let places : List (Option (Nat × Nat)) := match type with
-        | some y => y.2.map fun f => some f.2
-        | none => first.2.map fun _ => none
-      let rows ← cells.mapM fun c => c.2.mapM fun v => (spanIn 8 v.2).toOption.map Cell.at_
-      some (first.1, (match type with
-        | some (true, fs) => fs.map (·.1)
-        | _ => first.2.map (·.1)), rows.map fun r => places.zip r) :
+      -- `[]` without a type is an array of INT64
+      let first : Bool × List (Option String × Option (Nat × Nat)) := match type, cells with
+        | some y, _ => (y.1, y.2.map fun f => (f.1, some f.2))
+        | none, c :: _ => (c.1, c.2.map fun f => (f.1, none))
+        | none, [] => (false, [(none, none)])
+      guard (cells.all fun c => c.1 == first.1 && c.2.length == first.2.length && (c.2.zip first.2).zipIdx.all fun (y, i) =>
+        (type.isSome || y.1.1.isNone || y.1.1 == y.2.1) && (isNull y.1.2 || (constantKind y.1.2).any fun k => type.isSome || k == kindAt cells i))
+      let rows ← cells.mapM fun c => c.2.zipIdx.mapM fun (v, i) =>
+        if type.isNone && isNull v.2 then some (Cell.null (kindType (kindAt cells i))) else (spanIn 8 v.2).toOption.map Cell.at_
+      some (first.1, first.2.map (·.1), rows.map fun r => (first.2.map (·.2)).zip r) :
     Option (Bool × List (Option String) × List (List (Option (Nat × Nat) × Cell))))
   let own ← if structured then names.mapM id else table.map fun n => [n]
   guard (decide (own.map fun n => n.map Char.toLower).Nodup)
@@ -679,7 +692,8 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
       | "ast_for_in_statement_node", _, _, some x, some q =>
         (match constantRows q with
         | none => refuse (.value "script" "FOR" "a query whose rows are not written in the script"
-            "SELECT * or names FROM UNNEST([…]) AS a over constants of one kind (strings, numbers, TRUE and FALSE, dates and times), or over STRUCTs of them with names, or FROM UNNEST(GENERATE_ARRAY(…)) AS a over whole numbers, without anything else")
+            "SELECT * or names FROM UNNEST([…]) AS a over constants of one kind (strings, numbers, TRUE and FALSE, dates and times) and NULL, or over STRUCTs of them with names, or FROM UNNEST(GENERATE_ARRAY(…)) AS a over whole numbers, without anything else")
+        | some [] => do .ok (onePart (.unturned (← spanOf 16 q)) (← spanOf 16 z) away)
         | some rows => do
           let name ← identifier x
           let start ← spanOf 16 z
@@ -971,7 +985,7 @@ structure Held where
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
 モデルの外で確かめることがある文で、`made` は、その文が作る手続きの名前、`answered` は、契約の述べる効果で置き換えた処理の名前（手続きの名前か、書かれたままの EXECUTE IMMEDIATE の文）。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
 `zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。`into` は、問い合わせのただ 1 つの行の値を変数に入れる、Flowtract が書いた文。
-`place` があれば、その場所を読む。`listed` は、`rounds` 回繰り返す FOR の問い合わせで、すぐ後に、`round` 回目（0 から）の値を変数に入れる文が続く。
+`place` があれば、その場所を読む。`listed` は、`rounds` 回繰り返す FOR の問い合わせで、すぐ後に、`round` 回目（0 から）の値を変数に入れる文が続く。`rounds` が 0 なら、行が無いことを確かめるだけで、文は続かない。
 何もしないが、その値が問い合わせの行と同じかどうかを確かめるために読む。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
@@ -1107,6 +1121,7 @@ def declaredType (sql : String) (p : Nat × Nat) : V String := do
 def Cell.written (sql : String) : Cell → V String
   | .at_ p => spanText sql p
   | .number i => .ok (toString i)
+  | .null t => .ok ("CAST(NULL AS " ++ t ++ ")")
 
 /-- 意味: `CASE x` の `x` か、条件の下の `SET @@time_zone = x` の `x` の、値を持つ変数の名前。`n` は、`x` の始まりのバイト。 -/
 def caseName (n : Nat) : String := "flowtract_case_" ++ toString n
@@ -1209,7 +1224,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
   | .statement ddl => .ok (.statement ddl, whole, known)
   | .change => .ok (.statement false, whole, known)
   | .leave | .close _ => .ok (.passed false, "SELECT 1", known)
-  | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .transaction .. => refuse (.inconsistent "script" "a statement that is written as several ones")
+  | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .transaction .. | .unturned _ => refuse (.inconsistent "script" "a statement that is written in another way")
   | .region => .ok (.passed true, "SELECT 1", known)
   | .zone v => do
     let x := zoneItem (← spanText sql v)
@@ -1839,6 +1854,7 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
     | .plain (.row name fields q k n) => do
       let y ← c.item sql whole st.known
       .ok (⟨.listed k n, ← spanText sql q, st.hides⟩, [⟨y.1, y.2.1, st.hides⟩], (st.after sql c.gate (.row name fields q k n)).typed y.2.2)
+    | .plain (.unturned q) => do .ok (⟨.listed 0 0, ← spanText sql q, st.hides⟩, [], st)
     | .plain s => do
       if s.sets.any fun n => st.hides.contains (variableKey n) then
         refuse (.value "script" "SET" "a variable that is not visible here: its block or procedure has ended, or it belongs to the script and this is a procedure" "a variable that is declared for this place")

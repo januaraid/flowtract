@@ -124,6 +124,11 @@ def guessOne (known : Texts) : (fuel : Nat) → List Piece → Option (String ×
           (guessSum known n rest).bind fun x => match x.2 with
             | b :: after => if b.is ')' then some (x.1, after) else none
             | [] => none
+        else if t.is '-' then
+          -- a number below zero, as it is written; `-0` is 0
+          match rest with
+          | a :: after => if a.kind == .word && a.chars.all Char.isDigit && a.chars.head? != some '0' then some (String.ofList ('-' :: a.chars), after) else none
+          | [] => none
         else none
       | _ => none
 /-- 意味: `,` で区切った式の値の推測と、閉じ括弧の後の部分。 -/
@@ -350,6 +355,7 @@ example : writes (solid (lex "@{h=1} UPDATE t SET a = 1 WHERE TRUE".toList)) = n
 
 example : guessText [("t", "p.d.orders")] "'SELECT * FROM `' || t || \"` WHERE a = 'x'\"" = some "SELECT * FROM `p.d.orders` WHERE a = 'x'" := by decide +kernel
 example : guessText [("t", "orders")] "FORMAT('DELETE FROM %s WHERE n %% 2 = ?', CONCAT('p.', T))" = some "DELETE FROM p.orders WHERE n % 2 = ?" := by decide +kernel
+example : guessText [("n", "-2")] "FORMAT('%d,%d', n, -3) || CAST(-4 AS STRING)" = some "-2,-3-4" := by decide +kernel
 example : guessText [("r.t", "a")] "FORMAT('x_%s_%d', R.t, 3)" = some "x_a_3" := by decide +kernel
 example : guessText [("i", "3")] "'t_' || CAST(i AS STRING)" = some "t_3" := by decide +kernel
 example : String.ofList (unnamed (· == "p") [false] false false (lex "SELECT p , (SELECT DISTINCT p), f(p, p), p AS a, p b, p+1, p FROM t".toList)) =
