@@ -136,6 +136,12 @@ reading_phrase pcSentJobs (jobs : List (List Adapter.Piece)) : "ジョブの並�
 reading_phrase pcViewJobs (jobs : List (List Adapter.Piece)) : "ジョブの並び{jobs}の、ほかのテーブルを書くジョブから、作る文のほかを除いたもの" := Adapter.viewJobs jobs
 reading_phrase pcRunsSent (r : Adapter.Runs) : "{r}のうち、ほかのテーブルを書くジョブと、作る文だけにしたほかのジョブ" := r.each Adapter.sentJobs
 reading_phrase pcRunsView (r : Adapter.Runs) : "{r}の、ほかのテーブルを書くジョブから、作る文のほかを除いたもの" := r.each Adapter.viewJobs
+reading_phrase pcReferences (d : Translate.Done) : "{d}の文が外部キーで指す、テーブルの名前、列の番号、キーの列の型、テーブルの列（分からなければ値なし）の一覧" := d.references
+reading_phrase pcPrimaries (e : Translate.Done) (t : String) : "{e}が残すテーブル{t}の主キーについて、実行の種類ごとに分かること"
+  note "分からなければ値なし。無いと分かっていれば、内側が値なし。" := e.primaries t
+reading_phrase pcKeyFault (ds : List Translate.Done) : "ノード{ds}のどれかの外部キーが、主キーの無いと分かるテーブルか、数か型の違う列を指すときの、断る理由（無ければ値なし）" := Translate.keyFault? ds
+reading_phrase pcReferenceFault (t : String) (cs : List (String × Option Core.SqlType)) (ps : List Int) (ts : List (Option Core.SqlType)) (k : Option (Option (List String))) :
+    "型が{ts}の列の外部キーが、列が{cs}のテーブル{t}の番号{ps}の列を指せない理由（指せれば値なし、主キーについて分かること：{k}）" := Tree.referenceFault? t cs ps ts k
 reading_phrase pcWritersLooked (xs : List Adapter.Writer) (n : Adapter.RawNode) : "{n}の、前後の文が書くほかのテーブルをほかにだれが書くかの記録が、{xs}の文字列を調べたとおりである" := n.Looked xs
 reading_phrase pcReplaceableText (w : String) : "テーブル{w}が前から在れば、置き換えられるものであるという、外部で確認する前提の文" := Translate.replaceableText w
 reading_phrase pcBesideNotes (n : Adapter.RawNode) (s : Tree.Stage) (ss : List Tree.Scope) :

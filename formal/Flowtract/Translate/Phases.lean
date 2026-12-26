@@ -714,7 +714,7 @@ def checkKinds (nodes : List RawNode) : M Unit :=
 The rows of an external input may be other ones for every statement, and the readings then have names of their own (`Translate.Readings`). The metadata of
 BigQuery (`Schema.metadataName`) changes with every table the run makes, so this is what it needs, and nothing is assumed of its rows. Processing that is known by
 a contract only, a program that makes a table (`externalTexts`) or a statement of a script (`Tree.effectNote`), may read it as well: how often and when it reads is not known, and that
-the contract holds for one content the input had during that time is confirmed outside, for metadata as for every table that can change meanwhile. -/
+the contract holds for contents that all it reads had together at one moment of that time is confirmed outside, for metadata as for every table that can change meanwhile. -/
 
 /-- 意味: 型の引数から、書かなくても同じである位取り 0 を除く。例: 10、0 は、10 だけにする。 -/
 def withoutZeroScale : List Nat → List Nat
