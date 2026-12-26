@@ -1,0 +1,112 @@
+{
+    "tables": [
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
+                "name": "customers",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT customer_id, MAX(amount_cents) AS largest_cents\nFROM `flowtract-fixture.raw.orders`\nGROUP BY customer_id\n\n\n",
+            "disabled": false,
+            "postOps": [
+                "\n  ALTER TABLE `flowtract-fixture.mart.customers` ADD PRIMARY KEY (customer_id) NOT ENFORCED\n"
+            ],
+            "fileName": "definitions/mart/customers.sqlx",
+            "actionDescriptor": {
+                "description": "One row per customer, with the largest amount of an order. The declared primary key holds."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "raw",
+                    "name": "orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "customers",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE"
+        },
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
+                "name": "customers_ungrouped",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT customer_id, amount_cents AS largest_cents\nFROM `flowtract-fixture.raw.orders`\n\n\n",
+            "disabled": false,
+            "postOps": [
+                "\n  ALTER TABLE `flowtract-fixture.mart.customers_ungrouped` ADD PRIMARY KEY (customer_id) NOT ENFORCED\n"
+            ],
+            "fileName": "definitions/mart/customers_ungrouped.sqlx",
+            "actionDescriptor": {
+                "description": "Wrong on purpose: the GROUP BY is missing, so that a customer with two orders breaks the declared primary key."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "raw",
+                    "name": "orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "customers_ungrouped",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE"
+        }
+    ],
+    "projectConfig": {
+        "warehouse": "bigquery",
+        "defaultSchema": "staging",
+        "assertionSchema": "assertions",
+        "defaultDatabase": "flowtract-fixture",
+        "defaultLocation": "US"
+    },
+    "graphErrors": {},
+    "declarations": [
+        {
+            "target": {
+                "schema": "raw",
+                "name": "orders",
+                "database": "flowtract-fixture"
+            },
+            "actionDescriptor": {
+                "description": "External input: one row per order (fictional). Every order has a customer."
+            },
+            "fileName": "definitions/sources/raw_orders.sqlx",
+            "canonicalTarget": {
+                "schema": "raw",
+                "name": "orders",
+                "database": "flowtract-fixture"
+            }
+        }
+    ],
+    "dataformCoreVersion": "3.2.1",
+    "targets": [
+        {
+            "schema": "mart",
+            "name": "customers",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "customers_ungrouped",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "raw",
+            "name": "orders",
+            "database": "flowtract-fixture"
+        }
+    ],
+    "jitData": {}
+}
+

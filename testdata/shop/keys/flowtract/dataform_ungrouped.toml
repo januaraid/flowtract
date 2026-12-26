@@ -1,0 +1,16 @@
+# Nothing here is a verification result. One file per final table and framework: `flowtract.toml` is the one the tools
+# read; copy another over it (README.md of ../).
+[catalog]
+title = "Shop: 主キーを宣言する表（検証用の見本）"
+about = "架空のオンラインショップ。Dataform の文が宣言する主キーを、SQL の誤りで破る。"
+roots = ["ShopKeys"]
+lib = ".lake/build/lib/lean"
+src = "."
+schemas = "ShopKeys.inputs"
+
+[verify]
+systems = "ShopKeys.ungroupedSystems"
+evidence = "ShopKeys.DataformUngrouped.evidence"
+specification = ["ShopKeys.Requirements"]
+proofs = ["ShopKeys.DataformUngrouped.Proofs"]
+goals = "ShopKeys.DataformUngrouped.Goals"

@@ -718,7 +718,7 @@ theorem run_proof : Shop.Goals.normalExecution := by
 
 - **パイプラインが主キーか外部キーを宣言するとき。** 正常実行は、書く行がキーを守ることも含む（`docs/translate-guide.md` の、キーの宣言の項）。モデルには、名前が `#keyed` で終わるノードとその前のノードの 2 つが、確認ごとに並ぶ。
   主キーは `Closure.Steps.primaryKey <テーブル> <列の数> <キーの列の位置>`、外部キーは `Closure.Steps.foreignKey <テーブル> <参照先> <列の数> <列> <参照先の列>` が、この 2 つを 1 度に進める。示すのは、行がキーを守ること（`KeyHolds`、`RefHolds`）である。
-  `GROUP BY` の列が重ならないことは `Rel.agg_nodup` が述べる。入力から行をそのまま写す SQL では、入力についての前提（重複と NULL が無い）が要る。増分更新では、実行の前から残る行についての前提も要る。キーを使わないなら、宣言を外せば義務は無くなる。例は `testdata/shop/keys/` にある（Dataform の文と、dbt の契約。キーを破る SQL と、その反例も）。
+  `GROUP BY` の列が重ならないことは `Rel.agg_nodup` が述べる。エラーの有無を問わず、結果の行のキーが入力の行のものであることは `Rel.agg_source`。契約の NOT NULL の検査は `Rel.checked_risks` と `Rel.checked_rows` で通す。入力から行をそのまま写す SQL では、入力についての前提（重複と NULL が無い）が要る。増分更新では、実行の前から残る行についての前提も要る。キーを使わないなら、宣言を外せば義務は無くなる。例は `testdata/shop/keys/` にある（Dataform の文と、dbt の契約。キーを破る SQL と、その反例も）。
 - **モジュールに `program` があるとき**（場合のある証明）。目標は、すべての場合 `p` についての命題で、`program.at p` がその場合のモデルである。
   `intro p` のあと、増分更新のテーブルごとに `p "<テーブル>"` で場合を分けると、それぞれが、場合の無いモデルについての目標になる。テーブル 1 つの作成、更新、全件更新を別々の定理にするには、`Program.postGoal_parts`・`Program.runGoal_parts`（`Flowtract.Verify.CaseParts`）を使う。
   増分更新のテーブルの結果は、モデルの中では `<テーブル>@after` という名前を持つ。もとの名前は、実行の前の内容を指す。

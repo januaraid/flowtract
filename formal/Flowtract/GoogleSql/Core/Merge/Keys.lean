@@ -319,6 +319,25 @@ theorem Rel.agg_nodup {keys : List Expr} {aggs : List AggCall} {q : Rel} (hne : 
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
     simp [len _ (List.fst_mem_of_mem_zipIdx hx), Den.AggSpec.kept, aggSpec]
 
+/-- **A row of GROUP BY has the key of a row it reads.** Unlike `Rel.agg_nodup` it also speaks of a result with an error, as `Rel.checked_risks` asks. -/
+theorem Rel.agg_source {keys : List Expr} {aggs : List AggCall} {q : Rel} (hne : keys ≠ []) {r : Row} (hr : r ∈ ((Rel.agg keys aggs q).den w db ch s o.full).rows) :
+    r.length = keys.length + aggs.length ∧ ∃ r' ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows, r.take keys.length = rowOf (exprsOf w.env o.full keys) r' := by
+  simp only [Rel.den, Den.agg, Den.settle_rows] at hr
+  split at hr
+  · have hk : ∀ t, Den.keptGroups (exprsOf w.env o.full keys) t = Den.groups (rowOf (exprsOf w.env o.full keys)) t := by
+      cases keys with
+      | nil => exact absurd rfl hne
+      | cons k ks => simp [Den.keptGroups, exprsOf]
+    rw [hk, List.map_map] at hr
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
+    obtain ⟨⟨r', h1, h2⟩, -⟩ := Den.mem_groups (List.fst_mem_of_mem_zipIdx hx)
+    have len : x.1.1.length = keys.length := by rw [← h2]; simp [rowOf, exprsOf]
+    refine ⟨by simp [len, Den.AggSpec.kept, aggSpec], r', ?_, by rw [h2, ← len]; simp⟩
+    split at h1
+    · exact h1
+    · cases h1
+  · cases hr
+
 theorem range_cells : ∀ (n : Nat) (r : Row), n ≤ r.length → (List.range n).map (r[·]?) = (r.take n).map some := by
   intro n r h
   refine List.ext_getElem? fun i => ?_

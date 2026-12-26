@@ -3,7 +3,7 @@
 Everything in this directory is the **unmodified output of the official CLIs**, run on the
 fixture projects `../../dataform` and `../../dbt`, for `contracts/` on
 `../../contracts/dataform` and `../../contracts/dbt`, for `history/` on `../../history/dbt`, for `storage/` on `../../storage/dataform`,
-for `views/` on `../../views/dataform`, and for `readings/` on `../../readings/dataform` and `../../readings/dbt`. Nothing was edited afterwards. The
+for `views/` on `../../views/dataform`, for `readings/` on `../../readings/dataform` and `../../readings/dbt`, and for `keys/` on `../../keys/dataform` and `../../keys/dbt`. Nothing was edited afterwards. The
 negative cases that were made by rewriting these files are generated into `../altered/`
 (not committed; listed in `../ALTERED-CASES.md`), never here.
 
@@ -197,3 +197,13 @@ environment above. No model of this project is incremental, so one compile resul
 | --- | --- | --- |
 | `readings/dataform/compile.json` | `dataform compile --json > compile.json` (in a copy of the project; npm offline, from its cache) | 0 |
 | `readings/dbt/creation/` | the stub with `--state none`, then `dbt compile --no-populate-cache --profiles-dir profiles-offline` (in a copy of the project, `S:\dbt`) | 0 |
+
+## keys/
+
+Generated on 2026-12-26 from `../../keys/`, with Dataform CLI and Core 3.2.1, dbt-core 1.12.8 and dbt-bigquery 1.12.5, in the
+environment above. No model of this project is incremental, so one compile result is enough.
+
+| Directory | Command | Exit code |
+| --- | --- | --- |
+| `keys/dataform/compile.json` | `dataform compile --json > compile.json` (in a copy of the project; npm offline, from its cache) | 0 |
+| `keys/dbt/creation/` | the stub with `--state none`, then `dbt compile --no-populate-cache --profiles-dir profiles-offline` (in a copy of the project, `S:\dbt`) | 0 |

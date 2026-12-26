@@ -1,0 +1,14 @@
+name = "shop-keys"
+version = "0.1.0"
+defaultTargets = ["ShopKeys"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# The requirement systems of tables that declare a primary key.
+[[lean_lib]]
+name = "ShopKeys"
+
+# The formal package. In this repository it is the sibling directory; a real project names the
+# released package instead.
+[[require]]
+name = "flowtract-formal"
+path = "../../../../formal"
