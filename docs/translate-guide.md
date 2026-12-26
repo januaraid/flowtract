@@ -461,7 +461,7 @@ FLOAT64 の値を持つ変数と、STRUCT の中に配列を持つ変数は断�
 `EXECUTE IMMEDIATE` も、文字列を計算でき、それがこれらの文なら書ける。変数 1 つへの `INTO` もよい。
 だから、`IF n > 0 THEN INSERT … SELECT DIV(k, n) …; END IF` のように、`IF` でエラーを防ぐ書き方のままで、正常実行を証明できる。
 答えでは、分岐の中の文に `condition` が付く（`runsOnlyIfTrue`: 条件の値を持つテーブル、`otherwiseKeeps`: 実行しないときに残る、文の直前の内容）。どの条件のことかは、ノードの `conditions` が、スクリプトの中の番号で述べる。
-`CREATE`、`DROP`、計算できない文字列の `EXECUTE IMMEDIATE`、契約で扱う `CALL` などは断る（4）。
+`CREATE`、`DROP`、テーブルの列・既定の値・`NOT NULL`・長さを変える `ALTER TABLE`（どれも、`EXECUTE IMMEDIATE` の文字列に書いても同じ。後の文の意味が、通った道で変わるため）、計算できない文字列の `EXECUTE IMMEDIATE`、契約で扱う `CALL` などは断る（4）。
 
 **一方の分岐が必ず `RAISE` に行き着く** `IF` では、この制限が無い。正常に終わる実行では、もう一方の分岐だけが実行されるので、そちらには、`IF` の外と同じ文を書ける。条件がその分岐を選ぶことは、正常実行の証明の対象になる。
 

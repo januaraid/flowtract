@@ -1911,7 +1911,7 @@ def requirements : List Entry := [
           technical := [.list [
             "文ごとに役目（Aim）を記録し、解析の結果を、変数を残したまま読んだ文が、役目のとおりの形であることを計算で確かめる（item_aimed）。",
             "この形の文は、条件の式の結果が TRUE か、FALSE か NULL か、エラーかに応じて、続くか、失敗するか、変数に真偽を入れるかの、求められた結果をどれも許す（permits）。そのために仮定する IS TRUE と NOT の意味は、どの契約を宣言していても成り立つ（truths_declared）。",
-            "分岐の中の文は、書かれたまま解析し、読んだものに、分岐の変数が TRUE のときだけという条件を付ける。変数が TRUE なら、条件の無い文の結果をどれも許す（when_open）。TRUE でなければ、文のどの部分も計算しないので、中のサブクエリも含めて失敗せず、変数とテーブルの内容が残る（SET は set_shut、行を変える文は gated_shut）。分岐の中で値を付けて宣言する変数は、先に NULL にする。",
+            "分岐の中の文は、書かれたまま解析し、読んだものに、分岐の変数が TRUE のときだけという条件を付ける。変数が TRUE なら、条件の無い文の結果をどれも許す（when_open）。TRUE でなければ、文のどの部分も計算しないので、中のサブクエリも含めて失敗せず、変数とテーブルの内容が残る（SET は set_shut、行を変える文は gated_shut）。後の文の読み方を決めるもの（列、既定の値、NOT NULL、長さ、関数、タイムゾーンなど）を変える文は、分岐の中では断る（gated_holds）。分岐の中で値を付けて宣言する変数は、先に NULL にする。",
             "分岐のあるスクリプトの全体については、書かれたとおりの道筋で成功して終わる結果が、書いた文の並びでも許され、失敗しうるなら、並びも失敗しうる（written_permits）。違うのは、条件の変数、通らない分岐で宣言した変数（NULL を持つ）、通らない分岐が書くテーブルの、前と同じ行だけである。"]]
           limits := [.list [
             "向きは、求められた結果が許されることだけである。書いた文が、それより多くの結果を許すことはありうる。IF の値を選ぶ前に、選ばれない側の式がエラーになることを、解析木の意味が許すからである。",
@@ -1922,7 +1922,7 @@ def requirements : List Entry := [
             who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"
             situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
             wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
-        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.Translate.truths_declared, ``Flowtract.GoogleSql.Tree.when_open, ``Flowtract.GoogleSql.Tree.set_shut,
+        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.Translate.truths_declared, ``Flowtract.GoogleSql.Tree.when_open, ``Flowtract.GoogleSql.Tree.gated_holds, ``Flowtract.GoogleSql.Tree.set_shut,
           ``Flowtract.GoogleSql.Tree.written_permits] },
       { title := "1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す",
         description := {
