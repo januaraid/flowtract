@@ -647,8 +647,8 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧ ∀ x ∈ done,
       (∀ t ∈ outerTables f.static.files done,
         (∃ ts, GoogleSql.Tree.current t.table ∈ ts ∧ (x.raw.name, GoogleSql.Tree.openInputNote ts) ∈ d.statementPremises) ∨ (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨
-          (∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure a.1 none = true) ∨
-          ∃ c ∈ splitColumns t, ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure a.1 none = true ∨ a.2.sure a.1 (some c) = true) ∧
+          (∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true) ∨
+          ∃ c ∈ splitColumns t, ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true ∨ a.2.sure (viewColumns done) a.1 (some c) = true) ∧
       (queryOnly x.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (besideTables x.raw tables) x.raw ∧
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (besideTables x.raw tables) x.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw path) 0 before texts z →
@@ -662,16 +662,16 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
       rw [he] at hm
       cases hm
     · refine .inr ((open_inputs_sound hx ht hm).imp id fun h => ?_)
-      have free : ∀ {a}, a ∈ x.visitsTo done (GoogleSql.Tree.current t.table) → a.2.sure a.1 none = false →
-          a ∈ (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure a.1 none := fun ha hn => List.mem_filter.2 ⟨ha, by rw [hn]; rfl⟩
+      have free : ∀ {a}, a ∈ x.visitsTo done (GoogleSql.Tree.current t.table) → a.2.sure (viewColumns done) a.1 none = false →
+          a ∈ (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure (viewColumns done) a.1 none := fun ha hn => List.mem_filter.2 ⟨ha, by rw [hn]; rfl⟩
       rcases Bool.or_eq_true_iff.1 h with h | h
       · refine .inl fun a ha => ?_
-        cases hn : a.2.sure a.1 none with
+        cases hn : a.2.sure (viewColumns done) a.1 none with
         | true => rfl
         | false => rw [List.isEmpty_iff.1 h] at free; cases free ha hn
       · obtain ⟨c, hc, h⟩ := List.any_eq_true.1 h
         refine .inr ⟨c, hc, fun a ha => ?_⟩
-        cases hn : a.2.sure a.1 none with
+        cases hn : a.2.sure (viewColumns done) a.1 none with
         | true => exact .inl rfl
         | false => exact .inr (List.all_eq_true.1 h a (free ha hn))
   · obtain ⟨tables, h1, h2⟩ := hd.scripts hx hq
