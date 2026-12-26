@@ -220,8 +220,8 @@ structure LayoutColumn where
 
 /-- **Which other entries of the project write a table that a node writes beside its own**, by their turn in a run. It only explains readings; no rule rests on it.
 
-意味: ノードが自分のもののほかに書くテーブル `table` を、同じ実行で書くか、書くのとは区別できない所に名前を書いている、プロジェクトのほかの要素の名前。`names` は、そのすべての、初めのいくつか。`before` は、どのモデルよりも先に動くもの。`perhaps` は、そのノードより先に書くかどうかが、
-宣言された依存からは分からないものの、初めのいくつか。宣言された依存で、そのノードが待つノードと、そのノードを待つノードは、含まない。 -/
+意味: ノードが自分のもののほかに書くテーブル `table` を、同じ実行で書くプロジェクトのほかの要素の名前。`names` は、ノードがそのテーブルをほかの要素と分け合うとき（`RawNode.shared`）の、そのすべて。`before` は、どのモデルよりも先に
+書くもの。`perhaps` は、そのノードより先に書くかどうかが分からないもの。実行するもののすべては成果物から分からないもの（`Writer.unclear`）も入る。宣言された依存でそのノードを待つものと、文が変換される閉包のノードは、含まない。 -/
 structure BesideWriters where
   table : String
   names : List String
@@ -320,14 +320,14 @@ structure RawNode where
   /-- 意味: 前後の文が書く、このノードのものでないテーブルのうち、プロジェクトのどのノードも作らず、名前の紛らわしくないもの。変換は、対象のほかに、
   このテーブルへの書き込みを、ノードの文として読む（`besideNodes`）。例: 監査の記録を書くフックの `p.log.audit`。 -/
   beside : List String := []
-  /-- 意味: `beside` のうち、プロジェクトのほかの要素の SQL の文字列にも、読まれるだけとは分からない所に名前のあるもの（`Writer.writes`）。変換は、読むたびに、宣言された列を持つ任意の行が在るとする。 -/
+  /-- 意味: `beside` のうち、プロジェクトのほかの要素の SQL の文字列にも、読まれるだけとは分からない所に名前のあるもの（`Writer.writes`）と、プロジェクトのほかのノードも `beside` に持つもの。変換は、読むたびに、宣言された列を持つ任意の行が在るとする。 -/
   shared : List String := []
   /-- 意味: `beside` のうち、このノードの CREATE OR REPLACE TABLE と、プロジェクトのほかの要素のものとで、書かれた分割とクラスタ化の句が違うもの。 -/
   unlike : List String := []
   /-- 意味: `beside` があるとき、プロジェクトのほかの要素のうち、実行するものが成果物からすべては分からないものの名前。例: Python のモデル。 -/
   unseen : List String := []
-  /-- 意味: `shared` のテーブルごとの、それを書くほかの要素の名前。読み取りの説明に使う（`besideNodes`）。 -/
-  sharedBy : List BesideWriters := []
+  /-- 意味: `beside` のテーブルごとの、それを書くか、無ければ作る要素の名前。このノードも含む。文に名前を挙げるのに使う。 -/
+  sharedBy : List (String × List String) := []
   deriving DecidableEq, Repr
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
