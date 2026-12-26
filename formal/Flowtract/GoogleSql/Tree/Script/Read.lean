@@ -208,7 +208,7 @@ abbrev Taken := String × (Bool × Option String) × List Need
 
 * `fresh` — 文が、テーブルを新しく作った。キーはまだ無い
 * `unsure` — 前から在ったかもしれないので、キーがあるかは分からない
-* `took` — 文が、テーブル `source` を元に LIKE、COPY、CLONE で作った。主キーは、元のものを引き継ぐ。外部キーがあるかは分からない
+* `took` — 文が、テーブル `source` を元に LIKE、COPY、CLONE で作った。主キーも外部キーも、元のものを引き継ぐ
 * `key` — 主キー（名前が「なし」）か、その名前の外部キーが、`columns` に在るか、無いか（`columns` が「なし」）。名前の無い外部キーでは、名前は空の文字列
 * `refers` — 外部キーが、テーブル `to` の、番号が `places` の列を指すこと。`types` は、キーの列の型、`columns` は、文から見えるテーブルなら、その列
 * `touched` — 前の実行のキーが残っているかもしれないときに、文が列 `column` を消すか、名前か型を変えたこと。`absent` は、そのとき無いと分かっていたキーの名前 -/
@@ -231,24 +231,19 @@ def primaryOf? (t : String) : List (String × KeyFact) → Option (Option (List 
     | .key none b => some b
     | .key (some _) _ | .refers .. | .touched .. => primaryOf? t l
 
-/-- 意味: テーブル `t` が、いまの主キーを LIKE、COPY、CLONE で引き継いだ、元のテーブル。スクリプトの中でさらに引き継いだものなら、最初の元。引き継いでいないか、その後に主キーを文が決めたなら「なし」。 -/
-def tookFrom? (t : String) : List (String × KeyFact) → Option String
+/-- 意味: テーブル `t` を LIKE、COPY、CLONE で作ったときの、元のテーブル。スクリプトの中でさらに元があれば、最初のもの。`plain` が真なら、その後に文がキーを加えるか消したテーブルより前へは、たどらない。元が無ければ「なし」。 -/
+def tookFrom? (plain : Bool) (t : String) : List (String × KeyFact) → Option String
   | [] => none
-  | (n, f) :: l => if n ≠ t then tookFrom? t l else match f with
-    | .took s => (tookFrom? s l).or (some s)
-    | .fresh | .unsure | .key none _ => none
-    | .key (some _) _ | .refers .. | .touched .. => tookFrom? t l
+  | (n, f) :: l => if n ≠ t then tookFrom? plain t l else match f with
+    | .took s => (tookFrom? plain s l).or (some s)
+    | .fresh | .unsure => none
+    | .key .. => if plain then none else tookFrom? plain t l
+    | .refers .. | .touched .. => tookFrom? plain t l
 
-/-- 意味: LIKE、COPY、CLONE で作ったテーブルと、その元のうち、元に主キーが無いとは、スクリプトの文から分からないもの。 -/
-def tookKeys : List (String × KeyFact) → List (String × String)
+/-- 意味: 主キーを引き継いだかもしれないか、外部キーを引き継いだかもしれないテーブルの、文が消すか、名前か型を変えた列。テーブル、列、元のテーブル、そのとき無いと分かっていたキーの名前。 -/
+def movedTaken : List (String × KeyFact) → List (String × String × String × List (Option String))
   | [] => []
-  | (n, .took s) :: l => (if primaryOf? s l = some none then [] else [(n, (tookFrom? s l).getD s)]) ++ tookKeys l
-  | _ :: l => tookKeys l
-
-/-- 意味: 主キーを引き継いだかもしれないテーブルの、文が消すか、名前か型を変えた列。テーブル、列、元のテーブル。 -/
-def movedTaken : List (String × KeyFact) → List (String × String × String)
-  | [] => []
-  | (t, .touched c absent) :: l => ((if absent.contains none then none else tookFrom? t l).map fun s => (t, c, s)).toList ++ movedTaken l
+  | (t, .touched c absent) :: l => ((tookFrom? false t l).map fun s => (t, c, s, absent)).toList ++ movedTaken l
   | _ :: l => movedTaken l
 
 /-- 意味: テーブル `t` に、キー `k`（主キーなら「なし」、外部キーならその名前）が在るかどうか。分からなければ「なし」。 -/
@@ -271,18 +266,35 @@ def knowsKeys (t : String) : List (String × KeyFact) → Bool
     | .unsure | .took _ => false
     | .key .. | .refers .. | .touched .. => knowsKeys t l
 
-/-- 意味: テーブル `t` に在ると分かっているキーの、名前と列。`seen` は、もう見たキーの名前。名前の無い外部キーは、どれも挙げる。 -/
+/-- 意味: テーブル `t` のキーが、引き継いだものも含めて、すべて、スクリプトの文から分かること。 -/
+def knowsTaken (t : String) : List (String × KeyFact) → Bool
+  | [] => false
+  | (n, f) :: l => if n ≠ t then knowsTaken t l else match f with
+    | .fresh => true
+    | .unsure => false
+    | .took s => knowsTaken s l
+    | .key .. | .refers .. | .touched .. => knowsTaken t l
+
+/-- BigQuery gives the new table of LIKE, COPY and CLONE the primary key and the foreign keys of the source (observed 2026-12-26).
+
+意味: テーブル `t` に在ると分かっているキーの、名前と列。LIKE、COPY、CLONE で引き継いだものを含む。`seen` は、もう見たキーの名前。名前の無い外部キーは、どれも挙げる。 -/
 def keyedBy (t : String) (seen : List (Option String)) : List (String × KeyFact) → List (Option String × List String)
   | [] => []
   | (n, f) :: l => if n ≠ t then keyedBy t seen l else match f with
     | .fresh | .unsure => []
-    | .took s => if seen.contains none then [] else ((primaryOf? s l).bind id).toList.map (none, ·)
+    | .took s => keyedBy s seen l
     | .key k b => if seen.contains k then keyedBy t seen l else ((b.map (k, ·)).toList ++ keyedBy t (if k = some "" then seen else k :: seen) l)
     | .refers .. | .touched .. => keyedBy t seen l
 
 /-- 意味: テーブル `t` に無いと分かっているキーの名前。 -/
 def absentKeys (t : String) (ks : List (String × KeyFact)) : List (Option String) :=
   (ks.filterMap fun | (n, .key k none) => if n = t then some k else none | _ => none).filter fun k => hasKey? t k ks = some false
+
+/-- 意味: LIKE、COPY、CLONE で作ったテーブルと、その元のうち、元にキーが一つも無いとは、スクリプトの文から分からないもの。 -/
+def tookKeys : List (String × KeyFact) → List (String × String)
+  | [] => []
+  | (n, .took s) :: l => (if knowsTaken s l && (keyedBy s [] l).isEmpty then [] else [(n, (tookFrom? true s l).getD s)]) ++ tookKeys l
+  | _ :: l => tookKeys l
 
 /-- 意味: 列の名前が同じであること。大文字と小文字は区別しない。 -/
 def sameColumn (a b : String) : Bool := LetterCase.letterKey a == LetterCase.letterKey b
@@ -2827,7 +2839,7 @@ def RawTable.source? (c : RawTable) : Option String :=
   | some _ => none
   | none => likeWritten c.1.2.2.2.2.2.1
 
-/-- 意味: CREATE TABLE の文 `c` の後で、キーについて分かっていること。新しく作ったテーブルには、文に書かれた主キーのほかに、キーが無い。LIKE、COPY、CLONE が作ったものは、元の主キーを引き継ぐ。前から在ったかもしれないものでは、分からない。 -/
+/-- 意味: CREATE TABLE の文 `c` の後で、キーについて分かっていること。新しく作ったテーブルには、文に書かれた主キーのほかに、キーが無い。LIKE、COPY、CLONE が作ったものは、元のキーを引き継ぐ。前から在ったかもしれないものでは、分からない。 -/
 def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
   let name := pathName c.1.1.2.1
   let keep := c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS"

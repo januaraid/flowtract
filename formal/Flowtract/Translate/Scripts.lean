@@ -314,8 +314,9 @@ def tableNotFound? (message : String) : Option String :=
 
 意味: ノード `name` の文が、自分のテーブルを、まだ在ると分からない所で読むか変えることを述べる、断る理由の見出し。 -/
 def ownAbsent (name : String) : String :=
-  "a statement that reads or changes " ++ name ++ ", the table of this node itself, where the statements before it do not say that the table is there. An operation that changes its own table in every run has to begin with CREATE TABLE IF NOT EXISTS and the columns: " ++
-    "Flowtract then reads the statements for a run without the table and for a run with it. To declare the table as an input or a dependency does not help"
+  "a statement that reads or changes " ++ name ++ ", the table of this node itself, where the statements before it do not say that the table is there. An operation that changes its own table in every run has to begin with CREATE TABLE IF NOT EXISTS, the columns, and the PARTITION BY and CLUSTER BY that the existing table has: " ++
+    "Flowtract then reads the statements for a run without the table and for a run with it. A statement sent before the query of a node (a dbt pre-hook, pre_operations of Dataform) finds no table in the first run: write it after the query, or into the query. " ++
+    "To declare the table as an input or a dependency does not help"
 
 /-- The text of `SET s = e` for a variable without a written type begins with an IF of Flowtract (`givenText`), so the message of the analyzer speaks of an IF the script does not have.
 
