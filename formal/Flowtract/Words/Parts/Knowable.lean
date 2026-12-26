@@ -19,10 +19,13 @@ reading_phrase knLayoutName (c : Adapter.LayoutColumn) : "{c}の名前" := c.nam
 reading_phrase knLayoutTypes (c : Adapter.LayoutColumn) : "{c}に句が受け付ける型の名前の一覧" := c.types
 reading_phrase knLayoutSplits (c : Adapter.LayoutColumn) : "{c}で、日付か時刻で分割するかどうか" note "整数の範囲で分割するなら偽。クラスタ化の句の列なら値なし。" := c.splits
 reading_phrase knLayoutMk (n : String) (ts : List String) (b : Option Bool) : "名前：{n}、受け付ける型：{ts}、日付か時刻での分割：{b}からなる、句が挙げる列" := Adapter.LayoutColumn.mk n ts b
-reading_phrase knClauses (n : Adapter.RawNode) : "{n}のテーブルを作る文の、列の一覧の後に書かれる、分割とクラスタ化の句と OPTIONS" := n.clauses
-reading_phrase knDbtClauses (e : Adapter.Json) : "dbt のモデル{e}のテーブルかビューを作る文の、分割とクラスタ化の句と OPTIONS" := Adapter.Dbt.clausesOf e
-reading_phrase knDataformClauses (t : Adapter.Json) : "Dataform のテーブル{t}を作る文の、分割とクラスタ化の句と OPTIONS" := Adapter.Dataform.clausesOf t
-reading_phrase knStoredAs (p : Option String) (c : List String) (r : List (String × String)) : "分割の句{p}、クラスタ化の句に書く文字列{c}、OPTIONS の設定の名前と値{r}を、テーブルを作る文に書く形につないだ文字列" := Adapter.storedAs p c r
+reading_phrase knClauses (n : Adapter.RawNode) : "{n}のテーブルを作る文の、列の一覧の後に書かれる、分割とクラスタ化の句" := n.clauses
+reading_phrase knOptions (n : Adapter.RawNode) : "{n}のテーブルかビューを作る文の OPTIONS に書く設定の、名前と値の一覧" := n.options
+reading_phrase knUncompared (m : Proto.Msg) : "答え{m}から、契約と比べるために書き足した設定を除いたもの"
+  note "クエリの列を契約の列と比べるための設定 dbt_query を持つ文では、OPTIONS のうち既定の丸め方のほかを除く。ほかの答えは、そのまま。" := GoogleSql.Tree.uncompared m
+reading_phrase knDbtClauses (e : Adapter.Json) : "dbt のモデル{e}のテーブルを作る文の、分割とクラスタ化の句" := Adapter.Dbt.clausesOf e
+reading_phrase knDataformClauses (t : Adapter.Json) : "Dataform のテーブル{t}を作る文の、分割とクラスタ化の句" := Adapter.Dataform.clausesOf t
+reading_phrase knStoredAs (p : Option String) (c : List String) : "分割の句{p}、クラスタ化の句に書く文字列{c}を、テーブルを作る文に書く形につないだ文字列" := Adapter.storedAs p c
 reading_phrase knParens (n : Adapter.RawNode) : "{n}のテーブルを作る文が、クエリを括弧で囲むかどうか" := n.wrapped
 reading_phrase knWholeText (n : Adapter.RawNode) (q : String) : "クエリ{q}から{n}のテーブルかビューを作る文"
   note "契約の列と主キー、分割とクラスタ化の句、OPTIONS を、設定から書く。ビューも、テーブルを作る文として書く。" := n.wholeText q
@@ -94,14 +97,7 @@ reading_phrase knScanOpen (t : String) (k : Option String) (ws : List (String ×
 reading_phrase knStageOpen (t : String) (k : Option String) (o : Bool) (s : Tree.Stage) :
     "処理{s}のどの実行でも送られる文が、テーブル{t}を、列{k}についての条件なしで読むと分かるかどうか（ノード自身のテーブルかどうか：{o}）" := Tree.Stage.readsOpen t k o s
 reading_phrase knOpenFault (ds : List Translate.Done) : "ノード{ds}のうち、絞り込みを要求するテーブルを、分割の列についての条件なしで読むものと、断る理由（無ければ値なし）" := Translate.openFault? ds
-reading_phrase knContractType (s : String) : "契約に書かれた型{s}の、解析器での名前（表に無ければ値なし）" := Translate.contractType? s
-reading_phrase knOtherType (c : Adapter.ContractColumn) (t : Tree.Ty) : "{c}の型が、クエリの列の型{t}と違うと分かるかどうか" := Translate.otherType c t
-reading_phrase knWrapped (s : Tree.Scan) : "契約の列を選ぶ走査{s}の、選ぶ列の型と、包まれたクエリの列の数" := Translate.wrapped? s
-reading_phrase knContractText (n : String) (v p : Bool) (cs : List Adapter.ContractColumn) (s : Tree.Stage) : "ノード{n}（ビューかどうか：{v}、パイプ構文かどうか：{p}）の処理{s}の列が、契約の列{cs}と違うと分かるときの、断る理由の文（無ければ値なし）" := Translate.contractText? n v p cs s
-reading_phrase knPiped (s : String) : "SQL {s}に、パイプ構文の記号があるかどうか" := Adapter.Dbt.piped s
-reading_phrase knContractFault (ds : List Translate.Done) : "ノード{ds}のうち、クエリの列が契約と違うと分かるものと、断る理由（無ければ値なし）" := Translate.contractFault? ds
 reading_phrase knCompared (n : Adapter.RawNode) : "{n}を作る前に、ツールがクエリの列と比べる契約の列" := n.compared
-reading_phrase knContractNames (e : Adapter.Json) : "dbt の要素{e}の契約の列の名前のうち、クエリがどの列にも付けないと分かるものと、その理由の一覧" := Adapter.Dbt.contractNameProblems e
 reading_phrase knFilterReader (a t : String) : "ノード{a}が、絞り込みを要求するテーブル{t}を読むことについての警告" := Adapter.filterReader a t
 reading_phrase knFilterOn (n : Adapter.RawNode) : "{n}のテーブルが読む問い合わせに絞り込みを要求するときの、分割の列" note "要求しなければ値なし。" := n.filterOn
 reading_noun knFilterOutside : "検証しない問い合わせにも絞り込みが要るという前提の文" := Adapter.filterOutside

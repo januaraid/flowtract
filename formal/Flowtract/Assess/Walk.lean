@@ -432,8 +432,10 @@ of every node.
 * `msg` — そのときの文 -/
 theorem understood_listed {D : Decls} {node sql : String} {m : Msg} {l : List (String × String × String)} {msg : String}
     (h : Translate.understood D node sql m = .error (.stopped (.unsupported (.artifact l)) msg)) :
-    ∀ x ∈ l, x.2.2 ∈ (reasons D sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m))).map (·.describe) ++ outputFaults D sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) := by
+    ∀ x ∈ l, x.2.2 ∈ (reasons D sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m))).map (·.describe) ++ outputFaults D sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) ++
+      (GoogleSql.Tree.dbtReasons sql m).map (·.describe) := by
   unfold Translate.understood at h
+  generalize GoogleSql.Tree.dbtReasons sql m = ds at h ⊢
   generalize GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m) = m at h ⊢
   unfold reasons outputFaults
   cases hread : GoogleSql.Tree.read D.env sql m with
@@ -441,10 +443,10 @@ theorem understood_listed {D : Decls} {node sql : String} {m : Msg} {l : List (S
     simp only [hread] at h ⊢
     refine stop_listed h ?_ ?_
     · intro x hx hk
-      refine List.mem_append_left _ (List.mem_map_of_mem (own_listed ?_ hk))
+      refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem (own_listed ?_ hk)))
       exact List.mem_append_left _ (List.mem_append_left _ hx)
     · intro t ht
-      refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ ?_))
+      refine List.mem_append_left _ (List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ ?_)))
       exact nameFault_listed (by simpa using ht)
   | ok s =>
     simp only [hread] at h ⊢
@@ -453,9 +455,9 @@ theorem understood_listed {D : Decls} {node sql : String} {m : Msg} {l : List (S
       simp only [hc] at h ⊢
       refine stop_listed h ?_ ?_
       · intro x hx hk
-        exact List.mem_append_left _ (List.mem_map_of_mem (own_listed (List.mem_append_left _ hx) hk))
+        exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem (own_listed (List.mem_append_left _ hx) hk)))
       · intro t ht
-        refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_left _ ?_)))
+        refine List.mem_append_left _ (List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_left _ ?_))))
         exact nameFault_listed (by simpa using ht)
     | ok c =>
       obtain ⟨cols, q⟩ := c
@@ -465,7 +467,7 @@ theorem understood_listed {D : Decls} {node sql : String} {m : Msg} {l : List (S
         cases h
         intro x hx
         cases List.mem_singleton.1 hx
-        refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_right _ ?_)))
+        refine List.mem_append_left _ (List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_right _ ?_))))
         unfold Translate.columnFault? at hf
         split at hf
         · rename_i f' hn
@@ -474,7 +476,10 @@ theorem understood_listed {D : Decls} {node sql : String} {m : Msg} {l : List (S
         · obtain ⟨c, hq, rfl⟩ := Option.map_eq_some_iff.1 hf
           exact List.mem_append_right _
             (List.mem_map.2 ⟨c, List.mem_filter.2 ⟨List.mem_of_find?_eq_some hq, by simpa using List.find?_some hq⟩, rfl⟩)
-      · cases h
+      · split at h
+        · cases h
+        · rename_i r rs
+          refine stop_listed h (fun x hx _ => List.mem_append_right _ (List.mem_map_of_mem hx)) (fun _ ht => by cases ht)
 
 end Walk
 

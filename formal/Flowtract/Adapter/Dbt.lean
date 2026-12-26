@@ -863,7 +863,7 @@ def configFields (k : NodeKind) : List Field :=
     { key := "contract", shape := Json.isObj
       cls := if k = .materializedView then .noEffect else .premise [.obj [("alias_types", .bool true), ("enforced", .bool false)],
           .obj [("alias_types", .bool false), ("enforced", .bool false)]]
-        "The columns of the query have the names and the types of the contract; otherwise dbt stops before the table is written. dbt learns them by sending the query once more on its own (WHERE FALSE), and this query ends without an error, also for a view, whose creation itself evaluates nothing."
+        "Before it creates anything, dbt sends the query once more on its own (WHERE FALSE), to compare its columns with the contract, and this query ends without an error, also for a view, whose creation itself evaluates nothing."
       why := if k = .materializedView then "not used: the model is a materialized view"
         else "the table gets the columns in the order of the contract, and a NULL in a column declared not_null makes the run fail" },
     { key := "grants", cls := .premise [.obj []] revokePremise
@@ -2053,26 +2053,6 @@ def contractTextProblems (e : Json) : List (String × String) :=
   ((contractOf e).filter (!nameText ·.name)).map (fun c => ("the name of a column of an enforced contract is not a name", Json.quote c.name)) ++
   ((contractOf e).filter (!typeText ·.dataType)).map fun c => ("the data_type of a column of an enforced contract is not one type: columns." ++ c.name, Json.quote c.dataType)
 
-/-- 意味: SQL に、パイプ構文の `|>` があること。文字列と注釈の中は数えない。 -/
-def piped (sql : String) : Bool :=
-  let ps := GoogleSql.Lex.solid (GoogleSql.Lex.lex sql.toList)
-  (ps.zip (ps.drop 1)).any fun x => x.1.chars == ['|'] && x.2.chars == ['>']
-
-/-- dbt compares the names letter by letter, and a column of a query has the name as the query writes it. So a query that takes no names from elsewhere (`*`) and
-nowhere writes the name in the letters of the contract gives no column of that name.
-
-意味: 強制される契約の列の名前のうち、クエリがどの列にも付けないと分かるもの。クエリに `*`、PIVOT、UNPIVOT、`\\`、パイプの `|>`、`FROM` で始まる問い合わせ、`SELECT AS` のどれかがあれば、名前はほかから
-来うるので、何も言わない。 -/
-def contractNameProblems (e : Json) : List (String × String) :=
-  let ps := GoogleSql.Lex.solid (GoogleSql.Lex.lex ((e.getStr? "compiled_code").getD "").toList)
-  let text (p : GoogleSql.Lex.Piece) := if p.kind == .word then p.upper else String.ofList p.chars
-  let after (as bs : List String) := (ps.zip (ps.drop 1)).any fun x => as.contains (text x.1) && bs.contains (text x.2)
-  if kindOf e == .materializedView || piped ((e.getStr? "compiled_code").getD "") || after ["("] ["FROM"] || after ["ALL", "DISTINCT"] ["FROM"] || after ["SELECT", "ALL", "DISTINCT"] ["AS"] ||
-      ps.head?.any (·.upper == "FROM") || ps.any (fun p => p.chars == ['*'] || p.upper == "PIVOT" || p.upper == "UNPIVOT" || p.chars.contains '\\') then [] else
-    ((contractOf e).filter fun c => let n := c.name.toList.filter (· != '`')
-      !ps.any fun p => p.kind == .word && p.chars == n || p.kind == .name && p.body == n).map
-        fun c => ("the query has no column with the name of a column of the enforced contract, in upper and lower case as there, so that dbt stops", Json.quote c.name)
-
 /-- 意味: `partition_expiration_days` の値のうち、0 より大きい数でも、それだけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
 書き足す文字列でありうる。日付か時刻で分割しないテーブルに書かれた期限も挙げる。BigQuery は、テーブルを作るその文を拒む（2026-12-26 に観察した）。ビューでは、どちらの種類でも送られない。 -/
 def expiryProblems (e : Json) : List (String × String) :=
@@ -2083,17 +2063,15 @@ def expiryProblems (e : Json) : List (String × String) :=
       if (partitionOf e).any (·.dataType != "int64") then [] else
         [("config.partition_expiration_days for a table that config.partition_by does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)]
 
-/-- Before it creates the table or the view, dbt sends `select cast(null as <data_type>) as <name>, …` and compares the columns; for a view the types stand in no other statement.
-BigQuery refuses an unknown type there. The answer to this query is not used, so its columns stand in the analysed statement as one more option, which no tool sends.
+/-- 意味: 強制される契約の列。どれかの名前か型が決まった形でなければ（`contractTextProblems` が断る）、空。 -/
+def plainContract (e : Json) : List ContractColumn :=
+  if (contractOf e).all fun c => nameText c.name && typeText c.dataType then contractOf e else []
 
-意味: 強制される契約の列を比べるために dbt が先に送る問い合わせの列を、解析のために、`OPTIONS` の設定 `dbt_contract` の値として書いたもの。どの種類のツールの文にも無い。列が無ければ空。名前か型が
-決まった形でないもの（`contractTextProblems`）は除く。
+/-- BigQuery refuses an unknown type wherever dbt writes it.
 
-例: `struct(cast(null as int64) as id)`。 -/
-def comparison (e : Json) : List (String × String) :=
-  match if kindOf e == .materializedView then [] else (contractOf e).filter fun c => nameText c.name && typeText c.dataType with
-  | [] => []
-  | cs => [("dbt_contract", "struct(" ++ ", ".intercalate (cs.map fun c => "cast(null as " ++ c.dataType ++ ") as " ++ c.name) ++ ")")]
+意味: dbt が列を比べるかが分からないモデル（`snapshot` と、プログラムがテーブルを作るもの）で、契約に書かれた型だけを解析器に確かめさせるために、解析する文に書き足す設定。 -/
+def typesOnly (e : Json) : List (String × String) :=
+  if (plainContract e).isEmpty then [] else [("dbt_contract_types", contractTypes (plainContract e))]
 
 /-- The expiration of a materialized view with `hours_to_expiration` is a time that dbt computes itself; it is not in this text (`hoursFit` is its rule).
 
@@ -2112,13 +2090,12 @@ def optionsOf (e : Json) : List (String × String) :=
     as "kms_key_name" ((shaped "kms_key_name").map ("'" ++ · ++ "'")) ++
     (if (expiryProblems e).isEmpty && kindOf e != .view && kindOf e != .materializedView then
       as "partition_expiration_days" ((((configOf e).get? "partition_expiration_days").filter (!·.isNull)).map text) else []) ++
-    (["require_partition_filter", "enable_change_history", "enable_refresh", "refresh_interval_minutes", "max_staleness", "expiration_timestamp"].flatMap fun k => as k (shaped k)) ++
-    comparison e
+    (["require_partition_filter", "enable_change_history", "enable_refresh", "refresh_interval_minutes", "max_staleness", "expiration_timestamp"].flatMap fun k => as k (shaped k))
 
-/-- 意味: モデルか `snapshot` のテーブルかビューを作る文の、分割とクラスタ化の句と `OPTIONS`。断られる句（`partitionProblems`、`clusterProblems`）は除く。ビューに書かれるのは `OPTIONS` だけである。 -/
+/-- 意味: モデルか `snapshot` のテーブルかビューを作る文の、分割とクラスタ化の句。断られる句（`partitionProblems`、`clusterProblems`）は除く。ビューには書かれない。 -/
 def clausesOf (e : Json) : String :=
-  if kindOf e == .view then storedAs none [] (optionsOf e)
-  else storedAs (if (partitionProblems e).isEmpty then (partitionOf e).map (·.clause) else none) ((clusterOf e).filter fun s => (clauseColumns s).isSome) (optionsOf e)
+  if kindOf e == .view then ""
+  else storedAs (if (partitionProblems e).isEmpty then (partitionOf e).map (·.clause) else none) ((clusterOf e).filter fun s => (clauseColumns s).isSome)
 
 /-- 意味: 設定に書かれた `partition_expiration_days` の値。書かれていないか null なら空。 -/
 def expirationDays (e : Json) : List Json :=
@@ -2305,7 +2282,7 @@ def overwriteProblems (e : Json) : List (String × String) :=
 
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割と、BigQuery が拒む更新の文（`overwriteProblems`）。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  (hookKeyProblems ctx e ++ keylessProblems ctx e ++ unorderedProblems ctx e) ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
+  (hookKeyProblems ctx e ++ keylessProblems ctx e ++ unorderedProblems ctx e) ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ overwriteProblems e ++ foreignProblems e ++ twiceNamed e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
@@ -2842,9 +2819,10 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
     keys := if kind = .table ∨ kind = .incremental then keysOf e else []
     foreign := if kind = .table ∨ kind = .incremental then foreignOf e else []
-    compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then contractOf e else []
+    compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then plainContract e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
     clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView ∨ kind = .view then clausesOf e else ""
+    options := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView ∨ kind = .view then optionsOf e else []
     wrapped := kind = .table ∨ kind = .incremental
     filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map partitionColumn else none
     expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
@@ -2920,6 +2898,7 @@ def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : 
     expires := if isProgramTable e then expiryOf e else n.expires
     layout := if isProgramTable e then layoutOf e else n.layout
     clauses := if isProgramTable e then (if e.getStr? "language" == some "python" then "" else clausesOf e) else n.clauses
+    options := if isProgramTable e then (if e.getStr? "language" == some "python" then [] else optionsOf e ++ typesOnly e) else n.options
     declaredUnsupported := if isProgramTable e then programReasons ctx inc fr e ++ n.declaredUnsupported else n.declaredUnsupported }
 
 /-- 意味: 要素を読み取ったノードの種別。プログラムが作るテーブルのモデルはテーブル、ほかは `nodeKind`。 -/
@@ -3302,7 +3281,7 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         { query := some q, strategy := (configOf e).getStr? "strategy"
           uniqueKey := DeclaredKey.ofJson ((configOf e).get? "unique_key")
           update := .byStatement, fullRefresh := .never, refresh := none, statement := .snapshot u }
-      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, layout := layoutOf e
+      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, options := optionsOf e ++ typesOnly e, layout := layoutOf e
       declaredUnsupported := snapshotUnsupported ctx inc fr e }
   | code, _ =>
     { name := nameOf "alias" e, kind := .other "snapshot", aliases := [], declaredDeps := (depsOf ctx e).eraseDups
