@@ -26,7 +26,7 @@ import Flowtract.GoogleSql.Tree.Script.Branches
    variable can hold a NULL array. An expression that reads two variables, or a variable beside a subquery, and the conditions of joins and of a MERGE have no
    conversion with such subqueries. There the variable's table is joined to the rows that the expression is computed for
    (`Scope.joinReads`, `Scope.ownRow`, `stmtFields`); it has exactly one row, so that those rows stay what they are.
-   Where there is no FROM, several variables are added to the one row by a projection each (`addVariables`): a join could drop the row in the model.
+   Where there is no FROM, the variables are added to the one row by a projection each (`addVariables`): a join could drop the row in the model.
 2. **The answer is read by rules** (`rawRule`), as that of a query: every field is read or refused, and what was read can be written
    back (`raw_written`). So nothing is dropped silently.
 3. **The raw statement becomes a `Command`** (`RawStmt.commands`): a new row gets one expression for every column of the table.
@@ -503,7 +503,7 @@ def Scope.refsIn (s : Scope) (fields : String × List Val → Bool) (n : Nat) (f
   (fs.map fun x => if fields x then (x.1, (swapV isScan ref x.2 0).1) else x, vars)
 
 /-- 意味: 走査の 1 つの式の組が、変数を 2 つ以上読むか、変数とサブクエリを並べて使うとき、変数のテーブルを入力に結合する。結合の条件では、1 つでも
-結合する。FROM の無い式が 2 つ以上の変数を読むときは、結合せずに、値を 1 つずつ足す（`addVariables`）。 -/
+結合する。FROM の無い式では、結合せずに、値を 1 つずつ足す（`addVariables`）。同じ変数を 2 か所で読むときも同じである。 -/
 def Scope.joinReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
   match m, rowFields m.type with
   | .mk t fs, some (exprs, input) =>
@@ -511,7 +511,7 @@ def Scope.joinReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
     let many := t == "googlesql.ResolvedJoinScanProto" || 2 ≤ s.load ((fs.filter fun x => exprs.contains x.1).flatMap (·.2))
     match r.2, oneMsg m input with
     | _ :: _, some scan =>
-      if many && 2 ≤ r.2.length && (oneMsg scan "resolved_single_row_scan_node").isSome then
+      if many && (oneMsg scan "resolved_single_row_scan_node").isSome then
         (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (addVariables scan r.2 (n + r.2.length))]) else x), n + 2 * r.2.length)
       else if many then (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (withVariables scan r.2)]) else x), n + r.2.length) else (m, n)
     | _, _ => (m, n)

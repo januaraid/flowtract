@@ -125,7 +125,7 @@ reading_phrase srdRefsIn (s : Tree.Scope) (f : String × List Proto.Val → Bool
   note "走査の中にある式は置き換えない。" := s.refsIn f n fs
 reading_phrase srdJoinReads (s : Tree.Scope) (n : Nat) (m : Proto.Msg) :
     "走査{m}の式が{s}の変数を並べて読むとき、変数のテーブルを走査の入力に結合したものと、次に使う列の番号（最初に使う番号：{n}）"
-  note "結合の条件では変数を 1 か所でも読むとき、ほかの式では変数を 2 か所以上で読むか副問い合わせと並べて読むときに結合する。同じ変数を 2 か所で読むときも含む。それ以外は元のまま。" := s.joinReads n m
+  note "結合の条件では変数を 1 か所でも読むとき、ほかの式では変数を 2 か所以上で読むか副問い合わせと並べて読むときに結合する。同じ変数を 2 か所で読むときも含む。FROM の無い式では、結合せずに値を 1 つずつ足す。それ以外は元のまま。" := s.joinReads n m
 reading_phrase srdOwnRow (s : Tree.Scope) (n : Nat) (m : Proto.Msg) :
     "式{m}が{s}の変数を 2 か所以上で読むか、副問い合わせと並べて読むとき、その式を 1 行の副問い合わせに包んだもの（出力の列の番号：{n}、そうでなければ値なし）" note "式の値は変わらない。式の型が答えから分からないときも、値なし。" := s.ownRow n m
 reading_phrase srdOwnRows (s : Tree.Scope) (n : Nat) (m : Proto.Msg) :

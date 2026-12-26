@@ -8,15 +8,17 @@ A loop of a script (`WHILE`, `LOOP`, `REPEAT`, `FOR`) is delivered statement by 
 last one, stands a statement that fails unless the condition is what the unrolling took it to be. A variable is a table with one row and one column, and `SET`
 writes the next such table. The lemmas say of each of these statements what a proof needs, so that a turn takes a few lines:
 
-* `Rel.Reads db q vs` — `q` is the row of the variables an expression reads, any number of them, and `vs` are their values: `.one h` for one variable,
-  `.next (.next .none h₁) h₂` for two (`WHILE i < n`), in the order of the columns.
-* `Rel.checked e V` checks a condition on one variable, `Rel.checkedRow e q` one on several. `Rel.checked_risks`, `Rel.checkedRow_risks`: it does not fail
-  where the condition is TRUE for the values.
-* `Rel.next e q` — `SET x = e`, where `e` reads the variables of `q`. `Rel.next_risks`, `Rel.next_rows`: the new value.
+* `Rel.Reads db q vs` — `q` is the row of the variables an expression reads, any number of them, and `vs` are their values: `.one h` where the expression
+  reads a variable at one place only; else `.next .none h` for one variable (`i < 6 - i`) and `.next (.next .none h₁) h₂` for two (`i < n`), in the order of
+  the columns.
+* An expression that reads variables at two or more places is a subquery of its own in the plan. So there are two forms of each statement: `Rel.checked e V`
+  and `Rel.checkedRow e q` check a condition, `Rel.next e q` and `Rel.nextRow e q` are `SET x = e`. The second is the one for two or more places.
+* `Rel.checked_risks`, `Rel.checkedRow_risks`: the check does not fail where the condition is TRUE for the values. `Rel.next_risks`, `Rel.nextRow_risks`:
+  SET does not fail; `Rel.next_rows`, `Rel.nextRow_rows`: the new value.
 * `Rel.variable_rows` — the rows of a statement that reads a variable: each input row with the value beside it.
 
 A query is evaluated on rows that "do not exist yet", so an expression over the variables is also met without some of the values: the cell `none`.
-`metCells vs` lists these rows, the full one included.
+`metCells vs` lists these rows, the full one included. `met_cells` goes through them where the values are written out.
 
 Not covered: a condition with a subquery on a table of the user, and variables beside the rows of a table where a condition or a join above can drop them.
 -/
@@ -157,17 +159,21 @@ abbrev Rel.checks (q : Rel) : Rel :=
   .project [.col 2] (.project [.col 0, .col 1, .col 2] (.apply .scalar 2 .twoRows
     (.project [.col 0, .ite (.col 0) (.lit .bool (some (.bool false))) (.lit .bool (some (.bool true)))] q)))
 
-/-- The statement that checks the condition `e` on the one variable `V`. -/
+/-- **The value of `e` as a subquery of its own**: the form of an expression that reads variables at two or more places, be it one variable or several.
+`q` puts the variables beside each other. -/
+abbrev Rel.ownRow (e : Expr) (q : Rel) : Rel := .project [.col 0] (.apply .scalar 0 (.project [e] q) (.values [] [[]]))
+
+/-- The statement that checks the condition `e`, which reads the one variable `V` at one place. -/
 abbrev Rel.checked (e : Expr) (V : String) : Rel := .checks (.project [e] (.variable V))
 
-/-- The statement that checks the condition `e` on several variables, which `q` puts beside each other: the condition is a subquery of its own. -/
-abbrev Rel.checkedRow (e : Expr) (q : Rel) : Rel := .checks (.project [.col 0] (.apply .scalar 0 (.project [e] q) (.values [] [[]])))
+/-- The statement that checks the condition `e`, which reads variables at two or more places; `q` puts them beside each other. -/
+abbrev Rel.checkedRow (e : Expr) (q : Rel) : Rel := .checks (.ownRow e q)
 
 /-- 題名: 条件を確かめる文は、条件の値が、どこでも TRUE か、まだ無いかなら、失敗しない -/
-theorem Rel.checks_risks {D : Decls} {c : Cells} (hs : s.above = false) (hq : ∀ {ch : Choice} {s : Site}, q.Risks D w db ch s c)
+theorem Rel.checks_risks {D : Decls} {c : Cells} (hs : s.above = false) (hq : ∀ {ch : Choice} {s : Site}, s.above = false → q.Risks D w db ch s c)
     (h : ∀ {ch : Choice} {s : Site}, s.above = false → ∀ x ∈ (q.den w db ch s c).reach, x = [some (some (.bool true))] ∨ x = [none]) :
     (Rel.checks q).Risks D w db ch s c := by
-  refine ⟨⟨⟨⟨hq, exprsSafe_static (by decide)⟩, Rel.quiet_risks _ (by decide) _ _ _, fun _ _ hw => absurd hw (by decide),
+  refine ⟨⟨⟨⟨hq (by simpa using hs), exprsSafe_static (by decide)⟩, Rel.quiet_risks _ (by decide) _ _ _, fun _ _ hw => absurd hw (by decide),
     fun i c hc => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun _ _ _ => ?_⟩⟩, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩
   obtain ⟨c₁, h1, rfl⟩ := Rel.project_reach hc
   have cell := h (by simpa using hs) _ h1
@@ -179,31 +185,74 @@ theorem Rel.checks_risks {D : Decls} {c : Cells} (hs : s.above = false) (hq : �
     rcases cell with rfl | rfl <;> exact Bool.false_ne_true
   exact Nat.le_trans (Nat.le_of_eq (congrArg List.length (e _ _))) (Nat.zero_le _)
 
-/-- 題名: 1 つの変数についてのループの条件を確かめる文は、変数の値について条件が TRUE なら失敗しない
+/-- 題名: 変数を 2 か所以上で読む式の値を求めることは、`metCells` のどの行についても式が失敗しなければ、失敗しない -/
+theorem Rel.ownRow_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = false) (hq : Rel.Reads db q vs)
+    (h : ∀ o, ∀ x ∈ metCells vs, (e.eval w.env o x).errs = []) : (Rel.ownRow e q).Risks D w db ch s c := by
+  have few : ∀ {ch : Choice} {s : Site} {o : Cells}, ((Rel.project [e] q).den w db ch s o).ok = true → ((Rel.project [e] q).den w db ch s o).rows.length ≤ 1 := by
+    intro ch s o hk
+    obtain ⟨k1, k2⟩ := Den.project_ok (show (Den.project _ _ _).ok = true from hk)
+    have k2 : ((Rel.project [e] q).den w db ch s o).rows = _ := k2
+    rw [k2, hq.rows_of_ok k1]; exact Nat.le_refl 1
+  have risk : ∀ {ch : Choice} {s : Site} {o : Cells}, s.above = false → (Rel.project [e] q).Risks D w db ch s o := by
+    intro ch s o hs
+    refine ⟨hq.risks, fun x hx _ c' hc => ?_⟩
+    obtain rfl := List.mem_singleton.1 hx
+    rw [h _ _ (hq.reach (by simpa using hs) hc)]; exact nofun
+  exact ⟨⟨trivial, risk (by simpa using hs), fun _ _ _ h => few h, fun _ _ _ => ⟨risk (by simpa using hs), fun _ _ h => few h⟩⟩, exprsSafe_static (by decide)⟩
+
+private theorem own_val {e : Expr} (hq : Rel.Reads db q vs) {r : Row} (h : (Den.subVal .scalar ((Rel.project [e] q).den w db ch s r.full)).errs = []) :
+    (Den.subVal .scalar ((Rel.project [e] q).den w db ch s r.full)).val = (e.eval w.env r.full (Row.full vs)).val := by
+  have good := (Rel.project [e] q).den_good w db ch s r
+  cases hk : ((Rel.project [e] q).den w db ch s r.full).ok
+  · simp only [Den.subVal, hk, Bool.not_false, ↓reduceIte] at h
+    rw [good h] at hk; cases hk
+  · obtain ⟨k1, k2⟩ := Den.project_ok (show (Den.project _ _ _).ok = true from hk)
+    have k2 : ((Rel.project [e] q).den w db ch s r.full).rows = _ := k2
+    rw [hq.rows_of_ok k1] at k2
+    simp only [Den.subVal, hk, k2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.map_nil, rowOf, exprsOf, List.headD_cons]
+
+/-- 題名: 変数を 2 か所以上で読む式の値は、結果があれば、変数の値について式が求めた値の 1 行である -/
+theorem Rel.ownRow_rows {e : Expr} (hq : Rel.Reads db q vs) (h : ((Rel.ownRow e q).den w db ch s (Row.full [])).errs = []) :
+    ((Rel.ownRow e q).den w db ch s (Row.full [])).rows = [[(e.eval w.env (Row.full []) (Row.full vs)).val]] := by
+  obtain ⟨h1, r1⟩ := Rel.project_rows (o := []) h
+  obtain ⟨-, h2, r2⟩ := Rel.apply_rows (o := []) h1
+  have hv := own_val hq (h2 ([], 0) (List.mem_singleton.2 rfl))
+  rw [r1, r2]
+  exact congrArg (fun a => [[a]]) hv
+
+/-- `metCells` row by row, for values that are written out: closes `∀ x ∈ metCells vs, …` where every row computes. -/
+macro "met_cells" : tactic => `(tactic| (
+  simp only [metCells, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append, List.nil_append, List.forall_mem_cons]
+  repeat' apply And.intro
+  all_goals first | exact rfl | exact .inl rfl | exact .inr rfl | exact nofun))
+
+/-- 題名: 変数を 1 か所で読むループの条件を確かめる文は、変数の値について条件が TRUE なら失敗しない
 
 変数:
 * `hs` — 上に、行を落としうる条件や結合が無いこと。ノードの計画そのものについては `rfl`
 * `h1` — 変数の値について、条件が TRUE であること。具体的な値なら `rfl`
-* `h0` — 値の無い行について、条件が TRUE か、値を持たないこと。`.inl rfl` か `.inr rfl` -/
-theorem Rel.checked_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = false) (hV : db V = some [[v]]) (st : e.static = true)
+* `h0` — `metCells` のどの行（値がある行と、まだ無い行）についても、条件の計算が失敗せず、値が TRUE か、まだ無いこと。具体的な値なら `by met_cells` -/
+theorem Rel.checked_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = false) (hV : db V = some [[v]])
     (h1 : (e.eval w.env c [some v]).cell = some (some (.bool true)))
-    (h0 : (e.eval w.env c [none]).cell = some (some (.bool true)) ∨ (e.eval w.env c [none]).cell = none) : (Rel.checked e V).Risks D w db ch s c :=
-  Rel.checks_risks hs ⟨(Rel.Reads.one hV).risks, exprsSafe_static (by simp [st])⟩ fun hs x hx => by
-    obtain ⟨y, hy, rfl⟩ := Rel.project_reach hx
-    rcases Rel.variable_alone_reach hV (by simpa using hs) hy with rfl | rfl
-    · exact h0.imp (congrArg fun a => [a]) (congrArg fun a => [a])
-    · exact .inl (congrArg (fun a => [a]) h1)
+    (h0 : ∀ x ∈ metCells [v], (e.eval w.env c x).errs = [] ∧ ((e.eval w.env c x).cell = some (some (.bool true)) ∨ (e.eval w.env c x).cell = none)) :
+    (Rel.checked e V).Risks D w db ch s c := by
+  refine Rel.checks_risks hs (fun hs => ⟨(Rel.Reads.one hV).risks, fun x hx _ c' hc => ?_⟩) fun hs x hx => ?_
+  · obtain rfl := List.mem_singleton.1 hx
+    rw [(h0 _ ((Rel.Reads.one hV).reach (by simpa using hs) hc)).1]; exact nofun
+  · obtain ⟨y, hy, rfl⟩ := Rel.project_reach hx
+    exact (h0 _ ((Rel.Reads.one hV).reach (by simpa using hs) hy)).2.imp (congrArg fun a => [a]) (congrArg fun a => [a])
 
-/-- 題名: いくつかの変数についてのループの条件を確かめる文は、変数の値について条件が TRUE なら失敗しない
+/-- 題名: 変数を 2 か所以上で読むループの条件を確かめる文は、変数の値について条件が TRUE なら失敗しない
 
 変数:
 * `hs` — 上に、行を落としうる条件や結合が無いこと。ノードの計画そのものについては `rfl`
-* `hq` — 変数とその値。例: `.next (.next .none hi) hn`
+* `hq` — 変数とその値。例: `.next (.next .none hi) hn`。1 つの変数を 2 か所で読むなら `.next .none hi`
 * `h1` — 変数の値について、条件が TRUE であること。具体的な値なら `fun _ => rfl`
-* `h0` — 一部の値がまだ無い行について、条件が TRUE か、値を持たないこと。具体的な値なら `fun _ => by decide +revert` か、`metCells` を展開して場合ごとに示す -/
-theorem Rel.checkedRow_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = false) (hq : Rel.Reads db q vs) (st : e.static = true)
+* `h0` — `metCells` のどの行（値がすべてある行と、一部がまだ無い行）についても、条件の計算が失敗せず、値が TRUE か、まだ無いこと。具体的な値なら
+  `fun _ => by met_cells` -/
+theorem Rel.checkedRow_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = false) (hq : Rel.Reads db q vs)
     (h1 : ∀ o, (e.eval w.env o (Row.full vs)).cell = some (some (.bool true)))
-    (h0 : ∀ o, ∀ x ∈ metCells vs, (e.eval w.env o x).cell = some (some (.bool true)) ∨ (e.eval w.env o x).cell = none) :
+    (h0 : ∀ o, ∀ x ∈ metCells vs, (e.eval w.env o x).errs = [] ∧ ((e.eval w.env o x).cell = some (some (.bool true)) ∨ (e.eval w.env o x).cell = none)) :
     (Rel.checkedRow e q).Risks D w db ch s c := by
   have one : ∀ {ch : Choice} {s : Site} {o : Cells}, (Den.subVal .scalar ((Rel.project [e] q).den w db ch s o)).ok = true →
       (Den.subVal .scalar ((Rel.project [e] q).den w db ch s o)).val = some (.bool true) := by
@@ -219,20 +268,14 @@ theorem Rel.checkedRow_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = 
       · simp only [Den.subVal, hk, k2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.map_nil, rowOf, exprsOf, List.headD_cons]
         exact Option.some.inj hv
       · cases hv
-  have few : ∀ {ch : Choice} {s : Site} {o : Cells}, ((Rel.project [e] q).den w db ch s o).ok = true → ((Rel.project [e] q).den w db ch s o).rows.length ≤ 1 := by
-    intro ch s o hk
-    obtain ⟨k1, k2⟩ := Den.project_ok (show (Den.project _ _ _).ok = true from hk)
-    have k2 : ((Rel.project [e] q).den w db ch s o).rows = _ := k2
-    rw [k2, hq.rows_of_ok k1]; exact Nat.le_refl 1
   have more : ∀ {ch : Choice} {s : Site} {o : Cells} {x : Cell}, s.above = false → x ∈ Den.subMore .scalar ((Rel.project [e] q).den w db ch s o) →
       x = some (some (.bool true)) ∨ x = none := by
     intro ch s o x hs hx
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
     obtain ⟨z, hz, rfl⟩ := Rel.project_reach hy
-    exact h0 o z (hq.reach (by simpa using hs) hz)
+    exact (h0 o z (hq.reach (by simpa using hs) hz)).2
   have still : (Rel.project [e] q).dropsIn = false := hq.still.2
-  have risk : ∀ {ch : Choice} {s : Site} {o : Cells}, (Rel.project [e] q).Risks D w db ch s o := ⟨hq.risks, exprsSafe_static (by simp [st])⟩
-  refine Rel.checks_risks hs ⟨⟨trivial, risk, fun _ _ _ h => few h, fun _ _ _ => ⟨risk, fun _ _ h => few h⟩⟩, exprsSafe_static (by decide)⟩ fun {ch s} hs x hx => ?_
+  refine Rel.checks_risks hs (fun hs => Rel.ownRow_risks hs hq fun o x hx => (h0 o x hx).1) fun {ch s} hs x hx => ?_
   obtain ⟨y, hy, rfl⟩ := Rel.project_reach hx
   have hs' : (s.at 0).above = false := by simpa using hs
   simp only [Rel.den, Den.apply] at hy
@@ -268,8 +311,11 @@ theorem Rel.checkedRow_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = 
 
 /-! ## The statement that changes a variable -/
 
-/-- `SET x = e`, where `e` reads the variables of `q` (`Rel.variable V` for one). -/
+/-- `SET x = e`, where `e` reads the variables of `q` at one place only (`q` is `Rel.variable V`). -/
 abbrev Rel.next (e : Expr) (q : Rel) : Rel := .project [.col 0] (.project [e] q)
+
+/-- `SET x = e`, where `e` reads variables at two or more places (`SET s = s + i`, `SET i = i + i`); `q` puts them beside each other. -/
+abbrev Rel.nextRow (e : Expr) (q : Rel) : Rel := .project [.col 0] (.ownRow e q)
 
 /-- 題名: 変数を変える文は、変数の値と、一部の値がまだ無い行について式が失敗しなければ、失敗しない
 
@@ -289,6 +335,23 @@ theorem Rel.next_rows {e : Expr} (hq : Rel.Reads db q vs) (h : ((Rel.next e q).d
   obtain ⟨h1, r1⟩ := Rel.project_rows (o := []) h
   obtain ⟨h2, r2⟩ := Rel.project_rows (o := []) h1
   rw [r1, r2, hq.rows_of_ok (q.den_good w db _ _ [] h2)]
+  rfl
+
+/-- 題名: 変数を 2 か所以上で読む式で変数を変える文は、`metCells` のどの行についても式が失敗しなければ、失敗しない
+
+変数:
+* `hs` — 上に、行を落としうる条件や結合が無いこと。ノードの計画そのものについては `rfl`
+* `hq` — 式が読む変数とその値。`SET s = s + i` なら `.next (.next .none hs) hi`、`SET i = i + i` なら `.next .none hi`
+* `h` — 式が、`metCells` のどの行（値がすべてある行と、一部がまだ無い行）についても失敗しないこと。具体的な値なら `fun _ => by met_cells` -/
+theorem Rel.nextRow_risks {D : Decls} {e : Expr} {c : Cells} (hs : s.above = false) (hq : Rel.Reads db q vs)
+    (h : ∀ o, ∀ x ∈ metCells vs, (e.eval w.env o x).errs = []) : (Rel.nextRow e q).Risks D w db ch s c :=
+  ⟨Rel.ownRow_risks (by simpa using hs) hq h, exprsSafe_static (by decide)⟩
+
+/-- 題名: 変数を 2 か所以上で読む式で変数を変えた後の値は、変える前の値について式が求めた値である -/
+theorem Rel.nextRow_rows {e : Expr} (hq : Rel.Reads db q vs) (h : ((Rel.nextRow e q).den w db ch s (Row.full [])).errs = []) :
+    ((Rel.nextRow e q).den w db ch s (Row.full [])).rows = [[(e.eval w.env (Row.full []) (Row.full vs)).val]] := by
+  obtain ⟨h1, r1⟩ := Rel.project_rows (o := []) h
+  rw [r1, Rel.ownRow_rows hq h1]
   rfl
 
 end Flowtract.GoogleSql.Core
