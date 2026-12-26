@@ -857,6 +857,11 @@ formal model. What it rests on and does not establish:
   same way, without an observation); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
   (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
   (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
+* **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits
+  after its point, a NUMERIC with more digits than fit and a negative exponent). A constant that is one text or one number is accepted only with the value the model reads
+  from the same characters; in an array, a STRUCT or a cast of a cast the value is not compared, and only forms are accepted that both are taken to read alike
+  (`GoogleSql.Tree.read_folded`, `GoogleSql.Tree.Folds.alike`). Trusted: that list of forms; that the model reads a text as BigQuery does; and what the analyzer computes from a value that is
+  no text, a FLOAT64 written as a STRING among them.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
