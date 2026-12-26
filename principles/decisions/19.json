@@ -3429,8 +3429,8 @@
   },
   {
    "id": "D19-35",
-   "title": "強制されないキーの宣言からは、何も結論しない",
-   "choice": "主キーと外部キーの宣言から、一意性も参照の一致も結論しない。証明には使えない。検証するノード自身がキーを宣言する文か、強制される dbt の契約のキーがあれば、行がキーに反しないことを、外で確認するか、要件として証明するものとして挙げる。参照先に主キーがあると分からなければ、それも挙げる。",
+   "title": "強制されないキーを、保証の前提として示す",
+   "choice": "主キーと外部キーの宣言から、一意性も参照の一致も結論しない。行がキーに反しないことを、保証の前提として報告に示す。パイプライン自身が作るデータについては、キーを満たすこと自体を証明義務とし、外部の入力に由来するものと区別する。証明義務にする方法は実装者が決める。試作中で、df2f904d にはまだ無い。それまでは、パイプラインが作るデータのキーも、外で確認するか、要件として証明するものとして挙げる。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -3462,7 +3462,7 @@
     },
     "asksKnowable": {
      "is": false,
-     "why": "行がキーに反しないかは、多くは入力のデータによる。SQL と前提から言えるときは、要件として証明できると、前提の文が述べる。ただし、証明しても、この項目は報告に残る"
+     "why": "方針では、パイプラインが作るデータのキーは証明義務であり、外で確認する前提にはしない。df2f904d では、まだ前提として挙げている。外部の入力の行は、成果物からは分からない"
     },
     "removesFeature": {
      "is": false,
@@ -3481,12 +3481,12 @@
      "why": "一意性を示したとは述べない"
     },
     "againstDecision": {
-     "is": true,
-     "why": "宣言があるという理由だけで個別の確認事項を増やさない、という 13 回目の指示の決定の例外になる。決定は、反するデータの危険を信頼境界に書くものとしている"
+     "is": false,
+     "why": "宣言があるという理由だけで個別の確認事項を増やさない、という 13 回目の指示の決定を、2026-12-26 の決定がこの点について変えた"
     },
     "covered": {
-     "is": false,
-     "why": "該当しない"
+     "is": true,
+     "why": "前提として示すことと、パイプラインが作るデータについては証明義務とすることを、オーナーが 2026-12-26 に決めた"
     },
     "determined": {
      "is": false,
@@ -3498,7 +3498,7 @@
     },
     "differs": {
      "is": true,
-     "why": "決定のとおりにする案では、報告に項目を加えず、信頼境界にだけ書く"
+     "why": "前の決定のとおりにする案では、報告に項目を加えず、信頼境界にだけ書く"
     },
     "userRisk": {
      "is": false,
@@ -3540,6 +3540,23 @@
    ],
    "paths": [
     "formal/Flowtract/GoogleSql/Settings.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "主キーと外部キーの宣言は、実行の結果に影響しうる。行がキーに反しないことを、保証の前提として報告に示すことを承認した。"
+    },
+    {
+     "for": "narrowsRange",
+     "file": "docs/completion-plan.md",
+     "quote": "主キーと外部キーの宣言は、実行の結果に影響しうる。行がキーに反しないことを、保証の前提として報告に示すことを承認した。"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "主キーと外部キーの宣言は、実行の結果に影響しうる。行がキーに反しないことを、保証の前提として報告に示すことを承認した。"
+    }
    ]
   },
   {
@@ -3681,7 +3698,7 @@
   {
    "id": "D19-38",
    "title": "列の制約を、書く行についてだけ確かめる",
-   "choice": "列の NOT NULL、長さ、桁数に合わないことによる失敗は、テーブルに書く行についてだけ起こりうるものとする。WHERE、結合、HAVING、QUALIFY、MERGE の条件、LIMIT が除く行については、数えない。",
+   "choice": "列の NOT NULL、長さ、桁数に合わないことによる失敗は、テーブルに書く行についてだけ起こりうるものとする。WHERE、結合、HAVING、QUALIFY、MERGE の条件、LIMIT が除く行については、数えない。クエリの式と、文が自分で行う型の変換の失敗は、これまでどおり、除かれる行でも起こりうるものとする。クエリの行の列が変換に分からないときも、前の扱いを保つ。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -3693,7 +3710,7 @@
     },
     "overclaims": {
      "is": false,
-     "why": "有限個の観察だと書く。この判断の実装は、73e705e6 にはまだ無い"
+     "why": "有限個の観察だと、信頼境界の文に書いた"
     },
     "againstDecision": {
      "is": false,
@@ -3734,7 +3751,11 @@
     "mechanism",
     "progress"
    ],
-   "paths": []
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/Settled.lean",
+    "formal/Flowtract/GoogleSql/Tree/Script/*",
+    "formal/Flowtract/TrustBoundary.lean"
+   ]
   },
   {
    "id": "D19-39",
@@ -3974,6 +3995,189 @@
     "who": "この記録を書いた AI（実装した AI とは別の作業者だが、独立したレビューではない）",
     "how": "基準と 73e705e6 の文を機械で取り出して比べた。終了コードの項は同じで、理由と見出しの項に引数 misread i o が加わっただけである"
    }
+  },
+  {
+   "id": "D19-42",
+   "title": "診断で、ビューの前後の文を、ビューの名前で示す",
+   "choice": "assess は、ビューの前後の文だけを持つノードを、利用者のテーブルとして数えず、その障壁をビューの行に加える。そのために、すべてのノードが報告に在ることを述べる 3 つの定理は、ノード自身の名前か、ビューの名前で在ることを述べる形になった。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "文としては弱くなったが、名前が変わるのは Flowtract が作るノードだけである。その障壁がビューの行に残ることを、定理 joinSent_keeps が述べる"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "診断の表示の選択である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Assess/*"
+   ],
+   "covers": [
+    "statement changed: REQ-52: Flowtract.Assess.all_nodes_reported",
+    "statement changed: REQ-52: Flowtract.Assess.below_listed",
+    "statement changed: REQ-52: Flowtract.Assess.every_node_reported"
+   ],
+   "compared": {
+    "who": "この記録を書いた AI（実装した AI とは別の作業者だが、独立したレビューではない）",
+    "how": "73e705e6 と bb91304a の文を機械で取り出して比べた。「名前が報告に在る」が、「自身の名前か、sentFor の示すビューの名前で在る」に、below の組の名前が shown の示す名前に変わった。ほかの項は同じである"
+   }
+  },
+  {
+   "id": "D19-43",
+   "title": "見つけたままにするテーブルは、置き換えるノードの前提で、分割の一致に代える",
+   "choice": "前後の文が CREATE TABLE IF NOT EXISTS だけを書き、始まるときに在ったテーブルをそのまま残すノードについては、そのテーブルの分割とクラスタ化が、置き換えるノードの求めるものと同じだとは確かめない。代わりに、置き換えるノードの前提に、同じであることが挙がっていることを確かめる。定理 step_replaced の結論は、一致か、この前提のどちらか、になった。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "定理の文は弱くなったが、弱くなったのは、以前は断っていた形についてだけである。その形では、一致することが前提として報告に出る。この定理は、公開した版には無かった"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "対応する形を広げる方法の選択である。テーブルは外で作られたもので、作り方は成果物から分からない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "前提の文は、前から在るかもしれないテーブルを置き換えるノードに、以前から挙げていたものである。新しい前提は加えていない"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "違うと分かる形は、これまでどおり断る"
+    },
+    "madeOutside": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsStated": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsReported": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "asksKnowable": {
+     "is": false,
+     "why": "テーブルは実行の前から在るもので、その分割は成果物からは分からない"
+    }
+   },
+   "untouched": [
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Translate/*"
+   ]
   }
  ]
 }

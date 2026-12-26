@@ -540,11 +540,18 @@ def unescaped (bytes : Bool) : List Char → Option (List Char)
   | ['\\'] => none
   | c :: r => (unescaped bytes r).map (c :: ·)
 
-/-- 意味: 引用符で囲んだ部分が表す文字の並び。`r` の付いた文字列では、書かれたまま。解析器が受け付けない書き方があれば「なし」。引用符の無い部分では、その文字の並び。 -/
+/-- 意味: 改行を 1 つの書き方にそろえたもの。CR LF と、LF の続かない CR は、LF になる。`\` のすぐ後の文字は、そのまま。 -/
+def newlines : List Char → List Char
+  | '\\' :: c :: r => '\\' :: c :: newlines r
+  | '\r' :: '\n' :: r | '\r' :: r => '\n' :: newlines r
+  | c :: r => c :: newlines r
+  | [] => []
+
+/-- 意味: 引用符で囲んだ部分が表す文字の並び。改行は LF になる（`newlines`）。`r` の付いた文字列では、ほかは書かれたまま。解析器が受け付けない書き方があれば「なし」。引用符の無い部分では、その文字の並び。 -/
 def Piece.value? (p : Piece) : Option (List Char) :=
   let before := p.before.map Char.toUpper
   match p.kind with
-  | .text => if before.contains 'R' then some p.body else unescaped (before.contains 'B') p.body
+  | .text => if before.contains 'R' then some (newlines p.body) else unescaped (before.contains 'B') (newlines p.body)
   | .name => unescaped false p.body
   | _ => some p.chars
 
@@ -1118,6 +1125,8 @@ theorem stands_alone {before after : List Char} {v : String} (hv : standsAlone v
 #guard ["a)", "a) or (b", "x; select 1", "", " -- a\n", "x -- a", "x -- a\r", "'a", "/* a", "\"\"\"a\"b\"\"\") as select 2 --\""].all (!standsAlone ·)
 #guard ["\"a\\x\"", "\"a\\8\"", "\"a\\400\"", "\"a\\ud800\"", "\"a\\q\"", "\"\\U00110000\"", "b'\\u0041'", "\"\"\"a\\\n\"\"\"", "`a\\q`"].all (!standsAlone ·)
 #guard (lex "'\\x62\\142\\u0062\\U00000062\\\\n\\n'".toList).map (·.value?) == [some "bbbb\\n\n".toList] && standsAlone "r'\\q'"
+#guard (lex "'''a\r\nb\rc\n\\r''' r'''a\r\nb\rc\n\\r''' '''\\\r\n'''".toList).filterMap (fun p => if p.kind == .text then some p.value? else none) ==
+  [some "a\nb\nc\n\r".toList, some "a\nb\nc\n\\r".toList, none]
 #guard ["a", "f(x)[0] -- a)\n", "x -- a\n", "x /* ; */", "'a)'", "`a)`.b", "\"\"\"a\"b)\"\"\""].all standsAlone
 
 /-! ## Examples -/

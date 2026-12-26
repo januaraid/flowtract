@@ -25,18 +25,25 @@ open Flowtract.GoogleSql.Core (TextRead CastFact CastFn SqlType)
 
 /-! ## The types of a constant -/
 
-/-- 意味: SQL に書かれた型の名前（大文字）が表す型。BYTES と GEOGRAPHY は入らない。RANGE は、中の型によらず、DATE の範囲とする。 -/
+/-- 意味: SQL に書かれた型の名前（大文字）が表す型。BYTES と GEOGRAPHY と、中の型で決まる RANGE（`rangeOver?`）は入らない。 -/
 def typeOfWord? (w : String) : Option SqlType :=
   [("INT64", SqlType.int64), ("INT", .int64), ("SMALLINT", .int64), ("INTEGER", .int64), ("BIGINT", .int64), ("TINYINT", .int64), ("BYTEINT", .int64),
     ("NUMERIC", .numeric), ("DECIMAL", .numeric), ("BIGNUMERIC", .bignumeric), ("BIGDECIMAL", .bignumeric), ("FLOAT64", .float64), ("BOOL", .bool),
     ("BOOLEAN", .bool), ("STRING", .string), ("DATE", .date), ("TIME", .time), ("DATETIME", .datetime), ("TIMESTAMP", .timestamp),
-    ("INTERVAL", .interval), ("RANGE", .range .date), ("JSON", .json)].lookup w
+    ("INTERVAL", .interval), ("JSON", .json)].lookup w
 
-/-- 意味: 解析器の答えの中での型の名前が表す型。範囲は `typeOfWord?` と同じ。 -/
+/-- 意味: 解析器の答えの中での型の名前が表す型。入らない型は `typeOfWord?` と同じ。 -/
 def typeOfKind? (k : String) : Option SqlType :=
   [("TYPE_INT64", SqlType.int64), ("TYPE_NUMERIC", .numeric), ("TYPE_BIGNUMERIC", .bignumeric), ("TYPE_DOUBLE", .float64), ("TYPE_BOOL", .bool),
     ("TYPE_STRING", .string), ("TYPE_DATE", .date), ("TYPE_TIME", .time), ("TYPE_DATETIME", .datetime), ("TYPE_TIMESTAMP", .timestamp),
-    ("TYPE_INTERVAL", .interval), ("TYPE_RANGE", .range .date), ("TYPE_JSON", .json)].lookup k
+    ("TYPE_INTERVAL", .interval), ("TYPE_JSON", .json)].lookup k
+
+/-- 意味: 端の型が `t` の、範囲の型。 -/
+def rangeOver? : SqlType → Option SqlType
+  | .date => some (.range .date)
+  | .datetime => some (.range .datetime)
+  | .timestamp => some (.range .timestamp)
+  | _ => none
 
 /-! ## What the casts of the model compute -/
 
@@ -149,7 +156,7 @@ def longNumber (q : Bool) (n : List Char) : List Char → Bool
 
 * 数と BOOL — モデルでの読み方が決まっている。NUMERIC と BIGNUMERIC では、さらに、指数が負なら、丸めずに書ける
 * 日付と時刻 — モデルでの読み方が決まっていて、小数点の後が 6 桁までか、日付や時刻の始まり方をしていない
-* 範囲 — 両端について同じか、範囲の書き方をしていない
+* 範囲 — その端の型でのモデルでの読み方が決まっていて、小数点の後が 6 桁までか、範囲の書き方をしていない
 * INTERVAL — 数字が無いか、どの書き方の INTERVAL にも現れない文字があるか、数字、符号、`:`、`.`、空白だけから成り、小数点の後が 6 桁まで
 * JSON — 数はどれも、18 桁までの整数か、15 桁までの小数で、指数が無い -/
 def readAlike (t : SqlType) (s : List Char) : Bool := match t with
@@ -158,7 +165,7 @@ def readAlike (t : SqlType) (s : List Char) : Bool := match t with
   | .bignumeric => isSettled (textAs t s) && exactAt 38 s
   | .date | .datetime | .timestamp => !startsDated false s || isSettled (textAs t s) && !longFraction s
   | .time => !startsDated true s || isSettled (textAs t s) && !longFraction s
-  | .range _ => !looksRange s || !longFraction s && [Core.RangeOf.date, .datetime, .timestamp].any fun r => isSettled (Core.readRange r s)
+  | .range r => !looksRange s || !longFraction s && isSettled (Core.readRange r s)
   | .interval => !s.any Char.isDigit || s.any (fun c => !plain c && !"PTYMWDHS,".toList.contains c.toUpper && !Core.isBlank c) || s.all plain && !longFraction s
   | .json => !longNumber false [] s
   | _ => true
@@ -220,8 +227,13 @@ def computedFrom : Nat → List Atom → Option (Computed × List Atom)
 
 /-- 意味: 答えの中の、定数の型に現れる型の、すべて。 -/
 def ownTypes (l : Msg) : List SqlType := match (oneMsg l "value").bind (oneMsg · "type") with
-  | some t => (enumsIn t).filterMap typeOfKind?
+  | some t => kindTypes (enumsIn t)
   | none => []
+where
+  /-- The kind of the bounds follows the kind of the range. -/
+  kindTypes : List String → List SqlType
+    | [] => []
+    | k :: r => (if k = "TYPE_RANGE" then (r.head?.bind typeOfKind?).bind rangeOver? else typeOfKind? k).toList ++ kindTypes r
 
 /-- 意味: 字句の並び `ts` で書かれた、型が 1 つの語の定数を、モデルの変換で計算した結果。ほかの定数と、モデルが決めない所では、決まっていない。 -/
 def castResult (own : List SqlType) (ts : List Atom) : TextRead := match computedFrom ts.length ts, own with
@@ -235,27 +247,54 @@ def writtenTypes (d : Nat) : List Atom → List SqlType
   | .word "AS" :: .word w :: r =>
     (if r.head?.any [.sign ')', .sign '(', .sign '<', .word "FORMAT"].contains then (typeOfWord? w).toList else []) ++ writtenTypes d (.word w :: r)
   | .word w :: .sign '<' :: r =>
-    if d = 0 ∧ w ≠ "ARRAY" ∧ w ≠ "STRUCT" ∧ w ≠ "RANGE" then writtenTypes 0 r else (typeOfWord? w).toList ++ writtenTypes (d + 1) r
+    if w = "RANGE" then (writtenRange r).toList ++ writtenTypes (d + 1) r else if d = 0 ∧ w ≠ "ARRAY" ∧ w ≠ "STRUCT" then writtenTypes 0 r else (typeOfWord? w).toList ++ writtenTypes (d + 1) r
   | .word w :: r => (if d = 0 then [] else (typeOfWord? w).toList) ++ writtenTypes d r
   | .sign '>' :: r => writtenTypes (d - 1) r
   | _ :: r => writtenTypes d r
+where
+  writtenRange : List Atom → Option SqlType
+    | .word w :: _ => (typeOfWord? w).bind rangeOver?
+    | _ => none
+
+/-- By the value and not by the digits: `1e-400` is 0 as a FLOAT64. Half of the smallest positive FLOAT64 is 2⁻¹⁰⁷⁵, and what is not above it is rounded to 0.
+
+意味: 数を書いた文字の並びが、FLOAT64 にすると 0 か、0 かどうか決まっていないこと。符号と、前後の空白があってもよい。 -/
+def isZero (s : List Char) : Bool :=
+  let s := (Core.signOf (Core.trimBlanks s)).2
+  match Core.readDecimal s with
+  | .number d => d.digits == 0 || d.exponent < 0 && decide (d.digits * 2 ^ 1075 ≤ 10 ^ d.exponent.natAbs)
+  | .unsettled => true
+  | .fails => match s with
+    | '0' :: x :: ds => (x = 'x' || x = 'X') && ds ≠ [] && ds.all (· == '0')
+    | _ => false
+
+/-- 意味: 前の空白を除いた文字の並びが、`-` で始まること。 -/
+def isNegative (s : List Char) : Bool := (Core.signOf (s.dropWhile Core.isBlank)).1
 
 /-- 意味: 字句の並びの中のどの文字列と数も、`ts` のどの型と、すぐ前に書かれた型でも、解析器と BigQuery が同じに読むと分かっている形であること。引用符の無い数は、NUMERIC と
-BIGNUMERIC としてだけ見る。ただし、STRING もあれば、負の 0 は、FLOAT64 になる文字列も含めて受け入れない（BigQuery は、場所によって `0` とも `-0` とも書く）。`before` は、すぐ前の字句。 -/
+BIGNUMERIC としてだけ見る。ただし、STRING もあれば、FLOAT64 になる文字列の負の 0 は受け入れない（BigQuery は、場所によって `0` とも `-0` とも書く）。`before` は、すぐ前の字句。 -/
 def eachAlike (ts : List SqlType) (before : Option Atom) : List Atom → Bool
   | [] => true
   | a :: r => (match a with
-      | .text s => ts.all (readAlike · s) && !(ts.contains .string && ts.contains .float64 && isMinusZero s) && match before with
+      | .text s => ts.all (readAlike · s) && !(ts.contains .string && ts.contains .float64 && isNegative s && isZero s) && match before with
         | some (.word w) => (typeOfWord? w).all (readAlike · s)
         | _ => true
-      | .number s => (ts.filter fun t => t = .numeric || t = .bignumeric).all (readAlike · s) && !(before = some (.sign '-') && ts.contains .string && isMinusZero ('-' :: s) && s.contains '.')
+      | .number s => (ts.filter fun t => t = .numeric || t = .bignumeric).all (readAlike · s)
       | _ => true) && eachAlike ts (some a) r
-where
-  isMinusZero (s : List Char) : Bool := s.contains '-' && s.contains '0' &&
-    (s.takeWhile fun c => c != 'e' && c != 'E').all fun c => c == '0' || c == '.' || c == '-' || Core.isBlank c
 
-/-- 意味: 字句の並びの中のどの文字列と数も、読まれうるどの型でも、解析器と BigQuery が同じに読むと分かっている形であること。`own` は、定数の型の中の型。 -/
-def allAlike (own : List SqlType) (ts : List Atom) : Bool := eachAlike (own ++ writtenTypes 0 ts) none ts
+/-- 意味: 字句の並びの中に、負の 0 になりうる、`-` の後の 0 があること。`-` と 0 の間には、`(`、`+`、`CAST`、`SAFE_CAST`、型の名前だけがあってよい。数えるのは、`.` か指数のある数と、`float`（FLOAT64 への
+変換がある）なら、整数と文字列も。`minus` は、前に `-` があること。 -/
+def negatedZero (float : Bool) : (minus : Bool) → List Atom → Bool
+  | _, [] => false
+  | m, .number s :: r => (m && isZero s && (float || s.any (· ∈ ['.', 'e', 'E']))) || negatedZero float false r
+  | m, .text s :: r => (m && isZero s && float) || negatedZero float false r
+  | m, .word w :: r => negatedZero float (m && (w = "CAST" || w = "SAFE_CAST" || (typeOfWord? w).isSome)) r
+  | m, .sign c :: r => negatedZero float (c = '-' || m && (c = '(' || c = '+')) r
+
+/-- 意味: 字句の並びの中のどの文字列と数も、読まれうるどの型でも、解析器と BigQuery が同じに読むと分かっている形であること。STRING が型の中にあれば、`-` の付いた 0（`negatedZero`）も受け入れない。`own` は、定数の型の中の型。 -/
+def allAlike (own : List SqlType) (ts : List Atom) : Bool :=
+  let types := own ++ writtenTypes 0 ts
+  eachAlike types none ts && !(types.contains .string && negatedZero (types.contains .float64) false ts)
 
 /-! ## The value of a constant -/
 
@@ -401,6 +440,10 @@ example : let int (i : Int) := lit "TYPE_INT64" "int64_value" (.int i); let bool
     ok (int 100) "CAST(100.0 AS INT64)" ∧ !ok (int 1) "CAST(1.5 AS INT64)" ∧ ok (int 31) "0x1F" ∧ ok (bool true) "CAST(1 AS BOOL)" ∧ ok (bool false) "CAST(0 AS BOOL)" ∧
     !ok (int 2) "CAST('1.5' AS INT64)" := by decide +kernel
 
+/-- Not a number, in any case of its letters. -/
+example : let double (b : UInt64) := lit "TYPE_DOUBLE" "double_value" (.double b); ok (double 0x7FF8000000000000) "CAST('nan' AS FLOAT64)" ∧
+    ok (double 0x7FF8000000000000) "CAST('NaN' AS FLOAT64)" ∧ !ok (double 0) "CAST('nan' AS FLOAT64)" ∧ !ok (null "TYPE_DOUBLE") "SAFE_CAST('nan' AS FLOAT64)" := by decide +kernel
+
 /-- A JSON: what a text in it says is no number. -/
 example : ["{\"a\": 1.5, \"id\": \"1e5-12345678901234567890\", \"b\": [true, -20]}", "{\"url\": \"https://a.b\", \"day\": \"2024-01-05\"}", "a.b"].all
       (readAlike .json ·.toList) ∧
@@ -415,8 +458,20 @@ example : let whole (s : String) := (atoms s).any (allAlike []);
     whole "SELECT SUM(x) OVER (ORDER BY y RANGE BETWEEN 1 PRECEDING AND CURRENT ROW), '[a-z]+', 1e-3, a < b, numeric, '5e-10'" ∧
     whole "SELECT CAST(0 AS INT64) FROM t WHERE note = '1/2 Europe/Paris' OR REGEXP_CONTAINS(note, r'^\\d+$')" ∧
     !whole "[TIMESTAMP '2024-01-05 10:00:00.0000000+00']" ∧ !whole "[CAST(CAST(5e-10 AS FLOAT64) AS NUMERIC)]" ∧
-    !whole "[CAST(-0.0 AS STRING)]" ∧ whole "[CAST(0.0 AS STRING), CAST(-1.5 AS STRING)]" ∧ !whole "CAST(STRUCT('12345678901e-10' AS int64) AS STRUCT<x NUMERIC>)" ∧
+    ["[CAST(-0.0 AS STRING)]", "CAST(-0e0 AS STRING)", "CAST(-(0.0) AS STRING)", "CAST(- (CAST(0 AS FLOAT64)) AS STRING)", "CAST(-CAST('0' AS FLOAT64) AS STRING)"].all (!whole ·) ∧
+    ["[CAST(-0 AS STRING)]", "SELECT a - b > 0.0, CAST(c AS STRING)"].all (whole ·) ∧ whole "[CAST(0.0 AS STRING), CAST(-1.5 AS STRING)]" ∧ !whole "CAST(STRUCT('12345678901e-10' AS int64) AS STRUCT<x NUMERIC>)" ∧
     whole "[STRUCT(1 AS a, NUMERIC '0.5' AS r), (2, 1e-3)]" ∧ !whole "ARRAY<DATETIME>['2024-01-05 10:00:00.\\x30000000']" ∧ !whole "ARRAY<STRUCT<a NUMERIC>>[STRUCT('5e-10')]" := by decide +kernel
+
+/-- Observed: the text of a zero with a minus depends on the place, `-1e-400` and the FLOAT64 of `NUMERIC '0'` included. -/
+example : let whole (s : String) := (atoms s).any (allAlike []);
+    ["CAST(-1e-400 AS STRING)", "CAST(CAST('-1e-400' AS FLOAT64) AS STRING)", "CAST(-CAST(NUMERIC '0' AS FLOAT64) AS STRING)", "CAST(-CAST(0x0 AS FLOAT64) AS STRING)"].all (!whole ·) ∧
+    ["CAST(1e-400 AS STRING)", "CAST(CAST('-1e-300' AS FLOAT64) AS STRING)", "SELECT DATE '2024-01-10', CAST(x AS FLOAT64) - y, CAST(z AS STRING), 0"].all (whole ·) := by decide +kernel
+
+/-- A range counts for the type of its bounds: a bound with a time is no DATE. -/
+example : let whole (s : String) := (atoms s).any (allAlike []);
+    ["RANGE<DATE> '[2020-01-01, 2020-01-02)'", "SAFE_CAST('[2020-01-01, 2020-01-02)' AS RANGE<DATETIME>)", "[RANGE<TIMESTAMP> '[2020-01-01 00:00:00+09, NULL)', NULL]",
+      "RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-01-02 00:00:00)'"].all (whole ·) ∧
+    ["SAFE_CAST('[2020-01-01 00:00:00, 2020-01-02 00:00:00)' AS RANGE<DATE>)", "ARRAY<RANGE<DATETIME>>['[2020-01-01 00:00:00+09, 2020-01-02)']"].all (!whole ·) := by decide +kernel
 end
 
 end Flowtract.GoogleSql.Tree

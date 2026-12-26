@@ -21,6 +21,28 @@ def mapAt (f : Msg → Msg) : List String → Msg → Msg
   | [], m => f m
   | p :: ps, .mk t fs => .mk t (fs.map fun x => if x.1 = p then (x.1, match x.2 with | [.msg y] => [.msg (mapAt f ps y)] | vs => vs) else x)
 
+/-- `default_rounding_mode` stays, because it says what the statement does with the values.
+
+意味: ツールが設定から書いた CREATE TABLE … AS の文の答えから、`OPTIONS` の設定を除いたもの。既定の丸め方は残す。ほかの設定の値と意味は、設定そのものから読む。 -/
+def undecorated (m : Msg) : Msg :=
+  mapAt (fun | .mk t fs => .mk t (fs.filterMap fun x =>
+    if x.1 = "option_list" then
+      match x.2.filter fun | .msg o => o.get? "name" == some [.str "default_rounding_mode"] | _ => true with
+      | [] => none
+      | vs => some (x.1, vs)
+    else some x)) (createdPath ++ ["parent"]) m
+
+/-- 意味: 答えが CREATE TABLE … AS の文のものなら、その `OPTIONS` の設定の並び。ほかの答えでは空。 -/
+def createOptions (m : Msg) : List Msg := (createdPath ++ ["parent", "option_list"]).foldl (fun ms p => ms.flatMap (msgsOf p)) [m]
+
+/-- 意味: 解析した文に、設定 `name` が書かれていること。 -/
+def hasOption (name : String) (m : Msg) : Bool := (createOptions m).any (·.get? "name" == some [.str name])
+
+/-- The query of a table or a view under a contract stands twice in the analysed statement, once in the option `dbt_query` (`Adapter.contractOptions`).
+
+意味: 答え `m` が、契約と比べるための設定 `dbt_query` を持つ文のものなら、`OPTIONS` を除いたもの。ほかは `m` のまま。 -/
+def uncompared (m : Msg) : Msg := if hasOption "dbt_query" m then undecorated m else m
+
 /-- 意味: CREATE TABLE … AS の文のうち、問い合わせのほかの部分。どれも、ツールが設定から書くもの。 -/
 def createdParts : List String := ["parent", "partition_by_list", "cluster_by_list"]
 
@@ -40,9 +62,10 @@ def alone : List String → Msg → Option Msg
 
 /-- An answer of any other shape stays as it is, and the reading of a query refuses it.
 
-意味: 答え `m` が CREATE TABLE … AS の文のもので、知らない部分が無く、問い合わせのほかの部分がテーブルを読まなければ、その問い合わせだけの、問い合わせ文としての答え。
-ほかの答えは、そのまま。 -/
-def createdQuery (m : Msg) : Msg :=
+意味: 答え `whole` が CREATE TABLE … AS の文のもので、知らない部分が無く、問い合わせのほかの部分がテーブルを読まなければ、その問い合わせだけの、問い合わせ文としての答え。
+ほかの答えは、そのまま。どちらも、契約と比べるための設定を除いてから言う（`uncompared`）。 -/
+def createdQuery (whole : Msg) : Msg :=
+  let m := uncompared whole
   match alone createdPath m with
   | some (.mk t fs) =>
     if fs.all (fun f => createdParts.contains f.1 || queryParts.contains f.1) && !namesTable (.mk t fs) && (tablesOfF (fs.filter fun f => !queryParts.contains f.1)).isEmpty then
@@ -85,12 +108,15 @@ theorem alone_tables {c : Msg} : ∀ {ps : List String} {m b : Msg}, alone ps m 
 
 /-- 題名: テーブルを作る文の答えから取り出した問い合わせは、文の挙げるテーブルをすべて含む
 
+契約と比べるための設定 `dbt_query` を持つ文では、それを除いた文について言う。除いた所のテーブルは、`dbtReasons` が確かめる。
+
 変数:
 * `m` — 解析器の答え
 * `c` — その中の、テーブルを名前で挙げる所 -/
-theorem createdQuery_tables {m : Msg} : ∀ c ∈ tablesOf m, c ∈ tablesOf (createdQuery m) := by
+theorem createdQuery_tables {m : Msg} : ∀ c ∈ tablesOf (uncompared m), c ∈ tablesOf (createdQuery m) := by
   intro c hc
   unfold createdQuery
+  dsimp only
   split
   · rename_i t fs h
     split
@@ -114,14 +140,15 @@ theorem lookup_filter {α : Type} {k : String} {p : String × α → Bool} (hp :
 
 /-- 題名: テーブルを作る文の答えから取り出した問い合わせは、文の出力の列と問い合わせを、そのまま持つ
 
-取り出せない答えは、変わらない。取り出すときに落とすのは、文のほかの部分、つまり、テーブルの名前、分割とクラスタ化、OPTIONS、列の宣言とキーである。それらを断る理由は、ここには残らない。
+取り出せない答えは、契約と比べるための設定 `dbt_query` を除くほかは、変わらない。取り出すときに落とすのは、文のほかの部分、つまり、テーブルの名前、分割とクラスタ化、OPTIONS、列の宣言とキーである。それらを断る理由は、ここには残らない。
 
 変数:
 * `m` — 解析器の答え -/
-theorem createdQuery_keeps (m : Msg) : createdQuery m = m ∨
-    ∃ s a q, alone createdPath m = some s ∧ (createdQuery m).get? "resolved_statement" = some [.msg a] ∧ a.get? "resolved_query_stmt_node" = some [.msg q] ∧
+theorem createdQuery_keeps (m : Msg) : createdQuery m = uncompared m ∨
+    ∃ s a q, alone createdPath (uncompared m) = some s ∧ (createdQuery m).get? "resolved_statement" = some [.msg a] ∧ a.get? "resolved_query_stmt_node" = some [.msg q] ∧
       ∀ k ∈ queryParts, q.get? k = s.get? k := by
   unfold createdQuery
+  dsimp only
   split
   · rename_i t fs h
     split
@@ -129,15 +156,76 @@ theorem createdQuery_keeps (m : Msg) : createdQuery m = m ∨
     · exact .inl rfl
   · exact .inl rfl
 
-/-- `default_rounding_mode` stays, because it says what the statement does with the values.
+/-! ## The columns of an enforced contract of dbt
 
-意味: ツールが設定から書いた CREATE TABLE … AS の文の答えから、`OPTIONS` の設定を除いたもの。既定の丸め方は残す。ほかの設定の値と意味は、設定そのものから読む。 -/
-def undecorated (m : Msg) : Msg :=
-  mapAt (fun | .mk t fs => .mk t (fs.filterMap fun x =>
-    if x.1 = "option_list" then
-      match x.2.filter fun | .msg o => o.get? "name" == some [.str "default_rounding_mode"] | _ => true with
-      | [] => none
-      | vs => some (x.1, vs)
-    else some x)) (createdPath ++ ["parent"]) m
+dbt-bigquery 1.12.5 (`assert_columns_equivalent`, `get_column_schema_from_query`, `BigQueryColumn.flatten`, `BigQueryColumn.data_type`) compares what BigQuery answers about two queries: the number
+of the columns, their names, upper and lower case included, and their types. The order does not count. A column of type STRUCT is replaced by its fields, and whether it was repeated is lost
+there. A length, a precision and the elements of a RANGE are not compared. Both lists come from the analyzer (`Adapter.contractOptions`). -/
+
+/-- 意味: 名前 `path`、型 `t` の列を、dbt が契約と比べるときの、列の名前と型の並びにしたもの。STRUCT の列は、そのフィールドの並びにし、STRUCT の配列も同じに扱う。
+
+例: `s` の `STRUCT<a INT64, b STRING>` は、`s.a` の INT64 と `s.b` の STRING。 -/
+def dbtLeaves (path : String) : Ty → List (String × Ty)
+  | .struct fs => fields path fs
+  | .array (.struct fs) => fields path fs
+  | .range _ => [(path, .simple "RANGE")]
+  | .array (.range _) => [(path, .array (.simple "RANGE"))]
+  | t => [(path, t)]
+where
+  fields (path : String) : List (String × Ty) → List (String × Ty)
+    | [] => []
+    | (n, t) :: rest => dbtLeaves (path ++ "." ++ n) t ++ fields path rest
+
+/-- 意味: 解析した文の設定 `name` の値が STRUCT なら、そのフィールドの名前と型。 -/
+def optionFields? (name : String) (m : Msg) : Option (List (String × Ty)) := do
+  let o ← (createOptions m).find? (·.get? "name" == some [.str name])
+  let x ← (← oneMsg o "value").fields.findSome? fun | (_, [.msg x]) => some x | _ => none
+  match (ty.parse (← oneMsg (← oneMsg x "parent") "type")).toOption with
+  | some (.struct fs) => some fs
+  | _ => none
+
+/-- 意味: クエリの列 `query` と契約の列 `contract` の違いを述べた文。dbt がするように比べ、違いが無ければ空。 -/
+def dbtDifferences (query contract : List (String × Ty)) : List String :=
+  let q := query.flatMap fun x => dbtLeaves x.1 x.2
+  let c := contract.flatMap fun x => dbtLeaves x.1 x.2
+  let missing (a b : List (String × Ty)) := (a.map (·.1)).filter fun n => (b.lookup n).isNone
+  let shown (t : Ty) := (t.sql?.map (·.text)).getD t.show
+  let list (what : String) (ns : List String) := if ns.isEmpty then "" else "; " ++ what ++ ": " ++ ", ".intercalate ns
+  if q.length != c.length then
+    ["the query has " ++ toString q.length ++ " columns and the enforced contract " ++ toString c.length ++
+      (if q.length == query.length && c.length == contract.length then "" else " (each field of a STRUCT counted)") ++
+      list "not in the contract" (missing q c) ++ list "not in the query" (missing c q)]
+  else
+    (missing c q).map (fun n => "the query has no column with the name " ++ n ++ " of the enforced contract (upper and lower case count)") ++
+    (if (missing c q).isEmpty then (missing q c).map fun n => "the enforced contract has no column with the name " ++ n ++ " of the query (upper and lower case count)" else []) ++
+    q.filterMap fun x => match c.lookup x.1 with
+      | some t => if t == x.2 then none else some ("the column " ++ x.1 ++ " has the type " ++ shown x.2 ++ " in the query and " ++ shown t ++ " in the enforced contract")
+      | none => none
+
+/-- Where one of the two lists cannot be read, nothing is known of the comparison, and the statement is refused.
+
+意味: 解析した文に契約の列（設定 `dbt_contract`）があるとき、クエリの列との違いのために断る理由。クエリの列は、設定 `dbt_query` のフィールド。 -/
+def contractReasons (m : Msg) : List ReadRefusal :=
+  if !hasOption "dbt_contract" m then [] else
+  match optionFields? "dbt_contract" m, optionFields? "dbt_query" m with
+  | some c, some q => (dbtDifferences q c).map .enforced
+  | _, _ => [.enforced "Flowtract cannot read the columns of the query or of the enforced contract from the analyzer's answer, so that it is not known whether they agree"]
+
+/-- 意味: 契約と比べるために文に書き足した設定（`Adapter.contractOptions`）のために、文 `sql` を断る理由。答え `m` の、書き足した所にあるテーブルの名前の書き方と、契約との違い。 -/
+def dbtReasons (sql : String) (m : Msg) : List ReadRefusal :=
+  (if hasOption "dbt_query" m then tableReasons sql m else []) ++ contractReasons m
+
+/-- 題名: 契約のために断る理由が無ければ、解析した文のどのテーブルの名前も、契約と比べるための設定の中のものも含めて、問い合わせの中にあるか、書かれたとおりである
+
+変数:
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `c` — その中の、テーブルを名前で挙げる所 -/
+theorem dbtReasons_tables {sql : String} {m c : Msg} (h : dbtReasons sql m = []) (hc : c ∈ tablesOf m) : c ∈ tablesOf (createdQuery m) ∨ TableNamed sql c := by
+  have h1 := (List.append_eq_nil_iff.1 h).1
+  split at h1
+  · exact .inr (tables_ok h1 c hc)
+  · rename_i hn
+    exact .inl (createdQuery_tables c (by unfold uncompared; rwa [ite_eq_right hn]))
 
 end Flowtract.GoogleSql.Tree

@@ -18,7 +18,8 @@ and a trust boundary: that the questions below are the ones the facts record is 
   in it is believed.
 * The *base environment*: only the modules of the Lean distribution (`Init`, `Std`,
   `Lean`, … — a module is one of them exactly if the search path finds the root of its name
-  in the library directory of the toolchain), loaded again from that directory alone. This
+  in the library directory of the toolchain), loaded from that directory alone, before the project
+  environment, which reads the rest and shares these modules with it (`loadOwn`). This
   is the part that is trusted without a re-check, together with the kernel itself.
 
 **Replay.** For the theorems to check, the declarations they refer to — through types and
@@ -85,8 +86,8 @@ structure Loaded where
   libDir : System.FilePath
   /-- The roots of the module names that the search path finds in `libDir`. -/
   distRoots : List Name
-  /-- The first loading of the same modules, which `loadOwn` keeps (`none` after `load`). -/
-  held : Option Environment := none
+  /-- The base environment (`none` after `load`): the modules of the distribution among those of `env`, read from `libDir` alone. -/
+  base : Option Environment := none
 
 /-- Whether a module belongs to the Lean distribution. -/
 def Loaded.distModule (l : Loaded) (m : Name) : Bool := l.distRoots.contains m.getRoot
@@ -112,22 +113,41 @@ file into memory where it can (`load`): the declarations are then read from page
 shared with the file, and on Linux and macOS a program that rewrites the bytes of the file
 in place changes what this process reads afterwards. The runtime maps a file at the address
 the file names and, when that address is taken, reads the file into memory of the process
-instead. So the modules are loaded twice: the first loading takes the addresses and is kept
-(`held`), the second one is answered — and only if the runtime says of every part of it
+instead. So the modules are loaded twice: the first loading takes the addresses — a mapping
+stays until the end of the process, also when nothing refers to it any more, because nobody calls
+`Environment.freeRegions` —, the second one is answered — and only if the runtime says of every part of it
 that it is **not** mapped from a file (`CompactedRegion.isMemoryMapped`; this is checked,
 not assumed). `error`: a part of the second loading is mapped from a file.
 
 What the second loading holds is what the files said at the one moment each was read; no
 later change of a file changes it. Every identification this program computes and every
-question it puts to the kernel about the project reads this one loading. -/
+question it puts to the kernel about the project reads this one loading.
+
+**The second loading has two steps.** First the modules of the distribution, with the library directory of the toolchain as the
+only search path: this is the base environment. Then the other modules, with the search path of the caller, on top
+of the state of the first step. So the distribution is in memory once for both environments. The base environment is
+finished before anything else is read, contains none of it, and neither environment can change what is loaded. A module of the
+distribution that a directory of the search path hides is read from the library directory in both. -/
 def loadOwn (sysroot : System.FilePath) (modules : List Name) : IO (Except String Loaded) := do
   let first ← load sysroot modules
-  let env ← importModules (modules.toArray.map fun m => { module := m }) {}
+  let libDir := first.libDir
+  let whole ← searchPathRef.get
+  let imports (ms : Array Name) : Array Import := ms.map fun m => { module := m }
+  -- the first environment is not referred to from here on: its map of declarations is not needed
+  let dist := imports (first.env.header.moduleNames.filter first.distModule)
+  let own := imports modules.toArray
+  -- as `importModules` does it, but with the state kept
+  let read (is : Array Import) (s : ImportState) : IO (Environment × ImportState) := withImporting do
+    let (_, s) ← ImportStateM.run (importModulesCore is) s
+    return (← finalizeImport s is {} (leakEnv := false) (loadExts := false), s)
+  searchPathRef.set [libDir]
+  let (base, s) ← try read dist default finally searchPathRef.set whole
+  let (env, _) ← read own s
   if env.header.regions.isEmpty then
     return .error "the loaded modules name no part"
-  if env.header.regions.any (·.isMemoryMapped) then
+  if (base.header.regions ++ env.header.regions).any (·.isMemoryMapped) then
     return .error "a compiled module was mapped from its file again instead of being read into memory of the process"
-  return .ok { env, libDir := first.libDir, distRoots := ← distRootsOf env first.libDir, held := some first.env }
+  return .ok { env, libDir, distRoots := ← distRootsOf env libDir, base := some base }
 
 /-- Whether `file` lies inside the directory `dir` (both resolved; compared by components). -/
 def inside (dir file : System.FilePath) : Bool :=
@@ -212,13 +232,6 @@ def specificationFiles (l : Loaded) (roots : List Name) : IO (List (String × Li
     if spec.contains m && !l.distModule m then
       out := (m.toString, ← compiledFiles m) :: out
   return (out.toArray.qsort fun a b => a.1 < b.1).toList
-
-/-- The base environment: the modules of the distribution that the project environment
-contains, loaded from the library directory of the toolchain alone. -/
-def base (l : Loaded) : IO Environment := do
-  searchPathRef.set [l.libDir]
-  let mods := l.env.header.moduleNames.filter l.distModule
-  importModules (mods.map fun m => { module := m }) {}
 
 /-- What a declaration refers to: the constants of its type and body, and what belongs to
 it (an inductive type with the types defined with it and its constructors, a constructor

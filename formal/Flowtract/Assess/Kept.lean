@@ -48,7 +48,8 @@ theorem digest_eq (sha : ByteArray → String) (k : Option (Digest sha)) (b : By
 
 /-! ## What is kept of a node -/
 
-/-- 意味: 1 つのノードについて、第 A 段の要求と答え、第 B 段の要求と、それぞれの SHA-256。証明は、`translate` の関数が同じ値を
+/-- 意味: 1 つのノードについて、第 A 段の要求と答え、第 B 段の要求と、それぞれの SHA-256。`sql` は第 A 段で名前を調べる文、`sent` は第 B 段で解析する文（ツールが設定から
+書き足す句を持つので、`sql` と違うことがある）。証明は、`translate` の関数が同じ値を
 返すこと。 -/
 structure Kept (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) where
   node : String
@@ -62,15 +63,16 @@ structure Kept (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List 
   decoded : Proto.decode ds asked.entry.responseType answer = .ok tree
   listed : GoogleSql.Analyzer.tableNames? tree = some names
   tables : List Schema.Table
+  sent : String
   request : Translate.Request
-  requestOk : Translate.request ds tables cs node sql = .ok request
+  requestOk : Translate.request ds tables cs node sent = .ok request
   askedDigest : Digest sha
   answerDigest : Digest sha
   requestDigest : Digest sha
   replyDigest : Digest sha
 
-/-- 意味: ノード 1 つの要求と答えを、1 回だけ計算する。`answer` は第 A 段の答え、`reply` は第 B 段の答え、`tables` は文の解析のときに宣言する表。 -/
-def Kept.of (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (node sql : String) (answer reply : ByteArray)
+/-- 意味: ノード 1 つの要求と答えを、1 回だけ計算する。`sql` と `sent` は 2 つの段の文、`answer` は第 A 段の答え、`reply` は第 B 段の答え、`tables` は文の解析のときに宣言する表。 -/
+def Kept.of (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (node sql sent : String) (answer reply : ByteArray)
     (tables : List Schema.Table) : Option (Kept sha ds cs) :=
   match h1 : Translate.encodeRequest ds (Translate.namesId node) .extractTableNames
       (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings sql) with
@@ -79,9 +81,9 @@ def Kept.of (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List Con
     match h2 : Proto.decode ds asked.entry.responseType answer with
     | .error _ => none
     | .ok tree =>
-      match h3 : GoogleSql.Analyzer.tableNames? tree, h4 : Translate.request ds tables cs node sql with
+      match h3 : GoogleSql.Analyzer.tableNames? tree, h4 : Translate.request ds tables cs node sent with
       | some names, .ok request =>
-        some { node, sql, asked, askedOk := h1, answer, tree, names, decoded := h2, listed := h3, tables, request, requestOk := h4
+        some { node, sql, asked, askedOk := h1, answer, tree, names, decoded := h2, listed := h3, tables, sent, request, requestOk := h4
                askedDigest := .of sha asked.payload, answerDigest := .of sha answer
                requestDigest := .of sha request.payload, replyDigest := .of sha reply }
       | _, _ => none
@@ -92,7 +94,7 @@ variable {sha : ByteArray → String} {ds : Proto.Descriptors} {cs : List Contra
 /-- `Translate.request`, with what was kept. -/
 def request (k : Option (Kept sha ds cs)) (tables : List Schema.Table) (node sql : String) : M Translate.Request :=
   match k with
-  | some k => if k.node = node ∧ k.sql = sql ∧ k.tables = tables then .ok k.request else Translate.request ds tables cs node sql
+  | some k => if k.node = node ∧ k.sent = sql ∧ k.tables = tables then .ok k.request else Translate.request ds tables cs node sql
   | none => Translate.request ds tables cs node sql
 
 theorem request_eq (k : Option (Kept sha ds cs)) (tables : List Schema.Table) (node sql : String) :
@@ -130,24 +132,24 @@ theorem namesRequests_eq (keep : String → Option (Kept sha ds cs)) (sqls : Lis
 /-! ## Round A -/
 
 /-- 意味: 第 A 段の答え 1 つ。`look` は、要求の識別名から答えを引くもの。 -/
-def namesAnswer (ds : Proto.Descriptors) (responses : List Response) (node : String) (r : Translate.Request) : M (Option (List String × ByteArray)) := do
-  match ← Translate.answerOf ds responses node r with
+def namesAnswer (ds : Proto.Descriptors) (responses : List Response) (node : String) (r : Translate.Request) (say : String → String) : M (Option (List String × ByteArray)) := do
+  match ← Translate.answerOf ds responses node r say with
   | none => pure none
   | some (m, payload) =>
     match GoogleSql.Analyzer.tableNames? m with
     | some names => pure (some (names, payload))
     | none => Translate.stopFailed ("request " ++ r.id ++ ": the answer is not a list of table names")
 
-def namesAnswer' (keep : String → Option (Kept sha ds cs)) (look : String → Option Response) (responses : List Response) (node : String) (r : Translate.Request) :
-    M (Option (List String × ByteArray)) :=
+def namesAnswer' (keep : String → Option (Kept sha ds cs)) (look : String → Option Response) (responses : List Response) (node : String) (r : Translate.Request)
+    (say : String → String) : M (Option (List String × ByteArray)) :=
   match keep node, look r.id with
   | some k, some ⟨_, .answer 0 payload⟩ =>
-    if sameBytes k.answer payload = true ∧ r.entry = k.asked.entry then .ok (some (k.names, k.answer)) else namesAnswer ds responses node r
-  | _, _ => namesAnswer ds responses node r
+    if sameBytes k.answer payload = true ∧ r.entry = k.asked.entry then .ok (some (k.names, k.answer)) else namesAnswer ds responses node r say
+  | _, _ => namesAnswer ds responses node r say
 
-theorem answerOf_ok {responses : List Response} {node : String} {r : Translate.Request} {id : String} {payload : ByteArray} {m : Proto.Msg}
+theorem answerOf_ok {responses : List Response} {node : String} {r : Translate.Request} {say : String → String} {id : String} {payload : ByteArray} {m : Proto.Msg}
     (hr : responses.find? (·.id == r.id) = some ⟨id, .answer 0 payload⟩) (hm : Proto.decode ds r.entry.responseType payload = .ok m) :
-    Translate.answerOf ds responses node r = .ok (some (m, payload)) := by
+    Translate.answerOf ds responses node r say = .ok (some (m, payload)) := by
   unfold Translate.answerOf
   rw [hr]; dsimp only
   split
@@ -156,8 +158,8 @@ theorem answerOf_ok {responses : List Response} {node : String} {r : Translate.R
   all_goals first | exact absurd rfl (by assumption) | (rename_i h; cases h; done) | (rename_i h; cases h; exact absurd rfl (by assumption))
 
 theorem namesAnswer_eq (keep : String → Option (Kept sha ds cs)) {look : String → Option Response} {responses : List Response}
-    (hl : ∀ id, look id = responses.find? (·.id == id)) (node : String) (r : Translate.Request) :
-    namesAnswer' keep look responses node r = namesAnswer ds responses node r := by
+    (hl : ∀ id, look id = responses.find? (·.id == id)) (node : String) (r : Translate.Request) (say : String → String) :
+    namesAnswer' keep look responses node r say = namesAnswer ds responses node r say := by
   unfold namesAnswer'
   split
   · rename_i k id payload _ hr
@@ -177,7 +179,7 @@ theorem namesAnswer_eq (keep : String → Option (Kept sha ds cs)) {look : Strin
 def roundA (keep : String → Option (Kept sha ds cs)) (look : String → Option Response) (responses : List Response) (sqls : List (RawNode × String))
     (asked : List Translate.Request) : M (List Mentioned) := do
   let namesAnswers ← (sqls.zip asked).mapM fun ((n, sql), r) =>
-    match namesAnswer' keep look responses n.name r with
+    match namesAnswer' keep look responses n.name r (Translate.alonePlaces n sql) with
     | .error e => .error e
     | .ok a => .ok (n, sql, r, a)
   let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
@@ -195,7 +197,7 @@ theorem roundA_eq (keep : String → Option (Kept sha ds cs)) {look : String →
   dsimp only
   rw [namesAnswer_eq keep hl]
   unfold namesAnswer
-  cases Translate.answerOf ds responses n.name r with
+  cases Translate.answerOf ds responses n.name r (Translate.alonePlaces n sql) with
   | error e => rfl
   | ok a =>
     cases a with

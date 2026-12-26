@@ -83,9 +83,11 @@ theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Co
     · exact setOptions_recalled
     · split
       · exact retains_notCovered
-      · intro r h
-        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-        exact alterOf_recalled b h1
+      · split
+        · exact retains_notCovered
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact alterOf_recalled b h1
   case h_14 => exact setOptions_recalled
   all_goals
     retains

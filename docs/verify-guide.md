@@ -823,7 +823,9 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
   **例外: `TO_JSON_STRING` の `-0.0`。** `.written` が述べるのは、評価の順序だけである。`-0.0` を `0` と書くか `-0` と書くかは、モデルでは呼び出しごとに決まらず、`.written` の実行も、どちらの書き方も取りうる。
   BigQuery がその呼び出しをその書き方にするとは言えない（`IF(TO_JSON_STRING(x) = TO_JSON_STRING(x), 1, ERROR('differs'))` の失敗は `.written` で確認されうるが、BigQuery で試すと、2 つの書き方は同じだった）。
 - `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。ただし、MERGE でテーブルの 1 行にソースの複数の行が対応する失敗（`.manyRows`）は、モデルが副問い合わせの失敗として計算するので、書かれた順の実行で起こるものでも `.early` で書く。
-  書く値が列の制限に合わない失敗（NOT NULL の列への NULL、長さの上限を超える値）は、これに当たらない。`ERROR` の呼び出しの失敗として、エラーは `.argument`、評価は `.written` で書ける。INSERT で既定の値が NULL のときも、列を宣言して `CREATE TABLE … AS SELECT` で作るときも同じである。
+  書く値が列の制限に合わない失敗（NOT NULL の列への NULL、長さの上限を超える値）は、これに当たらない。`ERROR` の呼び出しの失敗として、エラーは `.argument`、評価は `.written` で書ける。INSERT が書かない列に NULL が入るときも、列を宣言して `CREATE TABLE … AS SELECT` で作るときも同じである。
+  `NOT NULL` の列に `DEFAULT NULL` を書いた文では、行を書く前に、テーブルを作る文が失敗する。原因のノードは、その値を計算する途中の状態（`x@1` など）である。
+  検査するのは文が書く行だけなので、示せるのは、書く行が制限に合わない実行だけである。`WHERE` などが落とす行の NULL では、この失敗は起こらない。報告のエラーの説明は、列に合わない値と、SQL に書かれた `ERROR` を分けて書く（`a value that does not fit the column it is written to …`、`an ERROR the SQL calls`）。
   **式の中の副問い合わせか、行ごとの外部の関数の呼び出しが失敗する実行は、いつもこちらで書く**（`DIV(10, x) IN (SELECT …)` の割り算のような、IN の左の式の失敗も同じ）。それらは、囲む IF や OR が必要としない行でも計算されるので、
   書かれたとおりの評価で起こるとは言えず、`.written` と書いた候補は確認されない。それらが失敗しない実行（`SELECT DIV(10, x) … WHERE id IN (SELECT …)` の、残った行の割り算の失敗など）と、出力についての反例には、この制限は無い。
 
@@ -1047,8 +1049,11 @@ FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Me
 残りの文がこれらの型の列に書かないなら、`Closure.Steps.stored` で `Closure.Steps` に変えれば、上の補題をそのまま使える（変数だけに配列が入る `insert_overwrite` など）。
 MERGE のほかの補題には、この形のものが無い。3 つのテーブルを `Closure.StoredSteps.table` で 1 つずつ進める。
 
-これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
-増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
+これらの補題は、句や ON の条件に、失敗しうる式がある MERGE（`Shape.calm` が偽）には使えない。その式が列を読まないなら、`Merge.steps_fixed` を使う。Dataform の `updatePartitionFilter: "d >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)"` や、
+dbt の `incremental_predicates` がこの形である。残るのは、その式（`x.fixed` の 1 つずつ）が失敗しないことだけで、キーの比較など、ほかの部分が失敗しないことは、行の型から分かる。実行の時点についての前提は、目標の仮定にある。
+例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeFiltered.lean` にある。フィルターの外にある前からの行は、同じキーのソースの行と対応しない。そのソースの行は追加されるので、キーが重複しないことを言うには、「同じキーの行の日付は後から変わらない」のような、データについての前提が要る（例の `once`）。
+列を読む式が失敗しうる MERGE（`T.a / S.b` など）では、3 つのテーブルを `Closure.Steps.table` で 1 つずつ進める。
+増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub`（日付なら `.subDays`）で示す。
 
 `Merge.upsert` と `Merge.upsert_key` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。`Merge.unique_key` は、それをソースにだけ求める。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
 キーの列の型は、`=` が値の一致と同じ意味になるもの（`Value.plain`）に限る。FLOAT64 のキーには使えない。

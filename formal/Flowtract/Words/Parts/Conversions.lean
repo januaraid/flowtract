@@ -94,10 +94,12 @@ reading_phrase castReadDatetime (cs : List Char) : "{cs}を DATETIME として�
   note "日付だけなら、その日の 0 時。日付の後に空白か T か t を 1 つ置いて、時刻を続けられる。" := readDatetime cs
 reading_phrase castReadDatetimeFn : "DATETIME としての読み方" := readDatetime
 reading_phrase castOffsetOf (cs : List Char) : "時刻の後の{cs}が表す、UTC との差のマイクロ秒（時間帯の名前など、ほかの書き方なら値なし）"
-  note "何も無いもの、Z（小文字でもよい）、空白 1 つと UTC は 0。+09 や -08:00 は書いてあるとおりの差で、14 時間まで。" := offsetOf? cs
+  note "何も無いもの、Z（小文字でもよい）、空白 1 つと UTC は 0。+09、+0900、-08:00 は書いてあるとおりの差で、14 時間まで。空白 1 つと UTC の後に差を続けてもよい。" := offsetOf? cs
+reading_phrase castSignedOffset (cs : List Char) : "符号の付いた{cs}が表す、UTC との差のマイクロ秒（ほかの書き方なら値なし）" note "+9、+09、+0900、-08:00 の形で、14 時間まで。" := signedOffset? cs
+reading_phrase castStampRead (t : Int) : "時刻{t}を TIMESTAMP として読んだ結果（範囲の外なら失敗）" := stampRead t
 reading_phrase castIsClockChar (c : Char) : "文字{c}が、数字、コロン、小数点のどれかであるかどうか" := isClockChar c
 reading_phrase castReadTimestamp (cs : List Char) : "{cs}を TIMESTAMP として読んだ結果"
-  note "DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。時間帯の名前などを続けたものと、年が 5 桁のものは、決まらないものとする。" := readTimestamp cs
+  note "DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。時刻の無い日付に時間帯の名前を続けたものは、失敗する。時刻に時間帯の名前を続けたものと、年が 5 桁のものは、決まらないものとする。" := readTimestamp cs
 reading_phrase castReadTimestampFn : "TIMESTAMP としての読み方" := readTimestamp
 
 reading_phrase castReadInterval (cs : List Char) : "{cs}を INTERVAL として読んだ結果"

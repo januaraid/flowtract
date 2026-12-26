@@ -10,6 +10,7 @@ import Flowtract.GoogleSql.Core.Compare
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.Recur
+import Flowtract.GoogleSql.Core.Settled
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Loop

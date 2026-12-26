@@ -281,7 +281,7 @@ theorem addMacro_hookShadowsOf (kv : String × Json) (hkv : ForeignMacro kv) (m 
 
 theorem addMacro_targetValues (kv : String × Json) (m : Json) (r : Option Json) : targetValues (addMacro kv m) r = targetValues m r := by
   unfold targetValues targetProject targetSchema
-  rw [addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "sources" (by decide), addMacro_metadata]
+  rw [addMacro_entries kv m "nodes" (by decide), addMacro_metadata]
 
 theorem addMacro_contextOf (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) (hm : MacroFree kv.1 m) (r : Option Json := none) :
     contextOf (addMacro kv m) r = contextOf m r := by

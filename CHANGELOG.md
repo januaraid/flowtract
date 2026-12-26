@@ -168,6 +168,10 @@ nothing and prints no steps; the ones here hold all the same.
   package has a sample for every column.
 - **The catalog** shows with its content whatever a requirement, a premise or a target leads to, made by Lean or not. Of the other declarations it shows name and place,
   and explanation and source of those a person wrote.
+- **Places in the messages of the analyzer** (`[at 5:7]`) are lines and columns of the text you wrote: of the compiled query, or of a statement
+  before or after it, which is then named (`[at 2:8 of SQL text 1 the artifact gives to run before the query]`). Where the place lies in text that Flowtract writes, such as the
+  settings in the statement that creates the table, the message says so. Under an enforced dbt contract the lines are those of the compiled query, without the `select … from (` that dbt
+  writes before it.
 - **`assess` takes less time** for a node that sends many statements, and for a dbt project with many ephemeral models.
 
 ### Formats

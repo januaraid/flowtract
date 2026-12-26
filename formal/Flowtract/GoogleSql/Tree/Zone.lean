@@ -363,7 +363,7 @@ example : ["TIMESTAMP '2024-01-31 00:00:00+09'", "TIMESTAMP '2024-01-31 00:00:00
       (textDepends true) := by
   decide +kernel
 
-example : ["TIMESTAMP '2024-01-31 America/New_York'", "'2045-01-31 00:00:00 Europe/Paris'"].all (!textDepends true ·) ∧
+example : ["TIMESTAMP '2024-01-31 00:00:00 America/New_York'", "'2045-01-31 00:00:00 Europe/Paris'"].all (!textDepends true ·) ∧
     textDepends true "'2024-01-31 00:00:00 Asia/Nowhere'" = true := by decide +kernel
 
 example : textDepends false "DATE '2024-01-31'" = false ∧ textDepends false "CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS STRING)" = true := by

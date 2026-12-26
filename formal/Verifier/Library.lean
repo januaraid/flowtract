@@ -107,6 +107,8 @@ def goalLemmas : List Name :=
     ``Rel.rowwise_once, ``Rel.rowwise_once_map, ``Rel.table_rows, ``Closure.Steps.fits, ``Decls.Fits.typed,
     -- recursions
     ``Rel.recur_all, ``Rel.recur_mem, ``Rel.recur_base, ``Rel.recur_step, ``Rel.recur_level, ``Rel.recur_ends, ``Rel.recur_risks,
+    -- the check of what a statement writes
+    ``Rel.settled_den, ``Rel.settled_risks, ``Rel.checked_risks, ``Rel.checked_rows,
 -- no failure, and what a query keeps of the rows it reads
     ``Rel.quiet_risks, ``Den.Keeps.scan, ``Den.Keeps.filter, ``Den.Keeps.project, ``Den.Keeps.apply, ``Den.Keeps.window, ``Den.Keeps.join,
     ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key, ``Den.mem_join, ``Den.matched_one,
@@ -118,7 +120,7 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
   [``Program.goals_by_branch, ``Program.goals_of_one, ``Closure.Steps.kept, ``Program.goals_by_node, ``Program.NodeShown, ``Program.Given, ``Stages.NodeSteps, ``Stages.Before, ``Closure.Steps.stored,
-    ``restrictTo_eq, ``Merge.unique_key, ``Merge.unique_key_stored, ``Merge.unique_key_arrays, ``Merge.unique_key_columns, ``Merge.unique_key_columns_stored, ``Merge.unique_key_columns_arrays, ``Merge.Patched, ``Merge.Patched.mem, ``Merge.Patched.keyed, ``Merge.append_arrays, ``Merge.Upserted, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.append_stored, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
+    ``restrictTo_eq, ``Merge.unique_key, ``Merge.unique_key_stored, ``Merge.unique_key_arrays, ``Merge.unique_key_columns, ``Merge.unique_key_columns_stored, ``Merge.unique_key_columns_arrays, ``Merge.Patched, ``Merge.Patched.mem, ``Merge.Patched.keyed, ``Merge.append_arrays, ``Merge.Upserted, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.append_stored, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_fixed, ``exprsSafe_fixed,
     ``Merge.Rules.upsert_rows, ``Merge.Rules.one_of_key,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.Shape.result_length, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
