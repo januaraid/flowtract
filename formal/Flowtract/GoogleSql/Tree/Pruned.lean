@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Stages
 import Flowtract.GoogleSql.Tree.Mentions
+import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.Script.Local
 
 /-!
@@ -17,26 +18,13 @@ when they are given a DATETIME. For another form it says no, which means that it
 
 namespace Flowtract.GoogleSql.Tree
 
-/-- 意味: 列と副問い合わせを含まない式で、定数と、現在の時刻と、日付と時刻の計算だけからなるもの。 -/
-def Expr.constant : Expr → Bool
-  | .lit .. => true
-  | .cast _ a _ => a.constant
-  | .call f _ as => ["current_date", "current_datetime", "current_timestamp", "date", "datetime", "timestamp", "date_add", "date_sub", "date_trunc",
-      "datetime_add", "datetime_sub", "datetime_trunc", "timestamp_add", "timestamp_sub", "timestamp_trunc"].any (fun n => f.name == "GoogleSQL:" ++ n) &&
-      constants as
-  | _ => false
-where
-  constants : List Expr → Bool
-    | [] => true
-    | a :: as => a.constant && constants as
-
 /-- 意味: 列だけの式か、DATE か TIMESTAMP の列をその型の関数で切り捨てるか、列を DATE に変えるだけの式なら、その列の識別番号。 -/
 def Expr.onlyColumn? : Expr → Option ColId
   | .col c false => some c.id
   | .cast (.simple "DATE") (.col c false) _ => some c.id
   | .call f _ (.col c false :: as) =>
     if (f.name == "GoogleSQL:date" || f.name == "GoogleSQL:date_trunc" && c.type == .simple "DATE" ||
-        f.name == "GoogleSQL:timestamp_trunc" && c.type == .simple "TIMESTAMP") && as.all (·.constant) then some c.id else none
+        f.name == "GoogleSQL:timestamp_trunc" && c.type == .simple "TIMESTAMP") && as.all (·.rowless) then some c.id else none
   | _ => none
 
 /-- 意味: 条件が絞る列の識別番号。`AND` でつないだ条件のうち、1 つの列だけを定数と比べるものの、その列。 -/
@@ -45,8 +33,8 @@ def Expr.prunes : Expr → List ColId
     if f.name = "GoogleSQL:$and" then every as
     else if ["$equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in"].any (fun n => f.name == "GoogleSQL:" ++ n) then
       match as with
-      | [a, b] => if b.constant then a.onlyColumn?.toList else if a.constant then b.onlyColumn?.toList else []
-      | a :: bs => if bs.all (·.constant) then a.onlyColumn?.toList else []
+      | [a, b] => if b.rowless then a.onlyColumn?.toList else if a.rowless then b.onlyColumn?.toList else []
+      | a :: bs => if bs.all (·.rowless) then a.onlyColumn?.toList else []
       | [] => []
     else []
   | _ => []
@@ -103,7 +91,7 @@ def Scan.pruned : List ColId → Scan → Bool
   | cs, .join _ k l r (some a) _ => l.pruned (if k = "INNER" ∨ k = "LEFT" then cs else []) && r.pruned (if k = "INNER" ∨ k = "RIGHT" then cs else []) && a.pruned
   | _, .aggregate _ i ks as => i.pruned [] && Expr.columnsPruned ks && Agg.columnsPruned as
   | _, .grouping _ i ks as _ _ b => i.pruned [] && Expr.columnsPruned ks && Agg.columnsPruned as && b.pruned []
-  | _, .keyed _ s b => s.pruned [] && b.pruned []
+  | cs, .keyed _ s b => s.pruned cs && b.pruned cs
   | _, .analytic _ i gs => i.pruned [] && WinGroup.allPruned gs
   | _, .setOp _ _ is => Scan.sidesPruned is
   | _, .array _ none as _ _ none _ => Expr.allPruned as

@@ -604,17 +604,14 @@ def keptNote (t : String) : String := "If the table " ++ t ++ keptEnding
 /-- 意味: `takenNote` の、元の名前が最初に出た後から、もう一度出るまでの文。 -/
 def takenMiddle : String := " with LIKE, COPY or CLONE, and the new table takes over the settings of "
 
-/-- 意味: `takenNote` の、元の名前が 2 度目に出た後の文。 -/
-def takenEnding : String :=
-  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, that no field or element inside a column has a NOT NULL, a length, a precision or a scale, and that it has no default rounding mode and no expiration and demands no partition filter."
+/-- 意味: `takenNote` の、元の名前が 2 度目に出た後の文。`own` は、新しいテーブルを作る文が既定の丸め方を自分で書くこと、`filter` は、パーティションの条件の要求を引き継ぐこと。 -/
+def takenEnding (own filter : Bool) : String :=
+  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, that no field or element inside a column has a NOT NULL, a length, a precision or a scale, and that it has " ++
+    (if own then "" else "no default rounding mode and ") ++ "no expiration" ++ if filter then " and demands no partition filter." else "."
 
-/-- 意味: `takenEnding` の、新しいテーブルを作る文が既定の丸め方を自分で書くときのもの。 -/
-def takenEndingOwn : String :=
-  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, that no field or element inside a column has a NOT NULL, a length, a precision or a scale, and that it has no expiration and demands no partition filter."
-
-/-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。`own` は、文が既定の丸め方を自分で書くこと。 -/
-def takenNote (s : String) (own : Bool) : String :=
-  "A script makes a table from " ++ s ++ takenMiddle ++ s ++ if own then takenEndingOwn else takenEnding
+/-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。`own` は、文が既定の丸め方を自分で書くこと。`filter` は、文がパーティションの条件の要求を外していないこと。 -/
+def takenNote (s : String) (own filter : Bool) : String :=
+  "A script makes a table from " ++ s ++ takenMiddle ++ s ++ takenEnding own filter
 
 /-- 意味: `takenColumnsNote` の、元の名前の後の文。 -/
 def takenColumnsMiddle : String := " with LIKE, COPY or CLONE, and the new table takes over its columns, which were taken from the declaration. The declared columns, in this order: "

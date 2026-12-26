@@ -281,7 +281,6 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
   Translate.checkWildcards sources tr.closure
   let nodes ← closureNodes s.nodes tr.closure
   Translate.checkKinds nodes
-  Translate.checkMetadata tr.name sources nodes
   let sqls ← Translate.nodeSqls cs nodes
   let sources := (sources ++ Translate.versionsOf declared tr.sources tr.closure).map (Translate.aged (Translate.agesOf declared))
   Translate.checkSeeds report.reading.fileTables sources

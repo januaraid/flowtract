@@ -607,7 +607,7 @@ instance : Family NestedFn where
   app := NestedFn.app
   total := NestedFn.total
   text
-    | .convert c => if c.limits then "the lengths, precisions and NOT NULL written inside a column of type ARRAY or STRUCT" else "a cast of the elements of an ARRAY or the fields of a STRUCT"
+    | .convert c => if c.limits then "the length, precision or NOT NULL of a column, or of the elements or fields in it" else "a cast of the elements of an ARRAY or the fields of a STRUCT"
     | .limit l => l.text
   code := NestedFn.code
   ctor

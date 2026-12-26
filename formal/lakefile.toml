@@ -7,6 +7,12 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsErro
 # (`decide` on `toList` of a literal: time and memory grow with the square of its length; see Flowtract/Ask.lean). The arguments do not
 # change what is rebuilt, and the package for users does not have them (scripts/lean_package_tag.py).
 weakLeanArgs = ["-M", "3000"]
+# The programs below export none of their own symbols. `supportInterpreter`, which they need for another reason (see there), makes
+# lake compile every module with `-DLEAN_EXPORTING`; on Windows a program can export 65,535 symbols at most, and flowtract-model came
+# within 63 of that. `-Xclang` puts the argument behind lake's. Nothing looks for a symbol of ours by its name: the programs load
+# modules as data, and the initializers Generator/Pretty.lean runs belong to `Init` and `Std`, in the libraries of the toolchain.
+# The package for users does not have this line either.
+moreLeancArgs = ["-Xclang", "-ULEAN_EXPORTING"]
 
 # The formal specification: the single source of truth. Earlier versions are in Git.
 [[lean_lib]]
@@ -16,7 +22,9 @@ name = "Flowtract"
 # that they contain neither the Lean runtime nor the libraries it uses (GMP among them). The command line
 # `flowtract` finds the toolchain and starts them with its libraries (crates/flowtract-cli/src/toolchain.rs).
 # `moreLinkArgs` names the shared libraries before the static ones lake adds, which then give nothing;
-# `supportInterpreter` is what makes lake link against the shared libraries on Windows.
+# `supportInterpreter` is what makes lake link against the shared libraries on Windows. Without it the link fails there:
+# the import libraries offer the data of Lean (`l_Lean_Options_empty`, for example) only by way of the automatic import, and the
+# linker takes the members of the static libraries before it tries that. That these programs export nothing: `moreLeancArgs` above.
 
 # The model generator of the requirement catalog: reads a compiled Lean project and
 # runs the definitions of the specification (Flowtract.Catalog.display) on it.
@@ -88,3 +96,5 @@ root = "ViewerMain"
 name = "Sha256"
 roots = ["Generator.Sha256"]
 precompileLibrary = true
+# Lean finds the functions of this library by their names, so this one exports them (it takes back the argument of the package).
+moreLeancArgs = ["-Xclang", "-DLEAN_EXPORTING"]

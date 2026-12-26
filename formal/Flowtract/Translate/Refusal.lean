@@ -81,7 +81,7 @@ def AnalysisReached (sha : ByteArray → String) (i : StepInput) (node : String)
       ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ = .ok p ∧
     ((x.node.declaredDeps.filter (¬ f.external.contains ·)).all fun d => p.tables.any (·.table = d)) = true ∧
     request ds (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap (foundTable p.tables))
-      f.contracts x.node.name x.sql = .ok r ∧ x.node.name = node ∧ queryOnly x.node = true
+      f.contracts x.node.name x.sent = .ok r ∧ x.node.name = node ∧ queryOnly x.node = true
 
 /-! ## Supporting lemmas -/
 
@@ -492,7 +492,7 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (
   refine refuses_bind ?_ fun inv => refuses_bind ?_ fun _ => refuses_bind ?_ fun x =>
     refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ =>
     refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ =>
-    refuses_bind ?_ fun _ => by dsimp only; exact refuses_bind (by unfold checkSeeds; refuses) fun _ => refuses_ok _
+    by dsimp only; exact refuses_bind (by unfold checkSeeds; refuses) fun _ => refuses_ok _
   · unfold invocation
     split
     · intro _ h; cases h; show 2 ≤ 2; decide
@@ -506,7 +506,6 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (
   · unfold checkWildcards; refuses
   · exact refuses_mapM (fun _ => by refuses) _
   · unfold checkKinds; refuses
-  · unfold checkMetadata; refuses
   · refine refuses_mapM (fun n => ?_) _
     split
     · exact refuses_ok _

@@ -25,6 +25,7 @@ reading_phrase rawNodeUnanalysed (n : Adapter.RawNode) : "{n}について、読�
 reading_phrase rawNodeRelation (n : Adapter.RawNode) : "{n}のテーブルの SQL 上の名前" := n.relation
 reading_phrase rawNodeContract (n : Adapter.RawNode) : "{n}の契約の列の一覧"
   note "テーブルを作る文に書かれる列。強制される dbt の契約が無ければ空。" := n.contract
+reading_phrase rawNodeKeys (n : Adapter.RawNode) : "{n}の契約の主キーを、テーブルを作る文に書く形にしたもの" := n.keys
 
 /-! ## Flowtract.Adapter.Policy -/
 
@@ -138,8 +139,8 @@ reading_phrase contractColumnType (c : Adapter.ContractColumn) : "{c}の契約�
 reading_phrase contractColumnNotNull (c : Adapter.ContractColumn) : "{c}のNULL禁止の指定" := c.notNull
 reading_phrase contractQueryOf (cs : List Adapter.ContractColumn) (query : String) :
     "クエリ{query}を、契約の列{cs}を選ぶ形に包んだもの（契約の列が無ければそのまま）" := Adapter.contractQuery cs query
-reading_phrase contractColumnsOf (cs : List Adapter.ContractColumn) : "契約の列{cs}を、テーブルを作る文に書く形にした文字列"
-  note "括弧の中に、名前、型、NULL を許さない指定を並べる。契約の列が無ければ空。主キーと外部キーは書かない。" := Adapter.contractColumns cs
+reading_phrase contractColumnsOf (cs : List Adapter.ContractColumn) (ks : List String) : "契約の列{cs}と主キー{ks}を、テーブルを作る文に書く形にした文字列"
+  note "括弧の中に、名前、型、NULL を許さない指定を並べる。契約の列が無ければ空。外部キーは書かない。" := Adapter.contractColumns cs ks
 
 reading_noun dbtKeyWord : "dbtのキーの使い方"
   note "キーなし、一覧で書かれたキー、文字列で書かれたキーのどれか。" := Adapter.DbtKey
@@ -170,6 +171,7 @@ reading_phrase dbtUpdateCompared (d : Adapter.DbtUpdate) : "{d}のon_schema_chan
   note "真のとき、列の違いを確かめてから更新し、クエリの結果を、別のジョブで中間テーブルに置く。" := d.compared
 reading_phrase dbtUpdateHeader (d : Adapter.DbtUpdate) : "{d}のsql_headerの文" := d.header
 reading_phrase dbtUpdateContract (d : Adapter.DbtUpdate) : "{d}の強制される契約の列" := d.contract
+reading_phrase dbtUpdateKeys (d : Adapter.DbtUpdate) : "{d}の強制される契約の主キーを、文に書く形にしたもの" := d.keys
 reading_phrase dbtUpdateCluster (d : Adapter.DbtUpdate) : "{d}の中間テーブルのクラスタ列" := d.clusterBy
 reading_phrase dbtUpdateCopied (d : Adapter.DbtUpdate) : "{d}がパーティションを複製のジョブで置き換えるか" note "設定 copy_partitions。" := d.copied
 reading_phrase dbtCopyable (p : Adapter.PartitionSpec) (temp : String) :
@@ -225,8 +227,6 @@ reading_phrase suffixedOf (table suffix : String) : "名前{table}の最後の�
 
 reading_phrase scriptTextOf (texts : List String) : "文の並び{texts}を 1 つのスクリプトにつないだ文字列"
   note "空白だけのものは除き、文の区切りが無いものの後にはセミコロンを置く。" := Adapter.scriptText texts
-reading_phrase creationTextOf (relation : String) (columns : List Adapter.ContractColumn) (clauses : String) (query : String) :
-    "テーブル{relation}を、クエリ{query}の結果で作り直す文（契約の列は{columns}、分割とクラスタ化の句は{clauses}）" := Adapter.creationText relation columns clauses query
 reading_names Flowtract.Adapter.creation_stored : n => "ノード", path => "実行の種類", t => "書き込み先", js => "本体のジョブの一覧", text => "作成の文", q => "クエリ"
 reading_phrase rawNodeMainJobs (n : Adapter.RawNode) (t : Adapter.Destination) (path : Adapter.RunPath) :
     "{path}の実行で{n}のテーブルに書く文の、ジョブごとの一覧（書き込み先は{t}、書けなければ値なし）" := n.mainJobs t path
@@ -274,7 +274,16 @@ reading_phrase dataformBigqueryFields (partitioned : Bool) : "Dataform の bigqu
   note "パーティションの有効期限と絞り込みの必須化は、式があるときだけ送られるので、扱いが変わる。" := Adapter.Dataform.bigqueryFields partitioned
 reading_phrase dataformPartitioned (a : Adapter.Json) : "Dataform のアクション{a}にパーティションの式が書かれているかどうか" := Adapter.Dataform.partitioned a
 reading_phrase settingsStandsAlone (s : String) : "文字列{s}が、文の途中にそのまま書かれても、その場所を終わらせないかどうか"
-  note "引用符、注釈、括弧が中で閉じ、; が無いこと。" := GoogleSql.Lex.standsAlone s
+  note "引用符、注釈、括弧が中で閉じ、; が無いこと。引用符の中の逆斜線の書き方は、解析器が受け付けるものだけであること。" := GoogleSql.Lex.standsAlone s
+reading_phrase lexHexDigit (c : Char) : "文字{c}の、16 進数の数字としての値" := GoogleSql.Lex.hexDigit? c
+reading_phrase lexDigits (b : Nat) (cs : List Char) : "数字の並び{cs}の、{b}進数としての値" := GoogleSql.Lex.digits? b cs
+reading_phrase lexPlainEscape (c : Char) : "逆斜線の後の 1 文字{c}が表す文字" := GoogleSql.Lex.plainEscape? c
+reading_phrase lexCodePoint (n : Nat) : "番号{n}の文字（サロゲートと、範囲の外なら、なし）" := GoogleSql.Lex.codePoint? n
+reading_phrase lexUnescaped (b : Bool) (cs : List Char) : "引用符の中に書かれた{cs}の、逆斜線で始まる書き方を直したもの（BYTES かどうかは{b}、受け付けられない書き方があれば、なし）" := GoogleSql.Lex.unescaped b cs
+reading_phrase lexPieceValue (p : GoogleSql.Lex.Piece) : "部分{p}が表す文字の並び（解析器が受け付けない書き方があれば、なし）" := GoogleSql.Lex.Piece.value? p
+reading_names Flowtract.GoogleSql.Lex.alone_values : "s" => "書き入れる文字列", "p" => "文字列の部分", "v" => "表す文字の並び"
+reading_phrase settingsUnstruct (b : Bool) (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}から、組の前の STRUCT と、組の中の名前を除いたもの（始まりが STRUCT の括弧の中か：{b}）" := Adapter.unstruct b ps
+reading_names Flowtract.Adapter.option_labels_apart : "s" => "書かれた文字列", "o" => "開く括弧", "rest" => "残りの部分", "l" => "ラベル一覧", "p" => "ラベル"
 reading_phrase settingsSealed (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}が、後に続く文字を引用符や注釈の中に入れないかどうか" := GoogleSql.Lex.isSealed ps
 reading_phrase settingsDepth (n : Nat) (ps : List GoogleSql.Lex.Piece) : "{n}個の括弧が開いているところに部分の並び{ps}を続けた後で、開いている括弧の数"
   note "開いていない括弧を閉じるか、; があれば「なし」。" := GoogleSql.Lex.depth n ps
@@ -291,6 +300,10 @@ reading_phrase settingsOptionInstant : "時刻" := Adapter.OptionKind.instant
 reading_phrase settingsOptionInterval : "時間の長さ" := Adapter.OptionKind.interval
 reading_phrase settingsOptionKey : "暗号鍵の名前" := Adapter.OptionKind.key
 reading_phrase settingsKeyText (s : String) : "文字列{s}が、暗号鍵の名前の形かどうか" := GoogleSql.keyText s
+reading_phrase settingsTagKeyText (s : String) : "文字列{s}が、タグのキーの名前の形かどうか" := GoogleSql.tagKeyText s
+reading_phrase settingsExpiryFits (n : Nat) : "実行の時点の{n}秒後を、テーブルの期限にできるかどうか（実行の時点によるなら、なし）" := GoogleSql.expiryFits n
+reading_phrase settingsHoursFit (v : Adapter.Json) : "{v}時間後の時刻を、テーブルの期限にできるかどうか（実行の時点によるなら、なし）" := Adapter.Dbt.hoursFit v
+reading_phrase settingsPartitionColumn (p : Adapter.PartitionSpec) : "分割の宣言{p}の列の名前（逆引用符を除いたもの）" := Adapter.Dbt.partitionColumn p
 reading_phrase settingsComputedOption (n v : String) : "設定{n}に、BigQuery が計算する値{v}が書かれているときに、外部で確認する事実の文" := GoogleSql.computedOption n v
 reading_noun settingsIntervalBreaks : "時間の長さの部分と、その後に書く文字の表" := Adapter.intervalBreaks
 reading_phrase settingsSplitDigits (d : Bool) (bs s : List Char) : "文字の並び{s}が、数字の並びを文字{bs}で順に区切ったものかどうか（最後に小数点を許すかどうかは{d}）" := Adapter.splitDigits d bs s
@@ -316,6 +329,7 @@ reading_phrase settingsNamePieces (ps : List GoogleSql.Lex.Piece) : "部分の�
 reading_phrase settingsNameText (s : String) : "文字列{s}が、列かテーブルの名前だけかどうか" := Adapter.nameText s
 reading_phrase settingsReferenceText (s : String) : "文字列{s}が、テーブルの名前と、括弧の中の列の名前の並びかどうか" := Adapter.referenceText s
 reading_phrase dataformWrittenTexts (t : Adapter.Json) : "Dataform の増分テーブル{t}の宣言のうち、更新の文にそのまま書き入れる文字列の一覧" := Adapter.Dataform.writtenTexts t
+reading_phrase dataformDoubledOptions (t : Adapter.Json) : "Dataform のテーブル{t}を作る文の OPTIONS に、2 度書かれる設定の一覧" := Adapter.Dataform.doubledOptions t
 reading_phrase dataformPlainProblems (t : Adapter.Json) : "Dataform のテーブル{t}の、パーティションの期限と絞り込みの必須化のうち、数や真偽値でないものの一覧" := Adapter.Dataform.plainProblems t
 reading_phrase dbtIsWhole (v : Adapter.Json) : "値{v}が、1 以上の整数か、それだけを書いた文字列かどうか" := Adapter.Dbt.isWhole v
 reading_phrase dbtIsDuration (v : Adapter.Json) : "値{v}が、dbt の計算できる 0 より大きい時間の数か、読み飛ばす値かどうか" := Adapter.Dbt.isDuration v
@@ -410,8 +424,16 @@ reading_phrase dbtEnforced (e : Adapter.Json) : "dbt のモデル{e}が契約の
 reading_phrase dbtHasConstraint (kind : String) (c : Adapter.Json) : "{c}の制約の一覧に、種類{kind}の制約があるかどうか" := Adapter.Dbt.hasConstraint kind c
 reading_phrase dbtConstraintOk (x : Adapter.Json) : "制約{x}が、契約の意味を変えない形で書かれているかどうか"
   note "式の付かない not_null か、primary_key、foreign_key、unique、check であること。" := Adapter.Dbt.constraintOk x
+reading_phrase dbtConstraintsOf (kind : String) (c : Adapter.Json) : "{c}の制約の一覧のうち、種類が{kind}で、契約の意味を変えない形のもの" := Adapter.Dbt.constraintsOf kind c
+reading_phrase dbtKeysOf (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の主キーを、テーブルを作る文に書く形にしたもの" := Adapter.Dbt.keysOf e
+reading_phrase dbtForeignKeys (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の外部キーの一覧" note "それぞれ、キーの列と制約。" := Adapter.Dbt.foreignKeys e
+reading_phrase dbtForeignTarget (x : Adapter.Json) : "外部キー{x}が参照するテーブルと、名前の挙がっている列の数" := Adapter.Dbt.foreignTarget x
+reading_phrase dbtForeignProblems (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の制約のうち、BigQuery がどの実行でも受け付けないものの一覧" := Adapter.Dbt.foreignProblems e
+reading_phrase dbtForeignPremises (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の外部キーについて、外で確認する事実の一覧" := Adapter.Dbt.foreignPremises e
+reading_phrase dbtBareName (s : String) : "名前{s}を、逆引用符を除いて小文字にしたもの" := Adapter.Dbt.bareName s
 reading_phrase dbtContractProblems (e : Adapter.Json) : "dbt のモデル{e}が強制する契約のうち、送られる文を決められないものの一覧"
   note "列が無い、型が無い、入れ子の列がある、契約の意味を変えうる制約がある、のどれか。強制しなければ空。" := Adapter.Dbt.contractProblems e
+reading_phrase dbtHookKeyProblems (x : Adapter.Dbt.Context) (e : Adapter.Json) : "{x}で読む dbt のモデル{e}の、強制される契約が宣言するキーのほかに、キーについて書くフックの一覧" := Adapter.Dbt.hookKeyProblems x e
 reading_phrase dbtPartitionDeclared (e : Adapter.Json) : "dbt のモデル{e}に、使われる partition_by が書かれているかどうか"
   note "ビューでは使われないので、偽になる。" := Adapter.Dbt.partitionDeclared e
 reading_phrase dbtPartitionOf (e : Adapter.Json) : "dbt のモデル{e}から読んだパーティションの宣言（書かれていないか読めなければ値なし）" := Adapter.Dbt.partitionOf e

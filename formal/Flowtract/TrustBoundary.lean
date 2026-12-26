@@ -187,8 +187,9 @@ External obligations (not established by Lean):
   NOT NULL, lengths and default values are read from the statements that create the table; that the real table has these, and no others, is
   confirmed outside, and is reported where a limit is written or a default value is used (`GoogleSql.Tree.Scope.notes`).
   A default value is computed where it is declared, and the statement fails if it does not fit its column (the page on default values, and a few observations): this is
-  part of the run (`GoogleSql.Tree.checks_held`). Definitions, and no theorems, are: that the limits a table carries through a script are those
-  written for its columns, and that a value is rounded by the mode that is written. The rows that ALTER TABLE, COPY and CLONE take over are not checked again.
+  part of the run (`GoogleSql.Tree.checks_held`); what is not computed cannot fail (`GoogleSql.Tree.settled_fine`). Definitions, and no theorems, are: that the limits a table carries through a script are those
+  written for its columns, that a value is rounded by the mode that is written, which forms a default value can have (`Expr.declarable`, from the same page), and that the outermost cast to the length or
+  precision of the column around a default value of CREATE TABLE is the one the analyzer adds (`Expr.asWritten`, seen for every form that was tried). The rows that ALTER TABLE, COPY and CLONE take over are not checked again.
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
@@ -280,7 +281,8 @@ External obligations (not established by Lean):
     query, and the SQL of the operations (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
     analysed, not what writes, and it is not complete as a list of writers: statements
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
-    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. For a table that a node writes beside its own, the SQL of every
+    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The statements around a view that write a table are a node of their own, which the model runs before the
+    view (`Adapter.RawNode.apart`): that a statement which does not name the view has the same effect before and after the view is made is trusted. For a table that a node writes beside its own, the SQL of every
     other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
     time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
     listed in `onlyRead` show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
@@ -788,7 +790,7 @@ formal model. What it rests on and does not establish:
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
   the statements, that the kind of a node and the structure of the syntax tree are right, and that BigQuery divides the text in the same way.
   The query of a FOR is given to the analyzer too, before every round: there are as many rounds as it has rows, and a round gives the variable the row at its place, or the script is
-  refused (`GoogleSql.Tree.for_round`; for GENERATE_ARRAY with `Translate.case_generates`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition and for RAISE,
+  refused (`GoogleSql.Tree.for_round`; where it has no row, the statements inside are not read, and the query is read to give none, `GoogleSql.Tree.for_unturned`; for GENERATE_ARRAY and an array that lists its elements with `Translate.case_generates`; with `WITH OFFSET o ORDER BY o` the query gives its rows in the order of the array: `GoogleSql.Tree.rounds_order`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition and for RAISE,
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`).
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
@@ -903,7 +905,9 @@ formal model. What it rests on and does not establish:
   optimizer may rely on such declared constraints (for example to leave out a join it
   judges redundant because of a declared key); the formal model has no such optimisation
   and does not read declared constraints, so on data that violate a declared constraint
-  the real result may lie outside what the model permits. A declared constraint is never
+  the real result may lie outside what the model permits. For a key that a statement of the
+  verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
+  listed beside the success of the statement (`Tree.constraintNotes`). A declared constraint is never
   taken as a premise automatically, its mere existence adds no item to confirm outside,
   and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
   as needing outside confirmation (owner decision of the thirteenth directive). This was
@@ -962,8 +966,8 @@ formal model. What it rests on and does not establish:
   all of them find one content (`Translate.Delivered.History`, field `one`), because they are parts of one statement: the names of the queries say so (`GoogleSql.Tree.nodes_together`,
   `GoogleSql.Tree.item_closed`). None of the pages found speaks of external tables, of the tables behind a
   wildcard, of a logical view outside the pipeline, or of whether two references of one statement find the same rows of a table into which rows are being streamed. Metadata of BigQuery
-  (`Schema.metadataName`) changes with the run: every statement that reads it may find other rows, as with any input (`Translate.step_separate`), no table that a program makes reads it
-  (`Translate.step_metadata_sql`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
+  (`Schema.metadataName`) changes with the run: every statement that reads it may find other rows, as with any input (`Translate.step_separate`), and its rows are free. Processing known by a contract
+  only may read it too, under the outside premise that the contract holds for one content it had while the processing ran (`Translate.externalTexts`, `GoogleSql.Tree.effectNote`). What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).

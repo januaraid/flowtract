@@ -6,6 +6,7 @@ import Flowtract.GoogleSql.Core.Merge.Newest
 
 A proof usually has a row that passed a condition and needs the values: `Expr.each_true` and `Expr.any_true` take AND and OR apart, `Expr.eq_true`
 says which value an operand of `=` has, `Expr.int_true` turns a comparison of INT64 into one of numbers, `Expr.notNull_true` says that a value is there.
+`Row.Typed.each` and `Row.Typed.uncons` go from the types of a row to its values, column by column.
 The rest is about functions whose value the documents fix only in part (`UPPER`, `LOWER`) and about the value of MAX and MIN.
 -/
 
@@ -97,6 +98,20 @@ theorem Expr.eq_true {env : Env} {o c : Cells} {e : Expr} {t : SqlType} {d : Dat
       cases d <;> simp only [Value.plain, Bool.false_eq_true] at hd <;> cases x <;> first | rfl | simp [equal?, equal, cmp, strict2, eqD] at h
     exact (equal?_plain hx hd).1 h
 
+/-- 題名: `列 = 定数` が TRUE になる行では、その列の値はその定数である
+
+変数:
+* `i` — 列の位置
+* `d` — 定数の値。例: 文字列 `'DELIVERED'`
+* `hd` — `Expr.eq_true` と同じ -/
+theorem Expr.col_true {env : Env} {o : Cells} {r : Row} {i : Nat} {t : SqlType} {d : Datum}
+    (h : ((Expr.call .eq [.col i, .lit t (some d)]).eval env o r.full).val = some (.bool true)) (hd : Value.plain (some d) = true := by rfl) :
+    r[i]? = some (some d) := by
+  have h := (Expr.eq_true h hd).1
+  cases e : r[i]? with
+  | none => simp [Expr.eval, cellAt, Row.full, e] at h
+  | some v => rw [Expr.eval, cellAt_full e] at h; exact congrArg some h
+
 /-- 題名: `x IS NOT NULL` が TRUE なら、`x` には値がある
 
 変数:
@@ -126,9 +141,9 @@ def Fn.onInts : Fn → Int → Int → Prop
 * `f` — `.eq`、`.lt`、`.le` のどれか
 * `a`、`b` — 比べる 2 つの式。列でも定数でも計算でもよい
 * `ha`、`hb` — それぞれの値が INT64 の値か NULL であること。`(typed r hr).get` から、列の型として分かる -/
-theorem Expr.int_true {env : Env} {o c : Cells} {f : Fn} {a b : Expr} (hf : (f = .eq ∨ f = .lt ∨ f = .le) := by simp)
-    (ha : (a.eval env o c).val.HasType .int64) (hb : (b.eval env o c).val.HasType .int64)
-    (h : ((Expr.call f [a, b]).eval env o c).val = some (.bool true)) :
+theorem Expr.int_true {env : Env} {o c : Cells} {f : Fn} {a b : Expr}
+    (h : ((Expr.call f [a, b]).eval env o c).val = some (.bool true))
+    (ha : (a.eval env o c).val.HasType .int64) (hb : (b.eval env o c).val.HasType .int64) (hf : (f = .eq ∨ f = .lt ∨ f = .le) := by simp) :
     ∃ x y : Int, (a.eval env o c).val = some (.int x) ∧ (b.eval env o c).val = some (.int y) ∧ f.onInts x y := by
   obtain ⟨h, -⟩ := two_true h
   rcases Value.int_cases ha with e | ⟨x, e, -⟩ <;> rcases Value.int_cases hb with e' | ⟨y, e', -⟩ <;> rw [e, e'] at h
@@ -151,6 +166,50 @@ theorem Expr.int_cols {env : Env} {o : Cells} {i j : Nat} {r : Row} {x y : Int} 
       (Expr.call .le [.col i, .col j]).eval env o r.full = .pure (some (.bool (decide (x ≤ y)))) := by
   refine ⟨?_, ?_, ?_⟩ <;>
     simp [Expr.eval, Expr.evalList, cellAt_full hi, cellAt_full hj, EDen.pure, EDen.call, EDen.ofRes, Fn.app, cmp, strict2, eqD, ltD, leD]
+
+/-! ## The values of a typed row -/
+
+/-- 意味: 列の型が `ts` のすべての行について `P` が成り立つことを、列ごとの値についての形で言ったもの。 -/
+def Row.EachTyped : List SqlType → (Row → Prop) → Prop
+  | [], P => P []
+  | t :: ts, P => ∀ v : Value, v.HasType t → Row.EachTyped ts fun r => P (v :: r)
+
+/-- 題名: 型の付いた行についての性質は、列ごとの値について示せばよい
+
+**A row as the list of its values**: `refine h.each fun v0 h0 v1 h1 => ?_` puts `[v0, v1]` in the place of the row in the goal, with the type of every value.
+Columns behind the last one a proof looks at can stay together: `Row.Typed.uncons` takes off one column at a time. -/
+@[elab_as_elim] theorem Row.Typed.each {P : Row → Prop} : ∀ {ts : List SqlType} {r : Row}, r.Typed ts → Row.EachTyped ts P → P r
+  | [], [], _, h => h
+  | [], _ :: _, ht, _ | _ :: _, [], ht, _ => by simp [Row.Typed, Datum.FieldsHaveType] at ht
+  | _ :: ts, v :: r, ht, h => by
+    simp only [Row.Typed, Datum.FieldsHaveType] at ht
+    exact Row.Typed.each (P := fun r => P (v :: r)) (ts := ts) ht.2 (h v (Datum.optHasType_iff.1 ht.1))
+
+/-- 題名: 列の型が `t` で始まる行には先頭の値があり、残りの行は残りの型を持つ
+
+`obtain ⟨v, r, rfl, hv, hr⟩ := h.uncons` -/
+theorem Row.Typed.uncons {r : Row} {t : SqlType} {ts : List SqlType} (h : r.Typed (t :: ts)) :
+    ∃ (v : Value) (r' : Row), r = v :: r' ∧ v.HasType t ∧ r'.Typed ts := by
+  match r, h with
+  | v :: r, h => exact ⟨v, r, rfl, Datum.optHasType_iff.1 h.1, h.2⟩
+
+theorem Value.str_cases {v : Value} (h : v.HasType .string) : v = none ∨ ∃ s, v = some (.str s) := by
+  rcases v with _ | d
+  · exact .inl rfl
+  · have := h d rfl
+    cases d <;> simp_all [Datum.HasType]
+
+theorem Value.date_cases {v : Value} (h : v.HasType .date) : v = none ∨ ∃ d, v = some (.date d) := by
+  rcases v with _ | d
+  · exact .inl rfl
+  · have := h d rfl
+    cases d <;> simp_all [Datum.HasType]
+
+theorem Value.timestamp_cases {v : Value} (h : v.HasType .timestamp) : v = none ∨ ∃ t, v = some (.timestamp t) := by
+  rcases v with _ | d
+  · exact .inl rfl
+  · have := h d rfl
+    cases d <;> simp_all [Datum.HasType]
 
 /-! ## UPPER and LOWER -/
 

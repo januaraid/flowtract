@@ -277,10 +277,10 @@ def opName : Rel → String × String
 /-! ## Errors and their places -/
 
 def errorText : Err → String
-  | .overflow => "overflow (a result outside the range of its type)"
+  | .overflow => "overflow (a result outside the range of its type, or longer than the length or precision that is demanded)"
   | .divByZero => "division by zero"
   | .outOfRange => "an array position outside the array"
-  | .argument => "an argument the function has no result for (such as a text that is no date)"
+  | .argument => "an argument the function has no result for (such as a text that is no date, or NULL where NOT NULL is demanded)"
   | .manyRows => "a scalar subquery with more than one row, or a MERGE in which several rows of the source match one row of the table"
   | .nullElement => "an array with a NULL element in the result of a statement"
   | .external => "the failure of an external call"

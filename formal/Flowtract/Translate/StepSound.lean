@@ -74,9 +74,6 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   functions : (f.static.sqls.map (·.1)).Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, GoogleSql.mayName f g = false
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
   apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
-  /-- Metadata of BigQuery is read by no table that a program makes. -/
-  metadata : ∀ t ∈ f.static.sources, Schema.metadataName t.table = true →
-    ∀ n ∈ readersOf f.static.tr.name [t.table] (f.static.sqls.map (·.1)), n.external = none
   /-- The declaration of a seed says nothing the artifact contradicts. -/
   seeds : ∀ x ∈ f.static.report.reading.fileTables, ∀ t ∈ f.static.sources, t.table = x.name → seedFault? x t = none
   /-- A source that the project declares is no external processing, and it stands with the declaration of the project, with the expiration that
@@ -109,7 +106,6 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
   obtain ⟨⟨⟩, hwild, h⟩ := bind_ok h
   obtain ⟨nodes, hnodes, h⟩ := bind_ok h
   obtain ⟨⟨⟩, hkinds, h⟩ := bind_ok h
-  obtain ⟨⟨⟩, hmeta, h⟩ := bind_ok h
   obtain ⟨sqls, hsqls, h⟩ := bind_ok h
   obtain ⟨⟨⟩, hseeds, h⟩ := bind_ok h
   cases h
@@ -118,15 +114,13 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
     have := mapM_map_eq _ (fun n : RawNode => n) (fun x : RawNode × String => x.1)
       (fun x y hxy => by split at hxy <;> cases hxy; rfl) nodes sqls hsqls
     simpa using this
-  have hone : ∀ t ∈ sources, Schema.metadataName t.table = true → ∀ n ∈ readersOf tr.name [t.table] (sqls.map (·.1)), n.external = none := by
-    rw [hfst]; exact checkMetadata_ok hmeta
   have hvs := versionsOf_spec declared tr.sources tr.closure
   obtain ⟨hages, hapart⟩ := declaredSchemas_ages hdecl
   have back : ∀ t ∈ (sources ++ versionsOf declared tr.sources tr.closure).map (aged (agesOf declared)), ∃ u ∈ sources ++ versionsOf declared tr.sources tr.closure,
       t.table = u.table := fun t ht => by
     obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
     exact ⟨u, hu, (aged_same _ u).1⟩
-  refine ⟨h1, h2, h3, hcs, ⟨hages.symm, hapart⟩, fun n hn => ?_, ?_, ?_, ?_, hfst ▸ checkKinds_functions hkinds, fun t ht n hn => ?_, fun t ht hm => ?_,
+  refine ⟨h1, h2, h3, hcs, ⟨hages.symm, hapart⟩, fun n hn => ?_, ?_, ?_, ?_, hfst ▸ checkKinds_functions hkinds, fun t ht n hn => ?_,
     checkSeeds_ok hseeds, declared, digest, hdecl, fun t ht hin => hages ▸ List.mem_map_of_mem (List.mem_append_left _ ?_), fun t ht => ?_⟩
   · obtain ⟨h1, h2⟩ := List.mem_filter.1 hn
     simp only [Bool.and_eq_true] at h2
@@ -170,11 +164,6 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
     · have := (hvs.2 u hu).2.2.2.1
       simp only [Schema.Table.wildcard] at this
       simp [this]
-  · obtain ⟨u, hu, e⟩ := back t ht
-    rcases List.mem_append.1 hu with hu | hu
-    · have := hone u hu (e ▸ hm)
-      simpa only [e] using this
-    · exact absurd (e ▸ hm) (by rw [(hvs.2 u hu).2.2.2.2]; exact Bool.false_ne_true)
   · have hany : declared.any (·.table = t.table) = true := List.any_eq_true.2 ⟨t, List.mem_of_find?_eq_some ht, by simp⟩
     obtain ⟨y, hy, he⟩ := mapM_ok_of_mem _ _ sources hsrc t.table (List.mem_filter.2 ⟨hin, by simp [hany]⟩)
     simp only [ht] at he
@@ -240,7 +229,7 @@ theorem prepared_ok {ds : Descriptors} {rs : List Response} {f : Fixed} {mg : Li
 def Answers (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table)
     (node sql : String) (stmt : GoogleSql.Tree.Stmt) : Prop :=
   ∃ r resp payload m, request ds tables cs node sql = .ok r ∧ rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
-    Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated sql false m) = .ok stmt
+    Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) = .ok stmt
 
 theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request}
     (h : request ds tables cs node sql = .ok r) : r.id = analyzeId node ∧ r.entry = .analyze := by
@@ -255,7 +244,7 @@ theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List
 
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}
     {cols : List (String × GoogleSql.Core.SqlType)} {q : GoogleSql.Core.Rel} (h : understood D node sql m = .ok (s, cols, q)) :
-    GoogleSql.Tree.read D.env sql (GoogleSql.Tree.stated sql false m) = .ok s ∧ s.conv D = .ok (cols, q) ∧ columnFault? cols = none := by
+    GoogleSql.Tree.read D.env sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) = .ok s ∧ s.conv D = .ok (cols, q) ∧ columnFault? cols = none := by
   unfold understood at h
   dsimp only at h
   split at h
@@ -348,7 +337,7 @@ theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .vie
   すべて含み、自分のテーブルがそこにあれば、どの行も消えうるものとする（`fadingNode`）。 -/
 inductive Origin (snap : Bool) (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (sql : String) : GoogleSql.Tree.Stage → Prop
   | query {stmt q} : queryOnly n = true →
-      Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name sql stmt →
+      Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt →
       Origin snap desk ages tables moved n sql (stageOf snap n.kind (reading moved q (losing n tables stmt)))
   | view {stmt} : queryOnly n = false → n.kind.computed = true → n.incremental = none → OnlyQuery desk tables moved n stmt →
       Origin snap desk ages tables moved n sql (stageOf snap n.kind stmt)
@@ -419,7 +408,7 @@ theorem Origin.own {snap : Bool} {desk : String → Desk} {ages tables : List Sc
 
 /-- 意味: ノードの読み取りに渡すもの。 -/
 def deskOf (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table) (n : RawNode) : String → Desk :=
-  fun path => ⟨ds, rs, tables, cs, env, n.name, path, jobPlaces n path⟩
+  fun path => ⟨ds, rs, tables, cs, env, n.name, path, jobPlaces n path, n.creations⟩
 
 /-- 意味: 読み終えたノード `d` と、そのもとになった、SQL の挙げるテーブル名つきの閉包のノード `x` の関係。 -/
 structure NodeFacts (snap : Bool) (ds : Descriptors) (rs : List Response) (f : Fixed) (env : GoogleSql.Tree.Env) (g : Graph) (x : Mentioned) (d : Done) : Prop where
@@ -2735,7 +2724,7 @@ def Has (n : RawNode) : Adapter.RunPath → Prop
 
 題名: 渡された変換のどのノードでも、作成、増分更新、全件更新のどの文に書かれたテーブルの名前も、解析器がそこで見つけたテーブルの名前と、大文字と小文字まで同じである
 
-1 つの問い合わせだけのノードでは、そのノードについて解析する SQL（`queryOf`。コンパイル済みの SQL か、テーブルを作るプログラムの契約から書いた問い合わせ）について、そのほかのノードでは、実行の種類ごとに送るジョブの文字列のすべての文について述べる。
+1 つの問い合わせだけのノードでは、そのノードの問い合わせ（`queryOf`。コンパイル済みの SQL か、テーブルを作るプログラムの契約から書いたもの）を、ツールの書くとおりにテーブルを作る文にしたもの（`RawNode.wholeText`）について、そのほかのノードでは、実行の種類ごとに送るジョブの文字列のすべての文について述べる。
 更新の宣言の無いノードで、自分のテーブルの前の内容を持ち越す操作は、テーブルが無いときと在るときの 2 度読む。そのどちらについても述べる。
 前後に実行する文、書く先のテーブル、ツールの送る文、`EXECUTE IMMEDIATE` の文、手続きの本体、繰り返しの中の文も含む。解析器は、名前の大文字と小文字を
 区別せずにテーブルを探すので、BigQuery では別のテーブルを読む文が、これが無ければ宣言されたテーブルを読む文として通る。解析器が見つけられるのは、要求に
@@ -2764,7 +2753,7 @@ def Has (n : RawNode) : Adapter.RunPath → Prop
 * `key` — 要求の名前に入る、実行の種類の名前 -/
 theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables columns, queryOf cs raw = .ok sql ∧
-      (queryOnly raw = true → ∃ r m, request ds tables cs raw.name sql = .ok r ∧ Answered ds i.responses r m ∧ AsWritten sql m) ∧
+      (queryOnly raw = true → ∃ r m, request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds i.responses r m ∧ AsWritten (raw.wholeText sql) m) ∧
       (queryOnly raw = false → ∀ path, Has raw path → ∃ texts key,
         jobsOf (if raw.kind.computed then { raw with contract := [] } else raw) (if path = .create then [] else columns) path = .ok texts ∧
         (deskOf ds i.responses cs (d.treeDecls cs).env tables raw key).AsWritten texts) ∧
@@ -2777,7 +2766,7 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
   cases a5 with
   | query hq ha =>
     obtain ⟨r, resp, payload, m, b1, b2, b3, b4, b5⟩ := ha
-    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun _ => ⟨r, m, b1, ⟨resp, payload, b2, b3, ?_⟩, GoogleSql.Tree.stated_tables (GoogleSql.Tree.read_tables b5)⟩, fun e => absurd (hq.symm.trans e) (by decide),
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun _ => ⟨r, m, b1, ⟨resp, payload, b2, b3, ?_⟩, fun c hc => GoogleSql.Tree.stated_tables (GoogleSql.Tree.read_tables b5) c (GoogleSql.Tree.createdQuery_tables c hc)⟩, fun e => absurd (hq.symm.trans e) (by decide),
       fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' | e' <;> rw [e'] at e <;> cases e⟩
     rw [(request_entry b1).2]; exact b4
   | view hq hk hi ho =>
@@ -3040,38 +3029,6 @@ theorem step_closure : i.reading.outcome = .delivered ∧ ∃ rep, i.reading.rep
     rw [hxn] at a2
     have : raw = x.1 := Option.some.inj (a1.symm.trans a2)
     rw [this]; exact hinc
-
-/-- 題名: 渡された変換では、テーブルやジョブについての BigQuery の情報に直接に依存するテーブルのノードは、どれも、SQL の無いプログラムが作るものではない
-
-`INFORMATION_SCHEMA` のビューや `__TABLES__` の行は、パイプラインがテーブルを書くと変わる。SQL の文が読むときは、文ごとに違う内容でありうる（`step_separate`）。プログラムは、何度、いつ読むかが分からない。
-
-述べていないこと: 論理ビューを通して読むノードについて。それも断ること（`readersOf`）は、定義であり、この命題の外にある。
-
-変数:
-* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
-* `i` — シェルが渡したもの全体
-* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
-* `d` — 渡された変換
-* `rep` — 成果物の読み取りの報告
-* `t` — 外部の入力テーブル。例: `p.raw.INFORMATION_SCHEMA.TABLES`
-* `n` — 依存閉包にある、論理ビューでないノードで、`t` に依存するもの -/
-theorem step_metadata_sql : ∃ rep, i.reading.report = some rep ∧
-    ∀ t ∈ d.inputs, Schema.metadataName t.table = true →
-      ∀ n ∈ rep.reading.extraction.content.nodes, n.name ∈ d.nodes.map (·.name) → n.kind ≠ .view → t.table ∈ n.declaredDeps → n.external = none := by
-  obtain ⟨f, ds, me, hf, -, -, -, -, h2, h3, -⟩ := run_facts (step_done h)
-  obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
-  have listed : ∀ raw ∈ f.static.report.reading.extraction.content.nodes, raw.name ∈ d.nodes.map (·.name) → raw ∈ f.static.sqls.map (·.1) := by
-    intro raw hraw hC
-    rw [h3, ← hf.names] at hC
-    obtain ⟨x, hx, hxn⟩ := List.mem_map.1 hC
-    obtain ⟨hmem, -⟩ := hf.nodes x hx
-    have a1 := Adapter.find_by_name _ hcons.unique raw hraw
-    have a2 := Adapter.find_by_name _ hcons.unique x.1 hmem
-    rw [hxn] at a2
-    have e : raw = x.1 := Option.some.inj (a1.symm.trans a2)
-    rw [e]; exact List.mem_map.2 ⟨x, hx, rfl⟩
-  refine ⟨_, hf.report, fun t ht hm n hn cn kn dn => ?_⟩
-  exact hf.metadata t (h2.1.subset ht) hm n (readersOf_mem kn (listed n hn cn) (List.any_eq_true.2 ⟨_, dn, by simp⟩))
 
 /-- 題名: 渡された変換のノードは、成果物の宣言された依存をたどって対象から届くノードとちょうど一致し、循環は無い
 

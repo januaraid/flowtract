@@ -29,7 +29,7 @@ def stopItems (t : Desk) (j : Nat) (texts : List String) : Nat → Scope → Lis
   | k, s, it :: its =>
     match (t.statement j k s it).bind (answerOf t.ds t.responses t.node) with
     | .ok (some (m, _)) =>
-      match readItem t.env s it m with
+      match t.reads s it m with
       | .ok (_, s') => stopItems t j texts (k + 1) s' its
       | .error _ => .inl none
     | .ok none =>
@@ -147,6 +147,7 @@ theorem stopItems_resume {t : Desk} {rs' : List Response} (h : More t.responses 
       split
       · rename_i cs s' hr
         have e : stopItems { t with responses := rs' } j texts k s (it :: its) = stopItems { t with responses := rs' } j texts (k + 1) s' its := by
+          have hr : Desk.reads { t with responses := rs' } s it m = _ := hr
           rw [stopItems]; simp only [ha', hr]
         rw [e]
         exact stopItems_resume h

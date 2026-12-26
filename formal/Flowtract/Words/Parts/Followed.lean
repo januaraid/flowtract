@@ -89,7 +89,7 @@ reading_phrase flHooksSent (c : Adapter.Dbt.Context) (key : String) (e : Adapter
 /-! ## The entries of the artifact -/
 
 reading_phrase flEntry (i : Adapter.ReadInput) (n : Adapter.RawNode) : "{n}を読み取った要素が、{i}の成果物にあり、その要素に、読み取りの規則が挙げる、対応範囲外の理由は 1 つも無い"
-  note "名前、種別、SQL、宣言された更新と送るジョブは、その要素から作ったものである。送るジョブの前に、呼ぶ関数を定義するほかのノードの SQL を加えることがある。" := Adapter.EntrySettled i n
+  note "名前、種別、SQL、宣言された更新と送るジョブは、その要素から作ったものである。送るジョブの前に、呼ぶ関数を定義するほかのノードの SQL を加えることがある。前後の文がほかのテーブルを書くビューでは、ビューと、その文だけを持つノードとの、どちらか一方である。" := Adapter.EntrySettled i n
 reading_phrase flDataformAlone (t : Adapter.Json) : "Dataform のテーブル{t}の設定のうち、ツールが文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない"
   note "更新の宣言の文字列、分割の式、クラスタ化の列、additionalOptions の値について言う。" := Adapter.Dataform.TextsAlone t
 reading_phrase flDbtAlone (e : Adapter.Json) : "dbt の要素{e}の設定のうち、dbt が文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない"
@@ -123,7 +123,9 @@ reading_names Flowtract.Translate.step_external : "sha" => "SHA-256の計算", "
 reading_names Flowtract.Translate.step_taken : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "写すノード", "x" => "元のテーブル", "e'" => "ほかのノード", "t" => "元の宣言", "n" => "新しいテーブルの名前"
 reading_names Flowtract.Translate.step_open_inputs : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
-  "x" => "読むノード", "t" => "読むテーブルの名前"
+  "x" => "読むノード", "t" => "読むテーブルの宣言", "ts" => "前提の並べるテーブル", "y" => "ビューの読み手", "a" => "調べる組",
+  "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文", "c" => "絞られた列か文", "n" => "書かれた名前", "u" => "見えるテーブル"
+reading_names Flowtract.Translate.open_through_view : "done" => "読み終えたノードの並び", "a" => "前のノード", "y" => "ビューの読み手", "b" => "後のノード", "v" => "ビュー", "t" => "入力テーブルの宣言"
 reading_names Flowtract.GoogleSql.Tree.item_object : "env" => "読み取りの環境", "s" => "文の前の範囲", "it" => "スクリプトの文", "ddl" => "定義の文かどうか", "m" => "解析器の答え", "r" => "読んだ結果",
   "st" => "書かれた文", "joined" => "結合の列", "x" => "呼ばれた対象"
 reading_names Flowtract.Translate.step_replaced : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",

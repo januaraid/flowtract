@@ -36,7 +36,7 @@ def declared (cs : List ContractDecl) (tables : String → Option Layout) (uses 
 
 /-- 意味: 文 1 つの答え `m` について、外部で確認する前提の文。`translate` が加えるものと同じ。 -/
 def notesOf (cs : List ContractDecl) (sql : String) (m : Proto.Msg) : List String :=
-  GoogleSql.Tree.environmentNotes sql m ++ (Translate.treeDecls [] cs).env.claims m
+  GoogleSql.Tree.environmentNotes sql (GoogleSql.Tree.createdQuery m) ++ (Translate.treeDecls [] cs).env.claims (GoogleSql.Tree.createdQuery m)
 
 theorem declared_contract (cs : List ContractDecl) (tables : String → Option Layout) (uses : Callee → Bool) (f : Callee) :
     (declared cs tables uses).core.contract? f = if uses f then (cs.map (·.contract)).find? (·.callee = f) else none := by
@@ -479,10 +479,10 @@ theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : 
 def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
     (responses : List Response) (p : Partial ds cs) (tables : List Schema.Table) (x : Mentioned) : M (Seen ds cs) :=
   let k := keep x.node.name
-  match request k tables x.node.name x.sql with
+  match request k tables x.node.name x.sent with
   | .error e => .error e
   | .ok r =>
-    match answered once look responses p.visible x.node.name x.sql r with
+    match answered once look responses p.visible x.node.name x.sent r with
     | .error e => .error e
     | .ok none => .ok (.wait [r])
     | .ok (some a) =>
@@ -495,6 +495,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
                         source := Translate.queryStage x.node.kind (Translate.reading p.moved a.plan (Translate.losing x.node tables a.stmt))
                         calls := a.plan.callees.eraseDups, reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node
                         made := [], answered := [], unread := []
+                        visits := a.stmt.scan.mentions.eraseDups.map (·, .query false a.stmt)
                         plain := if Translate.rewrites x.node tables a.stmt then some a.plan else none }
               once := a.kept x.node tables p.moved, same := a.kept_same x.node tables p.moved } a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload, []⟩, 
@@ -508,13 +509,13 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
   dsimp only [Partial.plain]
   simp only [request_eq, digest_eq]
   rw [hf]
-  cases Translate.request ds tables cs x.node.name x.sql with
+  cases Translate.request ds tables cs x.node.name x.sent with
   | error e => rfl
   | ok r =>
     dsimp only
-    have key := answered_says once hl p.visible x.node.name x.sql r
+    have key := answered_says once hl p.visible x.node.name x.sent r
     revert key
-    cases answered once look responses p.visible x.node.name x.sql r with
+    cases answered once look responses p.visible x.node.name x.sent r with
     | error e =>
       rintro (h | ⟨m, payload, h, h'⟩)
       · rw [h]; rfl
@@ -898,7 +899,7 @@ def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : Li
     if Translate.queryOnly n then
       match Translate.queryOf cs n, replies n.name with
       | .ok sql, some (.answer 0 payload) =>
-        match Once.of ds cs sql payload (see n.declaredDeps) with
+        match Once.of ds cs (n.wholeText sql) payload (see n.declaredDeps) with
         | some o =>
           let kept := match keep sql payload with
             | some k => acc.kept.insert n.name k

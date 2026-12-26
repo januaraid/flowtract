@@ -21,23 +21,9 @@ open Lex (Piece lex solid lex_text)
 
 /-! ## Pieces of a text -/
 
-/-- 意味: `\` で始まる書き方を直した文字の並び。ここで扱わない書き方なら「なし」。 -/
-def unescaped : List Char → Option (List Char)
-  | [] => some []
-  | '\r' :: _ => none
-  | '\\' :: 'n' :: r => (unescaped r).map ('\n' :: ·)
-  | '\\' :: 't' :: r => (unescaped r).map ('\t' :: ·)
-  | '\\' :: 'r' :: r => (unescaped r).map ('\r' :: ·)
-  | '\\' :: c :: r => if ['\\', '\'', '"', '`', '?'].contains c then (unescaped r).map (c :: ·) else none
-  | ['\\'] => none
-  | c :: r => (unescaped r).map (c :: ·)
-
-/-- 意味: 文字列の部分の値。値を求めない書き方（`b` が付くもの、CR を含むもの、`unescaped` の扱わないもの）と、文字列でない部分では「なし」。 -/
+/-- 意味: 文字列の部分の値。値を求めない書き方（`b` が付くもの、CR を含むもの）と、文字列でない部分では「なし」。 -/
 def value? (t : Piece) : Option (List Char) :=
-  let before := t.before.map Char.toUpper
-  if t.kind != .text || before.contains 'B' || t.body.contains '\r' then none
-  else if before == ['R'] then some t.body
-  else unescaped t.body
+  if t.kind != .text || (t.before.map Char.toUpper).contains 'B' || t.body.contains '\r' then none else t.value?
 
 /-- 意味: 変数の名前を書いた部分なら、小文字にした名前。 -/
 def variable? (t : Piece) : Option String :=
@@ -60,13 +46,18 @@ def integral : List Char → Bool
   | c :: r => (c :: r).all Char.isDigit
   | [] => false
 
-/-- 意味: `FORMAT` の `%s`、`%d`（整数の値だけ）、`%%` を、値で置き換えたもの。ほかの指定があるか、値の数が合わなければ「なし」。 -/
+/-- 意味: `FORMAT` の `%s`、`%d` と `%03d`（どちらも整数の値だけ。幅は 1 桁）、`%%` を、値で置き換えたもの。ほかの指定があるか、値の数が合わなければ「なし」。 -/
 def formatted : List Char → List String → Option (List Char)
   | [], [] => some []
   | [], _ :: _ => none
   | '%' :: '%' :: r, vs => (formatted r vs).map ('%' :: ·)
   | '%' :: 's' :: r, v :: vs => (formatted r vs).map (v.toList ++ ·)
   | '%' :: 'd' :: r, v :: vs => if integral v.toList then (formatted r vs).map (v.toList ++ ·) else none
+  | '%' :: '0' :: w :: 'd' :: r, v :: vs =>
+    if integral v.toList && w.isDigit && w != '0' then
+      let (sign, ds) := match v.toList with | '-' :: ds => (['-'], ds) | ds => ([], ds)
+      (formatted r vs).map ((sign ++ List.replicate (w.toNat - '0'.toNat - sign.length - ds.length) '0' ++ ds) ++ ·)
+    else none
   | '%' :: _, _ => none
   | c :: r, vs => (formatted r vs).map (c :: ·)
 
@@ -113,12 +104,15 @@ def guessOne (known : Texts) : (fuel : Nat) → List Piece → Option (String ×
       match t.kind with
       | .text => (value? t).map fun v => (String.ofList v, rest)
       | .word | .name =>
-        if t.upper == "CONCAT" || t.upper == "FORMAT" then
+        if t.upper == "CONCAT" || t.upper == "FORMAT" || t.upper == "REPLACE" then
           match rest with
           | b :: inner =>
             if b.is '(' then
               (guessList known n inner).bind fun x =>
                 if t.upper == "CONCAT" then some (String.join x.1, x.2)
+                else if t.upper == "REPLACE" then match x.1 with
+                  | [s, a, b] => some (if a.isEmpty then s else s.replace a b, x.2)
+                  | _ => none
                 else match x.1 with
                   | f :: vs => (formatted f.toList vs).map fun s => (String.ofList s, x.2)
                   | [] => none
@@ -143,7 +137,8 @@ def guessOne (known : Texts) : (fuel : Nat) → List Piece → Option (String ×
           | _ => ((variable? t).bind (known.lookup ·)).map (·, rest)
       | .sign =>
         if t.is '(' then
-          (guessSum known n rest).bind fun x => match x.2 with
+          -- `(SELECT x)`: one row with one column, read from no table
+          (guessSum known n (match rest with | s :: more => if s.upper == "SELECT" then more else rest | [] => [])).bind fun x => match x.2 with
             | b :: after => if b.is ')' then some (x.1, after) else none
             | [] => none
         else if t.is '-' then (guessOne known n rest).bind fun x => (whole? x.1).map fun i => (toString (-i), x.2)
@@ -303,6 +298,11 @@ def counted (values : Texts) : (counts : Bool) → List Piece → List Char × T
     | some x => (x.2.toList ++ y.1, x :: y.2)
     | none => (t.chars ++ y.1, y.2)
 
+/-- 意味: 文字列の部分の並びのうち、`LIMIT` か `OFFSET` のすぐ後に残っている名前。`counts` は、すぐ前が `LIMIT` か `OFFSET` であること。 -/
+def uncounted : (counts : Bool) → List Piece → List String
+  | _, [] => []
+  | counts, t :: ts => (if counts && !t.chars.all Char.isDigit then (variable? t).toList else []) ++ uncounted ((t.isGap && counts) || t.upper == "LIMIT" || t.upper == "OFFSET") ts
+
 /-! ## What a text may be -/
 
 /-- 意味: Flowtract が作る変数と一時テーブルの名前か、その名前を途中に含む名前であること。`n` は、小文字にした名前。 -/
@@ -318,6 +318,58 @@ def balanced : Nat → List Piece → Bool
   | n, t :: ts => if t.is '(' then balanced (n + 1) ts else if t.is ')' then (match n with
     | 0 => false
     | m + 1 => balanced m ts) else balanced n ts
+
+/-! ## Whether a condition holds -/
+
+/-- 意味: 部分の並びを、括弧の外の語 `w` で分けたもの。`n` は、開いている括弧の数、`cur` は、いまの部分（逆順）。 -/
+def splitAtWord (w : String) : (n : Nat) → (cur : List Piece) → List Piece → List (List Piece)
+  | _, cur, [] => [cur.reverse]
+  | n, cur, t :: ts =>
+    if n == 0 && t.upper == w then cur.reverse :: splitAtWord w 0 [] ts
+    else splitAtWord w (if t.is '(' then n + 1 else if t.is ')' then n - 1 else n) (t :: cur) ts
+
+/-- Texts are compared for equality only. An order is read only where a number is written beside variables and signs, so that both sides are INT64.
+
+意味: 2 つの式の比較の結果の推測。 -/
+def guessCompare (known : Texts) (ts : List Piece) : Option Bool :=
+  (guessSum known (5 * ts.length + 5) ts).bind fun x =>
+    let right (rest : List Piece) : Option String := (guessSum known (5 * rest.length + 5) rest).bind fun y => if y.2.isEmpty then some y.1 else none
+    let digits (t : Piece) : Bool := t.kind == .word && t.chars.all Char.isDigit
+    let order (f : Int → Int → Bool) (rest : List Piece) : Option Bool :=
+      if ts.any digits && ts.all fun t => t.kind == .sign || digits t || (t.kind == .word || t.kind == .name) && (variable? t).any fun n => (known.lookup n).isSome then
+        (whole? x.1).bind fun a => (right rest).bind fun s => (whole? s).map fun b => f a b
+      else none
+    match x.2 with
+    | a :: b :: rest =>
+      if a.is '<' && b.is '=' then order (fun a b => decide (a ≤ b)) rest
+      else if a.is '>' && b.is '=' then order (fun a b => decide (b ≤ a)) rest
+      else if (a.is '<' && b.is '>') || (a.is '!' && b.is '=') then (right rest).map fun y => x.1 != y
+      else if a.is '=' then (right (b :: rest)).map fun y => x.1 == y
+      else if a.is '<' then order (fun a b => decide (a < b)) (b :: rest)
+      else if a.is '>' then order (fun a b => decide (b < a)) (b :: rest)
+      else none
+    | _ => none
+
+/-- 意味: 条件が TRUE かどうかの推測。TRUE、FALSE、値の分かっている式の比較と、それを NOT、AND、OR、括弧でつないだものだけを読む。分からない部分があれば「なし」。 -/
+def guessHolds (known : Texts) : (fuel : Nat) → List Piece → Option Bool
+  | 0, _ => none
+  | n + 1, ts =>
+    match splitAtWord "OR" 0 [] ts with
+    | a :: b :: r => ((a :: b :: r).mapM (guessHolds known n)).map (·.any id)
+    | _ => match splitAtWord "AND" 0 [] ts with
+      | a :: b :: r => ((a :: b :: r).mapM (guessHolds known n)).map (·.all id)
+      | _ => match ts with
+        | [] => none
+        | [t] => if t.upper == "TRUE" then some true else if t.upper == "FALSE" then some false else none
+        | t :: rest =>
+          if t.upper == "NOT" then (guessHolds known n rest).map (!·)
+          else if t.is '(' && rest.getLast?.any (·.is ')') && balanced 0 rest.dropLast then guessHolds known n rest.dropLast
+          else guessCompare known ts
+
+/-- 意味: 書かれた条件 `e` が TRUE かどうかの推測。 -/
+def guessTruth (known : Texts) (e : String) : Option Bool :=
+  let ts := solid (lex e.toList)
+  guessHolds known (ts.length + 1) ts
 
 /-- 意味: 終わりの `;` を 1 つ除いた部分の並び。 -/
 def withoutEnd (ts : List Piece) : List Piece :=
@@ -397,6 +449,7 @@ example : writes (solid (lex "@{h=1} UPDATE t SET a = 1 WHERE TRUE".toList)) = n
 
 example : guessText [("t", "p.d.orders")] "'SELECT * FROM `' || t || \"` WHERE a = 'x'\"" = some "SELECT * FROM `p.d.orders` WHERE a = 'x'" := by decide +kernel
 example : guessText [("t", "orders")] "FORMAT('DELETE FROM %s WHERE n %% 2 = ?', CONCAT('p.', T))" = some "DELETE FROM p.orders WHERE n % 2 = ?" := by decide +kernel
+example : guessText [("n", "-2")] "FORMAT('%d,%d', n, -3) || CAST(-4 AS STRING)" = some "-2,-3-4" := by decide +kernel
 example : guessText [("r.t", "a")] "FORMAT('x_%s_%d', R.t, 3)" = some "x_a_3" := by decide +kernel
 example : guessText [("i", "3")] "'t_' || CAST(i AS STRING)" = some "t_3" := by decide +kernel
 example : String.ofList (unnamed (· == "p") [false] false false (lex "SELECT p , (SELECT DISTINCT p), f(p, p), p AS a, p b, p+1, p FROM t".toList)) =
@@ -409,6 +462,11 @@ example : guessText [] "(SELECT s FROM t)" = none := by decide +kernel
 example : guessText [("i", "3")] "'t_' || CAST(10 - i - 2 AS STRING)" = some "t_5" ∧ guessText [("i", "3")] "i + -4" = some "-1" ∧ guessText [] "'a' + 1" = none := by decide +kernel
 example : guessRow [("a", "x")] "(a || 'y', 2)" = some ["xy", "2"] ∧ guessSelect [("p", "5")] "SELECT p AS u, 'v'".toList = some ["5", "v"] ∧
     guessSelect [] "SELECT 'v' FROM t".toList = none := by decide +kernel
+example : guessTruth [] "FALSE" = some false ∧ guessTruth [("n", "2")] "(n > 1) AND NOT (n = 3 OR n <> 2)" = some true ∧ guessTruth [("s", "10")] "s < '9'" = none ∧
+    guessTruth [("m", "a")] "m = 'a'" = some true ∧ guessTruth [("n", "2")] "n BETWEEN 1 AND 3" = none ∧ guessTruth [] "RAND() < 1" = none := by decide +kernel
+#guard guessText [("d", "2024-01-02")] "REPLACE(d, '-', '')" = some "20240102" && guessText [] "REPLACE('a', '', 'b')" = some "a"
+example : guessText [] "FORMAT('t_%02d_%03d', 7, -5)" = some "t_07_-05" ∧ guessText [] "FORMAT('%03d', 12345)" = some "12345" := by decide +kernel
+example : guessText [] "(SELECT 4)" = some "4" ∧ guessText [] "(SELECT 4 FROM t)" = none ∧ uncounted false (lex "LIMIT 2 OFFSET `q`".toList) = ["q"] := by decide +kernel
 example : unknownIn [("b", "1")] ["a", "b"] "'a' || A || b || c" = ["a"] := by decide +kernel
 example : guessText [] "CONCAT('t', 7)" = some "t7" ∧ guessText [] "CONCAT('t', 007)" = none := by decide +kernel
 example : dropsTemporary (solid (lex "DROP TABLE IF EXISTS tmp".toList)) = true ∧ dropsTemporary (solid (lex "DROP TABLE `p.d.t`".toList)) = false ∧

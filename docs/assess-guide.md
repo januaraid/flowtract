@@ -177,7 +177,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 
 **BigQuery か dbt 自身が受け付けないもの。** 妨げのうち、Flowtract の対応を待っても動かないと規則で分かっているものには、文字の出力では `not accepted by BigQuery itself:` か `not accepted by dbt itself:` に続けて根拠が付く。JSON では、`refusedBy`（`BigQuery` か `dbt`）と `ground` である。プロジェクトの側を直す。区分は `unsupported feature` のままである。付くのは次のものだけである。
 
-- 設定: `merge_update_columns` と `merge_exclude_columns` の両方、列の無い `cluster_by`、空の `partition_by`、DATE の列の時間ごとの分割、`batch_size` と違う粒度の microbatch、ビューには無いオプション。
+- 設定: `merge_update_columns` と `merge_exclude_columns` の両方、列の無い `cluster_by`、空の `partition_by`、DATE の列の時間ごとの分割、分割の粒度を書かないか、`batch_size` と違う粒度を書いた microbatch、論理ビューかマテリアライズドビューには無いオプション。
 - 作成のクエリの、テーブルの列にできない名前か型（名前の無い列、同じ名前の 2 つの列など）。
 - `INTERSECT ALL` と `EXCEPT ALL`。
 
@@ -259,7 +259,7 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 - `nodesBlocked` は、最終テーブルか、その依存閉包のノードだけを数える（成果物の欠陥は、どのノードのものも数える）。どの最終テーブルも依存しないノードの妨げは、詳しい診断だけに載る。
 - 機能の一覧から `logical view over a table` が無くなり、前後の文についての項目が加わった。
 
-情報か契約が足りない最終テーブルの数は、どちらの版の `--summary counts` からも、`blockingSets` で数えられる。`features` に `schema of an external input table not given`、`table that is neither a node nor a declared source`、`compile result not given` のどれかを含む組の `finalTables` を足すと、情報の足りないものの数になる。`features` に契約の要る機能（`function defined by a user`、`ML.PREDICT` などの関数、`model without an external contract`、`call that differs from its external contract` など、`features` の一覧で区分が `additional definition needed` のもの）を含む組についても、同じである。
+情報か契約が足りない最終テーブルの数は、どちらの版の `--summary counts` からも、`blockingSets` で数えられる。`features` に `schema of an external input table not given`、`table that is neither a node nor a declared source`、`compile result not given` のどれかを含む組の `finalTables` を足すと、情報の足りないものの数になる。`features` に契約の要る機能（`function defined by a user`、`ML.PREDICT` などの関数、`model or program without an external contract`（`v0.1.0-dev.5` では `model without an external contract`）、`call that differs from its external contract` など、`features` の一覧で区分が `additional definition needed` のもの）を含む組についても、同じである。
 
 詳しい診断の `overview` は、数え方そのものが変わったので、前の版の数とは比べない。前の版の `undetermined` は、`missingInformation`、`needsDefinition`（契約が無いために解析できなかっただけのもの）、`undetermined` に分かれ、解析器も公開の一覧も知らない 1 語の名前の関数を使うものは `outside` に移った。
 
