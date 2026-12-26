@@ -74,10 +74,19 @@ def RawNode.writesBeside (n : RawNode) : List (String × Bool) :=
   let runs := [RunPath.create, .refresh, .incremental].map n.writesOn
   (runs.flatten.map (·.1)).eraseDups.map fun t => (t, runs.any fun ws => (ws.find? (·.1 == t)).any (!·.2))
 
-/-- 意味: 要素の SQL の文字列に、テーブル `w` を書く文があること。名前は、プロジェクトを省いたものと、大文字と小文字の違うものも、同じとみなす。 -/
+/-- 意味: 文の初めの語の並びが DROP SCHEMA で、CASCADE が付くとき、消すデータセットの名前。中のテーブルも消える。CASCADE の無い文は、テーブルが残っていれば失敗する。 -/
+def droppedSchema? (ws : List Word) : Option String :=
+  ([["drop", "schema", "if", "exists"], ["drop", "schema"]].findSome? fun k => (afterWords k ws).bind pathAt).bind fun p =>
+    if (p.2.takeWhile (· != .sign ';')).any (·.is "cascade") then some p.1 else none
+
+/-- 意味: テーブルの名前 `w` の、データセットまでの部分。例: `p.log.runs` の `p.log`。 -/
+def schemaOf (w : String) : String := String.ofList ((w.toList.reverse.dropWhile (· != '.')).drop 1).reverse
+
+/-- 意味: 要素の SQL の文字列に、テーブル `w` を書く文があること。そのデータセットを、中のテーブルごと消す文も、書く文に数える。名前は、プロジェクトを省いたものと、大文字と小文字の違うものも、同じとみなす。 -/
 def Writer.writes (x : Writer) (w : String) : Bool :=
   x.texts.any fun t => ((writtenIn true (wordsOf t)).map (·.1) ++
-    atStarts (fun ws => (otherWritingWords.findSome? fun k => (afterWords k ws).bind pathAt).toList.map (·.1)) true (wordsOf t)).any fun y => GoogleSql.mayName y.toLower w.toLower
+    atStarts (fun ws => (otherWritingWords.findSome? fun k => (afterWords k ws).bind pathAt).toList.map (·.1)) true (wordsOf t)).any (fun y => GoogleSql.mayName y.toLower w.toLower) ||
+    (atStarts (fun ws => (droppedSchema? ws).toList) true (wordsOf t)).any fun y => GoogleSql.mayName (y ++ ".t").toLower (schemaOf w ++ ".t").toLower
 
 /-- 意味: 要素の実行するもののすべては、文字列から分からないこと。成果物に文が無いもの（`hidden`）のほか、手続きを呼ぶもの、実行時に文を作るもの、テーブルの名前を変えるもの。 -/
 def Writer.unclear (x : Writer) : Bool :=
@@ -120,6 +129,10 @@ example : let x : Writer := { name := "m", texts := ["create or replace table p.
 example : let x : Writer := { name := "m", texts := ["LOAD DATA INTO p.l.a FROM FILES (format = 'CSV')", "select 1; create or replace view `p.l.b` as select 1 as x", "ALTER TABLE p.l.c ADD COLUMN x INT64"] }
     ["p.l.a", "p.l.b", "p.l.c", "p.l.d"].map x.writes = [true, true, true, false] ∧ x.unclear = false ∧
       ["call p.l.f(1)", "begin execute immediate 'select 1'; end", "alter table p.l.c rename to d"].all fun t => { x with texts := [t] }.unclear := by
+  decide +kernel
+
+example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log` CASCADE", "drop schema log cascade"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") ∧
+    ["drop schema p.other cascade", "drop schema p.log; select 1 as cascade"].all fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a" := by
   decide +kernel
 
 /-- 意味: 書くテーブル `t` の名前が、紛らわしくないこと。`taken` は、プロジェクトのノードと、ツールの途中のテーブルと、ツールが読み込むファイルのテーブルの名前、`others` は、
