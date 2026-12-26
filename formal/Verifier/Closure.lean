@@ -19,17 +19,37 @@ namespace Verifier.Kernel
 def moduleOf (env : Environment) (n : Name) : Option Name :=
   (env.getModuleIdxFor? n).map fun i => env.header.moduleNames[i.toNat]!
 
-/-- The roots of the module names of `env` that the current search path finds in the
-library directory `libDir` of the toolchain. -/
-def distRootsOf (env : Environment) (libDir : System.FilePath) : IO (List Name) := do
+/-- The roots among those of `modules` that the current search path finds in the library directory `libDir` of the toolchain. -/
+def distRootsAmong (modules : Array Name) (libDir : System.FilePath) : IO (List Name) := do
   let sp ← searchPathRef.get
   let lib ← IO.FS.realPath libDir
-  let roots := (env.header.moduleNames.map (·.getRoot)).toList.eraseDups
+  let roots := (modules.map (·.getRoot)).toList.eraseDups
   let mut dist := []
   for r in roots do
     if let some d ← sp.findRootWithExt "olean" r then
       if (← IO.FS.realPath d) == lib then dist := r :: dist
   return dist
+
+/-- The roots of the module names of `env` that the current search path finds in the
+library directory `libDir` of the toolchain. -/
+def distRootsOf (env : Environment) (libDir : System.FilePath) : IO (List Name) := distRootsAmong env.header.moduleNames libDir
+
+/-- A field or the constructor of `Lean.ImportState`, which Lean keeps private. (Another version of Lean without it: this does not compile.) -/
+elab:max "importState% " f:ident : term => return .const (mkPrivateNameCore `Lean.Environment (`Lean.ImportState ++ f.getId)) []
+
+/-- **`Lean.importModules` with the modules of the Lean distribution first**, the order in each part as before (no module of
+the distribution imports another one). Two modules may hold the same theorem, for example the equations of a definition, which
+Lean makes on demand, and `moduleOf` then names the first of them. Every program that says which declarations are the
+distribution's has to read the modules in this order, the one that reads the distribution on its own first (`loadOwn`) among
+them: otherwise two of them could count the same theorem differently, and the identifications they compute would differ. -/
+def importDistFirst (modules : Array Name) (libDir : System.FilePath) : IO Environment := do
+  let imports : Array Import := modules.map fun m => { module := m }
+  let (_, s) ← withImporting <| ImportStateM.run (importModulesCore imports)
+  let names := importState% moduleNames s
+  let dist ← distRootsAmong names libDir
+  let isDist (m : Name) : Bool := dist.contains m.getRoot
+  let s := importState% mk (importState% moduleNameMap s) (names.filter isDist ++ names.filter (!isDist ·))
+  withImporting <| finalizeImport s imports {} (leakEnv := false) (loadExts := false)
 
 end Verifier.Kernel
 

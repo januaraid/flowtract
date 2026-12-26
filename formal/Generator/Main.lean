@@ -875,11 +875,12 @@ def load (sysroot : System.FilePath) (lib : String) (roots : List Name)
     (more : List System.FilePath := []) : IO Environment := do
   initSearchPath sysroot ((lib : System.FilePath) :: more)
   -- Extension states are not loaded: that would run initializers of the project.
-  let env ← importModules (roots.toArray.map fun r => { module := r }) {}
+  let libDir ← getLibDir sysroot
+  let env ← Verifier.Kernel.importDistFirst roots.toArray libDir
   -- a project that writes requirement systems and does not import the proof goals yet (a draft): the
   -- goal of normal execution, which the catalog shows for every requirement system, is loaded too
   if env.contains ``Flowtract.Spec.System && !env.contains Flowtract.Spec.normalExecutionGoal then
-    try importModules ((roots ++ [`Flowtract.Verify]).toArray.map fun r => { module := r }) {}
+    try Verifier.Kernel.importDistFirst (roots ++ [`Flowtract.Verify]).toArray libDir
     catch _ => return env
   else return env
 
