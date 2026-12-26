@@ -355,8 +355,8 @@ structure Answered (ds : Proto.Descriptors) (cs : List ContractDecl) where
   same : ∀ o ∈ once, o.stmt = stmt
 
 /-- 意味: 答えを `translate` の関数で読み、変換したもの。 -/
-def plainly (responses : List Response) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) : M (Option (Answered ds cs)) :=
-  match Translate.answerOf ds responses node r with
+def plainly (responses : List Response) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) (say : String → String) : M (Option (Answered ds cs)) :=
+  match Translate.answerOf ds responses node r say with
   | .error e => .error e
   | .ok none => .ok none
   | .ok (some (m, payload)) =>
@@ -366,23 +366,23 @@ def plainly (responses : List Response) (visible : String → Option Layout) (no
 
 /-- 意味: ノードについて 1 回だけ行った変換が、同じ SQL と同じ答えについてのもので、いま見えるテーブルに合うなら、それを使う。そうでなければ、
 `translate` の関数で読んで変換する。 -/
-def answered (once : String → Option (Once ds cs)) (look : String → Option Response) (responses : List Response) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
+def answered (once : String → Option (Once ds cs)) (look : String → Option Response) (responses : List Response) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) (say : String → String) :
     M (Option (Answered ds cs)) :=
   match once node, look r.id with
   | some o, some ⟨_, .answer 0 payload⟩ =>
     if sameBytes o.payload payload = true ∧ o.sql = sql ∧ r.entry = .analyze ∧ o.fits visible (fun _ => true) = true then
       .ok (some ⟨o.payload, o.stmt, o.columns, o.plan, o.notes, some o, by simp⟩)
-    else plainly responses visible node sql r
-  | _, _ => plainly responses visible node sql r
+    else plainly responses visible node sql r say
+  | _, _ => plainly responses visible node sql r say
 
 /-- What of an answer the conversion uses. -/
 def Answered.said (a : Answered ds cs) : ByteArray × Stmt × List (String × SqlType) × Rel × List String :=
   (a.payload, a.stmt, a.columns, a.plan, a.notes)
 
 theorem answered_eq (once : String → Option (Once ds cs)) {look : String → Option Response} {responses : List Response}
-    (hl : ∀ id, look id = responses.find? (·.id == id)) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
-    (answered once look responses visible node sql r).map (·.map (·.said)) =
-      (plainly (ds := ds) (cs := cs) responses visible node sql r).map (·.map (·.said)) := by
+    (hl : ∀ id, look id = responses.find? (·.id == id)) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) (say : String → String) :
+    (answered once look responses visible node sql r say).map (·.map (·.said)) =
+      (plainly (ds := ds) (cs := cs) responses visible node sql r say).map (·.map (·.said)) := by
   unfold answered
   split
   · rename_i o id payload _ hr
@@ -391,7 +391,7 @@ theorem answered_eq (once : String → Option (Once ds cs)) {look : String → O
       rw [hl] at hr
       obtain ⟨h1, h2, h3, h4⟩ := h
       have h1 := sameBytes_iff.1 h1
-      have : Translate.answerOf ds responses node r = .ok (some (o.tree, o.payload)) :=
+      have : Translate.answerOf ds responses node r say = .ok (some (o.tree, o.payload)) :=
         answerOf_ok (h1 ▸ hr) (by rw [h3]; exact o.decoded)
       unfold plainly
       rw [this]; dsimp only
@@ -403,19 +403,19 @@ theorem answered_eq (once : String → Option (Once ds cs)) {look : String → O
 
 /-- What `translate` computes in each of the three cases. -/
 theorem answered_says (once : String → Option (Once ds cs)) {look : String → Option Response} {responses : List Response}
-    (hl : ∀ id, look id = responses.find? (·.id == id)) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
-    match answered once look responses visible node sql r with
-    | .error e => Translate.answerOf ds responses node r = .error e ∨ ∃ m payload,
-        Translate.answerOf ds responses node r = .ok (some (m, payload)) ∧ Translate.understood (declared cs visible fun _ => true) node sql m = .error e
-    | .ok none => Translate.answerOf ds responses node r = .ok none
-    | .ok (some a) => ∃ m, Translate.answerOf ds responses node r = .ok (some (m, a.payload)) ∧
+    (hl : ∀ id, look id = responses.find? (·.id == id)) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) (say : String → String) :
+    match answered once look responses visible node sql r say with
+    | .error e => Translate.answerOf ds responses node r say = .error e ∨ ∃ m payload,
+        Translate.answerOf ds responses node r say = .ok (some (m, payload)) ∧ Translate.understood (declared cs visible fun _ => true) node sql m = .error e
+    | .ok none => Translate.answerOf ds responses node r say = .ok none
+    | .ok (some a) => ∃ m, Translate.answerOf ds responses node r say = .ok (some (m, a.payload)) ∧
         Translate.understood (declared cs visible fun _ => true) node sql m = .ok (a.stmt, a.columns, a.plan) ∧
         a.notes = notesOf cs sql m := by
-  have key := answered_eq once hl visible node sql r
+  have key := answered_eq once hl visible node sql r say
   revert key
-  generalize answered once look responses visible node sql r = y
+  generalize answered once look responses visible node sql r say = y
   unfold plainly
-  cases h : Translate.answerOf ds responses node r with
+  cases h : Translate.answerOf ds responses node r say with
   | error e => match y with
     | .error _ => intro key; cases key; exact .inl rfl
     | .ok _ => intro key; cases key
@@ -556,7 +556,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
   match request k tables x.node.name x.sent with
   | .error e => .error e
   | .ok r =>
-    match answered once look responses p.visible x.node.name x.sent r with
+    match answered once look responses p.visible x.node.name x.sent r (Translate.queryPlaces x.node x.sql) with
     | .error e => .error e
     | .ok none => .ok (.wait [r])
     | .ok (some a) =>
@@ -587,16 +587,16 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
   | error e => rfl
   | ok r =>
     dsimp only
-    have key := answered_says once hl p.visible x.node.name x.sent r
+    have key := answered_says once hl p.visible x.node.name x.sent r (Translate.queryPlaces x.node x.sql)
     revert key
-    cases answered once look responses p.visible x.node.name x.sent r with
+    cases answered once look responses p.visible x.node.name x.sent r (Translate.queryPlaces x.node x.sql) with
     | error e =>
       rintro (h | ⟨m, payload, h, h'⟩)
       · rw [h]; rfl
       · rw [h]; dsimp only; rw [h']; rfl
     | ok y =>
       cases y with
-      | none => intro h; rw [show Translate.answerOf ds responses x.node.name r = .ok none from h]; rfl
+      | none => intro h; rw [show Translate.answerOf ds responses x.node.name r (Translate.queryPlaces x.node x.sql) = .ok none from h]; rfl
       | some a =>
         rintro ⟨m, h, h', hn⟩
         rw [h]; dsimp only; rw [h']; dsimp only; rw [hn]

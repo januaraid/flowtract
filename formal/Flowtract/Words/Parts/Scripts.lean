@@ -146,7 +146,7 @@ reading_phrase psItemPlace (i : Tree.Script.Item) : "文{i}の場所を書いた
 reading_phrase psOptionText (a : Bool) (o : Tree.RawOption) : "{o}を、名前と値で書いたもの（全部を書くか：{a}）" := Tree.optionText a o
 reading_phrase psOptionsText (a : Bool) (os : List Tree.RawOption) : "設定{os}を、OPTIONS として書いたもの（全部を書くか：{a}）" := Tree.optionsText a os
 reading_phrase psColumnText (b : Bool) (a : Tree.RawAction) : "列を変える操作{a}を、列の名前とともに書いたもの（全部を書くか：{b}、設定だけの操作では値なし）" := a.columnText b
-reading_phrase psPlaceOf (w : Tree.JobTexts) (s : String) (p : Nat) : "文字列{s}のバイト{p}の場所を、もとの文字列{w}の 1 つの中の行と文字の位置で書いたもの" := Tree.linePlace w s p
+reading_phrase psPlaceOf (w : Tree.JobTexts) (s : String) (p : Nat) : "文字列{s}のバイト{p}の場所（もとの文字列{w}の 1 つの中で数えたもの）" := Tree.lineSpot w s p
 reading_phrase psActionOptionText (b : Bool) (k : Tree.RawOption → Bool) (a : Tree.RawAction) : "操作{a}が付ける設定のうち、{k}のものを書いたもの（全部を書くか：{b}、無ければ値なし）" := a.optionText b k
 reading_phrase psAlterText (p : Option String) (as : List Tree.RawAction) : "場所{p}の、操作{as}を持つ ALTER TABLE が言うこと" := Tree.alterText p as
 reading_phrase psLimitsNote (p n : String) (as : List Tree.RawAction) : "列の名前も型も値も変えない ALTER TABLE（場所：{p}、対象：{n}、操作：{as}）について、外部で確認する文" := Tree.limitsNote p n as

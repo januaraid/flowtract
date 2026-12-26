@@ -27,7 +27,7 @@ def stopItems (t : Desk) (j : Nat) (texts : List String) : Nat → Scope → Lis
     Option (Place × List Translate.Request) ⊕ Scope
   | _, s, [] => .inr s
   | k, s, it :: its =>
-    match (t.statement j k s it).bind (answerOf t.ds t.responses t.node) with
+    match (t.statement j k s it).bind (answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match t.reads s it m with
       | .ok (_, s') => stopItems t j texts (k + 1) s' its
@@ -45,7 +45,7 @@ def stopJobs (t : Desk) : Nat → Scope → List String → Option (Place × Lis
     match t.parse j text with
     | .error _ => none
     | .ok r =>
-      match answerOf t.ds t.responses t.node r with
+      match answerOf t.ds t.responses t.node r (jobPlacesIn t.queries (t.joined j) text) with
       | .ok (some (m, _)) =>
         match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
         | .error _ => none
@@ -142,7 +142,7 @@ theorem stopItems_resume {t : Desk} {rs' : List Response} (h : More t.responses 
     split
     · rename_i m payload ha
       obtain ⟨r, h1, h2⟩ := bind_ok ha
-      have ha' : (Desk.statement { t with responses := rs' } j k s it).bind (answerOf t.ds rs' t.node) = .ok (some (m, payload)) :=
+      have ha' : (Desk.statement { t with responses := rs' } j k s it).bind (answerOf t.ds rs' t.node ·) = .ok (some (m, payload)) :=
         bind_ok_iff.2 ⟨r, h1, answerOf_more h h2⟩
       split
       · rename_i cs s' hr
@@ -183,7 +183,7 @@ theorem stopJobs_resume {t : Desk} {rs' : List Response} (h : More t.responses r
       split at he
       · rename_i m payload h2
         have h1' : Desk.parse { t with responses := rs' } j text = .ok r := h1
-        have h2' := answerOf_more h h2
+        have h2' : answerOf t.ds rs' t.node r (jobPlacesIn t.queries (Desk.joined { t with responses := rs' } j) text) = _ := answerOf_more h h2
         split at he
         · cases he
         · rename_i its h3

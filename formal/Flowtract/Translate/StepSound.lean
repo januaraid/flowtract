@@ -413,7 +413,7 @@ theorem Origin.own {snap : Bool} {desk : String → Desk} {ages tables : List Sc
 
 /-- 意味: ノードの読み取りに渡すもの。 -/
 def deskOf (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table) (n : RawNode) : String → Desk :=
-  fun path => ⟨ds, rs, tables, cs, env, n.name, path, jobPlaces n path, n.creations⟩
+  fun path => ⟨ds, rs, tables, cs, env, n.name, path, jobPlaces n path, n.creations, authored n⟩
 
 /-- 意味: 読み終えたノード `d` と、そのもとになった、SQL の挙げるテーブル名つきの閉包のノード `x` の関係。 -/
 structure NodeFacts (snap : Bool) (ds : Descriptors) (rs : List Response) (f : Fixed) (env : GoogleSql.Tree.Env) (g : Graph) (x : Mentioned) (d : Done) : Prop where

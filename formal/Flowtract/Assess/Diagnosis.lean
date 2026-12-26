@@ -486,11 +486,11 @@ def NodeReport.underContract (r : NodeReport) : List Feature := (r.parts.flatMap
 /-! ## One query -/
 
 /-- 意味: 要求への答えを、`translate` と同じ規則（`Translate.answerOf`）で読む。 -/
-def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Analyzer.Entry) :
+def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Analyzer.Entry) (say : String → String := fun s => s) :
     M (Option (Proto.Msg × ByteArray)) :=
   match pool[id]? with
   | none => .ok none
-  | some reply => Translate.answerOf p.descriptors [⟨id, reply⟩] node ⟨id, entry, ByteArray.empty⟩
+  | some reply => Translate.answerOf p.descriptors [⟨id, reply⟩] node ⟨id, entry, ByteArray.empty⟩ say
 
 /-- Whether the product has no rule for a feature that was found in the words of a query. The
 answer comes from the rules themselves: a scan and an expression of that kind are given to
@@ -876,7 +876,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       else
         let id := requestId Translate.analyzeId part n.name
         let sent := if Translate.queryOnly n then n.wholeText sql else sql
-        match answer p pool n.name id .analyze with
+        match answer p pool n.name id .analyze (if sent == sql then fun s => s else Translate.queryPlaces n sql) with
         | .error s =>
           let why := ofAnswerStop part s
           match unknownScalar? s with
@@ -924,7 +924,7 @@ def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope →
     Option (Proto.Msg × GoogleSql.Tree.Refusals) ⊕ GoogleSql.Tree.Scope
   | _, s, [] => .inr s
   | k, s, it :: its =>
-    match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node) with
+    match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match t.reads s it m with
       | .error e => .inl (some (t.view it m, e))
@@ -935,7 +935,7 @@ def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope →
 def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List String → Option (Proto.Msg × GoogleSql.Tree.Refusals)
   | _, _, [] => none
   | j, s, text :: texts =>
-    match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node) with
+    match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
       | .error e => some (m, e)
@@ -1109,7 +1109,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
              underContract := called, keeps := n.kind == .operation && d.source.isUpdate, makes := (d.source.others n.name).map (·.1)
              leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }], wronglyDeclared p n.name d.source)
       | .error stop =>
-        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations⟩
+        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
         let start := GoogleSql.Tree.Scope.start n.name none (Translate.besideTables n tables)
@@ -1223,7 +1223,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   if Translate.queryOnly n then none else
   let tables := statementTables p done n
   let env := (Translate.treeDecls (p.visible tables) p.contracts).env
-  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations⟩
+  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n⟩
   let responses := scriptAnswers pool n.name
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n
