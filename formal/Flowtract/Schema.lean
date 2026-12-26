@@ -44,8 +44,7 @@ inductive Mode where
   deriving DecidableEq, Repr
 
 mutual
-/-- 意味: 宣言された列の型。値の意味論がまだ扱わない型（TIMESTAMP、STRING、STRUCT など）も
-そのまま書ける。この一覧が知らない型名は `other` に名前のまま入れる。
+/-- 意味: 宣言された列の型。値の意味論が無い型も、そのまま書ける。この一覧が知らない型名は `other` に名前のまま入れる。
 
 例: `ordered_at TIMESTAMP` の型は `timestamp`。`STRUCT<city STRING, zip STRING>` は、
 2 つの項目を持つ `struct`。 -/
