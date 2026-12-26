@@ -54,7 +54,7 @@ def expiryFits (seconds : Nat) : Option Bool :=
 
 /-- 意味: 主キーか外部キーの宣言を加えることについての、外部で確認する前提の文。 -/
 def keysText : String :=
-  "BigQuery does not check the keys that a statement declares, and may rely on them when it plans a query; by its documentation a query over data that violate them may return incorrect results. Flowtract concludes nothing from them, no uniqueness either. \
+  "BigQuery does not check the keys that a statement declares, and may rely on them when it plans a query; by its documentation a query over data that violate them may return incorrect results. A broken key does change results: in a trial, a query that joins the table counted and summed other rows. Flowtract concludes nothing from them, no uniqueness either. \
       Confirm outside, or state it as a requirement and prove it, that the rows of the table never violate them: the values of a primary key are unique and not NULL, and those of a foreign key occur in the table it refers to, in columns that are the primary key there."
 
 /-- 意味: 外部キーの指すテーブル `to` に、その列の主キーがあるという、外部で確認する前提の文。`key` は、外部キーの列か、それを宣言する文。`columns` は、参照先の列。分からなければ空。 -/
