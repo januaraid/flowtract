@@ -52,16 +52,16 @@ def CaseApart (l : List String) : Prop := ∀ a ∈ l, ∀ b ∈ l, a.toLower = 
 /-- 意味: 文 `z` を読むときに、名前の取り違えが起こらないこと。
 
 * `tables` — 文から見えるテーブル（スクリプトが作ったものと、依存先のもの）の名前に、大文字と小文字だけが違う 2 つは無い
-* `functions` — 文から呼べる、スクリプトの関数の名前についても同じ
-* `declared` — 文が契約の名前で呼ぶ関数は、その関数のどれとも、同じ関数を指しえない（プロジェクトの有無だけが違う名前も、同じ関数を指しうる）。本体と契約のどちらに従うかの選択は起こらない
-* `written` — 文が挙げるどのテーブルも、答えの述べる名前のとおりに、大文字と小文字まで同じに書かれている
-* `called` — 文が呼ぶ、スクリプトの関数と、契約のある関数のどれも、作られたか宣言された名前のとおりに書かれている
+* `functions` — 文から呼べる、スクリプトの関数（本体を読むもの。`ANY TYPE` の引数を持つ関数も入る）の名前についても同じ
+* `declared` — 解析器に渡した文（呼びうる `ANY TYPE` の関数の本体を続けたもの）が契約の名前で呼ぶ関数は、その関数のどれとも、同じ関数を指しえない（プロジェクトの有無だけが違う名前も、同じ関数を指しうる）。本体と契約のどちらに従うかの選択は起こらない
+* `written` — 答えが挙げるどのテーブルも、本体を続ける前の、書かれた文の中に、答えの述べる名前のとおりに、大文字と小文字まで同じに書かれている
+* `called` — 解析器に渡した文が呼ぶ、スクリプトの関数と、契約のある関数のどれも、作られたか宣言された名前のとおりに書かれている
 * `ordered` — 結果の列の順序が決まっていない呼び出しの結果は、列の名前だけで読む -/
 structure NamesClear (t : Desk) (z : ReadItem) : Prop where
   tables : CaseApart (z.before.tables.map (·.name) ++ t.tables.map (·.table))
-  functions : CaseApart (z.before.funs.map (·.name))
-  declared : ∀ f ∈ z.before.funs, ∀ c ∈ t.contracts, fold c.callee.fn ∈ (Adapter.calledPaths z.item.sql).map fold → GoogleSql.mayName c.callee.fn f.name = false
-  written : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.item.sql c
+  functions : CaseApart z.before.callable
+  declared : ∀ f ∈ z.before.callable, ∀ c ∈ t.contracts, fold c.callee.fn ∈ (Adapter.calledPaths z.item.sql).map fold → GoogleSql.mayName c.callee.fn f = false
+  written : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c
   called : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.callsOf z.answer, GoogleSql.Tree.Named t.env.spelling z.item.sql c
   ordered : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.unplacedCalls t.env.spelling z.answer,
     GoogleSql.Tree.byName ((GoogleSql.Tree.unplacedCalls t.env.spelling z.answer).map (·.1)) (GoogleSql.Tree.unplacedCalls t.env.spelling z.answer).length z.item.sql = true ∧
@@ -69,9 +69,13 @@ structure NamesClear (t : Desk) (z : ReadItem) : Prop where
 
 /-- What the request for a statement says of the names that the statement can use. -/
 theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} (h : t.statement j k s it = .ok r) :
-    CaseApart (s.tables.map (·.name) ++ t.tables.map (·.table)) ∧ CaseApart (s.funs.map (·.name)) ∧
-      ∀ f ∈ s.funs, ∀ c ∈ t.contracts, fold c.callee.fn ∈ (Adapter.calledPaths it.sql).map fold → GoogleSql.mayName c.callee.fn f.name = false := by
+    CaseApart (s.tables.map (·.name) ++ t.tables.map (·.table)) ∧ CaseApart s.callable ∧
+      ∀ f ∈ s.callable, ∀ c ∈ t.contracts, fold c.callee.fn ∈ (Adapter.calledPaths (widened s it).sql).map fold → GoogleSql.mayName c.callee.fn f = false := by
   unfold Desk.statement at h
+  dsimp only at h
+  split at h
+  · cases h
+  · cases h
   split at h
   · cases h
   · cases h
@@ -81,25 +85,36 @@ theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.
     · rename_i h2
       obtain ⟨h2, h3⟩ := Option.or_eq_none_iff.1 h2
       refine ⟨fun a ha b hb => GoogleSql.Tree.firstOnlyCase?_none h2 a (List.mem_append_left _ ha) b (List.mem_append_left _ hb), GoogleSql.Tree.firstOnlyCase?_none h3, fun f hf c hc hu => Bool.eq_false_iff.2 fun e => ?_⟩
-      have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf
+      have := List.find?_eq_none.1 h1 f hf
       have hu := List.contains_iff_mem.2 hu
       exact this (List.any_eq_true.2 ⟨c, List.mem_filter.2 ⟨hc, by rw [hu]; rfl⟩, by rw [e, hu]; rfl⟩)
 
-theorem ItemIn.asked {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∃ k r, t.statement j k z.before z.item = .ok r := by
+theorem ItemIn.asked {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∃ k r, t.statement j k z.before z.written = .ok r := by
   induction h with
   | here h1 _ _ => exact ⟨_, _, h1⟩
   | later _ _ _ _ ih => exact ih
 
-theorem JobIn.asked {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∃ j k r, t.statement j k z.before z.item = .ok r := by
+theorem JobIn.asked {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∃ j k r, t.statement j k z.before z.written = .ok r := by
   induction h with
   | here _ _ _ h => exact ⟨_, h.asked⟩
+  | later _ _ _ _ _ ih => exact ih
+
+theorem ItemIn.tables {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
+  induction h with
+  | here _ _ h => exact readItem_tables h
+  | later _ _ _ _ ih => exact ih
+
+theorem JobIn.tables {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
+  induction h with
+  | here _ _ _ h => exact h.tables
   | later _ _ _ _ _ ih => exact ih
 
 /-- **No name in a script is taken for another.**
 
 題名: 渡された変換のどのスクリプトの、どの文でも、見えるテーブルどうし、呼べる関数どうしに、大文字と小文字だけが違う名前は無く、本体を読んだ関数の呼び出しを契約が答えることは無く、テーブルも関数も、大文字と小文字まで名前のとおりに書かれている
 
-BigQuery は、テーブルと、利用者の作った関数の名前の大文字と小文字を区別するが、解析器は区別しない。`EXECUTE IMMEDIATE` で実行する文字列の文と、手続きの本体の文も、文の並びに入る。
+BigQuery は、テーブルと、利用者の作った関数の名前の大文字と小文字を区別するが、解析器は区別しない。`EXECUTE IMMEDIATE` で実行する文字列の文と、手続きの本体の文も、文の並びに入る。文が呼びうる `ANY TYPE` の関数の本体は、
+文の後に続けて解析器に渡すので、関数の名前については、本体の中の呼び出しも同じに確かめている。テーブルの名前は、書かれた文の中だけで確かめ、本体の読むテーブルは断る。
 
 ほかのノードが定義する関数と契約の名前は、`step_answered` が述べる。
 
@@ -115,7 +130,7 @@ theorem step_names_clear {format : Cli.Format} {toFile : Bool} {d : Delivered} (
   step_every_script (fun _ _ _ _ _ _ _ _ hz => by
     obtain ⟨_, _, _, hr⟩ := hz.asked
     obtain ⟨h1, h2, h3⟩ := Desk.statement_clear hr
-    exact ⟨h1, h2, h3, GoogleSql.Tree.item_tables hz.does, fun hk => GoogleSql.Tree.names_ok (GoogleSql.Tree.item_names hz.does hk),
+    exact ⟨h1, h2, h3, hz.tables, fun hk => GoogleSql.Tree.names_ok (GoogleSql.Tree.item_names hz.does hk),
       fun hk => GoogleSql.Tree.order_ok (GoogleSql.Tree.item_names hz.does hk)⟩) h
 
 /-! ## Names of the tools -/

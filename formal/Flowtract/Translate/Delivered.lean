@@ -687,6 +687,15 @@ def takenEndingOwn : String :=
 def takenNote (s : String) (own : Bool) : String :=
   "A script makes a table from " ++ s ++ takenMiddle ++ s ++ if own then takenEndingOwn else takenEnding
 
+/-- 意味: `splitNote` の、元の名前が最初に出た後の文。`timed` は、設定が、日付か時刻での分割を求めること。 -/
+def splitMiddle (timed : Bool) : String :=
+  if timed then " and sets partition_expiration_days, which BigQuery accepts only for a table that is partitioned by a date or a time. Confirm outside that "
+  else " and sets require_partition_filter, which BigQuery accepts only for a partitioned table. Confirm outside that "
+
+/-- 意味: スクリプトが、パイプラインの外のテーブル `s` の分割を引き継ぐテーブルに、分割を求める設定を付けるときの、外部で確認する前提の文。 -/
+def splitNote (s : String) (timed : Bool) : String :=
+  "A script makes a table that takes over the partitioning of " ++ s ++ splitMiddle timed ++ s ++ if timed then " is partitioned by a date or a time." else " is partitioned."
+
 /-! ## Tables at an earlier point in time (`Tree.Past`) -/
 
 /-- 意味: ノードの 1 回の実行で送りうる、問い合わせの並び。マテリアライズドビューは、作成と更新のときと、読まれるときに計算される。状態で処理の変わるノードでは、作成、更新、全件更新のどれか 1 つが実行される。 -/

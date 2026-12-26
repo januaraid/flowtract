@@ -36,7 +36,7 @@
 | dbt の関数の本体（JavaScript、Python） | `r'''` と `'''` の間に書いて、1 つの文字列になるもの |
 | dbt の Python の関数の `runtime_version`、`entry_point`、`packages` | 引用符も `\` も含まない文字列 |
 | dbt のシードの `column_types` | 型 1 つ |
-| dbt のデータベース、スキーマ、テーブルの名前（最新の版のためのビューの名前も） | `.`、引用符、`$`、`\` を含まない文字列 |
+| dbt のデータベース、スキーマ、テーブルの名前（最新の版のためのビューの名前も） | `.`、引用符、`$`、`\`、`*`、制御文字（改行など）を含まない文字列。ソースのテーブルの名前は、最後の 1 文字が `*` でもよい（ワイルドカードテーブル） |
 
 dbt が 2 度送るもののために、次のものは断る（4）。
 
@@ -85,7 +85,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。テーブルを作る文のどれかの結果に、その名前の、クラスタリングできる型の列が無ければ、`translate` が断る。前提: 既存のテーブルのクラスタリングが、宣言と同じである |
 | `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。変換（`translate`）は、文が分割の列を定数と比べて絞っていると分かれば、そのノードの警告を外し、検証しないクエリについての前提だけを残す。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
 | `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。条件の外の行は、更新先と一致しない | 更新の宣言 |
-| `partitionExpirationDays` | 3（分割が無ければ 1） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける |
+| `partitionExpirationDays` | 3（分割が無ければ 1、分割が日付か時刻でなければ断る） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける |
 | `connection`、`tableFormat`、`fileFormat`、`storageUri` | 4 | Iceberg のテーブル。コマンドラインのツールとマネージドのサービスで、作られるものが違う | |
 
 ### `bigquery.additionalOptions`
@@ -97,8 +97,8 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `kms_key_name` | 3 | 鍵を使えなければジョブが失敗する | 前提: 実行するアカウントが鍵を使える |
 | `require_partition_filter` | 3（分割が無いのに真と書けば断る） | `requirePartitionFilter` と同じ | 同じ |
 | `expiration_timestamp` | 3 | 下の「期限」 | 前提: テーブルを、その時刻より前に読む |
-| `partition_expiration_days` | 3 | 下の「期限」 | `partitionExpirationDays` と同じ |
-| `default_rounding_mode` | 3 | 桁数の指定（`NUMERIC(P, S)`）のある列に書く値の丸め方だけを決める。Dataform が書く作成の文は、列を宣言しない | 前提: テーブルに桁数の指定のある列が無い |
+| `partition_expiration_days` | 3（日付か時刻で分割していなければ断る） | 下の「期限」 | `partitionExpirationDays` と同じ |
+| `default_rounding_mode` | 2（文書が挙げる 2 つの丸め方を、引用符で囲んだ定数で書いていなければ断る） | 作成の文に入る。後の文が加える、桁数の指定（`NUMERIC(P, S)`）のある列に書く値の丸め方を決める | 作成の文の設定として、形式モデルに入れる。前提: 増分テーブルが前からあれば、その既定の丸め方が同じである（更新の文は、後から書き加えた設定を付けない） |
 | `max_staleness` | 4 | 読む側が、最後の変更より古い行を見ることがある | |
 | そのほか | 4 | 表に無い | |
 
@@ -159,9 +159,9 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | --- | --- | --- | --- |
 | `partition_by`、`cluster_by` | 3（ビューでは 1） | 行の置き方。`insert_overwrite` では、置き換える行も決める | `field` は列の名前一つ、`granularity` は `hour`・`day`・`month`・`year`、`cluster_by` は 1 つから 4 つの列の名前だけを読み、ほかは断る（テーブルを作る文にそのまま入る）。`date` の列の `hour` も断る。クエリが、その列を、宣言した型（`data_type` が無ければ `date`）で出力しなければ、`translate` が断る。前提: 置き換えの間に読む人がいない（既存のテーブルの分割が違えば、dbt は先に消す） |
 | `partition_by` の `time_ingestion_partitioning` | 4 | 列がテーブルから外れ、取り込みの時刻になる | |
-| `partition_by` の `copy_partitions` | 2 | 分割ごとの複製で、一括では置き換わらない。すべて成功すれば、残る行は、まとめて置き換えたときと同じ | まとめて置き換える文として扱う。`partitions` を書いたもの、`int64` の列、ほかの方式は断る。分割の値が NULL か 1000 年より前の行は、実行時エラーとして扱う。更新のクエリの結果が、対象のテーブルと同じ列を、同じ型と制限で、同じ順に持たなければ、変換が断る（複製のジョブは型を変換しない）。前提: 既存のテーブルの分割と列の並びが同じで、複製のジョブがすべて成功する。ジョブが途中で失敗した実行は、保証に含まない |
+| `partition_by` の `copy_partitions` | 2 | 分割ごとの複製で、一括では置き換わらない。すべて成功すれば、残る行は、まとめて置き換えたときと同じ | まとめて置き換える文として扱う。`partitions` を書いたもの、`int64` の列、ほかの方式は断る。分割の値が NULL か 1000 年より前の行は、実行時エラーとして扱う。更新のクエリの結果が、対象のテーブルと同じ列を、同じ型と制限で、同じ順に持たなければ、変換が断る（複製のジョブは型を変換しない）。フックがテーブルを作り直して、設定と違う分割を残すときも断る。前提: 既存のテーブルの分割と列の並びが同じで、複製のジョブがすべて成功する。ジョブが途中で失敗した実行は、保証に含まない |
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
-| `partition_expiration_days` | 3（ビューでは 1） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
+| `partition_expiration_days` | 3（ビューでは 1、日付か時刻で分割していなければ断る） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
 | `enable_change_history` | 3（増分更新と snapshot でなければ 1、ビューでは 4） | 履歴を別に残す。最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する。ビューでは、dbt が文を送る前に止まる。マテリアライズドビューでは送られない | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |
 | `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る。`merge_exclude_columns` に、テーブルに無い列の名前を書いても、dbt は誤りにせず読み飛ばす（ほかの列はすべて更新される）。`É` のような、ASCII の外の、大文字と小文字のある文字を含む名前は断る |
 | `incremental_strategy: microbatch` | 2 | dbt は、期間ごとのバッチに分け、`event_time` の宣言されたテーブルを `ref` か `source` で読む位置に、期間の条件を加える。条件も、実行するバッチも、成果物に無い | 本文（`raw_code`）から条件を付けたクエリを組み立て、どの期間のバッチについても検証する。条件を除いたものが `compiled_code` と同じでなければ断る。ほかに断るもの: Jinja の文、`config`・`this`・`ref`・`source` のほかの呼び出し、列の名前でないか、引用符で囲むと宣言された（`quote`、`quoting.column`）`event_time`、フック、`sql_header`、`granularity` と違う `batch_size`（`granularity` を書かないものも）、自分のテーブルを読みうるのに `concurrent_batches: false` でないモデル。前提: 警告 `setting_premise` が挙げる 4 つの事実（すべてのバッチの成功など） |

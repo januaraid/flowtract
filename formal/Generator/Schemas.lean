@@ -154,13 +154,13 @@ def absent (constant : String) : String :=
 constant must be `List Flowtract.Schema.Table`, written as such. -/
 def read (env : Environment) (constant : Name) : Except String (List Table) := do
   let c := constant.toString
-  if let some t := shapeFault? env then
-    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
   let some ci := env.find? constant | throw (absent c)
   let typeOk := match peel ci.type with
     | .app (.const ``List _) (.const ``Table _) => true
     | _ => false
   if !typeOk then throw s!"{c}: the type of the constant is not List Flowtract.Schema.Table"
+  if let some t := shapeFault? env then
+    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
   let some value := ci.value? | throw s!"{c}: the constant has no value"
   (← list c value).mapM (table c)
 

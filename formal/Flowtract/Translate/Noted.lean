@@ -19,17 +19,20 @@ open Flowtract.GoogleSql.Tree (Command Scope)
 
 /-! ## The statements of a script -/
 
-/-- 意味: スクリプトの中で読んだ文 1 つ。`before` は文の前に見えるもの、`item` は文、`answer` は解析器の答え、`does` は文がすることと、文の後に見えるもの。 -/
+/-- 意味: スクリプトの中で読んだ文 1 つ。`before` は文の前に見えるもの、`written` はジョブの文字列から切り出した文、`answer` は解析器の答え、`does` は文がすることと、文の後に見えるもの。 -/
 structure ReadItem where
   before : Scope
-  item : GoogleSql.Tree.Script.Item
+  written : GoogleSql.Tree.Script.Item
   answer : Msg
   does : List Command × Scope
 
+/-- 意味: 解析器に渡した文。`ANY TYPE` の引数を持つ関数を呼びうる文では、書かれた文の後に、その本体の文字列を続けたもの（`widened`）。ほかの文では、書かれた文そのもの。 -/
+def ReadItem.item (z : ReadItem) : GoogleSql.Tree.Script.Item := widened z.before z.written
+
 /-- 意味: `z` が、ジョブの文を順に読むときに読む文の 1 つであること。引数は、ジョブの番号、最初の文の番号、最初の文の前に見えるもの、文の並び。 -/
 inductive ItemIn (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → ReadItem → Prop
-  | here {k s it its r m x} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok x → ItemIn t j k s (it :: its) ⟨s, it, m, x⟩
-  | later {k s it its r m x z} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok x → ItemIn t j (k + 1) x.2 its z →
+  | here {k s it its r m x} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → readItem t.env s it m = .ok x → ItemIn t j k s (it :: its) ⟨s, it, m, x⟩
+  | later {k s it its r m x z} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → readItem t.env s it m = .ok x → ItemIn t j (k + 1) x.2 its z →
       ItemIn t j k s (it :: its) z
 
 /-- 意味: `z` が、ジョブの文字列を順に読むときに読む文の 1 つであること。引数は、最初のジョブの番号、最初の文の前に見えるもの、ジョブの文字列の並び。 -/
@@ -64,7 +67,7 @@ theorem Items.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}
     {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : p s ⊆ p s' := by
   induction h with
   | nil => exact fun _ h => h
-  | cons _ _ h3 _ ih => exact fun x hx => ih (hp h3 hx)
+  | cons _ _ h3 _ ih => exact fun x hx => ih (hp (readItem_ok h3) hx)
 
 theorem ItemIn.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
     {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j k s its z) : ∀ {cs s'}, Items t j k s its cs s' → p z.does.2 ⊆ p s' := by
@@ -910,7 +913,7 @@ theorem Free.same {names : List String} {ds : Descriptors} {rs : List Response} 
 * `free` — スクリプトを送るどのノードでも、ツールと Flowtract の使う名前は、プロジェクトのテーブルの名前や、読むテーブルの列の名前と重ならない
 * `said` — 前後の文が書くほかのテーブルについて外で確認することが、`done` のそれぞれの記録にある -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : ∃ cs, crossFault? f.static.drops f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
+  fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
   taken : takenPremises done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
   same : d.nodes.map (fun n => (n.name, n.kind, n.reads)) = done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads)
@@ -1054,7 +1057,7 @@ theorem step_passed {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 
 theorem ItemIn.does {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : z.item.read t.env z.before z.answer = .ok z.does := by
   induction h with
-  | here _ _ h => exact h
+  | here _ _ h => exact readItem_ok h
   | later _ _ _ _ ih => exact ih
 
 theorem JobIn.does {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : z.item.read t.env z.before z.answer = .ok z.does := by

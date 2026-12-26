@@ -49,7 +49,8 @@ inductive CallKind where
 * `outside` — この名前とシグネチャの、表関数でない関数の呼び出しに、契約が答えるか。
 * `spelling` — この名前と番号の、宣言した外部の関数とモデルの、文での名前。
 * `claims` — 答えの中の呼び出しについて、契約が黙って述べることになる事を、外部で確認する前提の文にしたもの。読み取りには使わない。
-* `codes` — スクリプトが作る JavaScript の関数（ノード、名前、本体、引数と結果の型）についての契約の、答えの中での関数の名前と番号。無ければ「なし」。 -/
+* `codes` — スクリプトが作る JavaScript の関数（ノード、名前、本体、引数と結果の型）についての契約の、答えの中での関数の名前と番号。無ければ「なし」。
+* `contracted` — この名前が指しうる関数に、契約が宣言されているか。 -/
 structure Env where
   call : CallKind → String → Sig → List ReadRefusal
   type : Ty → Bool
@@ -57,6 +58,7 @@ structure Env where
   spelling : Spellings := {}
   claims : Msg → List String := fun _ => []
   codes : String → String → String → List Ty → Ty → Option (String × Int) := fun _ _ _ _ _ => none
+  contracted : String → Bool := fun _ => false
 
 /-! ## Small parts -/
 

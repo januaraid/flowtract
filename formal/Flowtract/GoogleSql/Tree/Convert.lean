@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Routine
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Tree.Table
 import Flowtract.GoogleSql.Tree.Sem
@@ -1128,6 +1129,7 @@ def Decls.env (D : Decls) : Env where
   spelling := D.spellings
   claims := unnamedNotes D.externs D.spellings
   codes := D.codeCall
+  contracted n := D.externs.any fun e => GoogleSql.mayName e.contract.callee.fn n
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
 def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

@@ -183,16 +183,27 @@ def tableNamed (c : Msg) : Option String :=
   | some [.str n] => some n
   | _ => none
 
+/-- 意味: 書かれたテーブルの名前。引用符と、引用符の外の空白は除く。引用符の中の空白は名前の一部なので残す。引用符の外で `stop` に当たる文字があれば、そこで終わる。`inside` は、
+引用符の中にいるか。例: `` `p.raw`. `sales 2024` `` では `p.raw.sales 2024`。 -/
+def pathChars (stop : Char → Bool) : (inside : Bool) → List Char → List Char
+  | _, [] => []
+  | inside, c :: cs =>
+    if c = '`' then pathChars stop (!inside) cs
+    else if inside then c :: pathChars stop inside cs
+    else if stop c then []
+    else if c.isWhitespace then pathChars stop inside cs
+    else c :: pathChars stop inside cs
+
 /-- 意味: 新しいテーブルの名前の後に書かれた文字列 `t` から読んだ、LIKE の元のテーブルの名前。引用符は除く。`LIKE` がすぐに続かなければ「なし」。 -/
 def likeSource (t : String) : Option String :=
   let rest := t.toList.dropWhile (·.isWhitespace)
   if (rest.take 4).map (·.toLower) = "like".toList && ((rest.drop 4).head?.any fun c => c = '`' || c.isWhitespace) then
-    some (String.ofList (bareChars (((rest.drop 4).dropWhile (·.isWhitespace)).takeWhile fun c => !c.isWhitespace && c ≠ ';' && c ≠ '(')))
+    some (String.ofList (pathChars (fun c => c.isWhitespace || c = ';' || c = '(') false ((rest.drop 4).dropWhile (·.isWhitespace))))
   else none
 
-/-- 意味: `tablesOf` の挙げる所 `c` で、文 `sql` に書かれているテーブルの名前。引用符と空白は除く。場所が分からなければ「なし」。 -/
+/-- 意味: `tablesOf` の挙げる所 `c` で、文 `sql` に書かれているテーブルの名前（`pathChars`）。場所が分からなければ「なし」。 -/
 def tableWritten (sql : String) (c : Msg) : Option String :=
-  if c.type = "googlesql.ResolvedTableScanProto" then ((placeOf c).bind (textAt sql)).map fun t => String.ofList (bareChars t.toList)
+  if c.type = "googlesql.ResolvedTableScanProto" then ((placeOf c).bind (textAt sql)).map fun t => String.ofList (pathChars (fun _ => false) false t.toList)
   else (((oneMsg c "parent").bind placeOf).bind fun p => textAt sql (p.2, sql.toUTF8.size)).bind likeSource
 
 /-- **The table is written as it is named.**
@@ -343,7 +354,8 @@ theorem firstOnlyCase?_none : ∀ {l : List String}, firstOnlyCase? l = none →
     · rw [hb] at e ⊢; exact (onlyCase?_none (h1 a ha) e.symm).symm
     · exact firstOnlyCase?_none h2 a ha b hb e
 
-example : likeSource " LIKE `p.d.t`;" = some "p.d.t" ∧ likeSource "\nlike p.`d`.t OPTIONS (x = 1)" = some "p.d.t" ∧ likeSource " AS SELECT 1" = none := by
+example : likeSource " LIKE `p.d.t`;" = some "p.d.t" ∧ likeSource "\nlike p.`d`.t OPTIONS (x = 1)" = some "p.d.t" ∧ likeSource " AS SELECT 1" = none ∧
+    likeSource " LIKE `p.d.t 1` OPTIONS ()" = some "p.d.t 1" ∧ String.ofList (pathChars (fun _ => false) false "`p.d` . `t 1`".toList) = "p.d.t 1" := by
   decide +kernel
 
 example : writtenAs ⟨"p.d.f", true, true⟩ [] "`p.d.f`(x)" = true := by decide +kernel

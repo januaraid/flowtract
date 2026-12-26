@@ -188,10 +188,10 @@ External obligations (not established by Lean):
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
-  and the expiration of partitions. A column of the new table keeps the rounding mode of the source, whatever `default_rounding_mode` the statement writes
+  and the expiration of partitions, and the partitioning and the clustering that the statement does not write. A column of the new table keeps the rounding mode of the source, whatever `default_rounding_mode` the statement writes
   (observed for LIKE; for COPY only the documents say it). A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
-  pipeline makes with one of the others (`Translate.takenFault?`). That a statement succeeds, and that a source outside the pipeline has none of
-  them, is confirmed outside.
+  pipeline makes with one of the others, or whose partitioning or clustering, followed over any number of copies, does not fit the statements (`Translate.takenFault?`).
+  That a statement succeeds, and that a source outside the pipeline has none of them, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
   table. The names are not part of that theorem. If the closure is not well typed the expected tables are "not available", never a partial
@@ -755,7 +755,20 @@ formal model. What it rests on and does not establish:
   subquery that computes them in order (`GoogleSql.Tree.withBody`). Proved: the first form permits every result of computing the variables in order
   (`GoogleSql.Tree.withExpr_direct`), and so does the second where the types have values, every variable has a column number of its own that no column
   around the expression has, and the columns read from around it have one value each (`GoogleSql.Tree.withExpr_sound`). That the analyzer numbers the
-  columns so is trusted and not checked.
+  columns so is trusted and not checked. A variable that fails is a permitted failure of the whole, also where the result does not read it or reads it only in a
+  branch that is not taken, and every variable has one value for all its uses (`GoogleSql.Tree.withExpr_arguments`).
+* **Functions with a parameter of ANY TYPE.** The body of such a function has no types before a call. Flowtract gives its text to the analyzer with every statement that can call it, and
+  asks for the analyzer's own rewriter (`REWRITE_INLINE_SQL_FUNCTIONS`; `Translate.asked`). In the answer a call is the expression `WITH(parameter AS argument, …, body)`, with the types of that
+  call. **Trusted, and not proved: that this expression means what BigQuery computes for the call**, that the rewriter changes nothing else (compared for a finite number of statements,
+  with and without it), that it puts in the body it was given, that the numbers of its columns are new and used once, and that the types it takes for NULL, `[]`, literals and
+  `RETURNS` are those of BigQuery. The body is resolved again at every call, with the time zone, the functions and the names that hold at that place; BigQuery was observed to do the same
+  (a finite number of cases). An argument that fails is a permitted failure also where the body does not read it; BigQuery was not observed to fail there, so a counterexample that
+  rests on it need not be reproducible. Checked in every answer (`Translate.expansionReasons`): no call of such a function is left, no body of a function that
+  was not handed over is there, and no body reads a table (`Translate.readItem_tables`). No body reads a variable of the
+  script, by the places the analyzer states. Checked before the request, on the written text: a function that stays calls no temporary one that the script made before it (BigQuery
+  refuses that order; a temporary function made after it can be called, by BigQuery as well). That the text of a body is the one of a CREATE FUNCTION of the same script is proved
+  (`Translate.step_called`). Where such a function has an external contract, the contract is used and the body is not read (`GoogleSql.Tree.contractedNote`). For a function whose parameters all have types none of this is used: its call is replaced by rules of this specification, and compared (`GoogleSql.Tree.item_rewritten`).
+  A script that defines such a function says so among the premises of its node (`GoogleSql.Tree.templateNote`).
 * **Scripts.** Where a node sends more than one statement, the analyzer parses the text (`GoogleSql.Analyzer.scriptRequest`) and
   `GoogleSql.Tree.Script.items` cuts it at the places the analyzer states. Proved: the statements stand in the text in their order, and nothing but
   white space, comments, `;` and the words of IF, CASE, loops and blocks stands around them and the conditions (`GoogleSql.Tree.items_cover`; the rounds of a loop
@@ -772,7 +785,7 @@ formal model. What it rests on and does not establish:
   Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that the list `GoogleSql.Tree.Script.items` makes is one of which `written_permits` speaks.
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
-  read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does, and that the tree of the
+  read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type or it is a constant that takes that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`), and that the tree of the
   query or the expression in the text Flowtract wrote is the one BigQuery gives it.
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable: that this means the same is trusted. A variable is read from a table of one row, and a call of a function
@@ -787,8 +800,8 @@ formal model. What it rests on and does not establish:
   statements written for it do this in every run that succeeds, `Translate.WrittenItems.rollback`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
   (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample, and a postcondition proved while normal execution is not, rest on it, and there it is trusted. Where a parameter stands in that text is (`GoogleSql.Lex.lex`). Processing that is known only by contracts
   (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), which also says that the promise holds although a table the processing reads changes while it runs (the model gives it one content), and processing without such a
-  contract is refused (`GoogleSql.Tree.undeclared_refused`). A script in which only CAST would convert
-  is not valid in BigQuery, which falls under the premise on validity. Statements that no later statement depends on
+  contract is refused (`GoogleSql.Tree.undeclared_refused`). A `DECLARE` or `SET` in which only CAST
+  would convert is refused (`GoogleSql.Tree.Stmt.measured`, `GoogleSql.Tree.measured_assignable`); which constants take the type of their variable (`GoogleSql.Tree.Lit.adapts`) was observed in finitely many statements, and that no statement BigQuery refuses is accepted is not claimed for other forms. That a variable ends with its block or its procedure is taken from the documentation; that every statement behind it is analysed without it is proved (`GoogleSql.Tree.ended_hidden`, `GoogleSql.Tree.call_hidden`, `GoogleSql.Tree.hidden_unseen`). The body of a procedure that the script makes and no call runs is not read: that BigQuery accepts it is part of the outside premise that the SQL is valid, and the answer says so (`GoogleSql.Tree.procedureNote`). Statements that no later statement depends on
   (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, or of one that the organisation or the project defines, whose permissions are an outside premise, `GoogleSql.Tree.rolesNotes`; `ALTER … SET OPTIONS` of descriptions, labels and the change history) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
   `GoogleSql.Tree.grantRefusal`) and trusted. Their success is no part of normal execution and a stated premise (`Translate.Delivered.statementPremises`).
 * **Built-in functions.** Two kinds. Of some the specification gives the value for every argument (`GoogleSql.Core.Lib`): that BigQuery gives
@@ -906,7 +919,9 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Tree.Scope.momentsAfter`, `Translate.clockFault?`); that compile results of
   dbt or Dataform of another project, state or flag are noticed (`Adapter.Dbt.runProblems` and the like); that the statements of an update are read over the columns the creation leaves
   (`Translate.madeAs`); that what a copied table inherits is noticed (`Translate.copiedLimit`); that a call which BigQuery resolves to another function than the one read, because of letter case
-  or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that a name written with an escape, which the search in the text would miss, is noticed (`GoogleSql.Tree.ownNames`);
+  or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that a name written with an escape, whose value Flowtract does not decide, is noticed: a script of
+  the closure that holds one is refused (`GoogleSql.Tree.ownNames`), and the search in the texts of the other nodes takes it for every name that agrees with it before the escape
+  (`GoogleSql.mayName`, `Schema.mayStandFor`);
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
   not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
   noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies

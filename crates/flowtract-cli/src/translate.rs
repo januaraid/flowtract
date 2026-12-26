@@ -633,6 +633,8 @@ pub(crate) struct Answers {
     /// One JSON object per answered request, in the order asked.
     pub(crate) responses: Vec<String>,
     asked: HashSet<String>,
+    /// The request each of `responses` answers.
+    ids: Vec<String>,
     /// `roundsLeft` of the step `need` before.
     rounds_left: Option<u64>,
 }
@@ -676,24 +678,50 @@ impl Answers {
                 Reply::Trap(t) => obj(vec![("id", Value::s(&id)), ("trap", Value::s(&t))]),
             };
             self.responses.push(response.text());
+            self.ids.push(id);
         }
         Ok(requests.len())
+    }
+
+    /// Keeps the answers to the requests a conversation names as the ones its translation was made from.
+    fn keep(&mut self, used: &HashSet<&str>) {
+        let kept = std::mem::take(&mut self.ids).into_iter().zip(std::mem::take(&mut self.responses)).filter(|(id, _)| used.contains(id.as_str()));
+        (self.ids, self.responses) = kept.unzip();
+        self.asked = self.ids.iter().cloned().collect();
     }
 }
 
 /// The translation of the hand-over `head` in one conversation (`flowtract-translate --converse`; `--collect`: the answers
-/// alone), described in `Translator.Assess`: the last step and the answers of the analyzer. `None`: it gave no translation, or did
-/// not end normally; the rounds then begin from nothing, and what stands in the way is said there.
+/// alone), described in `Translator.Assess`: the last step and the answers of the analyzer it was made from. `None`: it gave no translation, or did
+/// not end normally; the rounds then begin from nothing, and what stands in the way of the target is said there. That the rounds are taken, and why, is said on
+/// the standard error: they give the same result more slowly, and a conversation that breaks off has to be seen.
 pub(crate) fn conversed(tools: &Tools, mode: &str, head: &str, bundle: &Arc<Bundle>, run: &Run) -> Result<Option<(Value, Answers)>, Outcome> {
     let document = format!("{},\"responses\":[]}}", head);
     let (cmd, bounds) = (bounded::command(&tools.translator, &[mode]), run.bounds);
     let (bundle, mine) = (bundle.clone(), run.clone());
     let talk = move |stdin, stdout| conversation(TRANSLATOR, STEP_SCHEMA, stdin, BufReader::new(stdout), document, &bundle, &mine);
-    Ok(match bounded::converse_lean(cmd, Some(&bounds), talk) {
+    let why = match bounded::converse_lean(cmd, Some(&bounds), talk) {
         Ok(Watched::Stopped(Stopped::Time)) => return Err(run.stopped(Stopped::Time)),
-        Ok(Watched::Exited { status, said: Some(Ok((step, answers))), .. }) if status.success() && step.get("kind").and_then(Value::str) != Some("rounds") => Some((step, answers)),
-        _ => None,
-    })
+        Ok(Watched::Stopped(_)) => "the conversation was stopped by the memory limit".to_string(),
+        Ok(Watched::Exited { status, said: Some(Ok((step, mut answers))), .. }) if status.success() => {
+            if step.get("kind").and_then(Value::str) == Some("rounds") {
+                break_off(step.get("why").and_then(Value::str).unwrap_or("no reason was given"));
+                return Ok(None);
+            }
+            let Some(Value::Arr(used)) = step.get("used") else { return Err(protocol("a translation from collected answers without the member used")) };
+            answers.keep(&used.iter().filter_map(Value::str).collect());
+            return Ok(Some((step, answers)));
+        }
+        Ok(Watched::Exited { said: Some(Err(Outcome::Failed(m) | Outcome::Input(m) | Outcome::Interrupted(m))), .. }) => m,
+        Ok(Watched::Exited { status, .. }) => format!("the conversation ended with {}", status),
+        Err(_) => "the translator could not be started".to_string(),
+    };
+    break_off(&why);
+    Ok(None)
+}
+
+fn break_off(why: &str) {
+    eprintln!("NOTE: the answers of the SQL analyzer are asked for in rounds, one process each, not in one conversation, because: {}", why.split_whitespace().collect::<Vec<_>>().join(" "));
 }
 
 fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate: &Gate) -> Result<Outcome, Outcome> {

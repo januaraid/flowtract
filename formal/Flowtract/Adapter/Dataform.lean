@@ -104,10 +104,10 @@ def targetName (t : Json) : Option String :=
   | some d, some s, some n => some (qualified d s n)
   | _, _, _ => none
 
-/-- 意味: `target` の形のオブジェクトの 3 つの部分のうち、そのままつなげない文字列（空、`.` や
-逆引用符を含む）の一覧。 -/
-def badParts (t : Json) : List String :=
-  (["database", "schema", "name"].filterMap t.getStr?).filter (!partOk ·)
+/-- 意味: `target` の形のオブジェクトの 3 つの部分のうち、そのままつないで逆引用符の間に書けない文字列（空、`.`、逆引用符、`\` など）の一覧。`name` は、テーブルの名前の部分に
+求めること（`partOk` か、読むだけのテーブルでは `readPartOk`）。 -/
+def badParts (name : String → Bool) (t : Json) : List String :=
+  (["database", "schema"].filterMap t.getStr?).filter (!partOk ·) ++ (t.getStr? "name").toList.filter (!name ·)
 
 /-- A target without a project. The tool writes it when the project names no default project; the
 run then uses the project of the credentials, which the artifact does not say.
@@ -202,9 +202,8 @@ def optionFields (keeps : Bool) : List Field :=
       why := "the rows are unchanged until the table is deleted as a whole" },
     { key := "partition_expiration_days", cls := .premise [] partitionExpiryPremise
       why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
-    { key := "default_rounding_mode", cls := .premise []
-        "No column of the table has a precision (NUMERIC(P, S), BIGNUMERIC(P, S)). The statement Dataform writes declares no columns, and the mode decides only how a value is rounded that is written to a column with a precision."
-      why := "decides how values are rounded that are written to columns with a precision, and the table is created from a query without a list of columns" },
+    { key := "default_rounding_mode", cls := .feature (["ROUND_HALF_EVEN", "ROUND_HALF_AWAY_FROM_ZERO"].flatMap fun m => [.str ("'" ++ m ++ "'"), .str ("\"" ++ m ++ "\"")])
+      why := "the documentation names two modes; with one of them the option is in the creating statement that the formal model reads, and decides how values are rounded that are written to columns with a precision" },
     { key := "max_staleness", cls := .feature []
       why := "a reader can see rows older than the last change" } ]
 
@@ -664,21 +663,35 @@ def clauseProblems (t : Json) : List (String × String) :=
 /-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列。ビューには書かれない。 -/
 def layoutOf (t : Json) : List LayoutColumn :=
   if kindOf t = .view then []
-  else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionColumn s).map (⟨·, partitionTypes s⟩)).toList ++
+  else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionBy? s).map fun p => (⟨p.1, partitionTypes s, some p.2.isSome⟩ : LayoutColumn)).toList ++
     clusterColumns (textsOf (bigqueryOf t) "clusterBy")
+
+/-- 意味: テーブルを作る文の、分割とクラスタ化の句と、既定の丸め方。設定に書かれたままの文字列で書く。ビューには書かれない。 -/
+def clausesOf (t : Json) : String :=
+  if kindOf t = .view then ""
+  else storedAs ((((bigqueryOf t).getStr? "partitionBy").filter (· != "")).map ("partition by " ++ ·)) (textsOf (bigqueryOf t) "clusterBy")
+    (((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "default_rounding_mode"))
 
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=
   (premisesIn (bigqueryFields (partitioned t)) "" (bigqueryOf t)).any (·.1 == "requirePartitionFilter") ||
   (premisesIn (optionFields false) "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "require_partition_filter")
 
-/-- 意味: `partitionBy` の無いテーブルの `additionalOptions` に、絞り込みの必須化（`require_partition_filter`）が真と書かれていることについての報告。ツールは設定をそのまま文に書き、
-BigQuery は、分割の無いテーブルを作るその文を拒む。 -/
-def unpartitionedFilter (t : Json) : List (String × String) :=
-  match partitioned t, ((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "require_partition_filter") with
+/-- 意味: テーブルを作る文に書かれる分割の期限の日数。`partitionExpirationDays` は、分割の式があるときだけ送られる。書かれていなければ空。 -/
+def expirationDays (t : Json) : List Json :=
+  let options := ((bigqueryOf t).get? "additionalOptions").getD (.obj [])
+  ((bigqueryOf t).fields.filter fun kv => kv.1 == "partitionExpirationDays" && partitioned t).map (·.2) ++
+    (options.fields.filter (·.1 == "partition_expiration_days")).map (·.2)
+
+/-- 意味: 分割と合わない設定についての報告。`partitionBy` の無いテーブルの `additionalOptions` に、絞り込みの必須化（`require_partition_filter`）が真と書かれていることと、日付か時刻で分割しない
+テーブルに、分割の期限が書かれていること。ツールは設定をそのまま文に書き、BigQuery は、テーブルを作るその文を拒む（どちらも 2026-12-26 に観察した）。ビューには書かれない。 -/
+def unpartitionedOptions (t : Json) : List (String × String) :=
+  (match partitioned t, ((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "require_partition_filter") with
   | false, some v => if v.toLower == "true" then
       [("bigquery.additionalOptions.require_partition_filter for a table without bigquery.partitionBy: BigQuery refuses the statement that creates the table", v)] else []
-  | _, _ => []
+  | _, _ => []) ++
+  if kindOf t = .view ∨ (((bigqueryOf t).getStr? "partitionBy").bind partitionBy?).any (·.2.isSome) then [] else
+    (expirationDays t).map fun v => ("a partition expiration (bigquery.partitionExpirationDays, or partition_expiration_days of bigquery.additionalOptions) for a table that bigquery.partitionBy does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)
 
 /-- The `MERGE` of the tool compares the keys only; unlike dbt it adds no condition on the partitions.
 On a table that requires a filter the author has to give one.
@@ -746,7 +759,7 @@ def plainProblems (t : Json) : List (String × String) :=
     | _, _ => none
 
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
-def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedFilter t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
+def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedOptions t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
   (materializedProblems t ++ plainProblems t ++ placedProblems (writtenTexts t))
 
 /-- Both options permit rows older than the base tables. That every run makes the view anew bounds nothing: the documentation does not say
@@ -762,17 +775,30 @@ def servesOf (t : Json) : Freshness :=
 /-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。依存先が BigQuery のメタデータのビュー（`Schema.metadataNameOk`）なら、部分の中の
 `.` を受け付ける。例: `schema` が `raw.INFORMATION_SCHEMA` の宣言。 -/
 def namePartProblems (a : Json) : List (String × String) :=
-  let own := (a.get? "target").map badParts |>.getD []
+  let own := (a.get? "target").map (badParts partOk) |>.getD []
   let deps := (((a.get? "dependencyTargets").bind Json.items?).getD []).flatMap fun t =>
-    let bad := badParts t
+    let bad := badParts readPartOk t
     if bad.isEmpty || (targetName t).any Flowtract.Schema.metadataNameOk then [] else bad
-  (own ++ deps).map fun p => ("name part that cannot be joined with dots", Json.quote p)
+  (own ++ deps).map fun p => ("name part that cannot be joined with dots and put between backquotes as it is", Json.quote p)
 
-/-- 意味: テーブルを作る文に書かれる分割の期限の日数。`partitionExpirationDays` は、分割の式があるときだけ送られる。書かれていなければ空。 -/
-def expirationDays (t : Json) : List Json :=
-  let options := ((bigqueryOf t).get? "additionalOptions").getD (.obj [])
-  ((bigqueryOf t).fields.filter fun kv => kv.1 == "partitionExpirationDays" && partitioned t).map (·.2) ++
-    (options.fields.filter (·.1 == "partition_expiration_days")).map (·.2)
+/-- 題名: Dataform のアクションの名前に報告が無ければ、ツールが逆引用符で囲んで文に書いた名前は、読み取った名前そのものを表す
+
+変数:
+* `a` — アクション
+* `t` — その `target`
+* `d`、`s`、`n` — `target` に書かれたデータベース、スキーマ、テーブルの名前 -/
+theorem target_denotes {a t : Json} {d s n : String} (h : namePartProblems a = []) (ht : a.get? "target" = some t)
+    (hd : t.getStr? "database" = some d) (hs : t.getStr? "schema" = some s) (hn : t.getStr? "name" = some n) :
+    (partOk d = true ∧ partOk s = true ∧ partOk n = true) ∧ nameOf a = qualified d s n ∧
+      (GoogleSql.Lex.lex (backquoted (nameOf a)).toList).map (·.denotes?) = [some (nameOf a)] := by
+  have h1 : badParts partOk t = [] := by
+    have := (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 h)).1
+    simpa [ht] using this
+  simp only [badParts, List.filterMap_cons, List.filterMap_nil, hd, hs, hn, Option.toList, List.append_eq_nil_iff, List.filter_eq_nil_iff,
+    List.mem_cons, List.not_mem_nil, or_false, Bool.not_eq_true', Bool.not_eq_false, forall_eq_or_imp, forall_eq] at h1
+  obtain ⟨⟨pd, ps⟩, pn⟩ := h1
+  have e : nameOf a = qualified d s n := by simp [nameOf, ht, targetName, hd, hs, hn]
+  exact ⟨⟨pd, ps, pn⟩, e, by rw [e]; exact quoted_denotes (qualified_chars pd ps (by simp [readPartOk, pn]))⟩
 
 /-- 意味: テーブルを作る文が設定する期限で、どの行が消えうるか。日数が 2 か所に書かれているか、分割の式か日数が読めなければ、どの行も消えうる。 -/
 def expiryOf (t : Json) : Schema.Expiry :=
@@ -820,6 +846,7 @@ def tableNode (t : Json) : RawNode :=
     runs := if supportedNodeKind kind then runsOf t else {}
     expires := if kind = .view then .never else expiryOf t
     layout := layoutOf t
+    clauses := clausesOf t
     filterOn := if requiresFilter t then ((bigqueryOf t).getStr? "partitionBy").bind partitionColumn else none
     rounds := (((bigqueryOf t).get? "additionalOptions").bind (·.get? "default_rounding_mode")).isSome
     serves := servesOf t
@@ -840,6 +867,15 @@ def operationNode (a : Json) : RawNode :=
     runs := runs
     declaredUnsupported :=
       classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a }
+
+/-- 題名: Dataform のテーブルと、出力を宣言した操作について、送る文にテーブルの名前として書く文字列は、読み取った名前を逆引用符で囲んだものである
+
+変数:
+* `t` — `tables` の要素
+* `a` — `operations` の要素 -/
+theorem relation_written (t a : Json) : (tableNode t).relation = backquoted (nameOf t) ∧
+    ((a.get? "hasOutput").bind Json.bool? = some true → (operationNode a).relation = backquoted (nameOf a)) :=
+  ⟨rfl, fun h => ite_eq_left h⟩
 
 /-- 意味: アサーション（`assertions` の要素）から読み取ったノード。名前と依存先だけを持ち、種別は
 「その他（assertion）」。 -/

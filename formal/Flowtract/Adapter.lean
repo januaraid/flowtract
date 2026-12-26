@@ -206,7 +206,7 @@ structure Definition where
 
 /-- A column named by the `PARTITION BY` or `CLUSTER BY` of a statement that creates a table.
 
-意味: 分割かクラスタ化の句が挙げる列。`types` は、その句が受け付ける型の名前。`RANGE` は、要素の型によらない。
+意味: 分割かクラスタ化の句が挙げる列。`types` は、その句が受け付ける型の名前。`RANGE` は、要素の型によらない。`splits` は、分割の句の列であるときの、日付か時刻で分けること。
 
 例: 句 `DATE(created_at)` の列は、名前が `created_at`、型が `DATETIME` と `TIMESTAMP`。 -/
 structure LayoutColumn where
@@ -214,6 +214,8 @@ structure LayoutColumn where
   name : String
   /-- 意味: 句が受け付ける型の名前。例: `TIMESTAMP`。 -/
   types : List String
+  /-- 意味: 分割の句の列なら、日付か時刻で分ける分割かどうか（整数の範囲で分けるなら「いいえ」）。クラスタ化の句の列なら「なし」。 -/
+  splits : Option Bool := none
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -286,11 +288,18 @@ structure RawNode where
   /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列。Dataform のテーブルと、dbt のテーブル、増分更新のモデル、マテリアライズドビューが持つ。クエリが
   その列を、書ける型で出力しなければ、作成は毎回失敗する。例: `created_at`、`DATE`。 -/
   layout : List LayoutColumn := []
+  /-- **How the settings say that the table is stored, as the text of the creating statement says it.** The analyzer reads it there (`creationText`), so that what is known of the
+  table after its creation is what the settings declare, in the same form as what any other statement declares. The demand for a partition filter is `filterOn` and the expiration
+  is `expires`; neither is in this text, because each has a premise of its own.
+
+  意味: テーブルを作る文の、列の一覧と `as` の間の文字列。設定の分割とクラスタ化の句と、既定の丸め方。無ければ空。
+  例: ` partition by day cluster by customer_id`。 -/
+  clauses : String := ""
   /-- 意味: このノードのテーブルが、読む問い合わせに絞り込みを要求するとき、その分割の列。要求しないとき、列が分からないときは「なし」。
   例: `created_at`。 -/
   filterOn : Option String := none
-  /-- 意味: このノードのテーブルに、設定（Dataform の `additionalOptions` の `default_rounding_mode`）が既定の丸め方を付けること。Flowtract が書く作成の文には載らないので、
-  後から加える、桁数の指定のある列の丸め方は、この設定を見なければ分からない。 -/
+  /-- 意味: このノードのテーブルに、設定（Dataform の `additionalOptions` の `default_rounding_mode`）が既定の丸め方を付けること。作成の文には `clauses` として載る。
+  文を読まないノード（1 つの問い合わせだけのもの）のテーブルを、LIKE や COPY の元にするときに使う。 -/
   rounds : Bool := false
   /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。ほかの種別では、いつも `current`。 -/
   serves : Freshness := .current

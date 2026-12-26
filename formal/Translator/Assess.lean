@@ -88,12 +88,26 @@ def assess (inp out err : IO.FS.Stream) : IO UInt32 := do
 
 `flowtract-translate --converse`: the first line is the hand-over of `translate` (`flowtract-translate-input/2`) without answers, the
 requests and the answers go as above, and the last line is the step `final` of `translate` or, where the collected answers give no
-translation (`Assess.collected`), `{"schema":"flowtract-translate-step/1","kind":"rounds"}`: the shell then goes on in rounds.
-`--collect` says `collected` in the place of `final`: the verifier makes the translation again from the answers. -/
+translation (`Assess.collected`), `{"schema":"flowtract-translate-step/1","kind":"rounds","why":"…"}`: the shell then goes on in rounds and
+says why. `--collect` says `collected` in the place of `final`: the verifier makes the translation again from the answers. The member `used` names
+the answers the translation was made from (its `exchanges`), or, for a refusal (`Assess.refusedEarly`), those there were; the shell hands on these alone. -/
+
+def roundsJ (why : String) : Lean.Json :=
+  .mkObj [("schema", "flowtract-translate-step/1"), ("kind", "rounds"), ("why", .str why)]
 
 partial def converseLoop (sha : ByteArray → String) (inp out err : IO.FS.Stream) (i : StepInput) (whole : Bool)
-    (s : Assess.Session sha) (turn : Assess.Turn) (answers : List Response) : IO UInt32 := do
+    (s : Assess.Session sha) (turn : Assess.Turn) : IO UInt32 := do
   let say (j : Lean.Json) : IO Unit := do out.putStr j.compress; out.putStr "\n"; out.flush
+  let target := s.base.target.getD i.target
+  let ended (o : StepOutput) (used : List String) : Lean.Json :=
+    (if whole then stepJ o else .mkObj [("schema", "flowtract-translate-step/1"), ("kind", "collected")]).setObjVal! "used" (.arr (used.map .str).toArray)
+  if let r :: _ := s.obstructed target then
+    let answers := s.forTarget target
+    if let some o := Assess.refusedEarly sha i answers then
+      say (ended o (answers.map (·.id)))
+      return 0
+    say (roundsJ ("the node " ++ r.name ++ " has an obstacle" ++ (match r.obstacles with | o :: _ => ": " ++ o.detail | [] => "")))
+    return 0
   match turn with
   | .need requests =>
     say (assessNeed requests)
@@ -101,12 +115,13 @@ partial def converseLoop (sha : ByteArray → String) (inp out err : IO.FS.Strea
     | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
     | .ok more =>
       let (s, turn) := s.next more
-      converseLoop sha inp out err i whole s turn (more.reverse ++ answers)
-  | _ =>
-    let kind (k : String) := Lean.Json.mkObj [("schema", "flowtract-translate-step/1"), ("kind", .str k)]
-    say (match Assess.collected sha i s.asked answers.reverse with
-      | some o => if whole then stepJ o else kind "collected"
-      | none => kind "rounds")
+      converseLoop sha inp out err i whole s turn
+  | .failed m => say (roundsJ m); pure 0
+  | .done _ =>
+    let answers := s.forTarget target
+    say (match Assess.collected sha i s.asked answers with
+      | some (.done format toFile T) => ended (.done format toFile T) (T.exchanges.map (·.id))
+      | _ => roundsJ "the collected answers give no translation")
     pure 0
 
 def converse (whole : Bool) (inp out err : IO.FS.Stream) : IO UInt32 := do
@@ -114,10 +129,9 @@ def converse (whole : Bool) (inp out err : IO.FS.Stream) : IO UInt32 := do
   | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
   | .ok i =>
     match Assess.begin Generator.Sha256.hex (.collecting i) with
-    | .error _ =>
-      out.putStr "{\"kind\":\"rounds\",\"schema\":\"flowtract-translate-step/1\"}\n"; out.flush; pure 0
+    | .error _ => out.putStr ((roundsJ "the run ends before the analyzer is asked").compress ++ "\n"); out.flush; pure 0
     | .ok b =>
       let (s, turn) := Assess.Session.start b
-      converseLoop _ inp out err i whole s turn []
+      converseLoop _ inp out err i whole s turn
 
 end Translator

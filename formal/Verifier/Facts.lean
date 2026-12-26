@@ -102,6 +102,12 @@ def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List 
            projectSemantics := tables.digest SemanticsDigest.rootNames
            extraction := x, tables, same := rfl }
 
+/-- The constants a requirement system names, with their shapes and without their identification: what `Verify.systemFault?` is asked
+about before anything is identified (`Verify.systemFault_shapes`: it depends on nothing else). -/
+def shapes (l : Kernel.Loaded) (s : Spec.System) : List Spec.ConstInfo :=
+  ((namedConstants s []).filter l.env.contains).filterMap fun n => do
+    pure { name := n, digest := "", shape := ← Project.shapeOfConst l.env n }
+
 /-- **The identification of what is read as the specification**, computed from the
 declarations this process has loaded: `value` is the digest of the closure
 (`SemanticsDigest.closureDigest`) of the roots of the semantics digest, of the constant of

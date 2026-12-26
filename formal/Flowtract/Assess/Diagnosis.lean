@@ -341,6 +341,8 @@ structure Project where
   contracts : List ContractDecl
   nodeMetadata : Std.HashMap String Schema.Table
   graph : Dependency.Graph
+  /-- 意味: 1 つの対象の変換に要る答えを集めるだけの実行か（`Assess.Collect`）。診断の報告は作らない。 -/
+  collecting : Bool := false
 
 /-- 意味: 宣言された依存先のうち、表ではなく、契約が名前を挙げるモデルかルーチンであるもの（`Translate.Fixed.external` と
 同じ決め方）。 -/
@@ -840,7 +842,7 @@ def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope →
   | k, s, it :: its =>
     match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node) with
     | .ok (some (m, _)) =>
-      match it.read t.env s m with
+      match Translate.readItem t.env s it m with
       | .error e => .inl (some (m, e))
       | .ok (_, s') => unreadItem t j (k + 1) s' its
     | _ => .inl none
@@ -1063,6 +1065,19 @@ def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements :
       | some t => some t
       | none => p.nodeMetadata[n.name]? }
 
+/-- 意味: ノードのクエリのうち、書かれたままのものを解析器に聞くもの。文で送られるノードについて、変換が聞くのは文だけなので、答えを集めるだけの
+実行（`Project.collecting`）では聞かない。 -/
+def queriesOf (p : Project) (n : RawNode) : List (Part × String) :=
+  if p.collecting && !Translate.queryOnly n then [] else partsOf (asked p.contracts n)
+
+/-- 意味: 解析器に聞かないクエリの、診断の代わり。 -/
+def PartReport.unasked (part : Part) : PartReport :=
+  { part, used := [], basis := .syntaxOnly, reads := [], obstacles := [], converted := false, columns := none }
+
+/-- 意味: `queriesOf` が除いたクエリの、診断の代わり。 -/
+def unaskedOf (p : Project) (n : RawNode) : List PartReport :=
+  if p.collecting && !Translate.queryOnly n then (partsOf (asked p.contracts n)).map fun x => .unasked x.1 else []
+
 /-- 意味: ノード 1 つの診断。作成のクエリを先に診断し、増分クエリには、その出力の列を持つ、更新前の
 テーブルを渡す。 -/
 def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) :
@@ -1075,7 +1090,7 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       match diagnosePart p pool done n self x.1 x.2 with
       | .need rs => (acc.1 ++ rs, acc.2)
       | .done r => (acc.1, acc.2 ++ [r])
-  let (requests, parts) := (partsOf (asked p.contracts n)).foldl step ([], [])
+  let (requests, parts) := (queriesOf p n).foldl step ([], unaskedOf p n)
   if !requests.isEmpty then .need requests
   else
     match diagnoseStatements p pool done n parts with
@@ -1152,7 +1167,7 @@ def advance (p : Project) (pool : Pool) (blocked : Std.HashSet String) : List Ra
 変換と同じ要求（`Translate.namesRequests`）を加える。 -/
 def firstRequests (p : Project) (nodes : List RawNode) : List Translate.Request :=
   nodes.flatMap fun n => if n.kind == .operation then (Translate.namesRequests p.descriptors [(n, "")]).toOption.getD [] else
-    (partsOf (asked p.contracts n)).filterMap fun x =>
+    ((partsOf (asked p.contracts n)).filter fun x => x.1 == .create || !p.collecting || Translate.queryOnly n).filterMap fun x =>
     match Translate.encodeRequest p.descriptors (requestId Translate.namesId x.1 n.name) .extractTableNames
         (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings x.2) with
     | .ok r => some r
