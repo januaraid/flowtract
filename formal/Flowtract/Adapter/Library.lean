@@ -67,11 +67,11 @@ def calledNames (s : String) : List String :=
     | some (n, .sign '(' :: _) => some n
     | _ => none
 
-/-- 意味: 語の並びの、呼び出しの名前が始まりうる場所から後の部分。`.` の後と、テーブルの名前の前に書く語（`INSERT INTO t (a)`、`CREATE TABLE t (a INT64)`）の後からは
+/-- 意味: 語の並びの、呼び出しの名前が始まりうる場所から後の部分。`.` の後と、テーブルの名前の前に書く語（`INSERT INTO t (a)`、`CREATE TABLE IF NOT EXISTS t (a INT64)`）の後からは
 始まらない。`within` は、直前の語がそれであること。 -/
 def starts (within : Bool) : List Word → List (List Word)
   | [] => []
-  | w :: ws => (if within then [] else [w :: ws]) ++ starts (w == .sign '.' || w.is "into" || w.is "insert" || w.is "table") ws
+  | w :: ws => (if within then [] else [w :: ws]) ++ starts (w == .sign '.' || w.is "into" || w.is "insert" || w.is "table" || w.is "exists") ws
 
 /-- 意味: 文字列が、括弧を続けて書く名前（関数か手続きの呼び出しの形）の、書かれたとおりの全体。先頭の `SAFE.` は除く。
 例: `` `p.d`.f(x) `` では `p.d.f`。 -/
@@ -129,7 +129,7 @@ def onlyFunctions (s : String) : Bool :=
 example : definedFunctions "-- f\ncreate or replace function `p.d.f`(x INT64) as (x + 1); create temp function g() as (1)" = ["p.d.f"] ∧
     onlyFunctions "CREATE OR REPLACE FUNCTION p.d.f(x INT64) AS (x + 1);\n" = true ∧ onlyFunctions "CREATE FUNCTION p.d.f() AS (1); SELECT 1" = false ∧
     calledNames "SELECT `p.d.f`(a), p.d.g(b) -- h(1)\nFROM t" = ["p.d.f", "p.d.g", "d.g", "g"] ∧
-    calledPaths "SELECT `p.d`.f(a), SAFE.d.g(b); INSERT INTO d.t (a)" = ["p.d.f", "d.g"] ∧
+    calledPaths "SELECT `p.d`.f(a), SAFE.d.g(b); INSERT INTO d.t (a); CREATE TABLE IF NOT EXISTS d.u (b INT64)" = ["p.d.f", "d.g"] ∧
     definedProcedures "CREATE OR REPLACE PROCEDURE `p.d.q`(OUT x INT64) BEGIN END" = ["p.d.q"] := by decide +kernel
 
 /-! ## The nodes -/

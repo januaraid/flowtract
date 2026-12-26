@@ -232,6 +232,9 @@ structure Scope where
 /-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
 def Scope.routines (s : Scope) : List String := (s.funs.map (·.name)).filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
+/-- 意味: スクリプトが作った、ジョブの後にも残る関数のうち、本体を読めないものの名前。 -/
+def Scope.unread (s : Scope) : List String := s.functions.filter fun f => (lastingParts? f).isSome && !s.funs.any (sameName ·.name f)
+
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
   { target, tables := (existing.map fun x => { x with name := target, made := false }).toList }
