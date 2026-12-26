@@ -560,7 +560,7 @@ def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKi
   | [] => do checked D o (← pick (slots cols) h.cols (pairs c))
   | _ :: _ => do
     if kind ≠ "INNER" then
-      let p := heldBack hs ("a subquery or an external call in the condition of an outer join (a WITH expression, or a call of a temporary " ++
+      let p := heldBack hs ("a subquery or an external call in the condition of an outer join, or of a MERGE, where BigQuery itself refuses a subquery that reads a table (a WITH expression, or a call of a temporary " ++
         "function with a computed argument, counts as a subquery if a variable or parameter is read more than once or only inside IF, CASE, AND and the like)")
       refuse (.value "ResolvedJoinScan" "expression" p.1 p.2)
     let q ← checked D o (← pick (slots cols) cols (pairs yesExpr))

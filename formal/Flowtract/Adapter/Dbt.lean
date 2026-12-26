@@ -1517,9 +1517,9 @@ def hookProblems (ctx : Context) (key : String) (e : Json) : List (String × Str
       match hookText (hookNames ctx e) raw with
       | none => some ("hook with Jinja whose value is not in the artifact: config." ++ key ++
           " (what is missing is the compiled text of the hook: dbt writes the hook as it stands in the project. Read are {{ this }}, {{ this.schema }} and the like, {{ ref('model') }}, {{ source('source', 'table') }}, for tables the model depends on, "
-          ++ "{{ model.name }} and the like, '{{ invocation_id }}' as a whole string, {{ target.project }}, {{ target.schema }}, {{ target.name }}, if no macro or package of the project is named this, ref or source. Of target only what the artifact shows is read: "
-          ++ "the project and the schema where the project writes a source, a model or a seed without its own, or a model with schema: s is in <target schema>_s; the name if the compile was made with --target; "
-          ++ "call a macro inside config() of the model file, where its text is written into the manifest, or move the statement into the model)", Json.quote raw)
+          ++ "{{ model.name }} and the like, '{{ invocation_id }}' as a whole string, {{ target.project }}, {{ target.schema }}, {{ target.name }}, if no macro or package of the project is named this, ref, source, target, model or invocation_id. Of target only what the artifact shows is read: "
+          ++ "the project and the schema where the project writes a model or a seed without its own, or a model with schema: s is in <target schema>_s; the name if the compile was made with --target; "
+          ++ "call a macro inside config() of the model file, where its text is written into the manifest (post_hook=my_macro(), without quotation marks), or move the statement into the model)", Json.quote raw)
       | some s => if wholeText s then none
           else some ("SQL with an unterminated comment or quotation: config." ++ key, Json.quote raw)
 
@@ -1792,7 +1792,8 @@ def partitionTypeProblems (e : Json) : List (String × String) :=
     else if kv.1 == "range" then if kv.2.same .null || Json.isObj kv.2 then none else bad "a start, an end and an interval"
     else none
 
-/-- 意味: 分割の宣言のうち、読めないものと、dbt か BigQuery がどの実行でも受け付けないもの（`partitionTypeProblems`、`rangeProblem`）。 -/
+/-- 意味: 分割の宣言のうち、読めないものと、dbt か BigQuery がどの実行でも受け付けないもの（`partitionTypeProblems`、`rangeProblem`）。
+常に作り直す増分更新のモデルでも、dbt は、`copy_partitions` に合わない方式なら、作り直す前に止まる。 -/
 def partitionProblems (e : Json) : List (String × String) :=
   if !partitionDeclared e then [] else
   match partitionOf e with
@@ -1804,6 +1805,8 @@ def partitionProblems (e : Json) : List (String × String) :=
       [("config.partition_by of an int64 column without a range of numbers", "")] else []) ++
     (if p.dataType == "int64" then p.range.toList.filterMap fun (a, b, i) => (rangeTextProblem a b i).map fun why =>
       ("config.partition_by.range that BigQuery refuses (" ++ why ++ ")", a ++ ", " ++ b ++ ", " ++ i) else []) ++
+    (if (configOf e).getStr? "materialized" == some "incremental" && alwaysRebuilt e && copiesPartitions e && strategyOf e != some "insert_overwrite" then
+      [("config.partition_by.copy_partitions with a strategy other than insert_overwrite and microbatch: dbt stops, also with full_refresh: true", "true")] else []) ++
     partitionTypeProblems e
 
 /-- 意味: 設定に書かれた文字列の一覧（無いか `null` なら空）。 -/

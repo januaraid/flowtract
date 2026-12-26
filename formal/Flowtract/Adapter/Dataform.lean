@@ -1434,10 +1434,11 @@ def graphErrorsMessage (g : Json) : String :=
         | ms => ": " ++ "; ".intercalate ms) ++
       "; repair the project until `dataform compile` reports no error, and give the new result"
 
-/-- 意味: SQL として読むキー `key` の値が、空か空白だけであることの報告。 -/
+/-- 意味: SQL として読むキー `key` の値が、空か空白だけであることの報告。増分クエリが空なら、Dataform は、更新でも `query` を送る（`incrementalQuery || query`）。書かれていないクエリは補わないので、そのことを述べる。 -/
 def blankSql (t : Json) (key : String) : List String :=
   match t.getStr? key with
-  | some s => if blank s then ["table " ++ nameOf t ++ ": " ++ key ++ " is empty"] else []
+  | some s => if blank s then ["table " ++ nameOf t ++ ": " ++ key ++ " is empty" ++
+      (if key == "incrementalQuery" then ". Dataform then sends query in an update too; Flowtract supplies no query that is not written: give the unmodified output of the compiler, or write the query as incrementalQuery" else "")] else []
   | none => []
 
 /-- 意味: アクションの `target` と `dependencyTargets` のうち、プロジェクトを欠くものの名前の一覧。 -/

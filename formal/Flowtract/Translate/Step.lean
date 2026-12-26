@@ -1932,11 +1932,23 @@ def movedKey? (done : List Done) : Option (String × String × String) :=
       some (d.raw.name, "ALTER TABLE", "drops, renames or converts the column " ++ c ++ " of " ++ t ++ ", which is a column of a key taken over from " ++ source ++ "; write DROP PRIMARY KEY or DROP CONSTRAINT before")
     else none
 
-/-- 意味: ノードのキーのために、変換を断る理由（ノード、見出し、文）。文が加える外部キー（`referenceFault?`）、強制される契約の外部キー（`contractKey?`）、引き継いだキーの列を変える文（`movedKey?`）を調べる。無ければ「なし」。 -/
+/-- 意味: 名前に書かれたプロジェクトが違うこと。 -/
+def otherProject (a b : String) : Bool := match GoogleSql.Analyzer.nameParts? a, GoogleSql.Analyzer.nameParts? b with
+  | some (p, _), some (q, _) => LetterCase.letterKey p != LetterCase.letterKey q
+  | _, _ => false
+
+/-- 意味: ノードの文が、外部キーの在ると分かるテーブルから、別のプロジェクトに LIKE、COPY、CLONE でテーブルを作るために、変換を断る理由（ノード、見出し、文）。外部キーは、同じプロジェクトのテーブルしか指せない。無ければ「なし」。 -/
+def strandedKey? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => (d.keys.flatMap GoogleSql.Tree.tookKeys).findSome? fun x =>
+    if otherProject x.1 x.2 && ((done.filter (·.makes x.2)).any fun e => (e.bound x.2).any (·.any (·.1.isSome))) then
+      some (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", x.1 ++ " takes over a foreign key of " ++ x.2 ++ ", which is in another project; BigQuery has no foreign key to a table of another project. Write CREATE TABLE with a query instead")
+    else none
+
+/-- 意味: ノードのキーのために、変換を断る理由（ノード、見出し、文）。文が加える外部キー（`referenceFault?`）、強制される契約の外部キー（`contractKey?`）、引き継いだキーの列を変える文（`movedKey?`）、別のプロジェクトへ引き継ぐ外部キー（`strandedKey?`）を調べる。無ければ「なし」。 -/
 def keyFault? (done : List Done) : Option (String × String × String) :=
   (referenceFault? done).or ((done.findSome? fun d =>
     (if d.raw.foreign.length > 64 then some "more than 64 foreign keys" else d.raw.foreign.findSome? (contractKey? done d)).map fun why =>
-      (d.raw.name, "constraint in an enforced contract", why)).or (movedKey? done))
+      (d.raw.name, "constraint in an enforced contract", why)).or ((movedKey? done).or (strandedKey? done)))
 
 /-- 意味: パイプラインのノードが、どの実行でもテーブル `to` に主キーを残すと分かること。 -/
 def keyKept (done : List Done) (to : String) : Bool :=
@@ -1949,11 +1961,6 @@ def keysSure (done : List Done) (t : String) : Bool :=
 
 /-- 意味: パイプラインのノードが作るテーブル `t` に、どの実行でも、主キーも外部キーも無いと分かること。 -/
 def keyless (done : List Done) (t : String) : Bool := keysSure done t && (done.filter (·.makes t)).all fun e => (e.bound t).all (·.isEmpty)
-
-/-- 意味: 名前に書かれたプロジェクトが違うこと。 -/
-def otherProject (a b : String) : Bool := match GoogleSql.Analyzer.nameParts? a, GoogleSql.Analyzer.nameParts? b with
-  | some (p, _), some (q, _) => LetterCase.letterKey p != LetterCase.letterKey q
-  | _, _ => false
 
 /-- The primary key of a contract stands in the analysed statement, which has the premise about the rows itself (`GoogleSql.Tree.declaredNotes`).
 
