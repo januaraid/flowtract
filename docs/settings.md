@@ -25,11 +25,11 @@
 
 | 場所 | 受け付ける形 |
 | --- | --- |
-| Dataform の `additionalOptions`、dbt の `max_staleness`、`expiration_timestamp` | 1 つの値（文字列、数、`INTERVAL …`、`[…]` など） |
-| dbt の `hours_to_expiration` | 0 以上の整数 |
-| dbt の `refresh_interval_minutes`、`partition_expiration_days` | 数 |
+| Dataform の `additionalOptions`、dbt の `max_staleness`、`expiration_timestamp` | そのオプションが受け付ける種類の、1 つの値（下の表） |
+| dbt の `hours_to_expiration` | 1 以上の整数（0 では、作ったテーブルがすぐに消える）。マテリアライズドビューでは、dbt が計算に使うので、引用符の無い 0 より大きい数 |
+| dbt の `refresh_interval_minutes`、`partition_expiration_days` | 0 より大きい数 |
 | dbt の `require_partition_filter`、`enable_change_history`、`enable_refresh` | 真偽値 |
-| dbt の `kms_key_name` | 引用符も `\` も含まない文字列 |
+| dbt の `kms_key_name` | `projects/…/cryptoKeys/…` の形で、引用符も `\` も含まない文字列 |
 | 強制される契約の列（ビューも） | 名前 1 つと、型 1 つ |
 | 強制される契約の主キーと外部キー | 名前だけ。外部キーの `expression` は `テーブル (列, …)`。主キーの `expression` は空 |
 | dbt の関数（契約だけで扱う JavaScript・Python・集約関数でも）の引数と結果 | 名前 1 つと、型 1 つ。引数の型は `ANY TYPE` でもよい |
@@ -38,13 +38,29 @@
 | dbt のシードの `column_types` | 型 1 つ |
 | dbt のデータベース、スキーマ、テーブルの名前（最新の版のためのビューの名前も） | `.`、引用符、`$`、`\`、`*`、制御文字（改行など）を含まない文字列。ソースのテーブルの名前は、最後の 1 文字が `*` でもよい（ワイルドカードテーブル） |
 
+ツールは `OPTIONS` の値も書かれたとおりに文に入れるので、文字列の値には、文字列の中にも引用符が要る（`"description": "'orders of the shop'"`）。引用符が無ければ、テーブルを作る文がどの実行でも失敗する。引用符の無い 1 語（`orders`）だけは、BigQuery が `description` と `friendly_name` で受け付ける。
+
+dbt の設定は、dbt がその種類のモデルについて送るものだけを調べる。たとえば `max_staleness`、`expiration_timestamp`、`refresh_interval_minutes`、`enable_refresh` を送るのは、マテリアライズドビューだけである。
+
+| オプション | 受け付ける値 |
+| --- | --- |
+| `kms_key_name` | `'projects/…/cryptoKeys/…'` の形の文字列 1 つ |
+| `description`、`friendly_name`、`default_rounding_mode` | 引用符で囲んだ文字列 1 つ。テーブルの説明は 16,384 文字まで、列の説明は 1,024 文字まで（ほかの場所に書く説明も）。`OPTIONS` に書いた説明に `\` があれば、長さは数えない |
+| `labels` | `[('team', 'sales'), …]`。64 組まで。同じキーは 1 度だけ。キーと値は、BigQuery が許すもの |
+| `enable_change_history`、`require_partition_filter`、`enable_refresh`、`allow_non_incremental_definition` | `true` か `false` |
+| `partition_expiration_days`、`refresh_interval_minutes` | 0 より大きい数。指数の書き方は読まない |
+| `expiration_timestamp` | `TIMESTAMP '…'` か、`TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)` の形（0 は断る） |
+| `max_staleness` | `INTERVAL 4 HOUR` か `INTERVAL '4:0:0' HOUR TO SECOND` の形。文字列は、書いた部分の並びに合うもの。負の長さは断る |
+
+どのオプションにも `NULL` は書ける（BigQuery は、そのオプションを無視する）。関数の呼び出しを含む式（`CONCAT(…)`、`[STRUCT(…)]`、`TIMESTAMP('…', 'UTC')` など）と、`\` のある文字列は、Flowtract が計算しないので、値を挙げて、外で確認する前提とする。値がその場で分かるのに種類が違うものは断る。
+
 dbt が 2 度送るもののために、次のものは断る（4）。
 
 - 契約を強制するモデルの、テーブルを変えうる文（一時的なもののほかの `CREATE`、`INSERT`、`DELETE` など）を持つ `sql_header`。dbt は、列を比べる問い合わせの前にも送る。フックに書けば、1 回だけ送られる。
 - 契約を強制するモデルの、`_dbt_max_partition` を使うクエリ。列を比べる問い合わせには、この変数の宣言が無いので、実行が失敗する。代わりの書き方: `{{ this }}` から最大値を求めるサブクエリ。
 - 最新の版のモデルの、テーブルを読むか変える文か、一時的な関数を持つ `sql_header`（BigQuery は、一時的な関数のあるジョブでビューを作らせない）と、`enable_change_history: true`。dbt は、版の付かない名前のビューにも同じ設定を使う。マテリアライズドビューの `sql_header` は、このビューと一緒にだけ送られるので、何が書かれていても断る。`latest_version_pointer` の `enabled` を `false` にすれば、ビューは書かれない。
 
-dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、整数でない `hours_to_expiration` である。BigQuery が許さないラベルも断る（Dataform の `bigquery.labels` も）。キーと値は 63 文字まで、ASCII では小文字、数字、`_`、`-` だけ、キーは文字で始まり、1 つのテーブルに 64 個までである。`labels_from_meta` では、`meta` の `Sales Team` のような値がこれに当たる。
+dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、1 以上の整数でない `hours_to_expiration` である。BigQuery が許さないラベルも断る（Dataform の `bigquery.labels` も）。キーと値は 63 文字まで、ASCII では小文字、数字、`_`、`-` だけ、キーは文字で始まり、1 つのテーブルに 64 個までである。`labels_from_meta` では、`meta` の `Sales Team` のような値がこれに当たる。
 
 ## コンパイル結果に反映済みのもの
 
@@ -69,7 +85,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `incrementalStrategy`、`uniqueKey` | 2 | 更新の文の方式とキー | 更新の宣言。知らない方式は断る |
 | `where` | 2（増分テーブルでなければ 1） | 増分クエリを包む条件 | 更新の宣言 |
 | `protected` | 3 | 全件更新で作り直さない | `fullRefresh: never` |
-| `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。ただし、更新の文は `EXECUTE IMMEDIATE` で実行され、スクリプトの変数が見えないので、更新先を絞る条件が変数を読むものは断る。列に違いがあれば失敗するか、テーブルの列を変える | 作成のクエリと増分クエリの列の名前（大文字と小文字を区別する）を比べ、違えば断る。代わりの書き方: 両方のクエリに同じ列を書くか、`IGNORE` にする。`FAIL`、`EXTEND`、`SYNCHRONIZE` のほかの値は、意味が分からないので断る。前提: 既存のテーブルの列が、クエリの列と同じである（以前の版のコードが作ったテーブルでは、違うことがある。成果物からは分からない） |
+| `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。ただし、更新の文は `EXECUTE IMMEDIATE` で実行され、スクリプトの変数が見えないので、更新先を絞る条件が変数を読むものは断る。列に違いがあれば失敗するか、テーブルの列を変える | 作成のクエリと増分クエリの列の名前（大文字と小文字を区別する）を比べ、違えば断る。代わりの書き方: 両方のクエリに同じ列を書くか、`IGNORE` にする。`FAIL`、`EXTEND`、`SYNCHRONIZE` のほかの値は、意味が分からないので断る。前提: 既存のテーブルの列が、クエリの列と同じである（以前の版のコードが作ったテーブルでは、違うことがある。成果物からは分からない）。Dataform は、列を比べるために、空のテーブル `<テーブル>_df_temp_<16 桁の十六進数>_empty` を同じデータセットに一時的に作る。その名前がほかで使われず、作成・読み取り・削除の権限があることも、前提に挙げる |
 | `disabled`（テーブルと増分テーブル） | 3 | 実行されないので、テーブルはこのクエリから作られない。スキーマを宣言する入力テーブルとして読む。分割の期限が、設定か、クエリの前後の SQL（`preOps`、`postOps` など。`partition_expiration` という文字の並びで見分ける）に書かれていれば断る（4）。以前の実行が設定した期限で、行が消え続けうるからである。アクションを除いて `declarations` に宣言し、スキーマの宣言に期限（`expires`）を書く | 前提: 在って、ビューでなく、宣言どおりの列を持つ。行は、文と文の間で変わってよく、仕様が仮定することは、どの文が読むときにも成り立つ（警告 `disabled_table_is_input`。必ず挙げる。閉包の操作がこのテーブルを作るなら、入力ではなく、操作の作るテーブルとして読み、この警告は挙げない）。その行を作る処理は、検証の対象に含まれない。成果物のクエリは使わない。ほかに断る設定（パーティションの期限など）があれば 4 |
 | `disabled`（ビューと、出力を持つ操作） | 4 | 前からあるものがビューなら、その行は、実行で変わるテーブルから計算されうる | 有効にするか、それを読まない対象を選ぶ。ビューが、実行で変わるテーブルを読まないなら、`declarations` に宣言し、そのアクションをプロジェクトから除く |
 | `materialized` | 2 | ビューを、マテリアライズドビューとして読む。ビュー以外に書けば断る | 前提: その名前に別の種類のものが無い。`max_staleness` か `allow_non_incremental_definition` があれば、答えのもとになるテーブルの内容（テーブルごと、パーティションごとに時点が違いうる）。ほかのノードが読むか、対象でも、時点の違う内容が混ざりうるパイプラインのテーブルを読めば、断る（4） |
@@ -81,9 +97,9 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | --- | --- | --- | --- |
 | `labels` | 1 | テーブルに付く名札 | |
 | `preserveGovernanceControls` | 1 | コマンドラインのツールは使わない。マネージドのサービスは、同じクエリで新しいテーブルを作って名前を入れ替える | |
-| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。テーブルを作る文のどれかの結果に、その名前の、式が受け付ける型の列が無ければ、`translate` が断る。前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
+| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。整数の範囲は、幅が 0 以下のもの、終わりが始まり以下のもの、分割が 10,000 を超えるものも断る（dbt の `partition_by.range` も）。テーブルを作る文のどれかの結果に、その名前の、式が受け付ける型の列が無ければ、`translate` が断る。前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
 | `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。テーブルを作る文のどれかの結果に、その名前の、クラスタリングできる型の列が無ければ、`translate` が断る。前提: 既存のテーブルのクラスタリングが、宣言と同じである |
-| `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。変換（`translate`）は、文が分割の列を定数と比べて絞っていると分かれば、そのノードの警告を外し、検証しないクエリについての前提だけを残す。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
+| `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。変換（`translate`）は、文が分割の列を定数と比べて絞っていると分かれば、そのノードの警告を外し、検証しないクエリについての前提だけを残す。どの条件も分割の列に関わらないまま読むと分かる文（条件が無い、`WHERE TRUE`、ほかの列だけの条件。自分のテーブルの最大値を求めるサブクエリも）は、断る。BigQuery が、これらの形を拒み、読んだ行を何も使わない問い合わせと `LIMIT 0` は受け付けることを、2026-12-26 に観察した（有限の確認で、証明ではない）。行が使われると分からない読み方（使わない列だけの副問い合わせなど）と、`1 = 0` のような定数の条件では、断らずに前提を残す。残る警告は、分割の列の名前を添える。`COPY` と `CLONE` は、絞り込みが無くても成功するので、断らない。写すノードの警告が外れるのは、テーブルを読むところが、どれも写す元であるときだけである。手書きの `MERGE` が自分のテーブルを絞っていないことは、前提のままである。ビューは、条件を読み手に任せられるので、断らずに前提を残す。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
 | `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。条件の外の行は、更新先と一致しない | 更新の宣言 |
 | `partitionExpirationDays` | 3（分割が無ければ 1、分割が日付か時刻でなければ断る） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける |
 | `connection`、`tableFormat`、`fileFormat`、`storageUri` | 4 | Iceberg のテーブル。コマンドラインのツールとマネージドのサービスで、作られるものが違う | |
@@ -101,6 +117,8 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `default_rounding_mode` | 2（文書が挙げる 2 つの丸め方を、引用符で囲んだ定数で書いていなければ断る） | 作成の文に入る。後の文が加える、桁数の指定（`NUMERIC(P, S)`）のある列に書く値の丸め方を決める | 作成の文の設定として、形式モデルに入れる。前提: 増分テーブルが前からあれば、その既定の丸め方が同じである（更新の文は、後から書き加えた設定を付けない） |
 | `max_staleness` | 4 | 読む側が、最後の変更より古い行を見ることがある | |
 | そのほか | 4 | 表に無い | |
+
+論理ビュー（`type: view`）で使えるのは、`description`、`friendly_name`、`labels`、`expiration_timestamp` だけである。ほかのオプションは、ツールがビューを作る文に書き、BigQuery がその文を拒むので、断る。マテリアライズドビューのオプションの表は、また別にある。
 
 ### 列とアクションの記述（`columns`、`actionDescriptor`）
 
@@ -135,7 +153,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `pre-hook`、`post-hook` | 2 | テーブルを書く文の前後に、フックごとに別のジョブで送る | `runs`。`{{ this }}`、`{{ this.schema }}` など（`database`、`schema`、`identifier`、`table`、`name`）、`{{ ref('モデル') }}`、`{{ ref('パッケージ', 'モデル') }}`、`{{ source('ソース', 'テーブル') }}` を名前に置き換え、注釈 `{# … #}` を除く。ほかの Jinja を含めば断る（送る文が実行のときに決まる）。プロジェクトに `this`、`ref`、`source` という名前のマクロかパッケージがあれば、その語を使うフックも断る。マクロは、モデルのファイルの `config()` の中で呼べば、展開した文が成果物に書かれる |
 | `transaction: false` のフック | – | 表・ビュー・増分更新のモデルでは、dbt が実行しない。マテリアライズドビューでは実行する | `runs` に入れず、警告 `hook_not_run`。マテリアライズドビューでは断る |
 | `sql_header` | 2 | テーブルを書く文と同じジョブの先頭に送る | `runs`。`;` で終わっていなければ断る |
-| `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | 契約のあるテーブルは、クエリだけでなく、dbt が送る `CREATE TABLE` の文として読む。列の順序、契約の型への変換、`not_null`、`STRING(L)` と `BYTES(L)` の長さ、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` の桁数は、その文の意味になる。数は小数点以下 S 桁に丸められ、制限に合わない値があれば実行は失敗する。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
+| `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | 契約のあるテーブルは、クエリだけでなく、dbt が送る `CREATE TABLE` の文として読む。列の順序、契約の型への変換、`not_null`、`STRING(L)` と `BYTES(L)` の長さ、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` の桁数は、その文の意味になる。数は小数点以下 S 桁に丸められ、制限に合わない値があれば実行は失敗する。列の数、名前（大文字と小文字も）、型が契約と違うと分かれば、ビューでも断る（dbt が作る前に止まる）。長さと桁数、配列と STRUCT の型は比べない。テーブルでは、名前は、クエリに `*`、パイプ構文、`SELECT AS` などが無く、契約のつづりがどこにも現れないときだけ、違うと分かる。パイプ構文のクエリでは、テーブルの列の数も比べない（`|> DROP` で消えた列が、解析の結果に残る）。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
 | `grants`（シードも同じ） | 3 | 読める人が変わる。行は変わらない | 前提: 役割ごとに、役割、相手、対象を挙げて、`GRANT` が成功すること（スクリプトの `GRANT` と同じ文）。dbt は、設定に無い権限を、フックが与えたものも含めて取り消すこともあり、後のフック、後のモデル、読む人は、それを必要としない。スクリプトの `GRANT` が断る役割、役割の名前の形、対象の種類（docs/translate-guide.md）は、ここでも断り、引用符・`\`・制御文字を含む相手も断る。マテリアライズドビューと関数の `grants` は、文書が対象の種類として挙げていないので断る |
 | `grant_access_to` | 3 | 読める人が変わる。行は変わらない。dbt はビューとマテリアライズドビューでだけ使う | ビューとマテリアライズドビューの前提: 実行するアカウントが権限を変えられる |
 | `kms_key_name` | 3 | 鍵を使えなければ失敗する | 前提: 鍵を使える |
@@ -163,7 +181,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
 | `partition_expiration_days` | 3（ビューでは 1、日付か時刻で分割していなければ断る） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
 | `enable_change_history` | 3（増分更新と snapshot でなければ 1、ビューでは 4） | 履歴を別に残す。最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する。ビューでは、dbt が文を送る前に止まる。マテリアライズドビューでは送られない | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |
-| `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る。`merge_exclude_columns` に、テーブルに無い列の名前を書いても、dbt は誤りにせず読み飛ばす（ほかの列はすべて更新される）。`É` のような、ASCII の外の、大文字と小文字のある文字を含む名前は断る |
+| `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る。`incremental_strategy` が空の文字列なら、dbt-bigquery と同じく、書かれていないとき（`merge`）と同じに読む。`merge_exclude_columns` に、テーブルに無い列の名前を書いても、dbt は誤りにせず読み飛ばす（ほかの列はすべて更新される）。`É` のような、ASCII の外の、大文字と小文字のある文字を含む名前は断る |
 | `incremental_strategy: microbatch` | 2 | dbt は、期間ごとのバッチに分け、`event_time` の宣言されたテーブルを `ref` か `source` で読む位置に、期間の条件を加える。条件も、実行するバッチも、成果物に無い | 本文（`raw_code`）から条件を付けたクエリを組み立て、どの期間のバッチについても検証する。条件を除いたものが `compiled_code` と同じでなければ断る。ほかに断るもの: Jinja の文、`config`・`this`・`ref`・`source` のほかの呼び出し、列の名前でないか、引用符で囲むと宣言された（`quote`、`quoting.column`）`event_time`、フック、`sql_header`、`granularity` と違う `batch_size`（`granularity` を書かないものも）、自分のテーブルを読みうるのに `concurrent_batches: false` でないモデル。前提: 警告 `setting_premise` が挙げる 4 つの事実（すべてのバッチの成功など） |
 | 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ |
 | `on_schema_change`（`ignore` 以外） | 3 | Dataform の `onSchemaChange` と同じ。dbt は列の型も比べる | 同じ。型の違いと、この 4 つの値（`ignore`、`fail`、`append_new_columns`、`sync_all_columns`）のほかの値も断る（`append_new_columns` で型だけが違うときは、dbt は何も変えないが、これも断る） |

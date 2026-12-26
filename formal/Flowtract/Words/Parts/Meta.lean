@@ -22,12 +22,6 @@ reading_phrase schemaMetadataNameOk (n : String) : "{n}が、入力として宣�
 reading_phrase inputReaders (target : String) (held : List String) (ns : List Adapter.RawNode) :
     "{ns}のうち、{held}のどれかを読みうる文を送るノードの一覧（対象は{target}）"
   note "論理ビューを通して読むノードも含む。論理ビュー自身は、対象であるときだけ含む。" := Translate.readersOf target held ns
-reading_phrase sqlReadsNoTable (s : String) : "SQL：{s}に、テーブルを読む文が無いと語だけから分かるかどうか"
-  note "FROM、USING、CLONE、COPY、LIKE、GRAPH、EXECUTE、CALL のどの語も含まず、TABLE は、作るか変えるものを指すと分かる位置にだけあり、そのときは注釈が無いこと。英字の大文字と小文字は区別しない。" := Translate.readsNoTable s
-reading_phrase nodeReadsOnce (n : Adapter.RawNode) : "{n}が、ほかのテーブルを読む文を、1 回の実行で 1 つだけ送るかどうか"
-  note "論理ビューか、更新でないテーブルであること。テーブルの前後に SQL を送るなら、本体の文が 1 つで、クエリに ; が無く、前後の SQL にテーブルを読む文が無いこと。" := Translate.readsOnce n
-reading_phrase inputOneReading (target : String) (ns : List Adapter.RawNode) (t : Schema.Table) :
-    "対象{target}を作るノード{ns}の 1 回の実行で、入力テーブル{t}を読む文が多くとも 1 つであるかどうか" := Translate.oneReading target ns t
 reading_phrase tablePlaces (n : String) : "解析器のカタログで、テーブル{n}を登録する場所の一覧（名前がその形でなければ値なし）"
   note "引用符の書き方ごとに 1 つずつある。" := Analyzer.placesOf? n
 
@@ -170,7 +164,7 @@ reading_phrase dbtGrantsOf (e : Adapter.Json) : "dbt の要素{e}の grants の�
 reading_phrase dbtGrantKind (e : Adapter.Json) : "dbt の要素{e}の grants のために送る GRANT の、対象の種類" := Adapter.Dbt.grantKind e
 reading_phrase dbtColumnDocsPremises (e : Adapter.Json) : "dbt が要素{e}の列の説明とポリシータグを書き込むことについて、外で確認する事実" := Adapter.Dbt.columnDocsPremises e
 reading_phrase dbtGrantProblems (e : Adapter.Json) : "dbt の要素{e}の grants のうち、断るもの（読めない値、受け付けない役割、文書が挙げない対象の種類）" := Adapter.Dbt.grantProblems e
-reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、断るもの（数でないものと、日付か時刻で分割しないテーブルのもの）" := Adapter.Dbt.expiryProblems e
+reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、断るもの（0 より大きい数でないものと、日付か時刻で分割しないテーブルのもの）" := Adapter.Dbt.expiryProblems e
 reading_phrase dataformExpirationDays (t : Adapter.Json) : "Dataform のテーブル{t}を作る文に書かれる、分割の期限の日数の並び" := Adapter.Dataform.expirationDays t
 reading_phrase dataformExpiryOf (t : Adapter.Json) : "Dataform のテーブル{t}を作る文が設定する期限で、どの行が消えうるか" := Adapter.Dataform.expiryOf t
 reading_phrase dataformPartitionBy (s : String) : "分割の式{s}が分割に使う列の名前と、時刻の単位（決まった形で読めなければ値なし）" := Adapter.Dataform.partitionBy? s
@@ -220,7 +214,7 @@ reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List 
 
 /-! ## Names of variables -/
 
-reading_names Flowtract.Translate.step_metadata_once : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "t" => "情報の入力テーブル", "n" => "一つ目のノード", "m" => "もう一つのノード"
+reading_names Flowtract.Translate.step_metadata_sql : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "t" => "情報の入力テーブル", "n" => "ノード"
 reading_names Flowtract.Adapter.Dbt.expiry_carried : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "識別名つきの要素", "n" => "読み取ったノード", "s" => "対応外の種別の名前"
 reading_names Flowtract.Adapter.Dataform.expiry_carried : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード"
 reading_names Flowtract.Translate.aged_lost : "ages" => "期限のある宣言", "t" => "入力テーブル", "cols" => "列の並び", "now" => "文の始まり", "rows" => "行の並び", "left" => "残った行"

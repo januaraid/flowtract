@@ -344,6 +344,19 @@ def retryAsks : List Ask :=
 /-- 意味: 途中で止まったジョブが送り直されないことを、外部で確認する前提として述べる文。1 つの文だけを送るノードには、当たらない。 -/
 def retryPremise : String := Ask.full retryAsks
 
+/-- What Dataform does beside the statements that are written here when it compares columns: read in `buildIncrementalSchemaChangeTasks` of version 3.2.1.
+
+意味: `emptyTablePremise` が、外部で確認するよう求めること。 -/
+def emptyTableAsks : List Ask :=
+  [
+    { en := "Dataform, with onSchemaChange other than IGNORE: an incremental run creates for a moment, in the dataset of the table, an empty table <table>_df_temp_<16 random hexadecimal digits>_empty and reads INFORMATION_SCHEMA.COLUMNS there. The account may create, read and drop such a table, and nothing else uses a table of this name."
+      ja := "Dataform で、onSchemaChange が IGNORE でないとき、増分の実行は、テーブルのデータセットに、空のテーブル <テーブル>_df_temp_<16 桁の不規則な十六進数>_empty を一時的に作り、そこの INFORMATION_SCHEMA.COLUMNS を読む。実行するアカウントは、そのようなテーブルを作り、読み、消すことができ、ほかの何もこの名前のテーブルを使わない。"
+      more := "Dataform replaces a table that has this name, and drops it. After an error in the script it drops the table too; a script that is cancelled can leave it behind. While it is there, a wildcard table whose name matches, and a list of the tables of the dataset, contain it: it has no rows, but a wildcard table can take its columns from it. Without the rights the run of the node fails before the table is updated. Read in Dataform 3.2.1; Flowtract does not write these steps into the statements it verifies."
+      moreJa := "この名前のテーブルがすでに在れば、Dataform は、それを置き換えて、消す。スクリプトの中でエラーが起きても消すが、スクリプトが取り消されると、残ることがある。在る間は、名前の合うワイルドカードテーブルと、データセットのテーブルの一覧に含まれる。行は無いが、ワイルドカードテーブルの列が、このテーブルから取られることがある。権限が無ければ、ノードの実行は、テーブルを更新する前に失敗する。Dataform 3.2.1 で読んだことである。Flowtract は、検証する文に、この手順を書かない。" } ]
+
+/-- 意味: Dataform が、列を比べるために空のテーブルを一時的に作ることについて、外部で確認する前提として述べる文。列を比べないノードには、当たらない。 -/
+def emptyTablePremise : String := Ask.full emptyTableAsks
+
 /-- 意味: `completeRunPremise` が、外部で確認するよう求めること。 -/
 def completeRunAsks : List Ask :=
   [
@@ -441,7 +454,7 @@ establish and that have to be confirmed outside Flowtract.
 外で確認しなければならないことの一覧（決まった文）。成果物が、実行されるプロジェクトの公式の
 コンパイル結果そのものであること。依存閉包の外の処理（閉包の外のアクション・フック、ほかの
 プロジェクト、手作業の変更）が、閉包のテーブルに干渉しないこと。テーブルを作る・更新する処理が、
-枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。閉包のノードが、依存の順に、すべて成功すること。期限によって行やテーブルが
+枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。Dataform が列を比べるために一時的に作る空のテーブルが、ほかの何にも使われないこと。閉包のノードが、依存の順に、すべて成功すること。期限によって行やテーブルが
 消えないこと。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
 こと。ツールの版が調べた版でなければ、互換性。組み込みのマクロに取って代わりうるマクロがあれば、それが文を変えないこと。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
@@ -455,7 +468,7 @@ def outsidePremises (r : Reading) : List String :=
   (if r.extraction.framework = .dbt then
     [ compileStatePremise,
       fullRefreshPremise ]
-   else []) ++
+   else [ emptyTablePremise ]) ++
   (if r.versionConfirmed then [] else
     [ versionPremise ]) ++
   if r.ownMacros then [ ownMacrosPremise ] else []
@@ -471,14 +484,21 @@ def RawNode.refreshMatters (n : RawNode) : Bool := !n.incremental.any (·.fullRe
 def RawNode.sendsOne (n : RawNode) : Bool :=
   n.kind != .operation && n.incremental.isNone && n.external.isNone && n.runs.onlyMain
 
+/-- 意味: Dataform が、更新の前に、空のテーブルを作って列を比べるノードであること（`onSchemaChange` が `IGNORE` でない増分テーブル）。 -/
+def RawNode.makesEmpty (n : RawNode) : Bool :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.dataform d) => d.compared
+  | _ => false
+
 /-- The premises that speak about some nodes only.
 
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
-def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise]
+def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise]
 
 /-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
-  p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters
+  p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
+    p == emptyTablePremise && n.makesEmpty
 
 /-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。一部のノードについての文（`nodePremises`）は、当たるノードがあるときだけ残す。ただし、
 dbt のコンパイル結果の状態についての文は、当たるノードが無ければ、SQL が変わらないことだけの文にする。期限についての文は、
@@ -1369,23 +1389,29 @@ theorem placed_filterReader (closure : List String) (a t : String) : (filterRead
 theorem expiration_listed (r : Reading) : expirationPremise ∈ outsidePremises r := by
   simp only [outsidePremises, List.mem_append, List.mem_cons, true_or, or_true]
 
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
 theorem expiration_general : expirationPremise ∉ nodePremises := by
-  unfold nodePremises expirationPremise retryPremise compileStatePremise fullRefreshPremise; decide +kernel
+  simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false, not_or]
+  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
 
 theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p : String} (hn : n ∈ nodes) (hp : p ∈ outsidePremises r)
     (h : n.concerned p = true) : ∃ x ∈ concernedNodes r nodes, x.1 = p ∧ n.name ∈ x.2 := by
   have hm : p ∈ nodePremises := by
     simp only [RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with (⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
+    rcases h with ((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
   unfold concernedNodes
   exact ⟨_, List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hp⟩, rfl⟩, rfl, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, h⟩, rfl⟩⟩
 
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
 theorem noInterference_kept (r : Reading) (nodes : List RawNode) (declared : Bool) :
     noInterferencePremise ∈ closurePremises r nodes declared := by
   rcases closurePremises_spec r nodes declared noInterferencePremise (noInterference_listed r) with h | ⟨h, -⟩ | ⟨h, -⟩
   · exact h
-  · exact absurd h (by decide +kernel)
-  · exact absurd h (by decide +kernel)
+  · simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
+  · exact absurd h (Ask.full_ne rfl)
 
 /-- 題名: 操作 read が答えを届けたときの文は、どの報告でも、読み取りだけが成功し検証は行われていないことを述べる文で始まる
 

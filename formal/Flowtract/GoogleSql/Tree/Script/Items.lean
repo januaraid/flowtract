@@ -159,6 +159,7 @@ inductive Cell where
 * `leave` — スクリプトか手続きの本体の中で、後ろに何も無い RETURN。何もしない
 * `subject` — `CASE x` の `x`。`value` は、式の場所
 * `test` — IF、ELSEIF、WHEN の条件。`subject` は、`CASE x` の `x` の場所の始まり。`x` が無ければ「なし」
+* `turn` — 繰り返しを続けるか、抜けるかの条件。回数は Flowtract が数えたもの（`withRounds`）なので、条件を確かめる ASSERT は、その数え方を確かめる（`guessed`）
 * `row` — FOR の `rounds` 回のうち、`round` 回目（0 から）の分。変数 `name` に、項目の名前と、書かれた型の場所と、値の並び `fields` の STRUCT を入れる。`query` は、FOR の問い合わせの場所
 * `close` — ブロックの終わり。`names` は、そこで終わる変数
 * `execute` — `EXECUTE IMMEDIATE`
@@ -179,6 +180,7 @@ inductive Shape where
   | leave
   | subject (value : Nat × Nat)
   | test (subject : Option Nat) (value : Nat × Nat)
+  | turn (value : Nat × Nat)
   | row (name : String) (fields : List (String × Option (Nat × Nat) × Cell)) (query : Nat × Nat) (round rounds : Nat)
   | close (names : List String)
   | execute (x : Execute)
@@ -659,21 +661,21 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
       | "ast_while_statement_node", some c, _, _, _ => do
         let start ← spanOf 16 z
         let v ← spanIn 8 c
-        .ok (.loop 0 ⟨⟨.test none v, (start.1, v.2), away⟩, false, noPart, noPart⟩ .done (← all body) .done)
+        .ok (.loop 0 ⟨⟨.turn v, (start.1, v.2), away⟩, false, noPart, noPart⟩ .done (← all body) .done)
       | "ast_while_statement_node", none, _, _, _ =>
         (match exitIn body with
         | none => refuse (.value "script" "LOOP" "no statement IF … THEN BREAK; END IF; of its own" "exactly one, among the statements of the loop itself")
         | some (before, (y, c, b), after) => do
           let start ← spanOf 16 y
           let v ← spanIn 8 c
-          .ok (.loop 0 ⟨⟨.test none v, (start.1, v.2), away⟩, true, ⟨.leave, ← spanOf 16 b, away⟩, noPart⟩ (← all before) (← all after) .done))
+          .ok (.loop 0 ⟨⟨.turn v, (start.1, v.2), away⟩, true, ⟨.leave, ← spanOf 16 b, away⟩, noPart⟩ (← all before) (← all after) .done))
       | "ast_repeat_statement_node", _, some u, _, _ =>
         (match oneMsg u "condition" with
         | none => refuse (.inconsistent u.type "no condition")
         | some c => do
           let start ← spanOf 16 u
           let v ← spanIn 8 c
-          .ok (.loop 0 ⟨⟨.test none v, (start.1, v.2), away⟩, true, noPart, noPart⟩ (← all body) .done .done))
+          .ok (.loop 0 ⟨⟨.turn v, (start.1, v.2), away⟩, true, noPart, noPart⟩ (← all body) .done .done))
       | "ast_for_in_statement_node", _, _, some x, some q =>
         (match constantRows q with
         | none => refuse (.value "script" "FOR" "a query whose rows are not written in the script"
@@ -868,17 +870,27 @@ def scriptFlow (m : Msg) : V (Control.Prog Part) :=
 
 /-! ## The pieces to cut -/
 
+/-- What an ASSERT says that checks a guess of Flowtract. -/
+def guessNote : String := "Flowtract read this script on the ground of this condition; the script itself does not ask it"
+
+/-- **An ASSERT of Flowtract's own.** Flowtract computes the text of an EXECUTE IMMEDIATE, a number behind LIMIT and the number of turns of a loop from
+the script, and checks each of them by an ASSERT. Where such a check fails, the script itself goes on: the reading does not hold for this input. The description
+tells it from an ASSERT of the author, and from a RAISE; the node that checks it gets a name of its own (`checkName`).
+
+意味: Flowtract が、スクリプトから計算したこと（EXECUTE IMMEDIATE の文字列、LIMIT の数、繰り返しの回数）を確かめるために書く ASSERT の終わりに付ける説明。 -/
+def guessed : String := " AS '" ++ guessNote ++ "'"
+
 /-- 意味: 切り出す文字列でどんな文を作るか。
 
 * `plain` — 書かれた文
-* `ask` — 条件が TRUE かどうかが `want` と違えば失敗する ASSERT
+* `ask` — 条件が TRUE かどうかが `want` と違えば失敗する ASSERT。`counted` なら、繰り返しの条件で、Flowtract の数えた回数を確かめるもの
 * `flag` — 条件が TRUE かどうかを、変数 `openName k` に入れる
 * `otherwise` — その否定を、変数 `openName (k + 1)` に入れる
 * `raise` — いつも失敗する ASSERT
 * `skip` — 何もしない -/
 inductive Duty where
   | plain (s : Shape)
-  | ask (subject : Option Nat) (value : Nat × Nat) (want : Bool)
+  | ask (subject : Option Nat) (value : Nat × Nat) (want counted : Bool)
   | flag (subject : Option Nat) (value : Nat × Nat) (k : Nat)
   | otherwise (k : Nat)
   | raise
@@ -901,11 +913,13 @@ def cutsOf : Control.Op Part → V (List Cut)
     | s => .plain s), some p.span, p.away⟩]
   | .ask g p want =>
     match p.shape with
-    | .test x v => .ok [⟨g, .ask x v want, some p.span, p.away⟩]
+    | .test x v => .ok [⟨g, .ask x v want false, some p.span, p.away⟩]
+    | .turn v => .ok [⟨g, .ask none v want true, some p.span, p.away⟩]
     | _ => refuse (.inconsistent "script" "a condition that is none")
   | .flag g k p =>
     match p.shape with
     | .test x v => .ok [⟨g, .flag x v k, some p.span, p.away⟩, ⟨g, .otherwise k, none, p.away⟩]
+    | .turn v => .ok [⟨g, .flag none v k, some p.span, p.away⟩, ⟨g, .otherwise k, none, p.away⟩]
     | _ => refuse (.inconsistent "script" "a condition that is none")
 
 /-- 意味: 条件の下で実行する文として、断る理由に添えて書く、扱う文。 -/
@@ -1069,6 +1083,26 @@ def spanText (sql : String) (p : Nat × Nat) : V String :=
   | some s => .ok s
   | none => refuse (.inconsistent "script" "a place that is not in the text")
 
+/-- 意味: 書かれた型 `t` の中の型の名前（STRUCT の項目の名前は除く）で、BigQuery が `DECLARE` と手続きの引数では受け付けない別名。無ければ「なし」。 -/
+def undeclarable? (t : String) : Option Schema.TypeAlias := go (tokensSeen t.toList)
+where
+  /-- A word before another word is the name of a field. -/
+  go : List Token → Option Schema.TypeAlias
+    | .word _ :: .word w :: ts => go (.word w :: ts)
+    | .word w :: ts => (Schema.typeAliases.find? fun a => a.name == w && !a.declares).orElse fun _ => go ts
+    | _ :: ts => go ts
+    | [] => none
+
+#guard ["int", "`INTEGER`", "ARRAY<BIGINT>", "STRUCT<a STRING(3), b ARRAY<STRUCT<c INT>>>"].all (undeclarable? · |>.isSome) &&
+  ["INT64", "DECIMAL(5, 2)", "boolean", "STRUCT<int STRING, `bigint` ARRAY<BOOL>>"].all (undeclarable? · |>.isNone)
+
+/-- 意味: `DECLARE` か、手続きの引数に書かれた型の文字列。BigQuery がそこでは受け付けない別名があれば断る。`what` は、断る理由に書く、文の種類。 -/
+def declaredType (what sql : String) (p : Nat × Nat) : V String := do
+  let t ← spanText sql p
+  match undeclarable? t with
+  | some a => refuse (.value "script" what ("the type " ++ a.name ++ ", which BigQuery does not find in a DECLARE or for a parameter of a procedure (it does in a CAST or for a column)") a.type.name)
+  | none => .ok t
+
 /-- 意味: FOR の行の値を、SQL として書いたもの。 -/
 def Cell.written (sql : String) : Cell → V String
   | .at_ p => spanText sql p
@@ -1190,7 +1224,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
       .ok (valueText t (← f.2.2.written sql) ++ " AS " ++ (← quotedName f.1))) fields
     .ok (.declare [name] true, "SELECT " ++ "STRUCT(" ++ ", ".intercalate vs ++ ")", ← known.withOwn name none)
   | .other arm => refuse (.node "AnyASTStatementProto" arm)
-  | .test .. => refuse (.inconsistent "script" "a condition without a use")
+  | .test .. | .turn _ => refuse (.inconsistent "script" "a condition without a use")
   | .declare names type value =>
     let keys := names.map variableKey
     if keys.any (fun k => (known.lookup k).isSome) || !decide keys.Nodup then
@@ -1198,7 +1232,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
     else match type, value with
       | none, none => refuse (.inconsistent "ASTVariableDeclarationProto" "neither a type nor a value")
       | some t, v => do
-        let t ← spanText sql t
+        let t ← declaredType "DECLARE" sql t
         let e ← match v with
           | some v => spanText sql v
           | none => .ok "NULL"
@@ -1237,9 +1271,9 @@ def Cut.item (sql whole : String) (known : Declared) (c : Cut) : V (ItemKind × 
     | .plain s => itemOf sql whole known s
     | .skip => .ok (.passed true, "SELECT 1", known)
     | .raise => .ok (.statement false, "ASSERT FALSE", known)
-    | .ask x v want => do
+    | .ask x v want counted => do
       let e := (← conditionText sql x v) ++ " IS TRUE"
-      .ok (.statement false, "ASSERT " ++ (if want then e else "NOT (" ++ e ++ ")"), known)
+      .ok (.statement false, "ASSERT " ++ (if want then e else "NOT (" ++ e ++ ")") ++ (if counted then guessed else ""), known)
     | .flag x v k => do
       .ok (.declare [openName k] true, "SELECT " ++ (← conditionText sql x v) ++ " IS TRUE", ← known.withOwn (openName k) (some "BOOL"))
     | .otherwise k => do
@@ -1340,7 +1374,7 @@ def Cutting.close (st : Cutting) (names : List String) : Cutting :=
 def textType : Option String → Bool
   | none => true
   | some t => match Lex.solid (Lex.lex t.toList) with
-    | k :: rest => k.upper == "STRING" || (rest.isEmpty && ["INT64", "INT", "SMALLINT", "INTEGER", "BIGINT", "TINYINT", "BYTEINT"].contains k.upper)
+    | k :: rest => k.upper == "STRING" || (rest.isEmpty && (k.upper == "INT64" || Schema.aliased? k.upper == some .int64))
     | [] => false
 
 /-- 意味: 宣言された変数を `known` にしたもの。値の推測は、`textType` の型の変数のものだけを残す。`known` にある名前は、終わった変数から除く。 -/
@@ -1353,11 +1387,24 @@ def Cutting.value (st : Cutting) (sql : String) (gate : Option Nat) (names : Lis
   | none, some e => st.learn names e
   | _, _ => st.forget names
 
+/-- The variables have to be forgotten before.
+
+意味: 変数の値の推測 `vs` を加えたもの。値の推測を使えない型の変数（`textType`）のものは、加えない。条件 `gate` によって実行されたりされなかったりする代入の後では、何も加えない。2 度書かれた変数は、どの値が残るかを決めないので、加えない。 -/
+def Cutting.note (st : Cutting) (gate : Option Nat) (vs : List (String × String)) : Cutting :=
+  { st with texts := ((if gate.isSome then [] else vs).filter fun x => (st.known.lookup (variableKey x.1)).any textType && (vs.filter fun y => variableKey y.1 == variableKey x.1).length == 1).map (fun x => (variableKey x.1, x.2)) ++ st.texts }
+
+/-- 意味: 場所 `v` の値の組が、変数 `names` に入った後の、値の推測。どの値も、代入の前の値で計算する。 -/
+def Cutting.row (st : Cutting) (sql : String) (gate : Option Nat) (names : List String) (v : Nat × Nat) : Cutting :=
+  (st.forget names).note gate (match (textAt sql v).bind (Dynamic.guessRow st.texts) with
+    | some vs => if vs.length = names.length then names.zip vs else []
+    | none => [])
+
 /-- 意味: 書かれた文の後の、値の推測。 -/
 def Cutting.after (st : Cutting) (sql : String) (gate : Option Nat) : Shape → Cutting
   | .declare names _ (some v) => st.value sql gate names v
   | .set name v => st.value sql gate [name] v
-  | .declare names _ none | .fields names _ => st.forget names
+  | .fields names v => st.row sql gate names v
+  | .declare names _ none => st.forget names
   | .row name fields .. =>
     let st' := st.forget [name]
     { st' with texts := (fields.filterMap fun f => ((f.2.2.written sql).toOption.bind (guessText [])).map fun v => (variableKey name ++ "." ++ variableKey f.1, v)) ++ st'.texts }
@@ -1438,15 +1485,23 @@ def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (P
       let guesses := values.zipIdx.filterMap fun (v, i) => (guessText st.texts v).map (base ++ toString i, ·)
       let numbers := Dynamic.counted guesses false (Lex.lex q.toList)
       let q := String.ofList numbers.1
-      let sure := numbers.2.eraseDups.map fun (n, v) => (⟨.statement false, "ASSERT " ++ n ++ " = " ++ v, hides⟩ : Piece)
+      let sure := numbers.2.eraseDups.map fun (n, v) => (⟨.statement false, "ASSERT " ++ n ++ " = " ++ v ++ guessed, hides⟩ : Piece)
       let zone := if x.into.isEmpty then zoneText? q else none
       let body ← if let some v := zone then let y := zoneItem v; .ok [(⟨y.1, y.2, hides⟩ : Piece)]
         else if x.into.isEmpty then .ok [(⟨.statement true, q, hides⟩ : Piece)]
         else if !Dynamic.balanced 0 ts || Dynamic.givesValue (Lex.solid ts) then
           refuse (.value "script" "EXECUTE IMMEDIATE" "INTO with a text that is no query of columns" "a query without AS STRUCT and AS VALUE")
         else intoPieces st hides x.start q x.into
-      .ok (⟨.statement false, "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t, st.hides⟩, h.1 ++ (sure ++ body) ++ [⟨.noted (textNote t) [] [], "SELECT 1", []⟩],
+      .ok (⟨.statement false, "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t ++ guessed, st.hides⟩, h.1 ++ (sure ++ body) ++ [⟨.noted (textNote t) [] [], "SELECT 1", []⟩],
         { st.forget x.into with known := h.2, zoned := st.zoned || zone.isSome })
+
+/-- 意味: 文字列 `t` を実行する `EXECUTE IMMEDIATE … INTO` の後の、変数の値の推測。文字列が、テーブルを読まない `SELECT` で、どの列の値も分かるときだけ。 -/
+def Execute.gives (sql : String) (st : Cutting) (x : Execute) (t : String) : List (String × String) :=
+  let name (i : Nat) : String := "flowtract_using_" ++ toString i
+  let known : Dynamic.Texts := x.values.zipIdx.filterMap fun (u, i) => ((textAt sql u.1).bind (guessText st.texts)).map (name i, ·)
+  match (Dynamic.fill (x.values.zipIdx.map fun (u, i) => (u.2.map variableKey, name i)) .plain 0 (Dynamic.withoutEnd (Lex.lex t.toList))).bind (Dynamic.guessSelect known) with
+  | some vs => if vs.length = x.into.length then x.into.zip vs else []
+  | none => []
 
 /-! ### Processing that is known by a contract -/
 
@@ -1503,6 +1558,10 @@ def writtenPieces (what : String) (args hides : List String) : (written : List S
     let r ← writtenPieces what args hides (t :: written) rest
     .ok (⟨.statement true, "CREATE OR REPLACE TABLE " ++ name ++ " AS SELECT * FROM " ++ q, hides⟩ :: r)
 
+/-- 意味: 本体の分からない処理を受け付けるために要ること。 -/
+def effectsRule : String :=
+  "a text or a procedure that the script itself determines, or contracts whose effect names exactly this statement and that together declare everything it does; for a procedure that a node of the pipeline makes no contract is accepted"
+
 /-- **Processing that Flowtract does not know**: refused, or replaced by what the contracts of the project say of it.
 
 意味: 本体の分からない処理 `what`（契約での名前は `statement`）の代わりの文。`args` は、引数の式。`variable?` は、`i` 番目の結果が入る変数。
@@ -1512,7 +1571,7 @@ def effectPieces (served : List Served) (st : Cutting) (what statement : String)
   match served.filter (·.effect.statement == statement) with
   | [] =>
     refuse (.value "script" "effects of outside processing" (if what.toList.isPrefixOf statement.toList then statement else what ++ " " ++ statement)
-      "a text or a procedure that the script itself determines, or contracts whose effect names exactly this statement and that together declare everything it does; for a procedure that a node of the pipeline makes no contract is accepted")
+      effectsRule)
   | m :: ms => do
     let mine := m :: ms
     let base := "flowtract_arg_" ++ toString start ++ "_"
@@ -1563,7 +1622,7 @@ def paramPieces (sql : String) (kept : List String) (d : Nat) (hides : List Stri
     let key := variableKey p.name
     if (known.lookup key).isSome then
       refuse (.value "script" "CALL" ("a procedure whose parameter " ++ p.name ++ " has the name of an earlier parameter") "another name")
-    let t ← spanText sql p.type
+    let t ← declaredType "CREATE PROCEDURE" sql p.type
     let value := if p.mode = .out then "CAST(NULL AS " ++ t ++ ")" else valueText (some t) e ++ measuredText e
     let again := kept.contains key
     let r ← paramPieces sql kept d (if again then hides else key :: hides) ((key, some t) :: known) rest
@@ -1741,6 +1800,18 @@ theorem call_restores {sql : String} {st st' : Cutting} {c : ProcCall} {r r' : P
   cases h'
   exact ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨_, hz, rfl⟩)), rfl, rfl⟩
 
+/-- 意味: 手続き `c` の終わりに、呼び出し側の変数に入る値の推測。`texts` は、本体の終わりでの推測。 -/
+def ProcCall.gives (sql : String) (texts : Dynamic.Texts) (c : ProcCall) : List (String × String) :=
+  (c.params.zip c.args).filterMap fun x =>
+    if x.1.mode = .given then none
+    else ((textAt sql x.2).bind variableOf).bind fun v => (texts.lookup (variableKey x.1.name)).map (v, ·)
+
+/-- 意味: 実行する文字列の式 `e` の値が、スクリプトだけからは分からないことの、理由になる変数を挙げる文。そのような変数が無ければ、空。 -/
+def Cutting.unknown (st : Cutting) (e : String) : String :=
+  match Dynamic.unknownIn st.texts ((st.known.map (·.1)).filter fun n => !st.hides.contains n && !Dynamic.isOwn n) e with
+  | [] => ""
+  | ns => " (the script alone does not determine the value here of: " ++ ", ".intercalate ns ++ ")"
+
 /-! ### All of them -/
 
 /-- 意味: 手続きを作る文について、外で確かめること。 -/
@@ -1773,10 +1844,12 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
           -- a time zone has no condition
           if c.gate.isSome && y.2.1.any (·.kind.setsZone) then
             refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "SET @@time_zone without EXECUTE IMMEDIATE")
-          .ok y
+          .ok (y.1, y.2.1, y.2.2.note c.gate (x.gives sql st t))
       | none => do
-        if c.gate.isSome then
-          refuse (.value "script" "IF or CASE" "EXECUTE IMMEDIATE that is run on some paths only, with a text whose value Flowtract cannot compute" statementsBehind)
+        if c.gate.isSome || !(served.any (·.effect.statement == whole)) && st.unknown e != "" then
+          refuse (if c.gate.isSome then
+              .value "script" "IF or CASE" ("EXECUTE IMMEDIATE that is run on some paths only, with a text whose value Flowtract cannot compute" ++ st.unknown e) statementsBehind
+            else .value "script" "effects of outside processing" (whole ++ st.unknown e) effectsRule)
         let es ← mapV (fun u => spanText sql u.1) x.values
         let y ← effectPieces served st "EXECUTE IMMEDIATE" whole es (x.into[·]?) (some x.into) x.start
         -- the text itself is computed in every run: this can fail, and a NULL is no statement
@@ -1787,7 +1860,9 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
     | .plain (.call p) =>
       if st.zoned then refuse (.value "script" "CALL" (p.name ++ ", behind SET @@time_zone") "the CALL before the SET; the documents do not say which time zone holds in the procedure")
       else callPieces sql st p
-    | .plain (.back p) => backPieces sql st p
+    | .plain (.back p) => do
+      let y ← backPieces sql st p
+      .ok (y.1, y.2.1, y.2.2.note c.gate (p.gives sql st.texts))
     | .plain (.defined name) => .ok (⟨.noted (procedureNote name) [name] [], "SELECT 1", []⟩, [], st)
     | .plain (.transaction begins undone) => .ok (⟨.transaction begins undone, "SELECT 1", []⟩, [], st)
     | .plain (.zone v) => do
@@ -1819,7 +1894,7 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
 /-- 意味: 切り出すもの 1 つから作る文が、条件か RAISE のためのものなら、その役目。 -/
 def Cut.aim? (c : Cut) : Option Aim :=
   match c.duty with
-  | .ask _ _ want => some (.ask want)
+  | .ask _ _ want _ => some (.ask want)
   | .raise => some .raise
   | .flag .. => some .flag
   | .otherwise k => some (.otherwise (openName k))
@@ -2021,7 +2096,7 @@ def Numbers.after (sql : String) (e : Numbers) (s : Shape) : Numbers :=
 /-- 意味: 条件の値。`CASE x` の条件と、整数の比較でない条件では「なし」。 -/
 def Numbers.holds (sql : String) (e : Numbers) (s : Shape) : Option Bool :=
   match s with
-  | .test none v => e.truth (wordsAt sql v)
+  | .test none v | .turn v => e.truth (wordsAt sql v)
   | _ => none
 
 /-- 意味: 文の並びの後の、変数の値。中の繰り返しが変えうる変数の値は、分からないものにする。 -/
@@ -2581,13 +2656,13 @@ def EffectsDeclared (served : List Served) (w : JobTexts) (sql : String) (m : Ms
         effectPieces served st "CALL" name es (fun i => (es[i]?).bind variableOf) none start = .ok y ∧ c.items shown place y.1 y.2.1 <:+: its ∧
         Declares served (c.items shown place y.1 y.2.1) "CALL" name es fun i => (es[i]?).bind variableOf) ∧
       ∀ x, c.duty = .plain (.execute x) → ∃ e first rest, spanText sql x.text = .ok e ∧ first :: rest <:+: its ∧ first.kind = .statement false ∧
-        ((∃ t st y shown place, textPieces sql st x e t = .ok y ∧ first :: rest = c.items shown place y.1 y.2.1 ∧ first.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t) ∨
+        ((∃ t st y shown place, textPieces sql st x e t = .ok y ∧ first :: rest = c.items shown place y.1 y.2.1 ∧ first.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t ++ guessed) ∨
           ∃ whole, c.Reads sql whole ∧ first.sql = "ASSERT (" ++ e ++ ") IS NOT NULL" ∧ ∃ es st y shown place, mapV (fun u => spanText sql u.1) x.values = .ok es ∧
             effectPieces served st "EXECUTE IMMEDIATE" whole es (x.into[·]?) (some x.into) x.start = .ok y ∧
             first :: rest = c.items shown place ⟨.statement false, "ASSERT (" ++ e ++ ") IS NOT NULL", st.hides⟩ y.2.1 ∧ Declares served rest "EXECUTE IMMEDIATE" whole es (x.into[·]?))
 
 theorem textPieces_asserts {sql : String} {st : Cutting} {x : Execute} {e t : String} {y} (h : textPieces sql st x e t = .ok y) :
-    y.1.kind = .statement false ∧ y.1.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t := by
+    y.1.kind = .statement false ∧ y.1.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t ++ guessed := by
   unfold textPieces at h
   dsimp only at h
   split at h
@@ -2625,12 +2700,12 @@ theorem items_effects {served : List Served} {w : JobTexts} {sql : String} {m : 
     · rename_i t _
       split at h1
       · cases h1
-      · obtain ⟨_, h1, h5⟩ := bind_ok.1 h1
+      · obtain ⟨z, h3, h5⟩ := bind_ok.1 h1
         split at h5
         · cases h5
         cases h5
-        obtain ⟨k1, k2⟩ := textPieces_asserts h1
-        exact ⟨e, _, _, he, h2, k1, .inl ⟨t, _, y, _, _, h1, rfl, k2⟩⟩
+        obtain ⟨k1, k2⟩ := textPieces_asserts h3
+        exact ⟨e, _, _, he, h2, k1, .inl ⟨t, _, z, _, _, h3, rfl, k2⟩⟩
     · split at h1
       · cases h1
       obtain ⟨es, hes, h1⟩ := bind_ok.1 h1

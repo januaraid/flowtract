@@ -581,7 +581,7 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   exact ⟨c, hc, b1, sql, tables, r, m, b2, a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
     (by simp [GoogleSql.Tree.toConfirm, externalTexts_apart t ht, externalTexts_shown t ht])⟩
 
-/-- 題名: 渡された変換では、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も、絞り込みの必須化も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが、外部で確認する前提に挙がっているテーブルである
+/-- 題名: 渡された変換では、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが、外部で確認する前提に挙がっているテーブルである。引き継ぐパーティションの条件の要求は、前提に挙がっている
 
 外の元の列は、どれかの文が読むテーブルとして入力の一覧に挙がるか、宣言のとおりであることが前提に挙がる。
 
@@ -602,16 +602,41 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 * `t` — 元のテーブルの宣言 -/
 theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, ∀ x ∈ e.assumed, x.2.2 = [] → e.makes x.1 = false ∧ ((∃ e' ∈ done, e'.makes x.1 = true ∧ ∀ e' ∈ done, e'.handsOn x.1 x.2.1 = none) ∨
-        ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (e.raw.name, takenNote x.1 x.2.1) ∈ d.statementPremises ∧
-          ∀ t ∈ e.tables, t.table = x.1 → (∃ e' ∈ done, e'.uses t.table = true) ∨ (e.raw.name, takenColumnsNote t) ∈ d.statementPremises)) := by
+      ∀ e ∈ done, ∀ x ∈ e.assumed, x.2.2 = [] → e.makes x.1 = false ∧ ((∃ e' ∈ done, e'.makes x.1 = true ∧ ∀ e' ∈ done, e'.handsOn x.1 x.2.1.1 = none) ∨
+        ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (e.raw.name, takenNote x.1 x.2.1.1) ∈ d.statementPremises ∧
+          ∀ t ∈ e.tables, t.table = x.1 → (∃ e' ∈ done, e'.uses t.table = true) ∨ (e.raw.name, takenColumnsNote t) ∈ d.statementPremises)) ∧
+        (demandsFilter done (done.length + 1) x.1 = true → ∀ n ∈ e.takers x.1, (e.raw.name, GoogleSql.Tree.filterNote n) ∈ d.statementPremises) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx hn => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  have hf := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2
+  have hf := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2
+  refine and_assoc.1 ⟨?_, fun hq n hm => hd.taken ((taken_filter hf he hx hn hq).2 n hm)⟩
   exact (taken_sound hf he hx hn).imp id fun h => h.imp id fun ⟨a, b⟩ => ⟨a, hd.taken b, fun _ ht hk =>
     (taken_columns hf he hx hn ht hk).2.elim (fun ⟨e', h1, h2⟩ => absurd h2 (by simp [a e' h1])) fun h => h.imp id fun h => hd.taken h⟩
+
+/-- 題名: 渡された変換では、パイプラインの作らないテーブルを、その列に関わる条件なしで読むと分かる文があれば、そのテーブルがパーティションの条件を求めないことが、外部で確認する前提に挙がっている
+
+入力テーブルの宣言には、パーティションの条件を求めることを書く所が無い。求めるテーブルなら、BigQuery はその文を断る。条件があれば、どの列についてでも、挙げない。宣言に分割の期限があり、分割の列が分かるときは、その列に関わる条件だけを数える。
+
+述べていないこと: 条件の無い読み取りのすべてを見つけること（`GoogleSql.Tree.Scan.openReads` は、読んだ行を使うと分かるものだけを数える）。UPDATE、DELETE、MERGE が変えるテーブルについて挙げること（`GoogleSql.Tree.Scope.changedOpen`）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `x` — 読むノード。例: `SELECT * FROM p.raw.orders` のビュー
+* `t` — 読むテーブルの名前。例: `p.raw.orders` -/
+theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ x ∈ done, ∀ t ∈ openInputs f.static.files done x, (x.raw.name, GoogleSql.Tree.openInputNote t) ∈ d.statementPremises := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun x hx t ht => ?_⟩
+  exact hd.opened (List.mem_flatMap.2 ⟨x, hx, List.mem_map.2 ⟨_, List.mem_map_of_mem ht, rfl⟩⟩)
 
 /-- 題名: 渡された変換では、文が、LIKE、COPY、CLONE の元の分割とクラスタ化に求めることに、引き継ぎをどれだけたどった先でも、パイプラインのノードのテーブルは反しない。先が、分割を求められる、パイプラインの外のテーブルなら、それが、外部で確認する前提に挙がっている
 
@@ -640,7 +665,7 @@ theorem step_needs {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx n hn y hy => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact (needs_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hx hn hy).imp id (.imp id fun h timed ht hm => hd.taken (h timed ht hm))
+  exact (needs_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he hx hn hy).imp id (.imp id fun h timed ht hm => hd.taken (h timed ht hm))
 
 /-- 題名: 渡された変換では、どのノードが残すテーブルも、どのノードが次の実行の始まりに求めるもの（`Done.expects`）とも、分割とクラスタ化が同じである。dbt で、ツールが前もって比べて消す自分のテーブルは、求めるものに入らない
 
@@ -668,7 +693,7 @@ theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he e' he' r hr t ht hn => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he he' hr ht hn
+  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).2 he he' hr ht hn
 
 /-- 題名: 渡された変換のどのスクリプトでも、始まるときに在るかもしれないテーブルを置き換える CREATE OR REPLACE TABLE が求める分割とクラスタ化は、読み終えたノードが、求めるものとして持つ
 
@@ -749,7 +774,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine (GoogleSql.Tree.item_object hz.does hk hr hx).symm.imp_right fun hx k hk => ?_
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk
+  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk
 
 /-! ## The texts of settings -/
 
@@ -801,7 +826,7 @@ looked at: those outside the closure, Python models, custom materializations and
 * `x` — 成果物の要素の 1 つ -/
 theorem step_alone {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ w ∈ raw.beside,
-      (readsBack n.name n.source w = true → ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.writes w = false) ∧
+      (relies n.name n.source w = true → ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.writes w = false) ∧
       (∀ x ∈ rep.reading.writers, x.name = n.name → ∀ y ∈ rep.reading.writers, y.name ≠ n.name → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
       ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.unclear = true → x.name ∈ raw.unseen := by
   obtain ⟨hd, rep, hr, -, -, -⟩ := step_closure h
@@ -818,15 +843,15 @@ theorem step_alone {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   exact ⟨fun hb => a1 (b1 hb), a2 b2, a3⟩
 
 theorem alone_toConfirm (us : List String) (w : String) : GoogleSql.Tree.toConfirm (aloneText us w) = true := by
-  refine GoogleSql.Tree.first_toConfirm (c := 'W') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  refine GoogleSql.Tree.letter_toConfirm (c := 'W') ?_ rfl
   simp only [aloneText, String.toList_append, List.append_assoc]; rfl
 
 theorem replaceable_toConfirm (w : String) : GoogleSql.Tree.toConfirm (replaceableText w) = true := by
-  refine GoogleSql.Tree.first_toConfirm (c := 'I') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  refine GoogleSql.Tree.letter_toConfirm (c := 'I') ?_ rfl
   simp only [replaceableText, String.toList_append, List.append_assoc]; rfl
 
 theorem conflict_toConfirm (us : List String) (w : String) : GoogleSql.Tree.toConfirm (conflictText us w) = true := by
-  refine GoogleSql.Tree.first_toConfirm (c := 'W') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  refine GoogleSql.Tree.letter_toConfirm (c := 'W') ?_ rfl
   simp only [conflictText, String.toList_append, List.append_assoc]; rfl
 
 /-- **What has to be confirmed about the tables written beside a node is delivered.**
@@ -856,6 +881,113 @@ theorem step_said {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he => ⟨hd.said e he, fun w => ?_⟩⟩
   obtain ⟨_, _, _, hp, _⟩ := hd.read e he
   exact ⟨fun h => hp _ h (alone_toConfirm _ w), fun h => hp _ h (replaceable_toConfirm w), fun h => hp _ h (conflict_toConfirm _ w)⟩
+
+/-- 題名: 行を変える文が受け付けられるのは、その対象が、文の前に見えるテーブルの 1 つのときだけである
+
+変数:
+* `s` — 文の前に見えるもの
+* `t` — 文の対象の写し
+* `r` — 照らし合わせた対象 -/
+theorem target_there {s : Scope} {t : GoogleSql.Tree.RawTarget} {r : GoogleSql.Tree.Target × GoogleSql.Tree.ScopeTable} (h : s.targetOf t = .ok r) :
+    r.2 ∈ s.tables ∧ r.2.name = t.2.1 := by
+  unfold GoogleSql.Tree.Scope.targetOf at h
+  split at h
+  · cases h
+  · rename_i x hx
+    split at h
+    · cases h; exact ⟨List.mem_of_find?_eq_some hx, by simpa using List.find?_some hx⟩
+    · cases h
+
+theorem there_toConfirm {t : GoogleSql.Tree.ScopeTable} : ∀ x ∈ t.thereNotes, GoogleSql.Tree.toConfirm x = true := by
+  intro x hx
+  rcases List.mem_cons.1 hx with rfl | hx
+  · refine GoogleSql.Tree.letter_toConfirm (c := 'T') ?_ rfl
+    simp only [String.toList_append, List.append_assoc]; rfl
+  · unfold GoogleSql.Tree.roundingNotes at hx
+    dsimp only at hx
+    split at hx
+    · cases hx
+    · cases List.mem_singleton.1 hx
+      refine GoogleSql.Tree.letter_toConfirm (c := 'T') ?_ rfl
+      simp only [String.toList_append, List.append_assoc]; rfl
+
+/-- **No table outside the closure is taken to be there without saying so.** What a statement can need is in the scope before it: a table that is not is refused (`target_there`). Before the first
+statement of a script the scope has the declared tables the statements write beside the node's own, and on an update the table of the node, nothing else. Of each of the declared ones the report asks
+that it is there, with its columns, whatever the statements do with it: also where they read no row of it, as TRUNCATE and an INSERT after it do.
+
+題名: 渡された変換が、最初の文の前から在るとするテーブルは、更新のときのノード自身のテーブルと、文が書く宣言されたほかのテーブルだけで、後者のそれぞれが在り、宣言の列と制限を持つことは、いつも、ノードの名前とともに、外部で確認する前提に載っている
+
+文がその行を読むかどうかにはよらない。宣言されたテーブルの行についての前提（`Verify.schemaHolds`）は、行を読む文があるときだけ、別に加わる。
+
+述べていないこと: 実際のテーブルが在ること。無ければ、書く文は失敗するか、`CREATE TABLE IF NOT EXISTS` が作ったものに書く。その実行は、保証の範囲の外にある。読み飛ばした文（`GRANT`、`ALTER TABLE … SET OPTIONS`）の
+対象が在ることは、その文が成功するという前提に含まれる（`step_passed`）。更新のときのノード自身のテーブルについては、`Verify.statePremise` が述べる。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `ds` — 記述子
+* `cs` — 渡された契約の全体
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `tables` — 解析のときに宣言した表
+* `t` — 最初の文の前に在るとするテーブル。例: `p.log.runs`
+* `x` — それについて外で確かめることの文
+* `path` — 実行の種類
+* `before` — 最初の文の前に見えるもの
+* `texts` — ジョブの文字列 -/
+theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
+      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
+          (∀ t ∈ besideTables raw tables, ∀ x ∈ t.thereNotes, (n.name, x) ∈ d.statementPremises) ∧
+          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+            ∀ t ∈ before.tables, t ∈ besideTables raw tables ∨ (path = "incremental" ∧ t.name = raw.name)) := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn' => ?_⟩
+  obtain ⟨e, hed, he⟩ := hd.named n hn'
+  obtain ⟨sql, hm, hq, h2, -⟩ := hd.read e hed
+  refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun h => ?_⟩
+  obtain ⟨tables, h1, h3⟩ := hq.2 h
+  refine ⟨tables, h1, fun t ht x hx => ?_, fun path before texts hs t ht => ?_⟩
+  · obtain ⟨⟨before, texts, hs⟩, -⟩ := h1
+    obtain ⟨cs, s, hj, hk⟩ := h3 _ _ _ hs
+    have h4 : x ∈ before.notes := by
+      generalize hp : "create" = path at hs
+      cases hs with
+      | update => exact absurd hp (by decide +kernel)
+      | _ => exact List.mem_flatMap.2 ⟨t, ht, hx⟩
+    exact he ▸ h2 x (hk.notes (hj.carry (p := (·.notes)) (fun h _ => GoogleSql.Tree.item_noted h _) (fun _ => rfl) h4)) (there_toConfirm x hx)
+  · cases hs with
+    | update =>
+      rcases List.mem_append.1 ht with ht | ht
+      · cases List.mem_singleton.1 ht
+        exact .inr ⟨rfl, rfl⟩
+      · exact .inl ht
+    | _ => exact .inl (by simpa [GoogleSql.Tree.Scope.start] using ht)
+
+/-- **Where all statements of a run are taken to find one content of a table that a node writes, the report says what that rests on.**
+
+題名: 渡された変換が、前後の文の書くテーブルについて、どの文も、ノードの前の同じ内容か、そのノードの書いたものを見つけるとするなら、ほかの誰もそのテーブルを書かないことが、ノードの名前とともに、外部で確認する前提に載っている
+
+ほかの入力テーブルは、読む文ごとに違う内容でありうるとする（`varies`）。
+
+述べていないこと: その前提が成り立つこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `w` — そのテーブル。例: `p.log.audit` -/
+theorem step_steady {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) {w : String} (hw : w ∈ d.steady) :
+    ∃ n us, (n, aloneText us w) ∈ d.statementPremises := by
+  obtain ⟨f, ds, done, -, -, hd⟩ := run_noted (step_done h)
+  obtain ⟨e, he, h1, h2, h3, h4⟩ := hd.steady w hw
+  obtain ⟨_, _, _, hp, _⟩ := hd.read e he
+  exact ⟨_, _, hp _ ((hd.said e he h2 h3 w h1).1 h4) (alone_toConfirm _ w)⟩
 
 /-- 題名: 渡された変換では、依存閉包のどのノードも、成果物の要素から読み取ったもので、その設定のうち、ツールが文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない
 
@@ -923,6 +1055,6 @@ theorem step_answered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he g hg p q => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact contract_apart (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hg p q
+  exact contract_apart (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hg p q
 
 end Flowtract.Translate

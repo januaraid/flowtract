@@ -711,8 +711,8 @@ def checkKinds (nodes : List RawNode) : M Unit :=
 /-! ### Metadata as an input
 
 The rows of an external input may be other ones for every statement, and the readings then have names of their own (`Translate.Readings`). The metadata of
-BigQuery (`Schema.metadataName`) changes with every table the run makes, and nothing is assumed of its rows. It is accepted only where exactly one statement of
-the run reads it; more readers are still refused. -/
+BigQuery (`Schema.metadataName`) changes with every table the run makes, so this is what it needs, and nothing is assumed of its rows. What is refused is a
+table that a program makes from it: how often the program reads, and between which writes, is not known, and its contract speaks about one content. -/
 
 /-- The nodes whose statements read one of the names `held`, a logical view being read by its readers.
 
@@ -727,75 +727,27 @@ def readersOf (target : String) : (held : List String) → (ns : List RawNode) �
       else n :: readersOf target held ns
     else readersOf target held ns
 
-/-- Without one of these words a statement reads no table but the one it changes: a table to read stands after FROM (a join after it, a table
-argument inside it), or after USING in a MERGE, or is copied by CLONE, COPY or LIKE; a graph query names its graph after GRAPH; and EXECUTE
-IMMEDIATE and CALL run a text or a procedure that is not seen here. Keywords have no other spelling. The word TABLE is looked at by its place
-(`readsNoTable`). A routine that is called can read a table too; it needs a contract, and the contract alone says what is known of it. That
-GoogleSQL has no other way to read a table is trusted (`metadataStatement`).
-
-意味: SQL が、変える相手のほかにテーブルを読むなら、必ず含む語（`TABLE` のほか）。`EXECUTE` と `CALL` は、ここからは見えない SQL を実行するので、
-これに入れる。 -/
-def tableWords : List String := ["from", "using", "clone", "copy", "like", "graph", "execute", "call"]
-
-/-- 意味: 語 `TABLE` の直前にあれば、その `TABLE` が、読むテーブルではなく、文が作るか変えるものを指すと分かる語。 -/
-def beforeTable : List String := ["on", "alter", "create"]
-
-/-- A number may stand directly before a keyword (`select 1from t`), so a word that begins with a digit is looked at from its end.
-
-意味: 語 `v` が、語 `w` であるか、数の直後に書いた `w` でありうること。 -/
-def isWord (v : List Char) (w : String) : Bool := v == w.toList || v.head?.any Char.isDigit && w.toList.isSuffixOf v
-
-/-- The words of comments and of quoted texts are counted as words. For the word TABLE this would not be on the safe side (`/* on */ table t`,
-`concat('on', (table t))`), so nothing but white space may stand between it and the word before it, and the SQL may then have no comment.
-
-意味: SQL の文字列に、テーブルを読む文が無いと、語だけから分かること。`tableWords` の語が無い。語 `TABLE` があるなら、注釈の印（`--`、`#`、`/*`）が無く、どの
-`TABLE` の前にも、空白だけをはさんで `beforeTable` の語がある。注釈や文字列の中の語も数える。読まない SQL を「分からない」とすることはある。
-
-例: `GRANT`、説明の `ALTER`、問い合わせの無い一時関数は当たる。`REVOKE … FROM …` は、語 `FROM` があるので当たらない。 -/
-def readsNoTable (sql : String) : Bool :=
-  let ws := words sql
-  let spaced := ((fold sql).toList.splitOnP Char.isWhitespace).filter (· ≠ [])
-  let tables := (ws.filter (isWord · "table")).length
-  let placed := ((spaced.zip spaced.tail).filter fun x => x.2 == "table".toList && beforeTable.any (x.1 == ·.toList)).length
-  (ws.all fun v => !tableWords.any (isWord v)) &&
-    (tables == 0 || tables == placed && ["--", "#", "/*"].all fun m => (sql.splitOn m).length == 1)
-
-#guard readsNoTable "grant `roles/bigquery.dataViewer` on table `p`.d.t to \"user:a@example.com\"" && readsNoTable "create temp function f(x int64) as (x + 1);"
-#guard !readsNoTable "assert exists (select 1 From/**/`p.d.t`)" && !readsNoTable "assert (select 1from t)" && !readsNoTable "execute immediate 'sel' || 'ect 1'"
-#guard !readsNoTable "set x = exists (table t)" && !readsNoTable "set x = exists (/* on */ table t)" && !readsNoTable "assert f('on', (table t))"
-#guard !readsNoTable "set x = exists (-- based on\n table t)" && !readsNoTable "graph g match (n) return n"
-
-/-- 意味: ノードが、ほかのテーブルを読む文を、1 回の実行で 1 つだけ送ること。論理ビューか、更新でないテーブルであって、次のどちらかであるもの。クエリの結果を書くことの
-ほかに何もしない（プログラムが作るテーブルは含まない。何度読むかが分からない）。または、本体の文が 1 つで、クエリに `;` が無く（あれば、2 つ以上の文に分かれうる）、前後に送る SQL にテーブルを読む文が無い。 -/
-def readsOnce (n : RawNode) : Bool :=
-  decide (n.kind = .view) ||
-    decide (n.kind = .table) && n.external.isNone && (queryOnly n ||
-      n.incremental.isNone && n.runs.sqls.all (readsNoTable ·.2) && !(n.compiledSql.getD "").toList.contains ';' &&
-        decide ((n.runs.create.flatten.filter (· == .main)).length ≤ 1))
-
-/-- 意味: 入力テーブル `t` を読む文が、対象 `target` を作るノード `nodes` の 1 回の実行に、多くとも 1 つであること。 -/
-def oneReading (target : String) (nodes : List RawNode) (t : Schema.Table) : Bool :=
-  decide ((readersOf target [t.table] nodes).length ≤ 1) && (readersOf target [t.table] nodes).all readsOnce
-
-/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、2 つ以上の文が読むなら断る。その行は、パイプラインの実行によって変わる。
-2 つ以上の文が読む場合は、まだ扱っていない。 -/
+/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、SQL の無いプログラムが作るテーブルが、直接にか論理ビューを通して読むなら断る。その行はパイプラインの実行によって変わり、
+プログラムが何度、いつ読むかは分からない。SQL の文が読むときは、文ごとに違う内容でありうるものとして扱う（`Translate.varies`）。 -/
 def checkMetadata (target : String) (sources : List Schema.Table) (nodes : List RawNode) : M Unit :=
-  match sources.find? fun t => Schema.metadataName t.table && !oneReading target nodes t with
-  | some t =>
-    stopUnsupported (((readersOf target [t.table] nodes).head?.map (·.name)).getD target) "metadata read by more than one statement"
-      ("the rows of " ++ t.table ++ " change while the pipeline writes its tables. It is supported where one statement of the run reads it: one table that is replaced as a whole, or the target if it is a logical view. SQL sent before or after the query of that table must read no table (it contains none of the words FROM, USING, CLONE, COPY, LIKE, GRAPH, EXECUTE, CALL, and TABLE only directly after ON, ALTER or CREATE and then no comment), and with such SQL the query itself must contain no semicolon. The nodes that read it here: " ++
-        ", ".intercalate ((readersOf target [t.table] nodes).map (·.name)) ++ ". Store what is needed of it once in a table, and read that table")
+  match sources.findSome? fun t =>
+      if Schema.metadataName t.table then ((readersOf target [t.table] nodes).find? (·.external.isSome)).map (t.table, ·) else none with
+  | some (t, n) =>
+    stopUnsupported n.name "metadata read by a program"
+      ("the rows of " ++ t ++ " change while the pipeline writes its tables, and it is not known how often, and when, the program that makes this table reads them. Store what is needed of it in a table with a SQL node, and read that table")
   | none => .ok ()
 
 theorem checkMetadata_ok {target : String} {sources : List Schema.Table} {nodes : List RawNode} (h : checkMetadata target sources nodes = .ok ()) :
-    ∀ t ∈ sources, Schema.metadataName t.table = true → oneReading target nodes t = true := by
-  intro t ht hv
+    ∀ t ∈ sources, Schema.metadataName t.table = true → ∀ n ∈ readersOf target [t.table] nodes, n.external = none := by
+  intro t ht hv n hn
   unfold checkMetadata at h
   split at h
   · cases h
   · rename_i hx
-    have := List.find?_eq_none.1 hx t ht
-    simpa [hv] using this
+    have h1 := List.findSome?_eq_none_iff.1 hx t ht
+    rw [ite_eq_left hv, Option.map_eq_none_iff] at h1
+    have h2 := List.find?_eq_none.1 h1 n hn
+    simpa using h2
 
 /-- A node that is no view and depends on one of the names is listed. -/
 theorem readersOf_mem {target : String} {n : RawNode} (hk : n.kind ≠ .view) : ∀ {ns : List RawNode} {held : List String},
@@ -818,35 +770,6 @@ theorem readersOf_mem {target : String} {n : RawNode} (hk : n.kind ≠ .view) : 
           · exact List.mem_cons_of_mem _ (readersOf_mem hk hn hd)
       · exact readersOf_mem hk hn hd
 
-/-- Of the tables that depend on the input directly there is at most one, and it sends one statement that reads. That a reader through a logical
-view is counted as well is the definition of `readersOf`.
-
-意味: 入力テーブル `t` に直接に依存するテーブルのノードは、多くとも 1 つで、そのノードは、読む文を 1 つだけ送る。 -/
-theorem oneReading_unique {target : String} {nodes : List RawNode} {t : Schema.Table} (h : oneReading target nodes t = true)
-    {n m : RawNode} (hn : n ∈ nodes) (hm : m ∈ nodes) (kn : n.kind ≠ .view) (km : m.kind ≠ .view)
-    (dn : t.table ∈ n.declaredDeps) (dm : t.table ∈ m.declaredDeps) : n = m ∧ readsOnce n = true := by
-  simp only [oneReading, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨hl, ha⟩ := h
-  have hit {x : RawNode} (d : t.table ∈ x.declaredDeps) : x.declaredDeps.any [t.table].contains = true :=
-    List.any_eq_true.2 ⟨_, d, by simp⟩
-  have h1 := readersOf_mem (target := target) kn hn (hit dn)
-  have h2 := readersOf_mem (target := target) km hm (hit dm)
-  refine ⟨?_, List.all_eq_true.1 ha n h1⟩
-  generalize readersOf target [t.table] nodes = rs at hl h1 h2
-  match rs, hl, h1, h2 with
-  | [], _, h1, _ => cases h1
-  | [x], _, h1, h2 => rw [List.mem_singleton.1 h1, List.mem_singleton.1 h2]
-  | _ :: _ :: _, hl, _, _ => exact absurd hl (by simp only [List.length_cons]; omega)
-
-/-- `Schema.typeOfName`, with the other names GoogleSQL has for INT64, NUMERIC and BIGNUMERIC, which people write in a dbt project.
-
-意味: 大文字で書かれた型の名前から、宣言の型。INT64、NUMERIC、BIGNUMERIC の別名も読む。 -/
-def aliasedType (t : String) : Schema.ColType :=
-  if ["INT", "SMALLINT", "BIGINT", "TINYINT", "BYTEINT"].contains t then .int64
-  else if t = "DECIMAL" then .numeric
-  else if t = "BIGDECIMAL" then .bignumeric
-  else Schema.typeOfName t
-
 /-- 意味: 型の引数から、書かなくても同じである位取り 0 を除く。例: 10、0 は、10 だけにする。 -/
 def withoutZeroScale : List Nat → List Nat
   | [p, 0] => [p]
@@ -860,8 +783,8 @@ distinguish letter case.
 例: `string` は STRING、`bigint` は INT64、`numeric(10, 2)` は NUMERIC と引数 10、2。 -/
 def seedType (s : String) : Schema.ColType × List Nat :=
   match (s.toUpper.replace " " "").splitOn "(" with
-  | [t, ps] => (aliasedType t, withoutZeroScale (((ps.replace ")" "").splitOn ",").filterMap Schema.natOfText?))
-  | _ => (aliasedType (s.toUpper.replace " " ""), [])
+  | [t, ps] => (Schema.typeOfName t, withoutZeroScale (((ps.replace ")" "").splitOn ",").filterMap Schema.natOfText?))
+  | _ => (Schema.typeOfName (s.toUpper.replace " " ""), [])
 
 /-- Where the declared schema of a table that is loaded from a file contradicts the artifact. dbt loads a seed with every
 column NULLABLE, into a table without partitions, from a CSV file, which holds neither an array nor a STRUCT.

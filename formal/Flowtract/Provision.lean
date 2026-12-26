@@ -738,11 +738,19 @@ def allFacts : List Facts :=
 意味: シェルに渡す表。すべての事実についての判断を、番号の順に並べたもの。 -/
 def rows : List Route := allFacts.map route
 
+/-- In a list whose elements have the numbers 0, 1, 2, … in its order, each stands at its number. -/
+private theorem numbered {l : List Facts} (h : l.map Facts.index = List.range l.length) {f : Facts} (hf : f ∈ l) : l[f.index]? = some f := by
+  obtain ⟨i, hi, e⟩ := List.getElem_of_mem hf
+  have h := congrArg (fun m : List Nat => m[i]?) h
+  simp only [List.getElem?_map, List.getElem?_eq_getElem hi, List.getElem?_range hi, Option.map_some, Option.some.injEq, e] at h
+  rw [h, List.getElem?_eq_getElem hi, e]
+
 /-- 題名: シェルが引く表の行は、どの事実についても、仕様の判断と同じである
 
 **The table is the decision.** -/
 theorem rows_index (f : Facts) : rows[f.index]? = some (route f) := by
-  have key : allFacts.all (fun f => rows[f.index]? == some (route f)) = true := by decide +kernel
+  -- the numbers of the facts are 0, 1, 2, … in the order of the list
+  have key : allFacts.map Facts.index = List.range allFacts.length := by decide +kernel
   have mem : f ∈ allFacts := by
     obtain ⟨p, r, x, e, eh, oh, o, c, g⟩ := f
     have hb (b : Bool) : b ∈ [false, true] := by cases b <;> decide
@@ -750,6 +758,6 @@ theorem rows_index (f : Facts) : rows[f.index]? = some (route f) := by
     unfold allFacts
     simp only [List.mem_flatMap, List.mem_map]
     exact ⟨p, hp, r, hb r, x, hb x, e, hb e, eh, hb eh, oh, hb oh, o, hb o, c, hb c, g, hb g, rfl⟩
-  simpa using List.all_eq_true.1 key f mem
+  rw [rows, List.getElem?_map, numbered key mem]; rfl
 
 end Flowtract.Provision

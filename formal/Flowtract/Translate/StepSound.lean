@@ -74,9 +74,9 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   functions : (f.static.sqls.map (·.1)).Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, GoogleSql.mayName f g = false
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
   apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
-  /-- Metadata of BigQuery is read by one statement of the run. -/
+  /-- Metadata of BigQuery is read by no table that a program makes. -/
   metadata : ∀ t ∈ f.static.sources, Schema.metadataName t.table = true →
-    oneReading f.static.tr.name (f.static.sqls.map (·.1)) t = true
+    ∀ n ∈ readersOf f.static.tr.name [t.table] (f.static.sqls.map (·.1)), n.external = none
   /-- The declaration of a seed says nothing the artifact contradicts. -/
   seeds : ∀ x ∈ f.static.report.reading.fileTables, ∀ t ∈ f.static.sources, t.table = x.name → seedFault? x t = none
   /-- A source that the project declares is no external processing, and it stands with the declaration of the project, with the expiration that
@@ -118,7 +118,7 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
     have := mapM_map_eq _ (fun n : RawNode => n) (fun x : RawNode × String => x.1)
       (fun x y hxy => by split at hxy <;> cases hxy; rfl) nodes sqls hsqls
     simpa using this
-  have hone : ∀ t ∈ sources, Schema.metadataName t.table = true → oneReading tr.name (sqls.map (·.1)) t = true := by
+  have hone : ∀ t ∈ sources, Schema.metadataName t.table = true → ∀ n ∈ readersOf tr.name [t.table] (sqls.map (·.1)), n.external = none := by
     rw [hfst]; exact checkMetadata_ok hmeta
   have hvs := versionsOf_spec declared tr.sources tr.closure
   obtain ⟨hages, hapart⟩ := declaredSchemas_ages hdecl
@@ -173,7 +173,7 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
   · obtain ⟨u, hu, e⟩ := back t ht
     rcases List.mem_append.1 hu with hu | hu
     · have := hone u hu (e ▸ hm)
-      simpa only [oneReading, e] using this
+      simpa only [e] using this
     · exact absurd (e ▸ hm) (by rw [(hvs.2 u hu).2.2.2.2]; exact Bool.false_ne_true)
   · have hany : declared.any (·.table = t.table) = true := List.any_eq_true.2 ⟨t, List.mem_of_find?_eq_some ht, by simp⟩
     obtain ⟨y, hy, he⟩ := mapM_ok_of_mem _ _ sources hsrc t.table (List.mem_filter.2 ⟨hin, by simp [hany]⟩)
@@ -1052,7 +1052,7 @@ theorem assembled_concerned {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree
   · subst h
     exact absurd (by
       simp only [Adapter.RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h1
-      rcases h1 with (⟨e, -⟩ | ⟨e, -⟩) | ⟨e, -⟩ <;> rw [e] <;> simp only [Adapter.nodePremises, List.mem_cons, true_or, or_true]) Adapter.expiration_general
+      rcases h1 with ((⟨e, -⟩ | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩ <;> rw [e] <;> simp only [Adapter.nodePremises, List.mem_cons, true_or, or_true]) Adapter.expiration_general
 
 /-- 題名: 閉包に分割の期限の宣言があれば、宣言に頼る事項を含む文が、渡される変換の前提に必ず載る -/
 theorem assembled_expiration {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted}
@@ -1135,13 +1135,13 @@ theorem assembled_reads {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Con
 /-- 意味: 証明目標に置く変換 `d.goal` が、渡された変換 `d` のどの読み取りにも名前を付けたものであること。名前（`d.readers`）は、確かめたものである。名前を分けた
 読み取りがあれば、`d.goal` は、書き直したパイプラインの変換 `L` を持つ。 -/
 structure Delivered.Separate (d : Delivered) (cs : List ContractDecl) : Prop where
-  good : d.readers.Good (varies (d.inputs.map (·.table))) (d.trees.withReader d.target)
+  good : d.readers.Good (varies d.steady (d.inputs.map (·.table))) (d.trees.withReader d.target)
   settled : d.trees.settled d.readers d.target = true
   goal : (d.readers.added = [] ∧ d.goal = d) ∨
     ((∃ L, (d.trees.splitFor d.readers d.target).conv (d.goal.treeDecls cs) d.target = .ok L ∧ d.goal.nodes.map (fun n => (n.name, n.columns, n.stage)) = L.map fun x => (x.name, x.cols, x.stage)) ∧
       d.goal.trees = d.trees.splitFor d.readers d.target ∧ d.goal.inputs = d.goalInputs d.readers ∧ d.goal.Fit ∧ ((d.goal.inputs ++ d.goal.states).map (·.table)).Nodup ∧ d.goal.states = d.states ∧
         ∀ a ∈ d.readers.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
-          (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies (d.inputs.map (·.table)) a.1 = true))
+          (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies d.steady (d.inputs.map (·.table)) a.1 = true))
   named : d.named = true
   among : d.among = d.goalAmong d.readers
   noVariables : noVariables (d.inputs.map (·.table)) d.trees d.readers = true
@@ -1168,7 +1168,7 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
   · rename_i rs hrs
     obtain ⟨hg, hs, hv⟩ := readers?_good hrs
     have hd : ∀ (ns ap), ({ d with readings := ns, apart := ap } : Delivered).readers = rs := fun ns ap => by
-      show (readers? (d.inputs.map (·.table)) d.trees d.target).getD [] = rs; rw [hrs]; rfl
+      show (readers? d.steady (d.inputs.map (·.table)) d.trees d.target).getD [] = rs; rw [hrs]; rfl
     split at h
     · rename_i ha
       split at h
@@ -1232,8 +1232,8 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
         (e.raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
         (e.raw.kind = .operation → f.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
         (e.tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
-        (∀ w ∈ e.raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → w ∉ e.raw.shared) ∧ w ∉ e.raw.unlike ∧ ∀ m ∈ d.nodes, m.name ≠ n.name →
-          ((∃ y ∈ mentioned, y.node.name = m.name ∧ w ∈ y.node.beside) ∧ versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ m.uses w = false) := by
+        (∀ w ∈ e.raw.beside, w ∉ d.trees.names ∧ (relies n.name n.source w = true → w ∉ e.raw.shared) ∧ w ∉ e.raw.unlike ∧ ∀ m ∈ d.nodes, m.name ≠ n.name →
+          ((∃ y ∈ mentioned, y.node.name = m.name ∧ w ∈ y.node.beside) ∧ ((versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ n.leavesAlone w = true ∨ m.leavesAlone w = true)) ∨ m.uses w = false) := by
   unfold run at h
   split at h
   · cases h
@@ -1269,7 +1269,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                   split at hfin
                   · cases hfin
                   rename_i hcross
-                  have hbeside : besideFault? p.done = none := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hcross).2).2
+                  have hbeside : besideFault? p.done = none := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hcross).2).1).2
                   dsimp only at hfin
                   split at hfin
                   · rename_i hck
@@ -1351,7 +1351,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           · rw [e, p0.done[j].atReading_facts.1]; exact hY.raw
                         rw [List.getElem_zipWith] at hne ⊢
                         by_cases hb : w ∈ y.node.beside
-                        · exact .inl ⟨⟨y, hy, by rw [← hr]; rfl, hb⟩, (besideFault_open hbeside (List.getElem_mem hk) (List.getElem_mem hj) hne hw (hr ▸ hb)).imp List.isEmpty_iff.1 List.isEmpty_iff.1⟩
+                        · exact .inl ⟨⟨y, hy, by rw [← hr]; rfl, hb⟩, (besideFault_open hbeside (List.getElem_mem hk) (List.getElem_mem hj) hne hw (hr ▸ hb)).imp_left (·.imp List.isEmpty_iff.1 List.isEmpty_iff.1)⟩
                         · exact .inr ((besideFault_none hbeside (List.getElem_mem hk) hw).2 _ (List.getElem_mem hj) hne (hr ▸ hb)).1
                       have hout : outputFault? f cs[k] = none := by
                         simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 cs[k] (List.getElem_mem _)
@@ -2007,10 +2007,10 @@ theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes
   have hcn : cl[k].name = raw.name := h1.trans hname.symm
   exact outputFault_layout (hfault cl[k] (List.getElem_mem hl)) (by rw [hcn]; exact hfind) c hc
 
-/-- 題名: 絞り込みを要求するテーブルを読むノードについての警告が、渡された変換に載らないのは、そのノードのどの文も、分割の列で絞ってそのテーブルを読むときだけである
+/-- 題名: 絞り込みを要求するテーブルを読むノードについての警告が、渡された変換に載らないのは、そのノードの文がそのテーブルを読むところが、どれも分割の列で絞っているか、どれも COPY か CLONE の元の読み取りであるときだけである。載る警告は、分割の列を名指す
 
 どの問い合わせを絞っているとするかは、公式文書の「パーティションの列だけを参照する条件が、少なくとも 1 つ要る」という規則のうち、文書が例に挙げる形だけである。
-それ以外の形と、ビューの外側の条件は、絞っていると分からないので、警告が残る。
+それ以外の形と、ビューの外側の条件は、絞っていると分からないので、警告が残る。COPY か CLONE の元の読み取りは、それらの文を読んだときに付ける別名で見分ける（`GoogleSql.Tree.copyAlias`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -2023,7 +2023,9 @@ theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes
 * `n` — 変換したノード
 * `c` — 分割の列。例: `created_at` -/
 theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.filterReader a t ∈ rep.reading.warnings →
-    a ∈ d.nodes.map (·.name) → a ≠ t → Adapter.filterReader a t ∈ d.warnings ∨ ∃ n ∈ d.nodes, n.name = a ∧ ∃ c, n.source.pruned t (some c) = true := by
+    a ∈ d.nodes.map (·.name) → a ≠ t →
+      Adapter.filterReader a t ∈ d.warnings ∨ (∃ c, { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" } ∈ d.warnings) ∨
+        ∃ n ∈ d.nodes, n.name = a ∧ ((∃ c, n.source.pruned t (some c) = true) ∨ n.source.onlyCopies t = true) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
   obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
@@ -2038,18 +2040,29 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
   · exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [Adapter.filterReader, hin, ite_true]⟩)))
   · cases hs : filterSettled p.done (Adapter.filterReader a t) with
     | some w =>
-      have e : w = Adapter.filterReader a t := by
+      have placed : ∀ x, ({ Adapter.filterReader a t with subject := x } : Adapter.Warning).placed f.static.tr.closure = { Adapter.filterReader a t with subject := x } := fun x => by
+        have h : Adapter.flagCodes.contains (Adapter.filterReader a t).code = false := show Adapter.flagCodes.contains "setting_premise" = false by decide +kernel
+        rw [Adapter.Warning.placed, h]; rfl
+      have hu : (usedInputs f p.done).any (·.table == (Adapter.filterReader a t).node) = false := by simpa [Adapter.filterReader] using hin
+      have mem : ∀ x, w = { Adapter.filterReader a t with subject := x } → { Adapter.filterReader a t with subject := x } ∈ (assembled sha i f p cl).warnings := fun x e =>
+        List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [hu, Bool.false_eq_true, ite_false, hs, e, Option.map_some, placed]⟩))
+      have e : w = Adapter.filterReader a t ∨ ∃ c, w = { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" } := by
         unfold filterSettled at hs
         split at hs
-        · exact (Option.some.inj hs).symm
-        · have ht : (Adapter.filterReader a t).confirm ≠ Adapter.filterPremise := by unfold Adapter.filterReader Adapter.filterPremise; dsimp only; decide +kernel
+        · exact .inl (Option.some.inj hs).symm
+        · rename_i y hy
+          have ht : (Adapter.filterReader a t).confirm ≠ Adapter.filterPremise := by unfold Adapter.filterReader Adapter.filterPremise; dsimp only; decide +kernel
           simp only [ht, ite_false] at hs
           split at hs
           · cases hs
-          · exact (Option.some.inj hs).symm
-      exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by
-        have : (usedInputs f p.done).any (·.table == (Adapter.filterReader a t).node) = false := by simpa [Adapter.filterReader] using hin
-        simp only [this, Bool.false_eq_true, ite_false, hs, e, Option.map_some, Adapter.placed_filterReader]⟩)))
+          · have hp := List.find?_some hy
+            simp only [Bool.and_eq_true] at hp
+            obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hp.1
+            refine .inr ⟨c, (Option.some.inj hs).symm.trans ?_⟩
+            simp only [columnText, hc, String.append_assoc]
+      rcases e with e | ⟨c, e⟩
+      · exact .inl (mem _ e)
+      · exact .inr (.inl ⟨c, mem _ e⟩)
     | none =>
       obtain ⟨y, -, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hs
       have eq : t = y.raw.name := by
@@ -2061,7 +2074,7 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
       rw [hcol, ← eq] at hg
       obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
       have hl : k < cl.length := by omega
-      refine .inr ⟨coreNode sha p.done[k] cl[k], List.mem_iff_getElem.2 ⟨k, by simp only [assembled, List.length_zipWith]; omega, by simp only [assembled, List.getElem_zipWith]⟩, hxa, c, hg⟩
+      refine .inr (.inr ⟨coreNode sha p.done[k] cl[k], List.mem_iff_getElem.2 ⟨k, by simp only [assembled, List.length_zipWith]; omega, by simp only [assembled, List.getElem_zipWith]⟩, hxa, hg.imp (⟨c, ·⟩) id⟩)
 
 /-- 題名: 渡された変換のテーブルを作るノードの、どれかの文の結果に文字列の列があれば、データセットに既定の照合順序が無いことが、外部で確認する前提にある
 
@@ -2130,9 +2143,9 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
           (raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
           (raw.kind = .operation → i.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
           (tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
-          (∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
+          (∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (relies n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
             ∀ m ∈ d.nodes, m.name ≠ n.name → ((∃ raw' ∈ rep.reading.extraction.content.nodes, raw'.name = m.name ∧ w ∈ raw'.beside) ∧
-              versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ m.uses w = false) := by
+              ((versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ n.leavesAlone w = true ∨ m.leavesAlone w = true)) ∨ m.uses w = false) := by
   obtain ⟨f, ds, me, hf, hds, hm, hc, h1, h2, h3, hck, -, hn⟩ := run_facts (step_done h)
   have deps : ∀ n ∈ d.nodes, f.static.content.depsOf n.name = n.dependencies := by
     intro n hn'
@@ -2235,7 +2248,7 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
 
 /-- **What a node writes beside its own table reaches no other node.**
 
-題名: 渡された変換では、前後の文が書くほかのテーブルは、どの処理の名前でもない。ほかのノードは、それを使わないか、それを書き、そのときは、どちらのノードも、テーブルの新しい内容をどの文にも渡さない。書いた後の内容を後の文が読むノードがあれば、そのテーブルは、プロジェクトのほかの要素も書くもの（`shared`）には入っていない
+題名: 渡された変換では、前後の文が書くほかのテーブルは、どの処理の名前でもない。ほかのノードは、それを使わないか、それを書くか作る。書くか作るなら、どちらのノードも、テーブルの新しい内容をどの文にも渡さないか、どちらかが、それを変えも読みもしない。書いた後の内容を後の文が読むノードがあれば、そのテーブルは、プロジェクトのほかの要素も書くもの（`shared`）には入っていない
 
 だから、書いた後の内容は、書いたノード自身の後の文のほかには、モデルの中のどこにも渡らない。`shared` が何を言うかは `step_alone` が述べる。対象の行がそのテーブルの前の内容によらないことは、
 書いたノードの後の文も読まないときに、`Closure.run_aside` が述べる。
@@ -2249,9 +2262,9 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_beside : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
-    ∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (readsBack n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
+    ∀ w ∈ raw.beside, w ∉ d.trees.names ∧ (relies n.name n.source w = true → w ∉ raw.shared) ∧ w ∉ raw.unlike ∧
       ∀ m ∈ d.nodes, m.name ≠ n.name → ((∃ raw' ∈ rep.reading.extraction.content.nodes, raw'.name = m.name ∧ w ∈ raw'.beside) ∧
-        versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ m.uses w = false := by
+        ((versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ n.leavesAlone w = true ∨ m.leavesAlone w = true)) ∨ m.uses w = false := by
   obtain ⟨rep, ds, cs, -, h2, -, -, hn⟩ := node_facts h
   refine ⟨rep, h2, fun n hn' => ?_⟩
   obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, -, -, -, -, -, -, -, -, -, -, a6⟩ := hn n hn'
@@ -2923,14 +2936,12 @@ theorem step_flag_warned : ∃ rep, i.reading.report = some rep ∧
         unfold filterSettled at hv
         split at hv
         · cases hv; exact ⟨rfl, rfl, .inl rfl⟩
-        · split at hv
-          · rename_i hp
-            split at hv
-            · split at hv <;> cases hv <;> exact ⟨rfl, rfl, .inr hp⟩
-            · cases hv; exact ⟨rfl, rfl, .inl rfl⟩
-          · split at hv
-            · cases hv
-            · cases hv; exact ⟨rfl, rfl, .inl rfl⟩
+        · rename_i y hy
+          have hp := List.find?_some hy
+          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hp
+          have : w.code = "setting_premise" := hp.2.elim (fun e => by rw [e]; rfl) (·.1.2)
+          rw [this] at hc
+          simp [Adapter.flagCodes] at hc
       obtain ⟨p1, p2, p3⟩ := placed v
       exact ⟨_, mem (by rw [ite_eq_right hin, hv]; rfl), p1.trans e.1, p2.trans e.2.1, by rw [p3]; exact e.2.2⟩
 
@@ -3030,11 +3041,11 @@ theorem step_closure : i.reading.outcome = .delivered ∧ ∃ rep, i.reading.rep
     have : raw = x.1 := Option.some.inj (a1.symm.trans a2)
     rw [this]; exact hinc
 
-/-- 題名: 渡された変換では、テーブルやジョブについての BigQuery の情報に直接に依存するテーブルのノードは、多くとも 1 つで、そのノードは、読む文を 1 つだけ送る
+/-- 題名: 渡された変換では、テーブルやジョブについての BigQuery の情報に直接に依存するテーブルのノードは、どれも、SQL の無いプログラムが作るものではない
 
-`INFORMATION_SCHEMA` のビューや `__TABLES__` の行は、パイプラインがテーブルを書くと変わる。2 つの文が読む場合は、まだ扱っていない。「1 つだけ送る」は、`readsOnce` の定義の意味で言う。
+`INFORMATION_SCHEMA` のビューや `__TABLES__` の行は、パイプラインがテーブルを書くと変わる。SQL の文が読むときは、文ごとに違う内容でありうる（`step_separate`）。プログラムは、何度、いつ読むかが分からない。
 
-述べていないこと: 論理ビューを通して読むノードについて。それも数に入れて断ること（`readersOf`）は、定義であり、この命題の外にある。
+述べていないこと: 論理ビューを通して読むノードについて。それも断ること（`readersOf`）は、定義であり、この命題の外にある。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -3043,12 +3054,10 @@ theorem step_closure : i.reading.outcome = .delivered ∧ ∃ rep, i.reading.rep
 * `d` — 渡された変換
 * `rep` — 成果物の読み取りの報告
 * `t` — 外部の入力テーブル。例: `p.raw.INFORMATION_SCHEMA.TABLES`
-* `n`、`m` — 依存閉包にある、論理ビューでないノードで、`t` に依存するもの -/
-theorem step_metadata_once : ∃ rep, i.reading.report = some rep ∧
+* `n` — 依存閉包にある、論理ビューでないノードで、`t` に依存するもの -/
+theorem step_metadata_sql : ∃ rep, i.reading.report = some rep ∧
     ∀ t ∈ d.inputs, Schema.metadataName t.table = true →
-      ∀ n ∈ rep.reading.extraction.content.nodes, ∀ m ∈ rep.reading.extraction.content.nodes,
-        n.name ∈ d.nodes.map (·.name) → m.name ∈ d.nodes.map (·.name) → n.kind ≠ .view → m.kind ≠ .view →
-          t.table ∈ n.declaredDeps → t.table ∈ m.declaredDeps → n = m ∧ readsOnce n = true := by
+      ∀ n ∈ rep.reading.extraction.content.nodes, n.name ∈ d.nodes.map (·.name) → n.kind ≠ .view → t.table ∈ n.declaredDeps → n.external = none := by
   obtain ⟨f, ds, me, hf, -, -, -, -, h2, h3, -⟩ := run_facts (step_done h)
   obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
   have listed : ∀ raw ∈ f.static.report.reading.extraction.content.nodes, raw.name ∈ d.nodes.map (·.name) → raw ∈ f.static.sqls.map (·.1) := by
@@ -3061,8 +3070,8 @@ theorem step_metadata_once : ∃ rep, i.reading.report = some rep ∧
     rw [hxn] at a2
     have e : raw = x.1 := Option.some.inj (a1.symm.trans a2)
     rw [e]; exact List.mem_map.2 ⟨x, hx, rfl⟩
-  refine ⟨_, hf.report, fun t ht hm n hn m hm' cn cm kn km dn dm => ?_⟩
-  exact oneReading_unique (hf.metadata t (h2.1.subset ht) hm) (listed n hn cn) (listed m hm' cm) kn km dn dm
+  refine ⟨_, hf.report, fun t ht hm n hn cn kn dn => ?_⟩
+  exact hf.metadata t (h2.1.subset ht) hm n (readersOf_mem kn (listed n hn cn) (List.any_eq_true.2 ⟨_, dn, by simp⟩))
 
 /-- 題名: 渡された変換のノードは、成果物の宣言された依存をたどって対象から届くノードとちょうど一致し、循環は無い
 

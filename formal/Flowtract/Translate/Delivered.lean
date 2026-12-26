@@ -7,6 +7,7 @@ import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Translate.Document
 import Flowtract.Translate.ReadNames
+import Flowtract.Translate.Interface
 
 /-!
 # Flowtract.Translate.Delivered — what a translation hands to the verification
@@ -30,53 +31,6 @@ open Flowtract.GoogleSql
 open Flowtract.GoogleSql.Core (Rel SqlType Closure Callee Form RowCount Same SizeKind Views Stage Stages Segment Branch)
 
 /-! ## Inputs -/
-
-mutual
-/-- 意味: 宣言された列の型の、値の意味。解析器の知らない型と、DATE、DATETIME、TIMESTAMP のほかの RANGE は「なし」。 -/
-def valueType? : Schema.ColType → Option SqlType
-  | .bool => some .bool
-  | .int64 => some .int64
-  | .float64 => some .float64
-  | .string => some .string
-  | .date => some .date
-  | .timestamp => some .timestamp
-  | .json => some .json
-  | .numeric => some .numeric
-  | .bignumeric => some .bignumeric
-  | .bytes => some .bytes
-  | .time => some .time
-  | .datetime => some .datetime
-  | .interval => some .interval
-  | .geography => some .geography
-  | .range .date => some (.range .date)
-  | .range .datetime => some (.range .datetime)
-  | .range .timestamp => some (.range .timestamp)
-  | .struct fs => (fieldTypes? fs).map .struct
-  | _ => none
-/-- The fields of a STRUCT; none if one of them has no value semantics. -/
-def fieldTypes? : List Schema.Field → Option (List (String × SqlType))
-  | [] => some []
-  | .mk n t m :: fs => do
-    let t ← valueType? t
-    let fs ← fieldTypes? fs
-    pure ((n, if m = .repeated then .array t else t) :: fs)
-end
-
-/-- 意味: 列 1 つの、値の意味。照合順序を持つ列には無い。REPEATED の列は配列。 -/
-def columnType? (c : Schema.Column) : Option SqlType :=
-  if c.collation.isSome then none
-  else (valueType? c.type).map fun t => if c.mode = .repeated then .array t else t
-
-/-- 意味: モデルに入る列。値の意味を持つ列だけを、宣言の順に並べる。モデルの行での列の位置は、この並びでの位置。 -/
-def modelColumns (t : Schema.Table) : List (Schema.Column × SqlType) :=
-  t.columns.filterMap fun c => (columnType? c).map (c, ·)
-
-/-- 意味: モデルに入らない列。文が読んでいれば、変換は断る。 -/
-def leftOut (t : Schema.Table) : List Schema.Column := t.columns.filter fun c => (columnType? c).isNone
-
-/-- 意味: NULL にならないと宣言された列の、モデルの行での位置。REPEATED の列も、NULL にはならない。 -/
-def requiredColumns (t : Schema.Table) : List Nat :=
-  (modelColumns t).zipIdx.filterMap fun x => if x.1.1.mode = .nullable then none else some x.2
 
 /-! ### What is said of an input table outside -/
 
@@ -247,13 +201,13 @@ def inputSchemaStatement (t : Schema.Table) : String := schemaLead t.table ++ As
 
 /-- What the model lets the rows of an existing table hold; the statements that write the table may be stricter.
 
-意味: 内容を持ち越すテーブルに実行の前からある行について、モデルが何を許すかを述べる文。NOT NULL や長さの制限は、前からある行には置かれない。 -/
+意味: 内容を持ち越すテーブルに実行の前からある行について、モデルが何を許すかを述べる文。NOT NULL、長さ、桁数の制限は、列の中の欄と要素のものも、前からある行には置かれない。 -/
 def existingRowsText : String :=
-  "The model lets a row that is there before the run hold NULL in every column that is not an array, and a text or BYTES value of any length, also where the statements that write the table demand NOT NULL or a length. An array of such a row is taken to be not NULL and to have no NULL element, as BigQuery documents it of stored tables. A proof that needs more of these rows needs it as a stated assumption about the table."
+  "The model lets a row that is there before the run hold NULL in every column, and in every field inside a column, that is not an array, a text or BYTES value of any length, and every number of its type, also where the statements that write the table demand NOT NULL, a length or a precision. An array of such a row is taken to be not NULL and to have no NULL element, as BigQuery documents it of stored tables. A proof that needs more of these rows needs it as a stated assumption about the table."
 
 /-- 意味: `existingRowsText` の日本語。 -/
 def existingRowsJa : String :=
-  "モデルは、実行の前からある行について、配列でないどの列にも NULL を、文字列と BYTES の値にはどんな長さも許す。表に書き込む文が NOT NULL や長さを求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
+  "モデルは、実行の前からある行について、配列でないどの列と、列の中のどの項目にも NULL を、文字列と BYTES の値にはどんな長さも、数にはその型のどの値も許す。表に書き込む文が NOT NULL、長さ、桁数を求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
 
 /-- 意味: 実行の前からあるテーブルの列について、外部で確認すること。 -/
 def existingAsks : List Ask :=
@@ -262,8 +216,8 @@ def existingAsks : List Ask :=
       ja := "表が実行の前に在るなら、それは、ちょうどここに挙げた列を、この順序で持つ表である。"
       more := "This is what the SQL of the node makes; the real table was not looked at."
       moreJa := "これは、ノードの SQL が作る列である。実際の表は見ていない。" },
-    { en := "Every column of it is NULLABLE, an array is REPEATED, and no column has a length, a precision or a scale of its own, except for the limits that the statements creating the table write."
-      ja := "その列はどれも NULL を許し（NULLABLE）、配列の列は REPEATED である。長さ、精度、位取りの制限を持つ列は無い。ただし、表を作る文が書く制限は除く。"
+    { en := "Every column of it is NULLABLE, an array is REPEATED, and so are the fields inside a column. No column, and no field or element inside one, has a length, a precision or a scale of its own. Excepted are the limits that the statements creating the table write."
+      ja := "その列はどれも NULL を許し（NULLABLE）、配列の列は REPEATED である。列の中の項目も同じである。長さ、精度、位取りの制限を持つ列は無く、列の中の項目と要素にも無い。ただし、表を作る文が書く制限は除く。"
       more := "Where there are such limits, a further premise of this report lists them. " ++ existingRowsText
       moreJa := "そのような制限があれば、この報告の別の前提が挙げる。" ++ existingRowsJa },
     { en := "No column of it, and no field inside a STRUCT, has a collation."
@@ -319,16 +273,21 @@ def stateBeforeRunText : String :=
 
 /-- What an assumption about rows a statement finds after an earlier statement of the run has written the table is about.
 
-意味: 同じ実行のより前の文が書いた後の読み取りについて作成者が述べた前提に添える文。書いたのは、読むノード自身か、それが待つほかのノードである。 -/
+意味: 同じ実行のより前の文が書いた後の読み取りについて作成者が述べた前提に添える文。書いたのは、読むノード自身か、それが待つほかのノードか、どのモデルよりも先に動くフックである。 -/
 def stateAfterWriteText : String :=
-  "This is an assumption about rows that a statement finds in a table which an earlier statement of the same run has written: one of the same node, or one of another node that this node waits for. The rows just written are then normally there: an assumption that excludes them is false in practice, and a proof that uses it says nothing about real runs. Flowtract cannot find this out: others write the table too and can delete rows in between, so any rows may be found, and the assumption is not compared with what the run wrote. It has to hold at that moment of every run the result is used for."
+  "This is an assumption about rows that a statement finds in a table which an earlier statement of the same run has written, as far as the SQL shows: one of the same node, one of another node that this node waits for, or a hook that runs before every model. The rows just written are then normally there: an assumption that excludes them is false in practice, and a proof that uses it says nothing about real runs. Flowtract cannot find this out: others write the table too and can delete rows in between, so any rows may be found, and the assumption is not compared with what the run wrote. It has to hold at that moment of every run the result is used for."
 
-/-- What an assumption about rows is about, where another node of the closure writes the table and no order between the two is seen.
+/-- What an assumption about rows is about, where another entry of the project writes the table and may have done so before.
 
-意味: 閉包のほかのノードが同じ実行で書くが、読むノードとの順序が分からない読み取りについて、作成者が述べた前提に添える文。 -/
+意味: プロジェクトのほかの要素が同じ実行で書くが、読む前に書いているかが分からない読み取りについて、作成者が述べた前提に添える文。 -/
 def statePerhapsWrittenText : String :=
-  "This is an assumption about rows that a statement finds in a table which another node of the dependency closure writes in the same run, and no declared dependency puts the two in an order: that node may already have written the table, or not yet. The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that node writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
+  "This is an assumption about rows that a statement finds in a table which another entry of the project writes too, or names in a place that Flowtract cannot tell from a write, or may write without the artifact showing it, because not all that the entry runs can be seen there, inside or outside the dependency closure, and Flowtract does not know whether that entry has written it before in the same run: the declared dependencies between the nodes do not say so (an order that goes through an assertion or a test is not looked at, and a seed is not part of every run). The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that entry writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
 
+/-- What an assumption about the rows of an earlier version of a table is about, where the run writes the table before the reading, or perhaps does.
+
+意味: 同じ実行の文が書くテーブルの過去の版（FOR SYSTEM_TIME AS OF）の読み取りについて、作成者が述べた前提に添える文。版の時点が動く、`t@past` の名前のものである。 -/
+def statePastVersionText : String :=
+  "This is an assumption about the rows of a version of a table (FOR SYSTEM_TIME AS OF) that is chosen by a time computed in the run, and an earlier statement of the same run has written the table, or may have. Whether the version has the rows just written depends on that time: with CURRENT_TIMESTAMP() they are normally there, with a time before the run they are not. Flowtract does not determine it. An assumption that excludes rows the version has is false in practice, and a proof that uses it says nothing about real runs. It has to hold of that version in every run the result is used for."
 
 /-- What an assumption that names the moment of the run may do.
 
@@ -510,7 +469,7 @@ def defaultCollationPremise : String := Ask.full defaultCollationAsks
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them, and no field or element inside one, a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
     " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.
@@ -521,58 +480,6 @@ def droppedReason (c : Schema.Column) : String :=
   else "the type " ++ c.type.name ++ " has no value semantics"
 
 /-! ## Contracts -/
-
-/-- **The part of a contract that is data**, and where the contract is.
-
-意味: 契約のうち、値として読み取れる部分。
-* `index` — プロジェクトが名前を挙げた定数（`List Core.Contract`）の中での位置（先頭が 0）。
-* `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
-* `placement` — 行ごとの表関数の新しい列が、入力の列の前に来るか後に来るか。契約に書かれていなければ「なし」。
-* `options` — 表関数の定数の引数の名前。`consts` と同じ順。
-* `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。
-* `effect` — 契約が、スクリプトの呼び出す処理の効果を述べるなら、その処理と、結果の行き先。 -/
-structure ContractDecl where
-  index : Nat
-  callee : Callee
-  form : Form
-  inputs : List String := []
-  placement : Option Core.Placement := none
-  consts : List SqlType
-  options : List String := []
-  rows : RowCount
-  same : Option Same
-  digest : String
-  effect : Option Core.OutsideEffect := none
-  deriving DecidableEq
-
-/-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
-def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same.map Same.declared ∧ c.effect = d.effect
-
-instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
-
-/-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
-def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, effect := d.effect }
-
-/-- 意味: 契約 `c` のデータを、ノード `reader` が実行の後の読み取りである証明目標に置く形にしたもの。そのようなノードが無ければ、そのまま。 -/
-def ContractDecl.apart (reader : Option String) (c : ContractDecl) : ContractDecl :=
-  match reader with
-  | none => c
-  | some n => { c with same := c.same.map (·.apart n) }
-
-/-- **The contract a goal speaks about**: the one of the project, whose promise about a whole run does not reach a reading after the run.
-
-意味: プロジェクトの契約 `x` を、証明目標に置く形にしたもの。対象が、テーブルを読むビューでなければ、`x` のまま。そうであれば、1 回の実行の全体に
-ついての約束だけが、実行の後の読み取りを除いたものになる（`Scope.apart`）。 -/
-def ContractDecl.seen (d : ContractDecl) (x : Core.Contract) : Core.Contract :=
-  match d.same with
-  | some ⟨.apart n, _⟩ => x.apart n
-  | _ => x
-
-theorem ContractDecl.seen_data (d : ContractDecl) (x : Core.Contract) : (d.seen x).callee = x.callee ∧ (d.seen x).form = x.form ∧ (d.seen x).consts = x.consts ∧
-    (d.seen x).rows = x.rows ∧ (d.seen x).allows = x.allows ∧ (d.seen x).fails = x.fails := by
-  unfold ContractDecl.seen; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -699,11 +606,11 @@ def takenMiddle : String := " with LIKE, COPY or CLONE, and the new table takes 
 
 /-- 意味: `takenNote` の、元の名前が 2 度目に出た後の文。 -/
 def takenEnding : String :=
-  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has no default rounding mode and no expiration and demands no partition filter."
+  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, that no field or element inside a column has a NOT NULL, a length, a precision or a scale, and that it has no default rounding mode and no expiration and demands no partition filter."
 
 /-- 意味: `takenEnding` の、新しいテーブルを作る文が既定の丸め方を自分で書くときのもの。 -/
 def takenEndingOwn : String :=
-  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has no expiration and demands no partition filter."
+  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, that no field or element inside a column has a NOT NULL, a length, a precision or a scale, and that it has no expiration and demands no partition filter."
 
 /-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。`own` は、文が既定の丸め方を自分で書くこと。 -/
 def takenNote (s : String) (own : Bool) : String :=
@@ -878,6 +785,10 @@ structure Delivered where
   apart : Option (List CoreNode × List Schema.Table × List (String × List String)) := none
   /-- The tables to which the statements of an operation of the closure give an expiration of partitions: any of their rows may be gone. -/
   fading : List String := []
+  /-- The other entries of the project that write a table which a node of the closure writes beside its own, or may write it unseen: the node, and the entries by their turn. -/
+  sharedBy : List (String × Adapter.BesideWriters) := []
+  /-- The inputs that a node of the closure writes and that nobody else may write meanwhile (`relies`): that is an outside premise (`aloneText`). -/
+  steady : List String := []
 
 /-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental`、`materialized view`、`operation` 以外は
 「その他」（対応する種類として扱われない）。 -/

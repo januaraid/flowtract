@@ -6,6 +6,7 @@ import Flowtract.Verify.Records
 import Flowtract.Verify.Counterexample
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.AggRows
+import Flowtract.GoogleSql.Core.Compare
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.Recur
@@ -14,6 +15,7 @@ import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot
+import Flowtract.GoogleSql.Core.Merge.UniqueKey
 import Flowtract.GoogleSql.Core.Merge.Variable
 
 /-!

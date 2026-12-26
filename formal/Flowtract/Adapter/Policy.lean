@@ -1,4 +1,5 @@
 import Flowtract.Adapter
+import Flowtract.GoogleSql.Settings
 
 /-!
 # Flowtract.Adapter.Policy — how the keys of an artifact are classified
@@ -644,24 +645,13 @@ def clusterColumns (texts : List String) : List LayoutColumn :=
   (texts.flatMap fun s => (clauseColumns s).getD []).map fun n => { name := n, types := clusterTypes }
 
 /-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` についての報告。列の名前の並びとして読めないものと、BigQuery の上限（4 つ）を
-超える列。`loc` は、書かれた設定の名前。 -/
+超える列と、2 度挙げた列。`loc` は、書かれた設定の名前。 -/
 def clusterProblems (loc : String) (texts : List String) : List (String × String) :=
   (texts.filter fun s => (clauseColumns s).isNone).map ((loc ++ " is not a list of column names", Json.quote ·)) ++
   (if (texts.flatMap fun s => (clauseColumns s).getD []).length ≤ 4 then [] else
-    [(loc ++ " names more than the 4 columns BigQuery allows", ", ".intercalate texts)])
-
-/-- The requirements for labels in the documentation of BigQuery (docs/labels-intro, read 2026-12-26): at most 63 characters; lowercase letters, digits, `_`,
-`-` and international characters; a key is not empty and begins with a lowercase or an international letter. Which characters outside ASCII are no letters
-the page does not say, so all of them are accepted here. Tried on BigQuery with 14 statements `CREATE TABLE … OPTIONS (labels = …)` on that day: all agreed.
-
-意味: 文字列 `s` が、BigQuery の文書がラベルの値（`key` が真なら、ラベルのキー）に許すものであること。例: `sales_team`、値だけなら `1` と空の文字列も。`Sales Team` は違う。 -/
-def labelText (key : Bool) (s : String) : Bool :=
-  s.length ≤ 63 && s.toList.all (fun c => 127 < c.val || c.isLower || c.isDigit || c == '_' || c == '-') &&
-    (!key || s.toList.head?.any fun c => decide (127 < c.val) || c.isLower)
-
-/-- 意味: BigQuery が許さないラベルについての報告が述べる、ラベルの決まり（`labelText`）。 -/
-def labelRule : String :=
-  "a key and a value have at most 63 characters, lowercase letters, digits, _ and - or characters outside ASCII, and a key begins with a letter"
+    [(loc ++ " names more than the 4 columns BigQuery allows", ", ".intercalate texts)]) ++
+  (if ((texts.flatMap fun s => (clauseColumns s).getD []).map String.toLower).Nodup then [] else
+    [(loc ++ " names a column twice, which BigQuery refuses", ", ".intercalate texts)])
 
 /-! ## Texts that the tool writes into its statements as they are
 

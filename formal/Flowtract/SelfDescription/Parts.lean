@@ -13,13 +13,14 @@ namespace Flowtract.SelfDescription
 open Flowtract.GoogleSql.Tree
 open Flowtract.Proto (Msg)
 
-
-theorem exprArms_names (env env' : Env) (e e' : Rule Msg Expr) (s s' : Rule Msg Scan) :
-    (exprArms env e s).map (·.name) = (exprArms env' e' s').map (·.name) := rfl
-
 theorem arm_name {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (n : String) (r : Rule Msg γ) (mk : γ → β) (un) (h) : (arm n r mk un h).name = n := rfl
 
 theorem armIf_name {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (n : String) (r : Rule Msg γ) (mk : γ → V β) (un) (h) : (armIf n r mk un h).name = n := rfl
+
+theorem exprArms_names (env env' : Env) (e e' : Rule Msg Expr) (s s' : Rule Msg Scan) :
+    (exprArms env e s).map (·.name) = (exprArms env' e' s').map (·.name) := by
+  simp only [exprArms, List.map_cons, List.map_nil, arm_name]
+  rfl
 
 theorem scanArms_names (env env' : Env) (e e' : Rule Msg Expr) (s s' : Rule Msg Scan) :
     (scanArms env e s).map (·.name) = (scanArms env' e' s').map (·.name) := by

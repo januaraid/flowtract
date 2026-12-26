@@ -38,7 +38,6 @@ reading_phrase sxWithoutZone (b : List Char) : "文字の並び{b}から、終�
 reading_phrase sxRounded (l : Tree.Limit) (t : Tree.Ty) (e : Tree.Expr) : "型が{t}で制限が{l}の列に書く、{e}の値を求める式"
   note "NUMERIC(P, S) と BIGNUMERIC(P, S) の列では、桁数に合わせて丸め、収まらなければエラーになる。丸め方が ROUND_HALF_EVEN と書かれた列では、先に偶数の側へ丸める。" := Tree.Limit.rounded l t e
 reading_phrase sxLimitOf (t : Tree.Target) (c : Tree.Col) : "{t}の列{c}の制限" := Tree.Target.limitOf t c
-reading_phrase sxLimitInitial (l : Tree.Limit) (d : Tree.Default) : "制限が{l}の列の、既定の値について分かっていること（書かれた既定の値：{d}）" := Tree.Limit.initial l d
 reading_phrase sxRoundingNotes (n : String) (cs : List (String × Tree.Limit)) : "テーブル{n}に列{cs}（名前と制限）を作るときに、丸め方について外で確かめること"
   note "桁数の指定があり、丸め方が列にもテーブルにも書かれていない列についてだけ、確認を求める。" := Tree.roundingNotes n cs
 

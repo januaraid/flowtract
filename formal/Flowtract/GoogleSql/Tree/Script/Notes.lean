@@ -84,12 +84,10 @@ theorem inherited_noted {s : Scope} {what name source : String} {cols : List (St
   · exact retains_notCovered
   · split
     · split
-      · exact retains_notCovered
-      · split
-        · refine retains_ok fun t h => ?_
-          simp only [List.mem_append]
-          exact .inl (.inl (.inl (relies_noted s _ _ h)))
-        · exact retains_refuse
+      · refine retains_ok fun t h => ?_
+        simp only [List.mem_append]
+        exact .inl (.inl (.inl (relies_noted s _ _ h)))
+      · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
@@ -165,7 +163,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
   case h_7 =>
     intro r h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht))
+    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht))))
   case h_8 => exact functionOf_noted
   case h_11 => exact retains_notCovered
   case h_12 =>
@@ -269,7 +267,7 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
   case h_7 =>
     obtain ⟨b, -, h2⟩ := map_ok.1 h
     cases h2
-    exact List.mem_append_right _ ht
+    exact List.mem_append_left _ (List.mem_append_right _ ht)
   case h_12 =>
     dsimp only at h
     split at h
@@ -443,7 +441,7 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     exact .inr ((holdZone_beside h).imp_right fun h _ => h)
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
-    exact .inl ⟨_, _, y, h1, by cases h; rfl⟩
+    exact .inl ⟨_, _, y, h1, by obtain ⟨_, -, h⟩ := bind_ok.1 h; cases h; rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
@@ -483,10 +481,8 @@ theorem inherited_kinds {s : Scope} {what name source : String} {cols : List (St
   · exact retains_notCovered
   · split
     · split
-      · exact retains_notCovered
-      · split
-        · exact retains_ok (relies_kinds s _ _)
-        · exact retains_refuse
+      · exact retains_ok (relies_kinds s _ _)
+      · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
@@ -660,7 +656,7 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
   cases hr.symm.trans e1
   obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
   cases hc.symm.trans e2
-  have e : x.2 = s' := by cases h1; rfl
+  have e : x.2 = s' := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   exact e ▸ ⟨h2, h3⟩
 
 /-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っているか、対象が、文の前に見えているテーブルで、文に書かれた種類もテーブルである
@@ -753,7 +749,8 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   cases e1.symm.trans e1'
   obtain ⟨⟨cs', s2⟩, e2', h1⟩ := bind_ok.1 h1
   cases e2.symm.trans e2'
-  have e : cs = [] := List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
+  obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+  have e : cs = [] := (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).2
   subst e
   have hs := commands_silent e2
   rw [(coded_notes env s.target st s it.place).2] at hs
@@ -812,11 +809,26 @@ theorem first_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (h
   rw [e1, e2]
   exact Bool.or_true _
 
-theorem on_toConfirm (t : String) : toConfirm ("On " ++ t) = true :=
-  first_toConfirm (c := 'O') (by rw [String.toList_append]; rfl) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
+/-- `first_toConfirm` with the first letters of the other texts filled in. -/
+theorem letter_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (hc : (c != 'N' && c != 'r') = true) : toConfirm t = true := by
+  have hz : zonePremise.toList.head? = some 'N' := Ask.full_head
+  have hd : datetimePremise.toList.head? = some 'N' := Ask.full_head
+  have hm : underZoneMark.toList.head? = some 'r' := head_text
+  simp only [Bool.and_eq_true, bne_iff_ne] at hc
+  refine first_toConfirm h ?_ ?_ ?_
+  · rw [hz]; exact fun e => hc.1 (Option.some.inj e).symm
+  · rw [hd]; exact fun e => hc.1 (Option.some.inj e).symm
+  · rw [hm]; simpa using fun e : 'r' = c => hc.2 e.symm
 
+theorem on_toConfirm (t : String) : toConfirm ("On " ++ t) = true :=
+  letter_toConfirm (c := 'O') (by rw [String.toList_append]; rfl) rfl
+
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
 theorem transaction_toConfirm : toConfirm transactionNote = true :=
-  first_toConfirm (c := 'A') (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  letter_toConfirm (c := 'A') head_text rfl
 
 theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name : String} {actions : List RawAction} : ∀ t ∈ optionNotes gone place kind name actions, toConfirm t = true := by
   intro t ht

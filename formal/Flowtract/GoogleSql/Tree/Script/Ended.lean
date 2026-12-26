@@ -48,6 +48,8 @@ theorem Cutting.Gone.typed {st st' : Cutting} (h : st.Gone n) (he : st'.ended = 
 theorem Cutting.Gone.again {st : Cutting} (h : st.Gone n) (d : Duty) : (st.again d).Gone n :=
   ⟨h.ended, List.lookup_eq_none_iff.2 fun p hp => List.lookup_eq_none_iff.1 h.unknown p (List.mem_filter.1 hp).1⟩
 
+theorem Cutting.Gone.note {st : Cutting} (h : st.Gone n) (gate : Option Nat) (vs : List (String × String)) : (st.note gate vs).Gone n := ⟨h.ended, h.unknown⟩
+
 theorem after_ended {st : Cutting} {sql : String} {gate : Option Nat} {s : Shape} : (st.after sql gate s).ended = st.ended := by
   have value : ∀ {names v}, (st.value sql gate names v).ended = st.ended := by
     intro names v
@@ -434,7 +436,8 @@ theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {
         split at h
         · cases h
         cases h
-        exact textPieces_gone h1 hg ho
+        have k := textPieces_gone h1 hg ho
+        exact ⟨k.1, k.2.imp id fun h => h.note _ _⟩
     · split at h
       · cases h
       obtain ⟨_, -, h⟩ := bind_ok.1 h
@@ -507,7 +510,10 @@ theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {
     unfold Cut.pieces at h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     simp only [hb] at h
-    exact backPieces_gone h hg ho
+    obtain ⟨_, h1, h⟩ := bind_ok.1 h
+    cases h
+    have k := backPieces_gone h1 hg ho
+    exact ⟨k.hidden, k.after.imp id fun h => h.note _ _⟩
   · exact (pieces_stay (fun p e => hb ⟨p, e⟩) h hg ho).ends
 
 theorem unseen_items {c : Cut} {whole : String} {place : Option String} {p : Piece} {ps : List Piece} {st : Cutting} (h : EndsGone n (p :: ps) st)
@@ -682,6 +688,8 @@ theorem call_hidden {served : List Served} {w : JobTexts} {sql : String} {loops 
   rw [e] at h1
   simp only [Cut.pieces] at h1
   obtain ⟨_, -, h1⟩ := bind_ok.1 h1
-  exact ⟨_, rest, rfl, cutItems_unseen ho h2 (call_ends h1 hf hn hk), _, h2⟩
+  obtain ⟨_, h3, h1⟩ := bind_ok.1 h1
+  cases h1
+  exact ⟨_, rest, rfl, cutItems_unseen ho h2 ((call_ends h3 hf hn hk).note _ _), _, h2⟩
 
 end Flowtract.GoogleSql.Tree
