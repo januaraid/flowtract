@@ -332,11 +332,11 @@ theorem step_dependencies_refused (sha : ByteArray → String) (i : StepInput)
   exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
 
 theorem answerOf_rejected {ds : Descriptors} {rs : List Response} {node : String} {r : Request}
-    {a : Response} {payload : ByteArray} (hf : rs.find? (·.id == r.id) = some a)
+    {a : Response} {payload : ByteArray} {say : String → String} (hf : rs.find? (·.id == r.id) = some a)
     (ha : a.reply = .answer 1 payload) :
-    answerOf ds rs node r = stopUnsupported node
+    answerOf ds rs node r say = stopUnsupported node
       (rejectedFeature (payloadText payload))
-      (payloadText payload) := by
+      (say (payloadText payload)) := by
   simp only [answerOf, hf, ha]
 
 /-- 題名: 解析器がノードの問い合わせを拒否した答えを見たとき、終了コード 4 で断る。拒否がテーブル名の取り出しで起きても、文の解析で起きても同じである
@@ -379,13 +379,13 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
   · have hB : nodeStep sha ds i.responses f g p x =
         stopUnsupported x.node.name
           (rejectedFeature (payloadText payload))
-          (payloadText payload) := by
+          (queryPlaces x.node x.sql (payloadText payload)) := by
       simp only [nodeStep, hq, ite_true, h5, queryStep, h6, answerOf_rejected hf ha]; rfl
     have hF : (pre ++ x :: post).foldlM
         (nodeStep sha ds i.responses f g) ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ =
         stopUnsupported x.node.name
           (rejectedFeature (payloadText payload))
-          (payloadText payload) := by
+          (queryPlaces x.node x.sql (payloadText payload)) := by
       rw [List.foldlM_append, h4, ok_bind, List.foldlM_cons, hB]; rfl
     exact ⟨_, _, by simp only [step, run, h1, h2, h3, hF]; rfl, rfl⟩
 
@@ -405,7 +405,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
 theorem script_rejection_refused {t : Desk} {j k : Nat} {s s' : GoogleSql.Tree.Scope} {pre post : List GoogleSql.Tree.Script.Item} {cs}
     (h : Items t j k s pre cs s') {it : GoogleSql.Tree.Script.Item} {r : Request} (hr : t.statement j (k + pre.length) s' it = .ok r) {a : Response}
     {payload : ByteArray} (hf : t.responses.find? (·.id == r.id) = some a) (ha : a.reply = .answer 1 payload) (needed : List Request) :
-    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem it (payloadText payload)) (payloadText payload) := by
+    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem it (payloadText payload)) (itemPlaces t.queries it (payloadText payload)) := by
   induction h with
   | nil =>
     simp only [List.nil_append, Desk.items]
@@ -480,8 +480,8 @@ macro "refuses" : tactic => `(tactic|
 theorem refuses_encode (ds : Descriptors) (id : String) (e : GoogleSql.Analyzer.Entry) (m : Proto.Msg) :
     Refuses k (encodeRequest ds id e m) := by unfold encodeRequest; refuses
 
-theorem refuses_answerOf (ds : Descriptors) (rs : List Response) (n : String) (r : Request) :
-    Refuses k (answerOf ds rs n r) := by unfold answerOf; refuses
+theorem refuses_answerOf (ds : Descriptors) (rs : List Response) (n : String) (r : Request) (say : String → String) :
+    Refuses k (answerOf ds rs n r say) := by unfold answerOf; refuses
 
 theorem refuses_ask {α : Type} (n : String) (l : List AskRefusal) : Refuses k (stopAsk n l : M α) := by unfold stopAsk; dsimp only; refuses
 
@@ -528,7 +528,7 @@ theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : L
     · exact hu
   · exact refuses_mapM (fun _ => refuses_encode _ _ _ _) _
   · unfold roundA
-    refine refuses_bind (refuses_mapM (fun _ => refuses_bind (refuses_answerOf _ _ _ _) fun _ => by refuses) _) fun _ => ?_
+    refine refuses_bind (refuses_mapM (fun _ => refuses_bind (refuses_answerOf _ _ _ _ _) fun _ => by refuses) _) fun _ => ?_
     dsimp only
     split
     · exact refuses_bind (refuses_need _ _) fun _ => refuses_ok _
@@ -558,7 +558,7 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
     · exact refuses_encode _ _ _ _
     · exact refuses_ask _ _
   · split
-    · exact pass (refuses_answerOf _ _ _ _) ‹_›
+    · exact pass (refuses_answerOf _ _ _ _ _) ‹_›
     · exact refuses_ok _
     · split
       · exact pass (refuses_understood _ _ _ _) ‹_›
@@ -568,7 +568,7 @@ theorem refuses_answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request
   unfold Desk.answer
   split
   · exact refuses_unsupported _ _ _
-  · exact refuses_answerOf _ _ _ _
+  · exact refuses_answerOf _ _ _ _ _
 
 theorem refuses_items (t : Desk) (j : Nat) : ∀ (its : List GoogleSql.Tree.Script.Item) (n : Nat) (s : GoogleSql.Tree.Scope) (needed : List Request),
     Refuses k (t.items j n s its needed)
@@ -602,7 +602,7 @@ theorem refuses_jobs (t : Desk) : ∀ (texts : List String) (j : Nat) (s : Googl
   | [], _, _ => refuses_ok _
   | text :: texts, j, s => by
     unfold Desk.jobs
-    refine refuses_bind (refuses_encode _ _ _ _) fun r => refuses_bind (refuses_answerOf _ _ _ _) fun a => ?_
+    refine refuses_bind (refuses_encode _ _ _ _) fun r => refuses_bind (refuses_answerOf _ _ _ _ _) fun a => ?_
     split
     · exact refuses_ok _
     · split

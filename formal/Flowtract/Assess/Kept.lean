@@ -145,9 +145,9 @@ def namesAnswer' (keep : String → Option (Kept sha ds cs)) (look : String → 
     if sameBytes k.answer payload = true ∧ r.entry = k.asked.entry then .ok (some (k.names, k.answer)) else namesAnswer ds responses node r
   | _, _ => namesAnswer ds responses node r
 
-theorem answerOf_ok {responses : List Response} {node : String} {r : Translate.Request} {id : String} {payload : ByteArray} {m : Proto.Msg}
+theorem answerOf_ok {responses : List Response} {node : String} {r : Translate.Request} {say : String → String} {id : String} {payload : ByteArray} {m : Proto.Msg}
     (hr : responses.find? (·.id == r.id) = some ⟨id, .answer 0 payload⟩) (hm : Proto.decode ds r.entry.responseType payload = .ok m) :
-    Translate.answerOf ds responses node r = .ok (some (m, payload)) := by
+    Translate.answerOf ds responses node r say = .ok (some (m, payload)) := by
   unfold Translate.answerOf
   rw [hr]; dsimp only
   split
