@@ -638,7 +638,7 @@ theorem step_rounded {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
   obtain ⟨tables, -, h2⟩ := hd.scripts he hq
   refine ⟨tables, fun path before texts hp z hz cs n hn hm => ?_⟩
   obtain ⟨_, s, hj, hs⟩ := h2 path before texts hp
-  obtain ⟨_, hc⟩ := hd.fits
+  obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   exact rounds_unasked (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc.1).1).2 he hr hn (hs.notes ((hj.noted hz).1 n hm))
 
