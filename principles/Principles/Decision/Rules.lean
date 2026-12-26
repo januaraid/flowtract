@@ -244,18 +244,18 @@ def rows : List Row := [
     rules := [
       { key := "limit-ground", effect := .investigate
         applies := .both (.is .addsLimit) (.no .limitGrounded)
-        why := "制限の目的と根拠か、上限を緩めることになった構造的な原因か、一時的な対処を戻す条件が、書かれていない。" }] },
+        why := "制限の目的と根拠が書かれていない（資源の不足のために緩めるなら、原因の説明か、使用量が仕事に見合うと調べた結果か、戻す条件が無い）。" }] },
   { principle := "F-2", number := 1, start := "処理を速くしたり、メモリを減らし", use := .judged
     why := "結果の使い道は、使う人と処理をたどって分かる。必要とする要求か保証の有無は、A-6 の条件 1 の規則が問う。" },
   { principle := "F-2", number := 2, start := "同じ結果と保証を得るのに要らない", use := .judged
     why := "要らない計算や保持かどうかは、処理の中身を読んで分かる。" },
   { principle := "F-2", number := 3, start := "入力が大きくなったときの、計算量", use := .judged
-    why := "増え方が仕事に見合うかは、処理の目的の理解による。計算量の保証の有無は、F-3 の条件 1 の規則が問う。証明のメモリは、検査の道具の上限が見つける。" },
-  { principle := "F-2", number := 4, start := "性能を良くするために、今ある保証", use := .judged
+    why := "増え方が仕事に見合うかは、処理の目的の理解による。計算量の保証の有無は、F-3 の条件 1 の規則が問う。重い証明は、ビルドの上限と記録で選んで読む。" },
+  { principle := "F-2", number := 4, start := "性能のために保証を弱めない。", use := .judged
     why := "読みやすさと効果の釣り合いは、程度の判断である。保証が弱くなることは、G-1 の条件 5 の規則が問う。" },
-  { principle := "F-2", number := 5, start := "資源が足りなくなったら、構造的", use := .judged
+  { principle := "F-2", number := 5, start := "資源が足りなくなったら、原因を", use := .judged
     why := "原因まで直したか、症状を抑えただけかは、変更と説明を読んで分かる。原因も戻す条件も書かずに上限を緩めることは、F-1 の条件 4 の規則が問う。" },
-  { principle := "F-2", number := 6, start := "開発の費用のうち利用者も負うも", use := .judged
+  { principle := "F-2", number := 6, start := "利用者も負う開発の費用は、製品", use := .judged
     why := "利用者の作業に要る部品かどうかは、取り込みをたどって、使い道を読んで分かる。" },
   { principle := "F-3", number := 1, start := "計算量を保証する対象は、製品全体", use := .byFacts,
     rules := [
