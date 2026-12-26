@@ -3787,7 +3787,8 @@ key of the source come from tables, and not where constants supply them. A compa
 
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
 MERGE では、`ON` が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
-句があるのは、ソースの行がどれもテーブルの行から作られ、`ON` が読むソースの列（変数の値を足した列を除く）が 1 つ以上あって、どれもテーブルの列から計算したものであるとき（`Scan.tableColumns`）に限る。 -/
+句があるのは、ソースの行がどれもテーブルの行から作られ、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
+`ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。 -/
 def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
   let by_ (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && some c.name.toLower == key.map (·.toLower)
   match d with
@@ -3798,9 +3799,10 @@ def Dml.filters (t : Target) (key : Option String) (d : Dml) : Bool :=
       | .lit _ (.bool false) .. => true
       | _ => false
     let keys := ((on.around.map (·.1)).filter fun c => !Core.isVariable c.table && !t.cols.any (·.id == c.id)).map (·.id)
+    let meets (a b : ColId) := t.cols.any (·.id == a) && keys.contains b
     (never || by_ on) && cs.all fun c => match c.side with
       | .both => !never
-      | .source => never || (s.tableColumns []).any fun is => !keys.isEmpty && keys.all is.contains
+      | .source => never || (s.tableColumns []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
       | .target => by_ c.cond
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/

@@ -70,6 +70,19 @@ where
     | [] => []
     | a :: as => a.prunes ++ every as
 
+/-- 意味: `AND` でつないだ条件のうち、列と列が等しいという条件の、2 つの列の識別番号の組。どちらの列にも、計算や型の変換が無いものに限る。 -/
+def Expr.joined : Expr → List (ColId × ColId)
+  | .call f _ as =>
+    if f.name = "GoogleSQL:$and" then every as
+    else match as with
+      | [.col a false, .col b false] => if f.name = "GoogleSQL:$equal" then [(a.id, b.id)] else []
+      | _ => []
+  | _ => []
+where
+  every : List Expr → List (ColId × ColId)
+    | [] => []
+    | a :: as => a.joined ++ every as
+
 section
 
 variable (t : String) (key : Option String)
@@ -107,13 +120,13 @@ def TvfArg.allPruned : List TvfArg → Bool
   | .relation s _ :: as => s.pruned [] && TvfArg.allPruned as
   | .model .. :: as => TvfArg.allPruned as
 /-- 意味: 走査の中で、テーブル `t` を読むところが、どれも、`t` の列 `key` を絞る条件の下にあること。`cs` は、外側の `WHERE` の条件が絞っている列の
-識別番号。条件は、変数の値を足すだけの射影と、内部結合と、外部結合の行を残すほうの側と、`UNNEST` との結合を通り抜けるが、副問い合わせ、集約などは通り抜けない。 -/
+識別番号。条件は、列を選ぶだけの射影（`(SELECT * FROM t) WHERE d = …` を BigQuery が受け付けることを、2026-12-26 に 1 度観察した）と、変数の値を足すだけの射影と、内部結合と、外部結合の行を残すほうの側と、`UNNEST` との結合を通り抜けるが、副問い合わせ、集約などは通り抜けない。 -/
 def Scan.pruned : List ColId → Scan → Bool
   | _, .singleRow _ | _, .withRef .. | _, .recursiveRef _ => true
   | _, .recursive _ b st => Scan.sidesPruned b && Scan.sidesPruned st
   | cs, .table h n _ _ => n != t || h.all.any fun c => c.id ∈ cs && some c.name.toLower == key.map (·.toLower)
   | cs, .filter _ i a => i.pruned (a.prunes ++ cs) && a.pruned
-  | cs, .project _ es i => Expr.columnsPruned es && i.pruned (if !es.isEmpty && es.all fun e => Core.isVariable e.1.table then cs else [])
+  | cs, .project _ es i => Expr.columnsPruned es && i.pruned (if es.all fun e => Core.isVariable e.1.table then cs else [])
   | cs, .join _ k l r none _ => l.pruned (if k = "INNER" ∨ k = "LEFT" then cs else []) && r.pruned (if k = "INNER" ∨ k = "RIGHT" then cs else [])
   | cs, .join _ k l r (some a) _ => l.pruned (if k = "INNER" ∨ k = "LEFT" then cs else []) && r.pruned (if k = "INNER" ∨ k = "RIGHT" then cs else []) && a.pruned
   | _, .aggregate _ i ks as => i.pruned [] && Expr.columnsPruned ks && Agg.columnsPruned as
@@ -233,9 +246,9 @@ def Agg.reads : Agg → List ColId
   | .mk _ _ as _ _ _ os _ => Expr.readsAll as ++ os.map (·.col.id)
 
 mutual
-/-- BigQuery was seen (2026-12-26, single statements) to accept a MERGE that inserts, with the filter in ON, where the source is a table or `(SELECT MAX(k) AS k FROM u)`, and to refuse it
-where the source is a row of constants, also with a subquery on a table as a value or joined with a table. So this is a closed list: tables, their joins, and what WHERE, a
-projection, GROUP BY, ORDER BY, LIMIT and WITH make of them.
+/-- BigQuery was seen (2026-12-26, single statements) to accept a MERGE that inserts, with the filter in ON, where the source is a table, `(SELECT MAX(k) AS k FROM u)`, a
+SELECT DISTINCT, a LEFT JOIN of tables, a UNION ALL of two reads, or a table reduced by ROW_NUMBER (with WHERE or QUALIFY), and to refuse it where the source is a row of constants, also with a subquery on a table as a value or joined with a table. So this is a closed list: tables, their joins, and what WHERE, a
+projection, GROUP BY, a window function, UNION ALL, ORDER BY, LIMIT and WITH make of them.
 
 意味: 走査のどの行も、テーブル（スクリプトの変数のものではない）の行から作られるときの、テーブルの列から計算した列の識別番号。定数や `UNNEST` が行を作るところがあるか、一覧に無い処理があれば「なし」。`ws` は、`WITH` の
 名前と、その列ごとに、テーブルの列から計算したものかどうか。 -/
@@ -248,8 +261,15 @@ def Scan.tableColumns (ws : List (String × Option (List Bool))) : Scan → Opti
     | _, _ => none
   | .project _ cs i => (i.tableColumns ws).map fun is => is ++ (cs.filter (·.2.reads.any is.contains)).map (·.1.id)
   | .aggregate _ i ks as => (i.tableColumns ws).map fun is => (ks.filter (·.2.reads.any is.contains)).map (·.1.id) ++ (as.filter (·.2.reads.any is.contains)).map (·.1.id)
-  | .filter _ i _ | .orderBy _ i _ | .limit _ i _ _ | .keyed _ i _ => i.tableColumns ws
+  | .filter _ i _ | .orderBy _ i _ | .limit _ i _ _ | .keyed _ i _ | .analytic _ i _ => i.tableColumns ws
+  | .setOp h "UNION_ALL" is => (Scan.sideColumns ws h.all.length is).map fun bs => ((h.all.zip bs).filter (·.2)).map (·.1.id)
   | _ => none
+/-- 意味: `UNION ALL` の `n` 個の列のそれぞれが、どの側でも、テーブルの列から計算したものかどうか。テーブルの行でない行を持つ側があれば「なし」。 -/
+def Scan.sideColumns (ws : List (String × Option (List Bool))) (n : Nat) : List (Scan × List Col) → Option (List Bool)
+  | [] => some (List.replicate n true)
+  | (s, cs) :: is => match s.tableColumns ws, Scan.sideColumns ws n is with
+    | some a, some bs => if cs.length = n then some ((cs.zip bs).map fun x => a.contains x.1.id && x.2) else none
+    | _, _ => none
 def Scan.entryColumns (ws : List (String × Option (List Bool))) : List (String × Scan) → List (String × Option (List Bool))
   | [] => ws
   | (n, s) :: es => Scan.entryColumns ((n, (s.tableColumns ws).map fun is => s.head.all.map (is.contains ·.id)) :: ws) es
