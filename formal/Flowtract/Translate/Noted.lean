@@ -59,17 +59,15 @@ theorem Items.unique {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t
       cases h3.symm.trans a3
       exact ih a4
 
-theorem Items.keep {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : s.notes ⊆ s'.notes := by
+/-- What reading a statement only adds to, stays to the end. `p` is a part of what a statement sees, such as the notes. -/
+theorem Items.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
+    {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : p s ⊆ p s' := by
   induction h with
   | nil => exact fun _ h => h
-  | cons _ _ h3 _ ih => exact fun x hx => ih (GoogleSql.Tree.item_noted h3 x hx)
+  | cons _ _ h3 _ ih => exact fun x hx => ih (hp h3 hx)
 
-theorem Items.keepKinds {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : s.kinds ⊆ s'.kinds := by
-  induction h with
-  | nil => exact fun _ h => h
-  | cons _ _ h3 _ ih => exact fun x hx => ih (GoogleSql.Tree.item_kinds h3 hx)
-
-theorem Items.noted {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j k s its z) : ∀ {cs s'}, Items t j k s its cs s' → z.does.2.notes ⊆ s'.notes ∧ z.does.2.kinds ⊆ s'.kinds := by
+theorem ItemIn.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
+    {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j k s its z) : ∀ {cs s'}, Items t j k s its cs s' → p z.does.2 ⊆ p s' := by
   induction hz with
   | here h1 h2 h3 =>
     intro _ _ h
@@ -78,7 +76,7 @@ theorem Items.noted {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j 
       cases h1.symm.trans a1
       cases answered_unique h2 a2
       cases h3.symm.trans a3
-      exact ⟨a4.keep, a4.keepKinds⟩
+      exact a4.carry hp
   | later h1 h2 h3 _ ih =>
     intro _ _ h
     cases h with
@@ -88,15 +86,11 @@ theorem Items.noted {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j 
       cases h3.symm.trans a3
       exact ih a4
 
-theorem Jobs.keep {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : s.notes ⊆ s'.notes := by
+theorem Jobs.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
+    (hn : ∀ s, p (GoogleSql.Tree.Scope.nextJob s) = p s) {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : p s ⊆ p s' := by
   induction h with
   | nil => exact fun _ h => h
-  | cons _ _ _ h4 _ ih => exact fun x hx => ih (h4.keep hx)
-
-theorem Jobs.keepKinds {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : s.kinds ⊆ s'.kinds := by
-  induction h with
-  | nil => exact fun _ h => h
-  | cons _ _ _ h4 _ ih => exact fun x hx => ih (h4.keepKinds hx)
+  | cons _ _ _ h4 _ ih => exact fun x hx => ih ((hn _).symm ▸ h4.carry hp hx)
 
 theorem Jobs.unique {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : ∀ {cs2 s2}, Jobs t j s texts cs2 s2 → cs = cs2 ∧ s' = s2 := by
   have items : ∀ {j k s its cs s'}, Items t j k s its cs s' → ∀ {cs2 s2}, Items t j k s its cs2 s2 → cs = cs2 := by
@@ -124,6 +118,28 @@ theorem Jobs.unique {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j
       obtain ⟨e1, e2⟩ := ih a5
       exact ⟨by rw [items h4 a4, e1], e2⟩
 
+theorem JobIn.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
+    (hn : ∀ s, p (GoogleSql.Tree.Scope.nextJob s) = p s) {t : Desk} {j : Nat} {s : Scope} {texts : List String} {z : ReadItem} (hz : JobIn t j s texts z) :
+    ∀ {cs s'}, Jobs t j s texts cs s' → p z.does.2 ⊆ p s' := by
+  induction hz with
+  | here h1 h2 h3 hz =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 a5 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      exact fun x hx => a5.carry hp hn ((hn _).symm ▸ hz.carry hp a4 hx)
+  | later h1 h2 h3 h4 _ ih =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 a5 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      cases h4.unique a4
+      exact ih a5
+
 /-- 題名: 読み終えたスクリプトの最後には、どの文が記録した、外部で確認することも、読み飛ばした文の対象の種類も、すべて残っている
 
 変数:
@@ -135,25 +151,9 @@ theorem Jobs.unique {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j
 * `cs` — 読んだ文の並びがすること
 * `s'` — 最後の文の後に見えるもの -/
 theorem Jobs.noted {t : Desk} {j : Nat} {s : Scope} {texts : List String} {z : ReadItem} (hz : JobIn t j s texts z) :
-    ∀ {cs s'}, Jobs t j s texts cs s' → (∀ x ∈ z.does.2.notes, x ∈ s'.notes) ∧ ∀ x ∈ z.does.2.kinds, x ∈ s'.kinds := by
-  induction hz with
-  | here h1 h2 h3 hz =>
-    intro _ _ h
-    cases h with
-    | cons a1 a2 a3 a4 a5 =>
-      cases h1.symm.trans a1
-      cases answered_unique h2 a2
-      cases h3.symm.trans a3
-      exact ⟨fun x hx => a5.keep ((a4.noted hz).1 hx), fun x hx => a5.keepKinds ((a4.noted hz).2 hx)⟩
-  | later h1 h2 h3 h4 _ ih =>
-    intro _ _ h
-    cases h with
-    | cons a1 a2 a3 a4 a5 =>
-      cases h1.symm.trans a1
-      cases answered_unique h2 a2
-      cases h3.symm.trans a3
-      cases h4.unique a4
-      exact ih a5
+    ∀ {cs s'}, Jobs t j s texts cs s' → (∀ x ∈ z.does.2.notes, x ∈ s'.notes) ∧ ∀ x ∈ z.does.2.kinds, x ∈ s'.kinds := fun h =>
+  ⟨fun _ hx => hz.carry (p := (·.notes)) (fun h _ => GoogleSql.Tree.item_noted h _) (fun _ => rfl) h hx,
+    fun _ hx => hz.carry (p := (·.kinds)) GoogleSql.Tree.item_kinds (fun _ => rfl) h hx⟩
 
 /-! ## The scripts of a node -/
 
@@ -522,7 +522,7 @@ theorem ReadAs.same {ds : Descriptors} {rs : List Response} {cs : List ContractD
 * `named` — 渡されたどのノードも、`done` のどれかと同じ名前である
 * `read` — `done` のそれぞれは、成果物のノードを読んだもので、文ごとの前提と、実行環境の全体についての前提が、渡された前提に載っている -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : ∃ cs, crossFault? f.static.content.nodes f.contracts done cs = none
+  fits : ∃ cs, crossFault? f.static.drops f.static.content.nodes f.contracts done cs = none
   taken : takenPremises done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
   read : ∀ e ∈ done, ∃ sql, (e.raw, sql) ∈ f.static.sqls ∧ ReadAs ds rs f.contracts (d.treeDecls f.contracts).env e.raw sql e ∧

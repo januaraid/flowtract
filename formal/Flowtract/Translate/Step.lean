@@ -422,7 +422,7 @@ structure Done where
   leaves : List GoogleSql.Tree.ScopeTable := []
   assumed : List (String × Bool) := []
   kinds : List (String × String) := []
-  replaced : List (String × Option (List GoogleSql.Tree.Kept × List GoogleSql.Tree.Kept)) := []
+  replaced : List (String × Option GoogleSql.Tree.SplitForm) := []
   made : List String := []
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
@@ -2065,40 +2065,52 @@ theorem rounds_sound {done : List Done} (h : roundsFault? done = none) {d : Done
   simpa using this l hl
 
 /-- 意味: ノードのスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化。CREATE OR REPLACE TABLE が置き換えるテーブルのもの（`Done.replaced`）と、前の内容を
-持ち越すノードでは、更新の文を読むときに在るとした、自分のテーブルのもの。後の方は、スクリプトの後に見える自分のテーブルの、分かっているもののすべてで、どれも同じでなければならない。 -/
-def Done.expects (d : Done) : List (String × Option (List GoogleSql.Tree.Kept × List GoogleSql.Tree.Kept)) :=
-  d.replaced ++ if d.source.isUpdate then (d.leaves.filter fun t => t.name == d.raw.name && t.split.isSome).map fun t => (t.name, t.split) else []
+持ち越すノードでは、更新の文を読むときに在るとした、自分のテーブルのもの。後の方は、スクリプトの後に見える自分のテーブルの、分かっているもののすべてで、どれも同じでなければならない。
+`drops` は、ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと（dbt）。そのとき、自分のテーブルを置き換える文は、何も求めない。 -/
+def Done.expects (drops : Bool) (d : Done) : List (String × Option GoogleSql.Tree.SplitForm) :=
+  (d.replaced.filter fun r => !(drops && r.1 == d.raw.name)) ++
+    if d.source.isUpdate then (d.leaves.filter fun t => t.name == d.raw.name && t.split.isSome).map fun t => (t.name, t.form) else []
 
 /-- **The next run finds what this one leaves.** `CREATE OR REPLACE TABLE t … PARTITION BY a; DROP TABLE t; CREATE TABLE t … PARTITION BY b` succeeds once and fails in the
-next run, whose first statement replaces a table partitioned by `b`.
+next run, whose first statement replaces a table partitioned by `b`. The second table may as well be left by another operation. A table with a partitioning that can differ
+from run to run, copied by another node, makes the copy differ too; so such a copy is refused as well.
 
-意味: スクリプトが残すテーブルの分割とクラスタ化が、次の実行の始まりに求めるものと違うために、変換を断る理由（ノード、見出し、文）。前の内容を持ち越すノードには、
-スクリプトがいくつもあるので、分からないときも断る。無ければ「なし」。 -/
-def splitFault? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => (d.expects.find? fun r => d.leaves.any fun t => t.name == r.1 && (decide (t.split ≠ r.2) || d.source.isUpdate && r.2.isNone)).map fun r =>
-    (d.raw.name, "CREATE TABLE", r.1 ++ " with another partitioning or clustering at the end of a run than the statements ask for at the start of the next one, or with one that is not known: " ++
-      "the next run would fail, because BigQuery refuses to replace such a table. Write the same PARTITION BY and CLUSTER BY, or DROP TABLE IF EXISTS before the first statement that makes the table")
+意味: 1 回の実行が残すテーブルの分割とクラスタ化が、次の実行のどれかの文が求めるものと違うか、実行ごとに違いうるために、変換を断る理由（ノード、見出し、文）。残すのが、求めるノードとは別の
+ノードでもよい。無ければ「なし」。 -/
+def splitFault? (drops : Bool) (done : List Done) : Option (String × String × String) :=
+  let left := done.flatMap (·.leaves)
+  (done.findSome? fun d => ((d.expects drops).find? fun r => left.any fun t => t.name == r.1 && (r.2.isNone || decide (t.form ≠ r.2))).map fun r =>
+    (d.raw.name, "CREATE TABLE", r.1 ++ " with another partitioning or clustering at the end of a run than the statements ask for at the start of the next one, or with one that can differ from run to run " ++
+      "(a variable or the current time in the clause): the next run would fail, because BigQuery refuses to replace such a table. Write the same PARTITION BY and CLUSTER BY, or DROP TABLE IF EXISTS before the first statement that makes the table")).or
+  (done.findSome? fun d => (d.assumed.find? fun x => left.any fun t => t.name == x.1 && t.form.isNone).map fun x =>
+    (d.raw.name, "CREATE TABLE", "LIKE, COPY or CLONE of " ++ x.1 ++ ", whose partitioning or clustering can differ from run to run (a variable or the current time in the clause). Write constants there"))
 
 /-- **What a run leaves is what the next one asks for.**
 
-題名: スクリプトが残すテーブルの分割とクラスタ化は、次の実行の最初の CREATE OR REPLACE TABLE が求めるものと同じである。違えば、変換は断る
+題名: 1 回の実行がテーブルを残すなら、その分割とクラスタ化は、どのノードの CREATE OR REPLACE TABLE が次の実行の始まりに求めるものとも同じで、実行ごとに違いうるものでもない
+
+違えば、変換は断る。スクリプトの外のテーブルから引き継いだ分割とクラスタ化は、元が同じテーブルなら、同じとする。
 
 前の内容を持ち越すノードでは、残る自分のテーブルの分割とクラスタ化は、どのスクリプトの後でも、分かっているなら同じである。
 
-述べていないこと: 読んだ文のすべてについて、`d.replaced` に漏れが無いこと。`d.leaves` が、スクリプトの後のテーブルのとおりであること。ほかの誰かが、実行と実行の間にテーブルを作り直さないこと。
+述べていないこと: `d.leaves` が、スクリプトの後のテーブルのとおりであること。引き継いだ元のテーブルの分割が、実行と実行の間に変わらないこと。ほかの誰かが、その間にテーブルを
+作り直さないこと。dbt が、自分のテーブルを比べて消すこと（`drops`）。
 
 変数:
+* `drops` — ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと
 * `done` — 読み終えたノード
-* `d` — その 1 つ。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
+* `d` — 求めるノード。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
+* `d'` — 残すノード。`d` と同じでもよい
 * `r` — 始まるときに在るテーブルと、求める分割とクラスタ化
-* `t` — スクリプトの後に見える、同じ名前のテーブル -/
-theorem split_sound {done : List Done} (h : splitFault? done = none) {d : Done} (hd : d ∈ done) {r : String × Option (List GoogleSql.Tree.Kept × List GoogleSql.Tree.Kept)}
-    (hr : r ∈ d.expects) {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d.leaves) (hn : t.name = r.1) : t.split = r.2 ∧ (d.source.isUpdate = true → r.2.isSome = true) := by
-  have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd)) r hr
+* `t` — `d'` のスクリプトの後に見える、同じ名前のテーブル -/
+theorem split_sound {drops : Bool} {done : List Done} (h : splitFault? drops done = none) {d d' : Done} (hd : d ∈ done) (hd' : d' ∈ done)
+    {r : String × Option GoogleSql.Tree.SplitForm} (hr : r ∈ d.expects drops) {t : GoogleSql.Tree.ScopeTable} (ht : t ∈ d'.leaves) (hn : t.name = r.1) :
+    t.form = r.2 ∧ r.2.isSome = true := by
+  have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).1 d hd)) r hr
   simp only [List.any_eq_true, not_exists, not_and] at this
-  have := this t ht
-  simp only [hn, beq_self_eq_true, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, Option.isNone_iff_eq_none, not_or, not_and, Decidable.not_not] at this
-  exact ⟨this.1, fun hu => Option.isSome_iff_ne_none.2 (this.2 hu)⟩
+  have := this t (List.mem_flatMap.2 ⟨d', hd', ht⟩)
+  simp only [hn, beq_self_eq_true, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none, not_or, Decidable.not_not] at this
+  exact ⟨this.2, Option.isSome_iff_ne_none.2 this.1⟩
 
 /-! ### A contract never stands in the place of a definition -/
 
@@ -2138,10 +2150,10 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
   have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf
   exact h2 (List.any_eq_true.2 ⟨n, hn, GoogleSql.mayName_iff.2 ⟨p, q, he'⟩⟩)
 
-/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約。
-無ければ「なし」。 -/
-def crossFault? (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  (((((viewFault? done cs).or (splitFault? done)).or (takenFault? done)).or (kindFault? nodes done)).or (roundsFault? done)).or (twofoldFault? contracts done)
+/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
+違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
+def crossFault? (drops : Bool) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  (((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? done)).or (kindFault? nodes done)).or (roundsFault? done)).or (twofoldFault? contracts done)
 
 /-! ### Readings of an input at different moments
 
@@ -2222,7 +2234,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.content.nodes f.contracts p.done cs) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.drops f.static.content.nodes f.contracts p.done cs) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

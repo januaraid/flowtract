@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.Asked
 import Flowtract.Adapter.Settled
 import Flowtract.GoogleSql.Tree.Script.Functions
 import Flowtract.Translate.Noted
@@ -275,9 +276,10 @@ theorem step_called {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 
 /-! ## Partitioning -/
 
-/-- 題名: 渡された変換のどのスクリプトの、どの文も、分割とクラスタ化を変えない。在るテーブルを置き換える CREATE OR REPLACE TABLE は、分割とクラスタ化が分かっていて同じであり、ALTER TABLE は、それに使われていると分かる列を、消しも、名前を変えも、別の型にもしない
+/-- 題名: 渡された変換のどのスクリプトの、どの文も（変数への代入と条件の計算を除く）、分割とクラスタ化を変えない。文の前に見えているテーブルを置き換える、CLONE でない CREATE OR REPLACE TABLE は、分割とクラスタ化が分かっていて同じであり、ALTER TABLE は、それに使われていると分かる列を、消しも、名前を変えも、別の型にもしない
 
-述べていないこと: スクリプトの前から在るテーブルの分割とクラスタ化が、作成の文のとおりであること。分割とクラスタ化が分からないテーブルの列を変える文が、それに使われた列に触れないこと（どちらも、外部で確認する前提に挙げる）。
+述べていないこと: 文の前に見えていないテーブルを置き換えること（始まるときに在るかもしれないテーブルとの比較は `step_asked` と `step_replaced` が述べる）。`ItemKind.statement` でない文
+（変数の宣言と代入、条件など）。スクリプトの前から在るテーブルの分割とクラスタ化が、作成の文のとおりであること。分割とクラスタ化が分からないテーブルの列を変える文が、それに使われた列に触れないこと（どちらも、外部で確認する前提に挙げる）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -463,13 +465,12 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   unfold crossFault? at hc
   exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
 
-/-- 題名: 渡された変換では、どのノードのスクリプトも、始まるときに在るテーブルに文が求める分割とクラスタ化のとおりに、同じ名前のテーブルを残す
+/-- 題名: 渡された変換では、どのノードが残すテーブルも、どのノードが次の実行の始まりに求めるものとも、分割とクラスタ化が同じである
 
-`done` のそれぞれは、送るスクリプトの最後に見えるテーブルと、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルの、すべてを持つ（`Finished`、`Kept`）。だから、同じ
-スクリプトを繰り返しても、前の実行が残したテーブルのために、最初の文が断られることはない。
+`done` のそれぞれは、送るスクリプトの最後に見えるテーブルと、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルの、すべてを持つ（`Finished`、`Kept`）。どの文が
+何を求めるかは `step_asked` が述べる。
 
-述べていないこと: 読んだ文のすべてについて、始まるときに在るテーブルに求めるものが、スクリプトの最後まで残っていること（1 つの文については `Tree.first_split`）。ほかの誰かが、実行と実行の間にテーブルを
-作り直さないこと。
+述べていないこと: 分割とクラスタ化を引き継いだ、外のテーブルが、実行と実行の間に変わらないこと。ほかの誰かが、その間にテーブルを作り直さないこと。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -479,17 +480,58 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
 * `ds` — 記述子
 * `done` — 読み終えたノードの並び
-* `e` — その 1 つ。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
+* `e` — 求めるノード。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
+* `e'` — 残すノード。`e` と同じでもよい
 * `r` — 始まるときに在るテーブルと、求める分割とクラスタ化
-* `t` — スクリプトの後に見える、同じ名前のテーブル -/
+* `t` — `e'` のスクリプトの後に見える、同じ名前のテーブル -/
 theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, ∀ r ∈ e.expects, ∀ t ∈ e.leaves, t.name = r.1 → t.split = r.2 ∧ (e.source.isUpdate = true → r.2.isSome = true) := by
+      ∀ e ∈ done, ∀ e' ∈ done, ∀ r ∈ e.expects f.static.drops, ∀ t ∈ e'.leaves, t.name = r.1 → t.form = r.2 ∧ r.2.isSome = true := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  refine ⟨f, ds, done, hf.report, hds, hd, fun e he r hr t ht hn => ?_⟩
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he e' he' r hr t ht hn => ?_⟩
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he hr ht hn
+  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he he' hr ht hn
+
+/-- 題名: 渡された変換のどのスクリプトでも、始まるときに在るかもしれないテーブルを置き換える CREATE OR REPLACE TABLE が求める分割とクラスタ化は、読み終えたノードが、求めるものとして持つ
+
+そのような文は、CLONE でも一時テーブルでもなく、スクリプトがその前に作っても消してもいないテーブルを置き換えるものである（`Tree.Scope.Meets`）。求めるものは、文が作るテーブルの分割とクラスタ化で
+ある。渡された変換では、それが、残るテーブルと比べてある（`step_replaced`）。
+
+述べていないこと: dbt のノードが自分のテーブルを置き換える文は、比べない（`Done.expects`）。ALTER の列の変更を、Flowtract が置き換えの文として書いたもの。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — その 1 つ
+* `tables` — 解析のときに宣言した表
+* `path` — 実行の種類。例: `create`
+* `before` — 最初の文の前に見えるもの
+* `texts` — ジョブの文字列
+* `z` — 読んだ文の 1 つ
+* `ddl` — テーブルを作るか消す文かどうか
+* `c` — CREATE TABLE の文。例: `CREATE OR REPLACE TABLE p.d.t (…) PARTITION BY d`
+* `joined` — ソースに結合する変数のテーブル
+* `t` — 文の後の、そのテーブル -/
+theorem step_asked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) e.raw path before texts →
+        ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z → ∀ ddl c joined, z.item.kind = .statement ddl →
+          z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (.create c, joined) → z.before.Meets c →
+          ∃ t, z.does.2.table? c.name = some t ∧ (c.name, t.form) ∈ e.replaced := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
+  obtain ⟨sql, -, ha, -⟩ := hd.read e he
+  obtain ⟨tables, -, ha⟩ := ha.2 hq
+  refine ⟨tables, fun path before texts hp z hz ddl c joined hk hr hc => ?_⟩
+  obtain ⟨cs, s, hj, hkept⟩ := ha path before texts hp
+  obtain ⟨t, h1, h2⟩ := GoogleSql.Tree.item_asked hz.does hk hr hc
+  exact ⟨t, h1, hkept.replaced (hz.carry (p := (·.replaced)) GoogleSql.Tree.item_kept (fun _ => rfl) hj h2)⟩
 
 /-- 意味: 読んだ文 `z` が GRANT か ALTER なら、対象は、文の前に見えているテーブルで、文に書かれた種類もテーブルであるか、`kindOf` が対象の種類を挙げるときには、文に書かれた種類のものであること。 -/
 def NamesKind (env : GoogleSql.Tree.Env) (kindOf : String → Option String) (z : ReadItem) : Prop :=
