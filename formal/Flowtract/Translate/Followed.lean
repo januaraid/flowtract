@@ -687,6 +687,28 @@ theorem step_texts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   obtain ⟨rep, hr, hs⟩ := step_entries h
   exact ⟨rep, hr, fun raw hraw hn => Adapter.settled_texts (hs raw hraw hn)⟩
 
+/-- **No node and no input of a delivered translation has a name that means another one where it is written.**
+
+題名: 渡された変換では、依存閉包のどのノードの名前も、それが依存するどのテーブルの名前も、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す
+
+依存閉包が読むソースも、どれかのノードの依存先として、ここに入る。
+
+述べていないこと: ツールが、名前を、読み取った文字のまま書くこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `raw` — 読み取ったノードのうち、依存閉包にあるもの -/
+theorem step_names_denote {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep, i.reading.report = some rep ∧ ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name ∈ d.nodes.map (·.name) → Adapter.NamesDenoted raw := by
+  obtain ⟨hd, rep, hr, -, -, hu⟩ := step_closure h
+  obtain ⟨inv, rep', -, -, hr', hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hd)
+  cases hr.symm.trans hr'
+  exact ⟨rep, hr, fun raw hraw hn => Adapter.settled_names hrec hraw (hu raw hraw hn).1⟩
+
 /-- 題名: 渡された変換では、契約が答えた関数と、契約の効果で置き換えた手続きは、既定のプロジェクトが何であっても、変換を作ったどのノードが定義するものとも違う
 
 述べていないこと: 本体を読めない関数。計算できない文字列の EXECUTE IMMEDIATE の中の呼び出し。

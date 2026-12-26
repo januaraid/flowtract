@@ -32,7 +32,7 @@ inductive Word where
   | other
   deriving DecidableEq, Repr
 
-/-- 意味: SQL の文字列の、語の並び。注釈は除く。 -/
+/-- 意味: SQL の文字列の、語の並び。注釈は除く。逆引用符の名前にある `\` で始まる書き方は、書かれたまま残る。そのような名前は、`GoogleSql.mayName` が、値の分からないものとして比べる。 -/
 def wordsOf (s : String) : List Word :=
   (GoogleSql.Lex.solid (GoogleSql.Lex.lex s.toList)).filterMap fun p =>
     match p.kind with
@@ -236,6 +236,31 @@ def pointerReads (pointers : List (String × String)) (inputs files : List Strin
     (pointers.filter fun p => (n.declaredDeps.any fun d => inputs.contains d && !files.contains d && sameName p.1 d) ||
       reaches called p.1 && !n.defines.any (sameName p.1)).map fun p =>
       { code := "pointer_elsewhere", subject := n.name ++ ": " ++ p.1 ++ ", written for " ++ p.2, confirm := pointerElsewherePremise, node := n.name }
+
+/-! ## Names whose value is not known
+
+A tool writes the name of a table between backquotes as it is. In a name with a backslash GoogleSQL reads another character there, so such a node, which is refused itself, can write a table that
+another node makes or reads. Only what stands before the first such character is certain (`Schema.mayStandFor`). -/
+
+/-- 意味: `made` の、テーブルの名前と、それを作るものの組のうち、名前の表すものが分からないもの（`Schema.unsure`）。 -/
+def unsureTables (made : List (String × String)) : List (String × String) := made.filter fun w => Schema.unsure w.1
+
+/-- 意味: 名前の表すものが分からないテーブル `ws` のどれかが、ノード `n` の作るテーブルか、読むと宣言されたテーブルでありうるときの、`n` を断る理由。 -/
+def unsureReasons (ws : List (String × String)) (n : RawNode) : List (String × String) :=
+  let lower (s : String) := s.toList.map Char.toLower
+  ws.flatMap fun w => ((n.name :: n.declaredDeps).eraseDups.filter fun d => d != w.1 && Schema.mayStandFor (lower w.1) (lower d)).map fun d =>
+    ("the project makes a table under a name that can stand for " ++ d ++ ", which this node makes or reads", "the name " ++ Json.quote w.1 ++ " of " ++ Json.quote w.2 ++
+      ", written between backquotes as it is, may denote another name (a backslash begins an escape); give it a name without backquotes, backslashes, control characters, $ and *")
+
+/-- 意味: ノード `n` に、ほかに断る理由が無いとき、`n` の名前と、依存先の名前のうち、逆引用符の間にそのまま書けないものを、断る理由にしたもの。 -/
+def quotedReasons (n : RawNode) : List (String × String) :=
+  if n.unsupported.isEmpty then ((n.name :: n.declaredDeps).filter fun s => !s.toList.all Schema.quotedChar).map fun s =>
+    ("a name that cannot be put between backquotes as it is", Json.quote s) else []
+
+theorem quotedReasons_nil {n : RawNode} (hu : n.unsupported = []) (h : quotedReasons n = []) : ∀ s ∈ n.name :: n.declaredDeps, ∀ c ∈ s.toList, Schema.quotedChar c = true := by
+  intro s hs
+  have h1 := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 (by simpa only [quotedReasons, hu, List.isEmpty_nil, ite_true] using h)) s hs
+  exact List.all_eq_true.1 (by simpa only [Bool.not_eq_true', Bool.not_eq_false] using h1)
 
 /-- **The definitions of the functions a node calls are put before its statements.** An operation that declares the function as its output
 (`hasOutput: true` with the name of the function) declares no table.
