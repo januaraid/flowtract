@@ -45,14 +45,19 @@ nothing and prints no steps; the ones here hold all the same.
   (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first
   creation, an update and, where it is allowed, a full refresh. The report says per requirement which of them are proved.
 - **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF` (with INSERT,
-  UPDATE, MERGE, TRUNCATE and DELETE in its branches), loops whose rounds can be counted, temporary functions,
+  UPDATE, MERGE, TRUNCATE, DELETE, SET and `EXECUTE IMMEDIATE` of such a statement in its branches), loops whose rounds can be counted, temporary functions,
   `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
   `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
   A statement in a branch that is not taken is not run: nothing of it is computed, and it cannot fail. The report of a counterexample says which
   branches its run took, by the number of the condition in the script.
+- **Tables that SQL around a query writes beside the table of the node**, such as a log. Declare their columns. Several nodes may write the same log with INSERT,
+  UPDATE, DELETE and MERGE; a proof then has to hold for any rows somebody else may have written there. Refused (4) where another node reads such a table, or where one
+  of several writers makes it anew.
+- **Temporary JavaScript functions** under a contract for the function and its code (`temp:<node>:<name>`, `docs/translate-guide.md` chapter 5). Without one they are refused (4).
 - **SQL functions the project defines** need no contract: a Dataform operation with `CREATE OR REPLACE FUNCTION`, or an entry under `functions` of
-  dbt. A call is replaced by the body. Not for a body with a subquery, an argument without a type, or another language than SQL
-  (`docs/translate-guide.md` chapter 5).
+  dbt. A call is replaced by the body. For a function with an argument of `ANY TYPE` or with a subquery over arrays in its body, temporary ones
+  included, the official analyzer puts in the body; that this means what BigQuery computes is a premise. Not for a body that reads a table, nor for another language than
+  SQL (`docs/translate-guide.md` chapter 5).
 - **`copy_partitions` of dbt**, with `insert_overwrite` and `microbatch`: the partitions are replaced as one step. A run in which a copy job fails in
   between is not covered, and the report says so.
 - **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
@@ -70,7 +75,7 @@ nothing and prints no steps; the ones here hold all the same.
 - **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
   (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it; in the script of a view
   it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it. That the default is UTC is
-  an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
+  an outside premise only where neither the SQL nor the script says a time zone (`PARTITION BY` of a new table always goes by UTC and needs none), and for a view that is the target a second premise says
   the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
   type of its place and is a run-time error, so a proof has to show that it is not reached.
@@ -130,6 +135,8 @@ nothing and prints no steps; the ones here hold all the same.
   dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
   do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no
   default collation.
+- **`CREATE OR REPLACE TABLE`** over a table the script made with other partitioning or clustering is refused (4). For a table that can be there before the run, with
+  `CREATE TABLE IF NOT EXISTS` too, you are asked to confirm that both are the same.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
   have to confirm.
 - **Rows an access policy hides:** of a table that keeps its rows between runs you are asked to confirm that neither a row access policy nor
@@ -145,7 +152,8 @@ nothing and prints no steps; the ones here hold all the same.
   present content. An assumption about a table the pipeline is not given ends `instruct`, `check` and `verify` alike with 3.
 - **Counterexamples** can state a value of every type, `FLOAT64` (`some (.float (.ofBits 0))`) and `BYTES` (`some (.bytes [1, 2])`) among them. The work
   package has a sample for every column.
-- «catalog: which definitions the catalog shows in full»
+- **The catalog** shows with its content whatever a requirement, a premise or a target leads to, made by Lean or not. Of the other declarations it shows name and place,
+  and explanation and source of those a person wrote.
 - **`assess` takes less time** for a node that sends many statements, and for a dbt project with many ephemeral models.
 
 ### Formats

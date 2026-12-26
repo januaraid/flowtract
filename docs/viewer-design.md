@@ -68,7 +68,7 @@ JavaScript で実装し直して「一致する義務」を負うことはしな
 
 **性能**: 名前の検索はハッシュ表で行い、リストの定義と同じ結果を返すことを定理にした（`tableOf_get`、`nameTable_get`、`mem_users`）。
 `reach` は読みやすい定義を仕様として残し、ハッシュ集合を使う `reachImpl` と等しいことを証明して、コンパイル時に置き換えさせる（`@[csimp] reach_eq_impl`）。
-«catalog: 生成の時間とメモリ、全部見せる定義と、名前と場所だけにする定義の区別»
+何を内容まで示し、何を名前と場所だけにするかは `docs/requirements.md` 8 章、測った時間とメモリは `docs/viewer-spa-design.md` 8 章にある。
 
 ---
 
