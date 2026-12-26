@@ -785,7 +785,7 @@ formal model. What it rests on and does not establish:
   Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that the list `GoogleSql.Tree.Script.items` makes is one of which `written_permits` speaks.
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
-  read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does, and that the tree of the
+  read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`), and that the tree of the
   query or the expression in the text Flowtract wrote is the one BigQuery gives it.
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable: that this means the same is trusted. A variable is read from a table of one row, and a call of a function
@@ -800,8 +800,8 @@ formal model. What it rests on and does not establish:
   statements written for it do this in every run that succeeds, `Translate.WrittenItems.rollback`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
   (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample, and a postcondition proved while normal execution is not, rest on it, and there it is trusted. Where a parameter stands in that text is (`GoogleSql.Lex.lex`). Processing that is known only by contracts
   (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), which also says that the promise holds although a table the processing reads changes while it runs (the model gives it one content), and processing without such a
-  contract is refused (`GoogleSql.Tree.undeclared_refused`). A script in which only CAST would convert
-  is not valid in BigQuery, which falls under the premise on validity. Statements that no later statement depends on
+  contract is refused (`GoogleSql.Tree.undeclared_refused`). A `DECLARE` or `SET` in which only CAST
+  would convert is refused (`GoogleSql.Tree.Stmt.measured`). That a variable ends with its block or its procedure is taken from the documentation; that no statement behind it sees it is proved (`GoogleSql.Tree.ended_hidden`, `GoogleSql.Tree.call_ends`). Statements that no later statement depends on
   (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, or of one that the organisation or the project defines, whose permissions are an outside premise, `GoogleSql.Tree.rolesNotes`; `ALTER … SET OPTIONS` of descriptions, labels and the change history) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
   `GoogleSql.Tree.grantRefusal`) and trusted. Their success is no part of normal execution and a stated premise (`Translate.Delivered.statementPremises`).
 * **Built-in functions.** Two kinds. Of some the specification gives the value for every argument (`GoogleSql.Core.Lib`): that BigQuery gives
@@ -919,7 +919,9 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Tree.Scope.momentsAfter`, `Translate.clockFault?`); that compile results of
   dbt or Dataform of another project, state or flag are noticed (`Adapter.Dbt.runProblems` and the like); that the statements of an update are read over the columns the creation leaves
   (`Translate.madeAs`); that what a copied table inherits is noticed (`Translate.copiedLimit`); that a call which BigQuery resolves to another function than the one read, because of letter case
-  or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that a name written with an escape, which the search in the text would miss, is noticed (`GoogleSql.Tree.ownNames`);
+  or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that a name written with an escape, whose value Flowtract does not decide, is noticed: a script of
+  the closure that holds one is refused (`GoogleSql.Tree.ownNames`), and the search in the texts of the other nodes takes it for every name that agrees with it before the escape
+  (`GoogleSql.mayName`, `Schema.mayStandFor`);
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
   not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
   noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies

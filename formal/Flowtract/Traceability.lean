@@ -1111,7 +1111,7 @@ def requirements : List Entry := [
             who := "関数を操作で定義しているプロジェクトの、データ開発者"
             situation := "前に書いた契約が、いまの定義と違うことを述べたまま残っている"
             wants := "定義と違う契約から、要件が満たされていると報告されることを防ぐ" }
-          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。"
+          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる（mayStandFor_begins）。ドメインの付いたプロジェクトの `:` を、その書き方で書いた名前は、考えに入れない。"
           limits := "本体を読めない関数（SQL でない言語など）には、契約を使える。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の操作が同じ名前のものを作ることは、CREATE FUNCTION と CREATE PROCEDURE が書かれていれば警告が挙げるが、CREATE TABLE FUNCTION、CREATE AGGREGATE FUNCTION、CREATE MODEL と、文字列の中の定義は、警告も見つけない。スクリプトの読み取りが、定義の名前を Done.made に、効果で置き換えた処理の名前を Done.answered に残すことは、読み取りの定義のとおりであり、定理では述べない。"
           trust := "プロジェクトを省いた関数の名前が、文を実行するプロジェクトのものを指すという、公式文書の記述のとおりであること。" },
         statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
@@ -1687,6 +1687,28 @@ def requirements : List Entry := [
             situation := "一時的な関数 net と、契約を宣言した関数 Net があり、文の中で大文字を書き間違えた"
             wants := "もう片方の関数の計算で検証が成立することは無く、書き間違いに気づく" } },
         statements := [``Flowtract.Translate.step_names_clear, ``Flowtract.GoogleSql.Tree.firstOnlyCase?_none] },
+      { title := "ツールが文に書き込むテーブルの名前は、BigQuery でも、読み取った名前そのものを表し、違う名前のテーブルと取り違えられない。そうでない名前のノードやソースは、対応範囲外になる",
+        description := {
+          summary := "Dataform と dbt は、設定に書かれた名前を、そのまま逆引用符で囲んで文に書く。その中の `\\` は、別の文字を表す書き方の始まりである。`order\\x73` という名前のテーブルを作る文は、実際には orders に書く。そのような名前は受け付けない。"
+          technical := [.list [
+            "逆引用符も `\\` も制御文字も含まない名前は、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す（quoted_denotes）。",
+            "受け付ける部分から作った名前が同じなら、データベース、スキーマ、テーブルの名前がどれも同じである（qualified_inj）。",
+            "渡された変換では、依存閉包のどのノードと、それが依存するどのテーブル（ソースも）の名前も、この意味でその名前自身を表す（step_names_denote）。",
+            "Dataform のアクションでは target_denotes が、dbt のモデル、シード、スナップショット、関数、ソースでは relation_denotes が、読み取りの検査を通った名前について述べる。dbt の relation_name は、3 つの部分から作ったものと同じ文字列でなければ、受け付けない。どちらでも、送る文に書くテーブルの名前は、その文字列である（relation_written）。",
+            "名前の表すものが分からないテーブルを作るノードは、依存閉包の外にあっても、その名前の、確かな始まりの部分が合うどのテーブルも作りうるとみなす。そのようなテーブルを作るか読むノードは、そのテーブルがツールの途中のテーブルであるときも断る（unsure_writer_unsupported、mayStandFor_begins）。"]]
+          limits := [.list [
+            "列の名前、スキーマの宣言と契約の中の名前、スクリプトの変数の名前も同じ文字の規則で確かめるが、この条件の命題は述べない。ツールの途中のテーブル（名前の後に __dbt_tmp などを付けたもの）の名前が、その名前自身を表すことも述べない。",
+            "依存閉包の外のノードの SQL に書かれたテーブルへの書き込みは、ここでは調べない。",
+            "名前の中や前後の空白と、同じに見えて Unicode の表し方が違う名前は、受け付けて、別の名前として扱う。BigQuery でも別のテーブルになることを、限られた数の実行で確かめた。",
+            "dbt のメタデータのビューのように、名前に逆引用符を付けずに書かれるソースについては述べない。"]]
+          trust := "GoogleSQL が、逆引用符で囲んだ名前のうち、`\\` を含まないものを、書かれた文字のとおりの名前と読むこと。ツールが、名前を、読み取った文字のまま逆引用符で囲んで書くこと。"
+          scene := some {
+            who := "テーブルの名前を変数やマクロから組み立てているデータ開発者"
+            situation := "組み立てた名前に、`\\` や改行が紛れ込んだ"
+            wants := "別のテーブルに書くパイプラインについて検証が成立することは無く、どの名前がおかしいかが分かる" } },
+        statements := [``Flowtract.Adapter.quoted_denotes, ``Flowtract.Adapter.qualified_inj, ``Flowtract.Adapter.Dataform.target_denotes,
+          ``Flowtract.Adapter.Dbt.relation_denotes, ``Flowtract.Adapter.Dataform.relation_written, ``Flowtract.Adapter.Dbt.relation_written,
+          ``Flowtract.Translate.step_names_denote, ``Flowtract.Adapter.unsure_writer_unsupported, ``Flowtract.Schema.mayStandFor_begins] },
       { title := "ツールの途中のテーブルと Flowtract が加える変数の名前は、プロジェクトのテーブルや、読むテーブルの列の名前と重ならない",
         description := {
           summary := "dbt は、更新の途中の行を、対象の名前に __dbt_tmp を付けたテーブルに書く。Flowtract は、バッチの期間のように値の分からないものを、変数として文に加える。プロジェクトに同じ名前のものがあれば、文がどちらを読むかを取り違えるので、断る。"
@@ -1761,12 +1783,12 @@ def requirements : List Entry := [
         description := {
           summary := "COMMIT の無いトランザクションの書き込みは、取り消される。それを、残る書き込みとして検証することはない。"
           technical := "トランザクションの始まりと終わりは、切り出した文の並びで調べる（transactions）。渡された変換のどのスクリプトも、この検査を通っている（step_transactions）。条件によって実行されたりされなかったりする所と、手続きの中のものは断る。"
-          limits := "ROLLBACK は、始まりからそこまでの文が書いたテーブルの行を、始まりの時に控えて元に戻す文として読む。正常に終わる実行で、どのテーブルも始まりの時の内容に戻ることは証明してあり、ほかのテーブルを変える文が間にあれば断る（WrittenItems.rollback）。それが BigQuery のする事の全部であることは信頼する。列の型の値を形式モデルが持たないテーブルを書くものは断る。その間にテーブルを作るか消すか、変数の値を変えるスクリプトと、条件によって実行されたりされなかったりする ROLLBACK は断る。トランザクションが中断される実行は失敗であり、モデルの外にある。CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME はトランザクションの始まりの時点を、CURRENT_DATETIME は文の始まりの時点を使うので、両方を使うトランザクションは断る。書式を指定した CAST がどちらの時点を使うかは文書に無いので、これらと並べて使うトランザクションも断る。"
+          limits := "ROLLBACK は、始まりからそこまでの文が書いたテーブルの行を、始まりの時に控えて元に戻す文として読む。正常に終わる実行で、どのテーブルも始まりの時の内容に戻ることは証明してあり、ほかのテーブルを変える文が間にあれば断る（WrittenItems.rollback）。この定理は、ジョブの始まりがトランザクションの外であることを仮定し、読めたスクリプトのどのジョブもそれを満たす（Written.job）。それが BigQuery のする事の全部であることは信頼する。列の型の値を形式モデルが持たないテーブルを書くものは断る。その間にテーブルを作るか消すか、変数の値を変えるスクリプトと、条件によって実行されたりされなかったりする ROLLBACK は断る。トランザクションが中断される実行は失敗であり、モデルの外にある。CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME はトランザクションの始まりの時点を、CURRENT_DATETIME は文の始まりの時点を使うので、両方を使うトランザクションは断る。書式を指定した CAST がどちらの時点を使うかは文書に無いので、これらと並べて使うトランザクションも断る。"
           scene := some {
             who := "2 つの文の書き込みを、両方とも残すか、両方とも残さないようにしたいデータ開発者"
             situation := "BEGIN TRANSACTION を書いたが、COMMIT TRANSACTION を書き忘れた"
             wants := "書き込みが残ると誤って検証されず、変換が断られて、書き忘れに気づく" } },
-        statements := [``Flowtract.GoogleSql.Tree.transactions_closed, ``Flowtract.Translate.step_transactions, ``Flowtract.Translate.WrittenItems.rollback] },
+        statements := [``Flowtract.GoogleSql.Tree.transactions_closed, ``Flowtract.Translate.step_transactions, ``Flowtract.Translate.WrittenItems.rollback, ``Flowtract.Translate.Written.job] },
       { title := "スクリプトのトランザクションの中の文は、合わせて 1 種類の現在の時刻しか使わず、トランザクションを開くスクリプトは、値が実行の時刻によりうるビューを読まない",
         description := {
           summary := "CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME は、トランザクションの始まりの時点を、CURRENT_DATETIME は、文の始まりの時点を使う。モデルでは、どれも同じ時刻から決まる。2 つの時点が違うことを見落とさないように、混ぜて使うスクリプトは断る。"
@@ -1803,14 +1825,14 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Tree.Control.loops_ok, ``Flowtract.Translate.step_loops] },
       { title := "文字列として実行する文は、スクリプトの変数が見えないものとして解析し、USING が無ければ、文字列を一字も変えない",
         description := {
-          summary := "EXECUTE IMMEDIATE の文字列からは、スクリプトの変数は見えない。手続きの本体からは、呼び出し側の変数が見えない。同じ名前を変数として読むと、実際とは違う意味になる。"
-          technical := "見えない変数は、解析の要求に渡す変数から除き（hidden_unseen）、解析の結果も、見える変数だけで読む（visible_seen）。手続きの本体では、呼び出しの前に宣言されていた変数は、Flowtract が条件のために作ったものを除き、どれも見えない（call_hides）。文字列の中のパラメーターは、USING の値を入れた変数で置き換え、USING が無ければ何も置き換えない（fill_nil）。"
-          limits := "どの変数を見えないものにするかは、文を書き直す定義（textPieces、callPieces）が決め、それが BigQuery の決まりと同じであることは信頼する。文字列の値が計算したとおりであることは、ASSERT で書き、正常実行の証明の対象にする。検証の成立は、この計算に依らない。反例と、正常実行が未証明のまま証明された事後条件は、この計算に依る。"
+          summary := "EXECUTE IMMEDIATE の文字列からは、スクリプトの変数は見えない。手続きの本体からは、呼び出し側の変数が見えない。終わったブロックや手続きの変数は、その後の文から見えない。同じ名前を変数として読むと、実際とは違う意味になる。"
+          technical := "見えない変数は、解析の要求に渡す変数から除き（hidden_unseen）、解析の結果も、見える変数だけで読む（visible_seen）。手続きの本体では、呼び出しの前に宣言されていた変数は、Flowtract が条件のために作ったものを除き、どれも見えない（call_hides）。ブロックが終わると、そこで宣言した変数は、同じ名前が再び宣言されるまで、後ろのどの文にも見えない（ended_hidden）。手続きの引数と、本体が宣言した変数も、呼び出しが終わると、終わった変数になる（call_ends）。文字列の中のパラメーターは、USING の値を入れた変数で置き換え、USING が無ければ何も置き換えない（fill_nil）。"
+          limits := "call_hides が述べるのは、呼び出しの始まりの時だけである。どの変数を見えないものにするかは、文を書き直す定義（textPieces、callPieces、backPieces、cutItems）が決め、それが BigQuery の決まりと同じであることは信頼する。文字列の値が計算したとおりであることは、ASSERT で書き、正常実行の証明の対象にする。検証の成立は、この計算に依らない。反例と、正常実行が未証明のまま証明された事後条件は、この計算に依る。"
           scene := some {
             who := "テーブルの名前を変数で組み立てて、集計の文を実行するデータ開発者"
             situation := "文字列の中の列の名前が、たまたまスクリプトの変数と同じである"
             wants := "変数の値を読む文として検証されず、BigQuery と同じように、列として読まれる" } },
-        statements := [``Flowtract.GoogleSql.Tree.hidden_unseen, ``Flowtract.GoogleSql.Tree.visible_seen, ``Flowtract.GoogleSql.Tree.call_hides, ``Flowtract.GoogleSql.Tree.Dynamic.fill_nil] },
+        statements := [``Flowtract.GoogleSql.Tree.hidden_unseen, ``Flowtract.GoogleSql.Tree.visible_seen, ``Flowtract.GoogleSql.Tree.call_hides, ``Flowtract.GoogleSql.Tree.ended_hidden, ``Flowtract.GoogleSql.Tree.call_ends, ``Flowtract.GoogleSql.Tree.Dynamic.fill_nil] },
       { title := "変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない",
         description := {
           summary := "変換が自分の判定で断るときも、読み取り（read）の断りをそのまま返すときも、そうである。"
@@ -1842,7 +1864,7 @@ def requirements : List Entry := [
           summary := "分岐のあるスクリプトは、条件の値を変数に入れる文や、条件を確かめる ASSERT に書き直して検証する。書いた文が、つもりと違う意味に読まれていれば、断る。"
           technical := [.list [
             "文ごとに役目（Aim）を記録し、解析の結果を、変数を残したまま読んだ文が、役目のとおりの形であることを計算で確かめる（item_aimed）。",
-            "この形の文は、条件の式の結果が TRUE か、FALSE か NULL か、エラーかに応じて、続くか、失敗するか、変数に真偽を入れるかの、求められた結果をどれも許す（permits）。",
+            "この形の文は、条件の式の結果が TRUE か、FALSE か NULL か、エラーかに応じて、続くか、失敗するか、変数に真偽を入れるかの、求められた結果をどれも許す（permits）。そのために仮定する IS TRUE と NOT の意味は、どの契約を宣言していても成り立つ（truths_declared）。",
             "分岐の中の SET、DECLARE などの、値を入れる文は、分岐の変数が真なら、書かれた式だけの文の結果をどれも許し（guarded_open）、偽なら、変数の前の値を入れ直して成功することを許す（guarded_shut、guarded_stays）。",
             "分岐のあるスクリプトの全体については、書かれたとおりの道筋で成功して終わる結果が、書いた文の並びでも許され、失敗しうるなら、並びも失敗しうる（written_permits）。違うのは、条件の変数、通らない分岐で宣言した変数（NULL を持つ）、通らない分岐が書くテーブルの、前と同じ行だけである。"]]
           limits := [.list [
@@ -1854,7 +1876,7 @@ def requirements : List Entry := [
             who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"
             situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
             wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
-        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.GoogleSql.Tree.guarded_open, ``Flowtract.GoogleSql.Tree.guarded_shut,
+        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.Translate.truths_declared, ``Flowtract.GoogleSql.Tree.guarded_open, ``Flowtract.GoogleSql.Tree.guarded_shut,
           ``Flowtract.GoogleSql.Tree.guarded_stays, ``Flowtract.GoogleSql.Tree.written_permits] },
       { title := "1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す",
         description := {
@@ -1891,7 +1913,7 @@ def requirements : List Entry := [
             situation := "Flowtract が、一覧の要素を 1 つ落としたり、別の列の値を入れたりしていないかが気になる"
             wants := "どの回も、書いたとおりの要素で検証されていると分かる" } },
         statements := [``Flowtract.GoogleSql.Tree.row_pieces, ``Flowtract.GoogleSql.Tree.for_round] }],
-    theorems := [``Flowtract.Assess.collected_step, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
+    theorems := [``Flowtract.Assess.collected_step, ``Flowtract.GoogleSql.Tree.respelled_none, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",
     category := "証明と判定",

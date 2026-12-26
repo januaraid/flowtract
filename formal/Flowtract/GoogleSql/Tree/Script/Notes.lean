@@ -459,11 +459,14 @@ theorem steps_from {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (R
     · cases h; rfl
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
-    exact .inr (set h)
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     exact .inr (set h)
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    exact .inr (set h)
+  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     exact .inr (set h)

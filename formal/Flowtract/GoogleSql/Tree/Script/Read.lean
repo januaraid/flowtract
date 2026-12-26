@@ -27,7 +27,7 @@ import Flowtract.GoogleSql.Tree.Script.Branches
    variable can hold a NULL array. An expression that reads two variables, or a variable beside a subquery, and the conditions of joins and of a MERGE have no
    conversion with such subqueries. There the variable's table is joined to the rows that the expression is computed for
    (`Scope.joinReads`, `Scope.ownRow`, `stmtFields`); it has exactly one row, so that those rows stay what they are.
-   Where there is no FROM, several variables are added to the one row by a projection each (`addVariables`): a join could drop the row in the model.
+   Where there is no FROM, the variables are added to the one row by a projection each (`addVariables`): a join could drop the row in the model.
 2. **The answer is read by rules** (`rawRule`), as that of a query: every field is read or refused, and what was read can be written
    back (`raw_written`). So nothing is dropped silently.
 3. **The raw statement becomes a `Command`** (`RawStmt.commands`): a new row gets one expression for every column of the table.
@@ -531,7 +531,7 @@ def Scope.refsIn (s : Scope) (fields : String × List Val → Bool) (n : Nat) (f
   (fs.map fun x => if fields x then (x.1, (swapV isScan ref x.2 0).1) else x, vars)
 
 /-- 意味: 走査の 1 つの式の組が、変数を 2 つ以上読むか、変数とサブクエリを並べて使うとき、変数のテーブルを入力に結合する。結合の条件では、1 つでも
-結合する。FROM の無い式が 2 つ以上の変数を読むときは、結合せずに、値を 1 つずつ足す（`addVariables`）。 -/
+結合する。FROM の無い式では、結合せずに、値を 1 つずつ足す（`addVariables`）。同じ変数を 2 か所で読むときも同じである。 -/
 def Scope.joinReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
   match m, rowFields m.type with
   | .mk t fs, some (exprs, input) =>
@@ -539,7 +539,7 @@ def Scope.joinReads (s : Scope) (n : Nat) (m : Msg) : Msg × Nat :=
     let many := t == "googlesql.ResolvedJoinScanProto" || 2 ≤ s.load ((fs.filter fun x => exprs.contains x.1).flatMap (·.2))
     match r.2, oneMsg m input with
     | _ :: _, some scan =>
-      if many && 2 ≤ r.2.length && (oneMsg scan "resolved_single_row_scan_node").isSome then
+      if many && (oneMsg scan "resolved_single_row_scan_node").isSome then
         (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (addVariables scan r.2 (n + r.2.length))]) else x), n + 2 * r.2.length)
       else if many then (.mk t (r.1.map fun x => if x.1 = input then (input, [.msg (withVariables scan r.2)]) else x), n + r.2.length) else (m, n)
     | _, _ => (m, n)
@@ -2217,8 +2217,76 @@ def Stmt.nullAt (q : Stmt) (o : Col) : Bool := match q.scan with
     | _ => false
   | _ => false
 
-/-- 意味: 列 `o` の値を、型 `t` の変数に入れられること。 -/
+mutual
+/-- **What a constant is coerced to.** A constant that is written without a type of its own takes the type of the variable where BigQuery was seen to accept it: a STRING as a date or
+a time, a floating point number as a decimal number, an empty array as every array, and the fields of a STRUCT by their positions, whatever their names are.
+
+意味: 型を書かない定数 `v`（解析器の与えた型は `a`）を、型 `t` の変数に入れられること。 -/
+def Lit.adapts : Lit → Ty → Ty → Bool
+  | .null, _, _ => true
+  | .array [], .array _, .array _ => true
+  | .struct vs, .struct fs, .struct gs => adaptsFields vs fs gs
+  | _, a, t => a == t || coerces a t || match a.sql?, t.sql? with
+    | some .string, some .date | some .string, some .datetime | some .string, some .time | some .string, some .timestamp
+    | some .float64, some .numeric | some .float64, some .bignumeric => true
+    | _, _ => false
+/-- 意味: STRUCT のフィールドの値を、同じ場所のフィールドに入れられること。 -/
+def adaptsFields : List Lit → List (String × Ty) → List (String × Ty) → Bool
+  | [], [], [] => true
+  | v :: vs, f :: fs, g :: gs => v.adapts f.2 g.2 && adaptsFields vs fs gs
+  | _, _, _ => false
+end
+
+/-- 意味: 問い合わせの列 `o` が、型を書かない定数なら、その値。 -/
+def Stmt.constantAt (q : Stmt) (o : Col) : Option Lit := match q.scan with
+  | .project _ cs _ => (cs.find? (·.1 == o)).bind fun c => match c.2 with
+    | .lit _ v false _ => some v
+    | _ => none
+  | _ => none
+
+/-- 意味: 列 `o` の式を、型 `t` の変数の値として書けること（`SET x = 式`）。値の型が同じか、暗黙に変換されるか、型を書かない定数が合う（`Lit.adapts`）。 -/
+def Stmt.assignable (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || coerces o.type t || (q.constantAt o).any fun v => v.adapts o.type t
+
+/-- 意味: 列 `o` の値を、解析器の変換を待たずに、型 `t` の変数に入れられること。 -/
 def Stmt.takes (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || q.nullAt o || coerces o.type t
+
+/-- **The type before the CAST.** Flowtract asks for the value of a variable as `SELECT CAST(e AS T), (e)`: the CAST converts more than an assignment does, so the last column says
+which type the expression has by itself. Nothing else of this column is used.
+
+意味: `n` 個の値に、もう 1 列（変換する前の式）が続く問い合わせなら、その式を、どの値の型の変数にも入れられること（`Stmt.assignable`）を確かめて、その列を除いたもの。もう 1 列が無ければ、
+そのまま。 -/
+def Stmt.measured (n : Nat) (q : Stmt) : V Stmt :=
+  if q.output.length ≠ n + 1 then .ok q
+  else match q.output.getLast?, q.scan with
+    | some (_, o), .project h cs i =>
+      if ¬ (q.output.dropLast.all (fun x => q.assignable o x.2.type)) then
+        notCovered "a variable or a parameter" ("the value of type " ++ o.type.show ++ " for the type " ++ ", ".intercalate ((q.output.dropLast.map (·.2.type.show)).eraseDups))
+          "a value of the declared type, or of one that is coerced to it; otherwise an explicit CAST"
+      else if h.all.getLast? = some o ∧ (cs.getLast?.map (·.1)) = some o ∧ o ∉ h.all.dropLast ∧ (q.output.dropLast.all fun x => x.2 != o) then
+        .ok ⟨q.output.dropLast, .project ⟨h.all.dropLast, h.ordered, h.notes⟩ cs.dropLast i, q.asRead⟩
+      else refuse (.inconsistent "ResolvedProjectScanProto" "the last column is not the computed one")
+    | _, _ => refuse (.inconsistent "ResolvedProjectScanProto" "a query of values that is no projection")
+
+/-- 題名: 変換する前の式の列が付いた問い合わせは、その式を、入れる先のどの変数の型の値としても書けるときだけ受け付ける
+
+変数:
+* `n` — 入れる先の変数の数
+* `q` — 値の問い合わせ。最後の列は、CAST の無い式
+* `q'` — 最後の列を除いたもの -/
+theorem measured_assignable {n : Nat} {q q' : Stmt} (h : q.measured n = .ok q') (hn : q.output.length = n + 1) :
+    ∃ x, q.output.getLast? = some x ∧ q'.output = q.output.dropLast ∧ ∀ y ∈ q'.output, q.assignable x.2 y.2.type = true := by
+  unfold Stmt.measured at h
+  rw [ite_eq_right (by simp [hn])] at h
+  split at h
+  · rename_i a o _ _ _ e _
+    split at h
+    · cases h
+    · rename_i h1
+      split at h
+      · cases h
+        exact ⟨_, e, rfl, fun y hy => List.all_eq_true.1 (Classical.not_not.1 h1) y hy⟩
+      · cases h
+  · cases h
 
 /-- 意味: 列 `o` の値を、型 `t` にした式。 -/
 def Stmt.given (q : Stmt) (o : Col) (t : Ty) : Expr :=
@@ -2465,9 +2533,9 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
     match it.gate with
     | some n => .ok ((← s.branch n x.1).map .other, x.2)
     | none => .ok (x.1.map .other, x.2)
-  | .declare names true => do s.setOf true names (← (← read m).1.asQuery)
-  | .set name => do s.setOf false [name] (← (← read m).1.asQuery)
-  | .fields names => do s.setOf false names (← s.fieldsQuery (← (← read m).1.asQuery))
+  | .declare names true => do s.setOf true names (← (← (← read m).1.asQuery).measured names.length)
+  | .set name => do s.setOf false [name] (← (← (← read m).1.asQuery).measured 1)
+  | .fields names => do s.setOf false names (← s.fieldsQuery (← (← (← read m).1.asQuery).measured 1))
   | .into name place => do
     let q ← (← read m).1.asQuery
     if q.picks place then s.setOf false [name] q else
