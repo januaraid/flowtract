@@ -430,6 +430,39 @@ def noOrderAfterTheRun : AssumptionDef :=
 def recordsAreOlder : AssumptionDef := recordsBefore "my-project.mart.plans" (time := 3)
 ```
 
+`recordsBefore` には `import Flowtract.Verify.Records` が、下の `intChars` には `import Flowtract.GoogleSql.Core.Lib.Cast.Write` が要る。
+
+残りの 2 つの前提、「前からの行が履歴の表であること」と「MD5 が衝突しないこと」は、次のように書ける。鍵が INT64 で、列が `member_id`、`plan_code`、`dbt_scd_id`、`dbt_updated_at`、`dbt_valid_from`、`dbt_valid_to` のときの例である。INT64 の鍵を文字列にしたものは `String.ofList (intChars n)`、STRING の鍵なら、その文字列である。
+
+```lean
+open Snapshot (recordId idText)
+
+/-- 題名: 識別子は鍵と時刻から作られ、重複せず、1 つの鍵の有効な記録は 1 つまでである -/
+def historyKept : AssumptionDef :=
+  stateSatisfies "my-project.mart.plans" fun rows =>
+    (∀ r ∈ rows, ∃ n u, r[0]? = some (Value.int n) ∧ r[3]? = some (some (.timestamp u)) ∧
+      r[2]? = some (some (.str (recordId (String.ofList (intChars n)) u)))) ∧
+    (rows.map (·[2]?)).Nodup ∧ ((rows.filter fun r => decide (r[5]? = some none)).map (·[0]?)).Nodup
+
+/-- 意味: 行の鍵（列 0）と時刻 `u` から作る識別子の、もとの文字列。どちらかが無ければ、なし。 -/
+def keyText (u : Row → Option Int) (r : Row) : Option (List UInt8) :=
+  match r[(0 : Nat)]?, u r with
+  | some (some (.int n)), some u => some (idText (String.ofList (intChars n)) u)
+  | _, _ => none
+
+/-- 意味: 記録の時刻（列 3）。 -/
+def timeOf (r : Row) : Option Int := match r[(3 : Nat)]? with | some (some (.timestamp u)) => some u | _ => none
+
+/-- 題名: 識別子のもとになる文字列のうち、実際に現れるものの中では、MD5 が衝突しない -/
+def idsApart : AssumptionDef :=
+  { tables := ["my-project.raw.members", "my-project.mart.plans"]
+    pred := fun db => Hash.NoCollision Hash.md5
+      (((db "my-project.raw.members").getD []).filterMap (keyText fun _ => some (RunMoment.nowOf (stagingOf "my-project.mart.plans"))) ++
+        ((db "my-project.mart.plans").getD []).filterMap (keyText timeOf)) }
+```
+
+ほかに、snapshot の問い合わせの行で、鍵が重複しないことも前提に要る（`membersUnique` のように、入力テーブルについて述べる）。`idsApart` は、snapshot のテーブルがまだ無い実行については何も述べない。その実行が正常に終わることには、要らない。
+
 `time` は、記録の時刻の列（`dbt_updated_at`）の番号で、先頭が 0 である。1 行目の設定では、この前提は要らず、時点の問題になる文が無ければ書いても終了コード 3 になる。`unique_key` が一覧で書かれているか、`dbt_valid_to_current` がある snapshot では、差分を求める文の名前の `@after@0` が `@after@1` になることがある（Flowtract が、NULL の鍵の扱いを表す変数の文を前に加えるため）。そのときは `(staging := "…")` を加える。名前は、終了コード 3 の診断に並ぶ。
 
 識別子が違うことは `recordsBefore_apart`（`updated_at` があるときは `Snapshot.recordId_inj`）から、dbt の式が `Snapshot.recordId` を求めることは `Snapshot.idOf_eval` から出る。`strategy='timestamp'` では、終わっていない記録の `dbt_valid_from` が `dbt_updated_at` と同じであることも、前提に述べる。
