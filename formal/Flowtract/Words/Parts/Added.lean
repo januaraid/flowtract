@@ -236,7 +236,7 @@ reading_phrase nwCoerces (a t : Tree.Ty) : "型{a}の値を型{t}の変数に入
 reading_phrase nwNullAt (q : Tree.Stmt) (o : Tree.Col) : "{q}の列{o}が、型を書かない NULL かどうか" := q.nullAt o
 reading_phrase nwStmtTakes (q : Tree.Stmt) (o : Tree.Col) (t : Tree.Ty) : "{q}の列{o}の値を、型{t}の変数に入れられるかどうか" := q.takes o t
 reading_phrase nwStmtGiven (q : Tree.Stmt) (o : Tree.Col) (t : Tree.Ty) : "{q}の列{o}の値を、型{t}にした式" := q.given o t
-reading_phrase nwArrayInside (t : Tree.Ty) : "型{t}で、配列が、STRUCT の欄か配列の要素の中にあるかどうか" := Tree.arrayInside t
+reading_phrase nwArrayInside (t : Tree.Ty) : "型{t}の値が、変数のテーブルに入れると変わりうるかどうか（FLOAT64 を含むか、配列が、STRUCT の欄か配列の要素の中にあるか）" := Tree.arrayInside t
 reading_phrase nwItemEffect (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) :
     "スクリプトの文{it}がすることと、次の文の前に見えるもの（設定：{env}、文の前に見えるもの：{s}、解析器の答え：{m}、読めなければ断る理由）"
   note "実行環境について確認することは、まだ加えていない。" := Tree.Script.Item.effect env s it m

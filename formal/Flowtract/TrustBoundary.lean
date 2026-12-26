@@ -877,7 +877,9 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Core.Row.Stored`). A target that is a logical view stores nothing: its rows stay as another statement reads them, a NULL array and a -0.0
   included, and only the failure for an array with a NULL element, which a query that returns the rows directly has, is taken for possible at every reading
   (`GoogleSql.Core.Row.give`, `Translate.step_view_rows`). Trusted, therefore: that an external input that is a view holds no -0.0; and that no requirement,
-  assumption or contract tells 0.0 and -0.0 apart. A computed zero keeps its sign within a statement, and no value that depends on it is settled (`Core/Stored.lean`). The premise on arrays is one about the external input tables and about the
+  assumption or contract tells 0.0 and -0.0 apart. A computed zero keeps its sign within a statement, and no value that depends on it is settled (`Core/Stored.lean`):
+  the text of a zero is `0` or `-0` and is not said which. A script variable of BigQuery keeps the sign too (observed), so a variable that holds a FLOAT64 is refused
+  (`GoogleSql.Tree.arrayInside`). The premise on arrays is one about the external input tables and about the
   rows that a table which keeps its content has before the run (`Verify.statePremise`), never
   about the result of an upstream node, a logical view or an intermediate value; that an external input with an
   array column is a stored table, or a view whose arrays are so, is an outside confirmation. By the documentation of

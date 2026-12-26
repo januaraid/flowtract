@@ -530,9 +530,9 @@ def wholeOf (e : Msg) : Option Int := do
   | some u => (digitsOf (← oneMsg u "operand")).map fun n => -(n : Int)
   | none => (digitsOf e).map fun n => (n : Int)
 
-/-- **GENERATE_ARRAY over whole numbers.** What is computed here is compared with what the analyzer's answer says (`Stmt.rounds`).
+/-- **GENERATE_ARRAY over whole numbers.** What is computed here is compared with what the analyzer's answer says (`Stmt.rounds`). Without an element there is no round, and nothing would be compared.
 
-意味: 式が、整数の定数についての `GENERATE_ARRAY` で、要素が `writtenLimit` 個までなら、要素の並び。 -/
+意味: 式が、整数の定数についての `GENERATE_ARRAY` で、要素が 1 個以上 `writtenLimit` 個までなら、要素の並び。 -/
 def generatedCells (e : Msg) : Option (List Int) := do
   let c ← armNode "AnyASTExpressionProto" "ast_function_call_node" e
   let p ← oneMsg c "function"
@@ -540,7 +540,7 @@ def generatedCells (e : Msg) : Option (List Int) := do
   guard (ns.map (·.map Char.toUpper) == ["GENERATE_ARRAY"])
   let ds ← (← nodesIn c "arguments").mapM wholeOf
   let l ← generatedBy ds
-  guard (decide (l.length ≤ writtenLimit))
+  guard (!l.isEmpty && decide (l.length ≤ writtenLimit))
   some l
 
 /-- 意味: 式が列の名前だけなら、その名前の並び。 -/
@@ -780,12 +780,77 @@ def lateValues (head : Bool) : List Val → Bool
   | _ :: vs => lateValues head vs
 end
 
+/-! ### What a procedure may name
+
+BigQuery checks the body of a procedure when the procedure is made, unless `OPTIONS (strict_mode = false)` is written. The check fails for a temporary table, a temporary
+function or a procedure of the script that is made later, and also for a temporary table made before ("must be qualified with a dataset"; observed). -/
+
+mutual
+/-- `field` is the field in which the node stands; the fields that only choose a kind of node (`ast_…`) are passed over.
+
+意味: 節の中の名前。項目の名前と、そこに書かれた名前の組。`WITH` の付ける名前と、作る一時テーブル、一時関数の名前も、それぞれ `with`、`temp table`、`temp function` として入る。 -/
+def namesWithin (field : String) : Msg → List (String × String)
+  | .mk t fs =>
+    let m := Msg.mk t fs
+    let made (kind : String) (name : Option Msg) : List (String × String) :=
+      if ((oneMsg m "parent").bind (·.get? "scope")) matches some [.enum "TEMPORARY"] then ((pathText name).toOption.map (kind, ·)).toList else []
+    (match t with
+      | "googlesql.ASTPathExpressionProto" => ((pathText (some m)).toOption.map (field, ·)).toList
+      | "googlesql.ASTAliasedQueryProto" => (((oneMsg m "alias").bind fun i => (identifier i).toOption).map ("with", ·)).toList
+      | "googlesql.ASTCreateTableStmtBaseProto" => made "temp table" (oneMsg m "name")
+      | "googlesql.ASTCreateFunctionStmtBaseProto" => made "temp function" ((oneMsg m "function_declaration").bind (oneMsg · "name"))
+      | _ => []) ++ namesInFields field fs
+/-- 意味: 項目の並びについての `namesWithin`。 -/
+def namesInFields (field : String) : List (String × List Val) → List (String × String)
+  | [] => []
+  | (f, vs) :: fs => namesInValues (if f.startsWith "ast_" then field else f) vs ++ namesInFields field fs
+/-- 意味: 値の並びについての `namesWithin`。 -/
+def namesInValues (field : String) : List Val → List (String × String)
+  | [] => []
+  | .msg m :: vs => namesWithin field m ++ namesInValues field vs
+  | _ :: vs => namesInValues field vs
+end
+
+/-- 意味: 手続きを作る文に、`strict_mode = false` と書いてあること。 -/
+def uncheckedBody (m : Msg) : Bool :=
+  (((oneMsg m "options_list").bind (nodesIn · "options_entries")).getD []).any fun o =>
+    ((oneMsg o "name").bind fun i => (identifier i).toOption).map (·.map Char.toLower) == some "strict_mode" &&
+    ((((oneMsg o "value").bind (armNode "AnyASTExpressionProto" "ast_leaf_node")).bind (armNode "AnyASTLeafProto" "ast_printable_leaf_node")).bind
+      (armNode "AnyASTPrintableLeafProto" "ast_boolean_literal_node")).any fun b => (b.get? "value") matches none | some [.bool false]
+
+/-- 意味: 並び `vs` の文 `v` が手続きを作り、その本体が、BigQuery が手続きを作るときに見つけられない名前を使っていれば、それを述べた文字列。`later` は、`v` より後の文。 -/
+def unseenName (vs before later : List Val) (v : Val) : Option String := do
+  let .msg z := v | none
+  let m ← procedureNode (← oneMsg z "ast_ddl_statement_node")
+  guard (!uncheckedBody m)
+  let own := namesWithin "" (← oneMsg m "body")
+  let every := namesInValues "" vs
+  let procedures (l : List Val) : List String := l.filterMap fun
+    | .msg y => ((oneMsg y "ast_ddl_statement_node").bind procedureNode).bind fun x => (pathText (oneMsg x "name")).toOption
+    | _ => none
+  let made (l : List (String × String)) (n : String) : Bool := l.any fun x => x.1 == "temp function" && x.2.map Char.toLower == n.map Char.toLower
+  own.findSome? fun (field, n) =>
+    if (field == "path_expr" || field == "target_path") && every.contains ("temp table", n) && !own.contains ("temp table", n) && !own.contains ("with", n) then
+      some ("the temporary table " ++ n)
+    else if field == "function" && made every n && !made own n then
+      some ("the temporary function " ++ n)
+    else if field == "procedure_name" && (procedures later).any (sameProcedure · n) && !(procedures before).any (sameProcedure · n) then
+      some ("the procedure " ++ n ++ ", which the script makes later")
+    else none
+
+/-- 意味: スクリプトの文の並びで、最初に見つかる `unseenName`。 -/
+def unseenIn (vs : List Val) : Option String :=
+  vs.zipIdx.findSome? fun (v, k) => unseenName vs (vs.take k) (vs.drop (k + 1)) v
+
 /-- 意味: スクリプトの構文木（`ft_parse_script` の答え）の表すスクリプト。 -/
 def scriptFlow (m : Msg) : V (Control.Prog Part) :=
   match (oneMsg m "parsed_script").bind (oneMsg · "statement_list_node") with
   | some l => do
     if lateDeclare true l then refuse (.value "script" "DECLARE" "behind another statement, or directly in a branch, a loop or a handler" "DECLARE at the start of the script or of a BEGIN … END")
     let vs := (l.get? "statement_list").getD []
+    if let some what := unseenIn vs then
+      refuse (.value "script" "CREATE PROCEDURE" ("a body that uses " ++ what ++ "; BigQuery checks the body when the procedure is made and refuses it")
+        "names BigQuery finds there: tables with their dataset, procedures made before; or OPTIONS (strict_mode = false) after the parameters, with which the body is not checked")
     let ps ← mapV procedureOf vs
     listFlow (statementFlow 64 ⟨ps.flatten, none, []⟩) true vs
   | none => refuse (.inconsistent m.type "no script")
