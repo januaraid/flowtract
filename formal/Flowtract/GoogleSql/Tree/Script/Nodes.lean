@@ -72,7 +72,7 @@ def Command.sound : Command → Bool
   | .empty _ _ _ cs => cs.all fun c => c.type.sql?.isSome
   | .drop .. => true
   | .set ns q => q.kept && q.scan.single && q.output.length == ns.length
-  | .assert q => q.scan.single && q.output.length == 1
+  | .assert q => q.kept && q.scan.single && q.output.length == 1
   | .gated _ c => c.sound && c.kept.isSome
 
 /-- 意味: 文が書くテーブルの、列の型。`Command.writes` の順。 -/
@@ -84,13 +84,21 @@ def Command.types : Command → List (List Core.SqlType)
   | .gated _ c => c.types
   | .drop .. | .assert _ | .query .. => []
 
-/-- 意味: 条件が TRUE でなければ、エラーになる問い合わせ。 -/
-def assertStmt (q : Stmt) : Stmt :=
-  let v := (q.output.map (·.2)).headD (new 0 "" boolT)
-  let b := above (v.id :: q.scan.head.all.map (·.id))
-  let bad := new b "bad" boolT
-  let guard := new (b + 1) "guard" intT
-  ⟨[("guard", guard)], (q.scan.plus [(bad, ifE boolT (at_ v) no yes)]).plus [(guard, failIf (b + 2) bad)], false⟩
+/-- 意味: `ERROR` に渡す文。 -/
+def untrue : Expr := .lit (.simple "STRING") (.string "the condition is not TRUE") false 0
+
+/-- **A statement decides on the settled value of its condition.** `h` has the value first: what a query of the condition meets on rows that it drops is no
+value of the condition. A value that is not TRUE is certain to fail, so the failure is no subquery, which would be a failure that is only possible.
+
+意味: 1 行のテーブル `h` の列 `c` が、TRUE でなければエラーになる問い合わせ。`h` には、条件の値が入っている。
+
+例: `ASSERT (SELECT COUNT(*) FROM t WHERE a > 100) = 0` は、数え終えた値だけで決まる。条件の計算そのものが失敗すれば、`h` のノードがエラーになる。 -/
+def checkStmt (h : String) (c : Col) : Stmt :=
+  let guard := new (c.id + 1) "guard" intT
+  ⟨[("guard", guard)], Scan.plus (.table ⟨[c], false, []⟩ h "" [0]) [(guard, ifE intT (at_ c) (nullOf guard) (.call (fn "GoogleSQL:error") intT [untrue]))], false⟩
+
+/-- 意味: `checkStmt` のノード。 -/
+def checkNode (h : String) (c : String × Col) : Node := ⟨h ++ "#check", false, checkStmt h c.2, none⟩
 
 /-- 意味: 1 行のテーブル `h` の、`i` 番目の列を取り出すノード。 -/
 def nth (h : String) (p : (String × String × Col) × Nat) : Node := ⟨p.1.1, false, ⟨[p.1.2], .table ⟨[p.1.2.2], false, []⟩ h "" [p.2], false⟩, none⟩
@@ -115,7 +123,7 @@ def Command.nodes (vers : List String) (h : String) : Command → List Node × S
   | .drop .. => ([], h)
   | .set [_] q => ([⟨vers.headD h, false, q, none⟩], vers.headD h)
   | .set _ q => (⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h), h)
-  | .assert q => ([⟨h, false, assertStmt q, none⟩], h)
+  | .assert q => ([⟨h, false, q, none⟩, checkNode h (q.output.headD ("", new 0 "" boolT))], h)
   | .query _ q => ([⟨h, false, q, none⟩], h)
   | .gated f c => ((c.nodes vers h).1.map (Node.under f (vers.zip ((c.kept.getD []).map (·.name)))), (c.nodes vers h).2)
 

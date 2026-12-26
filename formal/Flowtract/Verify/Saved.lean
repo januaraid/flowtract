@@ -1,3 +1,4 @@
+import Flowtract.Verify.Named
 import Flowtract.Verify.Render
 import Flowtract.Adapter.Read
 import Flowtract.GoogleSql.Analyzer.Pinned
@@ -201,23 +202,6 @@ def compare : Option String → Option String → Comparison
   | some a, some b =>
     if a = "" ∨ b = "" then .missing else if a = b then .equal else .different
   | _, _ => .missing
-
-/-- **What a saved result has to do with the present object.**
-
-意味: 保存した検証結果と、現在の対象との対応。検証の結果（証明済みかどうか）とは別の情報である。 -/
-inductive Correspondence where
-  /-- 意味: 比べる識別が、すべて両方にあり、すべて等しい。 -/
-  | corresponds
-  /-- 意味: 両方にある識別のうち、違うものがある。再検証が要る。 -/
-  | needsReverification
-  /-- 意味: 違うものは無いが、どちらかに無い識別がある。一致を確認できない。 -/
-  | cannotBeConfirmed
-  deriving DecidableEq, Repr
-
-def Correspondence.name : Correspondence → String
-  | .corresponds => "corresponds"
-  | .needsReverification => "needsReverification"
-  | .cannotBeConfirmed => "cannotBeConfirmed"
 
 /-- 意味: 対応の判定。両方にある識別に 1 つでも違うものがあれば「再検証が必要」。違うものは無いが、
 どちらかに無い識別があれば「一致を確認できない」。すべて両方にあり、すべて等しいときだけ「一致する」。

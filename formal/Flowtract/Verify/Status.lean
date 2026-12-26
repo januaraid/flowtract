@@ -1,3 +1,4 @@
+import Flowtract.Verify.Named
 import Flowtract.Verify.Saved
 import Flowtract.Verify.ModelConditions
 import Flowtract.Catalog
@@ -96,24 +97,6 @@ theorem Verdict.ofName_name (v : Verdict) : Verdict.ofName? v.name = some v := b
   cases v <;> rfl
 
 /-! ## A condition and a requirement -/
-
-/-- **The state of proof of a condition or of a requirement.**
-
-意味: 条件または要件の証明状況。証明済み、証明済み・未形式化あり（要件のみ）、未証明、反例あり、未形式化。 -/
-inductive State where
-  | proved
-  | provedWithUnformalized
-  | notProved
-  | counterexample
-  | unformalized
-  deriving DecidableEq, Repr
-
-def State.name : State → String
-  | .proved => "proved"
-  | .provedWithUnformalized => "provedWithUnformalized"
-  | .notProved => "notProved"
-  | .counterexample => "counterexample"
-  | .unformalized => "unformalized"
 
 /-- **The state of a condition** from the results of its propositions.
 
@@ -426,39 +409,6 @@ theorem goalBreakdown_dup (marks : Catalog.ItemRef → List Mark) (refs : List C
   simp [List.removeAll, h]
 
 /-! ## The end of the saved run, a separate axis -/
-
-/-- **How the saved run ended**, apart from the states of proof.
-
-意味: 保存した実行の終わり方。証明状況とは別の軸。終了コード 0 と 1 だけが通常の終わり方で、そのときだけ
-証明状況がある。 -/
-inductive RunKind where
-  /-- 意味: 終了コード 0 または 1。証明状況がある。 -/
-  | normal
-  /-- 意味: 入力の不備（終了コード 3）。 -/
-  | invalidInput
-  /-- 意味: 対応範囲外（終了コード 4）。 -/
-  | unsupported
-  /-- 意味: 証拠どうしの矛盾（終了コード 5）。検証の仕組みの異常。 -/
-  | conflictingEvidence
-  /-- 意味: 時間・メモリの上限による中断（終了コード 5）。 -/
-  | interrupted
-  /-- 意味: そのほかの処理の失敗や異常（終了コード 5）。 -/
-  | technicalAnomaly
-  /-- 意味: コマンドの誤用（終了コード 2）。 -/
-  | usage
-  /-- 意味: Flowtract の終了コードではない値、または読めない終了コード。 -/
-  | unknownExit
-  deriving DecidableEq, Repr
-
-def RunKind.name : RunKind → String
-  | .normal => "normal"
-  | .invalidInput => "invalidInput"
-  | .unsupported => "unsupported"
-  | .conflictingEvidence => "conflictingEvidence"
-  | .interrupted => "interrupted"
-  | .technicalAnomaly => "technicalAnomaly"
-  | .usage => "usage"
-  | .unknownExit => "unknownExit"
 
 /-- What each kind of end means, for the person who reads it. Each text names the exit code
 the kind is given for, and no other. -/

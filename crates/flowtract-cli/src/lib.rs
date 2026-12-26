@@ -182,7 +182,7 @@ pub fn parse_docs(args: &[String], extra: &[&str]) -> Result<(DocsArgs, Vec<(Str
             }
             "--project" => {
                 return Err(Outcome::Input(format!(
-                    "option {} is not available in this version: the catalog of a Lean project is generated without a data-pipeline project",
+                    "option {} is not available in this version of flowtract docs: name the Lean project with --requirements",
                     key
                 )));
             }

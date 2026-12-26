@@ -406,6 +406,9 @@ def paramOf : Val → V ProcParam
     | _, _ => refuse (.value "script" "CREATE PROCEDURE" "a parameter without a name or with ANY TYPE" "parameters with a name and a type")
   | _ => refuse (.inconsistent "ASTFunctionParametersProto" "a parameter that is no message")
 
+/-- 意味: 作る文の節 `m` に、`TEMP` か `TEMPORARY` が書いてあること。 -/
+def temporary (m : Msg) : Bool := ((oneMsg m "parent").bind (·.get? "scope")) matches some [.enum "TEMPORARY"]
+
 /-- 意味: スクリプトの並びの文 1 つが作る手続き。ほかの文では空。SQL で書かれていて、OR REPLACE の付いたものだけを受け付ける。 -/
 def procedureOf : Val → V (List Procedure)
   | .msg z =>
@@ -420,6 +423,8 @@ def procedureOf : Val → V (List Procedure)
         else match oneMsg m "language", oneMsg m "code", oneMsg m "with_connection_clause", (oneMsg m "body").bind (oneMsg · "statement_list_node") with
           | none, none, none, some l => do
             let params ← mapV paramOf (((oneMsg m "parameters").bind (·.get? "parameter_entries")).getD [])
+            if temporary m && !(← pathText (oneMsg m "name")).contains '.' then
+              refuse (.value "script" "CREATE PROCEDURE" "TEMP, and a name without a dataset; BigQuery refuses it" "a name with its dataset")
             .ok [⟨← pathText (oneMsg m "name"), params, (l.get? "statement_list").getD [], (← spanIn 8 x).1⟩]
           | _, _, _, _ => refuse (.value "script" "CREATE PROCEDURE" "a procedure in another language than SQL, or without a body" "a procedure in SQL")
   | _ => .ok []
@@ -799,7 +804,7 @@ def namesWithin (field : String) : Msg → List (String × String)
   | .mk t fs =>
     let m := Msg.mk t fs
     let made (kind : String) (name : Option Msg) : List (String × String) :=
-      if ((oneMsg m "parent").bind (·.get? "scope")) matches some [.enum "TEMPORARY"] then ((pathText name).toOption.map (kind, ·)).toList else []
+      if temporary m then ((pathText name).toOption.map (kind, ·)).toList else []
     (match t with
       | "googlesql.ASTPathExpressionProto" => ((pathText (some m)).toOption.map (field, ·)).toList
       | "googlesql.ASTAliasedQueryProto" => (((oneMsg m "alias").bind fun i => (identifier i).toOption).map ("with", ·)).toList
@@ -1140,6 +1145,31 @@ def rowParts (ws : List String) : Option (List (List String)) :=
 def listsFields (e : String) : Bool :=
   (rowParts (wordsIn e.toList)).any fun ps => 1 < ps.length && !((ps.head?.bind List.head?).any fun w => ["SELECT", "WITH"].contains (w.map Char.toUpper))
 
+/-- 意味: `listsFields` が真の式の、フィールドごとの文字列。空白と注釈は空白 1 つにし、`STRUCT(e AS a)` の名前は除く。 -/
+def fieldTexts (e : String) : List String :=
+  let rec cut (depth : Nat) (cur : List Lex.Piece) : List Lex.Piece → List (List Lex.Piece)
+    | [] => [cur.reverse]
+    | p :: ps =>
+      if depth = 0 && p.is ',' then cur.reverse :: cut 0 [] ps
+      else cut (if p.is '(' || p.is '[' || p.is '{' then depth + 1 else if p.is ')' || p.is ']' || p.is '}' then depth - 1 else depth) (p :: cur) ps
+  let back (ps : List Lex.Piece) := (ps.reverse.dropWhile (·.isGap)).reverse
+  let inside := (back (((Lex.lex e.toList).dropWhile fun p => !p.is '(').drop 1)).dropLast
+  (cut 0 [] inside).map fun ps =>
+    let ps := back ps
+    let named := match (Lex.solid ps).reverse with
+      | _ :: a :: _ :: _ => a.upper == "AS"
+      | _ => false
+    let ps := if named then ((back ps.dropLast).dropLast) else ps
+    String.ofList ((back (ps.dropWhile (·.isGap))).flatMap fun p => if p.isGap then [' '] else p.chars)
+
+#guard fieldTexts "(n + 1, '2024-02-29')" = ["n + 1", "'2024-02-29'"] && fieldTexts "STRUCT(2 AS a, f(1, 2) /* , */ AS b)" = ["2", "f(1, 2)"]
+
+/-- **An assignment to a variable whose type is not written.** The type is known to the analyzer only: IF gives a constant this type (`IF(TRUE, ('5'), n)`).
+
+意味: 変数 `name`（型は `t`。書かれていなければ「なし」）に入れる式 `e` を計算する文字列。 -/
+def givenText (name : String) (t : Option String) (e : String) : V String :=
+  if t.isNone && adaptsText e then do .ok ("IF(TRUE, " ++ valueText none e ++ ", " ++ (← quotedName name) ++ ")") else .ok (valueText t e)
+
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。条件の下の文でも同じである。 -/
 def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × String × Declared)
   | .statement ddl => .ok (.statement ddl, whole, known)
@@ -1182,10 +1212,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
     | none => refuse (.value "script" "SET" name "a variable that the script declares")
     | some t => do
       let e ← spanText sql v
-      let own ← quotedName name
-      -- the type of a variable declared without one is known to the analyzer only: IF gives the constant this type
-      let value := if t.isNone && adaptsText e then "IF(TRUE, " ++ valueText none e ++ ", " ++ own ++ ")" else valueText t e
-      .ok (.set name, "SELECT " ++ value ++ measuredText e, known)
+      .ok (.set name, "SELECT " ++ (← givenText name t e) ++ measuredText e, known)
   | .fields names v =>
     match names.find? fun n => (known.lookup (variableKey n)).isNone with
     | some n => refuse (.value "script" "SET" n "a variable that the script declares")
@@ -1197,7 +1224,11 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
         let e ← spanText sql v
         match names.mapM fun n => (known.lookup (variableKey n)).join, adaptsText e || listsFields e with
         | some ts, true => .ok (.fields names, "SELECT " ++ valueText (some ("STRUCT<" ++ ", ".intercalate ts ++ ">")) e ++ measuredText e, known)
-        | _, _ => .ok (.fields names, "SELECT " ++ valueText none e, known)
+        | _, _ =>
+          if listsFields e && (fieldTexts e).length == names.length then do
+            let values ← mapV (fun (n, e) => givenText n (known.lookup (variableKey n)).join e) (names.zip (fieldTexts e))
+            .ok (.fields names, "SELECT STRUCT(" ++ ", ".intercalate values ++ ")" ++ measuredText e, known)
+          else .ok (.fields names, "SELECT " ++ valueText none e, known)
 
 /-- 意味: 切り出すもの 1 つの種類と、解析器に渡す文字列と、その後に宣言されている変数。 -/
 def Cut.item (sql whole : String) (known : Declared) (c : Cut) : V (ItemKind × String × Declared) :=

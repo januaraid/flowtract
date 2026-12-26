@@ -174,7 +174,10 @@ reading_phrase sxDmlRename (f : Tree.Swap) (d : Tree.Dml) : "行を変える文{
 
 reading_phrase sxCommandRename (f : String → String) (c : Tree.Command) : "スクリプトの文{c}が読むテーブルの名前を、{f}で付け替えたもの"
   note "INSERT、UPDATE、DELETE、MERGE、TRUNCATE では、行を変えるテーブルの名前も付け替える。CREATE で作るテーブルと変数の名前は変えない。" := Tree.Command.rename f c
-reading_phrase sxAssertStmt (q : Tree.Stmt) : "{q}の値が TRUE でなければエラーになる問い合わせ文" note "ASSERT の文を、パイプラインのノードにするときに使う。FALSE でも NULL でもエラーになる。" := Tree.assertStmt q
+reading_noun sxUntrue : "TRUE でない条件のエラーに添える文字列の定数" := Tree.untrue
+reading_phrase sxCheckStmt (h : String) (c : Tree.Col) : "1 行のテーブル{h}の列{c}が TRUE でなければエラーになる問い合わせ文"
+  note "ASSERT の文を、パイプラインのノードにするときに使う。条件の値は、先にテーブル{h}に入れてある。FALSE でも NULL でもエラーになる。" := Tree.checkStmt h c
+reading_phrase sxCheckNode (h : String) (c : String × Tree.Col) : "ノード{h}に入れた条件の値を、その列{c}で確かめるノード" note "TRUE でなければエラーになる。" := Tree.checkNode h c
 reading_phrase sxNth (h : String) (p : (String × String × Tree.Col) × Nat) : "テーブル{h}から、{p}が示す 1 列を取り出すノード"
   note "組は、ノードの名前、出力の列名、列、テーブルでの列の位置（0 から数える）。複数の変数に一度に値を入れる文で、変数ごとに 1 つ作る。" := Tree.nth h p
 reading_phrase sxNoScript {α : Type} (what found expected : String) : "スクリプトの{what}を断るという答え（見つかったもの：{found}、受け付けるもの：{expected}）" := (Tree.noScript what found expected : Tree.V α)
