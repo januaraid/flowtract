@@ -47,6 +47,7 @@ theorem items_more {t : Desk} {rs' : List Response} (h : More t.responses rs') {
       · exact absurd he stopReasons_ne
       · rename_i h3
         obtain ⟨b, h4, he⟩ := bind_ok he
+        have h3 : Desk.reads { t with responses := rs' } s it _ = _ := h3
         simp only [h3]
         split at he
         · cases he
@@ -349,7 +350,7 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
     (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
     (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') :
     scriptStep sha ds rs' cs a' D' moved' tables x = .ok (.done d cols ex) := by
-  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path⟩) rs' :=
+  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations⟩) rs' :=
     ⟨fun _ => rfl, fun _ => hr⟩
   unfold scriptStep at h ⊢
   dsimp only at h ⊢

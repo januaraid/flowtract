@@ -133,8 +133,6 @@ theorem Scope.inherited_laid {s : Scope} {what name source : String} {cols : Lis
   split at h
   · rename_i t1 ht
     split at h
-    · cases h
-    split at h
     · cases h; exact .inl ⟨t1, ht, rfl, rfl⟩
     · cases h
   · rename_i ht
@@ -398,7 +396,7 @@ theorem altered_taken {s : Scope} {place : Option String} {name : String} {quiet
     (h : s.alterOf place name quiet actions = .ok r) {t : ScopeTable} (ht : s.table? name = some t) {source : String} (hs : t.laid.2 = some source)
     {a : RawAction} (ha : a ∈ actions) {n : String × Bool} (hn : t.touches a = some n) : ∃ x ∈ r.2.assumed, x.1 = source ∧ .free n.1 n.2 ∈ x.2.2 := by
   have hm : n ∈ actions.filterMap t.touches := List.mem_filterMap.2 ⟨a, ha, hn⟩
-  have hb : t.borrowed actions = [(source, true, (actions.filterMap t.touches).map fun x => .free x.1 x.2)] := by
+  have hb : t.borrowed actions = [(source, (true, none), (actions.filterMap t.touches).map fun x => .free x.1 x.2)] := by
     unfold ScopeTable.borrowed
     rw [hs]
     cases e : actions.filterMap t.touches with
@@ -416,6 +414,45 @@ theorem altered_taken {s : Scope} {place : Option String} {name : String} {quiet
     · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
     cases h; rfl
   exact ⟨_, key ▸ List.mem_append_right _ (hb ▸ List.mem_singleton_self _), rfl, List.mem_map_of_mem hm⟩
+
+/-- 題名: ALTER の文が受け入れられるのは、BigQuery が 1 つの文に並べることを許す操作だけが並んでいるときに限る
+
+変数:
+* `s`、`place`、`joined` — 文の前に見えるもの、文の場所、ソースに結合する変数のテーブル
+* `view` — ALTER VIEW であること
+* `path`、`quiet` — テーブルかビューの名前と、IF EXISTS と書かれていること
+* `actions` — 操作の並び。例: `ADD COLUMN c INT64, ALTER COLUMN b DROP DEFAULT`
+* `r` — 文を読んだ結果 -/
+theorem altered_combined {s : Scope} {place : Option String} {joined : List (Col × String)} {view : Bool} {path : List String} {actions : List RawAction} {quiet : Option Bool}
+    {r : List Command × Scope} (h : (RawStmt.alter view (path, actions, quiet)).commands s place joined = .ok r) : combined actions = true := by
+  unfold RawStmt.commands at h
+  dsimp only at h
+  split at h
+  · unfold Scope.setOptions at h
+    dsimp only at h
+    split at h
+    · cases h
+    · unfold withReasons at h
+      split at h
+      · rename_i he
+        by_cases hc : combined actions = true
+        · exact hc
+        · simp [hc] at he
+      · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h, -⟩ := map_ok.1 h
+  unfold Scope.alterOf at h
+  split at h
+  · split at h
+    · rename_i hq
+      simp only [Bool.and_eq_true] at hq
+      exact hq.1.2
+    · cases h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  split at h
+  · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
+  · rename_i hm; simpa using hm
 
 /-! ## The statement as it was read -/
 
@@ -442,7 +479,7 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
   cases e1
   obtain ⟨y, e2, h1⟩ := bind_ok.1 h1
   refine ⟨y, e2, fun n t ht => ?_⟩
-  have e : x.2 = y.2 := by cases h1; rfl
+  have e : x.2 = y.2 := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   rw [he n, e]
   exact y.2.unzoned_table n ht
 

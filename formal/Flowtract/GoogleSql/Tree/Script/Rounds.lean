@@ -46,19 +46,38 @@ def cellAt (c : Col) (cs : List (Col × Expr)) (t : Ty) (l : Lit) (o : Col) : Op
   | some e => e.fieldAt c t l
   | none => if o.id = c.id then some (t, l) else none
 
+/-- 意味: STRUCT の定数か、定数を並べた STRUCT の、フィールドごとの型と定数。 -/
+def Expr.constants : Expr → Option (List (Ty × Lit))
+  | .lit (.struct fs) (.struct ls) _ _ => if fs.length = ls.length then some ((fs.map (·.2)).zip ls) else none
+  | .makeStruct _ as => as.mapM fun | .lit t l _ _ => some (t, l) | _ => none
+  | _ => none
+
+/-- 意味: 型 `t` の配列の要素 1 つを書いた式が、定数か、定数を並べた STRUCT なら、その定数。 -/
+def Expr.element (t : Ty) (e : Expr) : Option Lit :=
+  if e.type = t ∧ (partOf e).isNone = true then match e with
+    | .lit _ l _ _ => some l
+    | e => e.constants.map fun cs => .struct (cs.map (·.2))
+  else none
+
 /-- 意味: `GENERATE_ARRAY` の、解析器での名前。 -/
 def generateName : String := "GoogleSQL:generate_array"
+
+/-- The analyzer gives an array as one constant only where every element is one; a STRUCT with a NULL or with a constant that has its type written before it is none.
+
+意味: 要素を並べた配列 `[…]` の、解析器での名前。 -/
+def makeArrayName : String := "GoogleSQL:$make_array"
 
 /-- 意味: 式が整数の定数なら、その値。 -/
 def Expr.whole? : Expr → Option Int
   | .lit _ (.int i) _ _ => some i
   | _ => none
 
-/-- 意味: 式が、定数の配列か、整数の定数についての `GENERATE_ARRAY` なら、要素の型と、要素の定数の並び。 -/
+/-- 意味: 式が、定数の配列か、`Expr.element` の読める要素を並べた配列か、整数の定数についての `GENERATE_ARRAY` なら、要素の型と、要素の定数の並び。 -/
 def Expr.listed : Expr → Option (Ty × List Lit)
   | .lit (.array t) (.array ls) _ _ => some (t, ls)
   | .call f (.array t) as =>
-    if f.name = generateName ∧ f.safe = false then ((as.mapM Expr.whole?).bind generatedBy).map fun ds => (t, ds.map Lit.int) else none
+    if f.name = generateName ∧ f.safe = false then ((as.mapM Expr.whole?).bind generatedBy).map fun ds => (t, ds.map Lit.int)
+    else if f.name = makeArrayName ∧ f.safe = false then (as.mapM (Expr.element t)).map fun ls => (t, ls) else none
   | _ => none
 
 /-- 意味: 配列の式 `e` の UNNEST の、要素の列 `c` から、`cs` を計算して、`out` の列を渡す問い合わせの、行の並び。配列の順。`g` は UNNEST の、`hs` はその後の走査の、渡す列。
@@ -86,12 +105,6 @@ def Stmt.rounds (q : Stmt) : Option (List RoundRow) :=
     if h.ordered = true ∧ i.up f ∧ f.id ∈ g.ids ∧ f.id ≠ c.id ∧ f.id ∈ k.ids ∧ f.id ∉ cs.map (·.1.id) then roundsFrom q.output [k, h] cs g c e else none
   | _ => none
 
-/-- 意味: STRUCT の定数か、定数を並べた STRUCT の、フィールドごとの型と定数。 -/
-def Expr.constants : Expr → Option (List (Ty × Lit))
-  | .lit (.struct fs) (.struct ls) _ _ => if fs.length = ls.length then some ((fs.map (·.2)).zip ls) else none
-  | .makeStruct _ as => as.mapM fun | .lit t l _ _ => some (t, l) | _ => none
-  | _ => none
-
 /-- 意味: 変数 1 つに、定数の STRUCT を入れるだけの文なら、その行。 -/
 def Original.round : Original → Option RoundRow
   | .set ⟨[_], [b], [.col d false], .project h [(c, e)] (.singleRow _)⟩ =>
@@ -105,13 +118,14 @@ variable {M : Meaning} {x : Ctx} {o : Asn}
 
 /-! ## The rows of the query -/
 
-/-- **GENERATE_ARRAY means what it means in GoogleSQL**, for whole numbers.
+/-- **GENERATE_ARRAY means what it means in GoogleSQL**, for whole numbers, and so does an array that lists its elements.
 
-意味: 関数の意味 `M` で、`GENERATE_ARRAY` を整数で呼び出すと、`generatedBy` の要素を順に並べた配列だけが返ること。 -/
+意味: 関数の意味 `M` で、`GENERATE_ARRAY` を整数で呼び出すと、`generatedBy` の要素を順に並べた配列だけが返り、要素を並べた配列 `[…]` では、その要素を順に並べた配列だけが返ること。 -/
 structure Generates (M : Meaning) : Prop where
   value : ∀ f t ds l res, f.name = generateName → f.safe = false → generatedBy ds = some l →
     (M.scalar f [] t (ds.map fun i => some (.int i)) res ↔ res = .ok (some (.arr (l.map fun i => some (.int i)))))
-  form : ∀ f ps rs res, f.name = generateName → ¬ M.form f ps rs res
+  makes : ∀ f t vs res, f.name = makeArrayName → f.safe = false → (M.scalar f [] t vs res ↔ res = .ok (some (.arr vs)))
+  form : ∀ f ps rs res, f.name = generateName ∨ f.name = makeArrayName → ¬ M.form f ps rs res
 
 theorem all_value {ls : List Lit} {vs : List Value} : Lit.value?.all ls = some vs ↔ Each (fun l v => l.value? = some v) ls vs := by
   induction ls generalizing vs with
@@ -346,13 +360,122 @@ theorem ints_value : ∀ (ds : List Int), Lit.value?.all (ds.map Lit.int) = some
   | [] => rfl
   | d :: ds => by simp [Lit.value?.all, Lit.value?, ints_value ds]
 
+theorem fields_constant {r : Asn} {e : Expr} {cs : List (Ty × Lit)} {vs : List Value} (h : e.constants = some cs) (hv : cs.mapM (·.2.value?) = some vs) :
+    Settled M x o r e (some (.struct vs)) := by
+  unfold Expr.constants at h
+  split at h
+  · rename_i fs ls _ _
+    split at h
+    · rename_i hl
+      cases h
+      refine lit_settled ?_
+      have : ls.mapM Lit.value? = some vs := by
+        rw [← hv]
+        clear hv
+        induction fs generalizing ls with
+        | nil => cases ls with
+          | nil => rfl
+          | cons => cases hl
+        | cons f fs ih => cases ls with
+          | nil => cases hl
+          | cons l ls => simp only [List.map_cons, List.zip_cons_cons, List.mapM_cons, ih ls (by simpa using hl)]
+      simp [Lit.value?, all_value.2 (each_mapM.1 this)]
+    · cases h
+  · rename_i as
+    have h1 : Each (Settled M x o r) as vs := by
+      have h2 := each_mapM.1 h
+      have h3 := each_mapM.1 hv
+      clear h hv
+      induction as generalizing cs vs with
+      | nil => cases cs with
+        | nil => cases vs with
+          | nil => trivial
+          | cons => cases h3
+        | cons => cases h2
+      | cons a as ih => cases cs with
+        | nil => cases h2
+        | cons c cs => cases vs with
+          | nil => cases h3
+          | cons v vs =>
+            refine ⟨?_, ih h2.2 h3.2⟩
+            have h4 := h2.1
+            dsimp only at h4
+            split at h4
+            · cases h4; exact lit_settled h3.1
+            · cases h4
+    intro res
+    constructor
+    · intro h
+      cases h with
+      | makeStruct h => cases (exprs_settled h1 _).1 h; rfl
+      | makeErr h => cases (exprs_settled h1 _).1 h
+    · rintro rfl; exact .makeStruct ((exprs_settled h1 _).2 rfl)
+  · cases h
+
+theorem elements_value {t : Ty} : ∀ {as : List Expr} {ls : List Lit} {us : List Value}, as.mapM (Expr.element t) = some ls → Lit.value?.all ls = some us →
+    (∀ a ∈ as, partOf a = none) ∧ ∀ r : Asn, Each (Settled M x o r) as us := by
+  intro as ls us h hv
+  have h1 := each_mapM.1 h
+  have h2 := all_value.1 hv
+  clear h hv
+  induction as generalizing ls us with
+  | nil => cases ls with
+    | nil => cases us with
+      | nil => exact ⟨by simp, fun _ => trivial⟩
+      | cons => cases h2
+    | cons => cases h1
+  | cons a as ih => cases ls with
+    | nil => cases h1
+    | cons l ls => cases us with
+      | nil => cases h2
+      | cons u us =>
+        obtain ⟨h3, h4⟩ := ih h1.2 h2.2
+        have h5 : a.element t = some l := h1.1
+        have h6 : l.value? = some u := h2.1
+        unfold Expr.element at h5
+        split at h5
+        · rename_i hp
+          refine ⟨List.forall_mem_cons.2 ⟨Option.isNone_iff_eq_none.1 hp.2, h3⟩, fun r => ⟨?_, h4 r⟩⟩
+          split at h5
+          · cases h5; exact lit_settled h6
+          · obtain ⟨cs, h7, rfl⟩ := Option.map_eq_some_iff.1 h5
+            unfold Lit.value? at h6
+            obtain ⟨vs, h8, rfl⟩ := Option.map_eq_some_iff.1 h6
+            refine fields_constant h7 ?_
+            have h9 := each_mapM.2 (all_value.1 h8)
+            simpa only [List.mapM_map, Function.comp_def] using h9
+        · cases h5
+
+/-- A call of one of the two functions over arguments with one value each has the value the function gives. -/
+theorem listing_settled (hM : Generates M) {f : Fn} {t : Ty} {as : List Expr} {vs : List Value} {v : Value} {r : Asn} (hf : f.name = generateName ∨ f.name = makeArrayName)
+    (h5 : ∀ a ∈ as, partOf a = none) (h6 : Each (Settled M x o r) as vs) (h4 : ∀ res, M.scalar f [] (.array t) vs res ↔ res = .ok v) : Settled M x o r (.call f (.array t) as) v := by
+  have hs := exprs_settled h6
+  have hn : f.name ∉ lazyNames := by rcases hf with h | h <;> rw [h] <;> decide
+  have hn' : ∀ m ∈ lazyNames, f.name ≠ m := fun m hm e => hn (e ▸ hm)
+  simp only [lazyNames, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hn'
+  have h7 : valueArgs as = as := List.filter_eq_self.2 fun a h => by simp [h5 a h]
+  have h8 : as.filterMap partOf = [] := List.filterMap_eq_nil_iff.2 h5
+  intro res
+  constructor
+  · intro h
+    cases h with
+    | call _ h9 h10 => rw [h7] at h9; cases (hs _).1 h9; rw [h8] at h10; exact (h4 _).1 h10
+    | callErr _ h9 => rw [h7] at h9; cases (hs _).1 h9
+    | callForm _ _ h9 => exact absurd h9 (hM.form _ _ _ _ hf)
+    | conn h9 => simp [isAnd, isOr, hn'] at h9
+    | connBad h9 => simp [isAnd, isOr, hn'] at h9
+    | first h9 => simp [hn'] at h9
+    | caseNo h9 | caseWith h9 | caseErr h9 | ifTrue h9 | ifElse h9 | ifErr h9 | ifBad h9 => simp [hn'] at h9
+    | early h9 => exact absurd h9 hn
+  · rintro rfl
+    exact .call hn (by rw [h7]; exact (hs _).2 rfl) (by rw [h8]; exact (h4 _).2 rfl)
+
 theorem listed_settled (hM : Generates M) {e : Expr} {t : Ty} {ls : List Lit} {us : List Value} (h : e.listed = some (t, ls)) (hv : Lit.value?.all ls = some us)
     (r : Asn) : Settled M x o r e (some (.arr us)) := by
   unfold Expr.listed at h
   split at h
   · cases h; exact lit_settled (by simp [Lit.value?, hv])
-  · rename_i f t' as
-    split at h
+  · split at h
     · rename_i hf
       obtain ⟨l, h1, h2⟩ := Option.map_eq_some_iff.1 h
       cases h2
@@ -360,27 +483,14 @@ theorem listed_settled (hM : Generates M) {e : Expr} {t : Ty} {ls : List Lit} {u
       rw [ints_value] at hv
       cases hv
       obtain ⟨h5, h6⟩ := wholes_value (M := M) (x := x) (o := o) h3
-      have hs := exprs_settled (h6 r)
-      have hn : f.name ∉ lazyNames := by rw [hf.1]; decide
-      have hn' : ∀ m ∈ lazyNames, f.name ≠ m := fun m hm e => hn (e ▸ hm)
-      simp only [lazyNames, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hn'
-      have h7 : valueArgs as = as := List.filter_eq_self.2 fun a h => by simp [h5 a h]
-      have h8 : as.filterMap partOf = [] := List.filterMap_eq_nil_iff.2 h5
-      intro res
-      constructor
-      · intro h
-        cases h with
-        | call _ h9 h10 => rw [h7] at h9; cases (hs _).1 h9; rw [h8] at h10; exact (hM.value _ _ _ _ _ hf.1 hf.2 h4).1 h10
-        | callErr _ h9 => rw [h7] at h9; cases (hs _).1 h9
-        | callForm _ _ h9 => exact absurd h9 (hM.form _ _ _ _ hf.1)
-        | conn h9 => simp [isAnd, isOr, hn'] at h9
-        | connBad h9 => simp [isAnd, isOr, hn'] at h9
-        | first h9 => simp [hn'] at h9
-        | caseNo h9 | caseWith h9 | caseErr h9 | ifTrue h9 | ifElse h9 | ifErr h9 | ifBad h9 => simp [hn'] at h9
-        | early h9 => exact absurd h9 hn
-      · rintro rfl
-        exact .call hn (by rw [h7]; exact (hs _).2 rfl) (by rw [h8]; exact (hM.value _ _ _ _ _ hf.1 hf.2 h4).2 rfl)
-    · cases h
+      exact listing_settled hM (.inl hf.1) h5 (h6 r) fun _ => hM.value _ _ _ _ _ hf.1 hf.2 h4
+    · split at h
+      · rename_i hf
+        obtain ⟨l, h1, h2⟩ := Option.map_eq_some_iff.1 h
+        cases h2
+        obtain ⟨h5, h6⟩ := elements_value (M := M) (x := x) (o := o) h1 hv
+        exact listing_settled hM (.inr hf.1) h5 (h6 r) fun _ => hM.makes _ _ _ _ hf.1 hf.2
+      · cases h
   · cases h
 
 /-- 意味: 走査が、失敗せず、行の並び `A` を並べ替えたものだけを返し、`A` そのものも返しうること。 -/
@@ -621,58 +731,6 @@ theorem project_single {h : Head} {ps : List (Col × Expr)} {i : Scan} {r : Asn}
     unfold Delivered; split
     · rfl
     · exact .refl _
-
-theorem fields_constant {r : Asn} {e : Expr} {cs : List (Ty × Lit)} {vs : List Value} (h : e.constants = some cs) (hv : cs.mapM (·.2.value?) = some vs) :
-    Settled M x o r e (some (.struct vs)) := by
-  unfold Expr.constants at h
-  split at h
-  · rename_i fs ls _ _
-    split at h
-    · rename_i hl
-      cases h
-      refine lit_settled ?_
-      have : ls.mapM Lit.value? = some vs := by
-        rw [← hv]
-        clear hv
-        induction fs generalizing ls with
-        | nil => cases ls with
-          | nil => rfl
-          | cons => cases hl
-        | cons f fs ih => cases ls with
-          | nil => cases hl
-          | cons l ls => simp only [List.map_cons, List.zip_cons_cons, List.mapM_cons, ih ls (by simpa using hl)]
-      simp [Lit.value?, all_value.2 (each_mapM.1 this)]
-    · cases h
-  · rename_i as
-    have h1 : Each (Settled M x o r) as vs := by
-      have h2 := each_mapM.1 h
-      have h3 := each_mapM.1 hv
-      clear h hv
-      induction as generalizing cs vs with
-      | nil => cases cs with
-        | nil => cases vs with
-          | nil => trivial
-          | cons => cases h3
-        | cons => cases h2
-      | cons a as ih => cases cs with
-        | nil => cases h2
-        | cons c cs => cases vs with
-          | nil => cases h3
-          | cons v vs =>
-            refine ⟨?_, ih h2.2 h3.2⟩
-            have h4 := h2.1
-            dsimp only at h4
-            split at h4
-            · cases h4; exact lit_settled h3.1
-            · cases h4
-    intro res
-    constructor
-    · intro h
-      cases h with
-      | makeStruct h => cases (exprs_settled h1 _).1 h; rfl
-      | makeErr h => cases (exprs_settled h1 _).1 h
-    · rintro rfl; exact .makeStruct ((exprs_settled h1 _).2 rfl)
-  · cases h
 
 /-- 題名: FOR の 1 回分のために書いた文は、変数に、読んだ行の定数を並べた STRUCT を入れ、ほかの結果は無い
 

@@ -16,6 +16,8 @@ node of the closure reads (`Translate.besideFault?`). So a name overlooked in a 
 texts of every entry of the artifact (`Writer`), of the closure or not, read as a node or not. If somebody does (`RawNode.shared`), every reading of the table finds any rows
 of the declared columns (`GoogleSql.Tree.onCopies`). If nobody is found, the node finds what it left itself, and that nobody else writes is a premise to confirm outside, which
 names the entries that cannot be seen completely (`RawNode.unseen`).
+
+The statements around a view that write a table are a node of their own (`RawNode.apart`).
 -/
 
 namespace Flowtract.Adapter
@@ -59,18 +61,6 @@ def RawNode.writesOn (n : RawNode) (path : RunPath) : List (String × Bool) :=
     | .sql .library _ | .main => []
     | .sql _ text => writtenIn true (wordsOf text)).filter fun x => threeParts x.1 && !sameName x.1 n.name
 
-/-- 意味: ノードの前後の文が、ノードのテーブルのほかに書くテーブルと、その前の内容が要るかどうか。どの実行の種類でも、作り直してから書くものは、要らない。 -/
-def RawNode.writesBeside (n : RawNode) : List (String × Bool) :=
-  if n.runs.onlyMain || n.kind == .operation || n.kind.computed || !supportedNodeKind n.kind then [] else
-  let runs := [RunPath.create, .refresh, .incremental].map n.writesOn
-  (runs.flatten.map (·.1)).eraseDups.map fun t => (t, runs.any fun ws => (ws.find? (·.1 == t)).any (!·.2))
-
-/-! ### Does the text of another entry write a table?
-
-Nothing is looked for that would write. **Every place that can name the table counts as a write, unless what stands before it shows that the table is only read there** (or that the name is one of a column):
-a kind of statement that is not thought of here, or one inside a loop, a branch or the body of a procedure, is then counted and not missed. What a text does without naming the table is another matter
-(`Writer.unclear`). Only the last part of a name and the dataset, where it is written, are compared: a script can set the project and the dataset of the shorter names (`SET @@dataset_id`). -/
-
 /-- 意味: 語が書く名前の、`.` で分けた部分。小文字にそろえる。名前でない語では空。例: `` `P.log.audit` `` では `p`、`log`、`audit`。 -/
 def Word.parts : Word → List (List Char)
   | .word s => [s.toList.map Char.toLower]
@@ -85,6 +75,96 @@ def Word.hides : Word → Bool
 /-- 意味: 語が、名前 `t`（小文字）の最後の部分でありうること。逆引用符の無い名前では、`-` の前までが 1 語になるので、そこまでを比べる。 -/
 def Word.mayEnd (t : List Char) (w : Word) : Bool :=
   w.hides || w.parts.getLast? == some t || match w with | .word s => s.toList.map Char.toLower == t.takeWhile (· != '-') | _ => false
+
+/-! ### The statements around a view
+
+What a view shows is computed where it is read; the statements sent before and after its creation run once. The statements that write a table therefore become **a node of their own**
+beside the view, and are treated there exactly like those of a table: the node stands for a table with one row that no project has and no query reads. The view depends on it, so that every
+closure with the view has the statements too. This order is the real one for what is sent before the view is made. What is sent afterwards comes earlier than in the run, which nobody can tell: the
+statements do not name the view, and a view, or a node, that reads the table they write is refused (`Translate.besideFault?`). -/
+
+/-- 意味: ジョブの、本体の文のほかの SQL が、`project.dataset.table` の形の名前のテーブルを書くこと。 -/
+def writesTable (job : List Piece) : Bool := job.any fun
+  | .sql .library _ | .main => false
+  | .sql _ text => (writtenIn true (wordsOf text)).any (threeParts ·.1)
+
+/-- 意味: 別のノードに移すと意味の変わりうる文にある語。同じジョブに一時関数があるビューは作れず、トランザクションは、ビューの作成にもかかる。何を実行するか分からない文も含む。 -/
+def boundWords : List String := ["function", "procedure", "execute", "call", "transaction", "commit", "rollback", "return"]
+
+/-- 意味: ビュー `n` の前後の文のうち、テーブルを書くジョブを、ビューとは別に実行するものとして読めること。ビュー自身を名前で挙げず、同じジョブのビューの作成にかかる文（`boundWords`、システム変数）も無い。 -/
+def RawNode.sendsApart (n : RawNode) : Bool :=
+  [RunPath.create, .refresh, .incremental].all fun path => ((n.runs.on path).filter writesTable).all fun job => job.all fun
+    | .sql _ text => !hasSystem text.toList && (wordsOf text).all fun w => !(boundWords.any (w.is ·) || (n.name :: n.aliases).any fun v => w.mayEnd ((lastPart v).toList.map Char.toLower))
+    | .main => true
+where
+  hasSystem : List Char → Bool
+    | '@' :: '@' :: _ => true
+    | _ :: cs => hasSystem cs
+    | [] => false
+  lastPart (s : String) : String := String.ofList ((s.toList.splitOnP (· == '.')).getLast?.getD [])
+
+/-- 意味: ジョブの並びのうち、ビューのノードに残るもの。テーブルを書くジョブでは、ビューを作る文だけが残る。 -/
+def viewJobs (jobs : List (List Piece)) : List (List Piece) :=
+  (jobs.map fun j => if writesTable j then j.filter (· == .main) else j).filter (!·.isEmpty)
+
+/-- 意味: ジョブの並びのうち、文だけのノードに移るもの。テーブルを書くジョブと、関数を定義する SQL のジョブは、そのまま、ビューを作るほかのジョブでは、作る文だけがある。 -/
+def sentJobs (jobs : List (List Piece)) : List (List Piece) :=
+  (jobs.map fun j => if writesTable j || j.all (fun | .sql .library _ => true | _ => false) then j else j.filter (· == .main)).filter (!·.isEmpty)
+
+/-- 意味: ジョブの並びの変え方を、どの実行の種類にも行ったもの。 -/
+def Runs.each (f : List (List Piece) → List (List Piece)) (r : Runs) : Runs := ⟨f r.create, f r.refresh, f r.incremental⟩
+
+/-- 意味: ビュー `v` の前後の文だけを持つノードの名前。BigQuery のテーブルの名前には使えない文字を含むので、どのテーブルの名前でもない。 -/
+def sentName (v : String) : String := v ++ " (statements)"
+
+/-- 意味: ノード `n` を、前後の文が書くほかのテーブルがあるビューなら、文だけのノードと、それに依存するビューとの 2 つにしたもの。ほかのノードは、そのまま。
+`deps` は、ビューの宣言された依存先。 -/
+def RawNode.apart (deps : List String) (n : RawNode) : List RawNode :=
+  if !n.kind.computed || n.beside.isEmpty then [n] else
+    [{ name := sentName n.name, kind := .table, aliases := [], declaredDeps := n.declaredDeps, compiledSql := some "SELECT 1 AS sent", relation := "`" ++ sentName n.name ++ "`"
+       runs := n.runs.each sentJobs, beside := n.beside, shared := n.shared, unlike := n.unlike, unseen := n.unseen, sharedBy := n.sharedBy.map fun x => (x.1, x.2.filter (· != n.name))
+       sentFor := some n.name, declaredUnsupported := n.declaredUnsupported ++ n.updateUnsupported },
+     { n with runs := n.runs.each viewJobs, beside := [], shared := [], unlike := [], unseen := [], sharedBy := []
+              declaredDeps := deps ++ [sentName n.name] }]
+
+/-- 題名: ビューの前後の文がほかのテーブルを書くとき、ノードは、もとのままか、その文だけを持つノードか、ビューである。前者は、もとのノードが書くテーブルと、その調べた結果を引き継ぎ、後者は、名前、種別、SQL が同じで、ほかのテーブルを書かない
+
+変数:
+* `deps` — ビューの宣言された依存先
+* `m` — もとのノード。例: `post_hook` でログに書くビュー
+* `n` — 分けてできたノードの 1 つ -/
+theorem apart_cases {deps : List String} {m n : RawNode} (h : n ∈ m.apart deps) : n = m ∨ (m.kind.computed = true ∧ n.sentFor = some m.name ∧ n.kind = .table ∧ n.runs = m.runs.each sentJobs ∧
+      n.beside = m.beside ∧ n.shared = m.shared ∧ n.unlike = m.unlike ∧ n.unseen = m.unseen) ∨
+    (m.kind.computed = true ∧ n.sentFor = m.sentFor ∧ n.name = m.name ∧ n.kind = m.kind ∧ n.compiledSql = m.compiledSql ∧ n.incremental = m.incremental ∧ n.runs = m.runs.each viewJobs ∧ n.beside = [] ∧
+      n.unsupported = m.unsupported) := by
+  unfold RawNode.apart at h
+  split at h
+  · exact .inl (List.mem_singleton.1 h)
+  · rename_i hc
+    have hc : m.kind.computed = true := by cases e : m.kind.computed <;> simp_all
+    rcases List.mem_cons.1 h with rfl | h
+    · exact .inr (.inl ⟨hc, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+    · cases List.mem_singleton.1 h
+      exact .inr (.inr ⟨hc, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+
+/-- 意味: 2 つに分けても、前後の文が書くほかのテーブルは増えないこと。 -/
+theorem apart_beside {deps : List String} {m n : RawNode} (h : n ∈ m.apart deps) {t : String} (ht : t ∈ n.beside) : t ∈ m.beside := by
+  rcases apart_cases h with rfl | h1 | h1
+  · exact ht
+  · rw [h1.2.2.2.2.1] at ht; exact ht
+  · rw [h1.2.2.2.2.2.2.2.1] at ht; cases ht
+
+/-- 意味: ノードの前後の文が、ノードのテーブルのほかに書くテーブルと、その前の内容が要るかどうか。どの実行の種類でも、作り直してから書くものは、要らない。 -/
+def RawNode.writesBeside (n : RawNode) : List (String × Bool) :=
+  if n.runs.onlyMain || n.kind == .operation || !supportedNodeKind n.kind || (n.kind.computed && !n.sendsApart) then [] else
+  let runs := [RunPath.create, .refresh, .incremental].map n.writesOn
+  (runs.flatten.map (·.1)).eraseDups.map fun t => (t, runs.any fun ws => (ws.find? (·.1 == t)).any (!·.2))
+
+/-! ### Does the text of another entry write a table?
+
+Nothing is looked for that would write. **Every place that can name the table counts as a write, unless what stands before it shows that the table is only read there** (or that the name is one of a column):
+a kind of statement that is not thought of here, or one inside a loop, a branch or the body of a procedure, is then counted and not missed. What a text does without naming the table is another matter
+(`Writer.unclear`). Only the last part of a name and the dataset, where it is written, are compared: a script can set the project and the dataset of the shorter names (`SET @@dataset_id`). -/
 
 /-- 意味: 名前の最後の部分である語 `w` の前に書かれた、データセットの名前。書かれていないか、分からなければ「なし」。`before` は、`w` の前の語を、近い順に並べたもの。 -/
 def datasetAt (before : List Word) (w : Word) : Option (List Char) :=
@@ -355,7 +435,7 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
   let others := sources ++ beside
   let who := beside.map fun w => (w, namesOnce (writers.filter fun x => x.writes w || x.fills w))
   let unseen := ((writers.filter (·.unclear)).map (·.name)).eraseDups
-  written.map fun x =>
+  written.flatMap fun x => RawNode.apart x.1.declaredDeps <|
     let clear := x.2.filter fun t => clearName taken others t.1
     let rest := writers.filter fun y => y.name != x.1.name
     { x.1 with
@@ -418,7 +498,8 @@ theorem beside_no_node {files sources : List String} {writers : List Writer} {no
   dsimp only at hn
   split at hn
   · rw [h n hn] at ht; cases ht
-  · obtain ⟨x, -, rfl⟩ := List.mem_map.1 hn
+  · obtain ⟨x, -, hn⟩ := List.mem_flatMap.1 hn
+    have ht := apart_beside hn ht
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ht
     have h1 := (Bool.and_eq_true_iff.1 (List.mem_filter.1 hy).2).1
     intro e
@@ -428,14 +509,26 @@ theorem beside_no_node {files sources : List String} {writers : List Writer} {no
 
 /-- 意味: `n` の、前後の文が書くほかのテーブルについて、成果物のすべての要素が送る SQL `writers` から分かることが、`n` に書かれているとおりであること。
 
+`n` を読み取った要素（`RawNode.origin`）のほかを、ほかの要素と呼ぶ。
+
 * 1 つ目 — `shared` に無いテーブルの名前は、ほかのどの要素の SQL の文字列でも、読まれるだけの所にしか無い（`Writer.writes`）
 * 2 つ目 — `unlike` に無いテーブルでは、このノードの CREATE OR REPLACE TABLE と、ほかの要素のものが、同じ分割とクラスタ化の句を書く
 * 3 つ目 — 実行するもののすべては成果物から分からない、ほかの要素は、どれも `unseen` にある -/
 def RawNode.Looked (writers : List Writer) (n : RawNode) : Prop :=
   ∀ w ∈ n.beside,
-    (w ∉ n.shared → ∀ x ∈ writers, x.name ≠ n.name → x.writes w = false) ∧
-    (w ∉ n.unlike → ∀ x ∈ writers, x.name = n.name → ∀ y ∈ writers, y.name ≠ n.name → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
-    ∀ x ∈ writers, x.name ≠ n.name → x.unclear = true → x.name ∈ n.unseen
+    (w ∉ n.shared → ∀ x ∈ writers, x.name ≠ n.origin → x.writes w = false) ∧
+    (w ∉ n.unlike → ∀ x ∈ writers, x.name = n.origin → ∀ y ∈ writers, y.name ≠ n.origin → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
+    ∀ x ∈ writers, x.name ≠ n.origin → x.unclear = true → x.name ∈ n.unseen
+
+/-- 意味: もとのノードについて調べたとおりであることは、分けたノードについても言えること。 -/
+theorem apart_looked {writers : List Writer} {deps : List String} {m n : RawNode} (h : n ∈ m.apart deps) (hs : m.sentFor = none) (hm : m.Looked writers) : n.Looked writers := by
+  rcases apart_cases h with rfl | h1 | h1
+  · exact hm
+  · have ho : n.origin = m.origin := by rw [RawNode.origin, RawNode.origin, h1.2.1, hs]; rfl
+    unfold RawNode.Looked at hm ⊢
+    rw [ho, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2.1, h1.2.2.2.2.2.2.2]
+    exact hm
+  · intro w hw; rw [h1.2.2.2.2.2.2.2.1] at hw; cases hw
 
 /-- **Every entry of the artifact was looked at**, also those of which no node is read.
 
@@ -448,14 +541,17 @@ def RawNode.Looked (writers : List Writer) (n : RawNode) : Prop :=
 * `writers` — 成果物の要素が送る SQL
 * `nodes` — プロジェクトのノード。どの `beside` も、まだ空である
 * `n` — 読んだノード -/
-theorem besideNodes_looked {files sources : List String} {writers : List Writer} {nodes : List RawNode} (h : ∀ n ∈ nodes, n.beside = []) {n : RawNode}
+theorem besideNodes_looked {files sources : List String} {writers : List Writer} {nodes : List RawNode} (h : ∀ n ∈ nodes, n.beside = [] ∧ n.sentFor = none) {n : RawNode}
     (hn : n ∈ besideNodes files sources writers nodes) : n.Looked writers := by
   unfold besideNodes at hn
   dsimp only at hn
   split at hn
-  · intro w hw; rw [h n hn] at hw; cases hw
-  · obtain ⟨x, -, rfl⟩ := List.mem_map.1 hn
+  · intro w hw; rw [(h n hn).1] at hw; cases hw
+  · obtain ⟨x, hx, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hx
+    refine apart_looked hn (h n0 h0).2 ?_
     intro w hw
+    simp only [RawNode.origin, (h n0 h0).2, Option.getD_none]
     refine ⟨fun hs y hy hne => ?_, fun hs y hy he z hz hne l hl l' hl' => ?_, fun y hy hne hh => ?_⟩
     · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using hne⟩, e⟩))⟩)
     · refine Classical.byContradiction fun e => hs (List.mem_filter.2 ⟨hw, ?_⟩)

@@ -294,7 +294,7 @@ def optionProblems (options : Json) : List (String × String) :=
   options.fields.filterMap fun kv =>
     match kv.2.str? with
     | some s => if optionFits kv.1 s then
-          if kv.1 == "description" && (GoogleSql.Lex.lex s.toList).any (fun p => p.kind == .text && !p.body.contains '\\' && GoogleSql.descriptionTooLong false (String.ofList p.body)) then
+          if kv.1 == "description" && (GoogleSql.Lex.lex s.toList).any (fun p => p.kind == .text && p.value?.any fun v => GoogleSql.descriptionTooLong false (String.ofList v)) then
             some ("longer than the 16,384 characters BigQuery allows for a description: bigquery.additionalOptions." ++ kv.1, kv.2.render)
           else none
         else if optionValue s then some ("not " ++ ((optionKinds.lookup kv.1).map (·.form)).getD "a value of the option" ++
@@ -696,11 +696,22 @@ def layoutOf (t : Json) : List LayoutColumn :=
   else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionBy? s).map fun p => (⟨p.1, partitionTypes s, some p.2.isSome⟩ : LayoutColumn)).toList ++
     clusterColumns (textsOf (bigqueryOf t) "clusterBy")
 
-/-- 意味: テーブルを作る文の、分割とクラスタ化の句と、既定の丸め方。設定に書かれたままの文字列で書く。ビューには書かれない。 -/
+/-- 意味: テーブルを作る文の `OPTIONS` に書かれる設定の、名前と値の文字列。ツールの書く順。受け付けない値のもの（`optionProblems` などが断る）は除く。
+分割の期限と、絞り込みの必須化は、分割の式があるときだけ送られる。 -/
+def writtenOptions (t : Json) : List (String × String) :=
+  (if partitioned t then
+    (match (bigqueryOf t).get? "partitionExpirationDays" with | some (.num d) => if positiveText d then [("partition_expiration_days", d)] else [] | _ => []) ++
+      (if ((bigqueryOf t).get? "requirePartitionFilter").bind Json.bool? == some true then [("require_partition_filter", "true")] else []) else []) ++
+  (((bigqueryOf t).get? "additionalOptions").getD (.obj [])).fields.filterMap fun kv =>
+    match kv.2.str? with
+    | some v => if (optionKinds.lookup kv.1).isSome && optionFits kv.1 v then some (kv.1, v) else none
+    | none => none
+
+/-- 意味: テーブルを作る文の、分割とクラスタ化の句と `OPTIONS`。設定に書かれたままの文字列で書く。断られるもの（`clauseProblems` など）は除く。ビューには書かれない。 -/
 def clausesOf (t : Json) : String :=
   if kindOf t = .view then ""
-  else storedAs ((((bigqueryOf t).getStr? "partitionBy").filter (· != "")).map ("partition by " ++ ·)) (textsOf (bigqueryOf t) "clusterBy")
-    (((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "default_rounding_mode"))
+  else storedAs ((((bigqueryOf t).getStr? "partitionBy").filter fun s => (partitionColumn s).isSome).map ("partition by " ++ ·))
+    ((textsOf (bigqueryOf t) "clusterBy").filter fun s => (clauseColumns s).isSome) (writtenOptions t)
 
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=
@@ -789,6 +800,17 @@ def writtenTexts (t : Json) : List (String × String) :=
     ((textsOf (bigqueryOf t) "incrementalPredicates").filter (!blankText ·)).map ("bigquery.incrementalPredicates", ·)
   else []
 
+/-- The tool writes `partitionExpirationDays` and `requirePartitionFilter` into `OPTIONS`, and the entries of `additionalOptions` behind them. BigQuery refuses an option that stands there twice
+(observed 2026-12-26 for a description).
+
+意味: 分割のあるテーブルで、テーブルを作る文の `OPTIONS` に 2 度書かれる設定。 -/
+def doubledOptions (t : Json) : List (String × String) :=
+  if !partitioned t || kindOf t = .view then [] else
+    let options := ((bigqueryOf t).get? "additionalOptions").getD (.obj [])
+    [("partitionExpirationDays", "partition_expiration_days"), ("requirePartitionFilter", "require_partition_filter")].filterMap fun (a, b) =>
+      if ((bigqueryOf t).get? a).any (fun | .null | .bool false | .num "0" => false | _ => true) && (options.get? b).isSome then
+        some ("an option that stands twice in the statement creating the table, which BigQuery refuses: bigquery." ++ a ++ " and bigquery.additionalOptions." ++ b, b) else none
+
 /-- 意味: テーブルを作る文の `OPTIONS` に書かれる `partitionExpirationDays` と `requirePartitionFilter` のうち、数でないものと、負の数と、真偽値でないもの。`partitionBy` に書かれた整数の
 範囲のうち、BigQuery がどの実行でも受け付けないもの（`rangeProblem`）。 -/
 def plainProblems (t : Json) : List (String × String) :=
@@ -804,7 +826,7 @@ def plainProblems (t : Json) : List (String × String) :=
 
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
 def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedOptions t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
-  (materializedProblems t ++ plainProblems t ++ placedProblems (writtenTexts t))
+  (materializedProblems t ++ (doubledOptions t ++ plainProblems t) ++ placedProblems (writtenTexts t))
 
 /-- Both options permit rows older than the base tables. That every run makes the view anew bounds nothing: the documentation does not say
 that a reader sees no content from before the creation.

@@ -29,6 +29,20 @@ def scriptText (texts : List String) : String :=
 def creationText (relation : String) (columns : List ContractColumn) (clauses query : String) : String :=
   "create or replace table " ++ relation ++ contractColumns columns ++ clauses ++ " as (\n" ++ query ++ "\n)"
 
+/-- 意味: ツールが、クエリ `q` から、ノードのテーブルかビューを作る文。ビューとマテリアライズドビューも、テーブルを作る文として書く。解析器が調べることは同じである。
+プログラムがテーブルを作るノードでは、`q` のまま。
+
+例: ``create or replace table `p.mart.t` partition by day as``、改行、クエリ。 -/
+def RawNode.wholeText (n : RawNode) (q : String) : String :=
+  if n.external.isSome || n.relation == "" then q
+  else "create or replace table " ++ n.relation ++ n.clauses ++ " as" ++ if n.wrapped then " (\n" ++ q ++ "\n)" else "\n" ++ q
+
+theorem RawNode.wholeText_external {n : RawNode} {q : String} (h : n.external.isSome = true) : n.wholeText q = q := by simp [wholeText, h]
+
+/-- 意味: 前後の文を持つノードで、ツールが、作成と全件更新のために設定から書く、テーブルを作る文。 -/
+def RawNode.creations (n : RawNode) : List String :=
+  ((n.compiledSql.toList ++ (n.incremental.bind (·.refresh)).toList).map (creationText n.relation n.contract n.clauses)).eraseDups
+
 /-- 意味: ノードのテーブルに書く文を、ジョブごとに並べたもの。作成と全件更新では、テーブルを作り直す文 1 つ。増分更新では、更新の宣言から
 書いた文。クエリか、文を書ける宣言が無ければ「なし」。 -/
 def RawNode.mainJobs (n : RawNode) (t : Destination) : RunPath → Option (List (List String))
@@ -257,7 +271,7 @@ theorem splitMain_none : ∀ {job : List Piece}, job.contains .main = false → 
       exact h.2
     simp only [splitMain, splitMain_none this, Option.map_none]
 
-/-- 題名: ツールが、作成と全件更新で自分のテーブルを作る文は、列の一覧の直後に、設定から作った、分割とクラスタ化の句と既定の丸め方（`RawNode.clauses`）を書いたものである
+/-- 題名: ツールが、作成と全件更新で自分のテーブルを作る文は、列の一覧の直後に、設定から作った、分割とクラスタ化の句と `OPTIONS`（`RawNode.clauses`）を書いたものである
 
 変数:
 * `n` — ノード

@@ -21,23 +21,9 @@ open Lex (Piece lex solid lex_text)
 
 /-! ## Pieces of a text -/
 
-/-- 意味: `\` で始まる書き方を直した文字の並び。ここで扱わない書き方なら「なし」。 -/
-def unescaped : List Char → Option (List Char)
-  | [] => some []
-  | '\r' :: _ => none
-  | '\\' :: 'n' :: r => (unescaped r).map ('\n' :: ·)
-  | '\\' :: 't' :: r => (unescaped r).map ('\t' :: ·)
-  | '\\' :: 'r' :: r => (unescaped r).map ('\r' :: ·)
-  | '\\' :: c :: r => if ['\\', '\'', '"', '`', '?'].contains c then (unescaped r).map (c :: ·) else none
-  | ['\\'] => none
-  | c :: r => (unescaped r).map (c :: ·)
-
-/-- 意味: 文字列の部分の値。値を求めない書き方（`b` が付くもの、CR を含むもの、`unescaped` の扱わないもの）と、文字列でない部分では「なし」。 -/
+/-- 意味: 文字列の部分の値。値を求めない書き方（`b` が付くもの、CR を含むもの）と、文字列でない部分では「なし」。 -/
 def value? (t : Piece) : Option (List Char) :=
-  let before := t.before.map Char.toUpper
-  if t.kind != .text || before.contains 'B' || t.body.contains '\r' then none
-  else if before == ['R'] then some t.body
-  else unescaped t.body
+  if t.kind != .text || (t.before.map Char.toUpper).contains 'B' || t.body.contains '\r' then none else t.value?
 
 /-- 意味: 変数の名前を書いた部分なら、小文字にした名前。 -/
 def variable? (t : Piece) : Option String :=
@@ -463,6 +449,7 @@ example : writes (solid (lex "@{h=1} UPDATE t SET a = 1 WHERE TRUE".toList)) = n
 
 example : guessText [("t", "p.d.orders")] "'SELECT * FROM `' || t || \"` WHERE a = 'x'\"" = some "SELECT * FROM `p.d.orders` WHERE a = 'x'" := by decide +kernel
 example : guessText [("t", "orders")] "FORMAT('DELETE FROM %s WHERE n %% 2 = ?', CONCAT('p.', T))" = some "DELETE FROM p.orders WHERE n % 2 = ?" := by decide +kernel
+example : guessText [("n", "-2")] "FORMAT('%d,%d', n, -3) || CAST(-4 AS STRING)" = some "-2,-3-4" := by decide +kernel
 example : guessText [("r.t", "a")] "FORMAT('x_%s_%d', R.t, 3)" = some "x_a_3" := by decide +kernel
 example : guessText [("i", "3")] "'t_' || CAST(i AS STRING)" = some "t_3" := by decide +kernel
 example : String.ofList (unnamed (· == "p") [false] false false (lex "SELECT p , (SELECT DISTINCT p), f(p, p), p AS a, p b, p+1, p FROM t".toList)) =

@@ -201,13 +201,13 @@ def inputSchemaStatement (t : Schema.Table) : String := schemaLead t.table ++ As
 
 /-- What the model lets the rows of an existing table hold; the statements that write the table may be stricter.
 
-意味: 内容を持ち越すテーブルに実行の前からある行について、モデルが何を許すかを述べる文。NOT NULL や長さの制限は、前からある行には置かれない。 -/
+意味: 内容を持ち越すテーブルに実行の前からある行について、モデルが何を許すかを述べる文。NOT NULL、長さ、桁数の制限は、列の中の欄と要素のものも、前からある行には置かれない。 -/
 def existingRowsText : String :=
-  "The model lets a row that is there before the run hold NULL in every column that is not an array, and a text or BYTES value of any length, also where the statements that write the table demand NOT NULL or a length. An array of such a row is taken to be not NULL and to have no NULL element, as BigQuery documents it of stored tables. A proof that needs more of these rows needs it as a stated assumption about the table."
+  "The model lets a row that is there before the run hold NULL in every column, and in every field inside a column, that is not an array, a text or BYTES value of any length, and every number of its type, also where the statements that write the table demand NOT NULL, a length or a precision. An array of such a row is taken to be not NULL and to have no NULL element, as BigQuery documents it of stored tables. A proof that needs more of these rows needs it as a stated assumption about the table."
 
 /-- 意味: `existingRowsText` の日本語。 -/
 def existingRowsJa : String :=
-  "モデルは、実行の前からある行について、配列でないどの列にも NULL を、文字列と BYTES の値にはどんな長さも許す。表に書き込む文が NOT NULL や長さを求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
+  "モデルは、実行の前からある行について、配列でないどの列と、列の中のどの項目にも NULL を、文字列と BYTES の値にはどんな長さも、数にはその型のどの値も許す。表に書き込む文が NOT NULL、長さ、桁数を求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
 
 /-- 意味: 実行の前からあるテーブルの列について、外部で確認すること。 -/
 def existingAsks : List Ask :=
@@ -216,8 +216,8 @@ def existingAsks : List Ask :=
       ja := "表が実行の前に在るなら、それは、ちょうどここに挙げた列を、この順序で持つ表である。"
       more := "This is what the SQL of the node makes; the real table was not looked at."
       moreJa := "これは、ノードの SQL が作る列である。実際の表は見ていない。" },
-    { en := "Every column of it is NULLABLE, an array is REPEATED, and no column has a length, a precision or a scale of its own, except for the limits that the statements creating the table write."
-      ja := "その列はどれも NULL を許し（NULLABLE）、配列の列は REPEATED である。長さ、精度、位取りの制限を持つ列は無い。ただし、表を作る文が書く制限は除く。"
+    { en := "Every column of it is NULLABLE, an array is REPEATED, and so are the fields inside a column. No column, and no field or element inside one, has a length, a precision or a scale of its own. Excepted are the limits that the statements creating the table write."
+      ja := "その列はどれも NULL を許し（NULLABLE）、配列の列は REPEATED である。列の中の項目も同じである。長さ、精度、位取りの制限を持つ列は無く、列の中の項目と要素にも無い。ただし、表を作る文が書く制限は除く。"
       more := "Where there are such limits, a further premise of this report lists them. " ++ existingRowsText
       moreJa := "そのような制限があれば、この報告の別の前提が挙げる。" ++ existingRowsJa },
     { en := "No column of it, and no field inside a STRUCT, has a collation."
@@ -469,7 +469,7 @@ def defaultCollationPremise : String := Ask.full defaultCollationAsks
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them, and no field or element inside one, a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
     " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.
@@ -604,17 +604,14 @@ def keptNote (t : String) : String := "If the table " ++ t ++ keptEnding
 /-- 意味: `takenNote` の、元の名前が最初に出た後から、もう一度出るまでの文。 -/
 def takenMiddle : String := " with LIKE, COPY or CLONE, and the new table takes over the settings of "
 
-/-- 意味: `takenNote` の、元の名前が 2 度目に出た後の文。 -/
-def takenEnding : String :=
-  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has no default rounding mode and no expiration and demands no partition filter."
+/-- 意味: `takenNote` の、元の名前が 2 度目に出た後の文。`own` は、新しいテーブルを作る文が既定の丸め方を自分で書くこと、`filter` は、パーティションの条件の要求を引き継ぐこと。 -/
+def takenEnding (own filter : Bool) : String :=
+  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, that no field or element inside a column has a NOT NULL, a length, a precision or a scale, and that it has " ++
+    (if own then "" else "no default rounding mode and ") ++ "no expiration" ++ if filter then " and demands no partition filter." else "."
 
-/-- 意味: `takenEnding` の、新しいテーブルを作る文が既定の丸め方を自分で書くときのもの。 -/
-def takenEndingOwn : String :=
-  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has no expiration and demands no partition filter."
-
-/-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。`own` は、文が既定の丸め方を自分で書くこと。 -/
-def takenNote (s : String) (own : Bool) : String :=
-  "A script makes a table from " ++ s ++ takenMiddle ++ s ++ if own then takenEndingOwn else takenEnding
+/-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。`own` は、文が既定の丸め方を自分で書くこと。`filter` は、文がパーティションの条件の要求を外していないこと。 -/
+def takenNote (s : String) (own filter : Bool) : String :=
+  "A script makes a table from " ++ s ++ takenMiddle ++ s ++ takenEnding own filter
 
 /-- 意味: `takenColumnsNote` の、元の名前の後の文。 -/
 def takenColumnsMiddle : String := " with LIKE, COPY or CLONE, and the new table takes over its columns, which were taken from the declaration. The declared columns, in this order: "

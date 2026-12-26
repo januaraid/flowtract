@@ -181,10 +181,7 @@ pub fn parse_docs(args: &[String], extra: &[&str]) -> Result<(DocsArgs, Vec<(Str
                 a.overwrite = true;
             }
             "--project" => {
-                return Err(Outcome::Input(format!(
-                    "option {} is not available in this version of flowtract docs: name the Lean project with --requirements",
-                    key
-                )));
+                return Err(Outcome::Usage(format!("docs has no option {}: name the Lean project with --requirements", key)));
             }
             // which of them go together, and their values, are judged by the verifier (`Cli.parse`)
             k if k.strip_prefix("--").is_some_and(|k| saved::OPTIONS.contains(&k)) => a.saved = true,

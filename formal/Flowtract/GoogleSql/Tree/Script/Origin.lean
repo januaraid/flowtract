@@ -205,7 +205,7 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     simp only [hk] at h1
     obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
     obtain ⟨b, h2, h3⟩ := bind_ok.1 h1
-    have hb : x.2 = b.2 := by cases h3; rfl
+    have hb : x.2 = b.2 := by obtain ⟨_, -, h3⟩ := bind_ok.1 h3; cases h3; rfl
     rw [hb]
     refine fun y hy => (commands_forms h2 y hy).imp (fun ⟨a, b⟩ => ⟨a, fun _ _ _ _ e => ?_⟩) fun ⟨c, e, hc⟩ => ⟨ddl, c, joined, hk, coded_create e ▸ e1, hc⟩
     cases e1.symm.trans e
@@ -255,9 +255,9 @@ theorem passOver_assumed {s : Scope} {what name : String} {notes : List String} 
 * `r` — 残る文と、その後に見えるもの -/
 theorem created_needs {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r) (hn : s.table? c.name = none ∨ c.mode ≠ "CREATE_IF_NOT_EXISTS") :
     ∃ t, r.2.table? c.name = some t ∧ splitReasons c.1.2.1 t.laid = [] ∧ ∀ source, t.laid.1.1 = [] → t.laid.2 = some source →
-      (demandsFilter c.1.2.1 = true → (source, true, [.split false]) ∈ r.2.assumed) ∧ (agesPartitions c.1.2.1 = true → (source, true, [.split true]) ∈ r.2.assumed) := by
+      (demandsFilter c.1.2.1 = true → (source, (true, none), [.split false]) ∈ r.2.assumed) ∧ (agesPartitions c.1.2.1 = true → (source, (true, none), [.split true]) ∈ r.2.assumed) := by
   refine createOf_yields (P := fun r => ∃ t, r.2.table? c.name = some t ∧ splitReasons c.1.2.1 t.laid = [] ∧ ∀ source, t.laid.1.1 = [] → t.laid.2 = some source →
-      (demandsFilter c.1.2.1 = true → (source, true, [.split false]) ∈ r.2.assumed) ∧ (agesPartitions c.1.2.1 = true → (source, true, [.split true]) ∈ r.2.assumed)) ?_ ?_ r h
+      (demandsFilter c.1.2.1 = true → (source, (true, none), [.split false]) ∈ r.2.assumed) ∧ (agesPartitions c.1.2.1 = true → (source, (true, none), [.split true]) ∈ r.2.assumed)) ?_ ?_ r h
   · intro cs s1 s' t' temp mode _ ht _ _ _ _ hr _ _
     refine ⟨t'.optioned c.1.2.1 (c.laidAfter t'), ht ▸ Scope.withTable_table? _ (t'.optioned c.1.2.1 (c.laidAfter t')), hr, fun source h1 h2 => ?_⟩
     change (c.laidAfter t').1.1.1 = [] at h1
@@ -293,7 +293,7 @@ theorem optioned_needs {s : Scope} {place : Option String} {view : Bool} {name :
     (h : s.setOptions place view name actions quiet = .ok r) (hx : (actions.flatMap (·.only?.getD [])).any expiresPartitions = true) {t : ScopeTable}
     (ht : s.table? name = some t) :
     (t.laid.1.1.isEmpty && t.laid.2.isNone || t.laid.1.1.any (·.isRange)) = false ∧
-      ∀ source, t.laid.1.1 = [] → t.laid.2 = some source → (source, true, [.split true]) ∈ r.2.assumed := by
+      ∀ source, t.laid.1.1 = [] → t.laid.2 = some source → (source, (true, none), [.split true]) ∈ r.2.assumed := by
   unfold Scope.setOptions at h
   dsimp only at h
   split at h

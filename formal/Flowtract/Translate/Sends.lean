@@ -79,7 +79,7 @@ theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names
   cases h
   exact GoogleSql.Tree.steps_names h2
 
-/-- 題名: 外部の処理の契約は、GENERATE_ARRAY の名前を持てないので、FOR の問い合わせの GENERATE_ARRAY は、いつも GoogleSQL の意味を持つ
+/-- 題名: 外部の処理の契約は、GENERATE_ARRAY と配列の書き方の名前を持てないので、FOR の問い合わせのそれらは、いつも GoogleSQL の意味を持つ
 
 変数:
 * `d` — 渡された変換
@@ -89,10 +89,14 @@ theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names
 * `n` — ノードの名前 -/
 theorem case_generates (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :
     GoogleSql.Tree.Generates (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) :=
-  GoogleSql.Tree.generates_meaning fun e he h => by
-    have h1 := (externs_not_builtin cs e he "generate_array" h).2
-    rw [h] at h1
-    exact absurd h1 (by decide +kernel)
+  GoogleSql.Tree.generates_meaning fun e he => by
+    constructor <;> intro h
+    · have h1 := (externs_not_builtin cs e he "generate_array" h).2
+      rw [h] at h1
+      exact absurd h1 (by decide +kernel)
+    · have h1 := (externs_not_builtin cs e he "$make_array" h).2
+      rw [h] at h1
+      exact absurd h1 (by decide +kernel)
 
 /-- What the conversion writes into its queries are functions of GoogleSQL that have a semantics: no contract of the project has their names. -/
 theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :

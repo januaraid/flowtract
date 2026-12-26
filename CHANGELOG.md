@@ -110,9 +110,16 @@ nothing and prints no steps; the ones here hold all the same.
 - **Tables with a STRING inside a STRUCT:** get their metadata with `bq show --format=json`. The rows of `INFORMATION_SCHEMA.COLUMNS` do for a
   diagnosis, but `flowtract import-bq-schema` refuses them, because they do not say the collation of such a STRING.
 - `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
+- **More lemmas for proofs** in `Flowtract.Verify.Toolbox`: the MERGE on one key of Dataform and of dbt without a premise about the rows before the run
+  (`Merge.unique_key`), what a condition that is TRUE says about the values, `UPPER` and `LOWER`, `MAX` and `MIN` of a group. If `by same_run` fails in a
+  counterexample, the message says why.
 
 ### Changed
 
+- **Counterexamples: `by decide +kernel`** instead of `by decide` for the well-formedness of the data (`postRefutes_of`, `runRefutes_of`), in the guide, the frames
+  of the work package and the examples. The old form still compiles, but for a script with several IFs it can take all the memory, and the verification ends with 5. The
+  message at the memory limit names the other form; `same_run` says when a text is too long for the limit of recursion (`docs/verify-guide.md` 5.1).
+- `flowtract docs` no longer lists `--project` in its help. It never took it; giving it is wrong use (exit code 2) now, where it was unusable input (3).
 - **Premises to confirm outside** are listed by `translate` and `verify` only where the closure is concerned (the full-refresh request of dbt,
   declared partition expirations), and the report has each of them once. `read` can list more, and says so. In the JSON of `read`, `translate` and `verify` a warning about
   the full-refresh request has a new member `inClosure` (`true` or `false`): whether the model lies in the closure of the target.
