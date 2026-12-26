@@ -2,6 +2,11 @@ name = "flowtract-formal"
 version = "0.1.0"
 defaultTargets = ["Flowtract"]
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsError = true }
+# A module that needs more than 3,000 MB ends the build ("excessive memory consumption detected"), so that two modules at a time fit into
+# a computer with 8 GB. The largest needs about 2,300 MB. The usual cause is a proof in which the kernel takes a written text apart
+# (`decide` on `toList` of a literal: time and memory grow with the square of its length; see Flowtract/Ask.lean). The arguments do not
+# change what is rebuilt, and the package for users does not have them (scripts/lean_package_tag.py).
+weakLeanArgs = ["-M", "3000"]
 
 # The formal specification: the single source of truth. Earlier versions are in Git.
 [[lean_lib]]
