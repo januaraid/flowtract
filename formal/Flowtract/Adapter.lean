@@ -220,13 +220,14 @@ structure LayoutColumn where
 
 /-- **Which other entries of the project write a table that a node writes beside its own**, by their turn in a run. It only explains readings; no rule rests on it.
 
-意味: ノードが自分のもののほかに書くテーブル `table` を、同じ実行で書くか、書くのとは区別できない所に名前を書いている、プロジェクトのほかの要素の名前。`names` は、そのすべての、初めのいくつか。`before` は、どのモデルよりも先に動くもの。`perhaps` は、そのノードより先に書くかどうかが、
-宣言された依存からは分からないものの、初めのいくつか。宣言された依存で、そのノードが待つノードと、そのノードを待つノードは、含まない。 -/
+意味: ノードが自分のもののほかに書くテーブル `table` を、同じ実行で書くプロジェクトのほかの要素の名前。`names` は、ノードがそのテーブルをほかの要素と分け合うとき（`RawNode.shared`）の、そのすべて。`before` は、どのモデルよりも先に
+書くもの。`perhaps` は、そのノードより先に書くかどうかが分からないもの。`unseen` は、実行するもののすべては成果物から分からず（`Writer.unclear`）、このテーブルを先に書くかもしれないもの。宣言された依存でそのノードを待つものと、文が変換される閉包のノードは、含まない。 -/
 structure BesideWriters where
   table : String
   names : List String
   before : List String
   perhaps : List String
+  unseen : List String := []
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -284,6 +285,8 @@ structure RawNode where
   /-- 意味: このノードのテーブルを作る文に書かれる列の一覧（強制される dbt の契約）。書かれなければ空。NULL を許さない
   列に NULL を書き込む実行は失敗する。例: `order_id int64 not null`。 -/
   contract : List ContractColumn := []
+  /-- 意味: ツールが、テーブルかビューを作る前にクエリの列と比べる列の一覧（強制される dbt の契約）。比べなければ空。ビューでは、`contract` と違い、作る文には書かれない。 -/
+  compared : List ContractColumn := []
   /-- The partition expiration the node gives its table: the rows of a partition that is old enough can disappear at any time.
 
   意味: このノードのテーブルに設定する期限（パーティションの有効期限）で、どの行が消えうるか。消えうる行は、いつ消えてもよいものとして
@@ -326,8 +329,8 @@ structure RawNode where
   unlike : List String := []
   /-- 意味: `beside` があるとき、プロジェクトのほかの要素のうち、実行するものが成果物からすべては分からないものの名前。例: Python のモデル。 -/
   unseen : List String := []
-  /-- 意味: `shared` のテーブルごとの、それを書くほかの要素の名前。読み取りの説明に使う（`besideNodes`）。 -/
-  sharedBy : List BesideWriters := []
+  /-- 意味: `beside` のテーブルごとの、それを書くか、無ければ作る要素の名前。このノードも含む。文に名前を挙げるのに使う。 -/
+  sharedBy : List (String × List String) := []
   deriving DecidableEq, Repr
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.

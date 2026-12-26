@@ -50,6 +50,7 @@ def threeParts (s : String) : Bool := let l := s.toList.splitOnP (· == '.'); l.
 example : (writtenIn true (wordsOf "INSERT INTO `p.log.audit` (a) VALUES (1); begin update p.log.b set x = 1 where true; end")) = [("p.log.audit", false), ("p.log.b", false)] ∧
     writtenIn true (wordsOf "create or replace table p.log.a as select 1 as x; INSERT p.log.a SELECT 2") = [("p.log.a", true), ("p.log.a", false)] ∧
     (writtenIn true (wordsOf "MERGE p.m.t USING s ON a = b WHEN MATCHED THEN UPDATE SET x = 1 WHEN NOT MATCHED THEN INSERT ROW")).filter (threeParts ·.1) = [("p.m.t", false)] := by
+  repeat rw [wordsOf_text]
   decide +kernel
 
 /-- 意味: ノードの、本体の文のほかの SQL が、実行の種類 `path` で書くテーブル。送る順。関数を定義する操作の SQL は除く。 -/
@@ -108,14 +109,15 @@ def readingBefore : List Word → Bool
   | .sign c :: _ => [',', '(', '=', '[', '<', '+', '*', '/'].contains c
   | _ => false
 
-/-- 意味: 名前の前の語 `before`（近い順）と後の語 `after` から、`CREATE TABLE IF NOT EXISTS` の文で、列だけを宣言するもの（どこにも `AS` が無い）だと分かること。もう在るテーブルの行を変えない。 -/
-def makesEmpty (before after : List Word) : Bool := match beforePath before with
+/-- 意味: 名前の前の語 `before`（近い順）と後の語 `after` から、`CREATE TABLE IF NOT EXISTS` の文で、どこにも `AS` が無いものだと分かること。もう在るテーブルの行を変えない。
+テーブルが無いときに作るものは、多くは空だが、`CLONE`、`COPY`、外部テーブルなら、行を持つ。 -/
+def keepsRows (before after : List Word) : Bool := match beforePath before with
   | e :: n :: i :: t :: _ => e.is "exists" && n.is "not" && i.is "if" && t.is "table" && !(after.takeWhile (· != .sign ';')).any (·.is "as")
   | _ => false
 
 /-- 意味: ここに書いた名前のものは、読まれるだけか、列や変数であるか、行を変えない文のものであると、前の語と後の語から分かること。`before` は、前の語を、近い順に並べたもの、`after` は後の語。`DELETE FROM` の後は、
-そうでない。後に `.` が続く名前は、列か、もっと長い名前の途中である。権限の文の `ON TABLE` の後と、列だけを宣言する `CREATE TABLE IF NOT EXISTS` の後（`makesEmpty`）は、在るテーブルの行を変えない。 -/
-def onlyRead (before after : List Word) : Bool := after.head? == some (.sign '.') || makesEmpty before after || match beforePath before with
+そうでない。後に `.` が続く名前は、列か、もっと長い名前の途中である。権限の文の `ON TABLE` の後と、`AS` の無い `CREATE TABLE IF NOT EXISTS` の後（`keepsRows`）は、在るテーブルの行を変えない。 -/
+def onlyRead (before after : List Word) : Bool := after.head? == some (.sign '.') || keepsRows before after || match beforePath before with
   | .word t :: .word o :: r => t.toLower == "table" && o.toLower == "on" || readingBefore (.word t :: .word o :: r)
   | r => readingBefore r
 
@@ -144,10 +146,10 @@ def Writer.writes (x : Writer) (w : String) : Bool :=
   let d := (ps.drop 1).headD []
   x.texts.any fun text => anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text)
 
-/-- 意味: 要素の SQL の文字列のどこかに、列だけを宣言する `CREATE TABLE IF NOT EXISTS`（`makesEmpty`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
+/-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
   let t := (Word.name w).parts.getLast?.getD []
-  x.texts.any fun text => anyPlace (fun before v after => v.mayEnd t && makesEmpty before after) [] (wordsOf text)
+  x.texts.any fun text => anyPlace (fun before v after => v.mayEnd t && keepsRows before after) [] (wordsOf text)
 
 /-- 意味: 要素の SQL の文字列のどこかに、`DROP` か `RENAME` があること。テーブルの無い間がありうる。 -/
 def Writer.drops (x : Writer) : Bool := x.texts.any fun t => (wordsOf t).any fun w => w.is "drop" || w.is "rename"
@@ -199,7 +201,7 @@ theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.texts)
     intro pre e h1 h2 h3
     rw [h, e, show a ++ (pre ++ [v]) ++ b = (a ++ pre) ++ v :: b by simp]
     refine anyPlace_at ?_
-    have h4 : onlyRead (pre.reverse ++ a.reverse) b = false := by unfold onlyRead makesEmpty at hr ⊢; rw [h3]; exact hr
+    have h4 : onlyRead (pre.reverse ++ a.reverse) b = false := by unfold onlyRead keepsRows at hr ⊢; rw [h3]; exact hr
     simp [mayChange, Word.mayEnd, h1, h2, h4]
   have skip : ∀ (u : Word) (r : List Word), u.parts ≠ [] → beforePath (.sign '.' :: u :: r) = beforePath r := by
     intro u r hu
@@ -268,6 +270,18 @@ example : let x : Writer := { name := "m", texts := ["LOAD DATA INTO p.l.a FROM 
       ["call p.l.f(1)", "begin execute immediate 'select 1'; end", "alter table p.l.c rename to d"].all fun t => { x with texts := [t] }.unclear := by
   decide +kernel
 
+/-- For the examples: the kernel gets the characters of each SQL text (`Flowtract.Ask`, "Telling two texts apart"). -/
+private theorem writes_text {n w : String} {l : List Char} : ({ name := n, texts := [String.ofList l] } : Writer).writes w =
+    anyPlace (fun before v after => mayChange (((Word.name w).parts.reverse.drop 1).headD []) ((Word.name w).parts.reverse.headD []) before v after ||
+      mayChangeAll (((Word.name w).parts.reverse.drop 1).headD []) before v after) [] (wordsIn l) := by
+  simp only [Writer.writes, List.any_cons, List.any_nil, Bool.or_false, wordsOf_text]
+
+private theorem all_text {p : String → Bool} {q : List Char → Bool} (h : ∀ l, p (String.ofList l) = q l) {l : List Char} {L : List String} (hl : q l = true)
+    (hL : L.all p = true) : (String.ofList l :: L).all p = true := by
+  rw [List.all_cons, h, hl, hL]; rfl
+
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
 example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log` CASCADE", "drop schema log cascade", "UNDROP SCHEMA p.log", "repeat update `p.log.a` set v = -1 where true; until true end repeat",
       "create procedure p.x.f() begin while true do repeat delete p.log.a where true; until true end repeat; end while; end", "set @@dataset_id = 'log'; insert into a (v) values (1)",
       "set @@dataset_project_id = 'p'; merge log.a using p.x.b on true when matched then delete", "delete from `p`.log.`A` where true", "alter table p.log.b rename to a", "delete @{x = 1} from p.log.a where true",
@@ -276,7 +290,12 @@ example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log`
       "insert into p.other.a (b) select 1 -- p.log.a", "insert into p.x.b (c) values ('p.log.a')", "merge p.x.b using p.log.a on true when matched then update set a = 1", "create table if not exists `p.log.a` (v int64, w string) partition by date(w)", "grant `r` on table p.log.a to 'x'",
       "update p.x.b set v = 1 where a.v = 2 and x > a.v", "insert into p.a.b (v) values (1)"].all
         fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a" := by
-  decide +kernel
+  have h (l : List Char) := writes_text (n := "m") (w := "p.log.a") (l := l)
+  constructor
+  · repeat (refine all_text h ?_ ?_; · decide +kernel)
+    exact List.all_nil
+  · repeat (refine all_text (fun l => congrArg not (h l)) ?_ ?_; · decide +kernel)
+    exact List.all_nil
 
 example : ["repeat call p.x.f(); until true end repeat", "if true then execute immediate 'x'; end if", "select 'open", "alter table p.l.c rename to d"].all fun t => { name := "m", texts := [t] : Writer }.unclear := by
   decide +kernel
@@ -296,19 +315,33 @@ def reached (m : Std.HashMap String (List String)) : Nat → List String → Std
 /-- 意味: 辺の一覧を、始まりの名前ごとにまとめたもの。 -/
 def edges (es : List (String × String)) : Std.HashMap String (List String) := es.foldl (fun m e => m.insert e.1 (e.2 :: m.getD e.1 [])) {}
 
-/-- How many names of such entries are kept for a reading. One more than are shown (`Translate.shownNames`), so that the text can say that there are others. -/
-def keptWriters : Nat := 6
+/-- 意味: 名前の重なるものを除いた、要素の名前。初めのものを残す。 -/
+def namesOnce (ws : List Writer) : List String :=
+  (ws.foldl (fun (acc : List String × Std.HashSet String) x => if acc.2.contains x.name then acc else (x.name :: acc.1, acc.2.insert x.name)) ([], {})).1.reverse
 
-/-- **Who else writes a table, before a node or perhaps before it.** Left out are the nodes that the node waits for (they are nodes of its closure, and the conversion sees what
-they write), the nodes that wait for it, and what runs after every node: these write later.
+/-- **Who else writes a table, before a node or perhaps before it.** Left out are the nodes of the closure, whose statements the conversion sees, the nodes that wait for this one, and
+what runs after every node: these write later. An entry that cannot be seen completely counts as one that may write the table, whatever its text says; a node of the closure too, if it
+sends more than its statements.
 
-意味: テーブル `w` を書く要素 `ws` のうち、ノード `n` のほかのものを、`n` より先に動くものと、先かどうかが分からないものに分けたもの。`nodes` は、プロジェクトのノードの名前、
-`waits` は `n` が、宣言された依存を通して待つもの、`later` は `n` を待つもの。シードはノードではないので、`n` が読むものでも、先かどうかは分からない（`dbt run` は、シードを作り直さない）。 -/
-def writersBeside (nodes waits later : Std.HashSet String) (n w : String) (ws : List Writer) : BesideWriters :=
-  let all := (ws.filter (·.name != n)).map (·.name)
-  let ws := ws.filter fun x => x.name != n && !x.last && x.writes w
-  ⟨w, all.take keptWriters, (ws.filter (·.first)).map (·.name),
-    ((ws.filter fun x => !x.first && !later.contains x.name && !(waits.contains x.name && nodes.contains x.name)).map (·.name)).take keptWriters⟩
+意味: `closure` にある、読んだノード `nodes` のそれぞれと、その `beside` のテーブルごとに、プロジェクトのほかの要素で、そのノードより先に書くものと、先に書くかもしれないもの（名前が文に見えるものと、実行するもののすべては見えないもの）。`writers` は、成果物のすべての要素が
+送る SQL。シードはノードではないので、ノードが読むものでも、先かどうかは分からない（`dbt run` は、シードを作り直さない）。例は `audited`。 -/
+def writersBeside (writers : List Writer) (nodes : List RawNode) (closure : List String) : List (String × BesideWriters) :=
+  let mine := nodes.filter fun n => closure.contains n.name && !n.beside.isEmpty
+  if mine.isEmpty then [] else
+  let seen := Std.HashSet.ofList ((nodes.map (·.name)).filter closure.contains)
+  let writers := writers.filter (!·.last)
+  let who := (mine.flatMap (·.beside)).eraseDups.map fun w => (w, writers.filter (·.writes w))
+  let unclear := writers.filter fun x => x.hidden || (!seen.contains x.name && x.unclear)
+  let down := edges (nodes.flatMap fun n => n.declaredDeps.map (·, n.name))
+  mine.flatMap fun n =>
+    let later := reached down (nodes.length + 1) [n.name] {}
+    n.beside.map fun w =>
+      let ws := (who.lookup w).getD []
+      let before := namesOnce (ws.filter (·.first))
+      let perhaps (xs : List Writer) := (namesOnce xs).filter fun x => x != n.name && !later.contains x && !before.contains x
+      let known := perhaps (ws.filter fun x => !x.first && !seen.contains x.name)
+      (n.name, ⟨w, if n.shared.contains w then ((n.sharedBy.lookup w).getD []).filter (· != n.name) else [], before, known,
+        (perhaps unclear).filter (!known.contains ·)⟩)
 
 /-- **The nodes, with the tables that their statements write beside their own.**
 
@@ -320,34 +353,42 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
   let taken := nodes.flatMap (fun n => n.name :: n.aliases ++ n.helpers) ++ files
   let beside := (written.flatMap fun x => x.2.map (·.1)).eraseDups
   let others := sources ++ beside
-  let who := beside.map fun w => (w, (writers.filter fun x => x.writes w || x.fills w).eraseDupsBy (·.name == ·.name))
-  let names := Std.HashSet.ofList (nodes.map (·.name))
-  let fuel := nodes.length + 1
-  let up := edges (nodes.flatMap fun n => n.declaredDeps.map (n.name, ·))
-  let down := edges (nodes.flatMap fun n => n.declaredDeps.map (·, n.name))
+  let who := beside.map fun w => (w, namesOnce (writers.filter fun x => x.writes w || x.fills w))
+  let unseen := ((writers.filter (·.unclear)).map (·.name)).eraseDups
   written.map fun x =>
     let clear := x.2.filter fun t => clearName taken others t.1
     let rest := writers.filter fun y => y.name != x.1.name
     { x.1 with
       beside := clear.map (·.1), declaredDeps := (x.1.declaredDeps ++ (clear.filter (·.2)).map (·.1)).eraseDups
       shared := (clear.map (·.1)).filter fun w => rest.any (·.writes w) || ((writers.filter fun y => y.name == x.1.name).any (·.drops) && rest.any (·.fills w))
-      sharedBy := if clear.isEmpty then [] else
-        let waits := reached up fuel [x.1.name] {}
-        let later := reached down fuel [x.1.name] {}
-        clear.map fun t => writersBeside names waits later x.1.name t.1 ((who.lookup t.1).getD [])
+      sharedBy := clear.map fun t => (t.1, (who.lookup t.1).getD [])
       unlike := (clear.map (·.1)).filter fun w => (writers.filter fun y => y.name == x.1.name).any fun y => rest.any fun z => (y.layouts w).any fun l => (z.layouts w).any (l != ·)
-      unseen := if clear.isEmpty then [] else ((rest.filter (·.unclear)).map (·.name)).eraseDups }
+      unseen := if clear.isEmpty then [] else unseen.filter (· != x.1.name) }
 
-/-- Six models with one audit hook, a hook before every model and one after: `m3` waits for `m2` through `v`, `m4` waits for `m3`, `m5` stands apart, the seed is read. -/
+/-- Six models with one audit hook, a hook before every model and one after: `m3` waits for `m2` through `v`, `m4` waits for `m3`, `m5` stands apart, the seed is read. The entry `py`
+cannot be seen; `m5` writes the table only in the second of two compile results. -/
+private def auditWriters : List Writer :=
+  let writer (n : String) : Writer := { name := n, texts := ["insert into p.l.runs (a) values (1)"] }
+  [{ writer "start" with first := true }, { writer "end" with last := true }, { name := "p.m.py", texts := [], hidden := true }, { name := "p.m.m5", texts := ["create table if not exists p.l.runs (a int64)"] }] ++
+    ["p.m.m2", "p.m.m3", "p.m.m4", "p.m.m5", "p.m.seed", "p.m.m5"].map writer
 private def audited : List RawNode :=
-  let hook := "insert into p.l.runs (a) values (1)"
-  let node (n : String) (deps : List String) : RawNode :=
+  let node (n : String) (deps : List String) (hook : String := "insert into p.l.runs (a) values (1)") : RawNode :=
     { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := deps, runs := .always [[.main, .sql .after hook]] }
-  let nodes := [node "p.m.m2" [], { node "p.m.v" ["p.m.m2"] with runs := .always [[.main]] }, node "p.m.m3" ["p.m.v", "p.m.seed"], node "p.m.m4" ["p.m.m3"], node "p.m.m5" []]
-  let writer (n : String) : Writer := { name := n, texts := [hook] }
-  besideNodes [] [] ([{ writer "start" with first := true }, { writer "end" with last := true }] ++ ["p.m.m2", "p.m.m3", "p.m.m4", "p.m.m5", "p.m.seed", "p.m.m5"].map writer) nodes
+  besideNodes [] [] auditWriters
+    [node "p.m.m2" [], { node "p.m.v" ["p.m.m2"] with runs := .always [[.main]] }, node "p.m.m3" ["p.m.v", "p.m.seed"], node "p.m.m4" ["p.m.m3"], node "p.m.m5" []]
 
-#guard (audited.filterMap fun n => if n.name == "p.m.m3" then some n.sharedBy else none) = [[⟨"p.l.runs", ["start", "end", "p.m.m2", "p.m.m4", "p.m.m5", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"]⟩]]
+#guard writersBeside auditWriters audited ["p.m.m2", "p.m.v", "p.m.m3"] =
+  [("p.m.m2", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m3", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"], ["p.m.py"]⟩),
+    ("p.m.m3", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m2", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"], ["p.m.py"]⟩)]
+
+/-- One node makes the table where there is none, another one fills it: only the second one writes, and it does not share the table. A hook before every model that does the first is no other case. -/
+example :
+    let create := "create table if not exists p.l.runs (a int64)"
+    let insert := "insert into p.l.runs (a) values (1)"
+    let node (n hook : String) : RawNode := { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := [], runs := .always [[.main, .sql .after hook]] }
+    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false⟩, ⟨"p.m.b", [insert], false, false, false⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
+      (besideNodes [] [] [⟨"start", [create], false, true, false⟩, ⟨"p.m.b", [insert], false, false, false⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
+  decide +kernel
 
 /-- 意味: `besideNodes` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/
 def besideSources (sources : List String) (nodes : List RawNode) : List String :=
@@ -422,6 +463,6 @@ theorem besideNodes_looked {files sources : List String} {writers : List Writer}
         List.any_eq_true.2 ⟨l, hl, List.any_eq_true.2 ⟨l', hl', by simpa using e⟩⟩⟩⟩
     · dsimp only at hw ⊢
       rw [ite_eq_right (fun e => by rw [List.isEmpty_iff.1 e] at hw; cases hw)]
-      exact List.mem_eraseDups.2 (List.mem_map.2 ⟨y, List.mem_filter.2 ⟨List.mem_filter.2 ⟨hy, by simpa using hne⟩, hh⟩, rfl⟩)
+      exact List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_map.2 ⟨y, List.mem_filter.2 ⟨hy, hh⟩, rfl⟩), by simpa using hne⟩
 
 end Flowtract.Adapter

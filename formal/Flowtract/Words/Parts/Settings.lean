@@ -289,17 +289,25 @@ reading_phrase settingsOptionPositive : "0 より大きい数" := Adapter.Option
 reading_phrase settingsOptionLabels : "キーと値の組の一覧" := Adapter.OptionKind.labels
 reading_phrase settingsOptionInstant : "時刻" := Adapter.OptionKind.instant
 reading_phrase settingsOptionInterval : "時間の長さ" := Adapter.OptionKind.interval
-reading_phrase settingsOptionTakes (k : Adapter.OptionKind) (s : String) : "文字列{s}が、{k}を表す書き方かどうか"
+reading_phrase settingsOptionKey : "暗号鍵の名前" := Adapter.OptionKind.key
+reading_phrase settingsKeyText (s : String) : "文字列{s}が、暗号鍵の名前の形かどうか" := GoogleSql.keyText s
+reading_phrase settingsComputedOption (n v : String) : "設定{n}に、BigQuery が計算する値{v}が書かれているときに、外部で確認する事実の文" := GoogleSql.computedOption n v
+reading_noun settingsIntervalBreaks : "時間の長さの部分と、その後に書く文字の表" := Adapter.intervalBreaks
+reading_phrase settingsSplitDigits (d : Bool) (bs s : List Char) : "文字の並び{s}が、数字の並びを文字{bs}で順に区切ったものかどうか（最後に小数点を許すかどうかは{d}）" := Adapter.splitDigits d bs s
+reading_phrase settingsIntervalText (u v : String) (s : List Char) : "文字の並び{s}が、部分{u}から{v}までの時間の長さかどうか" := Adapter.intervalText u v s
+reading_phrase settingsIsComputed (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}の値が、計算しないと分からないかどうか" := Adapter.isComputed ps
+reading_phrase settingsOptionTakesOf (n s : String) : "文字列{s}が、設定{n}の受け付ける種類の値かどうか（計算しないと分からなければ、なし）" := Adapter.optionTakes n s
+reading_phrase settingsComputedPremises (l n s : String) : "場所{l}に書かれた設定{n}の値{s}を計算しないときに、外部で確認する事実の一覧" := Adapter.computedPremises l n s
+reading_phrase settingsOptionTakes (k : Adapter.OptionKind) (s : String) : "文字列{s}が、{k}を表す書き方かどうか（計算しないと分からなければ、なし）"
   note "NULL は、どの種類でもよい。BigQuery は、NULL を書いた設定を無視する。" := Adapter.OptionKind.takes k s
 reading_noun settingsOptionKinds : "OPTIONS の設定の名前と、それが受け付ける値の種類の表" := Adapter.optionKinds
 reading_noun settingsReservedWords : "GoogleSQL の予約語の一覧" := Adapter.reservedWords
 reading_phrase settingsBareName (s : String) : "文字列{s}が、引用符の無い 1 つの名前だけかどうか" := Adapter.bareName s
 reading_noun settingsBareNamed : "引用符の無い名前を書いてよい設定の一覧" := Adapter.bareNamed
-reading_phrase settingsBareNamePremise (s : String) : "friendly_name に引用符の無い名前{s}を書いたときに、外部で確認する事実の文" := Adapter.bareNamePremise s
 reading_phrase settingsTooLong (c : Bool) (s : String) : "説明の文{s}が、BigQuery の許す長さを超えるかどうか（列の説明かどうかは{c}）" := GoogleSql.descriptionTooLong c s
 reading_phrase dataformDescriptionProblems (a : Adapter.Json) : "Dataform のアクション{a}の説明のうち、長すぎるものの理由の一覧" := Adapter.Dataform.descriptionProblems a
-reading_phrase settingsOptionFits (n s : String) : "文字列{s}が、OPTIONS の設定{n}の受け付ける値かどうか"
-  note "一つの値として読めて、設定の表にある名前なら、その種類の値であること。" := Adapter.optionFits n s
+reading_phrase settingsOptionFits (n s : String) : "文字列{s}が、OPTIONS の設定{n}に書いてよい値かどうか"
+  note "一つの値として読めて、その設定の受け付けない値だとは分からないこと。" := Adapter.optionFits n s
 reading_phrase settingsRangeProblem (a b i : Int) : "始まり{a}、終わり{b}、幅{i}の整数の範囲による分割を、BigQuery がどの実行でも受け付けない理由（受け付けうるならなし）" := GoogleSql.rangeProblem a b i
 reading_phrase settingsRangeTextProblem (a b i : String) : "文字列{a}、{b}、{i}を始まり、終わり、幅とする整数の範囲を、BigQuery がどの実行でも受け付けない理由（受け付けうるならなし）" := Adapter.rangeTextProblem a b i
 reading_phrase settingsQuotedOnce (q : Char) (s : String) : "引用符{q}の間にそのまま書いた{s}が、1 つの文字列になるかどうか" := Adapter.quotedOnce q s
@@ -309,7 +317,9 @@ reading_phrase settingsNameText (s : String) : "文字列{s}が、列かテー�
 reading_phrase settingsReferenceText (s : String) : "文字列{s}が、テーブルの名前と、括弧の中の列の名前の並びかどうか" := Adapter.referenceText s
 reading_phrase dataformWrittenTexts (t : Adapter.Json) : "Dataform の増分テーブル{t}の宣言のうち、更新の文にそのまま書き入れる文字列の一覧" := Adapter.Dataform.writtenTexts t
 reading_phrase dataformPlainProblems (t : Adapter.Json) : "Dataform のテーブル{t}の、パーティションの期限と絞り込みの必須化のうち、数や真偽値でないものの一覧" := Adapter.Dataform.plainProblems t
-reading_phrase dbtIsWhole (v : Adapter.Json) : "値{v}が、0 以上の整数か、それだけを書いた文字列かどうか" := Adapter.Dbt.isWhole v
+reading_phrase dbtIsWhole (v : Adapter.Json) : "値{v}が、1 以上の整数か、それだけを書いた文字列かどうか" := Adapter.Dbt.isWhole v
+reading_phrase dbtIsDuration (v : Adapter.Json) : "値{v}が、dbt の計算できる 0 より大きい時間の数か、読み飛ばす値かどうか" := Adapter.Dbt.isDuration v
+reading_phrase dbtOptionPremises (e : Adapter.Json) : "dbt の要素{e}の OPTIONS に、計算しないと分からない値が書かれているときに、外部で確認する事実の一覧" := Adapter.Dbt.optionPremises e
 reading_phrase dbtIsPositive (v : Adapter.Json) : "値{v}が、0 より大きい数か、それだけを書いた文字列かどうか" := Adapter.Dbt.isPositive v
 reading_phrase dbtIsTruth (v : Adapter.Json) : "値{v}が、真偽値か、それだけを書いた文字列かどうか" := Adapter.Dbt.isTruth v
 reading_phrase settingsTypeRest (n : Nat) (ps : List GoogleSql.Lex.Piece) : "開いている{n}個の括弧の後に、部分の並び{ps}が型の残りとして続くかどうか" := Adapter.typeRest n ps
@@ -318,7 +328,7 @@ reading_phrase dbtContractTextProblems (e : Adapter.Json) : "dbt のモデル{e}
 reading_noun dbtKeysReadElsewhere : "ほかの種類のノードで dbt が読むキーの一覧" := Adapter.Dbt.keysReadElsewhere
 reading_noun dbtElsewhereKeyPremise : "ほかの種類のノードで読まれるキーについて確認を求める文" := Adapter.Dbt.elsewhereKeyPremise
 reading_phrase dbtUnknownKeyPremise (k : String) : "表に無いキー{k}について確認を求める文" := Adapter.Dbt.unknownKeyPremise k
-reading_noun dbtOptionShapes : "dbt が OPTIONS の中にそのまま書く設定と、その形の表" := Adapter.Dbt.optionShapes
+reading_phrase dbtOptionShapes (e : Adapter.Json) : "dbt が要素{e}について OPTIONS の中にそのまま書く設定と、その形の表" := Adapter.Dbt.optionShapes e
 reading_phrase dbtOptionProblems (e : Adapter.Json) : "dbt の要素{e}の、OPTIONS の中にそのまま書かれる設定のうち、決まった形でないものの一覧" := Adapter.Dbt.optionProblems e
 reading_phrase dbtWrittenTexts (e : Adapter.Json) : "dbt のモデル{e}の宣言のうち、文にそのまま書き入れる文字列の一覧" := Adapter.Dbt.writtenTexts e
 reading_phrase dataformOptionProblems (options : Adapter.Json) : "additionalOptions の内容{options}のうち、1 つの値として読めないものの一覧" := Adapter.Dataform.optionProblems options

@@ -251,9 +251,8 @@ theorem passOver_assumed {s : Scope} {what name : String} {notes : List String} 
 
 変数:
 * `s` — 文の前に見えるもの
-* `c` — CREATE TABLE の文。例: `CREATE TABLE p.d.t COPY p.d.s OPTIONS (require_partition_filter = TRUE)`
-* `r` — 残る文と、その後に見えるもの
-* `os` — 文に書かれた設定 -/
+* `c` — CREATE TABLE の文と、そこに書かれた設定。例: `CREATE TABLE p.d.t COPY p.d.s OPTIONS (require_partition_filter = TRUE)`
+* `r` — 残る文と、その後に見えるもの -/
 theorem created_needs {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r) (hn : s.table? c.name = none ∨ c.mode ≠ "CREATE_IF_NOT_EXISTS") :
     ∃ t, r.2.table? c.name = some t ∧ splitReasons c.1.2.1 t.laid = [] ∧ ∀ source, t.laid.1.1 = [] → t.laid.2 = some source →
       (demandsFilter c.1.2.1 = true → (source, true, [.split false]) ∈ r.2.assumed) ∧ (agesPartitions c.1.2.1 = true → (source, true, [.split true]) ∈ r.2.assumed) := by

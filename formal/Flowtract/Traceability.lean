@@ -1076,7 +1076,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Adapter.premise_listed, ``Flowtract.Adapter.Dataform.premise_warned, ``Flowtract.Adapter.Dataform.action_premise_warned, ``Flowtract.Adapter.Dataform.filter_reader_warned, ``Flowtract.Adapter.Dbt.premise_warned] },
       { title := "公式文書と、渡された SQL と設定から決まることは、外部で確認する前提にしない。確認を求めるのは、テーブルの列の丸め方がどこにも書かれていないときと、文字列の列を持つテーブルを作るデータセットの既定の照合順序である",
         description := {
-          summary := "列かテーブルに書かれた丸め方は、文の意味に入る。分割とクラスタ化の列の名前と型は、テーブルを作るどの文の結果とも比べ、合わなければ断る。テーブルが絞り込みを要求するときは、それを読むノードの文が分割の列で絞っていれば、確認を求めない。データセットの設定は、成果物に書かれていないので、確認を求める。変換の答えは、全件更新の指定についての確認を、依存閉包にそれが当たるノードがあるときだけ、宣言した分割の期限についての確認を、閉包のノードか入力の表に宣言があるとき、閉包の操作の文が期限を設定するとき、閉包に操作があり、プロジェクトのどれかの表に期限の宣言があるときに求める。"
+          summary := "列かテーブルに書かれた丸め方は、文の意味に入る。分割とクラスタ化の列の名前と型は、テーブルを作るどの文の結果とも比べ、合わなければ断る。テーブルが絞り込みを要求するときは、それを読むノードの文が分割の列で絞っていれば、確認を求めず、条件が 1 つも無いまま読んでいれば断る（ビューは、条件を読み手に任せられるので断らない）。dbt の強制される契約と、クエリの列の数、名前、型が違うと分かるものも断る。データセットの設定は、成果物に書かれていないので、確認を求める。変換の答えは、全件更新の指定についての確認を、依存閉包にそれが当たるノードがあるときだけ、宣言した分割の期限についての確認を、閉包のノードか入力の表に宣言があるとき、閉包の操作の文が期限を設定するとき、閉包に操作があり、プロジェクトのどれかの表に期限の宣言があるときに求める。"
           scene := some {
             who := "証明の結果に付いた前提を、実際の環境で確かめる人"
             situation := "列には丸め方を書いてあり、分割の列も SQL を読めば分かる"
@@ -1627,7 +1627,8 @@ def requirements : List Entry := [
             { what := "CREATE OR REPLACE TABLE で作り直すテーブルと同じ名前のものが前から在れば、同じ分割とクラスタ化のテーブルであること"
               how := "その名前のものの種類と、分割とクラスタ化の設定を、文と見比べる" }]
           technical := [.list [
-            "前後の文が書くほかのテーブルは、閉包のどの処理の名前でもない。ほかのノードは、それを使わないか、それを書き、そのときは、どちらのノードも、テーブルの新しい内容をどの文にも渡さない（step_beside）。",
+            "前後の文が書くほかのテーブルは、閉包のどの処理の名前でもない。ほかのノードは、それを使わないか、それを書くか作る。書くか作るなら、どちらのノードも、テーブルの新しい内容をどの文にも渡さないか、どちらかが、それを変えも読みもしない（step_beside）。後の場合は、CREATE TABLE IF NOT EXISTS だけを送るノードで、テーブルが実行の前から在り、宣言の列を持つことは、そのノードについての前提の文が、いつも述べる（step_there）。",
+            "最初の文の前から在るとするテーブルは、更新のときのノード自身のテーブルと、文が書く宣言されたほかのテーブルだけである。後者が在ることと、その列と制限は、文が行を読むかどうかによらず、外部で確認する前提に載る（step_there）。行を変える文の対象は、文の前に見えるテーブルに限る（target_there）。",
             "書いたノードの文が、書いた後の内容を読むか、条件が成り立たなければ、ほかの文の読んだ内容を残すなら、成果物のほかのどの要素の SQL の文字列にも、読まれるだけとは分からない所に、その名前は無い。文の種類や、繰り返しや手続きの中にあるかは問わない（writes_named）。ノードとして読まない要素、Python のモデル、プロジェクトのフックも調べる。実行するもののすべては分からない要素、手続きを呼ぶ要素、実行時に文を作る要素の名前は、前提に挙げる（step_alone）。文字列から見つけられない書き込みと、プロジェクトの外の書き込みは、外部で確認する前提にし、その前提は必ず報告に載る（step_said）。そのテーブルだけは、書く前に読むどの文も、同じ内容を見つけるとする（step_steady）。名前の前後の語から読まれるだけだと分かるとしている所（onlyRead）が、BigQuery で本当にそうであることは、信頼の境界である。",
             "そのテーブルを作らないどの処理もそれを読まなければ、どちらの実行も成功するとき、対象の行は、実行の前にそのテーブルに何があったかによらない（run_aside）。",
             "ほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものとして扱う。テーブルそのものの行を変える文は残らず（onCopies_untouched）、写しに対する文には、テーブルに対する文に許される結果が、ちょうど許される（Command.copy_ev）。これは文 1 つについての定理で、写しに替えた文の並びの全体が、書かれた並びと同じ結果を許すことは、定理になっていない。",
@@ -1635,7 +1636,7 @@ def requirements : List Entry := [
           scope := "名前が project.dataset.table の形で書かれ、ノード、途中のテーブル、dbt の seed のどれとも違うテーブルに限る。書く前の内容が要るときは、スキーマの宣言が要る。配列を含む列、値の意味を持たない型の列、NOT NULL の項目を持つ STRUCT の列、疑似列があれば、断る。ビューの前後の文が書くものも断る。終わりに、宣言した列、制限、既定の値のまま残らないものも断る。INSERT が値を与えない列は、NULL になるものとして扱い、既定の値が無いことを前提に挙げる。その列が NOT NULL なら、値を書くよう求めて断る。ほかの要素も書くテーブルを、CREATE OR REPLACE TABLE で作り直してから読むものと、ほかの要素が違う分割とクラスタ化で作り直すものも断る。"
           limits := "書いたノード自身の後の文がそのテーブルを読んで対象を変えるときは、対象の行はその内容による。run_aside は、そのような処理が無いことを前提とし、エラーについては述べない。その前提が、受け付けた変換のモデルで成り立つことは、1 つの定理にはなっていない。書いた後のテーブルの行は、要件の対象にできない。"
           trust := "依存閉包の外のものが、実行の間にそのテーブルの列や種類を変えないこと。書いた後の内容を後の文が読むテーブルでは、行も変えないこと。作り直すテーブルと同じ名前のものが、置き換えられるものであること。" },
-        statements := [``Flowtract.Translate.step_beside, ``Flowtract.Translate.step_alone, ``Flowtract.Adapter.Writer.writes_named, ``Flowtract.Translate.step_said, ``Flowtract.Translate.step_steady, ``Flowtract.GoogleSql.Tree.onCopies_untouched, ``Flowtract.GoogleSql.Tree.Command.copy_ev, ``Flowtract.GoogleSql.Core.Closure.run_aside, ``Flowtract.Translate.step_statements] },
+        statements := [``Flowtract.Translate.step_beside, ``Flowtract.Translate.step_there, ``Flowtract.Translate.target_there, ``Flowtract.Translate.step_alone, ``Flowtract.Adapter.Writer.writes_named, ``Flowtract.Translate.step_said, ``Flowtract.Translate.step_steady, ``Flowtract.GoogleSql.Tree.onCopies_untouched, ``Flowtract.GoogleSql.Tree.Command.copy_ev, ``Flowtract.GoogleSql.Core.Closure.run_aside, ``Flowtract.Translate.step_statements] },
       { title := "解析器の答えを使う前の判定と、解析器への最初の依頼は、渡された答えによって変わらない",
         description := {
           summary := "成果物の読み取り、解析器とランタイムの照合、スキーマと契約の宣言、論理ビューに更新か NULL を許さない列の宣言があるかの判定と、最初に解析器へ尋ねる内容は、解析器が何を答えても同じである。"

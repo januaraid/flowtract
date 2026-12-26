@@ -161,7 +161,7 @@ def fixed : List (String × String) :=
     (Translate.stateAfterWriteText,
      "これは、SQL から分かるかぎり、同じ実行のより前の文が書いた後のテーブルに、文が見つける行についての前提である。書いたのは、同じノードの文か、このノードが待つほかのノードの文か、どのモデルよりも先に動くフックである。書かれたばかりの行は、ふつう、そのときそこに在る。それを無いとする前提は、実際には成り立たず、それを使う証明は、実際の実行について何も述べない。Flowtract は、このことを見つけられない。ほかの者も同じテーブルに書き、間に行を消すこともあるので、どんな行が見つかってもよいとし、前提を、実行が書いた行とは比べない。この結果を使うどの実行の、その時点でも、成り立つ必要がある。"),
     (Translate.statePerhapsWrittenText,
-     "これは、プロジェクトのほかの要素も書くか、書くのとは区別できない所で名指しするテーブルに、文が見つける行についての前提である。その要素は、依存閉包の中のものも、外のものもある。同じ実行で、その要素がもう書いた後かどうかは、Flowtract には分からない。ノードの間の宣言された依存からは、決まらない（アサーションやテストを通る順序は見ていない。シードは、どの実行にも含まれるわけではない）。前提は、どちらの場合にも、この結果を使うどの実行でも、成り立つ必要がある。その要素が書く行を無いとする前提は、その要素が先に動く実行では成り立たず、それを使う証明は、そのような実行について何も述べない。Flowtract は、前提を、実行が書いた行とは比べない。"),
+     "これは、プロジェクトのほかの要素も書くか、書くのとは区別できない所で名指しするか、成果物に見えないまま書きうるテーブルに、文が見つける行についての前提である（実行するもののすべては、成果物から分からない要素がある）。その要素は、依存閉包の中のものも、外のものもある。同じ実行で、その要素がもう書いた後かどうかは、Flowtract には分からない。ノードの間の宣言された依存からは、決まらない（アサーションやテストを通る順序は見ていない。シードは、どの実行にも含まれるわけではない）。前提は、どちらの場合にも、この結果を使うどの実行でも、成り立つ必要がある。その要素が書く行を無いとする前提は、その要素が先に動く実行では成り立たず、それを使う証明は、そのような実行について何も述べない。Flowtract は、前提を、実行が書いた行とは比べない。"),
     (Translate.statePastVersionText,
      "これは、実行の中で計算する時点で選ぶ、テーブルの過去の版（FOR SYSTEM_TIME AS OF）の行についての前提である。同じ実行のより前の文が、そのテーブルに書いているか、書いているかもしれない。書かれたばかりの行がその版に在るかどうかは、その時点による。CURRENT_TIMESTAMP() なら、ふつうは在り、実行より前の時点なら、無い。Flowtract は、これを決めない。版に在る行を無いとする前提は、実際には成り立たず、それを使う証明は、実際の実行について何も述べない。この結果を使うどの実行の、その版についても、成り立つ必要がある。"),
     (Translate.momentAssumptionText,
@@ -439,10 +439,15 @@ def expiryTemplate : Template where
   en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement, and every reader of the table, finds the table still there."]
   ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、ほかの誰が表を読むときにも、表がまだ在ること）を、外部で確認する。"]
 
-/-- 意味: 境目を数で書いていない整数の範囲で分割するテーブルについての前提（`GoogleSql.Tree.rangeNotes`）。入る名前は、テーブル。 -/
+/-- 意味: 境目を数で書いていない整数の範囲で分割するテーブルについての前提（`GoogleSql.Tree.rangeNotes`）。入る名前は、テーブルと、数で書かれていないもの。 -/
 def rangeTemplate : Template where
-  en := ["The table ", " is partitioned by ranges whose bounds are not written as numbers. Confirm outside that at every run the start, the end and the interval are not NULL, the interval is greater than 0, the end is greater than the start, and there are at most 10,000 ranges; otherwise BigQuery refuses the statement."]
-  ja := ["表 ", " は、境目を数で書いていない整数の範囲で分割される。どの実行でも、始まり・終わり・幅が NULL でなく、幅が 0 より大きく、終わりが始まりより大きく、範囲が 10,000 以下であることを、外部で確認する。そうでなければ、BigQuery は文を拒む。"]
+  en := ["The table ", " is partitioned by the ranges GENERATE_ARRAY(start, end, interval), in which these are not written as numbers: ", ". Confirm outside that at every run the start, the end and the interval are not NULL, the interval is greater than 0, the end is greater than the start, and there are at most 10,000 ranges; otherwise BigQuery refuses the statement."]
+  ja := ["表 ", " は、整数の範囲 GENERATE_ARRAY(start, end, interval) で分割され、そのうち数で書かれていないものは ", " である。どの実行でも、始まり・終わり・幅が NULL でなく、幅が 0 より大きく、終わりが始まりより大きく、範囲が 10,000 以下であることを、外部で確認する。そうでなければ、BigQuery は文を拒む。"]
+
+/-- 意味: 計算しないと分からない値を持つオプションについての前提（`GoogleSql.computedOption`）。入る名前は、オプションと、書かれた値。 -/
+def computedOptionTemplate : Template where
+  en := ["The value of the option ", " is ", ", which BigQuery computes when the statement runs. Confirm outside that this ends without an error and gives a value that the option takes; otherwise the statement fails."]
+  ja := ["オプション ", " の値は ", " で、文の実行のときに BigQuery が計算する。計算がエラーにならず、そのオプションが受け付ける値になることを、外部で確認する。そうでなければ、文は失敗する。"]
 
 /-- 意味: 行が期限で消えるテーブルがあるときの、反例の実行時の文脈（`Verify.Input.contextText`）。入る名前は、テーブルの一覧。 -/
 def expiredRowsTemplate : Template where
@@ -660,7 +665,7 @@ statement that is passed over, and that of a table that demands a partition filt
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
   schemaTemplates ++
-  [ existingSchemaTemplate, expiryTemplate, rangeTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate, takenOwnTemplate, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
+  [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate, takenOwnTemplate, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
     historyTemplate, filterTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of

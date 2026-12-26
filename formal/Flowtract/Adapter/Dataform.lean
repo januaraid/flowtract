@@ -298,7 +298,7 @@ def optionProblems (options : Json) : List (String × String) :=
             some ("longer than the 16,384 characters BigQuery allows for a description: bigquery.additionalOptions." ++ kv.1, kv.2.render)
           else none
         else if optionValue s then some ("not " ++ ((optionKinds.lookup kv.1).map (·.form)).getD "a value of the option" ++
-          " (Dataform writes the text into OPTIONS as it is, and BigQuery refuses the statement): bigquery.additionalOptions." ++ kv.1, kv.2.render)
+          " (Dataform writes the text into OPTIONS as it is; this value is refused by BigQuery, or its form is not read here): bigquery.additionalOptions." ++ kv.1, kv.2.render)
         else some ("not a plain value: bigquery.additionalOptions." ++ kv.1, kv.2.render)
     | none => some ("not a text: bigquery.additionalOptions." ++ kv.1, kv.2.render)
 
@@ -739,7 +739,7 @@ def filterProblems (t : Json) : List (String × String) :=
     | _ => []
   else []
 
-/-- 意味: 一つのジョブに付けられる名札の数の上限（BigQuery）。 -/
+/-- 意味: 一つのジョブか、一つのテーブルに付けられる名札の数の上限（BigQuery）。 -/
 def jobLabelLimit : Nat := 64
 
 /-- 意味: アクションのテーブルと列の説明のうち、BigQuery が許す長さを超えるもの。ツールは、作成の後に API で付け、付けられなければアクションは失敗になる。 -/
@@ -756,9 +756,10 @@ def descriptionProblems (a : Json) : List (String × String) :=
 def labelProblems (a : Json) : List (String × String) :=
   descriptionProblems a ++
   let labels (key : String) := (((a.get? "actionDescriptor").bind (·.get? key)).getD (.obj [])).fields
-  let sent := if (labels "jobLabels").isEmpty then labels "bigqueryLabels" else labels "jobLabels"
-  (if sent.length ≤ jobLabelLimit then []
-  else [("more labels on a job than the 64 BigQuery allows (actionDescriptor)", toString sent.length)]) ++
+  (if (labels "bigqueryLabels").length ≤ jobLabelLimit then []
+  else [("more labels on a table, or on a job, than the 64 BigQuery allows (actionDescriptor.bigqueryLabels)", toString (labels "bigqueryLabels").length)]) ++
+  (if (labels "jobLabels").length ≤ jobLabelLimit then []
+  else [("more labels on a job than the 64 BigQuery allows (actionDescriptor.jobLabels)", toString (labels "jobLabels").length)]) ++
   ((labels "bigqueryLabels").filter fun kv => !(GoogleSql.labelText true kv.1 && kv.2.str?.any (GoogleSql.labelText false))).map fun kv =>
     ("a label (bigquery.labels) that BigQuery does not allow, so that the action fails: " ++ GoogleSql.labelRule ++ ": " ++ kv.1, kv.2.render)
 
@@ -1353,7 +1354,7 @@ def materializedPremises (t : Json) : List (String × String) :=
 
 /-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
 def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t ++ materializedPremises t ++
-  (((((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "friendly_name")).toList.filter bareName).map fun s => ("bigquery.additionalOptions.friendly_name", bareNamePremise s))
+  (((bigqueryOf t).get? "additionalOptions").getD (.obj [])).fields.flatMap fun kv => (kv.2.str?).toList.flatMap (computedPremises ("bigquery.additionalOptions." ++ kv.1) kv.1)
 
 /-- 意味: 操作一つの設定が伴う、外で確認する事実の一覧。 -/
 def operationPremises (a : Json) : List (String × String) := actionPremises operationFields a
@@ -1504,6 +1505,10 @@ def running (es : List Json) : List Json := es.filter fun a => !((a.get? "disabl
 def unseenIn (fields : List Field) (texts : List String) (a : Json) : Bool :=
   !texts.any (!blankText ·) || isJit a || a.fields.any fun kv => (findField fields kv.1).isNone
 
+/-- 意味: アサーションのキーのうち、問い合わせのほかに何かを実行させるものでないと分かっているもの。 -/
+def assertionKeys : List String :=
+  ["target", "canonicalTarget", "query", "dependencyTargets", "disabled", "hermeticity", "fileName", "tags", "actionDescriptor", "parentAction"]
+
 /-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or is of a kind that changes nothing but what it makes itself.**
 The last are a table, a view and an assertion with a query and no unknown key (their query is a SELECT that the tool puts into its own statement), and a property graph.
 
@@ -1514,9 +1519,12 @@ def writers (j : Json) : List Writer :=
       { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t)
         hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t }) ++
     (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a }) ++
-    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a).map (fun a => { name := nameOf a, texts := [], hidden := true }) ++
+    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1).map (fun a => { name := nameOf a, texts := [], hidden := true }) ++
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
       (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true }
+
+/-- An assertion with a query runs nothing else; with a key that is not known, it is named. -/
+example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel
 
 /-- An operation compiled at run time, one with an unknown key and one without statements are not seen; an ordinary one is. -/
 example : (writers (.obj [("operations", .arr ([[("jitCode", .str "x")], [("queries", .arr [.str "select 1"]), ("later", .str "x")], [], [("queries", .arr [.str "select 1"])]].map .obj))])).map (·.hidden) =

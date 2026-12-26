@@ -1016,14 +1016,14 @@ def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : S
 def aloneText (unseen : List String) (w : String) : String :=
   "While this node runs, nobody else writes the table " ++ w ++ ": Flowtract takes it that every statement of the node which reads it finds the rows that were there before the node, with exactly what the node itself did to them until then. " ++
     "That is about every other writer: another run of this project at the same time, other projects and tools, and manual changes. " ++
-    "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, the name of the table was found nowhere but where it is only read. " ++
+    "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, the name of the table was found nowhere but where the table is only read, where the name is one of a column, or where the rows of the table stay as they are (GRANT or REVOKE, CREATE TABLE IF NOT EXISTS without a query). " ++
     "Macros are not read: SQL that a macro runs by itself while dbt renders a model (run_query, call statement) is not seen, so confirm that none of them writes the table. " ++
     (if unseen.isEmpty then "" else "Not all that these entries run can be seen in the artifact, so confirm it of each of them: " ++ ", ".intercalate unseen ++ ". ") ++
     "The account that runs the node also sees every row it wrote there with its real values: no row access policy and no data masking of the table hides them from it."
 
 /-- 意味: 前後の文が CREATE OR REPLACE TABLE で作り直すほかのテーブル `w` が、前から在れば、置き換えられるものであるという、外部で確認する前提の文。 -/
 def replaceableText (w : String) : String :=
-  "If there is something under the name " ++ w ++ " before the run, it is a table, and no view, with the partitioning and the clustering that the first statement replacing it writes. " ++
+  "If there is something under the name " ++ w ++ " when this node starts, whether it was there before the run or an earlier entry of the run made it, it is a table, and no view, with the partitioning and the clustering that the first statement replacing it writes. " ++
     "BigQuery refuses to replace a table with one that is partitioned or clustered in another way, and the run fails."
 
 /-- 意味: 前後の文が行を変えるほかのテーブル `w` について、同時の変更のために失敗しないという、外部で確認する前提の文。`unseen` は、プロジェクトのほかの要素のうち、
@@ -1993,9 +1993,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       | ns => [(versionPremise, ns)]
 
     notAnalysed := f.static.tr.outside
-    sharedBy := p.done.flatMap fun d => (d.raw.sharedBy.filter fun x => d.raw.shared.contains x.table).map fun x =>
-      -- What a node of the closure writes is seen in its statements.
-      (d.raw.name, { x with perhaps := x.perhaps.filter (!f.static.tr.closure.contains ·) })
+    sharedBy := Adapter.writersBeside f.static.report.reading.writers f.static.content.nodes f.static.tr.closure
     fading := p.done.flatMap (·.fading)
     steady := p.done.flatMap fun d => d.raw.beside.filter fun w => d.raw.kind != .operation && (ofStatements d.source && relies d.raw.name d.source w) }
 
@@ -2395,13 +2393,23 @@ theorem kinds_sound {nodes : List RawNode} {done : List Done} (h : kindFault? no
 A statement around the query of a node can write a table that no node makes (`Adapter.RawNode.beside`), a log for example. The statements of that node see
 what it wrote, if no other entry of the project writes the table. If one does (`Adapter.RawNode.shared`), every statement that changes the table works on a copy of the rows found at that moment
 (`GoogleSql.Tree.onCopies`), and every reading of the table finds any rows of the declared columns. No other node may read the table without writing it, and several nodes of the closure
-may write it only if none leaves a content of its own to the statements after it: a statement that makes the table does. -/
+may write it only if none leaves a content of its own to the statements after it: a statement that makes the table does. One that does nothing but create the table where it is missing, and does not read it,
+stands beside every other one: that the table is there before the run, with the declared columns, is among the premises about the statements of every node that writes or creates it
+(`GoogleSql.Tree.ScopeTable.thereNotes`, `Translate.step_there`). It is no hypothesis of a goal, unless a statement reads rows of the table. -/
 
 /-- 意味: ノード `d` のどの場合のどの文も、テーブル `w` に行を加えるだけか、`w` を読まないこと。 -/
 def Done.onlyAppends (d : Done) (w : String) : Bool := addsOnly d.raw.name d.source w
 
 /-- 意味: ノード `d` のどの場合のどの文も、テーブル `w` の新しい内容を、後の文に渡さないこと。`w` の行を変える文は、写しだけを変える。 -/
 def Done.leavesOpen (d : Done) (w : String) : Bool := (versionsLeft d.raw.name d.source w).isEmpty
+
+/-- 意味: ノードの文が、テーブル `w` も、その写しも変えず、`w` を読まないこと。前後の文が `w` を名指しするなら、残るのは、在るテーブルをそのままにする `CREATE TABLE IF NOT EXISTS` だけである。 -/
+def CoreNode.leavesAlone (n : CoreNode) (w : String) : Bool :=
+  (versionsLeft n.name n.source w).isEmpty && (versionsLeft n.name n.source (GoogleSql.Tree.copyName w)).isEmpty && !n.uses w
+
+/-- 意味: ノード `d` の文が、テーブル `w` も、その写しも変えず、`w` を読まないこと（`CoreNode.leavesAlone`）。 -/
+def Done.leavesAlone (d : Done) (w : String) : Bool :=
+  (versionsLeft d.raw.name d.source w).isEmpty && (versionsLeft d.raw.name d.source (GoogleSql.Tree.copyName w)).isEmpty && !d.uses w
 
 /-- 意味: ノード `d` のどのスクリプトの後にも、テーブル `t` が、宣言された列と制限のまま残り、列に既定の値が付いていないこと。 -/
 def Done.keepsBeside (d : Done) (t : GoogleSql.Tree.ScopeTable) : Bool :=
@@ -2422,12 +2430,12 @@ def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
   match (all.flatMap fun e => e.tables.filter fun t => e.reads.contains t.table).find? (·.covers w) with
   | some t => some ("whose name matches the wildcard table " ++ t.table ++ ", which the pipeline reads")
   | none =>
-  match others.find? fun e => e.raw.beside.contains w && !(e.leavesOpen w && d.leavesOpen w) with
-  | some e => some ("which " ++ e.raw.name ++ " writes too; that is supported for INSERT, UPDATE, DELETE and MERGE, not where one of the nodes gives the table a new content (CREATE OR REPLACE TABLE, or a TRUNCATE TABLE that its later statements rely on). Make it once, outside these nodes, and declare it")
+  match others.find? fun e => e.raw.beside.contains w && !(e.leavesOpen w && d.leavesOpen w || d.leavesAlone w || e.leavesAlone w) with
+  | some e => some ("which " ++ e.raw.name ++ " writes or creates too. That is supported where both nodes only change its rows (INSERT, UPDATE, DELETE, MERGE), or where one of them does nothing with it but create it if it is missing (CREATE TABLE IF NOT EXISTS) and does not read it; it is not supported where one of them gives the table a new content (CREATE OR REPLACE TABLE, or a TRUNCATE TABLE that its later statements rely on). Make it once, outside these nodes, and declare it")
   | none =>
   if relies d.raw.name d.source w && d.raw.shared.contains w then
-    some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while other entries of the project write it too, or name it in a place that Flowtract cannot tell from a write: " ++
-      shownNames ((d.raw.sharedBy.filter (·.table == w)).flatMap (·.names)) ++ ". The rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it")
+    some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while other entries of the project write it too, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
+      shownNames (((d.raw.sharedBy.lookup w).getD []).filter (· != d.raw.name)) ++ ". The rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it")
   else if d.raw.unlike.contains w then
     some "which another entry of the project replaces with another partitioning or clustering: BigQuery refuses to replace a table with one that is partitioned or clustered in another way, so one of the two fails. Write the same PARTITION BY and CLUSTER BY in both"
   else match d.tables.find? (·.table == w) with
@@ -2445,7 +2453,6 @@ def besideFault? (done : List Done) : Option (String × String × String) :=
 /-- 題名: 前後の文が書くほかのテーブルは、パイプラインのどの処理の名前でもなく、それを書かないほかのノードは、読みも作りもしない
 
 変数:
-* `nodes` — プロジェクトのノード
 * `done` — 読み終えたノード
 * `d` — 前後に文を送るノード
 * `w` — その文が書くテーブル。例: `p.log.audit`
@@ -2473,16 +2480,18 @@ theorem besideFault_none {done : List Done} (h : besideFault? done = none) {d : 
         simp only [hb, Bool.not_false, Bool.and_true, Bool.not_eq_true] at h2 h3
         exact ⟨h3, h2⟩
 
-/-- **Of several nodes that write one table beside their own, none hands a content of it on.** Each statement that changes it works on a copy of its own.
+/-- **Of two nodes that name one table beside their own in what they write, none hands a content of it on, or one of them neither changes nor reads it.** In the first case each statement
+that changes it works on a copy of its own.
 
-題名: いくつものノードが同じほかのテーブルを書くときは、どのノードのどの文も、そのテーブルの新しい内容を、後の文に渡さない
+題名: 2 つのノードが同じほかのテーブルを書くか作るときは、どちらのどの文も、そのテーブルの新しい内容を後の文に渡さないか、どちらかは、それを変えも読みもしない
 
 変数:
 * `done` — 読み終えたノード
 * `d`、`e` — 同じテーブルを書く 2 つのノード
 * `w` — そのテーブル。例: `p.log.runs` -/
 theorem besideFault_open {done : List Done} (h : besideFault? done = none) {d e : Done} (hd : d ∈ done) (he : e ∈ done) (hne : e.raw.name ≠ d.raw.name)
-    {w : String} (hw : w ∈ d.raw.beside) (hw' : w ∈ e.raw.beside) : d.leavesOpen w = true ∧ e.leavesOpen w = true := by
+    {w : String} (hw : w ∈ d.raw.beside) (hw' : w ∈ e.raw.beside) :
+    (d.leavesOpen w = true ∧ e.leavesOpen w = true) ∨ d.leavesAlone w = true ∨ e.leavesAlone w = true := by
   have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) w hw
   rw [Option.map_eq_none_iff] at h1
   unfold besideText? at h1
@@ -2499,8 +2508,8 @@ theorem besideFault_open {done : List Done} (h : besideFault? done = none) {d e 
   · cases h1
   · rename_i h2
     have h2 := List.find?_eq_none.1 h2 e (List.mem_filter.2 ⟨he, by simpa using hne⟩)
-    simp only [List.contains_iff_mem.2 hw', Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at h2
-    exact ⟨h2.2, h2.1⟩
+    simp only [List.contains_iff_mem.2 hw', Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, Bool.or_eq_true] at h2
+    exact h2.elim (·.imp And.symm .inl) fun h => .inr (.inr h)
 
 /-- **A node that finds what it wrote beside its own table is the only entry of the project that writes it**, as far as the texts of the artifact show
 (`Adapter.looked_entries`). And no other entry replaces a table of this node with another layout.
@@ -2628,10 +2637,67 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
   exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
+/-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a read with no condition at all
+above it; where there is one that is not known to be such a condition, the premise stays (`filterSettled`). A view may leave the condition to its reader.
+
+意味: 絞り込みを要求するテーブルを、上に条件が 1 つも無いまま読むノードと、断る理由。無ければ「なし」。 -/
+def openFault? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => if d.raw.filterOn.isNone then none else
+    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView &&
+      [d.raw.name, GoogleSql.Core.after d.raw.name].any (x.source.readsOpen · (x.raw.name == d.raw.name))).map fun x =>
+        (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition at all, so that BigQuery refuses the query. "
+          ++ "Write a condition on the partitioning column" ++ (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " there")
+
+/-- 意味: 契約に書かれた型の、長さと桁数を除いた名前を、解析器の型の名前にしたもの。表に無い型（ARRAY、STRUCT など）では「なし」。 -/
+def contractType? (written : String) : Option String :=
+  [("INT64", "INT64"), ("INT", "INT64"), ("INTEGER", "INT64"), ("BIGINT", "INT64"), ("SMALLINT", "INT64"), ("TINYINT", "INT64"), ("BYTEINT", "INT64"), ("FLOAT64", "DOUBLE"),
+    ("STRING", "STRING"), ("BOOL", "BOOL"), ("BOOLEAN", "BOOL"), ("NUMERIC", "NUMERIC"), ("DECIMAL", "NUMERIC"), ("BIGNUMERIC", "BIGNUMERIC"), ("BIGDECIMAL", "BIGNUMERIC"),
+    ("DATE", "DATE"), ("DATETIME", "DATETIME"), ("TIME", "TIME"), ("TIMESTAMP", "TIMESTAMP"), ("BYTES", "BYTES"), ("JSON", "JSON"), ("GEOGRAPHY", "GEOGRAPHY"), ("INTERVAL", "INTERVAL")].lookup
+      (String.ofList ((written.toList.takeWhile (· != '(')).filter (!·.isWhitespace))).toUpper
+
+/-- 意味: 契約の列 `c` と、クエリの列の型 `t` が、違うと分かること。 -/
+def otherType (c : Adapter.ContractColumn) (t : GoogleSql.Tree.Ty) : Bool :=
+  match contractType? c.dataType with
+  | some k => t != .simple k
+  | none => false
+
+/-- 意味: 契約の列を選ぶ問い合わせに包まれたクエリ（`contractQuery`）の、選ぶ列の型と、クエリが上に渡す列の数。型を変えて書き込む段は、通り抜ける。 -/
+def wrapped? : GoogleSql.Tree.Scan → Option (List GoogleSql.Tree.Ty × Nat)
+  | .project h [] i => some (h.all.map (·.type), i.head.all.length)
+  | .project _ _ i => wrapped? i
+  | _ => none
+
+/-- dbt compares the number, the names (upper and lower case included) and the types of the columns before it creates anything, and stops where they differ. For a table the
+names are looked at in the text (`Adapter.Dbt.contractNameProblems`).
+
+意味: 名前 `n` のノード（`view` ならビュー）の、強制される契約 `cs` と、クエリの列が、違うと分かるとき、断る理由。ビューでは、列の名前、数、型を比べる。テーブルでは、テーブルを作る文から、数と型を比べる。 -/
+def contractText? (n : String) (view : Bool) (cs : List Adapter.ContractColumn) (x : GoogleSql.Tree.Stage) : Option String :=
+  let plain (n : String) := String.ofList (n.toList.filter (· != '`'))
+  let count (n : Nat) := "the query has " ++ toString n ++ " columns and the contract " ++ toString cs.length
+  let typed (c : Adapter.ContractColumn) := "the column " ++ plain c.name ++ " has another type in the query than in the contract (" ++ c.dataType ++ ")"
+  let built (ns : List GoogleSql.Tree.Scan) :=
+    -- the statement that creates the table selects the columns of the contract, in its order, from the query
+    let whys := ((ns.filterMap wrapped?).filter (·.1.length == cs.length)).map fun w =>
+      if cs.length < w.2 then some (count w.2) else ((cs.zip w.1).find? fun x => otherType x.1 x.2).map fun x => typed x.1
+    if whys.all (·.isSome) then whys.head?.join else none
+  let named (ns : List GoogleSql.Tree.Node) := (ns.filter fun w => w.name == n || w.name == GoogleSql.Core.after n).map (·.stmt.scan)
+  if cs.isEmpty then none else match x with
+  | .single _ s =>
+    if !view then built [s.scan] else
+    if s.output.length != cs.length then some (count s.output.length) else cs.findSome? fun c => match s.output.lookup (plain c.name) with
+      | none => some ("the query has no column with the name " ++ plain c.name ++ " (upper and lower case count)")
+      | some o => if otherType c o.type then some (typed c) else none
+  | .script ns _ | .update ns _ _ => built (named ns)
+  | .cached _ => none
+
+/-- 意味: 強制される契約と、クエリの列が違うと分かるノードと、断る理由。無ければ「なし」。 -/
+def contractFault? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => (contractText? d.raw.name (d.raw.kind == .view) d.raw.compared d.source).map fun why => (d.raw.name, "SQL", why ++ ": dbt compares them before it creates anything, and stops")
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  (((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (contractFault? done))
 
 /-! ### Readings of an input at different moments
 
@@ -2684,6 +2750,7 @@ def Delivered.waits (d : Delivered) (n : String) : List String :=
 def Delivered.around (d : Delivered) : ReadContext :=
   { waits := d.waits, lines := d.lines
     outside := fun n w => let xs := (d.sharedBy.filter fun x => x.1 == n && x.2.table == w).map (·.2); (xs.flatMap (·.before), xs.flatMap (·.perhaps))
+    unseen := fun n w => (d.sharedBy.filter fun x => x.1 == n && x.2.table == w).flatMap (·.2.unseen)
     others := fun w => ((d.sharedBy.filter (·.2.table == w)).flatMap (·.2.names)).eraseDups }
 
 /-- 意味: 証明目標に置く入力テーブルの名前が、どれも、渡された変換の入力テーブルを指すこと。 -/

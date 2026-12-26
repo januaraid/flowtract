@@ -1083,7 +1083,7 @@ def spanText (sql : String) (p : Nat × Nat) : V String :=
   | some s => .ok s
   | none => refuse (.inconsistent "script" "a place that is not in the text")
 
-/-- 意味: 書かれた型 `t` の中の型の名前（STRUCT の項目の名前は除く）で、BigQuery が `DECLARE` では受け付けない別名。無ければ「なし」。 -/
+/-- 意味: 書かれた型 `t` の中の型の名前（STRUCT の項目の名前は除く）で、BigQuery が `DECLARE` と手続きの引数では受け付けない別名。無ければ「なし」。 -/
 def undeclarable? (t : String) : Option Schema.TypeAlias := go (tokensSeen t.toList)
 where
   /-- A word before another word is the name of a field. -/
@@ -1096,11 +1096,11 @@ where
 #guard ["int", "`INTEGER`", "ARRAY<BIGINT>", "STRUCT<a STRING(3), b ARRAY<STRUCT<c INT>>>"].all (undeclarable? · |>.isSome) &&
   ["INT64", "DECIMAL(5, 2)", "boolean", "STRUCT<int STRING, `bigint` ARRAY<BOOL>>"].all (undeclarable? · |>.isNone)
 
-/-- 意味: `DECLARE` に書かれた型の文字列。BigQuery がそこでは受け付けない別名があれば断る。 -/
+/-- 意味: `DECLARE` か、手続きの引数に書かれた型の文字列。BigQuery がそこでは受け付けない別名があれば断る。 -/
 def declaredType (sql : String) (p : Nat × Nat) : V String := do
   let t ← spanText sql p
   match undeclarable? t with
-  | some a => refuse (.value "script" "DECLARE" ("the type " ++ a.name ++ ", which BigQuery does not find in a DECLARE (it does in a CAST or for a column)") a.type.name)
+  | some a => refuse (.value "script" "DECLARE" ("the type " ++ a.name ++ ", which BigQuery does not find in a DECLARE or for a parameter of a procedure (it does in a CAST or for a column)") a.type.name)
   | none => .ok t
 
 /-- 意味: FOR の行の値を、SQL として書いたもの。 -/
@@ -1622,7 +1622,7 @@ def paramPieces (sql : String) (kept : List String) (d : Nat) (hides : List Stri
     let key := variableKey p.name
     if (known.lookup key).isSome then
       refuse (.value "script" "CALL" ("a procedure whose parameter " ++ p.name ++ " has the name of an earlier parameter") "another name")
-    let t ← spanText sql p.type
+    let t ← declaredType sql p.type
     let value := if p.mode = .out then "CAST(NULL AS " ++ t ++ ")" else valueText (some t) e ++ measuredText e
     let again := kept.contains key
     let r ← paramPieces sql kept d (if again then hides else key :: hides) ((key, some t) :: known) rest

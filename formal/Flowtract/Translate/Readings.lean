@@ -126,11 +126,12 @@ def changesTable (n : String) (s : Tree.Stage) (t : String) : Bool := (s.every n
 /-- **What a pipeline is told about a run besides its statements.** It only explains readings.
 
 意味: 読み取りを説明するのに使う、文の並びのほかの事実。`waits` は、ノードが待つ、閉包のほかのノード。`lines` は、ノードと場合とテーブルについての、そのテーブルを書く文の最初の行の並び。
-`outside` は、ノードとテーブルについての、閉包の外の要素で、そのテーブルを書くもののうち、ノードより先に動くものと、先かどうかが分からないもの。`others` は、閉包のノードが書くテーブルを、ほかに書くか、書くのとは区別できない所で名指しする要素。 -/
+`outside` は、ノードとテーブルについての、閉包の外の要素で、そのテーブルを書くもののうち、ノードより先に動くものと、先かどうかが分からないもの。`unseen` は、実行するもののすべては成果物から分からず、先に書いたかもしれないもの。`others` は、閉包のノードが書くテーブルを、ほかに書くか、書くのとは区別できない所で名指しする要素。 -/
 structure ReadContext where
   waits : String → List String := fun _ => []
   lines : String → Nat → String → List String := fun _ _ _ => []
   outside : String → String → List String × List String := fun _ _ => ([], [])
+  unseen : String → String → List String := fun _ _ => []
   others : String → List String := fun _ => []
 
 /-- 意味: ノード `n` が `t` を読むとき、同じ実行で、その前に `t` に書いているほかのノードと、それより先かどうかが分からないまま書くもの。`around` にある、閉包の外の要素も数える。対象のビューを実行の後に
@@ -146,13 +147,14 @@ def writtenByOthers (around : ReadContext) (es : Tree.Stages) (n t : String) : L
 def nodeReads (around : ReadContext) (es : Tree.Stages) (target : String) (all : List Reading) (t : String) : List NodeReads :=
   es.filterMap fun e =>
     let others := writtenByOthers around es e.1 t
+    let unseen := if e.1 == GoogleSql.Tree.readerName then [] else around.unseen e.1 (GoogleSql.Tree.current t)
     let r : NodeReads := ⟨wordOf es target e.1, (e.2.branches e.1).map fun b => (caseWord b.1, ((all.filter fun x => x.stage == e.1 && x.branch == b.1 && x.reach.contains t).map fun x =>
-      if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, "", ⟨false, others.1, others.2⟩⟩ else
+      if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, "", ⟨false, others.1, others.2, []⟩⟩ else
       let w := copiedFrom (writtenTable e.1 x.node)
       let placesOf (w : String) := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && copiedFrom (writtenTable e.1 y.node) == w).map (·.place)).eraseDups
       let places := placesOf w
       let ls := around.lines e.1 b.1 w
-      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", ⟨(placesOf (GoogleSql.Tree.current t)).any (· < x.place), others.1, others.2⟩⟩).eraseDups)⟩
+      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", ⟨(placesOf (GoogleSql.Tree.current t)).any (· < x.place), others.1, others.2, unseen⟩⟩).eraseDups)⟩
     if r.reads then some r else none
 
 /-- **What may be another content for every statement**: an input, unless it is a version of a table at one fixed moment.
@@ -184,11 +186,14 @@ def namedReaders (steady inputs : List String) (es : Tree.Stages) (target : Stri
         (views.filter (x.reach.contains ·.1)).filterMap fun v =>
           if long then some (v.1, v.1 ++ "@" ++ Tree.statementOf x.node.name ++ "#" ++ toString x.branch) else (labelOf es target v.2 x).map fun l => (v.1, v.1 ++ "@" ++ l) }
 
-/-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` がビューなら、それを実行の後に読む者の読み取りも並べる。 -/
+/-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` がビューなら、それを実行の後に読む者の読み取りも並べる。
+`steady` の入力には名前を付けないが、その内容（ノード自身が書く前のもの）を、ほかの要素が同じ実行で先に書いたかもしれないことは、`written` に残す。 -/
 def namesOf (around : ReadContext) (steady inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
   let es := es.withReader target
   let all := allReadings es
-  inputs.map fun t => if varies steady inputs t then { inputNames t (nodeReads around es target all t) with others := around.others t } else ⟨t, [t], [], [], [], []⟩
+  inputs.map fun t =>
+    if varies steady inputs t then { inputNames t (nodeReads around es target all t) with others := around.others t } else
+      ⟨t, [t], [], [], if steady.contains t then (inputNames t (nodeReads around es target all t)).written.map fun x => (t, x.2.1, { x.2.2 with own := false }) else [], []⟩
 
 /-- 意味: 変換の入力 `t` を読む文を、ノードごとにまとめたもの。対象がビューなら、それを実行の後に読む者も 1 つに数える。 -/
 def inputReaders (around : ReadContext) (es : Tree.Stages) (target t : String) : List NodeReads :=

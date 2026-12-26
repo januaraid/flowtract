@@ -101,6 +101,8 @@ reading_phrase pcWriterUnclear (x : Adapter.Writer) : "{x}の実行するもの�
 reading_phrase pcChangesCopy (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の写しの行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesCopy n s w
 reading_phrase pcOfStatements (s : Tree.Stage) : "{s}が、文の並びかどうか" := Translate.ofStatements s
 reading_phrase pcSaid (d : Translate.Done) : "{d}の前後の文が書くほかのテーブルについて外で確認することが、その記録にある（操作のほかの、文の並びを送るノードについて言う）" := d.Said
+reading_phrase pcDoneAlone (d : Translate.Done) (w : String) : "{d}の文が、テーブル{w}もその写しも変えず、読みもしないかどうか" := d.leavesAlone w
+reading_phrase pcNodeAlone (n : Translate.CoreNode) (w : String) : "{n}の文が、テーブル{w}もその写しも変えず、読みもしないかどうか" := n.leavesAlone w
 reading_phrase pcLeavesOpen (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}の新しい内容を、後の文に渡さないかどうか" note "ほかの要素も書くテーブルの行を変える文は、写しだけを変える。" := d.leavesOpen w
 reading_phrase pcExpiringCopies (ws : List String) (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行（{ws}のテーブルの写しにも、同じ期限があるとする）" := Translate.expiringCopies ws ts
 reading_phrase pcScriptShared (w : Translate.Script) : "{w}が行を変えるテーブルのうち、プロジェクトのほかの要素も書くもの" := w.shared

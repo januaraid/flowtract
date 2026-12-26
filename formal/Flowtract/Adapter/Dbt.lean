@@ -870,9 +870,9 @@ def configFields (k : NodeKind) : List Field :=
           "The account that runs the pipeline may change the access list of the other dataset." else .noEffect
       why := if k = .view ∨ k = .materializedView then "changes the access list of another dataset; the rows are unchanged"
         else "not used: the model is no view" },
-    { key := "kms_key_name", cls := .premise [.null]
+    { key := "kms_key_name", cls := if k = .view then .noEffect else .premise [.null]
         "The account that runs the pipeline may use the encryption key."
-      why := "the rows are unchanged; without access to the key the job fails" },
+      why := if k = .view then "not sent: the model is a view" else "the rows are unchanged; without access to the key the job fails" },
     { key := "job_execution_timeout_seconds", cls := .premise [.null]
         "The jobs of the model end within the configured time."
       why := "a job that takes longer fails" },
@@ -1816,11 +1816,20 @@ def isPositive : Json → Bool
   | .num s | .str s => positiveText s
   | _ => false
 
-/-- `INTERVAL x HOUR` in `TIMESTAMP_ADD` takes a whole number.
+/-- `INTERVAL x HOUR` in `TIMESTAMP_ADD` takes a whole number. With 0 BigQuery creates the table, and it is gone at once (2026-12-26).
 
-意味: 0 以上の整数か、それだけを書いた文字列であること。例: `24`。`1.5` は違う。 -/
+意味: 1 以上の整数か、それだけを書いた文字列であること。例: `24`。`1.5` と `0` は違う。 -/
 def isWhole : Json → Bool
-  | .num s | .str s => s ≠ "" && s.toList.all (·.isDigit)
+  | .num s | .str s => countWord s
+  | _ => false
+
+/-- For a materialized view dbt computes the time itself (`timedelta(hours=…)`), which fails for a text; it passes 0, `false` and the empty text over.
+
+意味: 値が、dbt がマテリアライズドビューの期限を計算できる 0 より大きい数か、読み飛ばすもの（0、`false`、空の文字列）であること。 -/
+def isDuration : Json → Bool
+  | .num s => positiveText s || !(s.toList.any fun c => c.isDigit && c != '0')
+  | .str s => s == ""
+  | .bool b => !b
   | _ => false
 
 /-- 意味: 真偽値か、それだけを書いた文字列であること。 -/
@@ -1830,22 +1839,33 @@ def isTruth : Json → Bool
   | _ => false
 
 /-- dbt writes these values between `OPTIONS(` and `)` as they are, `kms_key_name` between single quotation marks. Labels, tags and descriptions are left out here: dbt writes
-them as texts with escapes of its own.
+them as texts with escapes of its own. Which kind sends which option: `get_common_options`, `get_table_options`, `get_view_options` and `BigQueryOptionsConfig` of dbt-bigquery 1.12.5.
 
-意味: dbt が `OPTIONS` の中にそのまま書く設定の表。設定の名前、値がその形であるか、形の説明。 -/
-def optionShapes : List (String × (Json → Bool) × String) :=
-  [ ("hours_to_expiration", isWhole, "a whole number of hours, written with digits only"),
-    ("refresh_interval_minutes", isPositive, "a number greater than 0"),
-    ("require_partition_filter", isTruth, "true or false"),
-    ("enable_change_history", isTruth, "true or false"),
-    ("enable_refresh", isTruth, "true or false"),
-    ("kms_key_name", fun v => (v.str?).any (quotedOnce '\''), "one text without quotation marks and backslashes"),
-    ("max_staleness", fun v => (v.str?).any (optionFits "max_staleness"), OptionKind.interval.form),
-    ("expiration_timestamp", fun v => (v.str?).any (optionFits "expiration_timestamp"), OptionKind.instant.form) ]
+意味: 要素 `e` について、dbt が `OPTIONS` の中にそのまま書く設定の表。設定の名前、値がその形であるか、形の説明。種類ごとに、dbt が送る設定だけを挙げる。ビューでは期限だけ、マテリアライズドビュー
+だけのものは、そこでだけである。`enable_refresh` が偽なら、dbt は更新の間隔と `max_staleness` を送らない。絞り込みの必須化は、`partition_by` があるときだけ送る。 -/
+def optionShapes (e : Json) : List (String × (Json → Bool) × String) :=
+  let key : String × (Json → Bool) × String :=
+    ("kms_key_name", fun v => (v.str?).any fun s => quotedOnce '\'' s && GoogleSql.keyText s, "the name of a key, such as projects/p/locations/l/keyRings/r/cryptoKeys/k, without quotation marks and backslashes")
+  let written (k : String) := !(((configOf e).get? k).getD .null).isNull
+  if kindOf e == .view then [("hours_to_expiration", isWhole, "a whole number of hours greater than 0, written with digits only")]
+  else if kindOf e == .materializedView then
+    [("hours_to_expiration", isDuration, "a number of hours greater than 0, without quotation marks: dbt computes with it"), key, ("enable_refresh", isTruth, "true or false")] ++
+      (if ((configOf e).get? "enable_refresh").any (fun v => v.bool? == some false || (v.str?).any (·.toLower == "false")) then [] else
+        [("refresh_interval_minutes", isPositive, "a number greater than 0"),
+          ("max_staleness", fun v => (v.str?).any (optionFits "max_staleness"), OptionKind.interval.form)]) ++
+      [("expiration_timestamp", fun v => (v.str?).any (optionFits "expiration_timestamp"), OptionKind.instant.form)]
+  else
+    [("hours_to_expiration", isWhole, "a whole number of hours greater than 0, written with digits only"), key, ("enable_change_history", isTruth, "true or false")] ++
+      if written "partition_by" then [("require_partition_filter", isTruth, "true or false")] else []
+
+/-- 意味: `optionShapes` の設定のうち、Flowtract が計算しない値が書かれているものについて、外で確認する事実。 -/
+def optionPremises (e : Json) : List (String × String) :=
+  (optionShapes e).flatMap fun x => if ["max_staleness", "expiration_timestamp"].contains x.1 then
+    ((configOf e).getStr? x.1).toList.flatMap (computedPremises ("config." ++ x.1) x.1) else []
 
 /-- 意味: dbt が `OPTIONS` の中にそのまま書く設定のうち、決まった形でないもの。 -/
 def optionProblems (e : Json) : List (String × String) :=
-  optionShapes.filterMap fun x =>
+  (optionShapes e).filterMap fun x =>
     match (configOf e).get? x.1 with
     | none | some .null => none
     | some v => if x.2.1 v then none else some ("config." ++ x.1 ++ " is not " ++ x.2.2, v.render)
@@ -1921,14 +1941,25 @@ def contractTextProblems (e : Json) : List (String × String) :=
   ((contractOf e).filter (!nameText ·.name)).map (fun c => ("the name of a column of an enforced contract is not a name", Json.quote c.name)) ++
   ((contractOf e).filter (!typeText ·.dataType)).map fun c => ("the data_type of a column of an enforced contract is not one type: columns." ++ c.name, Json.quote c.dataType)
 
+/-- dbt compares the names letter by letter, and a column of a query has the name as the query writes it. So a query that takes no names from elsewhere (`*`) and
+nowhere writes the name in the letters of the contract gives no column of that name.
+
+意味: 強制される契約の列の名前のうち、クエリがどの列にも付けないと分かるもの。クエリに `*`、PIVOT、UNPIVOT、`\\` のどれかがあれば、名前はほかから来うるので、何も言わない。 -/
+def contractNameProblems (e : Json) : List (String × String) :=
+  let ps := GoogleSql.Lex.solid (GoogleSql.Lex.lex ((e.getStr? "compiled_code").getD "").toList)
+  if kindOf e == .materializedView || ps.any (fun p => p.chars == ['*'] || p.upper == "PIVOT" || p.upper == "UNPIVOT" || p.chars.contains '\\') then [] else
+    ((contractOf e).filter fun c => let n := c.name.toList.filter (· != '`')
+      !ps.any fun p => p.kind == .word && p.chars == n || p.kind == .name && p.body == n).map
+        fun c => ("the query has no column with the name of a column of the enforced contract, in upper and lower case as there, so that dbt stops", Json.quote c.name)
+
 /-- 意味: `partition_expiration_days` の値のうち、0 より大きい数でも、それだけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
 書き足す文字列でありうる。日付か時刻で分割しないテーブルに書かれた期限も挙げる。BigQuery は、テーブルを作るその文を拒む（2026-12-26 に観察した）。ビューでは、どちらの種類でも送られない。 -/
 def expiryProblems (e : Json) : List (String × String) :=
-  if kindOf e == .view then [] else
+  if kindOf e == .view || kindOf e == .materializedView then [] else
   match (configOf e).get? "partition_expiration_days" with
   | none | some .null => []
   | some v => (if isPositive v then [] else [("config.partition_expiration_days is not a number greater than 0", v.render)]) ++
-      if kindOf e == .materializedView || (partitionOf e).any (·.dataType != "int64") then [] else
+      if (partitionOf e).any (·.dataType != "int64") then [] else
         [("config.partition_expiration_days for a table that config.partition_by does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)]
 
 /-- 意味: 設定に書かれた `partition_expiration_days` の値。書かれていないか null なら空。 -/
@@ -2071,7 +2102,7 @@ def pointerTextProblems (e : Json) : List (String × String) :=
 
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
+  hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
@@ -2088,7 +2119,7 @@ def microbatch (e : Json) : Bool :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    (grantPremises e ++ columnDocsPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
+    (grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -2605,6 +2636,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
     clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then clausesOf e else ""
     filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map (·.field) else none
@@ -5062,7 +5094,7 @@ theorem repeated_query_unsupported (ctx : Context) (inc fr : Option Json) (e o :
 * `e` — `nodes` の要素
 * `x` — 設定の名前と、値の形。例: `hours_to_expiration` と、数であること
 * `v` — 書かれた値。例: `1 hour) as select 2 --` -/
-theorem option_unsupported (ctx : Context) (inc fr : Option Json) (e : Json) (x : String × (Json → Bool) × String) (hx : x ∈ optionShapes) (v : Json)
+theorem option_unsupported (ctx : Context) (inc fr : Option Json) (e : Json) (x : String × (Json → Bool) × String) (hx : x ∈ optionShapes e) (v : Json)
     (hv : (configOf e).get? x.1 = some v) (hn : v ≠ .null) (h : x.2.1 v = false) : (modelNode ctx inc fr e).unsupported ≠ [] := by
   refine unwritable_setting_unsupported ctx inc fr e (.inl fun hnil => ?_)
   unfold settingProblems at hnil
