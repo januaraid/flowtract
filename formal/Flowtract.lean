@@ -41,6 +41,7 @@ import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.Followed
+import Flowtract.Words.Parts.Whole
 import Flowtract.Words.Parts.Incr
 import Flowtract.Words.Parts.JoinErr
 import Flowtract.Words.Parts.Clauses
@@ -118,6 +119,15 @@ import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Tree.Script.Replaced
+import Flowtract.GoogleSql.Tree.Script.Aim
+import Flowtract.GoogleSql.Tree.Script.AimShape
+import Flowtract.GoogleSql.Tree.Script.Undone
+import Flowtract.GoogleSql.Tree.Script.Settle
+import Flowtract.GoogleSql.Tree.Script.Wider
+import Flowtract.GoogleSql.Tree.Script.WiderStep
+import Flowtract.GoogleSql.Tree.Script.Followed
+import Flowtract.GoogleSql.Tree.Script.Rounds
+import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.SeveralTables

@@ -764,10 +764,12 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Tree.Control.flat_ok`, for any statements and conditions); a loop is written out for a number of rounds computed from the script, and if what is written cannot
   fail, no loop goes on for longer, the script cannot fail, and both succeed in the same states (`GoogleSql.Tree.Control.loops_ok`). No established verification rests on the number, because it needs the
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
-  the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
-  that the query written for the variable of a FOR means what it stands for (`GoogleSql.Tree.Cut.item`). Of the statements written for a condition, for RAISE, and for a DECLARE or SET under a condition,
+  the statements, that the kind of a node and the structure of the syntax tree are right, and that BigQuery divides the text in the same way.
+  The query of a FOR is given to the analyzer too, before every round: there are as many rounds as it has rows, and a round gives the variable the row at its place, or the script is
+  refused (`GoogleSql.Tree.for_round`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition, for RAISE, and for a DECLARE or SET under a condition,
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`,
-  `GoogleSql.Tree.guarded_open`, `GoogleSql.Tree.guarded_shut`); that the tree of the condition in it is the one BigQuery gives the condition, and that these statements together do what `flat_ok` says of a list, is trusted.
+  `GoogleSql.Tree.guarded_open`, `GoogleSql.Tree.guarded_stays`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
+  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that the list `GoogleSql.Tree.Script.items` makes is one of which `written_permits` speaks.
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
   read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does, and that the tree of the
