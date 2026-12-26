@@ -82,7 +82,7 @@ A temporary function is replaced by its body before the rules read an answer (`S
 Refused: a function that stays after the script, one in another language than SQL, one whose body has a query or whose parameters have
 no type; the use of a default value that is not known, the UPDATE of a field of a STRUCT, nested changes of arrays, THEN RETURN, ON CONFLICT, ASSERT_ROWS_MODIFIED,
 generated columns, constraints, a new column with NOT NULL or a default in ALTER TABLE, the conversions of a column that are not in `widening`,
-a precision of the elements of an array in a table with `default_rounding_mode` ROUND_HALF_EVEN, a new type in ALTER TABLE with a limit inside, and `SET (a, b) = e` where `e` can be a NULL STRUCT: the documents do not say what then happens.
+a new type in ALTER TABLE with a limit inside, and `SET (a, b) = e` where `e` can be a NULL STRUCT: the documents do not say what then happens.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -340,13 +340,13 @@ def modeNote (name : String) (even : Bool) : String :=
 def ScopeTable.limitNotes (t : ScopeTable) : List String :=
   let ls := t.limitTexts
   (t.even.map (modeNote t.name)).toList ++ if ls.isEmpty then [] else
-    ["If the table " ++ t.name ++ " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: " ++ ", ".intercalate ls ++
-      "; the other columns have none."] ++ roundingNotes t.name ((t.cols.map (·.1)).zip t.limits)
+    ["If the table " ++ t.name ++ " is there before the run, its columns, and the fields and elements inside them, have no stricter limits than the statements creating it write, and exactly the precisions they write: " ++ ", ".intercalate ls ++
+      "; no other column, field or element has one."] ++ roundingNotes t.name ((t.cols.map (·.1)).zip t.limits)
 
 /-- 意味: 文が書いてよい、対象のほかの、前からあるテーブルについて、外で確かめること。在ることと、列の制限と、書く値の丸め方。 -/
 def ScopeTable.thereNotes (t : ScopeTable) : List String :=
   ("The table " ++ t.name ++ ", which a statement around the query writes, is there before the run, with the columns of its declaration in this order" ++
-    (if t.limitTexts.isEmpty then ", without NOT NULL, a length or a precision." else " and exactly these limits: " ++ ", ".intercalate t.limitTexts ++ ".")) ::
+    (if t.limitTexts.isEmpty then ", without NOT NULL, a length or a precision of a column or of a field or an element inside one." else " and exactly these limits of the columns and of the fields and elements inside them: " ++ ", ".intercalate t.limitTexts ++ ".")) ::
     roundingNotes t.name ((t.cols.map (·.1)).zip t.limits)
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、文が書いてよい、対象のほかの、
@@ -844,8 +844,8 @@ def defaultRule (e : Rule Msg Expr) : Rule Msg RawDefault where
 /-- 意味: 列、または列の中の要素か欄に付いた印。NOT NULL、設定、その中の要素か欄の印（写しのまま）、長さか桁数。 -/
 abbrev RawNote := Option Bool × List RawOption × List Kept × Option RawParameters
 
-/-- The notes of a type repeat its structure: one child for the element of an ARRAY, one for every field of a STRUCT, those at the end left out where
-they say nothing. The children stay as they are here and are read by `insideLimit` with this same rule. -/
+/-- The notes of a type repeat its structure: one child for the element of an ARRAY, one for every field of a STRUCT in the order of the fields, those at the end left out where
+they say nothing (`ResolvedColumnAnnotations` in the resolved_ast.md of the pinned source: "child_list might be truncated"). The children stay as they are here and are read by `insideLimit` with this same rule. -/
 def noteRule : Rule Msg RawNote :=
   message "ResolvedColumnAnnotationsProto"
     ((fOpt _ "not_null").andThen (Rule.opt (vBool "ResolvedColumnAnnotationsProto" "not_null")) **
@@ -1135,11 +1135,10 @@ look at, so the order of the two calls gives the mode that is written.
 意味: 型が `t` の列に書く値の式。NUMERIC(P, S) と BIGNUMERIC(P, S) の列では、小数点以下 S 桁に丸め、P 桁に収まらなければエラーになる。
 丸め方が ROUND_HALF_EVEN と書かれた列では、先に偶数の側へ丸める。配列や STRUCT の中に制限のある列では、それを要素や欄ごとに当てはめる（`limitsFn`）。 -/
 def Limit.rounded (l : Limit) (t : Ty) (e : Expr) : Expr :=
-  match l.digits with
-  | none => match l.inside with
-    | none => e
-    | some c => .call (limitsFn t c) t [e]
-  | some (p, s) =>
+  match l.inside, l.digits with
+  | some c, _ => .call (limitsFn t c) t [e]
+  | none, none => e
+  | none, some (p, s) =>
     writtenCall typeDigitsName t ((if l.even = some true then roundedToEven t e (s.getD 0) else e) :: typeNumber p :: (s.map typeNumber).toList) false
 
 /-- 意味: 文が変えるテーブルの、列 `c` の制限。 -/
@@ -1165,12 +1164,17 @@ def newRow (t : Target) (values : List (Col × Expr)) (other : Col → Expr) : L
 /-- 意味: 列 `c` の既定の値について分かっていること。`ds` は、テーブルの列の順の、既定の値。 -/
 def defaultAt (t : Target) (ds : List Default) (c : Col) : Default := ((t.cols.zip ds).lookup c).getD (.unknown "it is not known")
 
-/-- 意味: 値を与えられない列に書く式。既定の値が無ければ NULL、分からなければ断る。 -/
+/-- The documentation does not say when the default value of a column with a precision is rounded: when the default is set or when it is written.
+The value stored is the same: the column holds only values with `S` digits, so the value is rounded by the one mode of the column. Where it does not fit into
+`P` digits, the statement that sets the default may already fail; the model has the error at the statement that writes it, which is
+an error that has to be excluded as well.
+
+意味: 値を与えられない列に書く式。既定の値が無ければ NULL、分からなければ断る。既定の値にも、書かれた値と同じに、列の制限を当てはめる（`Limit.rounded`）。 -/
 def defaultValue (t : Target) (ds : List Default) (c : Col) : V Expr :=
   match defaultAt t ds c with
   | .none => .ok (nullOf c.type)
   | .expr _ v =>
-    if v.type == c.type then .ok v
+    if v.type == c.type then .ok ((t.limitOf c).rounded c.type v)
     else notCovered "the default value" ("of " ++ c.name ++ " of " ++ t.name ++ ": it has another type than the column") "a default value of the type of the column"
   | .unknown why =>
     notCovered "the default value" ("of " ++ c.name ++ " of " ++ t.name ++ ": " ++ why) "a value for this column in the statement, or a default value written as a supported expression"
@@ -1500,8 +1504,8 @@ def roundableReasons (rounds : Bool) (os : List RawOption) : List ReadRefusal :=
   columnOptionReasons (os.filter fun (_, n, v, _) => !(n == "rounding_mode" && (roundingWritten v.msg).isSome && rounds))
 
 /-- **The limits inside a column.** The page of CREATE TABLE writes a length, a precision and NOT NULL at the elements of an ARRAY and at the fields of a
-STRUCT, and `rounding_mode` at a field; the default rounding mode of a table is that of its columns and of the fields of a STRUCT. Whether it is also that
-of the elements of an ARRAY is not written there: refused.
+STRUCT, and `rounding_mode` at a field; the default rounding mode of a table is that of its columns and of the fields of a STRUCT. That it is also that
+of the elements of an ARRAY is not written there; it was observed, a finite number of times (`TrustBoundary`).
 
 意味: 型が `t` の列か、要素か、欄の中の制限を、値への変換にしたもの。右は、桁数の指定があり、丸め方がどこにも書かれていない所。`table` は、テーブルに書かれた
 既定の丸め方、`elem` は配列の要素であること、`path` は列の中での場所。`note` のうち、NOT NULL は、外側が見る。制限が無ければ `keep`。 -/
@@ -1515,7 +1519,6 @@ def insideLimit (table : Option Bool) : Nat → Bool → String → Core.SqlType
     let digits (big : Bool) (n : Int) (s : Option Int) : V (Core.Conv × List String) :=
       let mode := (roundingOf "rounding_mode" os).or table
       if n < 1 || s.getD 0 < 0 then refuse (.inconsistent "NumericTypeParametersProto" "a precision below 1 or a scale below 0")
-      else if elem && table == some true then notCovered "CREATE TABLE" ("a precision at " ++ path ++ ", the elements of an array, in a table with default_rounding_mode ROUND_HALF_EVEN") "such a precision in a table without this option"
       else .ok (.limited (.digits big) (mode == some true) n.toNat (s.getD 0).toNat, if mode.isNone then [path] else [])
     match t, p.getD (none, none), ks with
     | _, (none, none), [] => .ok (.keep, [])
@@ -1563,17 +1566,6 @@ def columnLimit (table : Option Bool) (c : RawColumn) : V Limit :=
       .ok { required := required.getD false, digits := some d, even := (roundingOf "rounding_mode" options).or table }
     | t, _ => notCovered "CREATE TABLE" ("a column of type " ++ t.show ++ " with a length or a precision") "a length of STRING and BYTES, a precision of NUMERIC and BIGNUMERIC"
 
-/-- The documentation does not say when the default value of a column with a precision is rounded: when the default is set or when it is written.
-The value stored is the same: the column holds only values with `S` digits, so the value is rounded by the one mode of the column. Where it does not fit into
-`P` digits, the statement that sets the default may already fail; the model has the error at the statement that writes it, which is
-an error that has to be excluded as well.
-
-意味: 列の既定の値について分かっていること。NUMERIC(P, S) の列と、中に制限のある列では、書く値と同じに、丸めた値にする。 -/
-def Limit.initial (l : Limit) (d : Default) : Default :=
-  match d with
-  | .expr k v => .expr k (l.rounded v.type v)
-  | d => d
-
 /-- 意味: ALTER がテーブルかビューに付ける設定を断る理由。`table` は、設定がテーブルに付くこと。ビューに付くなら「いいえ」。 -/
 def alterReasons (table : Bool) (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
@@ -1611,17 +1603,16 @@ def ScopeTable.optioned : ScopeTable → List RawOption → SplitForm × Bool �
 
 意味: LIKE、COPY、CLONE で作るテーブル `name` について分かっていること。`cols` は、答えにある元の列。元のテーブルがスクリプトから見えるなら、
 その制限、既定の値、パーティションの条件を求める設定、テーブルの期限と、分割の期限を引き継ぐ。見えないなら、どれも無いものとして読み、元の名前と、文が既定の丸め方を書くかどうかを、`assumed` に残す。
-`os` は、文に書かれた設定で、元の設定に優先する（`ScopeTable.optioned`）。いまある列の丸め方は、変えない。LIKE と COPY の公式文書は、
-文の設定が ALTER TABLE SET OPTIONS と同じに働くと述べ、その設定の説明は、いまある列に及ばないと述べる（LIKE では、BigQuery でもそうなることを 1 度観察した）。CLONE の文書は述べない。そこで CLONE では、丸め方がどこにも書かれていない列があるのに、新しいテーブルを ROUND_HALF_EVEN にする文を断る。
+`os` は、文に書かれた設定で、元の設定に優先する（`ScopeTable.optioned`）。いまある列の丸め方は、欄と要素のものも、変えない。LIKE と COPY の公式文書は、
+文の設定が ALTER TABLE SET OPTIONS と同じに働くと述べ、その設定の説明は、いまある列に及ばないと述べる。CLONE の文書は述べないので、BigQuery での観察による（LIKE、COPY、CLONE のどれでも、列、欄、要素の丸め方は、元のままだった）。
+丸め方がどこにも書かれていない列については、元のテーブルを作る文か、前からある元のテーブルについての前提が、外で確かめることを挙げている。
 パイプラインのノードが作るテーブルなら、すべてのノードを読んだ後にそれを確かめ、外のテーブルなら、外で確かめる前提とする（`Translate.takenFault?`、`Translate.takenPremises`）。 -/
 def Scope.inherited (s : Scope) (what name source : String) (cols : List (String × Ty)) (os : List RawOption) : V (ScopeTable × Scope) :=
   let mode := roundingOf "default_rounding_mode" os
   if source == name then notCovered what ("the table " ++ name ++ " itself") "another table"
   else match s.table? source with
     | some t =>
-      if mode = some true && what == "CREATE TABLE CLONE" && t.limits.any (fun l => l.digits.isSome && l.even.isNone || !l.unsaid.isEmpty) then
-        notCovered what ("default_rounding_mode ROUND_HALF_EVEN for a copy of " ++ source ++ ", which has columns with a precision whose rounding mode is written nowhere") "rounding_mode written on these columns of the source"
-      else if t.cols = cols then
+      if t.cols = cols then
         let s := s.relies t (t.cols.map (·.1))
         .ok ({ t with name := name, made := true },
           { s with
@@ -1854,7 +1845,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
         -- BigQuery refuses it: "only allowed if the source table is a temporary table" (observed 2026-12-26)
         else if temp && (Analyzer.nameParts? source).isSome then notCovered "CREATE TEMP TABLE LIKE" ("the table " ++ source ++ ", which is not temporary: BigQuery refuses it") "a temporary table as the source, or CREATE TEMP TABLE with its columns"
         else s.inherited "CREATE TABLE LIKE" name source shape options
-      | none => .ok (⟨name, shape, written, true, (defs.zip written).map fun (d, l) => l.initial ((d.2.2.2.2.2.map (·.2)).getD .none), even, false, false, (([], []), none), false⟩,
+      | none => .ok (⟨name, shape, written, true, defs.map fun d => (d.2.2.2.2.2.map (·.2)).getD .none, even, false, false, (([], []), none), false⟩,
           { s with notes := s.notes ++ roundingNotes name ((shape.map (·.1)).zip written) }) : V (ScopeTable × Scope))
     let _ ← agree t
     let limits := t.limits
@@ -2159,7 +2150,7 @@ def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : Raw
     (onColumn q n x.1 fun c =>
       if c.limit.required then .ok { c with limit := { c.limit with required := false } }
       else notCovered "ALTER COLUMN DROP NOT NULL" ("the column " ++ n ++ ", which accepts NULL already") "a column with NOT NULL").map fun cs => (cs, x.2)
-  | .setDefault q n d => (onColumn q n x.1 fun c => .ok { c with initial := c.limit.initial d.2 }).map fun cs => (cs, x.2)
+  | .setDefault q n d => (onColumn q n x.1 fun c => .ok { c with initial := d.2 }).map fun cs => (cs, x.2)
   | .dropDefault q n =>
     (onColumn q n x.1 fun c => match c.initial with
       | .none => notCovered "ALTER COLUMN DROP DEFAULT" ("the column " ++ n ++ ", which has no default value") "a column with one"

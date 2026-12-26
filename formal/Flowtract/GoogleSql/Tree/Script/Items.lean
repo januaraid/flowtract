@@ -1096,11 +1096,11 @@ where
 #guard ["int", "`INTEGER`", "ARRAY<BIGINT>", "STRUCT<a STRING(3), b ARRAY<STRUCT<c INT>>>"].all (undeclarable? · |>.isSome) &&
   ["INT64", "DECIMAL(5, 2)", "boolean", "STRUCT<int STRING, `bigint` ARRAY<BOOL>>"].all (undeclarable? · |>.isNone)
 
-/-- 意味: `DECLARE` か、手続きの引数に書かれた型の文字列。BigQuery がそこでは受け付けない別名があれば断る。 -/
-def declaredType (sql : String) (p : Nat × Nat) : V String := do
+/-- 意味: `DECLARE` か、手続きの引数に書かれた型の文字列。BigQuery がそこでは受け付けない別名があれば断る。`what` は、断る理由に書く、文の種類。 -/
+def declaredType (what sql : String) (p : Nat × Nat) : V String := do
   let t ← spanText sql p
   match undeclarable? t with
-  | some a => refuse (.value "script" "DECLARE" ("the type " ++ a.name ++ ", which BigQuery does not find in a DECLARE or for a parameter of a procedure (it does in a CAST or for a column)") a.type.name)
+  | some a => refuse (.value "script" what ("the type " ++ a.name ++ ", which BigQuery does not find in a DECLARE or for a parameter of a procedure (it does in a CAST or for a column)") a.type.name)
   | none => .ok t
 
 /-- 意味: FOR の行の値を、SQL として書いたもの。 -/
@@ -1232,7 +1232,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
     else match type, value with
       | none, none => refuse (.inconsistent "ASTVariableDeclarationProto" "neither a type nor a value")
       | some t, v => do
-        let t ← declaredType sql t
+        let t ← declaredType "DECLARE" sql t
         let e ← match v with
           | some v => spanText sql v
           | none => .ok "NULL"
@@ -1597,7 +1597,7 @@ def paramPieces (sql : String) (kept : List String) (d : Nat) (hides : List Stri
     let key := variableKey p.name
     if (known.lookup key).isSome then
       refuse (.value "script" "CALL" ("a procedure whose parameter " ++ p.name ++ " has the name of an earlier parameter") "another name")
-    let t ← declaredType sql p.type
+    let t ← declaredType "CREATE PROCEDURE" sql p.type
     let value := if p.mode = .out then "CAST(NULL AS " ++ t ++ ")" else valueText (some t) e ++ measuredText e
     let again := kept.contains key
     let r ← paramPieces sql kept d (if again then hides else key :: hides) ((key, some t) :: known) rest

@@ -190,7 +190,7 @@ External obligations (not established by Lean):
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
   and the expiration of partitions, and the partitioning and the clustering that the statement does not write. A column of the new table keeps the rounding mode of the source, whatever `default_rounding_mode` the statement writes
-  (observed for LIKE; for COPY only the documents say it). A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
+  (a few observations for LIKE, COPY and CLONE, fields and elements included; the documents say it of LIKE and COPY only). A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
   pipeline makes with one of the others, or whose partitioning or clustering, followed over any number of copies, does not fit the statements (`Translate.takenFault?`).
   That a statement succeeds, and that a source outside the pipeline has none of them, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
@@ -847,7 +847,8 @@ formal model. What it rests on and does not establish:
   observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a SQL function computes an argument once for
   a call (`GoogleSql.Tree.inlined`; one observation, and one of a function called by another, both of temporary functions; for a function that stays, one an operation or dbt makes, it is assumed in the
   same way, without an observation); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
-  (`Scope.zoned`; a few observations). Every translation and every report says so.
+  (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
+  (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
