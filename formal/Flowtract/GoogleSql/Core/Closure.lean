@@ -29,6 +29,17 @@ has only failing runs here, so nothing can be established about it.
 
 namespace Flowtract.GoogleSql.Core
 
+/-- 意味: Flowtract が計算したことを確かめるノードの名前の終わり。 -/
+def guessMark : String := "#guess"
+
+/-- **A check of Flowtract's own.** Flowtract computes some things from a script (the text of an EXECUTE IMMEDIATE, the number of turns of a loop) and checks
+them in nodes of their own. Where such a node fails, the script itself need not fail: the model does not describe the script for this input.
+
+意味: ノード `n` が、作者の SQL ではなく、Flowtract がスクリプトから計算したことを確かめるものであること。 -/
+def isGuess (n : String) : Bool := guessMark.toList.isSuffixOf n.toList
+
+example : isGuess "p.d.t@2#guess" = true ∧ isGuess "p.d.t@2#check" = false := by decide +kernel
+
 /-- 意味: 閉包のノード。`result` は、実行のときに問い合わせを評価して、結果の行を持つもの（保存するテーブルか、実行の後に読む問い合わせ）。`view` は、
 論理ビュー。`cols` は、結果の列の型。テーブルでは、行をどう渡すか（`Delivery`）も持つ。 -/
 inductive Node where

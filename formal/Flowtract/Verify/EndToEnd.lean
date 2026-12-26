@@ -488,7 +488,7 @@ theorem counterexample_run_failed {T : Delivered} {ts : List Schema.Table} (h : 
     (by rw [← hG.final, T.goal_same.1]; exact Bool.eq_false_iff.2 fun hk => List.ne_nil_of_mem h1 ((Closure.failures_told _ ht _ _).1 hk))
   exact ⟨E, h2, h3, h4, e', cs, hcs, ((step_separate h hcs).ev _ _ hH _).2 h5⟩
 
-/-- 題名: 今回の変換のモデルについて確認された、エラーを示す反例の、示すエラーは、その実行の中のある場所が起こすもので、SQL の処理が起こす種類であり、書かれた順で起こると述べるなら、書かれた順の評価が結果を持たない原因の 1 つである
+/-- 題名: 今回の変換のモデルについて確認された、エラーを示す反例の、示すエラーは、その実行の中のある場所が起こすもので、SQL の処理が起こす種類であり、書かれた順で起こると述べるなら、書かれた順の評価が結果を持たない原因の 1 つで、Flowtract がスクリプトから計算したことの確認の失敗ではない
 
 **The kind of error a confirmed counterexample of this run shows is raised at a place of the query**: a node, an operator
 of its plan and, where it is an expression, the call and the row. It is never an entry that only says that a run
@@ -512,7 +512,8 @@ theorem counterexample_error_placed {T : Delivered} {ts : List Schema.Table} (h 
         ∃ c ∈ Closure.causes (cx.world base) (cx.model (modelOf T ts)).nodes (cx.model (modelOf T ts)).target st cx.db, c.at_.err = e) ∧
       (cx.reference = .written → ∃ E st, E.Conforms (((modelOf T ts).at cx.case).contractsOf all) ∧ ((cx.model (modelOf T ts)).written E cx.db st).ok = false ∧
         (∃ c ∈ Closure.failures E (cx.model (modelOf T ts)).nodes (cx.model (modelOf T ts)).target st cx.db, c.at_.err = e) ∧
-        ∀ c, cx.cause = some c → c.at_.err = e ∧ c ∈ Closure.failures E (cx.model (modelOf T ts)).nodes (cx.model (modelOf T ts)).target st cx.db) := by
+        (∀ c, cx.cause = some c → c.at_.err = e ∧ c ∈ Closure.failures E (cx.model (modelOf T ts)).nodes (cx.model (modelOf T ts)).target st cx.db) ∧
+        ∀ c ∈ Closure.failures E (cx.model (modelOf T ts)).nodes (cx.model (modelOf T ts)).target st cx.db, isGuess c.node = false) := by
   have ht := goal_target h cx.case
   obtain ⟨e, he, h1, h2⟩ := runRefutes_placed (m := cx.model (modelOf T ts)) ht hr.2
   refine ⟨e, he, h1, h2, fun hw => ?_⟩

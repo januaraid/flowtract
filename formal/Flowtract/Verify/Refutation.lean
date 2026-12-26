@@ -120,7 +120,7 @@ inductive Reference where
 * `cause` — エラーの起こる場所（任意）。書いた場合は、カーネルが確かめる。`reference` が `.written` なら `Closure.failures`、`.early` なら
   `Closure.causes` の並べるものの 1 つを書く。ほかの場所でエラーにならないことは述べない。
 * `reference` — 条件を書かれた位置で評価しても、同じことが示されるか。書かなければ、示されると主張したことになる。式の中の副問い合わせか
-  外部の処理の呼び出しが失敗するなら、`.early` と書く（そうでなければ確認されない）。
+  外部の処理の呼び出しが失敗するか、`isGuess` のノードが失敗するなら、`.early` と書く（そうでなければ確認されない）。
 
 例: `raw.orders` に行（`7`、`3`、`0`、FALSE）が 1 つ、結果は 1 行（`7`、`3`、`0`）のテーブル、
 覚え書き「金額が 0 の注文が出力される」。 -/
@@ -220,7 +220,7 @@ one of the reasons (`Closure.failures`), a stated cause is one of them too, and 
 * エラーなら、評価が結果を持たず、その失敗の原因の中に、示した種類のエラーがある。原因の場所を述べているなら、その場所も原因の 1 つである。
   WHERE が除く行の上で、早い評価でだけ起こりうるエラーは、この原因に入らない。さらに、式とは別に計算される部分（副問い合わせと、行ごとの
   外部の処理）は、どれも値を持つ。その部分は、囲む IF などが必要としない行でも計算されるので、その部分の失敗は、書かれた順の評価の失敗
-  とは言えない。
+  とは言えない。また、Flowtract がスクリプトから計算したことを確かめるノード（`isGuess`）の失敗ではない。それが失敗しても、スクリプトそのものは失敗しない。
 
 例: `IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u))` の `x = 0` の行でのエラーは、これを満たさない。
 `DIV(10, x)` を選び、WHERE に別の `IN (SELECT …)` がある問い合わせの、残った行 `x = 0` でのエラーは、満たす。残った行で割り算が失敗し、
@@ -230,7 +230,7 @@ def Counterexample.WrittenShows (m : Model) (cx : Counterexample) (E : RunWorld)
   | .success t => (m.written E cx.db st).ok = true ∧ (m.written E cx.db st).rows = t
   | .failure e => Closure.partsDone E m.nodes m.target st cx.db = true ∧
       (∃ c ∈ Closure.failures E m.nodes m.target st cx.db, c.at_.err = e) ∧
-      ∀ c ∈ cx.cause, c ∈ Closure.failures E m.nodes m.target st cx.db
+      (∀ c ∈ cx.cause, c ∈ Closure.failures E m.nodes m.target st cx.db) ∧ ∀ c ∈ Closure.failures E m.nodes m.target st cx.db, isGuess c.node = false
 
 instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : Decidable (cx.WrittenShows m E st) := by
   unfold Counterexample.WrittenShows; split <;> infer_instance
@@ -452,7 +452,7 @@ theorem postRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {rd
   simp only [Counterexample.WrittenShows, ht] at this
   exact ⟨cx.world base, st', hp.runs.world, this.1, by rw [this.2]; exact hv base⟩
 
-/-- 題名: 「書かれたとおりの評価で起こる」と述べた正常実行の反例では、契約に従う世界に、書かれたとおりの評価が結果を持たない実行があり、反例が示すエラーと、述べた場所は、どちらもその失敗の原因の 1 つであって、式の中の副問い合わせや外部の処理の失敗ではない
+/-- 題名: 「書かれたとおりの評価で起こる」と述べた正常実行の反例では、契約に従う世界に、書かれたとおりの評価が結果を持たない実行があり、反例が示すエラーと、述べた場所は、どちらもその失敗の原因の 1 つであって、式の中の副問い合わせや外部の処理の失敗でも、Flowtract がスクリプトから計算したことの確認の失敗でもない
 
 **The evaluation as written fails, and with the error shown** (`Reference.written`): place, kind and evaluation belong
 together. The failure is not that of a subquery or an external call inside an expression, which the run computes also where
@@ -471,13 +471,14 @@ theorem runRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {as 
     {cx : Counterexample} (ht : m.nodes.HasTarget m.target) (h : runRefutes m all as cx) (hr : cx.reference = .written) :
     ∃ e, cx.shown = .failure e ∧ ∃ E st, E.Conforms (m.contractsOf all) ∧ (m.written E cx.db st).ok = false ∧
       Closure.partsDone E m.nodes m.target st cx.db = true ∧ (∃ c ∈ Closure.failures E m.nodes m.target st cx.db, c.at_.err = e) ∧
-      ∀ c, cx.cause = some c → c.at_.err = e ∧ c ∈ Closure.failures E m.nodes m.target st cx.db := by
+      (∀ c, cx.cause = some c → c.at_.err = e ∧ c ∈ Closure.failures E m.nodes m.target st cx.db) ∧
+      ∀ c ∈ Closure.failures E m.nodes m.target st cx.db, isGuess c.node = false := by
   obtain ⟨⟨base, st, hp⟩, e, he⟩ := h
   obtain ⟨st', hw⟩ := hp.written hr
   have h1 := hw base
   simp only [Counterexample.WrittenShows, he] at h1
-  obtain ⟨h1, ⟨c, h2, h3⟩, h4⟩ := h1
-  refine ⟨e, he, cx.world base, st', hp.runs.world, Bool.eq_false_iff.2 fun hk => ?_, h1, ⟨c, h2, h3⟩, fun c hc => ⟨?_, h4 c hc⟩⟩
+  obtain ⟨h1, ⟨c, h2, h3⟩, h4, hg⟩ := h1
+  refine ⟨e, he, cx.world base, st', hp.runs.world, Bool.eq_false_iff.2 fun hk => ?_, h1, ⟨c, h2, h3⟩, fun c hc => ⟨?_, h4 c hc⟩, hg⟩
   · exact List.ne_nil_of_mem h2 ((Closure.failures_told _ ht _ _).1 hk)
   · have h5 := ((hp.shows base).2 c hc).1
     rw [he] at h5; cases h5; rfl

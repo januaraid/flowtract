@@ -50,7 +50,9 @@ reading_phrase vvCxPresents (m : Verify.Model) (all : List GoogleSql.Core.Contra
   note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答え、日や時刻、関数の値をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立つ。(6) 失敗を示し、スクリプトの分岐の文があるなら、通らない分岐の文のソースを計算しなくても、同じ失敗が起こりうる。" := cx.Presents m all as base st
 reading_phrase vvCxWrittenShows (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :
     "世界{E}と選択{st}で条件を書かれた位置のまま評価した{m}の実行も、{cx}の示すことを示す"
-  note "成功を示すデータでは、結果の行も同じであること。失敗を示すデータでは、書かれた位置のままの評価が結果を持たず、示したエラーと、述べた原因が、どちらもその理由の 1 つであること。それに加えて、式の中の副問い合わせや行ごとの外部の処理（IN の左の式も）が、どれも失敗しないこと。それらは、囲む IF などが必要としない行でも計算するためである。" := cx.WrittenShows m E st
+  note "成功を示すデータでは、結果の行も同じであること。失敗を示すデータでは、書かれた位置のままの評価が結果を持たず、示したエラーと、述べた原因が、どちらもその理由の 1 つであること。それに加えて、式の中の副問い合わせや行ごとの外部の処理（IN の左の式も）が、どれも失敗しないこと。それらは、囲む IF などが必要としない行でも計算するためである。さらに、失敗の原因が、Flowtract がスクリプトから計算したことの確認の失敗でないこと。" := cx.WrittenShows m E st
+reading_phrase vvIsGuess (n : String) : "ノード{n}が、Flowtract がスクリプトから計算したことを確かめるものであるかどうか"
+  note "計算するのは、EXECUTE IMMEDIATE の文字列、LIMIT や OFFSET の数、繰り返しの回数である。確かめることが失敗しても、スクリプトそのものは、失敗するとは限らない。" := isGuess n
 reading_phrase vvShownFails (o : Verify.Shown) : "{o}が失敗かどうか" := o.fails
 reading_phrase vvShownOfSql (o : Verify.Shown) : "{o}が、実行計画の不備を表す種類のエラーでないかどうか" := o.ofSql
 reading_phrase vvCxCauseHolds (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :
