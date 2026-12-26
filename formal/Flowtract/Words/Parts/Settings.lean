@@ -280,6 +280,7 @@ reading_phrase lexDigits (b : Nat) (cs : List Char) : "数字の並び{cs}の、
 reading_phrase lexPlainEscape (c : Char) : "逆斜線の後の 1 文字{c}が表す文字" := GoogleSql.Lex.plainEscape? c
 reading_phrase lexCodePoint (n : Nat) : "番号{n}の文字（サロゲートと、範囲の外なら、なし）" := GoogleSql.Lex.codePoint? n
 reading_phrase lexUnescaped (b : Bool) (cs : List Char) : "引用符の中に書かれた{cs}の、逆斜線で始まる書き方を直したもの（BYTES かどうかは{b}、受け付けられない書き方があれば、なし）" := GoogleSql.Lex.unescaped b cs
+reading_phrase lexNewlines (cs : List Char) : "{cs}の改行を LF にそろえたもの" note "CR LF と、LF の続かない CR が、LF になる。\\ のすぐ後の文字は、そのまま。" := GoogleSql.Lex.newlines cs
 reading_phrase lexPieceValue (p : GoogleSql.Lex.Piece) : "部分{p}が表す文字の並び（解析器が受け付けない書き方があれば、なし）" := GoogleSql.Lex.Piece.value? p
 reading_names Flowtract.GoogleSql.Lex.alone_values : "s" => "書き入れる文字列", "p" => "文字列の部分", "v" => "表す文字の並び"
 reading_phrase settingsUnstruct (b : Bool) (ps : List GoogleSql.Lex.Piece) : "部分の並び{ps}から、組の前の STRUCT と、組の中の名前を除いたもの（始まりが STRUCT の括弧の中か：{b}）" := Adapter.unstruct b ps

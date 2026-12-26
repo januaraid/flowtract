@@ -21,9 +21,9 @@ open Lex (Piece lex solid lex_text)
 
 /-! ## Pieces of a text -/
 
-/-- 意味: 文字列の部分の値。値を求めない書き方（`b` が付くもの、CR を含むもの）と、文字列でない部分では「なし」。 -/
+/-- 意味: 文字列の部分の値。値を求めない書き方（`b` が付くもの）と、文字列でない部分では「なし」。 -/
 def value? (t : Piece) : Option (List Char) :=
-  if t.kind != .text || (t.before.map Char.toUpper).contains 'B' || t.body.contains '\r' then none else t.value?
+  if t.kind != .text || (t.before.map Char.toUpper).contains 'B' then none else t.value?
 
 /-- 意味: 変数の名前を書いた部分なら、小文字にした名前。 -/
 def variable? (t : Piece) : Option String :=
