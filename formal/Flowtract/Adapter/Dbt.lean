@@ -1959,13 +1959,17 @@ def jsonEscaped (s : String) : String :=
 
 #guard jsonEscaped "a\"b\\\n注😀" == "a\\\"b\\\\\\n\\u6ce8\\ud83d\\ude00"
 
-/-- 意味: `persist_docs` が書き込む説明のうち、BigQuery が許す長さを超えるもの。列の説明は API で付く。 -/
+/-- The analyzer refuses the halves of a surrogate pair too; the rule stands here so that the reason names the setting and the way out.
+
+意味: `persist_docs` が書き込む説明のうち、BigQuery が許す長さを超えるものと、dbt が GoogleSQL の文字列として書けない文字（U+FFFF より後ろの文字。絵文字など）のあるもの。列の説明は API で付くので、どの文字でもよい。 -/
 def docProblems (e : Json) : List (String × String) :=
   let columns := if ((configOf e).get? "persist_docs").any (switchedOn "columns") then (columnEntries e).filterMap (·.2.getStr? "description") else []
   (((writtenDescription e).toList.filter (GoogleSql.descriptionTooLong false)).map fun s =>
       ("the description is longer than the 16,384 characters BigQuery allows for a table, and persist_docs writes it", toString s.length)) ++
   ((columns.filter (GoogleSql.descriptionTooLong true)).map fun s =>
-      ("the description of a column is longer than the 1,024 characters BigQuery allows, and persist_docs.columns writes it", toString s.length))
+      ("the description of a column is longer than the 1,024 characters BigQuery allows, and persist_docs.columns writes it", toString s.length)) ++
+  ((writtenDescription e).toList.filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
+    ("the description has a character above U+FFFF (an emoji, a rare character) and persist_docs.relation is on: dbt writes it as an escape that BigQuery refuses, and the statement that creates the table fails; leave the character out, or switch persist_docs.relation off", Json.quote s)
 
 /-- 意味: モデルに付けるラベル。書かれた設定の名前（`labels` か、`labels_from_meta` があれば `meta` も）と、キーと値。同じキーなら `labels` が優先する。 -/
 def labelsOf (e : Json) : List (String × String × Json) :=
@@ -2051,6 +2055,18 @@ def expiryProblems (e : Json) : List (String × String) :=
       if (partitionOf e).any (·.dataType != "int64") then [] else
         [("config.partition_expiration_days for a table that config.partition_by does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)]
 
+/-- Before it creates the table or the view, dbt sends `select cast(null as <data_type>) as <name>, …` and compares the columns; for a view the types stand in no other statement.
+BigQuery refuses an unknown type there. The answer to this query is not used, so its columns stand in the analysed statement as one more option, which no tool sends.
+
+意味: 強制される契約の列を比べるために dbt が先に送る問い合わせの列を、解析のために、`OPTIONS` の設定 `dbt_contract` の値として書いたもの。どの種類のツールの文にも無い。列が無ければ空。名前か型が
+決まった形でないもの（`contractTextProblems`）は除く。
+
+例: `struct(cast(null as int64) as id)`。 -/
+def comparison (e : Json) : List (String × String) :=
+  match if kindOf e == .materializedView then [] else (contractOf e).filter fun c => nameText c.name && typeText c.dataType with
+  | [] => []
+  | cs => [("dbt_contract", "struct(" ++ ", ".intercalate (cs.map fun c => "cast(null as " ++ c.dataType ++ ") as " ++ c.name) ++ ")")]
+
 /-- The expiration of a materialized view with `hours_to_expiration` is a time that dbt computes itself; it is not in this text (`hoursFit` is its rule).
 
 意味: dbt が、テーブルかビューを作る文の `OPTIONS` に書く設定の、名前と値の文字列。断られる値のもの（`optionProblems`、`labelProblems`、`expiryProblems`）は除く。 -/
@@ -2062,13 +2078,14 @@ def optionsOf (e : Json) : List (String × String) :=
   let tags := (((configOf e).get? "resource_tags").getD .null).fields
   let as (name : String) (v : Option String) : List (String × String) := v.toList.map (name, ·)
   (if kindOf e == .materializedView then [] else as "expiration_timestamp" ((shaped "hours_to_expiration").map ("TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ · ++ " hour)"))) ++
-    as "description" ((writtenDescription e).map ("\"\"\"" ++ jsonEscaped · ++ "\"\"\"")) ++
+    as "description" ((if (docProblems e).isEmpty then writtenDescription e else none).map ("\"\"\"" ++ jsonEscaped · ++ "\"\"\"")) ++
     (if (labelProblems e).isEmpty then
       (if (labelsOf e).isEmpty then [] else [("labels", pairs ((labelsOf e).map (·.2)))]) ++ if tags.isEmpty then [] else [("tags", pairs tags)] else []) ++
     as "kms_key_name" ((shaped "kms_key_name").map ("'" ++ · ++ "'")) ++
     (if (expiryProblems e).isEmpty && kindOf e != .view && kindOf e != .materializedView then
       as "partition_expiration_days" ((((configOf e).get? "partition_expiration_days").filter (!·.isNull)).map text) else []) ++
-    ["require_partition_filter", "enable_change_history", "enable_refresh", "refresh_interval_minutes", "max_staleness", "expiration_timestamp"].flatMap fun k => as k (shaped k)
+    (["require_partition_filter", "enable_change_history", "enable_refresh", "refresh_interval_minutes", "max_staleness", "expiration_timestamp"].flatMap fun k => as k (shaped k)) ++
+    comparison e
 
 /-- 意味: モデルか `snapshot` のテーブルかビューを作る文の、分割とクラスタ化の句と `OPTIONS`。断られる句（`partitionProblems`、`clusterProblems`）は除く。ビューに書かれるのは `OPTIONS` だけである。 -/
 def clausesOf (e : Json) : String :=
@@ -2762,7 +2779,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
     clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView ∨ kind = .view then clausesOf e else ""
-    wrapped := kind = .table
+    wrapped := kind = .table ∨ kind = .incremental
     filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map partitionColumn else none
     expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
@@ -2823,9 +2840,10 @@ def programReasons (ctx : Context) (inc fr : Option Json) (e : Json) : List (Str
     ("a key of a model made by a program is missing or has an unexpected form", ·) ++
   ephemeralProblems ctx e
 
-/-- The node of a model made by a program: a table without SQL, with the program in its place. Another node is left as it is.
+/-- The node of a model made by a program: a table without SQL, with the program in its place. Another node is left as it is. For a model in Python dbt sends no
+statement with the clauses: it gives the names of the columns to the program that writes the table.
 
-意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、設定にある分割の期限と、対応範囲の外にある理由を加えたもの。ほかの要素では、
+意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、設定にある分割とクラスタ化、分割の期限と、対応範囲の外にある理由を加えたもの。ほかの要素では、
 何も変えない。 -/
 def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : RawNode :=
   { n with
@@ -2834,6 +2852,8 @@ def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : 
     external := if isProgramTable e then some (programText e) else n.external
     runs := if isProgramTable e then Runs.always [[.main]] else n.runs
     expires := if isProgramTable e then expiryOf e else n.expires
+    layout := if isProgramTable e then layoutOf e else n.layout
+    clauses := if isProgramTable e then (if e.getStr? "language" == some "python" then "" else clausesOf e) else n.clauses
     declaredUnsupported := if isProgramTable e then programReasons ctx inc fr e ++ n.declaredUnsupported else n.declaredUnsupported }
 
 /-- 意味: 要素を読み取ったノードの種別。プログラムが作るテーブルのモデルはテーブル、ほかは `nodeKind`。 -/

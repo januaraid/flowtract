@@ -23,31 +23,29 @@ def sentText (s : String) : String := s ++ if endsStatement s then "\n" else "\n
 def scriptText (texts : List String) : String :=
   String.join ((texts.filter (!blankText ·)).map sentText)
 
-/-- 意味: クエリ `query` の結果で、テーブル `relation` を作り直す文。`columns` は、文に書かれる列の一覧、`clauses` は、分割とクラスタ化の句と、既定の丸め方。
+/-- 意味: ツールが、クエリ `q` から、ノード `n` のテーブルかビューを作る文。契約の列と主キー、分割とクラスタ化の句、`OPTIONS` を、設定から書く。ビューとマテリアライズドビューも、テーブルを
+作る文として書く。クエリは、dbt のテーブルでは括弧で囲む。クエリを 1 行目から始めるので、解析器の述べる行の番号は、クエリの中の行の番号である。成果物に無い名前のノードでは、`q` のまま。
 
-例: ``create or replace table `p.mart.t` as (…)``。 -/
-def creationText (relation : String) (columns : List ContractColumn) (keys : List String) (clauses query : String) : String :=
-  "create or replace table " ++ relation ++ contractColumns columns keys ++ clauses ++ " as (\n" ++ query ++ "\n)"
-
-/-- 意味: ツールが、クエリ `q` から、ノードのテーブルかビューを作る文。ビューとマテリアライズドビューも、テーブルを作る文として書く。解析器が調べることは同じである。
-プログラムがテーブルを作るノードでは、`q` のまま。
-
-例: ``create or replace table `p.mart.t` partition by day as``、改行、クエリ。 -/
+例: ``create or replace table `p.mart.t` partition by day as select …``。 -/
 def RawNode.wholeText (n : RawNode) (q : String) : String :=
-  if n.external.isSome || n.relation == "" then q
-  else "create or replace table " ++ n.relation ++ n.clauses ++ " as" ++ if n.wrapped then " (\n" ++ q ++ "\n)" else "\n" ++ q
+  if n.relation == "" then q
+  else "create or replace table " ++ n.relation ++ contractColumns n.contract n.keys ++ n.clauses ++ " as" ++ if n.wrapped then " (" ++ q ++ "\n)" else " " ++ q
 
-theorem RawNode.wholeText_external {n : RawNode} {q : String} (h : n.external.isSome = true) : n.wholeText q = q := by simp [wholeText, h]
+/-- 意味: 文 `s` から、終わりにある空白、注釈、`;` を除いたもの。引用符の中は、そのまま。 -/
+def bareStatement (s : String) : String :=
+  String.ofList (((GoogleSql.Lex.lex s.toList).reverse.dropWhile fun p => p.isGap || p.is ';').reverse.flatMap (·.chars))
 
-/-- 意味: 前後の文を持つノードで、ツールが、作成と全件更新のために設定から書く、テーブルを作る文。 -/
+#guard bareStatement "select ';' ; -- a\n" == "select ';'"
+
+/-- 意味: 前後の文を持つノードで、ツールが、作成と全件更新のために設定から書く、テーブルを作る文。終わりの `;` は除く。 -/
 def RawNode.creations (n : RawNode) : List String :=
-  ((n.compiledSql.toList ++ (n.incremental.bind (·.refresh)).toList).map (creationText n.relation n.contract n.keys n.clauses)).eraseDups
+  ((n.compiledSql.toList ++ (n.incremental.bind (·.refresh)).toList).map fun q => bareStatement (n.wholeText q)).eraseDups
 
 /-- 意味: ノードのテーブルに書く文を、ジョブごとに並べたもの。作成と全件更新では、テーブルを作り直す文 1 つ。増分更新では、更新の宣言から
 書いた文。クエリか、文を書ける宣言が無ければ「なし」。 -/
 def RawNode.mainJobs (n : RawNode) (t : Destination) : RunPath → Option (List (List String))
-  | .create => n.compiledSql.map fun q => [[creationText n.relation n.contract n.keys n.clauses q]]
-  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).map fun q => [[creationText n.relation n.contract n.keys n.clauses q]]
+  | .create => n.compiledSql.map fun q => [[n.wholeText q]]
+  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).map fun q => [[n.wholeText q]]
   | .incremental => do
     let inc ← n.incremental
     let jobs := inc.statement.jobs t (← inc.query)
@@ -279,8 +277,8 @@ theorem splitMain_none : ∀ {job : List Piece}, job.contains .main = false → 
 * `js` — 本体のジョブの、文字列の並び
 * `text` — その 1 つ -/
 theorem creation_stored {n : RawNode} {path : RunPath} (hp : path = .create ∨ path = .refresh) {t : Destination} {js : List (List String)} (h : n.mainJobs t path = some js)
-    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = "create or replace table " ++ n.relation ++ contractColumns n.contract n.keys ++ n.clauses ++ " as (\n" ++ q ++ "\n)" := by
-  have key : ∀ {o : Option String}, o.map (fun q => [[creationText n.relation n.contract n.keys n.clauses q]]) = some js → ∃ q, text = creationText n.relation n.contract n.keys n.clauses q := by
+    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = n.wholeText q := by
+  have key : ∀ {o : Option String}, o.map (fun q => [[n.wholeText q]]) = some js → ∃ q, text = n.wholeText q := by
     intro o h
     obtain ⟨q, -, rfl⟩ := Option.map_eq_some_iff.1 h
     exact ⟨q, by simpa using ht⟩

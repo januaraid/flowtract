@@ -288,7 +288,8 @@ def rejectedFeature (text : String) : String :=
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else if text.startsWith "Table not found: " then
     "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: then declare the table as a dependency of this node too, and write an external contract for the function, because Flowtract reads no body that reads a table)"
-  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
+  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "[at 1:").length > 1 then
+      "; where Flowtract writes the statement that creates the table from the settings of the node, line 1 begins with it, so that this can be about a setting" else "") ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
       "; in the message, Templated_SQL_Function:f is the function f of the script, and a line behind the end of the statement is in the body of a function, which Flowtract puts there" else "") ++ ")"
 
 /-- 意味: 解析器の答えの木が、読み取りの上限（`Proto.maxDepth`）より深いことの見出しと、その説明。SQL は正しくてよく、道具の失敗でもない。
@@ -848,12 +849,8 @@ def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit :
   if !(responses.map (·.id)).Nodup then stopFailed "two answers to one request"
 
 /-- 意味: 第 A 段で、読むテーブルの名前を尋ねる SQL。操作は、文の並びを送り、1 つの問い合わせではないので、何も読まない問い合わせにする。操作が
-宣言せずに読むテーブルは、文を 1 つずつ解析するときに、解析器の知らないテーブルとして断られる（`scriptStep`）。dbt の契約を強制するノードでは、dbt が列を比べるために先に送る
-問い合わせ `select cast(null as 型) as 名前, …` を、後ろに並べる。どちらも解析器が読めなければ、断られる。クエリは 2 行目から始まる。 -/
-def namesText (x : RawNode × String) : String :=
-  if x.1.kind == .operation then "SELECT 1"
-  else if x.1.compared.isEmpty then x.2
-  else "select * from (\n" ++ x.2 ++ "\n), (select " ++ ", ".intercalate (x.1.compared.map fun c => "cast(null as " ++ c.dataType ++ ") as " ++ c.name) ++ ")"
+宣言せずに読むテーブルは、文を 1 つずつ解析するときに、解析器の知らないテーブルとして断られる（`scriptStep`）。 -/
+def namesText (x : RawNode × String) : String := if x.1.kind == .operation then "SELECT 1" else x.2
 
 /-- **The requests of round A**: for every node of the closure, the request for the table
 names its SQL mentions. A function of the descriptor set and of the nodes with their SQL;

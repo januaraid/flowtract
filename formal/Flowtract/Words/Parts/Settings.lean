@@ -227,8 +227,6 @@ reading_phrase suffixedOf (table suffix : String) : "名前{table}の最後の�
 
 reading_phrase scriptTextOf (texts : List String) : "文の並び{texts}を 1 つのスクリプトにつないだ文字列"
   note "空白だけのものは除き、文の区切りが無いものの後にはセミコロンを置く。" := Adapter.scriptText texts
-reading_phrase creationTextOf (relation : String) (columns : List Adapter.ContractColumn) (keys : List String) (clauses : String) (query : String) :
-    "テーブル{relation}を、クエリ{query}の結果で作り直す文（契約の列は{columns}、主キーは{keys}、分割とクラスタ化の句と OPTIONS は{clauses}）" := Adapter.creationText relation columns keys clauses query
 reading_names Flowtract.Adapter.creation_stored : n => "ノード", path => "実行の種類", t => "書き込み先", js => "本体のジョブの一覧", text => "作成の文", q => "クエリ"
 reading_phrase rawNodeMainJobs (n : Adapter.RawNode) (t : Adapter.Destination) (path : Adapter.RunPath) :
     "{path}の実行で{n}のテーブルに書く文の、ジョブごとの一覧（書き込み先は{t}、書けなければ値なし）" := n.mainJobs t path

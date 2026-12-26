@@ -25,7 +25,8 @@ reading_phrase knDataformClauses (t : Adapter.Json) : "Dataform のテーブル{
 reading_phrase knStoredAs (p : Option String) (c : List String) (r : List (String × String)) : "分割の句{p}、クラスタ化の句に書く文字列{c}、OPTIONS の設定の名前と値{r}を、テーブルを作る文に書く形につないだ文字列" := Adapter.storedAs p c r
 reading_phrase knParens (n : Adapter.RawNode) : "{n}のテーブルを作る文が、クエリを括弧で囲むかどうか" := n.wrapped
 reading_phrase knWholeText (n : Adapter.RawNode) (q : String) : "クエリ{q}から{n}のテーブルかビューを作る文"
-  note "ビューも、テーブルを作る文として書く。プログラムがテーブルを作るノードでは、クエリのまま。" := n.wholeText q
+  note "契約の列と主キー、分割とクラスタ化の句、OPTIONS を、設定から書く。ビューも、テーブルを作る文として書く。" := n.wholeText q
+reading_phrase knBareStatement (s : String) : "文{s}から、終わりの空白、注釈、セミコロンを除いたもの" := Adapter.bareStatement s
 reading_phrase knCreations (n : Adapter.RawNode) : "{n}の作成と全件更新のために、ツールが設定から書く、テーブルを作る文の一覧" := n.creations
 reading_phrase knSent (x : Translate.Mentioned) : "{x}について解析を求める文" := x.sent
 reading_phrase knCreatedQuery (m : Proto.Msg) : "答え{m}がテーブルを作る文のものなら、その中の問い合わせ"
