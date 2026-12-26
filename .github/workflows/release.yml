@@ -208,16 +208,13 @@ jobs:
             target: macos-arm64
             archive: tar.gz
     runs-on: ${{ matrix.os }}
-    # more than a build needs; to be lowered when the modules that need several gigabytes are repaired
-    timeout-minutes: 320
+    timeout-minutes: 150
     defaults:
       run:
         shell: bash
     env:
       PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
       EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      # the build of the package did not end in two hours on the hosted macOS machine (7 GB of memory); fewer modules at a time need less of it
-      LEAN_NUM_THREADS: ${{ startsWith(matrix.os, 'macos') && '2' || '' }}
       TAG: ${{ needs.setup.outputs.tag }}
       COMMIT: ${{ needs.setup.outputs.commit }}
       PUBLISH: ${{ needs.setup.outputs.publish }}
