@@ -187,8 +187,9 @@ External obligations (not established by Lean):
   NOT NULL, lengths and default values are read from the statements that create the table; that the real table has these, and no others, is
   confirmed outside, and is reported where a limit is written or a default value is used (`GoogleSql.Tree.Scope.notes`).
   A default value is computed where it is declared, and the statement fails if it does not fit its column (the page on default values, and a few observations): this is
-  part of the run (`GoogleSql.Tree.checks_held`). Definitions, and no theorems, are: that the limits a table carries through a script are those
-  written for its columns, and that a value is rounded by the mode that is written. The rows that ALTER TABLE, COPY and CLONE take over are not checked again.
+  part of the run (`GoogleSql.Tree.checks_held`); what is not computed cannot fail (`GoogleSql.Tree.settled_fine`). Definitions, and no theorems, are: that the limits a table carries through a script are those
+  written for its columns, that a value is rounded by the mode that is written, which forms a default value can have (`Expr.declarable`, from the same page), and that the outermost cast to the length or
+  precision of the column around a default value of CREATE TABLE is the one the analyzer adds (`Expr.asWritten`, seen for every form that was tried). The rows that ALTER TABLE, COPY and CLONE take over are not checked again.
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
