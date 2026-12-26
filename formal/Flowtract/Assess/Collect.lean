@@ -75,22 +75,77 @@ theorem collected_step {sha : ByteArray → String} {i : StepInput} {asked : Std
     · cases h
   · cases h
 
-/-- 意味: 途中まで集めた答え `answers` で、`Translate.step` が対象を対応範囲の外として断るなら、その結果。ほかの場合（答えが足りない、変換が
-渡される、など）は「なし」で、シェルは答えを使わず、1 段ずつ進める。断った結果は要求の記録を持たないので、答えが同じ要求へのものであることは、
-ここでは確かめない。 -/
-def refusedEarly (sha : ByteArray → String) (i : StepInput) (answers : List Response) : Option StepOutput :=
-  match Translate.step sha { i with responses := answers } with
-  | .stopped (.unsupported e) m => some (.stopped (.unsupported e) m)
+/-- 意味: `held` の答えから始めて、`Translate.step` が求める要求に、識別値の同じ要求への答え（`rest` のもの）だけを足して進め、対応範囲の外として
+断られたら、その結果と、使った答え。求められた要求の答えが `rest` にあっても、送った要求（`asked`）と識別値が違えば「なし」。`rest` に無い要求は、
+答えないままにする。足せる答えが無くなっても断られなければ「なし」。 -/
+def refusedWith (sha : ByteArray → String) (i : StepInput) (asked : Std.HashMap String String) :
+    Nat → List Response → List Response → Option (StepOutput × List Response)
+  | 0, _, _ => none
+  | fuel + 1, held, rest =>
+    match Translate.step sha { i with responses := held } with
+    | .stopped (.unsupported e) m => some (.stopped (.unsupported e) m, held)
+    | .need rs _ =>
+      let more := rest.filter fun a => rs.any (·.id == a.id)
+      if more.isEmpty then none
+      else if more.all fun a => rs.any fun r => r.id == a.id && asked[a.id]? == some (sha r.payload) then
+        refusedWith sha i asked fuel (held ++ more) (rest.filter fun a => !rs.any (·.id == a.id))
+      else none
+    | _ => none
+
+/-- 意味: 途中まで集めた答えで、`Translate.step` が対象を対応範囲の外として断るなら、その結果と、使った答え。`rest` は、妨げのあるノードについての答えで、
+`held` はほかのノードについての答え。`held` だけでは断られず、`rest` の答えを求めることを先に確かめるので、断られる理由は、同じ要求への答えから
+来る。上流のノードの列が、集めたときと変換とで違えば、妨げのあるノードの要求が違い、「なし」になる。「なし」なら、シェルは答えを使わず、1 段ずつ進める。 -/
+def refusedEarly (sha : ByteArray → String) (i : StepInput) (asked : Std.HashMap String String) (held rest : List Response) :
+    Option (StepOutput × List Response) :=
+  match Translate.step sha { i with responses := held } with
+  | .need _ _ => refusedWith sha i asked (rest.length + 1) held rest
   | _ => none
 
-/-- **A refusal from the answers collected so far is the answer of `Translate.step`**; no translation is ever delivered in this way. -/
-theorem refusedEarly_step {sha : ByteArray → String} {i : StepInput} {answers : List Response} {o : StepOutput} (h : refusedEarly sha i answers = some o) :
-    Translate.step sha { i with responses := answers } = o ∧ ∃ e m, o = .stopped (.unsupported e) m := by
+/-- 意味: 答え `a` を、`Translate.step` が求め、その要求の識別値が、同じ名前で送ったと書き留めたものと同じであること。 -/
+def AskedSame (sha : ByteArray → String) (i : StepInput) (asked : Std.HashMap String String) (a : Response) : Prop :=
+  ∃ given rs left, Translate.step sha { i with responses := given } = .need rs left ∧ ∃ r ∈ rs, r.id = a.id ∧ asked[a.id]? = some (sha r.payload)
+
+theorem refusedWith_step {sha : ByteArray → String} {i : StepInput} {asked : Std.HashMap String String} {o : StepOutput} {used : List Response} :
+    ∀ {fuel : Nat} {held rest : List Response}, refusedWith sha i asked fuel held rest = some (o, used) →
+      Translate.step sha { i with responses := used } = o ∧ (∃ e m, o = .stopped (.unsupported e) m) ∧
+        ∀ a ∈ used, a ∈ held ∨ (a ∈ rest ∧ AskedSame sha i asked a) := by
+  intro fuel
+  induction fuel with
+  | zero => intro held rest h; cases h
+  | succ fuel ih =>
+    intro held rest h
+    unfold refusedWith at h
+    split at h
+    · rename_i e m hs
+      cases h
+      exact ⟨hs, ⟨e, m, rfl⟩, fun a ha => .inl ha⟩
+    · rename_i rs left hs
+      dsimp only at h
+      split at h
+      · cases h
+      split at h
+      · rename_i hall
+        obtain ⟨h1, h2, h3⟩ := ih h
+        refine ⟨h1, h2, fun a ha => ?_⟩
+        rcases h3 a ha with hm | ⟨hr, hq⟩
+        · rcases List.mem_append.1 hm with hm | hm
+          · exact .inl hm
+          · obtain ⟨r, hr, hd⟩ := List.any_eq_true.1 (List.all_eq_true.1 hall a hm)
+            simp only [Bool.and_eq_true, beq_iff_eq] at hd
+            exact .inr ⟨(List.mem_filter.1 hm).1, held, rs, left, hs, r, hr, hd.1, hd.2⟩
+        · exact .inr ⟨(List.mem_filter.1 hr).1, hq⟩
+      · cases h
+    · cases h
+
+/-- **A refusal from the answers collected so far is the answer of `Translate.step` to answers that were collected**, and each of those about a node
+with an obstacle was asked for by `Translate.step` with the request that was sent. No translation is ever delivered in this way. -/
+theorem refusedEarly_step {sha : ByteArray → String} {i : StepInput} {asked : Std.HashMap String String} {held rest used : List Response} {o : StepOutput}
+    (h : refusedEarly sha i asked held rest = some (o, used)) :
+    Translate.step sha { i with responses := used } = o ∧ (∃ e m, o = .stopped (.unsupported e) m) ∧
+      ∀ a ∈ used, a ∈ held ∨ (a ∈ rest ∧ AskedSame sha i asked a) := by
   unfold refusedEarly at h
   split at h
-  · rename_i e m hs
-    cases h
-    exact ⟨hs, e, m, rfl⟩
+  · exact refusedWith_step h
   · cases h
 
 end Flowtract.Assess

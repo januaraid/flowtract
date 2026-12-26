@@ -98,10 +98,10 @@ reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.jo
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
 reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (un : Option (List Tree.Saved)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List Tree.Taken) (ks : List (String × String)) (rp : List (String × Option Tree.SplitForm)) (aw : Option Tree.RoundRow) (ps an : List String) (te : List Tree.ScopeTemplate) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、次の文が変数に入れる FOR の行：{aw}、これまでに作られた手続きの名前：{ps}、契約の効果で置き換えた処理の名前：{an}、引数の型が呼び出しで決まる関数：{te}からなる、文から見える範囲"
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、次の文が変数に入れる FOR の行：{aw}、これまでに作られた手続きの名前：{ps}、契約の効果で置き換えた処理の名前：{an}、解析器が本体を展開する関数：{te}からなる、文から見える範囲"
   := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp aw ps an te
-reading_phrase srdScopeTemplates (s : Tree.Scope) : "{s}の、引数の型が呼び出しで決まるスクリプトの関数の一覧" := s.templates
-reading_phrase srdScopeReadables (s : Tree.Scope) : "{s}の、本体を読む関数の一覧" note "引数の型がすべて書かれた関数と、ANY TYPE の引数を持つ関数。" := s.readables
+reading_phrase srdScopeTemplates (s : Tree.Scope) : "{s}の、解析器が本体を展開するスクリプトの関数の一覧" := s.templates
+reading_phrase srdScopeReadables (s : Tree.Scope) : "{s}の、本体を読む関数の一覧" note "呼び出しを仕様の規則で置き換える関数と、解析器が本体を展開する関数。" := s.readables
 reading_phrase srdScopeCallable (s : Tree.Scope) : "{s}の、本体を読む関数の名前の一覧" := s.callable
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o

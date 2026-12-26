@@ -774,10 +774,11 @@ def systemFault? (consts : List Spec.ConstInfo) (s : Spec.System) : Option Cli.O
     some (.input (.artifact ("; ".intercalate ((s.statementFaults consts).map Spec.Problem.describe))))
   else none
 
-/-- 題名: 要件体系だけで決まる終わり方は、検証の全体の終わり方と同じである
+/-- 題名: 検査、証明書、渡される変換のどれにも問題が無ければ、要件体系だけで決まる終わり方は、判定（`fault`）の終わり方と同じである
 
-**Asked early, the answer is the one of the whole run**: where the checks before it in `fault` find nothing, the run ends in exactly this
-way; in no case does it go on to a report.
+**Asked early, the answer is the one of `fault`**, on the condition that what `fault` looks at first finds nothing: the checks, the certificates and
+the translation. Where one of these gives another end, `fault` gives that one; in no case is there a report. About the steps before `fault` (the
+second build, the refusal of a translation) the theorem says nothing: a run asked early no longer reaches them.
 
 変数:
 * `i` — 検証の入力

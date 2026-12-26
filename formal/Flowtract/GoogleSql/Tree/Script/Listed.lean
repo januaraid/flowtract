@@ -49,11 +49,11 @@ theorem row_pieces {served : List Served} {sql whole : String} {st : Cutting} {c
 
 /-- What reading a statement went through. -/
 theorem read_parts {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ y os, it.steps s m (it.raw env s) = .ok y ∧ it.original env s m = .ok os ∧ it.follows s os.1 = true ∧
+    ∃ y os, it.steps s m (it.raw env s) = .ok y ∧ it.original env s m = .ok os ∧ Script.Item.follows s os.1 = true ∧
       x.2.awaited = if it.kind.lists then y.2.awaited else none := by
-  obtain ⟨os, ds, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h8 : z.2.unzoned.awaited = z.2.awaited := by unfold Scope.unzoned; split <;> rfl
-  exact ⟨z, (os, ds), p.steps, p.original, p.follows, by simp only [h8]⟩
+  exact ⟨(raw, z.2), (os, ds), p.steps, p.original, p.follows, by simp only [h8]⟩
 
 theorem listed_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {k n : Nat} (h : it.read env s m = .ok x) (hk : it.kind = .listed k n) :
     ∃ q joined rs r, it.raw env s m = .ok (.query q, joined) ∧ q.rounds = some rs ∧ rs.length = n ∧ rs[k]? = some r ∧ x.2.awaited = some r := by
@@ -69,7 +69,7 @@ theorem listed_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List
   exact ⟨_, joined, rs, r, h3, h6, h7, h8, by rw [h2, hk]; rfl⟩
 
 theorem follows_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {r : RoundRow} (h : it.read env s m = .ok x) (hs : s.awaited = some r) :
-    ∃ o ds a, it.original env s m = .ok ([o], ds) ∧ (o = .set a ∨ ∃ g, o.unguarded g none = some (.set a)) ∧ (Original.set a).round = some r := by
+    ∃ o ds a, it.original env s m = .ok ([o], ds) ∧ o = .set a ∧ (Original.set a).round = some r := by
   obtain ⟨_, ⟨os, ds⟩, _, h1, h2, _⟩ := read_parts h
   unfold Script.Item.follows at h2
   rw [hs] at h2
@@ -77,15 +77,10 @@ theorem follows_ok {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
   split at h2
   · rename_i o
     obtain ⟨r', h3, h4⟩ := (Option.any_eq_true ..).1 h2
-    obtain ⟨b, h5, h6⟩ := Option.bind_eq_some_iff.1 h3
     cases RoundRow.same_eq h4
-    cases b with
-    | set a =>
-      refine ⟨o, ds, a, h1, ?_, h6⟩
-      split at h5
-      · exact .inr ⟨_, h5⟩
-      · cases h5; exact .inl rfl
-    | _ => simp [Original.round] at h6
+    cases o with
+    | set a => exact ⟨_, ds, a, h1, rfl, h3⟩
+    | _ => simp [Original.round] at h3
   · cases h2
 
 /-- The names and the types of a round's row are those of the fields of the STRUCT. -/
@@ -142,8 +137,8 @@ theorem rounds_names {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) : 
 
 /-- 題名: FOR の問い合わせと、その直後の文が読めたなら、書き出した回数は問い合わせの行の数と同じで、その文が変数に入れる値は、その回の行である
 
-行は、書かれた定数の配列の順に数える。問い合わせが返す行の全体は、この並びと、行の順序を除いて同じである。条件の下の FOR では、変数に値を入れる文から、条件の付いた部分を除いた
-文について述べる。
+行は、書かれた定数の配列の順に数える。問い合わせが返す行の全体は、この並びと、行の順序を除いて同じである。条件の下の FOR では、変数に値を入れる文に付く条件を除いた文に
+ついて述べる。
 
 変数:
 * `M` — 関数の意味
@@ -161,7 +156,7 @@ theorem rounds_names {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) : 
 theorem for_round {M : Meaning} {T : Tables} {env : Env} {s : Scope} {it it' : Script.Item} {m m' : Msg} {x y : List Command × Scope} {k n : Nat}
     (h : it.read env s m = .ok x) (hk : it.kind = .listed k n) (h' : it'.read env x.2 m' = .ok y) :
     ∃ q joined rows row, it.raw env s m = .ok (.query q, joined) ∧ (∀ res, Stmt.Ev M T q res ↔ ∃ K, res = .ok K ∧ K.Perm rows) ∧ rows.length = n ∧ rows[k]? = some row ∧
-      ∃ o ds a fs, it'.original env x.2 m' = .ok ([o], ds) ∧ (o = .set a ∨ ∃ g, o.unguarded g none = some (.set a)) ∧
+      ∃ o ds a fs, it'.original env x.2 m' = .ok ([o], ds) ∧ o = .set a ∧
         (∀ res, Stmt.Ev M T a.query res ↔ res = .ok [[some (.struct row)]]) ∧
         a.cols.map (·.type) = [.struct fs] ∧ (fs.map fun f => variableKey f.1) = q.output.map fun o => variableKey o.1 := by
   obtain ⟨q, joined, rs, r, h1, h2, h3, h4, h5⟩ := listed_ok h hk

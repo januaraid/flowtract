@@ -257,7 +257,7 @@ theorem Sent.functions {desk : String → Desk} {n : RawNode} {path : String} {b
 
 /-- 題名: 渡された変換のどのスクリプトの、どの文でも、そこから呼べる、スクリプトの関数は、どれも、同じスクリプトの CREATE FUNCTION の文が作ったもので、名前、引数の名前、結果の型、本体は、その文にあるものである
 
-引数の型がすべて書かれた関数の、文の中の呼び出しは、この本体に置き換えて読む（`GoogleSql.Tree.raw_written`）。`ANY TYPE` の引数を持つ関数では、この本体の文字列を、文とともに解析器に渡す（`asked`）。
+引数の型がすべて書かれていて、本体に問い合わせの無い関数の、文の中の呼び出しは、この本体に置き換えて読む（`GoogleSql.Tree.raw_written`）。ほかの関数では、この本体の文字列を、文とともに解析器に渡す（`asked`）。
 
 述べていないこと: 作る文が、呼ぶ文より前にあること。
 
@@ -415,12 +415,12 @@ def forThisJob (m : Msg) : Bool :=
 
 /-- 意味: 読んだ文 `z` が、変換が文ごとに行う検査を通っていること。`env` は、読み取りが木の外に尋ねること。
 
-* `rewritten` — 文がすることは、変数と関数の呼び出しを残したままの文（`Script.Item.original`）の、変数を読む所と呼び出しだけを書き直したものだと確かめてある（`Scope.rewritten`）
+* `rewritten` — 文がすることは、変数と関数の呼び出しを残したままの文（`Script.Item.original`）に、分岐の中の文なら条件を付けたもの（`Script.Item.behind`）の、変数を読む所と呼び出しだけを書き直したものだと確かめてある（`Scope.rewritten`）
 * `closed` — 文がすることの並びは、次の文の一部である計算では終わらない
 * `names` — 文の答えに、Flowtract が自分で使う変数と紛れる名前の列は無い
 * `lasting` — 残る関数を作る文の答えの中に、前に作った一時的な関数の呼び出しは無い -/
 structure CheckedItem (env : GoogleSql.Tree.Env) (z : ReadItem) : Prop where
-  rewritten : ∃ os ds bs, z.item.original env z.before z.answer = .ok (os, ds) ∧ z.before.rewritten z.does.2 z.item.hides ds os bs = true ∧
+  rewritten : ∃ os ds ws bs, z.item.original env z.before z.answer = .ok (os, ds) ∧ z.item.behind z.before os = .ok ws ∧ z.before.rewritten z.does.2 z.item.hides ds ws bs = true ∧
     z.does.1 = bs.map GoogleSql.Tree.Original.command
   closed : GoogleSql.Tree.Script.closed z.does.1 = true
   names : GoogleSql.Tree.hidesFlag z.answer = false

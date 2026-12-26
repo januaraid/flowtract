@@ -173,31 +173,31 @@ def ScopeFun.msg (f : ScopeFun) (name : String := f.name) (group : String := scr
       ((if f.params.isEmpty then [] else [("argument", f.params.map fun p => .msg (arg p.2))]) ++
         [("return_type", [.msg (arg f.type)]), ("context_id", [.int 0])]))])]
 
-/-! ### Functions with a parameter of ANY TYPE
+/-! ### Functions that the analyzer puts in place
 
-Such a function has no body before a call gives the types. The analyzer resolves the text of the body once for every call, and its own rewriter (`REWRITE_INLINE_SQL_FUNCTIONS`)
+A function with a parameter of `ANY TYPE` has no body before a call gives the types, and for a body with a query the replacement by `inlineCall` is not proved. The analyzer resolves the text of the body once for every call, and its own rewriter (`REWRITE_INLINE_SQL_FUNCTIONS`)
 puts `WITH(x AS argument, …, body)` in the place of the call. Nothing of it is written here again: the function is handed to the analyzer with its text, and the
-answer is read like any other. That the expression means the call is trusted; for a function with typed parameters it is proved (`Script.Kept`), and that way stays. -/
+answer is read like any other. That the expression means the call is trusted; for a function with typed parameters and no query in the body it is proved (`Script.Kept`), and that way stays. -/
 
-/-- 意味: スクリプトが作った、引数の型が呼び出しで決まる関数（`ANY TYPE`）。`code` は、書かれた本体の文字列。型は、書かれていなければ「なし」。 -/
+/-- 意味: スクリプトが作った関数のうち、解析器が呼び出しごとに本体を展開するもの（`ANY TYPE` の引数があるか、本体に問い合わせがある）。`code` は、書かれた本体の文字列。型は、書かれていなければ「なし」。 -/
 structure ScopeTemplate where
   name : String
   params : List (String × Option Ty)
   type : Option Ty
   code : String
 
-/-- 意味: 引数の型が呼び出しで決まる関数 `name` を使うときに、前提として述べること。 -/
+/-- 意味: 解析器が本体を展開する関数 `name` を使うときに、前提として述べること。 -/
 def templateNote (name : String) : String :=
-  "The function " ++ name ++ " has a parameter of ANY TYPE. Flowtract reads a call of it as the expression that the official SQL analyzer puts in the place of the call, for the types it has there. That BigQuery computes the call as this expression is not proved."
+  "The function " ++ name ++ " has a parameter of ANY TYPE or a query in its body. Flowtract reads a call of it as the expression that the official SQL analyzer puts in the place of the call, for the types it has there. That BigQuery computes the call as this expression is not proved."
 
 /-- 意味: 関数 `fs` のうち、文 `sql` に名前の書かれたもの。呼び出しより広く、同じ名前の列も当たる。 -/
 def namedIn (fs : List ScopeTemplate) (sql : String) : List ScopeTemplate :=
   let ts := tokensSeen sql.toList
   fs.filter fun f => [f.name, (lastingParts? f.name).elim f.name (·.2.2)].any fun n => ts.contains (.word n.toUpper)
 
-/-- 意味: 引数の型が呼び出しで決まる関数 `name` に契約があるときに、前提として述べること。 -/
+/-- 意味: 解析器が本体を展開する関数 `name` に契約があるときに、前提として述べること。 -/
 def contractedNote (name : String) : String :=
-  "The function " ++ name ++ " has a parameter of ANY TYPE, and an external contract is about it. Flowtract uses the contract and does not read the body that the script defines. Confirm outside that the body keeps the contract and that CREATE FUNCTION succeeds. Without the contract Flowtract reads the body, where it can."
+  "The function " ++ name ++ " has a parameter of ANY TYPE or a query in its body, and an external contract is about it. Flowtract uses the contract and does not read the body that the script defines. Confirm outside that the body keeps the contract and that CREATE FUNCTION succeeds. Without the contract Flowtract reads the body, where it can."
 
 /-- 意味: 解析器が、`ScopeTemplate` の関数を呼ぶ名前の始まり。展開した答えの中には残らない。 -/
 def templateGroup : String := "Templated_SQL_Function"
@@ -210,11 +210,17 @@ def ScopeTemplate.msg (f : ScopeTemplate) (path : List String) (text : String) (
   let arg (t : Option Ty) : Msg := .mk "googlesql.FunctionArgumentTypeProto" (match t with
     | some t => [("kind", [.enum "ARG_KIND_EXPR_FIXED"]), ("type", [.msg (ty.write t)]), ("num_occurrences", [.int 1])]
     | none => [("kind", [.enum "ARG_KIND_EXPR_ARBITRARY"]), ("num_occurrences", [.int 1])])
-  .mk "googlesql.FunctionProto" [("name_path", path.map .str), ("group", [.str templateGroup]), ("mode", [.enum "SCALAR"]),
+  .mk "googlesql.FunctionProto" <| [("name_path", path.map .str), ("group", [.str templateGroup]), ("mode", [.enum "SCALAR"]),
     ("signature", [.msg (.mk "googlesql.FunctionSignatureProto"
-      [("argument", f.params.map fun p => .msg (arg p.2)), ("return_type", [.msg (arg f.type)]), ("context_id", [.int 0])])]),
-    ("parse_resume_location", [.msg (.mk "googlesql.ParseResumeLocationProto" [("input", [.str text]), ("byte_position", [.int start])])]),
-    ("templated_sql_function_argument_name", f.params.map (.str ·.1))]
+      ((if f.params.isEmpty then [] else [("argument", f.params.map fun p => .msg (arg p.2))]) ++ [("return_type", [.msg (arg f.type)]), ("context_id", [.int 0])]))]),
+    ("parse_resume_location", [.msg (.mk "googlesql.ParseResumeLocationProto" [("input", [.str text]), ("byte_position", [.int start])])])] ++
+    if f.params.isEmpty then [] else [("templated_sql_function_argument_name", f.params.map (.str ·.1))]
+
+/-- 意味: 式の中に問い合わせが無いこと。 -/
+def queryFree (m : Msg) : Bool := tally (fun _ => false) isScan m == 0
+
+/-- 意味: 解析器の答えの式の中に、テーブルを読む所が無いこと。 -/
+def tableFree (m : Msg) : Bool := tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedTableScanProto") m == 0
 
 /-- 意味: 開いた括弧の中の字句と、その括弧を閉じた後の字句。`depth` は、中でまだ閉じていない括弧の数。 -/
 def inParens : (depth : Nat) → List Token → List Token × List Token
@@ -283,7 +289,7 @@ where
 
 #guard readsSystem "x || @@time_zone" && !readsSystem "CONCAT(x, '@@time_zone') -- @@time_zone"
 
-/-- 意味: 引数の型が呼び出しで決まる関数の本体 `code` を、解析器が展開できない理由と、代わりの書き方。無ければ「なし」。`params` は引数の名前。 -/
+/-- 意味: 関数の本体 `code` を、解析器が展開できない理由と、代わりの書き方。無ければ「なし」。`params` は引数の名前。 -/
 def unexpanded? (params : List String) (code : String) : Option (String × String) :=
   if readsTable code then some ("a query in the body that reads a table", "a body that reads no table; the query can stand in the statement, and its result can be an argument")
   else if (namedQueries (tokensSeen code.toList)).any fun q => params.any fun p => q.2.contains (.word p.toUpper) then
@@ -293,9 +299,11 @@ def unexpanded? (params : List String) (code : String) : Option (String × Strin
 #guard (unexpanded? ["x"] "(WITH q AS (SELECT e * x AS e FROM UNNEST([1, 2]) e) SELECT SUM(e) FROM q)").isSome &&
   (unexpanded? ["x"] "(WITH q AS (SELECT e FROM UNNEST([1, 2]) e) SELECT SUM(e) + x FROM q)").isNone && (unexpanded? ["x"] "WITH(q AS (SELECT MAX(e) FROM UNNEST([1, x]) e), q + x)").isNone
 
-/-- 意味: CREATE FUNCTION の答えが、引数の型が呼び出しで決まる SQL の関数を述べていれば、その関数。型の無い引数が 1 つも無いか、本体を展開できないか（`unexpanded?`）、本体の字句が決まらないか、
-引数が `ANY TYPE` のほかの形なら「なし」。 -/
-def template? (name language : String) (names : List String) (signature : Msg) (type : Option Ty) (code : Option String) : Option ScopeTemplate := do
+/-- A function whose parameters all have types and whose body has no query stays with `ScopeFun`: the replacement of its calls is proved.
+
+意味: CREATE FUNCTION の答えが、解析器が呼び出しごとに本体を展開して読む SQL の関数を述べていれば、その関数。型の無い引数があるか、解析された本体 `body` に、テーブルを読まない
+問い合わせがあるときに限る。本体を展開できないか（`unexpanded?`）、本体の字句が決まらないか、引数が型でも `ANY TYPE` でもなければ「なし」。 -/
+def template? (name language : String) (names : List String) (signature : Msg) (type : Option Ty) (code : Option String) (body : Option Msg) : Option ScopeTemplate := do
   let code ← code
   let types ← ((signature.get? "argument").getD []).mapM fun
     | .msg a => match a.get? "kind", oneMsg a "type" with
@@ -303,10 +311,10 @@ def template? (name language : String) (names : List String) (signature : Msg) (
       | some [.enum "ARG_KIND_EXPR_ARBITRARY"], none => some none
       | _, _ => none
     | _ => none
-  if language = "SQL" && types.contains none && types.length == names.length && (tokens code.toList).isSome && (unexpanded? names code).isNone then some ⟨name, names.zip types, type, code⟩ else none
+  if language = "SQL" && (types.contains none || body.any fun b => !queryFree b && tableFree b) && types.length == names.length && (tokens code.toList).isSome && (unexpanded? names code).isNone then some ⟨name, names.zip types, type, code⟩ else none
 
-theorem template?_some {name language : String} {names : List String} {signature : Msg} {type : Option Ty} {code : Option String} {f : ScopeTemplate}
-    (h : template? name language names signature type code = some f) : f.name = name ∧ (∃ types, f.params = names.zip types) ∧ f.type = type ∧ code = some f.code := by
+theorem template?_some {name language : String} {names : List String} {signature : Msg} {type : Option Ty} {code : Option String} {body : Option Msg} {f : ScopeTemplate}
+    (h : template? name language names signature type code body = some f) : f.name = name ∧ (∃ types, f.params = names.zip types) ∧ f.type = type ∧ code = some f.code := by
   unfold template? at h
   simp only [bind, Option.bind_eq_some_iff] at h
   obtain ⟨c, rfl, types, -, h⟩ := h
@@ -333,9 +341,6 @@ def callIn? (fs : List ScopeFun) (m : Msg) : Option (ScopeFun × List Msg) :=
 def isStill : Msg → Bool
   | .mk _ [(arm, _)] => ["resolved_column_ref_node", "resolved_literal_node", "resolved_constant_node", "resolved_argument_ref_node"].contains arm
   | _ => false
-
-/-- 意味: 式の中に問い合わせが無いこと。 -/
-def queryFree (m : Msg) : Bool := tally (fun _ => false) isScan m == 0
 
 mutual
 /-- 意味: 式の中で読む引数の名前の、すべて。名前の読めないものは「なし」。 -/

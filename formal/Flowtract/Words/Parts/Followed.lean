@@ -35,7 +35,7 @@ reading_phrase flFinished (ds : Proto.Descriptors) (rs : List Translate.Response
 reading_phrase flExternalTexts : "プログラムが作るテーブルについて、外部で確認する文の一覧" := Translate.externalTexts
 
 reading_phrase flReadItemBefore (z : Translate.ReadItem) : "{z}の前に見えるもの" := z.before
-reading_phrase flReadItemItem (z : Translate.ReadItem) : "{z}の、解析器に渡した文" note "ANY TYPE の引数を持つ関数を呼びうる文では、書かれた文の後に、その本体の文字列を続けたもの。" := z.item
+reading_phrase flReadItemItem (z : Translate.ReadItem) : "{z}の、解析器に渡した文" note "解析器が本体を展開する関数を呼びうる文では、書かれた文の後に、その本体の文字列を続けたもの。" := z.item
 reading_phrase flReadItemWritten (z : Translate.ReadItem) : "{z}の、書かれた文" := z.written
 reading_phrase flReadItemAnswer (z : Translate.ReadItem) : "{z}についての解析器の答え" := z.answer
 
