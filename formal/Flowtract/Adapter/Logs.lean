@@ -224,12 +224,23 @@ def beforePath : List Word → List Word
 
 /-- 意味: 後ろに書いた名前が、読むテーブルか、列や変数の名前だと分かる語。 -/
 def readingWords : List String :=
-  ["from", "join", "using", "like", "copy", "clone", "select", "distinct", "where", "and", "or", "not", "by", "having", "qualify", "case", "when", "as", "set"]
+  ["from", "join", "using", "like", "copy", "clone", "select", "distinct", "where", "and", "or", "not", "by", "having", "qualify", "case", "when", "then", "else", "end", "in", "as", "with", "set"]
 
-/-- 意味: 近い順に並べた、名前の前の語から、続く名前が、読むテーブルか、列や変数だと分かること。 -/
+/-- **A statement names the table it changes after a keyword, or after a hint** (`UPDATE @{…} t`, `UPDATE @5 t`). So nothing that follows another sign is such a name, and no list of operators is needed.
+After an identifier there is an alias. What is an identifier and no keyword is told by its place: it is quoted, or it stands after a `.`, a `,` or SELECT.
+
+`-` may belong to the name of a project written without quotes (`my-1.d.t`); it is an operator where a sign stands before it.
+
+意味: 近い順に並べた、名前の前の語から、続く名前が、読むテーブルか、列や変数か、別名だと分かること。記号の後（ヒントの終わりの `}`、文の終わりの `;`、Jinja の始まりの `{` と `%`、名前の途中でありうる `.` と `-` を除く）と、
+別の名前の後が、そうである。
+
+例: `a > audit`、`x || audit`、`f(x) audit`、`FROM p.d.t audit`、`SELECT x audit` の `audit` では真。`SELECT 1 - audit` では、分からないので偽。 -/
 def readingBefore : List Word → Bool
-  | .word s :: r => readingWords.contains s.toLower && !(s.toLower == "from" && match r with | w :: _ => w.is "delete" || w == .sign '}' | [] => false)
-  | .sign c :: _ => [',', '(', '=', '[', '<', '+', '*', '/'].contains c
+  | .word s :: r => (readingWords.contains s.toLower && !(s.toLower == "from" && match r with | w :: _ => w.is "delete" || w == .sign '}' | [] => false)) ||
+      match r with | w :: _ => w == .sign '.' || w == .sign ',' || w.is "select" | [] => false
+  | .sign '-' :: r => match r with | .sign c :: _ => !['}', ';', '.', '{', '%'].contains c | _ => false
+  | .sign c :: _ => !['}', ';', '.', '{', '%'].contains c
+  | .name _ :: _ => true
   | _ => false
 
 /-- 意味: 名前の前の語 `before`（近い順）と後の語 `after` から、`CREATE TABLE IF NOT EXISTS` の文で、どこにも `AS` が無いものだと分かること。もう在るテーブルの行を変えない。
@@ -403,10 +414,14 @@ set_option maxRecDepth 4000 in
 example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log` CASCADE", "drop schema log cascade", "UNDROP SCHEMA p.log", "repeat update `p.log.a` set v = -1 where true; until true end repeat",
       "create procedure p.x.f() begin while true do repeat delete p.log.a where true; until true end repeat; end while; end", "set @@dataset_id = 'log'; insert into a (v) values (1)",
       "set @@dataset_project_id = 'p'; merge log.a using p.x.b on true when matched then delete", "delete from `p`.log.`A` where true", "alter table p.log.b rename to a", "delete @{x = 1} from p.log.a where true",
-      "some new statement on my-proj-1.log.a", "create table if not exists p.log.a as select 1 as v", "create table p.log.a (v int64)", "create row access policy r on p.log.a grant to ('x') filter using (true)"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") ∧
+      "some new statement on my-proj-1.log.a", "create table if not exists p.log.a as select 1 as v", "create table p.log.a (v int64)", "create row access policy r on p.log.a grant to ('x') filter using (true)",
+      "update @{x = 1} p.log.a set v = 1 where true", "update @5 p.log.a set v = 1 where true", "update my-1-proj.log.a set v = 1 where true", "delete a where true", "begin select 1 as x; update a set v = 1 where true; end",
+      "insert into p.x.b with c as (select 1 as v) select v from c; insert p.log.a (v) values (1)"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") ∧
     ["drop schema p.other cascade", "drop schema p.log; select 1 as cascade", "create schema if not exists p.log", "insert into p.log.b select a from p.log.a", "insert into p.other.a (a, b) select x.a, 1 from p.log.a x",
       "insert into p.other.a (b) select 1 -- p.log.a", "insert into p.x.b (c) values ('p.log.a')", "merge p.x.b using p.log.a on true when matched then update set a = 1", "create table if not exists `p.log.a` (v int64, w string) partition by date(w)", "grant `r` on table p.log.a to 'x'",
-      "update p.x.b set v = 1 where a.v = 2 and x > a.v", "insert into p.a.b (v) values (1)"].all
+      "update p.x.b set v = 1 where a.v = 2 and x > a.v", "insert into p.a.b (v) values (1)",
+      "insert into p.x.b with a as (select 1 as v) select * from a", "select 1 as v from p.x.b where b.v > a or b.v || a = 'x' or b.v in unnest(a)", "select case when true then a else a end a from `p.x.b` a",
+      "select b.v a, f(b.v) a, f(b.v) - a, v a from p.x.b a"].all
         fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a" := by
   have h (l : List Char) := writes_text (n := "m") (w := "p.log.a") (l := l)
   constructor

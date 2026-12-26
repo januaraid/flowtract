@@ -124,7 +124,7 @@ reading_phrase pcWriterTexts (x : Adapter.Writer) : "{x}が送る SQL の文字�
 reading_phrase pcNames (w : String) (ws : List Adapter.Word) : "語の並び{ws}が、テーブル{w}の名前を書いたものである"
   note "テーブルだけ、データセットから、プロジェクトからのどれでもよい。大文字と小文字、逆引用符の付け方、プロジェクトは問わない。" := Adapter.Names w ws
 reading_phrase pcOnlyRead (ws after : List Adapter.Word) : "前の語{ws}と後の語{after}の間の名前が、読まれるだけか、列や変数か、行を変えない文のものだと分かるかどうか"
-  note "前の語は、名前に近い順に並ぶ。FROM、JOIN、SELECT などと、コンマ、括弧、等号などの後がそうである。DELETE FROM の後は、そうでない。" := Adapter.onlyRead ws after
+  note "前の語は、名前に近い順に並ぶ。FROM、JOIN、SELECT、WITH などの後と、ヒントの終わりのほかの記号の後と、別の名前の後（別名）がそうである。DELETE FROM の後は、そうでない。" := Adapter.onlyRead ws after
 reading_phrase pcWriterLayouts (x : Adapter.Writer) (w : String) : "{x}の、テーブル{w}を CREATE OR REPLACE TABLE で作り直す文が書く、分割とクラスタ化の句" := x.layouts w
 reading_phrase pcReadingWriters (r : Adapter.Reading) : "{r}の、成果物の要素のそれぞれが送る SQL" := r.writers
 reading_phrase pcRawOrigin (n : Adapter.RawNode) : "{n}を読み取った、成果物の要素の名前"
