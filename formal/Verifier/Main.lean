@@ -357,6 +357,11 @@ in the text report (`Verify.oneLine`), each such character is written as the two
 Inside a JSON document the message is a string and is left as it is. -/
 def firstLine (message : String) : String := Verify.oneLine message
 
+/-- What `instruct` adds to its message where it only prints: that no file was written, and how to get
+them. `files` names what `--out` would write. -/
+def printedOnly (files : String) : String :=
+  "note: printed only; no file was written. --out <dir> writes " ++ files ++ ".\n"
+
 /-- An end without a report: the first line and one line of detail on the standard error;
 with `--format json` also the document `endDocument` on the standard output. -/
 def endOf (sh : Shape) (o : Cli.Outcome) (detail : String) (cause : String := "")
@@ -1030,7 +1035,7 @@ def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : N
                    [("usable", .bool package.usable), ("files", strs [packageFile, instructionsFile])]
                else "" }
   else
-    return { exit := Cli.exitCode .delivered, stderr := message
+    return { exit := Cli.exitCode .delivered, stderr := message ++ printedOnly "the instructions and the work package"
              stdout := if p.format == .json then packageText else instructions }
 
 /-- The goals module of a run as `instruct` writes it. The marker line carries the hash of the
@@ -1381,7 +1386,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
                        [("usable", .bool package.usable), ("files", strs [goalsFile, packageFile, instructionsFile])]
                    else "" }
       else
-        return { exit := Cli.exitCode .delivered, stderr := message
+        return { exit := Cli.exitCode .delivered, stderr := message ++ printedOnly ("the goals module (" ++ goalsFile ++ "), the instructions and the work package")
                  stdout := if p.format == .json then packageText else instructions }
 
 /-- One step. `error`: the document is not what the protocol says. -/

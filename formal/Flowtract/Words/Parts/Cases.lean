@@ -111,8 +111,16 @@ reading_phrase pcRawUnlike (n : Adapter.RawNode) : "{n}の前後の文が書く�
 reading_phrase pcRawUnseen (n : Adapter.RawNode) : "{n}のほかの要素のうち、実行するもののすべては成果物から分からないものの名前" := n.unseen
 reading_phrase pcWriterName (x : Adapter.Writer) : "{x}の名前" := x.name
 reading_phrase pcWriterHidden (x : Adapter.Writer) : "{x}の実行するもののすべては、成果物から分からないかどうか" := x.hidden
-reading_phrase pcWriterWrites (x : Adapter.Writer) (w : String) : "{x}の SQL の文字列に、テーブル{w}を書く文があるかどうか"
-  note "成果物の要素のどれについても見る。名前は、大文字と小文字を区別しない。文字列から見つけられない書き込みは、含まない。" := x.writes w
+reading_phrase pcWriterWrites (x : Adapter.Writer) (w : String) : "{x}の SQL の文字列に、テーブル{w}の名前でありうるものが、読まれるだけとは分からない所にあるかどうか"
+  note "成果物の要素のどれについても見る。文の種類は問わない。名前は、大文字と小文字、プロジェクトを区別せず、データセットを省いたものも数える。文字列から見つけられない書き込みは、含まない。" := x.writes w
+reading_noun pcWord : "SQL の語" := Adapter.Word
+reading_phrase pcWordSign (c : Char) : "記号{c}" := Adapter.Word.sign c
+reading_phrase pcWordsOf (s : String) : "文字列{s}の語の並び" note "注釈は除く。" := Adapter.wordsOf s
+reading_phrase pcWriterTexts (x : Adapter.Writer) : "{x}が送る SQL の文字列の並び" := x.texts
+reading_phrase pcNames (w : String) (ws : List Adapter.Word) : "語の並び{ws}が、テーブル{w}の名前を書いたものである"
+  note "テーブルだけ、データセットから、プロジェクトからのどれでもよい。大文字と小文字、逆引用符の付け方、プロジェクトは問わない。" := Adapter.Names w ws
+reading_phrase pcOnlyRead (ws : List Adapter.Word) : "続く名前が、読むテーブルか、列や変数だと、前の語{ws}から分かるかどうか"
+  note "語は、名前に近い順に並ぶ。FROM、JOIN、SELECT などと、コンマ、括弧、等号などの後がそうである。DELETE FROM の後は、そうでない。" := Adapter.onlyRead ws
 reading_phrase pcWriterLayouts (x : Adapter.Writer) (w : String) : "{x}の、テーブル{w}を CREATE OR REPLACE TABLE で作り直す文が書く、分割とクラスタ化の句" := x.layouts w
 reading_phrase pcReadingWriters (r : Adapter.Reading) : "{r}の、成果物の要素のそれぞれが送る SQL" := r.writers
 reading_phrase pcWritersLooked (xs : List Adapter.Writer) (n : Adapter.RawNode) : "{n}の、前後の文が書くほかのテーブルをほかにだれが書くかの記録が、{xs}の文字列を調べたとおりである" := n.Looked xs

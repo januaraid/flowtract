@@ -4,10 +4,10 @@ import Flowtract.GoogleSql.Core.Signed
 /-!
 # Flowtract.GoogleSql.Tree.Signed — the argument of TO_JSON_STRING
 
-BigQuery writes a FLOAT64 -0.0 as `-0` or as `0` in TO_JSON_STRING, also inside an ARRAY or a STRUCT: `-0` where the argument is a constant expression or a variable, `0` where it is a
-value of a row (observed; no page says so). A function of the model has one value for one argument, so two calls would be equal that BigQuery answers differently. The reader
+BigQuery writes a FLOAT64 -0.0 as `-0` or as `0` in TO_JSON_STRING, also inside an ARRAY or a STRUCT, depending on how the call is evaluated: `-0` for most
+constant expressions and variables, `0` for most values of rows, but `-0` too for values of rows in an ARRAY_AGG or with `pretty_print` (observed; no page says so). A function of the model has one value for one argument, so two calls would be equal that BigQuery answers differently. The reader
 therefore writes `TO_JSON_STRING(x)` as `TO_JSON_STRING($signed(x, $zero()))`: `$zero` is `0` or `-0`, a new one at every evaluation, and for `0` the value loses the signs of its zeros.
-What this permits: `Tree.jsonArgument_ev` (`Tree.SignedMean`). One call shows all its zeros in one way.
+What this permits: `Tree.jsonArgument_ev` (`Tree.SignedMean`). One call shows all its zeros in one way (observed).
 
 Nothing is written where the type holds no FLOAT64, or where the value cannot be -0.0 (`Expr.signless`). That a column of a table is never -0.0 (`Core.Stored`) is not used here.
 -/
@@ -25,7 +25,7 @@ def Expr.signless : Expr → Bool
     | some .int64 | some .numeric | some .bignumeric => true
     | _ => false)
   | .call f t [_] => decide (f.name = absName) && decide (t.sql? = some .float64)
-  | .call f t [_, .lit _ (.double 0) _ _] => decide (f.name = plusName) && decide (t.sql? = some .float64)
+  | .call f t [_, .lit _ (.double 0) _ _] | .call f t [.lit _ (.double 0) _ _, _] => decide (f.name = plusName) && decide (t.sql? = some .float64)
   | _ => false
 
 /-- 意味: `x` か、`x` の中の FLOAT64 の `-0` をどれも `0` にした値かの、どちらかになる式。評価のたびに、どちらになるかは分からない。 -/

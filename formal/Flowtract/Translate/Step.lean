@@ -1016,7 +1016,7 @@ def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : S
 def aloneText (unseen : List String) (w : String) : String :=
   "While this node runs, nobody else writes the table " ++ w ++ ": statements of the node read it after the node wrote it, and Flowtract takes it that they find exactly what the node left there. " ++
     "That is about every other writer: another run of this project at the same time, other projects and tools, and manual changes. " ++
-    "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, no statement was found that names the table as the one it writes. " ++
+    "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, the name of the table was found nowhere but where it is only read. " ++
     (if unseen.isEmpty then "" else "Not all that these entries run can be seen in the artifact, so confirm it of each of them: " ++ ", ".intercalate unseen ++ ". ") ++
     "The account that runs the node also sees every row it wrote there with its real values: no row access policy and no data masking of the table hides them from it."
 
