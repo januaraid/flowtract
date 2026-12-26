@@ -430,7 +430,7 @@ def noOrderAfterTheRun : AssumptionDef :=
 def recordsAreOlder : AssumptionDef := recordsBefore "my-project.mart.plans" (time := 3)
 ```
 
-`time` は、記録の時刻の列（`dbt_updated_at`）の番号で、先頭が 0 である。1 行目の設定では、この前提は要らず、時点の問題になる文が無ければ書いても終了コード 3 になる。
+`time` は、記録の時刻の列（`dbt_updated_at`）の番号で、先頭が 0 である。1 行目の設定では、この前提は要らず、時点の問題になる文が無ければ書いても終了コード 3 になる。`unique_key` が一覧で書かれているか、`dbt_valid_to_current` がある snapshot では、差分を求める文の名前の `@after@0` が `@after@1` になることがある（Flowtract が、NULL の鍵の扱いを表す変数の文を前に加えるため）。そのときは `(staging := "…")` を加える。名前は、終了コード 3 の診断に並ぶ。
 
 識別子が違うことは `recordsBefore_apart`（`updated_at` があるときは `Snapshot.recordId_inj`）から、dbt の式が `Snapshot.recordId` を求めることは `Snapshot.idOf_eval` から出る。`strategy='timestamp'` では、終わっていない記録の `dbt_valid_from` が `dbt_updated_at` と同じであることも、前提に述べる。
 
@@ -920,7 +920,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 前提が明示されている命題では、反例は**その命題の目標が置く前提のすべて**（共通の前提と、その命題の個別の前提。正常実行では、明示されたすべての前提）のもとで示す。
 証明のように、一部の前提だけを選ぶことはできない。
 
-**書いた行の上で、前提が成り立つこと。** 反例の 4 番目の引数と、行のある充足可能性の証人（`satShown_of_input`）で、同じことを示す。
+**書いた行の上で、前提が成り立つこと。** 反例の 4 番目の引数と、行のある充足可能性の証人（`satShown_of_input`、`satShown_computed`）で、同じことを示す。
 `intro a ha` のあと、前提ごとに場合を分ける（`simp only [List.mem_cons, List.not_mem_nil, or_false] at ha; rcases ha with rfl | rfl`）。
 `a.holds db` は、「前提の宣言するテーブルがどれも在る」という事実を受け取る関数なので、初めに `intro _` と書く。
 
@@ -993,8 +993,9 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 
 **4. キーが重複しないこと。** 追加では `keyed_append`、入れ替えでは `Merge.overwrite_keyed`、どの形の MERGE でも `Merge.Rules.result_keyed` が使える。
 
-**5. 前提が両立すること。** MERGE を含むモデルでは、行に番号を振る処理の大きさが前提に入るので、`satShown_of_input` は使えない。`satShown_empty` は、空のテーブルで両立することを示す。
-報告は、行のある入力では示されていないと補足する。
+**5. 前提が両立すること。** MERGE を含むモデルや、COUNT、行番号、文字列の長さを使うモデルでは、測る大きさが前提に入るので、`satShown_of_input` は使えない。
+代わりに `satShown_computed` を使う。書いた行での 1 回の実行を計算し（`by decide +kernel`）、行のあるテーブルで両立することを示す。
+外部の処理を呼ぶ SQL では使えない。計算に時間がかかりすぎるときや、契約があるときは、`satShown_empty` で空のテーブルについて示す。報告は、行のある入力では示されていないと補足する。
 
 **目標が偽のとき。** 作成では成り立つが、更新で壊れる要件がある。反例の `inputs` に、テーブルの実行の前の行も書くと、更新の反例になる。例は `LateOrderTest/` にある。
 遅れて届いた注文（更新時刻が、テーブルの最も新しい行より古いもの）は読まれないので、「元データのどの注文も最終テーブルに在る」は、更新の後には成り立たない。

@@ -30,11 +30,11 @@ theorem both : Closure.Goal (ShopStorage.Recent.Goals.model.decls []) ShopStorag
   have hl := ha.2.2.inService "flowtract-fixture.mart.recent_order_ids" (by decide)
   have hle := ha.2.2.ordered ("flowtract-fixture.mart.orders_30d", "flowtract-fixture.mart.recent_order_ids") (by decide)
   -- what stays when `mart.recent_order_ids` is written stayed when `mart.orders_30d` was
-  have late : ∀ d, @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids"⟩ d → month.stays (E.day "flowtract-fixture.mart.recent_order_ids").now (some (.date d)) = true :=
+  have late : ∀ d, @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids", E.day⟩ d → month.stays (E.day "flowtract-fixture.mart.recent_order_ids").now (some (.date d)) = true :=
     fun d h => Aging.stays_day (n := 30) rfl rfl (by decide) hl (by have := h.1; simp only [RunMoment.today] at this; omega) h.2
-  have early : ∀ d, @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids"⟩ d → month.stays (E.day "flowtract-fixture.mart.orders_30d").now (some (.date d)) = true :=
+  have early : ∀ d, @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids", E.day⟩ d → month.stays (E.day "flowtract-fixture.mart.orders_30d").now (some (.date d)) = true :=
     fun d h => Aging.stays_before he (by decide) hle (late d h)
-  have day : ∀ d, @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids"⟩ d → Aging.Timed (some (.date d)) := fun d h =>
+  have day : ∀ d, @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids", E.day⟩ d → Aging.Timed (some (.date d)) := fun d h =>
     .inl (hasType_some.2 (by
       have := h.1
       simp only [RunMoment.today, Clock.InService, serviceStart, serviceEnd, Clock.today, dayMicros] at this hl
@@ -46,7 +46,7 @@ theorem both : Closure.Goal (ShopStorage.Recent.Goals.model.decls []) ShopStorag
   refine ⟨⟨Aging.survivors_risks rfl trivial, exprsSafe_static (by decide)⟩, fun h1 e hs => ?_⟩
   obtain ⟨h1, r1⟩ := Rel.project_rows (o := []) h1
   rw [r1] at hs
-  have kept : ∀ id amount d, [id, amount, some (.date d)] ∈ orders → @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids"⟩ d → [id, amount, some (.date d)] ∈ e := by
+  have kept : ∀ id amount d, [id, amount, some (.date d)] ∈ orders → @Recent ⟨E.day "flowtract-fixture.mart.recent_order_ids", E.day⟩ d → [id, amount, some (.date d)] ∈ e := by
     intro id amount d hm hd
     obtain ⟨x, y, z, h⟩ := Aging.survivors_mem rfl (by decide) h1 ((Rel.scan_rows hdb).mem_iff.2 hm) rfl (day d hd) (early d hd)
     exact hs.mem_iff.1 (List.mem_map.2 ⟨_, h, rfl⟩)

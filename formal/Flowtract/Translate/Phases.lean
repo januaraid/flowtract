@@ -385,6 +385,11 @@ structure Static where
 
 def Static.content (st : Static) : Content := st.report.reading.extraction.content
 
+/-- dbt-bigquery compares the two itself (`is_replaceable`, `Adapter.standardStatementsAsks`); Dataform does not.
+
+意味: ツールが、分割かクラスタ化の違う自分のテーブルを、作り直す前に消すこと。 -/
+def Static.drops (st : Static) : Bool := decide (st.report.reading.extraction.framework = .dbt)
+
 /-- Step 1, second half: the fields of the hand-over that repeat options agree with them. -/
 def checkHandOver (i : StepInput) (inv : Cli.Invocation) : M Unit :=
   let typed (o : Cli.Opt) : String := (inv.get o).getD ""

@@ -292,8 +292,8 @@ def standardStatementsAsks : List Ask :=
       moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" },
     { en := "Dataform: a table of the closure that is there before the run has the partitioning and the clustering that the settings of its node declare, none where they declare none, unless the run only adds to it or changes its rows."
       ja := "Dataform：依存閉包のテーブルが実行の前からあれば、その分割とクラスタ化は、ノードの設定が宣言するものと同じである（宣言が無ければ、どちらも無い）。実行が行を加えるか変えるだけのテーブルは除く。"
-      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. With dbt this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version 1.12.5)."
-      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt では、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 1.12.5 で読んだこと）。" } ]
+      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. With dbt this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version 1.12.5). One change it does not notice: from a partitioning by day to one by integer ranges on the same column; after that the table has to be dropped once as well."
+      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt では、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 1.12.5 で読んだこと）。ただし、日ごとの分割を、同じ列の整数の範囲での分割に変えたことには気づかない。そのときは、テーブルを 1 度消す必要がある。" } ]
 
 /-- 意味: `ownMacrosPremise` が、外部で確認するよう求めること。 -/
 def ownMacrosAsks : List Ask :=
