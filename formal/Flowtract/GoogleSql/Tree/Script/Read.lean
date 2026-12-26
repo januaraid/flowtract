@@ -2278,15 +2278,27 @@ def adaptsFields : List Lit → List (String × Ty) → List (String × Ty) → 
   | _, _, _ => false
 end
 
-/-- 意味: 問い合わせの列 `o` が、型を書かない定数なら、その値。 -/
-def Stmt.constantAt (q : Stmt) (o : Col) : Option Lit := match q.scan with
-  | .project _ cs _ => (cs.find? (·.1 == o)).bind fun c => match c.2 with
-    | .lit _ v false _ => some v
-    | _ => none
-  | _ => none
+mutual
+/-- **What an expression is coerced to.** A STRUCT that is written with its fields, `STRUCT(…)` or `(…, …)`, is coerced field by field, so a constant in it takes the type of its
+field; the STRUCT that a subquery gives is not (both observed). `-(1.6)` is a computed value and no constant, unlike `-1.6`.
 
-/-- 意味: 列 `o` の式を、型 `t` の変数の値として書けること（`SET x = 式`）。値の型が同じか、暗黙に変換されるか、型を書かない定数が合う（`Lit.adapts`）。 -/
-def Stmt.assignable (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || coerces o.type t || (q.constantAt o).any fun v => v.adapts o.type t
+意味: 式 `e` を、型 `t` の変数の値として書けること。値の型が同じか、暗黙に変換されるか、型を書かない定数が合う（`Lit.adapts`）。フィールドを並べて書いた STRUCT では、名前に
+よらず、同じ場所のフィールドのどれもが、そうであること。 -/
+def Expr.assignable : Expr → Ty → Bool
+  | .lit a v false _, t => a == t || coerces a t || v.adapts a t
+  | .makeStruct a es, .struct gs => a == .struct gs || fieldsAssignable es gs
+  | e, t => e.type == t || coerces e.type t
+/-- 意味: 並んだ式を、同じ場所のフィールドの値として書けること。 -/
+def fieldsAssignable : List Expr → List (String × Ty) → Bool
+  | [], [] => true
+  | e :: es, g :: gs => e.assignable g.2 && fieldsAssignable es gs
+  | _, _ => false
+end
+
+/-- 意味: 列 `o` の式を、型 `t` の変数の値として書けること（`SET x = 式`）。値の型が同じか、暗黙に変換されるか、計算した式が合う（`Expr.assignable`）。 -/
+def Stmt.assignable (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || coerces o.type t || match q.scan with
+  | .project _ cs _ => (cs.find? (·.1 == o)).any (·.2.assignable t)
+  | _ => false
 
 /-- 意味: 列 `o` の値を、解析器の変換を待たずに、型 `t` の変数に入れられること。 -/
 def Stmt.takes (q : Stmt) (o : Col) (t : Ty) : Bool := o.type == t || q.nullAt o || coerces o.type t

@@ -62,6 +62,17 @@ reading_phrase rwProcedureName (q : Tree.Procedure) : "{q}の名前" := q.name
 reading_names Flowtract.GoogleSql.Tree.ended_hidden : "served" => "契約の宣言", "w" => "ジョブの文字列", "sql" => "スクリプト", "loops" => "繰り返しの有無", "st" => "始まりの状態",
   "pos" => "位置", "xs" => "残りの文字", "pre" => "前の部分", "post" => "後ろの部分", "c" => "ブロックの終わり", "names" => "宣言した変数", "n" => "変数の名前", "its" => "作った文",
   "its1" => "前の文", "its2" => "後ろの文", "st'" => "終わった後の状態", "pos'" => "後ろの位置", "xs'" => "後ろの文字"
+reading_noun rwProcParam : "手続きの引数の宣言" := Tree.ProcParam
+reading_noun rwPiece : "スクリプトから書き直した文" := Tree.Piece
+reading_phrase rwQuotedName (n : String) : "名前{n}を逆引用符で囲んだ結果" note "囲めない文字があれば断る。" := Tree.quotedName n
+reading_phrase rwParams (c : Tree.ProcCall) : "{c}の、手続きの引数" := c.params
+reading_phrase rwCallNames (c : Tree.ProcCall) : "{c}の、手続きの引数と、本体が宣言する変数の名前" := c.names
+reading_phrase rwParamName (p : Tree.ProcParam) : "引数{p}の名前" := p.name
+reading_phrase rwKeptName (d i : Nat) : "深さ{d}の呼び出しで、{i}番の変数の値を取っておく変数の名前" note "Flowtract が作る名前で、スクリプトには書けない。" := Tree.keptName d i
+reading_phrase rwPieceKind (p : Tree.Piece) : "{p}の種類" := p.kind
+reading_phrase rwPieceSql (p : Tree.Piece) : "{p}の、解析器に渡す SQL" := p.sql
+reading_names Flowtract.GoogleSql.Tree.call_restores : "sql" => "スクリプト", "st" => "呼び出しの前の状態", "st'" => "呼び出しの終わりの前の状態", "gate" => "始まりの条件", "gate'" => "終わりの条件",
+  "c" => "呼び出し", "r" => "始まりの結果", "r'" => "終わりの結果", "n" => "変数の名前", "i" => "番号", "q" => "引用した名前", "p" => "書いた文"
 reading_names Flowtract.GoogleSql.Tree.call_hidden : "served" => "契約の宣言", "w" => "ジョブの文字列", "sql" => "スクリプト", "loops" => "繰り返しの有無", "st" => "呼び出しの終わりの前の状態",
   "pos" => "位置", "xs" => "残りの文字", "gate" => "条件", "c" => "呼び出し", "span" => "呼び出しの文の場所", "cs" => "後ろの部分", "its" => "作った文", "js" => "呼び出しの終わりの文",
   "rest" => "後ろの文", "st'" => "終わった後の状態", "known" => "呼び出しの前の変数", "n" => "変数の名前"
