@@ -45,28 +45,11 @@ theorem alterOf_copied {s : Scope} {place : Option String} {name : String} {quie
   · dsimp only
     retains
 
-theorem setOf_copied {s : Scope} {declared : Bool} {names : List String} {q : Stmt} : LeavesAll Scope.copied s.copied (s.setOf declared names q) := by
-  unfold Scope.setOf
-  dsimp only
-  retains
-
 theorem functionOf_copied {s : Scope} {f : RawFunction} : LeavesAll Scope.copied s.copied (s.functionOf f) := by
   unfold Scope.functionOf
   dsimp only
   retains
   all_goals exact retains_ok fun _ h => h
-
-theorem holdZone_copied {s : Scope} {q : Stmt} : LeavesAll Scope.copied s.copied (s.holdZone q) := by
-  unfold Scope.holdZone
-  dsimp only
-  split
-  · split
-    · exact retains_notCovered
-    · refine retains_ok ?_
-      unfold Scope.inZone
-      rw [unzoned_copied]
-      exact fun _ h => h
-  · exact retains_refuse
 
 theorem made_copied {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} {os : List RawOption} {laid : SplitForm}
     (h : s0.copied ⊆ s.copied) :
@@ -162,51 +145,16 @@ theorem commands_copied {s : Scope} {place : Option String} {joined : List (Col 
       | exact copied_of (relies_copied s _ _)
       | (dsimp only; split <;> exact retains_ok (copied_of (relies_copied s _ _)))
 
-theorem steps_copied {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.copied s.copied (it.steps s m read) := by
-  unfold Script.Item.steps
-  dsimp only
-  split
-  · split
-    · exact setOf_copied
-    · exact retains_refuse
-  · refine retains_ok ?_
-    split <;> exact fun _ h => h
-  · exact retains_ok fun _ h => h
-  · split <;> exact retains_bind fun _ _ => retains_ok fun _ h => h
-  · refine retains_ok ?_
-    unfold Scope.inZone
-    rw [unzoned_copied]
-    exact fun _ h => h
-  · exact retains_bind fun _ _ => retains_bind fun _ _ => holdZone_copied
-  · exact retains_bind fun _ _ => retains_next commands_copied fun _ h => retains_gate h
-  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_copied
-  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_copied
-  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_copied
-  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_ite setOf_copied retains_notCovered
+theorem steps_copied {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.copied s.copied (it.steps s m read) := fun _ h => by
+  obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h
+  · rw [h2]; exact commands_copied y h1
+  · exact fun _ hk => h1.copied ▸ hk
 
 /-- What is seen after a statement is what its steps leave, as far as the sources of copies go. -/
 theorem item_sources {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
     ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.copied = x.2.copied := by
-  unfold Script.Item.read at h
-  replace h := (withReasons_ok.1 h).2
-  split at h
-  · cases h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
-  split at h2
-  · cases h2
-  cases h2
-  unfold Script.Item.effect at h1
-  obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
-  obtain ⟨os, -, h6⟩ := bind_ok.1 h4
-  dsimp only at h6
-  have e : y.2 = z.2 := by
-    repeat (split at h6; · cases h6)
-    cases h6; rfl
-  exact ⟨z, h3, by rw [← e]; exact unzoned_copied y.2⟩
+  obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+  exact ⟨z, p.steps, unzoned_copied z.2⟩
 
 theorem item_copied {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : s.copied ⊆ r.2.copied := by
   obtain ⟨x, h1, h2⟩ := item_sources h

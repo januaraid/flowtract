@@ -196,26 +196,8 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     ∀ y ∈ r.2.forms, (y ∈ s.forms ∧ ∀ ddl st joined, it.kind = .statement ddl → it.raw env s m = .ok (st, joined) → Spares st y) ∨
       ∃ ddl c joined, it.kind = .statement ddl ∧ it.raw env s m = .ok (.create c, joined) ∧ MakesForm s c y := by
   obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ r.2.forms = x.2.forms := by
-    unfold Script.Item.read at h
-    replace h := (withReasons_ok.1 h).2
-    split at h
-    · cases h
-    split at h
-    · cases h
-    split at h
-    · cases h
-    obtain ⟨y, h1, h2⟩ := bind_ok.1 h
-    split at h2
-    · cases h2
-    cases h2
-    unfold Script.Item.effect at h1
-    obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
-    obtain ⟨os, -, h6⟩ := bind_ok.1 h4
-    dsimp only at h6
-    have e : y.2 = z.2 := by
-      repeat (split at h6; · cases h6)
-      cases h6; rfl
-    exact ⟨z, h3, by rw [← e]; exact unzoned_forms y.2⟩
+    obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+    exact ⟨z, p.steps, unzoned_forms z.2⟩
   rw [he]
   by_cases hk : ∃ ddl, it.kind = .statement ddl
   · obtain ⟨ddl, hk⟩ := hk
@@ -241,6 +223,9 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     · refine forms_ok ?_
       split <;> exact fun _ h => h
     · exact forms_ok fun _ h => h
+    · refine forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun s' h => ?_
+      obtain ⟨_, _, -, -, -, rfl⟩ := await_ok h
+      exact forms_ok fun _ h => h
     · split <;> exact forms_bind fun _ _ => forms_ok fun _ h => h
     · refine forms_ok ?_
       rw [inZone_forms]

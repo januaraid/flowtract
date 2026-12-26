@@ -2285,7 +2285,7 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
     ∀ e ∈ done, ∀ n ∈ e.answered, GoogleSql.resolved p n ≠ GoogleSql.resolved q f := by
   have key : ∀ n ∈ answeredBy cs done, GoogleSql.resolved p n ≠ GoogleSql.resolved q f := fun n hn he => by
     have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h n hn) d hd
-    exact List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf (GoogleSql.mayName_iff.2 ⟨p, q, he⟩)
+    exact List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf (GoogleSql.mayName_iff.2 (.inr ⟨p, q, he⟩))
   exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 

@@ -43,6 +43,8 @@ import Flowtract.Translate.Variables
 import Flowtract.Translate.Rollback
 import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.Fields
+import Flowtract.GoogleSql.Tree.Script.Followed
+import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.Translate.Losses
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
@@ -1110,7 +1112,7 @@ def requirements : List Entry := [
             who := "関数を操作で定義しているプロジェクトの、データ開発者"
             situation := "前に書いた契約が、いまの定義と違うことを述べたまま残っている"
             wants := "定義と違う契約から、要件が満たされていると報告されることを防ぐ" }
-          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。"
+          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる（mayStandFor_begins）。ドメインの付いたプロジェクトの `:` を、その書き方で書いた名前は、考えに入れない。"
           limits := "本体を読めない関数（SQL でない言語など）には、契約を使える。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の操作が同じ名前のものを作ることは、CREATE FUNCTION と CREATE PROCEDURE が書かれていれば警告が挙げるが、CREATE TABLE FUNCTION、CREATE AGGREGATE FUNCTION、CREATE MODEL と、文字列の中の定義は、警告も見つけない。スクリプトの読み取りが、定義の名前を Done.made に、効果で置き換えた処理の名前を Done.answered に残すことは、読み取りの定義のとおりであり、定理では述べない。"
           trust := "プロジェクトを省いた関数の名前が、文を実行するプロジェクトのものを指すという、公式文書の記述のとおりであること。" },
         statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
@@ -1686,6 +1688,28 @@ def requirements : List Entry := [
             situation := "一時的な関数 net と、契約を宣言した関数 Net があり、文の中で大文字を書き間違えた"
             wants := "もう片方の関数の計算で検証が成立することは無く、書き間違いに気づく" } },
         statements := [``Flowtract.Translate.step_names_clear, ``Flowtract.GoogleSql.Tree.firstOnlyCase?_none] },
+      { title := "ツールが文に書き込むテーブルの名前は、BigQuery でも、読み取った名前そのものを表し、違う名前のテーブルと取り違えられない。そうでない名前のノードやソースは、対応範囲外になる",
+        description := {
+          summary := "Dataform と dbt は、設定に書かれた名前を、そのまま逆引用符で囲んで文に書く。その中の `\\` は、別の文字を表す書き方の始まりである。`order\\x73` という名前のテーブルを作る文は、実際には orders に書く。そのような名前は受け付けない。"
+          technical := [.list [
+            "逆引用符も `\\` も制御文字も含まない名前は、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す（quoted_denotes）。",
+            "受け付ける部分から作った名前が同じなら、データベース、スキーマ、テーブルの名前がどれも同じである（qualified_inj）。",
+            "渡された変換では、依存閉包のどのノードと、それが依存するどのテーブル（ソースも）の名前も、この意味でその名前自身を表す（step_names_denote）。",
+            "Dataform のアクションでは target_denotes が、dbt のモデル、シード、スナップショット、関数、ソースでは relation_denotes が、読み取りの検査を通った名前について述べる。dbt の relation_name は、3 つの部分から作ったものと同じ文字列でなければ、受け付けない。どちらでも、送る文に書くテーブルの名前は、その文字列である（relation_written）。",
+            "名前の表すものが分からないテーブルを作るノードは、依存閉包の外にあっても、その名前の、確かな始まりの部分が合うどのテーブルも作りうるとみなす。そのようなテーブルを作るか読むノードは、そのテーブルがツールの途中のテーブルであるときも断る（unsure_writer_unsupported、mayStandFor_begins）。"]]
+          limits := [.list [
+            "列の名前、スキーマの宣言と契約の中の名前、スクリプトの変数の名前も同じ文字の規則で確かめるが、この条件の命題は述べない。ツールの途中のテーブル（名前の後に __dbt_tmp などを付けたもの）の名前が、その名前自身を表すことも述べない。",
+            "依存閉包の外のノードの SQL に書かれたテーブルへの書き込みは、ここでは調べない。",
+            "名前の中や前後の空白と、同じに見えて Unicode の表し方が違う名前は、受け付けて、別の名前として扱う。BigQuery でも別のテーブルになることを、限られた数の実行で確かめた。",
+            "dbt のメタデータのビューのように、名前に逆引用符を付けずに書かれるソースについては述べない。"]]
+          trust := "GoogleSQL が、逆引用符で囲んだ名前のうち、`\\` を含まないものを、書かれた文字のとおりの名前と読むこと。ツールが、名前を、読み取った文字のまま逆引用符で囲んで書くこと。"
+          scene := some {
+            who := "テーブルの名前を変数やマクロから組み立てているデータ開発者"
+            situation := "組み立てた名前に、`\\` や改行が紛れ込んだ"
+            wants := "別のテーブルに書くパイプラインについて検証が成立することは無く、どの名前がおかしいかが分かる" } },
+        statements := [``Flowtract.Adapter.quoted_denotes, ``Flowtract.Adapter.qualified_inj, ``Flowtract.Adapter.Dataform.target_denotes,
+          ``Flowtract.Adapter.Dbt.relation_denotes, ``Flowtract.Adapter.Dataform.relation_written, ``Flowtract.Adapter.Dbt.relation_written,
+          ``Flowtract.Translate.step_names_denote, ``Flowtract.Adapter.unsure_writer_unsupported, ``Flowtract.Schema.mayStandFor_begins] },
       { title := "ツールの途中のテーブルと Flowtract が加える変数の名前は、プロジェクトのテーブルや、読むテーブルの列の名前と重ならない",
         description := {
           summary := "dbt は、更新の途中の行を、対象の名前に __dbt_tmp を付けたテーブルに書く。Flowtract は、バッチの期間のように値の分からないものを、変数として文に加える。プロジェクトに同じ名前のものがあれば、文がどちらを読むかを取り違えるので、断る。"
@@ -1696,6 +1720,20 @@ def requirements : List Entry := [
             situation := "プロジェクトの別のモデルに、mart.sales__dbt_tmp という名前を付けていた"
             wants := "更新の途中の行と、そのモデルの行とを取り違えた検証が成立せず、名前が重なっていると分かる" } },
         statements := [``Flowtract.Translate.step_helpers_apart] },
+      { title := "引数の型を ANY TYPE と書いた関数は、呼び出しごとに解析器が展開した本体で読む。引数の計算の失敗は、本体が引数を読まなくても、許される結果から落ちない",
+        description := {
+          summary := "`ANY TYPE` の引数を持つ SQL の関数は、呼び出しの引数の型が決まるまで、本体の型が決まらない。書かれた本体を公式の解析器に渡し、解析器が呼び出しの代わりに置いた式を、ほかの式と同じ規則で読む。その式は、引数を 1 度ずつ計算して、本体から見える変数にするものである。"
+          technical := [.list [
+            "解析器の答えの中で、呼び出しは `WITH(引数 AS 値, …, 本体)` になる。引数の計算が失敗しうるなら、本体がその引数を読まなくても、選ばれない分岐だけで読んでも、失敗は許される結果に入る。どの引数も、すべての使い所で同じ 1 つの値を持つ（withExpr_arguments）。",
+            "展開した答えに現れるテーブルは、どれも、解析した文に書かれたものである。本体がテーブルを読む関数の呼び出しは断る（readItem_tables）。",
+            "答えに、展開されずに残った呼び出しか、渡していない関数の本体があれば断る（expansionReasons）。定数と名前の書き方は、本体についても、文と同じに確かめる。",
+            "引数の型がすべて書かれた関数には、この読み方を使わない。その呼び出しは、これまでどおり、仕様の規則で本体に置き換え、書き直す前の文と照合する。"]]
+          limits := "解析器が置いた式が、BigQuery が呼び出しについて計算することと同じ意味であることと、解析器が、渡した本体を正しく展開し、文のほかの所を変えないことは、証明していない。信頼境界である。`SAFE.` を付けた呼び出し、本体がテーブルを読む関数、スクリプトの変数と同じ名前が本体にある関数は、理由つきで断る。残る関数でテーブルを読むものは、契約があれば扱う。"
+          scene := some {
+            who := "整数にも小数にも使う計算を、1 つの関数にまとめたデータ開発者"
+            situation := "その関数の引数の型を ANY TYPE と書き、型の違う列に対して呼んでいる"
+            wants := "関数を型ごとに書き分けず、契約も書かずに、関数の中の計算まで含めてテーブルを検証する" } },
+        statements := [``Flowtract.GoogleSql.Tree.withExpr_arguments, ``Flowtract.Translate.readItem_tables] },
       { title := "依存閉包の中のマテリアライズドビューは、作成と更新の計算と、読む文に見える問い合わせの結果との両方として変換され、作成と更新の失敗が無いことも正常実行に含まれる。対象のマテリアライズドビューは、読む時点についての前提とともに変換される",
         description := {
           summary := "マテリアライズドビューは、BigQuery が問い合わせの結果を持ち、もとのテーブルが変わると更新するビューである。読む文には、もとのテーブルのいまの内容での結果が見える。誰も読まなくても、作成と更新が失敗すれば実行は失敗するので、その計算もモデルに入る。"
@@ -1780,7 +1818,7 @@ def requirements : List Entry := [
           summary := "繰り返しは、スクリプトに書かれた値から計算した回数だけ文を並べて検証する。回数が違っていれば、並べた文が失敗しうるので、正常な実行を証明できず、検証は成立しない。"
           technical := "条件は、並べた 1 回ごとに確かめる（Control.Prog.unroll）。命題は、文と条件の働きによらず成り立つ。渡された変換のどのスクリプトでも、読んだ文の並びは、この並びから作ってある（step_loops）。"
           outOfScope := "終わらない実行の間に起きる事。"
-          limits := "並べた文が失敗しうるときの結果については、何も述べない。並べたものから、解析器に渡す文を切り出すこと（cutItems）が意味を変えないことは、定理では述べない。反例と、正常実行が未証明のまま証明された事後条件は、計算した回数が正しいことに依る。FOR が配列の要素をその順に取ることは信頼する。回数がデータで決まる繰り返しは断る。"
+          limits := "並べた文が失敗しうるときの結果については、何も述べない。並べたものから、解析器に渡す文を切り出すこと（cutItems）が意味を変えないことは、定理では述べない。反例と、正常実行が未証明のまま証明された事後条件は、計算した回数が正しいことに依る。FOR の回ごとの値については、別の条件で述べる。回数がデータで決まる繰り返しは断る。"
           scene := some {
             who := "国ごとの読み込みを、FOR で繰り返すスクリプトを検証しようとしたデータ開発者"
             situation := "1 回分の文だけを見た証明で、全部の回について確かめたことになるのかを知りたい"
@@ -1828,17 +1866,19 @@ def requirements : List Entry := [
           technical := [.list [
             "文ごとに役目（Aim）を記録し、解析の結果を、変数を残したまま読んだ文が、役目のとおりの形であることを計算で確かめる（item_aimed）。",
             "この形の文は、条件の式の結果が TRUE か、FALSE か NULL か、エラーかに応じて、続くか、失敗するか、変数に真偽を入れるかの、求められた結果をどれも許す（permits）。",
-            "分岐の中の SET、DECLARE などの、値を入れる文は、分岐の変数が真なら、書かれた式だけの文の結果をどれも許し（guarded_open）、偽なら、変数の前の値を入れ直して成功することを許す（guarded_shut）。"]]
+            "分岐の中の SET、DECLARE などの、値を入れる文は、分岐の変数が真なら、書かれた式だけの文の結果をどれも許し（guarded_open）、偽なら、変数の前の値を入れ直して成功することを許す（guarded_shut、guarded_stays）。",
+            "分岐のあるスクリプトの全体については、書かれたとおりの道筋で成功して終わる結果が、書いた文の並びでも許され、失敗しうるなら、並びも失敗しうる（written_permits）。違うのは、条件の変数、通らない分岐で宣言した変数（NULL を持つ）、通らない分岐が書くテーブルの、前と同じ行だけである。"]]
           limits := [.list [
             "向きは、求められた結果が許されることだけである。書いた文が、それより多くの結果を許すことはありうる。IF の値を選ぶ前に、選ばれない側の式がエラーになることを、解析木の意味が許すからである。",
-            "文の並び全体が、IF や CASE の道筋のとおりに進むことは、文ごとのこの命題からは出ない。並びの理屈（flat_ok）は、文と条件を抽象的なものとして証明してあり、この命題とつなぐ定理は無い。",
-            "guarded_shut は、変数の前の値が、書き込んでも変わらない値であることを仮定する。"]]
+            "written_permits は、読んだ文の並びについての定理である。スクリプトを切り分けて解析に渡すところ（Script.items）が、その仮定のとおりの並びを作ることを述べる定理は無く、信頼する。",
+            "written_permits の仮定：どの文と条件にも、何らかの結果がある。分岐の中で宣言する変数は、それより前に値を持っていない。条件を付けて書いた INSERT、UPDATE、MERGE などの対象のテーブルは、在って、行が列に合う。"]]
           trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
           scene := some {
             who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"
             situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
             wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
-        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.GoogleSql.Tree.guarded_open, ``Flowtract.GoogleSql.Tree.guarded_shut] },
+        statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.GoogleSql.Tree.guarded_open, ``Flowtract.GoogleSql.Tree.guarded_shut,
+          ``Flowtract.GoogleSql.Tree.guarded_stays, ``Flowtract.GoogleSql.Tree.written_permits] },
       { title := "1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す",
         description := {
           summary := "SET (a, b) = 式 と、EXECUTE IMMEDIATE … INTO a, b は、変数ごとの列や文に書き直して検証する。"
@@ -1857,7 +1897,23 @@ def requirements : List Entry := [
             who := "計算した SQL の結果を、件数と合計の 2 つの変数に受け取るスクリプトを検証するデータ開発者"
             situation := "2 つの変数の値が入れ替わって扱われていないかが気になる"
             wants := "どの変数にも、その場所の列の値が入るものとして検証されていると分かる" } },
-        statements := [``Flowtract.GoogleSql.Tree.fields_permits, ``Flowtract.GoogleSql.Tree.layered_permits, ``Flowtract.GoogleSql.Tree.item_into, ``Flowtract.GoogleSql.Tree.picks_permits, ``Flowtract.GoogleSql.Tree.held_permits] }],
+        statements := [``Flowtract.GoogleSql.Tree.fields_permits, ``Flowtract.GoogleSql.Tree.layered_permits, ``Flowtract.GoogleSql.Tree.item_into, ``Flowtract.GoogleSql.Tree.picks_permits, ``Flowtract.GoogleSql.Tree.held_permits] },
+      { title := "定数の配列についての FOR は、問い合わせの行の数だけ書き並べてあり、どの回の変数の値も、問い合わせのその場所の行である",
+        description := {
+          summary := "FOR の問い合わせそのものも解析に渡し、回ごとに書いた定数と、列の名前、型、値を比べる。違っていれば断る。"
+          technical := [.list [
+            "FOR の 1 回分は、その問い合わせと、変数に値を入れる文の 2 つに書き直す（row_pieces）。",
+            "問い合わせに許される結果は、解析の結果から読んだ定数の行を、並べ替えたものに限り、失敗は無い。書いた回数はその行の数と同じで、変数に入れる文に許される結果は、その回の行だけである（for_round）。"]]
+          limits := [.list [
+            "FOR が配列の要素を、その順に取ることは信頼する。公式の文書は、UNNEST の行の順序を定めていない。",
+            "for_round は、問い合わせと、すぐ後の文についての定理である。書き並べた全部の回が、0 回目から順に並んでいることを述べる定理は無い。",
+            "対象は、定数の配列の列だけを選ぶ FOR である。ほかの問い合わせの FOR は断る。"]]
+          trust := "変数に入れる文の後の、変数の読み取り。"
+          scene := some {
+            who := "国の一覧を FOR で回して、国ごとの行を書くスクリプトを検証するデータ開発者"
+            situation := "Flowtract が、一覧の要素を 1 つ落としたり、別の列の値を入れたりしていないかが気になる"
+            wants := "どの回も、書いたとおりの要素で検証されていると分かる" } },
+        statements := [``Flowtract.GoogleSql.Tree.row_pieces, ``Flowtract.GoogleSql.Tree.for_round] }],
     theorems := [``Flowtract.Assess.collected_step, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",

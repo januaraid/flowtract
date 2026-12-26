@@ -633,6 +633,8 @@ pub(crate) struct Answers {
     /// One JSON object per answered request, in the order asked.
     pub(crate) responses: Vec<String>,
     asked: HashSet<String>,
+    /// The request each of `responses` answers.
+    ids: Vec<String>,
     /// `roundsLeft` of the step `need` before.
     rounds_left: Option<u64>,
 }
@@ -676,13 +678,21 @@ impl Answers {
                 Reply::Trap(t) => obj(vec![("id", Value::s(&id)), ("trap", Value::s(&t))]),
             };
             self.responses.push(response.text());
+            self.ids.push(id);
         }
         Ok(requests.len())
+    }
+
+    /// Keeps the answers to the requests a conversation names as the ones its translation was made from.
+    fn keep(&mut self, used: &HashSet<&str>) {
+        let kept = std::mem::take(&mut self.ids).into_iter().zip(std::mem::take(&mut self.responses)).filter(|(id, _)| used.contains(id.as_str()));
+        (self.ids, self.responses) = kept.unzip();
+        self.asked = self.ids.iter().cloned().collect();
     }
 }
 
 /// The translation of the hand-over `head` in one conversation (`flowtract-translate --converse`; `--collect`: the answers
-/// alone), described in `Translator.Assess`: the last step and the answers of the analyzer. `None`: it gave no translation, or did
+/// alone), described in `Translator.Assess`: the last step and the answers of the analyzer it was made from. `None`: it gave no translation, or did
 /// not end normally; the rounds then begin from nothing, and what stands in the way is said there.
 pub(crate) fn conversed(tools: &Tools, mode: &str, head: &str, bundle: &Arc<Bundle>, run: &Run) -> Result<Option<(Value, Answers)>, Outcome> {
     let document = format!("{},\"responses\":[]}}", head);
@@ -691,7 +701,11 @@ pub(crate) fn conversed(tools: &Tools, mode: &str, head: &str, bundle: &Arc<Bund
     let talk = move |stdin, stdout| conversation(TRANSLATOR, STEP_SCHEMA, stdin, BufReader::new(stdout), document, &bundle, &mine);
     Ok(match bounded::converse_lean(cmd, Some(&bounds), talk) {
         Ok(Watched::Stopped(Stopped::Time)) => return Err(run.stopped(Stopped::Time)),
-        Ok(Watched::Exited { status, said: Some(Ok((step, answers))), .. }) if status.success() && step.get("kind").and_then(Value::str) != Some("rounds") => Some((step, answers)),
+        Ok(Watched::Exited { status, said: Some(Ok((step, mut answers))), .. }) if status.success() && step.get("kind").and_then(Value::str) != Some("rounds") => {
+            let Some(Value::Arr(used)) = step.get("used") else { return Err(protocol("a translation from collected answers without the member used")) };
+            answers.keep(&used.iter().filter_map(Value::str).collect());
+            Some((step, answers))
+        }
         _ => None,
     })
 }

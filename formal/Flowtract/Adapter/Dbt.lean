@@ -285,11 +285,11 @@ def leafOk (s : String) : Bool := partOk s && quotedOnce '\'' s && quotedOnce '"
 
 /-- 意味: 要素の `relation_name` が、3 つの部分から作った書き方とちょうど一致し、どの部分も
 そのままつなげる文字列であること。dbt は、マテリアライズドビューを更新する文では `'` の間に、権限を調べる問い合わせでは `"` の間にも名前を書くので、
-どちらの引用符も終わらせないこと。 -/
+どちらの引用符も終わらせないこと。ソースのテーブル名（`identifier`）は、ワイルドカード（`events_*`）でもよい。 -/
 def relationOk (leaf : String) (e : Json) : Bool :=
   match relationParts leaf e with
   | some p => e.getStr? "relation_name" == some (quotedRelation p) &&
-      leafOk p.1 && leafOk p.2.1 && leafOk p.2.2
+      leafOk p.1 && leafOk p.2.1 && (leafOk p.2.2 || (leaf == "identifier" && readPartOk p.2.2 && quotedOnce '\'' p.2.2 && quotedOnce '"' p.2.2))
   | none => false
 
 /-- A source that names a metadata view. dbt has three fields for a name of four parts, so one of them holds a dot
@@ -314,6 +314,37 @@ def nameOf (leaf : String) (e : Json) : String :=
   match e.getStr? "relation_name", relationParts leaf e with
   | some _, some p => qualified p.1 p.2.1 p.2.2
   | _, _ => idOf e
+
+/-- 題名: 受け付ける `relation_name` は、点でつないだ、データベース、スキーマ、テーブルの 3 つの名前だけからなり、そのどれもが、読み取った名前の部分そのものを表す
+
+変数:
+* `leaf` — テーブルの名前を持つキー。`alias` か、ソースでは `identifier`
+* `e` — モデル、シード、スナップショット、関数、ソースの要素 -/
+theorem relation_denotes {leaf : String} {e : Json} (h : relationOk leaf e = true) :
+    ∃ d s n r, relationParts leaf e = some (d, s, n) ∧ e.getStr? "relation_name" = some r ∧ r = quotedRelation (d, s, n) ∧ nameOf leaf e = qualified d s n ∧
+      (partOk d = true ∧ partOk s = true ∧ readPartOk n = true) ∧ (GoogleSql.Lex.lex r.toList).map (·.denotes?) = [some d, none, some s, none, some n] := by
+  unfold relationOk at h
+  split at h
+  · rename_i p hp
+    obtain ⟨d, s, n⟩ := p
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, leafOk] at h
+    obtain ⟨⟨⟨hr, hd⟩, hs⟩, hn⟩ := h
+    have pn : readPartOk n = true := by
+      rcases hn with hn | hn
+      · simp [readPartOk, hn.1.1]
+      · exact hn.1.1.2
+    refine ⟨d, s, n, _, hp, hr, rfl, by simp [nameOf, hr, hp], ⟨hd.1.1, hs.1.1, pn⟩, ?_⟩
+    have cd := fun c hc => (partOk_chars hd.1.1 c hc).1
+    have cs := fun c hc => (partOk_chars hs.1.1 c hc).1
+    have cn := fun c hc => (readPartOk_chars pn c hc).1
+    have e1 : (quotedRelation (d, s, n)).toList =
+        '`' :: (d.toList ++ '`' :: '.' :: '`' :: (s.toList ++ '`' :: '.' :: '`' :: (n.toList ++ '`' :: []))) := by
+      simp [quotedRelation]
+    have dot : GoogleSql.Lex.Piece.denotes? ⟨.sign, ['.']⟩ = none := rfl
+    have nil : GoogleSql.Lex.lex [] = [] := rfl
+    rw [e1, lex_name cd, lex_dot, lex_name cs, lex_dot, lex_name cn, nil]
+    simp [name_denotes cd, name_denotes cs, name_denotes cn, dot]
+  · cases h
 
 /-- 意味: 要素の設定（`config`）。無ければ空のオブジェクト。 -/
 def configOf (e : Json) : Json := (e.get? "config").getD (.obj [])
@@ -2556,7 +2587,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         classify nodeFields "" e ++ classify (configTable ctx.custom e) "config." (configOf e) ++
         nestedUnsupported ctx.custom e ++ flagDependence inc fr e ++
         (if relationOk "alias" e then [] else
-          [("relation_name is not `database`.`schema`.`alias`",
+          [("relation_name is not `database`.`schema`.`alias` with names that can be put between backquotes as they are (none empty; no backquote, backslash, control character, quotation mark, dot, $ or *)",
             ((e.get? "relation_name").getD .null).render)]) ++
         (settingProblems ctx e ++ batchProblems ctx e ++
           ((otherEntry inc (idOf e)).toList ++ (otherEntry fr (idOf e)).toList).flatMap (renderingProblems e)) ++
@@ -2594,7 +2625,7 @@ def programChanges (what : String) (e o : Json) : List (String × String) :=
 def programReasons (ctx : Context) (inc fr : Option Json) (e : Json) : List (String × String) :=
   classify nodeFields "" e ++ classify (configTable false e) "config." (configOf e) ++ nestedUnsupported false e ++
   (if relationOk "alias" e then [] else
-    [("relation_name is not `database`.`schema`.`alias`", ((e.get? "relation_name").getD .null).render)]) ++
+    [("relation_name is not `database`.`schema`.`alias` with names that can be put between backquotes as they are (none empty; no backquote, backslash, control character, quotation mark, dot, $ or *)", ((e.get? "relation_name").getD .null).render)]) ++
   (partitionProblems e ++ clauseProblems e ++ grantProblems e ++ optionProblems e ++ expiryProblems e ++ pointerTextProblems e ++ repeatProblems "" e ++
     -- the labels of such a model are written with the view for its latest version only
     if writesPointer true e then labelProblems e else []) ++
@@ -2738,7 +2769,7 @@ def functionBodyProblems (e : Json) : List (String × String) :=
 例: `returns` の `data_type` が `` float64 as (1); delete from `t` where true; -- `` である関数では、その型。 -/
 def functionTextProblems (e : Json) : List (String × String) :=
   let returns := (((e.get? "returns").bind (·.getStr? "data_type")).getD "")
-  (if relationOk "alias" e then [] else [("relation_name of a function is not `database`.`schema`.`alias`", ((e.get? "relation_name").getD .null).render)]) ++
+  (if relationOk "alias" e then [] else [("relation_name of a function is not `database`.`schema`.`alias` with names that can be put between backquotes as they are (none empty; no backquote, backslash, control character, quotation mark, dot, $ or *)", ((e.get? "relation_name").getD .null).render)]) ++
   (((functionArguments e).filter fun a => !(nameText ((a.getStr? "name").getD "") && argumentType ((a.getStr? "data_type").getD ""))).map fun a =>
     ("an argument of a function is not a name and one type", a.render)) ++
   (if typeText returns then [] else [("returns.data_type of a function is not one type", Json.quote returns)]) ++
@@ -2975,7 +3006,7 @@ def snapshotUnsupported (ctx : Context) (inc fr : Option Json) (e : Json) : List
       (if blankText ((e.getStr? "compiled_code").getD "") then [("a snapshot without compiled code", "")] else []) ++
       (if (e.getStr? "compiled_path").isNone then [("a snapshot without a compiled file to compare the code with", "")] else []) ++
       (if relationOk "alias" e then [] else
-        [("relation_name is not `database`.`schema`.`alias`", ((e.get? "relation_name").getD .null).render)]) ++
+        [("relation_name is not `database`.`schema`.`alias` with names that can be put between backquotes as they are (none empty; no backquote, backslash, control character, quotation mark, dot, $ or *)", ((e.get? "relation_name").getD .null).render)]) ++
       (if enforced e then [("an enforced contract of a snapshot", "")] else []) ++
       flagDependence inc fr e ++ settingProblems ctx e ++ ephemeralProblems ctx e ++
       (depsOf ctx e).eraseDups.flatMap fun name => (ctx.badSources.lookup name).getD [] ++ (ctx.badSeeds.lookup name).getD []))))
@@ -3011,6 +3042,22 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
 /-- 意味: `nodes` の要素一つから読み取ったノード。`snapshot` は `snapshotNode`、ほかは `modelNode`。 -/
 def entryNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
   if isSnapshot e then snapshotNode ctx inc fr e else modelNode ctx inc fr e
+
+/-- 題名: dbt のモデルとスナップショットについて、送る文にテーブルの名前として書く文字列は、`relation_name` そのものである
+
+変数:
+* `ctx` — マニフェストから作った文脈
+* `inc`、`fr` — 増分更新と全件更新のマニフェスト
+* `e` — `nodes` の要素
+* `r` — `relation_name` の値。例: `` `p`.`mart`.`orders` `` -/
+theorem relation_written (ctx : Context) (inc fr : Option Json) (e : Json) {r : String} (h : e.getStr? "relation_name" = some r) :
+    (entryNode ctx inc fr e).relation = r := by
+  have hr : relationOf e = r := by simp [relationOf, h]
+  unfold entryNode
+  split
+  · unfold snapshotNode
+    split <;> exact hr
+  · exact hr
 
 /-- 意味: `snapshot` に宣言された設定の一覧。 -/
 def snapshotSettings (e : Json) : List DeclaredSetting :=
@@ -3093,7 +3140,7 @@ def hookShadowsOf (m : Json) : List String :=
 def problemsOfSource (names : List String) (e : Json) : List (String × String) :=
   (classify sourceFields "" e ++
     (if relationOk "identifier" e || metadataSourceOk e then [] else
-      [("relation_name is not `database`.`schema`.`identifier`",
+      [("relation_name is not `database`.`schema`.`identifier` with names that can be put between backquotes as they are (none empty; no backquote, backslash, control character, quotation mark, dot, $ or *, except * at the end of the identifier)",
         ((e.get? "relation_name").getD .null).render)]) ++
     (if names.contains (nameOf "identifier" e) then
       [("the declared source is a table that a node of this project builds",
@@ -3111,7 +3158,7 @@ def seedTypeProblems (e : Json) : List (String × String) :=
 def problemsOfSeed (e : Json) : List (String × String) :=
   (classify seedFields "" e ++ classifyAt seedConfigFields "" e "config" ++ grantProblems e ++ optionProblems e ++ expiryProblems e ++ seedTypeProblems e ++ docProblems e ++ labelProblems e ++
     (if relationOk "alias" e then [] else
-      [("relation_name is not `database`.`schema`.`alias`", ((e.get? "relation_name").getD .null).render)])).map
+      [("relation_name is not `database`.`schema`.`alias` with names that can be put between backquotes as they are (none empty; no backquote, backslash, control character, quotation mark, dot, $ or *)", ((e.get? "relation_name").getD .null).render)])).map
     fun f => ("seed " ++ nameOf "alias" e ++ ": " ++ f.1, f.2)
 
 /-- What the artifact says about the table of a seed. The checksum is taken only where it is one: of a file

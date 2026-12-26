@@ -489,6 +489,12 @@ def Piece.body (p : Piece) : List Char :=
     | _ => 1
   (inner.drop marks).take (inner.length - 2 * marks)
 
+/-- A backslash in a quoted name begins an escape, which another character replaces. Which one is not decided here.
+
+意味: 逆引用符で囲んだ名前が表す名前。`\` で始まる書き方があれば「なし」。例: `` `p.d.t` `` では `p.d.t`。 -/
+def Piece.denotes? (p : Piece) : Option String :=
+  if p.kind == .name && !p.body.contains '\\' then some (String.ofList p.body) else none
+
 /-- 意味: 部分が語なら、大文字にしたもの。そうでなければ、空。 -/
 def Piece.upper (p : Piece) : String := if p.kind == .word then String.ofList (p.chars.map Char.toUpper) else ""
 

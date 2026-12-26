@@ -400,24 +400,8 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
     (hk : it.kind = .statement ddl) {st : RawStmt} {joined : List (Col × String)} (hr : it.raw env s m = .ok (st, joined)) :
     ∃ x, st.commands s it.place joined = .ok x ∧ ∀ n t, x.2.table? n = some t → ∃ t', r.2.table? n = some t' ∧ t'.split = t.split := by
   obtain ⟨x, h1, he⟩ : ∃ x, it.steps s m (it.raw env s) = .ok x ∧ ∀ n, r.2.table? n = x.2.unzoned.table? n := by
-    unfold Script.Item.read at h
-    replace h := (withReasons_ok.1 h).2
-    split at h
-    · cases h
-    split at h
-    · cases h
-    split at h
-    · cases h
-    obtain ⟨y, h1, h2⟩ := bind_ok.1 h
-    split at h2
-    · cases h2
-    cases h2
-    obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
-    obtain ⟨os, -, h6⟩ := bind_ok.1 h4
-    dsimp only at h6
-    refine ⟨z, h3, fun n => ?_⟩
-    repeat (split at h6; · cases h6)
-    cases h6; rfl
+    obtain ⟨os, ds, z, p, _, _, _, _, -, rfl⟩ := read_passed h
+    exact ⟨z, p.steps, fun _ => rfl⟩
   unfold Script.Item.steps at h1
   simp only [hk, hr] at h1
   obtain ⟨⟨st', joined'⟩, e1, h1⟩ := bind_ok.1 h1

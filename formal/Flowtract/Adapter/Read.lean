@@ -156,13 +156,19 @@ def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
     texts := a.texts.map fun t => (t.path, t.text)
     problems := problem "manifest.json" ++ problem "run_results.json" }
 
+/-- 意味: プロジェクトが作るテーブルとビューの名前と、それを作るものの名前。ノード、ノードのほかに書かれるビュー、ツールが読み込むファイルのテーブル。 -/
+def Reading.made (r : Reading) : List (String × String) :=
+  r.extraction.content.nodes.map (fun n => (n.name, n.name)) ++ r.pointers ++ r.fileTables.map fun t => (t.name, t.name)
+
 /-- 意味: `Reading.linked` のノード。 -/
 def Reading.linkedNodes (r : Reading) : List RawNode :=
-  (linkFunctions r.extraction.content.nodes).map fun n => n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n)
+  let ws := unsureTables r.made
+  (linkFunctions r.extraction.content.nodes).map fun n =>
+    n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
-読むか呼ぶノードには警告を加える。 -/
+読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。 -/
 def Reading.linked (r : Reading) : Reading :=
   { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes } }
            warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
@@ -180,8 +186,26 @@ theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p �
     (hn : n ∈ r.linked.extraction.content.nodes) (h : p.1.toLower = n.name.toLower) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   have h1 : sameName p.1 n'.name = true := beq_iff_eq.2 h
-  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩)))
+  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_left _ (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩))))
   rw [h1]; rfl
+
+/-- **A node whose name can stand for a table is taken for a writer of it.** Whether it is in the dependency closure makes no difference.
+
+題名: プロジェクトが、名前の表すものが分からないテーブルを作り、その名前が、あるノードの作るか読むテーブルを表しうるなら、そのノードは対応範囲の外とされる
+
+変数:
+* `r` — 規則が成果物から作ったもの。例: dbt のコンパイル結果の読み取り
+* `w` — 作られるテーブルの名前と、それを作るもの。例: `p.raw.order\x73`
+* `n` — 読み取ったノード
+* `d` — `n` か、`n` が依存すると宣言されたテーブルか、`n` のスクリプトが書いてよい途中のテーブルの名前。例: `p.raw.orders` -/
+theorem unsure_writer_unsupported (r : Reading) {w : String × String} (hw : w ∈ r.made) (hu : Schema.unsure w.1 = true) {n : RawNode}
+    (hn : n ∈ r.linked.extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps ∨ d ∈ n.helpers) (hne : d ≠ w.1)
+    (h : Schema.mayStandFor (w.1.toList.map Char.toLower) (d.toList.map Char.toLower) = true) : n.unsupported ≠ [] := by
+  obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
+  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_right _ (List.mem_append_left _
+    (List.mem_flatMap.2 ⟨w, List.mem_filter.2 ⟨hw, hu⟩, List.mem_map.2 ⟨d, List.mem_filter.2 ⟨List.mem_eraseDups.2 ?_, ?_⟩, rfl⟩⟩)))))
+  · exact List.mem_cons.2 (hd.imp_right List.mem_append.2)
+  · simpa [hne] using h
 
 /-- Recognise the artifact and apply the reading rule of its framework. The framework is
 recognised from the artifact, never from the option.
