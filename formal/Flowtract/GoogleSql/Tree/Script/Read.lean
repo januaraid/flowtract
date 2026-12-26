@@ -1611,8 +1611,8 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let temp ← createTemp scope
   let mode ← createMode mode
   -- the tables of variables have names with `@` (`Scope.varTable`); BigQuery allows none in the name of a table
-  if temp && (path.length != 1 || name.toList.contains '.' || name.toList.contains '@') then
-    notCovered "CREATE TEMP TABLE" name "a name of one part, without @, without _SESSION and without a dataset, under which the later statements read the table"
+  if name.toList.contains '@' || temp && (path.length != 1 || name.toList.contains '.') then
+    notCovered (if temp then "CREATE TEMP TABLE" else "CREATE TABLE") name <| if !temp then "a name without @" else "a name of one part, without @, without _SESSION and without a dataset, under which the later statements read the table"
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
   -- BigQuery refuses it: "OPTIONS on temporary tables are not supported" (observed 2026-12-26)
@@ -2537,7 +2537,10 @@ def assignOf (tables names : List String) (types : List Ty) (q : Stmt) : Assign 
       | .project h cs (.singleRow g) => if h.all = cs.map (·.1) then layered (.singleRow g) cs else .project h cs (.singleRow g)
       | x => x }
 
-/-- 意味: 変数のテーブルに入れると値が変わりうる型であること。FLOAT64（`-0` が `0` になる。変数で符号が残るかどうかは、確かめていない）を含む型と、
+/-- The table of a variable holds what a table can hold (`Core.Row.write`), where a FLOAT64 -0.0 becomes 0.0. A variable of BigQuery keeps the sign (observed for DECLARE, SET, a field of a
+STRUCT, an element of an ARRAY and the row of a FOR), and `IEEE_DIVIDE(1, x)` or the text of `x` shows it. So no variable may hold a FLOAT64, at any depth.
+
+意味: 変数のテーブルに入れると値が変わりうる型であること。FLOAT64（`-0` が `0` になるが、BigQuery の変数では符号が残る）を含む型と、
 STRUCT のフィールドか配列の要素の中に配列がある型（その中の NULL の配列を、変数のテーブルは持てない）。 -/
 def arrayInside (t : Ty) : Bool :=
   let plain (e : Ty) : Bool := e.sql?.all (·.storedAsIs)
@@ -2556,7 +2559,7 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
   match types.find? fun t => t.sql?.isNone with
   | some t => notCovered "a variable" ("a variable of type " ++ t.show ++ ", whose values are not in the formal model") "a variable of another type"
   | none =>
-  if types.any arrayInside then notCovered "a variable" "a FLOAT64, or an array inside a STRUCT" "other types: the sign of a zero, or a NULL array there, would be lost"
+  if types.any arrayInside then notCovered "a variable" "a FLOAT64, or an array inside a STRUCT" "other types, such as NUMERIC; the sign of a zero, or a NULL array there, would be lost"
   let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.varTable n⟩ : ScopeVar)
   let set := Original.set (assignOf (vars.map (·.table)) names types q)
   .ok ([set], if declared then { s with vars := vars ++ s.vars.filter fun v => !vars.any fun w => variableKey w.name == variableKey v.name } else s)
@@ -2652,7 +2655,7 @@ def Scope.holdZone (s : Scope) (q : Stmt) : V (List Original × Scope) :=
   let text : Ty := .simple "STRING"
   match q.output with
   | [(_, c)] =>
-    if c.type ≠ text then notCovered "SET" ("@@time_zone to a value of type " ++ c.type.show) "a STRING"
+    if c.type ≠ text then notCovered "SET" ("@@time_zone to " ++ (if c.type.show = "INT64" then "NULL or to a value of type INT64" else "a value of type " ++ c.type.show)) "a STRING"
     else
       let v : ScopeVar := ⟨zoneVariable, text, s.varTable zoneVariable⟩
       let a := assignOf [v.table] [zoneVariable] [text] q
@@ -2727,7 +2730,7 @@ def Script.Item.undoing (s : Scope) (it : Script.Item) : Option (List Saved) := 
 /-- 意味: `n` 回繰り返す FOR の問い合わせ `q` を読んだ後に見えるもの。`k` 回目の行を覚えておく。行がすべて書かれた定数で、ちょうど `n` 行でなければ断る。 -/
 def Scope.await (s : Scope) (k n : Nat) (q : Stmt) : V Scope :=
   match q.rounds with
-  | none => refuse (.value "script" "FOR" "a query whose rows the analyzer does not give as constants" "SELECT * or names FROM UNNEST([…]) AS a over constants, or over STRUCTs of them with names")
+  | none => refuse (.value "script" "FOR" "a query whose rows the analyzer does not give as constants" "SELECT * or names FROM UNNEST([…]) AS a over constants, or over STRUCTs of them with names, or FROM UNNEST(GENERATE_ARRAY(…)) AS a over whole numbers")
   | some rs =>
     if rs.length ≠ n then refuse (.inconsistent "script" "a FOR that is written with another number of rounds than its query has rows")
     else match rs[k]? with

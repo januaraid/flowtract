@@ -780,7 +780,7 @@ formal model. What it rests on and does not establish:
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
   the statements, that the kind of a node and the structure of the syntax tree are right, and that BigQuery divides the text in the same way.
   The query of a FOR is given to the analyzer too, before every round: there are as many rounds as it has rows, and a round gives the variable the row at its place, or the script is
-  refused (`GoogleSql.Tree.for_round`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition and for RAISE,
+  refused (`GoogleSql.Tree.for_round`; for GENERATE_ARRAY with `Translate.case_generates`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition and for RAISE,
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`).
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
@@ -877,7 +877,11 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Core.Row.Stored`). A target that is a logical view stores nothing: its rows stay as another statement reads them, a NULL array and a -0.0
   included, and only the failure for an array with a NULL element, which a query that returns the rows directly has, is taken for possible at every reading
   (`GoogleSql.Core.Row.give`, `Translate.step_view_rows`). Trusted, therefore: that an external input that is a view holds no -0.0; and that no requirement,
-  assumption or contract tells 0.0 and -0.0 apart. A computed zero keeps its sign within a statement, and no value that depends on it is settled (`Core/Stored.lean`). The premise on arrays is one about the external input tables and about the
+  assumption or contract tells 0.0 and -0.0 apart. A computed zero keeps its sign within a statement, and no value that depends on it is settled (`Core/Stored.lean`).
+  `TO_JSON_STRING` may write it as `-0` or as `0`, another way in every call (`GoogleSql.Tree.jsonArgument_ev`). On finite observation only rests: that all zeros in the argument of one
+  such call are written in one way; and that CAST to STRING, `FORMAT`, CAST with a format, `TO_JSON`, `JSON_ARRAY` and `JSON_OBJECT` have one result for one argument that holds
+  -0.0. The same is trusted of `JSON_SET`, `JSON_ARRAY_APPEND` and `JSON_ARRAY_INSERT`, which were not observed. A script variable of BigQuery keeps the sign too (observed),
+  so a variable that holds a FLOAT64 is refused (`GoogleSql.Tree.arrayInside`). The premise on arrays is one about the external input tables and about the
   rows that a table which keeps its content has before the run (`Verify.statePremise`), never
   about the result of an upstream node, a logical view or an intermediate value; that an external input with an
   array column is a stored table, or a view whose arrays are so, is an outside confirmation. By the documentation of

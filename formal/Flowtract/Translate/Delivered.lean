@@ -317,12 +317,18 @@ def rowsVisibleText : String := Ask.full rowsVisibleAsks
 def stateBeforeRunText : String :=
   "This is an assumption about rows that are there before the run. It has to hold before every run the result is used for, not only before this one. A proof that uses it says nothing about runs that start from other rows. This report does not determine whether a run leaves rows that satisfy it again: that needs a proved proposition whose statement contains the property (the theorem Flowtract.Verify.Program.after_every_run states what then follows)."
 
-/-- What an assumption about rows a statement finds after the node itself has written them is about. It stands with, not instead of, what an assumption about the rows
-before the run says, so that one text has both.
+/-- What an assumption about rows a statement finds after an earlier statement of the run has written the table is about.
 
-意味: ノード自身が同じ実行で書いた後の読み取りについて作成者が述べた前提に、`stateBeforeRunText` の代わりに添える文。 -/
+意味: 同じ実行のより前の文が書いた後の読み取りについて作成者が述べた前提に添える文。書いたのは、読むノード自身か、それが待つほかのノードである。 -/
 def stateAfterWriteText : String :=
-  "This is an assumption about rows that a statement finds in a table which an earlier statement of the same node has written in the same run (and, where it is about other readings of the table as well, about the rows that are there before the run). The rows that the node has just written are then normally there: an assumption that excludes them is false in practice, and a proof that uses it says nothing about real runs. Flowtract cannot find this out: others write the table too and can delete rows in between, so any rows may be found, and the assumption is not compared with what the node wrote. It has to hold at that moment of every run the result is used for."
+  "This is an assumption about rows that a statement finds in a table which an earlier statement of the same run has written: one of the same node, or one of another node that this node waits for. The rows just written are then normally there: an assumption that excludes them is false in practice, and a proof that uses it says nothing about real runs. Flowtract cannot find this out: others write the table too and can delete rows in between, so any rows may be found, and the assumption is not compared with what the run wrote. It has to hold at that moment of every run the result is used for."
+
+/-- What an assumption about rows is about, where another node of the closure writes the table and no order between the two is seen.
+
+意味: 閉包のほかのノードが同じ実行で書くが、読むノードとの順序が分からない読み取りについて、作成者が述べた前提に添える文。 -/
+def statePerhapsWrittenText : String :=
+  "This is an assumption about rows that a statement finds in a table which another node of the dependency closure writes in the same run, and no declared dependency puts the two in an order: that node may already have written the table, or not yet. The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that node writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
+
 
 /-- What an assumption that names the moment of the run may do.
 
@@ -737,20 +743,12 @@ def pastReads (x : GoogleSql.Core.Stage) : List String :=
 
 /-! ## What a node writes beside its own table -/
 
-/-- 意味: ノード `n` の処理が、`n` のほかに後のノードへ残すテーブルと、その最後の版の名前。操作のほかには無い。 -/
-def _root_.Flowtract.GoogleSql.Tree.Stage.others (n : String) : GoogleSql.Tree.Stage → List (String × String)
-  | .script _ outs => outs.filter (·.1 != n)
-  | _ => []
-
 /-- 意味: スクリプトが作る版 `v` の、列の名前と型。その版が無ければ空。 -/
 def _root_.Flowtract.GoogleSql.Tree.Stage.columnsOf (v : String) : GoogleSql.Tree.Stage → List (String × SqlType)
   | .script ns _ => match ns.find? (·.name == v) with
     | some n => n.stmt.output.filterMap fun c => c.2.type.sql?.map (c.1, ·)
     | none => []
   | _ => []
-
-/-- 意味: 処理の並び `es` の操作が、自分の名前のほかに後のノードへ残すテーブルの名前。 -/
-def _root_.Flowtract.GoogleSql.Tree.Stages.leaves (es : GoogleSql.Tree.Stages) : List String := es.flatMap fun x => (x.2.others x.1).map (·.1)
 
 /-- 意味: `waiters` の 1 段。`x` は、ノードの名前と、宣言された依存先。 -/
 def waiterStep (acc : List String) (x : String × List String) : List String := if x.2.any acc.contains then acc ++ [x.1] else acc

@@ -147,6 +147,11 @@ structure ProcCall where
 /-- 意味: 手続きの引数と、本体が宣言する変数の名前。 -/
 def ProcCall.names (c : ProcCall) : List String := c.params.map (·.name) ++ c.locals
 
+/-- 意味: FOR の行の値 1 つ。`at_` は、書かれた定数の場所。`number` は、`GENERATE_ARRAY` の要素で、書かれていない整数。 -/
+inductive Cell where
+  | at_ (place : Nat × Nat)
+  | number (i : Int)
+
 /-- 意味: 文の種類。`declare` の `type` は書かれた型の場所、`value` は DEFAULT の式の場所。`fields` は `SET (a, b) = e`。
 
 * `change` — 行を変える文と、問い合わせ。INSERT、UPDATE、DELETE、MERGE、TRUNCATE、SELECT
@@ -154,7 +159,7 @@ def ProcCall.names (c : ProcCall) : List String := c.params.map (·.name) ++ c.l
 * `leave` — スクリプトか手続きの本体の中で、後ろに何も無い RETURN。何もしない
 * `subject` — `CASE x` の `x`。`value` は、式の場所
 * `test` — IF、ELSEIF、WHEN の条件。`subject` は、`CASE x` の `x` の場所の始まり。`x` が無ければ「なし」
-* `row` — FOR の `rounds` 回のうち、`round` 回目（0 から）の分。変数 `name` に、項目の名前と、書かれた型の場所と、値の場所の並び `fields` の STRUCT を入れる。`query` は、FOR の問い合わせの場所
+* `row` — FOR の `rounds` 回のうち、`round` 回目（0 から）の分。変数 `name` に、項目の名前と、書かれた型の場所と、値の並び `fields` の STRUCT を入れる。`query` は、FOR の問い合わせの場所
 * `close` — ブロックの終わり。`names` は、そこで終わる変数
 * `execute` — `EXECUTE IMMEDIATE`
 * `call` — スクリプトが作った手続きの呼び出しの始まり。`back` は、その終わり
@@ -174,7 +179,7 @@ inductive Shape where
   | leave
   | subject (value : Nat × Nat)
   | test (subject : Option Nat) (value : Nat × Nat)
-  | row (name : String) (fields : List (String × Option (Nat × Nat) × (Nat × Nat))) (query : Nat × Nat) (round rounds : Nat)
+  | row (name : String) (fields : List (String × Option (Nat × Nat) × Cell)) (query : Nat × Nat) (round rounds : Nat)
   | close (names : List String)
   | execute (x : Execute)
   | call (c : ProcCall)
@@ -421,6 +426,9 @@ def procedureOf : Val → V (List Procedure)
 
 /-! ### Loops -/
 
+/-- 意味: 繰り返しを並べて書いたときの、文と条件の数の上限。1 つの繰り返しの回数の上限でもある。 -/
+def writtenLimit : Nat := 500
+
 /-- 意味: 対応する文字列の無い、何もしない部分。 -/
 def noPart : Part := ⟨.close [], (0, 0), false⟩
 
@@ -440,11 +448,16 @@ def armNode (t arm : String) (m : Msg) : Option Msg :=
   | .ok (a, x) => if a = arm then some x else none
   | .error _ => none
 
+/-- 意味: 式の節 `e` が、`NULL` とだけ書いた定数であること。 -/
+def isNull (e : Msg) : Bool :=
+  (((armNode "AnyASTExpressionProto" "ast_leaf_node" e).bind (armNode "AnyASTLeafProto" "ast_printable_leaf_node")).bind
+    (armNode "AnyASTPrintableLeafProto" "ast_null_literal_node")).isSome
+
 /-- 意味: 節 `m` の項目 `field` に書かれた別名。 -/
 def aliasIn (m : Msg) (field : String) : Option String :=
   (oneMsg m field).bind fun a => (oneMsg a "identifier").bind fun i => (identifier i).toOption
 
-/-- 意味: 符号の無い定数の種類。`NULL`、小数、ほかの型の定数では「なし」。 -/
+/-- 意味: 符号の無い定数の種類。`NULL` とほかの型の定数では「なし」。 -/
 def unsignedKind (e : Msg) : Option String :=
   match armNode "AnyASTExpressionProto" "ast_date_or_time_literal_node" e with
   | some d => (match d.get? "type_kind" with
@@ -455,13 +468,15 @@ def unsignedKind (e : Msg) : Option String :=
     else (armNode "AnyASTLeafProto" "ast_printable_leaf_node" l).bind fun p =>
       if (armNode "AnyASTPrintableLeafProto" "ast_int_literal_node" p).isSome then some "INT64"
       else if (armNode "AnyASTPrintableLeafProto" "ast_boolean_literal_node" p).isSome then some "BOOL"
+      else if (armNode "AnyASTPrintableLeafProto" "ast_float_literal_node" p).isSome then some "FLOAT64"
       else none
 
-/-- 意味: FOR の行の値に書ける定数の種類。文字列、整数（負の数を含む）、真偽値、日付と時刻の定数。 -/
+/-- 意味: FOR の行の値に書ける定数の種類。文字列、整数と小数（負の数を含む）、真偽値、日付と時刻の定数。 -/
 def constantKind (e : Msg) : Option String :=
   match armNode "AnyASTExpressionProto" "ast_unary_expression_node" e with
   | some u => (match u.get? "op", (oneMsg u "operand").bind unsignedKind with
     | some [.enum "MINUS"], some "INT64" => some "INT64"
+    | some [.enum "MINUS"], some "FLOAT64" => some "FLOAT64"
     | _, _ => none)
   | none => unsignedKind e
 
@@ -475,16 +490,63 @@ def rowCells (e : Msg) : Option (Bool × List (Option String × Msg)) :=
       else (nodesIn s "fields").bind fun fs => (fs.mapM fun f => (oneMsg f "expression").map fun x => (aliasIn f "alias", x)).map fun vs => (true, vs)
     | none => some (false, [(none, e)])
 
-/-- 意味: `ARRAY<T>[…]` の `T` の場所。型が書かれていなければ、値なし。`T` が単純な型の名前でなければ、扱わない。 -/
-def elementType (a : Msg) : Option (Option (Nat × Nat)) :=
+/-- 意味: 引数の無い、単純な型の名前の場所。ほかの型では「なし」。 -/
+def simpleType (e : Msg) : Option (Nat × Nat) := do
+  let y ← armNode "AnyASTTypeProto" "ast_simple_type_node" e
+  guard (onlyFields ["parent", "type_name"] y)
+  (spanIn 8 e).toOption
+
+/-- 意味: `ARRAY<T>[…]` の `T`。`T` が単純な型の名前なら、名前の無い項目 1 つ。`STRUCT` なら、項目ごとの、名前と、単純な型の場所。型が書かれていなければ、値なし。ほかの `T` は、
+扱わない。 -/
+def elementType (a : Msg) : Option (Option (Bool × List (Option String × (Nat × Nat)))) :=
   match oneMsg a "type" with
   | none => some none
   | some t => do
     guard (onlyFields ["parent", "element_type"] t)
     let e ← oneMsg t "element_type"
-    let y ← armNode "AnyASTTypeProto" "ast_simple_type_node" e
-    guard (onlyFields ["parent", "type_name"] y)
-    (spanIn 8 e).toOption.map some
+    match armNode "AnyASTTypeProto" "ast_struct_type_node" e with
+    | none => (simpleType e).map fun p => some (false, [(none, p)])
+    | some s => do
+      guard (onlyFields ["parent", "struct_fields"] s)
+      let fs ← (← nodesIn s "struct_fields").mapM fun f => do
+        guard (onlyFields ["parent", "name", "type"] f)
+        let n ← (identifier (← oneMsg f "name")).toOption
+        some (some n, ← simpleType (← oneMsg f "type"))
+      some (some (true, fs))
+
+/-- 意味: `GENERATE_ARRAY` に整数の引数 `ds` を渡したときの、要素の並び。引数が 2 つか 3 つでないか、失敗するなら「なし」。 -/
+def generatedBy : List Int → Option (List Int)
+  | [a, b] => Core.ArrFact.steps a b 1
+  | [a, b, d] => Core.ArrFact.steps a b d
+  | _ => none
+
+/-- 意味: 符号の無い整数の定数の値。書かれた数字から読む。16 進の数では「なし」。 -/
+def digitsOf (e : Msg) : Option Nat := do
+  let l ← armNode "AnyASTExpressionProto" "ast_leaf_node" e
+  let i ← armNode "AnyASTPrintableLeafProto" "ast_int_literal_node" (← armNode "AnyASTLeafProto" "ast_printable_leaf_node" l)
+  match (← oneMsg i "parent").get? "image" with
+  | some [.str s] => s.toNat?
+  | _ => none
+
+/-- 意味: 整数の定数の値。符号は `-` だけ。 -/
+def wholeOf (e : Msg) : Option Int := do
+  guard (constantKind e == some "INT64")
+  match armNode "AnyASTExpressionProto" "ast_unary_expression_node" e with
+  | some u => (digitsOf (← oneMsg u "operand")).map fun n => -(n : Int)
+  | none => (digitsOf e).map fun n => (n : Int)
+
+/-- **GENERATE_ARRAY over whole numbers.** What is computed here is compared with what the analyzer's answer says (`Stmt.rounds`). Without an element there is no round, and nothing would be compared.
+
+意味: 式が、整数の定数についての `GENERATE_ARRAY` で、要素が 1 個以上 `writtenLimit` 個までなら、要素の並び。 -/
+def generatedCells (e : Msg) : Option (List Int) := do
+  let c ← armNode "AnyASTExpressionProto" "ast_function_call_node" e
+  let p ← oneMsg c "function"
+  let ns ← (← nodesIn p "names").mapM fun i => (identifier i).toOption
+  guard (ns.map (·.map Char.toUpper) == ["GENERATE_ARRAY"])
+  let ds ← (← nodesIn c "arguments").mapM wholeOf
+  let l ← generatedBy ds
+  guard (!l.isEmpty && decide (l.length ≤ writtenLimit))
+  some l
 
 /-- 意味: 式が列の名前だけなら、その名前の並び。 -/
 def columnPath (e : Msg) : Option (List String) := do
@@ -515,8 +577,8 @@ def pickedColumn (own : List String) (table : Option String) (structured : Bool)
 
 /-- **The rows of `SELECT … FROM UNNEST([…])` over constants**, in the order of the array.
 
-意味: FOR の問い合わせが、定数の配列の UNNEST から列を選ぶだけのものなら、行ごとの、列の名前と、書かれた型の場所と、値の場所。ほかの問い合わせでは「なし」。 -/
-def constantRows (q : Msg) : Option (List (List (String × Option (Nat × Nat) × (Nat × Nat)))) := do
+意味: FOR の問い合わせが、定数の配列か、整数の定数についての `GENERATE_ARRAY` の UNNEST から列を選ぶだけのものなら、行ごとの、列の名前と、書かれた型の場所と、値。ほかの問い合わせでは「なし」。 -/
+def constantRows (q : Msg) : Option (List (List (String × Option (Nat × Nat) × Cell))) := do
   guard (onlyFields ["parent", "query_expr", "is_nested", "is_pivot_input"] q)
   let s ← armNode "AnyASTQueryExpressionProto" "ast_select_node" (← oneMsg q "query_expr")
   guard (onlyFields ["parent", "select_list", "from_clause"] s)
@@ -528,25 +590,35 @@ def constantRows (q : Msg) : Option (List (List (String × Option (Nat × Nat) �
   guard (onlyFields ["parent", "expressions"] u)
   let x ← oneMsg u "expressions"
   guard (onlyFields ["parent", "expression"] x)
-  let a ← armNode "AnyASTExpressionProto" "ast_array_constructor_node" (← oneMsg x "expression")
-  let type ← elementType a
-  let cells ← (← nodesIn a "elements").mapM rowCells
-  let first ← cells.head?
-  guard (type.isNone || !first.1)
-  guard (cells.all fun c => c.1 == first.1 && c.2.length == first.2.length && (c.2.zip first.2).all fun y =>
-    (y.1.1.isNone || y.1.1 == y.2.1) && (constantKind y.1.2).isSome && constantKind y.1.2 == constantKind y.2.2)
+  let e ← oneMsg x "expression"
   let table := aliasIn t "alias"
-  let own ← if first.1 then first.2.mapM (·.1) else table.map fun n => [n]
+  let (structured, names, rows) ← (match generatedCells e with
+    | some l => some (false, [none], l.map fun i => [(none, .number i)])
+    | none => do
+      let a ← armNode "AnyASTExpressionProto" "ast_array_constructor_node" e
+      let type ← elementType a
+      let cells ← (← nodesIn a "elements").mapM rowCells
+      let first ← cells.head?
+      guard (type.all fun y => y.1 == first.1 && y.2.length == first.2.length)
+      guard (cells.all fun c => c.1 == first.1 && c.2.length == first.2.length && (c.2.zip first.2).all fun y =>
+        (y.1.1.isNone || y.1.1 == y.2.1) && (constantKind y.1.2).isSome && (type.isSome || constantKind y.1.2 == constantKind y.2.2))
+      let places : List (Option (Nat × Nat)) := match type with
+        | some y => y.2.map fun f => some f.2
+        | none => first.2.map fun _ => none
+      let rows ← cells.mapM fun c => c.2.mapM fun v => (spanIn 8 v.2).toOption.map Cell.at_
+      some (first.1, (match type with
+        | some (true, fs) => fs.map (·.1)
+        | _ => first.2.map (·.1)), rows.map fun r => places.zip r) :
+    Option (Bool × List (Option String) × List (List (Option (Nat × Nat) × Cell))))
+  let own ← if structured then names.mapM id else table.map fun n => [n]
   guard (decide (own.map fun n => n.map Char.toLower).Nodup)
   let columns ← nodesIn (← oneMsg s "select_list") "columns"
   let star := match columns with
     | [c] => onlyFields ["parent", "expression"] c && (oneMsg c "expression").any isStar
     | _ => false
-  let picks ← if star then some own.zipIdx else columns.mapM (pickedColumn own table first.1)
+  let picks ← if star then some own.zipIdx else columns.mapM (pickedColumn own table structured)
   guard (picks.all (fun p => quotable p.1) && decide (picks.map fun p => p.1.map Char.toLower).Nodup)
-  cells.mapM fun c => picks.mapM fun p => do
-    let v ← c.2[p.2]?
-    some (p.1, type, ← (spanIn 8 v.2).toOption)
+  rows.mapM fun r => picks.mapM fun p => (r[p.2]?).map (p.1, ·)
 
 /-- 意味: 文が `IF c THEN BREAK; END IF` だけなら、IF の節、条件、BREAK の節。 -/
 def exitTest (v : Val) : Option (Msg × Msg × Msg) :=
@@ -600,7 +672,7 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
       | "ast_for_in_statement_node", _, _, some x, some q =>
         (match constantRows q with
         | none => refuse (.value "script" "FOR" "a query whose rows are not written in the script"
-            "SELECT * or names FROM UNNEST([…]) AS a over constants of one kind (strings, whole numbers, TRUE and FALSE, dates and times), or over STRUCTs of them with names, without anything else")
+            "SELECT * or names FROM UNNEST([…]) AS a over constants of one kind (strings, numbers, TRUE and FALSE, dates and times), or over STRUCTs of them with names, or FROM UNNEST(GENERATE_ARRAY(…)) AS a over whole numbers, without anything else")
         | some rows => do
           let name ← identifier x
           let start ← spanOf 16 z
@@ -683,6 +755,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         | some v, some e => do
           let name ← pathText (oneMsg v "path")
           if name.map Char.toLower ≠ "time_zone" then refuse (.value "script" "SET" ("the system variable @@" ++ name) "@@time_zone")
+          else if isNull e then refuse (.value "script" "SET" "@@time_zone = NULL, which fails in BigQuery whenever it is run (Invalid timezone: NULL)" "the name of a time zone")
           else .ok (onePart (.zone (← spanIn 8 e)) p w.away)
         | _, _ => refuse (.inconsistent x.type "no variable or no expression")
       else if (procedureNode x).isSome then
@@ -713,12 +786,77 @@ def lateValues (head : Bool) : List Val → Bool
   | _ :: vs => lateValues head vs
 end
 
+/-! ### What a procedure may name
+
+BigQuery checks the body of a procedure when the procedure is made, unless `OPTIONS (strict_mode = false)` is written. The check fails for a temporary table, a temporary
+function or a procedure of the script that is made later, and also for a temporary table made before ("must be qualified with a dataset"; observed). -/
+
+mutual
+/-- `field` is the field in which the node stands; the fields that only choose a kind of node (`ast_…`) are passed over.
+
+意味: 節の中の名前。項目の名前と、そこに書かれた名前の組。`WITH` の付ける名前と、作る一時テーブル、一時関数の名前も、それぞれ `with`、`temp table`、`temp function` として入る。 -/
+def namesWithin (field : String) : Msg → List (String × String)
+  | .mk t fs =>
+    let m := Msg.mk t fs
+    let made (kind : String) (name : Option Msg) : List (String × String) :=
+      if ((oneMsg m "parent").bind (·.get? "scope")) matches some [.enum "TEMPORARY"] then ((pathText name).toOption.map (kind, ·)).toList else []
+    (match t with
+      | "googlesql.ASTPathExpressionProto" => ((pathText (some m)).toOption.map (field, ·)).toList
+      | "googlesql.ASTAliasedQueryProto" => (((oneMsg m "alias").bind fun i => (identifier i).toOption).map ("with", ·)).toList
+      | "googlesql.ASTCreateTableStmtBaseProto" => made "temp table" (oneMsg m "name")
+      | "googlesql.ASTCreateFunctionStmtBaseProto" => made "temp function" ((oneMsg m "function_declaration").bind (oneMsg · "name"))
+      | _ => []) ++ namesInFields field fs
+/-- 意味: 項目の並びについての `namesWithin`。 -/
+def namesInFields (field : String) : List (String × List Val) → List (String × String)
+  | [] => []
+  | (f, vs) :: fs => namesInValues (if f.startsWith "ast_" then field else f) vs ++ namesInFields field fs
+/-- 意味: 値の並びについての `namesWithin`。 -/
+def namesInValues (field : String) : List Val → List (String × String)
+  | [] => []
+  | .msg m :: vs => namesWithin field m ++ namesInValues field vs
+  | _ :: vs => namesInValues field vs
+end
+
+/-- 意味: 手続きを作る文に、`strict_mode = false` と書いてあること。 -/
+def uncheckedBody (m : Msg) : Bool :=
+  (((oneMsg m "options_list").bind (nodesIn · "options_entries")).getD []).any fun o =>
+    ((oneMsg o "name").bind fun i => (identifier i).toOption).map (·.map Char.toLower) == some "strict_mode" &&
+    ((((oneMsg o "value").bind (armNode "AnyASTExpressionProto" "ast_leaf_node")).bind (armNode "AnyASTLeafProto" "ast_printable_leaf_node")).bind
+      (armNode "AnyASTPrintableLeafProto" "ast_boolean_literal_node")).any fun b => (b.get? "value") matches none | some [.bool false]
+
+/-- 意味: 並び `vs` の文 `v` が手続きを作り、その本体が、BigQuery が手続きを作るときに見つけられない名前を使っていれば、それを述べた文字列。`later` は、`v` より後の文。 -/
+def unseenName (vs before later : List Val) (v : Val) : Option String := do
+  let .msg z := v | none
+  let m ← procedureNode (← oneMsg z "ast_ddl_statement_node")
+  guard (!uncheckedBody m)
+  let own := namesWithin "" (← oneMsg m "body")
+  let every := namesInValues "" vs
+  let procedures (l : List Val) : List String := l.filterMap fun
+    | .msg y => ((oneMsg y "ast_ddl_statement_node").bind procedureNode).bind fun x => (pathText (oneMsg x "name")).toOption
+    | _ => none
+  let made (l : List (String × String)) (n : String) : Bool := l.any fun x => x.1 == "temp function" && x.2.map Char.toLower == n.map Char.toLower
+  own.findSome? fun (field, n) =>
+    if (field == "path_expr" || field == "target_path") && every.contains ("temp table", n) && !own.contains ("temp table", n) && !own.contains ("with", n) then
+      some ("the temporary table " ++ n)
+    else if field == "function" && made every n && !made own n then
+      some ("the temporary function " ++ n)
+    else if field == "procedure_name" && (procedures later).any (sameProcedure · n) && !(procedures before).any (sameProcedure · n) then
+      some ("the procedure " ++ n ++ ", which the script makes later")
+    else none
+
+/-- 意味: スクリプトの文の並びで、最初に見つかる `unseenName`。 -/
+def unseenIn (vs : List Val) : Option String :=
+  vs.zipIdx.findSome? fun (v, k) => unseenName vs (vs.take k) (vs.drop (k + 1)) v
+
 /-- 意味: スクリプトの構文木（`ft_parse_script` の答え）の表すスクリプト。 -/
 def scriptFlow (m : Msg) : V (Control.Prog Part) :=
   match (oneMsg m "parsed_script").bind (oneMsg · "statement_list_node") with
   | some l => do
     if lateDeclare true l then refuse (.value "script" "DECLARE" "behind another statement, or directly in a branch, a loop or a handler" "DECLARE at the start of the script or of a BEGIN … END")
     let vs := (l.get? "statement_list").getD []
+    if let some what := unseenIn vs then
+      refuse (.value "script" "CREATE PROCEDURE" ("a body that uses " ++ what ++ "; BigQuery checks the body when the procedure is made and refuses it")
+        "names BigQuery finds there: tables with their dataset, procedures made before; or OPTIONS (strict_mode = false) after the parameters, with which the body is not checked")
     let ps ← mapV procedureOf vs
     listFlow (statementFlow 64 ⟨ps.flatten, none, []⟩) true vs
   | none => refuse (.inconsistent m.type "no script")
@@ -905,8 +1043,13 @@ def valueText (t : Option String) (e : String) : String :=
 /-- **The type before the CAST.** A CAST converts more than BigQuery does by itself for an assignment (`'5'` or 1.6 to INT64). So the expression stands a second time,
 without the CAST, as the last column. This column is read for its type only and then taken away (`Stmt.measured`).
 
+The analyzer gives `@@time_zone` as a constant, which would be coerced like one that is written. In a call it is no constant any more; its type is STRING either way.
+
 意味: 式 `e` を、型に変換せずに計算する、最後の列の文字列。 -/
-def measuredText (e : String) : String := ", (" ++ e ++ ")"
+def measuredText (e : String) : String :=
+  if ((Lex.solid (Lex.lex e.toList)).filter fun p => !(p.is '(' || p.is ')')).map (fun p => String.ofList (p.chars.map Char.toUpper)) = ["@", "@", "TIME_ZONE"] then ", CONCAT(" ++ e ++ ")" else ", (" ++ e ++ ")"
+
+#guard measuredText "(@@time_zone)" = ", CONCAT((@@time_zone))" && measuredText "'@@time_zone'" = ", ('@@time_zone')"
 
 /-- 意味: 書かれた型に、長さか桁数の制限があること。 -/
 def limitedType (t : String) : Bool := t.toList.contains '('
@@ -920,6 +1063,11 @@ def spanText (sql : String) (p : Nat × Nat) : V String :=
   match textAt sql p with
   | some s => .ok s
   | none => refuse (.inconsistent "script" "a place that is not in the text")
+
+/-- 意味: FOR の行の値を、SQL として書いたもの。 -/
+def Cell.written (sql : String) : Cell → V String
+  | .at_ p => spanText sql p
+  | .number i => .ok (toString i)
 
 /-- 意味: `CASE x` の `x` か、条件の下の `SET @@time_zone = x` の `x` の、値を持つ変数の名前。`n` は、`x` の始まりのバイト。 -/
 def caseName (n : Nat) : String := "flowtract_case_" ++ toString n
@@ -1005,11 +1153,11 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
   | .subject v => do
     .ok (.declare [caseName v.1] true, "SELECT (" ++ (← spanText sql v) ++ ")", ← known.withOwn (caseName v.1) none)
   | .row name fields .. => do
-    let vs ← mapV (fun (f : String × Option (Nat × Nat) × (Nat × Nat)) => do
+    let vs ← mapV (fun (f : String × Option (Nat × Nat) × Cell) => do
       let t : Option String ← match f.2.1 with
         | some t => (spanText sql t).map some
         | none => .ok none
-      .ok (valueText t (← spanText sql f.2.2) ++ " AS " ++ (← quotedName f.1))) fields
+      .ok (valueText t (← f.2.2.written sql) ++ " AS " ++ (← quotedName f.1))) fields
     .ok (.declare [name] true, "SELECT " ++ "STRUCT(" ++ ", ".intercalate vs ++ ")", ← known.withOwn name none)
   | .other arm => refuse (.node "AnyASTStatementProto" arm)
   | .test .. => refuse (.inconsistent "script" "a condition without a use")
@@ -1181,7 +1329,7 @@ def Cutting.after (st : Cutting) (sql : String) (gate : Option Nat) : Shape → 
   | .declare names _ none | .fields names _ => st.forget names
   | .row name fields .. =>
     let st' := st.forget [name]
-    { st' with texts := (fields.filterMap fun f => ((textAt sql f.2.2).bind (guessText [])).map fun v => (variableKey name ++ "." ++ variableKey f.1, v)) ++ st'.texts }
+    { st' with texts := (fields.filterMap fun f => ((f.2.2.written sql).toOption.bind (guessText [])).map fun v => (variableKey name ++ "." ++ variableKey f.1, v)) ++ st'.texts }
   | _ => st
 
 /-- A statement of a loop is written once for every round, with the same names of Flowtract.
@@ -1857,9 +2005,6 @@ def numbersAfter (sql : String) : Control.Prog Part → Numbers → Numbers
   | .guarded b _ h r, e => numbersAfter sql r (e.forget (assignedBy sql b ++ assignedBy sql h))
   | .each _ b r, e => numbersAfter sql r (e.forget (assignedBy sql b))
   | .loop _ _ a b r, e => numbersAfter sql r (e.forget (assignedBy sql a ++ assignedBy sql b))
-
-/-- 意味: 繰り返しを並べて書いたときの、文と条件の数の上限。1 つの繰り返しの回数の上限でもある。 -/
-def writtenLimit : Nat := 500
 
 /-- 意味: 繰り返しが、抜けずに終える回数と、抜けるときの変数の値。`fuel` 回のうちに抜けないか、条件の値が分からなければ「なし」。 -/
 def roundsOf (sql : String) (d : Control.Loop Part) (a b : Control.Prog Part) : (fuel : Nat) → (k : Nat) → Numbers → Option (Nat × Numbers)

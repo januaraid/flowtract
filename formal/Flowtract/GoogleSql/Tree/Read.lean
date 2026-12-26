@@ -4,6 +4,7 @@ import Flowtract.GoogleSql.Tree.WithExpr
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
 import Flowtract.GoogleSql.Tree.Past
+import Flowtract.GoogleSql.Tree.Signed
 import Flowtract.GoogleSql.Core.Rel
 
 /-!
@@ -880,16 +881,24 @@ theorem castParts_eq (c : CastData) (e : Expr) (h : castExpr c = .ok e) : castPa
 /-- **A function that may answer differently every time** (`drawnNames`) is a function of its arguments and of a text drawn anew at every evaluation. So
 nothing says that the same arguments give the same result again, and nothing more has to be known of such a function than of the others.
 
-意味: 関数 `f` の引数。評価のたびに違う値になりうる関数では、最後に `GENERATE_UUID()` を付け加える。 -/
+意味: 関数 `f` の引数。評価のたびに違う値になりうる関数では、最後に `GENERATE_UUID()` を付け加える。TO_JSON_STRING の 1 つ目の引数は、`jsonArgument` にする。 -/
 def drawnArgs (f : Fn) (as : List Expr) : List Expr :=
-  if f.name ∈ drawnNames then as ++ [.call (builtin "generate_uuid") (.simple "STRING") []] else as
+  if f.name ∈ drawnNames then as ++ [.call (builtin "generate_uuid") (.simple "STRING") []]
+  else if f.name = jsonStringName then as.modifyHead jsonArgument else as
 
 /-- `drawnArgs` the other way round. -/
-def writtenArgs (f : Fn) (as : List Expr) : List Expr := if f.name ∈ drawnNames then as.dropLast else as
+def writtenArgs (f : Fn) (as : List Expr) : List Expr :=
+  if f.name ∈ drawnNames then as.dropLast else if f.name = jsonStringName then as.modifyHead jsonWritten else as
 
 theorem writtenArgs_drawn (f : Fn) (as : List Expr) : writtenArgs f (drawnArgs f as) = as := by
   unfold writtenArgs drawnArgs
-  split <;> simp
+  split
+  · simp
+  · split
+    · cases as with
+      | nil => rfl
+      | cons a as => exact congrArg (· :: as) (jsonWritten_argument a)
+    · rfl
 
 /-- 意味: 式の種類の表。`e` と `s` は、中にある式と走査の規則。 -/
 def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Expr) :=

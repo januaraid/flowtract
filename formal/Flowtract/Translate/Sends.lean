@@ -1,5 +1,6 @@
 import Flowtract.Translate.Faithful
 import Flowtract.GoogleSql.Tree.Script.Runs
+import Flowtract.GoogleSql.Tree.Script.Listed
 
 /-!
 # Flowtract.Translate.Sends — the nodes of a translation permit what the statements permit
@@ -77,6 +78,21 @@ theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names
   rename_i h2 _ _ _
   cases h
   exact GoogleSql.Tree.steps_names h2
+
+/-- 題名: 外部の処理の契約は、GENERATE_ARRAY の名前を持てないので、FOR の問い合わせの GENERATE_ARRAY は、いつも GoogleSQL の意味を持つ
+
+変数:
+* `d` — 渡された変換
+* `cs` — 宣言された契約
+* `p` — 既存のテーブルごとの場合
+* `E` — 実行の環境
+* `n` — ノードの名前 -/
+theorem case_generates (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :
+    GoogleSql.Tree.Generates (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) :=
+  GoogleSql.Tree.generates_meaning fun e he h => by
+    have h1 := (externs_not_builtin cs e he "generate_array" h).2
+    rw [h] at h1
+    exact absurd h1 (by decide +kernel)
 
 /-- What the conversion writes into its queries are functions of GoogleSQL that have a semantics: no contract of the project has their names. -/
 theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :

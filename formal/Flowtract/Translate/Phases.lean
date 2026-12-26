@@ -310,12 +310,12 @@ def unprintableFeature : String := "FORMAT with %t or %T of a type that this ana
 
 /-- 意味: 解析器の失敗の文が、SQL で書いた関数の呼び出しを本体に置き換えられないことを述べていること。原因は SQL の書き方で、道具の失敗ではない。
 
-例: 呼び出しに付けたヒント、本体の `LIMIT` に書いた引数。 -/
+例: 呼び出しに付けたヒント、本体の `LIMIT` に書いた引数、本体の `WITH RECURSIVE`（`UNIMPLEMENTED: Recursive CTEs inside inlined SQL functions are not supported`）。 -/
 def unexpandedCall (text : String) : Bool :=
-  (text.splitOn "SQL defined function").length > 1 || text.startsWith "INTERNAL: Resolved AST validation failed: " && (text.splitOn "$inlined_").length > 1
+  (text.splitOn "SQL defined function").length > 1 || (text.splitOn "inlined SQL functions").length > 1 || text.startsWith "INTERNAL: Resolved AST validation failed: " && (text.splitOn "$inlined_").length > 1
 
 def unexpandedFeature : String :=
-  "statement rejected by the analyzer: it cannot put the body of a function written in SQL in the place of a call (a limit of Flowtract, not an error of the SQL: a call with a hint, or a parameter of the function in LIMIT, OFFSET or a WITH query of its body)"
+  "statement rejected by the analyzer: it cannot put the body of a function written in SQL in the place of a call (a limit of Flowtract, not an error of the SQL: a call with a hint, or a parameter of the function in LIMIT, OFFSET or a WITH query of its body, or WITH RECURSIVE in its body)"
 
 /-- 意味: 解析器の失敗のうち、対応範囲外として断るものの見出し。 -/
 def failureFeature (text : String) : String := if unexpandedCall text then unexpandedFeature else unprintableFeature
