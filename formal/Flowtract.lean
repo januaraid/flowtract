@@ -44,10 +44,17 @@ import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.Incr
 import Flowtract.Words.Parts.JoinErr
 import Flowtract.Words.Parts.Clauses
+import Flowtract.Words.Parts.Connected
 import Flowtract.Words.Parts.Conversions
 import Flowtract.Words.Parts.Guarded
 import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.Meta
+import Flowtract.Words.Parts.Clocks
+import Flowtract.Words.Parts.Rights
+import Flowtract.Words.Parts.Copied
+import Flowtract.Words.Parts.Start
+import Flowtract.Words.Parts.Names
+import Flowtract.Words.Parts.Usable
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.Scale

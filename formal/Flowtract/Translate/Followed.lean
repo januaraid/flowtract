@@ -464,7 +464,7 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
         ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (x.2.2 = [] → (e.raw.name, takenNote x.1 x.2.1) ∈ d.statementPremises)) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx => ?_⟩
-  obtain ⟨_, hc⟩ := hd.fits
+  obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, fun hx => hd.taken (b hx)⟩
 
@@ -492,7 +492,7 @@ theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
       ∀ e ∈ done, ∀ e' ∈ done, ∀ r ∈ e.expects f.static.drops, ∀ t ∈ e'.leaves, fold t.name = fold r.1 → t.form = r.2 ∧ r.2.isSome = true := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he e' he' r hr t ht hn => ?_⟩
-  obtain ⟨_, hc⟩ := hd.fits
+  obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he he' hr ht hn
 
@@ -573,7 +573,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine ⟨tables, h1, fun path before texts hp z hz ddl st joined hk hr x hx => ?_⟩
   obtain ⟨_, s, hj, hs⟩ := h2 path before texts hp
   refine (GoogleSql.Tree.item_object hz.does hk hr hx).symm.imp_right fun hx k hk => ?_
-  obtain ⟨_, hc⟩ := hd.fits
+  obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk
 
@@ -601,7 +601,7 @@ theorem step_rounds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
       ∀ e ∈ done, e.raw.rounds = true → ∀ t ∈ e.leaves, t.name = e.raw.name → ∀ l ∈ t.limits, l.digits = none := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hr t ht hn l hl => ?_⟩
-  obtain ⟨_, hc⟩ := hd.fits
+  obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   exact rounds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hr ht hn hl
 
@@ -709,7 +709,7 @@ theorem step_answered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
         ∀ e' ∈ done, ∀ n ∈ e'.answered, GoogleSql.resolved p n ≠ GoogleSql.resolved q g := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he g hg p q => ?_⟩
-  obtain ⟨_, hc⟩ := hd.fits
+  obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   exact contract_apart (Option.or_eq_none_iff.1 hc).2 he hg p q
 

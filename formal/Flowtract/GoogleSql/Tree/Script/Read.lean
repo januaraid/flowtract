@@ -1675,15 +1675,18 @@ theorem functionOf_fits {s : Scope} {f : RawFunction} {x : List Command × Scope
 /-- 意味: IF EXISTS と書いた文が、テーブル `name` を、`s` のもとで在るとは扱わないこと。消してあるか、前の実行のものかもしれない対象である。 -/
 def Scope.lacks (s : Scope) (name : String) : Bool := (s.table? name).isNone && (name == s.target || (s.dropped ++ s.ended).contains name)
 
+/-- 意味: GRANT と ALTER が書く対象の種類のうち、テーブルかビューであるもの。名前は、プロジェクトが作るものと比べられる。 -/
+def tableKinds : List String := ["TABLE", "VIEW", "MATERIALIZED VIEW", "EXTERNAL TABLE"]
+
 /-- **A statement that changes neither rows nor columns** gives no command.
 
 意味: 行も列も変えない、種類が `what` の文を、読み飛ばす。`kind` は、文に書かれた対象の種類。スクリプトが作ったテーブルを、ほかの種類として扱う文は断る。ノードのテーブルの種類は、
 後で確かめる（`Translate.kindFault?`）。文が成功することについての前提 `notes` を、外で確かめることとして残す。無いと分かっているテーブルについての文は、必ず
 失敗するので断る。`quiet` は、対象が無くてもよいこと（IF EXISTS）。 -/
 def Scope.passOver (s : Scope) (what name : String) (notes : List String) (kind : String) (quiet : Bool) : V (List Command × Scope) :=
-  if ["TABLE", "VIEW"].contains kind && !quiet && (s.table? name).isNone && (name == s.target || (s.dropped ++ s.ended).contains name) then
+  if tableKinds.contains kind && !quiet && s.lacks name then
     notCovered what ("the table " ++ name ++ ", which does not exist here") "an object that exists"
-  else if ["TABLE", "VIEW", "MATERIALIZED VIEW"].contains kind && (s.table? name).isNone && !s.lacks name && (Analyzer.nameParts? name).isNone then
+  else if tableKinds.contains kind && (s.table? name).isNone && !s.lacks name && (Analyzer.nameParts? name).isNone then
     notCovered what ("the name " ++ name ++ ", which does not say the project and the dataset") "a name project.dataset.name, which can be compared with what the project makes"
   else if kind != "TABLE" && name != s.target && (s.table? name).isSome then
     notCovered what (kind ++ " " ++ name ++ ", which is a table") "a statement for the kind of object that the name stands for"
@@ -2380,8 +2383,17 @@ def isUnderZone (t : String) : Bool := underZoneMark.toList.isPrefixOf t.toList
 `underZone` の記録は前提ではない。 -/
 def toConfirm (t : String) : Bool := isPassed t || (!environmentPremises.contains t && !isUnderZone t)
 
-/-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録。`SET @@time_zone` の前の文には無い。 -/
-def Scope.underZones (s : Scope) (m : Msg) : List String := if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone else []
+/-- 意味: `SET @@time_zone` の後の文 `m` の値が、`SET` が無ければ、既定のタイムゾーンによりうること。`SET` が無いものとして見た文に、既定が UTC であるという前提が要るかで決める。 -/
+def Scope.asksZone (s : Scope) (sql : String) (m : Msg) : Bool := s.zone.isSome && ({ s with zone := none }.environment sql m).contains zonePremise
+
+/-- What a view shows is computed by the statement that reads it, so the zone that its own script set is not the zone of its query (`Translate.zoneFault?`).
+
+意味: 値が既定のタイムゾーンによりうる文が、`SET @@time_zone` の後で動くことの記録。`underZone` の形で、テーブルの名前が無い。 -/
+def zoneAsked : String := underZone ""
+
+/-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録と、文の値がタイムゾーンによりうるなら `zoneAsked`。`SET @@time_zone` の前の文には無い。 -/
+def Scope.underZones (s : Scope) (sql : String) (m : Msg) : List String :=
+  if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone ++ (if s.asksZone sql m then [zoneAsked] else []) else []
 
 /-- 意味: `ROLLBACK` で元に戻すテーブル `ts` の、いまの列と、行を控えるテーブル。どれも、文が書いてよいテーブルとして見えなければならない。 -/
 def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
@@ -2552,7 +2564,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
         .ok (x.1, { after with
           within := after.within.map fun _ => (s.momentsAfter m).getD []
           undoing := it.undoing s
-          notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones m
+          notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones it.sql m
           folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded })
 
 /-! ## Nothing is lost -/
@@ -2871,5 +2883,74 @@ theorem read_unnoted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
             exact List.mem_append_left _ (List.mem_singleton.2 rfl)
           simp only [Bool.or_eq_false_iff] at hc
           exact ⟨hc.2.1, hc.2.2, constantsDepend_none hc.1⟩
+
+/-- 補助定理: `SET @@time_zone` の前の文について、既定が UTC であるという前提が要らなければ、文は `@@time_zone` を読まず、関数の呼び出し、型の変換、定数のどれも、既定のタイムゾーンによりうるものに当たらない。 -/
+theorem environment_unnoted {s : Scope} {sql : String} {m : Msg} (hz : s.zone = none) (hf : makesFunction (s.placed sql m) = false)
+    (hn : zonePremise ∉ s.environment sql m) :
+    readsZone m = false ∧ codeDepends (s.zoned (unplaced (s.placed sql m))) = false ∧
+      (∀ l ∈ literals (s.placed sql m), literalDepends sql l = false) ∧ structDepends sql (s.placed sql m) = false := by
+  have hc : (constantsDepend sql (s.placed sql m) || (readsZone m || codeDepends (s.zoned (unplaced (s.placed sql m))))) = false := by
+    refine Bool.eq_false_iff.2 fun hc => hn ?_
+    unfold Scope.environment
+    simp only [hz, hf, Option.isNone_none, Bool.true_and, Bool.not_false, hc, ite_true]
+    exact List.mem_append_left _ (List.mem_singleton.2 rfl)
+  simp only [Bool.or_eq_false_iff] at hc
+  exact ⟨hc.2.1, hc.2.2, constantsDepend_none hc.1⟩
+
+/-- 補助定理: 読めた文の後の記録には、実行環境について確かめることと、`underZone` の記録が、すべてある。 -/
+theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
+    s.environment it.sql m ⊆ r.2.notes ∧ s.underZones it.sql m ⊆ r.2.notes := by
+  unfold Script.Item.read at h
+  replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+  split at h2
+  · cases h2
+  · cases h2
+    constructor <;> intro t ht <;> simp only [List.mem_append]
+    · exact .inl (.inl (.inl (.inr ht)))
+    · exact .inr ht
+
+/-- 題名: `SET @@time_zone` の後の文として読めたなら、文が読むどのテーブルやビューにも、そのタイムゾーンの下で読むという記録が残る
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `r` — 読んだ結果
+* `c` — テーブルを挙げる所
+* `t` — そのテーブルの名前 -/
+theorem item_underZone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
+    (hz : s.zone.isSome = true) {c : Msg} (hc : c ∈ tablesOf m) {t : String} (ht : tableNamed c = some t) : underZone t ∈ r.2.notes := by
+  refine (item_environment h).2 ?_
+  unfold Scope.underZones
+  rw [ite_eq_left hz]
+  exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_filterMap.2 ⟨c, hc, ht⟩))
+
+/-- 題名: 読めた文について、既定が UTC であるという前提も（`SET @@time_zone` の前なら）、`SET @@time_zone` の後でタイムゾーンによりうるという記録も残らなければ、`SET` が無いものとして見た文は、既定のタイムゾーンによりうるものを含まない
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `r` — 読んだ結果 -/
+theorem item_unzoned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
+    (h1 : s.zone = none → zonePremise ∉ r.2.notes) (h2 : zoneAsked ∉ r.2.notes) : zonePremise ∉ ({ s with zone := none } : Scope).environment it.sql m := by
+  intro hm
+  cases hz : s.zone with
+  | none => exact h1 hz ((item_environment h).1 (by rwa [show ({ s with zone := none } : Scope) = s from by rw [← hz]] at hm))
+  | some z =>
+    refine h2 ((item_environment h).2 ?_)
+    have : s.asksZone it.sql m = true := by unfold Scope.asksZone; rw [hz]; simpa using hm
+    unfold Scope.underZones
+    rw [ite_eq_left (by rw [hz]; rfl), this]
+    exact List.mem_append_right _ (List.mem_singleton.2 rfl)
 
 end Flowtract.GoogleSql.Tree

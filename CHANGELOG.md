@@ -68,7 +68,8 @@ nothing and prints no steps; the ones here hold all the same.
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
 - **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
-  (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
+  (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it; in the script of a view
+  it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it. That the default is UTC is
   an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
   the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
