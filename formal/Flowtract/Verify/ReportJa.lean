@@ -639,6 +639,11 @@ def filterTemplate : Template where
   en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["CREATE TABLE で作る表 ", " は、パーティションの絞り込みを要求する。この表を読むどのクエリも、パーティションの列だけによる条件で絞り込んでいること。そうでないクエリは失敗する。"]
 
+/-- 意味: 入力テーブルが、パーティションの絞り込みを要求しないことについての前提。入るのは、テーブル。 -/
+def openInputTemplate : Template where
+  en := ["The table ", ", which the pipeline does not make, is read or changed at a place without any condition on a column by which it may be partitioned. Confirm outside that it does not demand a partition filter (require_partition_filter): BigQuery would refuse the statement."]
+  ja := ["パイプラインが作らない表 ", " を、分割の列でありうるどの列にも条件を付けずに、読むか変える所がある。この表が、パーティションの絞り込みを要求しないこと（require_partition_filter）を、外部で確認する。要求するなら、BigQuery はその文を断る。"]
+
 /-- 意味: 要件の文が引く、SQL の読まない、宣言されたテーブルについての文（`Verify.unreadNamesText`）。入る名前は、テーブルの一覧。 -/
 def unreadTemplate : Template where
   en := ["", ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows."]
@@ -666,7 +671,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate, takenOwnTemplate, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.
