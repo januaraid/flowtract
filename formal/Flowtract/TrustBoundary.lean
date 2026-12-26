@@ -160,7 +160,9 @@ External obligations (not established by Lean):
   together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
   of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
-  NULL although it has a partner; an expression the engine derives from an equality between columns; an expression over an input without rows;
+  NULL although it has a partner; an expression the engine derives from an equality between columns, and a join or a subquery it moves by a derived equality (so with
+  `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by `b.k = d.k`: head of `GoogleSql.Core.Early`); a provisional TRUE of EXISTS
+  or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
   more than one row of a scalar subquery in the two cases the head of `GoogleSql.Core.Early` names; NULL in the place of the value of a variable of a script, which
   the model reads from a table with one row, while the SQL has no subquery there (`GoogleSql.Core.Rel.ofVariable`). Not counted either: an error of the branch a conditional expression does
   not choose, as documented — unless it comes from a subquery or an external call inside that branch, which is counted. This reading rests on the documentation and on a finite number of observations; it is
