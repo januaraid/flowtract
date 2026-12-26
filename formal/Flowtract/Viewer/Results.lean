@@ -1031,7 +1031,7 @@ theorem confirmed_heading (ct : Json) (early : Bool) :
 /-- 題名: 確認した原因の文は、早い評価か、仮定した答えや実行日に頼る反例では「なり得ます」とし、「印の行から」は印の付いた行があるときだけ述べる
 
 意味: 早い評価に頼る反例では、実際の BigQuery が同じエラーになるとは限らない。外部の処理の答えや実行日を仮定した反例では、仮定と違う実行がエラーになるとは限らない。
-どちらも、エラーになると言い切らない。ほかの反例では、除かれる行やグループについて BigQuery が計算しないことがあると
+どちらも、エラーになると言い切らない。宣言されたキーを破る行が原因である反例（`Verify.brokenKeyCode`）は除く。それについては、エラーという言葉を使わず、そのような行が見つかると述べる。ほかの反例では、除かれる行やグループについて BigQuery が計算しないことがあると
 添える（畳まれていないことは、この命題は述べない）。入力の行に印が無いときは、
 途中の行からか、行の無い処理の途中でと述べる。
 
@@ -1041,15 +1041,16 @@ theorem confirmed_heading (ct : Json) (early : Bool) :
 theorem cause_said (ct : Json) (early : Bool) :
     let cause := J.get (J.get ct "outcome") "cause"
     J.has cause "confirmedByKernel" = true → J.s (J.get cause "error") "code" ≠ Verify.errorCode .external →
-      ∃ n ∈ causeView ct early,
+      J.s (J.get cause "error") "code" ≠ Verify.brokenKeyCode → ∃ n ∈ causeView ct early,
         (early = true ∨ assumesRun ct = true → Says n " がこのエラーになり得ます。" ∨ Says n " を計算するときに、このエラーになり得ます。") ∧
         (early = false → assumesRun ct = false → Says n " がこのエラーになります。" ∨ Says n " を計算するときに、このエラーになります。") ∧
         (rowMarked ct cause = true → Says n "印（◀）の行から ") ∧
         (rowMarked ct cause = false → Says n "処理の途中で、" ∨ Says n "処理の途中の次の行から ") ∧
         (early = false → ∃ m ∈ causeView ct early, Says m "これは、SQL を解析した結果の順に計算した場合です。HAVING、QUALIFY、LIMIT などが除く行やグループについては、BigQuery がこの計算をせず、エラーにならないことがあります。") := by
-  intro cause hk he
+  intro cause hk he hq
   have hc : Verify.errorCode .external = "externalFailure" := rfl
   rw [hc] at he
+  have hy : (J.s (J.get (J.get (J.get ct "outcome") "cause") "error") "code" == "declaredKeyBroken") = false := by simpa [Verify.brokenKeyCode] using hq
   have hb : ¬ (J.has cause "confirmedByKernel" && assumedFailure cause) = true := by simp [assumedFailure, he]
   have ho : early = false → ∃ m ∈ causeView ct early, Says m orderNote := by
     intro h
@@ -1058,7 +1059,7 @@ theorem cause_said (ct : Json) (early : Bool) :
     change _ ∈ (if (J.has cause "confirmedByKernel" && assumedFailure cause) = true then _ else _)
     rw [ite_eq_right hb, ite_eq_left hk]
     refine List.mem_append_right _ ?_
-    subst h; exact .head _
+    subst h; rw [hy]; exact .head _
   suffices hn : ∃ n ∈ causeView ct early,
       (early = true ∨ assumesRun ct = true → Says n " がこのエラーになり得ます。" ∨ Says n " を計算するときに、このエラーになり得ます。") ∧
       (early = false → assumesRun ct = false → Says n " がこのエラーになります。" ∨ Says n " を計算するときに、このエラーになります。") ∧
@@ -1072,7 +1073,7 @@ theorem cause_said (ct : Json) (early : Bool) :
   refine ⟨_, List.mem_append_left _ (.tail _ (.head _)), ?_, ?_, ?_, ?_⟩
   · intro h
     have hm : (early || assumesRun ct) = true := by simpa using h
-    simp only [hm, ite_true]
+    simp only [hm, hy, Bool.false_eq_true, ite_false, ite_true]
     by_cases hp : J.has (J.get cause "place") "callText" = true
     · refine .inl (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
       rw [ite_eq_left hp]; exact .tail _ (.tail _ (List.mem_append_right _ (.head _)))
@@ -1080,7 +1081,7 @@ theorem cause_said (ct : Json) (early : Bool) :
       rw [ite_eq_right hp]; exact .head _
   · intro h h'
     have hm : (early || assumesRun ct) = false := by simp [h, h']
-    simp only [hm, Bool.false_eq_true, ite_false]
+    simp only [hm, hy, Bool.false_eq_true, ite_false]
     by_cases hp : J.has (J.get cause "place") "callText" = true
     · refine .inl (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
       rw [ite_eq_left hp]; exact .tail _ (.tail _ (List.mem_append_right _ (.head _)))

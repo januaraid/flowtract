@@ -17,6 +17,8 @@ offline, without any warehouse (see "Offline artifacts and the later comparison"
     contracts/           three tables that call BigQuery ML, as Dataform and dbt projects, with
                          external contracts  -> contracts/README.md
     history/             a microbatch model and a snapshot of dbt, with proofs  -> history/README.md
+    keys/                a declared primary key, in a statement of Dataform and in a contract of dbt, with
+                         proofs and a counterexample  -> keys/README.md
     readings/            two statements that read the same input, which changes in between  -> readings/README.md
     views/               a logical view as the final table: a NULL array stays NULL, with proofs  -> views/README.md
     storage/             metadata views, a table at an earlier time and partitions that expire, as a

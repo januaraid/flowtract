@@ -62,7 +62,7 @@ inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (move
       GoogleSql.Tree.Script.together (w.commands (desk w.path) cs) ms = true →
       Sends desk ages tables moved n source b (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) cs) ms)
   | operation {texts cs s ws ns ms t} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
-      Jobs (desk "create") 0 (.start n.name none (besideTables n tables)) texts cs s →
+      Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
       GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading cs) = .ok (ns, ms, t) →
       source = .script ns (t.kept (operationOuts n ws)) →
       Sends desk ages tables moved n source b (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading cs) ms)

@@ -638,8 +638,8 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
 call. The same holds for every kind of premise Flowtract generates for the target, and for every statement of the closure with a subquery or an
 external call that a condition does not protect (`Scan.unprotected`), for a call that fails for data beyond a limit of BigQuery (`DataLimit`), and for a view that is read after its tables were built
 (each text of `Translate.readingTexts`). It holds also for a table whose content is there before the run (`Translate.Delivered.states`), for the
-default time zone (`GoogleSql.Tree.zonePremise`), for a table that is read at an earlier point in time (`Translate.versionPremise`), and for what the
-conversion states about single statements. The marks are what the JSON form, the text form
+default time zone (`GoogleSql.Tree.zonePremise`), for a table that is read at an earlier point in time (`Translate.versionPremise`), for what the
+conversion states about single statements, and for a node whose rows have to satisfy a declared key (`Translate.Delivered.keyed`). The marks are what the JSON form, the text form
 and the summary show.
 
 変数:
@@ -664,10 +664,11 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
       (GoogleSql.Tree.datetimePremise ∈ T.readingPremises → .datetime ∈ t.marks) ∧
       (∀ q ∈ T.statementPremises, .statements ∈ t.marks) ∧
+      (T.keyed ≠ [] → .keys ∈ t.marks) ∧
       (Translate.versionPremise ∈ T.readingPremises → .earlier ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
   refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun x hx q hq => ?_, fun n hn hu => ?_, fun n hn k hk => ?_, fun p hp hv => ?_,
-    fun u hu => ?_, fun hz => ?_, fun hd => ?_, fun q hq => ?_, fun he => ?_⟩
+    fun u hu => ?_, fun hz => ?_, fun hd => ?_, fun q hq => ?_, fun hk => ?_, fun he => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
@@ -680,6 +681,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
   · rw [TargetReport.marks, hr]; exact Rests.zone_marked hz
   · rw [TargetReport.marks, hr]; exact Rests.datetime_marked hd
   · rw [TargetReport.marks, hr]; exact Rests.statements_marked hq
+  · rw [TargetReport.marks, hr]; exact Rests.keys_marked hk
   · rw [TargetReport.marks, hr]; exact Rests.earlier_marked he
 
 /-! ## The session -/

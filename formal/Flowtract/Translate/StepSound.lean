@@ -357,7 +357,7 @@ inductive Origin (snap : Bool) (desk : String → Desk) (ages tables : List Sche
         (refreshScript n (startOf n moved tables) own creation ts).Gives desk r) →
       (inc.fullRefresh = .allowed → refresh.isSome) → Origin snap desk ages tables moved n sql (.update c u refresh)
   | operation {texts cs s ws ns ms t} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
-      Jobs (desk "create") 0 (.start n.name none (besideTables n tables)) texts cs s →
+      Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
       GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading cs) = .ok (ns, ms, t) →
       (t.kept (operationOuts n ws)).lookup n.name = ownName? n → Origin snap desk ages tables moved n sql (.script ns (t.kept (operationOuts n ws)))
   | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
@@ -2640,13 +2640,13 @@ theorem step_columns_read : ∃ rep ds cs, i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ c u refresh k, n.source = .update c u refresh → raw.asked .incremental = some k →
       ∃ tables own creation texts, jobsOf raw [] .create = .ok creation ∧ jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts ∧
-        (∃ before seen t, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (besideTables raw tables)) (texts.take k) before seen ∧
+        (∃ before seen t, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (aroundTables raw tables)) (texts.take k) before seen ∧
           seen.table? raw.name = some t ∧ GoogleSql.Tree.sameColumns false own.cols t.cols = true) ∧
         (∀ source, raw.copySource = some source → ∃ before seen t f,
-          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (besideTables raw tables)) (texts.take (k + 1)) before seen ∧
+          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (aroundTables raw tables)) (texts.take (k + 1)) before seen ∧
           seen.table? raw.name = some t ∧ seen.table? source = some f ∧ t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form) ∧
         ∀ j, raw.asked .create = some j → ∃ before seen t,
-          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none (besideTables raw tables)) (creation.take j) before seen ∧
+          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) (creation.take j) before seen ∧
           seen.table? raw.name = some t ∧ GoogleSql.Tree.sameColumns false own.cols t.cols = true := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩

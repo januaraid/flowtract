@@ -76,6 +76,67 @@ def Word.hides : Word → Bool
 def Word.mayEnd (t : List Char) (w : Word) : Bool :=
   w.hides || w.parts.getLast? == some t || match w with | .word s => s.toList.map Char.toLower == t.takeWhile (· != '-') | _ => false
 
+/-! ### Keys that some entry of the project declares
+
+A key stays on a table from one run to the next, and one entry can declare it on a table that another one writes. So the keys are collected over the whole project. They are found in the
+text here; a key in a form that is not found (in the text of an EXECUTE IMMEDIATE, or beside a column) leads to a premise once the statements were read (`Translate.keyPremises`). -/
+
+/-- 意味: 語の並びの先頭の `(` から `)` までに、`,` で分けて書かれた名前と、その後。名前だけの一覧でなければ「なし」。 -/
+def nameList : List Word → Option (List String × List Word)
+  | .sign '(' :: ws => go ws
+  | _ => none
+where
+  go : List Word → Option (List String × List Word)
+    | .word s :: .sign ')' :: r | .name s :: .sign ')' :: r => some ([s], r)
+    | .word s :: .sign ',' :: r | .name s :: .sign ',' :: r => (go r).map fun x => (s :: x.1, x.2)
+    | _ => none
+
+/-- 意味: 文の初めの語の並びが、テーブルを作るか変える文なら、そのテーブルの名前。 -/
+def shapedAt? (ws : List Word) : Option String :=
+  [["alter", "table", "if", "exists"], ["alter", "table"], ["create", "or", "replace", "table"], ["create", "table", "if", "not", "exists"], ["create", "table"]].findSome? fun k =>
+    ((afterWords k ws).bind pathAt).map (·.1)
+
+/-- 意味: 語の並びの中の文が宣言するキーと、そのテーブル。`table` は、いまの文のテーブル、`start` は、文の初めにいるか、`named` は、`CONSTRAINT` の後で、キーの前にいること、`last` は、直前の語。 -/
+def keysIn (table : Option String) (start named : Bool) (last : Word) : List Word → List (String × GoogleSql.TableKey)
+  | [] => []
+  | w :: ws =>
+    let table := if start then shapedAt? (w :: ws) else table
+    let key : Option GoogleSql.TableKey :=
+      if w.is "primary" then ((afterWords ["key"] ws).bind nameList).map fun x => ⟨none, x.1, none⟩
+      else if w.is "foreign" then do
+        let x ← (afterWords ["key"] ws).bind nameList
+        let y ← (afterWords ["references"] x.2).bind pathAt
+        let z ← nameList y.2
+        some ⟨some (match named, last with
+          | true, .word n | true, .name n => String.ofList (LetterCase.letterKey n)
+          | _, _ => ""), x.1, some (y.1, z.1)⟩
+      else none
+    (table.bind fun t => key.map (t, ·)).toList ++ keysIn table w.opens (w.is "constraint" || (named && !w.is "primary" && !w.is "foreign" && !w.opens)) w ws
+
+/-- 意味: 文字列 `s` の文が宣言するキーと、そのテーブル。 -/
+def keysOfText (table : Option String) (s : String) : List (String × GoogleSql.TableKey) :=
+  if (s.toLower.splitOn "key").length < 2 then [] else keysIn table table.isNone false (.sign ';') (wordsOf s)
+
+#guard keysOfText none "INSERT INTO p.l.a SELECT 1; ALTER TABLE `p.m.t` ADD CONSTRAINT IF NOT EXISTS Fk FOREIGN KEY (a, `b`) REFERENCES p.m.u (x, y) NOT ENFORCED, ADD PRIMARY KEY (a) NOT ENFORCED" =
+    [("p.m.t", ⟨some "fk", ["a", "b"], some ("p.m.u", ["x", "y"])⟩), ("p.m.t", ⟨none, ["a"], none⟩)]
+
+/-- 意味: `writers` のどれかの文か、`nodes` のどれかの契約が宣言するキーと、そのテーブル。 -/
+def declaredKeys (writers : List Writer) (nodes : List RawNode) : List (String × GoogleSql.TableKey) :=
+  ((writers.flatMap (·.texts)).eraseDups.flatMap (keysOfText none) ++ nodes.flatMap fun n =>
+    n.keys.flatMap (keysOfText (some n.name)) ++ n.foreign.map fun k => (n.name, ⟨some "", k.columns, some (k.to, k.refers)⟩)).eraseDups
+
+/-- An incremental node can keep the table of the node it refers to, and what an operation does is not looked at here: the key is taken as still there then, and the rows are checked.
+
+意味: ノード `m` が、どの実行でも、自分のテーブルを作り直すこと。 -/
+def RawNode.remakes (m : RawNode) : Bool := m.kind == .table && m.external.isNone && m.sentFor.isNone
+
+/-- 意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）のうち、`n` の文が見うるテーブルのものと、そのうち、もう無い外部キーの指すテーブル（`RawNode.renewed`）を加えたもの。`nodes` は、プロジェクトのノード。 -/
+def RawNode.withKeys (keys : List (String × GoogleSql.TableKey)) (nodes : List RawNode) (n : RawNode) : RawNode :=
+  { n with
+    known := keys
+    renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
+      n.declaredDeps.contains p && nodes.any fun m => m.name == p && m.remakes }
+
 /-! ### The statements around a view
 
 What a view shows is computed where it is read; the statements sent before and after its creation run once. The statements that write a table therefore become **a node of their own**

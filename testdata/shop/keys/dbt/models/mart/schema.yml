@@ -1,0 +1,29 @@
+version: 2
+
+models:
+  - name: customers
+    config:
+      contract: {enforced: true}
+    constraints:
+      - type: primary_key
+        columns: [customer_id]
+    columns:
+      - name: customer_id
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: largest_cents
+        data_type: int64
+  - name: customers_ungrouped
+    config:
+      contract: {enforced: true}
+    constraints:
+      - type: primary_key
+        columns: [customer_id]
+    columns:
+      - name: customer_id
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: largest_cents
+        data_type: int64

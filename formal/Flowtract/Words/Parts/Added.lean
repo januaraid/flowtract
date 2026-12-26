@@ -24,6 +24,7 @@ import Flowtract.GoogleSql.Tree.Script.Last
 import Flowtract.GoogleSql.Tree.Script.Merged
 import Flowtract.GoogleSql.Tree.Script.Keyed
 import Flowtract.GoogleSql.Core.Exchange
+import Flowtract.GoogleSql.Core.Merge.KeysChecked
 import Flowtract.Assess.Render
 import Flowtract.Verify.CaseParts
 import Flowtract.Verify.Render
@@ -441,5 +442,16 @@ reading_names Flowtract.GoogleSql.Tree.null_key_no_match : "M" => "関数の意�
 reading_names Flowtract.GoogleSql.Tree.null_key_unmatched : "ks" => "キーの列の組", "k" => "そのうちの1組", "ts" => "前の行", "ss" => "ソースの行", "b" => "ソースの1行", "r" => "前の1行"
 reading_names Flowtract.GoogleSql.Tree.equal_meant : "D" => "宣言", "w" => "世界", "n" => "ノード名", "e" => "契約の相手"
 reading_names Flowtract.GoogleSql.Tree.on_keys : "M" => "関数の意味", "x" => "文脈", "on" => "結合の条件", "ks" => "キーの列の組"
+
+/-! ## Checks of declared keys -/
+
+reading_phrase kcValuePlain (v : Value) : "{v}がNULLでなく、等しさが値の同一を表す型の値であるかどうか" note "FLOAT64、INTERVAL、配列、STRUCT などの値では、そうでない。" := v.plain
+reading_phrase kcKeyHolds (ks : List Nat) (t : Table) : "テーブル{t}の列{ks}が主キーになる" note "どの行でもNULLでなく、並びとして重ならないこと。" := KeyHolds ks t
+reading_phrase kcRefHolds (ks ps : List Nat) (t p : Table) : "テーブル{t}の列{ks}が、テーブル{p}の列{ps}を指す外部キーになる" note "値のそろったどの行にも、指すテーブルに同じ値の行があること。" := RefHolds ks ps t p
+reading_phrase kcKeyCells (ks : List Nat) (t : Table) : "テーブル{t}のどの行にも列{ks}があり、値はNULLか、等しさが値の同一を表す型の値である" := KeyCells ks t
+reading_phrase kcKeyAsked (n : Nat) (ks : List Nat) (T : String) : "{n}列のテーブル{T}に、主キー{ks}を破る行が無いかを尋ねる問い合わせ" := Rel.keyAsked n ks T
+reading_phrase kcRefAsked (n : Nat) (ks ps : List Nat) (T P : String) : "{n}列のテーブル{T}の列{ks}に、テーブル{P}の列{ps}に無い値が無いかを尋ねる問い合わせ" := Rel.refAsked n ks ps T P
+reading_names Flowtract.GoogleSql.Core.key_checked : "w" => "世界", "db" => "データベース", "ch" => "選択", "s" => "場所", "T" => "テーブル名", "t" => "テーブルの行", "n" => "列の数", "ks" => "キーの列"
+reading_names Flowtract.GoogleSql.Core.reference_checked : "w" => "世界", "db" => "データベース", "ch" => "選択", "s" => "場所", "T" => "テーブル名", "P" => "参照先の名前", "t" => "テーブルの行", "p" => "参照先の行", "n" => "列の数", "ks" => "キーの列", "ps" => "参照先の列"
 
 end Flowtract.Words
