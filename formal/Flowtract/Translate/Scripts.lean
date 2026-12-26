@@ -109,7 +109,7 @@ def miswritten? (s : Scope) (sql : String) : Option (String × String) :=
   (s.callable.filter fun f => (GoogleSql.Tree.lastingParts? f).isSome).findSome? fun f =>
     (called.find? fun c => GoogleSql.mayName c f && c != f).map (·, f)
 
-/-! ### Calls of functions with a parameter of ANY TYPE -/
+/-! ### Calls of functions that the analyzer puts in place -/
 
 /-- 意味: 文 `sql` の後に、関数 `fs` の本体の文字列を 1 つずつ続けたもの。解析器は、展開した本体の中の場所を、この文字列の中の場所として答えるので、定数や名前の
 書き方を、本体についても同じに確かめられる。 -/
@@ -123,7 +123,7 @@ def usedFrom (fs : List GoogleSql.Tree.ScopeTemplate) (sql : String) : Nat → L
     let next := fs.filter fun f => called.any (GoogleSql.mayName · f.name)
     if next.length ≤ used.length then used else usedFrom fs sql n next
 
-/-- 意味: 引数の型が呼び出しで決まる関数のうち、文 `sql` が呼びうるもの。呼ばれる関数の本体が呼ぶものも含む。 -/
+/-- 意味: 解析器が本体を展開する関数のうち、文 `sql` が呼びうるもの。呼ばれる関数の本体が呼ぶものも含む。 -/
 def usedTemplates (s : Scope) (sql : String) : List GoogleSql.Tree.ScopeTemplate :=
   if s.templates.isEmpty then [] else usedFrom s.templates sql s.templates.length []
 
@@ -153,7 +153,7 @@ def asked (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) (m : Msg) : 
 
 /-- The analyzer would take the call; BigQuery answers "SAFE with function f is not supported" (observed, 2026-12-26).
 
-意味: 文 `sql` が `SAFE.` を付けて呼ぶ、引数の型が呼び出しで決まる関数 `used` の 1 つ。 -/
+意味: 文 `sql` が `SAFE.` を付けて呼ぶ、解析器が本体を展開する関数 `used` の 1 つ。 -/
 def safeCall? (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) : Option String := if used.isEmpty then none else go (GoogleSql.Tree.tokensSeen sql.toList)
 where
   path : List GoogleSql.Tree.Token → String
@@ -196,11 +196,11 @@ def expansionReasons (used : List GoogleSql.Tree.ScopeTemplate) (sql text : Stri
     | some [.int k] => decide (k ≥ sql.utf8ByteSize)
     | _ => true
   let names := ", ".intercalate (used.map (·.name))
-  (if count left != 0 then [.value "script" "a call" ("a call of a function with a parameter of ANY TYPE (" ++ names ++ ") that the analyzer did not replace by its body") "a call without a hint, as an ordinary function"] else []) ++
+  (if count left != 0 then [.value "script" "a call" ("a call of a function with a parameter of ANY TYPE or a query in its body (" ++ names ++ ") that the analyzer did not replace by its body") "a call without a hint, as an ordinary function"] else []) ++
     (if count foreign != 0 then [.value "script" "a name" "a column of a table whose name begins with $inlined_" "another name; the SQL analyzer uses it for the bodies of functions"] else []) ++
-    (if GoogleSql.Tree.tableReasons sql m ≠ [] ∧ (used ≠ [] ∧ GoogleSql.Tree.tableReasons text m = []) then [.value "script" "CREATE FUNCTION" ("a query in the body of a function with a parameter of ANY TYPE (" ++ names ++ ") that reads a table")
+    (if GoogleSql.Tree.tableReasons sql m ≠ [] ∧ (used ≠ [] ∧ GoogleSql.Tree.tableReasons text m = []) then [.value "script" "CREATE FUNCTION" ("a query in the body of a function with a parameter of ANY TYPE or a query in its body (" ++ names ++ ") that reads a table")
       "a body that reads no table; the query can stand in the statement itself, or its result can be an argument of the function; for a function project.dataset.name an external contract is possible too"] else []) ++
-    (if !used.isEmpty && count captured != 0 then [.value "script" "CREATE FUNCTION" ("the name of a variable of the script in the body of a function with a parameter of ANY TYPE (" ++ names ++ "); BigQuery does not allow it either") "the value as an argument of the function"] else [])
+    (if !used.isEmpty && count captured != 0 then [.value "script" "CREATE FUNCTION" ("the name of a variable of the script in the body of a function with a parameter of ANY TYPE or a query in its body (" ++ names ++ "); BigQuery does not allow it either") "the value as an argument of the function"] else [])
 
 /-- 意味: スクリプトの文 1 つを、答え `m` から読む。`ScopeTemplate` の関数を呼びうる文は、その本体を続けた文字列（`widened`）について読む。 -/
 def readItem (env : GoogleSql.Tree.Env) (s : Scope) (it : GoogleSql.Tree.Script.Item) (m : Msg) : GoogleSql.Tree.V (List Command × Scope) :=
@@ -209,7 +209,7 @@ def readItem (env : GoogleSql.Tree.Env) (s : Scope) (it : GoogleSql.Tree.Script.
 theorem readItem_ok {env : GoogleSql.Tree.Env} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : readItem env s it m = .ok x) :
     (widened s it).read env s m = .ok x := (GoogleSql.Tree.withReasons_ok.1 h).2
 
-/-- 題名: 引数の型が呼び出しで決まる関数の本体を展開した答えにも、解析した文に無いテーブルは現れない
+/-- 題名: 解析器が関数の本体を展開した答えにも、解析した文に無いテーブルは現れない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること

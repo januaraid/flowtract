@@ -213,7 +213,7 @@ abbrev Taken := String × Bool × List Need
 * `dropped` — スクリプトが消したテーブル
 * `vars` — いまのジョブの変数
 * `funs` — スクリプトが作った関数のうち、いま使えるもの。一時的な関数は、作ったジョブの中だけ
-* `templates` — スクリプトが作った、引数の型が呼び出しで決まる関数（`ANY TYPE`）のうち、いま使えるもの。`funs` には入らない
+* `templates` — スクリプトが作った関数のうち、解析器が呼び出しごとに本体を展開するもの（`ANY TYPE` の引数があるか、本体に問い合わせがある）で、いま使えるもの。`funs` には入らない
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
@@ -1637,12 +1637,14 @@ def opaqueFunction? (language : String) (names : List String) (code : Option Str
     some ((code.bind (unexpanded? names)).elim ("a parameter without a type, and a body that is not in the answer", "parameters with a type") fun x => ("a parameter without a type, and " ++ x.1, "parameters with a type, or " ++ x.2))
   else match body with
     | none => some ("no resolved body", "a body whose type is known")
-    | some e => if queryFree e.msg then none else some ("a query or a variable in the body", "an expression of the parameters")
+    | some e => if queryFree e.msg then none else some ((code.bind (unexpanded? names)).getD ("a query in the body that reads a table, or a variable of the script", "an expression of the parameters"))
 
 /-- **CREATE FUNCTION.** A temporary function lives as long as the job. A function that stays (`CREATE OR REPLACE FUNCTION p.d.f`) is seen by the later jobs too, and by other
 nodes, before whose statements this one is put (`Adapter.linkFunctions`). If the body of such a function cannot be read, the statement is passed over, because it changes no
 row: a call then needs an external contract. A temporary function has none, so its statement is refused.
-A function with a parameter of `ANY TYPE` is kept with the text of its body (`ScopeTemplate`), which the analyzer resolves at every call. If it stays after the job and has an
+A function with a parameter of `ANY TYPE`, or with a query in its body, is kept with the text of its body (`ScopeTemplate`), which the analyzer resolves at every call.
+For typed parameters this gives the body that CREATE FUNCTION resolved: the arguments are coerced to the types first, the body to the stated result type in the same way, and what
+CREATE FUNCTION knows beyond that, the result type while it resolves the body, only lets a constructor in braces without a type be accepted (upstream resolver_expr.cc, `inferred_type`). If it stays after the job and has an
 external contract, the contract is used and the body is not read (`Script.Item.read`): whether the body can be read is known only at a call.
 
 `CREATE FUNCTION` without `OR REPLACE` fails when the function is there, so at every run but the first; with `IF NOT EXISTS` the function may be an older one.
@@ -1676,7 +1678,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   -- A function read before may call the one that is replaced; its body was put together with the old one.
   if lasting && s.functions.any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
-  if let some t := template? name language names signature.msg (if stated = some true then some type else none) code then
+  if let some t := template? name language names signature.msg (if stated = some true then some type else none) code (body.map (·.msg)) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
                          templates := t :: s.templates.filter (fun g => !sameName g.name name) })
   if let (true, some why) := (lasting, opaqueFunction? language names code signature.msg body) then
@@ -1694,7 +1696,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   match body with
   | none => notCovered "CREATE FUNCTION" ("no resolved body of " ++ name) "a body whose type is known"
   | some e =>
-    if !queryFree e.msg then notCovered "CREATE FUNCTION" ("a query or a variable in the body of " ++ name) "an expression of the parameters"
+    if !queryFree e.msg then notCovered "CREATE FUNCTION" (((code.bind (unexpanded? names)).getD ("a query in the body that reads a table, or a variable of the script", "an expression of the parameters")).1 ++ " (the function " ++ name ++ ")") ((code.bind (unexpanded? names)).getD ("a query in the body that reads a table, or a variable of the script", "an expression of the parameters")).2
     else
       let made : ScopeFun := ⟨name, names.zip types, type, e.msg⟩
       if !made.fits then

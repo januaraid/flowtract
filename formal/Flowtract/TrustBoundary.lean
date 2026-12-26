@@ -757,7 +757,7 @@ formal model. What it rests on and does not establish:
   around the expression has, and the columns read from around it have one value each (`GoogleSql.Tree.withExpr_sound`). That the analyzer numbers the
   columns so is trusted and not checked. A variable that fails is a permitted failure of the whole, also where the result does not read it or reads it only in a
   branch that is not taken, and every variable has one value for all its uses (`GoogleSql.Tree.withExpr_arguments`).
-* **Functions with a parameter of ANY TYPE.** The body of such a function has no types before a call. Flowtract gives its text to the analyzer with every statement that can call it, and
+* **Functions with a parameter of ANY TYPE, or with a query in the body.** The body of the first has no types before a call; for the second the replacement of a call is not proved. Flowtract gives the text of the body to the analyzer with every statement that can call it, and
   asks for the analyzer's own rewriter (`REWRITE_INLINE_SQL_FUNCTIONS`; `Translate.asked`). In the answer a call is the expression `WITH(parameter AS argument, …, body)`, with the types of that
   call. **Trusted, and not proved: that this expression means what BigQuery computes for the call**, that the rewriter changes nothing else (compared for a finite number of statements,
   with and without it), that it puts in the body it was given, that the numbers of its columns are new and used once, and that the types it takes for NULL, `[]`, literals and
@@ -767,7 +767,7 @@ formal model. What it rests on and does not establish:
   was not handed over is there, and no body reads a table (`Translate.readItem_tables`). No body reads a variable of the
   script, by the places the analyzer states. Checked before the request, on the written text: a function that stays calls no temporary one that the script made before it (BigQuery
   refuses that order; a temporary function made after it can be called, by BigQuery as well). That the text of a body is the one of a CREATE FUNCTION of the same script is proved
-  (`Translate.step_called`). Where such a function has an external contract, the contract is used and the body is not read (`GoogleSql.Tree.contractedNote`). For a function whose parameters all have types none of this is used: its call is replaced by rules of this specification, and compared (`GoogleSql.Tree.item_rewritten`).
+  (`Translate.step_called`). Where such a function has an external contract, the contract is used and the body is not read (`GoogleSql.Tree.contractedNote`). For a function whose parameters all have types and whose body has no query none of this is used: its call is replaced by rules of this specification, and compared (`GoogleSql.Tree.item_rewritten`).
   A node whose statements name such a function says so among its premises (`GoogleSql.Tree.templateNote`).
 * **Scripts.** Where a node sends more than one statement, the analyzer parses the text (`GoogleSql.Analyzer.scriptRequest`) and
   `GoogleSql.Tree.Script.items` cuts it at the places the analyzer states. Proved: the statements stand in the text in their order, and nothing but

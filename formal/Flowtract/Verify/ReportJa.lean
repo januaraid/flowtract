@@ -466,15 +466,15 @@ def textTemplate : Template where
     " BigQuery looks at this text only when it runs it, so compiling the script does not show that it is valid. Confirm outside that it is."]
   ja := ["EXECUTE IMMEDIATE が実行する文字列を、Flowtract がスクリプトから計算した：", " BigQuery がこの文字列を調べるのは実行するときなので、スクリプトをコンパイルできても、文字列が正しい文だとは言えない。正しい文であることを、外部で確認する。"]
 
-/-- 意味: 引数の型が呼び出しで決まる関数についての前提（`GoogleSql.Tree.templateNote`）。入る名前は、関数。 -/
+/-- 意味: 解析器が本体を展開する関数についての前提（`GoogleSql.Tree.templateNote`）。入る名前は、関数。 -/
 def templateFunctionTemplate : Template where
   en := (GoogleSql.Tree.templateNote hole).splitOn hole
-  ja := ["関数 ", " には、ANY TYPE の引数がある。Flowtract は、この関数の呼び出しを、公式の SQL 解析器が、その場所の型で呼び出しの代わりに置く式として読む。BigQuery の計算がこの式のとおりであることは、証明していない。"]
+  ja := ["関数 ", " には、ANY TYPE の引数か、本体の中の問い合わせがある。Flowtract は、この関数の呼び出しを、公式の SQL 解析器が、その場所の型で呼び出しの代わりに置く式として読む。BigQuery の計算がこの式のとおりであることは、証明していない。"]
 
-/-- 意味: 引数の型が呼び出しで決まる関数に契約があるときの前提（`GoogleSql.Tree.contractedNote`）。入る名前は、関数。 -/
+/-- 意味: 解析器が本体を展開する関数に契約があるときの前提（`GoogleSql.Tree.contractedNote`）。入る名前は、関数。 -/
 def contractedFunctionTemplate : Template where
   en := (GoogleSql.Tree.contractedNote hole).splitOn hole
-  ja := ["関数 ", " には、ANY TYPE の引数があり、契約もある。Flowtract は、スクリプトが定義する本体を読まずに、契約を使う。本体が契約を守ることと、CREATE FUNCTION が成功することを、外部で確認する。契約が無ければ、Flowtract は、読める限り本体を読む。"]
+  ja := ["関数 ", " には、ANY TYPE の引数か、本体の中の問い合わせがあり、契約もある。Flowtract は、スクリプトが定義する本体を読まずに、契約を使う。本体が契約を守ることと、CREATE FUNCTION が成功することを、外部で確認する。契約が無ければ、Flowtract は、読める限り本体を読む。"]
 
 /-- 意味: スクリプトの作る手続きについての前提（`GoogleSql.Tree.procedureNote`）。入る名前は、手続き。 -/
 def procedureTemplate : Template where
