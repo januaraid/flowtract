@@ -461,7 +461,7 @@ def Original.gates : Original → Bool
 /-- **One statement of a script with variables.** `τ`: the variables it may read, with their types.
 
 意味: 変数を置き換える前の文 1 つの後の状態か、エラー。変数を読む式の値は、そのときの変数の値である。変数に入れる値は、テーブルに書き込むときと同じ形になる
-（配列に NULL の要素があれば、エラー）。ただし NULL の配列は NULL のままである。条件の付いた代入は、条件の変数が TRUE でなければ、何も計算せず、変数の値を変えない。 -/
+（配列に NULL の要素があれば、エラー。FLOAT64 の `-0` は `0`）。ただし NULL の配列は NULL のままである。条件の付いた代入は、条件の変数が TRUE でなければ、何も計算せず、変数の値を変えない。 -/
 inductive Original.Step (M : Meaning) (τ : VarTypes) (E : String → Option Bool) (T : Tables) (st : State) : Original → Except Err State → Prop
   | set {a vs ws} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.ok [vs]) →
       Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) vs) a.held.types = some ws →

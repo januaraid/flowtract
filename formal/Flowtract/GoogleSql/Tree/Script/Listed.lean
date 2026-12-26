@@ -12,6 +12,47 @@ namespace Flowtract.GoogleSql.Tree
 open Core (Value Err Each)
 open Proto
 
+/-- 題名: GENERATE_ARRAY は、外部の処理として宣言されていなければ、整数の引数で、GoogleSQL の意味を持つ
+
+変数:
+* `D` — 宣言
+* `w` — 世界
+* `n` — ノードの名前 -/
+theorem generates_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e ∈ D.externs, e.name ≠ generateName) : Generates (meaning D w n) := by
+  have callee : ∀ {f : Fn}, f.name = generateName → scalarCallee D f = none := fun {f} hf => by
+    rw [scalarCallee, show D.extern? f.name f.sig = none from ?_]
+    · rfl
+    · rw [Decls.extern?, Option.map_eq_none_iff, List.find?_eq_none]
+      intro e he h
+      exact hD e he ((of_decide_eq_true (Bool.and_eq_true_iff.1 h).1).1.trans hf)
+  have plain : ∀ {f : Fn}, f.name = generateName → typedOf f = none := fun {f} hf => by
+    cases h : typedOf f with
+    | none => rfl
+    | some g => exact absurd (hf ▸ typedOf_name h) (by decide +kernel)
+  have op : opOf generateName [] = some (.fn (.builtin (.arr .generateArray))) := by decide +kernel
+  refine ⟨fun f t ds l res hf hs hl => ?_, fun f ps rs res hf h => ?_⟩
+  · simp only [meaning, callee hf]
+    rw [hf, show freshOf generateName = none by decide +kernel]
+    simp only [calledFor, plain hf, calledOp, hf, hs, op, Option.bind_some, Op.withSafe, Op.at, Option.some.injEq, exists_eq_left', Op.value]
+    have : (Core.Fn.builtin (.arr .generateArray)).app w.env (ds.map fun i => some (.int i)) = .ok (some (.arr (l.map fun i => some (.int i)))) := by
+      have known : ∀ r, (Core.BuiltinFn.arr .generateArray).entry.known (ds.map fun i => some (.int i)) = some r →
+          (Core.Fn.builtin (.arr .generateArray)).app w.env (ds.map fun i => some (.int i)) = r := fun r h => by
+        show w.env.fns.value _ _ = r
+        unfold Core.Fns.value; rw [h]
+      refine known _ ?_
+      unfold generatedBy at hl
+      split at hl <;> first | (cases hl; done) | simp [Core.BuiltinFn.entry, Core.Partly.entry, Core.ArrFact.spec, Core.Spec.entry, Core.ArrFact.val, Core.ArrFact.generated, hl]
+    rw [this]
+  · obtain ⟨_, _, _, op', h1, h2⟩ := h
+    obtain ⟨o, h3, h4⟩ := Option.bind_eq_some_iff.1 h1
+    rw [hf] at h3
+    have hp : ps ∈ partsOf generateName := mem_partsOf.2 (by rw [h3]; rfl)
+    rw [show partsOf generateName = [[]] by decide +kernel, List.mem_singleton] at hp
+    subst hp
+    rw [op] at h3
+    cases h3
+    cases hs : f.safe <;> rw [hs] at h4 <;> cases h4 <;> exact h2
+
 /-- 題名: FOR の 1 回分は、その問い合わせと、すぐ後に続く、変数に値を入れる文の 2 つに書き直される
 
 変数:
@@ -26,7 +67,7 @@ open Proto
 * `k` — 何回目か（0 から）
 * `n` — 全部の回数 -/
 theorem row_pieces {served : List Served} {sql whole : String} {st : Cutting} {c : Cut} {r : Piece × List Piece × Cutting} {name : String}
-    {fields : List (String × Option (Nat × Nat) × (Nat × Nat))} {q : Nat × Nat} {k n : Nat} (h : c.pieces served sql whole st = .ok r)
+    {fields : List (String × Option (Nat × Nat) × Cell)} {q : Nat × Nat} {k n : Nat} (h : c.pieces served sql whole st = .ok r)
     (hc : c.duty = .plain (.row name fields q k n)) :
     r.1.kind = .listed k n ∧ textAt sql q = some r.1.sql ∧ ∃ p, r.2.1 = [p] ∧ p.kind = .declare [name] true := by
   unfold Cut.pieces at h
@@ -115,7 +156,9 @@ theorem round_fields {a : Assign} {r : RoundRow} (h : (Original.set a).round = s
 theorem rounds_names {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) : ∀ r ∈ rs, r.map (·.1) = q.output.map fun o => variableKey o.1 := by
   unfold Stmt.rounds at h
   split at h
-  · split at h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    split at h
     · intro r hr
       obtain ⟨l, _, h1⟩ := each_member (each_mapM.1 h) r hr
       obtain ⟨_, _, h2⟩ := Option.bind_eq_some_iff.1 h1
@@ -153,7 +196,7 @@ theorem rounds_names {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) : 
 * `y` — 変数に値を入れる文を読んだ結果
 * `k` — 何回目か（0 から）
 * `n` — 書き出した回数 -/
-theorem for_round {M : Meaning} {T : Tables} {env : Env} {s : Scope} {it it' : Script.Item} {m m' : Msg} {x y : List Command × Scope} {k n : Nat}
+theorem for_round {M : Meaning} (hM : Generates M) {T : Tables} {env : Env} {s : Scope} {it it' : Script.Item} {m m' : Msg} {x y : List Command × Scope} {k n : Nat}
     (h : it.read env s m = .ok x) (hk : it.kind = .listed k n) (h' : it'.read env x.2 m' = .ok y) :
     ∃ q joined rows row, it.raw env s m = .ok (.query q, joined) ∧ (∀ res, Stmt.Ev M T q res ↔ ∃ K, res = .ok K ∧ K.Perm rows) ∧ rows.length = n ∧ rows[k]? = some row ∧
       ∃ o ds a fs, it'.original env x.2 m' = .ok ([o], ds) ∧ o = .set a ∧
@@ -161,7 +204,7 @@ theorem for_round {M : Meaning} {T : Tables} {env : Env} {s : Scope} {it it' : S
         a.cols.map (·.type) = [.struct fs] ∧ (fs.map fun f => variableKey f.1) = q.output.map fun o => variableKey o.1 := by
   obtain ⟨q, joined, rs, r, h1, h2, h3, h4, h5⟩ := listed_ok h hk
   obtain ⟨o, ds, a, h6, h7, h8⟩ := follows_ok h' h5
-  obtain ⟨rows, h9, h10⟩ := rounds_ev (M := M) (T := T) h2
+  obtain ⟨rows, h9, h10⟩ := rounds_ev hM (T := T) h2
   have h11 := each_mapM.1 h9
   obtain ⟨row, h12, h13⟩ := h11.get h4
   obtain ⟨fs, h14, h15⟩ := round_fields h8
