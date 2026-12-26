@@ -2131,8 +2131,8 @@ theorem coded_notes (env : Env) (node : String) (st : RawStmt) (s : Scope) (plac
   · exact ⟨rfl, rfl⟩
 
 /-- Only a function in SQL is kept as a text. -/
-theorem template_sql {name language : String} {names : List String} {signature : Msg} {type : Option Ty} {code : Option String} {t : ScopeTemplate}
-    (h : template? name language names signature type code = some t) : language = "SQL" := by
+theorem template_sql {name language : String} {names : List String} {signature : Msg} {type : Option Ty} {code : Option String} {body : Option Msg} {t : ScopeTemplate}
+    (h : template? name language names signature type code body = some t) : language = "SQL" := by
   unfold template? at h
   by_cases e : language = "SQL"
   · exact e
