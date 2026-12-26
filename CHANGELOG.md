@@ -111,7 +111,7 @@ nothing and prints no steps; the ones here hold all the same.
   diagnosis, but `flowtract import-bq-schema` refuses them, because they do not say the collation of such a STRING.
 - `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
 - **More lemmas for proofs** in `Flowtract.Verify.Toolbox`: the MERGE on one key of Dataform and of dbt without a premise about the rows before the run
-  (`Merge.unique_key`; for a table with a FLOAT64 column `Merge.unique_key_stored` and `Closure.StoredSteps.floats`, with an ARRAY column `Merge.unique_key_arrays`; where the UPDATE sets only some of the columns `Merge.unique_key_columns`), the values of a typed row, what a condition that is TRUE says about the values, `UPPER` and `LOWER`, `MAX` and `MIN` of a group. If `by same_run` fails in a
+  (`Merge.unique_key`; for a table with a FLOAT64 column `Merge.unique_key_stored` and `Closure.StoredSteps.floats`, with an ARRAY column `Merge.unique_key_arrays`; where the UPDATE sets only some of the columns `Merge.unique_key_columns`, `Merge.unique_key_columns_stored`, `Merge.unique_key_columns_arrays`), the values of a typed row, what a condition that is TRUE says about the values, `UPPER` and `LOWER`, `MAX` and `MIN` of a group. If `by same_run` fails in a
   counterexample, the message says why.
 
 ### Changed

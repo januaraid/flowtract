@@ -10,7 +10,8 @@ import Flowtract.GoogleSql.Core.Merge.UniqueStored
 
 The three queries are those of the goals module of the fixture `Shop.IncrementalTest`, with shorter names of the tables, the type of `amount` (`t`) and the value a matched row
 gets in `customer_id` (`c`) left open. Shown is that the arguments the lemmas prove themselves (`rfl`, `decide`) go through for a FLOAT64 (`Merge.unique_key_stored`), for an
-ARRAY (`Merge.unique_key_arrays`), and for an UPDATE that leaves `customer_id` as it is (`Merge.unique_key_columns`); and the INSERT of the same rows
+ARRAY (`Merge.unique_key_arrays`), and for an UPDATE that leaves `customer_id` as it is (`Merge.unique_key_columns`, `Merge.unique_key_columns_stored`,
+`Merge.unique_key_columns_arrays`); and the INSERT of the same rows
 (`Merge.append_stored`, `Merge.append_arrays`).
 -/
 
@@ -137,6 +138,46 @@ theorem columns (hT : db "orders" = some old) (typed : ∀ a ∈ old, a.Typed (c
   refine Merge.unique_key_columns (SRC := source) rfl 0 0 _ id (KeyedAt 0) (cols .int64) hT typed
     (fun db' same ch s => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun _ => source_rows ((same _ (by decide)).trans ho) six hk ch s⟩) (fun _ h => h) ?_ ?_
     fun src t _ _ _ h => ⟨src, t, rfl, h⟩
+  · exact Merge.each (n := 5) fun _ _ _ _ _ => ⟨rfl, Merge.each (n := 5) fun _ _ _ _ _ => rfl⟩
+  · exact Merge.each (n := 5) fun _ _ _ _ _ => rfl
+
+/-- 題名: FLOAT64 の列を持つテーブルでも、更新しない `customer_id` が残り、キーは重複しない -/
+theorem columns_float (hT : db "orders" = some old) (typed : ∀ a ∈ old, a.Stored (cols .float64)) (ko : KeyedAt 0 old) (ho : db "raw" = some orders)
+    (six : ∀ r ∈ orders, r.length = 6) (hk : KeyedAt 0 orders) :
+    Closure.StoredSteps E (fun db => ∃ src t, db "orders@after" = some t ∧ (t.map (·[0]?)).Nodup ∧
+      Merge.Patched 0 0 (fun a b => Row.kept (cols .float64) (b.take 1 ++ (a.drop 1).take 1 ++ b.drop 2)) (Row.kept (cols .float64)) old src t) D []
+      (merge .float64 (.col 1)) db := by
+  refine Merge.unique_key_columns_stored (SRC := source) rfl 0 0 (fun a b => b.take 1 ++ (a.drop 1).take 1 ++ b.drop 2) id
+    (fun src => (∀ b ∈ src, b.length = 5) ∧ KeyedAt 0 src) (cols .float64) hT typed
+    (fun db' same ch s => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun _ =>
+      ⟨(source_rows ((same _ (by decide)).trans ho) six hk ch s).1, source_rows ((same _ (by decide)).trans ho) six hk ch s⟩⟩) (fun _ h => h.2) ?_ ?_
+    fun src t _ _ hS h => ⟨src, t, rfl, h.keyed (fun a _ b hb e => ?_) (fun b _ => Row.kept_get (t := .int64) rfl rfl rfl) hS.2.2 ko.2, h⟩
+  · exact Merge.each (n := 5) fun _ _ _ _ _ => ⟨rfl, Merge.each (n := 5) fun _ _ _ _ _ => rfl⟩
+  · exact Merge.each (n := 5) fun _ _ _ _ _ => rfl
+  · refine (Row.kept_get (t := .int64) rfl rfl rfl).trans (Eq.trans ?_ e.symm)
+    match b, hS.1 b hb with
+    | _ :: _, _ => rfl
+
+/-- 題名: 配列の列を持つテーブルでも、同じことが言える。ソースの行の配列に、NULL の要素が無いことが要る -/
+theorem columns_array (hT : db "orders" = some old) (typed : ∀ a ∈ old, a.Stored (cols (.array .string))) (ho : db "raw" = some orders)
+    (six : ∀ r ∈ orders, r.length = 6) (hk : KeyedAt 0 orders)
+    (fits : ∀ ch s, ∀ b ∈ (source.den (E.at "orders@after#acts") db ch s (Row.full [])).rows, b.write (cols (.array .string)) ≠ none) :
+    Closure.StoredSteps E (fun db => ∃ src t, db "orders@after" = some t ∧ Merge.Patched 0 0
+      (fun a b => Row.kept (cols (.array .string)) (b.take 1 ++ (a.drop 1).take 1 ++ b.drop 2)) (Row.kept (cols (.array .string))) old src t) D []
+      (merge (.array .string) (.col 1)) db := by
+  refine Merge.unique_key_columns_arrays (SRC := source) rfl 0 0 (fun a b => b.take 1 ++ (a.drop 1).take 1 ++ b.drop 2) id
+    (fun src => (∀ b ∈ src, b.length = 5) ∧ KeyedAt 0 src ∧ ∀ b ∈ src, b.write (cols (.array .string)) ≠ none) (cols (.array .string)) hT typed
+    (fun db' same ch s => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun _ => ?_⟩) (fun _ h => h.2.1)
+    (fun src h b hb => ⟨h.2.2 b hb, fun a ha _ => ?_⟩) ?_ ?_ ?_ fun src t _ _ _ h => ⟨src, t, rfl, h⟩
+  · have h := source_rows (w := E.at "orders@after#acts") ((same _ (by decide)).trans ho) six hk ch s
+    have e : source.den (E.at "orders@after#acts") db' ch s (Row.full []) = source.den (E.at "orders@after#acts") db ch s (Row.full []) := by
+      simp only [Rel.den, same "raw" (by decide), same "orders" (by decide)]
+    exact ⟨h.1, h.1, h.2, e ▸ fits ch s⟩
+  · -- the only column that can fail is the array, and it comes from the source
+    have hw := h.2.2 b hb
+    match a, b, (typed a ha).typed.length, h.1 b hb with
+    | [_, _, _, _, _], [_, _, _, _, _], _, _ => exact (Row.write_cons_iff rfl).2 ((Row.write_cons_iff rfl).2 ((Row.write_cons_iff rfl).1 ((Row.write_cons_iff rfl).1 hw)))
+  · exact Merge.each (n := 5) fun _ _ _ _ _ => Option.some_ne_none _
   · exact Merge.each (n := 5) fun _ _ _ _ _ => ⟨rfl, Merge.each (n := 5) fun _ _ _ _ _ => rfl⟩
   · exact Merge.each (n := 5) fun _ _ _ _ _ => rfl
 

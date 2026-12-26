@@ -305,10 +305,41 @@ private theorem flatMap_single {f : Row → List Row} {g : Row → Row} : ∀ {l
   | a :: l, h => by
     rw [List.flatMap_cons, h a List.mem_cons_self, flatMap_single fun x hx => h x (List.mem_cons_of_mem _ hx)]; rfl
 
+/-- What the rules of a MERGE on one key make of the rows, where the UPDATE writes `upd a b` and the INSERT `sel b`. -/
+theorem Rules.patched {M : Rules} {i j : Nat} {upd : Row → Row → Row} {sel : Row → Row} {old src t : Table}
+    (hon : ∀ a ∈ old, ∀ b ∈ src, M.on a b = true ↔ a[i]? = b[j]?) (hs : (src.map (·[j]?)).Nodup)
+    (both : ∀ a ∈ old, ∀ b ∈ src, M.both a b = (1, upd a b)) (free : ∀ a ∈ old, (M.target a).1 = 0) (new : ∀ b ∈ src, M.source b = (2, sel b))
+    (w0 : M.writes 0 = false) (w1 : M.writes 1 = true) (w2 : M.writes 2 = true) (ht : t.Perm (M.result old src)) : Patched i j upd sel old src t := by
+  have one := Rules.one_of_key (M := M) (old := old) (k := (·[i]?)) (k' := (·[j]?)) hs fun a ha b hb h => (hon a ha b hb).1 h
+  have same : ∀ a ∈ old, src.filter (M.on a) = src.filter fun b => decide (a[i]? = b[j]?) := fun a ha =>
+    List.filter_congr fun b hb => by rw [Bool.eq_iff_iff, hon a ha b hb, decide_eq_true_eq]
+  refine ht.trans (.of_eq ?_)
+  unfold Rules.result
+  congr 1
+  · refine flatMap_single fun a ha => ?_
+    have h1 := one a ha
+    rw [← List.head?_filter, ← same a ha]
+    match e : src.filter (M.on a), h1 with
+    | [], _ => exact Rules.fate_free e (free a ha) w0
+    | [b], _ =>
+      have h2 := both a ha b (List.mem_filter.1 (e ▸ List.mem_singleton.2 rfl : b ∈ src.filter (M.on a))).1
+      rw [Rules.fate_one e (by rw [h2]; exact Int.one_ne_zero) (by rw [h2]; exact w1), h2]; rfl
+    | _ :: _ :: _, h => exact absurd h (by simp)
+  · have e : M.unmatched old src = src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?) := by
+      refine List.filter_congr fun b hb => ?_
+      rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+      exact forall₂_congr fun a ha => by rw [Bool.not_eq_true', Bool.not_eq_true', Bool.eq_false_iff, Bool.eq_false_iff, Ne, Ne, hon a ha b hb, decide_eq_true_eq]
+    rw [e]
+    exact flatMap_single fun b hb => by simp [Rules.born, Rules.written, new b (List.mem_filter.1 hb).1, w2]
+
 /-- 題名: 一部の列だけを更新する、1 つの列のキーの MERGE も、ソースのキーが NULL でなく重複しなければ失敗しない
 
 **`Merge.unique_key` for an UPDATE that leaves columns as they are**: dbt with `merge_update_columns` or `merge_exclude_columns`. The row that is written over a row
 `a` of the table is `upd a b`; `Merge.Patched` says exactly which rows the table then has, `Patched.mem` and `Patched.keyed` what is asked most.
+That no key is there twice afterwards (`Patched.keyed`) also needs that the UPDATE leaves the key as it is and that the INSERT writes the key of the source; the
+lemma itself does not ask for it.
+
+述べていないこと: FLOAT64 や配列の列を持つテーブル（目標が `Closure.StoredSteps` のもの）。`Merge.unique_key_columns_stored`、`Merge.unique_key_columns_arrays` を使う。
 
 変数: `Merge.unique_key` と同じ。違うのは次のとおり。
 * `upd` — 前からの行とソースの行から、更新した行を作る関数。例: 3 列のうち 2 番目だけを更新するなら `fun a b => a.take 1 ++ (b.drop 1).take 1 ++ a.drop 2`
@@ -352,30 +383,8 @@ theorem unique_key_columns {E : RunWorld} {inv : Database → Prop} {D : Decls} 
     (fun src hS a ha => .inl (one src hS.2 a ha))
     (fun src t t₁ t₂ hS ht => ?_) (by simp [ok1, ok2]) hAO h₁ h₂ h₃
   obtain ⟨hl, hS⟩ := hS
-  refine next src t t₁ t₂ hS (ht.trans (.of_eq ?_))
-  have same : ∀ a ∈ old, src.filter ((x.rules (E.at A).env).on a) = src.filter fun b => decide (a[i]? = b[j]?) := fun a ha =>
-    List.filter_congr fun b hb => by rw [Bool.eq_iff_iff, hon src hS a ha b hb, decide_eq_true_eq]
-  unfold Rules.result
-  congr 1
-  · refine flatMap_single fun a ha => ?_
-    have h1 := one src hS a ha
-    rw [← List.head?_filter, ← same a ha]
-    match e : src.filter ((x.rules (E.at A).env).on a), h1 with
-    | [], _ => exact Rules.fate_free e (free a (wid a ha)) w0
-    | [b], _ =>
-      have hb := (List.mem_filter.1 (e ▸ List.mem_singleton.2 rfl : b ∈ src.filter ((x.rules (E.at A).env).on a))).1
-      have h2 := (cells b (hl b hb)).2 a (wid a ha)
-      rw [Rules.fate_one e (by rw [h2]; exact Int.one_ne_zero) (by rw [h2]; exact w1), h2]; rfl
-    | _ :: _ :: _, h => exact absurd h (by simp)
-  · have e : (x.rules (E.at A).env).unmatched old src = src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?) := by
-      refine List.filter_congr fun b hb => ?_
-      rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
-      exact forall₂_congr fun a ha => by rw [Bool.not_eq_true', Bool.not_eq_true', Bool.eq_false_iff, Bool.eq_false_iff, Ne, Ne, hon src hS a ha b hb, decide_eq_true_eq]
-    rw [e]
-    refine flatMap_single fun b hb => ?_
-    have h := (cells b (hl b (List.mem_filter.1 hb).1)).1
-    have w2 : (x.rules (E.at A).env).writes 2 = true := w2
-    simp [Rules.born, Rules.written, h, w2]
+  exact next src t t₁ t₂ hS (Rules.patched (hon src hS) (ks src hS).2 (fun a ha b hb => (cells b (hl b hb)).2 a (wid a ha)) (fun a ha => free a (wid a ha))
+    (fun b hb => (cells b (hl b hb)).1) w0 w1 w2 ht)
 
 end Merge
 
