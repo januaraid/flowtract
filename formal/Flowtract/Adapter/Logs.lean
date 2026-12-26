@@ -50,6 +50,7 @@ def threeParts (s : String) : Bool := let l := s.toList.splitOnP (· == '.'); l.
 example : (writtenIn true (wordsOf "INSERT INTO `p.log.audit` (a) VALUES (1); begin update p.log.b set x = 1 where true; end")) = [("p.log.audit", false), ("p.log.b", false)] ∧
     writtenIn true (wordsOf "create or replace table p.log.a as select 1 as x; INSERT p.log.a SELECT 2") = [("p.log.a", true), ("p.log.a", false)] ∧
     (writtenIn true (wordsOf "MERGE p.m.t USING s ON a = b WHEN MATCHED THEN UPDATE SET x = 1 WHEN NOT MATCHED THEN INSERT ROW")).filter (threeParts ·.1) = [("p.m.t", false)] := by
+  repeat rw [wordsOf_text]
   decide +kernel
 
 /-- 意味: ノードの、本体の文のほかの SQL が、実行の種類 `path` で書くテーブル。送る順。関数を定義する操作の SQL は除く。 -/
@@ -269,6 +270,18 @@ example : let x : Writer := { name := "m", texts := ["LOAD DATA INTO p.l.a FROM 
       ["call p.l.f(1)", "begin execute immediate 'select 1'; end", "alter table p.l.c rename to d"].all fun t => { x with texts := [t] }.unclear := by
   decide +kernel
 
+/-- For the examples: the kernel gets the characters of each SQL text (`Flowtract.Ask`, "Telling two texts apart"). -/
+private theorem writes_text {n w : String} {l : List Char} : ({ name := n, texts := [String.ofList l] } : Writer).writes w =
+    anyPlace (fun before v after => mayChange (((Word.name w).parts.reverse.drop 1).headD []) ((Word.name w).parts.reverse.headD []) before v after ||
+      mayChangeAll (((Word.name w).parts.reverse.drop 1).headD []) before v after) [] (wordsIn l) := by
+  simp only [Writer.writes, List.any_cons, List.any_nil, Bool.or_false, wordsOf_text]
+
+private theorem all_text {p : String → Bool} {q : List Char → Bool} (h : ∀ l, p (String.ofList l) = q l) {l : List Char} {L : List String} (hl : q l = true)
+    (hL : L.all p = true) : (String.ofList l :: L).all p = true := by
+  rw [List.all_cons, h, hl, hL]; rfl
+
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
 example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log` CASCADE", "drop schema log cascade", "UNDROP SCHEMA p.log", "repeat update `p.log.a` set v = -1 where true; until true end repeat",
       "create procedure p.x.f() begin while true do repeat delete p.log.a where true; until true end repeat; end while; end", "set @@dataset_id = 'log'; insert into a (v) values (1)",
       "set @@dataset_project_id = 'p'; merge log.a using p.x.b on true when matched then delete", "delete from `p`.log.`A` where true", "alter table p.log.b rename to a", "delete @{x = 1} from p.log.a where true",
@@ -277,7 +290,12 @@ example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log`
       "insert into p.other.a (b) select 1 -- p.log.a", "insert into p.x.b (c) values ('p.log.a')", "merge p.x.b using p.log.a on true when matched then update set a = 1", "create table if not exists `p.log.a` (v int64, w string) partition by date(w)", "grant `r` on table p.log.a to 'x'",
       "update p.x.b set v = 1 where a.v = 2 and x > a.v", "insert into p.a.b (v) values (1)"].all
         fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a" := by
-  decide +kernel
+  have h (l : List Char) := writes_text (n := "m") (w := "p.log.a") (l := l)
+  constructor
+  · repeat (refine all_text h ?_ ?_; · decide +kernel)
+    exact List.all_nil
+  · repeat (refine all_text (fun l => congrArg not (h l)) ?_ ?_; · decide +kernel)
+    exact List.all_nil
 
 example : ["repeat call p.x.f(); until true end repeat", "if true then execute immediate 'x'; end if", "select 'open", "alter table p.l.c rename to d"].all fun t => { name := "m", texts := [t] : Writer }.unclear := by
   decide +kernel

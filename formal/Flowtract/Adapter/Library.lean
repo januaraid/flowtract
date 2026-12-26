@@ -32,14 +32,19 @@ inductive Word where
   | other
   deriving DecidableEq, Repr
 
-/-- 意味: SQL の文字列の、語の並び。注釈は除く。逆引用符の名前にある `\` で始まる書き方は、書かれたまま残る。そのような名前は、`GoogleSql.mayName` が、値の分からないものとして比べる。 -/
-def wordsOf (s : String) : List Word :=
-  (GoogleSql.Lex.solid (GoogleSql.Lex.lex s.toList)).filterMap fun p =>
+/-- 意味: SQL の文字の並びの、語の並び（`wordsOf`）。 -/
+def wordsIn (cs : List Char) : List Word :=
+  (GoogleSql.Lex.solid (GoogleSql.Lex.lex cs)).filterMap fun p =>
     match p.kind with
     | .word => some (.word (String.ofList p.chars))
     | .name => some (.name (String.ofList p.body))
     | .sign => p.chars.head?.map .sign
     | _ => some .other
+
+/-- 意味: SQL の文字列の、語の並び。注釈は除く。逆引用符の名前にある `\` で始まる書き方は、書かれたまま残る。そのような名前は、`GoogleSql.mayName` が、値の分からないものとして比べる。 -/
+def wordsOf (s : String) : List Word := wordsIn s.toList
+
+theorem wordsOf_text {l : List Char} : wordsOf (String.ofList l) = wordsIn l := by rw [wordsOf, String.toList_ofList]
 
 /-- 意味: 語 `w` が、予約語 `k`（小文字）であること。 -/
 def Word.is (k : String) : Word → Bool

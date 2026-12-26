@@ -100,6 +100,14 @@ def roundHalfAway (n : Int) (d : Nat) : Int :=
   let q := (2 * n.natAbs + d) / (2 * d)
   if n < 0 then -(q : Int) else q
 
+namespace NumberFact
+
+/-- 意味: `x / u` に最も近い整数の `u` 倍。ちょうど中間なら、偶数のほう。 -/
+def halfEven (x u : Int) : Int :=
+  if 2 * (x % u) < u ∨ (2 * (x % u) = u ∧ x / u % 2 = 0) then x / u * u else (x / u + 1) * u
+
+end NumberFact
+
 /-- 意味: 十進法で書いた数。符号、小数点を除いた数字の並びが表す自然数、10 の何乗を掛けるか。 -/
 structure Decimal where
   neg : Bool
