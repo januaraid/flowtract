@@ -668,7 +668,7 @@ def placedProblems (texts : List (String × String)) : List (String × String) :
 def optionValue (s : String) : Bool :=
   GoogleSql.Lex.standsAlone s && (GoogleSql.Lex.lex s.toList).all fun p => match p.kind with
     | .blank | .word | .text => true
-    | .sign => p.chars.all "_.,+-:()[]".toList.contains
+    | .sign => p.chars.all "_.,+-*:()[]".toList.contains
     | _ => false
 
 /-- 意味: 引用符 `q` の間にそのまま書かれたとき、一つの文字列になること。 -/

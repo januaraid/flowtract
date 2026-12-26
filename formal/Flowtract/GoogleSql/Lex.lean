@@ -501,6 +501,53 @@ def Piece.upper (p : Piece) : String := if p.kind == .word then String.ofList (p
 /-- 意味: 部分が、記号 `c` であること。 -/
 def Piece.is (p : Piece) (c : Char) : Bool := p.kind == .sign && p.chars == [c]
 
+/-! ## What stands between the quotation marks
+
+The rules are those of `CUnescape` of the pinned source (`googlesql/public/strings.cc`). BigQuery refuses the other escapes at every run (observed 2026-12-26). -/
+
+/-- 意味: 16 進数の数字 1 つの値。数字でなければ「なし」。 -/
+def hexDigit? (c : Char) : Option Nat :=
+  if c.isDigit then some (c.toNat - 48) else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 87) else if 'A' ≤ c ∧ c ≤ 'F' then some (c.toNat - 55) else none
+
+/-- 意味: `base` 進数の数字の並びの値。`base` は 16 以下。数字でないものがあれば「なし」。 -/
+def digits? (base : Nat) (cs : List Char) : Option Nat :=
+  cs.foldl (fun n c => n.bind fun n => ((hexDigit? c).filter (· < base)).map (n * base + ·)) (some 0)
+
+/-- 意味: `\` の後に 1 文字だけ書くもの（`\n` など）が表す文字。そうでない文字では「なし」。 -/
+def plainEscape? (c : Char) : Option Char :=
+  ([('a', '\x07'), ('b', '\x08'), ('f', '\x0c'), ('n', '\n'), ('r', '\r'), ('t', '\t'), ('v', '\x0b'), ('\\', '\\'), ('?', '?'), ('\'', '\''), ('"', '"'), ('`', '`')] : List (Char × Char)).lookup c
+
+/-- 意味: 番号 `n` の文字。サロゲートと、U+10FFFF より後ろでは「なし」。 -/
+def codePoint? (n : Nat) : Option Char := if n.isValidChar then some (Char.ofNat n) else none
+
+/-- **The value of what is written between quotation marks**, or none where the lexer refuses the text.
+
+意味: 引用符の中に書かれた文字の並びの、`\` で始まる書き方を直したもの。`bytes` なら BYTES で、`\u` と `\U` は書けない。受け付けられない書き方があれば「なし」。書けるのは、`plainEscape?` のものと、
+`\` の後の 8 進数 3 桁（377 まで）、`\x` か `\X` の後の 16 進数 2 桁、`\u` の後の 4 桁、`\U` の後の 8 桁である。
+
+例: `a\x62` は `ab`。`a\8`、`a\400`、`a\ud800`、`a\q` は「なし」。 -/
+def unescaped (bytes : Bool) : List Char → Option (List Char)
+  | [] => some []
+  | '\\' :: 'U' :: a :: b :: c :: d :: e :: f :: g :: h :: r =>
+    if bytes then none else (digits? 16 [a, b, c, d, e, f, g, h] >>= codePoint?).bind fun x => (unescaped bytes r).map (x :: ·)
+  | '\\' :: 'u' :: a :: b :: c :: d :: r => if bytes then none else (digits? 16 [a, b, c, d] >>= codePoint?).bind fun x => (unescaped bytes r).map (x :: ·)
+  | '\\' :: 'x' :: a :: b :: r | '\\' :: 'X' :: a :: b :: r => (digits? 16 [a, b] >>= codePoint?).bind fun x => (unescaped bytes r).map (x :: ·)
+  | '\\' :: '0' :: a :: b :: r => (digits? 8 ['0', a, b] >>= codePoint?).bind fun x => (unescaped bytes r).map (x :: ·)
+  | '\\' :: '1' :: a :: b :: r => (digits? 8 ['1', a, b] >>= codePoint?).bind fun x => (unescaped bytes r).map (x :: ·)
+  | '\\' :: '2' :: a :: b :: r => (digits? 8 ['2', a, b] >>= codePoint?).bind fun x => (unescaped bytes r).map (x :: ·)
+  | '\\' :: '3' :: a :: b :: r => (digits? 8 ['3', a, b] >>= codePoint?).bind fun x => (unescaped bytes r).map (x :: ·)
+  | '\\' :: c :: r => (plainEscape? c).bind fun x => (unescaped bytes r).map (x :: ·)
+  | ['\\'] => none
+  | c :: r => (unescaped bytes r).map (c :: ·)
+
+/-- 意味: 引用符で囲んだ部分が表す文字の並び。`r` の付いた文字列では、書かれたまま。解析器が受け付けない書き方があれば「なし」。引用符の無い部分では、その文字の並び。 -/
+def Piece.value? (p : Piece) : Option (List Char) :=
+  let before := p.before.map Char.toUpper
+  match p.kind with
+  | .text => if before.contains 'R' then some p.body else unescaped (before.contains 'B') p.body
+  | .name => unescaped false p.body
+  | _ => some p.chars
+
 /-! ## One text inside another
 
 Tools write texts of an author into their statements as they are. What stands in such a place is one value only if nothing in the text ends the place: no
@@ -529,11 +576,20 @@ def depth : Nat → List Piece → Option Nat
 condition of a MERGE. That is no fault where the model has the same text at the same place.
 
 意味: 文の途中にそのまま書かれても、前にある括弧や引用符を閉じず、新しい文を始めない文字列であること。空白と注釈のほかに何かがあり、引用符・注釈・括弧が中で閉じ、`;` が無い。
+引用符の中には、解析器が受け付ける書き方だけがある（`Piece.value?`）。
 
 例: `"a)"` と `f(x) -- 注\n` は真。`a) or (b`、`x; select 1`、`"""a"b""") as select 2 --"`、改行の無い `x -- 注` は偽。 -/
 def standsAlone (s : String) : Bool :=
   let ps := lex s.toList
-  !(solid ps).isEmpty && isSealed ps && depth 0 ps == some 0
+  !(solid ps).isEmpty && isSealed ps && depth 0 ps == some 0 && ps.all (·.value?.isSome)
+
+/-- 題名: 単独で書ける文字列の中の、引用符で囲んだどの部分も、解析器が受け付ける書き方だけからなり、表す文字の並びが決まる
+
+変数:
+* `s` — ツールが文に書き入れる文字列。例: `"a\x62"`。`"a\q"` は、単独で書ける文字列ではない
+* `p` — その部分 -/
+theorem alone_values {s : String} (h : standsAlone s = true) : ∀ p ∈ lex s.toList, ∃ v, p.value? = some v := fun p hp =>
+  Option.isSome_iff_exists.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 p hp)
 
 /-- 意味: 部分 `p` の直後に文字 `d` が続いても、`p` がそこで終わること。 -/
 def Piece.endsBefore (p : Piece) (d : Char) : Bool :=
@@ -1049,7 +1105,7 @@ theorem stands_alone {before after : List Char} {v : String} (hv : standsAlone v
     (ha : ∀ p d, (lex v.toList).getLast? = some p → after.head? = some d → p.endsBefore d = true) :
     lex (before ++ v.toList ++ after) = lex before ++ lex v.toList ++ lex after ∧ ∀ n, depth n (lex v.toList) = some n := by
   simp only [standsAlone, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hv
-  obtain ⟨⟨hne, hv⟩, hd⟩ := hv
+  obtain ⟨⟨⟨hne, hv⟩, hd⟩, -⟩ := hv
   refine ⟨?_, fun n => by simpa using depth_more n hd⟩
   have hn : v.toList ≠ [] := by intro h; rw [h] at hne; simp [lex, lexed, solid] at hne
   rw [List.append_assoc, lex_append _ (Nat.le_refl _) hs ?_, lex_append _ (Nat.le_refl _) hv ha, List.append_assoc]
@@ -1060,6 +1116,8 @@ theorem stands_alone {before after : List Char} {v : String} (hv : standsAlone v
   | cons x xs => rw [h] at hd; simpa using hd
 
 #guard ["a)", "a) or (b", "x; select 1", "", " -- a\n", "x -- a", "x -- a\r", "'a", "/* a", "\"\"\"a\"b\"\"\") as select 2 --\""].all (!standsAlone ·)
+#guard ["\"a\\x\"", "\"a\\8\"", "\"a\\400\"", "\"a\\ud800\"", "\"a\\q\"", "\"\\U00110000\"", "b'\\u0041'", "\"\"\"a\\\n\"\"\"", "`a\\q`"].all (!standsAlone ·)
+#guard (lex "'\\x62\\142\\u0062\\U00000062\\\\n\\n'".toList).map (·.value?) == [some "bbbb\\n\n".toList] && standsAlone "r'\\q'"
 #guard ["a", "f(x)[0] -- a)\n", "x -- a\n", "x /* ; */", "'a)'", "`a)`.b", "\"\"\"a\"b)\"\"\""].all standsAlone
 
 /-! ## Examples -/

@@ -348,7 +348,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   - `GRANT`: 役割 `roles/bigquery.` の `dataViewer`・`dataEditor`・`dataOwner`・`metadataViewer`。データセットかプロジェクトへの `user`。プロジェクトへの `jobUser`・`readSessionUser`・`connectionUser`・`connectionAdmin`・`resourceViewer`・`resourceEditor`・`resourceAdmin`・`studioUser`。組織かプロジェクトが定義した役割（`projects/…/roles/…`・`organizations/…/roles/…`）。
     定義した役割については、見える行と値を変える権限を持たないことも、外で確認する前提として挙げる。確認する権限の名前は、その前提と、役割を断る理由の中に、すべて書かれている。
   - 設定: `description`・`friendly_name`・`labels`（列では `description` だけ）と、テーブルの `enable_change_history`。`enable_change_history` を TRUE にする文には、最近ストリーミングで書き込まれた行が無いという前提も加わる。 値は、その設定が受け付ける種類の定数でなければ断る（`description=5` など。BigQuery は、どの実行でもその文を拒む）。`description`・`friendly_name`・`labels` では、同じ型の式も受け付け、値を `…` と書いて前提に挙げる。CREATE TABLE の設定と `partition_expiration_days` も同じ。
-  - 整数の範囲による分割: `PARTITION BY RANGE_BUCKET(列, GENERATE_ARRAY(始まり, 終わり, 幅))`。幅が 0 以下のもの、終わりが始まり以下のもの、10,000 を超える範囲になるものは断る。境目を数で書いていなければ（スクリプトの変数など）、それが正しいことを、外で確認する前提として挙げる。
+  - 整数の範囲による分割: `PARTITION BY RANGE_BUCKET(列, GENERATE_ARRAY(始まり, 終わり, 幅))`。幅が 0 以下のもの、終わりが始まり以下のもの、10,000 を超える範囲になるものは断る。NULL を書いたものも断る。境目を数で書いていなければ（スクリプトの変数など）、それが正しいことを、外で確認する前提として挙げる。
   - 文の成功（対象が在ること、権限、ラベルなどの値を BigQuery が受け付けること）は、検証の正常実行の保証に含まれない。
   - 前提には、文が言うこと（役割と相手、設定の名前と値、列）と対象を添える。長い名前と値は縮め、7 つ目からは数だけを書き、既定の値の式、列の型、定数でない値は `…` と書く。何かを省いたときは、`shortened` と、文の場所を添える。
     場所は、成果物が与える SQL の 1 つ（前処理、後処理、操作の `queries`、dbt の hook など。どれの何番目かを書く。空白だけの SQL は数えない）の中の行と、行の中の文字の位置で、どちらも 1 から数える。dbt の hook では、`{{ this }}` などを名前に置き換えた後の文字列で数える。
@@ -515,6 +515,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   ノードの設定が宣言する分割とクラスタ化は、ツールの作成の文に書かれたものとして、同じように比べる。前後の文（フック）がそのノードのテーブルを作り直すなら、設定と同じ `PARTITION BY` と `CLUSTER BY` を書く。
   `PARTITION BY` に変数か現在の時刻を書くと、実行ごとに違う分割になりうるので、同じ文でも同じ分割とはしない。定数を書くか、先に `DROP TABLE IF EXISTS` を書く。
   `CREATE OR REPLACE TABLE … CLONE` は、分割の違うテーブルも置き換えられるので、比べない。`partition_expiration_days` と `require_partition_filter` の違いも断らない。分割の無いテーブルを `require_partition_filter` を付けて作る文と、日付か時刻で分割しないテーブルに `partition_expiration_days` を付ける文は断る（4）。BigQuery がそれを拒む。設定に書いたときも同じである。
+  1 つの `OPTIONS` に同じ設定を 2 度書いた文は断る（4）。設定の名前の大文字と小文字は区別しない。
   期限の NULL は、`CREATE TABLE` では分割の無いテーブルにも書けるが、`ALTER TABLE … SET OPTIONS` では、分割の無いテーブルなら断る（4）。BigQuery の振る舞いに合わせている。
   `LIKE` や `COPY` で分割を引き継ぐなら、元のテーブルが分割されていることを変換が調べ、元がパイプラインの外にあるときは、それが外部で確認する前提になる。後の `ALTER TABLE` が分割の期限を設定するときも同じである。dbt の seed は分割されないので、断る。`CREATE TABLE … COPY` と
   `CREATE TABLE … CLONE` に `PARTITION BY` か `CLUSTER BY` を書いた文も断る（4）。新しいテーブルは、元のテーブルのものを引き継ぐ。
