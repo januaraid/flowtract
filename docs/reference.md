@@ -51,10 +51,9 @@ Expected: exit code 0 and a report that begins `VERIFICATION ESTABLISHED: every 
 proposition of the requirement system of flowtract-fixture.mart.valid_orders (3) is
 proved, and so is the normal execution of the pipeline under the stated assumptions.`
 What exit code 0 means, and what it does not, is under
-[Verifying a final table](#verifying-a-final-table). On the one Windows machine
-this was tried on, `lake build` took about 15 seconds (it compiles the about sixty modules of
-the Flowtract package the sample imports, not the whole package) and one `verify` 10 to 35
-seconds; the first use of a toolchain adds its download.
+[Verifying a final table](#verifying-a-final-table). On one Linux machine (4 cores, 16 GB) the first
+`lake build` took about 3 minutes (it compiles the about 140 modules of the Flowtract package the
+sample imports, not the whole package) and one `verify` 40 to 60 seconds.
 
 The same table from the three dbt compile results, and the translation alone (which is
 not a verification):
@@ -853,7 +852,7 @@ sources or artifacts that keep changing while they are read end the run with 3
 (`sourcesChanging`; `read` alone can end so too). No earlier build is used again: `lake` does not
 notice a compiled file that was put in place, nor a change of a file that a source
 reads while it is compiled. The price is that an unchanged project
-is not verified faster; for the small fixture a run takes about 10 seconds either way,
+is not verified faster; for the small fixture a run takes about 40 to 60 seconds either way,
 and a project with many modules of its own pays their compilation in every run.
 
 **Packages.** What happens to a package depends on how `lake-manifest.json` names it
