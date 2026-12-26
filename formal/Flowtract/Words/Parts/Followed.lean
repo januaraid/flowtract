@@ -133,7 +133,7 @@ reading_names Flowtract.Translate.step_said : "sha" => "SHA-256の計算", "form
 reading_names Flowtract.GoogleSql.Tree.onCopies_untouched : "ws" => "ほかの者も書くテーブル", "cs" => "読んだ文の並び", "part" => "途中の計算", "c" => "替えた後の文", "t" => "変える先のテーブル", "w" => "テーブル"
 reading_names Flowtract.GoogleSql.Tree.Command.copy_ev : "M" => "関数の意味", "w" => "テーブル", "T" => "文の前の内容", "T'" => "写しのある内容", "c" => "文", "res" => "結果", "r" => "内容", "n" => "ほかの名前"
 reading_names Flowtract.Translate.step_asked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
-  "e" => "求めるノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "ddl" => "作成か削除の文か", "c" => "作成の文", "joined" => "結合する変数のテーブル", "t" => "新しいテーブル"
+  "e" => "求めるノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "ddl" => "作成か削除の文か", "c" => "作成の文", "joined" => "足す変数のテーブル", "t" => "新しいテーブル"
 reading_names Flowtract.Translate.step_answered : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード", "e" => "定義するノード", "g" => "定義される名前", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト"
 reading_names Flowtract.Translate.step_kinds : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "読み終えたノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文"
@@ -152,7 +152,7 @@ reading_names Flowtract.Translate.step_needs : "sha" => "SHA-256の計算", "for
 reading_names Flowtract.Translate.step_forms : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ds" => "記述子", "cs" => "契約の全体", "raw" => "成果物のノード",
   "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "y" => "見えるテーブル", "commands" => "文の並び", "s" => "最後の範囲"
 reading_names Flowtract.GoogleSql.Tree.item_forms : "env" => "読み取りの環境", "s" => "文の前の範囲", "it" => "スクリプトの文", "m" => "解析器の答え", "r" => "読んだ結果",
-  "y" => "見えるテーブル", "ddl" => "作成か削除の文か", "st" => "書かれた文", "c" => "作成の文", "joined" => "結合する変数のテーブル"
+  "y" => "見えるテーブル", "ddl" => "作成か削除の文か", "st" => "書かれた文", "c" => "作成の文", "joined" => "足す変数のテーブル"
 reading_names Flowtract.Translate.step_entries : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
 reading_names Flowtract.Translate.step_texts : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
 

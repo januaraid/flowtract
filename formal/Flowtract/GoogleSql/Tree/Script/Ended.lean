@@ -178,8 +178,8 @@ where
       · exact hh
       · exact holders_hides h2 hh p hp
 
-theorem paramPieces_kept {sql : String} : ∀ {ps : List (ProcParam × String)} {hides : List String} (_ : n ∈ hides) {known : Declared}
-    {r : List Piece × Declared}, paramPieces sql hides known ps = .ok r →
+theorem paramPieces_kept {sql : String} {kept : List String} {d : Nat} (hn : n ∉ kept) : ∀ {ps : List (ProcParam × String)} {hides : List String}
+    (_ : n ∈ hides) {known : Declared} {r : List Piece × Declared}, paramPieces sql kept d hides known ps = .ok r →
       (∀ p ∈ r.1, n ∈ p.hides) ∧ (known.lookup n = none → (∃ p ∈ r.1, p.kind.declares n = true) ∨ r.2.lookup n = none)
   | [], _, _, _, _, h => by cases h; exact ⟨nofun, .inr⟩
   | (p, e) :: ps, hides, hh, known, r, h => by
@@ -190,14 +190,65 @@ theorem paramPieces_kept {sql : String} : ∀ {ps : List (ProcParam × String)} 
     · obtain ⟨t, -, h⟩ := bind_ok.1 h
       obtain ⟨r', h2, h⟩ := bind_ok.1 h
       cases h
-      obtain ⟨h4, h5⟩ := paramPieces_kept (List.mem_cons_of_mem _ hh) h2
+      obtain ⟨h4, h5⟩ := paramPieces_kept hn (by split <;> simp [hh]) h2
       refine ⟨fun q hq => ?_, fun hk => ?_⟩
       · rcases List.mem_cons.1 hq with rfl | hq
         · exact hh
         · exact h4 q hq
       · by_cases e : n = variableKey p.name
-        · exact .inl ⟨_, List.mem_cons_self .., by simp [ItemKind.declares, e]⟩
+        · exact .inl ⟨_, List.mem_cons_self .., by simp [ItemKind.declares, ← e, hn]⟩
         · exact (h5 (by rw [List.lookup_cons, beq_eq_false_iff_ne.2 e]; exact hk)).imp (fun ⟨q, hq, h⟩ => ⟨q, List.mem_cons_of_mem _ hq, h⟩) id
+
+theorem renewed_hides {kept hides : List String} {d : Nat} : ∀ {ps : List (ProcParam × String)}, ∀ p ∈ renewedPieces kept d hides ps, p.hides = hides
+  | [], _, h => by cases h
+  | (q, _) :: ps, p, h => by
+    unfold renewedPieces at h
+    rcases List.mem_append.1 h with h | h
+    · split at h
+      · cases List.mem_singleton.1 h; rfl
+      · cases h
+    · exact renewed_hides p h
+
+theorem kept_known {c : ProcCall} {known : Declared} (h : n ∈ c.kept known) : n ∈ known.map (·.1) := by
+  unfold ProcCall.kept at h
+  exact List.mem_eraseDups.1 (List.mem_filter.1 h).1
+
+theorem lookup_known {known : Declared} (h : known.lookup n = none) : n ∉ known.map (·.1) := fun hn => by
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hn
+  simpa using List.lookup_eq_none_iff.1 h p hp
+
+theorem lookup_less {known : Declared} (h : known.lookup n = none) (names : List String) : (known.without names).lookup n = none :=
+  List.lookup_eq_none_iff.2 fun p hp => List.lookup_eq_none_iff.1 h p (List.mem_filter.1 hp).1
+
+theorem keep_hides {d : Nat} {hides kept : List String} {ps : List Piece} (h : keepPieces d hides kept = .ok ps) (hn : n ∉ kept) (hh : n ∈ hides) : ∀ p ∈ ps, n ∈ p.hides := by
+  intro p hp
+  obtain ⟨x, hx, e⟩ := mapV_from h p hp
+  obtain ⟨_, _, rfl⟩ := map_ok.1 e
+  exact List.mem_filter.2 ⟨hh, bne_iff_ne.2 fun e => hn (e ▸ (List.mem_zipIdx' hx).2 ▸ List.getElem_mem _)⟩
+
+/-- 意味: 文 `ps` のうち、変数 `n` を宣言する最初の文までの、何かを読むどの文にも、`n` が見えないこと。 -/
+def UnseenIn (n : String) : List Piece → Prop
+  | [] => True
+  | p :: ps => (p.kind.idle = true ∨ n ∈ p.hides) ∧ (p.kind.declares n = true ∨ UnseenIn n ps)
+
+/-- 意味: 1 つの部分から作った文 `ps` では、`n` を宣言する文まで `n` が見えず（`UnseenIn`）、その後の `st` でも、どれかの文が宣言していなければ、`n` が終わったままであること。 -/
+structure EndsGone (n : String) (ps : List Piece) (st : Cutting) : Prop where
+  hidden : UnseenIn n ps
+  after : (∃ p ∈ ps, p.kind.declares n = true) ∨ st.Gone n
+
+theorem unseenIn_append : ∀ {ps qs : List Piece}, (∀ p ∈ ps, p.kind.idle = true ∨ n ∈ p.hides) → ((∃ p ∈ ps, p.kind.declares n = true) ∨ UnseenIn n qs) → UnseenIn n (ps ++ qs)
+  | [], _, _, h => h.elim (fun ⟨_, h, _⟩ => nomatch h) id
+  | p :: ps, qs, h1, h2 => by
+    refine ⟨h1 p (List.mem_cons_self ..), ?_⟩
+    by_cases hj : p.kind.declares n = true
+    · exact .inl hj
+    · refine .inr (unseenIn_append (fun k hk => h1 k (List.mem_cons_of_mem _ hk)) (h2.imp (fun ⟨k, hk, h⟩ => ?_) id))
+      rcases List.mem_cons.1 hk with rfl | hk
+      · exact absurd h hj
+      · exact ⟨k, hk, h⟩
+
+theorem StaysGone.ends {ps : List Piece} {st : Cutting} (h : StaysGone n ps st) : EndsGone n ps st :=
+  ⟨by simpa using unseenIn_append (qs := []) h.hidden (.inr trivial), h.after⟩
 
 theorem into_hides {st : Cutting} {hides : List String} {start : Nat} {q : String} {names : List String} {ps : List Piece}
     (h : intoPieces st hides start q names = .ok ps) : ∀ p ∈ ps, p.hides = hides := by
@@ -230,16 +281,6 @@ theorem written_hides {what : String} {args hides : List String} : ∀ {ts : Lis
     rcases List.mem_cons.1 hp with rfl | hp
     · rfl
     · exact written_hides h1 p hp
-
-theorem mapV_from {α β : Type} {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ b ∈ m, ∃ a ∈ l, f a = .ok b
-  | [], _, h, _, hb => by cases h; cases hb
-  | x :: xs, m, h, b, hb => by
-    obtain ⟨p, h1, rfl⟩ := map_ok.1 h
-    obtain ⟨h2, h3⟩ := both_ok.1 h1
-    rcases List.mem_cons.1 hb with rfl | hb
-    · exact ⟨x, by simp, h2⟩
-    · obtain ⟨a, ha, h4⟩ := mapV_from h3 b hb
-      exact ⟨a, by simp [ha], h4⟩
 
 theorem textPieces_gone {sql : String} {st : Cutting} {x : Execute} {e t : String} {y} (h : textPieces sql st x e t = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
@@ -313,40 +354,70 @@ theorem effectPieces_gone {served : List Served} {st : Cutting} {what statement 
 
 theorem callPieces_gone {sql : String} {st : Cutting} {c : ProcCall} {y} (h : callPieces sql st c = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
+  have hn : n ∉ c.kept st.known := fun h => lookup_known hg.unknown (kept_known h)
   unfold callPieces at h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨r, h1, h⟩ := bind_ok.1 h
+  obtain ⟨saves, h0, h⟩ := bind_ok.1 h
   cases h
-  obtain ⟨h2, h3⟩ := paramPieces_kept (hg.hidden ho) h1
-  refine ⟨fun p hp => ?_, (h3 hg.unknown).imp (fun ⟨p, hp, h⟩ => ⟨p, List.mem_cons_of_mem _ hp, h⟩) fun h => ?_⟩
-  · rcases List.mem_cons.1 hp with rfl | hp
+  have hh := hg.hidden ho
+  obtain ⟨h2, h3⟩ := paramPieces_kept hn hh h1
+  refine ⟨fun p hp => ?_, (h3 (lookup_less hg.unknown _)).imp (fun ⟨p, hp, h⟩ => ⟨p, by simp [hp], h⟩) fun h => ?_⟩
+  · simp only [List.mem_cons, List.mem_append] at hp
+    rcases hp with rfl | (hp | hp) | hp
     · exact .inl rfl
     · exact .inr (h2 p hp)
+    · exact .inr (keep_hides h0 hn hh p hp)
+    · exact .inr (renewed_hides p hp ▸ hh)
   · show Cutting.Gone (Cutting.typed _ r.2) n
     exact ⟨List.mem_filter.2 ⟨hg.ended, by simp [h]⟩, h⟩
 
 theorem backPieces_gone {sql : String} {st : Cutting} {c : ProcCall} {y} (h : backPieces sql st c = .ok y) (hg : st.Gone n)
-    (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
+    (ho : Dynamic.isOwn n = false) : EndsGone n (y.1 :: y.2.1) y.2.2 := by
+  have hh := hg.hidden ho
   unfold backPieces at h
   split at h
   · cases h
-  · obtain ⟨_, -, h⟩ := bind_ok.1 h
+  · rename_i known texts kept frames _
+    obtain ⟨outs, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
-    obtain ⟨_, h1, h⟩ := bind_ok.1 h
+    obtain ⟨results, h0, h⟩ := bind_ok.1 h
+    obtain ⟨sets, h1, h⟩ := bind_ok.1 h
     cases h
-    refine ⟨fun p hp => ?_, .inr ⟨List.mem_append_right _ hg.ended, Declared.lookup_without hg.ended⟩⟩
-    rcases List.mem_cons.1 hp with rfl | hp
-    · exact .inl rfl
-    · obtain ⟨_, _, h⟩ := mapV_from h1 p hp
-      obtain ⟨_, -, h⟩ := bind_ok.1 h
-      cases h
-      exact .inr (List.mem_filter.2 ⟨List.mem_append_right _ hg.ended, by simp [ho]⟩)
+    have first : ∀ p ∈ idle :: (results ++ restorePieces frames.length st.hides kept), p.kind.idle = true ∨ n ∈ p.hides := by
+      intro p hp
+      simp only [List.mem_cons, List.mem_append] at hp
+      rcases hp with rfl | hp | hp
+      · exact .inl rfl
+      · obtain ⟨_, _, h⟩ := mapV_from h0 p hp
+        obtain ⟨_, _, rfl⟩ := map_ok.1 h
+        exact .inr hh
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp
+        exact .inr hh
+    by_cases hk : n ∈ kept.map variableKey
+    · have hd : ∃ p ∈ idle :: (results ++ restorePieces frames.length st.hides kept), p.kind.declares n = true := by
+        obtain ⟨k, hm, rfl⟩ := List.mem_map.1 hk
+        obtain ⟨i, hi, e⟩ := List.getElem_of_mem hm
+        exact ⟨_, List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_map.2 ⟨(k, i), List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_some_iff.2 ⟨hi, e⟩), rfl⟩)),
+          by simp [ItemKind.declares]⟩
+      exact ⟨unseenIn_append (qs := sets) first (.inl hd), .inl (let ⟨p, hp, h⟩ := hd; ⟨p, List.mem_append_left sets hp, h⟩)⟩
+    · have he : n ∈ st.ended.filter (!(kept.map variableKey).contains ·) := List.mem_filter.2 ⟨hg.ended, by
+        cases e : (kept.map variableKey).contains n
+        · rfl
+        · exact absurd (List.contains_iff_mem.1 e) hk⟩
+      refine StaysGone.ends ⟨fun p hp => ?_, .inr ⟨List.mem_append_right _ he, Declared.lookup_without he⟩⟩
+      rcases List.mem_append.1 (show p ∈ (idle :: (results ++ restorePieces frames.length st.hides kept)) ++ sets from hp) with hp | hp
+      · exact first p hp
+      · obtain ⟨_, _, h⟩ := mapV_from h1 p hp
+        obtain ⟨_, -, h⟩ := bind_ok.1 h
+        cases h
+        exact .inr (List.mem_filter.2 ⟨List.mem_append_right _ he, by simp [ho]⟩)
 
-theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {c : Cut} {y} (h : c.pieces served sql whole st = .ok y) (hg : st.Gone n)
-    (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
+theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {c : Cut} {y} (hb : ∀ p, c.duty ≠ .plain (.back p))
+    (h : c.pieces served sql whole st = .ok y) (hg : st.Gone n) (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
   have hh := hg.hidden ho
   unfold Cut.pieces at h
   obtain ⟨_, -, h⟩ := bind_ok.1 h
@@ -379,7 +450,7 @@ theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {
   · split at h
     · cases h
     · exact callPieces_gone h hg ho
-  · exact backPieces_gone h hg ho
+  · exact absurd ‹_› (hb _)
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · split at h
@@ -425,32 +496,41 @@ theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {
     · exact .inr ⟨hg.ended, h2⟩
     · exact .inl ⟨_, List.mem_singleton.2 rfl, h2⟩
 
-theorem unseen_items {c : Cut} {whole : String} {place : Option String} {p : Piece} {ps : List Piece} {st : Cutting} (h : StaysGone n (p :: ps) st)
+theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {c : Cut} {y} (h : c.pieces served sql whole st = .ok y) (hg : st.Gone n)
+    (ho : Dynamic.isOwn n = false) : EndsGone n (y.1 :: y.2.1) y.2.2 := by
+  by_cases hb : ∃ p, c.duty = .plain (.back p)
+  · obtain ⟨p, hb⟩ := hb
+    unfold Cut.pieces at h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
+    simp only [hb] at h
+    exact backPieces_gone h hg ho
+  · exact (pieces_stay (fun p e => hb ⟨p, e⟩) h hg ho).ends
+
+theorem unseen_items {c : Cut} {whole : String} {place : Option String} {p : Piece} {ps : List Piece} {st : Cutting} (h : EndsGone n (p :: ps) st)
     {its : List Script.Item} (hi : st.Gone n → Unseen n its) : Unseen n (c.items whole place p ps ++ its) := by
-  have key : ∀ {js : List Script.Item}, (∀ j ∈ js, j.kind.idle = true ∨ n ∈ j.hides) → ((∃ j ∈ js, j.kind.declares n = true) ∨ Unseen n its) → Unseen n (js ++ its) := by
-    intro js
-    induction js with
+  have key : ∀ {f : Piece → Script.Item} (_ : ∀ q, (f q).kind = q.kind ∧ (f q).hides = q.hides) {ps : List Piece}, UnseenIn n ps →
+      ((∃ q ∈ ps, q.kind.declares n = true) ∨ Unseen n its) → Unseen n (ps.map f ++ its) := by
+    intro f hf ps
+    induction ps with
     | nil => intro _ h; exact h.elim (fun ⟨_, h, _⟩ => nomatch h) id
-    | cons j js ih =>
+    | cons q ps ih =>
       intro h1 h2
-      refine ⟨h1 j (List.mem_cons_self ..), ?_⟩
-      by_cases hj : j.kind.declares n = true
+      refine ⟨by rw [(hf q).1, (hf q).2]; exact h1.1, ?_⟩
+      rw [(hf q).1]
+      by_cases hj : q.kind.declares n = true
       · exact .inl hj
-      · refine .inr (ih (fun k hk => h1 k (List.mem_cons_of_mem _ hk)) (h2.imp (fun ⟨k, hk, h⟩ => ?_) id))
+      · refine .inr (ih (h1.2.resolve_left hj) (h2.imp (fun ⟨k, hk, h⟩ => ?_) id))
         rcases List.mem_cons.1 hk with rfl | hk
         · exact absurd h hj
         · exact ⟨k, hk, h⟩
-  refine key (fun j hj => ?_) ?_
-  · unfold Cut.items at hj
-    rcases List.mem_cons.1 hj with rfl | hj
-    · exact h.hidden p (List.mem_cons_self ..)
-    · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hj
-      exact h.hidden q (List.mem_cons_of_mem _ hq)
-  · refine h.after.imp (fun ⟨q, hq, hd⟩ => ?_) hi
-    unfold Cut.items
-    rcases List.mem_cons.1 hq with rfl | hq
-    · exact ⟨_, List.mem_cons_self .., hd⟩
-    · exact ⟨_, List.mem_cons_of_mem _ (List.mem_map.2 ⟨q, hq, rfl⟩), hd⟩
+  unfold Cut.items
+  refine ⟨h.hidden.1, ?_⟩
+  by_cases hj : p.kind.declares n = true
+  · exact .inl hj
+  · refine .inr (key (fun _ => ⟨rfl, rfl⟩) (h.hidden.2.resolve_left hj) (h.after.imp (fun ⟨k, hk, hd⟩ => ?_) hi))
+    rcases List.mem_cons.1 hk with rfl | hk
+    · exact absurd hd hj
+    · exact ⟨k, hk, hd⟩
 
 theorem cutItems_unseen {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} (ho : Dynamic.isOwn n = false) : ∀ {cs : List Cut} {st : Cutting} {pos : Nat}
     {xs : List Char} {its : List Script.Item}, cutItems served w sql loops st pos xs cs = .ok its → st.Gone n → Unseen n its
@@ -553,9 +633,10 @@ theorem call_ends {sql : String} {st : Cutting} {c : ProcCall} {y : Piece × Lis
   unfold backPieces at h
   split at h
   · cases h
-  · rename_i known' texts frames e
+  · rename_i known' texts kept frames e
     rw [e] at hf
     cases hf
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h

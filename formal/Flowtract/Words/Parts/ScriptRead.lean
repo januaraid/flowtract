@@ -132,18 +132,16 @@ reading_phrase srdVarSubquery (v : Tree.ScopeVar) (i : Nat) : "{v}の値を、�
 reading_phrase srdReadsOf (s : Tree.Scope) (vs : List Proto.Val) : "{s}の変数のうち、{vs}が副問い合わせの外で読むもの" := s.readsOf vs
 reading_phrase srdLoad (s : Tree.Scope) (vs : List Proto.Val) : "{vs}の中の、{s}の変数を読む所と副問い合わせの数" note "走査の中にあるものは数えない。同じ変数でも、読む所ごとに数える。" := s.load vs
 reading_phrase srdColumnsOf (n : Nat) (m : Proto.Msg) : "解析器の答えの走査{m}が渡す列を、答えに書かれたまま並べたもの（中をたどる深さの上限：{n}）" note "上限までに列の一覧に着かなければ空。" := Tree.columnsOf n m
-reading_phrase srdWithVariables (m : Proto.Msg) (vs : List (Tree.ScopeVar × Nat)) : "解析器の答えの走査{m}に、変数{vs}の値を持つテーブルを順に結合したもの"
-  note "変数のテーブルはちょうど 1 行なので、走査の行は変わらず、列だけが増える。" := Tree.withVariables m vs
-reading_phrase srdAddVariables (m : Proto.Msg) (vs : List (Tree.ScopeVar × Nat)) (n : Nat) : "解析器の答えの、1 行だけの走査{m}に、変数{vs}の値を 1 つずつ、別の射影で足したもの（副問い合わせの列に使う最初の番号：{n}）"
-  note "結合を使わないので、行が落ちることがない。" := Tree.addVariables m vs n
+reading_phrase srdAddVariables (m : Proto.Msg) (vs : List (Tree.ScopeVar × Nat)) (n : Nat) : "解析器の答えの走査{m}の行に、変数{vs}の値を 1 つずつ、別の射影で足したもの（副問い合わせの列に使う最初の番号：{n}）"
+  note "走査の行は変わらず、列だけが増える。結合を使わないので、行が落ちることがない。" := Tree.addVariables m vs n
 reading_phrase srdRowFields (t : String) : "解析器での種類が{t}の走査の、行ごとに計算する式の項目の名前と、変数のテーブルを結合する入力の項目の名前（定めていなければ値なし）"
   note "定めてあるのは、絞り込み、射影、集計、結合。結合では、左の入力に結合する。" := Tree.rowFields t
 reading_phrase srdRefsIn (s : Tree.Scope) (f : String × List Proto.Val → Bool) (n : Nat) (fs : List (String × List Proto.Val)) :
     "項目{fs}のうち{f}が真を返すものの中の、{s}の変数を読む式を、変数のテーブルの列を読む式に置き換えたものと、読む変数とその列の番号（最初に使う番号：{n}）"
   note "走査の中にある式は置き換えない。" := s.refsIn f n fs
 reading_phrase srdJoinReads (s : Tree.Scope) (n : Nat) (m : Proto.Msg) :
-    "走査{m}の式が{s}の変数を並べて読むとき、変数のテーブルを走査の入力に結合したものと、次に使う列の番号（最初に使う番号：{n}）"
-  note "結合の条件では変数を 1 か所でも読むとき、ほかの式では変数を 2 か所以上で読むか副問い合わせと並べて読むときに結合する。同じ変数を 2 か所で読むときも含む。FROM の無い式では、結合せずに値を 1 つずつ足す。それ以外は元のまま。" := s.joinReads n m
+    "走査{m}の式が{s}の変数を並べて読むとき、変数の値を走査の入力の行に足したものと、次に使う列の番号（最初に使う番号：{n}）"
+  note "結合の条件では変数を 1 か所でも読むとき、ほかの式では変数を 2 か所以上で読むか副問い合わせと並べて読むときに足す。同じ変数を 2 か所で読むときも含む。それ以外は元のまま。" := s.addReads n m
 reading_phrase srdOwnRow (s : Tree.Scope) (f : Bool) (n : Nat) (m : Proto.Msg) :
     "式{m}が{s}の変数を 2 か所以上で読むか、副問い合わせと並べて読むとき、その式を 1 行の副問い合わせに包んだもの（STRUCT のフィールドの式ごとに包むか：{f}、出力の列の番号：{n}、そうでなければ値なし）" note "式の値は変わらない。式の型が答えから分からないときも、値なし。" := s.ownRow f n m
 reading_phrase srdOwnRows (s : Tree.Scope) (f : Bool) (n : Nat) (m : Proto.Msg) :
@@ -153,9 +151,9 @@ reading_phrase srdStmtFields (m : Proto.Msg) : "文{m}の項目が、テーブ�
 reading_phrase srdStmtFieldsAt (m : Proto.Msg) (x : String × List Proto.Val) : "文{m}の項目{x}が、テーブルの行ごとに計算する式の項目かどうか" := Tree.stmtFields m x
 reading_phrase srdNoSource (m : Proto.Msg) : "解析器の答えの{m}が、走査か、ソースの行を持たない MERGE の句（NOT MATCHED BY SOURCE）かどうか" := Tree.noSource m
 reading_phrase srdWithoutConstants (s : Tree.Scope) (b f : Bool) (m : Proto.Msg) :
-    "文{m}の、{s}の変数を読む式を、変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前（項目を 1 つずつ書き直すか：{b}、STRUCT のフィールドの式ごとに包むか：{f}）" note "どの変数のテーブルもちょうど 1 行なので、式の値は変わらない。" := s.withoutConstants b f m
+    "文{m}の、{s}の変数を読む式を、変数のテーブルを読む式に置き換えたものと、文のソースの行に値を足す変数のテーブルの列と名前（項目を 1 つずつ書き直すか：{b}、STRUCT のフィールドの式ごとに包むか：{f}）" note "どの変数のテーブルもちょうど 1 行なので、式の値は変わらない。" := s.withoutConstants b f m
 reading_phrase srdReadable (s : Tree.Scope) (b f : Bool) (m : Proto.Msg) :
-    "解析器の答え{m}の、{s}のスクリプトの関数の呼び出しを関数の本体に、変数を読む式を変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前（項目を 1 つずつ書き直すか：{b}、STRUCT のフィールドの式ごとに包むか：{f}）" := s.readable b f m
+    "解析器の答え{m}の、{s}のスクリプトの関数の呼び出しを関数の本体に、変数を読む式を変数のテーブルを読む式に置き換えたものと、文のソースの行に値を足す変数のテーブルの列と名前（項目を 1 つずつ書き直すか：{b}、STRUCT のフィールドの式ごとに包むか：{f}）" := s.readable b f m
 
 /-! ### An answer as it was read -/
 
@@ -208,7 +206,7 @@ reading_phrase srdRawRuleParse (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで
 reading_phrase srdRawRuleWrite (e : Tree.Env) (r : Tree.RawStmt) : "{e}のもとで、スクリプトの文の写し{r}を、解析器の答えの形に書き戻したもの" := (Tree.rawRule e).write r
 reading_phrase srdRawTag (r : Tree.RawStmt) : "{r}の種類を表す、解析器の答えの項目の名前" := Tree.rawTag r
 reading_phrase srdItemRaw (e : Tree.Env) (s : Tree.Scope) (i : Tree.Script.Item) (m : Proto.Msg) :
-    "{e}と{s}のもとで、文{i}についての解析器の答え{m}を写した結果（文の写しと、ソースに結合する変数のテーブルか、断る理由）" := Tree.Script.Item.raw e s i m
+    "{e}と{s}のもとで、文{i}についての解析器の答え{m}を写した結果（文の写しと、ソースの行に値を足す変数のテーブルか、断る理由）" := Tree.Script.Item.raw e s i m
 
 /-! ### From the answer to the statements of the model -/
 
@@ -238,8 +236,8 @@ reading_phrase srdRowOf (t : Tree.Target) (ds : List Tree.Default) (cs : List Tr
 reading_phrase srdSetsOf (t : Tree.Target) (ds : List Tree.Default) (us : List (Tree.Expr × Tree.RawValue)) :
     "UPDATE の項目{us}を、{t}の列と新しい値の組にした結果（列の順の既定の値：{ds}、受け付けなければ断る理由）"
   note "STRUCT のフィールドだけの更新、同じ列の 2 度の更新、型の合わない値は断る。" := Tree.setsOf t ds us
-reading_phrase srdJoinVariables (q : Tree.Scan) (vs : List (Tree.Col × String)) : "{q}に、変数のテーブル{vs}を順に結合したもの"
-  note "変数のテーブルはちょうど 1 行なので、元の行は変わらない。" := Tree.joinVariables q vs
+reading_phrase srdSourceWith (k : Nat) (q : Tree.Scan) (vs : List (Tree.Col × String)) : "{q}の行に、変数のテーブル{vs}の値を 1 つずつ足したもの（副問い合わせの列の番号のずれ：{k}）"
+  note "変数のテーブルはちょうど 1 行なので、元の行は変わらない。" := Tree.sourceWith k q vs
 reading_phrase srdClauseOf (t : Tree.Target) (ds : List Tree.Default) (c : Tree.RawClause) :
     "{t}への{c}を、モデルの MERGE の句にした結果（列の順の既定の値：{ds}、受け付けなければ断る理由）" := Tree.Scope.clauseOf t ds c
 reading_phrase srdHarmlessOptions : "新しいテーブルに書かれていても、行と列に関わらない設定の名前の一覧" := Tree.harmlessOptions
@@ -310,7 +308,7 @@ reading_phrase srdPassOver (s : Tree.Scope) (w n : String) (f : List String) (t 
     "{s}のもとで、{n}についての行も列も変えない文{w}を読み飛ばした結果（その文についての前提：{f}、文に書かれた対象の種類：{t}、IF EXISTS か：{q}、受け付けなければ断る理由）"
   note "文の並びは空になり、その文が成功することを、外部で確認する事項に加える。無いと分かっているテーブルについての文は、IF EXISTS が無ければ断る。" := s.passOver w n f t q
 reading_phrase srdCommands (s : Tree.Scope) (p : Option String) (vs : List (Tree.Col × String)) (r : Tree.RawStmt) :
-    "{s}のもとで、場所{p}の{r}から作るモデルの文の並びと、次の文から見える範囲（ソースに結合する変数のテーブル：{vs}、受け付けなければ断る理由）"
+    "{s}のもとで、場所{p}の{r}から作るモデルの文の並びと、次の文から見える範囲（ソースの行に値を足す変数のテーブル：{vs}、受け付けなければ断る理由）"
   note "FROM のある UPDATE と、変数のテーブルを結合する UPDATE と DELETE は、同じ行を変える MERGE になる。" := Tree.RawStmt.commands s p vs r
 
 /-! ### DECLARE and SET -/

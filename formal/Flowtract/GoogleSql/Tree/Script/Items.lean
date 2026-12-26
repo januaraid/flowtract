@@ -23,7 +23,8 @@ written that computes the value.
   (observed), so the validity of the script does not exclude them. Where both convert, they give the same value.
 * A length, a precision or a scale in T limits every value that is assigned: a value that is too long or too large is an error, and decimals are
   rounded. CAST to T does the same. BigQuery takes no such type in a CAST, but the analyzer does, and this SELECT is made for the
-  analyzer. `SET (a, b) = e` is computed without a CAST and is refused for such a variable.
+  analyzer. `SET (a, b) = e` is refused for such a variable. Where `e` lists its fields it is computed with a CAST to the STRUCT of the types, and every
+  field is coerced by itself (`Expr.assignable`); any other `e` is computed without one.
 * `SET @@time_zone = e` changes the default time zone for the statements behind it (`Script.Zoned`). Written as one text that is certainly a name it is read from the text;
   every other `e` is computed by a SELECT into a variable of Flowtract, and NULL fails there. An EXECUTE IMMEDIATE whose text is such a SET is read as this SET. It is refused in a procedure, and so is a CALL of a procedure of the script behind it: the
   documents do not say which zone holds inside and afterwards. Every other system variable is refused.
@@ -65,6 +66,10 @@ written that computes the value.
   these variables. The variables of the caller are hidden between them. The documents say that the caller sees the last value if the procedure ends successfully,
   and a run that does not has no result here. They also say that a temporary table made in the body stays visible to the caller, and that a temporary function
   ends with the procedure: the body may make the first and not the second.
+* **A name of the caller in the body.** A parameter, or a variable the body declares, may have the name of a variable of the caller, which BigQuery leaves as it was (observed). The text of
+  the body stays as it is written, so that the analyzer decides what a name means, a column before a variable. Before the body starts the value of the caller's variable is kept in a variable
+  of Flowtract's own, and behind it the variable is declared anew with this value (`callPieces`, `backPieces`; `call_restores`). The value of such a parameter is computed before any of them
+  is declared, and what an OUT parameter gives is taken before the variables of the caller come back.
 * **CALL of a procedure that the script does not make, and a text that cannot be computed,** are external processing. They are refused unless the project declares **every effect** in contracts
   (`Core.Contract.effect`): which table gets which content, which variable which value. Before an EXECUTE IMMEDIATE of this kind, `ASSERT (e) IS NOT NULL` computes the text,
   so that a failure of `e` is not lost. `effectPieces` writes for each a statement that calls the function of the contract, so that nothing is
@@ -132,11 +137,15 @@ structure Execute where
   values : List ((Nat × Nat) × Option String)
   start : Nat
 
-/-- 意味: スクリプトが作った手続きの呼び出し。`args` は、引数の式の場所。引数の宣言と同じ数。 -/
+/-- 意味: スクリプトが作った手続きの呼び出し。`args` は、引数の式の場所。引数の宣言と同じ数。`locals` は、本体が宣言する変数の名前。 -/
 structure ProcCall where
   name : String
   params : List ProcParam
   args : List (Nat × Nat)
+  locals : List String
+
+/-- 意味: 手続きの引数と、本体が宣言する変数の名前。 -/
+def ProcCall.names (c : ProcCall) : List String := c.params.map (·.name) ++ c.locals
 
 /-- 意味: 文の種類。`declare` の `type` は書かれた型の場所、`value` は DEFAULT の式の場所。`fields` は `SET (a, b) = e`。
 
@@ -197,6 +206,21 @@ def declaredBy : Control.Prog Part → List String
   | .guarded _ _ _ r => declaredBy r
   | .each _ _ r => declaredBy r
   | .loop _ _ _ _ r => declaredBy r
+
+/-- 意味: 文の並び `p` が、どこかで宣言する変数の名前。FOR の変数と、中で呼び出す手続きの本体のものも入る。 -/
+def everDeclared : Control.Prog Part → List String
+  | .done => []
+  | .stmt p r => (match p.shape with
+    | .declare names _ _ => names
+    | .row name .. => [name]
+    | _ => []) ++ everDeclared r
+  | .raise _ r => everDeclared r
+  | .ifs _ _ _ y n r => everDeclared y ++ (everDeclared n ++ everDeclared r)
+  | .guarded b _ h r => everDeclared b ++ (everDeclared h ++ everDeclared r)
+  | .each rows b r => (rows.flatMap fun p => match p.shape with
+    | .row name .. => [name]
+    | _ => []) ++ (everDeclared b ++ everDeclared r)
+  | .loop _ _ a b r => everDeclared a ++ (everDeclared b ++ everDeclared r)
 
 /-- 意味: 1 つのブロックの文の並びの後に、そこで宣言した変数の終わりを加えたもの。 -/
 def blockEnd (p : Control.Prog Part) : Control.Prog Part := p.append (onePart (.close (declaredBy p)) (0, 0))
@@ -647,8 +671,8 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
           else if w.stack.contains q.name then refuse (.value "script" "CALL" (name ++ ", from inside itself") "a procedure that does not call itself")
           else if q.params.length ≠ args.length then refuse (.value "script" "CALL" (name ++ " with " ++ toString args.length ++ " arguments") (toString q.params.length ++ " arguments"))
           else do
-            let c : ProcCall := ⟨name, q.params, args⟩
             let body ← listFlow (statementFlow n (w.enter q p.1)) true q.body
+            let c : ProcCall := ⟨name, q.params, args, everDeclared body⟩
             .ok ((onePart (.call c) p w.away).append ((blockEnd body).append (onePart (.back c) p true)))
       else if a = "ast_execute_immediate_statement_node" then do .ok (onePart (.execute (← executeOf x p.1)) p w.away)
       else if a = "ast_begin_statement_node" then .ok (onePart (.transaction true none) p w.away)
@@ -945,6 +969,29 @@ def adaptsText (e : String) : Bool :=
   ps.all (fun p => p.kind == .text || digits p || ["STRUCT", "NULL", "TRUE", "FALSE"].contains p.upper || p.is '(' || p.is ')' || p.is ',' || p.is '-' || p.is '.') &&
     ps.any (fun p => (p.kind == .text && p.before.isEmpty && p.body.head?.any (·.isDigit)) || p.is '.' || (digits p && p.chars.any fun c => c == 'e' || c == 'E' || c == '.'))
 
+/-- 意味: 文字列を、名前と数はまとめて、記号は 1 文字ずつ、分けたもの。空白と注釈は除く。 -/
+def wordsIn (cs : List Char) : List String := (Lex.solid (Lex.lex cs)).map (String.ofList ·.chars)
+
+/-- 意味: 語の並びを、括弧の外の `,` で分けたもの。`depth` は、いま中にいる括弧の数、`cur` は、いまの部分の語（逆順）。 -/
+def splitCommas : (depth : Nat) → (cur : List String) → List String → List (List String)
+  | _, cur, [] => [cur.reverse]
+  | 0, cur, "," :: ws => cur.reverse :: splitCommas 0 [] ws
+  | d, cur, w :: ws =>
+    splitCommas (if ["(", "[", "{"].contains w then d + 1 else if [")", "]", "}"].contains w then d - 1 else d) (w :: cur) ws
+
+/-- 意味: `(e, …)` か `STRUCT(e, …)` と書かれた値の、式ごとの語の並び。ほかの書き方では「なし」。 -/
+def rowParts (ws : List String) : Option (List (List String)) :=
+  let ws := match ws with
+    | w :: "(" :: r => if w.map Char.toUpper = "STRUCT" then "(" :: r else ws
+    | ws => ws
+  match ws with
+  | "(" :: r => if r.getLast? = some ")" then some (splitCommas 0 [] r.dropLast) else none
+  | _ => none
+
+/-- 意味: 式 `e` が、`(a, b)` か `STRUCT(a, b)` のように、2 つ以上のフィールドを並べて書いたものであること。`(SELECT …)` は、そうでない。 -/
+def listsFields (e : String) : Bool :=
+  (rowParts (wordsIn e.toList)).any fun ps => 1 < ps.length && !((ps.head?.bind List.head?).any fun w => ["SELECT", "WITH"].contains (w.map Char.toUpper))
+
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。条件の下の文でも同じである。 -/
 def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × String × Declared)
   | .statement ddl => .ok (.statement ddl, whole, known)
@@ -1000,7 +1047,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
       | none => do
         distinctTargets "SET" names
         let e ← spanText sql v
-        match names.mapM fun n => (known.lookup (variableKey n)).join, adaptsText e with
+        match names.mapM fun n => (known.lookup (variableKey n)).join, adaptsText e || listsFields e with
         | some ts, true => .ok (.fields names, "SELECT " ++ valueText (some ("STRUCT<" ++ ", ".intercalate ts ++ ">")) e ++ measuredText e, known)
         | _, _ => .ok (.fields names, "SELECT " ++ valueText none e, known)
 
@@ -1058,13 +1105,13 @@ structure Served where
 
 * `known` — 宣言された変数。見えないものも含む
 * `texts` — 値がスクリプトに書かれている変数と、その値の推測
-* `frames` — 手続きの本体を読んでいるとき、呼び出しの前の `known` と `texts`。いちばん内側の呼び出しが先頭
+* `frames` — 手続きの本体を読んでいるとき、呼び出しの前の `known` と `texts` と、値を別の変数に取っておいた変数（`ProcCall.kept`）。いちばん内側の呼び出しが先頭
 * `zoned` — ここまでに `SET @@time_zone` があったこと
 * `ended` — ブロックか手続きとともに終わった変数の名前。同じ名前が再び宣言されれば、除く。`Scope.vars` には残るので、文に見えないものとして渡す -/
 structure Cutting where
   known : Declared := []
   texts : Dynamic.Texts := []
-  frames : List (Declared × Dynamic.Texts) := []
+  frames : List (Declared × Dynamic.Texts × List String) := []
   zoned : Bool := false
   ended : List String := []
 
@@ -1074,11 +1121,12 @@ structure Piece where
   sql : String
   hides : List String
 
-/-- 意味: 文に見えない変数の名前。終わった変数と、手続きの本体では、呼び出し側の変数。Flowtract が作った変数は、条件のために見えたままにする。 -/
+/-- 意味: 文に見えない変数の名前。終わった変数と、手続きの本体では、呼び出し側の変数。本体の引数か変数と同じ名前なら、本体のものが見える。Flowtract が作った変数は、条件のために
+見えたままにする。 -/
 def Cutting.hides (st : Cutting) : List String :=
   ((match st.frames with
     | [] => []
-    | f :: _ => f.1.map (·.1)) ++ st.ended).filter (!Dynamic.isOwn ·)
+    | f :: _ => (f.1.map (·.1)).filter fun n => !(f.2.2.contains n && (st.known.lookup n).isSome)) ++ st.ended).filter (!Dynamic.isOwn ·)
 
 /-- 意味: 変数 `n` が宣言されていて、見えること。 -/
 def Cutting.sees (st : Cutting) (n : String) : Bool := (st.known.lookup (variableKey n)).isSome && !st.hides.contains (variableKey n)
@@ -1316,17 +1364,47 @@ def variableOf (e : String) : Option String :=
   | [t] => (Dynamic.variable? t)
   | _ => none
 
-/-- 意味: 手続きの引数を、変数として宣言する文。`known` は、それまでに宣言されている変数。前の引数は、後の引数の式からは見えない。IN と INOUT には引数の値、OUT には NULL を入れる。値は、SET と同じ暗黙の変換だけで、書かれた型にする。 -/
-def paramPieces (sql : String) (hides : List String) : Declared → List (ProcParam × String) → V (List Piece × Declared)
+/-- 意味: 深さ `d` の呼び出しで、同じ名前の `i` 番目の変数の、呼び出し側の値を取っておく変数の名前。 -/
+def keptName (d i : Nat) : String := "flowtract_arg_kept_" ++ toString d ++ "_" ++ toString i
+
+/-- 意味: 深さ `d` の呼び出しで、呼び出し側の変数と同じ名前の、`i` 番目（後ろから数える）の引数に入れる値を、先に計算しておく変数の名前。 -/
+def givenName (d i : Nat) : String := "flowtract_arg_given_" ++ toString d ++ "_" ++ toString i
+
+/-- 意味: 深さ `d` の呼び出しで、呼び出し側の変数と同じ名前の引数の結果を、呼び出し側に渡すまで入れておく変数の名前。 -/
+def resultName (d i : Nat) : String := "flowtract_arg_result_" ++ toString d ++ "_" ++ toString i
+
+/-- 意味: 呼び出し側の変数 `known` のうち、手続きの引数か、本体が宣言する変数と、同じ名前のもの。 -/
+def ProcCall.kept (c : ProcCall) (known : Declared) : List String :=
+  (known.map (·.1)).eraseDups.filter (c.names.map variableKey).contains
+
+/-- 意味: 手続きの引数を、変数として宣言する文。`known` は、それまでに宣言されている変数。`kept` にある名前の引数の値は、呼び出し側の変数がまだ要るので、変数 `givenName d` に入れる。前の引数は、後の引数の式からは見えない。IN と INOUT には引数の値、OUT には NULL を入れる。値は、SET と同じ暗黙の変換だけで、書かれた型にする。 -/
+def paramPieces (sql : String) (kept : List String) (d : Nat) (hides : List String) : Declared → List (ProcParam × String) → V (List Piece × Declared)
   | known, [] => .ok ([], known)
   | known, (p, e) :: rest => do
     let key := variableKey p.name
     if (known.lookup key).isSome then
-      refuse (.value "script" "CALL" ("a procedure whose parameter " ++ p.name ++ " has the name of a variable of the script or of an earlier parameter") "another name")
+      refuse (.value "script" "CALL" ("a procedure whose parameter " ++ p.name ++ " has the name of an earlier parameter") "another name")
     let t ← spanText sql p.type
     let value := if p.mode = .out then "CAST(NULL AS " ++ t ++ ")" else valueText (some t) e ++ measuredText e
-    let r ← paramPieces sql (key :: hides) ((key, some t) :: known) rest
-    .ok (⟨.declare [p.name] true, "SELECT " ++ value, hides⟩ :: r.1, r.2)
+    let again := kept.contains key
+    let r ← paramPieces sql kept d (if again then hides else key :: hides) ((key, some t) :: known) rest
+    .ok (⟨.declare [if again then givenName d rest.length else p.name] true, "SELECT " ++ value, hides⟩ :: r.1, r.2)
+
+/-- 意味: `paramPieces` が変数 `givenName d` に入れた値を、引数に入れる文。 -/
+def renewedPieces (kept : List String) (d : Nat) (hides : List String) : List (ProcParam × String) → List Piece
+  | [] => []
+  | (p, _) :: rest =>
+    (if kept.contains (variableKey p.name) then [⟨.declare [p.name] true, "SELECT " ++ givenName d rest.length ++ " AS v", hides⟩] else []) ++ renewedPieces kept d hides rest
+
+/-- 意味: 変数 `kept` の値を、`keptName d` の変数に取っておく文。いつも行う。 -/
+def keepPieces (d : Nat) (hides kept : List String) : V (List Piece) :=
+  mapV (fun (x : String × Nat) => (quotedName x.1).map fun q => ⟨.declare [keptName d x.2] true, "SELECT " ++ q, hides.filter (· != x.1)⟩) kept.zipIdx
+
+/-- The column gets a name of its own: a column with a name of Flowtract's is refused (`hidesFlag`).
+
+意味: 変数 `kept` を、取っておいた値で宣言し直す文。いつも行う。 -/
+def restorePieces (d : Nat) (hides kept : List String) : List Piece :=
+  kept.zipIdx.map fun x => ⟨.declare [x.1] true, "SELECT " ++ keptName d x.2 ++ " AS v", hides⟩
 
 /-- 意味: 手続きの引数と、その式の文字列。 -/
 def ProcCall.pairs (c : ProcCall) (sql : String) : V (List (ProcParam × String)) :=
@@ -1338,17 +1416,59 @@ def outsOf (ps : List (ProcParam × String)) : V (List (ProcParam × String)) :=
     | some v => .ok (x.1, v)
     | none => refuse (.value "script" "CALL" ("the argument for " ++ x.1.name) "a variable, because the parameter is OUT or INOUT")) (ps.filter (·.1.mode != .given))
 
-/-- 意味: 手続きの呼び出しの始まり。引数を宣言し、呼び出し側の変数を見えなくする。 -/
+theorem mapV_from {α β : Type} {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ b ∈ m, ∃ a ∈ l, f a = .ok b
+  | [], _, h, _, hb => by cases h; cases hb
+  | x :: xs, m, h, b, hb => by
+    obtain ⟨p, h1, rfl⟩ := map_ok.1 h
+    obtain ⟨h2, h3⟩ := both_ok.1 h1
+    rcases List.mem_cons.1 hb with rfl | hb
+    · exact ⟨x, by simp, h2⟩
+    · obtain ⟨a, ha, h4⟩ := mapV_from h3 b hb
+      exact ⟨a, by simp [ha], h4⟩
+
+theorem mapV_to {α β : Type} {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ a ∈ l, ∃ b ∈ m, f a = .ok b
+  | [], _, _, _, ha => by cases ha
+  | x :: xs, m, h, a, ha => by
+    obtain ⟨p, h1, rfl⟩ := map_ok.1 h
+    obtain ⟨h2, h3⟩ := both_ok.1 h1
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact ⟨p.1, by simp, h2⟩
+    · obtain ⟨b, hb, h4⟩ := mapV_to h3 a ha
+      exact ⟨b, by simp [hb], h4⟩
+
+theorem paramPieces_others {sql : String} {kept : List String} {d : Nat} {n : String} : ∀ {ps : List (ProcParam × String)} {hides : List String}
+    {known : Declared} {r : List Piece × Declared}, paramPieces sql kept d hides known ps = .ok r → (∀ p ∈ ps, n ≠ variableKey p.1.name) → r.2.lookup n = known.lookup n
+  | [], _, _, _, h, _ => by cases h; rfl
+  | (p, e) :: ps, hides, known, r, h, hn => by
+    unfold paramPieces at h
+    dsimp only at h
+    split at h
+    · cases h
+    · obtain ⟨t, -, h⟩ := bind_ok.1 h
+      obtain ⟨r', h2, h⟩ := bind_ok.1 h
+      cases h
+      rw [paramPieces_others h2 fun q hq => hn q (List.mem_cons_of_mem _ hq), List.lookup_cons, beq_eq_false_iff_ne.2 (hn (p, e) (List.mem_cons_self ..))]
+
+/-- **The names of the body.** A parameter, or a variable of the body, can have the name of a variable of the caller, which the CALL leaves as it is. The text of the body is not
+changed: the analyzer decides what a name means, a column before a variable. The value of the caller's variable is kept under a name of Flowtract's own instead, the variable is
+declared anew for the body, and `backPieces` declares it with the kept value. The values of all arguments are computed before that.
+
+意味: 手続きの呼び出しの始まり。引数を宣言し、呼び出し側の変数を見えなくする。同じ名前の変数の値は、その前に取っておく。 -/
 def callPieces (sql : String) (st : Cutting) (c : ProcCall) : V (Piece × List Piece × Cutting) := do
   let ps ← c.pairs sql
   let outs ← outsOf ps
   let _ ← mapV (fun o => st.target "CALL" o.2) outs
   distinctTargets "CALL" (outs.map (·.2))
-  let r ← paramPieces sql st.hides st.known ps
+  let kept := c.kept st.known
+  let d := st.frames.length
+  let r ← paramPieces sql kept d st.hides (st.known.without kept) ps
+  let saves ← keepPieces d st.hides kept
   let texts := ps.filterMap fun x => if x.1.mode = .out then none else (guessText st.texts x.2).map (variableKey x.1.name, ·)
-  .ok (idle, r.1, (⟨r.2, texts, (st.known, st.texts) :: st.frames, false, st.ended⟩ : Cutting).typed r.2)
+  .ok (idle, r.1 ++ saves ++ renewedPieces kept d st.hides ps, (⟨r.2, texts, (st.known, st.texts, kept) :: st.frames, false, st.ended⟩ : Cutting).typed r.2)
 
 /-- 題名: 手続きの呼び出しの始まりを書き直した後の文には、呼び出しの前に宣言されていた変数は、Flowtract が作ったものを除き、どれも見えない
+
+引数と同じ名前の変数については述べない。その名前では、引数が見える。
 
 変数:
 * `sql` — スクリプト
@@ -1357,30 +1477,90 @@ def callPieces (sql : String) (st : Cutting) (c : ProcCall) : V (Piece × List P
 * `r` — 書き直した文と、その後に覚えていること
 * `n` — 変数の名前 -/
 theorem call_hides {sql : String} {st : Cutting} {c : ProcCall} {r : Piece × List Piece × Cutting} (h : callPieces sql st c = .ok r) :
-    ∀ n ∈ st.known.map (·.1), Dynamic.isOwn n = false → n ∈ r.2.2.hides := by
+    ∀ n ∈ st.known.map (·.1), n ∉ c.params.map (variableKey ·.name) → Dynamic.isOwn n = false → n ∈ r.2.2.hides := by
   unfold callPieces at h
+  obtain ⟨ps, h0, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨q, h1, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   cases h
-  intro n hn ho
-  exact List.mem_filter.2 ⟨List.mem_append_left _ hn, by simp [ho]⟩
+  intro n hn hp ho
+  refine List.mem_filter.2 ⟨List.mem_append_left _ (List.mem_filter.2 ⟨hn, ?_⟩), by simp [ho]⟩
+  by_cases hk : n ∈ c.kept st.known
+  · have e : (q.2 : Declared).lookup n = none := by
+      rw [paramPieces_others h1 fun p hq => ?_]
+      · exact Declared.lookup_without hk
+      · obtain ⟨x, hx, e⟩ := mapV_from h0 p hq
+        obtain ⟨_, _, rfl⟩ := map_ok.1 e
+        exact fun e => hp (List.mem_map.2 ⟨x.1, (List.of_mem_zip hx).1, e.symm⟩)
+    show (!((c.kept st.known).contains n && ((q.2 : Declared).lookup n).isSome)) = true
+    simp [e]
+  · show (!((c.kept st.known).contains n && ((q.2 : Declared).lookup n).isSome)) = true
+    simp [hk]
 
 /-- 意味: 呼び出しの前に `known` が宣言されていた手続きの中の変数で、呼び出しとともに終わるもの。引数と、本体が宣言した変数である。 -/
 def Cutting.bodyOnly (st : Cutting) (known : Declared) : List String := (st.known.map (·.1)).filter fun n => (known.lookup n).isNone
 
-/-- 意味: 手続きの呼び出しの終わり。OUT と INOUT の引数の値を、呼び出し側の変数に入れ、手続きの変数を終わらせる。 -/
+/-- 意味: 手続きの呼び出しの終わり。取っておいた値の変数を元に戻し、OUT と INOUT の引数の値を、呼び出し側の変数に入れ、手続きの変数を終わらせる。 -/
 def backPieces (sql : String) (st : Cutting) (c : ProcCall) : V (Piece × List Piece × Cutting) :=
   match st.frames with
   | [] => refuse (.inconsistent "script" "the end of a CALL without its start")
-  | (known, texts) :: frames => do
+  | (known, texts, kept) :: frames => do
     let outs ← outsOf (← c.pairs sql)
-    let before : Cutting := ⟨known.without st.ended, texts, frames, false, st.ended⟩
-    let sets ← mapV (fun (o : ProcParam × String) => do
-      .ok (⟨.set o.2, "SELECT " ++ (← quotedName (variableKey o.1.name)), before.hides⟩ : Piece)) outs
-    .ok (idle, sets, { before.forget (outs.map (·.2)) with ended := st.bodyOnly known ++ st.ended })
+    let ended := st.ended.filter (!(kept.map variableKey).contains ·)
+    let before : Cutting := ⟨known.without ended, texts, frames, false, ended⟩
+    let results ← mapV (fun (o : (ProcParam × String) × Nat) => (quotedName (variableKey o.1.1.name)).map fun q =>
+      (⟨.declare [resultName frames.length o.2] true, "SELECT " ++ q, st.hides⟩ : Piece)) (outs.zipIdx.filter fun o => kept.contains (variableKey o.1.1.name))
+    let sets ← mapV (fun (o : (ProcParam × String) × Nat) => do
+      let value ← (if kept.contains (variableKey o.1.1.name) then .ok (resultName frames.length o.2) else quotedName (variableKey o.1.1.name) : V String)
+      .ok (⟨.set o.1.2, "SELECT " ++ value ++ " AS v", before.hides⟩ : Piece)) outs.zipIdx
+    .ok (idle, results ++ restorePieces frames.length st.hides kept ++ sets, { before.forget (outs.map (·.2)) with ended := st.bodyOnly known ++ ended })
+
+/-- **What the caller had comes back.**
+
+題名: 手続きの引数か本体の変数と同じ名前の変数の値は、呼び出しの始まりに別の変数に取っておき、終わりに、その値で宣言し直す
+
+取っておく変数の名前は Flowtract が作るもので、スクリプトには書けない（`ownNames`）。同じ深さの呼び出しは重ならず、深さの違う呼び出しは別の名前を使う（`keptName`）。
+
+変数:
+* `sql` — スクリプト
+* `st` — 呼び出しの前に覚えていること
+* `st'` — 呼び出しの終わりの前に覚えていること
+* `c` — 手続きの呼び出し
+* `r` — 始まりを書き直した文と、その後に覚えていること
+* `r'` — 終わりを書き直した文と、その後に覚えていること
+* `n` — 変数の名前
+* `i` — その番号
+* `q` — 引用した名前 -/
+theorem call_restores {sql : String} {st st' : Cutting} {c : ProcCall} {r r' : Piece × List Piece × Cutting}
+    (h : callPieces sql st c = .ok r) (h' : backPieces sql st' c = .ok r') (hf : st'.frames = r.2.2.frames) {n : String} (hn : n ∈ st.known.map (·.1))
+    (hc : n ∈ c.names.map variableKey) :
+    ∃ i q, quotedName n = .ok q ∧ (∃ p ∈ r.2.1, p.kind = .declare [keptName st.frames.length i] true ∧ p.sql = "SELECT " ++ q) ∧
+      ∃ p ∈ r'.2.1, p.kind = .declare [n] true ∧ p.sql = "SELECT " ++ keptName st.frames.length i ++ " AS v" := by
+  have hk : n ∈ c.kept st.known := List.mem_filter.2 ⟨List.mem_eraseDups.2 hn, List.contains_iff_mem.2 hc⟩
+  obtain ⟨i, hi, e⟩ := List.getElem_of_mem hk
+  have hz : (n, i) ∈ (c.kept st.known).zipIdx := List.mem_zipIdx_iff_getElem?.2 (by simp [← e, hi])
+  unfold callPieces at h
+  obtain ⟨ps, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨saves, h1, h⟩ := bind_ok.1 h
+  cases h
+  obtain ⟨p, hp, e⟩ := mapV_to h1 _ hz
+  obtain ⟨q, hq, rfl⟩ := map_ok.1 e
+  refine ⟨i, q, hq, ⟨_, List.mem_append_left _ (List.mem_append_right _ hp), rfl, rfl⟩, ?_⟩
+  unfold backPieces at h'
+  rw [hf] at h'
+  obtain ⟨_, _, h'⟩ := bind_ok.1 h'
+  obtain ⟨_, _, h'⟩ := bind_ok.1 h'
+  obtain ⟨_, _, h'⟩ := bind_ok.1 h'
+  obtain ⟨_, _, h'⟩ := bind_ok.1 h'
+  cases h'
+  exact ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨_, hz, rfl⟩)), rfl, rfl⟩
 
 /-! ### All of them -/
 
@@ -1466,6 +1646,13 @@ def Cut.aim? (c : Cut) : Option Aim :=
   | .otherwise k => some (.otherwise (openName k))
   | .skip | .plain _ => none
 
+/-- 意味: 切り出すもの `c` から作った、種類 `k` の文を、条件によらず行うこと。CALL の終わりの宣言と、CALL の始まりの、値を取っておく宣言である。 -/
+def Cut.always (c : Cut) (k : ItemKind) : Bool :=
+  match c.duty, k with
+  | .plain (.back _), .declare .. => true
+  | .plain (.call _), .declare [n] _ => "flowtract_arg_kept_".toList.isPrefixOf n.toList
+  | _, _ => false
+
 /-- The texts one job was joined from. What stands between the texts before and those after is written by Flowtract, and its length is not known here.
 
 意味: 1 つのジョブの文字列をつないだもとの文字列。`before` は、ジョブの始めから順に並ぶもの、`after` は、ジョブの終わりまで順に並ぶもので、どちらも、つないだ後のバイト数と呼び名の組。
@@ -1492,9 +1679,10 @@ def linePlace (w : JobTexts) (sql : String) (p : Nat) : Option String :=
   | some t => (String.fromUTF8? (sql.toUTF8.extract t.1 p)).map fun s =>
     "line " ++ toString (s.toList.countP (· == '\n') + 1) ++ ", column " ++ toString ((s.toList.reverse.takeWhile (· != '\n')).length + 1) ++ " of " ++ t.2
 
-/-- 意味: 書いた文 `p` 1 つを、スクリプトの文にしたもの。もとの文が条件の下にあれば、同じ条件が付く。既定のタイムゾーンを変える文には付かず、文の中に条件が書いてある。 -/
+/-- 意味: 書いた文 `p` 1 つを、スクリプトの文にしたもの。もとの文が条件の下にあれば、同じ条件が付く。既定のタイムゾーンを変える文には付かず、文の中に条件が書いてある。
+呼び出し側の変数の値を取っておく文と、戻す文にも付かない（`Cut.always`）。その値は、呼び出しが行われない経路でも要る。 -/
 def Cut.itemFor (c : Cut) (whole : String) (place : Option String) (p : Piece) : Script.Item :=
-  ⟨p.kind, whole, p.sql, p.hides, if p.kind.setsZone then none else c.gate.map openName, c.aim?, place⟩
+  ⟨p.kind, whole, p.sql, p.hides, if p.kind.setsZone || c.always p.kind then none else c.gate.map openName, c.aim?, place⟩
 
 /-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。どの文の場所も、書かれた文の場所 `place`。 -/
 def Cut.items (c : Cut) (whole : String) (place : Option String) (p : Piece) (ps : List Piece) : List Script.Item :=
@@ -1534,9 +1722,6 @@ def transactions (sql : String) : (inside : Bool) → List Cut → V Unit
       if inside && (c.outsideOnly? sql).isSome then
         refuse (.value "script" "BEGIN TRANSACTION" ((c.outsideOnly? sql).getD "" ++ " between it and COMMIT") "queries, statements that change rows, variables, and CREATE and DROP of temporary tables")
       else transactions sql inside cs
-
-/-- 意味: 文字列を、名前と数はまとめて、記号は 1 文字ずつ、分けたもの。空白と注釈は除く。 -/
-def wordsIn (cs : List Char) : List String := (Lex.solid (Lex.lex cs)).map (String.ofList ·.chars)
 
 /-- 意味: 語の並びが `@@row_count` を読むこと。大文字と小文字は区別しない。 -/
 def readsRowCount : List String → Bool
@@ -1613,7 +1798,7 @@ def Shape.assigns (sql : String) : Shape → List String
   | .close names => names
   | .execute x => x.into
   | .call c => c.params.map (·.name)
-  | .back c => argumentVariables sql c.args
+  | .back c => argumentVariables sql (((c.params.zip c.args).filter (·.1.mode != .given)).map (·.2))
   | .outside _ args _ => argumentVariables sql args
   | _ => []
 
@@ -1627,21 +1812,13 @@ def assignedBy (sql : String) : Control.Prog Part → List String
   | .each _ b r => assignedBy sql b ++ assignedBy sql r
   | .loop _ _ a b r => assignedBy sql a ++ (assignedBy sql b ++ assignedBy sql r)
 
-/-- 意味: 語の並びを、括弧の外の `,` で分けたもの。`depth` は、いま中にいる括弧の数、`cur` は、いまの部分の語（逆順）。 -/
-def splitCommas : (depth : Nat) → (cur : List String) → List String → List (List String)
-  | _, cur, [] => [cur.reverse]
-  | 0, cur, "," :: ws => cur.reverse :: splitCommas 0 [] ws
-  | d, cur, w :: ws =>
-    splitCommas (if ["(", "[", "{"].contains w then d + 1 else if [")", "]", "}"].contains w then d - 1 else d) (w :: cur) ws
+/-- 意味: 手続きの呼び出しの始まりで、本体の変数 `ns` と同じ名前の変数の値を、別の名前（前に `@` を加えたもの）で覚えておくこと。 -/
+def Numbers.enter (e : Numbers) (ns : List String) : Numbers :=
+  e.map fun x => if (ns.map variableKey).contains (String.ofList (x.1.toList.dropWhile (· == '@'))) then ("@" ++ x.1, x.2) else x
 
-/-- 意味: `(e, …)` か `STRUCT(e, …)` と書かれた値の、式ごとの語の並び。ほかの書き方では「なし」。 -/
-def rowParts (ws : List String) : Option (List (List String)) :=
-  let ws := match ws with
-    | w :: "(" :: r => if w.map Char.toUpper = "STRUCT" then "(" :: r else ws
-    | ws => ws
-  match ws with
-  | "(" :: r => if r.getLast? = some ")" then some (splitCommas 0 [] r.dropLast) else none
-  | _ => none
+/-- 意味: 手続きの呼び出しの終わりで、`Numbers.enter` の逆を行うこと。本体の変数の値は、忘れる。 -/
+def Numbers.leave (e : Numbers) (ns : List String) : Numbers :=
+  (e.forget ns).map fun x => if (ns.map variableKey).contains (String.ofList (x.1.toList.dropWhile (· == '@'))) then (String.ofList (x.1.toList.drop 1), x.2) else x
 
 /-- 意味: `SET (n, …) = v` の後に、値の分かる変数。どの式も、代入の前の値 `e` で計算する。式の数が変数の数と違えば、どれも分からない。 -/
 def Numbers.fields (e : Numbers) (names ws : List String) : Numbers :=
@@ -1651,6 +1828,10 @@ def Numbers.fields (e : Numbers) (names ws : List String) : Numbers :=
 
 /-- 意味: 文 1 つの後の、変数の値。 -/
 def Numbers.after (sql : String) (e : Numbers) (s : Shape) : Numbers :=
+  let e := match s with
+    | .call c => e.enter c.names
+    | .back c => e.leave c.names
+    | _ => e
   let rest := e.forget (s.assigns sql)
   match s with
   | .declare names _ (some v) => ((e.amount (wordsAt sql v)).map fun x => (names.map fun n => (variableKey n, x)) ++ rest).getD rest
@@ -2142,16 +2323,6 @@ theorem writtenPieces_all {what : String} {args hides : List String} : ∀ {ts :
     · exact ⟨name, q, h2, h1, _, List.mem_cons_self, rfl, rfl⟩
     · obtain ⟨n, q, a, b, p, hp, c⟩ := writtenPieces_all h3 x hx
       exact ⟨n, q, a, b, p, List.mem_cons_of_mem _ hp, c⟩
-
-theorem mapV_to {α β : Type} {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ a ∈ l, ∃ b ∈ m, f a = .ok b
-  | [], _, _, _, ha => by cases ha
-  | x :: xs, m, h, a, ha => by
-    obtain ⟨p, h1, rfl⟩ := map_ok.1 h
-    obtain ⟨h2, h3⟩ := both_ok.1 h1
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact ⟨p.1, by simp, h2⟩
-    · obtain ⟨b, hb, h4⟩ := mapV_to h3 a ha
-      exact ⟨b, by simp [hb], h4⟩
 
 theorem mapV_same {α β γ : Type} {f : α → V β} {g : β → γ} {k : α → γ} (hf : ∀ a b, f a = .ok b → g b = k a) :
     ∀ {l : List α} {m : List β}, mapV f l = .ok m → m.map g = l.map k
