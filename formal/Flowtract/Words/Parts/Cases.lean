@@ -89,7 +89,13 @@ reading_phrase pcAddsOnly (n : String) (s : Tree.Stage) (w : String) : "ノー�
 reading_phrase pcReadsBack (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどれかの文が、同じノードの文が書いた後のテーブル{w}を読むかどうか"
   note "読んだ行によらない行を加えるだけの文は、数えない。" := Translate.readsBack n s w
 reading_phrase pcAloneText (us : List String) (w : String) : "実行の間にほかの誰もテーブル{w}を書かず、行と値が実行するアカウントから隠されていないという、外部で確認する前提の文（実行するもののすべては成果物から分からない要素：{us}）" := Translate.aloneText us w
-reading_phrase pcConflictText (w : String) : "ほかの要素も書くテーブル{w}の行を変える文が、同時の変更のために失敗しないという、外部で確認する前提の文" := Translate.conflictText w
+reading_phrase pcConflictText (us : List String) (w : String) : "テーブル{w}の行を変える文が、同時の変更のために失敗しないという、外部で確認する前提の文（実行するもののすべては成果物から分からない要素：{us}）" := Translate.conflictText us w
+reading_phrase pcChangesRows (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の前からある行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesRows n s w
+reading_phrase pcMadeByNode (n : Adapter.RawNode) (t : String) : "{n}のクエリの挙げる名前{t}が、同じノードの前の文が作るテーブルかどうか" := Translate.madeByNode n t
+reading_phrase pcCopiedFrom (w : String) : "名前{w}が写しなら、もとのテーブルの名前（ほかの名前なら、そのもの）" := Translate.copiedFrom w
+reading_phrase pcMakesCopy (n : String) (x : Tree.Node) : "ノード{n}の文{x}が、次の文のために行を写し取るだけのものかどうか" := Translate.makesCopy n x
+reading_phrase pcWriterUnclear (x : Adapter.Writer) : "{x}の実行するもののすべては、文字列から分からないかどうか"
+  note "成果物に文が無いもののほか、手続きを呼ぶもの、実行時に文を作るもの、テーブルの名前を変えるもの。" := x.unclear
 reading_phrase pcChangesCopy (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の写しの行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesCopy n s w
 reading_phrase pcOfStatements (s : Tree.Stage) : "{s}が、文の並びかどうか" := Translate.ofStatements s
 reading_phrase pcSaid (d : Translate.Done) : "{d}の前後の文が書くほかのテーブルについて外で確認することが、その記録にある（操作のほかの、文の並びを送るノードについて言う）" := d.Said

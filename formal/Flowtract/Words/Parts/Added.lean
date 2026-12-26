@@ -394,6 +394,9 @@ reading_phrase nwCoverageName (c : RunCoverage) : "範囲{c}の、機械可読�
 reading_phrase nwCoverageText (c : RunCoverage) : "範囲{c}を述べる語句" := Verify.coverageText c
 reading_phrase nwCoverageJson (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を、テーブルが無い実行と在る実行に分けて書いた文書" := Verify.coverageJson c
 reading_phrase nwCoverageLines (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を述べる、報告の行" := Verify.coverageLines c
+reading_noun nwStateAfterWrite : "ノード自身が同じ実行で書いた後の読み取りについての前提に添える文" := Translate.stateAfterWriteText
+reading_phrase nwReadAfterWrite (d : Translate.Delivered) (t : String) : "{d}で、名前{t}が、読むノード自身が同じ実行で入力に書いた後の読み取りを指すかどうか" := Verify.readAfterWrite d t
+reading_phrase nwStateText (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}に添える、いつの行についての前提かを述べる文（入力：{i}）" := Verify.stateText i r
 reading_phrase nwStateTables (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}が対象とするテーブルのうち、内容を持ち越すものと、パイプラインの文が書く入力の一覧（入力：{i}）" note "上流のテーブルも入る。" := Verify.stateTables i r
 reading_phrase nwCoveringJson (a : List (String × Digest)) (x : CoveringRow) : "まとめの行{x}の文書（実行の前の行についての前提：{a}）" := Verify.coveringJson a x
 reading_phrase nwRunsCoveredJson (i : Verify.Input) (r : Report) : "文ごとに、テーブルが無い実行と在る実行について確立している命題を並べた文書（入力：{i}、報告：{r}）" := Verify.runsCoveredJson i r

@@ -122,7 +122,9 @@ theorem onCopies_untouched {ws : List String} (hw : ∀ w ∈ ws, copyName w ∉
 * `T` — 文の前のテーブルの内容
 * `T'` — 写しを作った後のテーブルの内容
 * `c` — 文。写しの名前は読まない
-* `res` — 結果 -/
+* `res` — 結果
+
+述べていないこと: 文の並びの全体について、写しに替えた並び（`onCopies`）が、書かれた並びと同じ結果を許すこと。 -/
 theorem Command.copy_ev {M : Meaning} {w : String} {T T' : Tables} (hw : w ≠ Core.workName) (hn : copyName w ≠ Core.workName) (hc : ∀ r, T w r ↔ T' (copyName w) r) (ho : ∀ n, n ≠ w → n ≠ copyName w → ∀ r, T n r ↔ T' n r)
     {c : Command} (h : c.only (· != copyName w) = true) {res} : Command.Ev M T c res ↔ Command.Ev M T' (c.rename (toCopy w)) res := by
   refine Command.ev_rename (p := (· != copyName w)) (σ := toCopy w) (τ := fun n => if n = copyName w then w else n) ⟨fun n hp r => ?_, by simpa using hn.symm, ite_eq_right hw.symm⟩ (fun n hp => ?_) h

@@ -909,10 +909,12 @@ structure Mentioned where
   names : List String
   payload : ByteArray
 
-/-- 意味: 宣言された依存と照合する名前。前後に文を実行するノードと更新するノードでは、部分が 1 つだけの名前を除く。その名前のテーブルは、
-スクリプトの前の文が作る一時テーブルでしかありえず、作っていなければ、文を読むときに解析器が拒否する（`scriptStep`）。 -/
-def Mentioned.refs (x : Mentioned) : List String :=
-  if queryOnly x.node then x.names else x.names.filter (·.toList.contains '.')
+/-- 意味: 前後に文を実行するノードか更新するノードで、クエリの挙げる名前 `t` が、同じノードの前の文が作るテーブルであること。部分が 1 つだけの名前の一時テーブルと、
+どの実行の種類でも前後の文が作り直してから書くほかのテーブル（`RawNode.beside` にあって、依存先に無いもの）である。作っていなければ、文を読むときに解析器が拒否する（`scriptStep`）。 -/
+def madeByNode (n : RawNode) (t : String) : Bool := !queryOnly n && (!t.toList.contains '.' || (n.beside.contains t && !n.declaredDeps.contains t))
+
+/-- 意味: 宣言された依存と照合する名前。同じノードの前の文が作るテーブル（`madeByNode`）を除く。 -/
+def Mentioned.refs (x : Mentioned) : List String := x.names.filter (!madeByNode x.node ·)
 
 /-- Answers must belong to requests of this run. -/
 def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit := do
@@ -956,7 +958,7 @@ def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode 
 /-- The dependency graph of the project with, for the nodes of the closure, the table
 names the analyzer listed (looked up by the name of the node; a node outside the closure
 was not asked for and has none: the check reads only the closure). A temporary table that the statements
-of a node make is no name of the graph (`Mentioned.refs`). -/
+of a node make, or a table they make anew beside the node's own, is no name of the graph (`Mentioned.refs`). -/
 def graphOf (sha : ByteArray → String) (content : Content) (mentioned : List Mentioned) :
     Dependency.Graph :=
   let refsOf (node : String) : String → List String := fun _ =>

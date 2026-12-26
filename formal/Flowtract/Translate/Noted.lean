@@ -220,12 +220,12 @@ def ofStatements : GoogleSql.Tree.Stage → Bool
 /-- 意味: 読み終えたノード `d` が、前後の文が書くほかのテーブルについて、外部で確認することを、記録に持つこと。操作のほかの、文の並びを送るノードについて言う。
 
 * 1 つ目 — 書いた後の内容を後の文が読むテーブルでは、ほかの誰も書かないこと（`aloneText`）。成果物から実行するもののすべては分からない要素の名前も挙げる
-* 2 つ目 — 前から在るかもしれないまま作り直し、どのスクリプトの後にも残るとは限らないテーブルでは、置き換えられるものであること（`replaceableText`）
-* 3 つ目 — ほかの要素も書くテーブルの行を、INSERT のほかの文で変えるなら、同時の変更のために失敗しないこと（`conflictText`） -/
+* 2 つ目 — 前から在るかもしれないまま CREATE OR REPLACE TABLE で作り直すテーブルでは、置き換えられるものであること（`replaceableText`）
+* 3 つ目 — 文の前からある行を、加えるのとは違うしかたで変えるなら、同時の変更のために失敗しないこと（`conflictText`）。実行するもののすべては分からない要素の名前も挙げる -/
 def Done.Said (d : Done) : Prop := d.raw.kind ≠ .operation → ofStatements d.source = true →
-  (∀ w ∈ d.raw.beside, (readsBack d.raw.name d.source w = true → aloneText d.raw.unseen w ∈ d.notes) ∧
-    (d.replaced.any (·.1 == w) = true → (∀ t ∈ d.leaves, t.name ≠ w) → replaceableText w ∈ d.notes)) ∧
-  ∀ w ∈ d.raw.shared, changesCopy d.raw.name d.source w = true → conflictText w ∈ d.notes
+  ∀ w ∈ d.raw.beside, (readsBack d.raw.name d.source w = true → aloneText d.raw.unseen w ∈ d.notes) ∧
+    (d.replaced.any (·.1 == w) = true → replaceableText w ∈ d.notes) ∧
+    (changesRows d.raw.name d.source w = true → conflictText d.raw.unseen w ∈ d.notes)
 
 theorem scripted_said {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex plain fading scopes d cols ex'}
     (h : scripted sha moved tables x source parts notes ex plain fading scopes = .ok (.done d cols ex')) : d.Said := by
@@ -238,15 +238,12 @@ theorem scripted_said {moved : List String} {tables : List Schema.Table} {x : Me
   · cases h
     have put : ∀ {t}, t ∈ besideNotes x.node source scopes → t ∈ (notes ++ besideNotes x.node source scopes).eraseDups :=
       fun h => List.mem_eraseDups.2 (List.mem_append_right _ h)
-    refine fun _ _ => ⟨fun w hw => ⟨fun hr => put ?_, fun hr hl => put ?_⟩, fun w hw hc => put ?_⟩
+    refine fun _ _ w hw => ⟨fun hr => put ?_, fun hr => put ?_, fun hc => put ?_⟩
     · exact List.mem_append_left _ (List.mem_map.2 ⟨w, List.mem_filter.2 ⟨hw, hr⟩, rfl⟩)
     · refine List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨w, List.mem_filter.2 ⟨hw, ?_⟩, rfl⟩))
       obtain ⟨r, h1, h2⟩ := List.any_eq_true.1 hr
       obtain ⟨s, h3, h4⟩ := List.mem_flatMap.1 h1
-      rw [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, List.all_eq_false]
-      refine ⟨⟨s, h3, List.any_eq_true.2 ⟨r, h4, h2⟩⟩, s, h3, fun h5 => ?_⟩
-      obtain ⟨t, h6, h7⟩ := List.any_eq_true.1 h5
-      exact hl t (List.mem_flatMap.2 ⟨s, h3, h6⟩) (by simpa using h7)
+      exact List.any_eq_true.2 ⟨s, h3, List.any_eq_true.2 ⟨r, h4, h2⟩⟩
     · exact List.mem_append_right _ (List.mem_append_right _ (List.mem_map.2 ⟨w, List.mem_filter.2 ⟨hw, hc⟩, rfl⟩))
 
 theorem operated_holds {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table} {x : Mentioned} {ns outs notes ex fading scopes d cols ex'}

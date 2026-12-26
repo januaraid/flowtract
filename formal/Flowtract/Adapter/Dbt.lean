@@ -3923,7 +3923,7 @@ def notes (m : Json) (inc fr : Option Json) : List String :=
 /-- A hook with `transaction: false` counts as well, although dbt runs it for a materialized view only.
 
 意味: マニフェストの要素 `e` が送る SQL。フックのすべてと `sql_header`。決められないフックは、書かれたままの文字列を持つ。プロジェクトのフック（`on-run-start` など）では、そのコードも持つ。
-プログラムが作るテーブルと、決められないフックのある要素と、対応していない種別のモデルは、何を実行するかが、ここからはすべては分からない。 -/
+プログラムが作るテーブルと、決められないフックのある要素と、対応していない種別か更新の方式（プロジェクトが定めたものなど）のモデルは、何を実行するかが、ここからはすべては分からない。 -/
 def writerOf (ctx : Context) (e : Json) : Writer :=
   let raws := (hooksOf "pre-hook" e ++ hooksOf "post-hook" e).filterMap (·.getStr? "sql")
   let hooks := raws.map fun raw => (raw, hookText (hookNames ctx e) raw)
@@ -3932,7 +3932,8 @@ def writerOf (ctx : Context) (e : Json) : Writer :=
   { name := nameOf "alias" e
     texts := hooks.map (fun h => h.2.getD h.1) ++ (headerOf e).toList ++ if run then (code.or (e.getStr? "raw_code")).toList else []
     hidden := hooks.any (·.2.isNone) || (run && code.isNone) || (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) &&
-      (configOf e).getStr? "materialized" != some "ephemeral") }
+      (configOf e).getStr? "materialized" != some "ephemeral") || (kindOf e == .incremental &&
+      match dbtUpdate ((configOf e).getStr? "incremental_strategy") (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false) }
 
 /-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードも含む。実行されないテストと分析は、送る SQL を持たないので、含まない。 -/
 def writers (ms : List Json) : List Writer :=

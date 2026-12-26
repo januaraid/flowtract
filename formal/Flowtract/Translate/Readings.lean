@@ -2,6 +2,7 @@ import Flowtract.Translate.ReadNames
 import Flowtract.GoogleSql.Tree.Readers
 import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.Script.Apart
+import Flowtract.GoogleSql.Tree.Script.Shared
 
 /-!
 # Flowtract.Translate.Readings — the readers of a pipeline, and the names of their readings
@@ -45,6 +46,18 @@ def writtenTable (n : String) (x : Tree.Node) : String :=
     | _ :: t :: ts => let t := "/".intercalate (t :: ts); if t.startsWith "@" then ":".intercalate ((t.splitOn ":").drop 1) else t
     | _ => n
 
+/-- 意味: 名前 `w` が、ほかの要素も書くテーブルの行を変えるための写し（`GoogleSql.Tree.copyName`）なら、もとのテーブルの名前。ほかの名前なら、そのもの。人には、もとの名前で示す。 -/
+def copiedFrom (w : String) : String :=
+  let mark := (GoogleSql.Tree.copyName "").toList
+  if mark.isSuffixOf w.toList then String.ofList (w.toList.take (w.toList.length - mark.length)) else w
+
+example : copiedFrom (GoogleSql.Tree.copyName "p.log.runs") = "p.log.runs" ∧ copiedFrom "p.log.runs" = "p.log.runs" := by decide +kernel
+
+/-- 意味: ノード `n` の文 `x` が、ほかの要素も書くテーブルの行を変える文のために、その行を写し取るだけのもの。SQL の文としては、次の文と 1 つである。 -/
+def makesCopy (n : String) (x : Tree.Node) : Bool :=
+  let w := writtenTable n x
+  copiedFrom w != w && (namedIn x).contains (copiedFrom w)
+
 /-- 意味: 文 `x` が、テーブル `w` に行を加えるだけのもので、加える行を求めるのに `w` を読まないこと。`own` は、`w` とその版の名前。INSERT の翻訳の形で見る。 -/
 def appends (own : List String) (x : Tree.Node) : Bool :=
   match x.stmt.scan with
@@ -68,7 +81,8 @@ def readsBack (n : String) (s : Tree.Stage) (w : String) : Bool :=
 structure Reading where
   stage : String
   branch : Nat
-  /-- The place among the statements of the case that make a table, from 0; the queries of one SQL statement have one place. -/
+  /-- The place among the statements of the case that make a table, from 0; the queries of one SQL statement have one place, that of a copy it works on
+  included (`makesCopy`). -/
   place : Nat
   node : Tree.Node
   reach : List String
@@ -77,8 +91,9 @@ structure Reading where
 def allReadings (es : Tree.Stages) : List Reading :=
   let vs := viewReach es
   es.flatMap fun e => (e.2.branches e.1).flatMap fun b => 
+    let copies := ((b.2.filter (makesCopy e.1)).map fun x => Tree.statementOf x.name).eraseDups
     let ks := (b.2.map fun x => Tree.statementOf x.name).eraseDups
-    b.2.map fun x => ⟨e.1, b.1, ks.idxOf (Tree.statementOf x.name), x, (x.readsBy (reachOf vs)).eraseDups⟩
+    b.2.map fun x => ⟨e.1, b.1, ((ks.takeWhile (· != Tree.statementOf x.name)).filter (!copies.contains ·)).length, x, (x.readsBy (reachOf vs)).eraseDups⟩
 
 /-- **The word for a node in the name of a reading.** Whoever reads a target that is a view, after the run, has the name of the target: a requirement
 speaks about the rows this reader finds, for a logical view and for a materialized one. The statement that computes a materialized target gets a longer name.
@@ -96,11 +111,12 @@ def wordOf (es : Tree.Stages) (target n : String) : String :=
 def nodeReads (lines : String → Nat → String → List String) (es : Tree.Stages) (target : String) (all : List Reading) (t : String) : List NodeReads :=
   es.filterMap fun e =>
     let r : NodeReads := ⟨wordOf es target e.1, (e.2.branches e.1).map fun b => (caseWord b.1, ((all.filter fun x => x.stage == e.1 && x.branch == b.1 && x.reach.contains t).map fun x =>
-      if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, ""⟩ else
-      let w := writtenTable e.1 x.node
-      let places := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && writtenTable e.1 y.node == w).map (·.place)).eraseDups
+      if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, "", false⟩ else
+      let w := copiedFrom (writtenTable e.1 x.node)
+      let placesOf (w : String) := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && copiedFrom (writtenTable e.1 y.node) == w).map (·.place)).eraseDups
+      let places := placesOf w
       let ls := lines e.1 b.1 w
-      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else ""⟩).eraseDups)⟩
+      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", (placesOf t).any (· < x.place)⟩).eraseDups)⟩
     if r.reads then some r else none
 
 /-- **What may be another content for every statement**: an input, unless it is a version of a table at one fixed moment.
@@ -135,7 +151,7 @@ def namedReaders (inputs : List String) (es : Tree.Stages) (target : String) (lo
 def namesOf (lines : String → Nat → String → List String) (inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
   let es := es.withReader target
   let all := allReadings es
-  inputs.map fun t => if varies inputs t then inputNames t (nodeReads lines es target all t) else ⟨t, [t], [], []⟩
+  inputs.map fun t => if varies inputs t then inputNames t (nodeReads lines es target all t) else ⟨t, [t], [], [], []⟩
 
 /-- 意味: 変換の入力 `t` を読む文を、ノードごとにまとめたもの。対象がビューなら、それを実行の後に読む者も 1 つに数える。 -/
 def inputReaders (lines : String → Nat → String → List String) (es : Tree.Stages) (target t : String) : List NodeReads :=

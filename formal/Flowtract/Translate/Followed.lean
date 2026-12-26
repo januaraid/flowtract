@@ -750,6 +750,8 @@ looked at: those outside the closure, Python models, custom materializations and
 
 ほかの要素も書くテーブルでは、ノードは、書いた内容を後の文で読まない。読むたびに、宣言した列を持つ任意の行が在るとする（`Tree.onCopies`）。
 
+実行するもののすべては分からない要素には、手続きを呼ぶものと、実行時に文を作るものも入る（`Adapter.Writer.unclear`）。
+
 述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文、プログラムの中の文）が無いこと。成果物の要素のすべてが、送る SQL とともに `writers` にあること。
 
 変数:
@@ -766,7 +768,7 @@ theorem step_alone {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
     ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ w ∈ raw.beside,
       (readsBack n.name n.source w = true → ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.writes w = false) ∧
       (∀ x ∈ rep.reading.writers, x.name = n.name → ∀ y ∈ rep.reading.writers, y.name ≠ n.name → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
-      ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.hidden = true → x.name ∈ raw.unseen := by
+      ∀ x ∈ rep.reading.writers, x.name ≠ n.name → x.unclear = true → x.name ∈ raw.unseen := by
   obtain ⟨hd, rep, hr, -, -, -⟩ := step_closure h
   obtain ⟨inv, rep', -, -, hr', hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hd)
   cases hr.symm.trans hr'
@@ -788,7 +790,7 @@ theorem replaceable_toConfirm (w : String) : GoogleSql.Tree.toConfirm (replaceab
   refine GoogleSql.Tree.first_toConfirm (c := 'I') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
   simp only [replaceableText, String.toList_append, List.append_assoc]; rfl
 
-theorem conflict_toConfirm (w : String) : GoogleSql.Tree.toConfirm (conflictText w) = true := by
+theorem conflict_toConfirm (us : List String) (w : String) : GoogleSql.Tree.toConfirm (conflictText us w) = true := by
   refine GoogleSql.Tree.first_toConfirm (c := 'W') ?_ (by decide +kernel) (by decide +kernel) (by decide +kernel)
   simp only [conflictText, String.toList_append, List.append_assoc]; rfl
 
@@ -796,7 +798,7 @@ theorem conflict_toConfirm (w : String) : GoogleSql.Tree.toConfirm (conflictText
 
 題名: 渡された変換では、前後の文が書くほかのテーブルについて外で確認することが、ノードの名前とともに、外部で確認する前提に載っている
 
-どのことを確認するかは `Done.Said` が述べる。書いた内容を後の文が読むテーブルをほかの誰も書かないこと、前から在れば置き換えられるものであること、ほかの要素も書くテーブルの変更が、同時の変更のために失敗しないことである。
+どのことを確認するかは `Done.Said` が述べる。書いた内容を後の文が読むテーブルをほかの誰も書かないこと、前から在れば置き換えられるものであること、行の変更が、同時の変更のために失敗しないことである。
 
 述べていないこと: 操作のノードについては、何も述べない。前後の文が書くほかのテーブルを持つのは、テーブルを作るノードだけである（`Adapter.RawNode.writesBeside`）。
 
@@ -814,11 +816,11 @@ theorem step_said {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
       ∀ e ∈ done, e.Said ∧ ∀ w,
         (aloneText e.raw.unseen w ∈ e.notes → (e.raw.name, aloneText e.raw.unseen w) ∈ d.statementPremises) ∧
         (replaceableText w ∈ e.notes → (e.raw.name, replaceableText w) ∈ d.statementPremises) ∧
-        (conflictText w ∈ e.notes → (e.raw.name, conflictText w) ∈ d.statementPremises) := by
+        (conflictText e.raw.unseen w ∈ e.notes → (e.raw.name, conflictText e.raw.unseen w) ∈ d.statementPremises) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he => ⟨hd.said e he, fun w => ?_⟩⟩
   obtain ⟨_, _, _, hp, _⟩ := hd.read e he
-  exact ⟨fun h => hp _ h (alone_toConfirm _ w), fun h => hp _ h (replaceable_toConfirm w), fun h => hp _ h (conflict_toConfirm w)⟩
+  exact ⟨fun h => hp _ h (alone_toConfirm _ w), fun h => hp _ h (replaceable_toConfirm w), fun h => hp _ h (conflict_toConfirm _ w)⟩
 
 /-- 題名: 渡された変換では、依存閉包のどのノードも、成果物の要素から読み取ったもので、その設定のうち、ツールが文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない
 

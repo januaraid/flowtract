@@ -754,8 +754,8 @@ query whose tables are all known, those of `Translate.nodeStep`: the declared
 dependencies the SQL reads, in their order.
 
 意味: クエリ 1 つの診断。SQL が挙げるテーブルを解析器に聞き、その列がすべて分かれば解析を求め、分から
-なければ、分からないテーブルのすべてを挙げて、字面から分かることだけを答える。前後に文を実行するノードと更新するノードでは、部分が 1 つだけの
-名前は、前の文が作る一時テーブルなので、読むテーブルに入れず（`Translate.Mentioned.refs` と同じ規則）、クエリは文と一緒に調べる
+なければ、分からないテーブルのすべてを挙げて、字面から分かることだけを答える。同じノードの
+前の文が作るテーブルの名前（`Translate.madeByNode`）は、読むテーブルに入れず（`Translate.Mentioned.refs` と同じ規則）、クエリは文と一緒に調べる
 （`diagnoseStatements`）。 -/
 def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode)
     (self : Option Schema.Table) (part : Part) (sql : String) : Progress PartReport :=
@@ -773,7 +773,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
     | none => .done (unanalysed made p.contracts part sql []
         [⟨.matter .toolFailure, some part, .analysis, "the answer of the analyzer is not a list of table names"⟩])
     | some names =>
-      let made := if Translate.queryOnly n then [] else (names.filter (!·.toList.contains '.')).eraseDups
+      let made := (names.filter (Translate.madeByNode n)).eraseDups
       let reads := ((names.filter (!made.contains ·)).map fun r => (p.graph.resolve r).getD r).eraseDups
       let ordered := n.declaredDeps.eraseDups.filter reads.contains ++
         reads.filter (!n.declaredDeps.contains ·)

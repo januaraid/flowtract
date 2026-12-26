@@ -54,7 +54,7 @@ checks it.
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
    must agree (`Dependency.checkClosure`), otherwise 3. A dependency on a Dataform assertion orders the runs only
    and takes no part. A name of one part in the query of a node of several statements is a temporary table that an earlier
-   statement makes; it is left to step 7 (`Mentioned.refs`).
+   statement makes, and a table that the statements around the query make anew before they use it is theirs too; both are left to step 7 (`Mentioned.refs`).
 7. **Each node, in dependency order** (`nodeStep`). The request holds the declared schemas, the outputs of the
    nodes before it, and the declarations made of the contracts (`ask`; a declaration that cannot be made
    is 3, one the analyzer does not take is 4). A statement the analyzer rejects is 4 with its message
@@ -1016,7 +1016,7 @@ def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : S
 def aloneText (unseen : List String) (w : String) : String :=
   "While this node runs, nobody else writes the table " ++ w ++ ": statements of the node read it after the node wrote it, and Flowtract takes it that they find exactly what the node left there. " ++
     "That is about every other writer: another run of this project at the same time, other projects and tools, and manual changes. " ++
-    "In the SQL of the other entries of this project, those outside the closure and the hooks of the project included, no statement was found that writes the table. " ++
+    "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, no statement was found that names the table as the one it writes. " ++
     (if unseen.isEmpty then "" else "Not all that these entries run can be seen in the artifact, so confirm it of each of them: " ++ ", ".intercalate unseen ++ ". ") ++
     "The account that runs the node also sees every row it wrote there with its real values: no row access policy and no data masking of the table hides them from it."
 
@@ -1025,22 +1025,30 @@ def replaceableText (w : String) : String :=
   "If there is something under the name " ++ w ++ " before the run, it is a table, and no view, with the partitioning and the clustering that the first statement replacing it writes. " ++
     "BigQuery refuses to replace a table with one that is partitioned or clustered in another way, and the run fails."
 
-/-- 意味: 前後の文が行を変えるテーブル `w` を、プロジェクトのほかの要素も書くとき、同時の変更のために失敗しないという、外部で確認する前提の文。 -/
-def conflictText (w : String) : String :=
-  "While this node runs, no UPDATE, DELETE or MERGE of it on the table " ++ w ++ " fails because of another change of the table at the same time: other entries of this project write it too, and BigQuery can end a statement with an error " ++
-    "when another one changes the same table meanwhile. Which rows the statement finds is left open: Flowtract takes any rows of the declared columns."
+/-- 意味: 前後の文が行を変えるほかのテーブル `w` について、同時の変更のために失敗しないという、外部で確認する前提の文。`unseen` は、プロジェクトのほかの要素のうち、
+実行するもののすべては成果物から分からないものの名前。 -/
+def conflictText (unseen : List String) (w : String) : String :=
+  "While this node runs, no UPDATE, DELETE or MERGE of it on the table " ++ w ++ " fails because of another change of the table at the same time: BigQuery can end a statement with an error " ++
+    "when another one, of this project, of another project or by hand, changes the same table meanwhile. " ++
+    (if unseen.isEmpty then "" else "Not all that these entries of this project run can be seen in the artifact, so ask it of each of them as well: " ++ ", ".intercalate unseen ++ ". ") ++
+    "Which rows the statement finds is left open: Flowtract takes any rows of the declared columns."
 
 /-- 意味: ノード `n` の処理 `s` に、テーブル `w` の写しの行を、加えるのとは違うしかたで変える文があること。 -/
 def changesCopy (n : String) (s : GoogleSql.Tree.Stage) (w : String) : Bool :=
   let own := GoogleSql.Tree.copyName w :: versionsLeft n s (GoogleSql.Tree.copyName w)
   (s.every n).any fun x => writtenTable n x == GoogleSql.Tree.copyName w && !appends own x && (namedIn x).any own.contains
 
+/-- 意味: ノード `n` の処理 `s` に、テーブル `w` の、文の前からある行を、加えるのとは違うしかたで変える文があること。ほかの要素も書くテーブルでは、写しを変える文を見る。 -/
+def changesRows (n : String) (s : GoogleSql.Tree.Stage) (w : String) : Bool :=
+  let own := w :: versionsLeft n s w
+  changesCopy n s w || (s.every n).any fun x => writtenTable n x == w && !appends own x && (namedIn x).contains w
+
 /-- 意味: ノード `n` の前後の文が書くほかのテーブルについて、外部で確認する前提の文。`source` は、読み終えた処理、`scopes` は、スクリプトの後に見えるもの。
-作り直すテーブルが、どのスクリプトの後にも残るなら、次の実行が求めるものは、残るものと比べる（`splitFault?`）ので、前提にしない。 -/
+作り直すテーブルが、どのスクリプトの後にも残っても、最初の実行の前に手で作られたものや、閉包の外の要素が作ったものがありうるので、前提にする。 -/
 def besideNotes (n : RawNode) (source : GoogleSql.Tree.Stage) (scopes : List GoogleSql.Tree.Scope) : List String :=
   (n.beside.filter fun w => readsBack n.name source w).map (aloneText n.unseen) ++
-    ((n.beside.filter fun w => (scopes.any fun s => s.replaced.any (·.1 == w)) && !scopes.all fun s => s.tables.any (·.name == w)).map replaceableText ++
-      (n.shared.filter fun w => changesCopy n.name source w).map conflictText)
+    ((n.beside.filter fun w => scopes.any fun s => s.replaced.any (·.1 == w)).map replaceableText ++
+      (n.beside.filter fun w => changesRows n.name source w).map (conflictText n.unseen))
 
 /-- 意味: 読み終えたスクリプトのノード。`parts` は、実行の種類ごとの、文から見える宣言と文の並びで、最初のものが作成。列は、作成の
 文のうち、ノードのテーブルを作るものの列である。`plain` と `fading` は、`Done` のもの。`scopes` は、スクリプトの後に見えるもの。 -/
@@ -2407,10 +2415,10 @@ def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
   | some t => some ("whose name matches the wildcard table " ++ t.table ++ ", which the pipeline reads")
   | none =>
   match others.find? fun e => e.raw.beside.contains w && !(e.leavesOpen w && d.leavesOpen w) with
-  | some e => some ("which " ++ e.raw.name ++ " writes too; that is supported for INSERT, UPDATE, DELETE and MERGE, not where one of the nodes makes the table (CREATE OR REPLACE TABLE). Make it once, outside these nodes, and declare it")
+  | some e => some ("which " ++ e.raw.name ++ " writes too; that is supported for INSERT, UPDATE, DELETE and MERGE, not where one of the nodes gives the table a new content (CREATE OR REPLACE TABLE, or a TRUNCATE TABLE that its later statements rely on). Make it once, outside these nodes, and declare it")
   | none =>
   if readsBack d.raw.name d.source w && d.raw.shared.contains w then
-    some "which it makes and reads after that, while another entry of the project writes it too: the rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it"
+    some "which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while another entry of the project writes it too: the rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it"
   else if d.raw.unlike.contains w then
     some "which another entry of the project replaces with another partitioning or clustering: BigQuery refuses to replace a table with one that is partitioned or clustered in another way, so one of the two fails. Write the same PARTITION BY and CLUSTER BY in both"
   else match d.tables.find? (·.table == w) with

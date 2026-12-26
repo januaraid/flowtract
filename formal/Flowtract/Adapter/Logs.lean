@@ -34,6 +34,13 @@ def writingWords : List (List String × Bool) :=
 def writtenAt? (ws : List Word) : Option (String × Bool) :=
   writingWords.findSome? fun k => ((afterWords k.1 ws).bind pathAt).map fun p => (p.1, k.2)
 
+/-- 意味: `writingWords` のほかに、名前の挙がるテーブルの行、列、種類を変えるか、その名前のものを作る文の初めの語。ノード自身の文としては読まず、ほかの要素がそのテーブルを
+書くかを調べるときにだけ見る（`Writer.writes`）。 -/
+def otherWritingWords : List (List String) :=
+  let made := [["view"], ["materialized", "view"], ["external", "table"], ["snapshot", "table"]]
+  [["load", "data", "into"], ["load", "data", "overwrite"], ["alter", "table", "if", "exists"], ["alter", "table"], ["undrop", "table", "if", "not", "exists"], ["undrop", "table"]] ++
+    made.flatMap fun k => [["create", "or", "replace"] ++ k, ["create"] ++ k ++ ["if", "not", "exists"], ["create"] ++ k, ["drop"] ++ k ++ ["if", "exists"], ["drop"] ++ k]
+
 /-- 意味: 文の初めになる場所の、直前の語。`;` と、分岐や繰り返しの本体の始まり。 -/
 def Word.opens (w : Word) : Bool := w == .sign ';' || ["begin", "then", "else", "do", "loop"].any (w.is ·)
 
@@ -41,6 +48,11 @@ def Word.opens (w : Word) : Bool := w == .sign ';' || ["begin", "then", "else", 
 def writtenIn : (start : Bool) → List Word → List (String × Bool)
   | _, [] => []
   | start, w :: ws => (if start then (writtenAt? (w :: ws)).toList else []) ++ writtenIn w.opens ws
+
+/-- 意味: 語の並びの中の、文の初めのそれぞれについて、`f` の答えを、書かれた順に並べたもの。 -/
+def atStarts {α : Type} (f : List Word → List α) : (start : Bool) → List Word → List α
+  | _, [] => []
+  | start, w :: ws => (if start then f (w :: ws) else []) ++ atStarts f w.opens ws
 
 /-- 意味: 名前が `project.dataset.table` の形であること。 -/
 def threeParts (s : String) : Bool := let l := s.toList.splitOnP (· == '.'); l.length == 3 && l.all (!·.isEmpty)
@@ -64,7 +76,14 @@ def RawNode.writesBeside (n : RawNode) : List (String × Bool) :=
 
 /-- 意味: 要素の SQL の文字列に、テーブル `w` を書く文があること。名前は、プロジェクトを省いたものと、大文字と小文字の違うものも、同じとみなす。 -/
 def Writer.writes (x : Writer) (w : String) : Bool :=
-  x.texts.any fun t => (writtenIn true (wordsOf t)).any fun y => GoogleSql.mayName y.1.toLower w.toLower
+  x.texts.any fun t => ((writtenIn true (wordsOf t)).map (·.1) ++
+    atStarts (fun ws => (otherWritingWords.findSome? fun k => (afterWords k ws).bind pathAt).toList.map (·.1)) true (wordsOf t)).any fun y => GoogleSql.mayName y.toLower w.toLower
+
+/-- 意味: 要素の実行するもののすべては、文字列から分からないこと。成果物に文が無いもの（`hidden`）のほか、手続きを呼ぶもの、実行時に文を作るもの、テーブルの名前を変えるもの。 -/
+def Writer.unclear (x : Writer) : Bool :=
+  x.hidden || x.texts.any fun t =>
+    (atStarts (fun ws => if (afterWords ["call"] ws).isSome || (afterWords ["execute", "immediate"] ws).isSome then [()] else []) true (wordsOf t)).length != 0 ||
+      (suffixes (wordsOf t)).any fun ws => (afterWords ["rename", "to"] ws).isSome
 
 /-- 意味: `CREATE OR REPLACE TABLE` の名前の後の語から、列の一覧を除いて、`OPTIONS`、`AS`、文の終わりまでの部分。分割とクラスタ化の句か、LIKE、COPY、CLONE の句である。小文字にそろえる。 -/
 def layoutWords (ws : List Word) : List String :=
@@ -98,6 +117,11 @@ example : let x : Writer := { name := "m", texts := ["create or replace table p.
     x.layouts "p.l.a" = [["partition", "by", "date_trunc", "(", "d", ",", "month", ")"], []] ∧ x.writes "p.l.a" = true ∧ x.writes "p.l.b" = false := by
   decide +kernel
 
+example : let x : Writer := { name := "m", texts := ["LOAD DATA INTO p.l.a FROM FILES (format = 'CSV')", "select 1; create or replace view `p.l.b` as select 1 as x", "ALTER TABLE p.l.c ADD COLUMN x INT64"] }
+    ["p.l.a", "p.l.b", "p.l.c", "p.l.d"].map x.writes = [true, true, true, false] ∧ x.unclear = false ∧
+      ["call p.l.f(1)", "begin execute immediate 'select 1'; end", "alter table p.l.c rename to d"].all fun t => { x with texts := [t] }.unclear := by
+  decide +kernel
+
 /-- 意味: 書くテーブル `t` の名前が、紛らわしくないこと。`taken` は、プロジェクトのノードと、ツールの途中のテーブルと、ツールが読み込むファイルのテーブルの名前、`others` は、
 宣言されたソースと、ほかのノードの書くテーブルの名前。`others` にある名前と同じなら、大文字と小文字まで同じであること。 -/
 def clearName (taken others : List String) (t : String) : Bool :=
@@ -119,7 +143,7 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
       beside := clear.map (·.1), declaredDeps := (x.1.declaredDeps ++ (clear.filter (·.2)).map (·.1)).eraseDups
       shared := (clear.map (·.1)).filter fun w => rest.any (·.writes w)
       unlike := (clear.map (·.1)).filter fun w => (writers.filter fun y => y.name == x.1.name).any fun y => rest.any fun z => (y.layouts w).any fun l => (z.layouts w).any (l != ·)
-      unseen := if clear.isEmpty then [] else ((rest.filter (·.hidden)).map (·.name)).eraseDups }
+      unseen := if clear.isEmpty then [] else ((rest.filter (·.unclear)).map (·.name)).eraseDups }
 
 /-- 意味: `besideNodes` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/
 def besideSources (sources : List String) (nodes : List RawNode) : List String :=
@@ -166,7 +190,7 @@ def RawNode.Looked (writers : List Writer) (n : RawNode) : Prop :=
   ∀ w ∈ n.beside,
     (w ∉ n.shared → ∀ x ∈ writers, x.name ≠ n.name → x.writes w = false) ∧
     (w ∉ n.unlike → ∀ x ∈ writers, x.name = n.name → ∀ y ∈ writers, y.name ≠ n.name → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
-    ∀ x ∈ writers, x.name ≠ n.name → x.hidden = true → x.name ∈ n.unseen
+    ∀ x ∈ writers, x.name ≠ n.name → x.unclear = true → x.name ∈ n.unseen
 
 /-- **Every entry of the artifact was looked at**, also those of which no node is read.
 
