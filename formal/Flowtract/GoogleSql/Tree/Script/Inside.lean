@@ -697,7 +697,9 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
     · exact silent (setOptions_nil h)
     split at h
     · cases h
-    · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+    · split at h
+      · cases h
+      obtain ⟨y, h1, rfl⟩ := map_ok.1 h
       unfold Scope.alterOf at h1
       split at h1
       · split at h1

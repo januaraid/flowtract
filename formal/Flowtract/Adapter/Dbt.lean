@@ -1517,9 +1517,9 @@ def hookProblems (ctx : Context) (key : String) (e : Json) : List (String × Str
       match hookText (hookNames ctx e) raw with
       | none => some ("hook with Jinja whose value is not in the artifact: config." ++ key ++
           " (what is missing is the compiled text of the hook: dbt writes the hook as it stands in the project. Read are {{ this }}, {{ this.schema }} and the like, {{ ref('model') }}, {{ source('source', 'table') }}, for tables the model depends on, "
-          ++ "{{ model.name }} and the like, '{{ invocation_id }}' as a whole string, {{ target.project }}, {{ target.schema }}, {{ target.name }}, if no macro or package of the project is named this, ref or source. Of target only what the artifact shows is read: "
-          ++ "the project and the schema where the project writes a source, a model or a seed without its own, or a model with schema: s is in <target schema>_s; the name if the compile was made with --target; "
-          ++ "call a macro inside config() of the model file, where its text is written into the manifest, or move the statement into the model)", Json.quote raw)
+          ++ "{{ model.name }} and the like, '{{ invocation_id }}' as a whole string, {{ target.project }}, {{ target.schema }}, {{ target.name }}, if no macro or package of the project is named this, ref, source, target, model or invocation_id. Of target only what the artifact shows is read: "
+          ++ "the project and the schema where the project writes a model or a seed without its own, or a model with schema: s is in <target schema>_s; the name if the compile was made with --target; "
+          ++ "call a macro inside config() of the model file, where its text is written into the manifest (post_hook=my_macro(), without quotation marks), or move the statement into the model)", Json.quote raw)
       | some s => if wholeText s then none
           else some ("SQL with an unterminated comment or quotation: config." ++ key, Json.quote raw)
 
@@ -1792,7 +1792,8 @@ def partitionTypeProblems (e : Json) : List (String × String) :=
     else if kv.1 == "range" then if kv.2.same .null || Json.isObj kv.2 then none else bad "a start, an end and an interval"
     else none
 
-/-- 意味: 分割の宣言のうち、読めないものと、dbt か BigQuery がどの実行でも受け付けないもの（`partitionTypeProblems`、`rangeProblem`）。 -/
+/-- 意味: 分割の宣言のうち、読めないものと、dbt か BigQuery がどの実行でも受け付けないもの（`partitionTypeProblems`、`rangeProblem`）。
+常に作り直す増分更新のモデルでも、dbt は、`copy_partitions` に合わない方式なら、作り直す前に止まる。 -/
 def partitionProblems (e : Json) : List (String × String) :=
   if !partitionDeclared e then [] else
   match partitionOf e with
@@ -1804,6 +1805,8 @@ def partitionProblems (e : Json) : List (String × String) :=
       [("config.partition_by of an int64 column without a range of numbers", "")] else []) ++
     (if p.dataType == "int64" then p.range.toList.filterMap fun (a, b, i) => (rangeTextProblem a b i).map fun why =>
       ("config.partition_by.range that BigQuery refuses (" ++ why ++ ")", a ++ ", " ++ b ++ ", " ++ i) else []) ++
+    (if (configOf e).getStr? "materialized" == some "incremental" && alwaysRebuilt e && copiesPartitions e && strategyOf e != some "insert_overwrite" then
+      [("config.partition_by.copy_partitions with a strategy other than insert_overwrite and microbatch: dbt stops, also with full_refresh: true", "true")] else []) ++
     partitionTypeProblems e
 
 /-- 意味: 設定に書かれた文字列の一覧（無いか `null` なら空）。 -/
@@ -2066,12 +2069,6 @@ def expiryProblems (e : Json) : List (String × String) :=
 /-- 意味: 強制される契約の列。どれかの名前か型が決まった形でなければ（`contractTextProblems` が断る）、空。 -/
 def plainContract (e : Json) : List ContractColumn :=
   if (contractOf e).all fun c => nameText c.name && typeText c.dataType then contractOf e else []
-
-/-- BigQuery refuses an unknown type wherever dbt writes it.
-
-意味: dbt が列を比べるかが分からないモデル（`snapshot` と、プログラムがテーブルを作るもの）で、契約に書かれた型だけを解析器に確かめさせるために、解析する文に書き足す設定。 -/
-def typesOnly (e : Json) : List (String × String) :=
-  if (plainContract e).isEmpty then [] else [("dbt_contract_types", contractTypes (plainContract e))]
 
 /-- The expiration of a materialized view with `hours_to_expiration` is a time that dbt computes itself; it is not in this text (`hoursFit` is its rule).
 
@@ -2898,7 +2895,7 @@ def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : 
     expires := if isProgramTable e then expiryOf e else n.expires
     layout := if isProgramTable e then layoutOf e else n.layout
     clauses := if isProgramTable e then (if e.getStr? "language" == some "python" then "" else clausesOf e) else n.clauses
-    options := if isProgramTable e then (if e.getStr? "language" == some "python" then [] else optionsOf e ++ typesOnly e) else n.options
+    options := if isProgramTable e then (if e.getStr? "language" == some "python" then [] else optionsOf e) else n.options
     declaredUnsupported := if isProgramTable e then programReasons ctx inc fr e ++ n.declaredUnsupported else n.declaredUnsupported }
 
 /-- 意味: 要素を読み取ったノードの種別。プログラムが作るテーブルのモデルはテーブル、ほかは `nodeKind`。 -/
@@ -3281,7 +3278,7 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         { query := some q, strategy := (configOf e).getStr? "strategy"
           uniqueKey := DeclaredKey.ofJson ((configOf e).get? "unique_key")
           update := .byStatement, fullRefresh := .never, refresh := none, statement := .snapshot u }
-      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, options := optionsOf e ++ typesOnly e, layout := layoutOf e
+      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, options := optionsOf e, layout := layoutOf e
       declaredUnsupported := snapshotUnsupported ctx inc fr e }
   | code, _ =>
     { name := nameOf "alias" e, kind := .other "snapshot", aliases := [], declaredDeps := (depsOf ctx e).eraseDups
@@ -3375,11 +3372,11 @@ def hookTable (leaf group : String) (e : Json) : Option (String × HookTable) :=
                eventTime := eventField e })
 
 /-- dbt looks a name of a hook or a model up among the macros and packages of the project before its own
-`this`, `ref`, `source` and `config`.
+`this`, `ref`, `source`, `config`, `target`, `model` and `invocation_id`.
 
-意味: マクロ `e` が、フックと本文の中で取って代わる語。マクロかそのパッケージの名前が `this`、`ref`、`source`、`config` のどれかなら、その語。 -/
+意味: マクロ `e` が、フックと本文の中で取って代わる語。マクロかそのパッケージの名前が `this`、`ref`、`source`、`config`、`target`、`model`、`invocation_id` のどれかなら、その語。 -/
 def shadowedBy (e : Json) : List String :=
-  ["this", "ref", "source", "config"].filter fun w => e.getStr? "name" == some w || e.getStr? "package_name" == some w
+  ["this", "ref", "source", "config", "target", "model", "invocation_id"].filter fun w => e.getStr? "name" == some w || e.getStr? "package_name" == some w
 
 /-- 意味: 組み込みでないマクロが、フックの中で取って代わる語の一覧。 -/
 def hookShadowsOf (m : Json) : List String :=
@@ -3464,16 +3461,13 @@ def agreed (xs : List String) : Option String :=
   | [] => none
   | x :: r => if r.all (· == x) then some x else none
 
-/-- The project of the target. dbt gives it to a source whose `database` is not written (`unrendered_database` is null), and, with its own
-`generate_database_name`, to a model or seed without a `database` (a catalog may name another project: such an entry is not used). A project that
-has a macro of that name decides it itself: then the value is a stated premise (`hookWarnings`).
+/-- The project of the target. With its own `generate_database_name`, dbt gives it to a model or seed without a `database` (a catalog may name another project: such an entry is not used). A project that
+has a macro of that name decides it itself. The value is a stated premise (`hookWarnings`). Sources are not used: dbt writes null for `unrendered_database` also where the source names its project with `project:`,
+the other word for `database`.
 
 意味: 成果物に現れる、実行先のプロジェクト。どの現れも同じでなければ「なし」。 -/
 def targetProject (m : Json) : Option String :=
-  agreed ((entries m "sources").filterMap (fun kv => match kv.2.get? "unrendered_database" with
-      | some .null => kv.2.getStr? "database"
-      | _ => none) ++
-    (entries m "nodes").filterMap fun kv =>
+  agreed ((entries m "nodes").filterMap fun kv =>
       let c := configOf kv.2
       if !(kv.2.getStr? "resource_type").any ["model", "seed"].contains || !((c.get? "catalog_name").getD .null).isNull then none
       else match c.get? "database" with
@@ -3481,7 +3475,7 @@ def targetProject (m : Json) : Option String :=
         | _ => none)
 
 /-- The dataset of the target. The built-in `generate_schema_name` gives an entry without a `schema` this one, and an entry with the `schema` s the one named by it,
-an underscore and s. A macro of the project often gives s alone; such an entry shows nothing. Where there is such a macro, the value is a stated premise (`hookWarnings`).
+an underscore and s. A macro of the project often gives s alone; such an entry shows nothing. The value is a stated premise (`hookWarnings`).
 
 意味: 成果物に現れる、実行先のデータセット。どの現れも同じでなければ「なし」。例: `schema: mart` のモデルが `prod_mart` に作られるなら、`prod`。 -/
 def targetSchema (m : Json) : Option String :=
@@ -4185,29 +4179,26 @@ def hookUses (m : Json) : List HookName :=
     let raw := ((h.getStr? "sql").getD "").toList
     ((hookPieces raw.length raw).getD []).filterMap HookPiece.tableName
 
-/-- What a macro of the project may change in the value of a name in a hook is no part of the artifact. The value is read, and that it is this one is stated.
+/-- The values of `target` that hooks use are read from the compile. A run for another target has others, and a macro of the project may decide the names they are read from.
 The warnings belong to no node: the hook of any node may write a table that another one reads.
 
-意味: フックの中の `target`、`model`、`invocation_id` の値について、プロジェクトのマクロのために、外部で確認する事実。スキーマかプロジェクトの名前を決めるマクロがプロジェクトに
-あるときと、同じ名前のマクロかパッケージがあるときに挙げる。 -/
-def hookWarnings (m : Json) : List Warning :=
+意味: フックの中の `target` の値について、読んだ値とともに、外部で確認する事実。`r` は、作成の状態の `run_results.json`。スキーマかプロジェクトの名前を決めるマクロがプロジェクトにあるときは、そのことも述べる。 -/
+def hookWarnings (m : Json) (r : Option Json) : List Warning :=
   let uses := hookUses m
   let foreign := (entries m "macros").filter fun kv => !isBuiltinMacro kv.2
   let decides (key : String) : Bool := foreign.any fun kv => (kv.2.getStr? "name").all fun n => n == key || ("__" ++ key).toList.isSuffixOf n.toList
-  let value (keys : List String) (macroName : String) (v : Option String) : List Warning :=
-    if uses.any (fun u => keys.any fun k => u == .target k) && decides macroName then v.toList.map fun v =>
-      { code := "setting_premise", subject := "hooks: target." ++ (keys.head?.getD "")
-        confirm := "A hook uses this value, which stands in no artifact. It was read as " ++ v ++ ", from the entries of the project that have no value of their own or the one dbt's own rule would give; "
-          ++ "but the project has a macro " ++ macroName ++ " that decides these names. To be confirmed outside Flowtract: target." ++ (keys.head?.getD "") ++ " is " ++ v ++ " in the run." }
+  let value (keys : List String) (origin : String) (macroName : Option String) (v : Option String) : List Warning :=
+    if uses.any (fun u => keys.any fun k => u == .target k) then v.toList.map fun v =>
+      let named := "target." ++ (keys.head?.getD "")
+      { code := "setting_premise", subject := "hooks: " ++ named
+        confirm := "A hook uses " ++ named ++ ", whose value the artifact does not name as such. It was read as " ++ v ++ ", from " ++ origin ++
+          (match macroName.filter decides with
+            | some n => "; the project has a macro " ++ n ++ " that decides these names, so that they can differ from the setting of the target"
+            | none => "") ++ ". To be confirmed outside Flowtract: " ++ named ++ " is " ++ v ++ " in the run, which is made for the same target as the compile." }
     else []
-  let word (w : String) (used : HookName → Bool) : List Warning :=
-    if uses.any used && foreign.any (fun kv => kv.2.getStr? "name" == some w || kv.2.getStr? "package_name" == some w) then
-      [{ code := "setting_premise", subject := "hooks: " ++ w
-         confirm := "A hook uses the word " ++ w ++ ", and a macro or package of the project has this name, which dbt takes first. The hook was read with dbt's own word. To be confirmed outside Flowtract: "
-          ++ "the hook gets dbt's own value; as long as the macro or package has this name, it does not: rename it." }]
-    else []
-  value ["schema", "dataset"] "generate_schema_name" (targetSchema m) ++ value ["project", "database"] "generate_database_name" (targetProject m) ++
-    word "target" (fun | .target _ => true | _ => false) ++ word "model" (fun | .model _ => true | _ => false) ++ word "invocation_id" (· == .run)
+  let entriesOf := "the entries of the project that have no value of their own or the one dbt's own rule would give"
+  value ["schema", "dataset"] entriesOf (some "generate_schema_name") (targetSchema m) ++ value ["project", "database"] entriesOf (some "generate_database_name") (targetProject m) ++
+    value ["name", "target_name"] "the target given to dbt compile" none (targetName r)
 
 /-- 意味: この読み取りの警告。ツールの版が調べた版でないこと、組み込みのマクロに取って代わりうる
 マクロ（`macroWarnings`）、本文が全件更新の指定に依存しうること（`flagWarnings`）、設定が伴う確認する
@@ -4218,7 +4209,7 @@ def warnings (m : Json) (fr rr : Option Json) : List Warning :=
         confirm := "The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (1.12.8). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one." } ]) ++
   macroWarnings m ++
   flagWarnings m fr ++
-  hookWarnings m ++
+  hookWarnings m rr ++
   nodeWarnings m rr
 
 /-- 意味: この読み取りに当てはまる注記。 -/

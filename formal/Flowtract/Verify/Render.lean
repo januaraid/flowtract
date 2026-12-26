@@ -2080,7 +2080,7 @@ def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleS
      else "          cause stated by the author (NOT confirmed): ") ++
       "node " ++ c.node ++ "; " ++ placeText (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
-      "; error: " ++ errorText c.at_.err]
+      "; error: " ++ causeErrorText ((cx.planOf (cx.model i.model) c.node).bind (·.at c.at_.path)) c.at_]
 
 def tableLines (indent : String) (columns : List String) (t : Table) : List String :=
   [indent ++ "columns: " ++ (if columns.isEmpty then "(by position)" else ", ".intercalate columns)] ++

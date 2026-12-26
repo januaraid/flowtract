@@ -172,6 +172,12 @@ theorem acted_ev (hd3 : Apart3 t s b) (ht : t.Sound) {old : String} {on : Expr} 
     rw [only_of (hi i (by rcases List.mem_append.1 hm with h1 | h1 <;> simp [h1])), with_other (hne i (Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _)))]
     exact h.same i hm
 
+/-- 意味: `Scan.settled` を使わない、MERGE の 2 番目の走査。 -/
+theorem actScan_asIs (k : MergeCols) (t : Target) (old : String) (s : Scan) (on : Expr) (cs : List Clause) : actScan .asIs k t old s on cs =
+    (Scan.project (hd (k.row :: k.act :: k.vals)) (k.vals.zip (t.cols.zipIdx.map (valueExpr k cs)))
+      ((joinScan k t old s on).plus [(k.act, actExpr k cs)])).limited .asIs k.next (writesExpr k cs) k.vals t.limits := by
+  simp only [actScan, Scan.asIs, ite_self]
+
 /-- **The second query of a MERGE.**
 
 意味: 結果の行は、結合の結果の行ごとの、当てはまる句の番号と書く値。エラーになりうるのは、ソース、結合の条件、句の条件、新しい値のどれかが
@@ -180,7 +186,7 @@ theorem acts_agree (hP : Helpers M) (hd3 : Apart3 t s b) (ht : t.Sound) {old : S
     (hR : R.Perm (ts.map t.row)) (hT : ∀ r, T old r ↔ r = .ok (R.map store)) {on : Expr} (hon : ∀ i ∈ on.reads, i ∈ t.ids ++ s.head.ids)
     {cs : List Clause} (hc : ClausesOk t s cs) :
     let k := mergeCols b t
-    let N := stmtOf (k.row :: k.act :: k.vals) (actScan k t old s on cs)
+    let N := stmtOf (k.row :: k.act :: k.vals) (actScan .asIs k t old s on cs)
     (∀ rows, Stmt.Ev M T N (.ok rows) ↔ ∃ zs : List Act, JoinOf M (.mk T []) t s on ts (zs.map (·.1)) ∧ (∀ z ∈ zs, z.Is M (.mk T []) cs) ∧
       (∀ z ∈ zs, z.Fits t) ∧ rows.Perm (zs.map (Act.line t))) ∧
     ((∃ e, Stmt.Ev M T N (.error e)) ↔ (∃ e, Scan.Ev M (.mk T []) .empty s (.error e)) ∨
@@ -190,6 +196,9 @@ theorem acts_agree (hP : Helpers M) (hd3 : Apart3 t s b) (ht : t.Sound) {old : S
         (∀ p ∈ ps, Chosen.Ev M (.mk T []) p.1.row (clausesFor p.1.side cs) (.ok p.2)) ∧ ∃ p ∈ ps, ValErr M (.mk T []) cs p.1 p.2) ∨
       ∃ zs : List Act, JoinOf M (.mk T []) t s on ts (zs.map (·.1)) ∧ (∀ z ∈ zs, z.Is M (.mk T []) cs) ∧ ∃ z ∈ zs, ¬ z.Fits t) := by
   intro k N
+  have hN : N = stmtOf (k.row :: k.act :: k.vals) _ := congrArg (stmtOf _) (actScan_asIs k t old s on cs)
+  rw [hN]
+  clear hN N
   let x : Ctx := .mk T []
   let J := joinScan k t old s on
   let ps := k.vals.zip (t.cols.zipIdx.map (valueExpr k cs))
@@ -325,7 +334,7 @@ theorem acts_agree (hP : Helpers M) (hd3 : Apart3 t s b) (ht : t.Sound) {old : S
   constructor
   · intro rows
     rw [stmt_ok]
-    show (∃ us, (∃ l, Scan.Ev M x .empty (P.limited k.next (writesExpr k cs) k.vals t.limits) (.ok l) ∧ _) ∧ _) ↔ _
+    show (∃ us, (∃ l, Scan.Ev M x .empty (P.limited .asIs k.next (writesExpr k cs) k.vals t.limits) (.ok l) ∧ _) ∧ _) ↔ _
     simp only [hlim.1 _ (fun i hi => by show i ∈ (hd (k.row :: k.act :: k.vals)).ids; rw [hka.ids]; exact hi), hP2]
     constructor
     · rintro ⟨us, ⟨_, ⟨zs, h1, h2, rfl⟩, h3, h4⟩, h5⟩
@@ -336,7 +345,7 @@ theorem acts_agree (hP : Helpers M) (hd3 : Apart3 t s b) (ht : t.Sound) {old : S
       obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hr
       exact (hfine (h2 z hz)).2 (h3 z hz)
   · simp only [stmt_err]
-    show (∃ e, Scan.Ev M x .empty (P.limited k.next (writesExpr k cs) k.vals t.limits) (.error e)) ↔ _
+    show (∃ e, Scan.Ev M x .empty (P.limited .asIs k.next (writesExpr k cs) k.vals t.limits) (.error e)) ↔ _
     have hperr : ∀ e, Scan.Ev M x .empty P (.error e) ↔ (Scan.Ev M x .empty J (.error e) ∨ ∃ l, Scan.Ev M x .empty J (.ok l) ∧ ∃ r ∈ l,
         Expr.Ev M x .empty r (actExpr k cs) (.error e)) ∨ ∃ l1, Scan.Ev M x .empty (J.plus [(k.act, actExpr k cs)]) (.ok l1) ∧
           ∃ r1 ∈ l1, Exprs.Ev M x .empty r1 (ps.map (·.2)) (.error e) := fun e => by

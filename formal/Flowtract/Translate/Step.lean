@@ -1930,27 +1930,51 @@ def contractKey? (done : List Done) (d : Done) (k : Adapter.ForeignKey) : Option
           | none => -1
         (none :: e.primaries k.to).findSome? (GoogleSql.Tree.referenceFault? k.to tcols places types)))
 
-/-- 意味: ノードの文が、LIKE、COPY、CLONE で引き継いだと分かる主キーの列を、消すか、名前か型を変えるために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+/-- 意味: ノード `e` が残すテーブル `t` に在ると分かるキーの、名前と列を、実行の種類ごとに並べたもの。強制される契約の外部キーを含む（名前は、空の文字列とする）。 -/
+def Done.bound (e : Done) (t : String) : List (List (Option String × List String)) :=
+  let own := if e.raw.name == t then e.raw.foreign.map fun k => (some "", k.columns) else []
+  if e.keys.isEmpty then [own] else e.keys.map fun ks => GoogleSql.Tree.keyedBy t [] ks ++ own
+
+/-- 意味: ノード `e` が残すテーブル `t` のキーが、どの実行でも、すべて分かること。問い合わせだけを送るテーブルとビューには、契約のもののほかに無い。プログラムが作るなら、分からない。 -/
+def Done.surelyBound (e : Done) (t : String) : Bool :=
+  e.raw.external.isNone && if e.keys.isEmpty || (e.raw.name == t && e.raw.kind.computed) then e.raw.name == t && e.raw.keys.isEmpty else e.keys.all (GoogleSql.Tree.knowsTaken t)
+
+/-- 意味: ノードの文が、LIKE、COPY、CLONE で引き継いだと分かる、主キーか外部キーの列を、消すか、名前か型を変えるために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def movedKey? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => (d.keys.flatMap GoogleSql.Tree.movedTaken).findSome? fun (t, c, source) =>
-    if (done.filter (·.makes source)).any fun e => (e.primaries source).any fun p => ((p.bind id).getD []).any (GoogleSql.Tree.sameColumn c) then
-      some (d.raw.name, "ALTER TABLE", "drops, renames or converts the column " ++ c ++ " of " ++ t ++ ", which is a column of the primary key taken over from " ++ source ++ "; write DROP PRIMARY KEY before")
+  done.findSome? fun d => (d.keys.flatMap GoogleSql.Tree.movedTaken).findSome? fun (t, c, source, absent) =>
+    if (done.filter (·.makes source)).any fun e => (e.bound source).any fun ks => ks.any fun k => !absent.contains k.1 && k.2.any (GoogleSql.Tree.sameColumn c) then
+      some (d.raw.name, "ALTER TABLE", "drops, renames or converts the column " ++ c ++ " of " ++ t ++ ", which is a column of a key taken over from " ++ source ++ "; write DROP PRIMARY KEY or DROP CONSTRAINT before")
     else none
 
-/-- 意味: ノードのキーのために、変換を断る理由（ノード、見出し、文）。文が加える外部キー（`referenceFault?`）、強制される契約の外部キー（`contractKey?`）、引き継いだ主キーの列を変える文（`movedKey?`）を調べる。無ければ「なし」。 -/
+/-- 意味: 名前に書かれたプロジェクトが違うこと。 -/
+def otherProject (a b : String) : Bool := match GoogleSql.Analyzer.nameParts? a, GoogleSql.Analyzer.nameParts? b with
+  | some (p, _), some (q, _) => LetterCase.letterKey p != LetterCase.letterKey q
+  | _, _ => false
+
+/-- 意味: ノードの文が、外部キーの在ると分かるテーブルから、別のプロジェクトに LIKE、COPY、CLONE でテーブルを作るために、変換を断る理由（ノード、見出し、文）。外部キーは、同じプロジェクトのテーブルしか指せない。無ければ「なし」。 -/
+def strandedKey? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => (d.keys.flatMap (GoogleSql.Tree.tookKeys false)).findSome? fun x =>
+    if otherProject x.1 x.2 && ((done.filter (·.makes x.2)).any fun e => (e.bound x.2).any (·.any (·.1.isSome))) then
+      some (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", x.1 ++ " takes over a foreign key of " ++ x.2 ++ ", which is in another project; BigQuery has no foreign key to a table of another project. Write CREATE TABLE with a query instead")
+    else none
+
+/-- 意味: ノードのキーのために、変換を断る理由（ノード、見出し、文）。文が加える外部キー（`referenceFault?`）、強制される契約の外部キー（`contractKey?`）、引き継いだキーの列を変える文（`movedKey?`）、別のプロジェクトへ引き継ぐ外部キー（`strandedKey?`）を調べる。無ければ「なし」。 -/
 def keyFault? (done : List Done) : Option (String × String × String) :=
   (referenceFault? done).or ((done.findSome? fun d =>
     (if d.raw.foreign.length > 64 then some "more than 64 foreign keys" else d.raw.foreign.findSome? (contractKey? done d)).map fun why =>
-      (d.raw.name, "constraint in an enforced contract", why)).or (movedKey? done))
+      (d.raw.name, "constraint in an enforced contract", why)).or ((movedKey? done).or (strandedKey? done)))
 
 /-- 意味: パイプラインのノードが、どの実行でもテーブル `to` に主キーを残すと分かること。 -/
 def keyKept (done : List Done) (to : String) : Bool :=
   (done.filter (·.makes to)).any fun e => let ps := e.primaries to; !ps.isEmpty && ps.all fun p => (p.bind id).isSome
 
-/-- 意味: パイプラインのノードが作るテーブル `t` に、どの実行でも主キーが無いと分かること。 -/
-def keyless (done : List Done) (t : String) : Bool :=
+/-- 意味: パイプラインのノードが作るテーブル `t` のキーが、どの実行でも、すべて分かること。 -/
+def keysSure (done : List Done) (t : String) : Bool :=
   let es := done.filter (·.makes t)
-  !es.isEmpty && es.all fun e => let ps := e.primaries t; !ps.isEmpty && ps.all (· == some none)
+  !es.isEmpty && es.all (·.surelyBound t)
+
+/-- 意味: パイプラインのノードが作るテーブル `t` に、どの実行でも、主キーも外部キーも無いと分かること。 -/
+def keyless (done : List Done) (t : String) : Bool := keysSure done t && (done.filter (·.makes t)).all fun e => (e.bound t).all (·.isEmpty)
 
 /-- 意味: ノード `d` の文から、テーブル `t` の列が見えること。宣言された依存先か、スクリプトが残すテーブルである。 -/
 def Done.sees (d : Done) (t : String) : Bool := d.tables.any (·.table == t) || d.leaves.any (·.name == t)
@@ -1959,7 +1983,7 @@ def Done.sees (d : Done) (t : String) : Bool := d.tables.any (·.table == t) || 
 the statements of a run do not show, so that this is asked here.
 
 意味: キーについての前提。ノードの名前との組。実行の前の内容を持ち越すテーブルに、どれかの実行がキーを残すか、外部キーの指すテーブルがノードから見えないなら、行についての前提を挙げる。外部キーの指すテーブルについては、パイプラインのノードが、どの実行でもその主キーを残すと分かるなら無い。行についての前提も挙げる。
-LIKE、COPY、CLONE で作ったテーブルについては、元に主キーが無いと分かるときのほかは、引き継いだキーの前提を挙げる。 -/
+LIKE、COPY、CLONE で作ったテーブルについては、元に主キーも外部キーも無いと分かるときと、元のキーがどれもスクリプトの文から分かるときのほかは、引き継いだキーの前提を挙げる。 -/
 def keyPremises (done : List Done) : List (String × String) :=
   done.flatMap fun d =>
     -- the foreign keys of a contract that the scripts do not carry (`aroundTables`)
@@ -1970,8 +1994,8 @@ def keyPremises (done : List Done) : List (String × String) :=
       if (!hidden.isEmpty || d.references.any (fun r => !d.sees r.1) ||
         d.source.isUpdate && d.keys.any fun ks => ((GoogleSql.Tree.primaryOf? d.raw.name ks).bind id).isSome || !(GoogleSql.Tree.refersBy d.raw.name [] ks).isEmpty) && !d.notes.contains own then [(d.raw.name, own)] else []) ++
     ((hidden.filter fun k => !keyKept done k.to).map fun k => (d.raw.name, GoogleSql.foreignText ("(" ++ ", ".intercalate k.columns ++ ")") k.to k.refers)) ++
-    (((d.keys.flatMap GoogleSql.Tree.tookKeys).eraseDups.filter fun x => !keyless done x.2).map fun x =>
-      (d.raw.name, GoogleSql.tookText x.1 x.2 (if keyKept done x.2 then [] else (d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups))
+    (((d.keys.flatMap (GoogleSql.Tree.tookKeys true)).eraseDups.filter fun x => !keyless done x.2).map fun x =>
+      (d.raw.name, GoogleSql.tookText x.1 x.2 (otherProject x.1 x.2) (if keysSure done x.2 then [] else (d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups))
 
 /-- 題名: 渡せるノードの並びでは、外部キーの指すテーブルの列は分かっていて、キーの列と数も型も同じであり、それを作るほかのノードのどれについても、その列の主キーが無いとは分かっていない
 

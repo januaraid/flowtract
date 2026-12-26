@@ -15,7 +15,8 @@ is proved about them is in `Tree.Script.Equiv`.
   the row is written and a clause applies to a second row of the join (`severalActs`, in the branch of an IF that is taken), and
   possible where a clause applies and the row has a second row in the join (`severalRows`, in a branch that is never taken: an engine
   may evaluate a subquery there, `Expr.Ev.early`).
-* A value that does not fit its column makes a call of `ERROR` fail (`Scan.limited`).
+* A value that does not fit its column makes a call of `ERROR` fail (`Scan.limited`). The limits are applied to the rows that are written and to no
+  other (`Scan.settled`).
 
 The queries use only forms whose meaning is fixed (IF, CASE, subqueries), and ROW_NUMBER, IS NULL, LENGTH and `>` (`Plain`).
 -/
@@ -66,7 +67,10 @@ def Scan.plus (s : Scan) (cs : List (Col × Expr)) : Scan := .project (hd (s.hea
 def unionOf (cs : List Col) (is : List (Scan × List Col)) : Scan := .setOp ⟨cs, false, []⟩ "UNION_ALL" is
 
 /-- 意味: `ERROR` に渡す、列の制限に合わない値についての文。 -/
-def unfit : Expr := .lit (.simple "STRING") (.string "a value does not fit the column it is written to: NULL where NOT NULL is demanded, or a value that is too long") false 0
+abbrev unfitText : String := "a value does not fit the column it is written to: NULL where NOT NULL is demanded, or a value that is too long"
+
+/-- 意味: その文を値とする式。 -/
+def unfit : Expr := .lit (.simple "STRING") (.string unfitText) false 0
 
 /-- **A value that fails exactly where `bad` is TRUE**: a call of `ERROR`, and no subquery. Such a row is certain to fail, and a failure inside a subquery
 would be one that is only possible.
@@ -86,12 +90,61 @@ def misfit : List (Col × Limit) → Expr
     let rest := tooLong c (misfit cs) l.length
     if l.required then ifE boolT (.call (fn "GoogleSQL:$is_null") boolT [at_ c]) yes rest else rest
 
+/-! ### Rows that are there -/
+
+/-- The columns that every row of the result has, as far as the form of the scan says so. `W`: the names of WITH, each with the number of
+its columns. A scan the analyzer writes gives all its columns; a tree that does not may give fewer.
+
+意味: 走査の結果のどの行にも値があると、走査の形から分かる列の番号。`W` は、見えている WITH の名前と、その列の数。 -/
+def Scan.gives (W : List (String × Nat)) : Scan → List ColId
+  | .singleRow _ | .pivot .. | .unpivot .. => []
+  | .table h _ _ is => if (h.at is).length = h.ids.length then h.ids else []
+  | .filter h i _ | .orderBy h i _ | .limit h i _ _ | .sample h i _ _ _ => h.ids.filter (· ∈ i.gives W)
+  | .project h cs i => h.ids.filter (· ∈ cs.map (·.1.id) ++ i.gives W)
+  | .join h _ l r _ _ => h.ids.filter (· ∈ l.gives W ++ r.gives W)
+  | .aggregate h _ ks as => h.ids.filter (· ∈ ks.map (·.1.id) ++ as.map (·.1.id))
+  | .grouping h _ _ _ _ _ b => h.ids.filter (· ∈ b.gives W)
+  | .keyed h _ b => h.ids.filter (· ∈ b.gives W)
+  | .analytic h i _ => h.ids.filter (· ∈ i.gives W)
+  | .setOp h _ is => if is.all fun i => (Tree.kept i.2).length = h.ids.length then h.ids else []
+  | .array h (some i) _ _ _ _ _ => h.ids.filter (· ∈ i.gives W)
+  | .array _ none .. => []
+  | .withs h es q => h.ids.filter (· ∈ q.gives (es.foldl (fun W e => (e.1, e.2.head.ids.length) :: W) W))
+  | .withRef h n => if W.lookup n = some h.ids.length then h.ids else []
+  | .recursive h b st => if (b ++ st).all fun i => (Tree.kept i.2).length = h.ids.length then h.ids else []
+  | .recursiveRef h => if (h.at (List.range h.all.length)).length = h.ids.length then h.ids else []
+  | .tvf h _ _ _ _ _ is _ => if is.length = h.ids.length then h.ids else []
+
+/-- 意味: 列の並びから、前に同じ番号のある列を除いたもの。 -/
+def singled : List Col → List Col
+  | [] => []
+  | c :: cs => c :: (singled cs).filter (·.id ≠ c.id)
+
+/-- 意味: 行の無い走査。 -/
+def noRows (cs : List Col) : Scan :=
+  .filter (hd cs) (.project (hd cs) (cs.map fun c => (c, nullOf c)) (.singleRow (hd []))) no
+
+/-- **Expressions above this scan meet the rows of its result only.** A limit of a column speaks about the rows that are written, and a row the query
+does not yield is never written. An engine may compute an expression of a query on a row that a condition drops later; what is written to a table
+is no such expression. The form for this is one that exists: a recursion whose recursive part yields nothing. It gives the rows of its base, and
+the results of a recursion are computed as they stand (`Core.Rel.passes`).
+
+意味: 走査 `s` の結果の行を、列 `is` だけ持つものにして渡す走査。上の式は、結果に無い行（後の条件が落とす行など）では計算されない。
+`s` のどの行にも `is` の値があると分からなければ、`s` のまま。 -/
+def Scan.settled (s : Scan) (is : List ColId) : Scan :=
+  let cs := singled (s.head.cols.filter (·.id ∈ is))
+  if cs ≠ [] ∧ ∀ i ∈ is, i ∈ s.gives [] then .recursive ⟨cs, false, []⟩ [(s, cs)] [(noRows cs, cs)] else s
+
+/-- 意味: 走査を、そのまま使うこと。`Scan.settled` を使わない形を述べるための名前。 -/
+def Scan.asIs (s : Scan) (_ : List ColId) : Scan := s
+
 /-- 意味: 走査 `s` の行のうち、`when_` が TRUE で、列 `vs` の値が制限に合わないものがあれば、実行時エラーになる走査。行は変えない。
-制限が無ければ、`s` のまま。 -/
-def Scan.limited (s : Scan) (b : ColId) (when_ : Expr) (vs : List Col) (ls : List Limit) : Scan :=
+制限が無ければ、`s` のまま。`f` は、`s` の結果の行だけを調べるようにする形（`Scan.settled`）か、`s` をそのまま使う形（`Scan.asIs`）。 -/
+def Scan.limited (f : Scan → List ColId → Scan) (s : Scan) (b : ColId) (when_ : Expr) (vs : List Col) (ls : List Limit) : Scan :=
   if ls.all (· = {}) then s else
     let bad := new b "bad" boolT
-    (s.plus [(bad, ifE boolT when_ (misfit (vs.zip ls)) no)]).plus [(new (b + 1) "guard" intT, failIf bad)]
+    let e := ifE boolT when_ (misfit (vs.zip ls)) no
+    ((f s (e.reads ++ s.head.ids)).plus [(bad, e)]).plus [(new (b + 1) "guard" intT, failIf bad)]
 
 /-- 意味: 列の並びと同じ名前と型の、新しい列。 -/
 def fresh (b : ColId) (cs : List Col) : List Col := cs.zipIdx.map fun c => new (b + c.2) c.1.name c.1.type
@@ -101,11 +154,32 @@ def stmtOf (cs : List Col) (s : Scan) : Stmt := { output := cs.map fun c => (c.n
 
 /-! ## The statements -/
 
-/-- 意味: INSERT の後の行を計算する走査。 -/
-def insertScan (b : ColId) (t : Target) (src : List (Scan × List Expr)) : Scan :=
+/-- 意味: 式が、いまの行の列か定数であること。 -/
+def Expr.asRead : Expr → Bool
+  | .col .. | .lit .. => true
+  | _ => false
+
+/-- **Only the store computes something.** The digits of a column and the limits inside of it are applied by a function in the expression that is
+written (`Limit.rounded`). Where its argument is a column or a constant, that function is all there is to compute, and it belongs to the
+store. Where the author computes the value, the expression is one of the query.
+
+意味: 制限 `l` の列に書く式 `e` が、列か定数、または、それに制限を当てはめたものであること。 -/
+def Limit.direct (l : Limit) (e : Expr) : Bool :=
+  e.asRead || (l.inside.isSome || l.digits.isSome) && match e with
+    | .call _ _ (a :: ps) => ps.all (·.asRead) && (a.asRead || l.inside.isNone && l.even = some true && match a with
+      | .call _ _ as => as.all (·.asRead)
+      | _ => false)
+    | _ => false
+
+/-- 意味: 列に書く式の並び `es` のうち、計算するのは列の桁数か、列の中の制限を当てはめることだけで、それをする列があること。 -/
+def Target.stores (t : Target) (es : List Expr) : Bool :=
+  t.limits.any (fun l => l.inside.isSome || l.digits.isSome) && es.zipIdx.all fun e => ((t.limits[e.2]?).getD {}).direct e.1
+
+/-- 意味: INSERT の後の行を計算する走査。`f` は、列の制限を、書く行だけに当てはめる形（`Scan.settled`）か、そうしない形。 -/
+def insertScan (f : Scan → List ColId → Scan) (b : ColId) (t : Target) (src : List (Scan × List Expr)) : Scan :=
   let vs := fresh b t.cols
   unionOf t.cols [(t.scan, t.cols),
-    ((unionOf vs (src.map fun s => (.project (hd vs) (vs.zip s.2) s.1, vs))).limited (b + vs.length) yes vs t.limits, vs)]
+    ((unionOf vs (src.map fun s => (.project (hd vs) (vs.zip s.2) (if t.stores s.2 then f s.1 (Expr.readsAll s.2) else s.1), vs))).limited f (b + vs.length) yes vs t.limits, vs)]
 
 /-- 意味: UPDATE の後の、列の値の式。`v` は条件の値の列。 -/
 def setExpr (v : Col) (c : Col × Option Expr) : Expr := match c.2 with
@@ -113,19 +187,15 @@ def setExpr (v : Col) (c : Col × Option Expr) : Expr := match c.2 with
   | none => at_ c.1
 
 /-- 意味: UPDATE の後の行を計算する走査。 -/
-def updateScan (b : ColId) (t : Target) (c : Expr) (sets : List (Option Expr)) : Scan :=
+def updateScan (f : Scan → List ColId → Scan) (b : ColId) (t : Target) (c : Expr) (sets : List (Option Expr)) : Scan :=
   let v := new b "holds" boolT
   let vs := fresh (b + 1) t.cols
-  (Scan.project (hd (v :: vs)) (vs.zip ((t.cols.zip sets).map (setExpr v))) (t.scan.plus [(v, c)])).limited (b + 1 + vs.length) (at_ v) vs t.limits
+  (Scan.project (hd (v :: vs)) (vs.zip ((t.cols.zip sets).map (setExpr v))) (t.scan.plus [(v, c)])).limited f (b + 1 + vs.length) (at_ v) vs t.limits
 
 /-- 意味: DELETE の後の行を計算する走査。 -/
 def deleteScan (b : ColId) (t : Target) (c : Expr) : Scan :=
   let v := new b "holds" boolT
   .filter (hd t.cols) (t.scan.plus [(v, c)]) (ifE boolT (at_ v) no yes)
-
-/-- 意味: 行の無い走査。 -/
-def noRows (cs : List Col) : Scan :=
-  .filter (hd cs) (.project (hd cs) (cs.map fun c => (c, nullOf c)) (.singleRow (hd []))) no
 
 /-! ### MERGE -/
 
@@ -186,9 +256,11 @@ def actExpr (k : MergeCols) (cs : List Clause) : Expr :=
 def writesExpr (k : MergeCols) (cs : List Clause) : Expr := caseE boolT (at_ k.act) ((writers cs).map fun w => (num w.1, yes)) no
 
 /-- 意味: 結合の結果の行ごとの、当てはまる句の番号と、新しい値。書く値が列の制限に合わなければ、実行時エラー。 -/
-def actScan (k : MergeCols) (t : Target) (old : String) (src : Scan) (on : Expr) (cs : List Clause) : Scan :=
-  Scan.limited (.project (hd (k.row :: k.act :: k.vals)) (k.vals.zip (t.cols.zipIdx.map (valueExpr k cs)))
-    ((joinScan k t old src on).plus [(k.act, actExpr k cs)])) k.next (writesExpr k cs) k.vals t.limits
+def actScan (f : Scan → List ColId → Scan) (k : MergeCols) (t : Target) (old : String) (src : Scan) (on : Expr) (cs : List Clause) : Scan :=
+  let vs := t.cols.zipIdx.map (valueExpr k cs)
+  let j := (joinScan k t old src on).plus [(k.act, actExpr k cs)]
+  Scan.limited f (.project (hd (k.row :: k.act :: k.vals)) (k.vals.zip vs)
+    (if (writers cs).all (t.stores ·.2) then f j (k.row.id :: k.act.id :: Expr.readsAll vs) else j)) k.next (writesExpr k cs) k.vals t.limits
 
 /-- 意味: どの句も変えないテーブルの行。 -/
 def keptScan (k : MergeCols) (t : Target) (old acts : String) : Scan :=
@@ -259,8 +331,8 @@ def Dml.sound (t : Target) : Dml → Bool
 def Dml.nodes (next : String) (t : Target) (d : Dml) : List Node :=
   let b := above (d.ids t)
   match d with
-  | .insert src => [⟨next, false, stmtOf t.cols (insertScan b t src), none⟩]
-  | .update c sets => [⟨next, false, ⟨(t.cols.zip (fresh (b + 1) t.cols)).map fun c => (c.1.name, c.2), updateScan b t c sets, false⟩, none⟩]
+  | .insert src => [⟨next, false, stmtOf t.cols (insertScan Scan.settled b t src), none⟩]
+  | .update c sets => [⟨next, false, ⟨(t.cols.zip (fresh (b + 1) t.cols)).map fun c => (c.1.name, c.2), updateScan Scan.settled b t c sets, false⟩, none⟩]
   | .delete c => [⟨next, false, stmtOf t.cols (deleteScan b t c), none⟩]
   | .truncate => [⟨next, false, stmtOf t.cols (noRows t.cols), none⟩]
   | .merge s on cs =>
@@ -268,7 +340,7 @@ def Dml.nodes (next : String) (t : Target) (d : Dml) : List Node :=
     let old := next ++ "#old"
     let acts := next ++ "#acts"
     [⟨old, false, stmtOf (t.cols ++ [k.row]) (numberScan k t), none⟩,
-      ⟨acts, false, stmtOf (k.row :: k.act :: k.vals) (actScan k t old s on cs), none⟩,
+      ⟨acts, false, stmtOf (k.row :: k.act :: k.vals) (actScan Scan.settled k t old s on cs), none⟩,
       ⟨next, false, stmtOf t.cols (mergeScan k t old acts cs), none⟩]
 
 end Flowtract.GoogleSql.Tree

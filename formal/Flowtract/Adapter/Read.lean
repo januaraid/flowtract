@@ -260,7 +260,7 @@ def AdapterError.describe : AdapterError → String
   | .missingIncrementalDeclaration n =>
     "incremental node " ++ n ++ " has no declaration of its update"
   | .missingIncrementalQuery n =>
-    "incremental node " ++ n ++ " has no compiled incremental query (for dbt: the compile result given with --compiled-incremental has no compiled code for this node)"
+    "incremental node " ++ n ++ " has no compiled incremental query (for dbt: the compile result given with --compiled-incremental has no compiled code for this node; for Dataform: the table has no incrementalQuery, and Dataform would send query in its place, which Flowtract does not supply)"
   | .incrementalOnOtherKind n =>
     "node " ++ n ++ " is not incremental but has a declaration of an incremental update"
   | .noDependencyOrder stuck =>

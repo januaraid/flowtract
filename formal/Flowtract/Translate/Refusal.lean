@@ -55,7 +55,7 @@ def DependenciesReached (sha : ByteArray → String) (i : StepInput) (g : Depend
 def namesAnswer (ds : Descriptors) (responses : List Response)
     (x : (RawNode × String) × Request) :
     M (RawNode × String × Request × Option (List String × ByteArray)) := do
-  match ← answerOf ds responses x.1.1.name x.2 with
+  match ← answerOf ds responses x.1.1.name x.2 (alonePlaces x.1.1 x.1.2) with
   | none => pure (x.1.1, x.1.2, x.2, none)
   | some (m, payload) =>
     match GoogleSql.Analyzer.tableNames? m with
@@ -358,12 +358,12 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
     ⟨f, ds, mentioned, g, pre, x, post, p, h1, h2, h3, rfl, h4, h5, h6, rfl, hq⟩
   · have hx : namesAnswer ds i.responses ((n, sql), r) = stopUnsupported n.name
         (rejectedFeature (payloadText payload))
-        (payloadText payload) := by
+        (alonePlaces n sql (payloadText payload)) := by
       simp only [namesAnswer, answerOf_rejected hf ha]; rfl
     have hm := mapM_first_error (namesAnswer ds i.responses) ((n, sql), r) post _ hx pre h6
     have hA : roundA ds i.responses f.static.sqls asked = stopUnsupported n.name
         (rejectedFeature (payloadText payload))
-        (payloadText payload) := by
+        (alonePlaces n sql (payloadText payload)) := by
       have : roundA ds i.responses f.static.sqls asked =
           ((f.static.sqls.zip asked).mapM (namesAnswer ds i.responses) >>= fun namesAnswers => do
             let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
@@ -373,7 +373,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
       rw [this, h5, hm]; rfl
     have hp : prepared sha ds i.responses f = stopUnsupported n.name
         (rejectedFeature (payloadText payload))
-        (payloadText payload) := by
+        (alonePlaces n sql (payloadText payload)) := by
       simp only [prepared, h3, h4, hA, ok_bind, stopUnsupported, error_bind]
     exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
   · have hB : nodeStep sha ds i.responses f g p x =

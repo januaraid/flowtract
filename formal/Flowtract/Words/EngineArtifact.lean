@@ -129,7 +129,7 @@ reading_phrase dbtBatchedQuery (c : Adapter.Dbt.Context) (e : Adapter.Json) (cod
 reading_phrase dbtBatchedQueryFn (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}のコンパイル済みコードに、バッチの期間の条件を付ける関数（文脈は{c}、microbatch でなければ何も付けない）" := Adapter.Dbt.batchedQuery c e
 reading_phrase dbtBatchProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}について、期間の条件を付けられない理由の一覧（文脈は{c}）" := Adapter.Dbt.batchProblems c e
 reading_phrase hexNumber (cs : List Char) : "文字の並び{cs}が 16 進法で表す数（読めなければ値なし）" := hexOf? cs
-reading_phrase dbtShadowedBy (e : Adapter.Json) : "マクロ{e}が、フックと本文の中で取って代わる語（this、ref、source、config のうち）の一覧" := Adapter.Dbt.shadowedBy e
+reading_phrase dbtShadowedBy (e : Adapter.Json) : "マクロ{e}が、フックと本文の中で取って代わる語（this、ref、source、config、target、model、invocation_id のうち）の一覧" := Adapter.Dbt.shadowedBy e
 reading_phrase dbtRelationOf (e : Adapter.Json) : "dbt のモデル{e}のテーブルの名前（SQL に書く形）" := Adapter.Dbt.relationOf e
 reading_phrase dbtOverwriteProblems (e : Adapter.Json) : "dbt のモデル{e}の、分割を置き換える文を、絞り込みの無い文として BigQuery が拒む理由の一覧" := Adapter.Dbt.overwriteProblems e
 reading_phrase dbtSettingProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものと、BigQuery が拒む更新の一覧（文脈は{c}）" := Adapter.Dbt.settingProblems c e
