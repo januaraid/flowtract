@@ -166,9 +166,11 @@ theorem commands_forms {s : Scope} {place : Option String} {joined : List (Col �
     · exact setOptions_forms
     · split
       · exact forms_notCovered
-      · intro r h
-        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-        exact alterOf_forms b h1
+      · split
+        · exact forms_notCovered
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact alterOf_forms b h1
   case h_14 => exact setOptions_forms
   all_goals
     forms

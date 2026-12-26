@@ -1225,12 +1225,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         if allNamed then
           return failed p.shape "the identification of the requirement system could not be computed"
         else pure "unavailable"
-    let base ← try pure (Except.ok (← Kernel.base l)) catch e => pure (Except.error (toString e))
-    let base ← match base with
-      | .ok b => pure b
-      | .error e =>
-        return failed p.shape ("the modules of the Lean distribution could not be loaded for the re-check: " ++
-          (← loadingSaid e) ++ loadingAdvice)
+    let some base := l.base
+      | return failed p.shape "the modules of the Lean distribution were not loaded for the re-check"
     -- the certificates of the model term and of the reading, then the facts about the theorems
     let checked ← try
         pure (Except.ok (← Facts.facts l base r.tables terms (schemasConst, declared) systemsConst systems s

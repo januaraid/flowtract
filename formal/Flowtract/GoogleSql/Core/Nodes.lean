@@ -15,9 +15,6 @@ namespace Flowtract.GoogleSql.Core
 
 /-! ## What can be stored and what cannot fail, from the form alone -/
 
-/-- 意味: どの値も書き込める型の列であること。書き込みに失敗しうるのは、NULL の要素を持つ配列だけである。 -/
-def SqlType.alwaysStored (t : SqlType) : Bool := t.storedAsIs || match t with | .float64 => true | _ => false
-
 theorem Row.write_always : ∀ {ts : List SqlType}, ts.all SqlType.alwaysStored = true → ∀ r : Row, r.write ts ≠ none
   | _, _, [] => by unfold Row.write Datum.writeFields; exact nofun
   | [], _, _ :: _ => by unfold Row.write Datum.writeFields; exact nofun

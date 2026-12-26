@@ -530,7 +530,7 @@ theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {
     exact ⟨k.hidden, k.after.imp id fun h => (h.known _ _).note _ _⟩
   · exact (pieces_stay (fun p e => hb ⟨p, e⟩) h hg ho).ends
 
-theorem unseen_items {c : Cut} {whole : String} {place : Option String} {p : Piece} {ps : List Piece} {st : Cutting} (h : EndsGone n (p :: ps) st)
+theorem unseen_items {c : Cut} {whole : String} {place : Option Spot} {p : Piece} {ps : List Piece} {st : Cutting} (h : EndsGone n (p :: ps) st)
     {its : List Script.Item} (hi : st.Gone n → Unseen n its) : Unseen n (c.items whole place p ps ++ its) := by
   have key : ∀ {f : Piece → Script.Item} (_ : ∀ q, (f q).kind = q.kind ∧ (f q).hides = q.hides) {ps : List Piece}, UnseenIn n ps →
       ((∃ q ∈ ps, q.kind.declares n = true) ∨ Unseen n its) → Unseen n (ps.map f ++ its) := by

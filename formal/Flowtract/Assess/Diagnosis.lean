@@ -290,6 +290,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .types _ => .matter .typeOperation
   | .arguments .. | .ordered _ => .matter .contractMismatch
   | .tooLarge .. => .matter .size
+  | .enforced _ => .matter .outputColumn
   | .inconsistent .. => .matter .toolFailure
 
 /-- 意味: 断った理由が何についてのものか。シグネチャの選択肢についての理由は、その選択肢の名前では優先順位を付けられないので、文 `m` の
@@ -486,11 +487,11 @@ def NodeReport.underContract (r : NodeReport) : List Feature := (r.parts.flatMap
 /-! ## One query -/
 
 /-- 意味: 要求への答えを、`translate` と同じ規則（`Translate.answerOf`）で読む。 -/
-def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Analyzer.Entry) :
+def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Analyzer.Entry) (say : String → String := fun s => s) :
     M (Option (Proto.Msg × ByteArray)) :=
   match pool[id]? with
   | none => .ok none
-  | some reply => Translate.answerOf p.descriptors [⟨id, reply⟩] node ⟨id, entry, ByteArray.empty⟩
+  | some reply => Translate.answerOf p.descriptors [⟨id, reply⟩] node ⟨id, entry, ByteArray.empty⟩ say
 
 /-- Whether the product has no rule for a feature that was found in the words of a query. The
 answer comes from the rules themselves: a scan and an expression of that kind are given to
@@ -618,13 +619,13 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
       else []
   | s => [ofStop (some part) s]
 
-/-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` のすべてで、ここで加える
+/-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` と `Tree.dbtReasons` のすべてで、ここで加える
 判断は無い。文の全体を調べられなかったときは、それも妨げとする。 -/
-def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (m : Proto.Msg) : List Obstacle :=
-  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)
+def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (whole : Proto.Msg) : List Obstacle :=
+  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery whole)
   let found := (Walk.reasons D sql m).flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some part, basis, e.describe⟩ : Obstacle)
   found ++ (if found.any (·.feature == .matter .safeCall) then [] else safeObstacles part sql) ++
-    (Walk.outputFaults D sql m).map (fun t => ⟨.matter .outputColumn, some part, basis, t⟩) ++
+    (Walk.outputFaults D sql m ++ (GoogleSql.Tree.dbtReasons sql whole).map (·.describe)).map (fun t => ⟨.matter .outputColumn, some part, basis, t⟩) ++
     if Walk.unexamined D sql m then [⟨.matter .notExamined, some part, basis,
       "the statement could not be examined as a whole, only those expressions and subqueries in it that can be read on their own; other obstacles in it are not known"⟩]
     else []
@@ -665,7 +666,7 @@ theorem analysed_reasons {D : GoogleSql.Tree.Decls} {part : Part} {node sql : St
     ∀ x ∈ l, ∃ o ∈ (analysed D part node sql reads m).obstacles, o.detail = x.2.2 := by
   intro x hx
   have hr : ∃ o ∈ refused D part .analysis sql m, o.detail = x.2.2 := by
-    rcases List.mem_append.1 (Walk.understood_listed h x hx) with h1 | h1
+    rcases List.mem_append.1 (List.append_assoc .. ▸ Walk.understood_listed h x hx) with h1 | h1
     · obtain ⟨e, he, hd⟩ := List.mem_map.1 h1
       obtain ⟨f, hf⟩ := List.exists_mem_of_ne_nil _ (featuresOfReason_ne_nil D (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) e)
       exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, List.mem_map_of_mem hf⟩))), hd⟩
@@ -876,7 +877,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       else
         let id := requestId Translate.analyzeId part n.name
         let sent := if Translate.queryOnly n then n.wholeText sql else sql
-        match answer p pool n.name id .analyze with
+        match answer p pool n.name id .analyze (if sent == sql then fun s => s else Translate.queryPlaces n sql) with
         | .error s =>
           let why := ofAnswerStop part s
           match unknownScalar? s with
@@ -924,7 +925,7 @@ def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope →
     Option (Proto.Msg × GoogleSql.Tree.Refusals) ⊕ GoogleSql.Tree.Scope
   | _, s, [] => .inr s
   | k, s, it :: its =>
-    match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node) with
+    match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match t.reads s it m with
       | .error e => .inl (some (t.view it m, e))
@@ -935,7 +936,7 @@ def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope →
 def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List String → Option (Proto.Msg × GoogleSql.Tree.Refusals)
   | _, _, [] => none
   | j, s, text :: texts =>
-    match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node) with
+    match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
       | .error e => some (m, e)
@@ -1109,7 +1110,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
              underContract := called, keeps := n.kind == .operation && d.source.isUpdate, makes := (d.source.others n.name).map (·.1)
              leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }], wronglyDeclared p n.name d.source)
       | .error stop =>
-        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations⟩
+        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
         let start := GoogleSql.Tree.Scope.start n.name none (Translate.besideTables n tables)
@@ -1224,7 +1225,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   if Translate.queryOnly n then none else
   let tables := statementTables p done n
   let env := (Translate.treeDecls (p.visible tables) p.contracts).env
-  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations⟩
+  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n⟩
   let responses := scriptAnswers pool n.name
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n

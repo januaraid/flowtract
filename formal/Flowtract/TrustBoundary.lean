@@ -186,6 +186,11 @@ External obligations (not established by Lean):
   about. The premise is about shape only (`Verify.statePremise_shape_only`): it says nothing about which rows are there.
   NOT NULL, lengths and default values are read from the statements that create the table; that the real table has these, and no others, is
   confirmed outside, and is reported where a limit is written or a default value is used (`GoogleSql.Tree.Scope.notes`).
+  **A column's limits are checked on the rows that are written, and on no others.** NOT NULL, a length and a precision speak about the rows a statement writes; a row its query
+  does not yield (a WHERE, a join, HAVING, QUALIFY, LIMIT drops it) is never compared with them. The model has this as a table between the query and the check
+  (`GoogleSql.Core.Rel.settled`, `GoogleSql.Tree.insert_settled`, `update_settled`, `acts_settled`). Its ground is what a constraint of a table says, and finite observations: with INSERT, MERGE and CREATE TABLE AS, on
+  tables of 3 and of 300,000 rows, no dropped row made a statement fail, and a written row that breaks a limit did. No proof, and the documents do not say it in these words. It covers the check alone: an expression of the query, a CAST the author writes included, can still be
+  computed on a dropped row. Where the columns of the rows of the query are not known to the conversion, the check keeps the wider freedom of an expression.
   A default value is computed where it is declared, and the statement fails if it does not fit its column (the page on default values, and a few observations): this is
   part of the run (`GoogleSql.Tree.checks_held`); what is not computed cannot fail (`GoogleSql.Tree.settled_fine`). Definitions, and no theorems, are: that the limits a table carries through a script are those
   written for its columns, that a value is rounded by the mode that is written, which forms a default value can have (`Expr.declarable`, from the same page), and that the outermost cast to the length or
@@ -662,7 +667,8 @@ formal model. What it rests on and does not establish:
   types of their pages (`Translate.ownFunctions`). The other names of types in the documentation (INTEGER and the like) are declared to it as
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
   The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
-  the answer unchanged (`Tree.createdQuery_keeps`). That BigQuery refuses no other setting than the module and the rules for new tables do was compared
+  the answer unchanged (`Tree.createdQuery_keeps`). For an enforced contract of dbt two options are added to that statement for the comparison of the columns
+  (`Adapter.contractOptions`); that dbt compares the columns as `Tree.dbtDifferences` says was read in the source of dbt-bigquery 1.12.5. That BigQuery refuses no other setting than the module and the rules for new tables do was compared
   with some statements and is assumed.
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it

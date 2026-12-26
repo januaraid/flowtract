@@ -1,4 +1,5 @@
 import Flowtract.Translate.Stops
+import Flowtract.Translate.Places
 import Flowtract.Translate.Declare
 import Flowtract.Adapter.Library
 import Flowtract.GoogleSql.Tree.Stages
@@ -76,7 +77,7 @@ def jobPlaces (n : Adapter.RawNode) (path : String) : List GoogleSql.Tree.JobTex
 what the reading of a tree asks for outside of it.
 
 意味: スクリプトの読み取りに渡すもの。`tables` は、宣言された依存先のテーブル。`sources` は、ジョブごとの、もとの文字列の並び（`jobPlaces`）で、文の場所を書くためだけに使う。`own` は、ツールが
-設定から書く、テーブルを作る文（`RawNode.creations`）。 -/
+設定から書く、テーブルを作る文（`RawNode.creations`）。`queries` は、作者の書いた問い合わせと呼び名（`authored`）で、解析器の文の中の場所を書くためだけに使う。 -/
 structure Desk where
   ds : Descriptors
   responses : List Response
@@ -87,6 +88,7 @@ structure Desk where
   path : String
   sources : List GoogleSql.Tree.JobTexts
   own : List String
+  queries : List (String × String)
 
 /-- 意味: `j` 番目のジョブの、もとの文字列の並び。 -/
 def Desk.joined (t : Desk) (j : Nat) : GoogleSql.Tree.JobTexts := t.sources.getD j {}
@@ -238,9 +240,9 @@ the text. An author's statement with the same text does the same.
 意味: 文 `it` の答え `m` のうち、文の意味として読むもの。ツールが設定から書いた文なら、`OPTIONS` を除いたもの（`Tree.undecorated`）。 -/
 def Desk.view (t : Desk) (it : GoogleSql.Tree.Script.Item) (m : Msg) : Msg := if t.own.contains it.whole then GoogleSql.Tree.undecorated m else m
 
-/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことを確かめる。 -/
+/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことと、クエリの列が、強制される契約の列と同じであること（`Tree.contractReasons`）を確かめる。 -/
 def Desk.reads (t : Desk) (s : Scope) (it : GoogleSql.Tree.Script.Item) (m : Msg) : GoogleSql.Tree.V (List Command × Scope) :=
-  GoogleSql.Tree.withReasons (if t.own.contains it.whole then GoogleSql.Tree.tableReasons it.sql m else []) (readItem t.env s it (t.view it m))
+  GoogleSql.Tree.withReasons (if t.own.contains it.whole then GoogleSql.Tree.tableReasons it.sql m ++ GoogleSql.Tree.contractReasons m else []) (readItem t.env s it (t.view it m))
 
 theorem Desk.reads_item {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
     readItem t.env s it (t.view it m) = .ok x := (GoogleSql.Tree.withReasons_ok.1 h).2
@@ -263,7 +265,7 @@ theorem Desk.reads_tables {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Ite
   obtain ⟨h1, h2⟩ := GoogleSql.Tree.withReasons_ok.1 h
   unfold Desk.view at h2
   split at h2
-  · rename_i ho; rw [ite_eq_left ho] at h1; exact GoogleSql.Tree.tables_ok h1
+  · rename_i ho; rw [ite_eq_left ho] at h1; exact GoogleSql.Tree.tables_ok (List.append_eq_nil_iff.1 h1).1
   · exact readItem_tables h2
 
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
@@ -334,8 +336,8 @@ def rejectedItem (node : String) (it : GoogleSql.Tree.Script.Item) (text : Strin
 /-- 意味: 文 `it` の要求への答え。解析器が文を断ったときの見出しのほかは、`answerOf` と同じである。 -/
 def Desk.answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) : M (Option (Msg × ByteArray)) :=
   match (t.responses.find? (·.id == r.id)).map Response.reply with
-  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node it (payloadText payload)) (payloadText payload)
-  | _ => answerOf t.ds t.responses t.node r
+  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node it (payloadText payload)) (itemPlaces t.queries it (payloadText payload))
+  | _ => answerOf t.ds t.responses t.node r (itemPlaces t.queries it)
 
 /-- 題名: 文の要求への答えが読めるのは、答えそのものが同じに読めるときである
 
@@ -350,7 +352,7 @@ theorem Desk.answer_ok {t : Desk} {it : GoogleSql.Tree.Script.Item} {r : Request
   · rename_i h
     obtain ⟨a, h1, h2⟩ := Option.map_eq_some_iff.1 h
     simp [answerOf, h1, h2, stopUnsupported]
-  · exact .rfl
+  · exact answerOf_say
 
 /-- 意味: ジョブの文を、順に読む。答えの無い文があれば、要求を集める。その文が、後の文に見えるものを変えるなら、そこで止まる。 -/
 def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Request → M Replay
@@ -372,7 +374,7 @@ def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
   | _, s, [] => .ok (.read [] s [])
   | j, s, text :: texts => do
     let r ← t.parse j text
-    match ← answerOf t.ds t.responses t.node r with
+    match ← answerOf t.ds t.responses t.node r (jobPlacesIn t.queries (t.joined j) text) with
     | none => .ok (.wait [r])
     | some (m, payload) =>
       match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
@@ -406,8 +408,8 @@ inductive Jobs (t : Desk) : Nat → Scope → List String → List Command → S
       GoogleSql.Tree.Script.items t.served (t.joined j) text m = .ok its → Items t j 0 s its cs s' → Jobs t (j + 1) s'.nextJob texts cs' s'' →
       Jobs t j s (text :: texts) (cs ++ cs') s''
 
-theorem answered_of {ds : Descriptors} {rs : List Response} {n : String} {r : Request} {m : Msg} {payload : ByteArray}
-    (h : answerOf ds rs n r = .ok (some (m, payload))) : Answered ds rs r m :=
+theorem answered_of {ds : Descriptors} {rs : List Response} {n : String} {r : Request} {m : Msg} {payload : ByteArray} {say : String → String}
+    (h : answerOf ds rs n r say = .ok (some (m, payload))) : Answered ds rs r m :=
   let ⟨resp, h1, h2, h3⟩ := answerOf_some h
   ⟨resp, payload, h1, h2, h3⟩
 

@@ -108,6 +108,7 @@ import Flowtract.GoogleSql.Core.Stored
 import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.Rounds
 import Flowtract.GoogleSql.Core.Recur
+import Flowtract.GoogleSql.Core.Settled
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.AggRows
@@ -136,6 +137,7 @@ import Flowtract.GoogleSql.Core.Cases.ExceptDistinct
 import Flowtract.GoogleSql.Core.Together
 import Flowtract.GoogleSql.Core.Cases.Together
 import Flowtract.GoogleSql.Core.Cases.MergeStored
+import Flowtract.GoogleSql.Core.Cases.MergeFiltered
 import Flowtract.GoogleSql.Core.Cases.Functions
 import Flowtract.GoogleSql.Core.Cases.Subqueries
 import Flowtract.GoogleSql.Core.Cases.Premises

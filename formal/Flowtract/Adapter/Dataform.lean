@@ -707,11 +707,11 @@ def writtenOptions (t : Json) : List (String × String) :=
     | some v => if (optionKinds.lookup kv.1).isSome && optionFits kv.1 v then some (kv.1, v) else none
     | none => none
 
-/-- 意味: テーブルを作る文の、分割とクラスタ化の句と `OPTIONS`。設定に書かれたままの文字列で書く。断られるもの（`clauseProblems` など）は除く。ビューには書かれない。 -/
+/-- 意味: テーブルを作る文の、分割とクラスタ化の句。設定に書かれたままの文字列で書く。断られるもの（`clauseProblems` など）は除く。ビューには書かれない。 -/
 def clausesOf (t : Json) : String :=
   if kindOf t = .view then ""
   else storedAs ((((bigqueryOf t).getStr? "partitionBy").filter fun s => (partitionColumn s).isSome).map ("partition by " ++ ·))
-    ((textsOf (bigqueryOf t) "clusterBy").filter fun s => (clauseColumns s).isSome) (writtenOptions t)
+    ((textsOf (bigqueryOf t) "clusterBy").filter fun s => (clauseColumns s).isSome)
 
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=
@@ -913,6 +913,7 @@ def tableNode (t : Json) : RawNode :=
     expires := if kind = .view then .never else expiryOf t
     layout := layoutOf t
     clauses := clausesOf t
+    options := if kindOf t = .view then [] else writtenOptions t
     filterOn := if requiresFilter t then ((bigqueryOf t).getStr? "partitionBy").bind partitionColumn else none
     rounds := (((bigqueryOf t).get? "additionalOptions").bind (·.get? "default_rounding_mode")).isSome
     serves := servesOf t

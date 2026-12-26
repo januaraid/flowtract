@@ -209,9 +209,10 @@ theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.s
   have hb : ∀ is : List ColId, (∀ i ∈ t.ids, i ∈ is) → ∀ i ∈ t.ids, i < above is := fun is h i hi => above_gt (h i hi)
   cases d with
   | insert src =>
-    refine carries_put rfl (dml_put stmtOf_types (insert_agree (hP _) ht' fun s hs => ?_))
-    simp only [Dml.sound, List.all_eq_true, beq_iff_eq] at hd
-    exact hd s hs
+    refine carries_put rfl (dml_put stmtOf_types ((insert_settled ht' _ fun s hs => ?_).trans (insert_agree (hP _) ht' fun s hs => ?_)))
+    all_goals
+      simp only [Dml.sound, List.all_eq_true, beq_iff_eq] at hd
+      exact hd s hs
   | delete c => exact carries_put rfl (dml_put stmtOf_types (delete_agree ht' (hb _ fun _ h => h)))
   | truncate => exact carries_put rfl (dml_put stmtOf_types truncate_agree)
   | update c sets =>
@@ -221,7 +222,7 @@ theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.s
     have hlen : (t.cols.map (·.name)).length = t.cols.length := List.length_map ..
     have hq : ((t.cols.zip (fresh (b + 1) t.cols)).map fun c => (c.1.name, c.2)) = (t.cols.map (·.name)).zip (fresh (b + 1) t.cols) := by
       rw [List.zip_map_left]; rfl
-    have h5 := update_agree (T := seen T (M next) its) (hP next) ht' (b := b) (hb _ fun _ h => h) (c := c) h2
+    have h5 := (update_settled _ _ _ _).trans <| update_agree (T := seen T (M next) its) (hP next) ht' (b := b) (hb _ fun _ h => h) (c := c) h2
       (by obtain ⟨e, h5, h6⟩ := h3; obtain ⟨a, rfl⟩ := Option.isSome_iff_exists.1 h6; exact ⟨a, h5⟩)
       (fun e he => by have := h4 _ he; simpa only [Option.map_some, Option.getD_some, within_iff] using this) hlen
     rw [← hq] at h5

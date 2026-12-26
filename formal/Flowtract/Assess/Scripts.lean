@@ -21,8 +21,8 @@ variable {sha : ByteArray → String} {ds : Descriptors}
 /-- 意味: `rs` にある答えは、どれも、`rs'` から同じ名前で同じ答えとして引ける。 -/
 def More (rs rs' : List Response) : Prop := ∀ id r, rs.find? (·.id == id) = some r → rs'.find? (·.id == id) = some r
 
-theorem answerOf_more {rs rs' : List Response} (h : More rs rs') {node : String} {r : Translate.Request} {a : Proto.Msg × ByteArray}
-    (ha : answerOf ds rs node r = .ok (some a)) : answerOf ds rs' node r = .ok (some a) := by
+theorem answerOf_more {rs rs' : List Response} (h : More rs rs') {node : String} {r : Translate.Request} {say : String → String} {a : Proto.Msg × ByteArray}
+    (ha : answerOf ds rs node r say = .ok (some a)) : answerOf ds rs' node r say = .ok (some a) := by
   unfold answerOf at ha ⊢
   cases hf : rs.find? (·.id == r.id) with
   | none => rw [hf] at ha; cases ha
@@ -350,7 +350,7 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
     (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
     (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') :
     scriptStep sha ds rs' cs a' D' moved' tables x = .ok (.done d cols ex) := by
-  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations⟩) rs' :=
+  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node⟩) rs' :=
     ⟨fun _ => rfl, fun _ => hr⟩
   unfold scriptStep at h ⊢
   dsimp only at h ⊢

@@ -262,8 +262,14 @@ def fixed : List (String × String) :=
     ("overflow (a result outside the range of its type, or longer than the length or precision that is demanded)",
      "オーバーフロー（結果が型の範囲の外にあるか、求められた長さや桁数を超える）"),
     -- cx.content.outcome.error.text
-    ("an argument the function has no result for (such as a text that is no date, or NULL where NOT NULL is demanded)",
-     "関数が結果を持たない引数（日付でない文字列、NOT NULL が求められた所の NULL など）"),
+    ("an argument the function has no result for (such as a text that is no date), an ERROR the SQL calls, or a value that does not fit the column it is written to (NULL where NOT NULL is demanded, or a value that is too long)",
+     "関数が結果を持たない引数（日付でない文字列など）、SQL が呼ぶ ERROR、書き込む列に合わない値（NOT NULL が求められた所の NULL、長すぎる値）のどれか"),
+    -- cx.content.outcome.cause.error.text
+    ("a value that does not fit the column it is written to (NULL where NOT NULL is demanded, or a value that is too long)",
+     "書き込む列に合わない値（NOT NULL が求められた所の NULL か、長すぎる値）"),
+    -- cx.content.outcome.cause.error.text
+    ("an ERROR the SQL calls",
+     "SQL が呼ぶ ERROR"),
     -- cx.content.outcome.error.text
     ("division by zero",
      "0 による除算"),

@@ -288,9 +288,8 @@ def rejectedFeature (text : String) : String :=
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else if text.startsWith "Table not found: " then
     "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: then declare the table as a dependency of this node too, and write an external contract for the function, because Flowtract reads no body that reads a table)"
-  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "[at 1:").length > 1 then
-      "; where Flowtract writes the statement that creates the table from the settings of the node, line 1 begins with it, so that this can be about a setting" else "") ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
-      "; in the message, Templated_SQL_Function:f is the function f of the script, and a line behind the end of the statement is in the body of a function, which Flowtract puts there" else "") ++ ")"
+  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
+      "; in the message, Templated_SQL_Function:f is the function f of the script" else "") ++ ")"
 
 /-- 意味: 解析器の答えの木が、読み取りの上限（`Proto.maxDepth`）より深いことの見出しと、その説明。SQL は正しくてよく、道具の失敗でもない。
 Flowtract が読む深さの限界である。
@@ -327,8 +326,8 @@ def failureText (text : String) : String :=
 
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
 文を拒否したら対応範囲外（解析器の文をそのまま添える）、`%t` で書けない型の値の FORMAT による失敗と、関数の本体を展開できない失敗も対応範囲外、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
-失敗・トラップ・読めない答えは道具の失敗。ただし、深すぎて読めない答えは対応範囲外。 -/
-def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
+失敗・トラップ・読めない答えは道具の失敗。ただし、深すぎて読めない答えは対応範囲外。`say` は、解析器の文を、添える前に書き直すもの（`Flowtract.Translate.queryPlaces`）。 -/
+def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) (say : String → String := id) :
     M (Option (Msg × ByteArray)) :=
   match responses.find? (·.id == r.id) with
   | none => .ok none
@@ -343,15 +342,15 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
         if e.kind = .tooDeep then stopUnsupported node nestingFeature nestingText
         else stopFailed ("request " ++ r.id ++ ": the answer of the analyzer cannot be decoded (" ++
           " / ".intercalate e.path ++ "): " ++ e.detail)
-    | .answer 1 payload => stopUnsupported node (rejectedFeature (payloadText payload)) (payloadText payload)
+    | .answer 1 payload => stopUnsupported node (rejectedFeature (payloadText payload)) (say (payloadText payload))
     | .answer 2 payload =>
       if (payloadText payload).endsWith " exists already" then
         stopInput ("a contract declares a function that the analyzer knows itself, so that the declaration can never be used: " ++ payloadText payload)
       else stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
         payloadText payload)
     | .answer 3 payload =>
-      if unprintable (payloadText payload) || unexpandedCall (payloadText payload) then stopUnsupported node (failureFeature (payloadText payload)) (failureText (payloadText payload))
-      else stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ payloadText payload)
+      if unprintable (payloadText payload) || unexpandedCall (payloadText payload) then stopUnsupported node (failureFeature (payloadText payload)) (say (failureText (payloadText payload)))
+      else stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ say (payloadText payload))
     | .answer s _ =>
       stopFailed ("request " ++ r.id ++ ": unknown status " ++ toString s)
 
@@ -861,9 +860,20 @@ theorem mapM_ok_mem {α β ε : Type} (f : α → Except ε β) :
         · obtain ⟨a', ha', hfa⟩ := mapM_ok_mem f l bs hl b hb'
           exact ⟨a', List.mem_cons_of_mem _ ha', hfa⟩
 
+/-- How the message of the analyzer is told changes no answer that can be read. -/
+theorem answerOf_say {ds : Descriptors} {responses : List Response} {node : String} {r : Request} {say : String → String} {x : Option (Msg × ByteArray)} :
+    answerOf ds responses node r say = .ok x ↔ answerOf ds responses node r = .ok x := by
+  have ne : ∀ {n f a b : String}, ((stopUnsupported n f a : M (Option (Msg × ByteArray))) = .ok x) ↔ stopUnsupported n f b = .ok x := by simp [stopUnsupported]
+  have nf : ∀ {a b : String}, ((stopFailed a : M (Option (Msg × ByteArray))) = .ok x) ↔ stopFailed b = .ok x := by simp [stopFailed]
+  unfold answerOf
+  split
+  · exact .rfl
+  · split
+    all_goals first | exact .rfl | exact ne | (split <;> first | exact .rfl | exact ne | exact nf)
+
 theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : String}
-    {r : Request} {m : Msg} {payload : ByteArray}
-    (h : answerOf ds responses node r = .ok (some (m, payload))) :
+    {r : Request} {m : Msg} {payload : ByteArray} {say : String → String}
+    (h : answerOf ds responses node r say = .ok (some (m, payload))) :
     ∃ resp, responses.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
       Proto.decode ds r.entry.responseType payload = .ok m := by
   unfold answerOf at h
