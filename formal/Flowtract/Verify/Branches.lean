@@ -163,7 +163,7 @@ external. A premise that names the moment of the run has to hold for a run that 
 示すのは、行の順序をエンジンが変えず、どの条件も書かれた位置で評価される 1 回の実行についてである。 -/
 theorem satShown_computed {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef} (db : Database) (hc : m.contracts = [])
     (hs : ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits plainWorld m.nodes m.target db (fun _ => {}) k)
-    (ha : @Admissible ⟨.sample⟩ m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl)
+    (ha : @Admissible (.all .sample) m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl)
     (hm : NamedBy m.among db := by first | exact named_nil rfl | decide) : satShown m all as .filled :=
   ⟨plainWorld, db, fun _ => {}, ⟨conforms_nil hc, ha, by simp [hn], hs, sample_day rfl, hm⟩, hf⟩
 
