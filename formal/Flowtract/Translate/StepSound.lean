@@ -1269,7 +1269,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                   split at hfin
                   · cases hfin
                   rename_i hcross
-                  have hbeside : besideFault? p.done = none := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hcross).2).2
+                  have hbeside : besideFault? p.done = none := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hcross).2).1).2
                   dsimp only at hfin
                   split at hfin
                   · rename_i hck

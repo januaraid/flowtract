@@ -19,6 +19,17 @@ def labelText (key : Bool) (s : String) : Bool :=
 def labelRule : String :=
   "a key and a value have at most 63 characters, lowercase letters, digits, _ and - or characters outside ASCII, and a key begins with a letter"
 
+/-- BigQuery refused `kms_key_name = 'abc'` and named the form `projects/…/cryptoKeys/…` (2026-12-26).
+
+意味: 文字列 `s` が、暗号鍵の名前の形であること。`projects/` で始まり、`cryptoKeys` の後に名前が続く。 -/
+def keyText (s : String) : Bool :=
+  let parts := s.splitOn "/"
+  parts.head? == some "projects" && ((parts.dropWhile (· != "cryptoKeys")).drop 1).head?.any (· != "") && parts.all (· != "")
+
+/-- 意味: 設定 `name` に、Flowtract が計算しない値 `value` が書かれているとき、外で確認する事実の文。 -/
+def computedOption (name value : String) : String :=
+  "The value of the option " ++ name ++ " is " ++ value ++ ", which BigQuery computes when the statement runs. Confirm outside that this ends without an error and gives a value that the option takes; otherwise the statement fails."
+
 /-- The quotas of BigQuery: 16,384 characters for a table, 1,024 for a column.
 
 意味: 文字列 `s` が、BigQuery が説明に許す長さを超えること。`column` は、列の説明であること。 -/

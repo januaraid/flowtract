@@ -136,6 +136,80 @@ def Stage.pruned : Stage → Bool
 
 end
 
+/-! ## Reads that certainly have no filter
+
+Between the two lies what is not known: `Scan.pruned` says that a read has the filter, `Scan.openReads` that nothing above the read is a condition at all. Where a
+statement has any condition above the read (WHERE, HAVING, ON, QUALIFY), or an operation whose treatment the documents do not say, neither says anything. -/
+
+/-- 意味: 上に条件の無い読み取り 1 つ。`within` は、WITH の中の名前を読むこと。`nested` は、式の中の副問い合わせの読み取りであること。 -/
+structure OpenRead where
+  within : Bool
+  nested : Bool
+  name : String
+  deriving DecidableEq, Repr
+
+/-- 意味: TRUE か FALSE の定数であること。 -/
+def Expr.isTruthLit : Expr → Bool
+  | .lit _ (.bool _) .. => true
+  | _ => false
+
+/-- 意味: 行数の指定が、0 であること。 -/
+def isZeroCount : Option Expr → Bool
+  | some (.lit _ (.int i) ..) => i == 0
+  | _ => false
+
+/-- 意味: WITH の中の問い合わせの読み取り `es` を、それを読むところ `rs` に置き換えたもの。式の中から読まれるものは、式の中の読み取りになる。`es` は、後に書かれたものから並ぶ。 -/
+def unfoldOpen (es : List (String × List OpenRead)) (rs : List OpenRead) : List OpenRead :=
+  es.foldl (fun rs e => rs.flatMap fun r => if r.within && r.name == e.1 then e.2.map fun x => { x with nested := x.nested || r.nested } else [r]) rs
+
+mutual
+/-- 意味: 式の中の、外側の列を使わない副問い合わせ（値を 1 つ返すもの）の、上に条件の無い読み取り。計算しないかもしれない、定数の条件を持つ関数の中は見ない。 -/
+def Expr.openReads : Expr → List OpenRead
+  | .call _ _ as => if as.any (·.isTruthLit) then [] else Expr.allOpen as
+  | .cast _ a _ => a.openReads
+  | .subquery _ kind [] none s => if kind == "SCALAR" then s.openReads.map ({ · with nested := true }) else []
+  | _ => []
+def Expr.allOpen : List Expr → List OpenRead
+  | [] => []
+  | a :: as => a.openReads ++ Expr.allOpen as
+def Expr.columnsOpen : List (Col × Expr) → List OpenRead
+  | [] => []
+  | (_, e) :: cs => e.openReads ++ Expr.columnsOpen cs
+/-- 意味: 走査の中で、テーブルか WITH の名前を読み、その上に条件（WHERE、HAVING、ON など）が 1 つも無いところ。文書が扱いを述べない処理の中と、0 行の LIMIT の下は見ない。 -/
+def Scan.openReads : Scan → List OpenRead
+  | .table _ n _ _ => [⟨false, false, n⟩]
+  | .withRef _ n => [⟨true, false, n⟩]
+  | .filter _ i a => i.openReads.filter (·.nested) ++ a.openReads
+  | .project _ cs i => Expr.columnsOpen cs ++ i.openReads
+  | .orderBy _ i _ | .aggregate _ i _ _ | .analytic _ i _ => i.openReads
+  | .limit _ i n _ => if isZeroCount n then [] else i.openReads
+  | .setOp _ _ is => Scan.sidesOpen is
+  | .join _ _ l r none _ => l.openReads ++ r.openReads
+  | .array _ (some i) _ _ _ none _ => i.openReads
+  | .withs _ es q => unfoldOpen (Scan.entriesOpen es).reverse q.openReads
+  | _ => []
+def Scan.sidesOpen : List (Scan × List Col) → List OpenRead
+  | [] => []
+  | (s, _) :: is => s.openReads ++ Scan.sidesOpen is
+def Scan.entriesOpen : List (String × Scan) → List (String × List OpenRead)
+  | [] => []
+  | (n, s) :: es => (n, s.openReads) :: Scan.entriesOpen es
+end
+
+/-- 意味: ノードの処理の、条件なしでどの実行でも送られる文のうち、名前 `t` のテーブルを、上に条件の無いまま読むものがあること。`own` なら、テーブルはノード自身のもので、式の中の副問い合わせだけを見る。
+更新の文を問い合わせに変えたものは、自分のテーブルを、文に書かれていないところでも読むからである。ビューは、絞り込みを読み手に任せられるので、見ない。 -/
+def Stage.readsOpen (t : String) (own : Bool) (x : Stage) : Bool :=
+  let statement (n : Node) := !n.isView && n.gate.isNone && n.stmt.scan.openReads.any fun r => !r.within && (r.nested || !own) && r.name == t
+  match x with
+  | .single true _ | .cached _ => false
+  | .single false s => statement ⟨"", false, s, none⟩
+  | .script s _ => s.any statement
+  | .update c u r => (everyCase c u r).any statement
+
+/-- 意味: `WHERE` の直下でテーブルを読む走査は、上に条件の無い読み取りではない。 -/
+theorem Scan.openReads_filter (h g : Head) (t a : String) (is : List Nat) (e : Expr) : (Scan.filter h (.table g t a is) e).openReads = e.openReads := by
+  simp [Scan.openReads]
+
 /-- **A read of the table that counts as filtered has the condition above it.**
 
 意味: `WHERE` の直下でテーブル `t` を読む走査が、絞っているとされるなら、その条件が、分割の列を絞っている。 -/
