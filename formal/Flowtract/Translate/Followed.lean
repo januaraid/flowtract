@@ -540,7 +540,7 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   exact ⟨c, hc, b1, sql, tables, r, m, b2, a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
     (by simp [GoogleSql.Tree.toConfirm, externalTexts_apart t ht, externalTexts_shown t ht])⟩
 
-/-- 題名: 渡された変換では、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものは、制限も、既定の値も、既定の丸め方も、絞り込みの必須化も引き継がせないと分かっている、パイプラインのノードのテーブルか、それが、外部で確認する前提に挙がっているテーブルである
+/-- 題名: 渡された変換では、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものは、同じノードが作るテーブルではなく、制限も、既定の値も、既定の丸め方も、絞り込みの必須化も引き継がせないと分かっている、パイプラインのほかのノードのテーブルか、それが、外部で確認する前提に挙がっているテーブルである
 
 外の元の列は、どれかの文が読むテーブルとして入力の一覧に挙がるか、宣言のとおりであることが前提に挙がる。
 
@@ -561,15 +561,16 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 * `t` — 元のテーブルの宣言 -/
 theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, ∀ x ∈ e.assumed, x.2.2 = [] → (∃ e' ∈ done, e'.makes x.1 = true ∧ ∀ e' ∈ done, e'.handsOn x.1 x.2.1 = none) ∨
+      ∀ e ∈ done, ∀ x ∈ e.assumed, x.2.2 = [] → e.makes x.1 = false ∧ ((∃ e' ∈ done, e'.makes x.1 = true ∧ ∀ e' ∈ done, e'.handsOn x.1 x.2.1 = none) ∨
         ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (e.raw.name, takenNote x.1 x.2.1) ∈ d.statementPremises ∧
-          ∀ t ∈ e.tables, t.table = x.1 → (∃ e' ∈ done, e'.uses t.table = true) ∨ (e.raw.name, takenColumnsNote t) ∈ d.statementPremises) := by
+          ∀ t ∈ e.tables, t.table = x.1 → (∃ e' ∈ done, e'.uses t.table = true) ∨ (e.raw.name, takenColumnsNote t) ∈ d.statementPremises)) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx hn => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx hn).imp id fun ⟨a, b⟩ =>
-    ⟨a, hd.taken b, fun _ ht hk => (taken_columns he hx hn a ht hk).imp id fun h => hd.taken h⟩
+  have hf := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2
+  exact (taken_sound hf he hx hn).imp id fun h => h.imp id fun ⟨a, b⟩ => ⟨a, hd.taken b, fun _ ht hk =>
+    (taken_columns hf he hx hn ht hk).2.elim (fun ⟨e', h1, h2⟩ => absurd h2 (by simp [a e' h1])) fun h => h.imp id fun h => hd.taken h⟩
 
 /-- 題名: 渡された変換では、文が、LIKE、COPY、CLONE の元の分割とクラスタ化に求めることに、引き継ぎをどれだけたどった先でも、パイプラインのノードのテーブルは反しない。先が、分割を求められる、パイプラインの外のテーブルなら、それが、外部で確認する前提に挙がっている
 
