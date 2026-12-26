@@ -131,8 +131,9 @@ reading_phrase srdStmtFieldsAt (m : Proto.Msg) (x : String × List Proto.Val) : 
 reading_phrase srdNoSource (m : Proto.Msg) : "解析器の答えの{m}が、走査か、ソースの行を持たない MERGE の句（NOT MATCHED BY SOURCE）かどうか" := Tree.noSource m
 reading_phrase srdWithoutConstants (s : Tree.Scope) (m : Proto.Msg) :
     "文{m}の、{s}の変数を読む式を、変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前" note "どの変数のテーブルもちょうど 1 行なので、式の値は変わらない。" := s.withoutConstants m
-reading_phrase srdReadable (s : Tree.Scope) (m : Proto.Msg) :
-    "解析器の答え{m}の、{s}のスクリプトの関数の呼び出しを関数の本体に、変数を読む式を変数のテーブルを読む式に置き換えたものと、文のソースに結合する変数のテーブルの列と名前" := s.readable m
+reading_phrase srdReadable (s : Tree.Scope) (m : Proto.Msg) (b : Bool) :
+    "解析器の答え{m}の、{s}のスクリプトの関数の呼び出しを関数の本体に、変数を読む式を変数のテーブルを読む式に置き換えたもの（STRUCT のフィールドごとに置き換えるか：{b}）と、文のソースに結合する変数のテーブルの列と名前" := s.readable m b
+reading_phrase srdFieldwise (k : Tree.ItemKind) : "{k}の文が、1 つの STRUCT のフィールドを変数に 1 つずつ入れる文かどうか" := k.fieldwise
 
 /-! ### An answer as it was read -/
 

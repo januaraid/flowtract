@@ -16,9 +16,11 @@ The analyzer resolves one statement at a time and knows no script variable. It a
 cuts the text at these places. The text of a statement goes to the analyzer as it is written; for DECLARE and SET a SELECT is
 written that computes the value.
 
-* `DECLARE x T DEFAULT e` and `SET x = e` become `SELECT CAST(e AS T)`. The documents say that the value is coerced to the type of
-  the variable. CAST converts more than coercion does; a script in which only CAST would convert is not valid in BigQuery, and
-  that it is valid is a premise outside Flowtract. Where both convert, they give the same value.
+* `DECLARE x T DEFAULT e` and `SET x = e` become `SELECT CAST(e AS T), (e)`. The documents say that the value is coerced to the type of
+  the variable. CAST converts more than coercion does, so the last column says which type `e` has by itself (`measuredText`), and a value of a
+  type that is not coerced to T is refused (`Stmt.measured`). BigQuery refuses `SET a = '5'` and `SET a = 1.6` for an INT64 as well, but only when the statement is run
+  (observed), so the validity of the script does not exclude them. Where both convert, they give the same value. Literals that BigQuery
+  may coerce ('2020-01-01' to DATE, 1.6 to NUMERIC) are refused too, because it is not known that it does.
 * A length, a precision or a scale in T limits every value that is assigned: a value that is too long or too large is an error, and decimals are
   rounded. CAST to T does the same. BigQuery takes no such type in a CAST, but the analyzer does, and this SELECT is made for the
   analyzer. `SET (a, b) = e` is computed without a CAST and is refused for such a variable.
