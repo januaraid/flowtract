@@ -386,7 +386,7 @@ reading_phrase dbtPartitionDeclared (e : Adapter.Json) : "dbt のモデル{e}に
 reading_phrase dbtPartitionOf (e : Adapter.Json) : "dbt のモデル{e}から読んだパーティションの宣言（書かれていないか読めなければ値なし）" := Adapter.Dbt.partitionOf e
 reading_phrase dbtPartitionProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_by が読めない理由の一覧" := Adapter.Dbt.partitionProblems e
 reading_phrase dbtListOf (k : String) (e : Adapter.Json) : "dbt のモデル{e}の設定{k}に書かれた文字列の一覧（文字列の一覧が書かれていなければ空）" := Adapter.Dbt.listOf k e
-reading_phrase dbtListProblems (e : Adapter.Json) : "増分更新のモデル{e}の設定のうち、文字列の一覧として読めないものと、同時に書けないものの一覧"
+reading_phrase dbtListProblems (e : Adapter.Json) : "増分更新のモデル{e}の設定のうち、文字列の一覧として読めないもの、同時に書けないもの、on_schema_change の dbt の知らない値の一覧"
   note "同時に書けないのは、merge_update_columns と merge_exclude_columns。増分更新のモデルでなければ空。" := Adapter.Dbt.listProblems e
 reading_phrase dbtClusterOf (e : Adapter.Json) : "dbt のモデル{e}の cluster_by の列の一覧" := Adapter.Dbt.clusterOf e
 reading_phrase dbtModelSettings (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}に宣言された設定の一覧（規則が知らないキーを受け入れるか：{custom}）" := Adapter.Dbt.modelSettings custom e

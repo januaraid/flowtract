@@ -1332,7 +1332,7 @@ def effectPieces (served : List Served) (st : Cutting) (what statement : String)
     (all : Option (List String)) (start : Nat) : V (Piece × List Piece × Cutting) :=
   match served.filter (·.effect.statement == statement) with
   | [] =>
-    refuse (.value "script" "effects of outside processing" (what ++ " " ++ statement)
+    refuse (.value "script" "effects of outside processing" (if what.toList.isPrefixOf statement.toList then statement else what ++ " " ++ statement)
       "a text or a procedure that the script itself determines, or contracts whose effect names exactly this statement and that together declare everything it does; for a procedure that a node of the pipeline makes no contract is accepted")
   | m :: ms => do
     let mine := m :: ms

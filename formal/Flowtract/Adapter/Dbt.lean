@@ -1707,9 +1707,13 @@ def partitionProblems (e : Json) : List (String × String) :=
 def listOf (k : String) (e : Json) : List String := (((configOf e).get? k).bind Json.strs?).getD []
 
 /-- 意味: 増分更新のモデルの設定のうち、一覧でなければならないのに一覧でないものと、同時に書けないものと、除く列の名前の、
-ASCII の外の、大文字と小文字のある文字（`DbtUpdate.updated`）。dbt が更新する列の設定を読むのは、方式が merge のときだけである。 -/
+ASCII の外の、大文字と小文字のある文字（`DbtUpdate.updated`）と、`on_schema_change` の、dbt の知らない値。dbt が更新する列の設定を読むのは、方式が merge のときだけである。 -/
 def listProblems (e : Json) : List (String × String) :=
   if kindOf e != .incremental then [] else
+    (match (configOf e).get? "on_schema_change" with
+      | none | some .null => []
+      | some v => if ["ignore", "fail", "append_new_columns", "sync_all_columns"].any fun s => v.same (.str s) then [] else
+        [("config.on_schema_change is none of ignore, fail, append_new_columns and sync_all_columns", v.render ++ "; dbt uses ignore in its place and only logs a warning")]) ++
     (["predicates", "incremental_predicates", "partitions", "merge_update_columns", "merge_exclude_columns"].filterMap
       fun k => match (configOf e).get? k with
         | none | some .null => none
