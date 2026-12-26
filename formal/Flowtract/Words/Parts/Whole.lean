@@ -55,7 +55,10 @@ reading_phrase whRow (x : String) (fs : List (String × Option (Nat × Nat) × T
 reading_noun whCell : "FOR の行の値" note "書かれた定数の場所か、GENERATE_ARRAY の要素の整数。" := Tree.Cell
 reading_phrase whCellAt (p : Nat × Nat) : "場所{p}に書かれた定数" := Tree.Cell.at_ p
 reading_phrase whCellNumber (i : Int) : "GENERATE_ARRAY の要素の整数{i}" := Tree.Cell.number i
-reading_phrase whGenerates (M : Tree.Meaning) : "{M}で、GENERATE_ARRAY が、整数の引数について GoogleSQL の意味を持つこと" := Tree.Generates M
+reading_phrase whCellNull (t : String) : "型{t}の NULL" := Tree.Cell.null t
+reading_phrase whUnturned (x : String) (q : Nat × Nat) : "変数{x}の、1 回も繰り返さない FOR という形（問い合わせの場所：{q}）" := Tree.Shape.unturned x q
+reading_phrase whGenerates (M : Tree.Meaning) : "{M}で、GENERATE_ARRAY（整数の引数）と、要素を並べた配列が、GoogleSQL の意味を持つこと" := Tree.Generates M
+reading_phrase whMakeArrayName : "要素を並べた配列の、解析器での名前" := Tree.makeArrayName
 reading_phrase whGenerateName : "GENERATE_ARRAY の、解析器での名前" := Tree.generateName
 reading_names Flowtract.GoogleSql.Tree.generates_meaning : "D" => "宣言", "w" => "世界", "n" => "ノードの名前", "e" => "外部の処理"
 reading_phrase whPieces (d : List Tree.Served) (sql w : String) (st : Tree.Cutting) (c : Tree.Cut) :
@@ -67,5 +70,9 @@ reading_names Flowtract.GoogleSql.Tree.row_pieces : "served" => "宣言一覧", 
 reading_names Flowtract.GoogleSql.Tree.for_round : "M" => "関数の意味", "T" => "テーブルの内容", "env" => "読み取りの環境", "s" => "見えるもの", "it" => "問い合わせの文", "it'" => "後の文", "m" => "解析器の答え",
   "m'" => "後の文の答え", "x" => "読んだ結果", "y" => "後の文の結果", "k" => "回の番号", "n" => "回数", "q" => "問い合わせ", "joined" => "足す変数のテーブル", "rows" => "行の並び", "row" => "その回の行",
   "res" => "結果", "K" => "返す行", "o" => "変数の残る文", "ds" => "呼び出しの定義", "a" => "代入の文", "fs" => "項目の並び"
+reading_names Flowtract.GoogleSql.Tree.unturned_pieces : "served" => "宣言一覧", "sql" => "スクリプト", "whole" => "書かれた文字列", "st" => "途中の状態", "c" => "切り出すもの", "r" => "書いた文",
+  "name" => "変数の名前", "q" => "問い合わせの場所"
+reading_names Flowtract.GoogleSql.Tree.for_unturned : "M" => "関数の意味", "T" => "テーブルの内容", "env" => "読み取りの環境", "s" => "見えるもの", "it" => "問い合わせの文", "m" => "解析器の答え",
+  "x" => "読んだ結果", "k" => "回の番号", "q" => "問い合わせ", "joined" => "足す変数のテーブル", "res" => "結果"
 
 end Flowtract.Words

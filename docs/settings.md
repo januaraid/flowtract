@@ -4,7 +4,7 @@
 
 - **正本は形式仕様の表**（`formal/Flowtract/Adapter/Dataform.lean`、`formal/Flowtract/Adapter/Dbt.lean` の `…Fields`）で、この文書はそれを日本語で説明したものである。違いがあれば表が正しい。`read` の答えは、ノードごとに、使っている設定（`settings`）を分類と理由とともに示す。
 - 分類と理由は、Dataform 3.2.1、dbt-core 1.12.8、dbt-bigquery 1.12.5 のソース、文書、実行時に送られた文の観測から、実装者が判断した。オーナーの承認は受けていない。
-- `read` が受け入れることと、検証できることは違う。`translate` と `verify` は、増分更新の文と、クエリの前後に送る SQL（前後の処理、フック、`sql_header`）を 1 文ずつ読み、扱えない文があれば断る（終了コード 4）。論理ビューの前後では、行も列も変えない文（`GRANT`、説明やラベルの `ALTER`）だけを扱う（`REVOKE` は断る）。
+- `read` が受け入れることと、検証できることは違う。`translate` と `verify` は、増分更新の文と、クエリの前後に送る SQL（前後の処理、フック、`sql_header`）を 1 文ずつ読み、扱えない文があれば断る（終了コード 4）。論理ビューの前後では、行も列も変えない文（`GRANT`、説明やラベルの `ALTER`）と、監査の記録のような、どのノードも作らないテーブルに書く文だけを扱う（`REVOKE` は断る。条件は `docs/translate-guide.md` の 5 章）。
 
 ## 4 つの分類
 
@@ -19,7 +19,7 @@
 
 ## 文にそのまま書き込まれる値
 
-条件、キー、`OPTIONS` の値、契約の型と制約などを、ツールは、書かれた文字列のまま自分の文に入れる。その場所を終わらせうる文字列は断る（4）。空のもの、`;` を含むもの、引用符・括弧・注釈が中で閉じていないもの、開いていない括弧を閉じるものである。末尾に `--` の注釈を書くなら、改行を付ける。Dataform の `where` と `updatePartitionFilter` では、ツールが改行を書くので、付けなくてよい。
+条件、キー、`OPTIONS` の値、契約の型と制約などを、ツールは、書かれた文字列のまま自分の文に入れる。その場所を終わらせうる文字列は断る（4）。空のもの、`;` を含むもの、引用符・括弧・注釈が中で閉じていないもの、開いていない括弧を閉じるものである。引用符の中に、BigQuery が受け付けない `\` の書き方（`\q`、`\x`、`\ud800` など）があるものも断る。同じ設定が `OPTIONS` に 2 度書かれることになる宣言（`partitionExpirationDays` と `additionalOptions` の `partition_expiration_days` など）と、キーが重なる `labels` も断る。末尾に `--` の注釈を書くなら、改行を付ける。Dataform の `where` と `updatePartitionFilter` では、ツールが改行を書くので、付けなくてよい。
 
 モデルの文に現れない場所では、形も決まっている。
 
@@ -31,7 +31,7 @@
 | dbt の `require_partition_filter`、`enable_change_history`、`enable_refresh` | 真偽値 |
 | dbt の `kms_key_name` | `projects/…/cryptoKeys/…` の形で、引用符も `\` も含まない文字列 |
 | 強制される契約の列（ビューも） | 名前 1 つと、型 1 つ |
-| 強制される契約の主キーと外部キー | 名前だけ。外部キーの `expression` は `テーブル (列, …)`。主キーの `expression` は空 |
+| 強制される契約の主キーと外部キー | 名前だけ。外部キーの `expression` は `テーブル (列, …)`。主キーの `expression` は空。どちらかがあれば、キーか制約についてのフックは断る（両方に書くと、2 つ目の主キーになりうる） |
 | dbt の関数（契約だけで扱う JavaScript・Python・集約関数でも）の引数と結果 | 名前 1 つと、型 1 つ。引数の型は `ANY TYPE` でもよい |
 | dbt の関数の本体（JavaScript、Python） | `r'''` と `'''` の間に書いて、1 つの文字列になるもの |
 | dbt の Python の関数の `runtime_version`、`entry_point`、`packages` | 引用符も `\` も含まない文字列 |
@@ -46,13 +46,13 @@ dbt の設定は、dbt がその種類のモデルについて送るものだけ
 | --- | --- |
 | `kms_key_name` | `'projects/…/cryptoKeys/…'` の形の文字列 1 つ |
 | `description`、`friendly_name`、`default_rounding_mode` | 引用符で囲んだ文字列 1 つ。テーブルの説明は 16,384 文字まで、列の説明は 1,024 文字まで（ほかの場所に書く説明も）。`OPTIONS` に書いた説明に `\` があれば、長さは数えない |
-| `labels` | `[('team', 'sales'), …]`。64 組まで。同じキーは 1 度だけ。キーと値は、BigQuery が許すもの |
+| `labels` | `[('team', 'sales'), …]`。組は `STRUCT('team' AS key, 'sales' AS value)` とも書ける。計算した文字列は BigQuery が拒むので断る。64 組まで。同じキーは 1 度だけ。キーと値は、BigQuery が許すもの |
 | `enable_change_history`、`require_partition_filter`、`enable_refresh`、`allow_non_incremental_definition` | `true` か `false` |
 | `partition_expiration_days`、`refresh_interval_minutes` | 0 より大きい数。指数の書き方は読まない |
 | `expiration_timestamp` | `TIMESTAMP '…'` か、`TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)` の形（0 は断る） |
 | `max_staleness` | `INTERVAL 4 HOUR` か `INTERVAL '4:0:0' HOUR TO SECOND` の形。文字列は、書いた部分の並びに合うもの。負の長さは断る |
 
-どのオプションにも `NULL` は書ける（BigQuery は、そのオプションを無視する）。関数の呼び出しを含む式（`CONCAT(…)`、`[STRUCT(…)]`、`TIMESTAMP('…', 'UTC')` など）と、`\` のある文字列は、Flowtract が計算しないので、値を挙げて、外で確認する前提とする。値がその場で分かるのに種類が違うものは断る。
+どのオプションにも `NULL` は書ける（BigQuery は、そのオプションを無視する）。関数の呼び出しを含む式（`CONCAT(…)`、`TIMESTAMP('…', 'UTC')` など）と、`\` のある文字列は、Flowtract が計算しないので、値を挙げて、外で確認する前提とする。値がその場で分かるのに種類が違うものは断る。
 
 dbt が 2 度送るもののために、次のものは断る（4）。
 

@@ -804,9 +804,240 @@ theorem conv_only {r : DefaultRule} (h : r.c.limitsOnly = true) : r.conv.limitsO
   unfold DefaultRule.conv
   split <;> simp only [Core.Conv.limitsOnly, h, Bool.and_self]
 
+theorem Lit.value_none {l : Lit} (h : l ≠ .null) : l.value? ≠ some none := by
+  cases l with
+  | null => exact absurd rfl h
+  | range a b => simp [Lit.value?, Option.bind_eq_some_iff]
+  | _ => simp [Lit.value?]
+
+theorem Encoded.datum_writes {e : Encoded} {d : Core.Datum} (h : e.datum? = some d) (s : Core.SqlType) : (d.write s).isSome = true := by
+  have key : (∀ xs, d ≠ .arr xs) ∧ ∀ xs, d ≠ .struct xs := by
+    unfold Encoded.datum? at h
+    constructor
+    all_goals
+      rintro xs rfl
+      split at h
+      all_goals simp [Option.bind_eq_some_iff] at h
+  cases d with
+  | arr xs => exact absurd rfl (key.1 xs)
+  | struct xs => exact absurd rfl (key.2 xs)
+  | _ => cases s <;> rfl
+
+mutual
+/-- What a constant without a NULL array and without a NULL element gives can be stored, whatever the type of the column. -/
+theorem Lit.whole_writes : ∀ {l : Lit} {t : Ty} {d : Core.Datum}, l.whole t = true → l.value? = some (some d) → ∀ s, (d.write s).isSome = true
+  | .null, _, _, _, h, _ => by simp [Lit.value?] at h
+  | .bool _, _, _, _, h, s | .int _, _, _, _, h, s | .double _, _, _, _, h, s | .string _, _, _, _, h, s | .date _, _, _, _, h, s | .json _, _, _, _, h, s => by
+    simp only [Lit.value?, Option.some.injEq] at h; subst h; cases s <;> rfl
+  | .enum _, _, _, _, h, _ => by simp [Lit.value?] at h
+  | .encoded e, _, _, _, h, s => by
+    simp only [Lit.value?, Option.map_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨_, h, rfl⟩ := h
+    exact Encoded.datum_writes h s
+  | .range _ _, _, _, _, h, s => by
+    simp only [Lit.value?, bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨_, _, _, _, rfl⟩ := h
+    cases s <;> rfl
+  | .array ls, .array t, _, hw, h, s => by
+    simp only [Lit.value?, Option.map_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨vs, h, rfl⟩ := h
+    simp only [Lit.whole] at hw
+    cases s with
+    | array u => simpa [Core.Datum.write] using Lit.whole_elems hw h u
+    | _ => rfl
+  | .struct ls, .struct fs, _, hw, h, s => by
+    simp only [Lit.value?, Option.map_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨vs, h, rfl⟩ := h
+    simp only [Lit.whole] at hw
+    cases s with
+    | struct us => simpa [Core.Datum.write] using Lit.whole_fields hw h (us.map (·.2))
+    | _ => rfl
+  | .array _, .simple _, _, hw, _, _ | .array _, .range _, _, hw, _, _ | .array _, .struct _, _, hw, _, _ | .array _, .enum _ _, _, hw, _, _
+  | .struct _, .simple _, _, hw, _, _ | .struct _, .range _, _, hw, _, _ | .struct _, .array _, _, hw, _, _ | .struct _, .enum _ _, _, hw, _, _ => by simp [Lit.whole] at hw
+theorem Lit.whole_elems : ∀ {ls : List Lit} {t : Ty} {vs : List Value}, Lit.wholeElems t ls = true → Lit.value?.all ls = some vs → ∀ s, (Core.Datum.writeElems vs s).isSome = true
+  | [], _, _, _, h, _ => by simp only [Lit.value?.all, Option.some.injEq] at h; subst h; rfl
+  | l :: ls, t, _, hw, h, s => by
+    simp only [Lit.value?.all, bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨v, h1, vs, h2, rfl⟩ := h
+    have hw : l ≠ .null ∧ l.whole t = true ∧ Lit.wholeElems t ls = true := by
+      cases l <;> simp_all [Lit.wholeElems]
+    cases v with
+    | none => exact absurd h1 (Lit.value_none hw.1)
+    | some d =>
+      obtain ⟨d', e1⟩ := Option.isSome_iff_exists.1 (Lit.whole_writes hw.2.1 h1 s)
+      obtain ⟨vs', e2⟩ := Option.isSome_iff_exists.1 (Lit.whole_elems hw.2.2 h2 s)
+      simp [Core.Datum.writeElems, e1, e2]
+theorem Lit.whole_fields : ∀ {ls : List Lit} {fs : List (String × Ty)} {vs : List Value}, Lit.wholeFields fs ls = true → Lit.value?.all ls = some vs →
+    ∀ ss, (Core.Datum.writeFields vs ss).isSome = true
+  | [], _, _, _, h, _ => by simp only [Lit.value?.all, Option.some.injEq] at h; subst h; rfl
+  | _ :: _, [], _, hw, _, _ => by simp [Lit.wholeFields] at hw
+  | l :: ls, f :: fs, _, hw, h, ss => by
+    simp only [Lit.value?.all, bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨v, h1, vs, h2, rfl⟩ := h
+    simp only [Lit.wholeFields, Bool.and_eq_true] at hw
+    cases ss with
+    | nil => cases v <;> rfl
+    | cons s ss =>
+      obtain ⟨vs', e2⟩ := Option.isSome_iff_exists.1 (Lit.whole_fields hw.2 h2 ss)
+      cases v with
+      | none => simp [Core.Datum.writeFields, e2]
+      | some d =>
+        obtain ⟨d', e1⟩ := Option.isSome_iff_exists.1 (Lit.whole_writes hw.1 h1 s)
+        simp [Core.Datum.writeFields, e1, e2]
+end
+
+theorem fresh_writes {g : Core.FreshFn} {v : Value} (h : g.Allows v = true) : ∃ d, v = some d ∧ ∀ s, (d.write s).isSome = true := by
+  cases v with
+  | none => cases g <;> cases h
+  | some d =>
+    refine ⟨d, rfl, fun s => ?_⟩
+    cases d with
+    | arr xs => cases g <;> first | cases h | exact absurd (of_decide_eq_true h) id
+    | struct xs => cases g <;> first | cases h | exact absurd (of_decide_eq_true h) id
+    | _ => cases s <;> rfl
+
+/-- A settled default value does not fail, is not NULL where NULL is not allowed, and can be stored. -/
+theorem settled_value {D : Decls} {w : World} {node : String} {x : Ctx} {o r : Asn} {needed : Bool} {e : Expr} {res : Except Err Value}
+    (he : e.settled needed = true) (hf : ∀ f t, e = .call f t [] → scalarCallee D f = none) (h : Expr.Ev (meaning D w node) x o r e res) :
+    ∃ v, res = .ok v ∧ (needed = true → v ≠ none) ∧ ∀ d, v = some d → ∀ s, (d.write s).isSome = true := by
+  cases e with
+  | lit t l a b =>
+    cases h with
+    | lit h =>
+      refine ⟨_, rfl, ?_, ?_⟩
+      · rintro rfl rfl
+        by_cases hn : l = .null
+        · subst hn; simp [Expr.settled] at he
+        · exact Lit.value_none hn h
+      · rintro d rfl
+        refine Lit.whole_writes (t := t) ?_ h
+        cases l <;> first | exact he | simp [Lit.value?] at h
+  | call f t as =>
+    cases as with
+    | cons a as => simp [Expr.settled] at he
+    | nil =>
+      simp only [Expr.settled, Bool.and_eq_true, Bool.not_eq_true'] at he
+      have hx := hf f t rfl
+      obtain ⟨g, hg⟩ : ∃ g, freshOf f.name = some g := by
+        have := he.2
+        simp only [freshDefaults, writtenNames, List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false,
+          decide_eq_true_eq] at this
+        rcases this with e | e | e | e | e | e <;> rw [e] <;> exact ⟨_, rfl⟩
+      have hz : f.name ∉ lazyNames ∧ ¬ isAnd f ∧ ¬ isOr f := by
+        have := he.2
+        simp only [freshDefaults, writtenNames, List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false,
+          decide_eq_true_eq] at this
+        unfold isAnd isOr
+        rcases this with e | e | e | e | e | e <;> rw [e] <;> decide
+      cases h with
+      | call _ h1 h2 =>
+        simp only [meaning, hx, hg] at h2
+        obtain ⟨v, h2, rfl⟩ := h2
+        obtain ⟨d, rfl, h3⟩ := fresh_writes h2
+        exact ⟨_, rfl, fun _ => nofun, fun d' e => by cases e; exact h3⟩
+      | callErr _ h1 => cases h1 with
+        | err hm _ => simp [valueArgs] at hm
+      | callForm _ _ h2 => simp only [meaning, hg] at h2; exact absurd h2.2.1 nofun
+      | conn h _ _ => exact absurd h (by simp [hz.2.1, hz.2.2])
+      | connBad h _ _ _ => exact absurd h (by simp [hz.2.1, hz.2.2])
+      | first h _ => exact absurd (by rcases h with h | h <;> rw [h] <;> decide) hz.1
+      | caseNo h _ => exact absurd (by rw [h]; decide) hz.1
+      | early h _ _ _ => exact absurd h hz.1
+  | _ => simp [Expr.settled] at he
+
+/-- **What is not computed cannot fail**: where `checkDefault` leaves the computation out, it would have succeeded, and the row would have been stored.
+
+題名: 計算を省く既定の値は、計算しても失敗せず、テーブルに書ける値になる
+
+変数:
+* `D`、`w`、`node` — 宣言した契約、世界、ノード
+* `x`、`o`、`r` — 式を計算する所の、外側の問い合わせと行
+* `t`、`d` — 列の型と、既定の値が守らなければならないこと
+* `e` — 既定の値の式。例: `DEFAULT 'a'`
+* `f`、`u` — 式が引数の無い関数の呼び出しなら、その関数と型。契約で答える関数ではないとする
+* `res` — 確かめる計算の結果
+* `v` — その値
+* `ts` — 書き込む列の型の並び -/
+theorem settled_fine {D : Decls} {w : World} {node : String} {x : Ctx} {o r : Asn} {t : Ty} {d : DefaultRule} {e : Expr} {res : Except Err Value}
+    (hc : d.c = .keep) (he : e.settled d.needed = true) (hf : ∀ f u, e = .call f u [] → scalarCallee D f = none)
+    (hx : scalarCallee D (limitsFn (heldType t) d.conv) = none) (ht : typedOf (limitsFn (heldType t) d.conv) = some (.lib (.nested (.convert d.conv))))
+    (h : Expr.Ev (meaning D w node) x o r (d.checked t e) res) : ∃ v, res = .ok v ∧ ∀ ts, (Core.Row.write [v] ts).isSome = true := by
+  have inner : ∀ {res}, Expr.Ev (meaning D w node) x o r (.makeStruct (heldType t) [e]) res →
+      ∃ v, res = .ok (some (.struct [v])) ∧ (d.needed = true → v ≠ none) ∧ ∀ d', v = some d' → ∀ s, (d'.write s).isSome = true := by
+    intro res h
+    cases h with
+    | makeStruct h => cases h with
+      | cons h1 h2 =>
+        obtain ⟨v, e1, h3⟩ := settled_value he hf h1
+        cases h2; cases e1; exact ⟨_, rfl, h3⟩
+    | makeErr h => cases h with
+      | err hm h1 =>
+        cases List.mem_singleton.1 hm
+        obtain ⟨_, e1, _⟩ := settled_value he hf h1
+        cases e1
+  have hz : (limitsFn (heldType t) d.conv).name ∉ lazyNames := by change columnLimitsName ∉ lazyNames; decide
+  have ha : valueArgs [Expr.makeStruct (heldType t) [e]] = [Expr.makeStruct (heldType t) [e]] := rfl
+  change Expr.Ev _ x o r (.call (limitsFn (heldType t) d.conv) (heldType t) [.makeStruct (heldType t) [e]]) res at h
+  cases h with
+  | call _ h1 h2 =>
+    rw [ha] at h1
+    cases h1 with
+    | cons h1 h3 =>
+      cases h3
+      obtain ⟨v, e1, hn, hw⟩ := inner h1
+      injection e1 with e1
+      subst e1
+      simp only [meaning, hx, show freshOf (limitsFn (heldType t) d.conv).name = none from (by change freshOf columnLimitsName = none; decide)] at h2
+      obtain ⟨op, h2, h3⟩ := h2
+      unfold calledFor at h2
+      rw [ht] at h2
+      cases h2
+      change _ = Core.strict1 d.conv.run [some (.struct [v])] at h3
+      have key : d.conv.run (.struct [v]) = .ok (some (.struct [v])) := by
+        unfold DefaultRule.conv
+        rw [hc]
+        cases v with
+        | none =>
+          split
+          · rename_i hd; exact absurd rfl (hn hd)
+          · rfl
+        | some a => split <;> rfl
+      refine ⟨some (.struct [v]), h3.trans key, fun ts => ?_⟩
+      have fields : ∀ ss, (Core.Datum.writeFields [v] ss).isSome = true := by
+        intro ss
+        cases ss with
+        | nil => cases v <;> rfl
+        | cons s ss => cases v with
+          | none => simp [Core.Datum.writeFields]
+          | some a =>
+            obtain ⟨a', e1⟩ := Option.isSome_iff_exists.1 (hw a rfl s)
+            simp [Core.Datum.writeFields, e1]
+      cases ts with
+      | nil => rfl
+      | cons s ts =>
+        have : (Core.Datum.write (.struct [v]) s).isSome = true := by
+          cases s with
+          | struct us => simpa [Core.Datum.write] using fields (us.map (·.2))
+          | _ => rfl
+        obtain ⟨a', e1⟩ := Option.isSome_iff_exists.1 this
+        simp [Core.Row.write, Core.Datum.writeFields, e1]
+  | callErr _ h1 =>
+    rw [ha] at h1
+    cases h1 with
+    | err hm h1 =>
+      cases List.mem_singleton.1 hm
+      obtain ⟨_, e1, _⟩ := inner h1
+      cases e1
+  | callForm _ _ h2 => simp only [meaning, ht] at h2; exact absurd h2.2.2.1 nofun
+  | conn h _ _ => exact absurd h (by simp [isAnd, isOr, limitsFn, columnLimitsName])
+  | connBad h _ _ _ => exact absurd h (by simp [isAnd, isOr, limitsFn, columnLimitsName])
+  | first h _ => exact absurd h (by simp [limitsFn, columnLimitsName])
+  | caseNo h _ | caseWith h _ _ | caseErr h _ => exact absurd h (by simp [limitsFn, columnLimitsName])
+  | early h _ _ _ => exact absurd h hz
+
 /-- **A default value that does not fit its column fails where it is declared**, whether or not a row is written with it.
 
-題名: 既定の値を決める文は、失敗しないと分かる値のほかは、その値を計算し、成功するのは、NOT NULL、長さ、桁数のすべてに合うときだけである
+題名: 既定の値を決める文は、書ける形の式だけを受け入れ、失敗しないと分かる値のほかは、その値を計算し、成功するのは、NOT NULL、長さ、桁数のすべてに合うときだけである
 
 変数:
 * `D`、`w`、`node` — 宣言した契約、世界、ノード
@@ -817,20 +1048,24 @@ theorem conv_only {r : DefaultRule} (h : r.c.limitsOnly = true) : r.conv.limitsO
 * `v` — 計算した値を、欄 1 つの STRUCT に入れたもの -/
 theorem checks_held {D : Decls} {w : World} {node : String} {x : Ctx} {o r : Asn} {name : String} {t : Ty} {l : Limit} {k : Kept} {e : Expr} {cs : List Command}
     (hl : l.Fits t) (hx : scalarCallee D (limitsFn (heldType t) (l.ofDefault t).conv) = none) (h : checkDefault name t l (.expr k e) = .ok cs) :
+    e.declarable shapeDepth = true ∧
+    (
     ((l.ofDefault t).c = .keep ∧ e.settled (l.ofDefault t).needed = true ∧ cs = []) ∨
-      (cs = [tried ((l.ofDefault t).checked t e)] ∧
-        ∀ v, Expr.Ev (meaning D w node) x o r ((l.ofDefault t).checked t e) (.ok v) → (l.ofDefault t).conv.Holds v) := by
+      (cs = [tried name ((l.ofDefault t).checked t e)] ∧
+        ∀ v, Expr.Ev (meaning D w node) x o r ((l.ofDefault t).checked t e) (.ok v) → (l.ofDefault t).conv.Holds v)) := by
   unfold checkDefault at h
   dsimp only at h
   split at h
   · cases h
   split at h
+  · cases h
+  rename_i hd
+  refine ⟨by simpa using hd, ?_⟩
+  split at h
   · rename_i hs
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
     cases h
     exact .inl ⟨hs.1, hs.2, rfl⟩
-  split at h
-  · cases h
   split at h
   · rename_i ht
     cases h

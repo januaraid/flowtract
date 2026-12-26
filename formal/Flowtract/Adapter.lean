@@ -302,13 +302,15 @@ structure RawNode where
   /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列。Dataform のテーブルと、dbt のテーブル、増分更新のモデル、マテリアライズドビューが持つ。クエリが
   その列を、書ける型で出力しなければ、作成は毎回失敗する。例: `created_at`、`DATE`。 -/
   layout : List LayoutColumn := []
-  /-- **How the settings say that the table is stored, as the text of the creating statement says it.** The analyzer reads it there (`creationText`), so that what is known of the
-  table after its creation is what the settings declare, in the same form as what any other statement declares. The demand for a partition filter is `filterOn` and the expiration
-  is `expires`; neither is in this text, because each has a premise of its own.
+  /-- **What the settings say of the table, as the text of the creating statement says it.** The analyzer reads it there (`creationText`, `RawNode.wholeText`), so that a setting that
+  is no valid SQL is refused, and what is known of the partitioning, the clustering and the rounding after the creation is what the settings declare, in the same form as what any other
+  statement declares. What the other options mean is not read from the text: the demand for a partition filter is `filterOn`, the expiration is `expires`, and the rest are premises.
 
-  意味: テーブルを作る文の、列の一覧と `as` の間の文字列。設定の分割とクラスタ化の句と、既定の丸め方。無ければ空。
-  例: ` partition by day cluster by customer_id`。 -/
+  意味: テーブルかビューを作る文の、列の一覧と `as` の間の文字列。設定の、分割とクラスタ化の句と、`OPTIONS`。無ければ空。断られる値は書かない。
+  例: ` partition by day cluster by customer_id options (description = 'orders')`。 -/
   clauses : String := ""
+  /-- 意味: 前後の文が無いテーブルを作る文が、クエリを括弧で囲むこと。dbt のテーブルがそうである。例: 末尾に `;` のあるクエリは、囲むと文にならない。 -/
+  wrapped : Bool := false
   /-- 意味: このノードのテーブルが、読む問い合わせに絞り込みを要求するとき、その分割の列。要求しないとき、列が分からないときは「なし」。
   例: `created_at`。 -/
   filterOn : Option String := none
@@ -331,6 +333,8 @@ structure RawNode where
   unseen : List String := []
   /-- 意味: `beside` のテーブルごとの、それを書くか、無ければ作る要素の名前。このノードも含む。文に名前を挙げるのに使う。 -/
   sharedBy : List (String × List String) := []
+  /-- 意味: このノードが、ビューの前後に送る文だけを持つもの（`besideNodes`）なら、そのビューの名前。ほかのノードでは「なし」。例: `p.mart.v`。 -/
+  sentFor : Option String := none
   deriving DecidableEq, Repr
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
@@ -348,6 +352,9 @@ structure Writer where
   /-- 意味: どのモデルよりも後に動く要素（dbt の `on-run-end` のフック）であること。 -/
   last : Bool := false
   deriving DecidableEq, Repr
+
+/-- 意味: ノードを読み取った要素の名前。ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。 -/
+def RawNode.origin (n : RawNode) : String := n.sentFor.getD n.name
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に
 あるもの（失敗すると、このノードが実行されないもの）を、順序だけの依存として挙げる。 -/

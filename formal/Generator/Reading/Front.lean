@@ -76,13 +76,11 @@ structure Config where
   vocabulary : Vocabulary
   /-- The declaration whose names for variables are used. -/
   declaration : Name
-  /-- 0: ordinary; 1: every composed part in brackets; 2: variables by their Lean names;
-  3: no phrases. -/
+  /-- 0: ordinary; 1: every composed part in brackets, variables by their Lean names, no short names, no columns of `reading_rows`;
+  2: no phrases either. (Brackets alone, as a level of their own, made no reading of the whole specification possible.) -/
   level : Nat := 0
   /-- Places where the arguments nobody wrote are shown too. -/
   explicit : Std.HashSet Pos := {}
-  /-- Places that are shown in Lean's notation. -/
-  unread : Std.HashSet Pos := {}
   /-- Places whose parts stand in brackets, because the line could not be read back without. -/
   bracket : Std.HashSet Pos := {}
   /-- Places where no phrase is used: its words there could be read in another way too. -/
@@ -309,7 +307,7 @@ def numberFits (p : Entry) (hs : Holes) : Bool :=
 /-- The phrase for a term, with the terms in its places. -/
 def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Holes)) := do
   let cfg ← read
-  if cfg.level ≥ 3 || cfg.explicit.contains pos || cfg.plain.contains pos then return none
+  if cfg.level ≥ 2 || cfg.explicit.contains pos || cfg.plain.contains pos then return none
   let some c := e.getAppFn.constName? | return none
   if cfg.inFull.contains c then return none
   let n := e.getAppNumArgs
@@ -382,7 +380,7 @@ def chooseName (n : Name) (noun : Option String) (ty : String) : M (String × Bo
   if let some s := noun then modify fun st =>
     let n := st.nouns.getD s 0 + 1
     { st with nouns := st.nouns.insert s n, mostNouns := st.mostNouns.insert s (max n (st.mostNouns.getD s 0)) }
-  if cfg.level < 2 then
+  if cfg.level < 1 then
     let own := cfg.vocabulary.names.getD cfg.declaration []
     -- `"x#2"` names the second variable `x`. A name given for `x` also names every later
     -- variable `x` that has no name of its own, if its type has the words of the type of the
@@ -451,7 +449,6 @@ def leaf (e : Expr) (pos : Pos) (why : String) : M A := do
 
 /-- A part; where it cannot be read, the part in Lean's notation. -/
 def orLeaf (e : Expr) (pos : Pos) (act : M A) : M A := do
-  if (← read).unread.contains pos then return ← leaf e pos "a part that could not be read back"
   let st ← get
   try act catch ex =>
     set st
@@ -460,7 +457,7 @@ def orLeaf (e : Expr) (pos : Pos) (act : M A) : M A := do
 /-- The word of a field; without phrases its name in Lean. -/
 def fieldText (c : Name) : M String := do
   let cfg ← read
-  return if cfg.level ≥ 3 then c.componentsRev.head!.toString (escape := false) else cfg.vocabulary.fieldText c
+  return if cfg.level ≥ 2 then c.componentsRev.head!.toString (escape := false) else cfg.vocabulary.fieldText c
 
 /-- Names introduced by `act` are free again after it: it is one entry of a list, and the
 extent of its names ends with it. -/
@@ -648,7 +645,7 @@ partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
   let env ← getEnv
   -- a structure written out, or with some fields changed
   if let some (.ctorInfo ci) := env.find? c then
-    if args.size == ci.numParams + ci.numFields && !cfg.explicit.contains pos && cfg.level < 3 then
+    if args.size == ci.numParams + ci.numFields && !cfg.explicit.contains pos && cfg.level < 2 then
       if let some info := getStructureInfo? env ci.induct then
         if info.fieldNames.size == ci.numFields && ci.numFields > 0 then
           if let some r ← structureValue e ci info pos then return r
@@ -788,7 +785,7 @@ partial def matchValue (e : Expr) (m : Matcher) (pos : Pos) : M A := do
   let ds ← phrases ((Array.range m.discrs).map fun i => (args[m.params + 1 + i]!, pos.push (m.params + 2 + i))) pos
   let prop ← isPropM e
   let bs ← branches e m pos fun vars pats body p => do
-    if (← read).level < 3 && isOtherwise m pos p vars pats body then
+    if (← read).level < 2 && isOtherwise m pos p vars pats body then
       return ← mk (if prop then "whenHoldsOther" else "whenOther") p #[← if prop then clause body p else do wrap (← phrase body p)]
     let intro ← introduce vars p
     let ps ← phrases (pats.map (·, p.push noPlace)) p
@@ -869,7 +866,7 @@ partial def conjuncts (e : Expr) (pos : Pos) (acc : Array (Expr × Pos) := #[]) 
 it stands first. -/
 partial def aliasIn (e : Expr) (pos : Pos) : M (Array (Expr × String × Pos)) := do
   let cfg ← read
-  if cfg.level ≥ 2 || cfg.vocabulary.aliases.isEmpty then return #[]
+  if cfg.level ≥ 1 || cfg.vocabulary.aliases.isEmpty then return #[]
   let found ← IO.mkRef (#[] : Array (Expr × String × Pos × Nat))
   let rec go (e : Expr) (pos : Pos) : M Unit := do
     match e with
@@ -911,7 +908,7 @@ def aliasLines (e : Expr) (pos : Pos) : M (Array ABlock) := do
 /-- The table whose column names `reading_rows` gives a variable of the declaration. -/
 def namedRow (n : Name) (fv : Expr) : M Unit := do
   let cfg ← read
-  if !cfg.columns || cfg.level ≥ 2 then return
+  if !cfg.columns || cfg.level ≥ 1 then return
   let some ts := cfg.vocabulary.rowNames[cfg.declaration]? | return
   let name := n.eraseMacroScopes.toString
   let some (_, t) := ts.find? (·.1 == name) | return
@@ -934,7 +931,6 @@ mutual
 /-- A proposition as blocks of one level. `after`: premises stand before it, so that the
 conclusion is marked by words. -/
 partial def stmt (e : Expr) (pos : Pos) (after : Bool := false) : M (Array ABlock) := do
-  if (← read).unread.contains pos then return ← claim e pos after
   match e with
   | .mdata _ b => stmt b pos after
   | .forallE .. => variables e pos #[] pos after
@@ -969,7 +965,7 @@ partial def stmt (e : Expr) (pos : Pos) (after : Bool := false) : M (Array ABloc
         if args.size == m.params + 1 + m.discrs + m.alts then
           let ds ← phrases ((Array.range m.discrs).map fun i => (args[m.params + 1 + i]!, pos.push (m.params + 2 + i))) pos
           let bs ← branches e m pos fun vars pats body p => ownExtent do
-            if (← read).level < 3 && isOtherwise m pos p vars pats body then
+            if (← read).level < 2 && isOtherwise m pos p vars pats body then
               return ABlock.mk true (← mk "caseOther" p #[]) (← item (← stmt body p))
             let intro ← introduce vars p
             let ps ← phrases (pats.map (·, p.push noPlace)) p
@@ -1002,7 +998,7 @@ vocabulary has words for it (`reading_intro`) and nothing else of the first part
 None where it has none. -/
 partial def introduction (e : Expr) (pos : Pos) : M (Option (Array ABlock)) := do
   let cfg ← read
-  if !cfg.intros || cfg.level ≥ 3 || cfg.explicit.contains pos || cfg.plain.contains pos || cfg.unread.contains pos then return none
+  if !cfg.intros || cfg.level ≥ 2 || cfg.explicit.contains pos || cfg.plain.contains pos then return none
   let .lam n t b _ := e.getArg! 1 | return none
   if !b.isAppOfArity ``And 2 then return none
   withLocalDeclD n t fun fv => do

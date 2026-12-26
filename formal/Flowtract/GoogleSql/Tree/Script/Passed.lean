@@ -116,22 +116,28 @@ def alterNote (what name : String) (cast known : Bool) : String :=
 def skippedNote : String :=
   "One or more parts of a script that run only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) were not read: they change nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."
 
+/-- Said once for every node with a FOR that does not turn (`Shape.unturned`). -/
+def unturnedNote : String :=
+  "One or more FOR loops of a script do not turn, because the query of the loop has no row. The statements in such a loop are not run and were not read: they change nothing."
+
 /-- 意味: 文についての前提の文 `t` が、読み飛ばした文か、読まなかった部分についてのものであること。 -/
-def isPassed (t : String) : Bool := passedEnding.toList.isSuffixOf t.toList || fadeEnding.toList.isSuffixOf t.toList || absentEnding.toList.isSuffixOf t.toList || t == skippedNote
+def isPassed (t : String) : Bool := passedEnding.toList.isSuffixOf t.toList || fadeEnding.toList.isSuffixOf t.toList || absentEnding.toList.isSuffixOf t.toList || t == skippedNote || t == unturnedNote
 
 theorem passedNote_isPassed (what name effect : String) : isPassed (passedNote what name effect) = true := by
   simp only [isPassed, passedNote, String.toList_append, Bool.or_eq_true, List.isSuffixOf_iff_suffix]
-  exact .inl (.inl (.inl ⟨_, rfl⟩))
+  exact .inl (.inl (.inl (.inl ⟨_, rfl⟩)))
 
 theorem fadeNote_isPassed (what name : String) : isPassed (fadeNote what name) = true := by
   simp only [isPassed, fadeNote, String.toList_append, Bool.or_eq_true, List.isSuffixOf_iff_suffix]
-  exact .inl (.inl (.inr ⟨_, rfl⟩))
+  exact .inl (.inl (.inl (.inr ⟨_, rfl⟩)))
 
 theorem absentNote_isPassed (what name : String) : isPassed (absentNote what name) = true := by
   simp only [isPassed, absentNote, String.toList_append, Bool.or_eq_true, List.isSuffixOf_iff_suffix]
-  exact .inl (.inr ⟨_, rfl⟩)
+  exact .inl (.inl (.inr ⟨_, rfl⟩))
 
-theorem skippedNote_isPassed : isPassed skippedNote = true := by simp only [isPassed, beq_self_eq_true, Bool.or_true]
+theorem skippedNote_isPassed : isPassed skippedNote = true := by simp only [isPassed, beq_self_eq_true, Bool.or_true, Bool.true_or]
+
+theorem unturnedNote_isPassed : isPassed unturnedNote = true := by simp only [isPassed, beq_self_eq_true, Bool.or_true]
 
 /-! ## What a failure of such a statement means -/
 

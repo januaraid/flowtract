@@ -1693,6 +1693,9 @@ def partitionOf (e : Json) : Option PartitionSpec :=
         granularity := ((p.getStr? "granularity").getD "day").toLower
         range := rangeOf p }
 
+/-- 意味: 分割の列の名前。設定では、逆引用符で囲んで書いてもよい。列の名前として読めなければ、書かれたまま。 -/
+def partitionColumn (p : PartitionSpec) : String := (((clauseColumns p.field).filter (·.length == 1)).bind List.head?).getD p.field
+
 /-- 意味: 分割の宣言が、パーティションを複製のジョブで置き換えるとしていること（`copy_partitions`）。 -/
 def copiesPartitions (e : Json) : Bool :=
   partitionDeclared e && (((configOf e).get? "partition_by").bind (·.get? "copy_partitions")).bind Json.bool? == some true
@@ -1755,10 +1758,7 @@ def clusterOf (e : Json) : List String :=
 
 意味: モデルのテーブルを作る文の、`partition by` と `cluster by` が挙げる列。 -/
 def layoutOf (e : Json) : List LayoutColumn :=
-  ((partitionOf e).map fun p => (⟨p.field, [p.dataType.toUpper], some (p.dataType != "int64")⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
-
-/-- 意味: モデルか `snapshot` のテーブルを作る文の、分割とクラスタ化の句。 -/
-def clausesOf (e : Json) : String := storedAs ((partitionOf e).map (·.clause)) (clusterOf e) none
+  ((partitionOf e).map fun p => (⟨partitionColumn p, [p.dataType.toUpper], some (p.dataType != "int64")⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
 
 /-- The objects inside a model whose keys are classified, with their tables and places.
 
@@ -1832,6 +1832,13 @@ def isDuration : Json → Bool
   | .bool b => !b
   | _ => false
 
+/-- 意味: 時間の数 `v` だけ後の時刻を、テーブルの期限にできるかどうか（`GoogleSql.expiryFits`）。整数でない数は、端数を切り捨てて調べ、0 になるものは調べない。実行の時点によって変わるなら「なし」。 -/
+def hoursFit : Json → Option Bool
+  | .num s | .str s => match (s.takeWhile (· != '.')).toNat? with
+    | some (n + 1) => GoogleSql.expiryFits ((n + 1) * 3600)
+    | _ => some true
+  | _ => some true
+
 /-- 意味: 真偽値か、それだけを書いた文字列であること。 -/
 def isTruth : Json → Bool
   | .bool _ => true
@@ -1847,21 +1854,24 @@ def optionShapes (e : Json) : List (String × (Json → Bool) × String) :=
   let key : String × (Json → Bool) × String :=
     ("kms_key_name", fun v => (v.str?).any fun s => quotedOnce '\'' s && GoogleSql.keyText s, "the name of a key, such as projects/p/locations/l/keyRings/r/cryptoKeys/k, without quotation marks and backslashes")
   let written (k : String) := !(((configOf e).get? k).getD .null).isNull
-  if kindOf e == .view then [("hours_to_expiration", isWhole, "a whole number of hours greater than 0, written with digits only")]
+  if kindOf e == .view then [("hours_to_expiration", fun v => isWhole v && hoursFit v != some false, "a whole number of hours greater than 0, written with digits only, that ends before the year 10000")]
   else if kindOf e == .materializedView then
-    [("hours_to_expiration", isDuration, "a number of hours greater than 0, without quotation marks: dbt computes with it"), key, ("enable_refresh", isTruth, "true or false")] ++
+    [("hours_to_expiration", fun v => isDuration v && hoursFit v != some false, "a number of hours greater than 0, without quotation marks, that ends before the year 10000: dbt computes with it"), key, ("enable_refresh", isTruth, "true or false")] ++
       (if ((configOf e).get? "enable_refresh").any (fun v => v.bool? == some false || (v.str?).any (·.toLower == "false")) then [] else
         [("refresh_interval_minutes", isPositive, "a number greater than 0"),
           ("max_staleness", fun v => (v.str?).any (optionFits "max_staleness"), OptionKind.interval.form)]) ++
       [("expiration_timestamp", fun v => (v.str?).any (optionFits "expiration_timestamp"), OptionKind.instant.form)]
   else
-    [("hours_to_expiration", isWhole, "a whole number of hours greater than 0, written with digits only"), key, ("enable_change_history", isTruth, "true or false")] ++
+    [("hours_to_expiration", fun v => isWhole v && hoursFit v != some false, "a whole number of hours greater than 0, written with digits only, that ends before the year 10000"), key, ("enable_change_history", isTruth, "true or false")] ++
       if written "partition_by" then [("require_partition_filter", isTruth, "true or false")] else []
 
 /-- 意味: `optionShapes` の設定のうち、Flowtract が計算しない値が書かれているものについて、外で確認する事実。 -/
 def optionPremises (e : Json) : List (String × String) :=
   (optionShapes e).flatMap fun x => if ["max_staleness", "expiration_timestamp"].contains x.1 then
-    ((configOf e).getStr? x.1).toList.flatMap (computedPremises ("config." ++ x.1) x.1) else []
+    ((configOf e).getStr? x.1).toList.flatMap (computedPremises ("config." ++ x.1) x.1)
+    else if x.1 == "hours_to_expiration" then
+      (((configOf e).get? x.1).filter fun v => (hoursFit v).isNone).toList.map fun v => ("config." ++ x.1, GoogleSql.computedOption "expiration_timestamp" ("the time " ++ v.render ++ " hours after the start"))
+    else []
 
 /-- 意味: dbt が `OPTIONS` の中にそのまま書く設定のうち、決まった形でないもの。 -/
 def optionProblems (e : Json) : List (String × String) :=
@@ -1876,24 +1886,40 @@ def switchedOn (key : String) (c : Json) : Bool :=
   | none | some .null | some (.bool false) | some (.str "") | some (.arr []) | some (.obj []) => false
   | some _ => true
 
-/-- dbt writes a description into `OPTIONS` with the escapes of JSON (`sql_escape` of dbt-bigquery: `json.dumps`), where a character above U+FFFF becomes the
-two halves of a surrogate pair, `\ud83d\ude00`. GoogleSQL knows these escapes for single characters only and refuses a half, so the statement fails. Every other
-escape of JSON means the same character in GoogleSQL. The description of a column goes through the API and is not concerned; neither are labels, which are
-written as Python prints them.
+/-- For a materialized view dbt takes the `description` of `config` only, if `persist_docs` is not empty. The description of an ordinary view and of a table is that of the model.
 
-意味: `persist_docs` がテーブルの説明を書き込むとき、説明の文字のうち、dbt が GoogleSQL の文字列として書けないもの（U+FFFF より後ろの文字。絵文字、一部の漢字など）が
-あるという理由。マテリアライズドビューの文に書き込まれるのは、`config` の中の `description` だけで、`persist_docs` が空でなければ書き込まれるとみなす。
-ふつうの説明は API で付くので、どの文字でもよい。BigQuery が許す長さを超える説明も挙げる。 -/
+意味: dbt が、テーブルかビューを作る文の `OPTIONS` に書く説明。書かなければ「なし」。 -/
+def writtenDescription (e : Json) : Option String :=
+  if kindOf e == .materializedView then if switchedOn "persist_docs" (configOf e) then (configOf e).getStr? "description" else none
+  else if ((configOf e).get? "persist_docs").any (switchedOn "relation") then e.getStr? "description" else none
+
+/-- `json.dumps` of Python, without the quotation marks around it: `sql_escape` of dbt-bigquery. A character above U+FFFF becomes the two halves of a surrogate pair,
+`\ud83d\ude00`; GoogleSQL refuses a half, and so does the analyzer, which reads this text in the creating statement. Every other escape means the same character in GoogleSQL.
+
+意味: 文字列 `s` を、JSON の文字列の書き方に直したもの。ASCII の印字できる文字のほかは、`\u` と 16 進の 4 桁で書く。 -/
+def jsonEscaped (s : String) : String :=
+  let unit (n : Nat) : List Char := '\\' :: 'u' :: [n / 4096 % 16, n / 256 % 16, n / 16 % 16, n % 16].map Nat.digitChar
+  String.ofList (s.toList.flatMap fun c =>
+    let n := c.toNat
+    if c == '"' then ['\\', '"'] else if c == '\\' then ['\\', '\\'] else if c == '\n' then ['\\', 'n'] else if c == '\r' then ['\\', 'r'] else if c == '\t' then ['\\', 't']
+    else if n == 8 then ['\\', 'b'] else if n == 12 then ['\\', 'f'] else if 32 ≤ n && n < 127 then [c]
+    else if n < 65536 then unit n else unit (55296 + (n - 65536) / 1024) ++ unit (56320 + (n - 65536) % 1024))
+
+#guard jsonEscaped "a\"b\\\n注😀" == "a\\\"b\\\\\\n\\u6ce8\\ud83d\\ude00"
+
+/-- 意味: `persist_docs` が書き込む説明のうち、BigQuery が許す長さを超えるもの。列の説明は API で付く。 -/
 def docProblems (e : Json) : List (String × String) :=
-  let written := if kindOf e == .materializedView then if switchedOn "persist_docs" (configOf e) then (configOf e).getStr? "description" else none
-    else if ((configOf e).get? "persist_docs").any (switchedOn "relation") then e.getStr? "description" else none
   let columns := if ((configOf e).get? "persist_docs").any (switchedOn "columns") then (columnEntries e).filterMap (·.2.getStr? "description") else []
-  ((written.toList.filter (GoogleSql.descriptionTooLong false)).map fun s =>
+  (((writtenDescription e).toList.filter (GoogleSql.descriptionTooLong false)).map fun s =>
       ("the description is longer than the 16,384 characters BigQuery allows for a table, and persist_docs writes it", toString s.length)) ++
   ((columns.filter (GoogleSql.descriptionTooLong true)).map fun s =>
-      ("the description of a column is longer than the 1,024 characters BigQuery allows, and persist_docs.columns writes it", toString s.length)) ++
-  (written.toList.filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
-      ("the description has a character above U+FFFF (an emoji, a rare character) and persist_docs.relation is on: dbt writes it as an escape that BigQuery refuses, and the statement that creates the table fails; leave the character out, or switch persist_docs.relation off", Json.quote s)
+      ("the description of a column is longer than the 1,024 characters BigQuery allows, and persist_docs.columns writes it", toString s.length))
+
+/-- 意味: モデルに付けるラベル。書かれた設定の名前（`labels` か、`labels_from_meta` があれば `meta` も）と、キーと値。同じキーなら `labels` が優先する。 -/
+def labelsOf (e : Json) : List (String × String × Json) :=
+  let of (key : String) := (((configOf e).get? key).getD .null).fields
+  let added := if switchedOn "labels_from_meta" (configOf e) && (kindOf e != .materializedView || writesPointer true e) then (of "meta").filter fun kv => !(of "labels").any (·.1 == kv.1) else []
+  (of "labels").map (("labels", ·)) ++ added.map (("meta", ·))
 
 /-- `OPTIONS(labels = [('key', 'value')])` takes pairs of texts, and so does `tags`. dbt writes another value as Python prints it: a number, `True`,
 `None`, a list. BigQuery refuses such a list. A text is written as Python prints it as well, in the quotation marks that need the fewest escapes; the escapes
@@ -1901,18 +1927,20 @@ it uses (`\\`, `\'`, `\n`, `\r`, `\t`, `\x`, `\u`, `\U`) mean the same character
 materialized view is not written with it, but with the view for its latest version.
 
 意味: テーブルのラベル（`labels`。`labels_from_meta` があれば `meta` も）とタグ（`resource_tags`）のうち、値が文字列でないものと、
-ラベルのうち、キーか値が BigQuery の許さないもの（`labelText`）と、ラベルが 64 個を超えること。dbt はそのまま `OPTIONS` に書くので、テーブルを作る文が失敗する。
+ラベルのうち、キーか値が BigQuery の許さないもの（`labelText`）と、タグのうち、キーが `tagKeyText` の形でないものと、ラベルが 64 個を超えること。dbt はそのまま `OPTIONS` に書くので、テーブルを作る文が失敗する。
 
 例: `labels: {priority: 1}` では、`labels.priority`。`labels: {priority: '1'}` なら、空。`labels: {team: 'Sales Team'}` では、`labels.team`。 -/
 def labelProblems (e : Json) : List (String × String) :=
   let of (key : String) := (((configOf e).get? key).getD .null).fields
-  let added := if switchedOn "labels_from_meta" (configOf e) && (kindOf e != .materializedView || writesPointer true e) then (of "meta").filter fun kv => !(of "labels").any (·.1 == kv.1) else []
-  let labels := (of "labels").map (("labels", ·)) ++ added.map (("meta", ·))
+  let labels := labelsOf e
   (if labels.length ≤ 64 then [] else [("more labels on a table than the 64 BigQuery allows (config.labels, config.meta with labels_from_meta)", toString labels.length)]) ++
   (labels ++ (of "resource_tags").map (("resource_tags", ·))).filterMap fun x =>
     match x.2.2.str? with
     | some v =>
-      if x.1 == "resource_tags" || (GoogleSql.labelText true x.2.1 && GoogleSql.labelText false v) then none else
+      if x.1 == "resource_tags" then
+        if GoogleSql.tagKeyText x.2.1 && GoogleSql.tagText v then none else
+          some ("a tag of the table that BigQuery does not know by this name, so that the statement creating the table fails; write the project or the organization of the key before it, such as shop-project/env, and the short name of a value: config.resource_tags." ++ x.2.1, x.2.2.render)
+      else if (GoogleSql.labelText true x.2.1 && GoogleSql.labelText false v) then none else
         some ("a label of the table that BigQuery does not allow, so that the statement creating the table fails: " ++ GoogleSql.labelRule ++ "; write it so" ++
           (if x.1 == "meta" then ", or switch labels_from_meta off" else "") ++ ": config." ++ x.1 ++ "." ++ x.2.1, x.2.2.render)
     | none =>
@@ -1971,6 +1999,30 @@ def expiryProblems (e : Json) : List (String × String) :=
       if (partitionOf e).any (·.dataType != "int64") then [] else
         [("config.partition_expiration_days for a table that config.partition_by does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)]
 
+/-- The expiration of a materialized view with `hours_to_expiration` is a time that dbt computes itself; it is not in this text (`hoursFit` is its rule).
+
+意味: dbt が、テーブルかビューを作る文の `OPTIONS` に書く設定の、名前と値の文字列。断られる値のもの（`optionProblems`、`labelProblems`、`expiryProblems`）は除く。 -/
+def optionsOf (e : Json) : List (String × String) :=
+  let text : Json → String := fun | .str s => s | v => v.render
+  let shaped (k : String) : Option String :=
+    (((configOf e).get? k).filter fun v => !v.isNull && (optionShapes e).any fun x => x.1 == k && x.2.1 v).map text
+  let pairs (l : List (String × Json)) : String := "[" ++ ", ".intercalate (l.map fun kv => "('" ++ kv.1 ++ "', '" ++ text kv.2 ++ "')") ++ "]"
+  let tags := (((configOf e).get? "resource_tags").getD .null).fields
+  let as (name : String) (v : Option String) : List (String × String) := v.toList.map (name, ·)
+  (if kindOf e == .materializedView then [] else as "expiration_timestamp" ((shaped "hours_to_expiration").map ("TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ · ++ " hour)"))) ++
+    as "description" ((writtenDescription e).map ("\"\"\"" ++ jsonEscaped · ++ "\"\"\"")) ++
+    (if (labelProblems e).isEmpty then
+      (if (labelsOf e).isEmpty then [] else [("labels", pairs ((labelsOf e).map (·.2)))]) ++ if tags.isEmpty then [] else [("tags", pairs tags)] else []) ++
+    as "kms_key_name" ((shaped "kms_key_name").map ("'" ++ · ++ "'")) ++
+    (if (expiryProblems e).isEmpty && kindOf e != .view && kindOf e != .materializedView then
+      as "partition_expiration_days" ((((configOf e).get? "partition_expiration_days").filter (!·.isNull)).map text) else []) ++
+    ["require_partition_filter", "enable_change_history", "enable_refresh", "refresh_interval_minutes", "max_staleness", "expiration_timestamp"].flatMap fun k => as k (shaped k)
+
+/-- 意味: モデルか `snapshot` のテーブルかビューを作る文の、分割とクラスタ化の句と `OPTIONS`。断られる句（`partitionProblems`、`clusterProblems`）は除く。ビューに書かれるのは `OPTIONS` だけである。 -/
+def clausesOf (e : Json) : String :=
+  if kindOf e == .view then storedAs none [] (optionsOf e)
+  else storedAs (if (partitionProblems e).isEmpty then (partitionOf e).map (·.clause) else none) ((clusterOf e).filter fun s => (clauseColumns s).isSome) (optionsOf e)
+
 /-- 意味: 設定に書かれた `partition_expiration_days` の値。書かれていないか null なら空。 -/
 def expirationDays (e : Json) : List Json :=
   ((configOf e).fields.filter fun kv => kv.1 == "partition_expiration_days" && !kv.2.same .null).map (·.2)
@@ -1982,7 +2034,7 @@ def expiryOf (e : Json) : Schema.Expiry :=
   | [] => .never
   | [.num d] | [.str d] =>
     .ofDays ((partitionOf e).bind fun p =>
-      if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (p.field, ·) else none) (some d)
+      if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (partitionColumn p, ·) else none) (some d)
   | _ => .anyRow
 
 /-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and
@@ -2109,9 +2161,18 @@ def pointerTextProblems (e : Json) : List (String × String) :=
   if ((e.get? "version").getD .null).isNull || leafOk (pointerLeaf e) then [] else
     [("the name of the view for the latest version is no plain name", Json.quote (pointerLeaf e))]
 
+/-- The CREATE statement of the model does not show the keys of its contract (`constraintOk`), so what a hook does to keys cannot be judged beside them: a second primary key fails.
+
+意味: 強制される契約が主キーか外部キーを宣言するモデルの、キーか制約という語のあるフック。 -/
+def hookKeyProblems (ctx : Context) (e : Json) : List (String × String) :=
+  let declares (c : Json) := hasConstraint "primary_key" c || hasConstraint "foreign_key" c
+  if !enforced e || kindOf e == .view || !(declares e || (columnEntries e).any (declares ·.2)) then [] else
+    ((hookSql ctx "pre-hook" e ++ hookSql ctx "post-hook" e).filter fun s => ["KEY", "CONSTRAINT"].any (statementWords s).contains).map fun s =>
+      ("a hook about keys beside those of the enforced contract; declare them in one of the two places only", Json.quote s)
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
+  hookKeyProblems ctx e ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++ contractNameProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
@@ -2647,8 +2708,9 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
     compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
-    clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then clausesOf e else ""
-    filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map (·.field) else none
+    clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView ∨ kind = .view then clausesOf e else ""
+    wrapped := kind = .table
+    filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map partitionColumn else none
     expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
     declaredUnsupported :=
@@ -2927,7 +2989,7 @@ def snapshotText (place : String) (v : Json) : Except (String × String) (Option
   | .str s =>
     if s.isEmpty then .ok none
     else if !GoogleSql.Lex.standsAlone s || (GoogleSql.Lex.lex s.toList).any (·.kind == .comment) then
-      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation or bracket, a comment or a semicolon)", Json.quote s)
+      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation or bracket, a comment, a semicolon, or a backslash in a quotation that starts no escape of GoogleSQL)", Json.quote s)
     else .ok (some s)
   | v => .error (place ++ " is not a text", v.render)
 
