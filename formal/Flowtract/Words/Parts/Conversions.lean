@@ -63,7 +63,7 @@ reading_phrase castReadDecimal (cs : List Char) : "{cs}を十進法の数とし�
   note "符号（無くてもよい）、1 つ以上の数字と多くても 1 つの小数点、e か E と指数（無くてもよい）。指数が 5 桁以上のものは、決まらないものとする。" := readDecimal cs
 reading_phrase castReadScaled (k : Nat) (make : Int → Option Datum) (cs : List Char) :
     "{cs}を小数点以下{k}桁の数として読み、{make}で値にした結果"
-  note "値にする関数には、桁の数だけ 10 を掛けて四捨五入した整数を渡す。それが値なしを返せば、読めないという結果になる。" := readScaled k make cs
+  note "値にする関数には、桁の数だけ 10 を掛けて四捨五入した整数を渡す。それが値なしを返せば、読めないという結果になる。小数点の前に数字が無く、指数が負のものは、決まらないものとする。" := readScaled k make cs
 reading_phrase castReadScaledFn (k : Nat) (make : Int → Option Datum) : "小数点以下{k}桁の数として読み、{make}で値にする読み方" := readScaled k make
 reading_phrase castNumericDatum (n : Int) : "10 の 9 乗倍すると{n}になる NUMERIC の値（範囲になければ値なし）" := numericDatum? n
 reading_phrase castNumericDatumFn : "10 の 9 乗倍した整数から NUMERIC の値を作る関数（範囲になければ値なし）" := numericDatum?
