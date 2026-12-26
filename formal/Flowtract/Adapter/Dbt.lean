@@ -315,14 +315,14 @@ def nameOf (leaf : String) (e : Json) : String :=
   | some _, some p => qualified p.1 p.2.1 p.2.2
   | _, _ => idOf e
 
-/-- 題名: 受け付ける `relation_name` は、データベース、スキーマ、テーブルの 3 つの名前として読まれ、そのどれもが、読み取った名前の部分そのものを表す
+/-- 題名: 受け付ける `relation_name` は、点でつないだ、データベース、スキーマ、テーブルの 3 つの名前だけからなり、そのどれもが、読み取った名前の部分そのものを表す
 
 変数:
 * `leaf` — テーブルの名前を持つキー。`alias` か、ソースでは `identifier`
 * `e` — モデル、シード、スナップショット、関数、ソースの要素 -/
 theorem relation_denotes {leaf : String} {e : Json} (h : relationOk leaf e = true) :
-    ∃ d s n r, relationParts leaf e = some (d, s, n) ∧ e.getStr? "relation_name" = some r ∧ nameOf leaf e = qualified d s n ∧
-      (partOk d = true ∧ partOk s = true ∧ readPartOk n = true) ∧ (GoogleSql.Lex.lex r.toList).filterMap (·.denotes?) = [d, s, n] := by
+    ∃ d s n r, relationParts leaf e = some (d, s, n) ∧ e.getStr? "relation_name" = some r ∧ r = quotedRelation (d, s, n) ∧ nameOf leaf e = qualified d s n ∧
+      (partOk d = true ∧ partOk s = true ∧ readPartOk n = true) ∧ (GoogleSql.Lex.lex r.toList).map (·.denotes?) = [some d, none, some s, none, some n] := by
   unfold relationOk at h
   split at h
   · rename_i p hp
@@ -333,7 +333,7 @@ theorem relation_denotes {leaf : String} {e : Json} (h : relationOk leaf e = tru
       rcases hn with hn | hn
       · simp [readPartOk, hn.1.1]
       · exact hn.1.1.2
-    refine ⟨d, s, n, _, hp, hr, by simp [nameOf, hr, hp], ⟨hd.1.1, hs.1.1, pn⟩, ?_⟩
+    refine ⟨d, s, n, _, hp, hr, rfl, by simp [nameOf, hr, hp], ⟨hd.1.1, hs.1.1, pn⟩, ?_⟩
     have cd := fun c hc => (partOk_chars hd.1.1 c hc).1
     have cs := fun c hc => (partOk_chars hs.1.1 c hc).1
     have cn := fun c hc => (readPartOk_chars pn c hc).1
@@ -3036,6 +3036,22 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
 /-- 意味: `nodes` の要素一つから読み取ったノード。`snapshot` は `snapshotNode`、ほかは `modelNode`。 -/
 def entryNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
   if isSnapshot e then snapshotNode ctx inc fr e else modelNode ctx inc fr e
+
+/-- 題名: dbt のモデルとスナップショットについて、送る文にテーブルの名前として書く文字列は、`relation_name` そのものである
+
+変数:
+* `ctx` — マニフェストから作った文脈
+* `inc`、`fr` — 増分更新と全件更新のマニフェスト
+* `e` — `nodes` の要素
+* `r` — `relation_name` の値。例: `` `p`.`mart`.`orders` `` -/
+theorem relation_written (ctx : Context) (inc fr : Option Json) (e : Json) {r : String} (h : e.getStr? "relation_name" = some r) :
+    (entryNode ctx inc fr e).relation = r := by
+  have hr : relationOf e = r := by simp [relationOf, h]
+  unfold entryNode
+  split
+  · unfold snapshotNode
+    split <;> exact hr
+  · exact hr
 
 /-- 意味: `snapshot` に宣言された設定の一覧。 -/
 def snapshotSettings (e : Json) : List DeclaredSetting :=

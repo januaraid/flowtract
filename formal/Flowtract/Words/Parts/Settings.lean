@@ -329,6 +329,12 @@ reading_phrase dbtLabelProblems (e : Adapter.Json) : "dbt の要素{e}のラベ�
 reading_phrase dbtStatementWords (sql : String) : "{sql}の、注釈と文字列の外にある語の一覧" := Adapter.Dbt.statementWords sql
 reading_phrase dbtTrailTrimmed (s : String) : "{s}から、末尾の空白と ASCII の外の文字を除いたもの" := Adapter.Dbt.trailTrimmed s
 reading_phrase schemaQuotedChar (c : Char) : "文字{c}が、逆引用符の間にそのまま書けるかどうか" := Schema.quotedChar c
+reading_phrase schemaPlainChar (c : Char) : "文字{c}が、テーブルの名前の中で、その文字だけを表すかどうか" := Schema.plainChar c
+reading_phrase schemaUnsure (n : String) : "テーブルの名前{n}に、その文字だけを表すのでない文字があるかどうか" := Schema.unsure n
+reading_phrase schemaMayStandFor (a b : List Char) : "書かれた名前{a}が、名前{b}を表しうるかどうか" note "書かれた名前の、別の文字を表しうる最初の文字より後は、何を表してもよいものとして比べる。" := Schema.mayStandFor a b
+reading_phrase readingMade (r : Adapter.Reading) : "{r}の、プロジェクトが作るテーブルとビューの名前と、それを作るものの名前の組の一覧" := Adapter.Reading.made r
+reading_phrase nodeNamesDenoted (n : Adapter.RawNode) : "{n}の名前と、それが依存するどのテーブルの名前も、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す" := Adapter.NamesDenoted n
+reading_phrase dbtQuotedRelation (p : String × String × String) : "3 つの名前{p}を、それぞれ逆引用符で囲んで点でつないだ文字列" := Adapter.Dbt.quotedRelation p
 reading_phrase schemaReadableName (n : String) : "{n}が、読むテーブルの名前として使える文字だけからなるかどうか" := Schema.readableName n
 reading_phrase policyPartChar (c : Char) : "文字{c}が、データベース、スキーマ、テーブルの名前に使えるかどうか" := Adapter.partChar c
 reading_phrase policyPartOk (s : String) : "{s}が、名前の部分として、逆引用符の間にそのまま書けるかどうか" := Adapter.partOk s

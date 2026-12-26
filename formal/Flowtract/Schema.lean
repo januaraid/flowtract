@@ -300,6 +300,26 @@ example : Table.covers { table := "p.raw.events_*", columns := [] } "p.raw.event
 意味: 名前の中の、逆引用符の間にそのまま書ける文字であること。逆引用符、`\`、制御文字（改行、U+0080 から U+009F も）でない。 -/
 def quotedChar (c : Char) : Bool := c != '`' && c != '\\' && 0x20 ≤ c.toNat && !(0x7f ≤ c.toNat && c.toNat < 0xa0)
 
+/-- 意味: テーブルの名前の中で、その文字だけを表す文字であること。逆引用符の間にそのまま書けて（`quotedChar`）、`$`（後がパーティションの指定）でも `*`（ワイルドカード）でもない。 -/
+def plainChar (c : Char) : Bool := quotedChar c && c != '$' && c != '*'
+
+/-- What an escape stands for is not decided, so what is certain of a name is what stands before its first character that is not plain.
+
+意味: 名前 `written`（小文字）が、名前 `name`（小文字）を表しうること。`written` の、`plainChar` でない最初の文字より後は、何を表してもよい。`name` の `*` には、何が続いてもよい。
+
+例: `p.raw.order\x73` は `p.raw.orders` を表しうるが、`p.raw.customers` は表しえない。 -/
+def mayStandFor : (written name : List Char) → Bool
+  | [], [] => true
+  | [], c :: _ => c == '*'
+  | c :: _, [] => !plainChar c
+  | c :: r, d :: s => !plainChar c || d == '*' || c == d && mayStandFor r s
+
+/-- 意味: 名前に、その文字だけを表すのでない文字（`plainChar` でないもの）があること。 -/
+def unsure (name : String) : Bool := name.toList.any (!plainChar ·)
+
+#guard let may (a b : String) := mayStandFor a.toList b.toList
+  may "p.raw.order\\x73" "p.raw.orders" && may "p.raw.order\\x73" "p.raw.*" && !may "p.raw.order\\x73" "p.raw.customers" && !may "p.mart.order\\x73" "p.raw.orders" && !may "p.a" "p.ab"
+
 /-- 意味: 読むテーブルの、点でつないだ名前として使える文字だけからなること。逆引用符の間にそのまま書けて（`quotedChar`）、`$` を含まず、`*` は最後の 1 文字（ワイルドカードテーブル）だけにある。
 
 例: `p.raw.orders`、`p.raw.events_*` は当たる。`p.raw.order\x73`、`p.raw.t$20240101`、`p.raw.a*b` は当たらない。 -/

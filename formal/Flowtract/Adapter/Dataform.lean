@@ -860,6 +860,15 @@ def operationNode (a : Json) : RawNode :=
     declaredUnsupported :=
       classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a }
 
+/-- 題名: Dataform のテーブルと、出力を宣言した操作について、送る文にテーブルの名前として書く文字列は、読み取った名前を逆引用符で囲んだものである
+
+変数:
+* `t` — `tables` の要素
+* `a` — `operations` の要素 -/
+theorem relation_written (t a : Json) : (tableNode t).relation = backquoted (nameOf t) ∧
+    ((a.get? "hasOutput").bind Json.bool? = some true → (operationNode a).relation = backquoted (nameOf a)) :=
+  ⟨rfl, fun h => ite_eq_left h⟩
+
 /-- 意味: アサーション（`assertions` の要素）から読み取ったノード。名前と依存先だけを持ち、種別は
 「その他（assertion）」。 -/
 def assertionNode (a : Json) : RawNode :=

@@ -442,7 +442,7 @@ def firstLine (s : String) : String :=
 
 /-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）に使える文字であること。逆引用符の間にそのまま書けて（`Schema.quotedChar`）、`.`、`$`、`*` でない。BigQuery は、
 `$` の後をパーティションの指定と、`*` をワイルドカードと読む。 -/
-def partChar (c : Char) : Bool := Schema.quotedChar c && c != '.' && c != '$' && c != '*'
+def partChar (c : Char) : Bool := Schema.plainChar c && c != '.'
 
 /-- 意味: 名前の一部（データベース、スキーマ、テーブルの名前）として、そのまま `.` でつないで逆引用符の間に書いてよい文字列であること。空でなく、使える文字
 （`partChar`）だけからなる。そうでない名前は、別の名前と区別できなくなるので、受け付けない。
@@ -456,8 +456,8 @@ def readPartOk (s : String) : Bool := partOk s || (s.toList.getLast? == some '*'
 #guard partOk "orders" && partOk " a b" && !["", "a.b", "order\\x73", "a\nb", "t*", "t$1", "a`b"].any partOk && readPartOk "events_*" && !readPartOk "a*b"
 
 theorem partChar_quoted {c : Char} (h : partChar c = true) : Schema.quotedChar c = true ∧ c ≠ '.' := by
-  simp only [partChar, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
-  exact ⟨h.1.1.1, h.1.1.2⟩
+  simp only [partChar, Schema.plainChar, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+  exact ⟨h.1.1.1, h.2⟩
 
 theorem partOk_chars {s : String} (h : partOk s = true) : ∀ c ∈ s.toList, Schema.quotedChar c = true ∧ c ≠ '.' := fun c hc =>
   partChar_quoted (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 c hc)

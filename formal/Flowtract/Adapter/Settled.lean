@@ -23,6 +23,11 @@ theorem withReasons_nil {rs : List (String × String)} {n : RawNode} (h : (n.wit
     have := (RawNode.withReasons_unsupported rs n x).2 (.inl hx)
     rw [h] at this; cases this
 
+theorem withReasons_none {rs : List (String × String)} {n : RawNode} (h : (n.withReasons rs).unsupported = []) : rs = [] :=
+  List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+    have := (RawNode.withReasons_unsupported rs n x).2 (.inr hx)
+    rw [h] at this; cases this
+
 theorem behind_behind (r : Runs) (a b : List (List String)) : (r.behind a).behind b = r.behind (b ++ a) := by
   unfold Runs.behind
   cases a <;> cases b <;> simp
@@ -155,6 +160,25 @@ private theorem given_as {i : ReadInput} {want : Bool} {opt e1 : String} {e2 : A
       · cases h; exact ⟨b, List.mem_of_find?_eq_some hb, by simpa using List.find?_some hb, hm⟩
       · cases h
   · cases h; cases hm
+
+theorem recognise_linked {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) : ∃ r0 : Reading, r = r0.linked := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (cases h; exact ⟨_, rfl⟩)
+    | cases h
+
+/-- 意味: ノード `n` の名前と、依存すると宣言されたテーブルの名前のどれも、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表すこと。 -/
+def NamesDenoted (n : RawNode) : Prop := ∀ s ∈ n.name :: n.declaredDeps, (GoogleSql.Lex.lex (backquoted s).toList).map (·.denotes?) = [some s]
+
+theorem settled_names {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes)
+    (hu : n.unsupported = []) : NamesDenoted n := by
+  obtain ⟨r0, rfl⟩ := recognise_linked h
+  obtain ⟨n0, -, rfl⟩ := List.mem_map.1 hn
+  have h0 := withReasons_nil hu
+  have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_none hu)).2).2
+  exact fun s hs => quoted_denotes (quotedReasons_nil h0 h1 s hs)
 
 theorem settled_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes)
     (hu : n.unsupported = []) : EntrySettled i n := by
