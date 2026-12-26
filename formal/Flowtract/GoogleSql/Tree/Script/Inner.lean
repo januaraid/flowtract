@@ -16,10 +16,10 @@ open Core (Value Err)
 
 deriving instance DecidableEq for ScopeFun
 
-/-- 意味: 関数を作る文の答えの中の、本体の式。 -/
+/-- 意味: 関数を作る文の答えの中の、本体の式。答えは、文の種類、作る文の種類、文の順に包まれている。 -/
 def functionBody? (m : Msg) : Option Msg :=
   match oneMsg m "resolved_statement" with
-  | some (.mk _ [(_, [.msg c])]) => oneMsg c "function_expression"
+  | some (.mk _ [(_, [.msg (.mk _ [(_, [.msg c])])])]) => oneMsg c "function_expression"
   | _ => none
 
 /-- 意味: 関数 `f` の本体が `body` のときの、定義。引数は、番号が `n` からの列にする。 -/
