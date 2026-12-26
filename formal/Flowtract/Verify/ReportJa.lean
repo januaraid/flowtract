@@ -221,6 +221,8 @@ def fixed : List (String × String) :=
     ("the table of every successful run on an admissible input satisfies the statement",
      "許される入力の上で成功したどの実行のテーブルも、文を満たす"),
     -- reasonRun
+    (reasonOwnCheck,
+     "次の入力の上で、形式モデルの中で失敗するのは、スクリプトの文ではなく、Flowtract によるスクリプトの読み取りの確認である。SQL が要件に反することは示さない"),
     ("on the input below the formal model permits a run that can meet a run-time error",
      "以下の入力の上で、形式モデルは、実行時エラーが起こりうる実行を許す"),
     -- statedKindsText

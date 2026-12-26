@@ -52,7 +52,7 @@
 ## 2. 外部入力テーブルのスキーマを Lean で宣言する
 
 パイプラインが読むが作らないテーブル（Dataform の declaration と、`disabled: true` のテーブル、dbt の source と seed）のスキーマは、Lean で宣言する。Lean が正本であり、JSON などの別の管理の
-仕組みは無い。プロジェクトに、`List Flowtract.Schema.Table` 型の定数を 1 つ書く。`testdata/shop/dataform/flowtract/Shop/Inputs.lean` の例（抜粋）:
+仕組みは無い。プロジェクトに、`List Flowtract.Schema.Table` 型の定数を 1 つ書く。`testdata/shop/dataform/flowtract/Shop/Inputs.lean`（配布物では `examples/shop/dataform/flowtract/Shop/Inputs.lean`）の例（抜粋）:
 
 ```lean
 import Flowtract.Schema
