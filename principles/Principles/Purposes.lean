@@ -49,7 +49,7 @@ def purposes : List Purpose := [
   { id := "E", kind := "goal", parent := "P", title := "要件・説明・画面・コマンドの言葉が、誤解なく伝わる" },
   { id := "E-m1", kind := "means", parent := "E", title := "用語をそろえ、意味を落とさずに平易に書く",
     requirements := [{ id := "E-1" }, { id := "E-2" }] },
-  { id := "F", kind := "goal", parent := "P", title := "使える範囲を保ったまま、十分に速く動く" },
+  { id := "F", kind := "goal", parent := "P", title := "使える範囲を保ったまま、製品もその開発も、仕事に見合う時間と資源で進む" },
   { id := "F-m1", kind := "means", parent := "F", title := "測ってから直し、制限には理由を付ける",
     requirements := [{ id := "F-1" }] },
   { id := "F-m2", kind := "means", parent := "F", title := "要らない処理をなくし、使う資源の増え方が仕事に見合う作りを選ぶ",
