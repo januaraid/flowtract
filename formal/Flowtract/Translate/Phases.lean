@@ -283,11 +283,11 @@ def statementKind? (text : String) : Option String :=
 def rejectedFeature (text : String) : String :=
   if let some k := statementKind? text then "the statement " ++ k ++ ", a kind of statement outside the supported range"
   else if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
-    "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL or whose body contains a query; otherwise the name is unknown to this analyzer)"
+    "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL or whose body reads a table; otherwise the name is unknown to this analyzer)"
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else if text.startsWith "Table not found: " then
-    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: Flowtract reads a function only if its body is an expression of the parameters, without a query)"
+    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: Flowtract reads a function only if its body reads no table)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
       "; in the message, Templated_SQL_Function:f is the function f of the script, and a line behind the end of the statement is in the body of a function, which Flowtract puts there" else "") ++ ")"
 

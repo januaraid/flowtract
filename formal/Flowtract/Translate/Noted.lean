@@ -26,7 +26,7 @@ structure ReadItem where
   answer : Msg
   does : List Command × Scope
 
-/-- 意味: 解析器に渡した文。`ANY TYPE` の引数を持つ関数を呼びうる文では、書かれた文の後に、その本体の文字列を続けたもの（`widened`）。ほかの文では、書かれた文そのもの。 -/
+/-- 意味: 解析器に渡した文。解析器が本体を展開する関数を呼びうる文では、書かれた文の後に、その本体の文字列を続けたもの（`widened`）。ほかの文では、書かれた文そのもの。 -/
 def ReadItem.item (z : ReadItem) : GoogleSql.Tree.Script.Item := widened z.before z.written
 
 /-- 意味: `z` が、ジョブの文を順に読むときに読む文の 1 つであること。引数は、ジョブの番号、最初の文の番号、最初の文の前に見えるもの、文の並び。 -/
