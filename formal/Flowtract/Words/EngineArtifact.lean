@@ -126,7 +126,8 @@ reading_phrase dbtBatchProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "
 reading_phrase hexNumber (cs : List Char) : "文字の並び{cs}が 16 進法で表す数（読めなければ値なし）" := hexOf? cs
 reading_phrase dbtShadowedBy (e : Adapter.Json) : "マクロ{e}が、フックと本文の中で取って代わる語（this、ref、source、config のうち）の一覧" := Adapter.Dbt.shadowedBy e
 reading_phrase dbtRelationOf (e : Adapter.Json) : "dbt のモデル{e}のテーブルの名前（SQL に書く形）" := Adapter.Dbt.relationOf e
-reading_phrase dbtSettingProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものの一覧（文脈は{c}）" := Adapter.Dbt.settingProblems c e
+reading_phrase dbtOverwriteProblems (e : Adapter.Json) : "dbt のモデル{e}の、分割を置き換える文を、絞り込みの無い文として BigQuery が拒む理由の一覧" := Adapter.Dbt.overwriteProblems e
+reading_phrase dbtSettingProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものと、BigQuery が拒む更新の一覧（文脈は{c}）" := Adapter.Dbt.settingProblems c e
 reading_phrase dbtContextBehind (c : Adapter.Dbt.Context) : "{c}での、一時的なモデルと、それをたどった先の依存先の一覧" := c.behind
 reading_phrase dbtContextSourceTexts (c : Adapter.Dbt.Context) : "{c}での、ソースの書き方と名前の一覧" := c.sourceTexts
 reading_phrase dbtBasesOf (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}が直接にかビューを通して読む、プロジェクトのテーブルの識別名と要素の一覧（文脈は{c}）" := Adapter.Dbt.basesOf c e
