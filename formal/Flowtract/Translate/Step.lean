@@ -1016,7 +1016,7 @@ def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : S
 def aloneText (unseen : List String) (w : String) : String :=
   "While this node runs, nobody else writes the table " ++ w ++ ": Flowtract takes it that every statement of the node which reads it finds the rows that were there before the node, with exactly what the node itself did to them until then. " ++
     "That is about every other writer: another run of this project at the same time, other projects and tools, and manual changes. " ++
-    "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, the name of the table was found nowhere but where it is only read. " ++
+    "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, the name of the table was found nowhere but where the table is only read, where the name is one of a column, or where the rows of the table stay as they are (GRANT or REVOKE, CREATE TABLE IF NOT EXISTS without a query). " ++
     "Macros are not read: SQL that a macro runs by itself while dbt renders a model (run_query, call statement) is not seen, so confirm that none of them writes the table. " ++
     (if unseen.isEmpty then "" else "Not all that these entries run can be seen in the artifact, so confirm it of each of them: " ++ ", ".intercalate unseen ++ ". ") ++
     "The account that runs the node also sees every row it wrote there with its real values: no row access policy and no data masking of the table hides them from it."
@@ -1993,9 +1993,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       | ns => [(versionPremise, ns)]
 
     notAnalysed := f.static.tr.outside
-    sharedBy := p.done.flatMap fun d => (d.raw.sharedBy.filter fun x => d.raw.shared.contains x.table).map fun x =>
-      -- What a node of the closure writes is seen in its statements.
-      (d.raw.name, { x with perhaps := x.perhaps.filter (!f.static.tr.closure.contains ·) })
+    sharedBy := Adapter.writersBeside f.static.report.reading.writers f.static.content.nodes f.static.tr.closure
     fading := p.done.flatMap (·.fading)
     steady := p.done.flatMap fun d => d.raw.beside.filter fun w => d.raw.kind != .operation && (ofStatements d.source && relies d.raw.name d.source w) }
 
@@ -2426,8 +2424,8 @@ def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
   | some e => some ("which " ++ e.raw.name ++ " writes too; that is supported for INSERT, UPDATE, DELETE and MERGE, not where one of the nodes gives the table a new content (CREATE OR REPLACE TABLE, or a TRUNCATE TABLE that its later statements rely on). Make it once, outside these nodes, and declare it")
   | none =>
   if relies d.raw.name d.source w && d.raw.shared.contains w then
-    some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while other entries of the project write it too, or name it in a place that Flowtract cannot tell from a write: " ++
-      shownNames ((d.raw.sharedBy.filter (·.table == w)).flatMap (·.names)) ++ ". The rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it")
+    some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while other entries of the project write it too, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
+      shownNames (((d.raw.sharedBy.lookup w).getD []).filter (· != d.raw.name)) ++ ". The rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it")
   else if d.raw.unlike.contains w then
     some "which another entry of the project replaces with another partitioning or clustering: BigQuery refuses to replace a table with one that is partitioned or clustered in another way, so one of the two fails. Write the same PARTITION BY and CLUSTER BY in both"
   else match d.tables.find? (·.table == w) with
@@ -2445,7 +2443,6 @@ def besideFault? (done : List Done) : Option (String × String × String) :=
 /-- 題名: 前後の文が書くほかのテーブルは、パイプラインのどの処理の名前でもなく、それを書かないほかのノードは、読みも作りもしない
 
 変数:
-* `nodes` — プロジェクトのノード
 * `done` — 読み終えたノード
 * `d` — 前後に文を送るノード
 * `w` — その文が書くテーブル。例: `p.log.audit`

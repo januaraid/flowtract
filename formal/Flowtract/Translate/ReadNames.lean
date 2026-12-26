@@ -50,8 +50,8 @@ def WrittenInRun.before (w : WrittenInRun) : Bool := w.own || !w.earlier.isEmpty
 /-- 意味: 読む前に書いているかが、順序からは分からないこと。 -/
 def WrittenInRun.open? (w : WrittenInRun) : Bool := !w.before && !w.perhaps.isEmpty
 
-/-- 意味: 名前を並べた文字列。多ければ、初めの 5 つと、ほかにもあること。 -/
-def shownNames (ns : List String) : String := if ns.length ≤ 5 then ", ".intercalate ns else ", ".intercalate (ns.take 5) ++ " and others"
+/-- 意味: 名前を並べた文字列。多ければ、初めの 5 つと、残りの数。 -/
+def shownNames (ns : List String) : String := if ns.length ≤ 5 then ", ".intercalate ns else ", ".intercalate (ns.take 5) ++ " and " ++ toString (ns.length - 5) ++ " more"
 
 /-- 意味: 読み取りの説明に添える印。何も書いていなければ空。 -/
 def WrittenInRun.mark (w : WrittenInRun) : String :=
@@ -196,7 +196,7 @@ structure InputNames where
 
 /-- 意味: 読み取りのそれぞれが、宣言された列を持つ任意の行を見つけうるとされる理由の文。`others` の要素が無ければ空。 -/
 def openRowsText (others : List String) : String :=
-  if others.isEmpty then "" else "Every reading may find any rows of the declared columns, also after this node wrote the table, because other entries of the project write the table, or name it in a place that Flowtract cannot tell from a write: " ++
+  if others.isEmpty then "" else "Every reading may find any rows of the declared columns, also after this node wrote the table, because other entries of the project write the table, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
     shownNames others ++ ". "
 
 /-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。 -/
