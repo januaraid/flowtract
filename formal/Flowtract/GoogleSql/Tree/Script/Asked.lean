@@ -76,33 +76,9 @@ theorem holdZone_recalled {s : Scope} {q : Stmt} : LeavesAll Scope.replaced s.re
       exact fun _ h => h
   · exact retains_refuse
 
-theorem made_recalled {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} (h : s0.replaced ⊆ s.replaced) :
-    s0.replaced ⊆ (if c then s else (s.replacing asks temp n w).withTable t).replaced := by
-  split
-  · exact h
-  · exact fun _ hx => List.mem_append_left _ (h hx)
-
-theorem createOf_recalled {s : Scope} {c : RawTable} : LeavesAll Scope.replaced s.replaced (s.createOf c) := by
-  have began (n : String) (os : List RawOption) : s.replaced ⊆ (s.began n os).replaced := recalled_of (Scope.began_scope s n os).2.2
-  have taken {n : String} {os os' : List RawOption} {what name source : String} {cols : List (String × Ty)} :
-      LeavesAll Scope.replaced s.replaced ((s.began n os').inherited what name source cols os) := fun r h => by
-    rw [(Scope.inherited_scope h).2.2]; exact began n os'
-  unfold Scope.createOf
-  dsimp only
-  repeat' first
-    | with_reducible exact retains_notCovered
-    | with_reducible exact retains_refuse
-    | with_reducible exact retains_uncovered
-    | with_reducible exact retains_refused
-    | with_reducible exact taken
-    | with_reducible refine retains_ok ?_
-    | with_reducible refine made_recalled ?_
-    | assumption
-    | exact began _ _
-    | with_reducible refine retains_ite ?_ ?_
-    | with_reducible refine retains_next ?_ fun _ _ => ?_
-    | with_reducible refine retains_bind fun _ _ => ?_
-    | split
+theorem createOf_recalled {s : Scope} {c : RawTable} : LeavesAll Scope.replaced s.replaced (s.createOf c) :=
+  createOf_yields (P := fun r => s.replaced ⊆ r.2.replaced)
+    (fun _ _ s' _ _ _ _ _ _ _ _ h _ _ _ => fun _ hx => List.mem_append_left _ (show _ ∈ s'.replaced from h.2.2 ▸ hx)) fun _ _ _ h _ => recalled_of h.2.2
 
 theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : LeavesAll Scope.replaced s.replaced (r.commands s place joined) := by
   unfold RawStmt.commands

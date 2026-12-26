@@ -95,26 +95,90 @@ theorem Scope.began_scope (s : Scope) (n : String) (os : List RawOption) :
     (s.began n os).tables = s.tables ∧ (s.began n os).dropped = s.dropped ∧ (s.began n os).replaced = s.replaced := by
   unfold Scope.began Scope.fades; dsimp only; split <;> split <;> exact ⟨rfl, rfl, rfl⟩
 
-/-- What CREATE OR REPLACE TABLE leaves, unless it is a CLONE. `s1` is what is seen while the statement is read: the tables, and what is remembered of them, are those before it. -/
-theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : RawTable} (hm : c.mode = "CREATE_OR_REPLACE") (hc : c.2.1.1 = none)
-    (hP : ∀ (cs : List Command) (s1 s' : Scope) (t' : ScopeTable) (os : List RawOption) (temp : Bool) (u : Unit), t'.name = c.name → createTemp c.1.1.2.2.1 = .ok temp →
+/-- 意味: LIKE に書かれた、元のテーブルの名前。LIKE が無ければ「なし」。 -/
+def likeWritten : Option RawLike → Option String
+  | some (some a, _, _) => some a
+  | _ => none
+
+/-- 意味: LIKE、COPY、CLONE の元として、CREATE TABLE の文に書かれたテーブルの名前。どれも無ければ「なし」。 -/
+def RawTable.source? (c : RawTable) : Option String :=
+  match c.2.1.1.or c.2.1.2 with
+  | some (.table _ n _ _) => some n
+  | some _ => none
+  | none => likeWritten c.1.2.2.2.2.1
+
+theorem likeName_written {l : Option RawLike} {o : Option String} (h : likeName l = .ok o) : likeWritten l = o := by
+  unfold likeName at h
+  split at h
+  · cases h; rfl
+  · cases h; rfl
+  · rename_i a i b
+    by_cases e : a = b ∧ i = 0
+    · rw [ite_eq_left e] at h; cases h; rfl
+    · rw [ite_eq_right e] at h; cases h
+  · cases h
+
+/-- 意味: `t0` の、分割とクラスタ化が、CREATE TABLE の文 `c` に書かれた元のテーブルについて分かっているものであること。元が、文の前に見えるもの `s` にあれば、そのテーブルのもの、無ければ、元の名前だけである。 -/
+def FromSource (s : Scope) (c : RawTable) (t0 : ScopeTable) : Prop :=
+  ∀ source, c.source? = some source → (∃ t1, s.table? source = some t1 ∧ t0.laid = t1.laid ∧ t0.steady = t1.steady) ∨
+    (s.table? source = none ∧ t0.laid = (([], []), some source) ∧ t0.steady = true)
+
+theorem Scope.inherited_laid {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} {r : ScopeTable × Scope}
+    (h : s.inherited what name source cols os = .ok r) : (∃ t1, s.table? source = some t1 ∧ r.1.laid = t1.laid ∧ r.1.steady = t1.steady) ∨
+      (s.table? source = none ∧ r.1.laid = (([], []), some source) ∧ r.1.steady = true) := by
+  unfold Scope.inherited at h
+  dsimp only at h
+  split at h
+  · cases h
+  split at h
+  · rename_i t1 ht
+    split at h
+    · cases h
+    split at h
+    · cases h; exact .inl ⟨t1, ht, rfl, rfl⟩
+    · cases h
+  · rename_i ht
+    split at h
+    · cases h
+    split at h
+    · cases h
+    · cases h; exact .inr ⟨ht, rfl, rfl⟩
+
+/-- What CREATE TABLE leaves. `s1` is what is seen while the statement is read: the tables, and what is remembered of them, are those before it. With IF NOT EXISTS a table that is
+there stays (`hK`). -/
+theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : RawTable}
+    (hP : ∀ (cs : List Command) (s1 s' : Scope) (t' : ScopeTable) (temp : Bool) (mode : CreateMode) (u : Unit), t'.name = c.name → createTemp c.1.1.2.2.1 = .ok temp →
+      createMode c.mode = .ok mode →
       (s1.tables = s.tables ∧ s1.dropped = s.dropped ∧ s1.replaced = s.replaced) → (s'.tables = s.tables ∧ s'.dropped = s.dropped ∧ s'.replaced = s.replaced) →
-      s1.replaces true c.name (c.splitAfter t') = .ok u →
-      P (cs, (s'.replacing true temp c.name (c.splitAfter t')).withTable (t'.optioned os (c.laidAfter t')))) :
+      splitReasons c.1.2.1 (c.laidAfter t').1 = [] → s1.replaces (decide (mode = .replace) && c.2.1.1.isNone) c.name (c.splitAfter t') = .ok u → FromSource s c t' →
+      P (cs, ((s'.needing c.1.2.1 (c.laidAfter t').1).replacing (decide (mode = .replace) && c.2.1.1.isNone) temp c.name (c.splitAfter t')).withTable (t'.optioned c.1.2.1 (c.laidAfter t'))))
+    (hK : ∀ (cs : List Command) (s' : Scope), createMode c.mode = .ok .keep → s'.tables = s.tables ∧ s'.dropped = s.dropped ∧ s'.replaced = s.replaced → (s.table? c.name).isSome = true → P (cs, s')) :
     Yields P (s.createOf c) := by
   obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
-  dsimp only [RawTable.mode, RawTable.name] at hm hc hP
-  subst hm hc
+  dsimp only [RawTable.mode, RawTable.name] at hP hK
   unfold Scope.createOf
   dsimp only
-  generalize RawTable.laidAfter _ = laid at hP ⊢
+  generalize hl : RawTable.laidAfter _ = laid at hP ⊢
   generalize RawTable.splitAfter _ = split at hP ⊢
-  refine yields_bind fun src _ => ?_
+  refine yields_bind fun src hsrc => ?_
   have h1 := Scope.began_scope s (pathName path) options
   generalize s.began (pathName path) options = s1 at *
   refine yields_bind fun temp ht => ?_
-  refine yields_bind fun mode hmode => ?_
-  cases hmode
+  refine yields_bind fun mode' hmode => ?_
+  -- what is done with a table that is ready
+  have key : ∀ (cs : List Command) (y : ScopeTable × Scope) (u : Unit), y.1.name = pathName path →
+      (y.2.tables = s.tables ∧ y.2.dropped = s.dropped ∧ y.2.replaced = s.replaced) →
+      withReasons (splitReasons options (laid y.1).1) (s1.replaces (decide (mode' = .replace) && clone.isNone) (pathName path) (split y.1)) = .ok u →
+      FromSource s (((x0, path, scope, mode), options, written, x1, like, x2), (clone, copy), part, clus, query) y.1 →
+      P (cs, if mode' = .keep && (y.2.table? (pathName path)).isSome then y.2 else
+        ((y.2.needing options (laid y.1).1).replacing (decide (mode' = .replace) && clone.isNone) temp (pathName path) (split y.1)).withTable (y.1.optioned options (laid y.1))) := by
+    intro cs y u hn h2 ha hf
+    obtain ⟨ha1, ha2⟩ := withReasons_ok.1 ha
+    split
+    · rename_i hk
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
+      exact hK _ _ (hk.1 ▸ hmode) h2 (by rw [← hk.2]; exact congrArg _ (congrArg (List.find? _) h2.1.symm))
+    · exact hP _ _ _ _ _ _ u hn ht hmode h1 h2 ha1 ha2 hf
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_bind fun _ _ => ?_
@@ -123,29 +187,55 @@ theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : Raw
   split
   · exact yields_bind nofun
   split
-  · refine yields_ite (fun _ => nofun) fun _ => ?_
+  · rename_i source hcl
+    refine yields_ite (fun _ => nofun) fun _ => ?_
     refine yields_ite (fun _ => nofun) fun _ => ?_
     split
     · refine yields_ite (fun _ => nofun) fun _ => ?_
       refine yields_bind fun y hy => ?_
       refine yields_bind fun u ha => ?_
       have h2 := Scope.inherited_scope hy
-      exact yields_ok (hP _ _ _ _ _ _ u (Scope.inherited_named hy) ht h1 ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩ (withReasons_ok.1 ha).2)
+      refine yields_ok (key _ y u (Scope.inherited_named hy) ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩ ha fun source hs => ?_)
+      simp only [RawTable.source?, hcl] at hs
+      cases hs
+      have := Scope.inherited_laid hy
+      rwa [show s1.table? _ = s.table? _ from congrArg (List.find? _) h1.1] at this
     · nofun
-  · refine yields_bind fun y hy => ?_
+  · rename_i hcl
+    refine yields_bind fun y hy => ?_
     refine yields_bind fun u ha => ?_
     have hn : y.1.name = pathName path ∧ y.2.tables = s1.tables ∧ y.2.dropped = s1.dropped ∧ y.2.replaced = s1.replaced := by
       split at hy
-      · exact ⟨Scope.inherited_named (refused_else hy), Scope.inherited_scope (refused_else hy)⟩
+      · exact ⟨Scope.inherited_named (refused_else (refused_else hy)), Scope.inherited_scope (refused_else (refused_else hy))⟩
       · cases hy; exact ⟨rfl, rfl, rfl, rfl⟩
     have h2 : y.2.tables = s.tables ∧ y.2.dropped = s.dropped ∧ y.2.replaced = s.replaced := ⟨hn.2.1.trans h1.1, hn.2.2.1.trans h1.2.1, hn.2.2.2.trans h1.2.2⟩
+    have hf : FromSource s (((x0, path, scope, mode), options, written, x1, like, x2), (clone, copy), part, clus, query) y.1 := by
+      intro source hs
+      simp only [RawTable.source?, hcl] at hs
+      cases (likeName_written hsrc).symm.trans hs
+      have := Scope.inherited_laid (refused_else (refused_else hy))
+      rwa [show s1.table? _ = s.table? _ from congrArg (List.find? _) h1.1] at this
     split
-    · exact yields_ok (hP _ _ _ _ _ _ u hn.1 ht h1 h2 (withReasons_ok.1 ha).2)
+    · exact yields_ok (key _ y u hn.1 h2 ha hf)
     · refine yields_ite (fun _ => nofun) fun _ => ?_
-      refine yields_ite (fun _ => yields_ok (hP _ _ _ _ _ _ u hn.1 ht h1 h2 (withReasons_ok.1 ha).2)) fun _ => ?_
+      refine yields_ite (fun _ => yields_ok (key _ y u hn.1 h2 ha hf)) fun _ => ?_
       refine yields_ite (fun _ => nofun) fun _ => ?_
       refine yields_ite (fun _ => nofun) fun _ => ?_
-      exact yields_ok (hP _ _ _ _ _ _ u hn.1 ht h1 h2 (withReasons_ok.1 ha).2)
+      exact yields_ok (key _ y u hn.1 h2 ha hf)
+
+/-- What CREATE OR REPLACE TABLE leaves, unless it is a CLONE. -/
+theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : RawTable} (hm : c.mode = "CREATE_OR_REPLACE") (hc : c.2.1.1 = none)
+    (hP : ∀ (cs : List Command) (s1 s' : Scope) (t' : ScopeTable) (os : List RawOption) (temp : Bool) (u : Unit), t'.name = c.name → createTemp c.1.1.2.2.1 = .ok temp →
+      (s1.tables = s.tables ∧ s1.dropped = s.dropped ∧ s1.replaced = s.replaced) → (s'.tables = s.tables ∧ s'.dropped = s.dropped ∧ s'.replaced = s.replaced) →
+      s1.replaces true c.name (c.splitAfter t') = .ok u →
+      P (cs, (s'.replacing true temp c.name (c.splitAfter t')).withTable (t'.optioned os (c.laidAfter t')))) :
+    Yields P (s.createOf c) := by
+  refine createOf_yields (fun cs s1 s' t' temp mode u hn ht hmode h1 h2 _ ha _ => ?_) fun cs s' hk _ _ => ?_
+  · rw [hm] at hmode
+    cases hmode
+    rw [hc] at ha ⊢
+    exact hP cs s1 (s'.needing _ _) t' _ temp u hn ht h1 h2 ha
+  · rw [hm] at hk; cases hk
 
 theorem Scope.table?_tables {s s' : Scope} (h : s'.tables = s.tables) (n : String) : s'.table? n = s.table? n := by unfold Scope.table?; rw [h]
 
@@ -255,7 +345,7 @@ theorem altered_split {s : Scope} {place : Option String} {name : String} {quiet
 
 /-- 題名: 分割かクラスタ化をスクリプトの外のテーブルから引き継いだテーブルの列を、ALTER TABLE が消すか、名前を変えるか、別の型にするなら、その列は、元のテーブルの名前とともに、後で確かめるものに加わる
 
-すべてのノードを読んだ後に、元を作るノードの分割とクラスタ化と比べる（`Translate.taken_sound`）。どのノードも元を作らなければ、外部で確認する前提に挙げる。
+すべてのノードを読んだ後に、元を作るノードの分割とクラスタ化と比べる（`Translate.needs_sound`）。どのノードも元を作らないとき、その列が使われていないことは、この文についての前提（`alterNote`）が言う。
 
 述べていないこと: 加わったものが、スクリプトの最後まで残ること。
 
@@ -269,12 +359,12 @@ theorem altered_split {s : Scope} {place : Option String} {name : String} {quiet
 * `t` — 文の前に在るテーブル
 * `source` — 引き継いだ元のテーブル
 * `a` — 操作の 1 つ
-* `n` — それが変える列 -/
+* `n` — それが変える列と、別の型にするだけであること -/
 theorem altered_taken {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} {r : List Command × Scope}
     (h : s.alterOf place name quiet actions = .ok r) {t : ScopeTable} (ht : s.table? name = some t) {source : String} (hs : t.laid.2 = some source)
-    {a : RawAction} (ha : a ∈ actions) {n : String} (hn : t.touches a = some n) : ∃ x ∈ r.2.assumed, x.1 = source ∧ n ∈ x.2.2 := by
+    {a : RawAction} (ha : a ∈ actions) {n : String × Bool} (hn : t.touches a = some n) : ∃ x ∈ r.2.assumed, x.1 = source ∧ .free n.1 n.2 ∈ x.2.2 := by
   have hm : n ∈ actions.filterMap t.touches := List.mem_filterMap.2 ⟨a, ha, hn⟩
-  have hb : t.borrowed actions = [(source, true, actions.filterMap t.touches)] := by
+  have hb : t.borrowed actions = [(source, true, (actions.filterMap t.touches).map fun x => .free x.1 x.2)] := by
     unfold ScopeTable.borrowed
     rw [hs]
     cases e : actions.filterMap t.touches with
@@ -291,7 +381,7 @@ theorem altered_taken {s : Scope} {place : Option String} {name : String} {quiet
     split at h
     · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
     cases h; rfl
-  exact ⟨_, key ▸ List.mem_append_right _ (hb ▸ List.mem_singleton_self _), rfl, hm⟩
+  exact ⟨_, key ▸ List.mem_append_right _ (hb ▸ List.mem_singleton_self _), rfl, List.mem_map_of_mem hm⟩
 
 /-! ## The statement as it was read -/
 

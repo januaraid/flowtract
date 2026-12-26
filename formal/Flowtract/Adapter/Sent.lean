@@ -7,9 +7,9 @@ import Flowtract.Adapter
 stands (`Piece.main`). This module puts that statement in its place (`RawNode.jobs`), so that every job is one text, a script,
 as the engine receives it, up to what `Adapter.Script` lists as left out.
 
-* The statement that creates a table is written `create or replace table <name> (<columns of the contract>) as (<query>)`. The
-  clauses that say how the table is stored (partitions, clusters, options) are not in the text: they do not change its rows. The one that
-  does, a partition expiration, is `RawNode.expires`; written inside the text of another clause it is refused (`Dataform.clauseProblems`).
+* The statement that creates a table is written `create or replace table <name> (<columns of the contract>) <clauses> as (<query>)`, with the partitioning,
+  the clustering and the default rounding mode of the settings (`RawNode.clauses`): a later statement can depend on them. The other options are not in the text. The one that
+  changes rows, a partition expiration, is `RawNode.expires`; written inside the text of another clause it is refused (`Dataform.clauseProblems`).
 * A text that ends inside a comment or a quotation is refused by the reading; one whose last statement has no semicolon gets one
   on a line of its own, because the text may end with a comment.
 -/
@@ -23,17 +23,17 @@ def sentText (s : String) : String := s ++ if endsStatement s then "\n" else "\n
 def scriptText (texts : List String) : String :=
   String.join ((texts.filter (!blankText ·)).map sentText)
 
-/-- 意味: クエリ `query` の結果で、テーブル `relation` を作り直す文。`columns` は、文に書かれる列の一覧。
+/-- 意味: クエリ `query` の結果で、テーブル `relation` を作り直す文。`columns` は、文に書かれる列の一覧、`clauses` は、分割とクラスタ化の句と、既定の丸め方。
 
 例: ``create or replace table `p.mart.t` as (…)``。 -/
-def creationText (relation : String) (columns : List ContractColumn) (query : String) : String :=
-  "create or replace table " ++ relation ++ contractColumns columns ++ " as (\n" ++ query ++ "\n)"
+def creationText (relation : String) (columns : List ContractColumn) (clauses query : String) : String :=
+  "create or replace table " ++ relation ++ contractColumns columns ++ clauses ++ " as (\n" ++ query ++ "\n)"
 
 /-- 意味: ノードのテーブルに書く文を、ジョブごとに並べたもの。作成と全件更新では、テーブルを作り直す文 1 つ。増分更新では、更新の宣言から
 書いた文。クエリか、文を書ける宣言が無ければ「なし」。 -/
 def RawNode.mainJobs (n : RawNode) (t : Destination) : RunPath → Option (List (List String))
-  | .create => n.compiledSql.map fun q => [[creationText n.relation n.contract q]]
-  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).map fun q => [[creationText n.relation n.contract q]]
+  | .create => n.compiledSql.map fun q => [[creationText n.relation n.contract n.clauses q]]
+  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).map fun q => [[creationText n.relation n.contract n.clauses q]]
   | .incremental => do
     let inc ← n.incremental
     let jobs := inc.statement.jobs t (← inc.query)
@@ -256,6 +256,21 @@ theorem splitMain_none : ∀ {job : List Piece}, job.contains .main = false → 
       simp only [List.contains_cons, Bool.or_eq_false_iff] at h
       exact h.2
     simp only [splitMain, splitMain_none this, Option.map_none]
+
+/-- 題名: ツールが、作成と全件更新で自分のテーブルを作る文は、列の一覧の直後に、設定から作った、分割とクラスタ化の句と既定の丸め方（`RawNode.clauses`）を書いたものである
+
+変数:
+* `n` — ノード
+* `path` — 実行の種類。作成か全件更新
+* `js` — 本体のジョブの、文字列の並び
+* `text` — その 1 つ -/
+theorem creation_stored {n : RawNode} {path : RunPath} (hp : path = .create ∨ path = .refresh) {t : Destination} {js : List (List String)} (h : n.mainJobs t path = some js)
+    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = "create or replace table " ++ n.relation ++ contractColumns n.contract ++ n.clauses ++ " as (\n" ++ q ++ "\n)" := by
+  have key : ∀ {o : Option String}, o.map (fun q => [[creationText n.relation n.contract n.clauses q]]) = some js → ∃ q, text = creationText n.relation n.contract n.clauses q := by
+    intro o h
+    obtain ⟨q, -, rfl⟩ := Option.map_eq_some_iff.1 h
+    exact ⟨q, by simpa using ht⟩
+  rcases hp with rfl | rfl <;> exact key h
 
 /-- 題名: 本体のジョブより前のジョブは、書かれたフックなどだけからなり、送る文字列の並びの初めに、そのままの順で並ぶ
 

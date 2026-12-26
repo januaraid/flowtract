@@ -516,6 +516,16 @@ def takenOwnTemplate : Template where
   en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEndingOwn]
   ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無いこと、その表に期限が無く、パーティションの条件を求める設定も無いことを、外部で確認する。"]
 
+/-- 意味: パイプラインの外のテーブルから引き継いだ分割に、絞り込みの必須化を付けることについての前提（`Translate.splitNote`）。入るのは、元のテーブル。 -/
+def splitTemplate : Template where
+  en := ["A script makes a table that takes over the partitioning of ", Translate.splitMiddle false, " is partitioned."]
+  ja := ["スクリプトが、表 ", " の分割を引き継ぐ表を作り、require_partition_filter を付ける。BigQuery がそれを受け付けるのは、分割された表だけである。元の表 ", " が分割されていることを、外部で確認する。"]
+
+/-- 意味: `splitTemplate` の、分割の期限を付けるときのもの。 -/
+def splitTimedTemplate : Template where
+  en := ["A script makes a table that takes over the partitioning of ", Translate.splitMiddle true, " is partitioned by a date or a time."]
+  ja := ["スクリプトが、表 ", " の分割を引き継ぐ表を作り、partition_expiration_days を付ける。BigQuery がそれを受け付けるのは、日付か時刻で分割された表だけである。元の表 ", " が日付か時刻で分割されていることを、外部で確認する。"]
+
 /-- 意味: 分割の期限を設定する文についての前提（`GoogleSql.Tree.fadeNote`）。入るのは、対象と、文が言うこと。 -/
 def fadeTemplate : Template where
   en := ["On ", ": ", GoogleSql.Tree.fadeEnding]
@@ -596,7 +606,7 @@ statement that is passed over, and that of a table that demands a partition filt
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
   schemaTemplates ++
-  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate, takenTemplate, takenOwnTemplate,
+  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate, takenTemplate, takenOwnTemplate, splitTemplate, splitTimedTemplate,
     historyTemplate, filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of

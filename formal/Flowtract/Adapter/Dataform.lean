@@ -202,9 +202,8 @@ def optionFields (keeps : Bool) : List Field :=
       why := "the rows are unchanged until the table is deleted as a whole" },
     { key := "partition_expiration_days", cls := .premise [] partitionExpiryPremise
       why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
-    { key := "default_rounding_mode", cls := .premise []
-        "No column of the table has a precision (NUMERIC(P, S), BIGNUMERIC(P, S)). The statement Dataform writes declares no columns, and the mode decides only how a value is rounded that is written to a column with a precision."
-      why := "decides how values are rounded that are written to columns with a precision, and the table is created from a query without a list of columns" },
+    { key := "default_rounding_mode", cls := .feature (["ROUND_HALF_EVEN", "ROUND_HALF_AWAY_FROM_ZERO"].flatMap fun m => [.str ("'" ++ m ++ "'"), .str ("\"" ++ m ++ "\"")])
+      why := "the documentation names two modes; with one of them the option is in the creating statement that the formal model reads, and decides how values are rounded that are written to columns with a precision" },
     { key := "max_staleness", cls := .feature []
       why := "a reader can see rows older than the last change" } ]
 
@@ -664,21 +663,35 @@ def clauseProblems (t : Json) : List (String × String) :=
 /-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列。ビューには書かれない。 -/
 def layoutOf (t : Json) : List LayoutColumn :=
   if kindOf t = .view then []
-  else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionColumn s).map (⟨·, partitionTypes s⟩)).toList ++
+  else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionBy? s).map fun p => (⟨p.1, partitionTypes s, some p.2.isSome⟩ : LayoutColumn)).toList ++
     clusterColumns (textsOf (bigqueryOf t) "clusterBy")
+
+/-- 意味: テーブルを作る文の、分割とクラスタ化の句と、既定の丸め方。設定に書かれたままの文字列で書く。ビューには書かれない。 -/
+def clausesOf (t : Json) : String :=
+  if kindOf t = .view then ""
+  else storedAs ((((bigqueryOf t).getStr? "partitionBy").filter (· != "")).map ("partition by " ++ ·)) (textsOf (bigqueryOf t) "clusterBy")
+    (((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "default_rounding_mode"))
 
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=
   (premisesIn (bigqueryFields (partitioned t)) "" (bigqueryOf t)).any (·.1 == "requirePartitionFilter") ||
   (premisesIn (optionFields false) "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "require_partition_filter")
 
-/-- 意味: `partitionBy` の無いテーブルの `additionalOptions` に、絞り込みの必須化（`require_partition_filter`）が真と書かれていることについての報告。ツールは設定をそのまま文に書き、
-BigQuery は、分割の無いテーブルを作るその文を拒む。 -/
-def unpartitionedFilter (t : Json) : List (String × String) :=
-  match partitioned t, ((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "require_partition_filter") with
+/-- 意味: テーブルを作る文に書かれる分割の期限の日数。`partitionExpirationDays` は、分割の式があるときだけ送られる。書かれていなければ空。 -/
+def expirationDays (t : Json) : List Json :=
+  let options := ((bigqueryOf t).get? "additionalOptions").getD (.obj [])
+  ((bigqueryOf t).fields.filter fun kv => kv.1 == "partitionExpirationDays" && partitioned t).map (·.2) ++
+    (options.fields.filter (·.1 == "partition_expiration_days")).map (·.2)
+
+/-- 意味: 分割と合わない設定についての報告。`partitionBy` の無いテーブルの `additionalOptions` に、絞り込みの必須化（`require_partition_filter`）が真と書かれていることと、日付か時刻で分割しない
+テーブルに、分割の期限が書かれていること。ツールは設定をそのまま文に書き、BigQuery は、テーブルを作るその文を拒む（どちらも 2026-12-26 に観察した）。ビューには書かれない。 -/
+def unpartitionedOptions (t : Json) : List (String × String) :=
+  (match partitioned t, ((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "require_partition_filter") with
   | false, some v => if v.toLower == "true" then
       [("bigquery.additionalOptions.require_partition_filter for a table without bigquery.partitionBy: BigQuery refuses the statement that creates the table", v)] else []
-  | _, _ => []
+  | _, _ => []) ++
+  if kindOf t = .view ∨ (((bigqueryOf t).getStr? "partitionBy").bind partitionBy?).any (·.2.isSome) then [] else
+    (expirationDays t).map fun v => ("a partition expiration (bigquery.partitionExpirationDays, or partition_expiration_days of bigquery.additionalOptions) for a table that bigquery.partitionBy does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)
 
 /-- The `MERGE` of the tool compares the keys only; unlike dbt it adds no condition on the partitions.
 On a table that requires a filter the author has to give one.
@@ -746,7 +759,7 @@ def plainProblems (t : Json) : List (String × String) :=
     | _, _ => none
 
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
-def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedFilter t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
+def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedOptions t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
   (materializedProblems t ++ plainProblems t ++ placedProblems (writtenTexts t))
 
 /-- Both options permit rows older than the base tables. That every run makes the view anew bounds nothing: the documentation does not say
@@ -767,12 +780,6 @@ def namePartProblems (a : Json) : List (String × String) :=
     let bad := badParts t
     if bad.isEmpty || (targetName t).any Flowtract.Schema.metadataNameOk then [] else bad
   (own ++ deps).map fun p => ("name part that cannot be joined with dots", Json.quote p)
-
-/-- 意味: テーブルを作る文に書かれる分割の期限の日数。`partitionExpirationDays` は、分割の式があるときだけ送られる。書かれていなければ空。 -/
-def expirationDays (t : Json) : List Json :=
-  let options := ((bigqueryOf t).get? "additionalOptions").getD (.obj [])
-  ((bigqueryOf t).fields.filter fun kv => kv.1 == "partitionExpirationDays" && partitioned t).map (·.2) ++
-    (options.fields.filter (·.1 == "partition_expiration_days")).map (·.2)
 
 /-- 意味: テーブルを作る文が設定する期限で、どの行が消えうるか。日数が 2 か所に書かれているか、分割の式か日数が読めなければ、どの行も消えうる。 -/
 def expiryOf (t : Json) : Schema.Expiry :=
@@ -820,6 +827,7 @@ def tableNode (t : Json) : RawNode :=
     runs := if supportedNodeKind kind then runsOf t else {}
     expires := if kind = .view then .never else expiryOf t
     layout := layoutOf t
+    clauses := clausesOf t
     filterOn := if requiresFilter t then ((bigqueryOf t).getStr? "partitionBy").bind partitionColumn else none
     rounds := (((bigqueryOf t).get? "additionalOptions").bind (·.get? "default_rounding_mode")).isSome
     serves := servesOf t

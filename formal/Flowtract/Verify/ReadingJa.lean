@@ -83,8 +83,6 @@ def settingTexts : List (String × String) :=
      "ここに書かれたパーティションの有効期限を、BigQuery がこの表について受け付けること。そうでないと、表の作成は毎回失敗する。行が消えることは、形式モデルに含まれている。どの文の後でも行が消えていることがあり、消えている行は読むものごとに違う。日付か時刻の列による分け方と日数が分かるときに消えうるのは、パーティションがその日数に達しうる行、その列に値の無い行、1960 年から 2159 年までの外の行である。分からないときは、どの行も消えうる。"),
     ("Every query of the pipeline and every reader of the results reads the table or view before its expiration; at that time BigQuery deletes it as a whole. The time therefore lies after the end of the run that writes the table. An incremental run does not extend it.",
      "パイプラインのどの問い合わせも、結果を読むどの利用者も、表かビューを、その有効期限より前に読むこと。期限が来ると、BigQuery は、その全体を削除する。したがって、期限は、表に書き込む実行が終わるより後である。増分の実行は、期限を延ばさない。"),
-    ("No column of the table has a precision (NUMERIC(P, S), BIGNUMERIC(P, S)). The statement Dataform writes declares no columns, and the mode decides only how a value is rounded that is written to a column with a precision.",
-     "表に、桁数の指定（NUMERIC(P, S)、BIGNUMERIC(P, S)）のある列が無いこと。Dataform の書く文は列を宣言しない。この方式が決めるのは、桁数の指定のある列に書く値の丸め方だけである。"),
     ("dbt replaces the partitions by one copy job each. The formal model has all copy jobs of a run as one replacement of these partitions. To be confirmed: the existing table has the partitioning declared here and the columns of the query, in the same order, and every copy job of a run succeeds. Not covered by the verification: a run in which a copy job fails, and what a reader sees during the run; there some partitions are the new ones and some the old ones.",
      "dbt は、パーティションを、1 つにつき 1 つのコピーのジョブで置き換える。形式モデルは、1 回の実行のコピーのジョブすべてを、これらのパーティションをまとめて置き換える 1 つの処理として扱う。確認すること：既に在る表のパーティションの分け方がここでの宣言と同じで、列がクエリの列と、順序も含めて同じであること。実行のどのコピーのジョブも成功すること。検証の対象に含まれないもの：コピーのジョブが途中で失敗した実行と、実行の間に読む人に見えるもの。そこでは、新しいパーティションと古いパーティションが混ざる。")]
 

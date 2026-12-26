@@ -68,8 +68,9 @@ theorem holdZone_copied {s : Scope} {q : Stmt} : LeavesAll Scope.copied s.copied
       exact fun _ h => h
   · exact retains_refuse
 
-theorem made_copied {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} (h : s0.copied ⊆ s.copied) :
-    s0.copied ⊆ (if c then s else (s.replacing asks temp n w).withTable t).copied := by
+theorem made_copied {s s0 : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} {os : List RawOption} {laid : SplitForm}
+    (h : s0.copied ⊆ s.copied) :
+    s0.copied ⊆ (if c then s else ((s.needing os laid).replacing asks temp n w).withTable t).copied := by
   split
   · exact h
   · exact h
@@ -85,29 +86,6 @@ theorem inherited_copied {s : Scope} {what name source : String} {cols : List (S
 
 theorem began_copied (s : Scope) (n : String) (os : List RawOption) : (s.began n os).copied = s.copied := by
   unfold Scope.began Scope.fades; dsimp only; split <;> split <;> rfl
-
-/-- 意味: LIKE に書かれた、元のテーブルの名前。LIKE が無ければ「なし」。 -/
-def likeWritten : Option RawLike → Option String
-  | some (some a, _, _) => some a
-  | _ => none
-
-/-- 意味: LIKE、COPY、CLONE の元として、CREATE TABLE の文に書かれたテーブルの名前。どれも無ければ「なし」。 -/
-def RawTable.source? (c : RawTable) : Option String :=
-  match c.2.1.1.or c.2.1.2 with
-  | some (.table _ n _ _) => some n
-  | some _ => none
-  | none => likeWritten c.1.2.2.2.2.1
-
-theorem likeName_written {l : Option RawLike} {o : Option String} (h : likeName l = .ok o) : likeWritten l = o := by
-  unfold likeName at h
-  split at h
-  · cases h; rfl
-  · cases h; rfl
-  · rename_i a i b
-    by_cases e : a = b ∧ i = 0
-    · rw [ite_eq_left e] at h; cases h; rfl
-    · rw [ite_eq_right e] at h; cases h
-  · cases h
 
 theorem copied_grown {s s1 s2 : Scope} {n : String} (h1 : s1.copied = s.copied) (h2 : s2.copied = s1.copied ++ [n]) : s.copied ++ [n] ⊆ s2.copied := by
   rw [h2, h1]; exact fun _ h => h

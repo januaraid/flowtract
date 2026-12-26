@@ -1700,7 +1700,10 @@ def clusterOf (e : Json) : List String :=
 
 意味: モデルのテーブルを作る文の、`partition by` と `cluster by` が挙げる列。 -/
 def layoutOf (e : Json) : List LayoutColumn :=
-  ((partitionOf e).map fun p => (⟨p.field, [p.dataType.toUpper]⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
+  ((partitionOf e).map fun p => (⟨p.field, [p.dataType.toUpper], some (p.dataType != "int64")⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
+
+/-- 意味: モデルか `snapshot` のテーブルを作る文の、分割とクラスタ化の句。 -/
+def clausesOf (e : Json) : String := storedAs ((partitionOf e).map (·.clause)) (clusterOf e) none
 
 /-- The objects inside a model whose keys are classified, with their tables and places.
 
@@ -1860,12 +1863,14 @@ def contractTextProblems (e : Json) : List (String × String) :=
   ((contractOf e).filter (!typeText ·.dataType)).map fun c => ("the data_type of a column of an enforced contract is not one type: columns." ++ c.name, Json.quote c.dataType)
 
 /-- 意味: `partition_expiration_days` の値のうち、数でも、数だけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
-書き足す文字列でありうる。ビューでは送られない。 -/
+書き足す文字列でありうる。日付か時刻で分割しないテーブルに書かれた期限も挙げる。BigQuery は、テーブルを作るその文を拒む（2026-12-26 に観察した）。ビューでは、どちらの種類でも送られない。 -/
 def expiryProblems (e : Json) : List (String × String) :=
   if kindOf e == .view then [] else
   match (configOf e).get? "partition_expiration_days" with
   | none | some .null => []
-  | some v => if isNumber v then [] else [("config.partition_expiration_days is not a number", v.render)]
+  | some v => (if isNumber v then [] else [("config.partition_expiration_days is not a number", v.render)]) ++
+      if kindOf e == .materializedView || (partitionOf e).any (·.dataType != "int64") then [] else
+        [("config.partition_expiration_days for a table that config.partition_by does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)]
 
 /-- 意味: 設定に書かれた `partition_expiration_days` の値。書かれていないか null なら空。 -/
 def expirationDays (e : Json) : List Json :=
@@ -2542,6 +2547,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
+    clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then clausesOf e else ""
     filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map (·.field) else none
     expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
@@ -2995,7 +3001,7 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         { query := some q, strategy := (configOf e).getStr? "strategy"
           uniqueKey := DeclaredKey.ofJson ((configOf e).get? "unique_key")
           update := .byStatement, fullRefresh := .never, refresh := none, statement := .snapshot u }
-      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e
+      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e
       declaredUnsupported := snapshotUnsupported ctx inc fr e }
   | code, _ =>
     { name := nameOf "alias" e, kind := .other "snapshot", aliases := [], declaredDeps := (depsOf ctx e).eraseDups
