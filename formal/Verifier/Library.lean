@@ -157,7 +157,7 @@ def Item.isClock (x : Item) : Bool := clockLemmas.any (·.toString == x.name)
 def Item.isKey (x : Item) : Bool := keyLemmas.any (·.toString == x.name)
 
 /-- Of the lemmas about a declared key, those a MERGE on a key of several columns needs too. -/
-def Item.isMergeKey (x : Item) : Bool := [".KeyHolds", ".KeyHolds.of_key"].any x.name.endsWith
+def Item.isMergeKey (x : Item) : Bool := [".KeyHolds", ".KeyHolds.of_key"].any (x.name.endsWith ·)
 
 /-- Said of every pipeline with cases, also of one in which no table keeps its content. -/
 def Item.isCase (x : Item) : Bool := ["Flowtract.Verify.Program.goals_of_one", "Flowtract.Verify.Closure.Steps.kept"].contains x.name

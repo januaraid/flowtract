@@ -8,7 +8,8 @@ The two ways to write the filter of an incremental model, `t` being the table be
     SELECT id, d FROM raw WHERE d >= DATE_SUB((SELECT MAX(d) FROM t), INTERVAL 3 DAY)      -- `around`
     SELECT id, d FROM raw WHERE d >= (SELECT DATE_SUB(MAX(d), INTERVAL 3 DAY) FROM t)      -- `within`
 
-The plans are those the conversion makes of the two statements, with shorter names of the tables. Neither fails if every date of `t` is NULL or from 1900 on
+The plans have the form `flowtract translate` gives such statements in an incremental model of dbt, with shorter names and fewer columns; the inner projection drops
+the column of the subquery. Neither fails if every date of `t` is NULL or from 1900 on
 (`around_safe`, `within_safe`). Without that premise it is false: `DATE_SUB` fails for the first days of the year 1.
 -/
 
@@ -19,13 +20,15 @@ abbrev newest : Rel := .agg [] [⟨.max, [.col 1]⟩] (.scan "t")
 
 def around : Rel :=
   .project [.col 0, .col 1]
-    (.filter (.call .le [.call (.lib (.time (.unshift .day))) [.col 2, .lit .int64 (some (.int 3))], .col 1])
-      (.apply .scalar 2 newest (.scan "raw")))
+    (.project [.col 0, .col 1]
+      (.filter (.call .le [.call (.lib (.time (.unshift .day))) [.col 2, .lit .int64 (some (.int 3))], .col 1])
+        (.apply .scalar 2 newest (.scan "raw"))))
 
 def within : Rel :=
   .project [.col 0, .col 1]
-    (.filter (.call .le [.col 2, .col 1])
-      (.apply .scalar 2 (.project [.call (.lib (.time (.unshift .day))) [.col 0, .lit .int64 (some (.int 3))]] newest) (.scan "raw")))
+    (.project [.col 0, .col 1]
+      (.filter (.call .le [.col 2, .col 1])
+        (.apply .scalar 2 (.project [.call (.lib (.time (.unshift .day))) [.col 0, .lit .int64 (some (.int 3))]] newest) (.scan "raw"))))
 
 def decls : Decls := { tables := fun n => if n = "raw" ∨ n = "t" then some [.int64, .date] else none }
 
@@ -47,7 +50,7 @@ theorem dates (typed : ∀ r ∈ old, r.Typed [.int64, .date]) (h : From1900 old
 theorem around_safe (hw : w.Conforms decls.contracts) (hf : decls.Fits db) (hT : db "t" = some old) (h : From1900 old) : around.Risks decls w db ch s (Row.full []) := by
   obtain ⟨_, e, typed⟩ := hf.typed "t" [.int64, .date] rfl
   cases hT.symm.trans e
-  exact ⟨⟨Rel.quiet_risks _ (by decide) _ _ _, Rel.daysBack_above_safe hw hf.given hT (dates typed h)⟩, exprsSafe_static (by decide)⟩
+  exact ⟨⟨⟨Rel.quiet_risks _ (by decide) _ _ _, Rel.daysBack_above_safe hw hf.given hT (dates typed h)⟩, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩
 
 /-- 題名: `DATE_SUB` が副問い合わせの中にある条件も、同じ前提で、失敗しない -/
 theorem within_safe (hf : decls.Fits db) (hT : db "t" = some old) (h : From1900 old) : within.Risks decls w db ch s (Row.full []) := by
@@ -57,6 +60,6 @@ theorem within_safe (hf : decls.Fits db) (hT : db "t" = some old) (h : From1900 
       (Rel.project [.call (.lib (.time (.unshift .day))) [.col 0, .lit .int64 (some (.int 3))]] newest).Risks decls w db ch s out := by
     intro ch s out
     exact ⟨Rel.quiet_risks _ (by decide) _ _ _, Rel.daysBack_safe hT (dates typed h)⟩
-  exact ⟨⟨⟨trivial, sub, fun _ h => absurd h (by decide), fun _ _ _ => ⟨sub, fun _ h => absurd h (by decide)⟩⟩, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩
+  exact ⟨⟨⟨⟨trivial, sub, fun _ h => absurd h (by decide), fun _ _ _ => ⟨sub, fun _ h => absurd h (by decide)⟩⟩, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩
 
 end Flowtract.GoogleSql.Core.Cases.DateWindow
