@@ -141,6 +141,32 @@ theorem mem {d : Den} (h : d.Keeps f xs) {r : Row} (hr : r ∈ d.rows) : f r ∈
 
 end Den.Keeps
 
+/-- 題名: 窓関数の結果の行は、もとの問い合わせの行に、値を 1 つ足したものである（エラーがありうる場合も）
+
+**Asks nothing about errors**, as `Rel.project_sub` and `Rel.filter_sub`: for the facts about the source rows that a MERGE or a check of written rows asks for
+before it is known that no error is possible. -/
+theorem Rel.window_mem {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {part : List Expr} {order : List (Expr × Dir)} {g : WinFn}
+    {args : List Expr} {q : Rel} {r : Row} (h : r ∈ ((Rel.window part order g args q).den w db ch s out).rows) :
+    ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) out).rows, ∃ v : Value, r = x ++ [v] := by
+  simp only [Rel.den, Den.window] at h
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+  have := (Den.windowOf_perm).mem_iff.1 (List.mem_map_of_mem (f := (·.1)) hx)
+  rw [Den.settle_rows] at this
+  split at this
+  · exact ⟨_, this, _, rfl⟩
+  · cases this
+
+/-- 題名: 式の中のサブクエリを計算した行は、もとの問い合わせの行に、値を 1 つ足したものである（エラーがありうる場合も）
+
+**Asks nothing about errors**: `Rel.window_mem` for a scalar subquery, EXISTS or IN (`Rel.apply`). -/
+theorem Rel.apply_mem {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {k : SubKind} {n : Nat} {sub q : Rel} {r : Row}
+    (h : r ∈ ((Rel.apply k n sub q).den w db ch s out).rows) : ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) out).rows, ∃ v : Value, r = x ++ [v] := by
+  simp only [Rel.den, Den.apply, Den.append, Den.settle_rows] at h
+  split at h
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+    exact ⟨x.1, List.fst_mem_of_mem_zipIdx hx, _, rfl⟩
+  · cases h
+
 /-! ## Plans about whose failures nothing has to be shown -/
 
 /-- 意味: 集計関数が、どの値の上でも失敗しないこと。 -/
