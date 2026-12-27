@@ -140,6 +140,7 @@ import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Merge.SnapshotSteps
 import Flowtract.GoogleSql.Core.DateFilter
+import Flowtract.GoogleSql.Core.DateWindow
 import Flowtract.GoogleSql.Core.KeyStatements
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.SeveralTables

@@ -25,6 +25,7 @@ import Flowtract.GoogleSql.Core.Merge.UniqueStored
 import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.SnapshotSteps
 import Flowtract.GoogleSql.Core.DateFilter
+import Flowtract.GoogleSql.Core.DateWindow
 import Flowtract.GoogleSql.Core.KeyStatements
 
 /-!
