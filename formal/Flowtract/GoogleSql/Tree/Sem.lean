@@ -80,7 +80,8 @@ def packedSeconds (n : Nat) : Option Nat :=
   let s := n % 64
   if h < 24 ∧ m < 60 ∧ s < 60 then some (h * 3600 + m * 60 + s) else none
 
-/-- Whole microseconds only: BigQuery has no smaller unit. -/
+/-- Whole microseconds only. A TIME, a DATETIME and a TIMESTAMP of BigQuery have no smaller unit; an INTERVAL has, and a constant with one gives
+`none` here, so that it is refused. -/
 def microsOfNanos (n : Int) : Option Int :=
   if 0 ≤ n ∧ n < 1000000000 ∧ n % 1000 = 0 then some (n / 1000) else none
 
