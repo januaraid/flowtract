@@ -4282,8 +4282,6 @@
     }
    },
    "untouched": [
-    "trust",
-    "requirement",
     "policy",
     "operation",
     "checks",
