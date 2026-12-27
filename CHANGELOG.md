@@ -145,6 +145,8 @@ nothing and prints no steps; the ones here hold all the same.
   dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
   do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no
   default collation.
+- **Branches in scripts:** every run compares the statements Flowtract writes for IF, CASE, loops and RAISE with the script. A script for which this fails is refused (4).
+  Refused now is also `SET @@time_zone` under a condition; write one SET outside the branches, with the choice in its value.
 - **`CREATE OR REPLACE TABLE`** over a table the script made with other partitioning or clustering is refused (4). For a table that can be there before the run, with
   `CREATE TABLE IF NOT EXISTS` too, you are asked to confirm that both are the same.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
@@ -258,6 +260,11 @@ Flowtract.GoogleSql.Core`; goals and proofs are written again (below).
   `LIMIT` and the number of turns of a loop, and checks each of them in a node whose name ends with `#guess`. Where such a check fails, the script itself need not
   fail: the counterexample is never confirmed as `.written`, and the report says that the reading of the script does not hold for its input
   (first line, `counterexamples[].reason`, `ownCheck`).
+- **A failing MERGE is shown as one.** Where several rows of the source of a MERGE match one row of the table, the report names the MERGE and its
+  table, the values matched, that row and the rows of the source, instead of a subquery inside an expression (`outcome.cause.merge`; the code of
+  the error is `mergeSourceRows` there, not `scalarSubqueryRows`). The data still say `.early`. The kernel confirms that the MERGE can fail; the
+  rows are computed by Flowtract.
+- **A failing run "has no successful result"**, where the report said that it writes no result: what earlier statements of the run wrote may stay.
 - **A counterexample with the reference `.written`** is confirmed only if the error it shows, and the
   cause it states, are among the reasons why the SQL evaluated as written has no result. Evidence written
   with a source build between `v0.1.0-dev.4` and this one may have to be written again; the reasons are

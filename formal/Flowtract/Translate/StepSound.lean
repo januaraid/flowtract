@@ -225,11 +225,11 @@ theorem prepared_ok {ds : Descriptors} {rs : List Response} {f : Fixed} {mg : Li
 /-! ## Where a tree comes from -/
 
 /-- 意味: 解析木 `stmt` の出どころ。渡された答えの中に、ノードの SQL と、`tables` と、プロジェクトの契約とから作った要求への答えが
-あり、それを復号して読んだものが `stmt` である。答えの中のどのテーブルの名前も、SQL に書かれたとおりである。 -/
+あり、それを復号して読んだものが `stmt` である。`blind` は、読む前に、値の意味を持たない列として型を書き直した列である（`Tree.blinded`）。答えの中のどのテーブルの名前も、SQL に書かれたとおりである。 -/
 def Answers (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table)
     (node sql : String) (stmt : GoogleSql.Tree.Stmt) : Prop :=
-  ∃ r resp payload m, request ds tables cs node sql = .ok r ∧ rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
-    Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) = .ok stmt ∧
+  ∃ r resp payload m blind, request ds tables cs node sql = .ok r ∧ rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
+    Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated blind sql false (GoogleSql.Tree.createdQuery m)) = .ok stmt ∧
     ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql c
 
 theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request}
@@ -245,7 +245,7 @@ theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List
 
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}
     {cols : List (String × GoogleSql.Core.SqlType)} {q : GoogleSql.Core.Rel} (h : understood D node sql m = .ok (s, cols, q)) :
-    GoogleSql.Tree.read D.env sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) = .ok s ∧ s.conv D = .ok (cols, q) ∧ columnFault? cols = none ∧
+    GoogleSql.Tree.read D.env sql (GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery m)) = .ok s ∧ s.conv D = .ok (cols, q) ∧ columnFault? cols = none ∧
       ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql c := by
   unfold understood at h
   dsimp only at h
@@ -468,7 +468,7 @@ theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
           cases h
           obtain ⟨-, he⟩ := request_entry hr
           obtain ⟨resp, hf, hrep, hd⟩ := answerOf_some hans
-          refine ⟨rfl, rfl, rfl, .query hq ⟨r, resp, payload, m, hr, hf, hrep, he ▸ hd, h1, h2⟩, fun t ht => ?_⟩
+          refine ⟨rfl, rfl, rfl, .query hq ⟨r, resp, payload, m, _, hr, hf, hrep, he ▸ hd, h1, h2⟩, fun t ht => ?_⟩
           simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hreads
           simpa using hreads t ht
 
@@ -523,6 +523,9 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
   · cases h
   · split at h
     · cases h
+    rename_i hf
+    split at h
+    · cases h
     rename_i hr
     split at h
     · cases h
@@ -542,7 +545,7 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
             split at h
             · exact absurd h stopReasons_ne
             · rename_i h2; cases h
-              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy⟩
+              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy, by simpa using hf⟩
 
 theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns :=
   ⟨s, Script.read_ends h⟩
@@ -629,7 +632,7 @@ theorem Script.Ends.read {w : Script} {desk : String → Desk} {ns s own k} (h :
 theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source own} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) (ho : w.own = some own) :
     ∃ cs m t f, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ m.table? w.before.target = some t ∧ m.table? source = some f ∧
       t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form := by
-  obtain ⟨-, -, -, -, -, -, -, -, -, h⟩ := h
+  obtain ⟨-, -, -, -, -, -, -, -, -, h, -⟩ := h
   simp only [Script.copiesAlike, hk, hs, ho, Option.all_some, Option.getD_some] at h
   split at h
   · rename_i cs m ex hj
@@ -807,6 +810,8 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
     split at h
     · cases h
     · split at h
+      · cases h
+      split at h
       · cases h
       · split at h
         · split at h
@@ -2825,7 +2830,7 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
   generalize n.source = source at a5 ⊢
   cases a5 with
   | query hq ha =>
-    obtain ⟨r, resp, payload, m, b1, b2, b3, b4, -, b5⟩ := ha
+    obtain ⟨r, resp, payload, m, _, b1, b2, b3, b4, -, b5⟩ := ha
     refine ⟨raw, a1, a2, sql, tables, [], hsql, fun _ => ⟨r, m, b1, ⟨resp, payload, b2, b3, ?_⟩, b5⟩, fun e => absurd (hq.symm.trans e) (by decide),
       fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' | e' <;> rw [e'] at e <;> cases e⟩
     rw [(request_entry b1).2]; exact b4

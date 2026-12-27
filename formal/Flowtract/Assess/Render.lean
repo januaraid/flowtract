@@ -118,12 +118,6 @@ def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
   if b.sound then [] else [Label.text .defectsText]
 
-/-- 意味: 診断した表のどれかに当たる、外部で確認する前提の一覧。`translate` と同じ規則で、診断した表の依存閉包の何にも当たらない全件更新の指定についての文は
-挙げない。SQL が BigQuery で有効であることも、`translate` と同じ文で挙げる。期限についての文は、いつも、宣言した期限に頼る事項を含めて挙げる。操作の文が設定する期限を、診断の結果は持たないので、期限の宣言が無いとは言えない。 -/
-def premisesOf {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  let closures : Std.HashSet String := r.targets.foldl (fun s t => s.insertMany t.closure) ∅
-  Adapter.closurePremises b.reading (b.content.nodes.filter fun n => closures.contains n.name) true ++ [Translate.sqlValidityStatement]
-
 /-- 意味: 一部のテーブルについてだけ外で確かめる前提の、JSON での項目。何についてのものか、文の全体、テーブルの名前。 -/
 def tablePremiseJson (x : TablePremise) : Json :=
   .obj [("about", .str (premiseTopic x.text).nameEn), ("text", .str x.text), ("tables", strs x.tables)]

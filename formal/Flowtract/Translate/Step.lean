@@ -1,6 +1,7 @@
 import Flowtract.Translate.StandIn
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
+import Flowtract.Translate.BranchCheck
 import Flowtract.Translate.Readings
 import Flowtract.GoogleSql.Tree.PipelineSim
 import Flowtract.GoogleSql.Core.Exact
@@ -547,7 +548,7 @@ def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractD
 /-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。
 答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。最後に、クエリの列を、強制される契約の列と比べる（`Tree.dbtReasons`）。結果は、木、出力の列、実行計画。 -/
 def understood (D : GoogleSql.Tree.Decls) (node sql : String) (whole : Msg) : M (GoogleSql.Tree.Stmt × List (String × SqlType) × Rel) :=
-  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery whole)
+  let m := GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery whole)
   match GoogleSql.Tree.read D.env sql m with
   | .error r => let x := GoogleSql.Tree.unreadReasons D sql m r; stopReasons node x.1 (nameFault? x.2).toList
   | .ok s =>
@@ -752,7 +753,9 @@ def carries (c : Adapter.LayoutColumn) (d : String × SqlType) : Bool :=
 * `staged` — ツールが既存のテーブルと列を比べる途中のテーブルと、型も比べるかどうか
 * `layout` — 対象を作る文の、分割とクラスタ化の句が挙げる列
 * `asked` — ツールが対象の列を途中で読んで文を書くときの、対象が決まった列を持たなければならないところまでのジョブの数
-* `source` — 分割を複製のジョブで置き換えるときの、複製の元になる中間テーブルの名前 -/
+* `source` — 分割を複製のジョブで置き換えるときの、複製の元になる中間テーブルの名前
+* `first` — 最初の文の前に、外部キーを確かめる ASSERT（`GoogleSql.Tree.Scope.firstChecks`）
+* `late` — プロジェクトのほかの要素が宣言するキーのうち、最後の文の後に確かめるもの（`GoogleSql.Tree.Scope.lastChecks`） -/
 structure Script where
   path : String
   texts : List String
@@ -769,6 +772,8 @@ structure Script where
   asked : Option Nat
   source : Option String
   shared : List String
+  first : List GoogleSql.Tree.Command
+  late : List (String × GoogleSql.TableKey)
 
 /-- 意味: `EXECUTE IMMEDIATE` で実行される文 `c` が、スクリプトの変数を読むこと。そこからは、ツールが渡すもののほかは見えない。 -/
 def Script.leaks (w : Script) (c : GoogleSql.Tree.Command) : Bool :=
@@ -882,24 +887,25 @@ def expiringCopies (shared : List String) (tables : List Schema.Table) : List Go
 that somebody else in the project writes too works on a copy of the rows found at that moment (`GoogleSql.Tree.onCopies`). A table that expires, that of the node included, loses rows for each
 scan of a query by itself; from the table of the node rows go also before the first statement, if it is there, and after every one.
 
-意味: 読んだ文 `cs` を、次のように書き換えたもの。プロジェクトのほかの要素も書くテーブル `shared` の行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよいものにする。対象に期限が
+意味: 外部キーの確認 `w.first` の後に、読んだ文 `cs` を続け、ほかの要素が宣言するキー `w.late` の確認を終わりに加えて、次のように書き換えたもの。`s` は、最後の文の後に見えるもの。プロジェクトのほかの要素も書くテーブル `shared` の行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよいものにする。対象に期限が
 あれば、さらに、対象が在る間、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。どれも無ければ、`cs` のまま（`commands_same`）。 -/
-def Script.commands (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : List GoogleSql.Tree.Command :=
+def Script.commands (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) (cs : List GoogleSql.Tree.Command) : List GoogleSql.Tree.Command :=
   GoogleSql.Tree.lossNow w.expires w.there ++
-    GoogleSql.Tree.withLoss (expiringCopies w.shared t.tables) w.expires w.before.target w.there (GoogleSql.Tree.onCopies w.shared [] cs)
+    GoogleSql.Tree.withLoss (expiringCopies w.shared t.tables) w.expires w.before.target w.there (GoogleSql.Tree.onCopies w.shared [] (w.first ++ (cs ++ s.lastChecks w.late)))
 
-/-- 題名: 期限で行が消えるテーブルを、スクリプトが作りも読みもせず、ほかの者も書くテーブルを変えなければ、文の並びは、読んだもののままである
+/-- 題名: 期限で行が消えるテーブルを、スクリプトが作りも読みもせず、ほかの者も書くテーブルを変えず、初めと終わりに確かめるキーも無ければ、文の並びは、読んだもののままである
 
 変数:
 * `w` — スクリプト
 * `t` — 依存先のテーブル
+* `s` — 最後の文の後に見えるもの
 * `cs` — 読んだ文の並び -/
-theorem Script.commands_same {w : Script} {t : Desk} (h1 : w.expires = .never) (h2 : expiring t.tables = []) (h3 : w.shared = []) (cs : List GoogleSql.Tree.Command) :
-    w.commands t cs = cs := by
+theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h1 : w.expires = .never) (h2 : expiring t.tables = []) (h3 : w.shared = []) (h5 : w.first = []) (h6 : w.late = []) (cs : List GoogleSql.Tree.Command) :
+    w.commands t s cs = cs := by
   have h4 : expiringCopies [] t.tables = [] := by
     unfold expiringCopies
     rw [List.filter_eq_nil_iff.2 fun _ _ => by simp, List.map_nil, List.append_nil, h2]
-  rw [Script.commands, h1, h3, h4, GoogleSql.Tree.lossNow_never, List.nil_append, GoogleSql.Tree.withLoss_same, GoogleSql.Tree.onCopies_none, List.nil_append]
+  rw [Script.commands, h1, h3, h4, h5, h6, show s.lastChecks [] = [] from rfl, List.append_nil, GoogleSql.Tree.lossNow_never, List.nil_append, GoogleSql.Tree.withLoss_same, GoogleSql.Tree.onCopies_none, List.nil_append, List.nil_append]
 
 /-- **The statements of an operation, with the rows that an expiration can take away.** `fading` are the tables to which the statements give an
 expiration of partitions (`GoogleSql.Tree.Scope.fading`), and `ages` the tables that the project declares with one. The partitioning is not read there, so every row of such a table can go: for each scan by
@@ -930,7 +936,8 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
   match ← (desk w.path).jobs 0 w.before w.texts with
   | .wait rs => .ok (.inl rs)
   | .read cs s ex =>
-    if !w.readsSame (desk w.path) s then stopUnsupported (desk w.path).node "update" (w.readText (desk w.path) s)
+    if !(desk w.path).follows w.before w.texts then stopUnsupported (desk w.path).node "script" branchesText
+    else if !w.readsSame (desk w.path) s then stopUnsupported (desk w.path).node "update" (w.readText (desk w.path) s)
     else if !w.copiesAlike (desk w.path) then stopUnsupported (desk w.path).node "update" (w.copiesText (desk w.path))
     else if cs.any w.leaks then
       stopUnsupported (desk w.path).node "update" "with onSchemaChange other than IGNORE Dataform sends the update through EXECUTE IMMEDIATE, where the variables of the script are not visible, and a condition of the update reads one"
@@ -939,17 +946,19 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
     else match w.unlaid? cs with
     | some l => stopUnsupported (desk w.path).node "SQL" (layoutText l)
     | none =>
-      match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) cs) with
+      match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) with
       | .error r => stopReasons (desk w.path).node r
       | .ok (ns, _) => .ok (.inr (ns, s, ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }))
 
 /-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読み、期限で行が消えることを書き加えて（`Script.commands`）直したもので、`s` が、最後の文の後に見えるもので
 あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限と既定の丸め方が変わらず、
 ツールが列を比べるなら、列も変わらない。対象を作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る。ツールが対象の列を途中で読んで文を書くなら、そのときの列は、文を書くのに使ったものである
-（`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持ち、対象の分割は、作成の後と同じである（`Script.copiesAlike`）。 -/
+（`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持ち、対象の分割は、作成の後と同じである（`Script.copiesAlike`）。
+分岐のために書いた文の並びは、検査を通る（`Desk.follows`）。 -/
 def Script.Ends (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Prop :=
-  ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) cs) = .ok (ns, ms) ∧
-    cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true
+  ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (ns, ms) ∧
+    cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true ∧
+    (desk w.path).follows w.before w.texts = true
 
 /-- 意味: 文の並び `ns` が、スクリプトを読んで直したものであること（`Script.Ends`）。 -/
 def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) : Prop := ∃ s, w.Ends desk ns s
@@ -1040,18 +1049,23 @@ def aroundTables (n : RawNode) (tables : List Schema.Table) : GoogleSql.Tree.Sur
 where
   seenColumns (t : Schema.Table) : String × List (String × Option GoogleSql.Tree.Ty) := (t.table, t.columns.map fun c => (c.name, (columnType? c).map GoogleSql.Tree.plainTy))
 
-/-- 意味: スクリプトの前に分かっていること。`names` は、依存先の名前と、文が書いてよい、前からあるテーブルの名前。`there` は、文が、対象のほかのテーブルについて見るもの。 -/
+/-- 意味: スクリプトの前に分かっていること。`names` は、依存先の名前と、文が書いてよい、前からあるテーブルの名前。`there` は、文が、対象のほかのテーブルについて見るもの。`changed` は、外部キーが指すテーブルのうち、ほかのノードがこの実行で作るか変えたもの。 -/
 structure Start where
   names : GoogleSql.Tree.Names
   there : GoogleSql.Tree.Surroundings := {}
+  changed : List String := []
+
+/-- 意味: 最初の文の前に確かめる外部キー。`existing` は、最初の文の前に在ると分かっている、ノード `n` のテーブル。 -/
+def Start.first (start : Start) (n : RawNode) (existing : Option GoogleSql.Tree.ScopeTable) : List GoogleSql.Tree.Command :=
+  (GoogleSql.Tree.Scope.start n.name existing start.there).firstChecks start.changed
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : Start) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, n.name, n.expires, none, none, none, none, n.layout, none, none, n.shared⟩
+  ⟨"create", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, n.name, n.expires, none, none, none, none, n.layout, none, none, n.shared, start.first n none, n.late⟩
 
 /-- 意味: 更新するノードの、テーブルが無いときのスクリプト。 -/
 def createScript (n : RawNode) (start : Start) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none start.there, { start.names with has := (n.name, false) :: start.names.has }, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, none, none, n.layout, n.asked .create, none, n.shared⟩
+  ⟨"create", texts, .start n.name none start.there, { start.names with has := (n.name, false) :: start.names.has }, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, none, none, n.layout, n.asked .create, none, n.shared, start.first n none, n.late⟩
 
 /-- 意味: 更新するノードの、テーブルが在るときのスクリプト。`own` は、作成の後のテーブル。 -/
 def updateScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
@@ -1059,12 +1073,12 @@ def updateScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable)
   let names := before.names n.name
   let known := start.names
   ⟨"incremental", texts, before, ⟨names.cur ++ known.cur, names.has ++ known.has, known.temps, names.types ++ known.types, names.used ++ known.used, names.made ++ known.made⟩,
-    n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?, n.layout, n.asked .incremental, n.copySource, n.shared⟩
+    n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?, n.layout, n.asked .incremental, n.copySource, n.shared, start.first n (some own), n.late⟩
 
 /-- 意味: 全件更新のスクリプト。テーブルは、在ることも無いこともある。在るときの行は、どの文も読めないので、期限で消えることは最初の文の後から書き加える。送る文字列が作成のときと同じなら、同じ要求の答えを使う。
 `own` は、作成の後のテーブル。 -/
 def refreshScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (created texts : List String) : Script :=
-  ⟨if texts = created then "create" else "refresh", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, some own, none, n.layout, none, none, n.shared⟩
+  ⟨if texts = created then "create" else "refresh", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, some own, none, n.layout, none, none, n.shared, start.first n none, n.late⟩
 
 /-- 意味: スクリプトの前に分かっている、依存先の名前。 -/
 def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
@@ -1078,7 +1092,7 @@ def besideNames (there : List GoogleSql.Tree.ScopeTable) (s : GoogleSql.Tree.Nam
 
 /-- 意味: ノード `n` のスクリプトの前に分かっていること。`moved` は、更新した後の内容を読むノード、`tables` は、宣言された依存先。 -/
 def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : Start :=
-  ⟨besideNames (besideTables n tables) (startNames moved (tables.map (·.table))), aroundTables n tables⟩
+  ⟨besideNames (besideTables n tables) (startNames moved (tables.map (·.table))), aroundTables n tables, n.refilled ++ (tables.map (·.table)).filter moved.contains⟩
 
 /-- 意味: ノードが自分の書いたほかのテーブル `w` を後で読むとき、実行の間にほかの誰もそれを書かず、書いた行と値が実行するアカウントから隠されていないという、
 外部で確認する前提の文。`unseen` は、プロジェクトのほかの要素のうち、実行するもののすべては成果物から分からないものの名前。 -/
@@ -1461,6 +1475,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
   match ← (desk "create").jobs 0 (.start n.name none start.there) texts with
   | .wait rs => .ok (.wait rs)
   | .read cs s ex =>
+    if !(desk "create").follows (.start n.name none start.there) texts then stopUnsupported n.name "script" branchesText else
     let ws := (GoogleSql.Tree.Script.outside [] cs).filter fun w => some w != ownName? n
     match ws.findSome? (writeFault? a moved n ws) with
     | some t => stopUnsupported n.name "operation" t
@@ -2030,7 +2045,18 @@ def keyless (done : List Done) (t : String) : Bool := keysSure done t && (done.f
 /-- 意味: ノード `d` の文から、テーブル `t` の列が見えること。宣言された依存先か、スクリプトが残すテーブルである。 -/
 def Done.sees (d : Done) (t : String) : Bool := d.tables.any (·.table == t) || d.leaves.any (·.name == t)
 
-/-- That the rows satisfy a key is checked in the model after every statement that can break it (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
+/-- 意味: パイプラインの読むか作るテーブルに、依存閉包の外の要素が宣言するキーのうち、そのテーブルを作るノードが確かめないもの。前提を挙げるノード、要素、テーブル、キーの組。
+文がそのまま残る読み方のできなかった要素（`RawNode.keysUnread`）では、テーブルとキーは無い。 -/
+def strayKeys (done : List Done) : List (String × String × Option (String × GoogleSql.TableKey)) :=
+  let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
+  let asked (t : String) := (done.filter (·.makes t)).flatMap fun e => e.keys.flatMap (GoogleSql.Tree.keysOf e.raw.known true t [] []) ++
+    e.raw.late.filterMap fun x => if x.1 = t && x.2.refers.all (e.sees ·.1) then some x.2 else none
+  (((done.head?.map (·.raw.keyedBy)).getD []).filterMap fun (entry, t, k) =>
+    if inside.contains entry || (asked t).contains k then none
+    else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, some (t, k))) ++
+  done.getLast?.toList.flatMap fun d => (d.raw.keysUnread.filter (!inside.contains ·)).map (d.raw.name, ·, none)
+
+/-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). What cannot be checked there is told here.
 
 意味: キーについての前提。ノードの名前との組。
@@ -2039,9 +2065,10 @@ that can be there before the first statement (`Adapter.RawNode.known`). What can
 * 行がキーを守ること。外部キーの指すテーブルがノードから見えないときと、プロジェクトの文字列に見つけなかったキーを、どれかのノードが残すとき
 * 実行の前の行を持ち越すテーブルにキーが在りうるとき、その行がだれの書いたものか（`GoogleSql.earlierText`）
 * 指すテーブルが作り直されると外部キーがなくなること（`GoogleSql.endedText`）
+* 依存閉包の外の要素が宣言するキーのうち、ここでは確かめないものと、読めない形のもの（`strayKeys`）
 * LIKE、COPY、CLONE で引き継いだキー。元に主キーも外部キーも無いと分かるときと、元のキーがどれも分かっていて、モデルの中で確かめるときは無い -/
 def keyPremises (done : List Done) : List (String × String) :=
-  done.flatMap fun d =>
+  (strayKeys done).map (fun x => (x.1, GoogleSql.strayText x.2.1 (x.2.2.map fun y => (y.1, y.2.columns, y.2.refers)))) ++ done.flatMap fun d =>
     -- the foreign keys of a contract that the scripts do not carry (`aroundTables`)
     let hidden := d.raw.foreign.filter fun k => !d.tables.any (·.table == k.to)
     let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none
@@ -2051,7 +2078,7 @@ def keyPremises (done : List Done) : List (String × String) :=
     let there := (if d.source.isUpdate then [d.raw.name] else []) ++ d.raw.beside.filter fun t => d.tables.any (·.table == t)
     let blind := ((d.keys.flatMap fun ks => (ks.map (·.1)).eraseDups.filter fun t => (GoogleSql.Tree.keysOf d.raw.known true t [] [] ks).any fun k => k.refers.any (!d.sees ·.1)) ++
       there.filter fun t => !found t || (known t).any fun k => k.refers.any (!d.sees ·.1)).eraseDups
-    let ended := ((d.keys.flatMap fun ks => (ks.map (·.1)).eraseDups.flatMap fun t =>
+    let ended := ((d.keys.flatMap fun ks => (ks.map (·.1) ++ there).eraseDups.flatMap fun t =>
         let now := GoogleSql.Tree.keysOf d.raw.known true t [] [] ks
         ((GoogleSql.Tree.keysOf d.raw.known false t [] [] ks).filter (!now.contains ·)).filterMap fun k => k.refers.map (t, ·.1)) ++
       if d.source.isUpdate then d.raw.renewed.map (d.raw.name, ·) else []).eraseDups

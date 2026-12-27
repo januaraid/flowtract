@@ -200,10 +200,12 @@ environment above. No model of this project is incremental, so one compile resul
 
 ## keys/
 
-Generated on 2026-12-26 from `../../keys/`, with Dataform CLI and Core 3.2.1, dbt-core 1.12.8 and dbt-bigquery 1.12.5, in the
-environment above. No model of this project is incremental, so one compile result is enough.
+Generated on 2026-12-27 from `../../keys/`, with Dataform CLI and Core 3.2.1, dbt-core 1.12.8 and dbt-bigquery 1.12.5, in the
+environment above. Two models are incremental, so that there are three compile results of dbt.
 
 | Directory | Command | Exit code |
 | --- | --- | --- |
 | `keys/dataform/compile.json` | `dataform compile --json > compile.json` (in a copy of the project; npm offline, from its cache) | 0 |
 | `keys/dbt/creation/` | the stub with `--state none`, then `dbt compile --no-populate-cache --profiles-dir profiles-offline` (in a copy of the project, `S:\dbt`) | 0 |
+| `keys/dbt/incremental/` | the stub with `--state all`, then the same command | 0 |
+| `keys/dbt/full-refresh/` | the stub with `--state all`, then the same command with `--full-refresh` | 0 |

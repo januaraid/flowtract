@@ -346,7 +346,18 @@ structure RawNode where
   known : List (String × GoogleSql.TableKey) := []
   /-- 意味: このノードの外部キーの指すテーブルのうち、このノードの依存先で、それを作るノードがどの実行でも作り直すもの。このノードの始まりには、そのテーブルへの外部キーはもう無い（`GoogleSql.endedText`）。 -/
   renewed : List String := []
+  /-- 意味: プロジェクトの宣言する外部キーのどれかの指すテーブルのうち、このノードの依存先で、プロジェクトのノードが作るもの。前から在る行の外部キーを、最初の文の前に確かめるのに使う（`GoogleSql.Tree.Scope.firstChecks`）。 -/
+  refilled : List String := []
+  /-- 意味: プロジェクトの要素の文が、テーブルに宣言するキー。要素の名前、テーブル、キーの組。 -/
+  keyedBy : List (String × String × GoogleSql.TableKey) := []
+  /-- 意味: キーを、読めない形で宣言する文のある、プロジェクトの要素の名前（`Writer.keysUnread`）。 -/
+  keysUnread : List String := []
   deriving DecidableEq, Repr
+
+/-- 意味: プロジェクトのほかの要素が、このノードの文が書くテーブルに宣言するキーと、そのテーブル。ノードの文が作り直しても、その要素が、後でまた加えうる。ビューと操作では、空とする。 -/
+def RawNode.late (n : RawNode) : List (String × GoogleSql.TableKey) :=
+  if n.kind.computed || n.kind == .operation || n.external.isSome then [] else
+    ((n.keyedBy.filter fun x => x.1 != n.sentFor.getD n.name && (x.2.1 == n.name || n.beside.contains x.2.1)).map (·.2)).eraseDups
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
 

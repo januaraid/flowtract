@@ -57,6 +57,11 @@ can fail. Known to lie outside it, on purpose:
   a partner. No page and nothing in the source says that it derives more than the equality of the columns. In nine shapes of query, with small and larger
   tables on either side, no such failure was seen (a finite observation; that it cannot happen is not shown), while the
   condition as written is evaluated before the join;
+* **the value of a subquery that is computed with the other column of such an equality**: above `a JOIN b ON a.k = b.k`, where `b` has no row, an engine that takes `a.k`
+  for `b.k` in `DIV(1, (SELECT COUNT(*) FROM s WHERE s.k = b.k))` could compute the subquery before it joins `b`, and divide by 0. The model waits until the columns the subquery
+  reads are there as they are written (`Rel.finds`). BigQuery did not fail, in one run each with `a` of 2 and of 200,000 rows, `b` empty and with one other row (a finite observation);
+* a subquery for EXISTS whose select list reads a column of the outer row that nothing else in it reads: `Rel.finds` waits for this column too, although EXISTS does not depend
+  on its select list and an engine could leave it out. BigQuery did not fail there (a finite observation);
 * a join or a subquery the engine moves below an inner join by such an equality. In `a JOIN d ON a.k = d.k LEFT JOIN b ON b.k = d.k` it might join `b` to
   `a` by `b.k = a.k` first, and meet a row of `a` that `d` drops, filled with NULL. **So two queries with the same result are treated differently**: written with
   `b.k = a.k`, that row is counted (`Early.reorderedLeft`), and `DIV(1, IFNULL(b.v, 0))` can fail; written with `b.k = d.k`, it is not. The same holds of a subquery

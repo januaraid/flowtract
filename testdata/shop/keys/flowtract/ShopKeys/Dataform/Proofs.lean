@@ -20,8 +20,8 @@ theorem both : Goals.program.runGoal [] [] ∧ Goals.program.postGoal [] oneRowP
   replace ha : db orders = some a := ha
   refine Closure.Steps.table largest fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun he t ht => ?_⟩
   have la := fun r h => isOrder (la r h)
-  have key := key_perm ht (grouped ha la he)
-  have rows : ∀ r ∈ t, IsCustomer r := fun r hr => customers ha la r (ht.mem_iff.2 hr)
+  have key := key_perm ht (grouped (scanned ha la) he)
+  have rows : ∀ r ∈ t, IsCustomer r := fun r hr => customers (scanned ha la) r (ht.mem_iff.2 hr)
   exact .primaryKey "flowtract-fixture.mart.customers" 2 [0] (t := t) (by simp [Database.set])
     (fun r hr => by obtain ⟨_, _, rfl, -⟩ := rows r hr; rfl) key fun _ => ⟨t, rfl, oneRow_of_key key⟩
 

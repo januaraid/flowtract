@@ -21,7 +21,7 @@ reading_phrase gdGateFlag (g : Core.Gate) : "{g}の変数のテーブルの名�
 reading_phrase gdGateBefore (g : Core.Gate) : "{g}の、文の直前の内容の名前（無ければ値なし）" := g.before
 reading_phrase gdBehind (s : Tree.Scope) (i : Tree.Script.Item) (os : List Tree.Original) :
     "{i}の、条件の無い読み方{os}に、分岐の条件を付けたもの（{s}で条件の変数が見えないか、条件を付けられない文なら断る理由）"
-  note "条件が無ければ、そのまま。条件が TRUE でない実行では、どの部分も計算しない。値のある DECLARE は、先に変数を NULL にする。" := Tree.Script.Item.behind s i os
+  note "条件が無ければ、そのまま。条件が TRUE でない実行では、どの部分も計算しない。値のある DECLARE は、まだ無い変数なら、先に変数を NULL にする。" := Tree.Script.Item.behind s i os
 reading_phrase gdUnder (f : String) (w : Tree.Original) : "変数{f}が TRUE のときだけ行う文{w}" := Tree.Original.under f w
 reading_phrase gdGates (w : Tree.Original) : "{w}が、条件を付けられる文かどうか" note "変数に値を入れる文、行を変える文、確かめるだけの文、結果を誰も読まない問い合わせ。" := Tree.Original.gates w
 reading_phrase gdSetIf (f : String) (a : Tree.Assign) : "変数{f}が TRUE のときだけ行う代入{a}" := Tree.Original.setIf f a
