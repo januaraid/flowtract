@@ -171,8 +171,9 @@ queries per row; a finite number proves nothing). "Exact" means that no digit is
 | Text to INTERVAL (literal, CAST) | up to 9 digits kept, 10 refused, zeros at the end counted; a text in a short form or in ISO 8601: a value or an error | the forms, 6 digits | agrees | agrees |
 | Stored in a table; NULL, `=`, `<`, `IS DISTINCT FROM`, GROUP BY, join, ORDER BY | exact; compared as one length with 30 days a month and 24 hours a day | the lengths, no precision | agrees | agrees |
 | `+`, `-` of two, unary `-`, `* n`, SUM | exact; an error outside the range | silent | agrees | agrees |
-| `/ n`, AVG | the rest of the months to days, of the days to hours; cut to microseconds toward zero | silent | agrees | agrees |
-| DATE, DATETIME, TIMESTAMP `+` or `-` a finer value | **an error** | silent | **differs**: the INTERVAL is cut to microseconds | an error, each time |
+| `/ n`, AVG: the rests | the rest of the months to days (30), of the days to hours (24), toward zero | silent | agrees | agrees |
+| `/ n`, AVG: a result that is not whole microseconds | **either of two values**: cut to microseconds toward zero, or with its nanoseconds | silent | **two modes**: the one or the other | cut, each time |
+| DATE, DATETIME, TIMESTAMP `+` or `-` a finer value | **an error** | silent | **differs, in two modes**: the INTERVAL is cut to microseconds, or added exactly | an error, each time |
 | the same with a sum that is whole microseconds again | the value | the operation | agrees | agrees |
 | Difference of two dates or times; construction from numbers, MAKE_INTERVAL | whole microseconds | the operation | agrees | agrees |
 | EXTRACT | cut toward zero | the parts, no rounding | agrees | agrees |
@@ -181,9 +182,12 @@ queries per row; a finite number proves nothing). "Exact" means that no digit is
 | CAST to STRING | 0, 3, 6 or 9 digits | shows 3 digits only | agrees | agrees |
 | TO_JSON, TO_JSON_STRING, FORMAT | no digits stated: any text the facts of the function allow | silent on the digits | ISO 8601 without zeros at the end in JSON, as CAST in FORMAT | agrees |
 
-The row in which source and observation differ takes what BigQuery did. For a proof this is the safe side: the error has to be excluded, and then both agree. A counterexample that rests on it shows what
-was observed; every report says so among the trust statements. The analyzer runs without `FEATURE_ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE`: that option is read where a literal and where a CAST is resolved
-or computed, and refuses 7 to 9 digits, which BigQuery accepts.
+The two modes are those of `GetTimestampScale` (`reference_impl/function.cc`): microseconds, or nanoseconds with `FEATURE_TIMESTAMP_NANOS`. No document says which one BigQuery has. For `/` and AVG
+both results are therefore permitted (`TwofoldFact.intervalOver`, `avgInterval`); where the result is a whole number of microseconds they are the same, and the value is certain. In one node `/`
+gives the same result for the same arguments; AVG may choose at every evaluation. For DATE, DATETIME and TIMESTAMP the model has the error alone. That is the safe side: an established verification
+shows that no finer value reaches the operation, so it holds under either mode. A counterexample that rests on one of these rows is one of the model; every report says so among the trust statements.
+`FEATURE_ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE` in the analyzer settings has no effect here: a literal and a CAST refuse 7 to 9 digits only if it is on and `FEATURE_TIMESTAMP_NANOS` is off
+(`allow_nanos`, `resolver_expr.cc` and `cast.cc`), and the latter is on.
 
 ## Declared contracts of external functions and models
 

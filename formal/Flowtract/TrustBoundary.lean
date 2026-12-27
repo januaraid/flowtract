@@ -1012,11 +1012,14 @@ formal model. What it rests on and does not establish:
   else writes a table between the nodes.
 * **INTERVAL values finer than a microsecond.** The reference of BigQuery names six digits after the point of a second, of the written form and of SECOND in the construction only. It says
   nothing about more digits, a stored value, a division or a mean. The model holds nanoseconds (`GoogleSql.Core.Datum.interval`). Known from finite observation, and the published source of
-  GoogleSQL agrees: a constant and a text have up to nine digits, ten are refused; such a value is stored, compared, grouped, negated, added, summed and multiplied exactly; `/` and AVG cut the result to
-  whole microseconds toward zero (`GoogleSql.Core.dividedInterval`); EXTRACT cuts toward zero; a finer width of a bucket or step of GENERATE_RANGE_ARRAY fails.
-  Known from observation ONLY: DATE, DATETIME or TIMESTAMP plus or minus a finer INTERVAL fails (`GoogleSql.Core.IntervalFn.addInterval`). The published source does otherwise, it cuts the
-  INTERVAL to microseconds. A proof has to exclude this case, so it is safe where BigQuery cut instead; a counterexample that rests on this failure is not backed by a specification.
-  The analyzer runs without the option that refuses more than six digits (`GoogleSql.Analyzer`, pinned settings). Every translation and every report says this.
+  GoogleSQL agrees: a constant and a text have up to nine digits, ten are refused; such a value is stored, compared, grouped, negated, added, summed and multiplied exactly; CAST to STRING writes 0, 3, 6 or
+  9 digits (the reference shows 3 only); `/` and AVG pass the rest of the months to the days (30) and the rest of the days to the hours (24); EXTRACT cuts toward zero; a finer width of a bucket or step of
+  GENERATE_RANGE_ARRAY fails. Where the source has two modes (`GetTimestampScale`, `reference_impl/function.cc`: microseconds, or with FEATURE_TIMESTAMP_NANOS nanoseconds), nothing says which one BigQuery has:
+  * `/` and AVG cut the result to whole microseconds toward zero in the one, as BigQuery was seen to do, and keep the nanoseconds in the other. The model permits both
+    (`GoogleSql.Core.TwofoldFact.over_two`, `GoogleSql.Core.avgInterval_two`), at every evaluation of AVG anew.
+  * DATE, DATETIME or TIMESTAMP plus or minus a finer INTERVAL cuts the INTERVAL in the one and is exact in the other; BigQuery was seen to fail. The model has the failure alone
+    (`GoogleSql.Core.IntervalFn.addInterval`). An established verification shows that no such value reaches the operation, so it holds under either mode; a counterexample that rests on the failure is one of the model.
+  Every translation and every report says this.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
   and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).
