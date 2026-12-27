@@ -881,7 +881,9 @@ RACE_RUNS = 4
 def check_race(r, made):
     """A proof file that, while it is built, starts a program that keeps swapping a compiled module of the
     specification: the module of a weaker requirement, then the module the first phase built, again and
-    again until the run has ended. Comparing the bytes of the file at some moments does not see it."""
+    again until the run has ended. Comparing the bytes of the file at some moments does not see it.
+    On Windows a compiled module cannot be written while a Lean process has it mapped, so the program has to live
+    longer than the build of the proof file that starts it; it ends when it is told to, at the latest after 120 s."""
     print("a proof file whose build starts a program that swaps the compiled requirement module and puts it back, all the time (one #eval line; Dataform artifact, the test system)")
     strong, weak = strong_and_weak(made, "race")
     stash = made.tmp / "race-stash"
@@ -901,7 +903,7 @@ def check_race(r, made):
     ends, ran = [], 0
     for n in range(RACE_RUNS):
         marker, stop = made.tmp / f"race-{n}.swapped", made.tmp / f"race-{n}.stop"
-        args = [str(script), str(marker), str(stop), "12", str(stash / "genuine.olean"), str(stash / "weak.olean"), in_run(strong, "Requirements.olean")]
+        args = [str(script), str(marker), str(stop), "120", str(stash / "genuine.olean"), str(stash / "weak.olean"), in_run(strong, "Requirements.olean")]
         line = ("#eval (do let _ ← IO.Process.spawn {cmd := " + json.dumps(sys.executable) + ", args := #[" + ", ".join(json.dumps(a) for a in args)
                 + "], stdin := .null, stdout := .null, stderr := .null}; pure () : IO Unit)\n\n")
         set_proofs(strong, line + WEAK_PROOF, ITEM % "")
