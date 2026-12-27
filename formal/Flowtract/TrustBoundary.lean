@@ -877,10 +877,12 @@ formal model. What it rests on and does not establish:
   same way, without an observation); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
   (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
   (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
-  One more is said only where a statement calls RAND, GENERATE_UUID or a function whose contract does not promise equal results (`GoogleSql.Tree.onceNote`): a row that an item of
-  FROM gives has one value in each column wherever the query reads it. That is how the page on the query syntax describes the clauses (FROM gives the rows, WHERE keeps some of them,
-  SELECT computes from them), but no page says it in these words. Observed with RAND and GENERATE_UUID, on finite numbers of rows: a filter outside the subquery that computes the value holds for
-  every row put out, also behind a WITH name that is referenced once and behind a join, and the column written twice shows one value. A contract's function was not observed.
+  One more is said only where a statement calls RAND, GENERATE_UUID or one of `GoogleSql.Tree.drawnNames` (`GoogleSql.Tree.onceNote`), or a function whose contract states neither
+  equal results nor an effect (`Translate.onceAsk`): a value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the
+  statement reads it. That is how the page on the query syntax describes the clauses (FROM gives the rows, WHERE keeps some of them, SELECT computes from them), but no page says it in these
+  words. Observed with RAND and GENERATE_UUID, on finite numbers of rows: a filter outside the subquery that computes the value holds for every row put out, also behind a WITH name
+  that is referenced once and behind a join; a column written twice shows one value, also from the source of a MERGE, whose conditions (ON, WHEN) hold for the values written; an alias read in
+  QUALIFY and ORDER BY, and a group key beside MAX of itself, agree; so does the operand of NULLIF, CASE x WHEN, IN and BETWEEN. The other functions of `drawnNames` and functions with a contract were not observed.
   A call of such a function that the SELECT list repeats from GROUP BY is the key of the group or a call of its own, as the analyzer resolves it (a call of its own where the arguments
   are keys, too); that BigQuery does the same was not observed. References are evaluations of their own: the same page
   says that a WITH query that is not recursive is executed once for each reference (two references of a WITH name gave different values in every row observed), and the page on subqueries
@@ -1073,6 +1075,11 @@ formal model. What it rests on and does not establish:
 * **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
   function gives only answers its contract permits, including where the contract says that equal arguments give equal results;
   that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.
+  The analyzer knows a function called in an expression by the types of its contract and converts the arguments to them, the names of the fields of a STRUCT included. BigQuery does the same for the
+  types a function declares, and passes the value unchanged to a parameter of ANY TYPE (observed, one run each: a function that writes its argument as text gives `1` for the INT64 1 and
+  `1.0` for the FLOAT64 1, and names the fields as the call does; declared with FLOAT64 it gives `1.0` for both). So the premise of each such contract names the declared types (`Translate.typesAsk`). Where
+  contracts of one function differ in the type of an argument, an argument that may have been converted is refused (`GoogleSql.Tree.convertedReasons`); trusted there: that the analyzer converts
+  an argument only by a cast around it, in a constant, or inside `STRUCT(…)`, and never makes a constant of type INT64, STRING or BOOL from another one.
   `GoogleSql.Core.World.exists_conforming` shows that realizable contracts have a conforming world; whether a contract is weaker or
   stronger than the function, or a requirement in disguise, is judged by people.
 * **Validity of the compiled SQL in the real environment.** The analyzer module accepts

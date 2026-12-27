@@ -1178,51 +1178,70 @@ def unnamedNotes (E : List Extern) (spelling : Spellings) (m : Proto.Msg) : List
         else none
       | _ => none).eraseDups
 
-/-- 意味: `onceNote` の文の、関数の一覧の後の部分。 -/
-def onceEnding : String :=
-  "]. A row that an item of FROM gives has one value in each column wherever the query reads it, for example in WHERE and in the SELECT list. No page of BigQuery says this in these words; it was seen with RAND and GENERATE_UUID, in a finite number of runs. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ."
+/-- 意味: 1 つの行について一度計算した値を、文のどこで読んでも同じ値とみなすことと、参照ごとの計算は別であることを述べる文。 -/
+def onceRule : String :=
+  "A value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the statement reads it, and so is an operand that NULLIF, CASE, IN or BETWEEN uses more than once. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ."
 
-/-- 意味: 文が、計算のたびに値が変わりうる関数 `names` を呼ぶときに、1 つの行の値について述べる、外部の前提の文。 -/
+/-- 意味: `onceRule` の根拠。 -/
+def onceGround : String := "No page of BigQuery says the first in these words; it was seen with RAND and GENERATE_UUID, in a finite number of runs."
+
+/-- 意味: `onceNote` の文の、関数の一覧の後の部分。 -/
+def onceEnding : String := "]. " ++ onceRule ++ " " ++ onceGround
+
+/-- 意味: 文が、計算のたびに新しい値を作る組み込み関数 `names` を呼ぶときに、1 つの行の値について述べる、外部の前提の文。 -/
 def onceNote (names : List String) : String := "These functions can give another value at every evaluation: [" ++ ", ".intercalate names ++ onceEnding
 
-/-- 意味: 答え `m` の中の呼び出しのうち、計算のたびに値が変わりうるものの名前。`RAND` と `GENERATE_UUID` と、`same` の無い契約の相手である。効果を述べる契約は、
-結果がテーブルか変数に残り、計算し直されないので、入らない。 -/
-def onceNames (E : List Extern) (m : Proto.Msg) : List String :=
-  ((callsOf m).flatMap fun c => match calledName c with
-    | none => []
-    | some (n, k) => (match freshOf n with | some .rand => ["RAND"] | some .uuid => ["GENERATE_UUID"] | _ => []) ++
-      E.filterMap fun e => if e.name = n ∧ e.context = some k ∧ e.repeats = false ∧ e.contract.effect = none then some e.contract.callee.fn else none).eraseDups
+/-- 意味: 解析器での名前が `name` の組み込み関数が、計算のたびに新しい値を作ること。`RAND`、`GENERATE_UUID` と、`drawnNames` の関数（鍵や暗号文を作る関数など）である。 -/
+def drawsAnew (name : String) : Bool :=
+  decide (name ∈ drawnNames) || (match freshOf name with | some .rand | some .uuid => true | _ => false)
 
-/-- 意味: 答え `m` の中に、計算のたびに値が変わりうる呼び出しがあるときの、前提の文。 -/
-def onceNotes (E : List Extern) (m : Proto.Msg) : List String := match onceNames E m with
+/-- 意味: 解析器での組み込み関数の名前を、SQL に書く名前にしたもの。例: `GoogleSQL:rand` は `RAND`。 -/
+def sqlName (name : String) : String := (name.drop "GoogleSQL:".length).toString.toUpper
+
+/-- 意味: 答え `m` の中の呼び出しのうち、計算のたびに新しい値を作る組み込み関数の名前。同じ結果を約束しない契約については、契約の前提が述べる（`Translate.onceAsk`）。 -/
+def onceNames (m : Proto.Msg) : List String :=
+  (((callsOf m).filterMap calledName).filterMap fun c => if drawsAnew c.1 then some (sqlName c.1) else none).eraseDups
+
+/-- 意味: 答え `m` の中に、計算のたびに新しい値を作る組み込み関数の呼び出しがあるときの、前提の文。 -/
+def onceNotes (m : Proto.Msg) : List String := match onceNames m with
   | [] => []
   | ns => [onceNote ns]
 
-/-- 題名: 文が、RAND、GENERATE_UUID、または同じ引数に同じ結果を約束しない契約の関数を呼ぶなら、1 つの行の値を 1 つとみなすことが、その関数の名前とともに、外部の前提に載る
+/-- 題名: 文が、計算のたびに新しい値を作る組み込み関数（RAND、GENERATE_UUID、鍵や暗号文を作る関数など）を呼ぶなら、1 つの行の値を 1 つとみなすことが、その関数の名前とともに、外部の前提に載る
 
 変数:
-* `E` — 契約を宣言した外部の処理の一覧
 * `m` — 解析器の答え
 * `c` — 答えの中の呼び出し
 * `n` — 呼び出された関数の名前
 * `k` — シグネチャの番号 -/
-theorem onceNotes_told {E : List Extern} {m c : Proto.Msg} {n : String} {k : Int} (hc : c ∈ callsOf m) (hn : calledName c = some (n, k)) :
-    ((freshOf n = some .rand → "RAND" ∈ onceNames E m) ∧ (freshOf n = some .uuid → "GENERATE_UUID" ∈ onceNames E m) ∧
-      ∀ e ∈ E, e.name = n → e.context = some k → e.repeats = false → e.contract.effect = none → e.contract.callee.fn ∈ onceNames E m) ∧
-    (onceNames E m ≠ [] → onceNotes E m = [onceNote (onceNames E m)]) := by
-  refine ⟨⟨fun h => ?_, fun h => ?_, fun e he h1 h2 h3 h4 => ?_⟩, fun h => ?_⟩
-  · exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨c, hc, by simp [hn, h]⟩)
-  · exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨c, hc, by simp [hn, h]⟩)
-  · exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨c, hc, by
-      simp only [hn]
-      exact List.mem_append_right _ (List.mem_filterMap.2 ⟨e, he, by simp [h1, h2, h3, h4]⟩)⟩)
-  · unfold onceNotes; split
-    · exact absurd ‹_› h
-    · rfl
+theorem onceNotes_told {m c : Proto.Msg} {n : String} {k : Int} (hc : c ∈ callsOf m) (hn : calledName c = some (n, k)) (hd : drawsAnew n = true) :
+    sqlName n ∈ onceNames m ∧ onceNotes m = [onceNote (onceNames m)] := by
+  have h : sqlName n ∈ onceNames m :=
+    List.mem_eraseDups.2 (List.mem_filterMap.2 ⟨(n, k), List.mem_filterMap.2 ⟨c, hc, hn⟩, by simp [hd]⟩)
+  refine ⟨h, ?_⟩
+  unfold onceNotes; split
+  · rename_i he; rw [he] at h; cases h
+  · rfl
+
+/-- 意味: 名前 `n` の関数について、同じ数の引数を取る契約が 2 つ以上あり、位置 `i` の引数の型が違うこと。解析器が初めから持つ関数は、解析器が型を決めるので、含まない。 -/
+def severalTypes (E : List Extern) (n : String) (i : Nat) : Bool := E.any fun a => E.any fun b =>
+  decide (a.name = n ∧ b.name = n) && a.context.isSome && b.context.isSome && decide (a.contract.form.input.length = b.contract.form.input.length) &&
+    decide (a.contract.form.input[i]? ≠ b.contract.form.input[i]?)
 
 /-- 意味: 契約の相手の、文での名前。スクリプトの作る関数と、宣言した外部の関数とモデル。 -/
 def Decls.spellings (D : Decls) : Spellings :=
-  ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?⟩
+  ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?, severalTypes D.externs⟩
+
+/-- 題名: 同じ数の引数を取る 2 つの契約が、1 つの関数の、ある位置の引数の型を別々に書いていれば、その位置は、型の違う位置として扱われる
+
+変数:
+* `D` — 宣言の一覧
+* `a`、`b` — 1 つの関数の、2 つの契約の対応
+* `i` — 引数の位置 -/
+theorem several_told {D : Decls} {a b : Extern} (ha : a ∈ D.externs) (hb : b ∈ D.externs) (hn : b.name = a.name) (ka : a.context.isSome = true) (kb : b.context.isSome = true)
+    (hl : a.contract.form.input.length = b.contract.form.input.length) {i : Nat} (hi : a.contract.form.input[i]? ≠ b.contract.form.input[i]?) :
+    D.spellings.several a.name i = true :=
+  List.any_eq_true.2 ⟨a, ha, List.any_eq_true.2 ⟨b, hb, by simp [hn, ka, kb, hl, hi]⟩⟩
 
 def Decls.env (D : Decls) : Env where
   call := D.callReasons
@@ -1231,7 +1250,7 @@ def Decls.env (D : Decls) : Env where
     | _ => false
   outside n g := (D.extern? n g).isSome
   spelling := D.spellings
-  claims m := unnamedNotes D.externs D.spellings m ++ onceNotes D.externs m
+  claims m := unnamedNotes D.externs D.spellings m ++ onceNotes m
   codes := D.codeCall
   contracted n := D.externs.any fun e => GoogleSql.mayName e.contract.callee.fn n
 
