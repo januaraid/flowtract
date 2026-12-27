@@ -81,8 +81,15 @@ def changedTables (js : List (ReadJob Part)) : List Target :=
     | .other (.dml t _) | .other (.gated _ (.dml t _)) => some t
     | _ => none).eraseDups
 
-/-- 意味: スクリプトの前に在って、行が列の型に合うことを、仮定として使うテーブル。スクリプトが行を変えるもののうち、`before` に見えるものである。 -/
-def startTables (before : Scope) (js : List (ReadJob Part)) : List Target := (changedTables js).filter fun t => (before.table? t.name).isSome
+/-- `Script.nodes` accepts CREATE TABLE IF NOT EXISTS only where it knows whether the table is there (`Command.step`).
+
+意味: スクリプトの前のテーブルについて、仮定として使うこと。スクリプトが行を変えるもののうち、`before` に見えるものは、在って、行が列の型に合う。見えない対象のテーブルは、それを書くか消す最初の文が
+`CREATE TABLE IF NOT EXISTS` なら、無い。変換は、そのような文を、テーブルが在るか無いかが分かっている場合ごとに読む。 -/
+def startTables (before : Scope) (js : List (ReadJob Part)) : GoogleSql.Tree.KnownTables where
+  fits := (changedTables js).filter fun t => (before.table? t.name).isSome
+  absent := if (before.table? before.target).isNone && ((stmtsOf js).find? fun e => e.stmt.touches.contains before.target).any (fun e => match e.stmt with
+    | .other c => c.creates.any (·.2.1 == .keep)
+    | _ => false) then [before.target] else []
 
 /-- 意味: 並びのために加えた変数の名前であること。条件の変数か、条件の下で宣言する変数である。 -/
 def addedIn (js : List (ReadJob Part)) (n : String) : Bool := isFlag n || (blanked js).contains n
