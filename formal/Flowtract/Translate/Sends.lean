@@ -54,7 +54,8 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
   使う関数の意味を決める名前。書かれた 1 つの文の名前は、`#` の前が同じで、違う文では違う（`GoogleSql.Tree.Script.together`）ので、文ごとの読み取り
   （`GoogleSql.Tree.Stages.sameStatement`）は、SQL の文に従う。
 * `operation` — 操作の文の並び `cs`。`ws` は、自分の名前のほかに書くテーブル。残るのは `source` の挙げるもので、宣言した自分のテーブルと `ws` のうち、
-  文が書いた最後の版が残っているもの（`GoogleSql.Tree.Names.kept`）である。期限で行が消えることは、ここでも書き加える（`operationCommands`）。 -/
+  文が書いた最後の版が残っているもの（`GoogleSql.Tree.Names.kept`）である。期限で行が消えることは、ここでも書き加える（`operationCommands`）。
+  ほかの要素が、そのテーブルに宣言するキーの確認（`Scope.lastChecks`）が、終わりに続く。 -/
 inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch) : Work → Prop
   | query {v s} : source = .single v s → Sends desk ages tables moved n source b (.query [⟨n.name, v, s, none⟩])
   | cached {s} : source = .cached s → Sends desk ages tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩])
@@ -63,9 +64,9 @@ inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (move
       Sends desk ages tables moved n source b (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) s cs) ms)
   | operation {texts cs s ws ns ms t} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
-      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading cs) = .ok (ns, ms, t) →
+      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
       source = .script ns (t.kept (operationOuts n ws)) →
-      Sends desk ages tables moved n source b (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading cs) ms)
+      Sends desk ages tables moved n source b (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms)
 
 /-! ## The premises of the comparison -/
 

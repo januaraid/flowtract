@@ -106,7 +106,7 @@ theorem key_arrays {E : RunWorld} {inv : Database → Prop} {D : Decls} {views :
     · show (((x.rules (E.at A).env).source b).1, ((x.rules (E.at A).env).source b).2.kept ts) = _
       rw [(cells b (widS b hb)).1]
 
-/-- 題名: 配列の列を持つテーブルでも、書く行が保存できれば、キーで対応づける、更新と追加の MERGE は、ソースのキーが NULL でなく重複しなければ失敗しない
+/-- 題名: 配列の列を持つテーブルでも、書く行が保存できれば、キーで対応づける、更新と追加の MERGE は、ソースのキーのどの列も NULL でなく、キーが重複しなければ失敗しない
 
 **`Merge.unique_key` for a table with columns of any type**, whose goal is a `Closure.StoredSteps`: arrays, FLOAT64, and STRUCTs that contain them. The rows the MERGE
 writes are `(sel b).kept ts`, the row of the source as it is stored: a NULL array has become an empty one, and -0.0 is 0.0. An array with a NULL element cannot be stored, so that
@@ -144,7 +144,7 @@ theorem unique_key_arrays {E : RunWorld} {inv : Database → Prop} {D : Decls} {
       fun ch s => (hsrc _ (fun m hm => by simp [Database.set, hm]) ch s).1, fun he => ⟨ch, _, he, rfl⟩⟩) (fun db' h ch s => (hsrc db' h ch s).2) ks fits rest₀ cells free next
     (by simp only [Bool.and_eq_true] at ok ⊢; exact ⟨⟨⟨⟨⟨⟨ok.1.1.1.1.1.1.1, ok.1.1.1.1.1.2⟩, ok.1.1.1.1.2⟩, ok.1.1.1.2⟩, ok.1.1.2⟩, ok.1.2⟩, ok.2⟩) hAO e₁ e₂ e₃ h₁ h₂ h₃
 
-/-- 題名: FLOAT64 の列を持つテーブルでも、キーで対応づける、更新と追加の MERGE は、ソースのキーが NULL でなく重複しなければ失敗しない
+/-- 題名: FLOAT64 の列を持つテーブルでも、キーで対応づける、更新と追加の MERGE は、ソースのキーのどの列も NULL でなく、キーが重複しなければ失敗しない
 
 **`Merge.unique_key` for a table with a FLOAT64 column**, whose goal is a `Closure.StoredSteps`. What it says is the same; the rows the MERGE writes are
 `(sel b).kept ts`, the row of the source as it is stored. `Row.kept_get` reads the columns that storing does not change, `Row.kept_typed` gives the types.
@@ -179,7 +179,7 @@ theorem unique_key_stored {E : RunWorld} {inv : Database → Prop} {D : Decls} {
   have can := fun r => Row.write_always (r := r) ok.2
   exact unique_key_arrays _hx i j sel S ts hT typed hsrc ks (fun _ _ _ _ => can _) (fun _ _ => can _) cells free next (by simpa only [Bool.and_eq_true] using ok.1) hAO e₁ e₂ e₃ h₁ h₂ h₃
 
-/-- 題名: 配列の列を持つテーブルでも、書く行が保存できれば、一部の列だけを更新する、キーで対応づける MERGE は、ソースのキーが NULL でなく重複しなければ失敗しない
+/-- 題名: 配列の列を持つテーブルでも、書く行が保存できれば、一部の列だけを更新する、キーで対応づける MERGE は、ソースのキーのどの列も NULL でなく、キーが重複しなければ失敗しない
 
 **`Merge.unique_key_columns` for a table with columns of any type**, whose goal is a `Closure.StoredSteps`. The rows the MERGE writes are `(upd a b).kept ts` and
 `(sel b).kept ts`, the rows as they are stored. For `Patched.keyed`, `Row.write_get` with `Row.write_kept_of` says that storing leaves the key as it is.
@@ -224,7 +224,7 @@ theorem unique_key_columns_arrays {E : RunWorld} {inv : Database → Prop} {D : 
     · show (((x.rules (E.at A).env).source b).1, ((x.rules (E.at A).env).source b).2.kept ts) = _
       rw [(cells b (widS b hb)).1]
 
-/-- 題名: FLOAT64 の列を持つテーブルでも、一部の列だけを更新する、キーで対応づける MERGE は、ソースのキーが NULL でなく重複しなければ失敗しない
+/-- 題名: FLOAT64 の列を持つテーブルでも、一部の列だけを更新する、キーで対応づける MERGE は、ソースのキーのどの列も NULL でなく、キーが重複しなければ失敗しない
 
 **`Merge.unique_key_columns` for a table with a FLOAT64 column**, whose goal is a `Closure.StoredSteps`. What it says is the same; the rows the MERGE writes are
 `(upd a b).kept ts` and `(sel b).kept ts`, the rows as they are stored. `Row.kept_get` reads the columns that storing does not change, the key among them.
