@@ -118,7 +118,7 @@ theorem steps_fixed_checked_stored {E : RunWorld} {inv : Database → Prop} {D :
     (checked_pairs hT (fun a ha => (typed a ha).typed.length.trans len) hv (fun t own _ _ => acts_risks_typed x SRC vs hE hg fixed ok2 g₁ g₂ (hv _ (same t)) (fun ch s => (hsrc _ (same t) ch s).1) own) limits ok1 hb hl)
     (fun db' h ch s he => ⟨(limits db' h ch s).1, (hsrc db' h ch s).2 he⟩) one fits rest₀ next ok1 len hAO e₁ e₂ e₃ h₁ h₂ h₃
 
-/-- 題名: FLOAT64 や配列の列を持ち、列に制約のあるテーブルへの、キーで対応づける更新と追加の MERGE は、ソースのキーが NULL でなく重複せず、書く行が制約に反せず、保存できれば失敗しない
+/-- 題名: FLOAT64 や配列の列を持ち、列に制約のあるテーブルへの、キーで対応づける更新と追加の MERGE は、ソースのキーのどの列も NULL でなく、キーが重複せず、書く行が制約に反せず、保存できれば失敗しない
 
 **`Merge.unique_key_checked` for a table with columns of any type**: a dbt incremental model with `unique_key` and an enforced contract that has a FLOAT64 or ARRAY column.
 Nothing is asked about the rows before the MERGE.
