@@ -17,6 +17,8 @@ import Flowtract.GoogleSql.Core.Merge.Checked
 import Flowtract.GoogleSql.Core.Merge.CheckedStored
 import Flowtract.GoogleSql.Core.Merge.Keys
 import Flowtract.GoogleSql.Core.Merge.Loop
+import Flowtract.GoogleSql.Core.Merge.Branched
+import Flowtract.GoogleSql.Core.Membership
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Merge.UniqueKey

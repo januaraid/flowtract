@@ -1145,6 +1145,15 @@ END IF;
 条件を付けなければ、`raw.days` が空のときに 0 で割るので、正常実行は成り立たない（反例は、`raw.days` を空にし、`raw.u` に 1 行を置いたもの）。
 「条件が付いている」ことだけでは、何も証明されない。条件が、失敗を実際に除いていることを示す。
 
+**分岐の中の MERGE、INSERT、宣言されたキーの確認。** `Merge.unique_key`、`Merge.append_step`、`Closure.Steps.primaryKey` などは、条件の無い文についての補題である。条件のテーブルが TRUE の 1 行だと分かれば、
+`Closure.Steps.opened k flag` で、次の `k` 個のテーブルから条件を除いてから使う（MERGE は 3、INSERT は 1、キーの確認は 2。配列か FLOAT64 の列があれば `Closure.StoredSteps.opened`）。条件が成り立たない側は、`Closure.Steps.skipped` で、前の行のまま進む。
+そのために、`cases` で、条件の値が TRUE の場合とそうでない場合に分けておく。
+
+- `IF EXISTS (…)` の条件の値: `Rel.exists_rows`。`ELSE` の側の条件は、その否定で、`Rel.reads_variable` と `Rel.variable_select` が使える。
+- 列だけを書いた `CREATE TABLE`: `Closure.Steps.created`。`FOR` の 1 回分の変数や、定数を入れる `SET`: `Closure.Steps.constant`。
+- 追加する行を `WHERE id NOT IN (SELECT …)` か `WHERE NOT EXISTS (…)` で選ぶ INSERT: 残る行のキーがテーブルのどのキーとも違うことを、`Rel.apply_in` か `Rel.apply_exists` で示し、`keyed_append` に渡す。
+- いくつもの文が同じ入力を読むスクリプト: 要件が入力の名前をそのまま使うと、それは、どの読み取りの内容か決まらない。スクリプトの間に入力が変わらないことが要るなら、共通の前提 `Flowtract.Verify.unchanged` を書く（外部で確認する前提になる）。
+
 ## 6. 検証する（手順 7・8）と、報告の読み方
 
 ```
