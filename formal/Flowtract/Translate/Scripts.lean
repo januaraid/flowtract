@@ -89,6 +89,7 @@ structure Desk where
   sources : List GoogleSql.Tree.JobTexts
   own : List (String × String)
   queries : List (String × String)
+  ordering : List String
 
 /-- 意味: `j` 番目のジョブの、もとの文字列の並び。 -/
 def Desk.joined (t : Desk) (j : Nat) : GoogleSql.Tree.JobTexts := t.sources.getD j {}
@@ -321,22 +322,26 @@ def ownAbsent (name : String) : String :=
 /-- The text of `SET s = e` for a variable without a written type begins with an IF of Flowtract (`givenText`), so the message of the analyzer speaks of an IF the script does not have.
 
 意味: 解析器がノード `node` の文 `it` を断ったことの見出し。型を書かずに宣言した変数への代入で、値の型が変数の型に合わないときは、解析器の文が道具の書いた `IF` についてのものなので、
-その代入のことを述べる。見つからないテーブルがノード自身のものなら、そのことを述べる（`ownAbsent`）。
+その代入のことを述べる。見つからないテーブルがノード自身のものなら、そのことを述べる（`ownAbsent`）。ノードが順序のためだけに依存するアサーションのビュー（`ordering` にあるもの）なら、
+テーブルを作るクエリと同じ理由を述べる（`assertionReadText`）。
 
 例: `DECLARE s DEFAULT 1; SET s = '5';` では、変数 `s` への代入。 -/
-def rejectedItem (node : String) (it : GoogleSql.Tree.Script.Item) (text : String) : String :=
+def rejectedItem (node : String) (ordering : List String) (it : GoogleSql.Tree.Script.Item) (text : String) : String :=
   let own := text.startsWith "No matching signature for function IF" && (GoogleSql.Lex.lex it.whole.toList).all (·.upper != "IF")
   let assigned (to : String) : String :=
     "the assignment to " ++ to ++ " of a value whose type does not fit the variable. The DECLARE names no type, so the variable has the type of its DEFAULT; the IF in the message is Flowtract's way to compare the two types, and the SQL has none. An explicit CAST in the SET says which conversion is meant"
   match own, it.kind with
   | true, .set name => assigned ("the variable " ++ name)
   | true, .fields names => assigned ("one of the variables " ++ ", ".intercalate names)
-  | _, _ => if tableNotFound? text = some node then ownAbsent node else rejectedFeature text
+  | _, _ => if tableNotFound? text = some node then ownAbsent node
+    else match (tableNotFound? text).filter ordering.contains with
+      | some view => "a statement that reads the view of an assertion: " ++ assertionReadText view
+      | none => rejectedFeature text
 
 /-- 意味: 文 `it` の要求への答え。解析器が文を断ったときの見出しのほかは、`answerOf` と同じである。 -/
 def Desk.answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) : M (Option (Msg × ByteArray)) :=
   match (t.responses.find? (·.id == r.id)).map Response.reply with
-  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node it (payloadText payload)) (itemPlaces t.queries it (payloadText payload))
+  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node t.ordering it (payloadText payload)) (itemPlaces t.queries it (payloadText payload))
   | _ => answerOf t.ds t.responses t.node r (itemPlaces t.queries it)
 
 /-- 題名: 文の要求への答えが読めるのは、答えそのものが同じに読めるときである

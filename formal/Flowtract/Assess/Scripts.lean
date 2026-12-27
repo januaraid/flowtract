@@ -350,7 +350,7 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
     (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
     (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') :
     scriptStep sha ds rs' cs a' D' moved' tables x = .ok (.done d cols ex) := by
-  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node⟩) rs' :=
+  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering⟩) rs' :=
     ⟨fun _ => rfl, fun _ => hr⟩
   unfold scriptStep at h ⊢
   dsimp only at h ⊢

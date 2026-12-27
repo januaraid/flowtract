@@ -71,6 +71,15 @@ def NamesReached (sha : ByteArray → String) (i : StepInput) (node : String) (r
     namesRequests ds f.static.sqls = .ok asked ∧ f.static.sqls.zip asked = pre ++ ((n, sql), r) :: post ∧
     (∀ y ∈ pre, ∃ a, namesAnswer ds i.responses y = .ok a) ∧ n.name = node
 
+/-- 意味: ノードを作る SQL が挙げるテーブル名についての答えがすべてそろって読め、ノード `n` についての答えが `names` であること。それより前の判定はすべて通っている。 -/
+def NamesAnswered (sha : ByteArray → String) (i : StepInput) (n : RawNode) (names : List String) : Prop :=
+  ∃ f ds asked answers sql r payload, fixed sha i = .ok f ∧
+    Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
+    checkResponses (f.static.sqls.map (·.1)) i.responses = .ok () ∧
+    namesRequests ds f.static.sqls = .ok asked ∧
+    (f.static.sqls.zip asked).mapM (namesAnswer ds i.responses) = .ok answers ∧
+    (∀ y ∈ answers, y.2.2.2.isSome) ∧ (n, sql, r, some (names, payload)) ∈ answers
+
 /-- 意味: 判定が、1 つの問い合わせだけを実行するノード `node` の SQL の解析を求めた要求 `r` への答えを見るところに至ったこと。依存との照合
 を含む、それより前の判定はすべて通り、依存の順でそれより前のノードの変換にも誤りが無い。 -/
 def AnalysisReached (sha : ByteArray → String) (i : StepInput) (node : String) (r : Request) : Prop :=
@@ -331,6 +340,58 @@ theorem step_dependencies_refused (sha : ByteArray → String) (i : StepInput)
     rw [show ({ f.static.content with nodes := f.static.content.nodes.map (tablesOnly f.external) } : Content) = checkedContent f from rfl, h]; rfl
   exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
 
+/-- 題名: テーブルを作る SQL が、ノードの依存先であるアサーションのビューを読むとき、終了コード 4 で断る
+
+依存閉包のどのノードについてもそうである。ほかのノードが、宣言されていないテーブルを読んでいても、終了コードは 4 である。
+アサーションのビューが宣言された依存先でないときは、`step_dependencies_refused` が当たる。
+
+変数:
+* `sha` — SHA-256 の計算
+* `i` — 1 段の入力
+* `n` — アサーションのビューを読むノード
+* `names` — その SQL が挙げるテーブルの名前
+* `view` — アサーションのビューの名前 -/
+theorem step_assertion_refused (sha : ByteArray → String) (i : StepInput) (n : RawNode) (names : List String)
+    (hr : NamesAnswered sha i n names) (view : String) (hv : view ∈ names) (ho : view ∈ n.ordering) : (step sha i).EndsWith 4 := by
+  obtain ⟨f, ds, asked, answers, sql, r, payload, h1, h2, h3, h4, h5, h6, h7⟩ := hr
+  let check := fun y : RawNode × String × Request × Option (List String × ByteArray) => readsNoAssertion y.1 (y.2.2.2.map (·.1))
+  have hx : ∃ e, check (n, sql, r, some (names, payload)) = .error e := by
+    simp only [check, readsNoAssertion, Option.map_some, Option.getD_some]
+    split
+    · exact ⟨_, rfl⟩
+    · rename_i hn
+      exact absurd (List.contains_iff_mem.2 ho) (List.find?_eq_none.1 hn view hv)
+  obtain ⟨e, hx⟩ := hx
+  obtain ⟨y, -, e', hy, hm⟩ := mapM_some_error check _ e hx answers h7
+  obtain ⟨r', t, rfl⟩ : ∃ r t, e' = .stopped (.unsupported r) t := by
+    simp only [check, readsNoAssertion] at hy
+    split at hy
+    · cases hy; exact ⟨_, _, rfl⟩
+    · cases hy
+  have hmiss : (answers.filterMap fun (_, _, r, a) => if a.isNone then some r else none) = [] := by
+    refine List.filterMap_eq_nil_iff.2 fun y hy => ?_
+    have := h6 y hy
+    obtain ⟨_, _, _, a⟩ := y
+    cases a with
+    | none => cases this
+    | some _ => rfl
+  have hA : roundA ds i.responses f.static.sqls asked = .error (.stopped (.unsupported r') t) := by
+    have : roundA ds i.responses f.static.sqls asked =
+        ((f.static.sqls.zip asked).mapM (namesAnswer ds i.responses) >>= fun namesAnswers => do
+          let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
+          if !missing.isEmpty then stopNeed i.responses missing
+          let _ ← namesAnswers.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
+          pure (namesAnswers.filterMap fun (n, sql, r, a) =>
+            a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)) := rfl
+    rw [this, h5, ok_bind]
+    dsimp only
+    rw [hmiss]
+    show (answers.mapM check >>= _) = _
+    rw [hm]; rfl
+  have hp : prepared sha ds i.responses f = .error (.stopped (.unsupported r') t) := by
+    simp only [prepared, h3, h4, hA, ok_bind, error_bind]
+  exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
+
 theorem answerOf_rejected {ds : Descriptors} {rs : List Response} {node : String} {r : Request}
     {a : Response} {payload : ByteArray} {say : String → String} (hf : rs.find? (·.id == r.id) = some a)
     (ha : a.reply = .answer 1 payload) :
@@ -406,7 +467,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
 theorem script_rejection_refused {t : Desk} {j k : Nat} {s s' : GoogleSql.Tree.Scope} {pre post : List GoogleSql.Tree.Script.Item} {cs}
     (h : Items t j k s pre cs s') {it : GoogleSql.Tree.Script.Item} {r : Request} (hr : t.statement j (k + pre.length) s' it = .ok r) {a : Response}
     {payload : ByteArray} (hf : t.responses.find? (·.id == r.id) = some a) (ha : a.reply = .answer 1 payload) (needed : List Request) :
-    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem t.node it (payloadText payload)) (itemPlaces t.queries it (payloadText payload)) := by
+    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem t.node t.ordering it (payloadText payload)) (itemPlaces t.queries it (payloadText payload)) := by
   induction h with
   | nil =>
     simp only [List.nil_append, Desk.items]
