@@ -11,6 +11,7 @@ the plan as it is written (`Closure.writtenPlan`).
 
 * `Closure.failures_told` — a run that has a result has no entry; a run without one has an entry, unless a part computed beside
   its expression failed (`Closure.partsDone`).
+* `Closure.faults_err` — the errors of the expressions without a value, found the same way in the run itself, are errors of that run.
 * `Closure.failures_place` — an entry with an expression is raised by it on a row that the operator reads in the written order.
 -/
 
@@ -865,6 +866,157 @@ theorem failures_place (E : RunWorld) (nodes : Closure) (target : String) (st : 
   exact Bool.eq_false_iff.2 fun hk => List.ne_nil_of_mem h7 ((Expr.fails_nil (E.env c.node) [] r e).2 hk)
 
 end
+
+end Closure
+
+/-! ## The failures of a run are errors of it -/
+
+section
+variable {w : World} {db : Database}
+
+theorem failsHere_err {q : Rel} {ch : Choice} {s : Site} {out : Cells} {path : List Nat} {c : Cause}
+    (hc : c ∈ q.failsHere w db ch s out path) (hx : c.expr.isSome = true) :
+    ∃ rows, q.inputRows w db ch s out = some rows ∧ c.err ∈ errsOn (exprsOf w.env out q.exprs) (rows.map Row.full) := by
+  unfold Rel.failsHere at hc
+  split at hc
+  · cases hc
+  · rename_i rows hrows
+    refine ⟨rows, hrows, ?_⟩
+    split at hc
+    · obtain ⟨e, -, rfl⟩ := List.mem_map.1 hc; cases hx
+    · rcases List.mem_append.1 hc with hc | hc
+      rotate_left
+      · obtain ⟨e, -, rfl⟩ := List.mem_map.1 hc; cases hx
+      simp only [exprFails, List.mem_flatMap, List.mem_map] at hc
+      obtain ⟨r, hr, e, he, x, hf, rfl⟩ := hc
+      simp only [errsOn, exprsOf, List.mem_flatMap, List.mem_map]
+      exact ⟨_, ⟨r, hr, rfl⟩, _, ⟨e.1, List.fst_mem_of_mem_zipIdx he, rfl⟩,
+        e.1.raised_errs w.env out r.full ▸ List.mem_map_of_mem (e.1.fails_raised w.env out r.full hf)⟩
+
+theorem errsOn_mono {fs : List CellFn} {xs ys : List Cells} (h : xs ⊆ ys) : errsOn fs xs ⊆ errsOn fs ys := fun _ he =>
+  let ⟨c, hc, h'⟩ := List.mem_flatMap.1 he
+  List.mem_flatMap.2 ⟨c, h hc, h'⟩
+
+theorem rows_reach (d : Den) : d.rows.map Row.full ⊆ d.reach := fun _ h => List.mem_append_left _ (List.mem_append_left _ h)
+
+/-- **What fails an expression in the written order is an error of the evaluation.** -/
+theorem Rel.failures_err (q : Rel) : ∀ (ch : Choice) (s : Site) (out : Cells) (rev : List Nat),
+    ∀ c ∈ q.failures w db ch s out rev, c.expr.isSome = true → c.err ∈ (q.den w db ch s out).errs := by
+  induction q <;> intro ch s out rev c hc hx <;> unfold Rel.failures at hc
+  case values => cases hc
+  case scan =>
+    obtain ⟨rows, h, he⟩ := failsHere_err hc hx
+    simp [Rel.exprs, exprsOf, errsOn] at he
+  case apply ih => have := ih _ _ _ _ c hc hx; simp [Rel.den, Den.apply, Den.append, this]
+  case distinct ih | call ih => have := ih _ _ _ _ c hc hx; simp [Rel.den, Den.distinct, Den.call, Den.append, this]
+  case union ih1 ih2 =>
+    rcases List.mem_append.1 hc with hc | hc
+    · have := ih1 _ _ _ _ c hc hx; simp [Rel.den, Den.union, this]
+    · have := ih2 _ _ _ _ c hc hx; simp [Rel.den, Den.union, this]
+  case join k wl wr on l r ih1 ih2 =>
+    simp only [List.mem_append] at hc
+    rcases hc with (hc | hc) | hc
+    · have := ih1 _ _ _ _ c hc hx; simp [Rel.den, Den.join, this]
+    · have := ih2 _ _ _ _ c hc hx; simp [Rel.den, Den.join, this]
+    · obtain ⟨rows, h, he⟩ := failsHere_err hc hx
+      obtain ⟨-, -, rfl⟩ := inputRows_two h
+      simp only [Rel.den, Den.join, List.mem_append]
+      refine .inr (errsOn_mono (fun y hy => List.mem_append_left _ (List.mem_append_left _ ?_)) he)
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hy
+      simp only [Den.pairs, List.mem_flatMap, List.mem_map] at hz ⊢
+      obtain ⟨a, ha, b, hb, rfl⟩ := hz
+      exact ⟨_, rows_reach _ (List.mem_map_of_mem ha), _, rows_reach _ (List.mem_map_of_mem hb), by simp [Row.full]⟩
+  case recur ih _ =>
+    rcases List.mem_append.1 hc with hc | hc
+    · rw [Rel.den]; exact Den.recur_errs_base (ih _ _ _ _ c hc hx)
+    · obtain ⟨rows, h, he⟩ := failsHere_err hc hx
+      simp [Rel.exprs, exprsOf, errsOn] at he
+  all_goals
+    rename_i ih
+    rcases List.mem_append.1 hc with hc | hc
+    · have := ih _ _ _ _ c hc hx
+      simp [Rel.den, Den.filter, Den.project, Den.agg, Den.window, Den.unnest, Den.limit, Den.rowwise, Den.table, this]
+    · obtain ⟨rows, h, he⟩ := failsHere_err hc hx
+      obtain ⟨-, rfl⟩ := inputRows_ofDen h
+      have he := errsOn_mono (rows_reach _) he
+      first
+        | (simp [Rel.exprs, exprsOf, errsOn] at he; done)
+        | (simp only [Rel.den, Den.filter, Den.project, Den.unnest, Den.limit, Den.settle_errs, List.mem_append]; exact .inr he)
+        | (simp only [Rel.den, Den.agg, Den.settle_errs, aggSpec_args, List.mem_append]
+           exact .inl (.inl (.inr (by simpa [Rel.exprs, exprsOf] using he))))
+        | (simp only [Rel.den, Den.window, Den.settle_errs, List.mem_append]
+           exact .inl (.inl (.inr (by simpa [Rel.exprs, exprsOf] using he))))
+
+end
+
+/-- 意味: 文の実行（条件を置き直した計画での評価）で、値を持たない式のエラー。早い評価でだけ起こりうるエラーは含まない。 -/
+def Rel.answerFaults (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) : List Err :=
+  (((q.push []).failures w db ch (.top node) [] []).filter (·.expr.isSome)).map (·.err)
+
+theorem Rel.answerFaults_err {cols : Delivery} {w : World} {db : Database} {ch : Choice} {node : String} {q : Rel} :
+    q.answerFaults w db ch node ⊆ (q.answer cols w db ch node).errs := by
+  intro e he
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
+  obtain ⟨hc, hx⟩ := List.mem_filter.1 hc
+  exact List.mem_append_left _ (Rel.failures_err _ _ _ _ _ c hc hx)
+
+namespace Closure
+
+/-- 意味: ノードを順に実行して、初めて結果を持たないノードでの、値を持たない式のエラー。 -/
+def nodeFaults (E : RunWorld) : Views → Closure → (Nat → Step) → Database → List Err
+  | _, [], _, _ => []
+  | vs, (n, .view q _) :: rest, st, db => nodeFaults E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
+  | vs, (n, .result q cols) :: rest, st, db =>
+    let d := (cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n
+    if d.ok then nodeFaults E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows))
+    else (cols.pick db (vs.plan q)).answerFaults (E.at n) db (st 0).choice n
+
+/-- Much cheaper to compute than all the errors of the run, which are also those on every row an engine may meet early.
+
+意味: 実行が失敗するときの、値を持たない式のエラーの一覧。実行のエラー（`Run.errs`）の一部である（`faults_err`）。 -/
+def faults (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database) : List Err :=
+  if nodes.all (·.2.isView) then
+    match (views [] nodes).lookup target with
+    | some q => q.answerFaults (E.at target) db (st 0).choice target
+    | none => []
+  else if hasTable nodes target then nodeFaults E [] nodes st db
+  else []
+
+theorem nodeFaults_err {E : RunWorld} : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database),
+    nodeFaults E vs nodes st db ⊆ (runNodes E vs nodes st db).errs
+  | [], _, _, _ => fun _ h => nomatch h
+  | (_, .view ..) :: rest, _, _, _ => nodeFaults_err rest _ _ _
+  | (n, .result q cols) :: rest, vs, st, db => by
+    unfold nodeFaults runNodes
+    simp only
+    split
+    · exact fun _ h => List.mem_append_right _ (nodeFaults_err rest _ _ _ h)
+    · exact Rel.answerFaults_err
+
+/-- 題名: 実行の失敗の原因として計算した、値を持たない式のエラーは、どれも、その実行で起こりうるエラーである
+
+変数:
+* `E` — 実行の世界。例: 外部の処理を呼ばないパイプラインの、任意の世界
+* `nodes` — 依存の順に並べた閉包。例: `mart.valid_orders` だけの閉包
+* `target` — 対象の名前。例: `mart.valid_orders`
+* `st` — エンジンの選択。例: 並べ替えをしない選択
+* `db` — 入力のデータベース。例: `raw.orders` に、金額が 0 の行が 1 つ -/
+theorem faults_err (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database) :
+    faults E nodes target st db ⊆ (run E nodes target st db).errs := by
+  unfold faults run
+  split
+  · split
+    · rename_i q hq
+      simp only [hq]
+      exact Rel.answerFaults_err
+    · exact fun _ h => nomatch h
+  · split
+    · have := nodeFaults_err (E := E) nodes [] st db
+      simp only
+      split
+      · exact this
+      · exact fun _ h => subset_noTable _ (this h)
+    · exact fun _ h => nomatch h
 
 end Closure
 

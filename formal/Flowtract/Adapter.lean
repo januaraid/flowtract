@@ -429,6 +429,20 @@ def RawNode.unsupported (n : RawNode) : List (String × String) :=
   (if supportedNodeKind n.kind then [] else [("node kind", kindName n.kind)]) ++
     n.declaredUnsupported ++ n.updateUnsupported
 
+/-- A snapshot that could not be read has the kind `snapshot`, which alone would say that no snapshot is supported.
+
+意味: 対応範囲の外にある理由（`unsupported`）を、示す順に並べたもの。種別は、ほかの理由の後に置く。
+
+例: `hard_deletes` を読めない `snapshot` では、その設定が先で、（`node kind`、`snapshot`）が後。 -/
+def RawNode.reasons (n : RawNode) : List (String × String) :=
+  n.unsupported.filter (·.1 != "node kind") ++ n.unsupported.filter (·.1 == "node kind")
+
+/-- 補助定理: 並べ替えても、理由は増えも減りもしない。 -/
+theorem RawNode.mem_reasons (n : RawNode) (x : String × String) : x ∈ n.reasons ↔ x ∈ n.unsupported := by
+  unfold RawNode.reasons
+  rw [List.mem_append, List.mem_filter, List.mem_filter, ← and_or_left]
+  cases h : x.1 == "node kind" <;> simp [bne, h]
+
 /-- 意味: 順序だけの依存を分けても、対応範囲の外にある理由は変わらない。 -/
 theorem RawNode.orderedBy_unsupported (names stops : List String) (n : RawNode) :
     (n.orderedBy names stops).unsupported = n.unsupported := rfl
@@ -1193,7 +1207,7 @@ def closureSources (e : Content) (C : List String) : List String :=
 def closureUnsupported (e : Content) (C : List String) : List (String × String × String) :=
   C.flatMap fun name =>
     match e.nodes.find? (·.name == name) with
-    | some n => n.unsupported.map fun f => (name, f.1, f.2)
+    | some n => n.reasons.map fun f => (name, f.1, f.2)
     | none => []
 
 /-- What a node outside a closure may do besides writing its own table from its query.
@@ -1367,7 +1381,7 @@ theorem closureUnsupported_complete (e : Content) (hu : e.names.Nodup) (C : List
   unfold closureUnsupported
   refine List.mem_flatMap.2 ⟨n.name, hC, ?_⟩
   rw [find_by_name e.nodes hu n hn]
-  exact List.mem_map.2 ⟨f, hf, rfl⟩
+  exact List.mem_map.2 ⟨f, (n.mem_reasons f).2 hf, rfl⟩
 
 /-- 題名: 整合した読み取り結果では、ノードが対応している種類であるのは、そのノードに対応範囲外の理由が無いとき、かつそのときに限る
 

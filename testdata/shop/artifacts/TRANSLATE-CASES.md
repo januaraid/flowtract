@@ -248,6 +248,10 @@ replacing the compiled SQL of mart.valid_orders (`compile.json` in the directory
 | Case | What the project declares and what the SQL is | Target | Outcome |
 | --- | --- | --- | --- |
 | `combined/unused-columns/` | raw.orders is declared with the columns order_id INT64, is_valid BOOL, created_at TIMESTAMP, payload JSON and location GEOGRAPHY; mart.valid_orders selects the INT64 column under a filter on the BOOL column (`SELECT order_id FROM ... WHERE is_valid = TRUE`). The three other columns are not used; every type has a value semantics, so all five columns are in the model and none is left out. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `combined/finer-timestamp-not-read/` | raw.orders is declared with the columns order_id INT64 and at TIMESTAMP(12); the statement reads order_id only, through a subquery that names every column. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `combined/finer-timestamp-in-the-output/` | raw.orders is declared with the columns order_id INT64 and at TIMESTAMP(12); the output is every column. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/finer-timestamp-in-a-filter/` | raw.orders is declared with the columns order_id INT64 and at TIMESTAMP(12); the filter asks whether the TIMESTAMP(12) is NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/finer-timestamp-in-distinct-rows/` | raw.orders is declared with the columns order_id INT64 and at TIMESTAMP(12); duplicates of whole rows are removed. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 
 ## Projects with contracts and replaced SQL
 

@@ -104,7 +104,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。整数の範囲は、幅が 0 以下のもの、終わりが始まり以下のもの、分割が 10,000 を超えるものも断る（dbt の `partition_by.range` も）。テーブルを作る文のどれかの結果に、その名前の、式が受け付ける型の列が無ければ、`translate` が断る。前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
 | `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。テーブルを作る文のどれかの結果に、その名前の、クラスタリングできる型の列が無ければ、`translate` が断る。前提: 既存のテーブルのクラスタリングが、宣言と同じである |
 | `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。変換（`translate`）は、文が分割の列を定数と比べて絞っていると分かれば、そのノードの警告を外し、検証しないクエリについての前提だけを残す。どの条件も分割の列に関わらないまま読むと分かる文（条件が無い、`WHERE TRUE`、ほかの列だけの条件。自分のテーブルの最大値を求めるサブクエリも）は、断る。BigQuery が、これらの形を拒み、読んだ行を何も使わない問い合わせと `LIMIT 0` は受け付けることを、2026-12-26 に観察した（有限の確認で、証明ではない）。行が使われると分からない読み方（使わない列だけの副問い合わせなど）と、`1 = 0` のような定数の条件では、断らずに前提を残す。残る警告は、分割の列の名前を添える。`COPY` と `CLONE` は、絞り込みが無くても成功するので、断らない。写すノードの警告が外れるのは、テーブルを読むところが、どれも写す元であるときだけである。手書きの `MERGE` が自分のテーブルを絞っていないことは、前提のままである。ビューは、条件を読み手に任せられるので、断らずに前提を残す。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
-| `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。更新先の行のうち条件の外にあるものは、ソースのどの行とも一致しない。同じキーのソースの行は、置き換えずに追加され、同じキーの行が 2 つになる | 更新の宣言 |
+| `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。更新先の行のうち条件の外にあるものは、ソースのどの行とも一致しない。同じキーのソースの行は、置き換えずに追加され、同じキーの行が 2 つになる | 更新の宣言。副問い合わせを含むものは断る（BigQuery も、MERGE の ON の中の、テーブルを読む副問い合わせを受け付けない） |
 | `partitionExpirationDays` | 3（分割が無ければ 1、分割が日付か時刻でなければ断る） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける |
 | `connection`、`tableFormat`、`fileFormat`、`storageUri` | 4 | Iceberg のテーブル。コマンドラインのツールとマネージドのサービスで、作られるものが違う | |
 
@@ -141,7 +141,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `disableAssertions`、`includeTestsInCompiledGraph` | 1 | アサーションとテストは、前提にも証明の代わりにもしない。失敗するとノードが実行されないものとして挙げるのは、無効にされていないアサーションだけ |
 | `lineageEnabled`、`defaultNotebookRuntimeOptions` | 1 | 来歴の送信、ノートブックだけに関わる |
 | 操作（`operations`） | 2（無効にされ、`hasOutput` を宣言していなければ 1） | SQL を `runs` に載せた「操作」のノードとして読む。`hasOutput` は、その名前のテーブルを作るという宣言。閉包にある操作は、変換が文を 1 つずつ読み、書くテーブルとともにモデルに入れる。読めない文、ほかのノードのテーブルへの書き込みなどがあれば、対象を断る。無効にされ、`hasOutput` を宣言していない操作は、何も送らないので、ノードにしない。それに依存するアクションは、その依存先を引き継ぐ。読み取りの注記に名前を挙げる。対象に指定すると、その名前のノードが無いので、終了コードは 3 |
-| アサーション、テスト、ノートブック、データの準備、プロパティグラフ | 4 | 対応しないノードとして読む。閉包に無ければ、検証を妨げない |
+| アサーション、テスト、ノートブック、データの準備、プロパティグラフ | 4 | 対応しないノードとして読む。閉包に無ければ、検証を妨げない。アサーションへの依存は、実行の順序だけに使う。アサーションのビューを読むクエリは断る（4） |
 
 ## dbt
 
@@ -185,7 +185,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている。`insert_overwrite` と `microbatch` で、`partitions` も `copy_partitions` も書かず、`datetime` の列を日ごとに分割するか、幅が 1 でない整数の範囲で分割するモデルは断る。dbt の送る `MERGE` の条件（`datetime_trunc(列, day) in unnest(…)` と `(列 - MOD(列 - 始まり, 幅)) in unnest(…)`）を、BigQuery が絞り込みと認めずに拒むことを、2026-12-26 に観察した（形ごとに 1 つの文で、証明ではない）。DATE か TIMESTAMP の列で分割するか、方式を `merge` にするか、この設定を外せば読める |
 | `partition_expiration_days` | 3（ビューでは 1、日付か時刻で分割していなければ断る） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
 | `enable_change_history` | 3（増分更新と snapshot でなければ 1、ビューでは 4） | 履歴を別に残す。最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する。ビューでは、dbt が文を送る前に止まる。マテリアライズドビューでは送られない | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |
-| `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る。`incremental_strategy` が空の文字列なら、dbt-bigquery と同じく、書かれていないとき（`merge`）と同じに読む。`merge_exclude_columns` に、テーブルに無い列の名前を書いても、dbt は誤りにせず読み飛ばす（ほかの列はすべて更新される）。`É` のような、ASCII の外の、大文字と小文字のある文字を含む名前は断る |
+| `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る。`incremental_strategy` が空の文字列なら、dbt-bigquery と同じく、書かれていないとき（`merge`）と同じに読む。`merge_exclude_columns` に、テーブルに無い列の名前を書いても、dbt は誤りにせず読み飛ばす（ほかの列はすべて更新される）。`incremental_predicates` の副問い合わせは断る（BigQuery も、MERGE の ON の中の、テーブルを読む副問い合わせを受け付けない）。`É` のような、ASCII の外の、大文字と小文字のある文字を含む名前は断る |
 | `incremental_strategy: microbatch` | 2 | dbt は、期間ごとのバッチに分け、`event_time` の宣言されたテーブルを `ref` か `source` で読む位置に、期間の条件を加える。条件も、実行するバッチも、成果物に無い | 本文（`raw_code`）から条件を付けたクエリを組み立て、どの期間のバッチについても検証する。条件を除いたものが `compiled_code` と同じでなければ断る。ほかに断るもの: Jinja の文、`config`・`this`・`ref`・`source` のほかの呼び出し、列の名前でないか、引用符で囲むと宣言された（`quote`、`quoting.column`）`event_time`、フック、`sql_header`、`granularity` と違う `batch_size`（`granularity` を書かないものも）、自分のテーブルを読みうるのに `concurrent_batches: false` でないモデル。前提: 警告 `setting_premise` が挙げる 4 つの事実（すべてのバッチの成功など） |
 | 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ |
 | `on_schema_change`（`ignore` 以外） | 3 | Dataform の `onSchemaChange` と同じ。dbt は列の型も比べる | 同じ。型の違いと、この 4 つの値（`ignore`、`fail`、`append_new_columns`、`sync_all_columns`）のほかの値も断る（`append_new_columns` で型だけが違うときは、dbt は何も変えないが、これも断る） |
@@ -249,7 +249,7 @@ SQL に自分で書いた `CREATE TEMP TABLE` には、`OPTIONS` を付けられ
 | `strategy` | `timestamp` と `check` を読む。ほかの方法は断る |
 | `unique_key` | 文字列か、文字列の一覧。無ければ断る |
 | `updated_at` | 式として読む。`timestamp` では必須。`check` で書かれていなければ、実行の時刻 |
-| `check_cols` | `all` か、列の一覧。一覧の名前は、クエリの列と大文字・小文字まで同じでなければ断る。引用符の要る名前（予約語を含む）と、重複のある一覧も断る |
+| `check_cols` | `all` か、列の一覧。一覧の名前は、クエリの列と大文字・小文字まで同じでなければ断る。名前の前後の空白と逆引用符は、列の名前に含めない（BigQuery と同じ）。逆引用符の無い予約語、英字・数字・下線のほかの文字を含む名前、重複のある一覧も断る |
 | `hard_deletes`、`invalidate_hard_deletes` | `ignore`、`invalidate`、`new_record` と、古い書き方。両方を書けば断る（dbt も誤りとする） |
 | `dbt_valid_to_current`、`snapshot_meta_column_names` | 読み取って、文に反映する |
 | `sql_header` | 断る。dbt は、テーブルを書く前に、同じクエリを `sql_header` なしでもう一度実行するので、`sql_header` の要るクエリは必ず失敗する |

@@ -30,7 +30,7 @@ def notes : List String :=
       " — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says what is known about it; " ++ Class.defectiveInput.name ++
       " — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; or an operation makes a declared table with other columns than are declared: correct the declaration; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
-    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, the nodes in which a condition does not protect a subquery or an external call, for a logical view over tables, that it is read after they were built, the tables whose content is there before the run, the default time zone, a table read at an earlier point in time, and the nodes with something to confirm about single statements. Not listed, because they hold for every table: that the external input tables have the declared schemas, and the outside premises and the warnings of the reading (in the text form before these notes; outsidePremises and warnings in the JSON form). " ++ Mark.text .unprotected,
+    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, the nodes in which a condition does not protect a subquery or an external call, for a logical view over tables, that it is read after they were built, the tables whose content is there before the run, the default time zone, a table read at an earlier point in time, and the nodes with something to confirm about single statements. Not listed, because they hold for every table: that the external input tables have the declared schemas, and the outside premises and the warnings of the reading (in the text form before these notes; outsidePremises and warnings in the JSON form). What else has to be confirmed for some of the tables stands before these notes too, with the number of tables (premisesOfTables in the JSON form, with the names and the full text). " ++ Mark.text .unprotected,
     "In the list of the nodes, \"no obstacle of its own\" speaks of the node alone; what its closure makes of it stands beside it. In the JSON form the classes under nodes are those of the node alone, and those of the table with its closure are under tables.",
     "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (" ++
       Matter.name .notExamined ++ ") and the table counts as " ++ Class.undetermined.name ++ " too. Where a statement was not analysed (basis syntaxOnly), " ++
@@ -92,7 +92,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
     ("datePartsFromTheMomentOfTheRun", strs r.moment), ("dependsOnWhoRuns", strs r.session),
     ("notProtectedByCondition", strs r.unprotected),
     ("failsForSomeData", .arr (r.limits.map fun p => .obj [("kind", .str (Mark.limit p.1).name), ("nodes", strs p.2)])), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
-    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("writesDatetimeAsText", .bool r.datetime), ("statementsToConfirm", strs r.statements), ("nodesWithDeclaredKeys", strs r.keys),
+    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("writesDatetimeAsText", .bool r.datetime), ("inputsReadWithoutPartitionFilter", strs r.openInputs), ("statementsToConfirm", strs r.statements), ("nodesWithDeclaredKeys", strs r.keys),
     ("readsAnEarlierPointInTime", .bool r.earlier)]
 
 def targetJson (t : TargetReport) : Json :=
@@ -118,11 +118,9 @@ def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
   if b.sound then [] else [Label.text .defectsText]
 
-/-- 意味: 診断した表のどれかに当たる、外部で確認する前提の一覧。`translate` と同じ規則で、診断した表の依存閉包の何にも当たらない全件更新の指定についての文は
-挙げない。期限についての文は、いつも、宣言した期限に頼る事項を含めて挙げる。操作の文が設定する期限を、診断の結果は持たないので、期限の宣言が無いとは言えない。 -/
-def premisesOf {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  let closures : Std.HashSet String := r.targets.foldl (fun s t => s.insertMany t.closure) ∅
-  Adapter.closurePremises b.reading (b.content.nodes.filter fun n => closures.contains n.name) true
+/-- 意味: 一部のテーブルについてだけ外で確かめる前提の、JSON での項目。何についてのものか、文の全体、テーブルの名前。 -/
+def tablePremiseJson (x : TablePremise) : Json :=
+  .obj [("about", .str (premiseTopic x.text).nameEn), ("text", .str x.text), ("tables", strs x.tables)]
 
 /-- The document `flowtract-assess-output/1`. -/
 def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
@@ -149,7 +147,7 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("tables", .arr (r.targets.map targetJson)),
     ("nodes", .arr (r.nodes.map nodeJson)),
     ("warnings", .arr (x.warnings.map Translate.warningJson)),
-    ("outsidePremises", strs (premisesOf b r)),
+    ("outsidePremises", strs (premisesOf b r)), ("premisesOfTables", .arr ((tablePremises b r).map tablePremiseJson)),
     ("notes", strs (defectsNote b ++ notes))]
 
 /-! ## The text for people -/
@@ -174,6 +172,7 @@ def restsText (t : TargetReport) : List String :=
     | some r, .limit k => ": " ++ oneLine (", ".intercalate ((r.limits.filter (·.1 == k)).flatMap (·.2)))
     | some r, .state => ": " ++ oneLine (", ".intercalate r.states)
     | some r, .keys => ": " ++ oneLine (", ".intercalate r.keys)
+    | some r, .openInput => ": " ++ oneLine (", ".intercalate r.openInputs)
     | some r, .statements => ": " ++ oneLine (", ".intercalate r.statements)
     | some _, .laterRead | some _, .zone | some _, .datetime | some _, .earlier => ""
     | none, _ => "")
@@ -342,11 +341,21 @@ def premiseLines (premises : List String) : List String :=
   ["", "To be confirmed outside Flowtract, for all these tables together (translate and verify name those of one table; in short; in full in outsidePremises of --format json):"] ++
     premises.map fun p => "  " ++ oneLine (firstSentence p)
 
+/-- 意味: 一部のテーブルについてだけ外で確かめる前提の、文字の出力での行。何についてのものか、テーブルの数、文の初めの一文。 -/
+def tablePremiseLine (x : TablePremise) : String :=
+  "  " ++ oneLine ((premiseTopic x.text).nameEn ++ " (" ++ toString x.tables.length ++ (if x.tables.length = 1 then " table): " else " tables): ") ++ firstSentence x.text)
+
+/-- 意味: 一部のテーブルについてだけ外で確かめる前提の行。無ければ空。 -/
+def tablePremiseLines (xs : List TablePremise) : List String :=
+  if xs.isEmpty then [] else
+    ["", "To be confirmed outside Flowtract, for some of the tables within the range (in short; in full and with the tables in premisesOfTables of --format json):"] ++
+      xs.map tablePremiseLine
+
 def tailLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   (if b.reading.warnings.isEmpty then [] else
     ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
       b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++
-  premiseLines (premisesOf b r) ++
+  premiseLines (premisesOf b r) ++ tablePremiseLines (tablePremises b r) ++
   ["", "How to read this:"] ++ notes.map ("  * " ++ ·) ++
   ["  * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence."]
 
@@ -406,6 +415,28 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
       · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b r, rfl⟩
       · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨t, ?_, List.mem_append_left _ hl⟩)))
         exact List.mem_filter.2 ⟨List.mem_filter.2 ⟨ht, by simp [he]⟩, by simpa using hs⟩
+
+/-- 題名: 一部のテーブルについてだけ外で確かめる前提は、文字の出力でも JSON の出力でも、1 つ残らず示される
+
+**No output form leaves out a premise of single tables.** The JSON form has the full text and the tables.
+
+変数:
+* `x` — 前提の文と、それが当たるテーブル -/
+theorem table_premise_shown {sha : ByteArray → String} (b : Base sha) (r : Result) (x : TablePremise) (h : x ∈ tablePremises b r) :
+    tablePremiseLine x ∈ textLines b r ∧
+      ∃ fields, json b r = .obj fields ∧ ("premisesOfTables", .arr ((tablePremises b r).map tablePremiseJson)) ∈ fields := by
+  constructor
+  · have h1 : tablePremiseLine x ∈ tablePremiseLines (tablePremises b r) := by
+      have he : (tablePremises b r).isEmpty = false := List.isEmpty_eq_false_iff_exists_mem.2 ⟨x, h⟩
+      unfold tablePremiseLines
+      simp only [he, Bool.false_eq_true, ↓reduceIte]
+      exact List.mem_append_right _ (List.mem_map_of_mem h)
+    have h2 : tablePremiseLine x ∈ tailLines b r := by
+      unfold tailLines
+      simp only [List.mem_append]
+      simp [h1]
+    exact List.mem_append_right _ h2
+  · exact ⟨_, rfl, by simp⟩
 
 /-- 題名: 閉包のほかのノードに妨げがある対象は、文字の出力のノードの一覧で「範囲内」と書かれない
 

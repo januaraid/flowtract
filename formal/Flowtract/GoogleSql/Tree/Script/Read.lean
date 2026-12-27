@@ -1516,7 +1516,9 @@ def Scope.relies (s : Scope) (x : ScopeTable) (cols : List String) : Scope :=
 DEFAULT と書かれた列には、既定の値を置く。それが分からなければ断る。 -/
 def Scope.rowOf (t : Target) (ds : List Default) (cols : List Col) (values : List RawValue) : V (List Expr) :=
   if cols.length ≠ values.length ∨ ¬ cols.Nodup ∨ !cols.all t.cols.contains ∨ !(cols.zip values).all (fun x => x.1.type == valueType x.2) then
-    refuse (.inconsistent "ResolvedInsertStmtProto" "the values do not fit the columns")
+    refuse (match values.find? (fun v => (valueType v).sql?.isNone) with
+      | some v => .exprType (valueType v).show
+      | none => .inconsistent "ResolvedInsertStmtProto" "the values do not fit the columns")
   else do
     let given ← mapV (fun x => (givenValue t ds x.1 x.2).map fun v => (x.1, v)) (cols.zip values)
     let rest ← mapV (fun c => (defaultValue t ds c).map fun v => (c, v)) (t.cols.filter fun c => !cols.contains c)
@@ -1940,6 +1942,13 @@ def openInputEnding : String :=
 意味: パイプラインの作らないテーブル `ts` を読むか変えるところに、絞り込みの要求を満たすと分かる条件が無いとき、外で確かめること。 -/
 def openInputNote (ts : List String) : String := openInputStart ++ ", ".intercalate ts ++ openInputEnding
 
+/-- 意味: 文についての前提の文 `t` が、入力テーブルが絞り込みを要求しないことについてのもの（`openInputNote`）であること。 -/
+def isOpenInput (t : String) : Bool := openInputStart.toList.isPrefixOf t.toList
+
+theorem openInputNote_isOpenInput (ts : List String) : isOpenInput (openInputNote ts) = true := by
+  simp only [isOpenInput, openInputNote, String.toList_append, List.isPrefixOf_iff_prefix, List.append_assoc]
+  exact ⟨_, rfl⟩
+
 /-- 意味: 文が書きもする、宣言されたテーブル `source` を、LIKE、COPY、CLONE の元にするとき、外で確かめること。列と制限は `ScopeTable.thereNotes` が挙げる。`filter` は、パーティションの条件の要求も引き継ぐこと。 -/
 def thereTakenNote (source : String) (filter : Bool) : String :=
   "A script makes a table from " ++ source ++ " with LIKE, COPY or CLONE, and also writes " ++ source ++ ". The new table takes over its settings. Confirm outside that it has no expiration" ++
@@ -2259,7 +2268,9 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     match c.2.2.2.2 with
     | none => .ok (before ++ [.empty name mode temp cols], after)
     | some (out, _, scan) =>
-      if out.map (·.2.type) ≠ cols.map (·.type) then refuse (.inconsistent "ResolvedCreateTableAsSelectStmtProto" "the query does not give the columns of the table")
+      if out.map (·.2.type) ≠ cols.map (·.type) then refuse (match out.find? (·.2.type.sql?.isNone) with
+        | some x => .noValueRead x.2.table x.2.name x.2.type.show
+        | none => .inconsistent "ResolvedCreateTableAsSelectStmtProto" "the query does not give the columns of the table")
       else if !limited then .ok (before ++ [.create name mode temp ⟨(cols.map (·.name)).zip (out.map (·.2)), scan, false⟩], after)
       else if mode = .keep then notCovered "CREATE TABLE IF NOT EXISTS" "a column with NOT NULL, a length or a precision" "no such column together with a query"
       else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL, a length or a precision") "another table"
@@ -3394,9 +3405,18 @@ def RawStmt.asQuery : RawStmt → V Stmt
   | .query q => .ok q
   | _ => refuse (.inconsistent "local_service.AnalyzeResponse" "not a query")
 
+/-- 意味: いま見えるテーブル `n` の、列の名前と型。スクリプトから見えないものは、宣言された依存先から来る。どちらでもなければ「なし」。 -/
+def Scope.columns? (s : Scope) (n : String) : Option (List (String × Option Ty)) :=
+  ((s.table? n).map fun t => t.cols.map fun c => (c.1, some c.2)).or (s.seen.lookup n)
+
+/-- 意味: いま見えるテーブル `n` の、値の意味を持たない列の位置。スクリプトが作ったテーブルには無い。 -/
+def Scope.blind (s : Scope) (n : String) : List Nat :=
+  let cs := (s.columns? n).getD []
+  (List.range cs.length).filter fun i => (cs[i]?).any (·.2.isNone)
+
 /-- 意味: 文の答えの定数のうち、解析器が既定の UTC で計算したことが確かに正しいとは限らないものを、書かれた文字列の呼び出しにしたもの。関数を作る文では、呼び出しのときのタイムゾーンが
 まだ分からないので、`SET @@time_zone` の後と同じにする。 -/
-def Scope.placed (s : Scope) (sql : String) (m : Msg) : Msg := stated sql (s.zone.isSome || makesFunction m) m
+def Scope.placed (s : Scope) (sql : String) (m : Msg) : Msg := stated s.blind sql (s.zone.isSome || makesFunction m) m
 
 /-- 意味: 答え `m` の関数の呼び出しを本体に置き換え、`SET @@time_zone` が決めたタイムゾーンを書き入れたもの。関数を作る文には、書き入れない。 -/
 def Scope.zoned (s : Scope) (m : Msg) : Msg :=
@@ -3741,10 +3761,6 @@ def Command.alters : Command → Option String
   | .create n .. | .empty n .. => some n
   | .dml t _ => some t.name
   | _ => none
-
-/-- 意味: いま見えるテーブル `n` の、列の名前と型。スクリプトから見えないものは、宣言された依存先から来る。どちらでもなければ「なし」。 -/
-def Scope.columns? (s : Scope) (n : String) : Option (List (String × Option Ty)) :=
-  ((s.table? n).map fun t => t.cols.map fun c => (c.1, some c.2)).or (s.seen.lookup n)
 
 /-- **A declared key is an obligation for the rows that the pipeline writes itself.** BigQuery does not check the key and may rely on it from the statement on that declares it: for a later
 statement of the script, and for others who read the table meanwhile. So it is asked after every statement that can break it, not only where a later statement reads the table.
