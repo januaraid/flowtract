@@ -1940,12 +1940,24 @@ def openInputEnding : String :=
 意味: パイプラインの作らないテーブル `ts` を読むか変えるところに、絞り込みの要求を満たすと分かる条件が無いとき、外で確かめること。 -/
 def openInputNote (ts : List String) : String := openInputStart ++ ", ".intercalate ts ++ openInputEnding
 
-/-- 意味: 文についての前提の文 `t` が、入力テーブルが絞り込みを要求しないことについてのもの（`openInputNote`）であること。 -/
-def isOpenInput (t : String) : Bool := openInputStart.toList.isPrefixOf t.toList
+/-- A translation states its premises as texts, so the kind is read from the text: the fixed parts before and after the list of the tables
+(`isOpenInput_iff`: every text of this form is recognised, and no other).
 
-theorem openInputNote_isOpenInput (ts : List String) : isOpenInput (openInputNote ts) = true := by
-  simp only [isOpenInput, openInputNote, String.toList_append, List.isPrefixOf_iff_prefix, List.append_assoc]
-  exact ⟨_, rfl⟩
+意味: 文についての前提の文 `t` が、入力テーブルが絞り込みを要求しないことについてのもの（`openInputNote`）であること。 -/
+def isOpenInput (t : String) : Bool :=
+  openInputStart.toList.isPrefixOf t.toList && openInputEnding.toList.isSuffixOf (t.toList.drop openInputStart.toList.length)
+
+theorem isOpenInput_iff (t : String) : isOpenInput t = true ↔ ∃ ts, t = openInputNote ts := by
+  simp only [isOpenInput, Bool.and_eq_true, List.isPrefixOf_iff_prefix, List.isSuffixOf_iff_suffix]
+  constructor
+  · rintro ⟨⟨r, hr⟩, h⟩
+    rw [← hr, List.drop_left] at h
+    obtain ⟨m, rfl⟩ := h
+    refine ⟨[String.ofList m], String.toList_inj.1 ?_⟩
+    simp only [openInputNote, String.toList_append, String.intercalate_singleton, String.toList_ofList, ← hr, List.append_assoc]
+  · rintro ⟨ts, rfl⟩
+    simp only [openInputNote, String.toList_append, List.append_assoc, List.drop_left]
+    exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
 
 /-- 意味: 文が書きもする、宣言されたテーブル `source` を、LIKE、COPY、CLONE の元にするとき、外で確かめること。列と制限は `ScopeTable.thereNotes` が挙げる。`filter` は、パーティションの条件の要求も引き継ぐこと。 -/
 def thereTakenNote (source : String) (filter : Bool) : String :=
