@@ -539,12 +539,14 @@ theorem at_iff {G : Grammar} {scope : List Txt} {c : Cat} {after : Txt} {hs : Li
 variable {G : Grammar}
 
 /-- The first tree takes exactly the first `i` characters. `pr`: whether they can be the words of a tree of
-this kind at all, as far as the caller (`splits`) sees it, which looks at each character once for all `i`. -/
+this kind at all, as far as the caller (`splits`) sees it, which looks at each character once for all `i`.
+Whether the text ends with the words after the last place is asked without the length of `rest`: `splits` asks it
+at every `i`, and `Tab.work` counts a text once, not once for every `i`. -/
 def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (after : Txt)
     (scope : List Txt) (cs : Txt) (i : Nat) (hi : i ≤ cs.length) (rest : Txt) (hrest : rest = cs.drop i)
     (pr : Bool) (hpr : ∀ t, Cand G scope c (cs.take i) t → pr = true) (tab : Tab G) :
     { r : Res Kids // r.Says (At G scope c after hs cs i) } × Tab G :=
-  if hp : pr = true ∧ after <+: rest ∧ (hs = [] → after.length = rest.length) then
+  if hp : pr = true ∧ after <+: rest ∧ (hs = [] → rest.drop after.length = []) then
     match rec scope c (cs.take i) tab with
     | (⟨.none, h⟩, tab) =>
       (⟨.none, fun ks hk => by
