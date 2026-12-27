@@ -231,6 +231,21 @@ structure BesideWriters where
   unseen : List String := []
   deriving DecidableEq, Repr
 
+/-- 意味: プロジェクトの要素の文 1 つのうち、キーか行の期限について、読み切れないか、ここで読まないもの。
+
+* `entry` — 要素の名前
+* `always` — どのモデルよりも先か後に動く要素で、いつも名前を挙げること
+* `kind` — 種類
+* `statement` — 1 行に書いた文。成果物に無ければ、空
+* `tables` — 関わるテーブル。分からなければ、空 -/
+structure UnreadStatement where
+  entry : String
+  always : Bool := false
+  kind : GoogleSql.Unread
+  statement : String := ""
+  tables : List String := []
+  deriving DecidableEq, Repr
+
 /-- What the reading extracts about one node.
 
 意味: フレームワーク（Dataform または dbt）の公式のコンパイル結果から、ノード一つについて
@@ -350,8 +365,8 @@ structure RawNode where
   refilled : List String := []
   /-- 意味: プロジェクトの要素の文か契約が、テーブルに宣言するか引き継がせるキー（`declaredKeys`）。要素の名前、テーブル、キーの組。 -/
   keyedBy : List (String × String × GoogleSql.TableKey) := []
-  /-- 意味: プロジェクトの要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの（`Writer.keysUnread`）。要素の名前、種類、1 行に書いた文、関わるテーブル（分からなければ空）の組。 -/
-  keysUnread : List (String × GoogleSql.Unread × String × List String) := []
+  /-- 意味: プロジェクトの要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの（`Writer.keysUnread`）。 -/
+  keysUnread : List UnreadStatement := []
   deriving DecidableEq, Repr
 
 /-- 意味: `known` のうち、最初の文の前にもう無いと分かるもの（`renewed`）を除いたもの。 -/
@@ -379,6 +394,8 @@ structure Writer where
   first : Bool := false
   /-- 意味: どのモデルよりも後に動く要素（dbt の `on-run-end` のフック）であること。 -/
   last : Bool := false
+  /-- 意味: `hidden` の理由が、書き出されていない文だけで、その文が `texts` に在ること。 -/
+  raw : Bool := false
   deriving DecidableEq, Repr
 
 /-- 意味: ノードを読み取った要素の名前。ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。 -/
