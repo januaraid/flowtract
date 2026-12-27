@@ -237,6 +237,9 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_ite setOf_forms forms_notCovered
+    · refine forms_bind fun _ _ => forms_bind fun b hb => ?_
+      obtain ⟨_, _, _, -, e⟩ := refilled_from hb
+      exact forms_ok fun z hz => by rw [e] at hz; exact hz
 
 theorem passOver_assumed {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} {r : List Command × Scope}
     (h : s.passOver what name notes kind quiet = .ok r) : r.2.assumed = s.assumed := by

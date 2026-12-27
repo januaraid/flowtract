@@ -104,7 +104,8 @@ nothing and prints no steps; the ones here hold all the same.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
-  contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
+  contracts for one function (`variant`), and the effect of a procedure (`effect`), which says whether
+  the procedure changes only the rows of a table (`.table`) or makes the table (`.newTable`). `docs/external-contracts.md`.
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
   `--summary counts` has the counts at the top of the diagnosis too (`overview`: every table in exactly one of them).
