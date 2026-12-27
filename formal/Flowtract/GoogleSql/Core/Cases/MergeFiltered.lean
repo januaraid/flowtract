@@ -1,5 +1,4 @@
-import Flowtract.GoogleSql.Core.Merge.Forms
-import Flowtract.GoogleSql.Core.Merge.StepsStored
+import Flowtract.GoogleSql.Core.Merge.UniqueFixed
 import Flowtract.GoogleSql.Core.ClockUse
 
 /-!
@@ -15,8 +14,8 @@ An incremental table of Dataform with
 is written by `MERGE daily T USING (…) S ON T.reading_id = S.reading_id AND T.d >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)`. The three queries are those of the
 goals module `instruct` writes for it, with shorter names of the tables and the type of `level_mm` (`t`) left open.
 
-`DATE_SUB` can fail, so `Merge.steps` and the lemmas on one key do not apply; `Merge.steps_fixed` does (`merged`), and with a FLOAT64 column
-`Merge.steps_fixed_stored` (`merged_float`). A row from before that the filter leaves out has no
+`DATE_SUB` can fail, so `Merge.steps` and `Merge.unique_key` do not apply; `Merge.unique_key_fixed` does (`merged`), and with a FLOAT64 column
+`Merge.unique_key_fixed_stored` (`merged_float`). A row from before that the filter leaves out has no
 partner, and a source row with its key is inserted beside it. So no key is there twice only if the day of a reading never changes, which is a premise about the
 data (`once`).
 -/
@@ -74,11 +73,17 @@ def filter : Expr := .conn false [.call .le [cutoff, .col 2]]
 /-- The source of the MERGE. -/
 def source : Rel := .filter filter (.scan "raw")
 
-/-- What the MERGE compares and writes, read off the plans. -/
-abbrev shape (t : SqlType) : Merge.Shape := (Merge.Shape.read ((actsQ t).push []) (afterQ.push [])).1
-
 /-- 意味: 行の日付が、実行の日の 7 日前か、それより後であること。 -/
 def Recent (env : Env) (r : Row) : Prop := ∃ d : Int, r[2]? = some (some (.date d)) ∧ env.today - 7 ≤ d
+
+/-- 意味: `Recent` を計算する関数。 -/
+def recent (env : Env) (r : Row) : Bool := match (r[2]? : Option Value) with
+  | some (some (Datum.date d)) => decide (env.today - 7 ≤ d)
+  | _ => false
+
+theorem recent_iff {env : Env} {r : Row} : recent env r = true ↔ Recent env r := by
+  unfold recent Recent
+  split <;> simp_all
 
 /-- 意味: 行が、番号、値、日付の 3 列で、番号が NULL でないこと。 -/
 def Reading (r : Row) : Prop := ∃ (n : Int) (v : Value) (d : Option Int), r = [some (.int n), v, d.map .date]
@@ -114,18 +119,18 @@ theorem recent_eval {b : Row} (hb : Reading b) : (filter.eval env [] b.full).val
   | some d => by_cases h : env.today - 7 ≤ d <;>
       simp [cellAt, Row.full, EDen.call, EDen.pure, EDen.ofRes, EDen.conn, EDen.is, Value.isBoolish, le, cmp, strict2, leD, Value.isTrue, h]
 
-/-- The ON condition: the same number, and a day of the last week in the table. -/
-theorem on_iff {t : SqlType} {a b : Row} (ha : Reading a) (hb : Reading b) : ((shape t).rules env).on a b = true ↔ a[0]? = b[0]? ∧ Recent env a := by
-  obtain ⟨n, v, d, rfl⟩ := ha
-  obtain ⟨m, w, e, rfl⟩ := hb
+/-- The condition of the ON beside the key: a day of the last week in the table. -/
+theorem recent_on {t : SqlType} {a : Row} (ha : a.Typed (cols t)) (b : Row) :
+    (Expr.eval env [] (Merge.pair a b).full (.call .le [cutoff, .col 2])).is (some (.bool true)) = recent env a := by
   have le : Fn.app env .le = cmp leD := rfl
-  have eq : Fn.app env .eq = equal := rfl
-  show ((Expr.conn false [.call .eq [.col 0, .col 5], .call .le [cutoff, .col 2]]).eval env [] _).val.isTrue = true ↔ _
-  simp only [Expr.eval, Expr.evalList, cutoff_eval now, Recent]
-  by_cases k : n = m <;> cases d with
-  | none => simp [Merge.pair, cellAt, Row.full, EDen.call, EDen.pure, EDen.ofRes, EDen.conn, EDen.is, Value.isBoolish, le, eq, equal, cmp, strict2, eqD, Value.isTrue, k]
-  | some d => by_cases h : env.today - 7 ≤ d <;>
-      simp [Merge.pair, cellAt, Row.full, EDen.call, EDen.pure, EDen.ofRes, EDen.conn, EDen.is, Value.isBoolish, le, eq, equal, cmp, strict2, eqD, leD, Value.isTrue, k, h]
+  obtain ⟨d, hd, td⟩ := ha.get (i := 2) (t := .date) rfl
+  have hp : (Merge.pair a b)[2]? = some d := by rw [Merge.pair_left (List.getElem?_eq_some_iff.1 hd).1, hd]
+  simp only [Expr.eval, Expr.evalList, cutoff_eval now, cellAt_full hp, recent, hd]
+  have shape : d = none ∨ ∃ n : Int, d = some (Datum.date n) := by
+    rcases d with _ | d
+    · exact .inl rfl
+    · cases d <;> first | exact .inr ⟨_, rfl⟩ | simp [Value.HasType, Datum.HasType] at td
+  rcases shape with rfl | ⟨d, rfl⟩ <;> simp [EDen.call, EDen.pure, EDen.ofRes, EDen.is, le, cmp, strict2, leD]
 
 end
 
@@ -135,11 +140,13 @@ def decls (t : SqlType) : Decls := { tables := fun n => if n = "daily" ∨ n = "
 /-- 意味: `src` の行が、元データ `raw` の行のうち直近 7 日のもの全部で、番号が重複しないこと。 -/
 def Sourced (env : Env) (raw src : Table) : Prop := (∀ b, b ∈ src ↔ b ∈ raw ∧ Recent env b) ∧ (src.map (·[0]?)).Nodup
 
-/-- 意味: MERGE の後のテーブル `t` が、対応するソースの行が無い前からの行と、ソースのすべての行（`keep` は保存された形にする関数）からなること。前からの行 `a` がソースの行 `b` に対応するのは、
-番号が同じで、**かつ `a` の日付が直近 7 日のとき**だけである。それより古い行は、同じ番号のソースの行があっても残り、ソースの行はもう 1 行として加わる。 -/
+theorem keyed {env : Env} {raw src : Table} (g : Given raw) (h : Sourced env raw src) : KeyedAt 0 src :=
+  ⟨fun b hb => let ⟨_, e⟩ := g b ((h.1 b).1 hb).1; ⟨_, e, rfl⟩, h.2⟩
+
+/-- 意味: MERGE の後のテーブル `t` が、直近 7 日より古い前からの行と、残りの行についての `Merge.Upserted` の行（`keep` は保存された形にする関数）からなること。
+古い行は、同じ番号のソースの行があっても残り、ソースの行はもう 1 行として加わる。 -/
 def Merged (env : Env) (keep : Row → Row) (old src t : Table) : Prop :=
-  ∃ on : Row → Row → Bool, (∀ a ∈ old, ∀ b ∈ src, on a b = true ↔ a[0]? = b[0]? ∧ Recent env a) ∧
-    t.Perm ((old.filter fun a => !src.any (on a)) ++ src.map keep)
+  ∃ t', Merge.Upserted 0 0 keep (old.filter (recent env)) src t' ∧ t.Perm (old.filter (!recent env ·) ++ t')
 
 section
 variable {t : SqlType} {w : World} {db : Database} {raw : Table} (now : w.env.toClock.InService) (hR : db "raw" = some raw)
@@ -167,54 +174,33 @@ theorem source_rows (rRaw : ∀ r ∈ raw, Reading r) (kRaw : (raw.map (·[0]?))
 
 end
 
-section
-variable {t : SqlType} {env : Env} {old raw src : Table} (now : env.toClock.InService) (rOld : ∀ r ∈ old, Reading r) (rRaw : ∀ r ∈ raw, Reading r) (hs : Sourced env raw src)
-include now rOld rRaw hs
-
-/-- One partner at most: the source has every number once. -/
-theorem single : ((shape t).rules env).Single old src := fun a ha =>
-  .inl (Merge.Rules.one_of_key (k := (·[0]?)) (k' := (·[0]?)) hs.2
-    (fun a ha b hb h => ((on_iff now (rOld a ha) (rRaw b ((hs.1 b).1 hb).1)).1 h).1) a ha)
-
-/-- What the clauses do, with every row they write in the form `keep`: the table afterwards. -/
-theorem rows {M : Merge.Rules} {keep : Row → Row} {after : Table} (hM : M.on = ((shape t).rules env).on) (w0 : M.writes 0 = false) (w1 : M.writes 1 = true)
-    (w2 : M.writes 2 = true) (both : ∀ a b, Reading a → Reading b → M.both a b = (1, keep b)) (target : ∀ a, Reading a → (M.target a).1 = 0)
-    (source : ∀ b, Reading b → M.source b = (2, keep b)) (kOld : (old.map (·[0]?)).Nodup) (h : after.Perm (M.result old src)) : Merged env keep old src after := by
-  have on : ∀ a ∈ old, ∀ b ∈ src, M.on a b = true ↔ a[0]? = b[0]? ∧ Recent env a := fun a ha b hb => hM ▸ on_iff now (rOld a ha) (rRaw b ((hs.1 b).1 hb).1)
-  exact ⟨M.on, on, h.trans (Merge.Rules.upsert_rows (sel := keep) (fun a ha b hb _ => both a b (rOld a ha) (rRaw b ((hs.1 b).1 hb).1)) (fun a ha => target a (rOld a ha))
-    (fun b hb => source b (rRaw b ((hs.1 b).1 hb).1)) w0 w1 w2
-    (Merge.Rules.one_of_key (k := (·[0]?)) (k' := (·[0]?)) hs.2 fun a ha b hb h => ((on a ha b hb).1 h).1)
-    (Merge.Rules.once_of_key (k := (·[0]?)) (k' := (·[0]?)) kOld fun a ha b hb h => ((on a ha b hb).1 h).1))⟩
-
-end
-
 variable {E : RunWorld} {db : Database} {old raw : Table}
 
 /-- 題名: 実行の日を読む `updatePartitionFilter` のある MERGE は失敗せず、番号の同じ行は、直近 7 日のものだけがソースの行に替わり、それより古いものは残って、ソースの行が加わる
 
-意味: `Merged` のとおり。前提は、更新前のテーブルにも元データ（直近 7 日に限らない全部）にも、番号が NULL の行と、番号の重複が無いことである。
+意味: `Merged` のとおり。前提は、元データ（直近 7 日に限らない全部）に、番号が NULL の行と、番号の重複が無いことである。更新前のテーブルの番号については、何も仮定しない。
 
 変数:
 * `old` — 更新前のテーブルの行
 * `raw` — 元データの行 -/
 theorem merged (hE : E.Conforms (decls .int64).contracts) (hf : (decls .int64).Fits db) (now : (E.at "daily@after#acts").env.toClock.InService)
-    (hT : db "daily" = some old) (hR : db "raw" = some raw) (gOld : Given old) (kOld : (old.map (·[0]?)).Nodup) (gRaw : Given raw) (kRaw : (raw.map (·[0]?)).Nodup) :
+    (hT : db "daily" = some old) (hR : db "raw" = some raw) (gRaw : Given raw) (kRaw : (raw.map (·[0]?)).Nodup) :
     Closure.Steps E (fun db => ∃ src t, db "daily@after" = some t ∧ Sourced (E.at "daily@after#acts").env raw src ∧
       Merged (E.at "daily@after#acts").env id old src t) (decls .int64) [] (merge .int64) db := by
   obtain ⟨_, e₁, tOld⟩ := hf.typed "daily" (cols .int64) rfl
   obtain ⟨_, e₂, tRaw⟩ := hf.typed "raw" (cols .int64) rfl
   cases hT.symm.trans e₁; cases hR.symm.trans e₂
-  have rOld := reading tOld gOld
-  have rRaw := reading tRaw gRaw
-  refine Merge.steps_fixed (shape .int64) source [] (Sourced (E.at "daily@after#acts").env raw) hT (fun a ha => (tOld a ha).length) hE hf.given ?_ (fun _ _ => rfl)
-    (fun db' same ch s => ⟨source_safe now ((same _ (by decide)).trans hR) tRaw ch s, source_rows now ((same _ (by decide)).trans hR) rRaw kRaw ch s⟩)
-    (fun _ hs => single now rOld rRaw hs) (fun src t _ _ hs h => ⟨src, t, rfl, hs, rows now rOld rRaw hs rfl rfl rfl rfl ?_ ?_ ?_ kOld h⟩)
+  refine Merge.unique_key_fixed (SRC := source) rfl 0 0 id (recent (E.at "daily@after#acts").env) (Sourced (E.at "daily@after#acts").env raw) (cols .int64) hT tOld hE hf.given
+    ?_ (fun a ha b _ => by
+      show List.all [Expr.call .le [cutoff, .col 2]] _ = _
+      rw [List.all_cons, List.all_nil, Bool.and_true, recent_on now ha b])
+    (fun db' same ch s => ⟨source_safe now ((same _ (by decide)).trans hR) tRaw ch s, source_rows now ((same _ (by decide)).trans hR) (reading tRaw gRaw) kRaw ch s⟩)
+    (fun _ hs => keyed gRaw hs) ?_ ?_ fun src t t' _ _ hs h ht => ⟨src, t, rfl, hs, t', h, ht⟩
   · intro k hk          -- the one expression that can fail
     obtain rfl : k = cutoff := by simpa using (show k ∈ [cutoff] from hk)
     rw [cutoff_eval now]; rfl
-  · rintro _ _ ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩; rfl
-  · rintro _ ⟨_, _, _, rfl⟩; rfl
-  · rintro _ ⟨_, _, _, rfl⟩; rfl
+  · exact Merge.each (n := 3) fun _ _ _ => ⟨rfl, rfl, Merge.each (n := 3) fun _ _ _ _ => rfl⟩
+  · exact Merge.each (n := 3) fun _ _ _ => rfl
 
 /-- 題名: FLOAT64 の列があるテーブルでも、同じことが、保存された形の行について成り立つ
 
@@ -222,32 +208,24 @@ theorem merged (hE : E.Conforms (decls .int64).contracts) (hf : (decls .int64).F
 
 変数: `merged` と同じ。 -/
 theorem merged_float (hE : E.Conforms (decls .float64).contracts) (hf : (decls .float64).Fits db) (now : (E.at "daily@after#acts").env.toClock.InService)
-    (hT : db "daily" = some old) (hR : db "raw" = some raw) (gOld : Given old) (kOld : (old.map (·[0]?)).Nodup) (gRaw : Given raw) (kRaw : (raw.map (·[0]?)).Nodup) :
+    (hT : db "daily" = some old) (hR : db "raw" = some raw) (gRaw : Given raw) (kRaw : (raw.map (·[0]?)).Nodup) :
     Closure.StoredSteps E (fun db => ∃ src t, db "daily@after" = some t ∧ Sourced (E.at "daily@after#acts").env raw src ∧
       Merged (E.at "daily@after#acts").env (Row.kept (cols .float64)) old src t) (decls .float64) [] (merge .float64) db := by
   obtain ⟨_, e₁, sOld⟩ := hf "daily" (cols .float64) rfl
   obtain ⟨_, e₂, tRaw⟩ := hf.typed "raw" (cols .float64) rfl
   cases hT.symm.trans e₁; cases hR.symm.trans e₂
-  have rOld := reading (fun r hr => (sOld r hr).typed) gOld
-  have rRaw := reading tRaw gRaw
-  have can : ∀ r : Row, r.write (cols .float64) ≠ none := Row.write_always rfl
-  refine Merge.steps_fixed_stored (shape .float64) source [] (Sourced (E.at "daily@after#acts").env raw) (cols .float64) hT sOld hE hf.given ?_ (fun _ _ => rfl)
-    (fun db' same ch s => ⟨source_safe now ((same _ (by decide)).trans hR) tRaw ch s, source_rows now ((same _ (by decide)).trans hR) rRaw kRaw ch s⟩)
-    (fun _ hs => single now rOld rRaw hs) (fun _ _ _ _ _ => ⟨can _, fun _ _ _ _ => can _⟩) (fun _ _ => can _)
-    (fun src t _ _ hs _ _ h => ⟨src, t, rfl, hs, rows (M := ((shape .float64).rules (E.at "daily@after#acts").env).storing (cols .float64)) (keep := Row.kept (cols .float64)) now rOld rRaw hs rfl rfl rfl rfl ?_ ?_ ?_ kOld h⟩)
+  refine Merge.unique_key_fixed_stored (SRC := source) rfl 0 0 id (recent (E.at "daily@after#acts").env) (Sourced (E.at "daily@after#acts").env raw) (cols .float64) hT sOld hE hf.given
+    ?_ (fun a ha b _ => by
+      show List.all [Expr.call .le [cutoff, .col 2]] _ = _
+      rw [List.all_cons, List.all_nil, Bool.and_true, recent_on now ha b])
+    (fun db' same ch s => ⟨source_safe now ((same _ (by decide)).trans hR) tRaw ch s, source_rows now ((same _ (by decide)).trans hR) (reading tRaw gRaw) kRaw ch s⟩)
+    (fun _ hs => keyed gRaw hs) (fun _ _ _ _ => Row.write_always (by decide) _) (fun _ _ => Row.write_always (by decide) _) ?_ ?_
+    fun src t t' _ _ hs h ht => ⟨src, t, rfl, hs, t', h, ht⟩
   · intro k hk
     obtain rfl : k = cutoff := by simpa using (show k ∈ [cutoff] from hk)
     rw [cutoff_eval now]; rfl
-  -- a clause writes the row of the source; the rules in the stored form hand over that row as it is stored
-  · intro a b ha hb
-    have e : ((shape .float64).rules (E.at "daily@after#acts").env).both a b = (1, b) := by
-      obtain ⟨_, _, _, rfl⟩ := ha; obtain ⟨_, _, _, rfl⟩ := hb; rfl
-    simp only [Merge.Rules.storing, e]
-  · rintro _ ⟨_, _, _, rfl⟩; rfl
-  · intro b hb
-    have e : ((shape .float64).rules (E.at "daily@after#acts").env).source b = (2, b) := by
-      obtain ⟨_, _, _, rfl⟩ := hb; rfl
-    simp only [Merge.Rules.storing, e]
+  · exact Merge.each (n := 3) fun _ _ _ => ⟨rfl, rfl, Merge.each (n := 3) fun _ _ _ _ => rfl⟩
+  · exact Merge.each (n := 3) fun _ _ _ => rfl
 
 /-- 題名: 更新の前に番号が重複せず、測定の日付が後から変わらなければ、この MERGE の後も、同じ番号の行は 2 つ無い
 
@@ -259,18 +237,9 @@ theorem merged_float (hE : E.Conforms (decls .float64).contracts) (hf : (decls .
 * `key` — 保存された形にしても、番号が変わらないこと -/
 theorem once {env : Env} {keep : Row → Row} {src t : Table} (kOld : (old.map (·[0]?)).Nodup) (days : ∀ a ∈ old, ∀ b ∈ src, a[0]? = b[0]? → a[2]? = b[2]?)
     (key : ∀ b ∈ src, (keep b)[0]? = b[0]?) (hs : Sourced env raw src) (h : Merged env keep old src t) : (t.map (·[0]?)).Nodup := by
-  obtain ⟨on, hon, ht⟩ := h
-  refine (ht.map _).nodup_iff.2 ?_
-  rw [List.map_append, List.map_map, List.map_congr_left (f := (·[0]?) ∘ keep) (g := (·[0]?)) key]
-  refine List.nodup_append.2 ⟨(List.filter_sublist.map _).nodup kOld, hs.2, ?_⟩
-  rintro x hx y hy rfl
-  obtain ⟨a, ha, e⟩ := List.mem_map.1 hx
-  obtain ⟨b, hb, e'⟩ := List.mem_map.1 hy
-  obtain ⟨ha, hn⟩ := List.mem_filter.1 ha
+  obtain ⟨t', h, ht⟩ := h
+  refine h.keyed_split ht kOld (fun a ha old b hb e => ?_) key
   obtain ⟨-, d, hd, le⟩ := (hs.1 b).1 hb
-  have same := e.trans e'.symm
-  have : on a b = true := (hon a ha b hb).2 ⟨same, d, (days a ha b hb same).trans hd, le⟩
-  simp only [Bool.not_eq_true', List.any_eq_false] at hn
-  exact hn b hb this
+  exact Bool.eq_false_iff.1 old (recent_iff.2 ⟨d, (days a ha b hb e).trans hd, le⟩)
 
 end Flowtract.GoogleSql.Core.Cases.MergeFiltered
