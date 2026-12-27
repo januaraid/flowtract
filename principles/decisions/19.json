@@ -4293,7 +4293,13 @@
    "paths": [
     "formal/Flowtract/GoogleSql/Core/*"
    ],
-   "records": []
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "INTERVAL の意味論を、ナノ秒まで扱うものに変えることを承認した"
+    }
+   ]
   }
  ]
 }
