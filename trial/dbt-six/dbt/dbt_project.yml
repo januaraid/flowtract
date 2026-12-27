@@ -1,0 +1,6 @@
+name: shop
+version: "1.0.0"
+config-version: 2
+profile: shop
+flags: {send_anonymous_usage_stats: false}
+models: {shop: {+materialized: table, +schema: mart, staging: {+materialized: view, +schema: staging}}}

@@ -1,0 +1,24 @@
+version: 2
+sources:
+  - name: raw
+    database: flowtract-fixture
+    schema: raw
+    tables: [{name: orders}, {name: customers}]
+models:
+  - name: m3_orders_contract
+    config: {contract: {enforced: true}}
+    constraints: [{type: primary_key, columns: [order_id], warn_unenforced: false}]
+    columns:
+      - {name: order_id, data_type: int64, constraints: [{type: not_null}]}
+      - {name: customer_id, data_type: int64}
+      - {name: status, data_type: string}
+      - {name: amount, data_type: numeric}
+      - {name: updated_at, data_type: timestamp}
+  - name: m4_days_contract
+    config: {contract: {enforced: true}}
+    constraints: [{type: primary_key, columns: [customer_id, order_date], warn_unenforced: false}]
+    columns:
+      - {name: customer_id, data_type: int64, constraints: [{type: not_null}]}
+      - {name: order_date, data_type: date, constraints: [{type: not_null}]}
+      - {name: orders, data_type: int64}
+      - {name: largest, data_type: numeric}

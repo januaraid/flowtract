@@ -1,0 +1,1 @@
+select * from `flowtract-fixture`.`raw`.`customers`

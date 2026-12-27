@@ -1,0 +1,11 @@
+name = "shop"
+version = "0.1.0"
+defaultTargets = ["Shop"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+[[lean_lib]]
+name = "Shop"
+
+[[require]]
+name = "flowtract-formal"
+path = "../../../formal"

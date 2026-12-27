@@ -1,0 +1,14 @@
+[catalog]
+title = "Shop"
+about = "Fictional."
+roots = ["Shop"]
+lib = ".lake/build/lib/lean"
+src = "."
+schemas = "Shop.inputs"
+
+[verify]
+systems = "Shop.systems"
+evidence = "Shop.evidence"
+specification = ["Shop.Requirements"]
+proofs = ["Shop.Proofs"]
+goals = "Shop.Goals"
