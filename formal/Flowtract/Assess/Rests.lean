@@ -64,6 +64,8 @@ structure Rests where
   zone : Bool
   datetime : Bool
   earlier : Bool
+  /-- The outside premises of the translation of this target (`Delivered.readingPremises`), all of them, also those a mark stands for. -/
+  stated : List String
 
 /-- 意味: 変換の結果から取り出す。`cs` はプロジェクトの契約。 -/
 def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rests :=
@@ -79,7 +81,8 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     statements := (T.statementPremises.map (·.1)).eraseDups
     zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
     datetime := T.readingPremises.contains GoogleSql.Tree.datetimePremise
-    earlier := T.readingPremises.contains Translate.versionPremise }
+    earlier := T.readingPremises.contains Translate.versionPremise
+    stated := T.readingPremises }
 
 /-- 意味: 人に示す形。ビューの前後の文だけのノードは、ビューの名前で挙げる（`Adapter.shownNames`）。 -/
 def Rests.shown (r : Rests) : Rests :=
@@ -258,6 +261,26 @@ theorem Rests.datetime_marked {cs : List Translate.ContractDecl} {T : Translate.
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
   show T.readingPremises.contains GoogleSql.Tree.datetimePremise = true
   exact List.contains_iff_mem.2 h
+
+/-- The premises of a translation that a mark tells of. Only those that a mark tells of whenever they are stated (`Rests.premise_marked`).
+
+意味: 印が述べる、変換の前提の文。 -/
+def Mark.premises : Mark → List String
+  | .laterRead => Translate.readingTexts
+  | .zone => [GoogleSql.Tree.zonePremise]
+  | .datetime => [GoogleSql.Tree.datetimePremise]
+  | .earlier => [Translate.versionPremise]
+  | _ => []
+
+theorem Rests.premise_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {p : String} {m : Mark}
+    (hp : p ∈ m.premises) (h : p ∈ T.readingPremises) : m ∈ (Rests.of cs T).marks := by
+  unfold Mark.premises at hp
+  split at hp
+  · exact Rests.laterRead_marked hp h
+  · exact Rests.zone_marked (List.mem_singleton.1 hp ▸ h)
+  · exact Rests.datetime_marked (List.mem_singleton.1 hp ▸ h)
+  · exact Rests.earlier_marked (List.mem_singleton.1 hp ▸ h)
+  · cases hp
 
 theorem Rests.state_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {x : Schema.Table}
     (h : x ∈ T.states) : .state ∈ (Rests.of cs T).marks := by
