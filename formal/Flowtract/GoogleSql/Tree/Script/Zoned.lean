@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.Inline
+import Flowtract.GoogleSql.Tree.Script.Blind
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Zoned — the time zone a statement runs in
@@ -11,6 +11,7 @@ rewritten before the rules read it:
   It is used for a text that names a zone without known rules at that time, and, where the zone is not UTC or not known yet, for a text that names none. The time of
   `FOR SYSTEM_TIME AS OF` is always written so, because this clause has a default of its own (`pastZone`);
 * it also writes UTC into the expression of `PARTITION BY` of CREATE TABLE, which goes by UTC whatever the default is (`partitionZone`);
+* it gives the columns whose values the model does not have a type of their own (`blinded`);
 * `inZone z` writes the zone `z` into every call and every cast that names none and depends on it, and in the place of `@@time_zone`.
 
 What still depends on the default after this (`leftOpen`) is refused: a function for which it is not known how it uses the zone, a cast of a STRUCT with a TIMESTAMP, an array of constants.
@@ -57,19 +58,6 @@ def callMsg (name : String) (ts as : List Msg) (t : Msg) (safe : Bool) (context 
         [("return_type", [argumentMsg t]), ("context_id", [.int context])]))])] ++
        (if as.isEmpty then [] else [("argument_list", as.map .msg)]) ++
        [("error_mode", [.enum (if safe then "SAFE_ERROR_MODE" else "DEFAULT_ERROR_MODE")])]))])])])])
-
-mutual
-/-- 意味: メッセージの中のメッセージを、中のものから順に `f` で置き換えたもの。`skip` に当てはまるものは、中も含めてそのまま残す。 -/
-def mapUnless (skip : Msg → Bool) (f : Msg → Msg) : Msg → Msg
-  | .mk t fs => if skip (.mk t fs) then .mk t fs else f (.mk t (mapUnlessF skip f fs))
-def mapUnlessF (skip : Msg → Bool) (f : Msg → Msg) : List (String × List Val) → List (String × List Val)
-  | [] => []
-  | (g, vs) :: rest => (g, mapUnlessV skip f vs) :: mapUnlessF skip f rest
-def mapUnlessV (skip : Msg → Bool) (f : Msg → Msg) : List Val → List Val
-  | [] => []
-  | .msg m :: vs => .msg (mapUnless skip f m) :: mapUnlessV skip f vs
-  | v :: vs => v :: mapUnlessV skip f vs
-end
 
 /-! ## Constants -/
 
@@ -230,17 +218,18 @@ def statedMsg (sql : String) (free : Bool) (m : Msg) : Msg :=
 
 /-- 意味: 文 `sql` の答え `m` の、確かでない定数と、過去の時点を、書かれた文字列の呼び出しにし、CREATE TABLE の `PARTITION BY` の式に UTC を書き入れたもの（`statedMsg`）。テーブルの名前が書かれたとおりでない答えは、
 変えない。読み取りが、その名前のために断る（`tableReasons`）。`STRUCT(…)` の中の定数のために断る答え（`structReasons`）も、変えない。書かれた文字列に戻すと、STRUCT の型の変換が
-途中で変えた値（日付への切り捨てなど）も、断る理由も、失われるからである。 -/
-def stated (sql : String) (free : Bool) (m : Msg) : Msg :=
-  if tableReasons sql m = [] ∧ structReasons sql m = [] then mapUnless (fun _ => false) (statedMsg sql free) m else m
+途中で変えた値（日付への切り捨てなど）も、断る理由も、失われるからである。`blind` は、テーブルの、値の意味を持たない列の位置で、その列の型も書き直す（`blinded`）。 -/
+def stated (blind : String → List Nat) (sql : String) (free : Bool) (m : Msg) : Msg :=
+  if tableReasons sql m = [] ∧ structReasons sql m = [] then blinded blind (mapUnless (fun _ => false) (statedMsg sql free) m) else m
 
 /-- 題名: 定数と時点を書き直した答えに、テーブルの名前のために断る理由が無ければ、解析器の答えそのものにも無い
 
 変数:
+* `blind` — テーブルの、値の意味を持たない列の位置
 * `sql` — 解析した文
 * `free` — 既定のタイムゾーンが UTC と限らないか
 * `m` — 解析器の答え -/
-theorem stated_tables {sql : String} {free : Bool} {m : Msg} (h : ∀ c ∈ tablesOf (stated sql free m), TableNamed sql c) :
+theorem stated_tables {blind : String → List Nat} {sql : String} {free : Bool} {m : Msg} (h : ∀ c ∈ tablesOf (stated blind sql free m), TableNamed sql c) :
     ∀ c ∈ tablesOf m, TableNamed sql c := by
   unfold stated at h
   split at h
@@ -251,15 +240,28 @@ theorem stated_tables {sql : String} {free : Bool} {m : Msg} (h : ∀ c ∈ tabl
 /-- 題名: 定数と時点を書き直した答えに、`STRUCT(…)` の中の定数のために断る理由が無ければ、解析器の答えそのものにも無い
 
 変数:
+* `blind` — テーブルの、値の意味を持たない列の位置
 * `sql` — 解析した文
 * `free` — 既定のタイムゾーンが UTC と限らないか
 * `m` — 解析器の答え -/
-theorem stated_structs {sql : String} {free : Bool} {m : Msg} (h : structReasons sql (stated sql free m) = []) : structReasons sql m = [] := by
+theorem stated_structs {blind : String → List Nat} {sql : String} {free : Bool} {m : Msg} (h : structReasons sql (stated blind sql free m) = []) : structReasons sql m = [] := by
   unfold stated at h
   split at h
   · rename_i hr
     exact hr.2
   · exact h
+
+/-- 題名: 答えが名前で挙げるテーブルの、値の意味を持たない列が同じなら、書き直した答えも同じである
+
+変数:
+* `T`、`T'` — テーブルの、値の意味を持たない列の位置
+* `sql` — 解析した文
+* `free` — 既定のタイムゾーンが UTC と限らないか
+* `m` — 解析器の答え -/
+theorem stated_congr {T T' : String → List Nat} {sql : String} {free : Bool} {m : Msg}
+    (h : ∀ n ∈ scannedNames (mapUnless (fun _ => false) (statedMsg sql free) m), T n = T' n) : stated T sql free m = stated T' sql free m := by
+  unfold stated
+  rw [blinded_congr h]
 
 /-! ## What does not change -/
 

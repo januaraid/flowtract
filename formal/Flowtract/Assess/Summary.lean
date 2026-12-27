@@ -174,12 +174,20 @@ def inputTables {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
 them from that list: those of the reading once for all tables (`premisesOf`), those a mark stands for by the mark (`Mark.premises`), every
 other one here, with its text. A premise added to `translate` therefore cannot be missing in the diagnosis. -/
 
-/-- 意味: 成果物の読み取りについての前提の文。閉包に当たるものが無いときに代わりに述べる、短い形も含める。 -/
-def readingForms (x : Adapter.Reading) : List String :=
-  Adapter.outsidePremises x ++ (Adapter.outsidePremises x).filterMap (Adapter.premiseFor [] false)
+/-- 意味: 診断した表のどれかに当たる、外部で確認する前提の一覧。`translate` と同じ規則で、診断した表の依存閉包の何にも当たらない全件更新の指定についての文は
+挙げない。SQL が BigQuery で有効であることも、`translate` と同じ文で挙げる。期限についての文は、いつも、宣言した期限に頼る事項を含めて挙げる。操作の文が設定する期限を、診断の結果は持たないので、期限の宣言が無いとは言えない。 -/
+def premisesOf {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let closures : Std.HashSet String := r.targets.foldl (fun s t => s.insertMany t.closure) ∅
+  Adapter.closurePremises b.reading (b.content.nodes.filter fun n => closures.contains n.name) true ++ [Translate.sqlValidityStatement]
 
-/-- 意味: 読み取りの前提か、印が述べる前提の文の全体。 -/
-def toldElsewhere (x : Adapter.Reading) : List String := readingForms x ++ Mark.all.flatMap Mark.premises
+/-- `translate` takes the short form for a target no node of which the long one concerns; the long one says more.
+
+意味: 前提の文 `p` の、当たるノードも期限の宣言も無い対象について `translate` が代わりに述べる、短い形。形が 1 つの文では、`p` のまま。 -/
+def shortForm (p : String) : Option String := Adapter.premiseFor [] false p
+
+/-- 意味: 診断が、表に共通の一覧（`premisesOf`）か印で述べる前提の文の全体。一覧の文の、短い形も含める。 -/
+def toldElsewhere {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  premisesOf b r ++ (premisesOf b r).filterMap shortForm ++ Mark.all.flatMap Mark.premises
 
 /-- 意味: 変換された対象について、`translate` が外で確かめることとして述べる前提の文。変換されなかった対象では空。 -/
 def TargetReport.stated (t : TargetReport) : List String := (t.rests.map (·.stated)).getD []
@@ -197,14 +205,14 @@ def premiseTopic (p : String) : Topic := topicOf ⟨"statement", p, []⟩
 
 /-- 意味: 一部のテーブルについてだけ外で確かめる前提の一覧。同じ文は 1 度だけ挙げ、当たるテーブルを並べる。 -/
 def tablePremises {sha : ByteArray → String} (b : Base sha) (r : Result) : List TablePremise :=
-  let told := toldElsewhere b.reading
+  let told := toldElsewhere b r
   let ts := r.targets.map fun t => (t.name, t.others told)
   (ts.flatMap (·.2)).eraseDups.map fun p => ⟨p, (ts.filter (·.2.contains p)).map (·.1)⟩
 
 /-- 題名: 「範囲内」のテーブルについて translate が外で確かめることとして述べる前提は、印か、すべてのテーブルに共通の一覧か、テーブルの名前を添えた一覧のどれかが、必ず述べる
 
 **No outside premise of a translation is missing in the diagnosis.** The list of the translation is the only source: a premise that neither a
-mark nor the reading stands for is listed with its text and its tables.
+mark nor the common list (`premisesOf`, which is what is shown) stands for is listed with its text and its tables.
 
 変数:
 * `cs` — プロジェクトの契約
@@ -213,18 +221,20 @@ mark nor the reading stands for is listed with its text and its tables.
 * `p` — 前提の文。例: INTERVAL の値にマイクロ秒より細かい部分が無いこと -/
 theorem premise_told {sha : ByteArray → String} (b : Base sha) (r : Result) (cs : List Translate.ContractDecl) (t : TargetReport)
     (ht : t ∈ r.targets) (T : Translate.Delivered) (hT : t.rests = some (Rests.of cs T)) (p : String) (hp : p ∈ T.readingPremises) :
-    p ∈ readingForms b.reading ∨ (∃ m ∈ t.marks, p ∈ m.premises) ∨ ∃ x ∈ tablePremises b r, x.text = p ∧ t.name ∈ x.tables := by
-  by_cases h : p ∈ toldElsewhere b.reading
+    p ∈ premisesOf b r ∨ (∃ q ∈ premisesOf b r, shortForm q = some p) ∨ (∃ m ∈ t.marks, p ∈ m.premises) ∨ ∃ x ∈ tablePremises b r, x.text = p ∧ t.name ∈ x.tables := by
+  by_cases h : p ∈ toldElsewhere b r
   · rcases List.mem_append.1 h with h | h
-    · exact .inl h
+    · rcases List.mem_append.1 h with h | h
+      · exact .inl h
+      · exact .inr (.inl (List.mem_filterMap.1 h))
     · obtain ⟨m, -, hm⟩ := List.mem_flatMap.1 h
-      refine .inr (.inl ⟨m, ?_, hm⟩)
+      refine .inr (.inr (.inl ⟨m, ?_, hm⟩))
       simp only [TargetReport.marks, hT, Option.map_some, Option.getD_some]
       exact Rests.premise_marked hm hp
-  · have ho : p ∈ t.others (toldElsewhere b.reading) :=
+  · have ho : p ∈ t.others (toldElsewhere b r) :=
       List.mem_filter.2 ⟨by simpa [TargetReport.stated, hT, Rests.of] using hp, by simpa using h⟩
-    have hx := List.mem_map_of_mem (f := fun t : TargetReport => (t.name, t.others (toldElsewhere b.reading))) ht
-    refine .inr (.inr ⟨_, List.mem_map_of_mem (List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨_, hx, ho⟩)), rfl, ?_⟩)
+    have hx := List.mem_map_of_mem (f := fun t : TargetReport => (t.name, t.others (toldElsewhere b r))) ht
+    refine .inr (.inr (.inr ⟨_, List.mem_map_of_mem (List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨_, hx, ho⟩)), rfl, ?_⟩))
     exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨hx, List.contains_iff_mem.2 ho⟩, rfl⟩
 
 /-- 意味: 事実の一覧の `i` 番目の事実について、一部のテーブルだけの前提を持つ対象の数。 -/
@@ -274,7 +284,7 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
     origins := originsOf r.targets
     finalOrigins := originsOf finals
     premises := (List.finRange Topic.all.length).filterMap fun i =>
-      match premiseCount (toldElsewhere b.reading) finals i with
+      match premiseCount (toldElsewhere b r) finals i with
       | 0 => none
       | n => some (i, n)
     finalCounts := .of finals
@@ -792,16 +802,16 @@ theorem marks_summarised {sha : ByteArray → String} (b : Base sha) (r : Result
 * `t` — 集計する対象の 1 つ
 * `p` — その対象についての、印にも共通の一覧にも無い前提の文 -/
 theorem premises_summarised {sha : ByteArray → String} (b : Base sha) (r : Result) (form : Cli.SummaryForm) (t : TargetReport)
-    (ht : t ∈ summarised b r) (p : String) (hp : p ∈ t.others (toldElsewhere b.reading)) :
+    (ht : t ∈ summarised b r) (p : String) (hp : p ∈ t.others (toldElsewhere b r)) :
     ∃ fields entries entry i, (summarise b r).doc form = .obj fields ∧ (.tablePremises, .arr entries) ∈ fields ∧ .obj entry ∈ entries ∧
       (.about, .text (.topic i)) ∈ entry ∧ Topic.all[i].nameEn = (premiseTopic p).nameEn := by
   obtain ⟨x, hx, he⟩ := List.mem_map.1 (premiseTopic p).nameEn_listed
   obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hx
   let i : Fin Topic.all.length := ⟨k, hk⟩
   have hn : ∃ n, (i, n) ∈ (summarise b r).premises := by
-    have h0 : 0 < premiseCount (toldElsewhere b.reading) (summarised b r) i :=
+    have h0 : 0 < premiseCount (toldElsewhere b r) (summarised b r) i :=
       List.length_pos_of_mem (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨p, hp, beq_iff_eq.2 he.symm⟩⟩)
-    refine ⟨premiseCount (toldElsewhere b.reading) (summarised b r) i, List.mem_filterMap.2 ⟨i, List.mem_finRange i, ?_⟩⟩
+    refine ⟨premiseCount (toldElsewhere b r) (summarised b r) i, List.mem_filterMap.2 ⟨i, List.mem_finRange i, ?_⟩⟩
     split
     · rename_i h; rw [h] at h0; cases h0
     · rfl

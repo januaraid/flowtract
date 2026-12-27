@@ -43,12 +43,13 @@ names as written (`ft_extract_table_names`) with the names of the nodes and inpu
 
 * Types the value semantics covers (`Translate.valueType?`).
 * Types the analyzer knows and the value semantics does not (NUMERIC, BYTES,
-  GEOGRAPHY, …): they are put into the catalog, so that the analyzer sees the whole
-  table; reading such a column is refused later, by the conversion.
+  GEOGRAPHY, a TIMESTAMP finer than a microsecond, …): they are put into the catalog, so that the analyzer sees the whole
+  table; reading such a column is refused later, by the conversion. The analyzer calls a
+  finer TIMESTAMP a TIMESTAMP; the conversion therefore looks into the declaration
+  (`GoogleSql.Tree.blinded`).
 * Types that cannot be put into the catalog built here — **unknown to the analyzer**:
   `ColType.other` (a type name the declaration could not classify), a RANGE of an element
-  type other than DATE, DATETIME, TIMESTAMP, a TIMESTAMP finer than a microsecond
-  (`Column.tooFine`), and a column with a collation (the catalog
+  type other than DATE, DATETIME, TIMESTAMP, and a column with a collation (the catalog
   built here states no collation, and analysing a collated column as an uncollated one
   would give comparisons another meaning). A table with such a column cannot be shown
   to the analyzer as it is. So the whole request is refused, naming table, column and
@@ -162,18 +163,18 @@ def rangeType (elem : Msg) : Msg :=
      ("range_type", [.msg (.mk "googlesql.RangeTypeProto" [("element_type", [.msg elem])])])]
 end
 
-/-- 意味: 宣言された列の、解析器の型。REPEATED の列は配列の型。照合順序つきの列と、マイクロ秒より細かい TIMESTAMP の列と、解析器に
+/-- 意味: 宣言された列の、解析器の型。REPEATED の列は配列の型。照合順序つきの列と、解析器に
 見せられない型の列は「なし」。 -/
 def Column.typeProto? (c : Column) : Option Msg :=
-  if c.collation.isSome || c.tooFine then none
+  if c.collation.isSome then none
   else (GoogleSql.Analyzer.typeProto? c.type).map fun p => if c.mode = .repeated then arrayType p else p
 
-/-- The type name a refusal shows for a column: the declared name, with the collation or the
-number of digits if that is what cannot be represented. -/
+/-- The type name a refusal shows for a column: the declared name, with the collation if that
+is what cannot be represented. -/
 def Column.shownType (c : Column) : String :=
   match c.collation with
   | some k => c.type.name ++ " COLLATE " ++ k
-  | none => if c.tooFine then c.type.name ++ "(" ++ ", ".intercalate (c.params.map toString) ++ ")" else c.type.name
+  | none => c.type.name
 
 /-! ## Catalog -/
 

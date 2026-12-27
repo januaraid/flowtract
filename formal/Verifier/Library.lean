@@ -99,7 +99,7 @@ def goalLemmas : List Name :=
     -- the parts of a query that `Lemmas` does not have
     ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.agg_mem, ``Rel.agg_max, ``Rel.agg_min, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell,
     -- what a condition that is TRUE says about the values, and values of functions
-    ``Expr.each_true, ``Expr.any_true, ``Expr.eq_true, ``Expr.col_true, ``Expr.notNull_true, ``Expr.int_true, ``Expr.int_cols, ``Expr.call_ok, ``Fns.case_ascii, ``Fns.case_null,
+    ``Expr.each_true, ``Expr.any_true, ``Expr.eq_true, ``Expr.col_true, ``Expr.notNull_true, ``Expr.int_true, ``Expr.int_cols, ``Expr.call_ok, ``Fns.case_ascii, ``Fns.greatest_int, ``Fns.least_int, ``Expr.call_builtin₂, ``Expr.safe_builtin, ``Expr.ifNull_int, ``AssumptionDef.holds.rows, ``Fns.case_null,
     ``Fns.value_null, ``extreme_mem, ``Value.le_int, ``Rel.den_typed,
     ``Datum.optHasType_iff, ``Row.write_asIs, ``Fn.dateAt_ok,
     -- contracts

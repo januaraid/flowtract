@@ -92,7 +92,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
     ("datePartsFromTheMomentOfTheRun", strs r.moment), ("dependsOnWhoRuns", strs r.session),
     ("notProtectedByCondition", strs r.unprotected),
     ("failsForSomeData", .arr (r.limits.map fun p => .obj [("kind", .str (Mark.limit p.1).name), ("nodes", strs p.2)])), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
-    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("writesDatetimeAsText", .bool r.datetime), ("statementsToConfirm", strs r.statements), ("nodesWithDeclaredKeys", strs r.keys),
+    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("writesDatetimeAsText", .bool r.datetime), ("inputsReadWithoutPartitionFilter", strs r.openInputs), ("statementsToConfirm", strs r.statements), ("nodesWithDeclaredKeys", strs r.keys),
     ("readsAnEarlierPointInTime", .bool r.earlier)]
 
 def targetJson (t : TargetReport) : Json :=
@@ -117,12 +117,6 @@ def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :
 /-- 意味: 欠陥のあるノードがある成果物についての注意。無ければ空。 -/
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
   if b.sound then [] else [Label.text .defectsText]
-
-/-- 意味: 診断した表のどれかに当たる、外部で確認する前提の一覧。`translate` と同じ規則で、診断した表の依存閉包の何にも当たらない全件更新の指定についての文は
-挙げない。SQL が BigQuery で有効であることも、`translate` と同じ文で挙げる。期限についての文は、いつも、宣言した期限に頼る事項を含めて挙げる。操作の文が設定する期限を、診断の結果は持たないので、期限の宣言が無いとは言えない。 -/
-def premisesOf {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  let closures : Std.HashSet String := r.targets.foldl (fun s t => s.insertMany t.closure) ∅
-  Adapter.closurePremises b.reading (b.content.nodes.filter fun n => closures.contains n.name) true ++ [Translate.sqlValidityStatement]
 
 /-- 意味: 一部のテーブルについてだけ外で確かめる前提の、JSON での項目。何についてのものか、文の全体、テーブルの名前。 -/
 def tablePremiseJson (x : TablePremise) : Json :=
@@ -178,6 +172,7 @@ def restsText (t : TargetReport) : List String :=
     | some r, .limit k => ": " ++ oneLine (", ".intercalate ((r.limits.filter (·.1 == k)).flatMap (·.2)))
     | some r, .state => ": " ++ oneLine (", ".intercalate r.states)
     | some r, .keys => ": " ++ oneLine (", ".intercalate r.keys)
+    | some r, .openInput => ": " ++ oneLine (", ".intercalate r.openInputs)
     | some r, .statements => ": " ++ oneLine (", ".intercalate r.statements)
     | some _, .laterRead | some _, .zone | some _, .datetime | some _, .earlier => ""
     | none, _ => "")
